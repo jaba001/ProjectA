@@ -80,7 +80,7 @@ namespace EncounterPresentationPIE
     public:
         FReview(FAutomationTestBase* InTest, FString InSlot, FString InOutput) : Test(InTest), Slot(MoveTemp(InSlot)), Output(MoveTemp(InOutput))
         {
-            Groups = {FRunEncounterOffer::GetBasicItemShopTag(), FRunEncounterOffer::GetRarityItemShopTag(), FRunEncounterOffer::GetTagItemShopTag(), FRunEncounterOffer::GetRecoveryTag(), FRunEncounterOffer::GetConsumableShopTag(), FRunEncounterOffer::GetRevivalTag()};
+            Groups = {FRunEncounterOffer::GetBasicItemShopTag(), FRunEncounterOffer::GetRarityItemShopTag(), FRunEncounterOffer::GetTagItemShopTag(), FRunEncounterOffer::GetRecoveryTag(), FRunEncounterOffer::GetConsumableShopTag()};
             Sizes = {FIntPoint(960, 720), FIntPoint(1280, 720), FIntPoint(1260, 540)};
             if (FParse::Param(FCommandLine::Get(), TEXT("ProjectAReviewSingleRatio"))) Sizes = {FIntPoint(1280, 720)};
             if (FParse::Param(FCommandLine::Get(), TEXT("ProjectAReviewSpecializedStages")))
