@@ -77,7 +77,7 @@ namespace
     {
         const FRunTargetState& Target = Run.GetTargetRunState();
         const FSoftObjectPath PotionPath = RunRecoveryRules::GetHealingSkillPath();
-        if (!Test.TestTrue(TEXT("The runtime-only recovery package exists in the cooked containers and loads its authored DataAsset."), FPackageName::DoesPackageExist(PotionPath.GetLongPackageName()) && Cast<USkillDefinitionDataAsset>(PotionPath.TryLoad()) != nullptr && Target.Recovery.HealingSkill == PotionPath)) return false;
+        if (!Test.TestTrue(TEXT("The cooked Run freezes POTIONS.csv from the staged data catalog."), Target.Recovery.SchemaVersion == RunRecoveryRules::PotionSchemaVersion && Target.Recovery.Potions.Num() == 8)) return false;
         if (!Test.TestTrue(TEXT("The cooked Run contains twenty combat nodes, ten frozen groups and its Snapshot catalog."), Run.IsTargetRun() && Run.GetNodes().Num() == 20 && Target.Groups.Num() == 10 && Target.OpponentCatalog.TryLoad() != nullptr)) return false;
         TSet<FSoftClassPath> EnemyClasses;
         for (const FTargetRunGroup& Group : Target.Groups)
@@ -99,9 +99,7 @@ namespace
         for (const FRunPartyMember& Member : Run.GetPartyMembers())
         {
             if (!Member.bCreated) continue;
-            FCombatRoundSkill Skill;
-            FText Error;
-            if (!Test.TestTrue(TEXT("Cooked recovery stock uses the real separate HP25/AP1 profile without occupying a learned skill slot."), Member.Consumables.Num() == 1 && Member.Consumables[0].Skill == PotionPath && Member.Consumables[0].Quantity == 1 && !Member.Skills.Contains(PotionPath) && RunRecoveryRules::ResolveStack(Member.Consumables[0], Skill, Error) && Skill.Power == 25.f && Skill.ActionPointCost == 1)) return false;
+            if (!Test.TestTrue(TEXT("Cooked characters start without combat consumables or potions and with tracked MP."), Member.Consumables.IsEmpty() && Member.Potions.IsEmpty() && Member.CurrentMP >= 0.f && !Member.Skills.Contains(PotionPath))) return false;
         }
         Test.AddInfo(FString::Printf(TEXT("Cooked target content: cooked=1; nodes=%d; groups=%d; PvEClassPackages=%d; SnapshotClasses=%d; SnapshotSkills=%d; recovery=%s."), Run.GetNodes().Num(), Target.Groups.Num(), EnemyClasses.Num(), Target.SnapshotClasses.Num(), Target.SnapshotSkills.Num(), *PotionPath.ToString()));
         return true;
@@ -207,9 +205,7 @@ namespace
                 if (Unit->GetTeam() == ETeam::Player)
                 {
                     ++Players;
-                    FCombatRoundSkill Skill;
-                    FText Error;
-                    if (!Test->TestTrue(TEXT("The actual spawned ally retains its cooked recovery profile and one potion."), Unit->Consumables.Num() == 1 && Unit->Consumables[0].Quantity == 1 && RunRecoveryRules::ResolveStack(Unit->Consumables[0], Skill, Error) && Round->FindSkill(Skill.SkillId) != nullptr)) return true;
+                    if (!Test->TestTrue(TEXT("The actual spawned ally carries no combat-usable potion."), Unit->Consumables.IsEmpty())) return true;
                 }
                 else
                 {

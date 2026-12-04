@@ -60,6 +60,14 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
         {
             FText EquipmentError;
             if (Run->CanChangeEquipment(Member.OwnerAccountId, Member.CharacterId, EquipmentError)) View.EquipmentEditableCharacterIds.Add(Member.CharacterId);
+            FProfessionDefinition ResourceProfession;
+            if (Member.bCreated && Member.CharacterId.IsValid() && Run->ResolveMemberProfession(Member, ResourceProfession, EquipmentError))
+            {
+                FRunShopBuyerView& Resource = View.ResourceViews.AddDefaulted_GetRef();
+                Resource.CharacterId = Member.CharacterId;
+                Resource.MaxHP = ResourceProfession.MaxHP;
+                Resource.MaxMP = RunRecoveryRules::GetMaxMP(ResourceProfession.Intelligence);
+            }
             if (!Member.bCreated || (bRevival ? Member.CurrentHP != 0.f : Member.CurrentHP <= 0.f) || !Member.CharacterId.IsValid() || Member.OwnerAccountId.IsEmpty()) continue;
             if (!(bOrdinarySinglePlayer ? Member.bPlayerControlled : !Run->IsManagedRun() || Run->GetParticipation().HumanParticipants.Contains(Member.OwnerAccountId))) continue;
             View.ShopBuyerCharacterIds.Add(Member.CharacterId);
@@ -70,6 +78,7 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
                 FRunShopBuyerView& BuyerView = View.ShopBuyerViews.AddDefaulted_GetRef();
                 BuyerView.CharacterId = Member.CharacterId;
                 BuyerView.MaxHP = Profession.MaxHP;
+                BuyerView.MaxMP = RunRecoveryRules::GetMaxMP(Profession.Intelligence);
             }
         }
         for (const FRunNodeDefinition& Node : View.Nodes)

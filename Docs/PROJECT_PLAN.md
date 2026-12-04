@@ -188,7 +188,7 @@ flowchart LR
 
 **런타임 CSV**
 
-- 런타임이 읽는 12개: `WEAPON_ASSETS`·`ITEM_RARITY_PROBABILITIES`·`SKILL_BALANCE`·`SKILL_RARITY_PROBABILITIES`·`SKILL_STATUS_EFFECTS`·`ENCOUNTER_POOL`·`MONSTER_STATS`·`MONSTER_SPAWN_PROBABILITIES`·`MONSTER_ENCOUNTERS`·`PVE_DIFFICULTIES`·`PVE_HEALTH_CURVE`·`ARMOR_ASSETS`(디버그 장비용). 같은 경로를 UFS RuntimeDependency로 지정한다.
+- 런타임이 읽는 13개: `WEAPON_ASSETS`·`ITEM_RARITY_PROBABILITIES`·`SKILL_BALANCE`·`SKILL_RARITY_PROBABILITIES`·`SKILL_STATUS_EFFECTS`·`ENCOUNTER_POOL`·`POTIONS`·`MONSTER_STATS`·`MONSTER_SPAWN_PROBABILITIES`·`MONSTER_ENCOUNTERS`·`PVE_DIFFICULTIES`·`PVE_HEALTH_CURVE`·`ARMOR_ASSETS`(디버그 장비용). 같은 경로를 UFS RuntimeDependency로 지정한다.
 - `SKILL_EFFECT_ASSETS`·`SKILL_CREATION_STATUS`·`SKILL_SOUND_ASSETS`·`MONSTER_ASSETS`는 자료 목록, `ITEM_DESIGN_DRAFT`는 기획 목록([ITEM_DESIGN 3절](ITEM_DESIGN.md#3-새-아이템-목록-초안))이다.
 - CSV 변경은 이후 새 일반 Run에만 반영된다.
 
@@ -653,8 +653,8 @@ Fab 6팩을 원본 루트에 설치했다(Git 제외, 다른 PC에도 설치 필
 
 **회복·부활**
 
-- 회복 소모품 `DA_HealthPotion`: GAS Instant Heal, `Item.Consumable.Healing`. HP 25/AP 1, 시작 1개, 추가 1G, 종류 최대 5개.
-- 본인 생존 Human이 부상 상태일 때만 쓰고, 회복 발동 성공 후 1개를 차감한다. 일반 스킬 카탈로그와 Snapshot 해석은 `Item.Consumable` 태그를 거절한다.
+- 회복 스키마 2(새 Run): `FRunRecoveryState::Potions`에 `POTIONS.csv` 8종을 고정하고 `FRunPartyMember::Potions`·`CurrentMP`에 보유량·현재 MP를 저장한다. 최대 MP는 `RunRecoveryRules::GetMaxMP` = 지능 × 10. 물약 상점 구매는 `OfferId = PotionId`, 사용은 `URunStateSubsystem::UsePotion`(Map·EncounterChoice·Shop 단계, 본인 생존 Human, 부족분이 있을 때만)이며 저장 성공 후 반영한다. 전투 `Unit->Consumables`는 비운다.
+- 회복 스키마 1(기존 저장): 회복 소모품 `DA_HealthPotion`(GAS Instant Heal, `Item.Consumable.Healing`, HP 25/AP 1, 시작 1개, 추가 1G, 종류 최대 5개). 본인 생존 Human이 부상 상태일 때만 쓰고 발동 성공 후 1개를 차감한다. 일반 스킬 카탈로그와 Snapshot 해석은 `Item.Consumable` 태그를 거절한다.
 - 회복의 샘물 HP 25/1G. 부활소(최대 HP 25%/1G)는 새 Run 풀에서 빠졌고 기존 저장에만 남는다. 서버가 소유자·Human·생존/사망·가격·revision을 검사하고 저장 성공 후 반영한다.
 
 ### 5-2 저장 버전과 호환

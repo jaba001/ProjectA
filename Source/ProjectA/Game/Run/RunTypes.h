@@ -100,6 +100,14 @@ struct PROJECTA_API FRunPartyMember
 
     UPROPERTY(BlueprintReadOnly, Category = "Run|Consumables")
     TArray<FRunConsumableStack> Consumables;
+
+    // Negative MP means the Run predates MP; potion Runs start at maximum MP.
+    // 음수 MP는 MP 도입 전 Run을 뜻하며 물약 Run은 최대 MP로 시작합니다.
+    UPROPERTY(BlueprintReadOnly, Category = "Run")
+    float CurrentMP = -1.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category = "Run|Consumables")
+    TArray<FRunPotionStack> Potions;
 };
 
 USTRUCT(BlueprintType)

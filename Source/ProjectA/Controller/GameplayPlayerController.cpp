@@ -327,7 +327,8 @@ void AGameplayPlayerController::ExecuteShopPurchase(FGuid CharacterId, FName Off
     {
         if (bService)
         {
-            Error = ServiceTag.MatchesTag(FRunEncounterOffer::GetConsumableShopTag()) ? NSLOCTEXT("RunRecovery", "ConsumablePurchased", "회복 소모품 1개를 구매하고 진행을 저장했습니다.") : ServiceTag.MatchesTag(FRunEncounterOffer::GetRevivalTag()) ? NSLOCTEXT("RunRecovery", "RevivalPurchased", "캐릭터를 부활시키고 진행을 저장했습니다.") : NSLOCTEXT("RunRecovery", "Purchased", "회복 서비스를 구매하고 진행을 저장했습니다.");
+            const bool bPotion = CurrentRun && RunRecoveryRules::FindPotion(CurrentRun->GetRecoveryState(), OfferId) != nullptr;
+            Error = bPotion ? NSLOCTEXT("RunPotion", "Purchased", "물약을 구매해 가방에 보관했습니다. 전투 밖에서 인벤토리의 물약 탭으로 사용하세요.") : ServiceTag.MatchesTag(FRunEncounterOffer::GetConsumableShopTag()) ? NSLOCTEXT("RunRecovery", "ConsumablePurchased", "회복 소모품 1개를 구매하고 진행을 저장했습니다.") : ServiceTag.MatchesTag(FRunEncounterOffer::GetRevivalTag()) ? NSLOCTEXT("RunRecovery", "RevivalPurchased", "캐릭터를 부활시키고 진행을 저장했습니다.") : NSLOCTEXT("RunRecovery", "Purchased", "회복 서비스를 구매하고 진행을 저장했습니다.");
         }
         else if (bItemShop) Error = OfferId == FRunItemShopState::GetRerollOfferId() ? NSLOCTEXT("RunItemShop", "Rerolled", "아이템 상점의 상품을 다시 추첨했습니다.") : NSLOCTEXT("RunItemShop", "PurchasedInlineInventory", "아이템을 가방에 보관했습니다. 왼쪽 장비 슬롯으로 드래그하여 장착하세요.");
         else if (OfferId == FRunSkillShopState::GetRerollOfferId()) Error = FText::Format(NSLOCTEXT("RunSkillShop", "RerolledCount", "스킬 상품 {0}개를 다시 추첨했습니다. 다음 리롤 비용이 1G 증가했습니다."), FText::AsNumber(CurrentRun->GetSkillShopState().Offers.Num()));
@@ -400,6 +401,77 @@ void AGameplayPlayerController::ClientReceiveEquipmentResult_Implementation(FGui
     PendingEquipmentRevision = bSucceeded ? ConfirmedRevision : INDEX_NONE;
     bEquipmentChangePending = PendingEquipmentRevision != INDEX_NONE;
     EquipmentMessage = Message;
+    RefreshGameplayFlow();
+}
+
+int32 AGameplayPlayerController::GetViewedRecoveryRevision() const
+{
+    if (HasAuthority() && RunState) return RunState->GetRecoveryState().Revision;
+    return GameplayState ? GameplayState->GetViewState().RecoveryState.Revision : INDEX_NONE;
+}
+
+bool AGameplayPlayerController::IsPotionUsePending() const
+{
+    // A confirmed use stays pending until the replicated recovery revision reaches it.
+    // 확정된 사용은 복제된 회복 revision이 따라올 때까지 대기 상태를 유지합니다.
+    return bPotionPending && (PendingPotionRevision == INDEX_NONE || GetViewedRecoveryRevision() < PendingPotionRevision);
+}
+
+bool AGameplayPlayerController::CanUsePotions(const FGameplayViewState& View, FGuid CharacterId) const
+{
+    const bool bPhase = View.Phase == ERunPhase::Map || View.Phase == ERunPhase::EncounterChoice || View.Phase == ERunPhase::Shop;
+    if (!IsLocalController() || !bPhase || !View.bTargetRun || View.RecoveryState.SchemaVersion != RunRecoveryRules::PotionSchemaVersion || RunParticipantAccount.IsEmpty() || IsShopPurchasePending() || bEncounterPresentationTransition) return false;
+    return View.PartyMembers.ContainsByPredicate([this, CharacterId](const FRunPartyMember& Member) { return Member.bCreated && Member.CharacterId == CharacterId && Member.OwnerAccountId == RunParticipantAccount && Member.CurrentHP > 0.f; });
+}
+
+void AGameplayPlayerController::RequestUsePotion(FGuid CharacterId, FName PotionId)
+{
+    const FGameplayViewState View = HasAuthority() && RunState ? FGameplayViewState::FromRun(RunState, FText::GetEmpty()) : GameplayState ? GameplayState->GetViewState() : FGameplayViewState();
+    if (!CanUsePotions(View, CharacterId) || PotionId.IsNone()) return;
+    PotionMessage = FText::GetEmpty();
+    bPotionPending = true;
+    PendingPotionRevision = INDEX_NONE;
+    const int32 ExpectedRevision = View.RecoveryState.Revision;
+    RefreshGameplayFlow();
+    if (HasAuthority()) ExecutePotionUse(CharacterId, PotionId, ExpectedRevision);
+    else ServerUsePotion(CharacterId, PotionId, ExpectedRevision);
+}
+
+void AGameplayPlayerController::ServerUsePotion_Implementation(FGuid CharacterId, FName PotionId, int32 ExpectedRevision)
+{
+    ExecutePotionUse(CharacterId, PotionId, ExpectedRevision);
+}
+
+void AGameplayPlayerController::ExecutePotionUse(FGuid CharacterId, FName PotionId, int32 ExpectedRevision)
+{
+    if (!HasAuthority()) return;
+    const AGameplayGameState* State = GetWorld() ? GetWorld()->GetGameState<AGameplayGameState>() : nullptr;
+    const ADevelopmentCoopLobby* Lobby = State ? State->GetDevelopmentLobby() : nullptr;
+    if (Lobby && (!Lobby->HasStarted() || Lobby->GetMembers().ContainsByPredicate([](const FDevelopmentCoopMember& Member) { return !Member.bConnected; })))
+    {
+        ClientReceivePotionResult(false, NSLOCTEXT("RunPotion", "Disconnected", "협동 참가자의 연결 상태를 확인해 주세요."), INDEX_NONE);
+        return;
+    }
+    FText Error = NSLOCTEXT("RunPotion", "UnboundOwner", "현재 연결에 배정된 본인 캐릭터만 물약을 사용할 수 있습니다.");
+    const AGameplayGameModeBase* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<AGameplayGameModeBase>() : nullptr;
+    FRunAccountId AccountId;
+    bool bSucceeded = false;
+    if (Mode && Mode->ResolveRunParticipant(this, AccountId))
+    {
+        if (AEncounterManager* Manager = Mode->GetEncounterManager()) bSucceeded = Manager->UsePotion(AccountId, CharacterId, PotionId, Error, ExpectedRevision);
+    }
+    const URunStateSubsystem* CurrentRun = GetGameInstance() ? GetGameInstance()->GetSubsystem<URunStateSubsystem>() : nullptr;
+    const FRunPotionDefinition* Potion = CurrentRun ? RunRecoveryRules::FindPotion(CurrentRun->GetRecoveryState(), PotionId) : nullptr;
+    if (bSucceeded) Error = FText::Format(NSLOCTEXT("RunPotion", "Used", "{0}을(를) 사용했습니다."), Potion ? Potion->DisplayName : FText::FromName(PotionId));
+    ClientReceivePotionResult(bSucceeded, Error, bSucceeded && CurrentRun ? CurrentRun->GetRecoveryState().Revision : INDEX_NONE);
+}
+
+void AGameplayPlayerController::ClientReceivePotionResult_Implementation(bool bSucceeded, const FText& Message, int32 ConfirmedRevision)
+{
+    if (!bPotionPending) return;
+    PendingPotionRevision = bSucceeded ? ConfirmedRevision : INDEX_NONE;
+    bPotionPending = bSucceeded && ConfirmedRevision != INDEX_NONE;
+    PotionMessage = Message;
     RefreshGameplayFlow();
 }
 

@@ -246,6 +246,9 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
     }
     const FRunEncounterOffer* SelectedOffer = View.EncounterProgress.FindSelectedOffer();
     const bool bService = bInShop && SelectedOffer && SelectedOffer->IsService();
+    // Potion Runs list each frozen potion as a product card instead of one service button.
+    // 물약 Run은 서비스 버튼 하나 대신 고정된 물약마다 상품 카드를 표시합니다.
+    const bool bPotionShop = bService && SelectedOffer->GetResolvedTag().MatchesTag(FRunEncounterOffer::GetConsumableShopTag()) && View.RecoveryState.SchemaVersion == RunRecoveryRules::PotionSchemaVersion;
     const UDemonicUITheme& Theme = UDemonicUITheme::Get();
     Backdrop->SetVisibility(bWorldPresentation ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
     ContentFit->SetVisibility(bDungeonChoice ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
@@ -279,12 +282,13 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
             ShopButtons[Index]->SetToolTipText(FText::GetEmpty());
         }
     }
-    RecoveryButton->SetVisibility(bService || (bInShop && !bItemShop && View.SkillShopState.SchemaVersion == 1) ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    RecoveryButton->SetVisibility((bService && !bPotionShop) || (bInShop && !bItemShop && View.SkillShopState.SchemaVersion == 1) ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     RerollButton->SetVisibility(bInShop && !bService && (bItemShop ? View.ItemShopState.SchemaVersion == 1 : View.SkillShopState.SchemaVersion == 1) ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     if (bInShop)
     {
         ShopBalance->SetText(Buyer ? FText::Format(NSLOCTEXT("RunSkillShop", "Balance", "{0} · 보유 골드 {1}G"), Buyer->CharacterName, FText::AsNumber(Buyer->Gold)) : NSLOCTEXT("RunSkillShop", "NoBuyer", "구매 가능한 직접 조작 캐릭터가 없습니다."));
         if (Buyer && BuyerView) ShopBalance->SetText(FText::Format(NSLOCTEXT("RunSkillShop", "BalanceAndHP", "{0} · 보유 골드 {1}G · HP {2}/{3}"), Buyer->CharacterName, FText::AsNumber(Buyer->Gold), FText::AsNumber(Buyer->CurrentHP), FText::AsNumber(BuyerView->MaxHP)));
+        if (Buyer && BuyerView && Buyer->CurrentMP >= 0.f) ShopBalance->SetText(FText::Format(NSLOCTEXT("RunSkillShop", "BalanceHPAndMP", "{0} · MP {1}/{2}"), ShopBalance->GetText(), FText::AsNumber(Buyer->CurrentMP), FText::AsNumber(BuyerView->MaxMP)));
         if (bItemShop)
         {
             FText Hint = SelectedOffer ? EncounterShopDescription(*SelectedOffer) : FText::GetEmpty();
@@ -299,7 +303,8 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
         else if (View.SkillShopState.SchemaVersion == 0) ShopHint->SetText(NSLOCTEXT("RunSkillShop", "ShopUnavailable", "이 저장에서는 스킬 상점을 이용할 수 없습니다."));
         else if (View.SkillShopState.Revision == 0) ShopHint->SetText(NSLOCTEXT("RunSkillShop", "LegacyStock", "이전 저장의 스킬 상품과 HP 회복은 그대로 구매할 수 있습니다. 리롤은 새 Run에서 이용할 수 있습니다."));
         else ShopHint->SetText(NSLOCTEXT("RunSkillShop", "RerollRules", "가용 스킬 최대 5개 진열 · 전체 리롤 · 비용 1 → 2 → 3G… · 구매한 스킬은 본인에게 Run 동안 적용되며 같은 스킬은 한 번만 구매할 수 있습니다."));
-        const int32 OfferCount = bService ? 0 : bItemShop ? VisibleItemOfferIndices.Num() : View.SkillShopState.Offers.Num();
+        const int32 OfferCount = bPotionShop ? View.RecoveryState.Potions.Num() : bService ? 0 : bItemShop ? VisibleItemOfferIndices.Num() : View.SkillShopState.Offers.Num();
+        if (bPotionShop) ShopHint->SetText(NSLOCTEXT("RunPotion", "ShopHint", "물약은 가방에 보관되며 전투 밖에서 인벤토리의 물약 탭으로 사용합니다. 전투 중에는 사용할 수 없습니다."));
         while (ShopButtons.Num() < OfferCount)
         {
             UBorder* Card = WidgetTree->ConstructWidget<UBorder>();
@@ -357,6 +362,30 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
                 continue;
             }
             Theme.StyleText(ShopNames[Index], true, 17);
+            if (bPotionShop)
+            {
+                const FRunPotionDefinition& Potion = View.RecoveryState.Potions[Index];
+                const FRunPotionStack* Owned = Buyer ? Buyer->Potions.FindByPredicate([&Potion](const FRunPotionStack& Stack) { return Stack.PotionId == Potion.PotionId; }) : nullptr;
+                const int32 Quantity = Owned ? Owned->Quantity : 0;
+                const bool bAlive = Buyer && Buyer->CurrentHP > 0.f;
+                const bool bAffordable = Buyer && Buyer->Gold >= Potion.Price;
+                const bool bRoom = Quantity < RunRecoveryRules::MaximumQuantity;
+                const FText Status = ShopActionStatus(View.RecoveryState.Revision > 0 && bRoom && (!Buyer || bAlive), Buyer != nullptr, bAffordable, Controller && Controller->IsShopPurchasePending(), bRoom ? NSLOCTEXT("RunRecovery", "LivingOnly", "생존자만") : NSLOCTEXT("RunRecovery", "QuantityLimit", "보유 한도"));
+                const bool bMana = Potion.ItemTag == RunRecoveryRules::GetManaPotionTag();
+                const FText Resource = bMana ? NSLOCTEXT("RunPotion", "MP", "MP") : NSLOCTEXT("RunPotion", "HP", "HP");
+                const FText Effect = Potion.bRestoreFull ? FText::Format(NSLOCTEXT("RunPotion", "FullEffect", "{0} 전부 회복"), Resource) : FText::Format(NSLOCTEXT("RunPotion", "AmountEffect", "{0} {1} 회복"), Resource, FText::AsNumber(Potion.Amount));
+                Button->Configure(Potion.PotionId, Status);
+                ShopNames[Index]->SetText(Potion.DisplayName);
+                if (const FRunWeaponRarityRule* Rarity = View.ItemRarities.FindByPredicate([&Potion](const FRunWeaponRarityRule& Rule) { return Rule.RarityTag == Potion.RarityTag; })) ShopNames[Index]->SetColorAndOpacity(Rarity->Color);
+                ShopPrices[Index]->SetText(FText::Format(NSLOCTEXT("RunPotion", "PriceLine", "{0}G · {1} · 보유 {2}개"), FText::AsNumber(Potion.Price), Effect, FText::AsNumber(Quantity)));
+                ShopIcons[Index]->SetVisibility(ESlateVisibility::Hidden);
+                ShopCards[Index]->SetRenderOpacity(1.0f);
+                ShopCards[Index]->SetToolTip(nullptr);
+                ShopCards[Index]->SetToolTipText(Effect);
+                Button->SetToolTipText(FText::Format(NSLOCTEXT("RunShop", "ProductActionTooltip", "{0}\n{1}"), Status, Effect));
+                Button->SetIsEnabled(View.RecoveryState.Revision > 0 && bAlive && bAffordable && bRoom && Controller && !Controller->IsShopPurchasePending());
+                continue;
+            }
             if (bItemShop)
             {
                 const FRunItemShopOffer& Offer = View.ItemShopState.Offers[VisibleItemOfferIndices[Index]];
@@ -420,7 +449,7 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
         RerollButton->Configure(RerollOfferId, RerollLabel);
         RerollButton->SetToolTipText(bItemShop ? bRerollAvailable ? NSLOCTEXT("RunItemShop", "RerollDescription", "본인 골드를 사용하여 같은 상점 조건으로 상품을 최대 5개 다시 추첨합니다. 이전 상품이 다시 나올 수 있습니다.") : NSLOCTEXT("RunItemShop", "UnavailableRerollDescription", "상점 조건에 맞는 장착 가능 상품이 부족하여 리롤할 수 없습니다. 남아 있는 상품을 구매하거나 나가기를 선택할 수 있습니다.") : !bRerollAvailable ? NSLOCTEXT("RunSkillShop", "LegacyRerollDescription", "현재 저장된 스킬 후보가 없어 리롤을 지원하지 않습니다. 남아 있는 상품과 회복 서비스를 이용할 수 있습니다.") : NSLOCTEXT("RunSkillShop", "RerollDescription", "본인 골드로 가용 스킬 최대 5개를 중복 없이 다시 추첨합니다. 이전 스킬이 다시 나올 수 있으며, 비용은 1G부터 사용마다 1G씩 증가합니다."));
         RerollButton->SetIsEnabled(bRerollAvailable && bRerollAffordable && Controller && !Controller->IsShopPurchasePending());
-        if (bService)
+        if (bService && !bPotionShop)
         {
             const FGameplayTag Service = SelectedOffer->GetResolvedTag();
             const bool bConsumable = Service.MatchesTag(FRunEncounterOffer::GetConsumableShopTag());
@@ -431,13 +460,13 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
             const bool bEligible = Buyer && BuyerView && (bRevival ? Buyer->CurrentHP == 0.f : Buyer->CurrentHP > 0.f) && (bConsumable ? Stack && Stack->Quantity < RunRecoveryRules::MaximumQuantity : bRevival || Buyer->CurrentHP < BuyerView->MaxHP);
             const FText Product = bConsumable ? FText::Format(NSLOCTEXT("RunRecovery", "ConsumableQuantity", "회복 소모품 1개 · 보유 {0}개"), Stack ? Stack->Quantity : 0) : bRevival ? FText::Format(NSLOCTEXT("RunRecovery", "RevivalHP", "최대 HP {0}%로 부활"), FMath::RoundToInt(Rules.RevivalFraction * 100.f)) : FText::Format(NSLOCTEXT("RunRecovery", "RecoveryHP", "샘물 마시기 · HP {0} 회복"), FMath::RoundToInt(Rules.RecoveryHP));
             const FText Ineligible = bConsumable ? NSLOCTEXT("RunRecovery", "QuantityLimit", "보유 한도") : bRevival ? NSLOCTEXT("RunRecovery", "LivingCharacter", "사망자만") : NSLOCTEXT("RunRecovery", "FullHP", "HP 가득 참");
-            const bool bServiceAvailable = Rules.SchemaVersion == 1 && Rules.Revision > 0;
+            const bool bServiceAvailable = Rules.SchemaVersion >= 1 && Rules.Revision > 0;
             const FText Status = ShopActionStatus(bServiceAvailable && (!Buyer || !BuyerView || bEligible), Buyer && BuyerView, Buyer && Buyer->Gold >= Price, Controller && Controller->IsShopPurchasePending(), bServiceAvailable ? Ineligible : NSLOCTEXT("RunShop", "Unavailable", "이용 불가"));
             RecoveryButton->Configure(Service.GetTagName(), FText::Format(NSLOCTEXT("RunRecovery", "ProductStatus", "{0} · {1}G · {2}"), Product, FText::AsNumber(Price), Status));
             const FText Hint = bConsumable ? NSLOCTEXT("RunRecovery", "ConsumableHint", "본인 생존 캐릭터가 구매합니다. 전투에서 본인에게 AP 1로 사용하며 실제 회복이 발동한 경우에만 1개를 소모합니다.") : bRevival ? NSLOCTEXT("RunRecovery", "RevivalHint", "본인이 직접 조작하는 사망 캐릭터를 부활시킵니다. AI 동료와 다른 참가자의 캐릭터는 구매할 수 없습니다.") : NSLOCTEXT("RunRecovery", "RecoveryHint", "샘물을 마셔 생존한 본인 캐릭터의 HP를 회복합니다. 이미 최대 HP이면 이용할 수 없습니다.");
             RecoveryButton->SetToolTipText(Hint);
             ShopHint->SetText(Hint);
-            RecoveryButton->SetIsEnabled(Rules.SchemaVersion == 1 && Rules.Revision > 0 && bEligible && Buyer->Gold >= Price && Controller && !Controller->IsShopPurchasePending());
+            RecoveryButton->SetIsEnabled(bServiceAvailable && bEligible && Buyer->Gold >= Price && Controller && !Controller->IsShopPurchasePending());
         }
     }
     for (int32 Index = 0; Index < ChoiceButtons.Num(); ++Index)

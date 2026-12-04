@@ -45,7 +45,7 @@ public:
     void RequestPurchaseShopOffer(FGuid CharacterId, FName OfferId, int32 ExpectedShopRevision = INDEX_NONE);
     FGuid GetShopBuyerCharacterId(const FGameplayViewState& View) const;
     const FText& GetShopPurchaseMessage() const { return ShopPurchaseMessage; }
-    bool IsShopPurchasePending() const { return bShopPurchasePending || bItemSalePending || bEquipmentChangePending; }
+    bool IsShopPurchasePending() const { return bShopPurchasePending || bItemSalePending || bEquipmentChangePending || IsPotionUsePending(); }
     void RequestSellInventoryItem(const FRunItemSaleCommand& Command);
     bool CanSellInventoryItems(const FGameplayViewState& View, FGuid CharacterId) const;
     bool IsItemSalePending() const { return bItemSalePending; }
@@ -54,6 +54,10 @@ public:
     bool CanChangeEquipment(const FGameplayViewState& View, FGuid CharacterId) const;
     bool IsEquipmentChangePending() const { return bEquipmentChangePending; }
     const FText& GetEquipmentMessage() const { return EquipmentMessage; }
+    void RequestUsePotion(FGuid CharacterId, FName PotionId);
+    bool CanUsePotions(const FGameplayViewState& View, FGuid CharacterId) const;
+    bool IsPotionUsePending() const;
+    const FText& GetPotionMessage() const { return PotionMessage; }
 
     void RequestSelectGoldReward(FGuid CharacterId, FName ExpectedNodeId, int32 ChoiceIndex);
     FGuid GetRewardCharacterId(const FGameplayViewState& View) const;
@@ -94,6 +98,14 @@ private:
     void ExecuteItemSale(FGuid RequestId, const FRunItemSaleCommand& Command);
     void ExecuteEquipmentChange(const FRunEquipmentCommand& Command);
     void ExecuteGoldRewardSelection(FGuid CharacterId, FName ExpectedNodeId, int32 ChoiceIndex);
+    void ExecutePotionUse(FGuid CharacterId, FName PotionId, int32 ExpectedRevision);
+    int32 GetViewedRecoveryRevision() const;
+
+    UFUNCTION(Server, Reliable)
+    void ServerUsePotion(FGuid CharacterId, FName PotionId, int32 ExpectedRevision);
+
+    UFUNCTION(Client, Reliable)
+    void ClientReceivePotionResult(bool bSucceeded, const FText& Message, int32 ConfirmedRevision);
 
     UFUNCTION(Server, Reliable)
     void ServerSelectGoldReward(FGuid CharacterId, FName ExpectedNodeId, int32 ChoiceIndex);
@@ -143,6 +155,9 @@ private:
     bool bEquipmentChangePending = false;
     FGuid PendingEquipmentCharacterId;
     int32 PendingEquipmentRevision = INDEX_NONE;
+    FText PotionMessage;
+    bool bPotionPending = false;
+    int32 PendingPotionRevision = INDEX_NONE;
     FText RewardSelectionMessage;
     FGuid PendingRewardCharacterId;
     FName PendingRewardNodeId;

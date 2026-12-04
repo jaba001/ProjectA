@@ -125,14 +125,17 @@ bool FRunRecoveryLegacyCompatibilityTest::RunTest(const FString& Parameters)
     const FRunRecoveryState Rules = Target.Run->GetRecoveryState();
     const FRunWeaponSkillRulesState WeaponRules = Target.Run->GetWeaponSkillRules();
     TestTrue(TEXT("The new recovery services operate without a skill shop"), Target.Run->UsesWeaponSkills() && WeaponRules.SchemaVersion == 1 && Target.Run->GetSkillShopState().SchemaVersion == 0);
-    USkillDefinitionDataAsset* Consumable = Cast<USkillDefinitionDataAsset>(Rules.HealingSkill.TryLoad());
+    USkillDefinitionDataAsset* Consumable = Cast<USkillDefinitionDataAsset>(RunRecoveryRules::GetHealingSkillPath().TryLoad());
     TestFalse(TEXT("The stock-only ability cannot be equipped or acquired as a normal skill"), UnitDataRules::ValidateSkills({Consumable}, true, Target.Error));
-    TestTrue(TEXT("Trial service values are saved"), Rules.SchemaVersion == 1 && Rules.StartingQuantity == 1 && Rules.ConsumablePrice == 1 && Rules.RecoveryHP == 25.f && Rules.RecoveryPrice == 1 && Rules.RevivalFraction == .25f && Rules.RevivalPrice == 1);
+    TestTrue(TEXT("Potion rules and spring values are frozen without a combat consumable"), Rules.SchemaVersion == RunRecoveryRules::PotionSchemaVersion && Rules.StartingQuantity == 0 && !Rules.HealingSkill.IsValid() && Rules.RecoveryHP == 25.f && Rules.RecoveryPrice == 1 && Rules.Potions.Num() == 8);
+    const FRunPotionDefinition* FullMana = RunRecoveryRules::FindPotion(Rules, TEXT("Potion_Mana_Orange"));
+    TestTrue(TEXT("POTIONS.csv values are frozen as data"), FullMana && FullMana->bRestoreFull && FullMana->Price == 15 && FullMana->ItemTag == RunRecoveryRules::GetManaPotionTag());
     const TArray<FRunPartyMember> Before = Target.Run->GetPartyMembers();
     for (const FRunPartyMember& Member : Before)
     {
         TArray<FSoftObjectPath> EquippedSkills;
-        TestTrue(TEXT("Each new character owns one tagged consumable outside innate and equipped weapon skills"), Member.Consumables.Num() == 1 && Member.Consumables[0].Quantity == 1 && Member.Consumables[0].Skill == Rules.HealingSkill && !Member.InnateSkills.IsEmpty() && !Member.Skills.IsEmpty() && !Member.Skills.Contains(Rules.HealingSkill) && RunEquipmentRules::BuildEquippedSkills(Member, EquippedSkills, Target.Error) && Member.Skills == EquippedSkills);
+        FProfessionDefinition Profession;
+        TestTrue(TEXT("Each new character starts with no potions or combat consumables at maximum MP of Intelligence x10"), Member.Consumables.IsEmpty() && Member.Potions.IsEmpty() && Target.Run->ResolveMemberProfession(Member, Profession, Target.Error) && Member.CurrentMP == Profession.Intelligence * 10.f && !Member.InnateSkills.IsEmpty() && !Member.Skills.IsEmpty() && RunEquipmentRules::BuildEquippedSkills(Member, EquippedSkills, Target.Error) && Member.Skills == EquippedSkills);
     }
     if (!Target.Run->LoadStandaloneCheckpoint(Target.Error)) return false;
     TestTrue(TEXT("Continue preserves quantities weapon copies and both frozen contracts without another starting grant"), SameRecoveryParty(Before, Target.Run->GetPartyMembers()) && FRunRecoveryState::StaticStruct()->CompareScriptStruct(&Rules, &Target.Run->GetRecoveryState(), 0) && FRunWeaponSkillRulesState::StaticStruct()->CompareScriptStruct(&WeaponRules, &Target.Run->GetWeaponSkillRules(), 0));
@@ -143,17 +146,18 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunRecoveryTransactionTest, "ProjectA.Run.Reco
 
 bool FRunRecoveryTransactionTest::RunTest(const FString& Parameters)
 {
-    for (FGameplayTag Tag : {FRunEncounterOffer::GetRecoveryTag(), FRunEncounterOffer::GetConsumableShopTag(), FRunEncounterOffer::GetRevivalTag()})
+    // New Runs no longer offer the revival shrine; its legacy path stays covered by saved-Run compatibility.
+    // 새 Run은 부활소를 제시하지 않으며 기존 경로는 저장 호환으로 유지합니다.
+    for (FGameplayTag Tag : {FRunEncounterOffer::GetRecoveryTag(), FRunEncounterOffer::GetConsumableShopTag()})
     {
-        const bool bRevival = Tag == FRunEncounterOffer::GetRevivalTag();
         const bool bConsumable = Tag == FRunEncounterOffer::GetConsumableShopTag();
         FRecoveryFixture Fixture;
-        if (!TestTrue(TEXT("A deterministic weighted fixture reaches the tagged service through the public route: ") + Tag.ToString(), Fixture.Initialize() && Fixture.SetFixtureHealth(bRevival ? 0.f : 30.f) && Fixture.FreezeInitialService(Tag) && Fixture.SelectService(Tag))) return false;
+        if (!TestTrue(TEXT("A deterministic weighted fixture reaches the tagged service through the public route: ") + Tag.ToString(), Fixture.Initialize() && Fixture.SetFixtureHealth(30.f) && Fixture.FreezeInitialService(Tag) && Fixture.SelectService(Tag))) return false;
         const TArray<FRunPartyMember> Before = Fixture.Run->GetPartyMembers();
         const FRunWeaponSkillRulesState WeaponRules = Fixture.Run->GetWeaponSkillRules();
         TestTrue(TEXT("Each service is available under the new weapon policy with no skill shop"), Fixture.Run->UsesWeaponSkills() && Fixture.Run->GetSkillShopState().SchemaVersion == 0);
         const FRunPartyMember Buyer = Before[0];
-        const FName OfferId = Tag.GetTagName();
+        const FName OfferId = bConsumable ? FName(TEXT("Potion_Health_White")) : Tag.GetTagName();
         const int32 Revision = Fixture.Run->GetRecoveryState().Revision;
         const TArray<uint8> OriginalBytes = Fixture.Bytes();
         const FGameplayViewState View = FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty());
@@ -174,12 +178,12 @@ bool FRunRecoveryTransactionTest::RunTest(const FString& Parameters)
         FProfessionDefinition Profession;
         if (!Fixture.Run->ResolveMemberProfession(After, Profession, Fixture.Error)) return false;
         TestEqual(TEXT("Exactly one trial price is charged"), After.Gold, Buyer.Gold - 1);
-        TestEqual(TEXT("The service changes only its intended stock quantity"), After.Consumables[0].Quantity, bConsumable ? 2 : 1);
-        TestEqual(TEXT("Recovery and revival use their frozen trial values"), After.CurrentHP, bConsumable ? 30.f : bRevival ? Profession.MaxHP * .25f : 55.f);
+        TestTrue(TEXT("The potion shop adds one bag potion and the spring adds none"), bConsumable ? After.Potions.Num() == 1 && After.Potions[0].PotionId == OfferId && After.Potions[0].Quantity == 1 : After.Potions.IsEmpty());
+        TestEqual(TEXT("Buying a potion does not heal; the spring uses its frozen value"), After.CurrentHP, bConsumable ? 30.f : 55.f);
         FRunPartyMember UnchangedEquipment = After;
         UnchangedEquipment.CurrentHP = Buyer.CurrentHP;
         UnchangedEquipment.Gold = Buyer.Gold;
-        UnchangedEquipment.Consumables = Buyer.Consumables;
+        UnchangedEquipment.Potions = Buyer.Potions;
         TestTrue(TEXT("Recovery purchases preserve all fixed weapon copies equipment innate skills and active skill rights"), FRunPartyMember::StaticStruct()->CompareScriptStruct(&Buyer, &UnchangedEquipment, 0));
         const TArray<uint8> Committed = Fixture.Bytes();
         TestFalse(TEXT("A duplicated accepted revision never charges or applies twice"), Fixture.Run->PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, OfferId, Fixture.Error, Revision));
@@ -197,7 +201,53 @@ bool FRunRecoveryTransactionTest::RunTest(const FString& Parameters)
     FRecoveryFixture Poor;
     if (!TestTrue(TEXT("The empty-wallet fixture reaches the consumable shop deterministically"), Poor.Initialize() && Poor.SetFixtureHealth(30.f, true) && Poor.FreezeInitialService(FRunEncounterOffer::GetConsumableShopTag()) && Poor.SelectService(FRunEncounterOffer::GetConsumableShopTag()))) return false;
     const FRunPartyMember PoorBuyer = Poor.Run->GetPartyMembers()[0];
-    TestFalse(TEXT("Insufficient gold cannot buy a consumable"), Poor.Run->PurchaseShopOffer(PoorBuyer.OwnerAccountId, PoorBuyer.CharacterId, FRunEncounterOffer::GetConsumableShopTag().GetTagName(), Poor.Error, Poor.Run->GetRecoveryState().Revision));
+    TestFalse(TEXT("Insufficient gold cannot buy a potion"), Poor.Run->PurchaseShopOffer(PoorBuyer.OwnerAccountId, PoorBuyer.CharacterId, TEXT("Potion_Health_White"), Poor.Error, Poor.Run->GetRecoveryState().Revision));
+    TestFalse(TEXT("The old service identifier cannot buy from the potion shop"), Poor.Run->PurchaseShopOffer(PoorBuyer.OwnerAccountId, PoorBuyer.CharacterId, FRunEncounterOffer::GetConsumableShopTag().GetTagName(), Poor.Error, Poor.Run->GetRecoveryState().Revision));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunPotionUseTest, "ProjectA.Run.Recovery.PotionUseOutsideCombat", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunPotionUseTest::RunTest(const FString& Parameters)
+{
+    FRecoveryFixture Fixture;
+    if (!TestTrue(TEXT("The target Run starts with potion rules"), Fixture.Initialize())) return false;
+    TStrongObjectPtr<URunSaveGame> Save(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
+    if (!Save) return false;
+    // Seed bag stock and reduced HP/MP in a disposable save; use runs through the public transaction.
+    // 일회성 저장에 가방 재고와 줄어든 HP·MP를 넣고 사용은 공개 트랜잭션으로 실행합니다.
+    Save->Party[0].CurrentHP = 30.f;
+    Save->Party[0].CurrentMP = 2.f;
+    auto Stack = [](const TCHAR* PotionId, int32 Quantity)
+    {
+        FRunPotionStack Result;
+        Result.PotionId = PotionId;
+        Result.Quantity = Quantity;
+        return Result;
+    };
+    Save->Party[0].Potions = {Stack(TEXT("Potion_Health_White"), 1), Stack(TEXT("Potion_Mana_Orange"), 2)};
+    Save->Party[1].Potions = {Stack(TEXT("Potion_Health_White"), 1)};
+    if (!TestTrue(TEXT("The seeded potion save validates and loads"), FRunCheckpointStorage::Save(Save.Get(), Fixture.Slot, Fixture.Error) && Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error))) return false;
+    const FRunPartyMember Buyer = Fixture.Run->GetPartyMembers()[0];
+    FProfessionDefinition Profession;
+    if (!Fixture.Run->ResolveMemberProfession(Buyer, Profession, Fixture.Error)) return false;
+    const float MaxMP = Profession.Intelligence * 10.f;
+    TestTrue(TEXT("Potions are usable at the encounter choice outside combat"), Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Fixture.Run->CanUsePotions());
+    int32 Revision = Fixture.Run->GetRecoveryState().Revision;
+    TestFalse(TEXT("The owner cannot drink an AI companion's potion"), Fixture.Run->UsePotion(Buyer.OwnerAccountId, Fixture.Run->GetPartyMembers()[1].CharacterId, TEXT("Potion_Health_White"), Fixture.Error, Revision));
+    TestFalse(TEXT("A stale revision cannot use a potion"), Fixture.Run->UsePotion(Buyer.OwnerAccountId, Buyer.CharacterId, TEXT("Potion_Health_White"), Fixture.Error, Revision + 1));
+    TestFalse(TEXT("An unowned potion cannot be used"), Fixture.Run->UsePotion(Buyer.OwnerAccountId, Buyer.CharacterId, TEXT("Potion_Health_Blue"), Fixture.Error, Revision));
+    if (!TestTrue(TEXT("A health potion restores its fixed amount"), Fixture.Run->UsePotion(Buyer.OwnerAccountId, Buyer.CharacterId, TEXT("Potion_Health_White"), Fixture.Error, Revision))) return false;
+    FRunPartyMember After = Fixture.Run->GetPartyMembers()[0];
+    TestTrue(TEXT("The last health potion is removed and HP rises by 25"), After.CurrentHP == 55.f && After.Potions.Num() == 1 && After.Potions[0].PotionId == TEXT("Potion_Mana_Orange") && After.Gold == Buyer.Gold);
+    TestFalse(TEXT("The same revision cannot be replayed"), Fixture.Run->UsePotion(Buyer.OwnerAccountId, Buyer.CharacterId, TEXT("Potion_Mana_Orange"), Fixture.Error, Revision));
+    Revision = Fixture.Run->GetRecoveryState().Revision;
+    if (!TestTrue(TEXT("A full mana potion restores MP to Intelligence x10"), Fixture.Run->UsePotion(Buyer.OwnerAccountId, Buyer.CharacterId, TEXT("Potion_Mana_Orange"), Fixture.Error, Revision))) return false;
+    After = Fixture.Run->GetPartyMembers()[0];
+    TestTrue(TEXT("MP is full and one mana potion remains"), After.CurrentMP == MaxMP && After.Potions.Num() == 1 && After.Potions[0].Quantity == 1);
+    TestFalse(TEXT("Full MP rejects another mana potion"), Fixture.Run->UsePotion(Buyer.OwnerAccountId, Buyer.CharacterId, TEXT("Potion_Mana_Orange"), Fixture.Error, Fixture.Run->GetRecoveryState().Revision));
+    if (!TestTrue(TEXT("Continue restores potion stock and MP"), Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error))) return false;
+    TestTrue(TEXT("Reload preserves the used result"), FRunPartyMember::StaticStruct()->CompareScriptStruct(&After, &Fixture.Run->GetPartyMembers()[0], 0));
     return true;
 }
 

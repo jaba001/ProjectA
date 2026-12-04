@@ -953,6 +953,16 @@ bool AEncounterManager::ChangeEquipment(const FRunAccountId& AccountId, const FR
     return bSucceeded;
 }
 
+bool AEncounterManager::UsePotion(const FRunAccountId& AccountId, FGuid CharacterId, FName PotionId, FText& OutError, int32 ExpectedRevision)
+{
+    OutError = NSLOCTEXT("RunStateRecoveryText", "PotionUnavailable", "지금은 물약을 사용할 수 없습니다.");
+    if (!HasAuthority() || bShuttingDown || bPreparing || bPreparationAbortPending || PendingResult != ECombatResult::None || !RunState || !RunState->CanUsePotions()) return false;
+    if (!ValidateManagedExecution(OutError)) return false;
+    const bool bSucceeded = RunState->UsePotion(AccountId, CharacterId, PotionId, OutError, ExpectedRevision);
+    OnFlowChanged.Broadcast();
+    return bSucceeded;
+}
+
 bool AEncounterManager::SellItem(const FRunAccountId& AccountId, const FRunItemSaleCommand& Command, FText& OutError)
 {
     OutError = NSLOCTEXT("RunItemSale", "Unavailable", "현재 아이템을 판매할 수 없습니다.");

@@ -39,6 +39,9 @@ struct PROJECTA_API FRunShopBuyerView
 
     UPROPERTY()
     float MaxHP = 0.f;
+
+    UPROPERTY()
+    float MaxMP = 0.f;
 };
 
 // Read-only presentation values; clients never restore this projection into an authoritative Run.
@@ -139,6 +142,11 @@ struct PROJECTA_API FGameplayViewState
 
     UPROPERTY()
     TArray<FRunShopBuyerView> ShopBuyerViews;
+
+    // Maximum HP and MP of every created character for bag and potion displays.
+    // 가방과 물약 표시에 쓰는 모든 생성 캐릭터의 최대 HP·MP입니다.
+    UPROPERTY()
+    TArray<FRunShopBuyerView> ResourceViews;
 
     UPROPERTY()
     TArray<FGuid> EquipmentEditableCharacterIds;

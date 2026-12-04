@@ -31,14 +31,21 @@
 
 namespace
 {
-    FInventoryDisplayCategory MakeCategory(const FText& Label, const TCHAR* IconTag, const FGameplayTagQuery& Query = FGameplayTagQuery(), bool bSkills = false)
+    FInventoryDisplayCategory MakeCategory(const FText& Label, const TCHAR* IconTag, const FGameplayTagQuery& Query = FGameplayTagQuery(), bool bSkills = false, bool bPotions = false)
     {
         FInventoryDisplayCategory Category;
         Category.Label = Label;
         if (IconTag) Category.IconTags.AddTag(FGameplayTag::RequestGameplayTag(FName(IconTag)));
         Category.Query = Query;
         Category.bSkills = bSkills;
+        Category.bPotions = bPotions;
         return Category;
+    }
+
+    FText PotionEffect(const FRunPotionDefinition& Potion)
+    {
+        const FText Resource = Potion.ItemTag == RunRecoveryRules::GetManaPotionTag() ? NSLOCTEXT("RunPotion", "MP", "MP") : NSLOCTEXT("RunPotion", "HP", "HP");
+        return Potion.bRestoreFull ? FText::Format(NSLOCTEXT("RunPotion", "FullEffect", "{0} 전부 회복"), Resource) : FText::Format(NSLOCTEXT("RunPotion", "AmountEffect", "{0} {1} 회복"), Resource, FText::AsNumber(Potion.Amount));
     }
 
     FText SlotName(FGameplayTag Slot)
@@ -85,7 +92,7 @@ void UCharacterInventoryPanel::InitializeCategories()
     Other.NoExprMatch().AddExpr(Weapon).AddExpr(Shield).AddExpr(Ammo);
     // The fallback query also keeps unknown future item tags visible instead of dropping their copies.
     // 기본 분류 쿼리는 향후 알 수 없는 아이템 태그의 사본도 누락하지 않고 표시합니다.
-    Categories = { MakeCategory(NSLOCTEXT("Inventory", "AllCategory", "전체"), nullptr), MakeCategory(NSLOCTEXT("Inventory", "WeaponsCategory", "무기"), TEXT("Item.Weapon.Sword"), FGameplayTagQuery::BuildQuery(Weapon)), MakeCategory(NSLOCTEXT("Inventory", "ShieldsCategory", "방패"), TEXT("Item.Weapon.Shield"), FGameplayTagQuery::BuildQuery(Shield)), MakeCategory(NSLOCTEXT("Inventory", "AmmoCategory", "탄약"), TEXT("Item.Weapon.ArrowBolt"), FGameplayTagQuery::BuildQuery(Ammo)), MakeCategory(NSLOCTEXT("Inventory", "OtherCategory", "기타"), TEXT("Item.Weapon.Other"), FGameplayTagQuery::BuildQuery(Other)), MakeCategory(NSLOCTEXT("Inventory", "SkillsCategory", "스킬"), TEXT("Item.Weapon.Spellbook"), FGameplayTagQuery(), true) };
+    Categories = { MakeCategory(NSLOCTEXT("Inventory", "AllCategory", "전체"), nullptr), MakeCategory(NSLOCTEXT("Inventory", "WeaponsCategory", "무기"), TEXT("Item.Weapon.Sword"), FGameplayTagQuery::BuildQuery(Weapon)), MakeCategory(NSLOCTEXT("Inventory", "ShieldsCategory", "방패"), TEXT("Item.Weapon.Shield"), FGameplayTagQuery::BuildQuery(Shield)), MakeCategory(NSLOCTEXT("Inventory", "AmmoCategory", "탄약"), TEXT("Item.Weapon.ArrowBolt"), FGameplayTagQuery::BuildQuery(Ammo)), MakeCategory(NSLOCTEXT("Inventory", "OtherCategory", "기타"), TEXT("Item.Weapon.Other"), FGameplayTagQuery::BuildQuery(Other)), MakeCategory(NSLOCTEXT("Inventory", "PotionsCategory", "물약"), nullptr, FGameplayTagQuery(), false, true), MakeCategory(NSLOCTEXT("Inventory", "SkillsCategory", "스킬"), TEXT("Item.Weapon.Spellbook"), FGameplayTagQuery(), true) };
 }
 
 void UCharacterInventoryPanel::NativeOnInitialized()
@@ -157,6 +164,8 @@ void UCharacterInventoryPanel::NativeOnInitialized()
     SkillStatusText = AddText(ListContent, FText::GetEmpty(), 15, 8.0f);
     SkillList = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("InventorySkills"));
     ListContent->AddChildToVerticalBox(SkillList);
+    PotionList = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("InventoryPotions"));
+    ListContent->AddChildToVerticalBox(PotionList);
 
     DetailsPanel = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("SelectedInventoryItem"));
     Theme.StyleInset(DetailsPanel);
@@ -309,6 +318,41 @@ void UCharacterInventoryPanel::AddSkill(const USkillDefinitionDataAsset* Skill)
     Card->SetToolTipText(SourceText.IsEmpty() ? Tooltip : FText::Format(NSLOCTEXT("Inventory", "SkillSourceTooltip", "{0}\n{1}"), Tooltip, SourceText));
 }
 
+void UCharacterInventoryPanel::AddPotion(const FRunPotionDefinition& Potion, int32 Quantity)
+{
+    const UDemonicUITheme& Theme = UDemonicUITheme::Get();
+    UBorder* Card = WidgetTree->ConstructWidget<UBorder>();
+    Theme.StyleInset(Card);
+    Card->SetPadding(FMargin(8.0f, 6.0f));
+    PotionList->AddChildToVerticalBox(Card)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 2.0f));
+    UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
+    Card->SetContent(Row);
+    UVerticalBox* Info = WidgetTree->ConstructWidget<UVerticalBox>();
+    UHorizontalBoxSlot* InfoSlot = Row->AddChildToHorizontalBox(Info);
+    InfoSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+    InfoSlot->SetVerticalAlignment(VAlign_Center);
+    UTextBlock* Name = AddText(Info, Potion.DisplayName, 16, 2.0f);
+    if (const FRunWeaponRarityRule* Rarity = DisplayedRarities.FindByPredicate([&Potion](const FRunWeaponRarityRule& Rule) { return Rule.RarityTag == Potion.RarityTag; })) Name->SetColorAndOpacity(Rarity->Color);
+    AddText(Info, FText::Format(NSLOCTEXT("RunPotion", "BagLine", "{0} · 보유 {1}개"), PotionEffect(Potion), FText::AsNumber(Quantity)), 14, 0.0f);
+    const bool bMana = Potion.ItemTag == RunRecoveryRules::GetManaPotionTag();
+    const bool bNeeded = bMana ? DisplayedMember.CurrentMP >= 0.f && DisplayedMember.CurrentMP < DisplayedMaxMP : DisplayedMember.CurrentHP > 0.f && DisplayedMember.CurrentHP < DisplayedMaxHP;
+    USizeBox* ButtonSize = WidgetTree->ConstructWidget<USizeBox>();
+    ButtonSize->SetWidthOverride(96.0f);
+    Row->AddChildToHorizontalBox(ButtonSize)->SetVerticalAlignment(VAlign_Center);
+    UGameplayActionButton* Button = WidgetTree->ConstructWidget<UGameplayActionButton>();
+    Button->OnActionRequested.AddUObject(this, &UCharacterInventoryPanel::HandlePotionUse);
+    Button->Configure(Potion.PotionId, !bCanUsePotions ? NSLOCTEXT("RunPotion", "OutOfCombatOnly", "사용 불가") : bNeeded ? NSLOCTEXT("RunPotion", "Use", "사용") : bMana ? NSLOCTEXT("RunPotion", "FullMPShort", "MP 가득") : NSLOCTEXT("RunPotion", "FullHPShort", "HP 가득"));
+    Theme.StyleButton(Button);
+    Button->SetIsEnabled(bCanUsePotions && bNeeded && Quantity > 0);
+    Button->SetToolTipText(NSLOCTEXT("RunPotion", "UseHint", "전투 밖(지도·인카운터 선택·상점)에서 본인 생존 캐릭터만 사용할 수 있습니다."));
+    ButtonSize->SetContent(Button);
+}
+
+void UCharacterInventoryPanel::HandlePotionUse(FName PotionId)
+{
+    if (AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>(); Controller && bCanUsePotions) Controller->RequestUsePotion(DisplayedMember.CharacterId, PotionId);
+}
+
 void UCharacterInventoryPanel::ResolveDisplayedSkills()
 {
     DisplayedSkills.Reset();
@@ -365,8 +409,16 @@ void UCharacterInventoryPanel::RefreshInventory(const FGameplayViewState& View, 
     ItemCountText->SetVisibility(Member ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     StatusText->SetVisibility(ESlateVisibility::Visible);
     GoldText->SetText(Member ? FText::Format(NSLOCTEXT("Inventory", "Gold", "보유 골드 {0}G"), FText::AsNumber(Member->Gold)) : FText::GetEmpty());
+    const FRunShopBuyerView* Resource = Member ? View.ResourceViews.FindByPredicate([CharacterId](const FRunShopBuyerView& Entry) { return Entry.CharacterId == CharacterId; }) : nullptr;
+    DisplayedMaxHP = Resource ? Resource->MaxHP : 0.0f;
+    DisplayedMaxMP = Resource ? Resource->MaxMP : 0.0f;
+    DisplayedPotions = View.RecoveryState.SchemaVersion == RunRecoveryRules::PotionSchemaVersion ? View.RecoveryState.Potions : TArray<FRunPotionDefinition>();
+    bCanUsePotions = Member && Controller && Controller->CanUsePotions(View, CharacterId);
+    if (Resource && Member->CurrentMP >= 0.f) GoldText->SetText(FText::Format(NSLOCTEXT("Inventory", "GoldHPAndMP", "{0} · HP {1}/{2} · MP {3}/{4}"), GoldText->GetText(), FText::AsNumber(Member->CurrentHP), FText::AsNumber(Resource->MaxHP), FText::AsNumber(Member->CurrentMP), FText::AsNumber(Resource->MaxMP)));
     StatusText->SetText(!Member ? NSLOCTEXT("Inventory", "NoInventory", "직접 조작 캐릭터가 없어 표시할 인벤토리가 없습니다.") : Member->CurrentHP == 0.0f ? NSLOCTEXT("Inventory", "DeadInventory", "사망 · 보유 아이템과 스킬 보기") : bCanChangeEquipment ? NSLOCTEXT("Inventory", "ListDragHint", "선택하여 상세 보기 · 슬롯으로 끌어 장착") : NSLOCTEXT("Inventory", "ListReadOnlyHint", "선택하여 상세 보기 · 장비 변경은 상점에서"));
-    if (Member && Controller && Controller->IsItemSalePending()) StatusText->SetText(NSLOCTEXT("InventorySale", "Pending", "아이템 판매를 저장하고 있습니다."));
+    if (Member && Controller && Controller->IsPotionUsePending()) StatusText->SetText(NSLOCTEXT("RunPotion", "Pending", "물약 사용을 저장하고 있습니다."));
+    else if (Member && Controller && !Controller->GetPotionMessage().IsEmpty() && Categories.IsValidIndex(SelectedCategoryIndex) && Categories[SelectedCategoryIndex].bPotions) StatusText->SetText(Controller->GetPotionMessage());
+    else if (Member && Controller && Controller->IsItemSalePending()) StatusText->SetText(NSLOCTEXT("InventorySale", "Pending", "아이템 판매를 저장하고 있습니다."));
     else if (Member && Controller && Controller->IsEquipmentChangePending()) StatusText->SetText(NSLOCTEXT("Equipment", "Pending", "장비 변경을 저장하고 있습니다."));
     else if (Member && Controller && !Controller->GetItemSaleMessage().IsEmpty()) StatusText->SetText(Controller->GetItemSaleMessage());
     else if (Member && Controller && !Controller->GetEquipmentMessage().IsEmpty()) StatusText->SetText(Controller->GetEquipmentMessage());
@@ -399,10 +451,13 @@ void UCharacterInventoryPanel::RebuildList()
 {
     ItemList->ClearChildren();
     SkillList->ClearChildren();
+    PotionList->ClearChildren();
     ItemRows.Reset();
     VisibleItemIndices.Reset();
     const bool bSkills = Categories[SelectedCategoryIndex].bSkills;
-    ItemList->SetVisibility(bSkills ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+    const bool bPotions = Categories[SelectedCategoryIndex].bPotions;
+    ItemList->SetVisibility(bSkills || bPotions ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+    PotionList->SetVisibility(bPotions ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
     SkillList->SetVisibility(bSkills ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
     SkillStatusText->SetVisibility(bSkills && !SkillStatusText->GetText().IsEmpty() ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     TArray<int32> Counts;
@@ -416,13 +471,16 @@ void UCharacterInventoryPanel::RebuildList()
         for (int32 CategoryIndex = 0; CategoryIndex < Categories.Num(); ++CategoryIndex)
         {
             const FInventoryDisplayCategory& Category = Categories[CategoryIndex];
-            if (Category.bSkills || (!Category.Query.IsEmpty() && !Category.Query.Matches(Item.Tags))) continue;
+            if (Category.bSkills || Category.bPotions || (!Category.Query.IsEmpty() && !Category.Query.Matches(Item.Tags))) continue;
             ++Counts[CategoryIndex];
             if (CategoryIndex == SelectedCategoryIndex) AddItem(Item, ItemIndex);
         }
     }
+    int32 PotionCount = 0;
+    for (const FRunPotionStack& Stack : DisplayedMember.Potions) PotionCount += Stack.Quantity;
     for (int32 Index = 0; Index < Categories.Num(); ++Index)
     {
+        if (Categories[Index].bPotions) Counts[Index] = PotionCount;
         CategoryCounts[Index]->SetText(Categories[Index].bSkills ? bSkillsUnavailable ? NSLOCTEXT("Inventory", "UnknownSkillCount", "?") : FText::AsNumber(DisplayedSkills.Num()) : FText::AsNumber(Counts[Index]));
         CategoryButtons[Index]->SetIsEnabled(DisplayedMember.bCreated);
         UDemonicUITheme::Get().StyleButton(CategoryButtons[Index], Index == SelectedCategoryIndex);
@@ -433,7 +491,15 @@ void UCharacterInventoryPanel::RebuildList()
         for (const USkillDefinitionDataAsset* Skill : DisplayedSkills) AddSkill(Skill);
         if (DisplayedSkills.IsEmpty() && !bSkillsUnavailable) AddText(SkillList, NSLOCTEXT("Inventory", "EmptySkills", "보유한 스킬이 없습니다."), 16);
     }
-    const bool bEmptyItems = !bSkills && VisibleItemIndices.IsEmpty() && DisplayedMember.bCreated;
+    if (bPotions && DisplayedMember.bCreated)
+    {
+        for (const FRunPotionStack& Stack : DisplayedMember.Potions)
+        {
+            if (const FRunPotionDefinition* Potion = DisplayedPotions.FindByPredicate([&Stack](const FRunPotionDefinition& Candidate) { return Candidate.PotionId == Stack.PotionId; })) AddPotion(*Potion, Stack.Quantity);
+        }
+        if (DisplayedMember.Potions.IsEmpty()) AddText(PotionList, DisplayedPotions.IsEmpty() ? NSLOCTEXT("RunPotion", "LegacyRun", "이 저장에는 물약이 없습니다. 새 Run에서 이용할 수 있습니다.") : NSLOCTEXT("RunPotion", "EmptyBag", "보유한 물약이 없습니다. 물약 상점에서 구매할 수 있습니다."), 16);
+    }
+    const bool bEmptyItems = !bSkills && !bPotions && VisibleItemIndices.IsEmpty() && DisplayedMember.bCreated;
     const FText EmptyBag = bCanChangeEquipment ? NSLOCTEXT("Inventory", "EmptyBag", "가방이 비어 있습니다.\n장착 아이템을 이곳으로 끌어 해제할 수 있습니다.") : NSLOCTEXT("Inventory", "EmptyReadOnlyBag", "가방이 비어 있습니다.\n장착 중인 아이템은 현재 장비에서 확인하세요.");
     EmptyItemsText->SetText(BagCount == 0 ? EmptyBag : FText::Format(NSLOCTEXT("Inventory", "EmptyCategory", "{0} 분류에 보관된 아이템이 없습니다.\n전체 탭에서 다른 아이템을 확인하세요."), Categories[SelectedCategoryIndex].Label));
     EmptyItemsText->SetVisibility(bEmptyItems ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);

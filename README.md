@@ -13,7 +13,7 @@ README에는 개요·실행·빌드·문서 안내만 둔다. 기능별 상세 �
 | Run | (인카운터 3회 → PvE → 인카운터 3회 → 로컬 Snapshot) × 10. Run 종료 시 MMR만 반영하는 정책(정산 미구현) | [Run 진행](Docs/GAME_STATUS.md#2-run-진행) |
 | 전투 | 라운드 계획 후 속도 차만큼 시간차 자동 실행. 이동 SAP, 스킬 AP(GAS). 서버 충돌 판정 | [전투 규칙](Docs/GAME_STATUS.md#6-라운드-전투) |
 | 장비·스킬 | 무기 2·방어구 4·액세서리 1칸. 무기는 고정 등급과 태그 조건으로 추첨한 스킬 1개 | [장비](Docs/GAME_STATUS.md#3-장비와-무기-스킬) |
-| 상점·인카운터 | 기본·등급별·태그별 상점, 회복의 샘물·소모품상점·부활소. 구매·판매·리롤 | [상점 분류](Docs/GAME_STATUS.md#4-상점과-인카운터) |
+| 상점·인카운터 | 기본·등급별·태그별 상점, 회복의 샘물·물약 상점. 구매·판매·리롤 | [상점 분류](Docs/GAME_STATUS.md#4-상점과-인카운터) |
 | PvE 난이도 | 하·중·상(초원·석조 던전·얼음 성채). 편성·체력 곡선·골드는 CSV | [난이도 규칙](Docs/PROJECT_PLAN.md#5-1-목표-run과-회복-시험-데이터) |
 | 저장 | 전투 밖 일반 저장, 전투 중 Ready 경계 체크포인트. 저장 실패 시 준비 완료를 막음 | [저장 경계](Docs/PROJECT_PLAN.md#5-저장과-멀티플레이-연결-경계) |
 | 멀티플레이 | 같은 PC Listen Server 2·4인 개발 협동, Steam 480 연결 시제품. PlayFab·중앙 저장·2PC 확인은 대기 | [멀티플레이 계약](Docs/MULTIPLAYER.md) |
@@ -86,6 +86,7 @@ C++ 파일을 추가·삭제하거나 이름을 바꾼 뒤에는 프로젝트 �
 | [SKILL_RARITY_PROBABILITIES](DataCatalogs/SKILL_RARITY_PROBABILITIES.csv)* | 장비 5등급×스킬 5등급 가중치 |
 | [SKILL_STATUS_EFFECTS](DataCatalogs/SKILL_STATUS_EFFECTS.csv)* | 공격 스킬별 잠정 상태이상 태그·수치 |
 | [ENCOUNTER_POOL](DataCatalogs/ENCOUNTER_POOL.csv)* | 인카운터 활성 13개·비활성 15개의 그룹/변형 가중치·상품 필터 |
+| [POTIONS](DataCatalogs/POTIONS.csv)* | 물약 상점의 회복약·마나 물약 4등급 회복량·가격 |
 | [MONSTER_STATS](DataCatalogs/MONSTER_STATS.csv)* | 몬스터 13종의 태그·HP/AP/SAP/속도·원본 스킬 |
 | [MONSTER_SPAWN_PROBABILITIES](DataCatalogs/MONSTER_SPAWN_PROBABILITIES.csv)* | 활성 12종의 출현 가중치(합 100) |
 | [MONSTER_ENCOUNTERS](DataCatalogs/MONSTER_ENCOUNTERS.csv)* | 10묶음의 지역·선봉·적 수·배율·골드·성장·휴식 |

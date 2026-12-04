@@ -190,9 +190,10 @@ namespace NormalTargetRunReview
                         && Member.Skills.Contains(Member.InnateSkills[0])
                         && RunEquipmentRules::BuildEquippedSkills(Member, EquippedSkills, Error)
                         && Member.Skills == EquippedSkills
-                        && Member.Consumables.Num() == 1
-                        && Member.Consumables[0].Quantity == Run->GetRecoveryState().StartingQuantity;
-                    if (!Check(bValid, TEXT("Every fresh character retains authored maximum HP, unarmed, equipped weapon skills and normal consumable quantity: ")
+                        && Member.Consumables.IsEmpty()
+                        && Member.Potions.IsEmpty()
+                        && Member.CurrentMP >= 0.f;
+                    if (!Check(bValid, TEXT("Every fresh character retains authored maximum HP, unarmed, equipped weapon skills, maximum MP and no starting potion: ")
                         + Error.ToString())) return End();
                 }
                 bInitialPartyRecorded = true;
@@ -482,8 +483,10 @@ namespace NormalTargetRunReview
             const FGameplayTag Tag = Encounter->GetResolvedTag();
             const bool bRecovery = Tag.MatchesTag(FRunEncounterOffer::GetRecoveryTag());
             const bool bRevival = Tag.MatchesTag(FRunEncounterOffer::GetRevivalTag());
-            const bool bConsumable = Tag.MatchesTag(FRunEncounterOffer::GetConsumableShopTag());
             const FRunRecoveryState& Rules = Run->GetRecoveryState();
+            // Potion Runs sell bag potions through product cards; this route exercises only single-button services.
+            // 물약 Run은 상품 카드로 물약을 팔며 이 경로는 단일 버튼 서비스만 실행합니다.
+            const bool bConsumable = Tag.MatchesTag(FRunEncounterOffer::GetConsumableShopTag()) && Rules.SchemaVersion != RunRecoveryRules::PotionSchemaVersion;
             const int32 ServicePrice = bRecovery ? Rules.RecoveryPrice : bRevival ? Rules.RevivalPrice : Rules.ConsumablePrice;
             if ((bRecovery || bRevival || bConsumable) && !AttemptedServices.Contains(VisitKey) && Member->Gold >= ServicePrice && (bRecovery ? Member->CurrentHP > 0.f && Member->CurrentHP < Profession.MaxHP : bRevival ? Member->CurrentHP == 0.f : Member->CurrentHP > 0.f))
             {

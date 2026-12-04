@@ -1351,6 +1351,204 @@
       "key": "MissingAssets",
       "source": "전투에 필요한 에셋을 불러오지 못했습니다. 선택 화면에서 다시 시도하세요.",
       "translation": "Required combat assets could not be loaded. Try again from the selection screen."
+    },
+    {
+      "namespace": "CombatRoundCoordinatorText",
+      "key": "InsufficientAmmo",
+      "source": "화살통의 탄약이 부족합니다.",
+      "translation": "Not enough ammunition in the quiver."
+    },
+    {
+      "namespace": "RunPotion",
+      "key": "Purchased",
+      "source": "물약을 구매해 가방에 보관했습니다. 전투 밖에서 인벤토리의 물약 탭으로 사용하세요.",
+      "translation": "Potion purchased and stored in the bag. Use it outside combat from the Potions tab of the inventory."
+    },
+    {
+      "namespace": "RunPotion",
+      "key": "Disconnected",
+      "source": "협동 참가자의 연결 상태를 확인해 주세요.",
+      "translation": "Check the connection status of the co-op participants."
+    },
+    {
+      "namespace": "RunPotion",
+      "key": "UnboundOwner",
+      "source": "현재 연결에 배정된 본인 캐릭터만 물약을 사용할 수 있습니다.",
+      "translation": "Only your own character assigned to this connection can use potions."
+    },
+    {
+      "namespace": "RunPotion",
+      "key": "Used",
+      "source": "{0}을(를) 사용했습니다.",
+      "translation": "Used {0}."
+    },
+    {
+      "namespace": "RunStateRecoveryText",
+      "key": "PotionUnavailable",
+      "source": "지금은 물약을 사용할 수 없습니다.",
+      "translation": "Potions cannot be used right now."
+    },
+    {
+      "namespace": "RunRecoveryTypesText",
+      "key": "InvalidPotionCsv",
+      "source": "물약 CSV의 열·ID·태그·회복량 또는 가격이 올바르지 않습니다.",
+      "translation": "The potion CSV has invalid columns, IDs, tags, restore amounts or prices."
+    },
+    {
+      "namespace": "RunRecoveryTypesText",
+      "key": "InvalidPotionRules",
+      "source": "저장된 물약·회복 규칙이 올바르지 않습니다.",
+      "translation": "The saved potion or recovery rules are invalid."
+    },
+    {
+      "namespace": "RunStateRecoveryText",
+      "key": "FullMP",
+      "source": "MP가 가득 차 있습니다.",
+      "translation": "MP is already full."
+    },
+    {
+      "namespace": "RunStateRecoveryText",
+      "key": "FullHP",
+      "source": "HP가 가득 차 있습니다.",
+      "translation": "HP is already full."
+    },
+    {
+      "namespace": "RunStateRecoveryText",
+      "key": "DeadPotion",
+      "source": "사망한 캐릭터는 물약을 사용할 수 없습니다.",
+      "translation": "A dead character cannot use potions."
+    },
+    {
+      "namespace": "CombatPlanning",
+      "key": "SkillAmmoCost",
+      "source": "{0} · 탄약 {1}",
+      "translation": "{0} · Ammo {1}"
+    },
+    {
+      "namespace": "CombatPlanning",
+      "key": "SkillAmmoRemaining",
+      "source": "{0}\n남은 탄약 {1}발",
+      "translation": "{0}\n{1} ammo left"
+    },
+    {
+      "namespace": "RunPotion",
+      "key": "MP",
+      "source": "MP",
+      "translation": "MP"
+    },
+    {
+      "namespace": "RunPotion",
+      "key": "HP",
+      "source": "HP",
+      "translation": "HP"
+    },
+    {
+      "namespace": "RunPotion",
+      "key": "FullEffect",
+      "source": "{0} 전부 회복",
+      "translation": "Restores all {0}"
+    },
+    {
+      "namespace": "RunPotion",
+      "key": "AmountEffect",
+      "source": "{0} {1} 회복",
+      "translation": "Restores {1} {0}"
+    },
+    {
+      "namespace": "Inventory",
+      "key": "PotionsCategory",
+      "source": "물약",
+      "translation": "Potions"
+    },
+    {
+      "namespace": "RunPotion",
+      "key": "BagLine",
+      "source": "{0} · 보유 {1}개",
+      "translation": "{0} · Owned {1}"
+    },
+    {
+      "namespace": "RunPotion",
+      "key": "OutOfCombatOnly",
+      "source": "사용 불가",
+      "translation": "Unavailable"
+    },
+    {
+      "namespace": "RunPotion",
+      "key": "Use",
+      "source": "사용",
+      "translation": "Use"
+    },
+    {
+      "namespace": "RunPotion",
+      "key": "FullMPShort",
+      "source": "MP 가득",
+      "translation": "MP full"
+    },
+    {
+      "namespace": "RunPotion",
+      "key": "FullHPShort",
+      "source": "HP 가득",
+      "translation": "HP full"
+    },
+    {
+      "namespace": "RunPotion",
+      "key": "UseHint",
+      "source": "전투 밖(지도·인카운터 선택·상점)에서 본인 생존 캐릭터만 사용할 수 있습니다.",
+      "translation": "Only your own living character can use this outside combat (map, encounter choice, shop)."
+    },
+    {
+      "namespace": "Inventory",
+      "key": "GoldHPAndMP",
+      "source": "{0} · HP {1}/{2} · MP {3}/{4}",
+      "translation": "{0} · HP {1}/{2} · MP {3}/{4}"
+    },
+    {
+      "namespace": "RunPotion",
+      "key": "Pending",
+      "source": "물약 사용을 저장하고 있습니다.",
+      "translation": "Saving potion use."
+    },
+    {
+      "namespace": "RunPotion",
+      "key": "LegacyRun",
+      "source": "이 저장에는 물약이 없습니다. 새 Run에서 이용할 수 있습니다.",
+      "translation": "This save has no potions. They are available in new Runs."
+    },
+    {
+      "namespace": "RunPotion",
+      "key": "EmptyBag",
+      "source": "보유한 물약이 없습니다. 물약 상점에서 구매할 수 있습니다.",
+      "translation": "You have no potions. Buy them at the potion shop."
+    },
+    {
+      "namespace": "RunSkillShop",
+      "key": "BalanceHPAndMP",
+      "source": "{0} · MP {1}/{2}",
+      "translation": "{0} · MP {1}/{2}"
+    },
+    {
+      "namespace": "RunPotion",
+      "key": "ShopHint",
+      "source": "물약은 가방에 보관되며 전투 밖에서 인벤토리의 물약 탭으로 사용합니다. 전투 중에는 사용할 수 없습니다.",
+      "translation": "Potions are kept in the bag and used outside combat from the Potions tab of the inventory. They cannot be used in combat."
+    },
+    {
+      "namespace": "RunRecovery",
+      "key": "LivingOnly",
+      "source": "생존자만",
+      "translation": "Living only"
+    },
+    {
+      "namespace": "RunPotion",
+      "key": "PriceLine",
+      "source": "{0}G · {1} · 보유 {2}개",
+      "translation": "{0}G · {1} · Owned {2}"
+    },
+    {
+      "namespace": "RunItem",
+      "key": "AmmoCapacity",
+      "source": "{0}\n탄약 {1}발 · 새 전투 시작 시 보충",
+      "translation": "{0}\n{1} ammo · Refilled at the start of each new combat"
     }
   ]
 }

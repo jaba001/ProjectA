@@ -46,6 +46,7 @@ struct FInventoryDisplayCategory
     FGameplayTagContainer IconTags;
     FGameplayTagQuery Query;
     bool bSkills = false;
+    bool bPotions = false;
 };
 
 UCLASS()
@@ -72,6 +73,8 @@ private:
     void RefreshSelectedItem();
     void RefreshSaleControls();
     void HandleSaleAction(FName ActionId);
+    void AddPotion(const FRunPotionDefinition& Potion, int32 Quantity);
+    void HandlePotionUse(FName PotionId);
     void ResolveDisplayedSkills();
     bool CanAcceptDrop(const UEquipmentDragDropOperation* Operation, FGameplayTag TargetSlot) const;
     bool HandleDrop(const UEquipmentDragDropOperation* Operation, FGameplayTag TargetSlot);
@@ -81,6 +84,16 @@ private:
 
     UPROPERTY(Transient)
     TArray<FRunWeaponRarityRule> DisplayedRarities;
+
+    UPROPERTY(Transient)
+    TArray<FRunPotionDefinition> DisplayedPotions;
+
+    float DisplayedMaxHP = 0.0f;
+    float DisplayedMaxMP = 0.0f;
+    bool bCanUsePotions = false;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UVerticalBox> PotionList;
 
     bool bCanChangeEquipment = false;
     bool bCanSellItems = false;
