@@ -193,7 +193,7 @@ bool URunEncounterPoolDataAsset::BuildSkillShop(FRunSkillShopState& OutState, FT
         if (!Skill->ResolveRoundSkill(Definition, OutError)) return false;
         Offer.Tags = Definition.EffectTags;
         Offer.DisplayName = Definition.Name;
-        Offer.Description = FText::Format(NSLOCTEXT("RunSkillShop", "SkillDetails", "{0}\nAP {1} · 위력 {2}"), Skill->SkillDescription, FText::AsNumber(Definition.ActionPointCost), FText::AsNumber(Definition.Power));
+        Offer.Description = FText::Format(NSLOCTEXT("RunSkillShop", "SkillDetailsMP", "{0}\nMP {1} · 위력 {2}"), Skill->SkillDescription, FText::AsNumber(Definition.MPCost), FText::AsNumber(Definition.Power));
     }
     if (!RollSkillShop(State, true, OutError)) return false;
     OutState = MoveTemp(State);

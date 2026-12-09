@@ -35,7 +35,7 @@ namespace CombatSkillBalanceTests
             Definition->RoundDefinition.Kind = ECombatRoundSkillKind::Projectile;
             Definition->RoundDefinition.Approach = ECombatRoundApproach::None;
             Definition->RoundDefinition.Power = 19.f;
-            Definition->RoundDefinition.ActionPointCost = 1;
+            Definition->RoundDefinition.MPCost = 1;
             Definition->RoundDefinition.SubActionPointCost = 0;
             Definition->RoundDefinition.WindupSeconds = 0.2f;
             Definition->RoundDefinition.EffectTags.AddTag(ProjectACombatTags::Skill_Effect_Damage);
@@ -52,7 +52,7 @@ namespace CombatSkillBalanceTests
             Candidate.BaseWeight = 1.f;
             Candidate.Balance.RarityTag = RunSkillBalance::ResolveRarityTag(TEXT("흰색"));
             Candidate.Balance.Power = 43.f;
-            Candidate.Balance.ActionPointCost = 3;
+            Candidate.Balance.MPCost = 3;
             Candidate.Balance.SubActionPointCost = 1;
             Candidate.Balance.WindupSeconds = 0.7f;
             Candidate.SelectionTags.AddTag(Candidate.Balance.RarityTag);
@@ -99,8 +99,8 @@ namespace CombatSkillBalanceTests
                 Unit.Team = Index == 0 ? ETeam::Player : ETeam::Enemy;
                 Unit.UnitClass = FSoftObjectPath(Index == 0 ? APlayerUnit::StaticClass() : AEnemyUnit::StaticClass());
                 Unit.CharacterName = FText::FromString(Index == 0 ? TEXT("Frozen Player") : TEXT("Frozen Opponent"));
-                Unit.MaxAP = 3;
-                Unit.AP = 3;
+                Unit.MaxMP = 3;
+                Unit.MP = 3;
                 Unit.MaxSubAP = 1;
                 Unit.SubAP = 1;
                 Unit.GridCoord = FIntPoint(1, Index == 0 ? 0 : 3);
@@ -120,7 +120,7 @@ namespace CombatSkillBalanceTests
             Opponent.MemberId = TEXT("OpponentOne");
             Opponent.ClassId = TEXT("FrozenOpponent");
             Opponent.CharacterName = TEXT("Frozen Opponent");
-            Opponent.Stats.MaxActionPoints = 3;
+            Opponent.Stats.MaxMP = 3;
             Opponent.Stats.MaxSubActionPoints = 1;
             Opponent.SkillIds.Add(TEXT("FrozenSkill"));
             return Result;
@@ -145,7 +145,7 @@ bool FCombatFrozenSkillContractTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("The authored GAS profile resolves"), Fixture.Definition->ResolveRoundSkill(Original, Error))) return false;
     FCombatRoundSkill Expected = Original;
     Expected.Power = 43.f;
-    Expected.ActionPointCost = 3;
+    Expected.MPCost = 3;
     Expected.SubActionPointCost = 1;
     Expected.WindupSeconds = 0.7f;
     FCombatRoundSkill Resolved;
@@ -183,13 +183,13 @@ bool FCombatFrozenSkillCheckpointTest::RunTest(const FString& Parameters)
     CombatSkillBalanceTests::FFixture Fixture;
     FText Error;
     FCombatCheckpointData Checkpoint = Fixture.Checkpoint();
-    if (!TestTrue(TEXT("The Snapshot boundary accepts both teams using the frozen AP and SAP costs"), UCombatCheckpointLibrary::Validate(Checkpoint, Fixture.Party, Error, &Fixture.Rules))) return false;
+    if (!TestTrue(TEXT("The Snapshot boundary accepts both teams using the frozen MP and SAP costs"), UCombatCheckpointLibrary::Validate(Checkpoint, Fixture.Party, Error, &Fixture.Rules))) return false;
     for (int32 UnitIndex = 0; UnitIndex < 2; ++UnitIndex)
     {
         FCombatCheckpointData Insufficient = Checkpoint;
-        Insufficient.Units[UnitIndex].AP = 1;
+        Insufficient.Units[UnitIndex].MP = 1;
         TestTrue(TEXT("The old asset cost still validates without a new Run balance"), UCombatCheckpointLibrary::Validate(Insufficient, Fixture.Party, Error));
-        TestFalse(TEXT("Frozen AP is validated for the player and the Snapshot enemy equally"), UCombatCheckpointLibrary::Validate(Insufficient, Fixture.Party, Error, &Fixture.Rules));
+        TestFalse(TEXT("Frozen MP is validated for the player and the Snapshot enemy equally"), UCombatCheckpointLibrary::Validate(Insufficient, Fixture.Party, Error, &Fixture.Rules));
         Insufficient = Checkpoint;
         Insufficient.Units[UnitIndex].SubAP = 0;
         TestFalse(TEXT("Frozen SAP cannot be bypassed by checkpoint restoration"), UCombatCheckpointLibrary::Validate(Insufficient, Fixture.Party, Error, &Fixture.Rules));
@@ -199,7 +199,7 @@ bool FCombatFrozenSkillCheckpointTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Shared skill IDs have identical costs when the enemy registers first"), UCombatCheckpointLibrary::Validate(Checkpoint, Fixture.Party, Error, &Fixture.Rules));
     const FCombatCheckpointData Before = Checkpoint;
     FRunWeaponSkillRulesState Invalid = Fixture.Rules;
-    Invalid.Candidates[0].Balance.ActionPointCost = 101;
+    Invalid.Candidates[0].Balance.MPCost = 101;
     TestFalse(TEXT("Malformed tuning fails before restoring any command"), UCombatCheckpointLibrary::Validate(Checkpoint, Fixture.Party, Error, &Invalid));
     TestTrue(TEXT("Validation never rewrites the saved commands or Snapshot"), FCombatCheckpointData::StaticStruct()->CompareScriptStruct(&Checkpoint, &Before, 0));
     return true;
@@ -223,7 +223,7 @@ bool FCombatFrozenSkillSerializationTest::RunTest(const FString& Parameters)
     if (!TestNotNull(TEXT("The frozen balance restores"), Restored.Get())) return false;
     Fixture.Rules.Candidates[0].Balance.Power = 999.f;
     Fixture.Definition->RoundDefinition.Power = 700.f;
-    Fixture.Definition->RoundDefinition.ActionPointCost = 7;
+    Fixture.Definition->RoundDefinition.MPCost = 7;
     Fixture.Definition->RoundDefinition.WindupSeconds = 2.f;
     FCombatRoundSkill Resolved;
     TestTrue(TEXT("Restoration uses the serialized Run values despite changed current defaults"), RunWeaponSkillRules::ResolveSkill(FSoftObjectPath(Fixture.Definition.Get()), Restored->WeaponSkillRules, Resolved, Error) && CombatSkillBalanceTests::SameSkill(Resolved, Expected));

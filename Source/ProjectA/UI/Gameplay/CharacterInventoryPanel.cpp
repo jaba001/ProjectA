@@ -289,7 +289,7 @@ void UCharacterInventoryPanel::AddSkill(const USkillDefinitionDataAsset* Skill)
     RunItemPresentation::FItemSkillDetails Detail;
     Detail.Name = Name;
     Detail.Description = RunItemPresentation::SkillDescription(Skill);
-    Detail.Stats = bResolvedSkill ? FText::Format(NSLOCTEXT("Inventory", "LegacySkillStats", "위력 {0} · AP {1} / SAP {2} · 선딜 {3}초"), FText::AsNumber(DisplayedSkill.Power), FText::AsNumber(DisplayedSkill.ActionPointCost), FText::AsNumber(DisplayedSkill.SubActionPointCost), FText::AsNumber(DisplayedSkill.WindupSeconds)) : NSLOCTEXT("Inventory", "MissingSkillStats", "스킬 수치 정보를 확인할 수 없습니다.");
+    Detail.Stats = bResolvedSkill ? FText::Format(NSLOCTEXT("Inventory", "LegacySkillStatsMP", "위력 {0} · MP {1} / SAP {2} · 선딜 {3}초"), FText::AsNumber(DisplayedSkill.Power), FText::AsNumber(DisplayedSkill.MPCost), FText::AsNumber(DisplayedSkill.SubActionPointCost), FText::AsNumber(DisplayedSkill.WindupSeconds)) : NSLOCTEXT("Inventory", "MissingSkillStats", "스킬 수치 정보를 확인할 수 없습니다.");
     bool bHasSourceDetails = false;
     for (const FRunEquipmentSlot& EquipmentSlot : DisplayedMember.Equipment.Slots)
     {

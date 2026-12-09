@@ -83,7 +83,7 @@ namespace
 
     FText SkillCostLabel(const FCombatRoundSkill& Skill)
     {
-        const FText Cost = FText::Format(NSLOCTEXT("CombatPlanning", "SkillCost", "AP {0} · SAP {1}"), FText::AsNumber(Skill.ActionPointCost), FText::AsNumber(Skill.SubActionPointCost));
+        const FText Cost = Skill.SubActionPointCost > 0 ? FText::Format(NSLOCTEXT("CombatPlanning", "SkillCostMPSAP", "MP {0} · SAP {1}"), FText::AsNumber(Skill.MPCost), FText::AsNumber(Skill.SubActionPointCost)) : FText::Format(NSLOCTEXT("CombatPlanning", "SkillCostMP", "MP {0}"), FText::AsNumber(Skill.MPCost));
         if (Skill.AmmoCost == 0) return Cost;
         return FText::Format(NSLOCTEXT("CombatPlanning", "SkillAmmoCost", "{0} · 탄약 {1}"), Cost, FText::AsNumber(Skill.AmmoCost));
     }
@@ -679,7 +679,7 @@ void UCombatRoundPlanningWidget::RefreshPartyCards(const ACombatRoundCoordinator
         PartyNames[Index]->SetToolTipText(Name);
         const FText Control = Unit->OwnerSlot == 0 ? NSLOCTEXT("CombatPlanning", "AI", "AI") : Unit->OwnerSlot == OwnerSlot ? NSLOCTEXT("CombatPlanning", "OwnerSelf", "나") : NSLOCTEXT("CombatPlanning", "OwnerTeammate", "팀원");
         FText Detail = FText::Format(NSLOCTEXT("CombatPlanning", "ControlHealth", "{0} · HP {1}"), Control, HealthLabel(Unit->HP));
-        if (IsValid(Unit->Unit)) Detail = FText::Format(NSLOCTEXT("CombatPlanning", "DetailActionPoints", "{0}\nAP {1} · SAP {2}"), Detail, FText::AsNumber(Unit->Unit->GetCurrentActionPoint()), FText::AsNumber(Unit->Unit->GetCurrentSubActionPoint()));
+        if (IsValid(Unit->Unit)) Detail = FText::Format(NSLOCTEXT("CombatPlanning", "DetailMP", "{0}\nMP {1}/{2} · SAP {3}"), Detail, FText::AsNumber(Unit->Unit->GetCurrentMP()), FText::AsNumber(Unit->Unit->GetMaxMP()), FText::AsNumber(Unit->Unit->GetCurrentSubActionPoint()));
         const FCombatRoundSkill* Planned = Coordinator->FindSkill(Unit->Command.SkillId);
         const FText Plan = Unit->HP <= 0.f ? NSLOCTEXT("CombatPlanning", "Dead", "사망") : Planned ? SkillName(*Planned) : Unit->Command.SkillId.IsNone() ? NSLOCTEXT("CombatPlanning", "SkipTurn", "턴 넘기기") : NSLOCTEXT("CombatPlanning", "UnknownSkill", "스킬 확인 필요");
         Detail = FText::Format(NSLOCTEXT("CombatPlanning", "DetailPlan", "{0}\n{1}"), Detail, Plan);
@@ -721,7 +721,7 @@ FCombatPlanningRefreshState UCombatRoundPlanningWidget::CaptureRefreshState() co
         Observation.Name = UnitLabel(Unit).ToString();
         if (!IsValid(Unit.Unit)) continue;
         Observation.bAlive = Unit.Unit->IsUnitAlive();
-        Observation.AP = Unit.Unit->GetCurrentActionPoint();
+        Observation.MP = Unit.Unit->GetCurrentMP();
         Observation.SAP = Unit.Unit->GetCurrentSubActionPoint();
         Observation.MoveRange = Unit.Unit->GetMoveRange();
         if (const UCharacterEquipmentComponent* Equipment = Unit.Unit->CharacterEquipment)
@@ -794,7 +794,7 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
             LoadSelectedCommand();
         }
         if (View.Phase != ECombatRoundPhase::Planning) bChoosingMove = false;
-        const FText Phase = Coordinator->IsSAPMovementInProgress() ? NSLOCTEXT("CombatPlanning", "ExecutingMovement", "SAP 이동 실행") : View.Phase == ECombatRoundPhase::Resolving ? NSLOCTEXT("CombatPlanning", "ExecutingActions", "AP 행동 실행") : RoundPhaseName(View.Phase);
+        const FText Phase = Coordinator->IsSAPMovementInProgress() ? NSLOCTEXT("CombatPlanning", "ExecutingMovement", "SAP 이동 실행") : View.Phase == ECombatRoundPhase::Resolving ? NSLOCTEXT("CombatPlanning", "ExecutingSkills", "스킬 실행") : RoundPhaseName(View.Phase);
         Header->SetText(FText::Format(NSLOCTEXT("CombatPlanning", "RoundHeader", "라운드 {0} · {1}"), FText::AsNumber(View.RoundNumber), Phase));
         TArray<FText> Enemies;
         int32 LivingAllies = 0;
@@ -839,7 +839,7 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
         RefreshPartyCards(Coordinator, Controller->GetRoundParticipantSlot());
         if (SelectedUnit && IsValid(SelectedUnit->Unit))
         {
-            UnitDetails->SetText(FText::Format(NSLOCTEXT("CombatPlanning", "SelectedUnitStats", "{0}\nHP {1} · AP {2} · SAP {3} · 속도 {4}"), UnitLabel(*SelectedUnit), HealthLabel(SelectedUnit->HP), FText::AsNumber(SelectedUnit->Unit->GetCurrentActionPoint()), FText::AsNumber(SelectedUnit->Unit->GetCurrentSubActionPoint()), FText::AsNumber(SelectedUnit->Speed)));
+            UnitDetails->SetText(FText::Format(NSLOCTEXT("CombatPlanning", "SelectedUnitStatsMP", "{0}\nHP {1} · MP {2}/{3} · SAP {4} · 속도 {5}"), UnitLabel(*SelectedUnit), HealthLabel(SelectedUnit->HP), FText::AsNumber(SelectedUnit->Unit->GetCurrentMP()), FText::AsNumber(SelectedUnit->Unit->GetMaxMP()), FText::AsNumber(SelectedUnit->Unit->GetCurrentSubActionPoint()), FText::AsNumber(SelectedUnit->Speed)));
             if (!SelectedUnit->Unit->Consumables.IsEmpty())
             {
                 int32 Quantity = 0;
@@ -876,7 +876,7 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
                     SkillName(*Applied), TargetLabel, SkillCostLabel(*Applied), FText::AsNumber(TotalSAP));
                 SkillDescription->SetText(FText::Join(FText::AsCultureInvariant(TEXT("\n")), TArray<FText>{CombatRoundRules::TargetCoverageText(*Applied), Plan}));
             }
-            else SkillDescription->SetText(bHasSkillPlan ? NSLOCTEXT("CombatPlanning", "UnknownSelectedSkill", "선택한 스킬을 확인할 수 없습니다. 스킬을 다시 선택하거나 취소하세요.") : bHasMovePlan ? NSLOCTEXT("CombatPlanning", "MoveOnlyPlan", "스킬 미선택 · 예약한 이동만 실행합니다.\n스킬 비용 없음 · 이동 SAP 1 소모") : NSLOCTEXT("CombatPlanning", "NoActionPlan", "스킬·이동 미선택 · 준비 완료 시 행동 없이 턴을 넘깁니다.\nAP·SAP 비용 없음"));
+            else SkillDescription->SetText(bHasSkillPlan ? NSLOCTEXT("CombatPlanning", "UnknownSelectedSkill", "선택한 스킬을 확인할 수 없습니다. 스킬을 다시 선택하거나 취소하세요.") : bHasMovePlan ? NSLOCTEXT("CombatPlanning", "MoveOnlyPlan", "스킬 미선택 · 예약한 이동만 실행합니다.\n스킬 비용 없음 · 이동 SAP 1 소모") : NSLOCTEXT("CombatPlanning", "NoActionPlanMP", "스킬·이동 미선택 · 준비 완료 시 행동 없이 턴을 넘깁니다.\nMP·SAP 비용 없음"));
         }
         else
         {
@@ -980,7 +980,10 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
         {
             FText Label = FText::Format(NSLOCTEXT("CombatPlanning", "SkillCard", "{0}\n{1}"), SkillName(*Skill), SkillCostLabel(*Skill));
             Label = FText::Format(NSLOCTEXT("CombatPlanning", "SkillAvailability", "{0}\n{1}"), Label, CombatRoundRules::TargetCoverageText(*Skill));
-            if (Skill->AmmoCost > 0 && SelectedUnit) Label = FText::Format(NSLOCTEXT("CombatPlanning", "SkillAmmoRemaining", "{0}\n남은 탄약 {1}발"), Label, FText::AsNumber(SelectedUnit->Ammo));
+            // Flag unaffordable skills on the card itself so the shortfall is visible without hovering.
+            // MP가 부족한 스킬은 마우스를 올리지 않아도 보이도록 카드에 표시합니다.
+            if (Skill->MPCost > 0 && SelectedUnit && IsValid(SelectedUnit->Unit) && !SelectedUnit->Unit->HasEnoughMP(Skill->MPCost)) Label = FText::Format(NSLOCTEXT("CombatPlanning", "SkillMPShort", "{0}\nMP 부족 ({1}/{2})"), Label, FText::AsNumber(SelectedUnit->Unit->GetCurrentMP()), FText::AsNumber(Skill->MPCost));
+            if (Skill->AmmoCost > 0 && SelectedUnit) Label =FText::Format(NSLOCTEXT("CombatPlanning", "SkillAmmoRemaining", "{0}\n남은 탄약 {1}발"), Label, FText::AsNumber(SelectedUnit->Ammo));
             if (!Skill->EquipmentRequirementText.IsEmpty()) Label = FText::Format(NSLOCTEXT("CombatPlanning", "SkillAvailability", "{0}\n{1}"), Label, Skill->EquipmentRequirementText);
             if (UTextBlock* Text = Cast<UTextBlock>(Button->GetContent())) Text->SetText(Label);
             const FText Reason = !bEquipmentReady && !Skill->EquipmentRequirementText.IsEmpty() ? Skill->EquipmentRequirementText

@@ -8,7 +8,7 @@ bool FCombatPlanningUnitObservation::operator==(const FCombatPlanningUnitObserva
         || Tags != Other.Tags
         || BlockedAbilityTags != Other.BlockedAbilityTags
         || Name != Other.Name
-        || AP != Other.AP
+        || MP != Other.MP
         || SAP != Other.SAP
         || MoveRange != Other.MoveRange
         || ConsumableQuantities != Other.ConsumableQuantities

@@ -21,7 +21,7 @@ bool FCombatFrontProtectionTest::RunTest(const FString& Parameters)
             Unit.UnitId = Index;
             Unit.bAlive = true;
             Unit.bEnemy = Index == 0 ? !bEnemyTarget : bEnemyTarget;
-            Unit.AP = Unit.SAP = 10;
+            Unit.MP = Unit.SAP = 10;
             Unit.SkillIds.Add(Skill.SkillId);
         }
         State.Units[0].HomeCoord = FIntPoint(0, bEnemyTarget ? 1 : 2);

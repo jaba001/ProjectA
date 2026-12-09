@@ -5,6 +5,7 @@
 #include "Combat/Library/CombatTargetingLibrary.h"
 #include "DataAsset/OpponentSnapshotCatalogDataAsset.h"
 #include "Game/Run/RunContentMigration.h"
+#include "Game/Snapshot/PartySnapshotLibrary.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Engine/AssetManager.h"
 #include "Game/Run/RunIdentityLibrary.h"
@@ -109,7 +110,7 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
         {
             return false;
         }
-        if (!UnitDataRules::IsValidActionPoints(Unit.MaxAP, Unit.MaxSubAP) || Unit.AP < 0 || Unit.AP > Unit.MaxAP || Unit.SubAP < 0 || Unit.SubAP > Unit.MaxSubAP || !UnitDataRules::IsValidMoveRange(Unit.MoveRange) || Unit.HealingItemCount < 0 || Unit.HealingItemCount > 1000 || !UnitDataRules::IsValidAttribute(Unit.HealingItemAmount))
+        if (!UnitDataRules::IsValidMPAndSAP(Unit.MaxMP, Unit.MaxSubAP) || !UnitDataRules::IsValidMP(Unit.MaxMP, Unit.MP) || Unit.SubAP < 0 || Unit.SubAP > Unit.MaxSubAP || !UnitDataRules::IsValidMoveRange(Unit.MoveRange) || Unit.HealingItemCount < 0 || Unit.HealingItemCount > 1000 || !UnitDataRules::IsValidAttribute(Unit.HealingItemAmount))
         {
             return false;
         }
@@ -171,7 +172,7 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
                 SkillIds.Add(Skill->GetPrimaryAssetId());
                 continue;
             }
-            if (!UCombatTargetingLibrary::IsSupportedSkillArea(Skill) || !Skill->GetPrimaryAssetId().IsValid() || !Skill->AbilityClass || Skill->AbilityClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists) || Skill->ActionPointCost <= 0 || SkillIds.Contains(Skill->GetPrimaryAssetId()) || AbilityClasses.Contains(Skill->AbilityClass))
+            if (!UCombatTargetingLibrary::IsSupportedSkillArea(Skill) || !Skill->GetPrimaryAssetId().IsValid() || !Skill->AbilityClass || Skill->AbilityClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists) || !UnitDataRules::IsValidMPCost(Skill->MPCost) || SkillIds.Contains(Skill->GetPrimaryAssetId()) || AbilityClasses.Contains(Skill->AbilityClass))
             {
                 return false;
             }
@@ -226,11 +227,11 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
             {
                 continue;
             }
-            // Current HP, AP and formation can change in combat; the original build stays fixed.
-            // 현재 HP, AP와 위치는 전투 중 바뀔 수 있지만 원래 빌드는 고정됩니다.
+            // Current HP, MP and formation can change in combat; the original build stays fixed.
+            // 현재 HP, MP와 위치는 전투 중 바뀔 수 있지만 원래 빌드는 고정됩니다.
             const FPartySnapshotMember& Member = Checkpoint.OpponentSnapshot.Members[MemberIndex++];
             if (!FCharacterAppearanceSelection::StaticStruct()->CompareScriptStruct(&Member.Appearance, &Unit.Appearance, 0)) return false;
-            if (!Catalog->MatchesSavedUnitClass(Member, Unit.UnitClass) || Unit.MaxHP != Member.Stats.MaxHP || Unit.Speed != Member.Stats.Speed || Unit.MaxAP != Member.Stats.MaxActionPoints || Unit.MaxSubAP != Member.Stats.MaxSubActionPoints || Unit.MoveRange != Member.Stats.MoveRange || Unit.Skills.Num() != Member.SkillIds.Num())
+            if (!Catalog->MatchesSavedUnitClass(Member, Unit.UnitClass) || Unit.MaxHP != Member.Stats.MaxHP || Unit.Speed != Member.Stats.Speed || Unit.MaxMP != UPartySnapshotLibrary::ResolveMaxMP(Member.Stats) || Unit.MaxSubAP != Member.Stats.MaxSubActionPoints || Unit.MoveRange != Member.Stats.MoveRange || Unit.Skills.Num() != Member.SkillIds.Num())
             {
                 return false;
             }

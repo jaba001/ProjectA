@@ -56,9 +56,10 @@ bool CombatPlanValidation::ValidateCommand(const FState& State, const FCombatRou
     const FCombatRoundSkill* Skill = FindSkill(State, Command.SkillId);
     if (!Unit || !Unit->bAlive || (!Command.SkillId.IsNone() && !Skill)) return Fail(OutError, TEXT("행동할 유닛 또는 스킬이 올바르지 않습니다."));
     if (!Command.SkillId.IsNone() && !Unit->SkillIds.Contains(Command.SkillId)) return Fail(OutError, TEXT("이 유닛에게 부여된 스킬이 아닙니다."));
-    const int32 APCost = Skill ? Skill->ActionPointCost : 0;
+    const int32 MPCost = Skill ? Skill->MPCost : 0;
     const int32 SAPCost = (Skill ? Skill->SubActionPointCost : 0) + (Unit->bHasMovePlan ? 1 : 0);
-    if (Unit->AP < APCost || Unit->SAP < SAPCost) return Fail(OutError, TEXT("행동 AP 또는 예약 이동과 스킬의 합산 SAP가 부족합니다."));
+    if (Unit->MP < MPCost) return Fail(OutError, TEXT("MP가 부족합니다. MP 비용이 0인 스킬을 선택하거나 물약으로 MP를 회복하세요."));
+    if (Unit->SAP < SAPCost) return Fail(OutError, TEXT("예약 이동과 스킬의 합산 SAP가 부족합니다."));
     if (Skill && Unit->Ammo < Skill->AmmoCost) return Fail(OutError, TEXT("화살통의 탄약이 부족합니다."));
     if (!Skill || Skill->Kind == ECombatRoundSkillKind::Wait) return true;
     if (Skill->Approach == ECombatRoundApproach::Tile)
@@ -101,7 +102,7 @@ bool CombatPlanValidation::ValidateDestinations(const FState& State, FText& OutE
         for (FIntPoint Destination : Destinations)
         {
             const int32* Existing = Reserved.Find(Destination);
-            if (Existing && *Existing != Unit.UnitId) return Fail(OutError, TEXT("목적지가 다른 유닛의 원래 칸, SAP 이동 또는 AP 접근 목적지와 겹칩니다."));
+            if (Existing && *Existing != Unit.UnitId) return Fail(OutError, TEXT("목적지가 다른 유닛의 원래 칸, SAP 이동 또는 스킬 접근 목적지와 겹칩니다."));
             Reserved.Add(Destination, Unit.UnitId);
         }
     }

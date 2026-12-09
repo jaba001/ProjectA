@@ -112,7 +112,7 @@ namespace
         if (!FFileHelper::LoadFileToString(Csv, *FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/MONSTER_STATS.csv")))) return false;
         const FCsvParser Parser(MoveTemp(Csv));
         const FCsvParser::FRows& Rows = Parser.GetRows();
-        const TCHAR* Headers[] = {TEXT("몬스터 ID"), TEXT("몬스터 이름"), TEXT("Blueprint 클래스 경로"), TEXT("분류 태그"), TEXT("최대 HP"), TEXT("AP"), TEXT("SAP"), TEXT("속도"), TEXT("이동거리(타일)"), TEXT("스킬 경로"), TEXT("공격 피해(참고)"), TEXT("공격 선딜(초·참고)"), TEXT("비고")};
+        const TCHAR* Headers[] = {TEXT("몬스터 ID"), TEXT("몬스터 이름"), TEXT("Blueprint 클래스 경로"), TEXT("분류 태그"), TEXT("최대 HP"), TEXT("최대 MP"), TEXT("SAP"), TEXT("속도"), TEXT("이동거리(타일)"), TEXT("스킬 경로"), TEXT("공격 피해(참고)"), TEXT("공격 선딜(초·참고)"), TEXT("비고")};
         if (Rows.IsEmpty() || Rows[0].Num() != UE_ARRAY_COUNT(Headers)) return false;
         for (int32 Index = 0; Index < UE_ARRAY_COUNT(Headers); ++Index) if (FCString::Strcmp(Rows[0][Index], Headers[Index]) != 0) return false;
         for (int32 Index = 1; Index < Rows.Num(); ++Index)
@@ -143,7 +143,7 @@ namespace
     void AddFormulas(TArray<FEncyclopediaEntry>& Entries)
     {
         const EEncyclopediaCategory Category = EEncyclopediaCategory::Formulas;
-        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Stats", "HP · 속도 · AP · SAP"), NSLOCTEXT("Encyclopedia", "StatsBody", "HP가 0이 되면 사망합니다. 최대 HP는 회복의 상한입니다. 속도는 준비가 끝난 라운드에서 행동을 시작하는 순서를 정합니다.\n\nAP는 스킬 행동에, SAP는 전술 이동과 스킬의 보조 비용에 사용합니다. 스킬의 AP·SAP 비용을 합산하여 보유량을 넘는 계획을 할 수 없습니다. 전술 이동은 AP 행동보다 먼저 실행하며 공격의 접근·복귀와 구분합니다.\n\nAP 잔여 = 보유 AP - 예약한 스킬 AP 합계\nSAP 잔여 = 보유 SAP - 예약한 이동·스킬 SAP 합계"));
+        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "StatsMP", "HP · 속도 · MP · SAP"), NSLOCTEXT("Encyclopedia", "StatsBodyMP", "HP가 0이 되면 사망합니다. 최대 HP는 회복의 상한입니다. 속도는 준비가 끝난 라운드에서 행동을 시작하는 순서를 정합니다.\n\n각 캐릭터는 라운드마다 스킬을 한 번 사용합니다. MP는 마법·회복·방어 스킬이 소모하며 라운드가 지나도 회복되지 않습니다. 최대 MP는 지능 × 10이고, 남은 MP는 다음 전투로 이어집니다. 물리 스킬은 MP를 쓰지 않습니다.\n\nSAP는 전술 이동과 스킬의 보조 비용에 사용합니다. 전술 이동은 스킬보다 먼저 실행하며 공격의 접근·복귀와 구분합니다.\n\nSAP 잔여 = 보유 SAP - 예약한 이동·스킬 SAP 합계"));
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Damage", "피해와 보호막 공식"), NSLOCTEXT("Encyclopedia", "DamageBody", "기본 피해 D는 해당 스킬의 위력을 사용합니다. 실제 적중과 효과 적용에 성공한 대상에 적용하며, 현재 기본 경로에는 별도의 방어력·치명타 배율·확률 명중식이 없습니다.\n\n보호막 흡수 = min(현재 보호막, D)\n남은 보호막 = max(0, 현재 보호막 - D)\n남은 HP = max(0, 현재 HP - max(0, D - 현재 보호막))\n\n예: HP 100, 보호막 15에서 피해 25를 받으면 보호막 0, HP 90입니다. 보호막은 라운드 종료 시 제거합니다."));
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Healing", "회복 공식"), NSLOCTEXT("Encyclopedia", "HealingBody", "회복 스킬은 살아 있는 대상에 위력만큼 HP를 더하고 최대 HP에서 제한합니다. 사망자를 회복 스킬로 살릴 수는 없습니다.\n\n회복 후 HP = min(최대 HP, 현재 HP + 회복 위력)\n실제 회복량 = min(회복 위력, 최대 HP - 현재 HP)\n\n예: 최대 HP 100, 현재 HP 90, 회복 25이면 HP 100이며 실제 회복량은 10입니다."));
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Timing", "행동 시각 공식"), NSLOCTEXT("Encyclopedia", "TimingBody", "모든 캐릭터의 준비가 끝난 뒤 확정된 속도와 계획으로 라운드를 해결합니다. 빠른 유닛이 먼저 행동을 시작하고, 접근과 스킬 선딜을 마친 뒤 효과를 발동합니다.\n\n행동 시작 지연(초) = max(라운드 최고 속도 - 유닛 속도, 0) × 0.1\n발동 시각 = 행동 시작 + 접근 시간 + 선딜\n\n예: 최고 속도 12, 내 속도 8이면 시작 지연은 0.4초입니다. 투사체나 효과의 판정 대기가 있으면 실제 적중은 발동 이후입니다."));

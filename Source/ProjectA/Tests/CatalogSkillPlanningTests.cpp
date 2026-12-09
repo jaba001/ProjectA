@@ -25,7 +25,7 @@ bool FCatalogSkillFriendlyPlanningTest::RunTest(const FString& Parameters)
         Unit.UnitId = Index;
         Unit.bAlive = true;
         Unit.bEnemy = Index == 2;
-        Unit.AP = 1;
+        Unit.MP = 1;
         Unit.SkillIds.Add(Skill.SkillId);
     }
     FCombatRoundCommand Command;
@@ -42,8 +42,8 @@ bool FCatalogSkillFriendlyPlanningTest::RunTest(const FString& Parameters)
     State.Units[1].bAlive = false;
     TestFalse(TEXT("A healing plan cannot resurrect a dead ally"), CombatPlanValidation::ValidateCommand(State, Command, Error));
     State.Units[1].bAlive = true;
-    State.Units[0].AP = 0;
-    TestFalse(TEXT("Friendly targeting preserves the AP validation"), CombatPlanValidation::ValidateCommand(State, Command, Error));
+    State.Units[0].MP = 0;
+    TestFalse(TEXT("Friendly targeting preserves the MP validation"), CombatPlanValidation::ValidateCommand(State, Command, Error));
     return true;
 }
 

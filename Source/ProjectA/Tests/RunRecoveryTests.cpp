@@ -271,7 +271,7 @@ bool FRunConsumableCheckpointTest::RunTest(const FString& Parameters)
         Unit.Team = Index == 0 ? ETeam::Player : ETeam::Enemy;
         Unit.HP = Index == 0 ? 40.f : 100.f;
         Unit.MaxHP = 100.f;
-        Unit.AP = 2;
+        Unit.MP = 2;
         Unit.GridCoord = FIntPoint(0, Index * 3);
         if (Index == 0) Unit.Consumables = {Stack};
         FCombatCheckpointRoundPlan& Plan = Checkpoint.RoundPlans.AddDefaulted_GetRef();
@@ -290,7 +290,7 @@ bool FRunConsumableCheckpointTest::RunTest(const FString& Parameters)
     if (!UGameplayStatics::SaveGameToMemory(Save.Get(), Bytes)) return false;
     TStrongObjectPtr<URunSaveGame> Restored(Cast<URunSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes)));
     if (!TestNotNull(TEXT("The standard SaveGame serializer retains the Ready state"), Restored.Get())) return false;
-    TestTrue(TEXT("Resume keeps exactly the pre-release HP, AP, stock, tag, stable DA path and request"), FCombatCheckpointData::StaticStruct()->CompareScriptStruct(&Checkpoint, &Restored->CombatCheckpoint, 0) && CombatPlanValidation::ValidateCheckpointPlans(Restored->CombatCheckpoint, Error));
+    TestTrue(TEXT("Resume keeps exactly the pre-release HP, MP, stock, tag, stable DA path and request"), FCombatCheckpointData::StaticStruct()->CompareScriptStruct(&Checkpoint, &Restored->CombatCheckpoint, 0) && CombatPlanValidation::ValidateCheckpointPlans(Restored->CombatCheckpoint, Error));
     const auto Rejected = [this, &Checkpoint, &Error](TFunctionRef<void(FCombatCheckpointData&)> Mutate, const TCHAR* Reason)
     {
         FCombatCheckpointData Invalid = Checkpoint;

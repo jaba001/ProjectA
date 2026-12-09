@@ -64,11 +64,13 @@ struct PROJECTA_API FCombatCheckpointUnit
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Combat|Checkpoint")
     float Intelligence = 0.0f;
 
+    // Checkpoints saved with AP load MP 0 / MaxMP 0, matching their MP-free skill costs.
+    // AP로 저장된 체크포인트는 MP 0·최대 MP 0으로 읽어 MP 비용 없는 스킬과 맞춥니다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Combat|Checkpoint")
-    int32 AP = 0;
+    int32 MP = 0;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Combat|Checkpoint")
-    int32 MaxAP = 2;
+    int32 MaxMP = 0;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Combat|Checkpoint")
     int32 SubAP = 0;

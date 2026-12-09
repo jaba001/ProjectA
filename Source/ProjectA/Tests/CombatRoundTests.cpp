@@ -144,7 +144,7 @@ namespace CombatRoundTests
             FCombatRoundSkill Skill;
             Skill.Kind = ECombatRoundSkillKind::Wait;
             Skill.Approach = ECombatRoundApproach::None;
-            Skill.ActionPointCost = 0;
+            Skill.MPCost = 0;
             Skill.Power = 0.0f;
             return Skill;
         }
@@ -198,6 +198,12 @@ namespace CombatRoundTests
             Skill.SubActionPointCost = 1;
             Skills.Add(MakeSkill(Unit, TEXT("MoveShot"), Skill));
             Skills.Add(MakeSkill(Unit, TEXT("Wait"), WaitDefinition()));
+            // The only fixture skill that spends MP, for shortage checks; MP does not refill between rounds.
+            // MP 부족 검사용으로 MP를 소모하는 유일한 시험 스킬이며 MP는 라운드 사이에 회복되지 않습니다.
+            Skill = FCombatRoundSkill();
+            Skill.Power = 20.0f;
+            Skill.MPCost = 1;
+            Skills.Add(MakeSkill(Unit, TEXT("Spell"), Skill));
             return Unit->ConfigureProfession(100.0f, 2, 2, Skills);
         }
 
@@ -543,10 +549,10 @@ bool FCombatRoundNoSkillReadyTest::RunTest(const FString& Parameters)
         AUnitBase* Human = Fixture.Humans[0];
         AUnitBase* Friend = Fixture.Humans[1];
         AUnitBase* Enemy = Fixture.Enemies[0];
-        if (bWithoutSkills && !TestTrue(TEXT("An unarmed character can exhaust both action resources"), Human->ConsumeActionPoint(Human->GetCurrentActionPoint()) && Human->ConsumeSubActionPoint(Human->GetCurrentSubActionPoint()))) return false;
-        const int32 AP = Human->GetCurrentActionPoint();
+        if (bWithoutSkills && !TestTrue(TEXT("An unarmed character can exhaust both action resources"), Human->ConsumeMP(Human->GetCurrentMP()) && Human->ConsumeSubActionPoint(Human->GetCurrentSubActionPoint()))) return false;
+        const int32 MP = Human->GetCurrentMP();
         const int32 SAP = Human->GetCurrentSubActionPoint();
-        const int32 FriendAP = Friend->GetCurrentActionPoint();
+        const int32 FriendAP = Friend->GetCurrentMP();
         const int32 FriendSAP = Friend->GetCurrentSubActionPoint();
         const int32 SkillCount = Round->GetSkills().Num();
         FText Error;
@@ -558,9 +564,9 @@ bool FCombatRoundNoSkillReadyTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("A skipped action still waits for the other human owner"), Round->GetView().Phase == ECombatRoundPhase::Planning && Round->GetView().Units[0].bReady && !Round->GetView().Units[1].bReady);
         if (!TestTrue(TEXT("The unarmed second owner can ready its untouched plan"), Fixture.Ready(1))) return false;
         TestTrue(TEXT("Both empty human plans lock and resolve"), Round->GetView().Phase == ECombatRoundPhase::Resolving);
-        TestEqual(TEXT("Skipping an AP action consumes no AP"), Human->GetCurrentActionPoint(), AP);
+        TestEqual(TEXT("Skipping an MP action consumes no MP"), Human->GetCurrentMP(), MP);
         TestEqual(TEXT("Skipping without movement consumes no SAP"), Human->GetCurrentSubActionPoint(), SAP);
-        TestEqual(TEXT("The other owner's skipped action consumes no AP"), Friend->GetCurrentActionPoint(), FriendAP);
+        TestEqual(TEXT("The other owner's skipped action consumes no MP"), Friend->GetCurrentMP(), FriendAP);
         TestEqual(TEXT("The other owner's skipped action consumes no SAP"), Friend->GetCurrentSubActionPoint(), FriendSAP);
         if (!TestTrue(TEXT("Only skipped actions still advance to the next planning round"), Fixture.AdvanceUntilNextRound(1))) return false;
         TestEqual(TEXT("Skipping does not damage the enemy"), Enemy->GetAttributeSet()->GetHP(), 100.0f);
@@ -586,14 +592,14 @@ bool FCombatRoundMoveWithoutSkillTest::RunTest(const FString& Parameters)
     AUnitBase* Enemy = Fixture.Enemies[0];
     ACombatGridTile* Origin = Human->GetCurrentTile();
     ACombatGridTile* Destination = Fixture.Grid->GetTileAtCoord(FIntPoint(1, 1));
-    if (!TestTrue(TEXT("The mover starts with no AP and exactly one SAP"), Human->ConsumeActionPoint(2) && Human->ConsumeSubActionPoint(1))) return false;
+    if (!TestTrue(TEXT("The mover starts with no MP and exactly one SAP"), Human->ConsumeMP(2) && Human->ConsumeSubActionPoint(1))) return false;
     if (!TestTrue(TEXT("SAP movement can be reserved without selecting a skill"), Fixture.Move(0, Human, Destination->GridCoord))) return false;
-    TestTrue(TEXT("Reserving movement keeps the AP action empty and defers its SAP charge"), Round->GetView().Units[0].Command.SkillId.IsNone() && Human->GetCurrentSubActionPoint() == 1);
-    if (!TestTrue(TEXT("Ready accepts movement with no selected AP action"), Fixture.Ready(0))) return false;
+    TestTrue(TEXT("Reserving movement keeps the MP action empty and defers its SAP charge"), Round->GetView().Units[0].Command.SkillId.IsNone() && Human->GetCurrentSubActionPoint() == 1);
+    if (!TestTrue(TEXT("Ready accepts movement with no selected MP action"), Fixture.Ready(0))) return false;
     TestTrue(TEXT("The reserved SAP movement starts in the resolving phase"), Round->IsPlanningMoveInProgress() && Round->GetView().Phase == ECombatRoundPhase::Resolving);
-    TestEqual(TEXT("Movement with a skipped action never charges AP"), Human->GetCurrentActionPoint(), 0);
+    TestEqual(TEXT("Movement with a skipped action never charges MP"), Human->GetCurrentMP(), 0);
     TestEqual(TEXT("Movement with a skipped action charges exactly the reserved SAP"), Human->GetCurrentSubActionPoint(), 0);
-    if (!TestTrue(TEXT("The movement-only round settles without an AP attack"), Fixture.AdvanceUntilNextRound(1))) return false;
+    if (!TestTrue(TEXT("The movement-only round settles without an MP attack"), Fixture.AdvanceUntilNextRound(1))) return false;
     TestTrue(TEXT("Movement-only resolution transfers occupancy to the reserved tile"), Origin->GetOccupyingUnit() == nullptr && Destination->GetOccupyingUnit() == Human && Human->GetCurrentTile() == Destination && Round->GetView().Units[0].HomeCoord == Destination->GridCoord);
     TestEqual(TEXT("The equipped attack is not implicitly selected after movement"), Enemy->GetAttributeSet()->GetHP(), 100.0f);
     return true;
@@ -613,7 +619,7 @@ bool FCombatRoundClearSkillTest::RunTest(const FString& Parameters)
     ACombatGridTile* Destination = Fixture.Grid->GetTileAtCoord(FIntPoint(1, 1));
     const FCombatRoundCommand AppliedAttack = Fixture.Command(Human, Fixture.HumanSkillId, Enemy);
     const FCombatRoundCommand Skip = Fixture.Command(Human, NAME_None);
-    const int32 AP = Human->GetCurrentActionPoint();
+    const int32 MP = Human->GetCurrentMP();
     const int32 SAP = Human->GetCurrentSubActionPoint();
     if (!TestTrue(TEXT("The owner applies an attack and reserves movement"), Fixture.Submit(0, AppliedAttack) && Fixture.Move(0, Human, Destination->GridCoord))) return false;
     if (!TestTrue(TEXT("The owner readies its attack before the other participant"), Fixture.Ready(0))) return false;
@@ -623,10 +629,10 @@ bool FCombatRoundClearSkillTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("The owner can clear the attack while another owner remains ready"), Fixture.Submit(0, Skip))) return false;
     TestTrue(TEXT("Clearing the attack preserves the other participant's readiness"), !Round->GetView().Units[0].bReady && Round->GetView().Units[1].bReady);
     TestTrue(TEXT("Clearing the attack removes its skill and target while retaining the SAP reservation"), SameCommand(Round->GetView().Units[0].Command, Skip) && Round->GetView().Units[0].bHasMovePlan && Round->GetView().Units[0].MoveDestinationCoord == Destination->GridCoord);
-    TestTrue(TEXT("Skill changes spend no resources during planning"), Human->GetCurrentActionPoint() == AP && Human->GetCurrentSubActionPoint() == SAP);
+    TestTrue(TEXT("Skill changes spend no resources during planning"), Human->GetCurrentMP() == MP && Human->GetCurrentSubActionPoint() == SAP);
     if (!TestTrue(TEXT("The final ready starts movement without requiring the teammate to ready again"), Fixture.Ready(0))) return false;
     TestTrue(TEXT("The retained SAP movement starts after readiness locks"), Round->IsPlanningMoveInProgress() && Round->GetView().Phase == ECombatRoundPhase::Resolving);
-    TestEqual(TEXT("The cancelled attack charges no AP"), Human->GetCurrentActionPoint(), AP);
+    TestEqual(TEXT("The cancelled attack charges no MP"), Human->GetCurrentMP(), MP);
     TestEqual(TEXT("The retained movement charges exactly one SAP"), Human->GetCurrentSubActionPoint(), SAP - 1);
     if (!TestTrue(TEXT("The replacement skip and retained movement complete the round"), Fixture.AdvanceUntilNextRound(1))) return false;
     TestTrue(TEXT("Cancelling the attack does not cancel its independent SAP destination"), Human->GetCurrentTile() == Destination && Destination->GetOccupyingUnit() == Human);
@@ -648,7 +654,7 @@ bool FCombatRoundPlanningValidationTest::RunTest(const FString& Parameters)
     {
         const int32 Revision = Round->GetView().PlanRevision;
         const FCombatRoundCommand Previous = Round->GetView().Units[0].Command;
-        const int32 AP = Source->GetCurrentActionPoint();
+        const int32 MP = Source->GetCurrentMP();
         const int32 SubAP = Source->GetCurrentSubActionPoint();
         FText PreviewError;
         TestFalse(Reason + TEXT(" fails preview"), Round->CanPlanCommand(Command, PreviewError));
@@ -657,15 +663,16 @@ bool FCombatRoundPlanningValidationTest::RunTest(const FString& Parameters)
         TestEqual(Reason + TEXT(" has the same preview and server explanation"), PreviewError.ToString(), Fixture.Error.ToString());
         TestEqual(Reason + TEXT(" preserves revision"), Round->GetView().PlanRevision, Revision);
         TestTrue(Reason + TEXT(" preserves the applied command"), SameCommand(Previous, Round->GetView().Units[0].Command));
-        TestEqual(Reason + TEXT(" does not consume AP"), Source->GetCurrentActionPoint(), AP);
+        TestEqual(Reason + TEXT(" does not consume MP"), Source->GetCurrentMP(), MP);
         TestEqual(Reason + TEXT(" does not consume SubAP"), Source->GetCurrentSubActionPoint(), SubAP);
     };
     const FCombatRoundCommand Attack = Fixture.Command(Source, TEXT("Strike"), Enemy);
-    if (!TestTrue(TEXT("Fixture can spend its AP"), Source->ConsumeActionPoint(Source->GetCurrentActionPoint()))) return false;
-    CheckRejected(TEXT("Insufficient AP"), Attack);
+    if (!TestTrue(TEXT("Fixture can spend its MP"), Source->ConsumeMP(Source->GetCurrentMP()))) return false;
+    CheckRejected(TEXT("Insufficient MP"), Fixture.Command(Source, TEXT("Spell"), Enemy));
     FText Error;
-    TestTrue(TEXT("Zero-cost wait remains available without AP"), Round->CanPlanCommand(Fixture.Command(Source, TEXT("Wait")), Error));
-    Source->ResetActionPoint();
+    TestTrue(TEXT("Zero-cost wait remains available without MP"), Round->CanPlanCommand(Fixture.Command(Source, TEXT("Wait")), Error));
+    TestTrue(TEXT("A physical skill without MP cost remains available at zero MP"), Round->CanPlanCommand(Attack, Error));
+    Source->RestoreFullMP();
     if (!TestTrue(TEXT("Fixture can spend its SubAP"), Source->ConsumeSubActionPoint(Source->GetCurrentSubActionPoint()))) return false;
     CheckRejected(TEXT("Insufficient SubAP"), Fixture.Command(Source, TEXT("MoveShot"), Enemy));
     Source->ResetSubActionPoint();
@@ -676,10 +683,10 @@ bool FCombatRoundPlanningValidationTest::RunTest(const FString& Parameters)
     Ground.DestinationCoord = Source->GetCurrentTile()->GridCoord;
     Ground.TargetCoord = FIntPoint(4, 0);
     CheckRejected(TEXT("Invalid attack coordinate"), Ground);
-    const int32 AP = Source->GetCurrentActionPoint();
+    const int32 MP = Source->GetCurrentMP();
     const int32 Revision = Round->GetView().PlanRevision;
     TestTrue(TEXT("A legal attack passes preview"), Round->CanPlanCommand(Attack, Error));
-    TestEqual(TEXT("Successful preview does not spend AP"), Source->GetCurrentActionPoint(), AP);
+    TestEqual(TEXT("Successful preview does not spend MP"), Source->GetCurrentMP(), MP);
     TestEqual(TEXT("Successful preview does not apply the draft"), Round->GetView().PlanRevision, Revision);
     if (!TestTrue(TEXT("The same attack passes server submission"), Fixture.Submit(0, Attack)) || !TestTrue(TEXT("The legal plan can be locked"), Fixture.Ready(0))) return false;
     TestFalse(TEXT("Preview rejects edits after planning is locked"), Round->CanPlanCommand(Attack, Error));
@@ -701,7 +708,7 @@ bool FCombatRoundPlanningMoveTest::RunTest(const FString& Parameters)
     ACombatGridTile* Destination = Fixture.Grid->GetTileAtCoord(FIntPoint(1, 1));
     const FVector OriginalLocation = Source->GetActorLocation();
     const FRotator OriginalRotation = Source->GetActorRotation();
-    if (!TestTrue(TEXT("Movement fixture starts with zero AP and one SAP"), Source->ConsumeActionPoint(2) && Source->ConsumeSubActionPoint(1))) return false;
+    if (!TestTrue(TEXT("Movement fixture starts with zero MP and one SAP"), Source->ConsumeMP(2) && Source->ConsumeSubActionPoint(1))) return false;
     FText Error;
     TestTrue(TEXT("A diagonal empty allied tile is reachable with the default one-tile range"), Round->CanMoveUnit(Source->UnitIndex, Destination->GridCoord, Error));
     TestFalse(TEXT("The current tile is not a movement destination"), Round->CanMoveUnit(Source->UnitIndex, Origin->GridCoord, Error));
@@ -713,9 +720,9 @@ bool FCombatRoundPlanningMoveTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("The mover applies a zero-cost wait"), Fixture.Submit(0, Fixture.Command(Source, TEXT("Wait")))) || !TestTrue(TEXT("The second owner applies a wait"), Fixture.Submit(1, Fixture.Command(Friend, TEXT("Wait")))) || !TestTrue(TEXT("The second owner can ready before repositioning"), Fixture.Ready(1))) return false;
     TestTrue(TEXT("The second owner is ready while the mover is still planning"), Round->GetView().Units[1].bReady && Round->GetView().Phase == ECombatRoundPhase::Planning);
     const int32 Revision = Round->GetView().PlanRevision;
-    if (!TestTrue(TEXT("The original owner can reserve movement with zero AP and one SAP"), Fixture.Move(0, Source, Destination->GridCoord))) return false;
+    if (!TestTrue(TEXT("The original owner can reserve movement with zero MP and one SAP"), Fixture.Move(0, Source, Destination->GridCoord))) return false;
     TestTrue(TEXT("The reservation is published without starting movement"), Round->GetView().Units[0].bHasMovePlan && Round->GetView().Units[0].MoveDestinationCoord == Destination->GridCoord && !Round->IsPlanningMoveInProgress() && Round->GetView().PlanRevision > Revision);
-    TestEqual(TEXT("Reserving movement never consumes AP"), Source->GetCurrentActionPoint(), 0);
+    TestEqual(TEXT("Reserving movement never consumes MP"), Source->GetCurrentMP(), 0);
     TestEqual(TEXT("Reserving movement does not consume SAP"), Source->GetCurrentSubActionPoint(), 1);
     TestTrue(TEXT("Reserving movement clears only the editing owner's ready state"), !Round->GetView().Units[0].bReady && Round->GetView().Units[1].bReady);
     Round->Tick(0.5f);
@@ -733,7 +740,7 @@ bool FCombatRoundPlanningMoveTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Preserved teammate readiness lets the editing owner lock without another confirmation"), Round->IsPlanningMoveInProgress() && Source->GetActorLocation().Equals(OriginalLocation, 0.1f));
     TestTrue(TEXT("All participants ready starts the SAP stage inside resolving"), Round->IsPlanningMoveInProgress() && Round->GetView().Phase == ECombatRoundPhase::Resolving);
     TestEqual(TEXT("Locking consumes exactly one SAP for the move"), Source->GetCurrentSubActionPoint(), 0);
-    TestEqual(TEXT("A movement and wait plan still works with zero AP"), Source->GetCurrentActionPoint(), 0);
+    TestEqual(TEXT("A movement and wait plan still works with zero MP"), Source->GetCurrentMP(), 0);
     TestFalse(TEXT("Commands cannot change after locking"), Fixture.Submit(0, Fixture.Command(Source, TEXT("Wait"))));
     TestFalse(TEXT("Ready cannot change after locking"), Fixture.Ready(0));
     TestFalse(TEXT("Movement cannot change after locking"), Fixture.Move(0, Source, FIntPoint(0, 1)));
@@ -747,7 +754,7 @@ bool FCombatRoundPlanningMoveTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Arrival transfers grid occupancy and the unit's tile together"), Origin->GetOccupyingUnit() == nullptr && Destination->GetOccupyingUnit() == Source && Source->GetCurrentTile() == Destination);
     TestTrue(TEXT("Arrival publishes the new home coordinate"), Round->GetView().Units[0].HomeCoord == Destination->GridCoord);
     TestTrue(TEXT("Arrival preserves height and restores the original facing"), Source->GetActorLocation().Equals(NewHome, 2.0f) && Source->GetActorRotation().Equals(OriginalRotation, 0.1f));
-    TestFalse(TEXT("A second move cannot be added during the AP stage"), Round->CanMoveUnit(Source->UnitIndex, Origin->GridCoord, Error));
+    TestFalse(TEXT("A second move cannot be added during the MP stage"), Round->CanMoveUnit(Source->UnitIndex, Origin->GridCoord, Error));
     if (!TestTrue(TEXT("Repositioning does not prevent the round from settling"), Fixture.AdvanceUntilNextRound(1))) return false;
     TestEqual(TEXT("Planning movement does not deal attack damage"), Enemy->GetAttributeSet()->GetHP(), 100.0f);
     if (!TestTrue(TEXT("A later attack starts from the repositioned home"), Fixture.Submit(0, Fixture.Command(Source, TEXT("Strike"), Enemy))) || !TestTrue(TEXT("The second owner waits for the attack"), Fixture.Submit(1, Fixture.Command(Friend, TEXT("Wait")))) || !TestTrue(TEXT("The attacking owner readies"), Fixture.Ready(0)) || !TestTrue(TEXT("The waiting owner readies"), Fixture.Ready(1))) return false;
@@ -780,7 +787,7 @@ bool FCombatRoundPlanningMoveCancellationTest::RunTest(const FString& Parameters
     const FVector OriginalLocation = Source->GetActorLocation();
     const FRotator OriginalRotation = Source->GetActorRotation();
     const int32 OriginalSAP = Source->GetCurrentSubActionPoint();
-    if (!TestTrue(TEXT("The mover applies its AP wait"), Fixture.Submit(0, Fixture.Command(Source, TEXT("Wait")))) || !TestTrue(TEXT("The reachable route can be reserved"), Fixture.Move(0, Source, Destination->GridCoord)) || !TestTrue(TEXT("Ready begins the reserved route"), Fixture.Ready(0))) return false;
+    if (!TestTrue(TEXT("The mover applies its MP wait"), Fixture.Submit(0, Fixture.Command(Source, TEXT("Wait")))) || !TestTrue(TEXT("The reachable route can be reserved"), Fixture.Move(0, Source, Destination->GridCoord)) || !TestTrue(TEXT("Ready begins the reserved route"), Fixture.Ready(0))) return false;
     Round->Tick(0.05f);
     if (!TestTrue(TEXT("Suspension happens during real movement"), Round->IsPlanningMoveInProgress() && !Source->GetActorLocation().Equals(OriginalLocation, 1.0f))) return false;
     Round->SuspendRound();
@@ -822,7 +829,7 @@ bool FCombatRoundMoveBudgetTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("The reverse submission order also rejects the combined excess cost"), Fixture.Submit(0, AuthoredAttack));
     Source->ResetSubActionPoint();
     if (!TestTrue(TEXT("Two SAP cover both the movement and authored attack"), Round->CanPlanCommand(AuthoredAttack, Error)) || !TestTrue(TEXT("The combined affordable plan is accepted"), Fixture.Submit(0, AuthoredAttack))) return false;
-    TestTrue(TEXT("Planning reserves both costs without spending either resource"), Round->GetView().Units[0].bHasMovePlan && Source->GetCurrentActionPoint() == 2 && Source->GetCurrentSubActionPoint() == 2);
+    TestTrue(TEXT("Planning reserves both costs without spending either resource"), Round->GetView().Units[0].bHasMovePlan && Source->GetCurrentMP() == 2 && Source->GetCurrentSubActionPoint() == 2);
     TestFalse(TEXT("A second participant cannot reserve the same SAP destination"), Fixture.Move(1, Friend, Destination));
     TestFalse(TEXT("The mover cannot exchange places with another unit's reserved home"), Fixture.Move(0, Source, Friend->GetCurrentTile()->GridCoord));
     TestFalse(TEXT("The other owner cannot reserve the mover's home while its move is pending"), Fixture.Move(1, Friend, Source->GetCurrentTile()->GridCoord));
@@ -833,13 +840,13 @@ bool FCombatRoundMoveBudgetTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("A returning tile attack cannot enter another SAP destination"), Fixture.Submit(1, ReturningAttack));
     FCombatRoundCommand ResidentAttack = Fixture.Command(Friend, TEXT("MoveShot"), Enemy);
     ResidentAttack.DestinationCoord = Destination;
-    TestFalse(TEXT("An AP action that remains on a reserved SAP destination is rejected"), Fixture.Submit(1, ResidentAttack));
+    TestFalse(TEXT("An MP action that remains on a reserved SAP destination is rejected"), Fixture.Submit(1, ResidentAttack));
     if (!TestTrue(TEXT("Cancelling the first move releases its destination"), Fixture.CancelMove(0, Source)) || !TestTrue(TEXT("A returning tile action can reserve the released empty tile"), Fixture.Submit(1, ReturningAttack))) return false;
-    TestFalse(TEXT("A SAP move cannot enter another returning AP destination"), Fixture.Move(0, Source, Destination));
-    if (!TestTrue(TEXT("The resident AP action can replace its owner's returning destination"), Fixture.Submit(1, ResidentAttack))) return false;
-    TestFalse(TEXT("A SAP move cannot claim another unit's resident AP destination"), Fixture.Move(0, Source, Destination));
+    TestFalse(TEXT("A SAP move cannot enter another returning MP destination"), Fixture.Move(0, Source, Destination));
+    if (!TestTrue(TEXT("The resident MP action can replace its owner's returning destination"), Fixture.Submit(1, ResidentAttack))) return false;
+    TestFalse(TEXT("A SAP move cannot claim another unit's resident MP destination"), Fixture.Move(0, Source, Destination));
     if (!TestTrue(TEXT("Replacing the resident action releases its destination"), Fixture.Submit(1, Fixture.Command(Friend, TEXT("Wait")))) || !TestTrue(TEXT("The SAP destination becomes reservable again"), Fixture.Move(0, Source, Destination)) || !TestTrue(TEXT("The first participant readies both affordable costs"), Fixture.Ready(0)) || !TestTrue(TEXT("The second participant locks the round"), Fixture.Ready(1))) return false;
-    TestEqual(TEXT("Locking charges the authored AP cost once"), Source->GetCurrentActionPoint(), 1);
+    TestEqual(TEXT("Locking charges the authored MP cost once"), Source->GetCurrentMP(), 1);
     TestEqual(TEXT("Locking charges movement SAP and attack SAP together"), Source->GetCurrentSubActionPoint(), 0);
     return true;
 }
@@ -861,7 +868,7 @@ bool FCombatRoundMoveBarrierTest::RunTest(const FString& Parameters)
     Source->GetCharacterMovement()->MaxWalkSpeed = 100.0f;
     if (!TestTrue(TEXT("The first participant applies an attack"), Fixture.Submit(0, Fixture.Command(Source, TEXT("Strike"), Enemy))) || !TestTrue(TEXT("The second participant applies a wait"), Fixture.Submit(1, Fixture.Command(Friend, TEXT("Wait")))) || !TestTrue(TEXT("The first participant reserves a move"), Fixture.Move(0, Source, SourceDestination->GridCoord)) || !TestTrue(TEXT("The second participant reserves a distinct move"), Fixture.Move(1, Friend, FriendDestination->GridCoord)) || !TestTrue(TEXT("The first participant readies"), Fixture.Ready(0)) || !TestTrue(TEXT("The last participant locks the staged round"), Fixture.Ready(1))) return false;
     TestTrue(TEXT("The round begins with its reserved SAP stage"), Round->IsPlanningMoveInProgress());
-    TestEqual(TEXT("AP timing starts at zero before any SAP movement"), Round->GetView().ElapsedSeconds, 0.0f);
+    TestEqual(TEXT("MP timing starts at zero before any SAP movement"), Round->GetView().ElapsedSeconds, 0.0f);
     const FVector MoveStart = Source->GetActorLocation();
     Round->Tick(0.1f);
     TestTrue(TEXT("SAP movement covers 35 centimeters in 0.1 seconds despite a different MaxWalkSpeed"), FMath::IsNearlyEqual(FVector::Dist2D(MoveStart, Source->GetActorLocation()), 35.0, 0.01));
@@ -886,13 +893,13 @@ bool FCombatRoundMoveBarrierTest::RunTest(const FString& Parameters)
             bFirstArrivalWaited &= Source->GetActorLocation().Equals(NewHome, 2.0f);
         }
     }
-    TestTrue(TEXT("SAP movement does not advance the AP simulation clock"), bAPClockPaused);
+    TestTrue(TEXT("SAP movement does not advance the MP simulation clock"), bAPClockPaused);
     TestTrue(TEXT("No attack releases before every SAP movement ends"), bNoEarlyDamage);
     TestTrue(TEXT("The first arrival waits at its new home for the remaining move"), bFirstArrivalWaited);
     if (!TestTrue(TEXT("One participant arrives while the other is still moving"), bObservedFirstArrival) || !TestFalse(TEXT("Every reserved move finishes in bounded time"), Round->IsPlanningMoveInProgress())) return false;
-    TestTrue(TEXT("The AP stage starts only after both new homes are occupied"), Source->GetCurrentTile() == SourceDestination && Friend->GetCurrentTile() == FriendDestination && SourceDestination->GetOccupyingUnit() == Source && FriendDestination->GetOccupyingUnit() == Friend);
+    TestTrue(TEXT("The MP stage starts only after both new homes are occupied"), Source->GetCurrentTile() == SourceDestination && Friend->GetCurrentTile() == FriendDestination && SourceDestination->GetOccupyingUnit() == Source && FriendDestination->GetOccupyingUnit() == Friend);
     TestEqual(TEXT("Completing movement does not release the wound-up attack immediately"), Enemy->GetAttributeSet()->GetHP(), 100.0f);
-    TestTrue(TEXT("AP speed delays remain based on the planned Speed values"), FMath::IsNearlyEqual(Round->GetView().Units[0].StartDelay, 0.0f) && FMath::IsNearlyEqual(Round->GetView().Units[1].StartDelay, 2.f) && FMath::IsNearlyEqual(Round->GetView().Units[2].StartDelay, 10.f));
+    TestTrue(TEXT("MP speed delays remain based on the planned Speed values"), FMath::IsNearlyEqual(Round->GetView().Units[0].StartDelay, 0.0f) && FMath::IsNearlyEqual(Round->GetView().Units[1].StartDelay, 2.f) && FMath::IsNearlyEqual(Round->GetView().Units[2].StartDelay, 10.f));
     Round->Tick(0.05f);
     TestTrue(TEXT("The attack approaches its enemy only after the complete movement stage"), !Source->GetActorLocation().Equals(NewHome, 2.0f));
     if (!TestTrue(TEXT("The staged movement and attack round settles"), Fixture.AdvanceUntilNextRound(1))) return false;
@@ -927,15 +934,15 @@ bool FCombatRoundMoveFailureTest::RunTest(const FString& Parameters)
         }
         else Source->Die();
         Round->Tick(0.01f);
-        TestFalse(TEXT("A failed or dead mover does not block the AP stage"), Round->IsPlanningMoveInProgress());
-        TestTrue(TEXT("The AP stage preserves the failed movement's no-refund explanation"), Round->GetView().Message.ToString().Contains(TEXT("환불")));
+        TestFalse(TEXT("A failed or dead mover does not block the MP stage"), Round->IsPlanningMoveInProgress());
+        TestTrue(TEXT("The MP stage preserves the failed movement's no-refund explanation"), Round->GetView().Message.ToString().Contains(TEXT("환불")));
         if (Case == 0)
         {
             TestTrue(TEXT("A living failed mover returns to its reserved origin before its attack"), Source->GetActorLocation().Equals(OriginalLocation, 0.1f) && Source->GetCurrentTile() == Origin && Origin->GetOccupyingUnit() == Source);
             TestEqual(TEXT("Failure preserves the already charged movement SAP"), Source->GetCurrentSubActionPoint(), 1);
         }
-        else TestTrue(TEXT("The dead mover's planned AP action is cancelled"), Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Cancelled);
-        if (!TestTrue(TEXT("Surviving AP actions finish despite the movement failure"), Fixture.AdvanceUntilNextRound(1))) return false;
+        else TestTrue(TEXT("The dead mover's planned MP action is cancelled"), Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Cancelled);
+        if (!TestTrue(TEXT("Surviving MP actions finish despite the movement failure"), Fixture.AdvanceUntilNextRound(1))) return false;
         TestEqual(TEXT("Exactly the living planned attack applies damage"), Enemy->GetAttributeSet()->GetHP(), 75.0f);
         if (Case == 0) TestTrue(TEXT("The failed mover's attack returns to the restored original home"), Source->GetActorLocation().Equals(OriginalLocation, 2.0f) && Source->GetCurrentTile() == Origin && Round->GetView().Units[0].HomeCoord == Origin->GridCoord);
     }
@@ -979,16 +986,16 @@ bool FCombatRoundLocomotionInputsTest::RunTest(const FString& Parameters)
         for (int32 Step = 0; Step < 600 && Round->IsSAPMovementInProgress(); ++Step) Round->Tick(0.01f);
         if (!TestFalse(TEXT("SAP motion settles before the attack phase"), Round->IsSAPMovementInProgress())) return false;
         Round->Tick(0.05f);
-        TestTrue(TEXT("AP approach supplies both locomotion inputs"), Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Approaching && HasMotionInputs(Source));
+        TestTrue(TEXT("MP approach supplies both locomotion inputs"), Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Approaching && HasMotionInputs(Source));
         for (int32 Step = 0; Step < 200 && Round->GetView().Units[0].ActionPhase != ECombatRoundActionPhase::Casting; ++Step) Round->Tick(0.01f);
         if (!TestTrue(TEXT("The attack reaches its windup"), Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Casting)) return false;
         TestTrue(TEXT("Casting clears velocity and acceleration together"), HasStoppedInputs(Source));
         for (int32 Step = 0; Step < 100 && Round->GetView().Units[0].ActionPhase != ECombatRoundActionPhase::Returning; ++Step) Round->Tick(0.01f);
         if (!TestTrue(TEXT("The released attack enters return movement"), Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Returning)) return false;
         Round->Tick(0.01f);
-        TestTrue(TEXT("AP return supplies both locomotion inputs"), Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Returning && HasMotionInputs(Source));
+        TestTrue(TEXT("MP return supplies both locomotion inputs"), Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Returning && HasMotionInputs(Source));
         if (!TestTrue(TEXT("The completed return reaches the next planning phase"), Fixture.AdvanceUntilNextRound(1))) return false;
-        TestTrue(TEXT("Completed SAP and AP movement leave both participants stopped"), HasStoppedInputs(Source) && HasStoppedInputs(Friend));
+        TestTrue(TEXT("Completed SAP and MP movement leave both participants stopped"), HasStoppedInputs(Source) && HasStoppedInputs(Friend));
     }
     for (int32 Case = 0; Case < 2; ++Case)
     {
@@ -1034,7 +1041,7 @@ bool FCombatRoundAuthoredTileAITest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("Host readies the plan"), Fixture.Ready(0)) || !TestTrue(TEXT("Guest readies the plan"), Fixture.Ready(1))) return false;
     TestTrue(TEXT("Authored tile AI command can be locked with the human plans"), Round->GetView().Phase == ECombatRoundPhase::Resolving);
     TestTrue(TEXT("Locking preserves the fixed enemy coordinates"), SameCommand(EnemyPlan, Round->GetView().Units.Last().Command));
-    TestEqual(TEXT("Locking charges the authored action cost once"), Fixture.Enemies[0]->GetCurrentActionPoint(), 1);
+    TestEqual(TEXT("Locking charges the authored action cost once"), Fixture.Enemies[0]->GetCurrentMP(), 1);
     return true;
 }
 
@@ -1261,7 +1268,7 @@ bool FCombatRoundDeadTargetRetargetTest::RunTest(const FString& Parameters)
         const FVector BeforeRetarget = Source->GetActorLocation();
         Fixture.Round->Tick(0.01f);
         TestTrue(Context + TEXT(" preserves the locked command for replay"), SameCommand(OriginalCommand, Fixture.Round->GetView().Units[0].Command));
-        TestTrue(Context + TEXT(" keeps the one paid AP and untouched SAP"), Source->GetCurrentActionPoint() == 1 && Source->GetCurrentSubActionPoint() == 2);
+        TestTrue(Context + TEXT(" keeps the one paid MP and untouched SAP"), Source->GetCurrentMP() == 1 && Source->GetCurrentSubActionPoint() == 2);
         TestEqual(Context + TEXT(" applies no remote damage at target replacement"), Nearest->GetAttributeSet()->GetHP(), 100.f);
         if (Case != 2)
         {
@@ -1276,7 +1283,7 @@ bool FCombatRoundDeadTargetRetargetTest::RunTest(const FString& Parameters)
             NearestHP = Nearest->GetAttributeSet()->GetHP();
             FinalTarget = Farther;
             Fixture.Round->Tick(0.01f);
-            TestTrue(TEXT("A second target loss continues approach without a second cost"), Fixture.Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Approaching && Source->GetCurrentActionPoint() == 1);
+            TestTrue(TEXT("A second target loss continues approach without a second cost"), Fixture.Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Approaching && Source->GetCurrentMP() == 1);
         }
         if (Case != 2)
         {
@@ -1315,7 +1322,7 @@ bool FCombatRoundDeadTargetWithoutReplacementTest::RunTest(const FString& Parame
     const float DeadHP = Target->GetAttributeSet()->GetHP();
     Fixture.Round->Tick(0.01f);
     TestTrue(TEXT("No eligible replacement cancels the unreleased attack and returns"), Fixture.Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Returning);
-    TestEqual(TEXT("An unsuccessful replacement does not charge another AP"), Source->GetCurrentActionPoint(), 1);
+    TestEqual(TEXT("An unsuccessful replacement does not charge another MP"), Source->GetCurrentMP(), 1);
     for (int32 Step = 0; Step < 200 && Fixture.Round->IsRoundSessionActive(); ++Step) Fixture.Round->Tick(0.01f);
     TestTrue(TEXT("Combat finishes after the surviving caster returns"), Fixture.Round->GetView().Phase == ECombatRoundPhase::Finished && Source->GetActorLocation().Equals(Origin, 2.f) && Source->GetActorRotation().Equals(Facing, 0.1f));
     TestEqual(TEXT("The dead target never receives the cancelled damage"), Target->GetAttributeSet()->GetHP(), DeadHP);
@@ -1637,7 +1644,7 @@ bool FCombatRoundMontageRecoveryTest::RunTest(const FString& Parameters)
             for (int32 Step = 0; Step < 30; ++Step) Fixture.Round->Tick(0.01f);
             TestTrue(TEXT("Simulation debt does not consume the newly started montage recovery time"), Fixture.Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Recovery);
             TestTrue(TEXT("The hitch recovery keeps the released attack stationary without repeating damage"), Source->GetActorLocation().Equals(RecoveryLocation, 0.1f) && Source->GetActorRotation().Equals(RecoveryRotation, 0.1f) && Source->GetVelocity().IsNearlyZero() && FMath::IsNearlyEqual(Target->GetAttributeSet()->GetHP(), 83.0f));
-            TestEqual(TEXT("The hitch still charges the action cost only once"), Source->GetCurrentActionPoint(), 1);
+            TestEqual(TEXT("The hitch still charges the action cost only once"), Source->GetCurrentMP(), 1);
             Fixture.Round->Tick(1.06f);
             TestTrue(TEXT("Actual elapsed montage time releases the return after the hitch"), Fixture.Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Returning);
             if (!TestTrue(Context + TEXT(" settles into the next planning round"), Fixture.AdvanceUntilNextRound(1))) return false;
@@ -1661,14 +1668,14 @@ bool FCombatRoundMontageRecoveryTest::RunTest(const FString& Parameters)
             if (!TestTrue(TEXT("The replacement starts a fresh cast within reach"), Fixture.Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Casting)) return false;
             for (int32 Step = 0; Step < 20 && Fixture.Enemies[1]->GetAttributeSet()->GetHP() == 100.f; ++Step) Fixture.Round->Tick(0.01f);
             TestTrue(TEXT("The replacement receives one hit followed by its own montage recovery"), Fixture.Enemies[1]->GetAttributeSet()->GetHP() == 83.f && Fixture.Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Recovery);
-            TestEqual(TEXT("Restarting the cast never charges another AP"), Source->GetCurrentActionPoint(), 1);
+            TestEqual(TEXT("Restarting the cast never charges another MP"), Source->GetCurrentMP(), 1);
         }
         else
         {
             int32 CastingSteps = 0;
             for (; CastingSteps < 200 && FMath::IsNearlyEqual(Target->GetAttributeSet()->GetHP(), 100.0f); ++CastingSteps) Fixture.Round->Tick(0.01f);
             if (!TestTrue(Context + TEXT(" releases exactly one hit at windup rather than montage completion"), FMath::IsNearlyEqual(Target->GetAttributeSet()->GetHP(), 83.0f) && FMath::IsNearlyEqual(CastingSteps * 0.01f, Skill.WindupSeconds, 0.02f))) return false;
-            TestEqual(Context + TEXT(" charges the action cost once"), Source->GetCurrentActionPoint(), 1);
+            TestEqual(Context + TEXT(" charges the action cost once"), Source->GetCurrentMP(), 1);
             if (Case == 0)
             {
                 TestTrue(TEXT("Released damage enters recovery before movement home"), Fixture.Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Recovery);
@@ -1728,7 +1735,7 @@ bool FCombatRoundHitchWindupTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("A slow first frame starts casting without instantly exhausting windup"), Fixture.Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Casting && Target->GetAttributeSet()->GetHP() == 100.f);
         Fixture.Round->Tick(0.19f);
         TestEqual(TEXT("Catch-up steps still cannot hit before the original visible windup"), Target->GetAttributeSet()->GetHP(), 100.f);
-        TestEqual(TEXT("The delayed cast charges its AP only at the ready boundary"), Source->GetCurrentActionPoint(), 1);
+        TestEqual(TEXT("The delayed cast charges its MP only at the ready boundary"), Source->GetCurrentMP(), 1);
         Fixture.Round->Tick(0.02f);
         TestEqual(TEXT("Passing the original windup applies exactly one authored hit"), Target->GetAttributeSet()->GetHP(), 83.f);
         if (!TestTrue(TEXT("The finite cast and recovery settle into the next planning round"), Fixture.AdvanceUntilNextRound(1))) return false;
@@ -1838,7 +1845,7 @@ bool FCombatRoundMeleeAreaCollisionTest::RunTest(const FString& Parameters)
         Fixture.AddPawnSensor(Fixture.Enemies[0], FVector::ZeroVector, FVector(150));
         if (Case == 8) Fixture.AddPawnSensor(Fixture.Enemies[3], FVector(-200, 0, 0), FVector(150));
         if (!Fixture.Submit(0, Fixture.Command(Source, Fixture.HumanSkillId, Fixture.Enemies[0])) || !Fixture.Submit(1, Fixture.Command(Friend, TEXT("Wait"))) || !Fixture.Ready(0) || !Fixture.Ready(1)) return false;
-        TestEqual(TEXT("Multiple physical contacts still consume one AP"), Source->GetCurrentActionPoint(), 1);
+        TestEqual(TEXT("Multiple physical contacts still consume one MP"), Source->GetCurrentMP(), 1);
         if (!TestTrue(TEXT("Area melee settles after one release"), Fixture.AdvanceUntilNextRound(1))) return false;
         const FString Context = FString::Printf(TEXT("Physical melee area case %d"), Case);
         TestEqual(Context + TEXT(" hits the selected capsule exactly once"), Fixture.Enemies[0]->GetAttributeSet()->GetHP(), 83.f);
@@ -1905,7 +1912,7 @@ bool FCombatRoundMeleeSidesTest::RunTest(const FString& Parameters)
         if (Case == 7) Fixture.Enemies[2]->Die();
         if (Case == 8) Fixture.Enemies[2]->GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         if (!Fixture.Submit(0, Fixture.Command(Source, Fixture.HumanSkillId, Selected)) || !Fixture.Submit(1, Fixture.Command(Friend, TEXT("Wait"))) || !Fixture.Ready(0) || !Fixture.Ready(1)) return false;
-        TestEqual(TEXT("One melee sweep costs one AP regardless of target count"), Source->GetCurrentActionPoint(), 1);
+        TestEqual(TEXT("One melee sweep costs one MP regardless of target count"), Source->GetCurrentMP(), 1);
         if (Case == 9) Selected->Die();
         TArray<float> BeforeHP;
         for (AUnitBase* Enemy : Fixture.Enemies) BeforeHP.Add(Enemy->GetAttributeSet()->GetHP());
@@ -2021,11 +2028,11 @@ bool FCombatRoundSequentialDeathTest::RunTest(const FString& Parameters)
     AUnitBase* Human = Fixture.Humans[0];
     AUnitBase* Enemy = Fixture.Enemies[0];
     if (!TestTrue(TEXT("The human selects its lethal action"), Fixture.Submit(0, Fixture.Command(Human, Fixture.HumanSkillId, Enemy))) || !TestTrue(TEXT("Readiness locks both equal-time attacks"), Fixture.Ready(0))) return false;
-    TestTrue(TEXT("All AP and SAP costs are paid before either release"), Human->GetCurrentActionPoint() == 1 && Human->GetCurrentSubActionPoint() == 1 && Enemy->GetCurrentActionPoint() == 1 && Enemy->GetCurrentSubActionPoint() == 1);
+    TestTrue(TEXT("All MP and SAP costs are paid before either release"), Human->GetCurrentMP() == 1 && Human->GetCurrentSubActionPoint() == 1 && Enemy->GetCurrentMP() == 1 && Enemy->GetCurrentSubActionPoint() == 1);
     for (int32 Step = 0; Step < 100 && Fixture.Round->IsRoundSessionActive(); ++Step) Fixture.Round->Tick(0.01f);
     TestTrue(TEXT("The first processed lethal hit immediately kills the later caster"), Human->IsUnitAlive() && !Enemy->IsUnitAlive() && FMath::IsNearlyEqual(Human->GetAttributeSet()->GetHP(), 100.0f));
     TestTrue(TEXT("The dead caster's unreleased action is cancelled"), Fixture.Round->GetView().Units[1].ActionPhase == ECombatRoundActionPhase::Cancelled);
-    TestTrue(TEXT("Death does not refund the cancelled action's paid AP or SAP"), Enemy->GetCurrentActionPoint() == 1 && Enemy->GetCurrentSubActionPoint() == 1);
+    TestTrue(TEXT("Death does not refund the cancelled action's paid MP or SAP"), Enemy->GetCurrentMP() == 1 && Enemy->GetCurrentSubActionPoint() == 1);
     TestTrue(TEXT("The surviving team receives the normal victory result"), Fixture.Combat->GetCombatResult() == ECombatResult::Victory);
     return true;
 }
@@ -2379,7 +2386,7 @@ bool FCombatRoundPlanningParityTest::RunTest(const FString& Parameters)
         Unit.RoundUnitId = Entry.UnitId;
         Unit.Team = Entry.Unit->GetTeam();
         Unit.bDead = !Entry.Unit->IsUnitAlive();
-        Unit.AP = Entry.Unit->GetCurrentActionPoint();
+        Unit.MP = Entry.Unit->GetCurrentMP();
         Unit.SubAP = Entry.Unit->GetCurrentSubActionPoint();
         Unit.GridCoord = Entry.HomeCoord;
         for (USkillDefinitionDataAsset* Definition : Entry.Unit->GetEquippedSkillDataAssets()) Unit.Skills.Add(FSoftObjectPath(Definition));
@@ -2459,11 +2466,11 @@ bool FCombatRoundDebugRevivePlanningTest::RunTest(const FString& Parameters)
         if (!TestNotNull(TEXT("First alternate route tile is occupied"), RouteFixture.AddUnit(FIntPoint(1, 1), ETeam::Player)) || !TestNotNull(TEXT("Second alternate route tile is occupied"), RouteFixture.AddUnit(FIntPoint(2, 1), ETeam::Player))) return false;
         const FIntPoint MoveDestination(3, 0);
         if (!TestTrue(TEXT("A surviving ally reserves a route through the dead ally's home"), RouteFixture.Move(0, Mover, MoveDestination))) return false;
-        const int32 OriginalAP = Mover->GetCurrentActionPoint();
+        const int32 OriginalAP = Mover->GetCurrentMP();
         const int32 OriginalSAP = Mover->GetCurrentSubActionPoint();
         if (!TestTrue(TEXT("Revival chooses a fallback outside the existing SAP route"), RouteFixture.Round->ReviveDebugUnit(RouteFixture.Controllers[1], DeadAlly->UnitIndex, RouteFixture.Error))) return false;
         TestTrue(TEXT("Revival keeps the intermediate home empty and uses the first path-safe fallback"), !DeadHome->GetOccupyingUnit() && DeadAlly->GetCurrentTile() == RouteFixture.Grid->GetTileAtCoord(FIntPoint(0, 1)));
-        TestTrue(TEXT("The original SAP reservation and resources remain unchanged"), RouteFixture.Round->GetView().Units[0].bHasMovePlan && RouteFixture.Round->GetView().Units[0].MoveDestinationCoord == MoveDestination && Mover->GetCurrentActionPoint() == OriginalAP && Mover->GetCurrentSubActionPoint() == OriginalSAP);
+        TestTrue(TEXT("The original SAP reservation and resources remain unchanged"), RouteFixture.Round->GetView().Units[0].bHasMovePlan && RouteFixture.Round->GetView().Units[0].MoveDestinationCoord == MoveDestination && Mover->GetCurrentMP() == OriginalAP && Mover->GetCurrentSubActionPoint() == OriginalSAP);
         TestTrue(TEXT("The original SAP route is still valid after revival"), RouteFixture.Round->CanMoveUnit(Mover->UnitIndex, MoveDestination, RouteFixture.Error));
         TestTrue(TEXT("The surviving owner can ready without changing the preserved movement plan"), RouteFixture.Ready(0));
     }
@@ -2480,7 +2487,7 @@ bool FCombatRoundDebugRevivePlanningTest::RunTest(const FString& Parameters)
     const int32 RoundNumber = Round->GetView().RoundNumber;
     const FTransform MeshTransform = Unit->GetMesh()->GetRelativeTransform();
     const ECollisionEnabled::Type CapsuleCollision = Unit->GetCapsuleComponent()->GetCollisionEnabled();
-    if (!TestTrue(TEXT("The owned unit spends both action resources"), Unit->ConsumeActionPoint(Unit->GetCurrentActionPoint()) && Unit->ConsumeSubActionPoint(Unit->GetCurrentSubActionPoint()))) return false;
+    if (!TestTrue(TEXT("The owned unit spends both action resources"), Unit->ConsumeMP(Unit->GetCurrentMP()) && Unit->ConsumeSubActionPoint(Unit->GetCurrentSubActionPoint()))) return false;
     ASC->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), 0.f);
     ASC->SetNumericAttributeBase(UAS_Unit::GetShieldAttribute(), 17.f);
     Unit->Die();
@@ -2488,7 +2495,7 @@ bool FCombatRoundDebugRevivePlanningTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Planning revival preserves the actor, ability component and equipped skill assets"), Unit->IsUnitAlive() && Round->GetView().Units[0].Unit == Unit && Unit->GetAbilitySystemComponent() == ASC && Unit->GetEquippedSkillDataAssets() == Skills && Round->GetView().Units[0].SkillIds == SkillIds);
     TestEqual(TEXT("Revival restores full HP"), Unit->GetAttributeSet()->GetHP(), Unit->GetAttributeSet()->GetMaxHP());
     TestEqual(TEXT("Revival clears the old shield"), Unit->GetAttributeSet()->GetShield(), 0.f);
-    TestEqual(TEXT("Revival restores AP"), Unit->GetCurrentActionPoint(), Unit->GetMaxActionPoint());
+    TestEqual(TEXT("Revival restores MP"), Unit->GetCurrentMP(), Unit->GetMaxMP());
     TestEqual(TEXT("Revival restores SAP"), Unit->GetCurrentSubActionPoint(), Unit->GetMaxSubActionPoint());
     TestTrue(TEXT("An available home remains the preferred revive tile"), Unit->GetCurrentTile() == Home && Home->GetOccupyingUnit() == Unit);
     TestTrue(TEXT("Planning revival preserves combat and round identities and clears the revived draft"), Round->GetView().CombatId == CombatId && Round->GetView().RoundNumber == RoundNumber && Round->GetView().Phase == ECombatRoundPhase::Planning && Round->GetView().Units[0].Command.SkillId.IsNone() && !Round->GetView().Units[0].bReady);
@@ -2496,8 +2503,8 @@ bool FCombatRoundDebugRevivePlanningTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Movement stays under the round coordinator"), Unit->GetCharacterMovement()->MovementMode == MOVE_None && Unit->GetVelocity().IsNearlyZero());
     TestFalse(TEXT("A living ally cannot be revived twice"), Round->ReviveDebugUnit(Fixture.Controllers[0], Unit->UnitIndex, Fixture.Error));
 
-    // Reserve the dead unit's home for an AP approach and the next free tile for another unit's SAP move.
-    // 사망 유닛의 원래 칸은 AP 접근에, 다음 빈 칸은 다른 유닛의 SAP 이동에 예약합니다.
+    // Reserve the dead unit's home for an MP approach and the next free tile for another unit's SAP move.
+    // 사망 유닛의 원래 칸은 MP 접근에, 다음 빈 칸은 다른 유닛의 SAP 이동에 예약합니다.
     Unit->Die();
     FCombatRoundCommand Approach = Fixture.Command(Other, TEXT("MoveShot"), Fixture.Enemies[0]);
     Approach.DestinationCoord = Home->GridCoord;
@@ -2515,7 +2522,7 @@ bool FCombatRoundDebugRevivePlanningTest::RunTest(const FString& Parameters)
     Fallback->SetOccupyingUnit(nullptr);
     Blockers[0]->Destroy();
     if (!TestTrue(TEXT("A single unreserved fallback allows repeat revival"), Round->ReviveDebugUnit(Fixture.Controllers[0], Unit->UnitIndex, Fixture.Error))) return false;
-    TestTrue(TEXT("Fallback revival leaves AP and SAP reservations untouched"), Unit->GetCurrentTile() == Fallback && Round->GetView().Units[0].HomeCoord == Fallback->GridCoord && !Home->GetOccupyingUnit() && !Fixture.Grid->GetTileAtCoord(FIntPoint(1, 0))->GetOccupyingUnit() && Round->GetView().Units[1].Command.DestinationCoord == Home->GridCoord && Round->GetView().Units[1].bHasMovePlan && Round->GetView().Units[1].MoveDestinationCoord == FIntPoint(1, 0));
+    TestTrue(TEXT("Fallback revival leaves MP and SAP reservations untouched"), Unit->GetCurrentTile() == Fallback && Round->GetView().Units[0].HomeCoord == Fallback->GridCoord && !Home->GetOccupyingUnit() && !Fixture.Grid->GetTileAtCoord(FIntPoint(1, 0))->GetOccupyingUnit() && Round->GetView().Units[1].Command.DestinationCoord == Home->GridCoord && Round->GetView().Units[1].bHasMovePlan && Round->GetView().Units[1].MoveDestinationCoord == FIntPoint(1, 0));
     Other->Die();
     TestFalse(TEXT("A local controller cannot revive another owner's dead ally"), Round->ReviveDebugUnit(Fixture.Controllers[0], Other->UnitIndex, Fixture.Error));
     Fixture.Enemies[0]->Die();
@@ -2597,10 +2604,10 @@ bool FCombatRoundDebugAddPlanningTest::RunTest(const FString& Parameters)
     AUnitBase* Human = Fixture.Humans[0];
     AUnitBase* Enemy = Fixture.Enemies[0];
     Human->GetAbilitySystemComponent()->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), 73.f);
-    if (!TestTrue(TEXT("Existing ally spends AP before adding characters"), Human->ConsumeActionPoint(1))) return false;
+    if (!TestTrue(TEXT("Existing ally spends MP before adding characters"), Human->ConsumeMP(1))) return false;
     FCombatRoundCommand Approach = Fixture.Command(Human, TEXT("MoveShot"), Enemy);
     Approach.DestinationCoord = FIntPoint(1, 0);
-    if (!TestTrue(TEXT("Existing AP approach and SAP move reserve distinct vacant tiles"), Fixture.Submit(0, Approach) && Fixture.Move(0, Human, FIntPoint(0, 1)))) return false;
+    if (!TestTrue(TEXT("Existing MP approach and SAP move reserve distinct vacant tiles"), Fixture.Submit(0, Approach) && Fixture.Move(0, Human, FIntPoint(0, 1)))) return false;
     const FCombatRoundUnitView OriginalHuman = Round->GetView().Units[0];
     const FCombatRoundUnitView OriginalEnemy = Round->GetView().Units[1];
     const FGuid CombatId = Round->GetView().CombatId;
@@ -2608,12 +2615,12 @@ bool FCombatRoundDebugAddPlanningTest::RunTest(const FString& Parameters)
     const FGuid HumanId = Fixture.Combat->GetRuntimeUnitId(Human);
     const FGuid EnemyId = Fixture.Combat->GetRuntimeUnitId(Enemy);
     const int32 RoundNumber = Round->GetView().RoundNumber;
-    const int32 AP = Human->GetCurrentActionPoint();
+    const int32 MP = Human->GetCurrentMP();
     const int32 SubAP = Human->GetCurrentSubActionPoint();
     const TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills = Human->GetEquippedSkillDataAssets();
     ACombatGridTile* AllyTile = Round->FindDebugSpawnTile(false);
     if (!TestNotNull(TEXT("An unoccupied and unreserved allied spawn tile exists"), AllyTile)) return false;
-    TestTrue(TEXT("Automatic placement avoids both the AP and SAP destination"), AllyTile->GridCoord != Approach.DestinationCoord && AllyTile->GridCoord != FIntPoint(0, 1));
+    TestTrue(TEXT("Automatic placement avoids both the MP and SAP destination"), AllyTile->GridCoord != Approach.DestinationCoord && AllyTile->GridCoord != FIntPoint(0, 1));
     AUnitBase* AddedAlly = Fixture.AddUnit(AllyTile->GridCoord, ETeam::Player, APlayerUnit::StaticClass());
     if (!TestTrue(TEXT("The new ally is appended to the existing battle"), AddedAlly && Fixture.GiveFixtureSkills(AddedAlly) && Round->AddDebugUnit(Fixture.Controllers[0], AddedAlly, Fixture.Error))) return false;
     const FCombatRoundUnitView& AllyEntry = Round->GetView().Units.Last();
@@ -2627,7 +2634,7 @@ bool FCombatRoundDebugAddPlanningTest::RunTest(const FString& Parameters)
     const FCombatRoundUnitView& EnemyEntry = Round->GetView().Units.Last();
     TestTrue(TEXT("The appended enemy receives a ready AI plan and no human ownership"), EnemyEntry.Unit == AddedEnemy && EnemyEntry.bEnemy && EnemyEntry.OwnerSlot == 0 && EnemyEntry.bReady);
     TestTrue(TEXT("Both additions preserve the combat, round and original unit identifiers"), Round->GetView().CombatId == CombatId && Fixture.Combat->GetCombatInstanceId() == ManagerCombatId && Round->GetView().RoundNumber == RoundNumber && Human->UnitIndex == OriginalHuman.UnitId && Enemy->UnitIndex == OriginalEnemy.UnitId && Fixture.Combat->GetRuntimeUnitId(Human) == HumanId && Fixture.Combat->GetRuntimeUnitId(Enemy) == EnemyId);
-    TestTrue(TEXT("Both additions preserve current HP, spent resources and equipped skill assets"), FMath::IsNearlyEqual(Human->GetAttributeSet()->GetHP(), 73.f) && Human->GetCurrentActionPoint() == AP && Human->GetCurrentSubActionPoint() == SubAP && Human->GetEquippedSkillDataAssets() == Skills && Round->GetView().Units[0].SkillIds == OriginalHuman.SkillIds);
+    TestTrue(TEXT("Both additions preserve current HP, spent resources and equipped skill assets"), FMath::IsNearlyEqual(Human->GetAttributeSet()->GetHP(), 73.f) && Human->GetCurrentMP() == MP && Human->GetCurrentSubActionPoint() == SubAP && Human->GetEquippedSkillDataAssets() == Skills && Round->GetView().Units[0].SkillIds == OriginalHuman.SkillIds);
     TestTrue(TEXT("Existing human and enemy commands and the SAP reservation remain intact"), SameCommand(Round->GetView().Units[0].Command, OriginalHuman.Command) && SameCommand(Round->GetView().Units[1].Command, OriginalEnemy.Command) && Round->GetView().Units[0].bHasMovePlan && Round->GetView().Units[0].MoveDestinationCoord == OriginalHuman.MoveDestinationCoord && !Fixture.Grid->GetTileAtCoord(Approach.DestinationCoord)->GetOccupyingUnit() && !Fixture.Grid->GetTileAtCoord(OriginalHuman.MoveDestinationCoord)->GetOccupyingUnit());
 
     AddedAlly->Die();
@@ -2800,13 +2807,13 @@ bool FCombatRoundChainLifecycleTest::RunTest(const FString& Parameters)
             ++AppliedEffects;
         });
         if (!TestTrue(TEXT("The server validates and locks the chain plan through the normal command API"), Fixture.Submit(0, Fixture.Command(Source, Fixture.HumanSkillId, Fixture.Enemies[0])) && Fixture.Ready(0))) return false;
-        TestEqual(TEXT("Locking a multi-target attack pays one action cost"), Source->GetCurrentActionPoint(), 1);
+        TestEqual(TEXT("Locking a multi-target attack pays one action cost"), Source->GetCurrentMP(), 1);
         for (int32 Step = 0; Step < 100 && Fixture.Enemies[0]->GetAttributeSet()->GetHP() == 100.f; ++Step) Round->Tick(0.01f);
         TestTrue(TEXT("The first actual GAS hit leaves the next delayed target untouched"), Fixture.Enemies[0]->GetAttributeSet()->GetHP() == 80.f && Fixture.Enemies[1]->GetAttributeSet()->GetHP() == 100.f);
         bool bActionsSettled = true;
         for (const FCombatRoundUnitView& Unit : Round->GetView().Units) bActionsSettled &= CombatRoundRules::IsTerminal(Unit.ActionPhase);
         TestTrue(TEXT("The managed chain keeps a completed action set in the same resolving round"), bActionsSettled && Round->GetView().PendingEffects == 1 && Round->GetView().Phase == ECombatRoundPhase::Resolving && Round->GetView().RoundNumber == InitialRound);
-        TestEqual(TEXT("The first jump does not charge another action point"), Source->GetCurrentActionPoint(), 1);
+        TestEqual(TEXT("The first jump does not charge another action point"), Source->GetCurrentMP(), 1);
         if (bStopDuringChain)
         {
             ACombatChainEffectActor* Chain = nullptr;
@@ -2835,7 +2842,7 @@ bool FCombatRoundChainLifecycleTest::RunTest(const FString& Parameters)
         {
             for (int32 Step = 0; Step < 1000 && Round->GetView().Phase == ECombatRoundPhase::Resolving; ++Step)
             {
-                TestEqual(TEXT("Every delayed jump preserves the single paid action point"), Source->GetCurrentActionPoint(), 1);
+                TestEqual(TEXT("Every delayed jump preserves the single paid action point"), Source->GetCurrentMP(), 1);
                 Round->Tick(0.01f);
             }
             TestTrue(TEXT("The round resumes planning only after chain completion"), Round->GetView().Phase == ECombatRoundPhase::Planning && Round->GetView().RoundNumber == InitialRound + 1 && Round->GetView().PendingEffects == 0);
@@ -2862,14 +2869,14 @@ bool FCombatRoundConsumableLifecycleTest::RunTest(const FString& Parameters)
         FText Error;
         if (!TestTrue(TEXT("The real saved healing DA resolves through registered item and GAS effect tags"), RunRecoveryRules::ResolveStack(Stack, Skill, Error))) return false;
         TestEqual(TEXT("Authored trial healing is25HP"), Skill.Power, 25.f);
-        TestEqual(TEXT("Authored trial action cost is1AP"), Skill.ActionPointCost, 1);
+        TestEqual(TEXT("Authored trial action cost is1AP"), Skill.MPCost, 1);
         const TArray<FRunConsumableStack> Stacks{Stack};
         CombatRoundTests::FFixture Fixture;
         if (!TestTrue(TEXT("Consumable stock adds a skill without consuming an acquired slot"), Fixture.Initialize(1, 10.f, nullptr, FIntPoint(0, 3), 1, nullptr, 20.f, true, false, 1, &Stacks))) return false;
         AUnitBase* Source = Fixture.Humans[0];
         ACombatRoundCoordinator* Round = Fixture.Round;
         const FCombatRoundCommand Command = Fixture.Command(Source, Skill.SkillId, Source);
-        TestFalse(TEXT("Full HP cannot reserve an item or AP"), Round->CanPlanCommand(Command, Error));
+        TestFalse(TEXT("Full HP cannot reserve an item or MP"), Round->CanPlanCommand(Command, Error));
         Source->GetAbilitySystemComponent()->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), 40.f);
         TestFalse(TEXT("AI cannot use the human consumable action"), CombatConsumableRules::CanUse(Source, Source, Skill, false));
         TestFalse(TEXT("The owner cannot spend this consumable on another actor"), CombatConsumableRules::CanUse(Source, Fixture.Enemies[0], Skill, true));
@@ -2889,7 +2896,7 @@ bool FCombatRoundConsumableLifecycleTest::RunTest(const FString& Parameters)
             bContextAndTags &= TargetASC == Source->GetAbilitySystemComponent() && Spec.GetContext().GetOriginalInstigator() == Source && Tags.HasTagExact(Stack.ItemTag);
         });
         if (!TestTrue(TEXT("A valid own-human plan uses the existing submit and Ready APIs"), Fixture.Submit(0, Command) && Fixture.Ready(0))) return false;
-        TestEqual(TEXT("Locking spends the normal AP cost once"), Source->GetCurrentActionPoint(), 1);
+        TestEqual(TEXT("Locking spends the normal MP cost once"), Source->GetCurrentMP(), 1);
         TestEqual(TEXT("Ready has not consumed the item before release"), Source->Consumables[0].Quantity, 1);
         if (bInterrupted) Round->StopRound();
         for (int32 Step = 0; Step < 250 && Round->GetView().Phase == ECombatRoundPhase::Resolving; ++Step) Round->Tick(.01f);

@@ -61,8 +61,8 @@ bool ACombatRoundCoordinator::CapturePlanningCheckpoint(FCombatCheckpointData& O
         Saved.Speed = Attributes->GetSpeed();
         Saved.Strength = Attributes->GetStrength();
         Saved.Intelligence = Attributes->GetIntelligence();
-        Saved.AP = Unit->GetCurrentActionPoint();
-        Saved.MaxAP = Unit->GetMaxActionPoint();
+        Saved.MP = Unit->GetCurrentMP();
+        Saved.MaxMP = Unit->GetMaxMP();
         Saved.SubAP = Unit->GetCurrentSubActionPoint();
         Saved.MaxSubAP = Unit->GetMaxSubActionPoint();
         Saved.MoveRange = Unit->GetMoveRange();
@@ -116,7 +116,7 @@ bool ACombatRoundCoordinator::RestorePlanningCheckpoint(const FCombatCheckpointD
     if (Checkpoint.Identity.Origin == ERunIdentityOrigin::LegacyOffline && GetNetMode() != NM_Standalone) return false;
     if (!ActiveEffects.IsEmpty()) return false;
     if (!UCombatCheckpointLibrary::Validate(Checkpoint, Run->GetPartyMembers(), OutError, &Run->GetWeaponSkillRules())) return false;
-    OutError = NSLOCTEXT("CombatRoundCheckpointText", "M_E6980444", "저장된 유닛의 소유권·체력·행동력·배치를 복원하지 못했습니다.");
+    OutError = NSLOCTEXT("CombatRoundCheckpointText", "M_E6980444", "저장된 유닛의 소유권·체력·MP·배치를 복원하지 못했습니다.");
     FCombatRoundView Restored = View;
     Restored.RoundNumber = Checkpoint.RoundNumber;
     Restored.PlanRevision = Checkpoint.PlanRevision;
@@ -132,7 +132,7 @@ bool ACombatRoundCoordinator::RestorePlanningCheckpoint(const FCombatCheckpointD
         AUnitBase* Unit = Entry.Unit;
         if (IsValid(Unit) && Unit->GetAttributeSet() && Unit->GetAttributeSet()->GetShield() != 0.f) return false;
         const FCombatCheckpointRoundPlan* Plan = Checkpoint.RoundPlans.FindByPredicate([&Saved](const FCombatCheckpointRoundPlan& Candidate) { return Candidate.UnitId == Saved.RoundUnitId; });
-        if (!IsValid(Unit) || !Unit->GetAttributeSet() || !Plan || FSoftObjectPath(Unit->GetClass()) != Saved.UnitClass || Unit->GetTeam() != Saved.Team || Unit->IsUnitAlive() == Saved.bDead || !FMath::IsNearlyEqual(Unit->GetAttributeSet()->GetHP(), Saved.HP) || Unit->GetCurrentActionPoint() != Saved.AP || Unit->GetCurrentSubActionPoint() != Saved.SubAP) return false;
+        if (!IsValid(Unit) || !Unit->GetAttributeSet() || !Plan || FSoftObjectPath(Unit->GetClass()) != Saved.UnitClass || Unit->GetTeam() != Saved.Team || Unit->IsUnitAlive() == Saved.bDead || !FMath::IsNearlyEqual(Unit->GetAttributeSet()->GetHP(), Saved.HP) || Unit->GetCurrentMP() != Saved.MP || Unit->GetCurrentSubActionPoint() != Saved.SubAP) return false;
         if (Saved.Team == ETeam::Player && (Authority->GetPartySlot(Unit) != Saved.PartySlot || Authority->GetCharacterId(Unit) != Saved.CharacterId || Authority->GetOwnerAccountId(Unit) != Saved.OwnerAccountId)) return false;
         if (!Unit->CharacterAppearance || !FCharacterAppearanceSelection::StaticStruct()->CompareScriptStruct(&Unit->CharacterAppearance->Selection, &Saved.Appearance, 0)) return false;
         if (Unit->Consumables.Num() != Saved.Consumables.Num()) return false;

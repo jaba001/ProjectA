@@ -112,7 +112,7 @@ namespace RunPveDifficultyInternal
         for (int32 Index = 0; Index < Roster.Num(); ++Index)
         {
             FRunMonsterDefinition& Monster = Roster[Index];
-            if (Monster.MonsterId.IsNone() || MonsterIds.Contains(Monster.MonsterId) || !Monster.UnitClass.IsValid() || Monster.UnitClass != Group.EnemyClasses[Index] || !Monster.Skill.IsValid() || !UnitDataRules::IsValidMaxHP(Monster.MaxHP) || !UnitDataRules::IsValidSpeed(Monster.Speed) || !UnitDataRules::IsValidActionPoints(Monster.AP, Monster.SAP) || !UnitDataRules::IsValidMoveRange(Monster.MoveRange)) return false;
+            if (Monster.MonsterId.IsNone() || MonsterIds.Contains(Monster.MonsterId) || !Monster.UnitClass.IsValid() || Monster.UnitClass != Group.EnemyClasses[Index] || !Monster.Skill.IsValid() || !UnitDataRules::IsValidMaxHP(Monster.MaxHP) || !UnitDataRules::IsValidSpeed(Monster.Speed) || !UnitDataRules::IsValidMPAndSAP(Monster.MaxMP, Monster.SAP) || !UnitDataRules::IsValidMoveRange(Monster.MoveRange)) return false;
             MonsterIds.Add(Monster.MonsterId);
             const double HP = HealthCurveVersion == 1 ? static_cast<double>(ReferenceHP) * Monster.MaxHP / BaseReferenceHP : static_cast<double>(Monster.MaxHP) * HPScale;
             const double Speed = static_cast<double>(Monster.Speed) * Rule.SpeedScale;

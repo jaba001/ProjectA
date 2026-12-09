@@ -513,7 +513,7 @@ bool AEncounterManager::RestoreSavedCombat(const FRunAccountId& HostAccount, FTe
         if (Saved.Team == ETeam::Player) PartyActors.Add(Saved.PartySlot, Unit);
         TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills;
         for (const FSoftObjectPath& Path : Saved.Skills) Skills.Add(Cast<USkillDefinitionDataAsset>(Path.TryLoad()));
-        if (!Unit->ConfigureProfession(Saved.MaxHP, Saved.MaxAP, Saved.MaxSubAP, Skills, Saved.Speed, Saved.Strength, Saved.Intelligence) || !Unit->ConfigureMoveRange(Saved.MoveRange)) return FailRestore();
+        if (!Unit->ConfigureProfession(Saved.MaxHP, Saved.MaxMP, Saved.MaxSubAP, Skills, Saved.Speed, Saved.Strength, Saved.Intelligence) || !Unit->ConfigureMoveRange(Saved.MoveRange)) return FailRestore();
         Unit->Consumables = Saved.Consumables;
         Unit->UnitIndex = Saved.RoundUnitId;
         Unit->RuntimeCharacterName = Saved.CharacterName;
@@ -532,9 +532,8 @@ bool AEncounterManager::RestoreSavedCombat(const FRunAccountId& HostAccount, FTe
         Unit->HealingItemCount = Saved.HealingItemCount;
         Unit->HealingItemAmount = Saved.HealingItemAmount;
         Unit->GetAbilitySystemComponent()->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), Saved.HP);
-        Unit->ResetActionPoint();
         Unit->ResetSubActionPoint();
-        if ((Saved.MaxAP > Saved.AP && !Unit->ConsumeActionPoint(Saved.MaxAP - Saved.AP)) || !Unit->ConsumeSubActionPoint(Saved.MaxSubAP - Saved.SubAP)) return FailRestore();
+        if (!Unit->SetCurrentMP(Saved.MP) || !Unit->ConsumeSubActionPoint(Saved.MaxSubAP - Saved.SubAP)) return FailRestore();
         if (Saved.bDead) Unit->Die();
         else Unit->SetCurrentTile(Tile);
     }
@@ -731,7 +730,7 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
         }
         // Preserve the Run's purchased loadout while applying the profession's combat attributes.
         // 직업 전투 능력치를 적용하면서 Run에서 구매한 장착 스킬을 유지합니다.
-        if (!Unit->ConfigureProfession(Profession.MaxHP, Profession.ActionPoints, Profession.SubActionPoints, MemberSkills, Profession.Speed, Profession.Strength, Profession.Intelligence))
+        if (!Unit->ConfigureProfession(Profession.MaxHP, Profession.MaxMP, Profession.SubActionPoints, MemberSkills, Profession.Speed, Profession.Strength, Profession.Intelligence))
         {
             return false;
         }
@@ -749,6 +748,9 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
         {
             Unit->GetAbilitySystemComponent()->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), FMath::Clamp(Member.CurrentHP, 0.f, Unit->GetAttributeSet()->GetMaxHP()));
         }
+        // Carry the Run's MP into combat; Runs from before MP keep a full pool and never write it back.
+        // Run의 MP를 전투에 반영하며 MP 도입 이전 Run은 가득 찬 MP를 쓰고 다시 기록하지 않습니다.
+        if (Member.CurrentMP >= 0.f) Unit->SetCurrentMP(FMath::Clamp(FMath::RoundToInt(Member.CurrentMP), 0, Unit->GetMaxMP()));
     }
     if (PartyActors.IsEmpty())
     {
@@ -784,7 +786,7 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
                 FlowMessage = NSLOCTEXT("Encounter", "OpponentAppearance", "상대 캐릭터의 선택한 의상을 적용하지 못했습니다.");
                 return false;
             }
-            if (!Unit->ConfigureProfession(Member->Stats.MaxHP, Member->Stats.MaxActionPoints, Member->Stats.MaxSubActionPoints, SnapshotSkills[Index], Member->Stats.Speed, Member->Stats.Strength, Member->Stats.Intelligence))
+            if (!Unit->ConfigureProfession(Member->Stats.MaxHP, UPartySnapshotLibrary::ResolveMaxMP(Member->Stats), Member->Stats.MaxSubActionPoints, SnapshotSkills[Index], Member->Stats.Speed, Member->Stats.Strength, Member->Stats.Intelligence))
             {
                 FlowMessage = NSLOCTEXT("EncounterManagerText", "M_4BEA5910", "Opponent Snapshot unit configuration failed. / 상대 스냅샷 유닛 설정에 실패했습니다.");
                 return false;
@@ -798,13 +800,14 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
             // 적 아이템 판단은 미지원이므로 스냅샷 액터에는 암묵적인 회복 아이템을 지급하지 않습니다.
             Unit->HealingItemCount = 0;
             Unit->GetAbilitySystemComponent()->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), Member->Stats.CurrentHP);
+            Unit->SetCurrentMP(UPartySnapshotLibrary::ResolveCurrentMP(Member->Stats));
         }
         else if (FrozenRoster)
         {
             // Spawn only the frozen stats and original skill asset, without rereading CSV or rerolling the monster.
             // CSV 재조회나 몬스터 재추첨 없이 고정 능력치와 원본 스킬 에셋만 생성에 적용합니다.
             const FRunMonsterDefinition& Monster = (*FrozenRoster)[Index];
-            if (!Unit->ConfigureProfession(Monster.MaxHP, Monster.AP, Monster.SAP, EnemySkills, Monster.Speed) || !Unit->ConfigureMoveRange(Monster.MoveRange))
+            if (!Unit->ConfigureProfession(Monster.MaxHP, Monster.MaxMP, Monster.SAP, EnemySkills, Monster.Speed) || !Unit->ConfigureMoveRange(Monster.MoveRange))
             {
                 FlowMessage = NSLOCTEXT("RunLevelDesign", "MonsterConfiguration", "저장된 몬스터 능력치와 원본 스킬을 적용하지 못했습니다.");
                 return false;
@@ -842,6 +845,7 @@ void AEncounterManager::FinishEncounter()
         return;
     }
     TMap<int32, float> FinalPartyHP;
+    TMap<int32, float> FinalPartyMP;
     TMap<int32, TArray<FRunConsumableStack>> FinalConsumables;
     for (const TPair<int32, TObjectPtr<AUnitBase>>& Entry : PartyActors)
     {
@@ -853,13 +857,14 @@ void AEncounterManager::FinishEncounter()
                 HP = 0.f;
             }
             FinalPartyHP.Add(Entry.Key, HP);
+            if (Entry.Value->GetMaxMP() > 0) FinalPartyMP.Add(Entry.Key, static_cast<float>(Entry.Value->GetCurrentMP()));
             FinalConsumables.Add(Entry.Key, Entry.Value->Consumables);
         }
     }
     // Publish the result only after its durable record succeeds; retry keeps the same pending result.
     // 결과 기록이 저장된 뒤 결과를 표시하며 재시도 동안 같은 대기 결과를 유지합니다.
     const ECombatResult Result = PendingResult;
-    if (!RunState->CompleteEncounter(Result, FinalPartyHP, FinalConsumables))
+    if (!RunState->CompleteEncounter(Result, FinalPartyHP, FinalConsumables, &FinalPartyMP))
     {
         FlowMessage = RunState->GetSaveError();
         OnFlowChanged.Broadcast();

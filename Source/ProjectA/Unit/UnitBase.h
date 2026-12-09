@@ -243,23 +243,27 @@ public:
     bool IsActiveTurn() const { return bIsActiveTurn; }
 
 public:
-    // Action resources
-    // Reset to MaxActionPoint during round planning.
-    // 라운드 계획 단계에서 최대 행동력으로 초기화합니다.
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|ActionPoint")
-    int32 GetCurrentActionPoint() const { return CurrentActionPoint; }
+    // Mana resources
+    // MP is not refilled each round; it carries between battles through the Run.
+    // MP는 라운드마다 채워지지 않으며 Run을 통해 전투 사이에 이월됩니다.
+    UFUNCTION(BlueprintCallable, Category = "UnitBase|MP")
+    int32 GetCurrentMP() const { return CurrentMP; }
 
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|ActionPoint")
-    int32 GetMaxActionPoint() const { return MaxActionPoint; }
+    UFUNCTION(BlueprintCallable, Category = "UnitBase|MP")
+    int32 GetMaxMP() const { return MaxMP; }
 
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|ActionPoint")
-    bool HasEnoughActionPoint(int32 Cost) const;
+    UFUNCTION(BlueprintCallable, Category = "UnitBase|MP")
+    bool HasEnoughMP(int32 Cost) const;
 
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|ActionPoint")
-    bool ConsumeActionPoint(int32 Cost);
+    UFUNCTION(BlueprintCallable, Category = "UnitBase|MP")
+    bool ConsumeMP(int32 Cost);
 
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|ActionPoint")
-    void ResetActionPoint();
+    // Set the current MP within [0, MaxMP]; used to carry Run MP into combat and restore checkpoints.
+    // 현재 MP를 [0, 최대 MP] 범위로 설정하며 Run MP 반영과 체크포인트 복구에 사용합니다.
+    bool SetCurrentMP(int32 Value);
+
+    UFUNCTION(BlueprintCallable, Category = "UnitBase|MP")
+    void RestoreFullMP();
 
 public:
     // Sub-action resources
@@ -488,7 +492,7 @@ public:
     bool ConfigureMoveRange(int32 InMoveRange);
     // Apply resolved profession data before the spawned unit enters combat.
     // 스폰 유닛이 전투에 들어가기 전에 해석된 직업 데이터를 적용합니다.
-    bool ConfigureProfession(float MaxHP, int32 AP, int32 SubAP, const TArray<TObjectPtr<USkillDefinitionDataAsset>>& Skills, float Speed = 10.0f, float Strength = 0.0f, float Intelligence = 0.0f);
+    bool ConfigureProfession(float MaxHP, int32 InMaxMP, int32 SubAP, const TArray<TObjectPtr<USkillDefinitionDataAsset>>& Skills, float Speed = 10.0f, float Strength = 0.0f, float Intelligence = 0.0f);
 
     // Flat direct-damage bonus from the primary stat that matches the skill's attack category tag.
     // 스킬의 공격 분류 태그에 맞는 기본 능력치만큼 직접 피해에 더할 값입니다.
@@ -503,14 +507,15 @@ protected:
     UPROPERTY(EditDefaultsOnly, Category = "UnitBase|GAS|Attribute")
     float InitMaxHP = 100.f;
 
-    // Max Action Points per unit
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Replicated, Category = "UnitBase|ActionPoint")
-    int32 MaxActionPoint = 2;
+    // Maximum MP; party members use Intelligence x10 and monsters use their stat table.
+    // 최대 MP이며 파티원은 지능 × 10, 몬스터는 능력치 표 값을 사용합니다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Replicated, Category = "UnitBase|MP")
+    int32 MaxMP = 0;
 
-    // Remaining action points for the current round.
-    // 현재 라운드의 남은 행동력입니다.
-    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Replicated, Category = "UnitBase|ActionPoint")
-    int32 CurrentActionPoint = 0;
+    // Remaining MP carried across rounds of this battle.
+    // 이번 전투의 라운드를 넘어 유지되는 남은 MP입니다.
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Replicated, Category = "UnitBase|MP")
+    int32 CurrentMP = 0;
 
     // Max Sub Action Points per unit
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Replicated, Category = "UnitBase|SubActionPoint")

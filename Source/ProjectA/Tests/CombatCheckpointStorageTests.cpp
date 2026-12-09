@@ -72,8 +72,8 @@ namespace
             Player.HP = 73.0f;
             Player.MaxHP = FMath::Max(100.0f, Profession.MaxHP);
             Player.Speed = 21.25f;
-            Player.MaxAP = Profession.ActionPoints;
-            Player.AP = 0;
+            Player.MaxMP = Profession.MaxMP;
+            Player.MP = 0;
             Player.MaxSubAP = Profession.SubActionPoints;
             Player.SubAP = 0;
             Player.MoveRange = 2;
@@ -115,7 +115,7 @@ namespace
             {
                 FCombatCheckpointUnit& Unit = Checkpoint.Units[Index];
                 Unit.RoundUnitId = Index + 1;
-                Unit.AP = Unit.MaxAP;
+                Unit.MP = Unit.MaxMP;
                 Unit.SubAP = Unit.MaxSubAP;
                 FCombatCheckpointRoundPlan& Plan = Checkpoint.RoundPlans.AddDefaulted_GetRef();
                 Plan.UnitId = Unit.RoundUnitId;
@@ -218,8 +218,8 @@ bool FCombatCheckpointValueTest::RunTest(const FString& Parameters)
     Reject(TEXT("Wrong team class is rejected"));
     Invalid.Units[0].UnitClass = FSoftObjectPath(TEXT("/Temp/Injected.Injected_C"));
     Reject(TEXT("Non-content object paths are rejected before load"));
-    Invalid.Units[0].AP = Invalid.Units[0].MaxAP + 1;
-    Reject(TEXT("AP above its maximum is rejected"));
+    Invalid.Units[0].MP = Invalid.Units[0].MaxMP + 1;
+    Reject(TEXT("MP above its maximum is rejected"));
     Invalid.Units[0].HP = -1.0f;
     Reject(TEXT("Uninitialized or negative battle HP is rejected"));
     for (float InvalidSpeed : {-1.0f, 1000001.0f, std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()})
@@ -312,7 +312,7 @@ bool FCombatCheckpointRoundTripTest::RunTest(const FString& Parameters)
     Enemy.CharacterName = FText::FromString(Opponent.CharacterName);
     Enemy.MaxHP = Opponent.Stats.MaxHP;
     Enemy.Speed = Opponent.Stats.Speed;
-    Enemy.MaxAP = Opponent.Stats.MaxActionPoints;
+    Enemy.MaxMP = Opponent.Stats.MaxMP;
     Enemy.MaxSubAP = Opponent.Stats.MaxSubActionPoints;
     Enemy.MoveRange = Opponent.Stats.MoveRange;
     Enemy.Skills = { FSoftObjectPath(Skill) };
@@ -611,7 +611,7 @@ bool FCombatRoundCheckpointReadyCommitTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Standalone Continue recognizes round readiness"), Restored->CanContinueStandaloneSavedRun(Error));
     TestTrue(TEXT("A fresh Run loads committed readiness after process loss"), Restored->LoadStandaloneCheckpoint(Error));
     TestTrue(TEXT("Readiness, plans, HP, costs and round numbers round-trip together"), SameCheckpoint(Restored->GetCombatCheckpoint(), Ready));
-    TestEqual(TEXT("Snapshot retains AP before Ready-end payment"), Restored->GetCombatCheckpoint().Units[0].AP, Ready.Units[0].MaxAP);
+    TestEqual(TEXT("Snapshot retains MP before Ready-end payment"), Restored->GetCombatCheckpoint().Units[0].MP, Ready.Units[0].MaxMP);
     TestFalse(TEXT("A stale revision cannot overwrite saved readiness"), Fixture.Run->CommitCombatCheckpoint(Draft, Error));
     FCombatCheckpointData Invalidated = Ready;
     ++Invalidated.Revision;
@@ -634,7 +634,7 @@ bool FCombatRoundCheckpointSkipReadyTest::RunTest(const FString& Parameters)
     Ready.RoundPlans[0].Command.SkillId = NAME_None;
     Ready.RoundPlans[0].Command.TargetUnitId = INDEX_NONE;
     Ready.RoundPlans[0].Command.TargetCoord = Ready.Units[0].GridCoord;
-    Ready.Units[0].AP = 0;
+    Ready.Units[0].MP = 0;
     Ready.Units[0].SubAP = 0;
     if (!TestTrue(TEXT("Ready without a skill or action points commits"), Fixture.Run->CommitCombatCheckpoint(Ready, Error))) return false;
     TStrongObjectPtr<URunStateSubsystem> Restored(NewObject<URunStateSubsystem>(Fixture.Instance.Get()));
@@ -724,7 +724,7 @@ bool FCombatRoundCheckpointValidationTest::RunTest(const FString& Parameters)
     Skip.RoundPlans[0].bReady = true;
     Skip.RoundPlans[0].Command.SkillId = NAME_None;
     Skip.RoundPlans[0].Command.TargetUnitId = INDEX_NONE;
-    Skip.Units[0].AP = 0;
+    Skip.Units[0].MP = 0;
     Skip.Units[0].SubAP = 0;
     Skip.Units[0].Skills.Reset();
     Skip.Units[0].DefaultAttackAbility.Reset();
@@ -792,7 +792,7 @@ bool FCombatRoundCheckpointRemovedSkillTest::RunTest(const FString& Parameters)
         Opponent.Stats.MaxHP = Enemy.MaxHP;
         Opponent.Stats.CurrentHP = Enemy.HP;
         Opponent.Stats.Speed = Enemy.Speed;
-        Opponent.Stats.MaxActionPoints = Enemy.MaxAP;
+        Opponent.Stats.MaxMP = Enemy.MaxMP;
         Opponent.Stats.MaxSubActionPoints = Enemy.MaxSubAP;
         Opponent.Stats.MoveRange = Enemy.MoveRange;
         Enemy.Skills = {FSoftObjectPath(DefaultAttack)};
@@ -838,7 +838,7 @@ bool FCombatRoundCheckpointRemovedSkillTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Every removed human command is cleared and its readiness is released"), Loaded->CombatCheckpoint.RoundPlans[0].Command.SkillId.IsNone() && Loaded->CombatCheckpoint.RoundPlans[0].Command.UnitId == Checkpoint.RoundPlans[0].UnitId && !Loaded->CombatCheckpoint.RoundPlans[0].bReady);
         TestTrue(TEXT("Removed enemy commands become ready skips without affecting human ownership"), Loaded->CombatCheckpoint.RoundPlans[1].Command.SkillId.IsNone() && Loaded->CombatCheckpoint.RoundPlans[1].bReady);
         TestTrue(TEXT("Independent movement remains reserved"), Loaded->CombatCheckpoint.RoundPlans[0].bHasMovePlan && Loaded->CombatCheckpoint.RoundPlans[0].MoveDestinationCoord == Checkpoint.RoundPlans[0].MoveDestinationCoord);
-        for (int32 Index = 0; Index < Checkpoint.Units.Num(); ++Index) TestTrue(TEXT("No AP or SAP is charged for cancelled reservations"), Loaded->CombatCheckpoint.Units[Index].AP == Checkpoint.Units[Index].AP && Loaded->CombatCheckpoint.Units[Index].SubAP == Checkpoint.Units[Index].SubAP);
+        for (int32 Index = 0; Index < Checkpoint.Units.Num(); ++Index) TestTrue(TEXT("No MP or SAP is charged for cancelled reservations"), Loaded->CombatCheckpoint.Units[Index].MP == Checkpoint.Units[Index].MP && Loaded->CombatCheckpoint.Units[Index].SubAP == Checkpoint.Units[Index].SubAP);
         TestEqual(TEXT("All unit snapshot and command removals change the planning revision once"), Loaded->CombatCheckpoint.PlanRevision, Checkpoint.PlanRevision + 1);
         if (!TestEqual(TEXT("Removing injected deleted stock preserves the original current offers"), Loaded->SkillShopState.Offers.Num(), RetainedStock.Num())) return false;
         TestEqual(TEXT("Frozen candidates preserve their original count after removing injected deleted stock"), Loaded->SkillShopState.Catalog.Num(), OriginalCatalogCount);

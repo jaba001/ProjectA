@@ -285,7 +285,7 @@ def verify():
         location = socket.get_editor_property("relative_location")
         require(math.dist((location.x, location.y, location.z), expected_location) < 0.001, "Blade socket does not match sword geometry")
     require(abs(montage.get_editor_property("sequence_length") - SWORD_MONTAGE_SECONDS) < 0.001, "Kwang attack and recovery length changed")
-    require(profile.get_editor_property("action_point_cost") == basic.get_editor_property("action_point_cost"), "Sword AP was not preserved")
+    require(profile.get_editor_property("mp_cost") == basic.get_editor_property("mp_cost"), "Sword MP was not preserved")
     expected = [basic, sword]
     require(montage == load(WARRIOR_MONTAGE), "Sword montage path does not preserve the Kwang folder")
     require(list(HELPER.get_montage_animations(montage)) == [load(mirrored_path(source, SWORD_SUFFIX)) for source in [SWORD_SOURCE, SWORD_RECOVERY_SOURCE]], "Warrior sword montage is not the Kwang attack and recovery")

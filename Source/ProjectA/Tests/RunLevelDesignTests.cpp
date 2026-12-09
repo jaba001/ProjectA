@@ -32,7 +32,7 @@ namespace
 
     struct FLevelDesignCsvFixture
     {
-        FString Stats = TEXT("몬스터 ID,몬스터 이름,Blueprint 클래스 경로,분류 태그,최대 HP,AP,SAP,속도,이동거리(타일),스킬 경로,공격 피해(참고),공격 선딜(초·참고),비고\n");
+        FString Stats = TEXT("몬스터 ID,몬스터 이름,Blueprint 클래스 경로,분류 태그,최대 HP,MP,SAP,속도,이동거리(타일),스킬 경로,공격 피해(참고),공격 선딜(초·참고),비고\n");
         FString Weights = TEXT("몬스터 ID,출현 가중치,전체 후보 기준 확률(%),활성 여부,비고\n");
         FString Levels = TEXT("묶음,구간 이름,필수 태그,제외 태그,필수 선봉 태그,기준 몬스터 수,HP 배율,속도 배율,골드 최소,골드 최대,아군 HP 성장,아군 속도 성장,승리 휴식 회복량,Snapshot 기준 인원,Snapshot HP,Snapshot 속도,설계 의도\n");
         TArray<FString> StatsRows;
@@ -130,7 +130,7 @@ bool FRunLevelDesignStrictCsvTest::RunTest(const FString& Parameters)
     Reject(TEXT("Negative HP is rejected"), Invalid);
     Invalid = Fixture;
     Invalid.Stats.ReplaceInline(TEXT(",90,2,1,5,1,"), TEXT(",90,1.5,1,5,1,"));
-    Reject(TEXT("Fractional AP is rejected"), Invalid);
+    Reject(TEXT("Fractional MP is rejected"), Invalid);
     Invalid = Fixture;
     Invalid.Stats.ReplaceInline(TEXT(",90,2,1,5,1,"), TEXT(",90,2,1,nan,1,"));
     Reject(TEXT("Nonfinite speed is rejected"), Invalid);
@@ -237,7 +237,7 @@ bool FRunLevelDesignSelectionTest::RunTest(const FString& Parameters)
                 TestTrue(TEXT("Class and skill remain those of the selected catalog definition"), Enemy.UnitClass == Base->UnitClass && Group.EnemyClasses[Slot] == Enemy.UnitClass && Enemy.Skill == Base->Skill);
                 TestEqual(TEXT("Version one rounds scaled HP upward after applying the original-party coefficient"), Enemy.MaxHP, FMath::CeilToFloat(Base->MaxHP * Rule.HPScale * (0.4f + 0.15f * PartySize)));
                 TestEqual(TEXT("Speed scaling is applied only to the frozen copy"), Enemy.Speed, Base->Speed * Rule.SpeedScale);
-                TestTrue(TEXT("AP SAP and movement remain authored values"), Enemy.AP == Base->AP && Enemy.SAP == Base->SAP && Enemy.MoveRange == Base->MoveRange);
+                TestTrue(TEXT("MP SAP and movement remain authored values"), Enemy.MaxMP == Base->MaxMP && Enemy.SAP == Base->SAP && Enemy.MoveRange == Base->MoveRange);
                 Ids.Add(Enemy.MonsterId);
                 Classes.Add(Enemy.UnitClass);
             }

@@ -123,7 +123,7 @@ const FCombatRoundSkill* ACombatRoundCoordinator::FindCommandSkill(const FCombat
             FCombatRoundSkill Skill;
             Skill.Kind = ECombatRoundSkillKind::Wait;
             Skill.Approach = ECombatRoundApproach::None;
-            Skill.ActionPointCost = 0;
+            Skill.MPCost = 0;
             Skill.SubActionPointCost = 0;
             Skill.Power = 0.f;
             return Skill;
@@ -219,7 +219,7 @@ bool ACombatRoundCoordinator::InitializeFromCombat(ACombatManager* InManager, FT
             if (!(Run ? RunWeaponSkillRules::ResolveSkill(FSoftObjectPath(Definition), Run->GetWeaponSkillRules(), Skill, OutError) : Definition->ResolveRoundSkill(Skill, OutError))) return false;
             // Battles without a Run, such as DebugCombat, read the current status table directly.
             // DebugCombat처럼 Run이 없는 전투는 현재 상태이상 표를 직접 읽습니다.
-            if (!Run && !RunSkillBalance::ApplyCurrentStatusEffects(Definition->GetPrimaryAssetId(), Skill, OutError)) return false;
+            if (!Run && (!RunSkillBalance::ApplyCurrentStatusEffects(Definition->GetPrimaryAssetId(), Skill, OutError) || !RunSkillBalance::ApplyCurrentMPCost(Definition->GetPrimaryAssetId(), Skill, OutError))) return false;
             // Classify the configured unarmed asset without relying on its name or position in the loadout.
             // 이름이나 장착 목록 순서 대신 설정된 비무장 스킬 에셋으로 대체 행동을 분류합니다.
             if (FSoftObjectPath(Definition) == UnarmedSkillPath) Skill.EffectTags.AddTag(ProjectACombatTags::Skill_AI_Fallback);
@@ -431,7 +431,8 @@ void ACombatRoundCoordinator::BeginPlanning()
             CombatStatusRules::SyncOwnedTags(Entry.Unit, Entry.Statuses);
             Entry.Speed = CombatStatusRules::ChilledSpeed(Entry.Unit->GetCombatSpeed(), Entry.Statuses, StatusTuning);
             HighestSpeed = FMath::Max(HighestSpeed, Entry.Speed);
-            Entry.Unit->ResetActionPoint();
+            // MP carries over between rounds; only the movement budget refills.
+            // MP는 라운드 사이에 유지되며 이동 예산만 다시 채웁니다.
             Entry.Unit->ResetSubActionPoint();
         }
     }
@@ -834,8 +835,8 @@ void ACombatRoundCoordinator::FinishPlanningMove(bool bSucceeded)
             }
             else
             {
-                // Failed SAP movement keeps its paid cost and restores the origin before surviving AP actions run.
-                // 실패한 SAP 이동은 지불한 비용을 유지하고 생존 AP 행동 전에 출발점을 복원합니다.
+                // Failed SAP movement keeps its paid cost and restores the origin before surviving skill actions run.
+                // 실패한 SAP 이동은 지불한 비용을 유지하고 생존 스킬 행동 전에 출발점을 복원합니다.
                 Unit->SetActorLocation(PlanningMoveOrigin, false);
             }
             Unit->SetRoundMovementVelocity(FVector::ZeroVector);
@@ -877,7 +878,7 @@ CombatPlanValidation::FState ACombatRoundCoordinator::BuildPlanningState() const
         Unit.UnitId = Entry.UnitId;
         Unit.bAlive = IsValid(Entry.Unit) && Entry.Unit->IsUnitAlive();
         Unit.bEnemy = Entry.bEnemy;
-        Unit.AP = Unit.bAlive ? Entry.Unit->GetCurrentActionPoint() : 0;
+        Unit.MP = Unit.bAlive ? Entry.Unit->GetCurrentMP() : 0;
         Unit.SAP = Unit.bAlive ? Entry.Unit->GetCurrentSubActionPoint() : 0;
         Unit.Ammo = Entry.Ammo;
         Unit.HomeCoord = Entry.HomeCoord;
@@ -1030,19 +1031,19 @@ bool ACombatRoundCoordinator::LockPlans(FText& OutError)
     if (!PersistPlanningCheckpoint(OutError)) return false;
     bHumanReadyPersisted = true;
 
-    // Commit the complete AP and SAP budget only after every reservation passes validation.
-    // 모든 예약 검증이 끝난 뒤에만 AP와 SAP 전체 비용을 확정합니다.
+    // Commit the complete MP and SAP budget only after every reservation passes validation.
+    // 모든 예약 검증이 끝난 뒤에만 MP와 SAP 전체 비용을 확정합니다.
     bool bHasMoves = false;
     for (FCombatRoundUnitView& Entry : View.Units)
     {
         if (!IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive()) continue;
         const FCombatRoundSkill& Skill = *FindCommandSkill(Entry.Command);
-        if (Skill.ActionPointCost > 0) Entry.Unit->ConsumeActionPoint(Skill.ActionPointCost);
+        if (Skill.MPCost > 0) Entry.Unit->ConsumeMP(Skill.MPCost);
         const int32 SAPCost = Skill.SubActionPointCost + (Entry.bHasMovePlan ? 1 : 0);
         if (SAPCost > 0) Entry.Unit->ConsumeSubActionPoint(SAPCost);
         bHasMoves |= Entry.bHasMovePlan;
         Entry.ActionPhase = ECombatRoundActionPhase::Waiting;
-        Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "M_151C2CF9", "AP 실행 대기");
+        Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "M_151C2CF9", "행동 실행 대기");
     }
     View.Phase = ECombatRoundPhase::Resolving;
     Accumulator = 0.0;
@@ -1092,7 +1093,7 @@ void ACombatRoundCoordinator::BeginActionResolution()
         Entry.ActionPhase = ECombatRoundActionPhase::Waiting;
         Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "M_5CD5934E", "시작 대기");
     }
-    View.Message = (bSAPMovementFailed ? NSLOCTEXT("CombatRoundCoordinatorText", "M_985E02CC", "일부 SAP 이동이 실패했습니다. SAP는 환불되지 않으며 생존 캐릭터의 AP 행동을 계속 실행합니다.") : NSLOCTEXT("CombatRoundCoordinatorText", "M_3FFBB395", "SAP 이동 처리 완료. 속도차에 따라 AP 행동을 실행합니다."));
+    View.Message = (bSAPMovementFailed ? NSLOCTEXT("CombatRoundCoordinatorText", "M_985E02CC", "일부 SAP 이동이 실패했습니다. SAP는 환불되지 않으며 생존 캐릭터의 행동을 계속 실행합니다.") : NSLOCTEXT("CombatRoundCoordinatorText", "M_3FFBB395", "SAP 이동 처리 완료. 속도차에 따라 행동을 실행합니다."));
     Accumulator = 0.0;
     SimulationTime = 0.0;
     MontageClock = 0.0;

@@ -449,7 +449,7 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
                     if (Unit.Team != ETeam::Enemy) continue;
                     if (!Roster.IsValidIndex(EnemyIndex)) return false;
                     const FRunMonsterDefinition& Monster = Roster[EnemyIndex++];
-                    if (Unit.UnitClass != Monster.UnitClass || Unit.MaxHP != Monster.MaxHP || Unit.MaxAP != Monster.AP || Unit.MaxSubAP != Monster.SAP || Unit.Speed != Monster.Speed || Unit.MoveRange != Monster.MoveRange || Unit.Skills.Num() != 1 || Unit.Skills[0] != Monster.Skill) return false;
+                    if (Unit.UnitClass != Monster.UnitClass || Unit.MaxHP != Monster.MaxHP || Unit.MaxMP != Monster.MaxMP || Unit.MaxSubAP != Monster.SAP || Unit.Speed != Monster.Speed || Unit.MoveRange != Monster.MoveRange || Unit.Skills.Num() != 1 || Unit.Skills[0] != Monster.Skill) return false;
                 }
                 if (EnemyIndex != Roster.Num()) return false;
             }
@@ -473,6 +473,13 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
                 if (!Member || Member->CurrentHP != Unit.HP)
                 {
                     OutError = NSLOCTEXT("RunCheckpoint", "PartyHP", "전투 체크포인트와 파티의 체력이 일치하지 않습니다.");
+                    return false;
+                }
+                // Checkpoints saved before MP (MaxMP 0) skip this check because their members did not carry MP.
+                // MP 도입 이전 체크포인트(최대 MP 0)는 파티원이 MP를 저장하지 않았으므로 검사하지 않습니다.
+                if (Member->CurrentMP >= 0.0f && Unit.MaxMP > 0 && Member->CurrentMP != static_cast<float>(Unit.MP))
+                {
+                    OutError = NSLOCTEXT("RunCheckpoint", "PartyMP", "전투 체크포인트와 파티의 MP가 일치하지 않습니다.");
                     return false;
                 }
                 if (Member->Consumables.Num() != Unit.Consumables.Num()) return false;
@@ -620,6 +627,7 @@ bool URunStateSubsystem::CommitCombatCheckpoint(const FCombatCheckpointData& Che
         if (Unit)
         {
             Member.CurrentHP = Unit->HP;
+            if (Member.CurrentMP >= 0.0f && Unit->MaxMP > 0) Member.CurrentMP = static_cast<float>(Unit->MP);
             Member.Consumables = Unit->Consumables;
         }
     }
@@ -1307,7 +1315,7 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
     return CompleteEncounter(Result, FinalPartyHP, {});
 }
 
-bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int32, float>& FinalPartyHP, const TMap<int32, TArray<FRunConsumableStack>>& FinalConsumables)
+bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int32, float>& FinalPartyHP, const TMap<int32, TArray<FRunConsumableStack>>& FinalConsumables, const TMap<int32, float>* FinalPartyMP)
 {
     if ((GetWorld() && GetWorld()->GetNetMode() == NM_Client) || !CanMutateManagedRun() || Phase != ERunPhase::Combat || (Result != ECombatResult::Victory && Result != ECombatResult::Defeat))
     {
@@ -1324,6 +1332,21 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
             return false;
         }
         Member->CurrentHP = Entry.Value;
+    }
+    // Only Runs that track MP keep the battle's remaining MP; older Runs stay untracked.
+    // MP를 추적하는 Run만 전투 후 남은 MP를 유지하며 이전 Run은 추적하지 않습니다.
+    if (FinalPartyMP)
+    {
+        for (const TPair<int32, float>& Entry : *FinalPartyMP)
+        {
+            FRunPartyMember* Member = Save->Party.FindByPredicate([&Entry](const FRunPartyMember& Candidate) { return Candidate.bCreated && Candidate.SlotIndex == Entry.Key; });
+            if (!Member || !FMath::IsFinite(Entry.Value) || Entry.Value < 0.0f)
+            {
+                SaveError = NSLOCTEXT("RunCheckpoint", "FinalPartyMP", "전투 결과의 캐릭터 슬롯 또는 최종 MP가 유효하지 않습니다. 기존 파티와 저장을 유지합니다.");
+                return false;
+            }
+            if (Member->CurrentMP >= 0.0f) Member->CurrentMP = Entry.Value;
+        }
     }
     for (const TPair<int32, TArray<FRunConsumableStack>>& Entry : FinalConsumables)
     {

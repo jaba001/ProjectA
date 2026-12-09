@@ -135,8 +135,8 @@ void AUnitBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
     DOREPLIFETIME(AUnitBase, DefaultAttackAbilityClass);
     DOREPLIFETIME(AUnitBase, EquippedSkillAbilityClasses);
     DOREPLIFETIME(AUnitBase, EquippedSkillDataAssets);
-    DOREPLIFETIME(AUnitBase, MaxActionPoint);
-    DOREPLIFETIME(AUnitBase, CurrentActionPoint);
+    DOREPLIFETIME(AUnitBase, MaxMP);
+    DOREPLIFETIME(AUnitBase, CurrentMP);
     DOREPLIFETIME(AUnitBase, MaxSubActionPoint);
     DOREPLIFETIME(AUnitBase, CurrentSubActionPoint);
 }
@@ -319,13 +319,24 @@ void AUnitBase::SetTeam(ETeam NewTeam)
     }
 }
 
-void AUnitBase::ResetActionPoint()
+void AUnitBase::RestoreFullMP()
 {
     if (HasAuthority())
     {
-        CurrentActionPoint = MaxActionPoint;
+        CurrentMP = MaxMP;
         ForceNetUpdate();
     }
+}
+
+bool AUnitBase::SetCurrentMP(int32 Value)
+{
+    if (!HasAuthority() || !UnitDataRules::IsValidMP(MaxMP, Value))
+    {
+        return false;
+    }
+    CurrentMP = Value;
+    ForceNetUpdate();
+    return true;
 }
 
 void AUnitBase::ResetSubActionPoint()
@@ -337,23 +348,22 @@ void AUnitBase::ResetSubActionPoint()
     }
 }
 
-bool AUnitBase::HasEnoughActionPoint(int32 Cost) const
+bool AUnitBase::HasEnoughMP(int32 Cost) const
 {
-    return Cost > 0 && CurrentActionPoint >= Cost;
+    return UnitDataRules::IsValidMPCost(Cost) && CurrentMP >= Cost;
 }
 
-bool AUnitBase::ConsumeActionPoint(int32 Cost)
+bool AUnitBase::ConsumeMP(int32 Cost)
 {
-    if (!HasAuthority() || !HasEnoughActionPoint(Cost))
+    if (!HasAuthority() || !HasEnoughMP(Cost))
     {
         return false;
     }
-
-    CurrentActionPoint -= Cost;
-    ForceNetUpdate();
-
-    bTurnMustEndAfterCurrentAction = CurrentActionPoint <= 0 && CurrentSubActionPoint <= 0;
-
+    if (Cost > 0)
+    {
+        CurrentMP -= Cost;
+        ForceNetUpdate();
+    }
     return true;
 }
 
@@ -371,7 +381,6 @@ bool AUnitBase::ConsumeSubActionPoint(int32 Cost)
 
     CurrentSubActionPoint -= Cost;
     ForceNetUpdate();
-    bTurnMustEndAfterCurrentAction = CurrentActionPoint <= 0 && CurrentSubActionPoint <= 0;
 
     return true;
 }
@@ -447,7 +456,7 @@ bool AUnitBase::ReviveForDebug(ACombatGridTile* Tile)
     const float MaxHP = AttributeSet->GetMaxHP();
     const float CapsuleHalfHeight = Capsule->GetScaledCapsuleHalfHeight();
     const FVector Location = Tile->GetActorLocation() + FVector(0.f, 0.f, CapsuleHalfHeight);
-    if (!FMath::IsFinite(MaxHP) || MaxHP <= 0.f || !FMath::IsFinite(CapsuleHalfHeight) || CapsuleHalfHeight <= 0.f || Location.ContainsNaN() || DefaultBattleRotation.ContainsNaN() || DebugAliveMeshTransform.ContainsNaN() || !UnitDataRules::IsValidActionPoints(MaxActionPoint, MaxSubActionPoint)) return false;
+    if (!FMath::IsFinite(MaxHP) || MaxHP <= 0.f || !FMath::IsFinite(CapsuleHalfHeight) || CapsuleHalfHeight <= 0.f || Location.ContainsNaN() || DefaultBattleRotation.ContainsNaN() || DebugAliveMeshTransform.ContainsNaN() || !UnitDataRules::IsValidMPAndSAP(MaxMP, MaxSubActionPoint)) return false;
 
     // Stop ragdoll simulation before reconnecting the original mesh and restoring its animation state.
     // 기존 메시를 다시 연결하고 애니메이션 상태를 복원하기 전에 래그돌 시뮬레이션을 중지합니다.
@@ -481,7 +490,7 @@ bool AUnitBase::ReviveForDebug(ACombatGridTile* Tile)
     SetRoundMovementVelocity(FVector::ZeroVector);
     AbilitySystem->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), MaxHP);
     AbilitySystem->SetNumericAttributeBase(UAS_Unit::GetShieldAttribute(), 0.f);
-    ResetActionPoint();
+    RestoreFullMP();
     ResetSubActionPoint();
     SetCurrentTile(Tile);
     UnitMesh->InitAnim(true);
@@ -630,9 +639,9 @@ float AUnitBase::GetAttackStatBonus(const FGameplayTagContainer& SkillTags) cons
     return FMath::IsFinite(Bonus) ? FMath::Max(0.0f, Bonus) : 0.0f;
 }
 
-bool AUnitBase::ConfigureProfession(float MaxHP, int32 AP, int32 SubAP, const TArray<TObjectPtr<USkillDefinitionDataAsset>>& Skills, float Speed, float Strength, float Intelligence)
+bool AUnitBase::ConfigureProfession(float MaxHP, int32 InMaxMP, int32 SubAP, const TArray<TObjectPtr<USkillDefinitionDataAsset>>& Skills, float Speed, float Strength, float Intelligence)
 {
-    if (!HasAuthority() || IsBusy() || IsActiveTurn() || !AbilitySystem || !AttributeSet || !UnitDataRules::IsValidMaxHP(MaxHP) || !UnitDataRules::IsValidActionPoints(AP, SubAP))
+    if (!HasAuthority() || IsBusy() || IsActiveTurn() || !AbilitySystem || !AttributeSet || !UnitDataRules::IsValidMaxHP(MaxHP) || !UnitDataRules::IsValidMPAndSAP(InMaxMP, SubAP))
     {
         return false;
     }
@@ -643,9 +652,9 @@ bool AUnitBase::ConfigureProfession(float MaxHP, int32 AP, int32 SubAP, const TA
     FText SkillsError;
     if (!UnitDataRules::ValidateSkills(Skills, false, SkillsError)) return false;
     InitMaxHP = MaxHP;
-    MaxActionPoint = AP;
+    MaxMP = InMaxMP;
     MaxSubActionPoint = SubAP;
-    ResetActionPoint();
+    RestoreFullMP();
     ResetSubActionPoint();
     EquippedSkillDataAssets = Skills;
     EquippedSkillAbilityClasses.Reset();

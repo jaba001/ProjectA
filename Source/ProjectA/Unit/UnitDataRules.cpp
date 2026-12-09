@@ -23,9 +23,19 @@ bool UnitDataRules::IsValidSpeed(float Speed)
     return IsValidAttribute(Speed);
 }
 
-bool UnitDataRules::IsValidActionPoints(int32 AP, int32 SubAP)
+bool UnitDataRules::IsValidMP(int32 MaxMP, int32 CurrentMP)
 {
-    return AP >= 1 && AP <= MaxActionPoints && SubAP >= 0 && SubAP <= MaxActionPoints;
+    return MaxMP >= 0 && MaxMP <= MaxMPValue && CurrentMP >= 0 && CurrentMP <= MaxMP;
+}
+
+bool UnitDataRules::IsValidMPAndSAP(int32 MaxMP, int32 SubAP)
+{
+    return IsValidMP(MaxMP, 0) && SubAP >= 0 && SubAP <= MaxSubActionPoints;
+}
+
+bool UnitDataRules::IsValidMPCost(int32 Cost)
+{
+    return Cost >= 0 && Cost <= MaxSkillMPCost;
 }
 
 bool UnitDataRules::IsValidMoveRange(int32 MoveRange)

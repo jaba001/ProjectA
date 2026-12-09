@@ -18,7 +18,7 @@ struct FCombatPlanningUnitObservation
     FGameplayTagContainer Tags;
     FGameplayTagContainer BlockedAbilityTags;
     FString Name;
-    int32 AP = 0;
+    int32 MP = 0;
     int32 SAP = 0;
     int32 MoveRange = 0;
     TArray<int32> ConsumableQuantities;

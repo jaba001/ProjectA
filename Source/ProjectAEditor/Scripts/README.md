@@ -161,7 +161,7 @@ foreach ($environmentSpec in $environmentSpecs.levels)
 | 33 | `ConfigureCombatAnimations.py` | 읽기 전용 검사 | `-CombatAnimationsAuthor`(작성). 결과 `Saved/Automation/CombatAnimations_20261009/` |
 
 - 29번은 18맵 이동 전용의 제한된 도구다. 완료된 작업에 Audit/Apply를 다시 실행하거나 옛 Baseline을 재생성하지 않는다. 공통 경로는 `ProjectLevelPaths.py`, 명세는 `LevelFolderLayout.json`. [구성](../../../Docs/PROJECT_PLAN.md#4-10-레벨-폴더와-이전-경로-호환)
-- 30번: `Item.Consumable.Healing`·Instant Heal·HP 25·AP 1. 기존 목적지는 소유 메타데이터와 프로필이 일치해야 하며 다른 값은 덮어쓰지 않는다.
+- 30번: `Item.Consumable.Healing`·Instant Heal·HP 25·MP 0. 기존 목적지는 소유 메타데이터와 프로필이 일치해야 하며 다른 값은 덮어쓰지 않는다.
 - 31번 명세 `UnifiedGameplaySpecs.json`. 전용 소유 태그의 연출만 재작성하고 전투 코어·바닥·navigation·GameMode·조명은 보존한다. native `EncounterPrototypeStage` 컴파일 후 실행한다.
 - 32번 명세 [BowAnimationSpecs.json](BowAnimationSpecs.json). `WarriorAssetLibrary.ConfigureTimedAttackMontage`를 먼저 컴파일한다. 선딜 명세·스킬 DA·CSV가 준비 시간과 다르면 중단한다.
 - 33번 명세 [CombatAnimationSpecs.json](CombatAnimationSpecs.json). 일반 근접 1·참격 4·전방 마법 27·광역/지원 마법 27개의 `CastMontage`만 연결한다. `CombatAnimationGrip.py`가 `grip_reference`가 있는 마법 시퀀스 2개에 오른손 손가락 19개 회전을 적용한다.

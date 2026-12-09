@@ -3,6 +3,7 @@
 
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Game/Run/TargetRunTypes.h"
+#include "Game/Run/RunRecoveryTypes.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -154,7 +155,7 @@ namespace
         TSet<FSoftClassPath> Classes;
         for (const FRunMonsterDefinition& Monster : Policy.Catalog)
         {
-            if (!ValidId(Monster.MonsterId.ToString()) || Ids.Contains(Monster.MonsterId) || Classes.Contains(Monster.UnitClass) || !ValidText(Monster.DisplayName.ToString(), 128) || !ValidPath(Monster.UnitClass, true) || !ValidPath(Monster.Skill, false) || !Monster.Tags.HasTag(TAG_LevelMonster) || !UnitDataRules::IsValidMaxHP(Monster.MaxHP) || !UnitDataRules::IsValidActionPoints(Monster.AP, Monster.SAP) || !UnitDataRules::IsValidSpeed(Monster.Speed) || !UnitDataRules::IsValidMoveRange(Monster.MoveRange) || !FMath::IsFinite(Monster.Weight) || Monster.Weight < 0.0f) return false;
+            if (!ValidId(Monster.MonsterId.ToString()) || Ids.Contains(Monster.MonsterId) || Classes.Contains(Monster.UnitClass) || !ValidText(Monster.DisplayName.ToString(), 128) || !ValidPath(Monster.UnitClass, true) || !ValidPath(Monster.Skill, false) || !Monster.Tags.HasTag(TAG_LevelMonster) || !UnitDataRules::IsValidMaxHP(Monster.MaxHP) || !UnitDataRules::IsValidMPAndSAP(Monster.MaxMP, Monster.SAP) || !UnitDataRules::IsValidSpeed(Monster.Speed) || !UnitDataRules::IsValidMoveRange(Monster.MoveRange) || !FMath::IsFinite(Monster.Weight) || Monster.Weight < 0.0f) return false;
             for (const FGameplayTag Tag : Monster.Tags) if (!Tag.IsValid()) return false;
             Ids.Add(Monster.MonsterId);
             Classes.Add(Monster.UnitClass);
@@ -226,6 +227,7 @@ namespace
             {
                 Member.Stats.MaxHP = Member.Stats.CurrentHP = Rule.SnapshotHP;
                 Member.Stats.Speed = Rule.SnapshotSpeed;
+                Member.Stats.MaxMP = Member.Stats.CurrentMP = RunRecoveryRules::GetMaxMPValue(Member.Stats.Intelligence);
             }
         }
         OutGroups = MoveTemp(Groups);
@@ -236,7 +238,7 @@ namespace
     {
         const FCsvParser Parser(MoveTemp(Text));
         const FCsvParser::FRows& Rows = Parser.GetRows();
-        const TCHAR* Headers[] = {TEXT("몬스터 ID"), TEXT("몬스터 이름"), TEXT("Blueprint 클래스 경로"), TEXT("분류 태그"), TEXT("최대 HP"), TEXT("AP"), TEXT("SAP"), TEXT("속도"), TEXT("이동거리(타일)"), TEXT("스킬 경로"), TEXT("공격 피해(참고)"), TEXT("공격 선딜(초·참고)"), TEXT("비고")};
+        const TCHAR* Headers[] = {TEXT("몬스터 ID"), TEXT("몬스터 이름"), TEXT("Blueprint 클래스 경로"), TEXT("분류 태그"), TEXT("최대 HP"), TEXT("최대 MP"), TEXT("SAP"), TEXT("속도"), TEXT("이동거리(타일)"), TEXT("스킬 경로"), TEXT("공격 피해(참고)"), TEXT("공격 선딜(초·참고)"), TEXT("비고")};
         if (Rows.Num() < 2 || Rows.Num() > MaximumLevelDesignCatalogSize + 1 || Rows[0].Num() != UE_ARRAY_COUNT(Headers)) return false;
         for (int32 Index = 0; Index < UE_ARRAY_COUNT(Headers); ++Index) if (FCString::Strcmp(Rows[0][Index], Headers[Index]) != 0) return false;
         for (int32 RowIndex = 1; RowIndex < Rows.Num(); ++RowIndex)
@@ -250,7 +252,7 @@ namespace
             Monster.Skill = FSoftObjectPath(Row[9]);
             float ReferenceDamage = 0.0f;
             float ReferenceWindup = 0.0f;
-            if (!ParseTags(Row[3], Monster.Tags) || !ParseFloat(Row[4], Monster.MaxHP) || !ParseInt(Row[5], Monster.AP) || !ParseInt(Row[6], Monster.SAP) || !ParseFloat(Row[7], Monster.Speed) || !ParseInt(Row[8], Monster.MoveRange) || !ParseFloat(Row[10], ReferenceDamage) || !ParseFloat(Row[11], ReferenceWindup) || !UnitDataRules::IsValidAttribute(ReferenceDamage) || !UnitDataRules::IsValidAttribute(ReferenceWindup)) return false;
+            if (!ParseTags(Row[3], Monster.Tags) || !ParseFloat(Row[4], Monster.MaxHP) || !ParseInt(Row[5], Monster.MaxMP) || !ParseInt(Row[6], Monster.SAP) || !ParseFloat(Row[7], Monster.Speed) || !ParseInt(Row[8], Monster.MoveRange) || !ParseFloat(Row[10], ReferenceDamage) || !ParseFloat(Row[11], ReferenceWindup) || !UnitDataRules::IsValidAttribute(ReferenceDamage) || !UnitDataRules::IsValidAttribute(ReferenceWindup)) return false;
             OutCatalog.Add(MoveTemp(Monster));
         }
         return true;

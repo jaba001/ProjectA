@@ -3,6 +3,7 @@
 #include "GAS/Ability/GA_AttackBase.h"
 #include "GAS/CombatGameplayTags.h"
 #include "Game/Run/EquipmentCombatRules.h"
+#include "Unit/UnitDataRules.h"
 
 bool USkillDefinitionDataAsset::ResolveRoundSkill(FCombatRoundSkill& OutSkill, FText& OutError) const
 {
@@ -23,9 +24,9 @@ bool USkillDefinitionDataAsset::ResolveRoundSkill(FCombatRoundSkill& OutSkill, F
     {
         const bool bSupportedArea = AreaType == ESkillAreaType::Single || AreaType == ESkillAreaType::AroundTarget || (AreaType == ESkillAreaType::TargetAndSides && bMoveToTarget);
         const bool bSupportedTarget = TargetRule == ESkillTargetRule::EnemyUnit || (TargetRule == ESkillTargetRule::EnemyTile && AreaType == ESkillAreaType::AroundTarget);
-        if (!bSupportedTarget || !bSupportedArea || AreaRadius < 0 || ActionPointCost <= 0)
+        if (!bSupportedTarget || !bSupportedArea || AreaRadius < 0 || !UnitDataRules::IsValidMPCost(MPCost))
         {
-            return Fail(NSLOCTEXT("SkillRound", "ExplicitProfileRequired", "Automatic migration supports EnemyUnit with Single, AroundTarget or approaching TargetAndSides, or EnemyTile with AroundTarget, a nonnegative radius and positive AP cost. Enable bUseRoundDefinition and author RoundDefinition for other semantics. / 자동 이행은 EnemyUnit의 Single·AroundTarget·접근형 TargetAndSides 또는 EnemyTile의 AroundTarget, 0 이상의 반경과 양수 AP 비용만 지원합니다. 그 외 의미는 bUseRoundDefinition을 켜고 RoundDefinition을 직접 작성하세요."));
+            return Fail(NSLOCTEXT("SkillRound", "ExplicitProfileRequired", "Automatic migration supports EnemyUnit with Single, AroundTarget or approaching TargetAndSides, or EnemyTile with AroundTarget, a nonnegative radius and an MP cost of 0 to 100. Enable bUseRoundDefinition and author RoundDefinition for other semantics. / 자동 이행은 EnemyUnit의 Single·AroundTarget·접근형 TargetAndSides 또는 EnemyTile의 AroundTarget, 0 이상의 반경과 0~100 MP 비용만 지원합니다. 그 외 의미는 bUseRoundDefinition을 켜고 RoundDefinition을 직접 작성하세요."));
         }
         if (!Attack)
         {
@@ -36,7 +37,7 @@ bool USkillDefinitionDataAsset::ResolveRoundSkill(FCombatRoundSkill& OutSkill, F
         // 기존 어빌리티를 활성화하지 않고 작성된 피해 수치와 선택적 표현을 재사용합니다.
         Skill = FCombatRoundSkill();
         Skill.TargetRule = TargetRule;
-        Skill.ActionPointCost = ActionPointCost;
+        Skill.MPCost = MPCost;
         Skill.Power = Attack->GetAuthoredDamageAmount();
         Skill.Kind = bMoveToTarget ? ECombatRoundSkillKind::Melee : ECombatRoundSkillKind::Projectile;
         Skill.Approach = bMoveToTarget ? ECombatRoundApproach::Unit : ECombatRoundApproach::None;
@@ -75,15 +76,15 @@ FText USkillDefinitionDataAsset::GetTargetCoverageText() const
     return ResolveRoundSkill(Skill, Error) ? CombatRoundRules::TargetCoverageText(Skill) : FText::GetEmpty();
 }
 
-FText USkillDefinitionDataAsset::GetActionPointCostText() const
+FText USkillDefinitionDataAsset::GetMPCostText() const
 {
-    const int32 Cost = bUseRoundDefinition ? RoundDefinition.ActionPointCost : ActionPointCost;
-    if (Cost < 0 || Cost > 100 || (!bUseRoundDefinition && Cost == 0))
+    const int32 Cost = bUseRoundDefinition ? RoundDefinition.MPCost : MPCost;
+    if (!UnitDataRules::IsValidMPCost(Cost))
     {
-        return NSLOCTEXT("SkillCost", "Invalid", "Invalid AP / AP 오류");
+        return NSLOCTEXT("SkillCost", "InvalidMP", "Invalid MP / MP 오류");
     }
 
-    return FText::Format(NSLOCTEXT("SkillCost", "Amount", "AP {0}"), FText::AsNumber(Cost));
+    return FText::Format(NSLOCTEXT("SkillCost", "MPAmount", "MP {0}"), FText::AsNumber(Cost));
 }
 
 #if WITH_EDITOR

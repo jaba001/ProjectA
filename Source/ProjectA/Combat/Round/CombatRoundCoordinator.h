@@ -71,8 +71,8 @@ public:
     bool CanAddDebugUnit(APlayerController* Controller, bool bEnemy, FText& OutError) const;
     ACombatGridTile* FindDebugSpawnTile(bool bEnemy) const;
     bool AddDebugUnit(APlayerController* Controller, AUnitBase* Unit, FText& OutError);
-    // Reserve SAP movement during planning and execute it before the round's AP actions.
-    // 계획 단계에서 SAP 이동을 예약하고 라운드 AP 행동보다 먼저 실행합니다.
+    // Reserve SAP movement during planning and execute it before the round's skill actions.
+    // 계획 단계에서 SAP 이동을 예약하고 라운드 스킬 행동보다 먼저 실행합니다.
     bool SubmitMove(APlayerController* Controller, FGuid CombatId, int32 RoundNumber, int32 Revision, int32 UnitId, FIntPoint Destination, FText& OutError);
     bool CancelMove(APlayerController* Controller, FGuid CombatId, int32 RoundNumber, int32 Revision, int32 UnitId, FText& OutError);
     bool CanMoveUnit(int32 UnitId, FIntPoint Destination, FText& OutError) const;

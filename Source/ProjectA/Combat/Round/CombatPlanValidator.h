@@ -15,7 +15,7 @@ namespace CombatPlanValidation
         int32 UnitId = INDEX_NONE;
         bool bAlive = false;
         bool bEnemy = false;
-        int32 AP = 0;
+        int32 MP = 0;
         int32 SAP = 0;
         int32 Ammo = 0;
         FIntPoint HomeCoord = FIntPoint::ZeroValue;

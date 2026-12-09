@@ -484,7 +484,7 @@ public:
         if (Stage == 3)
         {
             if (bRecordingAudio) QueueAudioDiagnostics();
-            if (Round->GetView().Phase == ECombatRoundPhase::Resolving && !Check(Source->GetCurrentActionPoint() == InitialAP - Definition.ActionPointCost, TEXT("All impacts and delayed jumps retain exactly one paid action cost."))) return End();
+            if (Round->GetView().Phase == ECombatRoundPhase::Resolving && !Check(Source->GetCurrentMP() == InitialAP - Definition.MPCost, TEXT("All impacts and delayed jumps retain exactly one paid action cost."))) return End();
             if (!ObserveLiveEffect() || bCaptureFailed) return End();
             if (Round->GetView().RoundNumber == InitialRound && Round->GetView().Phase != ECombatRoundPhase::Finished) return false;
             if (!PendingScreenshot.IsEmpty()) return false;
@@ -930,10 +930,10 @@ private:
             }
             if (Unit->GetTeam() == ETeam::Enemy) RestoredEnemyClasses.Add(Unit->GetClass()->GetPathName());
             else ++AliveHumans;
-            bResourcesRestored &= Unit->IsUnitAlive() && !Unit->GetMesh()->IsSimulatingPhysics() && Unit->GetAttributeSet()->GetHP() == 10000.f && Unit->GetAttributeSet()->GetMaxHP() == 10000.f && Unit->GetCurrentActionPoint() == Unit->GetMaxActionPoint() && Unit->GetCurrentSubActionPoint() == Unit->GetMaxSubActionPoint() && Unit->GetCurrentTile() && Unit->GetCurrentTile()->GetOccupyingUnit() == Unit;
+            bResourcesRestored &= Unit->IsUnitAlive() && !Unit->GetMesh()->IsSimulatingPhysics() && Unit->GetAttributeSet()->GetHP() == 10000.f && Unit->GetAttributeSet()->GetMaxHP() == 10000.f && Unit->GetCurrentMP() == Unit->GetMaxMP() && Unit->GetCurrentSubActionPoint() == Unit->GetMaxSubActionPoint() && Unit->GetCurrentTile() && Unit->GetCurrentTile()->GetOccupyingUnit() == Unit;
         }
         RestoredEnemyClasses.Sort();
-        if (!Check(Restored.Num() == 2 && AliveHumans == 1 && RestoredEnemyClasses == DefaultEnemyClasses && bResourcesRestored && Controller->GetRoundCoordinator()->GetView().Phase == ECombatRoundPhase::Planning, TEXT("Restart restores the original single enemy, living human, 10,000 current/maximum HP, full AP/SAP, occupied home tiles and planning round."))) return End();
+        if (!Check(Restored.Num() == 2 && AliveHumans == 1 && RestoredEnemyClasses == DefaultEnemyClasses && bResourcesRestored && Controller->GetRoundCoordinator()->GetView().Phase == ECombatRoundPhase::Planning, TEXT("Restart restores the original single enemy, living human, 10,000 current/maximum HP, full MP/SAP, occupied home tiles and planning round."))) return End();
         TSharedPtr<FJsonObject> Record = Records.Last()->AsObject();
         Record->SetNumberField(TEXT("captures"), CapturedThisCase);
         Record->SetArrayField(TEXT("capture_phases"), CaseCaptureRecords);
@@ -1120,7 +1120,7 @@ private:
     bool ConfigureUnit(AUnitBase* Unit, const TArray<TObjectPtr<USkillDefinitionDataAsset>>& Skills, float ObservationMaxHP = 0.f)
     {
         const UAS_Unit* Attributes = Unit ? Unit->GetAttributeSet() : nullptr;
-        return Attributes && Unit->ConfigureProfession(FMath::Max(Attributes->GetMaxHP(), ObservationMaxHP), Unit->GetMaxActionPoint(), Unit->GetMaxSubActionPoint(), Skills, Attributes->GetSpeed());
+        return Attributes && Unit->ConfigureProfession(FMath::Max(Attributes->GetMaxHP(), ObservationMaxHP), Unit->GetMaxMP(), Unit->GetMaxSubActionPoint(), Skills, Attributes->GetSpeed());
     }
 
     bool ConfigureCastPresentation()
@@ -1228,7 +1228,7 @@ private:
         InitialHP.Add(Human, Human->GetAttributeSet()->GetHP());
         InitialHP.Add(Source, Source->GetAttributeSet()->GetHP());
         InitialShield = Human->GetAttributeSet()->GetShield();
-        InitialAP = Source->GetCurrentActionPoint();
+        InitialAP = Source->GetCurrentMP();
         InitialRound = Controller->GetRoundCoordinator()->GetView().RoundNumber;
         FloorZ = EnemyTile->GetActorLocation().Z;
         OriginalMonsterPosition = Source->GetActorLocation();
@@ -1236,7 +1236,7 @@ private:
         ExpectedMonsterMontage = Source->ResolveRoundCastMontage(Definition.CastMontage);
         Enemies = {Source};
         ResetLiveObservations();
-        Test->AddInfo(FString::Printf(TEXT("Original monster case %d/%d: class=%s; skill=%s; mesh=%s; montage=%s; power=%.2f; AP=%d; footZ=%.2f; floorZ=%.2f."), CaseIndex + 1, Cases.Num(), *Current.MonsterClass, *Current.Asset, *Source->GetMesh()->GetSkeletalMeshAsset()->GetPathName(), Definition.CastMontage ? *Definition.CastMontage->GetPathName() : TEXT("none"), Definition.Power, Definition.ActionPointCost, Source->GetActorLocation().Z - Source->GetCapsuleComponent()->GetScaledCapsuleHalfHeight(), FloorZ));
+        Test->AddInfo(FString::Printf(TEXT("Original monster case %d/%d: class=%s; skill=%s; mesh=%s; montage=%s; power=%.2f; MP=%d; footZ=%.2f; floorZ=%.2f."), CaseIndex + 1, Cases.Num(), *Current.MonsterClass, *Current.Asset, *Source->GetMesh()->GetSkeletalMeshAsset()->GetPathName(), Definition.CastMontage ? *Definition.CastMontage->GetPathName() : TEXT("none"), Definition.Power, Definition.MPCost, Source->GetActorLocation().Z - Source->GetCapsuleComponent()->GetScaledCapsuleHalfHeight(), FloorZ));
         return true;
     }
 
@@ -1336,7 +1336,7 @@ private:
             FCombatRoundSkill Restored = Definition;
             if (Current.NinjaVisibilityCondition == ENinjaVisibilityCondition::VisualHeight30) Restored.Vfx.RelativeTransform = OriginalNinjaDefinition.Vfx.RelativeTransform;
             else if (Current.NinjaVisibilityCondition == ENinjaVisibilityCondition::SourceHeight20) Restored.Vfx.FloatParameters.Remove(TEXT("User.HeightOffset"));
-            if (!Check(FCombatRoundSkill::StaticStruct()->CompareScriptStruct(&Restored, &NinjaResolvedBaseline, 0), TEXT("Reversing the one transient Ninja height field restores every resolved baseline skill, visual, tag, timing, AP and GAS field exactly."))) return false;
+            if (!Check(FCombatRoundSkill::StaticStruct()->CompareScriptStruct(&Restored, &NinjaResolvedBaseline, 0), TEXT("Reversing the one transient Ninja height field restores every resolved baseline skill, visual, tag, timing, MP and GAS field exactly."))) return false;
         }
         if (!Check(ConfigureUnit(Source, {Equipped}), TEXT("The official profession API equips the authored or transient profile on the original caster."))) return false;
         for (AUnitBase* Enemy : Enemies)
@@ -1417,7 +1417,7 @@ private:
         InitialHP.Reset();
         for (AUnitBase* Unit : Units) InitialHP.Add(Unit, Unit->GetAttributeSet()->GetHP());
         InitialShield = Target->GetAttributeSet()->GetShield();
-        InitialAP = Source->GetCurrentActionPoint();
+        InitialAP = Source->GetCurrentMP();
         InitialRound = Controller->GetRoundCoordinator()->GetView().RoundNumber;
         ResetLiveObservations();
         CastHomeTransform = Source->GetActorTransform();
@@ -1507,7 +1507,7 @@ private:
             FText ReadyError;
             const FCombatRoundView& View = Round->GetView();
             if (!Check(Round->SetParticipantReady(Controller, View.CombatId, View.RoundNumber, View.PlanRevision, true, ReadyError), TEXT("The human readiness request releases the original monster AI: ") + ReadyError.ToString())) return false;
-            return Check(Source->GetCurrentActionPoint() == InitialAP - Definition.ActionPointCost, TEXT("The original monster attack pays its authored AP cost once."));
+            return Check(Source->GetCurrentMP() == InitialAP - Definition.MPCost, TEXT("The original monster attack pays its authored MP cost once."));
         }
         FCombatRoundCommand Command;
         Command.UnitId = Ally->UnitId;
@@ -1518,7 +1518,7 @@ private:
         FText Error;
         const FCombatRoundView& View = Round->GetView();
         if (!Check(Round->SubmitPlan(Controller, View.CombatId, View.RoundNumber, View.PlanRevision, Command, Error) && Round->SetParticipantReady(Controller, View.CombatId, View.RoundNumber, View.PlanRevision, true, Error), TEXT("Public action request executes the case: ") + Error.ToString())) return false;
-        return Check(Source->GetCurrentActionPoint() == InitialAP - Definition.ActionPointCost, TEXT("The owned command charges exactly one authored AP cost at lock."));
+        return Check(Source->GetCurrentMP() == InitialAP - Definition.MPCost, TEXT("The owned command charges exactly one authored MP cost at lock."));
     }
 
     bool ReadWorldEndpoint(UNiagaraComponent* Component, FName Name, ECombatVfxEndpointSpace Space, FVector& OutWorld) const
@@ -2115,7 +2115,7 @@ private:
         Record->SetStringField(TEXT("asset"), Current.Asset);
         Record->SetStringField(TEXT("main_niagara"), Definition.Vfx.Niagara.ToSoftObjectPath().ToString());
         Record->SetStringField(TEXT("impact_niagara"), Definition.ImpactVfx.Niagara.ToSoftObjectPath().ToString());
-        Record->SetNumberField(TEXT("paid_ap_cost"), Definition.ActionPointCost);
+        Record->SetNumberField(TEXT("paid_mp_cost"), Definition.MPCost);
         Record->SetBoolField(TEXT("original_gas_caster"), bOriginalGasContext);
         if (bCastAnimationReview)
         {
@@ -2335,15 +2335,15 @@ private:
         {
             Summary->SetNumberField(TEXT("deferred_captures"), DeferredCaptures);
             Summary->SetArrayField(TEXT("focused_audio_diagnostics"), FocusedAudioDiagnostics);
-            Summary->SetStringField(TEXT("focused_scope"), TEXT("Four current authored PoisonCarousel profiles: unchanged fixture camera, attenuation listener only, lower camera height only, and both. Camera XY and original Niagara/scalability remain unchanged; restore the default listener and camera transform before restart and teardown. External original cue playback is separate from the embedded audio emitter's camera culling. Optional recording observes that finite cue's active-to-absent transition and real submix tail before restart. Three original visibility profiles: FeudFang, Line_Lava and Spawn_Ninja_Root; preserve first/next and request actual particle ages 0.3/0.6, plus Ninja 0.08/0.12 and Line_Lava 1.25 after its authored fifth burst at 1.2. Naturally unavailable phases are explicitly deferred. Original AP, GAS caster, damage and DataAsset comparisons remain required. PCM signal, visible output and listening quality remain independent conclusions."));
-            if (bNinjaVisibilityReview) Summary->SetStringField(TEXT("focused_scope"), TEXT("Three isolated Ninja comparisons: original unchanged baseline, one transient visual Z +30cm, and one transient User.HeightOffset=20. Original Niagara, DataAsset, tags, combat timing, AP, GAS, quality and user saves are preserved. Request first/next and natural ages 0.08/0.12/0.3/0.6; unavailable phases remain deferred. Record per-emitter execution, GPU count estimates, raw cached bounds, renderer flags and live material texture/scalar bindings. Visible volume density and the below-floor hypothesis require direct PNG comparison; runtime and particle success are not visibility proof."));
+            Summary->SetStringField(TEXT("focused_scope"), TEXT("Four current authored PoisonCarousel profiles: unchanged fixture camera, attenuation listener only, lower camera height only, and both. Camera XY and original Niagara/scalability remain unchanged; restore the default listener and camera transform before restart and teardown. External original cue playback is separate from the embedded audio emitter's camera culling. Optional recording observes that finite cue's active-to-absent transition and real submix tail before restart. Three original visibility profiles: FeudFang, Line_Lava and Spawn_Ninja_Root; preserve first/next and request actual particle ages 0.3/0.6, plus Ninja 0.08/0.12 and Line_Lava 1.25 after its authored fifth burst at 1.2. Naturally unavailable phases are explicitly deferred. Original MP, GAS caster, damage and DataAsset comparisons remain required. PCM signal, visible output and listening quality remain independent conclusions."));
+            if (bNinjaVisibilityReview) Summary->SetStringField(TEXT("focused_scope"), TEXT("Three isolated Ninja comparisons: original unchanged baseline, one transient visual Z +30cm, and one transient User.HeightOffset=20. Original Niagara, DataAsset, tags, combat timing, MP, GAS, quality and user saves are preserved. Request first/next and natural ages 0.08/0.12/0.3/0.6; unavailable phases remain deferred. Record per-emitter execution, GPU count estimates, raw cached bounds, renderer flags and live material texture/scalar bindings. Visible volume density and the below-floor hypothesis require direct PNG comparison; runtime and particle success are not visibility proof."));
         }
         Summary->SetBoolField(TEXT("optional_master_submix_recording_requested"), bRecordRequested);
         Summary->SetStringField(TEXT("optional_audio_environment"), TEXT("Recording only: temporarily set official au.DisableAppVolume and au.NeverDisableSubmixes with console value/priority restoration; wait for the audio-thread start fence, actual master-submix sample callbacks and one real second before casting. Source audio, saved editor settings and FApp unfocused-volume configuration remain unchanged. Live device/listener/sound diagnostics and PCM signal analysis are separate from listening quality."));
-        Summary->SetStringField(TEXT("scope"), bMonsterReview ? TEXT("Original 12 monster classes plus the retained skeleton; real enemy AI, authored montage, approach, recovery, GAS and AP; subsequent lethal GAS ragdoll, tile release and Restart restores the original single-enemy roster with 10,000 current/maximum HP on both units. Preserve four early PNG and add a fifth at 2.5 actual world seconds with finite physical body velocities and awake state. A late sample does not establish final settling or floor penetration. Transient actors and human observation HP only; original physics, assets and saves stay unchanged. PNG review remains required for body pose and floor contact; audio listening, FPS and multiplayer are not measured.") : TEXT("Rendered local standalone PIE; preserve the 39 casts and append 48 distinct official DrGame assets. All 60 DrGame plus two retained human attacks. Original early observations plus required active main ages 0.3/0.6 for falling/area/healing/shield and actual impact PNG where authored; per-case phase ages are recorded. Chain capture starts at live age 0.15. Transient chain prototype=3/400cm/0.4s/1. PNG review remains required for visible direction and floor height; audio listening, FPS baseline and multiplayer are not measured."));
+        Summary->SetStringField(TEXT("scope"), bMonsterReview ? TEXT("Original 12 monster classes plus the retained skeleton; real enemy AI, authored montage, approach, recovery, GAS and MP; subsequent lethal GAS ragdoll, tile release and Restart restores the original single-enemy roster with 10,000 current/maximum HP on both units. Preserve four early PNG and add a fifth at 2.5 actual world seconds with finite physical body velocities and awake state. A late sample does not establish final settling or floor penetration. Transient actors and human observation HP only; original physics, assets and saves stay unchanged. PNG review remains required for body pose and floor contact; audio listening, FPS and multiplayer are not measured.") : TEXT("Rendered local standalone PIE; preserve the 39 casts and append 48 distinct official DrGame assets. All 60 DrGame plus two retained human attacks. Original early observations plus required active main ages 0.3/0.6 for falling/area/healing/shield and actual impact PNG where authored; per-case phase ages are recorded. Chain capture starts at live age 0.15. Transient chain prototype=3/400cm/0.4s/1. PNG review remains required for visible direction and floor height; audio listening, FPS baseline and multiplayer are not measured."));
         if (bFocusedReview) Summary->SetStringField(TEXT("scope"), Summary->GetStringField(TEXT("focused_scope")));
         if (bCastAnimationReview) Summary->SetStringField(TEXT("scope"), TEXT("Ten current weapon-skill sword (Weapons/DA_MeleeAttack), slash, projectile/area magic, healing, shield and bow casts; seven Male and three Female original body selections. The retained legacy BPDA_Strike trace is outside this animation mode. Real profession starting equipment and catalog attachments; natural SubmitPlan/Ready/GAS and animation ticks. Casting, released recovery and returned-home PNGs plus one existing-distance DebugCombat overview. Actual montage, head/hand transforms and projections are recorded at rendered-frame capture; missed phases fail without seeking or timing overrides. Close-up camera and passive 10,000-HP debug opponents are transient. No Run/user-save changes. DebugCombat UI is not normal Run HUD; screenshot inspection is required for grip, silhouette, clipping and aesthetic quality. Network, all item meshes and legacy SkeletonGuard are outside this rendered scope."));
-        if (bAuthoredChainReview) Summary->SetStringField(TEXT("scope"), TEXT("All five authored chain DataAssets, four directions and LWC, four real targets each: 25 casts and 100 rendered captures, with every early segment sampled from age 0.08 before its hit removes or replaces the main beam. Original saved 4/600cm/0.4s/0.8 settings execute without a profile override; nearest unhit order, original-caster GAS attenuation, one AP payment, endpoint tracking, immediate previous-main-VFX removal, all main VFX absent after completion and main audio first-segment-only flags are checked. Optional actual submix recording is separate from individual listening quality. Original assets and saves remain unchanged."));
+        if (bAuthoredChainReview) Summary->SetStringField(TEXT("scope"), TEXT("All five authored chain DataAssets, four directions and LWC, four real targets each: 25 casts and 100 rendered captures, with every early segment sampled from age 0.08 before its hit removes or replaces the main beam. Original saved 4/600cm/0.4s/0.8 settings execute without a profile override; nearest unhit order, original-caster GAS attenuation, one MP payment, endpoint tracking, immediate previous-main-VFX removal, all main VFX absent after completion and main audio first-segment-only flags are checked. Optional actual submix recording is separate from individual listening quality. Original assets and saves remain unchanged."));
         if (bSettlingReview)
         {
             Summary->SetBoolField(TEXT("ragdoll_settling_review"), true);

@@ -24,4 +24,9 @@ public:
 
     UFUNCTION(BlueprintPure, Category = "Snapshot")
     static FString GetSaveSlotName(FName SlotId);
+
+    // Snapshots without MP (MaxMP 0) start with a full Intelligence x10 pool; others use the published values.
+    // MP가 없는 스냅샷(최대 MP 0)은 지능 × 10을 가득 채워 시작하고, 나머지는 게시된 값을 사용합니다.
+    static int32 ResolveMaxMP(const FPartySnapshotStats& Stats);
+    static int32 ResolveCurrentMP(const FPartySnapshotStats& Stats);
 };

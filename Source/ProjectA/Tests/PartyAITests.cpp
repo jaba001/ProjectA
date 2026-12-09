@@ -99,7 +99,7 @@ namespace PartyAITests
             Skill = NewObject<USkillDefinitionDataAsset>(First);
             Skill->AbilityClass = UGA_DefaultAttack::StaticClass();
             Skill->TargetRule = ESkillTargetRule::EnemyUnit;
-            Skill->ActionPointCost = 1;
+            Skill->MPCost = 1;
             if (!First->ConfigureProfession(100.0f, 4, 2, { Skill })) return false;
             Host = AddController(true);
             Guest = AddController(false);
@@ -210,7 +210,7 @@ bool FPartyAISkillFallbackTest::RunTest(const FString& Parameters)
             Unit.UnitId = Entry.UnitId;
             Unit.bAlive = true;
             Unit.bEnemy = Entry.bEnemy;
-            Unit.AP = 2;
+            Unit.MP = 2;
             Unit.SAP = 2;
             Unit.HomeCoord = Entry.HomeCoord;
             Unit.SkillIds = Entry.SkillIds;
@@ -221,7 +221,7 @@ bool FPartyAISkillFallbackTest::RunTest(const FString& Parameters)
             Skill.SkillId = SkillId;
         }
         State.Skills[0].EffectTags.AddTag(ProjectACombatTags::Skill_AI_Fallback);
-        State.Skills[1].ActionPointCost = 2;
+        State.Skills[1].MPCost = 2;
         const auto Choose = [&]()
         {
             return CombatAIPlanning::ChooseCommand(View, State, 0, [&](const FCombatRoundCommand& Command)
@@ -232,16 +232,16 @@ bool FPartyAISkillFallbackTest::RunTest(const FString& Parameters)
             });
         };
         TestEqual(TEXT("Both teams prefer the first legal ordinary skill even when unarmed is first"), Choose().SkillId, FName(TEXT("FirstSpecial")));
-        State.Units[0].AP = 1;
+        State.Units[0].MP = 1;
         TestEqual(TEXT("An unaffordable first skill cannot hide a later affordable skill"), Choose().SkillId, FName(TEXT("SecondSpecial")));
         State.Skills[2].SourceRequiredTags.AddTag(ProjectACombatTags::Status_Stunned);
         TestEqual(TEXT("Unarmed remains available when all other skills fail cost or source tag requirements"), Choose().SkillId, FName(TEXT("Fallback")));
-        State.Units[0].AP = 2;
+        State.Units[0].MP = 2;
         State.Skills[1].TargetRequiredTags.AddTag(ProjectACombatTags::Status_Stunned);
         TestEqual(TEXT("Missing valid targets also permits the unarmed fallback"), Choose().SkillId, FName(TEXT("Fallback")));
-        State.Units[0].AP = 0;
+        State.Units[0].MP = 0;
         TestTrue(TEXT("No legal skill produces the existing no-action command"), Choose().SkillId.IsNone());
-        State.Units[0].AP = 1;
+        State.Units[0].MP = 1;
         View.Units[0].SkillIds = {TEXT("Fallback")};
         TestEqual(TEXT("An unarmed-only unit still attacks"), Choose().SkillId, FName(TEXT("Fallback")));
     }

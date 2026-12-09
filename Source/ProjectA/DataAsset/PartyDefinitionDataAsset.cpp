@@ -2,6 +2,7 @@
 #include "Unit/PlayerUnit.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Game/Run/RunTypes.h"
+#include "Game/Run/RunRecoveryTypes.h"
 #include "Profession/ProfessionBase.h"
 #include "Unit/UnitDataRules.h"
 #include "Unit/CharacterAppearanceComponent.h"
@@ -98,7 +99,6 @@ bool UPartyDefinitionDataAsset::ResolveProfession(FName ClassId, FProfessionDefi
         OutDefinition.Speed = Profession->Speed;
         OutDefinition.Strength = Profession->Strength;
         OutDefinition.Intelligence = Profession->Intelligence;
-        OutDefinition.ActionPoints = Defaults->GetMaxActionPoint();
         OutDefinition.SubActionPoints = Defaults->GetMaxSubActionPoint();
         OutDefinition.StartingSkills = Defaults->GetEquippedSkillDataAssets();
     }
@@ -110,9 +110,10 @@ bool UPartyDefinitionDataAsset::ResolveProfession(FName ClassId, FProfessionDefi
     {
         return Fail(NSLOCTEXT("PartyDefinition", "InvalidSpeed", "Speed must be a finite value between 0 and 1000000. / 속도는 0~1000000 범위의 유한한 값이어야 합니다."));
     }
-    if (!UnitDataRules::IsValidActionPoints(OutDefinition.ActionPoints, OutDefinition.SubActionPoints))
+    OutDefinition.MaxMP = RunRecoveryRules::GetMaxMPValue(OutDefinition.Intelligence);
+    if (!UnitDataRules::IsValidMPAndSAP(OutDefinition.MaxMP, OutDefinition.SubActionPoints))
     {
-        return Fail(NSLOCTEXT("PartyDefinition", "InvalidAPRange", "Resolved ActionPoints must be 1 to 100 and SubActionPoints 0 to 100. / 실제 ActionPoints는 1~100, SubActionPoints는 0~100이어야 합니다."));
+        return Fail(NSLOCTEXT("PartyDefinition", "InvalidMPRange", "Resolved MaxMP must be 0 to 10000 and SubActionPoints 0 to 100. / 실제 최대 MP는 0~10000, SubActionPoints는 0~100이어야 합니다."));
     }
     FText SkillsError;
     if (!UnitDataRules::ValidateSkills(OutDefinition.StartingSkills, true, SkillsError)) return Fail(SkillsError);
@@ -241,9 +242,9 @@ FText UPartyDefinitionDataAsset::GetProfessionDetails(FName ClassId) const
     for (USkillDefinitionDataAsset* Skill : StartingSkills)
     {
         FCombatRoundSkill Resolved;
-        if (Skill->ResolveRoundSkill(Resolved, Error)) Skills.Add(FText::Format(NSLOCTEXT("CharacterCreation", "StartingSkill", "• {0} (AP {1} · 보조 AP {2})"), ProjectALocalization::SkillName(Resolved.SkillId, Skill->SkillName), FText::AsNumber(Resolved.ActionPointCost), FText::AsNumber(Resolved.SubActionPointCost)));
+        if (Skill->ResolveRoundSkill(Resolved, Error)) Skills.Add(FText::Format(NSLOCTEXT("CharacterCreation", "StartingSkill", "• {0} (MP {1} · SAP {2})"), ProjectALocalization::SkillName(Resolved.SkillId, Skill->SkillName), FText::AsNumber(Resolved.MPCost), FText::AsNumber(Resolved.SubActionPointCost)));
     }
     FNumberFormattingOptions HPFormat;
     HPFormat.SetMaximumFractionalDigits(0);
-    return FText::Format(NSLOCTEXT("CharacterCreation", "ProfessionDetails", "{0}\n{1}\n\nHP {2} · 힘 {7} · 민첩 {3} · 지능 {8}\nAP {4} · 보조 AP {5}\n\n시작 스킬\n{6}"), ProjectALocalization::Content(TEXT("Profession.") + ClassId.ToString() + TEXT(".Name"), Definition.DisplayName), ProjectALocalization::Content(TEXT("Profession.") + ClassId.ToString() + TEXT(".Description"), Definition.Description), FText::AsNumber(Definition.MaxHP, &HPFormat), FText::AsNumber(Definition.Speed), FText::AsNumber(Definition.ActionPoints), FText::AsNumber(Definition.SubActionPoints), FText::Join(FText::AsCultureInvariant(TEXT("\n")), Skills), FText::AsNumber(Definition.Strength), FText::AsNumber(Definition.Intelligence));
+    return FText::Format(NSLOCTEXT("CharacterCreation", "ProfessionDetails", "{0}\n{1}\n\nHP {2} · 힘 {7} · 민첩 {3} · 지능 {8}\nMP {4} · SAP {5}\n\n시작 스킬\n{6}"), ProjectALocalization::Content(TEXT("Profession.") + ClassId.ToString() + TEXT(".Name"), Definition.DisplayName), ProjectALocalization::Content(TEXT("Profession.") + ClassId.ToString() + TEXT(".Description"), Definition.Description), FText::AsNumber(Definition.MaxHP, &HPFormat), FText::AsNumber(Definition.Speed), FText::AsNumber(Definition.MaxMP), FText::AsNumber(Definition.SubActionPoints), FText::Join(FText::AsCultureInvariant(TEXT("\n")), Skills), FText::AsNumber(Definition.Strength), FText::AsNumber(Definition.Intelligence));
 }

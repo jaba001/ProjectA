@@ -51,7 +51,7 @@ bool FPendingProfessionAndProjectileReview::RunTest(const FString& Parameters)
         if (!TestNotNull(TEXT("The original profession Blueprint spawns without an asset copy."), Unit)) return false;
         Unit->GetAbilitySystemComponent()->InitAbilityActorInfo(Unit, Unit);
         Unit->GetAbilitySystemComponent()->AddAttributeSetSubobject(Unit->GetAttributeSet());
-        const bool bConfigured = Unit->ConfigureProfession(Definition.MaxHP, Definition.ActionPoints, Definition.SubActionPoints,
+        const bool bConfigured = Unit->ConfigureProfession(Definition.MaxHP, Definition.MaxMP, Definition.SubActionPoints,
             Definition.StartingSkills, Definition.Speed, Definition.Strength, Definition.Intelligence);
         if (!TestTrue(TEXT("Current authored stats configure the actual spawned GAS attributes."), bConfigured)) return false;
         TestTrue(TEXT("The live GAS attributes preserve all three authored stats."), Unit->GetAttributeSet()->GetStrength() == Strength[Index]

@@ -97,7 +97,7 @@ namespace CombatActionRequestTests
             Skill->AbilityClass = UGA_DefaultAttack::StaticClass();
             Skill->bMoveToTarget = false;
             Skill->TargetRule = ESkillTargetRule::EnemyUnit;
-            Skill->ActionPointCost = 1;
+            Skill->MPCost = 1;
             if (!First->ConfigureProfession(100.0f, 4, 2, {Skill}))
             {
                 return false;
@@ -217,7 +217,7 @@ bool FCombatLegacyRequestRejectionTest::RunTest(const FString& Parameters)
     FFixture Fixture;
     if (!TestTrue(TEXT("Request fixture initializes"), Fixture.Initialize())) return false;
     const float HP = Fixture.Enemy->GetAttributeSet()->GetHP();
-    const int32 AP = Fixture.First->GetCurrentActionPoint();
+    const int32 MP = Fixture.First->GetCurrentMP();
     const FVector Location = Fixture.First->GetActorLocation();
     for (ECombatActionKind Kind : { ECombatActionKind::Move, ECombatActionKind::Skill, ECombatActionKind::HealingItem, ECombatActionKind::EndTurn })
     {
@@ -237,7 +237,7 @@ bool FCombatLegacyRequestRejectionTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Controller cannot dispatch the retired command"), Fixture.Host->SubmitCombatActionRequest(Request).Result != ECombatRequestResult::Accepted);
     }
     TestEqual(TEXT("Rejected commands preserve enemy HP"), Fixture.Enemy->GetAttributeSet()->GetHP(), HP);
-    TestEqual(TEXT("Rejected commands preserve AP"), Fixture.First->GetCurrentActionPoint(), AP);
+    TestEqual(TEXT("Rejected commands preserve MP"), Fixture.First->GetCurrentMP(), MP);
     TestEqual(TEXT("Rejected movement preserves location"), Fixture.First->GetActorLocation(), Location);
     TestFalse(TEXT("Old end-turn adapter cannot advance combat"), Fixture.Combat->RequestEndTurnForUnit(Fixture.First));
     TestNull(TEXT("No sequential turn manager is allocated"), Fixture.Combat->GetTurnManager());

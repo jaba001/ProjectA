@@ -1,6 +1,7 @@
 #include "Game/Snapshot/PartySnapshotLibrary.h"
 #include "Game/Snapshot/PartySnapshotSaveGame.h"
 #include "Game/Run/RunContentMigration.h"
+#include "Game/Run/RunRecoveryTypes.h"
 #include "Kismet/GameplayStatics.h"
 #include "Unit/UnitDataRules.h"
 
@@ -106,9 +107,9 @@ bool UPartySnapshotLibrary::ValidateSnapshot(const FPartySnapshot& Snapshot, FTe
             OutError = NSLOCTEXT("PartySnapshot", "Speed", "파티원의 속도가 허용 범위를 벗어났습니다.");
             return false;
         }
-        if (!UnitDataRules::IsValidActionPoints(Stats.MaxActionPoints, Stats.MaxSubActionPoints) || !UnitDataRules::IsValidMoveRange(Stats.MoveRange))
+        if (!UnitDataRules::IsValidMPAndSAP(Stats.MaxMP, Stats.MaxSubActionPoints) || !UnitDataRules::IsValidMP(Stats.MaxMP, Stats.CurrentMP) || !UnitDataRules::IsValidMoveRange(Stats.MoveRange))
         {
-            OutError = NSLOCTEXT("PartySnapshot", "ActionStats", "파티원의 AP, SubAP 또는 이동 범위가 허용 범위를 벗어났습니다.");
+            OutError = NSLOCTEXT("PartySnapshot", "ActionStatsMP", "파티원의 MP, SAP 또는 이동 범위가 허용 범위를 벗어났습니다.");
             return false;
         }
         if (!UnitDataRules::IsValidSkillCount(Member.SkillIds.Num(), true) || !HasUniqueIdentifiers(Member.SkillIds))
@@ -136,6 +137,16 @@ bool UPartySnapshotLibrary::ValidateSnapshot(const FPartySnapshot& Snapshot, FTe
         FormationSlots.Add(Member.FormationSlot);
     }
     return true;
+}
+
+int32 UPartySnapshotLibrary::ResolveMaxMP(const FPartySnapshotStats& Stats)
+{
+    return Stats.MaxMP > 0 ? Stats.MaxMP : RunRecoveryRules::GetMaxMPValue(Stats.Intelligence);
+}
+
+int32 UPartySnapshotLibrary::ResolveCurrentMP(const FPartySnapshotStats& Stats)
+{
+    return Stats.MaxMP > 0 ? FMath::Clamp(Stats.CurrentMP, 0, Stats.MaxMP) : ResolveMaxMP(Stats);
 }
 
 FString UPartySnapshotLibrary::GetSaveSlotName(FName SlotId)

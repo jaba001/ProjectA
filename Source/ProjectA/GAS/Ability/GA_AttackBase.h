@@ -32,11 +32,6 @@ public:
 protected:
     virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 
-    // Compatibility properties preserve existing assets while round definitions own execution.
-    // 라운드 정의가 실행을 소유하며 호환 속성은 기존 에셋을 보존합니다.
-    UPROPERTY(BlueprintReadOnly, Category = "Attack|Cost", meta = (DeprecatedProperty, DeprecationMessage = "Use SkillDefinitionDataAsset.ActionPointCost instead."))
-    int32 ActionPointCost = 1;
-
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack")
     TObjectPtr<UAnimMontage> AttackMontage = nullptr;
 

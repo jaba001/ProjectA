@@ -64,12 +64,12 @@ FText RunSkillBalance::RarityName(FGameplayTag Tag)
 
 bool RunSkillBalance::IsEmpty(const FRunSkillBalance& Balance)
 {
-    return !Balance.RarityTag.IsValid() && Balance.Power == 0.f && Balance.ActionPointCost == 0 && Balance.SubActionPointCost == 0 && Balance.WindupSeconds == 0.f;
+    return !Balance.RarityTag.IsValid() && Balance.Power == 0.f && Balance.MPCost == 0 && Balance.SubActionPointCost == 0 && Balance.WindupSeconds == 0.f;
 }
 
 bool RunSkillBalance::IsValid(const FRunSkillBalance& Balance)
 {
-    return RunSkillBalanceInternal::Rarities().Contains(Balance.RarityTag) && FMath::IsFinite(Balance.Power) && Balance.Power > 0.f && Balance.Power <= 10000.f && Balance.ActionPointCost >= 1 && Balance.ActionPointCost <= 100 && Balance.SubActionPointCost >= 0 && Balance.SubActionPointCost <= 100 && FMath::IsFinite(Balance.WindupSeconds) && Balance.WindupSeconds >= 0.f && Balance.WindupSeconds <= 10.f;
+    return RunSkillBalanceInternal::Rarities().Contains(Balance.RarityTag) && FMath::IsFinite(Balance.Power) && Balance.Power > 0.f && Balance.Power <= 10000.f && Balance.MPCost >= 0 && Balance.MPCost <= 100 && Balance.SubActionPointCost >= 0 && Balance.SubActionPointCost <= 100 && FMath::IsFinite(Balance.WindupSeconds) && Balance.WindupSeconds >= 0.f && Balance.WindupSeconds <= 10.f;
 }
 
 bool RunSkillBalance::Apply(const FRunSkillBalance& Balance, FCombatRoundSkill& Skill, FText& OutError)
@@ -79,7 +79,7 @@ bool RunSkillBalance::Apply(const FRunSkillBalance& Balance, FCombatRoundSkill& 
     FCombatRoundSkill Tuned = Skill;
     if (!Balance.StatusApplications.IsEmpty()) Tuned.StatusApplications = Balance.StatusApplications;
     Tuned.Power = Balance.Power;
-    Tuned.ActionPointCost = Balance.ActionPointCost;
+    Tuned.MPCost = Balance.MPCost;
     Tuned.SubActionPointCost = Balance.SubActionPointCost;
     Tuned.WindupSeconds = Balance.WindupSeconds;
     if (!CombatRoundRules::IsValidSkill(Tuned)) return false;
@@ -154,6 +154,31 @@ bool RunSkillBalance::ApplyCurrentStatusEffects(const FPrimaryAssetId& SkillAsse
     return true;
 }
 
+bool RunSkillBalance::ApplyCurrentMPCost(const FPrimaryAssetId& SkillAssetId, FCombatRoundSkill& Skill, FText& OutError)
+{
+    FString BalanceCsv;
+    // A missing table or row keeps the asset cost, as in battles without a Run.
+    // 표나 행이 없으면 Run 없는 전투처럼 에셋 비용을 유지합니다.
+    if (!FFileHelper::LoadFileToString(BalanceCsv, *FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/SKILL_BALANCE.csv")))) return true;
+    const FCsvParser Parser(MoveTemp(BalanceCsv));
+    const FCsvParser::FRows& Rows = Parser.GetRows();
+    if (Rows.IsEmpty() || Rows[0].Num() < 8 || FCString::Strcmp(Rows[0][7], TEXT("MP")) != 0) return true;
+    const FString Id = SkillAssetId.ToString();
+    for (int32 Index = 1; Index < Rows.Num(); ++Index)
+    {
+        if (Rows[Index].Num() < 8 || Id != Rows[Index][0]) continue;
+        int32 Cost = 0;
+        if (!RunSkillBalanceInternal::Integer(Rows[Index][7], Cost) || Cost > 100)
+        {
+            OutError = NSLOCTEXT("RunSkillBalance", "InvalidMPCost", "스킬 CSV의 MP 비용이 올바르지 않습니다.");
+            return false;
+        }
+        Skill.MPCost = Cost;
+        return true;
+    }
+    return true;
+}
+
 bool RunSkillBalance::ParseStatusEffects(FString StatusCsv, TMap<FString, TArray<FCombatStatusApplication>>& OutStatuses, FText& OutError)
 {
     OutStatuses.Reset();
@@ -189,7 +214,7 @@ bool RunSkillBalance::LoadFromStrings(FString BalanceCsv, FString ProbabilityCsv
     const FCsvParser ProbabilityParser(MoveTemp(ProbabilityCsv));
     const FCsvParser::FRows& Rows = BalanceParser.GetRows();
     const FCsvParser::FRows& WeightRows = ProbabilityParser.GetRows();
-    const TCHAR* Headers[] = {TEXT("스킬 ID"), TEXT("스킬 이름"), TEXT("스킬 경로"), TEXT("등급"), TEXT("등급 태그"), TEXT("기본 가중치"), TEXT("위력"), TEXT("AP"), TEXT("SAP"), TEXT("선딜(초)"), TEXT("비고")};
+    const TCHAR* Headers[] = {TEXT("스킬 ID"), TEXT("스킬 이름"), TEXT("스킬 경로"), TEXT("등급"), TEXT("등급 태그"), TEXT("기본 가중치"), TEXT("위력"), TEXT("MP"), TEXT("SAP"), TEXT("선딜(초)"), TEXT("비고")};
     const TCHAR* WeightHeaders[] = {TEXT("장비 등급"), TEXT("장비 등급 태그"), TEXT("스킬 등급"), TEXT("스킬 등급 태그"), TEXT("가중치"), TEXT("비고")};
     // One weight row per equipment and skill rarity pair, derived from the rarity tags instead of a fixed count.
     // 장비·스킬 등급 조합마다 한 행이며 고정 개수 대신 등급 태그 수로 계산합니다.
@@ -214,7 +239,7 @@ bool RunSkillBalance::LoadFromStrings(FString BalanceCsv, FString ProbabilityCsv
         if (const TArray<FCombatStatusApplication>* Applications = Statuses.Find(Row[0])) Balance.StatusApplications = *Applications;
         Statuses.Remove(Row[0]);
         Balance.RarityTag = ResolveRarityTag(Row[3]);
-        if (!Balance.RarityTag.IsValid() || Balance.RarityTag.ToString() != Row[4] || !RunSkillBalanceInternal::Number(Row[5], Candidate->BaseWeight) || !RunSkillBalanceInternal::Number(Row[6], Balance.Power) || !RunSkillBalanceInternal::Integer(Row[7], Balance.ActionPointCost) || !RunSkillBalanceInternal::Integer(Row[8], Balance.SubActionPointCost) || !RunSkillBalanceInternal::Number(Row[9], Balance.WindupSeconds) || !IsValid(Balance)) return false;
+        if (!Balance.RarityTag.IsValid() || Balance.RarityTag.ToString() != Row[4] || !RunSkillBalanceInternal::Number(Row[5], Candidate->BaseWeight) || !RunSkillBalanceInternal::Number(Row[6], Balance.Power) || !RunSkillBalanceInternal::Integer(Row[7], Balance.MPCost) || !RunSkillBalanceInternal::Integer(Row[8], Balance.SubActionPointCost) || !RunSkillBalanceInternal::Number(Row[9], Balance.WindupSeconds) || !IsValid(Balance)) return false;
         FCombatRoundSkill Definition;
         if (!Asset->ResolveRoundSkill(Definition, OutError) || !Apply(Balance, Definition, OutError)) return false;
         Candidate->Balance = Balance;

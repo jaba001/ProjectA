@@ -62,7 +62,7 @@ namespace UnitActionLifecycleTests
             Unit->GetAbilitySystemComponent()->AddAttributeSetSubobject(Unit->GetAttributeSet());
             Unit->GetAttributeSet()->InitMaxHP(100.0f);
             Unit->GetAttributeSet()->InitHP(100.0f);
-            Unit->ResetActionPoint();
+            Unit->RestoreFullMP();
             Unit->ResetSubActionPoint();
             return Unit;
         }
@@ -81,7 +81,7 @@ namespace UnitActionLifecycleTests
     {
         USkillDefinitionDataAsset* Skill = NewObject<USkillDefinitionDataAsset>(Outer);
         Skill->AbilityClass = AbilityClass;
-        Skill->ActionPointCost = 1;
+        Skill->MPCost = 1;
         Skill->TargetRule = ESkillTargetRule::EnemyUnit;
         Skill->AreaType = ESkillAreaType::Single;
         return Skill;
@@ -101,7 +101,7 @@ bool FUnitRetiredActionTest::RunTest(const FString& Parameters)
     ACombatGridTile* TargetTile = Scope.SpawnTile(Target);
     USkillDefinitionDataAsset* Skill = MakeSkill(Unit, UGA_DefaultAttack::StaticClass());
     const FVector Location = Unit->GetActorLocation();
-    const int32 AP = Unit->GetCurrentActionPoint();
+    const int32 MP = Unit->GetCurrentMP();
     const int32 SubAP = Unit->GetCurrentSubActionPoint();
     const int32 Stock = Unit->HealingItemCount;
     Unit->StartSkill(Skill, TargetTile);
@@ -112,8 +112,8 @@ bool FUnitRetiredActionTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Retired actions cannot leave a busy lifecycle"), Unit->IsBusy());
     TestFalse(TEXT("Immediate healing entry is unavailable"), Unit->CanUseHealingItem(Unit));
     TestEqual(TEXT("Retired attack does not apply tile damage"), Target->GetAttributeSet()->GetHP(), 100.0f);
-    TestEqual(TEXT("Retired entries preserve AP"), Unit->GetCurrentActionPoint(), AP);
-    TestEqual(TEXT("Retired entries preserve sub AP"), Unit->GetCurrentSubActionPoint(), SubAP);
+    TestEqual(TEXT("Retired entries preserve MP"), Unit->GetCurrentMP(), MP);
+    TestEqual(TEXT("Retired entries preserve sub MP"), Unit->GetCurrentSubActionPoint(), SubAP);
     TestEqual(TEXT("Retired entries preserve item stock"), Unit->HealingItemCount, Stock);
     TestEqual(TEXT("Retired movement cannot relocate actors"), Unit->GetActorLocation(), Location);
     TestFalse(TEXT("Default legacy ability rejects activation"), GetDefault<UGA_DefaultAttack>()->CanActivateAbility(FGameplayAbilitySpecHandle(), nullptr));
@@ -137,8 +137,8 @@ bool FUnitRetiredActionTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Repeated legacy montage notifies emit no release events for round units"), ReleaseEvents, 0);
     TestEqual(TEXT("Legacy montage notifies preserve source HP"), Unit->GetAttributeSet()->GetHP(), 100.0f);
     TestEqual(TEXT("Legacy montage notifies preserve target HP"), Target->GetAttributeSet()->GetHP(), 100.0f);
-    TestEqual(TEXT("Legacy montage notifies preserve AP"), Unit->GetCurrentActionPoint(), AP);
-    TestEqual(TEXT("Legacy montage notifies preserve sub AP"), Unit->GetCurrentSubActionPoint(), SubAP);
+    TestEqual(TEXT("Legacy montage notifies preserve MP"), Unit->GetCurrentMP(), MP);
+    TestEqual(TEXT("Legacy montage notifies preserve sub MP"), Unit->GetCurrentSubActionPoint(), SubAP);
     AbilitySystem->GenericGameplayEventCallbacks.FindChecked(ReleaseTag).Remove(ReleaseHandle);
 
     AAttackSkillActorBase* LegacyActor = Scope.World->SpawnActor<AAttackSkillActorBase>();
@@ -266,9 +266,9 @@ bool FCombatRoundSkillMigrationTest::RunTest(const FString& Parameters)
     Skill->AreaRadius = -1;
     TestFalse(TEXT("Enemy tile areas reject a negative radius"), Skill->ResolveRoundSkill(Resolved, Error));
     Skill->AreaRadius = 2;
-    Skill->ActionPointCost = 0;
-    TestFalse(TEXT("Enemy tile areas reject zero legacy AP cost"), Skill->ResolveRoundSkill(Resolved, Error));
-    Skill->ActionPointCost = 1;
+    Skill->MPCost = 0;
+    TestFalse(TEXT("Enemy tile areas reject zero legacy MP cost"), Skill->ResolveRoundSkill(Resolved, Error));
+    Skill->MPCost = 1;
     for (ESkillAreaType Area : {ESkillAreaType::Single, ESkillAreaType::Row, ESkillAreaType::AroundSelf})
     {
         Skill->AreaType = Area;
@@ -381,11 +381,11 @@ bool FProfessionLoadoutTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Resolved starting HP and speed match the profession class"), Definition.MaxHP == Profession->MaxHP && Definition.Speed == Profession->Speed);
         TestTrue(TEXT("Preview shows actual starting HP and speed"), Catalog->GetProfessionDetails(Id).ToString().Contains(TEXT("HP 100 · 힘")));
         APlayerUnit* Unit = Scope.SpawnUnit<APlayerUnit>(FVector::ZeroVector);
-        if (!TestTrue(TEXT("Spawn configuration accepts the resolved profession"), Unit->ConfigureProfession(Definition.MaxHP, Definition.ActionPoints, Definition.SubActionPoints, Definition.StartingSkills, Definition.Speed))) return false;
+        if (!TestTrue(TEXT("Spawn configuration accepts the resolved profession"), Unit->ConfigureProfession(Definition.MaxHP, Definition.MaxMP, Definition.SubActionPoints, Definition.StartingSkills, Definition.Speed))) return false;
         TestEqual(TEXT("Spawn HP equals preview"), Unit->GetAttributeSet()->GetHP(), Definition.MaxHP);
         TestEqual(TEXT("Spawn speed equals preview"), Unit->GetAttributeSet()->GetSpeed(), Definition.Speed);
-        TestEqual(TEXT("Spawn AP equals preview"), Unit->GetMaxActionPoint(), Definition.ActionPoints);
-        TestEqual(TEXT("Spawn sub AP equals preview"), Unit->GetMaxSubActionPoint(), Definition.SubActionPoints);
+        TestEqual(TEXT("Spawn MP equals preview"), Unit->GetMaxMP(), Definition.MaxMP);
+        TestEqual(TEXT("Spawn sub MP equals preview"), Unit->GetMaxSubActionPoint(), Definition.SubActionPoints);
         for (USkillDefinitionDataAsset* Skill : Definition.StartingSkills)
         {
             TestTrue(TEXT("Every displayed skill remains equipped as round data"), Unit->GetEquippedSkillDataAssets().Contains(Skill));
@@ -399,7 +399,7 @@ bool FProfessionLoadoutTest::RunTest(const FString& Parameters)
     FProfessionDefinition Base;
     Catalog->ResolveProfession(TEXT("Mage"), Base);
     AEnemyUnit* Enemy = Scope.SpawnUnit<AEnemyUnit>(FVector::ZeroVector);
-    TestTrue(TEXT("The native enemy keeps its HP 150 and AP 2 defaults"), Enemy->GetInitialMaxHP() == 150.0f && Enemy->GetMaxActionPoint() == 2);
+    TestTrue(TEXT("The native enemy keeps its HP 150 default and starts without MP"), Enemy->GetInitialMaxHP() == 150.0f && Enemy->GetMaxMP() == 0);
     TestEqual(TEXT("The native enemy starts with speed five"), Enemy->GetAttributeSet()->GetSpeed(), 5.0f);
     TestEqual(TEXT("Native enemy combat speed uses its GAS speed directly"), Enemy->GetCombatSpeed(), 5.0f);
     if (!TestTrue(TEXT("Snapshot configuration replaces the native enemy defaults"), Enemy->ConfigureProfession(150.0f, 2, 1, Base.StartingSkills, 17.0f))) return false;
@@ -409,20 +409,19 @@ bool FProfessionLoadoutTest::RunTest(const FString& Parameters)
     Override.StartingSkills = Base.StartingSkills;
     Override.MaxHP = 137.0f;
     Override.Speed = 0.0f;
-    Override.ActionPoints = 3;
     Override.SubActionPoints = 2;
     FProfessionDefinition Resolved;
     if (!TestTrue(TEXT("Explicit profession tuning resolves including zero speed"), Custom->ResolveProfession(TEXT("Mage"), Resolved))) return false;
     APlayerUnit* Tuned = Scope.SpawnUnit<APlayerUnit>(FVector::ZeroVector);
-    TestTrue(TEXT("Spawn accepts explicit profession tuning"), Tuned->ConfigureProfession(Resolved.MaxHP, Resolved.ActionPoints, Resolved.SubActionPoints, Resolved.StartingSkills, Resolved.Speed));
+    TestTrue(TEXT("Spawn accepts explicit profession tuning"), Tuned->ConfigureProfession(Resolved.MaxHP, Resolved.MaxMP, Resolved.SubActionPoints, Resolved.StartingSkills, Resolved.Speed));
     TestEqual(TEXT("Override applies HP"), Tuned->GetAttributeSet()->GetHP(), 137.0f);
-    TestEqual(TEXT("Override applies AP"), Tuned->GetMaxActionPoint(), 3);
+    TestEqual(TEXT("MP follows the resolved Intelligence"), Tuned->GetMaxMP(), Resolved.MaxMP);
     TestEqual(TEXT("Explicit zero speed reaches GAS"), Tuned->GetAttributeSet()->GetSpeed(), 0.0f);
     TestTrue(TEXT("Override also changes preview HP and speed"), Custom->GetProfessionDetails(TEXT("Mage")).ToString().Contains(TEXT("민첩 0")));
     for (float InvalidValue : {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(), -1.0f, 1000001.0f})
     {
         TestFalse(TEXT("Invalid runtime speed rejects the entire new loadout"), Tuned->ConfigureProfession(999.0f, 1, 0, Resolved.StartingSkills, InvalidValue));
-        TestTrue(TEXT("Rejected configuration preserves HP AP skills and speed"), Tuned->GetAttributeSet()->GetHP() == 137.0f && Tuned->GetMaxActionPoint() == 3 && Tuned->GetMaxSubActionPoint() == 2 && Tuned->GetEquippedSkillDataAssets() == Resolved.StartingSkills && Tuned->GetAttributeSet()->GetSpeed() == 0.0f);
+        TestTrue(TEXT("Rejected configuration preserves HP MP skills and speed"), Tuned->GetAttributeSet()->GetHP() == 137.0f && Tuned->GetMaxMP() == Resolved.MaxMP && Tuned->GetMaxSubActionPoint() == 2 && Tuned->GetEquippedSkillDataAssets() == Resolved.StartingSkills && Tuned->GetAttributeSet()->GetSpeed() == 0.0f);
     }
     const TObjectPtr<USkillDefinitionDataAsset> DuplicateSkill = Override.StartingSkills[0];
     Override.StartingSkills.Add(DuplicateSkill);
@@ -615,11 +614,8 @@ bool FProfessionDataValidationTest::RunTest(const FString& Parameters)
     Definition.Speed = 1000000.0f;
     Validate(TEXT("The maximum speed boundary is inclusive"), true);
     Definition.Speed = Base.Speed;
-    Definition.ActionPoints = 0;
-    Validate(TEXT("Nonpositive explicit AP is rejected"), false, TEXT("ActionPoints"));
-    Definition.ActionPoints = Base.ActionPoints;
     Definition.SubActionPoints = -1;
-    Validate(TEXT("Negative explicit sub AP is rejected"), false, TEXT("SubActionPoints"));
+    Validate(TEXT("Negative explicit sub MP is rejected"), false, TEXT("SubActionPoints"));
     Definition.SubActionPoints = Base.SubActionPoints;
     const TObjectPtr<USkillDefinitionDataAsset> DuplicateSkill = Definition.StartingSkills[0];
     Definition.StartingSkills.Add(DuplicateSkill);
@@ -643,7 +639,7 @@ bool FProfessionDataValidationTest::RunTest(const FString& Parameters)
     const bool bClassDefaultsValid = Custom->ResolveProfession(TEXT("Archer"), Resolved);
     Definition.MaxHP = std::numeric_limits<float>::quiet_NaN();
     Definition.Speed = std::numeric_limits<float>::quiet_NaN();
-    Definition.ActionPoints = 0;
+    Definition.MaxMP = 0;
     Definition.SubActionPoints = -1;
     Definition.StartingSkills.Reset();
     Validate(TEXT("Unused explicit overrides preserve class-default validation"), bClassDefaultsValid);

@@ -22,7 +22,7 @@ bool CombatPlanValidation::ValidateCheckpointPlans(const FCombatCheckpointData& 
         Unit.UnitId = Saved->RoundUnitId;
         Unit.bAlive = !Saved->bDead;
         Unit.bEnemy = Saved->Team == ETeam::Enemy;
-        Unit.AP = Saved->AP;
+        Unit.MP = Saved->MP;
         Unit.SAP = Saved->SubAP;
         Unit.Ammo = Saved->Ammo;
         Unit.HomeCoord = Saved->GridCoord;

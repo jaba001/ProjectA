@@ -100,6 +100,9 @@ namespace RunRecoveryRules
     inline constexpr int32 MaximumPotionTypes = 16;
     inline constexpr float MPPerIntelligence = 10.0f;
     PROJECTA_API float GetMaxMP(float Intelligence);
+    // Integer combat maximum, clamped to the unit MP limit.
+    // 유닛 MP 상한으로 제한한 정수 전투 최대치입니다.
+    PROJECTA_API int32 GetMaxMPValue(float Intelligence);
     PROJECTA_API FGameplayTag GetHealthPotionTag();
     PROJECTA_API FGameplayTag GetManaPotionTag();
     PROJECTA_API bool LoadPotionCatalog(TArray<FRunPotionDefinition>& OutPotions, FText& OutError);

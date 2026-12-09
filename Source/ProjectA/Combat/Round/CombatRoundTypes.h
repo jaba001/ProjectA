@@ -415,8 +415,10 @@ struct PROJECTA_API FCombatRoundSkill
     UPROPERTY(EditAnywhere, BlueprintReadOnly)
     float ProjectileLifetime = 5.f;
 
-    UPROPERTY(EditAnywhere, BlueprintReadOnly)
-    int32 ActionPointCost = 1;
+    // MP spent when the round locks; basic attacks cost 0 and only one action is allowed per round.
+    // 라운드 잠금 시 소모하는 MP이며 기본 공격은 0이고 라운드당 행동은 1회입니다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cost", meta = (ClampMin = "0", ClampMax = "100"))
+    int32 MPCost = 0;
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly)
     int32 SubActionPointCost = 0;
@@ -483,8 +485,8 @@ struct PROJECTA_API FCombatRoundUnitView
     UPROPERTY(BlueprintReadOnly)
     FCombatRoundCommand Command;
 
-    // Movement is a separate SAP reservation executed before every AP action.
-    // 이동은 모든 AP 행동보다 먼저 실행하는 별도의 SAP 예약입니다.
+    // Movement is a separate SAP reservation executed before every skill action.
+    // 이동은 모든 스킬 행동보다 먼저 실행하는 별도의 SAP 예약입니다.
     UPROPERTY(BlueprintReadOnly)
     bool bHasMovePlan = false;
 

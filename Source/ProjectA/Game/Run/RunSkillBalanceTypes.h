@@ -16,8 +16,10 @@ struct PROJECTA_API FRunSkillBalance
     FGameplayTag RarityTag;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame, Category = "Skill Balance")
     float Power = 0.f;
+    // Runs saved with AP costs load 0 here, so their skills stay free of MP.
+    // AP 비용으로 저장된 Run은 이 값을 0으로 읽어 스킬이 MP를 쓰지 않습니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame, Category = "Skill Balance")
-    int32 ActionPointCost = 0;
+    int32 MPCost = 0;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame, Category = "Skill Balance")
     int32 SubActionPointCost = 0;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame, Category = "Skill Balance")

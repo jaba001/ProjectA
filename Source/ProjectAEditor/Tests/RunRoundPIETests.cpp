@@ -304,7 +304,7 @@ public:
                         for (const auto& Unit : Remote->GetView().Units)
                         {
                             if (!Unit.Unit || Unit.bEnemy) continue;
-                            if (Unit.Unit->GetCurrentActionPoint() == 1) RemoteCosts.Add(Client);
+                            if (Unit.Unit->GetCurrentMP() == 1) RemoteCosts.Add(Client);
                             if (Unit.Unit->HasRoundCastMontageInstance()) RemoteMontages.Add(Client);
                         }
                     }
@@ -386,9 +386,9 @@ public:
             }
             if (!Check(bSawMontage, TEXT("The authored montage has an active animation instance during real PIE combat."))) return End();
             if (!Check(bSawBladeCast && bSawUnarmedCast, TEXT("Every fixture encounter actually casts both retained attacks before its real victory."))) return End();
-            if (!Check(bSawServerWalking && bSawMoveCommitted, TEXT("SAP moves at 350 cm/s with animation input and commits its new home before AP attacks."))) return End();
+            if (!Check(bSawServerWalking && bSawMoveCommitted, TEXT("SAP moves at 350 cm/s with animation input and commits its new home before MP attacks."))) return End();
             if (Count > 1 && !Check(bSawRemoteWalking, TEXT("A real remote NetDriver delivers SAP walking velocity to an animated mesh."))) return End();
-            if (!Check(RemoteCosts.Num() == Clients.Num() && RemoteMontages.Num() == Clients.Num(), TEXT("Every remote client receives AP consumption and actual casting montage playback."))) return End();
+            if (!Check(RemoteCosts.Num() == Clients.Num() && RemoteMontages.Num() == Clients.Num(), TEXT("Every remote client receives MP consumption and actual casting montage playback."))) return End();
             FText Error;
             TStrongObjectPtr<URunStateSubsystem> Restored(NewObject<URunStateSubsystem>(Host->GetGameInstance()));
             Restored->EnableCheckpointSaving(Slot);

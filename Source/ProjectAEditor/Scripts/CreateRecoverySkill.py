@@ -47,7 +47,7 @@ def main():
         "round_definition": profile,
         "skill_id": unreal.Name("HealthPotion"),
         "skill_name": unreal.Text("회복 소모품"),
-        "skill_description": unreal.Text("본인 생존 캐릭터의 HP를 25 회복합니다. AP 1을 사용하며 실제 회복 발동 시 소모품 1개가 차감됩니다. 최대 HP이거나 수량이 없으면 사용할 수 없습니다."),
+        "skill_description": unreal.Text("본인 생존 캐릭터의 HP를 25 회복합니다. 행동 1회를 사용하며 실제 회복 발동 시 소모품 1개가 차감됩니다. 최대 HP이거나 수량이 없으면 사용할 수 없습니다."),
         "action_point_cost": 1,
         "target_rule": unreal.SkillTargetRule.ALLY_UNIT,
     }

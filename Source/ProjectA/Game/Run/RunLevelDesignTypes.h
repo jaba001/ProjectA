@@ -22,7 +22,7 @@ struct PROJECTA_API FRunMonsterDefinition
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame)
     float MaxHP = 150.0f;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame)
-    int32 AP = 2;
+    int32 MaxMP = 0;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame)
     int32 SAP = 1;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame)

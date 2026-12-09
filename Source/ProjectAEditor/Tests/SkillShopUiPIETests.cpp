@@ -336,7 +336,7 @@ namespace SkillShopUiReview
                 if (!ObserveCast(World)) return End(false);
                 ACombatRoundCoordinator* Round = Controller->GetRoundCoordinator();
                 if (!Round || (Round->GetView().RoundNumber == InitialRound && Round->GetView().Phase != ECombatRoundPhase::Finished)) return false;
-                if (!Check(bSawAP && Applied == 1 && bOriginalCaster && bObservedAttribute && bObservedVisual, TEXT("The purchased skill retains its real GAS effect, original caster, one AP payment and authored visual in the next combat.")) || !Capture(World, FString::Printf(TEXT("Cast%dComplete"), CastIndex))) return End(false);
+                if (!Check(bSawAP && Applied == 1 && bOriginalCaster && bObservedAttribute && bObservedVisual, TEXT("The purchased skill retains its real GAS effect, original caster, one MP payment and authored visual in the next combat.")) || !Capture(World, FString::Printf(TEXT("Cast%dComplete"), CastIndex))) return End(false);
                 TSharedRef<FJsonObject> Record = MakeShared<FJsonObject>();
                 Record->SetStringField(TEXT("asset"), Paths[CastIndex]);
                 Record->SetStringField(TEXT("skill_name"), Definition.Name.ToString());
@@ -350,7 +350,7 @@ namespace SkillShopUiReview
                 Record->SetNumberField(TEXT("target_shield_before_cast"), InitialShield);
                 Record->SetBoolField(TEXT("transient_healing_current_hp_lowered"), Definition.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Heal));
                 Record->SetNumberField(TEXT("gas_effects"), Applied);
-                Record->SetNumberField(TEXT("paid_ap"), Definition.ActionPointCost);
+                Record->SetNumberField(TEXT("paid_mp"), Definition.MPCost);
                 Record->SetBoolField(TEXT("original_caster"), bOriginalCaster);
                 Record->SetBoolField(TEXT("attribute_observed"), bObservedAttribute);
                 Record->SetBoolField(TEXT("authored_visual_observed"), bObservedVisual);
@@ -423,7 +423,7 @@ namespace SkillShopUiReview
                 const FRunSkillShopOffer* Offer = Catalog.FindByPredicate([&Path](const FRunSkillShopOffer& Value) { return Value.Skill == FSoftObjectPath(Path); });
                 USkillDefinitionDataAsset* Asset = Offer ? Cast<USkillDefinitionDataAsset>(Offer->Skill.TryLoad()) : nullptr;
                 FCombatRoundSkill Skill;
-                if (!Check(Offer && Asset && Offer->Price == 1 && Asset->ResolveRoundSkill(Skill, Error) && Skill.Power > 0.f && Skill.ActionPointCost == 1, TEXT("Each fixed offer is an unchanged original authored 1G candidate with its real runtime profile: ") + Path)) return false;
+                if (!Check(Offer && Asset && Offer->Price == 1 && Asset->ResolveRoundSkill(Skill, Error) && Skill.Power > 0.f && Skill.MPCost == 1, TEXT("Each fixed offer is an unchanged original authored 1G candidate with its real runtime profile: ") + Path)) return false;
                 Definitions.Add(TStrongObjectPtr<USkillDefinitionDataAsset>(Asset));
                 Profiles.Add(Skill);
                 Saved->SkillShopState.Offers.Add(*Offer);
@@ -533,7 +533,7 @@ namespace SkillShopUiReview
                 if (IsValid(Entry.Unit.Get()) && Manager->GetCharacterId(Entry.Unit.Get()) == CharacterId) Caster = &Entry;
                 if (Entry.bEnemy && IsValid(Entry.Unit.Get()) && Entry.Unit->IsUnitAlive() && Entry.Unit->GetCapsuleComponent()->GetScaledCapsuleRadius() >= 35.f && !Victim) Victim = &Entry;
             }
-            if (!Check(Caster && Caster->SkillIds.Num() == 5 && Caster->SkillIds.Contains(Definition.SkillId) && Victim && Definition.ActionPointCost == 1, TEXT("Actual next-combat spawn resolves the purchased loadout and a normal original target capsule."))) return false;
+            if (!Check(Caster && Caster->SkillIds.Num() == 5 && Caster->SkillIds.Contains(Definition.SkillId) && Victim && Definition.MPCost == 1, TEXT("Actual next-combat spawn resolves the purchased loadout and a normal original target capsule."))) return false;
             Source = Caster->Unit;
             OriginalSpawnHP = Source->GetAttributeSet()->GetHP();
             const bool bSupport = Definition.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Heal) || Definition.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Shield);
@@ -541,7 +541,7 @@ namespace SkillShopUiReview
             if (Definition.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Heal)) Source->GetAbilitySystemComponent()->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), Source->GetAttributeSet()->GetMaxHP() * 0.5f);
             InitialHP = Target->GetAttributeSet()->GetHP();
             InitialShield = Target->GetAttributeSet()->GetShield();
-            InitialAP = Source->GetCurrentActionPoint();
+            InitialAP = Source->GetCurrentMP();
             InitialRound = Round->GetView().RoundNumber;
             Applied = 0;
             bOriginalCaster = true;
@@ -579,14 +579,14 @@ namespace SkillShopUiReview
             const FCombatRoundView PlannedView = Round->GetView();
             const bool bReady = Round->SetParticipantReady(Controller.Get(), PlannedView.CombatId, PlannedView.RoundNumber, PlannedView.PlanRevision, true, Error);
             if (!Check(bReady, TEXT("The public Ready request uses the accepted plan's current revision: ") + Error.ToString())) return false;
-            bSawAP = Source->GetCurrentActionPoint() == InitialAP - Definition.ActionPointCost;
-            return Check(bSawAP, TEXT("The purchased skill pays exactly one original AP cost when the round locks."));
+            bSawAP = Source->GetCurrentMP() == InitialAP - Definition.MPCost;
+            return Check(bSawAP, TEXT("The purchased skill pays exactly one original MP cost when the round locks."));
         }
 
         bool ObserveCast(UWorld* World)
         {
             if (!Check(Source.IsValid() && Target.IsValid(), TEXT("The original caster and intended target remain observable during the real cast."))) return false;
-            bSawAP |= Source->GetCurrentActionPoint() == InitialAP - Definition.ActionPointCost;
+            bSawAP |= Source->GetCurrentMP() == InitialAP - Definition.MPCost;
             bObservedMontage |= Source->HasRoundCastMontageInstance();
             if (Definition.Vfx.Niagara.IsNull() && bObservedMontage)
             {

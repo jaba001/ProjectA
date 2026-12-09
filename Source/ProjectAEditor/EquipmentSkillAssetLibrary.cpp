@@ -282,11 +282,11 @@ bool UEquipmentSkillAssetLibrary::ConfigureDoubleStrike(USkillDefinitionDataAsse
     Skill->bUseRoundDefinition = true;
     Skill->RoundDefinition = Profile;
     Skill->AbilityClass = BasicAttack->AbilityClass;
-    Skill->ActionPointCost = Profile.ActionPointCost;
+    Skill->MPCost = Profile.MPCost;
     Skill->SkillIcon = BasicAttack->SkillIcon;
     Skill->SkillId = TEXT("DoubleStrike");
     Skill->SkillName = FText::FromString(TEXT("이중타격"));
-    Skill->SkillDescription = FText::FromString(TEXT("단검의 기본 스킬입니다. 쌍수 단검 장착 시 사용할 수 있으며 왼손, 오른손 순서로 각각의 무기 피해량으로 한 번씩 공격합니다. AP 비용은 타격과 같습니다."));
+    Skill->SkillDescription = FText::FromString(TEXT("단검의 기본 스킬입니다. 쌍수 단검 장착 시 사용할 수 있으며 왼손, 오른손 순서로 각각의 무기 피해량으로 한 번씩 공격합니다. MP 비용은 타격과 같습니다."));
     Skill->PostEditChange();
     Skill->MarkPackageDirty();
     return true;
@@ -308,7 +308,7 @@ bool UEquipmentSkillAssetLibrary::ValidateDoubleStrike(USkillDefinitionDataAsset
     if (!Profile.bUseEquippedWeaponDamage
         || Profile.MeleeStrikes.Num() != 2
         || Profile.RequiredEquipment.Num() != 2
-        || Profile.ActionPointCost != Base.ActionPointCost)
+        || Profile.MPCost != Base.MPCost)
     {
         return false;
     }
@@ -400,6 +400,6 @@ bool UEquipmentSkillAssetLibrary::ValidateDoubleStrike(USkillDefinitionDataAsset
     Member.Equipment.Slots.Reset();
     if (!RunEquipmentRules::BuildEquippedSkills(Member, Skills, Error) || Skills.Contains(SkillPath)) return false;
     if (Profile.EquipmentRequirementText.IsEmpty() || Skill->SkillName.ToString() != TEXT("이중타격")) return false;
-    OutReport = TEXT("Dual daggers required; single dagger grants skill; last removal clears; legacy v0/v1 preserved; item details; damage 10/20; mean 15; AP matches basic attack.");
+    OutReport = TEXT("Dual daggers required; single dagger grants skill; last removal clears; legacy v0/v1 preserved; item details; damage 10/20; mean 15; MP matches basic attack.");
     return true;
 }

@@ -66,15 +66,15 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skill")
     TSubclassOf<UGameplayAbility> AbilityClass = nullptr;
 
-    // Action Point cost required to use this skill.
-    // 이 스킬 사용에 필요한 행동력 비용입니다.
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skill|Cost", meta = (ClampMin = "1"))
-    int32 ActionPointCost = 1;
+    // MP cost of the asset profile; new Runs overwrite it with the frozen SKILL_BALANCE value.
+    // 에셋 프로필의 MP 비용이며 새 Run은 고정된 SKILL_BALANCE 값으로 덮어씁니다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skill|Cost", meta = (ClampMin = "0", ClampMax = "100"))
+    int32 MPCost = 0;
 
-    // Display the authoritative AP cost, or identify invalid skill data.
-    // 기준 AP 비용을 표시하며 잘못된 스킬 데이터는 오류로 표시합니다.
+    // Display the authoritative MP cost, or identify invalid skill data.
+    // 기준 MP 비용을 표시하며 잘못된 스킬 데이터는 오류로 표시합니다.
     UFUNCTION(BlueprintPure, Category = "Skill|Cost")
-    FText GetActionPointCostText() const;
+    FText GetMPCostText() const;
 
     // Whether this skill ignores front-line protection and can target back-line units directly.
     // 전열 보호를 무시하고 후열 유닛을 직접 대상으로 삼을 수 있는지 여부입니다.

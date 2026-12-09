@@ -21,7 +21,7 @@ bool FProjectALineBreakTest::RunTest(const FString& Parameters)
     const TArray<int32> Korean = Breaks(TEXT("무행동 1명"));
     TestFalse(TEXT("1명 is never split."), Korean.Contains(5));
     TestTrue(TEXT("The space before 1명 is a break."), Korean.Contains(4));
-    TestFalse(TEXT("AP·SAP stays together."), Breaks(TEXT("비용 AP·SAP")).Contains(6));
+    TestFalse(TEXT("MP·SAP stays together."), Breaks(TEXT("비용 MP·SAP")).Contains(6));
     TestFalse(TEXT("Hangul syllables never split."), Breaks(TEXT("행동계획")).ContainsByPredicate([](int32 Position) { return Position > 0 && Position < 4; }));
 
     // English words keep their letters together.

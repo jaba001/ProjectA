@@ -320,8 +320,8 @@ namespace BalanceSim
                     }
                     if (Encounter->CanRetryCombatCheckpoint()) break;
                 }
-                // Keep animation, collision, timers and AP/SAP on the same fixed world step at every speed.
-                // 모든 속도에서 애니메이션·충돌·타이머·AP/SAP의 고정 월드 간격을 유지합니다.
+                // Keep animation, collision, timers and SAP on the same fixed world step at every speed.
+                // 모든 속도에서 애니메이션·충돌·타이머·SAP의 고정 월드 간격을 유지합니다.
                 ++GFrameCounter;
                 FApp::SetDeltaTime(TickSeconds);
                 FTSTicker::GetCoreTicker().Tick(TickSeconds);

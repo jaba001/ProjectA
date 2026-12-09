@@ -59,7 +59,7 @@ namespace
         Member.Stats.MaxHP = 185.5f;
         Member.Stats.CurrentHP = 71.25f;
         Member.Stats.Speed = 21.25f;
-        Member.Stats.MaxActionPoints = 3;
+        Member.Stats.MaxMP = Member.Stats.CurrentMP = 30;
         Member.Stats.MaxSubActionPoints = 2;
         Member.Stats.MoveRange = 4;
         Member.SkillIds = { TEXT("BasicAttack"), TEXT("Sweep"), TEXT("Shield"), TEXT("Charge"), TEXT("Volley"), TEXT("Flame") };
@@ -165,10 +165,10 @@ bool FPartySnapshotValidationTest::RunTest(const FString& Parameters)
         Invalid.Members[0].Stats.Speed = Value;
         Reject(*FString::Printf(TEXT("Invalid speed %g is rejected"), Value));
     }
-    Invalid.Members[0].Stats.MaxActionPoints = 0;
-    Reject(TEXT("Zero AP is rejected"));
-    Invalid.Members[0].Stats.MaxActionPoints = 101;
-    Reject(TEXT("Oversized AP is rejected"));
+    Invalid.Members[0].Stats.CurrentMP = 31;
+    Reject(TEXT("Zero MP is rejected"));
+    Invalid.Members[0].Stats.MaxMP = UnitDataRules::MaxMPValue + 1;
+    Reject(TEXT("Oversized MP is rejected"));
     Invalid.Members[0].Stats.MaxSubActionPoints = -1;
     Reject(TEXT("Negative SubAP is rejected"));
     Invalid.Members[0].Stats.MaxSubActionPoints = 101;
@@ -203,7 +203,7 @@ bool FPartySnapshotValidationTest::RunTest(const FString& Parameters)
     Boundary.Members[0].Stats.MaxHP = 1000000.0f;
     Boundary.Members[0].Stats.CurrentHP = 1000000.0f;
     Boundary.Members[0].Stats.Speed = 1000000.0f;
-    Boundary.Members[0].Stats.MaxActionPoints = 100;
+    Boundary.Members[0].Stats.MaxMP = UnitDataRules::MaxMPValue;
     Boundary.Members[0].Stats.MaxSubActionPoints = 100;
     Boundary.Members[0].Stats.MoveRange = 32;
     Boundary.Members[1].Stats.MaxSubActionPoints = 0;

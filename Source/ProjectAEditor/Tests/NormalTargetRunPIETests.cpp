@@ -597,8 +597,8 @@ namespace NormalTargetRunReview
                 FText Error;
                 if (!RunWeaponSkillRules::ResolveSkill(Path, Rules, Skill, Error)) continue;
                 const FGameplayTagContainer Tags = EffectiveTags(Skill);
-                float Power = Skill.Power / FMath::Max(1, Skill.ActionPointCost);
-                if (CombatRoundRules::UsesChain(Skill)) for (int32 Jump = 1; Jump < Skill.Chain.MaxTargets; ++Jump) Power += Skill.Power * FMath::Pow(Skill.Chain.DamageMultiplierPerJump, static_cast<float>(Jump)) / FMath::Max(1, Skill.ActionPointCost);
+                float Power = Skill.Power / FMath::Max(1, Skill.MPCost);
+                if (CombatRoundRules::UsesChain(Skill)) for (int32 Jump = 1; Jump < Skill.Chain.MaxTargets; ++Jump) Power += Skill.Power * FMath::Pow(Skill.Chain.DamageMultiplierPerJump, static_cast<float>(Jump)) / FMath::Max(1, Skill.MPCost);
                 if (Tags.HasTag(ProjectACombatTags::Skill_Effect_Damage)) Damage = FMath::Max(Damage, Power);
                 if (Tags.HasTag(ProjectACombatTags::Skill_Effect_Heal)) Healing = FMath::Max(Healing, Power);
                 if (Tags.HasTag(ProjectACombatTags::Skill_Effect_Shield)) Shield = FMath::Max(Shield, Power);
@@ -690,7 +690,7 @@ namespace NormalTargetRunReview
             ConsumableEffectContext = FGameplayEffectContextHandle();
         }
 
-        // Compare restored actors as well as serialized data before any new plan can spend AP or stock.
+        // Compare restored actors as well as serialized data before any new plan can spend MP or stock.
         // 새 계획이 AP나 재고를 사용하기 전에 직렬화 데이터와 복구된 액터를 함께 대조합니다.
         bool VerifyLivePlanningBoundary(const FCombatCheckpointData& Checkpoint, ACombatRoundCoordinator* Round)
         {
@@ -704,7 +704,7 @@ namespace NormalTargetRunReview
                 AUnitBase* Unit = Entry ? Entry->Unit.Get() : nullptr;
                 const UAS_Unit* Attributes = Unit ? Unit->GetAttributeSet() : nullptr;
                 if (!Check(Unit && Attributes && Plan && FSoftObjectPath(Unit->GetClass()) == Saved.UnitClass && Unit->GetTeam() == Saved.Team && Unit->IsUnitAlive() == !Saved.bDead && Manager->GetCharacterId(Unit) == Saved.CharacterId && Manager->GetOwnerAccountId(Unit) == Saved.OwnerAccountId, TEXT("Each live checkpoint unit keeps its class, team, identity, owner and natural death state."))) return false;
-                if (!Check(FMath::IsNearlyEqual(Attributes->GetHP(), Saved.HP) && FMath::IsNearlyEqual(Attributes->GetMaxHP(), Saved.MaxHP) && FMath::IsNearlyEqual(Attributes->GetSpeed(), Saved.Speed) && Attributes->GetShield() == 0.f && Unit->GetCurrentActionPoint() == Saved.AP && Unit->GetMaxActionPoint() == Saved.MaxAP && Unit->GetCurrentSubActionPoint() == Saved.SubAP && Unit->GetMaxSubActionPoint() == Saved.MaxSubAP && Unit->GetMoveRange() == Saved.MoveRange, TEXT("Each live unit preserves saved HP, maximum stats, AP and SAP without a reset or replayed consumable cost."))) return false;
+                if (!Check(FMath::IsNearlyEqual(Attributes->GetHP(), Saved.HP) && FMath::IsNearlyEqual(Attributes->GetMaxHP(), Saved.MaxHP) && FMath::IsNearlyEqual(Attributes->GetSpeed(), Saved.Speed) && Attributes->GetShield() == 0.f && Unit->GetCurrentMP() == Saved.MP && Unit->GetMaxMP() == Saved.MaxMP && Unit->GetCurrentSubActionPoint() == Saved.SubAP && Unit->GetMaxSubActionPoint() == Saved.MaxSubAP && Unit->GetMoveRange() == Saved.MoveRange, TEXT("Each live unit preserves saved HP, maximum stats, MP and SAP without a reset or replayed consumable cost."))) return false;
                 if (!Check(Unit->Consumables.Num() == Saved.Consumables.Num() && Unit->HealingItemCount == Saved.HealingItemCount && FMath::IsNearlyEqual(Unit->HealingItemAmount, Saved.HealingItemAmount), TEXT("Each live unit retains the complete saved consumable inventory."))) return false;
                 for (int32 Index = 0; Index < Saved.Consumables.Num(); ++Index) if (!Check(FRunConsumableStack::StaticStruct()->CompareScriptStruct(&Unit->Consumables[Index], &Saved.Consumables[Index], 0), TEXT("Every restored consumable stack preserves its exact tag, skill and decremented quantity."))) return false;
                 if (!Check(Entry->HomeCoord == Saved.GridCoord && (Saved.bHasTile ? Unit->GetCurrentTile() && Unit->GetCurrentTile()->GridCoord == Saved.GridCoord && Unit->GetCurrentTile()->GetOccupyingUnit() == Unit : Unit->GetCurrentTile() == nullptr), TEXT("The saved live grid placement and dead-unit vacancy are preserved."))) return false;
@@ -801,7 +801,7 @@ namespace NormalTargetRunReview
             ConsumableCombatId = Round->GetView().CombatId;
             ConsumableRound = Round->GetView().RoundNumber;
             ConsumableQuantityBefore = Stack->Quantity;
-            ConsumableAPBefore = Direct.Unit->GetCurrentActionPoint();
+            ConsumableAPBefore = Direct.Unit->GetCurrentMP();
             ConsumableGasCount = 0;
             ConsumableHealthChangeCount = 0;
             ConsumableEffectContext = FGameplayEffectContextHandle();
@@ -850,7 +850,7 @@ namespace NormalTargetRunReview
             if (!Capture(Controller->GetWorld(), FString::Printf(TEXT("ConsumableUI_%02d_Planned"), ConsumableUIRequests))) return false;
             Ready->OnClicked.Broadcast();
             bObserveConsumableResolving = true;
-            return Check(ConsumableSource->GetCurrentActionPoint() == ConsumableAPBefore - ObservedConsumableSkill.ActionPointCost && ConsumableSource->Consumables[0].Quantity == ConsumableQuantityBefore, TEXT("The original Ready button spends authored AP once and retains stock until actual release."));
+            return Check(ConsumableSource->GetCurrentMP() == ConsumableAPBefore - ObservedConsumableSkill.MPCost && ConsumableSource->Consumables[0].Quantity == ConsumableQuantityBefore, TEXT("The original Ready button spends authored MP once and retains stock until actual release."));
         }
 
         bool ObserveConsumableBoundary(URunStateSubsystem* Run, ACombatRoundCoordinator* Round)
@@ -871,7 +871,7 @@ namespace NormalTargetRunReview
             Record->SetNumberField(TEXT("round"), ConsumableRound);
             Record->SetNumberField(TEXT("hp_before_gas"), ConsumableHPBefore);
             Record->SetNumberField(TEXT("hp_after_gas"), ConsumableHPAfter);
-            Record->SetNumberField(TEXT("ap_paid_at_ready"), ObservedConsumableSkill.ActionPointCost);
+            Record->SetNumberField(TEXT("mp_paid_at_ready"), ObservedConsumableSkill.MPCost);
             Record->SetNumberField(TEXT("gas_applications"), ConsumableGasCount);
             Record->SetNumberField(TEXT("correlated_hp_changes"), ConsumableHealthChangeCount);
             Record->SetBoolField(TEXT("same_effect_context_verified"), bApplied && bConsumableContext);
@@ -920,7 +920,7 @@ namespace NormalTargetRunReview
                     FProfessionDefinition Profession;
                     FText Error;
                     const UAS_Unit* Attributes = Entry.Unit->GetAttributeSet();
-                    if (!Check(Member && Attributes && Run->ResolveMemberProfession(*Member, Profession, Error) && FMath::IsNearlyEqual(Attributes->GetMaxHP(), Profession.MaxHP) && Entry.Unit->GetMaxActionPoint() == Profession.ActionPoints && Entry.Unit->GetMaxSubActionPoint() == Profession.SubActionPoints && FMath::IsNearlyEqual(Attributes->GetHP(), Member->CurrentHP), TEXT("Each original character starts combat with the authored growth HP/AP/SAP and its saved, unadjusted current health: ") + Error.ToString())) return End();
+                    if (!Check(Member && Attributes && Run->ResolveMemberProfession(*Member, Profession, Error) && FMath::IsNearlyEqual(Attributes->GetMaxHP(), Profession.MaxHP) && Entry.Unit->GetMaxMP() == Profession.MaxMP && Entry.Unit->GetMaxSubActionPoint() == Profession.SubActionPoints && FMath::IsNearlyEqual(Attributes->GetHP(), Member->CurrentHP), TEXT("Each original character starts combat with the authored growth HP/MP/SAP and its saved, unadjusted current health: ") + Error.ToString())) return End();
                 }
                 VerifiedCombatStats.Add(View.CombatId);
                 Event(Run, TEXT("authored_combat_stats_verified"));
@@ -1091,8 +1091,8 @@ namespace NormalTargetRunReview
                     Entry->SetNumberField(TEXT("owner_slot"), Unit.OwnerSlot);
                     Entry->SetNumberField(TEXT("hp"), Unit.Unit && Unit.Unit->GetAttributeSet() ? Unit.Unit->GetAttributeSet()->GetHP() : Unit.HP);
                     Entry->SetNumberField(TEXT("max_hp"), Unit.Unit && Unit.Unit->GetAttributeSet() ? Unit.Unit->GetAttributeSet()->GetMaxHP() : 0.f);
-                    Entry->SetNumberField(TEXT("ap"), Unit.Unit ? Unit.Unit->GetCurrentActionPoint() : 0);
-                    Entry->SetNumberField(TEXT("max_ap"), Unit.Unit ? Unit.Unit->GetMaxActionPoint() : 0);
+                    Entry->SetNumberField(TEXT("ap"), Unit.Unit ? Unit.Unit->GetCurrentMP() : 0);
+                    Entry->SetNumberField(TEXT("max_ap"), Unit.Unit ? Unit.Unit->GetMaxMP() : 0);
                     Entry->SetNumberField(TEXT("sap"), Unit.Unit ? Unit.Unit->GetCurrentSubActionPoint() : 0);
                     Entry->SetNumberField(TEXT("max_sap"), Unit.Unit ? Unit.Unit->GetMaxSubActionPoint() : 0);
                     int32 Quantity = 0;
@@ -1104,7 +1104,7 @@ namespace NormalTargetRunReview
                     if (const FCombatRoundSkill* Skill = Round->FindSkill(Unit.Command.SkillId))
                     {
                         Entry->SetNumberField(TEXT("skill_power"), Skill->Power);
-                        Entry->SetNumberField(TEXT("skill_ap_cost"), Skill->ActionPointCost);
+                        Entry->SetNumberField(TEXT("skill_mp_cost"), Skill->MPCost);
                         Entry->SetNumberField(TEXT("skill_sap_cost"), Skill->SubActionPointCost);
                         Entry->SetNumberField(TEXT("chain_max_targets"), Skill->Chain.MaxTargets);
                     }
@@ -1166,7 +1166,7 @@ namespace NormalTargetRunReview
             Report->SetBoolField(TEXT("actual_menu_continue_verified"), bRestartVerified);
             Report->SetBoolField(TEXT("post_consumable_menu_restart_requested"), bConsumableRestartRequested);
             Report->SetBoolField(TEXT("actual_post_consumable_menu_continue_verified"), bConsumableRestartVerified);
-            Report->SetStringField(TEXT("post_consumable_menu_continue_status"), bConsumableRestartVerified ? TEXT("Actual menu Continue after PIE restart preserved the next stable planning save and live unit HP/AP/SAP, stock, death, position and plans after a successful consumable release.") : bConsumableRestartRequested ? TEXT("Unverified: post-consumable menu restart was requested but restoration validation did not finish.") : TEXT("Unobserved: no eligible stable controllable planning boundary after a successful natural consumable release was reached; no HP, stock or result was forced."));
+            Report->SetStringField(TEXT("post_consumable_menu_continue_status"), bConsumableRestartVerified ? TEXT("Actual menu Continue after PIE restart preserved the next stable planning save and live unit HP/MP/SAP, stock, death, position and plans after a successful consumable release.") : bConsumableRestartRequested ? TEXT("Unverified: post-consumable menu restart was requested but restoration validation did not finish.") : TEXT("Unobserved: no eligible stable controllable planning boundary after a successful natural consumable release was reached; no HP, stock or result was forced."));
             Report->SetNumberField(TEXT("completed_combats"), CompletedCombats);
             Report->SetNumberField(TEXT("completed_encounter_choices"), CompletedChoices);
             Report->SetNumberField(TEXT("normal_rounds_submitted"), RoundsSubmitted);
@@ -1182,8 +1182,8 @@ namespace NormalTargetRunReview
             Report->SetNumberField(TEXT("consumable_shop_ui_purchases"), ConsumableUIPurchases);
             Report->SetNumberField(TEXT("revival_ui_purchases"), RevivalUIPurchases);
             Report->SetStringField(TEXT("revival_ui_status"), RevivalUIPurchases > 0 ? TEXT("Observed through the offered original UI after natural death.") : TEXT("Unobserved: no eligible natural-death revival UI purchase was reached; no death or result was forced."));
-            Report->SetStringField(TEXT("consumable_ui_status"), ConsumableUIUses > 0 ? TEXT("Actual UI plan/Ready, GAS healing, AP cost, quantity and saved boundary observed.") : TEXT("Unobserved: no successful natural consumable UI release was reached; no health or stock override was applied."));
-            Report->SetStringField(TEXT("scope"), TEXT("Actual normal single-player menu creates four default characters with one direct and three production companions. Public encounter/shop/reward/node/plan/Ready requests only. Planning requires a positive participant slot and the original direct character identity; after its natural death, surviving companions remain production AI while the test only observes under the unchanged timeout. No HP, damage, AP, skill catalog, stock, gold, enemy roster, timing, physics or result overrides. Test-only strategy prioritizes legal critical healing or full-value self-healing before visible queued attack power crosses the danger boundary, then finishing a visible enemy, damage and support. Consumable plans use original world-selection/skill/Ready delegates and services use the actual recovery button; these are UI delegates, not physical mouse clicks. For equal legal healing utility, observe an owned consumable once. Observe actual self-heal GAS HP/AP/quantity and durable boundaries; natural death/revival may remain unobserved. Takes offered recovery and usable weapon upgrades through public purchase/equipment requests, reserves two gold for services, and selects offered item rewards by visible skill utility; legacy gold choices still choose the maximum. Actual first-victory menu restart when reached, separately followed or preceded by one actual menu restart at the next controllable planning boundary after successful consumable use. The latter compares the saved HP/AP/stock/progress/checkpoint and restored live units before new plans; it remains unobserved if no eligible boundary occurs. Stable boundaries also undergo checkpoint deserialization. A natural defeat ends observation honestly; one run does not establish overall balance, all strategies, online PvP or manual play quality."));
+            Report->SetStringField(TEXT("consumable_ui_status"), ConsumableUIUses > 0 ? TEXT("Actual UI plan/Ready, GAS healing, MP cost, quantity and saved boundary observed.") : TEXT("Unobserved: no successful natural consumable UI release was reached; no health or stock override was applied."));
+            Report->SetStringField(TEXT("scope"), TEXT("Actual normal single-player menu creates four default characters with one direct and three production companions. Public encounter/shop/reward/node/plan/Ready requests only. Planning requires a positive participant slot and the original direct character identity; after its natural death, surviving companions remain production AI while the test only observes under the unchanged timeout. No HP, damage, MP, skill catalog, stock, gold, enemy roster, timing, physics or result overrides. Test-only strategy prioritizes legal critical healing or full-value self-healing before visible queued attack power crosses the danger boundary, then finishing a visible enemy, damage and support. Consumable plans use original world-selection/skill/Ready delegates and services use the actual recovery button; these are UI delegates, not physical mouse clicks. For equal legal healing utility, observe an owned consumable once. Observe actual self-heal GAS HP/MP/quantity and durable boundaries; natural death/revival may remain unobserved. Takes offered recovery and usable weapon upgrades through public purchase/equipment requests, reserves two gold for services, and selects offered item rewards by visible skill utility; legacy gold choices still choose the maximum. Actual first-victory menu restart when reached, separately followed or preceded by one actual menu restart at the next controllable planning boundary after successful consumable use. The latter compares the saved HP/MP/stock/progress/checkpoint and restored live units before new plans; it remains unobserved if no eligible boundary occurs. Stable boundaries also undergo checkpoint deserialization. A natural defeat ends observation honestly; one run does not establish overall balance, all strategies, online PvP or manual play quality."));
             Report->SetArrayField(TEXT("events"), Events);
             Report->SetObjectField(TEXT("first_planning_presentation"), PresentationReport);
             FString JSON;

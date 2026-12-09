@@ -33,8 +33,8 @@ struct PROJECTA_API FProfessionDefinition
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly)
     TObjectPtr<UCharacterAppearanceCatalog> AppearanceCatalog;
-    // Reuse the unit's AP and starting skills with the profession's initial HP and speed.
-    // 직업의 초기 HP·속도와 유닛의 AP 및 시작 스킬 기본값을 사용합니다.
+    // Reuse the unit's SAP and starting skills with the profession's initial HP and stats.
+    // 직업의 초기 HP·능력치와 유닛의 SAP 및 시작 스킬 기본값을 사용합니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly)
     bool bUseUnitClassDefaults = true;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "1", ClampMax = "1000000"))
@@ -45,8 +45,10 @@ struct PROJECTA_API FProfessionDefinition
     float Strength = 0.0f;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "0", ClampMax = "1000000"))
     float Intelligence = 0.0f;
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "1", ClampMax = "100"))
-    int32 ActionPoints = 2;
+    // Always derived from Intelligence x10 when the profession resolves.
+    // 직업을 해석할 때 항상 지능 × 10으로 계산합니다.
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
+    int32 MaxMP = 0;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "0", ClampMax = "100"))
     int32 SubActionPoints = 1;
     UPROPERTY(EditAnywhere, BlueprintReadOnly)

@@ -501,7 +501,7 @@ bool FTargetRunPveDifficultyTransactionTest::RunTest(const FString& Parameters)
             const FRunMonsterDefinition& Base = Target.Groups[0].EnemyRoster[Index];
             const float ExpectedHP = static_cast<float>(FMath::CeilToFloat(static_cast<double>(FirstReferenceHP) * Base.MaxHP / MaximumBaseHP));
             const float ExpectedSpeed = static_cast<float>(static_cast<double>(Base.Speed) * Rule->SpeedScale);
-            TestTrue(TEXT("HP follows the saved reference while speed identity AP SAP movement and skill retain their contracts"), Roster[Index].MaxHP == ExpectedHP && Roster[Index].Speed == ExpectedSpeed && Roster[Index].MonsterId == Base.MonsterId && Roster[Index].UnitClass == Base.UnitClass && Roster[Index].AP == Base.AP && Roster[Index].SAP == Base.SAP && Roster[Index].MoveRange == Base.MoveRange && Roster[Index].Skill == Base.Skill);
+            TestTrue(TEXT("HP follows the saved reference while speed identity MP SAP movement and skill retain their contracts"), Roster[Index].MaxHP == ExpectedHP && Roster[Index].Speed == ExpectedSpeed && Roster[Index].MonsterId == Base.MonsterId && Roster[Index].UnitClass == Base.UnitClass && Roster[Index].MaxMP == Base.MaxMP && Roster[Index].SAP == Base.SAP && Roster[Index].MoveRange == Base.MoveRange && Roster[Index].Skill == Base.Skill);
         }
         int32 MinimumGold = MAX_int32;
         int32 MaximumGold = 0;

@@ -116,7 +116,7 @@ bool ACombatRoundCoordinator::AddDebugUnit(APlayerController* Controller, AUnitB
         OutError = NSLOCTEXT("CombatRoundDebugText", "M_0CE6D957", "추가할 캐릭터의 배치 칸이 잘못되었거나 기존 이동 예약과 겹칩니다.");
         return false;
     }
-    if (!UnitDataRules::IsValidHealth(Unit->GetAttributeSet()->GetMaxHP(), Unit->GetAttributeSet()->GetHP()) || !UnitDataRules::IsValidActionPoints(Unit->GetMaxActionPoint(), Unit->GetMaxSubActionPoint()) || Unit->GetActorLocation().ContainsNaN() || Unit->GetActorRotation().ContainsNaN())
+    if (!UnitDataRules::IsValidHealth(Unit->GetAttributeSet()->GetMaxHP(), Unit->GetAttributeSet()->GetHP()) || !UnitDataRules::IsValidMPAndSAP(Unit->GetMaxMP(), Unit->GetMaxSubActionPoint()) || Unit->GetActorLocation().ContainsNaN() || Unit->GetActorRotation().ContainsNaN())
     {
         OutError = NSLOCTEXT("CombatRoundDebugText", "M_369E7221", "추가할 캐릭터의 체력·행동력 또는 위치 수치가 올바르지 않습니다.");
         return false;
@@ -191,7 +191,7 @@ bool ACombatRoundCoordinator::AddDebugUnit(APlayerController* Controller, AUnitB
     Unit->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
     Unit->GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
     Unit->UnitIndex = NewUnitId;
-    Unit->ResetActionPoint();
+    Unit->RestoreFullMP();
     Unit->ResetSubActionPoint();
     FCombatRoundUnitView Added;
     Added.UnitId = NewUnitId;
@@ -375,7 +375,7 @@ bool ACombatRoundCoordinator::ReviveDebugUnit(APlayerController* Controller, int
             if (IsValid(Unit.Unit) && Unit.Unit->IsUnitAlive()) HighestSpeed = FMath::Max(HighestSpeed, Unit.Speed);
         }
         for (FCombatRoundUnitView& Unit : View.Units) Unit.StartDelay = CombatRoundRules::StartDelay(HighestSpeed, Unit.Speed);
-        ResetDebugUnitPlan(Index, (bFinished ? NSLOCTEXT("CombatRoundDebugText", "M_A1FD9739", "아군 부활 완료 · 생존한 적이 없습니다. 전투 초기화로 새 테스트를 시작하세요.") : NSLOCTEXT("CombatRoundDebugText", "M_6FC89C1A", "아군 부활 완료 · HP·AP·SAP 복구 · 스킬·장비를 유지합니다.")));
+        ResetDebugUnitPlan(Index, (bFinished ? NSLOCTEXT("CombatRoundDebugText", "M_A1FD9739", "아군 부활 완료 · 생존한 적이 없습니다. 전투 초기화로 새 테스트를 시작하세요.") : NSLOCTEXT("CombatRoundDebugText", "M_6FC89C1A", "아군 부활 완료 · HP·MP·SAP 복구 · 스킬·장비를 유지합니다.")));
     }
     CombatManager->RefreshTileProtectedByFront();
     PublishState();

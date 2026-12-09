@@ -160,7 +160,7 @@ bool FOpponentSnapshotSkillResolutionTest::RunTest(const FString& Parameters)
     Member.SkillIds = { Fixture.BasicAttack->SkillId, Fixture.BasicAttack->SkillId };
     TestFalse(TEXT("Duplicate skill asset resolution cannot collapse two slots into one"), Fixture.Catalog->ResolveSkills(Member, Resolved, Error));
     TestTrue(TEXT("Duplicate skill asset rejection preserves the caller's previous loadout"), Resolved == Previous);
-    Fixture.AreaAttack->ActionPointCost = 0;
+    Fixture.AreaAttack->MPCost = 0;
     Member.SkillIds = { Fixture.BasicAttack->SkillId, Fixture.AreaAttack->SkillId };
     TestFalse(TEXT("Invalid trusted skill content still cannot execute"), Fixture.Catalog->ResolveSkills(Member, Resolved, Error));
     TestTrue(TEXT("Invalid trusted content preserves the caller's previous loadout"), Resolved == Previous);
@@ -172,7 +172,7 @@ bool FOpponentSnapshotSkillResolutionTest::RunTest(const FString& Parameters)
     Fixture.AreaAttack->AbilityClass = nullptr;
     Fixture.AreaAttack->RoundDefinition.Kind = ECombatRoundSkillKind::Wait;
     Fixture.AreaAttack->RoundDefinition.Approach = ECombatRoundApproach::None;
-    Fixture.AreaAttack->RoundDefinition.ActionPointCost = 0;
+    Fixture.AreaAttack->RoundDefinition.MPCost = 0;
     Fixture.AreaAttack->RoundDefinition.Power = 0.0f;
     TestTrue(TEXT("Explicit round profile resolves without an executable ability class"), Fixture.Catalog->ResolveSkills(Member, Resolved, Error));
     TestEqual(TEXT("Explicit profile preserves its ordered data asset"), Resolved[1].Get(), Fixture.AreaAttack);
@@ -280,7 +280,7 @@ bool FPartySnapshotConsumableBoundaryTest::RunTest(const FString& Parameters)
     Consumable->bUseRoundDefinition = true;
     Consumable->RoundDefinition.Kind = ECombatRoundSkillKind::Wait;
     Consumable->RoundDefinition.Approach = ECombatRoundApproach::None;
-    Consumable->RoundDefinition.ActionPointCost = 0;
+    Consumable->RoundDefinition.MPCost = 0;
     Consumable->RoundDefinition.Power = 0.f;
     Consumable->RoundDefinition.EffectTags.AddTag(RunRecoveryRules::GetHealingItemTag());
     FCombatRoundSkill ConsumableProfile;

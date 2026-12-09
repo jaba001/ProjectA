@@ -16,8 +16,8 @@ class PROJECTA_API UCombatTargetingLibrary : public UBlueprintFunctionLibrary
     GENERATED_BODY()
 
 public:
-    // Validate supported shapes before selection and AP consumption.
-    // 선택과 AP 소비 전에 지원 범위 타입을 검증합니다.
+    // Validate supported shapes before selection and MP consumption.
+    // 선택과 MP 소비 전에 지원 범위 타입을 검증합니다.
     static bool IsSupportedSkillArea(const USkillDefinitionDataAsset* SkillData);
 
     // Resolve the center and affected units identically for direct and spawned effects.

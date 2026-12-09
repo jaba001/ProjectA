@@ -34,6 +34,7 @@ namespace
 }
 
 float RunRecoveryRules::GetMaxMP(float Intelligence) { return FMath::Max(0.0f, Intelligence) * MPPerIntelligence; }
+int32 RunRecoveryRules::GetMaxMPValue(float Intelligence) { return FMath::Clamp(FMath::RoundToInt(GetMaxMP(Intelligence)), 0, UnitDataRules::MaxMPValue); }
 FGameplayTag RunRecoveryRules::GetHealthPotionTag() { return HealthPotionTag; }
 FGameplayTag RunRecoveryRules::GetManaPotionTag() { return ManaPotionTag; }
 
@@ -107,7 +108,7 @@ bool RunRecoveryRules::ResolveStack(const FRunConsumableStack& Stack, FCombatRou
     if (!Stack.ItemTag.IsValid() || !Stack.ItemTag.MatchesTag(GetConsumableTag()) || Stack.Quantity < 0 || Stack.Quantity > MaximumQuantity || !Stack.Skill.IsValid() || !Stack.Skill.GetAssetPathString().StartsWith(TEXT("/Game/User_JeHoon/"))) return false;
     const USkillDefinitionDataAsset* Definition = Cast<USkillDefinitionDataAsset>(Stack.Skill.TryLoad());
     if (!Definition || !Definition->ResolveRoundSkill(OutSkill, OutError)) return false;
-    return IsConsumable(OutSkill) && OutSkill.EffectTags.HasTagExact(Stack.ItemTag) && OutSkill.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Heal) && !OutSkill.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Damage) && !OutSkill.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Shield) && OutSkill.TargetRule == ESkillTargetRule::AllyUnit && OutSkill.Kind == ECombatRoundSkillKind::Melee && OutSkill.Approach == ECombatRoundApproach::None && !OutSkill.bUseEffectCollision && !OutSkill.bUseWeaponTrace && !OutSkill.bUseMeleeAreaCollision && OutSkill.Chain.MaxTargets == 1 && OutSkill.Power > 0.f && OutSkill.ActionPointCost > 0 && OutSkill.EffectClass == UGE_Heal::StaticClass();
+    return IsConsumable(OutSkill) && OutSkill.EffectTags.HasTagExact(Stack.ItemTag) && OutSkill.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Heal) && !OutSkill.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Damage) && !OutSkill.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Shield) && OutSkill.TargetRule == ESkillTargetRule::AllyUnit && OutSkill.Kind == ECombatRoundSkillKind::Melee && OutSkill.Approach == ECombatRoundApproach::None && !OutSkill.bUseEffectCollision && !OutSkill.bUseWeaponTrace && !OutSkill.bUseMeleeAreaCollision && OutSkill.Chain.MaxTargets == 1 && OutSkill.Power > 0.f && OutSkill.EffectClass == UGE_Heal::StaticClass();
 }
 
 bool RunRecoveryRules::ValidateStacks(const TArray<FRunConsumableStack>& Stacks, FText& OutError)

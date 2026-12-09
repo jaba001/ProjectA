@@ -295,7 +295,7 @@ bool CombatRoundRules::IsValidSkill(const FCombatRoundSkill& Skill)
     if (!FMath::IsFinite(Skill.ProjectileSpeed) || Skill.ProjectileSpeed <= 0.f || Skill.ProjectileSpeed > 100000.f) return false;
     if (!FMath::IsFinite(Skill.ProjectileRadius) || Skill.ProjectileRadius <= 0.f || Skill.ProjectileRadius > 1000.f) return false;
     if (!FMath::IsFinite(Skill.ProjectileLifetime) || Skill.ProjectileLifetime <= 0.f || Skill.ProjectileLifetime > 60.f) return false;
-    if (Skill.ActionPointCost < 0 || Skill.ActionPointCost > 100 || Skill.SubActionPointCost < 0 || Skill.SubActionPointCost > 100) return false;
+    if (Skill.MPCost < 0 || Skill.MPCost > 100 || Skill.SubActionPointCost < 0 || Skill.SubActionPointCost > 100) return false;
     if (Skill.AmmoCost < 0
         || Skill.AmmoCost > MaximumAmmo
         || (Skill.AmmoCost > 0 && Skill.Kind != ECombatRoundSkillKind::Projectile))

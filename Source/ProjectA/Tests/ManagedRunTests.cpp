@@ -128,7 +128,7 @@ namespace
                 Unit.CharacterName = Member.CharacterName;
                 Unit.HP = Profession.MaxHP - 5.0f;
                 Unit.MaxHP = Profession.MaxHP;
-                Unit.AP = 1;
+                Unit.MP = 1;
                 Unit.SubAP = 1;
                 Unit.GridCoord = FIntPoint(Member.SlotIndex, 0);
                 if (!URunParticipationLibrary::ResolveControlMode(Run->GetParticipation(), Run->GetRunIdentity(), Run->GetPartyMembers(), Unit.CharacterId, Unit.PartyControlMode, Error)) return false;
@@ -479,7 +479,7 @@ bool FManagedRoundReadyResumeTest::RunTest(const FString& Parameters)
     {
         FCombatCheckpointUnit& Unit = Checkpoint.Units[Index];
         Unit.RoundUnitId = Index + 1;
-        Unit.AP = Unit.MaxAP;
+        Unit.MP = Unit.MaxMP;
         Unit.SubAP = Unit.MaxSubAP;
         FCombatCheckpointRoundPlan& Plan = Checkpoint.RoundPlans.AddDefaulted_GetRef();
         Plan.UnitId = Unit.RoundUnitId;
@@ -510,7 +510,7 @@ bool FManagedRoundReadyResumeTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("Original participant resumes saved Ready boundary explicitly"), NextHost->ResumeManagedRun(SavedStamp, { Fixture.Account(2) }, Fixture.Error))) return false;
     const FCombatCheckpointData& Restored = NextHost->GetCombatCheckpoint();
     TestTrue(TEXT("New Host identity and snapshot identity agree"), NextHost->GetRunIdentity().HostAccountId == Fixture.Account(2) && ManagedSameIdentity(Restored.Identity, NextHost->GetRunIdentity()));
-    TestTrue(TEXT("Round, draft revision and paid-before boundary persist"), Restored.RoundNumber == 3 && Restored.PlanRevision == 9 && Restored.Units[0].AP == Checkpoint.Units[0].AP);
+    TestTrue(TEXT("Round, draft revision and paid-before boundary persist"), Restored.RoundNumber == 3 && Restored.PlanRevision == 9 && Restored.Units[0].MP == Checkpoint.Units[0].MP);
     TestTrue(TEXT("Absent original owner remains fixed while control becomes permanent AI"), Restored.Units[0].OwnerAccountId == Fixture.Account(1) && Restored.Units[0].CharacterId == Checkpoint.Units[0].CharacterId && Restored.Units[0].PartyControlMode == EPartyControlMode::ServerAI);
     TStrongObjectPtr<URunSaveGame> Published = Fixture.LoadPayload();
     TestTrue(TEXT("AI readiness is durable before restore exposes it"), Published.IsValid() && Published->CombatCheckpoint.RoundPlans[0].bReady && Restored.RoundPlans[0].bReady);

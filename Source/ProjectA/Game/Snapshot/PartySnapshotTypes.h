@@ -29,8 +29,15 @@ struct PROJECTA_API FPartySnapshotStats
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")
     float Intelligence = 0.0f;
 
+    // Zero means the snapshot predates MP; spawning then derives a full Intelligence x10 pool.
+    // 0은 MP 도입 이전 스냅샷이며 생성 시 지능 × 10의 가득 찬 MP를 사용합니다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")
-    int32 MaxActionPoints = 2;
+    int32 MaxMP = 0;
+
+    // MP at publication time; the opponent starts the battle with this value.
+    // 게시 시점의 MP이며 상대는 이 값으로 전투를 시작합니다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")
+    int32 CurrentMP = 0;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")
     int32 MaxSubActionPoints = 1;

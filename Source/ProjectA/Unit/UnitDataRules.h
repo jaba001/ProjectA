@@ -9,14 +9,20 @@ class USkillDefinitionDataAsset;
 namespace UnitDataRules
 {
     inline constexpr float MaxStatValue = 1000000.0f;
-    inline constexpr int32 MaxActionPoints = 100;
+    inline constexpr int32 MaxMPValue = 10000;
+    inline constexpr int32 MaxSubActionPoints = 100;
+    inline constexpr int32 MaxSkillMPCost = 100;
     inline constexpr int32 MaxMoveRange = 32;
 
     PROJECTA_API bool IsValidMaxHP(float MaxHP);
     PROJECTA_API bool IsValidHealth(float MaxHP, float CurrentHP);
     PROJECTA_API bool IsValidAttribute(float Value);
     PROJECTA_API bool IsValidSpeed(float Speed);
-    PROJECTA_API bool IsValidActionPoints(int32 AP, int32 SubAP);
+    // MP persists between battles; SAP still refills every round for tactical movement.
+    // MP는 전투 사이에 이월되며 SAP는 전술 이동을 위해 라운드마다 다시 채워집니다.
+    PROJECTA_API bool IsValidMP(int32 MaxMP, int32 CurrentMP);
+    PROJECTA_API bool IsValidMPAndSAP(int32 MaxMP, int32 SubAP);
+    PROJECTA_API bool IsValidMPCost(int32 Cost);
     PROJECTA_API bool IsValidMoveRange(int32 MoveRange);
     PROJECTA_API bool IsValidSkillCount(int32 Count, bool bRequireSkill);
     PROJECTA_API bool ValidateSkills(const TArray<TObjectPtr<USkillDefinitionDataAsset>>& Skills, bool bRequireSkill, FText& OutError);
