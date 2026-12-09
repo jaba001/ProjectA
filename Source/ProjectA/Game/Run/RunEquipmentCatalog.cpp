@@ -74,6 +74,11 @@ URunEquipmentCatalog::URunEquipmentCatalog()
     Profiles.Add(MoveTemp(Bow));
 
     FRunEquipmentProfile OneHandedSword = MakeWeaponProfile(TEXT("OneHandedSword"), TEXT("Item.Weapon.Sword"));
+    OneHandedSword.ItemAssets.Add(FSoftObjectPath(TEXT("/Game/Weapon_Pack/Mesh/Weapons/Weapons_Kit/SM_Sword.SM_Sword")));
+    OneHandedSword.ItemAssets.Add(FSoftObjectPath(TEXT("/Game/InfinityBladeWeapons/Weapons/Blade/Swords/Blade_SwordA/SK_Blade_SwordA.SK_Blade_SwordA")));
+    OneHandedSword.ItemAssets.Add(FSoftObjectPath(TEXT("/Game/InfinityBladeWeapons/Weapons/Blade/Swords/Blade_DragonSword/SK_Blade_DragonSword.SK_Blade_DragonSword")));
+    // Keep the retired low-poly swords so saved Runs can still equip them.
+    // 저장된 Run이 계속 장착할 수 있도록 퇴역한 로우폴리 검 경로를 유지합니다.
     OneHandedSword.ItemAssets.Add(FSoftObjectPath(TEXT("/Game/PurePoly/FreeLowPolyFantasyRPGWeapons/Meshes/SM_PP_Theme_11_Sword_One-Handed_003.SM_PP_Theme_11_Sword_One-Handed_003")));
     Profiles.Add(MoveTemp(OneHandedSword));
 

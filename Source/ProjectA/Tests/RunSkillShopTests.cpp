@@ -634,7 +634,7 @@ bool FRunItemShopEquipmentSupportTest::RunTest(const FString& Parameters)
 {
     TArray<FRunItemDefinition> Catalog;
     FText Error;
-    if (!TestTrue(TEXT("The authored catalog loads all 50 supported equipment definitions"), RunItemShopCatalog::Load(Catalog, Error) && Catalog.Num() == 50)) return false;
+    if (!TestTrue(TEXT("The authored catalog loads all 14 supported equipment definitions"), RunItemShopCatalog::Load(Catalog, Error) && Catalog.Num() == 14)) return false;
     for (const FRunItemDefinition& Item : Catalog)
     {
         const FRunEquipmentProfile* Profile = URunEquipmentCatalog::Get().ResolveProfile(Item);
@@ -693,7 +693,7 @@ bool FRunItemShopPersistenceTest::RunTest(const FString& Parameters)
     const FRunPartyMember Buyer = Fixture.Member(3);
     const FRunItemShopState Initial = Fixture.Run->GetItemShopState();
     if (!TestEqual(TEXT("The item shop displays exactly five offers"), Initial.Offers.Num(), 5)) return false;
-    TestEqual(TEXT("The complete supported equipment catalog is available"), Initial.Catalog.Num(), 50);
+    TestEqual(TEXT("The complete supported equipment catalog is available"), Initial.Catalog.Num(), 14);
     TestTrue(TEXT("New runs load authored gameplay names"), Initial.Catalog.ContainsByPredicate([](const FRunItemDefinition& Item) { return Item.DisplayName.ToString() != Item.Asset.GetAssetName(); }));
     TSet<FSoftObjectPath> Assets;
     for (const FRunItemShopOffer& Offer : Initial.Offers)

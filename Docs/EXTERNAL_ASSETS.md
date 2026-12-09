@@ -60,6 +60,7 @@ Paragon 애니메이션은 따로 받을 필요가 없습니다. 스크립트가
 - `Primitive_Characters_Pack/Demoscene_UE5/Mesh/SKM_Manny_Skeleton`
 - `Skeleton_Guard/Demoscene_UE4/Mesh/UE4_Mannequin_Skeleton`
 - `ROG_Modular_Armor/Characters/UE5_Mannequins/Manny/Body_parts/SK_Manny_{Arms,Head,Legs}`
+- `ROG_Modular_Armor/Characters/UE5_Mannequins/{Manny/SK_Manny,Quinn/SK_Quinn,Common/SK_Mannequin}`: 플레이어 몸체의 물리 에셋·애니메이션 호환 설정
 - `stylized_dark_witch_fbx__extracted/Stylized_Dark_Witch{,_Skeleton,_PhysicsAsset}`
 - `MageStaff_FreeWeapons/` 중 사용 파일 5개
 

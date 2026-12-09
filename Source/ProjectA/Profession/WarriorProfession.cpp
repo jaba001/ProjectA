@@ -11,6 +11,6 @@ UWarriorProfession::UWarriorProfession()
     Strength = 10.0f;
     Speed = 5.0f;
     Intelligence = 1.0f;
-    StartingEquipment.Add({ FSoftObjectPath(TEXT("/Game/PurePoly/FreeLowPolyFantasyRPGWeapons/Meshes/SM_PP_Theme_11_Sword_One-Handed_003.SM_PP_Theme_11_Sword_One-Handed_003")), URunEquipmentCatalog::GetWeaponSlot(0) });
+    StartingEquipment.Add({ FSoftObjectPath(TEXT("/Game/Weapon_Pack/Mesh/Weapons/Weapons_Kit/SM_Sword.SM_Sword")), URunEquipmentCatalog::GetWeaponSlot(0) });
     StartingEquipment.Add({ FSoftObjectPath(TEXT("/Game/Weapon_Pack/Mesh/Weapons/Weapons_Kit/SM_Shield.SM_Shield")), URunEquipmentCatalog::GetWeaponSlot(1) });
 }

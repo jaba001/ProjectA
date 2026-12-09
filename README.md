@@ -80,7 +80,7 @@ C++ 파일을 추가·삭제하거나 이름을 바꾼 뒤에는 프로젝트 �
 
 | CSV | 내용 |
 |---|---|
-| [WEAPON_ASSETS](DataCatalogs/WEAPON_ASSETS.csv)* | 장착 지원 무기·방패·화살통 50개의 종류·경로·가격·이름·고정 등급 |
+| [WEAPON_ASSETS](DataCatalogs/WEAPON_ASSETS.csv)* | 장착 지원 무기·방패·화살통 14개의 종류·경로·가격·이름·고정 등급 |
 | [ITEM_RARITY_PROBABILITIES](DataCatalogs/ITEM_RARITY_PROBABILITIES.csv)* | 5등급 기본 등장 확률 50·30·15·4·1% |
 | [SKILL_BALANCE](DataCatalogs/SKILL_BALANCE.csv)* | 무기 후보 스킬 62종의 등급·가중치·위력·AP/SAP·선딜 |
 | [SKILL_RARITY_PROBABILITIES](DataCatalogs/SKILL_RARITY_PROBABILITIES.csv)* | 장비 5등급×스킬 5등급 가중치 |

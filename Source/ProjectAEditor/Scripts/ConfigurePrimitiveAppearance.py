@@ -11,6 +11,32 @@ from ConfigureWarriorContent import ASSETS, HELPER
 from ConfigureWitchAssassin import components
 
 BODIES = [("Male", "남자", "/Game/Primitive_Characters_Pack/Mesh/Primitive_01/Mesh_UE5/Separate/SKM_Primitive_Charater_01_Body"), ("Female", "여자", "/Game/Primitive_Characters_Pack/Mesh/Primitive_02/Mesh_UE5/Separate/SKM_Primitive_02_Body")]
+# ROG garments are authored on these bodies, so -RogBodies replaces the Primitive bodies with the same Male/Female ids.
+# ROG 의상은 이 몸체에 맞춰 제작되었으므로 -RogBodies는 같은 Male/Female ID로 Primitive 몸체를 교체합니다.
+ROG_BODIES = [("Male", "남자", "/Game/ROG_Modular_Armor/Characters/UE5_Mannequins/Manny/SK_Manny"), ("Female", "여자", "/Game/ROG_Modular_Armor/Characters/UE5_Mannequins/Quinn/SK_Quinn")]
+
+
+ROG_PHYSICS = "/Game/ROG_Modular_Armor/Characters/UE5_Mannequins/Common/PA_Mannequin"
+PRIMITIVE_SKELETON ="/Game/Primitive_Characters_Pack/Demoscene_UE5/Mesh/SKM_Manny_Skeleton.SKM_Manny_Skeleton"
+
+
+def configure_animation_skeleton(mesh, source_skeleton):
+    skeleton = mesh.get_editor_property("skeleton")
+    if skeleton.get_path_name() == PRIMITIVE_SKELETON:
+        return unreal.CharacterAppearanceAssetLibrary.configure_body_animation_skeleton(mesh, source_skeleton)
+    # The editor library accepts only the Primitive skeleton; other bodies register the same compatibility through reflected properties.
+    # 에디터 라이브러리는 Primitive 뼈대만 받으므로 다른 몸체는 리플렉션 속성으로 같은 호환 설정을 등록합니다.
+    # ROG bodies ship without a physics asset; the pack's mannequin asset supplies the death ragdoll bodies.
+    # ROG 몸체에는 물리 에셋이 없으므로 같은 팩의 마네킹 물리 에셋으로 사망 래그돌을 구성합니다.
+    if not mesh.get_editor_property("physics_asset"):
+        mesh.set_editor_property("physics_asset", load(ROG_PHYSICS))
+        require(ASSETS.save_loaded_asset(mesh, only_if_is_dirty=True), "Could not save the body physics asset: " + mesh.get_path_name())
+    compatible = list(skeleton.get_editor_property("compatible_skeletons"))
+    if source_skeleton not in compatible:
+        skeleton.set_editor_property("compatible_skeletons", compatible + [source_skeleton])
+    if not skeleton.get_editor_property("use_retarget_modes_from_compatible_skeleton"):
+        skeleton.set_editor_property("use_retarget_modes_from_compatible_skeleton", True)
+    return source_skeleton in list(skeleton.get_editor_property("compatible_skeletons"))
 
 
 def mesh_transform(component):
@@ -87,7 +113,7 @@ def configure():
     variants = []
     for body_id, title, path in BODIES:
         mesh = load(path)
-        require(unreal.CharacterAppearanceAssetLibrary.configure_body_animation_skeleton(mesh, source_skeleton), "Could not configure compatible body animations: " + path)
+        require(configure_animation_skeleton(mesh, source_skeleton),"Could not configure compatible body animations: " + path)
         require(HELPER.validate_character_physics(mesh), "Invalid original body physics: " + path)
         skeleton = mesh.get_editor_property("skeleton")
         # Register Unreal's animation compatibility without copying meshes, skeletons, or animation assets.
@@ -138,6 +164,8 @@ def configure():
 
 
 if __name__ == "__main__":
+    if "-RogBodies" in unreal.SystemLibrary.get_command_line():
+        BODIES[:] = ROG_BODIES
     if "-PrimitiveMageDefaultsOnly" in unreal.SystemLibrary.get_command_line():
         configure_mage_defaults()
     elif "-PrimitivePreviewFacingOnly" in unreal.SystemLibrary.get_command_line():

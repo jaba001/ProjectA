@@ -18,7 +18,7 @@ bool FEquipmentBodyVisualReviewTest::RunTest(const FString& Parameters)
     const UWorld::InitializationValues Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true).CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false);
     TStrongObjectPtr<UWorld> World(UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values));
     if (!TestNotNull(TEXT("A disposable world supports actual component attachment"), World.Get())) return false;
-    USkeletalMesh* Body = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Primitive_Characters_Pack/Mesh/Primitive_02/Mesh_UE5/Separate/SKM_Primitive_02_Body.SKM_Primitive_02_Body"));
+    USkeletalMesh* Body = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/ROG_Modular_Armor/Characters/UE5_Mannequins/Quinn/SK_Quinn.SK_Quinn"));
     AUnitBase* Unit = World->SpawnActor<AUnitBase>();
     if (!TestTrue(TEXT("The existing female body and native unit are available"), Body && Unit && Unit->CharacterEquipment))
     {
@@ -31,10 +31,19 @@ bool FEquipmentBodyVisualReviewTest::RunTest(const FString& Parameters)
     int32 TestedRobes = 0;
     for (const FRunEquipmentBodyMesh& Variant : Catalog.BodyMeshes)
     {
-        if (Variant.BodyMaterials.IsEmpty()) continue;
-        ++TestedRobes;
         TestTrue(TEXT("Body-specific garment selection retains the item's stable source identity"), Catalog.ResolveBodyMesh(Variant.ItemAsset, Variant.BodyId) == Variant.MeshAsset);
         TestEqual(TEXT("Other body identifiers retain the original item mesh"), Catalog.ResolveBodyMesh(Variant.ItemAsset, TEXT("UnmappedBody")), Variant.ItemAsset);
+        // ROG garments fit the ROG bodies, so a mapping without a skin mask must leave the body materials untouched.
+        // ROG 의상은 ROG 몸체에 맞으므로 신체 가림 재질이 없는 대응은 몸체 재질을 바꾸지 않아야 합니다.
+        if (Variant.BodyMaterials.IsEmpty())
+        {
+            FRunEquipmentVisual Plain;
+            Plain.Asset = Variant.MeshAsset;
+            Plain.bFollowBodyPose = true;
+            TestTrue(TEXT("A Quinn garment without a skin mask keeps the original body material"), Unit->CharacterEquipment->SetEquipment(true, {Plain}) && Unit->GetMesh()->GetMaterial(0) == Original && Unit->CharacterEquipment->SetEquipment(true, {}));
+            continue;
+        }
+        ++TestedRobes;
         FRunEquipmentVisual Visual;
         Visual.Asset = Variant.MeshAsset;
         Visual.bFollowBodyPose = true;
@@ -50,7 +59,7 @@ bool FEquipmentBodyVisualReviewTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("Rejected equipment retains the previously applied skin material"), Unit->GetMesh()->GetMaterial(0), Mask);
         TestTrue(TEXT("Unequipping restores the original skin material"), Unit->CharacterEquipment->SetEquipment(true, {}) && Unit->GetMesh()->GetMaterial(0) == Original);
     }
-    TestEqual(TEXT("Both current robe mappings exercise material restoration"), TestedRobes, 2);
+    TestEqual(TEXT("ROG body mappings need no Primitive skin mask"), TestedRobes, 0);
     World->DestroyWorld(false);
     return true;
 }

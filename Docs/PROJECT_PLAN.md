@@ -165,7 +165,7 @@ flowchart LR
 - `FRunItemShopState.SelectionVersion=1`의 `ActiveEncounterId/ActiveItemQuery/ActiveStockPolicyVersion`에 방문한 상점을 저장한다.
 - 선택 가능한 상점에 적격 상품이 0개이면 Run 설정에서 거절한다. [분류와 가중치](GAME_STATUS.md#4-상점과-인카운터)
 
-**아이템 카탈로그** ([WEAPON_ASSETS.csv](../DataCatalogs/WEAPON_ASSETS.csv), 50행)
+**아이템 카탈로그** ([WEAPON_ASSETS.csv](../DataCatalogs/WEAPON_ASSETS.csv), 14행)
 
 - 8열: `무기 종류,위치,에셋 이름,가격(G),게임 내 이름,등급,분류 근거,무기 피해량`. 가격은 모두 1G, 피해량은 공격 무기·방패 10, 화살통 0.
 - `RunItemShopCatalog::Load`는 모든 행의 `URunEquipmentCatalog::ResolveProfile` 성공을 요구한다. 잘못된 입력은 카탈로그 전체를 거절하고 기존 출력을 보존한다.
@@ -679,7 +679,7 @@ Fab 6팩을 원본 루트에 설치했다(Git 제외, 다른 PC에도 설치 필
 ## 6 Gameplay 에셋과 배치
 
 - 외부 에셋은 원본 경로에서 직접 참조한다. 프로젝트 에셋과 필수 파생 결과는 `Content/User_JeHoon/`(`/Game/User_JeHoon/`)에 둔다. 규칙은 [AGENTS](../AGENTS.md#엔진-콘텐츠-위치)를 따른다.
-- 기본 몸체: 남 `/Game/Primitive_Characters_Pack/Mesh/Primitive_01/Mesh_UE5/Separate/SKM_Primitive_Charater_01_Body`, 여 `/Game/Primitive_Characters_Pack/Mesh/Primitive_02/Mesh_UE5/Separate/SKM_Primitive_02_Body`.
+- 기본 몸체(2026-12-09): 남 `/Game/ROG_Modular_Armor/Characters/UE5_Mannequins/Manny/SK_Manny`, 여 `.../Quinn/SK_Quinn`. 물리 에셋은 같은 팩 `Common/PA_Mannequin`. `ConfigurePrimitiveAppearance.py -RogBodies`로 굽는다.
 - ROG 8부위·103개 항목, GKnight·Assassin·Stylized Dark Witch 원본, `/Game/MageStaff_FreeWeapons`는 향후 아이템용으로 보존한다. `/Game/Cursor` 4개와 TopDown 원본도 기존 위치를 유지한다.
 - 클래스는 문자열 경로 Load 대신 DataAsset·Blueprint 기본값 참조로 연결한다.
 - Paragon FBX 원본은 `Content/ParagonAnimationsRetargetedToManny`에 보존한다(32개 폴더·5,385개 파일). `ImportParagonAnimations.py`는 기본으로 Kwang 2개만 다루며 `-ParagonImportAll`·`-ParagonAnimationPaths`로 범위를 넓힌다.
@@ -696,9 +696,9 @@ Fab 6팩을 원본 루트에 설치했다(Git 제외, 다른 PC에도 설치 필
 | `Blueprint/DataAsset/Encounters/DA_DefaultEncounter` | `UEncounterDefinitionDataAsset`, 기본 편성 4개·소프트 카탈로그 13개 |
 | `Blueprint/DataAsset/Skills/BPDA_DefaulatAttack` | 비무장 공격. 기존 경로·ID 유지 |
 | `Blueprint/DataAsset/Skills/BPDA_Strike` | 타격. 논리 ID `SwordAttack`, 칼날 궤적, AP 1, 활성 0.23~0.43초 |
-| `Blueprint/Unit/BP_WarriorUnit`, `BP_PlayerUnit`, `BP_MageUnit`, `BP_RogueUnit` | 네 직업 Unit. Primitive 남·여 몸체 |
+| `Blueprint/Unit/BP_WarriorUnit`, `BP_PlayerUnit`, `BP_MageUnit`, `BP_RogueUnit` | 네 직업 Unit. ROG Manny·Quinn 몸체 |
 | `Blueprint/Unit/BP_*SnapshotOpponent` | 저장된 `BodyId`의 몸체 사용 |
-| `ROG_Modular_Armor/DA_MannyAppearance` | 외형 카탈로그. `BodyVariants`에 Primitive 몸체 참조 |
+| `ROG_Modular_Armor/DA_MannyAppearance` | 외형 카탈로그. `BodyVariants`에 ROG Manny·Quinn 몸체 참조 |
 | `Characters/Mannequins/Anims/Unarmed` | ABP·BS·Walk/Jog/Jump/Attack 리타깃 결과 |
 | `Blueprint/Unit/Animation/Montage` | 프로젝트 몽타주 |
 | `ParagonAnimationsRetargetedToManny/{Kwang,Greystone,Sparrow,Gideon,Muriel}Manny` | 검 9개·근접 8개·활 4개·마법 8개 |
