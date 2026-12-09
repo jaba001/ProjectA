@@ -171,12 +171,12 @@ $spec = 'Source/ProjectAEditor/UiScaffoldSpecs/MainMenuScreenWidget.json'
 `UGameplayRootWidget`의 CombatLayer는 native `UCombatRoundPlanningWidget`을 쓴다. `UCombatHUDWidget`은 참조용 외형이다.
 
 - 조작: **대상(또는 타일) 클릭 → 장착 스킬 버튼 → 준비 완료**. 스킬 버튼이 계획 적용 요청이다.
-- 스킬 버튼은 AP/SAP 비용을 표시한다. `CanPlanCommand`가 거절하면 비활성화하고 사유를 보여준다.
+- 스킬 버튼은 MP 비용(SAP가 있으면 `MP n · SAP n`)을 표시한다. `CanPlanCommand`가 거절하면 비활성화하고 사유를 보여준다.
 - 스킬 없이 준비하면 비용 없는 턴 넘기기다. `스킬 선택 취소`는 이동 예약을 유지한다.
 - 이동: **이동 예약 · SAP 1** → 강조된 아군 빈칸 클릭. `이동 예약 변경`·`이동 예약 취소`·`목적지 선택 닫기`.
 - 준비·준비 취소 버튼은 패널 하단에 고정한다. 준비 완료는 저장 성공 뒤 표시한다.
-- 파티 카드는 이름·조작 주체·HP/AP/SAP·계획·준비 상태를 표시하고 현재 조작 유닛을 금색 테두리로 구분한다. 초상화·확정 턴 순서는 넣지 않는다.
-- **회복 소모품 · AP 1** 버튼은 기존 저장(회복 스키마 1)에서만 스킬 목록과 분리해 보유 수량과 함께 표시한다.
+- 파티 카드는 이름·조작 주체·HP/MP/SAP·계획·준비 상태를 표시하고 현재 조작 유닛을 금색 테두리로 구분한다. 초상화·확정 턴 순서는 넣지 않는다.
+- **회복 소모품** 버튼은 기존 저장(회복 스키마 1)에서만 스킬 목록과 분리해 보유 수량과 함께 표시한다.
 - 화면·빈 루트는 `SelfHitTestInvisible`, 조작 패널은 hit-test를 유지한다. 패널 뒤 유닛·타일은 선택되지 않는다.
 - `ACombatRoundPlayerController`는 최신 수정 번호 도착 전의 중복 요청과 이전 라운드 요청을 막는다.
 - 저장 실패 시 Host의 **저장 다시 시도** 안내를 갱신한다.
@@ -259,7 +259,7 @@ MainMenu의 Options는 native `UOptionsWidget`이다. 화면은 `UGameUserSettin
 **표시 데이터**
 
 - 등급 색·이름은 `RunItemPresentation`으로 저장된 값을 표시한다. 클라이언트에는 `FGameplayViewState.ItemRarities`로 전달한다.
-- `SkillBalanceVersion=1` 사본은 `GrantedSkillBalances`에서 스킬 등급·위력·AP/SAP를 읽는다. UI가 CSV를 다시 읽거나 추첨하지 않는다.
+- `SkillBalanceVersion=1` 사본은 `GrantedSkillBalances`에서 스킬 등급·위력·MP/SAP를 읽는다. UI가 CSV를 다시 읽거나 추첨하지 않는다.
 - 스킬 탭·선택 상세·툴팁은 같은 `SkillDetails`를 쓴다.
 
 ### 8-3 개인 골드 상시 표시
@@ -364,7 +364,7 @@ C++ 빌드와 Config 변경 후 UE를 재시작한다. 기존 WBP·맵은 그대
 
 - `FCharacterPartyDraft`가 4슬롯의 생성·삭제·직접 조작 선택을 관리한다.
 - 라운드 UI는 `FCombatPlanningRefreshState`로 변화를 관찰하고 같은 상태에서는 갱신을 생략한다.
-- 직업 순서: `Warrior` → `Mage` → `Archer` → `Rogue`. ClassInfo는 직업 정의의 시작 수치([GAME_STATUS 5절](GAME_STATUS.md#5-직업과-능력치))와 AP/SubAP·시작 스킬을 표시한다.
+- 직업 순서: `Warrior` → `Mage` → `Archer` → `Rogue`. ClassInfo는 직업 정의의 시작 수치([GAME_STATUS 5절](GAME_STATUS.md#5-직업과-능력치))와 최대 MP/SubAP·시작 스킬을 표시한다.
 - 지원하지 않는 이전 직업의 Continue는 ID와 오류를 표시하고 자동 변환하지 않는다.
 
 ## 12 시작 모드 선택과 항복 확인

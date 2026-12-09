@@ -22,7 +22,7 @@
 2. 게임 시작 → 싱글플레이 → CharacterCreation에서 1~4명 생성, 직접 조작할 1명 선택. 멀티플레이는 같은 PC·LAN 개발용 방으로 연결한다.
 3. Start Game → `/Game/User_JeHoon/LEVEL/Core/Gameplay` → 인카운터 3회 선택 → Run Map의 Combat 노드.
 4. 전투: 대상(또는 타일) 클릭 → 장착 스킬 버튼 → 준비 완료. 이동은 이동 예약 → 아군 빈칸 클릭(SAP 1). 나머지 동료는 서버 AI가 계획한다.
-5. 전원 준비 후 SAP 이동 → AP 행동 순으로 해결하고 잔여 투사체까지 정리되면 다음 라운드로 간다. 해결 중 입력은 받지 않는다.
+5. 전원 준비 후 SAP 이동 → 스킬 행동 순으로 해결하고 잔여 투사체까지 정리되면 다음 라운드로 간다. 해결 중 입력은 받지 않는다.
 6. 새 싱글 Run은 PvE와 로컬 Snapshot을 번갈아 20전투, 전투마다 인카운터 3회로 총 80단계다. 규칙은 [5-1절](#5-1-목표-run과-회복-시험-데이터).
 7. 패배(양 팀 전멸 포함)는 Defeat 화면 후 Run 종료이며 보상이 없다.
 
@@ -84,7 +84,7 @@ flowchart LR
 | `ACombatArena` | Grid·슬롯 좌표·카메라·타일 활성화 |
 | `ACombatManager` / `ACombatRoundCoordinator` | 라운드 계획·시간표·실행·잔여 공격 정리·결과 확정 |
 | `UCombatActionAuthority` | Run 식별·소유권·연결·lease·Human/AI 검증 |
-| `AUnitBase` / GAS / Grid | 서버 HP/AP·사망·위치/복귀 칸·복제 표현 |
+| `AUnitBase` / GAS / Grid | 서버 HP/MP·사망·위치/복귀 칸·복제 표현 |
 | `CombatAIPlanning` | 장착 순서·태그 조건으로 일반 스킬 선택, `Skill.AI.Fallback`은 대체 행동 |
 | `ACombatRoundPlayerController` / `UCombatRoundPlanningWidget` | 계획·준비 RPC와 CommonUI 계획 화면 |
 | `UEncounterResultWidget` | PvE 아이템 3택1·공통 골드, Snapshot 무보상 결과, 패배 안내 |
@@ -120,7 +120,7 @@ flowchart LR
 - `RunSkillBalance::Load`: [SKILL_BALANCE.csv](../DataCatalogs/SKILL_BALANCE.csv) 62행·11열, [SKILL_RARITY_PROBABILITIES.csv](../DataCatalogs/SKILL_RARITY_PROBABILITIES.csv) 25행·6열. `SchemaVersion=1`·`BalanceVersion=1`로 저장한다. ID·경로·태그·행 중복·장비별 합계 100을 검사하고 오류면 생성에 실패한다. 버전 0은 원본 수치를 쓴다.
 - `FRunItemDefinition`: `CatalogRarityTag`, GUID `ItemInstanceId`, `GenerationVersion`, `RarityTag`, `GrantedSkills`, `SkillBalanceVersion/GrantedSkillBalances`, `WeaponDamage`(누락 시 10).
 - 사본 생성 결과와 당시 `WeaponSkillRules`를 Run에 저장한다. 구매는 같은 사본을 인계하고 재장착·Continue로 재추첨하지 않는다. 동일 Skill ID는 한 번만 추가한다.
-- `RunWeaponSkillRules::ResolveSkill`은 원본 실행 정의에 저장된 위력·AP/SAP·선딜만 적용한다. 양 팀의 같은 SkillId는 같은 수치다. 기본 공격·몬스터·소모품은 조정하지 않는다.
+- `RunWeaponSkillRules::ResolveSkill`은 원본 실행 정의에 저장된 위력·MP/SAP·선딜만 적용한다. 양 팀의 같은 SkillId는 같은 수치다. 기본 공격·몬스터·소모품은 조정하지 않는다.
 - `UEquipmentCombatRules.BasicWeaponAttacks`: 기본 타격은 장착 공격 무기의 평균 피해를 쓰고 방패를 제외한다.
 - `UEquipmentCombatRules.IntrinsicSkills`: 아이템 태그 Query로 단검에 `Skills/Weapons/DA_DoubleStrike`를 부여한다. 각 슬롯의 `RequiredEquipment`를 모두 만족해야 실행한다. `MeleeStrikes`의 왼손·오른손 타격은 0.184초·0.584초, 몽타주는 2.1초를 1.25배속(1.68초)으로 재생하며 비용은 한 번만 차감한다. `ConditionalSkillVersion=0/1` 저장은 다음 명시 장비 변경에서 버전 2로 갱신한다.
 - 프로젝트 전용 DA: `Skills/Weapons/DA_MeleeAttack`·`DA_CrossbowAttack`·`DA_DoubleStrike`·`DA_ShieldCharge`, `Weapons/DA_WeaponSkillRules`. 작성 도구는 `CreateWeaponSkills.py`·`CreateDoubleStrike.py`다.
@@ -220,7 +220,7 @@ flowchart LR
 - 전투 Actor는 `CombatClass` → `PlayerUnitClasses` → `FallbackPlayerUnitClass` 순으로 해석한다. `BP_WarriorUnit`·`BP_MageUnit`·`BP_RogueUnit`·`BP_PlayerUnit`(궁수).
 - 외형: `FCharacterAppearanceSelection.BodyId` → `UCharacterAppearanceCatalog.BodyVariants` → `UCharacterAppearanceComponent`. `BodyId` 누락 시 남자 기본값. ROG 의상 UI·착용은 중지했고 `ItemIds`·103개 항목은 보존한다.
 - 시작값은 `UProfessionBase` 하위 클래스의 HP·`Speed`·`Strength`·`Intelligence`다([GAME_STATUS 5절](GAME_STATUS.md#5-직업과-능력치)). 이후 전투는 저장한 HP를 쓰고 HP 0인 멤버는 스폰하지 않는다.
-- 전투 속도는 GAS `Speed`. 일반 `AEnemyUnit` 기본값은 HP 150·AP 2·속도 5이며 새 Run의 몬스터·Snapshot은 스폰 후 저장된 수치를 적용한다.
+- 전투 속도는 GAS `Speed`. 일반 `AEnemyUnit` 기본값은 HP 150·MP 0·속도 5이며 새 Run의 몬스터·Snapshot은 스폰 후 저장된 수치를 적용한다.
 - `UAS_Unit`의 `Strength`·`Intelligence`는 `ConfigureProfession`으로 설정하고 `FPartySnapshotStats`·`FCombatCheckpointUnit`에 저장한다. 서버 `ApplyHit`가 `AUnitBase::GetAttackStatBonus`로 Melee면 힘, Magic이면 지능을 대상마다 더한다. Run 저장에는 두지 않는다.
 - 공격 분류 태그는 `RoundDefinition.EffectTags`에 둔다. `Scripts/TagSkillAttackCategories.py`(`USkillAttackTagLibrary`)가 Melee·Magic을 추가하며 이후 분류는 에디터에서 고친다.
 - `UPartyDefinitionDataAsset::IsDataValid`는 `ResolveProfession` 검사를 공유한다. Content Browser의 **Validate Assets**로 사전 확인한다.
@@ -229,7 +229,7 @@ flowchart LR
 
 - 시작 순서: `CanStartNode → BeginEncounter → PrepareArena → SpawnParty/Enemies → ConfigureCombatParticipants → MarkCombatStarted → StartCombat`. 실패하면 부분 스폰을 정리하고 오류를 표시한다.
 - 준비 취소 저장이 실패하면 `URunStateSubsystem::AbortEncounter`가 단계·노드를 복구하고 Host의 **저장 다시 시도**로 반복한다.
-- `ACombatRoundCoordinator`가 Planning 진입 시 `GetCombatSpeed()`로 속도·시작 지연을 고정하고 AP/SubAP를 초기화한다.
+- `ACombatRoundCoordinator`가 Planning 진입 시 `GetCombatSpeed()`로 속도·시작 지연을 고정하고 SubAP를 초기화한다. MP는 라운드마다 채우지 않고 실행 때 `ConsumeMP`로 차감하며, 부족하면 `CombatPlanValidator`가 계획을 거절한다.
 - 서버는 명령의 소유권·전투 ID·라운드·수정 번호·스킬·자원·대상·최종 배치를 검증한다.
 - 비용은 준비 저장 성공 뒤 Ready Phase 종료 시 한 번 차감하고 환불하지 않는다. 예약·변경·취소·저장 실패는 차감하지 않는다.
 - 계획을 수정한 소유자의 준비만 해제한다. `SkillId == NAME_None`은 내부 대기다.
@@ -299,7 +299,7 @@ flowchart LR
 - 스킬 필터: 속성 8탭(전체·물리·화염·냉기·번개·카오스·복합·미분류) × 방식 7탭(전체·투사체·범위형·체인·근접공격·지원형·미분류) × 이름 검색. `Skill.Shape.Chain`은 체인으로 분류한다.
 - 스킬 추가·제거는 Coordinator에서 소유·생존·Planning·정지 상태를 확인하고 해당 유닛의 계획·준비를 해제한다.
 - 타이밍 탭: `WindupSeconds`·`EffectHitDelaySeconds`·`EffectDuration`·`ProjectileSpeed`·`WeaponTraceDuration`을 임시 재정의한다. 같은 `SkillId`의 모든 유닛에 적용하며 원본 DA·저장은 바꾸지 않는다.
-- 디버그 부활: Planning 또는 정리된 Finished에서 사망한 소유 아군을 같은 액터로 복구한다(HP·AP·SAP 최대, 보호막 0).
+- 디버그 부활: Planning 또는 정리된 Finished에서 사망한 소유 아군을 같은 액터로 복구한다(HP·MP·SAP 최대, 보호막 0).
 - 캐릭터 추가: 총 8명 제한. 아군은 비무장 시작, 적은 원래 클래스 장착.
 - `SetDebugUnitHealth`: `1 ≤ 현재 HP ≤ 최대 HP ≤ 1,000,000`.
 - 작성: [ConfigureCombatDebugLevel.py](../Source/ProjectAEditor/Scripts/ConfigureCombatDebugLevel.py), `-CombatDebugVerifyOnly`는 읽기 전용 검사. [UI 기준](UI_README.md#7-2-전투-디버그-도구)
@@ -347,7 +347,7 @@ flowchart LR
 ### 4-5 몬스터 콘텐츠
 
 - [MONSTER_ASSETS.csv](../DataCatalogs/MONSTER_ASSETS.csv): 13종의 이름·구분·기본 편성 순서·원본 팩·경로 참고 목록. 편집해도 게임에 반영되지 않는다.
-- [MONSTER_STATS.csv](../DataCatalogs/MONSTER_STATS.csv): 새 기본 Run 입력 13열. 클래스·지역/역할 태그·HP·AP·SAP·속도·이동거리·스킬 경로. 공격 피해·선딜은 참고 열이다.
+- [MONSTER_STATS.csv](../DataCatalogs/MONSTER_STATS.csv): 새 기본 Run 입력 13열. 클래스·지역/역할 태그·HP·최대 MP·SAP·속도·이동거리·스킬 경로. 공격 피해·선딜은 참고 열이다.
 - [MONSTER_SPAWN_PROBABILITIES.csv](../DataCatalogs/MONSTER_SPAWN_PROBABILITIES.csv): 활성 12종 가중치 합 100. 실제 추첨은 구간 Query·선봉·동종 제외 후 재정규화한다.
 - [MonsterContentSpecs.json](../Source/ProjectAEditor/Scripts/MonsterContentSpecs.json): 기본형 10종과 설원 늑대·설원 곰 재질 변형 2종의 Blueprint 정의. `DA_DefaultEncounter`의 기본 편성은 `Orc`·`Troll`·`Wolf`·`Golem`.
 - 원본 `/Game/Fantasy_Pack`·`/Game/StylizedCreaturesBundle`(약 661MiB, Git 제외)을 직접 참조한다. 프로젝트 결과는 `/Game/User_JeHoon/Assets/` 아래 팩 구조를 유지하고 공격 DA는 `Blueprint/DataAsset/Skills/Monsters/`에 둔다.
@@ -609,7 +609,7 @@ Fab 6팩을 원본 루트에 설치했다(Git 제외, 다른 PC에도 설치 필
   - Snapshot 인원 = `ceil(기준 인원 × P / 4)`.
   - PvE 기초 HP = `ceil(종별 HP × 구간 HP 배율 × (0.4 + 0.15 × P))`, 속도 = `종별 속도 × 구간 속도 배율`.
   - Snapshot HP·속도는 구간 값을 그대로 쓴다.
-- PvE의 AP 2·SAP 1·이동거리 1, 공격 피해 50·공격 AP 1은 바꾸지 않는다.
+- PvE의 SAP 1·이동거리 1, 공격 피해 50은 바꾸지 않는다.
 
 **난이도** ([PVE_DIFFICULTIES.csv](../DataCatalogs/PVE_DIFFICULTIES.csv) 6열·3행, [PVE_HEALTH_CURVE.csv](../DataCatalogs/PVE_HEALTH_CURVE.csv) 4열·30행)
 
@@ -654,7 +654,7 @@ Fab 6팩을 원본 루트에 설치했다(Git 제외, 다른 PC에도 설치 필
 **회복·부활**
 
 - 회복 스키마 2(새 Run): `FRunRecoveryState::Potions`에 `POTIONS.csv` 8종을 고정하고 `FRunPartyMember::Potions`·`CurrentMP`에 보유량·현재 MP를 저장한다. 최대 MP는 `RunRecoveryRules::GetMaxMP` = 지능 × 10. 물약 상점 구매는 `OfferId = PotionId`, 사용은 `URunStateSubsystem::UsePotion`(Map·EncounterChoice·Shop 단계, 본인 생존 Human, 부족분이 있을 때만)이며 저장 성공 후 반영한다. 전투 `Unit->Consumables`는 비운다.
-- 회복 스키마 1(기존 저장): 회복 소모품 `DA_HealthPotion`(GAS Instant Heal, `Item.Consumable.Healing`, HP 25/AP 1, 시작 1개, 추가 1G, 종류 최대 5개). 본인 생존 Human이 부상 상태일 때만 쓰고 발동 성공 후 1개를 차감한다. 일반 스킬 카탈로그와 Snapshot 해석은 `Item.Consumable` 태그를 거절한다.
+- 회복 스키마 1(기존 저장): 회복 소모품 `DA_HealthPotion`(GAS Instant Heal, `Item.Consumable.Healing`, HP 25, 시작 1개, 추가 1G, 종류 최대 5개). 본인 생존 Human이 부상 상태일 때만 쓰고 발동 성공 후 1개를 차감한다. 일반 스킬 카탈로그와 Snapshot 해석은 `Item.Consumable` 태그를 거절한다.
 - 회복의 샘물 HP 25/1G. 부활소(최대 HP 25%/1G)는 새 Run 풀에서 빠졌고 기존 저장에만 남는다. 서버가 소유자·Human·생존/사망·가격·revision을 검사하고 저장 성공 후 반영한다.
 
 ### 5-2 저장 버전과 호환
@@ -695,7 +695,7 @@ Fab 6팩을 원본 루트에 설치했다(Git 제외, 다른 PC에도 설치 필
 | `Blueprint/DataAsset/Parties/DA_VerticalSliceParty` | `UPartyDefinitionDataAsset` |
 | `Blueprint/DataAsset/Encounters/DA_DefaultEncounter` | `UEncounterDefinitionDataAsset`, 기본 편성 4개·소프트 카탈로그 13개 |
 | `Blueprint/DataAsset/Skills/BPDA_DefaulatAttack` | 비무장 공격. 기존 경로·ID 유지 |
-| `Blueprint/DataAsset/Skills/BPDA_Strike` | 타격. 논리 ID `SwordAttack`, 칼날 궤적, AP 1, 활성 0.23~0.43초 |
+| `Blueprint/DataAsset/Skills/BPDA_Strike` | 타격. 논리 ID `SwordAttack`, 칼날 궤적, MP 0, 활성 0.23~0.43초 |
 | `Blueprint/Unit/BP_WarriorUnit`, `BP_PlayerUnit`, `BP_MageUnit`, `BP_RogueUnit` | 네 직업 Unit. ROG Manny·Quinn 몸체 |
 | `Blueprint/Unit/BP_*SnapshotOpponent` | 저장된 `BodyId`의 몸체 사용 |
 | `ROG_Modular_Armor/DA_MannyAppearance` | 외형 카탈로그. `BodyVariants`에 ROG Manny·Quinn 몸체 참조 |
@@ -774,7 +774,7 @@ Fab 6팩을 원본 루트에 설치했다(Git 제외, 다른 PC에도 설치 필
 
 | 구성 | 책임 |
 |---|---|
-| `UnitDataRules` | 능력치·장착 제한 공유. 최대 HP 1000000, AP 1~100, SAP 0~100 |
+| `UnitDataRules` | 능력치·장착 제한 공유. 최대 HP 1000000, 최대 MP 0~10000, 스킬 MP 비용 0~100, SAP 0~100 |
 | `CombatPlanValidator` | 액터 없는 값 입력으로 런타임과 체크포인트의 계획 규칙 공유 |
 | `CombatAIPlanning` / `CombatSkillExecutor` | AI 선택 정책과 서버 스킬 충돌·검 궤적·GAS 효과 실행 |
 | `CombatCollisionPolicy` / `CombatEffectLibrary` | 대상 자격·벽 차폐·접촉 우선순위, 효과 Spec 생성/적용 |

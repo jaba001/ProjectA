@@ -112,7 +112,7 @@
 - 일반 협동은 원래 참가자 전원, 관리 Run은 승인된 현재 Human 전원이 필요하다.
 - 계획 요청은 CombatId·RoundNumber·PlanRevision·UnitId·SkillId·대상 ID/좌표·목적지만 전달한다. 피해량·시각은 서버 데이터에서 결정한다.
 - 이전 라운드, 낡은 수정 번호, 해결 중 편집, 대체 연결의 요청은 거절한다.
-- 계획 변경은 해당 소유자의 Ready만 해제한다. 전체 준비와 저장 성공 뒤 Ready Phase를 끝내고 AP/SAP를 한 번 차감한다.
+- 계획 변경은 해당 소유자의 Ready만 해제한다. 전체 준비와 저장 성공 뒤 Ready Phase를 끝내고 MP/SAP를 한 번 차감한다.
 - 피해·사망은 서버 순서대로 즉시 반영한다. Client의 프레임·충돌·몽타주는 피해를 확정하지 않는다.
 
 ## 5 Async PvP 상대 Snapshot
@@ -123,7 +123,7 @@
 - 카탈로그가 고정 ID를 신뢰된 Enemy 클래스/스킬로 해석한다. 임의 클래스 경로는 실행하지 않는다.
 - 1~4명, FormationSlot 0~3, 스킬 1개 이상(상한 없음). ID·배치·스킬 중복과 별칭 중복을 거절한다.
 - `ResolveSkills`는 `RunRecoveryRules::IsConsumable`로 `Item.Consumable` 태그 스킬을 거절한다.
-- 검증 상한: HP 1,000,000, AP/SubAP 100, 이동 범위 32.
+- 검증 상한: HP 1,000,000, 최대 MP 10,000, 스킬 MP 비용·SubAP 100, 이동 범위 32.
 - EquipmentIds·TacticsId는 빈 값만 지원한다. HP 0은 저장 가능하나 Encounter에서는 거절한다.
 - FormationSlot을 `Arena.EnemyCoords`로 해석해 전체 검증한 뒤 스폰한다.
 - 실패하면 오류와 함께 준비를 정리하며 PvE 적으로 대체하지 않는다. 잘못된 저장/로드는 기존 파일을 보존한다.
