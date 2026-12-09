@@ -18,6 +18,27 @@ ROG_BODIES = [("Male", "남자", "/Game/ROG_Modular_Armor/Characters/UE5_Mannequ
 
 ROG_PHYSICS = "/Game/ROG_Modular_Armor/Characters/UE5_Mannequins/Common/PA_Mannequin"
 PRIMITIVE_SKELETON ="/Game/Primitive_Characters_Pack/Demoscene_UE5/Mesh/SKM_Manny_Skeleton.SKM_Manny_Skeleton"
+ROG_BODY_PARENT = "/Game/ROG_Modular_Armor/Common/Materials/M_Character_DEMO"
+ROG_BODY_MATERIAL = ROOT + "/Assets/ROG_Modular_Armor/MI_RogBody_Neutral"
+ROG_BODY_COLOR = unreal.LinearColor(0.4, 0.4, 0.4, 1.0)
+
+
+def configure_rog_body_material(mesh):
+    # The pack colours each body part for demo purposes; one neutral project instance replaces every slot.
+    # 팩은 시연용으로 부위마다 색을 칠하므로 프로젝트 소유 중립 재질 하나로 모든 슬롯을 바꿉니다.
+    material = unreal.load_asset(ROG_BODY_MATERIAL)
+    if not material:
+        folder, name = ROG_BODY_MATERIAL.rsplit("/", 1)
+        material = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, folder, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+        material.set_editor_property("parent", load(ROG_BODY_PARENT))
+    unreal.MaterialEditingLibrary.set_material_instance_vector_parameter_value(material, "SolidColor", ROG_BODY_COLOR)
+    require(ASSETS.save_loaded_asset(material, only_if_is_dirty=False), "Could not save the ROG body material")
+    slots = list(mesh.get_editor_property("materials"))
+    for slot in slots:
+        slot.set_editor_property("material_interface", material)
+    mesh.set_editor_property("materials", slots)
+    require(ASSETS.save_loaded_asset(mesh, only_if_is_dirty=False), "Could not save the ROG body materials: " + mesh.get_path_name())
+    return all(slot.material_interface == material for slot in mesh.get_editor_property("materials"))
 
 
 def configure_animation_skeleton(mesh, source_skeleton):
@@ -114,6 +135,7 @@ def configure():
     for body_id, title, path in BODIES:
         mesh = load(path)
         require(configure_animation_skeleton(mesh, source_skeleton),"Could not configure compatible body animations: " + path)
+        require(path not in {body[2] for body in ROG_BODIES} or configure_rog_body_material(mesh), "Could not apply the ROG body material: " + path)
         require(HELPER.validate_character_physics(mesh), "Invalid original body physics: " + path)
         skeleton = mesh.get_editor_property("skeleton")
         # Register Unreal's animation compatibility without copying meshes, skeletons, or animation assets.
@@ -166,7 +188,11 @@ def configure():
 if __name__ == "__main__":
     if "-RogBodies" in unreal.SystemLibrary.get_command_line():
         BODIES[:] = ROG_BODIES
-    if "-PrimitiveMageDefaultsOnly" in unreal.SystemLibrary.get_command_line():
+    if "-RogBodyMaterialOnly" in unreal.SystemLibrary.get_command_line():
+        for body in ROG_BODIES:
+            require(configure_rog_body_material(load(body[2])), "Could not apply the ROG body material: " + body[2])
+        unreal.log("ROG_BODY_MATERIAL_CONFIGURED")
+    elif "-PrimitiveMageDefaultsOnly" in unreal.SystemLibrary.get_command_line():
         configure_mage_defaults()
     elif "-PrimitivePreviewFacingOnly" in unreal.SystemLibrary.get_command_line():
         configure_preview_facing()

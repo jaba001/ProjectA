@@ -87,7 +87,7 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 - 검 수치: `unreal.Rotator(pitch=0, yaw=0, roll=180)`, `BladeBase`/`BladeTip` 소켓, 활성 0.23~0.43초·반경 4cm. 몽타주는 공격 1.2초 + 복귀(첫 0.2초 제외) = 1.933333초, 블렌드 0.08/0.12초.
 - 11번: `-ParagonImportAll`과 `-ParagonAnimationPaths`는 함께 쓸 수 없다. 기존 결과는 재사용하고 누락분만 가져온다. 원본 FBX 5,385개는 보존한다. 결과 `Saved/Automation/ParagonAnimationsImport.json`·`ParagonAnimationsReload.json`.
 - 14번: `User_JeHoon`에 복사한 Manny·GKnight·Skeleton_Guard 메시·뼈대 6개만 원본으로 통합하고 옛 경로에 Redirector를 남긴다. 결과 `Saved/Automation/CopiedAssetsMigration.json`·`CopiedAssetsReload.json`.
-- 17번: 기본은 남자 `SKM_Primitive_Charater_01_Body`, 여자 `SKM_Primitive_02_Body`. `-RogBodies`는 ROG `SK_Manny`·`SK_Quinn`(현재 사용)으로 굽고 없는 물리 에셋을 `Common/PA_Mannequin`으로 채운다. 재실행해도 Male/Female 외 항목은 보존한다. `BodyId` 누락 저장은 `DefaultBodyId=Male`.
+- 17번: 기본은 남자 `SKM_Primitive_Charater_01_Body`, 여자 `SKM_Primitive_02_Body`. `-RogBodies`는 ROG `SK_Manny`·`SK_Quinn`(현재 사용)으로 굽고 없는 물리 에셋을 `Common/PA_Mannequin`으로 채우고 부위별 시연 색을 중립 재질 `MI_RogBody_Neutral`로 바꾼다. `-RogBodyMaterialOnly`는 재질만 다시 적용한다. 재실행해도 Male/Female 외 항목은 보존한다. `BodyId` 누락 저장은 `DefaultBodyId=Male`.
   - `-PrimitiveMageDefaultsOnly`: 마법사 Blueprint 3개의 기본 스태프만 처리. 결과 `MageDefaultStaffConfigure.json`·`MageDefaultStaffReload.json`.
   - `-PrimitivePreviewFacingOnly`: 프리뷰 회전 `0°`, MainMenu 카메라 X `-500`, 앵커 Yaw `90°`. 결과 `PreviewFacingReload.json`.
   - 전체 결과 `Saved/Automation/PrimitiveAppearanceConfigure.json`·`PrimitiveAppearanceReload.json`.

@@ -261,7 +261,7 @@ bool RunEquipmentRules::BuildVisuals(const FRunPartyMember& Member, TArray<FRunE
         Visual.AmmoCapacity = Profile->AmmoCapacity;
         Visual.Asset = VisualAsset;
         Visual.BodyMaterials = Catalog.ResolveBodyMaterials(Item.Asset, Member.Appearance.BodyId);
-        if (!Catalog.GetAttachment(*Profile, Slot.SlotTag, Visual.SocketName, Visual.RelativeTransform, Visual.bFollowBodyPose) || (Visual.bFollowBodyPose && !Mesh->IsA<USkeletalMesh>())) return false;
+        if (!Catalog.GetAttachment(*Profile, Item.Asset, Slot.SlotTag, Visual.SocketName, Visual.RelativeTransform, Visual.bFollowBodyPose) || (Visual.bFollowBodyPose && !Mesh->IsA<USkeletalMesh>())) return false;
         OutVisuals.Add(Visual);
     }
     OutError = FText::GetEmpty();

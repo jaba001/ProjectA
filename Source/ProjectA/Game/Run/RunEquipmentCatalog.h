@@ -45,6 +45,11 @@ struct PROJECTA_API FRunEquipmentAttachment
     // 착용형 스켈레탈 의상은 소켓 대신 애니메이션되는 몸체 포즈를 따릅니다.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
     bool bFollowBodyPose = false;
+
+    // A set asset limits this grip to one source mesh and overrides the profile's general grip for the slot.
+    // 에셋을 지정하면 이 그립은 해당 원본 메시에만 적용되며 슬롯의 일반 그립보다 우선합니다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
+    FSoftObjectPath ItemAsset;
 };
 
 // Profiles classify catalog tags and keep asset-specific attachment corrections in authored data.
@@ -110,4 +115,5 @@ public:
     static FGameplayTagContainer GetOccupiedSlots(const FRunEquipmentProfile& Profile, FGameplayTag AnchorSlot);
     static bool GetAttachment(const FRunEquipmentProfile& Profile, FGameplayTag SlotTag, FName& OutSocketName, FTransform& OutRelativeTransform);
     static bool GetAttachment(const FRunEquipmentProfile& Profile, FGameplayTag SlotTag, FName& OutSocketName, FTransform& OutRelativeTransform, bool& bOutFollowBodyPose);
+    static bool GetAttachment(const FRunEquipmentProfile& Profile, const FSoftObjectPath& ItemAsset, FGameplayTag SlotTag, FName& OutSocketName, FTransform& OutRelativeTransform, bool& bOutFollowBodyPose);
 };

@@ -45,14 +45,60 @@ namespace
         OffAttachment.SocketName = TEXT("hand_l");
         return Profile;
     }
+
+    void AddAssetGrip(FRunEquipmentProfile& Profile, const TCHAR* Asset, FGameplayTag SlotTag, FName SocketName, const FTransform& Transform)
+    {
+        FRunEquipmentAttachment& Attachment = Profile.Attachments.AddDefaulted_GetRef();
+        Attachment.SlotTag = SlotTag;
+        Attachment.SocketName = SocketName;
+        Attachment.RelativeTransform = Transform;
+        Attachment.ItemAsset = FSoftObjectPath(Asset);
+    }
+
+    // The closed right-hand grip matches the casting staff: weapon +Z runs through the fist and +X faces the knuckles.
+    // 쥔 오른손 그립은 시전 지팡이와 같으며 무기 +Z가 주먹을 관통하고 +X가 손가락 마디를 향합니다.
+    FTransform RightFist()
+    {
+        return FTransform(FQuat(0.289771769, -0.026343001, 0.954720189, -0.062026727).GetNormalized(), FVector(-8.471887, 2.925897, 1.059226));
+    }
+
+    // hand_l is hand_r mirrored with every local axis negated, so the mirrored grip negates the offset and turns the weapon about its flat normal.
+    // hand_l은 모든 로컬 축이 반전된 hand_r의 거울상이므로 오프셋을 반전하고 무기를 칼면 법선(Y)축으로 돌립니다.
+    FTransform LeftFist()
+    {
+        const FTransform Right = RightFist();
+        return FTransform(Right.GetRotation() * FQuat(FVector::YAxisVector, PI), -Right.GetTranslation());
+    }
+
+    // Each source mesh is first turned to blade +Z and edge +X, then its measured grip centre is moved to the fist.
+    // 원본 메시를 칼날 +Z·날 +X로 돌린 뒤 측정한 손잡이 중심을 주먹 위치로 옮깁니다.
+    void AddBladeGrips(FRunEquipmentProfile& Profile, const TCHAR* Asset, const FQuat& SourceRotation, double GripCenterZ, double Scale)
+    {
+        const FTransform Source(SourceRotation, -Scale * SourceRotation.RotateVector(FVector(0.0, 0.0, GripCenterZ)), FVector(Scale));
+        AddAssetGrip(Profile, Asset, TAG_EquipmentMainHand, TEXT("hand_r"), Source * RightFist());
+        AddAssetGrip(Profile, Asset, TAG_EquipmentOffHand, TEXT("hand_l"), Source * LeftFist());
+    }
 }
 
 URunEquipmentCatalog::URunEquipmentCatalog()
 {
-    Profiles.Add(MakeWeaponProfile(TEXT("Dagger"), TEXT("Item.Weapon.Dagger")));
+    // Grip centres and blade directions come from each mesh's measured cross-section along its long axis.
+    // 손잡이 중심과 칼날 방향은 각 메시의 긴 축 단면을 측정해 정했습니다.
+    const FQuat EdgeFromY(FVector::ZAxisVector, -HALF_PI);
+    FRunEquipmentProfile Dagger = MakeWeaponProfile(TEXT("Dagger"), TEXT("Item.Weapon.Dagger"));
+    AddBladeGrips(Dagger, TEXT("/Game/Weapon_Pack/Mesh/Weapons/Weapons_Kit/SM_Dagger_1.SM_Dagger_1"), FQuat::Identity, 0.0, 1.0);
+    AddBladeGrips(Dagger, TEXT("/Game/Weapon_Pack/Mesh/Weapons/Weapons_Kit/SM_Dagger_2.SM_Dagger_2"), FQuat::Identity, -3.0, 1.0);
+    AddBladeGrips(Dagger, TEXT("/Game/Assassin/Mesh/Separated_Mesh/Weapon/SM_dagger_Mesh.SM_dagger_Mesh"), FQuat::Identity, -2.0, 1.0);
+    AddBladeGrips(Dagger, TEXT("/Game/Adventures_Pack/Mesh/Adventure_01/Mesh_UE4/Separate/SM_Adventure_01_Knife.SM_Adventure_01_Knife"), EdgeFromY, 7.0, 1.0);
+    Profiles.Add(MoveTemp(Dagger));
 
     FRunEquipmentProfile Shield = MakeWeaponProfile(TEXT("Shield"), TEXT("Item.Weapon.Shield"));
     Shield.AllowedSlots.RemoveTag(TAG_EquipmentMainHand);
+    // These shields lie flat in XY; turn them upright like the original shield (face in XZ, body toward +Y) and fit its size.
+    // 이 방패들은 XY 평면에 누워 있으므로 기존 방패처럼 세우고(면 XZ, 몸체 +Y) 크기를 맞춥니다.
+    const FTransform UprightShield(FQuat(FMatrix(FVector(1.0, 0.0, 0.0), FVector(0.0, 0.0, -1.0), FVector(0.0, 1.0, 0.0), FVector::ZeroVector)), FVector::ZeroVector, FVector(0.8));
+    AddAssetGrip(Shield, TEXT("/Game/Fantastic_Dungeon_Pack/meshes/props/tools/SM_PROP_weapon_shield_dungeon_03.SM_PROP_weapon_shield_dungeon_03"), TAG_EquipmentOffHand, TEXT("hand_l"), UprightShield);
+    AddAssetGrip(Shield, TEXT("/Game/Fantastic_Dungeon_Pack/meshes/props/tools/SM_PROP_weapon_shield_dungeon_02.SM_PROP_weapon_shield_dungeon_02"), TAG_EquipmentOffHand, TEXT("hand_l"), UprightShield);
     Profiles.Add(MoveTemp(Shield));
 
     FRunEquipmentProfile CommonBow = MakeWeaponProfile(TEXT("CommonBow"), EquipmentCombatRules::CommonBowTag.GetTag().GetTagName());
@@ -60,11 +106,18 @@ URunEquipmentCatalog::URunEquipmentCatalog()
     // The main equipment slot retains the left-hand grip expected by the shared bow montage.
     // 주 손 장비 슬롯을 사용하되 공통 활 몽타주가 사용하는 왼손 그립을 유지합니다.
     CommonBow.Attachments[0].SocketName = TEXT("hand_l");
+    // The dungeon bow lies along Y with its limbs toward +X; match the original bow (length Z, limbs -Y) and shorten it.
+    // 던전 활은 Y축으로 누워 있고 활대가 +X를 향하므로 기존 활(길이 Z, 활대 -Y)에 맞추고 길이를 줄입니다.
+    AddAssetGrip(CommonBow, TEXT("/Game/Fantastic_Dungeon_Pack/meshes/props/tools/SM_PROP_weapon_bow_dungeon.SM_PROP_weapon_bow_dungeon"), TAG_EquipmentMainHand, TEXT("hand_l"), FTransform(FQuat(FMatrix(FVector(0.0, -1.0, 0.0), FVector(0.0, 0.0, 1.0), FVector(-1.0, 0.0, 0.0), FVector::ZeroVector)), FVector::ZeroVector, FVector(0.85)));
     Profiles.Add(MoveTemp(CommonBow));
 
     FRunEquipmentProfile Quiver = MakeWeaponProfile(TEXT("Quiver"), EquipmentCombatRules::QuiverTag.GetTag().GetTagName());
     Quiver.AllowedSlots.RemoveTag(TAG_EquipmentMainHand);
     Quiver.Attachments[1].SocketName = TEXT("spine_03");
+    // spine_03 has X up, Y forward and Z sideways; stand the quiver (+Z) up the back with a slight diagonal.
+    // spine_03은 X가 위, Y가 앞, Z가 옆이므로 화살통(+Z)을 등 뒤에 약간 비스듬히 세웁니다.
+    const FQuat UprightQuiver(FMatrix(FVector(0.0, 0.0, 1.0), FVector(0.0, -1.0, 0.0), FVector(1.0, 0.0, 0.0), FVector::ZeroVector));
+    Quiver.Attachments[1].RelativeTransform = FTransform(FQuat(FVector::YAxisVector, FMath::DegreesToRadians(20.0)) * UprightQuiver, FVector(-25.0, -16.0, 0.0));
     Quiver.AmmoCapacity = 3;
     Profiles.Add(MoveTemp(Quiver));
 
@@ -80,6 +133,11 @@ URunEquipmentCatalog::URunEquipmentCatalog()
     // Keep the retired low-poly swords so saved Runs can still equip them.
     // 저장된 Run이 계속 장착할 수 있도록 퇴역한 로우폴리 검 경로를 유지합니다.
     OneHandedSword.ItemAssets.Add(FSoftObjectPath(TEXT("/Game/PurePoly/FreeLowPolyFantasyRPGWeapons/Meshes/SM_PP_Theme_11_Sword_One-Handed_003.SM_PP_Theme_11_Sword_One-Handed_003")));
+    // The longsword points its blade down -Z and is longer than a one-handed sword, so it is flipped and scaled.
+    // 롱소드는 칼날이 -Z를 향하고 한손검보다 길어 뒤집고 축소합니다.
+    AddBladeGrips(OneHandedSword, TEXT("/Game/Weapon_Pack/Mesh/Weapons/Weapons_Kit/SM_Sword.SM_Sword"), FQuat(FVector::YAxisVector, PI), -2.0, 0.75);
+    AddBladeGrips(OneHandedSword, TEXT("/Game/InfinityBladeWeapons/Weapons/Blade/Swords/Blade_SwordA/SK_Blade_SwordA.SK_Blade_SwordA"), EdgeFromY, -6.0, 1.0);
+    AddBladeGrips(OneHandedSword, TEXT("/Game/InfinityBladeWeapons/Weapons/Blade/Swords/Blade_DragonSword/SK_Blade_DragonSword.SK_Blade_DragonSword"), EdgeFromY, -10.0, 1.0);
     Profiles.Add(MoveTemp(OneHandedSword));
 
     FRunEquipmentProfile TwoHandedSword = MakeWeaponProfile(TEXT("TwoHandedSword"), TEXT("Item.Weapon.Sword"));
@@ -167,11 +225,17 @@ bool URunEquipmentCatalog::GetAttachment(const FRunEquipmentProfile& Profile, FG
 
 bool URunEquipmentCatalog::GetAttachment(const FRunEquipmentProfile& Profile, FGameplayTag SlotTag, FName& OutSocketName, FTransform& OutRelativeTransform, bool& bOutFollowBodyPose)
 {
+    return GetAttachment(Profile, FSoftObjectPath(), SlotTag, OutSocketName, OutRelativeTransform, bOutFollowBodyPose);
+}
+
+bool URunEquipmentCatalog::GetAttachment(const FRunEquipmentProfile& Profile, const FSoftObjectPath& ItemAsset, FGameplayTag SlotTag, FName& OutSocketName, FTransform& OutRelativeTransform, bool& bOutFollowBodyPose)
+{
     OutSocketName = NAME_None;
     OutRelativeTransform = FTransform::Identity;
     bOutFollowBodyPose = false;
     if (ResolveSlot(Profile, SlotTag) != SlotTag) return false;
-    const FRunEquipmentAttachment* Attachment = Profile.Attachments.FindByPredicate([SlotTag](const FRunEquipmentAttachment& Candidate) { return Candidate.SlotTag == SlotTag; });
+    const FRunEquipmentAttachment* Attachment = ItemAsset.IsNull() ? nullptr : Profile.Attachments.FindByPredicate([SlotTag, &ItemAsset](const FRunEquipmentAttachment& Candidate) { return Candidate.SlotTag == SlotTag && Candidate.ItemAsset == ItemAsset; });
+    if (!Attachment) Attachment = Profile.Attachments.FindByPredicate([SlotTag](const FRunEquipmentAttachment& Candidate) { return Candidate.SlotTag == SlotTag && Candidate.ItemAsset.IsNull(); });
     if (!Attachment || (Attachment->SocketName.IsNone() && !Attachment->bFollowBodyPose) || !Attachment->RelativeTransform.IsValid() || Attachment->RelativeTransform.GetScale3D().GetAbsMin() <= SMALL_NUMBER) return false;
     OutSocketName = Attachment->SocketName;
     OutRelativeTransform = Attachment->RelativeTransform;
