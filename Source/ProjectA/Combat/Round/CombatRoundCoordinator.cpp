@@ -6,6 +6,7 @@
 #include "Combat/Round/CombatPlanValidator.h"
 #include "Combat/Round/CombatAIPlanning.h"
 #include "Combat/Round/CombatConsumableRules.h"
+#include "Combat/Round/CombatStatusSettings.h"
 #include "GAS/CombatGameplayTags.h"
 #include "GAS/Effect/GE_Damage.h"
 #include "AbilitySystemComponent.h"
@@ -103,6 +104,7 @@ void ACombatRoundCoordinator::GetLifetimeReplicatedProps(TArray<FLifetimePropert
     DOREPLIFETIME(ACombatRoundCoordinator, View);
     DOREPLIFETIME(ACombatRoundCoordinator, Skills);
     DOREPLIFETIME(ACombatRoundCoordinator, bSAPMovementInProgress);
+    DOREPLIFETIME(ACombatRoundCoordinator, bAutoBattle);
     DOREPLIFETIME(ACombatRoundCoordinator, Arena);
 }
 
@@ -162,6 +164,11 @@ bool ACombatRoundCoordinator::InitializeFromCombat(ACombatManager* InManager, FT
     Skills.Reset();
     DebugSkillTimingOverrides.Reset();
     StatusTuning = CombatStatusRules::FTuning::FromSettings();
+    const UProjectAAutoBattleSettings* AutoSettings = GetDefault<UProjectAAutoBattleSettings>();
+    bAutoBattle = AutoSettings->bEnableAutoBattle && !ACombatDebugGameMode::IsDebugWorld(GetWorld());
+    StatusPulseSeconds = FMath::Clamp(AutoSettings->StatusPulseSeconds, 0.5f, 60.f);
+    StunSeconds = FMath::Clamp(AutoSettings->StunSeconds, 0.f, 10.f);
+    const float DefaultCooldown = FMath::Clamp(AutoSettings->DefaultSkillCooldownSeconds, 0.1f, 60.f);
     View.CombatId = InManager->GetCombatInstanceId();
     URunStateSubsystem* Run = !ACombatDebugGameMode::IsDebugWorld(GetWorld()) && GetGameInstance() ? GetGameInstance()->GetSubsystem<URunStateSubsystem>() : nullptr;
     const UPartyDefinitionDataAsset* AIPartyDefinition = Run && Run->PartyDefinition ? Run->PartyDefinition.Get() : GetDefault<UPartyDefinitionDataAsset>();
@@ -220,6 +227,7 @@ bool ACombatRoundCoordinator::InitializeFromCombat(ACombatManager* InManager, FT
             // Battles without a Run, such as DebugCombat, read the current status table directly.
             // DebugCombat처럼 Run이 없는 전투는 현재 상태이상 표를 직접 읽습니다.
             if (!Run && (!RunSkillBalance::ApplyCurrentStatusEffects(Definition->GetPrimaryAssetId(), Skill, OutError) || !RunSkillBalance::ApplyCurrentMPCost(Definition->GetPrimaryAssetId(), Skill, OutError))) return false;
+            if (!RunSkillBalance::ApplyCurrentCooldown(Definition->GetPrimaryAssetId(), DefaultCooldown, Skill, OutError)) return false;
             // Classify the configured unarmed asset without relying on its name or position in the loadout.
             // 이름이나 장착 목록 순서 대신 설정된 비무장 스킬 에셋으로 대체 행동을 분류합니다.
             if (FSoftObjectPath(Definition) == UnarmedSkillPath) Skill.EffectTags.AddTag(ProjectACombatTags::Skill_AI_Fallback);
@@ -245,6 +253,7 @@ bool ACombatRoundCoordinator::InitializeFromCombat(ACombatManager* InManager, FT
         {
             FCombatRoundSkill Skill;
             if (!RunRecoveryRules::ResolveStack(Stack, Skill, OutError) || Entry.SkillIds.Contains(Skill.SkillId)) return false;
+            Skill.CooldownSeconds = DefaultCooldown;
             if (!FindSkill(Skill.SkillId)) Skills.Add(Skill);
             Entry.SkillIds.AddUnique(Skill.SkillId);
         }
@@ -372,6 +381,15 @@ void ACombatRoundCoordinator::PublishState()
         if (IsValid(Entry.Unit) && Entry.Unit->GetAttributeSet()) Entry.HP = Entry.Unit->GetAttributeSet()->GetHP();
         Entry.bSkillImpactSettled = false;
         Entry.bAwaitingSkillImpact = false;
+        Entry.SkillCooldowns.Reset();
+        if (bAutoBattle && SkillReadyAt.IsValidIndex(Index))
+        {
+            for (FName SkillId : Entry.SkillIds)
+            {
+                const double* ReadyAt = SkillReadyAt[Index].Find(SkillId);
+                Entry.SkillCooldowns.Add(ReadyAt ? static_cast<float>(FMath::Max(0.0, *ReadyAt - SimulationTime)) : 0.f);
+            }
+        }
         if (Actions.IsValidIndex(Index))
         {
             const FActionRuntime& Action = Actions[Index];
@@ -461,6 +479,17 @@ void ACombatRoundCoordinator::BeginPlanning()
         Actions[Index].OriginalLocation = Entry.Unit->GetActorLocation();
     }
     PrepareStatusesForPlanning();
+    if (bAutoBattle)
+    {
+        ApplyAutoPlanningBoundary();
+        View.Message = NSLOCTEXT("CombatRoundCoordinatorText", "AutoBattleStart", "자동 전투: 모든 유닛이 준비된 스킬을 쿨타임마다 사용합니다.");
+        FText AutoSaveError;
+        if (!PersistPlanningCheckpoint(AutoSaveError)) View.Message = AutoSaveError;
+        bHumanReadyPersisted = false;
+        ResetSlotRevisions();
+        PublishState();
+        return;
+    }
     // Reset every command before choosing AI actions from the new round state.
     // 새 라운드 상태로 AI 행동을 선택하기 전에 모든 명령을 초기화합니다.
     for (int32 Index = 0; Index < View.Units.Num(); ++Index)
@@ -526,6 +555,11 @@ bool ACombatRoundCoordinator::ValidateRequest(APlayerController* Controller, FGu
     if (!HasExecutionAuthority() || !IsValid(Controller) || Controller->GetWorld() != GetWorld() || GetParticipantSlot(Controller) == 0)
     {
         OutError = NSLOCTEXT("CombatRoundCoordinatorText", "M_195F30A0", "현재 전투를 조작할 권한이 없습니다.");
+        return false;
+    }
+    if (bAutoBattle)
+    {
+        OutError = NSLOCTEXT("CombatRoundCoordinatorText", "AutoBattleNoInput", "자동 전투에서는 행동을 직접 선택할 수 없습니다.");
         return false;
     }
     bool bOwnsCharacter = false;
@@ -1049,6 +1083,7 @@ bool ACombatRoundCoordinator::LockPlans(FText& OutError)
     Accumulator = 0.0;
     SimulationTime = 0.0;
     MontageClock = 0.0;
+    if (bAutoBattle) ResetAutoBattleRuntime();
     bSAPMovementInProgress = bHasMoves;
     bSAPMovementFailed = false;
     NextMoveIndex = 0;
@@ -1070,34 +1105,144 @@ void ACombatRoundCoordinator::BeginActionResolution()
     }
     // Every surviving attack captures its post-movement home and starts the original speed clock at zero.
     // 모든 생존 공격은 이동 후 원점을 캡처하고 기존 속도 시계를 0에서 시작합니다.
-    for (int32 Index = 0; Index < View.Units.Num(); ++Index)
-    {
-        FCombatRoundUnitView& Entry = View.Units[Index];
-        if (!IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive())
-        {
-            Entry.ActionPhase = ECombatRoundActionPhase::Cancelled;
-            continue;
-        }
-        const FCombatRoundSkill& Skill = *FindCommandSkill(Entry.Command);
-        FActionRuntime& Action = Actions[Index];
-        Action = FActionRuntime();
-        Action.OriginalLocation = Entry.Unit->GetActorLocation();
-        Action.OriginalRotation = Entry.Unit->GetActorRotation();
-        Action.EffectiveTargetUnitId = Entry.Command.TargetUnitId;
-        const int32 TargetIndex = FindUnitIndex(Entry.Command.TargetUnitId);
-        Action.AimLocation = Action.OriginalLocation;
-        if (View.Units.IsValidIndex(TargetIndex) && IsValid(View.Units[TargetIndex].Unit)) Action.AimLocation = View.Units[TargetIndex].Unit->GetActorLocation();
-        if (Skill.Kind == ECombatRoundSkillKind::GroundAttack && !CombatRoundRules::UsesUnitTarget(Skill)) Action.AimLocation = Arena->Grid->GetTileAtCoord(Entry.Command.TargetCoord)->GetActorLocation() + FVector(0.f, 0.f, 100.f);
-        Action.Destination = Action.OriginalLocation;
-        if (Skill.Approach == ECombatRoundApproach::Tile) Action.Destination = Arena->Grid->GetTileAtCoord(Entry.Command.DestinationCoord)->GetActorLocation() + FVector(0.f, 0.f, 100.f);
-        Entry.ActionPhase = ECombatRoundActionPhase::Waiting;
-        Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "M_5CD5934E", "시작 대기");
-    }
+    for (int32 Index = 0; Index < View.Units.Num(); ++Index) PrepareActionRuntime(Index);
     View.Message = (bSAPMovementFailed ? NSLOCTEXT("CombatRoundCoordinatorText", "M_985E02CC", "일부 SAP 이동이 실패했습니다. SAP는 환불되지 않으며 생존 캐릭터의 행동을 계속 실행합니다.") : NSLOCTEXT("CombatRoundCoordinatorText", "M_3FFBB395", "SAP 이동 처리 완료. 속도차에 따라 행동을 실행합니다."));
+    if (bAutoBattle) View.Message = NSLOCTEXT("CombatRoundCoordinatorText", "AutoBattleRunning", "자동 전투 진행 중: 스킬은 쿨타임이 끝나면 자동으로 사용됩니다.");
     Accumulator = 0.0;
     SimulationTime = 0.0;
     MontageClock = 0.0;
     AdvanceSimulation(0.f);
+}
+
+void ACombatRoundCoordinator::PrepareActionRuntime(int32 Index)
+{
+    FCombatRoundUnitView& Entry = View.Units[Index];
+    if (!IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive())
+    {
+        Entry.ActionPhase = ECombatRoundActionPhase::Cancelled;
+        return;
+    }
+    const FCombatRoundSkill& Skill = *FindCommandSkill(Entry.Command);
+    FActionRuntime& Action = Actions[Index];
+    Action = FActionRuntime();
+    Action.OriginalLocation = Entry.Unit->GetActorLocation();
+    Action.OriginalRotation = Entry.Unit->GetActorRotation();
+    Action.EffectiveTargetUnitId = Entry.Command.TargetUnitId;
+    const int32 TargetIndex = FindUnitIndex(Entry.Command.TargetUnitId);
+    Action.AimLocation = Action.OriginalLocation;
+    if (View.Units.IsValidIndex(TargetIndex) && IsValid(View.Units[TargetIndex].Unit)) Action.AimLocation = View.Units[TargetIndex].Unit->GetActorLocation();
+    if (Skill.Kind == ECombatRoundSkillKind::GroundAttack && !CombatRoundRules::UsesUnitTarget(Skill)) Action.AimLocation = Arena->Grid->GetTileAtCoord(Entry.Command.TargetCoord)->GetActorLocation() + FVector(0.f, 0.f, 100.f);
+    Action.Destination = Action.OriginalLocation;
+    if (Skill.Approach == ECombatRoundApproach::Tile) Action.Destination = Arena->Grid->GetTileAtCoord(Entry.Command.DestinationCoord)->GetActorLocation() + FVector(0.f, 0.f, 100.f);
+    Entry.ActionPhase = ECombatRoundActionPhase::Waiting;
+    Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "M_5CD5934E", "시작 대기");
+}
+
+void ACombatRoundCoordinator::ResetAutoBattleRuntime()
+{
+    SkillReadyAt.Reset();
+    SkillReadyAt.SetNum(View.Units.Num());
+    ActionBlockedUntil.Reset();
+    ActionBlockedUntil.SetNumZeroed(View.Units.Num());
+    NextStatusPulse = StatusPulseSeconds;
+}
+
+void ACombatRoundCoordinator::ApplyAutoPlanningBoundary()
+{
+    // The opening boundary only staggers units by speed; real skills are chosen on cooldown during resolution.
+    // 시작 경계는 속도에 따른 시차만 만들며 실제 스킬은 해결 중 쿨타임에 맞춰 선택합니다.
+    for (FCombatRoundUnitView& Entry : View.Units)
+    {
+        Entry.Command = FCombatRoundCommand();
+        Entry.Command.UnitId = Entry.UnitId;
+        Entry.Command.DestinationCoord = Entry.HomeCoord;
+        Entry.Command.TargetCoord = Entry.HomeCoord;
+        Entry.bHasMovePlan = false;
+        Entry.MoveDestinationCoord = Entry.HomeCoord;
+        Entry.bReady = true;
+        if (IsValid(Entry.Unit) && Entry.Unit->IsUnitAlive()) Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "AutoBattleReady", "자동 전투 준비");
+    }
+}
+
+bool ACombatRoundCoordinator::IsSkillReady(int32 Index, FName SkillId) const
+{
+    if (SkillId.IsNone() || !SkillReadyAt.IsValidIndex(Index)) return true;
+    const double* ReadyAt = SkillReadyAt[Index].Find(SkillId);
+    return !ReadyAt || SimulationTime + 0.00001 >= *ReadyAt;
+}
+
+void ACombatRoundCoordinator::AdvanceAutoStatusPulse()
+{
+    if (SimulationTime + 0.00001 < NextStatusPulse) return;
+    NextStatusPulse += StatusPulseSeconds;
+    // A pulse is the former round end and planning boundary: status damage, durations, chill speed and SAP refill.
+    // 펄스는 기존 라운드 종료·계획 경계로 상태 피해·지속시간·냉각 속도·SAP 충전을 처리합니다.
+    ApplyRoundEndStatuses();
+    ++View.RoundNumber;
+    for (FCombatRoundUnitView& Entry : View.Units)
+    {
+        if (!IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive()) continue;
+        CombatStatusRules::AdvancePlanningBoundary(Entry.Statuses);
+        CombatStatusRules::SyncOwnedTags(Entry.Unit, Entry.Statuses);
+        Entry.Speed = CombatStatusRules::ChilledSpeed(Entry.Unit->GetCombatSpeed(), Entry.Statuses, StatusTuning);
+        Entry.Unit->ResetSubActionPoint();
+    }
+}
+
+void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
+{
+    FCombatRoundUnitView& Entry = View.Units[Index];
+    if (!IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive() || !CombatRoundRules::IsTerminal(Entry.ActionPhase)) return;
+    const FActionRuntime& Previous = Actions[Index];
+    if (Previous.PendingSkillImpacts > 0 || Previous.PendingAmmoCost > 0) return;
+    const bool bOpponentAlive = View.Units.ContainsByPredicate([&Entry](const FCombatRoundUnitView& Other) { return Other.bEnemy != Entry.bEnemy && IsValid(Other.Unit) && Other.Unit->IsUnitAlive(); });
+    if (!bOpponentAlive) return;
+    if (ActionBlockedUntil.IsValidIndex(Index) && SimulationTime < ActionBlockedUntil[Index]) return;
+    if (CombatStatusRules::IsActiveThisRound(Entry.Statuses, ProjectACombatTags::Status_Frozen))
+    {
+        Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "AutoFrozen", "빙결: 행동 불가");
+        return;
+    }
+    // Clear the finished command first so its approach tile no longer reserves the grid.
+    // 끝난 명령의 접근 칸이 Grid를 계속 예약하지 않도록 먼저 비웁니다.
+    FCombatRoundCommand Idle;
+    Idle.UnitId = Entry.UnitId;
+    Idle.DestinationCoord = Entry.HomeCoord;
+    Idle.TargetCoord = Entry.HomeCoord;
+    Entry.Command = Idle;
+    // Auto battle never spends inventory consumables; only cooldown-ready skills are candidates.
+    // 자동 전투는 가방 소모품을 쓰지 않으며 쿨타임이 끝난 스킬만 후보입니다.
+    const auto IsAllowed = [this, Index](const FCombatRoundCommand& Command)
+    {
+        const FCombatRoundSkill* Skill = FindSkill(Command.SkillId);
+        FText Error;
+        return Skill && !RunRecoveryRules::IsConsumable(*Skill) && IsSkillReady(Index, Command.SkillId) && ValidateCommand(Command, Error);
+    };
+    FCombatRoundCommand Command = Idle;
+    if (CombatStatusRules::IsActiveThisRound(Entry.Statuses, ProjectACombatTags::Status_Confused))
+    {
+        const TArray<FCombatRoundCommand> Candidates = CombatAIPlanning::CollectCommands(View, BuildPlanningState(), Index, IsAllowed);
+        // Seed from the combat, simulation time and unit so the server choice is reproducible.
+        // 전투·시뮬레이션 시각·유닛으로 시드를 만들어 서버 선택을 재현할 수 있게 합니다.
+        const uint32 Seed = HashCombine(HashCombine(GetTypeHash(View.CombatId), GetTypeHash(FMath::FloorToInt64(SimulationTime * 100.0))), GetTypeHash(Entry.UnitId));
+        FRandomStream Stream(static_cast<int32>(Seed));
+        if (!Candidates.IsEmpty()) Command = Candidates[Stream.RandRange(0, Candidates.Num() - 1)];
+    }
+    else Command = CombatAIPlanning::ChooseCommand(View, BuildPlanningState(), Index, IsAllowed);
+    const FCombatRoundSkill* Skill = Command.SkillId.IsNone() ? nullptr : FindSkill(Command.SkillId);
+    if (!Skill)
+    {
+        Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "AutoCooldownWait", "쿨타임 대기");
+        return;
+    }
+    Entry.Command = Command;
+    if (Skill->MPCost > 0) Entry.Unit->ConsumeMP(Skill->MPCost);
+    if (Skill->SubActionPointCost > 0) Entry.Unit->ConsumeSubActionPoint(Skill->SubActionPointCost);
+    // The cooldown starts when the skill is used.
+    // 쿨타임은 스킬을 사용하는 시점에 시작합니다.
+    SkillReadyAt[Index].Add(Command.SkillId, SimulationTime + FMath::Max(0.1f, Skill->CooldownSeconds));
+    Entry.StartDelay = static_cast<float>(SimulationTime);
+    PrepareActionRuntime(Index);
 }
 
 void ACombatRoundCoordinator::Tick(float DeltaSeconds)
@@ -1185,6 +1330,11 @@ void ACombatRoundCoordinator::AdvanceSimulation(float StepSeconds)
             Entry.Ammo -= Action.PendingAmmoCost;
             Action.PendingAmmoCost = 0;
         }
+    }
+    if (bAutoBattle && SkillReadyAt.Num() == View.Units.Num())
+    {
+        AdvanceAutoStatusPulse();
+        for (int32 Index = 0; Index < View.Units.Num(); ++Index) TryStartAutoAction(Index);
     }
     FinishRoundIfSettled();
 }
@@ -1661,6 +1811,13 @@ void ACombatRoundCoordinator::ApplyStatusesFromHit(int32 Index, const FCombatRou
         if (Status == ProjectACombatTags::Status_Stunned)
         {
             TryBlockWaitingAction(Index, NSLOCTEXT("CombatRoundCoordinatorText", "StatusStunBlocked", "스턴: 이번 행동 차단"));
+            // Auto battle starts actions at once, so stun also delays the next action for a fixed time.
+            // 자동 전투는 행동을 즉시 시작하므로 스턴이 다음 행동도 고정 시간 동안 지연합니다.
+            if (bAutoBattle && ActionBlockedUntil.IsValidIndex(Index))
+            {
+                ActionBlockedUntil[Index] = FMath::Max(ActionBlockedUntil[Index], SimulationTime + StunSeconds);
+                Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "AutoStunned", "스턴: 행동 지연");
+            }
         }
         else if (Status == ProjectACombatTags::Status_Frozen)
         {
@@ -1801,9 +1958,9 @@ void ACombatRoundCoordinator::FinishRoundIfSettled()
     {
         if (!CombatRoundRules::IsTerminal(Entry.ActionPhase)) return;
     }
-    // Burn and poison resolve once after every action and projectile settles, before the result check.
-    // 화상과 중독은 모든 행동과 투사체가 정리된 뒤 결과 판정 전에 한 번 처리합니다.
-    ApplyRoundEndStatuses();
+    // Burn and poison resolve once after every action and projectile settles, before the result check; auto battle uses status pulses instead.
+    // 화상과 중독은 모든 행동과 투사체가 정리된 뒤 결과 판정 전에 한 번 처리하며 자동 전투는 상태 펄스를 대신 사용합니다.
+    if (!bAutoBattle) ApplyRoundEndStatuses();
     bool bPlayersAlive = false;
     bool bEnemiesAlive = false;
     for (const FCombatRoundUnitView& Entry : View.Units)
@@ -1814,7 +1971,9 @@ void ACombatRoundCoordinator::FinishRoundIfSettled()
     }
     if (bPlayersAlive && bEnemiesAlive)
     {
-        BeginPlanning();
+        // Auto battle keeps one continuous resolution while both teams live; idle units wait for cooldowns.
+        // 자동 전투는 양 팀이 살아 있는 동안 하나의 연속 해결을 유지하며 대기 유닛은 쿨타임을 기다립니다.
+        if (!bAutoBattle) BeginPlanning();
         return;
     }
     for (int32 Index = 0; Index < View.Units.Num(); ++Index)

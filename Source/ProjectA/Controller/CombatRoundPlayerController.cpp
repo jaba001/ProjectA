@@ -129,6 +129,14 @@ void ACombatRoundPlayerController::UpdateRoundCamera()
         return;
     }
     EnsureRoundCamera(Coordinator->GetArena());
+    // Continuous auto battle repeats every unit's action, so it keeps the tactical view instead of cutting to the shoulder.
+    // 연속 자동 전투는 모든 유닛이 행동을 반복하므로 숄더뷰로 전환하지 않고 전술뷰를 유지합니다.
+    if (Coordinator->IsAutoBattle())
+    {
+        ShoulderFocus.Reset();
+        ReturnToTacticalCamera();
+        return;
+    }
     // Replicated readiness and action phases drive presentation, never the optimistic Ready request.
     // 낙관적 준비 요청이 아닌 복제된 준비 상태와 행동 단계로 연출을 구동합니다.
     const FCombatRoundView& View = Coordinator->GetView();

@@ -23,6 +23,7 @@
 #include "Controller/CombatRoundPlayerController.h"
 #include "Game/Encounter/CombatArena.h"
 #include "Game/Run/EquipmentCombatRules.h"
+#include "Game/Run/RunRecoveryTypes.h"
 #include "Grid/Combat/CombatGridManager.h"
 #include "Grid/Combat/CombatGridTile.h"
 #include "UI/Theme/DemonicUITheme.h"
@@ -684,7 +685,22 @@ void UCombatRoundPlanningWidget::RefreshPartyCards(const ACombatRoundCoordinator
         const FText Plan = Unit->HP <= 0.f ? NSLOCTEXT("CombatPlanning", "Dead", "사망") : Planned ? SkillName(*Planned) : Unit->Command.SkillId.IsNone() ? NSLOCTEXT("CombatPlanning", "SkipTurn", "턴 넘기기") : NSLOCTEXT("CombatPlanning", "UnknownSkill", "스킬 확인 필요");
         Detail = FText::Format(NSLOCTEXT("CombatPlanning", "DetailPlan", "{0}\n{1}"), Detail, Plan);
         if (Unit->bHasMovePlan) Detail = FText::Format(NSLOCTEXT("CombatPlanning", "DetailMove", "{0}\n이동 ({1},{2})"), Detail, FText::AsNumber(Unit->MoveDestinationCoord.X), FText::AsNumber(Unit->MoveDestinationCoord.Y));
-        if (Unit->HP > 0.f && Unit->bReady) Detail = FText::Format(NSLOCTEXT("CombatPlanning", "DetailReady", "{0}\n준비 완료"), Detail);
+        if (Coordinator->IsAutoBattle())
+        {
+            // Auto battle lists each skill's remaining cooldown instead of readiness.
+            // 자동 전투는 준비 상태 대신 스킬별 남은 쿨타임을 표시합니다.
+            FNumberFormattingOptions Seconds;
+            Seconds.SetMinimumFractionalDigits(1).SetMaximumFractionalDigits(1);
+            for (int32 SkillIndex = 0; SkillIndex < Unit->SkillIds.Num() && Unit->HP > 0.f; ++SkillIndex)
+            {
+                const FCombatRoundSkill* Skill = Coordinator->FindSkill(Unit->SkillIds[SkillIndex]);
+                if (!Skill || RunRecoveryRules::IsConsumable(*Skill)) continue;
+                const float Remaining = Unit->SkillCooldowns.IsValidIndex(SkillIndex) ? Unit->SkillCooldowns[SkillIndex] : 0.f;
+                const FText State = Remaining > 0.f ? FText::Format(NSLOCTEXT("CombatPlanning", "CooldownRemaining", "{0}초"), FText::AsNumber(Remaining, &Seconds)) : NSLOCTEXT("CombatPlanning", "CooldownReady", "준비");
+                Detail = FText::Format(NSLOCTEXT("CombatPlanning", "DetailCooldown", "{0}\n{1} · {2}"), Detail, SkillName(*Skill), State);
+            }
+        }
+        else if (Unit->HP > 0.f && Unit->bReady) Detail = FText::Format(NSLOCTEXT("CombatPlanning", "DetailReady", "{0}\n준비 완료"), Detail);
         PartyDetails[Index]->SetText(Detail);
     }
 }
@@ -899,6 +915,11 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
         {
             ReadyLabel = View.Phase == ECombatRoundPhase::Resolving ? NSLOCTEXT("CombatPlanning", "ExecutingBattle", "전투 실행 중") : RoundPhaseName(View.Phase);
             InputHint = View.Phase == ECombatRoundPhase::Resolving ? NSLOCTEXT("CombatPlanning", "PlansLocked", "계획이 확정되었습니다. 다음 계획 단계에서 변경할 수 있습니다.") : RoundPhaseName(View.Phase);
+            if (Coordinator->IsAutoBattle() && View.Phase == ECombatRoundPhase::Resolving)
+            {
+                ReadyLabel = NSLOCTEXT("CombatPlanning", "AutoBattleLabel", "자동 전투 중");
+                InputHint = NSLOCTEXT("CombatPlanning", "AutoBattleHint", "모든 유닛이 쿨타임이 끝난 스킬을 자동으로 사용합니다.");
+            }
         }
         else if (Controller->IsRoundRequestPending())
         {

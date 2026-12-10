@@ -1,6 +1,6 @@
 # ProjectA
 
-Unreal Engine 5.8 기반의 파티·Grid 라운드 전투 로그라이트다. UI 중심으로 Run을 진행하고 파티 빌드를 성장시키며, 상대 Snapshot을 쓰는 Async PvP와 최대 4인 Co-op을 목표로 한다.
+Unreal Engine 5.8 기반의 파티·Grid 오토배틀 로그라이트다. UI 중심으로 Run을 진행하고 파티 빌드를 성장시키며, 상대 Snapshot을 쓰는 Async PvP와 최대 4인 Co-op을 목표로 한다.
 
 README에는 개요·실행·빌드·문서 안내만 둔다. 기능별 상세 규칙은 [GAME_STATUS](Docs/GAME_STATUS.md)·[PROJECT_PLAN](Docs/PROJECT_PLAN.md)·[UI_README](Docs/UI_README.md)·[MULTIPLAYER](Docs/MULTIPLAYER.md)에 있다. 완료 이력과 검증 근거는 커밋 본문으로 관리하며, 이전 HISTORY·기획 문서는 커밋 `28adbfd6`까지의 Git 이력에서 볼 수 있다.
 
@@ -11,7 +11,7 @@ README에는 개요·실행·빌드·문서 안내만 둔다. 기능별 상세 �
 | 영역 | 현재 구현 | 기준 문서 |
 |---|---|---|
 | Run | (인카운터 3회 → PvE → 인카운터 3회 → 로컬 Snapshot) × 10. Run 종료 시 MMR만 반영하는 정책(정산 미구현) | [Run 진행](Docs/GAME_STATUS.md#2-run-진행) |
-| 전투 | 라운드 계획 후 속도 차만큼 시간차 자동 실행. 이동 SAP, 스킬 MP(GAS). 서버 충돌 판정 | [전투 규칙](Docs/GAME_STATUS.md#6-라운드-전투) |
+| 전투 | 스킬별 쿨타임 기반 풀 오토배틀. 스킬 MP(GAS). 서버 충돌 판정 | [전투 규칙](Docs/GAME_STATUS.md#6-오토배틀-전투) |
 | 장비·스킬 | 무기 2·방어구 4·액세서리 1칸. 무기는 고정 등급과 태그 조건으로 추첨한 스킬 1개 | [장비](Docs/GAME_STATUS.md#3-장비와-무기-스킬) |
 | 상점·인카운터 | 기본·등급별·태그별 상점, 회복의 샘물·물약 상점. 구매·판매·리롤 | [상점 분류](Docs/GAME_STATUS.md#4-상점과-인카운터) |
 | PvE 난이도 | 하·중·상(초원·석조 던전·얼음 성채). 편성·체력 곡선·골드는 CSV | [난이도 규칙](Docs/PROJECT_PLAN.md#5-1-목표-run과-회복-시험-데이터) |
@@ -26,7 +26,7 @@ README에는 개요·실행·빌드·문서 안내만 둔다. 기능별 상세 �
 
 1. UE 5.8에서 `ProjectA.uproject`를 열고 `/Game/User_JeHoon/LEVEL/Core/MainMenu`를 연다.
 2. **게임 시작 → 싱글플레이**에서 캐릭터를 1~4명 만들고, 직접 조작할 1명을 선택한 뒤 Start Game을 누른다.
-3. 전투는 **대상 클릭 → 장착 스킬 선택 → 준비 완료** 순서로 진행한다. 이동은 **이동 예약 · SAP 1 → 아군 빈칸 클릭**으로 예약한다. 스킬 없이 준비 완료하면 행동하지 않고 턴을 넘긴다.
+3. 전투는 입력 없이 자동 진행되며 각 유닛이 쿨타임이 끝난 스킬을 사용한다. DebugCombat은 기존 라운드 계획(대상 클릭 → 스킬 선택 → 준비 완료)을 유지한다.
 4. Gameplay에서 `I`는 장비·가방, `Esc`/`O`는 설정을 연다. 기본 PIE에서는 `Esc`가 에디터 종료에 쓰이므로 단축키는 독립 게임 창에서 확인한다.
 
 | 진입점 | 용도 |

@@ -10,7 +10,7 @@
 | UI 구조 | [UI_README](UI_README.md) |
 | 에셋 도구 명령 | [Scripts README](../Source/ProjectAEditor/Scripts/README.md) |
 
-- 전투는 [GAME_STATUS 6절](GAME_STATUS.md#6-라운드-전투)의 행동 계획·시간차 실행이다. 순차 턴·AI 연속 행동·End Turn은 제거했고 이전 Blueprint 참조용 클래스·프로퍼티만 남긴다.
+- 전투는 [GAME_STATUS 6절](GAME_STATUS.md#6-오토배틀-전투)의 쿨타임 오토배틀이다(DebugCombat은 라운드 계획 유지). 순차 턴·AI 연속 행동·End Turn은 제거했고 이전 Blueprint 참조용 클래스·프로퍼티만 남긴다.
 - 저장된 준비 완료 경계에서만 복구한다. 진행 중 시전·투사체의 임의 시점 복원은 없고 이전 순차 Combat 저장은 거절한다.
 - 수치는 진행용 시험값이다. 온라인 미구현 범위는 [멀티플레이 계약](MULTIPLAYER.md#9-steamplayfab와-남은-서비스-정책)을 따른다.
 

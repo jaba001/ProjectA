@@ -20,6 +20,9 @@ namespace RunSkillBalance
     // Battles without a Run read the current SKILL_BALANCE MP cost so DebugCombat matches new Runs.
     // Run 없는 전투는 현재 SKILL_BALANCE의 MP 비용을 읽어 DebugCombat을 새 Run과 맞춥니다.
     PROJECTA_API bool ApplyCurrentMPCost(const FPrimaryAssetId& SkillAssetId, FCombatRoundSkill& Skill, FText& OutError);
+    // Every battle reads the current SKILL_COOLDOWNS table; a missing row uses the default seconds.
+    // 모든 전투는 현재 SKILL_COOLDOWNS 표를 읽으며 행이 없으면 기본 초를 사용합니다.
+    PROJECTA_API bool ApplyCurrentCooldown(const FPrimaryAssetId& SkillAssetId, float DefaultSeconds, FCombatRoundSkill& Skill, FText& OutError);
     PROJECTA_API bool Validate(const FRunWeaponSkillRulesState& State, FText& OutError);
     PROJECTA_API bool IsValid(const FRunSkillBalance& Balance);
     PROJECTA_API bool IsEmpty(const FRunSkillBalance& Balance);

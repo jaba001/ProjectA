@@ -85,6 +85,9 @@ public:
     const TArray<FCombatRoundSkill>& GetSkills() const { return Skills; }
     const FCombatRoundSkill* FindSkill(FName SkillId) const;
     ACombatArena* GetArena() const { return Arena; }
+    // Every unit uses ready skills on cooldown without human planning.
+    // 모든 유닛이 인간 계획 없이 준비된 스킬을 쿨타임마다 사용합니다.
+    bool IsAutoBattle() const { return bAutoBattle; }
 
 private:
     struct FActionRuntime
@@ -128,6 +131,23 @@ private:
 
     UPROPERTY(Replicated)
     bool bSAPMovementInProgress = false;
+
+    UPROPERTY(Replicated)
+    bool bAutoBattle = false;
+
+    // Auto battle runtime: simulation time each skill becomes ready, stun end per unit and the next status pulse.
+    // 자동 전투 런타임: 스킬별 준비 시각, 유닛별 스턴 종료 시각, 다음 상태 펄스입니다.
+    TArray<TMap<FName, double>> SkillReadyAt;
+    TArray<double> ActionBlockedUntil;
+    double NextStatusPulse = 0.0;
+    float StatusPulseSeconds = 3.f;
+    float StunSeconds = 1.f;
+    void PrepareActionRuntime(int32 Index);
+    void ResetAutoBattleRuntime();
+    void ApplyAutoPlanningBoundary();
+    void AdvanceAutoStatusPulse();
+    void TryStartAutoAction(int32 Index);
+    bool IsSkillReady(int32 Index, FName SkillId) const;
 
     UPROPERTY(Replicated)
     TObjectPtr<ACombatArena> Arena = nullptr;

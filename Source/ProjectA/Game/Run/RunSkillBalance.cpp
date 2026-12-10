@@ -179,6 +179,36 @@ bool RunSkillBalance::ApplyCurrentMPCost(const FPrimaryAssetId& SkillAssetId, FC
     return true;
 }
 
+bool RunSkillBalance::ApplyCurrentCooldown(const FPrimaryAssetId& SkillAssetId, float DefaultSeconds, FCombatRoundSkill& Skill, FText& OutError)
+{
+    Skill.CooldownSeconds = DefaultSeconds;
+    FString CooldownCsv;
+    // A missing table or row keeps the default cooldown.
+    // 표나 행이 없으면 기본 쿨타임을 유지합니다.
+    if (!FFileHelper::LoadFileToString(CooldownCsv, *FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/SKILL_COOLDOWNS.csv")))) return true;
+    const FCsvParser Parser(MoveTemp(CooldownCsv));
+    const FCsvParser::FRows& Rows = Parser.GetRows();
+    if (Rows.IsEmpty() || Rows[0].Num() < 3 || FCString::Strcmp(Rows[0][0], TEXT("스킬 ID")) != 0 || FCString::Strcmp(Rows[0][2], TEXT("쿨타임(초)")) != 0)
+    {
+        OutError = NSLOCTEXT("RunSkillBalance", "InvalidCooldownHeader", "스킬 쿨타임 CSV의 열이 올바르지 않습니다.");
+        return false;
+    }
+    const FString Id = SkillAssetId.ToString();
+    for (int32 Index = 1; Index < Rows.Num(); ++Index)
+    {
+        if (Rows[Index].Num() < 3 || Id != Rows[Index][0]) continue;
+        float Seconds = 0.f;
+        if (!RunSkillBalanceInternal::Number(Rows[Index][2], Seconds) || Seconds < 0.1f || Seconds > 60.f)
+        {
+            OutError = NSLOCTEXT("RunSkillBalance", "InvalidCooldown", "스킬 쿨타임 CSV의 쿨타임은 0.1~60초여야 합니다.");
+            return false;
+        }
+        Skill.CooldownSeconds = Seconds;
+        return true;
+    }
+    return true;
+}
+
 bool RunSkillBalance::ParseStatusEffects(FString StatusCsv, TMap<FString, TArray<FCombatStatusApplication>>& OutStatuses, FText& OutError)
 {
     OutStatuses.Reset();

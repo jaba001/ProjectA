@@ -425,6 +425,11 @@ struct PROJECTA_API FCombatRoundSkill
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cost", meta = (ClampMin = "0", ClampMax = "100"))
     int32 AmmoCost = 0;
+
+    // Auto battle cooldown read from the current SKILL_COOLDOWNS table at combat start.
+    // 전투 시작 시 현재 SKILL_COOLDOWNS 표에서 읽는 자동 전투 쿨타임입니다.
+    UPROPERTY(BlueprintReadOnly, Category = "Cost")
+    float CooldownSeconds = 0.f;
 };
 
 // Requests carry identifiers and coordinates, never client-authored damage or timing.
@@ -519,6 +524,11 @@ struct PROJECTA_API FCombatRoundUnitView
     // 해로운 상태는 전투 안에서만 유지되며 전투가 끝나면 정리됩니다.
     UPROPERTY(BlueprintReadOnly)
     TArray<FCombatStatusEntry> Statuses;
+
+    // Remaining auto battle cooldown per entry of SkillIds, in seconds.
+    // SkillIds 항목별 남은 자동 전투 쿨타임(초)입니다.
+    UPROPERTY(BlueprintReadOnly)
+    TArray<float> SkillCooldowns;
 };
 
 USTRUCT(BlueprintType)

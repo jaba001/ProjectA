@@ -179,6 +179,9 @@ bool ACombatRoundCoordinator::RestorePlanningCheckpoint(const FCombatCheckpointD
     for (FCombatRoundUnitView& Entry : Restored.Units) Entry.StartDelay = CombatRoundRules::StartDelay(HighestSpeed, Entry.Speed);
     const FCombatRoundView PreviousView = View;
     View = MoveTemp(Restored);
+    // Auto battle resumes from the opening boundary; saved human drafts from round planning are discarded.
+    // 자동 전투는 시작 경계에서 재개하며 라운드 계획 시절의 인간 초안은 버립니다.
+    if (bAutoBattle) ApplyAutoPlanningBoundary();
     if (!ValidateDestinations(OutError))
     {
         View = PreviousView;
