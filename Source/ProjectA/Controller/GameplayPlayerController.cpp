@@ -5,6 +5,7 @@
 #include "Camera/CameraActor.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Game/Town/TownBuilding.h"
+#include "Game/Run/RunTownLayout.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
@@ -209,6 +210,11 @@ void AGameplayPlayerController::RequestSelectRunEncounter(FName EncounterId)
 void AGameplayPlayerController::RequestLeaveRunEncounter()
 {
     if (!IsShopPurchasePending() && CanIssueRunCommands() && EncounterManager) EncounterManager->LeaveRunEncounter();
+}
+
+void AGameplayPlayerController::RequestSwitchTownShopCategory(FGameplayTag Category)
+{
+    if (!IsShopPurchasePending() && CanIssueRunCommands() && EncounterManager) EncounterManager->SwitchTownShopCategory(Category);
 }
 
 void AGameplayPlayerController::RequestToggleInventory()
@@ -876,12 +882,27 @@ void AGameplayPlayerController::RefreshEncounterPresentation(const FGameplayView
     GetWorldTimerManager().SetTimer(EncounterPresentationTimer, FTimerDelegate::CreateUObject(this, &AGameplayPlayerController::FinishEncounterPresentation, PresentationGeneration), 0.65f, false);
 }
 
-ATownBuilding* AGameplayPlayerController::FindTownBuilding(int32 SlotIndex) const
+ATownBuilding* AGameplayPlayerController::FindTownBuilding(FGameplayTag TownTag, int32 SlotIndex) const
 {
     ATownBuilding* Found = nullptr;
     for (TActorIterator<ATownBuilding> It(GetWorld()); It; ++It)
     {
-        if (It->GetSlotIndex() == SlotIndex && (!Found || It->GetPathName() < Found->GetPathName())) Found = *It;
+        if (It->GetSlotIndex() == SlotIndex && It->BelongsToTown(TownTag) && (!Found || It->GetPathName() < Found->GetPathName())) Found = *It;
+    }
+    return Found;
+}
+
+AActor* AGameplayPlayerController::FindTownOverview(FGameplayTag TownTag) const
+{
+    // Overview cameras carry "TownOverview" plus their theme tag name; an untagged one is the basic town's.
+    // 전경 카메라는 "TownOverview"와 테마 태그 이름을 가지며 테마가 없으면 기본 마을 카메라입니다.
+    AActor* Found = nullptr;
+    for (TActorIterator<ACameraActor> It(GetWorld()); It; ++It)
+    {
+        if (!It->ActorHasTag(TEXT("TownOverview"))) continue;
+        const bool bThemed = It->Tags.ContainsByPredicate([](const FName& Tag) { return Tag.ToString().StartsWith(TEXT("Town.Theme.")); });
+        const bool bMatches = bThemed ? It->ActorHasTag(TownTag.GetTagName()) : TownTag == RunTownLayout::GetBasicTownTag();
+        if (bMatches && (!Found || It->GetPathName() < Found->GetPathName())) Found = *It;
     }
     return Found;
 }
@@ -904,15 +925,9 @@ void AGameplayPlayerController::RefreshTownPresentation(const FGameplayViewState
     if (View.Phase == ERunPhase::Shop)
     {
         const int32 SlotIndex = Progress.Offers.IndexOfByPredicate([&Progress](const FRunEncounterOffer& Offer) { return Offer.EncounterId == Progress.SelectedEncounterId; });
-        Target = FindTownBuilding(SlotIndex);
+        Target = FindTownBuilding(Progress.TownTag, SlotIndex);
     }
-    if (!Target)
-    {
-        for (TActorIterator<ACameraActor> It(GetWorld()); It; ++It)
-        {
-            if (It->ActorHasTag(TEXT("TownOverview")) && (!Target || It->GetPathName() < Target->GetPathName())) Target = *It;
-        }
-    }
+    if (!Target) Target = FindTownOverview(Progress.TownTag);
     PresentationPhase = View.Phase;
     PresentedEncounterId = Progress.SelectedEncounterId;
     PresentedCompletedCount = Progress.AfterCompletedNodeCount;
@@ -948,7 +963,7 @@ bool AGameplayPlayerController::SelectTownBuildingAtScreen(const FVector2D& Scre
     for (TActorIterator<ATownBuilding> It(GetWorld()); It; ++It)
     {
         float Distance = 0.f;
-        if (It->TraceClick(Origin, End, Distance) && Distance < NearestDistance)
+        if (It->BelongsToTown(View.EncounterProgress.TownTag) && It->TraceClick(Origin, End, Distance) && Distance < NearestDistance)
         {
             Nearest = *It;
             NearestDistance = Distance;

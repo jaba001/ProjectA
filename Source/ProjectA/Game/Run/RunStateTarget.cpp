@@ -73,6 +73,7 @@ bool URunStateSubsystem::ConfigureTargetRun(URunSaveGame* Save, FText& OutError)
     Save->EncounterProgress.SchemaVersion = Save->TargetRun.IsTownRun() ? FRunEncounterProgress::TownSchemaVersion : 2;
     Save->EncounterProgress.AfterCompletedNodeCount = 0;
     if (!UTargetRunDefinitionDataAsset::BuildOffers(Save->TargetRun, 0, 0, Save->EncounterProgress.Offers)) return false;
+    if (Save->TargetRun.IsTownRun() && !RunTownLayout::ApplyVisit(Save->TargetRun, 0, Save->EncounterProgress)) return false;
     Save->GoldRewardState = FRunGoldRewardState();
     Save->Phase = ERunPhase::EncounterChoice;
     const UPartyDefinitionDataAsset* Catalog = PartyDefinition ? PartyDefinition.Get() : GetDefault<UPartyDefinitionDataAsset>();

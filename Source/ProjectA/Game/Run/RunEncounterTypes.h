@@ -73,6 +73,11 @@ struct PROJECTA_API FRunTownShopStock
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Town")
     FName EncounterId;
 
+    // Each basic-shop category keeps its own stock and reroll.
+    // 기본 상점의 분류마다 진열과 리롤을 따로 유지합니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Town")
+    FGameplayTag CategoryTag;
+
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Town")
     TArray<FRunItemShopOffer> Offers;
 
@@ -114,7 +119,30 @@ struct PROJECTA_API FRunEncounterProgress
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Town")
     TArray<FRunTownShopStock> TownStocks;
 
+    // The visited town, copied from the frozen definition so clients can present it without the Run table.
+    // 방문 중인 마을이며 클라이언트가 Run 표 없이 표시하도록 고정 정의에서 복사합니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Town")
+    FName TownId;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Town")
+    FText TownName;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Town")
+    FGameplayTag TownTag;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Town")
+    TArray<FGameplayTag> TownShopCategories;
+
+    // The category tab open in the basic shop; none outside it.
+    // 기본 상점에서 열린 분류 탭이며 그 밖에서는 비어 있습니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Town")
+    FGameplayTag ActiveShopCategory;
+
     const FRunEncounterOffer* FindSelectedOffer() const;
+    // Basic item shops in a town browse categories; other shops keep their encounter query.
+    // 마을의 기본 아이템 상점은 분류를 둘러보며 다른 상점은 인카운터 조건을 유지합니다.
+    bool UsesTownShopCategories(const FRunEncounterOffer& Offer) const;
+    const FRunTownShopStock* FindTownStock(FName EncounterId, FGameplayTag CategoryTag) const;
     bool IsItemShop() const;
     bool IsTownVisit() const { return SchemaVersion == TownSchemaVersion; }
 };

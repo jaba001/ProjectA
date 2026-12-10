@@ -183,12 +183,14 @@ bool UTargetRunDefinitionDataAsset::Validate(const FRunTargetState& State, const
     {
         if (bTown)
         {
-            if (State.CompletedEncounterChoices[Index] != State.TownId) return false;
+            const FRunTownDefinition* Town = RunTownLayout::SelectTown(State, Index);
+            if (!Town || State.CompletedEncounterChoices[Index] != Town->TownId) return false;
             continue;
         }
         TArray<FRunEncounterOffer> Offers;
         if (!BuildOffers(State, Index / 3, Index % 3, Offers) || !Offers.ContainsByPredicate([&State, Index](const FRunEncounterOffer& Offer) { return Offer.EncounterId == State.CompletedEncounterChoices[Index]; })) return false;
     }
+    if (bTown && !RunTownLayout::MatchesVisit(State, Encounter.AfterCompletedNodeCount, Encounter)) return false;
     TArray<FRunEncounterOffer> ExpectedOffers;
     if (!BuildOffers(State, Encounter.AfterCompletedNodeCount, Encounter.VisitIndex, ExpectedOffers) || ExpectedOffers.Num() != Encounter.Offers.Num()) return false;
     for (int32 Index = 0; Index < ExpectedOffers.Num(); ++Index)

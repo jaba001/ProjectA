@@ -2,6 +2,7 @@
 
 #include "Camera/CameraComponent.h"
 #include "Components/BoxComponent.h"
+#include "Game/Run/RunTownLayout.h"
 
 ATownBuilding::ATownBuilding()
 {
@@ -21,6 +22,11 @@ ATownBuilding::ATownBuilding()
     FocusCamera->SetupAttachment(SceneRoot);
     FocusCamera->SetRelativeLocationAndRotation(FVector(900.f, 0.f, 500.f), FRotator(-20.f, 180.f, 0.f));
     FocusCamera->SetFieldOfView(55.f);
+}
+
+bool ATownBuilding::BelongsToTown(FGameplayTag VisitedTownTag) const
+{
+    return TownTag.IsValid() ? TownTag == VisitedTownTag : VisitedTownTag == RunTownLayout::GetBasicTownTag();
 }
 
 bool ATownBuilding::TraceClick(const FVector& Start, const FVector& End, float& OutDistance) const

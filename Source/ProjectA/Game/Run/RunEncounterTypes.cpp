@@ -92,3 +92,13 @@ bool FRunEncounterProgress::IsItemShop() const
     const FRunEncounterOffer* Offer = FindSelectedOffer();
     return Offer && Offer->IsItemShop();
 }
+
+bool FRunEncounterProgress::UsesTownShopCategories(const FRunEncounterOffer& Offer) const
+{
+    return IsTownVisit() && !TownShopCategories.IsEmpty() && Offer.IsItemShop() && Offer.GetResolvedTag() == FRunEncounterOffer::GetBasicItemShopTag();
+}
+
+const FRunTownShopStock* FRunEncounterProgress::FindTownStock(FName EncounterId, FGameplayTag CategoryTag) const
+{
+    return TownStocks.FindByPredicate([EncounterId, CategoryTag](const FRunTownShopStock& Stock) { return Stock.EncounterId == EncounterId && Stock.CategoryTag == CategoryTag; });
+}

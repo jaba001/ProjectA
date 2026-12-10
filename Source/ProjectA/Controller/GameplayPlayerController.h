@@ -42,6 +42,7 @@ public:
     void RequestContinueRun();
     void RequestSelectRunEncounter(FName EncounterId);
     void RequestLeaveRunEncounter();
+    void RequestSwitchTownShopCategory(FGameplayTag Category);
     // Select the town building under a viewport position; false when no building slot is there.
     // 뷰포트 위치 아래의 마을 건물을 선택하며 건물 슬롯이 없으면 false를 반환합니다.
     bool SelectTownBuildingAtScreen(const FVector2D& ScreenPosition);
@@ -99,7 +100,8 @@ private:
     void RevealCombat(uint32 Generation);
     bool PrepareDungeonRoutes(const FGameplayViewState& View);
     void RefreshTownPresentation(const FGameplayViewState& View);
-    ATownBuilding* FindTownBuilding(int32 SlotIndex) const;
+    ATownBuilding* FindTownBuilding(FGameplayTag TownTag, int32 SlotIndex) const;
+    AActor* FindTownOverview(FGameplayTag TownTag) const;
     void ExecuteShopPurchase(FGuid CharacterId, FName OfferId, int32 ExpectedShopRevision);
     void ExecuteItemSale(FGuid RequestId, const FRunItemSaleCommand& Command);
     void ExecuteEquipmentChange(const FRunEquipmentCommand& Command);

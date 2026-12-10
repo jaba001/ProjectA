@@ -33,6 +33,7 @@ protected:
 private:
     void HandleSelection(FName EncounterId);
     void HandleLeave(FName ActionId);
+    void HandleShopCategory(FName CategoryTagName);
     void HandlePurchase(FName OfferId);
     void HandleInventory(FName ActionId);
     bool bRunCommandsAllowed = false;
@@ -62,6 +63,12 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UBorder> TownClickCatcher;
+
+    UPROPERTY(Transient)
+    TObjectPtr<class UHorizontalBox> ShopCategoryTabs;
+
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UGameplayActionButton>> ShopCategoryButtons;
 
     UPROPERTY(Transient)
     TObjectPtr<UTextBlock> Title;

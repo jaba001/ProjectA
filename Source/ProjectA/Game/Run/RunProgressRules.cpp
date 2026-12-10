@@ -100,15 +100,23 @@ bool RunProgressRules::ValidateEncounterProgress(const FRunRouteDefinition& Rout
                 if (Offer.EncounterId.IsNone() || TownIds.Contains(Offer.EncounterId) || Offer.DisplayName.IsEmpty() || !Offer.IsSupportedEncounter()) return false;
                 TownIds.Add(Offer.EncounterId);
             }
-            TSet<FName> StockIds;
+            if (Encounter.TownId.IsNone() || Encounter.TownName.IsEmpty() || !Encounter.TownTag.IsValid() || Encounter.TownShopCategories.Num() > 6) return false;
+            TSet<TPair<FName, FGameplayTag>> StockIds;
             for (const FRunTownShopStock& Stock : Encounter.TownStocks)
             {
                 const FRunEncounterOffer* Shop = Encounter.Offers.FindByPredicate([&Stock](const FRunEncounterOffer& Offer) { return Offer.EncounterId == Stock.EncounterId; });
-                if (!Shop || !Shop->IsItemShop() || StockIds.Contains(Stock.EncounterId) || Stock.Offers.Num() > 5 || Stock.RerollPrice <= 0) return false;
-                StockIds.Add(Stock.EncounterId);
+                const TPair<FName, FGameplayTag> Key(Stock.EncounterId, Stock.CategoryTag);
+                if (!Shop || !Shop->IsItemShop() || StockIds.Contains(Key) || Stock.Offers.Num() > 5 || Stock.RerollPrice <= 0) return false;
+                // Category stocks belong only to the basic shop, and the basic shop only keeps category stocks.
+                // 분류 진열은 기본 상점에만 속하며 기본 상점은 분류 진열만 보관합니다.
+                if (Encounter.UsesTownShopCategories(*Shop) ? !Encounter.TownShopCategories.Contains(Stock.CategoryTag) : Stock.CategoryTag.IsValid()) return false;
+                StockIds.Add(Key);
             }
             const bool bTownSelected = !Encounter.SelectedEncounterId.IsNone();
             if (bTownSelected && !TownIds.Contains(Encounter.SelectedEncounterId)) return false;
+            const FRunEncounterOffer* TownSelected = Encounter.FindSelectedOffer();
+            const bool bCategoryShop = bShop && TownSelected && Encounter.UsesTownShopCategories(*TownSelected);
+            if (bCategoryShop ? !Encounter.TownShopCategories.Contains(Encounter.ActiveShopCategory) : Encounter.ActiveShopCategory.IsValid()) return false;
             if (bChoice || bShop)
             {
                 const bool bInitial = Completed == 0 && Progress.CurrentNode.IsNone() && Progress.Result == ECombatResult::None;

@@ -67,6 +67,34 @@ struct PROJECTA_API FRunTownSlot
     FGameplayTagContainer EncounterTags;
 };
 
+// One themed town frozen from TOWNS.csv: its building slots and the basic shop's browsable categories.
+// TOWNS.csv에서 고정한 테마 마을 하나이며 건물 슬롯과 기본 상점의 분류를 담습니다.
+USTRUCT(BlueprintType)
+struct PROJECTA_API FRunTownDefinition
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadOnly, SaveGame)
+    FName TownId;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame)
+    FText TownName;
+
+    // Matches the level's building actors and overview camera for this theme.
+    // 레벨의 이 테마 건물 액터와 전경 카메라에 대응합니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, meta = (Categories = "Town"))
+    FGameplayTag TownTag;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame)
+    float Weight = 1.0f;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame)
+    TArray<FRunTownSlot> Slots;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, meta = (Categories = "Item"))
+    TArray<FGameplayTag> ShopCategories;
+};
+
 // Freeze the trial table and chosen encounters in the Run, independent of external sample saves.
 // 외부 샘플 저장과 분리하여 시험 수치와 선택한 인카운터를 Run에 고정합니다.
 USTRUCT(BlueprintType)
@@ -110,16 +138,10 @@ struct PROJECTA_API FRunTargetState
     UPROPERTY(BlueprintReadOnly)
     FRunRecoveryState Recovery;
 
-    // Empty slots keep the corridor route; a frozen town replaces three-door visits with one town per boundary.
-    // 슬롯이 비면 통로 경로를 유지하며 마을을 고정하면 3문 방문을 경계마다 마을 한 곳으로 대체합니다.
+    // Empty keeps the corridor route; frozen towns replace three-door visits with one weighted town per boundary.
+    // 비어 있으면 통로 경로를 유지하며 마을을 고정하면 3문 방문을 경계마다 가중 추첨한 마을 한 곳으로 대체합니다.
     UPROPERTY(BlueprintReadOnly, SaveGame)
-    FName TownId;
+    TArray<FRunTownDefinition> Towns;
 
-    UPROPERTY(BlueprintReadOnly, SaveGame)
-    FText TownName;
-
-    UPROPERTY(BlueprintReadOnly, SaveGame)
-    TArray<FRunTownSlot> TownSlots;
-
-    bool IsTownRun() const { return !TownSlots.IsEmpty(); }
+    bool IsTownRun() const { return !Towns.IsEmpty(); }
 };

@@ -161,6 +161,20 @@ void URunEncounterWidget::NativeOnInitialized()
     ShopHint->SetAutoWrapText(true);
     ShopHint->SetWrapTextAt(540.0f);
     Actions->AddChildToVerticalBox(ShopHint)->SetPadding(FMargin(0.0f, 5.0f));
+    // Category tabs of the town basic shop; the open tab is shown disabled.
+    // 마을 기본 상점의 분류 탭이며 열린 탭은 비활성으로 표시합니다.
+    ShopCategoryTabs = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("ShopCategoryTabs"));
+    ShopCategoryTabs->SetVisibility(ESlateVisibility::Collapsed);
+    Actions->AddChildToVerticalBox(ShopCategoryTabs)->SetPadding(FMargin(0.0f, 5.0f));
+    for (int32 Index = 0; Index < 6; ++Index)
+    {
+        UGameplayActionButton* Tab = WidgetTree->ConstructWidget<UGameplayActionButton>(UGameplayActionButton::StaticClass(), FName(*FString::Printf(TEXT("Button_ShopCategory_%d"), Index)));
+        Tab->OnActionRequested.AddUObject(this, &URunEncounterWidget::HandleShopCategory);
+        UHorizontalBoxSlot* TabSlot = ShopCategoryTabs->AddChildToHorizontalBox(Tab);
+        TabSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        TabSlot->SetPadding(FMargin(3.0f, 0.0f));
+        ShopCategoryButtons.Add(Tab);
+    }
     ShopActions = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("ShopActions"));
     Actions->AddChildToVerticalBox(ShopActions);
     RecoveryButton = WidgetTree->ConstructWidget<UGameplayActionButton>(UGameplayActionButton::StaticClass(), TEXT("Button_ShopRecovery"));
@@ -543,6 +557,24 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
     TownDepartButton->SetVisibility(bTown && bDungeonChoice ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     TownDepartButton->SetIsEnabled(bTown && bDungeonChoice && bAllowRunCommands);
     TownClickCatcher->SetVisibility(bTown && bDungeonChoice && bAllowRunCommands ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    const bool bCategoryShop = bItemShop && SelectedOffer && View.EncounterProgress.UsesTownShopCategories(*SelectedOffer);
+    ShopCategoryTabs->SetVisibility(bCategoryShop ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+    for (int32 Index = 0; Index < ShopCategoryButtons.Num(); ++Index)
+    {
+        UGameplayActionButton* Tab = ShopCategoryButtons[Index];
+        const bool bVisible = bCategoryShop && View.EncounterProgress.TownShopCategories.IsValidIndex(Index);
+        Tab->SetVisibility(bVisible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+        if (!bVisible) continue;
+        const FGameplayTag Category = View.EncounterProgress.TownShopCategories[Index];
+        const bool bOpen = Category == View.EncounterProgress.ActiveShopCategory;
+        const FText Name = Category.MatchesTagExact(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon"))) ? NSLOCTEXT("RunTown", "CategoryWeapon", "무기")
+            : Category.MatchesTagExact(FGameplayTag::RequestGameplayTag(TEXT("Item.Armor"))) ? NSLOCTEXT("RunTown", "CategoryArmor", "방어구")
+            : Category.MatchesTagExact(FGameplayTag::RequestGameplayTag(TEXT("Item.Accessory"))) ? NSLOCTEXT("RunTown", "CategoryAccessory", "장신구")
+            : FText::FromString(Category.ToString());
+        Tab->Configure(Category.GetTagName(), bOpen ? FText::Format(NSLOCTEXT("RunTown", "OpenCategory", "[{0}]"), Name) : Name);
+        Tab->SetToolTipText(NSLOCTEXT("RunTown", "CategoryTooltip", "분류마다 진열과 리롤이 따로 유지됩니다."));
+        Tab->SetIsEnabled(!bOpen && bAllowRunCommands && !(Controller && Controller->IsShopPurchasePending()));
+    }
     FText DisplayMessage = View.FlowMessage;
     if (bInShop && Controller && !Controller->GetShopPurchaseMessage().IsEmpty()) DisplayMessage = DisplayMessage.IsEmpty() ? Controller->GetShopPurchaseMessage() : FText::Format(NSLOCTEXT("RunSkillShop", "FlowAndPurchaseMessage", "{0}\n{1}"), DisplayMessage, Controller->GetShopPurchaseMessage());
     if (bInShop && Controller && Controller->IsShopPurchasePending()) DisplayMessage = NSLOCTEXT("RunShop", "Pending", "상점 요청을 처리하는 중입니다.");
@@ -559,7 +591,7 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
     DungeonChoiceMessage->SetVisibility(DisplayMessage.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
     if (View.Phase == ERunPhase::EncounterChoice)
     {
-        Title->SetText(bTown ? NSLOCTEXT("RunEncounter", "TownChoose", "마을 · 들를 건물 선택") : bDungeonChoice ? NSLOCTEXT("RunEncounter", "DungeonChoose", "갈림길 · 이동할 통로 선택") : NSLOCTEXT("RunEncounter", "Choose", "인카운터 선택"));
+        Title->SetText(bTown ? FText::Format(NSLOCTEXT("RunEncounter", "TownChooseNamed", "{0} · 들를 건물 선택"), View.EncounterProgress.TownName) : bDungeonChoice ? NSLOCTEXT("RunEncounter", "DungeonChoose", "갈림길 · 이동할 통로 선택") : NSLOCTEXT("RunEncounter", "Choose", "인카운터 선택"));
     }
     else if (View.Phase == ERunPhase::Shop)
     {
@@ -599,6 +631,13 @@ FReply URunEncounterWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry,
         if (Controller->SelectTownBuildingAtScreen(PixelPosition)) return FReply::Handled();
     }
     return Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent);
+}
+
+void URunEncounterWidget::HandleShopCategory(FName CategoryTagName)
+{
+    AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
+    const FGameplayTag Category = FGameplayTag::RequestGameplayTag(CategoryTagName, false);
+    if (Controller && bRunCommandsAllowed && Category.IsValid()) Controller->RequestSwitchTownShopCategory(Category);
 }
 
 void URunEncounterWidget::HandleLeave(FName)

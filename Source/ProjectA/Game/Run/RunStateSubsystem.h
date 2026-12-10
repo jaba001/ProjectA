@@ -126,6 +126,9 @@ public:
     // In a town, leaving a building returns to the overview; leaving the overview departs for the next combat.
     // 마을에서는 건물을 나오면 전경으로 돌아가고 전경에서 나가면 다음 전투로 출발합니다.
     bool LeaveRunEncounter();
+    // Switch the town basic shop's category tab, keeping each tab's stock for this visit.
+    // 마을 기본 상점의 분류 탭을 바꾸며 탭별 진열은 이번 방문 동안 유지합니다.
+    bool SwitchTownShopCategory(FGameplayTag Category);
     bool PurchaseShopOffer(const FRunAccountId& BuyerAccountId, FGuid CharacterId, FName OfferId, FText& OutError, int32 ExpectedShopRevision = INDEX_NONE);
     bool CanChangeEquipment(const FRunAccountId& AccountId, FGuid CharacterId, FText& OutError) const;
     bool ChangeEquipment(const FRunAccountId& AccountId, const FRunEquipmentCommand& Command, FText& OutError);
@@ -170,6 +173,8 @@ private:
 
     bool ValidateSave(const URunSaveGame* Save, FText& OutError) const;
     bool LeaveTownBuilding();
+    static void StashTownShopStock(URunSaveGame& Save);
+    static bool OpenTownShopStock(URunSaveGame& Save, const FRunEncounterOffer& Offer, FGameplayTag Category, FText& OutError);
     bool ValidateGoldRewardState(const URunSaveGame* Save) const;
     bool ValidateContinuableSave(const URunSaveGame* Save, bool bStandaloneOnly, FText& OutError) const;
     bool CanContinueSavedRunInternal(bool bStandaloneOnly, FText& OutError) const;

@@ -274,5 +274,246 @@ def build():
     })
 
 
+# Themed towns sit beside the basic town on the same row; each area owns its folder so reruns replace only it.
+# 테마 마을은 기본 마을 옆 같은 줄에 두며 영역마다 폴더를 가져 다시 실행하면 그 폴더만 교체합니다.
+THEMES_ONLY = "-TownThemes" in COMMAND_LINE
+SNOW_ORIGIN = (30000.0, 40000.0, 0.0)
+VOLCANO_ORIGIN = (-30000.0, 40000.0, 0.0)
+THEME_FOLDERS = ("TownSnow", "TownVolcano", "TownFX")
+OUTLINE_MATERIAL = MATERIAL_DIR + "/M_Town_Outline"
+# Depth-edge outline: compares each pixel's depth with four neighbours relative to its own distance.
+# 깊이 경계 외곽선이며 각 픽셀 깊이를 자기 거리 대비 상하좌우 이웃과 비교합니다.
+OUTLINE_HLSL = """float2 UV = GetDefaultSceneTextureUV(Parameters, 1);
+float2 P = View.BufferSizeAndInvSize.zw * Thickness;
+float D = SceneTextureLookup(UV, 1, false).r;
+float E = abs(SceneTextureLookup(UV + float2(P.x, 0), 1, false).r - D);
+E = max(E, abs(SceneTextureLookup(UV - float2(P.x, 0), 1, false).r - D));
+E = max(E, abs(SceneTextureLookup(UV + float2(0, P.y), 1, false).r - D));
+E = max(E, abs(SceneTextureLookup(UV - float2(0, P.y), 1, false).r - D));
+float Edge = saturate((E / max(D, 1.0) - Threshold) * 40.0);
+return lerp(Base.rgb, OutlineColor.rgb, Edge * Opacity);"""
+
+
+def make_town_tag(name):
+    # GameplayTag exposes no setter to Python; import its text form and verify the round trip.
+    # GameplayTag는 Python 설정 함수가 없어 텍스트 형식으로 가져온 뒤 왕복 결과를 확인합니다.
+    tag = unreal.GameplayTag()
+    tag.import_text('(TagName="' + name + '")')
+    require(name in tag.export_text(), "Could not build gameplay tag " + name)
+    return tag
+
+
+def overview_camera(builder, offset, target, theme, label):
+    location = builder.world(*offset)
+    rotation = unreal.MathLibrary.find_look_at_rotation(location, builder.world(*target))
+    camera = ACTORS.spawn_actor_from_class(unreal.CameraActor, location, rotation)
+    camera.set_actor_label(label)
+    camera.set_folder_path(builder.folder + "/Cameras")
+    camera.tags = [unreal.Name("TownOverview"), unreal.Name(theme)]
+    component = camera.get_editor_property("camera_component")
+    component.set_editor_property("field_of_view", 50.0)
+    component.set_editor_property("constrain_aspect_ratio", False)
+    return camera
+
+
+def themed_building(builder, theme, slot, label, x, y, yaw, half_extent, camera_offset):
+    actor = builder.building(slot, label, x, y, yaw, half_extent, camera_offset)
+    actor.set_folder_path(builder.folder + "/Buildings")
+    actor.set_editor_property("town_tag", make_town_tag(theme))
+    return actor
+
+
+def town_walls(builder, battlement, corner, folder):
+    for index in range(-3, 4):
+        builder.mesh(battlement, 4000, index * 900.0, yaw=90.0, size=950.0, folder=folder)
+    for side in (-1, 1):
+        for index in range(0, 6):
+            builder.mesh(battlement, 3600 - index * 1000.0, side * 3400.0, size=1000.0, folder=folder)
+        builder.mesh(corner, 4000, side * 3400.0, yaw=90.0 if side > 0 else 0.0, size=900.0, folder=folder)
+
+
+def build_snow_town(builder):
+    theme = "Town.Theme.Snow"
+    folder = builder.folder
+    snow = color_material("MI_Town_Snow", (0.82, 0.86, 0.92))
+    ice = color_material("MI_Town_Ice", (0.48, 0.64, 0.80))
+    path = color_material("MI_Town_SnowPath", (0.50, 0.50, 0.54))
+    builder.mesh("/Engine/BasicShapes/Plane", 0, 0, stretch=(140.0, 140.0, 1.0), z=-1.0, material=snow, folder=folder + "/Ground", label="TownSnow_Ground")
+    builder.mesh("/Engine/BasicShapes/Cylinder", 400, 0, stretch=(26.0, 26.0, 0.02), material=ice, folder=folder + "/Ground", label="TownSnow_Plaza")
+    builder.mesh("/Engine/BasicShapes/Cube", -2600, 0, stretch=(36.0, 7.0, 0.02), material=path, folder=folder + "/Ground", label="TownSnow_GateRoad")
+    builder.mesh(ICE + "/Env_Ice_Rocky/StaticMesh/SM_Env_Ice_Weetower001", 2800, 0, yaw=180.0, size=1500.0, folder=folder + "/Keep", label="TownSnow_Keep")
+    town_walls(builder, ICE + "/EXO_RockyRuins/StaticMesh/SM_REL_Battlement_003", ICE + "/EXO_RockyRuins/StaticMesh/SM_REL_Battlement_Corner_002", folder + "/Walls")
+
+    # Slot 0: viking smithy; slot 1: stone weapon guild; slot 2: frozen apothecary tower.
+    # 슬롯 0 바이킹 대장간, 슬롯 1 돌집 무기 길드, 슬롯 2 얼어붙은 약초 탑입니다.
+    builder.mesh(ICE + "/Env_Ice_Buildings/StaticMesh/SM_Viking_House_A", 900, -1900, yaw=90.0, size=1200.0, folder=folder + "/Slot0_Smithy", label="TownSnow_Smithy")
+    builder.mesh(ICE + "/EX_Env_Ice_Artifacts/StaticMesh/SM_Exo_Anvil", 150, -1500, yaw=20.0, size=120.0, folder=folder + "/Slot0_Smithy")
+    builder.mesh(DUNGEON + "/light/SM_PROP_brazier_dungeon_01", 250, -1150, size=110.0, folder=folder + "/Slot0_Smithy")
+    themed_building(builder, theme, 0, "TownSnowBuilding_Slot0_BasicShop", 650, -1800, -90.0, (700.0, 700.0, 550.0), (1400.0, 0.0, 560.0))
+    builder.mesh(ICE + "/DR_Ice_Mountain/StaticMesh/SM_Stone_House_HI", 900, 1900, yaw=-90.0, size=1200.0, folder=folder + "/Slot1_Guild", label="TownSnow_Guild")
+    builder.mesh(DUNGEON + "/tools/SM_PROP_weapon_sword_dungeon_01", 150, 1500, yaw=-70.0, folder=folder + "/Slot1_Guild")
+    builder.mesh(DUNGEON + "/fabrics/SM_PROP_flag_dungeon_02", 450, 2500, yaw=-90.0, size=160.0, folder=folder + "/Slot1_Guild")
+    themed_building(builder, theme, 1, "TownSnowBuilding_Slot1_Specialty", 650, 1800, 90.0, (700.0, 700.0, 550.0), (1400.0, 0.0, 560.0))
+    builder.mesh(ICE + "/Env_Ice_Deco2/StaticMesh/SM_Env_Ice_Deco2_Well", 500, 0, size=340.0, folder=folder + "/Slot2_Apothecary", label="TownSnow_Apothecary")
+    builder.mesh(ICE + "/Env_Ice_Deco2/StaticMesh/SM_Env_Ice_Deco2_Barrel1", 700, 300, size=90.0, folder=folder + "/Slot2_Apothecary")
+    builder.mesh(ICE + "/Env_Ice_Deco2/StaticMesh/SM_Env_Ice_Deco2_Barrel2", 700, -300, size=90.0, folder=folder + "/Slot2_Apothecary")
+    themed_building(builder, theme, 2, "TownSnowBuilding_Slot2_Apothecary", 500, 0, 180.0, (280.0, 280.0, 280.0), (900.0, 0.0, 420.0))
+
+    for x, y, yaw in ((2300, -2300, 45.0), (2300, 2300, -45.0), (-1100, -2700, 90.0), (-1100, 2700, -90.0)):
+        builder.mesh(ICE + "/Env_Ice_Buildings/StaticMesh/SM_Viking_House_A", x, y, yaw=yaw, size=950.0, folder=folder + "/Houses")
+    for x, y, statue in ((-900, -700, "Statue1"), (-900, 700, "Statue2"), (1500, -800, "Statue3"), (1500, 800, "Statue4")):
+        builder.mesh(ICE + "/Env_Ice_Deco2/StaticMesh/SM_Env_Ice_Deco2_" + statue, x, y, size=180.0, folder=folder + "/Props")
+    for index, (x, y) in enumerate(((3300, -2600), (3300, 2600), (1700, -3000), (1700, 3000), (-1900, -1900), (-1900, 1900), (-2600, -2900), (-2600, 2900))):
+        builder.mesh(KOBO + "/SM-Pine/SM-Pine-0" + str(index % 3 + 1), x, y, yaw=(x * 7 + y) % 360, size=520.0, folder=folder + "/Trees")
+    return overview_camera(builder, (-3400.0, -2300.0, 3300.0), (900.0, 0.0, 0.0), theme, "TownSnowOverviewCamera")
+
+
+def build_volcano_town(builder):
+    theme = "Town.Theme.Volcano"
+    folder = builder.folder
+    ash = color_material("MI_Town_Ash", (0.10, 0.08, 0.07))
+    basalt = color_material("MI_Town_Basalt", (0.24, 0.19, 0.16))
+    lava = color_material("MI_Town_Lava", (1.0, 0.22, 0.02))
+    builder.mesh("/Engine/BasicShapes/Plane", 0, 0, stretch=(140.0, 140.0, 1.0), z=-1.0, material=ash, folder=folder + "/Ground", label="TownVolcano_Ground")
+    builder.mesh("/Engine/BasicShapes/Cylinder", 400, 0, stretch=(26.0, 26.0, 0.02), material=basalt, folder=folder + "/Ground", label="TownVolcano_Plaza")
+    builder.mesh("/Engine/BasicShapes/Cube", -2600, 0, stretch=(36.0, 7.0, 0.02), material=basalt, folder=folder + "/Ground", label="TownVolcano_GateRoad")
+    # Lava channels run along both sides outside the market.
+    # 용암 수로가 시장 바깥 양쪽을 따라 흐릅니다.
+    for side in (-1, 1):
+        builder.mesh("/Engine/BasicShapes/Cube", 600, side * 3000.0, stretch=(60.0, 3.0, 0.03), material=lava, folder=folder + "/Ground", label="TownVolcano_Lava_" + ("L" if side < 0 else "R"))
+    builder.mesh(CROPOUT + "/Building/SM_Monument_03", 2800, 0, yaw=180.0, size=1500.0, folder=folder + "/Keep", label="TownVolcano_Keep")
+    town_walls(builder, ICE + "/EXO_RockyRuins/StaticMesh/SM_REL_Battlement_004", ICE + "/EXO_RockyRuins/StaticMesh/SM_REL_Battlement_Corner_001", folder + "/Walls")
+
+    # Slot 0: forge; slot 1: rare-goods vault; slot 2: ember spring.
+    # 슬롯 0 용광로, 슬롯 1 희귀품 금고, 슬롯 2 불씨 샘입니다.
+    builder.mesh(CROPOUT + "/Building/SM_House_03", 900, -1900, yaw=90.0, size=1200.0, folder=folder + "/Slot0_Forge", label="TownVolcano_Forge")
+    builder.mesh("/Game/Dungeon_Modular_V1/Meshes/SM_GroundBrazier_01", 250, -1150, size=160.0, folder=folder + "/Slot0_Forge")
+    builder.mesh(ICE + "/EX_Env_Ice_Artifacts/StaticMesh/SM_Exo_Anvil", 150, -1500, yaw=20.0, size=120.0, folder=folder + "/Slot0_Forge")
+    themed_building(builder, theme, 0, "TownVolcanoBuilding_Slot0_BasicShop", 650, -1800, -90.0, (700.0, 700.0, 550.0), (1400.0, 0.0, 560.0))
+    builder.mesh(CROPOUT + "/Building/SM_House_04", 900, 1900, yaw=-90.0, size=1200.0, folder=folder + "/Slot1_Vault", label="TownVolcano_Vault")
+    builder.mesh(DUNGEON + "/container/SM_PROP_chest_dungeon_01", 300, 2250, yaw=-90.0, size=130.0, folder=folder + "/Slot1_Vault")
+    builder.mesh("/Game/Dungeon_Modular_V1/Meshes/SM_Brazier_01", 200, 1300, size=110.0, folder=folder + "/Slot1_Vault")
+    themed_building(builder, theme, 1, "TownVolcanoBuilding_Slot1_Specialty", 650, 1800, 90.0, (700.0, 700.0, 550.0), (1400.0, 0.0, 560.0))
+    builder.mesh(DUNGEON + "/construct/SM_PROP_well_dungeon_01", 500, 0, size=320.0, folder=folder + "/Slot2_EmberSpring", label="TownVolcano_EmberSpring")
+    builder.mesh("/Engine/BasicShapes/Cylinder", 500, 0, stretch=(2.4, 2.4, 0.02), z=120.0, material=lava, folder=folder + "/Slot2_EmberSpring", label="TownVolcano_EmberPool")
+    themed_building(builder, theme, 2, "TownVolcanoBuilding_Slot2_EmberSpring", 500, 0, 180.0, (280.0, 280.0, 280.0), (900.0, 0.0, 420.0))
+
+    for x, y, yaw in ((2300, -2300, 45.0), (2300, 2300, -45.0), (-1100, -2700, 90.0), (-1100, 2700, -90.0)):
+        builder.mesh(CROPOUT + "/Building/SM_House_0" + str(1 + int(abs(x + y)) % 4), x, y, yaw=yaw, size=950.0, folder=folder + "/Houses", material=basalt)
+    for index, (x, y) in enumerate(((3300, -2600), (3300, 2600), (1700, -3200), (1700, 3200), (-1900, -1900), (-1900, 1900))):
+        builder.mesh(CROPOUT + "/Crops/SM_Stone_0" + str(index % 3 + 1), x, y, yaw=(x + y) % 360, size=420.0, folder=folder + "/Rocks", material=basalt)
+    for x, y in ((-900, -700), (-900, 700), (1500, -800), (1500, 800)):
+        builder.mesh("/Game/Dungeon_Modular_V1/Meshes/SM_Brazier_01", x, y, size=100.0, folder=folder + "/Props")
+    return overview_camera(builder, (-3400.0, -2300.0, 3300.0), (900.0, 0.0, 0.0), theme, "TownVolcanoOverviewCamera")
+
+
+def outline_material():
+    if ASSETS.does_asset_exist(OUTLINE_MATERIAL):
+        return unreal.load_asset(OUTLINE_MATERIAL)
+    lib = unreal.MaterialEditingLibrary
+    material = unreal.AssetToolsHelpers.get_asset_tools().create_asset("M_Town_Outline", MATERIAL_DIR, unreal.Material, unreal.MaterialFactoryNew())
+    require(material, "Could not create outline material")
+    material.set_editor_property("material_domain", unreal.MaterialDomain.MD_POST_PROCESS)
+    scene = lib.create_material_expression(material, unreal.MaterialExpressionSceneTexture, -700, 0)
+    scene.set_editor_property("scene_texture_id", unreal.SceneTextureId.PPI_POST_PROCESS_INPUT0)
+    custom = lib.create_material_expression(material, unreal.MaterialExpressionCustom, -300, 0)
+    custom.set_editor_property("code", OUTLINE_HLSL)
+    custom.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    custom.set_editor_property("description", "TownOutline")
+    names = ("Base", "Thickness", "Threshold", "OutlineColor", "Opacity")
+    inputs = []
+    for name in names:
+        entry = unreal.CustomInput()
+        entry.set_editor_property("input_name", name)
+        inputs.append(entry)
+    custom.set_editor_property("inputs", inputs)
+    require(lib.connect_material_expressions(scene, "Color", custom, "Base"), "Could not connect scene color")
+    # Designer-tunable parameters; values are development defaults.
+    # 디자이너가 조정하는 파라미터이며 값은 개발 초기값입니다.
+    for row, (name, value) in enumerate((("Thickness", 1.5), ("Threshold", 0.035), ("Opacity", 0.9))):
+        parameter = lib.create_material_expression(material, unreal.MaterialExpressionScalarParameter, -700, 200 + row * 120)
+        parameter.set_editor_property("parameter_name", name)
+        parameter.set_editor_property("default_value", value)
+        require(lib.connect_material_expressions(parameter, "", custom, name), "Could not connect " + name)
+    color = lib.create_material_expression(material, unreal.MaterialExpressionVectorParameter, -700, 600)
+    color.set_editor_property("parameter_name", "OutlineColor")
+    color.set_editor_property("default_value", unreal.LinearColor(0.02, 0.018, 0.015, 1.0))
+    require(lib.connect_material_expressions(color, "", custom, "OutlineColor"), "Could not connect color")
+    require(lib.connect_material_property(custom, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR), "Could not connect emissive")
+    lib.recompile_material(material)
+    require(ASSETS.save_loaded_asset(material), "Could not save outline material")
+    return material
+
+
+def outline_volume(origin, label, material):
+    # Bounded so only cameras inside a town draw outlines; the grid combat far away stays untouched.
+    # 범위를 두어 마을 안의 카메라만 외곽선을 그리며 멀리 있는 그리드 전투는 영향받지 않습니다.
+    volume = ACTORS.spawn_actor_from_class(unreal.PostProcessVolume, unreal.Vector(origin[0], origin[1], 2500.0))
+    volume.set_actor_label(label)
+    volume.set_folder_path("TownFX")
+    volume.set_actor_scale3d(unreal.Vector(60.0, 60.0, 30.0))
+    volume.set_editor_property("unbound", False)
+    settings = volume.get_editor_property("settings")
+    blendables = unreal.WeightedBlendables()
+    blendables.set_editor_property("array", [unreal.WeightedBlendable(1.0, material)])
+    settings.set_editor_property("weighted_blendables", blendables)
+    volume.set_editor_property("settings", settings)
+    return volume
+
+
+def fix_basic_art(report):
+    # SM_House_01 is a low cottage, so the basic blacksmith uses the taller SM_House_04 at the same footprint.
+    # SM_House_01은 낮은 오두막이라 기본 대장간은 같은 폭의 더 높은 SM_House_04를 씁니다.
+    path = CROPOUT + "/Building/SM_House_04"
+    asset = require(unreal.load_asset(path), "Missing mesh " + path)
+    box = asset.get_bounding_box()
+    factor = 1100.0 / max(box.max.x - box.min.x, box.max.y - box.min.y, 1.0)
+    for actor in ACTORS.get_all_level_actors():
+        if not isinstance(actor, unreal.StaticMeshActor) or actor.get_actor_label() != "Town_Blacksmith":
+            continue
+        actor.static_mesh_component.set_static_mesh(asset)
+        actor.set_actor_scale3d(unreal.Vector(factor, factor, factor))
+        location = actor.get_actor_location()
+        actor.set_actor_location(unreal.Vector(location.x, location.y, TOWN_ORIGIN[2] - box.min.z * factor), False, False)
+        origin, extent = bounds(actor)
+        report.append({"label": actor.get_actor_label(), "mesh": path, "height": round(extent.z * 2.0, 1)})
+
+
+def build_themes():
+    require(unreal.load_class(None, "/Script/ProjectA.TownBuilding"), "Compile ProjectA before adding town themes")
+    world = require(unreal.EditorLoadingAndSavingUtils.load_map(TOWN_MAP), "Could not load Town")
+    for actor in ACTORS.get_all_level_actors():
+        if str(actor.get_folder_path()).split("/")[0] in THEME_FOLDERS:
+            ACTORS.destroy_actor(actor)
+    scaled = []
+    fix_basic_art(scaled)
+    snow = TownBuilder(unreal.Vector(*SNOW_ORIGIN))
+    snow.folder = "TownSnow"
+    build_snow_town(snow)
+    volcano = TownBuilder(unreal.Vector(*VOLCANO_ORIGIN))
+    volcano.folder = "TownVolcano"
+    build_volcano_town(volcano)
+    material = outline_material()
+    for origin, label in ((TOWN_ORIGIN, "TownOutline_Basic"), (SNOW_ORIGIN, "TownOutline_Snow"), (VOLCANO_ORIGIN, "TownOutline_Volcano")):
+        outline_volume(origin, label, material)
+    require(unreal.EditorLoadingAndSavingUtils.save_map(world, TOWN_MAP), "Could not save Town")
+    buildings = [describe(actor) | {"slot": actor.get_editor_property("slot_index"), "town_tag": actor.get_editor_property("town_tag").export_text()}
+                 for actor in ACTORS.get_all_level_actors() if isinstance(actor, unreal.TownBuilding)]
+    write_report("Themes.json", {
+        "level": TOWN_MAP,
+        "snow_meshes": snow.count,
+        "volcano_meshes": volcano.count,
+        "scaled_basic": scaled,
+        "buildings": buildings,
+        "outline_material": OUTLINE_MATERIAL,
+        "gameplay_test": "not run",
+    })
+
+
 if __name__ == "__main__":
-    inventory() if INVENTORY_ONLY else build()
+    if INVENTORY_ONLY:
+        inventory()
+    elif THEMES_ONLY:
+        build_themes()
+    else:
+        build()

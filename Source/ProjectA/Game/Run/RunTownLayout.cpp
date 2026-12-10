@@ -7,22 +7,34 @@
 #include "Types/GameplayTagCandidateSelection.h"
 
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownThemeBasic, "Town.Theme.Basic");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownThemeSnow, "Town.Theme.Snow");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownThemeVolcano, "Town.Theme.Volcano");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownItem, "Item");
 
 namespace
 {
-    bool ParseAnyTags(const TCHAR* Text, FGameplayTagContainer& OutTags)
+    bool ParseTags(const TCHAR* Text, TArray<FGameplayTag>& OutTags, bool bAllowEmpty)
     {
         const FString Value(Text);
-        if (Value.IsEmpty() || Value.Len() > 1024) return false;
+        if (Value.IsEmpty()) return bAllowEmpty;
+        if (Value.Len() > 1024) return false;
         TArray<FString> Names;
         Value.ParseIntoArray(Names, TEXT("|"), false);
         for (const FString& Name : Names)
         {
             const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(FName(Name), false);
-            if (!Tag.IsValid() || Tag.ToString() != Name || OutTags.HasTagExact(Tag)) return false;
-            OutTags.AddTag(Tag);
+            if (!Tag.IsValid() || Tag.ToString() != Name || OutTags.Contains(Tag)) return false;
+            OutTags.Add(Tag);
         }
         return true;
+    }
+
+    bool ParseWeight(const TCHAR* Text, float& OutWeight)
+    {
+        const FString Value = FString(Text).TrimStartAndEnd();
+        if (Value.IsEmpty() || Value.Len() > 16 || !Value.IsNumeric()) return false;
+        OutWeight = FCString::Atof(*Value);
+        return FMath::IsFinite(OutWeight) && OutWeight > 0.0f && OutWeight <= 1000000.0f;
     }
 
     bool IsEligible(const FRunEncounterOffer& Offer, const FRunTargetState& State, const FRunTownSlot& Slot)
@@ -32,6 +44,22 @@ namespace
         if (Offer.SelectionGroupTag.IsValid()) Tags.AddTag(Offer.SelectionGroupTag);
         if (!State.EncounterQuery.IsEmpty() && !State.EncounterQuery.Matches(Tags)) return false;
         return Tags.HasAny(Slot.EncounterTags);
+    }
+
+    // Separate streams for the town draw and its buildings, both fixed by the Run seed and boundary.
+    // 마을 추첨과 건물 추첨을 다른 흐름으로 두며 둘 다 Run 시드와 경계로 고정합니다.
+    FRandomStream MakeStream(int32 Seed, int32 CombatIndex, uint32 Salt)
+    {
+        uint32 Value = static_cast<uint32>(Seed) ^ (Salt * static_cast<uint32>(CombatIndex + 101));
+        Value ^= Value >> 15;
+        Value *= 0x2c1b3c6du;
+        Value ^= Value >> 12;
+        return FRandomStream(static_cast<int32>(Value));
+    }
+
+    bool IsSameTown(const FRunTownDefinition& Town, const FRunEncounterProgress& Progress)
+    {
+        return Progress.TownId == Town.TownId && Progress.TownName.EqualTo(Town.TownName) && Progress.TownTag == Town.TownTag && Progress.TownShopCategories == Town.ShopCategories;
     }
 }
 
@@ -53,15 +81,14 @@ bool RunTownLayout::Load(FRunTargetState& State, FText& OutError)
 
 bool RunTownLayout::LoadFromString(FString CsvText, FRunTargetState& State, FText& OutError)
 {
-    OutError = NSLOCTEXT("RunTown", "InvalidCsv", "마을 CSV의 열·식별자·태그·가중치 또는 건물 슬롯이 올바르지 않습니다.");
+    OutError = NSLOCTEXT("RunTown", "InvalidCsv", "마을 CSV의 열·식별자·태그·가중치·건물 슬롯 또는 상점 분류가 올바르지 않습니다.");
     if (State.SchemaVersion != 1 || State.EncounterSelectionVersion != 1 || State.IsTownRun()) return false;
     const FCsvParser Parser(MoveTemp(CsvText));
     const FCsvParser::FRows& Rows = Parser.GetRows();
-    const TCHAR* Headers[] = {TEXT("마을 ID"), TEXT("게임 내 이름"), TEXT("마을 태그"), TEXT("활성 여부"), TEXT("가중치"), TEXT("슬롯 1"), TEXT("슬롯 2"), TEXT("슬롯 3"), TEXT("확인 사항")};
+    const TCHAR* Headers[] = {TEXT("마을 ID"), TEXT("게임 내 이름"), TEXT("마을 태그"), TEXT("활성 여부"), TEXT("가중치"), TEXT("슬롯 1"), TEXT("슬롯 2"), TEXT("슬롯 3"), TEXT("기본 상점 분류"), TEXT("확인 사항")};
     if (Rows.Num() < 2 || Rows.Num() > 65 || Rows[0].Num() != UE_ARRAY_COUNT(Headers)) return false;
     for (int32 Index = 0; Index < UE_ARRAY_COUNT(Headers); ++Index) if (FCString::Strcmp(Rows[0][Index], Headers[Index]) != 0) return false;
-    // Only the first active town is frozen until town appearance weights and repetition are decided.
-    // 마을 등장 가중치와 중복 규칙이 정해지기 전까지 첫 번째 활성 마을만 고정합니다.
+    FRunTargetState Candidate = State;
     for (int32 RowIndex = 1; RowIndex < Rows.Num(); ++RowIndex)
     {
         const TArray<const TCHAR*>& Row = Rows[RowIndex];
@@ -69,52 +96,78 @@ bool RunTownLayout::LoadFromString(FString CsvText, FRunTargetState& State, FTex
         const FString Enabled(Row[3]);
         if (Enabled != TEXT("0") && Enabled != TEXT("1")) return false;
         if (Enabled != TEXT("1")) continue;
+        FRunTownDefinition Town;
         const FString Name = FString(Row[1]).TrimStartAndEnd();
-        const FGameplayTag TownTag = FGameplayTag::RequestGameplayTag(FName(Row[2]), false);
-        if (FName(Row[0]).IsNone() || Name.IsEmpty() || Name.Len() > 64 || !TownTag.IsValid()) return false;
-        FRunTargetState Candidate = State;
-        Candidate.TownId = FName(Row[0]);
-        Candidate.TownName = FText::FromString(Name);
+        Town.TownId = FName(Row[0]);
+        Town.TownName = FText::FromString(Name);
+        Town.TownTag = FGameplayTag::RequestGameplayTag(FName(Row[2]), false);
+        if (Town.TownId.IsNone() || Name.IsEmpty() || Name.Len() > 64 || !Town.TownTag.IsValid() || Town.TownTag.ToString() != Row[2] || !ParseWeight(Row[4], Town.Weight)) return false;
         for (int32 Slot = 0; Slot < SlotCount; ++Slot)
         {
-            FRunTownSlot& TownSlot = Candidate.TownSlots.AddDefaulted_GetRef();
-            if (!ParseAnyTags(Row[5 + Slot], TownSlot.EncounterTags)) return false;
+            TArray<FGameplayTag> SlotTags;
+            if (!ParseTags(Row[5 + Slot], SlotTags, false)) return false;
+            Town.Slots.AddDefaulted_GetRef().EncounterTags = FGameplayTagContainer::CreateFromArray(SlotTags);
         }
-        if (!Validate(Candidate, OutError)) return false;
-        State = MoveTemp(Candidate);
-        OutError = FText::GetEmpty();
-        return true;
+        if (!ParseTags(Row[8], Town.ShopCategories, true)) return false;
+        Candidate.Towns.Add(MoveTemp(Town));
     }
-    return false;
+    if (!Validate(Candidate, OutError)) return false;
+    State = MoveTemp(Candidate);
+    OutError = FText::GetEmpty();
+    return true;
 }
 
 bool RunTownLayout::Validate(const FRunTargetState& State, FText& OutError)
 {
-    OutError = NSLOCTEXT("RunTown", "InvalidState", "저장된 마을 정보 또는 건물 슬롯 후보가 올바르지 않습니다.");
-    if (!State.IsTownRun()) return State.TownId.IsNone() && State.TownName.IsEmpty();
-    if (State.TownId.IsNone() || State.TownName.IsEmpty() || State.TownSlots.Num() != SlotCount || State.EncounterSelectionVersion != 1) return false;
-    // Every slot must be fillable without repeating an encounter at the first boundary.
-    // 첫 경계에서 인카운터를 반복하지 않고 모든 슬롯을 채울 수 있어야 합니다.
-    TArray<FRunEncounterOffer> Offers;
-    FText SelectionError;
-    if (!SelectOffers(State, 0, Offers, SelectionError)) return false;
+    OutError = NSLOCTEXT("RunTown", "InvalidState", "저장된 마을 정보·건물 슬롯 후보 또는 상점 분류가 올바르지 않습니다.");
+    if (!State.IsTownRun()) return true;
+    if (State.Towns.Num() > MaximumTowns || State.EncounterSelectionVersion != 1) return false;
+    TSet<FName> Ids;
+    TSet<FGameplayTag> Themes;
+    for (const FRunTownDefinition& Town : State.Towns)
+    {
+        if (Town.TownId.IsNone() || Ids.Contains(Town.TownId) || Town.TownName.IsEmpty() || !Town.TownTag.IsValid() || Themes.Contains(Town.TownTag) || !FMath::IsFinite(Town.Weight) || Town.Weight <= 0.0f || Town.Slots.Num() != SlotCount || Town.ShopCategories.Num() > MaximumCategories) return false;
+        Ids.Add(Town.TownId);
+        Themes.Add(Town.TownTag);
+        for (const FRunTownSlot& Slot : Town.Slots) if (Slot.EncounterTags.IsEmpty()) return false;
+        for (const FGameplayTag Category : Town.ShopCategories) if (!Category.MatchesTag(TAG_TownItem) || Town.ShopCategories.FilterByPredicate([Category](FGameplayTag Other) { return Other == Category; }).Num() != 1) return false;
+        // Every town must fill all of its slots without repeating an encounter.
+        // 모든 마을은 인카운터를 반복하지 않고 슬롯을 전부 채울 수 있어야 합니다.
+        FRunTargetState Single = State;
+        Single.Towns = {Town};
+        TArray<FRunEncounterOffer> Offers;
+        FText SelectionError;
+        if (!SelectOffers(Single, 0, Offers, SelectionError)) return false;
+    }
     OutError = FText::GetEmpty();
     return true;
+}
+
+const FRunTownDefinition* RunTownLayout::SelectTown(const FRunTargetState& State, int32 CombatIndex)
+{
+    if (!State.IsTownRun() || CombatIndex < 0 || CombatIndex >= 20) return nullptr;
+    if (State.Towns.Num() == 1) return &State.Towns[0];
+    TArray<FGameplayTagWeightedCandidate> Candidates;
+    for (const FRunTownDefinition& Town : State.Towns)
+    {
+        FGameplayTagWeightedCandidate& Candidate = Candidates.AddDefaulted_GetRef();
+        Candidate.Tags.AddTag(Town.TownTag);
+        Candidate.BaseWeight = Town.Weight;
+    }
+    FRandomStream Random = MakeStream(State.EncounterSeed, CombatIndex, 0x51ed270bu);
+    TArray<int32> Selected;
+    if (!GameplayTagCandidateSelection::Select(Candidates, FGameplayTagQuery(), 1, false, Random, Selected) || !State.Towns.IsValidIndex(Selected[0])) return nullptr;
+    return &State.Towns[Selected[0]];
 }
 
 bool RunTownLayout::SelectOffers(const FRunTargetState& State, int32 CombatIndex, TArray<FRunEncounterOffer>& OutOffers, FText& OutError)
 {
     OutError = NSLOCTEXT("RunTown", "InvalidSelection", "마을 건물에 배치할 인카운터 후보가 부족합니다.");
-    if (!State.IsTownRun() || State.TownSlots.Num() != SlotCount || CombatIndex < 0 || CombatIndex >= 20) return false;
-    // Mix the frozen Run seed with the boundary using a stream separate from corridor visits.
-    // 통로 방문과 다른 흐름으로 저장된 Run 시드와 전투 경계를 결합합니다.
-    uint32 Seed = static_cast<uint32>(State.EncounterSeed) ^ (0x7f4a7c15u * static_cast<uint32>(CombatIndex + 101));
-    Seed ^= Seed >> 15;
-    Seed *= 0x2c1b3c6du;
-    Seed ^= Seed >> 12;
-    FRandomStream Random(static_cast<int32>(Seed));
+    const FRunTownDefinition* Town = SelectTown(State, CombatIndex);
+    if (!Town || Town->Slots.Num() != SlotCount) return false;
+    FRandomStream Random = MakeStream(State.EncounterSeed, CombatIndex, 0x7f4a7c15u);
     TArray<FRunEncounterOffer> Offers;
-    for (const FRunTownSlot& Slot : State.TownSlots)
+    for (const FRunTownSlot& Slot : Town->Slots)
     {
         TArray<FGameplayTag> Groups;
         TArray<FGameplayTagWeightedCandidate> GroupCandidates;
@@ -151,4 +204,50 @@ bool RunTownLayout::SelectOffers(const FRunTargetState& State, int32 CombatIndex
     OutOffers = MoveTemp(Offers);
     OutError = FText::GetEmpty();
     return true;
+}
+
+bool RunTownLayout::ApplyVisit(const FRunTargetState& State, int32 CombatIndex, FRunEncounterProgress& Progress)
+{
+    const FRunTownDefinition* Town = SelectTown(State, CombatIndex);
+    if (!Town) return false;
+    Progress.TownId = Town->TownId;
+    Progress.TownName = Town->TownName;
+    Progress.TownTag = Town->TownTag;
+    Progress.TownShopCategories = Town->ShopCategories;
+    Progress.ActiveShopCategory = FGameplayTag();
+    Progress.TownStocks.Reset();
+    return true;
+}
+
+bool RunTownLayout::MatchesVisit(const FRunTargetState& State, int32 CombatIndex, const FRunEncounterProgress& Progress)
+{
+    const FRunTownDefinition* Town = SelectTown(State, CombatIndex);
+    return Town && IsSameTown(*Town, Progress);
+}
+
+void RunTownLayout::ResolveShopProfile(const FRunEncounterOffer& Offer, FGameplayTag Category, FGameplayTagQuery& OutQuery, int32& OutStockPolicyVersion)
+{
+    if (Category.IsValid())
+    {
+        OutQuery = FGameplayTagQuery::MakeQuery_MatchTag(Category);
+        OutStockPolicyVersion = 1;
+        return;
+    }
+    OutQuery = Offer.ItemQuery;
+    OutStockPolicyVersion = Offer.ItemStockPolicyVersion;
+}
+
+bool RunTownLayout::IsAllowedShopProfile(const FRunTargetState& State, const FRunEncounterOffer& Offer, const FGameplayTagQuery& Query, int32 StockPolicyVersion)
+{
+    if (Offer.ItemStockPolicyVersion == StockPolicyVersion && FGameplayTagQuery::StaticStruct()->CompareScriptStruct(&Offer.ItemQuery, &Query, 0)) return true;
+    if (!State.IsTownRun() || Offer.GetResolvedTag() != FRunEncounterOffer::GetBasicItemShopTag() || StockPolicyVersion != 1) return false;
+    for (const FRunTownDefinition& Town : State.Towns)
+    {
+        for (const FGameplayTag Category : Town.ShopCategories)
+        {
+            const FGameplayTagQuery Expected = FGameplayTagQuery::MakeQuery_MatchTag(Category);
+            if (FGameplayTagQuery::StaticStruct()->CompareScriptStruct(&Expected, &Query, 0)) return true;
+        }
+    }
+    return false;
 }
