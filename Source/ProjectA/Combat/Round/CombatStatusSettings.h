@@ -73,4 +73,9 @@ public:
     // 스턴은 피격 후 이 시간 동안 새 행동을 막습니다.
     UPROPERTY(Config, EditAnywhere, Category = "Auto Battle", meta = (ClampMin = "0.0", ClampMax = "10.0"))
     float StunSeconds = 1.f;
+
+    // Top-view battlefield overview held before the first action; the first-person view blends in at its end.
+    // 첫 행동 전에 유지하는 탑뷰 전장 소개 시간이며 끝날 때 1인칭 시점으로 블렌드합니다.
+    UPROPERTY(Config, EditAnywhere, Category = "Auto Battle", meta = (ClampMin = "0.0", ClampMax = "10.0"))
+    float IntroSeconds = 2.5f;
 };

@@ -10,6 +10,7 @@ class ACombatRoundCoordinator;
 class ACombatGridTile;
 class ACombatArena;
 class ACombatShoulderCamera;
+class ACombatFirstPersonCamera;
 class AUnitBase;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnRoundWorldUnitClicked, int32);
@@ -57,8 +58,30 @@ protected:
     UPROPERTY(EditDefaultsOnly, Category = "Combat|Camera", meta = (ClampMin = "0", ClampMax = "2"))
     float ShoulderBlendOutSeconds = 0.45f;
 
+    // Top view to first person at the end of the auto battle intro.
+    // 자동 전투 소개가 끝날 때 탑뷰에서 1인칭으로 전환하는 시간입니다.
+    UPROPERTY(EditDefaultsOnly, Category = "Combat|Camera", meta = (ClampMin = "0", ClampMax = "3"))
+    float FirstPersonBlendInSeconds = 1.2f;
+
+    UPROPERTY(EditDefaultsOnly, Category = "Combat|Camera", meta = (ClampMin = "0", ClampMax = "3"))
+    float FirstPersonBlendOutSeconds = 0.8f;
+
+    // The fallen unit's last view holds this long before moving to a living ally.
+    // 쓰러진 유닛의 마지막 시점을 이 시간 동안 유지한 뒤 생존 아군으로 넘어갑니다.
+    UPROPERTY(EditDefaultsOnly, Category = "Combat|Camera", meta = (ClampMin = "0", ClampMax = "3"))
+    float FirstPersonDeathHoldSeconds = 1.f;
+
+    UPROPERTY(EditDefaultsOnly, Category = "Combat|Camera", meta = (ClampMin = "0", ClampMax = "2"))
+    float FirstPersonSwitchBlendSeconds = 0.6f;
+
 private:
     void UpdateRoundCamera();
+    // Auto battle: top view during the intro, then the first-person view of the local player's character.
+    // 자동 전투: 소개 동안 탑뷰, 이후 로컬 플레이어 캐릭터의 1인칭 시점입니다.
+    void UpdateAutoBattleCamera();
+    AUnitBase* ChooseFirstPersonUnit() const;
+    bool IsFirstPersonViewActive() const;
+    void ToggleAutoBattleView();
     void ReturnToTacticalCamera(bool bImmediate = false);
     bool CanSelectRoundWorldTarget() const;
     bool IsCursorOverGameViewport() const;
@@ -103,4 +126,13 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<ACombatShoulderCamera> ShoulderCamera;
+
+    // Two cameras alternate so a switch between allies blends instead of cutting.
+    // 아군 간 전환이 끊기지 않고 블렌드되도록 카메라 두 대를 번갈아 씁니다.
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<ACombatFirstPersonCamera>> FirstPersonCameras;
+    int32 ActiveFirstPersonCamera = INDEX_NONE;
+    TWeakObjectPtr<AUnitBase> FirstPersonUnit;
+    double FirstPersonDeathTime = -1.0;
+    bool bPreferTacticalView = false;
 };

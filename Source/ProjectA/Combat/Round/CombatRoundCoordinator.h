@@ -92,6 +92,10 @@ public:
     // DebugCombat 토글: 계획 단계에서 시작하고, 정지는 진행 중 행동을 마친 뒤 계획 단계를 다시 엽니다.
     bool SetDebugAutoBattle(APlayerController* Controller, bool bRun, FText& OutError);
     bool IsDebugAutoStopRequested() const { return bDebugAutoStopRequested; }
+    // Server-synchronized seconds; auto battle actions begin at GetAutoBattleStartTime().
+    // 서버와 맞춘 시각(초)이며 자동 전투 행동은 GetAutoBattleStartTime()에 시작합니다.
+    double GetCombatServerTime() const;
+    double GetAutoBattleStartTime() const { return AutoBattleStartTime; }
 
 private:
     struct FActionRuntime
@@ -141,6 +145,12 @@ private:
 
     UPROPERTY(Replicated)
     bool bDebugAutoStopRequested = false;
+
+    UPROPERTY(Replicated)
+    double AutoBattleStartTime = 0.0;
+
+    float IntroSeconds = 2.5f;
+    void ScheduleAutoBattleIntro();
 
     // Auto battle runtime: simulation time each skill becomes ready, stun end per unit and the next status pulse.
     // 자동 전투 런타임: 스킬별 준비 시각, 유닛별 스턴 종료 시각, 다음 상태 펄스입니다.

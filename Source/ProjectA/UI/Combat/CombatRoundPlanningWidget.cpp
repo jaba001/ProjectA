@@ -311,7 +311,7 @@ bool UCombatRoundPlanningWidget::CanEdit() const
 {
     const ACombatRoundPlayerController* Controller = Cast<ACombatRoundPlayerController>(GetOwningPlayer());
     const ACombatRoundCoordinator* Coordinator = Controller ? Controller->GetRoundCoordinator() : nullptr;
-    return IsActivated() && IsValid(Coordinator) && Coordinator->GetView().Phase == ECombatRoundPhase::Planning && Controller->GetRoundParticipantSlot() > 0 && Controller->IsRoundInputEnabled() && !Controller->IsRoundRequestPending();
+    return IsActivated() && IsValid(Coordinator) && !Coordinator->IsAutoBattle() && Coordinator->GetView().Phase == ECombatRoundPhase::Planning && Controller->GetRoundParticipantSlot() > 0 && Controller->IsRoundInputEnabled() && !Controller->IsRoundRequestPending();
 }
 
 int32 UCombatRoundPlanningWidget::GetSelectedUnitId() const
@@ -911,15 +911,18 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
             TargetDetails->SetText(bChoosingMove ? NSLOCTEXT("CombatPlanning", "ChooseMoveTile", "이동할 아군 빈칸을 클릭하세요.") : bHasTargetTile ? FText::Format(NSLOCTEXT("CombatPlanning", "SelectedTile", "지정 대상: 타일 ({0},{1})\n이 타일에 사용할 스킬을 선택하세요."), FText::AsNumber(SelectedTargetCoord.X), FText::AsNumber(SelectedTargetCoord.Y)) : NSLOCTEXT("CombatPlanning", "ChooseSkillTarget", "스킬 대상을 클릭하세요.\n내 다른 아군을 대상으로 지정하려면 Shift+클릭하세요."));
         }
         bReadyPlans = CanReadyPlans(ReadyError);
-        if (View.Phase != ECombatRoundPhase::Planning)
+        if (Coordinator->IsAutoBattle() && (View.Phase == ECombatRoundPhase::Planning || View.Phase == ECombatRoundPhase::Resolving))
+        {
+            // The intro shows the whole battlefield from the top, then the battle continues in first person.
+            // 소개 동안 탑뷰로 전장 전체를 보여 주고 이후 1인칭으로 전투를 이어 갑니다.
+            const bool bIntro = View.Phase == ECombatRoundPhase::Planning;
+            ReadyLabel = bIntro ? NSLOCTEXT("CombatPlanning", "AutoBattleIntroLabel", "전장 확인 중") : NSLOCTEXT("CombatPlanning", "AutoBattleLabel", "자동 전투 중");
+            InputHint = bIntro ? NSLOCTEXT("CombatPlanning", "AutoBattleIntroHint", "곧 1인칭 자동 전투가 시작됩니다. V: 1인칭 / 탑뷰 전환") : NSLOCTEXT("CombatPlanning", "AutoBattleHint", "모든 유닛이 쿨타임이 끝난 스킬을 자동으로 사용합니다. V: 1인칭 / 탑뷰 전환");
+        }
+        else if (View.Phase != ECombatRoundPhase::Planning)
         {
             ReadyLabel = View.Phase == ECombatRoundPhase::Resolving ? NSLOCTEXT("CombatPlanning", "ExecutingBattle", "전투 실행 중") : RoundPhaseName(View.Phase);
             InputHint = View.Phase == ECombatRoundPhase::Resolving ? NSLOCTEXT("CombatPlanning", "PlansLocked", "계획이 확정되었습니다. 다음 계획 단계에서 변경할 수 있습니다.") : RoundPhaseName(View.Phase);
-            if (Coordinator->IsAutoBattle() && View.Phase == ECombatRoundPhase::Resolving)
-            {
-                ReadyLabel = NSLOCTEXT("CombatPlanning", "AutoBattleLabel", "자동 전투 중");
-                InputHint = NSLOCTEXT("CombatPlanning", "AutoBattleHint", "모든 유닛이 쿨타임이 끝난 스킬을 자동으로 사용합니다.");
-            }
         }
         else if (Controller->IsRoundRequestPending())
         {
@@ -978,7 +981,7 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
     Status->SetVisibility(Status->GetText().IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
     UnitChoice->SetVisibility(OwnUnitIds.Num() > 1 ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     UnitChoice->SetIsEnabled(bEditable);
-    SkillList->SetVisibility(bConnected && Coordinator->GetView().Phase == ECombatRoundPhase::Planning && bHasTargetTile && !bChoosingMove ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    SkillList->SetVisibility(bConnected && !Coordinator->IsAutoBattle() && Coordinator->GetView().Phase == ECombatRoundPhase::Planning && bHasTargetTile && !bChoosingMove ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     for (UCombatRoundSkillButton* Button : SkillButtons)
     {
         FText Error;

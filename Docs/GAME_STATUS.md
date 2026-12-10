@@ -131,10 +131,12 @@
 
 - 인간 계획·준비 완료·SAP 이동 예약이 없다. 아군 전원(직접 조작 캐릭터 포함)과 적이 서버 AI로 행동하며 행동 요청은 거절한다.
 - 쿨타임: [SKILL_COOLDOWNS](../DataCatalogs/SKILL_COOLDOWNS.csv) `쿨타임(초)`(0.1~60, 현재 전 스킬 3초 시험값). 행이 없는 스킬(맨손·몬스터 등)은 기본값 3초. Run에 고정하지 않고 전투 시작 시 현재 CSV를 읽는다.
-- 조정값: `Config/DefaultGame.ini` `[/Script/ProjectA.ProjectAAutoBattleSettings]` — `bEnableAutoBattle`, `DefaultSkillCooldownSeconds` 3, `StatusPulseSeconds` 3, `StunSeconds` 1. 끄면 아래 기존 라운드 계획 규칙으로 돌아간다.
+- 조정값: `Config/DefaultGame.ini` `[/Script/ProjectA.ProjectAAutoBattleSettings]` — `bEnableAutoBattle`, `DefaultSkillCooldownSeconds` 3, `StatusPulseSeconds` 3, `StunSeconds` 1, `IntroSeconds` 2.5. 끄면 아래 기존 라운드 계획 규칙으로 돌아간다.
 - MP는 스킬 사용 시 차감하며 부족한 스킬은 후보에서 빠진다. 가방 소모품은 자동 사용하지 않는다.
 - 첫 행동만 시작 지연(아래 속도 공식)을 따른다. 이후 행동은 이전 행동·복귀·투사체가 끝나야 시작한다.
-- 화면은 전술뷰를 유지하고 숄더뷰로 전환하지 않는다. 아군 카드에 스킬별 남은 쿨타임을 표시한다.
+- 시점: 전투 시작 후 2.5초간 탑뷰로 전장 전체를 보여 준 뒤(이 동안 행동 없음) 자기 캐릭터의 1인칭으로 1.2초 블렌드하며 첫 행동이 시작된다. 1인칭은 머리 본 기준 눈 위치·보간된 시선(복귀 이동 중에는 행동 시선 유지)을 쓴다.
+- 자기 캐릭터가 쓰러지면 마지막 시점을 1초 유지한 뒤 다른 소유 캐릭터, 없으면 생존 아군의 1인칭으로 넘어간다. 아군 전멸·전투 종료 시 탑뷰로 돌아간다. `V`로 1인칭·탑뷰를 전환한다.
+- 행동별 숄더뷰는 쓰지 않는다. 아군 카드에 스킬별 남은 쿨타임을 표시한다.
 - 체크포인트는 전투 시작 시점만 저장한다. 강제 종료 후에는 전투 처음부터 다시 진행한다.
 - DebugCombat은 편집 도구를 위해 라운드 계획으로 시작한다. 왼쪽 위 `자동 전투 시작`(계획 단계에서만)으로 오토배틀을 켜고, `자동 전투 정지`를 누르면 진행 중 행동이 끝난 뒤 계획 단계로 돌아간다.
 

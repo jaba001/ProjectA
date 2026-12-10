@@ -32,6 +32,7 @@
 #include "Engine/World.h"
 #include "Game/Encounter/CombatArena.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
 #include "Grid/Combat/CombatGridManager.h"
 #include "Grid/Combat/CombatGridTile.h"
@@ -106,6 +107,7 @@ void ACombatRoundCoordinator::GetLifetimeReplicatedProps(TArray<FLifetimePropert
     DOREPLIFETIME(ACombatRoundCoordinator, bSAPMovementInProgress);
     DOREPLIFETIME(ACombatRoundCoordinator, bAutoBattle);
     DOREPLIFETIME(ACombatRoundCoordinator, bDebugAutoStopRequested);
+    DOREPLIFETIME(ACombatRoundCoordinator, AutoBattleStartTime);
     DOREPLIFETIME(ACombatRoundCoordinator, Arena);
 }
 
@@ -170,6 +172,7 @@ bool ACombatRoundCoordinator::InitializeFromCombat(ACombatManager* InManager, FT
     bDebugAutoStopRequested = false;
     StatusPulseSeconds = FMath::Clamp(AutoSettings->StatusPulseSeconds, 0.5f, 60.f);
     StunSeconds = FMath::Clamp(AutoSettings->StunSeconds, 0.f, 10.f);
+    IntroSeconds = FMath::Clamp(AutoSettings->IntroSeconds, 0.f, 10.f);
     const float DefaultCooldown = FMath::Clamp(AutoSettings->DefaultSkillCooldownSeconds, 0.1f, 60.f);
     View.CombatId = InManager->GetCombatInstanceId();
     URunStateSubsystem* Run = !ACombatDebugGameMode::IsDebugWorld(GetWorld()) && GetGameInstance() ? GetGameInstance()->GetSubsystem<URunStateSubsystem>() : nullptr;
@@ -484,7 +487,7 @@ void ACombatRoundCoordinator::BeginPlanning()
     if (bAutoBattle)
     {
         ApplyAutoPlanningBoundary();
-        View.Message = NSLOCTEXT("CombatRoundCoordinatorText", "AutoBattleStart", "자동 전투: 모든 유닛이 준비된 스킬을 쿨타임마다 사용합니다.");
+        ScheduleAutoBattleIntro();
         FText AutoSaveError;
         if (!PersistPlanningCheckpoint(AutoSaveError)) View.Message = AutoSaveError;
         bHumanReadyPersisted = false;
@@ -1188,7 +1191,7 @@ bool ACombatRoundCoordinator::SetDebugAutoBattle(APlayerController* Controller, 
         bLockRetryBlocked = false;
         ApplyAutoPlanningBoundary();
         ++View.PlanRevision;
-        View.Message = NSLOCTEXT("CombatRoundCoordinatorText", "DebugAutoStarted", "자동 전투 시작: 정지하면 진행 중 행동을 마친 뒤 계획 단계로 돌아갑니다.");
+        ScheduleAutoBattleIntro();
         PublishState();
         return true;
     }
@@ -1201,6 +1204,20 @@ bool ACombatRoundCoordinator::SetDebugAutoBattle(APlayerController* Controller, 
     View.Message = NSLOCTEXT("CombatRoundCoordinatorText", "DebugAutoStopping", "자동 전투 정지 요청: 진행 중 행동이 끝나면 계획 단계로 돌아갑니다.");
     PublishState();
     return true;
+}
+
+double ACombatRoundCoordinator::GetCombatServerTime() const
+{
+    const UWorld* World = GetWorld();
+    const AGameStateBase* GameState = World ? World->GetGameState() : nullptr;
+    return GameState ? GameState->GetServerWorldTimeSeconds() : (World ? World->GetTimeSeconds() : 0.0);
+}
+
+void ACombatRoundCoordinator::ScheduleAutoBattleIntro()
+{
+    AutoBattleStartTime = GetCombatServerTime() + IntroSeconds;
+    View.Message = NSLOCTEXT("CombatRoundCoordinatorText", "AutoBattleIntro", "전장 확인 중: 잠시 후 1인칭 자동 전투가 시작됩니다.");
+    ForceNetUpdate();
 }
 
 bool ACombatRoundCoordinator::IsSkillReady(int32 Index, FName SkillId) const
@@ -1295,6 +1312,9 @@ void ACombatRoundCoordinator::Tick(float DeltaSeconds)
     }
     if (View.Phase == ECombatRoundPhase::Planning)
     {
+        // Hold the opening top view until the scheduled start; every unit is already ready.
+        // 예약된 시작 시각까지 시작 탑뷰를 유지하며 모든 유닛은 이미 준비 상태입니다.
+        if (bAutoBattle && GetCombatServerTime() < AutoBattleStartTime) return;
         bool bAllReady = true;
         for (const FCombatRoundUnitView& Entry : View.Units)
         {
