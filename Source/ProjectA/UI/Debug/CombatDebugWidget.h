@@ -80,8 +80,12 @@ private:
     void RefreshSkillMethods(const TArray<int32>& Counts);
     void HandleAction(UCombatDebugActionButton* Button);
 
+    void RefreshAutoBattleButton();
+
     UFUNCTION()
     void TogglePanel();
+    UFUNCTION()
+    void ToggleAutoBattle();
     UFUNCTION()
     void ToggleRevivePanel();
     UFUNCTION()
@@ -149,6 +153,8 @@ private:
     TObjectPtr<UEditableTextBox> ProjectileSpeedInput;
     UPROPERTY(Transient)
     TObjectPtr<UEditableTextBox> WeaponDurationInput;
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> AutoBattleButton;
     UPROPERTY(Transient)
     TObjectPtr<UButton> TimingApplyButton;
     UPROPERTY(Transient)

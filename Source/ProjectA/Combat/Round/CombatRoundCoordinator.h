@@ -88,6 +88,10 @@ public:
     // Every unit uses ready skills on cooldown without human planning.
     // 모든 유닛이 인간 계획 없이 준비된 스킬을 쿨타임마다 사용합니다.
     bool IsAutoBattle() const { return bAutoBattle; }
+    // DebugCombat toggle: start from planning; stop lets current actions finish, then reopens planning.
+    // DebugCombat 토글: 계획 단계에서 시작하고, 정지는 진행 중 행동을 마친 뒤 계획 단계를 다시 엽니다.
+    bool SetDebugAutoBattle(APlayerController* Controller, bool bRun, FText& OutError);
+    bool IsDebugAutoStopRequested() const { return bDebugAutoStopRequested; }
 
 private:
     struct FActionRuntime
@@ -134,6 +138,9 @@ private:
 
     UPROPERTY(Replicated)
     bool bAutoBattle = false;
+
+    UPROPERTY(Replicated)
+    bool bDebugAutoStopRequested = false;
 
     // Auto battle runtime: simulation time each skill becomes ready, stun end per unit and the next status pulse.
     // 자동 전투 런타임: 스킬별 준비 시각, 유닛별 스턴 종료 시각, 다음 상태 펄스입니다.

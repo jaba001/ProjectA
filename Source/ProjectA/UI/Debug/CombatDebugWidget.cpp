@@ -215,6 +215,10 @@ void UCombatDebugWidget::NativeOnInitialized()
     ToolWidth->SetContent(Header);
     Tools->AddChildToVerticalBox(ToolWidth);
     AddButton(Header, TEXT("디버그 도구 열기 / 접기"))->OnClicked.AddDynamic(this, &UCombatDebugWidget::TogglePanel);
+    // Keep the auto battle toggle outside the collapsible panel so it stays reachable during combat.
+    // 전투 중에도 누를 수 있도록 자동 전투 토글을 접히는 패널 밖에 둡니다.
+    AutoBattleButton = AddButton(Header, TEXT("자동 전투 시작"));
+    AutoBattleButton->OnClicked.AddDynamic(this, &UCombatDebugWidget::ToggleAutoBattle);
     PanelSize = WidgetTree->ConstructWidget<USizeBox>();
     PanelSize->SetWidthOverride(920.f);
     PanelSize->SetHeightOverride(700.f);
@@ -458,6 +462,34 @@ void UCombatDebugWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
     PanelSize->SetHeightOverride(PanelHeight);
     LoadoutListBounds->SetHeightOverride(FMath::Max(220.f, PanelHeight - 300.f));
     RefreshState();
+    RefreshAutoBattleButton();
+}
+
+void UCombatDebugWidget::RefreshAutoBattleButton()
+{
+    ACombatDebugPlayerController* Controller = GetOwningPlayer<ACombatDebugPlayerController>();
+    const ACombatRoundCoordinator* Round = Controller ? Controller->GetRoundCoordinator() : nullptr;
+    const ECombatRoundPhase Phase = Round ? Round->GetView().Phase : ECombatRoundPhase::Finished;
+    const bool bRunning = Round && Round->IsAutoBattle();
+    FString Label = TEXT("자동 전투 시작");
+    bool bEnabled = Round && Phase == ECombatRoundPhase::Planning && !bRunning && !Round->IsSAPMovementInProgress();
+    if (bRunning)
+    {
+        Label = Round->IsDebugAutoStopRequested() ? TEXT("자동 전투 정지 중…") : TEXT("자동 전투 정지");
+        bEnabled = Phase == ECombatRoundPhase::Resolving && !Round->IsDebugAutoStopRequested();
+    }
+    AutoBattleButton->SetIsEnabled(bEnabled);
+    if (UTextBlock* Text = Cast<UTextBlock>(AutoBattleButton->GetContent())) Text->SetText(FText::FromString(Label));
+}
+
+void UCombatDebugWidget::ToggleAutoBattle()
+{
+    ACombatDebugPlayerController* Controller = GetOwningPlayer<ACombatDebugPlayerController>();
+    ACombatRoundCoordinator* Round = Controller ? Controller->GetRoundCoordinator() : nullptr;
+    if (!Round) return;
+    FText Error;
+    if (!Round->SetDebugAutoBattle(Controller, !Round->IsAutoBattle(), Error)) ActionMessage = Error;
+    RefreshAutoBattleButton();
 }
 
 void UCombatDebugWidget::RefreshState()

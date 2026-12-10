@@ -105,6 +105,7 @@ void ACombatRoundCoordinator::GetLifetimeReplicatedProps(TArray<FLifetimePropert
     DOREPLIFETIME(ACombatRoundCoordinator, Skills);
     DOREPLIFETIME(ACombatRoundCoordinator, bSAPMovementInProgress);
     DOREPLIFETIME(ACombatRoundCoordinator, bAutoBattle);
+    DOREPLIFETIME(ACombatRoundCoordinator, bDebugAutoStopRequested);
     DOREPLIFETIME(ACombatRoundCoordinator, Arena);
 }
 
@@ -166,6 +167,7 @@ bool ACombatRoundCoordinator::InitializeFromCombat(ACombatManager* InManager, FT
     StatusTuning = CombatStatusRules::FTuning::FromSettings();
     const UProjectAAutoBattleSettings* AutoSettings = GetDefault<UProjectAAutoBattleSettings>();
     bAutoBattle = AutoSettings->bEnableAutoBattle && !ACombatDebugGameMode::IsDebugWorld(GetWorld());
+    bDebugAutoStopRequested = false;
     StatusPulseSeconds = FMath::Clamp(AutoSettings->StatusPulseSeconds, 0.5f, 60.f);
     StunSeconds = FMath::Clamp(AutoSettings->StunSeconds, 0.f, 10.f);
     const float DefaultCooldown = FMath::Clamp(AutoSettings->DefaultSkillCooldownSeconds, 0.1f, 60.f);
@@ -1164,6 +1166,43 @@ void ACombatRoundCoordinator::ApplyAutoPlanningBoundary()
     }
 }
 
+bool ACombatRoundCoordinator::SetDebugAutoBattle(APlayerController* Controller, bool bRun, FText& OutError)
+{
+    OutError = FText::GetEmpty();
+    if (!ACombatDebugGameMode::IsDebugWorld(GetWorld()) || !HasExecutionAuthority() || GetParticipantSlot(Controller) == 0)
+    {
+        OutError = NSLOCTEXT("CombatRoundCoordinatorText", "DebugAutoNoAuthority", "디버그 전투에서만 자동 전투를 켜고 끌 수 있습니다.");
+        return false;
+    }
+    if (bRun)
+    {
+        if (bAutoBattle || View.Phase != ECombatRoundPhase::Planning || bSAPMovementInProgress)
+        {
+            OutError = NSLOCTEXT("CombatRoundCoordinatorText", "DebugAutoStartPhase", "계획 단계에서만 자동 전투를 시작할 수 있습니다.");
+            return false;
+        }
+        // Discard the round drafts; the existing all-ready lock starts the continuous resolution on the next tick.
+        // 라운드 초안을 버리며 기존 전원 준비 잠금이 다음 Tick에 연속 해결을 시작합니다.
+        bAutoBattle = true;
+        bDebugAutoStopRequested = false;
+        bLockRetryBlocked = false;
+        ApplyAutoPlanningBoundary();
+        ++View.PlanRevision;
+        View.Message = NSLOCTEXT("CombatRoundCoordinatorText", "DebugAutoStarted", "자동 전투 시작: 정지하면 진행 중 행동을 마친 뒤 계획 단계로 돌아갑니다.");
+        PublishState();
+        return true;
+    }
+    if (!bAutoBattle || View.Phase != ECombatRoundPhase::Resolving || bDebugAutoStopRequested)
+    {
+        OutError = NSLOCTEXT("CombatRoundCoordinatorText", "DebugAutoStopPhase", "진행 중인 자동 전투가 없습니다.");
+        return false;
+    }
+    bDebugAutoStopRequested = true;
+    View.Message = NSLOCTEXT("CombatRoundCoordinatorText", "DebugAutoStopping", "자동 전투 정지 요청: 진행 중 행동이 끝나면 계획 단계로 돌아갑니다.");
+    PublishState();
+    return true;
+}
+
 bool ACombatRoundCoordinator::IsSkillReady(int32 Index, FName SkillId) const
 {
     if (SkillId.IsNone() || !SkillReadyAt.IsValidIndex(Index)) return true;
@@ -1192,7 +1231,7 @@ void ACombatRoundCoordinator::AdvanceAutoStatusPulse()
 void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
 {
     FCombatRoundUnitView& Entry = View.Units[Index];
-    if (!IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive() || !CombatRoundRules::IsTerminal(Entry.ActionPhase)) return;
+    if (bDebugAutoStopRequested || !IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive() || !CombatRoundRules::IsTerminal(Entry.ActionPhase)) return;
     const FActionRuntime& Previous = Actions[Index];
     if (Previous.PendingSkillImpacts > 0 || Previous.PendingAmmoCost > 0) return;
     const bool bOpponentAlive = View.Units.ContainsByPredicate([&Entry](const FCombatRoundUnitView& Other) { return Other.bEnemy != Entry.bEnemy && IsValid(Other.Unit) && Other.Unit->IsUnitAlive(); });
@@ -1973,6 +2012,13 @@ void ACombatRoundCoordinator::FinishRoundIfSettled()
     {
         // Auto battle keeps one continuous resolution while both teams live; idle units wait for cooldowns.
         // 자동 전투는 양 팀이 살아 있는 동안 하나의 연속 해결을 유지하며 대기 유닛은 쿨타임을 기다립니다.
+        // A debug stop waits for every action to settle, then reopens round planning.
+        // 디버그 정지는 모든 행동이 정리되길 기다린 뒤 라운드 계획을 다시 엽니다.
+        if (bAutoBattle && bDebugAutoStopRequested)
+        {
+            bAutoBattle = false;
+            bDebugAutoStopRequested = false;
+        }
         if (!bAutoBattle) BeginPlanning();
         return;
     }
