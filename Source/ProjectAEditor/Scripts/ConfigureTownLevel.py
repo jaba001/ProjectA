@@ -112,6 +112,17 @@ def color_material(name, color):
     return material
 
 
+PLAZA = (400.0, 0.0)
+
+
+def plaza_yaw(x, y):
+    # The plaza well itself looks back toward the gate.
+    # 광장 우물 자체는 성문 쪽을 바라봅니다.
+    if abs(x - PLAZA[0]) < 300.0 and abs(y - PLAZA[1]) < 300.0:
+        return 180.0
+    return math.degrees(math.atan2(PLAZA[1] - y, PLAZA[0] - x))
+
+
 class TownBuilder:
     def __init__(self, origin):
         self.origin = origin
@@ -142,6 +153,9 @@ class TownBuilder:
         return actor
 
     def building(self, slot, label, x, y, yaw, half_extent, camera_offset):
+        # The building's +X faces the plaza so its zoom camera stands on the plaza side; the given yaw is legacy input.
+        # 건물의 +X가 광장을 보게 해 줌인 카메라가 광장 쪽에 서며 전달된 yaw는 과거 입력입니다.
+        yaw = plaza_yaw(x, y)
         actor = ACTORS.spawn_actor_from_class(unreal.TownBuilding, self.world(x, y), unreal.Rotator(0.0, 0.0, yaw))
         actor.set_actor_label(label)
         actor.set_folder_path("Town/Buildings")
@@ -332,6 +346,46 @@ def town_walls(builder, battlement, corner, folder):
         builder.mesh(corner, 4000, side * 3400.0, yaw=90.0 if side > 0 else 0.0, size=900.0, folder=folder)
 
 
+def gate_shops(builder, theme):
+    # Slot 1 armor shop and slot 2 general store occupy the two houses beside the gate road.
+    # 슬롯 1 방어구상점과 슬롯 2 잡화상점은 성문 길 양옆의 집 두 채를 씁니다.
+    armor = builder.folder + "/Slot1_Armor"
+    builder.mesh(DUNGEON + "/tools/SM_PROP_weapon_shield_dungeon_01", -650, -2050, yaw=120.0, folder=armor)
+    builder.mesh(DUNGEON + "/tools/SM_PROP_weapon_shield_dungeon_02", -450, -2150, yaw=80.0, folder=armor)
+    builder.mesh(DUNGEON + "/fabrics/SM_PROP_flag_dungeon_01", -300, -2350, yaw=90.0, size=160.0, folder=armor)
+    themed_building(builder, theme, 1, builder.label_prefix + "_Slot1_ArmorShop", -1100, -2700, 0.0, (600.0, 600.0, 500.0), (2100.0, 0.0, 1000.0))
+    general = builder.folder + "/Slot2_General"
+    for x, y, prop, size in ((-650, 2050, "/container/SM_PROP_barrel_dungeon_01", 90.0), (-500, 2150, "/container/SM_PROP_crate_dungeon_01", 110.0),
+                             (-750, 1900, "/container/SM_PROP_sack_dungeon_01", 80.0), (-350, 2300, "/container/SM_PROP_chest_dungeon_01", 120.0)):
+        builder.mesh(DUNGEON + prop, x, y, yaw=(x + y) % 360, size=size, folder=general)
+    themed_building(builder, theme, 2, builder.label_prefix + "_Slot2_GeneralStore", -1100, 2700, 0.0, (600.0, 600.0, 500.0), (2100.0, 0.0, 1000.0))
+
+
+def update_basic_town():
+    # The hand-editable basic town keeps its actors: shift the old slots, face buildings to the plaza and add the gate shops.
+    # 손으로 고칠 수 있는 기본 마을은 액터를 유지하며 기존 슬롯을 옮기고 건물을 광장 쪽으로 돌린 뒤 성문 상점을 추가합니다.
+    renamed = {"TownBuilding_Slot1_SpecialtyShop": (3, "TownBuilding_Slot3_SpecialtyShop"), "TownBuilding_Slot2_Spring": (4, "TownBuilding_Slot4_Spring")}
+    for actor in ACTORS.get_all_level_actors():
+        label = actor.get_actor_label()
+        folder = str(actor.get_folder_path())
+        if folder in ("Town/Slot1_Armor", "Town/Slot2_General") or label.startswith(("TownBuilding_Slot1_Armor", "TownBuilding_Slot2_General")):
+            ACTORS.destroy_actor(actor)
+            continue
+        if not isinstance(actor, unreal.TownBuilding):
+            continue
+        if label in renamed:
+            slot, new_label = renamed[label]
+            actor.set_editor_property("slot_index", slot)
+            actor.set_actor_label(new_label)
+        location = actor.get_actor_location()
+        actor.set_actor_rotation(unreal.Rotator(0.0, 0.0, plaza_yaw(location.x - TOWN_ORIGIN[0], location.y - TOWN_ORIGIN[1])), False)
+    builder = TownBuilder(unreal.Vector(*TOWN_ORIGIN))
+    builder.folder = "Town"
+    builder.label_prefix = "TownBuilding"
+    gate_shops(builder, "Town.Theme.Basic")
+    return builder
+
+
 def build_snow_town(builder):
     theme = "Town.Theme.Snow"
     folder = builder.folder
@@ -344,8 +398,8 @@ def build_snow_town(builder):
     builder.mesh(ICE + "/Env_Ice_Rocky/StaticMesh/SM_Env_Ice_Weetower001", 2800, 0, yaw=180.0, size=1500.0, folder=folder + "/Keep", label="TownSnow_Keep")
     town_walls(builder, ICE + "/EXO_RockyRuins/StaticMesh/SM_REL_Battlement_003", ICE + "/EXO_RockyRuins/StaticMesh/SM_REL_Battlement_Corner_002", folder + "/Walls")
 
-    # Slot 0: viking smithy; slot 1: stone weapon guild; slot 2: frozen apothecary tower.
-    # 슬롯 0 바이킹 대장간, 슬롯 1 돌집 무기 길드, 슬롯 2 얼어붙은 약초 탑입니다.
+    # Slot 0 weapon smithy, 3 stone weapon guild, 4 frozen apothecary; slots 1-2 are the gate-side houses.
+    # 슬롯 0 무기 대장간, 3 돌집 무기 길드, 4 얼어붙은 약초 우물이며 슬롯 1·2는 성문 쪽 집입니다.
     builder.mesh(ICE + "/Env_Ice_Buildings/StaticMesh/SM_Viking_House_A", 900, -1900, yaw=90.0, size=1200.0, folder=folder + "/Slot0_Smithy", label="TownSnow_Smithy")
     builder.mesh(ICE + "/EX_Env_Ice_Artifacts/StaticMesh/SM_Exo_Anvil", 150, -1500, yaw=20.0, size=120.0, folder=folder + "/Slot0_Smithy")
     builder.mesh(DUNGEON + "/light/SM_PROP_brazier_dungeon_01", 250, -1150, size=110.0, folder=folder + "/Slot0_Smithy")
@@ -353,14 +407,15 @@ def build_snow_town(builder):
     builder.mesh(ICE + "/DR_Ice_Mountain/StaticMesh/SM_Stone_House_HI", 900, 1900, yaw=-90.0, size=1200.0, folder=folder + "/Slot1_Guild", label="TownSnow_Guild")
     builder.mesh(DUNGEON + "/tools/SM_PROP_weapon_sword_dungeon_01", 150, 1500, yaw=-70.0, folder=folder + "/Slot1_Guild")
     builder.mesh(DUNGEON + "/fabrics/SM_PROP_flag_dungeon_02", 450, 2500, yaw=-90.0, size=160.0, folder=folder + "/Slot1_Guild")
-    themed_building(builder, theme, 1, "TownSnowBuilding_Slot1_Specialty", 650, 1800, 90.0, (700.0, 700.0, 550.0), (1400.0, 0.0, 560.0))
+    themed_building(builder, theme, 3, "TownSnowBuilding_Slot3_Specialty", 650, 1800, 90.0, (700.0, 700.0, 550.0), (1400.0, 0.0, 560.0))
     builder.mesh(ICE + "/Env_Ice_Deco2/StaticMesh/SM_Env_Ice_Deco2_Well", 500, 0, size=340.0, folder=folder + "/Slot2_Apothecary", label="TownSnow_Apothecary")
     builder.mesh(ICE + "/Env_Ice_Deco2/StaticMesh/SM_Env_Ice_Deco2_Barrel1", 700, 300, size=90.0, folder=folder + "/Slot2_Apothecary")
     builder.mesh(ICE + "/Env_Ice_Deco2/StaticMesh/SM_Env_Ice_Deco2_Barrel2", 700, -300, size=90.0, folder=folder + "/Slot2_Apothecary")
-    themed_building(builder, theme, 2, "TownSnowBuilding_Slot2_Apothecary", 500, 0, 180.0, (280.0, 280.0, 280.0), (900.0, 0.0, 420.0))
+    themed_building(builder, theme, 4, "TownSnowBuilding_Slot4_Apothecary", 500, 0, 180.0, (280.0, 280.0, 280.0), (900.0, 0.0, 420.0))
 
     for x, y, yaw in ((2300, -2300, 45.0), (2300, 2300, -45.0), (-1100, -2700, 90.0), (-1100, 2700, -90.0)):
         builder.mesh(ICE + "/Env_Ice_Buildings/StaticMesh/SM_Viking_House_A", x, y, yaw=yaw, size=950.0, folder=folder + "/Houses")
+    gate_shops(builder, theme)
     for x, y, statue in ((-900, -700, "Statue1"), (-900, 700, "Statue2"), (1500, -800, "Statue3"), (1500, 800, "Statue4")):
         builder.mesh(ICE + "/Env_Ice_Deco2/StaticMesh/SM_Env_Ice_Deco2_" + statue, x, y, size=180.0, folder=folder + "/Props")
     for index, (x, y) in enumerate(((3300, -2600), (3300, 2600), (1700, -3000), (1700, 3000), (-1900, -1900), (-1900, 1900), (-2600, -2900), (-2600, 2900))):
@@ -384,8 +439,8 @@ def build_volcano_town(builder):
     builder.mesh(CROPOUT + "/Building/SM_Monument_03", 2800, 0, yaw=180.0, size=1500.0, folder=folder + "/Keep", label="TownVolcano_Keep")
     town_walls(builder, ICE + "/EXO_RockyRuins/StaticMesh/SM_REL_Battlement_004", ICE + "/EXO_RockyRuins/StaticMesh/SM_REL_Battlement_Corner_001", folder + "/Walls")
 
-    # Slot 0: forge; slot 1: rare-goods vault; slot 2: ember spring.
-    # 슬롯 0 용광로, 슬롯 1 희귀품 금고, 슬롯 2 불씨 샘입니다.
+    # Slot 0 weapon forge, 3 rare-goods vault, 4 ember spring; slots 1-2 are the gate-side houses.
+    # 슬롯 0 무기 용광로, 3 희귀품 금고, 4 불씨 샘이며 슬롯 1·2는 성문 쪽 집입니다.
     builder.mesh(CROPOUT + "/Building/SM_House_03", 900, -1900, yaw=90.0, size=1200.0, folder=folder + "/Slot0_Forge", label="TownVolcano_Forge")
     builder.mesh("/Game/Dungeon_Modular_V1/Meshes/SM_GroundBrazier_01", 250, -1150, size=160.0, folder=folder + "/Slot0_Forge")
     builder.mesh(ICE + "/EX_Env_Ice_Artifacts/StaticMesh/SM_Exo_Anvil", 150, -1500, yaw=20.0, size=120.0, folder=folder + "/Slot0_Forge")
@@ -393,13 +448,14 @@ def build_volcano_town(builder):
     builder.mesh(CROPOUT + "/Building/SM_House_04", 900, 1900, yaw=-90.0, size=1200.0, folder=folder + "/Slot1_Vault", label="TownVolcano_Vault")
     builder.mesh(DUNGEON + "/container/SM_PROP_chest_dungeon_01", 300, 2250, yaw=-90.0, size=130.0, folder=folder + "/Slot1_Vault")
     builder.mesh("/Game/Dungeon_Modular_V1/Meshes/SM_Brazier_01", 200, 1300, size=110.0, folder=folder + "/Slot1_Vault")
-    themed_building(builder, theme, 1, "TownVolcanoBuilding_Slot1_Specialty", 650, 1800, 90.0, (700.0, 700.0, 550.0), (1400.0, 0.0, 560.0))
+    themed_building(builder, theme, 3, "TownVolcanoBuilding_Slot3_Specialty", 650, 1800, 90.0, (700.0, 700.0, 550.0), (1400.0, 0.0, 560.0))
     builder.mesh(DUNGEON + "/construct/SM_PROP_well_dungeon_01", 500, 0, size=320.0, folder=folder + "/Slot2_EmberSpring", label="TownVolcano_EmberSpring")
     builder.mesh("/Engine/BasicShapes/Cylinder", 500, 0, stretch=(2.4, 2.4, 0.02), z=120.0, material=lava, folder=folder + "/Slot2_EmberSpring", label="TownVolcano_EmberPool")
-    themed_building(builder, theme, 2, "TownVolcanoBuilding_Slot2_EmberSpring", 500, 0, 180.0, (280.0, 280.0, 280.0), (900.0, 0.0, 420.0))
+    themed_building(builder, theme, 4, "TownVolcanoBuilding_Slot4_EmberSpring", 500, 0, 180.0, (280.0, 280.0, 280.0), (900.0, 0.0, 420.0))
 
     for x, y, yaw in ((2300, -2300, 45.0), (2300, 2300, -45.0), (-1100, -2700, 90.0), (-1100, 2700, -90.0)):
         builder.mesh(CROPOUT + "/Building/SM_House_0" + str(1 + int(abs(x + y)) % 4), x, y, yaw=yaw, size=950.0, folder=folder + "/Houses", material=basalt)
+    gate_shops(builder, theme)
     for index, (x, y) in enumerate(((3300, -2600), (3300, 2600), (1700, -3200), (1700, 3200), (-1900, -1900), (-1900, 1900))):
         builder.mesh(CROPOUT + "/Crops/SM_Stone_0" + str(index % 3 + 1), x, y, yaw=(x + y) % 360, size=420.0, folder=folder + "/Rocks", material=basalt)
     for x, y in ((-900, -700), (-900, 700), (1500, -800), (1500, 800)):
@@ -487,11 +543,14 @@ def build_themes():
             ACTORS.destroy_actor(actor)
     scaled = []
     fix_basic_art(scaled)
+    update_basic_town()
     snow = TownBuilder(unreal.Vector(*SNOW_ORIGIN))
     snow.folder = "TownSnow"
+    snow.label_prefix = "TownSnowBuilding"
     build_snow_town(snow)
     volcano = TownBuilder(unreal.Vector(*VOLCANO_ORIGIN))
     volcano.folder = "TownVolcano"
+    volcano.label_prefix = "TownVolcanoBuilding"
     build_volcano_town(volcano)
     material = outline_material()
     for origin, label in ((TOWN_ORIGIN, "TownOutline_Basic"), (SNOW_ORIGIN, "TownOutline_Snow"), (VOLCANO_ORIGIN, "TownOutline_Volcano")):
@@ -510,10 +569,57 @@ def build_themes():
     })
 
 
+SCREENSHOT_ONLY = "-TownScreenshot" in COMMAND_LINE
+
+
+def capture(world, location, rotation, fov, path):
+    target = unreal.RenderingLibrary.create_render_target2d(world, 1600, 900, unreal.TextureRenderTargetFormat.RTF_RGBA8, unreal.LinearColor(0.0, 0.0, 0.0, 1.0))
+    actor = ACTORS.spawn_actor_from_class(unreal.SceneCapture2D, location, rotation)
+    component = actor.get_editor_property("capture_component2d")
+    component.set_editor_property("texture_target", target)
+    component.set_editor_property("capture_source", unreal.SceneCaptureSource.SCS_FINAL_COLOR_LDR)
+    component.set_editor_property("fov_angle", fov)
+    component.capture_scene()
+    unreal.RenderingLibrary.export_render_target(world, target, str(path.parent), path.name)
+    ACTORS.destroy_actor(actor)
+
+
+def screenshots():
+    # Finish shader and asset compilation first so captures do not show placeholder materials; the level is not saved.
+    # 대체 머티리얼이 찍히지 않도록 셰이더·에셋 컴파일을 먼저 끝내며 레벨은 저장하지 않습니다.
+    world = require(unreal.EditorLoadingAndSavingUtils.load_map(TOWN_MAP), "Could not load Town")
+    # A throwaway capture makes the renderer request every visible material's shaders before the wait.
+    # 버리는 촬영으로 보이는 머티리얼의 셰이더 요청을 먼저 만든 뒤 기다립니다.
+    for actor in ACTORS.get_all_level_actors():
+        if isinstance(actor, unreal.CameraActor) and any(str(tag) == "TownOverview" for tag in actor.tags):
+            capture(world, actor.get_actor_location(), actor.get_actor_rotation(), 50.0, OUTPUT / "Screenshots" / "_warmup.png")
+    unreal.SystemLibrary.execute_console_command(world, "Editor.AsyncAssetCompilationFinishAll")
+    capture_all(world)
+
+
+def capture_all(world):
+    folder = OUTPUT / "Screenshots"
+    folder.mkdir(parents=True, exist_ok=True)
+    written = []
+    for actor in ACTORS.get_all_level_actors():
+        if isinstance(actor, unreal.CameraActor) and any(str(tag) == "TownOverview" for tag in actor.tags):
+            path = folder / (actor.get_actor_label() + ".png")
+            capture(world, actor.get_actor_location(), actor.get_actor_rotation(), 50.0, path)
+            written.append(str(path))
+        elif isinstance(actor, unreal.TownBuilding) and actor.get_actor_label().startswith("TownBuilding_"):
+            camera = actor.get_component_by_class(unreal.CameraComponent)
+            path = folder / (actor.get_actor_label() + ".png")
+            capture(world, camera.get_world_location(), camera.get_world_rotation(), 55.0, path)
+            written.append(str(path))
+    write_report("Screenshots.json", {"files": written})
+
+
 if __name__ == "__main__":
     if INVENTORY_ONLY:
         inventory()
     elif THEMES_ONLY:
         build_themes()
+    elif SCREENSHOT_ONLY:
+        screenshots()
     else:
         build()

@@ -42,7 +42,6 @@ public:
     void RequestContinueRun();
     void RequestSelectRunEncounter(FName EncounterId);
     void RequestLeaveRunEncounter();
-    void RequestSwitchTownShopCategory(FGameplayTag Category);
     // Select the town building under a viewport position; false when no building slot is there.
     // 뷰포트 위치 아래의 마을 건물을 선택하며 건물 슬롯이 없으면 false를 반환합니다.
     bool SelectTownBuildingAtScreen(const FVector2D& ScreenPosition);

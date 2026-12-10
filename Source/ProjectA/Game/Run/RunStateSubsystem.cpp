@@ -290,17 +290,8 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
         if (Save->ItemShopState.Revision > 0)
         {
             const FRunEncounterOffer* ActiveShop = Save->TargetRun.EncounterPool.FindByPredicate([Save](const FRunEncounterOffer& Shop) { return Shop.EncounterId == Save->ItemShopState.ActiveEncounterId; });
-            if (!ActiveShop || !ActiveShop->IsItemShop() || !RunTownLayout::IsAllowedShopProfile(Save->TargetRun, *ActiveShop, Save->ItemShopState.ActiveItemQuery, Save->ItemShopState.ActiveStockPolicyVersion)) return false;
+            if (!ActiveShop || !ActiveShop->IsItemShop() || ActiveShop->ItemStockPolicyVersion != Save->ItemShopState.ActiveStockPolicyVersion || !FGameplayTagQuery::StaticStruct()->CompareScriptStruct(&ActiveShop->ItemQuery, &Save->ItemShopState.ActiveItemQuery, 0)) return false;
             if (bItemShopSelected && Save->EncounterProgress.SelectedEncounterId != Save->ItemShopState.ActiveEncounterId) return false;
-            // An open category tab must be the stock on display.
-            // 열린 분류 탭이 표시 중인 진열과 일치해야 합니다.
-            if (bItemShopSelected && Save->EncounterProgress.ActiveShopCategory.IsValid())
-            {
-                FGameplayTagQuery Expected;
-                int32 ExpectedPolicy = 0;
-                RunTownLayout::ResolveShopProfile(*ActiveShop, Save->EncounterProgress.ActiveShopCategory, Expected, ExpectedPolicy);
-                if (ExpectedPolicy != Save->ItemShopState.ActiveStockPolicyVersion || !FGameplayTagQuery::StaticStruct()->CompareScriptStruct(&Expected, &Save->ItemShopState.ActiveItemQuery, 0)) return false;
-            }
         }
     }
     if (Save->ItemShopState.SchemaVersion == 1 && ((Save->EncounterProgress.SchemaVersion < 1 || Save->EncounterProgress.SchemaVersion > FRunEncounterProgress::TownSchemaVersion) || (bItemShopSelected && Save->ItemShopState.Revision <= 0) || (!Route.bRepeatEncounters && (Save->ItemShopState.Revision > 0) != bItemShopSelected))) return false;
@@ -1525,7 +1516,6 @@ bool URunStateSubsystem::ContinueRun()
         Save->EncounterProgress.AfterCompletedNodeCount = Save->CompletedNodes.Num();
         Save->EncounterProgress.VisitIndex = 0;
         Save->EncounterProgress.TownStocks.Reset();
-        Save->EncounterProgress.ActiveShopCategory = FGameplayTag();
         if (!RunDungeonPlan::ResolveOffers(*Save, Save->CompletedNodes.Num(), 0, Save->EncounterProgress.Offers, SaveError)) return false;
         if (Save->EncounterProgress.IsTownVisit() && !RunTownLayout::ApplyVisit(Save->TargetRun, Save->CompletedNodes.Num(), Save->EncounterProgress)) return false;
     }
@@ -1557,11 +1547,7 @@ bool URunStateSubsystem::SelectRunEncounter(FName EncounterId)
     const FRunWeaponSkillRulesState* FrozenWeaponRules = Save->WeaponSkillRules.SchemaVersion == 1 ? &Save->WeaponSkillRules : nullptr;
     if (Save->EncounterProgress.IsTownVisit() && Offer->IsItemShop() && Save->ItemShopState.SchemaVersion == 1 && Save->ItemShopState.SelectionVersion == 1)
     {
-        // The basic shop opens on its first category tab; other shops use their own encounter query.
-        // 기본 상점은 첫 분류 탭으로 열리며 다른 상점은 자신의 인카운터 조건을 씁니다.
-        const FGameplayTag Category = Save->EncounterProgress.UsesTownShopCategories(*Offer) ? Save->EncounterProgress.TownShopCategories[0] : FGameplayTag();
-        Save->EncounterProgress.ActiveShopCategory = Category;
-        if (!OpenTownShopStock(*Save, *Offer, Category, SaveError)) return false;
+        if (!OpenTownShopStock(*Save, *Offer, SaveError)) return false;
     }
     else if (Offer->IsItemShop() && Save->ItemShopState.SchemaVersion == 1)
     {
@@ -1776,53 +1762,34 @@ void URunStateSubsystem::StashTownShopStock(URunSaveGame& Save)
     const FRunEncounterOffer* Selected = Progress.FindSelectedOffer();
     if (!Selected || !Selected->IsItemShop() || Save.ItemShopState.ActiveEncounterId != Selected->EncounterId || Save.ItemShopState.Revision <= 0) return;
     const FName EncounterId = Selected->EncounterId;
-    const FGameplayTag Category = Progress.ActiveShopCategory;
-    FRunTownShopStock* Stock = Progress.TownStocks.FindByPredicate([EncounterId, Category](const FRunTownShopStock& Entry) { return Entry.EncounterId == EncounterId && Entry.CategoryTag == Category; });
+    FRunTownShopStock* Stock = Progress.TownStocks.FindByPredicate([EncounterId](const FRunTownShopStock& Entry) { return Entry.EncounterId == EncounterId; });
     if (!Stock)
     {
         Stock = &Progress.TownStocks.AddDefaulted_GetRef();
         Stock->EncounterId = EncounterId;
-        Stock->CategoryTag = Category;
     }
     Stock->Offers = Save.ItemShopState.Offers;
     Stock->RerollPrice = Save.ItemShopState.RerollPrice;
 }
 
-bool URunStateSubsystem::OpenTownShopStock(URunSaveGame& Save, const FRunEncounterOffer& Offer, FGameplayTag Category, FText& OutError)
+bool URunStateSubsystem::OpenTownShopStock(URunSaveGame& Save, const FRunEncounterOffer& Offer, FText& OutError)
 {
     FRunItemShopState& Shop = Save.ItemShopState;
     if (Shop.Revision == MAX_int32) return false;
-    FGameplayTagQuery Query;
-    int32 StockPolicyVersion = 0;
-    RunTownLayout::ResolveShopProfile(Offer, Category, Query, StockPolicyVersion);
-    if (const FRunTownShopStock* Stock = Save.EncounterProgress.FindTownStock(Offer.EncounterId, Category))
+    if (const FRunTownShopStock* Stock = Save.EncounterProgress.FindTownStock(Offer.EncounterId))
     {
-        // Reopen the stock this visit already showed; a fresh revision rejects requests aimed at another display.
-        // 이번 방문에서 보여준 진열을 다시 열며 새 revision으로 다른 진열을 향한 요청을 거절합니다.
+        // Reopen the stock this visit already showed; a fresh revision rejects requests aimed at another building.
+        // 이번 방문에서 보여준 진열을 다시 열며 새 revision으로 다른 건물을 향한 요청을 거절합니다.
         Shop.Offers = Stock->Offers;
         Shop.RerollPrice = Stock->RerollPrice;
         Shop.ActiveEncounterId = Offer.EncounterId;
-        Shop.ActiveItemQuery = Query;
-        Shop.ActiveStockPolicyVersion = StockPolicyVersion;
+        Shop.ActiveItemQuery = Offer.ItemQuery;
+        Shop.ActiveStockPolicyVersion = Offer.ItemStockPolicyVersion;
         Shop.Revision = FMath::Max(Shop.Revision, 0) + 1;
         return true;
     }
     const FRunWeaponSkillRulesState* FrozenWeaponRules = Save.WeaponSkillRules.SchemaVersion == 1 ? &Save.WeaponSkillRules : nullptr;
-    return RunItemShopCatalog::BeginVisit(Shop, Offer.EncounterId, Query, StockPolicyVersion, OutError, FrozenWeaponRules);
-}
-
-bool URunStateSubsystem::SwitchTownShopCategory(FGameplayTag Category)
-{
-    const FRunEncounterOffer* Selected = EncounterProgress.FindSelectedOffer();
-    if (!CanMutateManagedRun() || bManagedResumePending || Phase != ERunPhase::Shop || EncounterProgress.bCompleted || !Selected || !EncounterProgress.UsesTownShopCategories(*Selected) || !EncounterProgress.TownShopCategories.Contains(Category) || EncounterProgress.ActiveShopCategory == Category) return false;
-    TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
-    // Park the open tab's stock, then show the requested tab's saved or freshly rolled stock.
-    // 열린 탭의 진열을 보관한 뒤 요청한 탭의 저장 진열이나 새 진열을 보여줍니다.
-    StashTownShopStock(*Save);
-    Save->EncounterProgress.ActiveShopCategory = Category;
-    const FRunEncounterOffer* Offer = Save->EncounterProgress.FindSelectedOffer();
-    if (!Offer || !OpenTownShopStock(*Save, *Offer, Category, SaveError)) return false;
-    return CommitSaveCandidate(Save.Get(), SaveError);
+    return RunItemShopCatalog::BeginVisit(Shop, Offer.EncounterId, Offer.ItemQuery, Offer.ItemStockPolicyVersion, OutError, FrozenWeaponRules);
 }
 
 bool URunStateSubsystem::LeaveTownBuilding()
@@ -1835,7 +1802,6 @@ bool URunStateSubsystem::LeaveTownBuilding()
         // Keep the visible stock so returning to this building shows the same goods and sold marks.
         // 이 건물로 돌아왔을 때 같은 상품과 판매 표시가 보이도록 현재 진열을 보관합니다.
         StashTownShopStock(*Save);
-        Progress.ActiveShopCategory = FGameplayTag();
         Progress.SelectedEncounterId = NAME_None;
         Save->Phase = ERunPhase::EncounterChoice;
         return CommitSaveCandidate(Save.Get(), SaveError);

@@ -9,7 +9,6 @@
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownThemeBasic, "Town.Theme.Basic");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownThemeSnow, "Town.Theme.Snow");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownThemeVolcano, "Town.Theme.Volcano");
-UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownItem, "Item");
 
 namespace
 {
@@ -59,7 +58,7 @@ namespace
 
     bool IsSameTown(const FRunTownDefinition& Town, const FRunEncounterProgress& Progress)
     {
-        return Progress.TownId == Town.TownId && Progress.TownName.EqualTo(Town.TownName) && Progress.TownTag == Town.TownTag && Progress.TownShopCategories == Town.ShopCategories;
+        return Progress.TownId == Town.TownId && Progress.TownName.EqualTo(Town.TownName) && Progress.TownTag == Town.TownTag;
     }
 }
 
@@ -81,11 +80,11 @@ bool RunTownLayout::Load(FRunTargetState& State, FText& OutError)
 
 bool RunTownLayout::LoadFromString(FString CsvText, FRunTargetState& State, FText& OutError)
 {
-    OutError = NSLOCTEXT("RunTown", "InvalidCsv", "마을 CSV의 열·식별자·태그·가중치·건물 슬롯 또는 상점 분류가 올바르지 않습니다.");
+    OutError = NSLOCTEXT("RunTown", "InvalidCsv", "마을 CSV의 열·식별자·태그·가중치 또는 건물 슬롯이 올바르지 않습니다.");
     if (State.SchemaVersion != 1 || State.EncounterSelectionVersion != 1 || State.IsTownRun()) return false;
     const FCsvParser Parser(MoveTemp(CsvText));
     const FCsvParser::FRows& Rows = Parser.GetRows();
-    const TCHAR* Headers[] = {TEXT("마을 ID"), TEXT("게임 내 이름"), TEXT("마을 태그"), TEXT("활성 여부"), TEXT("가중치"), TEXT("슬롯 1"), TEXT("슬롯 2"), TEXT("슬롯 3"), TEXT("기본 상점 분류"), TEXT("확인 사항")};
+    const TCHAR* Headers[] = {TEXT("마을 ID"), TEXT("게임 내 이름"), TEXT("마을 태그"), TEXT("활성 여부"), TEXT("가중치"), TEXT("슬롯 1"), TEXT("슬롯 2"), TEXT("슬롯 3"), TEXT("슬롯 4"), TEXT("슬롯 5"), TEXT("확인 사항")};
     if (Rows.Num() < 2 || Rows.Num() > 65 || Rows[0].Num() != UE_ARRAY_COUNT(Headers)) return false;
     for (int32 Index = 0; Index < UE_ARRAY_COUNT(Headers); ++Index) if (FCString::Strcmp(Rows[0][Index], Headers[Index]) != 0) return false;
     FRunTargetState Candidate = State;
@@ -108,7 +107,6 @@ bool RunTownLayout::LoadFromString(FString CsvText, FRunTargetState& State, FTex
             if (!ParseTags(Row[5 + Slot], SlotTags, false)) return false;
             Town.Slots.AddDefaulted_GetRef().EncounterTags = FGameplayTagContainer::CreateFromArray(SlotTags);
         }
-        if (!ParseTags(Row[8], Town.ShopCategories, true)) return false;
         Candidate.Towns.Add(MoveTemp(Town));
     }
     if (!Validate(Candidate, OutError)) return false;
@@ -119,18 +117,17 @@ bool RunTownLayout::LoadFromString(FString CsvText, FRunTargetState& State, FTex
 
 bool RunTownLayout::Validate(const FRunTargetState& State, FText& OutError)
 {
-    OutError = NSLOCTEXT("RunTown", "InvalidState", "저장된 마을 정보·건물 슬롯 후보 또는 상점 분류가 올바르지 않습니다.");
+    OutError = NSLOCTEXT("RunTown", "InvalidState", "저장된 마을 정보 또는 건물 슬롯 후보가 올바르지 않습니다.");
     if (!State.IsTownRun()) return true;
     if (State.Towns.Num() > MaximumTowns || State.EncounterSelectionVersion != 1) return false;
     TSet<FName> Ids;
     TSet<FGameplayTag> Themes;
     for (const FRunTownDefinition& Town : State.Towns)
     {
-        if (Town.TownId.IsNone() || Ids.Contains(Town.TownId) || Town.TownName.IsEmpty() || !Town.TownTag.IsValid() || Themes.Contains(Town.TownTag) || !FMath::IsFinite(Town.Weight) || Town.Weight <= 0.0f || Town.Slots.Num() != SlotCount || Town.ShopCategories.Num() > MaximumCategories) return false;
+        if (Town.TownId.IsNone() || Ids.Contains(Town.TownId) || Town.TownName.IsEmpty() || !Town.TownTag.IsValid() || Themes.Contains(Town.TownTag) || !FMath::IsFinite(Town.Weight) || Town.Weight <= 0.0f || Town.Slots.Num() != SlotCount) return false;
         Ids.Add(Town.TownId);
         Themes.Add(Town.TownTag);
         for (const FRunTownSlot& Slot : Town.Slots) if (Slot.EncounterTags.IsEmpty()) return false;
-        for (const FGameplayTag Category : Town.ShopCategories) if (!Category.MatchesTag(TAG_TownItem) || Town.ShopCategories.FilterByPredicate([Category](FGameplayTag Other) { return Other == Category; }).Num() != 1) return false;
         // Every town must fill all of its slots without repeating an encounter.
         // 모든 마을은 인카운터를 반복하지 않고 슬롯을 전부 채울 수 있어야 합니다.
         FRunTargetState Single = State;
@@ -213,8 +210,6 @@ bool RunTownLayout::ApplyVisit(const FRunTargetState& State, int32 CombatIndex, 
     Progress.TownId = Town->TownId;
     Progress.TownName = Town->TownName;
     Progress.TownTag = Town->TownTag;
-    Progress.TownShopCategories = Town->ShopCategories;
-    Progress.ActiveShopCategory = FGameplayTag();
     Progress.TownStocks.Reset();
     return true;
 }
@@ -223,31 +218,4 @@ bool RunTownLayout::MatchesVisit(const FRunTargetState& State, int32 CombatIndex
 {
     const FRunTownDefinition* Town = SelectTown(State, CombatIndex);
     return Town && IsSameTown(*Town, Progress);
-}
-
-void RunTownLayout::ResolveShopProfile(const FRunEncounterOffer& Offer, FGameplayTag Category, FGameplayTagQuery& OutQuery, int32& OutStockPolicyVersion)
-{
-    if (Category.IsValid())
-    {
-        OutQuery = FGameplayTagQuery::MakeQuery_MatchTag(Category);
-        OutStockPolicyVersion = 1;
-        return;
-    }
-    OutQuery = Offer.ItemQuery;
-    OutStockPolicyVersion = Offer.ItemStockPolicyVersion;
-}
-
-bool RunTownLayout::IsAllowedShopProfile(const FRunTargetState& State, const FRunEncounterOffer& Offer, const FGameplayTagQuery& Query, int32 StockPolicyVersion)
-{
-    if (Offer.ItemStockPolicyVersion == StockPolicyVersion && FGameplayTagQuery::StaticStruct()->CompareScriptStruct(&Offer.ItemQuery, &Query, 0)) return true;
-    if (!State.IsTownRun() || Offer.GetResolvedTag() != FRunEncounterOffer::GetBasicItemShopTag() || StockPolicyVersion != 1) return false;
-    for (const FRunTownDefinition& Town : State.Towns)
-    {
-        for (const FGameplayTag Category : Town.ShopCategories)
-        {
-            const FGameplayTagQuery Expected = FGameplayTagQuery::MakeQuery_MatchTag(Category);
-            if (FGameplayTagQuery::StaticStruct()->CompareScriptStruct(&Expected, &Query, 0)) return true;
-        }
-    }
-    return false;
 }

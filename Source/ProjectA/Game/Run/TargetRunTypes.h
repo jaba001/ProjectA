@@ -67,8 +67,8 @@ struct PROJECTA_API FRunTownSlot
     FGameplayTagContainer EncounterTags;
 };
 
-// One themed town frozen from TOWNS.csv: its building slots and the basic shop's browsable categories.
-// TOWNS.csv에서 고정한 테마 마을 하나이며 건물 슬롯과 기본 상점의 분류를 담습니다.
+// One themed town frozen from TOWNS.csv with its building slots.
+// TOWNS.csv에서 고정한 테마 마을 하나와 건물 슬롯입니다.
 USTRUCT(BlueprintType)
 struct PROJECTA_API FRunTownDefinition
 {
@@ -90,9 +90,6 @@ struct PROJECTA_API FRunTownDefinition
 
     UPROPERTY(BlueprintReadOnly, SaveGame)
     TArray<FRunTownSlot> Slots;
-
-    UPROPERTY(BlueprintReadOnly, SaveGame, meta = (Categories = "Item"))
-    TArray<FGameplayTag> ShopCategories;
 };
 
 // Freeze the trial table and chosen encounters in the Run, independent of external sample saves.

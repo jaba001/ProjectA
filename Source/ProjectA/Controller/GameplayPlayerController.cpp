@@ -212,11 +212,6 @@ void AGameplayPlayerController::RequestLeaveRunEncounter()
     if (!IsShopPurchasePending() && CanIssueRunCommands() && EncounterManager) EncounterManager->LeaveRunEncounter();
 }
 
-void AGameplayPlayerController::RequestSwitchTownShopCategory(FGameplayTag Category)
-{
-    if (!IsShopPurchasePending() && CanIssueRunCommands() && EncounterManager) EncounterManager->SwitchTownShopCategory(Category);
-}
-
 void AGameplayPlayerController::RequestToggleInventory()
 {
     if (IsLocalController() && GameplayRootWidget) GameplayRootWidget->ToggleInventory();

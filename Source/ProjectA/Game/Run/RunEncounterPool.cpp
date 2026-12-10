@@ -68,7 +68,7 @@ namespace
 
     bool IsSupportedGroup(FGameplayTag Tag)
     {
-        return Tag == FRunEncounterOffer::GetBasicItemShopTag() || Tag == FRunEncounterOffer::GetRarityItemShopTag() || Tag == FRunEncounterOffer::GetTagItemShopTag() || Tag == FRunEncounterOffer::GetRecoveryTag() || Tag == FRunEncounterOffer::GetConsumableShopTag() || Tag == FRunEncounterOffer::GetRevivalTag();
+        return Tag == FRunEncounterOffer::GetBasicItemShopTag() || Tag == FRunEncounterOffer::GetArmorItemShopTag() || Tag == FRunEncounterOffer::GetGeneralItemShopTag() || Tag == FRunEncounterOffer::GetRarityItemShopTag() || Tag == FRunEncounterOffer::GetTagItemShopTag() || Tag == FRunEncounterOffer::GetRecoveryTag() || Tag == FRunEncounterOffer::GetConsumableShopTag() || Tag == FRunEncounterOffer::GetRevivalTag();
     }
 
     FGameplayTagQuery BuildItemQuery(const FGameplayTagContainer& Required, const FGameplayTagContainer& Excluded)

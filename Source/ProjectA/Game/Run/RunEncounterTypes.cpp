@@ -9,6 +9,10 @@ UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_EncounterItemShop, "Encounter.Shop.Item");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_EncounterBasicItemShop, "Encounter.Shop.Item.Basic");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_EncounterRarityItemShop, "Encounter.Shop.Item.Rarity");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_EncounterTagItemShop, "Encounter.Shop.Item.Tag");
+// Town shops split by goods: the basic shop sells weapons, these two sell armor and accessories.
+// 마을 상점을 상품별로 나누며 기본 상점은 무기, 아래 두 상점은 방어구와 장신구를 팝니다.
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_EncounterArmorItemShop, "Encounter.Shop.Item.Armor");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_EncounterGeneralItemShop, "Encounter.Shop.Item.General");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_EncounterRecovery, "Encounter.Service.Recovery");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_EncounterRevival, "Encounter.Service.Revival");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_EncounterConsumables, "Encounter.Shop.Consumable");
@@ -28,6 +32,8 @@ FGameplayTag FRunEncounterOffer::GetTagItemShopTag()
 {
     return TAG_EncounterTagItemShop;
 }
+FGameplayTag FRunEncounterOffer::GetArmorItemShopTag() { return TAG_EncounterArmorItemShop; }
+FGameplayTag FRunEncounterOffer::GetGeneralItemShopTag() { return TAG_EncounterGeneralItemShop; }
 FGameplayTag FRunEncounterOffer::GetRevivalTag() { return TAG_EncounterRevival; }
 FGameplayTag FRunEncounterOffer::GetConsumableShopTag() { return TAG_EncounterConsumables; }
 
@@ -93,12 +99,7 @@ bool FRunEncounterProgress::IsItemShop() const
     return Offer && Offer->IsItemShop();
 }
 
-bool FRunEncounterProgress::UsesTownShopCategories(const FRunEncounterOffer& Offer) const
+const FRunTownShopStock* FRunEncounterProgress::FindTownStock(FName EncounterId) const
 {
-    return IsTownVisit() && !TownShopCategories.IsEmpty() && Offer.IsItemShop() && Offer.GetResolvedTag() == FRunEncounterOffer::GetBasicItemShopTag();
-}
-
-const FRunTownShopStock* FRunEncounterProgress::FindTownStock(FName EncounterId, FGameplayTag CategoryTag) const
-{
-    return TownStocks.FindByPredicate([EncounterId, CategoryTag](const FRunTownShopStock& Stock) { return Stock.EncounterId == EncounterId && Stock.CategoryTag == CategoryTag; });
+    return TownStocks.FindByPredicate([EncounterId](const FRunTownShopStock& Stock) { return Stock.EncounterId == EncounterId; });
 }
