@@ -13,6 +13,7 @@
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunStateSubsystem.h"
+#include "Game/Run/RunTownLayout.h"
 #include "Kismet/GameplayStatics.h"
 #include "Tests/RunRewardTestHelpers.h"
 #include "UObject/StrongObjectPtr.h"
@@ -115,14 +116,21 @@ namespace
                 TArray<FRunEncounterOffer> AfterReward;
                 if (!UTargetRunDefinitionDataAsset::BuildOffers(Saved->TargetRun, 1, 0, AfterReward)) return false;
                 if (!AfterReward.ContainsByPredicate([](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag() == FRunEncounterOffer::GetBasicItemShopTag(); })) continue;
-                if (!UTargetRunDefinitionDataAsset::BuildOffers(Saved->TargetRun, 0, 0, Saved->EncounterProgress.Offers) || !RunDungeonPlan::Build(*Saved.Get(), Saved->DungeonState, Error)) return false;
+                if (!UTargetRunDefinitionDataAsset::BuildOffers(Saved->TargetRun, 0, 0, Saved->EncounterProgress.Offers)) return false;
+                // Town Runs follow the town of the new seed; corridor Runs rebuild their frozen plan.
+                // 마을 Run은 새 시드의 마을을 따르고 통로 Run은 고정 계획을 다시 만듭니다.
+                if (Saved->TargetRun.IsTownRun() ? !RunTownLayout::ApplyVisit(Saved->TargetRun, 0, Saved->EncounterProgress) : !RunDungeonPlan::Build(*Saved.Get(), Saved->DungeonState, Error)) return false;
                 bFound = true;
                 break;
             }
             if (!bFound || !FRunCheckpointStorage::Save(Saved.Get(), Slot, Error) || !Run->LoadStandaloneCheckpoint(Error)) return false;
             while (Run->GetPhase() == ERunPhase::EncounterChoice)
             {
+                // A town departs from its overview after one building; a corridor takes each door in turn.
+                // 마을은 건물 하나를 들른 뒤 전경에서 출발하고 통로는 문을 차례로 지납니다.
+                const bool bOverview = Run->GetEncounterProgress().IsTownVisit() && Run->GetEncounterProgress().SelectedEncounterId.IsNone() && Run->GetPhase() == ERunPhase::EncounterChoice;
                 if (Run->GetEncounterProgress().Offers.IsEmpty() || !Run->SelectRunEncounter(Run->GetEncounterProgress().Offers[0].EncounterId) || !Run->LeaveRunEncounter()) return false;
+                if (bOverview && !Run->LeaveRunEncounter()) return false;
             }
             if (!Run->BeginEncounter(TEXT("TargetCombat_01"), RunPveDifficulty::GetMediumTag()) || !Run->MarkCombatStarted() || !Run->CompleteEncounter(ECombatResult::Victory) || !RunRewardTests::CollectPendingGoldRewards(Run.Get()) || !Run->ContinueRun()) return false;
             const FRunEncounterOffer* Basic = Run->GetEncounterProgress().Offers.FindByPredicate([](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag() == FRunEncounterOffer::GetBasicItemShopTag(); });
@@ -261,7 +269,7 @@ bool FRunItemSaleAtomicTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Save failure preserves party, gold, equipment, skills, stock, bytes and publications"), SameSaleParty(Before, Fixture.Run->GetPartyMembers()) && FRunItemShopState::StaticStruct()->CompareScriptStruct(&Stock, &Fixture.Run->GetItemShopState(), 0) && Bytes == Fixture.ReadBytes() && Publications == 0);
     if (!TestTrue(TEXT("The same captured sale can retry after write failure"), Fixture.Run->SellItem(Buyer.OwnerAccountId, Command, Fixture.Error))) return false;
     const FRunPartyMember Sold = Fixture.Run->GetPartyMembers()[0];
-    TestTrue(TEXT("The one-gold sale preserves every prior copy and publishes only after saving"), Publications == 1 && bDurableWhenPublished && Sold.Items.Num() == Purchased.Items.Num() - 1 && Sold.Gold == Purchased.Gold + 1 && Sold.Skills == Purchased.Skills && Sold.InnateSkills == Purchased.InnateSkills && Sold.Equipment.Revision == Purchased.Equipment.Revision + 1);
+    TestTrue(TEXT("The half-price sale preserves every prior copy and publishes only after saving"), Publications == 1 && bDurableWhenPublished && Sold.Items.Num() == Purchased.Items.Num() - 1 && Sold.Gold == Purchased.Gold + RunItemSaleRules::GetPrice(Purchased.Items.Last()) && Sold.Skills == Purchased.Skills && Sold.InnateSkills == Purchased.InnateSkills && Sold.Equipment.Revision == Purchased.Equipment.Revision + 1);
     FRunItemShopState ExpectedStock = Stock;
     ++ExpectedStock.Revision;
     TestTrue(TEXT("Sale has no buyback or reroll and preserves every displayed product"), FRunItemShopState::StaticStruct()->CompareScriptStruct(&ExpectedStock, &Fixture.Run->GetItemShopState(), 0));

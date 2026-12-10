@@ -249,6 +249,7 @@ Steam·PlayFab 계정, 서비스 ID, 무료 사용 조건이 준비된 뒤 진�
 - [ ] 선택 2: 민첩은 현행 유지, 출혈은 접근 이동 거리 비례 피해, 전투 시간 상한 도달 시 남은 HP 비율로 판정한다.
 - 권장안은 선택 1이다. 빌드에서 민첩의 가치가 생기고 교착이 없어진다. 배율·시간·피해량은 시험값으로 시작한다.
 - 선택 후 작업: 쿨타임 계산·상태 규칙·종료 조건 수정, 스킬 분류별 쿨타임 차등 초안. 수용 조건은 모든 PvE·Snapshot 전투가 시간 상한 안에 끝나는 것이다.
+- [ ] 자동화 테스트 정리: 수동 계획 API를 전제한 `ProjectA.Combat.Round`·`Combat.*`·`Review.*` 약 40개와 `Run.Managed.RetiredCombatNoMutation`이 오토배틀 전환 뒤 실패한다(2026-12-10 실행). 오토배틀 기준으로 고치거나 폐기한다.
 
 ### 32-14 제안 36 아이템 고유 효과
 
@@ -260,6 +261,8 @@ Steam·PlayFab 계정, 서비스 ID, 무료 사용 조건이 준비된 뒤 진�
 ## 33 아이템 기획
 
 방어구·액세서리 도입, 아이템 제안(24·29·31·32)과 새 아이템 목록 초안([ITEM_DESIGN_DRAFT](../DataCatalogs/ITEM_DESIGN_DRAFT.csv))은 [ITEM_DESIGN](ITEM_DESIGN.md)에서 관리한다.
+
+- [ ] 자동화 테스트 정리: 103종 반영 뒤 `Run.Equipment.AtomicChangeAndReload`·`GrantedSkillSourcesAndAtomicChange`, `Run.Shop.Profiles.LegacyEquipmentStockReroll`, `Run.Target.WeaponCopiesPurchaseEquipmentAtomicAndContinue`(시작 무기 위임 스킬 수)가 실패한다.
 
 ## 34 현지화
 

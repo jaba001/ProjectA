@@ -242,7 +242,7 @@ def build_town(builder):
     overview.set_folder_path("Town/Cameras")
     overview.tags = [unreal.Name("TownOverview")]
     component = overview.get_editor_property("camera_component")
-    component.set_editor_property("field_of_view", 50.0)
+    component.set_editor_property("field_of_view", OVERVIEW_FOV)
     component.set_editor_property("constrain_aspect_ratio", False)
     return overview
 
@@ -325,7 +325,7 @@ def overview_camera(builder, offset, target, theme, label):
     camera.set_folder_path(builder.folder + "/Cameras")
     camera.tags = [unreal.Name("TownOverview"), unreal.Name(theme)]
     component = camera.get_editor_property("camera_component")
-    component.set_editor_property("field_of_view", 50.0)
+    component.set_editor_property("field_of_view", OVERVIEW_FOV)
     component.set_editor_property("constrain_aspect_ratio", False)
     return camera
 
@@ -420,7 +420,7 @@ def build_snow_town(builder):
         builder.mesh(ICE + "/Env_Ice_Deco2/StaticMesh/SM_Env_Ice_Deco2_" + statue, x, y, size=180.0, folder=folder + "/Props")
     for index, (x, y) in enumerate(((3300, -2600), (3300, 2600), (1700, -3000), (1700, 3000), (-1900, -1900), (-1900, 1900), (-2600, -2900), (-2600, 2900))):
         builder.mesh(KOBO + "/SM-Pine/SM-Pine-0" + str(index % 3 + 1), x, y, yaw=(x * 7 + y) % 360, size=520.0, folder=folder + "/Trees")
-    return overview_camera(builder, (-3400.0, -2300.0, 3300.0), (900.0, 0.0, 0.0), theme, "TownSnowOverviewCamera")
+    return overview_camera(builder, OVERVIEW_OFFSET, OVERVIEW_TARGET, theme, "TownSnowOverviewCamera")
 
 
 def build_volcano_town(builder):
@@ -460,7 +460,7 @@ def build_volcano_town(builder):
         builder.mesh(CROPOUT + "/Crops/SM_Stone_0" + str(index % 3 + 1), x, y, yaw=(x + y) % 360, size=420.0, folder=folder + "/Rocks", material=basalt)
     for x, y in ((-900, -700), (-900, 700), (1500, -800), (1500, 800)):
         builder.mesh("/Game/Dungeon_Modular_V1/Meshes/SM_Brazier_01", x, y, size=100.0, folder=folder + "/Props")
-    return overview_camera(builder, (-3400.0, -2300.0, 3300.0), (900.0, 0.0, 0.0), theme, "TownVolcanoOverviewCamera")
+    return overview_camera(builder, OVERVIEW_OFFSET, OVERVIEW_TARGET, theme, "TownVolcanoOverviewCamera")
 
 
 def outline_material():
@@ -569,6 +569,62 @@ def build_themes():
     })
 
 
+POLISH_ONLY = "-TownPolish" in COMMAND_LINE
+# Overview framing that keeps the gate-side shops inside the frame; development values tuned from screenshots.
+# 성문 쪽 상점까지 화면에 들어오는 전경 구도이며 스크린샷으로 맞춘 개발 초기값입니다.
+OVERVIEW_OFFSET = (-4600.0, -3000.0, 4300.0)
+OVERVIEW_TARGET = (300.0, 0.0, 0.0)
+OVERVIEW_FOV = 55.0
+OVERVIEW_ORIGINS = {"": TOWN_ORIGIN, "Town.Theme.Basic": TOWN_ORIGIN, "Town.Theme.Snow": SNOW_ORIGIN, "Town.Theme.Volcano": VOLCANO_ORIGIN}
+FILL_FOLDER = "TownFX/FillLights"
+
+
+def town_origin_of(tags):
+    for tag in tags:
+        if str(tag) in OVERVIEW_ORIGINS:
+            return OVERVIEW_ORIGINS[str(tag)]
+    return TOWN_ORIGIN
+
+
+def fill_light(building):
+    # A shadowless fill light in front of the facade so the zoom view is not lost in the sun's shadow.
+    # 햇빛 그림자에 정면이 묻히지 않도록 건물 앞에 그림자 없는 보조광을 둡니다.
+    location = building.get_actor_transform().transform_location(unreal.Vector(900.0, 0.0, 650.0))
+    light = ACTORS.spawn_actor_from_class(unreal.PointLight, location)
+    light.set_actor_label("TownFill_" + building.get_actor_label())
+    light.set_folder_path(FILL_FOLDER)
+    component = light.get_component_by_class(unreal.PointLightComponent)
+    component.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
+    component.set_editor_property("intensity", 60.0)
+    component.set_editor_property("attenuation_radius", 1800.0)
+    component.set_editor_property("cast_shadows", False)
+    component.set_editor_property("light_color", unreal.Color(255, 236, 205, 255))
+    return light
+
+
+def polish():
+    # Re-frame every overview camera and light the gate-side shops without rebuilding any town.
+    # 마을을 다시 짓지 않고 전경 카메라 구도를 맞추고 성문 쪽 상점에 보조광을 둡니다.
+    world = require(unreal.EditorLoadingAndSavingUtils.load_map(TOWN_MAP), "Could not load Town")
+    cameras = []
+    lights = []
+    for actor in ACTORS.get_all_level_actors():
+        if str(actor.get_folder_path()) == FILL_FOLDER:
+            ACTORS.destroy_actor(actor)
+    for actor in ACTORS.get_all_level_actors():
+        if isinstance(actor, unreal.CameraActor) and any(str(tag) == "TownOverview" for tag in actor.tags):
+            origin = town_origin_of(actor.tags)
+            location = unreal.Vector(origin[0] + OVERVIEW_OFFSET[0], origin[1] + OVERVIEW_OFFSET[1], origin[2] + OVERVIEW_OFFSET[2])
+            target = unreal.Vector(origin[0] + OVERVIEW_TARGET[0], origin[1] + OVERVIEW_TARGET[1], origin[2] + OVERVIEW_TARGET[2])
+            actor.set_actor_location_and_rotation(location, unreal.MathLibrary.find_look_at_rotation(location, target), False, False)
+            actor.get_editor_property("camera_component").set_editor_property("field_of_view", OVERVIEW_FOV)
+            cameras.append(actor.get_actor_label())
+        elif isinstance(actor, unreal.TownBuilding) and actor.get_editor_property("slot_index") in (1, 2):
+            lights.append(fill_light(actor).get_actor_label())
+    require(unreal.EditorLoadingAndSavingUtils.save_map(world, TOWN_MAP), "Could not save Town")
+    write_report("Polish.json", {"cameras": cameras, "fill_lights": lights, "gameplay_test": "not run"})
+
+
 SCREENSHOT_ONLY = "-TownScreenshot" in COMMAND_LINE
 
 
@@ -604,7 +660,7 @@ def capture_all(world):
     for actor in ACTORS.get_all_level_actors():
         if isinstance(actor, unreal.CameraActor) and any(str(tag) == "TownOverview" for tag in actor.tags):
             path = folder / (actor.get_actor_label() + ".png")
-            capture(world, actor.get_actor_location(), actor.get_actor_rotation(), 50.0, path)
+            capture(world, actor.get_actor_location(), actor.get_actor_rotation(), actor.get_editor_property("camera_component").field_of_view, path)
             written.append(str(path))
         elif isinstance(actor, unreal.TownBuilding) and actor.get_actor_label().startswith("TownBuilding_"):
             camera = actor.get_component_by_class(unreal.CameraComponent)
@@ -619,6 +675,8 @@ if __name__ == "__main__":
         inventory()
     elif THEMES_ONLY:
         build_themes()
+    elif POLISH_ONLY:
+        polish()
     elif SCREENSHOT_ONLY:
         screenshots()
     else:

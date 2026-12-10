@@ -14,6 +14,7 @@
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunStateSubsystem.h"
+#include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Game/GameState/GameplayViewTypes.h"
 #include "Kismet/GameplayStatics.h"
@@ -204,6 +205,13 @@ namespace
         {
             while (Run->GetPhase() == ERunPhase::EncounterChoice)
             {
+                // A town visit departs straight from its overview; legacy corridors still take three doors.
+                // 마을 방문은 전경에서 바로 출발하며 기존 통로는 여전히 문 세 개를 거칩니다.
+                if (Run->GetEncounterProgress().IsTownVisit())
+                {
+                    if (Run->GetEncounterProgress().Offers.Num() != RunTownLayout::SlotCount || !Run->LeaveRunEncounter()) return false;
+                    continue;
+                }
                 if (Run->GetEncounterProgress().Offers.Num() != 3 || !Run->SelectRunEncounter(Run->GetEncounterProgress().Offers[0].EncounterId) || !Run->LeaveRunEncounter()) return false;
             }
             const FGameplayTag Difficulty = Run->GetTargetRunState().PveDifficulty.SchemaVersion == 1 && Run->GetCompletedNodes().Num() % 2 == 0 ? RunPveDifficulty::GetMediumTag() : FGameplayTag();
@@ -214,6 +222,9 @@ namespace
         {
             TStrongObjectPtr<URunSaveGame> Saved(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Slot, Error)));
             if (!Saved || Saved->ItemShopState.Revision != 0 || !Saved->TargetRun.CompletedEncounterChoices.IsEmpty()) return false;
+            // Every town keeps its weapon shop in the first slot, so the saved visit is already deterministic.
+            // 모든 마을은 첫 슬롯에 무기상점을 두므로 저장된 방문이 이미 결정적입니다.
+            if (Saved->TargetRun.IsTownRun()) return Saved->EncounterProgress.Offers.ContainsByPredicate([](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag() == FRunEncounterOffer::GetBasicItemShopTag(); });
             // Use a deterministic test-only seed with a basic shop so transaction checks do not depend on random themes.
             // 거래 검증이 무작위 테마에 의존하지 않도록 기본상점이 있는 테스트 전용 시드를 고정합니다.
             for (int32 Seed = 0; Seed < 10000; ++Seed)
@@ -266,7 +277,7 @@ bool FTargetRunDurableSyntheticResultsTest::RunTest(const FString& Parameters)
     const FRunIdentityData OriginalIdentity = Fixture.Run->GetRunIdentity();
     const FRunDungeonState FrozenDungeon = Fixture.Run->GetDungeonState();
     FGameplayViewState DungeonView = FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty());
-    TestTrue(TEXT("Fresh Run initialization and the replicated presentation freeze the complete sixty-visit dungeon."), FrozenDungeon.SchemaVersion == 1 && FrozenDungeon.Visits.Num() == 60 && FRunDungeonState::StaticStruct()->CompareScriptStruct(&FrozenDungeon, &DungeonView.DungeonState, 0));
+    TestTrue(TEXT("Fresh town Runs freeze their town catalog, leave the corridor plan empty and replicate the same dungeon state."), Fixture.Run->GetTargetRunState().IsTownRun() && FrozenDungeon.SchemaVersion == 0 && FrozenDungeon.Visits.IsEmpty() && FRunDungeonState::StaticStruct()->CompareScriptStruct(&FrozenDungeon, &DungeonView.DungeonState, 0));
     DungeonView.DungeonState.Visits.Reset();
     TestTrue(TEXT("Changing a local presentation copy cannot mutate the authoritative frozen dungeon."), FRunDungeonState::StaticStruct()->CompareScriptStruct(&FrozenDungeon, &Fixture.Run->GetDungeonState(), 0));
     const FRunTargetState FrozenTarget = Fixture.Run->GetTargetRunState();
@@ -280,16 +291,18 @@ bool FTargetRunDurableSyntheticResultsTest::RunTest(const FString& Parameters)
     for (int32 CombatIndex = 0; CombatIndex < 20; ++CombatIndex)
     {
         const FName Node = Fixture.Run->GetNodes()[CombatIndex].NodeId;
-        for (int32 VisitIndex = 0; VisitIndex < 3; ++VisitIndex)
-        {
-            TestFalse(TEXT("No encounter rotation reintroduces the retired skill shop"), Fixture.Run->GetEncounterProgress().Offers.ContainsByPredicate([](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag().MatchesTag(FRunEncounterOffer::GetSkillShopTag()); }));
-            if (!TestTrue(TEXT("Every combat requires its next persisted three-candidate encounter"), Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Fixture.Run->GetEncounterProgress().Offers.Num() == 3 && Fixture.Run->GetTargetRunState().CompletedEncounterChoices.Num() == CombatIndex * 3 + VisitIndex && !Fixture.Run->CanStartNode(Node))) return false;
-            const FName Offer = Fixture.Run->GetEncounterProgress().Offers[(CombatIndex + VisitIndex) % 3].EncounterId;
-            if (!TestTrue(TEXT("The public encounter selection is durable"), Fixture.Run->SelectRunEncounter(Offer) && Fixture.Run->GetPhase() == ERunPhase::Shop && Fixture.ReloadBoundary(*this))) return false;
-            if (!TestTrue(TEXT("The public encounter exit is durable"), Fixture.Run->LeaveRunEncounter() && Fixture.ReloadBoundary(*this))) return false;
-            if (!TestEqual(TEXT("Exactly one chosen encounter is appended per exit"), Fixture.Run->GetTargetRunState().CompletedEncounterChoices.Num(), CombatIndex * 3 + VisitIndex + 1)) return false;
-        }
-        if (!TestTrue(TEXT("The third completed choice opens only the expected node"), Fixture.Run->GetPhase() == ERunPhase::Map && Fixture.Run->CanStartNode(Node))) return false;
+        // Each combat boundary is one town visit: enter a building, return to the overview, then depart.
+        // 전투 경계마다 마을 한 곳을 방문하며 건물에 들어갔다가 전경으로 돌아온 뒤 출발합니다.
+        const FRunEncounterProgress& Town = Fixture.Run->GetEncounterProgress();
+        TestFalse(TEXT("No town reintroduces the retired skill shop"), Town.Offers.ContainsByPredicate([](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag().MatchesTag(FRunEncounterOffer::GetSkillShopTag()); }));
+        if (!TestTrue(TEXT("Every combat requires its next persisted five-building town"), Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Town.IsTownVisit() && Town.Offers.Num() == RunTownLayout::SlotCount && !Town.TownId.IsNone() && Fixture.Run->GetTargetRunState().CompletedEncounterChoices.Num() == CombatIndex && !Fixture.Run->CanStartNode(Node))) return false;
+        const FName TownId = Town.TownId;
+        const FName Building = Town.Offers[CombatIndex % RunTownLayout::SlotCount].EncounterId;
+        if (!TestTrue(TEXT("Entering a town building is durable"), Fixture.Run->SelectRunEncounter(Building) && Fixture.Run->GetPhase() == ERunPhase::Shop && Fixture.ReloadBoundary(*this))) return false;
+        if (!TestTrue(TEXT("Leaving a building returns to the same town overview without completing the visit"), Fixture.Run->LeaveRunEncounter() && Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Fixture.Run->GetTargetRunState().CompletedEncounterChoices.Num() == CombatIndex && Fixture.ReloadBoundary(*this))) return false;
+        if (!TestTrue(TEXT("Departing from the overview is durable"), Fixture.Run->LeaveRunEncounter() && Fixture.ReloadBoundary(*this))) return false;
+        if (!TestTrue(TEXT("Exactly the visited town is appended per departure"), Fixture.Run->GetTargetRunState().CompletedEncounterChoices.Num() == CombatIndex + 1 && Fixture.Run->GetTargetRunState().CompletedEncounterChoices.Last() == TownId)) return false;
+        if (!TestTrue(TEXT("Departure opens only the expected node"), Fixture.Run->GetPhase() == ERunPhase::Map && Fixture.Run->CanStartNode(Node))) return false;
         FProfessionDefinition BeforeGrowth;
         if (!Fixture.Run->ResolveMemberProfession(Fixture.Run->GetPartyMembers()[0], BeforeGrowth, Fixture.Error)) return false;
         TMap<int32, float> FinalHP;
@@ -314,7 +327,7 @@ bool FTargetRunDurableSyntheticResultsTest::RunTest(const FString& Parameters)
             Fixture.Run->OnRunStateChanged.AddLambda([&Publications]() { ++Publications; });
             FRunCheckpointStorage::FailNextWriteForTesting();
             TestFalse(TEXT("The final synthetic Snapshot result rejects an injected durable-write failure"), Fixture.Run->CompleteEncounter(ECombatResult::Victory, FinalHP, FinalStock));
-            TestTrue(TEXT("A failed final write retains the previous bytes, combat, nineteen wins, sixty choices, party and publication count"), BeforeWrite == Fixture.ReadBytes() && Fixture.Run->GetPhase() == ERunPhase::Combat && Fixture.Run->GetCompletedNodes().Num() == 19 && Fixture.Run->GetTargetRunState().CompletedEncounterChoices.Num() == 60 && SameTargetTransactionParty(BeforeParty, Fixture.Run->GetPartyMembers()) && Publications == 0);
+            TestTrue(TEXT("A failed final write retains the previous bytes, combat, nineteen wins, twenty town visits, party and publication count"), BeforeWrite == Fixture.ReadBytes() && Fixture.Run->GetPhase() == ERunPhase::Combat && Fixture.Run->GetCompletedNodes().Num() == 19 && Fixture.Run->GetTargetRunState().CompletedEncounterChoices.Num() == 20 && SameTargetTransactionParty(BeforeParty, Fixture.Run->GetPartyMembers()) && Publications == 0);
             const bool bRetried = Fixture.Run->CompleteEncounter(ECombatResult::Victory, FinalHP, FinalStock);
             Fixture.Run->OnRunStateChanged.Clear();
             if (!TestTrue(TEXT("An identical result retry commits once after the failed write"), bRetried && Publications == 1)) return false;
@@ -357,8 +370,8 @@ bool FTargetRunDurableSyntheticResultsTest::RunTest(const FString& Parameters)
     }
     TestEqual(TEXT("The durable route includes ten synthetic PvE results"), PveResults, 10);
     TestEqual(TEXT("The durable route includes ten synthetic local Snapshot results"), SnapshotResults, 10);
-    TestEqual(TEXT("Every resumable stable boundary was reloaded in a fresh subsystem"), Fixture.ReloadedBoundaries, 170);
-    TestTrue(TEXT("Completion requires all sixty choices and twenty results with original identity intact"), Fixture.Run->GetPhase() == ERunPhase::Complete && Fixture.Run->GetCompletedNodes().Num() == 20 && Fixture.Run->GetTargetRunState().CompletedEncounterChoices.Num() == 60 && FRunIdentityData::StaticStruct()->CompareScriptStruct(&OriginalIdentity, &Fixture.Run->GetRunIdentity(), 0));
+    TestEqual(TEXT("Every resumable stable boundary was reloaded in a fresh subsystem"), Fixture.ReloadedBoundaries, 110);
+    TestTrue(TEXT("Completion requires all twenty town visits and twenty results with original identity intact"), Fixture.Run->GetPhase() == ERunPhase::Complete && Fixture.Run->GetCompletedNodes().Num() == 20 && Fixture.Run->GetTargetRunState().CompletedEncounterChoices.Num() == 20 && FRunIdentityData::StaticStruct()->CompareScriptStruct(&OriginalIdentity, &Fixture.Run->GetRunIdentity(), 0));
     TStrongObjectPtr<URunSaveGame> Completed(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
     TestTrue(TEXT("The terminal SaveGame deserializes to the complete published state"), Completed.IsValid() && SameTargetTransactionState(*Completed.Get(), *Fixture.Run.Get()));
     const TArray<uint8> CompletedBytes = Fixture.ReadBytes();
@@ -455,11 +468,11 @@ bool FTargetRunPveDifficultyTransactionTest::RunTest(const FString& Parameters)
     {
         FTargetRunTransactionFixture Fixture;
         if (!TestTrue(TEXT("The new default Target freezes the version-one health curve"), Fixture.InitializeEveryProfession() && Fixture.Run->GetTargetRunState().PveDifficulty.SchemaVersion == 1 && Fixture.Run->GetTargetRunState().PveDifficulty.HealthCurveVersion == 1)) return false;
-        for (int32 Visit = 0; Visit < 3; ++Visit)
-        {
-            const FRunEncounterProgress& Progress = Fixture.Run->GetEncounterProgress();
-            if (!TestTrue(TEXT("Three public encounter choices precede the difficulty choice"), Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Progress.Offers.Num() == 3 && Fixture.Run->SelectRunEncounter(Progress.Offers[0].EncounterId) && Fixture.Run->LeaveRunEncounter())) return false;
-        }
+        const FRunEncounterProgress& Progress = Fixture.Run->GetEncounterProgress();
+        if (!TestTrue(TEXT("A public town visit and departure precede the difficulty choice"), Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Progress.IsTownVisit() && Fixture.Run->SelectRunEncounter(Progress.Offers[0].EncounterId) && Fixture.Run->LeaveRunEncounter() && Fixture.Run->LeaveRunEncounter() && Fixture.Run->GetPhase() == ERunPhase::Map)) return false;
+        // Town Runs fight on the plain grid for now, so the difficulty card's arena is saved but not staged.
+        // 마을 Run은 당분간 기본 그리드에서 싸우므로 난이도 카드의 무대는 저장만 하고 배치하지 않습니다.
+        const bool bGridArena = Fixture.Run->GetTargetRunState().IsTownRun();
         const FName Node = Fixture.Run->GetNodes()[0].NodeId;
         TStrongObjectPtr<URunSaveGame> BeforeMap(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
         if (!TestNotNull(TEXT("The stable pre-combat Map is durable"), BeforeMap.Get())) return false;
@@ -471,7 +484,7 @@ bool FTargetRunPveDifficultyTransactionTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Rejected choices preserve phase history rewards party bytes and publication count"), SameTargetTransactionState(*BeforeMap.Get(), *Fixture.Run.Get()) && BeforeMapBytes == Fixture.ReadBytes() && Publications == 0);
         if (!TestTrue(TEXT("An explicit high choice atomically enters preparation"), Fixture.Run->BeginEncounter(Node, RunPveDifficulty::GetHighTag()) && Fixture.Run->GetPhase() == ERunPhase::Preparing && Fixture.Run->GetTargetRunState().PveDifficulty.SelectedTags == TArray<FGameplayTag>{RunPveDifficulty::GetHighTag()})) return false;
         FName PreparedArena;
-        if (!TestTrue(TEXT("Preparation resolves the high card's frozen environment before spawning"), Fixture.Run->GetCurrentCombatArenaId(PreparedArena, Fixture.Error) && PreparedArena == Fixture.Run->GetTargetRunState().PveDifficulty.Rules[2].ArenaId && !PreparedArena.IsNone())) return false;
+        if (!TestTrue(TEXT("Preparation resolves the high card's frozen environment before spawning"), Fixture.Run->GetCurrentCombatArenaId(PreparedArena, Fixture.Error) && (bGridArena ? PreparedArena.IsNone() : PreparedArena == Fixture.Run->GetTargetRunState().PveDifficulty.Rules[2].ArenaId && !PreparedArena.IsNone()))) return false;
         TestTrue(TEXT("Preparation retains the previous durable Map until a supported checkpoint"), BeforeMapBytes == Fixture.ReadBytes());
         const FRunTargetState BeforeAbort = Fixture.Run->GetTargetRunState();
         Publications = 0;
@@ -490,7 +503,7 @@ bool FTargetRunPveDifficultyTransactionTest::RunTest(const FString& Parameters)
         TArray<int32> GoldChoices;
         if (!TestTrue(TEXT("The chosen tag resolves its frozen combat roster and reward range"), Rule && RunPveDifficulty::Resolve(Target, 0, Roster, GoldChoices, Fixture.Error) && Roster.Num() == Target.Groups[0].EnemyRoster.Num() && GoldChoices.Num() == 3)) return false;
         const FName SelectedArena = Rule->ArenaId;
-        TestTrue(TEXT("Reselection resolves only the newly selected card's saved arena"), Fixture.Run->GetCurrentCombatArenaId(RetainedArena, Fixture.Error) && RetainedArena == SelectedArena);
+        TestTrue(TEXT("Reselection resolves only the newly selected card's saved arena"), Fixture.Run->GetCurrentCombatArenaId(RetainedArena, Fixture.Error) && RetainedArena == (bGridArena ? NAME_None : SelectedArena));
         if (!TestEqual(TEXT("The selected saved curve retains all ten group references"), Rule->ReferenceHPByGroup.Num(), 10)) return false;
         const float FirstReferenceHP = SelectedTag == RunPveDifficulty::GetLowTag() ? 50.f : 150.f;
         TestEqual(TEXT("The first battle freezes the requested low or high health endpoint"), Rule->ReferenceHPByGroup[0], FirstReferenceHP);
@@ -695,7 +708,7 @@ bool FTargetRunWeaponTransactionsTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("The same generated-copy purchase can retry once"), Fixture.Run->PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, Offer.OfferId, Fixture.Error, Displayed.Revision) && Publications == 1)) return false;
     Fixture.Run->OnRunStateChanged.Clear();
     const FRunPartyMember Purchased = Fixture.Run->GetPartyMembers()[0];
-    TestTrue(TEXT("Buying copies the displayed ID grade and skill result without granting bag skills"), Purchased.Items.Num() == Buyer.Items.Num() + 1 && RunItemShopCatalog::IsSameDefinition(Purchased.Items.Last(), Offer.Item) && Purchased.Skills == Buyer.Skills && Purchased.Gold == Buyer.Gold - Offer.Item.Price && Offer.Item.Price == 1);
+    TestTrue(TEXT("Buying copies the displayed ID grade and skill result without granting bag skills"), Purchased.Items.Num() == Buyer.Items.Num() + 1 && RunItemShopCatalog::IsSameDefinition(Purchased.Items.Last(), Offer.Item) && Purchased.Skills == Buyer.Skills && Purchased.Gold == Buyer.Gold - Offer.Item.Price && Offer.Item.Price > 0);
     TestFalse(TEXT("An accepted displayed copy cannot be bought twice"), Fixture.Run->PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, Offer.OfferId, Fixture.Error, Fixture.Run->GetItemShopState().Revision));
     if (!Fixture.ReloadBoundary(*this)) return false;
     const FRunPartyMember Equipped = Fixture.Run->GetPartyMembers()[0];
@@ -763,6 +776,12 @@ bool FTargetRunLegacyAcquisitionTest::RunTest(const FString& Parameters)
     Save->TargetRun.PveDifficulty = FRunPveDifficultyState();
     Save->DungeonState = FRunDungeonState();
     Save->ItemShopState.SelectionVersion = 0;
+    // Historical saves predate towns and use the three-door corridor progress.
+    // 기존 저장은 마을 이전이라 문 세 개 통로 진행을 씁니다.
+    Save->TargetRun.Towns.Reset();
+    Save->EncounterProgress = FRunEncounterProgress();
+    Save->EncounterProgress.SchemaVersion = 2;
+    Save->EncounterProgress.AfterCompletedNodeCount = 0;
     const URunEncounterPoolDataAsset* Pool = Fixture.Run->PartyDefinition->RunEncounterPool ? Fixture.Run->PartyDefinition->RunEncounterPool.Get() : GetDefault<URunEncounterPoolDataAsset>();
     if (!Pool->BuildSkillShop(Save->SkillShopState, Fixture.Error) || Save->SkillShopState.Catalog.Num() < 5) return false;
     const UTargetRunDefinitionDataAsset* Definition = Fixture.Run->PartyDefinition->TargetRunDefinition ? Fixture.Run->PartyDefinition->TargetRunDefinition.Get() : GetDefault<UTargetRunDefinitionDataAsset>();
@@ -781,7 +800,8 @@ bool FTargetRunLegacyAcquisitionTest::RunTest(const FString& Parameters)
             Item = *Base;
         }
     }
-    if (!TestTrue(TEXT("The historical Target save is accepted without adopting the new acquisition contract"), FRunCheckpointStorage::Save(Save.Get(), Fixture.Slot, Fixture.Error) && Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error) && Fixture.ReloadBoundary(*this))) return false;
+    const bool bLegacyAccepted = FRunCheckpointStorage::Save(Save.Get(), Fixture.Slot, Fixture.Error) && Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error);
+    if (!TestTrue(TEXT("The historical Target save is accepted without adopting the new acquisition contract: ") + Fixture.Error.ToString(), bLegacyAccepted && Fixture.ReloadBoundary(*this))) return false;
     TestTrue(TEXT("Legacy Continue preserves six acquired skills and its original skill shop"), !Fixture.Run->UsesWeaponSkills() && Fixture.Run->GetWeaponSkillRules().SchemaVersion == 0 && Fixture.Run->GetSkillShopState().SchemaVersion == 1 && SameTargetTransactionParty(Save->Party, Fixture.Run->GetPartyMembers()));
     const FRunEncounterOffer* SkillVisit = Fixture.Run->GetEncounterProgress().Offers.FindByPredicate([](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag().MatchesTag(FRunEncounterOffer::GetSkillShopTag()); });
     if (!TestTrue(TEXT("An already saved legacy Target still opens its original skill shop"), SkillVisit && Fixture.Run->SelectRunEncounter(SkillVisit->EncounterId) && Fixture.ReloadBoundary(*this))) return false;

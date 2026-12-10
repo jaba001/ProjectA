@@ -159,8 +159,9 @@ bool FEncounterMerchandiseProfilesTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("The active CSV encounter pool loads with its saved merchandise queries"), RunEncounterPool::Load(State, Error))) return false;
     const TMap<FName, FName> ExpectedProfiles = {
         {TEXT("Shop_Item_Basic"), TEXT("Market")},
+        {TEXT("Shop_Item_Armor"), TEXT("Market")},
+        {TEXT("Shop_Item_General"), TEXT("Market")},
         {TEXT("Shop_Item_Rarity_White"), TEXT("RarityWhite")},
-        {TEXT("Shop_Item_Rarity_Green"), TEXT("RarityGreen")},
         {TEXT("Shop_Item_Rarity_Blue"), TEXT("RarityBlue")},
         {TEXT("Shop_Item_Rarity_Purple"), TEXT("RarityPurple")},
         {TEXT("Shop_Item_Tag_Sword"), TEXT("Swordsmith")},
@@ -169,8 +170,7 @@ bool FEncounterMerchandiseProfilesTest::RunTest(const FString& Parameters)
         {TEXT("Shop_Item_Tag_StaffWand"), TEXT("Arcanist")},
         {TEXT("Shop_Item_Tag_Shield"), TEXT("Warden")},
         {TEXT("TargetOffer_03"), TEXT("HealingSpring")},
-        {TEXT("TargetOffer_04"), TEXT("Alchemy")},
-        {TEXT("TargetOffer_05"), TEXT("Shrine")}
+        {TEXT("TargetOffer_04"), TEXT("Alchemy")}
     };
     for (const FRunEncounterOffer& Offer : State.EncounterPool)
     {

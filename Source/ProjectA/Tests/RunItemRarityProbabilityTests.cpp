@@ -390,7 +390,7 @@ bool FRunItemLegacyEquipmentStockTest::RunTest(const FString& Parameters)
     FText Error;
     if (!RunItemShopCatalog::Load(Catalog, Error)) return false;
     const FName Categories[] = {TEXT("Item.Weapon.Sword"), TEXT("Item.Weapon.StaffWand")};
-    const int32 SupportedCounts[] = {3, 1};
+    const int32 SupportedCounts[] = {4, 7};
     for (int32 CategoryIndex = 0; CategoryIndex < UE_ARRAY_COUNT(Categories); ++CategoryIndex)
     {
         const FGameplayTag Category = FGameplayTag::RequestGameplayTag(Categories[CategoryIndex]);

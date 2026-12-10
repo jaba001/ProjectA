@@ -32,7 +32,7 @@ namespace
 
     struct FLevelDesignCsvFixture
     {
-        FString Stats = TEXT("몬스터 ID,몬스터 이름,Blueprint 클래스 경로,분류 태그,최대 HP,MP,SAP,속도,이동거리(타일),스킬 경로,공격 피해(참고),공격 선딜(초·참고),비고\n");
+        FString Stats = TEXT("몬스터 ID,몬스터 이름,Blueprint 클래스 경로,분류 태그,최대 HP,최대 MP,SAP,속도,이동거리(타일),스킬 경로,공격 피해(참고),공격 선딜(초·참고),비고\n");
         FString Weights = TEXT("몬스터 ID,출현 가중치,전체 후보 기준 확률(%),활성 여부,비고\n");
         FString Levels = TEXT("묶음,구간 이름,필수 태그,제외 태그,필수 선봉 태그,기준 몬스터 수,HP 배율,속도 배율,골드 최소,골드 최대,아군 HP 성장,아군 속도 성장,승리 휴식 회복량,Snapshot 기준 인원,Snapshot HP,Snapshot 속도,설계 의도\n");
         TArray<FString> StatsRows;

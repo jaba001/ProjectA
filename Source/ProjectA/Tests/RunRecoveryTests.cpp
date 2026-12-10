@@ -13,6 +13,7 @@
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunStateSubsystem.h"
+#include "Game/Run/RunTownLayout.h"
 #include "Kismet/GameplayStatics.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -75,7 +76,13 @@ namespace
                 Save->TargetRun.EncounterSeed = Seed;
                 if (!UTargetRunDefinitionDataAsset::BuildOffers(Save->TargetRun, 0, 0, Save->EncounterProgress.Offers)) return false;
                 if (!Save->EncounterProgress.Offers.ContainsByPredicate([Tag](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag() == Tag; })) continue;
-                if (!RunDungeonPlan::Build(*Save.Get(), Save->DungeonState, Error)) return false;
+                // A new seed may draw another town, so the saved visit follows the town of this seed.
+                // 새 시드는 다른 마을을 뽑을 수 있으므로 저장된 방문도 이 시드의 마을을 따릅니다.
+                if (Save->TargetRun.IsTownRun())
+                {
+                    if (!RunTownLayout::ApplyVisit(Save->TargetRun, 0, Save->EncounterProgress)) return false;
+                }
+                else if (!RunDungeonPlan::Build(*Save.Get(), Save->DungeonState, Error)) return false;
                 return FRunCheckpointStorage::Save(Save.Get(), Slot, Error) && Run->LoadStandaloneCheckpoint(Error);
             }
             return false;
