@@ -12,7 +12,7 @@ int32 RunItemSaleRules::GetPrice(const FRunItemDefinition& Item)
 bool RunItemSaleRules::Validate(const FRunPartyMember& Member, const FRunItemShopState& Shop, const FRunEncounterProgress& Encounter, const FRunItemSaleCommand& Command, FText& OutError)
 {
     OutError = NSLOCTEXT("RunItemSale", "ItemShopOnly", "아이템 판매는 아이템 상점에서만 가능합니다.");
-    if ((Encounter.SchemaVersion != 1 && Encounter.SchemaVersion != 2) || Encounter.bCompleted || !Encounter.IsItemShop()) return false;
+    if (Encounter.SchemaVersion < 1 || Encounter.SchemaVersion > FRunEncounterProgress::TownSchemaVersion || Encounter.bCompleted || !Encounter.IsItemShop()) return false;
     OutError = NSLOCTEXT("RunItemSale", "ChangedVisit", "상점이 변경되었습니다. 현재 상점에서 다시 선택하세요.");
     if (Command.EncounterId.IsNone() || Command.EncounterId != Encounter.SelectedEncounterId || Shop.SchemaVersion != 1 || Shop.Revision <= 0 || Shop.Revision == MAX_int32 || Command.ExpectedShopRevision != Shop.Revision || (Shop.SelectionVersion != 0 && Shop.SelectionVersion != 1) || (Shop.SelectionVersion == 1 && Shop.ActiveEncounterId != Command.EncounterId)) return false;
     OutError = NSLOCTEXT("RunItemSale", "LivingOwnerOnly", "본인이 직접 조작하는 생존 캐릭터의 보유품만 판매할 수 있습니다.");

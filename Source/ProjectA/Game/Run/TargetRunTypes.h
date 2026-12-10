@@ -56,6 +56,17 @@ struct TStructOpsTypeTraits<FTargetRunGroup> : public TStructOpsTypeTraitsBase2<
     };
 };
 
+// One building slot accepts encounters whose resolved tag matches any listed tag.
+// 건물 슬롯 하나는 해석된 태그가 목록 중 하나와 일치하는 인카운터를 받습니다.
+USTRUCT(BlueprintType)
+struct PROJECTA_API FRunTownSlot
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame, meta = (Categories = "Encounter"))
+    FGameplayTagContainer EncounterTags;
+};
+
 // Freeze the trial table and chosen encounters in the Run, independent of external sample saves.
 // 외부 샘플 저장과 분리하여 시험 수치와 선택한 인카운터를 Run에 고정합니다.
 USTRUCT(BlueprintType)
@@ -98,4 +109,17 @@ struct PROJECTA_API FRunTargetState
     TMap<FName, FSoftObjectPath> SnapshotSkills;
     UPROPERTY(BlueprintReadOnly)
     FRunRecoveryState Recovery;
+
+    // Empty slots keep the corridor route; a frozen town replaces three-door visits with one town per boundary.
+    // 슬롯이 비면 통로 경로를 유지하며 마을을 고정하면 3문 방문을 경계마다 마을 한 곳으로 대체합니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame)
+    FName TownId;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame)
+    FText TownName;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame)
+    TArray<FRunTownSlot> TownSlots;
+
+    bool IsTownRun() const { return !TownSlots.IsEmpty(); }
 };

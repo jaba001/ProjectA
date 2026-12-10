@@ -1,0 +1,2 @@
+"마을 ID","게임 내 이름","마을 태그","활성 여부","가중치","슬롯 1","슬롯 2","슬롯 3","확인 사항"
+"Town_Basic","맑은 마을","Town.Theme.Basic","1","1","Encounter.Shop.Item.Basic","Encounter.Shop.Item.Rarity|Encounter.Shop.Item.Tag","Encounter.Service.Recovery","제안 34 시제품. 슬롯 1 기본 상점, 슬롯 2 전문점(등급·태그 상점 가중 추첨), 슬롯 3 선택 인카운터. 마을 가중치·중복 규칙 미결정"

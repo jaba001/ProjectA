@@ -123,6 +123,8 @@ public:
     const FRunGoldRewardState& GetGoldRewardState() const { return GoldRewardState; }
     TArray<FGuid> GetGoldRewardRecipientIds() const;
     bool SelectRunEncounter(FName EncounterId);
+    // In a town, leaving a building returns to the overview; leaving the overview departs for the next combat.
+    // 마을에서는 건물을 나오면 전경으로 돌아가고 전경에서 나가면 다음 전투로 출발합니다.
     bool LeaveRunEncounter();
     bool PurchaseShopOffer(const FRunAccountId& BuyerAccountId, FGuid CharacterId, FName OfferId, FText& OutError, int32 ExpectedShopRevision = INDEX_NONE);
     bool CanChangeEquipment(const FRunAccountId& AccountId, FGuid CharacterId, FText& OutError) const;
@@ -167,6 +169,7 @@ private:
 #endif
 
     bool ValidateSave(const URunSaveGame* Save, FText& OutError) const;
+    bool LeaveTownBuilding();
     bool ValidateGoldRewardState(const URunSaveGame* Save) const;
     bool ValidateContinuableSave(const URunSaveGame* Save, bool bStandaloneOnly, FText& OutError) const;
     bool CanContinueSavedRunInternal(bool bStandaloneOnly, FText& OutError) const;

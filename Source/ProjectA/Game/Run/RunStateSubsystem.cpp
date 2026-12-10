@@ -293,7 +293,7 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
             if (bItemShopSelected && Save->EncounterProgress.SelectedEncounterId != Save->ItemShopState.ActiveEncounterId) return false;
         }
     }
-    if (Save->ItemShopState.SchemaVersion == 1 && ((Save->EncounterProgress.SchemaVersion != 1 && Save->EncounterProgress.SchemaVersion != 2) || (bItemShopSelected && Save->ItemShopState.Revision <= 0) || (!Route.bRepeatEncounters && (Save->ItemShopState.Revision > 0) != bItemShopSelected))) return false;
+    if (Save->ItemShopState.SchemaVersion == 1 && ((Save->EncounterProgress.SchemaVersion < 1 || Save->EncounterProgress.SchemaVersion > FRunEncounterProgress::TownSchemaVersion) || (bItemShopSelected && Save->ItemShopState.Revision <= 0) || (!Route.bRepeatEncounters && (Save->ItemShopState.Revision > 0) != bItemShopSelected))) return false;
     TSet<FSoftObjectPath> DisplayedItemAssets;
     for (const FRunItemShopOffer& Offer : Save->ItemShopState.Offers)
     {
@@ -1514,6 +1514,7 @@ bool URunStateSubsystem::ContinueRun()
         Save->EncounterProgress.bCompleted = false;
         Save->EncounterProgress.AfterCompletedNodeCount = Save->CompletedNodes.Num();
         Save->EncounterProgress.VisitIndex = 0;
+        Save->EncounterProgress.TownStocks.Reset();
         if (!RunDungeonPlan::ResolveOffers(*Save, Save->CompletedNodes.Num(), 0, Save->EncounterProgress.Offers, SaveError)) return false;
     }
     if (Route->bRepeatEncounters && Save->EncounterProgress.SchemaVersion == 1 && Save->CompletedNodes.Num() >= Route->EncounterAfterCompletedNodes && Save->CompletedNodes.Num() < Route->Nodes.Num())
@@ -1542,7 +1543,21 @@ bool URunStateSubsystem::SelectRunEncounter(FName EncounterId)
         ++Save->TargetRun.Recovery.Revision;
     }
     const FRunWeaponSkillRulesState* FrozenWeaponRules = Save->WeaponSkillRules.SchemaVersion == 1 ? &Save->WeaponSkillRules : nullptr;
-    if (Offer->IsItemShop() && Save->ItemShopState.SchemaVersion == 1)
+    const FRunTownShopStock* TownStock = Save->EncounterProgress.IsTownVisit() ? Save->EncounterProgress.TownStocks.FindByPredicate([EncounterId](const FRunTownShopStock& Stock) { return Stock.EncounterId == EncounterId; }) : nullptr;
+    if (TownStock && Offer->IsItemShop() && Save->ItemShopState.SchemaVersion == 1 && Save->ItemShopState.SelectionVersion == 1)
+    {
+        // Reopen the stock this visit already showed; a fresh revision rejects requests aimed at another building.
+        // 이번 방문에서 보여준 진열을 다시 열며 새 revision으로 다른 건물을 향한 요청을 거절합니다.
+        if (Save->ItemShopState.Revision == MAX_int32) return false;
+        FRunItemShopState& Shop = Save->ItemShopState;
+        Shop.Offers = TownStock->Offers;
+        Shop.RerollPrice = TownStock->RerollPrice;
+        Shop.ActiveEncounterId = Offer->EncounterId;
+        Shop.ActiveItemQuery = Offer->ItemQuery;
+        Shop.ActiveStockPolicyVersion = Offer->ItemStockPolicyVersion;
+        Shop.Revision = FMath::Max(Shop.Revision, 0) + 1;
+    }
+    else if (Offer->IsItemShop() && Save->ItemShopState.SchemaVersion == 1)
     {
         const bool bRolled = Save->ItemShopState.SelectionVersion == 1 ? RunItemShopCatalog::BeginVisit(Save->ItemShopState, Offer->EncounterId, Offer->ItemQuery, Offer->ItemStockPolicyVersion, SaveError, FrozenWeaponRules) : RunItemShopCatalog::Roll(Save->ItemShopState, false, FGameplayTagQuery::MakeQuery_MatchTag(RunItemShopCatalog::GetWeaponTag()), SaveError, FrozenWeaponRules);
         if (!bRolled) return false;
@@ -1729,6 +1744,7 @@ bool URunStateSubsystem::SellItem(const FRunAccountId& AccountId, const FRunItem
 
 bool URunStateSubsystem::LeaveRunEncounter()
 {
+    if (EncounterProgress.IsTownVisit()) return LeaveTownBuilding();
     if (!CanMutateManagedRun() || bManagedResumePending || Phase != ERunPhase::Shop || EncounterProgress.bCompleted || EncounterProgress.SelectedEncounterId.IsNone()) return false;
     TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
     Save->EncounterProgress.bCompleted = true;
@@ -1745,6 +1761,41 @@ bool URunStateSubsystem::LeaveRunEncounter()
             if (!RunDungeonPlan::ResolveOffers(*Save, Save->CompletedNodes.Num(), Save->EncounterProgress.VisitIndex, Save->EncounterProgress.Offers, SaveError)) return false;
         }
     }
+    return CommitSaveCandidate(Save.Get(), SaveError);
+}
+
+bool URunStateSubsystem::LeaveTownBuilding()
+{
+    if (!CanMutateManagedRun() || bManagedResumePending || !IsTargetRun() || EncounterProgress.bCompleted) return false;
+    TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
+    FRunEncounterProgress& Progress = Save->EncounterProgress;
+    if (Phase == ERunPhase::Shop && !Progress.SelectedEncounterId.IsNone())
+    {
+        // Keep the visible stock so returning to this building shows the same goods and sold marks.
+        // 이 건물로 돌아왔을 때 같은 상품과 판매 표시가 보이도록 현재 진열을 보관합니다.
+        const FRunEncounterOffer* Selected = Progress.FindSelectedOffer();
+        if (Selected && Selected->IsItemShop() && Save->ItemShopState.ActiveEncounterId == Selected->EncounterId && Save->ItemShopState.Revision > 0)
+        {
+            FRunTownShopStock* Stock = Progress.TownStocks.FindByPredicate([Selected](const FRunTownShopStock& Entry) { return Entry.EncounterId == Selected->EncounterId; });
+            if (!Stock)
+            {
+                Stock = &Progress.TownStocks.AddDefaulted_GetRef();
+                Stock->EncounterId = Selected->EncounterId;
+            }
+            Stock->Offers = Save->ItemShopState.Offers;
+            Stock->RerollPrice = Save->ItemShopState.RerollPrice;
+        }
+        Progress.SelectedEncounterId = NAME_None;
+        Save->Phase = ERunPhase::EncounterChoice;
+        return CommitSaveCandidate(Save.Get(), SaveError);
+    }
+    if (Phase != ERunPhase::EncounterChoice || !Progress.SelectedEncounterId.IsNone()) return false;
+    // Departure completes the visit; the next combat boundary draws a new town layout.
+    // 출발하면 방문을 완료하며 다음 전투 경계에서 새 마을 구성을 뽑습니다.
+    Progress.bCompleted = true;
+    Progress.TownStocks.Reset();
+    Save->TargetRun.CompletedEncounterChoices.Add(Save->TargetRun.TownId);
+    Save->Phase = ERunPhase::Map;
     return CommitSaveCandidate(Save.Get(), SaveError);
 }
 

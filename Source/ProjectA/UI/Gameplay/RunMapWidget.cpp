@@ -347,10 +347,13 @@ void URunMapWidget::RefreshRunMapView(const FGameplayViewState& View, bool bAllo
         const FRunPveDifficultyOffer& Offer = View.PveDifficultyOffers[Index];
         PveDifficultyTags.Add(Offer.DifficultyTag);
         const FText Difficulty = ProjectALocalization::Content(TEXT("Difficulty.") + Offer.DifficultyTag.ToString() + TEXT(".Name"), Offer.DisplayName);
-        const FText Heading = bWorldPresentation ? FText::Format(NSLOCTEXT("RunMap", "DirectionDifficulty", "{0} · {1}"), EncounterDungeonLayout::GetDirectionLabel(Index), Difficulty) : Difficulty;
-        const FCombatArenaEnvironmentProfile* Arena = CombatArenaEnvironment::Find(Offer.ArenaId);
-        const FText ArenaName = Arena ? Arena->DisplayName : Offer.ArenaId.IsNone() ? NSLOCTEXT("RunMap", "LegacyArenaName", "기존 전투장") : NSLOCTEXT("RunMap", "UnknownArenaName", "전투장 정보 없음");
-        const FText ArenaDescription = Arena ? Arena->Description : Offer.ArenaId.IsNone() ? NSLOCTEXT("RunMap", "LegacyArenaDescription", "이 Run의 기존 전투 환경을 유지합니다.") : NSLOCTEXT("RunMap", "UnknownArenaDescription", "저장된 전투 환경의 설명을 찾을 수 없습니다.");
+        // Town Runs leave through the town gate and fight on the plain test grid, so corridors and backgrounds are not shown.
+        // 마을 Run은 마을 출구로 나가 기본 시험 그리드에서 싸우므로 통로 방향과 배경을 표시하지 않습니다.
+        const bool bTown = View.EncounterProgress.IsTownVisit();
+        const FText Heading = bWorldPresentation && !bTown ? FText::Format(NSLOCTEXT("RunMap", "DirectionDifficulty", "{0} · {1}"), EncounterDungeonLayout::GetDirectionLabel(Index), Difficulty) : Difficulty;
+        const FCombatArenaEnvironmentProfile* Arena = bTown ? nullptr : CombatArenaEnvironment::Find(Offer.ArenaId);
+        const FText ArenaName = bTown ? NSLOCTEXT("RunMap", "TownGridArenaName", "시험 그리드") : Arena ? Arena->DisplayName : Offer.ArenaId.IsNone() ? NSLOCTEXT("RunMap", "LegacyArenaName", "기존 전투장") : NSLOCTEXT("RunMap", "UnknownArenaName", "전투장 정보 없음");
+        const FText ArenaDescription = bTown ? NSLOCTEXT("RunMap", "TownGridArenaDescription", "배경 없이 기본 그리드에서 싸웁니다.") : Arena ? Arena->Description : Offer.ArenaId.IsNone() ? NSLOCTEXT("RunMap", "LegacyArenaDescription", "이 Run의 기존 전투 환경을 유지합니다.") : NSLOCTEXT("RunMap", "UnknownArenaDescription", "저장된 전투 환경의 설명을 찾을 수 없습니다.");
         const FText Roster = PveMonsterRoster(Offer.EnemyRoster);
         const FText Stats = FText::Format(NSLOCTEXT("RunMap", "DifficultyStats", "적 {0}명 · 총 HP {1}\n적 HP {2}% · 적 속도 {3}%\n승리 골드 {4}~{5}G ({6}%)"), Offer.EnemyCount, FMath::RoundToInt(Offer.TotalEnemyHP), FMath::RoundToInt(Offer.HPScale * 100.f), FMath::RoundToInt(Offer.SpeedScale * 100.f), Offer.GoldMin, Offer.GoldMax, FMath::RoundToInt(Offer.GoldScale * 100.f));
         FRunPveDifficultyCardWidgets& Card = PveDifficultyCards[Index];

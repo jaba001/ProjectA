@@ -9,6 +9,7 @@ class UCharacterCreationWidget;
 class UMainMenuRootWidget;
 class UMainMenuScreenWidget;
 class AMainMenuPreviewStage;
+class URunStateSubsystem;
 struct FManagedRunPreview;
 
 // Player controller that creates and drives the CommonUI main menu.
@@ -98,6 +99,13 @@ protected:
     // 캐릭터 생성 후 게임 시작 시 열릴 레벨 이름입니다.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "MainMenu")
     FName GameplayLevelName;
+
+    // Level opened for Runs that visit towns between combats.
+    // 전투 사이에 마을을 방문하는 Run이 여는 레벨입니다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "MainMenu")
+    FName TownLevelName;
+
+    FName ResolveRunLevel(const URunStateSubsystem* Run) const;
 
     UPROPERTY(Transient)
     TObjectPtr<UCharacterCreationWidget> ActiveCharacterCreationWidget;

@@ -13,12 +13,21 @@
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Game/Run/RunRecoveryTypes.h"
+#include "Game/Run/RunTownLayout.h"
 #include "Unit/UnitDataRules.h"
 
 bool URunStateSubsystem::GetCurrentCombatArenaId(FName& OutArenaId, FText& OutError) const
 {
     OutError = NSLOCTEXT("RunPveDifficulty", "InactiveArena", "전투 준비 또는 진행 중에만 현재 전투 무대를 해석할 수 있습니다.");
     if (Phase != ERunPhase::Preparing && Phase != ERunPhase::Combat) return false;
+    // Town Runs fight on the plain test grid until combat backgrounds are replaced.
+    // 마을 Run은 전투 배경을 교체하기 전까지 기본 시험 그리드에서 싸웁니다.
+    if (IsTargetRun() && TargetRun.IsTownRun())
+    {
+        OutArenaId = NAME_None;
+        OutError = FText::GetEmpty();
+        return true;
+    }
     if (IsTargetRun()) return RunPveDifficulty::ResolveArena(TargetRun, CompletedNodes.Num(), OutArenaId, OutError);
     OutArenaId = NAME_None;
     OutError = FText::GetEmpty();
@@ -45,6 +54,9 @@ bool URunStateSubsystem::ConfigureTargetRun(URunSaveGame* Save, FText& OutError)
     if (!WeaponRules->BuildState(Save->WeaponSkillRules, OutError)) return false;
     if (!RunItemRarityProbabilities::Load(Save->ItemShopState.RarityProbabilities, OutError)) return false;
     if (!RunEncounterPool::Load(Save->TargetRun, OutError)) return false;
+    // New native Runs visit one town per combat boundary; the corridor plan stays empty.
+    // 새 기본 Run은 전투 경계마다 마을 한 곳을 방문하며 통로 계획은 비워 둡니다.
+    if (!RunTownLayout::Load(Save->TargetRun, OutError)) return false;
     Save->ItemShopState.SelectionVersion = 1;
     Save->SkillShopState = FRunSkillShopState();
     Save->TargetRun.EncounterPool.RemoveAll([](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag().MatchesTag(FRunEncounterOffer::GetSkillShopTag()); });
@@ -58,7 +70,7 @@ bool URunStateSubsystem::ConfigureTargetRun(URunSaveGame* Save, FText& OutError)
         }
     }
     Save->EncounterProgress = FRunEncounterProgress();
-    Save->EncounterProgress.SchemaVersion = 2;
+    Save->EncounterProgress.SchemaVersion = Save->TargetRun.IsTownRun() ? FRunEncounterProgress::TownSchemaVersion : 2;
     Save->EncounterProgress.AfterCompletedNodeCount = 0;
     if (!UTargetRunDefinitionDataAsset::BuildOffers(Save->TargetRun, 0, 0, Save->EncounterProgress.Offers)) return false;
     Save->GoldRewardState = FRunGoldRewardState();
@@ -81,6 +93,11 @@ bool URunStateSubsystem::ConfigureTargetRun(URunSaveGame* Save, FText& OutError)
         if (!RunEquipmentRules::BuildEquippedSkills(Member, Member.Skills, OutError)) return false;
     }
     if (!ConfigureRecoveryRun(Save, OutError)) return false;
+    if (Save->TargetRun.IsTownRun())
+    {
+        Save->DungeonState = FRunDungeonState();
+        return true;
+    }
     return RunDungeonPlan::Build(*Save, Save->DungeonState, OutError);
 }
 

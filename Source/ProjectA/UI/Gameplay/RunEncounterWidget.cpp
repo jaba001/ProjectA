@@ -1,6 +1,7 @@
 #include "UI/Gameplay/RunEncounterWidget.h"
 #include "UI/Theme/ProjectATextBlock.h"
 #include "UI/ProjectALocalization.h"
+#include "Blueprint/SlateBlueprintLibrary.h"
 #include "Blueprint/WidgetTree.h"
 #include "CommonInputModeTypes.h"
 #include "Components/Border.h"
@@ -72,6 +73,14 @@ void URunEncounterWidget::NativeOnInitialized()
     UOverlaySlot* BackgroundSlot = Root->AddChildToOverlay(Backdrop);
     BackgroundSlot->SetHorizontalAlignment(HAlign_Fill);
     BackgroundSlot->SetVerticalAlignment(VAlign_Fill);
+    // A transparent layer behind the cards receives viewport clicks so buildings can be picked in the town overview.
+    // 카드 뒤의 투명 레이어가 화면 클릭을 받아 마을 전경에서 건물을 고를 수 있게 합니다.
+    TownClickCatcher = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("TownClickCatcher"));
+    TownClickCatcher->SetBrushColor(FLinearColor::Transparent);
+    TownClickCatcher->SetVisibility(ESlateVisibility::Collapsed);
+    UOverlaySlot* CatcherSlot = Root->AddChildToOverlay(TownClickCatcher);
+    CatcherSlot->SetHorizontalAlignment(HAlign_Fill);
+    CatcherSlot->SetVerticalAlignment(VAlign_Fill);
     ContentFit = WidgetTree->ConstructWidget<UScaleBox>();
     ContentFit->SetStretch(EStretch::ScaleToFit);
     ContentFit->SetStretchDirection(EStretchDirection::DownOnly);
@@ -208,6 +217,18 @@ void URunEncounterWidget::NativeOnInitialized()
         CardSize->SetContent(Button);
         DungeonChoiceButtons.Add(Button);
     }
+    // Town overviews end with a departure card instead of a corridor.
+    // 마을 전경은 통로 대신 출발 카드로 끝납니다.
+    USizeBox* DepartSize = WidgetTree->ConstructWidget<USizeBox>();
+    DepartSize->SetMinDesiredHeight(104.0f);
+    DepartSize->SetWidthOverride(200.0f);
+    UHorizontalBoxSlot* DepartSlot = DungeonChoices->AddChildToHorizontalBox(DepartSize);
+    DepartSlot->SetPadding(FMargin(6.0f, 0.0f));
+    TownDepartButton = WidgetTree->ConstructWidget<UGameplayActionButton>(UGameplayActionButton::StaticClass(), TEXT("Button_TownDepart"));
+    TownDepartButton->Configure(TEXT("Depart"), NSLOCTEXT("RunEncounter", "TownDepart", "출발\n다음 전투로"));
+    TownDepartButton->OnActionRequested.AddUObject(this, &URunEncounterWidget::HandleLeave);
+    TownDepartButton->SetVisibility(ESlateVisibility::Collapsed);
+    DepartSize->SetContent(TownDepartButton);
     DungeonChoiceMessage = WidgetTree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass(), TEXT("Text_DungeonChoiceMessage"));
     DungeonChoiceMessage->SetJustification(ETextJustify::Center);
     DungeonChoiceMessage->SetAutoWrapText(true);
@@ -232,6 +253,7 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
     const FRunShopBuyerView* BuyerView = Buyer ? View.ShopBuyerViews.FindByPredicate([this](const FRunShopBuyerView& Entry) { return Entry.CharacterId == BuyerCharacterId; }) : nullptr;
     const bool bInShop = View.Phase == ERunPhase::Shop;
     const bool bDungeonChoice = bWorldPresentation && View.Phase == ERunPhase::EncounterChoice;
+    const bool bTown = View.EncounterProgress.IsTownVisit();
     const bool bItemShop = bInShop && View.EncounterProgress.IsItemShop();
     TArray<int32> VisibleItemOfferIndices;
     if (bItemShop)
@@ -492,18 +514,35 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
         Button->SetIsEnabled(bVisible && bAllowRunCommands);
         if (!bVisible) continue;
         const FRunEncounterOffer& Offer = View.EncounterProgress.Offers[Index];
-        const FText Direction = EncounterDungeonLayout::GetDirectionLabel(Index);
         const FText OfferName = ProjectALocalization::Content(TEXT("Encounter.") + Offer.EncounterId.ToString() + TEXT(".Name"), Offer.GetDisplayName());
-        Button->Configure(Offer.EncounterId, FText::Format(NSLOCTEXT("RunEncounter", "DungeonDirectionOffer", "{0}\n{1}"), Direction, OfferName));
-        Button->SetToolTipText(FText::Format(NSLOCTEXT("RunEncounter", "DungeonDirectionDescription", "{0} · {1}\n{2}"), Direction, OfferName, EncounterShopDescription(Offer)));
+        if (bTown)
+        {
+            // Town cards mirror the clickable buildings, so they name the building without a corridor direction.
+            // 마을 카드는 클릭 가능한 건물과 같으므로 통로 방향 없이 건물 이름만 표시합니다.
+            Button->Configure(Offer.EncounterId, OfferName);
+            Button->SetToolTipText(EncounterShopDescription(Offer));
+        }
+        else
+        {
+            const FText Direction = EncounterDungeonLayout::GetDirectionLabel(Index);
+            Button->Configure(Offer.EncounterId, FText::Format(NSLOCTEXT("RunEncounter", "DungeonDirectionOffer", "{0}\n{1}"), Direction, OfferName));
+            Button->SetToolTipText(FText::Format(NSLOCTEXT("RunEncounter", "DungeonDirectionDescription", "{0} · {1}\n{2}"), Direction, OfferName, EncounterShopDescription(Offer)));
+        }
         if (UTextBlock* Label = Cast<UTextBlock>(Button->GetContent()))
         {
             Label->SetWrapTextAt(300.0f);
             Theme.StyleText(Label, true, 20);
         }
     }
-    LeaveButton->SetVisibility(View.Phase == ERunPhase::Shop ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-    LeaveButton->SetIsEnabled(View.Phase == ERunPhase::Shop && bAllowRunCommands);
+    // In a town the panel button returns to the overview from a building, or departs from the overview fallback.
+    // 마을에서는 패널 버튼이 건물에서 전경으로 돌아가거나 전경 대체 화면에서 출발합니다.
+    const bool bLeaveVisible = View.Phase == ERunPhase::Shop || (bTown && !bDungeonChoice && View.Phase == ERunPhase::EncounterChoice);
+    LeaveButton->Configure(TEXT("Leave"), !bTown ? NSLOCTEXT("RunEncounter", "Leave", "나가기") : View.Phase == ERunPhase::Shop ? NSLOCTEXT("RunEncounter", "BackToTown", "마을로 돌아가기") : NSLOCTEXT("RunEncounter", "TownDepartShort", "출발"));
+    LeaveButton->SetVisibility(bLeaveVisible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    LeaveButton->SetIsEnabled(bLeaveVisible && bAllowRunCommands);
+    TownDepartButton->SetVisibility(bTown && bDungeonChoice ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    TownDepartButton->SetIsEnabled(bTown && bDungeonChoice && bAllowRunCommands);
+    TownClickCatcher->SetVisibility(bTown && bDungeonChoice && bAllowRunCommands ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     FText DisplayMessage = View.FlowMessage;
     if (bInShop && Controller && !Controller->GetShopPurchaseMessage().IsEmpty()) DisplayMessage = DisplayMessage.IsEmpty() ? Controller->GetShopPurchaseMessage() : FText::Format(NSLOCTEXT("RunSkillShop", "FlowAndPurchaseMessage", "{0}\n{1}"), DisplayMessage, Controller->GetShopPurchaseMessage());
     if (bInShop && Controller && Controller->IsShopPurchasePending()) DisplayMessage = NSLOCTEXT("RunShop", "Pending", "상점 요청을 처리하는 중입니다.");
@@ -520,14 +559,16 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
     DungeonChoiceMessage->SetVisibility(DisplayMessage.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
     if (View.Phase == ERunPhase::EncounterChoice)
     {
-        Title->SetText(bDungeonChoice ? NSLOCTEXT("RunEncounter", "DungeonChoose", "갈림길 · 이동할 통로 선택") : NSLOCTEXT("RunEncounter", "Choose", "인카운터 선택"));
+        Title->SetText(bTown ? NSLOCTEXT("RunEncounter", "TownChoose", "마을 · 들를 건물 선택") : bDungeonChoice ? NSLOCTEXT("RunEncounter", "DungeonChoose", "갈림길 · 이동할 통로 선택") : NSLOCTEXT("RunEncounter", "Choose", "인카운터 선택"));
     }
     else if (View.Phase == ERunPhase::Shop)
     {
         const FRunEncounterOffer* Selected = View.EncounterProgress.FindSelectedOffer();
         Title->SetText(Selected ? ProjectALocalization::Content(TEXT("Encounter.") + Selected->EncounterId.ToString() + TEXT(".Name"), Selected->GetDisplayName()) : NSLOCTEXT("RunEncounter", "Shop", "상점"));
     }
-    if (View.bTargetRun && (View.Phase == ERunPhase::EncounterChoice || bInShop)) Title->SetText(FText::Format(NSLOCTEXT("RunEncounter", "TargetProgressTitle", "{0} · {1}/80 완료"), Title->GetText(), FText::AsNumber(View.TargetCompletedSteps)));
+    // Town Runs have one town per combat, so progress counts twenty combats plus twenty towns.
+    // 마을 Run은 전투마다 마을이 하나이므로 전투 20회와 마을 20곳을 합산합니다.
+    if (View.bTargetRun && (View.Phase == ERunPhase::EncounterChoice || bInShop)) Title->SetText(FText::Format(NSLOCTEXT("RunEncounter", "TargetProgressTitleTotal", "{0} · {1}/{2} 완료"), Title->GetText(), FText::AsNumber(View.TargetCompletedSteps), FText::AsNumber(bTown ? 40 : 80)));
     DungeonChoiceTitle->SetText(Title->GetText());
 }
 
@@ -543,6 +584,21 @@ void URunEncounterWidget::HandleSelection(FName EncounterId)
 {
     if (!bRunCommandsAllowed) return;
     if (AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>()) Controller->RequestSelectRunEncounter(EncounterId);
+}
+
+FReply URunEncounterWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+    // Only the transparent town layer lets clicks bubble here; buttons consume their own clicks first.
+    // 투명한 마을 레이어의 클릭만 이곳까지 전달되며 버튼은 자기 클릭을 먼저 처리합니다.
+    AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
+    if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && bRunCommandsAllowed && Controller && TownClickCatcher->GetVisibility() == ESlateVisibility::Visible)
+    {
+        FVector2D PixelPosition;
+        FVector2D ViewportPosition;
+        USlateBlueprintLibrary::AbsoluteToViewport(this, InMouseEvent.GetScreenSpacePosition(), PixelPosition, ViewportPosition);
+        if (Controller->SelectTownBuildingAtScreen(PixelPosition)) return FReply::Handled();
+    }
+    return Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent);
 }
 
 void URunEncounterWidget::HandleLeave(FName)

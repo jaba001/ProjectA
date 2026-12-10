@@ -28,6 +28,7 @@ public:
 
 protected:
     virtual void NativeOnInitialized() override;
+    virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 
 private:
     void HandleSelection(FName EncounterId);
@@ -55,6 +56,12 @@ private:
 
     UPROPERTY(Transient)
     TArray<TObjectPtr<UGameplayActionButton>> DungeonChoiceButtons;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UGameplayActionButton> TownDepartButton;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UBorder> TownClickCatcher;
 
     UPROPERTY(Transient)
     TObjectPtr<UTextBlock> Title;

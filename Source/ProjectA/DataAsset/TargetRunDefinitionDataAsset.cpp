@@ -6,6 +6,7 @@
 #include "Game/Run/RunEncounterPool.h"
 #include "Game/Run/RunLevelDesign.h"
 #include "Game/Run/RunPveDifficulty.h"
+#include "Game/Run/RunTownLayout.h"
 #include "Game/Snapshot/PartySnapshotLibrary.h"
 #include "NativeGameplayTags.h"
 #include "Unit/EnemyUnit.h"
@@ -66,6 +67,7 @@ UTargetRunDefinitionDataAsset::UTargetRunDefinitionDataAsset()
 bool UTargetRunDefinitionDataAsset::BuildOffers(const FRunTargetState& State, int32 CombatIndex, int32 VisitIndex, TArray<FRunEncounterOffer>& OutOffers)
 {
     FText SelectionError;
+    if (State.IsTownRun()) return VisitIndex == 0 && RunTownLayout::SelectOffers(State, CombatIndex, OutOffers, SelectionError);
     if (State.EncounterSelectionVersion == 1) return RunEncounterPool::Select(State, CombatIndex, VisitIndex, OutOffers, SelectionError);
     if (!RunEncounterPool::Validate(State, SelectionError)) return false;
     if (CombatIndex < 0 || CombatIndex >= 20 || VisitIndex < 0 || VisitIndex >= 3) return false;
@@ -128,7 +130,8 @@ bool UTargetRunDefinitionDataAsset::Validate(const FRunTargetState& State, const
         const FRunTargetState Empty;
         return !bTargetRoute && FRunTargetState::StaticStruct()->CompareScriptStruct(&State, &Empty, 0);
     }
-    if (State.SchemaVersion != 1 || !bTargetRoute || State.Groups.Num() != 10 || State.EncounterPool.Num() < 3 || State.EncounterPool.Num() > 32 || Encounter.SchemaVersion != 2 || State.CompletedEncounterChoices.Num() > 60) return false;
+    if (State.SchemaVersion != 1 || !bTargetRoute || State.Groups.Num() != 10 || State.EncounterPool.Num() < 3 || State.EncounterPool.Num() > 32 || Encounter.SchemaVersion != (State.IsTownRun() ? FRunEncounterProgress::TownSchemaVersion : 2) || State.CompletedEncounterChoices.Num() > 60) return false;
+    if (!RunTownLayout::Validate(State, OutError)) return false;
     if (!RunLevelDesign::Validate(State, OutError)) return false;
     if (!RunPveDifficulty::Validate(State, Progress, OutError)) return false;
     FText PoolError;
@@ -170,11 +173,19 @@ bool UTargetRunDefinitionDataAsset::Validate(const FRunTargetState& State, const
             for (FName SkillId : Member.SkillIds) if (State.SnapshotSkills.FindRef(SkillId) != FSoftObjectPath(Catalog->Skills.FindRef(SkillId))) return false;
         }
     }
-    const int32 ExpectedChoices = Encounter.AfterCompletedNodeCount * 3 + Encounter.VisitIndex + (Encounter.bCompleted ? 1 : 0);
+    // A town departure records the town once per boundary instead of one of three corridor choices.
+    // 마을 출발은 세 통로 선택 대신 경계마다 마을을 한 번 기록합니다.
+    const bool bTown = State.IsTownRun();
+    const int32 ExpectedChoices = Encounter.AfterCompletedNodeCount * (bTown ? 1 : 3) + Encounter.VisitIndex + (Encounter.bCompleted ? 1 : 0);
     if (State.CompletedEncounterChoices.Num() != ExpectedChoices) return false;
-    if (Encounter.bCompleted && (State.CompletedEncounterChoices.IsEmpty() || State.CompletedEncounterChoices.Last() != Encounter.SelectedEncounterId)) return false;
+    if (!bTown && Encounter.bCompleted && (State.CompletedEncounterChoices.IsEmpty() || State.CompletedEncounterChoices.Last() != Encounter.SelectedEncounterId)) return false;
     for (int32 Index = 0; Index < State.CompletedEncounterChoices.Num(); ++Index)
     {
+        if (bTown)
+        {
+            if (State.CompletedEncounterChoices[Index] != State.TownId) return false;
+            continue;
+        }
         TArray<FRunEncounterOffer> Offers;
         if (!BuildOffers(State, Index / 3, Index % 3, Offers) || !Offers.ContainsByPredicate([&State, Index](const FRunEncounterOffer& Offer) { return Offer.EncounterId == State.CompletedEncounterChoices[Index]; })) return false;
     }

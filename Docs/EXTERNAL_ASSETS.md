@@ -50,6 +50,7 @@ Paragon 애니메이션은 따로 받을 필요가 없습니다. 스크립트가
 | InfinityBladeWeapons | 215 | 0 | 0 | Epic 무료 |
 | CraftResourcesIcons | 56 | 0 | 0 | |
 | ParagonAnimationsRetargetedToManny | 10149 | 0 | 0 | 재임포트할 때만 필요 |
+| Environment | 550 | 1 | 1 | Epic 무료 Cropout 5.3 샘플의 `Content/Environment`(마을 건물·나무). `Blueprint/Core/Extras/RT_GrassMove`도 함께 복사 |
 
 ## 3 Git이 추적하는 덮어쓰기 파일
 

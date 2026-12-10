@@ -4,6 +4,7 @@
 #include "Combat/Round/CombatRoundCoordinator.h"
 #include "Camera/CameraActor.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Game/Town/TownBuilding.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
@@ -711,6 +712,11 @@ void AGameplayPlayerController::RefreshEncounterPresentation(const FGameplayView
         }
         ResetEncounterPresentation();
     }
+    if (Progress.IsTownVisit())
+    {
+        RefreshTownPresentation(View);
+        return;
+    }
     const bool bWalkToCombat = (View.Phase == ERunPhase::Preparing || View.Phase == ERunPhase::Combat) && PresentationPhase == ERunPhase::Map && View.FlowMessage.IsEmpty() && View.CombatEntranceDirection >= 0 && View.CombatEntranceDirection < 3 && bWorldEncounterPresentation && DungeonRoute.IsValid() && PresentationViewTarget == DungeonRoute && PresentedDungeonSeed == View.DungeonState.Seed && PresentedDungeonVersion == View.DungeonState.SchemaVersion;
     if (bWalkToCombat)
     {
@@ -868,6 +874,89 @@ void AGameplayPlayerController::RefreshEncounterPresentation(const FGameplayView
     }
     SetViewTargetWithBlend(ViewTarget, 0.65f, VTBlend_Cubic);
     GetWorldTimerManager().SetTimer(EncounterPresentationTimer, FTimerDelegate::CreateUObject(this, &AGameplayPlayerController::FinishEncounterPresentation, PresentationGeneration), 0.65f, false);
+}
+
+ATownBuilding* AGameplayPlayerController::FindTownBuilding(int32 SlotIndex) const
+{
+    ATownBuilding* Found = nullptr;
+    for (TActorIterator<ATownBuilding> It(GetWorld()); It; ++It)
+    {
+        if (It->GetSlotIndex() == SlotIndex && (!Found || It->GetPathName() < Found->GetPathName())) Found = *It;
+    }
+    return Found;
+}
+
+void AGameplayPlayerController::RefreshTownPresentation(const FGameplayViewState& View)
+{
+    const FRunEncounterProgress& Progress = View.EncounterProgress;
+    if (PresentedStage.IsValid() || DungeonRoute.IsValid()) ResetEncounterPresentation();
+    if (View.Phase != ERunPhase::EncounterChoice && View.Phase != ERunPhase::Shop && View.Phase != ERunPhase::Map)
+    {
+        // Combat owns the camera through the arena; the next town visit blends in again.
+        // 전투는 전투장이 카메라를 맡고 다음 마을 방문에서 다시 블렌드합니다.
+        if (bWorldEncounterPresentation) ResetEncounterPresentation();
+        PresentationPhase = View.Phase;
+        return;
+    }
+    // A selected building frames its entrance; the overview and departure use the authored town camera.
+    // 선택한 건물은 입구를 비추고 전경과 출발은 제작된 마을 카메라를 사용합니다.
+    AActor* Target = nullptr;
+    if (View.Phase == ERunPhase::Shop)
+    {
+        const int32 SlotIndex = Progress.Offers.IndexOfByPredicate([&Progress](const FRunEncounterOffer& Offer) { return Offer.EncounterId == Progress.SelectedEncounterId; });
+        Target = FindTownBuilding(SlotIndex);
+    }
+    if (!Target)
+    {
+        for (TActorIterator<ACameraActor> It(GetWorld()); It; ++It)
+        {
+            if (It->ActorHasTag(TEXT("TownOverview")) && (!Target || It->GetPathName() < Target->GetPathName())) Target = *It;
+        }
+    }
+    PresentationPhase = View.Phase;
+    PresentedEncounterId = Progress.SelectedEncounterId;
+    PresentedCompletedCount = Progress.AfterCompletedNodeCount;
+    PresentedVisitIndex = Progress.VisitIndex;
+    if (!Target)
+    {
+        // Levels without a town keep the full-screen encounter layout.
+        // 마을이 없는 레벨은 전체 화면 인카운터 구성을 유지합니다.
+        if (bWorldEncounterPresentation) ResetEncounterPresentation();
+        return;
+    }
+    if (PresentationViewTarget == Target) return;
+    GetWorldTimerManager().ClearTimer(EncounterPresentationTimer);
+    ++PresentationGeneration;
+    PresentationViewTarget = Target;
+    bWorldEncounterPresentation = true;
+    bEncounterPresentationTransition = GetViewTarget() != Target;
+    if (!bEncounterPresentationTransition) return;
+    SetViewTargetWithBlend(Target, 0.5f, VTBlend_Cubic);
+    GetWorldTimerManager().SetTimer(EncounterPresentationTimer, FTimerDelegate::CreateUObject(this, &AGameplayPlayerController::FinishEncounterPresentation, PresentationGeneration), 0.5f, false);
+}
+
+bool AGameplayPlayerController::SelectTownBuildingAtScreen(const FVector2D& ScreenPosition)
+{
+    const FGameplayViewState View = HasAuthority() && RunState ? FGameplayViewState::FromRun(RunState, FText::GetEmpty()) : GameplayState ? GameplayState->GetViewState() : FGameplayViewState();
+    if (!View.EncounterProgress.IsTownVisit() || View.Phase != ERunPhase::EncounterChoice || bEncounterPresentationTransition) return false;
+    FVector Origin;
+    FVector Direction;
+    if (!DeprojectScreenPositionToWorld(ScreenPosition.X, ScreenPosition.Y, Origin, Direction)) return false;
+    const FVector End = Origin + Direction * 200000.f;
+    const ATownBuilding* Nearest = nullptr;
+    float NearestDistance = TNumericLimits<float>::Max();
+    for (TActorIterator<ATownBuilding> It(GetWorld()); It; ++It)
+    {
+        float Distance = 0.f;
+        if (It->TraceClick(Origin, End, Distance) && Distance < NearestDistance)
+        {
+            Nearest = *It;
+            NearestDistance = Distance;
+        }
+    }
+    if (!Nearest || !View.EncounterProgress.Offers.IsValidIndex(Nearest->GetSlotIndex())) return false;
+    RequestSelectRunEncounter(View.EncounterProgress.Offers[Nearest->GetSlotIndex()].EncounterId);
+    return true;
 }
 
 void AGameplayPlayerController::FadeEncounterExit(uint32 Generation)

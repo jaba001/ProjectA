@@ -11,6 +11,7 @@
 class AEncounterManager;
 class AEncounterPrototypeStage;
 class AEncounterDungeonRoute;
+class ATownBuilding;
 class UGameplayRootWidget;
 class URunStateSubsystem;
 class AGameplayGameState;
@@ -41,6 +42,9 @@ public:
     void RequestContinueRun();
     void RequestSelectRunEncounter(FName EncounterId);
     void RequestLeaveRunEncounter();
+    // Select the town building under a viewport position; false when no building slot is there.
+    // 뷰포트 위치 아래의 마을 건물을 선택하며 건물 슬롯이 없으면 false를 반환합니다.
+    bool SelectTownBuildingAtScreen(const FVector2D& ScreenPosition);
     void RequestToggleInventory();
     void RequestPurchaseShopOffer(FGuid CharacterId, FName OfferId, int32 ExpectedShopRevision = INDEX_NONE);
     FGuid GetShopBuyerCharacterId(const FGameplayViewState& View) const;
@@ -94,6 +98,8 @@ private:
     void TryRevealCombat(uint32 Generation);
     void RevealCombat(uint32 Generation);
     bool PrepareDungeonRoutes(const FGameplayViewState& View);
+    void RefreshTownPresentation(const FGameplayViewState& View);
+    ATownBuilding* FindTownBuilding(int32 SlotIndex) const;
     void ExecuteShopPurchase(FGuid CharacterId, FName OfferId, int32 ExpectedShopRevision);
     void ExecuteItemSale(FGuid RequestId, const FRunItemSaleCommand& Command);
     void ExecuteEquipmentChange(const FRunEquipmentCommand& Command);

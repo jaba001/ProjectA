@@ -232,15 +232,42 @@ Steam·PlayFab 계정, 서비스 ID, 무료 사용 조건이 준비된 뒤 진�
 
 ### 32-12 제안 34 전투 사이 마을 인카운터
 
-- 현재 Run은 전투 전 인카운터를 세 번 거친다. 문을 고르기 전에는 상점 종류를 알 수 없어 필요한 파츠를 찾기 어렵다. [현재 Run 흐름](GAME_STATUS.md#2-run-진행)
-- [ ] 선택 1: 전투 사이에 무작위 마을 한 곳을 방문한다. 건물을 클릭해 파츠별 상점과 선택 인카운터를 이용한 뒤 다음 전투로 출발한다.
-- [ ] 선택 2: 문 선택을 유지하고 문마다 상점·인카운터 종류를 표시한다. [제안 28](#32-8-제안-28-인카운터-위험보상-노드)
+- 선택 1의 흐름 전환까지 구현했다: 새 Run은 `Core/Town`에서 전투마다 마을 1곳을 방문한다(인카운터 스키마 3, [TOWNS](../DataCatalogs/TOWNS.csv), `ATownBuilding`, 건물 재방문 진열 유지). [현재 Run 흐름](GAME_STATUS.md#2-run-진행)
+- 남은 작업: 기본 상점 분류 탭(무기·방어구·장신구)과 분류별 리롤, 마을 테마 추가·등장 가중치, 외곽선 포스트프로세스, 마을 아트 조정, 전투 배경 교체.
+- [ ] 선택 2(보류): 문 선택을 유지하고 문마다 상점·인카운터 종류를 표시한다. [제안 28](#32-8-제안-28-인카운터-위험보상-노드)
 - 권장안은 선택 1이다. 매번 기본 상점에서 무기·방어구·장신구 분류에 접근할 수 있고, 전문점과 인카운터 구성은 마을마다 달라진다. 전문점은 출혈 무기처럼 분류와 태그를 좁혀 보여준다.
 - 상점 리롤은 골드를 소비하고 선택한 분류의 진열만 갱신한다. 회복의 샘물·물약 상점·제단 등은 선택 이용한다. Snapshot 승리 후에는 보유 골드로 둘러보거나 바로 출발할 수 있다. [상점 가격 제안](ITEM_DESIGN.md#2-2-제안-29-상점-가격-차등)
-- 첫 화면은 마을 전체가 보이는 쿼터뷰를 권장하며 탑뷰도 후보로 둔다. 건물 클릭 시 NPC 쪽으로 짧게 줌인하고 UI를 연다. 전체 보기와 다음 전투 출발은 각각 한 번의 클릭으로 한다.
-- 채택 후 시제품은 마을 1곳·상점 2곳·선택 인카운터 1곳으로 만든다. 마을 배치와 카메라 위치는 에디터 에셋에 두고, 판매 후보는 GameplayTag 조건으로 선별한다.
-- 수용 조건은 상점 재방문·Continue 후 진열과 구매 상태가 복원되고, 리롤이 해당 진열에만 적용되는 것이다. 같은 전투 구간에서 첫 핵심 파츠를 얻는 시점과 마을 체류 시간을 기존 흐름과 비교한다.
-- 첫 전투 전·최종 전투 후 방문 여부, 마을별 등장 가중치·중복 규칙, 리롤 가격은 미결정이다.
+- 화면: 성벽 안 상업지구가 화면을 채우는 높은 쿼터뷰. 지붕·간판으로 대장간·방어구점·물약점을 구분하고 광장 뒤에 작은 성채를 둔다. 또렷한 외곽선·단순한 명암. 건물 클릭 시 입구·NPC 쪽으로 짧게 줌인해 UI를 열고, 닫으면 전경으로 돌아간다.
+
+설계안(남은 단계 기준):
+
+- 흐름(구현): 새 `ERunPhase` 없이 `EncounterChoice`=전경, `Shop`=건물 안, 전경에서 나가기=출발. `FRunEncounterProgress.SchemaVersion` 3이 마을이며 2 이하는 기존 문 흐름을 유지한다.
+- 재사용:
+
+| 기존 | 마을 용도 |
+|---|---|
+| `RunEncounterPool::Select`·그룹/변형 가중치·`EncounterSeed` | 마을 선택, 건물 슬롯별 인카운터 선택 |
+| `FRunEncounterOffer`(`ItemQuery`·`EncounterTag`) | 건물 1개 = Offer 1개, 분류도 `FGameplayTagQuery` |
+| `RunItemShopCatalog::Roll/BeginVisit/Reroll`·등급 확률 | 분류별 진열 생성(단일 진열 의존을 진열 단위로 분리) |
+| `PurchaseShopOffer`·Server RPC·`ExpectedShopRevision` | 구매·리롤 검증, 진열 ID(건물+분류) 인자 추가 |
+| `FRunRecoveryState`·물약 상점 | 회복의 샘·물약 상점 건물 |
+| `RunEncounterWidget` 상품 행·리롤·툴팁 | 상점 패널에 분류 탭 추가 |
+
+- 에셋:
+  - `UTownDefinitionDataAsset`: `TownTag`(`Town.Theme.Basic`, 이후 설원·화산 등), 마을 레벨, 건물 슬롯(`SlotId`, 고정 Offer 또는 후보 TagQuery), 기본 상점 분류(`Item.Weapon`·`Item.Armor`·`Item.Accessory` 쿼리).
+  - 마을 레벨(`/Game/User_JeHoon/`): `ATownBuildingActor`(`SlotId`·클릭 콜리전·줌인 카메라·NPC 위치)와 전경 카메라를 배치한다. 전환은 `SetViewTargetWithBlend`. 테마 추가는 DataAsset·레벨만 늘린다.
+- 저장: `URunSaveGame`에 `FRunTownVisitState`를 추가한다.
+  - `SchemaVersion`·`VisitIndex`·`AfterCompletedNodeCount`·`TownId`
+  - `Buildings[]`: `SlotId`·Offer 값·`bUsed`
+  - `ShopStocks[]`: `SlotId`·`CategoryId`·Query·Offers·`Revision`·`RerollCount`
+  - 분류 진열은 처음 열 때 `EncounterSeed+VisitIndex+SlotId+CategoryId+RerollCount` 시드로 생성해 즉시 저장한다. 리롤은 해당 항목만 갱신한다.
+  - 열린 건물·카메라는 저장하지 않으며 Continue는 전경에서 시작한다. 카탈로그는 기존 `ItemShopState.Catalog`를 공유하고 기존 `Offers`는 버전 0 저장에만 쓴다.
+- 시제품: 맑은 기본형 마을 1곳, 기본 상점(무기·방어구·장신구 탭)·전문점 1곳·회복의 샘 1곳, `WBP_TownHud`(출발·건물 이름), 외곽선 포스트프로세스 머티리얼.
+- 수용 조건: 건물 재방문·Continue 후 진열·구매·이용 상태가 복원되고 리롤은 해당 분류에만 적용된다. 같은 전투 구간에서 첫 핵심 파츠 획득 시점과 마을 체류 시간을 기존 흐름과 비교한다.
+- 남은 결정:
+  - 첫 전투 전·최종 전투 후 방문 여부, 마을별 등장 가중치·중복 규칙, 리롤 가격(시제품은 기존 `RerollPrice` 임시값).
+  - 새 Run에서 문 흐름을 완전히 대체할지, 제안 28의 문 표시안을 함께 폐기할지.
+  - 협동 시 건물 동시 이용 규칙([멀티플레이 설계](MULTIPLAYER.md)). 시제품은 직접 조작 캐릭터 골드만 쓴다.
 
 ### 32-13 제안 35 오토배틀 후속 규칙
 

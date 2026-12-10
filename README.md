@@ -31,6 +31,7 @@ README에는 개요·실행·빌드·문서 안내만 둔다. 기능별 상세 �
 
 | 진입점 | 용도 |
 |---|---|
+| `/Game/User_JeHoon/LEVEL/Core/Town` | 새 Run 레벨. 마을 전경·건물(`TownBuilding`)·시험 그리드 전투. `Core/Gameplay`는 기존 미궁 저장용 레거시다. [굽기 스크립트](Source/ProjectAEditor/Scripts/ConfigureTownLevel.py) |
 | `/Game/User_JeHoon/LEVEL/Development/DebugCombat` | 전투 디버그. 스킬·장비·캐릭터/체력·스킬 타이밍 탭을 제공한다. [상세](Docs/PROJECT_PLAN.md#4-2-전투-디버그-레벨) |
 | `/Game/User_JeHoon/LEVEL/Environment/` | 환경 12맵과 지하 던전 2맵의 비교 레벨. [맵 목록](Docs/PROJECT_PLAN.md#4-4-환경-비교-레벨) |
 | 독립 게임 창 2개 → 멀티플레이 | 개발 협동. 첫 창이 방을 만들고 두 번째 창이 `127.0.0.1:7777`로 참가한다. [실행 명령](Docs/MULTIPLAYER.md#11-개발-실행-참조) |

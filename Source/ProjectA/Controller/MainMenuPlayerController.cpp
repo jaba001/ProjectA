@@ -19,6 +19,15 @@ AMainMenuPlayerController::AMainMenuPlayerController()
     bShowMouseCursor = true;
     bAutoManageActiveCameraTarget = false;
     GameplayLevelName = TEXT("/Game/User_JeHoon/LEVEL/Core/Gameplay");
+    TownLevelName = TEXT("/Game/User_JeHoon/LEVEL/Core/Town");
+}
+
+FName AMainMenuPlayerController::ResolveRunLevel(const URunStateSubsystem* Run) const
+{
+    // Town Runs open the town level; corridor and older saves keep the legacy Gameplay level.
+    // 마을 Run은 마을 레벨을 열고 통로 Run과 이전 저장은 기존 Gameplay 레벨을 유지합니다.
+    const bool bTown = Run && Run->GetEncounterProgress().IsTownVisit();
+    return bTown && !TownLevelName.IsNone() && FPackageName::DoesPackageExist(TownLevelName.ToString()) ? TownLevelName : GameplayLevelName;
 }
 
 void AMainMenuPlayerController::BeginPlay()
@@ -155,7 +164,7 @@ bool AMainMenuPlayerController::StartNewGameFromParty(const TArray<FRunPartyMemb
         return false;
     }
     RunState->EnableCheckpointSaving();
-    UGameplayStatics::OpenLevel(this, GameplayLevelName);
+    UGameplayStatics::OpenLevel(this, ResolveRunLevel(RunState));
     return true;
 }
 
@@ -171,7 +180,7 @@ bool AMainMenuPlayerController::ContinueSavedGame(FText& OutError)
     {
         return false;
     }
-    UGameplayStatics::OpenLevel(this, GameplayLevelName);
+    UGameplayStatics::OpenLevel(this, ResolveRunLevel(Run));
     return true;
 }
 
@@ -239,6 +248,6 @@ bool AMainMenuPlayerController::StartManagedSolo(bool bConvert, FText& OutError)
         Run->CloseManagedRun();
         return false;
     }
-    UGameplayStatics::OpenLevel(this, GameplayLevelName);
+    UGameplayStatics::OpenLevel(this, ResolveRunLevel(Run));
     return true;
 }

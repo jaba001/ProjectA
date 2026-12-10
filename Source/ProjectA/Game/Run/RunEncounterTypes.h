@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameplayTagContainer.h"
+#include "Game/Run/RunItemShopTypes.h"
 #include "RunEncounterTypes.generated.h"
 
 UENUM(BlueprintType)
@@ -62,10 +63,31 @@ struct PROJECTA_API FRunEncounterOffer
     bool IsSupportedEncounter() const;
 };
 
+// Keep each town shop's stock while the party walks between buildings of one visit.
+// 한 번의 마을 방문에서 건물 사이를 오가는 동안 상점별 진열을 보관합니다.
+USTRUCT(BlueprintType)
+struct PROJECTA_API FRunTownShopStock
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Town")
+    FName EncounterId;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Town")
+    TArray<FRunItemShopOffer> Offers;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Town")
+    int32 RerollPrice = 1;
+};
+
 USTRUCT(BlueprintType)
 struct PROJECTA_API FRunEncounterProgress
 {
     GENERATED_BODY()
+
+    // Schema three is one town visit per combat boundary; buildings may be entered repeatedly before departure.
+    // 스키마 3은 전투 경계마다 마을 한 곳을 방문하며 출발 전까지 건물을 반복해서 이용할 수 있습니다.
+    static constexpr int32 TownSchemaVersion = 3;
 
     // Zero preserves the two-combat route of saves created before encounter choices existed.
     // 0은 인카운터 선택 도입 전에 생성한 저장의 두 전투 경로를 유지합니다.
@@ -89,6 +111,10 @@ struct PROJECTA_API FRunEncounterProgress
     UPROPERTY(BlueprintReadOnly, Category = "Encounter")
     int32 VisitIndex = 0;
 
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Town")
+    TArray<FRunTownShopStock> TownStocks;
+
     const FRunEncounterOffer* FindSelectedOffer() const;
     bool IsItemShop() const;
+    bool IsTownVisit() const { return SchemaVersion == TownSchemaVersion; }
 };
