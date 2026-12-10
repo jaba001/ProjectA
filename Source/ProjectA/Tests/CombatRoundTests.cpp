@@ -35,6 +35,8 @@
 #include "UObject/StrongObjectPtr.h"
 #include "Tests/CombatChainTestHelpers.h"
 #include "Combat/Round/CombatConsumableRules.h"
+#include "Combat/Round/CombatStatusSettings.h"
+#include "Misc/ScopeExit.h"
 #include <limits>
 
 namespace CombatRoundTests
@@ -57,8 +59,20 @@ namespace CombatRoundTests
         TMap<TWeakObjectPtr<AUnitBase>, TMap<FName, FName>> SkillAliases;
         FText Error;
 
+        // Planning-rule tests run with auto battle off, the supported DebugCombat/config mode; UseAutoBattle() opts back in.
+        // 계획 규칙 시험은 DebugCombat·설정이 지원하는 자동 전투 꺼짐 모드로 실행하며 UseAutoBattle()로 다시 켭니다.
+        bool bSavedAutoBattle = true;
+        bool bFreeAuthoredSkills = false;
+
+        void UseAutoBattle(bool bEnabled = true)
+        {
+            GetMutableDefault<UProjectAAutoBattleSettings>()->bEnableAutoBattle = bEnabled;
+        }
+
         FFixture()
         {
+            bSavedAutoBattle = GetDefault<UProjectAAutoBattleSettings>()->bEnableAutoBattle;
+            UseAutoBattle(false);
             const UWorld::InitializationValues Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true).CreateNavigation(false).CreateAISystem(true).ShouldSimulatePhysics(false);
             World.Reset(UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values));
             if (!World.IsValid()) return;
@@ -86,6 +100,7 @@ namespace CombatRoundTests
 
         ~FFixture()
         {
+            UseAutoBattle(bSavedAutoBattle);
             if (!World.IsValid()) return;
             for (TActorIterator<ACombatRoundProjectile> It(World.Get()); It; ++It)
             {
@@ -158,7 +173,11 @@ namespace CombatRoundTests
 
         bool GiveRoundSkill(AUnitBase* Unit, const FCombatRoundSkill* Definition, FName& OutSkillId, bool bIncludeWait = false)
         {
-            USkillDefinitionDataAsset* Skill = MakeSkill(Unit, Definition ? FName(TEXT("Authored")) : FName(TEXT("Wait")), Definition ? *Definition : WaitDefinition());
+            // Authored fixture attacks keep the former one-point action cost so "paid once" checks stay observable with 2 MP.
+            // 작성된 시험 공격은 MP 2에서 "1회 지불" 검사가 보이도록 기존 1포인트 행동 비용을 유지합니다.
+            FCombatRoundSkill Authored = Definition ? *Definition : WaitDefinition();
+            if (Definition && !bFreeAuthoredSkills && Authored.MPCost == 0 && Authored.Kind != ECombatRoundSkillKind::Wait) Authored.MPCost = 1;
+            USkillDefinitionDataAsset* Skill = MakeSkill(Unit, Definition ? FName(TEXT("Authored")) : FName(TEXT("Wait")), Authored);
             OutSkillId = FName(*Skill->GetPrimaryAssetId().ToString());
             TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills{Skill};
             if (Definition && bIncludeWait) Skills.Add(MakeSkill(Unit, TEXT("Wait"), WaitDefinition()));
@@ -1322,7 +1341,7 @@ bool FCombatRoundDeadTargetWithoutReplacementTest::RunTest(const FString& Parame
     const float DeadHP = Target->GetAttributeSet()->GetHP();
     Fixture.Round->Tick(0.01f);
     TestTrue(TEXT("No eligible replacement cancels the unreleased attack and returns"), Fixture.Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Returning);
-    TestEqual(TEXT("An unsuccessful replacement does not charge another MP"), Source->GetCurrentMP(), 1);
+    TestEqual(TEXT("An unsuccessful replacement does not charge MP for the free Strike"), Source->GetCurrentMP(), 2);
     for (int32 Step = 0; Step < 200 && Fixture.Round->IsRoundSessionActive(); ++Step) Fixture.Round->Tick(0.01f);
     TestTrue(TEXT("Combat finishes after the surviving caster returns"), Fixture.Round->GetView().Phase == ECombatRoundPhase::Finished && Source->GetActorLocation().Equals(Origin, 2.f) && Source->GetActorRotation().Equals(Facing, 0.1f));
     TestEqual(TEXT("The dead target never receives the cancelled damage"), Target->GetAttributeSet()->GetHP(), DeadHP);
@@ -2869,7 +2888,7 @@ bool FCombatRoundConsumableLifecycleTest::RunTest(const FString& Parameters)
         FText Error;
         if (!TestTrue(TEXT("The real saved healing DA resolves through registered item and GAS effect tags"), RunRecoveryRules::ResolveStack(Stack, Skill, Error))) return false;
         TestEqual(TEXT("Authored trial healing is25HP"), Skill.Power, 25.f);
-        TestEqual(TEXT("Authored trial action cost is1AP"), Skill.MPCost, 1);
+        TestEqual(TEXT("The authored healing potion costs no MP"), Skill.MPCost, 0);
         const TArray<FRunConsumableStack> Stacks{Stack};
         CombatRoundTests::FFixture Fixture;
         if (!TestTrue(TEXT("Consumable stock adds a skill without consuming an acquired slot"), Fixture.Initialize(1, 10.f, nullptr, FIntPoint(0, 3), 1, nullptr, 20.f, true, false, 1, &Stacks))) return false;
@@ -2895,8 +2914,10 @@ bool FCombatRoundConsumableLifecycleTest::RunTest(const FString& Parameters)
             ++Applied;
             bContextAndTags &= TargetASC == Source->GetAbilitySystemComponent() && Spec.GetContext().GetOriginalInstigator() == Source && Tags.HasTagExact(Stack.ItemTag);
         });
-        if (!TestTrue(TEXT("A valid own-human plan uses the existing submit and Ready APIs"), Fixture.Submit(0, Command) && Fixture.Ready(0))) return false;
-        TestEqual(TEXT("Locking spends the normal MP cost once"), Source->GetCurrentMP(), 1);
+        const int32 MPBefore = Source->GetCurrentMP();
+        const bool bPlanned = Fixture.Submit(0, Command) && Fixture.Ready(0);
+        if (!TestTrue(FString::Printf(TEXT("A valid own-human plan uses the existing submit and Ready APIs: %s"), *Fixture.Error.ToString()), bPlanned)) return false;
+        TestEqual(TEXT("Locking spends the normal MP cost once"), Source->GetCurrentMP(), MPBefore - Skill.MPCost);
         TestEqual(TEXT("Ready has not consumed the item before release"), Source->Consumables[0].Quantity, 1);
         if (bInterrupted) Round->StopRound();
         for (int32 Step = 0; Step < 250 && Round->GetView().Phase == ECombatRoundPhase::Resolving; ++Step) Round->Tick(.01f);
@@ -3011,6 +3032,54 @@ bool FCurrentAttackStatBonusReviewTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("Actual server hit damage adds Strength for melee, Intelligence for magic and no bonus for unclassified attacks."),
             Target->GetAttributeSet()->GetHP(), 100.f - ExpectedDamage[Index]);
     }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundAutoBattleCooldownTest, "ProjectA.Combat.Round.AutoBattleUsesSkillsOnCooldown", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatRoundAutoBattleCooldownTest::RunTest(const FString& Parameters)
+{
+    using namespace CombatRoundTests;
+    // The native world clock does not advance here, so the opening top-view intro is skipped.
+    // 네이티브 월드 시계가 흐르지 않으므로 시작 탑뷰 소개 시간을 0으로 둡니다.
+    UProjectAAutoBattleSettings* Settings = GetMutableDefault<UProjectAAutoBattleSettings>();
+    const float SavedIntro = Settings->IntroSeconds;
+    ON_SCOPE_EXIT { Settings->IntroSeconds = SavedIntro; };
+    Settings->IntroSeconds = 0.f;
+    FFixture Fixture;
+    Fixture.UseAutoBattle(true);
+    Fixture.bFreeAuthoredSkills = true;
+    FCombatRoundSkill Skill;
+    Skill.Power = 30.f;
+    Skill.CooldownSeconds = 1.5f;
+    if (!TestTrue(TEXT("An auto battle fixture with one cooldown skill initializes"), Fixture.Initialize(1, 10.f, nullptr, FIntPoint(0, 3), 1, &Skill, 20.f, false))) return false;
+    ACombatRoundCoordinator* Round = Fixture.Round;
+    AUnitBase* Source = Fixture.Humans[0];
+    AUnitBase* Target = Fixture.Enemies[0];
+    TestTrue(TEXT("Regular combat starts in auto battle"), Round->IsAutoBattle());
+    TestTrue(TEXT("Every living unit is ready without manual planning"), !Round->GetView().Units.ContainsByPredicate([](const FCombatRoundUnitView& Entry) { return IsValid(Entry.Unit) && Entry.Unit->IsUnitAlive() && !Entry.bReady; }));
+    TestFalse(TEXT("Manual skill submission is rejected in auto battle"), Fixture.Submit(0, Fixture.Command(Source, Fixture.HumanSkillId, Target)));
+    TestEqual(TEXT("The rejection explains auto battle"), Fixture.Error.ToString(), FString(TEXT("자동 전투에서는 행동을 직접 선택할 수 없습니다.")));
+    bool bSawResolving = false;
+    bool bSawCooldown = false;
+    int32 Hits = 0;
+    float LastHP = Target->GetAttributeSet()->GetHP();
+    for (int32 Step = 0; Step < 3000 && Round->IsRoundSessionActive() && Target->IsUnitAlive(); ++Step)
+    {
+        Round->Tick(0.01f);
+        bSawResolving |= Round->GetView().Phase == ECombatRoundPhase::Resolving;
+        for (const FCombatRoundUnitView& Entry : Round->GetView().Units)
+        {
+            if (Entry.Unit == Source) bSawCooldown |= Entry.SkillCooldowns.ContainsByPredicate([](float Remaining) { return Remaining > 0.f; });
+        }
+        const float HP = Target->GetAttributeSet()->GetHP();
+        if (HP < LastHP) ++Hits;
+        LastHP = HP;
+    }
+    TestTrue(TEXT("Auto battle resolves without any ready input"), bSawResolving);
+    TestTrue(TEXT("A used skill publishes its remaining cooldown"), bSawCooldown);
+    TestTrue(TEXT("The skill is reused after its cooldown"), Hits >= 2);
+    TestTrue(TEXT("Repeated cooldown attacks defeat the passive enemy"), !Target->IsUnitAlive());
     return true;
 }
 

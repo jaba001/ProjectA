@@ -128,6 +128,7 @@ namespace
                 Unit.CharacterName = Member.CharacterName;
                 Unit.HP = Profession.MaxHP - 5.0f;
                 Unit.MaxHP = Profession.MaxHP;
+                Unit.MaxMP = 2;
                 Unit.MP = 1;
                 Unit.SubAP = 1;
                 Unit.GridCoord = FIntPoint(Member.SlotIndex, 0);
@@ -441,7 +442,8 @@ bool FManagedRetiredCombatRejectionTest::RunTest(const FString& Parameters)
     URunStateSubsystem* Reader = Fixture.NewSession(2);
     if (!TestNotNull(TEXT("The second original owner has an independent caller"), Reader)) return false;
     FManagedRunPreview Preview;
-    if (!TestTrue(TEXT("Historical combat remains inspectable through the read-only preview"), Reader->ReadManagedRun(Fixture.Identity.RunId, Preview, Fixture.Error))) return false;
+    const bool bPreviewed = Reader->ReadManagedRun(Fixture.Identity.RunId, Preview, Fixture.Error);
+    if (!TestTrue(FString::Printf(TEXT("Historical combat remains inspectable through the read-only preview: %s"), *Fixture.Error.ToString()), bPreviewed)) return false;
     TestTrue(TEXT("The preview identifies the original combat phase and stamp"), Preview.Phase == ERunPhase::Combat && Preview.Stamp == Record->Stamp);
     if (!TestTrue(TEXT("An original owner may select a record without acquiring it"), Reader->SetManagedResumeTarget(Fixture.Identity.RunId, Fixture.Error))) return false;
     const TArray<uint8> BeforeBytes = Fixture.FileBytes();

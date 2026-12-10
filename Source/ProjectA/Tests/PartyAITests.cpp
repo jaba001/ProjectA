@@ -239,8 +239,13 @@ bool FPartyAISkillFallbackTest::RunTest(const FString& Parameters)
         State.Units[0].MP = 2;
         State.Skills[1].TargetRequiredTags.AddTag(ProjectACombatTags::Status_Stunned);
         TestEqual(TEXT("Missing valid targets also permits the unarmed fallback"), Choose().SkillId, FName(TEXT("Fallback")));
+        // Unarmed costs 0 MP, so only a source restriction can make it illegal as well.
+        // 비무장 공격은 MP 0이므로 근원 조건으로만 함께 막을 수 있습니다.
         State.Units[0].MP = 0;
+        TestEqual(TEXT("Without MP the free unarmed fallback remains"), Choose().SkillId, FName(TEXT("Fallback")));
+        State.Skills[0].SourceRequiredTags.AddTag(ProjectACombatTags::Status_Stunned);
         TestTrue(TEXT("No legal skill produces the existing no-action command"), Choose().SkillId.IsNone());
+        State.Skills[0].SourceRequiredTags.Reset();
         State.Units[0].MP = 1;
         View.Units[0].SkillIds = {TEXT("Fallback")};
         TestEqual(TEXT("An unarmed-only unit still attacks"), Choose().SkillId, FName(TEXT("Fallback")));

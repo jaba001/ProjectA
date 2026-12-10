@@ -267,7 +267,9 @@ bool FCombatRoundSkillMigrationTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Enemy tile areas reject a negative radius"), Skill->ResolveRoundSkill(Resolved, Error));
     Skill->AreaRadius = 2;
     Skill->MPCost = 0;
-    TestFalse(TEXT("Enemy tile areas reject zero legacy MP cost"), Skill->ResolveRoundSkill(Resolved, Error));
+    TestTrue(TEXT("Enemy tile areas accept a free MP cost"), Skill->ResolveRoundSkill(Resolved, Error));
+    Skill->MPCost = 101;
+    TestFalse(TEXT("Enemy tile areas reject an MP cost above 100"), Skill->ResolveRoundSkill(Resolved, Error));
     Skill->MPCost = 1;
     for (ESkillAreaType Area : {ESkillAreaType::Single, ESkillAreaType::Row, ESkillAreaType::AroundSelf})
     {
@@ -515,7 +517,7 @@ bool FShopSwordPresentationTest::RunTest(const FString& Parameters)
             for (double Seconds : {double(SwordDefinition.WindupSeconds), double(SwordDefinition.WindupSeconds + SwordDefinition.WeaponTraceDuration * 0.5f), double(SwordDefinition.WindupSeconds + SwordDefinition.WeaponTraceDuration)})
             {
                 CombatWeaponTrace::FBladePose Pose;
-                TestTrue(FString::Printf(TEXT("%s %s samples its compatible sword blade at %.3f seconds"), *ClassId.ToString(), *BodyId.ToString(), Seconds), CombatWeaponTrace::SampleBlade(Unit, SwordDefinition, Montage, Seconds, Pose));
+                TestTrue(FString::Printf(TEXT("%s %s samples its compatible sword blade at %.3f seconds (%s, %.3fs)"), *ClassId.ToString(), *BodyId.ToString(), Seconds, *Montage->GetPathName(), Montage->GetPlayLength()), CombatWeaponTrace::SampleBlade(Unit, SwordDefinition, Montage, Seconds, Pose));
             }
             UAnimMontage* Incompatible = DuplicateObject<UAnimMontage>(Montage, GetTransientPackage());
             Incompatible->SetSkeleton(NewObject<USkeleton>(Incompatible));

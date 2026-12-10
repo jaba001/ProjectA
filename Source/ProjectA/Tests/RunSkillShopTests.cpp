@@ -391,9 +391,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunSkillShopFrozenLegacyTest, "ProjectA.Run.Sh
 bool FRunSkillShopFrozenLegacyTest::RunTest(const FString& Parameters)
 {
     FSkillShopFixture Fixture;
-    if (!Fixture.Initialize(3, true) || !Fixture.ReachShop()) return false;
+    if (!TestTrue(FString::Printf(TEXT("The legacy fixture reaches its skill shop: %s"), *Fixture.Error.ToString()), Fixture.Initialize(3, true) && Fixture.ReachShop())) return false;
     TStrongObjectPtr<URunSaveGame> Legacy(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
-    if (!Legacy || Legacy->SkillShopState.Catalog.IsEmpty()) return false;
+    if (!TestTrue(TEXT("The saved skill shop has a candidate catalog"), Legacy && !Legacy->SkillShopState.Catalog.IsEmpty())) return false;
     FRunSkillShopState Frozen;
     Frozen.SchemaVersion = 1;
     Frozen.Recovery = Legacy->SkillShopState.Recovery;
@@ -713,16 +713,19 @@ bool FRunItemShopPersistenceTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("A failed item write rejects the purchase"), Fixture.Run->PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, OfferId, Fixture.Error, Initial.Revision));
     TestTrue(TEXT("Failed purchase preserves money inventory stock and disk"), FRunPartyMember::StaticStruct()->CompareScriptStruct(&Fixture.Member(3), &Buyer, 0) && !Fixture.Run->GetItemShopState().Offers[0].bSold && Fixture.Run->GetItemShopState().Revision == Initial.Revision && Fixture.ReadBytes() == BeforeBytes);
     if (!TestTrue(TEXT("A valid purchase is saved"), Fixture.Run->PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, OfferId, Fixture.Error, Initial.Revision))) return false;
-    TestTrue(TEXT("The item is owned without changing combat skills or starting equipment"), Fixture.Member(3).Gold == Buyer.Gold - 1 && Fixture.Member(3).Items.Num() == Buyer.Items.Num() + 1 && Fixture.Member(3).Items.Last().Asset == Initial.Offers[0].Item.Asset && Fixture.Member(3).Skills == Buyer.Skills && FRunEquipmentState::StaticStruct()->CompareScriptStruct(&Fixture.Member(3).Equipment, &Buyer.Equipment, 0));
+    const int32 ItemPrice = Initial.Offers[0].Item.Price;
+    const int32 RerollPrice = Initial.RerollPrice;
+    TestTrue(TEXT("The item is owned without changing combat skills or starting equipment"), Fixture.Member(3).Gold == Buyer.Gold - ItemPrice && Fixture.Member(3).Items.Num() == Buyer.Items.Num() + 1 && Fixture.Member(3).Items.Last().Asset == Initial.Offers[0].Item.Asset && Fixture.Member(3).Skills == Buyer.Skills && FRunEquipmentState::StaticStruct()->CompareScriptStruct(&Fixture.Member(3).Equipment, &Buyer.Equipment, 0));
     const int32 PurchasedRevision = Fixture.Run->GetItemShopState().Revision;
     TestFalse(TEXT("A sold slot cannot be purchased again"), Fixture.Run->PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, OfferId, Fixture.Error, PurchasedRevision));
     TestFalse(TEXT("A stale reroll cannot charge the buyer"), Fixture.Run->PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, FRunItemShopState::GetRerollOfferId(), Fixture.Error, Initial.Revision));
     const TArray<uint8> PurchasedBytes = Fixture.ReadBytes();
     FRunCheckpointStorage::FailNextWriteForTesting();
     TestFalse(TEXT("A failed reroll write is rejected"), Fixture.Run->PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, FRunItemShopState::GetRerollOfferId(), Fixture.Error, PurchasedRevision));
-    TestTrue(TEXT("Failed reroll preserves purchased stock balance and disk"), Fixture.Run->GetItemShopState().Revision == PurchasedRevision && Fixture.Run->GetItemShopState().Offers[0].bSold && Fixture.Member(3).Gold == Buyer.Gold - 1 && Fixture.ReadBytes() == PurchasedBytes);
-    if (!TestTrue(TEXT("The reroll retry succeeds"), Fixture.Run->PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, FRunItemShopState::GetRerollOfferId(), Fixture.Error, PurchasedRevision))) return false;
-    TestEqual(TEXT("One purchase and one reroll charge exactly 2G"), Fixture.Member(3).Gold, Buyer.Gold - 2);
+    TestTrue(TEXT("Failed reroll preserves purchased stock balance and disk"), Fixture.Run->GetItemShopState().Revision == PurchasedRevision && Fixture.Run->GetItemShopState().Offers[0].bSold && Fixture.Member(3).Gold == Buyer.Gold - ItemPrice && Fixture.ReadBytes() == PurchasedBytes);
+    const bool bRerolled = Fixture.Run->PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, FRunItemShopState::GetRerollOfferId(), Fixture.Error, PurchasedRevision);
+    if (!TestTrue(FString::Printf(TEXT("The reroll retry succeeds: %s"), *Fixture.Error.ToString()), bRerolled)) return false;
+    TestEqual(TEXT("One purchase and one reroll charge the item and reroll prices"), Fixture.Member(3).Gold, Buyer.Gold - ItemPrice - RerollPrice);
     TestFalse(TEXT("The previous slot identity cannot buy replacement stock"), Fixture.Run->PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, OfferId, Fixture.Error, Fixture.Run->GetItemShopState().Revision));
     TStrongObjectPtr<URunStateSubsystem> Restored(NewObject<URunStateSubsystem>(Fixture.Instance.Get()));
     Restored->EnableCheckpointSaving(Fixture.Slot);
@@ -858,14 +861,19 @@ bool FRunEquipmentGrantedSkillRightsTest::RunTest(const FString& Parameters)
         return RunEquipmentRules::Apply(Member, Command, Fixture.Error);
     };
     if (!TestTrue(TEXT("Equipping two sources merges their shared skill into one button"), Change(Dagger, Off))) return false;
+    // A dagger also grants its intrinsic Double Strike after the explicit grants.
+    // 단검은 명시적 부여 뒤에 고유 스킬 이중 타격도 부여합니다.
+    const TArray<FSoftObjectPath> DaggerIntrinsic = EquipmentCombatRules::GetIntrinsicSkills(Member.Items[Dagger].Tags);
     TArray<FSoftObjectPath> Expected = Member.InnateSkills;
     Expected.Add(SharedPath);
     Expected.Add(SwordPath);
+    Expected.Append(DaggerIntrinsic);
     TestTrue(TEXT("Innate then equipped source order is preserved without duplicate skill IDs"), Member.Skills == Expected);
     TestTrue(TEXT("Each weapon retains its original independent grant source"), Member.Items[0].GrantedSkills == TArray<FSoftObjectPath>{SharedPath, SwordPath} && Member.Items[Dagger].GrantedSkills == TArray<FSoftObjectPath>{SharedPath});
     if (!TestTrue(TEXT("The first shared-skill source can be unequipped"), Change(0, FGameplayTag()))) return false;
     Expected = Member.InnateSkills;
     Expected.Add(SharedPath);
+    Expected.Append(DaggerIntrinsic);
     TestTrue(TEXT("The remaining equipped source keeps the shared skill and removes the sword-only skill"), Member.Skills == Expected && Member.Items[0].GrantedSkills.Contains(SwordPath));
     if (!TestTrue(TEXT("The final shared-skill source can be unequipped"), Change(Dagger, FGameplayTag()))) return false;
     TestTrue(TEXT("Removing the last source retains only innate skills"), Member.Skills == Member.InnateSkills);
@@ -951,7 +959,7 @@ bool FRunEquipmentPersistenceTest::RunTest(const FString& Parameters)
     {
         ++Events;
         TStrongObjectPtr<URunSaveGame> Durable(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
-        bDurableAtNotification = Durable && Durable->Party[3].Equipment.Slots.IsEmpty() && Durable->Party[3].Equipment.Revision == Owner.Equipment.Revision + 1 && SameShopParty(Durable->Party, Fixture.Run->GetPartyMembers());
+        bDurableAtNotification = Durable && !RunEquipmentRules::IsItemEquipped(Durable->Party[3], 0) && Durable->Party[3].Equipment.Revision == Owner.Equipment.Revision + 1 && SameShopParty(Durable->Party, Fixture.Run->GetPartyMembers());
     });
     FRunCheckpointStorage::FailNextWriteForTesting();
     TestFalse(TEXT("A failed durable write rejects unequip"), Fixture.Run->ChangeEquipment(Owner.OwnerAccountId, Command, Fixture.Error));

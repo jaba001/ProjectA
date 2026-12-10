@@ -18,6 +18,7 @@ bool FCatalogSkillFriendlyPlanningTest::RunTest(const FString& Parameters)
     Skill.TargetRule = ESkillTargetRule::AllyUnit;
     Skill.bUseEffectCollision = true;
     Skill.TargetLoss = ECombatRoundTargetLoss::Cancel;
+    Skill.MPCost = 1;
     State.Skills.Add(Skill);
     for (int32 Index = 0; Index < 3; ++Index)
     {

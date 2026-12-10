@@ -677,7 +677,10 @@ bool FTargetRunWeaponTransactionsTest::RunTest(const FString& Parameters)
         for (const FRunItemDefinition& Item : Member.Items)
         {
             TestTrue(TEXT("All starting copies have independent persistent identities and tag-compatible fixed results"), Item.GenerationVersion == 1 && !StartingIds.Contains(Item.ItemInstanceId) && RunWeaponSkillRules::ValidateGeneratedCopy(Item, Rules, Fixture.Error));
-            TestEqual(TEXT("Only a matching starting weapon receives the delegated skill count"), Item.GrantedSkills.Num(), Rules.WeaponQuery.Matches(Item.Tags) ? 1 : 0);
+            // Designed catalog items keep their authored skills; only legacy items draw the delegated count.
+            // 기획 카탈로그 아이템은 작성된 스킬을 유지하며 기존 아이템만 위임된 개수를 추첨합니다.
+            if (!Item.ItemId.IsNone()) TestTrue(TEXT("A designed starting item keeps exactly its authored skills"), Item.GrantedSkills == Item.FixedSkills);
+            else TestEqual(TEXT("Only a matching legacy starting weapon receives the delegated skill count"), Item.GrantedSkills.Num(), Rules.WeaponQuery.Matches(Item.Tags) ? 1 : 0);
             StartingIds.Add(Item.ItemInstanceId);
             for (const FSoftObjectPath& Skill : Item.GrantedSkills) TestTrue(TEXT("An equipped starting weapon exposes its fixed skill"), Member.Skills.Contains(Skill));
             if (Item.Tags.HasTag(EquipmentCombatRules::CommonBowTag))

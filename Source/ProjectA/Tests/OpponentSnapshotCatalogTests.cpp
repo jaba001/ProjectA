@@ -160,7 +160,9 @@ bool FOpponentSnapshotSkillResolutionTest::RunTest(const FString& Parameters)
     Member.SkillIds = { Fixture.BasicAttack->SkillId, Fixture.BasicAttack->SkillId };
     TestFalse(TEXT("Duplicate skill asset resolution cannot collapse two slots into one"), Fixture.Catalog->ResolveSkills(Member, Resolved, Error));
     TestTrue(TEXT("Duplicate skill asset rejection preserves the caller's previous loadout"), Resolved == Previous);
-    Fixture.AreaAttack->MPCost = 0;
+    // MP 0 is a valid free skill; only costs above 100 are invalid content.
+    // MP 0은 유효한 무료 스킬이며 100을 넘는 비용만 잘못된 콘텐츠입니다.
+    Fixture.AreaAttack->MPCost = 101;
     Member.SkillIds = { Fixture.BasicAttack->SkillId, Fixture.AreaAttack->SkillId };
     TestFalse(TEXT("Invalid trusted skill content still cannot execute"), Fixture.Catalog->ResolveSkills(Member, Resolved, Error));
     TestTrue(TEXT("Invalid trusted content preserves the caller's previous loadout"), Resolved == Previous);

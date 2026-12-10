@@ -159,6 +159,7 @@ foreach ($environmentSpec in $environmentSpecs.levels)
 | 31 | `ConfigureUnifiedGameplay.py` | Core/Gameplay에 환경 12·던전 2의 장식 합성 | `-UnifiedGameplayVerifyOnly`. 결과 `Saved/Automation/UnifiedGameplay_20261008/` |
 | 32 | `ConfigureBowAnimation.py` | 활 몽타주 작성, 정밀 화살·화염 화살비의 `CastMontage` 갱신 | 결과 `Saved/Automation/BowAnimation_20261009/` |
 | 33 | `ConfigureCombatAnimations.py` | 읽기 전용 검사 | `-CombatAnimationsAuthor`(작성). 결과 `Saved/Automation/CombatAnimations_20261009/` |
+| 34 | `RestoreSwordTraceMesh.py` | 유닛 BP 7종의 판정 전용 `Sword` 컴포넌트에 `SM_Sword`(BladeBase/BladeTip 소켓) 복구 | 결과 `Saved/RestoreSwordTraceMesh.json` |
 
 - 29번은 18맵 이동 전용의 제한된 도구다. 완료된 작업에 Audit/Apply를 다시 실행하거나 옛 Baseline을 재생성하지 않는다. 공통 경로는 `ProjectLevelPaths.py`, 명세는 `LevelFolderLayout.json`. [구성](../../../Docs/PROJECT_PLAN.md#4-10-레벨-폴더와-이전-경로-호환)
 - 30번: `Item.Consumable.Healing`·Instant Heal·HP 25·MP 0. 기존 목적지는 소유 메타데이터와 프로필이 일치해야 하며 다른 값은 덮어쓰지 않는다.

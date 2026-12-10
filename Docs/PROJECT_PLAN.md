@@ -512,6 +512,7 @@ Fab 6팩을 원본 루트에 설치했다(Git 제외, 다른 PC에도 설치 필
 - 몽타주는 스킬 명세의 `cast_montage`로 분류하며 런타임의 직업·이름 분기를 쓰지 않는다. 활 선딜을 바꿀 때는 [활 작성 명세](../Source/ProjectAEditor/Scripts/BowAnimationSpecs.json)의 준비 시간도 함께 본다.
 - 검만 `bUseWeaponTrace=true`다. 서버가 `GetAnimationPose`로 0.23~0.43초를 0.005초 간격·반경 4cm로 검사하고 최초 적 한 명에게 1회 피해를 준다.
   - `SM_Sword`: `BladeBase=(0,0,-22)`, `BladeTip=(0,0.191992,-118.28656)`, Roll 180도.
+  - 유닛 BP의 `Sword` 컴포넌트는 판정 전용이며 장비 외형이 있으면 숨긴다. 메시가 비면 검 스킬이 "칼날 소켓 설정 누락"으로 실패하므로 [RestoreSwordTraceMesh.py](../Source/ProjectAEditor/Scripts/RestoreSwordTraceMesh.py)로 복구한다.
   - 부착: 전사 `(-11.095651,5.605028,-10)`, 적 `(-8.5,5,-10)` (cm).
 - 복귀형 행동은 잠금 시 시작 방향을 저장하고 원위치에서 복원한다. 다른 유닛의 복귀·예약 칸으로 이동하거나 자리를 교환할 수 없다.
 - 투사체 시각 시작점: 유닛 Blueprint `UnitBase|Presentation`의 `ProjectileVisualSocket`(기본 `hand_r`)·`ProjectileVisualSocketOffset`. 소켓이 없으면 `ProjectileVisualFallbackOffset`(40·0·45cm). 서버 스폰·충돌은 그대로다.

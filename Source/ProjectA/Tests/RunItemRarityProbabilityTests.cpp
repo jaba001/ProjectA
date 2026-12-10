@@ -403,6 +403,10 @@ bool FRunItemLegacyEquipmentStockTest::RunTest(const FString& Parameters)
         Legacy.ActiveStockPolicyVersion = 1;
         Legacy.Catalog = Catalog.FilterByPredicate([Category](const FRunItemDefinition& Item) { return Item.Tags.HasTag(Category); });
         if (!TestEqual(TEXT("The retained exact-asset equipment category has its authored supported count"), Legacy.Catalog.Num(), SupportedCounts[CategoryIndex])) return false;
+        // Keep the historical shape: three supported copies plus unsupported legacy products fill five offers.
+        // 기존 형태를 유지해 지원 아이템 3개와 미지원 기존 상품으로 상품 5개를 채웁니다.
+        Legacy.Catalog.SetNum(FMath::Min(Legacy.Catalog.Num(), 3));
+        const int32 RetainedSupported = Legacy.Catalog.Num();
         while (Legacy.Catalog.Num() < 5) Legacy.Catalog.Add(MakeProbabilityItem(100 + CategoryIndex * 10 + Legacy.Catalog.Num(), 0, TAG_ProbabilityEligible, Categories[CategoryIndex]));
         for (int32 Index = 0; Index < Legacy.Catalog.Num(); ++Index)
         {
@@ -411,7 +415,8 @@ bool FRunItemLegacyEquipmentStockTest::RunTest(const FString& Parameters)
             Offer.Item = Legacy.Catalog[Index];
             Offer.bSold = Index == 0;
         }
-        if (!TestTrue(TEXT("Historical specialty stock validates all five frozen supported and unsupported offers"), RunItemShopCatalog::Validate(Legacy, Error))) return false;
+        const bool bLegacyValid = RunItemShopCatalog::Validate(Legacy, Error);
+        if (!TestTrue(TEXT("Historical specialty stock validates all five frozen supported and unsupported offers"), bLegacyValid)) return false;
         TStrongObjectPtr<URunSaveGame> Save(NewObject<URunSaveGame>());
         Save->ItemShopState = Legacy;
         TArray<uint8> Bytes;
@@ -419,7 +424,7 @@ bool FRunItemLegacyEquipmentStockTest::RunTest(const FString& Parameters)
         TStrongObjectPtr<URunSaveGame> Restored(Cast<URunSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes)));
         if (!TestTrue(TEXT("Deserialization preserves legacy equipment policy, sold state and all five offers"), Restored.IsValid() && Restored->ItemShopState.EquipmentSelectionVersion == 0 && Restored->ItemShopState.Offers.Num() == 5 && Restored->ItemShopState.Offers[0].bSold && RunItemShopCatalog::Validate(Restored->ItemShopState, Error))) return false;
         FRunItemShopState& Updated = Restored->ItemShopState;
-        if (!TestTrue(TEXT("An explicit reroll replaces legacy stock with only the supported category items"), RunItemShopCatalog::CanReroll(Updated) && RunItemShopCatalog::Reroll(Updated, Error) && Updated.EquipmentSelectionVersion == 1 && Updated.Revision == 2 && Updated.Offers.Num() == SupportedCounts[CategoryIndex])) return false;
+        if (!TestTrue(TEXT("An explicit reroll replaces legacy stock with only the supported category items"), RunItemShopCatalog::CanReroll(Updated) && RunItemShopCatalog::Reroll(Updated, Error) && Updated.EquipmentSelectionVersion == 1 && Updated.Revision == 2 && Updated.Offers.Num() == RetainedSupported)) return false;
         TestTrue(TEXT("Reroll retains the historical catalog and active filter for existing owned copies"), Updated.Catalog.Num() == 5 && Updated.ActiveItemQuery == Legacy.ActiveItemQuery && RunItemShopCatalog::Validate(Updated, Error));
         for (const FRunItemShopOffer& Offer : Updated.Offers) TestTrue(TEXT("Every replacement offer is unsold and resolves an equipment profile"), !Offer.bSold && URunEquipmentCatalog::Get().ResolveProfile(Offer.Item));
     }

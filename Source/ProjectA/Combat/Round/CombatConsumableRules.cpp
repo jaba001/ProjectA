@@ -12,7 +12,11 @@ namespace
         {
             FCombatRoundSkill Resolved;
             FText Error;
-            return Skill.EffectTags.HasTagExact(Stack.ItemTag) && RunRecoveryRules::ResolveStack(Stack, Resolved, Error) && FCombatRoundSkill::StaticStruct()->CompareScriptStruct(&Resolved, &Skill, 0);
+            if (!Skill.EffectTags.HasTagExact(Stack.ItemTag) || !RunRecoveryRules::ResolveStack(Stack, Resolved, Error)) return false;
+            // The coordinator stamps the auto-battle cooldown on combat copies; it is not part of the item identity.
+            // 조정자가 전투용 사본에 자동 전투 쿨타임을 기록하므로 아이템 동일성 비교에서 제외합니다.
+            Resolved.CooldownSeconds = Skill.CooldownSeconds;
+            return FCombatRoundSkill::StaticStruct()->CompareScriptStruct(&Resolved, &Skill, 0);
         });
     }
 }
