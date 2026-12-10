@@ -6,7 +6,9 @@
 #include "DataAsset/RunWeaponSkillRulesDataAsset.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Game/Run/RunContentMigration.h"
+#include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunEquipmentCatalog.h"
+#include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunItemRarityProbabilities.h"
 #include "Game/Run/RunPveDifficulty.h"
@@ -39,7 +41,9 @@ namespace
 
     FText ProfileName(FName Id)
     {
-        const TMap<FName, FText> Names = {{TEXT("Dagger"), NSLOCTEXT("Encyclopedia", "Dagger", "단검")}, {TEXT("Shield"), NSLOCTEXT("Encyclopedia", "Shield", "방패")}, {TEXT("Bow"), NSLOCTEXT("Encyclopedia", "Bow", "활")}, {TEXT("OneHandedSword"), NSLOCTEXT("Encyclopedia", "OneHandedSword", "한손검")}, {TEXT("TwoHandedSword"), NSLOCTEXT("Encyclopedia", "TwoHandedSword", "양손검")}, {TEXT("StartingStaff"), NSLOCTEXT("Encyclopedia", "Staff", "지팡이")}};
+        const TMap<FName, FText> Names = {{TEXT("Dagger"), NSLOCTEXT("Encyclopedia", "Dagger", "단검")}, {TEXT("Shield"), NSLOCTEXT("Encyclopedia", "Shield", "방패")}, {TEXT("Bow"), NSLOCTEXT("Encyclopedia", "Bow", "활")}, {TEXT("CommonBow"), NSLOCTEXT("Encyclopedia", "Bow", "활")}, {TEXT("Quiver"), NSLOCTEXT("Encyclopedia", "QuiverProfile", "화살통")},
+            {TEXT("OneHandedSword"), NSLOCTEXT("Encyclopedia", "OneHandedSword", "한손검")}, {TEXT("TwoHandedSword"), NSLOCTEXT("Encyclopedia", "TwoHandedSword", "양손검")}, {TEXT("DesignTwoHandedSword"), NSLOCTEXT("Encyclopedia", "TwoHandedSword", "양손검")}, {TEXT("StartingStaff"), NSLOCTEXT("Encyclopedia", "Staff", "지팡이")}, {TEXT("DesignStaff"), NSLOCTEXT("Encyclopedia", "DesignStaff", "스태프(양손)")},
+            {TEXT("DesignTowerShield"), NSLOCTEXT("Encyclopedia", "TowerShield", "대형 방패(양손)")}, {TEXT("BodyArmor"), NSLOCTEXT("Encyclopedia", "BodyArmorType", "갑옷")}, {TEXT("HandArmor"), NSLOCTEXT("Encyclopedia", "HandArmorType", "장갑")}, {TEXT("HeadArmor"), NSLOCTEXT("Encyclopedia", "HeadArmorType", "투구")}, {TEXT("FootArmor"), NSLOCTEXT("Encyclopedia", "FootArmorType", "신발")}, {TEXT("Accessory"), NSLOCTEXT("Encyclopedia", "AccessoryType", "액세서리")}};
         const FText* Name = Names.Find(Id);
         return Name ? *Name : FText::FromName(Id);
     }
@@ -234,6 +238,17 @@ void EncyclopediaCatalog::GetSubcategories(EEncyclopediaCategory Category, const
             {TEXT("Item.Weapon.Other"), NSLOCTEXT("Encyclopedia", "OtherWeaponType", "기타 무기")}
         };
         for (const TPair<FName, FText>& Type : WeaponTypes) AddGroup(Type.Value, {FGameplayTag::RequestGameplayTag(Type.Key, false)});
+        const TArray<TPair<FName, FText>> WornTypes =
+        {
+            {TEXT("Item.Armor.Body"), NSLOCTEXT("Encyclopedia", "BodyArmorType", "갑옷")},
+            {TEXT("Item.Armor.Head"), NSLOCTEXT("Encyclopedia", "HeadArmorType", "투구")},
+            {TEXT("Item.Armor.Hands"), NSLOCTEXT("Encyclopedia", "HandArmorType", "장갑")},
+            {TEXT("Item.Armor.Feet"), NSLOCTEXT("Encyclopedia", "FootArmorType", "신발")},
+            {TEXT("Item.Accessory.Ring"), NSLOCTEXT("Encyclopedia", "RingType", "반지")},
+            {TEXT("Item.Accessory.Necklace"), NSLOCTEXT("Encyclopedia", "NecklaceType", "목걸이")},
+            {TEXT("Item.Accessory.Cloak"), NSLOCTEXT("Encyclopedia", "CloakType", "망토")}
+        };
+        for (const TPair<FName, FText>& Type : WornTypes) AddGroup(Type.Value, {FGameplayTag::RequestGameplayTag(Type.Key, false)});
     }
     else
     {
@@ -263,7 +278,7 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
         AddError(OutEntries, EEncyclopediaCategory::Skills, ErrorText);
         AddError(OutEntries, EEncyclopediaCategory::Equipment, ErrorText);
     }
-    Add(OutEntries, EEncyclopediaCategory::Equipment, NSLOCTEXT("Encyclopedia", "EquipmentGuide", "장비 종류와 장착"), NSLOCTEXT("Encyclopedia", "EquipmentGuideBody", "현재 판매 카탈로그의 장비와 장착 위치를 안내합니다. 양손 장비는 주 무기와 보조 무기 슬롯을 함께 사용합니다. 방패는 보조 무기에 장착합니다. 장착으로 부여되는 스킬은 해당 장비를 사용하는 동안 사용할 수 있습니다.\n\n장비 상세에는 현재 가격·등급·장착 위치와 실제 등급·태그 조건을 통과한 부여 가능 스킬을 표시합니다. 실제 생성된 장비의 스킬과 수치는 구매·장착 화면에서 확인하세요.\n\n투구·장갑·신발·갑옷·목걸이·반지 슬롯은 준비되어 있으나 판매·장착 지원은 현재 카탈로그와 프로필에 등록된 콘텐츠에 한합니다."));
+    Add(OutEntries, EEncyclopediaCategory::Equipment, NSLOCTEXT("Encyclopedia", "EquipmentGuide", "장비 종류와 장착"), NSLOCTEXT("Encyclopedia", "EquipmentGuideBody", "아이템 기획 카탈로그의 무기·방어구·액세서리를 안내합니다. 양손 장비는 주 무기와 보조 무기 슬롯을 함께 사용하며 방패는 보조 무기에 장착합니다. 장착 스킬은 해당 장비를 장착한 동안 사용할 수 있습니다.\n\n현재 전투에 적용되는 값: 물리·마법 피해, 물리 피해 감소(합계 최대 90%), 최대 HP·힘·민첩·지능·최대 MP 보너스, 장착 스킬, 화살통 탄약.\n\n각 장비의 '효과'에 적힌 고유 효과(흡혈·반사·조건부 보너스 등)는 기획 문구이며 전투 반영은 순차적으로 적용할 예정입니다."));
     TArray<FRunItemDefinition> Items;
     if (RunItemShopCatalog::Load(Items, ErrorText))
     {
@@ -283,6 +298,32 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
         }
         for (const FRunItemDefinition& Item : Items)
         {
+            // Design items show their authored numbers, skills, effect and drawback in reading order.
+            // 기획 아이템은 작성된 수치·스킬·효과·단점을 읽는 순서대로 보여 줍니다.
+            if (const FRunItemDesignEntry* Design = RunItemCatalog::FindEntry(Item.ItemId))
+            {
+                TArray<FText> Sections;
+                Sections.Add(FText::Format(NSLOCTEXT("Encyclopedia", "DesignHeader", "{0} · {1} · {2} {3}\n가격 {4} G · 획득 {5}"), FText::FromString(Design->Rarity), FText::FromString(Design->EquipmentType), FText::FromString(Design->Slot), FText::FromString(Design->Hands), FText::AsNumber(Design->Price), FText::FromString(Design->Acquisition)));
+                Sections.Add(RunItemPresentation::DesignStats(Item));
+                TArray<FText> SkillNames;
+                for (const FSoftObjectPath& Path : EquipmentCombatRules::GetIntrinsicSkills(Item.Tags))
+                {
+                    if (!Item.FixedSkills.Contains(Path)) SkillNames.Add(FText::Format(NSLOCTEXT("Encyclopedia", "IntrinsicSkill", "• [기본] {0}"), RunItemPresentation::SkillName(Cast<USkillDefinitionDataAsset>(Path.TryLoad()))));
+                }
+                for (const FSoftObjectPath& Path : Item.FixedSkills) SkillNames.Add(FText::Format(NSLOCTEXT("Encyclopedia", "FixedSkill", "• {0}"), RunItemPresentation::SkillName(Cast<USkillDefinitionDataAsset>(Path.TryLoad()))));
+                const FText DesignedSkills = Design->Skills.IsEmpty() || Design->Skills == TEXT("-") ? FText::GetEmpty() : FText::Format(NSLOCTEXT("Encyclopedia", "DesignedSkills", "\n기획 스킬: {0}"), FText::FromString(Design->Skills));
+                Sections.Add(FText::Format(NSLOCTEXT("Encyclopedia", "DesignSkills", "■ 장착 스킬\n{0}{1}"), SkillNames.IsEmpty() ? NSLOCTEXT("Encyclopedia", "NoDesignSkills", "• 없음") : FText::Join(FText::AsCultureInvariant(TEXT("\n")), SkillNames), DesignedSkills));
+                if (!Design->Effect.IsEmpty()) Sections.Add(FText::Format(NSLOCTEXT("Encyclopedia", "DesignEffect", "■ 효과\n{0}"), FText::FromString(Design->Effect)));
+                if (!Design->Drawback.IsEmpty() && Design->Drawback != TEXT("-")) Sections.Add(FText::Format(NSLOCTEXT("Encyclopedia", "DesignDrawback", "■ 단점\n{0}"), FText::FromString(Design->Drawback)));
+                TArray<FText> Traits;
+                if (!Design->Element.IsEmpty() && Design->Element != TEXT("-")) Traits.Add(FText::Format(NSLOCTEXT("Encyclopedia", "DesignElement", "속성 {0}"), FText::FromString(Design->Element)));
+                if (!Design->Status.IsEmpty() && Design->Status != TEXT("-")) Traits.Add(FText::Format(NSLOCTEXT("Encyclopedia", "DesignStatus", "상태이상 {0}"), FText::FromString(Design->Status)));
+                if (!Design->BuildAxis.IsEmpty() && Design->BuildAxis != TEXT("-")) Traits.Add(FText::Format(NSLOCTEXT("Encyclopedia", "DesignBuild", "빌드 {0}"), FText::FromString(Design->BuildAxis)));
+                if (!Traits.IsEmpty()) Sections.Add(FText::Join(FText::AsCultureInvariant(TEXT(" · ")), Traits));
+                Sections.Add(RunItemPresentation::EquipmentDescription(Item));
+                Add(OutEntries, EEncyclopediaCategory::Equipment, Item.DisplayName, Join(Sections)).Tags = Item.Tags;
+                continue;
+            }
             const FRunWeaponRarityRule* Rarity = Rules.Rarities.FindByPredicate([&Item](const FRunWeaponRarityRule& Entry) { return Entry.RarityTag == Item.CatalogRarityTag; });
             const FText Grade = Rarity ? ProjectALocalization::Content(TEXT("ItemRarity.") + Rarity->RarityTag.ToString() + TEXT(".Name"), Rarity->DisplayName) : NSLOCTEXT("Encyclopedia", "RandomRarity", "생성 시 선택");
             TArray<FText> Skills;

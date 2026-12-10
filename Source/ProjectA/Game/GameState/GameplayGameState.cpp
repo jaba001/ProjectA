@@ -66,7 +66,7 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
                 FRunShopBuyerView& Resource = View.ResourceViews.AddDefaulted_GetRef();
                 Resource.CharacterId = Member.CharacterId;
                 Resource.MaxHP = ResourceProfession.MaxHP;
-                Resource.MaxMP = RunRecoveryRules::GetMaxMP(ResourceProfession.Intelligence);
+                Resource.MaxMP = static_cast<float>(ResourceProfession.MaxMP);
             }
             if (!Member.bCreated || (bRevival ? Member.CurrentHP != 0.f : Member.CurrentHP <= 0.f) || !Member.CharacterId.IsValid() || Member.OwnerAccountId.IsEmpty()) continue;
             if (!(bOrdinarySinglePlayer ? Member.bPlayerControlled : !Run->IsManagedRun() || Run->GetParticipation().HumanParticipants.Contains(Member.OwnerAccountId))) continue;
@@ -78,7 +78,7 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
                 FRunShopBuyerView& BuyerView = View.ShopBuyerViews.AddDefaulted_GetRef();
                 BuyerView.CharacterId = Member.CharacterId;
                 BuyerView.MaxHP = Profession.MaxHP;
-                BuyerView.MaxMP = RunRecoveryRules::GetMaxMP(Profession.Intelligence);
+                BuyerView.MaxMP = static_cast<float>(Profession.MaxMP);
             }
         }
         for (const FRunNodeDefinition& Node : View.Nodes)

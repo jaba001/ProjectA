@@ -24,7 +24,7 @@ bool URunStateSubsystem::ConfigureRecoveryRun(URunSaveGame* Save, FText& OutErro
         if (!Member.bCreated) continue;
         FProfessionDefinition Profession;
         if (!Catalog->ResolveProfession(Member.ClassId, Profession, OutError)) return false;
-        Member.CurrentMP = RunRecoveryRules::GetMaxMP(Profession.Intelligence);
+        Member.CurrentMP = static_cast<float>(Profession.MaxMP);
     }
     return true;
 }
@@ -33,7 +33,7 @@ bool URunStateSubsystem::ResolveMemberMaxMP(const FRunPartyMember& Member, float
 {
     FProfessionDefinition Profession;
     if (!ResolveMemberProfession(Member, Profession, OutError)) return false;
-    OutMaxMP = RunRecoveryRules::GetMaxMP(Profession.Intelligence);
+    OutMaxMP = static_cast<float>(Profession.MaxMP);
     return true;
 }
 
@@ -174,7 +174,7 @@ bool URunStateSubsystem::UsePotion(const FRunAccountId& AccountId, FGuid Charact
     FProfessionDefinition Profession;
     if (!Owned || Owned->Quantity <= 0 || !ResolveMemberProfession(*Member, Profession, OutError)) return false;
     const bool bMana = Potion->ItemTag == RunRecoveryRules::GetManaPotionTag();
-    const float MaxMP = RunRecoveryRules::GetMaxMP(Profession.Intelligence);
+    const float MaxMP = static_cast<float>(Profession.MaxMP);
     OutError = bMana ? NSLOCTEXT("RunStateRecoveryText", "FullMP", "MP가 가득 차 있습니다.") : NSLOCTEXT("RunStateRecoveryText", "FullHP", "HP가 가득 차 있습니다.");
     if (Member->CurrentHP <= 0.f)
     {

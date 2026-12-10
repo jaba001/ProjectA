@@ -1,4 +1,4 @@
-#include "Game/Run/RunWeaponSkillRules.h"
+﻿#include "Game/Run/RunWeaponSkillRules.h"
 
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Game/Run/RunContentMigration.h"
@@ -54,7 +54,7 @@ namespace
 
     bool CanUseRarity(const FRunItemDefinition& Item, const FRunWeaponSkillRulesState& State, const FRunWeaponRarityRule& Rarity, bool bWeapon)
     {
-        return Rarity.RarityTag.IsValid() && (!Item.CatalogRarityTag.IsValid() || Item.CatalogRarityTag == Rarity.RarityTag) && FMath::IsFinite(Rarity.BaseWeight) && Rarity.BaseWeight > 0.0f && (!bWeapon || CountEligibleSkills(Item, State, Rarity) >= State.SkillCount);
+        return Rarity.RarityTag.IsValid() && (!Item.CatalogRarityTag.IsValid() || Item.CatalogRarityTag == Rarity.RarityTag) && FMath::IsFinite(Rarity.BaseWeight) && Rarity.BaseWeight > 0.0f && (!bWeapon || !Item.ItemId.IsNone() || CountEligibleSkills(Item, State, Rarity) >= State.SkillCount);
     }
 }
 
@@ -143,6 +143,14 @@ bool RunWeaponSkillRules::ValidateGeneratedCopy(const FRunItemDefinition& Item, 
     if (Item.CatalogRarityTag.IsValid() && Item.CatalogRarityTag != Item.RarityTag) return false;
     const FRunWeaponRarityRule* Rarity = State.Rarities.FindByPredicate([&Item](const FRunWeaponRarityRule& Rule) { return Rule.RarityTag == Item.RarityTag; });
     if (!Rarity || !Rarity->RarityTag.IsValid() || !FMath::IsFinite(Rarity->BaseWeight) || Rarity->BaseWeight <= 0.0f) return false;
+    // Design items carry their authored skills unchanged and never use the balance table.
+    // 기획 아이템은 작성된 스킬을 그대로 가지며 밸런스 표를 사용하지 않습니다.
+    if (!Item.ItemId.IsNone())
+    {
+        if (Item.GrantedSkills != Item.FixedSkills || Item.SkillBalanceVersion != 0 || !Item.GrantedSkillBalances.IsEmpty()) return false;
+        OutError = FText::GetEmpty();
+        return true;
+    }
     const bool bWeapon = State.WeaponQuery.Matches(Item.Tags);
     if (Item.GrantedSkills.Num() != (bWeapon ? State.SkillCount : 0)) return false;
     if (Item.SkillBalanceVersion != State.BalanceVersion || Item.GrantedSkillBalances.Num() != (State.BalanceVersion == 1 ? Item.GrantedSkills.Num() : 0)) return false;
@@ -200,7 +208,12 @@ bool RunWeaponSkillRules::Generate(const FRunItemDefinition& BaseItem, const FRu
     Copy.ItemInstanceId = FGuid::NewGuid();
     Copy.RarityTag = Rarity.RarityTag;
     Copy.SkillBalanceVersion = State.BalanceVersion;
-    if (bWeapon && State.BalanceVersion == 1)
+    if (!BaseItem.ItemId.IsNone())
+    {
+        Copy.GrantedSkills = BaseItem.FixedSkills;
+        Copy.SkillBalanceVersion = 0;
+    }
+    else if (bWeapon && State.BalanceVersion == 1)
     {
         TSet<int32> Selected;
         for (int32 Slot = 0; Slot < State.SkillCount; ++Slot)

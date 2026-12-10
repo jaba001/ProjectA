@@ -10,6 +10,7 @@ class UEditableTextBox;
 class UTextBlock;
 class UScrollBox;
 class UHorizontalBox;
+class UWrapBox;
 class UPartyDefinitionDataAsset;
 struct FStreamableHandle;
 
@@ -79,7 +80,7 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<UScrollBox> SubcategoryScroll;
     UPROPERTY(Transient)
-    TObjectPtr<UHorizontalBox> SubcategoryBar;
+    TObjectPtr<UWrapBox> SubcategoryBar;
     UPROPERTY(Transient)
     TArray<TObjectPtr<UEncyclopediaChoiceButton>> SubcategoryButtons;
     UPROPERTY(Transient)

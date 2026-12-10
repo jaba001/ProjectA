@@ -1,0 +1,231 @@
+#include "Game/Run/RunItemCatalog.h"
+
+#include "Combat/Round/CombatRoundTypes.h"
+#include "Game/Run/EquipmentCombatRules.h"
+#include "Game/Run/RunItemShopCatalog.h"
+#include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "NativeGameplayTags.h"
+#include "Serialization/Csv/CsvParser.h"
+
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemEquipment, "Item.Equipment");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemTwoHanded, "Item.Equip.TwoHanded");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemArmor, "Item.Armor");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemArmorHead, "Item.Armor.Head");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemArmorFeet, "Item.Armor.Feet");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemAccessoryRing, "Item.Accessory.Ring");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemAccessoryNecklace, "Item.Accessory.Necklace");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemAccessoryCloakDesign, "Item.Accessory.Cloak");
+
+namespace
+{
+    const TCHAR* ItemDesignHeaders[] =
+    {
+        TEXT("아이템 ID"), TEXT("게임 내 이름"), TEXT("분류"), TEXT("장비 종류"), TEXT("슬롯"), TEXT("손"), TEXT("등급"), TEXT("속성"), TEXT("상태이상"), TEXT("스킬 단계"), TEXT("스킬"),
+        TEXT("물리 피해"), TEXT("마법 피해"), TEXT("물리 피해 감소"), TEXT("효과"), TEXT("단점"), TEXT("빌드 축"), TEXT("가격(G)"), TEXT("획득 경로"), TEXT("외형 에셋"), TEXT("연동 에셋"), TEXT("상태"), TEXT("비고"),
+        TEXT("최대 HP"), TEXT("최대 HP(%)"), TEXT("힘"), TEXT("민첩"), TEXT("지능"), TEXT("최대 MP")
+    };
+    namespace ItemDesignColumn
+    {
+        enum Type { Id, Name, Category, EquipmentType, Slot, Hands, Rarity, Element, Status, SkillStage, Skills, Physical, Magic, Reduction, Effect, Drawback, BuildAxis, Price, Acquisition, Visual, Linked, State, Note, StatHP, StatHPPercent, StatStrength, StatAgility, StatIntelligence, StatMP };
+    }
+
+    // Translate the design equipment type into the tags the equipment profiles and shops query.
+    // 기획 장비 종류를 장비 프로필과 상점이 조회하는 태그로 변환합니다.
+    FGameplayTag FindTypeTag(const FString& Type)
+    {
+        if (Type == TEXT("검")) return FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Sword"));
+        if (Type == TEXT("단검")) return FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Dagger"));
+        if (Type == TEXT("스태프")) return FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.StaffWand"));
+        if (Type == TEXT("방패")) return FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Shield"));
+        // Every design bow uses the ammo-based common bow rules and its intrinsic shot.
+        // 모든 기획 활은 탄약 기반 일반 활 규칙과 기본 사격을 사용합니다.
+        if (Type == TEXT("활")) return EquipmentCombatRules::CommonBowTag;
+        if (Type == TEXT("화살통")) return EquipmentCombatRules::QuiverTag;
+        if (Type == TEXT("갑옷")) return FGameplayTag::RequestGameplayTag(TEXT("Item.Armor.Body"));
+        if (Type == TEXT("장갑")) return FGameplayTag::RequestGameplayTag(TEXT("Item.Armor.Hands"));
+        if (Type == TEXT("투구")) return TAG_ItemArmorHead;
+        if (Type == TEXT("신발")) return TAG_ItemArmorFeet;
+        if (Type == TEXT("반지")) return TAG_ItemAccessoryRing;
+        if (Type == TEXT("목걸이")) return TAG_ItemAccessoryNecklace;
+        if (Type == TEXT("망토")) return TAG_ItemAccessoryCloakDesign;
+        return FGameplayTag();
+    }
+
+    bool ParseNumber(const FString& Text, float& OutValue)
+    {
+        FString Value = Text.TrimStartAndEnd().Replace(TEXT("%"), TEXT("")).Replace(TEXT("−"), TEXT("-"));
+        if (Value.IsEmpty())
+        {
+            OutValue = 0.f;
+            return true;
+        }
+        return Value.IsNumeric() && LexTryParseString(OutValue, *Value) && FMath::IsFinite(OutValue) && FMath::Abs(OutValue) <= 100000.f;
+    }
+
+    FSoftObjectPath ToObjectPath(const FString& PackagePath)
+    {
+        const FString Package = PackagePath.TrimStartAndEnd();
+        const FString AssetName = FPackageName::GetShortName(Package);
+        return FSoftObjectPath(FString::Printf(TEXT("%s.%s"), *Package, *AssetName));
+    }
+
+    bool IsValidPath(const FSoftObjectPath& Path)
+    {
+        const FString Text = Path.ToString();
+        return Path.IsValid() && Text.StartsWith(TEXT("/Game/")) && FPackageName::IsValidObjectPath(Text);
+    }
+
+    int32 ParseAmmo(const FString& Effect)
+    {
+        if (Effect.Contains(TEXT("탄약 제한 없음"))) return CombatRoundRules::MaximumAmmo;
+        const int32 Start = Effect.Find(TEXT("탄약 "));
+        if (Start == INDEX_NONE) return 0;
+        int32 Value = 0;
+        for (int32 Index = Start + 3; Index < Effect.Len() && FChar::IsDigit(Effect[Index]); ++Index) Value = Value * 10 + (Effect[Index] - TEXT('0'));
+        return FMath::Clamp(Value, 0, CombatRoundRules::MaximumAmmo);
+    }
+}
+
+FGameplayTag RunItemCatalog::GetEquipmentTag() { return TAG_ItemEquipment; }
+FGameplayTag RunItemCatalog::GetTwoHandedTag() { return TAG_ItemTwoHanded; }
+FGameplayTag RunItemCatalog::GetHeadTag() { return TAG_ItemArmorHead; }
+FGameplayTag RunItemCatalog::GetFeetTag() { return TAG_ItemArmorFeet; }
+
+bool RunItemCatalog::Load(TArray<FRunItemDefinition>& OutItems, TArray<FRunItemDesignEntry>* OutEntries, FText& OutError)
+{
+    FString CsvText;
+    if (!FFileHelper::LoadFileToString(CsvText, *FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/ITEM_DESIGN_DRAFT.csv"))))
+    {
+        OutError = NSLOCTEXT("RunItemCatalog", "Missing", "아이템 기획 CSV(ITEM_DESIGN_DRAFT)를 읽을 수 없습니다.");
+        return false;
+    }
+    return LoadFromString(MoveTemp(CsvText), OutItems, OutEntries, OutError);
+}
+
+bool RunItemCatalog::LoadFromString(FString CsvText, TArray<FRunItemDefinition>& OutItems, TArray<FRunItemDesignEntry>* OutEntries, FText& OutError)
+{
+    const FCsvParser Parser(MoveTemp(CsvText));
+    const FCsvParser::FRows& Rows = Parser.GetRows();
+    bool bValidHeader = Rows.Num() > 1 && Rows[0].Num() == UE_ARRAY_COUNT(ItemDesignHeaders);
+    for (int32 Index = 0; bValidHeader && Index < UE_ARRAY_COUNT(ItemDesignHeaders); ++Index) bValidHeader = FCString::Strcmp(Rows[0][Index], ItemDesignHeaders[Index]) == 0;
+    if (!bValidHeader)
+    {
+        OutError = NSLOCTEXT("RunItemCatalog", "Header", "아이템 기획 CSV의 열 구성이 올바르지 않습니다.");
+        return false;
+    }
+    TArray<FRunItemDefinition> Items;
+    TArray<FRunItemDesignEntry> Entries;
+    TSet<FName> Ids;
+    TSet<FSoftObjectPath> Assets;
+    for (int32 RowIndex = 1; RowIndex < Rows.Num(); ++RowIndex)
+    {
+        const TArray<const TCHAR*>& Row = Rows[RowIndex];
+        const auto Fail = [&OutError, RowIndex](const TCHAR* Reason)
+        {
+            OutError = FText::Format(NSLOCTEXT("RunItemCatalog", "Row", "아이템 기획 CSV {0}행: {1}"), FText::AsNumber(RowIndex + 1), FText::FromString(Reason));
+            return false;
+        };
+        if (Row.Num() != UE_ARRAY_COUNT(ItemDesignHeaders)) return Fail(TEXT("열 개수가 다릅니다."));
+        FRunItemDesignEntry Entry;
+        Entry.ItemId = FName(Row[ItemDesignColumn::Id]);
+        Entry.DisplayName = FText::FromString(FString(Row[ItemDesignColumn::Name]).Replace(TEXT("_"), TEXT(" ")).TrimStartAndEnd());
+        Entry.Category = Row[ItemDesignColumn::Category];
+        Entry.EquipmentType = Row[ItemDesignColumn::EquipmentType];
+        Entry.Slot = Row[ItemDesignColumn::Slot];
+        Entry.Hands = Row[ItemDesignColumn::Hands];
+        Entry.Rarity = Row[ItemDesignColumn::Rarity];
+        Entry.Element = Row[ItemDesignColumn::Element];
+        Entry.Status = Row[ItemDesignColumn::Status];
+        Entry.Skills = Row[ItemDesignColumn::Skills];
+        Entry.Effect = Row[ItemDesignColumn::Effect];
+        Entry.Drawback = Row[ItemDesignColumn::Drawback];
+        Entry.BuildAxis = Row[ItemDesignColumn::BuildAxis];
+        Entry.Acquisition = Row[ItemDesignColumn::Acquisition];
+        Entry.Note = Row[ItemDesignColumn::Note];
+        if (Entry.ItemId.IsNone() || Ids.Contains(Entry.ItemId) || Entry.DisplayName.IsEmpty()) return Fail(TEXT("아이템 ID 또는 이름이 비었거나 중복됩니다."));
+        float HP = 0.f, HPPercent = 0.f, Strength = 0.f, Agility = 0.f, Intelligence = 0.f, MP = 0.f, ReductionPercent = 0.f;
+        if (!ParseNumber(Row[ItemDesignColumn::Physical], Entry.PhysicalDamage) || !ParseNumber(Row[ItemDesignColumn::Magic], Entry.MagicDamage) || !ParseNumber(Row[ItemDesignColumn::Reduction], ReductionPercent)
+            || !ParseNumber(Row[ItemDesignColumn::StatHP], HP) || !ParseNumber(Row[ItemDesignColumn::StatHPPercent], HPPercent) || !ParseNumber(Row[ItemDesignColumn::StatStrength], Strength) || !ParseNumber(Row[ItemDesignColumn::StatAgility], Agility) || !ParseNumber(Row[ItemDesignColumn::StatIntelligence], Intelligence) || !ParseNumber(Row[ItemDesignColumn::StatMP], MP))
+        {
+            return Fail(TEXT("수치 열을 해석할 수 없습니다."));
+        }
+        Entry.PhysicalReduction = FMath::Clamp(ReductionPercent / 100.f, -1.f, 0.9f);
+        Entry.Stats.MaxHP = HP;
+        Entry.Stats.MaxHPPercent = HPPercent;
+        Entry.Stats.Strength = Strength;
+        Entry.Stats.Agility = Agility;
+        Entry.Stats.Intelligence = Intelligence;
+        Entry.Stats.MaxMP = FMath::RoundToInt(MP);
+        if (!LexTryParseString(Entry.Price, Row[ItemDesignColumn::Price]) || Entry.Price <= 0) return Fail(TEXT("가격이 올바르지 않습니다."));
+
+        FRunItemDefinition Item;
+        Item.ItemId = Entry.ItemId;
+        Item.DisplayName = Entry.DisplayName;
+        Item.Price = Entry.Price;
+        Item.CatalogRarityTag = RunItemShopCatalog::ResolveRarityTag(Entry.Rarity);
+        if (!Item.CatalogRarityTag.IsValid()) return Fail(TEXT("등급은 흰색·초록색·파란색·보라색·주황색 중 하나여야 합니다."));
+        const FGameplayTag TypeTag = FindTypeTag(Entry.EquipmentType);
+        if (!TypeTag.IsValid()) return Fail(TEXT("지원하지 않는 장비 종류입니다."));
+        Item.Tags.AddTag(TAG_ItemEquipment);
+        Item.Tags.AddTag(TypeTag);
+        const FString CategoryText = Entry.Category;
+        if (CategoryText == TEXT("무기")) Item.Tags.AddTag(RunItemShopCatalog::GetWeaponTag());
+        else if (CategoryText == TEXT("방어구")) Item.Tags.AddTag(TAG_ItemArmor);
+        else if (CategoryText == TEXT("액세서리")) Item.Tags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Accessory")));
+        else return Fail(TEXT("분류는 무기·방어구·액세서리 중 하나여야 합니다."));
+        if (Entry.Hands == TEXT("두손")) Item.Tags.AddTag(TAG_ItemTwoHanded);
+        Item.WeaponDamage = Entry.PhysicalDamage;
+        Item.MagicDamage = Entry.MagicDamage;
+        // Arcane Strike deals physical damage from the staff's own power plus Intelligence.
+        // 비전 타격은 스태프 자체 위력에 지능을 더한 물리 피해를 줍니다.
+        if (Entry.ItemId == TEXT("Weapon_Staff_Purple")) Item.WeaponDamage = Entry.MagicDamage;
+        Item.PhysicalReduction = Entry.PhysicalReduction;
+        Item.Stats = Entry.Stats;
+        if (TypeTag == EquipmentCombatRules::QuiverTag) Item.AmmoCapacity = ParseAmmo(Entry.Effect);
+
+        TArray<FString> VisualParts;
+        FString(Row[ItemDesignColumn::Visual]).ParseIntoArray(VisualParts, TEXT("+"));
+        if (VisualParts.IsEmpty()) return Fail(TEXT("외형 에셋이 없습니다."));
+        for (int32 Part = 0; Part < VisualParts.Num(); ++Part)
+        {
+            const FSoftObjectPath Path = ToObjectPath(VisualParts[Part]);
+            if (!IsValidPath(Path)) return Fail(TEXT("외형 에셋 경로가 올바르지 않습니다."));
+            if (Part == 0) Item.Asset = Path;
+            else Item.ExtraVisualAssets.Add(Path);
+        }
+        if (Assets.Contains(Item.Asset)) return Fail(TEXT("다른 아이템과 대표 외형 에셋이 겹칩니다."));
+        TArray<FString> SkillParts;
+        FString(Row[ItemDesignColumn::Linked]).ParseIntoArray(SkillParts, TEXT(";"));
+        for (const FString& Part : SkillParts)
+        {
+            if (Part.TrimStartAndEnd().IsEmpty()) continue;
+            const FSoftObjectPath Path = ToObjectPath(Part);
+            if (!IsValidPath(Path) || Item.FixedSkills.Contains(Path)) return Fail(TEXT("연동 스킬 에셋 경로가 올바르지 않거나 중복됩니다."));
+            Item.FixedSkills.Add(Path);
+        }
+        Ids.Add(Entry.ItemId);
+        Assets.Add(Item.Asset);
+        Items.Add(MoveTemp(Item));
+        Entries.Add(MoveTemp(Entry));
+    }
+    OutItems = MoveTemp(Items);
+    if (OutEntries) *OutEntries = MoveTemp(Entries);
+    OutError = FText::GetEmpty();
+    return true;
+}
+
+const FRunItemDesignEntry* RunItemCatalog::FindEntry(FName ItemId)
+{
+    static TArray<FRunItemDesignEntry> Cached;
+    static bool bLoaded = false;
+    if (!bLoaded)
+    {
+        bLoaded = true;
+        TArray<FRunItemDefinition> Items;
+        FText Error;
+        Load(Items, &Cached, Error);
+    }
+    return ItemId.IsNone() ? nullptr : Cached.FindByPredicate([ItemId](const FRunItemDesignEntry& Entry) { return Entry.ItemId == ItemId; });
+}

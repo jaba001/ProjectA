@@ -3,6 +3,8 @@
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/EquipmentCombatRules.h"
+#include "Combat/Round/CombatRoundTypes.h"
+#include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunSkillBalance.h"
 #include "GAS/CombatGameplayTags.h"
 #include "UI/ProjectALocalization.h"
@@ -125,10 +127,46 @@ FText RunItemPresentation::GrantedSkills(const FRunItemDefinition& Item, bool bI
     return Names.IsEmpty() ? FText::GetEmpty() : FText::Format(NSLOCTEXT("RunItem", "GrantedSkills", "장착 스킬: {0}"), FText::Join(FText::FromString(TEXT(" · ")), Names));
 }
 
+FText RunItemPresentation::DesignStats(const FRunItemDefinition& Item)
+{
+    const auto Signed = [](float Value) { return FText::FromString(FString::Printf(TEXT("%+g"), Value)); };
+    TArray<FText> Combat;
+    const bool bWeapon = Item.Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon"))) && !Item.Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Shield"))) && !Item.Tags.HasTag(EquipmentCombatRules::QuiverTag);
+    if (bWeapon && Item.WeaponDamage > 0.f) Combat.Add(FText::Format(NSLOCTEXT("RunItem", "PhysicalDamage", "물리 피해 {0}"), FText::AsNumber(Item.WeaponDamage)));
+    if (Item.MagicDamage > 0.f) Combat.Add(FText::Format(NSLOCTEXT("RunItem", "MagicDamage", "마법 피해 {0}"), FText::AsNumber(Item.MagicDamage)));
+    if (Item.PhysicalReduction != 0.f) Combat.Add(FText::Format(NSLOCTEXT("RunItem", "PhysicalReduction", "물리 피해 감소 {0}%"), FText::AsNumber(FMath::RoundToInt(Item.PhysicalReduction * 100.f))));
+    if (Item.AmmoCapacity > 0) Combat.Add(Item.AmmoCapacity >= CombatRoundRules::MaximumAmmo ? NSLOCTEXT("RunItem", "UnlimitedAmmo", "탄약 제한 없음") : FText::Format(NSLOCTEXT("RunItem", "AmmoCapacity", "탄약 {0}"), FText::AsNumber(Item.AmmoCapacity)));
+    TArray<FText> Stats;
+    const FRunItemStatBonus& Bonus = Item.Stats;
+    if (Bonus.MaxHP != 0.f) Stats.Add(FText::Format(NSLOCTEXT("RunItem", "StatHP", "최대 HP {0}"), Signed(Bonus.MaxHP)));
+    if (Bonus.MaxHPPercent != 0.f) Stats.Add(FText::Format(NSLOCTEXT("RunItem", "StatHPPercent", "최대 HP {0}%"), Signed(Bonus.MaxHPPercent)));
+    if (Bonus.Strength != 0.f) Stats.Add(FText::Format(NSLOCTEXT("RunItem", "StatStrength", "힘 {0}"), Signed(Bonus.Strength)));
+    if (Bonus.Agility != 0.f) Stats.Add(FText::Format(NSLOCTEXT("RunItem", "StatAgility", "민첩 {0}"), Signed(Bonus.Agility)));
+    if (Bonus.Intelligence != 0.f) Stats.Add(FText::Format(NSLOCTEXT("RunItem", "StatIntelligence", "지능 {0}"), Signed(Bonus.Intelligence)));
+    if (Bonus.MaxMP != 0) Stats.Add(FText::Format(NSLOCTEXT("RunItem", "StatMP", "최대 MP {0}"), Signed(static_cast<float>(Bonus.MaxMP))));
+    TArray<FText> Lines;
+    const FText Separator = FText::AsCultureInvariant(TEXT(" · "));
+    if (!Combat.IsEmpty()) Lines.Add(FText::Join(Separator, Combat));
+    if (!Stats.IsEmpty()) Lines.Add(FText::Join(Separator, Stats));
+    return FText::Join(FText::AsCultureInvariant(TEXT("\n")), Lines);
+}
+
 FText RunItemPresentation::Tooltip(const FRunItemDefinition& Item, const TArray<FRunWeaponRarityRule>& Rarities)
 {
+    TArray<FText> Lines;
+    Lines.Add(Name(Item, Rarities));
+    const FText Stats = DesignStats(Item);
+    if (!Stats.IsEmpty()) Lines.Add(Stats);
     const FText Skills = GrantedSkills(Item);
-    return Skills.IsEmpty() ? Name(Item, Rarities) : FText::Format(NSLOCTEXT("RunItem", "SkillTooltip", "{0}\n{1}"), Name(Item, Rarities), Skills);
+    if (!Skills.IsEmpty()) Lines.Add(Skills);
+    // Design effects and drawbacks are shown as authored text.
+    // 기획 효과와 단점은 작성된 문구 그대로 표시합니다.
+    if (const FRunItemDesignEntry* Design = RunItemCatalog::FindEntry(Item.ItemId))
+    {
+        if (!Design->Effect.IsEmpty()) Lines.Add(FText::Format(NSLOCTEXT("RunItem", "DesignEffect", "효과: {0}"), FText::FromString(Design->Effect)));
+        if (!Design->Drawback.IsEmpty() && Design->Drawback != TEXT("-")) Lines.Add(FText::Format(NSLOCTEXT("RunItem", "DesignDrawback", "단점: {0}"), FText::FromString(Design->Drawback)));
+    }
+    return FText::Join(FText::AsCultureInvariant(TEXT("\n")), Lines);
 }
 
 FText RunItemPresentation::EquipmentDescription(const FRunItemDefinition& Item)

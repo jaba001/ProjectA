@@ -80,6 +80,12 @@ struct PROJECTA_API FRunEquipmentVisual
     int32 AmmoCapacity = 0;
 
     UPROPERTY(BlueprintReadOnly, Category = "Equipment")
+    float MagicDamage = 0.f;
+
+    UPROPERTY(BlueprintReadOnly, Category = "Equipment")
+    float PhysicalReduction = 0.f;
+
+    UPROPERTY(BlueprintReadOnly, Category = "Equipment")
     FSoftObjectPath Asset;
 
     UPROPERTY(BlueprintReadOnly, Category = "Equipment")

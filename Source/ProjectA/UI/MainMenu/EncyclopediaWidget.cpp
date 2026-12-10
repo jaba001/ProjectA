@@ -19,6 +19,8 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Components/WrapBox.h"
+#include "Components/WrapBoxSlot.h"
 #include "Controller/MainMenuPlayerController.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "DataAsset/RunWeaponSkillRulesDataAsset.h"
@@ -65,7 +67,7 @@ UEncyclopediaChoiceButton* UEncyclopediaWidget::MakeButton(const FText& Text, bo
     UEncyclopediaChoiceButton* Button = WidgetTree->ConstructWidget<UEncyclopediaChoiceButton>();
     // Tabs wrap at spaces into at most two short lines; a single long word shrinks instead of splitting.
     // 탭은 띄어쓰기에서 짧게 줄바꿈하고 긴 한 단어는 쪼개지 않고 축소합니다.
-    UTextBlock* Label = MakeText(Text, bTab ? 15 : 16);
+    UTextBlock* Label = MakeText(Text, bTab ? 17 : 18);
     Label->SetJustification(bTab ? ETextJustify::Center : ETextJustify::Left);
     UWidget* Content = Label;
     if (bTab && !Text.ToString().Contains(TEXT(" "))) Content = ProjectATextFit::ShrinkToFit(*WidgetTree, Label);
@@ -86,74 +88,98 @@ void UEncyclopediaWidget::NativeOnInitialized()
     UOverlaySlot* BackgroundSlot = Root->AddChildToOverlay(Background);
     BackgroundSlot->SetHorizontalAlignment(HAlign_Fill);
     BackgroundSlot->SetVerticalAlignment(VAlign_Fill);
+    // A near full-screen 16:9 layout scales with the viewport so long item details stay readable.
+    // 화면 거의 전체를 쓰는 16:9 배치를 뷰포트에 맞춰 확대·축소해 긴 아이템 설명도 읽기 쉽게 합니다.
     USizeBox* Size = WidgetTree->ConstructWidget<USizeBox>();
-    Size->SetWidthOverride(1180.0f);
-    Size->SetHeightOverride(760.0f);
+    Size->SetWidthOverride(1760.0f);
+    Size->SetHeightOverride(990.0f);
     UScaleBox* Fit = WidgetTree->ConstructWidget<UScaleBox>();
     Fit->SetStretch(EStretch::ScaleToFit);
-    Fit->SetStretchDirection(EStretchDirection::DownOnly);
+    Fit->SetStretchDirection(EStretchDirection::Both);
     Fit->SetContent(Size);
     UOverlaySlot* FitSlot = Root->AddChildToOverlay(Fit);
     FitSlot->SetHorizontalAlignment(HAlign_Fill);
     FitSlot->SetVerticalAlignment(VAlign_Fill);
-    FitSlot->SetPadding(FMargin(24.0f));
+    FitSlot->SetPadding(FMargin(16.0f));
     UBorder* Frame = WidgetTree->ConstructWidget<UBorder>();
     Theme.StylePanel(Frame);
-    Frame->SetPadding(FMargin(32.0f));
+    Frame->SetPadding(FMargin(28.0f, 24.0f));
     Size->SetContent(Frame);
     UVerticalBox* Content = WidgetTree->ConstructWidget<UVerticalBox>();
     Frame->SetContent(Content);
-    Content->AddChildToVerticalBox(MakeText(NSLOCTEXT("Encyclopedia", "Title", "백과사전"), 30, true))->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 8.0f));
-    Content->AddChildToVerticalBox(MakeText(NSLOCTEXT("Encyclopedia", "Scope", "현재 콘텐츠와 새 Run의 기본 규칙을 안내합니다. 이어하기의 저장 수치와 실제 전투 조건은 다를 수 있습니다."), 14))->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 12.0f));
+    // Header: title and scope on the left, the back button on the right.
+    // 머리글: 왼쪽에 제목과 안내, 오른쪽에 돌아가기 버튼을 둡니다.
+    UHorizontalBox* Header = WidgetTree->ConstructWidget<UHorizontalBox>();
+    Content->AddChildToVerticalBox(Header)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 14.0f));
+    UVerticalBox* HeaderText = WidgetTree->ConstructWidget<UVerticalBox>();
+    UHorizontalBoxSlot* HeaderTextSlot = Header->AddChildToHorizontalBox(HeaderText);
+    HeaderTextSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+    HeaderTextSlot->SetVerticalAlignment(VAlign_Center);
+    HeaderText->AddChildToVerticalBox(MakeText(NSLOCTEXT("Encyclopedia", "Title", "백과사전"), 34, true));
+    HeaderText->AddChildToVerticalBox(MakeText(NSLOCTEXT("Encyclopedia", "Scope", "현재 콘텐츠와 새 Run의 기본 규칙을 안내합니다. 이어하기의 저장 수치와 실제 전투 조건은 다를 수 있습니다."), 15))->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
+    Back = MakeButton(NSLOCTEXT("Encyclopedia", "Back", "메인메뉴로 돌아가기"));
+    Back->Selected.BindUObject(this, &UEncyclopediaWidget::HandleBack);
+    UHorizontalBoxSlot* BackSlot = Header->AddChildToHorizontalBox(Back);
+    BackSlot->SetVerticalAlignment(VAlign_Center);
+    BackSlot->SetPadding(FMargin(16.0f, 0.0f, 0.0f, 0.0f));
     UHorizontalBox* TabBar = WidgetTree->ConstructWidget<UHorizontalBox>();
-    Content->AddChildToVerticalBox(TabBar)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 12.0f));
+    Content->AddChildToVerticalBox(TabBar)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 10.0f));
     for (int32 Index = 0; Index < static_cast<int32>(EEncyclopediaCategory::Count); ++Index)
     {
         UEncyclopediaChoiceButton* Tab = MakeButton(EncyclopediaCatalog::CategoryName(static_cast<EEncyclopediaCategory>(Index)), true);
         Tab->Selected.BindUObject(this, &UEncyclopediaWidget::SelectCategory, Index);
         UHorizontalBoxSlot* TabSlot = TabBar->AddChildToHorizontalBox(Tab);
         TabSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-        TabSlot->SetPadding(FMargin(2.0f, 0.0f));
+        TabSlot->SetPadding(FMargin(3.0f, 0.0f));
         Tabs.Add(Tab);
     }
+    // Subcategory chips wrap onto extra lines instead of hiding behind a horizontal scroll.
+    // 하위 분류 버튼은 가로 스크롤 뒤에 숨지 않고 다음 줄로 넘어갑니다.
     SubcategoryScroll = WidgetTree->ConstructWidget<UScrollBox>();
-    SubcategoryScroll->SetOrientation(Orient_Horizontal);
-    SubcategoryScroll->SetScrollWhenFocusChanges(EScrollWhenFocusChanges::InstantScroll);
+    SubcategoryScroll->SetOrientation(Orient_Vertical);
     SubcategoryScroll->SetNavigationDestination(EDescendantScrollDestination::IntoView);
-    SubcategoryScroll->SetAnimateWheelScrolling(true);
-    Content->AddChildToVerticalBox(SubcategoryScroll)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 8.0f));
-    SubcategoryBar = WidgetTree->ConstructWidget<UHorizontalBox>();
+    Content->AddChildToVerticalBox(SubcategoryScroll)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 10.0f));
+    SubcategoryBar = WidgetTree->ConstructWidget<UWrapBox>();
+    SubcategoryBar->SetInnerSlotPadding(FVector2D(6.0f, 6.0f));
     SubcategoryScroll->AddChild(SubcategoryBar);
+    UHorizontalBox* SearchRow = WidgetTree->ConstructWidget<UHorizontalBox>();
+    Content->AddChildToVerticalBox(SearchRow)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 12.0f));
     Search = WidgetTree->ConstructWidget<UEditableTextBox>();
     Search->SetHintText(NSLOCTEXT("Encyclopedia", "SearchHint", "선택한 탭·종류에서 이름 또는 설명 검색"));
     Search->OnTextChanged.AddUniqueDynamic(this, &UEncyclopediaWidget::HandleSearchChanged);
-    Content->AddChildToVerticalBox(Search)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 8.0f));
-    Count = MakeText(FText::GetEmpty(), 14);
-    Content->AddChildToVerticalBox(Count)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 8.0f));
+    USizeBox* SearchSize = WidgetTree->ConstructWidget<USizeBox>();
+    SearchSize->SetWidthOverride(520.0f);
+    SearchSize->SetContent(Search);
+    SearchRow->AddChildToHorizontalBox(SearchSize)->SetVerticalAlignment(VAlign_Center);
+    Count = MakeText(FText::GetEmpty(), 16);
+    UHorizontalBoxSlot* CountSlot = SearchRow->AddChildToHorizontalBox(Count);
+    CountSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+    CountSlot->SetVerticalAlignment(VAlign_Center);
+    CountSlot->SetPadding(FMargin(16.0f, 0.0f, 0.0f, 0.0f));
     UHorizontalBox* Columns = WidgetTree->ConstructWidget<UHorizontalBox>();
     Content->AddChildToVerticalBox(Columns)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
     USizeBox* ListSize = WidgetTree->ConstructWidget<USizeBox>();
-    ListSize->SetWidthOverride(300.0f);
-    Columns->AddChildToHorizontalBox(ListSize)->SetPadding(FMargin(0.0f, 0.0f, 16.0f, 0.0f));
+    ListSize->SetWidthOverride(420.0f);
+    Columns->AddChildToHorizontalBox(ListSize)->SetPadding(FMargin(0.0f, 0.0f, 20.0f, 0.0f));
     List = WidgetTree->ConstructWidget<UScrollBox>();
     List->SetScrollWhenFocusChanges(EScrollWhenFocusChanges::InstantScroll);
     List->SetNavigationDestination(EDescendantScrollDestination::IntoView);
+    List->SetAlwaysShowScrollbar(true);
     ListSize->SetContent(List);
     UBorder* DetailFrame = WidgetTree->ConstructWidget<UBorder>();
     Theme.StyleInset(DetailFrame);
-    DetailFrame->SetPadding(FMargin(20.0f));
+    DetailFrame->SetPadding(FMargin(36.0f, 28.0f));
     Columns->AddChildToHorizontalBox(DetailFrame)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
     Details = WidgetTree->ConstructWidget<UScrollBox>();
+    Details->SetAlwaysShowScrollbar(true);
     DetailFrame->SetContent(Details);
     UVerticalBox* DetailContent = WidgetTree->ConstructWidget<UVerticalBox>();
     Details->AddChild(DetailContent);
-    DetailTitle = MakeText(FText::GetEmpty(), 24, true);
-    DetailContent->AddChildToVerticalBox(DetailTitle)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 16.0f));
-    DetailBody = MakeText(FText::GetEmpty(), 18);
-    DetailContent->AddChildToVerticalBox(DetailBody);
-    Back = MakeButton(NSLOCTEXT("Encyclopedia", "Back", "메인메뉴로 돌아가기"));
-    Back->Selected.BindUObject(this, &UEncyclopediaWidget::HandleBack);
-    Content->AddChildToVerticalBox(Back)->SetPadding(FMargin(0.0f, 16.0f, 0.0f, 0.0f));
+    DetailTitle = MakeText(FText::GetEmpty(), 32, true);
+    DetailContent->AddChildToVerticalBox(DetailTitle)->SetPadding(FMargin(0.0f, 0.0f, 24.0f, 20.0f));
+    DetailBody = MakeText(FText::GetEmpty(), 21);
+    DetailBody->SetLineHeightPercentage(1.2f);
+    DetailContent->AddChildToVerticalBox(DetailBody)->SetPadding(FMargin(0.0f, 0.0f, 24.0f, 0.0f));
     Theme.ApplyControls(WidgetTree);
     SelectCategory(static_cast<int32>(ActiveCategory));
 }
@@ -279,7 +305,7 @@ void UEncyclopediaWidget::RebuildSubcategories()
     {
         UEncyclopediaChoiceButton* Button = MakeButton(Subcategories[Index].Label);
         Button->Selected.BindUObject(this, &UEncyclopediaWidget::SelectSubcategory, Index);
-        SubcategoryBar->AddChildToHorizontalBox(Button)->SetPadding(FMargin(2.0f, 0.0f));
+        SubcategoryBar->AddChildToWrapBox(Button);
         UDemonicUITheme::Get().StyleButton(Button, Index == ActiveSubcategory);
         SubcategoryButtons.Add(Button);
     }

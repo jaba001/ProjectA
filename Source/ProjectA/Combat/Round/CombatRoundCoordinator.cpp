@@ -1820,7 +1820,24 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         if (EquipmentCombatRules::ResolveDamage(Source->CharacterEquipment->GetEquipment(), Skill.DamageWeaponSlot, WeaponDamage)) HitSkill.Power = WeaponDamage;
         else if (Skill.DamageWeaponSlot.IsValid() || !Skill.RequiredEquipment.IsEmpty()) return;
     }
+    // A staff's magic damage replaces the base power of magic skills, like weapon damage does for weapon skills.
+    // 스태프의 마법 피해는 무기 피해처럼 마법 스킬의 기본 위력을 대신합니다.
+    if (bDirectDamage && Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Magic) && Source->CharacterEquipment && Source->CharacterEquipment->HasEquipmentLoadout())
+    {
+        float MagicDamage = 0.f;
+        for (const FRunEquipmentVisual& Item : Source->CharacterEquipment->GetEquipment()) MagicDamage = FMath::Max(MagicDamage, Item.MagicDamage);
+        if (MagicDamage > 0.f) HitSkill.Power = MagicDamage;
+    }
     if (bDirectDamage) HitSkill.Power += Source->GetAttackStatBonus(Skill.EffectTags);
+    // Equipped physical reduction lowers hits with no element and no magic tag; the total is capped at 90%.
+    // 장착한 물리 피해 감소는 속성·마법 태그가 없는 피해에만 적용하며 합계는 최대 90%입니다.
+    const bool bPhysical = !Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Magic) && !Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Element_Fire) && !Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Element_Cold) && !Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Element_Lightning) && !Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Element_Chaos);
+    if (bDirectDamage && bPhysical && Target->CharacterEquipment && Target->CharacterEquipment->HasEquipmentLoadout())
+    {
+        float Reduction = 0.f;
+        for (const FRunEquipmentVisual& Item : Target->CharacterEquipment->GetEquipment()) Reduction += Item.PhysicalReduction;
+        HitSkill.Power = FMath::Max(0.f, HitSkill.Power * (1.f - FMath::Clamp(Reduction, -1.f, 0.9f)));
+    }
     if (!CombatSkillExecution::ApplyEffect(Source, Target, HitSkill)) return;
     const int32 SourceIndex = View.Units.IndexOfByPredicate([Source](const FCombatRoundUnitView& Unit) { return Unit.Unit == Source; });
     if (Actions.IsValidIndex(SourceIndex)) Actions[SourceIndex].bHasSkillImpact = true;

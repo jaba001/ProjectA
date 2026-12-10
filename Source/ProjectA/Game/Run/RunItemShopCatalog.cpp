@@ -2,6 +2,7 @@
 #include "Types/ProjectARandom.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunEquipmentCatalog.h"
+#include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunItemRarityProbabilities.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Game/Run/RunSkillBalance.h"
@@ -194,7 +195,11 @@ bool RunItemShopCatalog::ValidateItem(const FRunItemDefinition& Item)
     {
         return false;
     }
-    if (!Item.Asset.IsValid() || !Item.Asset.GetSubPathUtf8String().IsEmpty() || !AssetPath.StartsWith(TEXT("/Game/")) || !FPackageName::IsValidObjectPath(AssetPath) || !IsValidDisplayName(Item.DisplayName.ToString()) || !Item.Tags.HasTag(TAG_ItemWeapon) || Item.Price <= 0) return false;
+    // Design armor and accessories are sold beside weapons; retired catalogs only held weapons.
+    // 기획 방어구·액세서리도 무기와 함께 판매하며 퇴역한 카탈로그는 무기만 담았습니다.
+    const bool bSellable = Item.Tags.HasTag(TAG_ItemWeapon) || Item.Tags.HasTag(RunItemCatalog::GetEquipmentTag());
+    if (!Item.Asset.IsValid() || !Item.Asset.GetSubPathUtf8String().IsEmpty() || !AssetPath.StartsWith(TEXT("/Game/")) || !FPackageName::IsValidObjectPath(AssetPath) || !IsValidDisplayName(Item.DisplayName.ToString()) || !bSellable || Item.Price <= 0) return false;
+    if (!FMath::IsFinite(Item.MagicDamage) || Item.MagicDamage < 0.f || !FMath::IsFinite(Item.PhysicalReduction) || Item.PhysicalReduction < -1.f || Item.PhysicalReduction > 0.9f || Item.AmmoCapacity < 0 || Item.AmmoCapacity > 100) return false;
     if (Item.GenerationVersion == 0) return !Item.ItemInstanceId.IsValid() && !Item.RarityTag.IsValid() && Item.GrantedSkills.IsEmpty() && Item.SkillBalanceVersion == 0 && Item.GrantedSkillBalances.IsEmpty();
     if (Item.GenerationVersion != 1 || !Item.ItemInstanceId.IsValid() || !Item.RarityTag.IsValid()) return false;
     if (Item.CatalogRarityTag.IsValid() && Item.CatalogRarityTag != Item.RarityTag) return false;
@@ -240,14 +245,15 @@ bool RunItemShopCatalog::IsSameBaseDefinition(const FRunItemDefinition& Left, co
 bool RunItemShopCatalog::Load(TArray<FRunItemDefinition>& OutCatalog, FText& OutError)
 {
     OutError = FText::GetEmpty();
-    FString CsvText;
-    if (!FFileHelper::LoadFileToString(CsvText, *FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/WEAPON_ASSETS.csv"))))
+    // New Runs freeze the item design catalog; saved Runs keep their own frozen catalog.
+    // 새 Run은 아이템 기획 카탈로그를 고정하며 저장된 Run은 기존에 고정한 카탈로그를 유지합니다.
+    TArray<FRunItemDefinition> Catalog;
+    if (!RunItemCatalog::Load(Catalog, nullptr, OutError)) return false;
+    if (!ValidateCatalog(Catalog))
     {
-        OutError = NSLOCTEXT("RunItemShop", "MissingCatalog", "무기 에셋 CSV를 읽을 수 없습니다.");
+        OutError = NSLOCTEXT("RunItemShop", "InvalidDesignCatalog", "아이템 기획 CSV에 판매할 수 없는 아이템이 있습니다.");
         return false;
     }
-    TArray<FRunItemDefinition> Catalog;
-    if (!LoadFromString(MoveTemp(CsvText), Catalog, OutError)) return false;
     for (const FRunItemDefinition& Item : Catalog)
     {
         if (URunEquipmentCatalog::Get().ResolveProfile(Item)) continue;

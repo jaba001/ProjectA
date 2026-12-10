@@ -258,11 +258,30 @@ bool RunEquipmentRules::BuildVisuals(const FRunPartyMember& Member, TArray<FRunE
         Visual.SlotTag = Slot.SlotTag;
         Visual.ItemTags = Item.Tags;
         Visual.WeaponDamage = Item.WeaponDamage;
-        Visual.AmmoCapacity = Profile->AmmoCapacity;
+        Visual.AmmoCapacity = Item.AmmoCapacity > 0 ? Item.AmmoCapacity : Profile->AmmoCapacity;
+        Visual.MagicDamage = Item.MagicDamage;
+        Visual.PhysicalReduction = Item.PhysicalReduction;
         Visual.Asset = VisualAsset;
         Visual.BodyMaterials = Catalog.ResolveBodyMaterials(Item.Asset, Member.Appearance.BodyId);
         if (!Catalog.GetAttachment(*Profile, Item.Asset, Slot.SlotTag, Visual.SocketName, Visual.RelativeTransform, Visual.bFollowBodyPose) || (Visual.bFollowBodyPose && !Mesh->IsA<USkeletalMesh>())) return false;
         OutVisuals.Add(Visual);
+        // Extra worn meshes share the primary attachment but carry no tags or combat values.
+        // 추가 착용 메시는 대표 메시의 부착 방식을 공유하지만 태그와 전투 수치는 갖지 않습니다.
+        for (const FSoftObjectPath& Extra : Item.ExtraVisualAssets)
+        {
+            const FSoftObjectPath ExtraAsset = Catalog.ResolveBodyMesh(Extra, Member.Appearance.BodyId);
+            UObject* ExtraMesh = ExtraAsset.TryLoad();
+            if (!ExtraMesh || (Visual.bFollowBodyPose ? !ExtraMesh->IsA<USkeletalMesh>() : (!ExtraMesh->IsA<UStaticMesh>() && !ExtraMesh->IsA<USkeletalMesh>()))) return false;
+            FRunEquipmentVisual ExtraVisual = Visual;
+            ExtraVisual.ItemTags.Reset();
+            ExtraVisual.WeaponDamage = 0.f;
+            ExtraVisual.AmmoCapacity = 0;
+            ExtraVisual.MagicDamage = 0.f;
+            ExtraVisual.PhysicalReduction = 0.f;
+            ExtraVisual.Asset = ExtraAsset;
+            ExtraVisual.BodyMaterials = Catalog.ResolveBodyMaterials(Extra, Member.Appearance.BodyId);
+            OutVisuals.Add(MoveTemp(ExtraVisual));
+        }
     }
     OutError = FText::GetEmpty();
     return true;

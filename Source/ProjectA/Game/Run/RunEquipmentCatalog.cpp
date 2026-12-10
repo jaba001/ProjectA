@@ -1,5 +1,6 @@
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/EquipmentCombatRules.h"
+#include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunItemShopTypes.h"
 #include "NativeGameplayTags.h"
 
@@ -157,7 +158,29 @@ URunEquipmentCatalog::URunEquipmentCatalog()
 
     Profiles.Add(MakeWornProfile(TEXT("BodyArmor"), TAG_ItemArmorBody, TAG_EquipmentBody));
     Profiles.Add(MakeWornProfile(TEXT("HandArmor"), TAG_ItemArmorHands, TAG_EquipmentHands));
+    Profiles.Add(MakeWornProfile(TEXT("HeadArmor"), RunItemCatalog::GetHeadTag(), TAG_EquipmentHead));
+    Profiles.Add(MakeWornProfile(TEXT("FootArmor"), RunItemCatalog::GetFeetTag(), TAG_EquipmentFeet));
     Profiles.Add(MakeWornProfile(TEXT("Accessory"), TAG_ItemAccessory, TAG_EquipmentAccessory));
+
+    // Design items marked two-handed occupy both hands; these general profiles precede the one-handed ones.
+    // 두손으로 표시한 기획 아이템은 양손을 점유하며 이 일반 프로필이 한손 프로필보다 먼저 일치합니다.
+    const auto MakeTwoHanded = [](FName ProfileId, FName CategoryTag, FGameplayTag PreferredSlot)
+    {
+        FRunEquipmentProfile Profile = MakeWeaponProfile(ProfileId, CategoryTag);
+        FGameplayTagContainer Required;
+        Required.AddTag(FGameplayTag::RequestGameplayTag(CategoryTag));
+        Required.AddTag(RunItemCatalog::GetTwoHandedTag());
+        Profile.RequiredTags = FGameplayTagQuery::MakeQuery_MatchAllTags(Required);
+        Profile.OccupiedSlots = Profile.AllowedSlots;
+        Profile.PreferredSlot = PreferredSlot;
+        Profile.Attachments[0].RelativeTransform = RightFist();
+        return Profile;
+    };
+    TArray<FRunEquipmentProfile> TwoHanded;
+    TwoHanded.Add(MakeTwoHanded(TEXT("DesignTwoHandedSword"), TEXT("Item.Weapon.Sword"), TAG_EquipmentMainHand));
+    TwoHanded.Add(MakeTwoHanded(TEXT("DesignStaff"), TEXT("Item.Weapon.StaffWand"), TAG_EquipmentMainHand));
+    TwoHanded.Add(MakeTwoHanded(TEXT("DesignTowerShield"), TEXT("Item.Weapon.Shield"), TAG_EquipmentOffHand));
+    Profiles.Insert(TwoHanded, 0);
 }
 
 const URunEquipmentCatalog& URunEquipmentCatalog::Get()

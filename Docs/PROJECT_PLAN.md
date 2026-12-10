@@ -107,7 +107,7 @@ flowchart LR
 - `URunEquipmentCatalog`: `GameplayTagQuery`·허용/점유 슬롯·소켓/상대 변환의 native CDO 데이터. 에셋별 프로필이 태그 프로필보다 우선하며 이름·직업으로 판정하지 않는다.
 - `RunEquipmentRules`가 중복 점유·사본·호환 교체를 검증한다. 양손검·시작 스태프는 두 손을 점유한다.
 - 슬롯 태그 7개: `Equipment.Slot.Weapon.MainHand/OffHand`·`Head`·`Hands`·`Feet`·`Body`·`Accessory`.
-- 착용 프로필 `BodyArmor`·`HandArmor`(`Bracers` 포함)·`Accessory`(`Cloak`)는 `bFollowBodyPose`로 몸체에 `SetLeaderPoseComponent`를 건다. 스켈레탈 메시만 허용하고 충돌·내비게이션에 관여하지 않는다. 카탈로그는 [ARMOR_ASSETS.csv](../DataCatalogs/ARMOR_ASSETS.csv)(`RunArmorCatalog`)이며 디버그 전투에만 합친다.
+- 착용 프로필 `BodyArmor`·`HandArmor`(`Bracers` 포함)·`Accessory`(`Cloak`)는 `bFollowBodyPose`로 몸체에 `SetLeaderPoseComponent`를 건다. 스켈레탈 메시만 허용하고 충돌·내비게이션에 관여하지 않는다. `HeadArmor`·`FootArmor`도 같다. `Item.Equip.TwoHanded` 태그 프로필(검·스태프·방패)이 한손 프로필보다 먼저 일치한다. 퇴역한 [ARMOR_ASSETS.csv](../DataCatalogs/ARMOR_ASSETS.csv)(`RunArmorCatalog`)는 디버그 전투에만 합친다. 추가 외형(`ExtraVisualAssets`)은 같은 슬롯에 태그·수치 없이 함께 붙인다.
 - `ChangeEquipment`: 상점 단계·신뢰 소유자·생존 Human·인덱스·Revision을 검증하고 저장 후보를 원자 반영한다. 실패하면 상태를 유지한다.
 - `CharacterEquipmentComponent`가 소켓에 원본 메시를 붙인다. 손잡이 위치는 프로필의 `Attachments.RelativeTransform`으로 조정한다.
 - 이전 저장의 누락된 장비 상태는 과거 외형을 유지하고 첫 명시 장착부터 새 상태를 쓴다. 미지원 240개는 판매 목록에서만 제외했고 원본·기존 보유 사본은 유지한다.
@@ -165,9 +165,11 @@ flowchart LR
 - `FRunItemShopState.SelectionVersion=1`의 `ActiveEncounterId/ActiveItemQuery/ActiveStockPolicyVersion`에 방문한 상점을 저장한다.
 - 선택 가능한 상점에 적격 상품이 0개이면 Run 설정에서 거절한다. [분류와 가중치](GAME_STATUS.md#4-상점과-인카운터)
 
-**아이템 카탈로그** ([WEAPON_ASSETS.csv](../DataCatalogs/WEAPON_ASSETS.csv), 14행)
+**아이템 카탈로그** ([ITEM_DESIGN_DRAFT.csv](../DataCatalogs/ITEM_DESIGN_DRAFT.csv), 103행, `RunItemCatalog`)
 
-- 8열: `무기 종류,위치,에셋 이름,가격(G),게임 내 이름,등급,분류 근거,무기 피해량`. 가격은 모두 1G, 피해량은 공격 무기·방패 10, 화살통 0.
+- 29열(기획 23열 + `최대 HP`·`최대 HP(%)`·`힘`·`민첩`·`지능`·`최대 MP`). `외형 에셋`은 `/Game/` 패키지 경로이고 `+`로 추가 외형을 잇는다. `연동 에셋`은 `;`로 구분한 고정 스킬 경로다.
+- 아이템 식별자는 `아이템 ID`(`FRunItemDefinition.ItemId`)이며 대표 외형도 중복을 거절한다. 모든 아이템은 `Item.Equipment` 태그를 갖는다. 기획 아이템은 `RunWeaponSkillRules`에서 `FixedSkills`를 그대로 부여하고 밸런스 버전 0을 쓴다.
+- 퇴역한 [WEAPON_ASSETS.csv](../DataCatalogs/WEAPON_ASSETS.csv)는 읽지 않으며 `RunItemShopCatalog::LoadFromString` 테스트 형식으로만 남는다.
 - `RunItemShopCatalog::Load`는 모든 행의 `URunEquipmentCatalog::ResolveProfile` 성공을 요구한다. 잘못된 입력은 카탈로그 전체를 거절하고 기존 출력을 보존한다.
 - 가격은 `1~2,147,483,647` 정수만 허용한다(앞뒤 공백·선행 `+`·선행 0 허용). `등급`은 5개 색 이름과 일치, `분류 근거`는 빈 값·제어 문자·256자 초과를 거절한다.
 - 표시명은 식별자가 아니다. 경로 기반 ID와 GameplayTag 분류를 쓴다. 이전 4·5·6·7열 CSV의 해석은 유지한다.
@@ -188,8 +190,8 @@ flowchart LR
 
 **런타임 CSV**
 
-- 런타임이 읽는 13개: `WEAPON_ASSETS`·`ITEM_RARITY_PROBABILITIES`·`SKILL_BALANCE`·`SKILL_RARITY_PROBABILITIES`·`SKILL_STATUS_EFFECTS`·`ENCOUNTER_POOL`·`POTIONS`·`MONSTER_STATS`·`MONSTER_SPAWN_PROBABILITIES`·`MONSTER_ENCOUNTERS`·`PVE_DIFFICULTIES`·`PVE_HEALTH_CURVE`·`ARMOR_ASSETS`(디버그 장비용). 같은 경로를 UFS RuntimeDependency로 지정한다.
-- `SKILL_EFFECT_ASSETS`·`SKILL_CREATION_STATUS`·`SKILL_SOUND_ASSETS`·`MONSTER_ASSETS`는 자료 목록, `ITEM_DESIGN_DRAFT`는 기획 목록([ITEM_DESIGN 3절](ITEM_DESIGN.md#3-새-아이템-목록-초안))이다.
+- 런타임이 읽는 13개: `ITEM_DESIGN_DRAFT`·`ITEM_RARITY_PROBABILITIES`·`SKILL_BALANCE`·`SKILL_RARITY_PROBABILITIES`·`SKILL_STATUS_EFFECTS`·`ENCOUNTER_POOL`·`POTIONS`·`MONSTER_STATS`·`MONSTER_SPAWN_PROBABILITIES`·`MONSTER_ENCOUNTERS`·`PVE_DIFFICULTIES`·`PVE_HEALTH_CURVE`·`ARMOR_ASSETS`(디버그 장비용). 같은 경로를 UFS RuntimeDependency로 지정한다.
+- `SKILL_EFFECT_ASSETS`·`SKILL_CREATION_STATUS`·`SKILL_SOUND_ASSETS`·`MONSTER_ASSETS`는 자료 목록, `WEAPON_ASSETS`는 퇴역 목록이다.
 - CSV 변경은 이후 새 일반 Run에만 반영된다.
 
 **기존 경로(버전 0·prototype·개발 협동)**

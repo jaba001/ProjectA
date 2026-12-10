@@ -5,12 +5,75 @@
 #include "Game/Run/RunSkillBalanceTypes.h"
 #include "RunItemShopTypes.generated.h"
 
+// Flat character bonuses granted while an item is equipped; zero keeps legacy items unchanged.
+// 장착 중에 주는 고정 캐릭터 보너스이며 0이면 기존 아이템을 그대로 유지합니다.
+USTRUCT(BlueprintType)
+struct PROJECTA_API FRunItemStatBonus
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Stats")
+    float MaxHP = 0.f;
+
+    // Percent of the final maximum HP, applied after every flat bonus (-20 means -20%).
+    // 모든 고정 보너스 뒤의 최대 HP에 적용하는 백분율입니다(-20은 -20%).
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Stats")
+    float MaxHPPercent = 0.f;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Stats")
+    float Strength = 0.f;
+
+    // Agility is the combat Speed stat.
+    // 민첩은 전투의 속도 능력치입니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Stats")
+    float Agility = 0.f;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Stats")
+    float Intelligence = 0.f;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Stats")
+    int32 MaxMP = 0;
+
+    bool IsZero() const { return MaxHP == 0.f && MaxHPPercent == 0.f && Strength == 0.f && Agility == 0.f && Intelligence == 0.f && MaxMP == 0; }
+};
+
 // Keep catalog entries and purchases serializable without loading their source assets.
 // 원본 에셋을 로드하지 않고 카탈로그와 구매 내역을 직렬화 가능한 값으로 보관합니다.
 USTRUCT(BlueprintType)
 struct PROJECTA_API FRunItemDefinition
 {
     GENERATED_BODY()
+
+    // Design catalog identifier; empty for items from the retired weapon and armor CSVs.
+    // 기획 카탈로그 식별자이며 퇴역한 무기·방어구 CSV 아이템은 비어 있습니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item")
+    FName ItemId;
+
+    // Extra worn meshes for the same slot, such as a right bracer or shoulder pads.
+    // 오른쪽 팔목 보호대나 어깨 보호대처럼 같은 슬롯에 함께 입는 추가 메시입니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item")
+    TArray<FSoftObjectPath> ExtraVisualAssets;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Combat")
+    float MagicDamage = 0.f;
+
+    // Fraction of physical damage removed while equipped; negative values add damage.
+    // 장착 중 줄이는 물리 피해 비율이며 음수면 피해가 늘어납니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Combat")
+    float PhysicalReduction = 0.f;
+
+    // Zero uses the equipment profile's ammo capacity.
+    // 0이면 장비 프로필의 탄약 수를 사용합니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Combat")
+    int32 AmmoCapacity = 0;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Stats")
+    FRunItemStatBonus Stats;
+
+    // Design items grant exactly these skills instead of drawing from the weapon skill pool.
+    // 기획 아이템은 무기 스킬 풀에서 추첨하지 않고 이 스킬을 그대로 부여합니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Generation")
+    TArray<FSoftObjectPath> FixedSkills;
 
     UPROPERTY(BlueprintReadOnly, Category = "Shop")
     FSoftObjectPath Asset;
