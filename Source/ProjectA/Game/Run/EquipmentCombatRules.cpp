@@ -2,11 +2,13 @@
 #include "Combat/Round/CombatRoundTypes.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentTypes.h"
+#include "Game/Run/RunItemShopCatalog.h"
 
 namespace EquipmentCombatRules
 {
     UE_DEFINE_GAMEPLAY_TAG(CommonBowTag, "Item.Weapon.Bow.Common");
     UE_DEFINE_GAMEPLAY_TAG(QuiverTag, "Item.Weapon.ArrowBolt.Quiver");
+    UE_DEFINE_GAMEPLAY_TAG_STATIC(ShieldTag, "Item.Weapon.Shield");
 }
 
 UEquipmentCombatRules::UEquipmentCombatRules()
@@ -43,22 +45,19 @@ bool EquipmentCombatRules::Matches(const TArray<FRunEquipmentVisual>& Equipment,
     return true;
 }
 
+bool EquipmentCombatRules::IsDamageWeapon(const FGameplayTagContainer& ItemTags)
+{
+    return ItemTags.HasTag(RunItemShopCatalog::GetWeaponTag()) && !ItemTags.HasTag(ShieldTag) && !ItemTags.HasTag(QuiverTag);
+}
+
 bool EquipmentCombatRules::ResolveDamage(const TArray<FRunEquipmentVisual>& Equipment, FGameplayTag Slot, float& OutDamage)
 {
     OutDamage = 0.f;
-    const FGameplayTag Weapon = FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon"));
-    const FGameplayTag Shield = FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Shield"));
     int32 Count = 0;
     for (const FRunEquipmentVisual& Item : Equipment)
     {
         if (Item.SlotTag != URunEquipmentCatalog::GetWeaponSlot(0) && Item.SlotTag != URunEquipmentCatalog::GetWeaponSlot(1)) continue;
-        if ((Slot.IsValid() && Item.SlotTag != Slot)
-            || !Item.ItemTags.HasTag(Weapon)
-            || Item.ItemTags.HasTag(Shield)
-            || Item.ItemTags.HasTag(QuiverTag))
-        {
-            continue;
-        }
+        if ((Slot.IsValid() && Item.SlotTag != Slot) || !IsDamageWeapon(Item.ItemTags)) continue;
         if (!FMath::IsFinite(Item.WeaponDamage)
             || Item.WeaponDamage < 0.f
             || Item.WeaponDamage > 1000000.f)

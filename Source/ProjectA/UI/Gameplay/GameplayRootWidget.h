@@ -13,7 +13,6 @@ class UCombatHUDWidget;
 class UEncounterResultWidget;
 class URunMapWidget;
 class URunEncounterWidget;
-class URunStateSubsystem;
 class UBorder;
 class UButton;
 class UTextBlock;
@@ -27,7 +26,6 @@ class PROJECTA_API UGameplayRootWidget : public UCommonUserWidget
     GENERATED_BODY()
 
 public:
-    void RefreshFlow(const URunStateSubsystem* RunState, const FText& FlowMessage);
     void RefreshFlowView(const FGameplayViewState& View, bool bAllowRunCommands, bool bCanRetryCheckpoint = false, bool bWorldPresentation = false, bool bPresentationTransition = false);
     void RefreshDevelopmentLobby(ADevelopmentCoopLobby* Lobby);
     bool IsUtilityMenuOpen() const;

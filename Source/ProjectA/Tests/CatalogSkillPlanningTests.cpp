@@ -58,6 +58,8 @@ bool FCatalogSkillLegacyProfileTest::RunTest(const FString& Parameters)
     Skill.Approach = ECombatRoundApproach::None;
     TestFalse(TEXT("Legacy ground definitions retain tile targeting"), CombatRoundRules::UsesUnitTarget(Skill));
     TestTrue(TEXT("The legacy profile remains valid"), CombatRoundRules::IsValidSkill(Skill));
+    Skill.TargetRule = ESkillTargetRule::AllyUnit;
+    TestFalse(TEXT("Ally support without effect collision has no team-aware hit geometry"), CombatRoundRules::IsValidSkill(Skill));
     Skill.bUseEffectCollision = true;
     Skill.TargetRule = ESkillTargetRule::EnemyTile;
     TestFalse(TEXT("New area attacks use tile targeting"), CombatRoundRules::UsesUnitTarget(Skill));

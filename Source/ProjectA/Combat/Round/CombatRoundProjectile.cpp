@@ -230,7 +230,7 @@ void ACombatRoundProjectile::AdvanceProjectile(float DeltaSeconds, double Presen
     // 월드 지형은 WorldDynamic을 Block해야 하며 Visibility 전용 그리드 박스와 Overlap 센서는 벽이 아닙니다.
     if (GetWorld()->OverlapBlockingTestByChannel(Start, FQuat::Identity, ECC_WorldDynamic, Shape, WorldQueryParams, WorldResponses))
     {
-        if (!ImpactVisual.Niagara.IsNull() || !ImpactVisual.Cascade.IsNull() || !ImpactVisual.Sound.IsNull()) MulticastImpact(ImpactVisual, FTransform(GetActorQuat(), Start));
+        if (CombatSkillPresentation::HasAny(ImpactVisual)) MulticastImpact(ImpactVisual, FTransform(GetActorQuat(), Start));
         ResolveProjectile();
         return;
     }
@@ -292,7 +292,7 @@ void ACombatRoundProjectile::AdvanceProjectile(float DeltaSeconds, double Presen
     if (bHitWorld && (Candidates.IsEmpty() || CombatCollisionPolicy::IsBlockedByWorld(bHitWorld, WorldHitTime, Candidates[0].Time)))
     {
         SetActorLocation(WorldHit.bStartPenetrating ? Start : FVector(WorldHit.Location), false, nullptr, ETeleportType::TeleportPhysics);
-        if (!ImpactVisual.Niagara.IsNull() || !ImpactVisual.Cascade.IsNull() || !ImpactVisual.Sound.IsNull()) MulticastImpact(ImpactVisual, FTransform(GetActorQuat(), GetActorLocation()));
+        if (CombatSkillPresentation::HasAny(ImpactVisual)) MulticastImpact(ImpactVisual, FTransform(GetActorQuat(), GetActorLocation()));
         ResolveProjectile();
         return;
     }
@@ -324,7 +324,7 @@ void ACombatRoundProjectile::ResolveProjectile(AUnitBase* HitUnit, bool bDestroy
     bResolved = true;
     if (SourceUnit.IsValid() && IsEligibleTarget(HitUnit))
     {
-        if (!ImpactVisual.Niagara.IsNull() || !ImpactVisual.Cascade.IsNull() || !ImpactVisual.Sound.IsNull()) MulticastImpact(ImpactVisual, FTransform(GetActorQuat(), GetActorLocation()));
+        if (CombatSkillPresentation::HasAny(ImpactVisual)) MulticastImpact(ImpactVisual, FTransform(GetActorQuat(), GetActorLocation()));
         OnImpact.Broadcast(SourceUnit.Get(), HitUnit, DamageAmount);
     }
     OnImpact.Clear();

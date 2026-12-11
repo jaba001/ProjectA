@@ -59,7 +59,7 @@ if not defaults.get_editor_property("local_opponent_catalog"):
 slot_id = "SampleOpponent"
 slot_name = unreal.PartySnapshotLibrary.get_save_slot_name(slot_id)
 if not unreal.GameplayStatics.does_save_game_exist(slot_name, 0):
-    stats = unreal.PartySnapshotStats(max_hp=100.0, current_hp=100.0, max_action_points=2, max_sub_action_points=1, move_range=1)
+    stats = unreal.PartySnapshotStats(max_hp=100.0, current_hp=100.0, max_sub_action_points=1, move_range=1)
     member = unreal.PartySnapshotMember(member_id="SampleArcher", class_id="Archer", character_name="Snapshot Archer", stats=stats, skill_ids=["DefaultAttack"], formation_slot=0)
     snapshot = unreal.PartySnapshot(schema_version=1, content_version=1, snapshot_id="SampleOpponentV1", members=[member])
     result = unreal.PartySnapshotLibrary.save_snapshot(slot_id, snapshot)

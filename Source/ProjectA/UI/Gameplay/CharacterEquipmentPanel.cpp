@@ -21,6 +21,7 @@
 #include "Profession/ProfessionBase.h"
 #include "UI/Gameplay/EquipmentDragDropOperation.h"
 #include "UI/Gameplay/EquipmentItemSlotWidget.h"
+#include "UI/Gameplay/RunItemPresentation.h"
 #include "UI/Theme/DemonicUITheme.h"
 
 UTextBlock* UCharacterEquipmentPanel::AddText(UVerticalBox* Parent, const FText& Text, int32 FontSize, float BottomPadding)
@@ -85,13 +86,15 @@ void UCharacterEquipmentPanel::NativeOnInitialized()
     EquipmentSlot->SetVerticalAlignment(VAlign_Fill);
 
     const TArray<FGameplayTag> Tags = URunEquipmentCatalog::GetSlotTags();
-    AddEquipmentSlot(Tags[0], TEXT("Weapon"), NSLOCTEXT("Equipment", "MainHand", "주 무기"), 0, 0);
-    AddEquipmentSlot(Tags[2], TEXT("Head"), NSLOCTEXT("Equipment", "Head", "투구"), 0, 1);
-    AddEquipmentSlot(Tags[1], TEXT("Weapon"), NSLOCTEXT("Equipment", "OffHand", "보조 무기"), 0, 2);
-    AddEquipmentSlot(Tags[3], TEXT("Hands"), NSLOCTEXT("Equipment", "Hands", "장갑"), 1, 0);
-    AddEquipmentSlot(Tags[5], TEXT("Body"), NSLOCTEXT("Equipment", "Body", "갑옷"), 1, 1);
-    AddEquipmentSlot(Tags[6], TEXT("Accessory"), NSLOCTEXT("Equipment", "Accessory", "액세서리"), 1, 2);
-    AddEquipmentSlot(Tags[4], TEXT("Feet"), NSLOCTEXT("Equipment", "Feet", "신발"), 2, 1);
+    // Slot labels come from RunItemPresentation so every panel names a slot the same way.
+    // 모든 화면이 같은 슬롯 이름을 쓰도록 슬롯 라벨은 RunItemPresentation에서 가져옵니다.
+    AddEquipmentSlot(Tags[0], TEXT("Weapon"), RunItemPresentation::SlotName(Tags[0]), 0, 0);
+    AddEquipmentSlot(Tags[2], TEXT("Head"), RunItemPresentation::SlotName(Tags[2]), 0, 1);
+    AddEquipmentSlot(Tags[1], TEXT("Weapon"), RunItemPresentation::SlotName(Tags[1]), 0, 2);
+    AddEquipmentSlot(Tags[3], TEXT("Hands"), RunItemPresentation::SlotName(Tags[3]), 1, 0);
+    AddEquipmentSlot(Tags[5], TEXT("Body"), RunItemPresentation::SlotName(Tags[5]), 1, 1);
+    AddEquipmentSlot(Tags[6], TEXT("Accessory"), RunItemPresentation::SlotName(Tags[6]), 1, 2);
+    AddEquipmentSlot(Tags[4], TEXT("Feet"), RunItemPresentation::SlotName(Tags[4]), 2, 1);
     HintText = AddText(EquipmentContent, FText::GetEmpty(), 15, 8.0f);
     Theme.ApplyControls(WidgetTree);
 }
@@ -114,7 +117,7 @@ void UCharacterEquipmentPanel::AddEquipmentSlot(FGameplayTag SlotTag, FName Slot
 void UCharacterEquipmentPanel::RefreshEquipment(const FGameplayViewState& View, FGuid CharacterId)
 {
     if (!CharacterText || !StatusText || !EquipmentSlots) return;
-    const FRunPartyMember* Member = CharacterId.IsValid() ? View.PartyMembers.FindByPredicate([CharacterId](const FRunPartyMember& Candidate) { return Candidate.CharacterId == CharacterId && Candidate.bCreated; }) : nullptr;
+    const FRunPartyMember* Member = View.FindCreatedMember(CharacterId);
     const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
     DisplayedMember = Member ? *Member : FRunPartyMember();
     bCanChangeEquipment = Member && Controller && Controller->CanChangeEquipment(View, CharacterId);

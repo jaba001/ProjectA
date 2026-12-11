@@ -146,15 +146,6 @@ bool FEncounterDungeonLayoutDirectionTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Server offer index zero is labelled as the left door."), EncounterDungeonLayout::GetDirectionLabel(0), NSLOCTEXT("EncounterDungeon", "Left", "왼쪽 문"));
     TestEqual(TEXT("Server offer index one is labelled straight."), EncounterDungeonLayout::GetDirectionLabel(1), NSLOCTEXT("EncounterDungeon", "Straight", "직진"));
     TestEqual(TEXT("Server offer index two is labelled as the right door."), EncounterDungeonLayout::GetDirectionLabel(2), NSLOCTEXT("EncounterDungeon", "Right", "오른쪽 문"));
-    for (int32 Direction = 0; Direction < 3; ++Direction)
-    {
-        TestTrue(TEXT("Legacy path calls preserve variant zero exactly."), EncounterDungeonLayout::GetPath(Direction) == EncounterDungeonLayout::GetPath(Direction, 0));
-        TestTrue(TEXT("Legacy NPC placement preserves variant zero exactly."), EncounterDungeonLayout::GetStageTransform(Direction).Equals(EncounterDungeonLayout::GetStageTransform(Direction, 0)));
-    }
-    const TArray<FEncounterDungeonFloorRegion> LegacyFloor = EncounterDungeonLayout::GetFloorRegions();
-    const TArray<FEncounterDungeonFloorRegion> VariantZeroFloor = EncounterDungeonLayout::GetFloorRegions(0);
-    TestEqual(TEXT("Default floor calls preserve the variant-zero region count."), LegacyFloor.Num(), VariantZeroFloor.Num());
-    for (int32 Index = 0; Index < LegacyFloor.Num(); ++Index) TestTrue(TEXT("Default floor calls preserve every variant-zero region."), LegacyFloor[Index].Transform.Equals(VariantZeroFloor[Index].Transform) && LegacyFloor[Index].HalfExtent.Equals(VariantZeroFloor[Index].HalfExtent));
     for (const int32 InvalidVariant : {-1, EncounterDungeonLayout::VariantCount, MAX_int32})
     {
         TestTrue(TEXT("An invalid saved layout cannot create scenery or route points."), EncounterDungeonLayout::GetFloorRegions(InvalidVariant).IsEmpty() && EncounterDungeonLayout::GetPath(0, InvalidVariant).IsEmpty());
@@ -163,8 +154,8 @@ bool FEncounterDungeonLayoutDirectionTest::RunTest(const FString& Parameters)
     }
     for (const int32 InvalidDirection : {-1, 3, MAX_int32})
     {
-        TestTrue(TEXT("An invalid direction cannot create a route or display an offer label."), EncounterDungeonLayout::GetPath(InvalidDirection).IsEmpty() && EncounterDungeonLayout::GetDirectionLabel(InvalidDirection).IsEmpty());
-        TestTrue(TEXT("An invalid direction cannot offset an NPC into an unrelated room."), EncounterDungeonLayout::GetStageTransform(InvalidDirection).Equals(FTransform::Identity));
+        TestTrue(TEXT("An invalid direction cannot create a route or display an offer label."), EncounterDungeonLayout::GetPath(InvalidDirection, 0).IsEmpty() && EncounterDungeonLayout::GetDirectionLabel(InvalidDirection).IsEmpty());
+        TestTrue(TEXT("An invalid direction cannot offset an NPC into an unrelated room."), EncounterDungeonLayout::GetStageTransform(InvalidDirection, 0).Equals(FTransform::Identity));
         TestTrue(TEXT("An invalid direction cannot create a door departure path."), EncounterDungeonLayout::GetExitPath(InvalidDirection, 0).IsEmpty());
     }
     return true;

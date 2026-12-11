@@ -64,6 +64,13 @@ FString GetOptionsLanguage()
 #endif
     return UKismetInternationalizationLibrary::GetCurrentLanguage();
 }
+
+// Status text shown after settings are saved, depending on whether the pending language was applied.
+// 설정 저장 후 대기 중인 언어 적용 여부에 따라 표시할 상태 문구입니다.
+FText GetSavedStatusText(bool bLanguageApplied)
+{
+    return bLanguageApplied ? NSLOCTEXT("Options", "Saved", "설정을 적용하고 저장했습니다.") : NSLOCTEXT("Options", "LanguageFailed", "화면·그래픽 설정은 저장했지만 언어를 적용하지 못했습니다. 언어 리소스를 확인한 뒤 다시 시도해 주세요.");
+}
 }
 
 UOptionsWidget::UOptionsWidget()
@@ -192,8 +199,6 @@ void UOptionsWidget::NativeOnInitialized()
     UOverlaySlot* ConfirmationSlot = Root->AddChildToOverlay(ConfirmationPanel);
     ConfirmationSlot->SetHorizontalAlignment(HAlign_Fill);
     ConfirmationSlot->SetVerticalAlignment(VAlign_Fill);
-    ConfirmationPanel->SetHorizontalAlignment(HAlign_Center);
-    ConfirmationPanel->SetVerticalAlignment(VAlign_Center);
     USizeBox* ConfirmationSize = WidgetTree->ConstructWidget<USizeBox>();
     ConfirmationSize->SetWidthOverride(620.0f);
     UScaleBox* ConfirmationFit = WidgetTree->ConstructWidget<UScaleBox>();
@@ -416,7 +421,7 @@ void UOptionsWidget::ApplyOptions()
         Settings->SaveSettings();
         const bool bLanguageApplied = ApplyPendingLanguage();
         RefreshOptions();
-        Status->SetText(bLanguageApplied ? NSLOCTEXT("Options", "Saved", "설정을 적용하고 저장했습니다.") : NSLOCTEXT("Options", "LanguageFailed", "화면·그래픽 설정은 저장했지만 언어를 적용하지 못했습니다. 언어 리소스를 확인한 뒤 다시 시도해 주세요."));
+        Status->SetText(GetSavedStatusText(bLanguageApplied));
         return;
     }
     // ApplySettings saves immediately; preview without writing the unconfirmed video mode to disk.
@@ -456,7 +461,7 @@ void UOptionsWidget::ConfirmOptions()
     SetFullscreenShortcutsBlocked(false);
     SetConfirmationVisible(false);
     RefreshOptions();
-    Status->SetText(bLanguageApplied ? NSLOCTEXT("Options", "Saved", "설정을 적용하고 저장했습니다.") : NSLOCTEXT("Options", "LanguageFailed", "화면·그래픽 설정은 저장했지만 언어를 적용하지 못했습니다. 언어 리소스를 확인한 뒤 다시 시도해 주세요."));
+    Status->SetText(GetSavedStatusText(bLanguageApplied));
     ApplyButton->SetFocus();
 }
 
@@ -562,10 +567,6 @@ void UOptionsWidget::NativeOnDeactivated()
     StopConfirmationTicker();
     if (ObservedViewport.IsValid()) ObservedViewport->OnCloseRequested().RemoveAll(this);
     ObservedViewport.Reset();
-    if (AMainMenuPlayerController* Controller = Cast<AMainMenuPlayerController>(GetOwningPlayer()))
-    {
-        if (UMainMenuRootWidget* Root = Controller->GetMainMenuRootWidget()) Root->SetMainStackHiddenByMenu(false);
-    }
     Super::NativeOnDeactivated();
 }
 

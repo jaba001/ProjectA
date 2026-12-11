@@ -373,7 +373,7 @@ def main():
     for entry in selected:
         profile = make_profile(entry, inspections)
         settings = SPEC["profiles"][entry["profile"]]
-        properties = {"skill_id": entry["skill_id"], "skill_name": entry["name"], "skill_description": description(entry), "use_round_definition": True, "round_definition": profile, "ability_class": None, "action_point_cost": SPEC["defaults"]["action_point_cost"], "target_rule": getattr(unreal.SkillTargetRule, settings["target_rule"]), "area_type": unreal.SkillAreaType.SINGLE, "area_radius": 0, "move_to_target": settings["approach"] == "UNIT"}
+        properties = {"skill_id": entry["skill_id"], "skill_name": entry["name"], "skill_description": description(entry), "use_round_definition": True, "round_definition": profile, "ability_class": None, "target_rule": getattr(unreal.SkillTargetRule, settings["target_rule"]), "area_type": unreal.SkillAreaType.SINGLE, "area_radius": 0, "move_to_target": settings["approach"] == "UNIT"}
         skill, is_new = obtain(entry["destination"], unreal.SkillDefinitionDataAsset)
         modified = set_or_check(skill, properties, is_new, entry)
         if modified:

@@ -39,8 +39,8 @@ public:
     FGameplayAttributeData Shield;
     ATTRIBUTE_ACCESSORS(UAS_Unit, Shield)
 
-    // Speed directly controls round timing without changing action points.
-    // 속도는 행동력을 변경하지 않고 라운드 실행 시간을 직접 결정합니다.
+    // Speed directly controls round timing.
+    // 속도는 라운드 실행 시간을 직접 결정합니다.
     UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Speed, Category = "Attributes")
     FGameplayAttributeData Speed;
     ATTRIBUTE_ACCESSORS(UAS_Unit, Speed)

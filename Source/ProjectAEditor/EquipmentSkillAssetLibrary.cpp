@@ -349,17 +349,19 @@ bool UEquipmentSkillAssetLibrary::ValidateDoubleStrike(USkillDefinitionDataAsset
     {
         return false;
     }
-    TArray<FRunItemDefinition> Weapons;
-    if (!RunItemShopCatalog::Load(Weapons, Error)) return false;
+    TArray<FRunItemDefinition> CatalogItems;
+    if (!RunItemShopCatalog::Load(CatalogItems, Error)) return false;
     const FSoftObjectPath SkillPath(Skill);
-    for (const FRunItemDefinition& Weapon : Weapons)
+    for (const FRunItemDefinition& Item : CatalogItems)
     {
-        const bool bDagger = Weapon.Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Dagger")));
-        if (Weapon.WeaponDamage != 10.f || EquipmentCombatRules::GetIntrinsicSkills(Weapon.Tags).Contains(SkillPath) != bDagger) return false;
-        if (bDagger && (RunItemPresentation::GrantedSkills(Weapon).IsEmpty() || RunItemPresentation::SkillDetails(Weapon).IsEmpty())) return false;
+        const bool bDagger = Item.Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Dagger")));
+        // Per-item damage is CSV balance data; only the tag-driven skill grant is part of this contract.
+        // 아이템별 피해량은 CSV 밸런스 데이터이므로 태그 기반 스킬 부여만 이 계약에서 검증합니다.
+        if (EquipmentCombatRules::GetIntrinsicSkills(Item.Tags).Contains(SkillPath) != bDagger) return false;
+        if (bDagger && (RunItemPresentation::GrantedSkills(Item).IsEmpty() || RunItemPresentation::SkillDetails(Item).IsEmpty())) return false;
         if (bDagger)
         {
-            FRunItemDefinition Generated = Weapon;
+            FRunItemDefinition Generated = Item;
             Generated.GenerationVersion = 1;
             Generated.GrantedSkills = {FSoftObjectPath(BasicAttack)};
             const auto Details = RunItemPresentation::SkillDetails(Generated);
@@ -376,7 +378,7 @@ bool UEquipmentSkillAssetLibrary::ValidateDoubleStrike(USkillDefinitionDataAsset
     Member.bHasSkillLoadout = true;
     Member.ClassId = TEXT("Rogue");
     Member.InnateSkills = {FSoftObjectPath(BasicAttack)};
-    RunEquipmentRules::InitializeStartingEquipment(Member, Weapons);
+    RunEquipmentRules::InitializeStartingEquipment(Member, CatalogItems);
     if (Member.Items.Num() != 2
         || RunEquipmentRules::FindItemIndexAtSlot(Member, Main) != 0
         || RunEquipmentRules::FindItemIndexAtSlot(Member, Off) != 1)

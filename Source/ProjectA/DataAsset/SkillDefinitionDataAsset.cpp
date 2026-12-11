@@ -76,17 +76,6 @@ FText USkillDefinitionDataAsset::GetTargetCoverageText() const
     return ResolveRoundSkill(Skill, Error) ? CombatRoundRules::TargetCoverageText(Skill) : FText::GetEmpty();
 }
 
-FText USkillDefinitionDataAsset::GetMPCostText() const
-{
-    const int32 Cost = bUseRoundDefinition ? RoundDefinition.MPCost : MPCost;
-    if (!UnitDataRules::IsValidMPCost(Cost))
-    {
-        return NSLOCTEXT("SkillCost", "InvalidMP", "Invalid MP / MP 오류");
-    }
-
-    return FText::Format(NSLOCTEXT("SkillCost", "MPAmount", "MP {0}"), FText::AsNumber(Cost));
-}
-
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
 

@@ -175,30 +175,6 @@ namespace
         return nullptr;
     }
 
-    bool IsCompatibleReferencePose(const USkeleton* Source, const USkeleton* Target)
-    {
-        if (!IsValid(Source) || !IsValid(Target)) return false;
-        const FReferenceSkeleton& SourceBones = Source->GetReferenceSkeleton();
-        const FReferenceSkeleton& TargetBones = Target->GetReferenceSkeleton();
-        if (TargetBones.GetRawBoneNum() == 0) return false;
-        for (int32 Index = 0; Index < TargetBones.GetRawBoneNum(); ++Index)
-        {
-            const FName BoneName = TargetBones.GetBoneName(Index);
-            const int32 SourceIndex = SourceBones.FindBoneIndex(BoneName);
-            if (SourceIndex == INDEX_NONE) return false;
-            const int32 SourceParent = SourceBones.GetParentIndex(SourceIndex);
-            const int32 TargetParent = TargetBones.GetParentIndex(Index);
-            const FName SourceParentName = SourceParent == INDEX_NONE ? NAME_None : SourceBones.GetBoneName(SourceParent);
-            const FName TargetParentName = TargetParent == INDEX_NONE ? NAME_None : TargetBones.GetBoneName(TargetParent);
-            if (SourceParentName != TargetParentName || !SourceBones.GetRefBonePose()[SourceIndex].Equals(TargetBones.GetRefBonePose()[Index], 0.0001))
-            {
-                UE_LOG(LogWarriorAssetLibrary, Error, TEXT("Reference hierarchy or pose differs for bone %s / 본 계층 또는 기준 자세가 다릅니다"), *BoneName.ToString());
-                return false;
-            }
-        }
-        return true;
-    }
-
     bool ValidateExternalSkeletonSlots(const TArray<UObject*>& Assets, const USkeleton* Skeleton, bool bIncludeReferencedAssets)
     {
         if (IsProjectCopy(Skeleton)) return true;
@@ -425,23 +401,6 @@ bool UWarriorAssetLibrary::RemoveUnusedAssetRedirector(FName PackageName)
     if (!ObjectTools::DeleteSingleObject(Redirector, false)) return false;
     ObjectTools::CleanupAfterSuccessfulDelete({Package}, false);
     return !FPackageName::DoesPackageExist(PackagePath);
-}
-
-bool UWarriorAssetLibrary::AssignMeshSkeleton(USkeletalMesh* Mesh, USkeleton* Skeleton)
-{
-    if (!IsProjectCopy(Mesh) || !IsProjectCopy(Skeleton) || !IsCompatibleReferencePose(Mesh->GetSkeleton(), Skeleton)) return Fail(TEXT("Mesh skeleton assignment requires compatible project copies / 호환되는 메시와 스켈레톤 작업 사본이 필요합니다"));
-    Mesh->Modify();
-    Mesh->SetSkeleton(Skeleton);
-    Mesh->PostEditChange();
-    Mesh->MarkPackageDirty();
-    return Mesh->GetSkeleton() == Skeleton;
-}
-
-bool UWarriorAssetLibrary::SetSkeletonPreviewMesh(USkeleton* Skeleton, USkeletalMesh* Mesh)
-{
-    if (!IsProjectCopy(Skeleton) || !IsProjectCopy(Mesh) || Mesh->GetSkeleton() != Skeleton) return Fail(TEXT("Skeleton preview requires project copies sharing the same skeleton / 스켈레톤 미리보기에는 동일한 스켈레톤을 사용하는 작업 사본이 필요합니다"));
-    Skeleton->SetPreviewMesh(Mesh);
-    return Skeleton->GetPreviewMesh(false) == Mesh;
 }
 
 bool UWarriorAssetLibrary::RetargetAnimations(const TArray<UObject*>& Assets, USkeletalMesh* SourceMesh, USkeletalMesh* TargetMesh, UIKRetargeter* Retargeter, const FString& Destination, const FString& Suffix, bool bOverwriteExistingFiles, bool bIncludeReferencedAssets)

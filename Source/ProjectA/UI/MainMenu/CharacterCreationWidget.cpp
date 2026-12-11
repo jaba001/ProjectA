@@ -45,11 +45,6 @@ const TArray<FName>& GetAvailablePartyClassIds()
 constexpr float PartySlotsFixedHeight = 260.0f;
 }
 
-UCharacterCreationWidget::UCharacterCreationWidget()
-    : CurrentCharacterClassId(TEXT("Warrior"))
-{
-}
-
 void UCharacterCreationWidget::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
@@ -58,11 +53,18 @@ void UCharacterCreationWidget::NativeOnInitialized()
         PartyDefinition = LoadObject<UPartyDefinitionDataAsset>(nullptr, TEXT("/Game/User_JeHoon/Blueprint/DataAsset/Parties/DA_VerticalSliceParty.DA_VerticalSliceParty"));
     }
 
+    // Warn when the required party catalog could not be resolved.
+    // 필수 파티 카탈로그를 찾지 못하면 경고한다.
+    if (!PartyDefinition)
+    {
+        UE_LOG(LogProjectA, Warning, TEXT("[CharacterCreationWidget] PartyDefinition is not set and DA_VerticalSliceParty could not be loaded."));
+    }
+
     if (bCreateLayoutInCode)
     {
         EnsureCodeGeneratedLayout();
     }
-    else if (!BackgroundBlocker && !FullscreenInputBlocker)
+    else if (!FullscreenInputBlocker)
     {
         UE_LOG(LogProjectA, Warning, TEXT("[CharacterCreationWidget] Background blocker is missing and code-generated layout is disabled."));
     }
@@ -79,8 +81,11 @@ void UCharacterCreationWidget::NativeOnInitialized()
         if (UTextBlock* Label = Button ? Cast<UTextBlock>(Button->GetContent()) : nullptr) Label->SetText(Text);
     };
     Relabel(Button_StartGame, NSLOCTEXT("CharacterCreation", "StartGame", "게임 시작"));
-    for (UButton* Button : {Button_Slot0_ClassInfo.Get(), Button_Slot1_ClassInfo.Get(), Button_Slot2_ClassInfo.Get(), Button_Slot3_ClassInfo.Get()}) Relabel(Button, NSLOCTEXT("CharacterCreation", "ClassInfo", "클래스 정보"));
-    for (UButton* Button : {Button_Slot0_Create.Get(), Button_Slot1_Create.Get(), Button_Slot2_Create.Get(), Button_Slot3_Create.Get()}) Relabel(Button, NSLOCTEXT("CharacterCreation", "CreateCharacter", "캐릭터 생성하기"));
+    for (const FCharacterCreationSlotWidgets& SlotPresentation : SlotWidgets)
+    {
+        Relabel(SlotPresentation.ClassInfo, NSLOCTEXT("CharacterCreation", "ClassInfo", "클래스 정보"));
+        Relabel(SlotPresentation.CreateButton, NSLOCTEXT("CharacterCreation", "CreateCharacter", "캐릭터 생성하기"));
+    }
 
     if (FullscreenInputBlocker)
     {
@@ -88,59 +93,6 @@ void UCharacterCreationWidget::NativeOnInitialized()
     }
 
     ConfigurePartySlotsFixedHeight();
-
-    if (BackgroundBlocker)
-    {
-        ConfigureBackgroundBlocker();
-    }
-
-    if (CenterPanelBackground)
-    {
-        ConfigureCenterPanelBackground();
-    }
-
-    if (EditableTextBox_Name)
-    {
-        EditableTextBox_Name->OnTextChanged.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleNameTextChanged);
-    }
-
-    if (Button_Warrior)
-    {
-        if (UTextBlock* Label = Cast<UTextBlock>(Button_Warrior->GetChildAt(0)))
-        {
-            Label->SetText(GetDisplayNameForClassId(TEXT("Warrior")));
-        }
-        Button_Warrior->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleWarriorClicked);
-    }
-
-    if (Button_Archer)
-    {
-        if (UTextBlock* Label = Cast<UTextBlock>(Button_Archer->GetChildAt(0)))
-        {
-            Label->SetText(GetDisplayNameForClassId(TEXT("Archer")));
-        }
-        Button_Archer->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleArcherClicked);
-    }
-
-    if (Button_Mage)
-    {
-        if (UTextBlock* Label = Cast<UTextBlock>(Button_Mage->GetChildAt(0)))
-        {
-            Label->SetText(GetDisplayNameForClassId(TEXT("Mage")));
-        }
-        Button_Mage->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleMageClicked);
-    }
-
-    if (Button_Rogue)
-    {
-        if (UTextBlock* Label = Cast<UTextBlock>(Button_Rogue->GetChildAt(0))) Label->SetText(GetDisplayNameForClassId(TEXT("Rogue")));
-        Button_Rogue->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleRogueClicked);
-    }
-
-    if (Button_Back)
-    {
-        Button_Back->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleBackClicked);
-    }
 
     if (Button_Close)
     {
@@ -164,127 +116,66 @@ void UCharacterCreationWidget::NativeOnInitialized()
         }
     }
 
-    if (Button_Slot0_Create)
+    // Click handler names per party slot, in Create/Prev/Next/Edit/Delete/ClassInfo/PlayerControl order.
+    // 파티 슬롯별 클릭 핸들러 이름이며 생성/이전/다음/수정/삭제/클래스 정보/직접 조작 순서입니다.
+    static const FName SlotClickHandlers[FCharacterPartyDraft::Capacity][7] =
     {
-        Button_Slot0_Create->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot0CreateClicked);
+        {
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot0CreateClicked),
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot0PrevClicked),
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot0NextClicked),
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot0EditClicked),
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot0DeleteClicked),
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot0ClassInfoClicked),
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot0ControlClicked)
+        },
+        {
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot1CreateClicked),
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot1PrevClicked),
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot1NextClicked),
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot1EditClicked),
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot1DeleteClicked),
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot1ClassInfoClicked),
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot1ControlClicked)
+        },
+        {
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot2CreateClicked),
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot2PrevClicked),
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot2NextClicked),
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot2EditClicked),
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot2DeleteClicked),
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot2ClassInfoClicked),
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot2ControlClicked)
+        },
+        {
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot3CreateClicked),
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot3PrevClicked),
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot3NextClicked),
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot3EditClicked),
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot3DeleteClicked),
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot3ClassInfoClicked),
+            GET_FUNCTION_NAME_CHECKED(UCharacterCreationWidget, HandleSlot3ControlClicked)
+        }
+    };
+
+    // Bind every party slot button to its per-slot UFUNCTION handler.
+    // 모든 파티 슬롯 버튼을 슬롯별 UFUNCTION 핸들러에 연결합니다.
+    for (int32 SlotIndex = 0; SlotIndex < SlotWidgets.Num() && SlotIndex < FCharacterPartyDraft::Capacity; ++SlotIndex)
+    {
+        const FCharacterCreationSlotWidgets& SlotPresentation = SlotWidgets[SlotIndex];
+        UButton* const Buttons[] = {SlotPresentation.CreateButton, SlotPresentation.PreviousClass, SlotPresentation.NextClass, SlotPresentation.Edit, SlotPresentation.Delete, SlotPresentation.ClassInfo, SlotPresentation.PlayerControl};
+        static_assert(UE_ARRAY_COUNT(Buttons) == UE_ARRAY_COUNT(SlotClickHandlers[0]), "Every slot button needs a click handler.");
+        for (int32 ButtonIndex = 0; ButtonIndex < static_cast<int32>(UE_ARRAY_COUNT(Buttons)); ++ButtonIndex)
+        {
+            if (Buttons[ButtonIndex])
+            {
+                FScriptDelegate Delegate;
+                Delegate.BindUFunction(this, SlotClickHandlers[SlotIndex][ButtonIndex]);
+                Buttons[ButtonIndex]->OnClicked.AddUnique(Delegate);
+            }
+        }
     }
 
-    if (Button_Slot0_Prev)
-    {
-        Button_Slot0_Prev->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot0PrevClicked);
-    }
-
-    if (Button_Slot0_Next)
-    {
-        Button_Slot0_Next->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot0NextClicked);
-    }
-
-    if (Button_Slot0_Edit)
-    {
-        Button_Slot0_Edit->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot0EditClicked);
-    }
-
-    if (Button_Slot0_Delete)
-    {
-        Button_Slot0_Delete->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot0DeleteClicked);
-    }
-
-    if (Button_Slot0_ClassInfo)
-    {
-        Button_Slot0_ClassInfo->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot0ClassInfoClicked);
-    }
-
-    if (Button_Slot1_Create)
-    {
-        Button_Slot1_Create->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot1CreateClicked);
-    }
-
-    if (Button_Slot1_Prev)
-    {
-        Button_Slot1_Prev->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot1PrevClicked);
-    }
-
-    if (Button_Slot1_Next)
-    {
-        Button_Slot1_Next->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot1NextClicked);
-    }
-
-    if (Button_Slot1_Edit)
-    {
-        Button_Slot1_Edit->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot1EditClicked);
-    }
-
-    if (Button_Slot1_Delete)
-    {
-        Button_Slot1_Delete->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot1DeleteClicked);
-    }
-
-    if (Button_Slot1_ClassInfo)
-    {
-        Button_Slot1_ClassInfo->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot1ClassInfoClicked);
-    }
-
-    if (Button_Slot2_Create)
-    {
-        Button_Slot2_Create->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot2CreateClicked);
-    }
-
-    if (Button_Slot2_Prev)
-    {
-        Button_Slot2_Prev->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot2PrevClicked);
-    }
-
-    if (Button_Slot2_Next)
-    {
-        Button_Slot2_Next->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot2NextClicked);
-    }
-
-    if (Button_Slot2_Edit)
-    {
-        Button_Slot2_Edit->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot2EditClicked);
-    }
-
-    if (Button_Slot2_Delete)
-    {
-        Button_Slot2_Delete->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot2DeleteClicked);
-    }
-
-    if (Button_Slot2_ClassInfo)
-    {
-        Button_Slot2_ClassInfo->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot2ClassInfoClicked);
-    }
-
-    if (Button_Slot3_Create)
-    {
-        Button_Slot3_Create->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot3CreateClicked);
-    }
-
-    if (Button_Slot3_Prev)
-    {
-        Button_Slot3_Prev->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot3PrevClicked);
-    }
-
-    if (Button_Slot3_Next)
-    {
-        Button_Slot3_Next->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot3NextClicked);
-    }
-
-    if (Button_Slot3_Edit)
-    {
-        Button_Slot3_Edit->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot3EditClicked);
-    }
-
-    if (Button_Slot3_Delete)
-    {
-        Button_Slot3_Delete->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot3DeleteClicked);
-    }
-
-    if (Button_Slot3_ClassInfo)
-    {
-        Button_Slot3_ClassInfo->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot3ClassInfoClicked);
-    }
-
-    RefreshPreview();
     RefreshClassSlotWidgets();
     const UDemonicUITheme& Theme = UDemonicUITheme::Get();
     Theme.ApplyControls(WidgetTree);
@@ -305,18 +196,9 @@ void UCharacterCreationWidget::EnsureCodeGeneratedLayout()
         return;
     }
 
-    if (BackgroundBlocker)
+    if (Button_Close || Button_StartGame)
     {
-        UE_LOG(LogProjectA, Warning, TEXT("[CharacterCreationWidget] Using designer BackgroundBlocker."));
-    }
-
-    if (EditableTextBox_Name || Button_Warrior || Button_Archer || Button_Mage || Button_Back || Button_Close || Button_StartGame)
-    {
-        if (!BackgroundBlocker)
-        {
-            UE_LOG(LogProjectA, Warning, TEXT("[CharacterCreationWidget] Background blocker is missing while designer character creation widgets are present."));
-        }
-
+        UE_LOG(LogProjectA, Warning, TEXT("[CharacterCreationWidget] Background blocker is missing while designer character creation widgets are present."));
         return;
     }
 
@@ -498,65 +380,6 @@ void UCharacterCreationWidget::EnsureCodeGeneratedLayout()
         return Button;
     };
 
-    auto AssignSlotWidgets = [this](int32 SlotIndex, UButton* CreateButton, UVerticalBox* EditorBox, UTextBlock* TitleText, UButton* PrevButton, UButton* NextButton, UImage* ClassIcon, UTextBlock* ClassNameText, UButton* EditButton, UButton* DeleteButton, UButton* ClassInfoButton)
-    {
-        if (SlotIndex == 0)
-        {
-            Button_Slot0_Create = CreateButton;
-            SlotEditorBox_0 = EditorBox;
-            Text_Slot0_Title = TitleText;
-            Button_Slot0_Prev = PrevButton;
-            Button_Slot0_Next = NextButton;
-            Image_Slot0_ClassIcon = ClassIcon;
-            Text_Slot0_ClassName = ClassNameText;
-            Button_Slot0_Edit = EditButton;
-            Button_Slot0_Delete = DeleteButton;
-            Button_Slot0_ClassInfo = ClassInfoButton;
-        }
-
-        if (SlotIndex == 1)
-        {
-            Button_Slot1_Create = CreateButton;
-            SlotEditorBox_1 = EditorBox;
-            Text_Slot1_Title = TitleText;
-            Button_Slot1_Prev = PrevButton;
-            Button_Slot1_Next = NextButton;
-            Image_Slot1_ClassIcon = ClassIcon;
-            Text_Slot1_ClassName = ClassNameText;
-            Button_Slot1_Edit = EditButton;
-            Button_Slot1_Delete = DeleteButton;
-            Button_Slot1_ClassInfo = ClassInfoButton;
-        }
-
-        if (SlotIndex == 2)
-        {
-            Button_Slot2_Create = CreateButton;
-            SlotEditorBox_2 = EditorBox;
-            Text_Slot2_Title = TitleText;
-            Button_Slot2_Prev = PrevButton;
-            Button_Slot2_Next = NextButton;
-            Image_Slot2_ClassIcon = ClassIcon;
-            Text_Slot2_ClassName = ClassNameText;
-            Button_Slot2_Edit = EditButton;
-            Button_Slot2_Delete = DeleteButton;
-            Button_Slot2_ClassInfo = ClassInfoButton;
-        }
-
-        if (SlotIndex == 3)
-        {
-            Button_Slot3_Create = CreateButton;
-            SlotEditorBox_3 = EditorBox;
-            Text_Slot3_Title = TitleText;
-            Button_Slot3_Prev = PrevButton;
-            Button_Slot3_Next = NextButton;
-            Image_Slot3_ClassIcon = ClassIcon;
-            Text_Slot3_ClassName = ClassNameText;
-            Button_Slot3_Edit = EditButton;
-            Button_Slot3_Delete = DeleteButton;
-            Button_Slot3_ClassInfo = ClassInfoButton;
-        }
-    };
-
     for (int32 SlotIndex = 0; SlotIndex < FCharacterPartyDraft::Capacity; ++SlotIndex)
     {
         const TArray<FName>& Classes = GetAvailablePartyClassIds();
@@ -608,7 +431,7 @@ void UCharacterCreationWidget::EnsureCodeGeneratedLayout()
             EditorBoxSlot->SetVerticalAlignment(VAlign_Center);
         }
 
-        UTextBlock* TitleText = AddTextToVerticalBox(SlotEditorBox, FName(*FString::Printf(TEXT("Text_Slot%d_Title"), SlotIndex)), DisplayName, FMargin(0.0f, 0.0f, 0.0f, 8.0f), HAlign_Center);
+        AddTextToVerticalBox(SlotEditorBox, FName(*FString::Printf(TEXT("Text_Slot%d_Title"), SlotIndex)), DisplayName, FMargin(0.0f, 0.0f, 0.0f, 8.0f), HAlign_Center);
         UHorizontalBox* SelectorBox = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), FName(*FString::Printf(TEXT("SlotSelectorBox_%d"), SlotIndex)));
 
         if (SelectorBox)
@@ -622,7 +445,7 @@ void UCharacterCreationWidget::EnsureCodeGeneratedLayout()
             }
         }
 
-        UButton* PrevButton = AddButtonToHorizontalBox(SelectorBox, FName(*FString::Printf(TEXT("Button_Slot%d_Prev"), SlotIndex)), FText::FromString(TEXT("<")));
+        AddButtonToHorizontalBox(SelectorBox, FName(*FString::Printf(TEXT("Button_Slot%d_Prev"), SlotIndex)), FText::FromString(TEXT("<")));
         UImage* ClassIcon = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), FName(*FString::Printf(TEXT("Image_Slot%d_ClassIcon"), SlotIndex)));
 
         if (SelectorBox && ClassIcon)
@@ -641,8 +464,8 @@ void UCharacterCreationWidget::EnsureCodeGeneratedLayout()
             }
         }
 
-        UButton* NextButton = AddButtonToHorizontalBox(SelectorBox, FName(*FString::Printf(TEXT("Button_Slot%d_Next"), SlotIndex)), FText::FromString(TEXT(">")));
-        UTextBlock* ClassNameText = AddTextToVerticalBox(SlotEditorBox, FName(*FString::Printf(TEXT("Text_Slot%d_ClassName"), SlotIndex)), DisplayName, FMargin(0.0f, 4.0f, 0.0f, 8.0f), HAlign_Center);
+        AddButtonToHorizontalBox(SelectorBox, FName(*FString::Printf(TEXT("Button_Slot%d_Next"), SlotIndex)), FText::FromString(TEXT(">")));
+        AddTextToVerticalBox(SlotEditorBox, FName(*FString::Printf(TEXT("Text_Slot%d_ClassName"), SlotIndex)), DisplayName, FMargin(0.0f, 4.0f, 0.0f, 8.0f), HAlign_Center);
         UHorizontalBox* ActionBox = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), FName(*FString::Printf(TEXT("SlotActionBox_%d"), SlotIndex)));
 
         if (ActionBox)
@@ -656,11 +479,9 @@ void UCharacterCreationWidget::EnsureCodeGeneratedLayout()
             }
         }
 
-        UButton* EditButton = AddButtonToHorizontalBox(ActionBox, FName(*FString::Printf(TEXT("Button_Slot%d_Edit"), SlotIndex)), NSLOCTEXT("CharacterCreation", "Edit", "수정"));
-        UButton* DeleteButton = AddButtonToHorizontalBox(ActionBox, FName(*FString::Printf(TEXT("Button_Slot%d_Delete"), SlotIndex)), FText::FromString(TEXT("X")));
-        UButton* ClassInfoButton = AddButtonToVerticalBox(SlotEditorBox, FName(*FString::Printf(TEXT("Button_Slot%d_ClassInfo"), SlotIndex)), NSLOCTEXT("CharacterCreation", "ClassInfo", "클래스 정보"), FMargin(0.0f, 0.0f, 0.0f, 0.0f));
-
-        AssignSlotWidgets(SlotIndex, CreateSlotButton, SlotEditorBox, TitleText, PrevButton, NextButton, ClassIcon, ClassNameText, EditButton, DeleteButton, ClassInfoButton);
+        AddButtonToHorizontalBox(ActionBox, FName(*FString::Printf(TEXT("Button_Slot%d_Edit"), SlotIndex)), NSLOCTEXT("CharacterCreation", "Edit", "수정"));
+        AddButtonToHorizontalBox(ActionBox, FName(*FString::Printf(TEXT("Button_Slot%d_Delete"), SlotIndex)), FText::FromString(TEXT("X")));
+        AddButtonToVerticalBox(SlotEditorBox, FName(*FString::Printf(TEXT("Button_Slot%d_ClassInfo"), SlotIndex)), NSLOCTEXT("CharacterCreation", "ClassInfo", "클래스 정보"), FMargin(0.0f, 0.0f, 0.0f, 0.0f));
 
         if (SlotIndex < FCharacterPartyDraft::Capacity - 1)
         {
@@ -697,29 +518,6 @@ void UCharacterCreationWidget::EnsureCodeGeneratedLayout()
     }
 
     UE_LOG(LogProjectA, Warning, TEXT("[CharacterCreationWidget] Character creation party slot fallback layout was created in code."));
-}
-
-void UCharacterCreationWidget::ConfigureBackgroundBlocker()
-{
-    if (!BackgroundBlocker)
-    {
-        return;
-    }
-
-    BackgroundBlocker->SetVisibility(ESlateVisibility::Visible);
-    BackgroundBlocker->SetBrushColor(FLinearColor(0.12f, 0.12f, 0.12f, 0.85f));
-}
-
-void UCharacterCreationWidget::ConfigureCenterPanelBackground()
-{
-    if (!CenterPanelBackground)
-    {
-        return;
-    }
-
-    CenterPanelBackground->SetVisibility(ESlateVisibility::Visible);
-    UDemonicUITheme::Get().StylePanel(CenterPanelBackground);
-    CenterPanelBackground->SetPadding(FMargin(24.0f, 20.0f, 24.0f, 20.0f));
 }
 
 void UCharacterCreationWidget::ConfigureFullscreenInputBlocker()
@@ -790,7 +588,6 @@ void UCharacterCreationWidget::InitializeClassSlots()
 {
     PartyDraft.Reset(GetAvailablePartyClassIds(), !HasDeferredSlotCreationWidgets());
     SyncDraftProperties();
-    CurrentCharacterClassId = SlotClassIds[0];
 }
 
 void UCharacterCreationWidget::BuildPlayerControlButtons()
@@ -806,10 +603,6 @@ void UCharacterCreationWidget::BuildPlayerControlButtons()
         CreateButtonText(SlotPresentation.PlayerControl, NSLOCTEXT("CharacterCreation", "PlayerControl", "직접 조작"));
         Actions->AddChildToHorizontalBox(SlotPresentation.PlayerControl)->SetPadding(FMargin(2.0f, 0.0f));
     }
-    if (SlotWidgets[0].PlayerControl) SlotWidgets[0].PlayerControl->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot0ControlClicked);
-    if (SlotWidgets[1].PlayerControl) SlotWidgets[1].PlayerControl->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot1ControlClicked);
-    if (SlotWidgets[2].PlayerControl) SlotWidgets[2].PlayerControl->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot2ControlClicked);
-    if (SlotWidgets[3].PlayerControl) SlotWidgets[3].PlayerControl->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleSlot3ControlClicked);
 }
 
 bool UCharacterCreationWidget::SelectPlayerControlledSlot(int32 SlotIndex)
@@ -909,11 +702,6 @@ void UCharacterCreationWidget::SetSlotClass(int32 SlotIndex, FName ClassId)
         // 직업 아이콘이 없으면 자리는 유지하되 빈 흰색 상자를 그리지 않습니다.
         SlotWidgets[SlotIndex].ClassIcon->SetVisibility(Icon ? ESlateVisibility::Visible : ESlateVisibility::Hidden);
     }
-    if (SlotIndex == 0)
-    {
-        CurrentCharacterClassId = ClassId;
-    }
-
     RefreshSlotVisibility(SlotIndex);
 
     if (IsSlotCreated(SlotIndex))
@@ -981,16 +769,15 @@ FText UCharacterCreationWidget::GetDisplayNameForClassId(FName ClassId) const
     return Definition ? ProjectALocalization::Content(TEXT("Profession.") + ClassId.ToString() + TEXT(".Name"), Definition->DisplayName) : FText::FromName(ClassId);
 }
 
+AMainMenuPreviewStage* UCharacterCreationWidget::GetPreviewStage() const
+{
+    const AMainMenuPlayerController* MainMenuPlayerController = Cast<AMainMenuPlayerController>(GetOwningPlayer());
+    return MainMenuPlayerController ? MainMenuPlayerController->GetPreviewStage() : nullptr;
+}
+
 void UCharacterCreationWidget::UpdatePreviewStageSlot(int32 SlotIndex, FName ClassId)
 {
-    AMainMenuPlayerController* MainMenuPlayerController = Cast<AMainMenuPlayerController>(GetOwningPlayer());
-    if (!MainMenuPlayerController)
-    {
-        return;
-    }
-
-    AMainMenuPreviewStage* PreviewStage = MainMenuPlayerController->GetPreviewStage();
-    if (PreviewStage)
+    if (AMainMenuPreviewStage* PreviewStage = GetPreviewStage())
     {
         PreviewStage->SetPreviewActorForSlot(SlotIndex, ClassId);
         const FRunPartyMember* Member = PartyDraft.GetSlot(SlotIndex);
@@ -1000,39 +787,9 @@ void UCharacterCreationWidget::UpdatePreviewStageSlot(int32 SlotIndex, FName Cla
 
 void UCharacterCreationWidget::ClearPreviewStageSlot(int32 SlotIndex)
 {
-    AMainMenuPlayerController* MainMenuPlayerController = Cast<AMainMenuPlayerController>(GetOwningPlayer());
-    if (!MainMenuPlayerController)
-    {
-        return;
-    }
-
-    AMainMenuPreviewStage* PreviewStage = MainMenuPlayerController->GetPreviewStage();
-    if (PreviewStage)
+    if (AMainMenuPreviewStage* PreviewStage = GetPreviewStage())
     {
         PreviewStage->ClearPreviewActorForSlot(SlotIndex);
-    }
-}
-
-void UCharacterCreationWidget::LogSlotAction(int32 SlotIndex, const TCHAR* ActionName) const
-{
-    if (!SlotClassIds.IsValidIndex(SlotIndex))
-    {
-        return;
-    }
-
-    UE_LOG(LogProjectA, Log, TEXT("[CharacterCreationWidget] Slot action requested. SlotIndex: %d, ClassId: %s, Action: %s"), SlotIndex, *SlotClassIds[SlotIndex].ToString(), ActionName);
-}
-
-void UCharacterCreationWidget::RefreshPreview()
-{
-    if (Text_SelectedClass)
-    {
-        Text_SelectedClass->SetText(GetSelectedClassText());
-    }
-
-    if (Text_StatPreview)
-    {
-        Text_StatPreview->SetText(GetStatPreviewText());
     }
 }
 
@@ -1088,39 +845,6 @@ UTextBlock* UCharacterCreationWidget::CreateButtonText(UButton* ParentButton, co
     }
 
     return ButtonTextBlock;
-}
-
-void UCharacterCreationWidget::HandleNameTextChanged(const FText& NewText)
-{
-    SetCharacterName(NewText);
-}
-
-void UCharacterCreationWidget::HandleWarriorClicked()
-{
-    SelectCharacterClass(TEXT("Warrior"));
-    RefreshPreview();
-}
-
-void UCharacterCreationWidget::HandleArcherClicked()
-{
-    SelectCharacterClass(TEXT("Archer"));
-    RefreshPreview();
-}
-
-void UCharacterCreationWidget::HandleMageClicked()
-{
-    SelectCharacterClass(TEXT("Mage"));
-    RefreshPreview();
-}
-
-void UCharacterCreationWidget::HandleRogueClicked()
-{
-    SelectCharacterClass(TEXT("Rogue"));
-}
-
-void UCharacterCreationWidget::HandleBackClicked()
-{
-    RequestBack();
 }
 
 void UCharacterCreationWidget::HandleCloseClicked()
@@ -1273,12 +997,6 @@ void UCharacterCreationWidget::HandleSlot3ClassInfoClicked()
     ShowSlotDetails(3, false);
 }
 
-void UCharacterCreationWidget::SetCharacterName(const FText& NewName)
-{
-    CurrentCharacterName = NewName;
-    SetSlotCharacterName(0, NewName);
-}
-
 void UCharacterCreationWidget::SetSlotCharacterName(int32 SlotIndex, const FText& NewName)
 {
     if (PartyDraft.SetName(SlotIndex, NewName)) SyncDraftProperties();
@@ -1296,44 +1014,12 @@ TArray<FRunPartyMember> UCharacterCreationWidget::GetPartyMembers() const
     return PartyMembers;
 }
 
-void UCharacterCreationWidget::SelectCharacterClass(FName CharacterClassId)
-{
-    if (!UProfessionBase::FindProfession(CharacterClassId)) return;
-    CurrentCharacterClassId = CharacterClassId;
-    RefreshPreview();
-}
-
-FText UCharacterCreationWidget::GetCharacterName() const
-{
-    return CurrentCharacterName;
-}
-
-FName UCharacterCreationWidget::GetCharacterClassId() const
-{
-    return CurrentCharacterClassId;
-}
-
-FText UCharacterCreationWidget::GetSelectedClassText() const
-{
-    return GetDisplayNameForClassId(CurrentCharacterClassId);
-}
-
-FText UCharacterCreationWidget::GetStatPreviewText() const
-{
-    return PartyDefinition ? PartyDefinition->GetProfessionDetails(CurrentCharacterClassId) : NSLOCTEXT("CharacterCreation", "MissingProfessionData", "직업 데이터를 불러올 수 없습니다.");
-}
-
 void UCharacterCreationWidget::RequestBack()
 {
     if (DetailSlot != INDEX_NONE)
     {
         CloseSlotDetails();
         return;
-    }
-    AMainMenuPlayerController* MainMenuPlayerController = Cast<AMainMenuPlayerController>(GetOwningPlayer());
-    if (MainMenuPlayerController && MainMenuPlayerController->GetMainMenuRootWidget())
-    {
-        MainMenuPlayerController->GetMainMenuRootWidget()->SetMainStackHiddenByMenu(false);
     }
 
     DeactivateWidget();
@@ -1351,8 +1037,19 @@ void UCharacterCreationWidget::RequestStartGame()
 
     FText Error;
 
-    if (DetailSlot != INDEX_NONE || !PartyDefinition)
+    if (DetailSlot != INDEX_NONE)
     {
+        return;
+    }
+    // Surface the missing party catalog instead of ignoring the start request.
+    // 파티 카탈로그가 없으면 시작 요청을 무시하지 않고 알린다.
+    if (!PartyDefinition)
+    {
+        UE_LOG(LogProjectA, Warning, TEXT("[CharacterCreationWidget] RequestStartGame failed because PartyDefinition is missing."));
+        if (Text_StartGameStatus)
+        {
+            Text_StartGameStatus->SetText(NSLOCTEXT("CharacterCreation", "MissingProfessionData", "직업 데이터를 불러올 수 없습니다."));
+        }
         return;
     }
     if (!IsSlotCreated(PartyDraft.GetControlledSlot()))
@@ -1360,7 +1057,8 @@ void UCharacterCreationWidget::RequestStartGame()
         RefreshPlayerControlSelection();
         return;
     }
-    for (const FRunPartyMember& Member : GetPartyMembers())
+    const TArray<FRunPartyMember> Party = GetPartyMembers();
+    for (const FRunPartyMember& Member : Party)
     {
         if (!Member.bCreated) continue;
         FProfessionDefinition Definition;
@@ -1372,14 +1070,16 @@ void UCharacterCreationWidget::RequestStartGame()
             }
             return;
         }
-        if (Definition.AppearanceCatalog && !Definition.AppearanceCatalog->ValidateSelection(Member.Appearance, Error))
+        // Use the same appearance rule as Run creation so the start gate cannot accept what InitializeRun rejects.
+        // Run 생성과 같은 외형 규칙을 사용해 InitializeRun이 거부하는 파티를 시작 화면에서 통과시키지 않습니다.
+        if (!PartyDefinition->ValidateMemberAppearance(Member, Error))
         {
             if (Text_StartGameStatus) Text_StartGameStatus->SetText(Error);
             return;
         }
     }
     GetGameInstance()->GetSubsystem<URunStateSubsystem>()->PartyDefinition = PartyDefinition;
-    if (!MainMenuPlayerController->StartNewGameFromParty(GetPartyMembers(), Error))
+    if (!MainMenuPlayerController->StartNewGameFromParty(Party, Error))
     {
         if (Text_StartGameStatus)
         {
@@ -1537,10 +1237,7 @@ void UCharacterCreationWidget::ShowSlotDetails(int32 SlotIndex, bool bEditable)
     DetailBackdrop->SetVisibility(ESlateVisibility::Visible);
     DetailPanel->SetVisibility(ESlateVisibility::Visible);
     RefreshDetailPreview(true);
-    if (AMainMenuPlayerController* Controller = Cast<AMainMenuPlayerController>(GetOwningPlayer()))
-    {
-        if (AMainMenuPreviewStage* Stage = Controller->GetPreviewStage()) Stage->SetFocusedPreviewSlot(DetailSlot);
-    }
+    if (AMainMenuPreviewStage* Stage = GetPreviewStage()) Stage->SetFocusedPreviewSlot(DetailSlot);
     if (bEditable)
     {
         DetailName->SetKeyboardFocus();
@@ -1620,8 +1317,7 @@ void UCharacterCreationWidget::HandleNextBody()
 void UCharacterCreationWidget::RefreshDetailPreview(bool bReplaceActor)
 {
     if (DetailSlot == INDEX_NONE) return;
-    AMainMenuPlayerController* Controller = Cast<AMainMenuPlayerController>(GetOwningPlayer());
-    AMainMenuPreviewStage* Stage = Controller ? Controller->GetPreviewStage() : nullptr;
+    AMainMenuPreviewStage* Stage = GetPreviewStage();
     if (!Stage) return;
     if (bReplaceActor) Stage->SetPreviewActorForSlot(DetailSlot, PendingClassId);
     if (!Stage->SetPreviewAppearance(DetailSlot, GetAppearanceCatalog(PendingClassId), PendingAppearance)) DetailError->SetText(NSLOCTEXT("CharacterCreation", "BodyUnavailable", "몸체를 표시할 수 없습니다. 선택을 다시 확인해 주세요."));
@@ -1642,13 +1338,10 @@ FReply UCharacterCreationWidget::NativeOnMouseButtonDown(const FGeometry& InGeom
     // 미리보기 배경에서만 회전을 시작하고 설정 입력 요소는 기존 마우스 동작을 유지합니다.
     if (InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton && !InMouseEvent.IsTouchEvent() && IsActivated() && DetailSlot != INDEX_NONE && DetailPanel && DetailPanel->IsVisible() && InGeometry.IsUnderLocation(InMouseEvent.GetScreenSpacePosition()) && !DetailPanel->GetCachedGeometry().IsUnderLocation(InMouseEvent.GetScreenSpacePosition()))
     {
-        if (AMainMenuPlayerController* Controller = Cast<AMainMenuPlayerController>(GetOwningPlayer()))
+        if (GetPreviewStage())
         {
-            if (Controller->GetPreviewStage())
-            {
-                PreviewDragUserIndex = InMouseEvent.GetUserIndex();
-                return FReply::Handled().CaptureMouse(TakeWidget()).PreventThrottling();
-            }
+            PreviewDragUserIndex = InMouseEvent.GetUserIndex();
+            return FReply::Handled().CaptureMouse(TakeWidget()).PreventThrottling();
         }
     }
     return Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent);
@@ -1680,13 +1373,10 @@ FReply UCharacterCreationWidget::NativeOnMouseMove(const FGeometry& InGeometry, 
         PreviewDragUserIndex = INDEX_NONE;
         return FReply::Handled().ReleaseMouseCapture();
     }
-    if (AMainMenuPlayerController* Controller = Cast<AMainMenuPlayerController>(GetOwningPlayer()))
+    if (AMainMenuPreviewStage* Stage = GetPreviewStage())
     {
-        if (AMainMenuPreviewStage* Stage = Controller->GetPreviewStage())
-        {
-            const FVector2D LocalDelta = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()) - InGeometry.AbsoluteToLocal(InMouseEvent.GetLastScreenSpacePosition());
-            Stage->RotateFocusedPreview(LocalDelta.X * PreviewRotationSensitivity);
-        }
+        const FVector2D LocalDelta = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()) - InGeometry.AbsoluteToLocal(InMouseEvent.GetLastScreenSpacePosition());
+        Stage->RotateFocusedPreview(LocalDelta.X * PreviewRotationSensitivity);
     }
     return FReply::Handled();
 }
@@ -1748,10 +1438,7 @@ void UCharacterCreationWidget::CloseSlotDetails()
     bDetailEditable = false;
     PendingAppearance = FCharacterAppearanceSelection();
     PendingClassId = NAME_None;
-    if (AMainMenuPlayerController* Controller = Cast<AMainMenuPlayerController>(GetOwningPlayer()))
-    {
-        if (AMainMenuPreviewStage* Stage = Controller->GetPreviewStage()) Stage->ClearPreviewFocus();
-    }
+    if (AMainMenuPreviewStage* Stage = GetPreviewStage()) Stage->ClearPreviewFocus();
     if (DetailPanel)
     {
         DetailPanel->SetVisibility(ESlateVisibility::Collapsed);
@@ -1778,7 +1465,6 @@ void UCharacterCreationWidget::NativeOnActivated()
     // CommonUI가 위젯 인스턴스를 재사용해도 재진입 시 새 파티 초안으로 시작합니다.
     InitializeClassSlots();
     RefreshClassSlotWidgets();
-    RefreshPreview();
 }
 
 void UCharacterCreationWidget::NativeDestruct()

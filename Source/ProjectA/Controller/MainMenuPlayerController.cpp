@@ -27,7 +27,18 @@ FName AMainMenuPlayerController::ResolveRunLevel(const URunStateSubsystem* Run) 
     // Town Runs open the town level; corridor and older saves keep the legacy Gameplay level.
     // 마을 Run은 마을 레벨을 열고 통로 Run과 이전 저장은 기존 Gameplay 레벨을 유지합니다.
     const bool bTown = Run && Run->GetEncounterProgress().IsTownVisit();
-    return bTown && !TownLevelName.IsNone() && FPackageName::DoesPackageExist(TownLevelName.ToString()) ? TownLevelName : GameplayLevelName;
+    if (!bTown)
+    {
+        return GameplayLevelName;
+    }
+    if (!TownLevelName.IsNone() && FPackageName::DoesPackageExist(TownLevelName.ToString()))
+    {
+        return TownLevelName;
+    }
+    // Keep the existing fallback, but warn that the required Town level is missing.
+    // 기존 대체 동작은 유지하되 필요한 마을 레벨이 없다는 경고를 남깁니다.
+    UE_LOG(LogProjectA, Warning, TEXT("[MainMenuPlayerController] Town level is missing (%s); opening %s instead."), *TownLevelName.ToString(), *GameplayLevelName.ToString());
+    return GameplayLevelName;
 }
 
 void AMainMenuPlayerController::BeginPlay()
@@ -111,19 +122,7 @@ void AMainMenuPlayerController::ShowCharacterCreationScreen()
         return;
     }
 
-    ActiveCharacterCreationWidget = Cast<UCharacterCreationWidget>(MainMenuRootWidget->PushMenuScreen(CharacterCreationWidgetClass));
-}
-
-void AMainMenuPlayerController::StartNewGameFromCharacterCreation(const FText& CharacterName, FName CharacterClassId)
-{
-    if (ActiveCharacterCreationWidget)
-    {
-        FText Error;
-        StartNewGameFromParty(ActiveCharacterCreationWidget->GetPartyMembers(), Error);
-        return;
-    }
-
-    UE_LOG(LogProjectA, Warning, TEXT("[MainMenuPlayerController] Start requires an active character creation screen with party slots."));
+    MainMenuRootWidget->PushMenuScreen(CharacterCreationWidgetClass);
 }
 
 bool AMainMenuPlayerController::StartNewGameFromParty(const TArray<FRunPartyMember>& PartyMembers, FText& OutError)

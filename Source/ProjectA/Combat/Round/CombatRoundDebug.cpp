@@ -40,21 +40,31 @@ namespace
     }
 }
 
+bool ACombatRoundCoordinator::HasInFlightActivity() const
+{
+    return bSAPMovementInProgress || PlanningMoveIndex != INDEX_NONE || !Projectiles.IsEmpty() || !ActiveEffects.IsEmpty();
+}
+
+bool ACombatRoundCoordinator::IsLocalDebugParticipant(APlayerController* Controller) const
+{
+    const APartyPlayerController* PartyController = Cast<APartyPlayerController>(Controller);
+    return ACombatDebugGameMode::IsDebugWorld(GetWorld()) && HasExecutionAuthority() && IsValid(PartyController) && PartyController->IsLocalController() && PartyController->GetWorld() == GetWorld() && PartyController->GetCombatManager() == CombatManager && GetParticipantSlot(Controller) > 0 && CombatManager->GetActionAuthority()->CanRegisterDebugUnit(PartyController);
+}
+
 bool ACombatRoundCoordinator::CanModifyDebugRoster(APlayerController* Controller, FText& OutError) const
 {
     OutError = FText::GetEmpty();
-    const APartyPlayerController* PartyController = Cast<APartyPlayerController>(Controller);
-    if (!ACombatDebugGameMode::IsDebugWorld(GetWorld()) || !HasExecutionAuthority() || !IsValid(PartyController) || !PartyController->IsLocalController() || PartyController->GetWorld() != GetWorld() || PartyController->GetCombatManager() != CombatManager || GetParticipantSlot(Controller) <= 0 || !CombatManager->GetActionAuthority()->CanRegisterDebugUnit(PartyController))
+    if (!IsLocalDebugParticipant(Controller))
     {
         OutError = NSLOCTEXT("CombatRoundDebugText", "M_45F87A9C", "참가 중인 독립 로컬 디버그 전투에서만 캐릭터를 추가할 수 있습니다.");
         return false;
     }
-    if ((View.Phase != ECombatRoundPhase::Planning && View.Phase != ECombatRoundPhase::Finished) || bSAPMovementInProgress || PlanningMoveIndex != INDEX_NONE || !Projectiles.IsEmpty() || !ActiveEffects.IsEmpty())
+    if ((View.Phase != ECombatRoundPhase::Planning && View.Phase != ECombatRoundPhase::Finished) || HasInFlightActivity())
     {
         OutError = NSLOCTEXT("CombatRoundDebugText", "M_51D0622F", "모든 행동이 끝난 계획 단계 또는 전투 종료 후 캐릭터를 추가할 수 있습니다.");
         return false;
     }
-    if (View.Units.Num() >= 8)
+    if (View.Units.Num() >= CombatRoundRules::MaxCombatUnits)
     {
         OutError = NSLOCTEXT("CombatRoundDebugText", "M_ACD72B2D", "사망한 캐릭터를 포함하여 아군·적군 합계 8명까지 추가할 수 있습니다. 전투 초기화로 새 테스트를 시작하세요.");
         return false;
@@ -135,7 +145,7 @@ bool ACombatRoundCoordinator::AddDebugUnit(APlayerController* Controller, AUnitB
         for (USkillDefinitionDataAsset* Definition : Candidate->GetEquippedSkillDataAssets())
         {
             FCombatRoundSkill Skill;
-            if (!Definition->ResolveRoundSkill(Skill, OutError) || !RunSkillBalance::ApplyCurrentStatusEffects(Definition->GetPrimaryAssetId(), Skill, OutError)) return false;
+            if (!ResolveDebugSessionSkill(Definition, Skill, OutError)) return false;
             ApplyDebugSkillTimingOverride(Skill);
             if (!CombatRoundRules::IsValidSkill(Skill))
             {
@@ -184,7 +194,6 @@ bool ACombatRoundCoordinator::AddDebugUnit(APlayerController* Controller, AUnitB
     }
     // All fallible checks precede registration so a failed request leaves the current battle untouched.
     // 실패한 요청이 현재 전투를 바꾸지 않도록 등록 전에 실패 가능한 검사를 모두 마칩니다.
-    Unit->OnTurnEnd();
     Unit->GetCharacterMovement()->StopMovementImmediately();
     Unit->GetCharacterMovement()->DisableMovement();
     Unit->GetCharacterMovement()->SetComponentTickEnabled(false);
@@ -229,7 +238,9 @@ bool ACombatRoundCoordinator::AddDebugUnit(APlayerController* Controller, AUnitB
         {
             if (IsValid(Entry.Unit) && Entry.Unit->IsUnitAlive())
             {
-                Entry.Speed = Entry.Unit->GetCombatSpeed();
+                // Keep active chill in the rebuilt schedule, matching BeginPlanning and the status pulse.
+                // BeginPlanning·상태 펄스와 같게 재계산한 시각표에도 활성 냉각을 유지합니다.
+                Entry.Speed = CombatStatusRules::ChilledSpeed(Entry.Unit->GetCombatSpeed(), Entry.Statuses, StatusTuning);
                 HighestSpeed = FMath::Max(HighestSpeed, Entry.Speed);
             }
         }
@@ -313,7 +324,7 @@ bool ACombatRoundCoordinator::CanReviveDebugUnit(APlayerController* Controller, 
         OutError = NSLOCTEXT("CombatRoundDebugText", "M_33AEB6A0", "독립 로컬 디버그 전투에서만 부활할 수 있습니다.");
         return false;
     }
-    if ((View.Phase != ECombatRoundPhase::Planning && View.Phase != ECombatRoundPhase::Finished) || bSAPMovementInProgress || PlanningMoveIndex != INDEX_NONE || !Projectiles.IsEmpty() || !ActiveEffects.IsEmpty())
+    if ((View.Phase != ECombatRoundPhase::Planning && View.Phase != ECombatRoundPhase::Finished) || HasInFlightActivity())
     {
         OutError = NSLOCTEXT("CombatRoundDebugText", "M_5465116A", "모든 행동이 끝난 계획 단계 또는 전투 종료 후 부활할 수 있습니다.");
         return false;
@@ -386,12 +397,12 @@ bool ACombatRoundCoordinator::CanSetDebugUnitHealth(APlayerController* Controlle
 {
     OutError = FText::GetEmpty();
     const APartyPlayerController* PartyController = Cast<APartyPlayerController>(Controller);
-    if (!ACombatDebugGameMode::IsDebugWorld(GetWorld()) || !HasExecutionAuthority() || !IsValid(PartyController) || !PartyController->IsLocalController() || PartyController->GetWorld() != GetWorld() || PartyController->GetCombatManager() != CombatManager || GetParticipantSlot(Controller) <= 0 || !CombatManager->GetActionAuthority()->CanRegisterDebugUnit(PartyController))
+    if (!IsLocalDebugParticipant(Controller))
     {
         OutError = NSLOCTEXT("CombatRoundDebugText", "M_39396559", "참가 중인 독립 로컬 디버그 전투에서만 체력을 설정할 수 있습니다.");
         return false;
     }
-    if (View.Phase != ECombatRoundPhase::Planning || bSAPMovementInProgress || PlanningMoveIndex != INDEX_NONE || !Projectiles.IsEmpty() || !ActiveEffects.IsEmpty())
+    if (View.Phase != ECombatRoundPhase::Planning || HasInFlightActivity())
     {
         OutError = NSLOCTEXT("CombatRoundDebugText", "M_364F0CAF", "계획 단계에서 이동과 효과가 모두 끝난 뒤 체력을 설정하세요.");
         return false;
@@ -458,7 +469,7 @@ bool ACombatRoundCoordinator::CanEditDebugUnit(APlayerController* Controller, in
         OutError = NSLOCTEXT("CombatRoundDebugText", "M_D1F21563", "독립 디버그 전투에서만 장착을 변경할 수 있습니다.");
         return false;
     }
-    if (View.Phase != ECombatRoundPhase::Planning || bSAPMovementInProgress || PlanningMoveIndex != INDEX_NONE || !Projectiles.IsEmpty() || !ActiveEffects.IsEmpty())
+    if (View.Phase != ECombatRoundPhase::Planning || HasInFlightActivity())
     {
         OutError = NSLOCTEXT("CombatRoundDebugText", "M_FA2A9C6F", "계획 단계에서 이동과 효과가 모두 끝난 뒤 변경하세요.");
         return false;
@@ -508,7 +519,7 @@ bool ACombatRoundCoordinator::SetDebugUnitSkills(APlayerController* Controller, 
         for (USkillDefinitionDataAsset* Definition : UnitSkills)
         {
             FCombatRoundSkill Skill;
-            if (!Definition->ResolveRoundSkill(Skill, OutError) || !RunSkillBalance::ApplyCurrentStatusEffects(Definition->GetPrimaryAssetId(), Skill, OutError)) return false;
+            if (!ResolveDebugSessionSkill(Definition, Skill, OutError)) return false;
             ApplyDebugSkillTimingOverride(Skill);
             if (!CombatRoundRules::IsValidSkill(Skill))
             {
@@ -624,10 +635,7 @@ void ACombatRoundCoordinator::NotifyDebugEquipmentChanged(APlayerController* Con
 void ACombatRoundCoordinator::ResetDebugUnitPlan(int32 UnitIndex, const FText& Message, bool bPublish)
 {
     FCombatRoundUnitView& Entry = View.Units[UnitIndex];
-    Entry.Command = FCombatRoundCommand();
-    Entry.Command.UnitId = Entry.UnitId;
-    Entry.Command.TargetCoord = Entry.HomeCoord;
-    Entry.Command.DestinationCoord = Entry.HomeCoord;
+    Entry.Command = CombatRoundRules::MakeIdleCommand(Entry);
     Entry.bHasMovePlan = false;
     Entry.MoveDestinationCoord = Entry.HomeCoord;
     Entry.ActionPhase = ECombatRoundActionPhase::Planned;

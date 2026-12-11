@@ -89,7 +89,7 @@ flowchart LR
 | `UEncounterResultWidget` | PvE 아이템 3택1·공통 골드, Snapshot 무보상 결과, 패배 안내 |
 
 - Run/Party/Encounter/Command는 직렬화 가능한 값 데이터가 기준이다.
-- `UTurnManager`·`UCombatHUDWidget`·`UPartyAutoCombatComponent` 등 이전 AI 컴포넌트는 참조 호환용 외형만 남긴다.
+- `UCombatHUDWidget` 등 에셋이 참조하는 이전 클래스는 참조 호환용 외형만 남긴다. 참조가 없던 `UTurnManager`·`UPartyAutoCombatComponent`·`ACombatGameModeBase` 등은 삭제했다.
 
 ## 3 파티와 전투 규약
 
@@ -199,7 +199,7 @@ flowchart LR
 **런타임 CSV** (로더: Source에서 `DataCatalogs/` 검색)
 
 - 런타임이 읽는 15개: `ITEM_DESIGN_DRAFT`·`ITEM_RARITY_PROBABILITIES`·`SKILL_BALANCE`·`SKILL_RARITY_PROBABILITIES`·`SKILL_STATUS_EFFECTS`·`SKILL_COOLDOWNS`·`ENCOUNTER_POOL`·`TOWNS`·`POTIONS`·`MONSTER_STATS`·`MONSTER_SPAWN_PROBABILITIES`·`MONSTER_ENCOUNTERS`·`PVE_DIFFICULTIES`·`PVE_HEALTH_CURVE`·`ARMOR_ASSETS`(디버그 장비용).
-- `ProjectA.Build.cs`의 UFS RuntimeDependency에는 `SKILL_COOLDOWNS`·`TOWNS`를 제외한 13개가 등록되어 있다.
+- `ProjectA.Build.cs`의 UFS RuntimeDependency에는 `SKILL_COOLDOWNS`·`TOWNS`를 포함한 15개가 모두 등록되어 있다.
 - `SKILL_EFFECT_ASSETS`·`SKILL_CREATION_STATUS`·`SKILL_SOUND_ASSETS`·`MONSTER_ASSETS`는 자료 목록, `WEAPON_ASSETS`는 퇴역 목록이다(DataCatalogs 전체 20개).
 - CSV 변경은 이후 새 일반 Run에만 반영된다. 예외: `SKILL_COOLDOWNS`는 전투마다 다시 읽는다.
 
@@ -766,7 +766,7 @@ Fab 6팩을 원본 루트에 설치한다(Git 제외, 다른 PC에도 설치 필
 | `URunStateSubsystem::CommitSaveCandidate` | `Game/Run/RunStateSubsystem.h` | 후보 계산 후 저장하고 성공한 상태만 공개 |
 | 이전 순차 턴 API | `Combat/Legacy/*Legacy.cpp` | `ACombatManager`·`APartyPlayerController`·`AUnitBase`의 이전 턴 함수를 비활성 정의로 분리(별도 클래스 없음). 리플렉션 이름·에셋 참조만 보존하고 호출은 무동작 또는 거절 |
 
-- `Combat/AI/`의 `UPartyAutoCombatComponent`·`PartyControlTypes`는 참조 호환용 외형이다([2절](#2-모듈과-책임)).
+- `Combat/AI/PartyControlTypes`는 저장·체크포인트가 쓰는 조작 유형 정의다. `UPartyAutoCombatComponent`는 참조가 없어 삭제했다([2절](#2-모듈과-책임)).
 
 - 스킬의 Source/Target GameplayTagQuery와 Ability의 요구/차단/Asset 태그를 계획·AI·발동·피격 경로에 연결한다.
 - 라운드 효과는 Instant만 허용하고 Duration/Infinite은 거절한다(체크포인트가 활성 효과의 남은 시간·태그를 저장하지 않음).

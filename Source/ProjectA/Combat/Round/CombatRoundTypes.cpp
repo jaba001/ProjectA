@@ -3,6 +3,7 @@
 #include "GAS/CombatGameplayTags.h"
 #include "Combat/Round/CombatStatusRules.h"
 #include "Game/Run/RunEquipmentCatalog.h"
+#include "Game/Run/RunRecoveryTypes.h"
 #include "GameplayEffect.h"
 #include "NiagaraSystem.h"
 #include "Particles/ParticleSystem.h"
@@ -104,6 +105,15 @@ float CombatRoundRules::AttackMoveSpeed(const FCombatRoundSkill& Skill, float Ro
 bool CombatRoundRules::IsTerminal(ECombatRoundActionPhase Phase)
 {
     return Phase == ECombatRoundActionPhase::Complete || Phase == ECombatRoundActionPhase::Cancelled;
+}
+
+FCombatRoundCommand CombatRoundRules::MakeIdleCommand(const FCombatRoundUnitView& Entry)
+{
+    FCombatRoundCommand Command;
+    Command.UnitId = Entry.UnitId;
+    Command.DestinationCoord = Entry.HomeCoord;
+    Command.TargetCoord = Entry.HomeCoord;
+    return Command;
 }
 
 bool CombatRoundRules::IsOwnTerritory(bool bEnemy, FIntPoint Coord)
@@ -213,6 +223,16 @@ bool CombatRoundRules::IsValidSkill(const FCombatRoundSkill& Skill)
         if (Skill.EffectHalfExtent.ContainsNaN() || Skill.EffectHalfExtent.GetMin() <= 0.0 || Skill.EffectHalfExtent.GetMax() > 10000.0) return false;
         if (Skill.EffectOffset.ContainsNaN() || Skill.EffectTravel.ContainsNaN() || Skill.EffectOffset.GetAbsMax() > 10000.0 || Skill.EffectTravel.GetAbsMax() > 10000.0) return false;
         if (!FMath::IsFinite(Skill.EffectDuration) || Skill.EffectDuration <= 0.f || Skill.EffectDuration > 10.f) return false;
+    }
+    // Only effect collision resolves ally or any-team targets; other release geometry hits enemies only, while consumables resolve outside release.
+    // 아군·전체 대상은 효과 충돌만 판정하며 다른 발동 지오메트리는 적만 맞히고 소모품은 발동 경로 밖에서 처리됩니다.
+    if (Skill.Kind != ECombatRoundSkillKind::Wait
+        && !Skill.bUseEffectCollision
+        && Skill.TargetRule != ESkillTargetRule::EnemyUnit
+        && Skill.TargetRule != ESkillTargetRule::EnemyTile
+        && !RunRecoveryRules::IsConsumable(Skill))
+    {
+        return false;
     }
     if (Skill.MeleeArea != ESkillAreaType::Single && Skill.MeleeArea != ESkillAreaType::TargetAndSides) return false;
     if (Skill.MeleeArea == ESkillAreaType::TargetAndSides && (Skill.Kind != ECombatRoundSkillKind::Melee || Skill.Approach != ECombatRoundApproach::Unit)) return false;

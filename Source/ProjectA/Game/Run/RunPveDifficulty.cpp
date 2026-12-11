@@ -7,6 +7,8 @@
 #include "Misc/Paths.h"
 #include "NativeGameplayTags.h"
 #include "Serialization/Csv/CsvParser.h"
+#include "Types/ProjectACsv.h"
+#include "Types/ProjectATextValidation.h"
 #include "Unit/UnitDataRules.h"
 
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_PveDifficultyLow, "Encounter.Combat.PvE.Difficulty.Low");
@@ -23,11 +25,11 @@ namespace RunPveDifficultyInternal
         return {TAG_PveDifficultyLow, TAG_PveDifficultyMedium, TAG_PveDifficultyHigh};
     }
 
+    // Pve notes and names must also have no surrounding whitespace.
+    // PvE 이름·비고는 앞뒤 공백도 허용하지 않습니다.
     bool ValidText(const FString& Value, int32 MaximumLength)
     {
-        if (Value.IsEmpty() || Value.Len() > MaximumLength || Value.TrimStartAndEnd() != Value) return false;
-        for (TCHAR Character : Value) if (Character < TEXT(' ') || Character == 0x7f) return false;
-        return true;
+        return !Value.IsEmpty() && Value.TrimStartAndEnd() == Value && ProjectATextValidation::IsPrintableText(Value, MaximumLength);
     }
 
     bool ParseScale(const TCHAR* Text, float& OutValue)
@@ -179,9 +181,9 @@ bool RunPveDifficulty::Load(FRunPveDifficultyState& State, FText& OutError)
     FString RulesCsv;
     FString HealthCsv;
     OutError = NSLOCTEXT("RunPveDifficulty", "MissingCsv", "PvE 난이도 CSV를 읽을 수 없습니다.");
-    if (!FFileHelper::LoadFileToString(RulesCsv, *FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/PVE_DIFFICULTIES.csv")))) return false;
+    if (!ProjectACsv::LoadDataCatalog(TEXT("PVE_DIFFICULTIES.csv"), RulesCsv)) return false;
     OutError = NSLOCTEXT("RunPveDifficulty", "MissingHealthCsv", "PvE 체력 곡선 CSV를 읽을 수 없습니다.");
-    if (!FFileHelper::LoadFileToString(HealthCsv, *FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/PVE_HEALTH_CURVE.csv")))) return false;
+    if (!ProjectACsv::LoadDataCatalog(TEXT("PVE_HEALTH_CURVE.csv"), HealthCsv)) return false;
     return LoadFromStrings(MoveTemp(RulesCsv), MoveTemp(HealthCsv), State, OutError);
 }
 
@@ -193,8 +195,7 @@ bool RunPveDifficulty::LoadFromString(FString Csv, FRunPveDifficultyState& State
     const FCsvParser::FRows& Rows = Parser.GetRows();
     const TCHAR* Headers[] = {TEXT("난이도"), TEXT("난이도 태그"), TEXT("HP 배율"), TEXT("속도 배율"), TEXT("골드 배율"), TEXT("비고")};
     const TCHAR* Names[] = {TEXT("하"), TEXT("중"), TEXT("상")};
-    if (Rows.Num() != 4 || Rows[0].Num() != UE_ARRAY_COUNT(Headers)) return false;
-    for (int32 Index = 0; Index < UE_ARRAY_COUNT(Headers); ++Index) if (FCString::Strcmp(Rows[0][Index], Headers[Index]) != 0) return false;
+    if (Rows.Num() != 4 || !ProjectACsv::HasExactHeader(Rows, Headers)) return false;
     FRunPveDifficultyState Candidate;
     Candidate.SchemaVersion = 1;
     Candidate.PresentationVersion = 1;
@@ -235,8 +236,7 @@ bool RunPveDifficulty::LoadFromStrings(FString RulesCsv, FString HealthCsv, FRun
     const FCsvParser Parser(MoveTemp(HealthCsv));
     const FCsvParser::FRows& Rows = Parser.GetRows();
     const TCHAR* Headers[] = {TEXT("묶음"), TEXT("난이도 태그"), TEXT("기준 몬스터 HP"), TEXT("설계 의도")};
-    if (Rows.Num() != 1 + RunPveDifficultyInternal::GroupCount * RunPveDifficultyInternal::DifficultyCount || Rows[0].Num() != UE_ARRAY_COUNT(Headers)) return false;
-    for (int32 Index = 0; Index < UE_ARRAY_COUNT(Headers); ++Index) if (FCString::Strcmp(Rows[0][Index], Headers[Index]) != 0) return false;
+    if (Rows.Num() != 1 + RunPveDifficultyInternal::GroupCount * RunPveDifficultyInternal::DifficultyCount || !ProjectACsv::HasExactHeader(Rows, Headers)) return false;
     for (int32 GroupIndex = 0; GroupIndex < RunPveDifficultyInternal::GroupCount; ++GroupIndex)
     {
         for (int32 DifficultyIndex = 0; DifficultyIndex < RunPveDifficultyInternal::DifficultyCount; ++DifficultyIndex)

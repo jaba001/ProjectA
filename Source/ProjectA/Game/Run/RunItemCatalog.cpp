@@ -7,7 +7,9 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "NativeGameplayTags.h"
+#include "ProjectA.h"
 #include "Serialization/Csv/CsvParser.h"
+#include "Types/ProjectACsv.h"
 
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemEquipment, "Item.Equipment");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemTwoHanded, "Item.Equip.TwoHanded");
@@ -96,7 +98,7 @@ FGameplayTag RunItemCatalog::GetFeetTag() { return TAG_ItemArmorFeet; }
 bool RunItemCatalog::Load(TArray<FRunItemDefinition>& OutItems, TArray<FRunItemDesignEntry>* OutEntries, FText& OutError)
 {
     FString CsvText;
-    if (!FFileHelper::LoadFileToString(CsvText, *FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/ITEM_DESIGN_DRAFT.csv"))))
+    if (!ProjectACsv::LoadDataCatalog(TEXT("ITEM_DESIGN_DRAFT.csv"), CsvText))
     {
         OutError = NSLOCTEXT("RunItemCatalog", "Missing", "아이템 기획 CSV(ITEM_DESIGN_DRAFT)를 읽을 수 없습니다.");
         return false;
@@ -108,8 +110,7 @@ bool RunItemCatalog::LoadFromString(FString CsvText, TArray<FRunItemDefinition>&
 {
     const FCsvParser Parser(MoveTemp(CsvText));
     const FCsvParser::FRows& Rows = Parser.GetRows();
-    bool bValidHeader = Rows.Num() > 1 && Rows[0].Num() == UE_ARRAY_COUNT(ItemDesignHeaders);
-    for (int32 Index = 0; bValidHeader && Index < UE_ARRAY_COUNT(ItemDesignHeaders); ++Index) bValidHeader = FCString::Strcmp(Rows[0][Index], ItemDesignHeaders[Index]) == 0;
+    bool bValidHeader = Rows.Num() > 1 && ProjectACsv::HasExactHeader(Rows, ItemDesignHeaders);
     if (!bValidHeader)
     {
         OutError = NSLOCTEXT("RunItemCatalog", "Header", "아이템 기획 CSV의 열 구성이 올바르지 않습니다.");
@@ -158,7 +159,7 @@ bool RunItemCatalog::LoadFromString(FString CsvText, TArray<FRunItemDefinition>&
         Entry.Stats.Agility = Agility;
         Entry.Stats.Intelligence = Intelligence;
         Entry.Stats.MaxMP = FMath::RoundToInt(MP);
-        if (!LexTryParseString(Entry.Price, Row[ItemDesignColumn::Price]) || Entry.Price <= 0) return Fail(TEXT("가격이 올바르지 않습니다."));
+        if (!RunItemShopCatalog::ParsePrice(Row[ItemDesignColumn::Price], Entry.Price)) return Fail(TEXT("가격이 올바르지 않습니다."));
 
         FRunItemDefinition Item;
         Item.ItemId = Entry.ItemId;
@@ -178,9 +179,6 @@ bool RunItemCatalog::LoadFromString(FString CsvText, TArray<FRunItemDefinition>&
         if (Entry.Hands == TEXT("두손")) Item.Tags.AddTag(TAG_ItemTwoHanded);
         Item.WeaponDamage = Entry.PhysicalDamage;
         Item.MagicDamage = Entry.MagicDamage;
-        // Arcane Strike deals physical damage from the staff's own power plus Intelligence.
-        // 비전 타격은 스태프 자체 위력에 지능을 더한 물리 피해를 줍니다.
-        if (Entry.ItemId == TEXT("Weapon_Staff_Purple")) Item.WeaponDamage = Entry.MagicDamage;
         Item.PhysicalReduction = Entry.PhysicalReduction;
         Item.Stats = Entry.Stats;
         if (TypeTag == EquipmentCombatRules::QuiverTag) Item.AmmoCapacity = ParseAmmo(Entry.Effect);
@@ -225,7 +223,12 @@ const FRunItemDesignEntry* RunItemCatalog::FindEntry(FName ItemId)
         bLoaded = true;
         TArray<FRunItemDefinition> Items;
         FText Error;
-        Load(Items, &Cached, Error);
+        // A failed load leaves item descriptions empty for the session, so report it once.
+        // 로드에 실패하면 이번 세션의 아이템 설명이 비므로 한 번 경고합니다.
+        if (!Load(Items, &Cached, Error))
+        {
+            UE_LOG(LogProjectA, Warning, TEXT("[RunItemCatalog] DataCatalogs/ITEM_DESIGN_DRAFT.csv load failed: %s"), *Error.ToString());
+        }
     }
     return ItemId.IsNone() ? nullptr : Cached.FindByPredicate([ItemId](const FRunItemDesignEntry& Entry) { return Entry.ItemId == ItemId; });
 }

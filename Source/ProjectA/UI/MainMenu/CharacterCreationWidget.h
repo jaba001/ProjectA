@@ -20,6 +20,7 @@ class UTexture2D;
 class UVerticalBox;
 class UWidget;
 class UCharacterAppearanceCatalog;
+class AMainMenuPreviewStage;
 
 // One slot presentation reuses both saved Designer bindings and the native fallback.
 // 슬롯 표현 하나가 저장된 Designer 바인딩과 네이티브 대체 레이아웃을 함께 사용합니다.
@@ -82,40 +83,6 @@ public:
     UFUNCTION()
     void CloseSlotDetails();
 
-    // Sets the default selected character class.
-    // 기본 선택 캐릭터 클래스를 설정합니다.
-    UCharacterCreationWidget();
-
-    // Stores the current character name.
-    // 현재 캐릭터 이름을 저장합니다.
-    UFUNCTION(BlueprintCallable, Category = "CharacterCreation")
-    void SetCharacterName(const FText& NewName);
-
-    // Stores the selected character class id.
-    // 선택한 캐릭터 클래스 ID를 저장합니다.
-    UFUNCTION(BlueprintCallable, Category = "CharacterCreation")
-    void SelectCharacterClass(FName CharacterClassId);
-
-    // Returns the current character name.
-    // 현재 캐릭터 이름을 반환합니다.
-    UFUNCTION(BlueprintPure, Category = "CharacterCreation")
-    FText GetCharacterName() const;
-
-    // Returns the selected character class id.
-    // 선택한 캐릭터 클래스 ID를 반환합니다.
-    UFUNCTION(BlueprintPure, Category = "CharacterCreation")
-    FName GetCharacterClassId() const;
-
-    // Returns display text for the selected class.
-    // 선택한 클래스의 표시용 텍스트를 반환합니다.
-    UFUNCTION(BlueprintPure, Category = "CharacterCreation")
-    FText GetSelectedClassText() const;
-
-    // Returns temporary stat preview text for the selected class.
-    // 선택한 클래스의 임시 스탯 미리보기 텍스트를 반환합니다.
-    UFUNCTION(BlueprintPure, Category = "CharacterCreation")
-    FText GetStatPreviewText() const;
-
     // Requests closing the character creation screen.
     // 캐릭터 생성 화면 닫기를 요청합니다.
     UFUNCTION(BlueprintCallable, Category = "CharacterCreation")
@@ -160,85 +127,13 @@ protected:
     UPROPERTY(EditDefaultsOnly, Category = "Character Creation|Code UI")
     bool bCreateLayoutInCode = true;
 
-    // Fullscreen blocker optionally bound from a designer widget.
-    // 디자이너 위젯에서 선택적으로 바인딩되는 전체 화면 입력 차단 배경입니다.
-    // TODO: Bind a UBorder named BackgroundBlocker in WBP_CharacterCreationWidget to block clicks behind the popup.
-    // TODO: 팝업 뒤쪽 클릭을 차단하려면 WBP_CharacterCreationWidget에 BackgroundBlocker 이름의 UBorder를 바인딩합니다.
-    UPROPERTY(meta = (BindWidgetOptional))
-    TObjectPtr<UBorder> BackgroundBlocker;
-
-    // Center panel background optionally bound from a designer widget.
-    // 디자이너 위젯에서 선택적으로 바인딩되는 중앙 패널 배경입니다.
-    // TODO: Bind a UBorder named CenterPanelBackground in WBP_CharacterCreationWidget to edit the popup panel in Blueprint.
-    // TODO: Blueprint에서 팝업 패널을 편집하려면 WBP_CharacterCreationWidget에 CenterPanelBackground 이름의 UBorder를 바인딩합니다.
-    UPROPERTY(meta = (BindWidgetOptional))
-    TObjectPtr<UBorder> CenterPanelBackground;
-
-    // Name input optionally bound from a designer widget.
-    // 디자이너 위젯에서 선택적으로 바인딩되는 이름 입력창입니다.
-    // TODO: Bind a UEditableTextBox named EditableTextBox_Name in WBP_CharacterCreationWidget for character name input.
-    // TODO: 캐릭터 이름 입력을 위해 WBP_CharacterCreationWidget에 EditableTextBox_Name 이름의 UEditableTextBox를 바인딩합니다.
-    UPROPERTY(meta = (BindWidgetOptional))
-    TObjectPtr<UEditableTextBox> EditableTextBox_Name;
-
-    // Warrior class button optionally bound from a designer widget.
-    // 디자이너 위젯에서 선택적으로 바인딩되는 전사 클래스 버튼입니다.
-    // TODO: Bind a UButton named Button_Warrior in WBP_CharacterCreationWidget for Warrior selection.
-    // TODO: Warrior 선택을 위해 WBP_CharacterCreationWidget에 Button_Warrior 이름의 UButton을 바인딩합니다.
-    UPROPERTY(meta = (BindWidgetOptional))
-    TObjectPtr<UButton> Button_Warrior;
-
-    // Archer class button optionally bound from a designer widget.
-    // 디자이너 위젯에서 선택적으로 바인딩되는 궁수 클래스 버튼입니다.
-    // TODO: Bind a UButton named Button_Archer in WBP_CharacterCreationWidget for Archer selection.
-    // TODO: Archer 선택을 위해 WBP_CharacterCreationWidget에 Button_Archer 이름의 UButton을 바인딩합니다.
-    UPROPERTY(meta = (BindWidgetOptional))
-    TObjectPtr<UButton> Button_Archer;
-
-    // Mage class button optionally bound from a designer widget.
-    // 디자이너 위젯에서 선택적으로 바인딩되는 마법사 클래스 버튼입니다.
-    // TODO: Bind a UButton named Button_Mage in WBP_CharacterCreationWidget for Mage selection.
-    // TODO: Mage 선택을 위해 WBP_CharacterCreationWidget에 Button_Mage 이름의 UButton을 바인딩합니다.
-    UPROPERTY(meta = (BindWidgetOptional))
-    TObjectPtr<UButton> Button_Mage;
-
-    // Rogue selection for optional Designer layouts.
-    // 선택적 Designer 레이아웃의 도적 선택 버튼입니다.
-    UPROPERTY(meta = (BindWidgetOptional))
-    TObjectPtr<UButton> Button_Rogue;
-
-    // Selected class preview text optionally bound from a designer widget.
-    // 디자이너 위젯에서 선택적으로 바인딩되는 선택 클래스 표시 텍스트입니다.
-    // TODO: Bind a UTextBlock named Text_SelectedClass in WBP_CharacterCreationWidget for selected class display.
-    // TODO: 선택 클래스 표시를 위해 WBP_CharacterCreationWidget에 Text_SelectedClass 이름의 UTextBlock을 바인딩합니다.
-    UPROPERTY(meta = (BindWidgetOptional))
-    TObjectPtr<UTextBlock> Text_SelectedClass;
-
-    // Stat preview text optionally bound from a designer widget.
-    // 디자이너 위젯에서 선택적으로 바인딩되는 스탯 미리보기 텍스트입니다.
-    // TODO: Bind a UTextBlock named Text_StatPreview in WBP_CharacterCreationWidget for stat preview updates.
-    // TODO: 스탯 미리보기 갱신을 위해 WBP_CharacterCreationWidget에 Text_StatPreview 이름의 UTextBlock을 바인딩합니다.
-    UPROPERTY(meta = (BindWidgetOptional))
-    TObjectPtr<UTextBlock> Text_StatPreview;
-
-    // Back button optionally bound from a designer widget.
-    // 디자이너 위젯에서 선택적으로 바인딩되는 뒤로가기 버튼입니다.
-    // TODO: Bind a UButton named Button_Back in WBP_CharacterCreationWidget for closing the screen.
-    // TODO: 화면 닫기를 위해 WBP_CharacterCreationWidget에 Button_Back 이름의 UButton을 바인딩합니다.
-    UPROPERTY(meta = (BindWidgetOptional))
-    TObjectPtr<UButton> Button_Back;
-
     // Top-right close button optionally bound from a designer widget.
     // 디자이너 위젯에서 선택적으로 바인딩되는 우측 상단 닫기 버튼입니다.
-    // T12: Verified Button_Close binding in the saved Designer WBP.
-    // T12: 저장된 Designer WBP의 Button_Close 바인딩을 검증했습니다.
     UPROPERTY(meta = (BindWidgetOptional))
     TObjectPtr<UButton> Button_Close;
 
     // Start game button optionally bound from a designer widget.
     // 디자이너 위젯에서 선택적으로 바인딩되는 게임 시작 버튼입니다.
-    // T12: Verified Button_StartGame binding in the saved Designer WBP.
-    // T12: 저장된 Designer WBP의 Button_StartGame 바인딩을 검증했습니다.
     UPROPERTY(meta = (BindWidgetOptional))
     TObjectPtr<UButton> Button_StartGame;
 
@@ -253,8 +148,8 @@ protected:
     UPROPERTY(meta = (BindWidgetOptional))
     TObjectPtr<UBorder> BottomPanel;
 
-    // Fixed-height wrapper for the party slots area.
-    // 파티 슬롯 영역 높이를 고정하는 래퍼입니다.
+    // Size box wrapper that keeps a minimum height for the party slots area.
+    // 파티 슬롯 영역의 최소 높이를 유지하는 SizeBox 래퍼입니다.
     UPROPERTY(meta = (BindWidgetOptional))
     TObjectPtr<USizeBox> PartySlotsFixedHeightBox;
 
@@ -389,30 +284,17 @@ protected:
     UPROPERTY(meta = (BindWidgetOptional))
     TObjectPtr<UButton> Button_Slot3_ClassInfo;
 
-    // Optional class icon textures keyed by the same class ids used by the preview stage.
-    // 프리뷰 스테이지와 같은 클래스 ID를 키로 사용하는 선택적 클래스 아이콘 텍스처입니다.
-    UPROPERTY(EditDefaultsOnly, Category = "Character Creation|Party Slots")
-    TMap<FName, TObjectPtr<UTexture2D>> ClassIconTextures;
-
 private:
     // Creates the fallback character creation layout in C++.
     // C++에서 대체 캐릭터 생성 레이아웃을 생성합니다.
     void EnsureCodeGeneratedLayout();
 
-    // Applies hit-testable background blocker settings.
-    // 히트 테스트 가능한 배경 차단 설정을 적용합니다.
-    void ConfigureBackgroundBlocker();
-
-    // Applies visual settings for the center panel background.
-    // 중앙 패널 배경의 시각 설정을 적용합니다.
-    void ConfigureCenterPanelBackground();
-
     // Applies hit-testable settings to the new fullscreen input blocker.
     // 새 전체 화면 입력 차단기에 히트 테스트 가능한 설정을 적용합니다.
     void ConfigureFullscreenInputBlocker();
 
-    // Applies the fixed logical height used by the party slot panel.
-    // 파티 슬롯 패널에 사용하는 고정 logical height를 적용합니다.
+    // Applies the minimum logical height of the party slot panel.
+    // 파티 슬롯 패널의 최소 logical height를 적용합니다.
     void ConfigurePartySlotsFixedHeight();
 
     // Initializes party slot bindings, state, and displayed class data.
@@ -433,11 +315,10 @@ private:
     FText GetDisplayNameForClassId(FName ClassId) const;
     void UpdatePreviewStageSlot(int32 SlotIndex, FName ClassId);
     void ClearPreviewStageSlot(int32 SlotIndex);
-    void LogSlotAction(int32 SlotIndex, const TCHAR* ActionName) const;
 
-    // Updates selected class and stat preview text.
-    // 선택 클래스와 스탯 미리보기 텍스트를 갱신합니다.
-    void RefreshPreview();
+    // Returns the main menu preview stage owned by this widget's player controller, or nullptr.
+    // 이 위젯의 플레이어 컨트롤러가 가진 메인 메뉴 미리보기 무대를 반환하며 없으면 nullptr를 반환합니다.
+    AMainMenuPreviewStage* GetPreviewStage() const;
 
     // Creates a button and attaches it to the parent box.
     // 버튼을 생성하고 부모 박스에 추가합니다.
@@ -446,24 +327,6 @@ private:
     // Creates button text and attaches it to the parent button.
     // 버튼 텍스트를 생성하고 부모 버튼에 추가합니다.
     UTextBlock* CreateButtonText(UButton* ParentButton, const FText& ButtonText);
-
-    UFUNCTION()
-    void HandleNameTextChanged(const FText& NewText);
-
-    UFUNCTION()
-    void HandleWarriorClicked();
-
-    UFUNCTION()
-    void HandleArcherClicked();
-
-    UFUNCTION()
-    void HandleMageClicked();
-
-    UFUNCTION()
-    void HandleRogueClicked();
-
-    UFUNCTION()
-    void HandleBackClicked();
 
     UFUNCTION()
     void HandleCloseClicked();
@@ -551,16 +414,6 @@ private:
 
     UFUNCTION()
     void HandleSlot3ClassInfoClicked();
-
-    // Current character name entered by the user.
-    // 사용자가 입력한 현재 캐릭터 이름입니다.
-    UPROPERTY(BlueprintReadOnly, Category = "CharacterCreation", meta = (AllowPrivateAccess = "true"))
-    FText CurrentCharacterName;
-
-    // Current character class id selected by the user.
-    // 사용자가 선택한 현재 캐릭터 클래스 ID입니다.
-    UPROPERTY(BlueprintReadOnly, Category = "CharacterCreation", meta = (AllowPrivateAccess = "true"))
-    FName CurrentCharacterClassId;
 
     // Current class selection for each of the four party slots.
     // 네 개 파티 슬롯 각각의 현재 클래스 선택입니다.

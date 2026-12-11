@@ -39,12 +39,6 @@ public:
     UFUNCTION(BlueprintCallable, Category = "ProjectA|Asset Authoring")
     static bool RemoveUnusedAssetRedirector(FName PackageName);
 
-    UFUNCTION(BlueprintCallable, Category = "ProjectA|Asset Authoring")
-    static bool AssignMeshSkeleton(USkeletalMesh* Mesh, USkeleton* Skeleton);
-
-    UFUNCTION(BlueprintCallable, Category = "ProjectA|Asset Authoring")
-    static bool SetSkeletonPreviewMesh(USkeleton* Skeleton, USkeletalMesh* Mesh);
-
     // Retargeted outputs and IK tools remain project-owned; external target skeleton slots must already exist.
     // 리타깃 출력과 IK 도구는 작업 사본으로 유지하며 외부 대상 스켈레톤의 슬롯은 이미 있어야 합니다.
     UFUNCTION(BlueprintCallable, Category = "ProjectA|Asset Authoring")

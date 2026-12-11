@@ -1,9 +1,0 @@
-{
-  "version": 2,
-  "status": "retired",
-  "retired_date": "2026-10-03",
-  "reason": "사용자 요청으로 기존 VFX 기반 스킬과 전용 파생 콘텐츠를 삭제하고 비무장·근접·몬스터 전용 공격을 보존",
-  "deletion_manifest": "RetiredSkillContent.json",
-  "source_inventory": "DataCatalogs/SKILL_EFFECT_ASSETS.csv",
-  "notes": ["원본 VFX 목록은 보존하며 이 명세는 스킬·풀·파생 VFX를 생성하지 않음", "이전 생성 명세는 Git 이력에서 조회"]
-}

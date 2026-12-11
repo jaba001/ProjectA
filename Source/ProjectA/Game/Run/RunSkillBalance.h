@@ -29,4 +29,7 @@ namespace RunSkillBalance
     PROJECTA_API bool Apply(const FRunSkillBalance& Balance, FCombatRoundSkill& Skill, FText& OutError);
     PROJECTA_API FGameplayTag ResolveRarityTag(const FString& Name);
     PROJECTA_API FText RarityName(FGameplayTag Tag);
+    // Index of a skill rarity tag in White..Orange order, or INDEX_NONE.
+    // 스킬 등급 태그의 흰색~주황색 순서 인덱스이며 없으면 INDEX_NONE입니다.
+    PROJECTA_API int32 GetRarityIndex(FGameplayTag Tag);
 }

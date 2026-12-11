@@ -14,6 +14,7 @@ class UOpponentSnapshotCatalogDataAsset;
 class APartyPlayerController;
 class UCombatActionAuthority;
 class ADevelopmentCoopLobby;
+class URunStateSubsystem;
 
 UCLASS()
 class PROJECTA_API AGameplayGameModeBase : public AGameModeBase
@@ -27,7 +28,6 @@ public:
     bool AssignRunParticipant(APartyPlayerController* Controller, const FRunAccountId& AccountId);
     bool ResolveRunParticipant(const APartyPlayerController* Controller, FRunAccountId& OutAccountId) const;
     bool ApplyCombatParticipantBindings(UCombatActionAuthority* Authority);
-    bool HasOriginalHostConnection(const FRunAccountId& HostAccount) const;
     bool CanControlRunFlow(const APartyPlayerController* Controller, bool bAllowResumePending = false) const;
     bool ValidateManagedRunConnections(FText& OutError) const;
 
@@ -70,6 +70,11 @@ private:
     TObjectPtr<ADevelopmentCoopLobby> DevelopmentLobby;
     void InitializeGameplay();
     TMap<TWeakObjectPtr<APartyPlayerController>, FRunAccountId> RunParticipants;
+    // Shared participant and managed-lease lookups so authority rules have a single source.
+    // 권한 규칙이 한 곳에서 관리되도록 참가자와 관리 lease 조회를 공유합니다.
+    APartyPlayerController* FindParticipantController(const FRunAccountId& AccountId) const;
+    const FRunAccountId* FindParticipantAccount(const APartyPlayerController* Controller) const;
+    static bool HasHostManagedLease(const URunStateSubsystem& Run);
 
     UPROPERTY(Transient)
     TObjectPtr<AEncounterManager> EncounterManager;

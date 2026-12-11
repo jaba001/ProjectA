@@ -97,7 +97,7 @@ void UGameplayRootWidget::RefreshGold()
     if (!GoldPanel || !GoldText) return;
     const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
     const FGuid CharacterId = Controller ? Controller->GetInventoryCharacterId(CurrentView) : FGuid();
-    const FRunPartyMember* Member = CharacterId.IsValid() ? CurrentView.PartyMembers.FindByPredicate([CharacterId](const FRunPartyMember& Candidate) { return Candidate.CharacterId == CharacterId && Candidate.bCreated; }) : nullptr;
+    const FRunPartyMember* Member = CurrentView.FindCreatedMember(CharacterId);
     const bool bVisible = Member && !bFlowTransition && CurrentView.Phase != ERunPhase::None && !(DevelopmentWidget && DevelopmentWidget->IsActivated());
     GoldPanel->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
     // Display only the confirmed personal balance shared with inventory and replicated Run views.
@@ -299,16 +299,6 @@ void UGameplayRootWidget::NativeOnInitialized()
     SetVisibility(ESlateVisibility::SelfHitTestInvisible);
     WidgetTree->RootWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
     RegisterGameplayShortcuts();
-}
-
-void UGameplayRootWidget::RefreshFlow(const URunStateSubsystem* RunState, const FText& FlowMessage)
-{
-    if (!RunState)
-    {
-        return;
-    }
-
-    RefreshFlowView(FGameplayViewState::FromRun(RunState, FlowMessage), true);
 }
 
 void UGameplayRootWidget::HandleRetryCheckpoint()

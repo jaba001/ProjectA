@@ -11,6 +11,13 @@ void UMainMenuRootWidget::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
     EnsureCodeGeneratedRootLayout();
+    ApplyInstantTransitions();
+    // Keep the first menu hidden exactly while a menu flow screen is displayed.
+    // 메뉴 흐름 화면이 표시되는 동안에만 첫 메뉴를 숨긴 상태로 유지합니다.
+    if (MenuStack)
+    {
+        MenuStack->OnDisplayedWidgetChanged().AddUObject(this, &UMainMenuRootWidget::HandleMenuStackDisplayedWidgetChanged);
+    }
     ApplyMainStackVisibility();
 }
 
@@ -49,9 +56,6 @@ void UMainMenuRootWidget::EnsureCodeGeneratedRootLayout()
         UE_LOG(LogProjectA, Warning, TEXT("[MainMenuRootWidget] Failed to create CommonUI stacks."));
         return;
     }
-    // Replace screens instantly so the previous menu never shows through the default crossfade.
-    // 기본 교차 페이드로 이전 메뉴가 비쳐 보이지 않도록 화면을 즉시 교체합니다.
-    for (UCommonActivatableWidgetStack* Stack : { MainStack.Get(), MenuStack.Get(), ModalStack.Get() }) Stack->SetTransitionDuration(0.f);
 
     WidgetTree->RootWidget = RootOverlay;
 
@@ -75,6 +79,19 @@ void UMainMenuRootWidget::EnsureCodeGeneratedRootLayout()
     {
         ModalStackSlot->SetHorizontalAlignment(HAlign_Fill);
         ModalStackSlot->SetVerticalAlignment(VAlign_Fill);
+    }
+}
+
+void UMainMenuRootWidget::ApplyInstantTransitions()
+{
+    // Replace screens instantly so the previous menu never shows through the default crossfade.
+    // 기본 교차 페이드로 이전 메뉴가 비쳐 보이지 않도록 화면을 즉시 교체합니다.
+    for (UCommonActivatableWidgetStack* Stack : { MainStack.Get(), MenuStack.Get(), ModalStack.Get() })
+    {
+        if (Stack)
+        {
+            Stack->SetTransitionDuration(0.f);
+        }
     }
 }
 
@@ -128,6 +145,11 @@ void UMainMenuRootWidget::SetMainStackHiddenByMenu(bool bShouldHide)
 {
     bMainStackHiddenByMenu = bShouldHide;
     ApplyMainStackVisibility();
+}
+
+void UMainMenuRootWidget::HandleMenuStackDisplayedWidgetChanged(UCommonActivatableWidget* DisplayedWidget)
+{
+    SetMainStackHiddenByMenu(DisplayedWidget != nullptr);
 }
 
 UCommonActivatableWidget* UMainMenuRootWidget::PushScreen(UCommonActivatableWidgetStack* Stack, TSubclassOf<UCommonActivatableWidget> WidgetClass, const TCHAR* StackName)

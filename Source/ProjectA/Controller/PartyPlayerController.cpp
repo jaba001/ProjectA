@@ -2,7 +2,6 @@
 
 #include "Combat/CombatManager.h"
 #include "Combat/Round/CombatRoundCoordinator.h"
-#include "Grid/Combat/CombatGridTile.h"
 #include "Net/UnrealNetwork.h"
 
 APartyPlayerController::APartyPlayerController()
@@ -43,7 +42,6 @@ void APartyPlayerController::OnRep_CombatContext()
 
 void APartyPlayerController::HandleCombatViewChanged()
 {
-    CancelTileInputMode();
     if (!HasAuthority()) return;
     ACombatRoundCoordinator* Round = CombatManager ? CombatManager->GetRoundCoordinator() : nullptr;
     SetRoundSession(Round, Round ? Round->GetParticipantSlot(this) : 0);
@@ -64,27 +62,8 @@ void APartyPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
     Super::EndPlay(EndPlayReason);
 }
 
-void APartyPlayerController::HandleTileClicked(ACombatGridTile* Tile)
-{
-    if (HandleRoundWorldTileClicked(Tile)) SetSelectedTile(Tile);
-}
-
-void APartyPlayerController::SetSelectedTile(ACombatGridTile* InTile)
-{
-    SelectedTile = IsValid(InTile) && InTile->GetWorld() == GetWorld() ? InTile : nullptr;
-}
-
-ACombatGridTile* APartyPlayerController::GetSelectedTile() const
-{
-    return SelectedTile;
-}
-
-void APartyPlayerController::ClearSelectedTile()
-{
-    SelectedTile = nullptr;
-}
-
+// Kept as an inert Blueprint-callable entry point; tile input modes no longer exist.
+// 비활성 Blueprint 호출 진입점으로만 유지하며 타일 입력 모드는 더 이상 존재하지 않습니다.
 void APartyPlayerController::CancelTileInputMode()
 {
-    ClearSelectedTile();
 }

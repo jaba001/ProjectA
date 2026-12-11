@@ -54,11 +54,30 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
     OutError = NSLOCTEXT("CombatCheckpoint", "Invalid", "전투 체크포인트가 손상되었거나 현재 콘텐츠와 호환되지 않습니다.");
     const bool bRound = Checkpoint.SchemaVersion == CurrentSchemaVersion;
     const bool bLegacyOffline = Checkpoint.Identity.Origin == ERunIdentityOrigin::LegacyOffline;
-    if (Checkpoint.SchemaVersion < 1 || Checkpoint.SchemaVersion > CurrentSchemaVersion || Checkpoint.ContentVersion != CurrentContentVersion || !Checkpoint.AttemptId.IsValid() || Checkpoint.Revision < 1 || Checkpoint.Revision == MAX_int64 || (bLegacyOffline && !bRound) || Checkpoint.NodeId.IsNone() || Checkpoint.EncounterId.IsNone() || Checkpoint.CompletedTurnSerial < 0 || Checkpoint.CompletedTurnSerial == MAX_int32 || Checkpoint.Units.Num() < 2 || Checkpoint.Units.Num() > 8 || (!bRound && !Checkpoint.Units.IsValidIndex(Checkpoint.NextTurnIndex)))
+    if (Checkpoint.SchemaVersion < 1
+        || Checkpoint.SchemaVersion > CurrentSchemaVersion
+        || Checkpoint.ContentVersion != CurrentContentVersion
+        || !Checkpoint.AttemptId.IsValid()
+        || Checkpoint.Revision < 1
+        || Checkpoint.Revision == MAX_int64
+        || (bLegacyOffline && !bRound)
+        || Checkpoint.NodeId.IsNone()
+        || Checkpoint.EncounterId.IsNone()
+        || Checkpoint.CompletedTurnSerial < 0
+        || Checkpoint.CompletedTurnSerial == MAX_int32
+        || Checkpoint.Units.Num() < 2
+        || Checkpoint.Units.Num() > CombatRoundRules::MaxCombatUnits
+        || (!bRound && !Checkpoint.Units.IsValidIndex(Checkpoint.NextTurnIndex)))
     {
         return false;
     }
-    if (bRound ? (Checkpoint.RoundNumber < 1 || Checkpoint.RoundNumber == MAX_int32 || Checkpoint.PlanRevision < 1 || Checkpoint.PlanRevision == MAX_int32 || Checkpoint.RoundPlans.Num() != Checkpoint.Units.Num()) : (Checkpoint.RoundNumber != 0 || Checkpoint.PlanRevision != 0 || !Checkpoint.RoundPlans.IsEmpty())) return false;
+    if (bRound
+        ? (Checkpoint.RoundNumber < 1
+            || Checkpoint.RoundNumber == MAX_int32
+            || Checkpoint.PlanRevision < 1
+            || Checkpoint.PlanRevision == MAX_int32
+            || Checkpoint.RoundPlans.Num() != Checkpoint.Units.Num())
+        : (Checkpoint.RoundNumber != 0 || Checkpoint.PlanRevision != 0 || !Checkpoint.RoundPlans.IsEmpty())) return false;
     if (!URunIdentityLibrary::ValidateIdentity(Checkpoint.Identity, Party, OutError))
     {
         return false;
@@ -77,12 +96,13 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
         {
             return false;
         }
-        if ((Unit.PartyControlMode != EPartyControlMode::Human && Unit.PartyControlMode != EPartyControlMode::ServerAI) || ((Checkpoint.SchemaVersion == 1 || Unit.Team == ETeam::Enemy) && Unit.PartyControlMode != EPartyControlMode::Human))
+        if ((Unit.PartyControlMode != EPartyControlMode::Human && Unit.PartyControlMode != EPartyControlMode::ServerAI)
+            || ((Checkpoint.SchemaVersion == 1 || Unit.Team == ETeam::Enemy) && Unit.PartyControlMode != EPartyControlMode::Human))
         {
             return false;
         }
         UnitIds.Add(Unit.UnitId);
-        if (bRound && (Unit.RoundUnitId < 1 || Unit.RoundUnitId > 8 || RoundUnitIds.Contains(Unit.RoundUnitId))) return false;
+        if (bRound && (Unit.RoundUnitId < 1 || Unit.RoundUnitId > CombatRoundRules::MaxCombatUnits || RoundUnitIds.Contains(Unit.RoundUnitId))) return false;
         RoundUnitIds.Add(Unit.RoundUnitId);
         UClass* UnitClass = Cast<UClass>(Unit.UnitClass.TryLoad());
         UClass* ExpectedBase = Unit.Team == ETeam::Player ? APlayerUnit::StaticClass() : AEnemyUnit::StaticClass();
@@ -110,18 +130,30 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
         {
             return false;
         }
-        if (!UnitDataRules::IsValidMPAndSAP(Unit.MaxMP, Unit.MaxSubAP) || !UnitDataRules::IsValidMP(Unit.MaxMP, Unit.MP) || Unit.SubAP < 0 || Unit.SubAP > Unit.MaxSubAP || !UnitDataRules::IsValidMoveRange(Unit.MoveRange) || Unit.HealingItemCount < 0 || Unit.HealingItemCount > 1000 || !UnitDataRules::IsValidAttribute(Unit.HealingItemAmount))
+        if (!UnitDataRules::IsValidMPAndSAP(Unit.MaxMP, Unit.MaxSubAP)
+            || !UnitDataRules::IsValidMP(Unit.MaxMP, Unit.MP)
+            || Unit.SubAP < 0
+            || Unit.SubAP > Unit.MaxSubAP
+            || !UnitDataRules::IsValidMoveRange(Unit.MoveRange)
+            || Unit.HealingItemCount < 0
+            || Unit.HealingItemCount > 1000
+            || !UnitDataRules::IsValidAttribute(Unit.HealingItemAmount))
         {
             return false;
         }
         if (Unit.Ammo < 0 || Unit.Ammo > (bRound ? CombatRoundRules::MaximumAmmo : 0)) return false;
-        if (Unit.Transform.ContainsNaN() || !Unit.Transform.GetRotation().IsNormalized() || Unit.Transform.GetLocation().GetAbsMax() > 10000000.0 || Unit.Transform.GetScale3D().GetMin() <= 0.0 || Unit.Transform.GetScale3D().GetAbsMax() > 100.0 || Unit.bHasTile == Unit.bDead)
+        if (Unit.Transform.ContainsNaN()
+            || !Unit.Transform.GetRotation().IsNormalized()
+            || Unit.Transform.GetLocation().GetAbsMax() > 10000000.0
+            || Unit.Transform.GetScale3D().GetMin() <= 0.0
+            || Unit.Transform.GetScale3D().GetAbsMax() > 100.0
+            || Unit.bHasTile == Unit.bDead)
         {
             return false;
         }
         if (Unit.bHasTile)
         {
-            if (Unit.GridCoord.X < 0 || Unit.GridCoord.X > 3 || Unit.GridCoord.Y < 0 || Unit.GridCoord.Y > 3 || OccupiedCoords.Contains(Unit.GridCoord) || (Unit.Team == ETeam::Player ? Unit.GridCoord.Y >= 2 : Unit.GridCoord.Y < 2))
+            if (!CombatRoundRules::IsOwnTerritory(Unit.Team == ETeam::Enemy, Unit.GridCoord) || OccupiedCoords.Contains(Unit.GridCoord))
             {
                 return false;
             }
@@ -130,7 +162,12 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
         if (Unit.Team == ETeam::Player)
         {
             const FRunPartyMember* Member = Party.FindByPredicate([&Unit](const FRunPartyMember& Candidate) { return Candidate.SlotIndex == Unit.PartySlot && Candidate.bCreated; });
-            if (!Member || PartySlots.Contains(Unit.PartySlot) || Member->CharacterId != Unit.CharacterId || Member->OwnerAccountId != Unit.OwnerAccountId || (!bLegacyOffline && !Unit.CharacterId.IsValid()) || (bLegacyOffline && Unit.PartyControlMode != EPartyControlMode::Human))
+            if (!Member
+                || PartySlots.Contains(Unit.PartySlot)
+                || Member->CharacterId != Unit.CharacterId
+                || Member->OwnerAccountId != Unit.OwnerAccountId
+                || (!bLegacyOffline && !Unit.CharacterId.IsValid())
+                || (bLegacyOffline && Unit.PartyControlMode != EPartyControlMode::Human))
             {
                 return false;
             }
@@ -154,7 +191,15 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
         TSet<FSoftObjectPath> SkillPaths;
         TSet<FPrimaryAssetId> SkillIds;
         TSet<UClass*> AbilityClasses;
-        if (!RunRecoveryRules::ValidateStacks(Unit.Consumables, OutError) || ((!bRound || Unit.Team == ETeam::Enemy) && !Unit.Consumables.IsEmpty())) return false;
+        // Stack helpers clear their error on success, so keep the unit message unless a stack reports its own reason.
+        // 스택 검사는 성공 시 오류를 비우므로 스택이 자체 사유를 보고할 때만 유닛 메시지를 대체합니다.
+        FText StackError;
+        if (!RunRecoveryRules::ValidateStacks(Unit.Consumables, StackError))
+        {
+            if (!StackError.IsEmpty()) OutError = StackError;
+            return false;
+        }
+        if ((!bRound || Unit.Team == ETeam::Enemy) && !Unit.Consumables.IsEmpty()) return false;
         for (const FSoftObjectPath& Path : Unit.Skills)
         {
             if (!IsAssetPath(Path) || RunContentMigration::IsRemovedSkill(Path) || SkillPaths.Contains(Path))
@@ -166,13 +211,21 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
             {
                 FCombatRoundSkill RoundSkill;
                 FText SkillError;
-                if (!Skill || !(WeaponSkillRules ? RunWeaponSkillRules::ResolveSkill(Path, *WeaponSkillRules, RoundSkill, SkillError) : Skill->ResolveRoundSkill(RoundSkill, SkillError)) || SkillIds.Contains(Skill->GetPrimaryAssetId())) return false;
+                if (!Skill
+                    || !(WeaponSkillRules ? RunWeaponSkillRules::ResolveSkill(Path, *WeaponSkillRules, RoundSkill, SkillError) : Skill->ResolveRoundSkill(RoundSkill, SkillError))
+                    || SkillIds.Contains(Skill->GetPrimaryAssetId())) return false;
                 if (RunRecoveryRules::IsConsumable(RoundSkill)) return false;
                 SkillPaths.Add(Path);
                 SkillIds.Add(Skill->GetPrimaryAssetId());
                 continue;
             }
-            if (!UCombatTargetingLibrary::IsSupportedSkillArea(Skill) || !Skill->GetPrimaryAssetId().IsValid() || !Skill->AbilityClass || Skill->AbilityClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists) || !UnitDataRules::IsValidMPCost(Skill->MPCost) || SkillIds.Contains(Skill->GetPrimaryAssetId()) || AbilityClasses.Contains(Skill->AbilityClass))
+            if (!UCombatTargetingLibrary::IsSupportedSkillArea(Skill)
+                || !Skill->GetPrimaryAssetId().IsValid()
+                || !Skill->AbilityClass
+                || Skill->AbilityClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists)
+                || !UnitDataRules::IsValidMPCost(Skill->MPCost)
+                || SkillIds.Contains(Skill->GetPrimaryAssetId())
+                || AbilityClasses.Contains(Skill->AbilityClass))
             {
                 return false;
             }
@@ -231,7 +284,13 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
             // 현재 HP, MP와 위치는 전투 중 바뀔 수 있지만 원래 빌드는 고정됩니다.
             const FPartySnapshotMember& Member = Checkpoint.OpponentSnapshot.Members[MemberIndex++];
             if (!FCharacterAppearanceSelection::StaticStruct()->CompareScriptStruct(&Member.Appearance, &Unit.Appearance, 0)) return false;
-            if (!Catalog->MatchesSavedUnitClass(Member, Unit.UnitClass) || Unit.MaxHP != Member.Stats.MaxHP || Unit.Speed != Member.Stats.Speed || Unit.MaxMP != UPartySnapshotLibrary::ResolveMaxMP(Member.Stats) || Unit.MaxSubAP != Member.Stats.MaxSubActionPoints || Unit.MoveRange != Member.Stats.MoveRange || Unit.Skills.Num() != Member.SkillIds.Num())
+            if (!Catalog->MatchesSavedUnitClass(Member, Unit.UnitClass)
+                || Unit.MaxHP != Member.Stats.MaxHP
+                || Unit.Speed != Member.Stats.Speed
+                || Unit.MaxMP != UPartySnapshotLibrary::ResolveMaxMP(Member.Stats)
+                || Unit.MaxSubAP != Member.Stats.MaxSubActionPoints
+                || Unit.MoveRange != Member.Stats.MoveRange
+                || Unit.Skills.Num() != Member.SkillIds.Num())
             {
                 return false;
             }

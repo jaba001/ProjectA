@@ -17,6 +17,7 @@ class APlayerController;
 class AUnitBase;
 class ACombatManager;
 class USkillDefinitionDataAsset;
+class URunStateSubsystem;
 struct FCombatCheckpointData;
 namespace CombatPlanValidation
 {
@@ -26,8 +27,8 @@ namespace CombatPlanValidation
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnRoundCombatFinished, ECombatResult);
 DECLARE_MULTICAST_DELEGATE(FOnRoundStateChanged);
 
-// Owns the default combat planning, scheduled actions and real-time resolution.
-// 기본 전투의 계획, 예약 행동과 실시간 판정을 소유합니다.
+// Owns combat resolution: cooldown auto battle in the main flow, and round planning, scheduled actions and SAP moves in DebugCombat.
+// 전투 판정을 소유합니다: 기본 흐름은 쿨타임 자동 전투이며 DebugCombat은 라운드 계획·예약 행동·SAP 이동을 유지합니다.
 UCLASS()
 class PROJECTA_API ACombatRoundCoordinator : public AActor
 {
@@ -77,9 +78,6 @@ public:
     bool CancelMove(APlayerController* Controller, FGuid CombatId, int32 RoundNumber, int32 Revision, int32 UnitId, FText& OutError);
     bool CanMoveUnit(int32 UnitId, FIntPoint Destination, FText& OutError) const;
     bool IsSAPMovementInProgress() const { return bSAPMovementInProgress; }
-    // Preserve the old query while callers migrate to the explicit SAP phase name.
-    // 호출부가 명시적인 SAP 단계 이름으로 전환하는 동안 기존 조회를 유지합니다.
-    bool IsPlanningMoveInProgress() const { return IsSAPMovementInProgress(); }
     bool IsValidUnitTarget(int32 SourceUnitId, FName SkillId, int32 TargetUnitId) const;
     const FCombatRoundView& GetView() const { return View; }
     const TArray<FCombatRoundSkill>& GetSkills() const { return Skills; }
@@ -163,8 +161,14 @@ private:
     void ResetAutoBattleRuntime();
     void ApplyAutoPlanningBoundary();
     void AdvanceAutoStatusPulse();
+    void AdvanceUnitStatusBoundary(FCombatRoundUnitView& Entry);
     void TryStartAutoAction(int32 Index);
     bool IsSkillReady(int32 Index, FName SkillId) const;
+    // Initialization helpers for InitializeFromCombat; they run in the same order and keep the same early returns.
+    // InitializeFromCombat의 초기화 보조 함수이며 같은 순서와 같은 조기 반환을 유지합니다.
+    void CollectParticipants(ACombatManager* InManager);
+    bool AppendUnitSkills(AUnitBase* Unit, URunStateSubsystem* Run, const FSoftObjectPath& UnarmedSkillPath, float DefaultCooldown, FCombatRoundUnitView& Entry, FText& OutError);
+    bool AppendConsumableSkills(AUnitBase* Unit, float DefaultCooldown, FCombatRoundUnitView& Entry, FText& OutError);
 
     UPROPERTY(Replicated)
     TObjectPtr<ACombatArena> Arena = nullptr;
@@ -210,8 +214,8 @@ private:
     void MarkSlotRevision(int32 Slot);
     void ResetSlotRevisions();
 
-    // Status rules connect only at hit, tactical movement, round end and planning boundaries.
-    // 상태 규칙은 피격·전술 이동·라운드 종료·계획 경계에서만 연결됩니다.
+    // Status rules connect only at hit, tactical movement, round end, planning boundaries and the auto-battle status pulse.
+    // 상태 규칙은 피격·전술 이동·라운드 종료·계획 경계·자동 전투 상태 펄스에서만 연결됩니다.
     bool IsPlanLocked(int32 Index) const;
     bool TryBlockWaitingAction(int32 Index, const FText& Status);
     void ApplyStatusesFromHit(int32 Index, const FCombatRoundSkill& Skill);
@@ -238,6 +242,18 @@ private:
     void ResetDebugUnitPlan(int32 UnitIndex, const FText& Message, bool bPublish = true);
     ACombatGridTile* FindDebugReviveTile(int32 UnitIndex) const;
     bool CanModifyDebugRoster(APlayerController* Controller, FText& OutError) const;
+    // True while a SAP move, projectile or skill effect is still resolving, which blocks debug edits.
+    // SAP 이동·투사체·스킬 효과가 아직 진행 중이면 참이며 디버그 변경을 막습니다.
+    bool HasInFlightActivity() const;
+    // True when the controller is a local participant allowed to register debug units in this standalone debug combat.
+    // 컨트롤러가 이 독립 디버그 전투에서 디버그 유닛을 등록할 수 있는 로컬 참가자이면 참입니다.
+    bool IsLocalDebugParticipant(APlayerController* Controller) const;
+    // Resolve one equipped skill exactly as session setup does, so later debug rebuilds keep the same costs, cooldowns and AI tags.
+    // 이후 디버그 재구성이 같은 비용·쿨타임·AI 태그를 유지하도록 세션 시작과 동일하게 장착 스킬 하나를 해석합니다.
+    bool ResolveSessionSkill(USkillDefinitionDataAsset* Definition, const URunStateSubsystem* Run, float DefaultCooldown, const FSoftObjectPath& UnarmedSkillPath, FCombatRoundSkill& OutSkill, FText& OutError) const;
+    // Resolve a skill for a Run-less debug rebuild using the same settings and unarmed asset as session setup.
+    // 세션 시작과 같은 설정과 비무장 에셋으로 Run 없는 디버그 재구성용 스킬을 해석합니다.
+    bool ResolveDebugSessionSkill(USkillDefinitionDataAsset* Definition, FCombatRoundSkill& OutSkill, FText& OutError) const;
     void AdvanceSimulation(float StepSeconds);
     void AdvanceAction(int32 Index, float StepSeconds);
     void ReleaseSkill(int32 Index, const FCombatRoundSkill& Skill);
@@ -250,6 +266,8 @@ private:
     bool HasExecutionAuthority() const;
     bool ValidateRequest(APlayerController* Controller, FGuid CombatId, int32 RoundNumber, int32 Revision, FText& OutError) const;
     bool ValidateCommand(const FCombatRoundCommand& Command, FText& OutError) const;
+    bool ValidateCommand(const CombatPlanValidation::FState& State, const FCombatRoundCommand& Command, FText& OutError) const;
+    bool IsValidUnitTarget(const CombatPlanValidation::FState& State, int32 SourceUnitId, FName SkillId, int32 TargetUnitId) const;
     bool ValidateDestinations(FText& OutError, int32 CandidateIndex = INDEX_NONE, const FCombatRoundCommand* CandidateCommand = nullptr, const FIntPoint* CandidateMove = nullptr) const;
     bool IsDestinationReservedByOther(int32 UnitIndex, FIntPoint Coord) const;
     int32 FindUnitIndex(int32 UnitId) const;
@@ -259,4 +277,5 @@ private:
     void HandleProjectileResolved(ACombatRoundProjectile* Projectile);
     void HandleEffectResolved(ACombatSkillEffectActor* Effect);
     void ClearActiveEffects();
+    void ClearProjectiles();
 };

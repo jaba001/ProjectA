@@ -9,8 +9,8 @@
 class UGameplayAbility;
 class UTexture2D;
 
-// DataAsset that stores static skill definition data.
-// 입력 규칙, UI 데이터, 연결된 어빌리티 클래스를 저장하는 스킬 정의 데이터 에셋입니다.
+// DataAsset that stores static skill definition data resolved into a combat execution profile.
+// 전투 실행 프로필로 해석되는 정적 스킬 정의 데이터를 저장하는 데이터 에셋입니다.
 UCLASS(BlueprintType)
 class PROJECTA_API USkillDefinitionDataAsset : public UPrimaryDataAsset
 {
@@ -70,16 +70,6 @@ public:
     // 에셋 프로필의 MP 비용이며 새 Run은 고정된 SKILL_BALANCE 값으로 덮어씁니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skill|Cost", meta = (ClampMin = "0", ClampMax = "100"))
     int32 MPCost = 0;
-
-    // Display the authoritative MP cost, or identify invalid skill data.
-    // 기준 MP 비용을 표시하며 잘못된 스킬 데이터는 오류로 표시합니다.
-    UFUNCTION(BlueprintPure, Category = "Skill|Cost")
-    FText GetMPCostText() const;
-
-    // Whether this skill ignores front-line protection and can target back-line units directly.
-    // 전열 보호를 무시하고 후열 유닛을 직접 대상으로 삼을 수 있는지 여부입니다.
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skill|Target")
-    bool bIgnoreFront = false;
 
     // Whether movement to the target position is required before executing the skill.
     // 스킬 실행 전에 대상 위치로 이동해야 하는지 여부입니다.

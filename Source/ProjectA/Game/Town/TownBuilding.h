@@ -22,7 +22,6 @@ public:
     // Untagged buildings belong to the basic town placed before themes existed.
     // 태그가 없는 건물은 테마 도입 전에 배치한 기본 마을에 속합니다.
     bool BelongsToTown(FGameplayTag VisitedTownTag) const;
-    UCameraComponent* GetFocusCamera() const { return FocusCamera; }
     // Test only the authored click volume so decorative meshes never steal a building click.
     // 장식 메시가 건물 클릭을 가로채지 않도록 제작된 클릭 범위만 검사합니다.
     bool TraceClick(const FVector& Start, const FVector& End, float& OutDistance) const;
@@ -37,8 +36,8 @@ protected:
     UPROPERTY(VisibleAnywhere, Category = "Town")
     TObjectPtr<UCameraComponent> FocusCamera;
 
-    // Matches the town CSV slot order: 0 basic shop, 1 specialty shop, 2 optional encounter.
-    // 마을 CSV 슬롯 순서와 같습니다: 0 기본 상점, 1 전문점, 2 선택 인카운터.
+    // Zero-based index of this building's offer in the visited town's TOWNS.csv slot columns (slot 1 = index 0).
+    // 방문한 마을 TOWNS.csv 슬롯 열에서 이 건물이 받는 제안의 0부터 시작하는 순번입니다(슬롯 1 = 0).
     UPROPERTY(EditAnywhere, Category = "Town", meta = (ClampMin = "0", ClampMax = "7"))
     int32 SlotIndex = 0;
 

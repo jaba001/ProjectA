@@ -190,7 +190,7 @@ void ACombatSkillEffectActor::AdvanceEffect(float DeltaSeconds, double Presentat
         // Record the unit before callbacks because effect application may reenter combat cleanup.
         // 효과 적용이 전투 정리에 재진입할 수 있으므로 콜백 전에 피격 유닛을 기록합니다.
         HitOnceUnits.Add(Contact.Unit);
-        if (!Definition.ImpactVfx.Niagara.IsNull() || !Definition.ImpactVfx.Cascade.IsNull() || !Definition.ImpactVfx.Sound.IsNull()) MulticastImpact(Definition.ImpactVfx, FTransform(Rotation, Contact.Point));
+        if (CombatSkillPresentation::HasAny(Definition.ImpactVfx)) MulticastImpact(Definition.ImpactVfx, FTransform(Rotation, Contact.Point));
         OnImpact.Broadcast(SourceUnit.Get(), Target, Definition.Power);
     }
     if (bHitWall || ElapsedSeconds >= TotalDuration) ResolveEffect();
@@ -207,12 +207,12 @@ void ACombatSkillEffectActor::ResolveEffect(bool bDestroyActor)
     {
         // Collision completion must not cut off the authored effect before its first rendered frame.
         // 충돌 판정 완료가 작성된 효과의 첫 렌더링 프레임 이전에 표현을 끊지 않도록 합니다.
-        if (Visual.Niagara.IsNull() && Visual.Cascade.IsNull() && Visual.Sound.IsNull()) Destroy();
+        if (!CombatSkillPresentation::HasAny(Visual)) Destroy();
         else
         {
             // Natural completion releases one-shot systems; cap imported loops without extending damage or round locks.
             // 단발 시스템은 자연 완료로 해제하며 피해나 라운드 잠금을 연장하지 않고 임포트한 반복 효과를 제한합니다.
-            SetLifeSpan(Visual.Sound.IsNull() ? 5.f : FMath::Max(5.f, FMath::Clamp(Visual.SoundMaxDuration, 0.01f, 60.f)));
+            SetLifeSpan(CombatSkillPresentation::NaturalLifetime(Visual));
             SetActorTickEnabled(GetNetMode() == NM_Standalone);
         }
     }

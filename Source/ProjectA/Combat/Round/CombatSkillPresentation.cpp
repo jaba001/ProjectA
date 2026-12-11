@@ -402,3 +402,13 @@ void CombatSkillPresentation::Impact(UWorld* World, const FCombatSkillVfx& Visua
         LimitAudioLifetime(World, UGameplayStatics::SpawnSoundAtLocation(World, Sound, WorldTransform.GetLocation(), WorldTransform.Rotator(), Visual.SoundVolume, Visual.SoundPitch, 0.f, nullptr, nullptr, true), Visual.SoundMaxDuration);
     }
 }
+
+bool CombatSkillPresentation::HasAny(const FCombatSkillVfx& Visual)
+{
+    return !Visual.Niagara.IsNull() || !Visual.Cascade.IsNull() || !Visual.Sound.IsNull();
+}
+
+float CombatSkillPresentation::NaturalLifetime(const FCombatSkillVfx& Visual)
+{
+    return Visual.Sound.IsNull() ? 5.f : FMath::Max(5.f, FMath::Clamp(Visual.SoundMaxDuration, 0.01f, 60.f));
+}

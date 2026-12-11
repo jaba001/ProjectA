@@ -108,12 +108,12 @@ void AEncounterDungeonRoute::SetDoorOpen(int32 Index, float Alpha)
         const FVector Hinge = DoorCenters[Index] + DoorRotations[Index].RotateVector(FVector(0.f, -Sign * 136.f, 0.f));
         Door->UpdateInstanceTransform(Index, FTransform(DoorRotation, Hinge + DoorRotation.RotateVector(Offset), Scale), false, true, true);
     }
-    if (Index == EncounterDungeonLayout::LoopEntranceDoorIndex && DoorSeals->GetInstanceCount() > 3)
+    if (Index == EncounterDungeonLayout::LoopEntranceDoorIndex && LoopEntranceSealIndex != INDEX_NONE && LoopEntranceSealIndex < DoorSeals->GetInstanceCount())
     {
         // Cover mesh seams at the matching closed-door pose and remove the cover as the next door opens.
         // 일치하는 닫힌 문 구도에서 메시 틈을 가리고 다음 문이 열리면 가림판을 제거합니다.
         const FVector Scale = Alpha > 0.f ? FVector::ZeroVector : FVector(0.04f, 2.8f, 3.f);
-        DoorSeals->UpdateInstanceTransform(3, FTransform(FQuat::Identity, DoorCenters[Index] + FVector(20.f, 0.f, 150.f), Scale), false, true, true);
+        DoorSeals->UpdateInstanceTransform(LoopEntranceSealIndex, FTransform(FQuat::Identity, DoorCenters[Index] + FVector(20.f, 0.f, 150.f), Scale), false, true, true);
     }
 }
 
@@ -246,6 +246,7 @@ void AEncounterDungeonRoute::ClearGeometry()
     MazeLayout = nullptr;
     DoorCenters.Reset();
     DoorRotations.Reset();
+    LoopEntranceSealIndex = INDEX_NONE;
     for (UPointLightComponent* Light : Lights)
     {
         if (IsValid(Light) && Light->GetOwner() == this) Light->DestroyComponent();
@@ -306,6 +307,9 @@ void AEncounterDungeonRoute::PrepareGeometry(UMaterialInterface* Material)
     if (Material) RouteMaterial = Material;
     if (!SpawnMazeLayout()) return;
     ApplyMaterial(MazeLayout->Mortar, FLinearColor(0.055f, 0.05f, 0.04f));
+    // Torch lights still spawn, but a missing baked flame effect must be visible in the log.
+    // 횃불 조명은 계속 생성하지만 누락된 구운 불꽃 효과는 로그에 드러나야 합니다.
+    if (!MazeLayout->TorchMounts.IsEmpty() && !TorchFlame.LoadSynchronous()) UE_LOG(LogProjectA, Warning, TEXT("[EncounterMaze] Torch flame %s is missing; torches spawn without flames."), *TorchFlame.ToString());
     for (const FEncounterMazeTorchMount& Mount : MazeLayout->TorchMounts) AddTorchEffects(Mount);
     const float CellSize = EncounterDungeonLayout::CellSize;
     for (int32 Direction = 0; Direction < 3; ++Direction)
@@ -319,6 +323,9 @@ void AEncounterDungeonRoute::PrepareGeometry(UMaterialInterface* Material)
     }
     const FVector LoopEntrance(-CellSize * 0.5f, 0.f, 0.f);
     AddDoorway(LoopEntrance);
+    // Remember which seal covers the loop entrance so door animation does not depend on add order.
+    // 문 애니메이션이 추가 순서에 의존하지 않도록 순환 입구를 가리는 가림판 번호를 기억합니다.
+    LoopEntranceSealIndex = DoorSeals->GetInstanceCount();
     AddBlock(DoorSeals, LoopEntrance + FVector(20.f, 0.f, 150.f), FVector(4.f, 280.f, 300.f));
     for (int32 Direction = 0; Direction < 3; ++Direction) AddDoorway(EncounterDungeonLayout::GetChoiceDoorCenter(Direction), EncounterDungeonLayout::GetChoiceDoorRotation(Direction));
     bGeometryPrepared = true;
@@ -388,10 +395,9 @@ bool AEncounterDungeonRoute::StartTravel(int32 Direction)
     if (Path.Num() < 2) return false;
     const FVector Arrival = GetActorTransform().InverseTransformPosition(PresentedStage->Camera->GetComponentLocation());
     if (!Arrival.Equals(Path.Last(), 1.f)) return false;
-    const FVector Forward = EncounterDungeonLayout::GetBranchRotation(Direction).GetForwardVector();
-    const FVector DoorApproach = EncounterDungeonLayout::GetDoorCenter(Direction, LayoutVariant, false) - Forward * EncounterDungeonLayout::EntranceDoorApproachDistance + FVector(0.f, 0.f, EncounterDungeonLayout::EyeHeight);
+    const FVector DoorApproach = EncounterDungeonLayout::GetEntranceDoorApproach(Direction, LayoutVariant);
     Path.Insert(DoorApproach, Path.Num() - 1);
-    const FVector ChoiceApproach = EncounterDungeonLayout::GetChoiceDoorCenter(Direction) - EncounterDungeonLayout::GetChoiceDoorRotation(Direction).GetForwardVector() * EncounterDungeonLayout::EntranceDoorApproachDistance + FVector(0.f, 0.f, EncounterDungeonLayout::EyeHeight);
+    const FVector ChoiceApproach = EncounterDungeonLayout::GetChoiceDoorApproach(Direction);
     TArray<FEncounterDungeonTravelSegment> Segments;
     FQuat CurrentRotation = FQuat::Identity;
     float TotalDistance = 0.f;
@@ -448,10 +454,10 @@ bool AEncounterDungeonRoute::StartCombatTravel(int32 Direction)
     TArray<FVector> Path = EncounterDungeonLayout::GetPath(Direction, LayoutVariant);
     if (Path.Num() < 2) return false;
     const FVector Forward = EncounterDungeonLayout::GetBranchRotation(Direction).GetForwardVector();
-    const FVector EntranceApproach = EncounterDungeonLayout::GetDoorCenter(Direction, LayoutVariant, false) - Forward * EncounterDungeonLayout::EntranceDoorApproachDistance + FVector(0.f, 0.f, EncounterDungeonLayout::EyeHeight);
+    const FVector EntranceApproach = EncounterDungeonLayout::GetEntranceDoorApproach(Direction, LayoutVariant);
     const FVector RearApproach = EncounterDungeonLayout::GetDoorCenter(Direction, LayoutVariant, true) - Forward * 220.f + FVector(0.f, 0.f, EncounterDungeonLayout::EyeHeight);
     Path.Insert(EntranceApproach, Path.Num() - 1);
-    const FVector ChoiceApproach = EncounterDungeonLayout::GetChoiceDoorCenter(Direction) - EncounterDungeonLayout::GetChoiceDoorRotation(Direction).GetForwardVector() * EncounterDungeonLayout::EntranceDoorApproachDistance + FVector(0.f, 0.f, EncounterDungeonLayout::EyeHeight);
+    const FVector ChoiceApproach = EncounterDungeonLayout::GetChoiceDoorApproach(Direction);
     Path.Add(RearApproach);
     Path.Add(EncounterDungeonLayout::GetLoopDoorCenter(Direction, LayoutVariant) - Forward * EncounterDungeonLayout::DoorCoverDistance + FVector(0.f, 0.f, EncounterDungeonLayout::EyeHeight));
     TArray<FEncounterDungeonTravelSegment> Segments;
@@ -626,5 +632,9 @@ void AEncounterDungeonRoute::EndPlay(const EEndPlayReason::Type EndPlayReason)
     StopTravel();
     OnTravelFinished.Clear();
     DestroyPresentedStage();
+    // Attached child actors survive their parent's destruction, so release the owned baked maze explicitly.
+    // 부착된 자식 액터는 부모 파괴 후에도 남으므로 소유한 베이크 미로를 명시적으로 해제합니다.
+    if (IsValid(MazeLayout) && MazeLayout->GetOwner() == this) MazeLayout->Destroy();
+    MazeLayout = nullptr;
     Super::EndPlay(EndPlayReason);
 }

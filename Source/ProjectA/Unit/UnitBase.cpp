@@ -22,7 +22,6 @@
 #include "Grid/Combat/CombatGridManager.h"
 #include "Grid/Combat/CombatGridTile.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
-#include "DataAsset/SkillPoolDataAsset.h"
 #include "GAS/CombatGameplayTags.h"
 #include "Controller/UnitAIController.h"
 #include "AbilitySystemComponent.h"
@@ -32,8 +31,6 @@ AUnitBase::AUnitBase(const FObjectInitializer& ObjectInitializer)
     : Super(ObjectInitializer.SetDefaultSubobjectClass<UUnitCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
     PrimaryActorTick.bCanEverTick = false;
-
-    bIsActiveTurn = false;
 
     GetCharacterMovement()->MaxWalkSpeed = 700.f;
 
@@ -102,7 +99,6 @@ void AUnitBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
     StopRoundCastMontage();
     if (HasAuthority())
     {
-        bIsActiveTurn = false;
         CancelCurrentAction();
         if (IsValid(CurrentTile) && CurrentTile->GetOccupyingUnit() == this)
         {
@@ -111,7 +107,6 @@ void AUnitBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
     }
 
     CurrentTile = nullptr;
-    OnActionCompleted.Clear();
     OnUnitDied.Clear();
     Super::EndPlay(EndPlayReason);
 }
@@ -123,17 +118,12 @@ void AUnitBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
     DOREPLIFETIME(AUnitBase, Team);
     DOREPLIFETIME(AUnitBase, UnitIndex);
     DOREPLIFETIME(AUnitBase, RuntimeCharacterName);
-    DOREPLIFETIME(AUnitBase, bIsActiveTurn);
-    DOREPLIFETIME(AUnitBase, bTurnMustEndAfterCurrentAction);
     DOREPLIFETIME(AUnitBase, bIsDead);
     DOREPLIFETIME(AUnitBase, DeathImpulse);
     DOREPLIFETIME(AUnitBase, CurrentTile);
     DOREPLIFETIME(AUnitBase, MoveRange);
-    DOREPLIFETIME(AUnitBase, HealingItemAmount);
-    DOREPLIFETIME(AUnitBase, HealingItemCount);
     DOREPLIFETIME(AUnitBase, Consumables);
     DOREPLIFETIME(AUnitBase, DefaultAttackAbilityClass);
-    DOREPLIFETIME(AUnitBase, EquippedSkillAbilityClasses);
     DOREPLIFETIME(AUnitBase, EquippedSkillDataAssets);
     DOREPLIFETIME(AUnitBase, MaxMP);
     DOREPLIFETIME(AUnitBase, CurrentMP);
@@ -369,7 +359,7 @@ bool AUnitBase::ConsumeMP(int32 Cost)
 
 bool AUnitBase::HasEnoughSubActionPoint(int32 Cost) const
 {
-    return CurrentSubActionPoint >= Cost;
+    return Cost >= 0 && CurrentSubActionPoint >= Cost;
 }
 
 bool AUnitBase::ConsumeSubActionPoint(int32 Cost)
@@ -412,8 +402,6 @@ void AUnitBase::Die()
     }
 
     bIsDead = true;
-    bIsActiveTurn = false;
-    bTurnMustEndAfterCurrentAction = false;
 
     CancelCurrentAction();
 
@@ -483,8 +471,6 @@ bool AUnitBase::ReviveForDebug(ACombatGridTile* Tile)
     bIsDead = false;
     bDeathPresentationApplied = false;
     bHasDebugAlivePresentation = false;
-    bIsActiveTurn = false;
-    bTurnMustEndAfterCurrentAction = false;
     DeathImpulse = FVector::ZeroVector;
     Movement->StopMovementImmediately();
     SetRoundMovementVelocity(FVector::ZeroVector);
@@ -584,29 +570,6 @@ void AUnitBase::SetCurrentTile(ACombatGridTile* NewTile)
     }
 }
 
-
-TArray<TSubclassOf<UGameplayAbility>> AUnitBase::GetAvailableSkillAbilityClasses() const
-{
-    TArray<TSubclassOf<UGameplayAbility>> Result;
-
-    if (DefaultAttackAbilityClass)
-    {
-        Result.Add(DefaultAttackAbilityClass);
-    }
-
-    for (const TSubclassOf<UGameplayAbility>& SkillClass : EquippedSkillAbilityClasses)
-    {
-        if (!SkillClass)
-        {
-            continue;
-        }
-
-        Result.Add(SkillClass);
-    }
-
-    return Result;
-}
-
 USkillDefinitionDataAsset* AUnitBase::FindSkillDataByAbilityClass(TSubclassOf<UGameplayAbility> AbilityClass) const
 {
     if (!AbilityClass)
@@ -641,11 +604,11 @@ float AUnitBase::GetAttackStatBonus(const FGameplayTagContainer& SkillTags) cons
 
 bool AUnitBase::ConfigureProfession(float MaxHP, int32 InMaxMP, int32 SubAP, const TArray<TObjectPtr<USkillDefinitionDataAsset>>& Skills, float Speed, float Strength, float Intelligence)
 {
-    if (!HasAuthority() || IsBusy() || IsActiveTurn() || !AbilitySystem || !AttributeSet || !UnitDataRules::IsValidMaxHP(MaxHP) || !UnitDataRules::IsValidMPAndSAP(InMaxMP, SubAP))
+    if (!HasAuthority() || IsBusy() || !AbilitySystem || !AttributeSet || !UnitDataRules::IsValidMaxHP(MaxHP) || !UnitDataRules::IsValidMPAndSAP(InMaxMP, SubAP))
     {
         return false;
     }
-    if (!UnitDataRules::IsValidSpeed(Speed) || !UnitDataRules::IsValidSpeed(Strength) || !UnitDataRules::IsValidSpeed(Intelligence))
+    if (!UnitDataRules::IsValidSpeed(Speed) || !UnitDataRules::IsValidAttribute(Strength) || !UnitDataRules::IsValidAttribute(Intelligence))
     {
         return false;
     }
@@ -657,15 +620,7 @@ bool AUnitBase::ConfigureProfession(float MaxHP, int32 InMaxMP, int32 SubAP, con
     RestoreFullMP();
     ResetSubActionPoint();
     EquippedSkillDataAssets = Skills;
-    EquippedSkillAbilityClasses.Reset();
     DefaultAttackAbilityClass = Skills.IsEmpty() ? nullptr : Skills[0]->AbilityClass;
-    for (USkillDefinitionDataAsset* Skill : Skills)
-    {
-        if (Skill->AbilityClass && Skill->AbilityClass != DefaultAttackAbilityClass)
-        {
-            EquippedSkillAbilityClasses.AddUnique(Skill->AbilityClass);
-        }
-    }
     AbilitySystem->ClearAllAbilities();
     AbilitySystem->SetNumericAttributeBase(UAS_Unit::GetMaxHPAttribute(), MaxHP);
     AbilitySystem->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), MaxHP);
@@ -678,7 +633,7 @@ bool AUnitBase::ConfigureProfession(float MaxHP, int32 InMaxMP, int32 SubAP, con
 
 bool AUnitBase::ConfigureMoveRange(int32 InMoveRange)
 {
-    if (!HasAuthority() || IsBusy() || IsActiveTurn() || !UnitDataRules::IsValidMoveRange(InMoveRange))
+    if (!HasAuthority() || IsBusy() || !UnitDataRules::IsValidMoveRange(InMoveRange))
     {
         return false;
     }
@@ -686,70 +641,12 @@ bool AUnitBase::ConfigureMoveRange(int32 InMoveRange)
     return true;
 }
 
-bool AUnitBase::AcquireAndEquipSkill(USkillDefinitionDataAsset* Skill)
-{
-    FCombatRoundSkill Definition;
-    FText Error;
-    if (!HasAuthority() || IsBusy() || !IsUnitAlive() || !IsValid(Skill) || !Skill->ResolveRoundSkill(Definition, Error))
-    {
-        return false;
-    }
-    for (const USkillDefinitionDataAsset* Existing : EquippedSkillDataAssets)
-    {
-        if (IsValid(Existing) && Existing->GetPrimaryAssetId() == Skill->GetPrimaryAssetId()) return false;
-    }
-    EquippedSkillDataAssets.Add(Skill);
-    if (Skill->AbilityClass) EquippedSkillAbilityClasses.AddUnique(Skill->AbilityClass);
-    RefreshSkillPresentation();
-    ForceNetUpdate();
-    return true;
-}
-
 void AUnitBase::SetDebugEquippedSkills(const TArray<TObjectPtr<USkillDefinitionDataAsset>>& Skills)
 {
     EquippedSkillDataAssets = Skills;
     DefaultAttackAbilityClass = Skills.IsEmpty() ? nullptr : Skills[0]->AbilityClass;
-    EquippedSkillAbilityClasses.Reset();
-    for (USkillDefinitionDataAsset* Skill : Skills)
-    {
-        if (Skill->AbilityClass && Skill->AbilityClass != DefaultAttackAbilityClass) EquippedSkillAbilityClasses.AddUnique(Skill->AbilityClass);
-    }
     // Round execution consumes resolved profiles directly; preserve existing GAS effects and attributes.
     // 라운드 실행은 해석된 프로필을 직접 사용하므로 기존 GAS 효과와 어트리뷰트를 보존합니다.
     RefreshSkillPresentation();
     ForceNetUpdate();
-}
-
-USkillDefinitionDataAsset* AUnitBase::AcquireSkillFromPool(USkillPoolDataAsset* Pool)
-{
-    if (!IsValid(Pool) || !HasAuthority() || IsBusy() || !IsUnitAlive())
-    {
-        return nullptr;
-    }
-    // Filter owned and invalid entries before rolling so duplicates do not waste rewards.
-    // 획득 전 보유 및 잘못된 항목을 제외해 중복으로 보상을 잃지 않도록 합니다.
-    double TotalWeight = 0.0;
-    TArray<const FSkillPoolEntry*> Candidates;
-    for (const FSkillPoolEntry& Entry : Pool->Entries)
-    {
-        FCombatRoundSkill Definition;
-        FText Error;
-        if (Entry.Weight > 0 && IsValid(Entry.Skill) && Entry.Skill->ResolveRoundSkill(Definition, Error))
-        {
-            const bool bOwned = EquippedSkillDataAssets.ContainsByPredicate([&Entry](const USkillDefinitionDataAsset* Existing) { return IsValid(Existing) && Existing->GetPrimaryAssetId() == Entry.Skill->GetPrimaryAssetId(); });
-            if (bOwned) continue;
-            Candidates.Add(&Entry);
-            TotalWeight += Entry.Weight;
-        }
-    }
-    double Roll = FMath::FRand() * TotalWeight;
-    for (const FSkillPoolEntry* Entry : Candidates)
-    {
-        Roll -= Entry->Weight;
-        if (Roll <= 0.0)
-        {
-            return AcquireAndEquipSkill(Entry->Skill) ? Entry->Skill.Get() : nullptr;
-        }
-    }
-    return nullptr;
 }

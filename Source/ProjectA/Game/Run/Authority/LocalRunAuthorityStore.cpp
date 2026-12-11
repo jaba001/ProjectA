@@ -53,11 +53,6 @@ namespace
         return !Payload.IsEmpty() && Payload.Num() <= FLocalRunAuthorityStore::MaximumPayloadBytes;
     }
 
-    FString GetSavePath(const FString& Slot)
-    {
-        return FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("SaveGames") / (Slot + TEXT(".sav")));
-    }
-
     // Lock files are never replaced or removed while an execution may hold their handles.
     // 실행이 핸들을 보유할 수 있는 동안 잠금 파일은 교체하거나 제거하지 않습니다.
     class FExclusiveFileHandle
@@ -94,7 +89,7 @@ namespace
         }
         // A share-zero file handle also excludes another handle opened by the same thread.
         // 공유 권한이 없는 파일 핸들은 같은 스레드에서 연 다른 핸들도 배제합니다.
-        HANDLE Handle = ::CreateFileW(*Path, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        HANDLE Handle = ::CreateFileW(*FRunCheckpointStorage::ToWindowsApiPath(Path), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (Handle == INVALID_HANDLE_VALUE)
         {
             const DWORD Error = ::GetLastError();
@@ -107,7 +102,7 @@ namespace
 
     ERunAuthorityResult ReadUnlocked(const FString& Slot, const FGuid& RunId, FRunAuthorityRecordData& OutRecord, FText& OutError)
     {
-        if (!FPlatformFileManager::Get().GetPlatformFile().FileExists(*GetSavePath(Slot)))
+        if (!FPlatformFileManager::Get().GetPlatformFile().FileExists(*FRunCheckpointStorage::GetSlotPath(Slot)))
         {
             return Fail(ERunAuthorityResult::NotFound, OutError);
         }
@@ -190,18 +185,18 @@ ERunAuthorityResult FLocalRunAuthorityStore::Create(const FGuid& RunId, int32 In
         return Fail(ERunAuthorityResult::InvalidRequest, OutError);
     }
     FExclusiveFileHandle ExecutionLock;
-    ERunAuthorityResult Result = LockExclusive(GetSavePath(Slot) + TEXT(".lease"), ExecutionLock, OutError);
+    ERunAuthorityResult Result = LockExclusive(FRunCheckpointStorage::GetSlotPath(Slot) + TEXT(".lease"), ExecutionLock, OutError);
     if (Result != ERunAuthorityResult::Success)
     {
         return Result;
     }
     FExclusiveFileHandle TransactionLock;
-    Result = LockExclusive(GetSavePath(Slot) + TEXT(".txn"), TransactionLock, OutError);
+    Result = LockExclusive(FRunCheckpointStorage::GetSlotPath(Slot) + TEXT(".txn"), TransactionLock, OutError);
     if (Result != ERunAuthorityResult::Success)
     {
         return Result;
     }
-    if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*GetSavePath(Slot)))
+    if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*FRunCheckpointStorage::GetSlotPath(Slot)))
     {
         return Fail(ERunAuthorityResult::AlreadyExists, OutError);
     }
@@ -229,7 +224,7 @@ ERunAuthorityResult FLocalRunAuthorityStore::Read(const FGuid& RunId, FRunAuthor
         return Fail(ERunAuthorityResult::InvalidRequest, OutError);
     }
     FExclusiveFileHandle TransactionLock;
-    const ERunAuthorityResult Result = LockExclusive(GetSavePath(Slot) + TEXT(".txn"), TransactionLock, OutError);
+    const ERunAuthorityResult Result = LockExclusive(FRunCheckpointStorage::GetSlotPath(Slot) + TEXT(".txn"), TransactionLock, OutError);
     return Result == ERunAuthorityResult::Success ? ReadUnlocked(Slot, RunId, OutRecord, OutError) : Result;
 }
 
@@ -241,13 +236,13 @@ ERunAuthorityResult FLocalRunAuthorityStore::Acquire(const FRunAuthorityStamp& E
         return Fail(ERunAuthorityResult::InvalidRequest, OutError);
     }
     FExclusiveFileHandle ExecutionLock;
-    ERunAuthorityResult Result = LockExclusive(GetSavePath(Slot) + TEXT(".lease"), ExecutionLock, OutError);
+    ERunAuthorityResult Result = LockExclusive(FRunCheckpointStorage::GetSlotPath(Slot) + TEXT(".lease"), ExecutionLock, OutError);
     if (Result != ERunAuthorityResult::Success)
     {
         return Result;
     }
     FExclusiveFileHandle TransactionLock;
-    Result = LockExclusive(GetSavePath(Slot) + TEXT(".txn"), TransactionLock, OutError);
+    Result = LockExclusive(FRunCheckpointStorage::GetSlotPath(Slot) + TEXT(".txn"), TransactionLock, OutError);
     if (Result != ERunAuthorityResult::Success)
     {
         return Result;
@@ -290,7 +285,7 @@ ERunAuthorityResult FLocalRunAuthorityStore::Commit(FLocalRunAuthorityLease& Lea
         return Fail(ERunAuthorityResult::Conflict, OutError);
     }
     FExclusiveFileHandle TransactionLock;
-    ERunAuthorityResult Result = LockExclusive(GetSavePath(Slot) + TEXT(".txn"), TransactionLock, OutError);
+    ERunAuthorityResult Result = LockExclusive(FRunCheckpointStorage::GetSlotPath(Slot) + TEXT(".txn"), TransactionLock, OutError);
     if (Result != ERunAuthorityResult::Success)
     {
         return Result;

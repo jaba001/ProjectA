@@ -236,3 +236,39 @@ MainMenu에서 새 싱글 게임을 시작하면 `Core/Town` 레벨이 열린다
 - [ ] 5.8에서 만든 Run을 `Continue`로 불러오고, 마을 UI 입력·전투 진입·승리 후 저장이 동작한다.
 - [ ] 기존 Cascade 투사체·타격 FX가 보인다. 몬스터 제작 도구로 새 이동 BlendSpace를 만들면 `GroundSpeed` 축에 Idle·Walk·Run이 배치된다.
 - [ ] 서로 다른 PC에서 Steam 개발 로비의 생성·참가·종료가 동작한다.
+## 30 코드 감사 수정 일괄 반영(2026-12-12)
+
+감사 채택 195건 중 177건 반영, 18건은 이미 반영·대상 없음으로 생략. 컴파일만 확인했다.
+
+- [ ] 새 Run 생성·이어하기·마을·상점·전투·결과·저장이 기존과 같다(CSV 로더 공통화, 텍스트 검증 공통화, 태그 Query 공통화).
+- [ ] 메인 메뉴에서 옵션·백과사전·캐릭터 생성에 들어갔다 나오면 메인 메뉴가 다시 보인다.
+- [ ] 오토배틀 전투가 끝까지 진행되고 유닛 행동 종료 처리(`OnTurnEnd` 호출 제거)로 멈추거나 상태이상이 남지 않는다.
+- [ ] PvE 난이도 선택 제목의 전체 진행 수가 마을 Run에서 40으로 표시된다.
+- [ ] 개발 협동(2인)·Snapshot 상대 전투가 기존처럼 시작된다.
+- [ ] 패키지 빌드에 `TOWNS.csv`·`SKILL_COOLDOWNS.csv`가 포함된다.
+
+## 31 감사 결정 대기 21건
+
+선택하면 반영한다. 감사 결과 20건과 적용 중 나온 질문 1건(21번)의 요지다. `OrganizeValidationWidgets` 문서 정리 건은 이미 반영했다.
+
+1. 전투 이전 스텁(`PartyPlayerControllerLegacy`·`UnitBaseLegacy`·`CombatActionTypes`)과 관련 테스트를 지울까?
+2. 런타임 생성 연출(전투장 프로필 표·던전 조명·원시 도형 상점 부스)을 에디터 에셋으로 옮길까, 유지할까?
+3. 근접 참격 VFX 규칙·스테이지 소품 생성자 기본값을 DataAsset으로 옮길까?
+4. 백과사전 상태이상·공식 탭을 오토배틀 기준으로 바꿀까(초·펄스·라운드 표기와 문구 승인 필요)?
+5. 스킬 툴팁에서 SAP를 빼고 쿨타임을 보일까?
+6. 수동 실행 에디터 도구 2종(던전 내부 촬영, 퇴역 스킬 핀 정리)을 지울까?
+7. 완료된 이동 도구(`ResetSkillContent.py`·`OrganizeReferencedAssetFolders.py`)와 C++ 함수 6개를 지울까?
+8. `DA_HealthPotion` 설명의 "AP 1"을 고칠까(현지화 동결 예외 필요)?
+9. 로딩 화면 팁 `TipPlanning`(라운드 계획 설명)을 삭제·교체·유지 중 무엇으로 할까?
+10. 미사용 StateTree·GameplayStateTree·AIAssistant 플러그인을 끌까?
+11. 자체 GameMode가 없는 맵의 기본 GameMode를 무엇으로 할까(TopDown 템플릿은 저장소에 없음)?
+12. 화살통 탄약을 `효과` 문구에서 읽는 대신 검증 강화·열 추가·유지 중 무엇으로 할까?
+13. PvE HP 곡선 v1에서 `HP 배율`·인원 보정이 절대 HP를 바꾸지 않는다. 유지(참고용 표시)·새 곡선 버전 중 무엇으로 할까?
+14. 런타임이 읽지 않는 CSV 열을 참고용으로 표시·삭제·유지 중 무엇으로 할까?
+15. `ENCOUNTER_POOL`의 폐기 비활성 16행을 삭제·ID 예약 표시·유지 중 무엇으로 할까?
+16. 코드 미참조 `WEAPON_ASSETS.csv`를 삭제할까, 퇴역 기록으로 둘까?
+17. `SKILL_CREATION_STATUS.csv`를 `SKILL_EFFECT_ASSETS.csv`에 합칠까?
+18. 삭제된 에셋을 가리키는 스킬 VFX 목록 572행을 지울까?
+19. `ITEM_DESIGN_DRAFT`의 `상태`·`비고` 열을 갱신·비우기·유지 중 무엇으로 할까?
+20. `MONSTER_ASSETS.csv`를 지우고 `MonsterContentSpecs.json`·`MONSTER_STATS.csv`만 둘까?
+21. `WorldMapGameModeBase`(이전 월드맵용)를 지울까?

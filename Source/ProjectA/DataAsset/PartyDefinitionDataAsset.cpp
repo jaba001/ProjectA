@@ -66,7 +66,7 @@ bool UPartyDefinitionDataAsset::ResolveProfession(FName ClassId, FProfessionDefi
         return Fail(NSLOCTEXT("PartyDefinition", "MissingProfession", "Profession definition is missing. / 직업 정의가 없습니다."));
     }
     OutDefinition = *Definition;
-    if (!OutDefinition.ProfessionClass || OutDefinition.ProfessionClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated))
+    if (!UnitDataRules::IsUsableClass(OutDefinition.ProfessionClass.Get()))
     {
         return Fail(NSLOCTEXT("PartyDefinition", "MissingProfessionClass", "A concrete ProfessionClass is required. / 생성 가능한 직업 자식 클래스가 필요합니다."));
     }
@@ -82,7 +82,7 @@ bool UPartyDefinitionDataAsset::ResolveProfession(FName ClassId, FProfessionDefi
     {
         return Fail(NSLOCTEXT("PartyDefinition", "MissingClass", "Set CombatClass, PlayerUnitClasses or FallbackPlayerUnitClass. / CombatClass, PlayerUnitClasses 또는 FallbackPlayerUnitClass를 지정하세요."));
     }
-    if (OutDefinition.CombatClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated))
+    if (!UnitDataRules::IsUsableClass(OutDefinition.CombatClass.Get()))
     {
         return Fail(FText::Format(NSLOCTEXT("PartyDefinition", "UnspawnableClass", "Resolved CombatClass cannot be abstract or deprecated: {0}. / 실제 CombatClass는 추상 또는 사용 중단 클래스일 수 없습니다: {0}."), FText::FromString(OutDefinition.CombatClass->GetPathName())));
     }
@@ -106,9 +106,13 @@ bool UPartyDefinitionDataAsset::ResolveProfession(FName ClassId, FProfessionDefi
     {
         return Fail(NSLOCTEXT("PartyDefinition", "InvalidHPRange", "Resolved MaxHP must be finite, positive and at most 1000000. / 실제 MaxHP는 1000000 이하의 유한한 양수여야 합니다."));
     }
-    if (!UnitDataRules::IsValidSpeed(OutDefinition.Speed) || !UnitDataRules::IsValidSpeed(OutDefinition.Strength) || !UnitDataRules::IsValidSpeed(OutDefinition.Intelligence))
+    if (!UnitDataRules::IsValidSpeed(OutDefinition.Speed))
     {
         return Fail(NSLOCTEXT("PartyDefinition", "InvalidSpeed", "Speed must be a finite value between 0 and 1000000. / 속도는 0~1000000 범위의 유한한 값이어야 합니다."));
+    }
+    if (!UnitDataRules::IsValidAttribute(OutDefinition.Strength) || !UnitDataRules::IsValidAttribute(OutDefinition.Intelligence))
+    {
+        return Fail(NSLOCTEXT("PartyDefinition", "InvalidStrengthIntelligence", "힘과 지능은 0~1000000 범위의 유한한 값이어야 합니다."));
     }
     OutDefinition.MaxMP = RunRecoveryRules::GetMaxMPValue(OutDefinition.Intelligence);
     if (!UnitDataRules::IsValidMPAndSAP(OutDefinition.MaxMP, OutDefinition.SubActionPoints))

@@ -10,6 +10,8 @@
 #include "NativeGameplayTags.h"
 #include "Serialization/Csv/CsvParser.h"
 #include "Types/GameplayTagCandidateSelection.h"
+#include "Types/ProjectACsv.h"
+#include "Types/ProjectATextValidation.h"
 #include "Unit/EnemyUnit.h"
 #include "Unit/UnitDataRules.h"
 
@@ -28,23 +30,6 @@ namespace
 {
     constexpr int32 GroupCount = 10;
     constexpr int32 MaximumLevelDesignCatalogSize = 1024;
-
-    bool ValidText(const FString& Text, int32 MaximumLength, bool bAllowEmpty = false)
-    {
-        if (Text.Len() > MaximumLength || (!bAllowEmpty && Text.TrimStartAndEnd().IsEmpty())) return false;
-        for (const TCHAR Character : Text) if (Character < TEXT(' ') || Character == 0x7f) return false;
-        return true;
-    }
-
-    bool ValidId(const FString& Text)
-    {
-        if (Text.IsEmpty() || Text.Len() > 64 || FName(Text).IsNone()) return false;
-        for (const TCHAR Character : Text)
-        {
-            if ((Character < TEXT('A') || Character > TEXT('Z')) && (Character < TEXT('a') || Character > TEXT('z')) && (Character < TEXT('0') || Character > TEXT('9')) && Character != TEXT('_')) return false;
-        }
-        return true;
-    }
 
     bool ParseNumber(const TCHAR* Text, double& OutValue, bool bInteger = false)
     {
@@ -84,7 +69,7 @@ namespace
     bool ValidPath(const FSoftObjectPath& Path, bool bClass)
     {
         const FString Value = Path.ToString();
-        if (!Path.IsValid() || !Path.GetSubPathUtf8String().IsEmpty() || !ValidText(Value, 512) || !FPackageName::IsValidObjectPath(Value)) return false;
+        if (!Path.IsValid() || !Path.GetSubPathUtf8String().IsEmpty() || !ProjectATextValidation::IsPrintableText(Value, 512) || !FPackageName::IsValidObjectPath(Value)) return false;
         if (bClass && Value.StartsWith(TEXT("/Script/ProjectA."))) return true;
         return Value.StartsWith(TEXT("/Game/")) && (!bClass || Value.EndsWith(TEXT("_C")));
     }
@@ -92,36 +77,7 @@ namespace
     bool ParseTags(const TCHAR* Text, FGameplayTagContainer& OutTags)
     {
         const FString Value(Text);
-        if (!ValidText(Value, 1024, true)) return false;
-        if (Value.IsEmpty()) return true;
-        TArray<FString> Names;
-        Value.ParseIntoArray(Names, TEXT("|"), false);
-        for (const FString& Name : Names)
-        {
-            const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(FName(Name), false);
-            if (!Tag.IsValid() || Tag.ToString() != Name || OutTags.HasTagExact(Tag)) return false;
-            OutTags.AddTag(Tag);
-        }
-        return true;
-    }
-
-    FGameplayTagQuery MakeQuery(const FGameplayTagContainer& Required, const FGameplayTagContainer& Excluded)
-    {
-        if (Required.IsEmpty() && Excluded.IsEmpty()) return FGameplayTagQuery();
-        FGameplayTagQueryExpression Root;
-        Root.AllExprMatch();
-        FGameplayTagQueryExpression All;
-        All.AllTagsMatch();
-        for (const FGameplayTag Tag : Required) All.AddTag(Tag);
-        Root.AddExpr(All);
-        if (!Excluded.IsEmpty())
-        {
-            FGameplayTagQueryExpression None;
-            None.NoTagsMatch();
-            for (const FGameplayTag Tag : Excluded) None.AddTag(Tag);
-            Root.AddExpr(None);
-        }
-        return FGameplayTagQuery::BuildQuery(Root);
+        return ProjectATextValidation::IsPrintableText(Value, 1024, true) && GameplayTagCandidateSelection::ParseTagList(Value, OutTags);
     }
 
     bool ValidQuery(const FGameplayTagQuery& Query)
@@ -155,7 +111,7 @@ namespace
         TSet<FSoftClassPath> Classes;
         for (const FRunMonsterDefinition& Monster : Policy.Catalog)
         {
-            if (!ValidId(Monster.MonsterId.ToString()) || Ids.Contains(Monster.MonsterId) || Classes.Contains(Monster.UnitClass) || !ValidText(Monster.DisplayName.ToString(), 128) || !ValidPath(Monster.UnitClass, true) || !ValidPath(Monster.Skill, false) || !Monster.Tags.HasTag(TAG_LevelMonster) || !UnitDataRules::IsValidMaxHP(Monster.MaxHP) || !UnitDataRules::IsValidMPAndSAP(Monster.MaxMP, Monster.SAP) || !UnitDataRules::IsValidSpeed(Monster.Speed) || !UnitDataRules::IsValidMoveRange(Monster.MoveRange) || !FMath::IsFinite(Monster.Weight) || Monster.Weight < 0.0f) return false;
+            if (!ProjectATextValidation::IsAsciiIdentifier(Monster.MonsterId.ToString()) || Ids.Contains(Monster.MonsterId) || Classes.Contains(Monster.UnitClass) || !ProjectATextValidation::IsPrintableText(Monster.DisplayName.ToString(), 128) || !ValidPath(Monster.UnitClass, true) || !ValidPath(Monster.Skill, false) || !Monster.Tags.HasTag(TAG_LevelMonster) || !UnitDataRules::IsValidMaxHP(Monster.MaxHP) || !UnitDataRules::IsValidMPAndSAP(Monster.MaxMP, Monster.SAP) || !UnitDataRules::IsValidSpeed(Monster.Speed) || !UnitDataRules::IsValidMoveRange(Monster.MoveRange) || !FMath::IsFinite(Monster.Weight) || Monster.Weight < 0.0f) return false;
             for (const FGameplayTag Tag : Monster.Tags) if (!Tag.IsValid()) return false;
             Ids.Add(Monster.MonsterId);
             Classes.Add(Monster.UnitClass);
@@ -163,7 +119,7 @@ namespace
         for (int32 Index = 0; Index < Policy.Rules.Num(); ++Index)
         {
             const FRunLevelRule& Rule = Policy.Rules[Index];
-            if (!ValidText(Rule.Name.ToString(), 128) || !ValidQuery(Rule.EnemyQuery) || !ValidQuery(Rule.LeaderQuery) || Rule.EnemyCount < 1 || Rule.EnemyCount > 4 || Rule.SnapshotCount < 1 || Rule.SnapshotCount > 4 || !FMath::IsFinite(Rule.HPScale) || Rule.HPScale <= 0.0f || !FMath::IsFinite(Rule.SpeedScale) || Rule.SpeedScale <= 0.0f || Rule.GoldMin < 1 || Rule.GoldMax > 1000 || Rule.GoldMin > Rule.GoldMax || !FMath::IsFinite(Rule.MaxHPGrowth) || Rule.MaxHPGrowth < 0.0f || Rule.MaxHPGrowth > 100.0f || !FMath::IsFinite(Rule.SpeedGrowth) || Rule.SpeedGrowth < 0.0f || Rule.SpeedGrowth > 100.0f || !UnitDataRules::IsValidAttribute(Rule.RestHP) || !UnitDataRules::IsValidMaxHP(Rule.SnapshotHP) || !UnitDataRules::IsValidSpeed(Rule.SnapshotSpeed)) return false;
+            if (!ProjectATextValidation::IsPrintableText(Rule.Name.ToString(), 128) || !ValidQuery(Rule.EnemyQuery) || !ValidQuery(Rule.LeaderQuery) || Rule.EnemyCount < 1 || Rule.EnemyCount > 4 || Rule.SnapshotCount < 1 || Rule.SnapshotCount > 4 || !FMath::IsFinite(Rule.HPScale) || Rule.HPScale <= 0.0f || !FMath::IsFinite(Rule.SpeedScale) || Rule.SpeedScale <= 0.0f || Rule.GoldMin < 1 || Rule.GoldMax > 1000 || Rule.GoldMin > Rule.GoldMax || !FMath::IsFinite(Rule.MaxHPGrowth) || Rule.MaxHPGrowth < 0.0f || Rule.MaxHPGrowth > 100.0f || !FMath::IsFinite(Rule.SpeedGrowth) || Rule.SpeedGrowth < 0.0f || Rule.SpeedGrowth > 100.0f || !UnitDataRules::IsValidAttribute(Rule.RestHP) || !UnitDataRules::IsValidMaxHP(Rule.SnapshotHP) || !UnitDataRules::IsValidSpeed(Rule.SnapshotSpeed)) return false;
             if (State.Groups[Index].Opponent.Members.Num() < ScaledCount(Rule.SnapshotCount, Policy.PartySize)) return false;
             int32 Eligible = 0;
             int32 Leaders = 0;
@@ -238,21 +194,20 @@ namespace
     {
         const FCsvParser Parser(MoveTemp(Text));
         const FCsvParser::FRows& Rows = Parser.GetRows();
-        const TCHAR* Headers[] = {TEXT("몬스터 ID"), TEXT("몬스터 이름"), TEXT("Blueprint 클래스 경로"), TEXT("분류 태그"), TEXT("최대 HP"), TEXT("최대 MP"), TEXT("SAP"), TEXT("속도"), TEXT("이동거리(타일)"), TEXT("스킬 경로"), TEXT("공격 피해(참고)"), TEXT("공격 선딜(초·참고)"), TEXT("비고")};
-        if (Rows.Num() < 2 || Rows.Num() > MaximumLevelDesignCatalogSize + 1 || Rows[0].Num() != UE_ARRAY_COUNT(Headers)) return false;
-        for (int32 Index = 0; Index < UE_ARRAY_COUNT(Headers); ++Index) if (FCString::Strcmp(Rows[0][Index], Headers[Index]) != 0) return false;
+        const TConstArrayView<const TCHAR*> Headers = RunLevelDesign::GetMonsterStatsHeaders();
+        if (Rows.Num() < 2 || Rows.Num() > MaximumLevelDesignCatalogSize + 1 || !ProjectACsv::HasExactHeader(Rows, Headers)) return false;
         for (int32 RowIndex = 1; RowIndex < Rows.Num(); ++RowIndex)
         {
             const TArray<const TCHAR*>& Row = Rows[RowIndex];
-            if (Row.Num() != UE_ARRAY_COUNT(Headers) || !ValidId(Row[0]) || !ValidText(Row[1], 128) || !ValidText(Row[12], 2048)) return false;
+            if (Row.Num() != Headers.Num() || !ProjectATextValidation::IsAsciiIdentifier(Row[RunLevelDesign::MonsterStatsColumn::Id]) || !ProjectATextValidation::IsPrintableText(Row[RunLevelDesign::MonsterStatsColumn::Name], 128) || !ProjectATextValidation::IsPrintableText(Row[RunLevelDesign::MonsterStatsColumn::Note], 2048)) return false;
             FRunMonsterDefinition Monster;
-            Monster.MonsterId = FName(Row[0]);
-            Monster.DisplayName = FText::FromString(Row[1]);
-            Monster.UnitClass = FSoftClassPath(Row[2]);
-            Monster.Skill = FSoftObjectPath(Row[9]);
+            Monster.MonsterId = FName(Row[RunLevelDesign::MonsterStatsColumn::Id]);
+            Monster.DisplayName = FText::FromString(Row[RunLevelDesign::MonsterStatsColumn::Name]);
+            Monster.UnitClass = FSoftClassPath(Row[RunLevelDesign::MonsterStatsColumn::UnitClass]);
+            Monster.Skill = FSoftObjectPath(Row[RunLevelDesign::MonsterStatsColumn::Skill]);
             float ReferenceDamage = 0.0f;
             float ReferenceWindup = 0.0f;
-            if (!ParseTags(Row[3], Monster.Tags) || !ParseFloat(Row[4], Monster.MaxHP) || !ParseInt(Row[5], Monster.MaxMP) || !ParseInt(Row[6], Monster.SAP) || !ParseFloat(Row[7], Monster.Speed) || !ParseInt(Row[8], Monster.MoveRange) || !ParseFloat(Row[10], ReferenceDamage) || !ParseFloat(Row[11], ReferenceWindup) || !UnitDataRules::IsValidAttribute(ReferenceDamage) || !UnitDataRules::IsValidAttribute(ReferenceWindup)) return false;
+            if (!ParseTags(Row[RunLevelDesign::MonsterStatsColumn::Tags], Monster.Tags) || !ParseFloat(Row[RunLevelDesign::MonsterStatsColumn::MaxHP], Monster.MaxHP) || !ParseInt(Row[RunLevelDesign::MonsterStatsColumn::MaxMP], Monster.MaxMP) || !ParseInt(Row[RunLevelDesign::MonsterStatsColumn::SAP], Monster.SAP) || !ParseFloat(Row[RunLevelDesign::MonsterStatsColumn::Speed], Monster.Speed) || !ParseInt(Row[RunLevelDesign::MonsterStatsColumn::MoveRange], Monster.MoveRange) || !ParseFloat(Row[RunLevelDesign::MonsterStatsColumn::ReferenceDamage], ReferenceDamage) || !ParseFloat(Row[RunLevelDesign::MonsterStatsColumn::ReferenceWindup], ReferenceWindup) || !UnitDataRules::IsValidAttribute(ReferenceDamage) || !UnitDataRules::IsValidAttribute(ReferenceWindup)) return false;
             OutCatalog.Add(MoveTemp(Monster));
         }
         return true;
@@ -263,15 +218,14 @@ namespace
         const FCsvParser Parser(MoveTemp(Text));
         const FCsvParser::FRows& Rows = Parser.GetRows();
         const TCHAR* Headers[] = {TEXT("몬스터 ID"), TEXT("출현 가중치"), TEXT("전체 후보 기준 확률(%)"), TEXT("활성 여부"), TEXT("비고")};
-        if (Rows.Num() != Catalog.Num() + 1 || Rows[0].Num() != UE_ARRAY_COUNT(Headers)) return false;
-        for (int32 Index = 0; Index < UE_ARRAY_COUNT(Headers); ++Index) if (FCString::Strcmp(Rows[0][Index], Headers[Index]) != 0) return false;
+        if (Rows.Num() != Catalog.Num() + 1 || !ProjectACsv::HasExactHeader(Rows, Headers)) return false;
         TSet<FName> Ids;
         TMap<FName, double> Percentages;
         double TotalWeight = 0.0;
         for (int32 RowIndex = 1; RowIndex < Rows.Num(); ++RowIndex)
         {
             const TArray<const TCHAR*>& Row = Rows[RowIndex];
-            if (Row.Num() != UE_ARRAY_COUNT(Headers) || !ValidId(Row[0]) || !ValidText(Row[4], 2048)) return false;
+            if (Row.Num() != UE_ARRAY_COUNT(Headers) || !ProjectATextValidation::IsAsciiIdentifier(Row[0]) || !ProjectATextValidation::IsPrintableText(Row[4], 2048)) return false;
             const FName Id(Row[0]);
             FRunMonsterDefinition* Monster = Catalog.FindByPredicate([Id](const FRunMonsterDefinition& Entry) { return Entry.MonsterId == Id; });
             const FString Enabled(Row[3]);
@@ -294,26 +248,32 @@ namespace
         const FCsvParser Parser(MoveTemp(Text));
         const FCsvParser::FRows& Rows = Parser.GetRows();
         const TCHAR* Headers[] = {TEXT("묶음"), TEXT("구간 이름"), TEXT("필수 태그"), TEXT("제외 태그"), TEXT("필수 선봉 태그"), TEXT("기준 몬스터 수"), TEXT("HP 배율"), TEXT("속도 배율"), TEXT("골드 최소"), TEXT("골드 최대"), TEXT("아군 HP 성장"), TEXT("아군 속도 성장"), TEXT("승리 휴식 회복량"), TEXT("Snapshot 기준 인원"), TEXT("Snapshot HP"), TEXT("Snapshot 속도"), TEXT("설계 의도")};
-        if (Rows.Num() != GroupCount + 1 || Rows[0].Num() != UE_ARRAY_COUNT(Headers)) return false;
-        for (int32 Index = 0; Index < UE_ARRAY_COUNT(Headers); ++Index) if (FCString::Strcmp(Rows[0][Index], Headers[Index]) != 0) return false;
+        if (Rows.Num() != GroupCount + 1 || !ProjectACsv::HasExactHeader(Rows, Headers)) return false;
         for (int32 RowIndex = 1; RowIndex < Rows.Num(); ++RowIndex)
         {
             const TArray<const TCHAR*>& Row = Rows[RowIndex];
             int32 Group = 0;
-            if (Row.Num() != UE_ARRAY_COUNT(Headers) || !ParseInt(Row[0], Group) || Group != RowIndex || !ValidText(Row[1], 128) || !ValidText(Row[16], 2048)) return false;
+            if (Row.Num() != UE_ARRAY_COUNT(Headers) || !ParseInt(Row[0], Group) || Group != RowIndex || !ProjectATextValidation::IsPrintableText(Row[1], 128) || !ProjectATextValidation::IsPrintableText(Row[16], 2048)) return false;
             FRunLevelRule Rule;
             Rule.Name = FText::FromString(Row[1]);
             FGameplayTagContainer Required;
             FGameplayTagContainer Excluded;
             FGameplayTagContainer Leaders;
             if (!ParseTags(Row[2], Required) || !ParseTags(Row[3], Excluded) || !ParseTags(Row[4], Leaders) || Required.HasAnyExact(Excluded) || Leaders.HasAnyExact(Excluded)) return false;
-            Rule.EnemyQuery = MakeQuery(Required, Excluded);
-            Rule.LeaderQuery = MakeQuery(Leaders, FGameplayTagContainer());
+            Rule.EnemyQuery = GameplayTagCandidateSelection::MakeRequiredExcludedQuery(Required, Excluded);
+            Rule.LeaderQuery = GameplayTagCandidateSelection::MakeRequiredExcludedQuery(Leaders, FGameplayTagContainer());
             if (!ParseInt(Row[5], Rule.EnemyCount) || !ParseFloat(Row[6], Rule.HPScale) || !ParseFloat(Row[7], Rule.SpeedScale) || !ParseInt(Row[8], Rule.GoldMin) || !ParseInt(Row[9], Rule.GoldMax) || !ParseFloat(Row[10], Rule.MaxHPGrowth) || !ParseFloat(Row[11], Rule.SpeedGrowth) || !ParseFloat(Row[12], Rule.RestHP) || !ParseInt(Row[13], Rule.SnapshotCount) || !ParseFloat(Row[14], Rule.SnapshotHP) || !ParseFloat(Row[15], Rule.SnapshotSpeed)) return false;
             OutRules.Add(MoveTemp(Rule));
         }
         return true;
     }
+}
+
+TConstArrayView<const TCHAR*> RunLevelDesign::GetMonsterStatsHeaders()
+{
+    static const TCHAR* const Headers[] = {TEXT("몬스터 ID"), TEXT("몬스터 이름"), TEXT("Blueprint 클래스 경로"), TEXT("분류 태그"), TEXT("최대 HP"), TEXT("최대 MP"), TEXT("SAP"), TEXT("속도"), TEXT("이동거리(타일)"), TEXT("스킬 경로"), TEXT("공격 피해(참고)"), TEXT("공격 선딜(초·참고)"), TEXT("비고")};
+    static_assert(UE_ARRAY_COUNT(Headers) == static_cast<SIZE_T>(RunLevelDesign::MonsterStatsColumn::Count), "MONSTER_STATS header count must match MonsterStatsColumn");
+    return Headers;
 }
 
 bool RunLevelDesign::Load(FRunTargetState& State, int32 PartySize, FText& OutError)
@@ -322,7 +282,7 @@ bool RunLevelDesign::Load(FRunTargetState& State, int32 PartySize, FText& OutErr
     FString Weights;
     FString Levels;
     OutError = NSLOCTEXT("RunLevelDesign", "MissingCsv", "몬스터 스탯·출현 가중치·레벨 디자인 CSV를 읽을 수 없습니다.");
-    if (!FFileHelper::LoadFileToString(Stats, *FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/MONSTER_STATS.csv"))) || !FFileHelper::LoadFileToString(Weights, *FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/MONSTER_SPAWN_PROBABILITIES.csv"))) || !FFileHelper::LoadFileToString(Levels, *FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/MONSTER_ENCOUNTERS.csv")))) return false;
+    if (!ProjectACsv::LoadDataCatalog(TEXT("MONSTER_STATS.csv"), Stats) || !ProjectACsv::LoadDataCatalog(TEXT("MONSTER_SPAWN_PROBABILITIES.csv"), Weights) || !ProjectACsv::LoadDataCatalog(TEXT("MONSTER_ENCOUNTERS.csv"), Levels)) return false;
     FRunTargetState Candidate = State;
     if (!LoadFromStrings(MoveTemp(Stats), MoveTemp(Weights), MoveTemp(Levels), 0, PartySize, Candidate, OutError)) return false;
     for (const FRunMonsterDefinition& Monster : Candidate.LevelDesign.Catalog)

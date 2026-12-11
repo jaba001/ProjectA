@@ -3,8 +3,8 @@
 #include "CoreMinimal.h"
 #include "Game/Run/RunItemShopTypes.h"
 
-// Worn armor and accessories are a trial catalog exposed only to debug combat until shops and rewards adopt them.
-// 착용 방어구·액세서리는 상점·보상에 도입하기 전까지 디버그 전투에만 노출하는 시범 카탈로그입니다.
+// Retired trial armor and accessories, loaded only into the DebugCombat equipment list beside the design catalog.
+// 퇴역한 시범 방어구·액세서리이며 기획 카탈로그 옆의 DebugCombat 장비 목록에만 불러옵니다.
 namespace RunArmorCatalog
 {
     PROJECTA_API bool Load(TArray<FRunItemDefinition>& OutCatalog, FText& OutError);

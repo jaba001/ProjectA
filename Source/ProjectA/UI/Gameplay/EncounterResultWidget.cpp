@@ -241,7 +241,7 @@ void UEncounterResultWidget::ShowResult(ECombatResult Result, const FText& Messa
     }
     if (!Message.IsEmpty())
     {
-        Text_Result->SetText(FText::FromString(Text_Result->GetText().ToString() + TEXT("\n") + Message.ToString()));
+        Text_Result->SetText(FText::Format(NSLOCTEXT("CombatGoldReward", "MessageWithContinue", "{0}\n{1}"), Text_Result->GetText(), Message));
     }
 }
 

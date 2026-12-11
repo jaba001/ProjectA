@@ -3,6 +3,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Combat/Round/CombatRoundCoordinator.h"
+#include "Combat/Round/CombatSkillExecutor.h"
 #include "Components/Border.h"
 #include "Components/ButtonSlot.h"
 #include "Components/EditableTextBox.h"
@@ -24,7 +25,6 @@
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "GAS/Attribute/AS_Unit.h"
 #include "GAS/CombatGameplayTags.h"
-#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/DefaultValueHelper.h"
 #include "UI/Combat/CombatRoundPlanningWidget.h"
@@ -38,6 +38,7 @@ namespace
     struct FDebugSkillCategory
     {
         const TCHAR* Label;
+        const TCHAR* Tooltip;
         FGameplayTag Element;
         int32 MinimumElements = 0;
         int32 MaximumElements = MAX_int32;
@@ -47,14 +48,14 @@ namespace
     {
         static const TArray<FDebugSkillCategory> Categories =
         {
-            { TEXT("전체"), FGameplayTag() },
-            { TEXT("물리"), ProjectACombatTags::Skill_Element_Physical },
-            { TEXT("화염"), ProjectACombatTags::Skill_Element_Fire },
-            { TEXT("냉기"), ProjectACombatTags::Skill_Element_Cold },
-            { TEXT("번개"), ProjectACombatTags::Skill_Element_Lightning },
-            { TEXT("카오스"), ProjectACombatTags::Skill_Element_Chaos },
-            { TEXT("복합"), FGameplayTag(), 2 },
-            { TEXT("미분류"), FGameplayTag(), 0, 0 }
+            { TEXT("전체"), TEXT("선택한 방식과 검색 조건을 함께 적용하는 속성 필터"), FGameplayTag() },
+            { TEXT("물리"), TEXT("선택한 방식과 검색 조건을 함께 적용하는 속성 필터"), ProjectACombatTags::Skill_Element_Physical },
+            { TEXT("화염"), TEXT("선택한 방식과 검색 조건을 함께 적용하는 속성 필터"), ProjectACombatTags::Skill_Element_Fire },
+            { TEXT("냉기"), TEXT("선택한 방식과 검색 조건을 함께 적용하는 속성 필터"), ProjectACombatTags::Skill_Element_Cold },
+            { TEXT("번개"), TEXT("선택한 방식과 검색 조건을 함께 적용하는 속성 필터"), ProjectACombatTags::Skill_Element_Lightning },
+            { TEXT("카오스"), TEXT("선택한 방식과 검색 조건을 함께 적용하는 속성 필터"), ProjectACombatTags::Skill_Element_Chaos },
+            { TEXT("복합"), TEXT("두 가지 이상 속성 태그가 있는 스킬 · 해당 속성 탭에도 표시"), FGameplayTag(), 2 },
+            { TEXT("미분류"), TEXT("등록된 다섯 속성의 태그가 없는 스킬"), FGameplayTag(), 0, 0 }
         };
         return Categories;
     }
@@ -137,6 +138,13 @@ namespace
         FString Name = Unit->GetClass()->GetName();
         Name.RemoveFromEnd(TEXT("_C"));
         return Name;
+    }
+
+    // Find the replicated view entry for a unit identifier, or null when the unit is not in the view.
+    // 유닛 식별자에 해당하는 복제 뷰 항목을 찾고, 뷰에 없으면 null을 반환합니다.
+    const FCombatRoundUnitView* FindDebugUnitView(const FCombatRoundView& View, int32 UnitId)
+    {
+        return View.Units.FindByPredicate([UnitId](const FCombatRoundUnitView& Entry) { return Entry.UnitId == UnitId; });
     }
 }
 
@@ -272,7 +280,7 @@ void UCombatDebugWidget::NativeOnInitialized()
         UCombatDebugActionButton* Button = WidgetTree->ConstructWidget<UCombatDebugActionButton>();
         Button->Initialize(ECombatDebugAction::SelectSkillCategory, FSoftObjectPath(), Index, FGameplayTag());
         Button->OnAction.AddUObject(this, &UCombatDebugWidget::HandleAction);
-        Button->SetToolTipText(FText::FromString(Index == Categories.Num() - 1 ? TEXT("등록된 다섯 속성의 태그가 없는 스킬") : Index == Categories.Num() - 2 ? TEXT("두 가지 이상 속성 태그가 있는 스킬 · 해당 속성 탭에도 표시") : TEXT("선택한 방식과 검색 조건을 함께 적용하는 속성 필터")));
+        Button->SetToolTipText(FText::FromString(Categories[Index].Tooltip));
         Button->SetContent(WidgetTree->ConstructWidget<UProjectATextBlock>());
         CastChecked<UButtonSlot>(Button->GetContent()->Slot)->SetPadding(FMargin(8.f, 4.f));
         SkillCategoryTabs->AddChildToWrapBox(Button);
@@ -525,6 +533,8 @@ void UCombatDebugWidget::RefreshState()
         RefreshSkillTiming();
         return;
     }
+    // GetDebugLoadout re-initializes the loadout for the current combat and equips newly spawned units; keep this call even though the result is unused.
+    // GetDebugLoadout는 현재 전투 기준으로 로드아웃을 다시 초기화하고 새로 생성된 유닛에 장비 상태를 적용하므로 반환값을 쓰지 않아도 이 호출을 유지합니다.
     Controller->GetDebugLoadout();
     const FCombatRoundView& View = Round->GetView();
     if (ObservedCombatId != View.CombatId)
@@ -600,7 +610,7 @@ void UCombatDebugWidget::RefreshReviveState()
 {
     ACombatDebugPlayerController* Controller = GetOwningPlayer<ACombatDebugPlayerController>();
     ACombatRoundCoordinator* Round = Controller ? Controller->GetRoundCoordinator() : nullptr;
-    const FCombatRoundUnitView* Selected = Round ? Round->GetView().Units.FindByPredicate([this](const FCombatRoundUnitView& Unit) { return Unit.UnitId == SelectedUnitId; }) : nullptr;
+    const FCombatRoundUnitView* Selected = Round ? FindDebugUnitView(Round->GetView(), SelectedUnitId) : nullptr;
     if (!Selected || !IsValid(Selected->Unit))
     {
         ReviveTarget->SetText(NSLOCTEXT("CombatDebugWidgetText", "M_25879EDF", "위 목록에서 부활할 아군을 선택하세요."));
@@ -626,7 +636,7 @@ void UCombatDebugWidget::RefreshHealthState(bool bResetInput)
 {
     ACombatDebugPlayerController* Controller = GetOwningPlayer<ACombatDebugPlayerController>();
     ACombatRoundCoordinator* Round = Controller ? Controller->GetRoundCoordinator() : nullptr;
-    const FCombatRoundUnitView* Selected = Round ? Round->GetView().Units.FindByPredicate([this](const FCombatRoundUnitView& Unit) { return Unit.UnitId == SelectedUnitId; }) : nullptr;
+    const FCombatRoundUnitView* Selected = Round ? FindDebugUnitView(Round->GetView(), SelectedUnitId) : nullptr;
     const UAS_Unit* Attributes = Selected && IsValid(Selected->Unit) ? Selected->Unit->GetAttributeSet() : nullptr;
     FText Error;
     const bool bCanEdit = Attributes && Round->CanSetDebugUnitHealth(Controller, SelectedUnitId, Error);
@@ -673,7 +683,7 @@ void UCombatDebugWidget::ApplyHealth(bool bFullHeal)
     float CurrentHP = 0.f;
     if (bFullHeal)
     {
-        const FCombatRoundUnitView* Selected = Round->GetView().Units.FindByPredicate([this](const FCombatRoundUnitView& Unit) { return Unit.UnitId == SelectedUnitId; });
+        const FCombatRoundUnitView* Selected = FindDebugUnitView(Round->GetView(), SelectedUnitId);
         if (!Selected || !IsValid(Selected->Unit) || !Selected->Unit->GetAttributeSet()) return;
         MaxHP = Selected->Unit->GetAttributeSet()->GetMaxHP();
         CurrentHP = MaxHP;
@@ -694,7 +704,7 @@ void UCombatDebugWidget::RefreshSkillTiming(bool bResetInput)
 {
     ACombatDebugPlayerController* Controller = GetOwningPlayer<ACombatDebugPlayerController>();
     ACombatRoundCoordinator* Round = Controller ? Controller->GetRoundCoordinator() : nullptr;
-    const FCombatRoundUnitView* Selected = Round ? Round->GetView().Units.FindByPredicate([this](const FCombatRoundUnitView& Unit) { return Unit.UnitId == SelectedUnitId; }) : nullptr;
+    const FCombatRoundUnitView* Selected = Round ? FindDebugUnitView(Round->GetView(), SelectedUnitId) : nullptr;
     TMap<FString, FName> AvailableOptions;
     TArray<FString> Labels;
     FString SelectedLabel;
@@ -757,9 +767,7 @@ void UCombatDebugWidget::RefreshSkillTiming(bool bResetInput)
     FString OriginalValues = FString::Printf(TEXT("원본값: 준비 %g초 · 효과 대기 %g초 / 지속 %g초 · 투사체 %gcm/s · 무기 판정 %g초"), Original.WindupSeconds, Original.EffectHitDelaySeconds, Original.EffectDuration, Original.ProjectileSpeed, Original.WeaponTraceDuration);
     if (Skill->Kind == ECombatRoundSkillKind::Projectile)
     {
-        const IConsoleVariable* SpeedVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("projecta.Combat.ProjectileSpeedScale"));
-        const float RequestedScale = SpeedVariable ? SpeedVariable->GetFloat() : 0.5f;
-        const float SpeedScale = FMath::IsFinite(RequestedScale) ? FMath::Clamp(RequestedScale, 0.1f, 2.f) : 0.5f;
+        const float SpeedScale = CombatSkillExecution::GetProjectileSpeedScale();
         OriginalValues += FString::Printf(TEXT("\n현재 전투 비행 속도: %g × %g = %gcm/s"), Current.ProjectileSpeed, SpeedScale, Current.ProjectileSpeed * SpeedScale);
     }
     TimingOriginalValues->SetText(FText::FromString(OriginalValues));
@@ -925,7 +933,7 @@ void UCombatDebugWidget::RefreshSpawnState()
             else ++AllyCount;
         }
     }
-    SpawnCount->SetText(FText::FromString(FString::Printf(TEXT("전체 캐릭터 %d / 8 · 아군 %d · 적군 %d\n사망한 캐릭터도 인원에 포함됩니다."), AllyCount + EnemyCount, AllyCount, EnemyCount)));
+    SpawnCount->SetText(FText::FromString(FString::Printf(TEXT("전체 캐릭터 %d / %d · 아군 %d · 적군 %d\n사망한 캐릭터도 인원에 포함됩니다."), AllyCount + EnemyCount, CombatRoundRules::MaxCombatUnits, AllyCount, EnemyCount)));
     for (int32 TeamIndex = 0; TeamIndex < 2; ++TeamIndex)
     {
         const bool bEnemy = TeamIndex == 1;
@@ -1000,7 +1008,7 @@ void UCombatDebugWidget::RebuildLists()
     ACombatRoundCoordinator* Round = Controller ? Controller->GetRoundCoordinator() : nullptr;
     UCombatDebugLoadout* Loadout = Controller ? Controller->GetDebugLoadout() : nullptr;
     if (!Round || !Loadout) return;
-    const FCombatRoundUnitView* Selected = Round->GetView().Units.FindByPredicate([this](const FCombatRoundUnitView& Unit) { return Unit.UnitId == SelectedUnitId; });
+    const FCombatRoundUnitView* Selected = FindDebugUnitView(Round->GetView(), SelectedUnitId);
     if (!Selected || !IsValid(Selected->Unit)) return;
     if (Selected->bEnemy)
     {
@@ -1145,7 +1153,7 @@ void UCombatDebugWidget::HandleAction(UCombatDebugActionButton* Button)
     bool bSucceeded = false;
     if (Button->Action == ECombatDebugAction::AddSkill || Button->Action == ECombatDebugAction::RemoveSkill)
     {
-        const FCombatRoundUnitView* Selected = Round->GetView().Units.FindByPredicate([this](const FCombatRoundUnitView& Unit) { return Unit.UnitId == SelectedUnitId; });
+        const FCombatRoundUnitView* Selected = FindDebugUnitView(Round->GetView(), SelectedUnitId);
         if (!Selected || !IsValid(Selected->Unit)) return;
         TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills = Selected->Unit->GetEquippedSkillDataAssets();
         if (Button->Action == ECombatDebugAction::AddSkill && Loadout->GetSkillAssets().Contains(Button->Asset))

@@ -24,7 +24,16 @@ bool UCombatActionAuthority::HasManagedExecutionAuthority(bool bAllowResumePendi
     {
         return !Run || !Run->IsManagedRun();
     }
-    if (!bRunConfigured || !Run || !Run->IsManagedRun() || !Run->HasManagedLease() || (!bAllowResumePending && Run->IsManagedResumePending()) || Run->GetRunIdentity().Origin != ERunIdentityOrigin::LocalDevelopment || Run->GetLocalCaller() != RunIdentity.HostAccountId || !ManagedSessionId.IsValid() || ManagedSessionId != Run->GetManagedStamp().SessionId || !FRunIdentityData::StaticStruct()->CompareScriptStruct(&RunIdentity, &Run->GetRunIdentity(), 0))
+    if (!bRunConfigured
+        || !Run
+        || !Run->IsManagedRun()
+        || !Run->HasManagedLease()
+        || (!bAllowResumePending && Run->IsManagedResumePending())
+        || Run->GetRunIdentity().Origin != ERunIdentityOrigin::LocalDevelopment
+        || Run->GetLocalCaller() != RunIdentity.HostAccountId
+        || !ManagedSessionId.IsValid()
+        || ManagedSessionId != Run->GetManagedStamp().SessionId
+        || !FRunIdentityData::StaticStruct()->CompareScriptStruct(&RunIdentity, &Run->GetRunIdentity(), 0))
     {
         return false;
     }
@@ -87,7 +96,19 @@ bool UCombatActionAuthority::CanRegisterDebugUnit(const APartyPlayerController* 
 {
     const ACombatManager* Manager = GetManager();
     const URunStateSubsystem* Run = IsValid(Manager) && Manager->GetGameInstance() ? Manager->GetGameInstance()->GetSubsystem<URunStateSubsystem>() : nullptr;
-    return IsValid(Manager) && Manager->HasAuthority() && ACombatDebugGameMode::IsDebugWorld(Manager->GetWorld()) && !bManagedExecution && !bRequiresRunConfiguration && !bRunConfigured && HasManagedExecutionAuthority(false) && (!Run || (!Run->IsManagedRun() && !Run->HasManagedLease())) && CombatInstanceId.IsValid() && IsValid(Controller) && Controller->GetWorld() == Manager->GetWorld() && Controller->GetCombatManager() == Manager && AllowsStandaloneLegacy(Controller);
+    return IsValid(Manager)
+        && Manager->HasAuthority()
+        && ACombatDebugGameMode::IsDebugWorld(Manager->GetWorld())
+        && !bManagedExecution
+        && !bRequiresRunConfiguration
+        && !bRunConfigured
+        && HasManagedExecutionAuthority(false)
+        && (!Run || (!Run->IsManagedRun() && !Run->HasManagedLease()))
+        && CombatInstanceId.IsValid()
+        && IsValid(Controller)
+        && Controller->GetWorld() == Manager->GetWorld()
+        && Controller->GetCombatManager() == Manager
+        && AllowsStandaloneLegacy(Controller);
 }
 
 bool UCombatActionAuthority::RegisterDebugUnit(AUnitBase* Unit, APartyPlayerController* Controller)
@@ -123,7 +144,8 @@ void UCombatActionAuthority::BeginCombat()
     UnitsById = MoveTemp(NewIds);
 }
 
-bool UCombatActionAuthority::ConfigureRun(const FRunIdentityData& Identity, const TArray<FRunPartyMember>& Members, const TMap<int32, TObjectPtr<AUnitBase>>& PartyActors, FText& OutError, bool bManaged)
+bool UCombatActionAuthority::ConfigureRun(const FRunIdentityData& Identity, const TArray<FRunPartyMember>& Members,
+    const TMap<int32, TObjectPtr<AUnitBase>>& PartyActors, FText& OutError, bool bManaged)
 {
     ACombatManager* Manager = GetManager();
     if (!IsValid(Manager) || !Manager->HasAuthority() || Manager->IsCombatActive() || Manager->GetCombatViewState().bSuspendedForRecovery || IsValid(Manager->GetRoundCoordinator()))
@@ -141,7 +163,14 @@ bool UCombatActionAuthority::ConfigureRun(const FRunIdentityData& Identity, cons
     if (bManagedExecution)
     {
         OutError = NSLOCTEXT("CombatRequest", "ManagedConfigure", "관리 전투는 현재 Host의 유효한 실행 lease와 동일한 Run 데이터로만 설정할 수 있습니다.");
-        if (!bManaged || !Run || !Run->IsManagedRun() || !Run->HasManagedLease() || Identity.Origin != ERunIdentityOrigin::LocalDevelopment || Run->GetLocalCaller() != Identity.HostAccountId || !FRunIdentityData::StaticStruct()->CompareScriptStruct(&Identity, &Run->GetRunIdentity(), 0) || Members.Num() != Run->GetPartyMembers().Num())
+        if (!bManaged
+            || !Run
+            || !Run->IsManagedRun()
+            || !Run->HasManagedLease()
+            || Identity.Origin != ERunIdentityOrigin::LocalDevelopment
+            || Run->GetLocalCaller() != Identity.HostAccountId
+            || !FRunIdentityData::StaticStruct()->CompareScriptStruct(&Identity, &Run->GetRunIdentity(), 0)
+            || Members.Num() != Run->GetPartyMembers().Num())
         {
             return false;
         }
@@ -180,7 +209,12 @@ bool UCombatActionAuthority::ConfigureRun(const FRunIdentityData& Identity, cons
             continue;
         }
         const TWeakObjectPtr<AUnitBase> UnitKey(Unit);
-        if (!IsValid(Unit) || Unit->GetWorld() != Manager->GetWorld() || Unit->GetTeam() != ETeam::Player || !GetUnitId(Unit).IsValid() || !Manager->GetRegisteredUnits().Contains(Unit) || NewCharacterIds.Contains(UnitKey))
+        if (!IsValid(Unit)
+            || Unit->GetWorld() != Manager->GetWorld()
+            || Unit->GetTeam() != ETeam::Player
+            || !GetUnitId(Unit).IsValid()
+            || !Manager->GetRegisteredUnits().Contains(Unit)
+            || NewCharacterIds.Contains(UnitKey))
         {
             OutError = NSLOCTEXT("CombatRequest", "PartyActor", "파티 캐릭터는 중복 없이 등록된 아군 전투 유닛에 연결해야 합니다.");
             return false;
@@ -214,7 +248,14 @@ bool UCombatActionAuthority::ConfigureRun(const FRunIdentityData& Identity, cons
 bool UCombatActionAuthority::BindParticipant(APartyPlayerController* Controller, const FRunAccountId& AccountId)
 {
     ACombatManager* Manager = GetManager();
-    if (!IsValid(Manager) || !Manager->HasAuthority() || !IsValid(Controller) || Controller->GetWorld() != Manager->GetWorld() || !bRunConfigured || !HasManagedExecutionAuthority(true) || !IsManagedHumanParticipant(AccountId) || !URunIdentityLibrary::IsOriginalParticipant(RunIdentity, AccountId))
+    if (!IsValid(Manager)
+        || !Manager->HasAuthority()
+        || !IsValid(Controller)
+        || Controller->GetWorld() != Manager->GetWorld()
+        || !bRunConfigured
+        || !HasManagedExecutionAuthority(true)
+        || !IsManagedHumanParticipant(AccountId)
+        || !URunIdentityLibrary::IsOriginalParticipant(RunIdentity, AccountId))
     {
         return false;
     }
@@ -253,13 +294,29 @@ FGuid UCombatActionAuthority::GetParticipantBindingId(const APartyPlayerControll
 bool UCombatActionAuthority::AllowsStandaloneLegacy(const APartyPlayerController* Controller) const
 {
     const ACombatManager* Manager = GetManager();
-    return !bManagedExecution && IsValid(Manager) && IsValid(Controller) && Manager->GetNetMode() == NM_Standalone && Controller->IsLocalController() && RunIdentity.Origin == ERunIdentityOrigin::LegacyOffline && (!bRequiresRunConfiguration || bRunConfigured);
+    return !bManagedExecution
+        && IsValid(Manager)
+        && IsValid(Controller)
+        && Manager->GetNetMode() == NM_Standalone
+        && Controller->IsLocalController()
+        && RunIdentity.Origin == ERunIdentityOrigin::LegacyOffline
+        && (!bRequiresRunConfiguration || bRunConfigured);
 }
 
 bool UCombatActionAuthority::CanControllerControl(const APartyPlayerController* Controller, const AUnitBase* Unit) const
 {
     const ACombatManager* Manager = GetManager();
-    if (!IsValid(Manager) || !Manager->HasAuthority() || !HasManagedExecutionAuthority(false) || !IsValid(Controller) || !IsValid(Unit) || Controller->GetWorld() != Manager->GetWorld() || Unit->GetWorld() != Manager->GetWorld() || Controller->GetCombatManager() != Manager || Unit->GetTeam() != ETeam::Player || !GetUnitId(Unit).IsValid() || !Manager->GetRegisteredUnits().Contains(Unit))
+    if (!IsValid(Manager)
+        || !Manager->HasAuthority()
+        || !HasManagedExecutionAuthority(false)
+        || !IsValid(Controller)
+        || !IsValid(Unit)
+        || Controller->GetWorld() != Manager->GetWorld()
+        || Unit->GetWorld() != Manager->GetWorld()
+        || Controller->GetCombatManager() != Manager
+        || Unit->GetTeam() != ETeam::Player
+        || !GetUnitId(Unit).IsValid()
+        || !Manager->GetRegisteredUnits().Contains(Unit))
     {
         return false;
     }
@@ -277,7 +334,11 @@ bool UCombatActionAuthority::CanControllerControl(const APartyPlayerController* 
     }
     const FRunAccountId* Participant = Participants.Find(TWeakObjectPtr<APartyPlayerController>(const_cast<APartyPlayerController*>(Controller)));
     const FGuid* CharacterId = CharacterIds.Find(TWeakObjectPtr<AUnitBase>(const_cast<AUnitBase*>(Unit)));
-    return Participant && CharacterId && IsManagedHumanParticipant(*Participant) && GetParticipantBindingId(Controller).IsValid() && URunIdentityLibrary::IsCharacterOwner(RunIdentity, PartyMembers, *CharacterId, *Participant);
+    return Participant
+        && CharacterId
+        && IsManagedHumanParticipant(*Participant)
+        && GetParticipantBindingId(Controller).IsValid()
+        && URunIdentityLibrary::IsCharacterOwner(RunIdentity, PartyMembers, *CharacterId, *Participant);
 }
 
 FGuid UCombatActionAuthority::GetUnitId(const AUnitBase* Unit) const
@@ -336,16 +397,6 @@ AUnitBase* UCombatActionAuthority::ResolveUnit(FGuid UnitId) const
     return IsValid(Unit) && IsValid(Manager) && Unit->GetWorld() == Manager->GetWorld() && Manager->GetRegisteredUnits().Contains(Unit) ? Unit : nullptr;
 }
 
-FCombatActionResponse UCombatActionAuthority::Execute(APartyPlayerController* Controller, const FCombatActionRequest& Request)
-{
-    FCombatActionResponse Response;
-    Response.CombatInstanceId = Request.CombatInstanceId;
-    Response.RequestSequence = Request.RequestSequence;
-    Response.Result = ECombatRequestResult::InvalidRequest;
-    Response.Message = NSLOCTEXT("CombatRequest", "SequentialRemoved", "개별 턴 즉시 실행은 지원하지 않습니다. 라운드 행동 계획을 제출해 주세요.");
-    return Response;
-}
-
 bool UCombatActionAuthority::HasOriginalOwner(const APlayerUnit* Unit) const
 {
     if (!bRunConfigured || !GetCharacterId(Unit).IsValid())
@@ -361,7 +412,20 @@ bool UCombatActionAuthority::SetPartyControlMode(APlayerUnit* Unit, EPartyContro
 {
     OutError = NSLOCTEXT("CombatActionAuthorityText", "M_671D4184", "원래 소유자가 확인된 유휴 아군의 조작 방식은 서버에서 전투 시작 전에만 설정할 수 있습니다.");
     ACombatManager* Manager = GetManager();
-    if (!IsValid(Manager) || !Manager->HasAuthority() || !HasManagedExecutionAuthority(true) || Manager->IsCombatActive() || Manager->GetCombatViewState().bSuspendedForRecovery || IsValid(Manager->GetRoundCoordinator()) || !bRunConfigured || !IsValid(Unit) || Unit->GetWorld() != Manager->GetWorld() || Unit->GetTeam() != ETeam::Player || !HasOriginalOwner(Unit) || !GetUnitId(Unit).IsValid() || !Manager->GetRegisteredUnits().Contains(Unit) || (Mode != EPartyControlMode::Human && Mode != EPartyControlMode::ServerAI))
+    if (!IsValid(Manager)
+        || !Manager->HasAuthority()
+        || !HasManagedExecutionAuthority(true)
+        || Manager->IsCombatActive()
+        || Manager->GetCombatViewState().bSuspendedForRecovery
+        || IsValid(Manager->GetRoundCoordinator())
+        || !bRunConfigured
+        || !IsValid(Unit)
+        || Unit->GetWorld() != Manager->GetWorld()
+        || Unit->GetTeam() != ETeam::Player
+        || !HasOriginalOwner(Unit)
+        || !GetUnitId(Unit).IsValid()
+        || !Manager->GetRegisteredUnits().Contains(Unit)
+        || (Mode != EPartyControlMode::Human && Mode != EPartyControlMode::ServerAI))
     {
         return false;
     }
@@ -377,9 +441,4 @@ bool UCombatActionAuthority::SetPartyControlMode(APlayerUnit* Unit, EPartyContro
     Manager->PublishCombatView();
     OutError = FText::GetEmpty();
     return true;
-}
-
-FCombatActionResponse UCombatActionAuthority::ExecuteServerAI(APlayerUnit* Unit, const FCombatActionRequest& Request, FGuid ControlSessionId)
-{
-    return Execute(nullptr, Request);
 }

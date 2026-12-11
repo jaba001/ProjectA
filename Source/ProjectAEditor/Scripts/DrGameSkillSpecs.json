@@ -45,7 +45,6 @@
   ],
   "defaults": {
     "power": 25.0,
-    "action_point_cost": 1,
     "sub_action_point_cost": 0,
     "windup_seconds": 0.3,
     "hit_range": 150.0,

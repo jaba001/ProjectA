@@ -9,7 +9,10 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "NativeGameplayTags.h"
+#include "ProjectA.h"
 #include "Serialization/Csv/CsvParser.h"
+#include "Types/ProjectACsv.h"
+#include "Types/ProjectATextValidation.h"
 
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_SkillRarityWhite, "Selection.WeaponSkill.Rarity.White");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_SkillRarityGreen, "Selection.WeaponSkill.Rarity.Green");
@@ -37,14 +40,6 @@ namespace RunSkillBalanceInternal
         OutValue = static_cast<int32>(Value);
         return true;
     }
-
-    bool Note(const TCHAR* Text)
-    {
-        const FString Value(Text);
-        if (Value.TrimStartAndEnd().IsEmpty() || Value.Len() > 256) return false;
-        for (TCHAR Character : Value) if (Character < TEXT(' ') || Character == 0x7f) return false;
-        return true;
-    }
 }
 
 FGameplayTag RunSkillBalance::ResolveRarityTag(const FString& Name)
@@ -60,6 +55,11 @@ FText RunSkillBalance::RarityName(FGameplayTag Tag)
     const FText Names[] = {NSLOCTEXT("SkillRarity", "White", "흰색"), NSLOCTEXT("SkillRarity", "Green", "초록색"), NSLOCTEXT("SkillRarity", "Blue", "파란색"), NSLOCTEXT("SkillRarity", "Purple", "보라색"), NSLOCTEXT("SkillRarity", "Orange", "주황색")};
     const int32 Index = RunSkillBalanceInternal::Rarities().IndexOfByKey(Tag);
     return Index == INDEX_NONE ? FText::GetEmpty() : Names[Index];
+}
+
+int32 RunSkillBalance::GetRarityIndex(FGameplayTag Tag)
+{
+    return RunSkillBalanceInternal::Rarities().IndexOfByKey(Tag);
 }
 
 bool RunSkillBalance::IsEmpty(const FRunSkillBalance& Balance)
@@ -126,13 +126,18 @@ bool RunSkillBalance::Load(FRunWeaponSkillRulesState& State, FText& OutError)
 {
     FString BalanceCsv;
     FString ProbabilityCsv;
-    if (!FFileHelper::LoadFileToString(BalanceCsv, *FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/SKILL_BALANCE.csv"))) || !FFileHelper::LoadFileToString(ProbabilityCsv, *FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/SKILL_RARITY_PROBABILITIES.csv"))))
+    if (!ProjectACsv::LoadDataCatalog(TEXT("SKILL_BALANCE.csv"), BalanceCsv) || !ProjectACsv::LoadDataCatalog(TEXT("SKILL_RARITY_PROBABILITIES.csv"), ProbabilityCsv))
     {
         OutError = NSLOCTEXT("RunSkillBalance", "MissingCsv", "스킬 수치 또는 장비별 스킬 등급 확률 CSV를 읽을 수 없습니다.");
         return false;
     }
     FString StatusCsv;
-    FFileHelper::LoadFileToString(StatusCsv, *FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/SKILL_STATUS_EFFECTS.csv")));
+    // A missing status table freezes a Run without statuses, so report it.
+    // 상태이상 표가 없으면 상태이상 없이 Run이 고정되므로 경고합니다.
+    if (!ProjectACsv::LoadDataCatalog(TEXT("SKILL_STATUS_EFFECTS.csv"), StatusCsv))
+    {
+        UE_LOG(LogProjectA, Warning, TEXT("[RunSkillBalance] DataCatalogs/SKILL_STATUS_EFFECTS.csv could not be read; the new Run has no skill statuses."));
+    }
     return LoadFromStrings(MoveTemp(BalanceCsv), MoveTemp(ProbabilityCsv), State, OutError, MoveTemp(StatusCsv));
 }
 
@@ -142,7 +147,11 @@ bool RunSkillBalance::LoadStatusEffects(TMap<FString, TArray<FCombatStatusApplic
     OutStatuses.Reset();
     // A missing optional table means no statuses, never a failed combat.
     // 선택 표가 없으면 상태이상이 없는 것이며 전투 실패로 처리하지 않습니다.
-    if (!FFileHelper::LoadFileToString(StatusCsv, *FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/SKILL_STATUS_EFFECTS.csv")))) return true;
+    if (!ProjectACsv::LoadDataCatalog(TEXT("SKILL_STATUS_EFFECTS.csv"), StatusCsv))
+    {
+        UE_LOG(LogProjectA, Warning, TEXT("[RunSkillBalance] DataCatalogs/SKILL_STATUS_EFFECTS.csv could not be read; skills keep no CSV statuses."));
+        return true;
+    }
     return ParseStatusEffects(MoveTemp(StatusCsv), OutStatuses, OutError);
 }
 
@@ -159,10 +168,20 @@ bool RunSkillBalance::ApplyCurrentMPCost(const FPrimaryAssetId& SkillAssetId, FC
     FString BalanceCsv;
     // A missing table or row keeps the asset cost, as in battles without a Run.
     // 표나 행이 없으면 Run 없는 전투처럼 에셋 비용을 유지합니다.
-    if (!FFileHelper::LoadFileToString(BalanceCsv, *FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/SKILL_BALANCE.csv")))) return true;
+    if (!ProjectACsv::LoadDataCatalog(TEXT("SKILL_BALANCE.csv"), BalanceCsv))
+    {
+        UE_LOG(LogProjectA, Warning, TEXT("[RunSkillBalance] DataCatalogs/SKILL_BALANCE.csv could not be read; %s keeps its asset MP cost."), *SkillAssetId.ToString());
+        return true;
+    }
     const FCsvParser Parser(MoveTemp(BalanceCsv));
     const FCsvParser::FRows& Rows = Parser.GetRows();
-    if (Rows.IsEmpty() || Rows[0].Num() < 8 || FCString::Strcmp(Rows[0][7], TEXT("MP")) != 0) return true;
+    // A moved or renamed MP column keeps the asset cost, so report it.
+    // MP 열이 옮겨지거나 이름이 바뀌면 에셋 비용을 유지하므로 경고합니다.
+    if (Rows.IsEmpty() || Rows[0].Num() < 8 || FCString::Strcmp(Rows[0][7], TEXT("MP")) != 0)
+    {
+        UE_LOG(LogProjectA, Warning, TEXT("[RunSkillBalance] DataCatalogs/SKILL_BALANCE.csv has no MP header in column 8; %s keeps its asset MP cost."), *SkillAssetId.ToString());
+        return true;
+    }
     const FString Id = SkillAssetId.ToString();
     for (int32 Index = 1; Index < Rows.Num(); ++Index)
     {
@@ -183,9 +202,15 @@ bool RunSkillBalance::ApplyCurrentCooldown(const FPrimaryAssetId& SkillAssetId, 
 {
     Skill.CooldownSeconds = DefaultSeconds;
     FString CooldownCsv;
-    // A missing table or row keeps the default cooldown.
-    // 표나 행이 없으면 기본 쿨타임을 유지합니다.
-    if (!FFileHelper::LoadFileToString(CooldownCsv, *FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/SKILL_COOLDOWNS.csv")))) return true;
+    // A missing table warns once per session and keeps the default cooldown; a missing row keeps it silently.
+    // 표가 없으면 세션당 한 번 경고하고 기본 쿨타임을 유지하며, 행이 없으면 조용히 유지합니다.
+    if (!ProjectACsv::LoadDataCatalog(TEXT("SKILL_COOLDOWNS.csv"), CooldownCsv))
+    {
+        static bool bWarnedMissingCooldownCsv = false;
+        if (!bWarnedMissingCooldownCsv) UE_LOG(LogProjectA, Warning, TEXT("[RunSkillBalance] DataCatalogs/SKILL_COOLDOWNS.csv could not be read; skills use the default cooldown %.2fs."), DefaultSeconds);
+        bWarnedMissingCooldownCsv = true;
+        return true;
+    }
     const FCsvParser Parser(MoveTemp(CooldownCsv));
     const FCsvParser::FRows& Rows = Parser.GetRows();
     if (Rows.IsEmpty() || Rows[0].Num() < 3 || FCString::Strcmp(Rows[0][0], TEXT("스킬 ID")) != 0 || FCString::Strcmp(Rows[0][2], TEXT("쿨타임(초)")) != 0)
@@ -217,12 +242,11 @@ bool RunSkillBalance::ParseStatusEffects(FString StatusCsv, TMap<FString, TArray
     const FCsvParser Parser(MoveTemp(StatusCsv));
     const FCsvParser::FRows& Rows = Parser.GetRows();
     const TCHAR* Headers[] = {TEXT("스킬 ID"), TEXT("스킬 이름"), TEXT("상태 태그"), TEXT("수치"), TEXT("비고")};
-    if (Rows.IsEmpty() || Rows[0].Num() != UE_ARRAY_COUNT(Headers)) return false;
-    for (int32 Index = 0; Index < UE_ARRAY_COUNT(Headers); ++Index) if (FCString::Strcmp(Rows[0][Index], Headers[Index]) != 0) return false;
+    if (!ProjectACsv::HasExactHeader(Rows, Headers)) return false;
     for (int32 Index = 1; Index < Rows.Num(); ++Index)
     {
         const TArray<const TCHAR*>& Row = Rows[Index];
-        if (Row.Num() != UE_ARRAY_COUNT(Headers) || FCString::Strlen(Row[0]) == 0 || !RunSkillBalanceInternal::Note(Row[1]) || !RunSkillBalanceInternal::Note(Row[4])) return false;
+        if (Row.Num() != UE_ARRAY_COUNT(Headers) || FCString::Strlen(Row[0]) == 0 || !ProjectATextValidation::IsPrintableText(Row[1], 256) || !ProjectATextValidation::IsPrintableText(Row[4], 256)) return false;
         FCombatStatusApplication Application;
         Application.Status = FGameplayTag::RequestGameplayTag(FName(Row[2]), false);
         if (!RunSkillBalanceInternal::Integer(Row[3], Application.Value) || Application.Value < 1 || Application.Value > 9999 || !CombatStatusRules::IsSupportedStatus(Application.Status)) return false;
@@ -249,9 +273,7 @@ bool RunSkillBalance::LoadFromStrings(FString BalanceCsv, FString ProbabilityCsv
     // One weight row per equipment and skill rarity pair, derived from the rarity tags instead of a fixed count.
     // 장비·스킬 등급 조합마다 한 행이며 고정 개수 대신 등급 태그 수로 계산합니다.
     const int32 RarityCount = RunSkillBalanceInternal::Rarities().Num();
-    if (State.SchemaVersion != 1 || State.Candidates.IsEmpty() || Rows.Num() != State.Candidates.Num() + 1 || Rows[0].Num() != UE_ARRAY_COUNT(Headers) || WeightRows.Num() != RarityCount * RarityCount + 1 || WeightRows[0].Num() != UE_ARRAY_COUNT(WeightHeaders)) return false;
-    for (int32 Index = 0; Index < UE_ARRAY_COUNT(Headers); ++Index) if (FCString::Strcmp(Rows[0][Index], Headers[Index]) != 0) return false;
-    for (int32 Index = 0; Index < UE_ARRAY_COUNT(WeightHeaders); ++Index) if (FCString::Strcmp(WeightRows[0][Index], WeightHeaders[Index]) != 0) return false;
+    if (State.SchemaVersion != 1 || State.Candidates.IsEmpty() || Rows.Num() != State.Candidates.Num() + 1 || !ProjectACsv::HasExactHeader(Rows, Headers) || WeightRows.Num() != RarityCount * RarityCount + 1 || !ProjectACsv::HasExactHeader(WeightRows, WeightHeaders)) return false;
     FRunWeaponSkillRulesState CandidateState = State;
     CandidateState.BalanceVersion = 1;
     CandidateState.SkillRarityWeights.Reset();
@@ -263,7 +285,7 @@ bool RunSkillBalance::LoadFromStrings(FString BalanceCsv, FString ProbabilityCsv
         const FSoftObjectPath Path(Row[2]);
         FRunWeaponSkillCandidate* Candidate = CandidateState.Candidates.FindByPredicate([&Path](const FRunWeaponSkillCandidate& Entry) { return Entry.Skill == Path; });
         const USkillDefinitionDataAsset* Asset = Candidate ? Cast<USkillDefinitionDataAsset>(Path.TryLoad()) : nullptr;
-        if (!Asset || Asset->GetPrimaryAssetId().ToString() != Row[0] || Seen.Contains(Path) || !RunSkillBalanceInternal::Note(Row[1]) || !RunSkillBalanceInternal::Note(Row[10])) return false;
+        if (!Asset || Asset->GetPrimaryAssetId().ToString() != Row[0] || Seen.Contains(Path) || !ProjectATextValidation::IsPrintableText(Row[1], 256) || !ProjectATextValidation::IsPrintableText(Row[10], 256)) return false;
         Seen.Add(Path);
         FRunSkillBalance Balance;
         if (const TArray<FCombatStatusApplication>* Applications = Statuses.Find(Row[0])) Balance.StatusApplications = *Applications;
@@ -287,7 +309,7 @@ bool RunSkillBalance::LoadFromStrings(FString BalanceCsv, FString ProbabilityCsv
         FRunSkillRarityWeight Entry;
         Entry.EquipmentRarityTag = RunItemShopCatalog::ResolveRarityTag(Row[0]);
         Entry.SkillRarityTag = ResolveRarityTag(Row[2]);
-        if (!Entry.EquipmentRarityTag.IsValid() || Entry.EquipmentRarityTag.ToString() != Row[1] || !Entry.SkillRarityTag.IsValid() || Entry.SkillRarityTag.ToString() != Row[3] || !RunSkillBalanceInternal::Number(Row[4], Entry.Weight) || !RunSkillBalanceInternal::Note(Row[5])) return false;
+        if (!Entry.EquipmentRarityTag.IsValid() || Entry.EquipmentRarityTag.ToString() != Row[1] || !Entry.SkillRarityTag.IsValid() || Entry.SkillRarityTag.ToString() != Row[3] || !RunSkillBalanceInternal::Number(Row[4], Entry.Weight) || !ProjectATextValidation::IsPrintableText(Row[5], 256)) return false;
         CandidateState.SkillRarityWeights.Add(Entry);
     }
     // Keep legacy selection metadata while new Runs query explicit skill rarity tags.

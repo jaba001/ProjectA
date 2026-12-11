@@ -7,7 +7,6 @@
 #include "Combat/Round/CombatRoundCoordinator.h"
 #include "Combat/Round/CombatSkillPresentation.h"
 #include "Combat/Commands/CombatActionAuthority.h"
-#include "Combat/SkillActor/SkillActorBase.h"
 #include "Components/CapsuleComponent.h"
 #include "Controller/PartyPlayerController.h"
 #include "Controller/GameplayPlayerController.h"
@@ -1042,18 +1041,10 @@ void AEncounterManager::CleanupEncounter()
     {
         CombatManager->ResetCombat();
     }
-    for (TActorIterator<ASkillActorBase> It(GetWorld()); It; ++It)
-    {
-        if (SpawnedUnits.Contains(It->GetSourceUnit()))
-        {
-            It->Destroy();
-        }
-    }
     for (AUnitBase* Unit : SpawnedUnits)
     {
         if (IsValid(Unit))
         {
-            Unit->OnTurnEnd();
             Unit->CancelCurrentAction();
             Unit->SetCurrentTile(nullptr);
             AController* Controller = Unit->GetController();

@@ -15,7 +15,6 @@
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Parse.h"
-#include "OnlineSessionSettings.h"
 #include "OnlineSubsystem.h"
 #include "Online/OnlineSessionNames.h"
 #include "TimerManager.h"
@@ -30,6 +29,7 @@ namespace
     const FString ProbeValue(TEXT("ProjectA.SteamDev.480.v1"));
     const FString DriverPath(TEXT("/Script/SteamSockets.SteamSocketsNetDriver"));
     const FName MenuMap(TEXT("/Game/User_JeHoon/LEVEL/Core/MainMenu"));
+    const FName SteamIdType(TEXT("STEAM"));
     const FString SearchFriendList = EFriendsLists::ToString(EFriendsLists::InGamePlayers);
 }
 
@@ -59,7 +59,7 @@ void USteamDevelopmentSubsystem::Initialize(FSubsystemCollectionBase& Collection
     const IOnlineIdentityPtr Identity = Steam->GetIdentityInterface();
     if (!Sessions || !Identity || Identity->GetLoginStatus(0) != ELoginStatus::LoggedIn) return;
     LocalId = Identity->GetUniquePlayerId(0);
-    if (!LocalId || !LocalId->IsValid() || LocalId->GetType() != FName(TEXT("STEAM"))) return;
+    if (!LocalId || !LocalId->IsValid() || LocalId->GetType() != SteamIdType) return;
     const FOnlineAuthSteamUtilsPtr Auth = static_cast<FOnlineSubsystemSteam*>(Steam)->GetAuthInterfaceUtils();
     if (!Auth || !Auth->IsSteamAuthEnabled() || Auth->OnAuthenticationResultDelegate.IsBound() || Auth->OnAuthenticationResultWithCodeDelegate.IsBound() || Auth->OverrideFailureDelegate.IsBound())
     {
@@ -91,6 +91,25 @@ void USteamDevelopmentSubsystem::ClearSessionDelegates()
     FindHandle.Reset();
     JoinHandle.Reset();
     DestroyHandle.Reset();
+}
+
+// Return to the main menu only when this instance is inside the Steam probe lobby.
+// 이 인스턴스가 Steam 연결 확인 로비 안에 있을 때만 메인메뉴로 돌아갑니다.
+void USteamDevelopmentSubsystem::ReturnToMenuIfInProbe()
+{
+    if (GetWorld() && (GetWorld()->GetNetMode() != NM_Standalone || Cast<ASteamDevelopmentPlayerController>(GetGameInstance()->GetFirstLocalPlayerController()))) UGameplayStatics::OpenLevel(GetGameInstance(), MenuMap, true);
+}
+
+// Drop session ownership after a failed create/join and run any Leave deferred while busy.
+// 생성·참가 실패 후 세션 소유를 해제하고 요청 중 보류된 나가기를 처리합니다.
+void USteamDevelopmentSubsystem::ResetAfterRequestFailure()
+{
+    if (!HasSession())
+    {
+        bOwnsSession = false;
+        SessionCapacity = 0;
+    }
+    if (bLeaveRequested) Leave();
 }
 
 void USteamDevelopmentSubsystem::Deinitialize()
@@ -192,12 +211,7 @@ void USteamDevelopmentSubsystem::HandleCreated(FName Name, bool bSuccess)
     if (!bSuccess)
     {
         SetStatus(TEXT("Steam 방 생성에 실패했습니다. 로컬 방으로 대체하지 않습니다."));
-        if (!HasSession())
-        {
-            bOwnsSession = false;
-            SessionCapacity = 0;
-        }
-        if (bLeaveRequested) Leave();
+        ResetAfterRequestFailure();
         return;
     }
     if (bLeaveRequested || !IsReady() || !RequestController.IsValid())
@@ -346,12 +360,7 @@ void USteamDevelopmentSubsystem::HandleJoined(FName Name, EOnJoinSessionComplete
     if (Result != EOnJoinSessionCompleteResult::Success)
     {
         SetStatus(FString::Printf(TEXT("Steam 방 참가 실패 (%d). 로컬 계정으로 대체하지 않습니다."), static_cast<int32>(Result)));
-        if (!HasSession())
-        {
-            bOwnsSession = false;
-            SessionCapacity = 0;
-        }
-        if (bLeaveRequested) Leave();
+        ResetAfterRequestFailure();
         return;
     }
     FString URL;
@@ -397,7 +406,7 @@ void USteamDevelopmentSubsystem::Leave()
         bOwnsSession = false;
         bLeaveRequested = false;
         SessionCapacity = 0;
-        if (GetWorld() && (GetWorld()->GetNetMode() != NM_Standalone || Cast<ASteamDevelopmentPlayerController>(GetGameInstance()->GetFirstLocalPlayerController()))) UGameplayStatics::OpenLevel(GetGameInstance(), MenuMap, true);
+        ReturnToMenuIfInProbe();
         return;
     }
     Operation = EOperation::Destroying;
@@ -421,12 +430,12 @@ void USteamDevelopmentSubsystem::HandleDestroyed(FName Name, bool bSuccess)
     SessionCapacity = 0;
     bOwnsSession = false;
     SetStatus(TEXT("Steam 연결 확인 방을 정리했습니다. 기존 Run과 저장은 변경하지 않았습니다."));
-    if (GetWorld() && (GetWorld()->GetNetMode() != NM_Standalone || Cast<ASteamDevelopmentPlayerController>(GetGameInstance()->GetFirstLocalPlayerController()))) UGameplayStatics::OpenLevel(GetGameInstance(), MenuMap, true);
+    ReturnToMenuIfInProbe();
 }
 
 void USteamDevelopmentSubsystem::HandleAuthentication(const FUniqueNetId& UserId, bool bSuccess)
 {
-    if (!CanAcceptProbeConnection() || UserId.GetType() != FName(TEXT("STEAM"))) return;
+    if (!CanAcceptProbeConnection() || UserId.GetType() != SteamIdType) return;
     if (bSuccess) AuthenticatedUsers.Add(UserId.ToString());
     else AuthenticatedUsers.Remove(UserId.ToString());
     SetStatus(bSuccess ? TEXT("서버가 원격 참가자의 공식 SteamAuth 성공을 확인했습니다.") : TEXT("원격 참가자의 SteamAuth가 실패했습니다. 엔진의 기본 추방 처리를 유지합니다."));
@@ -434,7 +443,7 @@ void USteamDevelopmentSubsystem::HandleAuthentication(const FUniqueNetId& UserId
 
 bool USteamDevelopmentSubsystem::HasAuthentication(const FUniqueNetId& UserId) const
 {
-    return CanAcceptProbeConnection() && UserId.GetType() == FName(TEXT("STEAM")) && AuthenticatedUsers.Contains(UserId.ToString());
+    return CanAcceptProbeConnection() && UserId.GetType() == SteamIdType && AuthenticatedUsers.Contains(UserId.ToString());
 }
 
 void USteamDevelopmentSubsystem::ForgetAuthentication(const FUniqueNetId& UserId)
@@ -444,7 +453,7 @@ void USteamDevelopmentSubsystem::ForgetAuthentication(const FUniqueNetId& UserId
 
 bool USteamDevelopmentSubsystem::IsAllowedFriend(const FUniqueNetId& UserId) const
 {
-    if (!IsReady() || !UserId.IsValid() || UserId.GetType() != FName(TEXT("STEAM"))) return false;
+    if (!IsReady() || !UserId.IsValid() || UserId.GetType() != SteamIdType) return false;
     if (UserId == *LocalId) return true;
     const IOnlineFriendsPtr Friends = Steam->GetFriendsInterface();
     return Friends && Friends->IsFriend(0, UserId, EFriendsLists::ToString(EFriendsLists::Default));

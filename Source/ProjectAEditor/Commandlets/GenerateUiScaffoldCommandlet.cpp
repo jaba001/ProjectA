@@ -44,7 +44,7 @@ struct FUiScaffoldWidgetSpec
 	FString Type;
 	FString Parent;
 	FString Text;
-    int32 FontSize = 0;
+	int32 FontSize = 0;
 	FString HorizontalAlignment = TEXT("Center");
 	FString VerticalAlignment = TEXT("Center");
 	FString SizeRule = TEXT("Auto");
@@ -198,213 +198,74 @@ EVerticalAlignment GetVerticalAlignment(const FString& Alignment)
 	return VAlign_Center;
 }
 
-bool IsSupportedWidgetType(const FString& Type)
+// Single table of scaffold widget types: spec type name, C++ type name, class getter, child rules.
+// 스캐폴드 위젯 타입 단일 표: 스펙 타입 이름, C++ 타입 이름, 클래스 함수, 자식 규칙.
+struct FScaffoldWidgetType
 {
-	static const TSet<FString> SupportedTypes = {
-		TEXT("CanvasPanel"),
-		TEXT("Overlay"),
-		TEXT("Button"),
-		TEXT("TextBlock"),
-		TEXT("VerticalBox"),
-		TEXT("Border"),
-		TEXT("EditableTextBox"),
-		TEXT("HorizontalBox"),
-		TEXT("Image"),
-		TEXT("SizeBox"),
-		TEXT("CommonActivatableWidgetStack")
-	};
+	const TCHAR* Name;
+	const TCHAR* CppType;
+	UClass* (*StaticClassFn)();
+	bool bCanHaveChildren;
+	bool bSingleContent;
+};
 
-	return SupportedTypes.Contains(Type);
-}
-
-FString GetWidgetCppType(const FString& Type)
+const FScaffoldWidgetType ScaffoldWidgetTypes[] =
 {
-	if (Type == TEXT("CanvasPanel"))
-	{
-		return TEXT("UCanvasPanel");
-	}
+	{ TEXT("CanvasPanel"), TEXT("UCanvasPanel"), &UCanvasPanel::StaticClass, true, false },
+	{ TEXT("Overlay"), TEXT("UOverlay"), &UOverlay::StaticClass, true, false },
+	{ TEXT("Button"), TEXT("UButton"), &UButton::StaticClass, true, true },
+	{ TEXT("TextBlock"), TEXT("UTextBlock"), &UTextBlock::StaticClass, false, false },
+	{ TEXT("VerticalBox"), TEXT("UVerticalBox"), &UVerticalBox::StaticClass, true, false },
+	{ TEXT("Border"), TEXT("UBorder"), &UBorder::StaticClass, true, true },
+	{ TEXT("EditableTextBox"), TEXT("UEditableTextBox"), &UEditableTextBox::StaticClass, false, false },
+	{ TEXT("HorizontalBox"), TEXT("UHorizontalBox"), &UHorizontalBox::StaticClass, true, false },
+	{ TEXT("Image"), TEXT("UImage"), &UImage::StaticClass, false, false },
+	{ TEXT("SizeBox"), TEXT("USizeBox"), &USizeBox::StaticClass, true, true },
+	{ TEXT("CommonActivatableWidgetStack"), TEXT("UCommonActivatableWidgetStack"), &UCommonActivatableWidgetStack::StaticClass, false, false }
+};
 
-	if (Type == TEXT("Overlay"))
-	{
-		return TEXT("UOverlay");
-	}
-
-	if (Type == TEXT("Button"))
-	{
-		return TEXT("UButton");
-	}
-
-	if (Type == TEXT("TextBlock"))
-	{
-		return TEXT("UTextBlock");
-	}
-
-	if (Type == TEXT("VerticalBox"))
-	{
-		return TEXT("UVerticalBox");
-	}
-
-	if (Type == TEXT("Border"))
-	{
-		return TEXT("UBorder");
-	}
-
-	if (Type == TEXT("EditableTextBox"))
-	{
-		return TEXT("UEditableTextBox");
-	}
-
-	if (Type == TEXT("HorizontalBox"))
-	{
-		return TEXT("UHorizontalBox");
-	}
-
-	if (Type == TEXT("Image"))
-	{
-		return TEXT("UImage");
-	}
-
-	if (Type == TEXT("SizeBox"))
-	{
-		return TEXT("USizeBox");
-	}
-
-	if (Type == TEXT("CommonActivatableWidgetStack"))
-	{
-		return TEXT("UCommonActivatableWidgetStack");
-	}
-
-	return FString();
-}
-
-FString GetWidgetIncludePath(const FString& Type)
+// Case-insensitive lookup, matching the previous FString comparisons.
+// 이전 FString 비교와 같게 대소문자를 구분하지 않고 찾는다.
+const FScaffoldWidgetType* FindWidgetType(const FString& Type)
 {
-	if (Type == TEXT("CanvasPanel"))
+	for (const FScaffoldWidgetType& Row : ScaffoldWidgetTypes)
 	{
-		return TEXT("Components/CanvasPanel.h");
-	}
-
-	if (Type == TEXT("Overlay"))
-	{
-		return TEXT("Components/Overlay.h");
-	}
-
-	if (Type == TEXT("Button"))
-	{
-		return TEXT("Components/Button.h");
-	}
-
-	if (Type == TEXT("TextBlock"))
-	{
-		return TEXT("Components/TextBlock.h");
-	}
-
-	if (Type == TEXT("VerticalBox"))
-	{
-		return TEXT("Components/VerticalBox.h");
-	}
-
-	if (Type == TEXT("Border"))
-	{
-		return TEXT("Components/Border.h");
-	}
-
-	if (Type == TEXT("EditableTextBox"))
-	{
-		return TEXT("Components/EditableTextBox.h");
-	}
-
-	if (Type == TEXT("HorizontalBox"))
-	{
-		return TEXT("Components/HorizontalBox.h");
-	}
-
-	if (Type == TEXT("Image"))
-	{
-		return TEXT("Components/Image.h");
-	}
-
-	if (Type == TEXT("SizeBox"))
-	{
-		return TEXT("Components/SizeBox.h");
-	}
-
-	if (Type == TEXT("CommonActivatableWidgetStack"))
-	{
-		return TEXT("Widgets/CommonActivatableWidgetContainer.h");
-	}
-
-	return FString();
-}
-
-UClass* GetWidgetClass(const FString& Type)
-{
-	if (Type == TEXT("CanvasPanel"))
-	{
-		return UCanvasPanel::StaticClass();
-	}
-
-	if (Type == TEXT("Overlay"))
-	{
-		return UOverlay::StaticClass();
-	}
-
-	if (Type == TEXT("Button"))
-	{
-		return UButton::StaticClass();
-	}
-
-	if (Type == TEXT("TextBlock"))
-	{
-		return UTextBlock::StaticClass();
-	}
-
-	if (Type == TEXT("VerticalBox"))
-	{
-		return UVerticalBox::StaticClass();
-	}
-
-	if (Type == TEXT("Border"))
-	{
-		return UBorder::StaticClass();
-	}
-
-	if (Type == TEXT("EditableTextBox"))
-	{
-		return UEditableTextBox::StaticClass();
-	}
-
-	if (Type == TEXT("HorizontalBox"))
-	{
-		return UHorizontalBox::StaticClass();
-	}
-
-	if (Type == TEXT("Image"))
-	{
-		return UImage::StaticClass();
-	}
-
-	if (Type == TEXT("SizeBox"))
-	{
-		return USizeBox::StaticClass();
-	}
-
-	if (Type == TEXT("CommonActivatableWidgetStack"))
-	{
-		return UCommonActivatableWidgetStack::StaticClass();
+		if (Type == Row.Name)
+		{
+			return &Row;
+		}
 	}
 
 	return nullptr;
 }
 
+bool IsSupportedWidgetType(const FString& Type)
+{
+	return FindWidgetType(Type) != nullptr;
+}
+
+FString GetWidgetCppType(const FString& Type)
+{
+	const FScaffoldWidgetType* Row = FindWidgetType(Type);
+	return Row ? FString(Row->CppType) : FString();
+}
+
+UClass* GetWidgetClass(const FString& Type)
+{
+	const FScaffoldWidgetType* Row = FindWidgetType(Type);
+	return Row ? Row->StaticClassFn() : nullptr;
+}
+
 bool CanParentHaveChildren(const FString& Type)
 {
-	return Type == TEXT("CanvasPanel") || Type == TEXT("Overlay") || Type == TEXT("VerticalBox") || Type == TEXT("HorizontalBox") || Type == TEXT("Button") || Type == TEXT("Border") || Type == TEXT("SizeBox");
+	const FScaffoldWidgetType* Row = FindWidgetType(Type);
+	return Row && Row->bCanHaveChildren;
 }
 
 bool IsSingleContentParent(const FString& Type)
 {
-	return Type == TEXT("Button") || Type == TEXT("Border") || Type == TEXT("SizeBox");
+	const FScaffoldWidgetType* Row = FindWidgetType(Type);
+	return Row && Row->bSingleContent;
 }
 
 bool ParseSpecFile(const FString& SpecFullPath, FUiScaffoldSpec& OutSpec)
@@ -461,7 +322,7 @@ bool ParseSpecFile(const FString& SpecFullPath, FUiScaffoldSpec& OutSpec)
 		WidgetObject->TryGetStringField(TEXT("parent"), WidgetSpec.Parent);
 		WidgetObject->TryGetBoolField(TEXT("bind"), WidgetSpec.bBind);
 		WidgetObject->TryGetStringField(TEXT("text"), WidgetSpec.Text);
-        WidgetObject->TryGetNumberField(TEXT("fontSize"), WidgetSpec.FontSize);
+		WidgetObject->TryGetNumberField(TEXT("fontSize"), WidgetSpec.FontSize);
 		WidgetObject->TryGetStringField(TEXT("horizontalAlignment"), WidgetSpec.HorizontalAlignment);
 		WidgetObject->TryGetStringField(TEXT("verticalAlignment"), WidgetSpec.VerticalAlignment);
 		WidgetObject->TryGetStringField(TEXT("sizeRule"), WidgetSpec.SizeRule);
@@ -550,12 +411,12 @@ bool ValidateSpec(const FUiScaffoldSpec& Spec)
 	for (int32 Index = 0; Index < Spec.Widgets.Num(); ++Index)
 	{
 		const FUiScaffoldWidgetSpec& Widget = Spec.Widgets[Index];
-        if (Widget.FontSize < 0 || Widget.FontSize > 256
-            || (Widget.FontSize > 0 && Widget.Type != TEXT("TextBlock")))
-        {
-            UE_LOG(LogTemp, Error, TEXT("[GenerateUiScaffoldCommandlet] fontSize must be 1..256 and belongs only to TextBlock: %s"), *Widget.Name);
-            bValid = false;
-        }
+		if (Widget.FontSize < 0 || Widget.FontSize > 256
+			|| (Widget.FontSize > 0 && Widget.Type != TEXT("TextBlock")))
+		{
+			UE_LOG(LogTemp, Error, TEXT("[GenerateUiScaffoldCommandlet] fontSize must be 1..256 and belongs only to TextBlock: %s"), *Widget.Name);
+			bValid = false;
+		}
 
 		if (Names.Contains(Widget.Name))
 		{
@@ -774,7 +635,7 @@ FString BuildNativeSourceText(const FUiScaffoldSpec& Spec)
 	return Text;
 }
 
-bool WriteTextFileIfNeeded(const FString& RelativeOrFullPath, const FString& DesiredText, bool bOverwrite, bool bDryRun)
+bool WriteTextFileIfNeeded(const FString& RelativeOrFullPath, const FString& DesiredText, bool bOverwrite)
 {
 	const FString FullPath = MakeProjectFullPath(RelativeOrFullPath);
 	FString ExistingText;
@@ -792,12 +653,6 @@ bool WriteTextFileIfNeeded(const FString& RelativeOrFullPath, const FString& Des
 		return false;
 	}
 
-	if (bDryRun)
-	{
-		UE_LOG(LogTemp, Display, TEXT("[GenerateUiScaffoldCommandlet] DryRun would write source file: %s Exists=%s"), *FullPath, BoolText(bExists));
-		return true;
-	}
-
 	IFileManager::Get().MakeDirectory(*FPaths::GetPath(FullPath), true);
 	if (!FFileHelper::SaveStringToFile(DesiredText, *FullPath))
 	{
@@ -809,17 +664,17 @@ bool WriteTextFileIfNeeded(const FString& RelativeOrFullPath, const FString& Des
 	return true;
 }
 
-bool GenerateNativeSourceFiles(const FUiScaffoldSpec& Spec, bool bOverwrite, bool bDryRun)
+bool GenerateNativeSourceFiles(const FUiScaffoldSpec& Spec, bool bOverwrite)
 {
 	const FString HeaderText = BuildNativeHeaderText(Spec);
 	const FString SourceText = BuildNativeSourceText(Spec);
 
-	if (!WriteTextFileIfNeeded(Spec.NativeHeaderPath, HeaderText, bOverwrite, bDryRun))
+	if (!WriteTextFileIfNeeded(Spec.NativeHeaderPath, HeaderText, bOverwrite))
 	{
 		return false;
 	}
 
-	return WriteTextFileIfNeeded(Spec.NativeSourcePath, SourceText, bOverwrite, bDryRun);
+	return WriteTextFileIfNeeded(Spec.NativeSourcePath, SourceText, bOverwrite);
 }
 
 UClass* FindGeneratedNativeClass(const FUiScaffoldSpec& Spec)
@@ -1082,12 +937,12 @@ bool ApplyWidgetProperties(const FUiScaffoldWidgetSpec& WidgetSpec, UWidget* Wid
 		{
 			TextBlock->SetText(FText::FromString(WidgetSpec.Text));
 		}
-        if (WidgetSpec.FontSize > 0)
-        {
-            FSlateFontInfo Font = TextBlock->GetFont();
-            Font.Size = WidgetSpec.FontSize;
-            TextBlock->SetFont(Font);
-        }
+		if (WidgetSpec.FontSize > 0)
+		{
+			FSlateFontInfo Font = TextBlock->GetFont();
+			Font.Size = WidgetSpec.FontSize;
+			TextBlock->SetFont(Font);
+		}
 
 		if (WidgetSpec.bHasColor)
 		{
@@ -1141,54 +996,63 @@ bool ApplyWidgetProperties(const FUiScaffoldWidgetSpec& WidgetSpec, UWidget* Wid
 
 bool AddMissingDesignerWidgets(const FUiScaffoldSpec& Spec, UWidgetBlueprint* WidgetBlueprint)
 {
-    UWidgetTree* Tree = WidgetBlueprint->WidgetTree;
-    if (!Tree)
-    {
-        return false;
-    }
-    WidgetBlueprint->Modify();
-    TMap<FString, UWidget*> AddedWidgets;
-    for (const FUiScaffoldWidgetSpec& WidgetSpec : Spec.Widgets)
-    {
-        UClass* WidgetClass = GetWidgetClass(WidgetSpec.Type);
-        UWidget* Existing = Tree->FindWidget(FName(*WidgetSpec.Name));
-        if (Existing)
-        {
-            if (!WidgetClass || !Existing->IsA(WidgetClass))
-            {
-                UE_LOG(LogTemp, Error, TEXT("[GenerateUiScaffoldCommandlet] Existing widget type differs: %s"), *WidgetSpec.Name);
-                return false;
-            }
-            continue;
-        }
-        if (!WidgetClass || WidgetSpec.Parent.IsEmpty())
-        {
-            return false;
-        }
-        UWidget* Widget = Tree->ConstructWidget<UWidget>(WidgetClass, FName(*WidgetSpec.Name));
-        RegisterDesignerWidget(WidgetBlueprint, Widget, WidgetSpec.bBind);
-        if (!ApplyWidgetProperties(WidgetSpec, Widget))
-        {
-            return false;
-        }
-        AddedWidgets.Add(WidgetSpec.Name, Widget);
-    }
-    for (const FUiScaffoldWidgetSpec& WidgetSpec : Spec.Widgets)
-    {
-        if (!AddedWidgets.Contains(WidgetSpec.Name))
-        {
-            continue;
-        }
-        UWidget* Parent = AddedWidgets.Contains(WidgetSpec.Parent) ? AddedWidgets[WidgetSpec.Parent] : Tree->FindWidget(FName(*WidgetSpec.Parent));
-        UWidget* Child = AddedWidgets[WidgetSpec.Name];
-        if (!Parent || !Child || !AddChildWidget(Parent, Child, WidgetSpec))
-        {
-            return false;
-        }
-    }
-    FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
-    UE_LOG(LogTemp, Display, TEXT("[GenerateUiScaffoldCommandlet] Added %d missing widgets; existing Designer properties and hierarchy preserved."), AddedWidgets.Num());
-    return true;
+	UWidgetTree* Tree = WidgetBlueprint->WidgetTree;
+	if (!Tree)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[GenerateUiScaffoldCommandlet] Widget Blueprint has no WidgetTree; -AddMissing cannot continue."));
+		return false;
+	}
+	WidgetBlueprint->Modify();
+	TMap<FString, UWidget*> AddedWidgets;
+	for (const FUiScaffoldWidgetSpec& WidgetSpec : Spec.Widgets)
+	{
+		UClass* WidgetClass = GetWidgetClass(WidgetSpec.Type);
+		UWidget* Existing = Tree->FindWidget(FName(*WidgetSpec.Name));
+		if (Existing)
+		{
+			if (!WidgetClass || !Existing->IsA(WidgetClass))
+			{
+				UE_LOG(LogTemp, Error, TEXT("[GenerateUiScaffoldCommandlet] Existing widget type differs: %s"), *WidgetSpec.Name);
+				return false;
+			}
+			continue;
+		}
+		if (!WidgetClass)
+		{
+			UE_LOG(LogTemp, Error, TEXT("[GenerateUiScaffoldCommandlet] No UClass mapping for widget type: %s"), *WidgetSpec.Type);
+			return false;
+		}
+		if (WidgetSpec.Parent.IsEmpty())
+		{
+			UE_LOG(LogTemp, Error, TEXT("[GenerateUiScaffoldCommandlet] -AddMissing requires an existing Widget Blueprint containing the root widget: %s"), *WidgetSpec.Name);
+			return false;
+		}
+		UWidget* Widget = Tree->ConstructWidget<UWidget>(WidgetClass, FName(*WidgetSpec.Name));
+		RegisterDesignerWidget(WidgetBlueprint, Widget, WidgetSpec.bBind);
+		if (!ApplyWidgetProperties(WidgetSpec, Widget))
+		{
+			UE_LOG(LogTemp, Error, TEXT("[GenerateUiScaffoldCommandlet] Failed to apply properties for widget '%s'."), *WidgetSpec.Name);
+			return false;
+		}
+		AddedWidgets.Add(WidgetSpec.Name, Widget);
+	}
+	for (const FUiScaffoldWidgetSpec& WidgetSpec : Spec.Widgets)
+	{
+		if (!AddedWidgets.Contains(WidgetSpec.Name))
+		{
+			continue;
+		}
+		UWidget* Parent = AddedWidgets.Contains(WidgetSpec.Parent) ? AddedWidgets[WidgetSpec.Parent] : Tree->FindWidget(FName(*WidgetSpec.Parent));
+		UWidget* Child = AddedWidgets[WidgetSpec.Name];
+		if (!Parent || !Child || !AddChildWidget(Parent, Child, WidgetSpec))
+		{
+			UE_LOG(LogTemp, Error, TEXT("[GenerateUiScaffoldCommandlet] Failed to attach widget '%s' to parent '%s'."), *WidgetSpec.Name, *WidgetSpec.Parent);
+			return false;
+		}
+	}
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+	UE_LOG(LogTemp, Display, TEXT("[GenerateUiScaffoldCommandlet] Added %d missing widgets; existing Designer properties and hierarchy preserved."), AddedWidgets.Num());
+	return true;
 }
 
 bool PopulateDesignerTree(const FUiScaffoldSpec& Spec, UWidgetBlueprint* WidgetBlueprint)
@@ -1350,12 +1214,12 @@ int32 UGenerateUiScaffoldCommandlet::Main(const FString& Params)
 
 	const bool bOverwrite = FParse::Param(*Params, TEXT("Overwrite"));
 	const bool bDryRun = FParse::Param(*Params, TEXT("DryRun"));
-    const bool bAddMissing = FParse::Param(*Params, TEXT("AddMissing"));
-    if (bAddMissing && bOverwrite)
-    {
-        UE_LOG(LogTemp, Error, TEXT("[GenerateUiScaffoldCommandlet] AddMissing and Overwrite cannot be combined."));
-        return 1;
-    }
+	const bool bAddMissing = FParse::Param(*Params, TEXT("AddMissing"));
+	if (bAddMissing && bOverwrite)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[GenerateUiScaffoldCommandlet] AddMissing and Overwrite cannot be combined."));
+		return 1;
+	}
 	const FString SpecFullPath = MakeProjectFullPath(SpecPath);
 
 	UE_LOG(LogTemp, Display, TEXT("[GenerateUiScaffoldCommandlet] Spec path: %s"), *SpecFullPath);
@@ -1380,7 +1244,7 @@ int32 UGenerateUiScaffoldCommandlet::Main(const FString& Params)
 		return 0;
 	}
 
-	if (Spec.bGenerateNativeSource && !GenerateNativeSourceFiles(Spec, bOverwrite, bDryRun))
+	if (Spec.bGenerateNativeSource && !GenerateNativeSourceFiles(Spec, bOverwrite))
 	{
 		return 1;
 	}

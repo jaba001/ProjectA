@@ -23,13 +23,7 @@ void ACombatFirstPersonCamera::FollowUnit(AUnitBase* InUnit, const FMinimalViewI
     bHasPose = false;
     bReturning = false;
     bFrozen = false;
-    ViewTemplate = FMinimalViewInfo();
-    ViewTemplate.PostProcessSettings = TacticalPOV.PostProcessSettings;
-    ViewTemplate.PostProcessBlendWeight = TacticalPOV.PostProcessBlendWeight;
-    ViewTemplate.AspectRatio = TacticalPOV.AspectRatio;
-    ViewTemplate.AspectRatioAxisConstraint = AspectRatio_MaintainYFOV;
-    ViewTemplate.PerspectiveNearClipPlane = 4.f;
-    ViewTemplate.bConstrainAspectRatio = false;
+    ViewTemplate = CombatShoulderCameraGeometry::MakeViewTemplate(TacticalPOV, 4.f);
     LastView = TacticalPOV;
     // Initialize the pose before blending so the new view target never starts at its spawn origin.
     // 블렌드 전에 구도를 초기화하여 새 시점이 스폰 원점에서 시작하지 않도록 합니다.

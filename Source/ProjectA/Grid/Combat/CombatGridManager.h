@@ -72,20 +72,10 @@ public:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
     TMap<FIntPoint, ACombatGridTile*> TileMap;
 
-    // Returns tiles matching the requested coordinates.
-    // 요청한 좌표에 해당하는 타일들을 반환합니다.
-    UFUNCTION(BlueprintCallable, Category = "CombatGrid")
-    TArray<ACombatGridTile*> GetTilesByCoords(const TArray<FIntPoint>& Coords) const;
-
     // Returns one tile at the requested coordinate.
     // 요청한 좌표의 단일 타일을 반환합니다.
     UFUNCTION(BlueprintCallable, Category = "CombatGrid")
     ACombatGridTile* GetTileAtCoord(const FIntPoint& Coord) const;
-
-    // Returns orthogonally adjacent tiles.
-    // 상하좌우로 인접한 타일들을 반환합니다.
-    UFUNCTION(BlueprintCallable, Category = "CombatGrid")
-    TArray<ACombatGridTile*> GetAdjacentTiles(ACombatGridTile* CenterTile) const;
 
     // Returns tiles within Chebyshev range around the center tile.
     // 중심 타일 기준 체비셰프 범위 안의 타일들을 반환합니다.

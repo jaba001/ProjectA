@@ -539,7 +539,10 @@ def build_themes():
     require(unreal.load_class(None, "/Script/ProjectA.TownBuilding"), "Compile ProjectA before adding town themes")
     world = require(unreal.EditorLoadingAndSavingUtils.load_map(TOWN_MAP), "Could not load Town")
     for actor in ACTORS.get_all_level_actors():
-        if str(actor.get_folder_path()).split("/")[0] in THEME_FOLDERS:
+        folder = str(actor.get_folder_path())
+        # Fill lights belong to -TownPolish and sit on buildings rebuilt at the same spot, so a themes rerun keeps them.
+        # 보조광은 -TownPolish 소관이고 같은 자리에 다시 짓는 건물에 붙어 있어 테마를 다시 실행해도 남깁니다.
+        if folder.split("/")[0] in THEME_FOLDERS and folder != FILL_FOLDER:
             ACTORS.destroy_actor(actor)
     scaled = []
     fix_basic_art(scaled)

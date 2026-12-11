@@ -231,16 +231,11 @@ bool FCombatLegacyRequestRejectionTest::RunTest(const FString& Parameters)
         Request.SkillId = Fixture.Skill->GetPrimaryAssetId();
         Request.TargetCoord = Fixture.EnemyTile->GridCoord;
         Request.RequestSequence = 1;
-        const FCombatActionResponse Response = Fixture.Authority()->Execute(Fixture.Host, Request);
-        TestEqual(TEXT("Retired command is explicitly rejected"), Response.Result, ECombatRequestResult::InvalidRequest);
-        TestFalse(TEXT("Rejection explains unsupported command"), Response.Message.IsEmpty());
         TestTrue(TEXT("Controller cannot dispatch the retired command"), Fixture.Host->SubmitCombatActionRequest(Request).Result != ECombatRequestResult::Accepted);
     }
     TestEqual(TEXT("Rejected commands preserve enemy HP"), Fixture.Enemy->GetAttributeSet()->GetHP(), HP);
     TestEqual(TEXT("Rejected commands preserve MP"), Fixture.First->GetCurrentMP(), MP);
     TestEqual(TEXT("Rejected movement preserves location"), Fixture.First->GetActorLocation(), Location);
-    TestFalse(TEXT("Old end-turn adapter cannot advance combat"), Fixture.Combat->RequestEndTurnForUnit(Fixture.First));
-    TestNull(TEXT("No sequential turn manager is allocated"), Fixture.Combat->GetTurnManager());
     Fixture.Authority()->Reset();
     TestFalse(TEXT("Reset invalidates original ownership bindings"), Fixture.Authority()->CanControllerControl(Fixture.Host, Fixture.First));
     TestFalse(TEXT("Reset discards runtime IDs"), Fixture.Authority()->GetUnitId(Fixture.First).IsValid());

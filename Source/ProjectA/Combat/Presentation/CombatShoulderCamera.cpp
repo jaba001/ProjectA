@@ -28,6 +28,18 @@ float CombatShoulderCameraGeometry::DecorationHitFraction(const FBox& Bounds, co
     return FMath::LineExtentBoxIntersection(Bounds, Pivot, Camera, FVector(FMath::Max(0.f, Radius)), HitLocation, HitNormal, HitTime) ? FMath::Clamp(HitTime, 0.f, 1.f) : 1.f;
 }
 
+FMinimalViewInfo CombatShoulderCameraGeometry::MakeViewTemplate(const FMinimalViewInfo& TacticalPOV, float NearClipPlane)
+{
+    FMinimalViewInfo Template;
+    Template.PostProcessSettings = TacticalPOV.PostProcessSettings;
+    Template.PostProcessBlendWeight = TacticalPOV.PostProcessBlendWeight;
+    Template.AspectRatio = TacticalPOV.AspectRatio;
+    Template.AspectRatioAxisConstraint = AspectRatio_MaintainYFOV;
+    Template.PerspectiveNearClipPlane = NearClipPlane;
+    Template.bConstrainAspectRatio = false;
+    return Template;
+}
+
 ACombatShoulderCamera::ACombatShoulderCamera()
 {
     // Camera actors bypass CalcCamera; a plain view target keeps the custom POV on the engine camera path.
@@ -45,13 +57,7 @@ void ACombatShoulderCamera::FollowUnit(AUnitBase* InUnit, const FMinimalViewInfo
     FollowedUnit = InUnit;
     bHasPose = false;
     bReturning = false;
-    ViewTemplate = FMinimalViewInfo();
-    ViewTemplate.PostProcessSettings = TacticalPOV.PostProcessSettings;
-    ViewTemplate.PostProcessBlendWeight = TacticalPOV.PostProcessBlendWeight;
-    ViewTemplate.AspectRatio = TacticalPOV.AspectRatio;
-    ViewTemplate.AspectRatioAxisConstraint = AspectRatio_MaintainYFOV;
-    ViewTemplate.PerspectiveNearClipPlane = 5.f;
-    ViewTemplate.bConstrainAspectRatio = false;
+    ViewTemplate = CombatShoulderCameraGeometry::MakeViewTemplate(TacticalPOV, 5.f);
     LastView = TacticalPOV;
     CacheDecorationBounds();
     // Initialize the pose before blending so the new view target never starts at its spawn origin.

@@ -3,6 +3,7 @@
 #include "Game/Run/RunContentMigration.h"
 #include "Game/Run/RunRecoveryTypes.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/Parse.h"
 #include "Unit/UnitDataRules.h"
 
 namespace
@@ -107,6 +108,13 @@ bool UPartySnapshotLibrary::ValidateSnapshot(const FPartySnapshot& Snapshot, FTe
             OutError = NSLOCTEXT("PartySnapshot", "Speed", "파티원의 속도가 허용 범위를 벗어났습니다.");
             return false;
         }
+        // Primary stats must satisfy the same range ConfigureProfession enforces so a bad snapshot is rejected before any unit spawns.
+        // 유닛 생성 전에 잘못된 Snapshot을 거부하도록 주 능력치도 ConfigureProfession과 같은 범위를 만족해야 합니다.
+        if (!UnitDataRules::IsValidAttribute(Stats.Strength) || !UnitDataRules::IsValidAttribute(Stats.Intelligence))
+        {
+            OutError = NSLOCTEXT("PartySnapshot", "PrimaryStats", "파티원의 힘 또는 지능이 허용 범위를 벗어났습니다.");
+            return false;
+        }
         if (!UnitDataRules::IsValidMPAndSAP(Stats.MaxMP, Stats.MaxSubActionPoints) || !UnitDataRules::IsValidMP(Stats.MaxMP, Stats.CurrentMP) || !UnitDataRules::IsValidMoveRange(Stats.MoveRange))
         {
             OutError = NSLOCTEXT("PartySnapshot", "ActionStatsMP", "파티원의 MP, SAP 또는 이동 범위가 허용 범위를 벗어났습니다.");
@@ -169,6 +177,20 @@ FString UPartySnapshotLibrary::GetSaveSlotName(FName SlotId)
         }
     }
     return TEXT("ProjectA_Opponent_") + Value;
+}
+
+bool UPartySnapshotLibrary::ParseOpponentSnapshotOverride(const TCHAR* CommandLine, FName& OutSlot)
+{
+    OutSlot = NAME_None;
+    FString Value;
+    if (!FParse::Value(CommandLine, TEXT("ProjectAOpponentSnapshot="), Value) && !FParse::Param(CommandLine, TEXT("ProjectAOpponentSnapshot")))
+    {
+        return false;
+    }
+    // Reject oversized values before creating an FName.
+    // 너무 긴 값은 FName을 만들기 전에 거절합니다.
+    OutSlot = Value.Len() <= 64 ? FName(*Value) : NAME_None;
+    return true;
 }
 
 bool UPartySnapshotLibrary::SaveSnapshot(FName SlotId, const FPartySnapshot& Snapshot, FText& OutError)

@@ -81,3 +81,8 @@ bool UnitDataRules::ValidateSkills(const TArray<TObjectPtr<USkillDefinitionDataA
     }
     return true;
 }
+
+bool UnitDataRules::IsUsableClass(const UClass* Class)
+{
+    return Class && !Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists);
+}

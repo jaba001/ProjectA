@@ -90,17 +90,22 @@ void UProjectAAssetManager::ModifyCook(TConstArrayView<const ITargetPlatform*> T
         return;
     }
 
-    // CSV paths are runtime references; include every listed item without cooking its entire source pack.
-    // CSV 경로는 런타임 참조이므로 원본 팩 전체 대신 목록에 기록된 아이템을 모두 포함합니다.
+    // CSV paths are runtime references; include every listed item and its extra '+' meshes without cooking the entire source pack.
+    // CSV 경로는 런타임 참조이므로 원본 팩 전체 대신 목록에 기록된 아이템과 '+' 추가 외형 메시를 모두 포함합니다.
     for (const FRunItemDefinition& Item : Catalog)
     {
-        const FName Package = Item.Asset.GetLongPackageFName();
-        if (PackagesToNeverCook.Contains(Package) || !FPackageName::DoesPackageExist(Package.ToString()))
+        TArray<FSoftObjectPath> ItemAssets = Item.ExtraVisualAssets;
+        ItemAssets.Insert(Item.Asset, 0);
+        for (const FSoftObjectPath& Asset : ItemAssets)
         {
-            UE_LOG(LogProjectAAssetManager, Error, TEXT("Item catalog package is missing or excluded from cooking: %s"), *Package.ToString());
-            continue;
+            const FName Package = Asset.GetLongPackageFName();
+            if (PackagesToNeverCook.Contains(Package) || !FPackageName::DoesPackageExist(Package.ToString()))
+            {
+                UE_LOG(LogProjectAAssetManager, Error, TEXT("Item catalog package is missing or excluded from cooking: %s"), *Package.ToString());
+                continue;
+            }
+            PackagesToCook.AddUnique(Package);
         }
-        PackagesToCook.AddUnique(Package);
     }
 
     // Cook every authored monster candidate, including candidates absent from this seed's roster.

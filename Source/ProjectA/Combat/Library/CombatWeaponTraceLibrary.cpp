@@ -31,7 +31,10 @@ namespace
         if (ComponentName.IsNone()) return nullptr;
         // SCS variables bind generated component instances even when their object names acquire suffixes.
         // SCS 변수는 오브젝트 이름에 접미사가 붙어도 생성된 컴포넌트 인스턴스를 연결합니다.
-        if (const FObjectPropertyBase* Property = FindFProperty<FObjectPropertyBase>(Source->GetClass(), ComponentName)) return Cast<UStaticMeshComponent>(Property->GetObjectPropertyValue_InContainer(Source));
+        if (const FObjectPropertyBase* Property = FindFProperty<FObjectPropertyBase>(Source->GetClass(), ComponentName))
+        {
+            return Cast<UStaticMeshComponent>(Property->GetObjectPropertyValue_InContainer(Source));
+        }
         TArray<UStaticMeshComponent*> Components;
         Source->GetComponents(Components);
         const UStaticMeshComponent* Result = nullptr;
@@ -55,14 +58,35 @@ bool CombatWeaponTrace::SampleBoneTransform(const USkeletalMesh* Mesh, const UAn
     OutComponentTransform = FTransform::Identity;
     // Validate animation hierarchies with Unreal's runtime mesh compatibility check, including registered body variants.
     // 등록된 몸체 변형을 포함하여 Unreal의 런타임 메시 호환 검사로 애니메이션 본 계층을 검증합니다.
-    if (!IsValid(Mesh) || !IsValid(Mesh->GetSkeleton()) || !IsValid(Montage) || !IsValid(Montage->GetSkeleton()) || !Montage->GetSkeleton()->IsCompatibleMesh(Mesh) || !FMath::IsFinite(MontageSeconds) || !FMath::IsFinite(Montage->GetPlayLength()) || MontageSeconds < 0.0 || MontageSeconds > Montage->GetPlayLength() || Montage->SlotAnimTracks.Num() != 1 || Slot.IsNone() || BoneOrSocket.IsNone()) return false;
+    if (!IsValid(Mesh)
+        || !IsValid(Mesh->GetSkeleton())
+        || !IsValid(Montage)
+        || !IsValid(Montage->GetSkeleton())
+        || !Montage->GetSkeleton()->IsCompatibleMesh(Mesh)
+        || !FMath::IsFinite(MontageSeconds)
+        || !FMath::IsFinite(Montage->GetPlayLength())
+        || MontageSeconds < 0.0
+        || MontageSeconds > Montage->GetPlayLength()
+        || Montage->SlotAnimTracks.Num() != 1
+        || Slot.IsNone()
+        || BoneOrSocket.IsNone()) return false;
     const FSlotAnimationTrack& Track = Montage->SlotAnimTracks[0];
     if (Track.SlotName != Slot) return false;
     const FAnimSegment* Segment = Track.AnimTrack.GetSegmentAtTime(static_cast<float>(MontageSeconds));
     if (!Segment || !FMath::IsFinite(Segment->GetValidPlayRate()) || FMath::IsNearlyZero(Segment->AnimPlayRate) || Segment->LoopingCount != 1) return false;
     float SequenceSeconds = 0.f;
     const UAnimSequence* Sequence = Cast<UAnimSequence>(Segment->GetAnimationData(static_cast<float>(MontageSeconds), SequenceSeconds));
-    if (!IsValid(Sequence) || !IsValid(Sequence->GetSkeleton()) || !Sequence->GetSkeleton()->IsCompatibleMesh(Mesh) || Sequence->AdditiveAnimType != AAT_None || !FMath::IsFinite(Sequence->GetPlayLength()) || Sequence->GetPlayLength() <= 0.f || !FMath::IsFinite(Sequence->RateScale) || FMath::IsNearlyZero(Sequence->RateScale) || !FMath::IsFinite(SequenceSeconds) || SequenceSeconds < 0.f || SequenceSeconds > Sequence->GetPlayLength()) return false;
+    if (!IsValid(Sequence)
+        || !IsValid(Sequence->GetSkeleton())
+        || !Sequence->GetSkeleton()->IsCompatibleMesh(Mesh)
+        || Sequence->AdditiveAnimType != AAT_None
+        || !FMath::IsFinite(Sequence->GetPlayLength())
+        || Sequence->GetPlayLength() <= 0.f
+        || !FMath::IsFinite(Sequence->RateScale)
+        || FMath::IsNearlyZero(Sequence->RateScale)
+        || !FMath::IsFinite(SequenceSeconds)
+        || SequenceSeconds < 0.f
+        || SequenceSeconds > Sequence->GetPlayLength()) return false;
 
     FTransform AttachmentOffset = FTransform::Identity;
     if (const USkeletalMeshSocket* Socket = Mesh->FindSocket(BoneOrSocket))
@@ -120,7 +144,13 @@ bool CombatWeaponTrace::SampleBlade(const AUnitBase* Source, const FCombatRoundS
     const USkeletalMeshComponent* Mesh = Source->GetMesh();
     const USkeletalMesh* MeshAsset = IsValid(Mesh) ? Mesh->GetSkeletalMeshAsset() : nullptr;
     const UStaticMeshComponent* Weapon = FindWeapon(Source, Skill.WeaponComponentName);
-    if (!IsValid(MeshAsset) || !IsValid(Weapon) || Weapon->GetOwner() != Source || Weapon->GetAttachParent() != Mesh || Weapon->IsUsingAbsoluteLocation() || Weapon->IsUsingAbsoluteRotation() || Weapon->IsUsingAbsoluteScale()) return false;
+    if (!IsValid(MeshAsset)
+        || !IsValid(Weapon)
+        || Weapon->GetOwner() != Source
+        || Weapon->GetAttachParent() != Mesh
+        || Weapon->IsUsingAbsoluteLocation()
+        || Weapon->IsUsingAbsoluteRotation()
+        || Weapon->IsUsingAbsoluteScale()) return false;
     const UStaticMeshSocket* BaseSocket = Weapon->GetSocketByName(Skill.WeaponBaseSocket);
     const UStaticMeshSocket* TipSocket = Weapon->GetSocketByName(Skill.WeaponTipSocket);
     if (!IsValid(BaseSocket) || !IsValid(TipSocket)) return false;
@@ -135,7 +165,14 @@ bool CombatWeaponTrace::SampleBlade(const AUnitBase* Source, const FCombatRoundS
 
 AUnitBase* CombatWeaponTrace::FindFirstHit(UWorld* World, AUnitBase* Source, const TArray<FCombatRoundUnitView>& Units, const FBladePose& Previous, const FBladePose& Current, float Radius)
 {
-    if (!IsValid(World) || !IsValid(Source) || Source->GetWorld() != World || !Source->IsUnitAlive() || !IsFiniteBlade(Previous) || !IsFiniteBlade(Current) || !FMath::IsFinite(Radius) || Radius <= 0.f) return nullptr;
+    if (!IsValid(World)
+        || !IsValid(Source)
+        || Source->GetWorld() != World
+        || !Source->IsUnitAlive()
+        || !IsFiniteBlade(Previous)
+        || !IsFiniteBlade(Current)
+        || !FMath::IsFinite(Radius)
+        || Radius <= 0.f) return nullptr;
     const double Length = FMath::Max(FVector::Distance(Previous.Base, Previous.Tip), FVector::Distance(Current.Base, Current.Tip));
     const double Intervals = FMath::CeilToDouble(Length / Radius);
     if (!FMath::IsFinite(Intervals) || Intervals < 1.0 || Intervals > 1024.0) return nullptr;

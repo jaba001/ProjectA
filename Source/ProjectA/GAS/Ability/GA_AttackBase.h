@@ -3,10 +3,8 @@
 #include "CoreMinimal.h"
 #include "Abilities/GameplayAbility.h"
 #include "GameplayTagContainer.h"
-#include "Types/UnitActionTypes.h"
 #include "GA_AttackBase.generated.h"
 
-class AActor;
 class UAnimMontage;
 class UGameplayEffect;
 struct FCombatRoundSkill;
@@ -26,7 +24,6 @@ public:
     float GetAuthoredDamageAmount() const { return DamageAmount; }
     UAnimMontage* GetAuthoredAttackMontage() const { return AttackMontage; }
     void ExportRoundEffectContract(FCombatRoundSkill& Skill) const;
-    EUnitActionResult GetActionResult() const { return EUnitActionResult::Failed; }
     virtual bool CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayTagContainer* SourceTags = nullptr, const FGameplayTagContainer* TargetTags = nullptr, FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 
 protected:
@@ -40,16 +37,4 @@ protected:
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack")
     float DamageAmount = 10.0f;
-
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack")
-    FGameplayTag AttackReleaseEventTag;
-
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack")
-    TSubclassOf<AActor> SpawnedAttackActorClass;
-
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack")
-    FName SpawnSocketName = NAME_None;
-
-    UPROPERTY(EditDefaultsOnly, Category = "Attack", meta = (ClampMin = "0.1"))
-    float SpawnedActorTimeout = 10.0f;
 };

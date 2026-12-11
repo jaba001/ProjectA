@@ -5,29 +5,14 @@
 #include "Misc/Paths.h"
 #include "Serialization/Csv/CsvParser.h"
 #include "Types/GameplayTagCandidateSelection.h"
+#include "Types/ProjectACsv.h"
+#include "Types/ProjectATextValidation.h"
 #include "UObject/TextProperty.h"
 
 namespace
 {
     constexpr int32 EncounterOfferCount = 3;
     constexpr int32 MaximumPoolSize = 32;
-
-    bool IsValidText(const FString& Value, int32 MaximumLength, bool bAllowEmpty = false)
-    {
-        if (Value.Len() > MaximumLength || (!bAllowEmpty && Value.TrimStartAndEnd().IsEmpty())) return false;
-        for (const TCHAR Character : Value) if (Character < TEXT(' ') || Character == 0x7f) return false;
-        return true;
-    }
-
-    bool IsValidId(const FString& Value)
-    {
-        if (Value.IsEmpty() || Value.Len() > 64 || FName(Value).IsNone()) return false;
-        for (const TCHAR Character : Value)
-        {
-            if ((Character < TEXT('A') || Character > TEXT('Z')) && (Character < TEXT('a') || Character > TEXT('z')) && (Character < TEXT('0') || Character > TEXT('9')) && Character != TEXT('_')) return false;
-        }
-        return true;
-    }
 
     bool ParseWeight(const TCHAR* Text, float& OutWeight)
     {
@@ -50,43 +35,9 @@ namespace
         return FMath::IsFinite(OutWeight);
     }
 
-    bool ParseEncounterTags(const TCHAR* Text, FGameplayTagContainer& OutTags)
-    {
-        const FString Value(Text);
-        if (Value.IsEmpty()) return true;
-        if (Value.Len() > 1024) return false;
-        TArray<FString> Names;
-        Value.ParseIntoArray(Names, TEXT("|"), false);
-        for (const FString& Name : Names)
-        {
-            const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(FName(Name), false);
-            if (!Tag.IsValid() || Tag.ToString() != Name || OutTags.HasTagExact(Tag)) return false;
-            OutTags.AddTag(Tag);
-        }
-        return true;
-    }
-
     bool IsSupportedGroup(FGameplayTag Tag)
     {
         return Tag == FRunEncounterOffer::GetBasicItemShopTag() || Tag == FRunEncounterOffer::GetArmorItemShopTag() || Tag == FRunEncounterOffer::GetGeneralItemShopTag() || Tag == FRunEncounterOffer::GetRarityItemShopTag() || Tag == FRunEncounterOffer::GetTagItemShopTag() || Tag == FRunEncounterOffer::GetRecoveryTag() || Tag == FRunEncounterOffer::GetConsumableShopTag() || Tag == FRunEncounterOffer::GetRevivalTag();
-    }
-
-    FGameplayTagQuery BuildItemQuery(const FGameplayTagContainer& Required, const FGameplayTagContainer& Excluded)
-    {
-        FGameplayTagQueryExpression Root;
-        Root.AllExprMatch();
-        FGameplayTagQueryExpression All;
-        All.AllTagsMatch();
-        for (const FGameplayTag Tag : Required) All.AddTag(Tag);
-        Root.AddExpr(All);
-        if (!Excluded.IsEmpty())
-        {
-            FGameplayTagQueryExpression None;
-            None.NoTagsMatch();
-            for (const FGameplayTag Tag : Excluded) None.AddTag(Tag);
-            Root.AddExpr(None);
-        }
-        return FGameplayTagQuery::BuildQuery(Root);
     }
 
     bool MatchesEncounterQuery(const FRunEncounterOffer& Offer, const FGameplayTagQuery& Query)
@@ -100,7 +51,7 @@ namespace
 bool RunEncounterPool::Load(FRunTargetState& State, FText& OutError)
 {
     FString CsvText;
-    if (!FFileHelper::LoadFileToString(CsvText, *FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/ENCOUNTER_POOL.csv"))))
+    if (!ProjectACsv::LoadDataCatalog(TEXT("ENCOUNTER_POOL.csv"), CsvText))
     {
         OutError = NSLOCTEXT("RunEncounterPool", "MissingCsv", "인카운터 풀 CSV를 읽을 수 없습니다.");
         return false;
@@ -119,15 +70,14 @@ bool RunEncounterPool::LoadFromString(FString CsvText, int32 Seed, FRunTargetSta
     const FCsvParser Parser(MoveTemp(CsvText));
     const FCsvParser::FRows& Rows = Parser.GetRows();
     const TCHAR* Headers[] = {TEXT("인카운터 ID"), TEXT("게임 내 이름"), TEXT("상점 종류"), TEXT("속성"), TEXT("분류 태그"), TEXT("판매 대상"), TEXT("활성 여부"), TEXT("그룹 태그"), TEXT("그룹 가중치"), TEXT("변형 가중치"), TEXT("상품 필수 태그"), TEXT("상품 제외 태그"), TEXT("진열 정책"), TEXT("구현 상태"), TEXT("확인 사항")};
-    if (Rows.Num() < EncounterOfferCount + 1 || Rows.Num() > 1025 || Rows[0].Num() != UE_ARRAY_COUNT(Headers)) return false;
-    for (int32 Index = 0; Index < UE_ARRAY_COUNT(Headers); ++Index) if (FCString::Strcmp(Rows[0][Index], Headers[Index]) != 0) return false;
+    if (Rows.Num() < EncounterOfferCount + 1 || Rows.Num() > 1025 || !ProjectACsv::HasExactHeader(Rows, Headers)) return false;
 
     TArray<FRunEncounterOffer> Offers;
     TSet<FName> Ids;
     for (int32 RowIndex = 1; RowIndex < Rows.Num(); ++RowIndex)
     {
         const TArray<const TCHAR*>& Row = Rows[RowIndex];
-        if (Row.Num() != UE_ARRAY_COUNT(Headers) || !IsValidId(Row[0]) || Ids.Contains(FName(Row[0])) || !IsValidText(Row[1], 128) || !IsValidText(Row[2], 128) || !IsValidText(Row[3], 128, true) || !IsValidText(Row[5], 1024) || !IsValidText(Row[13], 256) || !IsValidText(Row[14], 2048)) return false;
+        if (Row.Num() != UE_ARRAY_COUNT(Headers) || !ProjectATextValidation::IsAsciiIdentifier(Row[0]) || Ids.Contains(FName(Row[0])) || !ProjectATextValidation::IsPrintableText(Row[1], 128) || !ProjectATextValidation::IsPrintableText(Row[2], 128) || !ProjectATextValidation::IsPrintableText(Row[3], 128, true) || !ProjectATextValidation::IsPrintableText(Row[5], 1024) || !ProjectATextValidation::IsPrintableText(Row[13], 256) || !ProjectATextValidation::IsPrintableText(Row[14], 2048)) return false;
         Ids.Add(FName(Row[0]));
         const FString Enabled(Row[6]);
         if (Enabled != TEXT("0") && Enabled != TEXT("1")) return false;
@@ -147,14 +97,14 @@ bool RunEncounterPool::LoadFromString(FString CsvText, int32 Seed, FRunTargetSta
         if ((bEnabled || Row[9][0] != TEXT('\0')) && !ParseWeight(Row[9], Offer.VariantWeight)) return false;
         FGameplayTagContainer Required;
         FGameplayTagContainer Excluded;
-        if (!ParseEncounterTags(Row[10], Required) || !ParseEncounterTags(Row[11], Excluded) || Required.HasAnyExact(Excluded)) return false;
+        if (!GameplayTagCandidateSelection::ParseTagList(Row[10], Required) || !GameplayTagCandidateSelection::ParseTagList(Row[11], Excluded) || Required.HasAnyExact(Excluded)) return false;
         const FString StockPolicy(Row[12]);
         if (StockPolicy != TEXT("기본5") && StockPolicy != TEXT("최대5") && StockPolicy != TEXT("해당없음") && StockPolicy != TEXT("보존")) return false;
         if (!bEnabled) continue;
         if (Offer.IsItemShop())
         {
             if (Required.IsEmpty() || (StockPolicy != TEXT("기본5") && StockPolicy != TEXT("최대5"))) return false;
-            Offer.ItemQuery = BuildItemQuery(Required, Excluded);
+            Offer.ItemQuery = GameplayTagCandidateSelection::MakeRequiredExcludedQuery(Required, Excluded);
             Offer.ItemStockPolicyVersion = StockPolicy == TEXT("최대5") ? 1 : 0;
         }
         else if (!Required.IsEmpty() || !Excluded.IsEmpty() || StockPolicy != TEXT("해당없음")) return false;
@@ -188,7 +138,7 @@ bool RunEncounterPool::Validate(const FRunTargetState& State, FText& OutError)
             if (!Offer.ItemQuery.IsEmpty() || Offer.ItemStockPolicyVersion != 0 || Offer.SelectionGroupTag.IsValid() || Offer.GroupWeight != 0.0f || Offer.VariantWeight != 0.0f) return false;
             continue;
         }
-        if (!IsValidId(Offer.EncounterId.ToString()) || !IsValidText(Offer.DisplayName.ToString(), 128) || !IsSupportedGroup(Offer.SelectionGroupTag) || Offer.GetResolvedTag() != Offer.SelectionGroupTag || !FMath::IsFinite(Offer.GroupWeight) || Offer.GroupWeight < 0.0f || !FMath::IsFinite(Offer.VariantWeight) || Offer.VariantWeight < 0.0f) return false;
+        if (!ProjectATextValidation::IsAsciiIdentifier(Offer.EncounterId.ToString()) || !ProjectATextValidation::IsPrintableText(Offer.DisplayName.ToString(), 128) || !IsSupportedGroup(Offer.SelectionGroupTag) || Offer.GetResolvedTag() != Offer.SelectionGroupTag || !FMath::IsFinite(Offer.GroupWeight) || Offer.GroupWeight < 0.0f || !FMath::IsFinite(Offer.VariantWeight) || Offer.VariantWeight < 0.0f) return false;
         const float* ExistingWeight = GroupWeights.Find(Offer.SelectionGroupTag);
         if (ExistingWeight && *ExistingWeight != Offer.GroupWeight) return false;
         GroupWeights.Add(Offer.SelectionGroupTag, Offer.GroupWeight);

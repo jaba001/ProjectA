@@ -10,6 +10,17 @@
 #include "Net/UnrealNetwork.h"
 #include "Game/Development/DevelopmentCoopLobby.h"
 
+namespace
+{
+    // Appends an extra line to the flow message unless it is empty or already present.
+    // 추가 문구가 비어 있지 않고 아직 포함되지 않았을 때만 흐름 메시지에 덧붙입니다.
+    void AppendFlowMessage(FText& Flow, const FText& Extra)
+    {
+        if (Flow.IsEmpty()) Flow = Extra;
+        else if (!Flow.ToString().Contains(Extra.ToString())) Flow = FText::Format(FText::FromString(TEXT("{0}\n{1}")), Flow, Extra);
+    }
+}
+
 void AGameplayGameState::SetDevelopmentLobby(ADevelopmentCoopLobby* Lobby)
 {
     if (!HasAuthority()) return;
@@ -26,59 +37,73 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
     {
         View.Phase = Run->GetPhase();
         View.LastResult = Run->GetLastResult();
-        View.ConfirmedCombatRevision = Run->GetCombatCheckpoint().Revision;
         View.PartyMembers = Run->GetPartyMembers();
         View.Nodes = Run->GetNodes();
         View.CompletedNodes = Run->GetCompletedNodes();
         View.EncounterProgress = Run->GetEncounterProgress();
         View.DungeonState = Run->GetDungeonState();
         View.SkillShopState = Run->GetSkillShopState();
-        // Replicate displayed stock while keeping selection catalogs and queries on the authority.
+        View.ItemShopState = Run->GetItemShopState();
+        // Replicate only displayed stock; candidate catalogs and selection queries stay on the authority.
         // 진열 상품만 복제하고 후보 카탈로그와 선택 조건은 권위 측에 유지합니다.
         View.SkillShopState.Catalog.Reset();
         View.SkillShopState.Query = FGameplayTagQuery();
-        View.ItemShopState = Run->GetItemShopState();
+        View.ItemShopState.Catalog.Reset();
         const FRunWeaponSkillRulesState* FrozenWeaponRules = Run->GetWeaponSkillRules().SchemaVersion == 1 ? &Run->GetWeaponSkillRules() : nullptr;
         View.bCanRerollItemShop = View.Phase == ERunPhase::Shop && View.EncounterProgress.IsItemShop() && RunItemShopCatalog::CanReroll(Run->GetItemShopState(), FrozenWeaponRules);
         View.ItemRarities = Run->GetWeaponSkillRules().Rarities;
         View.RecoveryState = Run->GetRecoveryState();
         View.bTargetRun = Run->IsTargetRun();
         View.TargetCompletedSteps = Run->GetCompletedNodes().Num() + Run->GetTargetRunState().CompletedEncounterChoices.Num();
-        // Replicate only the visible stock; the frozen candidate catalog remains on the server.
-        // 표시 중인 재고만 복제하고 고정된 후보 카탈로그는 서버에 보관합니다.
-        View.ItemShopState.Catalog.Reset();
         View.GoldRewardState = Run->GetGoldRewardState();
         const FRunLevelDesignState& LevelDesign = Run->GetTargetRunState().LevelDesign;
         const int32 CompletedCount = View.CompletedNodes.Num();
-        if (View.Phase == ERunPhase::Result && View.LastResult == ECombatResult::Victory && CompletedCount % 2 == 1 && LevelDesign.SchemaVersion == 1 && LevelDesign.Rules.IsValidIndex(CompletedCount / 2)) View.VictoryRestHP = LevelDesign.Rules[CompletedCount / 2].RestHP;
+        if (View.Phase == ERunPhase::Result
+            && View.LastResult == ECombatResult::Victory
+            && CompletedCount % 2 == 1
+            && LevelDesign.SchemaVersion == 1
+            && LevelDesign.Rules.IsValidIndex(CompletedCount / 2))
+        {
+            View.VictoryRestHP = LevelDesign.Rules[CompletedCount / 2].RestHP;
+        }
         View.GoldRewardRecipientIds = Run->GetGoldRewardRecipientIds();
         View.bCanContinueAfterRewards = Run->CanContinueAfterRewards();
-        const bool bOrdinarySinglePlayer = !Run->IsManagedRun() && Run->GetRunIdentity().Origin == ERunIdentityOrigin::LocalDevelopment && Run->GetRunIdentity().OriginalParticipants.Num() == 1;
+        const bool bOrdinarySinglePlayer = !Run->IsManagedRun()
+            && Run->GetRunIdentity().Origin == ERunIdentityOrigin::LocalDevelopment
+            && Run->GetRunIdentity().OriginalParticipants.Num() == 1;
         const FRunEncounterOffer* Selected = View.EncounterProgress.FindSelectedOffer();
         const bool bRevival = View.bTargetRun && Selected && Selected->GetResolvedTag().MatchesTag(FRunEncounterOffer::GetRevivalTag());
-        for (const FRunPartyMember& Member : View.PartyMembers)
+        TArray<TOptional<FProfessionDefinition>> MemberProfessions;
+        MemberProfessions.Reserve(View.PartyMembers.Num());
+        for (int32 MemberIndex = 0; MemberIndex < View.PartyMembers.Num(); ++MemberIndex)
         {
+            const FRunPartyMember& Member = View.PartyMembers[MemberIndex];
             FText EquipmentError;
             if (Run->CanChangeEquipment(Member.OwnerAccountId, Member.CharacterId, EquipmentError)) View.EquipmentEditableCharacterIds.Add(Member.CharacterId);
-            FProfessionDefinition ResourceProfession;
-            if (Member.bCreated && Member.CharacterId.IsValid() && Run->ResolveMemberProfession(Member, ResourceProfession, EquipmentError))
+            // Resolve each created member's profession once and reuse it for every view list below.
+            // 생성된 멤버의 직업은 한 번만 해석하고 아래의 모든 표시 목록에서 재사용합니다.
+            TOptional<FProfessionDefinition>& Profession = MemberProfessions.AddDefaulted_GetRef();
+            FProfessionDefinition Resolved;
+            FText ProfessionError;
+            if (Member.bCreated && Run->ResolveMemberProfession(Member, Resolved, ProfessionError)) Profession = Resolved;
+            if (Profession.IsSet() && Member.CharacterId.IsValid())
             {
                 FRunShopBuyerView& Resource = View.ResourceViews.AddDefaulted_GetRef();
                 Resource.CharacterId = Member.CharacterId;
-                Resource.MaxHP = ResourceProfession.MaxHP;
-                Resource.MaxMP = static_cast<float>(ResourceProfession.MaxMP);
+                Resource.MaxHP = Profession->MaxHP;
+                Resource.MaxMP = static_cast<float>(Profession->MaxMP);
             }
             if (!Member.bCreated || (bRevival ? Member.CurrentHP != 0.f : Member.CurrentHP <= 0.f) || !Member.CharacterId.IsValid() || Member.OwnerAccountId.IsEmpty()) continue;
             if (!(bOrdinarySinglePlayer ? Member.bPlayerControlled : !Run->IsManagedRun() || Run->GetParticipation().HumanParticipants.Contains(Member.OwnerAccountId))) continue;
             View.ShopBuyerCharacterIds.Add(Member.CharacterId);
-            FProfessionDefinition Profession;
-            FText ProfessionError;
-            if (Run->ResolveMemberProfession(Member, Profession, ProfessionError) && FMath::IsFinite(Profession.MaxHP) && Profession.MaxHP > 0.f)
+            // A resolved profession already guarantees a finite positive MaxHP.
+            // 해석에 성공한 직업은 이미 유한한 양수 MaxHP를 보장합니다.
+            if (Profession.IsSet())
             {
                 FRunShopBuyerView& BuyerView = View.ShopBuyerViews.AddDefaulted_GetRef();
                 BuyerView.CharacterId = Member.CharacterId;
-                BuyerView.MaxHP = Profession.MaxHP;
-                BuyerView.MaxMP = static_cast<float>(Profession.MaxMP);
+                BuyerView.MaxHP = Profession->MaxHP;
+                BuyerView.MaxMP = static_cast<float>(Profession->MaxMP);
             }
         }
         for (const FRunNodeDefinition& Node : View.Nodes)
@@ -93,16 +118,14 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
         {
             View.bSnapshotPreview = true;
             if (Target.Groups.IsValidIndex(CompletedCount / 2)) View.SnapshotOpponentMembers = Target.Groups[CompletedCount / 2].Opponent.Members;
-            for (const FRunPartyMember& Member : View.PartyMembers)
+            for (int32 MemberIndex = 0; MemberIndex < View.PartyMembers.Num(); ++MemberIndex)
             {
-                if (!Member.bCreated) continue;
-                FProfessionDefinition Profession;
-                FText ProfessionError;
-                if (!Run->ResolveMemberProfession(Member, Profession, ProfessionError)) continue;
+                const TOptional<FProfessionDefinition>& Profession = MemberProfessions[MemberIndex];
+                if (!Profession.IsSet()) continue;
                 FRunPartyCombatStatsView& Stats = View.SnapshotPartyStats.AddDefaulted_GetRef();
-                Stats.CharacterId = Member.CharacterId;
-                Stats.MaxHP = Profession.MaxHP;
-                Stats.Speed = Profession.Speed;
+                Stats.CharacterId = View.PartyMembers[MemberIndex].CharacterId;
+                Stats.MaxHP = Profession->MaxHP;
+                Stats.Speed = Profession->Speed;
             }
         }
         if ((View.Phase == ERunPhase::Preparing || View.Phase == ERunPhase::Combat) && CompletedCount % 2 == 0 && Target.PveDifficulty.SelectedTags.IsValidIndex(CompletedCount / 2))
@@ -110,7 +133,12 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
             const FGameplayTag SelectedDifficulty = Target.PveDifficulty.SelectedTags[CompletedCount / 2];
             View.CombatEntranceDirection = Target.PveDifficulty.Rules.IndexOfByPredicate([SelectedDifficulty](const FRunPveDifficultyRule& Rule) { return Rule.DifficultyTag == SelectedDifficulty; });
         }
-        if (View.Phase == ERunPhase::Map && View.bTargetRun && Target.PveDifficulty.SchemaVersion == 1 && CompletedCount % 2 == 0 && View.Nodes.IsValidIndex(CompletedCount) && View.AvailableNodes.Contains(View.Nodes[CompletedCount].NodeId))
+        if (View.Phase == ERunPhase::Map
+            && View.bTargetRun
+            && Target.PveDifficulty.SchemaVersion == 1
+            && CompletedCount % 2 == 0
+            && View.Nodes.IsValidIndex(CompletedCount)
+            && View.AvailableNodes.Contains(View.Nodes[CompletedCount].NodeId))
         {
             FText DifficultyError;
             if (!RunPveDifficulty::BuildOffers(Target, CompletedCount, View.PveDifficultyOffers, DifficultyError))
@@ -118,16 +146,14 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
                 // Invalid previews cannot expose a legacy start button that omits the required choice.
                 // 잘못된 미리보기에서는 필수 선택을 누락하는 기존 시작 버튼을 노출하지 않습니다.
                 View.AvailableNodes.Reset();
-                if (View.FlowMessage.IsEmpty()) View.FlowMessage = DifficultyError;
-                else if (!View.FlowMessage.ToString().Contains(DifficultyError.ToString())) View.FlowMessage = FText::Format(FText::FromString(TEXT("{0}\n{1}")), View.FlowMessage, DifficultyError);
+                AppendFlowMessage(View.FlowMessage, DifficultyError);
             }
         }
         if (!Run->GetSaveError().IsEmpty())
         {
             // Preserve the preparation reason in both local UI and the replicated presentation.
             // 로컬 UI와 복제된 표시 데이터 모두에서 준비 실패 원인을 보존합니다.
-            if (View.FlowMessage.IsEmpty()) View.FlowMessage = Run->GetSaveError();
-            else if (!View.FlowMessage.ToString().Contains(Run->GetSaveError().ToString())) View.FlowMessage = FText::Format(FText::FromString(TEXT("{0}\n{1}")), View.FlowMessage, Run->GetSaveError());
+            AppendFlowMessage(View.FlowMessage, Run->GetSaveError());
         }
     }
     return View;

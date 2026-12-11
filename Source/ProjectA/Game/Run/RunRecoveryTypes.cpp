@@ -6,6 +6,7 @@
 #include "Misc/Paths.h"
 #include "NativeGameplayTags.h"
 #include "Serialization/Csv/CsvParser.h"
+#include "Types/ProjectACsv.h"
 #include "Unit/UnitDataRules.h"
 
 namespace
@@ -29,25 +30,23 @@ namespace
     {
         const bool bKnownKind = Potion.ItemTag == HealthPotionTag || Potion.ItemTag == ManaPotionTag;
         const bool bValidAmount = Potion.bRestoreFull ? Potion.Amount == 0.0f : FMath::IsFinite(Potion.Amount) && Potion.Amount > 0.0f && Potion.Amount <= UnitDataRules::MaxStatValue;
-        return !Potion.PotionId.IsNone() && !Potion.DisplayName.IsEmpty() && bKnownKind && Potion.RarityTag.IsValid() && bValidAmount && Potion.Price > 0 && Potion.Price <= RunRecoveryRules::MaximumQuantity;
+        return !Potion.PotionId.IsNone() && !Potion.DisplayName.IsEmpty() && bKnownKind && Potion.RarityTag.IsValid() && bValidAmount && Potion.Price > 0 && Potion.Price <= RunRecoveryRules::MaximumPotionPrice;
     }
 }
 
 float RunRecoveryRules::GetMaxMP(float Intelligence) { return FMath::Max(0.0f, Intelligence) * MPPerIntelligence; }
 int32 RunRecoveryRules::GetMaxMPValue(float Intelligence) { return FMath::Clamp(FMath::RoundToInt(GetMaxMP(Intelligence)), 0, UnitDataRules::MaxMPValue); }
-FGameplayTag RunRecoveryRules::GetHealthPotionTag() { return HealthPotionTag; }
 FGameplayTag RunRecoveryRules::GetManaPotionTag() { return ManaPotionTag; }
 
 bool RunRecoveryRules::LoadPotionCatalog(TArray<FRunPotionDefinition>& OutPotions, FText& OutError)
 {
     OutError = NSLOCTEXT("RunRecoveryTypesText", "InvalidPotionCsv", "물약 CSV의 열·ID·태그·회복량 또는 가격이 올바르지 않습니다.");
     FString CsvText;
-    if (!FFileHelper::LoadFileToString(CsvText, *FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/POTIONS.csv")))) return false;
+    if (!ProjectACsv::LoadDataCatalog(TEXT("POTIONS.csv"), CsvText)) return false;
     const FCsvParser Parser(MoveTemp(CsvText));
     const FCsvParser::FRows& Rows = Parser.GetRows();
     const TCHAR* Headers[] = {TEXT("물약 ID"), TEXT("게임 내 이름"), TEXT("분류 태그"), TEXT("등급 태그"), TEXT("회복량"), TEXT("가격(G)"), TEXT("비고")};
-    if (Rows.Num() < 2 || Rows.Num() > MaximumPotionTypes + 1 || Rows[0].Num() != UE_ARRAY_COUNT(Headers)) return false;
-    for (int32 Index = 0; Index < UE_ARRAY_COUNT(Headers); ++Index) if (FCString::Strcmp(Rows[0][Index], Headers[Index]) != 0) return false;
+    if (Rows.Num() < 2 || Rows.Num() > MaximumPotionTypes + 1 || !ProjectACsv::HasExactHeader(Rows, Headers)) return false;
     TArray<FRunPotionDefinition> Potions;
     for (int32 RowIndex = 1; RowIndex < Rows.Num(); ++RowIndex)
     {

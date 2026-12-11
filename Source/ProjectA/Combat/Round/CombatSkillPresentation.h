@@ -48,4 +48,10 @@ namespace CombatSkillPresentation
     void StopAudio(FAudioState& Audio);
     bool HasActiveAudio(const FAudioState& Audio);
     void Impact(UWorld* World, const FCombatSkillVfx& Visual, const FTransform& Transform);
+    // True when the visual references any Niagara, Cascade or sound asset to present.
+    // 표현할 Niagara, Cascade 또는 사운드 에셋을 하나라도 참조하면 참을 반환합니다.
+    bool HasAny(const FCombatSkillVfx& Visual);
+    // Bound natural completion of one-shot and imported looping visuals, extended by the sound cap when audio exists.
+    // 단발 및 임포트한 반복 효과의 자연 완료 시간을 제한하며 사운드가 있으면 사운드 제한 시간까지 연장합니다.
+    float NaturalLifetime(const FCombatSkillVfx& Visual);
 }

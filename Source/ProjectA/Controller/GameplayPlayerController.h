@@ -17,8 +17,8 @@ class URunStateSubsystem;
 class AGameplayGameState;
 struct FGameplayViewState;
 
-// Reuses grid input while owning only gameplay UI and input routing.
-// 그리드 입력을 재사용하고 Gameplay UI와 입력 전환만 소유합니다.
+// Owns the Gameplay UI, encounter/dungeon/town presentation and server-validated Run requests (shop, sale, equipment, potion, reward).
+// Gameplay UI, 조우/던전/마을 연출과 서버 검증 Run 요청(상점, 판매, 장비, 포션, 보상)을 소유합니다.
 UCLASS()
 class PROJECTA_API AGameplayPlayerController : public APartyPlayerController
 {
@@ -89,6 +89,9 @@ private:
 #endif
 
     void RefreshGameplayFlow();
+    // Clears or unlocks pending shop, equipment, sale and reward requests from the current phase and confirmed revisions.
+    // 현재 단계와 확정 리비전에 따라 대기 중인 상점·장비·판매·보상 요청을 해제하거나 잠금을 풉니다.
+    void ReconcilePendingRequests();
     void RefreshEncounterPresentation(const FGameplayViewState& View);
     void ResetEncounterPresentation();
     void FinishEncounterPresentation(uint32 Generation);
@@ -106,7 +109,12 @@ private:
     void ExecuteEquipmentChange(const FRunEquipmentCommand& Command);
     void ExecuteGoldRewardSelection(FGuid CharacterId, FName ExpectedNodeId, int32 ChoiceIndex);
     void ExecutePotionUse(FGuid CharacterId, FName PotionId, int32 ExpectedRevision);
+    bool IsDevelopmentLobbyBlockingRunCommands() const;
     int32 GetViewedRecoveryRevision() const;
+    // Returns the authoritative run view on the server and the replicated view on clients.
+    // 서버에서는 권위 런 뷰를, 클라이언트에서는 복제된 뷰를 반환합니다.
+    FGameplayViewState GetCurrentViewState() const;
+    ERunPhase GetViewedPhase() const;
 
     UFUNCTION(Server, Reliable)
     void ServerUsePotion(FGuid CharacterId, FName PotionId, int32 ExpectedRevision);

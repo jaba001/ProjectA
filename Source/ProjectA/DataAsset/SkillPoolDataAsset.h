@@ -35,15 +35,4 @@ public:
     // 이 풀의 후보 엔트리 목록
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "SkillPool")
     TArray<FSkillPoolEntry> Entries;
-
-public:
-    // Returns all valid skill assets from entries
-    // 엔트리에서 유효한 스킬 에셋만 반환
-    UFUNCTION(BlueprintCallable, Category = "SkillPool")
-    TArray<USkillDefinitionDataAsset*> GetValidSkills() const;
-
-    // Returns one weighted-random valid skill
-    // 가중치 기반으로 유효 스킬 하나를 랜덤 반환
-    UFUNCTION(BlueprintCallable, Category = "SkillPool")
-    USkillDefinitionDataAsset* GetRandomSkill() const;
 };

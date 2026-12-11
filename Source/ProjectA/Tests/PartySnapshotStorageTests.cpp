@@ -165,6 +165,13 @@ bool FPartySnapshotValidationTest::RunTest(const FString& Parameters)
         Invalid.Members[0].Stats.Speed = Value;
         Reject(*FString::Printf(TEXT("Invalid speed %g is rejected"), Value));
     }
+    for (float Value : {-1.0f, 1000001.0f, std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()})
+    {
+        Invalid.Members[0].Stats.Strength = Value;
+        Reject(*FString::Printf(TEXT("Invalid strength %g is rejected"), Value));
+        Invalid.Members[0].Stats.Intelligence = Value;
+        Reject(*FString::Printf(TEXT("Invalid intelligence %g is rejected"), Value));
+    }
     Invalid.Members[0].Stats.CurrentMP = 31;
     Reject(TEXT("Zero MP is rejected"));
     Invalid.Members[0].Stats.MaxMP = UnitDataRules::MaxMPValue + 1;
@@ -209,6 +216,8 @@ bool FPartySnapshotValidationTest::RunTest(const FString& Parameters)
     Boundary.Members[1].Stats.MaxSubActionPoints = 0;
     Boundary.Members[1].Stats.MoveRange = 0;
     Boundary.Members[1].Stats.Speed = 0.0f;
+    Boundary.Members[0].Stats.Strength = 1000000.0f;
+    Boundary.Members[0].Stats.Intelligence = 1000000.0f;
     TestTrue(TEXT("Inclusive stat bounds and zero HP are accepted"), UPartySnapshotLibrary::ValidateSnapshot(Boundary, Error));
     TestTrue(TEXT("Valid input clears an earlier validation error"), Error.IsEmpty());
 

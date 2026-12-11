@@ -12,6 +12,7 @@
 #include "Game/Run/RunStateSubsystem.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunItemShopCatalog.h"
+#include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Controller/GameplayPlayerController.h"
 #include "Game/GameState/GameplayGameState.h"
@@ -44,7 +45,7 @@ bool FTodoPackagedCatalogTest::RunTest(const FString& Parameters)
 {
     // Read the production path through Unreal's platform file so the same check exercises the staged UFS catalog in a cooked game.
     // Unreal 플랫폼 파일로 실제 경로를 읽어 같은 검사에서 쿠킹된 게임의 UFS 카탈로그도 확인합니다.
-    const FString CatalogPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/WEAPON_ASSETS.csv"));
+    const FString CatalogPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/ITEM_DESIGN_DRAFT.csv"));
     TArray<FRunItemDefinition> Catalog;
     FText Error;
     if (!TestTrue(TEXT("The runtime platform file exposes the authored catalog at its project-relative path."), IFileManager::Get().FileExists(*CatalogPath))) return false;
@@ -53,11 +54,11 @@ bool FTodoPackagedCatalogTest::RunTest(const FString& Parameters)
         AddError(Error.ToString());
         return false;
     }
-    if (!TestEqual(TEXT("The staged authored catalog retains all 14 supported equipment definitions."), Catalog.Num(), 14)) return false;
+    if (!TestEqual(TEXT("The staged item design catalog retains all 103 designed equipment definitions."), Catalog.Num(), 103)) return false;
     TSet<FSoftObjectPath> Assets;
     for (const FRunItemDefinition& Item : Catalog)
     {
-        if (!TestTrue(TEXT("Every catalog item retains its unique original asset path, display name, whole price and gameplay tags."), !Item.Asset.IsNull() && !Assets.Contains(Item.Asset) && !Item.DisplayName.IsEmpty() && Item.Price == 1 && Item.Tags.HasTag(RunItemShopCatalog::GetWeaponTag()))) return false;
+        if (!TestTrue(TEXT("Every catalog item retains its unique asset path, display name, positive price and equipment tag."), !Item.Asset.IsNull() && !Assets.Contains(Item.Asset) && !Item.DisplayName.IsEmpty() && Item.Price > 0 && Item.Tags.HasTag(RunItemCatalog::GetEquipmentTag()))) return false;
         if (!TestNotNull(FString::Printf(TEXT("Every staged catalog item resolves an equipment profile: %s"), *Item.Asset.ToString()), URunEquipmentCatalog::Get().ResolveProfile(Item))) return false;
         if (!TestTrue(FString::Printf(TEXT("The original item package exists in the runtime filesystem: %s"), *Item.Asset.GetLongPackageName()), FPackageName::DoesPackageExist(Item.Asset.GetLongPackageName()))) return false;
         Assets.Add(Item.Asset);

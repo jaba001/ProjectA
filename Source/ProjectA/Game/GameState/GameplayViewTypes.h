@@ -61,9 +61,6 @@ struct PROJECTA_API FGameplayViewState
     FText FlowMessage;
 
     UPROPERTY()
-    int64 ConfirmedCombatRevision = 0;
-
-    UPROPERTY()
     TArray<FRunPartyMember> PartyMembers;
 
     UPROPERTY()
@@ -123,6 +120,10 @@ struct PROJECTA_API FGameplayViewState
     UPROPERTY()
     bool bTargetRun = false;
 
+    // Town Runs count twenty combats plus twenty towns; other target Runs count twenty combats plus sixty encounter choices.
+    // 마을 Run은 전투 20회와 마을 20곳을, 그 외 목표 Run은 전투 20회와 인카운터 선택 60회를 합산합니다.
+    int32 GetTargetTotalSteps() const { return EncounterProgress.IsTownVisit() ? 40 : 80; }
+
     UPROPERTY()
     FRunGoldRewardState GoldRewardState;
 
@@ -152,4 +153,11 @@ struct PROJECTA_API FGameplayViewState
     TArray<FGuid> EquipmentEditableCharacterIds;
 
     static FGameplayViewState FromRun(const URunStateSubsystem* Run, const FText& Message);
+
+    // Find a created party member by id; returns null for an invalid id or an uncreated slot.
+    // id로 생성된 파티원을 찾으며 잘못된 id나 생성되지 않은 슬롯이면 null을 반환합니다.
+    const FRunPartyMember* FindCreatedMember(FGuid CharacterId) const
+    {
+        return CharacterId.IsValid() ? PartyMembers.FindByPredicate([CharacterId](const FRunPartyMember& Candidate) { return Candidate.CharacterId == CharacterId && Candidate.bCreated; }) : nullptr;
+    }
 };

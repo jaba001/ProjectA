@@ -247,7 +247,11 @@ void AGameplayPlayerController::OnRep_RunParticipantAccount()
 FGuid AGameplayPlayerController::GetShopBuyerCharacterId(const FGameplayViewState& View) const
 {
     if (!IsLocalController() || View.Phase != ERunPhase::Shop || RunParticipantAccount.IsEmpty()) return FGuid();
-    const FRunPartyMember* Member = View.PartyMembers.FindByPredicate([this, &View](const FRunPartyMember& Candidate) { return Candidate.OwnerAccountId == RunParticipantAccount && View.ShopBuyerCharacterIds.Contains(Candidate.CharacterId); });
+    const FRunPartyMember* Member = View.PartyMembers.FindByPredicate([this, &View](const FRunPartyMember& Candidate)
+    {
+        return Candidate.OwnerAccountId == RunParticipantAccount
+            && View.ShopBuyerCharacterIds.Contains(Candidate.CharacterId);
+    });
     return Member ? Member->CharacterId : FGuid();
 }
 
@@ -256,7 +260,12 @@ FGuid AGameplayPlayerController::GetInventoryCharacterId(const FGameplayViewStat
     if (!IsLocalController() || RunParticipantAccount.IsEmpty()) return FGuid();
     // Inventory remains readable after death; shop eligibility is intentionally separate.
     // 사망 후에도 인벤토리는 조회할 수 있으며 상점 구매 가능 여부와 분리합니다.
-    const FRunPartyMember* Member = View.PartyMembers.FindByPredicate([this](const FRunPartyMember& Candidate) { return Candidate.bCreated && Candidate.OwnerAccountId == RunParticipantAccount && Candidate.bPlayerControlled; });
+    const FRunPartyMember* Member = View.PartyMembers.FindByPredicate([this](const FRunPartyMember& Candidate)
+    {
+        return Candidate.bCreated
+            && Candidate.OwnerAccountId == RunParticipantAccount
+            && Candidate.bPlayerControlled;
+    });
     if (!Member) Member = View.PartyMembers.FindByPredicate([this](const FRunPartyMember& Candidate) { return Candidate.bCreated && Candidate.OwnerAccountId == RunParticipantAccount; });
     return Member ? Member->CharacterId : FGuid();
 }
@@ -288,7 +297,11 @@ void AGameplayPlayerController::RequestPurchaseShopOffer(FGuid CharacterId, FNam
     ItemSaleMessage = FText::GetEmpty();
     bShopPurchasePending = true;
     bPendingItemShop = HasAuthority() && RunState ? RunState->GetEncounterProgress().IsItemShop() : GameplayState && GameplayState->GetViewState().EncounterProgress.IsItemShop();
-    const FRunEncounterOffer* Selected = HasAuthority() && RunState ? RunState->GetEncounterProgress().FindSelectedOffer() : GameplayState ? GameplayState->GetViewState().EncounterProgress.FindSelectedOffer() : nullptr;
+    const FRunEncounterOffer* Selected = HasAuthority() && RunState
+        ? RunState->GetEncounterProgress().FindSelectedOffer()
+        : GameplayState
+            ? GameplayState->GetViewState().EncounterProgress.FindSelectedOffer()
+            : nullptr;
     bPendingService = Selected && Selected->IsService();
     PendingShopRevision = INDEX_NONE;
     RefreshGameplayFlow();
@@ -301,12 +314,19 @@ void AGameplayPlayerController::ServerPurchaseShopOffer_Implementation(FGuid Cha
     ExecuteShopPurchase(CharacterId, OfferId, ExpectedShopRevision);
 }
 
+// A started development lobby with every member connected is required before the server applies run commands.
+// 개발용 로비가 시작되고 모든 참가자가 연결된 상태여야 서버가 런 명령을 적용합니다.
+bool AGameplayPlayerController::IsDevelopmentLobbyBlockingRunCommands() const
+{
+    const AGameplayGameState* State = GetWorld() ? GetWorld()->GetGameState<AGameplayGameState>() : nullptr;
+    const ADevelopmentCoopLobby* Lobby = State ? State->GetDevelopmentLobby() : nullptr;
+    return Lobby && !Lobby->IsRunPlayable();
+}
+
 void AGameplayPlayerController::ExecuteShopPurchase(FGuid CharacterId, FName OfferId, int32 ExpectedShopRevision)
 {
     if (!HasAuthority()) return;
-    const AGameplayGameState* State = GetWorld() ? GetWorld()->GetGameState<AGameplayGameState>() : nullptr;
-    const ADevelopmentCoopLobby* Lobby = State ? State->GetDevelopmentLobby() : nullptr;
-    if (Lobby && (!Lobby->HasStarted() || Lobby->GetMembers().ContainsByPredicate([](const FDevelopmentCoopMember& Member) { return !Member.bConnected; })))
+    if (IsDevelopmentLobbyBlockingRunCommands())
     {
         ClientReceiveShopPurchaseResult(false, NSLOCTEXT("RunSkillShop", "DisconnectedBuyer", "협동 참가자의 연결 상태를 확인해 주세요."), INDEX_NONE);
         return;
@@ -330,13 +350,45 @@ void AGameplayPlayerController::ExecuteShopPurchase(FGuid CharacterId, FName Off
         if (bService)
         {
             const bool bPotion = CurrentRun && RunRecoveryRules::FindPotion(CurrentRun->GetRecoveryState(), OfferId) != nullptr;
-            Error = bPotion ? NSLOCTEXT("RunPotion", "Purchased", "물약을 구매해 가방에 보관했습니다. 전투 밖에서 인벤토리의 물약 탭으로 사용하세요.") : ServiceTag.MatchesTag(FRunEncounterOffer::GetConsumableShopTag()) ? NSLOCTEXT("RunRecovery", "ConsumablePurchased", "회복 소모품 1개를 구매하고 진행을 저장했습니다.") : ServiceTag.MatchesTag(FRunEncounterOffer::GetRevivalTag()) ? NSLOCTEXT("RunRecovery", "RevivalPurchased", "캐릭터를 부활시키고 진행을 저장했습니다.") : NSLOCTEXT("RunRecovery", "Purchased", "회복 서비스를 구매하고 진행을 저장했습니다.");
+            if (bPotion)
+            {
+                Error = NSLOCTEXT("RunPotion", "Purchased", "물약을 구매해 가방에 보관했습니다. 전투 밖에서 인벤토리의 물약 탭으로 사용하세요.");
+            }
+            else if (ServiceTag.MatchesTag(FRunEncounterOffer::GetConsumableShopTag()))
+            {
+                Error = NSLOCTEXT("RunRecovery", "ConsumablePurchased", "회복 소모품 1개를 구매하고 진행을 저장했습니다.");
+            }
+            else if (ServiceTag.MatchesTag(FRunEncounterOffer::GetRevivalTag()))
+            {
+                Error = NSLOCTEXT("RunRecovery", "RevivalPurchased", "캐릭터를 부활시키고 진행을 저장했습니다.");
+            }
+            else
+            {
+                Error = NSLOCTEXT("RunRecovery", "Purchased", "회복 서비스를 구매하고 진행을 저장했습니다.");
+            }
         }
-        else if (bItemShop) Error = OfferId == FRunItemShopState::GetRerollOfferId() ? NSLOCTEXT("RunItemShop", "Rerolled", "아이템 상점의 상품을 다시 추첨했습니다.") : NSLOCTEXT("RunItemShop", "PurchasedInlineInventory", "아이템을 가방에 보관했습니다. 왼쪽 장비 슬롯으로 드래그하여 장착하세요.");
-        else if (OfferId == FRunSkillShopState::GetRerollOfferId()) Error = FText::Format(NSLOCTEXT("RunSkillShop", "RerolledCount", "스킬 상품 {0}개를 다시 추첨했습니다. 다음 리롤 비용이 1G 증가했습니다."), FText::AsNumber(CurrentRun->GetSkillShopState().Offers.Num()));
-        else Error = OfferId == FRunSkillShopState::GetRecoveryOfferId() ? NSLOCTEXT("RunSkillShop", "Recovered", "HP를 회복했습니다.") : NSLOCTEXT("RunSkillShop", "Purchased", "스킬을 구매했습니다. 다음 전투부터 사용할 수 있습니다.");
+        else if (bItemShop)
+        {
+            Error = OfferId == FRunItemShopState::GetRerollOfferId()
+                ? NSLOCTEXT("RunItemShop", "Rerolled", "아이템 상점의 상품을 다시 추첨했습니다.")
+                : NSLOCTEXT("RunItemShop", "PurchasedInlineInventory", "아이템을 가방에 보관했습니다. 왼쪽 장비 슬롯으로 드래그하여 장착하세요.");
+        }
+        else if (OfferId == FRunSkillShopState::GetRerollOfferId())
+        {
+            Error = FText::Format(
+                NSLOCTEXT("RunSkillShop", "RerolledCount", "스킬 상품 {0}개를 다시 추첨했습니다. 다음 리롤 비용이 1G 증가했습니다."),
+                FText::AsNumber(CurrentRun->GetSkillShopState().Offers.Num()));
+        }
+        else
+        {
+            Error = OfferId == FRunSkillShopState::GetRecoveryOfferId()
+                ? NSLOCTEXT("RunSkillShop", "Recovered", "HP를 회복했습니다.")
+                : NSLOCTEXT("RunSkillShop", "Purchased", "스킬을 구매했습니다. 다음 전투부터 사용할 수 있습니다.");
+        }
     }
-    const int32 ConfirmedShopRevision = bSucceeded && CurrentRun ? (bService ? CurrentRun->GetRecoveryState().Revision : bItemShop ? CurrentRun->GetItemShopState().Revision : CurrentRun->GetSkillShopState().Revision) : INDEX_NONE;
+    const int32 ConfirmedShopRevision = bSucceeded && CurrentRun
+        ? (bService ? CurrentRun->GetRecoveryState().Revision : bItemShop ? CurrentRun->GetItemShopState().Revision : CurrentRun->GetSkillShopState().Revision)
+        : INDEX_NONE;
     ClientReceiveShopPurchaseResult(bSucceeded, Error, ConfirmedShopRevision);
 }
 
@@ -351,8 +403,21 @@ void AGameplayPlayerController::ClientReceiveShopPurchaseResult_Implementation(b
 
 bool AGameplayPlayerController::CanChangeEquipment(const FGameplayViewState& View, FGuid CharacterId) const
 {
-    if (!IsLocalController() || View.Phase != ERunPhase::Shop || RunParticipantAccount.IsEmpty() || IsShopPurchasePending() || bEncounterPresentationTransition || !View.EquipmentEditableCharacterIds.Contains(CharacterId)) return false;
-    return View.PartyMembers.ContainsByPredicate([this, CharacterId](const FRunPartyMember& Member) { return Member.bCreated && Member.CharacterId == CharacterId && Member.OwnerAccountId == RunParticipantAccount; });
+    if (!IsLocalController()
+        || View.Phase != ERunPhase::Shop
+        || RunParticipantAccount.IsEmpty()
+        || IsShopPurchasePending()
+        || bEncounterPresentationTransition
+        || !View.EquipmentEditableCharacterIds.Contains(CharacterId))
+    {
+        return false;
+    }
+    return View.PartyMembers.ContainsByPredicate([this, CharacterId](const FRunPartyMember& Member)
+    {
+        return Member.bCreated
+            && Member.CharacterId == CharacterId
+            && Member.OwnerAccountId == RunParticipantAccount;
+    });
 }
 
 void AGameplayPlayerController::RequestChangeEquipment(const FRunEquipmentCommand& Command)
@@ -376,9 +441,7 @@ void AGameplayPlayerController::ServerChangeEquipment_Implementation(const FRunE
 void AGameplayPlayerController::ExecuteEquipmentChange(const FRunEquipmentCommand& Command)
 {
     if (!HasAuthority()) return;
-    const AGameplayGameState* State = GetWorld() ? GetWorld()->GetGameState<AGameplayGameState>() : nullptr;
-    const ADevelopmentCoopLobby* Lobby = State ? State->GetDevelopmentLobby() : nullptr;
-    if (Lobby && (!Lobby->HasStarted() || Lobby->GetMembers().ContainsByPredicate([](const FDevelopmentCoopMember& Member) { return !Member.bConnected; })))
+    if (IsDevelopmentLobbyBlockingRunCommands())
     {
         ClientReceiveEquipmentResult(Command.CharacterId, false, NSLOCTEXT("RunEquipment", "Disconnected", "협동 참가자의 연결 상태를 확인해 주세요."), INDEX_NONE);
         return;
@@ -412,6 +475,18 @@ int32 AGameplayPlayerController::GetViewedRecoveryRevision() const
     return GameplayState ? GameplayState->GetViewState().RecoveryState.Revision : INDEX_NONE;
 }
 
+FGameplayViewState AGameplayPlayerController::GetCurrentViewState() const
+{
+    if (HasAuthority() && RunState) return FGameplayViewState::FromRun(RunState, FText::GetEmpty());
+    return GameplayState ? GameplayState->GetViewState() : FGameplayViewState();
+}
+
+ERunPhase AGameplayPlayerController::GetViewedPhase() const
+{
+    if (HasAuthority() && RunState) return RunState->GetPhase();
+    return GameplayState ? GameplayState->GetViewState().Phase : ERunPhase::None;
+}
+
 bool AGameplayPlayerController::IsPotionUsePending() const
 {
     // A confirmed use stays pending until the replicated recovery revision reaches it.
@@ -422,13 +497,28 @@ bool AGameplayPlayerController::IsPotionUsePending() const
 bool AGameplayPlayerController::CanUsePotions(const FGameplayViewState& View, FGuid CharacterId) const
 {
     const bool bPhase = View.Phase == ERunPhase::Map || View.Phase == ERunPhase::EncounterChoice || View.Phase == ERunPhase::Shop;
-    if (!IsLocalController() || !bPhase || !View.bTargetRun || View.RecoveryState.SchemaVersion != RunRecoveryRules::PotionSchemaVersion || RunParticipantAccount.IsEmpty() || IsShopPurchasePending() || bEncounterPresentationTransition) return false;
-    return View.PartyMembers.ContainsByPredicate([this, CharacterId](const FRunPartyMember& Member) { return Member.bCreated && Member.CharacterId == CharacterId && Member.OwnerAccountId == RunParticipantAccount && Member.CurrentHP > 0.f; });
+    if (!IsLocalController()
+        || !bPhase
+        || !View.bTargetRun
+        || View.RecoveryState.SchemaVersion != RunRecoveryRules::PotionSchemaVersion
+        || RunParticipantAccount.IsEmpty()
+        || IsShopPurchasePending()
+        || bEncounterPresentationTransition)
+    {
+        return false;
+    }
+    return View.PartyMembers.ContainsByPredicate([this, CharacterId](const FRunPartyMember& Member)
+    {
+        return Member.bCreated
+            && Member.CharacterId == CharacterId
+            && Member.OwnerAccountId == RunParticipantAccount
+            && Member.CurrentHP > 0.f;
+    });
 }
 
 void AGameplayPlayerController::RequestUsePotion(FGuid CharacterId, FName PotionId)
 {
-    const FGameplayViewState View = HasAuthority() && RunState ? FGameplayViewState::FromRun(RunState, FText::GetEmpty()) : GameplayState ? GameplayState->GetViewState() : FGameplayViewState();
+    const FGameplayViewState View = GetCurrentViewState();
     if (!CanUsePotions(View, CharacterId) || PotionId.IsNone()) return;
     PotionMessage = FText::GetEmpty();
     bPotionPending = true;
@@ -447,9 +537,7 @@ void AGameplayPlayerController::ServerUsePotion_Implementation(FGuid CharacterId
 void AGameplayPlayerController::ExecutePotionUse(FGuid CharacterId, FName PotionId, int32 ExpectedRevision)
 {
     if (!HasAuthority()) return;
-    const AGameplayGameState* State = GetWorld() ? GetWorld()->GetGameState<AGameplayGameState>() : nullptr;
-    const ADevelopmentCoopLobby* Lobby = State ? State->GetDevelopmentLobby() : nullptr;
-    if (Lobby && (!Lobby->HasStarted() || Lobby->GetMembers().ContainsByPredicate([](const FDevelopmentCoopMember& Member) { return !Member.bConnected; })))
+    if (IsDevelopmentLobbyBlockingRunCommands())
     {
         ClientReceivePotionResult(false, NSLOCTEXT("RunPotion", "Disconnected", "협동 참가자의 연결 상태를 확인해 주세요."), INDEX_NONE);
         return;
@@ -484,7 +572,7 @@ bool AGameplayPlayerController::CanSellInventoryItems(const FGameplayViewState& 
 
 void AGameplayPlayerController::RequestSellInventoryItem(const FRunItemSaleCommand& Command)
 {
-    const FGameplayViewState View = HasAuthority() && RunState ? FGameplayViewState::FromRun(RunState, FText::GetEmpty()) : GameplayState ? GameplayState->GetViewState() : FGameplayViewState();
+    const FGameplayViewState View = GetCurrentViewState();
     if (!CanSellInventoryItems(View, Command.CharacterId) || Command.ItemIndex < 0) return;
     ItemSaleMessage = FText::GetEmpty();
     PendingItemSaleRequestId = FGuid::NewGuid();
@@ -509,9 +597,7 @@ void AGameplayPlayerController::ServerSellInventoryItem_Implementation(FGuid Req
 void AGameplayPlayerController::ExecuteItemSale(FGuid RequestId, const FRunItemSaleCommand& Command)
 {
     if (!HasAuthority()) return;
-    const AGameplayGameState* State = GetWorld() ? GetWorld()->GetGameState<AGameplayGameState>() : nullptr;
-    const ADevelopmentCoopLobby* Lobby = State ? State->GetDevelopmentLobby() : nullptr;
-    if (Lobby && (!Lobby->HasStarted() || Lobby->GetMembers().ContainsByPredicate([](const FDevelopmentCoopMember& Member) { return !Member.bConnected; })))
+    if (IsDevelopmentLobbyBlockingRunCommands())
     {
         ClientReceiveItemSaleResult(RequestId, false, NSLOCTEXT("RunItemSale", "Disconnected", "협동 참가자의 연결 상태를 확인해 주세요."), INDEX_NONE, INDEX_NONE);
         return;
@@ -519,7 +605,9 @@ void AGameplayPlayerController::ExecuteItemSale(FGuid RequestId, const FRunItemS
     FText Error = NSLOCTEXT("RunItemSale", "UnboundOwner", "현재 연결에 배정된 본인 캐릭터의 아이템만 판매할 수 있습니다.");
     const AGameplayGameModeBase* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<AGameplayGameModeBase>() : nullptr;
     const URunStateSubsystem* CurrentRun = GetGameInstance() ? GetGameInstance()->GetSubsystem<URunStateSubsystem>() : nullptr;
-    const FRunPartyMember* BeforeMember = CurrentRun ? CurrentRun->GetPartyMembers().FindByPredicate([&Command](const FRunPartyMember& Entry) { return Entry.CharacterId == Command.CharacterId; }) : nullptr;
+    const FRunPartyMember* BeforeMember = CurrentRun
+        ? CurrentRun->GetPartyMembers().FindByPredicate([&Command](const FRunPartyMember& Entry) { return Entry.CharacterId == Command.CharacterId; })
+        : nullptr;
     const int32 PreviousGold = BeforeMember ? BeforeMember->Gold : 0;
     FRunAccountId AccountId;
     bool bSucceeded = false;
@@ -529,7 +617,12 @@ void AGameplayPlayerController::ExecuteItemSale(FGuid RequestId, const FRunItemS
     }
     const FRunPartyMember* Member = CurrentRun ? CurrentRun->GetPartyMembers().FindByPredicate([&Command](const FRunPartyMember& Entry) { return Entry.CharacterId == Command.CharacterId; }) : nullptr;
     if (bSucceeded && Member) Error = FText::Format(NSLOCTEXT("RunItemSale", "Sold", "아이템을 판매하여 {0}G를 받았습니다."), FText::AsNumber(Member->Gold - PreviousGold));
-    ClientReceiveItemSaleResult(RequestId, bSucceeded, Error, bSucceeded && Member ? Member->Equipment.Revision : INDEX_NONE, bSucceeded && CurrentRun ? CurrentRun->GetItemShopState().Revision : INDEX_NONE);
+    ClientReceiveItemSaleResult(
+        RequestId,
+        bSucceeded,
+        Error,
+        bSucceeded && Member ? Member->Equipment.Revision : INDEX_NONE,
+        bSucceeded && CurrentRun ? CurrentRun->GetItemShopState().Revision : INDEX_NONE);
 }
 
 void AGameplayPlayerController::ClientReceiveItemSaleResult_Implementation(FGuid RequestId, bool bSucceeded, const FText& Message, int32 ConfirmedEquipmentRevision, int32 ConfirmedShopRevision)
@@ -563,9 +656,7 @@ void AGameplayPlayerController::ServerSelectGoldReward_Implementation(FGuid Char
 void AGameplayPlayerController::ExecuteGoldRewardSelection(FGuid CharacterId, FName ExpectedNodeId, int32 ChoiceIndex)
 {
     if (!HasAuthority()) return;
-    const AGameplayGameState* State = GetWorld() ? GetWorld()->GetGameState<AGameplayGameState>() : nullptr;
-    const ADevelopmentCoopLobby* Lobby = State ? State->GetDevelopmentLobby() : nullptr;
-    if (Lobby && (!Lobby->HasStarted() || Lobby->GetMembers().ContainsByPredicate([](const FDevelopmentCoopMember& Member) { return !Member.bConnected; })))
+    if (IsDevelopmentLobbyBlockingRunCommands())
     {
         ClientReceiveGoldRewardResult(CharacterId, ExpectedNodeId, false, NSLOCTEXT("RunGoldReward", "DisconnectedRecipient", "협동 참가자의 연결 상태를 확인해 주세요."));
         return;
@@ -617,7 +708,7 @@ bool AGameplayPlayerController::CanRetryGameplayRecovery() const
 
 bool AGameplayPlayerController::CanActivateRoundCamera() const
 {
-    const ERunPhase Phase = HasAuthority() && RunState ? RunState->GetPhase() : GameplayState ? GameplayState->GetViewState().Phase : ERunPhase::None;
+    const ERunPhase Phase = GetViewedPhase();
     return !bPresentationEnding && !bEncounterPresentationTransition && Phase == ERunPhase::Combat;
 }
 
@@ -705,7 +796,10 @@ void AGameplayPlayerController::RefreshEncounterPresentation(const FGameplayView
     const FRunEncounterProgress& Progress = View.EncounterProgress;
     if (bCombatEntryTransition)
     {
-        if ((View.Phase == ERunPhase::Preparing || View.Phase == ERunPhase::Combat) && View.FlowMessage.IsEmpty() && DungeonRoute.IsValid() && PresentedCompletedCount == Progress.AfterCompletedNodeCount)
+        if ((View.Phase == ERunPhase::Preparing || View.Phase == ERunPhase::Combat)
+            && View.FlowMessage.IsEmpty()
+            && DungeonRoute.IsValid()
+            && PresentedCompletedCount == Progress.AfterCompletedNodeCount)
         {
             PresentationPhase = View.Phase;
             if (bCombatTravelFinished) TryRevealCombat(PresentationGeneration);
@@ -718,7 +812,18 @@ void AGameplayPlayerController::RefreshEncounterPresentation(const FGameplayView
         RefreshTownPresentation(View);
         return;
     }
-    const bool bWalkToCombat = (View.Phase == ERunPhase::Preparing || View.Phase == ERunPhase::Combat) && PresentationPhase == ERunPhase::Map && View.FlowMessage.IsEmpty() && View.CombatEntranceDirection >= 0 && View.CombatEntranceDirection < 3 && bWorldEncounterPresentation && DungeonRoute.IsValid() && PresentationViewTarget == DungeonRoute && PresentedDungeonSeed == View.DungeonState.Seed && PresentedDungeonVersion == View.DungeonState.SchemaVersion;
+    // The presented dungeon layout still matches the authoritative dungeon state.
+    // 표시 중인 던전 배치가 권위 던전 상태와 여전히 일치합니다.
+    const bool bSameDungeon = PresentedDungeonSeed == View.DungeonState.Seed && PresentedDungeonVersion == View.DungeonState.SchemaVersion;
+    const bool bWalkToCombat = (View.Phase == ERunPhase::Preparing || View.Phase == ERunPhase::Combat)
+        && PresentationPhase == ERunPhase::Map
+        && View.FlowMessage.IsEmpty()
+        && View.CombatEntranceDirection >= 0
+        && View.CombatEntranceDirection < 3
+        && bWorldEncounterPresentation
+        && DungeonRoute.IsValid()
+        && PresentationViewTarget == DungeonRoute
+        && bSameDungeon;
     if (bWalkToCombat)
     {
         ResetEncounterPresentation();
@@ -737,8 +842,20 @@ void AGameplayPlayerController::RefreshEncounterPresentation(const FGameplayView
     }
     TArray<FName> OfferIds;
     for (const FRunEncounterOffer& Offer : Progress.Offers) OfferIds.Add(Offer.EncounterId);
-    const bool bWalkFromJunction = View.Phase == ERunPhase::Shop && PresentationPhase == ERunPhase::EncounterChoice && PresentationViewTarget == DungeonRoute && DungeonRoute.IsValid() && PresentedCompletedCount == Progress.AfterCompletedNodeCount && PresentedVisitIndex == Progress.VisitIndex && PresentedOfferIds == OfferIds && PresentedDungeonSeed == View.DungeonState.Seed && PresentedDungeonVersion == View.DungeonState.SchemaVersion;
-    const bool bSameVisit = PresentationPhase == View.Phase && PresentedEncounterId == Progress.SelectedEncounterId && PresentedCompletedCount == Progress.AfterCompletedNodeCount && PresentedVisitIndex == Progress.VisitIndex && PresentedOfferIds == OfferIds && PresentedDungeonSeed == View.DungeonState.Seed && PresentedDungeonVersion == View.DungeonState.SchemaVersion;
+    const bool bWalkFromJunction = View.Phase == ERunPhase::Shop
+        && PresentationPhase == ERunPhase::EncounterChoice
+        && PresentationViewTarget == DungeonRoute
+        && DungeonRoute.IsValid()
+        && PresentedCompletedCount == Progress.AfterCompletedNodeCount
+        && PresentedVisitIndex == Progress.VisitIndex
+        && PresentedOfferIds == OfferIds
+        && bSameDungeon;
+    const bool bSameVisit = PresentationPhase == View.Phase
+        && PresentedEncounterId == Progress.SelectedEncounterId
+        && PresentedCompletedCount == Progress.AfterCompletedNodeCount
+        && PresentedVisitIndex == Progress.VisitIndex
+        && PresentedOfferIds == OfferIds
+        && bSameDungeon;
     if (bEncounterExitTransition)
     {
         if (bSameVisit && DungeonRoute.IsValid() && PresentedStage.IsValid()) return;
@@ -748,7 +865,13 @@ void AGameplayPlayerController::RefreshEncounterPresentation(const FGameplayView
     {
         // Animate departure only after authoritative state leaves this shop; never delay the durable command.
         // 권위 상태가 상점을 떠난 뒤에만 퇴장을 연출하며 저장 명령을 지연하지 않습니다.
-        const bool bLeaveRoom = PresentationPhase == ERunPhase::Shop && (View.Phase == ERunPhase::Map || View.Phase == ERunPhase::EncounterChoice) && bWorldEncounterPresentation && PresentedStage.IsValid() && DungeonRoute.IsValid() && DungeonRoute->GetPresentedStage() == PresentedStage.Get() && PresentedDungeonSeed == View.DungeonState.Seed && PresentedDungeonVersion == View.DungeonState.SchemaVersion;
+        const bool bLeaveRoom = PresentationPhase == ERunPhase::Shop
+            && (View.Phase == ERunPhase::Map || View.Phase == ERunPhase::EncounterChoice)
+            && bWorldEncounterPresentation
+            && PresentedStage.IsValid()
+            && DungeonRoute.IsValid()
+            && DungeonRoute->GetPresentedStage() == PresentedStage.Get()
+            && bSameDungeon;
         if (bLeaveRoom && DungeonRoute->StartExitTravel())
         {
             GetWorldTimerManager().ClearTimer(EncounterPresentationTimer);
@@ -799,7 +922,12 @@ void AGameplayPlayerController::RefreshEncounterPresentation(const FGameplayView
                 AEncounterPrototypeStage* Candidate = *It;
                 if (Candidate->GetOwner() && Candidate->GetOwner()->IsA<AEncounterDungeonRoute>()) continue;
                 if (!Candidate->MatchesOffer(*Offer)) continue;
-                if (!SelectedStage || Candidate->Priority > SelectedStage->Priority || (Candidate->Priority == SelectedStage->Priority && Candidate->GetPathName() < SelectedStage->GetPathName())) SelectedStage = Candidate;
+                if (!SelectedStage
+                    || Candidate->Priority > SelectedStage->Priority
+                    || (Candidate->Priority == SelectedStage->Priority && Candidate->GetPathName() < SelectedStage->GetPathName()))
+                {
+                    SelectedStage = Candidate;
+                }
             }
         }
         if (SelectedStage && Offer)
@@ -947,7 +1075,7 @@ void AGameplayPlayerController::RefreshTownPresentation(const FGameplayViewState
 
 bool AGameplayPlayerController::SelectTownBuildingAtScreen(const FVector2D& ScreenPosition)
 {
-    const FGameplayViewState View = HasAuthority() && RunState ? FGameplayViewState::FromRun(RunState, FText::GetEmpty()) : GameplayState ? GameplayState->GetViewState() : FGameplayViewState();
+    const FGameplayViewState View = GetCurrentViewState();
     if (!View.EncounterProgress.IsTownVisit() || View.Phase != ERunPhase::EncounterChoice || bEncounterPresentationTransition) return false;
     FVector Origin;
     FVector Direction;
@@ -989,9 +1117,13 @@ void AGameplayPlayerController::FinishEncounterExit(uint32 Generation)
 void AGameplayPlayerController::FinishEncounterPresentation(uint32 Generation)
 {
     if (!IsLocalController() || bPresentationEnding || Generation != PresentationGeneration) return;
-    const FGameplayViewState View = HasAuthority() && RunState ? FGameplayViewState::FromRun(RunState, FText::GetEmpty()) : GameplayState ? GameplayState->GetViewState() : FGameplayViewState();
+    const FGameplayViewState View = GetCurrentViewState();
     const FRunEncounterProgress& Progress = View.EncounterProgress;
-    if (View.Phase != PresentationPhase || Progress.SelectedEncounterId != PresentedEncounterId || Progress.AfterCompletedNodeCount != PresentedCompletedCount || Progress.VisitIndex != PresentedVisitIndex || !PresentationViewTarget.IsValid())
+    if (View.Phase != PresentationPhase
+        || Progress.SelectedEncounterId != PresentedEncounterId
+        || Progress.AfterCompletedNodeCount != PresentedCompletedCount
+        || Progress.VisitIndex != PresentedVisitIndex
+        || !PresentationViewTarget.IsValid())
     {
         ResetEncounterPresentation();
         RefreshGameplayFlow();
@@ -1015,7 +1147,7 @@ void AGameplayPlayerController::FinishCombatTravel(uint32 Generation)
 void AGameplayPlayerController::TryRevealCombat(uint32 Generation)
 {
     if (bPresentationEnding || !bCombatEntryTransition || bCombatEntryFading || !bCombatTravelFinished || Generation != PresentationGeneration) return;
-    const ERunPhase Phase = HasAuthority() && RunState ? RunState->GetPhase() : GameplayState ? GameplayState->GetViewState().Phase : ERunPhase::None;
+    const ERunPhase Phase = GetViewedPhase();
     if (Phase != ERunPhase::Preparing && Phase != ERunPhase::Combat)
     {
         ResetEncounterPresentation();
@@ -1023,7 +1155,11 @@ void AGameplayPlayerController::TryRevealCombat(uint32 Generation)
         return;
     }
     const ACombatRoundCoordinator* EntryRound = GetRoundCoordinator();
-    const bool bReady = Phase == ERunPhase::Combat && IsValid(EntryRound) && IsValid(EntryRound->GetArena()) && !EntryRound->GetView().Units.IsEmpty() && !EntryRound->GetView().Units.ContainsByPredicate([](const FCombatRoundUnitView& Unit) { return !IsValid(Unit.Unit) || !Unit.Unit->HasActorBegunPlay(); });
+    const bool bReady = Phase == ERunPhase::Combat
+        && IsValid(EntryRound)
+        && IsValid(EntryRound->GetArena())
+        && !EntryRound->GetView().Units.IsEmpty()
+        && !EntryRound->GetView().Units.ContainsByPredicate([](const FCombatRoundUnitView& Unit) { return !IsValid(Unit.Unit) || !Unit.Unit->HasActorBegunPlay(); });
     if (!bReady)
     {
         GetWorldTimerManager().SetTimer(EncounterPresentationTimer, FTimerDelegate::CreateUObject(this, &AGameplayPlayerController::TryRevealCombat, Generation), 0.05f, false);
@@ -1047,10 +1183,9 @@ void AGameplayPlayerController::RevealCombat(uint32 Generation)
     if (PlayerCameraManager) PlayerCameraManager->StartCameraFade(1.f, 0.f, 0.3f, FLinearColor::Black, false, false);
 }
 
-void AGameplayPlayerController::RefreshGameplayFlow()
+void AGameplayPlayerController::ReconcilePendingRequests()
 {
-    if (bPresentationEnding) return;
-    const ERunPhase CurrentPhase = HasAuthority() && RunState ? RunState->GetPhase() : GameplayState ? GameplayState->GetViewState().Phase : ERunPhase::None;
+    const ERunPhase CurrentPhase = GetViewedPhase();
     const FRunEncounterProgress* SaleProgress = HasAuthority() && RunState ? &RunState->GetEncounterProgress() : GameplayState ? &GameplayState->GetViewState().EncounterProgress : nullptr;
     if (CurrentPhase != ERunPhase::Shop || !SaleProgress || (!PendingItemSaleEncounterId.IsNone() && SaleProgress->SelectedEncounterId != PendingItemSaleEncounterId))
     {
@@ -1112,8 +1247,22 @@ void AGameplayPlayerController::RefreshGameplayFlow()
         const FRunEncounterOffer* Selected = Progress ? Progress->FindSelectedOffer() : nullptr;
         if (Progress && Progress->IsItemShop() == bPendingItemShop && (Selected && Selected->IsService()) == bPendingService)
         {
-            if (HasAuthority() && RunState) DisplayedShopRevision = bPendingService ? RunState->GetRecoveryState().Revision : bPendingItemShop ? RunState->GetItemShopState().Revision : RunState->GetSkillShopState().Revision;
-            else if (GameplayState) DisplayedShopRevision = bPendingService ? GameplayState->GetViewState().RecoveryState.Revision : bPendingItemShop ? GameplayState->GetViewState().ItemShopState.Revision : GameplayState->GetViewState().SkillShopState.Revision;
+            if (HasAuthority() && RunState)
+            {
+                DisplayedShopRevision = bPendingService
+                    ? RunState->GetRecoveryState().Revision
+                    : bPendingItemShop
+                        ? RunState->GetItemShopState().Revision
+                        : RunState->GetSkillShopState().Revision;
+            }
+            else if (GameplayState)
+            {
+                DisplayedShopRevision = bPendingService
+                    ? GameplayState->GetViewState().RecoveryState.Revision
+                    : bPendingItemShop
+                        ? GameplayState->GetViewState().ItemShopState.Revision
+                        : GameplayState->GetViewState().SkillShopState.Revision;
+            }
         }
         if (DisplayedShopRevision >= PendingShopRevision)
         {
@@ -1134,12 +1283,20 @@ void AGameplayPlayerController::RefreshGameplayFlow()
         // Keep choices locked until the saved claim reaches the same local or replicated view as the gold balance.
         // 저장된 수령 상태가 골드 잔액과 같은 로컬 또는 복제 뷰에 도착할 때까지 선택을 잠급니다.
         const FRunGoldRewardState* Rewards = HasAuthority() && RunState ? &RunState->GetGoldRewardState() : GameplayState ? &GameplayState->GetViewState().GoldRewardState : nullptr;
-        if (Rewards && Rewards->NodeId == PendingRewardNodeId && Rewards->Claims.ContainsByPredicate([this](const FRunGoldRewardClaim& Claim) { return Claim.CharacterId == PendingRewardCharacterId && Claim.ChoiceIndex != INDEX_NONE; }))
+        if (Rewards
+            && Rewards->NodeId == PendingRewardNodeId
+            && Rewards->Claims.ContainsByPredicate([this](const FRunGoldRewardClaim& Claim) { return Claim.CharacterId == PendingRewardCharacterId && Claim.ChoiceIndex != INDEX_NONE; }))
         {
             bRewardSelectionPending = false;
             bAwaitingRewardReplication = false;
         }
     }
+}
+
+void AGameplayPlayerController::RefreshGameplayFlow()
+{
+    if (bPresentationEnding) return;
+    ReconcilePendingRequests();
     if (IsLocalController() && GameplayRootWidget && GameplayState)
     {
         GameplayRootWidget->RefreshDevelopmentLobby(GameplayState->GetDevelopmentLobby());
@@ -1164,7 +1321,8 @@ void AGameplayPlayerController::RefreshGameplayFlow()
         return;
     }
 
-    const bool bManagedInputAllowed = !RunState->IsManagedRun() || (RunState->HasManagedLease() && !RunState->IsManagedResumePending() && RunState->GetLocalCaller() == RunState->GetRunIdentity().HostAccountId);
+    const bool bManagedInputAllowed = !RunState->IsManagedRun()
+        || (RunState->HasManagedLease() && !RunState->IsManagedResumePending() && RunState->GetLocalCaller() == RunState->GetRunIdentity().HostAccountId);
     ACombatManager* Manager = nullptr;
     FText FlowMessage;
 

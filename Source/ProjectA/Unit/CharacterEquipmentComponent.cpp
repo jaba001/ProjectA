@@ -96,7 +96,11 @@ bool UCharacterEquipmentComponent::RefreshEquipment()
         return true;
     }
     USkeletalMeshComponent* Body = Unit->GetMesh();
-    if (!IsValid(Body) || !IsValid(Body->GetSkeletalMeshAsset())) return false;
+    if (!IsValid(Body) || !IsValid(Body->GetSkeletalMeshAsset()))
+    {
+        UE_LOG(LogCharacterEquipment, Warning, TEXT("%s has no valid body skeletal mesh for equipment; retaining the previous equipment."), *GetPathName());
+        return false;
+    }
     TArray<UObject*> Assets;
     TArray<UMaterialInterface*> BodyMaterials;
     for (const FRunEquipmentVisual& Visual : Presentation.Visuals)
@@ -111,11 +115,22 @@ bool UCharacterEquipmentComponent::RefreshEquipment()
         Assets.Add(Asset);
         if (!Visual.BodyMaterials.IsEmpty())
         {
-            if (Visual.BodyMaterials.Num() > Body->GetNumMaterials() || !BodyMaterials.IsEmpty()) return false;
+            if (Visual.BodyMaterials.Num() > Body->GetNumMaterials() || !BodyMaterials.IsEmpty())
+            {
+                UE_LOG(LogCharacterEquipment, Warning,
+                    TEXT("%s cannot apply %d body materials from %s (body has %d slots, another visual already set body materials: %s); retaining the previous equipment."),
+                    *GetPathName(), Visual.BodyMaterials.Num(), *Visual.Asset.ToString(), Body->GetNumMaterials(), BodyMaterials.IsEmpty() ? TEXT("false") : TEXT("true"));
+                return false;
+            }
             for (const FSoftObjectPath& Path : Visual.BodyMaterials)
             {
                 UMaterialInterface* Material = Cast<UMaterialInterface>(Path.TryLoad());
-                if (!IsValid(Material)) return false;
+                if (!IsValid(Material))
+                {
+                    UE_LOG(LogCharacterEquipment, Warning, TEXT("%s cannot load body material %s for %s; retaining the previous equipment."),
+                        *GetPathName(), *Path.ToString(), *Visual.Asset.ToString());
+                    return false;
+                }
                 BodyMaterials.Add(Material);
             }
         }

@@ -9,7 +9,6 @@
 #include "Combat/Round/CombatStatusSettings.h"
 #include "GAS/CombatGameplayTags.h"
 #include "GAS/Effect/GE_Damage.h"
-#include "AbilitySystemComponent.h"
 #include "Animation/AnimMontage.h"
 #include "Combat/CombatManager.h"
 #include "Combat/Commands/CombatActionAuthority.h"
@@ -22,7 +21,6 @@
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Unit/CharacterEquipmentComponent.h"
 #include "Game/GameModes/CombatDebugGameMode.h"
-#include "Unit/PlayerUnit.h"
 #include "Controller/PartyPlayerController.h"
 #include "EngineUtils.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
@@ -86,9 +84,6 @@ namespace
         }
         return FMath::Clamp(Budget, 0.01, MaximumMontageRecoverySeconds);
     }
-
-
-
 }
 
 ACombatRoundCoordinator::ACombatRoundCoordinator()
@@ -114,6 +109,27 @@ void ACombatRoundCoordinator::GetLifetimeReplicatedProps(TArray<FLifetimePropert
 const FCombatRoundSkill* ACombatRoundCoordinator::FindSkill(FName SkillId) const
 {
     return Skills.FindByPredicate([SkillId](const FCombatRoundSkill& Skill) { return Skill.SkillId == SkillId; });
+}
+
+bool ACombatRoundCoordinator::ResolveSessionSkill(USkillDefinitionDataAsset* Definition, const URunStateSubsystem* Run, float DefaultCooldown, const FSoftObjectPath& UnarmedSkillPath, FCombatRoundSkill& OutSkill, FText& OutError) const
+{
+    // One frozen Run profile governs both teams sharing the same skill identity.
+    // 같은 스킬 식별자를 공유하는 양 팀에 하나의 고정 Run 수치를 적용합니다.
+    if (!(Run ? RunWeaponSkillRules::ResolveSkill(FSoftObjectPath(Definition), Run->GetWeaponSkillRules(), OutSkill, OutError) : Definition->ResolveRoundSkill(OutSkill, OutError))) return false;
+    // Battles without a Run, such as DebugCombat, read the current status table directly.
+    // DebugCombat처럼 Run이 없는 전투는 현재 상태이상 표를 직접 읽습니다.
+    if (!Run && (!RunSkillBalance::ApplyCurrentStatusEffects(Definition->GetPrimaryAssetId(), OutSkill, OutError) || !RunSkillBalance::ApplyCurrentMPCost(Definition->GetPrimaryAssetId(), OutSkill, OutError))) return false;
+    if (!RunSkillBalance::ApplyCurrentCooldown(Definition->GetPrimaryAssetId(), DefaultCooldown, OutSkill, OutError)) return false;
+    // Classify the configured unarmed asset without relying on its name or position in the loadout.
+    // 이름이나 장착 목록 순서 대신 설정된 비무장 스킬 에셋으로 대체 행동을 분류합니다.
+    if (FSoftObjectPath(Definition) == UnarmedSkillPath) OutSkill.EffectTags.AddTag(ProjectACombatTags::Skill_AI_Fallback);
+    return true;
+}
+
+bool ACombatRoundCoordinator::ResolveDebugSessionSkill(USkillDefinitionDataAsset* Definition, FCombatRoundSkill& OutSkill, FText& OutError) const
+{
+    const float DefaultCooldown = FMath::Clamp(GetDefault<UProjectAAutoBattleSettings>()->DefaultSkillCooldownSeconds, 0.1f, 60.f);
+    return ResolveSessionSkill(Definition, nullptr, DefaultCooldown, GetDefault<UPartyDefinitionDataAsset>()->UnarmedStartingSkill.ToSoftObjectPath(), OutSkill, OutError);
 }
 
 const FCombatRoundSkill* ACombatRoundCoordinator::FindCommandSkill(const FCombatRoundCommand& Command) const
@@ -178,18 +194,8 @@ bool ACombatRoundCoordinator::InitializeFromCombat(ACombatManager* InManager, FT
     URunStateSubsystem* Run = !ACombatDebugGameMode::IsDebugWorld(GetWorld()) && GetGameInstance() ? GetGameInstance()->GetSubsystem<URunStateSubsystem>() : nullptr;
     const UPartyDefinitionDataAsset* AIPartyDefinition = Run && Run->PartyDefinition ? Run->PartyDefinition.Get() : GetDefault<UPartyDefinitionDataAsset>();
     const FSoftObjectPath UnarmedSkillPath = AIPartyDefinition->UnarmedStartingSkill.ToSoftObjectPath();
-    const bool bRestoring = Run && Run->GetPhase() == ERunPhase::Combat && Run->HasCombatCheckpoint();    for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
-    {
-        APartyPlayerController* Controller = Cast<APartyPlayerController>(It->Get());
-        if (!Controller) continue;
-        Controller->SetCombatContext(InManager, false);
-        bool bOwnsCharacter = false;
-        for (AUnitBase* Unit : InManager->GetRegisteredUnits())
-        {
-            if (CombatManager->GetActionAuthority()->CanControllerControl(Controller, Unit)) bOwnsCharacter = true;
-        }
-        if (bOwnsCharacter) Participants.Add(Controller);
-    }
+    const bool bRestoring = Run && Run->GetPhase() == ERunPhase::Combat && Run->HasCombatCheckpoint();
+    CollectParticipants(InManager);
     for (AUnitBase* Unit : InManager->GetRegisteredUnits())
     {
         if (!IsValid(Unit) || !Unit->GetAttributeSet() || (!Unit->IsUnitAlive() && !bRestoring) || (Unit->IsUnitAlive() && !Unit->GetCurrentTile()))
@@ -202,7 +208,6 @@ bool ACombatRoundCoordinator::InitializeFromCombat(ACombatManager* InManager, FT
             OutError = NSLOCTEXT("CombatRoundCoordinatorText", "M_FEFE8265", "유닛의 시작 칸과 전투 Grid·진영·점유가 일치하지 않습니다.");
             return false;
         }
-        Unit->OnTurnEnd();
         CombatStatusRules::SyncOwnedTags(Unit, {});
         Unit->GetCharacterMovement()->StopMovementImmediately();
         Unit->GetCharacterMovement()->DisableMovement();
@@ -222,23 +227,7 @@ bool ACombatRoundCoordinator::InitializeFromCombat(ACombatManager* InManager, FT
             const FRunEquipmentVisual* Item = Unit->CharacterEquipment->GetEquipment().FindByPredicate([OffHand](const FRunEquipmentVisual& Visual) { return Visual.SlotTag == OffHand; });
             if (Item) Entry.Ammo = FMath::Clamp(Item->AmmoCapacity, 0, CombatRoundRules::MaximumAmmo);
         }
-        for (USkillDefinitionDataAsset* Definition : Unit->GetEquippedSkillDataAssets())
-        {
-            if (!IsValid(Definition)) continue;
-            FCombatRoundSkill Skill;
-            // One frozen Run profile governs both teams sharing the same skill identity.
-            // 같은 스킬 식별자를 공유하는 양 팀에 하나의 고정 Run 수치를 적용합니다.
-            if (!(Run ? RunWeaponSkillRules::ResolveSkill(FSoftObjectPath(Definition), Run->GetWeaponSkillRules(), Skill, OutError) : Definition->ResolveRoundSkill(Skill, OutError))) return false;
-            // Battles without a Run, such as DebugCombat, read the current status table directly.
-            // DebugCombat처럼 Run이 없는 전투는 현재 상태이상 표를 직접 읽습니다.
-            if (!Run && (!RunSkillBalance::ApplyCurrentStatusEffects(Definition->GetPrimaryAssetId(), Skill, OutError) || !RunSkillBalance::ApplyCurrentMPCost(Definition->GetPrimaryAssetId(), Skill, OutError))) return false;
-            if (!RunSkillBalance::ApplyCurrentCooldown(Definition->GetPrimaryAssetId(), DefaultCooldown, Skill, OutError)) return false;
-            // Classify the configured unarmed asset without relying on its name or position in the loadout.
-            // 이름이나 장착 목록 순서 대신 설정된 비무장 스킬 에셋으로 대체 행동을 분류합니다.
-            if (FSoftObjectPath(Definition) == UnarmedSkillPath) Skill.EffectTags.AddTag(ProjectACombatTags::Skill_AI_Fallback);
-            if (!FindSkill(Skill.SkillId)) Skills.Add(Skill);
-            Entry.SkillIds.AddUnique(Skill.SkillId);
-        }
+        if (!AppendUnitSkills(Unit, Run, UnarmedSkillPath, DefaultCooldown, Entry, OutError)) return false;
         Unit->UnitIndex = Entry.UnitId;
         for (int32 Index = 0; Index < Participants.Num(); ++Index)
         {
@@ -253,18 +242,10 @@ bool ACombatRoundCoordinator::InitializeFromCombat(ACombatManager* InManager, FT
             OutError = NSLOCTEXT("CombatRoundCoordinatorText", "M_9AC72AFB", "인간 캐릭터의 원래 소유 연결을 확인하지 못했습니다.");
             return false;
         }
-        if (!RunRecoveryRules::ValidateStacks(Unit->Consumables, OutError) || (Entry.bEnemy && !Unit->Consumables.IsEmpty())) return false;
-        for (const FRunConsumableStack& Stack : Unit->Consumables)
-        {
-            FCombatRoundSkill Skill;
-            if (!RunRecoveryRules::ResolveStack(Stack, Skill, OutError) || Entry.SkillIds.Contains(Skill.SkillId)) return false;
-            Skill.CooldownSeconds = DefaultCooldown;
-            if (!FindSkill(Skill.SkillId)) Skills.Add(Skill);
-            Entry.SkillIds.AddUnique(Skill.SkillId);
-        }
+        if (!AppendConsumableSkills(Unit, DefaultCooldown, Entry, OutError)) return false;
         View.Units.Add(Entry);
     }
-    if (View.Units.Num() < 2 || View.Units.Num() > 8)
+    if (View.Units.Num() < 2 || View.Units.Num() > CombatRoundRules::MaxCombatUnits)
     {
         OutError = NSLOCTEXT("CombatRoundCoordinatorText", "M_0A9B534B", "전투 유닛은 양 진영 합계 2~8명이어야 합니다.");
         return false;
@@ -295,6 +276,49 @@ bool ACombatRoundCoordinator::InitializeFromCombat(ACombatManager* InManager, FT
     return true;
 }
 
+void ACombatRoundCoordinator::CollectParticipants(ACombatManager* InManager)
+{
+    for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+    {
+        APartyPlayerController* Controller = Cast<APartyPlayerController>(It->Get());
+        if (!Controller) continue;
+        Controller->SetCombatContext(InManager, false);
+        bool bOwnsCharacter = false;
+        for (AUnitBase* Unit : InManager->GetRegisteredUnits())
+        {
+            if (CombatManager->GetActionAuthority()->CanControllerControl(Controller, Unit)) bOwnsCharacter = true;
+        }
+        if (bOwnsCharacter) Participants.Add(Controller);
+    }
+}
+
+bool ACombatRoundCoordinator::AppendUnitSkills(AUnitBase* Unit, URunStateSubsystem* Run, const FSoftObjectPath& UnarmedSkillPath, float DefaultCooldown, FCombatRoundUnitView& Entry, FText& OutError)
+{
+    for (USkillDefinitionDataAsset* Definition : Unit->GetEquippedSkillDataAssets())
+    {
+        if (!IsValid(Definition)) continue;
+        FCombatRoundSkill Skill;
+        if (!ResolveSessionSkill(Definition, Run, DefaultCooldown, UnarmedSkillPath, Skill, OutError)) return false;
+        if (!FindSkill(Skill.SkillId)) Skills.Add(Skill);
+        Entry.SkillIds.AddUnique(Skill.SkillId);
+    }
+    return true;
+}
+
+bool ACombatRoundCoordinator::AppendConsumableSkills(AUnitBase* Unit, float DefaultCooldown, FCombatRoundUnitView& Entry, FText& OutError)
+{
+    if (!RunRecoveryRules::ValidateStacks(Unit->Consumables, OutError) || (Entry.bEnemy && !Unit->Consumables.IsEmpty())) return false;
+    for (const FRunConsumableStack& Stack : Unit->Consumables)
+    {
+        FCombatRoundSkill Skill;
+        if (!RunRecoveryRules::ResolveStack(Stack, Skill, OutError) || Entry.SkillIds.Contains(Skill.SkillId)) return false;
+        Skill.CooldownSeconds = DefaultCooldown;
+        if (!FindSkill(Skill.SkillId)) Skills.Add(Skill);
+        Entry.SkillIds.AddUnique(Skill.SkillId);
+    }
+    return true;
+}
+
 bool ACombatRoundCoordinator::IsRoundSessionActive() const
 {
     return View.Phase == ECombatRoundPhase::Planning || View.Phase == ECombatRoundPhase::Resolving;
@@ -304,6 +328,7 @@ void ACombatRoundCoordinator::SuspendRound()
 {
     if (!HasAuthority()) return;
     ClearActiveEffects();
+    ClearProjectiles();
     FinishPlanningMove(false);
     bSAPMovementInProgress = false;
     for (const FCombatRoundUnitView& Entry : View.Units)
@@ -356,16 +381,7 @@ void ACombatRoundCoordinator::CleanupUnits()
             Entry.Unit->ForceNetUpdate();
         }
     }
-    for (ACombatRoundProjectile* Projectile : Projectiles)
-    {
-        if (IsValid(Projectile))
-        {
-            Projectile->OnImpact.RemoveAll(this);
-            Projectile->OnResolved.RemoveAll(this);
-            Projectile->Destroy();
-        }
-    }
-    Projectiles.Reset();
+    ClearProjectiles();
     View.Units.Reset();
     Actions.Reset();
     PreparedSkillVisualAssets.Reset();
@@ -432,6 +448,7 @@ int32 ACombatRoundCoordinator::FindNearestEnemy(int32 SourceIndex, FName SkillId
         return SkillId.IsNone() || IsValidUnitTarget(View.Units[SourceIndex].UnitId, SkillId, Candidate.UnitId);
     });
 }
+
 void ACombatRoundCoordinator::BeginPlanning()
 {
     for (const FCombatRoundUnitView& Entry : View.Units) UCombatEffectLibrary::ClearRoundShield(Entry.Unit);
@@ -448,25 +465,15 @@ void ACombatRoundCoordinator::BeginPlanning()
         if (IsValid(Entry.Unit) && Entry.Unit->GetAttributeSet()) Entry.HP = Entry.Unit->GetAttributeSet()->GetHP();
         if (IsValid(Entry.Unit) && Entry.Unit->IsUnitAlive())
         {
-            // Expire durations and activate reservations before chill shapes this round's fixed schedule.
-            // 냉각이 이번 라운드의 고정 시각표에 반영되기 전에 지속시간을 만료하고 예약을 활성화합니다.
-            CombatStatusRules::AdvancePlanningBoundary(Entry.Statuses);
-            CombatStatusRules::SyncOwnedTags(Entry.Unit, Entry.Statuses);
-            Entry.Speed = CombatStatusRules::ChilledSpeed(Entry.Unit->GetCombatSpeed(), Entry.Statuses, StatusTuning);
+            AdvanceUnitStatusBoundary(Entry);
             HighestSpeed = FMath::Max(HighestSpeed, Entry.Speed);
-            // MP carries over between rounds; only the movement budget refills.
-            // MP는 라운드 사이에 유지되며 이동 예산만 다시 채웁니다.
-            Entry.Unit->ResetSubActionPoint();
         }
     }
     for (int32 Index = 0; Index < View.Units.Num(); ++Index)
     {
         FCombatRoundUnitView& Entry = View.Units[Index];
         Entry.StartDelay = CombatRoundRules::StartDelay(HighestSpeed, Entry.Speed);
-        Entry.Command = FCombatRoundCommand();
-        Entry.Command.UnitId = Entry.UnitId;
-        Entry.Command.DestinationCoord = Entry.HomeCoord;
-        Entry.Command.TargetCoord = Entry.HomeCoord;
+        Entry.Command = CombatRoundRules::MakeIdleCommand(Entry);
         Entry.bHasMovePlan = false;
         Entry.MoveDestinationCoord = Entry.HomeCoord;
         Entry.bReady = false;
@@ -504,10 +511,11 @@ void ACombatRoundCoordinator::BeginPlanning()
 
         // AI commands are fixed before any human draft can be submitted.
         // 인간 초안이 제출되기 전에 AI 명령을 고정합니다.
-        Entry.Command = CombatAIPlanning::ChooseCommand(View, BuildPlanningState(), Index, [this](const FCombatRoundCommand& Command)
+        const CombatPlanValidation::FState State = BuildPlanningState();
+        Entry.Command = CombatAIPlanning::ChooseCommand(View, State, Index, [this, &State](const FCombatRoundCommand& Command)
         {
             FText Error;
-            return ValidateCommand(Command, Error);
+            return ValidateCommand(State, Command, Error);
         });
         Entry.bReady = true;
         Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "M_F4A32AA7", "AI 계획 고정");
@@ -893,6 +901,11 @@ void ACombatRoundCoordinator::FinishPlanningMove(bool bSucceeded)
 
 bool ACombatRoundCoordinator::IsValidUnitTarget(int32 SourceUnitId, FName SkillId, int32 TargetUnitId) const
 {
+    return IsValidUnitTarget(BuildPlanningState(), SourceUnitId, SkillId, TargetUnitId);
+}
+
+bool ACombatRoundCoordinator::IsValidUnitTarget(const CombatPlanValidation::FState& State, int32 SourceUnitId, FName SkillId, int32 TargetUnitId) const
+{
     const int32 SourceIndex = FindUnitIndex(SourceUnitId);
     const int32 TargetIndex = FindUnitIndex(TargetUnitId);
     const FCombatRoundSkill* Skill = FindSkill(SkillId);
@@ -903,7 +916,7 @@ bool ACombatRoundCoordinator::IsValidUnitTarget(int32 SourceUnitId, FName SkillI
     if (!IsValid(Source.Unit) || !IsValid(Target.Unit) || !Source.Unit->IsUnitAlive() || !Target.Unit->IsUnitAlive()) return false;
     if (!(Source.HP > 0.f) || !(Target.HP > 0.f) || !Source.SkillIds.Contains(SkillId)) return false;
     if (RunRecoveryRules::IsConsumable(*Skill)) return CombatConsumableRules::CanUse(Source.Unit, Target.Unit, *Skill, Source.OwnerSlot > 0 && !Source.bEnemy);
-    if (CombatPlanValidation::IsTargetProtectedByFront(BuildPlanningState(), Source.bEnemy, *Skill, TargetUnitId)) return false;
+    if (CombatPlanValidation::IsTargetProtectedByFront(State, Source.bEnemy, *Skill, TargetUnitId)) return false;
     return CombatSkillExecution::IsValidEffectTarget(Source.Unit, Target.Unit, *Skill);
 }
 
@@ -941,7 +954,12 @@ CombatPlanValidation::FState ACombatRoundCoordinator::BuildPlanningState() const
 
 bool ACombatRoundCoordinator::ValidateCommand(const FCombatRoundCommand& Command, FText& OutError) const
 {
-    if (!CombatPlanValidation::ValidateCommand(BuildPlanningState(), Command, OutError)) return false;
+    return ValidateCommand(BuildPlanningState(), Command, OutError);
+}
+
+bool ACombatRoundCoordinator::ValidateCommand(const CombatPlanValidation::FState& State, const FCombatRoundCommand& Command, FText& OutError) const
+{
+    if (!CombatPlanValidation::ValidateCommand(State, Command, OutError)) return false;
     const int32 Index = FindUnitIndex(Command.UnitId);
     const FCombatRoundSkill* Skill = FindCommandSkill(Command);
     if (Skill->Kind != ECombatRoundSkillKind::Wait && (!IsValid(Arena) || !IsValid(Arena->Grid)))
@@ -955,7 +973,7 @@ bool ACombatRoundCoordinator::ValidateCommand(const FCombatRoundCommand& Command
         return false;
     }
     if (!CombatRoundRules::UsesUnitTarget(*Skill)) return true;
-    if (!IsValidUnitTarget(Command.UnitId, Command.SkillId, Command.TargetUnitId))
+    if (!IsValidUnitTarget(State, Command.UnitId, Command.SkillId, Command.TargetUnitId))
     {
         OutError = NSLOCTEXT("CombatRoundCoordinatorText", "M_FC8A76E3", "스킬의 대상 진영 또는 태그 조건이 올바르지 않습니다.");
         return false;
@@ -1158,10 +1176,7 @@ void ACombatRoundCoordinator::ApplyAutoPlanningBoundary()
     // 시작 경계는 속도에 따른 시차만 만들며 실제 스킬은 해결 중 쿨타임에 맞춰 선택합니다.
     for (FCombatRoundUnitView& Entry : View.Units)
     {
-        Entry.Command = FCombatRoundCommand();
-        Entry.Command.UnitId = Entry.UnitId;
-        Entry.Command.DestinationCoord = Entry.HomeCoord;
-        Entry.Command.TargetCoord = Entry.HomeCoord;
+        Entry.Command = CombatRoundRules::MakeIdleCommand(Entry);
         Entry.bHasMovePlan = false;
         Entry.MoveDestinationCoord = Entry.HomeCoord;
         Entry.bReady = true;
@@ -1227,6 +1242,18 @@ bool ACombatRoundCoordinator::IsSkillReady(int32 Index, FName SkillId) const
     return !ReadyAt || SimulationTime + 0.00001 >= *ReadyAt;
 }
 
+void ACombatRoundCoordinator::AdvanceUnitStatusBoundary(FCombatRoundUnitView& Entry)
+{
+    // Expire durations and activate reservations before chill shapes the unit's speed.
+    // 냉각이 유닛 속도에 반영되기 전에 지속시간을 만료하고 예약을 활성화합니다.
+    CombatStatusRules::AdvancePlanningBoundary(Entry.Statuses);
+    CombatStatusRules::SyncOwnedTags(Entry.Unit, Entry.Statuses);
+    Entry.Speed = CombatStatusRules::ChilledSpeed(Entry.Unit->GetCombatSpeed(), Entry.Statuses, StatusTuning);
+    // MP carries over between rounds; only the movement budget refills.
+    // MP는 라운드 사이에 유지되며 이동 예산만 다시 채웁니다.
+    Entry.Unit->ResetSubActionPoint();
+}
+
 void ACombatRoundCoordinator::AdvanceAutoStatusPulse()
 {
     if (SimulationTime + 0.00001 < NextStatusPulse) return;
@@ -1238,10 +1265,7 @@ void ACombatRoundCoordinator::AdvanceAutoStatusPulse()
     for (FCombatRoundUnitView& Entry : View.Units)
     {
         if (!IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive()) continue;
-        CombatStatusRules::AdvancePlanningBoundary(Entry.Statuses);
-        CombatStatusRules::SyncOwnedTags(Entry.Unit, Entry.Statuses);
-        Entry.Speed = CombatStatusRules::ChilledSpeed(Entry.Unit->GetCombatSpeed(), Entry.Statuses, StatusTuning);
-        Entry.Unit->ResetSubActionPoint();
+        AdvanceUnitStatusBoundary(Entry);
     }
 }
 
@@ -1261,30 +1285,30 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
     }
     // Clear the finished command first so its approach tile no longer reserves the grid.
     // 끝난 명령의 접근 칸이 Grid를 계속 예약하지 않도록 먼저 비웁니다.
-    FCombatRoundCommand Idle;
-    Idle.UnitId = Entry.UnitId;
-    Idle.DestinationCoord = Entry.HomeCoord;
-    Idle.TargetCoord = Entry.HomeCoord;
+    const FCombatRoundCommand Idle = CombatRoundRules::MakeIdleCommand(Entry);
     Entry.Command = Idle;
+    // Build the planning state once so every candidate in this selection sees the same snapshot.
+    // 이번 선택의 모든 후보가 같은 스냅샷을 보도록 계획 상태를 한 번만 만듭니다.
+    const CombatPlanValidation::FState State = BuildPlanningState();
     // Auto battle never spends inventory consumables; only cooldown-ready skills are candidates.
     // 자동 전투는 가방 소모품을 쓰지 않으며 쿨타임이 끝난 스킬만 후보입니다.
-    const auto IsAllowed = [this, Index](const FCombatRoundCommand& Command)
+    const auto IsAllowed = [this, Index, &State](const FCombatRoundCommand& Command)
     {
         const FCombatRoundSkill* Skill = FindSkill(Command.SkillId);
         FText Error;
-        return Skill && !RunRecoveryRules::IsConsumable(*Skill) && IsSkillReady(Index, Command.SkillId) && ValidateCommand(Command, Error);
+        return Skill && !RunRecoveryRules::IsConsumable(*Skill) && IsSkillReady(Index, Command.SkillId) && ValidateCommand(State, Command, Error);
     };
     FCombatRoundCommand Command = Idle;
     if (CombatStatusRules::IsActiveThisRound(Entry.Statuses, ProjectACombatTags::Status_Confused))
     {
-        const TArray<FCombatRoundCommand> Candidates = CombatAIPlanning::CollectCommands(View, BuildPlanningState(), Index, IsAllowed);
+        const TArray<FCombatRoundCommand> Candidates = CombatAIPlanning::CollectCommands(View, State, Index, IsAllowed);
         // Seed from the combat, simulation time and unit so the server choice is reproducible.
         // 전투·시뮬레이션 시각·유닛으로 시드를 만들어 서버 선택을 재현할 수 있게 합니다.
         const uint32 Seed = HashCombine(HashCombine(GetTypeHash(View.CombatId), GetTypeHash(FMath::FloorToInt64(SimulationTime * 100.0))), GetTypeHash(Entry.UnitId));
         FRandomStream Stream(static_cast<int32>(Seed));
         if (!Candidates.IsEmpty()) Command = Candidates[Stream.RandRange(0, Candidates.Num() - 1)];
     }
-    else Command = CombatAIPlanning::ChooseCommand(View, BuildPlanningState(), Index, IsAllowed);
+    else Command = CombatAIPlanning::ChooseCommand(View, State, Index, IsAllowed);
     const FCombatRoundSkill* Skill = Command.SkillId.IsNone() ? nullptr : FindSkill(Command.SkillId);
     if (!Skill)
     {
@@ -1808,9 +1832,9 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
             if (Other != Index && Candidate.bEnemy == Entry.bEnemy && IsValid(Candidate.Unit) && Candidate.Unit->IsUnitAlive() && FMath::Abs(Offset.X) + FMath::Abs(Offset.Y) == 1) ShockTargets.Add(Other);
         }
     }
-    // Strength or Intelligence adds a flat amount per hit target only to direct damage of tagged melee or magic skills.
-    // 힘·지능은 근접·마법 태그 스킬의 직접 피해에만 맞은 대상마다 고정값으로 더합니다.
     FCombatRoundSkill HitSkill = Skill;
+    // Equipped weapon damage replaces the authored power; a required but missing weapon cancels the hit.
+    // 장착 무기 피해가 기본 위력을 대신하며, 필요한 무기가 없으면 피격을 취소합니다.
     if (bDirectDamage
         && Skill.bUseEquippedWeaponDamage
         && Source->CharacterEquipment
@@ -1828,6 +1852,8 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         for (const FRunEquipmentVisual& Item : Source->CharacterEquipment->GetEquipment()) MagicDamage = FMath::Max(MagicDamage, Item.MagicDamage);
         if (MagicDamage > 0.f) HitSkill.Power = MagicDamage;
     }
+    // Strength or Intelligence adds a flat amount per hit target only to direct damage of tagged melee or magic skills.
+    // 힘·지능은 근접·마법 태그 스킬의 직접 피해에만 맞은 대상마다 고정값으로 더합니다.
     if (bDirectDamage) HitSkill.Power += Source->GetAttackStatBonus(Skill.EffectTags);
     // Equipped physical reduction lowers hits with no element and no magic tag; the total is capped at 90%.
     // 장착한 물리 피해 감소는 속성·마법 태그가 없는 피해에만 적용하며 합계는 최대 90%입니다.
@@ -1987,13 +2013,16 @@ FCombatRoundCommand ACombatRoundCoordinator::ChooseConfusedCommand(int32 Index) 
 {
     FCombatRoundCommand Idle = View.Units[Index].Command;
     Idle.SkillId = NAME_None;
-    const TArray<FCombatRoundCommand> Candidates = CombatAIPlanning::CollectCommands(View, BuildPlanningState(), Index, [this](const FCombatRoundCommand& Command)
+    // Build the planning state once so every candidate in this selection sees the same snapshot.
+    // 이번 선택의 모든 후보가 같은 스냅샷을 보도록 계획 상태를 한 번만 만듭니다.
+    const CombatPlanValidation::FState State = BuildPlanningState();
+    const TArray<FCombatRoundCommand> Candidates = CombatAIPlanning::CollectCommands(View, State, Index, [this, &State](const FCombatRoundCommand& Command)
     {
         // Confusion never spends items; existing validation keeps targets on the skill's own side rules.
         // 혼란은 아이템을 쓰지 않으며 기존 검증이 스킬의 대상 진영 규칙을 유지합니다.
         const FCombatRoundSkill* Skill = FindSkill(Command.SkillId);
         FText Error;
-        return Skill && !RunRecoveryRules::IsConsumable(*Skill) && ValidateCommand(Command, Error);
+        return Skill && !RunRecoveryRules::IsConsumable(*Skill) && ValidateCommand(State, Command, Error);
     });
     if (Candidates.IsEmpty()) return Idle;
     // Seed from the combat, round and unit so the server choice is reproducible.
@@ -2024,6 +2053,21 @@ void ACombatRoundCoordinator::ClearActiveEffects()
         Effect->OnImpact.RemoveAll(this);
         Effect->OnResolved.RemoveAll(this);
         Effect->Destroy();
+    }
+}
+
+void ACombatRoundCoordinator::ClearProjectiles()
+{
+    const TArray<TObjectPtr<ACombatRoundProjectile>> Pending = MoveTemp(Projectiles);
+    Projectiles.Reset();
+    for (ACombatRoundProjectile* Projectile : Pending)
+    {
+        if (!IsValid(Projectile)) continue;
+        // Unbind before destroying so EndPlay resolution cannot apply damage or re-enter the coordinator.
+        // 파괴 전에 바인딩을 해제하여 EndPlay 처리가 피해를 주거나 코디네이터에 재진입하지 않게 합니다.
+        Projectile->OnImpact.RemoveAll(this);
+        Projectile->OnResolved.RemoveAll(this);
+        Projectile->Destroy();
     }
 }
 

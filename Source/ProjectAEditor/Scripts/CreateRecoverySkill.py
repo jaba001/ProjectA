@@ -41,14 +41,12 @@ def main():
     profile.set_editor_property("effect_tags", tags)
     profile.set_editor_property("effect_class", require(unreal.load_class(None, "/Script/ProjectA.GE_Heal"), "Native Instant heal effect missing"))
     profile.set_editor_property("power", 25.0)
-    profile.set_editor_property("action_point_cost", 1)
     properties = {
         "use_round_definition": True,
         "round_definition": profile,
         "skill_id": unreal.Name("HealthPotion"),
         "skill_name": unreal.Text("회복 소모품"),
         "skill_description": unreal.Text("본인 생존 캐릭터의 HP를 25 회복합니다. 행동 1회를 사용하며 실제 회복 발동 시 소모품 1개가 차감됩니다. 최대 HP이거나 수량이 없으면 사용할 수 없습니다."),
-        "action_point_cost": 1,
         "target_rule": unreal.SkillTargetRule.ALLY_UNIT,
     }
     created = False

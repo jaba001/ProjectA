@@ -23,6 +23,8 @@ public class ProjectA : ModuleRules
         RuntimeDependencies.Add("$(ProjectDir)/DataCatalogs/MONSTER_ENCOUNTERS.csv", StagedFileType.UFS);
         RuntimeDependencies.Add("$(ProjectDir)/DataCatalogs/PVE_DIFFICULTIES.csv", StagedFileType.UFS);
         RuntimeDependencies.Add("$(ProjectDir)/DataCatalogs/PVE_HEALTH_CURVE.csv", StagedFileType.UFS);
+        RuntimeDependencies.Add("$(ProjectDir)/DataCatalogs/TOWNS.csv", StagedFileType.UFS);
+        RuntimeDependencies.Add("$(ProjectDir)/DataCatalogs/SKILL_COOLDOWNS.csv", StagedFileType.UFS);
         // Load native localization before the startup loading screen, including packaged games.
         // 패키지에서도 시작 로딩 화면 이전에 기본 현지화 리소스를 읽을 수 있게 포함합니다.
         RuntimeDependencies.Add("$(ProjectDir)/Content/User_JeHoon/Localization/Game/Game.locmeta", StagedFileType.UFS);
@@ -39,9 +41,6 @@ public class ProjectA : ModuleRules
 			"InputCore",
 			"EnhancedInput",
 			"AIModule",
-			"NavigationSystem",
-			"StateTreeModule",
-			"GameplayStateTreeModule",
 			"CascadeRuntime",
 			"Niagara",
 			"UMG",
@@ -71,10 +70,5 @@ public class ProjectA : ModuleRules
 		PublicIncludePaths.AddRange(new string[] {
 			"ProjectA",
 		});
-
-
-        // Uncomment if you are using Slate UI
-        // PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
-
     }
 }

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 
 class USkillDefinitionDataAsset;
+class UClass;
 
 // Share content limits across authoring, live units and serialized snapshots without actor dependencies.
 // 액터 의존성 없이 제작 데이터, 실제 유닛과 저장 Snapshot의 콘텐츠 제한을 공유합니다.
@@ -26,4 +27,7 @@ namespace UnitDataRules
     PROJECTA_API bool IsValidMoveRange(int32 MoveRange);
     PROJECTA_API bool IsValidSkillCount(int32 Count, bool bRequireSkill);
     PROJECTA_API bool ValidateSkills(const TArray<TObjectPtr<USkillDefinitionDataAsset>>& Skills, bool bRequireSkill, FText& OutError);
+    // A class is usable when it exists and is not abstract, deprecated or superseded by a recompiled Blueprint.
+    // 클래스가 존재하고 추상·사용 중단·Blueprint 재컴파일로 대체된 클래스가 아니면 사용 가능합니다.
+    PROJECTA_API bool IsUsableClass(const UClass* Class);
 }

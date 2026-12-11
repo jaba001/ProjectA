@@ -11,14 +11,6 @@
 #include "Particles/ParticleSystemComponent.h"
 #include "Unit/UnitBase.h"
 
-namespace
-{
-    float NaturalPresentationLimit(const FCombatSkillVfx& Visual)
-    {
-        return Visual.Sound.IsNull() ? 5.f : FMath::Max(5.f, FMath::Clamp(Visual.SoundMaxDuration, 0.01f, 60.f));
-    }
-}
-
 ACombatChainEffectActor::ACombatChainEffectActor()
 {
     SetReplicateMovement(false);
@@ -90,11 +82,11 @@ void ACombatChainEffectActor::InitializeEffect(AUnitBase* Source, AUnitBase* Tar
     ChainPresentation.EffectOffset = Skill.EffectOffset;
     // Bound active presentation lifetime and separate audio; jumps and chain completion retire particles immediately.
     // 활성 연출과 별도 사운드의 수명을 제한하며 점프와 체인 완료 시 파티클을 즉시 제거합니다.
-    ChainPresentation.VisualLifetime = FMath::Max(Skill.EffectHitDelaySeconds + Skill.EffectDuration, Skill.Chain.JumpIntervalSeconds + Skill.EffectDuration) + NaturalPresentationLimit(Skill.Vfx);
+    ChainPresentation.VisualLifetime = FMath::Max(Skill.EffectHitDelaySeconds + Skill.EffectDuration, Skill.Chain.JumpIntervalSeconds + Skill.EffectDuration) + CombatSkillPresentation::NaturalLifetime(Skill.Vfx);
     ChainPresentation.MaxTargets = Skill.Chain.MaxTargets;
     ChainPresentation.bReady = true;
     SetActorLocationAndRotation(SourcePosition, Runtime.InitialRotation, false, nullptr, ETeleportType::TeleportPhysics);
-    if (IsValid(GetOwner())) GetOwner()->OnDestroyed.AddUniqueDynamic(this, &ACombatChainEffectActor::HandleChainOwnerDestroyed);
+    if (IsValid(GetOwner())) GetOwner()->OnDestroyed.AddUniqueDynamic(this, &ACombatChainEffectActor::HandleOwnerDestroyed);
     SetActorTickEnabled(true);
     BeginSegment(Runtime.SourceUnitId, Runtime.TargetUnitId, SourcePosition, PresentationTime);
     if (Skill.EffectHitDelaySeconds == 0.f) AdvanceEffect(0.f, PresentationTime);
@@ -249,7 +241,7 @@ void ACombatChainEffectActor::AdvanceEffect(float DeltaSeconds, double Presentat
     const float Power = ChainDefinition.Power * FMath::Pow(ChainDefinition.Chain.DamageMultiplierPerJump, static_cast<float>(Runtime.HopIndex));
     // Record contact before callbacks because applying GAS effects may kill units or reenter battle cleanup.
     // GAS 효과 적용으로 유닛이 사망하거나 전투 정리에 재진입할 수 있으므로 콜백 전에 접촉을 기록합니다.
-    if (!ChainDefinition.ImpactVfx.Niagara.IsNull() || !ChainDefinition.ImpactVfx.Cascade.IsNull() || !ChainDefinition.ImpactVfx.Sound.IsNull()) MulticastChainImpact(ChainDefinition.ImpactVfx, FTransform(Rotation, Contact));
+    if (CombatSkillPresentation::HasAny(ChainDefinition.ImpactVfx)) MulticastImpact(ChainDefinition.ImpactVfx, FTransform(Rotation, Contact));
     OnImpact.Broadcast(Source, Target, Power);
     if (HasResolved() || IsActorBeingDestroyed()) return;
     Source = ResolveRegisteredUnit(Runtime.SourceUnitId);
@@ -286,7 +278,7 @@ void ACombatChainEffectActor::ResolveChain()
     ForceNetUpdate();
     ResolveEffect(false);
     if (IsActorBeingDestroyed()) return;
-    SetLifeSpan(NaturalPresentationLimit(ChainPresentation.Vfx));
+    SetLifeSpan(CombatSkillPresentation::NaturalLifetime(ChainPresentation.Vfx));
     SetActorTickEnabled(true);
 }
 
@@ -393,19 +385,8 @@ void ACombatChainEffectActor::DestroyPresentation(FCombatChainSegmentPresentatio
     Presentation.Holder = nullptr;
 }
 
-void ACombatChainEffectActor::HandleChainOwnerDestroyed(AActor* DestroyedActor)
-{
-    Destroy();
-}
-
-void ACombatChainEffectActor::MulticastChainImpact_Implementation(const FCombatSkillVfx& ImpactVisual, const FTransform& Transform)
-{
-    CombatSkillPresentation::Impact(GetWorld(), ImpactVisual, Transform);
-}
-
 void ACombatChainEffectActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-    if (IsValid(GetOwner())) GetOwner()->OnDestroyed.RemoveDynamic(this, &ACombatChainEffectActor::HandleChainOwnerDestroyed);
     for (FCombatChainSegmentPresentation& Presentation : Presentations) DestroyPresentation(Presentation);
     Presentations.Reset();
     RegisteredUnits.Reset();

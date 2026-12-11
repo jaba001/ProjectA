@@ -39,11 +39,6 @@ protected:
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 public:
-    //virtual void Tick(float DeltaTime) override;
-    // Handles mouse click selection for this tile.
-    // 이 타일의 마우스 클릭 선택을 처리합니다.
-    virtual void NotifyActorOnClicked(FKey ButtonPressed) override;
-
     // Applies hover visual feedback.
     // 마우스 오버 시각 피드백을 적용합니다.
     virtual void NotifyActorBeginCursorOver() override;
@@ -69,7 +64,7 @@ public:
     // Applies the reachable movement visual.
     // 이동 가능 타일 시각 효과를 적용합니다.
     UFUNCTION(BlueprintCallable, Category = "CombatGridTile")
-	void ApplyMovableTileVisual();
+    void ApplyMovableTileVisual();
 
     // Applies the skill target visual.
     // 스킬 대상 타일 시각 효과를 적용합니다.
@@ -183,11 +178,13 @@ private:
     UPROPERTY(Transient)
     bool bCursorHovered = false;
 
-    // Whether this tile is currently highlighted as a reachable movement tile
+    // Whether this tile is currently highlighted as a reachable movement tile.
+    // 이 타일이 현재 이동 가능 타일로 강조 표시되는지 여부입니다.
     UPROPERTY()
     bool bMovableHighlighted = false;
 
-    // Whether this tile is currently highlighted as a skill target tile
+    // Whether this tile is currently highlighted as a skill target tile.
+    // 이 타일이 현재 스킬 대상 타일로 강조 표시되는지 여부입니다.
     UPROPERTY()
     bool bSkillTargetHighlighted = false;
 

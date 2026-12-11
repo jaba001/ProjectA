@@ -178,7 +178,6 @@ private:
         Test->TestTrue(Scenario + TEXT(": the node remains retryable."), Run->CanStartNode(NodeId));
         Test->TestTrue(Scenario + TEXT(": no encounter actors remain."), Encounter->GetSpawnedUnits().IsEmpty());
         Test->TestTrue(Scenario + TEXT(": no combat units remain registered."), Combat->GetRegisteredUnits().IsEmpty());
-        Test->TestTrue(Scenario + TEXT(": no turn units remain registered."), !Combat->GetTurnManager() || Combat->GetTurnManager()->GetRegisteredUnitCount() == 0);
         Test->TestFalse(Scenario + TEXT(": combat is inactive."), Combat->IsCombatActive());
         for (const TPair<FIntPoint, ACombatGridTile*>& Entry : Arena->Grid->TileMap)
         {

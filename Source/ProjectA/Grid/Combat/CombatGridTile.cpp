@@ -9,7 +9,6 @@
 #include "Grid/Combat/CombatGridManager.h"
 #include "Net/UnrealNetwork.h"
 
-// Sets default values
 ACombatGridTile::ACombatGridTile()
 {
     PrimaryActorTick.bCanEverTick = false;
@@ -21,7 +20,8 @@ ACombatGridTile::ACombatGridTile()
 
     RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 
-    // Collision box (scaled up by 2x)
+    // Query-only box that lets visibility traces pick this tile.
+    // 가시성 트레이스가 이 타일을 선택할 수 있도록 하는 쿼리 전용 박스입니다.
     CollisionBox = CreateDefaultSubobject<UBoxComponent>(TEXT("CollisionBox"));
     CollisionBox->SetupAttachment(RootComponent);
     CollisionBox->SetBoxExtent(FVector(90.f, 90.f, 10.f));
@@ -30,7 +30,8 @@ ACombatGridTile::ACombatGridTile()
     CollisionBox->SetCollisionResponseToAllChannels(ECR_Ignore);
     CollisionBox->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 
-    // Sprite (scaled up by 2x and rotated 90 degrees on X axis)
+    // Sprite scaled 2x on its X and Z axes and rolled 90 degrees on X so it lies flat on the grid.
+    // 스프라이트를 X·Z 축으로 2배 확대하고 X축 기준 90도 회전해 그리드 위에 눕힙니다.
     TileSprite = CreateDefaultSubobject<UPaperSpriteComponent>(TEXT("TileSprite"));
     TileSprite->SetupAttachment(RootComponent);
     TileSprite->SetRelativeScale3D(FVector(2.f, 1.f, 2.f));
@@ -44,6 +45,7 @@ void ACombatGridTile::BeginPlay()
     Super::BeginPlay();
 
     // Cache original color
+    // 원래 색상을 캐시한다
     if (TileSprite && !bOriginalColorCached)
     {
         OriginalColor = TileSprite->GetSpriteColor();
@@ -115,21 +117,6 @@ void ACombatGridTile::SetTerritory(ETileTerritory NewTerritory)
     Territory = NewTerritory;
     UpdateTileVisual();
     ForceNetUpdate();
-}
-
-//void ACombatGridTile::Tick(float DeltaTime)
-//{
-//    Super::Tick(DeltaTime);
-//}
-
-void ACombatGridTile::NotifyActorOnClicked(FKey ButtonPressed)
-{
-    Super::NotifyActorOnClicked(ButtonPressed);
-
-    if (APartyPlayerController* Controller = Cast<APartyPlayerController>(GetWorld()->GetFirstPlayerController()))
-    {
-        Controller->HandleTileClicked(this);
-    }
 }
 
 void ACombatGridTile::NotifyActorBeginCursorOver()
@@ -276,8 +263,6 @@ void ACombatGridTile::SetProtectedByFront(bool bInProtectedByFront)
     }
 
     bProtectedByFront = bInProtectedByFront;
-
-    //UE_LOG(LogProjectA, Log, TEXT("[GridTile] SetProtectedByFront | Coord=(%d,%d) | Protected=%s"), GridCoord.X, GridCoord.Y, bProtectedByFront ? TEXT("true") : TEXT("false"));
 
     UpdateTileVisual();
     ForceNetUpdate();

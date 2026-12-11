@@ -1,5 +1,29 @@
 #include "Game/Run/RunProgressRules.h"
 
+namespace
+{
+    // Collects target-run offer ids; fails on a missing or duplicate id, an empty name, or an unsupported encounter.
+    // 타겟 런 제안 ID를 수집하며 ID 누락·중복, 빈 이름, 지원하지 않는 조우가 있으면 실패합니다.
+    bool CollectTargetOfferIds(const TArray<FRunEncounterOffer>& Offers, TSet<FName>& OutIds)
+    {
+        for (const FRunEncounterOffer& Offer : Offers)
+        {
+            if (Offer.EncounterId.IsNone() || OutIds.Contains(Offer.EncounterId) || Offer.DisplayName.IsEmpty() || !Offer.IsSupportedEncounter()) return false;
+            OutIds.Add(Offer.EncounterId);
+        }
+        return true;
+    }
+
+    // A target-run visit waits either at run start or right after a won node.
+    // 타겟 런 방문은 런 시작 시점이나 승리한 노드 직후에만 대기합니다.
+    bool IsAwaitingTargetVisit(const FRunProgressView& Progress, int32 Completed)
+    {
+        const bool bInitial = Completed == 0 && Progress.CurrentNode.IsNone() && Progress.Result == ECombatResult::None;
+        const bool bLater = Completed > 0 && Progress.CurrentNode == Progress.Nodes[Completed - 1].NodeId && Progress.Result == ECombatResult::Victory;
+        return bInitial || bLater;
+    }
+}
+
 const FRunRouteDefinition& RunProgressRules::GetLegacyPrototypeRoute()
 {
     static const FRunRouteDefinition Route = []()
@@ -95,11 +119,7 @@ bool RunProgressRules::ValidateEncounterProgress(const FRunRouteDefinition& Rout
             // 마을은 방문 0을 유지하며 건물에서 나오면 전경으로 돌아가고 출발하면 방문을 완료합니다.
             if (Boundary < 0 || Boundary >= 20 || Encounter.AfterCompletedNodeCount != Boundary || Encounter.VisitIndex != 0 || Encounter.Offers.IsEmpty() || Encounter.Offers.Num() > 8) return false;
             TSet<FName> TownIds;
-            for (const FRunEncounterOffer& Offer : Encounter.Offers)
-            {
-                if (Offer.EncounterId.IsNone() || TownIds.Contains(Offer.EncounterId) || Offer.DisplayName.IsEmpty() || !Offer.IsSupportedEncounter()) return false;
-                TownIds.Add(Offer.EncounterId);
-            }
+            if (!CollectTargetOfferIds(Encounter.Offers, TownIds)) return false;
             if (Encounter.TownId.IsNone() || Encounter.TownName.IsEmpty() || !Encounter.TownTag.IsValid()) return false;
             TSet<FName> StockIds;
             for (const FRunTownShopStock& Stock : Encounter.TownStocks)
@@ -112,26 +132,18 @@ bool RunProgressRules::ValidateEncounterProgress(const FRunRouteDefinition& Rout
             if (bTownSelected && !TownIds.Contains(Encounter.SelectedEncounterId)) return false;
             if (bChoice || bShop)
             {
-                const bool bInitial = Completed == 0 && Progress.CurrentNode.IsNone() && Progress.Result == ECombatResult::None;
-                const bool bLater = Completed > 0 && Progress.CurrentNode == Progress.Nodes[Completed - 1].NodeId && Progress.Result == ECombatResult::Victory;
-                return !Encounter.bCompleted && bTownSelected == bShop && Progress.CurrentEncounter.IsNone() && (bInitial || bLater);
+                return !Encounter.bCompleted && bTownSelected == bShop && Progress.CurrentEncounter.IsNone() && IsAwaitingTargetVisit(Progress, Completed);
             }
             return Encounter.bCompleted && !bTownSelected && Encounter.TownStocks.IsEmpty();
         }
         if (Encounter.SchemaVersion != 2 || Boundary < 0 || Boundary >= 20 || Encounter.AfterCompletedNodeCount != Boundary || Encounter.VisitIndex < 0 || Encounter.VisitIndex >= 3 || Encounter.Offers.Num() != 3) return false;
         TSet<FName> Ids;
-        for (const FRunEncounterOffer& Offer : Encounter.Offers)
-        {
-            if (Offer.EncounterId.IsNone() || Ids.Contains(Offer.EncounterId) || Offer.DisplayName.IsEmpty() || !Offer.IsSupportedEncounter()) return false;
-            Ids.Add(Offer.EncounterId);
-        }
+        if (!CollectTargetOfferIds(Encounter.Offers, Ids)) return false;
         const bool bSelected = !Encounter.SelectedEncounterId.IsNone();
         if (bSelected && !Ids.Contains(Encounter.SelectedEncounterId)) return false;
         if (bChoice || bShop)
         {
-            const bool bInitial = Completed == 0 && Progress.CurrentNode.IsNone() && Progress.Result == ECombatResult::None;
-            const bool bLater = Completed > 0 && Progress.CurrentNode == Progress.Nodes[Completed - 1].NodeId && Progress.Result == ECombatResult::Victory;
-            return !Encounter.bCompleted && bSelected == bShop && Progress.CurrentEncounter.IsNone() && (bInitial || bLater);
+            return !Encounter.bCompleted && bSelected == bShop && Progress.CurrentEncounter.IsNone() && IsAwaitingTargetVisit(Progress, Completed);
         }
         return Encounter.VisitIndex == 2 && Encounter.bCompleted && bSelected;
     }

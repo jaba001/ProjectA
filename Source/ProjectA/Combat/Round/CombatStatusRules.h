@@ -49,12 +49,12 @@ namespace CombatStatusRules
     // 화상 다음 중독 순서로 현재 수치만큼 먼저 피해를 주고 감소시키며 0은 피해가 없습니다.
     PROJECTA_API TArray<FRoundEndDamage> TickRoundEnd(TArray<FCombatStatusEntry>& Entries, const FTuning& Tuning);
 
-    // Expire finished durations and activate next-round reservations at a planning boundary.
-    // 계획 경계에서 끝난 지속시간을 만료하고 다음 라운드 예약을 활성화합니다.
+    // Expire finished durations and activate next-round reservations at a status boundary (auto-battle status pulse or DebugCombat planning boundary).
+    // 상태 경계(자동 전투 상태 펄스 또는 DebugCombat 계획 경계)에서 끝난 지속시간을 만료하고 다음 라운드 예약을 활성화합니다.
     PROJECTA_API void AdvancePlanningBoundary(TArray<FCombatStatusEntry>& Entries);
 
-    // Active in this planning round: a frozen or confused entry whose reservation reached zero.
-    // 이번 계획 라운드에 유효한 상태는 예약이 0에 도달한 빙결 또는 혼란입니다.
+    // Active until the next status boundary: a frozen or confused entry whose reservation reached zero.
+    // 다음 상태 경계까지 유효한 상태는 예약이 0에 도달한 빙결 또는 혼란입니다.
     PROJECTA_API bool IsActiveThisRound(const TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status);
     PROJECTA_API bool LocksPlan(const TArray<FCombatStatusEntry>& Entries);
 

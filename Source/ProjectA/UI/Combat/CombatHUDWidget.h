@@ -9,8 +9,8 @@ class UButton;
 class UHorizontalBox;
 class UTextBlock;
 
-// Serialization shell for existing WBP_CombatHUDWidget assets; Gameplay uses round planning.
-// 기존 WBP_CombatHUDWidget 에셋의 직렬화 호환 셸이며 Gameplay는 라운드 계획을 사용합니다.
+// Serialization shell for existing WBP_CombatHUDWidget assets; combat uses UCombatRoundPlanningWidget.
+// 기존 WBP_CombatHUDWidget 에셋의 직렬화 호환 셸이며 전투 HUD는 UCombatRoundPlanningWidget을 사용합니다.
 UCLASS()
 class PROJECTA_API UCombatHUDWidget : public UCommonActivatableWidget
 {

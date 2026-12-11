@@ -1,4 +1,5 @@
 #include "Game/Run/RunStateSubsystem.h"
+#include "ProjectA.h"
 #include "Types/ProjectARandom.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunDungeonPlan.h"
@@ -34,11 +35,9 @@
 #include "Game/Development/DevelopmentCoopSubsystem.h"
 #include "Unit/UnitDataRules.h"
 
-void URunStateSubsystem::ResetDevelopmentRun()
+void URunStateSubsystem::ClearRunMemory()
 {
-    if (!UDevelopmentCoopSubsystem::IsAvailable() || bManagedRun || ManagedLease) return;
     bCheckpointSaving = false;
-    SaveSlot = ResolveCheckpointSlot(FCommandLine::Get());
     RunIdentity = FRunIdentityData();
     Participation = FRunParticipationData();
     EncounterProgress = FRunEncounterProgress();
@@ -58,6 +57,13 @@ void URunStateSubsystem::ResetDevelopmentRun()
     LastResult = ECombatResult::None;
     CombatCheckpoint = FCombatCheckpointData();
     SaveError = FText::GetEmpty();
+}
+
+void URunStateSubsystem::ResetDevelopmentRun()
+{
+    if (!UDevelopmentCoopSubsystem::IsAvailable() || bManagedRun || ManagedLease) return;
+    SaveSlot = ResolveCheckpointSlot(FCommandLine::Get());
+    ClearRunMemory();
     PartyDefinition = nullptr;
     OnRunStateChanged.Broadcast();
 }
@@ -113,10 +119,9 @@ FString URunStateSubsystem::ResolveCheckpointSlot(const TCHAR* CommandLine)
     {
         return ExplicitSlot;
     }
-    FString OpponentSlot;
-    if (FParse::Value(CommandLine, TEXT("ProjectAOpponentSnapshot="), OpponentSlot) || FParse::Param(CommandLine, TEXT("ProjectAOpponentSnapshot")))
+    FName SlotId;
+    if (UPartySnapshotLibrary::ParseOpponentSnapshotOverride(CommandLine, SlotId))
     {
-        const FName SlotId = OpponentSlot.Len() <= 64 ? FName(*OpponentSlot) : NAME_None;
         if (!UPartySnapshotLibrary::GetSaveSlotName(SlotId).IsEmpty())
         {
             return TEXT("ProjectA_SnapshotRun_") + SlotId.ToString();
@@ -135,14 +140,6 @@ void URunStateSubsystem::EnableCheckpointSaving(const FString& Slot)
         SaveSlot = Slot;
     }
     bCheckpointSaving = true;
-}
-
-void URunStateSubsystem::AutoSaveCheckpoint()
-{
-    if (bCheckpointSaving && Phase != ERunPhase::Preparing && Phase != ERunPhase::Combat)
-    {
-        SaveCheckpoint(SaveError);
-    }
 }
 
 bool URunStateSubsystem::ValidateGoldRewardState(const URunSaveGame* Save) const
@@ -220,217 +217,146 @@ bool URunStateSubsystem::ValidateGoldRewardState(const URunSaveGame* Save) const
     return true;
 }
 
-bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError) const
+namespace
 {
-    const FText DefaultError = NSLOCTEXT("RunCheckpoint", "InvalidSaveData", "저장 파일이 손상되었거나 현재 버전·직업 설정과 호환되지 않습니다.");
-    bool bValid = false;
-    // Successful nested validators may clear their output before a later structural check rejects the save.
-    // 하위 검증이 성공하며 오류를 비운 뒤 구조 검사에서 저장을 거절해도 실패 이유를 유지합니다.
-    ON_SCOPE_EXIT
+    // Item-shop stock, catalog and displayed-offer checks of a saved Run.
+    // 저장된 Run의 아이템 상점 진열·카탈로그·표시 상품을 검사합니다.
+    bool ValidateSaveItemShop(const URunSaveGame* Save, const FRunRouteDefinition& Route, FText& OutError)
     {
-        if (!bValid && OutError.IsEmpty()) OutError = DefaultError;
-    };
-    OutError = DefaultError;
-    FRunSaveFormat Format;
-    if (!Save || !FRunSaveFormat::Resolve(Save->Version, Format) || Save->Party.IsEmpty() || Save->Party.Num() > 4)
-    {
-        return false;
-    }
-    const FRunRouteDefinition* SavedRoute = RunProgressRules::GetRouteForNodes(Save->Nodes);
-    if (!SavedRoute) return false;
-    const FRunRouteDefinition& Route = *SavedRoute;
-    const FRunProgressView Progress{Save->Nodes, Save->CompletedNodes, Save->CurrentNode, Save->CurrentEncounter, Save->Phase, Save->Result};
-    if (!RunProgressRules::ValidateNodes(Route, Progress) || !RunProgressRules::ValidateEncounterProgress(Route, Progress, Save->EncounterProgress)) return false;
-    if (!UTargetRunDefinitionDataAsset::Validate(Save->TargetRun, Progress, Save->EncounterProgress, OutError)) return false;
-    if (!RunDungeonPlan::Validate(*Save, OutError)) return false;
-    if (Save->WeaponSkillAcquisitionVersion < 0 || Save->WeaponSkillAcquisitionVersion > 1 || (Save->WeaponSkillAcquisitionVersion == 1 && Save->TargetRun.SchemaVersion != 1)) return false;
-    if (!RunWeaponSkillRules::Validate(Save->WeaponSkillRules, OutError) || Save->WeaponSkillRules.SchemaVersion != Save->WeaponSkillAcquisitionVersion) return false;
-    if (Save->WeaponSkillAcquisitionVersion == 1 && (Save->SkillShopState.SchemaVersion != 0 || Save->TargetRun.EncounterPool.ContainsByPredicate([](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag().MatchesTag(FRunEncounterOffer::GetSkillShopTag()); }))) return false;
-    if (!ValidateRecoverySave(Save, OutError)) return false;
-    if (Save->TargetRun.SchemaVersion == 1 && (Format.bManaged || Save->Identity.Origin != ERunIdentityOrigin::LocalDevelopment || Save->Identity.OriginalParticipants.Num() != 1)) return false;
-    if (Save->EncounterProgress.SchemaVersion != 0 && Save->Identity.Origin == ERunIdentityOrigin::LegacyOffline) return false;
-    if (!ValidateGoldRewardState(Save))
-    {
-        OutError = NSLOCTEXT("RunCheckpoint", "InvalidRewardState", "저장된 전투 보상 또는 수령 기록이 현재 진행·캐릭터 정보와 일치하지 않습니다.");
-        return false;
-    }
-    FText ShopError;
-    if (!URunEncounterPoolDataAsset::ValidateSkillShop(Save->SkillShopState, ShopError))
-    {
-        OutError = ShopError;
-        return false;
-    }
-    const FRunWeaponSkillRulesState* FrozenWeaponRules = Save->WeaponSkillRules.SchemaVersion == 1 ? &Save->WeaponSkillRules : nullptr;
-    if (!RunItemShopCatalog::Validate(Save->ItemShopState, ShopError, FrozenWeaponRules))
-    {
-        OutError = ShopError;
-        return false;
-    }
-    const bool bItemShopSelected = Save->EncounterProgress.IsItemShop();
-    if (Save->ItemShopState.SelectionVersion != Save->TargetRun.EncounterSelectionVersion) return false;
-    if (Save->ItemShopState.SelectionVersion == 1)
-    {
-        if (Save->WeaponSkillAcquisitionVersion != 1 || Save->ItemShopState.RarityProbabilities.SchemaVersion != 1) return false;
-        // Validate selectable shops against their frozen catalog, then bind saved stock to its encounter profile.
-        // 선택 가능한 상점의 저장된 카탈로그 적합성을 확인하고 진열 상태를 인카운터 조건에 연결합니다.
-        for (const FRunEncounterOffer& Shop : Save->TargetRun.EncounterPool)
+        FText ShopError;
+        const FRunWeaponSkillRulesState* FrozenWeaponRules = Save->WeaponSkillRules.SchemaVersion == 1 ? &Save->WeaponSkillRules : nullptr;
+        if (!RunItemShopCatalog::Validate(Save->ItemShopState, ShopError, FrozenWeaponRules))
         {
-            if (!Shop.IsItemShop() || Shop.GroupWeight <= 0.0f || Shop.VariantWeight <= 0.0f) continue;
-            FGameplayTagContainer ShopTags(Shop.GetResolvedTag());
-            ShopTags.AddTag(Shop.SelectionGroupTag);
-            if (!Save->TargetRun.EncounterQuery.IsEmpty() && !Save->TargetRun.EncounterQuery.Matches(ShopTags)) continue;
-            TArray<int32> EligibleItems;
-            if (!RunItemRarityProbabilities::GetEligibleIndices(Save->ItemShopState.Catalog, Save->ItemShopState.RarityProbabilities, Shop.ItemQuery, EligibleItems, OutError, FrozenWeaponRules)) return false;
-            if (EligibleItems.Num() < (Shop.ItemStockPolicyVersion == 1 ? 1 : 5))
+            OutError = ShopError;
+            return false;
+        }
+        const bool bItemShopSelected = Save->EncounterProgress.IsItemShop();
+        if (Save->ItemShopState.SelectionVersion != Save->TargetRun.EncounterSelectionVersion) return false;
+        if (Save->ItemShopState.SelectionVersion == 1)
+        {
+            if (Save->WeaponSkillAcquisitionVersion != 1 || Save->ItemShopState.RarityProbabilities.SchemaVersion != 1) return false;
+            // Validate selectable shops against their frozen catalog, then bind saved stock to its encounter profile.
+            // 선택 가능한 상점의 저장된 카탈로그 적합성을 확인하고 진열 상태를 인카운터 조건에 연결합니다.
+            for (const FRunEncounterOffer& Shop : Save->TargetRun.EncounterPool)
             {
-                OutError = FText::Format(NSLOCTEXT("RunItemShop", "EmptyProfile", "{0}의 조건에 맞는 상품이 부족합니다. 인카운터 태그와 등급 확률을 확인하세요."), Shop.DisplayName);
-                return false;
+                if (!Shop.IsItemShop() || Shop.GroupWeight <= 0.0f || Shop.VariantWeight <= 0.0f) continue;
+                FGameplayTagContainer ShopTags(Shop.GetResolvedTag());
+                ShopTags.AddTag(Shop.SelectionGroupTag);
+                if (!Save->TargetRun.EncounterQuery.IsEmpty() && !Save->TargetRun.EncounterQuery.Matches(ShopTags)) continue;
+                TArray<int32> EligibleItems;
+                if (!RunItemRarityProbabilities::GetEligibleIndices(Save->ItemShopState.Catalog, Save->ItemShopState.RarityProbabilities, Shop.ItemQuery, EligibleItems, OutError, FrozenWeaponRules)) return false;
+                if (EligibleItems.Num() < (Shop.ItemStockPolicyVersion == 1 ? 1 : 5))
+                {
+                    OutError = FText::Format(NSLOCTEXT("RunItemShop", "EmptyProfile", "{0}의 조건에 맞는 상품이 부족합니다. 인카운터 태그와 등급 확률을 확인하세요."), Shop.DisplayName);
+                    return false;
+                }
+            }
+            if (Save->ItemShopState.Revision > 0)
+            {
+                const FRunEncounterOffer* ActiveShop = Save->TargetRun.EncounterPool.FindByPredicate([Save](const FRunEncounterOffer& Shop) { return Shop.EncounterId == Save->ItemShopState.ActiveEncounterId; });
+                if (!ActiveShop || !ActiveShop->IsItemShop() || ActiveShop->ItemStockPolicyVersion != Save->ItemShopState.ActiveStockPolicyVersion || !FGameplayTagQuery::StaticStruct()->CompareScriptStruct(&ActiveShop->ItemQuery, &Save->ItemShopState.ActiveItemQuery, 0)) return false;
+                if (bItemShopSelected && Save->EncounterProgress.SelectedEncounterId != Save->ItemShopState.ActiveEncounterId) return false;
             }
         }
-        if (Save->ItemShopState.Revision > 0)
+        if (Save->ItemShopState.SchemaVersion == 1 && ((Save->EncounterProgress.SchemaVersion < 1 || Save->EncounterProgress.SchemaVersion > FRunEncounterProgress::TownSchemaVersion) || (bItemShopSelected && Save->ItemShopState.Revision <= 0) || (!Route.bRepeatEncounters && (Save->ItemShopState.Revision > 0) != bItemShopSelected))) return false;
+        TSet<FSoftObjectPath> DisplayedItemAssets;
+        for (const FRunItemShopOffer& Offer : Save->ItemShopState.Offers)
         {
-            const FRunEncounterOffer* ActiveShop = Save->TargetRun.EncounterPool.FindByPredicate([Save](const FRunEncounterOffer& Shop) { return Shop.EncounterId == Save->ItemShopState.ActiveEncounterId; });
-            if (!ActiveShop || !ActiveShop->IsItemShop() || ActiveShop->ItemStockPolicyVersion != Save->ItemShopState.ActiveStockPolicyVersion || !FGameplayTagQuery::StaticStruct()->CompareScriptStruct(&ActiveShop->ItemQuery, &Save->ItemShopState.ActiveItemQuery, 0)) return false;
-            if (bItemShopSelected && Save->EncounterProgress.SelectedEncounterId != Save->ItemShopState.ActiveEncounterId) return false;
+            if (DisplayedItemAssets.Contains(Offer.Item.Asset)) return false;
+            DisplayedItemAssets.Add(Offer.Item.Asset);
         }
+        return true;
     }
-    if (Save->ItemShopState.SchemaVersion == 1 && ((Save->EncounterProgress.SchemaVersion < 1 || Save->EncounterProgress.SchemaVersion > FRunEncounterProgress::TownSchemaVersion) || (bItemShopSelected && Save->ItemShopState.Revision <= 0) || (!Route.bRepeatEncounters && (Save->ItemShopState.Revision > 0) != bItemShopSelected))) return false;
-    TSet<FSoftObjectPath> DisplayedItemAssets;
-    for (const FRunItemShopOffer& Offer : Save->ItemShopState.Offers)
+
+    // Per-member party checks; counts created and living members for the phase check.
+    // 파티원별 검사를 수행하고 단계 검사에 쓸 생성·생존 인원을 셉니다.
+    bool ValidateSaveParty(const URunSaveGame* Save, const UPartyDefinitionDataAsset& Catalog, int32& OutCreated, int32& OutLiving, FText& OutError)
     {
-        if (DisplayedItemAssets.Contains(Offer.Item.Asset)) return false;
-        DisplayedItemAssets.Add(Offer.Item.Asset);
-    }
-    // Legacy saves remain offline; missing or damaged ownership must never downgrade a new save.
-    // 기존 저장은 오프라인으로 유지하며 새 저장의 누락·손상된 소유권을 구버전으로 우회하지 않습니다.
-    if (Format.bLegacyOffline != (Save->Identity.Origin == ERunIdentityOrigin::LegacyOffline))
-    {
-        return false;
-    }
-    const bool bManaged = Format.bManaged;
-    const FRunParticipationData EmptyParticipation;
-    if (bManaged)
-    {
-        if (Save->Identity.Origin != ERunIdentityOrigin::LocalDevelopment || Save->Identity.SchemaVersion != URunIdentityLibrary::CurrentSchemaVersion || Save->Identity.OriginalParticipants.Num() < 2) return false;
-        FText ParticipationError;
-        if (!URunParticipationLibrary::Validate(Save->Participation, Save->Identity, Save->Party, ParticipationError))
+        const FRunWeaponSkillRulesState* FrozenWeaponRules = Save->WeaponSkillRules.SchemaVersion == 1 ? &Save->WeaponSkillRules : nullptr;
+        TSet<int32> Slots;
+        TSet<FGuid> OwnedItemIds;
+        for (const FRunPartyMember& Member : Save->Party)
         {
-            OutError = ParticipationError;
-            return false;
-        }
-    }
-    else if (!FRunParticipationData::StaticStruct()->CompareScriptStruct(&Save->Participation, &EmptyParticipation, 0))
-    {
-        return false;
-    }
-    const FCombatCheckpointData EmptyCheckpoint;
-    if (!Format.bRequiresCombat && !(bManaged && Save->Phase == ERunPhase::Combat) && !FCombatCheckpointData::StaticStruct()->CompareScriptStruct(&Save->CombatCheckpoint, &EmptyCheckpoint, 0))
-    {
-        return false;
-    }
-    FText IdentityError;
-    if (!URunIdentityLibrary::ValidateIdentity(Save->Identity, Save->Party, IdentityError))
-    {
-        OutError = IdentityError;
-        return false;
-    }
-    if (!bManaged && Save->Identity.Origin == ERunIdentityOrigin::LocalDevelopment && Save->Identity.OriginalParticipants.Num() == 1)
-    {
-        int32 PlayerSlot = INDEX_NONE;
-        FText SelectionError;
-        if (!URunParticipationLibrary::ResolveStandalonePlayerSlot(Save->Party, PlayerSlot, SelectionError))
-        {
-            OutError = SelectionError;
-            return false;
-        }
-    }
-    UPartyDefinitionDataAsset* Catalog = Cast<UPartyDefinitionDataAsset>(Save->Catalog.TryLoad());
-    if (!Catalog)
-    {
-        OutError = NSLOCTEXT("RunCheckpoint", "MissingPartyCatalog", "저장에 필요한 파티 직업 설정이 없거나 불러올 수 없습니다.");
-        return false;
-    }
-    TSet<int32> Slots;
-    int32 Created = 0;
-    int32 Living = 0;
-    TSet<FGuid> OwnedItemIds;
-    for (const FRunPartyMember& Member : Save->Party)
-    {
-        if (Member.SlotIndex < 0 || Member.SlotIndex >= 4 || Slots.Contains(Member.SlotIndex) || !FMath::IsFinite(Member.CurrentHP) || Member.CurrentHP < -1.0f || Member.Gold < 0)
-        {
-            return false;
-        }
-        Slots.Add(Member.SlotIndex);
-        if (!Member.bCreated && !Member.Appearance.IsEmpty()) return false;
-        if ((!Member.bCreated || !Member.bHasSkillLoadout) && (Member.Gold != 0 || !Member.Skills.IsEmpty() || !Member.Items.IsEmpty())) return false;
-        if (Save->ItemShopState.SchemaVersion == 0 && !Member.Items.IsEmpty()) return false;
-        FText MemberError;
-        if (!RunEquipmentRules::Validate(Member, MemberError))
-        {
-            if (!MemberError.IsEmpty()) OutError = MemberError;
-            return false;
-        }
-        for (const FRunItemDefinition& Item : Member.Items)
-        {
-            const FRunItemDefinition* CatalogItem = Save->ItemShopState.Catalog.FindByPredicate([&Item](const FRunItemDefinition& Candidate) { return Candidate.Asset == Item.Asset; });
-            if (!CatalogItem || !RunItemShopCatalog::IsSameBaseDefinition(*CatalogItem, Item)) return false;
-            if (FrozenWeaponRules ? !RunWeaponSkillRules::ValidateGeneratedCopy(Item, *FrozenWeaponRules, OutError) : !RunItemShopCatalog::IsSameDefinition(*CatalogItem, Item)) return false;
-            if (FrozenWeaponRules)
-            {
-                if (OwnedItemIds.Contains(Item.ItemInstanceId)) return false;
-                OwnedItemIds.Add(Item.ItemInstanceId);
-            }
-        }
-        if (Save->WeaponSkillAcquisitionVersion == 1 && Member.bCreated)
-        {
-            TArray<FSoftObjectPath> ExpectedSkills;
-            if (Member.InnateSkills.IsEmpty() || !RunEquipmentRules::BuildEquippedSkills(Member, ExpectedSkills, OutError) || ExpectedSkills != Member.Skills) return false;
-        }
-        else if (!Member.InnateSkills.IsEmpty()) return false;
-        if (Member.bCreated)
-        {
-            FProfessionDefinition Definition;
-            const bool bInitialHP = Member.CurrentHP == -1.0f && Save->Phase == ERunPhase::Map && Save->CompletedNodes.IsEmpty();
-            if (Member.CharacterName.ToString().TrimStartAndEnd().IsEmpty() || (Member.CurrentHP < 0.0f && !bInitialHP))
+            if (Member.SlotIndex < 0 || Member.SlotIndex >= 4 || Slots.Contains(Member.SlotIndex) || !FMath::IsFinite(Member.CurrentHP) || Member.CurrentHP < -1.0f || Member.Gold < 0)
             {
                 return false;
             }
-            FText ProfessionError;
-            if (!Catalog->ResolveProfession(Member.ClassId, Definition, ProfessionError))
-            {
-                OutError = FText::Format(NSLOCTEXT("RunCheckpoint", "SavedProfessionUnsupported", "저장된 직업 '{0}'을 현재 직업 설정으로 불러올 수 없습니다. 저장 원본을 유지합니다. {1}"), FText::FromName(Member.ClassId), ProfessionError);
-                return false;
-            }
-            if (Save->TargetRun.LevelDesign.SchemaVersion == 1)
-            {
-                UTargetRunDefinitionDataAsset::ApplyGrowth(Save->TargetRun, Save->CompletedNodes.Num(), Definition);
-                if (!UnitDataRules::IsValidHealth(Definition.MaxHP, Member.CurrentHP)) return false;
-            }
-            if (!Catalog->ValidateMemberAppearance(Member, MemberError))
+            Slots.Add(Member.SlotIndex);
+            if (!Member.bCreated && !Member.Appearance.IsEmpty()) return false;
+            if ((!Member.bCreated || !Member.bHasSkillLoadout) && (Member.Gold != 0 || !Member.Skills.IsEmpty() || !Member.Items.IsEmpty())) return false;
+            if (Save->ItemShopState.SchemaVersion == 0 && !Member.Items.IsEmpty()) return false;
+            FText MemberError;
+            if (!RunEquipmentRules::Validate(Member, MemberError))
             {
                 if (!MemberError.IsEmpty()) OutError = MemberError;
                 return false;
             }
-            TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills;
-            FText SkillsError;
-            if (!Catalog->ResolveMemberSkills(Member, Skills, SkillsError))
+            for (const FRunItemDefinition& Item : Member.Items)
             {
-                OutError = SkillsError;
-                return false;
+                const FRunItemDefinition* CatalogItem = Save->ItemShopState.Catalog.FindByPredicate([&Item](const FRunItemDefinition& Candidate) { return Candidate.Asset == Item.Asset; });
+                if (!CatalogItem || !RunItemShopCatalog::IsSameBaseDefinition(*CatalogItem, Item)) return false;
+                if (FrozenWeaponRules ? !RunWeaponSkillRules::ValidateGeneratedCopy(Item, *FrozenWeaponRules, OutError) : !RunItemShopCatalog::IsSameDefinition(*CatalogItem, Item)) return false;
+                if (FrozenWeaponRules)
+                {
+                    if (OwnedItemIds.Contains(Item.ItemInstanceId)) return false;
+                    OwnedItemIds.Add(Item.ItemInstanceId);
+                }
             }
-            if (Save->SkillShopState.SchemaVersion == 1 && !Member.bHasSkillLoadout) return false;
-            ++Created;
-            Living += Member.CurrentHP != 0.0f ? 1 : 0;
+            if (Save->WeaponSkillAcquisitionVersion == 1 && Member.bCreated)
+            {
+                TArray<FSoftObjectPath> ExpectedSkills;
+                if (Member.InnateSkills.IsEmpty() || !RunEquipmentRules::BuildEquippedSkills(Member, ExpectedSkills, OutError) || ExpectedSkills != Member.Skills) return false;
+            }
+            else if (!Member.InnateSkills.IsEmpty()) return false;
+            if (Member.bCreated)
+            {
+                FProfessionDefinition Definition;
+                const bool bInitialHP = Member.CurrentHP == -1.0f && Save->Phase == ERunPhase::Map && Save->CompletedNodes.IsEmpty();
+                if (Member.CharacterName.ToString().TrimStartAndEnd().IsEmpty() || (Member.CurrentHP < 0.0f && !bInitialHP))
+                {
+                    return false;
+                }
+                FText ProfessionError;
+                if (!Catalog.ResolveProfession(Member.ClassId, Definition, ProfessionError))
+                {
+                    OutError = FText::Format(NSLOCTEXT("RunCheckpoint", "SavedProfessionUnsupported", "저장된 직업 '{0}'을 현재 직업 설정으로 불러올 수 없습니다. 저장 원본을 유지합니다. {1}"), FText::FromName(Member.ClassId), ProfessionError);
+                    return false;
+                }
+                if (Save->TargetRun.LevelDesign.SchemaVersion == 1)
+                {
+                    UTargetRunDefinitionDataAsset::ApplyGrowth(Save->TargetRun, Save->CompletedNodes.Num(), Definition);
+                    // Equipped HP bonuses raise the cap; the bonus-less cap stays accepted so previously written saves still load.
+                    // 장착 HP 보너스가 상한을 올리며, 이전에 기록된 저장도 불러오도록 보너스 없는 상한도 계속 허용합니다.
+                    FProfessionDefinition Equipped;
+                    FText EquippedError;
+                    const float MaxHP = URunStateSubsystem::ResolveProfessionAt(Catalog, Save->TargetRun, Save->CompletedNodes.Num(), Member, Equipped, EquippedError) ? FMath::Max(Definition.MaxHP, Equipped.MaxHP) : Definition.MaxHP;
+                    if (!UnitDataRules::IsValidHealth(MaxHP, Member.CurrentHP)) return false;
+                }
+                if (!Catalog.ValidateMemberAppearance(Member, MemberError))
+                {
+                    if (!MemberError.IsEmpty()) OutError = MemberError;
+                    return false;
+                }
+                TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills;
+                FText SkillsError;
+                if (!Catalog.ResolveMemberSkills(Member, Skills, SkillsError))
+                {
+                    OutError = SkillsError;
+                    return false;
+                }
+                if (Save->SkillShopState.SchemaVersion == 1 && !Member.bHasSkillLoadout) return false;
+                ++OutCreated;
+                OutLiving += Member.CurrentHP != 0.0f ? 1 : 0;
+            }
         }
+        return true;
     }
-    if (Save->TargetRun.LevelDesign.SchemaVersion == 1 && Save->TargetRun.LevelDesign.PartySize != Created) return false;
-    const bool bCombat = Save->Phase == ERunPhase::Combat;
-    if (!RunProgressRules::ValidatePhase(Progress, Created > 0, Living > 0) || (bCombat && !Format.bSupportsCombat) || (Format.bRequiresCombat && !bCombat))
+
+    // Combat-checkpoint checks: frozen enemy roster and player HP/MP/consumables/skills/control mode.
+    // 전투 체크포인트 검사: 고정 적 편성과 아군 HP/MP/소모품/스킬/조작 방식을 대조합니다.
+    bool ValidateSaveCombat(const URunSaveGame* Save, const FRunSaveFormat& Format, FText& OutError)
     {
-        return false;
-    }
-    if (bCombat)
-    {
+        const bool bManaged = Format.bManaged;
         const FCombatCheckpointData& Checkpoint = Save->CombatCheckpoint;
         if (Save->TargetRun.SchemaVersion == 1)
         {
@@ -501,7 +427,111 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
                 }
             }
         }
+        return true;
     }
+}
+
+bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError) const
+{
+    const FText DefaultError = NSLOCTEXT("RunCheckpoint", "InvalidSaveData", "저장 파일이 손상되었거나 현재 버전·직업 설정과 호환되지 않습니다.");
+    bool bValid = false;
+    // Successful nested validators may clear their output before a later structural check rejects the save.
+    // 하위 검증이 성공하며 오류를 비운 뒤 구조 검사에서 저장을 거절해도 실패 이유를 유지합니다.
+    ON_SCOPE_EXIT
+    {
+        if (!bValid && OutError.IsEmpty()) OutError = DefaultError;
+        if (!bValid) UE_LOG(LogProjectA, Warning, TEXT("[RunState] Run save validation rejected: %s"), *OutError.ToString());
+    };
+    OutError = DefaultError;
+    FRunSaveFormat Format;
+    if (!Save || !FRunSaveFormat::Resolve(Save->Version, Format) || Save->Party.IsEmpty() || Save->Party.Num() > 4)
+    {
+        return false;
+    }
+    const FRunRouteDefinition* SavedRoute = RunProgressRules::GetRouteForNodes(Save->Nodes);
+    if (!SavedRoute) return false;
+    const FRunRouteDefinition& Route = *SavedRoute;
+    const FRunProgressView Progress{Save->Nodes, Save->CompletedNodes, Save->CurrentNode, Save->CurrentEncounter, Save->Phase, Save->Result};
+    if (!RunProgressRules::ValidateNodes(Route, Progress) || !RunProgressRules::ValidateEncounterProgress(Route, Progress, Save->EncounterProgress)) return false;
+    if (!UTargetRunDefinitionDataAsset::Validate(Save->TargetRun, Progress, Save->EncounterProgress, OutError)) return false;
+    if (!RunDungeonPlan::Validate(*Save, OutError)) return false;
+    if (Save->WeaponSkillAcquisitionVersion < 0 || Save->WeaponSkillAcquisitionVersion > 1 || (Save->WeaponSkillAcquisitionVersion == 1 && Save->TargetRun.SchemaVersion != 1)) return false;
+    if (!RunWeaponSkillRules::Validate(Save->WeaponSkillRules, OutError) || Save->WeaponSkillRules.SchemaVersion != Save->WeaponSkillAcquisitionVersion) return false;
+    if (Save->WeaponSkillAcquisitionVersion == 1 && (Save->SkillShopState.SchemaVersion != 0 || Save->TargetRun.EncounterPool.ContainsByPredicate([](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag().MatchesTag(FRunEncounterOffer::GetSkillShopTag()); }))) return false;
+    if (!ValidateRecoverySave(Save, OutError)) return false;
+    if (Save->TargetRun.SchemaVersion == 1 && (Format.bManaged || Save->Identity.Origin != ERunIdentityOrigin::LocalDevelopment || Save->Identity.OriginalParticipants.Num() != 1)) return false;
+    if (Save->EncounterProgress.SchemaVersion != 0 && Save->Identity.Origin == ERunIdentityOrigin::LegacyOffline) return false;
+    if (!ValidateGoldRewardState(Save))
+    {
+        OutError = NSLOCTEXT("RunCheckpoint", "InvalidRewardState", "저장된 전투 보상 또는 수령 기록이 현재 진행·캐릭터 정보와 일치하지 않습니다.");
+        return false;
+    }
+    FText ShopError;
+    if (!URunEncounterPoolDataAsset::ValidateSkillShop(Save->SkillShopState, ShopError))
+    {
+        OutError = ShopError;
+        return false;
+    }
+    if (!ValidateSaveItemShop(Save, Route, OutError)) return false;
+    // Legacy saves remain offline; missing or damaged ownership must never downgrade a new save.
+    // 기존 저장은 오프라인으로 유지하며 새 저장의 누락·손상된 소유권을 구버전으로 우회하지 않습니다.
+    if (Format.bLegacyOffline != (Save->Identity.Origin == ERunIdentityOrigin::LegacyOffline))
+    {
+        return false;
+    }
+    const bool bManaged = Format.bManaged;
+    const FRunParticipationData EmptyParticipation;
+    if (bManaged)
+    {
+        if (Save->Identity.Origin != ERunIdentityOrigin::LocalDevelopment || Save->Identity.SchemaVersion != URunIdentityLibrary::CurrentSchemaVersion || Save->Identity.OriginalParticipants.Num() < 2) return false;
+        FText ParticipationError;
+        if (!URunParticipationLibrary::Validate(Save->Participation, Save->Identity, Save->Party, ParticipationError))
+        {
+            OutError = ParticipationError;
+            return false;
+        }
+    }
+    else if (!FRunParticipationData::StaticStruct()->CompareScriptStruct(&Save->Participation, &EmptyParticipation, 0))
+    {
+        return false;
+    }
+    const FCombatCheckpointData EmptyCheckpoint;
+    if (!Format.bRequiresCombat && !(bManaged && Save->Phase == ERunPhase::Combat) && !FCombatCheckpointData::StaticStruct()->CompareScriptStruct(&Save->CombatCheckpoint, &EmptyCheckpoint, 0))
+    {
+        return false;
+    }
+    FText IdentityError;
+    if (!URunIdentityLibrary::ValidateIdentity(Save->Identity, Save->Party, IdentityError))
+    {
+        OutError = IdentityError;
+        return false;
+    }
+    if (!bManaged && Save->Identity.Origin == ERunIdentityOrigin::LocalDevelopment && Save->Identity.OriginalParticipants.Num() == 1)
+    {
+        int32 PlayerSlot = INDEX_NONE;
+        FText SelectionError;
+        if (!URunParticipationLibrary::ResolveStandalonePlayerSlot(Save->Party, PlayerSlot, SelectionError))
+        {
+            OutError = SelectionError;
+            return false;
+        }
+    }
+    UPartyDefinitionDataAsset* Catalog = Cast<UPartyDefinitionDataAsset>(Save->Catalog.TryLoad());
+    if (!Catalog)
+    {
+        OutError = NSLOCTEXT("RunCheckpoint", "MissingPartyCatalog", "저장에 필요한 파티 직업 설정이 없거나 불러올 수 없습니다.");
+        return false;
+    }
+    int32 Created = 0;
+    int32 Living = 0;
+    if (!ValidateSaveParty(Save, *Catalog, Created, Living, OutError)) return false;
+    if (Save->TargetRun.LevelDesign.SchemaVersion == 1 && Save->TargetRun.LevelDesign.PartySize != Created) return false;
+    const bool bCombat = Save->Phase == ERunPhase::Combat;
+    if (!RunProgressRules::ValidatePhase(Progress, Created > 0, Living > 0) || (bCombat && !Format.bSupportsCombat) || (Format.bRequiresCombat && !bCombat))
+    {
+        return false;
+    }
+    if (bCombat && !ValidateSaveCombat(Save, Format, OutError)) return false;
     bValid = true;
     OutError = FText::GetEmpty();
     return true;
@@ -541,7 +571,14 @@ bool URunStateSubsystem::WriteSaveData(URunSaveGame* Save, FText& OutError)
     if (ProjectARandom::IsBalanceSimulation()) return !bManagedRun;
     if (!bManagedRun)
     {
-        if (FRunSaveFormat::IsManaged(Save->Version)) return false;
+        // An unmanaged Run must never persist a managed envelope; report it instead of failing silently.
+        // 비관리 Run은 관리 형식을 저장하지 않으며 조용히 실패하지 않고 이유를 알립니다.
+        if (FRunSaveFormat::IsManaged(Save->Version))
+        {
+            UE_LOG(LogProjectA, Warning, TEXT("[RunState] Unmanaged Run attempted to write a managed save format (version %d)."), Save->Version);
+            OutError = NSLOCTEXT("RunCheckpoint", "ManagedLease", "현재 관리 Run Host의 유효한 실행 lease가 있어야 저장할 수 있습니다.");
+            return false;
+        }
         return FRunCheckpointStorage::Save(Save, SaveSlot, OutError);
     }
     if (!FRunSaveFormat::IsManaged(Save->Version) || !HasManagedLease() || !FRunIdentityData::StaticStruct()->CompareScriptStruct(&Save->Identity, &RunIdentity, 0) || !FRunParticipationData::StaticStruct()->CompareScriptStruct(&Save->Participation, &Participation, 0))
@@ -749,26 +786,7 @@ bool URunStateSubsystem::SurrenderStandaloneSavedRun(const FString& ExpectedToke
     if (!FRunCheckpointStorage::DeleteIfUnchanged(SaveSlot, ExpectedToken, OutError)) return false;
     // Publish cleared memory only after the confirmed file is deleted, preventing automatic save resurrection.
     // 확인한 파일이 삭제된 뒤에만 메모리 초기화를 공개하여 자동 저장으로 진행이 되살아나지 않게 합니다.
-    bCheckpointSaving = false;
-    RunIdentity = FRunIdentityData();
-    Participation = FRunParticipationData();
-    EncounterProgress = FRunEncounterProgress();
-    DungeonState = FRunDungeonState();
-    SkillShopState = FRunSkillShopState();
-    ItemShopState = FRunItemShopState();
-    TargetRun = FRunTargetState();
-    WeaponSkillAcquisitionVersion = 0;
-    WeaponSkillRules = FRunWeaponSkillRulesState();
-    GoldRewardState = FRunGoldRewardState();
-    PendingGoldRewardState = FRunGoldRewardState();
-    PartyMembers.Reset();
-    Nodes.Reset();
-    CompletedNodes.Reset();
-    CurrentNodeId = CurrentEncounterId = NAME_None;
-    Phase = ERunPhase::None;
-    LastResult = ECombatResult::None;
-    CombatCheckpoint = FCombatCheckpointData();
-    SaveError = FText::GetEmpty();
+    ClearRunMemory();
     OnRunStateChanged.Broadcast();
     return true;
 }
@@ -849,10 +867,20 @@ bool URunStateSubsystem::HasManagedLease() const
 
 bool URunStateSubsystem::CanMutateManagedRun() const { return !bManagedRun || HasManagedLease(); }
 
+const UPartyDefinitionDataAsset* URunStateSubsystem::GetPartyCatalog() const
+{
+    return PartyDefinition ? PartyDefinition.Get() : GetDefault<UPartyDefinitionDataAsset>();
+}
+
+const URunEncounterPoolDataAsset* URunStateSubsystem::GetEncounterPool() const
+{
+    return PartyDefinition && PartyDefinition->RunEncounterPool ? PartyDefinition->RunEncounterPool.Get() : GetDefault<URunEncounterPoolDataAsset>();
+}
+
 URunSaveGame* URunStateSubsystem::CreateInitialSaveData(const TArray<FRunPartyMember>& Members, const FRunIdentityData& Identity, FText& OutError) const
 {
     URunSaveGame* Save = NewObject<URunSaveGame>();
-    const URunEncounterPoolDataAsset* Pool = PartyDefinition && PartyDefinition->RunEncounterPool ? PartyDefinition->RunEncounterPool.Get() : GetDefault<URunEncounterPoolDataAsset>();
+    const URunEncounterPoolDataAsset* Pool = GetEncounterPool();
     if (!Pool->BuildFixedOffers(Save->EncounterProgress.Offers, OutError)) return nullptr;
     if (!Pool->BuildSkillShop(Save->SkillShopState, OutError)) return nullptr;
     if (!RunItemShopCatalog::Load(Save->ItemShopState.Catalog, OutError)) return nullptr;
@@ -869,6 +897,7 @@ URunSaveGame* URunStateSubsystem::CreateInitialSaveData(const TArray<FRunPartyMe
         for (FRunPartyMember& Member : Save->Party) Member.bPlayerControlled = Member.bCreated && Member.SlotIndex == PlayerSlot;
     }
     Save->Party.Sort([](const FRunPartyMember& Left, const FRunPartyMember& Right) { return Left.SlotIndex < Right.SlotIndex; });
+    const UPartyDefinitionDataAsset* Catalog = GetPartyCatalog();
     for (FRunPartyMember& Member : Save->Party)
     {
         if (!Member.bCreated && !Member.Appearance.IsEmpty())
@@ -886,7 +915,6 @@ URunSaveGame* URunStateSubsystem::CreateInitialSaveData(const TArray<FRunPartyMe
         Member.Consumables.Reset();
         if (Member.bCreated)
         {
-            const UPartyDefinitionDataAsset* Catalog = PartyDefinition ? PartyDefinition.Get() : GetDefault<UPartyDefinitionDataAsset>();
             TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills;
             if (!Catalog->ValidateMemberAppearance(Member, OutError)) return nullptr;
             if (!Catalog->ResolveStartingSkills(Member.ClassId, Skills, OutError)) return nullptr;
@@ -1108,27 +1136,7 @@ void URunStateSubsystem::CloseManagedRun()
     ManagedStamp = FRunAuthorityStamp();
     bManagedRun = false;
     bManagedResumePending = false;
-    bCheckpointSaving = false;
-    RunIdentity = FRunIdentityData();
-    Participation = FRunParticipationData();
-    EncounterProgress = FRunEncounterProgress();
-    DungeonState = FRunDungeonState();
-    TargetRun = FRunTargetState();
-    SkillShopState = FRunSkillShopState();
-    ItemShopState = FRunItemShopState();
-    WeaponSkillAcquisitionVersion = 0;
-    WeaponSkillRules = FRunWeaponSkillRulesState();
-    GoldRewardState = FRunGoldRewardState();
-    PendingGoldRewardState = FRunGoldRewardState();
-    PartyMembers.Reset();
-    Nodes.Reset();
-    CompletedNodes.Reset();
-    CurrentNodeId = NAME_None;
-    CurrentEncounterId = NAME_None;
-    Phase = ERunPhase::None;
-    LastResult = ECombatResult::None;
-    CombatCheckpoint = FCombatCheckpointData();
-    SaveError = FText::GetEmpty();
+    ClearRunMemory();
     OnRunStateChanged.Broadcast();
 }
 
@@ -1243,7 +1251,6 @@ bool URunStateSubsystem::InitializeIdentifiedRun(const TArray<FRunPartyMember>& 
     if (bTarget)
     {
         if (!ConfigureTargetRun(Save.Get(), OutError) || !ValidateSave(Save.Get(), OutError)) return false;
-        return CommitSaveCandidate(Save.Get(), OutError);
     }
     return CommitSaveCandidate(Save.Get(), OutError);
 }
@@ -1288,7 +1295,6 @@ bool URunStateSubsystem::BeginEncounter(FName NodeId, FGameplayTag DifficultyTag
     CombatCheckpoint = FCombatCheckpointData();
     LastResult = ECombatResult::None;
     Phase = ERunPhase::Preparing;
-    AutoSaveCheckpoint();
     OnRunStateChanged.Broadcast();
     return true;
 }
@@ -1301,7 +1307,6 @@ bool URunStateSubsystem::MarkCombatStarted()
     }
 
     Phase = ERunPhase::Combat;
-    AutoSaveCheckpoint();
     OnRunStateChanged.Broadcast();
     return true;
 }
@@ -1352,7 +1357,11 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
     for (const TPair<int32, TArray<FRunConsumableStack>>& Entry : FinalConsumables)
     {
         FRunPartyMember* Member = Save->Party.FindByPredicate([&Entry](const FRunPartyMember& Candidate) { return Candidate.bCreated && Candidate.SlotIndex == Entry.Key; });
-        if (!Member) return false;
+        if (!Member)
+        {
+            SaveError = NSLOCTEXT("RunCheckpoint", "FinalConsumables", "전투 결과의 소모품 캐릭터 슬롯이 유효하지 않습니다. 기존 파티와 저장을 유지합니다.");
+            return false;
+        }
         Member->Consumables = Entry.Value;
     }
     if (!ValidateRecoverySave(Save.Get(), SaveError)) return false;
@@ -1362,25 +1371,43 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
         // 이전 상한으로 저장 체력과 최종 체력을 확인한 뒤 미공개 결과 안에서만 휴식 회복을 적용합니다.
         const int32 GroupIndex = CompletedNodes.Num() / 2;
         const UPartyDefinitionDataAsset* Catalog = Cast<UPartyDefinitionDataAsset>(Save->Catalog.TryLoad());
-        if (!Catalog || !Save->TargetRun.LevelDesign.Rules.IsValidIndex(GroupIndex)) return false;
+        if (!Catalog || !Save->TargetRun.LevelDesign.Rules.IsValidIndex(GroupIndex))
+        {
+            SaveError = NSLOCTEXT("RunLevelDesign", "RestRuleMissing", "휴식 회복 규칙 또는 파티 카탈로그를 찾을 수 없습니다. 기존 파티와 저장을 유지합니다.");
+            return false;
+        }
         const float RestHP = Save->TargetRun.LevelDesign.Rules[GroupIndex].RestHP;
-        if (!UnitDataRules::IsValidAttribute(RestHP)) return false;
+        if (!UnitDataRules::IsValidAttribute(RestHP))
+        {
+            SaveError = NSLOCTEXT("RunLevelDesign", "RestInvalidAmount", "휴식 회복량이 유효하지 않습니다. 기존 파티와 저장을 유지합니다.");
+            return false;
+        }
         for (FRunPartyMember& Member : Save->Party)
         {
             if (!Member.bCreated) continue;
             const FRunPartyMember* Previous = PartyMembers.FindByPredicate([&Member](const FRunPartyMember& Candidate) { return Candidate.bCreated && Candidate.SlotIndex == Member.SlotIndex; });
             FProfessionDefinition Profession;
-            if (!Previous || !Catalog->ResolveProfession(Member.ClassId, Profession, SaveError)) return false;
+            if (!Previous)
+            {
+                SaveError = NSLOCTEXT("RunLevelDesign", "RestMissingMember", "휴식 회복 대상 캐릭터를 현재 파티에서 찾을 수 없습니다. 기존 파티와 저장을 유지합니다.");
+                return false;
+            }
+            if (!Catalog->ResolveProfession(Member.ClassId, Profession, SaveError)) return false;
             FProfessionDefinition Current = Profession;
             UTargetRunDefinitionDataAsset::ApplyGrowth(Save->TargetRun, Save->CompletedNodes.Num(), Current);
-            if (!UnitDataRules::IsValidHealth(Current.MaxHP, Previous->CurrentHP) || !UnitDataRules::IsValidHealth(Current.MaxHP, Member.CurrentHP))
+            // Pre-rest HP may reach the equipped maximum that combat used, or the bonus-less one accepted for older saves.
+            // 휴식 전 체력은 전투가 사용한 장착 최대치 또는 이전 저장에서 허용하던 보너스 없는 최대치까지 가능합니다.
+            FProfessionDefinition Equipped;
+            const float CurrentMaxHP = ResolveProfessionAt(*Catalog, Save->TargetRun, Save->CompletedNodes.Num(), Member, Equipped, SaveError) ? FMath::Max(Current.MaxHP, Equipped.MaxHP) : Current.MaxHP;
+            if (!UnitDataRules::IsValidHealth(CurrentMaxHP, Previous->CurrentHP) || !UnitDataRules::IsValidHealth(CurrentMaxHP, Member.CurrentHP))
             {
                 SaveError = NSLOCTEXT("RunLevelDesign", "RestInvalidHP", "휴식 회복 전 체력이 현재 최대 체력을 벗어났습니다. 기존 파티와 저장을 유지합니다.");
                 return false;
             }
-            UTargetRunDefinitionDataAsset::ApplyGrowth(Save->TargetRun, Save->CompletedNodes.Num() + 1, Profession);
-            if (!UnitDataRules::IsValidMaxHP(Profession.MaxHP)) return false;
-            if (Member.CurrentHP > 0.0f) Member.CurrentHP = FMath::Min(Profession.MaxHP, Member.CurrentHP + RestHP);
+            // Rest heals up to the grown equipped maximum and never lowers HP that is already above it.
+            // 휴식은 성장 후 장착 최대치까지 회복하며 이미 그보다 높은 체력을 낮추지 않습니다.
+            if (!ResolveProfessionAt(*Catalog, Save->TargetRun, Save->CompletedNodes.Num() + 1, Member, Profession, SaveError)) return false;
+            if (Member.CurrentHP > 0.0f) Member.CurrentHP = FMath::Max(Member.CurrentHP, FMath::Min(Profession.MaxHP, Member.CurrentHP + RestHP));
         }
     }
     if (Result == ECombatResult::Victory && IsTargetRun())
@@ -1412,7 +1439,7 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
     {
         if (PendingGoldRewardState.NodeId != CurrentNodeId)
         {
-            const URunEncounterPoolDataAsset* Pool = PartyDefinition && PartyDefinition->RunEncounterPool ? PartyDefinition->RunEncounterPool.Get() : GetDefault<URunEncounterPoolDataAsset>();
+            const URunEncounterPoolDataAsset* Pool = GetEncounterPool();
             if (!Pool->BuildGoldRewards(CurrentNodeId, PendingGoldRewardState, SaveError)) return false;
         }
         Save->GoldRewardState = PendingGoldRewardState;
@@ -1541,7 +1568,11 @@ bool URunStateSubsystem::SelectRunEncounter(FName EncounterId)
     Save->Phase = ERunPhase::Shop;
     if (Offer->IsService())
     {
-        if (Save->TargetRun.Recovery.Revision == MAX_int32) return false;
+        if (Save->TargetRun.Recovery.Revision == MAX_int32)
+        {
+            SaveError = NSLOCTEXT("RunCheckpoint", "RecoveryRevisionOverflow", "회복 상점 갱신 횟수가 한도에 도달해 시설을 열 수 없습니다.");
+            return false;
+        }
         ++Save->TargetRun.Recovery.Revision;
     }
     const FRunWeaponSkillRulesState* FrozenWeaponRules = Save->WeaponSkillRules.SchemaVersion == 1 ? &Save->WeaponSkillRules : nullptr;
@@ -1775,7 +1806,11 @@ void URunStateSubsystem::StashTownShopStock(URunSaveGame& Save)
 bool URunStateSubsystem::OpenTownShopStock(URunSaveGame& Save, const FRunEncounterOffer& Offer, FText& OutError)
 {
     FRunItemShopState& Shop = Save.ItemShopState;
-    if (Shop.Revision == MAX_int32) return false;
+    if (Shop.Revision == MAX_int32)
+    {
+        OutError = NSLOCTEXT("RunItemShop", "ShopRevisionOverflow", "상점 갱신 횟수가 한도에 도달해 상점을 열 수 없습니다.");
+        return false;
+    }
     if (const FRunTownShopStock* Stock = Save.EncounterProgress.FindTownStock(Offer.EncounterId))
     {
         // Reopen the stock this visit already showed; a fresh revision rejects requests aimed at another building.

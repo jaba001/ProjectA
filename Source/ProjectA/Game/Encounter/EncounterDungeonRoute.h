@@ -110,6 +110,7 @@ private:
     int32 LayoutVariant = 0;
     int32 TravelSegmentIndex = 0;
     int32 StageDirection = INDEX_NONE;
+    int32 LoopEntranceSealIndex = INDEX_NONE;
     float SegmentSeconds = 0.0f;
     float TravelSeconds = 0.f;
     float TravelElapsedSeconds = 0.f;

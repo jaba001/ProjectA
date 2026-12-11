@@ -187,10 +187,6 @@ void UEncyclopediaWidget::NativeOnInitialized()
 void UEncyclopediaWidget::NativeOnActivated()
 {
     Super::NativeOnActivated();
-    if (AMainMenuPlayerController* Controller = Cast<AMainMenuPlayerController>(GetOwningPlayer()))
-    {
-        if (UMainMenuRootWidget* Root = Controller->GetMainMenuRootWidget()) Root->SetMainStackHiddenByMenu(true);
-    }
     BeginLoad();
 }
 
@@ -232,7 +228,7 @@ void UEncyclopediaWidget::FinishLoad()
     {
         bLoadedRuleDependencies = true;
         TArray<FSoftObjectPath> Paths = SkillPaths;
-        const URunWeaponSkillRulesDataAsset* Rules = Party && Party->WeaponSkillRules ? Party->WeaponSkillRules.Get() : GetDefault<URunWeaponSkillRulesDataAsset>();
+        const URunWeaponSkillRulesDataAsset* Rules = URunWeaponSkillRulesDataAsset::ResolveForParty(Party);
         bool bNeedsLoad = false;
         for (const FRunWeaponSkillCandidate& Candidate : Rules->Rules.Candidates)
         {

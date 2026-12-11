@@ -6,6 +6,7 @@
 #include "Misc/Paths.h"
 #include "NativeGameplayTags.h"
 #include "Serialization/Csv/CsvParser.h"
+#include "Types/ProjectACsv.h"
 
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemArmorBracers, "Item.Armor.Hands.Bracers");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemAccessoryCloak, "Item.Accessory.Cloak");
@@ -31,7 +32,7 @@ namespace
 bool RunArmorCatalog::Load(TArray<FRunItemDefinition>& OutCatalog, FText& OutError)
 {
     FString CsvText;
-    if (!FFileHelper::LoadFileToString(CsvText, *FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/ARMOR_ASSETS.csv"))))
+    if (!ProjectACsv::LoadDataCatalog(TEXT("ARMOR_ASSETS.csv"), CsvText))
     {
         OutError = NSLOCTEXT("RunArmorCatalog", "MissingCatalog", "방어구 에셋 CSV를 읽을 수 없습니다.");
         return false;
@@ -45,8 +46,7 @@ bool RunArmorCatalog::LoadFromString(FString CsvText, TArray<FRunItemDefinition>
     const FCsvParser Parser(MoveTemp(CsvText));
     const FCsvParser::FRows& Rows = Parser.GetRows();
     const TCHAR* Headers[] = { TEXT("장비 종류"), TEXT("위치"), TEXT("에셋 이름"), TEXT("가격(G)"), TEXT("게임 내 이름"), TEXT("등급"), TEXT("분류 근거") };
-    bool bValidHeader = Rows.Num() > 1 && Rows[0].Num() == UE_ARRAY_COUNT(Headers);
-    for (int32 Index = 0; bValidHeader && Index < UE_ARRAY_COUNT(Headers); ++Index) bValidHeader = FCString::Strcmp(Rows[0][Index], Headers[Index]) == 0;
+    bool bValidHeader = Rows.Num() > 1 && ProjectACsv::HasExactHeader(Rows, Headers);
     if (!bValidHeader)
     {
         OutError = NSLOCTEXT("RunArmorCatalog", "InvalidHeader", "방어구 에셋 CSV의 열 또는 행 개수가 올바르지 않습니다.");
@@ -71,7 +71,7 @@ bool RunArmorCatalog::LoadFromString(FString CsvText, TArray<FRunItemDefinition>
         Item.DisplayName = FText::FromString(FString(Row[4]).TrimStartAndEnd());
         Item.CatalogRarityTag = RunItemShopCatalog::ResolveRarityTag(Row[5]);
         if (CategoryTag.IsValid()) Item.Tags.AddTag(CategoryTag);
-        const bool bValidPrice = LexTryParseString(Item.Price, Row[3]) && Item.Price > 0;
+        const bool bValidPrice = RunItemShopCatalog::ParsePrice(Row[3], Item.Price);
         if (!CategoryTag.IsValid() || !AssetPath.StartsWith(TEXT("/Game/")) || !FPackageName::IsValidObjectPath(AssetPath) || Assets.Contains(Item.Asset) || Item.DisplayName.IsEmpty() || !bValidPrice || !Item.CatalogRarityTag.IsValid() || !URunEquipmentCatalog::Get().ResolveProfile(Item))
         {
             OutError = RowError;

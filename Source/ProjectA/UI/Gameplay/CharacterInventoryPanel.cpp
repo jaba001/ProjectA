@@ -42,12 +42,6 @@ namespace
         return Category;
     }
 
-    FText PotionEffect(const FRunPotionDefinition& Potion)
-    {
-        const FText Resource = Potion.ItemTag == RunRecoveryRules::GetManaPotionTag() ? NSLOCTEXT("RunPotion", "MP", "MP") : NSLOCTEXT("RunPotion", "HP", "HP");
-        return Potion.bRestoreFull ? FText::Format(NSLOCTEXT("RunPotion", "FullEffect", "{0} 전부 회복"), Resource) : FText::Format(NSLOCTEXT("RunPotion", "AmountEffect", "{0} {1} 회복"), Resource, FText::AsNumber(Potion.Amount));
-    }
-
     FText SlotName(FGameplayTag Slot)
     {
         return URunEquipmentCatalog::GetSlotTags().Contains(Slot) ? RunItemPresentation::SlotName(Slot) : FText::GetEmpty();
@@ -332,8 +326,8 @@ void UCharacterInventoryPanel::AddPotion(const FRunPotionDefinition& Potion, int
     InfoSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
     InfoSlot->SetVerticalAlignment(VAlign_Center);
     UTextBlock* Name = AddText(Info, Potion.DisplayName, 16, 2.0f);
-    if (const FRunWeaponRarityRule* Rarity = DisplayedRarities.FindByPredicate([&Potion](const FRunWeaponRarityRule& Rule) { return Rule.RarityTag == Potion.RarityTag; })) Name->SetColorAndOpacity(Rarity->Color);
-    AddText(Info, FText::Format(NSLOCTEXT("RunPotion", "BagLine", "{0} · 보유 {1}개"), PotionEffect(Potion), FText::AsNumber(Quantity)), 14, 0.0f);
+    if (const FRunWeaponRarityRule* Rarity = RunItemPresentation::FindRarity(Potion, DisplayedRarities)) Name->SetColorAndOpacity(Rarity->Color);
+    AddText(Info, FText::Format(NSLOCTEXT("RunPotion", "BagLine", "{0} · 보유 {1}개"), RunItemPresentation::PotionEffect(Potion), FText::AsNumber(Quantity)), 14, 0.0f);
     const bool bMana = Potion.ItemTag == RunRecoveryRules::GetManaPotionTag();
     const bool bNeeded = bMana ? DisplayedMember.CurrentMP >= 0.f && DisplayedMember.CurrentMP < DisplayedMaxMP : DisplayedMember.CurrentHP > 0.f && DisplayedMember.CurrentHP < DisplayedMaxHP;
     USizeBox* ButtonSize = WidgetTree->ConstructWidget<USizeBox>();
@@ -388,7 +382,7 @@ void UCharacterInventoryPanel::RefreshInventory(const FGameplayViewState& View, 
     // 표시 상태가 갱신되면 아이템 인덱스가 같아도 로컬 판매 확인을 취소합니다.
     bConfirmingSale = false;
     SaleCommand = FRunItemSaleCommand();
-    const FRunPartyMember* Member = CharacterId.IsValid() ? View.PartyMembers.FindByPredicate([CharacterId](const FRunPartyMember& Candidate) { return Candidate.CharacterId == CharacterId && Candidate.bCreated; }) : nullptr;
+    const FRunPartyMember* Member = View.FindCreatedMember(CharacterId);
     // Preserve a selection only when the same character still owns the same indexed copy and definition.
     // 같은 캐릭터가 동일 인덱스의 사본과 정의를 계속 보유할 때만 선택을 유지합니다.
     const FRunItemDefinition* Candidate = Member && Member->Items.IsValidIndex(SelectedItemIndex) ? &Member->Items[SelectedItemIndex] : nullptr;

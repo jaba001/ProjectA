@@ -37,15 +37,15 @@ public:
 protected:
     void ResolveEffect(bool bDestroyActor = true);
 
-private:
     UFUNCTION()
     void HandleOwnerDestroyed(AActor* DestroyedActor);
 
-    UFUNCTION()
-    void OnRep_Visual();
-
     UFUNCTION(NetMulticast, Unreliable)
     void MulticastImpact(const FCombatSkillVfx& ImpactVisual, const FTransform& Transform);
+
+private:
+    UFUNCTION()
+    void OnRep_Visual();
 
     UPROPERTY(ReplicatedUsing = OnRep_Visual)
     FCombatSkillVfx Visual;

@@ -30,31 +30,7 @@ enum class ETeam : uint8
     Enemy
 };
 
-// High-level action currently being performed by a unit.
-// 유닛이 현재 수행 중인 상위 행동 종류입니다.
-UENUM(BlueprintType)
-enum class EUnitActionType : uint8
-{
-    None,
-    Skill,
-    Move,
-    Item
-};
-
-DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnUnitActionCompleted, AUnitBase*, EUnitActionType, EUnitActionResult);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnUnitDied, AUnitBase*);
-
-// Movement and action phase used while a unit is busy.
-// 유닛이 바쁜 동안 사용하는 이동 및 행동 단계입니다.
-UENUM(BlueprintType)
-enum class EUnitMovePhase : uint8
-{
-    None,
-    MovingToTile,
-    MovingToTarget,
-    WaitingForSkill,
-    ReturningToOriginalTile
-};
 
 // Base character class for all combat units.
 // 모든 전투 유닛의 기본 캐릭터 클래스입니다.
@@ -208,39 +184,11 @@ protected:
     ECollisionEnabled::Type DebugAliveCapsuleCollisionEnabled = ECollisionEnabled::NoCollision;
     bool bHasDebugAlivePresentation = false;
 
-    // Default battle orientation
-    // Player uses Yaw 90
-    // Enemy uses Yaw -90
+    // Spawn rotation captured in BeginPlay and restored when a debug ally is revived.
+    // BeginPlay에서 기록한 스폰 회전값이며 디버그 아군 부활 시 복원합니다.
     UPROPERTY()
     FRotator DefaultBattleRotation;
 
-
-public:
-    // Whether this unit is currently active in turn
-    // 현재 이 유닛의 턴이 활성화되어 있는지 여부입니다.
-    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Replicated, Category = "UnitBase|Turn")
-    bool bIsActiveTurn = false;
-
-    // Retired individual turn entry point; never activates the unit.
-    // 개별 턴 진입점은 제거되어 유닛을 활성화하지 않습니다.
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|Turn", meta = (DeprecatedFunction, DeprecationMessage = "Use round planning; this entry point only preserves legacy asset compatibility."))
-    virtual void OnTurnStart();
-
-    // Deactivate unit at turn end
-    // 턴 종료 시 유닛을 비활성화합니다.
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|Turn", meta = (DeprecatedFunction, DeprecationMessage = "Use round planning; this entry point only preserves legacy asset compatibility."))
-    virtual void OnTurnEnd();
-
-    // Flag indicating turn must end after current action
-    UPROPERTY(Replicated)
-    bool bTurnMustEndAfterCurrentAction = false;
-
-    // Check if turn must end after current action
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|Turn")
-    bool MustEndTurnAfterCurrentAction() const { return bTurnMustEndAfterCurrentAction; }
-
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|Turn")
-    bool IsActiveTurn() const { return bIsActiveTurn; }
 
 public:
     // Mana resources
@@ -318,32 +266,6 @@ public:
     ACombatGridTile* GetCurrentTile() const { return CurrentTile; }
 
 public:
-    // Movement logic
-    // Move to target tile
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|Movement", meta = (DeprecatedFunction, DeprecationMessage = "Use round planning; this entry point only preserves legacy asset compatibility."))
-    virtual void MoveToTile(ACombatGridTile* TargetTile);
-
-    // Move toward a target unit
-    // Currently used for melee attack approach
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|Movement", meta = (DeprecatedFunction, DeprecationMessage = "Use round planning; this entry point only preserves legacy asset compatibility."))
-    virtual void MoveToTarget(AUnitBase* TargetUnit);
-
-    // Return to original tile after action
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|Movement", meta = (DeprecatedFunction, DeprecationMessage = "Use round planning; this entry point only preserves legacy asset compatibility."))
-    virtual void ReturnToOriginalTile();
-
-    // Snap to tile center with interpolation
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|Movement", meta = (DeprecatedFunction, DeprecationMessage = "Use round planning; this entry point only preserves legacy asset compatibility."))
-    virtual void SnapToTile(ACombatGridTile* Tile, const FRotator& TargetRotation);
-
-    // Callback after MoveComponentTo completes
-    UFUNCTION(Category = "UnitBase|Movement", meta = (DeprecatedFunction, DeprecationMessage = "Use round planning; this entry point only preserves legacy asset compatibility."))
-    virtual void OnSnapToTileFinished();
-
-    // Callback after returning to original tile completes
-    UFUNCTION(Category = "UnitBase|Movement", meta = (DeprecatedFunction, DeprecationMessage = "Use round planning; this entry point only preserves legacy asset compatibility."))
-    virtual void OnReturnToOriginalTileFinished();
-
     // Check if unit is currently moving or acting
     UFUNCTION(BlueprintCallable, Category = "UnitBase|Movement")
     bool IsBusy() const;
@@ -353,39 +275,7 @@ public:
     UFUNCTION(BlueprintCallable, Category = "UnitBase|Action")
     void CancelCurrentAction();
 
-    FOnUnitActionCompleted OnActionCompleted;
     FOnUnitDied OnUnitDied;
-
-    // Entry point for AIController movement completion callback
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|Movement", meta = (DeprecatedFunction, DeprecationMessage = "Use round planning; this entry point only preserves legacy asset compatibility."))
-    virtual void HandleMoveCompleted();
-
-    // Entry point for AIController movement failure callback
-    virtual void HandleMoveFailed(EUnitActionResult Result = EUnitActionResult::Failed);
-
-public:
-    // Retired reflected entry points reject immediate execution.
-    // 제거된 즉시 실행 진입점은 에셋 참조 호환을 위해 거절만 수행합니다.
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|Skill", meta = (DeprecatedFunction, DeprecationMessage = "Use round planning; this entry point only preserves legacy asset compatibility."))
-    virtual void StartSkill(USkillDefinitionDataAsset* SkillData, ACombatGridTile* TargetTile);
-
-    // Execute skill on stored target using GAS Ability
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|Skill", meta = (DeprecatedFunction, DeprecationMessage = "Use round planning; this entry point only preserves legacy asset compatibility."))
-    virtual void ExecuteSkillAtTarget();
-
-    // Resolve actual target units affected by the skill
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|Skill", meta = (DeprecatedFunction, DeprecationMessage = "Use round planning; this entry point only preserves legacy asset compatibility."))
-    virtual TArray<AUnitBase*> ResolveSkillTargetUnits();
-
-    // Handle skill completion
-    // Default behavior is returning to original tile
-    UFUNCTION(Category = "UnitBase|Skill", meta = (DeprecatedFunction, DeprecationMessage = "Use round planning; this entry point only preserves legacy asset compatibility."))
-    virtual void OnSkillFinished();
-
-    // Clear skill context
-    UFUNCTION(Category = "UnitBase|Skill", meta = (DeprecatedFunction, DeprecationMessage = "Use round planning; this entry point only preserves legacy asset compatibility."))
-    virtual void ClearSkillContext();
-
 
 protected:
     // Movement action category
@@ -396,47 +286,19 @@ public:
     UFUNCTION(BlueprintCallable, Category = "UnitBase|Move")
     int32 GetMoveRange() const { return MoveRange; }
 
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|Move", meta = (DeprecatedFunction, DeprecationMessage = "Use round planning; this entry point only preserves legacy asset compatibility."))
-    virtual void StartMoveAction(ACombatGridTile* TargetTile);
-
-    UFUNCTION(Category = "UnitBase|Move", meta = (DeprecatedFunction, DeprecationMessage = "Use round planning; this entry point only preserves legacy asset compatibility."))
-    virtual void OnMoveActionFinished();
-
-    UFUNCTION(Category = "UnitBase|Move", meta = (DeprecatedFunction, DeprecationMessage = "Use round planning; this entry point only preserves legacy asset compatibility."))
-    virtual void ClearMoveContext();
-
 public:
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|Item", meta = (DeprecatedFunction, DeprecationMessage = "Use round planning; this entry point only preserves legacy asset compatibility."))
-    virtual void StartItemAction(AUnitBase* TargetUnit);
-
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Replicated, Category = "UnitBase|Item")
+    // Retired healing-item stock; kept server-side only so combat checkpoints round-trip unchanged.
+    // 폐기된 회복 아이템 재고이며 전투 체크포인트 왕복 보존을 위해서만 서버에 유지합니다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "UnitBase|Item")
     float HealingItemAmount = 40.0f;
 
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Replicated, Category = "UnitBase|Item")
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "UnitBase|Item")
     int32 HealingItemCount = 1;
 
     // Authoritative consumable stock is captured at the existing Ready boundary.
     // 권위 소모품 재고는 기존 준비 완료 경계에서 저장합니다.
     UPROPERTY(BlueprintReadOnly, Replicated, Category = "UnitBase|Consumables")
     TArray<FRunConsumableStack> Consumables;
-
-    UFUNCTION(BlueprintPure, Category = "UnitBase|Item", meta = (DeprecatedFunction, DeprecationMessage = "Use round planning; this entry point only preserves legacy asset compatibility."))
-    bool CanUseHealingItem(AUnitBase* TargetUnit) const;
-
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|Skill")
-    bool AcquireAndEquipSkill(USkillDefinitionDataAsset* Skill);
-
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|Skill")
-    USkillDefinitionDataAsset* AcquireSkillFromPool(class USkillPoolDataAsset* Pool);
-
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|Item", meta = (DeprecatedFunction, DeprecationMessage = "Use round planning; this entry point only preserves legacy asset compatibility."))
-    virtual void ExecuteItemAtTarget();
-
-    UFUNCTION(Category = "UnitBase|Item", meta = (DeprecatedFunction, DeprecationMessage = "Use round planning; this entry point only preserves legacy asset compatibility."))
-    virtual void OnItemFinished();
-
-    UFUNCTION(Category = "UnitBase|Item", meta = (DeprecatedFunction, DeprecationMessage = "Use round planning; this entry point only preserves legacy asset compatibility."))
-    virtual void ClearItemContext();
 
 protected:
     // GAS core component
@@ -451,11 +313,6 @@ protected:
     // Default attack Ability class
     UPROPERTY(EditDefaultsOnly, Replicated, Category = "UnitBase|GAS|Ability")
     TSubclassOf<UGameplayAbility> DefaultAttackAbilityClass;
-
-    // Additional skill slots for AI and combat logic
-    // Assumes up to 4 skills equipped in addition to default attack
-    UPROPERTY(EditDefaultsOnly, Replicated, Category = "UnitBase|GAS|Ability")
-    TArray<TSubclassOf<UGameplayAbility>> EquippedSkillAbilityClasses;
 
     // Skill definition data currently equipped by this unit
     UPROPERTY(EditAnywhere, BlueprintReadOnly, ReplicatedUsing = OnRep_EquippedSkills, Category = "UnitBase|Skill", meta = (AllowPrivateAccess = "true"))
@@ -474,10 +331,6 @@ protected:
     virtual void RefreshSkillPresentation();
 
 public:
-    // Get skill abilities available for AI evaluation
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|Skill")
-    virtual TArray<TSubclassOf<UGameplayAbility>> GetAvailableSkillAbilityClasses() const;
-
     // Find SkillData matching a given AbilityClass
     USkillDefinitionDataAsset* FindSkillDataByAbilityClass(TSubclassOf<UGameplayAbility> AbilityClass) const;
 
@@ -512,8 +365,8 @@ protected:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Replicated, Category = "UnitBase|MP")
     int32 MaxMP = 0;
 
-    // Remaining MP carried across rounds of this battle.
-    // 이번 전투의 라운드를 넘어 유지되는 남은 MP입니다.
+    // Current MP; carried between battles through the Run.
+    // 현재 MP이며 Run을 통해 전투 사이에 이월됩니다.
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Replicated, Category = "UnitBase|MP")
     int32 CurrentMP = 0;
 

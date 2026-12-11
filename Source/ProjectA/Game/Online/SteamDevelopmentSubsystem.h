@@ -9,7 +9,6 @@
 
 class APlayerController;
 class IOnlineSubsystem;
-class FOnlineAuthUtilsSteam;
 
 // This transport probe never creates, loads, or grants authority over a Run.
 // 이 전송 검증 도구는 Run을 생성하거나 읽거나 권한을 부여하지 않습니다.
@@ -56,6 +55,8 @@ private:
     void HandleNetworkFailure(UWorld* World, class UNetDriver* Driver, ENetworkFailure::Type Type, const FString& Message);
     void HandleTravelFailure(UWorld* World, ETravelFailure::Type Type, const FString& Message);
     void ClearSessionDelegates();
+    void ReturnToMenuIfInProbe();
+    void ResetAfterRequestFailure();
 
     IOnlineSubsystem* Steam = nullptr;
     IOnlineSessionPtr Sessions;

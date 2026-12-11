@@ -52,22 +52,16 @@ protected:
 
     // Primary screen stack bound from WBP_MainMenuRootWidget.
     // WBP_MainMenuRootWidget에서 바인딩되는 기본 화면 스택입니다.
-    // T12: Verified MainStack binding in the saved Designer WBP.
-    // T12: 저장된 Designer WBP의 MainStack 바인딩을 검증했습니다.
     UPROPERTY(meta = (BindWidgetOptional))
     TObjectPtr<UCommonActivatableWidgetStack> MainStack;
 
     // Menu flow stack bound from WBP_MainMenuRootWidget.
     // WBP_MainMenuRootWidget에서 바인딩되는 메뉴 흐름 스택입니다.
-    // T12: Verified MenuStack binding in the saved Designer WBP.
-    // T12: 저장된 Designer WBP의 MenuStack 바인딩을 검증했습니다.
     UPROPERTY(meta = (BindWidgetOptional))
     TObjectPtr<UCommonActivatableWidgetStack> MenuStack;
 
     // Modal screen stack bound from WBP_MainMenuRootWidget.
     // WBP_MainMenuRootWidget에서 바인딩되는 모달 화면 스택입니다.
-    // T12: Verified ModalStack binding in the saved Designer WBP.
-    // T12: 저장된 Designer WBP의 ModalStack 바인딩을 검증했습니다.
     UPROPERTY(meta = (BindWidgetOptional))
     TObjectPtr<UCommonActivatableWidgetStack> ModalStack;
 
@@ -81,6 +75,10 @@ private:
     // 네이티브 전용 사용을 위해 루트 오버레이와 스택 위젯이 존재하도록 보장합니다.
     void EnsureCodeGeneratedRootLayout();
 
+    // Removes the default stack crossfade so screens swap instantly for both designer-bound and code-generated stacks.
+    // 디자이너 바인딩 스택과 코드 생성 스택 모두에서 기본 교차 페이드를 제거해 화면을 즉시 교체합니다.
+    void ApplyInstantTransitions();
+
     // Shared stack push helper used by public push functions.
     // 공개 Push 함수들이 사용하는 공용 스택 추가 헬퍼입니다.
     UCommonActivatableWidget* PushScreen(UCommonActivatableWidgetStack* Stack, TSubclassOf<UCommonActivatableWidget> WidgetClass, const TCHAR* StackName);
@@ -88,6 +86,10 @@ private:
     // Applies the stored main stack visibility state.
     // 저장된 메인 스택 표시 상태를 적용합니다.
     void ApplyMainStackVisibility();
+
+    // Hides the main stack whenever the menu stack displays a screen.
+    // 메뉴 스택에 화면이 표시되는 동안 메인 스택을 숨깁니다.
+    void HandleMenuStackDisplayedWidgetChanged(UCommonActivatableWidget* DisplayedWidget);
 
     UPROPERTY(Transient)
     bool bMainStackHiddenByMenu = false;

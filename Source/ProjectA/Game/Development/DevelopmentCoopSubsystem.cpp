@@ -9,6 +9,18 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/ConfigCacheIni.h"
 
+namespace
+{
+    // Returns true when the text is non-empty and contains only ASCII digits '0'-'9'.
+    // 텍스트가 비어 있지 않고 ASCII 숫자 '0'-'9'로만 이루어졌으면 true를 반환한다.
+    bool IsDevCoopAsciiDigits(const FString& Text)
+    {
+        if (Text.IsEmpty()) return false;
+        for (TCHAR Character : Text) if (Character < '0' || Character > '9') return false;
+        return true;
+    }
+}
+
 bool UDevelopmentCoopSubsystem::IsAvailable()
 {
 #if UE_BUILD_SHIPPING
@@ -46,7 +58,7 @@ bool UDevelopmentCoopSubsystem::NormalizeAddress(const FString& Input, FString& 
     FString HostName;
     FString PortText;
     if (!Address.Split(TEXT(":"), &HostName, &PortText)) HostName = Address;
-    else if (PortText.IsEmpty() || PortText.Len() > 5 || !PortText.IsNumeric()) return false;
+    else if (PortText.Len() > 5 || !IsDevCoopAsciiDigits(PortText)) return false;
     const int32 Port = PortText.IsEmpty() ? 7777 : FCString::Atoi(*PortText);
     if (Port < 1 || Port > 65535) return false;
     if (HostName.Equals(TEXT("localhost"), ESearchCase::IgnoreCase)) HostName = TEXT("127.0.0.1");
@@ -56,13 +68,11 @@ bool UDevelopmentCoopSubsystem::NormalizeAddress(const FString& Input, FString& 
     TArray<FString> Normalized;
     for (const FString& Octet : Octets)
     {
-        if (Octet.IsEmpty() || Octet.Len() > 3) return false;
-        for (TCHAR Character : Octet) if (Character < '0' || Character > '9') return false;
+        if (Octet.Len() > 3 || !IsDevCoopAsciiDigits(Octet)) return false;
         const int32 Number = FCString::Atoi(*Octet);
         if (Number > 255) return false;
         Normalized.Add(FString::FromInt(Number));
     }
-    for (TCHAR Character : PortText) if (Character < '0' || Character > '9') return false;
     Output = FString::Join(Normalized, TEXT(".")) + FString::Printf(TEXT(":%d"), Port);
     return true;
 }

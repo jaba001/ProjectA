@@ -49,15 +49,18 @@ void ACombatGridManager::GenerateGrid()
         for (int32 Col = 0; Col < ColCount; ++Col)
         {
             // Base column position (Spacing * Col)
+            // 기본 열 위치(Spacing * Col)
             float AdjustedY = Col * Spacing;
 
             // Add extra gap spacing when the column index reaches GapStartIndex or beyond
+            // 열 인덱스가 GapStartIndex 이상이면 추가 간격을 더한다
             if (Col >= GapStartIndex)
             {
                 AdjustedY += GapSpacing;
             }
 
             // Columns extend along the Y axis
+            // 열은 Y축 방향으로 늘어난다
             float X = -Row * Spacing;
             float Y = AdjustedY;
 
@@ -73,31 +76,6 @@ void ACombatGridManager::GenerateGrid()
     }
 }
 
-TArray<ACombatGridTile*> ACombatGridManager::GetTilesByCoords(const TArray<FIntPoint>& Coords) const
-{
-    TArray<ACombatGridTile*> Result;
-    Result.Reserve(Coords.Num());
-
-    // Preserve the input coordinate order and append the matching tile for each coordinate
-    for (const FIntPoint& Coord : Coords)
-    {
-        // TileMap.Find returns ACombatGridTile* const*, so receive it as a pointer
-        if (ACombatGridTile* const* FoundTilePtr = TileMap.Find(Coord))
-        {
-            // Add the tile when the coordinate is mapped successfully
-            Result.Add(*FoundTilePtr);
-        }
-        else
-        {
-            // Insert nullptr when the coordinate is not mapped
-            // This can be changed to a skip-based flow if needed
-            Result.Add(nullptr);
-        }
-    }
-
-    return Result;
-}
-
 ACombatGridTile* ACombatGridManager::GetTileAtCoord(const FIntPoint& Coord) const
 {
     if (ACombatGridTile* const* FoundTilePtr = TileMap.Find(Coord))
@@ -106,43 +84,6 @@ ACombatGridTile* ACombatGridManager::GetTileAtCoord(const FIntPoint& Coord) cons
     }
 
     return nullptr;
-}
-
-TArray<ACombatGridTile*> ACombatGridManager::GetAdjacentTiles(ACombatGridTile* CenterTile) const
-{
-    TArray<ACombatGridTile*> Result;
-
-    if (!CenterTile)
-    {
-        return Result;
-    }
-
-    const FIntPoint CenterCoord = CenterTile->GridCoord;
-
-    const TArray<FIntPoint> AdjacentCoords =
-    {
-        FIntPoint(CenterCoord.X - 1, CenterCoord.Y),
-        FIntPoint(CenterCoord.X + 1, CenterCoord.Y),
-        FIntPoint(CenterCoord.X, CenterCoord.Y - 1),
-        FIntPoint(CenterCoord.X, CenterCoord.Y + 1),
-
-        FIntPoint(CenterCoord.X - 1, CenterCoord.Y - 1),
-        FIntPoint(CenterCoord.X - 1, CenterCoord.Y + 1),
-        FIntPoint(CenterCoord.X + 1, CenterCoord.Y - 1),
-        FIntPoint(CenterCoord.X + 1, CenterCoord.Y + 1)
-    };
-
-    Result.Reserve(AdjacentCoords.Num());
-
-    for (const FIntPoint& Coord : AdjacentCoords)
-    {
-        if (ACombatGridTile* AdjacentTile = GetTileAtCoord(Coord))
-        {
-            Result.Add(AdjacentTile);
-        }
-    }
-
-    return Result;
 }
 
 TArray<ACombatGridTile*> ACombatGridManager::GetTilesInChebyshevRange(ACombatGridTile* CenterTile, int32 Range) const
@@ -165,11 +106,7 @@ TArray<ACombatGridTile*> ACombatGridManager::GetTilesInChebyshevRange(ACombatGri
     {
         for (int32 ColOffset = -Range; ColOffset <= Range; ++ColOffset)
         {
-            const FIntPoint TestCoord =
-            {
-                CenterCoord.X + RowOffset,
-                CenterCoord.Y + ColOffset
-            };
+            const FIntPoint TestCoord = { CenterCoord.X + RowOffset, CenterCoord.Y + ColOffset };
 
             ACombatGridTile* FoundTile = GetTileAtCoord(TestCoord);
 

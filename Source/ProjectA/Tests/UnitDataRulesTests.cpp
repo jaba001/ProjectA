@@ -179,7 +179,6 @@ bool FInstantEffectApplicationResultTest::RunTest(const FString& Parameters)
     UAbilitySystemComponent* TargetASC = Target->GetAbilitySystemComponent();
     TargetASC->GameplayEffectApplicationQueries.Add(FGameplayEffectApplicationQuery::CreateLambda([](const FActiveGameplayEffectsContainer&, const FGameplayEffectSpec&) { return false; }));
     TestFalse(TEXT("An Instant effect rejected by GAS is reported as rejected"), UCombatEffectLibrary::ApplyDamageToUnit(Source, Target, UGE_Damage::StaticClass(), 10.0f));
-    TestEqual(TEXT("Rejected Instant damage does not count as an applied target"), UCombatEffectLibrary::ApplyDamageToUnits(Source, {Target, Target}, UGE_Damage::StaticClass(), 10.0f), 0);
     TestEqual(TEXT("Rejected effects preserve HP"), Target->GetAttributeSet()->GetHP(), 100.0f);
     TargetASC->GameplayEffectApplicationQueries.Reset();
     TestTrue(TEXT("Successful Instant damage does not require an active effect handle"), UCombatEffectLibrary::ApplyDamageToUnit(Source, Target, UGE_Damage::StaticClass(), 10.0f));

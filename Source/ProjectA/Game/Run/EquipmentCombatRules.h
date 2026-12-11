@@ -48,6 +48,10 @@ namespace EquipmentCombatRules
     UE_DECLARE_GAMEPLAY_TAG_EXTERN(CommonBowTag);
     UE_DECLARE_GAMEPLAY_TAG_EXTERN(QuiverTag);
 
+    // Weapon-tagged items that contribute weapon damage: not shields or quivers.
+    // 무기 피해에 기여하는 무기 태그 아이템이며 방패와 화살통은 제외합니다.
+    PROJECTA_API bool IsDamageWeapon(const FGameplayTagContainer& ItemTags);
+
     PROJECTA_API TArray<FSoftObjectPath> GetIntrinsicSkills(const FGameplayTagContainer& ItemTags);
     PROJECTA_API bool Matches(const TArray<FRunEquipmentVisual>& Equipment, const TArray<FCombatEquipmentRequirement>& Requirements);
     PROJECTA_API bool ResolveDamage(const TArray<FRunEquipmentVisual>& Equipment, FGameplayTag Slot, float& OutDamage);

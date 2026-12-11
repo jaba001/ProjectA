@@ -4,7 +4,6 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SceneComponent.h"
-#include "Components/StaticMeshComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Grid/Combat/CombatGridManager.h"
 #include "Engine/World.h"
@@ -48,6 +47,10 @@ void ACombatArena::BeginPlay()
 void ACombatArena::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     ResetEnvironmentVisuals();
+    // Destroy the fallback camera this arena spawned so it does not outlive the arena.
+    // 이 아레나가 생성한 대체 카메라가 아레나보다 오래 남지 않도록 파괴합니다.
+    if (IsValid(RuntimeCamera)) RuntimeCamera->Destroy();
+    RuntimeCamera = nullptr;
     Super::EndPlay(EndPlayReason);
 }
 

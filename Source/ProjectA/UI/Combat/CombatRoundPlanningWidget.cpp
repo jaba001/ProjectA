@@ -88,6 +88,13 @@ namespace
         if (Skill.AmmoCost == 0) return Cost;
         return FText::Format(NSLOCTEXT("CombatPlanning", "SkillAmmoCost", "{0} · 탄약 {1}"), Cost, FText::AsNumber(Skill.AmmoCost));
     }
+
+    // Find the replicated view entry for a unit identifier, or null when the unit is not in the view.
+    // 유닛 식별자에 해당하는 복제 뷰 항목을 찾고, 뷰에 없으면 null을 반환합니다.
+    const FCombatRoundUnitView* FindUnitView(const FCombatRoundView& View, int32 UnitId)
+    {
+        return View.Units.FindByPredicate([UnitId](const FCombatRoundUnitView& Entry) { return Entry.UnitId == UnitId; });
+    }
 }
 
 void UCombatRoundSkillButton::InitializeSkill(FName InSkillId)
@@ -320,13 +327,6 @@ int32 UCombatRoundPlanningWidget::GetSelectedUnitId() const
     return OwnUnitIds.IsValidIndex(Index) ? OwnUnitIds[Index] : INDEX_NONE;
 }
 
-const FCombatRoundSkill* UCombatRoundPlanningWidget::GetSelectedSkill() const
-{
-    const ACombatRoundPlayerController* Controller = Cast<ACombatRoundPlayerController>(GetOwningPlayer());
-    const ACombatRoundCoordinator* Coordinator = Controller ? Controller->GetRoundCoordinator() : nullptr;
-    return Coordinator && SkillIds.Contains(SelectedSkillId) ? Coordinator->FindSkill(SelectedSkillId) : nullptr;
-}
-
 bool UCombatRoundPlanningWidget::RefreshOptions(const ACombatRoundCoordinator* Coordinator, int32 OwnerSlot)
 {
     TArray<int32> NewOwnIds;
@@ -336,7 +336,7 @@ bool UCombatRoundPlanningWidget::RefreshOptions(const ACombatRoundCoordinator* C
     }
     const int32 PreviousId = GetSelectedUnitId();
     const int32 SelectedId = NewOwnIds.Contains(PreviousId) ? PreviousId : NewOwnIds.IsEmpty() ? INDEX_NONE : NewOwnIds[0];
-    const FCombatRoundUnitView* Selected = Coordinator->GetView().Units.FindByPredicate([SelectedId](const FCombatRoundUnitView& Unit) { return Unit.UnitId == SelectedId; });
+    const FCombatRoundUnitView* Selected = FindUnitView(Coordinator->GetView(), SelectedId);
     TArray<FName> NewSkills;
     if (Selected)
     {
@@ -355,7 +355,7 @@ bool UCombatRoundPlanningWidget::RefreshOptions(const ACombatRoundCoordinator* C
     UnitChoice->ClearOptions();
     for (int32 UnitId : OwnUnitIds)
     {
-        const FCombatRoundUnitView* Unit = Coordinator->GetView().Units.FindByPredicate([UnitId](const FCombatRoundUnitView& Entry) { return Entry.UnitId == UnitId; });
+        const FCombatRoundUnitView* Unit = FindUnitView(Coordinator->GetView(), UnitId);
         UnitChoice->AddOption(Unit ? FText::Format(NSLOCTEXT("CombatPlanning", "UnitOption", "{0} #{1}"), UnitLabel(*Unit), FText::AsNumber(UnitId)).ToString() : FText::AsNumber(UnitId).ToString());
     }
     if (!OwnUnitIds.IsEmpty()) UnitChoice->SetSelectedIndex(OwnUnitIds.IndexOfByKey(SelectedId));
@@ -369,7 +369,6 @@ bool UCombatRoundPlanningWidget::RefreshOptions(const ACombatRoundCoordinator* C
         Button->InitializeSkill(SkillId);
         Button->OnSkillPicked.AddUObject(this, &UCombatRoundPlanningWidget::HandleSkillPicked);
         UTextBlock* Label = WidgetTree->ConstructWidget<UProjectATextBlock>();
-        Label->SetText(FText::Format(NSLOCTEXT("CombatPlanning", "SkillCard", "{0}\n{1}"), SkillName(*Skill), SkillCostLabel(*Skill)));
         Label->SetAutoWrapText(true);
         Label->SetWrapTextAt(300.f);
         Label->SetWrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping);
@@ -393,7 +392,7 @@ void UCombatRoundPlanningWidget::LoadSelectedCommand()
     const ACombatRoundCoordinator* Coordinator = Controller ? Controller->GetRoundCoordinator() : nullptr;
     if (!Coordinator) return;
     const int32 UnitId = GetSelectedUnitId();
-    const FCombatRoundUnitView* Unit = Coordinator->GetView().Units.FindByPredicate([UnitId](const FCombatRoundUnitView& Entry) { return Entry.UnitId == UnitId; });
+    const FCombatRoundUnitView* Unit = FindUnitView(Coordinator->GetView(), UnitId);
     if (!Unit || !SkillIds.Contains(Unit->Command.SkillId)) return;
     SelectedSkillId = Unit->Command.SkillId;
     SelectedTargetId = Unit->Command.TargetUnitId;
@@ -414,13 +413,13 @@ FCombatRoundCommand UCombatRoundPlanningWidget::BuildCommand(FName SkillId) cons
     const FCombatRoundSkill* Skill = Coordinator ? Coordinator->FindSkill(SkillId) : nullptr;
     if (Coordinator && Skill && RunRecoveryRules::IsConsumable(*Skill))
     {
-        const FCombatRoundUnitView* Unit = Coordinator->GetView().Units.FindByPredicate([Command](const FCombatRoundUnitView& Entry) { return Entry.UnitId == Command.UnitId; });
+        const FCombatRoundUnitView* Unit = FindUnitView(Coordinator->GetView(), Command.UnitId);
         Command.TargetUnitId = Command.UnitId;
         if (Unit) Command.TargetCoord = Command.DestinationCoord = Unit->HomeCoord;
     }
     if (Coordinator && Skill && Skill->bRemainAtDestination)
     {
-        const FCombatRoundUnitView* Unit = Coordinator->GetView().Units.FindByPredicate([Command](const FCombatRoundUnitView& Entry) { return Entry.UnitId == Command.UnitId; });
+        const FCombatRoundUnitView* Unit = FindUnitView(Coordinator->GetView(), Command.UnitId);
         if (Unit) Command.DestinationCoord = Unit->HomeCoord;
     }
     return Command;
@@ -446,7 +445,7 @@ void UCombatRoundPlanningWidget::HandleWorldUnitClicked(int32 UnitId)
         return;
     }
     const ACombatRoundCoordinator* Coordinator = BoundController.IsValid() ? BoundController->GetRoundCoordinator() : nullptr;
-    const FCombatRoundUnitView* Unit = Coordinator ? Coordinator->GetView().Units.FindByPredicate([UnitId](const FCombatRoundUnitView& Entry) { return Entry.UnitId == UnitId; }) : nullptr;
+    const FCombatRoundUnitView* Unit = Coordinator ? FindUnitView(Coordinator->GetView(), UnitId) : nullptr;
     if (!Unit || !(Unit->HP > 0.f) || !IsValid(Unit->Unit) || !Unit->Unit->IsUnitAlive()) return;
     if (bChoosingMove)
     {
@@ -532,7 +531,7 @@ void UCombatRoundPlanningWidget::HandleCancelSkillPlan()
 {
     if (!CanEdit() || GetSelectedUnitId() == INDEX_NONE || !BoundController.IsValid()) return;
     const int32 UnitId = GetSelectedUnitId();
-    const FCombatRoundUnitView* Unit = BoundController->GetRoundCoordinator()->GetView().Units.FindByPredicate([UnitId](const FCombatRoundUnitView& Entry) { return Entry.UnitId == UnitId; });
+    const FCombatRoundUnitView* Unit = FindUnitView(BoundController->GetRoundCoordinator()->GetView(), UnitId);
     if (!Unit) return;
     FCombatRoundCommand Command;
     Command.UnitId = UnitId;
@@ -607,7 +606,7 @@ void UCombatRoundPlanningWidget::RefreshHighlights()
         const ACombatArena* Arena = Coordinator->GetArena();
         const ACombatGridManager* Grid = Arena ? Arena->Grid.Get() : nullptr;
         const int32 UnitId = GetSelectedUnitId();
-        const FCombatRoundUnitView* Unit = Coordinator->GetView().Units.FindByPredicate([UnitId](const FCombatRoundUnitView& Entry) { return Entry.UnitId == UnitId; });
+        const FCombatRoundUnitView* Unit = FindUnitView(Coordinator->GetView(), UnitId);
         if (Grid)
         {
             for (const TPair<FIntPoint, ACombatGridTile*>& Entry : Grid->TileMap)
@@ -670,7 +669,7 @@ void UCombatRoundPlanningWidget::RefreshPartyCards(const ACombatRoundCoordinator
     for (int32 Index = 0; Index < PartyUnitIds.Num(); ++Index)
     {
         const int32 UnitId = PartyUnitIds[Index];
-        const FCombatRoundUnitView* Unit = Coordinator->GetView().Units.FindByPredicate([UnitId](const FCombatRoundUnitView& Entry) { return Entry.UnitId == UnitId; });
+        const FCombatRoundUnitView* Unit = FindUnitView(Coordinator->GetView(), UnitId);
         if (!Unit) continue;
         const bool bSelected = UnitId == GetSelectedUnitId();
         const FLinearColor Accent = Unit->HP <= 0.f ? FLinearColor(0.5f, 0.18f, 0.16f) : bSelected ? FLinearColor(0.95f, 0.72f, 0.3f) : FLinearColor(0.16f, 0.5f, 0.42f);
@@ -681,9 +680,14 @@ void UCombatRoundPlanningWidget::RefreshPartyCards(const ACombatRoundCoordinator
         const FText Control = Unit->OwnerSlot == 0 ? NSLOCTEXT("CombatPlanning", "AI", "AI") : Unit->OwnerSlot == OwnerSlot ? NSLOCTEXT("CombatPlanning", "OwnerSelf", "나") : NSLOCTEXT("CombatPlanning", "OwnerTeammate", "팀원");
         FText Detail = FText::Format(NSLOCTEXT("CombatPlanning", "ControlHealth", "{0} · HP {1}"), Control, HealthLabel(Unit->HP));
         if (IsValid(Unit->Unit)) Detail = FText::Format(NSLOCTEXT("CombatPlanning", "DetailMP", "{0}\nMP {1}/{2} · SAP {3}"), Detail, FText::AsNumber(Unit->Unit->GetCurrentMP()), FText::AsNumber(Unit->Unit->GetMaxMP()), FText::AsNumber(Unit->Unit->GetCurrentSubActionPoint()));
-        const FCombatRoundSkill* Planned = Coordinator->FindSkill(Unit->Command.SkillId);
-        const FText Plan = Unit->HP <= 0.f ? NSLOCTEXT("CombatPlanning", "Dead", "사망") : Planned ? SkillName(*Planned) : Unit->Command.SkillId.IsNone() ? NSLOCTEXT("CombatPlanning", "SkipTurn", "턴 넘기기") : NSLOCTEXT("CombatPlanning", "UnknownSkill", "스킬 확인 필요");
-        Detail = FText::Format(NSLOCTEXT("CombatPlanning", "DetailPlan", "{0}\n{1}"), Detail, Plan);
+        // Auto battle has no per-round plan, so only the death state replaces the cooldown list.
+        // 자동 전투에는 라운드 계획이 없으므로 사망 상태만 쿨타임 목록 대신 표시합니다.
+        if (!Coordinator->IsAutoBattle() || Unit->HP <= 0.f)
+        {
+            const FCombatRoundSkill* Planned = Coordinator->FindSkill(Unit->Command.SkillId);
+            const FText Plan = Unit->HP <= 0.f ? NSLOCTEXT("CombatPlanning", "Dead", "사망") : Planned ? SkillName(*Planned) : Unit->Command.SkillId.IsNone() ? NSLOCTEXT("CombatPlanning", "SkipTurn", "턴 넘기기") : NSLOCTEXT("CombatPlanning", "UnknownSkill", "스킬 확인 필요");
+            Detail = FText::Format(NSLOCTEXT("CombatPlanning", "DetailPlan", "{0}\n{1}"), Detail, Plan);
+        }
         if (Unit->bHasMovePlan) Detail = FText::Format(NSLOCTEXT("CombatPlanning", "DetailMove", "{0}\n이동 ({1},{2})"), Detail, FText::AsNumber(Unit->MoveDestinationCoord.X), FText::AsNumber(Unit->MoveDestinationCoord.Y));
         if (Coordinator->IsAutoBattle())
         {
@@ -802,6 +806,9 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
     if (bConnected)
     {
         const FCombatRoundView& View = Coordinator->GetView();
+        // Auto battle hides round-planning wording; DebugCombat round planning keeps it.
+        // 자동 전투는 라운드 계획 문구를 숨기고 DebugCombat 라운드 계획은 유지합니다.
+        const bool bAuto = Coordinator->IsAutoBattle();
         const bool bReloadCommand = RefreshOptions(Coordinator, Controller->GetRoundParticipantSlot());
         if (bReloadCommand || ObservedCombatId != View.CombatId || ObservedRound != View.RoundNumber)
         {
@@ -835,8 +842,8 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
             {
                 const FCombatRoundSkill* Planned = Coordinator->FindSkill(Unit.Command.SkillId);
                 const FText Plan = Unit.HP <= 0.f ? NSLOCTEXT("CombatPlanning", "Dead", "사망") : Planned ? SkillName(*Planned) : NSLOCTEXT("CombatPlanning", "Waiting", "대기");
-                FText Enemy = FText::Format(NSLOCTEXT("CombatPlanning", "EnemyDetail", "{0} · HP {1}\n{2}"), UnitLabel(Unit), HealthLabel(Unit.HP), Plan);
-                if (Unit.bReady) Enemy = FText::Format(NSLOCTEXT("CombatPlanning", "EnemyReady", "{0} · 준비 완료"), Enemy);
+                FText Enemy = bAuto && Unit.HP > 0.f ? FText::Format(NSLOCTEXT("CombatPlanning", "ControlHealth", "{0} · HP {1}"), UnitLabel(Unit), HealthLabel(Unit.HP)) : FText::Format(NSLOCTEXT("CombatPlanning", "EnemyDetail", "{0} · HP {1}\n{2}"), UnitLabel(Unit), HealthLabel(Unit.HP), Plan);
+                if (!bAuto && Unit.bReady) Enemy = FText::Format(NSLOCTEXT("CombatPlanning", "EnemyReady", "{0} · 준비 완료"), Enemy);
                 if (Unit.bHasMovePlan) Enemy = FText::Format(NSLOCTEXT("CombatPlanning", "EnemyMove", "{0} · SAP ({1},{2})"), Enemy, FText::AsNumber(Unit.MoveDestinationCoord.X), FText::AsNumber(Unit.MoveDestinationCoord.Y));
                 Enemies.Add(WithStatuses(Enemy, Unit));
             }
@@ -864,7 +871,7 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
             }
             UnitDetails->SetText(WithStatuses(UnitDetails->GetText(), *SelectedUnit));
             bHasMovePlan = SelectedUnit->bHasMovePlan;
-            MovePlanDetails->SetText(bHasMovePlan ? FText::Format(NSLOCTEXT("CombatPlanning", "MovePlan", "SAP 이동: ({0},{1}) · 비용 1"), FText::AsNumber(SelectedUnit->MoveDestinationCoord.X), FText::AsNumber(SelectedUnit->MoveDestinationCoord.Y)) : NSLOCTEXT("CombatPlanning", "NoMovePlan", "SAP 이동: 예약 없음"));
+            MovePlanDetails->SetText(bAuto ? FText::GetEmpty() : bHasMovePlan ? FText::Format(NSLOCTEXT("CombatPlanning", "MovePlan", "SAP 이동: ({0},{1}) · 비용 1"), FText::AsNumber(SelectedUnit->MoveDestinationCoord.X), FText::AsNumber(SelectedUnit->MoveDestinationCoord.Y)) : NSLOCTEXT("CombatPlanning", "NoMovePlan", "SAP 이동: 예약 없음"));
             const ACombatArena* Arena = Coordinator->GetArena();
             if (bEditable && Arena && Arena->Grid)
             {
@@ -881,7 +888,7 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
             const FCombatRoundSkill* Applied = Coordinator->FindSkill(SelectedUnit->Command.SkillId);
             bHasSkillPlan = !SelectedUnit->Command.SkillId.IsNone();
             SelectedSkillId = SelectedUnit->Command.SkillId;
-            const FCombatRoundUnitView* AppliedTarget = View.Units.FindByPredicate([SelectedUnit](const FCombatRoundUnitView& Unit) { return Unit.UnitId == SelectedUnit->Command.TargetUnitId; });
+            const FCombatRoundUnitView* AppliedTarget = FindUnitView(View, SelectedUnit->Command.TargetUnitId);
             if (Applied)
             {
                 // Describe the accepted command separately from the target currently being considered.
@@ -892,7 +899,7 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
                     SkillName(*Applied), TargetLabel, SkillCostLabel(*Applied), FText::AsNumber(TotalSAP));
                 SkillDescription->SetText(FText::Join(FText::AsCultureInvariant(TEXT("\n")), TArray<FText>{CombatRoundRules::TargetCoverageText(*Applied), Plan}));
             }
-            else SkillDescription->SetText(bHasSkillPlan ? NSLOCTEXT("CombatPlanning", "UnknownSelectedSkill", "선택한 스킬을 확인할 수 없습니다. 스킬을 다시 선택하거나 취소하세요.") : bHasMovePlan ? NSLOCTEXT("CombatPlanning", "MoveOnlyPlan", "스킬 미선택 · 예약한 이동만 실행합니다.\n스킬 비용 없음 · 이동 SAP 1 소모") : NSLOCTEXT("CombatPlanning", "NoActionPlanMP", "스킬·이동 미선택 · 준비 완료 시 행동 없이 턴을 넘깁니다.\nMP·SAP 비용 없음"));
+            else SkillDescription->SetText(bAuto ? FText::GetEmpty() : bHasSkillPlan ? NSLOCTEXT("CombatPlanning", "UnknownSelectedSkill", "선택한 스킬을 확인할 수 없습니다. 스킬을 다시 선택하거나 취소하세요.") : bHasMovePlan ? NSLOCTEXT("CombatPlanning", "MoveOnlyPlan", "스킬 미선택 · 예약한 이동만 실행합니다.\n스킬 비용 없음 · 이동 SAP 1 소모") : NSLOCTEXT("CombatPlanning", "NoActionPlanMP", "스킬·이동 미선택 · 준비 완료 시 행동 없이 턴을 넘깁니다.\nMP·SAP 비용 없음"));
         }
         else
         {
@@ -900,15 +907,17 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
             MovePlanDetails->SetText(FText::GetEmpty());
             SkillDescription->SetText(NSLOCTEXT("CombatPlanning", "SpectateHint", "생존한 아군 AI가 자동으로 행동합니다."));
         }
+        // Target selection is unavailable in auto battle, so no click-to-target hint is shown.
+        // 자동 전투에서는 대상 선택을 쓰지 않으므로 클릭 대상 안내를 표시하지 않습니다.
         if (Target)
         {
             SelectedTargetCoord = Target->HomeCoord;
-            TargetDetails->SetText(bChoosingMove ? NSLOCTEXT("CombatPlanning", "ChooseMoveTile", "이동할 아군 빈칸을 클릭하세요.") : WithStatuses(FText::Format(NSLOCTEXT("CombatPlanning", "SelectedTarget", "지정 대상: {0} · {1} · HP {2}\n스킬 버튼을 눌러 이 대상에게 행동을 예약합니다."), UnitLabel(*Target), Target->bEnemy ? NSLOCTEXT("CombatPlanning", "Enemy", "적") : NSLOCTEXT("CombatPlanning", "Ally", "아군"), HealthLabel(Target->HP)), *Target));
+            TargetDetails->SetText(bAuto ? FText::GetEmpty() : bChoosingMove ? NSLOCTEXT("CombatPlanning", "ChooseMoveTile", "이동할 아군 빈칸을 클릭하세요.") : WithStatuses(FText::Format(NSLOCTEXT("CombatPlanning", "SelectedTarget", "지정 대상: {0} · {1} · HP {2}\n스킬 버튼을 눌러 이 대상에게 행동을 예약합니다."), UnitLabel(*Target), Target->bEnemy ? NSLOCTEXT("CombatPlanning", "Enemy", "적") : NSLOCTEXT("CombatPlanning", "Ally", "아군"), HealthLabel(Target->HP)), *Target));
         }
         else
         {
             SelectedTargetId = INDEX_NONE;
-            TargetDetails->SetText(bChoosingMove ? NSLOCTEXT("CombatPlanning", "ChooseMoveTile", "이동할 아군 빈칸을 클릭하세요.") : bHasTargetTile ? FText::Format(NSLOCTEXT("CombatPlanning", "SelectedTile", "지정 대상: 타일 ({0},{1})\n이 타일에 사용할 스킬을 선택하세요."), FText::AsNumber(SelectedTargetCoord.X), FText::AsNumber(SelectedTargetCoord.Y)) : NSLOCTEXT("CombatPlanning", "ChooseSkillTarget", "스킬 대상을 클릭하세요.\n내 다른 아군을 대상으로 지정하려면 Shift+클릭하세요."));
+            TargetDetails->SetText(bAuto ? FText::GetEmpty() : bChoosingMove ? NSLOCTEXT("CombatPlanning", "ChooseMoveTile", "이동할 아군 빈칸을 클릭하세요.") : bHasTargetTile ? FText::Format(NSLOCTEXT("CombatPlanning", "SelectedTile", "지정 대상: 타일 ({0},{1})\n이 타일에 사용할 스킬을 선택하세요."), FText::AsNumber(SelectedTargetCoord.X), FText::AsNumber(SelectedTargetCoord.Y)) : NSLOCTEXT("CombatPlanning", "ChooseSkillTarget", "스킬 대상을 클릭하세요.\n내 다른 아군을 대상으로 지정하려면 Shift+클릭하세요."));
         }
         bReadyPlans = CanReadyPlans(ReadyError);
         if (Coordinator->IsAutoBattle() && (View.Phase == ECombatRoundPhase::Planning || View.Phase == ECombatRoundPhase::Resolving))
@@ -959,7 +968,7 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
             InputHint = NSLOCTEXT("CombatPlanning", "ReviewBeforeReady", "내 캐릭터의 예약을 확인한 뒤 준비하세요. 모두 준비하면 실행됩니다.");
             InputColor.Reset();
         }
-        ReadyPlanDetails->SetText(FText::Format(NSLOCTEXT("CombatPlanning", "OwnPlanSummary", "내 계획 · 스킬 {0}명 · 이동 {1}명 · 무행동 {2}명\n{3}"), FText::AsNumber(PlannedSkillCount), FText::AsNumber(PlannedMoveCount), FText::AsNumber(WaitingUnitCount), InputHint));
+        ReadyPlanDetails->SetText(bAuto ? InputHint : FText::Format(NSLOCTEXT("CombatPlanning", "OwnPlanSummary", "내 계획 · 스킬 {0}명 · 이동 {1}명 · 무행동 {2}명\n{3}"), FText::AsNumber(PlannedSkillCount), FText::AsNumber(PlannedMoveCount), FText::AsNumber(WaitingUnitCount), InputHint));
         FText Message = View.Phase != ECombatRoundPhase::Planning ? FText::GetEmpty() : Controller->IsRoundRequestPending() || LocalStatus.IsEmpty() ? Controller->GetRoundRequestStatus() : LocalStatus;
         if (!View.Message.IsEmpty()) Message = Message.IsEmpty() ? View.Message : FText::Format(NSLOCTEXT("CombatPlanning", "CombinedStatus", "{0}\n{1}"), View.Message, Message);
         Status->SetText(Message);
@@ -988,7 +997,7 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
         const bool bValid = bConnected && Coordinator->CanPlanCommand(BuildCommand(Button->GetSkillId()), Error);
         const FCombatRoundSkill* Skill = bConnected ? Coordinator->FindSkill(Button->GetSkillId()) : nullptr;
         const int32 SelectedId = GetSelectedUnitId();
-        const auto* SelectedUnit = bConnected ? Coordinator->GetView().Units.FindByPredicate([SelectedId](const FCombatRoundUnitView& Unit) { return Unit.UnitId == SelectedId; }) : nullptr;
+        const auto* SelectedUnit = bConnected ? FindUnitView(Coordinator->GetView(), SelectedId) : nullptr;
         const UCharacterEquipmentComponent* Equipment = SelectedUnit && IsValid(SelectedUnit->Unit) ? SelectedUnit->Unit->CharacterEquipment.Get() : nullptr;
         const bool bEquipmentReady = !Skill
             || Skill->RequiredEquipment.IsEmpty()

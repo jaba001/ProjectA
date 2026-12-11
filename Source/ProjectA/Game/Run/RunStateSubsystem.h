@@ -19,6 +19,7 @@
 #include "RunStateSubsystem.generated.h"
 
 class UPartyDefinitionDataAsset;
+class URunEncounterPoolDataAsset;
 class URunSaveGame;
 class UEngine;
 struct FProfessionDefinition;
@@ -50,9 +51,11 @@ public:
     const FRunTargetState& GetTargetRunState() const { return TargetRun; }
     bool GetCurrentCombatArenaId(FName& OutArenaId, FText& OutError) const;
     bool ResolveMemberProfession(const FRunPartyMember& Member, FProfessionDefinition& OutProfession, FText& OutError) const;
+    // Resolve a member's grown and equipped profession for an explicit Run state, such as a save candidate.
+    // 저장 후보 같은 명시적인 Run 상태에서 캐릭터의 성장·장착 반영 직업 값을 해석합니다.
+    static bool ResolveProfessionAt(const UPartyDefinitionDataAsset& Catalog, const FRunTargetState& Target, int32 CompletedCombats, const FRunPartyMember& Member, FProfessionDefinition& OutProfession, FText& OutError);
     const FRunRecoveryState& GetRecoveryState() const { return TargetRun.Recovery; }
     bool PurchaseRecoveryOffer(const FRunAccountId& AccountId, FGuid CharacterId, FName OfferId, FText& OutError, int32 ExpectedRevision);
-    bool ResolveMemberMaxMP(const FRunPartyMember& Member, float& OutMaxMP, FText& OutError) const;
     bool CanUsePotions() const;
     bool UsePotion(const FRunAccountId& AccountId, FGuid CharacterId, FName PotionId, FText& OutError, int32 ExpectedRevision);
 
@@ -169,6 +172,12 @@ private:
 #endif
 
     bool ValidateSave(const URunSaveGame* Save, FText& OutError) const;
+    // Resolve the selected catalog or the native default; never returns null.
+    // 선택한 목록 또는 기본 목록을 반환하며 null을 반환하지 않습니다.
+    const UPartyDefinitionDataAsset* GetPartyCatalog() const;
+    // Resolve the catalog's encounter pool or the native default; never returns null.
+    // 목록의 인카운터 풀 또는 기본 풀을 반환하며 null을 반환하지 않습니다.
+    const URunEncounterPoolDataAsset* GetEncounterPool() const;
     bool LeaveTownBuilding();
     static void StashTownShopStock(URunSaveGame& Save);
     static bool OpenTownShopStock(URunSaveGame& Save, const FRunEncounterOffer& Offer, FText& OutError);
@@ -181,11 +190,13 @@ private:
     bool WriteSaveData(URunSaveGame* Save, FText& OutError);
     bool CommitSaveCandidate(URunSaveGame* Save, FText& OutError, bool bRequirePersistence = false);
     void ApplySaveData(const URunSaveGame* Save, bool bResetPendingReward = true);
+    // Reset every in-memory Run field shared by all Run teardown paths; callers broadcast.
+    // 모든 Run 종료 경로가 공유하는 메모리 Run 필드를 초기화하며 브로드캐스트는 호출자가 합니다.
+    void ClearRunMemory();
     bool ReadManagedSave(FGuid RunId, FRunAuthorityRecordData& OutRecord, TStrongObjectPtr<URunSaveGame>& OutSave, FText& OutError) const;
     bool CanMutateManagedRun() const;
     void ClearManagedMenuTravel();
     void HandleManagedTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& ErrorString);
-    void AutoSaveCheckpoint();
     bool InitializeStandaloneRun(const TArray<FRunPartyMember>& Members, bool bTarget, FText& OutError);
     bool InitializeIdentifiedRun(const TArray<FRunPartyMember>& Members, const FRunIdentityData& Identity, bool bTarget, FText& OutError);
     bool ConfigureTargetRun(URunSaveGame* Save, FText& OutError) const;

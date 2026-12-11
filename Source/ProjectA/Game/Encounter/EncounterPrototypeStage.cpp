@@ -307,8 +307,22 @@ void AEncounterPrototypeStage::RebuildLibraryVisuals()
         return;
     }
     const FEncounterStageVisualProfile* Profile = bHasEncounterOffer ? Catalog->Resolve(EncounterOffer) : Catalog->Resolve(RequiredTags);
-    if (!Profile || Profile->PresentationFocus.ContainsNaN() || !FMath::IsFinite(Profile->PresentationFocusRadius) || Profile->PresentationFocusRadius <= 0.f || Profile->LightLocation.ContainsNaN() || !FMath::IsFinite(Profile->LightIntensity) || Profile->LightIntensity < 0.f) return;
-    if (!FMath::IsFinite(Profile->LightColor.R) || !FMath::IsFinite(Profile->LightColor.G) || !FMath::IsFinite(Profile->LightColor.B) || !FMath::IsFinite(Profile->LightColor.A)) return;
+    // Stages without a matching profile keep the prototype scenery by design.
+    // 일치하는 프로필이 없는 무대는 설계상 프로토타입 장식을 유지합니다.
+    if (!Profile) return;
+    // Report every rejected authored profile so missing or broken baked assets are never hidden.
+    // 누락되거나 손상된 구운 에셋이 숨겨지지 않도록 거부된 작성 프로필을 모두 보고합니다.
+    const auto KeepPrototype = [this, Profile](const FString& Reason) { UE_LOG(LogProjectA, Warning, TEXT("Encounter stage %s retained prototype scenery for %s: %s"), *GetName(), *Profile->ProfileId.ToString(), *Reason); };
+    if (Profile->PresentationFocus.ContainsNaN() || !FMath::IsFinite(Profile->PresentationFocusRadius) || Profile->PresentationFocusRadius <= 0.f || Profile->LightLocation.ContainsNaN() || !FMath::IsFinite(Profile->LightIntensity) || Profile->LightIntensity < 0.f)
+    {
+        KeepPrototype(TEXT("invalid presentation focus or light."));
+        return;
+    }
+    if (!FMath::IsFinite(Profile->LightColor.R) || !FMath::IsFinite(Profile->LightColor.G) || !FMath::IsFinite(Profile->LightColor.B) || !FMath::IsFinite(Profile->LightColor.A))
+    {
+        KeepPrototype(TEXT("invalid light color."));
+        return;
+    }
     USkeletalMesh* Character = nullptr;
     UAnimSequence* Idle = nullptr;
     FBox CharacterBounds(ForceInit);
@@ -324,13 +338,25 @@ void AEncounterPrototypeStage::RebuildLibraryVisuals()
             return;
         }
         CharacterBounds = Character->GetBounds().GetBox();
-        if (!CharacterBounds.IsValid || CharacterBounds.Min.ContainsNaN() || CharacterBounds.Max.ContainsNaN() || CharacterBounds.GetSize().Z <= UE_SMALL_NUMBER || !FMath::IsFinite(Profile->CharacterHeight) || Profile->CharacterHeight <= 0.f || Profile->CharacterLocation.ContainsNaN() || Profile->CharacterRotation.ContainsNaN()) return;
+        if (!CharacterBounds.IsValid || CharacterBounds.Min.ContainsNaN() || CharacterBounds.Max.ContainsNaN() || CharacterBounds.GetSize().Z <= UE_SMALL_NUMBER || !FMath::IsFinite(Profile->CharacterHeight) || Profile->CharacterHeight <= 0.f || Profile->CharacterLocation.ContainsNaN() || Profile->CharacterRotation.ContainsNaN())
+        {
+            KeepPrototype(TEXT("invalid character bounds, height or transform."));
+            return;
+        }
         CharacterScale = Profile->CharacterHeight / CharacterBounds.GetSize().Z;
-        if (!FMath::IsFinite(CharacterScale) || CharacterScale <= UE_SMALL_NUMBER) return;
+        if (!FMath::IsFinite(CharacterScale) || CharacterScale <= UE_SMALL_NUMBER)
+        {
+            KeepPrototype(TEXT("invalid character scale."));
+            return;
+        }
         for (const TSoftObjectPtr<USkeletalMesh>& PartPath : Profile->CharacterParts)
         {
             USkeletalMesh* Part = PartPath.LoadSynchronous();
-            if (!Part || Part->GetSkeleton() != Character->GetSkeleton()) return;
+            if (!Part || Part->GetSkeleton() != Character->GetSkeleton())
+            {
+                KeepPrototype(FString::Printf(TEXT("missing or incompatible character part %s."), *PartPath.ToString()));
+                return;
+            }
             Parts.Add(Part);
         }
     }
@@ -341,22 +367,46 @@ void AEncounterPrototypeStage::RebuildLibraryVisuals()
     {
         UStaticMesh* Mesh = Prop.Mesh.LoadSynchronous();
         UMaterialInterface* Material = Prop.MaterialOverride.IsNull() ? nullptr : Prop.MaterialOverride.LoadSynchronous();
-        if (!Mesh || (!Prop.MaterialOverride.IsNull() && !Material) || Prop.MaxSize.ContainsNaN() || Prop.MaxSize.GetMin() <= 0.f || Prop.Location.ContainsNaN() || Prop.Rotation.ContainsNaN()) return;
-        if (!Prop.AttachBone.IsNone() && (!Character || Character->GetRefSkeleton().FindBoneIndex(Prop.AttachBone) == INDEX_NONE)) return;
+        if (!Mesh || (!Prop.MaterialOverride.IsNull() && !Material) || Prop.MaxSize.ContainsNaN() || Prop.MaxSize.GetMin() <= 0.f || Prop.Location.ContainsNaN() || Prop.Rotation.ContainsNaN())
+        {
+            KeepPrototype(FString::Printf(TEXT("missing or invalid prop %s (material %s)."), *Prop.Mesh.ToString(), *Prop.MaterialOverride.ToString()));
+            return;
+        }
+        if (!Prop.AttachBone.IsNone() && (!Character || Character->GetRefSkeleton().FindBoneIndex(Prop.AttachBone) == INDEX_NONE))
+        {
+            KeepPrototype(FString::Printf(TEXT("prop %s attach bone %s is missing."), *Prop.Mesh.ToString(), *Prop.AttachBone.ToString()));
+            return;
+        }
         const FBox Bounds = Mesh->GetBoundingBox();
-        if (!Bounds.IsValid || Bounds.Min.ContainsNaN() || Bounds.Max.ContainsNaN()) return;
+        if (!Bounds.IsValid || Bounds.Min.ContainsNaN() || Bounds.Max.ContainsNaN())
+        {
+            KeepPrototype(FString::Printf(TEXT("prop %s has invalid bounds or scale."), *Prop.Mesh.ToString()));
+            return;
+        }
         const FBox RotatedBounds = Bounds.TransformBy(FTransform(Prop.Rotation));
         const FVector Size = Bounds.GetSize();
-        if (Size.ContainsNaN() || Size.GetMax() <= UE_SMALL_NUMBER) return;
+        if (Size.ContainsNaN() || Size.GetMax() <= UE_SMALL_NUMBER)
+        {
+            KeepPrototype(FString::Printf(TEXT("prop %s has invalid bounds or scale."), *Prop.Mesh.ToString()));
+            return;
+        }
         // Preserve authored fitting in the original mesh axes; flat water meshes contribute no zero-axis divisor.
         // 원본 메시 축 기준의 작성된 맞춤 배율을 유지하며 평면 수면 메시의 영 크기 축은 분모에서 제외합니다.
         double Scale = TNumericLimits<double>::Max();
         for (int32 Axis = 0; Axis < 3; ++Axis) if (Size[Axis] > UE_SMALL_NUMBER) Scale = FMath::Min(Scale, Prop.MaxSize[Axis] / Size[Axis]);
-        if (!FMath::IsFinite(Scale) || Scale <= UE_SMALL_NUMBER) return;
+        if (!FMath::IsFinite(Scale) || Scale <= UE_SMALL_NUMBER)
+        {
+            KeepPrototype(FString::Printf(TEXT("prop %s has invalid bounds or scale."), *Prop.Mesh.ToString()));
+            return;
+        }
         const bool bCentered = Prop.bCenterAnchor || !Prop.AttachBone.IsNone();
         const FVector Anchor = bCentered ? RotatedBounds.GetCenter() : FVector(RotatedBounds.GetCenter().X, RotatedBounds.GetCenter().Y, RotatedBounds.Min.Z);
         const FTransform Transform(Prop.Rotation, Prop.Location - Anchor * Scale, FVector(Scale));
-        if (Transform.ContainsNaN()) return;
+        if (Transform.ContainsNaN())
+        {
+            KeepPrototype(FString::Printf(TEXT("prop %s has invalid bounds or scale."), *Prop.Mesh.ToString()));
+            return;
+        }
         Props.Add(Mesh);
         Materials.Add(Material);
         PropTransforms.Add(Transform);
@@ -400,6 +450,7 @@ void AEncounterPrototypeStage::RebuildLibraryVisuals()
             const FVector ParentScale = LibraryCharacter->GetSocketTransform(Spec.AttachBone, RTS_World).GetScale3D();
             if (ParentScale.ContainsNaN() || ParentScale.GetAbsMin() <= UE_SMALL_NUMBER)
             {
+                KeepPrototype(FString::Printf(TEXT("attach bone %s has a degenerate scale."), *Spec.AttachBone.ToString()));
                 ClearLibraryVisuals();
                 return;
             }

@@ -16,13 +16,13 @@ bool UCombatEffectLibrary::ApplyTaggedEffectToUnit(AUnitBase* SourceUnit, AUnitB
 {
     if (!IsValid(SourceUnit) || !IsValid(TargetUnit) || !SourceUnit->HasAuthority() || !TargetUnit->HasAuthority() || SourceUnit->GetWorld() != TargetUnit->GetWorld() || !FMath::IsFinite(Power) || Power < 0.0f)
     {
-        UE_LOG(LogProjectA, Warning, TEXT("[CombatEffectLibrary] ApplyDamageToUnit Failed | Invalid Source or Target"));
+        UE_LOG(LogProjectA, Warning, TEXT("[CombatEffectLibrary] ApplyTaggedEffectToUnit Failed | Invalid Source or Target"));
         return false;
     }
 
     if (!TargetUnit->IsUnitAlive())
     {
-        UE_LOG(LogProjectA, Warning, TEXT("[CombatEffectLibrary] ApplyDamageToUnit Failed | Target Dead | Target=%s"), *GetNameSafe(TargetUnit));
+        UE_LOG(LogProjectA, Warning, TEXT("[CombatEffectLibrary] ApplyTaggedEffectToUnit Failed | Target Dead | Target=%s"), *GetNameSafe(TargetUnit));
         return false;
     }
 
@@ -31,13 +31,13 @@ bool UCombatEffectLibrary::ApplyTaggedEffectToUnit(AUnitBase* SourceUnit, AUnitB
 
     if (!SourceASC || !TargetASC)
     {
-        UE_LOG(LogProjectA, Warning, TEXT("[CombatEffectLibrary] ApplyDamageToUnit Failed | Invalid ASC | Source=%s | Target=%s"), *GetNameSafe(SourceUnit), *GetNameSafe(TargetUnit));
+        UE_LOG(LogProjectA, Warning, TEXT("[CombatEffectLibrary] ApplyTaggedEffectToUnit Failed | Invalid ASC | Source=%s | Target=%s"), *GetNameSafe(SourceUnit), *GetNameSafe(TargetUnit));
         return false;
     }
 
     if (!EffectClass)
     {
-        UE_LOG(LogProjectA, Warning, TEXT("[CombatEffectLibrary] ApplyDamageToUnit Failed | DamageEffectClass is null"));
+        UE_LOG(LogProjectA, Warning, TEXT("[CombatEffectLibrary] ApplyTaggedEffectToUnit Failed | EffectClass is null"));
         return false;
     }
 
@@ -48,7 +48,7 @@ bool UCombatEffectLibrary::ApplyTaggedEffectToUnit(AUnitBase* SourceUnit, AUnitB
 
     if (!SpecHandle.IsValid())
     {
-        UE_LOG(LogProjectA, Warning, TEXT("[CombatEffectLibrary] ApplyDamageToUnit Failed | Invalid SpecHandle"));
+        UE_LOG(LogProjectA, Warning, TEXT("[CombatEffectLibrary] ApplyTaggedEffectToUnit Failed | Invalid SpecHandle"));
         return false;
     }
 
@@ -58,8 +58,16 @@ bool UCombatEffectLibrary::ApplyTaggedEffectToUnit(AUnitBase* SourceUnit, AUnitB
     const bool bHeal = EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Heal);
     const bool bShield = EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Shield);
     const bool bDamage = EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Damage);
-    if ((bHeal && bShield) || (bDamage && (bHeal || bShield))) return false;
-    if ((bHeal || bShield) && (!TargetUnit->GetAttributeSet() || TargetUnit->GetAttributeSet()->GetHP() <= 0.0f)) return false;
+    if ((bHeal && bShield) || (bDamage && (bHeal || bShield)))
+    {
+        UE_LOG(LogProjectA, Warning, TEXT("[CombatEffectLibrary] ApplyTaggedEffectToUnit Failed | Contradictory Heal/Shield/Damage Tags | Source=%s | Target=%s"), *GetNameSafe(SourceUnit), *GetNameSafe(TargetUnit));
+        return false;
+    }
+    if ((bHeal || bShield) && (!TargetUnit->GetAttributeSet() || TargetUnit->GetAttributeSet()->GetHP() <= 0.0f))
+    {
+        UE_LOG(LogProjectA, Warning, TEXT("[CombatEffectLibrary] ApplyTaggedEffectToUnit Failed | Support Target Has No HP | Target=%s"), *GetNameSafe(TargetUnit));
+        return false;
+    }
 
     // Damage retains its negative contract; positive support power follows authored effect tags.
     // 피해의 음수 계약을 유지하고 양수 지원 강도는 제작된 효과 태그를 따릅니다.
@@ -73,7 +81,7 @@ bool UCombatEffectLibrary::ApplyTaggedEffectToUnit(AUnitBase* SourceUnit, AUnitB
     // 즉시 효과에는 활성 핸들이 없지만 적용 결과에는 GAS 조건에 의한 거절 여부가 기록됩니다.
     if (!AppliedHandle.WasSuccessfullyApplied())
     {
-        UE_LOG(LogProjectA, Warning, TEXT("[CombatEffectLibrary] ApplyDamageToUnit Failed | Apply Result Invalid | Source=%s | Target=%s"), *GetNameSafe(SourceUnit), *GetNameSafe(TargetUnit));
+        UE_LOG(LogProjectA, Warning, TEXT("[CombatEffectLibrary] ApplyTaggedEffectToUnit Failed | Apply Result Invalid | Source=%s | Target=%s"), *GetNameSafe(SourceUnit), *GetNameSafe(TargetUnit));
         return false;
     }
 
@@ -88,55 +96,4 @@ bool UCombatEffectLibrary::ClearRoundShield(AUnitBase* Unit)
     ASC->SetNumericAttributeBase(UAS_Unit::GetShieldAttribute(), 0.0f);
     Unit->ForceNetUpdate();
     return true;
-}
-
-int32 UCombatEffectLibrary::ApplyDamageToUnits(AUnitBase* SourceUnit, const TArray<AUnitBase*>& TargetUnits, TSubclassOf<UGameplayEffect> DamageEffectClass, float DamageAmount)
-{
-    if (!SourceUnit)
-    {
-        UE_LOG(LogProjectA, Warning, TEXT("[CombatEffectLibrary] ApplyDamageToUnits Failed | SourceUnit is null"));
-        return 0;
-    }
-
-    if (!DamageEffectClass)
-    {
-        UE_LOG(LogProjectA, Warning, TEXT("[CombatEffectLibrary] ApplyDamageToUnits Failed | DamageEffectClass is null"));
-        return 0;
-    }
-
-    if (TargetUnits.IsEmpty())
-    {
-        UE_LOG(LogProjectA, Warning, TEXT("[CombatEffectLibrary] ApplyDamageToUnits Skipped | TargetUnits Empty | Source=%s"), *GetNameSafe(SourceUnit));
-        return 0;
-    }
-
-    int32 AppliedCount = 0;
-    TSet<AUnitBase*> UniqueTargets;
-
-    for (AUnitBase* TargetUnit : TargetUnits)
-    {
-        if (!TargetUnit)
-        {
-            continue;
-        }
-
-        if (TargetUnit == SourceUnit)
-        {
-            continue;
-        }
-
-        if (UniqueTargets.Contains(TargetUnit))
-        {
-            continue;
-        }
-
-        UniqueTargets.Add(TargetUnit);
-
-        if (ApplyDamageToUnit(SourceUnit, TargetUnit, DamageEffectClass, DamageAmount))
-        {
-            ++AppliedCount;
-        }
-    }
-
-    return AppliedCount;
 }

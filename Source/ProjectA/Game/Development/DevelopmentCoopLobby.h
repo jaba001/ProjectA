@@ -40,6 +40,9 @@ public:
     const FText& GetMessage() const { return Message; }
     bool HasStarted() const { return bStarted; }
     bool IsClosed() const { return bClosed; }
+    // True once the run has started and every roster member is still connected.
+    // Run이 시작됐고 모든 참가자가 연결된 상태일 때 true입니다.
+    bool IsRunPlayable() const;
 
 protected:
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;

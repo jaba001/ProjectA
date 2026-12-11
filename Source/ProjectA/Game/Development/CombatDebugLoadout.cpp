@@ -73,27 +73,22 @@ void UCombatDebugLoadout::Initialize(ACombatManager* InManager)
             const USkillDefinitionDataAsset* Definition = Cast<USkillDefinitionDataAsset>(Asset.GetAsset());
             FCombatRoundSkill Profile;
             FText SkillError;
+            const bool bResolved = Definition && Definition->ResolveRoundSkill(Profile, SkillError);
             // Consumables require Run-owned stock and never occupy a general debug skill slot.
             // 소모품은 Run 소유 재고가 필요하므로 일반 디버그 스킬 슬롯에 포함하지 않습니다.
-            if (Definition && Definition->ResolveRoundSkill(Profile, SkillError) && RunRecoveryRules::IsConsumable(Profile)) continue;
+            if (bResolved && RunRecoveryRules::IsConsumable(Profile)) continue;
             SkillAssets.AddUnique(Path);
-        }
-        SkillAssets.Sort([](const FSoftObjectPath& Left, const FSoftObjectPath& Right) { return Left.ToString() < Right.ToString(); });
-        // Match the runtime SkillName first and cache labels once instead of loading assets during UI searches.
-        // 실행 시 사용하는 SkillName을 우선하고 UI 검색 중 에셋을 로드하지 않도록 표시명을 한 번 캐시합니다.
-        for (const FSoftObjectPath& Asset : SkillAssets)
-        {
-            const USkillDefinitionDataAsset* Skill = Cast<USkillDefinitionDataAsset>(Asset.TryLoad());
+            // Match the runtime SkillName first and cache labels once instead of loading assets during UI searches.
+            // 실행 시 사용하는 SkillName을 우선하고 UI 검색 중 에셋을 로드하지 않도록 표시명을 한 번 캐시합니다.
             FText Label;
-            if (Skill) Label = Skill->SkillName.IsEmpty() ? Skill->RoundDefinition.Name : Skill->SkillName;
-            if (Label.IsEmpty()) Label = FText::FromString(Asset.GetAssetName());
-            SkillLabels.Add(Asset, MoveTemp(Label));
+            if (Definition) Label = Definition->SkillName.IsEmpty() ? Definition->RoundDefinition.Name : Definition->SkillName;
+            if (Label.IsEmpty()) Label = FText::FromString(Path.GetAssetName());
+            SkillLabels.Add(Path, MoveTemp(Label));
             // Cache the resolved runtime tags without changing authored content or inferring elements from names.
             // 제작된 콘텐츠를 변경하거나 이름으로 속성을 추론하지 않고 해석된 실행 태그를 캐시합니다.
-            FCombatRoundSkill Definition;
-            FText Error;
-            SkillTags.Add(Asset, Skill && Skill->ResolveRoundSkill(Definition, Error) ? MoveTemp(Definition.EffectTags) : FGameplayTagContainer());
+            SkillTags.Add(Path, bResolved ? MoveTemp(Profile.EffectTags) : FGameplayTagContainer());
         }
+        SkillAssets.Sort([](const FSoftObjectPath& Left, const FSoftObjectPath& Right) { return Left.ToString() < Right.ToString(); });
 
         TArray<FRunItemDefinition> Items;
         FText Error;
@@ -121,7 +116,9 @@ void UCombatDebugLoadout::Initialize(ACombatManager* InManager)
         }
     }
     if (!IsValid(Coordinator) || !CombatId.IsValid()) return;
-    APlayerController* Controller = GetWorld()->GetFirstPlayerController();
+    // Permission checks use the debug controller that owns this loadout.
+    // 권한 검사는 이 로드아웃을 소유한 디버그 컨트롤러 기준으로 수행합니다.
+    APlayerController* Controller = GetTypedOuter<APlayerController>();
     for (const FCombatRoundUnitView& Entry : Coordinator->GetView().Units)
     {
         if (EquipmentMembers.Contains(Entry.UnitId)) continue;

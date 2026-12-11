@@ -293,7 +293,7 @@ void URunMapWidget::NativeOnInitialized()
             Card.Stats = AddCardText(16, 0.f);
         }
         UTextBlock* RewardHint = WidgetTree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass(), TEXT("Text_PveRewardHint"));
-        RewardHint->SetText(NSLOCTEXT("RunMap", "DifficultyLegend", "100% = 해당 구간 기본값 · 세 선택의 몬스터 종류·공격 피해·AP는 같습니다.\n승리 보상: 아이템 3개 중 1개 + 랜덤 골드 · 아이템 등급·스킬 확률은 같습니다."));
+        RewardHint->SetText(NSLOCTEXT("RunMap", "DifficultyLegendNoAP", "100% = 해당 구간 기본값 · 세 선택의 몬스터 종류·공격 피해는 같습니다.\n승리 보상: 아이템 3개 중 1개 + 랜덤 골드 · 아이템 등급·스킬 확률은 같습니다."));
         RewardHint->SetJustification(ETextJustify::Center);
         RewardHint->SetAutoWrapText(true);
         DifficultyContent->AddChildToVerticalBox(RewardHint)->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
@@ -307,15 +307,6 @@ void URunMapWidget::NativeOnInitialized()
     Theme.StyleText(Text_Progress, true, 28);
     Theme.StyleText(PveDifficultyTitle, true, 22);
     Theme.StyleText(PveDifficultyMessage, false, 16);
-}
-
-void URunMapWidget::RefreshRunMap(const URunStateSubsystem* RunState, const FText& FlowMessage)
-{
-    if (!RunState)
-    {
-        return;
-    }
-    RefreshRunMapView(FGameplayViewState::FromRun(RunState, FlowMessage), true);
 }
 
 void URunMapWidget::RefreshRunMapView(const FGameplayViewState& View, bool bAllowRunCommands, bool bWorldPresentation)
@@ -381,9 +372,9 @@ void URunMapWidget::RefreshRunMapView(const FGameplayViewState& View, bool bAllo
     if (bPveChoice)
     {
         const FRunNodeDefinition& Node = View.Nodes[NextNodeIndex];
-        PveDifficultyTitle->SetText(FText::Format(NSLOCTEXT("RunMap", "DifficultyProgress", "{0} · PvE 난이도 선택 · 진행 {1} / 80 완료"), ProjectALocalization::Content(TEXT("Node.") + Node.NodeId.ToString() + TEXT(".Name"), Node.DisplayName), View.TargetCompletedSteps));
+        PveDifficultyTitle->SetText(FText::Format(NSLOCTEXT("RunMap", "DifficultyProgressTotal", "{0} · PvE 난이도 선택 · 진행 {1} / {2} 완료"), ProjectALocalization::Content(TEXT("Node.") + Node.NodeId.ToString() + TEXT(".Name"), Node.DisplayName), View.TargetCompletedSteps, View.GetTargetTotalSteps()));
         const FText HostMessage = bRunCommandsAllowed ? NSLOCTEXT("RunMap", "SelectDifficultyToStart", "하·중·상 중 하나를 선택하면 전투를 시작합니다.") : NSLOCTEXT("RunMap", "WaitingHostDifficulty", "선택 대기 · Host가 전투 난이도를 선택합니다.");
-        PveDifficultyMessage->SetText(HostMessage.IsEmpty() ? View.FlowMessage : View.FlowMessage.IsEmpty() ? HostMessage : FText::Format(FText::FromString(TEXT("{0}\n{1}")), HostMessage, View.FlowMessage));
+        PveDifficultyMessage->SetText(View.FlowMessage.IsEmpty() ? HostMessage : FText::Format(FText::FromString(TEXT("{0}\n{1}")), HostMessage, View.FlowMessage));
     }
     if (!NodeList)
     {

@@ -143,7 +143,6 @@ def skill_for(spec, montage, base):
         asset.set_editor_property("skill_description", "기본 근접 공격")
         asset.set_editor_property("skill_icon", base.get_editor_property("skill_icon"))
         asset.set_editor_property("ability_class", base.get_editor_property("ability_class"))
-        asset.set_editor_property("action_point_cost", base.get_editor_property("action_point_cost"))
         asset.set_editor_property("move_to_target", True)
         asset.set_editor_property("use_round_definition", True)
         asset.set_editor_property("round_definition", profile)
@@ -151,7 +150,7 @@ def skill_for(spec, montage, base):
     require(HELPER.validate_monster_skill(asset), "Invalid GAS skill contract")
     profile = HELPER.get_resolved_monster_skill(asset)
     reference = HELPER.get_resolved_monster_skill(base)
-    for field in ["power", "action_point_cost", "sub_action_point_cost", "effect_class", "effect_tags", "source_tag_query", "target_tag_query", "source_required_tags", "source_blocked_tags", "target_required_tags", "target_blocked_tags", "hit_range", "melee_radius", "target_rule", "kind", "approach", "melee_area", "move_speed", "remain_at_destination", "use_weapon_trace", "use_melee_area_collision", "use_effect_collision", "target_loss", "vfx", "impact_vfx"]:
+    for field in ["power", "sub_action_point_cost", "effect_class", "effect_tags", "source_tag_query", "target_tag_query", "source_required_tags", "source_blocked_tags", "target_required_tags", "target_blocked_tags", "hit_range", "melee_radius", "target_rule", "kind", "approach", "melee_area", "move_speed", "remain_at_destination", "use_weapon_trace", "use_melee_area_collision", "use_effect_collision", "target_loss", "vfx", "impact_vfx"]:
         require(normalized(profile.get_editor_property(field)) == normalized(reference.get_editor_property(field)), "Basic attack contract changed: " + field)
     require(asset.get_editor_property("ability_class") == base.get_editor_property("ability_class") and asset.get_editor_property("use_round_definition"), "GAS ability contract source changed")
     require(profile.get_editor_property("cast_montage") == montage and near(profile.get_editor_property("windup_seconds"), spec["windup"]), "Attack presentation mismatch")
@@ -205,7 +204,7 @@ def unit_for(spec, mesh, animation, skill):
     location = component.get_editor_property("relative_location")
     require(near(rotation.pitch, 0.0) and near(rotation.yaw, -90.0) and near(rotation.roll, 0.0) and near(location.x, 0.0) and near(location.y, 0.0), "Monster mesh orientation changed: " + rotation.export_text() + " " + location.export_text())
     require(component.get_editor_property("animation_mode") == unreal.AnimationMode.ANIMATION_BLUEPRINT and not component.get_editor_property("can_ever_affect_navigation") and component.get_editor_property("enable_update_rate_optimizations"), "Monster component policy changed")
-    require(near(defaults.get_editor_property("init_max_hp"), 150.0) and defaults.get_editor_property("max_action_point") == 2, "Existing enemy balance changed")
+    require(near(defaults.get_editor_property("init_max_hp"), 150.0), "Existing enemy balance changed")
     require(not defaults.get_editor_property("character_appearance").get_editor_property("appearance_catalog"), "Unexpected player appearance catalog")
     require(unreal.WarriorAssetLibrary.validate_character_physics(mesh), "Invalid source ragdoll")
     require(not material or component.get_material(0) == material, "Original material override changed")

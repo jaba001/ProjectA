@@ -21,11 +21,6 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Combat|Effect")
     static bool ApplyDamageToUnit(AUnitBase* SourceUnit, AUnitBase* TargetUnit, TSubclassOf<UGameplayEffect> DamageEffectClass, float DamageAmount);
 
-    // Applies a damage gameplay effect to multiple target units.
-    // 여러 대상 유닛에게 피해 게임플레이 이펙트를 적용합니다.
-    UFUNCTION(BlueprintCallable, Category = "Combat|Effect")
-    static int32 ApplyDamageToUnits(AUnitBase* SourceUnit, const TArray<AUnitBase*>& TargetUnits, TSubclassOf<UGameplayEffect> DamageEffectClass, float DamageAmount);
-
     // Use the same GAS application path for legacy callers and authored round effect tags.
     // 기존 호출과 제작된 라운드 효과 태그가 동일한 GAS 적용 경로를 사용합니다.
     static bool ApplyTaggedEffectToUnit(AUnitBase* SourceUnit, AUnitBase* TargetUnit, TSubclassOf<UGameplayEffect> EffectClass, float Power, const FGameplayTagContainer& AssetTags);

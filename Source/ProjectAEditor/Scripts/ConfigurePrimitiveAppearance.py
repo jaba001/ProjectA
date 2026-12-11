@@ -10,10 +10,19 @@ from ConfigureRogAppearance import CATALOG_PATH, MANNY, PROFESSIONS, ROOT, UNARM
 from ConfigureWarriorContent import ASSETS, HELPER
 from ConfigureWitchAssassin import components
 
-BODIES = [("Male", "남자", "/Game/Primitive_Characters_Pack/Mesh/Primitive_01/Mesh_UE5/Separate/SKM_Primitive_Charater_01_Body"), ("Female", "여자", "/Game/Primitive_Characters_Pack/Mesh/Primitive_02/Mesh_UE5/Separate/SKM_Primitive_02_Body")]
+PRIMITIVE_BODIES = [("Male", "남자", "/Game/Primitive_Characters_Pack/Mesh/Primitive_01/Mesh_UE5/Separate/SKM_Primitive_Charater_01_Body"), ("Female", "여자", "/Game/Primitive_Characters_Pack/Mesh/Primitive_02/Mesh_UE5/Separate/SKM_Primitive_02_Body")]
 # ROG garments are authored on these bodies, so -RogBodies replaces the Primitive bodies with the same Male/Female ids.
 # ROG 의상은 이 몸체에 맞춰 제작되었으므로 -RogBodies는 같은 Male/Female ID로 Primitive 몸체를 교체합니다.
 ROG_BODIES = [("Male", "남자", "/Game/ROG_Modular_Armor/Characters/UE5_Mannequins/Manny/SK_Manny"), ("Female", "여자", "/Game/ROG_Modular_Armor/Characters/UE5_Mannequins/Quinn/SK_Quinn")]
+
+
+def select_bodies(command_line):
+    # configure() rewrites the catalogue and every unit and preview mesh, so the body set must be chosen explicitly.
+    # configure()는 카탈로그와 모든 유닛·프리뷰 메시를 다시 쓰므로 몸체 세트를 명시적으로 선택해야 합니다.
+    rog = "-RogBodies" in command_line
+    primitive = "-PrimitiveBodies" in command_line
+    require(rog != primitive, "Pass exactly one of -RogBodies or -PrimitiveBodies to choose the body set")
+    return ROG_BODIES if rog else PRIMITIVE_BODIES
 
 
 ROG_PHYSICS = "/Game/ROG_Modular_Armor/Characters/UE5_Mannequins/Common/PA_Mannequin"
@@ -93,7 +102,7 @@ def configure_preview_facing():
     catalog = load(CATALOG_PATH)
     variants = list(catalog.get_editor_property("body_variants"))
     for variant in variants:
-        if str(variant.body_id) in {body[0] for body in BODIES}:
+        if str(variant.body_id) in {body[0] for body in PRIMITIVE_BODIES}:
             transform = variant.preview_mesh_transform
             transform.rotation = unreal.Rotator().quaternion()
             variant.set_editor_property("preview_mesh_transform", transform)
@@ -121,7 +130,7 @@ def configure_preview_facing():
     unreal.log("PRIMITIVE_PREVIEW_FACING_CONFIGURED")
 
 
-def configure():
+def configure(bodies):
     catalog = load(CATALOG_PATH)
     preserved = {field: [entry.export_text() for entry in catalog.get_editor_property(field)] for field in ["slots", "items", "body_parts"]}
     source_skeleton = load(MANNY).get_editor_property("skeleton")
@@ -132,7 +141,7 @@ def configure():
     preview_transform = mesh_transform(preview)
     preview_transform.rotation = unreal.Rotator().quaternion()
     variants = []
-    for body_id, title, path in BODIES:
+    for body_id, title, path in bodies:
         mesh = load(path)
         require(configure_animation_skeleton(mesh, source_skeleton),"Could not configure compatible body animations: " + path)
         require(path not in {body[2] for body in ROG_BODIES} or configure_rog_body_material(mesh), "Could not apply the ROG body material: " + path)
@@ -145,14 +154,14 @@ def configure():
         for field, value in {"body_id": body_id, "display_name": title, "mesh": mesh, "animation_class": animation, "preview_animation": idle, "mesh_transform": mesh_transform(unit), "preview_mesh_transform": preview_transform}.items():
             variant.set_editor_property(field, value)
         variants.append(variant)
-    known_ids = {entry[0] for entry in BODIES}
+    known_ids = {entry[0] for entry in bodies}
     variants.extend(entry for entry in catalog.get_editor_property("body_variants") if str(entry.body_id) not in known_ids)
     catalog.set_editor_property("body_variants", variants)
     catalog.set_editor_property("default_body_id", "Male")
     catalog.set_editor_property("enable_outfits", False)
     save(catalog)
     require(preserved == {field: [entry.export_text() for entry in catalog.get_editor_property(field)] for field in preserved}, "Preserved outfit catalogue definitions changed")
-    male = load(BODIES[0][2])
+    male = load(bodies[0][2])
     for profession, unit_name, preview_name in PROFESSIONS:
         for name in [unit_name, "BP_" + profession + "SnapshotOpponent"]:
             blueprint = load(ROOT + "/Blueprint/Unit/" + name)
@@ -186,8 +195,6 @@ def configure():
 
 
 if __name__ == "__main__":
-    if "-RogBodies" in unreal.SystemLibrary.get_command_line():
-        BODIES[:] = ROG_BODIES
     if "-RogBodyMaterialOnly" in unreal.SystemLibrary.get_command_line():
         for body in ROG_BODIES:
             require(configure_rog_body_material(load(body[2])), "Could not apply the ROG body material: " + body[2])
@@ -197,4 +204,4 @@ if __name__ == "__main__":
     elif "-PrimitivePreviewFacingOnly" in unreal.SystemLibrary.get_command_line():
         configure_preview_facing()
     else:
-        configure()
+        configure(select_bodies(unreal.SystemLibrary.get_command_line()))

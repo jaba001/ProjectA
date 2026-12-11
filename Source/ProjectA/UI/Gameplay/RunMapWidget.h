@@ -5,7 +5,6 @@
 #include "GameplayTagContainer.h"
 #include "RunMapWidget.generated.h"
 
-class URunStateSubsystem;
 class UTextBlock;
 class UVerticalBox;
 class UBorder;
@@ -55,7 +54,6 @@ public:
     // 노드 선택에는 메뉴 입력을 사용하고 마우스 커서를 표시합니다.
     virtual TOptional<FUIInputConfig> GetDesiredInputConfig() const override;
 
-    void RefreshRunMap(const URunStateSubsystem* RunState, const FText& FlowMessage);
     void RefreshRunMapView(const FGameplayViewState& View, bool bAllowRunCommands, bool bWorldPresentation = false);
 
 protected:

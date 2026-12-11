@@ -26,54 +26,9 @@ void APartyPlayerController::RequestEndTurn()
     SubmitCombatActionRequest(FCombatActionRequest());
 }
 
-void APartyPlayerController::RequestHealingItem()
-{
-    SubmitCombatActionRequest(FCombatActionRequest());
-}
-
-bool APartyPlayerController::BuildCombatActionRequest(ECombatActionKind Kind, USkillDefinitionDataAsset* Skill, ACombatGridTile* TargetTile, FCombatActionRequest& OutRequest)
-{
-    OutRequest = FCombatActionRequest();
-    OutRequest.Kind = Kind;
-    return false;
-}
-
 FCombatActionResponse APartyPlayerController::SubmitCombatActionRequest(const FCombatActionRequest& Request)
 {
-    LastCombatActionResponse = RejectLegacyAction(Request);
-    OnCombatActionResponse.Broadcast(LastCombatActionResponse);
-    return LastCombatActionResponse;
-}
-
-void APartyPlayerController::ServerRequestCombatAction_Implementation(const FCombatActionRequest& Request)
-{
-    ClientReceiveCombatActionResponse(RejectLegacyAction(Request));
-}
-
-void APartyPlayerController::ClientReceiveCombatActionResponse_Implementation(const FCombatActionResponse& Response)
-{
-    LastCombatActionResponse = Response;
-    OnCombatActionResponse.Broadcast(Response);
-}
-
-bool APartyPlayerController::CanUseActiveUnitAction() const
-{
-    return false;
-}
-
-bool APartyPlayerController::CanUseActiveUnitActionPoint(int32 Cost) const
-{
-    return false;
-}
-
-bool APartyPlayerController::CanUseActiveUnitSubActionPoint(int32 Cost) const
-{
-    return false;
-}
-
-void APartyPlayerController::SetTileInputMode(ETileInputMode NewMode)
-{
-    CancelTileInputMode();
+    return RejectLegacyAction(Request);
 }
 
 void APartyPlayerController::EnterMoveMode()
@@ -84,9 +39,4 @@ void APartyPlayerController::EnterMoveMode()
 void APartyPlayerController::EnterSkillMode(USkillDefinitionDataAsset* SkillData)
 {
     CancelTileInputMode();
-}
-
-bool APartyPlayerController::IsValidTileForPendingSkill(ACombatGridTile* Tile) const
-{
-    return false;
 }

@@ -37,11 +37,7 @@ bool FCombatRetiredCheckpointTest::RunTest(const FString& Parameters)
     const UWorld::InitializationValues Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true).CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false);
     TStrongObjectPtr<UWorld> World(UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values));
     ACombatManager* Combat = World->SpawnActor<ACombatManager>();
-    TestFalse(TEXT("Old boundary cannot start a sequential combat"), Combat->RestoreCombatFromBoundary(Loaded->CombatCheckpoint.CompletedTurnSerial, Loaded->CombatCheckpoint.NextTurnIndex));
-    TestFalse(TEXT("Old checkpoint retry explicitly rejects"), Combat->RetryTurnCheckpoint());
-    TestFalse(TEXT("Round runtime never waits on old turn checkpoints"), Combat->IsAwaitingTurnCheckpoint());
     TestFalse(TEXT("Rejected restore cannot activate combat"), Combat->IsCombatActive());
-    TestNull(TEXT("Rejected restore creates no turn manager"), Combat->GetTurnManager());
     TestTrue(TEXT("Rejected restore leaves retained save bytes represented identically"), FCombatCheckpointData::StaticStruct()->CompareScriptStruct(&Before, &Loaded->CombatCheckpoint, 0));
     Combat->ResetCombat();
     World->DestroyWorld(false);

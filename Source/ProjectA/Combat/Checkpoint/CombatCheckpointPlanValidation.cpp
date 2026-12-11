@@ -36,14 +36,28 @@ bool CombatPlanValidation::ValidateCheckpointPlans(const FCombatCheckpointData& 
         {
             const USkillDefinitionDataAsset* Definition = Cast<USkillDefinitionDataAsset>(Path.TryLoad());
             FCombatRoundSkill Skill;
-            if (!Definition || !(WeaponSkillRules ? RunWeaponSkillRules::ResolveSkill(Path, *WeaponSkillRules, Skill, OutError) : Definition->ResolveRoundSkill(Skill, OutError))) return false;
+            // Skill helpers clear their error on success, so keep the plan message unless the skill reports its own reason.
+            // 스킬 해석은 성공 시 오류를 비우므로 스킬이 자체 사유를 보고할 때만 계획 메시지를 대체합니다.
+            FText SkillError;
+            if (!Definition) return false;
+            if (!(WeaponSkillRules ? RunWeaponSkillRules::ResolveSkill(Path, *WeaponSkillRules, Skill, SkillError) : Definition->ResolveRoundSkill(Skill, SkillError)))
+            {
+                if (!SkillError.IsEmpty()) OutError = SkillError;
+                return false;
+            }
             Unit.SkillIds.Add(Skill.SkillId);
             if (!FindSkill(State, Skill.SkillId)) State.Skills.Add(MoveTemp(Skill));
         }
         for (const FRunConsumableStack& Stack : Saved->Consumables)
         {
             FCombatRoundSkill Skill;
-            if (!RunRecoveryRules::ResolveStack(Stack, Skill, OutError) || Unit.SkillIds.Contains(Skill.SkillId)) return false;
+            FText StackError;
+            if (!RunRecoveryRules::ResolveStack(Stack, Skill, StackError))
+            {
+                if (!StackError.IsEmpty()) OutError = StackError;
+                return false;
+            }
+            if (Unit.SkillIds.Contains(Skill.SkillId)) return false;
             if (Unit.Command.SkillId == Skill.SkillId && (Saved->PartyControlMode != EPartyControlMode::Human || Saved->Team != ETeam::Player || Unit.Command.TargetUnitId != Unit.UnitId || Saved->HP <= 0.f || Saved->HP >= Saved->MaxHP || Stack.Quantity <= 0)) return false;
             Unit.SkillIds.Add(Skill.SkillId);
             if (!FindSkill(State, Skill.SkillId)) State.Skills.Add(MoveTemp(Skill));

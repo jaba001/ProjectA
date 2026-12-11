@@ -74,8 +74,8 @@ public:
     TObjectPtr<UTargetRunDefinitionDataAsset> TargetRunDefinition;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Run")
     TObjectPtr<URunWeaponSkillRulesDataAsset> WeaponSkillRules;
-    // Draw one encounter-local skill after profession setup; v3 turn checkpoints preserve the chosen loadout.
-    // 직업 설정 후 전투 한정 스킬 하나를 획득하며 v3 턴 체크포인트는 선택된 장착을 보존합니다.
+    // Kept only for asset compatibility; runtime code does not read this pool and no encounter skill is drawn from it.
+    // 에셋 호환을 위해서만 유지하며 런타임 코드는 이 풀을 읽지 않고 전투 스킬도 추첨하지 않습니다.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Party")
     TObjectPtr<class USkillPoolDataAsset> EncounterSkillPool;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Party")

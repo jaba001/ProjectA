@@ -48,11 +48,6 @@ public:
     UFUNCTION(BlueprintCallable, Category = "MainMenu")
     void ShowCharacterCreationScreen();
 
-    // Keeps existing Blueprint calls valid while forwarding the active four-slot party.
-    // 기존 Blueprint 호출을 유지하면서 활성 화면의 4개 파티 슬롯을 전달합니다.
-    UFUNCTION(BlueprintCallable, Category = "MainMenu", meta = (DeprecatedFunction, DeprecationMessage = "Use StartNewGameFromParty with the character creation slots."))
-    void StartNewGameFromCharacterCreation(const FText& CharacterName, FName CharacterClassId);
-
     UFUNCTION(BlueprintCallable, Category = "MainMenu")
     bool StartNewGameFromParty(const TArray<FRunPartyMember>& PartyMembers, FText& OutError);
 
@@ -106,9 +101,6 @@ protected:
     FName TownLevelName;
 
     FName ResolveRunLevel(const URunStateSubsystem* Run) const;
-
-    UPROPERTY(Transient)
-    TObjectPtr<UCharacterCreationWidget> ActiveCharacterCreationWidget;
 
 private:
     bool StartManagedSolo(bool bConvert, FText& OutError);

@@ -38,8 +38,8 @@ private:
     FName SkillId;
 };
 
-// World target selection and equipped skills share the existing authoritative round planner.
-// 전장 대상 선택과 장착 스킬은 기존 서버 권위 라운드 계획을 함께 사용합니다.
+// Shared combat HUD: shows auto-battle skill cooldowns in the main flow and the authoritative round planner (target click -> skill -> Ready) in DebugCombat.
+// 공용 전투 HUD: 메인 흐름에서는 자동 전투 스킬 쿨타임을, DebugCombat에서는 서버 권위 라운드 계획(대상 클릭 -> 스킬 -> Ready)을 표시합니다.
 UCLASS()
 class PROJECTA_API UCombatRoundPlanningWidget : public UCommonActivatableWidget
 {
@@ -67,7 +67,6 @@ private:
     void ClearHighlights();
     void UnbindWorldInput();
     bool CanEdit() const;
-    const FCombatRoundSkill* GetSelectedSkill() const;
     int32 GetSelectedUnitId() const;
     FCombatRoundCommand BuildCommand(FName SkillId) const;
     bool CanReadyPlans(FText& OutError) const;

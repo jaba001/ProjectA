@@ -11,6 +11,7 @@
 #include "Misc/Paths.h"
 #include "NativeGameplayTags.h"
 #include "Serialization/Csv/CsvParser.h"
+#include "Types/ProjectATextValidation.h"
 #include "UObject/TextProperty.h"
 
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemWeapon, "Item.Weapon");
@@ -39,39 +40,6 @@ namespace
     constexpr int32 OfferCount = 5;
     constexpr int32 MaximumCatalogSize = 4096;
     constexpr int32 MaximumDisplayNameLength = 256;
-
-    // Consume the full price field and reject overflow before arithmetic can wrap a positive cost.
-    // 가격 필드 전체를 해석하고 양수 비용이 뒤집히기 전에 정수 범위 초과를 거절합니다.
-    bool ParsePrice(const TCHAR* Text, int32& OutPrice)
-    {
-        const FString Value = FString(Text).TrimStartAndEnd();
-        int32 Index = Value.StartsWith(TEXT("+")) ? 1 : 0;
-        if (Index >= Value.Len()) return false;
-        int32 Price = 0;
-        for (; Index < Value.Len(); ++Index)
-        {
-            const TCHAR Character = Value[Index];
-            if (Character < TEXT('0') || Character > TEXT('9')) return false;
-            const int32 Digit = Character - TEXT('0');
-            if (Price > (MAX_int32 - Digit) / 10) return false;
-            Price = Price * 10 + Digit;
-        }
-        if (Price <= 0) return false;
-        OutPrice = Price;
-        return true;
-    }
-
-    // Validate saved display text independently of the current CSV so frozen runs keep their original names.
-    // 저장된 표시 문구는 현재 CSV와 독립적으로 검증하여 기존 Run의 확정된 이름을 보존합니다.
-    bool IsValidDisplayName(const FString& Name)
-    {
-        if (Name.Len() > MaximumDisplayNameLength || Name.TrimStartAndEnd().IsEmpty()) return false;
-        for (const TCHAR Character : Name)
-        {
-            if (Character < TEXT(' ') || Character == 0x7f) return false;
-        }
-        return true;
-    }
 
     // Translate the authored CSV categories once; runtime selection uses GameplayTagQuery.
     // 작성된 CSV 분류를 변환하고 런타임 선택은 GameplayTagQuery로 판정합니다.
@@ -165,6 +133,27 @@ namespace
     }
 }
 
+// Consume the full price field and reject overflow before arithmetic can wrap a positive cost.
+// 가격 필드 전체를 해석하고 양수 비용이 뒤집히기 전에 정수 범위 초과를 거절합니다.
+bool RunItemShopCatalog::ParsePrice(const TCHAR* Text, int32& OutPrice)
+{
+    const FString Value = FString(Text).TrimStartAndEnd();
+    int32 Index = Value.StartsWith(TEXT("+")) ? 1 : 0;
+    if (Index >= Value.Len()) return false;
+    int32 Price = 0;
+    for (; Index < Value.Len(); ++Index)
+    {
+        const TCHAR Character = Value[Index];
+        if (Character < TEXT('0') || Character > TEXT('9')) return false;
+        const int32 Digit = Character - TEXT('0');
+        if (Price > (MAX_int32 - Digit) / 10) return false;
+        Price = Price * 10 + Digit;
+    }
+    if (Price <= 0) return false;
+    OutPrice = Price;
+    return true;
+}
+
 FGameplayTag RunItemShopCatalog::GetWeaponTag()
 {
     return TAG_ItemWeapon;
@@ -186,9 +175,19 @@ bool RunItemShopCatalog::IsSupportedRarityTag(FGameplayTag Tag)
     return false;
 }
 
+bool RunItemShopCatalog::IsUngeneratedBase(const FRunItemDefinition& Item)
+{
+    return Item.GenerationVersion == 0 && !Item.ItemInstanceId.IsValid() && !Item.RarityTag.IsValid() && Item.GrantedSkills.IsEmpty() && Item.SkillBalanceVersion == 0 && Item.GrantedSkillBalances.IsEmpty();
+}
+
+bool RunItemShopCatalog::IsTopLevelGameObjectPath(const FSoftObjectPath& Path)
+{
+    const FString Text = Path.ToString();
+    return Path.IsValid() && Path.GetSubPathUtf8String().IsEmpty() && Text.StartsWith(TEXT("/Game/")) && FPackageName::IsValidObjectPath(Text);
+}
+
 bool RunItemShopCatalog::ValidateItem(const FRunItemDefinition& Item)
 {
-    const FString AssetPath = Item.Asset.ToString();
     if (!FMath::IsFinite(Item.WeaponDamage)
         || Item.WeaponDamage < 0.f
         || Item.WeaponDamage > 1000000.f)
@@ -198,9 +197,11 @@ bool RunItemShopCatalog::ValidateItem(const FRunItemDefinition& Item)
     // Design armor and accessories are sold beside weapons; retired catalogs only held weapons.
     // 기획 방어구·액세서리도 무기와 함께 판매하며 퇴역한 카탈로그는 무기만 담았습니다.
     const bool bSellable = Item.Tags.HasTag(TAG_ItemWeapon) || Item.Tags.HasTag(RunItemCatalog::GetEquipmentTag());
-    if (!Item.Asset.IsValid() || !Item.Asset.GetSubPathUtf8String().IsEmpty() || !AssetPath.StartsWith(TEXT("/Game/")) || !FPackageName::IsValidObjectPath(AssetPath) || !IsValidDisplayName(Item.DisplayName.ToString()) || !bSellable || Item.Price <= 0) return false;
+    // Validate saved display text independently of the current CSV so frozen runs keep their original names.
+    // 저장된 표시 문구는 현재 CSV와 독립적으로 검증하여 기존 Run의 확정된 이름을 보존합니다.
+    if (!IsTopLevelGameObjectPath(Item.Asset) || !ProjectATextValidation::IsPrintableText(Item.DisplayName.ToString(), MaximumDisplayNameLength) || !bSellable || Item.Price <= 0) return false;
     if (!FMath::IsFinite(Item.MagicDamage) || Item.MagicDamage < 0.f || !FMath::IsFinite(Item.PhysicalReduction) || Item.PhysicalReduction < -1.f || Item.PhysicalReduction > 0.9f || Item.AmmoCapacity < 0 || Item.AmmoCapacity > 100) return false;
-    if (Item.GenerationVersion == 0) return !Item.ItemInstanceId.IsValid() && !Item.RarityTag.IsValid() && Item.GrantedSkills.IsEmpty() && Item.SkillBalanceVersion == 0 && Item.GrantedSkillBalances.IsEmpty();
+    if (Item.GenerationVersion == 0) return IsUngeneratedBase(Item);
     if (Item.GenerationVersion != 1 || !Item.ItemInstanceId.IsValid() || !Item.RarityTag.IsValid()) return false;
     if (Item.CatalogRarityTag.IsValid() && Item.CatalogRarityTag != Item.RarityTag) return false;
     if (Item.SkillBalanceVersion == 0 ? !Item.GrantedSkillBalances.IsEmpty() : Item.SkillBalanceVersion != 1 || Item.GrantedSkillBalances.Num() != Item.GrantedSkills.Num()) return false;
@@ -208,7 +209,7 @@ bool RunItemShopCatalog::ValidateItem(const FRunItemDefinition& Item)
     TSet<FSoftObjectPath> Skills;
     for (const FSoftObjectPath& Skill : Item.GrantedSkills)
     {
-        if (!Skill.IsValid() || !Skill.GetSubPathUtf8String().IsEmpty() || !Skill.ToString().StartsWith(TEXT("/Game/")) || !FPackageName::IsValidObjectPath(Skill.ToString()) || Skills.Contains(Skill)) return false;
+        if (!IsTopLevelGameObjectPath(Skill) || Skills.Contains(Skill)) return false;
         Skills.Add(Skill);
     }
     return true;
@@ -314,12 +315,12 @@ bool RunItemShopCatalog::LoadFromString(FString CsvText, TArray<FRunItemDefiniti
             OutError = FText::Format(NSLOCTEXT("RunItemShop", "InvalidWeaponDamage", "무기 에셋 CSV의 {0}행 피해량이 올바르지 않습니다."), FText::AsNumber(RowIndex + 1));
             return false;
         }
-        if ((bHasRarity && !Item.CatalogRarityTag.IsValid()) || (bHasRationale && !IsValidDisplayName(Row[6])))
+        if ((bHasRarity && !Item.CatalogRarityTag.IsValid()) || (bHasRationale && !ProjectATextValidation::IsPrintableText(Row[6], MaximumDisplayNameLength)))
         {
             OutError = FText::Format(NSLOCTEXT("RunItemShop", "InvalidCatalogRarity", "무기 에셋 CSV의 {0}행 등급 또는 분류 근거가 올바르지 않습니다. 등급은 흰색·초록색·파란색·보라색·주황색을 사용합니다."), FText::AsNumber(RowIndex + 1));
             return false;
         }
-        if (!CategoryTag.IsValid() || !ParsePrice(Row[3], Item.Price) || !ValidateItem(Item))
+        if (!CategoryTag.IsValid() || !RunItemShopCatalog::ParsePrice(Row[3], Item.Price) || !ValidateItem(Item))
         {
             OutError = FText::Format(NSLOCTEXT("RunItemShop", "InvalidCatalogItem", "무기 에셋 CSV의 {0}행 분류·경로·이름·가격이 올바르지 않습니다."), FText::AsNumber(RowIndex + 1));
             return false;
@@ -427,14 +428,14 @@ bool RunItemShopCatalog::Reroll(FRunItemShopState& State, FText& OutError, const
 {
     if (!Validate(State, OutError, WeaponSkillRules)) return false;
     if (State.SelectionVersion == 0) return Roll(State, false, FGameplayTagQuery::MakeQuery_MatchTag(GetWeaponTag()), OutError, WeaponSkillRules);
-    if (!CanReroll(State, WeaponSkillRules))
-    {
-        OutError = NSLOCTEXT("RunItemShop", "NoEquippableReroll", "이 상점에 다시 진열할 수 있는 장착 가능한 상품이 없습니다.");
-        return false;
-    }
     if (State.Revision <= 0)
     {
         OutError = NSLOCTEXT("RunItemShop", "UnvisitedProfile", "아직 방문하지 않은 아이템 상점은 갱신할 수 없습니다.");
+        return false;
+    }
+    if (!CanReroll(State, WeaponSkillRules))
+    {
+        OutError = NSLOCTEXT("RunItemShop", "NoEquippableReroll", "이 상점에 다시 진열할 수 있는 장착 가능한 상품이 없습니다.");
         return false;
     }
     FRunItemShopState Candidate = State;

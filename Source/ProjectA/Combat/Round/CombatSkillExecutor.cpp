@@ -26,6 +26,10 @@ namespace
 {
     TAutoConsoleVariable<float> CVarProjectileSpeedScale(TEXT("projecta.Combat.ProjectileSpeedScale"), 0.5f, TEXT("Projectile flight speed scale (0.1-2.0); lifetime preserves travel range. / 투사체 비행 속도 배율(0.1~2.0), 수명을 보정하여 이동 거리를 유지합니다."));
 
+    // Sub-step in montage seconds between consecutive blade sweep samples; RunRoundPIETests and editor sword-trace scripts mirror this value.
+    // 연속된 칼날 스윕 샘플 사이의 몽타주 시간 간격(초)이며, RunRoundPIETests와 에디터 검 궤적 스크립트가 같은 값을 사용한다.
+    constexpr double WeaponTraceSampleSeconds = 0.005;
+
     AUnitBase* FindMeleeCollision(UWorld* World, AUnitBase* Source, const TArray<FCombatRoundUnitView>& Units, const FCombatRoundSkill& Skill)
     {
         const float Radius = FMath::Min(Skill.MeleeRadius, Skill.HitRange * 0.5f);
@@ -137,6 +141,12 @@ namespace
         }
         return Hits;
     }
+}
+
+float CombatSkillExecution::GetProjectileSpeedScale()
+{
+    const float RequestedScale = CVarProjectileSpeedScale.GetValueOnGameThread();
+    return FMath::IsFinite(RequestedScale) ? FMath::Clamp(RequestedScale, 0.1f, 2.f) : 0.5f;
 }
 
 bool CombatSkillExecution::CanUseSkill(const AUnitBase* Source, const FCombatRoundSkill& Skill)
@@ -256,8 +266,7 @@ CombatSkillExecution::FReleaseResult CombatSkillExecution::Release(const FReleas
         Projectile->SetAllowedTargets(AllowedTargets);
         Projectile->SetTargetTagConditions(Skill.TargetTagQuery, Skill.TargetRequiredTags, Skill.TargetBlockedTags);
         Projectile->ConfigurePresentation(Skill);
-        const float RequestedScale = CVarProjectileSpeedScale.GetValueOnGameThread();
-        const float SpeedScale = FMath::IsFinite(RequestedScale) ? FMath::Clamp(RequestedScale, 0.1f, 2.f) : 0.5f;
+        const float SpeedScale = GetProjectileSpeedScale();
         Projectile->InitializeProjectile(Context.Source, Context.Target, Context.AimLocation, Skill.ProjectileSpeed * SpeedScale, Skill.Power, Skill.ProjectileRadius, Skill.ProjectileLifetime / SpeedScale, Skill.bHoming, Skill.bTargetOnly, Context.PresentationTime);
         Result.bSucceeded = !Projectile->HasResolved();
         Result.Status = (Result.bSucceeded ? NSLOCTEXT("CombatSkillExecutorText", "M_ADDD92E2", "발사 완료") : NSLOCTEXT("CombatSkillExecutorText", "M_81331848", "발사 대상 또는 투사체 설정이 유효하지 않습니다."));
@@ -308,7 +317,7 @@ CombatSkillExecution::ETraceResult CombatSkillExecution::AdvanceWeaponTrace(AUni
     const double SampleUntil = FMath::Min(Elapsed, WindowEnd);
     const bool bFirstSample = State.SampleTime < 0.0;
     if (!bFirstSample && SampleUntil <= State.SampleTime + UE_DOUBLE_SMALL_NUMBER) return ETraceResult::Pending;
-    double SampleTime = bFirstSample ? Skill.WindupSeconds : FMath::Min(State.SampleTime + 0.005, SampleUntil);
+    double SampleTime = bFirstSample ? Skill.WindupSeconds : FMath::Min(State.SampleTime + WeaponTraceSampleSeconds, SampleUntil);
     TArray<FCombatRoundUnitView> EligibleUnits;
     for (const FCombatRoundUnitView& Unit : Units)
     {
@@ -333,7 +342,7 @@ CombatSkillExecution::ETraceResult CombatSkillExecution::AdvanceWeaponTrace(AUni
             return ETraceResult::Hit;
         }
         if (SampleTime + UE_DOUBLE_SMALL_NUMBER >= SampleUntil) break;
-        SampleTime = FMath::Min(SampleTime + 0.005, SampleUntil);
+        SampleTime = FMath::Min(SampleTime + WeaponTraceSampleSeconds, SampleUntil);
     }
     if (Elapsed + UE_DOUBLE_SMALL_NUMBER < WindowEnd) return ETraceResult::Pending;
     OutStatus = NSLOCTEXT("CombatSkillExecutorText", "M_799CF3EB", "칼날 충돌 없음 또는 장애물에 차단됨");

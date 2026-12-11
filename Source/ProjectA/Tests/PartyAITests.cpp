@@ -2,7 +2,6 @@
 
 #include "Misc/AutomationTest.h"
 #include "AbilitySystemComponent.h"
-#include "Combat/AI/PartyAutoCombatComponent.h"
 #include "Combat/CombatManager.h"
 #include "Combat/Commands/CombatActionAuthority.h"
 #include "Combat/Round/CombatAIPlanning.h"
@@ -133,7 +132,6 @@ namespace PartyAITests
         }
 
         UCombatActionAuthority* Authority() const { return Combat->GetActionAuthority(); }
-        UPartyAutoCombatComponent* Brain() const { return First->FindComponentByClass<UPartyAutoCombatComponent>(); }
 
     };
 }
@@ -163,15 +161,6 @@ bool FPartyAIControlTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("AI remains on player team"), Fixture.First->GetTeam(), ETeam::Player);
     TestFalse(TEXT("Original owner cannot directly command its AI character"), Fixture.Authority()->CanControllerControl(Fixture.Host, Fixture.First));
     TestFalse(TEXT("Another participant cannot directly command the AI character"), Fixture.Authority()->CanControllerControl(Fixture.Guest, Fixture.First));
-    TestNull(TEXT("Old sequential AI component is no longer instantiated"), Fixture.Brain());
-    const float HP = Fixture.Enemy->GetAttributeSet()->GetHP();
-    Fixture.First->OnTurnStart();
-    TestFalse(TEXT("Legacy OnTurnStart cannot start sequential AI"), Fixture.First->IsActiveTurn());
-    TestEqual(TEXT("Legacy AI entry causes no immediate damage"), Fixture.Enemy->GetAttributeSet()->GetHP(), HP);
-    FCombatActionRequest Request;
-    Request.UnitId = Fixture.Authority()->GetUnitId(Fixture.First);
-    Request.Kind = ECombatActionKind::Skill;
-    TestEqual(TEXT("Legacy AI execution API rejects"), Fixture.Authority()->ExecuteServerAI(Fixture.First, Request, Session).Result, ECombatRequestResult::InvalidRequest);
     Fixture.Combat->SuspendCombatForRecovery();
     TestFalse(TEXT("Suspended combat cannot change AI mode"), Fixture.Authority()->SetPartyControlMode(Fixture.First, EPartyControlMode::Human, Fixture.Error));
     TestFalse(TEXT("Suspended combat cannot rewrite Run ownership"), Fixture.Authority()->ConfigureRun(Fixture.Identity, Fixture.Party, Fixture.PartyActors, Fixture.Error));

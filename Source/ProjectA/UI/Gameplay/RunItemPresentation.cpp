@@ -5,6 +5,7 @@
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Combat/Round/CombatRoundTypes.h"
 #include "Game/Run/RunItemCatalog.h"
+#include "Game/Run/RunRecoveryTypes.h"
 #include "Game/Run/RunSkillBalance.h"
 #include "GAS/CombatGameplayTags.h"
 #include "UI/ProjectALocalization.h"
@@ -13,10 +14,9 @@ namespace RunItemPresentationInternal
 {
     FLinearColor SkillColor(FGameplayTag Rarity)
     {
-        const TCHAR* Names[] = {TEXT("흰색"), TEXT("초록색"), TEXT("파란색"), TEXT("보라색"), TEXT("주황색")};
         const FLinearColor Colors[] = {FLinearColor::White, FLinearColor(0.15f, 0.85f, 0.25f), FLinearColor(0.15f, 0.45f, 1.0f), FLinearColor(0.7f, 0.25f, 1.0f), FLinearColor(1.0f, 0.5f, 0.1f)};
-        for (int32 Index = 0; Index < UE_ARRAY_COUNT(Names); ++Index) if (Rarity == RunSkillBalance::ResolveRarityTag(Names[Index])) return Colors[Index];
-        return FLinearColor::White;
+        const int32 Index = RunSkillBalance::GetRarityIndex(Rarity);
+        return Index == INDEX_NONE ? FLinearColor::White : Colors[Index];
     }
 
     FText TargetDescription(ESkillTargetRule Target)
@@ -74,11 +74,27 @@ const FRunWeaponRarityRule* RunItemPresentation::FindRarity(const FRunItemDefini
     return Rarities.FindByPredicate([&Item](const FRunWeaponRarityRule& Rule) { return Rule.RarityTag == Item.RarityTag; });
 }
 
+const FRunWeaponRarityRule* RunItemPresentation::FindRarity(const FRunPotionDefinition& Potion, const TArray<FRunWeaponRarityRule>& Rarities)
+{
+    return Rarities.FindByPredicate([&Potion](const FRunWeaponRarityRule& Rule) { return Rule.RarityTag == Potion.RarityTag; });
+}
+
+FText RunItemPresentation::RarityName(const FRunWeaponRarityRule& Rule)
+{
+    return ProjectALocalization::Content(TEXT("ItemRarity.") + Rule.RarityTag.ToString() + TEXT(".Name"), Rule.DisplayName);
+}
+
+FText RunItemPresentation::PotionEffect(const FRunPotionDefinition& Potion)
+{
+    const FText Resource = Potion.ItemTag == RunRecoveryRules::GetManaPotionTag() ? NSLOCTEXT("RunPotion", "MP", "MP") : NSLOCTEXT("RunPotion", "HP", "HP");
+    return Potion.bRestoreFull ? FText::Format(NSLOCTEXT("RunPotion", "FullEffect", "{0} 전부 회복"), Resource) : FText::Format(NSLOCTEXT("RunPotion", "AmountEffect", "{0} {1} 회복"), Resource, FText::AsNumber(Potion.Amount));
+}
+
 FText RunItemPresentation::Name(const FRunItemDefinition& Item, const TArray<FRunWeaponRarityRule>& Rarities)
 {
     const FText Name = ProjectALocalization::AssetName(Item.Asset, Item.DisplayName.IsEmpty() ? FText::FromString(Item.Asset.GetAssetName()) : Item.DisplayName);
     const FRunWeaponRarityRule* Rarity = FindRarity(Item, Rarities);
-    return Rarity ? FText::Format(NSLOCTEXT("RunItem", "RarityName", "[{0}] {1}"), ProjectALocalization::Content(TEXT("ItemRarity.") + Rarity->RarityTag.ToString() + TEXT(".Name"), Rarity->DisplayName), Name) : Name;
+    return Rarity ? FText::Format(NSLOCTEXT("RunItem", "RarityName", "[{0}] {1}"), RunItemPresentation::RarityName(*Rarity), Name) : Name;
 }
 
 FText RunItemPresentation::SkillName(const USkillDefinitionDataAsset* Skill)
@@ -131,7 +147,7 @@ FText RunItemPresentation::DesignStats(const FRunItemDefinition& Item)
 {
     const auto Signed = [](float Value) { return FText::FromString(FString::Printf(TEXT("%+g"), Value)); };
     TArray<FText> Combat;
-    const bool bWeapon = Item.Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon"))) && !Item.Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Shield"))) && !Item.Tags.HasTag(EquipmentCombatRules::QuiverTag);
+    const bool bWeapon = EquipmentCombatRules::IsDamageWeapon(Item.Tags);
     if (bWeapon && Item.WeaponDamage > 0.f) Combat.Add(FText::Format(NSLOCTEXT("RunItem", "PhysicalDamage", "물리 피해 {0}"), FText::AsNumber(Item.WeaponDamage)));
     if (Item.MagicDamage > 0.f) Combat.Add(FText::Format(NSLOCTEXT("RunItem", "MagicDamage", "마법 피해 {0}"), FText::AsNumber(Item.MagicDamage)));
     if (Item.PhysicalReduction != 0.f) Combat.Add(FText::Format(NSLOCTEXT("RunItem", "PhysicalReduction", "물리 피해 감소 {0}%"), FText::AsNumber(FMath::RoundToInt(Item.PhysicalReduction * 100.f))));
@@ -169,30 +185,58 @@ FText RunItemPresentation::Tooltip(const FRunItemDefinition& Item, const TArray<
     return FText::Join(FText::AsCultureInvariant(TEXT("\n")), Lines);
 }
 
+namespace
+{
+    // Build the profile-wide slot and ammo text; returns false with the error text when the profile or its slots cannot be resolved.
+    // 프로필 공통 장착 위치·탄약 문구를 만들며 프로필이나 슬롯을 확인할 수 없으면 오류 문구와 함께 false를 반환합니다.
+    bool BuildSlotText(const FRunItemDefinition& Item, const FRunEquipmentProfile*& OutProfile, FText& OutText)
+    {
+        OutProfile = URunEquipmentCatalog::Get().ResolveProfile(Item);
+        if (!OutProfile)
+        {
+            OutText = NSLOCTEXT("RunItem", "UnsupportedEquipment", "현재 장착을 지원하지 않는 아이템입니다.");
+            return false;
+        }
+        TArray<FGameplayTag> ResolvedSlots;
+        for (FGameplayTag RequestedSlot : URunEquipmentCatalog::GetSlotTags())
+        {
+            const FGameplayTag Slot = URunEquipmentCatalog::ResolveSlot(*OutProfile, RequestedSlot);
+            if (Slot.IsValid()) ResolvedSlots.AddUnique(Slot);
+        }
+        if (ResolvedSlots.IsEmpty())
+        {
+            OutText = NSLOCTEXT("RunItem", "MissingEquipmentSlot", "장착 위치를 확인할 수 없습니다.");
+            return false;
+        }
+        TArray<FText> Labels;
+        bool bTwoHanded = false;
+        for (FGameplayTag Slot : ResolvedSlots)
+        {
+            Labels.Add(RunItemPresentation::SlotName(Slot));
+            const FGameplayTagContainer Occupied = URunEquipmentCatalog::GetOccupiedSlots(*OutProfile, Slot);
+            bTwoHanded |= Occupied.HasTagExact(URunEquipmentCatalog::GetWeaponSlot(0)) && Occupied.HasTagExact(URunEquipmentCatalog::GetWeaponSlot(1));
+        }
+        const FText Attachment = FText::Format(NSLOCTEXT("RunItem", "EquipmentDescription", "장착 위치: {0}{1}"), FText::Join(FText::FromString(TEXT(" · ")), Labels),
+            bTwoHanded ? NSLOCTEXT("RunItem", "OccupiesBothHands", " · 양손 슬롯 사용") : FText::GetEmpty());
+        OutText = OutProfile->AmmoCapacity > 0 ? FText::Format(NSLOCTEXT("RunItem", "AmmoCapacity", "{0}\n탄약 {1}발 · 새 전투 시작 시 보충"), Attachment, FText::AsNumber(OutProfile->AmmoCapacity)) : Attachment;
+        return true;
+    }
+}
+
+FText RunItemPresentation::EquipmentSlotDescription(const FRunItemDefinition& Item)
+{
+    const FRunEquipmentProfile* Profile = nullptr;
+    FText SlotText;
+    BuildSlotText(Item, Profile, SlotText);
+    return SlotText;
+}
+
 FText RunItemPresentation::EquipmentDescription(const FRunItemDefinition& Item)
 {
-    const FRunEquipmentProfile* Profile = URunEquipmentCatalog::Get().ResolveProfile(Item);
-    if (!Profile) return NSLOCTEXT("RunItem", "UnsupportedEquipment", "현재 장착을 지원하지 않는 아이템입니다.");
-    TArray<FGameplayTag> ResolvedSlots;
-    for (FGameplayTag RequestedSlot : URunEquipmentCatalog::GetSlotTags())
-    {
-        const FGameplayTag Slot = URunEquipmentCatalog::ResolveSlot(*Profile, RequestedSlot);
-        if (Slot.IsValid()) ResolvedSlots.AddUnique(Slot);
-    }
-    if (ResolvedSlots.IsEmpty()) return NSLOCTEXT("RunItem", "MissingEquipmentSlot", "장착 위치를 확인할 수 없습니다.");
-    TArray<FText> Labels;
-    bool bTwoHanded = false;
-    for (FGameplayTag Slot : ResolvedSlots)
-    {
-        Labels.Add(SlotName(Slot));
-        const FGameplayTagContainer Occupied = URunEquipmentCatalog::GetOccupiedSlots(*Profile, Slot);
-        bTwoHanded |= Occupied.HasTagExact(URunEquipmentCatalog::GetWeaponSlot(0)) && Occupied.HasTagExact(URunEquipmentCatalog::GetWeaponSlot(1));
-    }
-    const FText Attachment = FText::Format(NSLOCTEXT("RunItem", "EquipmentDescription", "장착 위치: {0}{1}"), FText::Join(FText::FromString(TEXT(" · ")), Labels),
-        bTwoHanded ? NSLOCTEXT("RunItem", "OccupiesBothHands", " · 양손 슬롯 사용") : FText::GetEmpty());
-    if (Profile->AmmoCapacity > 0) return FText::Format(NSLOCTEXT("RunItem", "AmmoCapacity", "{0}\n탄약 {1}발 · 새 전투 시작 시 보충"), Attachment, FText::AsNumber(Profile->AmmoCapacity));
-    if (!Item.Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon")))) return Attachment;
-    return FText::Format(NSLOCTEXT("RunItem", "WeaponDamageDescription", "{0}\n무기 피해량: {1}"), Attachment, FText::AsNumber(Item.WeaponDamage));
+    const FRunEquipmentProfile* Profile = nullptr;
+    FText SlotText;
+    if (!BuildSlotText(Item, Profile, SlotText) || Profile->AmmoCapacity > 0 || !Item.Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon")))) return SlotText;
+    return FText::Format(NSLOCTEXT("RunItem", "WeaponDamageDescription", "{0}\n무기 피해량: {1}"), SlotText, FText::AsNumber(Item.WeaponDamage));
 }
 
 TArray<RunItemPresentation::FItemSkillDetails> RunItemPresentation::SkillDetails(const FRunItemDefinition& Item)

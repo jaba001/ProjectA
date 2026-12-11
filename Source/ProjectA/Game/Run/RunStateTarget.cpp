@@ -22,13 +22,7 @@ bool URunStateSubsystem::GetCurrentCombatArenaId(FName& OutArenaId, FText& OutEr
     if (Phase != ERunPhase::Preparing && Phase != ERunPhase::Combat) return false;
     // Town Runs fight on the plain test grid until combat backgrounds are replaced.
     // 마을 Run은 전투 배경을 교체하기 전까지 기본 시험 그리드에서 싸웁니다.
-    if (IsTargetRun() && TargetRun.IsTownRun())
-    {
-        OutArenaId = NAME_None;
-        OutError = FText::GetEmpty();
-        return true;
-    }
-    if (IsTargetRun()) return RunPveDifficulty::ResolveArena(TargetRun, CompletedNodes.Num(), OutArenaId, OutError);
+    if (IsTargetRun() && !TargetRun.IsTownRun()) return RunPveDifficulty::ResolveArena(TargetRun, CompletedNodes.Num(), OutArenaId, OutError);
     OutArenaId = NAME_None;
     OutError = FText::GetEmpty();
     return true;
@@ -50,7 +44,7 @@ bool URunStateSubsystem::ConfigureTargetRun(URunSaveGame* Save, FText& OutError)
     // Freeze the new acquisition policy only for new ordinary Runs, preserving existing saved routes.
     // 기존 저장 경로를 보존하며 새 일반 Run에만 새 획득 정책을 고정합니다.
     Save->WeaponSkillAcquisitionVersion = 1;
-    const URunWeaponSkillRulesDataAsset* WeaponRules = PartyDefinition && PartyDefinition->WeaponSkillRules ? PartyDefinition->WeaponSkillRules.Get() : GetDefault<URunWeaponSkillRulesDataAsset>();
+    const URunWeaponSkillRulesDataAsset* WeaponRules = URunWeaponSkillRulesDataAsset::ResolveForParty(PartyDefinition);
     if (!WeaponRules->BuildState(Save->WeaponSkillRules, OutError)) return false;
     if (!RunItemRarityProbabilities::Load(Save->ItemShopState.RarityProbabilities, OutError)) return false;
     if (!RunEncounterPool::Load(Save->TargetRun, OutError)) return false;
@@ -76,7 +70,7 @@ bool URunStateSubsystem::ConfigureTargetRun(URunSaveGame* Save, FText& OutError)
     if (Save->TargetRun.IsTownRun() && !RunTownLayout::ApplyVisit(Save->TargetRun, 0, Save->EncounterProgress)) return false;
     Save->GoldRewardState = FRunGoldRewardState();
     Save->Phase = ERunPhase::EncounterChoice;
-    const UPartyDefinitionDataAsset* Catalog = PartyDefinition ? PartyDefinition.Get() : GetDefault<UPartyDefinitionDataAsset>();
+    const UPartyDefinitionDataAsset* Catalog = GetPartyCatalog();
     FRandomStream ItemRandom(ProjectARandom::NewSeed());
     for (FRunPartyMember& Member : Save->Party)
     {
@@ -102,11 +96,10 @@ bool URunStateSubsystem::ConfigureTargetRun(URunSaveGame* Save, FText& OutError)
     return RunDungeonPlan::Build(*Save, Save->DungeonState, OutError);
 }
 
-bool URunStateSubsystem::ResolveMemberProfession(const FRunPartyMember& Member, FProfessionDefinition& OutProfession, FText& OutError) const
+bool URunStateSubsystem::ResolveProfessionAt(const UPartyDefinitionDataAsset& Catalog, const FRunTargetState& Target, int32 CompletedCombats, const FRunPartyMember& Member, FProfessionDefinition& OutProfession, FText& OutError)
 {
-    const UPartyDefinitionDataAsset* Catalog = PartyDefinition ? PartyDefinition.Get() : GetDefault<UPartyDefinitionDataAsset>();
-    if (!Catalog->ResolveProfession(Member.ClassId, OutProfession, OutError)) return false;
-    if (IsTargetRun()) UTargetRunDefinitionDataAsset::ApplyGrowth(TargetRun, CompletedNodes.Num(), OutProfession);
+    if (!Catalog.ResolveProfession(Member.ClassId, OutProfession, OutError)) return false;
+    if (Target.SchemaVersion == 1) UTargetRunDefinitionDataAsset::ApplyGrowth(Target, CompletedCombats, OutProfession);
     // Growth may raise Intelligence, so the MP pool always follows the final value.
     // 성장으로 지능이 오를 수 있으므로 MP 최대치는 항상 최종 지능을 따릅니다.
     OutProfession.MaxMP = RunRecoveryRules::GetMaxMPValue(OutProfession.Intelligence);
@@ -142,4 +135,9 @@ bool URunStateSubsystem::ResolveMemberProfession(const FRunPartyMember& Member, 
     }
     OutError = FText::GetEmpty();
     return true;
+}
+
+bool URunStateSubsystem::ResolveMemberProfession(const FRunPartyMember& Member, FProfessionDefinition& OutProfession, FText& OutError) const
+{
+    return ResolveProfessionAt(*GetPartyCatalog(), TargetRun, CompletedNodes.Num(), Member, OutProfession, OutError);
 }

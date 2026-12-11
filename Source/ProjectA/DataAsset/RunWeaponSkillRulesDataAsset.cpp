@@ -1,5 +1,6 @@
 #include "DataAsset/RunWeaponSkillRulesDataAsset.h"
 
+#include "DataAsset/PartyDefinitionDataAsset.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunWeaponSkillRules.h"
@@ -157,6 +158,11 @@ bool URunWeaponSkillRulesDataAsset::BuildState(FRunWeaponSkillRulesState& OutSta
     OutState = MoveTemp(State);
     OutError = FText::GetEmpty();
     return true;
+}
+
+const URunWeaponSkillRulesDataAsset* URunWeaponSkillRulesDataAsset::ResolveForParty(const UPartyDefinitionDataAsset* Party)
+{
+    return Party && Party->WeaponSkillRules ? Party->WeaponSkillRules.Get() : GetDefault<URunWeaponSkillRulesDataAsset>();
 }
 
 #if WITH_EDITOR

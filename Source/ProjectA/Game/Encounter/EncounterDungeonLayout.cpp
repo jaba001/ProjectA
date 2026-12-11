@@ -1,17 +1,12 @@
 #include "Game/Encounter/EncounterDungeonLayout.h"
 
-TArray<FVector> EncounterDungeonLayout::GetPath(int32 Direction)
-{
-    return GetPath(Direction, 0);
-}
-
 TArray<FVector> EncounterDungeonLayout::GetPath(int32 Direction, int32 LayoutVariant)
 {
     if (LayoutVariant < 0 || LayoutVariant >= VariantCount) return {};
     if (Direction < 0 || Direction >= 3) return {};
     const FVector Door = GetChoiceDoorCenter(Direction) + FVector(0.f, 0.f, EyeHeight);
     const FVector DoorForward = GetChoiceDoorRotation(Direction).GetForwardVector();
-    const FVector Approach = Door - DoorForward * EntranceDoorApproachDistance;
+    const FVector Approach = GetChoiceDoorApproach(Direction);
     const FVector Beyond = Door + DoorForward * ChoiceDoorPassDistance;
     if (Direction == 1) return {FVector(0.f, 0.f, EyeHeight), Approach, Beyond, FVector(ChoiceDoorDistance + 5.f * CellSize, 0.f, EyeHeight)};
     // Walk directly to the selected doorway approach, then pass straight through its frame.
@@ -39,6 +34,16 @@ FQuat EncounterDungeonLayout::GetChoiceDoorRotation(int32 Direction)
 {
     if (Direction < 0 || Direction >= 3) return FQuat::Identity;
     return FQuat::Identity;
+}
+
+FVector EncounterDungeonLayout::GetChoiceDoorApproach(int32 Direction)
+{
+    return GetChoiceDoorCenter(Direction) - GetChoiceDoorRotation(Direction).GetForwardVector() * EntranceDoorApproachDistance + FVector(0.f, 0.f, EyeHeight);
+}
+
+FVector EncounterDungeonLayout::GetEntranceDoorApproach(int32 Direction, int32 LayoutVariant)
+{
+    return GetDoorCenter(Direction, LayoutVariant, false) - GetBranchRotation(Direction).GetForwardVector() * EntranceDoorApproachDistance + FVector(0.f, 0.f, EyeHeight);
 }
 
 TArray<FEncounterDungeonFloorRegion> EncounterDungeonLayout::GetFloorRegions(int32 LayoutVariant)
@@ -129,11 +134,6 @@ TArray<FVector2D> EncounterDungeonLayout::GetExposedWallSpans(const TArray<FEnco
         Spans = MoveTemp(Remaining);
     }
     return Spans;
-}
-
-FTransform EncounterDungeonLayout::GetStageTransform(int32 Direction)
-{
-    return GetStageTransform(Direction, 0);
 }
 
 FTransform EncounterDungeonLayout::GetStageTransform(int32 Direction, int32 LayoutVariant)

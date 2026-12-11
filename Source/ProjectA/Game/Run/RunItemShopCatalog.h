@@ -10,6 +10,9 @@ namespace RunItemShopCatalog
     PROJECTA_API FGameplayTag GetWeaponTag();
     PROJECTA_API FGameplayTag ResolveRarityTag(const FString& Name);
     PROJECTA_API bool IsSupportedRarityTag(FGameplayTag Tag);
+    // Parse a whole positive int32 price, rejecting separators, decimals, suffixes and overflow.
+    // 구분자·소수점·접미사·정수 범위 초과를 거절하고 양의 정수 가격만 해석합니다.
+    PROJECTA_API bool ParsePrice(const TCHAR* Text, int32& OutPrice);
     PROJECTA_API bool Load(TArray<FRunItemDefinition>& OutCatalog, FText& OutError);
     PROJECTA_API bool LoadFromString(FString CsvText, TArray<FRunItemDefinition>& OutCatalog, FText& OutError);
     PROJECTA_API bool Roll(FRunItemShopState& State, bool bAllowDuplicates, const FGameplayTagQuery& Query, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr);
@@ -18,6 +21,12 @@ namespace RunItemShopCatalog
     PROJECTA_API bool CanReroll(const FRunItemShopState& State, const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr);
     PROJECTA_API bool Validate(const FRunItemShopState& State, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr);
     PROJECTA_API bool ValidateItem(const FRunItemDefinition& Item);
+    // True when the item is a catalog base definition without any per-copy generation result.
+    // 아이템이 복사본 생성 결과가 전혀 없는 카탈로그 기본 정의인지 확인합니다.
+    PROJECTA_API bool IsUngeneratedBase(const FRunItemDefinition& Item);
+    // True for a valid top-level object path under /Game/ without a sub-object path.
+    // 하위 객체 경로가 없는 유효한 /Game/ 최상위 객체 경로인지 확인합니다.
+    PROJECTA_API bool IsTopLevelGameObjectPath(const FSoftObjectPath& Path);
     PROJECTA_API bool IsSameDefinition(const FRunItemDefinition& Left, const FRunItemDefinition& Right);
     PROJECTA_API bool IsSameBaseDefinition(const FRunItemDefinition& Left, const FRunItemDefinition& Right);
 }

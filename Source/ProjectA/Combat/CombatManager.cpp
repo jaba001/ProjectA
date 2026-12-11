@@ -76,7 +76,6 @@ void ACombatManager::OnRep_CombatView()
                 CombatUnits.AddUnique(Entry.Unit);
             }
         }
-        CurrentTurnIndex = CombatView.CurrentTurnIndex;
     }
     OnCombatViewChanged.Broadcast();
 }
@@ -131,7 +130,6 @@ void ACombatManager::PublishCombatView()
         }
     }
     CombatView = MoveTemp(NewView);
-    CurrentTurnIndex = INDEX_NONE;
     ForceNetUpdate();
     OnRep_CombatView();
 }
@@ -148,8 +146,25 @@ bool ACombatManager::IsPartyAIControlled(const AUnitBase* Unit) const
         const APlayerUnit* Player = Cast<APlayerUnit>(Unit);
         return Player && Player->IsServerAIControlled();
     }
-    const FCombatUnitView* Entry = CombatView.Units.FindByPredicate([Unit](const FCombatUnitView& Value) { return Value.Unit == Unit; });
+    const FCombatUnitView* Entry = FindUnitView(Unit);
     return Entry && Entry->PartyControlMode == EPartyControlMode::ServerAI;
+}
+
+const FCombatUnitView* ACombatManager::FindUnitView(const AUnitBase* Unit) const
+{
+    return CombatView.Units.FindByPredicate([Unit](const FCombatUnitView& Entry) { return Entry.Unit == Unit; });
+}
+
+void ACombatManager::DestroyRoundCoordinator()
+{
+    if (IsValid(RoundCoordinator))
+    {
+        RoundCoordinator->OnCombatFinished.RemoveAll(this);
+        RoundCoordinator->OnRoundStateChanged.RemoveAll(this);
+        RoundCoordinator->StopRound();
+        RoundCoordinator->Destroy();
+    }
+    RoundCoordinator = nullptr;
 }
 
 void ACombatManager::SuspendCombatForRecovery()
@@ -166,14 +181,7 @@ void ACombatManager::SuspendCombatForRecovery()
     {
         RoundCoordinator->SuspendRound();
     }
-    ClearMovableTilesHighlight();
-    ClearSkillTargetTilesHighlight();
     PublishCombatView();
-}
-
-int32 ACombatManager::GetTurnSerial() const
-{
-    return HasAuthority() && IsValid(RoundCoordinator) ? RoundCoordinator->GetView().RoundNumber : CombatView.TurnSerial;
 }
 
 ECombatResult ACombatManager::GetCombatResult() const
@@ -191,34 +199,8 @@ FGuid ACombatManager::GetRuntimeUnitId(const AUnitBase* Unit) const
     {
         return ActionAuthority ? ActionAuthority->GetUnitId(Unit) : FGuid();
     }
-    for (const FCombatUnitView& Entry : CombatView.Units)
-    {
-        if (Entry.Unit == Unit)
-        {
-            return Entry.RuntimeUnitId;
-        }
-    }
-    return FGuid();
-}
-
-AUnitBase* ACombatManager::ResolveRuntimeUnit(FGuid UnitId) const
-{
-    if (!UnitId.IsValid())
-    {
-        return nullptr;
-    }
-    if (HasAuthority())
-    {
-        return ActionAuthority ? ActionAuthority->ResolveUnit(UnitId) : nullptr;
-    }
-    for (const FCombatUnitView& Entry : CombatView.Units)
-    {
-        if (Entry.RuntimeUnitId == UnitId && IsValid(Entry.Unit))
-        {
-            return Entry.Unit;
-        }
-    }
-    return nullptr;
+    const FCombatUnitView* Entry = FindUnitView(Unit);
+    return Entry ? Entry->RuntimeUnitId : FGuid();
 }
 
 FGuid ACombatManager::GetCharacterId(const AUnitBase* Unit) const
@@ -231,14 +213,8 @@ FGuid ACombatManager::GetCharacterId(const AUnitBase* Unit) const
     {
         return ActionAuthority ? ActionAuthority->GetCharacterId(Unit) : FGuid();
     }
-    for (const FCombatUnitView& Entry : CombatView.Units)
-    {
-        if (Entry.Unit == Unit)
-        {
-            return Entry.CharacterId;
-        }
-    }
-    return FGuid();
+    const FCombatUnitView* Entry = FindUnitView(Unit);
+    return Entry ? Entry->CharacterId : FGuid();
 }
 
 FRunAccountId ACombatManager::GetOwnerAccountId(const AUnitBase* Unit) const
@@ -251,22 +227,8 @@ FRunAccountId ACombatManager::GetOwnerAccountId(const AUnitBase* Unit) const
     {
         return ActionAuthority ? ActionAuthority->GetOwnerAccountId(Unit) : FRunAccountId();
     }
-    for (const FCombatUnitView& Entry : CombatView.Units)
-    {
-        if (Entry.Unit == Unit)
-        {
-            return Entry.OwnerAccountId;
-        }
-    }
-    return FRunAccountId();
-}
-
-
-void ACombatManager::Server_StartCombat_Implementation()
-{
-    if (!HasAuthority()) return;
-
-    StartCombat_Internal();
+    const FCombatUnitView* Entry = FindUnitView(Unit);
+    return Entry ? Entry->OwnerAccountId : FRunAccountId();
 }
 
 void ACombatManager::StartCombat_Internal()
@@ -275,17 +237,11 @@ void ACombatManager::StartCombat_Internal()
     {
         return;
     }
-    if (IsValid(RoundCoordinator))
-    {
-        RoundCoordinator->OnCombatFinished.RemoveAll(this);
-        RoundCoordinator->OnRoundStateChanged.RemoveAll(this);
-        RoundCoordinator->StopRound();
-        RoundCoordinator->Destroy();
-        RoundCoordinator = nullptr;
-    }
+    DestroyRoundCoordinator();
     ActionAuthority->BeginCombat();
     if (!ActionAuthority->GetCombatInstanceId().IsValid())
     {
+        UE_LOG(LogProjectA, Warning, TEXT("[CombatManager] Combat start refused: action authority issued no combat instance"));
         return;
     }
     PublishCombatView();
@@ -303,11 +259,7 @@ void ACombatManager::StartCombat_Internal()
     if (!RoundCoordinator->InitializeFromCombat(this, Error))
     {
         UE_LOG(LogProjectA, Error, TEXT("[CombatManager] Timed-round initialization failed: %s"), *Error.ToString());
-        RoundCoordinator->OnCombatFinished.RemoveAll(this);
-        RoundCoordinator->OnRoundStateChanged.RemoveAll(this);
-        RoundCoordinator->StopRound();
-        RoundCoordinator->Destroy();
-        RoundCoordinator = nullptr;
+        DestroyRoundCoordinator();
         PublishCombatView();
         return;
     }
@@ -335,7 +287,17 @@ void ACombatManager::RegisterUnits(const TArray<AUnitBase*>& Units)
 
 bool ACombatManager::RegisterDebugUnit(AUnitBase* Unit, APartyPlayerController* Controller)
 {
-    if (!HasAuthority() || !ACombatDebugGameMode::IsDebugWorld(GetWorld()) || bSuspendedForRecovery || !IsValid(RoundCoordinator) || !ActionAuthority || CombatUnits.Num() >= 8 || !IsValid(Unit) || Unit->GetWorld() != GetWorld() || !Unit->IsUnitAlive() || CombatUnits.Contains(Unit) || ActionAuthority->GetUnitId(Unit).IsValid()) return false;
+    if (!HasAuthority()
+        || !ACombatDebugGameMode::IsDebugWorld(GetWorld())
+        || bSuspendedForRecovery
+        || !IsValid(RoundCoordinator)
+        || !ActionAuthority
+        || CombatUnits.Num() >= CombatRoundRules::MaxCombatUnits
+        || !IsValid(Unit)
+        || Unit->GetWorld() != GetWorld()
+        || !Unit->IsUnitAlive()
+        || CombatUnits.Contains(Unit)
+        || ActionAuthority->GetUnitId(Unit).IsValid()) return false;
     const ECombatRoundPhase Phase = RoundCoordinator->GetView().Phase;
     if (Phase != ECombatRoundPhase::Planning && Phase != ECombatRoundPhase::Finished) return false;
     CombatUnits.Add(Unit);
@@ -360,11 +322,6 @@ void ACombatManager::ClearPlayerSelection()
     }
 }
 
-AUnitBase* ACombatManager::GetCurrentUnit() const
-{
-    return nullptr;
-}
-
 bool ACombatManager::IsCombatActive() const
 {
     return HasAuthority() ? !bSuspendedForRecovery && IsValid(RoundCoordinator) && RoundCoordinator->IsRoundSessionActive() : CombatView.bCombatActive;
@@ -374,7 +331,6 @@ void ACombatManager::HandleUnitDied(AUnitBase* Unit)
 {
     // The round coordinator waits for pending attacks and returns before declaring the final result.
     // 라운드 조정자가 잔여 공격과 복귀를 기다린 뒤 최종 결과를 선언합니다.
-    RefreshTileProtectedByFront();
     PublishCombatView();
 }
 
@@ -386,8 +342,6 @@ void ACombatManager::HandleCombatResult(ECombatResult Result)
     }
     CombatView.CombatResult = Result;
     ClearPlayerSelection();
-    ClearMovableTilesHighlight();
-    ClearSkillTargetTilesHighlight();
     PublishCombatView();
     OnCombatResult.Broadcast(Result);
 }
@@ -409,10 +363,6 @@ void ACombatManager::EndCombat()
     {
         RoundCoordinator->StopRound();
     }
-    ClearMovableTilesHighlight();
-    ClearSkillTargetTilesHighlight();
-    ReachableMoveTiles.Reset();
-    SkillTargetTiles.Reset();
     PublishCombatView();
 }
 
@@ -438,14 +388,7 @@ void ACombatManager::ResetCombat()
         ActionAuthority->Reset();
     }
     RefreshTileProtectedByFront();
-    if (IsValid(RoundCoordinator))
-    {
-        RoundCoordinator->OnCombatFinished.RemoveAll(this);
-        RoundCoordinator->OnRoundStateChanged.RemoveAll(this);
-        RoundCoordinator->Destroy();
-    }
-    RoundCoordinator = nullptr;
-    CurrentTurnIndex = INDEX_NONE;
+    DestroyRoundCoordinator();
     // Cleanup removes actor references while retaining the last result until a new encounter is registered.
     // 정리는 액터 참조를 제거하되 다음 인카운터가 등록될 때까지 마지막 결과를 유지합니다.
     FCombatViewState ClearedView;
@@ -469,23 +412,6 @@ void ACombatManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
     ResetCombat();
     OnCombatResult.Clear();
     Super::EndPlay(EndPlayReason);
-}
-
-ACombatGridTile* ACombatManager::GetTileByCoord(FIntPoint Coord) const
-{
-    if (!CombatGridManager)
-    {
-        return nullptr;
-    }
-
-    ACombatGridTile* const* FoundTile = CombatGridManager->TileMap.Find(Coord);
-
-    if (!FoundTile)
-    {
-        return nullptr;
-    }
-
-    return *FoundTile;
 }
 
 void ACombatManager::RefreshTileProtectedByFront()

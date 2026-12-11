@@ -352,8 +352,8 @@ struct PROJECTA_API FCombatRoundSkill
     UPROPERTY(EditAnywhere, BlueprintReadOnly)
     ECombatRoundApproach Approach = ECombatRoundApproach::Unit;
 
-    // Preserve serialized policies; resolved unit-targeted attacks always choose the nearest living enemy before release.
-    // 저장된 정책은 보존하며 해석된 유닛 대상 공격은 발동 전에 가장 가까운 생존 적을 다시 선택합니다.
+    // Preserve serialized policies; resolving forces NearestEnemy only for enemy-unit melee and projectile attacks, other skills keep their authored policy.
+    // 저장된 정책은 보존하며 해석 시 적 유닛 대상 근접·투사체 공격만 가장 가까운 적 재선택으로 강제하고 나머지 스킬은 작성된 정책을 유지합니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly)
     ECombatRoundTargetLoss TargetLoss = ECombatRoundTargetLoss::NearestEnemy;
 
@@ -415,8 +415,8 @@ struct PROJECTA_API FCombatRoundSkill
     UPROPERTY(EditAnywhere, BlueprintReadOnly)
     float ProjectileLifetime = 5.f;
 
-    // MP spent when the round locks; basic attacks cost 0 and only one action is allowed per round.
-    // 라운드 잠금 시 소모하는 MP이며 기본 공격은 0이고 라운드당 행동은 1회입니다.
+    // MP spent when the action starts in auto battle or when the round locks in DebugCombat planning; basic attacks cost 0.
+    // 자동 전투에서는 행동 시작 시, DebugCombat 계획에서는 라운드 잠금 시 소모하는 MP이며 기본 공격은 0입니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cost", meta = (ClampMin = "0", ClampMax = "100"))
     int32 MPCost = 0;
 
@@ -512,6 +512,8 @@ struct PROJECTA_API FCombatRoundUnitView
     UPROPERTY(BlueprintReadOnly)
     bool bAwaitingSkillImpact = false;
 
+    // Planning: speed-based seconds after resolution start; auto battle: absolute simulation time when the current action began.
+    // 계획 흐름에서는 판정 시작 후 속도 기반 지연(초), 자동 전투에서는 현재 행동이 시작된 절대 시뮬레이션 시각입니다.
     UPROPERTY(BlueprintReadOnly)
     float StartDelay = 0.f;
 
@@ -567,9 +569,15 @@ struct PROJECTA_API FCombatRoundView
 namespace CombatRoundRules
 {
     inline constexpr int32 MaximumAmmo = 100;
+    // Maximum combined player and enemy units in one combat, dead units included.
+    // 한 전투에 참여하는 아군·적군 합계 최대 유닛 수이며 사망한 유닛도 포함합니다.
+    inline constexpr int32 MaxCombatUnits = 8;
     PROJECTA_API float StartDelay(float HighestSpeed, float UnitSpeed);
     PROJECTA_API float AttackMoveSpeed(const FCombatRoundSkill& Skill, float RoundSpeed);
     PROJECTA_API bool IsTerminal(ECombatRoundActionPhase Phase);
+    // Idle command that reserves only the unit's home tile for both destination and target.
+    // 이동 목적지와 대상 좌표를 모두 유닛의 홈 칸으로만 예약하는 대기 명령입니다.
+    PROJECTA_API FCombatRoundCommand MakeIdleCommand(const FCombatRoundUnitView& Entry);
     PROJECTA_API bool IsOwnTerritory(bool bEnemy, FIntPoint Coord);
     PROJECTA_API bool UsesUnitTarget(const FCombatRoundSkill& Skill);
     PROJECTA_API bool MatchesTargetTeam(const FCombatRoundSkill& Skill, bool bSourceEnemy, bool bTargetEnemy);

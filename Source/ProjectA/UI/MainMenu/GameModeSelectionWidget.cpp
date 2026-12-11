@@ -16,6 +16,7 @@
 #include "Controller/MainMenuPlayerController.h"
 #include "Engine/GameInstance.h"
 #include "Game/Development/DevelopmentCoopSubsystem.h"
+#include "Game/Online/SteamDevelopmentSubsystem.h"
 #include "UI/MainMenu/DevelopmentCoopWidget.h"
 #include "UI/MainMenu/MainMenuRootWidget.h"
 #include "UI/Theme/DemonicUITheme.h"
@@ -106,12 +107,6 @@ void UGameModeSelectionWidget::NativeOnInitialized()
 void UGameModeSelectionWidget::NativeOnActivated()
 {
     Super::NativeOnActivated();
-    if (AMainMenuPlayerController* Controller = Cast<AMainMenuPlayerController>(GetOwningPlayer()))
-    {
-        // A child screen may have restored the first menu while leaving this selection in the stack.
-        // 하위 화면이 이 선택 화면을 스택에 남긴 채 첫 메뉴를 복원했을 수 있습니다.
-        if (UMainMenuRootWidget* Root = Controller->GetMainMenuRootWidget()) Root->SetMainStackHiddenByMenu(true);
-    }
     RefreshAvailability();
 }
 
@@ -123,7 +118,10 @@ void UGameModeSelectionWidget::RefreshAvailability()
     const bool bMultiplayerAvailable = bHasMenu && UDevelopmentCoopSubsystem::IsAvailable() && Session && Controller->IsLocalController() && Controller->GetNetMode() == NM_Standalone;
     SinglePlayerButton->SetIsEnabled(bHasMenu);
     MultiplayerButton->SetIsEnabled(bMultiplayerAvailable);
-    MultiplayerNotice->SetText(bMultiplayerAvailable ? NSLOCTEXT("GameModeSelection", "MultiplayerNotice", "같은 PC 또는 LAN에서 2~4명이 함께 플레이합니다.\nSteam 연결은 아직 지원하지 않습니다.") : NSLOCTEXT("GameModeSelection", "MultiplayerUnavailable", "현재 환경에서는 멀티플레이를 이용할 수 없습니다.\n같은 PC 또는 LAN의 2~4인 방을 지원하며, Steam 연결은 아직 지원하지 않습니다."));
+    // Steam 480 prototype runs send Multiplayer to the Steam probe screen, so do not claim Steam is unsupported there.
+    // Steam 480 프로토타입 실행에서는 멀티플레이가 Steam 확인 화면으로 이어지므로 Steam 미지원 안내를 표시하지 않습니다.
+    const FText AvailableNotice = USteamDevelopmentSubsystem::IsRequested() ? NSLOCTEXT("GameModeSelection", "MultiplayerSteamProbeNotice", "Steam 480 개발 연결을 확인합니다.\n친구 전용 Steam 연결과 서버 인증만 확인하며 게임 Run은 연결하지 않습니다.") : NSLOCTEXT("GameModeSelection", "MultiplayerNotice", "같은 PC 또는 LAN에서 2~4명이 함께 플레이합니다.\nSteam 연결은 아직 지원하지 않습니다.");
+    MultiplayerNotice->SetText(bMultiplayerAvailable ? AvailableNotice : NSLOCTEXT("GameModeSelection", "MultiplayerUnavailable", "현재 환경에서는 멀티플레이를 이용할 수 없습니다.\n같은 PC 또는 LAN의 2~4인 방을 지원하며, Steam 연결은 아직 지원하지 않습니다."));
 }
 
 UWidget* UGameModeSelectionWidget::NativeGetDesiredFocusTarget() const

@@ -12,11 +12,11 @@
 bool UOpponentSnapshotCatalogDataAsset::MatchesSavedUnitClass(const FPartySnapshotMember& Member, const FSoftObjectPath& SavedClass) const
 {
     const TSubclassOf<AEnemyUnit> CurrentClass = EnemyClasses.FindRef(Member.ClassId);
-    if (!CurrentClass || CurrentClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists)) return false;
+    if (!UnitDataRules::IsUsableClass(CurrentClass.Get())) return false;
     if (SavedClass == FSoftObjectPath(CurrentClass.Get())) return true;
     if (!Member.Appearance.IsEmpty()) return false;
     const TSubclassOf<AEnemyUnit> LegacyClass = LegacyEnemyClasses.FindRef(Member.ClassId);
-    return LegacyClass && !LegacyClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists) && SavedClass == FSoftObjectPath(LegacyClass.Get());
+    return UnitDataRules::IsUsableClass(LegacyClass.Get()) && SavedClass == FSoftObjectPath(LegacyClass.Get());
 }
 
 bool UOpponentSnapshotCatalogDataAsset::ResolveSkills(const FPartySnapshotMember& Member, TArray<TObjectPtr<USkillDefinitionDataAsset>>& OutSkills, FText& OutError) const
@@ -80,7 +80,7 @@ bool UOpponentSnapshotCatalogDataAsset::ValidateForEncounter(const FPartySnapsho
     for (const FPartySnapshotMember& Member : Snapshot.Members)
     {
         const TSubclassOf<AEnemyUnit> EnemyClass = EnemyClasses.FindRef(Member.ClassId);
-        if (!EnemyClass || EnemyClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+        if (!UnitDataRules::IsUsableClass(EnemyClass.Get()))
         {
             OutError = FText::Format(NSLOCTEXT("Snapshot", "UnknownClass", "Unknown opponent class: {0}. / 알 수 없는 상대 직업: {0}."), FText::FromName(Member.ClassId));
             return false;

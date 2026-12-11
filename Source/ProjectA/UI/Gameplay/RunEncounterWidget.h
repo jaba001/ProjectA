@@ -15,6 +15,10 @@ class UCharacterInventoryPanel;
 class UShopItemTooltipWidget;
 class UScaleBox;
 struct FGameplayViewState;
+class AGameplayPlayerController;
+struct FRunPartyMember;
+struct FRunShopBuyerView;
+struct FRunEncounterOffer;
 
 UCLASS()
 class PROJECTA_API URunEncounterWidget : public UCommonActivatableWidget
@@ -34,7 +38,12 @@ private:
     void HandleSelection(FName EncounterId);
     void HandleLeave(FName ActionId);
     void HandlePurchase(FName OfferId);
-    void HandleInventory(FName ActionId);
+    void EnsureShopCards(int32 OfferCount);
+    void RefreshPotionCard(int32 Index, const FGameplayViewState& View, const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer);
+    void RefreshItemCard(int32 Index, int32 OfferIndex, const FGameplayViewState& View, const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer);
+    void RefreshSkillCard(int32 Index, const FGameplayViewState& View, const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer);
+    void RefreshShopButtons(const FGameplayViewState& View, const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer, const FRunShopBuyerView* BuyerView, const FRunEncounterOffer* SelectedOffer, bool bItemShop, bool bService, bool bPotionShop);
+    void RefreshChoiceButtons(const FGameplayViewState& View, bool bAllowRunCommands, bool bDungeonChoice, bool bTown);
     bool bRunCommandsAllowed = false;
     FGuid BuyerCharacterId;
     int32 ShopRevision = INDEX_NONE;
@@ -127,7 +136,4 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UGameplayActionButton> LeaveButton;
-
-    UPROPERTY(Transient)
-    TObjectPtr<UGameplayActionButton> InventoryButton;
 };

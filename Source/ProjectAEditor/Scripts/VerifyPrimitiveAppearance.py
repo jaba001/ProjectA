@@ -7,7 +7,7 @@ import unreal
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ConfigurePrimitiveAppearance import BODIES, CATALOG_PATH, MANNY, PROFESSIONS, ROOT, UNARMED_SOURCE, load, require
+from ConfigurePrimitiveAppearance import PRIMITIVE_BODIES, ROG_BODIES, CATALOG_PATH, MANNY, PROFESSIONS, ROOT, UNARMED_SOURCE, load, require
 from ConfigureWitchAssassin import components
 from ConfigureWarriorContent import HELPER
 from WarriorContentPaths import SWORD_SOURCE, animation_sources
@@ -19,6 +19,17 @@ def accepts(catalog, body_id, item_ids=()):
     selection.set_editor_property("item_ids", list(item_ids))
     result = catalog.validate_selection(selection)
     return result[0] if isinstance(result, tuple) else result
+
+
+def current_bodies(catalog):
+    # Configure accepts either body set, so verification follows the set saved on the catalogue's Male variant.
+    # 구성 도구는 두 몸체 세트를 모두 허용하므로 검사는 카탈로그 Male 변형에 저장된 세트를 따릅니다.
+    meshes = {str(entry.body_id): entry.mesh for entry in catalog.get_editor_property("body_variants")}
+    require(meshes.get("Male") is not None, "Missing Male body mesh")
+    path = meshes["Male"].get_path_name().split(".")[0]
+    matches = [bodies for bodies in [PRIMITIVE_BODIES, ROG_BODIES] if bodies[0][2] == path]
+    require(len(matches) == 1, "Male body mesh is neither the Primitive nor the ROG body: " + path)
+    return matches[0]
 
 
 def verify_default_staff(blueprint):
@@ -45,7 +56,7 @@ def verify_preview_facing():
     catalog = load(CATALOG_PATH)
     variants = {str(variant.body_id): variant for variant in catalog.get_editor_property("body_variants")}
     report = {"preview_blueprints": [], "body_ids": [], "anchor_yaw": [], "camera_x": None, "gameplay_test": "not run", "ui_visual_test": "user pending"}
-    for body_id, title, path in BODIES:
+    for body_id, title, path in current_bodies(catalog):
         rotation = variants[body_id].preview_mesh_transform.rotation.rotator()
         require(max(abs(rotation.pitch), abs(rotation.yaw), abs(rotation.roll)) < 0.001, "Body preview facing must be local identity: " + body_id)
         report["body_ids"].append(body_id)
@@ -76,10 +87,11 @@ def verify_preview_facing():
 
 def verify():
     catalog = load(CATALOG_PATH)
+    bodies = current_bodies(catalog)
     require(not catalog.get_editor_property("enable_outfits"), "Outfits must remain disabled")
     require(str(catalog.get_editor_property("default_body_id")) == "Male", "Missing default male body")
     variants = {str(entry.body_id): entry for entry in catalog.get_editor_property("body_variants")}
-    require(len(variants) >= len(BODIES), "Missing body variants")
+    require(len(variants) >= len(bodies), "Missing body variants")
     items = list(catalog.get_editor_property("items"))
     require(len(items) == 103 and len(catalog.get_editor_property("slots")) == 8, "Preserved outfit catalogue changed")
     require(accepts(catalog, "None") and not accepts(catalog, "UnknownBody"), "Invalid default or unknown body validation")
@@ -92,7 +104,7 @@ def verify():
     sequences = [asset for asset in sequences if isinstance(asset, unreal.AnimSequence)]
     require(sequences, "Shared animation sequences are missing")
     report = {"bodies": [], "professions": [], "preserved_outfits": len(items), "pose_samples": 0, "unarmed_mage_blueprints": 0, "gameplay_test": "not run", "ui_visual_test": "user pending"}
-    for body_id, title, path in BODIES:
+    for body_id, title, path in bodies:
         variant = variants[body_id]
         mesh = load(path)
         skeleton = mesh.get_editor_property("skeleton")
@@ -120,7 +132,7 @@ def verify():
                     require(all(math.isfinite(value) for value in transform.translation.to_tuple()) and (transform.scale3d - unreal.Vector(1.0, 1.0, 1.0)).length() < 0.001, "Invalid body pose or scale: " + body_id + "/" + bone)
                 report["pose_samples"] += 1
         report["bodies"].append({"id": body_id, "mesh": path, "skeleton": skeleton.get_path_name(), "physics": mesh.get_editor_property("physics_asset").get_path_name(), "height_cm": mesh.get_bounds().box_extent.z * 2.0})
-    male = load(BODIES[0][2])
+    male = load(bodies[0][2])
     party = load(ROOT + "/Blueprint/DataAsset/Parties/DA_VerticalSliceParty")
     snapshots = load(ROOT + "/Blueprint/DataAsset/Snapshots/DA_OpponentSnapshotCatalog")
     unreal.EditorLoadingAndSavingUtils.load_map(ROOT + "/LEVEL/Core/MainMenu")

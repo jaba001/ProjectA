@@ -615,7 +615,7 @@ bool FCombatRoundMoveWithoutSkillTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("SAP movement can be reserved without selecting a skill"), Fixture.Move(0, Human, Destination->GridCoord))) return false;
     TestTrue(TEXT("Reserving movement keeps the MP action empty and defers its SAP charge"), Round->GetView().Units[0].Command.SkillId.IsNone() && Human->GetCurrentSubActionPoint() == 1);
     if (!TestTrue(TEXT("Ready accepts movement with no selected MP action"), Fixture.Ready(0))) return false;
-    TestTrue(TEXT("The reserved SAP movement starts in the resolving phase"), Round->IsPlanningMoveInProgress() && Round->GetView().Phase == ECombatRoundPhase::Resolving);
+    TestTrue(TEXT("The reserved SAP movement starts in the resolving phase"), Round->IsSAPMovementInProgress() && Round->GetView().Phase == ECombatRoundPhase::Resolving);
     TestEqual(TEXT("Movement with a skipped action never charges MP"), Human->GetCurrentMP(), 0);
     TestEqual(TEXT("Movement with a skipped action charges exactly the reserved SAP"), Human->GetCurrentSubActionPoint(), 0);
     if (!TestTrue(TEXT("The movement-only round settles without an MP attack"), Fixture.AdvanceUntilNextRound(1))) return false;
@@ -650,7 +650,7 @@ bool FCombatRoundClearSkillTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Clearing the attack removes its skill and target while retaining the SAP reservation"), SameCommand(Round->GetView().Units[0].Command, Skip) && Round->GetView().Units[0].bHasMovePlan && Round->GetView().Units[0].MoveDestinationCoord == Destination->GridCoord);
     TestTrue(TEXT("Skill changes spend no resources during planning"), Human->GetCurrentMP() == MP && Human->GetCurrentSubActionPoint() == SAP);
     if (!TestTrue(TEXT("The final ready starts movement without requiring the teammate to ready again"), Fixture.Ready(0))) return false;
-    TestTrue(TEXT("The retained SAP movement starts after readiness locks"), Round->IsPlanningMoveInProgress() && Round->GetView().Phase == ECombatRoundPhase::Resolving);
+    TestTrue(TEXT("The retained SAP movement starts after readiness locks"), Round->IsSAPMovementInProgress() && Round->GetView().Phase == ECombatRoundPhase::Resolving);
     TestEqual(TEXT("The cancelled attack charges no MP"), Human->GetCurrentMP(), MP);
     TestEqual(TEXT("The retained movement charges exactly one SAP"), Human->GetCurrentSubActionPoint(), SAP - 1);
     if (!TestTrue(TEXT("The replacement skip and retained movement complete the round"), Fixture.AdvanceUntilNextRound(1))) return false;
@@ -740,7 +740,7 @@ bool FCombatRoundPlanningMoveTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The second owner is ready while the mover is still planning"), Round->GetView().Units[1].bReady && Round->GetView().Phase == ECombatRoundPhase::Planning);
     const int32 Revision = Round->GetView().PlanRevision;
     if (!TestTrue(TEXT("The original owner can reserve movement with zero MP and one SAP"), Fixture.Move(0, Source, Destination->GridCoord))) return false;
-    TestTrue(TEXT("The reservation is published without starting movement"), Round->GetView().Units[0].bHasMovePlan && Round->GetView().Units[0].MoveDestinationCoord == Destination->GridCoord && !Round->IsPlanningMoveInProgress() && Round->GetView().PlanRevision > Revision);
+    TestTrue(TEXT("The reservation is published without starting movement"), Round->GetView().Units[0].bHasMovePlan && Round->GetView().Units[0].MoveDestinationCoord == Destination->GridCoord && !Round->IsSAPMovementInProgress() && Round->GetView().PlanRevision > Revision);
     TestEqual(TEXT("Reserving movement never consumes MP"), Source->GetCurrentMP(), 0);
     TestEqual(TEXT("Reserving movement does not consume SAP"), Source->GetCurrentSubActionPoint(), 1);
     TestTrue(TEXT("Reserving movement clears only the editing owner's ready state"), !Round->GetView().Units[0].bReady && Round->GetView().Units[1].bReady);
@@ -756,8 +756,8 @@ bool FCombatRoundPlanningMoveTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Cancellation clears the reservation without moving or spending SAP"), !Round->GetView().Units[0].bHasMovePlan && Source->GetActorLocation().Equals(OriginalLocation, 0.1f) && Source->GetCurrentSubActionPoint() == 1);
     TestTrue(TEXT("Cancelling movement preserves the other participant's readiness"), Round->GetView().Units[1].bReady);
     if (!TestTrue(TEXT("The owner can reserve the original destination again"), Fixture.Move(0, Source, Destination->GridCoord)) || !TestTrue(TEXT("The first owner readies the reserved action"), Fixture.Ready(0))) return false;
-    TestTrue(TEXT("Preserved teammate readiness lets the editing owner lock without another confirmation"), Round->IsPlanningMoveInProgress() && Source->GetActorLocation().Equals(OriginalLocation, 0.1f));
-    TestTrue(TEXT("All participants ready starts the SAP stage inside resolving"), Round->IsPlanningMoveInProgress() && Round->GetView().Phase == ECombatRoundPhase::Resolving);
+    TestTrue(TEXT("Preserved teammate readiness lets the editing owner lock without another confirmation"), Round->IsSAPMovementInProgress() && Source->GetActorLocation().Equals(OriginalLocation, 0.1f));
+    TestTrue(TEXT("All participants ready starts the SAP stage inside resolving"), Round->IsSAPMovementInProgress() && Round->GetView().Phase == ECombatRoundPhase::Resolving);
     TestEqual(TEXT("Locking consumes exactly one SAP for the move"), Source->GetCurrentSubActionPoint(), 0);
     TestEqual(TEXT("A movement and wait plan still works with zero MP"), Source->GetCurrentMP(), 0);
     TestFalse(TEXT("Commands cannot change after locking"), Fixture.Submit(0, Fixture.Command(Source, TEXT("Wait"))));
@@ -765,10 +765,10 @@ bool FCombatRoundPlanningMoveTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Movement cannot change after locking"), Fixture.Move(0, Source, FIntPoint(0, 1)));
     TestFalse(TEXT("Movement cannot be cancelled after locking"), Fixture.CancelMove(0, Source));
     Round->Tick(0.05f);
-    TestTrue(TEXT("Movement advances through world space before reaching its destination"), !Source->GetActorLocation().Equals(OriginalLocation, 1.0f) && Round->IsPlanningMoveInProgress());
+    TestTrue(TEXT("Movement advances through world space before reaching its destination"), !Source->GetActorLocation().Equals(OriginalLocation, 1.0f) && Round->IsSAPMovementInProgress());
     TestTrue(TEXT("The origin remains occupied until movement completes"), Origin->GetOccupyingUnit() == Source && Source->GetCurrentTile() == Origin && Destination->GetOccupyingUnit() == nullptr);
-    for (int32 Step = 0; Step < 200 && Round->IsPlanningMoveInProgress(); ++Step) Round->Tick(0.01f);
-    if (!TestFalse(TEXT("The short movement finishes in bounded time"), Round->IsPlanningMoveInProgress())) return false;
+    for (int32 Step = 0; Step < 200 && Round->IsSAPMovementInProgress(); ++Step) Round->Tick(0.01f);
+    if (!TestFalse(TEXT("The short movement finishes in bounded time"), Round->IsSAPMovementInProgress())) return false;
     const FVector NewHome = Destination->GetActorLocation() + FVector(0.0f, 0.0f, OriginalLocation.Z);
     TestTrue(TEXT("Arrival transfers grid occupancy and the unit's tile together"), Origin->GetOccupyingUnit() == nullptr && Destination->GetOccupyingUnit() == Source && Source->GetCurrentTile() == Destination);
     TestTrue(TEXT("Arrival publishes the new home coordinate"), Round->GetView().Units[0].HomeCoord == Destination->GridCoord);
@@ -808,9 +808,9 @@ bool FCombatRoundPlanningMoveCancellationTest::RunTest(const FString& Parameters
     const int32 OriginalSAP = Source->GetCurrentSubActionPoint();
     if (!TestTrue(TEXT("The mover applies its MP wait"), Fixture.Submit(0, Fixture.Command(Source, TEXT("Wait")))) || !TestTrue(TEXT("The reachable route can be reserved"), Fixture.Move(0, Source, Destination->GridCoord)) || !TestTrue(TEXT("Ready begins the reserved route"), Fixture.Ready(0))) return false;
     Round->Tick(0.05f);
-    if (!TestTrue(TEXT("Suspension happens during real movement"), Round->IsPlanningMoveInProgress() && !Source->GetActorLocation().Equals(OriginalLocation, 1.0f))) return false;
+    if (!TestTrue(TEXT("Suspension happens during real movement"), Round->IsSAPMovementInProgress() && !Source->GetActorLocation().Equals(OriginalLocation, 1.0f))) return false;
     Round->SuspendRound();
-    TestTrue(TEXT("Suspension ends the active move"), Round->GetView().Phase == ECombatRoundPhase::Suspended && !Round->IsPlanningMoveInProgress());
+    TestTrue(TEXT("Suspension ends the active move"), Round->GetView().Phase == ECombatRoundPhase::Suspended && !Round->IsSAPMovementInProgress());
     TestTrue(TEXT("Interrupted movement restores the original position and facing"), Source->GetActorLocation().Equals(OriginalLocation, 0.1f) && Source->GetActorRotation().Equals(OriginalRotation, 0.1f));
     TestTrue(TEXT("Interrupted movement retains its original home and occupancy"), Source->GetCurrentTile() == Origin && Origin->GetOccupyingUnit() == Source && Destination->GetOccupyingUnit() == nullptr && Round->GetView().Units[0].HomeCoord == Origin->GridCoord);
     TestEqual(TEXT("An interrupted locked move does not refund the spent SAP"), Source->GetCurrentSubActionPoint(), OriginalSAP - 1);
@@ -886,7 +886,7 @@ bool FCombatRoundMoveBarrierTest::RunTest(const FString& Parameters)
     const FVector NewHome = SourceDestination->GetActorLocation() + FVector(0.0f, 0.0f, Source->GetActorLocation().Z);
     Source->GetCharacterMovement()->MaxWalkSpeed = 100.0f;
     if (!TestTrue(TEXT("The first participant applies an attack"), Fixture.Submit(0, Fixture.Command(Source, TEXT("Strike"), Enemy))) || !TestTrue(TEXT("The second participant applies a wait"), Fixture.Submit(1, Fixture.Command(Friend, TEXT("Wait")))) || !TestTrue(TEXT("The first participant reserves a move"), Fixture.Move(0, Source, SourceDestination->GridCoord)) || !TestTrue(TEXT("The second participant reserves a distinct move"), Fixture.Move(1, Friend, FriendDestination->GridCoord)) || !TestTrue(TEXT("The first participant readies"), Fixture.Ready(0)) || !TestTrue(TEXT("The last participant locks the staged round"), Fixture.Ready(1))) return false;
-    TestTrue(TEXT("The round begins with its reserved SAP stage"), Round->IsPlanningMoveInProgress());
+    TestTrue(TEXT("The round begins with its reserved SAP stage"), Round->IsSAPMovementInProgress());
     TestEqual(TEXT("MP timing starts at zero before any SAP movement"), Round->GetView().ElapsedSeconds, 0.0f);
     const FVector MoveStart = Source->GetActorLocation();
     Round->Tick(0.1f);
@@ -900,10 +900,10 @@ bool FCombatRoundMoveBarrierTest::RunTest(const FString& Parameters)
     bool bAPClockPaused = true;
     bool bNoEarlyDamage = true;
     bool bFirstArrivalWaited = true;
-    for (int32 Step = 0; Step < 600 && Round->IsPlanningMoveInProgress(); ++Step)
+    for (int32 Step = 0; Step < 600 && Round->IsSAPMovementInProgress(); ++Step)
     {
         Round->Tick(0.01f);
-        if (!Round->IsPlanningMoveInProgress()) break;
+        if (!Round->IsSAPMovementInProgress()) break;
         bAPClockPaused &= Round->GetView().ElapsedSeconds == 0.0f;
         bNoEarlyDamage &= Enemy->GetAttributeSet()->GetHP() == 100.0f;
         if (Source->GetCurrentTile() == SourceDestination && Friend->GetCurrentTile() != FriendDestination)
@@ -915,7 +915,7 @@ bool FCombatRoundMoveBarrierTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("SAP movement does not advance the MP simulation clock"), bAPClockPaused);
     TestTrue(TEXT("No attack releases before every SAP movement ends"), bNoEarlyDamage);
     TestTrue(TEXT("The first arrival waits at its new home for the remaining move"), bFirstArrivalWaited);
-    if (!TestTrue(TEXT("One participant arrives while the other is still moving"), bObservedFirstArrival) || !TestFalse(TEXT("Every reserved move finishes in bounded time"), Round->IsPlanningMoveInProgress())) return false;
+    if (!TestTrue(TEXT("One participant arrives while the other is still moving"), bObservedFirstArrival) || !TestFalse(TEXT("Every reserved move finishes in bounded time"), Round->IsSAPMovementInProgress())) return false;
     TestTrue(TEXT("The MP stage starts only after both new homes are occupied"), Source->GetCurrentTile() == SourceDestination && Friend->GetCurrentTile() == FriendDestination && SourceDestination->GetOccupyingUnit() == Source && FriendDestination->GetOccupyingUnit() == Friend);
     TestEqual(TEXT("Completing movement does not release the wound-up attack immediately"), Enemy->GetAttributeSet()->GetHP(), 100.0f);
     TestTrue(TEXT("MP speed delays remain based on the planned Speed values"), FMath::IsNearlyEqual(Round->GetView().Units[0].StartDelay, 0.0f) && FMath::IsNearlyEqual(Round->GetView().Units[1].StartDelay, 2.f) && FMath::IsNearlyEqual(Round->GetView().Units[2].StartDelay, 10.f));
@@ -946,14 +946,14 @@ bool FCombatRoundMoveFailureTest::RunTest(const FString& Parameters)
         const FCombatRoundCommand FriendCommand = Fixture.Command(Friend, Case == 0 ? FName(TEXT("Wait")) : FName(TEXT("Strike")), Case == 0 ? nullptr : Enemy);
         if (!TestTrue(TEXT("The mover reserves an attack"), Fixture.Submit(0, Fixture.Command(Source, TEXT("Strike"), Enemy))) || !TestTrue(TEXT("The second participant applies its action"), Fixture.Submit(1, FriendCommand)) || !TestTrue(TEXT("The mover reserves an allied destination"), Fixture.Move(0, Source, FIntPoint(1, 1))) || !TestTrue(TEXT("The mover readies"), Fixture.Ready(0)) || !TestTrue(TEXT("The second participant locks the stage"), Fixture.Ready(1))) return false;
         Round->Tick(0.05f);
-        if (!TestTrue(TEXT("The failure occurs during actual SAP movement"), Round->IsPlanningMoveInProgress() && !Source->GetActorLocation().Equals(OriginalLocation, 1.0f))) return false;
+        if (!TestTrue(TEXT("The failure occurs during actual SAP movement"), Round->IsSAPMovementInProgress() && !Source->GetActorLocation().Equals(OriginalLocation, 1.0f))) return false;
         if (Case == 0)
         {
             if (!TestNotNull(TEXT("A new occupant blocks the destination after movement starts"), Fixture.AddUnit(FIntPoint(1, 1), ETeam::Player))) return false;
         }
         else Source->Die();
         Round->Tick(0.01f);
-        TestFalse(TEXT("A failed or dead mover does not block the MP stage"), Round->IsPlanningMoveInProgress());
+        TestFalse(TEXT("A failed or dead mover does not block the MP stage"), Round->IsSAPMovementInProgress());
         TestTrue(TEXT("The MP stage preserves the failed movement's no-refund explanation"), Round->GetView().Message.ToString().Contains(TEXT("환불")));
         if (Case == 0)
         {

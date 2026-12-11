@@ -87,8 +87,8 @@ struct PROJECTA_API FRunItemDefinition
     UPROPERTY(BlueprintReadOnly, Category = "Shop")
     int32 Price = 1;
 
-    // Existing weapons start at ten damage until the replacement weapon design supplies individual values.
-    // 새 무기 기획에서 개별 값을 정하기 전까지 기존 무기의 피해량은 10으로 시작합니다.
+    // Items without an authored damage value, such as legacy saves and older weapon CSVs, use ten damage.
+    // 피해량이 작성되지 않은 아이템(기존 저장, 이전 무기 CSV 등)은 피해량 10을 사용합니다.
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Combat")
     float WeaponDamage = 10.f;
 

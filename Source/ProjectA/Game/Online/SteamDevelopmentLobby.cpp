@@ -1,5 +1,6 @@
 #include "Game/Online/SteamDevelopmentLobby.h"
 
+#include "ProjectA.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "Game/Online/SteamDevelopmentSubsystem.h"
@@ -39,8 +40,18 @@ void ASteamDevelopmentLobbyGameMode::InitGame(const FString& MapName, const FStr
 {
     Super::InitGame(MapName, Options, ErrorMessage);
     const USteamDevelopmentSubsystem* Probe = GetGameInstance()->GetSubsystem<USteamDevelopmentSubsystem>();
-    if (!Probe || !Probe->IsReady() || !Probe->HasSession()) ErrorMessage = TEXT("This connection-only lobby requires an explicitly configured Steam 480 session.");
     if (GameSession && Probe) GameSession->MaxPlayers = Probe->GetCapacity();
+}
+
+void ASteamDevelopmentLobbyGameMode::BeginPlay()
+{
+    Super::BeginPlay();
+    USteamDevelopmentSubsystem* Probe = GetGameInstance()->GetSubsystem<USteamDevelopmentSubsystem>();
+    if (Probe && Probe->IsReady() && Probe->HasSession()) return;
+    // InitGame errors are ignored by the engine, so leave the lobby instead of idling with zero capacity.
+    // 엔진은 InitGame 오류를 무시하므로 수용 인원 0인 로비에 머무르지 않고 연결 확인 방을 나갑니다.
+    UE_LOG(LogProjectA, Warning, TEXT("Steam development lobby opened without a ready Steam 480 session; returning to the main menu. / 준비된 Steam 480 세션 없이 연결 확인 로비가 열려 메인 메뉴로 돌아갑니다."));
+    if (Probe) Probe->Leave();
 }
 
 void ASteamDevelopmentLobbyGameMode::PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage)

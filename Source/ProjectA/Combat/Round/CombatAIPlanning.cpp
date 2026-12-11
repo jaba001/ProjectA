@@ -74,6 +74,7 @@ FCombatRoundCommand CombatAIPlanning::ChooseCommand(const FCombatRoundView& View
         if (!IsPlannableSkill(Skill)) continue;
         int32 TargetIndex = INDEX_NONE;
         double TargetDistance = TNumericLimits<double>::Max();
+        FCombatRoundCommand BestCommand;
         for (int32 CandidateIndex = 0; CandidateIndex < View.Units.Num(); ++CandidateIndex)
         {
             const FCombatRoundUnitView& Candidate = View.Units[CandidateIndex];
@@ -85,12 +86,14 @@ FCombatRoundCommand CombatAIPlanning::ChooseCommand(const FCombatRoundView& View
             {
                 TargetIndex = CandidateIndex;
                 TargetDistance = Distance;
+                // Keep the command built for the nearest allowed target instead of rebuilding it.
+                // 가장 가까운 허용 대상에 대해 만든 명령을 다시 만들지 않고 보관합니다.
+                BestCommand = CandidateCommand;
             }
         }
         if (!View.Units.IsValidIndex(TargetIndex)) continue;
-        const FCombatRoundCommand Candidate = BuildCommand(View, State, UnitIndex, SkillId, *Skill, TargetIndex);
-        if (!Skill->EffectTags.HasTag(ProjectACombatTags::Skill_AI_Fallback)) return Candidate;
-        if (Command.SkillId.IsNone()) Command = Candidate;
+        if (!Skill->EffectTags.HasTag(ProjectACombatTags::Skill_AI_Fallback)) return BestCommand;
+        if (Command.SkillId.IsNone()) Command = BestCommand;
     }
     return Command;
 }

@@ -16,7 +16,7 @@ bool URunStateSubsystem::ConfigureRecoveryRun(URunSaveGame* Save, FText& OutErro
     Rules.SchemaVersion = RunRecoveryRules::PotionSchemaVersion;
     Rules.StartingQuantity = 0;
     if (!RunRecoveryRules::LoadPotionCatalog(Rules.Potions, OutError) || !RunRecoveryRules::ValidateState(Rules, OutError)) return false;
-    const UPartyDefinitionDataAsset* Catalog = PartyDefinition ? PartyDefinition.Get() : GetDefault<UPartyDefinitionDataAsset>();
+    const UPartyDefinitionDataAsset* Catalog = GetPartyCatalog();
     for (FRunPartyMember& Member : Save->Party)
     {
         Member.Consumables.Reset();
@@ -26,14 +26,6 @@ bool URunStateSubsystem::ConfigureRecoveryRun(URunSaveGame* Save, FText& OutErro
         if (!Catalog->ResolveProfession(Member.ClassId, Profession, OutError)) return false;
         Member.CurrentMP = static_cast<float>(Profession.MaxMP);
     }
-    return true;
-}
-
-bool URunStateSubsystem::ResolveMemberMaxMP(const FRunPartyMember& Member, float& OutMaxMP, FText& OutError) const
-{
-    FProfessionDefinition Profession;
-    if (!ResolveMemberProfession(Member, Profession, OutError)) return false;
-    OutMaxMP = static_cast<float>(Profession.MaxMP);
     return true;
 }
 
@@ -113,8 +105,16 @@ bool URunStateSubsystem::PurchaseRecoveryOffer(const FRunAccountId& BuyerAccount
     if (!Member) return false;
     FProfessionDefinition Profession;
     if (!ResolveMemberProfession(*Member, Profession, OutError)) return false;
+    // Profession lookup clears the error on success, so restore the generic rejection for the remaining checks.
+    // 직업 조회가 성공하면 오류를 비우므로 남은 검사를 위해 일반 거절 메시지를 복원합니다.
+    OutError = NSLOCTEXT("RunStateRecoveryText", "M_19AFF7F8", "현재 회복 서비스를 구매할 수 없습니다.");
     const int32 Price = Potion ? Potion->Price : bConsumable ? Rules.ConsumablePrice : bRevival ? Rules.RevivalPrice : Rules.RecoveryPrice;
-    if (Member->Gold < Price || (bRevival ? Member->CurrentHP != 0.f : Member->CurrentHP <= 0.f) || (bRecovery && Member->CurrentHP >= Profession.MaxHP)) return false;
+    if (Member->Gold < Price)
+    {
+        OutError = NSLOCTEXT("RunSkillShop", "InsufficientGold", "골드가 부족합니다.");
+        return false;
+    }
+    if ((bRevival ? Member->CurrentHP != 0.f : Member->CurrentHP <= 0.f) || (bRecovery && Member->CurrentHP >= Profession.MaxHP)) return false;
     if (Potion)
     {
         const FRunPotionStack* Owned = Member->Potions.FindByPredicate([Potion](const FRunPotionStack& Stack) { return Stack.PotionId == Potion->PotionId; });

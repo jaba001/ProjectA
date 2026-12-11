@@ -11,6 +11,7 @@
 #include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunItemRarityProbabilities.h"
+#include "Game/Run/RunLevelDesign.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunSkillBalance.h"
 #include "Game/Run/RunWeaponSkillRules.h"
@@ -18,7 +19,9 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
+#include "ProjectA.h"
 #include "Serialization/Csv/CsvParser.h"
+#include "Types/ProjectACsv.h"
 #include "UI/Gameplay/RunItemPresentation.h"
 #include "UI/ProjectALocalization.h"
 
@@ -113,15 +116,14 @@ namespace
     bool ReadMonsterRows(TArray<TArray<FString>>& OutRows)
     {
         FString Csv;
-        if (!FFileHelper::LoadFileToString(Csv, *FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/MONSTER_STATS.csv")))) return false;
+        if (!ProjectACsv::LoadDataCatalog(TEXT("MONSTER_STATS.csv"), Csv)) return false;
         const FCsvParser Parser(MoveTemp(Csv));
         const FCsvParser::FRows& Rows = Parser.GetRows();
-        const TCHAR* Headers[] = {TEXT("몬스터 ID"), TEXT("몬스터 이름"), TEXT("Blueprint 클래스 경로"), TEXT("분류 태그"), TEXT("최대 HP"), TEXT("최대 MP"), TEXT("SAP"), TEXT("속도"), TEXT("이동거리(타일)"), TEXT("스킬 경로"), TEXT("공격 피해(참고)"), TEXT("공격 선딜(초·참고)"), TEXT("비고")};
-        if (Rows.IsEmpty() || Rows[0].Num() != UE_ARRAY_COUNT(Headers)) return false;
-        for (int32 Index = 0; Index < UE_ARRAY_COUNT(Headers); ++Index) if (FCString::Strcmp(Rows[0][Index], Headers[Index]) != 0) return false;
+        const TConstArrayView<const TCHAR*> Headers = RunLevelDesign::GetMonsterStatsHeaders();
+        if (!ProjectACsv::HasExactHeader(Rows, Headers)) return false;
         for (int32 Index = 1; Index < Rows.Num(); ++Index)
         {
-            if (Rows[Index].Num() != UE_ARRAY_COUNT(Headers)) return false;
+            if (Rows[Index].Num() != Headers.Num()) return false;
             TArray<FString>& Copy = OutRows.AddDefaulted_GetRef();
             for (const TCHAR* Cell : Rows[Index]) Copy.Add(Cell);
         }
@@ -137,7 +139,11 @@ namespace
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Burn", "화상"), FText::Format(NSLOCTEXT("Encyclopedia", "BurnBody", "라운드의 모든 행동과 투사체가 끝나면 현재 화상 B만큼 피해를 줍니다. 이후 B를 감소시키고, 0이면 제거합니다. 화상을 먼저 처리하고 중독을 처리합니다.\n\n피해 = B\n다음 화상 = {0}\n\n예: 화상 10을 부여한 뒤 첫 피해는 10, 다음 수치는 {1}입니다."), BurnFormula, FText::AsNumber(CombatStatusRules::NextBurn(10, Tuning.BurnDecay))));
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Poison", "중독"), NSLOCTEXT("Encyclopedia", "PoisonBody", "라운드 종료 시 화상 다음에 현재 중독 P만큼 피해를 줍니다. 이후 수치를 1 줄이고, 0이면 제거합니다.\n\n피해 = P\n다음 중독 = max(0, P - 1)\n\n예: 중독 3은 추가 부여가 없으면 3 → 2 → 1의 피해를 줍니다."));
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Bleed", "출혈"), FText::Format(NSLOCTEXT("Encyclopedia", "BleedBody", "SAP 이동으로 타일 하나에 도착할 때마다 현재 출혈 B만큼 피해를 받습니다. 이동으로 수치가 줄지는 않습니다. 지속시간은 {0}라운드입니다. 접근 공격 후의 복귀는 출혈을 발생시키는 SAP 이동에 포함하지 않습니다. 이동 중 사망하면 남은 경로를 중단합니다.\n\n이동 피해 합계 = B × 완료한 SAP 이동 타일 수\n예: 출혈 4로 2타일 이동하면 피해는 8입니다."), FText::AsNumber(Tuning.BleedingRounds)));
-        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Chill", "냉각"), FText::Format(NSLOCTEXT("Encyclopedia", "ChillBody", "다음 계획 단계부터 {0}라운드 동안 속도를 낮춥니다. 이미 정해진 현재 라운드의 행동 시각은 바꾸지 않습니다.\n\n적용 속도 = min(기본 속도, max({1}, 기본 속도 - 냉각 수치 × {2}))\n기본 속도가 최소값보다 낮아도 속도를 올리지는 않습니다.\n예: 기본 속도 10, 냉각 3이면 속도는 {3}입니다."), FText::AsNumber(Tuning.ChillRounds), FText::AsNumber(Tuning.MinimumChilledSpeed), FText::AsNumber(Tuning.ChillSpeedPerPoint), FText::AsNumber(FMath::Min(10.f, FMath::Max(Tuning.MinimumChilledSpeed, 10.f - 3.f * Tuning.ChillSpeedPerPoint)))));
+        // Compute the chill example with the combat rule so the text cannot drift from combat.
+        // 냉각 예시는 전투 규칙으로 계산해 실제 전투와 어긋나지 않게 합니다.
+        TArray<FCombatStatusEntry> ChillExample;
+        ChillExample.Add({ProjectACombatTags::Status_Chilled, 3, 0});
+        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Chill", "냉각"), FText::Format(NSLOCTEXT("Encyclopedia", "ChillBody", "다음 계획 단계부터 {0}라운드 동안 속도를 낮춥니다. 이미 정해진 현재 라운드의 행동 시각은 바꾸지 않습니다.\n\n적용 속도 = min(기본 속도, max({1}, 기본 속도 - 냉각 수치 × {2}))\n기본 속도가 최소값보다 낮아도 속도를 올리지는 않습니다.\n예: 기본 속도 10, 냉각 3이면 속도는 {3}입니다."), FText::AsNumber(Tuning.ChillRounds), FText::AsNumber(Tuning.MinimumChilledSpeed), FText::AsNumber(Tuning.ChillSpeedPerPoint), FText::AsNumber(CombatStatusRules::ChilledSpeed(10.f, ChillExample, Tuning))));
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Freeze", "빙결"), NSLOCTEXT("Encyclopedia", "FreezeBody", "아직 시작하지 않은 대기 행동이 남았다면 현재 행동을 취소합니다. 이미 접근·시전·복귀 중이거나 행동을 마쳤다면 다음 라운드의 행동과 SAP 이동을 막습니다. 다음 라운드가 봉쇄되면 행동 없이 준비 처리합니다. 중복 부여로 봉쇄 라운드를 늘리지는 않습니다."));
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Stun", "스턴"), NSLOCTEXT("Encyclopedia", "StunBody", "적중 순간 아직 시작하지 않은 대기 행동이 남은 대상의 현재 행동을 취소합니다. 이미 접근·시전·복귀 중이거나 행동을 마친 대상에게는 효과가 없습니다. 다음 라운드로 이어지지 않습니다."));
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Confusion", "혼란"), NSLOCTEXT("Encyclopedia", "ConfusionBody", "다음 계획 단계에서 보유한 유효 스킬과 유효 대상을 무작위로 선택합니다. 아이템은 사용하지 않습니다. 사용할 수 있는 스킬이나 대상이 없으면 대기합니다. 빙결과 겹치면 빙결을 먼저 적용하며 혼란도 소비합니다."));
@@ -269,7 +275,7 @@ void EncyclopediaCatalog::GetSubcategories(EEncyclopediaCategory Category, const
 void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TArray<FSoftObjectPath>& SkillPaths, TArray<FEncyclopediaEntry>& OutEntries)
 {
     OutEntries.Reset();
-    const URunWeaponSkillRulesDataAsset* RuleAsset = Party && Party->WeaponSkillRules ? Party->WeaponSkillRules.Get() : GetDefault<URunWeaponSkillRulesDataAsset>();
+    const URunWeaponSkillRulesDataAsset* RuleAsset = URunWeaponSkillRulesDataAsset::ResolveForParty(Party);
     FRunWeaponSkillRulesState Rules = RuleAsset->Rules;
     FText ErrorText;
     const bool bRulesLoaded = RuleAsset->BuildState(Rules, ErrorText);
@@ -292,7 +298,9 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
                 if (URunEquipmentCatalog::Get().ResolveProfile(Item) != &Profile) continue;
                 Members.Add(RunItemPresentation::Name(Item, Rules.Rarities));
                 MemberTags.AppendTags(Item.Tags);
-                Description = RunItemPresentation::EquipmentDescription(Item);
+                // A type entry shows only profile-wide slot text; per-item weapon damage stays on each item entry.
+                // 종류 항목은 프로필 공통 장착 문구만 보여 주며 아이템별 무기 피해량은 각 아이템 항목에 둡니다.
+                if (Description.IsEmpty()) Description = RunItemPresentation::EquipmentSlotDescription(Item);
             }
             if (!Members.IsEmpty()) Add(OutEntries, EEncyclopediaCategory::Equipment, FText::Format(NSLOCTEXT("Encyclopedia", "EquipmentType", "종류: {0}"), ProfileName(Profile.ProfileId)), Join({Description, FText::Join(FText::AsCultureInvariant(TEXT("\n")), Members)})).Tags = MemberTags;
         }
@@ -325,7 +333,7 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
                 continue;
             }
             const FRunWeaponRarityRule* Rarity = Rules.Rarities.FindByPredicate([&Item](const FRunWeaponRarityRule& Entry) { return Entry.RarityTag == Item.CatalogRarityTag; });
-            const FText Grade = Rarity ? ProjectALocalization::Content(TEXT("ItemRarity.") + Rarity->RarityTag.ToString() + TEXT(".Name"), Rarity->DisplayName) : NSLOCTEXT("Encyclopedia", "RandomRarity", "생성 시 선택");
+            const FText Grade = Rarity ? RunItemPresentation::RarityName(*Rarity) : NSLOCTEXT("Encyclopedia", "RandomRarity", "생성 시 선택");
             TArray<FText> Skills;
             TSet<FSoftObjectPath> EligibleSkills;
             if (bRulesLoaded && RunWeaponSkillRules::CanGenerate(Item, Rules))
@@ -349,6 +357,7 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
         }
     }
     else AddError(OutEntries, EEncyclopediaCategory::Equipment, ErrorText);
+    bool bSkillLoadFailed = false;
     for (const FSoftObjectPath& Path : SkillPaths)
     {
         const USkillDefinitionDataAsset* Skill = Cast<USkillDefinitionDataAsset>(Path.ResolveObject());
@@ -359,8 +368,17 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
             const bool bResolved = Skill->ResolveRoundSkill(Definition, ClassificationError);
             Add(OutEntries, EEncyclopediaCategory::Skills, RunItemPresentation::SkillName(Skill), SkillDetails(Path, Rules, bRulesLoaded)).Tags = bResolved ? Definition.EffectTags : Skill->RoundDefinition.EffectTags;
         }
-        else AddError(OutEntries, EEncyclopediaCategory::Skills, NSLOCTEXT("Encyclopedia", "SkillLoadFailed", "일부 스킬 정의를 읽지 못했습니다. 콘텐츠 설치 상태를 확인해 주세요."));
+        else
+        {
+            // Log each unreadable skill so developers can see which asset failed.
+            // 어떤 스킬 애셋이 실패했는지 개발자가 알 수 있도록 각각 로그로 남깁니다.
+            UE_LOG(LogProjectA, Warning, TEXT("[EncyclopediaCatalog] Skill definition could not be read: %s"), *Path.ToString());
+            bSkillLoadFailed = true;
+        }
     }
+    // Show a single error entry no matter how many skills failed.
+    // 실패한 스킬 수와 상관없이 오류 항목은 하나만 표시합니다.
+    if (bSkillLoadFailed) AddError(OutEntries, EEncyclopediaCategory::Skills, NSLOCTEXT("Encyclopedia", "SkillLoadFailed", "일부 스킬 정의를 읽지 못했습니다. 콘텐츠 설치 상태를 확인해 주세요."));
     if (SkillPaths.IsEmpty()) AddError(OutEntries, EEncyclopediaCategory::Skills, NSLOCTEXT("Encyclopedia", "EmptySkills", "등록된 스킬이 없습니다. 콘텐츠 설치 상태를 확인해 주세요."));
     if (Party)
     {
@@ -383,7 +401,7 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
         for (const FRunItemRarityProbability& Probability : ItemProbabilities.Entries)
         {
             const FRunWeaponRarityRule* Rarity = Rules.Rarities.FindByPredicate([&Probability](const FRunWeaponRarityRule& Entry) { return Entry.RarityTag == Probability.RarityTag; });
-            const FText Name = Rarity ? ProjectALocalization::Content(TEXT("ItemRarity.") + Rarity->RarityTag.ToString() + TEXT(".Name"), Rarity->DisplayName) : FText::FromName(Probability.RarityTag.GetTagName());
+            const FText Name = Rarity ? RunItemPresentation::RarityName(*Rarity) : FText::FromName(Probability.RarityTag.GetTagName());
             Probabilities.Add(FText::Format(NSLOCTEXT("Encyclopedia", "GradeProbability", "{0}: {1}%"), Name, FText::AsNumber(Probability.ProbabilityBasisPoints / 100.f)));
         }
         Add(OutEntries, EEncyclopediaCategory::Run, NSLOCTEXT("Encyclopedia", "ItemProbabilities", "아이템 등급 확률"), Join({FText::Join(FText::AsCultureInvariant(TEXT("\n")), Probabilities), NSLOCTEXT("Encyclopedia", "ItemProbabilitiesBody", "먼저 등급을 뽑고 해당 등급의 적격 아이템을 균등하게 뽑습니다. 해당 방문에서 후보가 없는 등급은 제외하고 남은 등급의 가중치 비율을 사용합니다. 중복을 허용하지 않는 진열에서는 이미 뽑은 아이템을 다음 추첨에서 제외합니다.\n\n실제 등급 확률 = 해당 등급의 기본 확률 / 후보가 남은 등급의 기본 확률 합") }));
@@ -398,7 +416,7 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
             {
                 if (Weight.EquipmentRarityTag == Rarity.RarityTag) Weights.Add(FText::Format(NSLOCTEXT("Encyclopedia", "GradeWeight", "스킬 {0}: 가중치 {1}"), RunSkillBalance::RarityName(Weight.SkillRarityTag), FText::AsNumber(Weight.Weight)));
             }
-            Add(OutEntries, EEncyclopediaCategory::Run, FText::Format(NSLOCTEXT("Encyclopedia", "SkillWeights", "{0} 장비의 스킬 등급 가중치"), ProjectALocalization::Content(TEXT("ItemRarity.") + Rarity.RarityTag.ToString() + TEXT(".Name"), Rarity.DisplayName)), Join({FText::Join(FText::AsCultureInvariant(TEXT("\n")), Weights), FText::Format(NSLOCTEXT("Encyclopedia", "SkillCount", "장비당 부여 스킬 {0}개. 실제 후보 확률은 장비 종류·태그 조건과 후보별 기본 가중치를 함께 적용합니다. 전투·공식 탭의 선택 확률을 확인하세요."), FText::AsNumber(Rules.SkillCount))}));
+            Add(OutEntries, EEncyclopediaCategory::Run, FText::Format(NSLOCTEXT("Encyclopedia", "SkillWeights", "{0} 장비의 스킬 등급 가중치"), RunItemPresentation::RarityName(Rarity)), Join({FText::Join(FText::AsCultureInvariant(TEXT("\n")), Weights), FText::Format(NSLOCTEXT("Encyclopedia", "SkillCount", "장비당 부여 스킬 {0}개. 실제 후보 확률은 장비 종류·태그 조건과 후보별 기본 가중치를 함께 적용합니다. 전투·공식 탭의 선택 확률을 확인하세요."), FText::AsNumber(Rules.SkillCount))}));
         }
     }
     FRunPveDifficultyState Difficulty;
@@ -417,8 +435,8 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
     {
         for (const TArray<FString>& Row : Monsters)
         {
-            const FSoftObjectPath SkillPath(Row[9]);
-            Add(OutEntries, EEncyclopediaCategory::Monsters, ProjectALocalization::AssetName(FSoftObjectPath(Row[2]), FText::FromString(Row[1])), Join({FText::Format(NSLOCTEXT("Encyclopedia", "MonsterStats", "기본 HP {0} · 속도 {1}\nAP {2} · SAP {3} · 이동거리 {4}타일\n실제 PvE HP·속도는 묶음과 선택한 난이도에 따라 달라집니다."), FText::AsCultureInvariant(Row[4]), FText::AsCultureInvariant(Row[7]), FText::AsCultureInvariant(Row[5]), FText::AsCultureInvariant(Row[6]), FText::AsCultureInvariant(Row[8])), SkillDetails(SkillPath, Rules, bRulesLoaded)}));
+            const FSoftObjectPath SkillPath(Row[RunLevelDesign::MonsterStatsColumn::Skill]);
+            Add(OutEntries, EEncyclopediaCategory::Monsters, ProjectALocalization::AssetName(FSoftObjectPath(Row[RunLevelDesign::MonsterStatsColumn::UnitClass]), FText::FromString(Row[RunLevelDesign::MonsterStatsColumn::Name])), Join({FText::Format(NSLOCTEXT("Encyclopedia", "MonsterStatsMP", "기본 HP {0} · 속도 {1}\n최대 MP {2} · SAP {3} · 이동거리 {4}타일\n실제 PvE HP·속도는 묶음과 선택한 난이도에 따라 달라집니다."), FText::AsCultureInvariant(Row[RunLevelDesign::MonsterStatsColumn::MaxHP]), FText::AsCultureInvariant(Row[RunLevelDesign::MonsterStatsColumn::Speed]), FText::AsCultureInvariant(Row[RunLevelDesign::MonsterStatsColumn::MaxMP]), FText::AsCultureInvariant(Row[RunLevelDesign::MonsterStatsColumn::SAP]), FText::AsCultureInvariant(Row[RunLevelDesign::MonsterStatsColumn::MoveRange])), SkillDetails(SkillPath, Rules, bRulesLoaded)}));
         }
     }
     else AddError(OutEntries, EEncyclopediaCategory::Monsters, NSLOCTEXT("Encyclopedia", "MonsterDataError", "몬스터 카탈로그의 파일 또는 열 구성을 읽지 못했습니다."));

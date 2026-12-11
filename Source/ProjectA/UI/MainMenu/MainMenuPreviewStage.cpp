@@ -8,12 +8,27 @@
 #include "GameFramework/PlayerController.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Unit/CharacterAppearanceComponent.h"
+#include "UI/MainMenu/CharacterPartyDraft.h"
+
+namespace MainMenuPreviewStageConstants
+{
+    // One preview slot per party member; the stage authors exactly four slot anchors.
+    // 파티원마다 프리뷰 슬롯 하나를 두며 스테이지는 정확히 네 개의 슬롯 앵커를 가집니다.
+    constexpr int32 SlotCount = 4;
+    // Field of view used while one character is focused; the framing math uses its half angle.
+    // 캐릭터 하나에 포커스할 때의 시야각이며 구도 계산은 그 절반 각도를 사용합니다.
+    constexpr float FocusedFieldOfView = 45.0f;
+}
+
+// Adding party slots also requires new slot anchors in this stage.
+// 파티 슬롯을 늘리면 이 스테이지에도 슬롯 앵커를 추가해야 합니다.
+static_assert(MainMenuPreviewStageConstants::SlotCount == FCharacterPartyDraft::Capacity, "Preview stage slot count must match party capacity.");
 
 AMainMenuPreviewStage::AMainMenuPreviewStage()
 {
     PrimaryActorTick.bCanEverTick = true;
-    SpawnedPreviewActors.SetNum(4);
-    PreviewBaseRotations.Init(FQuat::Identity, 4);
+    SpawnedPreviewActors.SetNum(MainMenuPreviewStageConstants::SlotCount);
+    PreviewBaseRotations.Init(FQuat::Identity, MainMenuPreviewStageConstants::SlotCount);
 
     SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
     RootComponent = SceneRoot;
@@ -238,12 +253,12 @@ void AMainMenuPreviewStage::RefreshPreviewFocus()
     const FRotator Rotation(0.0f, UnfocusedCameraTransform.Rotator().Yaw, 0.0f);
     const FVector Forward = Rotation.Vector();
     const FVector Right = FRotationMatrix(Rotation).GetUnitAxis(EAxis::Y);
-    const float HorizontalTangent = FMath::Tan(FMath::DegreesToRadians(22.5f));
+    const float HorizontalTangent = FMath::Tan(FMath::DegreesToRadians(MainMenuPreviewStageConstants::FocusedFieldOfView * 0.5f));
     const float Distance = HalfHeight * FMath::Max(0.1f, FocusedCameraDistanceScale) * Aspect / HorizontalTangent;
     // Leave the right side of the view available for the character editor panel.
     // 화면 오른쪽은 캐릭터 편집 패널을 위해 비워 둡니다.
     PreviewCamera->SetWorldLocationAndRotation(Center - Forward * Distance + Right * Distance * HorizontalTangent * 0.38f, Rotation);
-    PreviewCamera->SetFieldOfView(45.0f);
+    PreviewCamera->SetFieldOfView(MainMenuPreviewStageConstants::FocusedFieldOfView);
 }
 
 void AMainMenuPreviewStage::RotateFocusedPreview(float DeltaYaw)

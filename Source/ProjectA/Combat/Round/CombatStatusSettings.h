@@ -26,17 +26,23 @@ public:
     UPROPERTY(Config, EditAnywhere, Category = "Burn")
     ECombatBurnDecay BurnDecay = ECombatBurnDecay::HalfFloorMinusOne;
 
+    // Durations count status boundaries: auto-battle status pulses (StatusPulseSeconds each) or DebugCombat planning rounds.
+    // 지속시간은 상태 경계 수로, 자동 전투 상태 펄스(각 StatusPulseSeconds) 또는 DebugCombat 계획 라운드를 셉니다.
     UPROPERTY(Config, EditAnywhere, Category = "Duration", meta = (ClampMin = "1", ClampMax = "20"))
     int32 BleedingRounds = 2;
 
+    // Durations count status boundaries: auto-battle status pulses (StatusPulseSeconds each) or DebugCombat planning rounds.
+    // 지속시간은 상태 경계 수로, 자동 전투 상태 펄스(각 StatusPulseSeconds) 또는 DebugCombat 계획 라운드를 셉니다.
     UPROPERTY(Config, EditAnywhere, Category = "Duration", meta = (ClampMin = "1", ClampMax = "20"))
     int32 ChillRounds = 2;
 
+    // Durations count status boundaries: auto-battle status pulses (StatusPulseSeconds each) or DebugCombat planning rounds.
+    // 지속시간은 상태 경계 수로, 자동 전투 상태 펄스(각 StatusPulseSeconds) 또는 DebugCombat 계획 라운드를 셉니다.
     UPROPERTY(Config, EditAnywhere, Category = "Duration", meta = (ClampMin = "1", ClampMax = "20"))
     int32 ShockRounds = 2;
 
-    // Speed removed per chill point; the existing 0.1 second per speed schedule is unchanged.
-    // 냉각 1당 감소하는 속도이며 기존 속도 1당 0.1초 시각표는 그대로입니다.
+    // Combat speed removed per chill point; lower speed slows melee movement and, in DebugCombat planning, delays the action start.
+    // 냉각 1당 감소하는 전투 속도이며 낮아진 속도는 근접 이동을 늦추고 DebugCombat 계획에서는 행동 시작을 늦춥니다.
     UPROPERTY(Config, EditAnywhere, Category = "Chill", meta = (ClampMin = "0.0", ClampMax = "100.0"))
     float ChillSpeedPerPoint = 1.f;
 

@@ -12,6 +12,9 @@ namespace CombatShoulderCameraGeometry
 {
     PROJECTA_API float UpdateYaw(float CurrentYaw, float UnitYaw, float DeltaTime, float InterpSpeed, float MaxDegreesPerSecond, bool bReturning);
     PROJECTA_API float DecorationHitFraction(const FBox& Bounds, const FVector& Pivot, const FVector& Camera, float Radius);
+    // Builds the per-follow view template shared by the shoulder and first-person cameras from the tactical POV.
+    // 전술 시점에서 어깨 카메라와 1인칭 카메라가 함께 쓰는 추적 시점 템플릿을 만듭니다.
+    PROJECTA_API FMinimalViewInfo MakeViewTemplate(const FMinimalViewInfo& TacticalPOV, float NearClipPlane);
 }
 
 // A local view target follows one action without possessing or rotating its unit.

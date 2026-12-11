@@ -4,6 +4,7 @@
 #include "Game/Run/RunItemShopTypes.h"
 #include "Game/Run/RunWeaponSkillTypes.h"
 
+struct FRunPotionDefinition;
 class USkillDefinitionDataAsset;
 
 namespace RunItemPresentation
@@ -19,11 +20,21 @@ namespace RunItemPresentation
 
     FText SlotName(FGameplayTag Slot);
     const FRunWeaponRarityRule* FindRarity(const FRunItemDefinition& Item, const TArray<FRunWeaponRarityRule>& Rarities);
+    const FRunWeaponRarityRule* FindRarity(const FRunPotionDefinition& Potion, const TArray<FRunWeaponRarityRule>& Rarities);
+    // Localized display name of an item rarity rule; the single owner of the ItemRarity.<Tag>.Name key format.
+    // 아이템 등급 규칙의 현지화 표시 이름이며 ItemRarity.<Tag>.Name 키 형식을 한 곳에서 관리합니다.
+    FText RarityName(const FRunWeaponRarityRule& Rule);
+    // Player-facing restore effect of a potion, shared by the potion shop and the inventory bag.
+    // 물약 상점과 인벤토리 가방이 함께 쓰는 물약 회복 효과 문구입니다.
+    FText PotionEffect(const FRunPotionDefinition& Potion);
     FText Name(const FRunItemDefinition& Item, const TArray<FRunWeaponRarityRule>& Rarities);
     FText SkillName(const USkillDefinitionDataAsset* Skill);
     FText SkillDescription(const USkillDefinitionDataAsset* Skill);
     PROJECTA_API FText GrantedSkills(const FRunItemDefinition& Item, bool bIncludeStats = true);
     FText Tooltip(const FRunItemDefinition& Item, const TArray<FRunWeaponRarityRule>& Rarities);
+    // Slot placement and ammo text shared by every item of the same equipment profile; excludes per-item weapon damage.
+    // 같은 장비 프로필의 모든 아이템에 공통인 장착 위치·탄약 문구이며 아이템별 무기 피해량은 제외합니다.
+    FText EquipmentSlotDescription(const FRunItemDefinition& Item);
     FText EquipmentDescription(const FRunItemDefinition& Item);
     // Applied combat numbers and stat bonuses of an item, one line per group; empty when it has none.
     // 아이템에 적용되는 전투 수치와 능력치 보너스를 묶음별 한 줄로 표시하며 없으면 비어 있습니다.

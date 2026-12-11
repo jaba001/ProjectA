@@ -42,3 +42,37 @@ bool GameplayTagCandidateSelection::Select(TConstArrayView<FGameplayTagWeightedC
     OutIndices = MoveTemp(SelectedIndices);
     return true;
 }
+
+bool GameplayTagCandidateSelection::ParseTagList(const FString& Value, FGameplayTagContainer& OutTags)
+{
+    if (Value.IsEmpty()) return true;
+    if (Value.Len() > 1024) return false;
+    TArray<FString> Names;
+    Value.ParseIntoArray(Names, TEXT("|"), false);
+    for (const FString& Name : Names)
+    {
+        const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(FName(Name), false);
+        if (!Tag.IsValid() || Tag.ToString() != Name || OutTags.HasTagExact(Tag)) return false;
+        OutTags.AddTag(Tag);
+    }
+    return true;
+}
+
+FGameplayTagQuery GameplayTagCandidateSelection::MakeRequiredExcludedQuery(const FGameplayTagContainer& Required, const FGameplayTagContainer& Excluded)
+{
+    if (Required.IsEmpty() && Excluded.IsEmpty()) return FGameplayTagQuery();
+    FGameplayTagQueryExpression Root;
+    Root.AllExprMatch();
+    FGameplayTagQueryExpression All;
+    All.AllTagsMatch();
+    for (const FGameplayTag Tag : Required) All.AddTag(Tag);
+    Root.AddExpr(All);
+    if (!Excluded.IsEmpty())
+    {
+        FGameplayTagQueryExpression None;
+        None.NoTagsMatch();
+        for (const FGameplayTag Tag : Excluded) None.AddTag(Tag);
+        Root.AddExpr(None);
+    }
+    return FGameplayTagQuery::BuildQuery(Root);
+}

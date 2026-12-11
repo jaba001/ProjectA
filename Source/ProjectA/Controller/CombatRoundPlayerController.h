@@ -16,8 +16,8 @@ class AUnitBase;
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnRoundWorldUnitClicked, int32);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnRoundWorldTileClicked, FIntPoint);
 
-// Owns round planning requests while Gameplay retains Run progression and screen lifetime.
-// Gameplay가 Run 진행과 화면 수명을 유지하는 동안 라운드 계획 요청을 소유합니다.
+// Drives the combat camera (auto-battle top view and first person, shoulder view otherwise) and sends round-planning requests used outside auto battle.
+// 전투 카메라(자동 전투 탑뷰와 1인칭, 그 외 숄더뷰)를 구동하고 자동 전투 밖에서 쓰는 라운드 계획 요청을 보냅니다.
 UCLASS()
 class PROJECTA_API ACombatRoundPlayerController : public APlayerController
 {
@@ -86,6 +86,12 @@ private:
     bool CanSelectRoundWorldTarget() const;
     bool IsCursorOverGameViewport() const;
     void HandleRoundWorldClick();
+    // Records the view the pending request targets and shows its status until the server replies.
+    // 대기 중 요청이 대상으로 하는 뷰를 기록하고 서버 응답 전까지 상태 문구를 표시합니다.
+    void BeginRoundRequest(const FCombatRoundView& View, const FText& Status);
+    // A unit this participant controls in the planning flow: a living ally of its own slot.
+    // 계획 흐름에서 이 참가자가 조작하는 유닛, 즉 자기 슬롯의 생존 아군입니다.
+    bool IsOwnedLivingAlly(const FCombatRoundUnitView& Unit) const;
 
     UFUNCTION(Server, Reliable)
     void ServerSubmitRoundPlan(FGuid CombatId, int32 RoundNumber, int32 Revision, FCombatRoundCommand Command);

@@ -31,8 +31,8 @@ struct PROJECTA_API FCombatUnitView
     EPartyControlMode PartyControlMode = EPartyControlMode::Human;
 };
 
-// Clients observe a server-produced combat view without constructing or advancing a TurnManager.
-// 클라이언트는 TurnManager를 생성하거나 진행하지 않고 서버가 만든 전투 뷰를 관찰합니다.
+// Clients observe a server-produced round combat view without running the round coordinator logic themselves.
+// 클라이언트는 라운드 조정자 로직을 직접 실행하지 않고 서버가 만든 라운드 전투 뷰를 관찰합니다.
 USTRUCT(BlueprintType)
 struct PROJECTA_API FCombatViewState
 {
@@ -47,17 +47,13 @@ struct PROJECTA_API FCombatViewState
     UPROPERTY(BlueprintReadOnly)
     int32 HostEpoch = 0;
 
+    // Carries the current round number from the round coordinator, not an individual unit turn.
+    // 개별 유닛 턴이 아닌 라운드 조정자의 현재 라운드 번호를 담습니다.
     UPROPERTY(BlueprintReadOnly)
     int32 TurnSerial = 0;
 
     UPROPERTY(BlueprintReadOnly)
-    int32 CurrentTurnIndex = INDEX_NONE;
-
-    UPROPERTY(BlueprintReadOnly)
     bool bCombatActive = false;
-
-    UPROPERTY(BlueprintReadOnly)
-    bool bAwaitingTurnCheckpoint = false;
 
     UPROPERTY(BlueprintReadOnly)
     bool bSuspendedForRecovery = false;
@@ -66,18 +62,10 @@ struct PROJECTA_API FCombatViewState
     ECombatResult CombatResult = ECombatResult::None;
 
     UPROPERTY(BlueprintReadOnly)
-    TObjectPtr<AUnitBase> CurrentUnit = nullptr;
-
-    // The server supplies the display name so PIE actor naming cannot change client HUD text.
-    // PIE 액터 이름 차이로 클라이언트 HUD 문구가 달라지지 않도록 서버가 표시 이름을 제공합니다.
-    UPROPERTY(BlueprintReadOnly)
-    FString CurrentUnitName = TEXT("None");
-
-    UPROPERTY(BlueprintReadOnly)
     TArray<FCombatUnitView> Units;
 
-    // A completed action also refreshes observers when turn identity itself has not changed.
-    // 턴 식별자가 그대로여도 행동이 완료되면 관찰자를 갱신합니다.
+    // A revision bump refreshes observers even when no other replicated view field changed.
+    // 다른 복제 뷰 필드가 바뀌지 않아도 리비전 증가로 관찰자를 갱신합니다.
     UPROPERTY()
     uint32 ViewRevision = 0;
 };

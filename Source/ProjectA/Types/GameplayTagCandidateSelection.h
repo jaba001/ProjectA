@@ -21,4 +21,10 @@ struct PROJECTA_API FGameplayTagWeightedCandidate
 namespace GameplayTagCandidateSelection
 {
     PROJECTA_API bool Select(TConstArrayView<FGameplayTagWeightedCandidate> Candidates, const FGameplayTagQuery& Query, int32 Count, bool bAllowDuplicates, FRandomStream& Random, TArray<int32>& OutIndices);
+    // Parses an exact, registered, non-repeating 'A|B|C' tag list into OutTags; empty text yields no tags.
+    // 등록된 태그를 정확한 이름으로 중복 없이 'A|B|C' 형식에서 OutTags로 해석하며 빈 문자열은 태그 없음입니다.
+    PROJECTA_API bool ParseTagList(const FString& Value, FGameplayTagContainer& OutTags);
+    // Builds All(Required) AND None(Excluded); both empty yields an empty query.
+    // All(Required) AND None(Excluded) 쿼리를 만들며 둘 다 비면 빈 쿼리입니다.
+    PROJECTA_API FGameplayTagQuery MakeRequiredExcludedQuery(const FGameplayTagContainer& Required, const FGameplayTagContainer& Excluded);
 }

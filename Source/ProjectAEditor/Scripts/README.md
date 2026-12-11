@@ -46,8 +46,8 @@ Navigation 빌드(맵 하나 또는 폴더):
 | 4 | Navigation 빌드 | `-Package=/Game/User_JeHoon/LEVEL/Core/Gameplay` | 저장된 경로 데이터가 없으면 이동 요청이 실패한다 |
 | 5 | `ValidateGameplayAssets.py` | 읽기 전용 검사 | 결과 `Saved/Automation/GameplayAssetValidation.json` |
 | 6 | 스킬 목록 PIE 테스트 | 아래 명령 | 실행마다 빈 전용 저장 슬롯 지정 |
-| 7 | `CreateRangedAttack.py` | 폐기 안내만 출력 | 테스트 원거리 제거 |
-| 8 | `ConfigureSweepingStrike.py` | 폐기 안내만 출력 | 휩쓸기 제거 |
+| 7 | (제거) | 테스트 원거리 공격 도구는 삭제 | 이력은 [RetiredSkillContent.json](RetiredSkillContent.json)·Git |
+| 8 | (제거) | 휩쓸기 도구는 삭제 | 이력은 [RetiredSkillContent.json](RetiredSkillContent.json)·Git |
 | 9 | `ConfigureTestEnemies.py` | Arena의 적 배치 작성 | `-TestEnemiesVerifyOnly`. 에디터를 닫고 실행한다 |
 
 2번:
@@ -78,15 +78,15 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 | 14 | `ConsolidateCopiedAssets.py` | 읽기 전용 사전검사 | `-CopiedAssetsApply`, `-CopiedAssetsVerifyOnly`(적용 기록 필요) |
 | 15 | `ConfigureWitchAssassin.py` · `VerifyWitchAssassin.py` | 이전 마녀·Assassin 구성(현행 구성에서는 차단) | `-WitchRebuildRetargets` |
 | 16 | `ConfigureRogAppearance.py` · `VerifyRogAppearance.py` | 이전 Manny 의상 구성(현행 몸체 선택에서는 차단) | `-RogAppearanceMaterialsOnly` |
-| 17 | `ConfigurePrimitiveAppearance.py` · `VerifyPrimitiveAppearance.py` | `DA_MannyAppearance.BodyVariants`에 Male·Female 등록, 네 직업 기본 메시 연결 | `-PrimitiveMageDefaultsOnly`, `-PrimitivePreviewFacingOnly` |
-| 18 | `ConfigureSkillVfxDirection.py` · `CreateCatalogSkills.py` | 폐기 안내만 출력 | 삭제 이력은 [RetiredSkillContent.json](RetiredSkillContent.json) |
+| 17 | `ConfigurePrimitiveAppearance.py` · `VerifyPrimitiveAppearance.py` | `DA_MannyAppearance.BodyVariants`에 Male·Female 등록, 네 직업 기본 메시 연결 | `-PrimitiveBodies`·`-RogBodies`(전체 구성 시 하나 필수), `-RogBodyMaterialOnly`, `-PrimitiveMageDefaultsOnly`, `-PrimitivePreviewFacingOnly` |
+| 18 | (제거) | 카탈로그 스킬·VFX 방향 작성 도구는 삭제 | 이력은 [RetiredSkillContent.json](RetiredSkillContent.json)·Git |
 
 - 10번 작성은 `("-ExecutePythonScript=$scriptDirectory/ConfigureWarriorContent.py") -EnablePlugins=PythonScriptPlugin -unattended -nop4 -NullRHI -RenderOffscreen -nosplash` 형태로 실행한다. 재실행하면 수동 장착·부착·직업 연결을 다시 설정한다.
 - 10번 관련 공통 코드: `WarriorContentPaths.py`(파생 결과 경로), `RetargetContentLibrary.py`(Rig·리타깃·골반 이동 검증).
 - 검 수치: `unreal.Rotator(pitch=0, yaw=0, roll=180)`, `BladeBase`/`BladeTip` 소켓, 활성 0.23~0.43초·반경 4cm. 몽타주는 공격 1.2초 + 복귀(첫 0.2초 제외) = 1.933333초, 블렌드 0.08/0.12초.
 - 11번: `-ParagonImportAll`과 `-ParagonAnimationPaths`는 함께 쓸 수 없다. 기존 결과는 재사용하고 누락분만 가져온다. 원본 FBX 5,385개는 보존한다. 결과 `Saved/Automation/ParagonAnimationsImport.json`·`ParagonAnimationsReload.json`.
 - 14번: `User_JeHoon`에 복사한 Manny·GKnight·Skeleton_Guard 메시·뼈대 6개만 원본으로 통합하고 옛 경로에 Redirector를 남긴다. 결과 `Saved/Automation/CopiedAssetsMigration.json`·`CopiedAssetsReload.json`.
-- 17번: 기본은 남자 `SKM_Primitive_Charater_01_Body`, 여자 `SKM_Primitive_02_Body`. `-RogBodies`는 ROG `SK_Manny`·`SK_Quinn`(현재 사용)으로 굽고 없는 물리 에셋을 `Common/PA_Mannequin`으로 채우고 부위별 시연 색을 중립 재질 `MI_RogBody_Neutral`로 바꾼다. `-RogBodyMaterialOnly`는 재질만 다시 적용한다. 재실행해도 Male/Female 외 항목은 보존한다. `BodyId` 누락 저장은 `DefaultBodyId=Male`.
+- 17번: 전체 구성은 몸체 세트를 `-PrimitiveBodies`(남자 `SKM_Primitive_Charater_01_Body`, 여자 `SKM_Primitive_02_Body`) 또는 `-RogBodies`(ROG `SK_Manny`·`SK_Quinn`, 현재 사용) 중 하나로 지정해야 하며 없으면 중단한다. `-RogBodies`는 없는 물리 에셋을 `Common/PA_Mannequin`으로 채우고 부위별 시연 색을 중립 재질 `MI_RogBody_Neutral`로 바꾼다. `-RogBodyMaterialOnly`는 재질만 다시 적용한다. 재실행해도 Male/Female 외 항목은 보존한다. `BodyId` 누락 저장은 `DefaultBodyId=Male`. 검사는 카탈로그 Male 메시로 세트를 판별한다.
   - `-PrimitiveMageDefaultsOnly`: 마법사 Blueprint 3개의 기본 스태프만 처리. 결과 `MageDefaultStaffConfigure.json`·`MageDefaultStaffReload.json`.
   - `-PrimitivePreviewFacingOnly`: 프리뷰 회전 `0°`, MainMenu 카메라 X `-500`, 앵커 Yaw `90°`. 결과 `PreviewFacingReload.json`.
   - 전체 결과 `Saved/Automation/PrimitiveAppearanceConfigure.json`·`PrimitiveAppearanceReload.json`.

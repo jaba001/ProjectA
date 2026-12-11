@@ -50,8 +50,10 @@ void AGameplayGameModeBase::InitGame(const FString& MapName, const FString& Opti
     DevelopmentCoopCapacity = UGameplayStatics::GetIntOption(Options, TEXT("ProjectADevCoop"), 0);
     if (!UDevelopmentCoopSubsystem::IsAvailable() || DevelopmentCoopCapacity < 2 || DevelopmentCoopCapacity > 4)
     {
+        // InitGame errors are ignored by the engine; report the rejected room and continue as an ordinary listen level.
+        // 엔진은 InitGame 오류를 무시하므로 거부된 방을 경고로 알리고 일반 listen 레벨로 진행합니다.
+        UE_LOG(LogProjectA, Warning, TEXT("Development co-op requires a non-Shipping build and 2-4 participants; requested %d. / 개발 협동은 비Shipping 빌드와 2~4명이 필요합니다. 요청값 %d."), DevelopmentCoopCapacity, DevelopmentCoopCapacity);
         DevelopmentCoopCapacity = 0;
-        ErrorMessage = TEXT("Development co-op requires a non-Shipping build and 2-4 participants.");
     }
 }
 
@@ -88,13 +90,18 @@ void AGameplayGameModeBase::BeginPlay()
 void AGameplayGameModeBase::InitializeGameplay()
 {
     if (DevelopmentLobby) GetGameInstance()->GetSubsystem<URunStateSubsystem>()->ResetDevelopmentRun();
-    FString SlotOverride;
-    const bool bUseSnapshot = FParse::Value(FCommandLine::Get(), TEXT("ProjectAOpponentSnapshot="), SlotOverride) || FParse::Param(FCommandLine::Get(), TEXT("ProjectAOpponentSnapshot"));
-    const FName SnapshotSlot = SlotOverride.Len() <= 64 ? FName(*SlotOverride) : NAME_None;
+    FName SnapshotSlot;
+    const bool bUseSnapshot = UPartySnapshotLibrary::ParseOpponentSnapshotOverride(FCommandLine::Get(), SnapshotSlot);
     if (bUseSnapshot && UPartySnapshotLibrary::GetSaveSlotName(SnapshotSlot).IsEmpty())
     {
         UE_LOG(LogProjectA, Error, TEXT("[Gameplay] Invalid ProjectAOpponentSnapshot slot. Use 1-64 ASCII letters, digits or underscores. / 상대 Snapshot 슬롯에는 영문, 숫자, 밑줄로 이루어진 1~64자 식별자가 필요합니다."));
         return;
+    }
+    // Target Runs build their PvP opponent from the frozen catalog, so the developer override is not used there.
+    // 목표 Run은 고정된 카탈로그로 PvP 상대를 만들므로 개발용 지정 슬롯이 적용되지 않습니다.
+    if (bUseSnapshot && GetGameInstance()->GetSubsystem<URunStateSubsystem>()->IsTargetRun())
+    {
+        UE_LOG(LogProjectA, Warning, TEXT("[Gameplay] ProjectAOpponentSnapshot is ignored in target Runs; launch with -ProjectAPrototypeRun to use it. / 목표 Run에서는 ProjectAOpponentSnapshot이 무시됩니다. 사용하려면 -ProjectAPrototypeRun으로 실행하세요."));
     }
     ACombatArena* Arena = nullptr;
     for (TActorIterator<ACombatArena> It(GetWorld()); It; ++It)
@@ -190,6 +197,28 @@ void AGameplayGameModeBase::PostLogin(APlayerController* NewPlayer)
     }
 }
 
+APartyPlayerController* AGameplayGameModeBase::FindParticipantController(const FRunAccountId& AccountId) const
+{
+    for (const TPair<TWeakObjectPtr<APartyPlayerController>, FRunAccountId>& Entry : RunParticipants)
+    {
+        if (Entry.Key.IsValid() && Entry.Value == AccountId)
+        {
+            return Entry.Key.Get();
+        }
+    }
+    return nullptr;
+}
+
+const FRunAccountId* AGameplayGameModeBase::FindParticipantAccount(const APartyPlayerController* Controller) const
+{
+    return RunParticipants.Find(TWeakObjectPtr<APartyPlayerController>(const_cast<APartyPlayerController*>(Controller)));
+}
+
+bool AGameplayGameModeBase::HasHostManagedLease(const URunStateSubsystem& Run)
+{
+    return Run.HasManagedLease() && Run.GetLocalCaller() == Run.GetRunIdentity().HostAccountId;
+}
+
 bool AGameplayGameModeBase::AssignRunParticipant(APartyPlayerController* Controller, const FRunAccountId& AccountId)
 {
     if (!HasAuthority() || !IsValid(Controller) || Controller->GetWorld() != GetWorld() || !GetGameInstance())
@@ -197,9 +226,21 @@ bool AGameplayGameModeBase::AssignRunParticipant(APartyPlayerController* Control
         return false;
     }
     URunStateSubsystem* Run = GetGameInstance()->GetSubsystem<URunStateSubsystem>();
-    if (!URunIdentityLibrary::IsOriginalParticipant(Run->GetRunIdentity(), AccountId) || (Run->IsManagedRun() && (!Run->HasManagedLease() || Run->GetLocalCaller() != Run->GetRunIdentity().HostAccountId || !Run->GetParticipation().HumanParticipants.Contains(AccountId) || (Controller->IsLocalController() ? AccountId != Run->GetLocalCaller() : AccountId == Run->GetRunIdentity().HostAccountId))))
+    if (!URunIdentityLibrary::IsOriginalParticipant(Run->GetRunIdentity(), AccountId))
     {
         return false;
+    }
+    if (Run->IsManagedRun())
+    {
+        // Managed runs accept only current human participants assigned by the leased host; the local controller must be that host and remote controllers cannot claim the host account.
+        // 관리 Run은 lease를 가진 Host가 배정한 현재 인간 참가자만 받으며, 로컬 컨트롤러는 그 Host여야 하고 원격 컨트롤러는 Host 계정을 주장할 수 없습니다.
+        const bool bControllerMatchesRole = Controller->IsLocalController() ? AccountId == Run->GetLocalCaller() : AccountId != Run->GetRunIdentity().HostAccountId;
+        if (!HasHostManagedLease(*Run)
+            || !Run->GetParticipation().HumanParticipants.Contains(AccountId)
+            || !bControllerMatchesRole)
+        {
+            return false;
+        }
     }
     const TWeakObjectPtr<APartyPlayerController> Key(Controller);
     if (const FRunAccountId* Existing = RunParticipants.Find(Key))
@@ -231,29 +272,50 @@ bool AGameplayGameModeBase::AssignRunParticipant(APartyPlayerController* Control
 bool AGameplayGameModeBase::ResolveRunParticipant(const APartyPlayerController* Controller, FRunAccountId& OutAccountId) const
 {
     OutAccountId = FRunAccountId();
-    if (!HasAuthority() || !IsValid(Controller) || !Controller->HasAuthority() || Controller->GetWorld() != GetWorld() || !GetGameInstance()) return false;
+    if (!HasAuthority()
+        || !IsValid(Controller)
+        || !Controller->HasAuthority()
+        || Controller->GetWorld() != GetWorld()
+        || !GetGameInstance())
+    {
+        return false;
+    }
     const URunStateSubsystem* Run = GetGameInstance()->GetSubsystem<URunStateSubsystem>();
     if (!Run) return false;
     const FRunIdentityData& Identity = Run->GetRunIdentity();
-    if (GetNetMode() == NM_Standalone && !Run->IsManagedRun() && Controller->IsLocalController() && Identity.Origin == ERunIdentityOrigin::LocalDevelopment && Identity.OriginalParticipants.Num() == 1)
+    if (GetNetMode() == NM_Standalone
+        && !Run->IsManagedRun()
+        && Controller->IsLocalController()
+        && Identity.Origin == ERunIdentityOrigin::LocalDevelopment
+        && Identity.OriginalParticipants.Num() == 1)
     {
         OutAccountId = Identity.OriginalParticipants[0].AccountId;
         return URunIdentityLibrary::IsOriginalParticipant(Identity, OutAccountId);
     }
-    for (const TPair<TWeakObjectPtr<APartyPlayerController>, FRunAccountId>& Entry : RunParticipants)
+    const FRunAccountId* AccountId = FindParticipantAccount(Controller);
+    if (!AccountId
+        || !URunIdentityLibrary::IsOriginalParticipant(Identity, *AccountId)
+        || (Run->IsManagedRun() && !Run->GetParticipation().HumanParticipants.Contains(*AccountId)))
     {
-        if (Entry.Key.Get() != Controller) continue;
-        if (!URunIdentityLibrary::IsOriginalParticipant(Identity, Entry.Value) || (Run->IsManagedRun() && !Run->GetParticipation().HumanParticipants.Contains(Entry.Value))) return false;
-        OutAccountId = Entry.Value;
-        return true;
+        return false;
     }
-    return false;
+    OutAccountId = *AccountId;
+    return true;
 }
 
 bool AGameplayGameModeBase::CanControlRunFlow(const APartyPlayerController* Controller, bool bAllowResumePending) const
 {
-    if (DevelopmentCoopCapacity > 0 && (!DevelopmentLobby || !DevelopmentLobby->HasStarted() || DevelopmentLobby->GetMembers().ContainsByPredicate([](const FDevelopmentCoopMember& Member) { return !Member.bConnected; }))) return false;
-    if (!HasAuthority() || !IsValid(Controller) || Controller->GetWorld() != GetWorld() || !Controller->HasAuthority() || !Controller->IsLocalController() || !GetGameInstance())
+    if (DevelopmentCoopCapacity > 0
+        && (!DevelopmentLobby || !DevelopmentLobby->IsRunPlayable()))
+    {
+        return false;
+    }
+    if (!HasAuthority()
+        || !IsValid(Controller)
+        || Controller->GetWorld() != GetWorld()
+        || !Controller->HasAuthority()
+        || !Controller->IsLocalController()
+        || !GetGameInstance())
     {
         return false;
     }
@@ -274,14 +336,8 @@ bool AGameplayGameModeBase::CanControlRunFlow(const APartyPlayerController* Cont
     {
         return false;
     }
-    for (const TPair<TWeakObjectPtr<APartyPlayerController>, FRunAccountId>& Entry : RunParticipants)
-    {
-        if (Entry.Key.Get() == Controller)
-        {
-            return Entry.Value == Run->GetRunIdentity().HostAccountId;
-        }
-    }
-    return false;
+    const FRunAccountId* AccountId = FindParticipantAccount(Controller);
+    return AccountId && *AccountId == Run->GetRunIdentity().HostAccountId;
 }
 
 bool AGameplayGameModeBase::ApplyCombatParticipantBindings(UCombatActionAuthority* Authority)
@@ -317,15 +373,7 @@ bool AGameplayGameModeBase::ApplyCombatParticipantBindings(UCombatActionAuthorit
     }
     for (const FRunParticipantData& Participant : Identity.OriginalParticipants)
     {
-        APartyPlayerController* Match = nullptr;
-        for (const TPair<TWeakObjectPtr<APartyPlayerController>, FRunAccountId>& Entry : RunParticipants)
-        {
-            if (Entry.Key.IsValid() && Entry.Value == Participant.AccountId)
-            {
-                Match = Entry.Key.Get();
-                break;
-            }
-        }
+        APartyPlayerController* Match = FindParticipantController(Participant.AccountId);
         if (!Match || !Authority->BindParticipant(Match, Participant.AccountId))
         {
             return false;
@@ -338,7 +386,12 @@ bool AGameplayGameModeBase::ValidateManagedRunConnections(FText& OutError) const
 {
     const URunStateSubsystem* Run = GetGameInstance() ? GetGameInstance()->GetSubsystem<URunStateSubsystem>() : nullptr;
     OutError = NSLOCTEXT("GameplayGameModeBaseText", "M_7BC4E208", "관리 Run을 실행할 현재 Host의 유효한 로컬 권한이 필요합니다.");
-    if (!HasAuthority() || !Run || !Run->IsManagedRun() || !Run->HasManagedLease() || Run->GetRunIdentity().Origin != ERunIdentityOrigin::LocalDevelopment || Run->GetLocalCaller() != Run->GetRunIdentity().HostAccountId || (GetNetMode() != NM_Standalone && GetNetMode() != NM_ListenServer))
+    if (!HasAuthority()
+        || !Run
+        || !Run->IsManagedRun()
+        || !HasHostManagedLease(*Run)
+        || Run->GetRunIdentity().Origin != ERunIdentityOrigin::LocalDevelopment
+        || (GetNetMode() != NM_Standalone && GetNetMode() != NM_ListenServer))
     {
         return false;
     }
@@ -353,15 +406,7 @@ bool AGameplayGameModeBase::ValidateManagedRunConnections(FText& OutError) const
     }
     for (const FRunAccountId& Human : Run->GetParticipation().HumanParticipants)
     {
-        APartyPlayerController* Match = nullptr;
-        for (const TPair<TWeakObjectPtr<APartyPlayerController>, FRunAccountId>& Entry : RunParticipants)
-        {
-            if (Entry.Key.IsValid() && Entry.Value == Human)
-            {
-                Match = Entry.Key.Get();
-                break;
-            }
-        }
+        APartyPlayerController* Match = FindParticipantController(Human);
         if (!Match || Match->GetWorld() != GetWorld() || Match->IsLocalController() != (Human == Run->GetRunIdentity().HostAccountId))
         {
             OutError = NSLOCTEXT("GameplayGameModeBaseText", "M_90647623", "현재 인간 참가자 모두의 서버 연결 배정이 필요합니다. 불참자는 자동으로 AI 전환되지 않습니다.");
@@ -370,22 +415,6 @@ bool AGameplayGameModeBase::ValidateManagedRunConnections(FText& OutError) const
     }
     OutError = FText::GetEmpty();
     return true;
-}
-
-bool AGameplayGameModeBase::HasOriginalHostConnection(const FRunAccountId& HostAccount) const
-{
-    if (!HasAuthority() || GetNetMode() != NM_ListenServer)
-    {
-        return false;
-    }
-    for (const TPair<TWeakObjectPtr<APartyPlayerController>, FRunAccountId>& Entry : RunParticipants)
-    {
-        if (Entry.Key.IsValid() && Entry.Key->IsLocalController() && Entry.Value == HostAccount)
-        {
-            return true;
-        }
-    }
-    return false;
 }
 
 void AGameplayGameModeBase::Logout(AController* Exiting)

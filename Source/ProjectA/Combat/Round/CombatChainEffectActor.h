@@ -161,12 +161,6 @@ private:
     UFUNCTION()
     void OnRep_ChainPresentation();
 
-    UFUNCTION()
-    void HandleChainOwnerDestroyed(AActor* DestroyedActor);
-
-    UFUNCTION(NetMulticast, Unreliable)
-    void MulticastChainImpact(const FCombatSkillVfx& ImpactVisual, const FTransform& Transform);
-
     UPROPERTY(ReplicatedUsing = OnRep_ChainPresentation)
     FCombatChainPresentation ChainPresentation;
 

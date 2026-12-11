@@ -81,6 +81,11 @@ bool ADevelopmentCoopLobby::CanStart() const
     return !bStarted && !bClosed && Members.Num() >= 2 && Members.Num() <= 4 && !Members.ContainsByPredicate([](const FDevelopmentCoopMember& Member) { return !Member.bConnected || !Member.bReady; });
 }
 
+bool ADevelopmentCoopLobby::IsRunPlayable() const
+{
+    return bStarted && !Members.ContainsByPredicate([](const FDevelopmentCoopMember& Member) { return !Member.bConnected; });
+}
+
 void ADevelopmentCoopLobby::SetReady(AGameplayPlayerController* Controller, bool bReady)
 {
     if (!HasAuthority() || !UDevelopmentCoopSubsystem::IsAvailable() || bStarted || bClosed) return;
@@ -96,7 +101,10 @@ bool ADevelopmentCoopLobby::Start(AGameplayPlayerController* Controller)
     AGameplayGameModeBase* Mode = GetWorld()->GetAuthGameMode<AGameplayGameModeBase>();
     URunStateSubsystem* Run = GetGameInstance()->GetSubsystem<URunStateSubsystem>();
     FProfessionDefinition Profession;
-    if (!Mode || !Mode->GetEncounterManager() || !Mode->PartyDefinition || !Mode->PartyDefinition->ResolveProfession(TEXT("Archer"), Profession) || !Run || Run->IsManagedRun())
+    // Development co-op gives every participant this one class; the validation and the party share it.
+    // 개발용 협동은 모든 참가자에게 이 직업 하나를 주며 검증과 파티 구성이 같은 값을 씁니다.
+    const FName DevelopmentCoopClassId(TEXT("Archer"));
+    if (!Mode || !Mode->GetEncounterManager() || !Mode->PartyDefinition || !Mode->PartyDefinition->ResolveProfession(DevelopmentCoopClassId, Profession) || !Run || Run->IsManagedRun())
     {
         Message = NSLOCTEXT("DevelopmentCoopLobbyText", "M_6B8877D5", "Gameplay와 궁수 파티 설정을 확인해 주세요.");
         Publish();
@@ -120,7 +128,7 @@ bool ADevelopmentCoopLobby::Start(AGameplayPlayerController* Controller)
         Member.bCreated = true;
         Member.CharacterId = FGuid::NewGuid();
         Member.OwnerAccountId = Participant.AccountId;
-        Member.ClassId = TEXT("Archer");
+        Member.ClassId = DevelopmentCoopClassId;
         Member.CharacterName = FText::FromString(FString::Printf(TEXT("Player %d"), Index + 1));
     }
     Identity.HostAccountId = Identity.OriginalParticipants[0].AccountId;

@@ -13,6 +13,10 @@
 #include "Windows/WindowsHWrapper.h"
 #endif
 
+// Diagnostics for checkpoint IO failures; user-facing text stays generic.
+// 체크포인트 IO 실패 진단용이며 사용자 표시 문구는 일반 문구를 유지합니다.
+DEFINE_LOG_CATEGORY_STATIC(LogRunCheckpoint, Log, All);
+
 namespace
 {
     constexpr int64 MaximumSaveBytes = 4 * 1024 * 1024;
@@ -22,34 +26,32 @@ namespace
     bool bFailNextDelete = false;
 #endif
 
-    FString GetSlotPath(const FString& Slot)
-    {
-        return FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("SaveGames") / (Slot + TEXT(".sav")));
-    }
-
     FString MakeConfirmationToken(const FString& Slot, const TArray<uint8>& Bytes)
     {
         return Slot + TEXT(":") + FSHA1::HashBuffer(Bytes.GetData(), Bytes.Num()).ToString();
     }
+}
+
+FString FRunCheckpointStorage::GetSlotPath(const FString& Slot)
+{
+    return FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("SaveGames") / (Slot + TEXT(".sav")));
+}
 
 #if PLATFORM_WINDOWS
-    // Match Unreal's Windows platform-file normalization before bypassing it for atomic Win32 operations.
-    // 원자적 Win32 호출에서 플랫폼 파일 계층을 우회하기 전에 Unreal의 Windows 경로 정규화를 적용합니다.
-    FString GetWindowsApiPath(const FString& Path)
+FString FRunCheckpointStorage::ToWindowsApiPath(const FString& Path)
+{
+    FString Normalized = FPaths::ConvertRelativePathToFull(Path);
+    const bool bUNC = Normalized.StartsWith(TEXT("//"));
+    FPaths::RemoveDuplicateSlashes(Normalized);
+    if (bUNC) Normalized.InsertAt(0, TEXT('/'));
+    Normalized.ReplaceInline(TEXT("/"), TEXT("\\"));
+    if (Normalized.Len() >= MAX_PATH)
     {
-        FString Normalized = FPaths::ConvertRelativePathToFull(Path);
-        const bool bUNC = Normalized.StartsWith(TEXT("//"));
-        FPaths::RemoveDuplicateSlashes(Normalized);
-        if (bUNC) Normalized.InsertAt(0, TEXT('/'));
-        Normalized.ReplaceInline(TEXT("/"), TEXT("\\"));
-        if (Normalized.Len() >= MAX_PATH)
-        {
-            Normalized = bUNC ? TEXT("\\\\?\\UNC\\") + Normalized.Mid(2) : TEXT("\\\\?\\") + Normalized;
-        }
-        return Normalized;
+        Normalized = bUNC ? TEXT("\\\\?\\UNC\\") + Normalized.Mid(2) : TEXT("\\\\?\\") + Normalized;
     }
-#endif
+    return Normalized;
 }
+#endif
 
 bool FRunCheckpointStorage::IsSafeSlotName(const FString& Slot)
 {
@@ -82,21 +84,25 @@ bool FRunCheckpointStorage::Save(USaveGame* SaveGame, const FString& Slot, FText
     OutError = NSLOCTEXT("RunCheckpoint", "Write", "진행을 저장하지 못했습니다. 이전 확정 저장을 유지합니다.");
     if (!IsSafeSlotName(Slot) || !IsValid(SaveGame))
     {
+        UE_LOG(LogRunCheckpoint, Warning, TEXT("Checkpoint save rejected: unsafe slot or invalid save object (slot '%s')."), *Slot);
         return false;
     }
 #if !PLATFORM_WINDOWS
     OutError = NSLOCTEXT("RunCheckpoint", "Platform", "현재 체크포인트 파일 교체는 Win64에서만 지원합니다.");
+    UE_LOG(LogRunCheckpoint, Warning, TEXT("Checkpoint save unsupported on this platform (slot '%s')."), *Slot);
     return false;
 #else
     TArray<uint8> Bytes;
     if (!UGameplayStatics::SaveGameToMemory(SaveGame, Bytes) || Bytes.IsEmpty() || Bytes.Num() > MaximumSaveBytes)
     {
+        UE_LOG(LogRunCheckpoint, Warning, TEXT("Checkpoint save failed to serialize slot '%s' (%d bytes, limit %lld)."), *Slot, Bytes.Num(), MaximumSaveBytes);
         return false;
     }
     IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
     const FString Destination = GetSlotPath(Slot);
     if (!PlatformFile.CreateDirectoryTree(*FPaths::GetPath(Destination)))
     {
+        UE_LOG(LogRunCheckpoint, Warning, TEXT("Checkpoint save failed to create directory '%s'."), *FPaths::GetPath(Destination));
         return false;
     }
     const FString Temporary = Destination + TEXT(".") + FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT(".tmp");
@@ -108,6 +114,7 @@ bool FRunCheckpointStorage::Save(USaveGame* SaveGame, const FString& Slot, FText
     TArray<uint8> ReadBack;
     if (!bWritten || !FFileHelper::LoadFileToArray(ReadBack, *Temporary) || ReadBack != Bytes)
     {
+        UE_LOG(LogRunCheckpoint, Warning, TEXT("Checkpoint save failed to write or verify temporary file '%s' (written=%d)."), *Temporary, bWritten ? 1 : 0);
         PlatformFile.DeleteFile(*Temporary);
         return false;
     }
@@ -115,15 +122,18 @@ bool FRunCheckpointStorage::Save(USaveGame* SaveGame, const FString& Slot, FText
     if (bFailNextWrite)
     {
         bFailNextWrite = false;
+        UE_LOG(LogRunCheckpoint, Warning, TEXT("Checkpoint save failed by test injection (slot '%s')."), *Slot);
         PlatformFile.DeleteFile(*Temporary);
         return false;
     }
 #endif
     // Both paths share a directory; never delete the destination before replacement.
     // 두 경로는 같은 디렉터리이며 교체 전에 목적지 파일을 삭제하지 않습니다.
-    const bool bReplaced = ::MoveFileExW(*GetWindowsApiPath(Temporary), *GetWindowsApiPath(Destination), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+    const bool bReplaced = ::MoveFileExW(*ToWindowsApiPath(Temporary), *ToWindowsApiPath(Destination), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
     if (!bReplaced)
     {
+        const uint32 MoveError = ::GetLastError();
+        UE_LOG(LogRunCheckpoint, Warning, TEXT("Checkpoint save failed to replace '%s' (Win32 error %u)."), *Destination, MoveError);
         PlatformFile.DeleteFile(*Temporary);
         return false;
     }
@@ -177,7 +187,7 @@ bool FRunCheckpointStorage::DeleteIfUnchanged(const FString& Slot, const FString
     const FString Path = GetSlotPath(Slot);
     // Use exclusive access so closing this handle completes deletion before the next save.
     // 이 핸들을 닫으면 다음 저장 전에 삭제가 완료되도록 독점 접근을 사용합니다.
-    HANDLE Handle = ::CreateFileW(*GetWindowsApiPath(Path), GENERIC_READ | DELETE, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    HANDLE Handle = ::CreateFileW(*ToWindowsApiPath(Path), GENERIC_READ | DELETE, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (Handle == INVALID_HANDLE_VALUE) return false;
     bool bDeleted = false;
     LARGE_INTEGER Size;

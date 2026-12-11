@@ -131,13 +131,12 @@ bool UTargetRunDefinitionDataAsset::Validate(const FRunTargetState& State, const
         return !bTargetRoute && FRunTargetState::StaticStruct()->CompareScriptStruct(&State, &Empty, 0);
     }
     if (State.SchemaVersion != 1 || !bTargetRoute || State.Groups.Num() != 10 || State.EncounterPool.Num() < 3 || State.EncounterPool.Num() > 32 || Encounter.SchemaVersion != (State.IsTownRun() ? FRunEncounterProgress::TownSchemaVersion : 2) || State.CompletedEncounterChoices.Num() > 60) return false;
-    if (!RunTownLayout::Validate(State, OutError)) return false;
-    if (!RunLevelDesign::Validate(State, OutError)) return false;
-    if (!RunPveDifficulty::Validate(State, Progress, OutError)) return false;
-    FText PoolError;
-    if (!RunEncounterPool::Validate(State, PoolError))
+    // Nested validators clear their output on success, so only copy it on failure to keep the target Run message for later checks.
+    // 하위 검증은 성공 시 출력을 비우므로 실패할 때만 복사해 이후 검사에서 목표 Run 오류 문구를 유지합니다.
+    FText NestedError;
+    if (!RunTownLayout::Validate(State, NestedError) || !RunLevelDesign::Validate(State, NestedError) || !RunPveDifficulty::Validate(State, Progress, NestedError) || !RunEncounterPool::Validate(State, NestedError))
     {
-        OutError = PoolError;
+        OutError = NestedError;
         return false;
     }
     UOpponentSnapshotCatalogDataAsset* Catalog = Cast<UOpponentSnapshotCatalogDataAsset>(State.OpponentCatalog.TryLoad());
@@ -154,12 +153,16 @@ bool UTargetRunDefinitionDataAsset::Validate(const FRunTargetState& State, const
         for (const FSoftClassPath& Path : Group.EnemyClasses)
         {
             UClass* Class = Path.TryLoadClass<AEnemyUnit>();
-            if (!Class || Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists)) return false;
+            if (!UnitDataRules::IsUsableClass(Class)) return false;
         }
         for (const FRunMonsterDefinition& Monster : Group.EnemyRoster)
         {
             const TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills = {Cast<USkillDefinitionDataAsset>(Monster.Skill.TryLoad())};
-            if (!UnitDataRules::ValidateSkills(Skills, true, OutError)) return false;
+            if (!UnitDataRules::ValidateSkills(Skills, true, NestedError))
+            {
+                OutError = NestedError;
+                return false;
+            }
         }
         FText CatalogError;
         if (!Catalog->ValidateForEncounter(Group.Opponent, 4, CatalogError))

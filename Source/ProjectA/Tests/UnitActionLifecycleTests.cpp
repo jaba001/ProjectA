@@ -6,14 +6,12 @@
 #include "Animation/AnimMontage.h"
 #include "Animation/Skeleton.h"
 #include "Animation/Notify/AN_SkillRelease.h"
-#include "Combat/SkillActor/AttackSkillActorBase.h"
 #include "Combat/Library/CombatWeaponTraceLibrary.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DataAsset/CharacterAppearanceCatalog.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
-#include "DataAsset/SkillPoolDataAsset.h"
 #include "Engine/World.h"
 #include "GAS/Ability/GA_DefaultAttack.h"
 #include "GAS/Ability/GA_AreaAttack.h"
@@ -98,24 +96,9 @@ bool FUnitRetiredActionTest::RunTest(const FString& Parameters)
     AUnitBase* Target = Scope.SpawnUnit<AUnitBase>(FVector(500.0f, 0.0f, 100.0f));
     Target->SetTeam(ETeam::Enemy);
     Scope.SpawnTile(Unit);
-    ACombatGridTile* TargetTile = Scope.SpawnTile(Target);
-    USkillDefinitionDataAsset* Skill = MakeSkill(Unit, UGA_DefaultAttack::StaticClass());
-    const FVector Location = Unit->GetActorLocation();
+    Scope.SpawnTile(Target);
     const int32 MP = Unit->GetCurrentMP();
     const int32 SubAP = Unit->GetCurrentSubActionPoint();
-    const int32 Stock = Unit->HealingItemCount;
-    Unit->StartSkill(Skill, TargetTile);
-    Unit->StartMoveAction(TargetTile);
-    Unit->StartItemAction(Unit);
-    Unit->OnTurnStart();
-    TestFalse(TEXT("Retired turn callback cannot activate sequential actions"), Unit->IsActiveTurn());
-    TestFalse(TEXT("Retired actions cannot leave a busy lifecycle"), Unit->IsBusy());
-    TestFalse(TEXT("Immediate healing entry is unavailable"), Unit->CanUseHealingItem(Unit));
-    TestEqual(TEXT("Retired attack does not apply tile damage"), Target->GetAttributeSet()->GetHP(), 100.0f);
-    TestEqual(TEXT("Retired entries preserve MP"), Unit->GetCurrentMP(), MP);
-    TestEqual(TEXT("Retired entries preserve sub MP"), Unit->GetCurrentSubActionPoint(), SubAP);
-    TestEqual(TEXT("Retired entries preserve item stock"), Unit->HealingItemCount, Stock);
-    TestEqual(TEXT("Retired movement cannot relocate actors"), Unit->GetActorLocation(), Location);
     TestFalse(TEXT("Default legacy ability rejects activation"), GetDefault<UGA_DefaultAttack>()->CanActivateAbility(FGameplayAbilitySpecHandle(), nullptr));
     TestFalse(TEXT("Area legacy ability rejects activation"), GetDefault<UGA_AreaAttack>()->CanActivateAbility(FGameplayAbilitySpecHandle(), nullptr));
 
@@ -140,59 +123,6 @@ bool FUnitRetiredActionTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Legacy montage notifies preserve MP"), Unit->GetCurrentMP(), MP);
     TestEqual(TEXT("Legacy montage notifies preserve sub MP"), Unit->GetCurrentSubActionPoint(), SubAP);
     AbilitySystem->GenericGameplayEventCallbacks.FindChecked(ReleaseTag).Remove(ReleaseHandle);
-
-    AAttackSkillActorBase* LegacyActor = Scope.World->SpawnActor<AAttackSkillActorBase>();
-    int32 Resolutions = 0;
-    bool bSucceeded = true;
-    LegacyActor->OnSkillActorResolved.AddLambda([&](ASkillActorBase*, bool bSuccess)
-    {
-        ++Resolutions;
-        bSucceeded = bSuccess;
-    });
-    FSkillActorInitData Context;
-    Context.SourceUnit = Unit;
-    Context.SkillData = Skill;
-    Context.TargetTile = TargetTile;
-    LegacyActor->InitializeAttackSkillActor(Context, UGE_Damage::StaticClass(), 90.0f);
-    LegacyActor->RequestImpact();
-    LegacyActor->RequestFinish();
-    TestEqual(TEXT("Legacy spawned attack resolves exactly once"), Resolutions, 1);
-    TestFalse(TEXT("Legacy spawned attack reports rejection"), bSucceeded);
-    TestEqual(TEXT("Legacy impact callback cannot apply damage"), Target->GetAttributeSet()->GetHP(), 100.0f);
-    LegacyActor->OnSkillActorResolved.Clear();
-    return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatSkillAcquisitionTest, "ProjectA.Combat.Content.SkillAcquisitionRetainsRoundData", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FCombatSkillAcquisitionTest::RunTest(const FString& Parameters)
-{
-    using namespace UnitActionLifecycleTests;
-    FScopedWorld Scope;
-    AUnitBase* Unit = Scope.SpawnUnit<AUnitBase>(FVector::ZeroVector);
-    USkillPoolDataAsset* Pool = NewObject<USkillPoolDataAsset>(Unit);
-    USkillDefinitionDataAsset* Skill = MakeSkill(Unit, UGA_AreaAttack::StaticClass());
-    FSkillPoolEntry Entry;
-    Entry.Skill = Skill;
-    Entry.Weight = 1;
-    Pool->Entries.Add(Entry);
-    TestEqual(TEXT("Pool reward equips the authored definition"), Unit->AcquireSkillFromPool(Pool), Skill);
-    TestEqual(TEXT("Equipped lookup matches acquired data"), Unit->FindSkillDataByAbilityClass(Skill->AbilityClass), Skill);
-    TestTrue(TEXT("Acquired data is available to round planning"), Unit->GetEquippedSkillDataAssets().Contains(Skill));
-    TestNull(TEXT("Owned skill is excluded from pool"), Unit->AcquireSkillFromPool(Pool));
-    TestFalse(TEXT("Duplicate direct acquisition is rejected"), Unit->AcquireAndEquipSkill(Skill));
-    TestNull(TEXT("Data acquisition does not grant a retired executable ability"), Unit->GetAbilitySystemComponent()->FindAbilitySpecFromClass(Skill->AbilityClass));
-    const int32 OriginalCount = Unit->GetEquippedSkillDataAssets().Num();
-    for (int32 Index = 0; Index < 6; ++Index)
-    {
-        USkillDefinitionDataAsset* Additional = MakeSkill(Unit, UGA_AreaAttack::StaticClass());
-        if (!TestTrue(TEXT("Each additional unique skill is acquired beyond the former five-skill cap"), Unit->AcquireAndEquipSkill(Additional))) return false;
-        TestEqual(TEXT("Acquisition preserves the ordered definition at its new index"), Unit->GetEquippedSkillDataAssets()[OriginalCount + Index].Get(), Additional);
-    }
-    TestEqual(TEXT("Every acquired skill is retained"), Unit->GetEquippedSkillDataAssets().Num(), OriginalCount + 6);
-    TestFalse(TEXT("Duplicate rejection continues after acquiring more than five skills"), Unit->AcquireAndEquipSkill(Skill));
-    TestFalse(TEXT("Missing skill acquisition is still rejected"), Unit->AcquireAndEquipSkill(nullptr));
-    TestEqual(TEXT("Rejected acquisitions preserve the expanded loadout"), Unit->GetEquippedSkillDataAssets().Num(), OriginalCount + 6);
     return true;
 }
 

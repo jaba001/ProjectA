@@ -121,4 +121,17 @@ public:
 
     const FCharacterAppearanceItem* FindItem(FName ItemId) const;
     const FCharacterAppearanceBodyVariant* FindBodyVariant(FName BodyId) const;
+
+private:
+    // Catalog and selection size limits shared by FindItem, FindBodyVariant and ValidateSelection.
+    // FindItem, FindBodyVariant, ValidateSelection이 함께 쓰는 카탈로그·선택 크기 제한입니다.
+    static constexpr int32 MaxBodyVariants = 64;
+    static constexpr int32 MaxSlots = 16;
+    static constexpr int32 MaxItems = 512;
+    static constexpr int32 MaxBodyParts = 32;
+    static constexpr int32 MaxSelectedItems = 16;
+    static constexpr int32 MaxMaterialOverrides = 16;
+    static constexpr int32 MaxMeshesPerItem = 8;
+    static constexpr int32 MaxHiddenBodyParts = 32;
+    static constexpr int32 MaxTotalMeshes = 64;
 };

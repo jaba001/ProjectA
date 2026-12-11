@@ -15,6 +15,14 @@ public:
     // Delete only the exact file shown for confirmation while denying concurrent replacement or writes.
     // 동시 교체 및 쓰기를 차단한 상태에서 확인 대상으로 표시한 동일 파일만 삭제합니다.
     static bool DeleteIfUnchanged(const FString& Slot, const FString& ExpectedToken, FText& OutError);
+    // Absolute .sav path of a slot under Saved/SaveGames.
+    // Saved/SaveGames 아래 슬롯 .sav 파일의 절대 경로입니다.
+    static FString GetSlotPath(const FString& Slot);
+#if PLATFORM_WINDOWS
+    // Match Unreal's Windows platform-file normalization before bypassing it for raw Win32 calls.
+    // Win32 직접 호출로 플랫폼 파일 계층을 우회하기 전에 Unreal의 Windows 경로 정규화를 적용합니다.
+    static FString ToWindowsApiPath(const FString& Path);
+#endif
 
 #if WITH_DEV_AUTOMATION_TESTS
     static void FailNextWriteForTesting();

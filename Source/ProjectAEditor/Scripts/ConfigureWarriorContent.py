@@ -219,7 +219,6 @@ def configure():
     profile.set_editor_property("weapon_trace_duration", SWORD_TRACE_SECONDS)
     profile.set_editor_property("weapon_trace_radius", SWORD_TRACE_RADIUS)
     profile.set_editor_property("power", unreal.get_default_object(basic.get_editor_property("ability_class")).get_editor_property("damage_amount"))
-    profile.set_editor_property("action_point_cost", basic.get_editor_property("action_point_cost"))
     sword.set_editor_property("round_definition", profile)
     sword.set_editor_property("use_round_definition", True)
     sword.set_editor_property("move_to_target", True)

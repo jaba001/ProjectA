@@ -7,6 +7,8 @@
 #include "Misc/Paths.h"
 #include "Serialization/Csv/CsvParser.h"
 #include "Types/GameplayTagCandidateSelection.h"
+#include "Types/ProjectACsv.h"
+#include "Types/ProjectATextValidation.h"
 
 namespace
 {
@@ -52,14 +54,6 @@ namespace
         return true;
     }
 
-    bool IsValidNote(const TCHAR* Text)
-    {
-        const FString Note(Text);
-        if (Note.Len() > 256 || Note.TrimStartAndEnd().IsEmpty()) return false;
-        for (const TCHAR Character : Note) if (Character < TEXT(' ') || Character == 0x7f) return false;
-        return true;
-    }
-
     // Share eligibility between selection, specialized stock size and frozen-stock validation.
     // 추첨·전문 상점 상품 수·저장된 진열 검증에서 같은 적격 조건을 사용합니다.
     bool BuildSelectionData(const TArray<FRunItemDefinition>& Catalog, const FRunItemRarityProbabilityState& State, const FGameplayTagQuery& Query, TArray<FGameplayTagWeightedCandidate>& OutCandidates, TArray<int32>& OutEligibleIndices, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules, bool bRequireEquipment)
@@ -91,7 +85,7 @@ namespace
 bool RunItemRarityProbabilities::Load(FRunItemRarityProbabilityState& OutState, FText& OutError)
 {
     FString CsvText;
-    if (!FFileHelper::LoadFileToString(CsvText, *FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/ITEM_RARITY_PROBABILITIES.csv"))))
+    if (!ProjectACsv::LoadDataCatalog(TEXT("ITEM_RARITY_PROBABILITIES.csv"), CsvText))
     {
         OutError = NSLOCTEXT("ItemRarityProbabilities", "MissingCsv", "아이템 등급 확률 CSV를 읽을 수 없습니다.");
         return false;
@@ -104,9 +98,8 @@ bool RunItemRarityProbabilities::LoadFromString(FString CsvText, FRunItemRarityP
     OutError = NSLOCTEXT("ItemRarityProbabilities", "InvalidCsv", "아이템 등급 확률 CSV의 열·5개 등급·태그·적용 범위·비고 또는 확률이 올바르지 않습니다.");
     const FCsvParser Parser(MoveTemp(CsvText));
     const FCsvParser::FRows& Rows = Parser.GetRows();
-    if (Rows.Num() != SupportedRarityCount + 1 || Rows[0].Num() != 5) return false;
     const TCHAR* Headers[] = {TEXT("등급"), TEXT("등급 태그"), TEXT("확률(%)"), TEXT("적용 범위"), TEXT("비고")};
-    for (int32 Index = 0; Index < UE_ARRAY_COUNT(Headers); ++Index) if (FCString::Strcmp(Rows[0][Index], Headers[Index]) != 0) return false;
+    if (Rows.Num() != SupportedRarityCount + 1 || !ProjectACsv::HasExactHeader(Rows, Headers)) return false;
 
     FRunItemRarityProbabilityState State;
     State.SchemaVersion = 1;
@@ -116,7 +109,7 @@ bool RunItemRarityProbabilities::LoadFromString(FString CsvText, FRunItemRarityP
         if (Row.Num() != UE_ARRAY_COUNT(Headers)) return false;
         const FGameplayTag Tag = RunItemShopCatalog::ResolveRarityTag(Row[0]);
         const FString Scope(Row[3]);
-        if (!Tag.IsValid() || Tag.ToString() != Row[1] || (Scope != TEXT("아이템상점") && Scope != TEXT("아이템상점·전투보상")) || !IsValidNote(Row[4])) return false;
+        if (!Tag.IsValid() || Tag.ToString() != Row[1] || (Scope != TEXT("아이템상점") && Scope != TEXT("아이템상점·전투보상")) || !ProjectATextValidation::IsPrintableText(Row[4], 256)) return false;
         FRunItemRarityProbability Entry;
         Entry.RarityTag = Tag;
         if (!ParseProbability(Row[2], Entry.ProbabilityBasisPoints)) return false;

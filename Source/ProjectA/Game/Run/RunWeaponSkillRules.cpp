@@ -2,14 +2,21 @@
 
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Game/Run/RunContentMigration.h"
+#include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunItemShopTypes.h"
 #include "Game/Run/RunRecoveryTypes.h"
 #include "Game/Run/RunSkillBalance.h"
-#include "Misc/PackageName.h"
 #include "Types/GameplayTagCandidateSelection.h"
 
 namespace
 {
+    // True when the frozen rules describe schema-1 weapon skill generation.
+    // 저장된 규칙이 스키마 1 무기 스킬 생성 규칙인지 확인합니다.
+    bool HasGenerationHeader(const FRunWeaponSkillRulesState& State)
+    {
+        return State.SchemaVersion == 1 && State.SkillCount > 0 && !State.WeaponQuery.IsEmpty();
+    }
+
     bool IsValidBaseItem(const FRunItemDefinition& Item)
     {
         if (!FMath::IsFinite(Item.WeaponDamage)
@@ -18,12 +25,12 @@ namespace
         {
             return false;
         }
-        return Item.Asset.IsValid() && Item.Asset.GetSubPathUtf8String().IsEmpty() && Item.Asset.ToString().StartsWith(TEXT("/Game/")) && FPackageName::IsValidObjectPath(Item.Asset.ToString()) && !Item.DisplayName.ToString().TrimStartAndEnd().IsEmpty() && !Item.Tags.IsEmpty() && Item.Price > 0;
+        return RunItemShopCatalog::IsTopLevelGameObjectPath(Item.Asset) && !Item.DisplayName.ToString().TrimStartAndEnd().IsEmpty() && !Item.Tags.IsEmpty() && Item.Price > 0;
     }
 
     bool ResolveCandidate(const FRunWeaponSkillCandidate& Candidate, FCombatRoundSkill& OutSkill, FText& OutError)
     {
-        if (!Candidate.Skill.IsValid() || !Candidate.Skill.GetSubPathUtf8String().IsEmpty() || !Candidate.Skill.ToString().StartsWith(TEXT("/Game/")) || !FPackageName::IsValidObjectPath(Candidate.Skill.ToString()) || RunContentMigration::IsRemovedSkill(Candidate.Skill) || Candidate.AllowedItemQuery.IsEmpty() || !FMath::IsFinite(Candidate.BaseWeight) || Candidate.BaseWeight < 0.0f) return false;
+        if (!RunItemShopCatalog::IsTopLevelGameObjectPath(Candidate.Skill) || RunContentMigration::IsRemovedSkill(Candidate.Skill) || Candidate.AllowedItemQuery.IsEmpty() || !FMath::IsFinite(Candidate.BaseWeight) || Candidate.BaseWeight < 0.0f) return false;
         const USkillDefinitionDataAsset* Skill = Cast<USkillDefinitionDataAsset>(Candidate.Skill.TryLoad());
         return Skill && Skill->ResolveRoundSkill(OutSkill, OutError) && !RunRecoveryRules::IsConsumable(OutSkill) && !RunContentMigration::IsRemovedSkillId(OutSkill.SkillId) && Candidate.Tags == OutSkill.EffectTags;
     }
@@ -127,7 +134,7 @@ bool RunWeaponSkillRules::Validate(const FRunWeaponSkillRulesState& State, FText
 
 bool RunWeaponSkillRules::CanGenerate(const FRunItemDefinition& BaseItem, const FRunWeaponSkillRulesState& State)
 {
-    if (State.SchemaVersion != 1 || State.SkillCount <= 0 || State.WeaponQuery.IsEmpty() || !IsValidBaseItem(BaseItem) || BaseItem.GenerationVersion != 0 || BaseItem.ItemInstanceId.IsValid() || BaseItem.RarityTag.IsValid() || !BaseItem.GrantedSkills.IsEmpty() || BaseItem.SkillBalanceVersion != 0 || !BaseItem.GrantedSkillBalances.IsEmpty()) return false;
+    if (!HasGenerationHeader(State) || !IsValidBaseItem(BaseItem) || !RunItemShopCatalog::IsUngeneratedBase(BaseItem)) return false;
     const bool bWeapon = State.WeaponQuery.Matches(BaseItem.Tags);
     for (const FRunWeaponRarityRule& Rarity : State.Rarities)
     {
@@ -139,7 +146,7 @@ bool RunWeaponSkillRules::CanGenerate(const FRunItemDefinition& BaseItem, const 
 bool RunWeaponSkillRules::ValidateGeneratedCopy(const FRunItemDefinition& Item, const FRunWeaponSkillRulesState& State, FText& OutError)
 {
     OutError = NSLOCTEXT("RunWeaponSkills", "InvalidGeneratedCopy", "아이템 사본의 생성 버전·식별자·등급·부여 스킬이 저장된 규칙과 일치하지 않습니다.");
-    if (State.SchemaVersion != 1 || State.SkillCount <= 0 || State.WeaponQuery.IsEmpty() || !IsValidBaseItem(Item) || Item.GenerationVersion != State.SchemaVersion || !Item.ItemInstanceId.IsValid()) return false;
+    if (!HasGenerationHeader(State) || !IsValidBaseItem(Item) || Item.GenerationVersion != State.SchemaVersion || !Item.ItemInstanceId.IsValid()) return false;
     if (Item.CatalogRarityTag.IsValid() && Item.CatalogRarityTag != Item.RarityTag) return false;
     const FRunWeaponRarityRule* Rarity = State.Rarities.FindByPredicate([&Item](const FRunWeaponRarityRule& Rule) { return Rule.RarityTag == Item.RarityTag; });
     if (!Rarity || !Rarity->RarityTag.IsValid() || !FMath::IsFinite(Rarity->BaseWeight) || Rarity->BaseWeight <= 0.0f) return false;
@@ -174,7 +181,7 @@ bool RunWeaponSkillRules::Generate(const FRunItemDefinition& BaseItem, const FRu
 {
     if (!Validate(State, OutError)) return false;
     OutError = NSLOCTEXT("RunWeaponSkills", "InvalidBaseItem", "새 사본 생성에는 기존 생성 결과가 없는 유효한 아이템 정의가 필요합니다.");
-    if (State.SchemaVersion != 1 || !IsValidBaseItem(BaseItem) || BaseItem.GenerationVersion != 0 || BaseItem.ItemInstanceId.IsValid() || BaseItem.RarityTag.IsValid() || !BaseItem.GrantedSkills.IsEmpty() || BaseItem.SkillBalanceVersion != 0 || !BaseItem.GrantedSkillBalances.IsEmpty()) return false;
+    if (State.SchemaVersion != 1 || !IsValidBaseItem(BaseItem) || !RunItemShopCatalog::IsUngeneratedBase(BaseItem)) return false;
     FRandomStream GeneratedRandom = Random;
     const bool bWeapon = State.WeaponQuery.Matches(BaseItem.Tags);
     const FRunWeaponRarityRule* SelectedRarity = nullptr;

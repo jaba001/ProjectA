@@ -68,7 +68,14 @@ namespace
                 OutError = NSLOCTEXT("RunIdentity", "Participant", "원래 참가자 식별자 또는 AI 동의 기록이 올바르지 않거나 참가자가 중복됩니다.");
                 return false;
             }
-            if (Identity.SchemaVersion == 1 ? Participant.JoinOrdinal != 0 : Participant.JoinOrdinal < 1 || Participant.JoinOrdinal > Identity.OriginalParticipants.Num() || JoinOrdinals.Contains(Participant.JoinOrdinal))
+            // Schema 1 saves have no join ordinal (must be 0); newer schemas need unique ordinals from 1 to the participant count.
+            // 스키마 1 저장은 참가 번호가 없어 0이어야 하고, 새 스키마는 1부터 참가자 수까지 중복 없는 번호여야 한다.
+            const bool bValidJoinOrdinal = Identity.SchemaVersion == 1
+                ? Participant.JoinOrdinal == 0
+                : (Participant.JoinOrdinal >= 1
+                    && Participant.JoinOrdinal <= Identity.OriginalParticipants.Num()
+                    && !JoinOrdinals.Contains(Participant.JoinOrdinal));
+            if (!bValidJoinOrdinal)
             {
                 OutError = NSLOCTEXT("RunIdentity", "JoinOrdinal", "구버전은 참가 번호를 추정할 수 없으며 새 번호는 1부터 참가자 수까지 중복 없이 연속되어야 합니다.");
                 return false;
