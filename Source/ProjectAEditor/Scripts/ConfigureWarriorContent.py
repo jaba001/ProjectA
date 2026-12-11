@@ -65,7 +65,7 @@ def is_removed_ability(ability):
 def remove_deleted_loadout_skill(party):
     # Filter existing loadouts without replacing other user-authored skills or profession settings.
     # 기존 장착을 필터링하며 다른 사용자 스킬과 직업 설정은 교체하지 않습니다.
-    for name in ["BP_PlayerUnit", "BP_WarriorUnit", "BP_MageUnit", "BP_ArcherUnit", "BP_RogueUnit", "BP_EnemyUnit", "BP_SnapshotOpponent"]:
+    for name in ["BP_PlayerUnit", "BP_WarriorUnit", "BP_MageUnit", "BP_RogueUnit", "BP_EnemyUnit", "BP_SnapshotOpponent"]:
         path = ROOT + "/Blueprint/Unit/" + name
         if not ASSETS.does_asset_exist(path):
             continue
@@ -353,7 +353,7 @@ def verify():
         require(classes[unreal.Name(profession)] == load(ROOT + "/Blueprint/Unit/" + blueprint_name).generated_class(), "Another profession class changed: " + profession)
     shared_skills = list(unreal.get_default_object(player_class).get_editor_property("equipped_skill_data_assets"))
     require(all(skill in shared_skills for skill in expected[:-1]) and not any(is_removed_skill(skill) for skill in shared_skills), "Shared player loadout must retain its other skills without deleted prototype attacks")
-    for name in ["BP_PlayerUnit", "BP_WarriorUnit", "BP_MageUnit", "BP_ArcherUnit", "BP_RogueUnit"]:
+    for name in ["BP_PlayerUnit", "BP_WarriorUnit", "BP_MageUnit", "BP_RogueUnit"]:
         path = ROOT + "/Blueprint/Unit/" + name
         if ASSETS.does_asset_exist(path):
             defaults = unreal.get_default_object(load(path).generated_class())

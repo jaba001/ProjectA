@@ -75,9 +75,7 @@ bool UAssetFolderOrganizationLibrary::FixupFolderRedirectors(const TArray<FName>
         const FString Package = PackageName.ToString();
         FString Folder;
         FString Relative;
-        const TSet<FString> ValidationWidgets = {TEXT("WBP_CharacterCreationWidget"), TEXT("WBP_MainMenuRootWidget"), TEXT("WBP_MainMenuScreenWidget")};
-        const bool bMenuValidation = Package == TEXT("/Game/User_JeHoon/Validation/T12/") + FPackageName::GetShortName(Package) && ValidationWidgets.Contains(FPackageName::GetShortName(Package));
-        if (!Package.StartsWith(TEXT("/Game/User_JeHoon/")) || !Package.Mid(18).Split(TEXT("/"), &Folder, &Relative) || (ProtectedFolders.Contains(Folder) && !bMenuValidation)) return false;
+        if (!Package.StartsWith(TEXT("/Game/User_JeHoon/")) || !Package.Mid(18).Split(TEXT("/"), &Folder, &Relative) || ProtectedFolders.Contains(Folder)) return false;
         if (!FPackageName::DoesPackageExist(Package)) continue;
         TArray<FAssetData> Assets;
         Registry.GetAssetsByPackageName(PackageName, Assets, true);
@@ -105,7 +103,7 @@ bool UAssetFolderOrganizationLibrary::FixupFolderRedirectors(const TArray<FName>
     {
         const FString Package = PackageName.ToString();
         const FString Name = FPackageName::GetShortName(Package);
-        const FString Destination = Package.StartsWith(TEXT("/Game/User_JeHoon/Validation/T12/")) ? TEXT("/Game/User_JeHoon/UI/Validation/T12/") + Name : TEXT("/Game/User_JeHoon/Assets/") + Package.Mid(18);
+        const FString Destination = TEXT("/Game/User_JeHoon/Assets/") + Package.Mid(18);
         PathMap.Add(FSoftObjectPath(Package + TEXT(".") + Name), FSoftObjectPath(Destination + TEXT(".") + Name));
         PathMap.Add(FSoftObjectPath(Package + TEXT(".") + Name + TEXT("_C")), FSoftObjectPath(Destination + TEXT(".") + Name + TEXT("_C")));
         TArray<FName> Referencers;

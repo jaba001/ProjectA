@@ -1,4 +1,4 @@
-import json
+﻿import json
 import os
 import sys
 from pathlib import Path
@@ -53,7 +53,7 @@ for data in registry.get_assets_by_path("/Game/User_JeHoon", recursive=True):
             entry["error"] = str(error)
     report["assets"].append(entry)
 
-map_names = ["MainMenu", "Gameplay", "DebugCombat"]
+map_names = ["MainMenu", "Gameplay"]
 for map_name in map_names:
     world = unreal.EditorLoadingAndSavingUtils.load_map(project_level_path(map_name))
     entry = {"name": map_name, "loaded": bool(world), "actors": []}

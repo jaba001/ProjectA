@@ -11,7 +11,7 @@ import unreal
 
 ROOT = "/Game/User_JeHoon"
 SWORD_MESH = ROOT + "/Assets/Weapon_Pack/Mesh/Weapons/Weapons_Kit/SM_Sword"
-UNITS = ["BP_PlayerUnit", "BP_WarriorUnit", "BP_MageUnit", "BP_ArcherUnit", "BP_RogueUnit", "BP_EnemyUnit", "BP_SnapshotOpponent"]
+UNITS = ["BP_PlayerUnit", "BP_WarriorUnit", "BP_MageUnit", "BP_RogueUnit", "BP_EnemyUnit", "BP_SnapshotOpponent"]
 ASSETS = unreal.EditorAssetLibrary
 REPORT = {"units": []}
 
