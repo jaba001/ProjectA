@@ -8,6 +8,8 @@
 #include "AnimGraphNode_BlendSpacePlayer.h"
 #include "AnimGraphNode_Root.h"
 #include "AnimGraphNode_Slot.h"
+#include "BlendSpaceController.h"
+#include "BlendSpaceScriptingLibrary.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNodeUtils.h"
@@ -18,7 +20,6 @@
 #include "Unit/MonsterAnimInstance.h"
 #include "UObject/MetaData.h"
 #include "UObject/Package.h"
-#include "UObject/UnrealType.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMonsterAssetLibrary, Log, All);
 
@@ -180,30 +181,32 @@ bool UMonsterAssetLibrary::ConfigureMonsterBlendSpace(UBlendSpace1D* BlendSpace,
     if (!ValidBlendSpaceInputs(BlendSpace, Idle, Walk, Run, WalkSpeed, RunSpeed)) return ReportMonsterAssetFailure(TEXT("Monster BlendSpace requires a project destination, matching skeletons, nonadditive sequences and increasing finite speeds / 몬스터 BlendSpace에는 프로젝트 대상과 일치하는 스켈레톤, 일반 시퀀스, 증가하는 유한 속도가 필요합니다"));
     if (HasOwner(BlendSpace, BlendSpaceOwner)) return CheckBlendSpace(BlendSpace, Idle, Walk, Run, WalkSpeed, RunSpeed) || ReportMonsterAssetFailure(TEXT("The saved monster BlendSpace differs; preserve it for explicit repair / 저장된 몬스터 BlendSpace가 달라 명시적 수정을 위해 보존합니다"));
     if (BlendSpace->GetOutermost()->GetMetaData().HasValue(BlendSpace, AuthorKey) || !BlendSpace->GetBlendSamples().IsEmpty()) return ReportMonsterAssetFailure(TEXT("Only a new empty monster BlendSpace may be configured / 새로운 빈 몬스터 BlendSpace만 구성할 수 있습니다"));
-    FStructProperty* ParameterProperty = FindFProperty<FStructProperty>(UBlendSpace::StaticClass(), TEXT("BlendParameters"));
-    if (!ParameterProperty || ParameterProperty->Struct != FBlendParameter::StaticStruct() || ParameterProperty->ArrayDim != 3) return ReportMonsterAssetFailure(TEXT("The engine BlendSpace axis property is unavailable / 엔진 BlendSpace 축 프로퍼티를 확인할 수 없습니다"));
-    FBlendParameter* Axis = ParameterProperty->ContainerPtrToValuePtr<FBlendParameter>(BlendSpace, 0);
-    const FBlendParameter PreviousAxis = *Axis;
+    UBlendSpaceController* Controller = UBlendSpaceScriptingLibrary::GetController(BlendSpace);
+    const FBlendParameter PreviousAxis = BlendSpace->GetBlendParameter(0);
+    if (!Controller || !PreviousAxis.IsValidAxis()) return ReportMonsterAssetFailure(TEXT("The monster BlendSpace requires an editable axis / 몬스터 BlendSpace에 편집 가능한 축이 필요합니다"));
     USkeleton* PreviousSkeleton = BlendSpace->GetSkeleton();
     const auto RestoreEmptyAsset = [&]()
     {
-        while (!BlendSpace->GetBlendSamples().IsEmpty()) BlendSpace->DeleteSample(BlendSpace->GetBlendSamples().Num() - 1);
-        *Axis = PreviousAxis;
+        Controller->ClearSamples(false);
+        Controller->SetAxisParameter(0, PreviousAxis, false);
         BlendSpace->SetSkeleton(PreviousSkeleton);
         BlendSpace->PostEditChange();
         BlendSpace->ResampleData();
     };
     BlendSpace->Modify();
     BlendSpace->SetSkeleton(Idle->GetSkeleton());
-    // Use reflected editor data because UE 5.8 exposes no public axis mutation API.
-    // UE 5.8에는 공개 축 변경 API가 없으므로 리플렉션으로 에디터 데이터를 설정합니다.
-    Axis->DisplayName = TEXT("GroundSpeed");
-    Axis->Min = 0.f;
-    Axis->Max = RunSpeed;
-    Axis->GridNum = 8;
-    Axis->bSnapToGrid = false;
-    Axis->bWrapInput = false;
-    if (BlendSpace->AddSample(Idle, FVector::ZeroVector) == INDEX_NONE || BlendSpace->AddSample(Walk, FVector(WalkSpeed, 0.f, 0.f)) == INDEX_NONE || BlendSpace->AddSample(Run, FVector(RunSpeed, 0.f, 0.f)) == INDEX_NONE)
+    FBlendParameter Axis;
+    Axis.DisplayName = TEXT("GroundSpeed");
+    Axis.Max = RunSpeed;
+    Axis.GridNum = 8;
+    if (!Controller->SetAxisParameter(0, Axis, false))
+    {
+        RestoreEmptyAsset();
+        return ReportMonsterAssetFailure(TEXT("Could not set the monster BlendSpace axis / 몬스터 BlendSpace 축을 설정할 수 없습니다"));
+    }
+    if (Controller->AddAnimationSample(Idle, FVector::ZeroVector, false) == INDEX_NONE
+        || Controller->AddAnimationSample(Walk, FVector(WalkSpeed, 0.f, 0.f), false) == INDEX_NONE
+        || Controller->AddAnimationSample(Run, FVector(RunSpeed, 0.f, 0.f), false) == INDEX_NONE)
     {
         RestoreEmptyAsset();
         return ReportMonsterAssetFailure(TEXT("Could not add the monster locomotion samples; restored the empty asset / 몬스터 이동 표본 추가에 실패하여 빈 에셋을 복구했습니다"));

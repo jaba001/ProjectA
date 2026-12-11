@@ -2,14 +2,14 @@
 
 에셋 작성·검사 도구의 실행 명령과 옵션만 적는다. UI 생성 옵션·JSON 필드는 [UI_README](../../../Docs/UI_README.md), 콘텐츠 구성 기준은 [PROJECT_PLAN](../../../Docs/PROJECT_PLAN.md)을 따른다.
 
-- UE 5.8 Development Editor / Win64 빌드를 쓴다. 제작 경로는 `/Game/User_JeHoon`이다.
+- UE 5.9 Development Editor / Win64 빌드를 쓴다. 제작 경로는 `/Game/User_JeHoon`이다.
 - 도구는 에셋 작성·정적 검사만 한다. PIE·게임·자동화 테스트를 시작하지 않는다(6번·34번 제외).
 - 번호는 다른 문서가 참조하므로 바꾸지 않는다.
 
 ## 공통 명령
 
 ```powershell
-$editorExecutable = 'C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
+$editorExecutable = "$env:USERPROFILE\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
 $projectFile = 'C:\Users\jaba0\Desktop\MyProjects\ProjectA\ProjectA.uproject'
 $projectDirectory = Split-Path $projectFile -Parent
 $scriptDirectory = Join-Path $projectDirectory 'Source/ProjectAEditor/Scripts'
@@ -74,7 +74,6 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 |---|---|---|---|
 | 10 | `ConfigureWarriorContent.py` | 이전 GKnight 전사·Skeleton_Guard 적 작성(현행 외형 카탈로그가 있으면 차단) | `-WarriorVerifyOnly`, `-WarriorRebuildRetargets`(시퀀스 48개 재작성) |
 | 11 | `ImportParagonAnimations.py` | Kwang 공격·복귀 FBX 2개 임포트 | `-ParagonVerifyOnly`, `-ParagonImportAll`, `-ParagonAnimationPaths=<상대경로,...>`, `-ParagonImportLimit=<양수>` |
-| 12 | `ConfigureShopSkillPresentation.py` | `BP_PlayerUnit`에 Manny 메시·검 부착·대체 몽타주 연결 | 결과 `Saved/Automation/ShopSkillPresentationConfigure.json` |
 | 13 | (제거) | 파라곤 외형·사망 애니메이션 도구는 삭제 | `ImportMageStaff.py`는 원본 FBX가 있을 때만 쓰는 수동 임포트 |
 | 14 | `ConsolidateCopiedAssets.py` | 읽기 전용 사전검사 | `-CopiedAssetsApply`, `-CopiedAssetsVerifyOnly`(적용 기록 필요) |
 | 15 | `ConfigureWitchAssassin.py` · `VerifyWitchAssassin.py` | 이전 마녀·Assassin 구성(현행 구성에서는 차단) | `-WitchRebuildRetargets` |
@@ -96,35 +95,22 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 
 | 번호 | 도구 | 기본 실행 | 옵션·결과 |
 |---|---|---|---|
-| 19 | `ConfigureDungeonLevels.py` | 던전 비교 맵 2개 신규 작성 | `-DungeonVerifyOnly`, `-DungeonRebuild`(수동 수정 덮어씀). 결과 `Saved/Automation/Dungeons/` |
-| 20 | `ConfigureEnvironmentSurfaces.py` → `ConfigureEnvironmentLevels.py` | 재질 작성 후 환경 맵 12개 작성 | 아래 참조 |
+| 20 | `ConfigureEnvironmentSurfaces.py` | 환경 표면 재질 작성 | 아래 참조 |
 | 21 | `ConfigureMonsterContent.py` | 몬스터 Blueprint·애니메이션·스킬 DA와 `DA_DefaultEncounter` 작성 | `-MonsterVerifyOnly`. 결과 `Saved/Automation/Monsters/` |
 | 22 | `CleanupUnusedProjectAssets.py` | 삭제 계획 감사 | `-CleanupUnusedApply`, `-CleanupUnusedVerifyOnly`(함께 쓸 수 없음) |
-| 23 | `ConfigureLevelLighting.py` | 14맵의 조명·노출만 수정 | `-LightingCaptureBaseline`(작업 시작 시 1회), `-LightingVerifyOnly`. 결과 `Saved/Automation/Lighting/` |
 
-- 19번 순서: 작성 → 두 맵 Navigation 빌드 → `-DungeonVerifyOnly`. 명세 `DungeonFantasySpec.json`·`DungeonStoneSpec.json`. [구성](../../../Docs/PROJECT_PLAN.md#4-3-지하-던전-비교-레벨)
-- 20번 순서: 재질 작성 → 맵 작성 → 맵별 Navigation 빌드 → 두 도구의 검사. 명세 `EnvironmentLevelSpecs.json`. [구성](../../../Docs/PROJECT_PLAN.md#4-4-환경-비교-레벨)
-
-```powershell
-$environmentSpecs = Get-Content (Join-Path $scriptDirectory 'EnvironmentLevelSpecs.json') -Raw | ConvertFrom-Json
-foreach ($environmentSpec in $environmentSpecs.levels)
-{
-    & $editorExecutable $projectFile -run=ResavePackages ("-Package=" + $environmentSpec.level) -BuildNavigationData -ProjectOnly '-ini:Engine:[/Script/NavigationSystem.NavigationSystemV1]:bWaitForAsyncLoadingBeforeBuildingNavigationAutomatically=False' -unattended -nop4 -NullRHI -NoTraceServer -AssetGatherAll=false
-}
-```
+- 20번 명세 `EnvironmentLevelSpecs.json`의 `surfaces`·`instances`. 환경 비교 맵·던전 비교 맵·조명 도구(19·23번)는 맵과 함께 2026-12-12 삭제했다. [구성](../../../Docs/PROJECT_PLAN.md#4-4-환경-비교-레벨)
 
 | 20번 옵션 | 동작 |
 |---|---|
-| `-EnvironmentSurfacesVerifyOnly` / `-EnvironmentVerifyOnly` | 재질 / 맵 읽기 전용 검사 |
-| `-EnvironmentNames=MeadowBloom,PineRidge` | 맵 작성·검사 대상 선택 |
+| `-EnvironmentSurfacesVerifyOnly` | 재질 읽기 전용 검사 |
 | `-EnvironmentSurfacesOnly` | surface 9개만 처리(MI 44개 보존) |
-| `-EnvironmentSurfacesRebuild` / `-EnvironmentRebuild` | 기존 결과 재작성(수동 수정 덮어씀) |
+| `-EnvironmentSurfacesRebuild` | 기존 결과 재작성(수동 수정 덮어씀) |
 | `-EnvironmentSurfacesReportDir=Saved/Automation/<폴더>` | 재질 도구 보고서 위치 |
 
 - 20번 지면 명세 키: `color_low`·`color_high`(색상 범위), `macro_texture`·`macro_uv_scale`, `detail_weight`(색상 범위 모드), `macro_strength`(원본 RGB 모드), `normal_strength`. 생략하면 이전 그래프를 유지한다. 기본 보고서 `Saved/Automation/Environments/`.
 - 21번: 소유 정보가 없는 기존 대상은 변경하지 않고 중단한다. 명세 [MonsterContentSpecs.json](MonsterContentSpecs.json). [구성](../../../Docs/PROJECT_PLAN.md#4-5-몬스터-콘텐츠)
 - 22번: 검토한 `Saved/Automation/AssetCleanup/DeletionPlan.json`만 처리한다(`schema_version=1`, `base_commit`, `retained_roots`, 대상별 `package`·`asset_class`·`file`·`bytes`·`sha256`). 계획을 자동 생성하지 않으며 `/Game/User_JeHoon/`의 AnimSequence·몽타주·AnimBlueprint·BlendSpace만 허용한다. 계획과 HEAD가 일치해야 하므로 검증은 커밋 전에 실행한다. [기준](../../../Docs/PROJECT_PLAN.md#4-6-미사용-프로젝트-에셋-정리)
-- 23번 순서: 기준 해시 기록 → 조명 적용 → 폴더 Navigation 빌드(폴더에 비교 맵 14개만 있는지 확인) → `-LightingVerifyOnly`. 보호 검사 실패를 피하려고 기준을 덮어쓰지 않는다. [기준](../../../Docs/PROJECT_PLAN.md#4-7-렌더링-설정과-비교-레벨-밝기)
 
 ## 24~28 스킬·VFX
 
@@ -150,30 +136,20 @@ foreach ($environmentSpec in $environmentSpecs.levels)
 - 체인 명세 `profiles.link.chain`의 필수 키: `max_targets`·`jump_distance`·`jump_interval_seconds`·`damage_multiplier_per_jump`.
 - 방향 수정 순서: 28번 작성 → 26번 `-DrGameSkillsUpdateVfxDirections` → 별도 프로세스에서 28번 기본 검사·26번 방향 VerifyOnly·27번 감사.
 
-## 29~33 구조 정리와 전투 애니메이션
+## 29~33 회복 스킬
 
 | 번호 | 도구 | 기본 실행 | 옵션·결과 |
 |---|---|---|---|
-| 29 | `OrganizeLevelFolders.py` | 사전 감사 | `-LevelFoldersApply`, `-LevelFoldersVerifyOnly`. 기록 `Saved/Automation/LevelFolders` |
 | 30 | `CreateRecoverySkill.py` | `DA_HealthPotion` 작성 | `-RecoverySkillVerifyOnly`. 결과 `Saved/Automation/RecoverySkill/` |
-| 31 | `ConfigureUnifiedGameplay.py` | Core/Gameplay에 환경 12·던전 2의 장식 합성 | `-UnifiedGameplayVerifyOnly`. 결과 `Saved/Automation/UnifiedGameplay_20261008/` |
-| 32 | `ConfigureBowAnimation.py` | 활 몽타주 작성, 정밀 화살·화염 화살비의 `CastMontage` 갱신 | 결과 `Saved/Automation/BowAnimation_20261009/` |
-| 33 | `ConfigureCombatAnimations.py` | 읽기 전용 검사 | `-CombatAnimationsAuthor`(작성). 결과 `Saved/Automation/CombatAnimations_20261009/` |
-| 34 | `RestoreSwordTraceMesh.py` | 유닛 BP 7종의 판정 전용 `Sword` 컴포넌트에 `SM_Sword`(BladeBase/BladeTip 소켓) 복구 | 결과 `Saved/RestoreSwordTraceMesh.json` |
 
-- 29번은 18맵 이동 전용의 제한된 도구다. 완료된 작업에 Audit/Apply를 다시 실행하거나 옛 Baseline을 재생성하지 않는다. 공통 경로는 `ProjectLevelPaths.py`, 명세는 `LevelFolderLayout.json`. [구성](../../../Docs/PROJECT_PLAN.md#4-10-레벨-폴더와-이전-경로-호환)
 - 30번: `Item.Consumable.Healing`·Instant Heal·HP 25·MP 0. 기존 목적지는 소유 메타데이터와 프로필이 일치해야 하며 다른 값은 덮어쓰지 않는다.
-- 31번 명세 `UnifiedGameplaySpecs.json`. 전용 소유 태그의 연출만 재작성하고 전투 코어·바닥·navigation·GameMode·조명은 보존한다. native `EncounterPrototypeStage` 컴파일 후 실행한다.
-- 32번 명세 [BowAnimationSpecs.json](BowAnimationSpecs.json). `WarriorAssetLibrary.ConfigureTimedAttackMontage`를 먼저 컴파일한다. 선딜 명세·스킬 DA·CSV가 준비 시간과 다르면 중단한다.
-- 33번 명세 [CombatAnimationSpecs.json](CombatAnimationSpecs.json). 일반 근접 1·참격 4·전방 마법 27·광역/지원 마법 27개의 `CastMontage`만 연결한다. `CombatAnimationGrip.py`가 `grip_reference`가 있는 마법 시퀀스 2개에 오른손 손가락 19개 회전을 적용한다.
-- 32·33번은 원자적 rollback을 제공하지 않는다. 작성 전 출력은 결과 폴더의 `BeforeAssets`에 백업한다.
 
 ## 34 밸런스 측정 commandlet
 
-실제 Run을 실행하므로 사용자가 직접 실행한다. 프로젝트 루트의 PowerShell에서 실행한다.
+실제 Run을 구동하므로 사용자가 프로젝트 루트 PowerShell에서 직접 실행한다.
 
 ```powershell
-& "C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\ProjectA.uproject" -run=BalanceSim -nullrhi -nosound -unattended -nop4 -NoTraceServer -nowrite -Players=1 -Difficulty=Medium -Repeats=2 -Seed=31001 -TimeScale=20 -MaxSteps=80
+& "$env:USERPROFILE\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\ProjectA.uproject" -run=BalanceSim -nullrhi -nosound -unattended -nop4 -NoTraceServer -nowrite -Players=1 -Difficulty=Medium -Repeats=2 -Seed=31001 -TimeScale=20 -MaxSteps=80
 ```
 
 | 인자 | 범위 | 기본값 |
@@ -199,26 +175,16 @@ foreach ($environmentSpec in $environmentSpecs.levels)
 `TagSkillAttackCategories.py`(`USkillAttackTagLibrary`)가 `Skills` 폴더의 RoundDefinition에 `Skill.Attack.Melee`·`Skill.Attack.Magic`을 추가한다. 회복·보호막·활·석궁은 제외하고 기존 태그는 지우지 않는다. `-SkillAttackTagDryRun`은 저장하지 않는다.
 
 ```powershell
-& "C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\ProjectA.uproject" -run=pythonscript -script="$PWD\Source\ProjectAEditor\Scripts\TagSkillAttackCategories.py" -unattended -nop4 -nosplash -NoSound
+& "$env:USERPROFILE\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\ProjectA.uproject" -run=pythonscript -script="$PWD\Source\ProjectAEditor\Scripts\TagSkillAttackCategories.py" -unattended -nop4 -nosplash -NoSound
 ```
 
 ## 36 단검 쌍수 이중타격
 
-`CreateDoubleStrike.py`(기본형 명령):
-
-- `GreystoneManny/Attack/AM_MeleeAttack`을 `AS_DoubleStrike_Right`로 굽고 `MirrorPose`로 `AS_DoubleStrike_Left`(0.5초로 단축)를 만든다. `AM_DoubleStrike`은 왼손 → 오른손 순서다.
-- 저장 길이 2.1초를 1.25배속으로 재생한다(1.68초). 타격 시점 0.184초·0.584초.
-- `Skills/Weapons/DA_DoubleStrike`에 타격 시점·표시명·쌍수 단검 조건을 작성한다.
-- 기본 실행은 기존 결과를 보존한다. `-DoubleStrikeOverwrite`는 덮어쓰기, `-DoubleStrikeVerifyOnly`는 읽기 전용 검사. 결과 `Saved/DoubleStrike`.
+작성 도구는 원본 몽타주와 함께 2026-12-12 삭제했다. 결과 `Skills/Weapons/DA_DoubleStrike`는 유지한다.
 
 ## 37 방패 돌진
 
-`CreateShieldCharge.py`(기본형 명령):
-
-- 먼저 `ImportParagonAnimations.py -ParagonAnimationPaths=steelmanny/Ability/Steel_Ability_CowCatcher_Charge,steelmanny/Ability/Steel_Ability_CowCatcher_End`로 Steel 원본을 들여온다.
-- `AS_ShieldCharge_Loop`(1.0초, 루트 이동 0cm)와 2구간 `AM_ShieldCharge`(0.5초)를 만든다.
-- `Skills/Weapons/DA_ShieldCharge`: `DA_MeleeAttack` 복제, 접근 애니메이션 0.6배속, 이동 속도 2000, 선딜 0.17초, 임시 위력 50.
-- 기본 실행은 기존 결과를 보존한다. `-ShieldChargeOverwrite`는 덮어쓰기, `-ShieldChargeVerifyOnly`는 읽기 전용 검사. 결과 `Saved/ShieldCharge`.
+작성 도구는 원본 몽타주와 함께 2026-12-12 삭제했다. 결과 `Skills/Weapons/DA_ShieldCharge`는 유지한다.
 
 ## 38 프로젝트 폴더 정리 도구
 
@@ -227,7 +193,23 @@ foreach ($environmentSpec in $environmentSpecs.levels)
 | 도구 | 기본 실행 | 옵션 | 기록 |
 |---|---|---|---|
 | `OrganizeReferencedAssetFolders.py` | 이동 전 감사 | `-AssetFoldersApply`, `-AssetFoldersCleanup`, `-AssetFoldersVerifyOnly` | `Saved/AssetFolderOrganization` |
-| `OrganizeValidationWidgets.py` | 참조·바이트 감사와 백업 | `-ValidationWidgetsApply`, `-ValidationWidgetsVerifyOnly` | `Saved/ValidationWidgetOrganization` |
 
-- 앞의 도구는 `AssetFolderLayout.json`의 14개 리소스 폴더를 `Assets` 아래로 옮긴다.
-- 뒤의 도구는 `-T12GeneratedAssets` 검사용 메뉴 위젯 3종을 `UI/Validation/T12`로 옮긴다.
+- `AssetFolderLayout.json`의 14개 리소스 폴더를 `Assets` 아래로 옮긴다.
+
+
+## 39 기타 도구
+
+`BuildLocalization.py` 외에는 기본형 명령으로 실행한다. 동작 기준은 링크한 문서를 따른다.
+
+| 도구 | 기본 실행 | 옵션·결과 |
+|---|---|---|
+| `RestoreSwordTraceMesh.py` | 유닛 BP 6종의 판정 전용 `Sword` 컴포넌트에 `SM_Sword`(BladeBase/BladeTip 소켓) 복구 | 결과 `Saved/RestoreSwordTraceMesh.json`. [기준](../../../Docs/PROJECT_PLAN.md#4-12-타겟행동-세부-규칙) |
+| `ConfigureTownLevel.py` | `Core/Gameplay`를 복제해 `Core/Town` 작성(원본 미저장) | `-TownInventoryOnly`, `-TownThemes`, `-TownPolish`, `-TownScreenshot`. 결과 `Saved/Automation/Town`. [기준](../../../Docs/PROJECT_PLAN.md#4-15-마을-레벨) |
+| `BakeCombatArenaEnvironments.py` | `Blueprint/Environment/`에 전투장 환경 Blueprint 3종(MeadowBloom·DungeonStone·IceCitadel) 작성(기존 보존) | `-ArenaEnvironmentOverwrite`, `-ArenaEnvironmentVerifyOnly`. [기준](../../../Docs/PROJECT_PLAN.md#4-13-통합-gameplay와-npc-상점) |
+| `BakeEncounterStageVisuals.py` | `DA_EncounterStageVisuals` 작성(기존 보존) | `-EncounterVisualsOverwrite`(Warden 손 부착 변환 갱신) |
+| `BakeEncounterMaze.py` | 공통 미로 V7 작성(기존 보존) | `-EncounterMazeOverwrite`, `-EncounterMazeAudit`(검사), `-EncounterMazeConsolidate`(참조 없는 V0~6 삭제). Audit·Consolidate는 Overwrite와 함께 쓸 수 없다 |
+| `ConfigureEncounterSurfaces.py` | 미로 텍스처 재질 작성 | `-EncounterStoneColorOnly`, `-EncounterStoneDetailOnly`, `-EncounterMasonryOnly`, `-EncounterCeilingOnly`(해당 단계만). 결과 `Saved/Automation/` 아래 단계별 폴더. [기준](../../../Docs/PROJECT_PLAN.md#4-13-통합-gameplay와-npc-상점) |
+| `ConfigureSnapshotContent.py` | 로컬 Snapshot 검증용 콘텐츠·샘플 슬롯 작성 | [실행 명령](../../../Docs/MULTIPLAYER.md#11-개발-실행-참조) |
+| `ConfigureMenuPreview.py` | MainMenu 스테이지·표시 전용 프리뷰 설정(Designer 위젯 보존) | 없음 |
+| `ConfigureCombatContent.py` | 검토된 폐기 스킬 DA 제거 | 없음 |
+| `BuildLocalization.py` | 현지화 리소스 작성 | `--check`(정적 검사). 일반 Python으로 실행. [현지화 보류](../../../AGENTS.md#현지화-보류) |

@@ -42,6 +42,7 @@ public class ProjectA : ModuleRules
 			"NavigationSystem",
 			"StateTreeModule",
 			"GameplayStateTreeModule",
+			"CascadeRuntime",
 			"Niagara",
 			"UMG",
 		    "CommonUI",

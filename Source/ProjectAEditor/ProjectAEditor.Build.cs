@@ -16,13 +16,15 @@ public class ProjectAEditor : ModuleRules
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
-			"ApplicationCore",
+			"AnimationBlueprintLibrary",
 			"AnimGraph",
 			"AnimGraphRuntime",
+			"ApplicationCore",
 			"AssetRegistry",
 			"AssetTools",
 			"AudioMixer",
 			"BlueprintGraph",
+			"CascadeRuntime",
 			"CommonUI",
 			"ControlRig",
 			"ControlRigDeveloper",

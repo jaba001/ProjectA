@@ -6,10 +6,10 @@
 
 | 범위 | 상태 |
 |---|---|
-| 전투 | 라운드 계획·시간차 실행. `ACombatRoundCoordinator`가 서버 계획·시각·위치·충돌·피해를 소유 |
+| 전투 | 기본은 쿨타임 기반 풀 오토배틀(아군·적 전원 서버 AI, 행동 요청 거절). 라운드 계획·시간차 실행은 DebugCombat·`bEnableAutoBattle=False`에만 적용. 두 방식 모두 `ACombatRoundCoordinator`가 서버 계획·시각·위치·충돌·피해를 소유 |
 | 같은 PC 협동 | Listen Server 2·4인 개발 협동(10전투·9상점 경로) |
-| 복구 | 비전투 관리 재개와 schema 3 Ready 경계 복구. 이전 순차 Combat 저장은 거절 |
-| 새 싱글 Run | 60인카운터·10PvE·10로컬 Snapshot. 기존 2/10전투 저장과 개발 협동은 원래 경로 |
+| 복구 | 비전투 관리 재개와 schema 3 전투 경계 복구(오토배틀은 전투 시작 경계). 이전 순차 Combat 저장은 거절 |
+| 새 싱글 Run | 마을 방문 + 20전투(10PvE·10로컬 Snapshot). 기존 60인카운터 목표 Run·2/10전투 저장과 개발 협동은 원래 경로 |
 | Steam | 480 개발 설정의 세션·SteamSockets·SteamAuth 관측 시제품. 기본 실행은 Steam 비활성 |
 | 미구현 | PlayFab, 공유 저장, 온라인 Run 참가/재개, 관전, 결과 검증, MMR, 실제 2PC 확인 |
 
@@ -73,11 +73,11 @@
 | Identity schema 1 / 2 | 1은 번호 0 유지·번호순 승계 거절. 2는 1~N의 고유·연속 번호 |
 | CombatCheckpoint schema 1 / 2 | 구조 검증만. 저장·복구에 쓰지 않음 |
 | CombatCheckpoint schema 3 | Actor 없는 양 팀 유닛 값·라운드/수정 번호·스킬/대상·Ready·SAP 예약·차감 전 자원 |
-| EncounterProgress schema 0 / 1 / 2 | 0은 상점 없는 경로, 1은 2/10전투·개발 협동, 2는 목표 Run(전투 전 인카운터 3회) |
+| EncounterProgress schema 0 / 1 / 2 / 3 | 0은 상점 없는 경로, 1은 2/10전투·개발 협동, 2는 기존 목표 Run(전투 전 인카운터 3회), 3은 마을 Run(전투 경계마다 마을 1곳, `TownSchemaVersion`) |
 | DungeonState schema 0 / 1 | 0은 빈 계획, 1은 지형 시드·통로 변형·후보 ID 3개 |
-| TargetRun schema 0 / 1 | 1은 싱글 20전투·60선택의 고정 편성·성장·보상·로컬 Snapshot |
+| TargetRun schema 0 / 1 | 1은 싱글 20전투의 고정 편성·성장·보상·로컬 Snapshot. `Towns`가 있으면 마을 Run, 없으면 60선택 통로 경로 |
 | GoldReward schema 0 / 1 / 2 | 0 무보상, 1 골드 3택1, 2 아이템 3택1 + 공통 골드 |
-| Recovery schema 0 / 1 | 1은 회복 시험값·서비스 revision·캐릭터별 소모품 수량 |
+| Recovery schema 0 / 1 / 2 | 1은 회복 시험값·서비스 revision·캐릭터별 소모품 수량, 2는 전투 밖 물약 카탈로그 고정(`PotionSchemaVersion`) |
 
 **무기 스킬 획득 버전 1**
 
@@ -110,6 +110,7 @@
 
 - `AssignRunParticipant`는 신뢰 C++가 서버 연결에 계정을 배정한다. 계정 입력·표시 이름으로 소유권을 주장할 수 없다.
 - 일반 협동은 원래 참가자 전원, 관리 Run은 승인된 현재 Human 전원이 필요하다.
+- 오토배틀은 계획·준비 요청을 거절하고 전원을 서버 AI로 행동시키며 MP는 스킬 사용 시 차감한다. 아래 계획·Ready 규칙은 라운드 계획 방식에 적용한다.
 - 계획 요청은 CombatId·RoundNumber·PlanRevision·UnitId·SkillId·대상 ID/좌표·목적지만 전달한다. 피해량·시각은 서버 데이터에서 결정한다.
 - 이전 라운드, 낡은 수정 번호, 해결 중 편집, 대체 연결의 요청은 거절한다.
 - 계획 변경은 해당 소유자의 Ready만 해제한다. 전체 준비와 저장 성공 뒤 Ready Phase를 끝내고 MP/SAP를 한 번 차감한다.
@@ -144,9 +145,10 @@
 ## 6 준비 완료 경계와 파일 저장
 
 - 저장 시점: Map·Result·EncounterChoice·Shop·종료 결과, 첫·다음 라운드 Planning, 준비 완료·수정·취소.
+- 오토배틀은 전투 시작 경계만 저장한다. 강제 종료 후 전투 처음부터 다시 진행하며 저장된 라운드 계획 초안은 버린다.
 - 서버가 저장 성공을 확인한 뒤 Ready를 공개한다. 실패하면 이전 파일·계획·준비를 유지하고 전투를 시작하지 않는다.
 - 전원 준비 경계는 비용 차감 전 상태로 저장하고 Ready Phase 종료 시 비용을 한 번 차감한다. 강제 종료 후 이 경계에서 다시 실행한다.
-- 소모품도 같은 경계를 따른다. 회복 발동 성공 시 수량을 한 번 차감하고 다음 계획 경계와 결과에서 HP·수량을 함께 저장한다. 서비스 구매는 서비스 revision으로 중복 요청을 거절한다.
+- 전투용 소모품(Recovery schema 1 기존 저장)도 같은 경계를 따른다. 회복 발동 성공 시 수량을 한 번 차감하고 다음 계획 경계와 결과에서 HP·수량을 함께 저장한다. 서비스 구매는 서비스 revision으로 중복 요청을 거절한다.
 - 일반 Continue는 v5 또는 LegacyOffline v6, 관리 Resume는 v4의 schema 3 Ready 경계를 복구한다. LegacyOffline은 Standalone에서만 복원한다.
 - 이전 순차 Combat는 참가자·HostEpoch·lease·기준 저장 변경 전에 거절한다. `CompletedTurnSerial`·`NextTurnIndex`는 호환 필드다.
 - 승패와 Continue는 저장 성공 뒤 공개한다.
@@ -178,10 +180,10 @@
 ## 8 메뉴와 아군 AI
 
 - 일반 이어하기: v1 오프라인, 단일 참가자 LocalDevelopment v2의 비전투 상태, v5/v6의 Ready 경계를 허용한다. 클릭 시 본문을 다시 검증한다. v3와 협동·AccountProvider·v4는 Standalone으로 우회하지 않는다.
-- 새 싱글은 목표 Run의 첫 인카운터 선택으로 진입한다. `-ProjectAPrototypeRun`(비 Shipping/Test)은 기존 10전투 경로를 쓴다.
+- 새 싱글은 목표 Run의 첫 마을 방문(`EncounterChoice` 단계)으로 진입한다. `-ProjectAPrototypeRun`(비 Shipping/Test)은 기존 10전투 경로를 쓴다.
 - 관리 패널은 신뢰 개발 경로가 호출자·재개 대상을 설정했을 때만 표시한다. 메뉴 이동 실패는 확정 Host/AI 기록을 되돌리지 않고 lease를 해제해 재시도를 허용한다.
 - 로컬 개발 협동은 새 비관리 Listen 방을 만들고 참가자별 캐릭터 한 명만 만든다. 주소 참가는 소유자 인증이 아니다.
-- AI: RoundCoordinator가 인간 초안 이전에 적·ServerAI 아군의 명령을 한 번 고정한다. 가까운 적과 단일 공격을 고르며 타일 접근·지원·이동 전술은 후속이다.
+- AI: 오토배틀은 아군 전원(직접 조작 캐릭터 포함)과 적을 서버 AI가 쿨타임에 따라 행동시킨다. 라운드 계획 방식은 RoundCoordinator가 인간 초안 이전에 적·ServerAI 아군의 명령을 한 번 고정한다. 가까운 적과 단일 공격을 고르며 타일 접근·지원·이동 전술은 후속이다.
 - 온라인 로그인·관리 저장 검색·수동 협동 재개 UI는 미구현이다.
 
 ## 9 Steam·PlayFab와 남은 서비스 정책
@@ -225,7 +227,7 @@
 | 개발 옵션 | `Config/Custom/SteamDev/DefaultEngine.ini`가 Steam·480·SteamAuth·SteamSockets 설정. `-CustomConfig=SteamDev -ProjectASteamDev`로 활성화 |
 | P2P transport | `/Script/SteamSockets.SteamSocketsNetDriver`를 기본·fallback으로 요구 |
 | IP 전용 경로 | `SocketSubsystemSteamIP`는 NAT punchthrough를 제공하지 않음. SteamSockets와 구분 |
-| PlayFab | 엔진의 `PlayFabParty` 플러그인은 기본 비활성. SDK 도입 시 UE 5.8 지원 버전을 먼저 고정 |
+| PlayFab | 엔진의 `PlayFabParty` 플러그인은 기본 비활성. SDK 도입 시 UE 5.9 지원 버전을 먼저 고정 |
 | 관리 저장 | `FLocalRunAuthorityStore`는 같은 PC 파일/OS lease만 지원. Steam 계정 ID만으로 온라인 관리 Run으로 승격하지 않음 |
 
 - `USteamDevelopmentSubsystem`: 세션 생성·검색·참가·종료와 친구 초대 수락. 2~4명, `PROJECTA_PROBE` 표식·빌드 ID·lobby 설정을 검사하고 서버가 친구 관계를 확인한다. `Core/MainMenu`를 연결 전용 GameMode로 연다. Run 생성·저장 조회·승계·관전 배정은 하지 않는다.
@@ -239,14 +241,14 @@
 프로젝트 루트 PowerShell 기준이다.
 
 ```powershell
-$editor = 'C:/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor.exe'
-$editorCmd = 'C:/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor-Cmd.exe'
+$editor = "$env:USERPROFILE/Epic Games/UE_5.9/Engine/Binaries/Win64/UnrealEditor.exe"
+$editorCmd = "$env:USERPROFILE/Epic Games/UE_5.9/Engine/Binaries/Win64/UnrealEditor-Cmd.exe"
 $project = "$PWD/ProjectA.uproject"
 & $editorCmd $project -run=pythonscript -EnablePlugins=PythonScriptPlugin "-script=$PWD/Source/ProjectAEditor/Scripts/ConfigureSnapshotContent.py" -unattended -nullrhi -nop4
 & $editor $project -ProjectAPrototypeRun -ProjectAOpponentSnapshot=SampleOpponent
 ```
 
-- 샘플 생성은 로컬 에셋·저장을 쓰므로 최초 준비 때만 실행한다. 샘플은 Hunter 1명·최대 HP 140/현재 120·AP 2/SubAP 1·이동 1·배치 0·DefaultAttack이다.
+- 샘플 생성은 로컬 에셋·저장을 쓰므로 최초 준비 때만 실행한다. 샘플은 `SampleOpponentV1`: Archer 1명(`SampleArcher`)·최대/현재 HP 100·SubAP 1·이동 1·배치 0·DefaultAttack이며, 기존 슬롯이 있으면 덮어쓰지 않는다.
 - SlotId는 영문·숫자·밑줄 1~64자, 저장 이름은 `ProjectA_Opponent_<SlotId>`. 샘플 `.sav`는 Git·패키지에 넣지 않는다.
 - Snapshot Run은 `ProjectA_SnapshotRun_<SlotId>`, PvE는 `ProjectA_Run`. `-ProjectASaveSlot=...`이 우선한다.
 - 이 명령은 개발 프로토타입이다. 기본 메뉴의 목표 Run은 Run 본문에 고정된 로컬 Snapshot을 쓴다.
@@ -260,33 +262,28 @@ Steam 시제품(Steam 친구인 서로 다른 계정·PC 2대에서 각각 실�
 - 메뉴의 Steam 연결 확인 패널에서 방 생성, 검색 참가 또는 초대 수락, 연결/인증 수, 나가기를 확인한다.
 - 패널의 성공은 연결·인증 범위에 한정한다. 일반 작업에서는 두 옵션을 뺀다.
 
-이전 순차 전투용 자동화(현재 전투의 통과 근거로 쓰지 않는다):
+소유권·저장·lease 자동화(PIE·실제 네트워크 접속 시험이 아니다):
 
 ```powershell
-& $editorCmd $project -unattended -nop4 -RenderOffscreen -nosound '-ExecCmds=Automation RunTests ProjectA.Coop.' '-TestExit=Automation Test Queue Empty'
-& $editorCmd $project -unattended -nop4 -RenderOffscreen -nosound -T14ManagedRunPIE '-ExecCmds=Automation RunTests ProjectA.ManagedRunPIE.' '-TestExit=Automation Test Queue Empty'
+& $editorCmd $project -unattended -nop4 -RenderOffscreen -nosound '-ExecCmds=Automation RunTests ProjectA.Run.Managed+ProjectA.Checkpoint+ProjectA.RunAuthority+ProjectA.Coop.' '-TestExit=Automation Test Queue Empty'
 ```
 
 | 필터/옵션 | 범위 |
 |---|---|
-| `ProjectA.Coop.ListenServer{Client,ThreePlayer,FourPlayer}Combat` | 2/3/4인 소유자 RPC·전투 상태·Host 진행 권한 |
-| `ProjectA.Coop.CheckpointSessionRestart[3Players\|4Players]` | 끊김 후 원래 참가자 전원의 새 세션 복구 |
-| + `-T14CheckpointAI` | 소유자도 연결된 AI 모드 복구 |
-| + `-T14CheckpointOpponent=Replace\|Delete` | 원본 상대 변경/삭제 후 고정 본문 복구 |
-| `ProjectA.ManagedRunPIE.HostSuccession[4Players]` | 2번 Host 승계·1번 AI |
-| `ProjectA.ManagedRunPIE.SoloMenuConversion` | 4번의 메뉴 단독 전환·영구 AI |
-| `ProjectA.Run.Managed` / `ProjectA.Checkpoint` | 관리 저장/전이/호환, 확정 경계/손상/거절 |
-| `ProjectA.Persistence.CombatProcessRestart` | Writer `-T14WriteCombatCheckpoint` → Reader `-T14ReadCombatCheckpoint`, 공통 `-T14CheckpointSlot=...` |
-| `ProjectA.RunAuthority.ProcessProbe` | `-T14AuthorityProbe=Holder\|BusyReader\|ResumeReader`, 공통 `-T14AuthorityNamespace`·`-T14AuthorityRunId`·`-T14AuthorityProbeId` |
+| `ProjectA.Run.Managed` | 관리 저장·전이·호환, 번호순 재개, 단독 전환·영구 AI, 상점·회복·보상 소유권 |
+| `ProjectA.Checkpoint` | 확정 경계·손상·거절, LegacyOffline 복구 |
+| `ProjectA.RunAuthority` | 로컬 lease·원자 실패·기록 검증 |
+| `ProjectA.Coop.PartyAI.ControlAndOwnership` | 조작 모드와 소유권 |
+| `ProjectA.RunAuthority.ProcessProbe` | 선택 실행. `-T14AuthorityProbe=Holder\|BusyReader\|ResumeReader`, 공통 `-T14AuthorityNamespace`·`-T14AuthorityRunId`·`-T14AuthorityProbeId` |
+| `ProjectA.Persistence.ProcessRestart` | 별도 프로세스 이어하기. 옵션은 [Scripts README](../Source/ProjectAEditor/Scripts/README.md) |
 
-- 관리 PIE는 `-T14ManagedRunPIE`가 없으면 안내만 출력한다.
-- 정원 검사의 `ApproveLogin` 호출은 실제 다섯 번째 클라이언트 접속 시험이 아니다.
+- Listen Server PIE는 `ProjectA.RunRoundPIE.{1,2,4}Players`(참가자별 캐릭터·실제 NetDriver 전투·상점·개인 보상·재로드·Host 진행 권한). 이전 `ProjectA.Coop.ListenServer*`·`ProjectA.ManagedRunPIE.*`는 삭제되었다.
 
 ## 12 시간차 자동 전투의 확장 경계
 
 ### 12-1 서버 실행과 조작권
 
-- 서버가 계획·전체 잠금·0.01초 실행·좌표·충돌·피해·사망·잔여 공격 종료를 확정하고 Client에 복제한다. 규칙은 [GAME_STATUS 6절](GAME_STATUS.md#6-오토배틀-전투).
+- 서버가 계획(오토배틀은 쿨타임 스킬 선택)·전체 잠금·0.01초 실행·좌표·충돌·피해·사망·잔여 공격 종료를 확정하고 Client에 복제한다. 규칙은 [GAME_STATUS 6절](GAME_STATUS.md#6-오토배틀-전투).
 - Client의 충돌 통지·애니메이션 알림·명중 확률로 서버 결과를 대체하지 않는다.
 - 같은 예정 시각도 서버 순서대로 처리한다. 라운드 전체의 원자적 동시 성립이나 물리 충돌을 포함한 결정성은 보장하지 않는다.
 - 수정한 소유자만 Ready를 해제하며 다른 유닛의 복귀·예약 칸 이동과 자리 교환은 금지한다.
@@ -297,5 +294,5 @@ Steam 시제품(Steam 친구인 서로 다른 계정·PC 2대에서 각각 실�
 - 상대 Party Snapshot과 실행 중 라운드/명령은 별도 데이터다. 적 계획은 인간 초안 이전에 고정한다.
 - 원래 GAS 효과·EquipmentIds/TacticsId·Snapshot Speed가 모두 지원되는 것으로 해석하지 않는다.
 - 이전 순차 Combat 저장은 로드·관리 재개를 거절하고 파일·상태·lease를 바꾸지 않는다.
-- 새 전투는 마지막 저장 계획·Ready·양 팀 유닛·자원·배치·적 계획을 복구해 비용 차감 전 경계에서 다시 실행한다.
+- 라운드 계획 방식은 마지막 저장 계획·Ready·양 팀 유닛·자원·배치·적 계획을 복구해 비용 차감 전 경계에서 다시 실행한다. 오토배틀은 같은 값으로 전투 시작 경계에서 다시 실행한다.
 - 중단만으로 Host 승계나 AI 전환을 하지 않는다. 온라인 정본 저장·경쟁 재실행 방지는 미구현이다.

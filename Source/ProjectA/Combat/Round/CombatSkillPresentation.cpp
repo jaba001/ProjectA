@@ -1,4 +1,5 @@
 #include "Combat/Round/CombatSkillPresentation.h"
+#include "CascadeFunctionLibrary.h"
 #include "Combat/Round/CombatRoundTypes.h"
 #include "Components/AudioComponent.h"
 #include "Distributions/DistributionFloatParticleParameter.h"
@@ -303,7 +304,7 @@ void CombatSkillPresentation::Attach(AActor* Owner, const FCombatSkillVfx& Visua
     }
     if (UParticleSystem* System = Visual.Cascade.LoadSynchronous())
     {
-        UParticleSystemComponent* Component = UGameplayStatics::SpawnEmitterAttached(System, Parent, NAME_None, Location, Rotation, Scale,
+        UParticleSystemComponent* Component = UCascadeFunctionLibrary::SpawnEmitterAttached(System, Parent, NAME_None, Location, Rotation, Scale,
             EAttachLocation::KeepRelativeOffset, bAutoDestroy, EPSCPoolMethod::None, false);
         if (IsValid(Component))
         {
@@ -394,7 +395,7 @@ void CombatSkillPresentation::Impact(UWorld* World, const FCombatSkillVfx& Visua
     }
     if (UParticleSystem* System = Visual.Cascade.LoadSynchronous())
     {
-        LimitImpactLifetime(World, UGameplayStatics::SpawnEmitterAtLocation(World, System, WorldTransform, true, EPSCPoolMethod::None, true));
+        LimitImpactLifetime(World, UCascadeFunctionLibrary::SpawnEmitterAtLocation(World, System, WorldTransform, true, EPSCPoolMethod::None, true));
     }
     if (USoundBase* Sound = Visual.Sound.LoadSynchronous())
     {
