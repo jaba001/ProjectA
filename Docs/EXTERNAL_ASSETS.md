@@ -7,7 +7,7 @@
 
 1. UE 5.9를 설치하고 2절의 팩을 Fab·Epic 런처에서 **같은 폴더 이름**으로 프로젝트 `Content/`에 추가한다.
 2. `git clone` 또는 `git pull`을 실행해 3절의 덮어쓰기 파일을 팩 원본 위에 복원한다.
-3. [README](../README.md#2-개발-환경과-빌드)의 빌드 명령으로 컴파일한 뒤 에디터를 연다. 참조 오류가 나면 2절의 "참조"가 0이 아닌 팩부터 확인한다.
+3. [README](../README.md#빌드)의 빌드 명령으로 컴파일한 뒤 에디터를 연다. 참조 오류가 나면 2절의 "참조"가 0이 아닌 팩부터 확인한다.
 
 - Paragon 애니메이션은 따로 받지 않는다. 임포트 결과는 Git이 추적하는 `Content/User_JeHoon/Assets/ParagonAnimationsRetargetedToManny`에 있다. 원본 FBX 폴더(`Content/ParagonAnimationsRetargetedToManny`, 약 10GB)는 재임포트할 때만 필요하다.
 

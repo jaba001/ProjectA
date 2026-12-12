@@ -1,6 +1,6 @@
 # Gameplay 에셋 도구
 
-에셋 작성·검사 도구의 실행 명령과 옵션만 적는다. UI 생성 옵션·JSON 필드는 [UI_README](../../../Docs/UI_README.md), 콘텐츠 구성 기준은 [PROJECT_PLAN](../../../Docs/PROJECT_PLAN.md)을 따른다.
+에셋 작성·검사 도구의 실행 명령과 옵션만 적는다. 게임 규칙·구조는 [GAME](../../../Docs/GAME.md)을 따른다.
 
 - UE 5.9 Development Editor / Win64 빌드를 쓴다. 제작 경로는 `/Game/User_JeHoon`이다.
 - 도구는 에셋 작성·정적 검사만 한다. PIE·게임·자동화 테스트를 시작하지 않는다(6번·34번 제외).
@@ -99,7 +99,7 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 | 21 | `ConfigureMonsterContent.py` | 몬스터 Blueprint·애니메이션·스킬 DA와 `DA_DefaultEncounter` 작성 | `-MonsterVerifyOnly`. 결과 `Saved/Automation/Monsters/` |
 | 22 | `CleanupUnusedProjectAssets.py` | 삭제 계획 감사 | `-CleanupUnusedApply`, `-CleanupUnusedVerifyOnly`(함께 쓸 수 없음) |
 
-- 20번 명세 `EnvironmentLevelSpecs.json`의 `surfaces`·`instances`. 환경 비교 맵·던전 비교 맵·조명 도구(19·23번)는 맵과 함께 2026-12-12 삭제했다. [구성](../../../Docs/PROJECT_PLAN.md#4-4-환경-비교-레벨)
+- 20번 명세 `EnvironmentLevelSpecs.json`의 `surfaces`·`instances`. 환경 비교 맵·던전 비교 맵·조명 도구(19·23번)는 맵과 함께 2026-12-12 삭제했다.
 
 | 20번 옵션 | 동작 |
 |---|---|
@@ -109,8 +109,8 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 | `-EnvironmentSurfacesReportDir=Saved/Automation/<폴더>` | 재질 도구 보고서 위치 |
 
 - 20번 지면 명세 키: `color_low`·`color_high`(색상 범위), `macro_texture`·`macro_uv_scale`, `detail_weight`(색상 범위 모드), `macro_strength`(원본 RGB 모드), `normal_strength`. 생략하면 이전 그래프를 유지한다. 기본 보고서 `Saved/Automation/Environments/`.
-- 21번: 소유 정보가 없는 기존 대상은 변경하지 않고 중단한다. 명세 [MonsterContentSpecs.json](MonsterContentSpecs.json). [구성](../../../Docs/PROJECT_PLAN.md#4-5-몬스터-콘텐츠)
-- 22번: 검토한 `Saved/Automation/AssetCleanup/DeletionPlan.json`만 처리한다(`schema_version=1`, `base_commit`, `retained_roots`, 대상별 `package`·`asset_class`·`file`·`bytes`·`sha256`). 계획을 자동 생성하지 않으며 `/Game/User_JeHoon/`의 AnimSequence·몽타주·AnimBlueprint·BlendSpace만 허용한다. 계획과 HEAD가 일치해야 하므로 검증은 커밋 전에 실행한다. [기준](../../../Docs/PROJECT_PLAN.md#4-6-미사용-프로젝트-에셋-정리)
+- 21번: 소유 정보가 없는 기존 대상은 변경하지 않고 중단한다. 명세 [MonsterContentSpecs.json](MonsterContentSpecs.json).
+- 22번: 검토한 `Saved/Automation/AssetCleanup/DeletionPlan.json`만 처리한다(`schema_version=1`, `base_commit`, `retained_roots`, 대상별 `package`·`asset_class`·`file`·`bytes`·`sha256`). 계획을 자동 생성하지 않으며 `/Game/User_JeHoon/`의 AnimSequence·몽타주·AnimBlueprint·BlendSpace만 허용한다. 계획과 HEAD가 일치해야 하므로 검증은 커밋 전에 실행한다.
 
 ## 24~28 스킬·VFX
 
@@ -122,8 +122,8 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 | 27 | `AuditSkillVfxDirections.py` | 스킬 DA의 체인·Niagara 방향 값 감사 | `-ChainSkillsAudit`. 결과 `Saved/Automation/SkillVfxDirection/AssetAudit.json` |
 | 28 | `CreateSkillVfxDirectionDerivatives.py` | 기존 파생본 읽기 전용 검사 | `-SkillVfxDirectionAuthor`(가시엄니 파생본 1개 작성) |
 
-- 24번: 적용·검증은 커밋 전, 명세의 기준 HEAD에서 한다. 커밋 후 다시 적용하지 않는다. [기준](../../../Docs/PROJECT_PLAN.md#4-8-기본-공격-외-스킬-정리)
-- 26번 명세 [DrGameSkillSpecs.json](DrGameSkillSpecs.json). 재실행으로 수동 수정을 덮어쓰지 않는다. 각 옵션에 `-DrGameSkillsVerifyOnly`를 함께 주면 읽기 전용 검사다. 마이그레이션 옵션끼리는 함께 쓸 수 없다. [기준](../../../Docs/PROJECT_PLAN.md#4-9-구입-vfx와-sfx-도입)
+- 24번: 적용·검증은 커밋 전, 명세의 기준 HEAD에서 한다. 커밋 후 다시 적용하지 않는다.
+- 26번 명세 [DrGameSkillSpecs.json](DrGameSkillSpecs.json). 재실행으로 수동 수정을 덮어쓰지 않는다. 각 옵션에 `-DrGameSkillsVerifyOnly`를 함께 주면 읽기 전용 검사다. 마이그레이션 옵션끼리는 함께 쓸 수 없다.
 
 | 26번 옵션 | 동작 | 결과 폴더(`Saved/Automation/`) |
 |---|---|---|
@@ -196,13 +196,13 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 
 | 도구 | 기본 실행 | 옵션·결과 |
 |---|---|---|
-| `RestoreSwordTraceMesh.py` | 유닛 BP 6종의 판정 전용 `Sword` 컴포넌트에 `SM_Sword`(BladeBase/BladeTip 소켓) 복구 | 결과 `Saved/RestoreSwordTraceMesh.json`. [기준](../../../Docs/PROJECT_PLAN.md#4-12-타겟행동-세부-규칙) |
-| `ConfigureTownLevel.py` | `Core/Gameplay`를 복제해 `Core/Town` 작성(원본 미저장) | `-TownInventoryOnly`, `-TownThemes`, `-TownPolish`, `-TownScreenshot`. 결과 `Saved/Automation/Town`. [기준](../../../Docs/PROJECT_PLAN.md#4-15-마을-레벨) |
-| `BakeCombatArenaEnvironments.py` | `Blueprint/Environment/`에 전투장 환경 Blueprint 3종(MeadowBloom·DungeonStone·IceCitadel) 작성(기존 보존) | `-ArenaEnvironmentOverwrite`, `-ArenaEnvironmentVerifyOnly`. [기준](../../../Docs/PROJECT_PLAN.md#4-13-통합-gameplay와-npc-상점) |
+| `RestoreSwordTraceMesh.py` | 유닛 BP 6종의 판정 전용 `Sword` 컴포넌트에 `SM_Sword`(BladeBase/BladeTip 소켓) 복구 | 결과 `Saved/RestoreSwordTraceMesh.json`. |
+| `ConfigureTownLevel.py` | `Core/Gameplay`를 복제해 `Core/Town` 작성(원본 미저장) | `-TownInventoryOnly`, `-TownThemes`, `-TownPolish`, `-TownScreenshot`. 결과 `Saved/Automation/Town`. |
+| `BakeCombatArenaEnvironments.py` | `Blueprint/Environment/`에 전투장 환경 Blueprint 3종(MeadowBloom·DungeonStone·IceCitadel) 작성(기존 보존) | `-ArenaEnvironmentOverwrite`, `-ArenaEnvironmentVerifyOnly`. |
 | `BakeEncounterStageVisuals.py` | `DA_EncounterStageVisuals` 작성(기존 보존) | `-EncounterVisualsOverwrite`(Warden 손 부착 변환 갱신) |
 | `BakeEncounterMaze.py` | 공통 미로 V7 작성(기존 보존) | `-EncounterMazeOverwrite`, `-EncounterMazeAudit`(검사), `-EncounterMazeConsolidate`(참조 없는 V0~6 삭제). Audit·Consolidate는 Overwrite와 함께 쓸 수 없다 |
-| `ConfigureEncounterSurfaces.py` | 미로 텍스처 재질 작성 | `-EncounterStoneColorOnly`, `-EncounterStoneDetailOnly`, `-EncounterMasonryOnly`, `-EncounterCeilingOnly`(해당 단계만). 결과 `Saved/Automation/` 아래 단계별 폴더. [기준](../../../Docs/PROJECT_PLAN.md#4-13-통합-gameplay와-npc-상점) |
+| `ConfigureEncounterSurfaces.py` | 미로 텍스처 재질 작성 | `-EncounterStoneColorOnly`, `-EncounterStoneDetailOnly`, `-EncounterMasonryOnly`, `-EncounterCeilingOnly`(해당 단계만). 결과 `Saved/Automation/` 아래 단계별 폴더. |
 | `ConfigureSnapshotContent.py` | 로컬 Snapshot 검증용 콘텐츠·샘플 슬롯 작성 | [실행 명령](../../../Docs/MULTIPLAYER.md#11-개발-실행-참조) |
 | `ConfigureMenuPreview.py` | MainMenu 스테이지·표시 전용 프리뷰 설정(Designer 위젯 보존) | 없음 |
 | `ConfigureCombatContent.py` | 검토된 폐기 스킬 DA 제거 | 없음 |
-| `BuildLocalization.py` | 현지화 리소스 작성 | `--check`(정적 검사). 일반 Python으로 실행. [현지화 보류](../../../AGENTS.md#현지화-보류) |
+| `BuildLocalization.py` | 현지화 리소스 작성 | `--check`(정적 검사). 일반 Python으로 실행. |
