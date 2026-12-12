@@ -209,33 +209,13 @@ bool FCombatLegacyPartySlotsTest::RunTest(const FString& Parameters)
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatLegacyRequestRejectionTest, "ProjectA.Combat.Requests.RetiredImmediateCommandsReject", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatAuthorityResetTest, "ProjectA.Combat.Requests.ResetDiscardsBindings", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FCombatLegacyRequestRejectionTest::RunTest(const FString& Parameters)
+bool FCombatAuthorityResetTest::RunTest(const FString& Parameters)
 {
     using namespace CombatActionRequestTests;
     FFixture Fixture;
     if (!TestTrue(TEXT("Request fixture initializes"), Fixture.Initialize())) return false;
-    const float HP = Fixture.Enemy->GetAttributeSet()->GetHP();
-    const int32 MP = Fixture.First->GetCurrentMP();
-    const FVector Location = Fixture.First->GetActorLocation();
-    for (ECombatActionKind Kind : { ECombatActionKind::Move, ECombatActionKind::Skill, ECombatActionKind::HealingItem, ECombatActionKind::EndTurn })
-    {
-        FCombatActionRequest Request;
-        Request.Kind = Kind;
-        Request.RunId = Fixture.Identity.RunId;
-        Request.HostEpoch = Fixture.Identity.HostEpoch;
-        Request.ParticipantBindingId = Fixture.Authority()->GetParticipantBindingId(Fixture.Host);
-        Request.UnitId = Fixture.Authority()->GetUnitId(Fixture.First);
-        Request.TargetUnitId = Fixture.Authority()->GetUnitId(Fixture.Enemy);
-        Request.SkillId = Fixture.Skill->GetPrimaryAssetId();
-        Request.TargetCoord = Fixture.EnemyTile->GridCoord;
-        Request.RequestSequence = 1;
-        TestTrue(TEXT("Controller cannot dispatch the retired command"), Fixture.Host->SubmitCombatActionRequest(Request).Result != ECombatRequestResult::Accepted);
-    }
-    TestEqual(TEXT("Rejected commands preserve enemy HP"), Fixture.Enemy->GetAttributeSet()->GetHP(), HP);
-    TestEqual(TEXT("Rejected commands preserve MP"), Fixture.First->GetCurrentMP(), MP);
-    TestEqual(TEXT("Rejected movement preserves location"), Fixture.First->GetActorLocation(), Location);
     Fixture.Authority()->Reset();
     TestFalse(TEXT("Reset invalidates original ownership bindings"), Fixture.Authority()->CanControllerControl(Fixture.Host, Fixture.First));
     TestFalse(TEXT("Reset discards runtime IDs"), Fixture.Authority()->GetUnitId(Fixture.First).IsValid());

@@ -175,9 +175,9 @@ flowchart LR
 
 **아이템 카탈로그** ([ITEM_DESIGN_DRAFT.csv](../DataCatalogs/ITEM_DESIGN_DRAFT.csv), 103행, `RunItemCatalog`)
 
+- 화살통 탄약은 `효과`의 `탄약 N`·`탄약 제한 없음`에서 읽으며 둘 다 없으면 행을 거절한다.
 - 29열(기획 23열 + `최대 HP`·`최대 HP(%)`·`힘`·`민첩`·`지능`·`최대 MP`). `외형 에셋`은 `/Game/` 패키지 경로이고 `+`로 추가 외형을 잇는다. `연동 에셋`은 `;`로 구분한 고정 스킬 경로다.
 - 아이템 식별자는 `아이템 ID`(`FRunItemDefinition.ItemId`)이며 대표 외형도 중복을 거절한다. 모든 아이템은 `Item.Equipment` 태그를 갖는다. 기획 아이템은 `RunWeaponSkillRules`에서 `FixedSkills`를 그대로 부여하고 밸런스 버전 0을 쓴다.
-- 퇴역한 [WEAPON_ASSETS.csv](../DataCatalogs/WEAPON_ASSETS.csv)는 런타임이 읽지 않으며 `RunItemShopCatalog::LoadFromString` 테스트 형식으로만 남는다.
 - `RunItemShopCatalog::Load`는 모든 행의 `URunEquipmentCatalog::ResolveProfile` 성공을 요구한다. 잘못된 입력은 카탈로그 전체를 거절하고 기존 출력을 보존한다.
 - 가격은 `1~2,147,483,647` 정수만 허용한다(앞뒤 공백·선행 `+`·선행 0 허용). `등급`은 5개 색 이름과 일치, `분류 근거`는 빈 값·제어 문자·256자 초과를 거절한다.
 - 표시명은 식별자가 아니다. 경로 기반 ID와 GameplayTag 분류를 쓴다. 이전 4·5·6·7열 CSV의 해석은 유지한다.
@@ -200,7 +200,9 @@ flowchart LR
 
 - 런타임이 읽는 15개: `ITEM_DESIGN_DRAFT`·`ITEM_RARITY_PROBABILITIES`·`SKILL_BALANCE`·`SKILL_RARITY_PROBABILITIES`·`SKILL_STATUS_EFFECTS`·`SKILL_COOLDOWNS`·`ENCOUNTER_POOL`·`TOWNS`·`POTIONS`·`MONSTER_STATS`·`MONSTER_SPAWN_PROBABILITIES`·`MONSTER_ENCOUNTERS`·`PVE_DIFFICULTIES`·`PVE_HEALTH_CURVE`·`ARMOR_ASSETS`(디버그 장비용).
 - `ProjectA.Build.cs`의 UFS RuntimeDependency에는 `SKILL_COOLDOWNS`·`TOWNS`를 포함한 15개가 모두 등록되어 있다.
-- `SKILL_EFFECT_ASSETS`·`SKILL_CREATION_STATUS`·`SKILL_SOUND_ASSETS`·`MONSTER_ASSETS`는 자료 목록, `WEAPON_ASSETS`는 퇴역 목록이다(DataCatalogs 전체 20개).
+- `SKILL_EFFECT_ASSETS`·`SKILL_CREATION_STATUS`·`SKILL_SOUND_ASSETS`·`MONSTER_ASSETS`는 자료 목록이다(DataCatalogs 전체 19개). 퇴역 `WEAPON_ASSETS`는 2026-12-12 삭제했다(Git 이력).
+- 런타임 CSV의 일부 열은 판정에 쓰이지 않는 기획 참고 열이다: `ITEM_RARITY` 적용 범위, `ENCOUNTER_POOL` 상점 종류·속성·판매 대상·구현 상태, `MONSTER_STATS` 공격 피해(참고)·공격 선딜(초·참고), `MONSTER_SPAWN` 전체 후보 기준 확률, `SKILL_COOLDOWNS`·`SKILL_STATUS_EFFECTS` 스킬 이름, `ITEM_DESIGN` 스킬 단계·상태·비고. 수정해도 게임 동작은 바뀌지 않는다.
+- `ENCOUNTER_POOL`의 비활성 폐기 ID 행은 ID 재사용 방지와 기존 저장 호환을 위해 남긴다.
 - CSV 변경은 이후 새 일반 Run에만 반영된다. 예외: `SKILL_COOLDOWNS`는 전투마다 다시 읽는다.
 
 **기존 경로(버전 0·prototype·개발 협동)**
@@ -285,12 +287,11 @@ flowchart LR
 
 ### 4-1 스킬 이펙트 에셋 목록
 
-- [SKILL_EFFECT_ASSETS.csv](../DataCatalogs/SKILL_EFFECT_ASSETS.csv): 퇴역·공유 원본 577행 + 신규 Niagara 123행 = 700행. 12열·UTF-8 BOM. 기존 577행은 바이트 단위로 보존한다.
+- [SKILL_EFFECT_ASSETS.csv](../DataCatalogs/SKILL_EFFECT_ASSETS.csv): 공유 원본 5행 + 신규 Niagara 123행 = 128행. 12열·UTF-8 BOM. 삭제된 에셋을 가리키던 572행은 2026-12-12 지웠다(Git 이력).
 - 열: `계열, 세부 분류, 속성·테마, 에셋 형식, 원본 팩, 위치, 에셋 이름, 분류 근거, 확인 사항, 게임 내 이름, 스킬 방식, 방식 분류 기준`.
-- 삭제 대상 572행은 `확인 사항`에 삭제 상태를 표시하며 삭제된 경로를 설치 상태로 읽지 않는다.
-- `스킬 방식`: 기존 577행은 투사체 95·범위형 91·근접공격 28·지원형 68·이동형 5·보조 효과 257·보류 33. 신규 123행은 범위형 24·체인 5·투사체 14·근접공격 4·지원형 13·미생성 보조 63.
+- `스킬 방식`: 보조 효과 67·범위형 24·투사체 14·지원형 13·체인 5·근접공격 4·이동형 1.
 - CSV는 목록이며 태그·에셋을 바꾸지 않고 게임 스킬에 자동 편입하지 않는다.
-- [SKILL_CREATION_STATUS.csv](../DataCatalogs/SKILL_CREATION_STATUS.csv)(700행·10열) `생성 상태`: 기존 행은 `삭제 완료` 176·`보류(원본 삭제)` 396·`보류`(공유 원본) 5, 신규 Niagara 행은 `생성 완료` 60·`보조 효과(미생성)` 63. 기존 생성 명세·도구는 폐기했다.
+- [SKILL_CREATION_STATUS.csv](../DataCatalogs/SKILL_CREATION_STATUS.csv)(128행·10열) `생성 상태`: `보류`(공유 원본) 5, `생성 완료` 60, `보조 효과(미생성)` 63. 두 파일은 같은 행 순서를 유지하며 합치지 않는다. 기존 생성 명세·도구는 폐기했다.
 - `게임 내 이름`은 한국어 표시명이다. 중복 표시명 번호는 행 순서대로 붙이며 등급·강화 단계와 무관하다.
 
 `속성·테마` 열의 기획 배정안(복합 표기 순서: 물리 + 불 + 냉기 + 번개 + 카오스):
@@ -553,7 +554,7 @@ Fab 6팩을 원본 루트에 설치한다(Git 제외, 다른 PC에도 설치 필
 
 - `/Game/User_JeHoon/Assets/`에 메시·재질·애니메이션·리타깃 도구·몬스터 Blueprint를 모으고 팩별 하위 구조를 유지한다. 원본 팩은 `/Game/<팩명>/`에서 직접 참조한다.
 - `Blueprint`·`LEVEL`·`UI`·`Localization`은 기존 위치다. 마을 재질은 `/Game/User_JeHoon/Town/Materials`. 게임 동작에 쓰이지 않는 에셋은 두지 않는다.
-- `AssetFolderLayout.json`(14개 폴더), `OrganizeReferencedAssetFolders.py`. 이전 219개 패키지 경로는 `DefaultEngine.ini`의 Core Redirect로 연결한다.
+- 폴더 이동 도구는 완료 후 삭제했다. 이전 219개 패키지 경로는 `DefaultEngine.ini`의 Core Redirect로 연결한다.
 
 ### 4-15 마을 레벨
 
@@ -624,7 +625,7 @@ Fab 6팩을 원본 루트에 설치한다(Git 제외, 다른 PC에도 설치 필
 | 휴식 HP | 20 | 20 | 25 | 25 | 30 | 30 | 35 | 35 | 40 | 40 |
 | 중 골드(G) | 3~5 | 3~6 | 4~7 | 4~8 | 5~9 | 5~10 | 6~11 | 6~12 | 7~13 | 8~15 |
 
-- 곡선 버전 1의 최종 HP = `ceil(기준 HP × 해당 몬스터 기초 HP / 편성의 최대 기초 HP)`. 파티 HP 계수를 다시 곱하지 않는다.
+- 곡선 버전 1의 최종 HP = `ceil(기준 HP × 해당 몬스터 기초 HP / 편성의 최대 기초 HP)`. 파티 HP 계수를 다시 곱하지 않는다. 그래서 v1에서 `MONSTER_ENCOUNTERS`의 `HP 배율`과 인원 보정은 편성 안 몬스터 사이 비율만 바꾸며 절대 HP는 기준 HP가 정한다(2026-12-12 유지 결정).
 - 기준 HP는 1~1,000,000 정수, 묶음별 증가와 하 < 중 < 상을 요구한다. CSV 오류면 Run 생성을 거절한다.
 - 곡선 버전 0은 기초 HP에 저장된 HP 배율을 곱한다.
 - 골드는 구간 값에 배율을 곱해 반올림하고 1~1000G로 검사한다.
@@ -748,7 +749,7 @@ Fab 6팩을 원본 루트에 설치한다(Git 제외, 다른 PC에도 설치 필
 
 - 새 싱글 마을 Run(20전투·마을 20곳) 외에 기존 통로 목표 Run(20전투·60선택), 2/10전투 저장, 개발 협동 10전투 경로를 보존한다.
 - 미지원 이전 대상·범위·커스텀 능력은 명시 프로필을 요구하며 다른 효과로 자동 변환하지 않는다. Streaming/Level Instance는 쓰지 않는다.
-- TestMap·BP_PartyPlayerController·TestGameModebase는 삭제 상태이며 자동 복원하지 않는다. WorldMap 레벨은 삭제했고 native class와 WorldMapGameModeBase는 호환용으로 남긴다.
+- TestMap·BP_PartyPlayerController·TestGameModebase는 삭제 상태이며 자동 복원하지 않는다. WorldMap 레벨과 `WorldMapGameModeBase`는 삭제했다.
 - 로컬 Snapshot·Listen Server·개발용 관리 저장을 계정 인증, Steam 연결, PlayFab 운영, 결과 검증, MMR 완료로 기록하지 않는다.
 
 ## 9 공통 검증과 실행 책임
@@ -764,7 +765,6 @@ Fab 6팩을 원본 루트에 설치한다(Git 제외, 다른 PC에도 설치 필
 | `RunProgressRules` / `FRunSaveFormat` | `Game/Run/` | 20전투(마을·통로)와 2/10전투 경로 분리 검증, 저장 v1~v6 해석 |
 | `RunRecoveryRules` / `CombatConsumableRules` | `Game/Run/RunRecoveryTypes.h`, `Combat/Round/` | 소모품 태그·재고·최대 MP 계산, GAS 회복과 발동 후 수량 차감 |
 | `URunStateSubsystem::CommitSaveCandidate` | `Game/Run/RunStateSubsystem.h` | 후보 계산 후 저장하고 성공한 상태만 공개 |
-| 이전 순차 턴 API | `Combat/Legacy/*Legacy.cpp` | `ACombatManager`·`APartyPlayerController`·`AUnitBase`의 이전 턴 함수를 비활성 정의로 분리(별도 클래스 없음). 리플렉션 이름·에셋 참조만 보존하고 호출은 무동작 또는 거절 |
 
 - `Combat/AI/PartyControlTypes`는 저장·체크포인트가 쓰는 조작 유형 정의다. `UPartyAutoCombatComponent`는 참조가 없어 삭제했다([2절](#2-모듈과-책임)).
 

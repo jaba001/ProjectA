@@ -79,14 +79,21 @@ namespace
         return Path.IsValid() && Text.StartsWith(TEXT("/Game/")) && FPackageName::IsValidObjectPath(Text);
     }
 
-    int32 ParseAmmo(const FString& Effect)
+    // Quiver ammo comes from the effect text, so a row without a readable amount is rejected instead of defaulting.
+    // 화살통 탄약은 효과 문구에서 읽으므로 수량을 읽을 수 없는 행은 기본값 대신 거절합니다.
+    bool ParseAmmo(const FString& Effect, int32& OutAmmo)
     {
-        if (Effect.Contains(TEXT("탄약 제한 없음"))) return CombatRoundRules::MaximumAmmo;
+        if (Effect.Contains(TEXT("탄약 제한 없음")))
+        {
+            OutAmmo = CombatRoundRules::MaximumAmmo;
+            return true;
+        }
         const int32 Start = Effect.Find(TEXT("탄약 "));
-        if (Start == INDEX_NONE) return 0;
+        if (Start == INDEX_NONE || Start + 3 >= Effect.Len() || !FChar::IsDigit(Effect[Start + 3])) return false;
         int32 Value = 0;
-        for (int32 Index = Start + 3; Index < Effect.Len() && FChar::IsDigit(Effect[Index]); ++Index) Value = Value * 10 + (Effect[Index] - TEXT('0'));
-        return FMath::Clamp(Value, 0, CombatRoundRules::MaximumAmmo);
+        for (int32 Index = Start + 3; Index < Effect.Len() && FChar::IsDigit(Effect[Index]) && Value <= CombatRoundRules::MaximumAmmo; ++Index) Value = Value * 10 + (Effect[Index] - TEXT('0'));
+        OutAmmo = FMath::Clamp(Value, 0, CombatRoundRules::MaximumAmmo);
+        return true;
     }
 }
 
@@ -181,7 +188,7 @@ bool RunItemCatalog::LoadFromString(FString CsvText, TArray<FRunItemDefinition>&
         Item.MagicDamage = Entry.MagicDamage;
         Item.PhysicalReduction = Entry.PhysicalReduction;
         Item.Stats = Entry.Stats;
-        if (TypeTag == EquipmentCombatRules::QuiverTag) Item.AmmoCapacity = ParseAmmo(Entry.Effect);
+        if (TypeTag == EquipmentCombatRules::QuiverTag && !ParseAmmo(Entry.Effect, Item.AmmoCapacity)) return Fail(TEXT("화살통 효과에 `탄약 N` 또는 `탄약 제한 없음`이 없습니다."));
 
         TArray<FString> VisualParts;
         FString(Row[ItemDesignColumn::Visual]).ParseIntoArray(VisualParts, TEXT("+"));

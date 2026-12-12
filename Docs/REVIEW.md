@@ -247,28 +247,15 @@ MainMenu에서 새 싱글 게임을 시작하면 `Core/Town` 레벨이 열린다
 - [ ] 개발 협동(2인)·Snapshot 상대 전투가 기존처럼 시작된다.
 - [ ] 패키지 빌드에 `TOWNS.csv`·`SKILL_COOLDOWNS.csv`가 포함된다.
 
-## 31 감사 결정 대기 21건
+## 31 감사 결정 21건 대리 결정(2026-12-12)
 
-선택하면 반영한다. 감사 결과 20건과 적용 중 나온 질문 1건(21번)의 요지다. `OrganizeValidationWidgets` 문서 정리 건은 이미 반영했다.
+사용자 위임으로 에이전트가 결정했다. 밸런스·현지화 문구·에셋 연출은 바꾸지 않는 쪽을 택했다. 바꾸고 싶은 항목은 번호로 알려주면 된다.
 
-1. 전투 이전 스텁(`PartyPlayerControllerLegacy`·`UnitBaseLegacy`·`CombatActionTypes`)과 관련 테스트를 지울까?
-2. 런타임 생성 연출(전투장 프로필 표·던전 조명·원시 도형 상점 부스)을 에디터 에셋으로 옮길까, 유지할까?
-3. 근접 참격 VFX 규칙·스테이지 소품 생성자 기본값을 DataAsset으로 옮길까?
-4. 백과사전 상태이상·공식 탭을 오토배틀 기준으로 바꿀까(초·펄스·라운드 표기와 문구 승인 필요)?
-5. 스킬 툴팁에서 SAP를 빼고 쿨타임을 보일까?
-6. 수동 실행 에디터 도구 2종(던전 내부 촬영, 퇴역 스킬 핀 정리)을 지울까?
-7. 완료된 이동 도구(`ResetSkillContent.py`·`OrganizeReferencedAssetFolders.py`)와 C++ 함수 6개를 지울까?
-8. `DA_HealthPotion` 설명의 "AP 1"을 고칠까(현지화 동결 예외 필요)?
-9. 로딩 화면 팁 `TipPlanning`(라운드 계획 설명)을 삭제·교체·유지 중 무엇으로 할까?
-10. 미사용 StateTree·GameplayStateTree·AIAssistant 플러그인을 끌까?
-11. 자체 GameMode가 없는 맵의 기본 GameMode를 무엇으로 할까(TopDown 템플릿은 저장소에 없음)?
-12. 화살통 탄약을 `효과` 문구에서 읽는 대신 검증 강화·열 추가·유지 중 무엇으로 할까?
-13. PvE HP 곡선 v1에서 `HP 배율`·인원 보정이 절대 HP를 바꾸지 않는다. 유지(참고용 표시)·새 곡선 버전 중 무엇으로 할까?
-14. 런타임이 읽지 않는 CSV 열을 참고용으로 표시·삭제·유지 중 무엇으로 할까?
-15. `ENCOUNTER_POOL`의 폐기 비활성 16행을 삭제·ID 예약 표시·유지 중 무엇으로 할까?
-16. 코드 미참조 `WEAPON_ASSETS.csv`를 삭제할까, 퇴역 기록으로 둘까?
-17. `SKILL_CREATION_STATUS.csv`를 `SKILL_EFFECT_ASSETS.csv`에 합칠까?
-18. 삭제된 에셋을 가리키는 스킬 VFX 목록 572행을 지울까?
-19. `ITEM_DESIGN_DRAFT`의 `상태`·`비고` 열을 갱신·비우기·유지 중 무엇으로 할까?
-20. `MONSTER_ASSETS.csv`를 지우고 `MonsterContentSpecs.json`·`MONSTER_STATS.csv`만 둘까?
-21. `WorldMapGameModeBase`(이전 월드맵용)를 지울까?
+- 반영: 1 전투 이전 스텁·`CombatActionTypes` 삭제(에셋 참조 0), 6·7 완료된 일회성 에디터 도구와 C++ 함수 삭제(`LoadAssetWithExternalObjects`만 유지), 10 StateTree·GameplayStateTree 플러그인 끔(AIAssistant는 에디터 편의로 유지), 11 기본 GameMode를 엔진 `GameModeBase`로, TopDown 에디터 기본값 제거, 12 화살통 탄약을 읽을 수 없는 행은 거절, 16 `WEAPON_ASSETS.csv` 삭제, 18 삭제 에셋을 가리키던 스킬 VFX 572행 삭제(두 CSV 128행), 21 `WorldMapGameModeBase` 삭제.
+- 유지: 2·3 런타임 생성 연출과 VFX·소품 기본값(시각 검수 없이 옮기지 않음), 5 툴팁 SAP 유지·쿨타임 미표시(TODO 133과 쿨타임 시험값 3초 확정 전), 13 PvE HP 곡선 v1 유지(배율은 비율만 바꿈을 문서화), 14 참고 열 유지(PROJECT_PLAN에 명시), 15 폐기 ID 행은 ID 예약으로 유지, 17 두 스킬 CSV는 합치지 않음, 19 아이템 `상태`·`비고`는 설계 메모로 유지, 20 `MONSTER_ASSETS.csv`는 참고 목록으로 유지.
+- 다음 현지화 작업 때: 4 백과사전 상태이상·공식 탭 오토배틀 문구, 8 `DA_HealthPotion`의 "AP 1" 문구, 9 로딩 팁 `TipPlanning` 교체. 현지화 동결 중이라 지금은 그대로 둔다.
+
+확인할 것:
+
+- [ ] 에디터를 열 때 StateTree 플러그인 비활성 관련 경고·누락 에셋이 없다.
+- [ ] 기존 저장의 화살통 탄약(3·5·제한 없음)이 그대로 보인다.

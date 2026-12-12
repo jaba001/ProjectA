@@ -2,7 +2,6 @@
 
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
-#include "Combat/Commands/CombatActionTypes.h"
 #include "Combat/AI/PartyControlTypes.h"
 #include "Game/Run/RunTypes.h"
 #include "CombatActionAuthority.generated.h"

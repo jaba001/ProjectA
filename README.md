@@ -81,7 +81,7 @@ C++ 파일을 추가·삭제하거나 이름을 바꾼 뒤 프로젝트 파일 �
 
 ### 3-1 DataCatalogs
 
-- `DataCatalogs/`의 CSV는 20개다. `*` 표시 13개는 새 Run 생성 시 읽어 Run에 고정한다.
+- `DataCatalogs/`의 CSV는 19개다. `*` 표시 13개는 새 Run 생성 시 읽어 Run에 고정한다.
 - CSV 수정은 이후 새 Run에만 반영되며 기존 저장은 바뀌지 않는다. 예외: `SKILL_COOLDOWNS`는 전투 시작마다 읽는다.
 - 로더·패키징 등록 상세는 [런타임 CSV](Docs/PROJECT_PLAN.md#3-2-상점-인카운터)를 따른다.
 
@@ -102,7 +102,6 @@ C++ 파일을 추가·삭제하거나 이름을 바꾼 뒤 프로젝트 파일 �
 | [PVE_HEALTH_CURVE](DataCatalogs/PVE_HEALTH_CURVE.csv)* | 10묶음×3난이도의 기준 HP |
 | [SKILL_COOLDOWNS](DataCatalogs/SKILL_COOLDOWNS.csv) | 스킬 62종의 쿨타임(현재 전부 3초 시험값). Run에 저장하지 않음 |
 | [ARMOR_ASSETS](DataCatalogs/ARMOR_ASSETS.csv) | 퇴역한 ROG 시범 방어구·망토 6종(DebugCombat 장비 목록 전용) |
-| [WEAPON_ASSETS](DataCatalogs/WEAPON_ASSETS.csv) | 퇴역한 무기 목록 14행. 런타임 미사용, 테스트 형식으로만 유지 |
 | [MONSTER_ASSETS](DataCatalogs/MONSTER_ASSETS.csv) | 몬스터 13종의 원본 팩·Blueprint·메시 경로(참고 자료) |
 | [SKILL_EFFECT_ASSETS](DataCatalogs/SKILL_EFFECT_ASSETS.csv) · [SKILL_CREATION_STATUS](DataCatalogs/SKILL_CREATION_STATUS.csv) · [SKILL_SOUND_ASSETS](DataCatalogs/SKILL_SOUND_ASSETS.csv) | VFX·스킬 생성 현황·SFX 원본 목록과 연결 기록(참고 자료) |
 

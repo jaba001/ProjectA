@@ -116,7 +116,7 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 
 | 번호 | 도구 | 기본 실행 | 옵션·결과 |
 |---|---|---|---|
-| 24 | `ResetSkillContent.py` | 퇴역 명세 감사 | `-SkillResetApply`, `-SkillResetVerifyOnly`, `-SkillResetResume`(중단된 적용 재개). 결과 `Saved/Automation/SkillReset/` |
+| 24 | (제거) | 완료된 퇴역 스킬 정리 도구는 2026-12-12 삭제 | 이력은 [RetiredSkillContent.json](RetiredSkillContent.json)·Git |
 | 25 | `AuditDrGameVfx.py` | 구입 VFX/SFX 6팩 읽기 전용 감사 | 결과 `Saved/Automation/DrGameSkills/Inventory.json` |
 | 26 | `CreateDrGameSkills.py` | 스킬 60개·상점 풀·Run 풀 작성, 기본 파티 연결 | 아래 참조 |
 | 27 | `AuditSkillVfxDirections.py` | 스킬 DA의 체인·Niagara 방향 값 감사 | `-ChainSkillsAudit`. 결과 `Saved/Automation/SkillVfxDirection/AssetAudit.json` |
@@ -188,14 +188,7 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 
 ## 38 프로젝트 폴더 정리 도구
 
-완료된 이동을 위한 제한된 유지보수 도구다. 부분 실행 뒤에는 기록에 맞는 모드만 재개한다.
-
-| 도구 | 기본 실행 | 옵션 | 기록 |
-|---|---|---|---|
-| `OrganizeReferencedAssetFolders.py` | 이동 전 감사 | `-AssetFoldersApply`, `-AssetFoldersCleanup`, `-AssetFoldersVerifyOnly` | `Saved/AssetFolderOrganization` |
-
-- `AssetFolderLayout.json`의 14개 리소스 폴더를 `Assets` 아래로 옮긴다.
-
+완료된 폴더 이동 도구(`OrganizeReferencedAssetFolders.py`·`AssetFolderLayout.json`)는 2026-12-12 삭제했다. 이전 경로는 `DefaultEngine.ini` Core Redirect가 잇는다.
 
 ## 39 기타 도구
 
