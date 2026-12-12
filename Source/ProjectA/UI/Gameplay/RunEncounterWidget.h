@@ -14,6 +14,8 @@ class UCharacterEquipmentPanel;
 class UCharacterInventoryPanel;
 class UShopItemTooltipWidget;
 class UScaleBox;
+class UCanvasPanel;
+class ATownBuilding;
 struct FGameplayViewState;
 class AGameplayPlayerController;
 struct FRunPartyMember;
@@ -33,8 +35,13 @@ public:
 protected:
     virtual void NativeOnInitialized() override;
     virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+    virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 private:
+    void RefreshTownLabels(const FGameplayViewState& View, bool bVisible);
+    // Follow each labeled building on screen while the overview camera moves.
+    // 전경 카메라가 움직이는 동안 이름표가 각 건물의 화면 위치를 따라가게 합니다.
+    void UpdateTownLabelPositions();
     void HandleSelection(FName EncounterId);
     void HandleLeave(FName ActionId);
     void HandlePurchase(FName OfferId);
@@ -71,6 +78,18 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UBorder> TownClickCatcher;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UCanvasPanel> TownLabelCanvas;
+
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UBorder>> TownLabels;
+
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UTextBlock>> TownLabelTexts;
+
+    TArray<TWeakObjectPtr<ATownBuilding>> TownLabelBuildings;
+
     UPROPERTY(Transient)
     TObjectPtr<UTextBlock> Title;
 

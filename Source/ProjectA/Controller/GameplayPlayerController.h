@@ -68,6 +68,7 @@ public:
     UFUNCTION(Server, Reliable)
     void ServerSetDevelopmentReady(bool bReady);
     void RequestStartDevelopmentCoop();
+    ATownBuilding* FindTownBuilding(FGameplayTag TownTag, int32 SlotIndex) const;
 
 protected:
     virtual void BeginPlay() override;
@@ -91,7 +92,6 @@ private:
     void ResetEncounterPresentation();
     void FinishEncounterPresentation(uint32 Generation);
     void RefreshTownPresentation(const FGameplayViewState& View);
-    ATownBuilding* FindTownBuilding(FGameplayTag TownTag, int32 SlotIndex) const;
     AActor* FindTownOverview(FGameplayTag TownTag) const;
     void ExecuteShopPurchase(FGuid CharacterId, FName OfferId, int32 ExpectedShopRevision);
     void ExecuteItemSale(FGuid RequestId, const FRunItemSaleCommand& Command);

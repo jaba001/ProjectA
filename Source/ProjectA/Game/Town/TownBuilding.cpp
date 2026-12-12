@@ -44,3 +44,9 @@ bool ATownBuilding::TraceClick(const FVector& Start, const FVector& End, float& 
     OutDistance = HitTime * FVector::Distance(Start, End);
     return true;
 }
+
+FVector ATownBuilding::GetLabelLocation() const
+{
+    const FTransform Transform = ClickBox->GetComponentTransform();
+    return Transform.TransformPosition(FVector(0.f, 0.f, ClickBox->GetUnscaledBoxExtent().Z));
+}

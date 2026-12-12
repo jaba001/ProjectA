@@ -68,6 +68,12 @@ namespace
         {
             TStrongObjectPtr<URunSaveGame> Save(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Slot, Error)));
             if (!Save || Save->Phase != ERunPhase::EncounterChoice || Save->TargetRun.EncounterSelectionVersion != 1 || !Save->TargetRun.CompletedEncounterChoices.IsEmpty() || Save->EncounterProgress.AfterCompletedNodeCount != 0 || Save->EncounterProgress.VisitIndex != 0 || !Save->EncounterProgress.SelectedEncounterId.IsNone()) return false;
+            // Towns no longer place the spring, so the disposable save's last slot accepts any service missing from every slot.
+            // 마을에 샘이 더 이상 배치되지 않으므로 일회성 저장의 마지막 슬롯이 어느 슬롯에도 없는 서비스를 받게 합니다.
+            for (FRunTownDefinition& Town : Save->TargetRun.Towns)
+            {
+                if (!Town.Slots.ContainsByPredicate([Tag](const FRunTownSlot& Slot) { return Slot.EncounterTags.HasTagExact(Tag); }) && !Town.Slots.IsEmpty()) Town.Slots.Last().EncounterTags = FGameplayTagContainer(Tag);
+            }
             // Freeze a deterministic service fixture through the real weighted selector; three random visits cannot guarantee every service.
             // 실제 가중치 선택기로 결정적인 서비스 시나리오를 고정하며 무작위 세 방문 안의 서비스 등장을 가정하지 않습니다.
             for (int32 Seed = 0; Seed < 10000; ++Seed)

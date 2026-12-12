@@ -8,6 +8,9 @@
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/ScaleBox.h"
@@ -23,6 +26,8 @@
 #include "Engine/EngineBaseTypes.h"
 #include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Run/RunEquipmentCatalog.h"
+#include "Game/Run/RunTownLayout.h"
+#include "Game/Town/TownBuilding.h"
 #include "UI/Gameplay/GameplayActionButton.h"
 #include "UI/Gameplay/CharacterEquipmentPanel.h"
 #include "UI/Gameplay/CharacterInventoryPanel.h"
@@ -87,7 +92,31 @@ void URunEncounterWidget::NativeOnInitialized()
     UOverlaySlot* CatcherSlot = Root->AddChildToOverlay(TownClickCatcher);
     CatcherSlot->SetHorizontalAlignment(HAlign_Fill);
     CatcherSlot->SetVerticalAlignment(VAlign_Fill);
-    ContentFit = WidgetTree->ConstructWidget<UScaleBox>();
+    // Shop names float above their buildings in the town overview and never block a building click.
+    // 마을 전경에서 상점 이름이 건물 위에 떠 있으며 건물 클릭을 막지 않습니다.
+    TownLabelCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("TownLabelCanvas"));
+    TownLabelCanvas->SetVisibility(ESlateVisibility::Collapsed);
+    UOverlaySlot* LabelSlot = Root->AddChildToOverlay(TownLabelCanvas);
+    LabelSlot->SetHorizontalAlignment(HAlign_Fill);
+    LabelSlot->SetVerticalAlignment(VAlign_Fill);
+    for (int32 Index = 0; Index < RunTownLayout::SlotCount; ++Index)
+    {
+        UBorder* Label = WidgetTree->ConstructWidget<UBorder>();
+        Theme.StyleInset(Label);
+        Label->SetPadding(FMargin(14.0f, 6.0f));
+        UTextBlock* LabelText = WidgetTree->ConstructWidget<UProjectATextBlock>();
+        LabelText->SetJustification(ETextJustify::Center);
+        Theme.StyleText(LabelText, true, 18);
+        Label->SetContent(LabelText);
+        UCanvasPanelSlot* CanvasSlot = TownLabelCanvas->AddChildToCanvas(Label);
+        CanvasSlot->SetAutoSize(true);
+        CanvasSlot->SetAlignment(FVector2D(0.5f, 1.0f));
+        Label->SetVisibility(ESlateVisibility::Collapsed);
+        TownLabels.Add(Label);
+        TownLabelTexts.Add(LabelText);
+    }
+    TownLabelBuildings.SetNum(RunTownLayout::SlotCount);
+    ContentFit =WidgetTree->ConstructWidget<UScaleBox>();
     ContentFit->SetStretch(EStretch::ScaleToFit);
     ContentFit->SetStretchDirection(EStretchDirection::DownOnly);
     UOverlaySlot* ContentSlot = Root->AddChildToOverlay(ContentFit);
@@ -152,7 +181,7 @@ void URunEncounterWidget::NativeOnInitialized()
     Content->AddChildToVerticalBox(MerchantScroll)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
     Actions = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("EncounterActions"));
     MerchantScroll->AddChild(Actions);
-    for (int32 Index = 0; Index < 3; ++Index)
+    for (int32 Index = 0; Index < RunTownLayout::SlotCount; ++Index)
     {
         UGameplayActionButton* Button = WidgetTree->ConstructWidget<UGameplayActionButton>();
         Button->OnActionRequested.AddUObject(this, &URunEncounterWidget::HandleSelection);
@@ -205,9 +234,9 @@ void URunEncounterWidget::NativeOnInitialized()
     DungeonContent->AddChildToVerticalBox(DungeonChoiceTitle)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 8.0f));
     UHorizontalBox* DungeonChoices = WidgetTree->ConstructWidget<UHorizontalBox>();
     DungeonContent->AddChildToVerticalBox(DungeonChoices);
-    // Keep offer indices zero, one and two aligned with the left, straight and right corridors.
-    // 후보 0·1·2의 순서를 각각 왼쪽·직진·오른쪽 통로에 고정합니다.
-    for (int32 Index = 0; Index < 3; ++Index)
+    // One card per building slot in slot order, so every building is reachable from the bar as well as by clicking.
+    // 건물 슬롯 순서대로 카드를 하나씩 두어 클릭뿐 아니라 하단 막대로도 모든 건물에 들어갈 수 있습니다.
+    for (int32 Index = 0; Index < RunTownLayout::SlotCount; ++Index)
     {
         USizeBox* CardSize = WidgetTree->ConstructWidget<USizeBox>();
         CardSize->SetMinDesiredHeight(104.0f);
@@ -361,6 +390,7 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
     TownDepartButton->SetVisibility(bTown && bDungeonChoice ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     TownDepartButton->SetIsEnabled(bTown && bDungeonChoice && bAllowRunCommands);
     TownClickCatcher->SetVisibility(bTown && bDungeonChoice && bAllowRunCommands ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    RefreshTownLabels(View, bTown && bDungeonChoice);
     FText DisplayMessage = View.FlowMessage;
     if (bInShop && Controller && !Controller->GetShopPurchaseMessage().IsEmpty()) DisplayMessage = DisplayMessage.IsEmpty() ? Controller->GetShopPurchaseMessage() : FText::Format(NSLOCTEXT("RunSkillShop", "FlowAndPurchaseMessage", "{0}\n{1}"), DisplayMessage, Controller->GetShopPurchaseMessage());
     if (bInShop && Controller && Controller->IsShopPurchasePending()) DisplayMessage = NSLOCTEXT("RunShop", "Pending", "상점 요청을 처리하는 중입니다.");
@@ -583,9 +613,45 @@ void URunEncounterWidget::RefreshChoiceButtons(const FGameplayViewState& View, b
         Button->SetToolTipText(EncounterShopDescription(Offer));
         if (UTextBlock* Label = Cast<UTextBlock>(Button->GetContent()))
         {
-            Label->SetWrapTextAt(300.0f);
-            Theme.StyleText(Label, true, 20);
+            Label->SetWrapTextAt(150.0f);
+            Theme.StyleText(Label, true, 17);
         }
+    }
+}
+
+void URunEncounterWidget::RefreshTownLabels(const FGameplayViewState& View, bool bVisible)
+{
+    const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
+    for (int32 Index = 0; Index < TownLabels.Num(); ++Index)
+    {
+        ATownBuilding* Building = bVisible && Controller && View.EncounterProgress.Offers.IsValidIndex(Index) ? Controller->FindTownBuilding(View.EncounterProgress.TownTag, Index) : nullptr;
+        TownLabelBuildings[Index] = Building;
+        if (Building) TownLabelTexts[Index]->SetText(EncounterName(View.EncounterProgress.Offers[Index]));
+        else TownLabels[Index]->SetVisibility(ESlateVisibility::Collapsed);
+    }
+    TownLabelCanvas->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    UpdateTownLabelPositions();
+}
+
+void URunEncounterWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+    Super::NativeTick(MyGeometry, InDeltaTime);
+    if (TownLabelCanvas && TownLabelCanvas->IsVisible()) UpdateTownLabelPositions();
+}
+
+void URunEncounterWidget::UpdateTownLabelPositions()
+{
+    APlayerController* Controller = GetOwningPlayer();
+    for (int32 Index = 0; Index < TownLabels.Num(); ++Index)
+    {
+        const ATownBuilding* Building = TownLabelBuildings[Index].Get();
+        FVector2D Position = FVector2D::ZeroVector;
+        // Hide a label whose building is behind the camera instead of mirroring it onto the screen.
+        // 카메라 뒤에 있는 건물의 이름표는 화면에 뒤집어 그리지 않고 숨깁니다.
+        const bool bOnScreen = Controller && Building && UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(Controller, Building->GetLabelLocation(), Position, false);
+        TownLabels[Index]->SetVisibility(bOnScreen ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+        if (!bOnScreen) continue;
+        if (UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(TownLabels[Index]->Slot)) CanvasSlot->SetPosition(Position);
     }
 }
 

@@ -25,6 +25,9 @@ public:
     // Test only the authored click volume so decorative meshes never steal a building click.
     // 장식 메시가 건물 클릭을 가로채지 않도록 제작된 클릭 범위만 검사합니다.
     bool TraceClick(const FVector& Start, const FVector& End, float& OutDistance) const;
+    // World point just above the click volume where the town overview draws this building's shop name.
+    // 마을 전경에서 이 건물의 상점 이름을 그리는 클릭 범위 바로 위 월드 지점입니다.
+    FVector GetLabelLocation() const;
 
 protected:
     UPROPERTY(VisibleAnywhere, Category = "Town")
