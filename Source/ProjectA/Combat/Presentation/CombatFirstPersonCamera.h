@@ -7,6 +7,16 @@
 
 class AUnitBase;
 
+namespace CombatFirstPersonCameraGeometry
+{
+    // Turns toward the unit heading at a bounded rate; returning holds the current yaw.
+    // 유닛 방향으로 제한된 속도로 회전하며 복귀 중에는 현재 방향을 유지합니다.
+    PROJECTA_API float UpdateYaw(float CurrentYaw, float UnitYaw, float DeltaTime, float InterpSpeed, float MaxDegreesPerSecond, bool bReturning);
+    // Builds the follow view template from the tactical POV.
+    // 전술 시점에서 추적 시점 템플릿을 만듭니다.
+    PROJECTA_API FMinimalViewInfo MakeViewTemplate(const FMinimalViewInfo& TacticalPOV, float NearClipPlane);
+}
+
 // A local first-person view target at the followed unit's eyes; it never possesses or rotates the unit.
 // 따라가는 유닛의 눈 위치에 두는 로컬 1인칭 시점이며 유닛을 빙의하거나 회전시키지 않습니다.
 UCLASS(NotPlaceable, Transient)

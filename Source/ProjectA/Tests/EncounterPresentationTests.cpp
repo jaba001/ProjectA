@@ -9,8 +9,6 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Controller/GameplayPlayerController.h"
 #include "Engine/World.h"
-#include "Game/Encounter/EncounterDungeonLayout.h"
-#include "Game/Encounter/EncounterDungeonRoute.h"
 #include "Game/Encounter/EncounterPrototypeStage.h"
 #include "Game/Run/RunEncounterPool.h"
 #include "Misc/PackageName.h"
@@ -214,123 +212,6 @@ bool FEncounterMerchandiseProfilesTest::RunTest(const FString& Parameters)
     Filtered.ItemQuery = FGameplayTagQuery::MakeQuery_MatchTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Rarity.Orange")));
     Selected = Catalog->Resolve(Filtered);
     TestTrue(TEXT("The orange rarity appearance is ready without enabling an inactive encounter in the CSV"), Selected && Selected->ProfileId == FName(TEXT("RarityOrange")));
-    return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEncounterDungeonDoorLifecycleTest, "ProjectA.Run.EncounterPresentation.DoorArrivalDepartureAndCancellation", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FEncounterDungeonDoorLifecycleTest::RunTest(const FString& Parameters)
-{
-    const UWorld::InitializationValues Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false).CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false);
-    TStrongObjectPtr<UWorld> World(UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values));
-    if (!TestTrue(TEXT("A local presentation fixture has a world."), World.IsValid())) return false;
-    AEncounterDungeonRoute* Route = World->SpawnActor<AEncounterDungeonRoute>();
-    AEncounterPrototypeStage* Template = World->SpawnActor<AEncounterPrototypeStage>();
-    AGameplayPlayerController* Controller = World->SpawnActor<AGameplayPlayerController>();
-    if (!Route || !Template || !Controller)
-    {
-        World->DestroyWorld(false);
-        return false;
-    }
-    Template->bUseLibraryVisuals = false;
-    int32 Completions = 0;
-    Route->OnTravelFinished.AddLambda([&Completions]() { ++Completions; });
-    for (int32 Variant = 0; Variant < EncounterDungeonLayout::VariantCount; ++Variant)
-    {
-        TestTrue(TEXT("Every supported layout prepares its cached scenery."), Route->ConfigureLayout(Variant));
-        for (const bool bVisible : {true, true, false, false, true})
-        {
-            Route->SetPresentationVisible(bVisible);
-            for (UNiagaraComponent* Effect : Route->TorchEffects)
-            {
-                if (!TestNotNull(TEXT("Cached torch flames retain a live component across visibility changes."), Effect)) continue;
-                TestEqual(TEXT("Torch visibility follows the route presentation."), Effect->IsVisible(), bVisible);
-                if (!bVisible) TestTrue(TEXT("Hidden torch flames stop immediately without a component tick."), !Effect->IsActive() && !Effect->IsComponentTickEnabled());
-                const FNiagaraSystemInstanceControllerPtr Instance = Effect->GetSystemInstanceController();
-                if (Effect->IsActive() && Instance.IsValid() && Instance->IsValid()) TestEqual(TEXT("Repeated showing and resuming preserves Niagara's solo versus shared tick contract."), Effect->IsComponentTickEnabled(), Instance->IsSolo());
-            }
-        }
-        TestEqual(TEXT("Three doors per room, a section entrance and three choices have paired original leaves."), Route->LeftDoors->GetInstanceCount(), 13);
-        TestEqual(TEXT("The left and right door instances remain paired."), Route->RightDoors->GetInstanceCount(), 13);
-        for (int32 Direction = 0; Direction < 3; ++Direction)
-        {
-            Route->ResetAtJunction();
-            const FVector ChoiceDoor = Route->DoorCenters[EncounterDungeonLayout::ChoiceEntranceDoorIndex + Direction];
-            TestTrue(TEXT("All three choice doors remain in front of the idle camera while selection UI is shown."), ChoiceDoor.X > Route->Camera->GetRelativeLocation().X && Route->Camera->GetRelativeRotation().IsNearlyZero() && FMath::IsNearlyEqual(Route->Camera->FieldOfView, EncounterDungeonLayout::ChoiceFieldOfView));
-            AEncounterPrototypeStage* Stage = Route->ConfigureStage(Template, Direction, FRunEncounterOffer());
-            TestNotNull(TEXT("A room owns a local NPC stage."), Stage);
-            if (!Stage) continue;
-            const int32 Before = Completions;
-            if (!TestTrue(TEXT("Confirmed selection begins arrival travel."), Route->StartTravel(Direction))) continue;
-            const FEncounterDungeonTravelSegment* FirstDoor = Route->TravelSegments.FindByPredicate([](const FEncounterDungeonTravelSegment& Segment) { return Segment.DoorIndex != INDEX_NONE; });
-            TestTrue(TEXT("Only the selected choice doorway opens before its room doorway."), FirstDoor && FirstDoor->DoorIndex == EncounterDungeonLayout::ChoiceEntranceDoorIndex + Direction);
-            for (const FEncounterDungeonTravelSegment& Segment : Route->TravelSegments)
-            {
-                if (!Segment.Start.Equals(Segment.End)) TestTrue(TEXT("Longer rectangular routes cannot accelerate above the retained walking cap."), FVector::Distance(Segment.Start, Segment.End) / Segment.Duration <= EncounterDungeonLayout::MaxWalkSpeed + 0.1f);
-                if (Segment.DoorIndex >= EncounterDungeonLayout::ChoiceEntranceDoorIndex) TestEqual(TEXT("Other choice doorways never open during the selected trip."), Segment.DoorIndex, EncounterDungeonLayout::ChoiceEntranceDoorIndex + Direction);
-            }
-            TestFalse(TEXT("A second travel request cannot replace an active door arrival."), Route->StartTravel(Direction));
-            float ApproachSeconds = 0.f;
-            for (const FEncounterDungeonTravelSegment& Segment : Route->TravelSegments)
-            {
-                if (Segment.DoorIndex != INDEX_NONE) break;
-                ApproachSeconds += Segment.Duration;
-            }
-            Route->Tick(ApproachSeconds + 0.3f);
-            const FVector ChoiceForward = EncounterDungeonLayout::GetChoiceDoorRotation(Direction).GetForwardVector();
-            TestTrue(TEXT("The camera waits outside its selected doorway while it opens."), FVector::DotProduct(Route->Camera->GetRelativeLocation() - ChoiceDoor, ChoiceForward) < 0.f && Route->IsTraveling() && Completions == Before);
-            Route->Tick(10.f);
-            TestTrue(TEXT("A frame hitch completes arrival once at the configured NPC camera."), !Route->IsTraveling() && Route->Camera->GetComponentLocation().Equals(Stage->Camera->GetComponentLocation()) && Completions == Before + 1);
-            if (!TestTrue(TEXT("Departure reuses the current room instead of resetting to the junction."), Route->StartExitTravel())) continue;
-            Route->Tick(10.f);
-            TestTrue(TEXT("Departure finishes beyond the rear door and preserves the NPC until the cache swap."), !Route->IsTraveling() && Route->GetPresentedStage() == Stage && Route->Camera->GetRelativeLocation().X > EncounterDungeonLayout::GetDoorCenter(Direction, Variant, true).X && Completions == Before + 2);
-            const FVector LoopDoor = EncounterDungeonLayout::GetLoopDoorCenter(Direction, Variant);
-            const FVector Forward = EncounterDungeonLayout::GetBranchRotation(Direction).GetForwardVector();
-            const FVector LoopStop = LoopDoor - Forward * EncounterDungeonLayout::DoorCoverDistance + FVector(0.f, 0.f, EncounterDungeonLayout::EyeHeight);
-            TestTrue(TEXT("Departure remains on the branch center line and stops in front of the closed loop door."), Route->Camera->GetRelativeLocation().Equals(LoopStop));
-            Route->Tick(1.f);
-            TestEqual(TEXT("An idle frame cannot repeat a completed departure callback."), Completions, Before + 2);
-            Route->FinishAtStage();
-            TestTrue(TEXT("Continue can restore directly to arrival without replaying entry."), !Route->IsTraveling() && Route->Camera->GetComponentLocation().Equals(Stage->Camera->GetComponentLocation()));
-            TestTrue(TEXT("The restored room can depart through its rear doorway."), Route->StartExitTravel());
-            Controller->DungeonRoute = Route;
-            Controller->bEncounterExitTransition = true;
-            Controller->bEncounterPresentationTransition = true;
-            const uint32 OldGeneration = Controller->PresentationGeneration;
-            Controller->ResetEncounterPresentation();
-            Controller->FadeEncounterExit(OldGeneration);
-            Controller->FinishEncounterExit(OldGeneration);
-            TestTrue(TEXT("Cancellation invalidates old exit callbacks and stops the cached route."), Controller->PresentationGeneration != OldGeneration && !Controller->bEncounterExitTransition && !Controller->bEncounterPresentationTransition && !Route->IsTraveling() && !Route->GetPresentedStage());
-            TestTrue(TEXT("The next section opens its matching doorway without an NPC stage."), Route->StartLoopEntrance());
-            const FVector EntranceDoor = Route->DoorCenters[EncounterDungeonLayout::LoopEntranceDoorIndex];
-            TestTrue(TEXT("The incoming door begins at the same distance and facing as the outgoing closed door."), FMath::IsNearlyEqual(EntranceDoor.X - Route->Camera->GetRelativeLocation().X, EncounterDungeonLayout::DoorCoverDistance) && Route->Camera->GetRelativeRotation().IsNearlyZero());
-            Route->Tick(0.3f);
-            TestTrue(TEXT("Door opening finishes before the camera crosses into the new junction."), Route->IsTraveling() && Route->Camera->GetRelativeLocation().X < EntranceDoor.X);
-            Route->Tick(10.f);
-            TestTrue(TEXT("A frame hitch completes the incoming doorway once at the ordinary junction."), !Route->IsTraveling() && Route->Camera->GetRelativeLocation().Equals(FVector(0.f, 0.f, EncounterDungeonLayout::EyeHeight)) && Completions == Before + 3);
-            TestTrue(TEXT("An incoming doorway can be cancelled and cannot continue from stale travel segments."), Route->StartLoopEntrance());
-            Route->ResetAtJunction();
-            Route->Tick(10.f);
-            TestEqual(TEXT("Cancellation cannot replay an incoming door completion."), Completions, Before + 3);
-            Route->SetPresentationVisible(false);
-            TestFalse(TEXT("Prepared or hidden rooms hide their doors and seam covers too."), Route->LeftDoors->IsVisible() || Route->RightDoors->IsVisible() || Route->DoorSeals->IsVisible());
-            Route->SetPresentationVisible(true);
-            TestTrue(TEXT("PvE enters the chosen corridor without an NPC stage."), Route->StartCombatTravel(Direction));
-            TestFalse(TEXT("PvE travel cannot be replaced while its doors are opening."), Route->StartCombatTravel((Direction + 1) % 3));
-            Route->Tick(100.f);
-            TestTrue(TEXT("PvE stops before the terminal door and completes exactly once."), !Route->IsTraveling() && !Route->GetPresentedStage() && Route->Camera->GetRelativeLocation().Equals(LoopStop) && Completions == Before + 4);
-            Controller->bCombatEntryTransition = true;
-            Controller->bCombatTravelFinished = true;
-            Controller->bEncounterPresentationTransition = true;
-            const uint32 CombatGeneration = Controller->PresentationGeneration;
-            Controller->ResetEncounterPresentation();
-            Controller->TryRevealCombat(CombatGeneration);
-            Controller->RevealCombat(CombatGeneration);
-            TestTrue(TEXT("A cancelled PvE entry cannot reveal a stale arena or keep input blocked."), !Controller->bCombatEntryTransition && !Controller->bEncounterPresentationTransition && !Controller->bCombatTravelFinished);
-        }
-    }
-    Route->OnTravelFinished.Clear();
-    World->DestroyWorld(false);
     return true;
 }
 

@@ -9,7 +9,6 @@
 #include "Engine/GameInstance.h"
 #include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Run/RunCheckpointStorage.h"
-#include "Game/Run/RunDungeonPlan.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunStateSubsystem.h"
@@ -78,11 +77,7 @@ namespace
                 if (!Save->EncounterProgress.Offers.ContainsByPredicate([Tag](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag() == Tag; })) continue;
                 // A new seed may draw another town, so the saved visit follows the town of this seed.
                 // 새 시드는 다른 마을을 뽑을 수 있으므로 저장된 방문도 이 시드의 마을을 따릅니다.
-                if (Save->TargetRun.IsTownRun())
-                {
-                    if (!RunTownLayout::ApplyVisit(Save->TargetRun, 0, Save->EncounterProgress)) return false;
-                }
-                else if (!RunDungeonPlan::Build(*Save.Get(), Save->DungeonState, Error)) return false;
+                if (Save->TargetRun.IsTownRun() && !RunTownLayout::ApplyVisit(Save->TargetRun, 0, Save->EncounterProgress)) return false;
                 return FRunCheckpointStorage::Save(Save.Get(), Slot, Error) && Run->LoadStandaloneCheckpoint(Error);
             }
             return false;

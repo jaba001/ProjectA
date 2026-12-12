@@ -3,21 +3,19 @@
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
 #include "Combat/Round/CombatRoundTypes.h"
-#include "Combat/Presentation/CombatShoulderFocus.h"
 #include "CombatRoundPlayerController.generated.h"
 
 class ACombatRoundCoordinator;
 class ACombatGridTile;
 class ACombatArena;
-class ACombatShoulderCamera;
 class ACombatFirstPersonCamera;
 class AUnitBase;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnRoundWorldUnitClicked, int32);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnRoundWorldTileClicked, FIntPoint);
 
-// Drives the combat camera (auto-battle top view and first person, shoulder view otherwise) and sends round-planning requests used outside auto battle.
-// 전투 카메라(자동 전투 탑뷰와 1인칭, 그 외 숄더뷰)를 구동하고 자동 전투 밖에서 쓰는 라운드 계획 요청을 보냅니다.
+// Drives the combat camera (auto-battle top view and first person, tactical view otherwise) and sends round-planning requests used outside auto battle.
+// 전투 카메라(자동 전투 탑뷰와 1인칭, 그 외 전술 시점)를 구동하고 자동 전투 밖에서 쓰는 라운드 계획 요청을 보냅니다.
 UCLASS()
 class PROJECTA_API ACombatRoundPlayerController : public APlayerController
 {
@@ -51,12 +49,6 @@ protected:
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     virtual bool CanActivateRoundCamera() const { return true; }
     void EnsureRoundCamera(ACombatArena* Arena);
-
-    UPROPERTY(EditDefaultsOnly, Category = "Combat|Camera", meta = (ClampMin = "0", ClampMax = "2"))
-    float ShoulderBlendInSeconds = 0.3f;
-
-    UPROPERTY(EditDefaultsOnly, Category = "Combat|Camera", meta = (ClampMin = "0", ClampMax = "2"))
-    float ShoulderBlendOutSeconds = 0.45f;
 
     // Top view to first person at the end of the auto battle intro.
     // 자동 전투 소개가 끝날 때 탑뷰에서 1인칭으로 전환하는 시간입니다.
@@ -121,17 +113,9 @@ private:
     bool bRequestPending = false;
     bool bAwaitingReplicatedResult = false;
     bool bCameraInitialized = false;
-    bool bShoulderCameraActive = false;
     int32 PreferredCameraUnitId = INDEX_NONE;
-    FCombatShoulderFocus ShoulderFocus;
     TWeakObjectPtr<AActor> TacticalViewTarget;
     TWeakObjectPtr<ACombatArena> CameraArena;
-    TWeakObjectPtr<AUnitBase> CameraUnit;
-    FGuid CameraCombatId;
-    int32 CameraRoundNumber = 0;
-
-    UPROPERTY(Transient)
-    TObjectPtr<ACombatShoulderCamera> ShoulderCamera;
 
     // Two cameras alternate so a switch between allies blends instead of cutting.
     // 아군 간 전환이 끊기지 않고 블렌드되도록 카메라 두 대를 번갈아 씁니다.

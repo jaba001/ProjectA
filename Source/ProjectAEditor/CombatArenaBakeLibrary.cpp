@@ -33,7 +33,7 @@ bool UCombatArenaBakeLibrary::BakeCombatArenaEnvironments(bool bOverwriteExistin
 {
     OutReport.Reset();
     UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
-    if (!World || World->GetOutermost()->GetName() != TEXT("/Game/User_JeHoon/LEVEL/Core/Gameplay")) return false;
+    if (!World || World->GetOutermost()->GetName() != TEXT("/Game/User_JeHoon/LEVEL/Core/Town")) return false;
     ACombatArena* Arena = nullptr;
     for (TActorIterator<ACombatArena> It(World); It; ++It) Arena = *It;
     if (!Arena) return false;

@@ -21,7 +21,6 @@
 #include "Controller/GameplayPlayerController.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Engine/EngineBaseTypes.h"
-#include "Game/Encounter/EncounterDungeonLayout.h"
 #include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "UI/Gameplay/GameplayActionButton.h"
@@ -352,7 +351,7 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
         // 서비스 설정이 마지막에 적용되도록 회복과 리롤 버튼을 먼저 구성합니다.
         RefreshShopButtons(View, Controller, Buyer, BuyerView, SelectedOffer, bItemShop, bService, bPotionShop);
     }
-    RefreshChoiceButtons(View, bAllowRunCommands, bDungeonChoice, bTown);
+    RefreshChoiceButtons(View, bAllowRunCommands, bDungeonChoice);
     // In a town the panel button returns to the overview from a building, or departs from the overview fallback.
     // 마을에서는 패널 버튼이 건물에서 전경으로 돌아가거나 전경 대체 화면에서 출발합니다.
     const bool bLeaveVisible = View.Phase == ERunPhase::Shop || (bTown && !bDungeonChoice && View.Phase == ERunPhase::EncounterChoice);
@@ -552,7 +551,7 @@ void URunEncounterWidget::RefreshShopButtons(const FGameplayViewState& View, con
     }
 }
 
-void URunEncounterWidget::RefreshChoiceButtons(const FGameplayViewState& View, bool bAllowRunCommands, bool bDungeonChoice, bool bTown)
+void URunEncounterWidget::RefreshChoiceButtons(const FGameplayViewState& View, bool bAllowRunCommands, bool bDungeonChoice)
 {
     const UDemonicUITheme& Theme = UDemonicUITheme::Get();
     for (int32 Index = 0; Index < ChoiceButtons.Num(); ++Index)
@@ -572,26 +571,16 @@ void URunEncounterWidget::RefreshChoiceButtons(const FGameplayViewState& View, b
     {
         UGameplayActionButton* Button = DungeonChoiceButtons[Index];
         const bool bVisible = bDungeonChoice && View.EncounterProgress.Offers.IsValidIndex(Index);
-        // Hidden slots retain their direction instead of shifting the remaining corridor cards.
-        // 후보가 없는 칸도 공간을 유지하여 남은 통로 카드의 방향이 바뀌지 않게 합니다.
+        // Hidden slots keep their space instead of shifting the remaining cards.
+        // 후보가 없는 칸도 공간을 유지하여 남은 카드의 위치가 바뀌지 않게 합니다.
         Button->SetVisibility(bVisible ? ESlateVisibility::Visible : ESlateVisibility::Hidden);
         Button->SetIsEnabled(bVisible && bAllowRunCommands);
         if (!bVisible) continue;
         const FRunEncounterOffer& Offer = View.EncounterProgress.Offers[Index];
-        const FText OfferName = EncounterName(Offer);
-        if (bTown)
-        {
-            // Town cards mirror the clickable buildings, so they name the building without a corridor direction.
-            // 마을 카드는 클릭 가능한 건물과 같으므로 통로 방향 없이 건물 이름만 표시합니다.
-            Button->Configure(Offer.EncounterId, OfferName);
-            Button->SetToolTipText(EncounterShopDescription(Offer));
-        }
-        else
-        {
-            const FText Direction = EncounterDungeonLayout::GetDirectionLabel(Index);
-            Button->Configure(Offer.EncounterId, FText::Format(NSLOCTEXT("RunEncounter", "DungeonDirectionOffer", "{0}\n{1}"), Direction, OfferName));
-            Button->SetToolTipText(FText::Format(NSLOCTEXT("RunEncounter", "DungeonDirectionDescription", "{0} · {1}\n{2}"), Direction, OfferName, EncounterShopDescription(Offer)));
-        }
+        // World cards mirror the clickable buildings, so they show only the encounter name.
+        // 월드 카드는 클릭 가능한 건물과 같으므로 인카운터 이름만 표시합니다.
+        Button->Configure(Offer.EncounterId, EncounterName(Offer));
+        Button->SetToolTipText(EncounterShopDescription(Offer));
         if (UTextBlock* Label = Cast<UTextBlock>(Button->GetContent()))
         {
             Label->SetWrapTextAt(300.0f);

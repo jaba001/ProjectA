@@ -1,9 +1,30 @@
 #include "Combat/Presentation/CombatFirstPersonCamera.h"
-#include "Combat/Presentation/CombatShoulderCamera.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Unit/UnitBase.h"
+
+float CombatFirstPersonCameraGeometry::UpdateYaw(float CurrentYaw, float UnitYaw, float DeltaTime, float InterpSpeed, float MaxDegreesPerSecond, bool bReturning)
+{
+    if (bReturning) return CurrentYaw;
+    const float Step = FMath::Clamp(DeltaTime, 0.f, 0.1f);
+    const float Alpha = 1.f - FMath::Exp(-FMath::Max(1.f, InterpSpeed) * Step);
+    const float DeltaYaw = FMath::FindDeltaAngleDegrees(CurrentYaw, UnitYaw);
+    const float MaxStep = FMath::Max(0.f, MaxDegreesPerSecond) * Step;
+    return FRotator::NormalizeAxis(CurrentYaw + FMath::Clamp(DeltaYaw * Alpha, -MaxStep, MaxStep));
+}
+
+FMinimalViewInfo CombatFirstPersonCameraGeometry::MakeViewTemplate(const FMinimalViewInfo& TacticalPOV, float NearClipPlane)
+{
+    FMinimalViewInfo Template;
+    Template.PostProcessSettings = TacticalPOV.PostProcessSettings;
+    Template.PostProcessBlendWeight = TacticalPOV.PostProcessBlendWeight;
+    Template.AspectRatio = TacticalPOV.AspectRatio;
+    Template.AspectRatioAxisConstraint = AspectRatio_MaintainYFOV;
+    Template.PerspectiveNearClipPlane = NearClipPlane;
+    Template.bConstrainAspectRatio = false;
+    return Template;
+}
 
 ACombatFirstPersonCamera::ACombatFirstPersonCamera()
 {
@@ -23,7 +44,7 @@ void ACombatFirstPersonCamera::FollowUnit(AUnitBase* InUnit, const FMinimalViewI
     bHasPose = false;
     bReturning = false;
     bFrozen = false;
-    ViewTemplate = CombatShoulderCameraGeometry::MakeViewTemplate(TacticalPOV, 4.f);
+    ViewTemplate = CombatFirstPersonCameraGeometry::MakeViewTemplate(TacticalPOV, 4.f);
     LastView = TacticalPOV;
     // Initialize the pose before blending so the new view target never starts at its spawn origin.
     // 블렌드 전에 구도를 초기화하여 새 시점이 스폰 원점에서 시작하지 않도록 합니다.
@@ -60,7 +81,7 @@ void ACombatFirstPersonCamera::CalcCamera(float DeltaTime, FMinimalViewInfo& Out
     {
         SmoothedEye = FMath::Lerp(SmoothedEye, Head, Alpha);
         SmoothedEye = Head + (SmoothedEye - Head).GetClampedToMaxSize(FMath::Max(0.f, MaxPositionLag));
-        SmoothedYaw = CombatShoulderCameraGeometry::UpdateYaw(SmoothedYaw, Unit->GetActorRotation().Yaw, DeltaTime, YawInterpSpeed, MaxYawDegreesPerSecond, bReturning);
+        SmoothedYaw = CombatFirstPersonCameraGeometry::UpdateYaw(SmoothedYaw, Unit->GetActorRotation().Yaw, DeltaTime, YawInterpSpeed, MaxYawDegreesPerSecond, bReturning);
     }
     const FRotator Heading(0.f, SmoothedYaw, 0.f);
     OutResult = ViewTemplate;

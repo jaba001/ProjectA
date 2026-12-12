@@ -1,7 +1,6 @@
 #include "Controller/CombatRoundPlayerController.h"
 
 #include "Combat/Round/CombatRoundCoordinator.h"
-#include "Combat/Presentation/CombatShoulderCamera.h"
 #include "Combat/Presentation/CombatFirstPersonCamera.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
@@ -133,72 +132,18 @@ void ACombatRoundPlayerController::UpdateRoundCamera()
     if (!CanActivateRoundCamera() || !IsValid(Coordinator) || !IsValid(Coordinator->GetArena()))
     {
         ReturnToTacticalCamera();
-        ShoulderFocus.Reset();
         bCameraInitialized = false;
         return;
     }
     EnsureRoundCamera(Coordinator->GetArena());
-    // Auto battle replaces the per-action shoulder view with the intro top view and a continuous first-person view.
-    // 자동 전투는 행동별 숄더뷰 대신 시작 탑뷰와 연속 1인칭 시점을 사용합니다.
+    // Auto battle uses the intro top view and a continuous first-person view; round planning stays in the tactical view.
+    // 자동 전투는 시작 탑뷰와 연속 1인칭 시점을 쓰고 라운드 계획은 전술 시점을 유지합니다.
     if (Coordinator->IsAutoBattle())
     {
-        ShoulderFocus.Reset();
         UpdateAutoBattleCamera();
         return;
     }
     if (IsFirstPersonViewActive()) ReturnToTacticalCamera();
-    // Replicated readiness and action phases drive presentation, never the optimistic Ready request.
-    // 낙관적 준비 요청이 아닌 복제된 준비 상태와 행동 단계로 연출을 구동합니다.
-    const FCombatRoundView& View = Coordinator->GetView();
-    const int32 FocusId = ShoulderFocus.Update(View, ParticipantSlot, PreferredCameraUnitId);
-    const FCombatRoundUnitView* Focus = View.Units.FindByPredicate([FocusId](const FCombatRoundUnitView& Entry) { return FocusId != INDEX_NONE && Entry.UnitId == FocusId; });
-    if (!Focus || !IsValid(Focus->Unit) || !Focus->Unit->IsUnitAlive())
-    {
-        if (bShoulderCameraActive && Focus) ShoulderFocus.Finish();
-        ReturnToTacticalCamera();
-        return;
-    }
-    // Another presentation may take ownership during result, menu or encounter transitions.
-    // 결과·메뉴·인카운터 전환 중에는 다른 연출이 시점 소유권을 가져갈 수 있습니다.
-    if (bShoulderCameraActive && GetViewTarget() != ShoulderCamera)
-    {
-        bShoulderCameraActive = false;
-        ShoulderFocus.Finish();
-        return;
-    }
-    // Melee starts a smooth return at homeward movement; ranged and magic shots blend back at impact or final miss.
-    // 근접은 원위치 이동 시작에 부드럽게 복귀하고 원거리·마법은 피격 또는 마지막 불발 종료에 복귀 블렌드를 시작합니다.
-    const FCombatRoundSkill* FocusSkill = Coordinator->FindSkill(Focus->Command.SkillId);
-    if (View.Phase == ECombatRoundPhase::Resolving && ShoulderFocus.FinishAtReturnPoint(*Focus, FocusSkill))
-    {
-        ReturnToTacticalCamera();
-        return;
-    }
-    // Replication may skip the planning frame between two actions or replace the owned actor.
-    // 복제는 두 행동 사이의 계획 프레임을 건너뛰거나 소유 액터를 교체할 수 있습니다.
-    if (bShoulderCameraActive && (CameraUnit != Focus->Unit || CameraCombatId != View.CombatId || CameraRoundNumber != View.RoundNumber)) ReturnToTacticalCamera();
-    if (!bShoulderCameraActive)
-    {
-        if (!TacticalViewTarget.IsValid() || GetViewTarget() != TacticalViewTarget.Get()) return;
-        if (!IsValid(ShoulderCamera))
-        {
-            FActorSpawnParameters Params;
-            Params.Owner = this;
-            Params.ObjectFlags |= RF_Transient;
-            Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-            ShoulderCamera = GetWorld()->SpawnActor<ACombatShoulderCamera>(Params);
-        }
-        if (!IsValid(ShoulderCamera)) return;
-        FMinimalViewInfo TacticalPOV;
-        TacticalViewTarget->CalcCamera(0.f, TacticalPOV);
-        ShoulderCamera->FollowUnit(Focus->Unit, TacticalPOV);
-        CameraUnit = Focus->Unit;
-        CameraCombatId = View.CombatId;
-        CameraRoundNumber = View.RoundNumber;
-        SetViewTargetWithBlend(ShoulderCamera, ShoulderBlendInSeconds, VTBlend_Cubic, 0.f, true);
-        bShoulderCameraActive = true;
-    }
-    ShoulderCamera->SetReturning(Focus->ActionPhase == ECombatRoundActionPhase::Returning);
 }
 
 bool ACombatRoundPlayerController::IsFirstPersonViewActive() const
@@ -235,7 +180,6 @@ AUnitBase* ACombatRoundPlayerController::ChooseFirstPersonUnit() const
 void ACombatRoundPlayerController::UpdateAutoBattleCamera()
 {
     const FCombatRoundView& View = Coordinator->GetView();
-    if (bShoulderCameraActive) ReturnToTacticalCamera(true);
     // The intro keeps the top view; the blend starts early so first person arrives as the first action begins.
     // 소개 동안 탑뷰를 유지하며 첫 행동 시작에 맞춰 1인칭에 도착하도록 블렌드를 미리 시작합니다.
     bool bWantFirstPerson = !bPreferTacticalView && (View.Phase == ECombatRoundPhase::Resolving || View.Phase == ECombatRoundPhase::Planning);
@@ -294,10 +238,6 @@ void ACombatRoundPlayerController::UpdateAutoBattleCamera()
 
 void ACombatRoundPlayerController::ReturnToTacticalCamera(bool bImmediate)
 {
-    if (IsLocalController() && IsValid(ShoulderCamera) && GetViewTarget() == ShoulderCamera && TacticalViewTarget.IsValid())
-    {
-        SetViewTargetWithBlend(TacticalViewTarget.Get(), bImmediate ? 0.f : ShoulderBlendOutSeconds, VTBlend_Cubic, 0.f, true);
-    }
     if (IsLocalController() && IsFirstPersonViewActive() && TacticalViewTarget.IsValid())
     {
         SetViewTargetWithBlend(TacticalViewTarget.Get(), bImmediate ? 0.f : FirstPersonBlendOutSeconds, VTBlend_EaseInOut, 2.f, true);
@@ -305,17 +245,11 @@ void ACombatRoundPlayerController::ReturnToTacticalCamera(bool bImmediate)
     ActiveFirstPersonCamera = INDEX_NONE;
     FirstPersonUnit.Reset();
     FirstPersonDeathTime = -1.0;
-    bShoulderCameraActive = false;
-    CameraUnit.Reset();
-    CameraCombatId.Invalidate();
-    CameraRoundNumber = 0;
 }
 
 void ACombatRoundPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     ReturnToTacticalCamera(true);
-    if (IsValid(ShoulderCamera)) ShoulderCamera->Destroy();
-    ShoulderCamera = nullptr;
     for (ACombatFirstPersonCamera* Camera : FirstPersonCameras)
     {
         if (IsValid(Camera)) Camera->Destroy();
@@ -343,7 +277,6 @@ void ACombatRoundPlayerController::SetRoundSession(ACombatRoundCoordinator* InCo
 void ACombatRoundPlayerController::OnRep_RoundSession()
 {
     ReturnToTacticalCamera(true);
-    ShoulderFocus.Reset();
     PreferredCameraUnitId = INDEX_NONE;
     TacticalViewTarget.Reset();
     CameraArena.Reset();

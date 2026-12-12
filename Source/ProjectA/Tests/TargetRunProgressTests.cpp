@@ -7,7 +7,6 @@
 #include "Engine/GameInstance.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunCheckpointStorage.h"
-#include "Game/Run/RunDungeonPlan.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunProgressRules.h"
@@ -153,7 +152,6 @@ namespace
 
     bool SameTargetTransactionState(const URunSaveGame& Saved, const URunStateSubsystem& Run)
     {
-        if (!FRunDungeonState::StaticStruct()->CompareScriptStruct(&Saved.DungeonState, &Run.GetDungeonState(), 0)) return false;
         return Saved.Phase == Run.GetPhase() && Saved.Result == Run.GetLastResult() && Saved.CurrentNode == Run.GetCurrentNodeId() && Saved.CurrentEncounter == Run.GetCurrentEncounterId() && Saved.CompletedNodes == Run.GetCompletedNodes() && Saved.WeaponSkillAcquisitionVersion == (Run.UsesWeaponSkills() ? 1 : 0) && FRunWeaponSkillRulesState::StaticStruct()->CompareScriptStruct(&Saved.WeaponSkillRules, &Run.GetWeaponSkillRules(), 0) && SameTargetTransactionParty(Saved.Party, Run.GetPartyMembers()) && FRunIdentityData::StaticStruct()->CompareScriptStruct(&Saved.Identity, &Run.GetRunIdentity(), 0) && FRunTargetState::StaticStruct()->CompareScriptStruct(&Saved.TargetRun, &Run.GetTargetRunState(), 0) && FRunEncounterProgress::StaticStruct()->CompareScriptStruct(&Saved.EncounterProgress, &Run.GetEncounterProgress(), 0) && SameTargetRewards(Saved.GoldRewardState, Run.GetGoldRewardState()) && FRunSkillShopState::StaticStruct()->CompareScriptStruct(&Saved.SkillShopState, &Run.GetSkillShopState(), 0) && FRunItemShopState::StaticStruct()->CompareScriptStruct(&Saved.ItemShopState, &Run.GetItemShopState(), 0);
     }
 
@@ -205,14 +203,9 @@ namespace
         {
             while (Run->GetPhase() == ERunPhase::EncounterChoice)
             {
-                // A town visit departs straight from its overview; legacy corridors still take three doors.
-                // 마을 방문은 전경에서 바로 출발하며 기존 통로는 여전히 문 세 개를 거칩니다.
-                if (Run->GetEncounterProgress().IsTownVisit())
-                {
-                    if (Run->GetEncounterProgress().Offers.Num() != RunTownLayout::SlotCount || !Run->LeaveRunEncounter()) return false;
-                    continue;
-                }
-                if (Run->GetEncounterProgress().Offers.Num() != 3 || !Run->SelectRunEncounter(Run->GetEncounterProgress().Offers[0].EncounterId) || !Run->LeaveRunEncounter()) return false;
+                // A town visit departs straight from its overview.
+                // 마을 방문은 전경에서 바로 출발합니다.
+                if (!Run->GetEncounterProgress().IsTownVisit() || Run->GetEncounterProgress().Offers.Num() != RunTownLayout::SlotCount || !Run->LeaveRunEncounter()) return false;
             }
             const FGameplayTag Difficulty = Run->GetTargetRunState().PveDifficulty.SchemaVersion == 1 && Run->GetCompletedNodes().Num() % 2 == 0 ? RunPveDifficulty::GetMediumTag() : FGameplayTag();
             return Run->GetPhase() == ERunPhase::Map && Run->GetNodes().IsValidIndex(Run->GetCompletedNodes().Num()) && Run->BeginEncounter(Run->GetNodes()[Run->GetCompletedNodes().Num()].NodeId, Difficulty) && Run->MarkCombatStarted();
@@ -224,18 +217,7 @@ namespace
             if (!Saved || Saved->ItemShopState.Revision != 0 || !Saved->TargetRun.CompletedEncounterChoices.IsEmpty()) return false;
             // Every town keeps its weapon shop in the first slot, so the saved visit is already deterministic.
             // 모든 마을은 첫 슬롯에 무기상점을 두므로 저장된 방문이 이미 결정적입니다.
-            if (Saved->TargetRun.IsTownRun()) return Saved->EncounterProgress.Offers.ContainsByPredicate([](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag() == FRunEncounterOffer::GetBasicItemShopTag(); });
-            // Use a deterministic test-only seed with a basic shop so transaction checks do not depend on random themes.
-            // 거래 검증이 무작위 테마에 의존하지 않도록 기본상점이 있는 테스트 전용 시드를 고정합니다.
-            for (int32 Seed = 0; Seed < 10000; ++Seed)
-            {
-                Saved->TargetRun.EncounterSeed = Seed;
-                if (!UTargetRunDefinitionDataAsset::BuildOffers(Saved->TargetRun, 0, 0, Saved->EncounterProgress.Offers)) return false;
-                if (!Saved->EncounterProgress.Offers.ContainsByPredicate([](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag() == FRunEncounterOffer::GetBasicItemShopTag(); })) continue;
-                if (!RunDungeonPlan::Build(*Saved.Get(), Saved->DungeonState, Error)) return false;
-                return FRunCheckpointStorage::Save(Saved.Get(), Slot, Error) && Run->LoadStandaloneCheckpoint(Error);
-            }
-            return false;
+            return Saved->TargetRun.IsTownRun() && Saved->EncounterProgress.Offers.ContainsByPredicate([](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag() == FRunEncounterOffer::GetBasicItemShopTag(); });
         }
 
         bool ReloadBoundary(FAutomationTestBase& Test)
@@ -275,11 +257,7 @@ bool FTargetRunDurableSyntheticResultsTest::RunTest(const FString& Parameters)
     }
     if (!TestTrue(TEXT("Public initialization commits a fresh target Run and its real consumable asset"), Fixture.Run->InitializeTargetRun(Party, Fixture.Error) && Fixture.ReloadBoundary(*this))) return false;
     const FRunIdentityData OriginalIdentity = Fixture.Run->GetRunIdentity();
-    const FRunDungeonState FrozenDungeon = Fixture.Run->GetDungeonState();
-    FGameplayViewState DungeonView = FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty());
-    TestTrue(TEXT("Fresh town Runs freeze their town catalog, leave the corridor plan empty and replicate the same dungeon state."), Fixture.Run->GetTargetRunState().IsTownRun() && FrozenDungeon.SchemaVersion == 0 && FrozenDungeon.Visits.IsEmpty() && FRunDungeonState::StaticStruct()->CompareScriptStruct(&FrozenDungeon, &DungeonView.DungeonState, 0));
-    DungeonView.DungeonState.Visits.Reset();
-    TestTrue(TEXT("Changing a local presentation copy cannot mutate the authoritative frozen dungeon."), FRunDungeonState::StaticStruct()->CompareScriptStruct(&FrozenDungeon, &Fixture.Run->GetDungeonState(), 0));
+    TestTrue(TEXT("Fresh target Runs freeze their town catalog."), Fixture.Run->GetTargetRunState().IsTownRun());
     const FRunTargetState FrozenTarget = Fixture.Run->GetTargetRunState();
     const FRunWeaponSkillRulesState FrozenWeaponRules = Fixture.Run->GetWeaponSkillRules();
     TestTrue(TEXT("New target Runs freeze weapon acquisition and exclude every skill-shop candidate"), Fixture.Run->UsesWeaponSkills() && Fixture.Run->GetSkillShopState().SchemaVersion == 0 && !FrozenTarget.EncounterPool.ContainsByPredicate([](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag().MatchesTag(FRunEncounterOffer::GetSkillShopTag()); }));
@@ -762,61 +740,26 @@ bool FTargetRunWeaponTransactionsTest::RunTest(const FString& Parameters)
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunLegacyAcquisitionTest, "ProjectA.Run.Target.LegacyAcquiredSkillsAndShopsRemainFrozen", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunRetiredMazeSaveTest, "ProjectA.Run.Target.RetiredMazeSavesAreRejected", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FTargetRunLegacyAcquisitionTest::RunTest(const FString& Parameters)
+bool FTargetRunRetiredMazeSaveTest::RunTest(const FString& Parameters)
 {
     FTargetRunTransactionFixture Fixture;
     if (!Fixture.InitializeEveryProfession()) return false;
     TStrongObjectPtr<URunSaveGame> Save(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
     if (!Save) return false;
-    // Reconstruct the historical Target acquisition contract only in a disposable saved fixture.
-    // 일회성 저장 fixture에만 기존 Target 획득 계약을 구성합니다.
-    Save->WeaponSkillAcquisitionVersion = 0;
-    Save->WeaponSkillRules = FRunWeaponSkillRulesState();
-    Save->TargetRun.EncounterSelectionVersion = 0;
-    Save->TargetRun.EncounterSeed = 0;
-    Save->TargetRun.PveDifficulty = FRunPveDifficultyState();
-    Save->DungeonState = FRunDungeonState();
-    Save->ItemShopState.SelectionVersion = 0;
-    // Historical saves predate towns and use the three-door corridor progress.
-    // 기존 저장은 마을 이전이라 문 세 개 통로 진행을 씁니다.
+    // Reconstruct a saved target Run without towns, which relied on the removed encounter maze.
+    // 삭제된 인카운터 미궁을 사용하던 마을 없는 목표 Run 저장을 구성합니다.
     Save->TargetRun.Towns.Reset();
-    Save->EncounterProgress = FRunEncounterProgress();
     Save->EncounterProgress.SchemaVersion = 2;
-    Save->EncounterProgress.AfterCompletedNodeCount = 0;
-    const URunEncounterPoolDataAsset* Pool = Fixture.Run->PartyDefinition->RunEncounterPool ? Fixture.Run->PartyDefinition->RunEncounterPool.Get() : GetDefault<URunEncounterPoolDataAsset>();
-    if (!Pool->BuildSkillShop(Save->SkillShopState, Fixture.Error) || Save->SkillShopState.Catalog.Num() < 5) return false;
-    const UTargetRunDefinitionDataAsset* Definition = Fixture.Run->PartyDefinition->TargetRunDefinition ? Fixture.Run->PartyDefinition->TargetRunDefinition.Get() : GetDefault<UTargetRunDefinitionDataAsset>();
-    Save->TargetRun.EncounterPool = Definition->EncounterPool;
-    Save->TargetRun.EncounterQuery = Definition->EncounterQuery;
-    if (!UTargetRunDefinitionDataAsset::BuildOffers(Save->TargetRun, 0, 0, Save->EncounterProgress.Offers)) return false;
-    for (FRunPartyMember& Member : Save->Party)
-    {
-        Member.Skills = Member.InnateSkills;
-        Member.InnateSkills.Reset();
-        for (int32 Index = 0; Index < 5; ++Index) Member.Skills.Add(Save->SkillShopState.Catalog[Index].Skill);
-        for (FRunItemDefinition& Item : Member.Items)
-        {
-            const FRunItemDefinition* Base = Save->ItemShopState.Catalog.FindByPredicate([&Item](const FRunItemDefinition& Candidate) { return Candidate.Asset == Item.Asset; });
-            if (!Base) return false;
-            Item = *Base;
-        }
-    }
-    const bool bLegacyAccepted = FRunCheckpointStorage::Save(Save.Get(), Fixture.Slot, Fixture.Error) && Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error);
-    if (!TestTrue(TEXT("The historical Target save is accepted without adopting the new acquisition contract: ") + Fixture.Error.ToString(), bLegacyAccepted && Fixture.ReloadBoundary(*this))) return false;
-    TestTrue(TEXT("Legacy Continue preserves six acquired skills and its original skill shop"), !Fixture.Run->UsesWeaponSkills() && Fixture.Run->GetWeaponSkillRules().SchemaVersion == 0 && Fixture.Run->GetSkillShopState().SchemaVersion == 1 && SameTargetTransactionParty(Save->Party, Fixture.Run->GetPartyMembers()));
-    const FRunEncounterOffer* SkillVisit = Fixture.Run->GetEncounterProgress().Offers.FindByPredicate([](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag().MatchesTag(FRunEncounterOffer::GetSkillShopTag()); });
-    if (!TestTrue(TEXT("An already saved legacy Target still opens its original skill shop"), SkillVisit && Fixture.Run->SelectRunEncounter(SkillVisit->EncounterId) && Fixture.ReloadBoundary(*this))) return false;
-    TestEqual(TEXT("Historical skill-shop display still contains five candidates"), Fixture.Run->GetSkillShopState().Offers.Num(), 5);
-    TestTrue(TEXT("Opening the old shop never replaces acquired skills with equipment-derived skills"), SameTargetTransactionParty(Save->Party, Fixture.Run->GetPartyMembers()));
-    const FRunPartyMember Buyer = Fixture.Run->GetPartyMembers()[0];
-    if (!TestTrue(TEXT("The legacy human still has starting equipment"), !Buyer.Equipment.Slots.IsEmpty())) return false;
-    FRunEquipmentCommand Command;
-    Command.CharacterId = Buyer.CharacterId;
-    Command.ItemIndex = Buyer.Equipment.Slots[0].ItemIndex;
-    Command.ExpectedRevision = Buyer.Equipment.Revision;
-    TestTrue(TEXT("Legacy unequip keeps its original acquired skill rights"), Fixture.Run->ChangeEquipment(Buyer.OwnerAccountId, Command, Fixture.Error) && Fixture.Run->GetPartyMembers()[0].Skills == Buyer.Skills && Fixture.ReloadBoundary(*this));
+    if (!TestTrue(TEXT("The disposable maze save is written"), FRunCheckpointStorage::Save(Save.Get(), Fixture.Slot, Fixture.Error))) return false;
+    TStrongObjectPtr<URunStateSubsystem> Restored(NewObject<URunStateSubsystem>(Fixture.Instance.Get()));
+    Restored->PartyDefinition = Fixture.Run->PartyDefinition;
+    Restored->EnableCheckpointSaving(Fixture.Slot);
+    FText Error;
+    TestFalse(TEXT("Continue rejects a saved encounter-maze Run instead of opening a level"), Restored->LoadStandaloneCheckpoint(Error));
+    TestTrue(TEXT("The rejection explains that the encounter-maze Run can no longer be continued"), Error.ToString().Contains(TEXT("인카운터 미궁")));
+    TestTrue(TEXT("The rejected Run is not applied to memory"), Restored->GetPhase() == ERunPhase::None && Restored->GetPartyMembers().IsEmpty());
     return true;
 }
 

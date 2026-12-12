@@ -19,7 +19,6 @@
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Game/Encounter/CombatArena.h"
-#include "Game/Encounter/EncounterPrototypeStage.h"
 #include "Game/GameState/GameplayGameState.h"
 #include "Game/Run/RunCheckpointStorage.h"
 #include "Game/Run/RunEquipmentRules.h"
@@ -168,7 +167,7 @@ namespace NormalTargetRunReview
             URunStateSubsystem* Run = World->GetGameInstance()->GetSubsystem<URunStateSubsystem>();
             if (!Run || Run->GetPhase() == ERunPhase::None) return false;
             RetainViewport(World);
-            if (!Check(UWorld::RemovePIEPrefix(World->GetOutermost()->GetName()) == TEXT("/Game/User_JeHoon/LEVEL/Core/Gameplay") && Run->IsTargetRun() && !Run->IsManagedRun() && Run->IsCheckpointSavingEnabled(), TEXT("Normal menu creation enters the real saved single-player target Run on Core/Gameplay."))) return End();
+            if (!Check(UWorld::RemovePIEPrefix(World->GetOutermost()->GetName()) == TEXT("/Game/User_JeHoon/LEVEL/Core/Town") && Run->IsTargetRun() && !Run->IsManagedRun() && Run->IsCheckpointSavingEnabled(), TEXT("Normal menu creation enters the real saved single-player target Run on Core/Town."))) return End();
             if (!bInitialPartyRecorded)
             {
                 if (!Check(Run->GetPartyMembers().FilterByPredicate([](const FRunPartyMember& Member) { return Member.bCreated; }).Num() == 4 && Run->GetNodes().Num() == 20, TEXT("The target Run retains four original characters and its twenty authored combat nodes."))) return End();
@@ -328,7 +327,6 @@ namespace NormalTargetRunReview
 
         bool SameSavedBoundary(const URunSaveGame& Saved, URunStateSubsystem* Run)
         {
-            if (!FRunDungeonState::StaticStruct()->CompareScriptStruct(&Saved.DungeonState, &Run->GetDungeonState(), 0)) return false;
             if (Saved.Phase != Run->GetPhase() || Saved.Result != Run->GetLastResult() || Saved.CurrentNode != Run->GetCurrentNodeId() || Saved.CurrentEncounter != Run->GetCurrentEncounterId() || Saved.CompletedNodes != Run->GetCompletedNodes() || Saved.Party.Num() != Run->GetPartyMembers().Num() || Saved.WeaponSkillAcquisitionVersion != (Run->UsesWeaponSkills() ? 1 : 0)) return false;
             if (!FRunWeaponSkillRulesState::StaticStruct()->CompareScriptStruct(&Saved.WeaponSkillRules, &Run->GetWeaponSkillRules(), 0) || !FRunIdentityData::StaticStruct()->CompareScriptStruct(&Saved.Identity, &Run->GetRunIdentity(), 0) || !FRunTargetState::StaticStruct()->CompareScriptStruct(&Saved.TargetRun, &Run->GetTargetRunState(), 0) || !FRunEncounterProgress::StaticStruct()->CompareScriptStruct(&Saved.EncounterProgress, &Run->GetEncounterProgress(), 0) || !FRunGoldRewardState::StaticStruct()->CompareScriptStruct(&Saved.GoldRewardState, &Run->GetGoldRewardState(), 0) || !FRunSkillShopState::StaticStruct()->CompareScriptStruct(&Saved.SkillShopState, &Run->GetSkillShopState(), 0) || !FRunItemShopState::StaticStruct()->CompareScriptStruct(&Saved.ItemShopState, &Run->GetItemShopState(), 0)) return false;
             for (int32 Index = 0; Index < Saved.Party.Num(); ++Index) if (!FRunPartyMember::StaticStruct()->CompareScriptStruct(&Saved.Party[Index], &Run->GetPartyMembers()[Index], 0)) return false;
@@ -472,12 +470,12 @@ namespace NormalTargetRunReview
                 return false;
             }
             if (!RunEncounterPIE::PresentationReady(Controller.Get(), Screen<URunEncounterWidget>(Controller->GetWorld()))) return false;
-            AEncounterPrototypeStage* NPC = Cast<AEncounterPrototypeStage>(Controller->GetViewTarget());
-            if (!Check(NPC && NPC->MatchesOffer(*Encounter), TEXT("The committed shop reaches its matching authored NPC camera before interaction."))) return End();
-            if (!ObservedStages.Contains(NPC->StageId))
+            // Town shops frame their building or the town overview; capture each visited encounter once.
+            // 마을 상점은 건물이나 마을 전경을 비추며 방문한 인카운터마다 한 번 촬영합니다.
+            if (!ObservedStages.Contains(Encounter->EncounterId))
             {
-                if (!Capture(Controller->GetWorld(), TEXT("NPC_") + NPC->StageId.ToString())) return End();
-                ObservedStages.Add(NPC->StageId);
+                if (!Capture(Controller->GetWorld(), TEXT("Shop_") + Encounter->EncounterId.ToString())) return End();
+                ObservedStages.Add(Encounter->EncounterId);
             }
             if (Member->CurrentHP > 0.f && ImproveEquipment(Run, *Member, VisitKey)) return false;
             const FGameplayTag Tag = Encounter->GetResolvedTag();

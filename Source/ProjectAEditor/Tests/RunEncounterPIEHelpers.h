@@ -9,8 +9,6 @@
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "Game/GameState/GameplayGameState.h"
-#include "Game/Encounter/EncounterPrototypeStage.h"
-#include "Game/Encounter/EncounterDungeonRoute.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "Misc/AutomationTest.h"
 #include "UI/Gameplay/RunEncounterWidget.h"
@@ -52,17 +50,15 @@ namespace RunEncounterPIE
 
     inline bool PresentationReady(AGameplayPlayerController* Controller, UUserWidget* Screen)
     {
-        // Route motion can continue on one view target after camera blending has already completed.
-        // 카메라 블렌드가 끝나도 같은 뷰 타깃 안에서 통로 이동이 계속될 수 있습니다.
-        const AEncounterDungeonRoute* Route = Controller ? Cast<AEncounterDungeonRoute>(Controller->GetViewTarget()) : nullptr;
-        return Controller && Controller->IsLocalController() && !Controller->IsEncounterPresentationTransitioning() && Screen && Screen->GetIsEnabled() && IsWidgetVisible(Screen) && Controller->PlayerCameraManager && !Controller->PlayerCameraManager->PendingViewTarget.Target && (!Route || !Route->IsTraveling());
+        return Controller && Controller->IsLocalController() && !Controller->IsEncounterPresentationTransitioning() && Screen && Screen->GetIsEnabled() && IsWidgetVisible(Screen) && Controller->PlayerCameraManager && !Controller->PlayerCameraManager->PendingViewTarget.Target;
     }
 
     inline bool VerifyShopPresentation(FAutomationTestBase* Test, AGameplayPlayerController* Controller, URunEncounterWidget* Screen, const FRunEncounterProgress& Progress, bool bTargetRun, int32 CompletedSteps)
     {
         const FRunEncounterOffer* Offer = Progress.FindSelectedOffer();
-        const AEncounterPrototypeStage* Stage = Cast<AEncounterPrototypeStage>(Controller->GetViewTarget());
-        bool bValid = Test->TestTrue(TEXT("Each local controller finishes on the NPC stage matching its own committed or replicated selected offer."), Offer && Stage && Stage->GetWorld() == Controller->GetWorld() && Stage->MatchesOffer(*Offer));
+        // Runs without towns show the selected offer only in the full-screen encounter widget.
+        // 마을이 없는 Run은 선택한 후보를 전체 화면 인카운터 위젯에만 표시합니다.
+        bool bValid = Test->TestTrue(TEXT("Each local controller shows its own committed or replicated selected offer."), Offer != nullptr);
         UTextBlock* Title = Cast<UTextBlock>(Screen->GetWidgetFromName(TEXT("Text_EncounterTitle")));
         FText ExpectedTitle = Offer ? Offer->GetDisplayName() : FText::GetEmpty();
         if (bTargetRun) ExpectedTitle = FText::Format(NSLOCTEXT("RunEncounter", "TargetProgressTitle", "{0} · {1}/80 완료"), ExpectedTitle, FText::AsNumber(CompletedSteps));
@@ -89,8 +85,6 @@ namespace RunEncounterPIE
                     if (!State || State->GetViewState().Phase != ERunPhase::Map) return false;
                 }
                 if (!PresentationReady(Controller, FindActiveScreen<URunMapWidget>(Controller))) return false;
-                const AEncounterDungeonRoute* Route = Cast<AEncounterDungeonRoute>(Controller->GetViewTarget());
-                if (!Test->TestTrue(TEXT("Every local camera rests at its dungeon junction before the next combat starts."), Route && !Route->IsTraveling())) bFailed = true;
             }
             return !bFailed;
         }

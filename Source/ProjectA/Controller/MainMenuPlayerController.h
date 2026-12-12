@@ -90,17 +90,14 @@ protected:
     UPROPERTY(Transient)
     TObjectPtr<AMainMenuPreviewStage> MainMenuPreviewStage;
 
-    // Level name opened after character creation starts the game.
-    // 캐릭터 생성 후 게임 시작 시 열릴 레벨 이름입니다.
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "MainMenu")
-    FName GameplayLevelName;
-
-    // Level opened for Runs that visit towns between combats.
-    // 전투 사이에 마을을 방문하는 Run이 여는 레벨입니다.
+    // Level opened for every new, continued or resumed Run.
+    // 새로 시작하거나 이어가거나 재개하는 모든 Run이 여는 레벨입니다.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "MainMenu")
     FName TownLevelName;
 
-    FName ResolveRunLevel(const URunStateSubsystem* Run) const;
+    // Report a missing Town level before any Run state changes.
+    // Run 상태를 바꾸기 전에 마을 레벨이 없으면 오류를 알립니다.
+    bool HasRunLevel(FText& OutError) const;
 
 private:
     bool StartManagedSolo(bool bConvert, FText& OutError);

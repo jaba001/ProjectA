@@ -43,7 +43,7 @@ Navigation 빌드(맵 하나 또는 폴더):
 | 1 | `AuditGameplayAssets.py` | 읽기 전용 감사 | 결과 `Saved/Automation/GameplayAssetAudit.json` |
 | 2 | `GenerateUiScaffold` commandlet | WBP 생성 | `GameplayRootWidget`·`RunMapWidget`·`EncounterResultWidget`·`CombatHUDWidget` 명세 |
 | 3 | `ConfigureGameplayAssets.py` | 신규 Gameplay·GameMode·Controller·Party/Encounter DA 생성 | 기존 TestMap이 필요하다. 대상이 하나라도 있으면 중단 |
-| 4 | Navigation 빌드 | `-Package=/Game/User_JeHoon/LEVEL/Core/Gameplay` | 저장된 경로 데이터가 없으면 이동 요청이 실패한다 |
+| 4 | Navigation 빌드 | `-Package=/Game/User_JeHoon/LEVEL/Core/Town` | 저장된 경로 데이터가 없으면 이동 요청이 실패한다 |
 | 5 | `ValidateGameplayAssets.py` | 읽기 전용 검사 | 결과 `Saved/Automation/GameplayAssetValidation.json` |
 | 6 | 스킬 목록 PIE 테스트 | 아래 명령 | 실행마다 빈 전용 저장 슬롯 지정 |
 | 7 | (제거) | 테스트 원거리 공격 도구는 삭제 | 이력은 [RetiredSkillContent.json](RetiredSkillContent.json)·Git |
@@ -192,17 +192,14 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 
 ## 39 기타 도구
 
-`BuildLocalization.py` 외에는 기본형 명령으로 실행한다. 동작 기준은 링크한 문서를 따른다.
+기본형 명령으로 실행한다.
 
 | 도구 | 기본 실행 | 옵션·결과 |
 |---|---|---|
 | `RestoreSwordTraceMesh.py` | 유닛 BP 6종의 판정 전용 `Sword` 컴포넌트에 `SM_Sword`(BladeBase/BladeTip 소켓) 복구 | 결과 `Saved/RestoreSwordTraceMesh.json`. |
-| `ConfigureTownLevel.py` | `Core/Gameplay`를 복제해 `Core/Town` 작성(원본 미저장) | `-TownInventoryOnly`, `-TownThemes`, `-TownPolish`, `-TownScreenshot`. 결과 `Saved/Automation/Town`. |
+| `ConfigureTownLevel.py` | 기존 `Core/Town` 검사·갱신(옵션 필수) | `-TownInventoryOnly`, `-TownThemes`, `-TownPolish`, `-TownScreenshot`. 결과 `Saved/Automation/Town`. |
 | `BakeCombatArenaEnvironments.py` | `Blueprint/Environment/`에 전투장 환경 Blueprint 3종(MeadowBloom·DungeonStone·IceCitadel) 작성(기존 보존) | `-ArenaEnvironmentOverwrite`, `-ArenaEnvironmentVerifyOnly`. |
 | `BakeEncounterStageVisuals.py` | `DA_EncounterStageVisuals` 작성(기존 보존) | `-EncounterVisualsOverwrite`(Warden 손 부착 변환 갱신) |
-| `BakeEncounterMaze.py` | 공통 미로 V7 작성(기존 보존) | `-EncounterMazeOverwrite`, `-EncounterMazeAudit`(검사), `-EncounterMazeConsolidate`(참조 없는 V0~6 삭제). Audit·Consolidate는 Overwrite와 함께 쓸 수 없다 |
-| `ConfigureEncounterSurfaces.py` | 미로 텍스처 재질 작성 | `-EncounterStoneColorOnly`, `-EncounterStoneDetailOnly`, `-EncounterMasonryOnly`, `-EncounterCeilingOnly`(해당 단계만). 결과 `Saved/Automation/` 아래 단계별 폴더. |
 | `ConfigureSnapshotContent.py` | 로컬 Snapshot 검증용 콘텐츠·샘플 슬롯 작성 | [실행 명령](../../../Docs/MULTIPLAYER.md#11-개발-실행-참조) |
 | `ConfigureMenuPreview.py` | MainMenu 스테이지·표시 전용 프리뷰 설정(Designer 위젯 보존) | 없음 |
 | `ConfigureCombatContent.py` | 검토된 폐기 스킬 DA 제거 | 없음 |
-| `BuildLocalization.py` | 현지화 리소스 작성 | `--check`(정적 검사). 일반 Python으로 실행. |

@@ -14,10 +14,6 @@
 #include "Game/Run/RunStateSubsystem.h"
 #include "HAL/FileManager.h"
 #include "ImageUtils.h"
-#include "Internationalization/Culture.h"
-#include "Internationalization/Internationalization.h"
-#include "Internationalization/TextLocalizationManager.h"
-#include "Misc/ConfigCacheIni.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/App.h"
 #include "Misc/FileHelper.h"
@@ -45,24 +41,16 @@ namespace UiLayoutScreenshots
         return nullptr;
     }
 
-    // Walk the real menus and first Run screens in one language and capture each layout once for visual review.
-    // 한 언어로 실제 메뉴와 첫 Run 화면을 진행하며 각 레이아웃을 한 번씩 캡처해 시각 검수에 사용합니다.
+    // Walk the real menus and first Run screens and capture each layout once for visual review.
+    // 실제 메뉴와 첫 Run 화면을 진행하며 각 레이아웃을 한 번씩 캡처해 시각 검수에 사용합니다.
     class FReview : public IAutomationLatentCommand
     {
     public:
-        FReview(FAutomationTestBase* InTest, FString InCulture, FString InPreviousCulture, FString InPreviousSetting, FString InSlot, FString InOutput) : Test(InTest), Culture(MoveTemp(InCulture)), PreviousCulture(MoveTemp(InPreviousCulture)), PreviousSetting(MoveTemp(InPreviousSetting)), Slot(MoveTemp(InSlot)), Output(MoveTemp(InOutput)) {}
+        FReview(FAutomationTestBase* InTest, FString InSlot, FString InOutput) : Test(InTest), Slot(MoveTemp(InSlot)), Output(MoveTemp(InOutput)) {}
 
         virtual ~FReview() override
         {
             ReleaseViewport();
-            RestoreLanguage();
-        }
-
-        void RestoreLanguage()
-        {
-            GConfig->SetString(TEXT("Internationalization"), TEXT("Language"), *PreviousSetting, GGameUserSettingsIni);
-            FTextLocalizationManager::Get().DisableGameLocalizationPreview();
-            FInternationalization::Get().SetCurrentLanguageAndLocale(PreviousCulture);
         }
 
         virtual bool Update() override
@@ -77,7 +65,6 @@ namespace UiLayoutScreenshots
                 }
                 ReleaseViewport();
                 if (UGameplayStatics::DoesSaveGameExist(Slot, 0)) UGameplayStatics::DeleteGameInSlot(Slot, 0);
-                RestoreLanguage();
                 return true;
             }
             if (Now - Started > 300.0 || Now - StageStarted > 90.0)
@@ -309,7 +296,7 @@ namespace UiLayoutScreenshots
             for (FColor& Pixel : Pixels) Pixel.A = 255;
             TArray64<uint8> Png;
             FImageUtils::PNGCompressImageArray(Size.X, Size.Y, Pixels, Png);
-            const FString Filename = Output / (Culture + TEXT("_") + Name + TEXT(".png"));
+            const FString Filename = Output / (Name + TEXT(".png"));
             if (!Check(!Png.IsEmpty() && FFileHelper::SaveArrayToFile(Png, *Filename), TEXT("The screenshot is written under the review directory."))) return false;
             Test->AddInfo(TEXT("UI layout screenshot: ") + Filename);
             return true;
@@ -338,9 +325,6 @@ namespace UiLayoutScreenshots
         }
 
         FAutomationTestBase* Test;
-        FString Culture;
-        FString PreviousCulture;
-        FString PreviousSetting;
         FString Slot;
         FString Output;
         TStrongObjectPtr<ULevelEditorPlaySettings> Settings;
@@ -361,42 +345,20 @@ namespace UiLayoutScreenshots
     };
 }
 
-IMPLEMENT_COMPLEX_AUTOMATION_TEST(FUiLayoutScreenshotReview, "ProjectA.TodoReview.UiLayoutScreens", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-void FUiLayoutScreenshotReview::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const
-{
-    for (const FString& Culture : {FString(TEXT("ko")), FString(TEXT("en"))})
-    {
-        OutBeautifiedNames.Add(Culture);
-        OutTestCommands.Add(Culture);
-    }
-}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUiLayoutScreenshotReview, "ProjectA.TodoReview.UiLayoutScreens", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FUiLayoutScreenshotReview::RunTest(const FString& Parameters)
 {
     const FString Slot = URunStateSubsystem::ResolveCheckpointSlot(FCommandLine::Get());
     const FString Prefix = TEXT("ProjectA_Automation_UiLayout_");
     if (!TestTrue(TEXT("UI layout review requires explicit opt-in, left-monitor rendering and no current PIE."), GEditor && GEngine && !GEditor->PlayWorld && FApp::CanEverRender() && FSlateApplication::IsInitialized() && FParse::Param(FCommandLine::Get(), TEXT("ProjectAUiLayoutReview")) && FParse::Param(FCommandLine::Get(), TEXT("ProjectAReviewLeftMonitor")) && !FParse::Param(FCommandLine::Get(), TEXT("nullrhi")))) return false;
-    if (!TestTrue(TEXT("Only Korean and English are reviewed."), Parameters == TEXT("ko") || Parameters == TEXT("en"))) return false;
     if (!TestTrue(TEXT("A fresh owned save slot protects existing Runs."), Slot.StartsWith(Prefix) && !UGameplayStatics::DoesSaveGameExist(Slot, 0))) return false;
     FString OutputRoot;
     if (!TodoReviewWindowPlacement::OutputRoot(this, OutputRoot)) return false;
     const FString Output = OutputRoot / TEXT("UiLayout");
     IFileManager::Get().MakeDirectory(*Output, true);
-    // Switch the language for this session only; the saved player setting is untouched and restored afterwards.
-    // 이 세션에서만 언어를 바꾸며 저장된 플레이어 설정은 건드리지 않고 끝나면 복원합니다.
-    const FString PreviousCulture = FInternationalization::Get().GetCurrentLanguage()->GetName();
-    if (!TestTrue(TEXT("The review culture is available."), FInternationalization::Get().SetCurrentLanguageAndLocale(Parameters))) return false;
-    // PIE shows native game text unless the editor game localization preview is enabled for the culture.
-    // 에디터 PIE는 게임 현지화 미리보기를 켜야 해당 언어의 게임 문구를 표시합니다.
-    FTextLocalizationManager::Get().EnableGameLocalizationPreview(Parameters);
-    // The project language subsystem re-applies the user setting at PIE start, so override it in memory only (-nowrite).
-    // 프로젝트 언어 서브시스템이 PIE 시작 시 사용자 설정을 다시 적용하므로 메모리에서만 바꿉니다(-nowrite).
-    FString PreviousSetting;
-    GConfig->GetString(TEXT("Internationalization"), TEXT("Language"), PreviousSetting, GGameUserSettingsIni);
-    GConfig->SetString(TEXT("Internationalization"), TEXT("Language"), *Parameters, GGameUserSettingsIni);
     ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/User_JeHoon/LEVEL/Core/MainMenu")));
-    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<UiLayoutScreenshots::FReview>(this, Parameters, PreviousCulture, PreviousSetting, Slot, Output));
+    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<UiLayoutScreenshots::FReview>(this, Slot, Output));
     return true;
 }
 

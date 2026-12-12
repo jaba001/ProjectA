@@ -9,16 +9,14 @@
 #include "GameplayPlayerController.generated.h"
 
 class AEncounterManager;
-class AEncounterPrototypeStage;
-class AEncounterDungeonRoute;
 class ATownBuilding;
 class UGameplayRootWidget;
 class URunStateSubsystem;
 class AGameplayGameState;
 struct FGameplayViewState;
 
-// Owns the Gameplay UI, encounter/dungeon/town presentation and server-validated Run requests (shop, sale, equipment, potion, reward).
-// Gameplay UI, 조우/던전/마을 연출과 서버 검증 Run 요청(상점, 판매, 장비, 포션, 보상)을 소유합니다.
+// Owns the Gameplay UI, town presentation and server-validated Run requests (shop, sale, equipment, potion, reward).
+// Gameplay UI, 마을 연출과 서버 검증 Run 요청(상점, 판매, 장비, 포션, 보상)을 소유합니다.
 UCLASS()
 class PROJECTA_API AGameplayPlayerController : public APartyPlayerController
 {
@@ -29,8 +27,6 @@ public:
     void InitializeGameplay(AEncounterManager* InEncounterManager);
     bool CanIssueRunCommands() const;
     bool IsEncounterPresentationTransitioning() const { return bEncounterPresentationTransition; }
-    int32 GetResidentDungeonRouteCount() const { return (DungeonRoute.IsValid() ? 1 : 0) + (PreparedDungeonRoute.IsValid() ? 1 : 0); }
-    int32 GetPreparedDungeonVisitIndex() const { return PreparedDungeonVisitIndex; }
     void RefreshRunFlowPermissions();
     virtual bool IsRoundInputEnabled() const override;
     FGuid GetInventoryCharacterId(const FGameplayViewState& View) const;
@@ -85,7 +81,6 @@ protected:
 private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FEncounterPreparationRetryTest;
-    friend class FEncounterDungeonDoorLifecycleTest;
 #endif
 
     void RefreshGameplayFlow();
@@ -95,12 +90,6 @@ private:
     void RefreshEncounterPresentation(const FGameplayViewState& View);
     void ResetEncounterPresentation();
     void FinishEncounterPresentation(uint32 Generation);
-    void FadeEncounterExit(uint32 Generation);
-    void FinishEncounterExit(uint32 Generation);
-    void FinishCombatTravel(uint32 Generation);
-    void TryRevealCombat(uint32 Generation);
-    void RevealCombat(uint32 Generation);
-    bool PrepareDungeonRoutes(const FGameplayViewState& View);
     void RefreshTownPresentation(const FGameplayViewState& View);
     ATownBuilding* FindTownBuilding(FGameplayTag TownTag, int32 SlotIndex) const;
     AActor* FindTownOverview(FGameplayTag TownTag) const;
@@ -182,16 +171,7 @@ private:
     void TryBindGameplayState();
     FTimerHandle BindStateTimer;
     FTimerHandle EncounterPresentationTimer;
-    TWeakObjectPtr<AEncounterPrototypeStage> PresentedStage;
-    TWeakObjectPtr<AEncounterDungeonRoute> DungeonRoute;
-    TWeakObjectPtr<AEncounterDungeonRoute> PreparedDungeonRoute;
-    int32 PreparedDungeonVisitIndex = INDEX_NONE;
-    int32 CachedDungeonSeed = 0;
-    int32 CachedDungeonVersion = 0;
-    int32 PresentedDungeonSeed = 0;
-    int32 PresentedDungeonVersion = 0;
     TWeakObjectPtr<AActor> PresentationViewTarget;
-    TArray<FName> PresentedOfferIds;
     ERunPhase PresentationPhase = ERunPhase::None;
     FName PresentedEncounterId;
     int32 PresentedCompletedCount = INDEX_NONE;
@@ -199,11 +179,6 @@ private:
     uint32 PresentationGeneration = 0;
     bool bWorldEncounterPresentation = false;
     bool bEncounterPresentationTransition = false;
-    bool bEncounterExitTransition = false;
-    bool bNeedsLoopEntrance = false;
-    bool bCombatEntryTransition = false;
-    bool bCombatTravelFinished = false;
-    bool bCombatEntryFading = false;
     bool bPresentationEnding = false;
 
     UPROPERTY(Transient)

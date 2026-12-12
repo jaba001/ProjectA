@@ -24,9 +24,6 @@
 #include "GameFramework/GameUserSettings.h"
 #include "GameFramework/InputSettings.h"
 #include "HAL/PlatformTime.h"
-#include "Internationalization/Internationalization.h"
-#include "Internationalization/TextLocalizationManager.h"
-#include "Kismet/KismetInternationalizationLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/ConfigCacheIni.h"
 #include "UI/MainMenu/MainMenuRootWidget.h"
@@ -52,24 +49,9 @@ int32 GetQualityPreset(const Scalability::FQualityLevels& Quality)
     return Quality == Preset ? Level : CustomQualityIndex;
 }
 
-FString GetOptionsLanguage()
+FText GetSavedStatusText()
 {
-#if WITH_EDITOR
-    if (GIsEditor)
-    {
-        FString SavedLanguage = TEXT("ko");
-        if (GConfig) GConfig->GetString(TEXT("Internationalization"), TEXT("Language"), SavedLanguage, GGameUserSettingsIni);
-        return SavedLanguage;
-    }
-#endif
-    return UKismetInternationalizationLibrary::GetCurrentLanguage();
-}
-
-// Status text shown after settings are saved, depending on whether the pending language was applied.
-// 설정 저장 후 대기 중인 언어 적용 여부에 따라 표시할 상태 문구입니다.
-FText GetSavedStatusText(bool bLanguageApplied)
-{
-    return bLanguageApplied ? NSLOCTEXT("Options", "Saved", "설정을 적용하고 저장했습니다.") : NSLOCTEXT("Options", "LanguageFailed", "화면·그래픽 설정은 저장했지만 언어를 적용하지 못했습니다. 언어 리소스를 확인한 뒤 다시 시도해 주세요.");
+    return NSLOCTEXT("Options", "Saved", "설정을 적용하고 저장했습니다.");
 }
 }
 
@@ -160,12 +142,8 @@ void UOptionsWidget::NativeOnInitialized()
     UVerticalBox* Content = WidgetTree->ConstructWidget<UVerticalBox>();
     SettingsPanel->SetContent(Content);
     AddText(Content, NSLOCTEXT("Options", "Title", "설정"), 32, 8.0f);
-    AddText(Content, NSLOCTEXT("Options", "LanguageSubtitle", "언어·화면·그래픽을 조정합니다. 변경한 값은 적용 후 저장됩니다."), 16, 24.0f);
+    AddText(Content, NSLOCTEXT("Options", "Subtitle", "화면·그래픽을 조정합니다. 변경한 값은 적용 후 저장됩니다."), 16, 24.0f);
     UDemonicUITheme::Get().AddDivider(WidgetTree, Content);
-    Language = AddSelector(Content, TEXT("LanguageSelect"), NSLOCTEXT("Options", "Language", "언어"));
-    Language->AddOption(TEXT("한국어"));
-    Language->AddOption(TEXT("English"));
-    AddText(Content, NSLOCTEXT("Options", "LanguageHint", "언어는 적용 및 저장 시 변경됩니다. 화면을 함께 바꾸면 유지 및 저장 후 적용됩니다."), 14, 16.0f);
     AddText(Content, NSLOCTEXT("Options", "DisplaySection", "화면"), 22, 6.0f);
     WindowMode = AddSelector(Content, TEXT("WindowModeSelect"), NSLOCTEXT("Options", "WindowMode", "화면 모드"));
     WindowMode->OnSelectionChanged.AddUniqueDynamic(this, &UOptionsWidget::HandleWindowModeChanged);
@@ -231,8 +209,6 @@ void UOptionsWidget::NativeOnInitialized()
 void UOptionsWidget::NativeOnActivated()
 {
     Super::NativeOnActivated();
-    StopObservingLocalization();
-    LocalizationChangedHandle = FTextLocalizationManager::Get().OnTextRevisionChangedEvent.AddUObject(this, &UOptionsWidget::HandleLocalizationChanged);
     RefreshLocalizedSelectors();
     Status->SetText(NSLOCTEXT("Options", "Ready", "화면 모드나 해상도를 바꾸면 15초 동안 확인 후 저장합니다."));
     RefreshOptions();
@@ -254,7 +230,6 @@ void UOptionsWidget::RefreshOptions()
         return;
     }
     bRefreshing = true;
-    Language->SetSelectedIndex(GetOptionsLanguage().StartsWith(TEXT("en"), ESearchCase::IgnoreCase) ? 1 : 0);
     WindowMode->SetSelectedIndex(static_cast<int32>(Settings->GetFullscreenMode()));
     Quality->SetSelectedIndex(GetQualityPreset(Settings->ScalabilityQuality));
     VSync->SetIsChecked(Settings->IsVSyncEnabled());
@@ -265,8 +240,8 @@ void UOptionsWidget::RefreshOptions()
 void UOptionsWidget::RefreshLocalizedSelectors()
 {
     if (!WindowMode || !Quality) return;
-    // Combo boxes store strings, so rebuild their labels only after localized text resources have changed.
-    // 콤보박스는 문자열을 저장하므로 번역 리소스가 갱신된 뒤 표시 문구를 다시 구성합니다.
+    // Combo boxes store strings, so rebuild their labels while keeping the current selection.
+    // 콤보박스는 문자열을 저장하므로 현재 선택을 유지한 채 표시 문구를 다시 구성합니다.
     TGuardValue<bool> RefreshGuard(bRefreshing, true);
     const int32 WindowModeIndex = WindowMode->GetSelectedIndex();
     const int32 QualityIndex = Quality->GetSelectedIndex();
@@ -276,39 +251,6 @@ void UOptionsWidget::RefreshLocalizedSelectors()
     Quality->ClearOptions();
     for (const FText& Label : { NSLOCTEXT("Options", "QualityLow", "낮음"), NSLOCTEXT("Options", "QualityMedium", "중간"), NSLOCTEXT("Options", "QualityHigh", "높음"), NSLOCTEXT("Options", "QualityEpic", "최고"), NSLOCTEXT("Options", "QualityCinematic", "시네마틱"), NSLOCTEXT("Options", "QualityCustom", "사용자 지정 (현재 값 유지)") }) Quality->AddOption(Label.ToString());
     Quality->SetSelectedIndex(QualityIndex);
-}
-
-void UOptionsWidget::HandleLocalizationChanged()
-{
-    RefreshLocalizedSelectors();
-    if (bAwaitingConfirmation) UpdateConfirmationText();
-}
-
-void UOptionsWidget::StopObservingLocalization()
-{
-    FTextLocalizationManager::Get().OnTextRevisionChangedEvent.Remove(LocalizationChangedHandle);
-    LocalizationChangedHandle.Reset();
-}
-
-bool UOptionsWidget::ApplyPendingLanguage()
-{
-    const FString LanguageToApply = MoveTemp(PendingLanguage);
-    PendingLanguage.Reset();
-    if (LanguageToApply != TEXT("ko") && LanguageToApply != TEXT("en")) return false;
-#if WITH_EDITOR
-    if (GIsEditor)
-    {
-        FTextLocalizationManager& Localization = FTextLocalizationManager::Get();
-        if (!GConfig || !FInternationalization::Get().GetCulture(LanguageToApply).IsValid() || Localization.GetNativeCultureName(ELocalizedTextSourceCategory::Game).IsEmpty()) return false;
-        // Preview game resources without changing the editor language or its localization preference.
-        // 에디터 언어와 번역 설정을 바꾸지 않고 게임 리소스에만 선택한 언어를 적용합니다.
-        Localization.EnableGameLocalizationPreview(LanguageToApply);
-        GConfig->SetString(TEXT("Internationalization"), TEXT("Language"), *LanguageToApply, GGameUserSettingsIni);
-        GConfig->Flush(false, GGameUserSettingsIni);
-        return true;
-    }
-#endif
-    return UKismetInternationalizationLibrary::SetCurrentLanguage(LanguageToApply, true);
 }
 
 void UOptionsWidget::RefreshResolutions(FIntPoint PreferredResolution)
@@ -396,9 +338,7 @@ void UOptionsWidget::ApplyOptions()
     const FIntPoint SelectedResolution = GetSelectedResolution();
     const int32 ModeIndex = WindowMode->GetSelectedIndex();
     const int32 QualityIndex = Quality->GetSelectedIndex();
-    const int32 LanguageIndex = Language->GetSelectedIndex();
-    if (!IsValidResolution(SelectedResolution) || ModeIndex < 0 || ModeIndex > 2 || QualityIndex < 0 || QualityIndex > CustomQualityIndex || LanguageIndex < 0 || LanguageIndex > 1) return;
-    PendingLanguage = LanguageIndex == 1 ? TEXT("en") : TEXT("ko");
+    if (!IsValidResolution(SelectedResolution) || ModeIndex < 0 || ModeIndex > 2 || QualityIndex < 0 || QualityIndex > CustomQualityIndex) return;
     const EWindowMode::Type SelectedMode = static_cast<EWindowMode::Type>(ModeIndex);
     PreviousResolution = Settings->GetScreenResolution();
     PreviousWindowMode = Settings->GetFullscreenMode();
@@ -419,9 +359,8 @@ void UOptionsWidget::ApplyOptions()
     {
         Settings->ApplyNonResolutionSettings();
         Settings->SaveSettings();
-        const bool bLanguageApplied = ApplyPendingLanguage();
         RefreshOptions();
-        Status->SetText(GetSavedStatusText(bLanguageApplied));
+        Status->SetText(GetSavedStatusText());
         return;
     }
     // ApplySettings saves immediately; preview without writing the unconfirmed video mode to disk.
@@ -447,21 +386,18 @@ void UOptionsWidget::ConfirmOptions()
         RevertOptions();
         return;
     }
-    bool bLanguageApplied = false;
     if (UGameUserSettings* Settings = UGameUserSettings::GetGameUserSettings())
     {
         Settings->ApplyResolutionSettings(false);
         Settings->ConfirmVideoMode();
         Settings->SaveSettings();
-        bLanguageApplied = ApplyPendingLanguage();
     }
-    PendingLanguage.Reset();
     bAwaitingConfirmation = false;
     StopConfirmationTicker();
     SetFullscreenShortcutsBlocked(false);
     SetConfirmationVisible(false);
     RefreshOptions();
-    Status->SetText(GetSavedStatusText(bLanguageApplied));
+    Status->SetText(GetSavedStatusText());
     ApplyButton->SetFocus();
 }
 
@@ -469,7 +405,6 @@ void UOptionsWidget::RevertOptions()
 {
     if (!bAwaitingConfirmation) return;
     bAwaitingConfirmation = false;
-    PendingLanguage.Reset();
     StopConfirmationTicker();
     SetFullscreenShortcutsBlocked(false);
     if (UGameUserSettings* Settings = UGameUserSettings::GetGameUserSettings())
@@ -487,7 +422,7 @@ void UOptionsWidget::RevertOptions()
     }
     SetConfirmationVisible(false);
     RefreshOptions();
-    Status->SetText(NSLOCTEXT("Options", "RestoredWithLanguage", "변경을 취소했습니다. 화면·그래픽 설정을 복구하고 기존 언어를 유지합니다."));
+    Status->SetText(NSLOCTEXT("Options", "Restored", "변경을 취소했습니다. 화면·그래픽 설정을 복구했습니다."));
     if (IsActivated()) ApplyButton->SetFocus();
 }
 
@@ -562,7 +497,6 @@ UWidget* UOptionsWidget::NativeGetDesiredFocusTarget() const
 
 void UOptionsWidget::NativeOnDeactivated()
 {
-    StopObservingLocalization();
     RevertOptions();
     StopConfirmationTicker();
     if (ObservedViewport.IsValid()) ObservedViewport->OnCloseRequested().RemoveAll(this);
@@ -572,7 +506,6 @@ void UOptionsWidget::NativeOnDeactivated()
 
 void UOptionsWidget::NativeDestruct()
 {
-    StopObservingLocalization();
     RevertOptions();
     StopConfirmationTicker();
     if (ObservedViewport.IsValid()) ObservedViewport->OnCloseRequested().RemoveAll(this);

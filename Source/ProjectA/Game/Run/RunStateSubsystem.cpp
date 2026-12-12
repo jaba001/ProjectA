@@ -2,7 +2,6 @@
 #include "ProjectA.h"
 #include "Types/ProjectARandom.h"
 #include "Game/Run/RunSaveGame.h"
-#include "Game/Run/RunDungeonPlan.h"
 #include "Game/Run/RunIdentityLibrary.h"
 #include "Game/Run/RunCheckpointStorage.h"
 #include "Game/Run/RunContentMigration.h"
@@ -41,7 +40,6 @@ void URunStateSubsystem::ClearRunMemory()
     RunIdentity = FRunIdentityData();
     Participation = FRunParticipationData();
     EncounterProgress = FRunEncounterProgress();
-    DungeonState = FRunDungeonState();
     TargetRun = FRunTargetState();
     SkillShopState = FRunSkillShopState();
     ItemShopState = FRunItemShopState();
@@ -448,13 +446,19 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
     {
         return false;
     }
+    // Target Runs without towns relied on the removed encounter maze and can no longer be played.
+    // 마을이 없는 목표 Run은 삭제된 인카운터 미궁을 사용했으므로 더 이상 플레이할 수 없습니다.
+    if (Save->TargetRun.SchemaVersion == 1 && !Save->TargetRun.IsTownRun())
+    {
+        OutError = NSLOCTEXT("RunCheckpoint", "RetiredMazeRun", "인카운터 미궁을 사용하던 이전 버전의 Run 저장은 더 이상 이어갈 수 없습니다. 새 게임을 시작해 주세요.");
+        return false;
+    }
     const FRunRouteDefinition* SavedRoute = RunProgressRules::GetRouteForNodes(Save->Nodes);
     if (!SavedRoute) return false;
     const FRunRouteDefinition& Route = *SavedRoute;
     const FRunProgressView Progress{Save->Nodes, Save->CompletedNodes, Save->CurrentNode, Save->CurrentEncounter, Save->Phase, Save->Result};
     if (!RunProgressRules::ValidateNodes(Route, Progress) || !RunProgressRules::ValidateEncounterProgress(Route, Progress, Save->EncounterProgress)) return false;
     if (!UTargetRunDefinitionDataAsset::Validate(Save->TargetRun, Progress, Save->EncounterProgress, OutError)) return false;
-    if (!RunDungeonPlan::Validate(*Save, OutError)) return false;
     if (Save->WeaponSkillAcquisitionVersion < 0 || Save->WeaponSkillAcquisitionVersion > 1 || (Save->WeaponSkillAcquisitionVersion == 1 && Save->TargetRun.SchemaVersion != 1)) return false;
     if (!RunWeaponSkillRules::Validate(Save->WeaponSkillRules, OutError) || Save->WeaponSkillRules.SchemaVersion != Save->WeaponSkillAcquisitionVersion) return false;
     if (Save->WeaponSkillAcquisitionVersion == 1 && (Save->SkillShopState.SchemaVersion != 0 || Save->TargetRun.EncounterPool.ContainsByPredicate([](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag().MatchesTag(FRunEncounterOffer::GetSkillShopTag()); }))) return false;
@@ -544,7 +548,6 @@ URunSaveGame* URunStateSubsystem::CreateSaveData() const
     Save->Identity = RunIdentity;
     Save->Participation = Participation;
     Save->EncounterProgress = EncounterProgress;
-    Save->DungeonState = DungeonState;
     Save->TargetRun = TargetRun;
     Save->SkillShopState = SkillShopState;
     Save->ItemShopState = ItemShopState;
@@ -622,10 +625,10 @@ bool URunStateSubsystem::CommitSaveCandidate(URunSaveGame* Save, FText& OutError
     // 단계 변경은 검증 전에 저장 형식을 선택하며 비전투 경계에 전투 본문을 남기지 않습니다.
     Save->Version = FRunSaveFormat::Select(bManagedRun, Save->Identity.Origin, Save->Phase);
     if (Save->Phase != ERunPhase::Combat) Save->CombatCheckpoint = FCombatCheckpointData();
-    // Memory-only Runs preserve both the frozen layout and the difficulty selection boundary.
-    // 메모리 전용 Run도 고정된 배치와 난이도 선택 경계를 유지합니다.
+    // Memory-only Runs preserve the difficulty selection boundary.
+    // 메모리 전용 Run도 난이도 선택 경계를 유지합니다.
     const FRunProgressView Progress{Save->Nodes, Save->CompletedNodes, Save->CurrentNode, Save->CurrentEncounter, Save->Phase, Save->Result};
-    if (!bCheckpointSaving && !bRequirePersistence && (!RunDungeonPlan::Validate(*Save, OutError) || !RunPveDifficulty::Validate(Save->TargetRun, Progress, OutError)))
+    if (!bCheckpointSaving && !bRequirePersistence && !RunPveDifficulty::Validate(Save->TargetRun, Progress, OutError))
     {
         SaveError = OutError;
         return false;
@@ -817,7 +820,6 @@ void URunStateSubsystem::ApplySaveData(const URunSaveGame* Save, bool bResetPend
     RunIdentity = Save->Identity;
     Participation = Save->Participation;
     EncounterProgress = Save->EncounterProgress;
-    DungeonState = Save->DungeonState;
     TargetRun = Save->TargetRun;
     SkillShopState = Save->SkillShopState;
     ItemShopState = Save->ItemShopState;
@@ -927,7 +929,6 @@ URunSaveGame* URunStateSubsystem::CreateInitialSaveData(const TArray<FRunPartyMe
     Save->Nodes = RunProgressRules::GetPrototypeRoute().Nodes;
     Save->Phase = ERunPhase::Map;
     Save->Catalog = FSoftObjectPath(PartyDefinition);
-    if (!RunDungeonPlan::Build(*Save, Save->DungeonState, OutError)) return nullptr;
     return Save;
 }
 
@@ -1543,7 +1544,11 @@ bool URunStateSubsystem::ContinueRun()
         Save->EncounterProgress.AfterCompletedNodeCount = Save->CompletedNodes.Num();
         Save->EncounterProgress.VisitIndex = 0;
         Save->EncounterProgress.TownStocks.Reset();
-        if (!RunDungeonPlan::ResolveOffers(*Save, Save->CompletedNodes.Num(), 0, Save->EncounterProgress.Offers, SaveError)) return false;
+        if (!UTargetRunDefinitionDataAsset::BuildOffers(Save->TargetRun, Save->CompletedNodes.Num(), 0, Save->EncounterProgress.Offers))
+        {
+            SaveError = NSLOCTEXT("RunEncounter", "MissingNextOffers", "다음 인카운터 후보를 구성할 수 없습니다.");
+            return false;
+        }
         if (Save->EncounterProgress.IsTownVisit() && !RunTownLayout::ApplyVisit(Save->TargetRun, Save->CompletedNodes.Num(), Save->EncounterProgress)) return false;
     }
     if (Route->bRepeatEncounters && Save->EncounterProgress.SchemaVersion == 1 && Save->CompletedNodes.Num() >= Route->EncounterAfterCompletedNodes && Save->CompletedNodes.Num() < Route->Nodes.Num())
@@ -1781,7 +1786,11 @@ bool URunStateSubsystem::LeaveRunEncounter()
             Save->EncounterProgress.SelectedEncounterId = NAME_None;
             Save->EncounterProgress.bCompleted = false;
             Save->Phase = ERunPhase::EncounterChoice;
-            if (!RunDungeonPlan::ResolveOffers(*Save, Save->CompletedNodes.Num(), Save->EncounterProgress.VisitIndex, Save->EncounterProgress.Offers, SaveError)) return false;
+            if (!UTargetRunDefinitionDataAsset::BuildOffers(Save->TargetRun, Save->CompletedNodes.Num(), Save->EncounterProgress.VisitIndex, Save->EncounterProgress.Offers))
+            {
+                SaveError = NSLOCTEXT("RunEncounter", "MissingNextOffers", "다음 인카운터 후보를 구성할 수 없습니다.");
+                return false;
+            }
         }
     }
     return CommitSaveCandidate(Save.Get(), SaveError);

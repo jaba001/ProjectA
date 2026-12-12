@@ -43,7 +43,7 @@ private:
     void RefreshItemCard(int32 Index, int32 OfferIndex, const FGameplayViewState& View, const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer);
     void RefreshSkillCard(int32 Index, const FGameplayViewState& View, const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer);
     void RefreshShopButtons(const FGameplayViewState& View, const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer, const FRunShopBuyerView* BuyerView, const FRunEncounterOffer* SelectedOffer, bool bItemShop, bool bService, bool bPotionShop);
-    void RefreshChoiceButtons(const FGameplayViewState& View, bool bAllowRunCommands, bool bDungeonChoice, bool bTown);
+    void RefreshChoiceButtons(const FGameplayViewState& View, bool bAllowRunCommands, bool bDungeonChoice);
     bool bRunCommandsAllowed = false;
     FGuid BuyerCharacterId;
     int32 ShopRevision = INDEX_NONE;

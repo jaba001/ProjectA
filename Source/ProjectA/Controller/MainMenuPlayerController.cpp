@@ -18,27 +18,15 @@ AMainMenuPlayerController::AMainMenuPlayerController()
 {
     bShowMouseCursor = true;
     bAutoManageActiveCameraTarget = false;
-    GameplayLevelName = TEXT("/Game/User_JeHoon/LEVEL/Core/Gameplay");
     TownLevelName = TEXT("/Game/User_JeHoon/LEVEL/Core/Town");
 }
 
-FName AMainMenuPlayerController::ResolveRunLevel(const URunStateSubsystem* Run) const
+bool AMainMenuPlayerController::HasRunLevel(FText& OutError) const
 {
-    // Town Runs open the town level; corridor and older saves keep the legacy Gameplay level.
-    // 마을 Run은 마을 레벨을 열고 통로 Run과 이전 저장은 기존 Gameplay 레벨을 유지합니다.
-    const bool bTown = Run && Run->GetEncounterProgress().IsTownVisit();
-    if (!bTown)
-    {
-        return GameplayLevelName;
-    }
-    if (!TownLevelName.IsNone() && FPackageName::DoesPackageExist(TownLevelName.ToString()))
-    {
-        return TownLevelName;
-    }
-    // Keep the existing fallback, but warn that the required Town level is missing.
-    // 기존 대체 동작은 유지하되 필요한 마을 레벨이 없다는 경고를 남깁니다.
-    UE_LOG(LogProjectA, Warning, TEXT("[MainMenuPlayerController] Town level is missing (%s); opening %s instead."), *TownLevelName.ToString(), *GameplayLevelName.ToString());
-    return GameplayLevelName;
+    if (!TownLevelName.IsNone() && FPackageName::DoesPackageExist(TownLevelName.ToString())) return true;
+    OutError = NSLOCTEXT("MainMenuPlayerControllerText", "MissingTownLevel", "마을 레벨을 찾을 수 없습니다.");
+    UE_LOG(LogProjectA, Error, TEXT("[MainMenuPlayerController] TownLevelName does not exist: %s"), *TownLevelName.ToString());
+    return false;
 }
 
 void AMainMenuPlayerController::BeginPlay()
@@ -127,12 +115,7 @@ void AMainMenuPlayerController::ShowCharacterCreationScreen()
 
 bool AMainMenuPlayerController::StartNewGameFromParty(const TArray<FRunPartyMember>& PartyMembers, FText& OutError)
 {
-    if (GameplayLevelName.IsNone() || !FPackageName::DoesPackageExist(GameplayLevelName.ToString()))
-    {
-        OutError = NSLOCTEXT("MainMenuPlayerControllerText", "M_998333C5", "Gameplay level is missing. Create the configured Gameplay level first. / Gameplay 레벨을 먼저 생성해 주세요.");
-        UE_LOG(LogProjectA, Error, TEXT("[MainMenuPlayerController] GameplayLevelName does not exist: %s"), *GameplayLevelName.ToString());
-        return false;
-    }
+    if (!HasRunLevel(OutError)) return false;
 
     UGameInstance* GameInstance = GetGameInstance();
     URunStateSubsystem* RunState = nullptr;
@@ -163,23 +146,19 @@ bool AMainMenuPlayerController::StartNewGameFromParty(const TArray<FRunPartyMemb
         return false;
     }
     RunState->EnableCheckpointSaving();
-    UGameplayStatics::OpenLevel(this, ResolveRunLevel(RunState));
+    UGameplayStatics::OpenLevel(this, TownLevelName);
     return true;
 }
 
 bool AMainMenuPlayerController::ContinueSavedGame(FText& OutError)
 {
-    if (GameplayLevelName.IsNone() || !FPackageName::DoesPackageExist(GameplayLevelName.ToString()))
-    {
-        OutError = NSLOCTEXT("MainMenuPlayerControllerText", "M_7DC390AA", "Gameplay 레벨을 찾을 수 없습니다.");
-        return false;
-    }
+    if (!HasRunLevel(OutError)) return false;
     URunStateSubsystem* Run = GetGameInstance()->GetSubsystem<URunStateSubsystem>();
     if (!Run || !Run->LoadStandaloneCheckpoint(OutError))
     {
         return false;
     }
-    UGameplayStatics::OpenLevel(this, ResolveRunLevel(Run));
+    UGameplayStatics::OpenLevel(this, TownLevelName);
     return true;
 }
 
@@ -225,11 +204,7 @@ bool AMainMenuPlayerController::ContinueManagedSoloRun(FText& OutError)
 
 bool AMainMenuPlayerController::StartManagedSolo(bool bConvert, FText& OutError)
 {
-    if (GameplayLevelName.IsNone() || !FPackageName::DoesPackageExist(GameplayLevelName.ToString()))
-    {
-        OutError = NSLOCTEXT("ManagedRunMenu", "MissingMap", "Gameplay 레벨을 찾을 수 없습니다.");
-        return false;
-    }
+    if (!HasRunLevel(OutError)) return false;
     FManagedRunPreview Preview;
     if (!GetManagedResumePreview(Preview, OutError)) return false;
     URunStateSubsystem* Run = GetGameInstance()->GetSubsystem<URunStateSubsystem>();
@@ -247,6 +222,6 @@ bool AMainMenuPlayerController::StartManagedSolo(bool bConvert, FText& OutError)
         Run->CloseManagedRun();
         return false;
     }
-    UGameplayStatics::OpenLevel(this, ResolveRunLevel(Run));
+    UGameplayStatics::OpenLevel(this, TownLevelName);
     return true;
 }

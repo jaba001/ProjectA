@@ -20,8 +20,6 @@
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Game/Run/RunCheckpointStorage.h"
-#include "Game/Encounter/EncounterPrototypeStage.h"
-#include "Game/Encounter/EncounterDungeonRoute.h"
 #include "Game/Run/RunParticipationLibrary.h"
 #include "Game/Run/RunSaveFormat.h"
 #include "Game/Run/RunSaveGame.h"
@@ -294,7 +292,7 @@ namespace ExistingSaveContinueReview
 
         bool VerifyCommonState(URunStateSubsystem* Run, UWorld* World)
         {
-            if (!Check(UWorld::RemovePIEPrefix(World->GetOutermost()->GetName()) == TEXT("/Game/User_JeHoon/LEVEL/Core/Gameplay"), TEXT("The authored Continue arrives in the relocated Core/Gameplay World."))) return false;
+            if (!Check(UWorld::RemovePIEPrefix(World->GetOutermost()->GetName()) == TEXT("/Game/User_JeHoon/LEVEL/Core/Town"), TEXT("The authored Continue arrives in the Core/Town World."))) return false;
             const URunSaveGame& Expected = *Observation->Expected.Get();
             const FCombatCheckpointData& Checkpoint = Expected.CombatCheckpoint;
             Observation->Report->SetStringField(TEXT("restored_phase"), UEnum::GetValueAsString(Run->GetPhase()));
@@ -303,7 +301,6 @@ namespace ExistingSaveContinueReview
             if (!Check(FRunIdentityData::StaticStruct()->CompareScriptStruct(&Run->GetRunIdentity(), &Expected.Identity, 0) && FRunParticipationData::StaticStruct()->CompareScriptStruct(&Run->GetParticipation(), &Expected.Participation, 0) && FCombatCheckpointData::StaticStruct()->CompareScriptStruct(&Run->GetCombatCheckpoint(), &Checkpoint, 0), TEXT("Production Continue retains the migrated clone's complete owning identity, participation and checkpoint data."))) return false;
             if (!Check(FRunItemShopState::StaticStruct()->CompareScriptStruct(&Run->GetItemShopState(), &Expected.ItemShopState, 0) && FRunSkillShopState::StaticStruct()->CompareScriptStruct(&Run->GetSkillShopState(), &Expected.SkillShopState, 0), TEXT("Continue preserves the frozen item catalog and officially migrated skill catalog rather than replacing them with current CSV data."))) return false;
             if (!Check(FSoftObjectPath(Run->PartyDefinition.Get()) == Expected.Catalog, TEXT("Continue retains the saved party-definition catalog reference."))) return false;
-            if (!Check(FRunDungeonState::StaticStruct()->CompareScriptStruct(&Run->GetDungeonState(), &Expected.DungeonState, 0), TEXT("Continue preserves every frozen dungeon visit or the original empty legacy layout."))) return false;
             if (!Check(FRunTargetState::StaticStruct()->CompareScriptStruct(&Run->GetTargetRunState(), &Expected.TargetRun, 0) && FRunEncounterProgress::StaticStruct()->CompareScriptStruct(&Run->GetEncounterProgress(), &Expected.EncounterProgress, 0) && FRunGoldRewardState::StaticStruct()->CompareScriptStruct(&Run->GetGoldRewardState(), &Expected.GoldRewardState, 0) && FRunWeaponSkillRulesState::StaticStruct()->CompareScriptStruct(&Run->GetWeaponSkillRules(), &Expected.WeaponSkillRules, 0) && Run->UsesWeaponSkills() == (Expected.WeaponSkillAcquisitionVersion == 1), TEXT("Continue preserves the frozen Target route, encounter selection, reward claims and weapon-skill policy."))) return false;
             if (!Check(Run->GetNodes().Num() == Expected.Nodes.Num(), TEXT("Continue retains the entire saved route node count."))) return false;
             for (int32 Index = 0; Index < Expected.Nodes.Num(); ++Index) if (!Check(FRunNodeDefinition::StaticStruct()->CompareScriptStruct(&Run->GetNodes()[Index], &Expected.Nodes[Index], 0), FString::Printf(TEXT("Saved route node %d retains its full definition."), Index))) return false;
@@ -351,8 +348,7 @@ namespace ExistingSaveContinueReview
         {
             const ERunPhase Phase = Observation->Expected->Phase;
             UUserWidget* Screen = nullptr;
-            const AEncounterDungeonRoute* Route = Cast<AEncounterDungeonRoute>(Controller->GetViewTarget());
-            bool bCameraReady = !Controller->IsEncounterPresentationTransitioning() && Controller->PlayerCameraManager && !Controller->PlayerCameraManager->PendingViewTarget.Target && (!Route || !Route->IsTraveling());
+            bool bCameraReady = !Controller->IsEncounterPresentationTransitioning() && Controller->PlayerCameraManager && !Controller->PlayerCameraManager->PendingViewTarget.Target;
             bool bContentReady = false;
             if (Phase == ERunPhase::Shop || Phase == ERunPhase::EncounterChoice)
             {
@@ -360,22 +356,20 @@ namespace ExistingSaveContinueReview
                 if (Phase == ERunPhase::Shop)
                 {
                     const FRunEncounterOffer* Offer = Run->GetEncounterProgress().FindSelectedOffer();
-                    const AEncounterPrototypeStage* NPC = Cast<AEncounterPrototypeStage>(Controller->GetViewTarget());
-                    bContentReady = Offer && NPC && NPC->MatchesOffer(*Offer);
                     UTextBlock* Title = Screen ? Cast<UTextBlock>(Screen->GetWidgetFromName(TEXT("Text_EncounterTitle"))) : nullptr;
                     FText ExpectedTitle = Offer ? Offer->GetDisplayName() : FText::GetEmpty();
                     if (Run->IsTargetRun()) ExpectedTitle = FText::Format(NSLOCTEXT("RunEncounter", "TargetProgressTitle", "{0} · {1}/80 완료"), ExpectedTitle, FText::AsNumber(Run->GetCompletedNodes().Num() + Run->GetTargetRunState().CompletedEncounterChoices.Num()));
-                    bContentReady &= Title && Title->GetText().ToString() == ExpectedTitle.ToString();
+                    bContentReady = Offer && Title && Title->GetText().ToString() == ExpectedTitle.ToString();
                     PresentationReport->SetStringField(TEXT("selected_encounter"), Offer ? Offer->EncounterId.ToString() : TEXT("missing"));
-                    PresentationReport->SetStringField(TEXT("npc_stage"), NPC ? NPC->StageId.ToString() : TEXT("missing"));
+                    PresentationReport->SetStringField(TEXT("view_target"), Controller->GetViewTarget() ? Controller->GetViewTarget()->GetName() : TEXT("missing"));
                     PresentationReport->SetStringField(TEXT("visible_shop_title"), Title ? Title->GetText().ToString() : TEXT("missing"));
                 }
-                else bContentReady = !Run->GetEncounterProgress().Offers.IsEmpty() && Route && !Route->IsTraveling();
+                else bContentReady = !Run->GetEncounterProgress().Offers.IsEmpty();
             }
             else if (Phase == ERunPhase::Map)
             {
                 Screen = ActiveScreen<URunMapWidget>(Controller);
-                bContentReady = Route && !Route->IsTraveling();
+                bContentReady = true;
             }
             else if (Phase == ERunPhase::Result)
             {
@@ -494,7 +488,7 @@ bool FExistingSaveContinueReviewTest::RunTest(const FString& Parameters)
     Observation->Raw.Reset(Cast<URunSaveGame>(UGameplayStatics::LoadGameFromSlot(Observation->Slot, 0)));
     FText Error;
     Observation->Expected.Reset(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Observation->Slot, Error)));
-    Observation->Report->SetStringField(TEXT("scope"), TEXT("Original-byte UUID clone only: actual main-menu Continue delegate, unmodified production eligibility and in-memory migration, common saved-phase/party/identity/route/stock/catalog/policy restoration, plus phase-specific rendered UI. Combat alone additionally compares its planning checkpoint and actual units; Shop requires its saved offer's matching NPC and ready panel. Original-slot Unreal load/save, eligibility repair, managed authority mutation, gameplay actions and cooked compatibility are excluded. The validated UUID clone is deleted after PIE teardown or failed preflight. External driver checks original files with SHA256; C++ checks source bytes/SHA1."));
+    Observation->Report->SetStringField(TEXT("scope"), TEXT("Original-byte UUID clone only: actual main-menu Continue delegate, unmodified production eligibility and in-memory migration, common saved-phase/party/identity/route/stock/catalog/policy restoration, plus phase-specific rendered UI. Combat alone additionally compares its planning checkpoint and actual units; Shop requires its saved offer's matching title and ready panel. Original-slot Unreal load/save, eligibility repair, managed authority mutation, gameplay actions and cooked compatibility are excluded. The validated UUID clone is deleted after PIE teardown or failed preflight. External driver checks original files with SHA256; C++ checks source bytes/SHA1."));
     Observation->Report->SetStringField(TEXT("clone_slot"), Observation->Slot);
     Observation->Report->SetStringField(TEXT("current_baseline_path"), Observation->BaselinePath);
     Observation->Report->SetStringField(TEXT("external_baseline_sha256"), BaselineSHA256);

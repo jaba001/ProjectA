@@ -2,7 +2,6 @@
 #include "Types/ProjectARandom.h"
 #include "Game/Run/RunProgressRules.h"
 #include "Game/Run/RunSaveGame.h"
-#include "Game/Run/RunDungeonPlan.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "DataAsset/TargetRunDefinitionDataAsset.h"
 #include "DataAsset/RunWeaponSkillRulesDataAsset.h"
@@ -48,8 +47,8 @@ bool URunStateSubsystem::ConfigureTargetRun(URunSaveGame* Save, FText& OutError)
     if (!WeaponRules->BuildState(Save->WeaponSkillRules, OutError)) return false;
     if (!RunItemRarityProbabilities::Load(Save->ItemShopState.RarityProbabilities, OutError)) return false;
     if (!RunEncounterPool::Load(Save->TargetRun, OutError)) return false;
-    // New native Runs visit one town per combat boundary; the corridor plan stays empty.
-    // 새 기본 Run은 전투 경계마다 마을 한 곳을 방문하며 통로 계획은 비워 둡니다.
+    // New native Runs visit one town per combat boundary.
+    // 새 기본 Run은 전투 경계마다 마을 한 곳을 방문합니다.
     if (!RunTownLayout::Load(Save->TargetRun, OutError)) return false;
     Save->ItemShopState.SelectionVersion = 1;
     Save->SkillShopState = FRunSkillShopState();
@@ -87,13 +86,7 @@ bool URunStateSubsystem::ConfigureTargetRun(URunSaveGame* Save, FText& OutError)
         }
         if (!RunEquipmentRules::BuildEquippedSkills(Member, Member.Skills, OutError)) return false;
     }
-    if (!ConfigureRecoveryRun(Save, OutError)) return false;
-    if (Save->TargetRun.IsTownRun())
-    {
-        Save->DungeonState = FRunDungeonState();
-        return true;
-    }
-    return RunDungeonPlan::Build(*Save, Save->DungeonState, OutError);
+    return ConfigureRecoveryRun(Save, OutError);
 }
 
 bool URunStateSubsystem::ResolveProfessionAt(const UPartyDefinitionDataAsset& Catalog, const FRunTargetState& Target, int32 CompletedCombats, const FRunPartyMember& Member, FProfessionDefinition& OutProfession, FText& OutError)

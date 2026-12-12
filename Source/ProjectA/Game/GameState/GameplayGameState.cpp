@@ -41,7 +41,6 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
         View.Nodes = Run->GetNodes();
         View.CompletedNodes = Run->GetCompletedNodes();
         View.EncounterProgress = Run->GetEncounterProgress();
-        View.DungeonState = Run->GetDungeonState();
         View.SkillShopState = Run->GetSkillShopState();
         View.ItemShopState = Run->GetItemShopState();
         // Replicate only displayed stock; candidate catalogs and selection queries stay on the authority.
@@ -127,11 +126,6 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
                 Stats.MaxHP = Profession->MaxHP;
                 Stats.Speed = Profession->Speed;
             }
-        }
-        if ((View.Phase == ERunPhase::Preparing || View.Phase == ERunPhase::Combat) && CompletedCount % 2 == 0 && Target.PveDifficulty.SelectedTags.IsValidIndex(CompletedCount / 2))
-        {
-            const FGameplayTag SelectedDifficulty = Target.PveDifficulty.SelectedTags[CompletedCount / 2];
-            View.CombatEntranceDirection = Target.PveDifficulty.Rules.IndexOfByPredicate([SelectedDifficulty](const FRunPveDifficultyRule& Rule) { return Rule.DifficultyTag == SelectedDifficulty; });
         }
         if (View.Phase == ERunPhase::Map
             && View.bTargetRun

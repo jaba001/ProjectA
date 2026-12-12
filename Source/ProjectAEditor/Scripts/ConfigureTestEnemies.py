@@ -6,7 +6,7 @@ import unreal
 
 # Edit only the existing PvE encounter and its placed formation, preserving unit definitions.
 # 유닛 정의를 보존하고 기존 PvE 인카운터와 배치된 진형만 수정합니다.
-map_path = "/Game/User_JeHoon/LEVEL/Core/Gameplay"
+map_path = "/Game/User_JeHoon/LEVEL/Core/Town"
 encounter_path = "/Game/User_JeHoon/Blueprint/DataAsset/Encounters/DA_DefaultEncounter"
 formation = [(1, 2), (2, 2), (0, 3), (3, 3)]
 verify_only = "-TestEnemiesVerifyOnly" in unreal.SystemLibrary.get_command_line()
@@ -18,9 +18,9 @@ def require(value, message):
     return value
 
 
-world = require(unreal.EditorLoadingAndSavingUtils.load_map(map_path), "Gameplay map is missing")
-require(world.get_path_name() == map_path + ".Gameplay", "Unexpected world")
-mode_class = require(world.get_world_settings().get_editor_property("default_game_mode"), "Gameplay mode override is missing")
+world = require(unreal.EditorLoadingAndSavingUtils.load_map(map_path), "Town map is missing")
+require(world.get_path_name() == map_path + ".Town", "Unexpected world")
+mode_class = require(world.get_world_settings().get_editor_property("default_game_mode"), "Town mode override is missing")
 mode = unreal.get_default_object(mode_class)
 encounter = require(mode.get_editor_property("encounter_definitions").get(unreal.Name("DefaultEncounter")), "DefaultEncounter is not mapped")
 require(encounter.get_path_name() == encounter_path + ".DA_DefaultEncounter", "Unexpected encounter asset")
@@ -30,13 +30,13 @@ require(len(classes) == 4 and all(cls and isinstance(unreal.get_default_object(c
 original_classes = list(classes)
 actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()
 arenas = [actor for actor in actors if isinstance(actor, unreal.CombatArena)]
-require(len(arenas) == 1, "Gameplay must have one combat arena")
+require(len(arenas) == 1, "Town must have one combat arena")
 arena = arenas[0]
 grid = require(arena.get_editor_property("grid"), "Arena grid is missing")
 require(grid.get_editor_property("row_count") == 4 and grid.get_editor_property("col_count") == 4, "Unexpected grid dimensions")
 if not verify_only:
     arena.set_editor_property("enemy_coords", [unreal.IntPoint(x, y) for x, y in formation])
-    require(unreal.EditorLoadingAndSavingUtils.save_map(world, map_path), "Could not save Gameplay formation")
+    require(unreal.EditorLoadingAndSavingUtils.save_map(world, map_path), "Could not save Town formation")
 classes = list(encounter.get_editor_property("enemy_unit_classes"))
 coords = [(coord.x, coord.y) for coord in arena.get_editor_property("enemy_coords")]
 require(classes == original_classes, "Expected four unchanged enemy classes")

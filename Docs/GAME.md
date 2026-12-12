@@ -81,5 +81,5 @@
 | `Source/ProjectA` | 런타임 모듈(GAS·CommonUI·UMG) |
 | `Source/ProjectAEditor` | 에디터 도구·자동화 테스트, `Scripts/` Python 도구 |
 | `DataCatalogs/*.csv` | 밸런스·콘텐츠 데이터(런타임 로드) |
-| `Content/User_JeHoon` | 프로젝트 에셋. `LEVEL/Core`에 MainMenu·Town·Gameplay |
+| `Content/User_JeHoon` | 프로젝트 에셋. `LEVEL/Core`에 MainMenu·Town |
 | `Config/DefaultGame.ini` | 오토배틀·상태이상 설정 |

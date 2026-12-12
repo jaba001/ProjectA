@@ -7,7 +7,7 @@ import unreal
 # Author and inspect editor assets only; this tool never creates a game or PIE world.
 # 에디터 에셋만 작성하고 검사하며 게임·PIE 월드를 생성하지 않습니다.
 ROOT = Path(unreal.Paths.project_dir()).resolve()
-GAMEPLAY = "/Game/User_JeHoon/LEVEL/Core/Gameplay"
+TOWN = "/Game/User_JeHoon/LEVEL/Core/Town"
 FOLDER = "/Game/User_JeHoon/Blueprint/Environment/"
 NAMES = ["MeadowBloom", "DungeonStone", "IceCitadel"]
 ACTORS = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
@@ -61,7 +61,7 @@ def floor_records(components):
 
 
 def main():
-    require(unreal.EditorLoadingAndSavingUtils.load_map(GAMEPLAY), "Cannot load Gameplay")
+    require(unreal.EditorLoadingAndSavingUtils.load_map(TOWN), "Cannot load Town")
     baseline = core_state()
     arenas = [actor for actor in ACTORS.get_all_level_actors() if isinstance(actor, unreal.CombatArena)]
     require(len(arenas) == 1, "Expected one arena")
@@ -76,7 +76,7 @@ def main():
         if not occluders:
             arena.modify()
             arena.set_editor_property("environment_occluders", [floor])
-            require(unreal.EditorLoadingAndSavingUtils.save_map(arena.get_world(), GAMEPLAY), "Cannot save Gameplay occluder reference")
+            require(unreal.EditorLoadingAndSavingUtils.save_map(arena.get_world(), TOWN), "Cannot save Town occluder reference")
     require(list(arena.get_editor_property("environment_occluders")) == [floor], "Physical floor is not configured as a visual occluder")
     templates = arena.get_editor_property("environment_templates")
     records = {}

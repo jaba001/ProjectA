@@ -204,7 +204,7 @@ namespace BalanceSim
         // Validate normal checkpoint transactions, but the scoped storage sink never touches a save file.
         // 정상 체크포인트 트랜잭션을 검증하되 범위 내 저장 대상은 저장 파일에 접근하지 않습니다.
         Run->EnableCheckpointSaving(TEXT("ProjectA_BalanceSim_MemoryOnly"));
-        FURL URL(nullptr, TEXT("/Game/User_JeHoon/LEVEL/Core/Gameplay"), TRAVEL_Absolute);
+        FURL URL(nullptr, TEXT("/Game/User_JeHoon/LEVEL/Core/Town"), TRAVEL_Absolute);
         if (Run->PartyDefinition && Run->InitializeTargetRun(Draft.ExportParty(), Error) && GEngine->LoadMap(*Context, URL, nullptr, LoadError))
         {
             UWorld* World = Context->World();

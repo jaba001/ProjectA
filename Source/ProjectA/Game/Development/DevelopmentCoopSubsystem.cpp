@@ -95,7 +95,7 @@ bool UDevelopmentCoopSubsystem::Host(APlayerController* Controller, int32 Capaci
     GetGameInstance()->GetSubsystem<URunStateSubsystem>()->ResetDevelopmentRun();
     bPending = bActive = bResetAtMenu = true;
     Status = NSLOCTEXT("DevelopmentCoopSubsystemText", "M_7A579509", "개발용 방을 여는 중입니다.");
-    UGameplayStatics::OpenLevel(Controller, TEXT("/Game/User_JeHoon/LEVEL/Core/Gameplay"), true, FString::Printf(TEXT("listen?ProjectADevCoop=%d"), Capacity));
+    UGameplayStatics::OpenLevel(Controller, TEXT("/Game/User_JeHoon/LEVEL/Core/Town"), true, FString::Printf(TEXT("listen?ProjectADevCoop=%d"), Capacity));
     Error = FText::GetEmpty();
     return true;
 }

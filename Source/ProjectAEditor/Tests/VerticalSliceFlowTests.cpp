@@ -1160,7 +1160,7 @@ public:
             URunMapWidget* Map = FindActiveWidget<URunMapWidget>(World);
             if (!Map || !Run || Run->GetPhase() != ERunPhase::Map) return false;
             if (!ViewportPreparation.Update(Test, World, ExpectedViewportSize)) return ViewportPreparation.HasFailed();
-            if (!Require(UWorld::RemovePIEPrefix(World->GetOutermost()->GetName()) == TEXT("/Game/User_JeHoon/LEVEL/Core/Gameplay"), TEXT("The authored New Game route arrives in relocated Core/Gameplay."))) return true;
+            if (!Require(UWorld::RemovePIEPrefix(World->GetOutermost()->GetName()) == TEXT("/Game/User_JeHoon/LEVEL/Core/Town"), TEXT("The authored New Game route arrives in Core/Town."))) return true;
             if (bNewGameEntryOnly && !bRecordedNewParty)
             {
                 const FRunPartyMember* Member = Run->GetPartyMembers().FindByPredicate([](const FRunPartyMember& Candidate) { return Candidate.bCreated && Candidate.bPlayerControlled; });
@@ -1243,7 +1243,7 @@ public:
                 if (!TodoReviewWindowPlacement::OutputRoot(Test, EntryOutputRoot)) return true;
                 const FString CapturePath = EntryOutputRoot / TEXT("Screenshots") / (Slot + TEXT("_NewGame.png"));
                 if (!CaptureGameplayUI(Test, World, CapturePath, ExpectedViewportSize)) return true;
-                Test->AddInfo(FString::Printf(TEXT("LegacyPrototypeEntry passed: actual New Game/Single/Create/Control/Start delegates followed by explicit legacy0 InitializeRun and node dispatch; Core/Gameplay; HP %.3f/%.3f MP %d SAP %d; no acquired-loadout, enemy or survival overrides; screenshot=%s. Ordinary new Target entry is covered separately; this prototype observation does not assert normal-difficulty victory or subjective play quality."), Source->GetAttributeSet()->GetHP(), Source->GetAttributeSet()->GetMaxHP(), Source->GetCurrentMP(), Source->GetCurrentSubActionPoint(), *CapturePath));
+                Test->AddInfo(FString::Printf(TEXT("LegacyPrototypeEntry passed: actual New Game/Single/Create/Control/Start delegates followed by explicit legacy0 InitializeRun and node dispatch; Core/Town; HP %.3f/%.3f MP %d SAP %d; no acquired-loadout, enemy or survival overrides; screenshot=%s. Ordinary new Target entry is covered separately; this prototype observation does not assert normal-difficulty victory or subjective play quality."), Source->GetAttributeSet()->GetHP(), Source->GetAttributeSet()->GetMaxHP(), Source->GetCurrentMP(), Source->GetCurrentSubActionPoint(), *CapturePath));
                 return true;
             }
             if (!bPreparedSurvival)

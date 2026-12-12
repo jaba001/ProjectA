@@ -2,7 +2,7 @@
   "schema_version": 1,
   "maps": [
     {"name": "MainMenu", "old_path": "/Game/User_JeHoon/LEVEL/MainMenu", "path": "/Game/User_JeHoon/LEVEL/Core/MainMenu"},
-    {"name": "Gameplay", "old_path": "/Game/User_JeHoon/LEVEL/Gameplay", "path": "/Game/User_JeHoon/LEVEL/Core/Gameplay"},
+    {"name": "Town", "old_path": "/Game/User_JeHoon/LEVEL/Core/Town", "path": "/Game/User_JeHoon/LEVEL/Core/Town"},
     {"name": "WorldMap", "old_path": "/Game/User_JeHoon/LEVEL/WorldMap", "path": "/Game/User_JeHoon/LEVEL/Legacy/WorldMap"}
   ],
   "legacy_redirectors": []

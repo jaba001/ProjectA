@@ -13,12 +13,9 @@
 #include "Framework/Application/SlateUser.h"
 #include "Game/Encounter/EncounterManager.h"
 #include "Game/Encounter/CombatArena.h"
-#include "Game/Encounter/EncounterPrototypeStage.h"
-#include "Game/Encounter/EncounterDungeonRoute.h"
 #include "Game/GameModes/GameplayGameModeBase.h"
 #include "Game/GameState/GameplayGameState.h"
 #include "Game/Run/RunStateSubsystem.h"
-#include "Game/Run/RunDungeonPlan.h"
 #include "UI/Gameplay/GameplayRootWidget.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -120,10 +117,6 @@ void AGameplayPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason
 {
     bPresentationEnding = true;
     ResetEncounterPresentation();
-    if (DungeonRoute.IsValid()) DungeonRoute->Destroy();
-    if (PreparedDungeonRoute.IsValid()) PreparedDungeonRoute->Destroy();
-    DungeonRoute.Reset();
-    PreparedDungeonRoute.Reset();
     GetWorldTimerManager().ClearTimer(BindStateTimer);
     if (GameplayState)
     {
@@ -715,294 +708,24 @@ bool AGameplayPlayerController::CanActivateRoundCamera() const
 void AGameplayPlayerController::ResetEncounterPresentation()
 {
     GetWorldTimerManager().ClearTimer(EncounterPresentationTimer);
-    if ((bEncounterExitTransition || bCombatEntryTransition) && PlayerCameraManager) PlayerCameraManager->StopCameraFade();
     ++PresentationGeneration;
-    if (PresentedStage.IsValid()) PresentedStage->StopPresentation();
-    if (DungeonRoute.IsValid())
-    {
-        DungeonRoute->OnTravelFinished.RemoveAll(this);
-        DungeonRoute->ResetAtJunction();
-    }
-    PresentedStage.Reset();
     PresentationViewTarget.Reset();
     bWorldEncounterPresentation = false;
     bEncounterPresentationTransition = false;
-    bEncounterExitTransition = false;
-    bNeedsLoopEntrance = false;
-    bCombatEntryTransition = false;
-    bCombatTravelFinished = false;
-    bCombatEntryFading = false;
-}
-
-bool AGameplayPlayerController::PrepareDungeonRoutes(const FGameplayViewState& View)
-{
-    const FRunDungeonState& Plan = View.DungeonState;
-    const int32 Index = RunDungeonPlan::FindVisit(Plan, View.EncounterProgress);
-    if (Plan.SchemaVersion != 0 && (Plan.SchemaVersion != 1 || !Plan.Visits.IsValidIndex(Index))) return false;
-    if (CachedDungeonSeed != Plan.Seed || CachedDungeonVersion != Plan.SchemaVersion)
-    {
-        PreparedDungeonVisitIndex = INDEX_NONE;
-        CachedDungeonSeed = Plan.Seed;
-        CachedDungeonVersion = Plan.SchemaVersion;
-    }
-
-    // Keep only the current and next physical sections; the complete route remains serialized values.
-    // 전체 경로는 직렬화된 값으로 유지하고 현재 구간과 다음 구간만 실제 공간으로 보관합니다.
-    if (Index != INDEX_NONE && PreparedDungeonVisitIndex == Index && PreparedDungeonRoute.IsValid())
-    {
-        Swap(DungeonRoute, PreparedDungeonRoute);
-        PreparedDungeonVisitIndex = INDEX_NONE;
-    }
-    const auto SpawnRoute = [this](float X)
-    {
-        FActorSpawnParameters Parameters;
-        Parameters.Owner = this;
-        Parameters.ObjectFlags |= RF_Transient;
-        AEncounterDungeonRoute* Route = GetWorld()->SpawnActor<AEncounterDungeonRoute>(AEncounterDungeonRoute::StaticClass(), FVector(X, 0.f, -6000.f), FRotator::ZeroRotator, Parameters);
-        if (Route) Route->SetPresentationVisible(false);
-        return Route;
-    };
-    if (!DungeonRoute.IsValid()) DungeonRoute = SpawnRoute(PreparedDungeonRoute.IsValid() && FMath::IsNearlyZero(PreparedDungeonRoute->GetActorLocation().X) ? 16000.f : 0.f);
-    const int32 Variant = Plan.Visits.IsValidIndex(Index) ? Plan.Visits[Index].LayoutVariant : 0;
-    if (!DungeonRoute.IsValid() || !DungeonRoute->ConfigureLayout(Variant)) return false;
-    DungeonRoute->SetPresentationVisible(true);
-
-    const int32 NextIndex = Index == INDEX_NONE ? INDEX_NONE : Index + 1;
-    if (Plan.Visits.IsValidIndex(NextIndex))
-    {
-        if (!PreparedDungeonRoute.IsValid()) PreparedDungeonRoute = SpawnRoute(FMath::IsNearlyZero(DungeonRoute->GetActorLocation().X) ? 16000.f : 0.f);
-        if (PreparedDungeonRoute.IsValid())
-        {
-            PreparedDungeonRoute->SetPresentationVisible(false);
-            if (PreparedDungeonVisitIndex != NextIndex)
-            {
-                PreparedDungeonRoute->ResetAtJunction();
-                PreparedDungeonVisitIndex = PreparedDungeonRoute->ConfigureLayout(Plan.Visits[NextIndex].LayoutVariant) ? NextIndex : INDEX_NONE;
-            }
-        }
-    }
-    else
-    {
-        if (PreparedDungeonRoute.IsValid()) PreparedDungeonRoute->Destroy();
-        PreparedDungeonRoute.Reset();
-        PreparedDungeonVisitIndex = INDEX_NONE;
-    }
-    return true;
 }
 
 void AGameplayPlayerController::RefreshEncounterPresentation(const FGameplayViewState& View)
 {
     if (!IsLocalController() || bPresentationEnding) return;
-    const FRunEncounterProgress& Progress = View.EncounterProgress;
-    if (bCombatEntryTransition)
-    {
-        if ((View.Phase == ERunPhase::Preparing || View.Phase == ERunPhase::Combat)
-            && View.FlowMessage.IsEmpty()
-            && DungeonRoute.IsValid()
-            && PresentedCompletedCount == Progress.AfterCompletedNodeCount)
-        {
-            PresentationPhase = View.Phase;
-            if (bCombatTravelFinished) TryRevealCombat(PresentationGeneration);
-            return;
-        }
-        ResetEncounterPresentation();
-    }
-    if (Progress.IsTownVisit())
+    if (View.EncounterProgress.IsTownVisit())
     {
         RefreshTownPresentation(View);
         return;
     }
-    // The presented dungeon layout still matches the authoritative dungeon state.
-    // 표시 중인 던전 배치가 권위 던전 상태와 여전히 일치합니다.
-    const bool bSameDungeon = PresentedDungeonSeed == View.DungeonState.Seed && PresentedDungeonVersion == View.DungeonState.SchemaVersion;
-    const bool bWalkToCombat = (View.Phase == ERunPhase::Preparing || View.Phase == ERunPhase::Combat)
-        && PresentationPhase == ERunPhase::Map
-        && View.FlowMessage.IsEmpty()
-        && View.CombatEntranceDirection >= 0
-        && View.CombatEntranceDirection < 3
-        && bWorldEncounterPresentation
-        && DungeonRoute.IsValid()
-        && PresentationViewTarget == DungeonRoute
-        && bSameDungeon;
-    if (bWalkToCombat)
-    {
-        ResetEncounterPresentation();
-        DungeonRoute->SetPresentationVisible(true);
-        if (DungeonRoute->StartCombatTravel(View.CombatEntranceDirection))
-        {
-            PresentationPhase = View.Phase;
-            bCombatEntryTransition = true;
-            bEncounterPresentationTransition = true;
-            bWorldEncounterPresentation = true;
-            PresentationViewTarget = DungeonRoute.Get();
-            DungeonRoute->OnTravelFinished.AddUObject(this, &AGameplayPlayerController::FinishCombatTravel, PresentationGeneration);
-            SetViewTargetWithBlend(DungeonRoute.Get(), 0.f);
-            return;
-        }
-    }
-    TArray<FName> OfferIds;
-    for (const FRunEncounterOffer& Offer : Progress.Offers) OfferIds.Add(Offer.EncounterId);
-    const bool bWalkFromJunction = View.Phase == ERunPhase::Shop
-        && PresentationPhase == ERunPhase::EncounterChoice
-        && PresentationViewTarget == DungeonRoute
-        && DungeonRoute.IsValid()
-        && PresentedCompletedCount == Progress.AfterCompletedNodeCount
-        && PresentedVisitIndex == Progress.VisitIndex
-        && PresentedOfferIds == OfferIds
-        && bSameDungeon;
-    const bool bSameVisit = PresentationPhase == View.Phase
-        && PresentedEncounterId == Progress.SelectedEncounterId
-        && PresentedCompletedCount == Progress.AfterCompletedNodeCount
-        && PresentedVisitIndex == Progress.VisitIndex
-        && PresentedOfferIds == OfferIds
-        && bSameDungeon;
-    if (bEncounterExitTransition)
-    {
-        if (bSameVisit && DungeonRoute.IsValid() && PresentedStage.IsValid()) return;
-        ResetEncounterPresentation();
-    }
-    if (!bSameVisit)
-    {
-        // Animate departure only after authoritative state leaves this shop; never delay the durable command.
-        // 권위 상태가 상점을 떠난 뒤에만 퇴장을 연출하며 저장 명령을 지연하지 않습니다.
-        const bool bLeaveRoom = PresentationPhase == ERunPhase::Shop
-            && (View.Phase == ERunPhase::Map || View.Phase == ERunPhase::EncounterChoice)
-            && bWorldEncounterPresentation
-            && PresentedStage.IsValid()
-            && DungeonRoute.IsValid()
-            && DungeonRoute->GetPresentedStage() == PresentedStage.Get()
-            && bSameDungeon;
-        if (bLeaveRoom && DungeonRoute->StartExitTravel())
-        {
-            GetWorldTimerManager().ClearTimer(EncounterPresentationTimer);
-            ++PresentationGeneration;
-            DungeonRoute->OnTravelFinished.RemoveAll(this);
-            DungeonRoute->OnTravelFinished.AddUObject(this, &AGameplayPlayerController::FadeEncounterExit, PresentationGeneration);
-            PresentedStage->StopPresentation();
-            PresentationViewTarget = DungeonRoute.Get();
-            bEncounterExitTransition = true;
-            bEncounterPresentationTransition = true;
-            SetViewTargetWithBlend(DungeonRoute.Get(), 0.f);
-        }
-        else ResetEncounterPresentation();
-        PresentationPhase = View.Phase;
-        PresentedEncounterId = Progress.SelectedEncounterId;
-        PresentedCompletedCount = Progress.AfterCompletedNodeCount;
-        PresentedVisitIndex = Progress.VisitIndex;
-        PresentedOfferIds = MoveTemp(OfferIds);
-        PresentedDungeonSeed = View.DungeonState.Seed;
-        PresentedDungeonVersion = View.DungeonState.SchemaVersion;
-        if (bEncounterExitTransition) return;
-    }
-    if (View.Phase != ERunPhase::Shop && View.Phase != ERunPhase::Map && View.Phase != ERunPhase::EncounterChoice)
-    {
-        if (DungeonRoute.IsValid()) DungeonRoute->SetPresentationVisible(false);
-        if (PreparedDungeonRoute.IsValid()) PreparedDungeonRoute->SetPresentationVisible(false);
-        return;
-    }
-    if (PresentationViewTarget.IsValid()) return;
-    if (bWorldEncounterPresentation) ResetEncounterPresentation();
-    // The authored marker identifies the unified map; its aerial camera is replaced locally.
-    // 제작된 마커로 통합 맵을 식별하고 공중 카메라를 로컬 던전 연출로 대체합니다.
-    AActor* OverviewMarker = nullptr;
-    for (TActorIterator<ACameraActor> It(GetWorld()); It; ++It)
-    {
-        if (It->ActorHasTag(TEXT("GameplayEncounterOverview")) && (!OverviewMarker || It->GetPathName() < OverviewMarker->GetPathName())) OverviewMarker = *It;
-    }
-    const bool bDungeonReady = OverviewMarker && PrepareDungeonRoutes(View);
-    AActor* ViewTarget = nullptr;
-    if (View.Phase == ERunPhase::Shop)
-    {
-        const FRunEncounterOffer* Offer = Progress.FindSelectedOffer();
-        AEncounterPrototypeStage* SelectedStage = nullptr;
-        if (Offer)
-        {
-            for (TActorIterator<AEncounterPrototypeStage> It(GetWorld()); It; ++It)
-            {
-                AEncounterPrototypeStage* Candidate = *It;
-                if (Candidate->GetOwner() && Candidate->GetOwner()->IsA<AEncounterDungeonRoute>()) continue;
-                if (!Candidate->MatchesOffer(*Offer)) continue;
-                if (!SelectedStage
-                    || Candidate->Priority > SelectedStage->Priority
-                    || (Candidate->Priority == SelectedStage->Priority && Candidate->GetPathName() < SelectedStage->GetPathName()))
-                {
-                    SelectedStage = Candidate;
-                }
-            }
-        }
-        if (SelectedStage && Offer)
-        {
-            const int32 Direction = Progress.Offers.IndexOfByPredicate([&Progress](const FRunEncounterOffer& Entry) { return Entry.EncounterId == Progress.SelectedEncounterId; });
-            if (bDungeonReady && Direction >= 0 && Direction < 3)
-            {
-                if (AEncounterPrototypeStage* DungeonStage = DungeonRoute->ConfigureStage(SelectedStage, Direction, *Offer))
-                {
-                    PresentedStage = DungeonStage;
-                    PresentationViewTarget = DungeonStage;
-                    bWorldEncounterPresentation = true;
-                    if (bWalkFromJunction)
-                    {
-                        // Move only after the server commits the selected offer, never on the button request.
-                        // 버튼 요청 시점이 아니라 서버가 후보 선택을 확정한 뒤에만 이동합니다.
-                        bEncounterPresentationTransition = true;
-                        SetViewTargetWithBlend(DungeonRoute.Get(), 0.f);
-                        DungeonRoute->OnTravelFinished.AddUObject(this, &AGameplayPlayerController::FinishEncounterPresentation, PresentationGeneration);
-                        if (DungeonRoute->StartTravel(Direction)) return;
-                        DungeonRoute->OnTravelFinished.RemoveAll(this);
-                    }
-                    // Continue and late replication open directly at the saved encounter's arrival point.
-                    // 이어하기와 늦게 수신한 복제 상태는 저장된 인카운터 도착점에서 시작합니다.
-                    DungeonRoute->FinishAtStage();
-                    FinishEncounterPresentation(PresentationGeneration);
-                    if (PlayerCameraManager) PlayerCameraManager->StartCameraFade(1.f, 0.f, 0.3f, FLinearColor::Black, false, false);
-                    return;
-                }
-            }
-            SelectedStage->SetEncounterOffer(*Offer);
-            PresentedStage = SelectedStage;
-            ViewTarget = SelectedStage;
-        }
-    }
-    else
-    {
-        const bool bLoopEntrance = bNeedsLoopEntrance;
-        bNeedsLoopEntrance = false;
-        if (bDungeonReady)
-        {
-            DungeonRoute->ResetAtJunction();
-            PresentationViewTarget = DungeonRoute.Get();
-            bWorldEncounterPresentation = true;
-            SetViewTargetWithBlend(DungeonRoute.Get(), 0.f);
-            if (bLoopEntrance)
-            {
-                bEncounterPresentationTransition = true;
-                DungeonRoute->OnTravelFinished.AddUObject(this, &AGameplayPlayerController::FinishEncounterPresentation, PresentationGeneration);
-                if (DungeonRoute->StartLoopEntrance())
-                {
-                    if (PlayerCameraManager) PlayerCameraManager->StartCameraFade(1.f, 0.f, 0.18f, FLinearColor::Black, false, false);
-                    return;
-                }
-                DungeonRoute->OnTravelFinished.RemoveAll(this);
-                bEncounterPresentationTransition = false;
-            }
-            if (PlayerCameraManager) PlayerCameraManager->StartCameraFade(1.f, 0.f, 0.3f, FLinearColor::Black, false, false);
-            return;
-        }
-        ViewTarget = OverviewMarker;
-    }
-    // Missing stages keep legacy maps and their existing full-screen encounter layout usable.
-    // 무대가 없는 기존 맵에서는 원래 전체 화면 인카운터 구성을 그대로 사용합니다.
-    if (!ViewTarget) return;
-    PresentationViewTarget = ViewTarget;
-    bWorldEncounterPresentation = true;
-    bEncounterPresentationTransition = GetViewTarget() != ViewTarget;
-    if (!bEncounterPresentationTransition)
-    {
-        if (PresentedStage.IsValid()) PresentedStage->StartPresentation();
-        return;
-    }
-    SetViewTargetWithBlend(ViewTarget, 0.65f, VTBlend_Cubic);
-    GetWorldTimerManager().SetTimer(EncounterPresentationTimer, FTimerDelegate::CreateUObject(this, &AGameplayPlayerController::FinishEncounterPresentation, PresentationGeneration), 0.65f, false);
+    // Runs without towns use only the full-screen encounter widgets without a world presentation.
+    // 마을이 없는 Run은 월드 연출 없이 전체 화면 인카운터 위젯만 사용합니다.
+    if (bWorldEncounterPresentation || PresentationViewTarget.IsValid()) ResetEncounterPresentation();
+    PresentationPhase = View.Phase;
 }
 
 ATownBuilding* AGameplayPlayerController::FindTownBuilding(FGameplayTag TownTag, int32 SlotIndex) const
@@ -1033,7 +756,6 @@ AActor* AGameplayPlayerController::FindTownOverview(FGameplayTag TownTag) const
 void AGameplayPlayerController::RefreshTownPresentation(const FGameplayViewState& View)
 {
     const FRunEncounterProgress& Progress = View.EncounterProgress;
-    if (PresentedStage.IsValid() || DungeonRoute.IsValid()) ResetEncounterPresentation();
     if (View.Phase != ERunPhase::EncounterChoice && View.Phase != ERunPhase::Shop && View.Phase != ERunPhase::Map)
     {
         // Combat owns the camera through the arena; the next town visit blends in again.
@@ -1097,23 +819,6 @@ bool AGameplayPlayerController::SelectTownBuildingAtScreen(const FVector2D& Scre
     return true;
 }
 
-void AGameplayPlayerController::FadeEncounterExit(uint32 Generation)
-{
-    if (!IsLocalController() || bPresentationEnding || !bEncounterExitTransition || Generation != PresentationGeneration) return;
-    if (PlayerCameraManager) PlayerCameraManager->StartCameraFade(0.f, 1.f, 0.18f, FLinearColor::Black, false, true);
-    GetWorldTimerManager().SetTimer(EncounterPresentationTimer, FTimerDelegate::CreateUObject(this, &AGameplayPlayerController::FinishEncounterExit, Generation), 0.18f, false);
-}
-
-void AGameplayPlayerController::FinishEncounterExit(uint32 Generation)
-{
-    if (!IsLocalController() || bPresentationEnding || !bEncounterExitTransition || Generation != PresentationGeneration) return;
-    // Swap cached sections behind the closed fade and resume from the latest authoritative view.
-    // 페이드가 닫힌 상태에서 캐시 구간을 교환하고 최신 권위 뷰에서 표시를 재개합니다.
-    ResetEncounterPresentation();
-    bNeedsLoopEntrance = true;
-    RefreshGameplayFlow();
-}
-
 void AGameplayPlayerController::FinishEncounterPresentation(uint32 Generation)
 {
     if (!IsLocalController() || bPresentationEnding || Generation != PresentationGeneration) return;
@@ -1132,55 +837,8 @@ void AGameplayPlayerController::FinishEncounterPresentation(uint32 Generation)
     // Complete the local blend before exposing buttons, independently of purchase and save revisions.
     // 구매 및 저장 revision과 별개로 로컬 카메라 이동을 끝낸 뒤 버튼을 표시합니다.
     SetViewTargetWithBlend(PresentationViewTarget.Get(), 0.f);
-    if (PresentedStage.IsValid()) PresentedStage->StartPresentation();
     bEncounterPresentationTransition = false;
     RefreshGameplayFlow();
-}
-
-void AGameplayPlayerController::FinishCombatTravel(uint32 Generation)
-{
-    if (bPresentationEnding || !bCombatEntryTransition || Generation != PresentationGeneration) return;
-    bCombatTravelFinished = true;
-    TryRevealCombat(Generation);
-}
-
-void AGameplayPlayerController::TryRevealCombat(uint32 Generation)
-{
-    if (bPresentationEnding || !bCombatEntryTransition || bCombatEntryFading || !bCombatTravelFinished || Generation != PresentationGeneration) return;
-    const ERunPhase Phase = GetViewedPhase();
-    if (Phase != ERunPhase::Preparing && Phase != ERunPhase::Combat)
-    {
-        ResetEncounterPresentation();
-        RefreshGameplayFlow();
-        return;
-    }
-    const ACombatRoundCoordinator* EntryRound = GetRoundCoordinator();
-    const bool bReady = Phase == ERunPhase::Combat
-        && IsValid(EntryRound)
-        && IsValid(EntryRound->GetArena())
-        && !EntryRound->GetView().Units.IsEmpty()
-        && !EntryRound->GetView().Units.ContainsByPredicate([](const FCombatRoundUnitView& Unit) { return !IsValid(Unit.Unit) || !Unit.Unit->HasActorBegunPlay(); });
-    if (!bReady)
-    {
-        GetWorldTimerManager().SetTimer(EncounterPresentationTimer, FTimerDelegate::CreateUObject(this, &AGameplayPlayerController::TryRevealCombat, Generation), 0.05f, false);
-        return;
-    }
-    // Hold the final door until both travel and the local replicated combat actors are ready.
-    // 이동과 로컬 복제 전투 액터가 모두 준비될 때까지 마지막 문 앞을 유지합니다.
-    bCombatEntryFading = true;
-    if (PlayerCameraManager) PlayerCameraManager->StartCameraFade(0.f, 1.f, 0.18f, FLinearColor::Black, false, true);
-    GetWorldTimerManager().SetTimer(EncounterPresentationTimer, FTimerDelegate::CreateUObject(this, &AGameplayPlayerController::RevealCombat, Generation), 0.18f, false);
-}
-
-void AGameplayPlayerController::RevealCombat(uint32 Generation)
-{
-    if (bPresentationEnding || !bCombatEntryTransition || Generation != PresentationGeneration) return;
-    const ACombatRoundCoordinator* EntryRound = GetRoundCoordinator();
-    ACombatArena* Arena = IsValid(EntryRound) ? EntryRound->GetArena() : nullptr;
-    ResetEncounterPresentation();
-    RefreshGameplayFlow();
-    if (IsValid(Arena) && CanActivateRoundCamera()) EnsureRoundCamera(Arena);
-    if (PlayerCameraManager) PlayerCameraManager->StartCameraFade(1.f, 0.f, 0.3f, FLinearColor::Black, false, false);
 }
 
 void AGameplayPlayerController::ReconcilePendingRequests()

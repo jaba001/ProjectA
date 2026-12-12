@@ -5,7 +5,6 @@
 #include "DataAsset/TargetRunDefinitionDataAsset.h"
 #include "Engine/GameInstance.h"
 #include "Game/Run/RunCheckpointStorage.h"
-#include "Game/Run/RunDungeonPlan.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunItemSaleRules.h"
@@ -117,17 +116,17 @@ namespace
                 if (!UTargetRunDefinitionDataAsset::BuildOffers(Saved->TargetRun, 1, 0, AfterReward)) return false;
                 if (!AfterReward.ContainsByPredicate([](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag() == FRunEncounterOffer::GetBasicItemShopTag(); })) continue;
                 if (!UTargetRunDefinitionDataAsset::BuildOffers(Saved->TargetRun, 0, 0, Saved->EncounterProgress.Offers)) return false;
-                // Town Runs follow the town of the new seed; corridor Runs rebuild their frozen plan.
-                // 마을 Run은 새 시드의 마을을 따르고 통로 Run은 고정 계획을 다시 만듭니다.
-                if (Saved->TargetRun.IsTownRun() ? !RunTownLayout::ApplyVisit(Saved->TargetRun, 0, Saved->EncounterProgress) : !RunDungeonPlan::Build(*Saved.Get(), Saved->DungeonState, Error)) return false;
+                // Town Runs follow the town of the new seed.
+                // 마을 Run은 새 시드의 마을을 따릅니다.
+                if (Saved->TargetRun.IsTownRun() && !RunTownLayout::ApplyVisit(Saved->TargetRun, 0, Saved->EncounterProgress)) return false;
                 bFound = true;
                 break;
             }
             if (!bFound || !FRunCheckpointStorage::Save(Saved.Get(), Slot, Error) || !Run->LoadStandaloneCheckpoint(Error)) return false;
             while (Run->GetPhase() == ERunPhase::EncounterChoice)
             {
-                // A town departs from its overview after one building; a corridor takes each door in turn.
-                // 마을은 건물 하나를 들른 뒤 전경에서 출발하고 통로는 문을 차례로 지납니다.
+                // A town departs from its overview after one building.
+                // 마을은 건물 하나를 들른 뒤 전경에서 출발합니다.
                 const bool bOverview = Run->GetEncounterProgress().IsTownVisit() && Run->GetEncounterProgress().SelectedEncounterId.IsNone() && Run->GetPhase() == ERunPhase::EncounterChoice;
                 if (Run->GetEncounterProgress().Offers.IsEmpty() || !Run->SelectRunEncounter(Run->GetEncounterProgress().Offers[0].EncounterId) || !Run->LeaveRunEncounter()) return false;
                 if (bOverview && !Run->LeaveRunEncounter()) return false;

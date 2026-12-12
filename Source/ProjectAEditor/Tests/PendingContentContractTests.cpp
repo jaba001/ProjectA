@@ -3,7 +3,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AbilitySystemComponent.h"
-#include "Combat/Presentation/CombatShoulderFocus.h"
 #include "Combat/Round/CombatRoundProjectile.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
@@ -75,39 +74,6 @@ bool FPendingProfessionAndProjectileReview::RunTest(const FString& Parameters)
             Visual && Visual->GetComponentLocation().Equals(Hand, 0.1f) && Projectile->GetActorLocation().Equals(Unit->GetActorLocation(), 0.1f));
         AddInfo(FString::Printf(TEXT("%s: Strength=%.0f Speed=%.0f Intelligence=%.0f; hand=%s collision=%s."), *Ids[Index].ToString(),
             Definition.Strength, Definition.Speed, Definition.Intelligence, *Hand.ToString(), *Projectile->GetActorLocation().ToString()));
-    }
-    return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPendingCurrentShoulderGateReview, "ProjectA.Review.CurrentShoulderActionGate", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FPendingCurrentShoulderGateReview::RunTest(const FString& Parameters)
-{
-    for (ECombatRoundActionPhase Terminal : {ECombatRoundActionPhase::Cancelled, ECombatRoundActionPhase::Complete})
-    {
-        FCombatRoundView View;
-        View.CombatId = FGuid::NewGuid();
-        View.RoundNumber = 1;
-        View.Phase = ECombatRoundPhase::Planning;
-        FCombatRoundUnitView& Unit = View.Units.AddDefaulted_GetRef();
-        Unit.UnitId = 1;
-        Unit.OwnerSlot = 1;
-        Unit.HP = 100.f;
-        Unit.bReady = true;
-        Unit.Command.UnitId = 1;
-        Unit.Command.SkillId = TEXT("ReviewAttack");
-        FCombatShoulderFocus Focus;
-        TestEqual(TEXT("Ready alone retains the tactical view."), Focus.Update(View, 1, 1), INDEX_NONE);
-        View.Phase = ECombatRoundPhase::Resolving;
-        Unit.ActionPhase = ECombatRoundActionPhase::Waiting;
-        TestEqual(TEXT("An accepted action's start delay retains the tactical view."), Focus.Update(View, 1, 1), INDEX_NONE);
-        Unit.ActionPhase = Terminal;
-        TestEqual(TEXT("Cancelled or skipped actions cannot enter shoulder view."), Focus.Update(View, 1, 1), INDEX_NONE);
-        Focus.Reset();
-        Unit.ActionPhase = ECombatRoundActionPhase::Approaching;
-        TestEqual(TEXT("An owned action enters shoulder view when its own approach begins."), Focus.Update(View, 1, 1), 1);
-        Unit.ActionPhase = ECombatRoundActionPhase::Casting;
-        TestEqual(TEXT("An owned action retains shoulder view while actually casting."), Focus.Update(View, 1, 1), 1);
     }
     return true;
 }

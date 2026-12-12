@@ -14,7 +14,7 @@ OUTPUTS = {
     "encounter": ROOT + "/Blueprint/DataAsset/Encounters/DA_DefaultEncounter",
     "controller": ROOT + "/Blueprint/Controller/BP_GameplayPlayerController",
     "game_mode": ROOT + "/Blueprint/Game/BP_GameplayGameMode",
-    "map": ROOT + "/LEVEL/Core/Gameplay",
+    "map": ROOT + "/LEVEL/Core/Town",
 }
 tools = unreal.AssetToolsHelpers.get_asset_tools()
 assets_to_save = []
@@ -104,11 +104,11 @@ unreal.BlueprintEditorLibrary.compile_blueprint(mode)
 
 # Duplicate through Unreal asset APIs so TestMap and its serialized references remain untouched.
 # TestMap과 직렬화된 참조를 보존하도록 Unreal 에셋 API로 복제합니다.
-gameplay_asset = require(unreal.EditorAssetLibrary.duplicate_asset(SOURCE_MAP, OUTPUTS["map"]), "Gameplay map duplication failed.")
-world = require(unreal.EditorLoadingAndSavingUtils.load_map(OUTPUTS["map"]), "Gameplay could not be loaded after duplication.")
-require(world.get_path_name() == OUTPUTS["map"] + ".Gameplay", "Refusing to save an unexpected world: " + world.get_path_name())
+gameplay_asset = require(unreal.EditorAssetLibrary.duplicate_asset(SOURCE_MAP, OUTPUTS["map"]), "Town map duplication failed.")
+world = require(unreal.EditorLoadingAndSavingUtils.load_map(OUTPUTS["map"]), "Town could not be loaded after duplication.")
+require(world.get_path_name() == OUTPUTS["map"] + ".Town", "Refusing to save an unexpected world: " + world.get_path_name())
 world.get_world_settings().set_editor_property("default_game_mode", mode.generated_class())
-grid = require(next((actor for actor in actor_subsystem.get_all_level_actors() if isinstance(actor, unreal.CombatGridManager)), None), "Copied Gameplay grid not found.")
+grid = require(next((actor for actor in actor_subsystem.get_all_level_actors() if isinstance(actor, unreal.CombatGridManager)), None), "Copied Town grid not found.")
 # Keep sprites above the reused floor surface to avoid coplanar depth fighting.
 # 재사용한 바닥과 같은 평면의 깊이 충돌을 피하도록 스프라이트를 위에 둡니다.
 grid_location = grid.get_actor_location()
@@ -132,11 +132,11 @@ arena.set_editor_property("enemy_coords", [unreal.IntPoint(1, 2), unreal.IntPoin
 
 for asset in assets_to_save:
     require(unreal.EditorAssetLibrary.save_loaded_asset(asset, only_if_is_dirty=False), "Asset save failed: " + asset.get_path_name())
-require(unreal.EditorLoadingAndSavingUtils.save_map(world, OUTPUTS["map"]), "Gameplay map save failed.")
+require(unreal.EditorLoadingAndSavingUtils.save_map(world, OUTPUTS["map"]), "Town map save failed.")
 report = {"created": OUTPUTS, "source_map": SOURCE_MAP, "game_mode": mode.generated_class().get_path_name(), "controller": controller.generated_class().get_path_name(), "root_widget": root_widget_class.get_path_name(), "grid": grid.get_path_name(), "arena": arena.get_path_name(), "camera": camera.get_path_name(), "camera_location": str(camera.get_actor_location()), "camera_rotation": str(camera.get_actor_rotation()), "party_fallback": player_class.get_path_name(), "enemy": enemy_class.get_path_name(), "validation": "Asset configuration and package save only; PIE gameplay is verified separately."}
 output = os.path.join(unreal.Paths.project_saved_dir(), "Automation", "GameplayProvisioning.json")
 os.makedirs(os.path.dirname(output), exist_ok=True)
 with open(output, "w", encoding="utf-8") as handle:
     json.dump(report, handle, ensure_ascii=False, indent=2)
 unreal.log("GAMEPLAY_PROVISIONING_COMPLETE: " + output)
-unreal.log("Run ResavePackages -Package=/Game/User_JeHoon/LEVEL/Core/Gameplay -BuildNavigationData before ValidateGameplayAssets.py or PIE.")
+unreal.log("Run ResavePackages -Package=/Game/User_JeHoon/LEVEL/Core/Town -BuildNavigationData before ValidateGameplayAssets.py or PIE.")
