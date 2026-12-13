@@ -922,11 +922,11 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
         bReadyPlans = CanReadyPlans(ReadyError);
         if (Coordinator->IsAutoBattle() && (View.Phase == ECombatRoundPhase::Planning || View.Phase == ECombatRoundPhase::Resolving))
         {
-            // The intro shows the whole battlefield from the top, then the battle continues in first person.
-            // 소개 동안 탑뷰로 전장 전체를 보여 주고 이후 1인칭으로 전투를 이어 갑니다.
+            // The intro shows the whole battlefield from the top, then the battle continues in third person.
+            // 소개 동안 탑뷰로 전장 전체를 보여 주고 이후 3인칭으로 전투를 이어 갑니다.
             const bool bIntro = View.Phase == ECombatRoundPhase::Planning;
             ReadyLabel = bIntro ? NSLOCTEXT("CombatPlanning", "AutoBattleIntroLabel", "전장 확인 중") : NSLOCTEXT("CombatPlanning", "AutoBattleLabel", "자동 전투 중");
-            InputHint = bIntro ? NSLOCTEXT("CombatPlanning", "AutoBattleIntroHint", "곧 1인칭 자동 전투가 시작됩니다. V: 1인칭 / 탑뷰 전환") : NSLOCTEXT("CombatPlanning", "AutoBattleHint", "모든 유닛이 쿨타임이 끝난 스킬을 자동으로 사용합니다. V: 1인칭 / 탑뷰 전환");
+            InputHint = bIntro ? NSLOCTEXT("CombatPlanning", "AutoBattleIntroHint", "곧 3인칭 자동 전투가 시작됩니다. V: 3인칭 / 탑뷰 전환") : NSLOCTEXT("CombatPlanning", "AutoBattleHint", "모든 유닛이 쿨타임이 끝난 스킬을 자동으로 사용합니다. V: 3인칭 / 탑뷰 전환");
         }
         else if (View.Phase != ECombatRoundPhase::Planning)
         {

@@ -1231,7 +1231,7 @@ double ACombatRoundCoordinator::GetCombatServerTime() const
 void ACombatRoundCoordinator::ScheduleAutoBattleIntro()
 {
     AutoBattleStartTime = GetCombatServerTime() + IntroSeconds;
-    View.Message = NSLOCTEXT("CombatRoundCoordinatorText", "AutoBattleIntro", "전장 확인 중: 잠시 후 1인칭 자동 전투가 시작됩니다.");
+    View.Message = NSLOCTEXT("CombatRoundCoordinatorText", "AutoBattleIntro", "전장 확인 중: 잠시 후 3인칭 자동 전투가 시작됩니다.");
     ForceNetUpdate();
 }
 

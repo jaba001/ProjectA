@@ -71,8 +71,8 @@ protected:
 
 private:
     void UpdateRoundCamera();
-    // Auto battle: top view during the intro, then the third-person view of the local player's character, or the quarter view once none stands.
-    // 자동 전투: 소개 동안 탑뷰, 이후 로컬 플레이어 캐릭터의 3인칭 시점이며 모두 쓰러지면 쿼터뷰입니다.
+    // Auto battle: top view during the intro, then the third-person view of the local player's character, or the quarter view once it falls.
+    // 자동 전투: 소개 동안 탑뷰, 이후 로컬 플레이어 캐릭터의 3인칭 시점이며 그 캐릭터가 쓰러지면 쿼터뷰입니다.
     void UpdateAutoBattleCamera();
     AUnitBase* ChooseFollowUnit() const;
     ACombatFollowCamera* PrepareNextFollowCamera(int32& OutIndex, FMinimalViewInfo& OutTemplatePOV);
@@ -129,4 +129,5 @@ private:
     TWeakObjectPtr<AUnitBase> FollowUnit;
     double FollowDeathTime = -1.0;
     bool bPreferTacticalView = false;
+    bool bFollowedUnitFell = false;
 };

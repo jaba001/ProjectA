@@ -117,6 +117,7 @@ void ACombatRoundPlayerController::EnsureRoundCamera(ACombatArena* Arena)
     TacticalViewTarget = GetViewTarget();
     CameraArena = Arena;
     bCameraInitialized = true;
+    bFollowedUnitFell = false;
 }
 
 void ACombatRoundPlayerController::SetRoundCameraUnit(int32 UnitId)
@@ -157,18 +158,22 @@ bool ACombatRoundPlayerController::IsFollowViewActive() const
 
 AUnitBase* ACombatRoundPlayerController::ChooseFollowUnit() const
 {
-    if (!IsValid(Coordinator) || ParticipantSlot <= 0) return nullptr;
+    if (!IsValid(Coordinator)) return nullptr;
     const TArray<FCombatRoundUnitView>& Units = Coordinator->GetView().Units;
-    const auto IsOwnLivingAlly = [this](const FCombatRoundUnitView& Entry) { return !Entry.bEnemy && Entry.HP > 0.f && Entry.OwnerSlot == ParticipantSlot && IsValid(Entry.Unit) && Entry.Unit->IsUnitAlive(); };
-    // Only the player's own characters are followed; AI companions are never taken over as a spectator view.
-    // 플레이어 본인 캐릭터만 따라가며 AI 동료를 관전 시점으로 넘겨받지 않습니다.
+    const auto IsLivingAlly = [](const FCombatRoundUnitView& Entry) { return !Entry.bEnemy && Entry.HP > 0.f && IsValid(Entry.Unit) && Entry.Unit->IsUnitAlive(); };
+    // Own character first, then the other owned characters; auto battle runs every ally as AI, so any living ally is the last choice.
+    // 자기 캐릭터를 먼저, 다음은 다른 소유 캐릭터를 고르며 자동 전투는 모든 아군이 AI라 마지막으로 생존 아군을 고릅니다.
     for (const FCombatRoundUnitView& Entry : Units)
     {
-        if (IsOwnLivingAlly(Entry) && Entry.UnitId == PreferredCameraUnitId) return Entry.Unit;
+        if (IsLivingAlly(Entry) && Entry.UnitId == PreferredCameraUnitId && Entry.OwnerSlot == ParticipantSlot) return Entry.Unit;
     }
     for (const FCombatRoundUnitView& Entry : Units)
     {
-        if (IsOwnLivingAlly(Entry)) return Entry.Unit;
+        if (IsLivingAlly(Entry) && ParticipantSlot > 0 && Entry.OwnerSlot == ParticipantSlot) return Entry.Unit;
+    }
+    for (const FCombatRoundUnitView& Entry : Units)
+    {
+        if (IsLivingAlly(Entry)) return Entry.Unit;
     }
     return nullptr;
 }
@@ -199,6 +204,9 @@ void ACombatRoundPlayerController::UpdateAutoBattleCamera()
     if (bWantFollow && View.Phase == ECombatRoundPhase::Planning) bWantFollow = Coordinator->GetCombatServerTime() >= Coordinator->GetAutoBattleStartTime() - FollowBlendInSeconds;
     if (!bWantFollow)
     {
+        // A new fight starts in third person again; the fallen flag only lasts for the fight it was set in.
+        // 새 전투는 다시 3인칭으로 시작하며 쓰러짐 표시는 설정된 전투 동안만 유지합니다.
+        if (View.Phase != ECombatRoundPhase::Resolving && View.Phase != ECombatRoundPhase::Planning) bFollowedUnitFell = false;
         ReturnToTacticalCamera();
         return;
     }
@@ -213,16 +221,19 @@ void ACombatRoundPlayerController::UpdateAutoBattleCamera()
             Active->SetFrozen(true);
         }
         if (Now - FollowDeathTime < FollowDeathHoldSeconds) return;
+        bFollowedUnitFell = true;
     }
-    AUnitBase* Desired = Active && !Active->IsOverview() && Current && Current->IsUnitAlive() ? Current : ChooseFollowUnit();
+    // Once the followed character falls, the fight is watched from the quarter view instead of another character.
+    // 따라가던 캐릭터가 쓰러지면 다른 캐릭터로 넘어가지 않고 쿼터뷰로 전투를 봅니다.
+    AUnitBase* Desired = bFollowedUnitFell ? nullptr : Active && !Active->IsOverview() && Current && Current->IsUnitAlive() ? Current : ChooseFollowUnit();
     if (Active && Desired && Desired == Current && !Active->IsOverview())
     {
         const FCombatRoundUnitView* Entry = View.Units.FindByPredicate([Desired](const FCombatRoundUnitView& Unit) { return Unit.Unit == Desired; });
         Active->SetReturning(Entry && Entry->ActionPhase == ECombatRoundActionPhase::Returning);
         return;
     }
-    // With no own character left standing, watch the whole fight from a distant quarter view.
-    // 본인 캐릭터가 모두 쓰러지면 멀리서 쿼터뷰로 전황 전체를 봅니다.
+    // With the followed character down (or no ally standing), watch the whole fight from a distant quarter view.
+    // 따라가던 캐릭터가 쓰러지면(또는 생존 아군이 없으면) 멀리서 쿼터뷰로 전황 전체를 봅니다.
     if (!Desired && Active && Active->IsOverview()) return;
     // Leave the view alone while another presentation (result, menu, encounter) owns it.
     // 결과·메뉴·인카운터 등 다른 연출이 시점을 가진 동안에는 건드리지 않습니다.
