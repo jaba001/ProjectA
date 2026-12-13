@@ -302,6 +302,12 @@ def build_snow_town(builder):
     return overview_camera(builder, OVERVIEW_OFFSET, OVERVIEW_TARGET, theme, "TownSnowOverviewCamera")
 
 
+def volcano_house(x, y):
+    # SM_House_01 is a flat construction stage (79 cm tall), so houses pick from the finished SM_House_02-04.
+    # SM_House_01은 높이 79cm의 평평한 건설 단계라 집은 완성형 SM_House_02~04 중에서 고릅니다.
+    return CROPOUT + "/Building/SM_House_0" + str(2 + int(abs(x + y) / 100) % 3)
+
+
 def build_volcano_town(builder):
     theme = "Town.Theme.Volcano"
     folder = builder.folder
@@ -333,7 +339,7 @@ def build_volcano_town(builder):
     themed_building(builder, theme, 4, "TownVolcanoBuilding_Slot4_EmberSpring", 500, 0, 180.0, (280.0, 280.0, 280.0), (900.0, 0.0, 420.0))
 
     for x, y, yaw in ((2300, -2300, 45.0), (2300, 2300, -45.0), (-1100, -2700, 90.0), (-1100, 2700, -90.0)):
-        builder.mesh(CROPOUT + "/Building/SM_House_0" + str(1 + int(abs(x + y)) % 4), x, y, yaw=yaw, size=950.0, folder=folder + "/Houses", material=basalt)
+        builder.mesh(volcano_house(x, y), x, y, yaw=yaw, size=950.0, folder=folder + "/Houses", material=basalt)
     gate_shops(builder, theme)
     for index, (x, y) in enumerate(((3300, -2600), (3300, 2600), (1700, -3200), (1700, 3200), (-1900, -1900), (-1900, 1900))):
         builder.mesh(CROPOUT + "/Crops/SM_Stone_0" + str(index % 3 + 1), x, y, yaw=(x + y) % 360, size=420.0, folder=folder + "/Rocks", material=basalt)
