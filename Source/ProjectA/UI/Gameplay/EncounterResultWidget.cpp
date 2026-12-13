@@ -248,6 +248,7 @@ void UEncounterResultWidget::ShowResult(ECombatResult Result, const FText& Messa
 void UEncounterResultWidget::RefreshResult(const FGameplayViewState& View)
 {
     ShowResult(View.LastResult, View.FlowMessage);
+    if (View.bRevived) Text_Result->SetText(FText::Format(NSLOCTEXT("RunLives", "Revived", "전멸 · 목숨 1개를 잃고 전원 부활했습니다.\n남은 목숨 {0} · 이 전투의 보상은 없습니다."), FText::AsNumber(View.LivesRemaining)));
     if (View.VictoryRestHP > 0.0f) Text_Result->SetText(FText::Format(NSLOCTEXT("CombatItemReward", "PartyRestComplete", "{0}\n휴식 완료 · 생존 파티 HP 최대 +{1}"), Text_Result->GetText(), FText::AsNumber(View.VictoryRestHP)));
     const FRunGoldRewardState& Rewards = View.GoldRewardState;
     const bool bItemRewards = Rewards.SchemaVersion == 2;

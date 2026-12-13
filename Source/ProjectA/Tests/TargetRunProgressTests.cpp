@@ -418,9 +418,33 @@ bool FTargetRunLevelRestTest::RunTest(const FString& Parameters)
     for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers()) TestEqual(TEXT("Snapshot victory provides no rest to either human or AI survivors"), Member.CurrentHP, FinalHP[Member.SlotIndex]);
     if (!TestTrue(TEXT("The next PvE remains accessible with the original frozen party-size policy"), Fixture.Run->ContinueRun() && Fixture.BeginNextSyntheticCombat())) return false;
     for (TPair<int32, float>& Entry : FinalHP) Entry.Value = 0.f;
-    if (!TestTrue(TEXT("A synthetic party defeat is accepted without victory rest"), Fixture.Run->CompleteEncounter(ECombatResult::Defeat, FinalHP, FinalStock))) return false;
-    for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers()) TestEqual(TEXT("Defeat never revives a member through rest"), Member.CurrentHP, 0.f);
-    TestTrue(TEXT("Defeat preserves two prior victories and creates no new rewards"), Fixture.Run->GetCompletedNodes().Num() == 2 && Fixture.Run->GetGoldRewardState().SchemaVersion == 0 && Fixture.Run->GetPhase() == ERunPhase::Defeat);
+    TMap<int32, float> MaxHPBeforeWipe;
+    for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers())
+    {
+        FProfessionDefinition Before;
+        if (!Fixture.Run->ResolveMemberProfession(Member, Before, Fixture.Error)) return false;
+        MaxHPBeforeWipe.Add(Member.SlotIndex, Before.MaxHP);
+    }
+    // Each of the three lives revives one PvE wipe; the fourth wipe ends the Run.
+    // 목숨 세 개가 전멸을 한 번씩 부활시키며 네 번째 전멸에 Run이 끝납니다.
+    if (!TestTrue(TEXT("A PvE wipe with lives left spends one life and passes the combat"), Fixture.Run->CompleteEncounter(ECombatResult::Defeat, FinalHP, FinalStock) && Fixture.Run->GetPhase() == ERunPhase::Result && Fixture.Run->GetCompletedNodes().Num() == 3 && Fixture.Run->GetTargetRunState().GetLivesRemaining() == 2)) return false;
+    for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers())
+    {
+        FProfessionDefinition After;
+        if (!Fixture.Run->ResolveMemberProfession(Member, After, Fixture.Error)) return false;
+        TestEqual(TEXT("A lost PvE grants no growth"), After.MaxHP, MaxHPBeforeWipe[Member.SlotIndex]);
+        TestEqual(TEXT("Revival restores everyone to full HP"), Member.CurrentHP, After.MaxHP);
+    }
+    const FGameplayViewState RevivedView = FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty());
+    TestTrue(TEXT("The revive shows no reward or rest and reports the remaining lives"), Fixture.Run->GetGoldRewardState().SchemaVersion == 0 && RevivedView.bRevived && RevivedView.LivesRemaining == 2 && RevivedView.VictoryRestHP == 0.f);
+    if (!Fixture.ReloadBoundary(*this)) return false;
+    for (int32 Wipe = 2; Wipe <= 4; ++Wipe)
+    {
+        if (!TestTrue(TEXT("The Run continues after each revive"), Fixture.Run->ContinueRun() && Fixture.BeginNextSyntheticCombat())) return false;
+        for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers()) FinalHP.Add(Member.SlotIndex, 0.f);
+        if (!TestTrue(TEXT("Each later wipe is accepted"), Fixture.Run->CompleteEncounter(ECombatResult::Defeat, FinalHP, FinalStock))) return false;
+    }
+    TestTrue(TEXT("The fourth wipe ends the Run without a revive"), Fixture.Run->GetPhase() == ERunPhase::Defeat && Fixture.Run->GetTargetRunState().GetLivesRemaining() == 0 && Fixture.Run->GetCompletedNodes().Num() == 5);
     TestEqual(TEXT("The public defeat view does not advertise rest"), FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty()).VictoryRestHP, 0.f);
     FTargetRunTransactionFixture LegacyFixture;
     if (!LegacyFixture.InitializeEveryProfession()) return false;

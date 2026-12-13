@@ -140,5 +140,14 @@ struct PROJECTA_API FRunTargetState
     UPROPERTY(BlueprintReadOnly, SaveGame)
     TArray<FRunTownDefinition> Towns;
 
+    // Route indices of combats the party wiped in; each wipe spends one life and revives the party to pass on without reward.
+    // 파티가 전멸한 전투의 경로 인덱스이며 전멸마다 목숨 하나를 쓰고 파티를 부활시켜 보상 없이 넘어갑니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame)
+    TArray<int32> LostCombats;
+
+    static constexpr int32 MaxLives = 3;
+
     bool IsTownRun() const { return !Towns.IsEmpty(); }
+    int32 GetLivesRemaining() const { return FMath::Max(0, MaxLives - LostCombats.Num()); }
+    bool IsLostCombat(int32 CombatIndex) const { return LostCombats.Contains(CombatIndex); }
 };

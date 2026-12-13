@@ -102,7 +102,15 @@ void UGameplayRootWidget::RefreshGold()
     GoldPanel->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
     // Display only the confirmed personal balance shared with inventory and replicated Run views.
     // 인벤토리 및 복제 Run 뷰와 같은 확정 개인 잔액만 표시합니다.
-    GoldText->SetText(bVisible ? FText::Format(NSLOCTEXT("GameplayHUD", "PersonalGold", "보유 골드  {0}G"), FText::AsNumber(Member->Gold)) : FText::GetEmpty());
+    FText GoldLine = bVisible ? FText::Format(NSLOCTEXT("GameplayHUD", "PersonalGold", "보유 골드  {0}G"), FText::AsNumber(Member->Gold)) : FText::GetEmpty();
+    if (bVisible && CurrentView.LivesRemaining >= 0)
+    {
+        // Filled hearts for lives left, empty ones for lives spent.
+        // 남은 목숨은 채운 하트, 쓴 목숨은 빈 하트로 표시합니다.
+        const int32 Spent = FMath::Max(0, FRunTargetState::MaxLives - CurrentView.LivesRemaining);
+        GoldLine = FText::Format(NSLOCTEXT("GameplayHUD", "GoldAndLives", "{0}\n목숨  {1}{2}"), GoldLine, FText::FromString(FString::ChrN(CurrentView.LivesRemaining, TEXT('♥'))), FText::FromString(FString::ChrN(Spent, TEXT('♡'))));
+    }
+    GoldText->SetText(GoldLine);
 }
 
 void UGameplayRootWidget::ToggleInventory()

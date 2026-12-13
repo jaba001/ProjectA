@@ -83,6 +83,14 @@ struct PROJECTA_API FGameplayViewState
     UPROPERTY()
     bool bPveQuestAvailable = false;
 
+    // Lives left for party wipes (-1 outside target Runs) and whether the shown result is a revive.
+    // 전멸에 쓸 남은 목숨(목표 Run이 아니면 -1)과 표시 중인 결과가 부활인지 여부입니다.
+    UPROPERTY()
+    int32 LivesRemaining = -1;
+
+    UPROPERTY()
+    bool bRevived = false;
+
     UPROPERTY()
     bool bSnapshotPreview = false;
 

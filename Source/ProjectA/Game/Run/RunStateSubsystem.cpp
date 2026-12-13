@@ -150,7 +150,7 @@ bool URunStateSubsystem::ValidateGoldRewardState(const URunSaveGame* Save) const
     if (Save->TargetRun.SchemaVersion == 1)
     {
         const bool bRewardPhase = Save->Phase == ERunPhase::Result || Save->Phase == ERunPhase::EncounterChoice || Save->Phase == ERunPhase::Shop || Save->Phase == ERunPhase::Map;
-        const bool bPveReward = bRewardPhase && Save->Result == ECombatResult::Victory && Save->CompletedNodes.Num() % 2 != 0 && !RunPveDifficulty::IsSkipped(Save->TargetRun, Save->CompletedNodes.Num() / 2);
+        const bool bPveReward = bRewardPhase && Save->Result == ECombatResult::Victory && Save->CompletedNodes.Num() % 2 != 0 && !RunPveDifficulty::IsSkipped(Save->TargetRun, Save->CompletedNodes.Num() / 2) && !Save->TargetRun.IsLostCombat(Save->CompletedNodes.Num() - 1);
         if (!bPveReward) return Reward.SchemaVersion == 0 && bEmpty;
         const int32 GroupIndex = Save->CompletedNodes.Num() / 2;
         if (!Save->TargetRun.Groups.IsValidIndex(GroupIndex)) return false;
@@ -1447,7 +1447,31 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
     }
     Save->Result = Result;
 
-    if (Result == ECombatResult::Victory)
+    const bool bRevive = Result == ECombatResult::Defeat && IsTargetRun() && Save->TargetRun.GetLivesRemaining() > 0;
+    if (bRevive)
+    {
+        // A wipe with a life left passes this combat without reward and revives everyone at full HP and MP.
+        // 목숨이 남은 전멸은 보상 없이 이 전투를 넘기고 전원을 최대 HP·MP로 부활시킵니다.
+        const int32 CombatIndex = CompletedNodes.Num();
+        const UPartyDefinitionDataAsset* Catalog = Cast<UPartyDefinitionDataAsset>(Save->Catalog.TryLoad());
+        if (!Catalog)
+        {
+            SaveError = NSLOCTEXT("RunLives", "CatalogMissing", "부활에 필요한 파티 카탈로그를 찾을 수 없습니다. 기존 파티와 저장을 유지합니다.");
+            return false;
+        }
+        Save->TargetRun.LostCombats.Add(CombatIndex);
+        Save->GoldRewardState = FRunGoldRewardState();
+        for (FRunPartyMember& Member : Save->Party)
+        {
+            if (!Member.bCreated) continue;
+            FProfessionDefinition Profession;
+            if (!ResolveProfessionAt(*Catalog, Save->TargetRun, CombatIndex + 1, Member, Profession, SaveError)) return false;
+            Member.CurrentHP = Profession.MaxHP;
+            if (Member.CurrentMP >= 0.0f) Member.CurrentMP = static_cast<float>(Profession.MaxMP);
+        }
+        Save->Result = ECombatResult::Victory;
+    }
+    if (Result == ECombatResult::Victory || bRevive)
     {
         Save->CompletedNodes.AddUnique(CurrentNodeId);
         Save->Phase = ERunPhase::Result;

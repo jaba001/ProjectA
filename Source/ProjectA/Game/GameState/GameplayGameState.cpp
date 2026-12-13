@@ -56,11 +56,13 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
         View.TargetCompletedSteps = Run->GetCompletedNodes().Num() + Run->GetTargetRunState().CompletedEncounterChoices.Num();
         View.GoldRewardState = Run->GetGoldRewardState();
         View.bPveQuestAvailable = Run->IsPveQuestAvailable();
+        View.LivesRemaining = Run->IsTargetRun() ? Run->GetTargetRunState().GetLivesRemaining() : -1;
+        View.bRevived = View.Phase == ERunPhase::Result && View.LastResult == ECombatResult::Victory && !View.CompletedNodes.IsEmpty() && Run->GetTargetRunState().IsLostCombat(View.CompletedNodes.Num() - 1);
         const FRunLevelDesignState& LevelDesign = Run->GetTargetRunState().LevelDesign;
         const int32 CompletedCount = View.CompletedNodes.Num();
         if (View.Phase == ERunPhase::Result
             && View.LastResult == ECombatResult::Victory
-            && CompletedCount % 2 == 1
+            && CompletedCount % 2 == 1 && !Run->GetTargetRunState().IsLostCombat(CompletedCount - 1)
             && LevelDesign.SchemaVersion == 1
             && LevelDesign.Rules.IsValidIndex(CompletedCount / 2))
         {
