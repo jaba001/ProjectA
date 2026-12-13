@@ -104,11 +104,8 @@ void URunEncounterWidget::NativeOnInitialized()
     for (int32 Index = 0; Index <= RunTownLayout::SlotCount + 1; ++Index)
     {
         UBorder* Label = WidgetTree->ConstructWidget<UBorder>();
-        Theme.StyleInset(Label);
-        Label->SetPadding(FMargin(14.0f, 6.0f));
         UTextBlock* LabelText = WidgetTree->ConstructWidget<UProjectATextBlock>();
         LabelText->SetJustification(ETextJustify::Center);
-        Theme.StyleText(LabelText, true, 18);
         Label->SetContent(LabelText);
         UCanvasPanelSlot* CanvasSlot = TownLabelCanvas->AddChildToCanvas(Label);
         CanvasSlot->SetAutoSize(true);
@@ -116,6 +113,7 @@ void URunEncounterWidget::NativeOnInitialized()
         Label->SetVisibility(ESlateVisibility::Collapsed);
         TownLabels.Add(Label);
         TownLabelTexts.Add(LabelText);
+        StyleTownLabel(Index, false);
     }
     TownLabelBuildings.SetNum(RunTownLayout::SlotCount + 2);
     ContentFit =WidgetTree->ConstructWidget<UScaleBox>();
@@ -626,9 +624,62 @@ void URunEncounterWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
     if (TownLabelCanvas && TownLabelCanvas->IsVisible()) UpdateTownLabelPositions();
 }
 
+void URunEncounterWidget::StyleTownLabel(int32 Index, bool bFocused)
+{
+    // The focused label switches to the header banner, grows, turns gold, rises slightly and draws above its neighbours.
+    // 포커스된 이름표는 헤더 배너로 바뀌고 커지며 금색으로 살짝 떠올라 이웃 이름표 위에 그려집니다.
+    const UDemonicUITheme& Theme = UDemonicUITheme::Get();
+    UBorder* Label = TownLabels[Index];
+    UTextBlock* LabelText = TownLabelTexts[Index];
+    if (bFocused) Theme.StyleSectionHeader(Label);
+    else Theme.StyleInset(Label);
+    Label->SetPadding(bFocused ? FMargin(22.0f, 9.0f) : FMargin(14.0f, 6.0f));
+    Label->SetRenderTranslation(FVector2D(0.0f, bFocused ? -10.0f : 0.0f));
+    Theme.StyleText(LabelText, true, bFocused ? 24 : 18);
+    if (bFocused) LabelText->SetColorAndOpacity(FSlateColor(FLinearColor(1.0f, 0.82f, 0.38f)));
+    if (UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(Label->Slot)) CanvasSlot->SetZOrder(bFocused ? 1 : 0);
+}
+
+void URunEncounterWidget::UpdateTownHover(const FVector2D& ScreenSpacePosition)
+{
+    AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
+    if (!Controller) return;
+    ATownBuilding* Building = nullptr;
+    if (bRunCommandsAllowed && TownClickCatcher->GetVisibility() == ESlateVisibility::Visible && TownClickCatcher->IsHovered())
+    {
+        FVector2D PixelPosition;
+        FVector2D ViewportPosition;
+        USlateBlueprintLibrary::AbsoluteToViewport(this, ScreenSpacePosition, PixelPosition, ViewportPosition);
+        Building = Controller->FindTownBuildingAtScreen(PixelPosition);
+    }
+    Controller->SetFocusedTownBuilding(Building);
+}
+
+FReply URunEncounterWidget::NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+    // Only real cursor movement changes focus, so a later pad or keyboard focus is kept while the mouse rests.
+    // 실제 커서 이동만 포커스를 바꿔 이후 패드·키보드 포커스가 마우스가 멈춘 동안 유지됩니다.
+    if (!InMouseEvent.GetCursorDelta().IsNearlyZero()) UpdateTownHover(InMouseEvent.GetScreenSpacePosition());
+    return Super::NativeOnMouseMove(InGeometry, InMouseEvent);
+}
+
+void URunEncounterWidget::NativeOnMouseLeave(const FPointerEvent& InMouseEvent)
+{
+    Super::NativeOnMouseLeave(InMouseEvent);
+    if (AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>()) Controller->SetFocusedTownBuilding(nullptr);
+}
+
 void URunEncounterWidget::UpdateTownLabelPositions()
 {
-    APlayerController* Controller = GetOwningPlayer();
+    AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
+    const ATownBuilding* Focused = Controller ? Controller->GetFocusedTownBuilding() : nullptr;
+    const int32 NewFocusedIndex = Focused ? TownLabelBuildings.IndexOfByPredicate([Focused](const TWeakObjectPtr<ATownBuilding>& Building) { return Building.Get() == Focused; }) : INDEX_NONE;
+    if (NewFocusedIndex != FocusedLabelIndex)
+    {
+        if (TownLabels.IsValidIndex(FocusedLabelIndex)) StyleTownLabel(FocusedLabelIndex, false);
+        if (TownLabels.IsValidIndex(NewFocusedIndex)) StyleTownLabel(NewFocusedIndex, true);
+        FocusedLabelIndex = NewFocusedIndex;
+    }
     for (int32 Index = 0; Index < TownLabels.Num(); ++Index)
     {
         const ATownBuilding* Building = TownLabelBuildings[Index].Get();

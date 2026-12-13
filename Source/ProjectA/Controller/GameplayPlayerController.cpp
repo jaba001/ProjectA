@@ -116,6 +116,7 @@ void AGameplayPlayerController::BeginPlay()
 void AGameplayPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     bPresentationEnding = true;
+    SetFocusedTownBuilding(nullptr);
     ResetEncounterPresentation();
     GetWorldTimerManager().ClearTimer(BindStateTimer);
     if (GameplayState)
@@ -729,6 +730,9 @@ void AGameplayPlayerController::ResetEncounterPresentation()
 
 void AGameplayPlayerController::RefreshEncounterPresentation(const FGameplayViewState& View)
 {
+    // Focus lives only in the overview; entering a shop, leaving town or losing the quest drops it.
+    // 포커스는 전경에서만 유지되며 상점 입장·마을 이탈·퀘스트 소멸 시 해제합니다.
+    if (FocusedTownBuilding.IsValid() && (!CanPickTownBuildings(View) || !CanEnterTownBuilding(View, FocusedTownBuilding.Get()))) SetFocusedTownBuilding(nullptr);
     if (!IsLocalController() || bPresentationEnding) return;
     if (View.EncounterProgress.IsTownVisit())
     {
@@ -828,15 +832,28 @@ void AGameplayPlayerController::RefreshTownPresentation(const FGameplayViewState
     GetWorldTimerManager().SetTimer(EncounterPresentationTimer, FTimerDelegate::CreateUObject(this, &AGameplayPlayerController::FinishEncounterPresentation, PresentationGeneration), 0.5f, false);
 }
 
-bool AGameplayPlayerController::SelectTownBuildingAtScreen(const FVector2D& ScreenPosition)
+bool AGameplayPlayerController::CanPickTownBuildings(const FGameplayViewState& View) const
+{
+    return View.EncounterProgress.IsTownVisit() && View.Phase == ERunPhase::EncounterChoice && !bEncounterPresentationTransition;
+}
+
+bool AGameplayPlayerController::CanEnterTownBuilding(const FGameplayViewState& View, const ATownBuilding* Building) const
+{
+    if (!Building || !Building->BelongsToTown(View.EncounterProgress.TownTag)) return false;
+    if (Building->IsDeparture()) return true;
+    if (Building->IsQuestGiver()) return View.bPveQuestAvailable;
+    return View.EncounterProgress.Offers.IsValidIndex(Building->GetSlotIndex());
+}
+
+ATownBuilding* AGameplayPlayerController::FindTownBuildingAtScreen(const FVector2D& ScreenPosition) const
 {
     const FGameplayViewState View = GetCurrentViewState();
-    if (!View.EncounterProgress.IsTownVisit() || View.Phase != ERunPhase::EncounterChoice || bEncounterPresentationTransition) return false;
+    if (!CanPickTownBuildings(View)) return nullptr;
     FVector Origin;
     FVector Direction;
-    if (!DeprojectScreenPositionToWorld(ScreenPosition.X, ScreenPosition.Y, Origin, Direction)) return false;
+    if (!DeprojectScreenPositionToWorld(ScreenPosition.X, ScreenPosition.Y, Origin, Direction)) return nullptr;
     const FVector End = Origin + Direction * 200000.f;
-    const ATownBuilding* Nearest = nullptr;
+    ATownBuilding* Nearest = nullptr;
     float NearestDistance = TNumericLimits<float>::Max();
     for (TActorIterator<ATownBuilding> It(GetWorld()); It; ++It)
     {
@@ -847,22 +864,49 @@ bool AGameplayPlayerController::SelectTownBuildingAtScreen(const FVector2D& Scre
             NearestDistance = Distance;
         }
     }
-    if (Nearest && Nearest->IsDeparture())
+    // The nearest volume wins even when it cannot be entered, so a closed shop never lets a click fall through to the one behind.
+    // 들어갈 수 없는 건물이라도 가장 가까운 범위가 우선해 닫힌 상점 뒤의 건물이 대신 선택되지 않습니다.
+    return CanEnterTownBuilding(View, Nearest) ? Nearest : nullptr;
+}
+
+void AGameplayPlayerController::SetFocusedTownBuilding(ATownBuilding* Building)
+{
+    if (Building && (!IsLocalController() || !CanPickTownBuildings(GetCurrentViewState()) || !CanEnterTownBuilding(GetCurrentViewState(), Building))) Building = nullptr;
+    if (FocusedTownBuilding.Get() == Building) return;
+    if (ATownBuilding* Previous = FocusedTownBuilding.Get()) Previous->SetFocused(false);
+    FocusedTownBuilding = Building;
+    if (Building) Building->SetFocused(true);
+}
+
+bool AGameplayPlayerController::ActivateFocusedTownBuilding()
+{
+    const FGameplayViewState View = GetCurrentViewState();
+    const ATownBuilding* Building = FocusedTownBuilding.Get();
+    if (!CanPickTownBuildings(View) || !CanEnterTownBuilding(View, Building)) return false;
+    if (Building->IsDeparture())
     {
         RequestTownDeparture();
         return true;
     }
-    if (Nearest && Nearest->IsQuestGiver())
+    if (Building->IsQuestGiver())
     {
         // Accepting the quest leaves for the quest board where one of three monsters is chosen.
         // 퀘스트를 받으면 세 몬스터 중 하나를 고르는 퀘스트 게시판으로 떠납니다.
-        if (!View.bPveQuestAvailable) return false;
         RequestLeaveRunEncounter();
         return true;
     }
-    if (!Nearest || !View.EncounterProgress.Offers.IsValidIndex(Nearest->GetSlotIndex())) return false;
-    RequestSelectRunEncounter(View.EncounterProgress.Offers[Nearest->GetSlotIndex()].EncounterId);
+    RequestSelectRunEncounter(View.EncounterProgress.Offers[Building->GetSlotIndex()].EncounterId);
     return true;
+}
+
+bool AGameplayPlayerController::SelectTownBuildingAtScreen(const FVector2D& ScreenPosition)
+{
+    // A click focuses first so the building shows the same highlight as hover or pad focus while the request runs.
+    // 클릭도 먼저 포커스를 옮겨 요청 처리 중에도 호버·패드 포커스와 같은 강조를 보입니다.
+    ATownBuilding* Building = FindTownBuildingAtScreen(ScreenPosition);
+    if (!Building) return false;
+    SetFocusedTownBuilding(Building);
+    return ActivateFocusedTownBuilding();
 }
 
 void AGameplayPlayerController::FinishEncounterPresentation(uint32 Generation)

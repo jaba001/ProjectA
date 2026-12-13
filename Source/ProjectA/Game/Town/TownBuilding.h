@@ -7,6 +7,8 @@
 
 class UBoxComponent;
 class UCameraComponent;
+class UPointLightComponent;
+class UPrimitiveComponent;
 
 // An editor-placed building whose slot receives one town encounter; its camera frames the entrance or NPC.
 // 에디터에 배치하는 건물로 슬롯마다 마을 인카운터 하나를 받으며 카메라가 입구나 NPC를 비춥니다.
@@ -30,6 +32,10 @@ public:
     // World point just above the click volume where the town overview draws this building's shop name.
     // 마을 전경에서 이 건물의 상점 이름을 그리는 클릭 범위 바로 위 월드 지점입니다.
     FVector GetLabelLocation() const;
+    // Show or clear the selected-building highlight: focus outline on the highlight meshes and the focus light.
+    // 선택 건물 강조를 켜거나 끄며 강조 메시의 포커스 외곽선과 포커스 조명을 바꿉니다.
+    void SetFocused(bool bInFocused);
+    bool IsFocused() const { return bFocused; }
 
 protected:
     UPROPERTY(VisibleAnywhere, Category = "Town")
@@ -60,4 +66,33 @@ protected:
     // 이 건물이 속한 마을 테마이며 TOWNS.csv와 일치합니다.
     UPROPERTY(EditAnywhere, Category = "Town", meta = (Categories = "Town.Theme"))
     FGameplayTag TownTag;
+
+    // Hidden glow light switched on while this building is focused; tune color, intensity and position per building.
+    // 이 건물에 포커스가 있을 때만 켜는 숨은 강조 조명이며 색·밝기·위치는 건물마다 조정합니다.
+    UPROPERTY(VisibleAnywhere, Category = "Town|Focus")
+    TObjectPtr<UPointLightComponent> FocusLight;
+
+    // Level actors outlined while focused, baked by ConfigureTownLevel.py -TownFocus and editable in the level.
+    // 포커스 중 외곽선을 그리는 레벨 액터이며 ConfigureTownLevel.py -TownFocus로 굽고 레벨에서 수정할 수 있습니다.
+    UPROPERTY(EditAnywhere, Category = "Town|Focus")
+    TArray<TObjectPtr<AActor>> HighlightActors;
+
+    // Custom stencil value that M_Town_Outline draws with its focus color and thickness.
+    // M_Town_Outline이 포커스 색과 두께로 그리는 커스텀 스텐실 값입니다.
+    UPROPERTY(EditAnywhere, Category = "Town|Focus", meta = (ClampMin = "1", ClampMax = "255"))
+    int32 FocusStencilValue = 1;
+
+private:
+    struct FFocusedPrimitive
+    {
+        TWeakObjectPtr<UPrimitiveComponent> Component;
+        bool bRenderCustomDepth = false;
+        int32 StencilValue = 0;
+    };
+
+    // Render settings saved on focus so clearing restores the baked outline flags exactly.
+    // 포커스 시 저장한 렌더 설정이며 해제할 때 구운 외곽선 설정으로 정확히 되돌립니다.
+    TArray<FFocusedPrimitive> FocusedPrimitives;
+    bool bFocused = false;
+    bool bReportedMissingHighlight = false;
 };

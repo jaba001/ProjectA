@@ -42,9 +42,19 @@ public:
     // The town gate: skips an untaken PvE quest, otherwise departs.
     // 마을 성문: 받지 않은 PvE 퀘스트는 건너뛰고 아니면 출발합니다.
     void RequestTownDeparture();
-    // Select the town building under a viewport position; false when no building slot is there.
-    // 뷰포트 위치 아래의 마을 건물을 선택하며 건물 슬롯이 없으면 false를 반환합니다.
+    // Focus and enter the town building under a viewport position; false when no enterable building is there.
+    // 뷰포트 위치 아래의 마을 건물에 포커스를 두고 들어가며 들어갈 수 있는 건물이 없으면 false를 반환합니다.
     bool SelectTownBuildingAtScreen(const FVector2D& ScreenPosition);
+    // Enterable town building under a viewport position in the overview, or null.
+    // 전경에서 뷰포트 위치 아래에 있는 들어갈 수 있는 마을 건물이며 없으면 null입니다.
+    ATownBuilding* FindTownBuildingAtScreen(const FVector2D& ScreenPosition) const;
+    // The single entry for the selected town building: mouse hover drives it now, pad or keyboard focus later; null clears it.
+    // 선택된 마을 건물의 단일 진입점이며 지금은 마우스 호버가, 이후 패드·키보드 포커스가 호출하고 null이면 해제합니다.
+    void SetFocusedTownBuilding(ATownBuilding* Building);
+    ATownBuilding* GetFocusedTownBuilding() const { return FocusedTownBuilding.Get(); }
+    // Enter the focused building the same way a click does; false when nothing enterable is focused.
+    // 포커스된 건물에 클릭과 같은 방식으로 들어가며 들어갈 수 있는 포커스가 없으면 false를 반환합니다.
+    bool ActivateFocusedTownBuilding();
     void RequestToggleInventory();
     void RequestPurchaseShopOffer(FGuid CharacterId, FName OfferId, int32 ExpectedShopRevision = INDEX_NONE);
     FGuid GetShopBuyerCharacterId(const FGameplayViewState& View) const;
@@ -99,6 +109,12 @@ private:
     void FinishEncounterPresentation(uint32 Generation);
     void RefreshTownPresentation(const FGameplayViewState& View);
     AActor* FindTownOverview(FGameplayTag TownTag) const;
+    // True while the overview accepts building picks: town visit, choosing, and not blending the camera.
+    // 마을 방문 중 선택 단계이고 카메라 블렌드 중이 아닐 때 전경에서 건물을 고를 수 있습니다.
+    bool CanPickTownBuildings(const FGameplayViewState& View) const;
+    // A shop needs an offer in its slot and the quest NPC needs an available quest; the exit is always enterable.
+    // 상점은 해당 슬롯에 제안이, 퀘스트 NPC는 받을 수 있는 퀘스트가 있어야 하며 출구는 항상 들어갈 수 있습니다.
+    bool CanEnterTownBuilding(const FGameplayViewState& View, const ATownBuilding* Building) const;
     void ExecuteShopPurchase(FGuid CharacterId, FName OfferId, int32 ExpectedShopRevision);
     void ExecuteItemSale(FGuid RequestId, const FRunItemSaleCommand& Command);
     void ExecuteEquipmentChange(const FRunEquipmentCommand& Command);
@@ -178,6 +194,7 @@ private:
     FTimerHandle BindStateTimer;
     FTimerHandle EncounterPresentationTimer;
     TWeakObjectPtr<AActor> PresentationViewTarget;
+    TWeakObjectPtr<ATownBuilding> FocusedTownBuilding;
     ERunPhase PresentationPhase = ERunPhase::None;
     FName PresentedEncounterId;
     int32 PresentedCompletedCount = INDEX_NONE;

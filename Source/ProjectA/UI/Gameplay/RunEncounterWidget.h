@@ -35,13 +35,20 @@ public:
 protected:
     virtual void NativeOnInitialized() override;
     virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+    virtual FReply NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+    virtual void NativeOnMouseLeave(const FPointerEvent& InMouseEvent) override;
     virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 private:
     void RefreshTownLabels(const FGameplayViewState& View, bool bVisible);
-    // Follow each labeled building on screen while the overview camera moves.
-    // 전경 카메라가 움직이는 동안 이름표가 각 건물의 화면 위치를 따라가게 합니다.
+    // Follow each labeled building on screen while the overview camera moves, and emphasize the focused one.
+    // 전경 카메라가 움직이는 동안 이름표가 각 건물의 화면 위치를 따라가고 포커스된 건물의 이름표를 강조합니다.
     void UpdateTownLabelPositions();
+    // Hovering the open town layer focuses the building under the cursor; hovering anything else clears it.
+    // 열린 마을 레이어 위의 호버는 커서 아래 건물에 포커스를 두고 다른 곳 위에서는 해제합니다.
+    void UpdateTownHover(const FVector2D& ScreenSpacePosition);
+    void StyleTownLabel(int32 Index, bool bFocused);
+    int32 FocusedLabelIndex = INDEX_NONE;
     void HandleSelection(FName EncounterId);
     void HandleLeave(FName ActionId);
     void HandleTownDepart(FName ActionId);

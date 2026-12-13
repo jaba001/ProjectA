@@ -2,7 +2,9 @@
 
 #include "Camera/CameraComponent.h"
 #include "Components/BoxComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Game/Run/RunTownLayout.h"
+#include "ProjectA.h"
 
 ATownBuilding::ATownBuilding()
 {
@@ -22,6 +24,55 @@ ATownBuilding::ATownBuilding()
     FocusCamera->SetupAttachment(SceneRoot);
     FocusCamera->SetRelativeLocationAndRotation(FVector(900.f, 0.f, 500.f), FRotator(-20.f, 180.f, 0.f));
     FocusCamera->SetFieldOfView(55.f);
+    // Development defaults: a warm shadowless light in front of the facade, matching the town fill lights in units.
+    // 개발 초기값이며 정면 앞의 그림자 없는 따뜻한 조명으로 마을 보조광과 같은 단위를 씁니다.
+    FocusLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("FocusLight"));
+    FocusLight->SetupAttachment(SceneRoot);
+    FocusLight->SetMobility(EComponentMobility::Movable);
+    FocusLight->SetRelativeLocation(FVector(650.f, 0.f, 600.f));
+    FocusLight->SetIntensityUnits(ELightUnits::Candelas);
+    FocusLight->SetIntensity(120.f);
+    FocusLight->SetAttenuationRadius(1600.f);
+    FocusLight->SetLightColor(FLinearColor(1.f, 0.78f, 0.45f));
+    FocusLight->SetCastShadows(false);
+    FocusLight->SetVisibility(false);
+}
+
+void ATownBuilding::SetFocused(bool bInFocused)
+{
+    if (bFocused == bInFocused) return;
+    bFocused = bInFocused;
+    FocusLight->SetVisibility(bFocused);
+    if (!bFocused)
+    {
+        for (const FFocusedPrimitive& Saved : FocusedPrimitives)
+        {
+            UPrimitiveComponent* Primitive = Saved.Component.Get();
+            if (!Primitive) continue;
+            Primitive->SetCustomDepthStencilValue(Saved.StencilValue);
+            Primitive->SetRenderCustomDepth(Saved.bRenderCustomDepth);
+        }
+        FocusedPrimitives.Reset();
+        return;
+    }
+    // A building without baked highlight meshes still gets the light and label, but the missing outline is reported.
+    // 구운 강조 메시가 없는 건물도 조명과 이름표는 받지만 빠진 외곽선은 경고로 알립니다.
+    if (HighlightActors.IsEmpty() && !bDeparture && !bReportedMissingHighlight)
+    {
+        bReportedMissingHighlight = true;
+        UE_LOG(LogProjectA, Warning, TEXT("%s has no HighlightActors; run ConfigureTownLevel.py -TownFocus."), *GetName());
+    }
+    for (AActor* Actor : HighlightActors)
+    {
+        if (!Actor) continue;
+        Actor->ForEachComponent<UPrimitiveComponent>(false, [this](UPrimitiveComponent* Primitive)
+        {
+            if (!Primitive->IsVisible()) return;
+            FocusedPrimitives.Add({Primitive, static_cast<bool>(Primitive->bRenderCustomDepth), Primitive->CustomDepthStencilValue});
+            Primitive->SetRenderCustomDepth(true);
+            Primitive->SetCustomDepthStencilValue(FocusStencilValue);
+        });
+    }
 }
 
 bool ATownBuilding::BelongsToTown(FGameplayTag VisitedTownTag) const

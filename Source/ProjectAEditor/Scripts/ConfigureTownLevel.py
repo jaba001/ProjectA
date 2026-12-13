@@ -184,7 +184,23 @@ float E = max(max(abs(R - D), abs(L - D)), max(abs(U - D), abs(B - D)));
 float Near = min(min(D, min(R, L)), min(U, B));
 float Visible = step(Near * 0.97, SceneTextureLookup(UV, 1, false).r);
 float Edge = saturate((E / max(Near, 1.0) - Threshold) * 40.0) * Visible;
-return lerp(Base.rgb, OutlineColor.rgb, Edge * Opacity);"""
+float3 Color = lerp(Base.rgb, OutlineColor.rgb, Edge * Opacity);
+float2 F = View.BufferSizeAndInvSize.zw * FocusThickness;
+float Inside = step(abs(Stencil - FocusStencil), 0.5);
+float Ring = 0.0;
+for (int i = 0; i < 12; i++)
+{
+    float2 O = float2(cos(i * 0.5236), sin(i * 0.5236)) * F;
+    Ring = max(Ring, step(abs(SceneTextureLookup(UV + O, 25, false).r - FocusStencil), 0.5));
+}
+Ring *= 1.0 - Inside;
+float Front = Inside * step(D * 0.97, SceneTextureLookup(UV, 1, false).r);
+Color = lerp(Color, FocusColor.rgb, Ring * FocusOpacity);
+return lerp(Color, FocusColor.rgb, Front * FocusFill);"""
+# The focused building writes FocusStencil (custom stencil, texture 25; needs r.CustomDepth=3).
+# It gets a thick FocusColor ring drawn through occluders and a faint fill on its visible pixels.
+# 포커스된 건물은 FocusStencil(커스텀 스텐실, 텍스처 25, r.CustomDepth=3 필요)을 씁니다.
+# 가려도 보이는 두꺼운 FocusColor 테두리와 보이는 픽셀에 옅은 채움을 받습니다.
 
 
 def make_town_tag(name):
@@ -441,20 +457,28 @@ def build_volcano_town(builder):
     return overview_camera(builder, OVERVIEW_OFFSET, OVERVIEW_TARGET, theme, "TownVolcanoOverviewCamera")
 
 
-def outline_material():
-    if ASSETS.does_asset_exist(OUTLINE_MATERIAL):
-        return unreal.load_asset(OUTLINE_MATERIAL)
+def outline_material(rebuild=False):
+    # An existing material keeps designer edits; only the explicit -TownFocus mode rebuilds its graph.
+    # 기존 머티리얼은 디자이너 수정을 유지하며 명시적인 -TownFocus 모드만 그래프를 다시 만듭니다.
     lib = unreal.MaterialEditingLibrary
-    material = unreal.AssetToolsHelpers.get_asset_tools().create_asset("M_Town_Outline", MATERIAL_DIR, unreal.Material, unreal.MaterialFactoryNew())
+    if ASSETS.does_asset_exist(OUTLINE_MATERIAL):
+        material = unreal.load_asset(OUTLINE_MATERIAL)
+        if not rebuild:
+            return material
+        lib.delete_all_material_expressions(material)
+    else:
+        material = unreal.AssetToolsHelpers.get_asset_tools().create_asset("M_Town_Outline", MATERIAL_DIR, unreal.Material, unreal.MaterialFactoryNew())
     require(material, "Could not create outline material")
     material.set_editor_property("material_domain", unreal.MaterialDomain.MD_POST_PROCESS)
     scene = lib.create_material_expression(material, unreal.MaterialExpressionSceneTexture, -700, 0)
     scene.set_editor_property("scene_texture_id", unreal.SceneTextureId.PPI_POST_PROCESS_INPUT0)
+    stencil = lib.create_material_expression(material, unreal.MaterialExpressionSceneTexture, -700, -160)
+    stencil.set_editor_property("scene_texture_id", unreal.SceneTextureId.PPI_CUSTOM_STENCIL)
     custom = lib.create_material_expression(material, unreal.MaterialExpressionCustom, -300, 0)
     custom.set_editor_property("code", OUTLINE_HLSL)
     custom.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
     custom.set_editor_property("description", "TownOutline")
-    names = ("Base", "Thickness", "Threshold", "OutlineColor", "Opacity")
+    names = ("Base", "Stencil", "Thickness", "Threshold", "OutlineColor", "Opacity", "FocusStencil", "FocusThickness", "FocusOpacity", "FocusFill", "FocusColor")
     inputs = []
     for name in names:
         entry = unreal.CustomInput()
@@ -462,17 +486,23 @@ def outline_material():
         inputs.append(entry)
     custom.set_editor_property("inputs", inputs)
     require(lib.connect_material_expressions(scene, "Color", custom, "Base"), "Could not connect scene color")
-    # Designer-tunable parameters; values are development defaults.
-    # 디자이너가 조정하는 파라미터이며 값은 개발 초기값입니다.
-    for row, (name, value) in enumerate((("Thickness", 1.5), ("Threshold", 0.035), ("Opacity", 0.9))):
+    stencil_mask = lib.create_material_expression(material, unreal.MaterialExpressionComponentMask, -500, -160)
+    stencil_mask.set_editor_property("r", True)
+    require(lib.connect_material_expressions(stencil, "Color", stencil_mask, ""), "Could not connect stencil")
+    require(lib.connect_material_expressions(stencil_mask, "", custom, "Stencil"), "Could not connect stencil mask")
+    # Designer-tunable parameters; values are development defaults. FocusStencil must match ATownBuilding.FocusStencilValue.
+    # 디자이너가 조정하는 파라미터이며 값은 개발 초기값입니다. FocusStencil은 ATownBuilding.FocusStencilValue와 같아야 합니다.
+    scalars = (("Thickness", 1.5), ("Threshold", 0.035), ("Opacity", 0.9), ("FocusStencil", 1.0), ("FocusThickness", 3.0), ("FocusOpacity", 1.0), ("FocusFill", 0.12))
+    for row, (name, value) in enumerate(scalars):
         parameter = lib.create_material_expression(material, unreal.MaterialExpressionScalarParameter, -700, 200 + row * 120)
         parameter.set_editor_property("parameter_name", name)
         parameter.set_editor_property("default_value", value)
         require(lib.connect_material_expressions(parameter, "", custom, name), "Could not connect " + name)
-    color = lib.create_material_expression(material, unreal.MaterialExpressionVectorParameter, -700, 600)
-    color.set_editor_property("parameter_name", "OutlineColor")
-    color.set_editor_property("default_value", unreal.LinearColor(0.02, 0.018, 0.015, 1.0))
-    require(lib.connect_material_expressions(color, "", custom, "OutlineColor"), "Could not connect color")
+    for row, (name, value) in enumerate((("OutlineColor", unreal.LinearColor(0.02, 0.018, 0.015, 1.0)), ("FocusColor", unreal.LinearColor(1.0, 0.72, 0.22, 1.0)))):
+        color = lib.create_material_expression(material, unreal.MaterialExpressionVectorParameter, -700, 200 + (len(scalars) + row) * 120)
+        color.set_editor_property("parameter_name", name)
+        color.set_editor_property("default_value", value)
+        require(lib.connect_material_expressions(color, "", custom, name), "Could not connect " + name)
     require(lib.connect_material_property(custom, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR), "Could not connect emissive")
     lib.recompile_material(material)
     require(ASSETS.save_loaded_asset(material), "Could not save outline material")
@@ -666,6 +696,52 @@ def flag_shop_outlines():
     return flagged
 
 
+FOCUS_ONLY = "-TownFocus" in COMMAND_LINE
+
+
+def focus_highlights():
+    # Bake each building's focus highlight: rebuild the outline material, then list the meshes standing in its click volume
+    # (shop meshes, plus the quest NPC's skeletal mesh) and place its focus light in front of the volume. Rerunning overwrites both.
+    # 건물마다 포커스 강조를 굽습니다. 외곽선 머티리얼을 다시 만들고 클릭 범위 안에 선 메시(상점 메시와 퀘스트 NPC 스켈레탈 메시)를
+    # 강조 목록에 넣으며 포커스 조명을 범위 앞에 둡니다. 다시 실행하면 둘 다 덮어씁니다.
+    world = load_town()
+    outline_material(rebuild=True)
+    candidates = []
+    for actor in ACTORS.get_all_level_actors():
+        folder = str(actor.get_folder_path())
+        if folder.endswith(("/Ground", "/Walls")):
+            continue
+        if isinstance(actor, unreal.SkeletalMeshActor):
+            candidates.append((actor, bounds(actor)[0]))
+        elif isinstance(actor, unreal.StaticMeshActor):
+            origin, extent = bounds(actor)
+            if max(extent.x, extent.y) >= 150.0:
+                candidates.append((actor, origin))
+    report = []
+    for building in ACTORS.get_all_level_actors():
+        if not isinstance(building, unreal.TownBuilding):
+            continue
+        box = building.get_component_by_class(unreal.BoxComponent)
+        transform = box.get_world_transform()
+        half = box.get_unscaled_box_extent()
+        highlighted = []
+        if not building.get_editor_property("departure"):
+            for actor, origin in candidates:
+                local = transform.inverse_transform_location(origin)
+                if abs(local.x) <= half.x * 1.1 and abs(local.y) <= half.y * 1.1:
+                    highlighted.append(actor)
+        building.set_editor_property("highlight_actors", highlighted)
+        # In front of the volume (+X faces the focus camera) at its top; development values.
+        # 범위 앞(+X가 포커스 카메라 쪽) 윗부분에 두는 개발 초기값입니다.
+        center = box.get_editor_property("relative_location")
+        light = building.get_component_by_class(unreal.PointLightComponent)
+        light.set_relative_location(unreal.Vector(center.x + half.x + 250.0, center.y, center.z + half.z * 0.5), False, False)
+        light.set_editor_property("attenuation_radius", max(half.x, half.y, half.z) * 2.0 + 800.0)
+        report.append({"building": building.get_actor_label(), "highlight": [actor.get_actor_label() for actor in highlighted]})
+    require(unreal.EditorLoadingAndSavingUtils.save_map(world, TOWN_MAP), "Could not save Town")
+    write_report("Focus.json", {"outline_material": OUTLINE_MATERIAL, "buildings": report})
+
+
 SCREENSHOT_ONLY = "-TownScreenshot" in COMMAND_LINE
 
 
@@ -720,9 +796,11 @@ if __name__ == "__main__":
         add_quest_and_gear()
     elif POLISH_ONLY:
         polish()
+    elif FOCUS_ONLY:
+        focus_highlights()
     elif SCREENSHOT_ONLY:
         screenshots()
     else:
         # The Town level is authored in the editor; choose an update mode explicitly.
         # 마을 레벨은 에디터에서 제작하므로 갱신 모드를 명시적으로 선택합니다.
-        raise RuntimeError("Choose -TownInventoryOnly, -TownThemes, -TownPolish or -TownScreenshot; creating Town from Gameplay was removed")
+        raise RuntimeError("Choose -TownInventoryOnly, -TownThemes, -TownPolish, -TownFocus or -TownScreenshot; creating Town from Gameplay was removed")
