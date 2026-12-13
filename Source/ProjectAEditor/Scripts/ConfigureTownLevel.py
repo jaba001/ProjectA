@@ -240,6 +240,99 @@ def gate_shops(builder, theme):
     themed_building(builder, theme, 2, builder.label_prefix + "_Slot2_GeneralStore", -1100, 2700, 0.0, (600.0, 600.0, 500.0), (2100.0, 0.0, 1000.0))
 
 
+QUEST_ONLY = "-TownQuestAndGear" in COMMAND_LINE
+GEAR_FOLDERS = ("/Slot5_Gloves", "/Slot6_Boots", "/QuestGiver")
+GEAR_LABELS = ("_Slot5_GloveShop", "_Slot6_BootShop", "_QuestGiver")
+ROG_GLOVES = "/Game/ROG_Modular_Armor/Accessories_Robes/ROG_CodeSpartan/ROG_Male/Gloves/Meshes/"
+# Quest board on the plaza edge facing the gate road; development values kept clear of the plaza props.
+# 성문 길을 바라보는 광장 가장자리의 퀘스트 게시판이며 광장 소품을 피한 개발 초기값입니다.
+QUEST_SPOT = (-250.0, -450.0)
+
+
+def quest_and_gear(builder, theme):
+    # Slot 6 glove shop and slot 7 boot shop take the two keep-side houses; their cameras lean toward the keep to clear the neighbouring shop.
+    # 슬롯 6 장갑 상점과 슬롯 7 신발 상점은 성채 쪽 집 두 채를 쓰며 카메라는 이웃 상점을 피해 성채 쪽으로 비켜 섭니다.
+    gloves = builder.folder + "/Slot5_Gloves"
+    builder.mesh(DUNGEON + "/furniture/SM_PROP_table_dungeon_01", 1500, -1650, yaw=45.0, size=200.0, folder=gloves)
+    builder.mesh(ROG_GLOVES + "SM_Gloves1_Heavy_T1", 1500, -1650, yaw=45.0, size=70.0, z=80.0, folder=gloves)
+    builder.mesh(DUNGEON + "/fabrics/SM_PROP_flag_dungeon_02", 1750, -1450, yaw=45.0, size=160.0, folder=gloves)
+    themed_building(builder, theme, 5, builder.label_prefix + "_Slot5_GloveShop", 2300, -2300, 0.0, (650.0, 650.0, 500.0), (1600.0, -500.0, 900.0))
+    boots = builder.folder + "/Slot6_Boots"
+    for x, y, prop, size in ((1500, 1650, "/container/SM_PROP_crate_dungeon_01", 110.0), (1650, 1500, "/container/SM_PROP_sack_dungeon_01", 80.0),
+                             (1350, 1800, "/container/SM_PROP_sack_dungeon_01", 80.0)):
+        builder.mesh(DUNGEON + prop, x, y, yaw=(x + y) % 360, size=size, folder=boots)
+    builder.mesh(DUNGEON + "/fabrics/SM_PROP_flag_dungeon_02", 1750, 1450, yaw=-45.0, size=160.0, folder=boots)
+    themed_building(builder, theme, 6, builder.label_prefix + "_Slot6_BootShop", 2300, 2300, 0.0, (650.0, 650.0, 500.0), (1600.0, 500.0, 900.0))
+    quest = builder.folder + "/QuestGiver"
+    x, y = QUEST_SPOT
+    # The NPC faces the gate road and the overview camera; its quest table stands behind it on the plaza side.
+    # NPC는 성문 길과 전경 카메라를 바라보며 퀘스트 탁자는 그 뒤 광장 쪽에 둡니다.
+    toward_plaza = math.radians(plaza_yaw(x, y))
+    behind = (x + math.cos(toward_plaza) * 130.0, y + math.sin(toward_plaza) * 130.0)
+    builder.mesh(DUNGEON + "/furniture/SM_PROP_table_dungeon_01", behind[0], behind[1], yaw=plaza_yaw(x, y) + 90.0, size=170.0, folder=quest)
+    builder.mesh(DUNGEON + "/small_deco/SM_PROP_scroll_dungeon_01", behind[0], behind[1], yaw=30.0, size=45.0, z=75.0, folder=quest)
+    builder.mesh(DUNGEON + "/fabrics/SM_PROP_flag_dungeon_01", behind[0] + 90.0, behind[1] - 90.0, yaw=plaza_yaw(x, y) + 90.0, size=170.0, folder=quest)
+    quest_npc(builder, x, y, plaza_yaw(x, y) + 180.0, quest, builder.label_prefix + "_QuestNpc")
+    actor = themed_building(builder, theme, 0, builder.label_prefix + "_QuestGiver", x, y, 0.0, (220.0, 220.0, 250.0), (-650.0, 0.0, 260.0))
+    actor.set_editor_property("quest_giver", True)
+    return actor
+
+
+QUEST_NPC_MESH = "/Game/Primitive_Characters_Pack/Mesh/Primitive_01/Mesh_UE4/Full/SK_Primitive_Charater_01_02"
+QUEST_NPC_IDLE = "/Game/Primitive_Characters_Pack/Demoscene_UE4/Animations/ThirdPersonIdle"
+# Slightly larger than the party so the NPC reads from the overview camera; development value.
+# 전경 카메라에서 알아보도록 파티보다 조금 크게 두는 개발 초기값입니다.
+QUEST_NPC_SCALE = 1.4
+
+
+def quest_npc(builder, x, y, facing, folder, label):
+    mesh = require(unreal.load_asset(QUEST_NPC_MESH), "Missing NPC mesh " + QUEST_NPC_MESH)
+    # Skeletal characters face +Y, so turn them a quarter back to face the given yaw.
+    # 스켈레탈 캐릭터는 +Y를 보므로 주어진 방향을 보도록 90도 돌립니다.
+    actor = ACTORS.spawn_actor_from_class(unreal.SkeletalMeshActor, builder.world(x, y), unreal.Rotator(0.0, 0.0, facing - 90.0))
+    component = actor.skeletal_mesh_component
+    component.set_skinned_asset_and_update(mesh, True)
+    actor.set_actor_scale3d(unreal.Vector(QUEST_NPC_SCALE, QUEST_NPC_SCALE, QUEST_NPC_SCALE))
+    idle = unreal.load_asset(QUEST_NPC_IDLE)
+    if idle and idle.get_editor_property("skeleton") == mesh.get_editor_property("skeleton"):
+        component.override_animation_data(idle, True, True, 0.0, 1.0)
+    else:
+        unreal.log_warning("Quest NPC idle skipped: skeleton mismatch")
+    actor.set_actor_label(label)
+    actor.set_folder_path(folder)
+    return actor
+
+
+def place_quest_and_gear():
+    # Replace only this tool's quest and gear actors in all three towns.
+    # 세 마을에서 이 도구가 만든 퀘스트·장비 액터만 교체합니다.
+    for actor in ACTORS.get_all_level_actors():
+        if str(actor.get_folder_path()).endswith(GEAR_FOLDERS) or actor.get_actor_label().endswith(GEAR_LABELS):
+            ACTORS.destroy_actor(actor)
+    placed = []
+    for origin, folder, prefix, theme in ((TOWN_ORIGIN, "Town", "TownBuilding", "Town.Theme.Basic"),
+                                          (SNOW_ORIGIN, "TownSnow", "TownSnowBuilding", "Town.Theme.Snow"),
+                                          (VOLCANO_ORIGIN, "TownVolcano", "TownVolcanoBuilding", "Town.Theme.Volcano")):
+        builder = TownBuilder(unreal.Vector(*origin))
+        builder.folder = folder
+        builder.label_prefix = prefix
+        quest_and_gear(builder, theme)
+        placed.append(prefix)
+    return placed
+
+
+def add_quest_and_gear():
+    # Place the quest and gear buildings, save, then reapply polish so the new shops get fill lights and outlines.
+    # 퀘스트·장비 건물을 배치해 저장한 뒤 다듬기를 다시 적용해 새 상점에도 보조광과 외곽선을 둡니다.
+    world = load_town()
+    placed = place_quest_and_gear()
+    require(unreal.EditorLoadingAndSavingUtils.save_map(world, TOWN_MAP), "Could not save Town")
+    polish()
+    buildings = [describe(actor) | {"slot": actor.get_editor_property("slot_index"), "quest_giver": actor.get_editor_property("quest_giver")}
+                 for actor in ACTORS.get_all_level_actors() if isinstance(actor, unreal.TownBuilding) and actor.get_actor_label().endswith(GEAR_LABELS)]
+    write_report("QuestAndGear.json", {"towns": placed, "buildings": buildings, "gameplay_test": "not run"})
+
+
 def update_basic_town():
     # The hand-editable basic town keeps its actors: shift the old slots, face buildings to the plaza and add the gate shops.
     # 손으로 고칠 수 있는 기본 마을은 액터를 유지하며 기존 슬롯을 옮기고 건물을 광장 쪽으로 돌린 뒤 성문 상점을 추가합니다.
@@ -440,6 +533,7 @@ def build_themes():
     volcano.folder = "TownVolcano"
     volcano.label_prefix = "TownVolcanoBuilding"
     build_volcano_town(volcano)
+    place_quest_and_gear()
     material = outline_material()
     for origin, label in ((TOWN_ORIGIN, "TownOutline_Basic"), (SNOW_ORIGIN, "TownOutline_Snow"), (VOLCANO_ORIGIN, "TownOutline_Volcano")):
         outline_volume(origin, label, material)
@@ -507,7 +601,7 @@ def polish():
             actor.set_actor_location_and_rotation(location, unreal.MathLibrary.find_look_at_rotation(location, target), False, False)
             actor.get_editor_property("camera_component").set_editor_property("field_of_view", OVERVIEW_FOV)
             cameras.append(actor.get_actor_label())
-        elif isinstance(actor, unreal.TownBuilding) and not actor.get_editor_property("departure") and actor.get_editor_property("slot_index") in (1, 2):
+        elif isinstance(actor, unreal.TownBuilding) and not actor.get_editor_property("departure") and actor.get_editor_property("slot_index") in (1, 2, 5, 6):
             lights.append(fill_light(actor).get_actor_label())
     exits = town_exits()
     outlined = flag_shop_outlines()
@@ -622,6 +716,8 @@ if __name__ == "__main__":
         inventory()
     elif THEMES_ONLY:
         build_themes()
+    elif QUEST_ONLY:
+        add_quest_and_gear()
     elif POLISH_ONLY:
         polish()
     elif SCREENSHOT_ONLY:

@@ -197,7 +197,7 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 | 도구 | 기본 실행 | 옵션·결과 |
 |---|---|---|
 | `RestoreSwordTraceMesh.py` | 유닛 BP 6종의 판정 전용 `Sword` 컴포넌트에 `SM_Sword`(BladeBase/BladeTip 소켓) 복구 | 결과 `Saved/RestoreSwordTraceMesh.json`. |
-| `ConfigureTownLevel.py` | 기존 `Core/Town` 검사·갱신(옵션 필수) | `-TownInventoryOnly`, `-TownThemes`, `-TownPolish`, `-TownScreenshot`. 결과 `Saved/Automation/Town`. |
+| `ConfigureTownLevel.py` | 기존 `Core/Town` 검사·갱신(옵션 필수) | `-TownInventoryOnly`, `-TownThemes`, `-TownQuestAndGear`(퀘스트 NPC·장갑·신발 상점 교체 후 다듬기), `-TownPolish`, `-TownScreenshot`(렌더링이 필요해 `UnrealEditor.exe -ExecutePythonScript=... -RenderOffscreen`으로 실행). 결과 `Saved/Automation/Town`. |
 | `BakeCombatArenaEnvironments.py` | `Blueprint/Environment/`에 전투장 환경 Blueprint 3종(MeadowBloom·DungeonStone·IceCitadel) 작성(기존 보존) | `-ArenaEnvironmentOverwrite`, `-ArenaEnvironmentVerifyOnly`. |
 | `BakeEncounterStageVisuals.py` | `DA_EncounterStageVisuals` 작성(기존 보존) | `-EncounterVisualsOverwrite`(Warden 손 부착 변환 갱신) |
 | `ConfigureSnapshotContent.py` | 로컬 Snapshot 검증용 콘텐츠·샘플 슬롯 작성 | [실행 명령](../../../Docs/MULTIPLAYER.md#11-개발-실행-참조) |
