@@ -13,6 +13,12 @@ UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_EncounterTagItemShop, "Encounter.Shop.Item.Tag
 // 마을 상점을 상품별로 나누며 기본 상점은 무기, 아래 두 상점은 방어구와 장신구를 팝니다.
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_EncounterArmorItemShop, "Encounter.Shop.Item.Armor");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_EncounterGeneralItemShop, "Encounter.Shop.Item.General");
+// One shop per armor slot replaces the combined armor shop in new town Runs.
+// 새 마을 Run에서는 방어구 통합 상점 대신 방어구 슬롯마다 상점 하나를 둡니다.
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_EncounterHeadItemShop, "Encounter.Shop.Item.Head");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_EncounterBodyItemShop, "Encounter.Shop.Item.Body");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_EncounterHandsItemShop, "Encounter.Shop.Item.Hands");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_EncounterFeetItemShop, "Encounter.Shop.Item.Feet");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_EncounterRecovery, "Encounter.Service.Recovery");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_EncounterRevival, "Encounter.Service.Revival");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_EncounterConsumables, "Encounter.Shop.Consumable");
@@ -34,6 +40,7 @@ FGameplayTag FRunEncounterOffer::GetTagItemShopTag()
 }
 FGameplayTag FRunEncounterOffer::GetArmorItemShopTag() { return TAG_EncounterArmorItemShop; }
 FGameplayTag FRunEncounterOffer::GetGeneralItemShopTag() { return TAG_EncounterGeneralItemShop; }
+bool FRunEncounterOffer::IsArmorSlotItemShopTag(FGameplayTag Tag) { return Tag == TAG_EncounterHeadItemShop || Tag == TAG_EncounterBodyItemShop || Tag == TAG_EncounterHandsItemShop || Tag == TAG_EncounterFeetItemShop; }
 FGameplayTag FRunEncounterOffer::GetRevivalTag() { return TAG_EncounterRevival; }
 FGameplayTag FRunEncounterOffer::GetConsumableShopTag() { return TAG_EncounterConsumables; }
 

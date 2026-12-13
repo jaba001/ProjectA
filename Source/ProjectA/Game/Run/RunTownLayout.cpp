@@ -50,7 +50,7 @@ namespace
     // 주어진 마을의 슬롯마다 풀 인카운터를 하나씩 뽑으며 마을을 직접 받아 검증 시 상태를 복사하지 않습니다.
     bool SelectTownOffers(const FRunTownDefinition& Town, const FRunTargetState& State, int32 CombatIndex, TArray<FRunEncounterOffer>& OutOffers)
     {
-        if (Town.Slots.Num() != RunTownLayout::SlotCount) return false;
+        if (Town.Slots.Num() != RunTownLayout::SlotCount && Town.Slots.Num() != RunTownLayout::LegacySlotCount) return false;
         FRandomStream Random = MakeStream(State.EncounterSeed, CombatIndex, 0x7f4a7c15u);
         TArray<FRunEncounterOffer> Offers;
         for (const FRunTownSlot& Slot : Town.Slots)
@@ -114,7 +114,7 @@ bool RunTownLayout::LoadFromString(FString CsvText, FRunTargetState& State, FTex
     if (State.SchemaVersion != 1 || State.EncounterSelectionVersion != 1 || State.IsTownRun()) return false;
     const FCsvParser Parser(MoveTemp(CsvText));
     const FCsvParser::FRows& Rows = Parser.GetRows();
-    const TCHAR* Headers[] = {TEXT("마을 ID"), TEXT("게임 내 이름"), TEXT("마을 태그"), TEXT("활성 여부"), TEXT("가중치"), TEXT("슬롯 1"), TEXT("슬롯 2"), TEXT("슬롯 3"), TEXT("슬롯 4"), TEXT("슬롯 5"), TEXT("확인 사항")};
+    const TCHAR* Headers[] = {TEXT("마을 ID"), TEXT("게임 내 이름"), TEXT("마을 태그"), TEXT("활성 여부"), TEXT("가중치"), TEXT("슬롯 1"), TEXT("슬롯 2"), TEXT("슬롯 3"), TEXT("슬롯 4"), TEXT("슬롯 5"), TEXT("슬롯 6"), TEXT("슬롯 7"), TEXT("확인 사항")};
     if (Rows.Num() < 2 || Rows.Num() > 65 || !ProjectACsv::HasExactHeader(Rows, Headers)) return false;
     FRunTargetState Candidate = State;
     for (int32 RowIndex = 1; RowIndex < Rows.Num(); ++RowIndex)
@@ -156,7 +156,7 @@ bool RunTownLayout::Validate(const FRunTargetState& State, FText& OutError)
     TSet<FGameplayTag> Themes;
     for (const FRunTownDefinition& Town : State.Towns)
     {
-        if (Town.TownId.IsNone() || Ids.Contains(Town.TownId) || Town.TownName.IsEmpty() || !Town.TownTag.IsValid() || Themes.Contains(Town.TownTag) || !FMath::IsFinite(Town.Weight) || Town.Weight <= 0.0f || Town.Slots.Num() != SlotCount) return false;
+        if (Town.TownId.IsNone() || Ids.Contains(Town.TownId) || Town.TownName.IsEmpty() || !Town.TownTag.IsValid() || Themes.Contains(Town.TownTag) || !FMath::IsFinite(Town.Weight) || Town.Weight <= 0.0f || (Town.Slots.Num() != SlotCount && Town.Slots.Num() != LegacySlotCount)) return false;
         Ids.Add(Town.TownId);
         Themes.Add(Town.TownTag);
         for (const FRunTownSlot& Slot : Town.Slots) if (Slot.EncounterTags.IsEmpty()) return false;

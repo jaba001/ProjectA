@@ -54,6 +54,9 @@ struct PROJECTA_API FRunEncounterOffer
     static FGameplayTag GetTagItemShopTag();
     static FGameplayTag GetArmorItemShopTag();
     static FGameplayTag GetGeneralItemShopTag();
+    // Head, body, hands and feet shops that each sell one armor slot.
+    // 방어구 슬롯 하나씩을 파는 투구·갑옷·장갑·신발 상점입니다.
+    static bool IsArmorSlotItemShopTag(FGameplayTag Tag);
     static FGameplayTag GetRecoveryTag();
     static FGameplayTag GetRevivalTag();
     static FGameplayTag GetConsumableShopTag();

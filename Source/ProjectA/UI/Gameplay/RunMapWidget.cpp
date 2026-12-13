@@ -321,7 +321,10 @@ void URunMapWidget::RefreshRunMapView(const FGameplayViewState& View, bool bAllo
         WorldBackdrop->SetVisibility(bPveChoice && bWorldPresentation ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
         WorldBackdrop->SetRenderOpacity(bWorldPresentation ? 0.65f : 1.f);
     }
-    if (MapPanel) MapPanel->SetVisibility(bPveChoice || bSnapshotPreview ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+    // Town Runs advance through the town gate, so the legacy node route panel never appears between battles.
+    // 마을 Run은 마을 출구로 진행하므로 전투 사이에 기존 노드 진행 지도 패널을 띄우지 않습니다.
+    const bool bHideRoutePanel = bPveChoice || bSnapshotPreview || View.EncounterProgress.IsTownVisit();
+    if (MapPanel) MapPanel->SetVisibility(bHideRoutePanel ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
     if (SnapshotPanel) SnapshotPanel->SetVisibility(bSnapshotPreview ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     if (SnapshotStartButton) SnapshotStartButton->SetIsEnabled(false);
     if (PveDifficultyPanel)

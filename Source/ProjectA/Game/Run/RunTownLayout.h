@@ -7,7 +7,10 @@ namespace RunTownLayout
 {
     // Building slots per town; the level places one clickable building for each index of every theme.
     // 마을당 건물 슬롯 수이며 레벨은 테마마다 인덱스별로 클릭 가능한 건물을 하나씩 배치합니다.
-    constexpr int32 SlotCount = 5;
+    constexpr int32 SlotCount = 7;
+    // Runs created before the per-slot equipment shops keep their frozen five-slot towns.
+    // 장비 슬롯별 상점 이전에 만든 Run은 고정된 5칸 마을을 유지합니다.
+    constexpr int32 LegacySlotCount = 5;
     constexpr int32 MaximumTowns = 16;
 
     PROJECTA_API FGameplayTag GetBasicTownTag();
