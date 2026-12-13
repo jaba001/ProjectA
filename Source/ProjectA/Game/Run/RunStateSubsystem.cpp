@@ -150,7 +150,7 @@ bool URunStateSubsystem::ValidateGoldRewardState(const URunSaveGame* Save) const
     if (Save->TargetRun.SchemaVersion == 1)
     {
         const bool bRewardPhase = Save->Phase == ERunPhase::Result || Save->Phase == ERunPhase::EncounterChoice || Save->Phase == ERunPhase::Shop || Save->Phase == ERunPhase::Map;
-        const bool bPveReward = bRewardPhase && Save->Result == ECombatResult::Victory && Save->CompletedNodes.Num() % 2 != 0 && !RunPveDifficulty::IsSkipped(Save->TargetRun, Save->CompletedNodes.Num() / 2) && !Save->TargetRun.IsLostCombat(Save->CompletedNodes.Num() - 1);
+        const bool bPveReward = bRewardPhase && Save->Result == ECombatResult::Victory && Save->CompletedNodes.Num() % 2 != 0 && !RunPveDifficulty::IsSkipped(Save->TargetRun, Save->CompletedNodes.Num() / 2) && !Save->TargetRun.IsLostCombat(Save->CompletedNodes.Num() - 1) && !Save->TargetRun.IsLostCombat(Save->CompletedNodes.Num());
         if (!bPveReward) return Reward.SchemaVersion == 0 && bEmpty;
         const int32 GroupIndex = Save->CompletedNodes.Num() / 2;
         if (!Save->TargetRun.Groups.IsValidIndex(GroupIndex)) return false;
@@ -1459,17 +1459,29 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
             SaveError = NSLOCTEXT("RunLives", "CatalogMissing", "부활에 필요한 파티 카탈로그를 찾을 수 없습니다. 기존 파티와 저장을 유지합니다.");
             return false;
         }
+        // Only PvP wins advance the Snapshot nodes, so a lost PvP retries the same tier and the Run ends at ten wins.
+        // PvP 승리만 Snapshot 노드를 진행하므로 진 PvP는 같은 구간에 다시 도전하며 Run은 10승에 끝납니다.
+        const bool bSnapshot = CombatIndex % 2 != 0;
         Save->TargetRun.LostCombats.Add(CombatIndex);
-        Save->GoldRewardState = FRunGoldRewardState();
+        if (!bSnapshot) Save->GoldRewardState = FRunGoldRewardState();
         for (FRunPartyMember& Member : Save->Party)
         {
             if (!Member.bCreated) continue;
             FProfessionDefinition Profession;
-            if (!ResolveProfessionAt(*Catalog, Save->TargetRun, CombatIndex + 1, Member, Profession, SaveError)) return false;
+            if (!ResolveProfessionAt(*Catalog, Save->TargetRun, bSnapshot ? CombatIndex : CombatIndex + 1, Member, Profession, SaveError)) return false;
             Member.CurrentHP = Profession.MaxHP;
             if (Member.CurrentMP >= 0.0f) Member.CurrentMP = static_cast<float>(Profession.MaxMP);
         }
         Save->Result = ECombatResult::Victory;
+        if (bSnapshot)
+        {
+            // Return to the same pre-PvP map; the PvE before it stays the last completed node.
+            // 같은 PvP 직전 지도로 돌아가며 그 앞 PvE가 마지막 완료 노드로 남습니다.
+            Save->CurrentNode = Save->Nodes[CombatIndex - 1].NodeId;
+            Save->CurrentEncounter = NAME_None;
+            Save->Phase = ERunPhase::Map;
+            return CommitSaveCandidate(Save.Get(), SaveError);
+        }
     }
     if (Result == ECombatResult::Victory || bRevive)
     {

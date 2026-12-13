@@ -389,7 +389,7 @@ void URunMapWidget::RefreshRunMapView(const FGameplayViewState& View, bool bAllo
         // Use the existing Host command for the assigned node without presenting unrelated battles as choices.
         // 무관한 전투를 선택지로 표시하지 않고 배정된 노드에 기존 Host 명령을 사용합니다.
         const FRunNodeDefinition& Node = View.Nodes[NextNodeIndex];
-        SnapshotStartButton->Configure(Node.NodeId, NSLOCTEXT("RunMap", "StartSnapshotCombat", "전투 시작"));
+        SnapshotStartButton->Configure(Node.NodeId, View.bPvpRetry ? FText::Format(NSLOCTEXT("RunMap", "RetrySnapshotCombat", "전멸 후 부활 · 남은 목숨 {0}\n같은 상대에게 재도전"), FText::AsNumber(View.LivesRemaining)) : NSLOCTEXT("RunMap", "StartSnapshotCombat", "전투 시작"));
         SnapshotStartButton->SetIsEnabled(bRunCommandsAllowed && View.AvailableNodes.Contains(Node.NodeId) && !View.SnapshotOpponentMembers.IsEmpty());
         for (int32 Index = 0; Index < SnapshotOpponentCards.Num(); ++Index)
         {

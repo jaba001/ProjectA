@@ -57,6 +57,9 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
         View.GoldRewardState = Run->GetGoldRewardState();
         View.bPveQuestAvailable = Run->IsPveQuestAvailable();
         View.LivesRemaining = Run->IsTargetRun() ? Run->GetTargetRunState().GetLivesRemaining() : -1;
+        View.bPvpRetry = View.Phase == ERunPhase::Map && View.CompletedNodes.Num() % 2 != 0 && Run->GetTargetRunState().IsLostCombat(View.CompletedNodes.Num());
+        View.PvpWins = View.bTargetRun ? View.CompletedNodes.Num() / 2 : 0;
+        View.PvpWinsTarget = View.bTargetRun ? View.Nodes.Num() / 2 : 0;
         View.bRevived = View.Phase == ERunPhase::Result && View.LastResult == ECombatResult::Victory && !View.CompletedNodes.IsEmpty() && Run->GetTargetRunState().IsLostCombat(View.CompletedNodes.Num() - 1);
         const FRunLevelDesignState& LevelDesign = Run->GetTargetRunState().LevelDesign;
         const int32 CompletedCount = View.CompletedNodes.Num();

@@ -108,7 +108,7 @@ void UGameplayRootWidget::RefreshGold()
         // Filled hearts for lives left, empty ones for lives spent.
         // 남은 목숨은 채운 하트, 쓴 목숨은 빈 하트로 표시합니다.
         const int32 Spent = FMath::Max(0, FRunTargetState::MaxLives - CurrentView.LivesRemaining);
-        GoldLine = FText::Format(NSLOCTEXT("GameplayHUD", "GoldAndLives", "{0}\n목숨  {1}{2}"), GoldLine, FText::FromString(FString::ChrN(CurrentView.LivesRemaining, TEXT('♥'))), FText::FromString(FString::ChrN(Spent, TEXT('♡'))));
+        GoldLine = FText::Format(NSLOCTEXT("GameplayHUD", "GoldLivesWins", "{0}\n목숨  {1}{2}\nPvP 승리  {3} / {4}"), GoldLine, FText::FromString(FString::ChrN(CurrentView.LivesRemaining, TEXT('♥'))), FText::FromString(FString::ChrN(Spent, TEXT('♡'))), FText::AsNumber(CurrentView.PvpWins), FText::AsNumber(CurrentView.PvpWinsTarget));
     }
     GoldText->SetText(GoldLine);
 }
