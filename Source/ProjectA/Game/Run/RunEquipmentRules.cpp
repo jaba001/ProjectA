@@ -128,6 +128,7 @@ bool RunEquipmentRules::BuildEquippedSkills(const FRunPartyMember& Member, TArra
         return true;
     };
     if (!AppendSource(Member.InnateSkills)) return false;
+    const int32 InnateCount = Candidate.Num();
     for (const FRunEquipmentSlot& Slot : Member.Equipment.Slots)
     {
         // Validate guarantees one slot entry per owned copy, including two-handed profiles that occupy both weapon slots.
@@ -146,6 +147,9 @@ bool RunEquipmentRules::BuildEquippedSkills(const FRunPartyMember& Member, TArra
     }
     if (Member.Equipment.ConditionalSkillVersion == 1 && !AppendConditionalSkills(Member, Candidate, OutError)) return false;
     if (Member.Equipment.ConditionalSkillVersion == 2 && !AppendIntrinsicSkills(Member, Candidate, OutError)) return false;
+    // Any equipment skill replaces the innate unarmed attack, which returns once no equipment skill remains.
+    // 장비 스킬이 하나라도 있으면 기본 비무장 공격을 빼고, 장비 스킬이 모두 사라지면 다시 돌려줍니다.
+    if (Candidate.Num() > InnateCount) Candidate.RemoveAt(0, InnateCount);
     OutSkills = MoveTemp(Candidate);
     OutError = FText::GetEmpty();
     return true;

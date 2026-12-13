@@ -2,6 +2,7 @@
 
 #include "Combat/Round/CombatRoundTypes.h"
 #include "Game/Run/EquipmentCombatRules.h"
+#include "Game/Run/RunItemAiRules.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
@@ -26,11 +27,11 @@ namespace
     {
         TEXT("아이템 ID"), TEXT("게임 내 이름"), TEXT("분류"), TEXT("장비 종류"), TEXT("슬롯"), TEXT("손"), TEXT("등급"), TEXT("속성"), TEXT("상태이상"), TEXT("스킬 단계"), TEXT("스킬"),
         TEXT("물리 피해"), TEXT("마법 피해"), TEXT("물리 피해 감소"), TEXT("효과"), TEXT("단점"), TEXT("빌드 축"), TEXT("가격(G)"), TEXT("획득 경로"), TEXT("외형 에셋"), TEXT("연동 에셋"), TEXT("상태"), TEXT("비고"),
-        TEXT("최대 HP"), TEXT("최대 HP(%)"), TEXT("힘"), TEXT("민첩"), TEXT("지능"), TEXT("최대 MP")
+        TEXT("최대 HP"), TEXT("최대 HP(%)"), TEXT("힘"), TEXT("민첩"), TEXT("지능"), TEXT("최대 MP"), TEXT("AI 줄")
     };
     namespace ItemDesignColumn
     {
-        enum Type { Id, Name, Category, EquipmentType, Slot, Hands, Rarity, Element, Status, SkillStage, Skills, Physical, Magic, Reduction, Effect, Drawback, BuildAxis, Price, Acquisition, Visual, Linked, State, Note, StatHP, StatHPPercent, StatStrength, StatAgility, StatIntelligence, StatMP };
+        enum Type { Id, Name, Category, EquipmentType, Slot, Hands, Rarity, Element, Status, SkillStage, Skills, Physical, Magic, Reduction, Effect, Drawback, BuildAxis, Price, Acquisition, Visual, Linked, State, Note, StatHP, StatHPPercent, StatStrength, StatAgility, StatIntelligence, StatMP, AiRules };
     }
 
     // Translate the design equipment type into the tags the equipment profiles and shops query.
@@ -189,6 +190,9 @@ bool RunItemCatalog::LoadFromString(FString CsvText, TArray<FRunItemDefinition>&
         Item.PhysicalReduction = Entry.PhysicalReduction;
         Item.Stats = Entry.Stats;
         if (TypeTag == EquipmentCombatRules::QuiverTag && !ParseAmmo(Entry.Effect, Item.AmmoCapacity)) return Fail(TEXT("화살통 효과에 `탄약 N` 또는 `탄약 제한 없음`이 없습니다."));
+        FString AiError;
+        if (!RunItemAiRules::Parse(Row[ItemDesignColumn::AiRules], Item.AiRules, AiError)) return Fail(*AiError);
+        if (!Item.AiRules.IsEmpty() && TypeTag != TAG_ItemArmorHead) return Fail(TEXT("AI 줄은 투구에만 붙습니다."));
 
         TArray<FString> VisualParts;
         FString(Row[ItemDesignColumn::Visual]).ParseIntoArray(VisualParts, TEXT("+"));

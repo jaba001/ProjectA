@@ -54,7 +54,7 @@ bool FTodoPackagedCatalogTest::RunTest(const FString& Parameters)
         AddError(Error.ToString());
         return false;
     }
-    if (!TestEqual(TEXT("The staged item design catalog retains all 103 designed equipment definitions."), Catalog.Num(), 103)) return false;
+    if (!TestEqual(TEXT("The staged item design catalog retains all 112 designed equipment definitions."), Catalog.Num(), 112)) return false;
     TSet<FSoftObjectPath> Assets;
     for (const FRunItemDefinition& Item : Catalog)
     {

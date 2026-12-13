@@ -2,6 +2,7 @@
 #include "Game/Run/RunSaveGame.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "DataAsset/RunEncounterPoolDataAsset.h"
+#include "Game/Run/RunEquipmentRules.h"
 #include "Types/GameplayTagCandidateSelection.h"
 
 namespace
@@ -50,6 +51,23 @@ bool RunContentMigration::RemoveDeletedSkillIds(TArray<FName>& SkillIds)
     // 폐기된 스킬만 가진 Snapshot 구성원은 기존 카탈로그의 비무장 공격 별칭으로 유지합니다.
     if (SkillIds.IsEmpty()) SkillIds.Add(TEXT("DefaultAttack"));
     return true;
+}
+
+void RunContentMigration::DropUnarmedBesideWeapons(URunSaveGame& Save)
+{
+    if (Save.WeaponSkillAcquisitionVersion != 1) return;
+    for (FRunPartyMember& Member : Save.Party)
+    {
+        if (!Member.bCreated || Member.InnateSkills.IsEmpty()) continue;
+        TArray<FSoftObjectPath> Expected;
+        FText Ignored;
+        if (!RunEquipmentRules::BuildEquippedSkills(Member, Expected, Ignored) || Expected == Member.Skills) continue;
+        // Only the exact older form changes; any other mismatch is left for save validation to reject.
+        // 정확히 이전 형식인 경우만 바꾸며 그 밖의 불일치는 저장 검증이 거절하도록 둡니다.
+        TArray<FSoftObjectPath> WithoutInnate = Member.Skills;
+        WithoutInnate.RemoveAll([&Member](const FSoftObjectPath& Path) { return Member.InnateSkills.Contains(Path); });
+        if (WithoutInnate == Expected) Member.Skills = MoveTemp(Expected);
+    }
 }
 
 bool RunContentMigration::RemoveDeletedSkills(URunSaveGame& Save, FText& OutError)

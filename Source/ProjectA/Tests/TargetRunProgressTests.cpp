@@ -651,7 +651,7 @@ bool FTargetRunWeaponTransactionsTest::RunTest(const FString& Parameters)
     const FSoftObjectPath Unarmed = Fixture.Run->PartyDefinition->UnarmedStartingSkill.ToSoftObjectPath();
     for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers())
     {
-        if (!TestTrue(TEXT("Every profession retains unarmed plus its equipped starting weapon skill"), Member.InnateSkills.Contains(Unarmed) && Member.Skills.Contains(Unarmed) && !Member.Items.IsEmpty())) return false;
+        if (!TestTrue(TEXT("Every profession keeps innate unarmed but its equipped starting weapon replaces it"), Member.InnateSkills.Contains(Unarmed) && !Member.Skills.Contains(Unarmed) && !Member.Skills.IsEmpty() && !Member.Items.IsEmpty())) return false;
         for (const FRunItemDefinition& Item : Member.Items)
         {
             TestTrue(TEXT("All starting copies have independent persistent identities and tag-compatible fixed results"), Item.GenerationVersion == 1 && !StartingIds.Contains(Item.ItemInstanceId) && RunWeaponSkillRules::ValidateGeneratedCopy(Item, Rules, Fixture.Error));

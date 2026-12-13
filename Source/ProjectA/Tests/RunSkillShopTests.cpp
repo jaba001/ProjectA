@@ -634,7 +634,7 @@ bool FRunItemShopEquipmentSupportTest::RunTest(const FString& Parameters)
 {
     TArray<FRunItemDefinition> Catalog;
     FText Error;
-    if (!TestTrue(TEXT("The authored catalog loads all 103 designed equipment definitions"), RunItemShopCatalog::Load(Catalog, Error) && Catalog.Num() == 103)) return false;
+    if (!TestTrue(TEXT("The authored catalog loads all 112 designed equipment definitions"), RunItemShopCatalog::Load(Catalog, Error) && Catalog.Num() == 112)) return false;
     for (const FRunItemDefinition& Item : Catalog)
     {
         const FRunEquipmentProfile* Profile = URunEquipmentCatalog::Get().ResolveProfile(Item);
@@ -693,7 +693,7 @@ bool FRunItemShopPersistenceTest::RunTest(const FString& Parameters)
     const FRunPartyMember Buyer = Fixture.Member(3);
     const FRunItemShopState Initial = Fixture.Run->GetItemShopState();
     if (!TestEqual(TEXT("The item shop displays exactly five offers"), Initial.Offers.Num(), 5)) return false;
-    TestEqual(TEXT("The complete designed equipment catalog is available"), Initial.Catalog.Num(), 103);
+    TestEqual(TEXT("The complete designed equipment catalog is available"), Initial.Catalog.Num(), 112);
     TestTrue(TEXT("New runs load authored gameplay names"), Initial.Catalog.ContainsByPredicate([](const FRunItemDefinition& Item) { return Item.DisplayName.ToString() != Item.Asset.GetAssetName(); }));
     TSet<FSoftObjectPath> Assets;
     for (const FRunItemShopOffer& Offer : Initial.Offers)
@@ -864,14 +864,14 @@ bool FRunEquipmentGrantedSkillRightsTest::RunTest(const FString& Parameters)
     // A dagger also grants its intrinsic Double Strike after the explicit grants.
     // 단검은 명시적 부여 뒤에 고유 스킬 이중 타격도 부여합니다.
     const TArray<FSoftObjectPath> DaggerIntrinsic = EquipmentCombatRules::GetIntrinsicSkills(Member.Items[Dagger].Tags);
-    TArray<FSoftObjectPath> Expected = Member.InnateSkills;
+    TArray<FSoftObjectPath> Expected;
     Expected.Add(SharedPath);
     Expected.Add(SwordPath);
     Expected.Append(DaggerIntrinsic);
-    TestTrue(TEXT("Innate then equipped source order is preserved without duplicate skill IDs"), Member.Skills == Expected);
+    TestTrue(TEXT("Equipped skills replace the innate unarmed attack in source order without duplicate skill IDs"), Member.Skills == Expected);
     TestTrue(TEXT("Each weapon retains its original independent grant source"), Member.Items[0].GrantedSkills == TArray<FSoftObjectPath>{SharedPath, SwordPath} && Member.Items[Dagger].GrantedSkills == TArray<FSoftObjectPath>{SharedPath});
     if (!TestTrue(TEXT("The first shared-skill source can be unequipped"), Change(0, FGameplayTag()))) return false;
-    Expected = Member.InnateSkills;
+    Expected.Reset();
     Expected.Add(SharedPath);
     Expected.Append(DaggerIntrinsic);
     TestTrue(TEXT("The remaining equipped source keeps the shared skill and removes the sword-only skill"), Member.Skills == Expected && Member.Items[0].GrantedSkills.Contains(SwordPath));
@@ -879,7 +879,7 @@ bool FRunEquipmentGrantedSkillRightsTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Removing the last source retains only innate skills"), Member.Skills == Member.InnateSkills);
     if (!TestTrue(TEXT("Re-equipping a copy restores its fixed grants"), Change(0, Main) && Change(Dagger, Off))) return false;
     if (!TestTrue(TEXT("A two-handed bow replaces both equipped weapon sources"), Change(Bow, Main))) return false;
-    Expected = Member.InnateSkills;
+    Expected.Reset();
     Expected.Add(BowPath);
     TestTrue(TEXT("Both occupied hands provide one bow source and one bow skill"), Member.Equipment.Slots.Num() == 1 && RunEquipmentRules::FindItemIndexAtSlot(Member, Main) == Bow && RunEquipmentRules::FindItemIndexAtSlot(Member, Off) == Bow && Member.Skills == Expected);
     Member.Items[Dagger].GrantedSkills = {SharedPath, SharedPath};

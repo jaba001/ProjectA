@@ -70,6 +70,11 @@ struct PROJECTA_API FRunItemDefinition
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Stats")
     FRunItemStatBonus Stats;
 
+    // Fixed helmet AI lines in authored order; an earlier target filter takes priority.
+    // 작성 순서대로 보관하는 고정 투구 AI 줄이며 앞선 대상 조건이 우선합니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Combat")
+    TArray<FGameplayTag> AiRules;
+
     // Design items grant exactly these skills instead of drawing from the weapon skill pool.
     // 기획 아이템은 무기 스킬 풀에서 추첨하지 않고 이 스킬을 그대로 부여합니다.
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Generation")
