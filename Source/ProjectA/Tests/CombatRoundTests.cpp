@@ -171,6 +171,10 @@ namespace CombatRoundTests
             return Id ? *Id : Alias;
         }
 
+        // Optional ordered loadout for the first human, registered under the aliases Loadout0, Loadout1, ...
+        // 첫 인간 유닛의 선택적 장착 목록이며 Loadout0, Loadout1, ... 별칭으로 등록합니다.
+        TArray<FCombatRoundSkill> FirstHumanLoadout;
+
         bool GiveRoundSkill(AUnitBase* Unit, const FCombatRoundSkill* Definition, FName& OutSkillId, bool bIncludeWait = false)
         {
             // Authored fixture attacks keep the former one-point action cost so "paid once" checks stay observable with 2 MP.
@@ -245,7 +249,13 @@ namespace CombatRoundTests
                 if (!Unit || !Controller) return false;
                 if (Index == 0 && FirstConsumables) Unit->Consumables = *FirstConsumables;
                 if (Index == 0 && !Unit->ConfigureMoveRange(FirstHumanMoveRange)) return false;
-                if (Index == 0 && FirstHumanSkill)
+                if (Index == 0 && !FirstHumanLoadout.IsEmpty())
+                {
+                    TArray<TObjectPtr<USkillDefinitionDataAsset>> Loadout;
+                    for (int32 SkillIndex = 0; SkillIndex < FirstHumanLoadout.Num(); ++SkillIndex) Loadout.Add(MakeSkill(Unit, FName(*FString::Printf(TEXT("Loadout%d"), SkillIndex)), FirstHumanLoadout[SkillIndex]));
+                    if (!Unit->ConfigureProfession(100.0f, 2, Loadout)) return false;
+                }
+                else if (Index == 0 && FirstHumanSkill)
                 {
                     if (!GiveRoundSkill(Unit, FirstHumanSkill, HumanSkillId, bUseFixtureSkills)) return false;
                 }
@@ -2738,6 +2748,59 @@ bool FCombatRoundAutoBattleCooldownTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A used skill publishes its remaining cooldown"), bSawCooldown);
     TestTrue(TEXT("The skill is reused after its cooldown"), Hits >= 2);
     TestTrue(TEXT("Repeated cooldown attacks defeat the passive enemy"), !Target->IsUnitAlive());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundAutoBattleSharedCooldownTest, "ProjectA.Combat.Round.AutoBattleSharedCooldownFallsBackToStrike", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatRoundAutoBattleSharedCooldownTest::RunTest(const FString& Parameters)
+{
+    using namespace CombatRoundTests;
+    UProjectAAutoBattleSettings* Settings = GetMutableDefault<UProjectAAutoBattleSettings>();
+    const float SavedIntro = Settings->IntroSeconds;
+    ON_SCOPE_EXIT { Settings->IntroSeconds = SavedIntro; };
+    Settings->IntroSeconds = 0.f;
+    FFixture Fixture;
+    Fixture.UseAutoBattle(true);
+    // A 1-MP spell listed first and a free fallback strike, both with a 1-second cooldown; MaxMP is 2.
+    // 먼저 나열한 MP 1 주문과 비용 없는 대체 타격이며 둘 다 쿨타임 1초, 최대 MP는 2입니다.
+    FCombatRoundSkill Spell;
+    Spell.Power = 5.f;
+    Spell.MPCost = 1;
+    Spell.CooldownSeconds = 1.f;
+    FCombatRoundSkill Strike;
+    Strike.Power = 5.f;
+    Strike.CooldownSeconds = 1.f;
+    Strike.EffectTags.AddTag(ProjectACombatTags::Skill_AI_Fallback);
+    Fixture.FirstHumanLoadout = {Spell, Strike};
+    if (!TestTrue(TEXT("An auto battle fixture with a spell and a fallback strike initializes"), Fixture.Initialize(1, 10.f, nullptr, FIntPoint(0, 3), 1, nullptr, 20.f, false, true))) return false;
+    ACombatRoundCoordinator* Round = Fixture.Round;
+    AUnitBase* Source = Fixture.Humans[0];
+    const FName SpellId = Fixture.SkillId(Source, TEXT("Loadout0"));
+    const FName StrikeId = Fixture.SkillId(Source, TEXT("Loadout1"));
+    TArray<FName> Used;
+    TArray<double> Starts;
+    float LastStart = -1.f;
+    bool bSawSharedCooldown = false;
+    for (int32 Step = 0; Step < 3000 && Round->IsRoundSessionActive() && Used.Num() < 4; ++Step)
+    {
+        Round->Tick(0.01f);
+        const FCombatRoundUnitView& Entry = Round->GetView().Units[0];
+        if (Entry.Unit != Source) return TestTrue(TEXT("The first view entry is the fixture human"), false);
+        bSawSharedCooldown |= Entry.SkillCooldowns.Num() == 2 && Entry.SkillCooldowns[0] > 0.f && Entry.SkillCooldowns[1] > 0.f;
+        if (!Entry.Command.SkillId.IsNone() && Entry.StartDelay != LastStart)
+        {
+            LastStart = Entry.StartDelay;
+            Used.Add(Entry.Command.SkillId);
+            Starts.Add(Entry.StartDelay);
+        }
+    }
+    if (!TestTrue(TEXT("The unit starts at least three actions"), Used.Num() >= 3)) return false;
+    TestTrue(TEXT("The spell is used while MP lasts"), Used[0] == SpellId && Used[1] == SpellId);
+    TestEqual(TEXT("Both spells spend all MP"), Source->GetCurrentMP(), 0);
+    TestTrue(TEXT("Without MP the unit falls back to the strike"), Used[2] == StrikeId);
+    TestTrue(TEXT("One use puts every skill on the shared cooldown"), bSawSharedCooldown);
+    for (int32 Index = 1; Index < Starts.Num(); ++Index) TestTrue(TEXT("No skill starts before the shared cooldown ends"), Starts[Index] - Starts[Index - 1] >= 1.0 - 0.02);
     return true;
 }
 
