@@ -7,6 +7,7 @@
 
 class AEnemyUnit;
 class USkillDefinitionDataAsset;
+struct FSnapshotResolvedBuild;
 
 // Resolve external identifiers through trusted content, never through serialized actor paths.
 // 외부 식별자는 직렬화한 액터 경로 대신 신뢰된 콘텐츠 목록에서 해석합니다.
@@ -32,5 +33,8 @@ public:
 
     bool ValidateForEncounter(const FPartySnapshot& Snapshot, int32 FormationSlotCount, FText& OutError) const;
     bool ResolveSkills(const FPartySnapshotMember& Member, TArray<TObjectPtr<USkillDefinitionDataAsset>>& OutSkills, FText& OutError) const;
+    // Skills, stats and equipment visuals after wearing the member's EquipmentIds.
+    // 멤버의 EquipmentIds를 착용한 뒤의 스킬·능력치·장비 외형입니다.
+    bool ResolveBuild(const FPartySnapshotMember& Member, FSnapshotResolvedBuild& OutBuild, FText& OutError) const;
     bool MatchesSavedUnitClass(const FPartySnapshotMember& Member, const FSoftObjectPath& SavedClass) const;
 };

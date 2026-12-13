@@ -14,6 +14,12 @@
 #include "Types/ProjectATextValidation.h"
 #include "Unit/EnemyUnit.h"
 #include "Unit/UnitDataRules.h"
+#include "Game/Run/RunItemShopCatalog.h"
+#include "Game/Snapshot/SnapshotLoadout.h"
+#include "Profession/ArcherProfession.h"
+#include "Profession/MageProfession.h"
+#include "Profession/RogueProfession.h"
+#include "Profession/WarriorProfession.h"
 
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_LevelMonster, "Monster");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_LevelForest, "Monster.Region.Forest");
@@ -28,6 +34,27 @@ UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_LevelDevelopment, "Monster.Development");
 
 namespace
 {
+    struct FSnapshotMirrorProfession
+    {
+        const TCHAR* ClassId;
+        const TCHAR* DisplayName;
+    };
+
+    // Party slots fill in this order so a full opponent party covers every profession.
+    // 상대 파티가 가득 차면 모든 직업이 나오도록 이 순서로 채웁니다.
+    const FSnapshotMirrorProfession MirrorProfessions[] = {{TEXT("Warrior"), TEXT("상대 전사")}, {TEXT("Archer"), TEXT("상대 궁수")}, {TEXT("Mage"), TEXT("상대 마법사")}, {TEXT("Rogue"), TEXT("상대 도적")}};
+
+    const UProfessionBase* GetMirrorProfessionStats(int32 Index)
+    {
+        switch (Index)
+        {
+        case 0: return GetDefault<UWarriorProfession>();
+        case 1: return GetDefault<UArcherProfession>();
+        case 2: return GetDefault<UMageProfession>();
+        default: return GetDefault<URogueProfession>();
+        }
+    }
+
     constexpr int32 GroupCount = 10;
     constexpr int32 MaximumLevelDesignCatalogSize = 1024;
 
@@ -120,7 +147,7 @@ namespace
         {
             const FRunLevelRule& Rule = Policy.Rules[Index];
             if (!ProjectATextValidation::IsPrintableText(Rule.Name.ToString(), 128) || !ValidQuery(Rule.EnemyQuery) || !ValidQuery(Rule.LeaderQuery) || Rule.EnemyCount < 1 || Rule.EnemyCount > 4 || Rule.SnapshotCount < 1 || Rule.SnapshotCount > 4 || !FMath::IsFinite(Rule.HPScale) || Rule.HPScale <= 0.0f || !FMath::IsFinite(Rule.SpeedScale) || Rule.SpeedScale <= 0.0f || Rule.GoldMin < 1 || Rule.GoldMax > 1000 || Rule.GoldMin > Rule.GoldMax || !FMath::IsFinite(Rule.MaxHPGrowth) || Rule.MaxHPGrowth < 0.0f || Rule.MaxHPGrowth > 100.0f || !FMath::IsFinite(Rule.SpeedGrowth) || Rule.SpeedGrowth < 0.0f || Rule.SpeedGrowth > 100.0f || !UnitDataRules::IsValidAttribute(Rule.RestHP) || !UnitDataRules::IsValidMaxHP(Rule.SnapshotHP) || !UnitDataRules::IsValidSpeed(Rule.SnapshotSpeed)) return false;
-            if (State.Groups[Index].Opponent.Members.Num() < ScaledCount(Rule.SnapshotCount, Policy.PartySize)) return false;
+            if (Policy.SnapshotMirrorVersion == 0 && State.Groups[Index].Opponent.Members.Num() < ScaledCount(Rule.SnapshotCount, Policy.PartySize)) return false;
             int32 Eligible = 0;
             int32 Leaders = 0;
             for (const FRunMonsterDefinition& Monster : Policy.Catalog)
@@ -141,6 +168,8 @@ namespace
         if (!ValidPolicy(State)) return false;
         TArray<FTargetRunGroup> Groups = State.Groups;
         FRandomStream Random(State.LevelDesign.Seed);
+        TArray<FRunItemDefinition> ItemCatalog;
+        bool bItemCatalogLoaded = false;
         for (int32 GroupIndex = 0; GroupIndex < GroupCount; ++GroupIndex)
         {
             const FRunLevelRule& Rule = State.LevelDesign.Rules[GroupIndex];
@@ -178,6 +207,43 @@ namespace
             Group.GoldChoices = {Rule.GoldMin, (Rule.GoldMin + Rule.GoldMax) / 2, Rule.GoldMax};
             Group.MaxHPGrowth = Rule.MaxHPGrowth;
             Group.SpeedGrowth = Rule.SpeedGrowth;
+            if (State.LevelDesign.SnapshotMirrorVersion == 1)
+            {
+                // One opponent per party member: profession stats plus one point per group, as the party grows by winning.
+                // 파티원마다 상대 하나를 두며 파티가 승리로 성장하듯 직업 능력치에 구간마다 1점을 더합니다.
+                Group.Opponent.Members.SetNum(State.LevelDesign.PartySize);
+                for (int32 Slot = 0; Slot < Group.Opponent.Members.Num(); ++Slot)
+                {
+                    FPartySnapshotMember& Member = Group.Opponent.Members[Slot];
+                    const int32 ProfessionIndex = Slot % UE_ARRAY_COUNT(MirrorProfessions);
+                    const FSnapshotMirrorProfession& Profession = MirrorProfessions[ProfessionIndex];
+                    const UProfessionBase* Stats = GetMirrorProfessionStats(ProfessionIndex);
+                    const float Growth = static_cast<float>(GroupIndex + 1);
+                    Member.MemberId = FName(*FString::Printf(TEXT("Opponent_%02d"), Slot + 1));
+                    Member.ClassId = Profession.ClassId;
+                    Member.CharacterName = FString::Printf(TEXT("%s %d"), Profession.DisplayName, GroupIndex + 1);
+                    Member.FormationSlot = Slot;
+                    if (Member.SkillIds.IsEmpty()) Member.SkillIds.Add(TEXT("DefaultAttack"));
+                    // Equipment is picked once and kept, so later item CSV edits cannot change a frozen opponent's IDs.
+                    // 장비는 한 번 고른 뒤 유지하므로 이후 아이템 CSV를 고쳐도 고정된 상대의 ID는 바뀌지 않습니다.
+                    if (Member.EquipmentIds.IsEmpty())
+                    {
+                        if (!bItemCatalogLoaded)
+                        {
+                            FText ItemError;
+                            bItemCatalogLoaded = RunItemShopCatalog::Load(ItemCatalog, ItemError);
+                        }
+                        FRandomStream ItemRandom(State.LevelDesign.Seed ^ (GroupIndex * 7919 + Slot * 104729 + 1));
+                        SnapshotLoadout::PickItems(Member.ClassId, GroupIndex * 4 / GroupCount, ItemRandom, ItemCatalog, Member.EquipmentIds);
+                    }
+                    Member.Stats.MaxHP = Member.Stats.CurrentHP = Rule.SnapshotHP;
+                    Member.Stats.Speed = Stats->Speed + Rule.SnapshotSpeed;
+                    Member.Stats.Strength = Stats->Strength + Growth;
+                    Member.Stats.Intelligence = Stats->Intelligence + Growth;
+                    Member.Stats.MaxMP = Member.Stats.CurrentMP = RunRecoveryRules::GetMaxMPValue(Member.Stats.Intelligence);
+                }
+                continue;
+            }
             Group.Opponent.Members.SetNum(ScaledCount(Rule.SnapshotCount, State.LevelDesign.PartySize));
             for (FPartySnapshotMember& Member : Group.Opponent.Members)
             {
@@ -313,6 +379,7 @@ bool RunLevelDesign::LoadFromStrings(FString Stats, FString Weights, FString Lev
     Candidate.LevelDesign.Seed = Seed;
     Candidate.LevelDesign.PartySize = PartySize;
     Candidate.LevelDesign.MinimumEnemyCount = 2;
+    Candidate.LevelDesign.SnapshotMirrorVersion = 1;
     if (!ParseStats(MoveTemp(Stats), Candidate.LevelDesign.Catalog) || !ParseWeights(MoveTemp(Weights), Candidate.LevelDesign.Catalog) || !ParseLevels(MoveTemp(Levels), Candidate.LevelDesign.Rules) || !Build(Candidate, OutError)) return false;
     State = MoveTemp(Candidate);
     OutError = FText::GetEmpty();

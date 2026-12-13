@@ -1,0 +1,32 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Game/Run/RunEquipmentTypes.h"
+#include "Game/Run/RunTypes.h"
+#include "Game/Snapshot/PartySnapshotTypes.h"
+
+struct FRandomStream;
+class USkillDefinitionDataAsset;
+
+// A snapshot opponent wears catalog items by ID the same way a party member does.
+// 스냅샷 상대는 파티원과 같은 방식으로 아이템 ID에 해당하는 카탈로그 아이템을 착용합니다.
+struct PROJECTA_API FSnapshotResolvedBuild
+{
+    FPartySnapshotStats Stats;
+    TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills;
+    TArray<FRunEquipmentVisual> Visuals;
+    bool bHasLoadout = false;
+};
+
+namespace SnapshotLoadout
+{
+    // Rarity tier 0..3 (White, Blue, Purple, Orange): profession weapons of that grade plus one armor piece per slot.
+    // 등급 단계 0..3(흰·파·보·주): 해당 등급의 직업 무기와 부위마다 방어구 하나를 고릅니다.
+    PROJECTA_API void PickItems(FName ClassId, int32 Tier, FRandomStream& Random, const TArray<FRunItemDefinition>& Catalog, TArray<FName>& OutItemIds);
+    // Builds a temporary party member wearing the IDs that still exist; removed items are skipped.
+    // 남아 있는 ID만 착용한 임시 파티원을 만들며 삭제된 아이템은 건너뜁니다.
+    PROJECTA_API void BuildMember(const FPartySnapshotMember& Member, const TArray<FSoftObjectPath>& InnateSkills, const TArray<FRunItemDefinition>& Catalog, FRunPartyMember& OutMember);
+    // Resolves stats, skills and visuals; innate skills are the catalog-resolved SkillIds.
+    // 능력치·스킬·외형을 해석하며 기본 스킬은 카탈로그에서 해석한 SkillIds입니다.
+    PROJECTA_API bool Resolve(const FPartySnapshotMember& Member, const TArray<TObjectPtr<USkillDefinitionDataAsset>>& InnateSkills, FSnapshotResolvedBuild& OutBuild, FText& OutError);
+}

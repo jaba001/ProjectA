@@ -6,6 +6,7 @@
 #include "DataAsset/OpponentSnapshotCatalogDataAsset.h"
 #include "Game/Run/RunContentMigration.h"
 #include "Game/Snapshot/PartySnapshotLibrary.h"
+#include "Game/Snapshot/SnapshotLoadout.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Engine/AssetManager.h"
 #include "Game/Run/RunIdentityLibrary.h"
@@ -284,19 +285,24 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
             // 현재 HP, MP와 위치는 전투 중 바뀔 수 있지만 원래 빌드는 고정됩니다.
             const FPartySnapshotMember& Member = Checkpoint.OpponentSnapshot.Members[MemberIndex++];
             if (!FCharacterAppearanceSelection::StaticStruct()->CompareScriptStruct(&Member.Appearance, &Unit.Appearance, 0)) return false;
-            if (!Catalog->MatchesSavedUnitClass(Member, Unit.UnitClass)
-                || Unit.MaxHP != Member.Stats.MaxHP
-                || Unit.Speed != Member.Stats.Speed
-                || Unit.MaxMP != UPartySnapshotLibrary::ResolveMaxMP(Member.Stats)
-                || Unit.MaxSubAP != Member.Stats.MaxSubActionPoints
-                || Unit.MoveRange != Member.Stats.MoveRange
-                || Unit.Skills.Num() != Member.SkillIds.Num())
+            // Compare against the build after equipment, exactly as the encounter spawned it.
+            // 전투 생성과 똑같이 장비를 적용한 뒤의 빌드와 비교합니다.
+            FSnapshotResolvedBuild Build;
+            FText BuildError;
+            if (!Catalog->ResolveBuild(Member, Build, BuildError)
+                || !Catalog->MatchesSavedUnitClass(Member, Unit.UnitClass)
+                || Unit.MaxHP != Build.Stats.MaxHP
+                || Unit.Speed != Build.Stats.Speed
+                || Unit.MaxMP != UPartySnapshotLibrary::ResolveMaxMP(Build.Stats)
+                || Unit.MaxSubAP != Build.Stats.MaxSubActionPoints
+                || Unit.MoveRange != Build.Stats.MoveRange
+                || Unit.Skills.Num() != Build.Skills.Num())
             {
                 return false;
             }
-            for (int32 SkillIndex = 0; SkillIndex < Member.SkillIds.Num(); ++SkillIndex)
+            for (int32 SkillIndex = 0; SkillIndex < Build.Skills.Num(); ++SkillIndex)
             {
-                USkillDefinitionDataAsset* Skill = Catalog->Skills.FindRef(Member.SkillIds[SkillIndex]);
+                const USkillDefinitionDataAsset* Skill = Build.Skills[SkillIndex];
                 if (Unit.Skills[SkillIndex].TryLoad() != Skill || (SkillIndex == 0 && Unit.DefaultAttackAbility != FSoftObjectPath(Skill->AbilityClass.Get())))
                 {
                     return false;

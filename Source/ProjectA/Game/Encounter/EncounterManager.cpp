@@ -27,6 +27,7 @@
 #include "Game/Run/RunParticipationLibrary.h"
 #include "Game/GameModes/GameplayGameModeBase.h"
 #include "Game/Snapshot/PartySnapshotLibrary.h"
+#include "Game/Snapshot/SnapshotLoadout.h"
 #include "GAS/Attribute/AS_Unit.h"
 #include "GAS/CombatGameplayTags.h"
 #include "Grid/Combat/CombatGridManager.h"
@@ -627,7 +628,7 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
     const bool bTargetSnapshot = RunState->IsTargetRun() && RunState->GetCompletedNodes().Num() % 2 != 0;
     const bool bUseSnapshot = bTargetSnapshot || !Definition->OpponentSnapshotSlot.IsNone();
     FPartySnapshot Snapshot;
-    TArray<TArray<TObjectPtr<USkillDefinitionDataAsset>>> SnapshotSkills;
+    TArray<FSnapshotResolvedBuild> SnapshotBuilds;
     if (bUseSnapshot)
     {
         // Validate the entire saved party before spawning any encounter unit.
@@ -658,8 +659,7 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
                 return false;
             }
             FormationTiles.Add(Tile);
-            TArray<TObjectPtr<USkillDefinitionDataAsset>>& Skills = SnapshotSkills.AddDefaulted_GetRef();
-            if (!Definition->SnapshotCatalog->ResolveSkills(Member, Skills, FlowMessage))
+            if (!Definition->SnapshotCatalog->ResolveBuild(Member, SnapshotBuilds.AddDefaulted_GetRef(), FlowMessage))
             {
                 return false;
             }
@@ -785,7 +785,11 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
                 FlowMessage = NSLOCTEXT("Encounter", "OpponentAppearance", "상대 캐릭터의 선택한 의상을 적용하지 못했습니다.");
                 return false;
             }
-            if (!Unit->ConfigureProfession(Member->Stats.MaxHP, UPartySnapshotLibrary::ResolveMaxMP(Member->Stats), Member->Stats.MaxSubActionPoints, SnapshotSkills[Index], Member->Stats.Speed, Member->Stats.Strength, Member->Stats.Intelligence))
+            // Opponents wear their items like the party: equipment stats, skills and meshes.
+            // 상대도 파티처럼 아이템을 착용해 장비 능력치·스킬·메시를 적용합니다.
+            const FSnapshotResolvedBuild& Build = SnapshotBuilds[Index];
+            if (!Unit->ConfigureProfession(Build.Stats.MaxHP, UPartySnapshotLibrary::ResolveMaxMP(Build.Stats), Build.Stats.MaxSubActionPoints, Build.Skills, Build.Stats.Speed, Build.Stats.Strength, Build.Stats.Intelligence)
+                || !Unit->CharacterEquipment || !Unit->CharacterEquipment->SetEquipment(Build.bHasLoadout, Build.Visuals))
             {
                 FlowMessage = NSLOCTEXT("EncounterManagerText", "M_4BEA5910", "Opponent Snapshot unit configuration failed. / 상대 스냅샷 유닛 설정에 실패했습니다.");
                 return false;
@@ -798,8 +802,8 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
             // Enemy item decisions are unsupported, so snapshot actors receive no implicit healing items.
             // 적 아이템 판단은 미지원이므로 스냅샷 액터에는 암묵적인 회복 아이템을 지급하지 않습니다.
             Unit->HealingItemCount = 0;
-            Unit->GetAbilitySystemComponent()->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), Member->Stats.CurrentHP);
-            Unit->SetCurrentMP(UPartySnapshotLibrary::ResolveCurrentMP(Member->Stats));
+            Unit->GetAbilitySystemComponent()->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), Build.Stats.CurrentHP);
+            Unit->SetCurrentMP(UPartySnapshotLibrary::ResolveCurrentMP(Build.Stats));
         }
         else if (FrozenRoster)
         {

@@ -107,6 +107,9 @@ bool UTargetRunDefinitionDataAsset::BuildState(FRunTargetState& OutState, FText&
             for (FName SkillId : Member.SkillIds) State.SnapshotSkills.Add(SkillId, FSoftObjectPath(Catalog->Skills.FindRef(SkillId)));
         }
     }
+    // Level design may later mirror the party with any catalog profession, so freeze every catalog class.
+    // 레벨 디자인이 이후 카탈로그의 어떤 직업으로도 파티를 따라 만들 수 있으므로 카탈로그 직업을 모두 고정합니다.
+    for (const TPair<FName, TSubclassOf<AEnemyUnit>>& Entry : Catalog->EnemyClasses) State.SnapshotClasses.Add(Entry.Key, FSoftClassPath(Entry.Value.Get()));
     OutState = MoveTemp(State);
     OutError = FText::GetEmpty();
     return true;

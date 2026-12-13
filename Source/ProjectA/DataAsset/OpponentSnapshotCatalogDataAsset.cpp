@@ -2,6 +2,7 @@
 
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Game/Snapshot/PartySnapshotLibrary.h"
+#include "Game/Snapshot/SnapshotLoadout.h"
 #include "Game/Run/RunContentMigration.h"
 #include "Game/Run/RunRecoveryTypes.h"
 #include "Unit/EnemyUnit.h"
@@ -96,11 +97,11 @@ bool UOpponentSnapshotCatalogDataAsset::ValidateForEncounter(const FPartySnapsho
             OutError = NSLOCTEXT("Snapshot", "UnsupportedAppearance", "상대 직업에서 사용할 수 없는 의상 선택입니다.");
             return false;
         }
-        // Future equipment and tactics must not silently produce a different opponent build.
-        // 후속 장비와 전술을 조용히 무시해 다른 상대 빌드가 생성되지 않도록 합니다.
-        if (!Member.EquipmentIds.IsEmpty() || !Member.TacticsId.IsNone())
+        // Future custom tactics must not silently produce a different opponent build.
+        // 후속 사용자 전술을 조용히 무시해 다른 상대 빌드가 생성되지 않도록 합니다.
+        if (!Member.TacticsId.IsNone())
         {
-            OutError = NSLOCTEXT("Snapshot", "UnsupportedBuild", "Equipment and custom tactics are not supported yet. / 장비와 사용자 전술은 아직 지원하지 않습니다.");
+            OutError = NSLOCTEXT("Snapshot", "UnsupportedBuild", "Custom tactics are not supported yet. / 사용자 전술은 아직 지원하지 않습니다.");
             return false;
         }
         if (Member.Stats.CurrentHP <= 0.0f || Member.FormationSlot < 0 || Member.FormationSlot >= FormationSlotCount)
@@ -108,12 +109,18 @@ bool UOpponentSnapshotCatalogDataAsset::ValidateForEncounter(const FPartySnapsho
             OutError = NSLOCTEXT("Snapshot", "InvalidPlacement", "Opponent requires positive HP and a valid arena formation slot. / 상대에게 양수 HP와 유효한 아레나 배치 슬롯이 필요합니다.");
             return false;
         }
-        TArray<TObjectPtr<USkillDefinitionDataAsset>> Resolved;
-        if (!ResolveSkills(Member, Resolved, OutError))
+        FSnapshotResolvedBuild Build;
+        if (!ResolveBuild(Member, Build, OutError))
         {
             return false;
         }
     }
     OutError = FText::GetEmpty();
     return true;
+}
+
+bool UOpponentSnapshotCatalogDataAsset::ResolveBuild(const FPartySnapshotMember& Member, FSnapshotResolvedBuild& OutBuild, FText& OutError) const
+{
+    TArray<TObjectPtr<USkillDefinitionDataAsset>> Innate;
+    return ResolveSkills(Member, Innate, OutError) && SnapshotLoadout::Resolve(Member, Innate, OutBuild, OutError);
 }

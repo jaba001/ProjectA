@@ -85,6 +85,10 @@ struct PROJECTA_API FRunLevelDesignState
     // 이 필드가 없던 기존 저장을 불러올 때 최소 적 수 1을 보존합니다.
     UPROPERTY(BlueprintReadOnly, SaveGame)
     int32 MinimumEnemyCount = 1;
+    // 1 mirrors the party: one opponent per party member with profession stats; 0 keeps older saves' flat dummies.
+    // 1은 파티를 따라 파티원마다 직업 능력치를 가진 상대를 두며, 0은 기존 저장의 단순 더미를 유지합니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame)
+    int32 SnapshotMirrorVersion = 0;
     UPROPERTY(BlueprintReadOnly, SaveGame)
     TArray<FRunMonsterDefinition> Catalog;
     UPROPERTY(BlueprintReadOnly, SaveGame)

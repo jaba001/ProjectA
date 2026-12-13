@@ -90,9 +90,9 @@ bool FOpponentSnapshotCatalogValidationTest::RunTest(const FString& Parameters)
     Fixture.Catalog->ContentVersion = Fixture.Snapshot.ContentVersion;
 
     Candidate = Fixture.Snapshot;
-    Candidate.Members[0].EquipmentIds.Add(TEXT("Sword"));
-    TestTrue(TEXT("Storage preserves future equipment identifiers"), UPartySnapshotLibrary::ValidateSnapshot(Candidate, Error));
-    TestFalse(TEXT("Unsupported equipment cannot be silently ignored during execution"), Fixture.Catalog->ValidateForEncounter(Candidate, 4, Error));
+    Candidate.Members[0].EquipmentIds.Add(TEXT("Weapon_Sword_White"));
+    TestTrue(TEXT("Storage preserves equipment identifiers"), UPartySnapshotLibrary::ValidateSnapshot(Candidate, Error));
+    TestTrue(TEXT("Catalog equipment executes like a party member's loadout"), Fixture.Catalog->ValidateForEncounter(Candidate, 4, Error));
     Candidate = Fixture.Snapshot;
     Candidate.Members[0].TacticsId = TEXT("Defensive");
     TestTrue(TEXT("Storage preserves a future tactics identifier"), UPartySnapshotLibrary::ValidateSnapshot(Candidate, Error));
@@ -217,10 +217,6 @@ bool FPartySnapshotCandidateSelectionTest::RunTest(const FString& Parameters)
     Rejected = Valid;
     Rejected.Snapshot.SnapshotId = TEXT("UnknownSkill");
     Rejected.Snapshot.Members[0].SkillIds = {TEXT("UnknownSkill")};
-    Candidates.Add(Rejected);
-    Rejected = Valid;
-    Rejected.Snapshot.SnapshotId = TEXT("UnsupportedEquipment");
-    Rejected.Snapshot.Members[0].EquipmentIds.Add(TEXT("Sword"));
     Candidates.Add(Rejected);
     Rejected = Valid;
     Rejected.Snapshot.SnapshotId = TEXT("UnsupportedSchema");
