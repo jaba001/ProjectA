@@ -99,9 +99,9 @@ void URunEncounterWidget::NativeOnInitialized()
     UOverlaySlot* LabelSlot = Root->AddChildToOverlay(TownLabelCanvas);
     LabelSlot->SetHorizontalAlignment(HAlign_Fill);
     LabelSlot->SetVerticalAlignment(VAlign_Fill);
-    // One label per shop slot plus a last one for the town exit.
-    // 상점 슬롯마다 이름표 하나와 마을 출구용 이름표 하나를 마지막에 둡니다.
-    for (int32 Index = 0; Index <= RunTownLayout::SlotCount; ++Index)
+    // One label per shop slot, then the town exit and the quest NPC.
+    // 상점 슬롯마다 이름표 하나를 두고 마을 출구와 퀘스트 NPC용 이름표를 뒤에 둡니다.
+    for (int32 Index = 0; Index <= RunTownLayout::SlotCount + 1; ++Index)
     {
         UBorder* Label = WidgetTree->ConstructWidget<UBorder>();
         Theme.StyleInset(Label);
@@ -117,7 +117,7 @@ void URunEncounterWidget::NativeOnInitialized()
         TownLabels.Add(Label);
         TownLabelTexts.Add(LabelText);
     }
-    TownLabelBuildings.SetNum(RunTownLayout::SlotCount + 1);
+    TownLabelBuildings.SetNum(RunTownLayout::SlotCount + 2);
     ContentFit =WidgetTree->ConstructWidget<UScaleBox>();
     ContentFit->SetStretch(EStretch::ScaleToFit);
     ContentFit->SetStretchDirection(EStretchDirection::DownOnly);
@@ -242,9 +242,18 @@ void URunEncounterWidget::NativeOnInitialized()
     DungeonContent->AddChildToVerticalBox(DepartSize)->SetHorizontalAlignment(HAlign_Center);
     TownDepartButton = WidgetTree->ConstructWidget<UGameplayActionButton>(UGameplayActionButton::StaticClass(), TEXT("Button_TownDepart"));
     TownDepartButton->Configure(TEXT("Depart"), NSLOCTEXT("RunEncounter", "TownDepart", "출발\n다음 전투로"));
-    TownDepartButton->OnActionRequested.AddUObject(this, &URunEncounterWidget::HandleLeave);
+    TownDepartButton->OnActionRequested.AddUObject(this, &URunEncounterWidget::HandleTownDepart);
     TownDepartButton->SetVisibility(ESlateVisibility::Collapsed);
     DepartSize->SetContent(TownDepartButton);
+    USizeBox* QuestSize = WidgetTree->ConstructWidget<USizeBox>();
+    QuestSize->SetMinDesiredHeight(80.0f);
+    QuestSize->SetWidthOverride(240.0f);
+    DungeonContent->AddChildToVerticalBox(QuestSize)->SetHorizontalAlignment(HAlign_Center);
+    TownQuestButton = WidgetTree->ConstructWidget<UGameplayActionButton>(UGameplayActionButton::StaticClass(), TEXT("Button_TownQuest"));
+    TownQuestButton->Configure(TEXT("Quest"), NSLOCTEXT("RunEncounter", "TownQuest", "퀘스트 NPC\n몬스터 토벌"));
+    TownQuestButton->OnActionRequested.AddUObject(this, &URunEncounterWidget::HandleQuest);
+    TownQuestButton->SetVisibility(ESlateVisibility::Collapsed);
+    QuestSize->SetContent(TownQuestButton);
     DungeonChoiceMessage = WidgetTree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass(), TEXT("Text_DungeonChoiceMessage"));
     DungeonChoiceMessage->SetJustification(ETextJustify::Center);
     DungeonChoiceMessage->SetAutoWrapText(true);
@@ -374,6 +383,9 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
     LeaveButton->SetIsEnabled(bLeaveVisible && bAllowRunCommands);
     TownDepartButton->SetVisibility(bTown && bDungeonChoice ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     TownDepartButton->SetIsEnabled(bTown && bDungeonChoice && bAllowRunCommands);
+    TownDepartButton->Configure(TEXT("Depart"), View.bPveQuestAvailable ? NSLOCTEXT("RunEncounter", "TownDepartSkipQuest", "출발\n퀘스트 없이 PvP로") : NSLOCTEXT("RunEncounter", "TownDepart", "출발\n다음 전투로"));
+    TownQuestButton->SetVisibility(bTown && bDungeonChoice && View.bPveQuestAvailable ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    TownQuestButton->SetIsEnabled(bTown && bDungeonChoice && View.bPveQuestAvailable && bAllowRunCommands);
     TownClickCatcher->SetVisibility(bTown && bDungeonChoice && bAllowRunCommands ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     RefreshTownLabels(View, bTown && bDungeonChoice);
     FText DisplayMessage = View.FlowMessage;
@@ -586,20 +598,24 @@ void URunEncounterWidget::RefreshChoiceButtons(const FGameplayViewState& View, b
 void URunEncounterWidget::RefreshTownLabels(const FGameplayViewState& View, bool bVisible)
 {
     const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
-    const int32 DepartureIndex = TownLabels.Num() - 1;
+    const int32 DepartureIndex = RunTownLayout::SlotCount;
+    const int32 QuestIndex = RunTownLayout::SlotCount + 1;
     for (int32 Index = 0; Index < TownLabels.Num(); ++Index)
     {
         ATownBuilding* Building = nullptr;
         if (bVisible && Controller && Index == DepartureIndex) Building = Controller->FindTownDeparture(View.EncounterProgress.TownTag);
+        else if (bVisible && Controller && Index == QuestIndex) Building = View.bPveQuestAvailable ? Controller->FindTownQuestGiver(View.EncounterProgress.TownTag) : nullptr;
         else if (bVisible && Controller && View.EncounterProgress.Offers.IsValidIndex(Index)) Building = Controller->FindTownBuilding(View.EncounterProgress.TownTag, Index);
         TownLabelBuildings[Index] = Building;
         if (!Building) TownLabels[Index]->SetVisibility(ESlateVisibility::Collapsed);
-        else if (Index == DepartureIndex) TownLabelTexts[Index]->SetText(NSLOCTEXT("RunEncounter", "TownExitLabel", "출발 · 다음 전투"));
+        else if (Index == DepartureIndex) TownLabelTexts[Index]->SetText(View.bPveQuestAvailable ? NSLOCTEXT("RunEncounter", "TownExitSkipQuestLabel", "출발 · 퀘스트 없이 PvP") : NSLOCTEXT("RunEncounter", "TownExitLabel", "출발 · 다음 전투"));
+        else if (Index == QuestIndex) TownLabelTexts[Index]->SetText(NSLOCTEXT("RunEncounter", "TownQuestLabel", "퀘스트 · 몬스터 토벌"));
         else TownLabelTexts[Index]->SetText(EncounterName(View.EncounterProgress.Offers[Index]));
     }
     // The bar's depart button is only a fallback for towns without an exit actor.
     // 하단 출발 버튼은 출구 액터가 없는 마을에서만 쓰는 대체 수단입니다.
     if (bVisible && TownLabelBuildings[DepartureIndex].IsValid()) TownDepartButton->SetVisibility(ESlateVisibility::Collapsed);
+    if (bVisible && TownLabelBuildings[QuestIndex].IsValid()) TownQuestButton->SetVisibility(ESlateVisibility::Collapsed);
     TownLabelCanvas->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
     UpdateTownLabelPositions();
 }
@@ -657,6 +673,20 @@ FReply URunEncounterWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry,
 
 void URunEncounterWidget::HandleLeave(FName)
 {
+    if (!bRunCommandsAllowed) return;
+    if (AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>()) Controller->RequestLeaveRunEncounter();
+}
+
+void URunEncounterWidget::HandleTownDepart(FName)
+{
+    if (!bRunCommandsAllowed) return;
+    if (AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>()) Controller->RequestTownDeparture();
+}
+
+void URunEncounterWidget::HandleQuest(FName)
+{
+    // Taking the quest departs to the board where one of three monsters is chosen.
+    // 퀘스트를 받으면 세 몬스터 중 하나를 고르는 게시판으로 출발합니다.
     if (!bRunCommandsAllowed) return;
     if (AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>()) Controller->RequestLeaveRunEncounter();
 }

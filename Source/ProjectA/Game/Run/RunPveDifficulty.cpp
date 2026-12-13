@@ -14,6 +14,7 @@
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_PveDifficultyLow, "Encounter.Combat.PvE.Difficulty.Low");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_PveDifficultyMedium, "Encounter.Combat.PvE.Difficulty.Medium");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_PveDifficultyHigh, "Encounter.Combat.PvE.Difficulty.High");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_PveSkipped, "Encounter.Combat.PvE.Skipped");
 
 namespace RunPveDifficultyInternal
 {
@@ -91,7 +92,7 @@ namespace RunPveDifficultyInternal
                 ArenaIds.Add(Rule.ArenaId);
             }
         }
-        for (FGameplayTag Tag : State.SelectedTags) if (!ExpectedTags.Contains(Tag)) return false;
+        for (FGameplayTag Tag : State.SelectedTags) if (!ExpectedTags.Contains(Tag) && Tag != TAG_PveSkipped) return false;
         return true;
     }
 
@@ -174,6 +175,16 @@ FGameplayTag RunPveDifficulty::GetMediumTag()
 FGameplayTag RunPveDifficulty::GetHighTag()
 {
     return TAG_PveDifficultyHigh;
+}
+
+FGameplayTag RunPveDifficulty::GetSkippedTag()
+{
+    return TAG_PveSkipped;
+}
+
+bool RunPveDifficulty::IsSkipped(const FRunTargetState& State, int32 GroupIndex)
+{
+    return State.PveDifficulty.SchemaVersion == 1 && State.PveDifficulty.SelectedTags.IsValidIndex(GroupIndex) && State.PveDifficulty.SelectedTags[GroupIndex] == TAG_PveSkipped;
 }
 
 bool RunPveDifficulty::Load(FRunPveDifficultyState& State, FText& OutError)

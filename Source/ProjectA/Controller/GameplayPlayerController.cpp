@@ -205,6 +205,19 @@ void AGameplayPlayerController::RequestLeaveRunEncounter()
     if (!IsShopPurchasePending() && CanIssueRunCommands() && EncounterManager) EncounterManager->LeaveRunEncounter();
 }
 
+void AGameplayPlayerController::RequestSkipPveQuest()
+{
+    if (!IsShopPurchasePending() && CanIssueRunCommands() && EncounterManager) EncounterManager->SkipPveQuest();
+}
+
+void AGameplayPlayerController::RequestTownDeparture()
+{
+    // Leaving through the gate skips an untaken PvE quest; otherwise it departs for the next combat.
+    // 성문으로 떠나면 받지 않은 PvE 퀘스트를 건너뛰고 그렇지 않으면 다음 전투로 출발합니다.
+    if (GetCurrentViewState().bPveQuestAvailable) RequestSkipPveQuest();
+    else RequestLeaveRunEncounter();
+}
+
 void AGameplayPlayerController::RequestToggleInventory()
 {
     if (IsLocalController() && GameplayRootWidget) GameplayRootWidget->ToggleInventory();
@@ -733,7 +746,7 @@ ATownBuilding* AGameplayPlayerController::FindTownBuilding(FGameplayTag TownTag,
     ATownBuilding* Found = nullptr;
     for (TActorIterator<ATownBuilding> It(GetWorld()); It; ++It)
     {
-        if (!It->IsDeparture() && It->GetSlotIndex() == SlotIndex && It->BelongsToTown(TownTag) && (!Found || It->GetPathName() < Found->GetPathName())) Found = *It;
+        if (!It->IsDeparture() && !It->IsQuestGiver() && It->GetSlotIndex() == SlotIndex && It->BelongsToTown(TownTag) && (!Found || It->GetPathName() < Found->GetPathName())) Found = *It;
     }
     return Found;
 }
@@ -744,6 +757,16 @@ ATownBuilding* AGameplayPlayerController::FindTownDeparture(FGameplayTag TownTag
     for (TActorIterator<ATownBuilding> It(GetWorld()); It; ++It)
     {
         if (It->IsDeparture() && It->BelongsToTown(TownTag) && (!Found || It->GetPathName() < Found->GetPathName())) Found = *It;
+    }
+    return Found;
+}
+
+ATownBuilding* AGameplayPlayerController::FindTownQuestGiver(FGameplayTag TownTag) const
+{
+    ATownBuilding* Found = nullptr;
+    for (TActorIterator<ATownBuilding> It(GetWorld()); It; ++It)
+    {
+        if (It->IsQuestGiver() && It->BelongsToTown(TownTag) && (!Found || It->GetPathName() < Found->GetPathName())) Found = *It;
     }
     return Found;
 }
@@ -826,6 +849,14 @@ bool AGameplayPlayerController::SelectTownBuildingAtScreen(const FVector2D& Scre
     }
     if (Nearest && Nearest->IsDeparture())
     {
+        RequestTownDeparture();
+        return true;
+    }
+    if (Nearest && Nearest->IsQuestGiver())
+    {
+        // Accepting the quest leaves for the quest board where one of three monsters is chosen.
+        // 퀘스트를 받으면 세 몬스터 중 하나를 고르는 퀘스트 게시판으로 떠납니다.
+        if (!View.bPveQuestAvailable) return false;
         RequestLeaveRunEncounter();
         return true;
     }

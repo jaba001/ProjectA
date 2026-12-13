@@ -44,6 +44,8 @@ private:
     void UpdateTownLabelPositions();
     void HandleSelection(FName EncounterId);
     void HandleLeave(FName ActionId);
+    void HandleTownDepart(FName ActionId);
+    void HandleQuest(FName ActionId);
     void HandlePurchase(FName OfferId);
     void EnsureShopCards(int32 OfferCount);
     void RefreshPotionCard(int32 Index, const FGameplayViewState& View, const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer);
@@ -72,6 +74,11 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UGameplayActionButton> TownDepartButton;
+
+    // Fallback quest NPC for towns without a placed quest giver.
+    // 퀘스트 NPC가 배치되지 않은 마을에서 쓰는 대체 버튼입니다.
+    UPROPERTY(Transient)
+    TObjectPtr<UGameplayActionButton> TownQuestButton;
 
     UPROPERTY(Transient)
     TObjectPtr<UBorder> TownClickCatcher;

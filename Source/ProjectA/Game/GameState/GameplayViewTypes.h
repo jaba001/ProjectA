@@ -78,6 +78,11 @@ struct PROJECTA_API FGameplayViewState
 
     // Preview only the assigned opponent; future groups remain on the authority.
     // 배정된 상대만 미리 표시하며 이후 묶음은 권위 측에 유지합니다.
+    // The town quest NPC offers the next PvE; the gate skips it.
+    // 마을 퀘스트 NPC가 다음 PvE를 제안하며 성문은 그것을 건너뜁니다.
+    UPROPERTY()
+    bool bPveQuestAvailable = false;
+
     UPROPERTY()
     bool bSnapshotPreview = false;
 

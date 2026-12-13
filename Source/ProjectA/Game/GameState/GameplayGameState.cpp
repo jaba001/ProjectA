@@ -55,6 +55,7 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
         View.bTargetRun = Run->IsTargetRun();
         View.TargetCompletedSteps = Run->GetCompletedNodes().Num() + Run->GetTargetRunState().CompletedEncounterChoices.Num();
         View.GoldRewardState = Run->GetGoldRewardState();
+        View.bPveQuestAvailable = Run->IsPveQuestAvailable();
         const FRunLevelDesignState& LevelDesign = Run->GetTargetRunState().LevelDesign;
         const int32 CompletedCount = View.CompletedNodes.Num();
         if (View.Phase == ERunPhase::Result

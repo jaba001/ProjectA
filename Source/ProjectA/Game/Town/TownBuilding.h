@@ -20,6 +20,7 @@ public:
 
     int32 GetSlotIndex() const { return SlotIndex; }
     bool IsDeparture() const { return bDeparture; }
+    bool IsQuestGiver() const { return bQuestGiver; }
     // Untagged buildings belong to the basic town placed before themes existed.
     // 태그가 없는 건물은 테마 도입 전에 배치한 기본 마을에 속합니다.
     bool BelongsToTown(FGameplayTag VisitedTownTag) const;
@@ -49,6 +50,11 @@ protected:
     // 마을 출구이며 클릭하면 상점에 들어가는 대신 마을을 떠나 다음 전투로 갑니다.
     UPROPERTY(EditAnywhere, Category = "Town")
     bool bDeparture = false;
+
+    // The quest NPC: clicking it takes the PvE quest (choose one of three monsters) instead of entering a shop.
+    // 퀘스트 NPC이며 클릭하면 상점 대신 PvE 퀘스트(세 몬스터 중 선택)를 받습니다.
+    UPROPERTY(EditAnywhere, Category = "Town", meta = (EditCondition = "!bDeparture"))
+    bool bQuestGiver = false;
 
     // Theme of the town this building stands in, matching TOWNS.csv.
     // 이 건물이 속한 마을 테마이며 TOWNS.csv와 일치합니다.

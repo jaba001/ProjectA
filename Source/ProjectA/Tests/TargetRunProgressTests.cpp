@@ -438,7 +438,28 @@ bool FTargetRunLevelRestTest::RunTest(const FString& Parameters)
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunPveDifficultyTransactionTest, "ProjectA.Run.Target.PveDifficulty.ChoiceAbortAndFrozenSave", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunPveQuestSkipTest, "ProjectA.Run.Target.PveQuest.SkipPassesToPvP", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTargetRunPveQuestSkipTest::RunTest(const FString& Parameters)
+{
+    for (const bool bFromBoard : {false, true})
+    {
+        FTargetRunTransactionFixture Fixture;
+        if (!TestTrue(TEXT("The first town offers the PvE quest"), Fixture.InitializeEveryProfession() && Fixture.Run->GetTargetRunState().IsTownRun() && Fixture.Run->IsPveQuestAvailable() && FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty()).bPveQuestAvailable)) return false;
+        if (bFromBoard && !TestTrue(TEXT("Taking the quest opens the board"), Fixture.Run->LeaveRunEncounter() && Fixture.Run->GetPhase() == ERunPhase::Map)) return false;
+        const int32 GoldBefore = Fixture.Run->GetPartyMembers()[0].Gold;
+        if (!TestTrue(TEXT("Skipping the quest passes the PvE node without combat"), Fixture.Run->SkipPveQuest())) return false;
+        const FRunTargetState& Target = Fixture.Run->GetTargetRunState();
+        TestTrue(TEXT("The skipped PvE is recorded and the next node is PvP"), Fixture.Run->GetCompletedNodes().Num() == 1 && Target.PveDifficulty.SelectedTags == TArray<FGameplayTag>{RunPveDifficulty::GetSkippedTag()} && RunPveDifficulty::IsSkipped(Target, 0));
+        TestTrue(TEXT("Skipping lands on the PvP map with both towns visited"), Fixture.Run->GetPhase() == ERunPhase::Map && Fixture.Run->CanStartNode(Fixture.Run->GetNodes()[1].NodeId) && Target.CompletedEncounterChoices.Num() == 2 && !Fixture.Run->IsPveQuestAvailable());
+        TestTrue(TEXT("A skipped quest grants no reward"), Fixture.Run->GetGoldRewardState().SchemaVersion == 0 && Fixture.Run->GetPartyMembers()[0].Gold == GoldBefore);
+        TestFalse(TEXT("A skip cannot repeat"), Fixture.Run->SkipPveQuest());
+        if (!TestTrue(TEXT("The skipped state reloads"), Fixture.ReloadBoundary(*this) && RunPveDifficulty::IsSkipped(Fixture.Run->GetTargetRunState(), 0) && Fixture.Run->GetPhase() == ERunPhase::Map)) return false;
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunPveDifficultyTransactionTest,"ProjectA.Run.Target.PveDifficulty.ChoiceAbortAndFrozenSave", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FTargetRunPveDifficultyTransactionTest::RunTest(const FString& Parameters)
 {

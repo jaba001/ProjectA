@@ -119,6 +119,9 @@ void UTargetRunDefinitionDataAsset::ApplyGrowth(const FRunTargetState& State, in
 {
     for (int32 Index = 0; Index < FMath::Min((CompletedCombats + 1) / 2, State.Groups.Num()); ++Index)
     {
+        // Growth is the PvE quest reward, so a skipped quest grows nothing.
+        // 성장은 PvE 퀘스트 보상이므로 건너뛴 퀘스트는 성장시키지 않습니다.
+        if (RunPveDifficulty::IsSkipped(State, Index)) continue;
         Profession.MaxHP += State.Groups[Index].MaxHPGrowth;
         Profession.Speed += State.Groups[Index].SpeedGrowth;
     }

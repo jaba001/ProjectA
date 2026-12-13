@@ -150,7 +150,7 @@ bool URunStateSubsystem::ValidateGoldRewardState(const URunSaveGame* Save) const
     if (Save->TargetRun.SchemaVersion == 1)
     {
         const bool bRewardPhase = Save->Phase == ERunPhase::Result || Save->Phase == ERunPhase::EncounterChoice || Save->Phase == ERunPhase::Shop || Save->Phase == ERunPhase::Map;
-        const bool bPveReward = bRewardPhase && Save->Result == ECombatResult::Victory && Save->CompletedNodes.Num() % 2 != 0;
+        const bool bPveReward = bRewardPhase && Save->Result == ECombatResult::Victory && Save->CompletedNodes.Num() % 2 != 0 && !RunPveDifficulty::IsSkipped(Save->TargetRun, Save->CompletedNodes.Num() / 2);
         if (!bPveReward) return Reward.SchemaVersion == 0 && bEmpty;
         const int32 GroupIndex = Save->CompletedNodes.Num() / 2;
         if (!Save->TargetRun.Groups.IsValidIndex(GroupIndex)) return false;
@@ -1794,6 +1794,59 @@ bool URunStateSubsystem::LeaveRunEncounter()
         }
     }
     return CommitSaveCandidate(Save.Get(), SaveError);
+}
+
+bool URunStateSubsystem::IsPveQuestAvailable() const
+{
+    // The quest is offered in the town before each PvE node while that node is still unchosen.
+    // 퀘스트는 각 PvE 노드 앞 마을에서 그 노드를 아직 고르지 않았을 때만 제공합니다.
+    const int32 Completed = CompletedNodes.Num();
+    return IsTargetRun() && TargetRun.IsTownRun() && TargetRun.PveDifficulty.SchemaVersion == 1 && Completed % 2 == 0 && Nodes.IsValidIndex(Completed) && TargetRun.PveDifficulty.SelectedTags.Num() == Completed / 2
+        && EncounterProgress.IsTownVisit() && EncounterProgress.AfterCompletedNodeCount == Completed;
+}
+
+bool URunStateSubsystem::SkipPveQuest()
+{
+    if ((GetWorld() && GetWorld()->GetNetMode() == NM_Client) || !CanMutateManagedRun() || bManagedResumePending || !IsPveQuestAvailable()) return false;
+    const bool bInTown = Phase == ERunPhase::EncounterChoice && !EncounterProgress.bCompleted && EncounterProgress.SelectedEncounterId.IsNone();
+    const bool bOnQuestBoard = Phase == ERunPhase::Map && EncounterProgress.bCompleted;
+    if (!bInTown && !bOnQuestBoard) return false;
+    const int32 Completed = CompletedNodes.Num();
+    TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
+    FRunEncounterProgress& Progress = Save->EncounterProgress;
+    if (bInTown)
+    {
+        Progress.bCompleted = true;
+        Progress.TownStocks.Reset();
+        Save->TargetRun.CompletedEncounterChoices.Add(Progress.TownId);
+    }
+    // The skipped PvE node passes without combat, reward or growth.
+    // 건너뛴 PvE 노드는 전투·보상·성장 없이 지나갑니다.
+    const FRunNodeDefinition& Node = Save->Nodes[Completed];
+    Save->TargetRun.PveDifficulty.SelectedTags.Add(RunPveDifficulty::GetSkippedTag());
+    Save->CompletedNodes.Add(Node.NodeId);
+    Save->CurrentNode = Node.NodeId;
+    Save->CurrentEncounter = NAME_None;
+    Save->Result = ECombatResult::Victory;
+    Save->GoldRewardState = FRunGoldRewardState();
+    // The party is already leaving town, so the boundary before PvP records its town as visited.
+    // 파티는 이미 마을을 떠나므로 PvP 앞 경계의 마을은 방문한 것으로 기록합니다.
+    Progress.SelectedEncounterId = NAME_None;
+    Progress.bCompleted = false;
+    Progress.AfterCompletedNodeCount = Completed + 1;
+    Progress.VisitIndex = 0;
+    Progress.TownStocks.Reset();
+    if (!UTargetRunDefinitionDataAsset::BuildOffers(Save->TargetRun, Completed + 1, 0, Progress.Offers) || (Progress.IsTownVisit() && !RunTownLayout::ApplyVisit(Save->TargetRun, Completed + 1, Progress)))
+    {
+        SaveError = NSLOCTEXT("RunEncounter", "MissingNextOffers", "다음 인카운터 후보를 구성할 수 없습니다.");
+        return false;
+    }
+    Progress.bCompleted = true;
+    Save->TargetRun.CompletedEncounterChoices.Add(Progress.TownId);
+    Save->Phase = ERunPhase::Map;
+    if (!CommitSaveCandidate(Save.Get(), SaveError)) return false;
+    PendingGoldRewardState = FRunGoldRewardState();
+    return true;
 }
 
 void URunStateSubsystem::StashTownShopStock(URunSaveGame& Save)

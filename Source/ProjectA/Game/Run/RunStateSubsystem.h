@@ -128,6 +128,10 @@ public:
     // In a town, leaving a building returns to the overview; leaving the overview departs for the next combat.
     // 마을에서는 건물을 나오면 전경으로 돌아가고 전경에서 나가면 다음 전투로 출발합니다.
     bool LeaveRunEncounter();
+    // The town quest NPC offers the next PvE; departing without it skips that PvE (no combat, reward or growth).
+    // 마을 퀘스트 NPC가 다음 PvE를 제안하며 받지 않고 출발하면 그 PvE를 건너뜁니다(전투·보상·성장 없음).
+    bool IsPveQuestAvailable() const;
+    bool SkipPveQuest();
     bool PurchaseShopOffer(const FRunAccountId& BuyerAccountId, FGuid CharacterId, FName OfferId, FText& OutError, int32 ExpectedShopRevision = INDEX_NONE);
     bool CanChangeEquipment(const FRunAccountId& AccountId, FGuid CharacterId, FText& OutError) const;
     bool ChangeEquipment(const FRunAccountId& AccountId, const FRunEquipmentCommand& Command, FText& OutError);
