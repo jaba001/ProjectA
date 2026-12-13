@@ -61,7 +61,6 @@ namespace UnitActionLifecycleTests
             Unit->GetAttributeSet()->InitMaxHP(100.0f);
             Unit->GetAttributeSet()->InitHP(100.0f);
             Unit->RestoreFullMP();
-            Unit->ResetSubActionPoint();
             return Unit;
         }
 
@@ -98,7 +97,6 @@ bool FUnitRetiredActionTest::RunTest(const FString& Parameters)
     Scope.SpawnTile(Unit);
     Scope.SpawnTile(Target);
     const int32 MP = Unit->GetCurrentMP();
-    const int32 SubAP = Unit->GetCurrentSubActionPoint();
     TestFalse(TEXT("Default legacy ability rejects activation"), GetDefault<UGA_DefaultAttack>()->CanActivateAbility(FGameplayAbilitySpecHandle(), nullptr));
     TestFalse(TEXT("Area legacy ability rejects activation"), GetDefault<UGA_AreaAttack>()->CanActivateAbility(FGameplayAbilitySpecHandle(), nullptr));
 
@@ -121,7 +119,6 @@ bool FUnitRetiredActionTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Legacy montage notifies preserve source HP"), Unit->GetAttributeSet()->GetHP(), 100.0f);
     TestEqual(TEXT("Legacy montage notifies preserve target HP"), Target->GetAttributeSet()->GetHP(), 100.0f);
     TestEqual(TEXT("Legacy montage notifies preserve MP"), Unit->GetCurrentMP(), MP);
-    TestEqual(TEXT("Legacy montage notifies preserve sub MP"), Unit->GetCurrentSubActionPoint(), SubAP);
     AbilitySystem->GenericGameplayEventCallbacks.FindChecked(ReleaseTag).Remove(ReleaseHandle);
     return true;
 }
@@ -313,11 +310,10 @@ bool FProfessionLoadoutTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Resolved starting HP and speed match the profession class"), Definition.MaxHP == Profession->MaxHP && Definition.Speed == Profession->Speed);
         TestTrue(TEXT("Preview shows actual starting HP and speed"), Catalog->GetProfessionDetails(Id).ToString().Contains(TEXT("HP 100 · 힘")));
         APlayerUnit* Unit = Scope.SpawnUnit<APlayerUnit>(FVector::ZeroVector);
-        if (!TestTrue(TEXT("Spawn configuration accepts the resolved profession"), Unit->ConfigureProfession(Definition.MaxHP, Definition.MaxMP, Definition.SubActionPoints, Definition.StartingSkills, Definition.Speed))) return false;
+        if (!TestTrue(TEXT("Spawn configuration accepts the resolved profession"), Unit->ConfigureProfession(Definition.MaxHP, Definition.MaxMP, Definition.StartingSkills, Definition.Speed))) return false;
         TestEqual(TEXT("Spawn HP equals preview"), Unit->GetAttributeSet()->GetHP(), Definition.MaxHP);
         TestEqual(TEXT("Spawn speed equals preview"), Unit->GetAttributeSet()->GetSpeed(), Definition.Speed);
         TestEqual(TEXT("Spawn MP equals preview"), Unit->GetMaxMP(), Definition.MaxMP);
-        TestEqual(TEXT("Spawn sub MP equals preview"), Unit->GetMaxSubActionPoint(), Definition.SubActionPoints);
         for (USkillDefinitionDataAsset* Skill : Definition.StartingSkills)
         {
             TestTrue(TEXT("Every displayed skill remains equipped as round data"), Unit->GetEquippedSkillDataAssets().Contains(Skill));
@@ -334,26 +330,25 @@ bool FProfessionLoadoutTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The native enemy keeps its HP 150 default and starts without MP"), Enemy->GetInitialMaxHP() == 150.0f && Enemy->GetMaxMP() == 0);
     TestEqual(TEXT("The native enemy starts with speed five"), Enemy->GetAttributeSet()->GetSpeed(), 5.0f);
     TestEqual(TEXT("Native enemy combat speed uses its GAS speed directly"), Enemy->GetCombatSpeed(), 5.0f);
-    if (!TestTrue(TEXT("Snapshot configuration replaces the native enemy defaults"), Enemy->ConfigureProfession(150.0f, 2, 1, Base.StartingSkills, 17.0f))) return false;
+    if (!TestTrue(TEXT("Snapshot configuration replaces the native enemy defaults"), Enemy->ConfigureProfession(150.0f, 2, Base.StartingSkills, 17.0f))) return false;
     TestEqual(TEXT("Snapshot enemy preserves the supplied GAS speed"), Enemy->GetAttributeSet()->GetSpeed(), 17.0f);
     TestEqual(TEXT("Snapshot enemy combat speed uses its supplied value directly"), Enemy->GetCombatSpeed(), 17.0f);
     Override.bUseUnitClassDefaults = false;
     Override.StartingSkills = Base.StartingSkills;
     Override.MaxHP = 137.0f;
     Override.Speed = 0.0f;
-    Override.SubActionPoints = 2;
     FProfessionDefinition Resolved;
     if (!TestTrue(TEXT("Explicit profession tuning resolves including zero speed"), Custom->ResolveProfession(TEXT("Mage"), Resolved))) return false;
     APlayerUnit* Tuned = Scope.SpawnUnit<APlayerUnit>(FVector::ZeroVector);
-    TestTrue(TEXT("Spawn accepts explicit profession tuning"), Tuned->ConfigureProfession(Resolved.MaxHP, Resolved.MaxMP, Resolved.SubActionPoints, Resolved.StartingSkills, Resolved.Speed));
+    TestTrue(TEXT("Spawn accepts explicit profession tuning"), Tuned->ConfigureProfession(Resolved.MaxHP, Resolved.MaxMP, Resolved.StartingSkills, Resolved.Speed));
     TestEqual(TEXT("Override applies HP"), Tuned->GetAttributeSet()->GetHP(), 137.0f);
     TestEqual(TEXT("MP follows the resolved Intelligence"), Tuned->GetMaxMP(), Resolved.MaxMP);
     TestEqual(TEXT("Explicit zero speed reaches GAS"), Tuned->GetAttributeSet()->GetSpeed(), 0.0f);
     TestTrue(TEXT("Override also changes preview HP and speed"), Custom->GetProfessionDetails(TEXT("Mage")).ToString().Contains(TEXT("민첩 0")));
     for (float InvalidValue : {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(), -1.0f, 1000001.0f})
     {
-        TestFalse(TEXT("Invalid runtime speed rejects the entire new loadout"), Tuned->ConfigureProfession(999.0f, 1, 0, Resolved.StartingSkills, InvalidValue));
-        TestTrue(TEXT("Rejected configuration preserves HP MP skills and speed"), Tuned->GetAttributeSet()->GetHP() == 137.0f && Tuned->GetMaxMP() == Resolved.MaxMP && Tuned->GetMaxSubActionPoint() == 2 && Tuned->GetEquippedSkillDataAssets() == Resolved.StartingSkills && Tuned->GetAttributeSet()->GetSpeed() == 0.0f);
+        TestFalse(TEXT("Invalid runtime speed rejects the entire new loadout"), Tuned->ConfigureProfession(999.0f, 1, Resolved.StartingSkills, InvalidValue));
+        TestTrue(TEXT("Rejected configuration preserves HP MP skills and speed"), Tuned->GetAttributeSet()->GetHP() == 137.0f && Tuned->GetMaxMP() == Resolved.MaxMP && Tuned->GetEquippedSkillDataAssets() == Resolved.StartingSkills && Tuned->GetAttributeSet()->GetSpeed() == 0.0f);
     }
     const TObjectPtr<USkillDefinitionDataAsset> DuplicateSkill = Override.StartingSkills[0];
     Override.StartingSkills.Add(DuplicateSkill);
@@ -430,9 +425,9 @@ bool FShopSwordPresentationTest::RunTest(const FString& Parameters)
         const FObjectPropertyBase* Property = FindFProperty<FObjectPropertyBase>(Unit->GetClass(), SwordDefinition.WeaponComponentName);
         UStaticMeshComponent* Weapon = Property ? Cast<UStaticMeshComponent>(Property->GetObjectPropertyValue_InContainer(Unit)) : nullptr;
         if (!TestNotNull(TEXT("Every profession has the authored sword geometry"), Weapon)) return false;
-        TestTrue(TEXT("Unarmed-only setup hides the sword"), Unit->ConfigureProfession(100.f, 2, 1, Skills) && !Weapon->IsVisible());
+        TestTrue(TEXT("Unarmed-only setup hides the sword"), Unit->ConfigureProfession(100.f, 2, Skills) && !Weapon->IsVisible());
         Skills.Add(Sword);
-        TestTrue(TEXT("Purchasing sword reveals its geometry for any profession"), Unit->ConfigureProfession(100.f, 2, 1, Skills) && Weapon->IsVisible());
+        TestTrue(TEXT("Purchasing sword reveals its geometry for any profession"), Unit->ConfigureProfession(100.f, 2, Skills) && Weapon->IsVisible());
         // Sample both authored body variants through the same appearance path used by live characters.
         // 실제 캐릭터와 같은 외형 적용 경로로 제작된 남녀 몸체 변형의 칼날을 모두 추출합니다.
         for (FName BodyId : {FName(TEXT("Male")), FName(TEXT("Female"))})
@@ -455,7 +450,7 @@ bool FShopSwordPresentationTest::RunTest(const FString& Parameters)
             TestFalse(TEXT("A montage with an incompatible skeleton cannot sample a blade"), CombatWeaponTrace::SampleBlade(Unit, SwordDefinition, Incompatible, SwordDefinition.WindupSeconds, RejectedPose));
         }
         Skills.Pop();
-        TestTrue(TEXT("Restoring an unarmed-only loadout hides a previously visible sword"), Unit->ConfigureProfession(100.f, 2, 1, Skills) && !Weapon->IsVisible());
+        TestTrue(TEXT("Restoring an unarmed-only loadout hides a previously visible sword"), Unit->ConfigureProfession(100.f, 2, Skills) && !Weapon->IsVisible());
     }
     return true;
 }
@@ -546,9 +541,6 @@ bool FProfessionDataValidationTest::RunTest(const FString& Parameters)
     Definition.Speed = 1000000.0f;
     Validate(TEXT("The maximum speed boundary is inclusive"), true);
     Definition.Speed = Base.Speed;
-    Definition.SubActionPoints = -1;
-    Validate(TEXT("Negative explicit sub MP is rejected"), false, TEXT("SubActionPoints"));
-    Definition.SubActionPoints = Base.SubActionPoints;
     const TObjectPtr<USkillDefinitionDataAsset> DuplicateSkill = Definition.StartingSkills[0];
     Definition.StartingSkills.Add(DuplicateSkill);
     Validate(TEXT("Duplicate starting skill IDs are rejected"), false, *Base.StartingSkills[0]->GetPrimaryAssetId().ToString());
@@ -572,7 +564,6 @@ bool FProfessionDataValidationTest::RunTest(const FString& Parameters)
     Definition.MaxHP = std::numeric_limits<float>::quiet_NaN();
     Definition.Speed = std::numeric_limits<float>::quiet_NaN();
     Definition.MaxMP = 0;
-    Definition.SubActionPoints = -1;
     Definition.StartingSkills.Reset();
     Validate(TEXT("Unused explicit overrides preserve class-default validation"), bClassDefaultsValid);
     Definition = Base;

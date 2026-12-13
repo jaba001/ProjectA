@@ -40,9 +40,6 @@
 namespace
 {
     constexpr float RoundStep = 0.01f;
-    // SAP repositioning uses one fixed walking speed for every unit, independent of combat speed.
-    // SAP 위치 이동은 전투 속도와 무관하게 모든 유닛에 동일한 고정 보행 속도를 사용합니다.
-    constexpr float SAPMoveSpeed = 350.f;
     constexpr double MovementTimeout = 6.0;
     constexpr double MaximumMontageRecoverySeconds = 60.0;
 
@@ -99,7 +96,6 @@ void ACombatRoundCoordinator::GetLifetimeReplicatedProps(TArray<FLifetimePropert
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ACombatRoundCoordinator, View);
     DOREPLIFETIME(ACombatRoundCoordinator, Skills);
-    DOREPLIFETIME(ACombatRoundCoordinator, bSAPMovementInProgress);
     DOREPLIFETIME(ACombatRoundCoordinator, bAutoBattle);
     DOREPLIFETIME(ACombatRoundCoordinator, bDebugAutoStopRequested);
     DOREPLIFETIME(ACombatRoundCoordinator, AutoBattleStartTime);
@@ -145,7 +141,6 @@ const FCombatRoundSkill* ACombatRoundCoordinator::FindCommandSkill(const FCombat
             Skill.Kind = ECombatRoundSkillKind::Wait;
             Skill.Approach = ECombatRoundApproach::None;
             Skill.MPCost = 0;
-            Skill.SubActionPointCost = 0;
             Skill.Power = 0.f;
             return Skill;
         }();
@@ -329,8 +324,6 @@ void ACombatRoundCoordinator::SuspendRound()
     if (!HasAuthority()) return;
     ClearActiveEffects();
     ClearProjectiles();
-    FinishPlanningMove(false);
-    bSAPMovementInProgress = false;
     for (const FCombatRoundUnitView& Entry : View.Units)
     {
         if (IsValid(Entry.Unit))
@@ -368,8 +361,6 @@ void ACombatRoundCoordinator::CleanupUnits()
 {
     TGuardValue<bool> CleanupGuard(bCleaningUp, true);
     ClearActiveEffects();
-    FinishPlanningMove(false);
-    bSAPMovementInProgress = false;
     for (const FCombatRoundUnitView& Entry : View.Units)
     {
         UCombatEffectLibrary::ClearRoundShield(Entry.Unit);
@@ -474,8 +465,6 @@ void ACombatRoundCoordinator::BeginPlanning()
         FCombatRoundUnitView& Entry = View.Units[Index];
         Entry.StartDelay = CombatRoundRules::StartDelay(HighestSpeed, Entry.Speed);
         Entry.Command = CombatRoundRules::MakeIdleCommand(Entry);
-        Entry.bHasMovePlan = false;
-        Entry.MoveDestinationCoord = Entry.HomeCoord;
         Entry.bReady = false;
         Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "M_508EC38A", "스킬 미선택 · 턴 넘기기");
         Entry.ActionPhase = ECombatRoundActionPhase::Planned;
@@ -590,11 +579,6 @@ bool ACombatRoundCoordinator::ValidateRequest(APlayerController* Controller, FGu
         OutError = NSLOCTEXT("CombatRoundCoordinatorText", "M_02A3D583", "계획이 변경되었거나 이미 잠겼습니다. 최신 상태에서 다시 선택하세요.");
         return false;
     }
-    if (bSAPMovementInProgress)
-    {
-        OutError = NSLOCTEXT("CombatRoundCoordinatorText", "M_F084CF45", "이동이 끝난 뒤 계획과 준비를 변경하세요.");
-        return false;
-    }
     return true;
 }
 
@@ -608,7 +592,7 @@ bool ACombatRoundCoordinator::HasExecutionAuthority() const
 bool ACombatRoundCoordinator::CanPlanCommand(const FCombatRoundCommand& Command, FText& OutError) const
 {
     OutError = FText::GetEmpty();
-    if (View.Phase != ECombatRoundPhase::Planning || bSAPMovementInProgress)
+    if (View.Phase != ECombatRoundPhase::Planning)
     {
         OutError = NSLOCTEXT("CombatRoundCoordinatorText", "M_A5EFB2B8", "계획 단계에서만 행동을 선택할 수 있습니다.");
         return false;
@@ -620,127 +604,12 @@ bool ACombatRoundCoordinator::CanPlanCommand(const FCombatRoundCommand& Command,
     }
     if (!ValidateCommand(Command, OutError)) return false;
     const int32 Index = FindUnitIndex(Command.UnitId);
-    TArray<FIntPoint> Path;
-    if (View.Units[Index].bHasMovePlan && !BuildPlanningMovePath(Command.UnitId, View.Units[Index].MoveDestinationCoord, Path, OutError)) return false;
     return ValidateDestinations(OutError, Index, &Command);
-}
-
-bool ACombatRoundCoordinator::CanMoveUnit(int32 UnitId, FIntPoint Destination, FText& OutError) const
-{
-    OutError = FText::GetEmpty();
-    const int32 Index = FindUnitIndex(UnitId);
-    if (View.Phase != ECombatRoundPhase::Planning || !View.Units.IsValidIndex(Index))
-    {
-        OutError = NSLOCTEXT("CombatRoundCoordinatorText", "M_BACC52D2", "계획 단계에서만 SAP 이동을 예약할 수 있습니다.");
-        return false;
-    }
-    const FCombatRoundUnitView& Entry = View.Units[Index];
-    const FCombatRoundSkill* Skill = FindCommandSkill(Entry.Command);
-    if (Entry.bEnemy || Entry.OwnerSlot == 0 || !IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive())
-    {
-        OutError = NSLOCTEXT("CombatRoundCoordinatorText", "M_215E6DE6", "살아 있는 인간 조작 캐릭터만 이동을 예약할 수 있습니다.");
-        return false;
-    }
-    if (IsPlanLocked(Index))
-    {
-        OutError = NSLOCTEXT("CombatRoundCoordinatorText", "StatusPlanLocked", "빙결 또는 혼란 상태라 이번 라운드 계획을 바꿀 수 없습니다.");
-        return false;
-    }
-    if (!Entry.Unit->HasEnoughSubActionPoint(1 + (Skill ? Skill->SubActionPointCost : 0)))
-    {
-        OutError = NSLOCTEXT("CombatRoundCoordinatorText", "M_D7ED9C47", "이동 SAP 1과 선택한 스킬의 SAP 합계가 부족합니다.");
-        return false;
-    }
-    TArray<FIntPoint> Path;
-    return ValidateDestinations(OutError, Index, nullptr, &Destination) && BuildPlanningMovePath(UnitId, Destination, Path, OutError);
 }
 
 bool ACombatRoundCoordinator::IsDestinationReservedByOther(int32 UnitIndex, FIntPoint Coord) const
 {
     return View.Units.IsValidIndex(UnitIndex) && CombatPlanValidation::IsReservedByOther(BuildPlanningState(), View.Units[UnitIndex].UnitId, Coord);
-}
-
-bool ACombatRoundCoordinator::BuildPlanningMovePath(int32 UnitId, FIntPoint Destination, TArray<FIntPoint>& OutPath, FText& OutError) const
-{
-    OutPath.Reset();
-    const int32 Index = FindUnitIndex(UnitId);
-    if (!View.Units.IsValidIndex(Index) || !IsValid(Arena) || !IsValid(Arena->Grid))
-    {
-        OutError = NSLOCTEXT("CombatRoundCoordinatorText", "M_B7335203", "SAP 이동의 유닛 또는 전투장을 확인할 수 없습니다.");
-        return false;
-    }
-    const FCombatRoundUnitView& Entry = View.Units[Index];
-    AUnitBase* Unit = Entry.Unit;
-    ACombatGridTile* Origin = Arena->Grid->GetTileAtCoord(Entry.HomeCoord);
-    if (!IsValid(Unit) || !Unit->IsUnitAlive() || !IsValid(Origin) || Unit->GetCurrentTile() != Origin || Origin->GetOccupyingUnit() != Unit)
-    {
-        OutError = NSLOCTEXT("CombatRoundCoordinatorText", "M_A1430822", "살아 있는 캐릭터의 현재 칸을 확인할 수 없습니다.");
-        return false;
-    }
-    const CombatPlanValidation::FState State = BuildPlanningState();
-    if (!CombatPlanValidation::ValidateMoveDestination(State, State.Units[Index], Destination, OutError)) return false;
-    const ETileTerritory Territory = Entry.bEnemy ? ETileTerritory::Enemy : ETileTerritory::Player;
-    ACombatGridTile* Target = Arena->Grid->GetTileAtCoord(Destination);
-    if (!IsValid(Target) || Target == Origin || Target->GetOccupyingUnit() || !CombatRoundRules::IsOwnTerritory(Entry.bEnemy, Destination) || Target->GetTerritory() != Territory)
-    {
-        OutError = NSLOCTEXT("CombatRoundCoordinatorText", "M_4DD8BFDA", "이동할 아군 진영의 예약되지 않은 빈칸을 선택하세요.");
-        return false;
-    }
-
-    // Breadth-first search keeps occupied homes and other reservations out of every movement path.
-    // 너비 우선 탐색으로 점유 중인 원점과 다른 예약 칸을 모든 이동 경로에서 제외합니다.
-    TArray<FIntPoint> Queue = {Entry.HomeCoord};
-    TMap<FIntPoint, FIntPoint> Previous;
-    TMap<FIntPoint, int32> Distances;
-    Distances.Add(Entry.HomeCoord, 0);
-    for (int32 Head = 0; Head < Queue.Num(); ++Head)
-    {
-        const FIntPoint Current = Queue[Head];
-        const int32 Distance = Distances.FindChecked(Current);
-        if (Distance >= Unit->GetMoveRange()) continue;
-        for (int32 DX = -1; DX <= 1; ++DX)
-        {
-            for (int32 DY = -1; DY <= 1; ++DY)
-            {
-                if (DX == 0 && DY == 0) continue;
-                const FIntPoint Next = Current + FIntPoint(DX, DY);
-                if (Distances.Contains(Next) || !CombatRoundRules::IsOwnTerritory(Entry.bEnemy, Next) || CombatPlanValidation::IsReservedByOther(State, UnitId, Next)) continue;
-                ACombatGridTile* Tile = Arena->Grid->GetTileAtCoord(Next);
-                if (!IsValid(Tile) || Tile->GetTerritory() != Territory || Tile->GetOccupyingUnit()) continue;
-                Distances.Add(Next, Distance + 1);
-                Previous.Add(Next, Current);
-                if (Next == Destination)
-                {
-                    for (FIntPoint Step = Destination; Step != Entry.HomeCoord; Step = Previous.FindChecked(Step)) OutPath.Insert(Step, 0);
-                    return true;
-                }
-                Queue.Add(Next);
-            }
-        }
-    }
-    OutError = NSLOCTEXT("CombatRoundCoordinatorText", "M_6600F439", "이동 범위 안에서 빈 아군 칸을 따라 도달할 수 없습니다.");
-    return false;
-}
-
-bool ACombatRoundCoordinator::SubmitMove(APlayerController* Controller, FGuid CombatId, int32 RoundNumber, int32 Revision, int32 UnitId, FIntPoint Destination, FText& OutError)
-{
-    if (!ValidateRequest(Controller, CombatId, RoundNumber, Revision, OutError)) return false;
-    const int32 Index = FindUnitIndex(UnitId);
-    if (!View.Units.IsValidIndex(Index) || !CombatManager->GetActionAuthority()->CanControllerControl(Cast<APartyPlayerController>(Controller), View.Units[Index].Unit))
-    {
-        OutError = NSLOCTEXT("CombatRoundCoordinatorText", "M_9673FE9F", "원래 자신의 캐릭터만 이동을 예약할 수 있습니다.");
-        return false;
-    }
-    if (!CanMoveUnit(UnitId, Destination, OutError)) return false;
-    const FCombatRoundView PreviousView = View;
-    const bool bWasReady = HasOwnerReady(GetParticipantSlot(Controller));
-    View.Units[Index].bHasMovePlan = true;
-    View.Units[Index].MoveDestinationCoord = Destination;
-    View.Units[Index].Status = NSLOCTEXT("CombatRoundCoordinatorText", "M_E6405B83", "SAP 이동 예약됨");
-    ClearOwnerReady(GetParticipantSlot(Controller));
-    View.Message = NSLOCTEXT("CombatRoundCoordinatorText", "M_AFC958E8", "이동을 예약했습니다. 준비 완료 후 SAP 이동부터 실행합니다.");
-    ++View.PlanRevision;
-    return CommitPlanEdit(Controller, PreviousView, bWasReady, OutError);
 }
 
 bool ACombatRoundCoordinator::HasOwnerReady(int32 OwnerSlot) const
@@ -787,118 +656,6 @@ void ACombatRoundCoordinator::ResetSlotRevisions()
     SlotRevisionFloors.Init(View.PlanRevision, Participants.Num() + 1);
 }
 
-bool ACombatRoundCoordinator::CancelMove(APlayerController* Controller, FGuid CombatId, int32 RoundNumber, int32 Revision, int32 UnitId, FText& OutError)
-{
-    if (!ValidateRequest(Controller, CombatId, RoundNumber, Revision, OutError)) return false;
-    const int32 Index = FindUnitIndex(UnitId);
-    if (!View.Units.IsValidIndex(Index) || !IsValid(View.Units[Index].Unit) || !View.Units[Index].Unit->IsUnitAlive() || !CombatManager->GetActionAuthority()->CanControllerControl(Cast<APartyPlayerController>(Controller), View.Units[Index].Unit) || !View.Units[Index].bHasMovePlan)
-    {
-        OutError = NSLOCTEXT("CombatRoundCoordinatorText", "M_76797F79", "자신의 살아 있는 캐릭터에게 예약된 이동이 없습니다.");
-        return false;
-    }
-    const FCombatRoundView PreviousView = View;
-    const bool bWasReady = HasOwnerReady(GetParticipantSlot(Controller));
-    View.Units[Index].bHasMovePlan = false;
-    View.Units[Index].MoveDestinationCoord = View.Units[Index].HomeCoord;
-    View.Units[Index].Status = NSLOCTEXT("CombatRoundCoordinatorText", "M_F6EBE1A0", "SAP 이동 예약 취소");
-    ClearOwnerReady(GetParticipantSlot(Controller));
-    View.Message = NSLOCTEXT("CombatRoundCoordinatorText", "M_55DBDE59", "이동 예약을 취소했습니다. 행동 계획과 준비를 다시 확인하세요.");
-    ++View.PlanRevision;
-    return CommitPlanEdit(Controller, PreviousView, bWasReady, OutError);
-}
-
-void ACombatRoundCoordinator::BeginNextMove()
-{
-    while (NextMoveIndex < View.Units.Num())
-    {
-        const int32 Index = NextMoveIndex++;
-        FCombatRoundUnitView& Entry = View.Units[Index];
-        if (!Entry.bHasMovePlan) continue;
-        if (!IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive() || Actions[Index].MovePath.IsEmpty())
-        {
-            bSAPMovementFailed = true;
-            Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "M_D1852D3B", "SAP 이동 취소");
-            continue;
-        }
-        PlanningMoveIndex = Index;
-        PlanningMovePath = Actions[Index].MovePath;
-        PlanningMoveStep = 0;
-        PlanningMoveElapsed = 0.0;
-        PlanningMoveOrigin = Entry.Unit->GetActorLocation();
-        PlanningMoveRotation = Entry.Unit->GetActorRotation();
-        Actions[Index].OriginalLocation = PlanningMoveOrigin;
-        Entry.Unit->SetRoundCastMontage(nullptr);
-        Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "M_6B6BD7FB", "SAP 이동 중");
-        return;
-    }
-    bSAPMovementInProgress = false;
-    BeginActionResolution();
-}
-
-void ACombatRoundCoordinator::AdvanceSAPMovement(float DeltaSeconds)
-{
-    if (!bSAPMovementInProgress) return;
-    if (PlanningMoveIndex == INDEX_NONE) BeginNextMove();
-    if (!bSAPMovementInProgress) return;
-    PlanningMoveElapsed += DeltaSeconds;
-    bool bCanAdvance = View.Units.IsValidIndex(PlanningMoveIndex) && PlanningMovePath.IsValidIndex(PlanningMoveStep) && IsValid(Arena) && IsValid(Arena->Grid) && PlanningMoveElapsed <= MovementTimeout;
-    AUnitBase* Unit = bCanAdvance ? View.Units[PlanningMoveIndex].Unit.Get() : nullptr;
-    ACombatGridTile* Origin = bCanAdvance ? Arena->Grid->GetTileAtCoord(View.Units[PlanningMoveIndex].HomeCoord) : nullptr;
-    ACombatGridTile* Next = bCanAdvance ? Arena->Grid->GetTileAtCoord(PlanningMovePath[PlanningMoveStep]) : nullptr;
-    ACombatGridTile* Destination = bCanAdvance ? Arena->Grid->GetTileAtCoord(PlanningMovePath.Last()) : nullptr;
-    bCanAdvance = bCanAdvance && IsValid(Unit) && Unit->IsUnitAlive() && IsValid(Origin) && Unit->GetCurrentTile() == Origin && Origin->GetOccupyingUnit() == Unit && IsValid(Next) && !Next->GetOccupyingUnit() && IsValid(Destination) && !Destination->GetOccupyingUnit();
-    if (!bCanAdvance)
-    {
-        FinishPlanningMove(false);
-    }
-    else if (MoveUnitToward(PlanningMoveIndex, Next->GetActorLocation(), SAPMoveSpeed, DeltaSeconds))
-    {
-        ++PlanningMoveStep;
-        // Bleeding triggers once per completed tactical tile; a death stops the rest of this path.
-        // 출혈은 완료한 전술 칸마다 한 번 발동하며 사망하면 남은 경로를 중단합니다.
-        const int32 Bleeding = CombatStatusRules::GetValue(View.Units[PlanningMoveIndex].Statuses, ProjectACombatTags::Status_Bleeding);
-        if (Bleeding > 0) ApplyStatusDamage(PlanningMoveIndex, nullptr, ProjectACombatTags::Status_Bleeding, static_cast<float>(Bleeding));
-        if (PlanningMoveStep == PlanningMovePath.Num()) FinishPlanningMove(true);
-    }
-    if (PlanningMoveIndex == INDEX_NONE) BeginNextMove();
-    PublishState();
-}
-
-void ACombatRoundCoordinator::FinishPlanningMove(bool bSucceeded)
-{
-    if (PlanningMoveIndex == INDEX_NONE) return;
-    if (View.Units.IsValidIndex(PlanningMoveIndex))
-    {
-        FCombatRoundUnitView& Entry = View.Units[PlanningMoveIndex];
-        AUnitBase* Unit = Entry.Unit;
-        ACombatGridTile* Destination = IsValid(Arena) && IsValid(Arena->Grid) && !PlanningMovePath.IsEmpty() ? Arena->Grid->GetTileAtCoord(PlanningMovePath.Last()) : nullptr;
-        bSucceeded = bSucceeded && IsValid(Unit) && Unit->IsUnitAlive() && IsValid(Destination) && !Destination->GetOccupyingUnit();
-        if (IsValid(Unit) && Unit->IsUnitAlive())
-        {
-            if (bSucceeded)
-            {
-                Unit->SetCurrentTile(Destination);
-                Entry.HomeCoord = Destination->GridCoord;
-            }
-            else
-            {
-                // Failed SAP movement keeps its paid cost and restores the origin before surviving skill actions run.
-                // 실패한 SAP 이동은 지불한 비용을 유지하고 생존 스킬 행동 전에 출발점을 복원합니다.
-                Unit->SetActorLocation(PlanningMoveOrigin, false);
-            }
-            Unit->SetRoundMovementVelocity(FVector::ZeroVector);
-            Unit->SetActorRotation(PlanningMoveRotation);
-            Unit->ForceNetUpdate();
-        }
-        bSAPMovementFailed |= !bSucceeded;
-        Entry.Status = (bSucceeded ? NSLOCTEXT("CombatRoundCoordinatorText", "M_A82C6ABA", "SAP 이동 완료") : NSLOCTEXT("CombatRoundCoordinatorText", "M_D1852D3B", "SAP 이동 취소"));
-    }
-    PlanningMoveIndex = INDEX_NONE;
-    PlanningMovePath.Reset();
-    PlanningMoveStep = 0;
-    PlanningMoveElapsed = 0.0;
-}
-
 bool ACombatRoundCoordinator::IsValidUnitTarget(int32 SourceUnitId, FName SkillId, int32 TargetUnitId) const
 {
     return IsValidUnitTarget(BuildPlanningState(), SourceUnitId, SkillId, TargetUnitId);
@@ -931,13 +688,10 @@ CombatPlanValidation::FState ACombatRoundCoordinator::BuildPlanningState() const
         Unit.bAlive = IsValid(Entry.Unit) && Entry.Unit->IsUnitAlive();
         Unit.bEnemy = Entry.bEnemy;
         Unit.MP = Unit.bAlive ? Entry.Unit->GetCurrentMP() : 0;
-        Unit.SAP = Unit.bAlive ? Entry.Unit->GetCurrentSubActionPoint() : 0;
         Unit.Ammo = Entry.Ammo;
         Unit.HomeCoord = Entry.HomeCoord;
         Unit.SkillIds = Entry.SkillIds;
         Unit.Command = Entry.Command;
-        Unit.bHasMovePlan = Entry.bHasMovePlan;
-        Unit.MoveDestinationCoord = Entry.MoveDestinationCoord;
     }
     if (IsValid(Arena) && IsValid(Arena->Grid))
     {
@@ -1003,19 +757,10 @@ bool ACombatRoundCoordinator::SubmitPlan(APlayerController* Controller, FGuid Co
     return CommitPlanEdit(Controller, PreviousView, bWasReady, OutError);
 }
 
-bool ACombatRoundCoordinator::ValidateDestinations(FText& OutError, int32 CandidateIndex, const FCombatRoundCommand* CandidateCommand, const FIntPoint* CandidateMove) const
+bool ACombatRoundCoordinator::ValidateDestinations(FText& OutError, int32 CandidateIndex, const FCombatRoundCommand* CandidateCommand) const
 {
     CombatPlanValidation::FState State = BuildPlanningState();
-    if (State.Units.IsValidIndex(CandidateIndex))
-    {
-        CombatPlanValidation::FUnit& Candidate = State.Units[CandidateIndex];
-        if (CandidateCommand) Candidate.Command = *CandidateCommand;
-        if (CandidateMove)
-        {
-            Candidate.bHasMovePlan = true;
-            Candidate.MoveDestinationCoord = *CandidateMove;
-        }
-    }
+    if (State.Units.IsValidIndex(CandidateIndex) && CandidateCommand) State.Units[CandidateIndex].Command = *CandidateCommand;
     return CombatPlanValidation::ValidateDestinations(State, OutError);
 }
 
@@ -1077,28 +822,21 @@ bool ACombatRoundCoordinator::LockPlans(FText& OutError)
     {
         const FCombatRoundUnitView& Entry = View.Units[Index];
         if (!IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive()) continue;
-        if (!ValidateCommand(Entry.Command, OutError) || (Entry.bHasMovePlan && !BuildPlanningMovePath(Entry.UnitId, Entry.MoveDestinationCoord, Actions[Index].MovePath, OutError)))
-        {
-            return false;
-        }
+        if (!ValidateCommand(Entry.Command, OutError)) return false;
     }
 
-    // Persist the complete ready boundary before charging costs or executing any movement or attack.
-    // 비용 차감이나 이동·공격 실행 전에 준비 완료 경계 전체를 저장합니다.
+    // Persist the complete ready boundary before charging costs or executing any attack.
+    // 비용 차감이나 공격 실행 전에 준비 완료 경계 전체를 저장합니다.
     if (!PersistPlanningCheckpoint(OutError)) return false;
     bHumanReadyPersisted = true;
 
-    // Commit the complete MP and SAP budget only after every reservation passes validation.
-    // 모든 예약 검증이 끝난 뒤에만 MP와 SAP 전체 비용을 확정합니다.
-    bool bHasMoves = false;
+    // Commit the complete MP budget only after every reservation passes validation.
+    // 모든 예약 검증이 끝난 뒤에만 MP 전체 비용을 확정합니다.
     for (FCombatRoundUnitView& Entry : View.Units)
     {
         if (!IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive()) continue;
         const FCombatRoundSkill& Skill = *FindCommandSkill(Entry.Command);
         if (Skill.MPCost > 0) Entry.Unit->ConsumeMP(Skill.MPCost);
-        const int32 SAPCost = Skill.SubActionPointCost + (Entry.bHasMovePlan ? 1 : 0);
-        if (SAPCost > 0) Entry.Unit->ConsumeSubActionPoint(SAPCost);
-        bHasMoves |= Entry.bHasMovePlan;
         Entry.ActionPhase = ECombatRoundActionPhase::Waiting;
         Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "M_151C2CF9", "행동 실행 대기");
     }
@@ -1107,15 +845,8 @@ bool ACombatRoundCoordinator::LockPlans(FText& OutError)
     SimulationTime = 0.0;
     MontageClock = 0.0;
     if (bAutoBattle) ResetAutoBattleRuntime();
-    bSAPMovementInProgress = bHasMoves;
-    bSAPMovementFailed = false;
-    NextMoveIndex = 0;
-    if (bSAPMovementInProgress)
-    {
-        View.Message = NSLOCTEXT("CombatRoundCoordinatorText", "M_12B4103C", "계획 잠금 완료. 모든 예약 SAP 이동을 먼저 실행합니다.");
-        BeginNextMove();
-    }
-    else BeginActionResolution();
+    BeginActionResolution();
+
     return true;
 }
 
@@ -1126,10 +857,10 @@ void ACombatRoundCoordinator::BeginActionResolution()
         SuspendRound();
         return;
     }
-    // Every surviving attack captures its post-movement home and starts the original speed clock at zero.
-    // 모든 생존 공격은 이동 후 원점을 캡처하고 기존 속도 시계를 0에서 시작합니다.
+    // Every surviving attack captures its home and starts the original speed clock at zero.
+    // 모든 생존 공격은 원점을 캡처하고 기존 속도 시계를 0에서 시작합니다.
     for (int32 Index = 0; Index < View.Units.Num(); ++Index) PrepareActionRuntime(Index);
-    View.Message = (bSAPMovementFailed ? NSLOCTEXT("CombatRoundCoordinatorText", "M_985E02CC", "일부 SAP 이동이 실패했습니다. SAP는 환불되지 않으며 생존 캐릭터의 행동을 계속 실행합니다.") : NSLOCTEXT("CombatRoundCoordinatorText", "M_3FFBB395", "SAP 이동 처리 완료. 속도차에 따라 행동을 실행합니다."));
+    View.Message = NSLOCTEXT("CombatRoundCoordinatorText", "PlansLockedResolve", "계획 잠금 완료. 속도차에 따라 행동을 실행합니다.");
     if (bAutoBattle) View.Message = NSLOCTEXT("CombatRoundCoordinatorText", "AutoBattleRunning", "자동 전투 진행 중: 스킬은 쿨타임이 끝나면 자동으로 사용됩니다.");
     Accumulator = 0.0;
     SimulationTime = 0.0;
@@ -1177,8 +908,6 @@ void ACombatRoundCoordinator::ApplyAutoPlanningBoundary()
     for (FCombatRoundUnitView& Entry : View.Units)
     {
         Entry.Command = CombatRoundRules::MakeIdleCommand(Entry);
-        Entry.bHasMovePlan = false;
-        Entry.MoveDestinationCoord = Entry.HomeCoord;
         Entry.bReady = true;
         if (IsValid(Entry.Unit) && Entry.Unit->IsUnitAlive()) Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "AutoBattleReady", "자동 전투 준비");
     }
@@ -1194,7 +923,7 @@ bool ACombatRoundCoordinator::SetDebugAutoBattle(APlayerController* Controller, 
     }
     if (bRun)
     {
-        if (bAutoBattle || View.Phase != ECombatRoundPhase::Planning || bSAPMovementInProgress)
+        if (bAutoBattle || View.Phase != ECombatRoundPhase::Planning)
         {
             OutError = NSLOCTEXT("CombatRoundCoordinatorText", "DebugAutoStartPhase", "계획 단계에서만 자동 전투를 시작할 수 있습니다.");
             return false;
@@ -1249,17 +978,14 @@ void ACombatRoundCoordinator::AdvanceUnitStatusBoundary(FCombatRoundUnitView& En
     CombatStatusRules::AdvancePlanningBoundary(Entry.Statuses);
     CombatStatusRules::SyncOwnedTags(Entry.Unit, Entry.Statuses);
     Entry.Speed = CombatStatusRules::ChilledSpeed(Entry.Unit->GetCombatSpeed(), Entry.Statuses, StatusTuning);
-    // MP carries over between rounds; only the movement budget refills.
-    // MP는 라운드 사이에 유지되며 이동 예산만 다시 채웁니다.
-    Entry.Unit->ResetSubActionPoint();
 }
 
 void ACombatRoundCoordinator::AdvanceAutoStatusPulse()
 {
     if (SimulationTime + 0.00001 < NextStatusPulse) return;
     NextStatusPulse += StatusPulseSeconds;
-    // A pulse is the former round end and planning boundary: status damage, durations, chill speed and SAP refill.
-    // 펄스는 기존 라운드 종료·계획 경계로 상태 피해·지속시간·냉각 속도·SAP 충전을 처리합니다.
+    // A pulse is the former round end and planning boundary: status damage, durations and chill speed.
+    // 펄스는 기존 라운드 종료·계획 경계로 상태 피해·지속시간·냉각 속도를 처리합니다.
     ApplyRoundEndStatuses();
     ++View.RoundNumber;
     for (FCombatRoundUnitView& Entry : View.Units)
@@ -1317,7 +1043,6 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
     }
     Entry.Command = Command;
     if (Skill->MPCost > 0) Entry.Unit->ConsumeMP(Skill->MPCost);
-    if (Skill->SubActionPointCost > 0) Entry.Unit->ConsumeSubActionPoint(Skill->SubActionPointCost);
     // The cooldown starts when the skill is used.
     // 쿨타임은 스킬을 사용하는 시점에 시작합니다.
     SkillReadyAt[Index].Add(Command.SkillId, SimulationTime + FMath::Max(0.1f, Skill->CooldownSeconds));
@@ -1354,11 +1079,6 @@ void ACombatRoundCoordinator::Tick(float DeltaSeconds)
         return;
     }
 
-    if (bSAPMovementInProgress)
-    {
-        AdvanceSAPMovement(DeltaSeconds);
-        return;
-    }
     // Montage playback advances once per frame; catching up simulation debt must not consume a newly started animation.
     // 몽타주 재생은 프레임마다 진행하므로 누적 시뮬레이션 시간을 따라잡으며 새로 시작한 애니메이션 시간을 소진하지 않습니다.
     MontageClock += DeltaSeconds;

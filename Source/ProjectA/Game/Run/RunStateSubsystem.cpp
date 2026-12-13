@@ -374,7 +374,7 @@ namespace
                     if (Unit.Team != ETeam::Enemy) continue;
                     if (!Roster.IsValidIndex(EnemyIndex)) return false;
                     const FRunMonsterDefinition& Monster = Roster[EnemyIndex++];
-                    if (Unit.UnitClass != Monster.UnitClass || Unit.MaxHP != Monster.MaxHP || Unit.MaxMP != Monster.MaxMP || Unit.MaxSubAP != Monster.SAP || Unit.Speed != Monster.Speed || Unit.MoveRange != Monster.MoveRange || Unit.Skills.Num() != 1 || Unit.Skills[0] != Monster.Skill) return false;
+                    if (Unit.UnitClass != Monster.UnitClass || Unit.MaxHP != Monster.MaxHP || Unit.MaxMP != Monster.MaxMP || Unit.Speed != Monster.Speed || Unit.MoveRange != Monster.MoveRange || Unit.Skills.Num() != 1 || Unit.Skills[0] != Monster.Skill) return false;
                 }
                 if (EnemyIndex != Roster.Num()) return false;
             }

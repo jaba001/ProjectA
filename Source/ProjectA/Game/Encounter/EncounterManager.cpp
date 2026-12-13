@@ -513,7 +513,7 @@ bool AEncounterManager::RestoreSavedCombat(const FRunAccountId& HostAccount, FTe
         if (Saved.Team == ETeam::Player) PartyActors.Add(Saved.PartySlot, Unit);
         TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills;
         for (const FSoftObjectPath& Path : Saved.Skills) Skills.Add(Cast<USkillDefinitionDataAsset>(Path.TryLoad()));
-        if (!Unit->ConfigureProfession(Saved.MaxHP, Saved.MaxMP, Saved.MaxSubAP, Skills, Saved.Speed, Saved.Strength, Saved.Intelligence) || !Unit->ConfigureMoveRange(Saved.MoveRange)) return FailRestore();
+        if (!Unit->ConfigureProfession(Saved.MaxHP, Saved.MaxMP, Skills, Saved.Speed, Saved.Strength, Saved.Intelligence) || !Unit->ConfigureMoveRange(Saved.MoveRange)) return FailRestore();
         Unit->Consumables = Saved.Consumables;
         Unit->UnitIndex = Saved.RoundUnitId;
         Unit->RuntimeCharacterName = Saved.CharacterName;
@@ -532,8 +532,7 @@ bool AEncounterManager::RestoreSavedCombat(const FRunAccountId& HostAccount, FTe
         Unit->HealingItemCount = Saved.HealingItemCount;
         Unit->HealingItemAmount = Saved.HealingItemAmount;
         Unit->GetAbilitySystemComponent()->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), Saved.HP);
-        Unit->ResetSubActionPoint();
-        if (!Unit->SetCurrentMP(Saved.MP) || !Unit->ConsumeSubActionPoint(Saved.MaxSubAP - Saved.SubAP)) return FailRestore();
+        if (!Unit->SetCurrentMP(Saved.MP)) return FailRestore();
         if (Saved.bDead) Unit->Die();
         else Unit->SetCurrentTile(Tile);
     }
@@ -729,7 +728,7 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
         }
         // Preserve the Run's purchased loadout while applying the profession's combat attributes.
         // 직업 전투 능력치를 적용하면서 Run에서 구매한 장착 스킬을 유지합니다.
-        if (!Unit->ConfigureProfession(Profession.MaxHP, Profession.MaxMP, Profession.SubActionPoints, MemberSkills, Profession.Speed, Profession.Strength, Profession.Intelligence))
+        if (!Unit->ConfigureProfession(Profession.MaxHP, Profession.MaxMP, MemberSkills, Profession.Speed, Profession.Strength, Profession.Intelligence))
         {
             return false;
         }
@@ -788,7 +787,7 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
             // Opponents wear their items like the party: equipment stats, skills and meshes.
             // 상대도 파티처럼 아이템을 착용해 장비 능력치·스킬·메시를 적용합니다.
             const FSnapshotResolvedBuild& Build = SnapshotBuilds[Index];
-            if (!Unit->ConfigureProfession(Build.Stats.MaxHP, UPartySnapshotLibrary::ResolveMaxMP(Build.Stats), Build.Stats.MaxSubActionPoints, Build.Skills, Build.Stats.Speed, Build.Stats.Strength, Build.Stats.Intelligence)
+            if (!Unit->ConfigureProfession(Build.Stats.MaxHP, UPartySnapshotLibrary::ResolveMaxMP(Build.Stats), Build.Skills, Build.Stats.Speed, Build.Stats.Strength, Build.Stats.Intelligence)
                 || !Unit->CharacterEquipment || !Unit->CharacterEquipment->SetEquipment(Build.bHasLoadout, Build.Visuals))
             {
                 FlowMessage = NSLOCTEXT("EncounterManagerText", "M_4BEA5910", "Opponent Snapshot unit configuration failed. / 상대 스냅샷 유닛 설정에 실패했습니다.");
@@ -810,7 +809,7 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
             // Spawn only the frozen stats and original skill asset, without rereading CSV or rerolling the monster.
             // CSV 재조회나 몬스터 재추첨 없이 고정 능력치와 원본 스킬 에셋만 생성에 적용합니다.
             const FRunMonsterDefinition& Monster = (*FrozenRoster)[Index];
-            if (!Unit->ConfigureProfession(Monster.MaxHP, Monster.MaxMP, Monster.SAP, EnemySkills, Monster.Speed) || !Unit->ConfigureMoveRange(Monster.MoveRange))
+            if (!Unit->ConfigureProfession(Monster.MaxHP, Monster.MaxMP, EnemySkills, Monster.Speed) || !Unit->ConfigureMoveRange(Monster.MoveRange))
             {
                 FlowMessage = NSLOCTEXT("RunLevelDesign", "MonsterConfiguration", "저장된 몬스터 능력치와 원본 스킬을 적용하지 못했습니다.");
                 return false;

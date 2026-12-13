@@ -214,25 +214,6 @@ public:
     void RestoreFullMP();
 
 public:
-    // Sub-action resources
-    // Reset to MaxSubActionPoint during round planning.
-    // 라운드 계획 단계에서 최대 보조 행동력으로 초기화합니다.
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|SubActionPoint")
-    int32 GetCurrentSubActionPoint() const { return CurrentSubActionPoint; }
-
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|SubActionPoint")
-    int32 GetMaxSubActionPoint() const { return MaxSubActionPoint; }
-
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|SubActionPoint")
-    bool HasEnoughSubActionPoint(int32 Cost) const;
-
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|SubActionPoint")
-    bool ConsumeSubActionPoint(int32 Cost);
-
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|SubActionPoint")
-    void ResetSubActionPoint();
-
-public:
     // Check if unit is alive
     UFUNCTION(BlueprintCallable, Category = "UnitBase|Death")
     virtual bool IsUnitAlive() const;
@@ -345,7 +326,7 @@ public:
     bool ConfigureMoveRange(int32 InMoveRange);
     // Apply resolved profession data before the spawned unit enters combat.
     // 스폰 유닛이 전투에 들어가기 전에 해석된 직업 데이터를 적용합니다.
-    bool ConfigureProfession(float MaxHP, int32 InMaxMP, int32 SubAP, const TArray<TObjectPtr<USkillDefinitionDataAsset>>& Skills, float Speed = 10.0f, float Strength = 0.0f, float Intelligence = 0.0f);
+    bool ConfigureProfession(float MaxHP, int32 InMaxMP, const TArray<TObjectPtr<USkillDefinitionDataAsset>>& Skills, float Speed = 10.0f, float Strength = 0.0f, float Intelligence = 0.0f);
 
     // Flat direct-damage bonus from the primary stat that matches the skill's attack category tag.
     // 스킬의 공격 분류 태그에 맞는 기본 능력치만큼 직접 피해에 더할 값입니다.
@@ -369,14 +350,4 @@ protected:
     // 현재 MP이며 Run을 통해 전투 사이에 이월됩니다.
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Replicated, Category = "UnitBase|MP")
     int32 CurrentMP = 0;
-
-    // Max Sub Action Points per unit
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Replicated, Category = "UnitBase|SubActionPoint")
-    int32 MaxSubActionPoint = 1;
-
-    // Remaining sub action points for the current round.
-    // 현재 라운드의 남은 보조 행동력입니다.
-    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Replicated, Category = "UnitBase|SubActionPoint")
-    int32 CurrentSubActionPoint = 0;
-
 };

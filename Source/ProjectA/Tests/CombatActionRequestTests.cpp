@@ -98,7 +98,7 @@ namespace CombatActionRequestTests
             Skill->bMoveToTarget = false;
             Skill->TargetRule = ESkillTargetRule::EnemyUnit;
             Skill->MPCost = 1;
-            if (!First->ConfigureProfession(100.0f, 4, 2, {Skill}))
+            if (!First->ConfigureProfession(100.0f, 4, {Skill}))
             {
                 return false;
             }

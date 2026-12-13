@@ -36,7 +36,6 @@ namespace CombatSkillBalanceTests
             Definition->RoundDefinition.Approach = ECombatRoundApproach::None;
             Definition->RoundDefinition.Power = 19.f;
             Definition->RoundDefinition.MPCost = 1;
-            Definition->RoundDefinition.SubActionPointCost = 0;
             Definition->RoundDefinition.WindupSeconds = 0.2f;
             Definition->RoundDefinition.EffectTags.AddTag(ProjectACombatTags::Skill_Effect_Damage);
             Definition->RoundDefinition.EffectTags.AddTag(ProjectACombatTags::Skill_Element_Physical);
@@ -53,7 +52,6 @@ namespace CombatSkillBalanceTests
             Candidate.Balance.RarityTag = RunSkillBalance::ResolveRarityTag(TEXT("흰색"));
             Candidate.Balance.Power = 43.f;
             Candidate.Balance.MPCost = 3;
-            Candidate.Balance.SubActionPointCost = 1;
             Candidate.Balance.WindupSeconds = 0.7f;
             Candidate.SelectionTags.AddTag(Candidate.Balance.RarityTag);
             const TCHAR* RarityNames[] = {TEXT("흰색"), TEXT("초록색"), TEXT("파란색"), TEXT("보라색"), TEXT("주황색")};
@@ -101,8 +99,6 @@ namespace CombatSkillBalanceTests
                 Unit.CharacterName = FText::FromString(Index == 0 ? TEXT("Frozen Player") : TEXT("Frozen Opponent"));
                 Unit.MaxMP = 3;
                 Unit.MP = 3;
-                Unit.MaxSubAP = 1;
-                Unit.SubAP = 1;
                 Unit.GridCoord = FIntPoint(1, Index == 0 ? 0 : 3);
                 Unit.Skills.Add(FSoftObjectPath(Definition.Get()));
                 FCombatCheckpointRoundPlan& Plan = Result.RoundPlans.AddDefaulted_GetRef();
@@ -111,7 +107,6 @@ namespace CombatSkillBalanceTests
                 Plan.Command.SkillId = FName(*Definition->GetPrimaryAssetId().ToString());
                 Plan.Command.TargetUnitId = Index == 0 ? 2 : 1;
                 Plan.Command.TargetCoord = FIntPoint(1, Index == 0 ? 3 : 0);
-                Plan.MoveDestinationCoord = Unit.GridCoord;
             }
             Result.bHasOpponentSnapshot = true;
             Result.OpponentCatalog = FSoftObjectPath(Opponents.Get());
@@ -121,7 +116,6 @@ namespace CombatSkillBalanceTests
             Opponent.ClassId = TEXT("FrozenOpponent");
             Opponent.CharacterName = TEXT("Frozen Opponent");
             Opponent.Stats.MaxMP = 3;
-            Opponent.Stats.MaxSubActionPoints = 1;
             Opponent.SkillIds.Add(TEXT("FrozenSkill"));
             return Result;
         }
@@ -146,7 +140,6 @@ bool FCombatFrozenSkillContractTest::RunTest(const FString& Parameters)
     FCombatRoundSkill Expected = Original;
     Expected.Power = 43.f;
     Expected.MPCost = 3;
-    Expected.SubActionPointCost = 1;
     Expected.WindupSeconds = 0.7f;
     FCombatRoundSkill Resolved;
     const FSoftObjectPath Path(Fixture.Definition.Get());
@@ -183,16 +176,13 @@ bool FCombatFrozenSkillCheckpointTest::RunTest(const FString& Parameters)
     CombatSkillBalanceTests::FFixture Fixture;
     FText Error;
     FCombatCheckpointData Checkpoint = Fixture.Checkpoint();
-    if (!TestTrue(TEXT("The Snapshot boundary accepts both teams using the frozen MP and SAP costs"), UCombatCheckpointLibrary::Validate(Checkpoint, Fixture.Party, Error, &Fixture.Rules))) return false;
+    if (!TestTrue(TEXT("The Snapshot boundary accepts both teams using the frozen MP costs"), UCombatCheckpointLibrary::Validate(Checkpoint, Fixture.Party, Error, &Fixture.Rules))) return false;
     for (int32 UnitIndex = 0; UnitIndex < 2; ++UnitIndex)
     {
         FCombatCheckpointData Insufficient = Checkpoint;
         Insufficient.Units[UnitIndex].MP = 1;
         TestTrue(TEXT("The old asset cost still validates without a new Run balance"), UCombatCheckpointLibrary::Validate(Insufficient, Fixture.Party, Error));
         TestFalse(TEXT("Frozen MP is validated for the player and the Snapshot enemy equally"), UCombatCheckpointLibrary::Validate(Insufficient, Fixture.Party, Error, &Fixture.Rules));
-        Insufficient = Checkpoint;
-        Insufficient.Units[UnitIndex].SubAP = 0;
-        TestFalse(TEXT("Frozen SAP cannot be bypassed by checkpoint restoration"), UCombatCheckpointLibrary::Validate(Insufficient, Fixture.Party, Error, &Fixture.Rules));
     }
     Checkpoint.Units.Swap(0, 1);
     Checkpoint.RoundPlans.Swap(0, 1);

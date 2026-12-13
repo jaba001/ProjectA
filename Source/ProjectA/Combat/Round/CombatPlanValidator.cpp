@@ -42,7 +42,7 @@ bool CombatPlanValidation::IsReservedByOther(const FState& State, int32 UnitId, 
     for (const FUnit& Unit : State.Units)
     {
         if (Unit.UnitId == UnitId || !Unit.bAlive) continue;
-        if (Unit.HomeCoord == Coord || (Unit.bHasMovePlan && Unit.MoveDestinationCoord == Coord)) return true;
+        if (Unit.HomeCoord == Coord) return true;
         const FCombatRoundSkill* Skill = FindSkill(State, Unit.Command.SkillId);
         if (Skill && Skill->Approach == ECombatRoundApproach::Tile && Unit.Command.DestinationCoord == Coord) return true;
     }
@@ -57,9 +57,7 @@ bool CombatPlanValidation::ValidateCommand(const FState& State, const FCombatRou
     if (!Unit || !Unit->bAlive || (!Command.SkillId.IsNone() && !Skill)) return Fail(OutError, TEXT("행동할 유닛 또는 스킬이 올바르지 않습니다."));
     if (!Command.SkillId.IsNone() && !Unit->SkillIds.Contains(Command.SkillId)) return Fail(OutError, TEXT("이 유닛에게 부여된 스킬이 아닙니다."));
     const int32 MPCost = Skill ? Skill->MPCost : 0;
-    const int32 SAPCost = (Skill ? Skill->SubActionPointCost : 0) + (Unit->bHasMovePlan ? 1 : 0);
     if (Unit->MP < MPCost) return Fail(OutError, TEXT("MP가 부족합니다. MP 비용이 0인 스킬을 선택하거나 물약으로 MP를 회복하세요."));
-    if (Unit->SAP < SAPCost) return Fail(OutError, TEXT("예약 이동과 스킬의 합산 SAP가 부족합니다."));
     if (Skill && Unit->Ammo < Skill->AmmoCost) return Fail(OutError, TEXT("화살통의 탄약이 부족합니다."));
     if (!Skill || Skill->Kind == ECombatRoundSkillKind::Wait) return true;
     if (Skill->Approach == ECombatRoundApproach::Tile)
@@ -78,12 +76,6 @@ bool CombatPlanValidation::ValidateCommand(const FState& State, const FCombatRou
     return CombatRoundRules::MatchesTargetTeam(*Skill, Unit->bEnemy, Target->bEnemy) || Fail(OutError, TEXT("스킬의 대상 진영이 올바르지 않습니다."));
 }
 
-bool CombatPlanValidation::ValidateMoveDestination(const FState& State, const FUnit& Unit, FIntPoint Destination, FText& OutError)
-{
-    const int32* Occupant = State.Tiles.Find(Destination);
-    if (!Unit.bAlive || !Occupant || *Occupant != INDEX_NONE || Destination == Unit.HomeCoord || !CombatRoundRules::IsOwnTerritory(Unit.bEnemy, Destination) || IsReservedByOther(State, Unit.UnitId, Destination)) return Fail(OutError, TEXT("이동할 아군 진영의 예약되지 않은 빈칸을 선택하세요."));
-    return true;
-}
 
 bool CombatPlanValidation::ValidateDestinations(const FState& State, FText& OutError)
 {
@@ -96,15 +88,10 @@ bool CombatPlanValidation::ValidateDestinations(const FState& State, FText& OutE
     {
         if (!Unit.bAlive) continue;
         const FCombatRoundSkill* Skill = FindSkill(State, Unit.Command.SkillId);
-        TArray<FIntPoint> Destinations;
-        if (Unit.bHasMovePlan) Destinations.Add(Unit.MoveDestinationCoord);
-        if (Skill && Skill->Approach == ECombatRoundApproach::Tile) Destinations.Add(Unit.Command.DestinationCoord);
-        for (FIntPoint Destination : Destinations)
-        {
-            const int32* Existing = Reserved.Find(Destination);
-            if (Existing && *Existing != Unit.UnitId) return Fail(OutError, TEXT("목적지가 다른 유닛의 원래 칸, SAP 이동 또는 스킬 접근 목적지와 겹칩니다."));
-            Reserved.Add(Destination, Unit.UnitId);
-        }
+        if (!Skill || Skill->Approach != ECombatRoundApproach::Tile) continue;
+        const int32* Existing = Reserved.Find(Unit.Command.DestinationCoord);
+        if (Existing && *Existing != Unit.UnitId) return Fail(OutError, TEXT("목적지가 다른 유닛의 원래 칸 또는 스킬 접근 목적지와 겹칩니다."));
+        Reserved.Add(Unit.Command.DestinationCoord, Unit.UnitId);
     }
     return true;
 }

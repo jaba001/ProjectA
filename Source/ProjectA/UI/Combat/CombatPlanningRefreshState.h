@@ -19,7 +19,6 @@ struct FCombatPlanningUnitObservation
     FGameplayTagContainer BlockedAbilityTags;
     FString Name;
     int32 MP = 0;
-    int32 SAP = 0;
     int32 MoveRange = 0;
     TArray<int32> ConsumableQuantities;
     TArray<FRunEquipmentVisual> Equipment;
@@ -70,8 +69,6 @@ struct PROJECTA_API FCombatPlanningRefreshState
     bool bActivated = false;
     bool bInputEnabled = false;
     bool bRequestPending = false;
-    bool bSAPMovement = false;
-    bool bChoosingMove = false;
     bool bHasTarget = false;
 
     bool operator==(const FCombatPlanningRefreshState& Other) const;

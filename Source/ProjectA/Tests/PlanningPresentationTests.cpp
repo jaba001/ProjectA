@@ -56,9 +56,6 @@ bool FCombatPlanningObservationTest::RunTest(const FString& Parameters)
     Incoming.Skills.AddDefaulted_GetRef().SkillId = TEXT("DelayedSkill");
     TestFalse(TEXT("A skill catalogue arriving after unit skill IDs invalidates the display."), Displayed == Incoming);
     Incoming = Displayed;
-    Incoming.Units[0].SAP = 1;
-    TestFalse(TEXT("A separately replicated SAP change invalidates movement queries."), Displayed == Incoming);
-    Incoming = Displayed;
     Incoming.Units[0].MoveRange = 3;
     TestFalse(TEXT("An independently replicated movement range invalidates reachable tiles at the same plan revision."), Displayed == Incoming);
     Incoming = Displayed;

@@ -9,7 +9,6 @@ bool FCombatPlanningUnitObservation::operator==(const FCombatPlanningUnitObserva
         || BlockedAbilityTags != Other.BlockedAbilityTags
         || Name != Other.Name
         || MP != Other.MP
-        || SAP != Other.SAP
         || MoveRange != Other.MoveRange
         || ConsumableQuantities != Other.ConsumableQuantities
         || bAlive != Other.bAlive
@@ -33,7 +32,7 @@ bool FCombatPlanningTileObservation::operator==(const FCombatPlanningTileObserva
 bool FCombatPlanningRefreshState::operator==(const FCombatPlanningRefreshState& Other) const
 {
     if (Controller != Other.Controller || Coordinator != Other.Coordinator || Arena != Other.Arena || Grid != Other.Grid || OwnerSlot != Other.OwnerSlot || SelectedUnit != Other.SelectedUnit || SelectedTarget != Other.SelectedTarget || TargetCoord != Other.TargetCoord) return false;
-    if (bActivated != Other.bActivated || bInputEnabled != Other.bInputEnabled || bRequestPending != Other.bRequestPending || bSAPMovement != Other.bSAPMovement || bChoosingMove != Other.bChoosingMove || bHasTarget != Other.bHasTarget || RequestStatus != Other.RequestStatus || LocalStatus != Other.LocalStatus) return false;
+    if (bActivated != Other.bActivated || bInputEnabled != Other.bInputEnabled || bRequestPending != Other.bRequestPending || bHasTarget != Other.bHasTarget || RequestStatus != Other.RequestStatus || LocalStatus != Other.LocalStatus) return false;
     if (Units != Other.Units || Tiles != Other.Tiles || Skills.Num() != Other.Skills.Num() || !FCombatRoundView::StaticStruct()->CompareScriptStruct(&View, &Other.View, 0)) return false;
     for (int32 Index = 0; Index < Skills.Num(); ++Index)
     {

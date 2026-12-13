@@ -99,7 +99,7 @@ namespace PartyAITests
             Skill->AbilityClass = UGA_DefaultAttack::StaticClass();
             Skill->TargetRule = ESkillTargetRule::EnemyUnit;
             Skill->MPCost = 1;
-            if (!First->ConfigureProfession(100.0f, 4, 2, { Skill })) return false;
+            if (!First->ConfigureProfession(100.0f, 4, { Skill })) return false;
             Host = AddController(true);
             Guest = AddController(false);
             Identity.Origin = ERunIdentityOrigin::AccountProvider;
@@ -200,7 +200,6 @@ bool FPartyAISkillFallbackTest::RunTest(const FString& Parameters)
             Unit.bAlive = true;
             Unit.bEnemy = Entry.bEnemy;
             Unit.MP = 2;
-            Unit.SAP = 2;
             Unit.HomeCoord = Entry.HomeCoord;
             Unit.SkillIds = Entry.SkillIds;
         }

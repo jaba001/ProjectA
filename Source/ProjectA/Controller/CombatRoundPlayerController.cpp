@@ -40,7 +40,7 @@ bool ACombatRoundPlayerController::CanSelectRoundWorldTarget() const
 {
     if (!IsLocalController() || !IsRoundInputEnabled() || !IsValid(Coordinator) || ParticipantSlot <= 0 || IsRoundRequestPending()) return false;
     const FCombatRoundView& View = Coordinator->GetView();
-    if (View.Phase != ECombatRoundPhase::Planning || Coordinator->IsAutoBattle() || Coordinator->IsSAPMovementInProgress()) return false;
+    if (View.Phase != ECombatRoundPhase::Planning || Coordinator->IsAutoBattle()) return false;
     return View.Units.ContainsByPredicate([this](const FCombatRoundUnitView& Unit)
     {
         return IsOwnedLivingAlly(Unit) && IsValid(Unit.Unit) && Unit.Unit->IsUnitAlive();
@@ -344,26 +344,6 @@ void ACombatRoundPlayerController::SubmitRoundPlan(const FCombatRoundCommand& Co
     ServerSubmitRoundPlan(View.CombatId, View.RoundNumber, View.PlanRevision, Command);
 }
 
-void ACombatRoundPlayerController::SubmitRoundMove(int32 UnitId, FIntPoint Destination)
-{
-    if (!CanSelectRoundWorldTarget()) return;
-    const FCombatRoundView& View = Coordinator->GetView();
-    const FCombatRoundUnitView* Unit = View.Units.FindByPredicate([UnitId](const FCombatRoundUnitView& Entry) { return Entry.UnitId == UnitId; });
-    if (!Unit || !IsOwnedLivingAlly(*Unit)) return;
-    BeginRoundRequest(View, NSLOCTEXT("CombatRound", "MovePending", "이동 예약을 서버에서 확인하고 있습니다."));
-    ServerSubmitRoundMove(View.CombatId, View.RoundNumber, View.PlanRevision, UnitId, Destination);
-}
-
-void ACombatRoundPlayerController::CancelRoundMove(int32 UnitId)
-{
-    if (!CanSelectRoundWorldTarget()) return;
-    const FCombatRoundView& View = Coordinator->GetView();
-    const FCombatRoundUnitView* Unit = View.Units.FindByPredicate([UnitId](const FCombatRoundUnitView& Entry) { return Entry.UnitId == UnitId; });
-    if (!Unit || !IsOwnedLivingAlly(*Unit) || !Unit->bHasMovePlan) return;
-    BeginRoundRequest(View, NSLOCTEXT("CombatRound", "CancelMovePending", "이동 예약 취소를 서버에서 확인하고 있습니다."));
-    ServerCancelRoundMove(View.CombatId, View.RoundNumber, View.PlanRevision, UnitId);
-}
-
 void ACombatRoundPlayerController::SetRoundReady(bool bReady)
 {
     if (!IsLocalController() || !IsRoundInputEnabled() || !IsValid(Coordinator) || IsRoundRequestPending()) return;
@@ -378,20 +358,6 @@ void ACombatRoundPlayerController::ServerSubmitRoundPlan_Implementation(FGuid Co
     FText Error = NSLOCTEXT("CombatRoundPlayerControllerText", "M_0B941F54", "라운드 세션에 연결되지 않았습니다.");
     const bool bAccepted = IsRoundInputEnabled() && IsValid(Coordinator) && Coordinator->SubmitPlan(this, CombatId, RoundNumber, Revision, Command, Error);
     ClientReceiveRoundResponse(bAccepted, bAccepted ? NSLOCTEXT("CombatRoundPlayerControllerText", "M_27EFC966", "계획 적용 완료. 모든 아군 계획을 확인한 뒤 준비 완료를 누르세요.") : Error);
-}
-
-void ACombatRoundPlayerController::ServerSubmitRoundMove_Implementation(FGuid CombatId, int32 RoundNumber, int32 Revision, int32 UnitId, FIntPoint Destination)
-{
-    FText Error = NSLOCTEXT("CombatRound", "MoveNoSession", "라운드 세션에 연결되지 않았습니다.");
-    const bool bAccepted = IsRoundInputEnabled() && IsValid(Coordinator) && Coordinator->SubmitMove(this, CombatId, RoundNumber, Revision, UnitId, Destination, Error);
-    ClientReceiveRoundResponse(bAccepted, bAccepted ? NSLOCTEXT("CombatRound", "MoveAccepted", "이동을 예약했습니다. 준비 완료 후 SAP 이동을 먼저 실행하고 스킬을 사용합니다.") : Error);
-}
-
-void ACombatRoundPlayerController::ServerCancelRoundMove_Implementation(FGuid CombatId, int32 RoundNumber, int32 Revision, int32 UnitId)
-{
-    FText Error = NSLOCTEXT("CombatRound", "CancelMoveNoSession", "라운드 세션에 연결되지 않았습니다.");
-    const bool bAccepted = IsRoundInputEnabled() && IsValid(Coordinator) && Coordinator->CancelMove(this, CombatId, RoundNumber, Revision, UnitId, Error);
-    ClientReceiveRoundResponse(bAccepted, bAccepted ? NSLOCTEXT("CombatRound", "CancelMoveAccepted", "이동 예약을 취소했습니다. 스킬 계획을 확인해 주세요.") : Error);
 }
 
 void ACombatRoundPlayerController::ServerSetRoundReady_Implementation(FGuid CombatId, int32 RoundNumber, int32 Revision, bool bReady)

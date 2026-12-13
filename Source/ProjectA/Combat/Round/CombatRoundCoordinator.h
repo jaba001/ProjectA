@@ -27,8 +27,8 @@ namespace CombatPlanValidation
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnRoundCombatFinished, ECombatResult);
 DECLARE_MULTICAST_DELEGATE(FOnRoundStateChanged);
 
-// Owns combat resolution: cooldown auto battle in the main flow, and round planning, scheduled actions and SAP moves in DebugCombat.
-// 전투 판정을 소유합니다: 기본 흐름은 쿨타임 자동 전투이며 DebugCombat은 라운드 계획·예약 행동·SAP 이동을 유지합니다.
+// Owns combat resolution: cooldown auto battle in the main flow, and round planning and scheduled actions in DebugCombat.
+// 전투 판정을 소유합니다: 기본 흐름은 쿨타임 자동 전투이며 DebugCombat은 라운드 계획·예약 행동을 유지합니다.
 UCLASS()
 class PROJECTA_API ACombatRoundCoordinator : public AActor
 {
@@ -72,12 +72,6 @@ public:
     bool CanAddDebugUnit(APlayerController* Controller, bool bEnemy, FText& OutError) const;
     ACombatGridTile* FindDebugSpawnTile(bool bEnemy) const;
     bool AddDebugUnit(APlayerController* Controller, AUnitBase* Unit, FText& OutError);
-    // Reserve SAP movement during planning and execute it before the round's skill actions.
-    // 계획 단계에서 SAP 이동을 예약하고 라운드 스킬 행동보다 먼저 실행합니다.
-    bool SubmitMove(APlayerController* Controller, FGuid CombatId, int32 RoundNumber, int32 Revision, int32 UnitId, FIntPoint Destination, FText& OutError);
-    bool CancelMove(APlayerController* Controller, FGuid CombatId, int32 RoundNumber, int32 Revision, int32 UnitId, FText& OutError);
-    bool CanMoveUnit(int32 UnitId, FIntPoint Destination, FText& OutError) const;
-    bool IsSAPMovementInProgress() const { return bSAPMovementInProgress; }
     bool IsValidUnitTarget(int32 SourceUnitId, FName SkillId, int32 TargetUnitId) const;
     const FCombatRoundView& GetView() const { return View; }
     const TArray<FCombatRoundSkill>& GetSkills() const { return Skills; }
@@ -136,9 +130,6 @@ private:
     TArray<TObjectPtr<UObject>> PreparedSkillVisualAssets;
 
     UPROPERTY(Replicated)
-    bool bSAPMovementInProgress = false;
-
-    UPROPERTY(Replicated)
     bool bAutoBattle = false;
 
     UPROPERTY(Replicated)
@@ -190,15 +181,7 @@ private:
     double MontageClock = 0.0;
     double Accumulator = 0.0;
     bool bCleaningUp = false;
-    int32 PlanningMoveIndex = INDEX_NONE;
-    int32 NextMoveIndex = 0;
-    bool bSAPMovementFailed = false;
     bool bLockRetryBlocked = false;
-    TArray<FIntPoint> PlanningMovePath;
-    int32 PlanningMoveStep = 0;
-    double PlanningMoveElapsed = 0.0;
-    FVector PlanningMoveOrigin = FVector::ZeroVector;
-    FRotator PlanningMoveRotation = FRotator::ZeroRotator;
     CombatStatusRules::FTuning StatusTuning;
 
     // Each slot only needs a view that already contains its own last accepted change; others' edits never invalidate it.
@@ -229,10 +212,6 @@ private:
     // 서버 전용 AI 대기는 장착 스킬 목록과 분리하여 해석합니다.
     const FCombatRoundSkill* FindCommandSkill(const FCombatRoundCommand& Command) const;
     CombatPlanValidation::FState BuildPlanningState() const;
-    bool BuildPlanningMovePath(int32 UnitId, FIntPoint Destination, TArray<FIntPoint>& OutPath, FText& OutError) const;
-    void BeginNextMove();
-    void AdvanceSAPMovement(float DeltaSeconds);
-    void FinishPlanningMove(bool bSucceeded);
     void BeginActionResolution();
     void CleanupUnits();
     void BeginPlanning();
@@ -242,8 +221,8 @@ private:
     void ResetDebugUnitPlan(int32 UnitIndex, const FText& Message, bool bPublish = true);
     ACombatGridTile* FindDebugReviveTile(int32 UnitIndex) const;
     bool CanModifyDebugRoster(APlayerController* Controller, FText& OutError) const;
-    // True while a SAP move, projectile or skill effect is still resolving, which blocks debug edits.
-    // SAP 이동·투사체·스킬 효과가 아직 진행 중이면 참이며 디버그 변경을 막습니다.
+    // True while a projectile or skill effect is still resolving, which blocks debug edits.
+    // 투사체·스킬 효과가 아직 진행 중이면 참이며 디버그 변경을 막습니다.
     bool HasInFlightActivity() const;
     // True when the controller is a local participant allowed to register debug units in this standalone debug combat.
     // 컨트롤러가 이 독립 디버그 전투에서 디버그 유닛을 등록할 수 있는 로컬 참가자이면 참입니다.
@@ -268,7 +247,7 @@ private:
     bool ValidateCommand(const FCombatRoundCommand& Command, FText& OutError) const;
     bool ValidateCommand(const CombatPlanValidation::FState& State, const FCombatRoundCommand& Command, FText& OutError) const;
     bool IsValidUnitTarget(const CombatPlanValidation::FState& State, int32 SourceUnitId, FName SkillId, int32 TargetUnitId) const;
-    bool ValidateDestinations(FText& OutError, int32 CandidateIndex = INDEX_NONE, const FCombatRoundCommand* CandidateCommand = nullptr, const FIntPoint* CandidateMove = nullptr) const;
+    bool ValidateDestinations(FText& OutError, int32 CandidateIndex = INDEX_NONE, const FCombatRoundCommand* CandidateCommand = nullptr) const;
     bool IsDestinationReservedByOther(int32 UnitIndex, FIntPoint Coord) const;
     int32 FindUnitIndex(int32 UnitId) const;
     int32 FindNearestEnemy(int32 SourceIndex, FName SkillId = NAME_None) const;

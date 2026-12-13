@@ -17,7 +17,7 @@ bool ACombatRoundCoordinator::CapturePlanningCheckpoint(FCombatCheckpointData& O
     OutError = NSLOCTEXT("CombatRoundCheckpointText", "M_66809E02", "계획 단계의 전투 상태와 Run 소유권을 저장할 수 없습니다.");
     const URunStateSubsystem* Run = GetGameInstance() ? GetGameInstance()->GetSubsystem<URunStateSubsystem>() : nullptr;
     const UCombatActionAuthority* Authority = IsValid(CombatManager) ? CombatManager->GetActionAuthority() : nullptr;
-    if (!HasAuthority() || View.Phase != ECombatRoundPhase::Planning || bSAPMovementInProgress || !Projectiles.IsEmpty() || !Run || Run->GetPhase() != ERunPhase::Combat || !Authority || !View.CombatId.IsValid() || !FRunIdentityData::StaticStruct()->CompareScriptStruct(&Run->GetRunIdentity(), &Authority->GetRunIdentity(), 0)) return false;
+    if (!HasAuthority() || View.Phase != ECombatRoundPhase::Planning || !Projectiles.IsEmpty() || !Run || Run->GetPhase() != ERunPhase::Combat || !Authority || !View.CombatId.IsValid() || !FRunIdentityData::StaticStruct()->CompareScriptStruct(&Run->GetRunIdentity(), &Authority->GetRunIdentity(), 0)) return false;
     if (!ActiveEffects.IsEmpty()) return false;
     if (Run->GetRunIdentity().Origin == ERunIdentityOrigin::LegacyOffline && GetNetMode() != NM_Standalone) return false;
     const FCombatCheckpointData& Previous = Run->GetCombatCheckpoint();
@@ -63,8 +63,6 @@ bool ACombatRoundCoordinator::CapturePlanningCheckpoint(FCombatCheckpointData& O
         Saved.Intelligence = Attributes->GetIntelligence();
         Saved.MP = Unit->GetCurrentMP();
         Saved.MaxMP = Unit->GetMaxMP();
-        Saved.SubAP = Unit->GetCurrentSubActionPoint();
-        Saved.MaxSubAP = Unit->GetMaxSubActionPoint();
         Saved.MoveRange = Unit->GetMoveRange();
         Saved.HealingItemCount = Unit->HealingItemCount;
         Saved.HealingItemAmount = Unit->HealingItemAmount;
@@ -97,8 +95,6 @@ bool ACombatRoundCoordinator::CapturePlanningCheckpoint(FCombatCheckpointData& O
         Plan.UnitId = Entry.UnitId;
         Plan.Command = Saved.bDead ? FCombatRoundCommand() : Entry.Command;
         Plan.Command.UnitId = Entry.UnitId;
-        Plan.bHasMovePlan = !Saved.bDead && Entry.bHasMovePlan;
-        Plan.MoveDestinationCoord = Plan.bHasMovePlan ? Entry.MoveDestinationCoord : Entry.HomeCoord;
         Plan.bReady = Saved.bDead || Entry.bReady;
     }
     if (!UCombatCheckpointLibrary::Validate(Candidate, Run->GetPartyMembers(), OutError, &Run->GetWeaponSkillRules())) return false;
@@ -132,7 +128,7 @@ bool ACombatRoundCoordinator::RestorePlanningCheckpoint(const FCombatCheckpointD
         AUnitBase* Unit = Entry.Unit;
         if (IsValid(Unit) && Unit->GetAttributeSet() && Unit->GetAttributeSet()->GetShield() != 0.f) return false;
         const FCombatCheckpointRoundPlan* Plan = Checkpoint.RoundPlans.FindByPredicate([&Saved](const FCombatCheckpointRoundPlan& Candidate) { return Candidate.UnitId == Saved.RoundUnitId; });
-        if (!IsValid(Unit) || !Unit->GetAttributeSet() || !Plan || FSoftObjectPath(Unit->GetClass()) != Saved.UnitClass || Unit->GetTeam() != Saved.Team || Unit->IsUnitAlive() == Saved.bDead || !FMath::IsNearlyEqual(Unit->GetAttributeSet()->GetHP(), Saved.HP) || Unit->GetCurrentMP() != Saved.MP || Unit->GetCurrentSubActionPoint() != Saved.SubAP) return false;
+        if (!IsValid(Unit) || !Unit->GetAttributeSet() || !Plan || FSoftObjectPath(Unit->GetClass()) != Saved.UnitClass || Unit->GetTeam() != Saved.Team || Unit->IsUnitAlive() == Saved.bDead || !FMath::IsNearlyEqual(Unit->GetAttributeSet()->GetHP(), Saved.HP) || Unit->GetCurrentMP() != Saved.MP) return false;
         if (Saved.Team == ETeam::Player && (Authority->GetPartySlot(Unit) != Saved.PartySlot || Authority->GetCharacterId(Unit) != Saved.CharacterId || Authority->GetOwnerAccountId(Unit) != Saved.OwnerAccountId)) return false;
         if (!Unit->CharacterAppearance || !FCharacterAppearanceSelection::StaticStruct()->CompareScriptStruct(&Unit->CharacterAppearance->Selection, &Saved.Appearance, 0)) return false;
         if (Unit->Consumables.Num() != Saved.Consumables.Num()) return false;
@@ -167,8 +163,6 @@ bool ACombatRoundCoordinator::RestorePlanningCheckpoint(const FCombatCheckpointD
             Entry.Command = FCombatRoundCommand();
             Entry.Command.UnitId = Entry.UnitId;
         }
-        Entry.bHasMovePlan = Plan->bHasMovePlan;
-        Entry.MoveDestinationCoord = Plan->MoveDestinationCoord;
         // Explicit resume control changes retain saved commands and allow current AI owners to execute them.
         // 명시적 재개의 조작 모드 변경은 저장 명령을 유지하고 현재 AI 조작 유닛이 실행하게 합니다.
         Entry.bReady = Saved.bDead || Entry.OwnerSlot == 0 || Plan->bReady;
@@ -194,8 +188,7 @@ bool ACombatRoundCoordinator::RestorePlanningCheckpoint(const FCombatCheckpointD
     for (const FCombatRoundUnitView& Entry : View.Units)
     {
         if (!Entry.Unit->IsUnitAlive()) continue;
-        TArray<FIntPoint> Path;
-        if ((Entry.bReady && !ValidateCommand(Entry.Command, OutError)) || (Entry.bHasMovePlan && !BuildPlanningMovePath(Entry.UnitId, Entry.MoveDestinationCoord, Path, OutError)))
+        if (Entry.bReady && !ValidateCommand(Entry.Command, OutError))
         {
             View = PreviousView;
             return false;
@@ -213,13 +206,7 @@ bool ACombatRoundCoordinator::RestorePlanningCheckpoint(const FCombatCheckpointD
         Unit->ForceNetUpdate();
     }
     Accumulator = SimulationTime = MontageClock = 0.0;
-    bSAPMovementInProgress = false;
-    bSAPMovementFailed = false;
     bLockRetryBlocked = false;
-    PlanningMoveIndex = INDEX_NONE;
-    NextMoveIndex = PlanningMoveStep = 0;
-    PlanningMoveElapsed = 0.0;
-    PlanningMovePath.Reset();
     bHumanReadyPersisted = View.Units.ContainsByPredicate([](const FCombatRoundUnitView& Entry) { return Entry.OwnerSlot > 0 && Entry.bReady; });
     ResetSlotRevisions();
     View.Message = NSLOCTEXT("CombatRoundCheckpointText", "M_651148AA", "마지막으로 저장한 준비 상태를 복구했습니다.");

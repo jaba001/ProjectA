@@ -52,9 +52,9 @@ namespace RunItemPresentationInternal
         return FText::Join(FText::FromString(TEXT("\n")), Parts);
     }
 
-    FText Stats(float Power, int32 MP, int32 SAP, float Windup)
+    FText Stats(float Power, int32 MP, float Windup)
     {
-        return FText::Format(NSLOCTEXT("RunItem", "DetailedSkillStatsMP", "위력 {0} · MP {1} / SAP {2} · 선딜 {3}초"), FText::AsNumber(Power), FText::AsNumber(MP), FText::AsNumber(SAP), FText::AsNumber(Windup));
+        return FText::Format(NSLOCTEXT("RunItem", "DetailedSkillStatsMP", "위력 {0} · MP {1} · 선딜 {2}초"), FText::AsNumber(Power), FText::AsNumber(MP), FText::AsNumber(Windup));
     }
 }
 
@@ -134,8 +134,8 @@ FText RunItemPresentation::GrantedSkills(const FRunItemDefinition& Item, bool bI
             const FRunSkillBalance& Balance = Item.GrantedSkillBalances[Index];
             const FText Grade = RunSkillBalance::RarityName(Balance.RarityTag);
             const FText Power = FText::AsNumber(bWeaponDamage ? Item.WeaponDamage : Balance.Power);
-            Name = bIncludeStats ? FText::Format(NSLOCTEXT("RunItem", "BalancedSkillMP", "[{0}] {1} · 위력 {2} · MP {3} / SAP {4}"),
-                Grade, Name, Power, FText::AsNumber(Balance.MPCost), FText::AsNumber(Balance.SubActionPointCost))
+            Name = bIncludeStats ? FText::Format(NSLOCTEXT("RunItem", "BalancedSkillMP", "[{0}] {1} · 위력 {2} · MP {3}"),
+                Grade, Name, Power, FText::AsNumber(Balance.MPCost))
                 : FText::Format(NSLOCTEXT("RunItem", "DetailedSkillName", "[{0}] {1}"), Grade, Name);
         }
         Names.Add(Name);
@@ -256,7 +256,7 @@ TArray<RunItemPresentation::FItemSkillDetails> RunItemPresentation::SkillDetails
         if (Skill && Skill->ResolveRoundSkill(Profile, Error))
         {
             const float Power = Profile.bUseEquippedWeaponDamage ? Item.WeaponDamage : Profile.Power;
-            Detail.Stats = RunItemPresentationInternal::Stats(Power, Profile.MPCost, Profile.SubActionPointCost, Profile.WindupSeconds);
+            Detail.Stats = RunItemPresentationInternal::Stats(Power, Profile.MPCost, Profile.WindupSeconds);
         }
     }
     if (Item.GenerationVersion == 0) return IntrinsicDetails;
@@ -286,12 +286,12 @@ TArray<RunItemPresentation::FItemSkillDetails> RunItemPresentation::SkillDetails
             Detail.Name = FText::Format(NSLOCTEXT("RunItem", "DetailedSkillName", "[{0}] {1}"), RunSkillBalance::RarityName(Balance->RarityTag), Detail.Name);
             Detail.Color = RunItemPresentationInternal::SkillColor(Balance->RarityTag);
             const float Power = bResolved && Resolved.bUseEquippedWeaponDamage ? Item.WeaponDamage : Balance->Power;
-            Detail.Stats = RunItemPresentationInternal::Stats(Power, Balance->MPCost, Balance->SubActionPointCost, Balance->WindupSeconds);
+            Detail.Stats = RunItemPresentationInternal::Stats(Power, Balance->MPCost, Balance->WindupSeconds);
         }
         else if (Item.SkillBalanceVersion == 0 && Item.GrantedSkillBalances.IsEmpty() && bResolved)
         {
             const float Power = Resolved.bUseEquippedWeaponDamage ? Item.WeaponDamage : Resolved.Power;
-            Detail.Stats = RunItemPresentationInternal::Stats(Power, Resolved.MPCost, Resolved.SubActionPointCost, Resolved.WindupSeconds);
+            Detail.Stats = RunItemPresentationInternal::Stats(Power, Resolved.MPCost, Resolved.WindupSeconds);
         }
         else Detail.Stats = NSLOCTEXT("RunItem", "MissingSkillStats", "스킬 수치 정보를 확인할 수 없습니다.");
     }

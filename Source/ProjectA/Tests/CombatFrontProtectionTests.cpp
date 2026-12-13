@@ -21,7 +21,7 @@ bool FCombatFrontProtectionTest::RunTest(const FString& Parameters)
             Unit.UnitId = Index;
             Unit.bAlive = true;
             Unit.bEnemy = Index == 0 ? !bEnemyTarget : bEnemyTarget;
-            Unit.MP = Unit.SAP = 10;
+            Unit.MP = 10;
             Unit.SkillIds.Add(Skill.SkillId);
         }
         State.Units[0].HomeCoord = FIntPoint(0, bEnemyTarget ? 1 : 2);
@@ -57,9 +57,7 @@ bool FCombatFrontProtectionTest::RunTest(const FString& Parameters)
         State.Units[2].bEnemy = !bEnemyTarget;
         TestTrue(TEXT("An opposing front occupant does not provide protection"), CombatPlanValidation::ValidateCommand(State, Command, Error));
         State.Units[2].bEnemy = bEnemyTarget;
-        State.Units[2].bHasMovePlan = true;
-        State.Units[2].MoveDestinationCoord = FIntPoint(2, bEnemyTarget ? 2 : 1);
-        TestFalse(TEXT("An uncommitted move reservation does not remove protection"), CombatPlanValidation::ValidateCommand(State, Command, Error));
+
         State.Skills[0].TargetRule = ESkillTargetRule::AllyUnit;
         State.Units[0].bEnemy = bEnemyTarget;
         TestTrue(TEXT("Friendly selection remains available"), CombatPlanValidation::ValidateCommand(State, Command, Error));

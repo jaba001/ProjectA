@@ -1169,7 +1169,6 @@ public:
                 EntryMember = *Member;
                 EntryMaxHP = Profession.MaxHP;
                 EntryAP = Profession.MaxMP;
-                EntrySAP = Profession.SubActionPoints;
                 bRecordedNewParty = true;
             }
             // Preserve full saved-loadout execution coverage without giving new characters free shop skills.
@@ -1236,14 +1235,14 @@ public:
             {
                 if (!Require(bLegacyPrototypePrepared && bRecordedNewParty && Source->GetAttributeSet() && Run && !Run->UsesWeaponSkills() && Run->GetPhase() == ERunPhase::Combat && Round->GetView().RoundNumber == 1 && Controlled->SkillIds.Num() == 1 && !bInstalledSavedLoadout && !bPreparedSurvival, TEXT("The legacy0 prototype entry starts at its real first planning round without acquired-loadout or survival overrides."))) return true;
                 const FRunPartyMember* Member = Run->GetPartyMembers().FindByPredicate([this](const FRunPartyMember& Candidate) { return Candidate.CharacterId == EntryMember.CharacterId; });
-                if (!Require(Member && Member->OwnerAccountId == EntryMember.OwnerAccountId && Member->ClassId == EntryMember.ClassId && Member->CharacterName.EqualTo(EntryMember.CharacterName) && Member->Skills == EntryMember.Skills && Member->Gold == EntryMember.Gold && FMath::IsNearlyEqual(Source->GetAttributeSet()->GetHP(), EntryMaxHP) && FMath::IsNearlyEqual(Source->GetAttributeSet()->GetMaxHP(), EntryMaxHP) && Source->GetCurrentMP() == EntryAP && Source->GetCurrentSubActionPoint() == EntrySAP, TEXT("New-game travel preserves character ownership, identity, starting content and the unmodified profession HP/MP/SAP."))) return true;
+                if (!Require(Member && Member->OwnerAccountId == EntryMember.OwnerAccountId && Member->ClassId == EntryMember.ClassId && Member->CharacterName.EqualTo(EntryMember.CharacterName) && Member->Skills == EntryMember.Skills && Member->Gold == EntryMember.Gold && FMath::IsNearlyEqual(Source->GetAttributeSet()->GetHP(), EntryMaxHP) && FMath::IsNearlyEqual(Source->GetAttributeSet()->GetMaxHP(), EntryMaxHP) && Source->GetCurrentMP() == EntryAP, TEXT("New-game travel preserves character ownership, identity, starting content and the unmodified profession HP/MP."))) return true;
                 if (++EntryWarmFrames < 12) return false;
                 const FString Slot = URunStateSubsystem::ResolveCheckpointSlot(FCommandLine::Get());
                 FString EntryOutputRoot;
                 if (!TodoReviewWindowPlacement::OutputRoot(Test, EntryOutputRoot)) return true;
                 const FString CapturePath = EntryOutputRoot / TEXT("Screenshots") / (Slot + TEXT("_NewGame.png"));
                 if (!CaptureGameplayUI(Test, World, CapturePath, ExpectedViewportSize)) return true;
-                Test->AddInfo(FString::Printf(TEXT("LegacyPrototypeEntry passed: actual New Game/Single/Create/Control/Start delegates followed by explicit legacy0 InitializeRun and node dispatch; Core/Town; HP %.3f/%.3f MP %d SAP %d; no acquired-loadout, enemy or survival overrides; screenshot=%s. Ordinary new Target entry is covered separately; this prototype observation does not assert normal-difficulty victory or subjective play quality."), Source->GetAttributeSet()->GetHP(), Source->GetAttributeSet()->GetMaxHP(), Source->GetCurrentMP(), Source->GetCurrentSubActionPoint(), *CapturePath));
+                Test->AddInfo(FString::Printf(TEXT("LegacyPrototypeEntry passed: actual New Game/Single/Create/Control/Start delegates followed by explicit legacy0 InitializeRun and node dispatch; Core/Town; HP %.3f/%.3f MP %d; no acquired-loadout, enemy or survival overrides; screenshot=%s. Ordinary new Target entry is covered separately; this prototype observation does not assert normal-difficulty victory or subjective play quality."), Source->GetAttributeSet()->GetHP(), Source->GetAttributeSet()->GetMaxHP(), Source->GetCurrentMP(), *CapturePath));
                 return true;
             }
             if (!bPreparedSurvival)
@@ -1482,7 +1481,6 @@ private:
     FRunPartyMember EntryMember;
     float EntryMaxHP = 0.f;
     int32 EntryAP = 0;
-    int32 EntrySAP = 0;
     int32 EntryWarmFrames = 0;
     bool bProjectionObserved = false;
     int32 ProjectionStableFrames = 0;
@@ -1591,7 +1589,7 @@ bool FVerticalSliceSavedSkillLoadoutTest::RunTest(const FString& Parameters)
         Skills.Add(Skill);
     }
     const bool bNewGameEntryOnly = FParse::Param(FCommandLine::Get(), TEXT("ProjectANewGameEntryOnly"));
-    AddInfo(bNewGameEntryOnly ? TEXT("Runs one explicit legacy0 prototype entry after actual menu character creation, with its original acquired starting skill, gold and HP/MP/SAP. Combat actions, acquired-loadout fixture and survival overrides are excluded. Ordinary new Target entry is covered by NormalTargetRunPIETests.") : TEXT("Runs two explicit legacy0 prototype saved-loadout sessions after menu character creation; enemy selection uses one Slate mouse press/release through the viewport and controller, skill/menu buttons use their delegates. Ordinary new Target entry is covered by NormalTargetRunPIETests."));
+    AddInfo(bNewGameEntryOnly ? TEXT("Runs one explicit legacy0 prototype entry after actual menu character creation, with its original acquired starting skill, gold and HP/MP. Combat actions, acquired-loadout fixture and survival overrides are excluded. Ordinary new Target entry is covered by NormalTargetRunPIETests.") : TEXT("Runs two explicit legacy0 prototype saved-loadout sessions after menu character creation; enemy selection uses one Slate mouse press/release through the viewport and controller, skill/menu buttons use their delegates. Ordinary new Target entry is covered by NormalTargetRunPIETests."));
     for (int32 Index = 0; Index < (bNewGameEntryOnly ? 1 : Skills.Num()); ++Index)
     {
         ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/User_JeHoon/LEVEL/Core/MainMenu")));

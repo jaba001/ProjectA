@@ -73,12 +73,6 @@ struct PROJECTA_API FCombatCheckpointUnit
     int32 MaxMP = 0;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Combat|Checkpoint")
-    int32 SubAP = 0;
-
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Combat|Checkpoint")
-    int32 MaxSubAP = 1;
-
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Combat|Checkpoint")
     int32 MoveRange = 1;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Combat|Checkpoint")
@@ -153,12 +147,6 @@ struct PROJECTA_API FCombatCheckpointRoundPlan
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Combat|Checkpoint")
     FCombatRoundCommand Command;
-
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Combat|Checkpoint")
-    bool bHasMovePlan = false;
-
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Combat|Checkpoint")
-    FIntPoint MoveDestinationCoord = FIntPoint::ZeroValue;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Combat|Checkpoint")
     bool bReady = false;

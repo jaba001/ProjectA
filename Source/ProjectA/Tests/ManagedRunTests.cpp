@@ -130,7 +130,6 @@ namespace
                 Unit.MaxHP = Profession.MaxHP;
                 Unit.MaxMP = 2;
                 Unit.MP = 1;
-                Unit.SubAP = 1;
                 Unit.GridCoord = FIntPoint(Member.SlotIndex, 0);
                 if (!URunParticipationLibrary::ResolveControlMode(Run->GetParticipation(), Run->GetRunIdentity(), Run->GetPartyMembers(), Unit.CharacterId, Unit.PartyControlMode, Error)) return false;
                 for (USkillDefinitionDataAsset* Skill : Skills)
@@ -482,13 +481,11 @@ bool FManagedRoundReadyResumeTest::RunTest(const FString& Parameters)
         FCombatCheckpointUnit& Unit = Checkpoint.Units[Index];
         Unit.RoundUnitId = Index + 1;
         Unit.MP = Unit.MaxMP;
-        Unit.SubAP = Unit.MaxSubAP;
         FCombatCheckpointRoundPlan& Plan = Checkpoint.RoundPlans.AddDefaulted_GetRef();
         Plan.UnitId = Unit.RoundUnitId;
         Plan.Command.UnitId = Unit.RoundUnitId;
         Plan.Command.TargetCoord = Unit.GridCoord;
         Plan.Command.DestinationCoord = Unit.GridCoord;
-        Plan.MoveDestinationCoord = Unit.GridCoord;
         Plan.bReady = Index != 0;
         if (Unit.Team == ETeam::Player)
         {

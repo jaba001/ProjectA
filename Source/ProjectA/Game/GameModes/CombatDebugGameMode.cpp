@@ -305,7 +305,7 @@ AUnitBase* ACombatDebugGameMode::SpawnConfiguredDebugUnit(bool bEnemy, FName Opt
         if (!Player
             || !Player->CharacterAppearance
             || !Player->CharacterAppearance->SetAppearance(Profession.AppearanceCatalog, Appearance)
-            || !Player->ConfigureProfession(Profession.MaxHP, Profession.MaxMP, Profession.SubActionPoints, StartingSkills, Profession.Speed, Profession.Strength, Profession.Intelligence)
+            || !Player->ConfigureProfession(Profession.MaxHP, Profession.MaxMP, StartingSkills, Profession.Speed, Profession.Strength, Profession.Intelligence)
             || !Player->CharacterEquipment
             || !Player->CharacterEquipment->SetEquipment(true, TArray<FRunEquipmentVisual>()))
         {

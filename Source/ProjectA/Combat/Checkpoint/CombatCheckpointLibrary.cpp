@@ -131,10 +131,7 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
         {
             return false;
         }
-        if (!UnitDataRules::IsValidMPAndSAP(Unit.MaxMP, Unit.MaxSubAP)
-            || !UnitDataRules::IsValidMP(Unit.MaxMP, Unit.MP)
-            || Unit.SubAP < 0
-            || Unit.SubAP > Unit.MaxSubAP
+        if (!UnitDataRules::IsValidMP(Unit.MaxMP, Unit.MP)
             || !UnitDataRules::IsValidMoveRange(Unit.MoveRange)
             || Unit.HealingItemCount < 0
             || Unit.HealingItemCount > 1000
@@ -294,7 +291,6 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
                 || Unit.MaxHP != Build.Stats.MaxHP
                 || Unit.Speed != Build.Stats.Speed
                 || Unit.MaxMP != UPartySnapshotLibrary::ResolveMaxMP(Build.Stats)
-                || Unit.MaxSubAP != Build.Stats.MaxSubActionPoints
                 || Unit.MoveRange != Build.Stats.MoveRange
                 || Unit.Skills.Num() != Build.Skills.Num())
             {

@@ -64,12 +64,12 @@ int32 RunSkillBalance::GetRarityIndex(FGameplayTag Tag)
 
 bool RunSkillBalance::IsEmpty(const FRunSkillBalance& Balance)
 {
-    return !Balance.RarityTag.IsValid() && Balance.Power == 0.f && Balance.MPCost == 0 && Balance.SubActionPointCost == 0 && Balance.WindupSeconds == 0.f;
+    return !Balance.RarityTag.IsValid() && Balance.Power == 0.f && Balance.MPCost == 0 && Balance.WindupSeconds == 0.f;
 }
 
 bool RunSkillBalance::IsValid(const FRunSkillBalance& Balance)
 {
-    return RunSkillBalanceInternal::Rarities().Contains(Balance.RarityTag) && FMath::IsFinite(Balance.Power) && Balance.Power > 0.f && Balance.Power <= 10000.f && Balance.MPCost >= 0 && Balance.MPCost <= 100 && Balance.SubActionPointCost >= 0 && Balance.SubActionPointCost <= 100 && FMath::IsFinite(Balance.WindupSeconds) && Balance.WindupSeconds >= 0.f && Balance.WindupSeconds <= 10.f;
+    return RunSkillBalanceInternal::Rarities().Contains(Balance.RarityTag) && FMath::IsFinite(Balance.Power) && Balance.Power > 0.f && Balance.Power <= 10000.f && Balance.MPCost >= 0 && Balance.MPCost <= 100 && FMath::IsFinite(Balance.WindupSeconds) && Balance.WindupSeconds >= 0.f && Balance.WindupSeconds <= 10.f;
 }
 
 bool RunSkillBalance::Apply(const FRunSkillBalance& Balance, FCombatRoundSkill& Skill, FText& OutError)
@@ -80,7 +80,6 @@ bool RunSkillBalance::Apply(const FRunSkillBalance& Balance, FCombatRoundSkill& 
     if (!Balance.StatusApplications.IsEmpty()) Tuned.StatusApplications = Balance.StatusApplications;
     Tuned.Power = Balance.Power;
     Tuned.MPCost = Balance.MPCost;
-    Tuned.SubActionPointCost = Balance.SubActionPointCost;
     Tuned.WindupSeconds = Balance.WindupSeconds;
     if (!CombatRoundRules::IsValidSkill(Tuned)) return false;
     Skill = MoveTemp(Tuned);
@@ -268,7 +267,7 @@ bool RunSkillBalance::LoadFromStrings(FString BalanceCsv, FString ProbabilityCsv
     const FCsvParser ProbabilityParser(MoveTemp(ProbabilityCsv));
     const FCsvParser::FRows& Rows = BalanceParser.GetRows();
     const FCsvParser::FRows& WeightRows = ProbabilityParser.GetRows();
-    const TCHAR* Headers[] = {TEXT("스킬 ID"), TEXT("스킬 이름"), TEXT("스킬 경로"), TEXT("등급"), TEXT("등급 태그"), TEXT("기본 가중치"), TEXT("위력"), TEXT("MP"), TEXT("SAP"), TEXT("선딜(초)"), TEXT("비고")};
+    const TCHAR* Headers[] = {TEXT("스킬 ID"), TEXT("스킬 이름"), TEXT("스킬 경로"), TEXT("등급"), TEXT("등급 태그"), TEXT("기본 가중치"), TEXT("위력"), TEXT("MP"), TEXT("선딜(초)"), TEXT("비고")};
     const TCHAR* WeightHeaders[] = {TEXT("장비 등급"), TEXT("장비 등급 태그"), TEXT("스킬 등급"), TEXT("스킬 등급 태그"), TEXT("가중치"), TEXT("비고")};
     // One weight row per equipment and skill rarity pair, derived from the rarity tags instead of a fixed count.
     // 장비·스킬 등급 조합마다 한 행이며 고정 개수 대신 등급 태그 수로 계산합니다.
@@ -285,13 +284,13 @@ bool RunSkillBalance::LoadFromStrings(FString BalanceCsv, FString ProbabilityCsv
         const FSoftObjectPath Path(Row[2]);
         FRunWeaponSkillCandidate* Candidate = CandidateState.Candidates.FindByPredicate([&Path](const FRunWeaponSkillCandidate& Entry) { return Entry.Skill == Path; });
         const USkillDefinitionDataAsset* Asset = Candidate ? Cast<USkillDefinitionDataAsset>(Path.TryLoad()) : nullptr;
-        if (!Asset || Asset->GetPrimaryAssetId().ToString() != Row[0] || Seen.Contains(Path) || !ProjectATextValidation::IsPrintableText(Row[1], 256) || !ProjectATextValidation::IsPrintableText(Row[10], 256)) return false;
+        if (!Asset || Asset->GetPrimaryAssetId().ToString() != Row[0] || Seen.Contains(Path) || !ProjectATextValidation::IsPrintableText(Row[1], 256) || !ProjectATextValidation::IsPrintableText(Row[9], 256)) return false;
         Seen.Add(Path);
         FRunSkillBalance Balance;
         if (const TArray<FCombatStatusApplication>* Applications = Statuses.Find(Row[0])) Balance.StatusApplications = *Applications;
         Statuses.Remove(Row[0]);
         Balance.RarityTag = ResolveRarityTag(Row[3]);
-        if (!Balance.RarityTag.IsValid() || Balance.RarityTag.ToString() != Row[4] || !RunSkillBalanceInternal::Number(Row[5], Candidate->BaseWeight) || !RunSkillBalanceInternal::Number(Row[6], Balance.Power) || !RunSkillBalanceInternal::Integer(Row[7], Balance.MPCost) || !RunSkillBalanceInternal::Integer(Row[8], Balance.SubActionPointCost) || !RunSkillBalanceInternal::Number(Row[9], Balance.WindupSeconds) || !IsValid(Balance)) return false;
+        if (!Balance.RarityTag.IsValid() || Balance.RarityTag.ToString() != Row[4] || !RunSkillBalanceInternal::Number(Row[5], Candidate->BaseWeight) || !RunSkillBalanceInternal::Number(Row[6], Balance.Power) || !RunSkillBalanceInternal::Integer(Row[7], Balance.MPCost) || !RunSkillBalanceInternal::Number(Row[8], Balance.WindupSeconds) || !IsValid(Balance)) return false;
         FCombatRoundSkill Definition;
         if (!Asset->ResolveRoundSkill(Definition, OutError) || !Apply(Balance, Definition, OutError)) return false;
         Candidate->Balance = Balance;

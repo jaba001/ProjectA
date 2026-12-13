@@ -634,7 +634,7 @@ bool FRunItemShopEquipmentSupportTest::RunTest(const FString& Parameters)
 {
     TArray<FRunItemDefinition> Catalog;
     FText Error;
-    if (!TestTrue(TEXT("The authored catalog loads all 112 designed equipment definitions"), RunItemShopCatalog::Load(Catalog, Error) && Catalog.Num() == 112)) return false;
+    if (!TestTrue(TEXT("The authored catalog loads all 108 designed equipment definitions"), RunItemShopCatalog::Load(Catalog, Error) && Catalog.Num() == 108)) return false;
     for (const FRunItemDefinition& Item : Catalog)
     {
         const FRunEquipmentProfile* Profile = URunEquipmentCatalog::Get().ResolveProfile(Item);
@@ -693,7 +693,7 @@ bool FRunItemShopPersistenceTest::RunTest(const FString& Parameters)
     const FRunPartyMember Buyer = Fixture.Member(3);
     const FRunItemShopState Initial = Fixture.Run->GetItemShopState();
     if (!TestEqual(TEXT("The item shop displays exactly five offers"), Initial.Offers.Num(), 5)) return false;
-    TestEqual(TEXT("The complete designed equipment catalog is available"), Initial.Catalog.Num(), 112);
+    TestEqual(TEXT("The complete designed equipment catalog is available"), Initial.Catalog.Num(), 108);
     TestTrue(TEXT("New runs load authored gameplay names"), Initial.Catalog.ContainsByPredicate([](const FRunItemDefinition& Item) { return Item.DisplayName.ToString() != Item.Asset.GetAssetName(); }));
     TSet<FSoftObjectPath> Assets;
     for (const FRunItemShopOffer& Offer : Initial.Offers)
@@ -705,24 +705,28 @@ bool FRunItemShopPersistenceTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("The product keeps its authored catalog name"), Offer.Item.DisplayName.ToString(), CatalogItem->DisplayName.ToString());
         TestEqual(TEXT("Each displayed item keeps its authored catalog price"), Offer.Item.Price, CatalogItem->Price);
     }
-    const FName OfferId = Initial.Offers[0].OfferId;
+    // Buy the cheapest offer so the follow-up reroll stays affordable whatever the seeded stock is.
+    // 시드에 따라 진열이 달라도 이어지는 리롤 비용이 남도록 가장 싼 상품을 삽니다.
+    int32 Cheapest = 0;
+    for (int32 Index = 1; Index < Initial.Offers.Num(); ++Index) if (Initial.Offers[Index].Item.Price < Initial.Offers[Cheapest].Item.Price) Cheapest = Index;
+    const FName OfferId = Initial.Offers[Cheapest].OfferId;
     const TArray<uint8> BeforeBytes = Fixture.ReadBytes();
     TestFalse(TEXT("A companion cannot spend the buyer's money"), Fixture.Run->PurchaseShopOffer(Buyer.OwnerAccountId, Fixture.Member(0).CharacterId, OfferId, Fixture.Error, Initial.Revision));
     TestFalse(TEXT("Item shops cannot execute skill products"), Fixture.Run->PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, Fixture.Run->GetSkillShopState().Offers[0].OfferId, Fixture.Error, Initial.Revision));
     FRunCheckpointStorage::FailNextWriteForTesting();
     TestFalse(TEXT("A failed item write rejects the purchase"), Fixture.Run->PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, OfferId, Fixture.Error, Initial.Revision));
-    TestTrue(TEXT("Failed purchase preserves money inventory stock and disk"), FRunPartyMember::StaticStruct()->CompareScriptStruct(&Fixture.Member(3), &Buyer, 0) && !Fixture.Run->GetItemShopState().Offers[0].bSold && Fixture.Run->GetItemShopState().Revision == Initial.Revision && Fixture.ReadBytes() == BeforeBytes);
+    TestTrue(TEXT("Failed purchase preserves money inventory stock and disk"), FRunPartyMember::StaticStruct()->CompareScriptStruct(&Fixture.Member(3), &Buyer, 0) && !Fixture.Run->GetItemShopState().Offers[Cheapest].bSold && Fixture.Run->GetItemShopState().Revision == Initial.Revision && Fixture.ReadBytes() == BeforeBytes);
     if (!TestTrue(TEXT("A valid purchase is saved"), Fixture.Run->PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, OfferId, Fixture.Error, Initial.Revision))) return false;
-    const int32 ItemPrice = Initial.Offers[0].Item.Price;
+    const int32 ItemPrice = Initial.Offers[Cheapest].Item.Price;
     const int32 RerollPrice = Initial.RerollPrice;
-    TestTrue(TEXT("The item is owned without changing combat skills or starting equipment"), Fixture.Member(3).Gold == Buyer.Gold - ItemPrice && Fixture.Member(3).Items.Num() == Buyer.Items.Num() + 1 && Fixture.Member(3).Items.Last().Asset == Initial.Offers[0].Item.Asset && Fixture.Member(3).Skills == Buyer.Skills && FRunEquipmentState::StaticStruct()->CompareScriptStruct(&Fixture.Member(3).Equipment, &Buyer.Equipment, 0));
+    TestTrue(TEXT("The item is owned without changing combat skills or starting equipment"), Fixture.Member(3).Gold == Buyer.Gold - ItemPrice && Fixture.Member(3).Items.Num() == Buyer.Items.Num() + 1 && Fixture.Member(3).Items.Last().Asset == Initial.Offers[Cheapest].Item.Asset && Fixture.Member(3).Skills == Buyer.Skills && FRunEquipmentState::StaticStruct()->CompareScriptStruct(&Fixture.Member(3).Equipment, &Buyer.Equipment, 0));
     const int32 PurchasedRevision = Fixture.Run->GetItemShopState().Revision;
     TestFalse(TEXT("A sold slot cannot be purchased again"), Fixture.Run->PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, OfferId, Fixture.Error, PurchasedRevision));
     TestFalse(TEXT("A stale reroll cannot charge the buyer"), Fixture.Run->PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, FRunItemShopState::GetRerollOfferId(), Fixture.Error, Initial.Revision));
     const TArray<uint8> PurchasedBytes = Fixture.ReadBytes();
     FRunCheckpointStorage::FailNextWriteForTesting();
     TestFalse(TEXT("A failed reroll write is rejected"), Fixture.Run->PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, FRunItemShopState::GetRerollOfferId(), Fixture.Error, PurchasedRevision));
-    TestTrue(TEXT("Failed reroll preserves purchased stock balance and disk"), Fixture.Run->GetItemShopState().Revision == PurchasedRevision && Fixture.Run->GetItemShopState().Offers[0].bSold && Fixture.Member(3).Gold == Buyer.Gold - ItemPrice && Fixture.ReadBytes() == PurchasedBytes);
+    TestTrue(TEXT("Failed reroll preserves purchased stock balance and disk"), Fixture.Run->GetItemShopState().Revision == PurchasedRevision && Fixture.Run->GetItemShopState().Offers[Cheapest].bSold && Fixture.Member(3).Gold == Buyer.Gold - ItemPrice && Fixture.ReadBytes() == PurchasedBytes);
     const bool bRerolled = Fixture.Run->PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, FRunItemShopState::GetRerollOfferId(), Fixture.Error, PurchasedRevision);
     if (!TestTrue(FString::Printf(TEXT("The reroll retry succeeds: %s"), *Fixture.Error.ToString()), bRerolled)) return false;
     TestEqual(TEXT("One purchase and one reroll charge the item and reroll prices"), Fixture.Member(3).Gold, Buyer.Gold - ItemPrice - RerollPrice);

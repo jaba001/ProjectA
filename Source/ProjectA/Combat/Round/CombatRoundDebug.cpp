@@ -42,7 +42,7 @@ namespace
 
 bool ACombatRoundCoordinator::HasInFlightActivity() const
 {
-    return bSAPMovementInProgress || PlanningMoveIndex != INDEX_NONE || !Projectiles.IsEmpty() || !ActiveEffects.IsEmpty();
+    return !Projectiles.IsEmpty() || !ActiveEffects.IsEmpty();
 }
 
 bool ACombatRoundCoordinator::IsLocalDebugParticipant(APlayerController* Controller) const
@@ -126,7 +126,7 @@ bool ACombatRoundCoordinator::AddDebugUnit(APlayerController* Controller, AUnitB
         OutError = NSLOCTEXT("CombatRoundDebugText", "M_0CE6D957", "추가할 캐릭터의 배치 칸이 잘못되었거나 기존 이동 예약과 겹칩니다.");
         return false;
     }
-    if (!UnitDataRules::IsValidHealth(Unit->GetAttributeSet()->GetMaxHP(), Unit->GetAttributeSet()->GetHP()) || !UnitDataRules::IsValidMPAndSAP(Unit->GetMaxMP(), Unit->GetMaxSubActionPoint()) || Unit->GetActorLocation().ContainsNaN() || Unit->GetActorRotation().ContainsNaN())
+    if (!UnitDataRules::IsValidHealth(Unit->GetAttributeSet()->GetMaxHP(), Unit->GetAttributeSet()->GetHP()) || !UnitDataRules::IsValidMP(Unit->GetMaxMP(), 0) || Unit->GetActorLocation().ContainsNaN() || Unit->GetActorRotation().ContainsNaN())
     {
         OutError = NSLOCTEXT("CombatRoundDebugText", "M_369E7221", "추가할 캐릭터의 체력·행동력 또는 위치 수치가 올바르지 않습니다.");
         return false;
@@ -174,15 +174,7 @@ bool ACombatRoundCoordinator::AddDebugUnit(APlayerController* Controller, AUnitB
     {
         if (!ValidateLoadout(Existing.Unit, nullptr)) return false;
         NewUnitId = FMath::Max(NewUnitId, Existing.UnitId + 1);
-        if (View.Phase == ECombatRoundPhase::Planning && Existing.bHasMovePlan && IsValid(Existing.Unit) && Existing.Unit->IsUnitAlive())
-        {
-            TArray<FIntPoint> Path;
-            if (!BuildPlanningMovePath(Existing.UnitId, Existing.MoveDestinationCoord, Path, OutError))
-            {
-                OutError = NSLOCTEXT("CombatRoundDebugText", "M_B6D3EFD1", "새 캐릭터가 기존 SAP 이동 경로를 막습니다. 해당 이동 계획을 변경하거나 취소한 뒤 추가하세요.");
-                return false;
-            }
-        }
+
     }
     if (!ValidateLoadout(Unit, &AddedSkillIds)) return false;
     TArray<TObjectPtr<UObject>> PreparedVisualAssets = PreparedSkillVisualAssets;
@@ -201,7 +193,6 @@ bool ACombatRoundCoordinator::AddDebugUnit(APlayerController* Controller, AUnitB
     Unit->GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
     Unit->UnitIndex = NewUnitId;
     Unit->RestoreFullMP();
-    Unit->ResetSubActionPoint();
     FCombatRoundUnitView Added;
     Added.UnitId = NewUnitId;
     Added.Unit = Unit;
@@ -214,7 +205,6 @@ bool ACombatRoundCoordinator::AddDebugUnit(APlayerController* Controller, AUnitB
     Added.Command.UnitId = NewUnitId;
     Added.Command.TargetCoord = Added.HomeCoord;
     Added.Command.DestinationCoord = Added.HomeCoord;
-    Added.MoveDestinationCoord = Added.HomeCoord;
     Added.Status = NSLOCTEXT("CombatRoundDebugText", "M_508EC38A", "스킬 미선택 · 턴 넘기기");
     const int32 AddedIndex = View.Units.Add(MoveTemp(Added));
     Actions.AddDefaulted();
@@ -252,20 +242,10 @@ bool ACombatRoundCoordinator::AddDebugUnit(APlayerController* Controller, AUnitB
         if (bEnemy && !bFinished)
         {
             FCombatRoundUnitView& Entry = View.Units[AddedIndex];
-            Entry.Command = CombatAIPlanning::ChooseCommand(View, BuildPlanningState(), AddedIndex, [this, AddedIndex](const FCombatRoundCommand& Command)
+            Entry.Command = CombatAIPlanning::ChooseCommand(View, BuildPlanningState(), AddedIndex, [this](const FCombatRoundCommand& Command)
             {
                 FText Error;
-                if (!ValidateCommand(Command, Error)) return false;
-                // Preview the new AI reservation without leaving it behind when an existing SAP route becomes blocked.
-                // 기존 SAP 경로가 막히면 새 AI 예약을 남기지 않도록 임시 명령으로 확인합니다.
-                TGuardValue<FCombatRoundCommand> CommandGuard(View.Units[AddedIndex].Command, Command);
-                for (const FCombatRoundUnitView& Existing : View.Units)
-                {
-                    if (!Existing.bHasMovePlan || !IsValid(Existing.Unit) || !Existing.Unit->IsUnitAlive()) continue;
-                    TArray<FIntPoint> Path;
-                    if (!BuildPlanningMovePath(Existing.UnitId, Existing.MoveDestinationCoord, Path, Error)) return false;
-                }
-                return true;
+                return ValidateCommand(Command, Error);
             });
             Entry.bReady = true;
             Entry.Status = NSLOCTEXT("CombatRoundDebugText", "M_F4A32AA7", "AI 계획 고정");
@@ -283,28 +263,14 @@ bool ACombatRoundCoordinator::AddDebugUnit(APlayerController* Controller, AUnitB
 ACombatGridTile* ACombatRoundCoordinator::FindDebugReviveTile(int32 UnitIndex) const
 {
     if (!View.Units.IsValidIndex(UnitIndex) || !IsValid(Arena) || !IsValid(Arena->Grid)) return nullptr;
-    TSet<FIntPoint> ReservedMovePath;
-    if (View.Phase == ECombatRoundPhase::Planning)
+    const auto Available = [this, UnitIndex](ACombatGridTile* Tile)
     {
-        for (const FCombatRoundUnitView& Entry : View.Units)
-        {
-            if (!Entry.bHasMovePlan || !IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive()) continue;
-            TArray<FIntPoint> Path;
-            FText Error;
-            if (BuildPlanningMovePath(Entry.UnitId, Entry.MoveDestinationCoord, Path, Error))
-            {
-                for (FIntPoint Coord : Path) ReservedMovePath.Add(Coord);
-            }
-        }
-    }
-    const auto Available = [this, UnitIndex, &ReservedMovePath](ACombatGridTile* Tile)
-    {
-        return IsValid(Tile) && Tile->GetWorld() == GetWorld() && Tile->GetTerritory() == ETileTerritory::Player && CombatRoundRules::IsOwnTerritory(false, Tile->GridCoord) && !Tile->GetOccupyingUnit() && !IsDestinationReservedByOther(UnitIndex, Tile->GridCoord) && !ReservedMovePath.Contains(Tile->GridCoord);
+        return IsValid(Tile) && Tile->GetWorld() == GetWorld() && Tile->GetTerritory() == ETileTerritory::Player && CombatRoundRules::IsOwnTerritory(false, Tile->GridCoord) && !Tile->GetOccupyingUnit() && !IsDestinationReservedByOther(UnitIndex, Tile->GridCoord);
     };
     ACombatGridTile* Home = Arena->Grid->GetTileAtCoord(View.Units[UnitIndex].HomeCoord);
     if (Available(Home)) return Home;
-    // Prefer home, then scan free allied tiles without displacing units or blocking their valid SAP paths.
-    // 원래 복귀 칸을 우선하고 다른 유닛이나 유효한 SAP 경로를 막지 않는 빈 아군 칸을 탐색합니다.
+    // Prefer home, then scan free allied tiles without displacing units or reserved destinations.
+    // 원래 복귀 칸을 우선하고 다른 유닛이나 예약 목적지를 막지 않는 빈 아군 칸을 탐색합니다.
     for (int32 Y = 0; Y < 2; ++Y)
     {
         for (int32 X = 0; X < 4; ++X)
@@ -349,7 +315,7 @@ bool ACombatRoundCoordinator::CanReviveDebugUnit(APlayerController* Controller, 
     }
     if (!FindDebugReviveTile(Index))
     {
-        OutError = NSLOCTEXT("CombatRoundDebugText", "M_CD9CF76B", "아군 진영에 점유·이동 예약·기존 SAP 경로를 피할 수 있는 빈 칸이 없습니다.");
+        OutError = NSLOCTEXT("CombatRoundDebugText", "M_CD9CF76B", "아군 진영에 점유·예약 목적지를 피할 수 있는 빈 칸이 없습니다.");
         return false;
     }
     return true;
@@ -386,7 +352,7 @@ bool ACombatRoundCoordinator::ReviveDebugUnit(APlayerController* Controller, int
             if (IsValid(Unit.Unit) && Unit.Unit->IsUnitAlive()) HighestSpeed = FMath::Max(HighestSpeed, Unit.Speed);
         }
         for (FCombatRoundUnitView& Unit : View.Units) Unit.StartDelay = CombatRoundRules::StartDelay(HighestSpeed, Unit.Speed);
-        ResetDebugUnitPlan(Index, (bFinished ? NSLOCTEXT("CombatRoundDebugText", "M_A1FD9739", "아군 부활 완료 · 생존한 적이 없습니다. 전투 초기화로 새 테스트를 시작하세요.") : NSLOCTEXT("CombatRoundDebugText", "M_6FC89C1A", "아군 부활 완료 · HP·MP·SAP 복구 · 스킬·장비를 유지합니다.")));
+        ResetDebugUnitPlan(Index, (bFinished ? NSLOCTEXT("CombatRoundDebugText", "M_A1FD9739", "아군 부활 완료 · 생존한 적이 없습니다. 전투 초기화로 새 테스트를 시작하세요.") : NSLOCTEXT("CombatRoundDebugText", "M_6FC89C1A", "아군 부활 완료 · HP·MP 복구 · 스킬·장비를 유지합니다.")));
     }
     CombatManager->RefreshTileProtectedByFront();
     PublishState();
@@ -636,8 +602,6 @@ void ACombatRoundCoordinator::ResetDebugUnitPlan(int32 UnitIndex, const FText& M
 {
     FCombatRoundUnitView& Entry = View.Units[UnitIndex];
     Entry.Command = CombatRoundRules::MakeIdleCommand(Entry);
-    Entry.bHasMovePlan = false;
-    Entry.MoveDestinationCoord = Entry.HomeCoord;
     Entry.ActionPhase = ECombatRoundActionPhase::Planned;
     Entry.Status = NSLOCTEXT("CombatRoundDebugText", "M_508EC38A", "스킬 미선택 · 턴 넘기기");
     Actions[UnitIndex] = FActionRuntime();

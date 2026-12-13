@@ -78,12 +78,6 @@ private:
     void HandleUnitChanged(FString SelectedItem, ESelectInfo::Type SelectionType);
 
     UFUNCTION()
-    void HandleMove();
-
-    UFUNCTION()
-    void HandleCancelMovePlan();
-
-    UFUNCTION()
     void HandleCancelSkillPlan();
 
     UFUNCTION()
@@ -117,9 +111,6 @@ private:
     TObjectPtr<UTextBlock> UnitDetails;
 
     UPROPERTY(Transient)
-    TObjectPtr<UTextBlock> MovePlanDetails;
-
-    UPROPERTY(Transient)
     TObjectPtr<UTextBlock> ReadyPlanDetails;
 
     UPROPERTY(Transient)
@@ -141,12 +132,6 @@ private:
     TArray<TObjectPtr<UCombatRoundSkillButton>> SkillButtons;
 
     UPROPERTY(Transient)
-    TObjectPtr<UButton> MoveButton;
-
-    UPROPERTY(Transient)
-    TObjectPtr<UButton> CancelMovePlanButton;
-
-    UPROPERTY(Transient)
     TObjectPtr<UButton> CancelSkillPlanButton;
 
     UPROPERTY(Transient)
@@ -157,7 +142,6 @@ private:
 
     TWeakObjectPtr<ACombatRoundPlayerController> BoundController;
     TMap<TWeakObjectPtr<ACombatGridTile>, bool> HighlightedTiles;
-    TSet<FIntPoint> MovableCoords;
     UPROPERTY(Transient)
     FCombatPlanningRefreshState ObservedState;
     bool bHasObservedState = false;
@@ -168,7 +152,6 @@ private:
     int32 SelectedTargetId = INDEX_NONE;
     FIntPoint SelectedTargetCoord = FIntPoint::ZeroValue;
     bool bHasTargetTile = false;
-    bool bChoosingMove = false;
     FText LocalStatus;
     int32 ObservedTextRevision = INDEX_NONE;
     FGuid ObservedCombatId;

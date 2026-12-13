@@ -702,7 +702,7 @@ namespace NormalTargetRunReview
                 AUnitBase* Unit = Entry ? Entry->Unit.Get() : nullptr;
                 const UAS_Unit* Attributes = Unit ? Unit->GetAttributeSet() : nullptr;
                 if (!Check(Unit && Attributes && Plan && FSoftObjectPath(Unit->GetClass()) == Saved.UnitClass && Unit->GetTeam() == Saved.Team && Unit->IsUnitAlive() == !Saved.bDead && Manager->GetCharacterId(Unit) == Saved.CharacterId && Manager->GetOwnerAccountId(Unit) == Saved.OwnerAccountId, TEXT("Each live checkpoint unit keeps its class, team, identity, owner and natural death state."))) return false;
-                if (!Check(FMath::IsNearlyEqual(Attributes->GetHP(), Saved.HP) && FMath::IsNearlyEqual(Attributes->GetMaxHP(), Saved.MaxHP) && FMath::IsNearlyEqual(Attributes->GetSpeed(), Saved.Speed) && Attributes->GetShield() == 0.f && Unit->GetCurrentMP() == Saved.MP && Unit->GetMaxMP() == Saved.MaxMP && Unit->GetCurrentSubActionPoint() == Saved.SubAP && Unit->GetMaxSubActionPoint() == Saved.MaxSubAP && Unit->GetMoveRange() == Saved.MoveRange, TEXT("Each live unit preserves saved HP, maximum stats, MP and SAP without a reset or replayed consumable cost."))) return false;
+                if (!Check(FMath::IsNearlyEqual(Attributes->GetHP(), Saved.HP) && FMath::IsNearlyEqual(Attributes->GetMaxHP(), Saved.MaxHP) && FMath::IsNearlyEqual(Attributes->GetSpeed(), Saved.Speed) && Attributes->GetShield() == 0.f && Unit->GetCurrentMP() == Saved.MP && Unit->GetMaxMP() == Saved.MaxMP && Unit->GetMoveRange() == Saved.MoveRange, TEXT("Each live unit preserves saved HP, maximum stats and MP without a reset or replayed consumable cost."))) return false;
                 if (!Check(Unit->Consumables.Num() == Saved.Consumables.Num() && Unit->HealingItemCount == Saved.HealingItemCount && FMath::IsNearlyEqual(Unit->HealingItemAmount, Saved.HealingItemAmount), TEXT("Each live unit retains the complete saved consumable inventory."))) return false;
                 for (int32 Index = 0; Index < Saved.Consumables.Num(); ++Index) if (!Check(FRunConsumableStack::StaticStruct()->CompareScriptStruct(&Unit->Consumables[Index], &Saved.Consumables[Index], 0), TEXT("Every restored consumable stack preserves its exact tag, skill and decremented quantity."))) return false;
                 if (!Check(Entry->HomeCoord == Saved.GridCoord && (Saved.bHasTile ? Unit->GetCurrentTile() && Unit->GetCurrentTile()->GridCoord == Saved.GridCoord && Unit->GetCurrentTile()->GetOccupyingUnit() == Unit : Unit->GetCurrentTile() == nullptr), TEXT("The saved live grid placement and dead-unit vacancy are preserved."))) return false;
@@ -714,7 +714,7 @@ namespace NormalTargetRunReview
                     ComparableCommand.TargetCoord = FIntPoint::ZeroValue;
                     ComparableCommand.DestinationCoord = FIntPoint::ZeroValue;
                 }
-                if (!Check(FCombatRoundCommand::StaticStruct()->CompareScriptStruct(&ComparableCommand, &Plan->Command, 0) && Entry->bHasMovePlan == Plan->bHasMovePlan && Entry->MoveDestinationCoord == Plan->MoveDestinationCoord && Entry->bReady == (Saved.bDead || Entry->OwnerSlot == 0 || Plan->bReady), TEXT("The actual restored plans and readiness equal the saved boundary before another normal request."))) return false;
+                if (!Check(FCombatRoundCommand::StaticStruct()->CompareScriptStruct(&ComparableCommand, &Plan->Command, 0) && Entry->bReady == (Saved.bDead || Entry->OwnerSlot == 0 || Plan->bReady), TEXT("The actual restored plans and readiness equal the saved boundary before another normal request."))) return false;
             }
             return true;
         }
@@ -918,7 +918,7 @@ namespace NormalTargetRunReview
                     FProfessionDefinition Profession;
                     FText Error;
                     const UAS_Unit* Attributes = Entry.Unit->GetAttributeSet();
-                    if (!Check(Member && Attributes && Run->ResolveMemberProfession(*Member, Profession, Error) && FMath::IsNearlyEqual(Attributes->GetMaxHP(), Profession.MaxHP) && Entry.Unit->GetMaxMP() == Profession.MaxMP && Entry.Unit->GetMaxSubActionPoint() == Profession.SubActionPoints && FMath::IsNearlyEqual(Attributes->GetHP(), Member->CurrentHP), TEXT("Each original character starts combat with the authored growth HP/MP/SAP and its saved, unadjusted current health: ") + Error.ToString())) return End();
+                    if (!Check(Member && Attributes && Run->ResolveMemberProfession(*Member, Profession, Error) && FMath::IsNearlyEqual(Attributes->GetMaxHP(), Profession.MaxHP) && Entry.Unit->GetMaxMP() == Profession.MaxMP && FMath::IsNearlyEqual(Attributes->GetHP(), Member->CurrentHP), TEXT("Each original character starts combat with the authored growth HP/MP and its saved, unadjusted current health: ") + Error.ToString())) return End();
                 }
                 VerifiedCombatStats.Add(View.CombatId);
                 Event(Run, TEXT("authored_combat_stats_verified"));
@@ -1091,8 +1091,6 @@ namespace NormalTargetRunReview
                     Entry->SetNumberField(TEXT("max_hp"), Unit.Unit && Unit.Unit->GetAttributeSet() ? Unit.Unit->GetAttributeSet()->GetMaxHP() : 0.f);
                     Entry->SetNumberField(TEXT("ap"), Unit.Unit ? Unit.Unit->GetCurrentMP() : 0);
                     Entry->SetNumberField(TEXT("max_ap"), Unit.Unit ? Unit.Unit->GetMaxMP() : 0);
-                    Entry->SetNumberField(TEXT("sap"), Unit.Unit ? Unit.Unit->GetCurrentSubActionPoint() : 0);
-                    Entry->SetNumberField(TEXT("max_sap"), Unit.Unit ? Unit.Unit->GetMaxSubActionPoint() : 0);
                     int32 Quantity = 0;
                     if (Unit.Unit) for (const FRunConsumableStack& Stack : Unit.Unit->Consumables) Quantity += Stack.Quantity;
                     Entry->SetNumberField(TEXT("consumable_quantity"), Quantity);
@@ -1103,7 +1101,6 @@ namespace NormalTargetRunReview
                     {
                         Entry->SetNumberField(TEXT("skill_power"), Skill->Power);
                         Entry->SetNumberField(TEXT("skill_mp_cost"), Skill->MPCost);
-                        Entry->SetNumberField(TEXT("skill_sap_cost"), Skill->SubActionPointCost);
                         Entry->SetNumberField(TEXT("chain_max_targets"), Skill->Chain.MaxTargets);
                     }
                     Units.Add(MakeShared<FJsonValueObject>(Entry));
@@ -1164,7 +1161,7 @@ namespace NormalTargetRunReview
             Report->SetBoolField(TEXT("actual_menu_continue_verified"), bRestartVerified);
             Report->SetBoolField(TEXT("post_consumable_menu_restart_requested"), bConsumableRestartRequested);
             Report->SetBoolField(TEXT("actual_post_consumable_menu_continue_verified"), bConsumableRestartVerified);
-            Report->SetStringField(TEXT("post_consumable_menu_continue_status"), bConsumableRestartVerified ? TEXT("Actual menu Continue after PIE restart preserved the next stable planning save and live unit HP/MP/SAP, stock, death, position and plans after a successful consumable release.") : bConsumableRestartRequested ? TEXT("Unverified: post-consumable menu restart was requested but restoration validation did not finish.") : TEXT("Unobserved: no eligible stable controllable planning boundary after a successful natural consumable release was reached; no HP, stock or result was forced."));
+            Report->SetStringField(TEXT("post_consumable_menu_continue_status"), bConsumableRestartVerified ? TEXT("Actual menu Continue after PIE restart preserved the next stable planning save and live unit HP/MP, stock, death, position and plans after a successful consumable release.") : bConsumableRestartRequested ? TEXT("Unverified: post-consumable menu restart was requested but restoration validation did not finish.") : TEXT("Unobserved: no eligible stable controllable planning boundary after a successful natural consumable release was reached; no HP, stock or result was forced."));
             Report->SetNumberField(TEXT("completed_combats"), CompletedCombats);
             Report->SetNumberField(TEXT("completed_encounter_choices"), CompletedChoices);
             Report->SetNumberField(TEXT("normal_rounds_submitted"), RoundsSubmitted);

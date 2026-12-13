@@ -74,8 +74,6 @@ namespace
             Player.Speed = 21.25f;
             Player.MaxMP = Profession.MaxMP;
             Player.MP = 0;
-            Player.MaxSubAP = Profession.SubActionPoints;
-            Player.SubAP = 0;
             Player.MoveRange = 2;
             Player.HealingItemCount = 1;
             Player.HealingItemAmount = 35.0f;
@@ -116,14 +114,12 @@ namespace
                 FCombatCheckpointUnit& Unit = Checkpoint.Units[Index];
                 Unit.RoundUnitId = Index + 1;
                 Unit.MP = Unit.MaxMP;
-                Unit.SubAP = Unit.MaxSubAP;
-                FCombatCheckpointRoundPlan& Plan = Checkpoint.RoundPlans.AddDefaulted_GetRef();
+                        FCombatCheckpointRoundPlan& Plan = Checkpoint.RoundPlans.AddDefaulted_GetRef();
                 Plan.UnitId = Unit.RoundUnitId;
                 Plan.Command.UnitId = Unit.RoundUnitId;
                 Plan.Command.TargetCoord = Unit.GridCoord;
                 Plan.Command.DestinationCoord = Unit.GridCoord;
-                Plan.MoveDestinationCoord = Unit.GridCoord;
-                Plan.bReady = Index != 0;
+                        Plan.bReady = Index != 0;
                 if (Unit.Team == ETeam::Player)
                 {
                     FCombatRoundSkill Skill;
@@ -313,7 +309,6 @@ bool FCombatCheckpointRoundTripTest::RunTest(const FString& Parameters)
     Enemy.MaxHP = Opponent.Stats.MaxHP;
     Enemy.Speed = Opponent.Stats.Speed;
     Enemy.MaxMP = Opponent.Stats.MaxMP;
-    Enemy.MaxSubAP = Opponent.Stats.MaxSubActionPoints;
     Enemy.MoveRange = Opponent.Stats.MoveRange;
     Enemy.Skills = { FSoftObjectPath(Skill) };
     Enemy.DefaultAttackAbility = FSoftObjectPath(Skill->AbilityClass.Get());
@@ -634,20 +629,11 @@ bool FCombatRoundCheckpointSkipReadyTest::RunTest(const FString& Parameters)
     Ready.RoundPlans[0].Command.TargetUnitId = INDEX_NONE;
     Ready.RoundPlans[0].Command.TargetCoord = Ready.Units[0].GridCoord;
     Ready.Units[0].MP = 0;
-    Ready.Units[0].SubAP = 0;
-    if (!TestTrue(TEXT("Ready without a skill or action points commits"), Fixture.Run->CommitCombatCheckpoint(Ready, Error))) return false;
+    if (!TestTrue(TEXT("Ready without a skill or MP commits"), Fixture.Run->CommitCombatCheckpoint(Ready, Error))) return false;
     TStrongObjectPtr<URunStateSubsystem> Restored(NewObject<URunStateSubsystem>(Fixture.Instance.Get()));
     Restored->EnableCheckpointSaving(Fixture.Slot);
     TestTrue(TEXT("Standalone Continue recognizes a ready skip"), Restored->CanContinueStandaloneSavedRun(Error));
     TestTrue(TEXT("A ready skip survives process loss without an invented skill"), Restored->LoadStandaloneCheckpoint(Error) && SameCheckpoint(Restored->GetCombatCheckpoint(), Ready));
-    ++Ready.Revision;
-    ++Ready.PlanRevision;
-    Ready.RoundPlans[0].bHasMovePlan = true;
-    Ready.RoundPlans[0].MoveDestinationCoord = FIntPoint(2, 0);
-    Ready.Units[0].MaxSubAP = FMath::Max(1, Ready.Units[0].MaxSubAP);
-    Ready.Units[0].SubAP = 1;
-    if (!TestTrue(TEXT("A ready skip can retain a reserved SAP move"), Fixture.Run->CommitCombatCheckpoint(Ready, Error))) return false;
-    TestTrue(TEXT("Skip readiness and the unpaid SAP move round-trip together"), Restored->LoadStandaloneCheckpoint(Error) && SameCheckpoint(Restored->GetCombatCheckpoint(), Ready));
     return true;
 }
 
@@ -711,10 +697,7 @@ bool FCombatRoundCheckpointValidationTest::RunTest(const FString& Parameters)
     Invalid = Valid;
     Invalid.RoundPlans[1].UnitId = Invalid.RoundPlans[0].UnitId;
     TestFalse(TEXT("Duplicate command ownership is rejected"), UCombatCheckpointLibrary::Validate(Invalid, Fixture.Run->GetPartyMembers(), Error));
-    Invalid = Valid;
-    Invalid.RoundPlans[0].bHasMovePlan = true;
-    Invalid.RoundPlans[0].MoveDestinationCoord = Invalid.Units[1].GridCoord;
-    TestFalse(TEXT("Reserved movement cannot overwrite another home tile"), UCombatCheckpointLibrary::Validate(Invalid, Fixture.Run->GetPartyMembers(), Error));
+
     Invalid = Valid;
     Invalid.RoundPlans[0].Command.SkillId = TEXT("UnknownSkill");
     TestFalse(TEXT("An unequipped action cannot be recovered"), UCombatCheckpointLibrary::Validate(Invalid, Fixture.Run->GetPartyMembers(), Error));
@@ -723,18 +706,9 @@ bool FCombatRoundCheckpointValidationTest::RunTest(const FString& Parameters)
     Skip.RoundPlans[0].Command.SkillId = NAME_None;
     Skip.RoundPlans[0].Command.TargetUnitId = INDEX_NONE;
     Skip.Units[0].MP = 0;
-    Skip.Units[0].SubAP = 0;
     Skip.Units[0].Skills.Reset();
     Skip.Units[0].DefaultAttackAbility.Reset();
-    TestTrue(TEXT("A ready human may skip without skills, targets or action points"), UCombatCheckpointLibrary::Validate(Skip, Fixture.Run->GetPartyMembers(), Error));
-    Skip.RoundPlans[0].bHasMovePlan = true;
-    Skip.RoundPlans[0].MoveDestinationCoord = FIntPoint(2, 0);
-    TestFalse(TEXT("Skipping a skill does not waive reserved movement SAP"), UCombatCheckpointLibrary::Validate(Skip, Fixture.Run->GetPartyMembers(), Error));
-    Skip.Units[0].MaxSubAP = FMath::Max(1, Skip.Units[0].MaxSubAP);
-    Skip.Units[0].SubAP = 1;
-    TestTrue(TEXT("A ready skip with one SAP can retain a valid move reservation"), UCombatCheckpointLibrary::Validate(Skip, Fixture.Run->GetPartyMembers(), Error));
-    Skip.RoundPlans[0].MoveDestinationCoord = Skip.Units[1].GridCoord;
-    TestFalse(TEXT("Skipping a skill does not waive movement destination validation"), UCombatCheckpointLibrary::Validate(Skip, Fixture.Run->GetPartyMembers(), Error));
+    TestTrue(TEXT("A ready human may skip without skills, targets or MP"), UCombatCheckpointLibrary::Validate(Skip, Fixture.Run->GetPartyMembers(), Error));
     FCombatCheckpointData IdleEnemy = Valid;
     IdleEnemy.Units[1].Skills.Reset();
     IdleEnemy.Units[1].DefaultAttackAbility.Reset();
@@ -769,8 +743,6 @@ bool FCombatRoundCheckpointRemovedSkillTest::RunTest(const FString& Parameters)
         Checkpoint.RoundPlans[0].Command.TargetUnitId = Checkpoint.Units[1].RoundUnitId;
         Checkpoint.RoundPlans[0].Command.TargetCoord = Checkpoint.Units[1].GridCoord;
         Checkpoint.RoundPlans[0].bReady = true;
-        Checkpoint.RoundPlans[0].bHasMovePlan = true;
-        Checkpoint.RoundPlans[0].MoveDestinationCoord = FIntPoint(2, 0);
         TStrongObjectPtr<UOpponentSnapshotCatalogDataAsset> OpponentCatalog(LoadObject<UOpponentSnapshotCatalogDataAsset>(nullptr, TEXT("/Game/User_JeHoon/Blueprint/DataAsset/Snapshots/DA_OpponentSnapshotCatalog.DA_OpponentSnapshotCatalog")));
         if (!TestTrue(TEXT("The retained opponent catalog has a trusted class and default attack"), OpponentCatalog.IsValid() && !OpponentCatalog->EnemyClasses.IsEmpty() && IsValid(OpponentCatalog->Skills.FindRef(TEXT("DefaultAttack"))))) return false;
         const auto ClassEntry = OpponentCatalog->EnemyClasses.CreateConstIterator();
@@ -791,7 +763,6 @@ bool FCombatRoundCheckpointRemovedSkillTest::RunTest(const FString& Parameters)
         Opponent.Stats.CurrentHP = Enemy.HP;
         Opponent.Stats.Speed = Enemy.Speed;
         Opponent.Stats.MaxMP = Enemy.MaxMP;
-        Opponent.Stats.MaxSubActionPoints = Enemy.MaxSubAP;
         Opponent.Stats.MoveRange = Enemy.MoveRange;
         Enemy.Skills = {FSoftObjectPath(DefaultAttack)};
         for (const FSoftObjectPath& Path : SavedPaths) Enemy.Skills.Add(Path);
@@ -835,8 +806,7 @@ bool FCombatRoundCheckpointRemovedSkillTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("The frozen opponent loses only the three deleted aliases"), FPartySnapshot::StaticStruct()->CompareScriptStruct(&Loaded->CombatCheckpoint.OpponentSnapshot, &ExpectedOpponent, 0));
         TestTrue(TEXT("Every removed human command is cleared and its readiness is released"), Loaded->CombatCheckpoint.RoundPlans[0].Command.SkillId.IsNone() && Loaded->CombatCheckpoint.RoundPlans[0].Command.UnitId == Checkpoint.RoundPlans[0].UnitId && !Loaded->CombatCheckpoint.RoundPlans[0].bReady);
         TestTrue(TEXT("Removed enemy commands become ready skips without affecting human ownership"), Loaded->CombatCheckpoint.RoundPlans[1].Command.SkillId.IsNone() && Loaded->CombatCheckpoint.RoundPlans[1].bReady);
-        TestTrue(TEXT("Independent movement remains reserved"), Loaded->CombatCheckpoint.RoundPlans[0].bHasMovePlan && Loaded->CombatCheckpoint.RoundPlans[0].MoveDestinationCoord == Checkpoint.RoundPlans[0].MoveDestinationCoord);
-        for (int32 Index = 0; Index < Checkpoint.Units.Num(); ++Index) TestTrue(TEXT("No MP or SAP is charged for cancelled reservations"), Loaded->CombatCheckpoint.Units[Index].MP == Checkpoint.Units[Index].MP && Loaded->CombatCheckpoint.Units[Index].SubAP == Checkpoint.Units[Index].SubAP);
+        for (int32 Index = 0; Index < Checkpoint.Units.Num(); ++Index) TestTrue(TEXT("No MP is charged for cancelled reservations"), Loaded->CombatCheckpoint.Units[Index].MP == Checkpoint.Units[Index].MP);
         TestEqual(TEXT("All unit snapshot and command removals change the planning revision once"), Loaded->CombatCheckpoint.PlanRevision, Checkpoint.PlanRevision + 1);
         if (!TestEqual(TEXT("Removing injected deleted stock preserves the original current offers"), Loaded->SkillShopState.Offers.Num(), RetainedStock.Num())) return false;
         TestEqual(TEXT("Frozen candidates preserve their original count after removing injected deleted stock"), Loaded->SkillShopState.Catalog.Num(), OriginalCatalogCount);

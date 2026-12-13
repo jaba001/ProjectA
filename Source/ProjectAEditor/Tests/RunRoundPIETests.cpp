@@ -145,10 +145,7 @@ public:
                 if (!Node || !Node->GetIsEnabled()) continue;
                 Node->OnClicked.Broadcast();
                 Active = 0;
-                bMoveReserved = false;
-                bSawServerWalking = false;
                 bSawRemoteWalking = false;
-                bSawMoveCommitted = false;
                 bSawMontage = false;
                 bSawBladeCast = false;
                 bSawUnarmedCast = false;
@@ -189,24 +186,6 @@ public:
                 if (!Check(Round->CapturePlanningCheckpoint(FixtureCheckpoint, Error), *FString::Printf(TEXT("The survival fixture satisfies the authored checkpoint validation: %s"), *Error.ToString()))) return End();
                 bPreparedCombatHP = true;
                 return false;
-            }
-            if (!bMoveReserved)
-            {
-                AGameplayPlayerController* Mover = Clients.IsEmpty() ? Host : Clients.Last();
-                const auto* Unit = Units.FindByPredicate([Mover](const auto& Candidate) { return !Candidate.bEnemy && Candidate.OwnerSlot == Mover->GetRoundParticipantSlot(); });
-                if (!Unit || !Mover->IsRoundInputEnabled()) return false;
-                FText Error;
-                for (const auto& Tile : Round->GetArena()->Grid->TileMap)
-                {
-                    if (!Round->CanMoveUnit(Unit->UnitId, Tile.Key, Error)) continue;
-                    MoveUnitId = Unit->UnitId;
-                    MoveDestination = Tile.Key;
-                    Mover->SubmitRoundMove(MoveUnitId, MoveDestination);
-                    bMoveReserved = true;
-                    return false;
-                }
-                Check(false, TEXT("The authored arena has an eligible empty allied SAP destination."));
-                return End();
             }
             if (Active >= Count)
             {
@@ -285,27 +264,17 @@ public:
                         if (Skill && Skill->SkillId == UnarmedSkillId && !Skill->bUseWeaponTrace) bSawUnarmedCast = true;
                     }
                     if (Unit.Unit && !Unit.bEnemy && Unit.Unit->HasRoundCastMontageInstance()) bSawMontage = true;
-                    if (Unit.Unit && Unit.UnitId == MoveUnitId)
-                    {
-                        const float Speed = Unit.Unit->GetVelocity().Size2D();
-                        if (Speed > 1 && Round->IsSAPMovementInProgress())
-                        {
-                            bSawServerWalking = Unit.Unit->GetMesh()->GetAnimInstance() && FMath::IsNearlyEqual(Speed, 350.f, 1.f);
-                        }
-                        if (Unit.HomeCoord == MoveDestination && !Round->IsSAPMovementInProgress()) bSawMoveCommitted = true;
-                    }
                 }
                 for (AGameplayPlayerController* Client : Clients)
                 {
                     if (ACombatRoundCoordinator* Remote = Client->GetRoundCoordinator())
                     {
-                        const auto* Mover = Remote->GetView().Units.FindByPredicate([this](const auto& Unit) { return Unit.UnitId == MoveUnitId; });
-                        if (Mover && Mover->Unit && Mover->Unit->GetVelocity().Size2D() > 1 && Mover->Unit->GetMesh()->GetAnimInstance()) bSawRemoteWalking = true;
                         for (const auto& Unit : Remote->GetView().Units)
                         {
                             if (!Unit.Unit || Unit.bEnemy) continue;
                             if (Unit.Unit->GetCurrentMP() == 1) RemoteCosts.Add(Client);
                             if (Unit.Unit->HasRoundCastMontageInstance()) RemoteMontages.Add(Client);
+                            if (Unit.Unit->GetVelocity().Size2D() > 1 && Unit.Unit->GetMesh()->GetAnimInstance()) bSawRemoteWalking = true;
                         }
                     }
                 }
@@ -386,8 +355,7 @@ public:
             }
             if (!Check(bSawMontage, TEXT("The authored montage has an active animation instance during real PIE combat."))) return End();
             if (!Check(bSawBladeCast && bSawUnarmedCast, TEXT("Every fixture encounter actually casts both retained attacks before its real victory."))) return End();
-            if (!Check(bSawServerWalking && bSawMoveCommitted, TEXT("SAP moves at 350 cm/s with animation input and commits its new home before MP attacks."))) return End();
-            if (Count > 1 && !Check(bSawRemoteWalking, TEXT("A real remote NetDriver delivers SAP walking velocity to an animated mesh."))) return End();
+            if (Count > 1 && !Check(bSawRemoteWalking, TEXT("A real remote NetDriver delivers approach walking velocity to an animated mesh."))) return End();
             if (!Check(RemoteCosts.Num() == Clients.Num() && RemoteMontages.Num() == Clients.Num(), TEXT("Every remote client receives MP consumption and actual casting montage playback."))) return End();
             FText Error;
             TStrongObjectPtr<URunStateSubsystem> Restored(NewObject<URunStateSubsystem>(Host->GetGameInstance()));
@@ -764,13 +732,8 @@ private:
     FName SwordSkillId;
     FName UnarmedSkillId;
     TMap<int32, FName> ExpectedSubmittedSkills;
-    bool bMoveReserved = false;
-    bool bSawServerWalking = false;
     bool bSawRemoteWalking = false;
-    bool bSawMoveCommitted = false;
     bool bRewardRequestSent = false;
-    int32 MoveUnitId = INDEX_NONE;
-    FIntPoint MoveDestination;
     AGameplayPlayerController* Host = nullptr;
     TWeakObjectPtr<AGameplayPlayerController> HostHandle;
     TArray<TWeakObjectPtr<AGameplayPlayerController>> ClientHandles;

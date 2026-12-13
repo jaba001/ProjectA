@@ -16,13 +16,10 @@ namespace CombatPlanValidation
         bool bAlive = false;
         bool bEnemy = false;
         int32 MP = 0;
-        int32 SAP = 0;
         int32 Ammo = 0;
         FIntPoint HomeCoord = FIntPoint::ZeroValue;
         TArray<FName> SkillIds;
         FCombatRoundCommand Command;
-        bool bHasMovePlan = false;
-        FIntPoint MoveDestinationCoord = FIntPoint::ZeroValue;
     };
 
     struct PROJECTA_API FState
@@ -41,7 +38,6 @@ namespace CombatPlanValidation
     PROJECTA_API bool IsTargetProtectedByFront(const FState& State, bool bSourceEnemy, const FCombatRoundSkill& Skill, int32 TargetUnitId);
     PROJECTA_API bool IsReservedByOther(const FState& State, int32 UnitId, FIntPoint Coord);
     PROJECTA_API bool ValidateCommand(const FState& State, const FCombatRoundCommand& Command, FText& OutError);
-    PROJECTA_API bool ValidateMoveDestination(const FState& State, const FUnit& Unit, FIntPoint Destination, FText& OutError);
     PROJECTA_API bool ValidateDestinations(const FState& State, FText& OutError);
     PROJECTA_API bool ValidateCheckpointPlans(const FCombatCheckpointData& Checkpoint, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr);
 }

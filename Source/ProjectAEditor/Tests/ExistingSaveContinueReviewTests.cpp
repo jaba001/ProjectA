@@ -323,19 +323,19 @@ namespace ExistingSaveContinueReview
         {
             const FCombatCheckpointData& Checkpoint = Observation->Expected->CombatCheckpoint;
             const FCombatRoundView& View = Round->GetView();
-            if (!Check(Combat->IsCombatActive() && View.RoundNumber == Checkpoint.RoundNumber && View.PlanRevision == Checkpoint.PlanRevision && View.Units.Num() == Checkpoint.Units.Num() && View.PendingEffects == 0 && View.PendingProjectiles == 0 && !Round->IsSAPMovementInProgress(), TEXT("The public restored round is planning with the exact saved revision and no fabricated action or SAP progress."))) return false;
+            if (!Check(Combat->IsCombatActive() && View.RoundNumber == Checkpoint.RoundNumber && View.PlanRevision == Checkpoint.PlanRevision && View.Units.Num() == Checkpoint.Units.Num() && View.PendingEffects == 0 && View.PendingProjectiles == 0, TEXT("The public restored round is planning with the exact saved revision and no fabricated action progress."))) return false;
             for (const FCombatCheckpointUnit& Saved : Checkpoint.Units)
             {
                 const FCombatRoundUnitView* Entry = View.Units.FindByPredicate([&Saved](const FCombatRoundUnitView& Value) { return Value.UnitId == Saved.RoundUnitId; });
                 const FCombatCheckpointRoundPlan* Plan = Checkpoint.RoundPlans.FindByPredicate([&Saved](const FCombatCheckpointRoundPlan& Value) { return Value.UnitId == Saved.RoundUnitId; });
                 AUnitBase* Unit = Entry ? Entry->Unit.Get() : nullptr;
-                if (!Check(Unit && Unit->GetAttributeSet() && Plan && FSoftObjectPath(Unit->GetClass()) == Saved.UnitClass && Unit->GetTeam() == Saved.Team && Unit->IsUnitAlive() != Saved.bDead && FMath::IsNearlyEqual(Unit->GetAttributeSet()->GetHP(), Saved.HP) && Unit->GetCurrentMP() == Saved.MP && Unit->GetCurrentSubActionPoint() == Saved.SubAP, FString::Printf(TEXT("Saved unit %d restores its actual class, life state, HP, MP and SAP without a fixture override."), Saved.RoundUnitId))) return false;
+                if (!Check(Unit && Unit->GetAttributeSet() && Plan && FSoftObjectPath(Unit->GetClass()) == Saved.UnitClass && Unit->GetTeam() == Saved.Team && Unit->IsUnitAlive() != Saved.bDead && FMath::IsNearlyEqual(Unit->GetAttributeSet()->GetHP(), Saved.HP) && Unit->GetCurrentMP() == Saved.MP, FString::Printf(TEXT("Saved unit %d restores its actual class, life state, HP and MP without a fixture override."), Saved.RoundUnitId))) return false;
                 if (Saved.Team == ETeam::Player && !Check(Combat->GetCharacterId(Unit) == Saved.CharacterId && Combat->GetOwnerAccountId(Unit) == Saved.OwnerAccountId, TEXT("The live restored ally retains its original character and owner."))) return false;
                 const ACombatGridTile* Tile = Unit->GetCurrentTile();
                 if (!Check(Saved.bHasTile ? Tile && Tile->GridCoord == Saved.GridCoord && Tile->GetOccupyingUnit() == Unit : Tile == nullptr, TEXT("The saved unit restores its exact tile and grid occupancy."))) return false;
                 FCombatRoundCommand ExpectedCommand = Plan->Command;
                 ExpectedCommand.SkillId = UCombatCheckpointLibrary::ResolveSavedSkillId(ExpectedCommand.SkillId);
-                if (!Check(FCombatRoundCommand::StaticStruct()->CompareScriptStruct(&Entry->Command, &ExpectedCommand, 0) && Entry->HomeCoord == Saved.GridCoord && Entry->bHasMovePlan == Plan->bHasMovePlan && Entry->MoveDestinationCoord == Plan->MoveDestinationCoord && Entry->bReady == (Saved.bDead || Entry->OwnerSlot == 0 || Plan->bReady), TEXT("The public restored view retains the saved command, move reservation and ready state."))) return false;
+                if (!Check(FCombatRoundCommand::StaticStruct()->CompareScriptStruct(&Entry->Command, &ExpectedCommand, 0) && Entry->HomeCoord == Saved.GridCoord && Entry->bReady == (Saved.bDead || Entry->OwnerSlot == 0 || Plan->bReady), TEXT("The public restored view retains the saved command, move reservation and ready state."))) return false;
             }
             Observation->Report->SetNumberField(TEXT("restored_unit_count"), View.Units.Num());
             Observation->Report->SetNumberField(TEXT("restored_round_number"), View.RoundNumber);

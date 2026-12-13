@@ -40,9 +40,6 @@ struct PROJECTA_API FPartySnapshotStats
     int32 CurrentMP = 0;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")
-    int32 MaxSubActionPoints = 1;
-
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")
     int32 MoveRange = 1;
 
     void PostSerialize(const FArchive& Ar)

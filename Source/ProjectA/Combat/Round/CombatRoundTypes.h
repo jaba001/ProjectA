@@ -420,9 +420,6 @@ struct PROJECTA_API FCombatRoundSkill
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cost", meta = (ClampMin = "0", ClampMax = "100"))
     int32 MPCost = 0;
 
-    UPROPERTY(EditAnywhere, BlueprintReadOnly)
-    int32 SubActionPointCost = 0;
-
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cost", meta = (ClampMin = "0", ClampMax = "100"))
     int32 AmmoCost = 0;
 
@@ -489,14 +486,6 @@ struct PROJECTA_API FCombatRoundUnitView
 
     UPROPERTY(BlueprintReadOnly)
     FCombatRoundCommand Command;
-
-    // Movement is a separate SAP reservation executed before every skill action.
-    // 이동은 모든 스킬 행동보다 먼저 실행하는 별도의 SAP 예약입니다.
-    UPROPERTY(BlueprintReadOnly)
-    bool bHasMovePlan = false;
-
-    UPROPERTY(BlueprintReadOnly)
-    FIntPoint MoveDestinationCoord = FIntPoint::ZeroValue;
 
     UPROPERTY(BlueprintReadOnly)
     bool bReady = false;

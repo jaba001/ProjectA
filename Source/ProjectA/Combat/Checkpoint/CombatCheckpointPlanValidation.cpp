@@ -5,7 +5,7 @@
 
 bool CombatPlanValidation::ValidateCheckpointPlans(const FCombatCheckpointData& Checkpoint, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules)
 {
-    OutError = NSLOCTEXT("CombatCheckpoint", "RoundPlans", "저장된 준비 계획·대상·이동 예약·비용이 현재 전투 상태와 일치하지 않습니다.");
+    OutError = NSLOCTEXT("CombatCheckpoint", "RoundPlans", "저장된 준비 계획·대상·비용이 현재 전투 상태와 일치하지 않습니다.");
     FState State;
     for (int32 X = 0; X < 4; ++X)
     {
@@ -23,14 +23,11 @@ bool CombatPlanValidation::ValidateCheckpointPlans(const FCombatCheckpointData& 
         Unit.bAlive = !Saved->bDead;
         Unit.bEnemy = Saved->Team == ETeam::Enemy;
         Unit.MP = Saved->MP;
-        Unit.SAP = Saved->SubAP;
         Unit.Ammo = Saved->Ammo;
         Unit.HomeCoord = Saved->GridCoord;
         Unit.Command = Plan.Command;
         Unit.Command.SkillId = UCombatCheckpointLibrary::ResolveSavedSkillId(Unit.Command.SkillId);
-        Unit.bHasMovePlan = Plan.bHasMovePlan;
-        Unit.MoveDestinationCoord = Plan.MoveDestinationCoord;
-        if (!Unit.bAlive && (Unit.bHasMovePlan || !Unit.Command.SkillId.IsNone())) return false;
+        if (!Unit.bAlive && !Unit.Command.SkillId.IsNone()) return false;
         if (Unit.bAlive) State.Tiles.Add(Unit.HomeCoord, Unit.UnitId);
         for (const FSoftObjectPath& Path : Saved->Skills)
         {
@@ -70,7 +67,6 @@ bool CombatPlanValidation::ValidateCheckpointPlans(const FCombatCheckpointData& 
     {
         if (!Unit.bAlive) continue;
         if (!ValidateCommand(State, Unit.Command, OutError)) return false;
-        if (Unit.bHasMovePlan && !ValidateMoveDestination(State, Unit, Unit.MoveDestinationCoord, OutError)) return false;
     }
     return ValidateDestinations(State, OutError);
 }

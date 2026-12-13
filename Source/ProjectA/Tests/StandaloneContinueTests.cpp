@@ -102,8 +102,7 @@ namespace
                 Unit.HP = Member.CurrentHP;
                 Unit.MaxHP = Profession.MaxHP;
                 Unit.MaxMP = Profession.MaxMP;
-                Unit.MaxSubAP = Profession.SubActionPoints;
-                Unit.GridCoord = FIntPoint(Member.SlotIndex, 1);
+                        Unit.GridCoord = FIntPoint(Member.SlotIndex, 1);
                 Unit.Transform = FTransform(FVector(-200.0f * Member.SlotIndex, 200.0f, 100.0f));
                 Unit.Skills = {FSoftObjectPath(Profession.StartingSkills[0].Get())};
                 Unit.DefaultAttackAbility = FSoftObjectPath(Profession.StartingSkills[0]->AbilityClass.Get());

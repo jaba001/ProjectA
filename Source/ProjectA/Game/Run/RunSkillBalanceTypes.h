@@ -21,8 +21,6 @@ struct PROJECTA_API FRunSkillBalance
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame, Category = "Skill Balance")
     int32 MPCost = 0;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame, Category = "Skill Balance")
-    int32 SubActionPointCost = 0;
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame, Category = "Skill Balance")
     float WindupSeconds = 0.f;
 
     // Frozen with the Run like the other numbers; Runs saved before this field keep no statuses.

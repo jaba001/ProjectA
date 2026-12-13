@@ -480,7 +480,7 @@ void UCombatDebugWidget::RefreshAutoBattleButton()
     const ECombatRoundPhase Phase = Round ? Round->GetView().Phase : ECombatRoundPhase::Finished;
     const bool bRunning = Round && Round->IsAutoBattle();
     FString Label = TEXT("자동 전투 시작");
-    bool bEnabled = Round && Phase == ECombatRoundPhase::Planning && !bRunning && !Round->IsSAPMovementInProgress();
+    bool bEnabled = Round && Phase == ECombatRoundPhase::Planning && !bRunning;
     if (bRunning)
     {
         Label = Round->IsDebugAutoStopRequested() ? TEXT("자동 전투 정지 중…") : TEXT("자동 전투 정지");

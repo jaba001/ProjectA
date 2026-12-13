@@ -73,18 +73,13 @@ bool FUnitDataValidationAgreementTest::RunTest(const FString& Parameters)
         Member.Stats.CurrentHP = Definition.MaxHP;
         Member.Stats.Speed = Definition.Speed;
         Member.Stats.MaxMP = Member.Stats.CurrentMP = UnitDataRules::MaxMPValue;
-        Member.Stats.MaxSubActionPoints = Definition.SubActionPoints;
         TestEqual(Label, Catalog->ResolveProfession(TEXT("Warrior"), Resolved, Error), bExpected);
-        TestEqual(TEXT("Live unit agrees with catalog boundaries"), Unit->ConfigureProfession(Definition.MaxHP, UnitDataRules::MaxMPValue, Definition.SubActionPoints, Definition.StartingSkills, Definition.Speed), bExpected);
+        TestEqual(TEXT("Live unit agrees with catalog boundaries"), Unit->ConfigureProfession(Definition.MaxHP, UnitDataRules::MaxMPValue, Definition.StartingSkills, Definition.Speed), bExpected);
         TestEqual(TEXT("Snapshot agrees with catalog boundaries"), UPartySnapshotLibrary::ValidateSnapshot(Snapshot, Error), bExpected);
     };
     Definition.MaxHP = UnitDataRules::MaxStatValue;
-    Definition.SubActionPoints = UnitDataRules::MaxSubActionPoints;
     Definition.Speed = UnitDataRules::MaxStatValue;
     CheckAgreement(TEXT("Upper boundaries are accepted at all entry points"), true);
-    Definition.SubActionPoints++;
-    CheckAgreement(TEXT("SubAP beyond checkpoint capacity is rejected before spawning"), false);
-    Definition.SubActionPoints--;
     Definition.MaxHP++;
     CheckAgreement(TEXT("HP beyond checkpoint capacity is rejected before spawning"), false);
     Definition.MaxHP = std::numeric_limits<float>::quiet_NaN();
@@ -107,7 +102,7 @@ bool FUnitDataValidationAgreementTest::RunTest(const FString& Parameters)
     FProfessionDefinition Resolved;
     FText Error;
     TestFalse(TEXT("Catalog rejects duplicate skills"), Catalog->ResolveProfession(TEXT("Warrior"), Resolved, Error));
-    TestFalse(TEXT("Live loadout rejects the same duplicate skills"), Unit->ConfigureProfession(100.0f, 2, 1, Definition.StartingSkills));
+    TestFalse(TEXT("Live loadout rejects the same duplicate skills"), Unit->ConfigureProfession(100.0f, 2, Definition.StartingSkills));
     TestEqual(TEXT("Invalid loadout leaves equipped skills intact"), Unit->GetEquippedSkillDataAssets().Num(), 1);
     return true;
 }
@@ -142,7 +137,7 @@ bool FUnitUnlimitedSkillLoadoutTest::RunTest(const FString& Parameters)
     FProfessionDefinition Resolved;
     TArray<TObjectPtr<USkillDefinitionDataAsset>> ResolvedSkills;
     TestTrue(TEXT("A profession may define more than five unique skills"), Catalog->ResolveProfession(TEXT("Warrior"), Resolved, Error));
-    TestTrue(TEXT("A live unit accepts the complete ordered loadout"), Unit->ConfigureProfession(100.0f, 2, 1, Definition.StartingSkills));
+    TestTrue(TEXT("A live unit accepts the complete ordered loadout"), Unit->ConfigureProfession(100.0f, 2, Definition.StartingSkills));
     TestTrue(TEXT("A stored party member resolves more than five skills"), Catalog->ResolveMemberSkills(Member, ResolvedSkills, Error));
     TestTrue(TEXT("Stored member resolution preserves every skill in order"), ResolvedSkills == Definition.StartingSkills);
     TestTrue(TEXT("An opponent catalog resolves more than five skills"), OpponentCatalog->ResolveSkills(Opponent, ResolvedSkills, Error));
@@ -154,11 +149,11 @@ bool FUnitUnlimitedSkillLoadoutTest::RunTest(const FString& Parameters)
     USkillDefinitionDataAsset* DuplicateSkill = Definition.StartingSkills[0];
     Definition.StartingSkills.Add(DuplicateSkill);
     TestFalse(TEXT("An unlimited profession still rejects duplicate skill IDs"), Catalog->ResolveProfession(TEXT("Warrior"), Resolved, Error));
-    TestFalse(TEXT("An unlimited live loadout still rejects duplicate skill IDs"), Unit->ConfigureProfession(100.0f, 2, 1, Definition.StartingSkills));
+    TestFalse(TEXT("An unlimited live loadout still rejects duplicate skill IDs"), Unit->ConfigureProfession(100.0f, 2, Definition.StartingSkills));
     TestEqual(TEXT("Duplicate rejection preserves all six equipped skills"), Unit->GetEquippedSkillDataAssets().Num(), 6);
     Definition.StartingSkills.Last() = nullptr;
     TestFalse(TEXT("An unlimited profession still rejects missing skill assets"), Catalog->ResolveProfession(TEXT("Warrior"), Resolved, Error));
-    TestFalse(TEXT("An unlimited live loadout still rejects missing skill assets"), Unit->ConfigureProfession(100.0f, 2, 1, Definition.StartingSkills));
+    TestFalse(TEXT("An unlimited live loadout still rejects missing skill assets"), Unit->ConfigureProfession(100.0f, 2, Definition.StartingSkills));
     Definition.StartingSkills.Pop();
     const FSoftObjectPath DuplicatePath = Member.Skills[0];
     Member.Skills.Add(DuplicatePath);

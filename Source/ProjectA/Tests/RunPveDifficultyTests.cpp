@@ -55,8 +55,7 @@ namespace RunPveDifficultyTests
                 Monster.MaxHP = 100.f;
                 Monster.Speed = 10.f;
                 Monster.MaxMP = 0;
-                Monster.SAP = 1;
-                Monster.MoveRange = 2;
+                            Monster.MoveRange = 2;
                 Group.EnemyRoster.Add(Monster);
                 Group.EnemyClasses.Add(Monster.UnitClass);
             }
@@ -140,7 +139,7 @@ bool FRunPveDifficultyScalingTest::RunTest(const FString& Parameters)
     FRunMonsterDefinition Comparable = Roster[0];
     Comparable.MaxHP = Fixture.State.Groups[0].EnemyRoster[0].MaxHP;
     Comparable.Speed = Fixture.State.Groups[0].EnemyRoster[0].Speed;
-    TestTrue(TEXT("Only HP and speed change; identity, tags, class, skill, MP, SAP and movement remain original."), Roster[0].MaxHP == 130.f && FMath::IsNearlyEqual(Roster[0].Speed, 11.f) && FRunMonsterDefinition::StaticStruct()->CompareScriptStruct(&Comparable, &Fixture.State.Groups[0].EnemyRoster[0], 0) && Gold == TArray<int32>({5, 6, 8}));
+    TestTrue(TEXT("Only HP and speed change; identity, tags, class, skill, MP and movement remain original."), Roster[0].MaxHP == 130.f && FMath::IsNearlyEqual(Roster[0].Speed, 11.f) && FRunMonsterDefinition::StaticStruct()->CompareScriptStruct(&Comparable, &Fixture.State.Groups[0].EnemyRoster[0], 0) && Gold == TArray<int32>({5, 6, 8}));
     const TArray<FRunMonsterDefinition> BeforeRoster = Roster;
     const TArray<int32> BeforeGold = Gold;
     for (int32 InvalidIndex : {-2, 1, 19, 20}) TestFalse(TEXT("Only even PvE combat indices zero through eighteen may resolve."), RunPveDifficulty::Resolve(Fixture.State, InvalidIndex, Roster, Gold, Error));
@@ -238,7 +237,7 @@ bool FRunPveDifficultyArenaTest::RunTest(const FString& Parameters)
         TArray<FRunMonsterDefinition> ActualRoster;
         TArray<int32> ActualGold;
         if (!TestTrue(TEXT("The selected runtime battle resolves the same arena and monster count as its card."), RunPveDifficulty::ResolveArena(Selected, 0, ArenaId, Error) && ArenaId == Offer.ArenaId && RunPveDifficulty::Resolve(Selected, 0, ActualRoster, ActualGold, Error) && ActualRoster.Num() == Offer.EnemyRoster.Num() && Offer.EnemyCount == ActualRoster.Num())) return false;
-        for (int32 MonsterIndex = 0; MonsterIndex < ActualRoster.Num(); ++MonsterIndex) TestTrue(TEXT("Every previewed name class tag skill HP speed MP SAP and movement value equals the actual spawn definition."), FRunMonsterDefinition::StaticStruct()->CompareScriptStruct(&Offer.EnemyRoster[MonsterIndex], &ActualRoster[MonsterIndex], 0));
+        for (int32 MonsterIndex = 0; MonsterIndex < ActualRoster.Num(); ++MonsterIndex) TestTrue(TEXT("Every previewed name class tag skill HP speed MP and movement value equals the actual spawn definition."), FRunMonsterDefinition::StaticStruct()->CompareScriptStruct(&Offer.EnemyRoster[MonsterIndex], &ActualRoster[MonsterIndex], 0));
         TestTrue(TEXT("Snapshot encounters explicitly restore the original environment instead of reusing the previous PvE."), RunPveDifficulty::ResolveArena(Selected, 1, ArenaId, Error) && ArenaId.IsNone());
     }
     TestTrue(TEXT("Building and resolving cards never rewrites the seed, groups or saved choice policy."), FRunTargetState::StaticStruct()->CompareScriptStruct(&Fixture.State, &Before, 0));
@@ -368,7 +367,7 @@ bool FRunPveHealthCurveRosterTest::RunTest(const FString& Parameters)
                         FRunMonsterDefinition Comparable = Offer.EnemyRoster[Slot];
                         Comparable.MaxHP = Base[Slot].MaxHP;
                         Comparable.Speed = Base[Slot].Speed;
-                        TestTrue(TEXT("Health normalization preserves identity tags skills MP SAP and movement."), FRunMonsterDefinition::StaticStruct()->CompareScriptStruct(&Comparable, &Base[Slot], 0));
+                        TestTrue(TEXT("Health normalization preserves identity tags skills MP and movement."), FRunMonsterDefinition::StaticStruct()->CompareScriptStruct(&Comparable, &Base[Slot], 0));
                         MaximumHP = FMath::Max(MaximumHP, Offer.EnemyRoster[Slot].MaxHP);
                         TotalHP += Offer.EnemyRoster[Slot].MaxHP;
                     }

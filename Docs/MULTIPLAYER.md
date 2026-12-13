@@ -72,7 +72,7 @@
 | Run SaveGame v6 | LegacyOffline의 schema 3 Ready 경계. Standalone 복구, 식별자 생성 없음 |
 | Identity schema 1 / 2 | 1은 번호 0 유지·번호순 승계 거절. 2는 1~N의 고유·연속 번호 |
 | CombatCheckpoint schema 1 / 2 | 구조 검증만. 저장·복구에 쓰지 않음 |
-| CombatCheckpoint schema 3 | Actor 없는 양 팀 유닛 값·라운드/수정 번호·스킬/대상·Ready·SAP 예약·차감 전 자원 |
+| CombatCheckpoint schema 3 | Actor 없는 양 팀 유닛 값·라운드/수정 번호·스킬/대상·Ready·차감 전 자원 |
 | EncounterProgress schema 0 / 1 / 2 / 3 | 0은 상점 없는 경로, 1은 2/10전투·개발 협동, 2는 기존 목표 Run(전투 전 인카운터 3회), 3은 마을 Run(전투 경계마다 마을 1곳, `TownSchemaVersion`) |
 | DungeonState schema 0 / 1 | 0은 빈 계획, 1은 지형 시드·통로 변형·후보 ID 3개 |
 | TargetRun schema 0 / 1 | 1은 싱글 20전투의 고정 편성·성장·보상·로컬 Snapshot. `Towns`가 있으면 마을 Run, 없으면 60선택 통로 경로 |
@@ -113,7 +113,7 @@
 - 오토배틀은 계획·준비 요청을 거절하고 전원을 서버 AI로 행동시키며 MP는 스킬 사용 시 차감한다. 아래 계획·Ready 규칙은 라운드 계획 방식에 적용한다.
 - 계획 요청은 CombatId·RoundNumber·PlanRevision·UnitId·SkillId·대상 ID/좌표·목적지만 전달한다. 피해량·시각은 서버 데이터에서 결정한다.
 - 이전 라운드, 낡은 수정 번호, 해결 중 편집, 대체 연결의 요청은 거절한다.
-- 계획 변경은 해당 소유자의 Ready만 해제한다. 전체 준비와 저장 성공 뒤 Ready Phase를 끝내고 MP/SAP를 한 번 차감한다.
+- 계획 변경은 해당 소유자의 Ready만 해제한다. 전체 준비와 저장 성공 뒤 Ready Phase를 끝내고 MP를 한 번 차감한다.
 - 피해·사망은 서버 순서대로 즉시 반영한다. Client의 프레임·충돌·몽타주는 피해를 확정하지 않는다.
 
 ## 5 Async PvP 상대 Snapshot

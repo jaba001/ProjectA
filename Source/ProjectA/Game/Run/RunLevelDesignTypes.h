@@ -24,8 +24,6 @@ struct PROJECTA_API FRunMonsterDefinition
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame)
     int32 MaxMP = 0;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame)
-    int32 SAP = 1;
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame)
     float Speed = 5.0f;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame)
     int32 MoveRange = 1;

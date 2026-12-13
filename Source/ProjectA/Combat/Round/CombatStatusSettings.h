@@ -70,8 +70,8 @@ public:
     UPROPERTY(Config, EditAnywhere, Category = "Auto Battle", meta = (ClampMin = "0.1", ClampMax = "60.0"))
     float DefaultSkillCooldownSeconds = 3.f;
 
-    // One status pulse replaces the former round boundary for burn, poison, durations and SAP refill.
-    // 상태 펄스 1회가 화상·중독·지속시간·SAP 충전의 기존 라운드 경계를 대신합니다.
+    // One status pulse replaces the former round boundary for burn, poison and durations.
+    // 상태 펄스 1회가 화상·중독·지속시간의 기존 라운드 경계를 대신합니다.
     UPROPERTY(Config, EditAnywhere, Category = "Auto Battle", meta = (ClampMin = "0.5", ClampMax = "60.0"))
     float StatusPulseSeconds = 3.f;
 
