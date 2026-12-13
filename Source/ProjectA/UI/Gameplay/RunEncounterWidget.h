@@ -71,9 +71,6 @@ private:
     TObjectPtr<UTextBlock> DungeonChoiceMessage;
 
     UPROPERTY(Transient)
-    TArray<TObjectPtr<UGameplayActionButton>> DungeonChoiceButtons;
-
-    UPROPERTY(Transient)
     TObjectPtr<UGameplayActionButton> TownDepartButton;
 
     UPROPERTY(Transient)

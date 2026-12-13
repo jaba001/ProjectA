@@ -19,6 +19,7 @@ public:
     ATownBuilding();
 
     int32 GetSlotIndex() const { return SlotIndex; }
+    bool IsDeparture() const { return bDeparture; }
     // Untagged buildings belong to the basic town placed before themes existed.
     // 태그가 없는 건물은 테마 도입 전에 배치한 기본 마을에 속합니다.
     bool BelongsToTown(FGameplayTag VisitedTownTag) const;
@@ -41,8 +42,13 @@ protected:
 
     // Zero-based index of this building's offer in the visited town's TOWNS.csv slot columns (slot 1 = index 0).
     // 방문한 마을 TOWNS.csv 슬롯 열에서 이 건물이 받는 제안의 0부터 시작하는 순번입니다(슬롯 1 = 0).
-    UPROPERTY(EditAnywhere, Category = "Town", meta = (ClampMin = "0", ClampMax = "7"))
+    UPROPERTY(EditAnywhere, Category = "Town", meta = (ClampMin = "0", ClampMax = "7", EditCondition = "!bDeparture"))
     int32 SlotIndex = 0;
+
+    // The town exit: clicking it leaves the town for the next combat instead of entering a shop.
+    // 마을 출구이며 클릭하면 상점에 들어가는 대신 마을을 떠나 다음 전투로 갑니다.
+    UPROPERTY(EditAnywhere, Category = "Town")
+    bool bDeparture = false;
 
     // Theme of the town this building stands in, matching TOWNS.csv.
     // 이 건물이 속한 마을 테마이며 TOWNS.csv와 일치합니다.

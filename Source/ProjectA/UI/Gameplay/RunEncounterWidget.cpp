@@ -99,7 +99,9 @@ void URunEncounterWidget::NativeOnInitialized()
     UOverlaySlot* LabelSlot = Root->AddChildToOverlay(TownLabelCanvas);
     LabelSlot->SetHorizontalAlignment(HAlign_Fill);
     LabelSlot->SetVerticalAlignment(VAlign_Fill);
-    for (int32 Index = 0; Index < RunTownLayout::SlotCount; ++Index)
+    // One label per shop slot plus a last one for the town exit.
+    // 상점 슬롯마다 이름표 하나와 마을 출구용 이름표 하나를 마지막에 둡니다.
+    for (int32 Index = 0; Index <= RunTownLayout::SlotCount; ++Index)
     {
         UBorder* Label = WidgetTree->ConstructWidget<UBorder>();
         Theme.StyleInset(Label);
@@ -115,7 +117,7 @@ void URunEncounterWidget::NativeOnInitialized()
         TownLabels.Add(Label);
         TownLabelTexts.Add(LabelText);
     }
-    TownLabelBuildings.SetNum(RunTownLayout::SlotCount);
+    TownLabelBuildings.SetNum(RunTownLayout::SlotCount + 1);
     ContentFit =WidgetTree->ConstructWidget<UScaleBox>();
     ContentFit->SetStretch(EStretch::ScaleToFit);
     ContentFit->SetStretchDirection(EStretchDirection::DownOnly);
@@ -221,7 +223,7 @@ void URunEncounterWidget::NativeOnInitialized()
     DungeonSlot->SetVerticalAlignment(VAlign_Bottom);
     DungeonSlot->SetPadding(FMargin(32.0f, 0.0f, 32.0f, 24.0f));
     USizeBox* DungeonSize = WidgetTree->ConstructWidget<USizeBox>();
-    DungeonSize->SetWidthOverride(1120.0f);
+    DungeonSize->SetWidthOverride(560.0f);
     DungeonChoiceFit->SetContent(DungeonSize);
     UBorder* DungeonPanel = WidgetTree->ConstructWidget<UBorder>();
     Theme.StyleInset(DungeonPanel);
@@ -232,29 +234,12 @@ void URunEncounterWidget::NativeOnInitialized()
     DungeonChoiceTitle = WidgetTree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass(), TEXT("Text_DungeonChoiceTitle"));
     DungeonChoiceTitle->SetJustification(ETextJustify::Center);
     DungeonContent->AddChildToVerticalBox(DungeonChoiceTitle)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 8.0f));
-    UHorizontalBox* DungeonChoices = WidgetTree->ConstructWidget<UHorizontalBox>();
-    DungeonContent->AddChildToVerticalBox(DungeonChoices);
-    // One card per building slot in slot order, so every building is reachable from the bar as well as by clicking.
-    // 건물 슬롯 순서대로 카드를 하나씩 두어 클릭뿐 아니라 하단 막대로도 모든 건물에 들어갈 수 있습니다.
-    for (int32 Index = 0; Index < RunTownLayout::SlotCount; ++Index)
-    {
-        USizeBox* CardSize = WidgetTree->ConstructWidget<USizeBox>();
-        CardSize->SetMinDesiredHeight(104.0f);
-        UHorizontalBoxSlot* CardSlot = DungeonChoices->AddChildToHorizontalBox(CardSize);
-        CardSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-        CardSlot->SetPadding(FMargin(6.0f, 0.0f));
-        UGameplayActionButton* Button = WidgetTree->ConstructWidget<UGameplayActionButton>(UGameplayActionButton::StaticClass(), FName(*FString::Printf(TEXT("Button_DungeonChoice_%d"), Index)));
-        Button->OnActionRequested.AddUObject(this, &URunEncounterWidget::HandleSelection);
-        CardSize->SetContent(Button);
-        DungeonChoiceButtons.Add(Button);
-    }
-    // Town overviews end with a departure card instead of a corridor.
-    // 마을 전경은 통로 대신 출발 카드로 끝납니다.
+    // Buildings are entered by clicking them in the town; the bar only offers departure.
+    // 건물은 마을에서 직접 클릭해 들어가며 하단 막대는 출발만 제공합니다.
     USizeBox* DepartSize = WidgetTree->ConstructWidget<USizeBox>();
-    DepartSize->SetMinDesiredHeight(104.0f);
-    DepartSize->SetWidthOverride(200.0f);
-    UHorizontalBoxSlot* DepartSlot = DungeonChoices->AddChildToHorizontalBox(DepartSize);
-    DepartSlot->SetPadding(FMargin(6.0f, 0.0f));
+    DepartSize->SetMinDesiredHeight(80.0f);
+    DepartSize->SetWidthOverride(240.0f);
+    DungeonContent->AddChildToVerticalBox(DepartSize)->SetHorizontalAlignment(HAlign_Center);
     TownDepartButton = WidgetTree->ConstructWidget<UGameplayActionButton>(UGameplayActionButton::StaticClass(), TEXT("Button_TownDepart"));
     TownDepartButton->Configure(TEXT("Depart"), NSLOCTEXT("RunEncounter", "TownDepart", "출발\n다음 전투로"));
     TownDepartButton->OnActionRequested.AddUObject(this, &URunEncounterWidget::HandleLeave);
@@ -263,7 +248,7 @@ void URunEncounterWidget::NativeOnInitialized()
     DungeonChoiceMessage = WidgetTree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass(), TEXT("Text_DungeonChoiceMessage"));
     DungeonChoiceMessage->SetJustification(ETextJustify::Center);
     DungeonChoiceMessage->SetAutoWrapText(true);
-    DungeonChoiceMessage->SetWrapTextAt(1040.0f);
+    DungeonChoiceMessage->SetWrapTextAt(520.0f);
     DungeonContent->AddChildToVerticalBox(DungeonChoiceMessage)->SetPadding(FMargin(0.0f, 8.0f, 0.0f, 0.0f));
     Theme.ApplyControls(WidgetTree);
     Theme.StyleText(Title, true, 28);
@@ -583,7 +568,6 @@ void URunEncounterWidget::RefreshShopButtons(const FGameplayViewState& View, con
 
 void URunEncounterWidget::RefreshChoiceButtons(const FGameplayViewState& View, bool bAllowRunCommands, bool bDungeonChoice)
 {
-    const UDemonicUITheme& Theme = UDemonicUITheme::Get();
     for (int32 Index = 0; Index < ChoiceButtons.Num(); ++Index)
     {
         UGameplayActionButton* Button = ChoiceButtons[Index];
@@ -597,38 +581,25 @@ void URunEncounterWidget::RefreshChoiceButtons(const FGameplayViewState& View, b
             Button->SetToolTipText(EncounterShopDescription(Offer));
         }
     }
-    for (int32 Index = 0; Index < DungeonChoiceButtons.Num(); ++Index)
-    {
-        UGameplayActionButton* Button = DungeonChoiceButtons[Index];
-        const bool bVisible = bDungeonChoice && View.EncounterProgress.Offers.IsValidIndex(Index);
-        // Hidden slots keep their space instead of shifting the remaining cards.
-        // 후보가 없는 칸도 공간을 유지하여 남은 카드의 위치가 바뀌지 않게 합니다.
-        Button->SetVisibility(bVisible ? ESlateVisibility::Visible : ESlateVisibility::Hidden);
-        Button->SetIsEnabled(bVisible && bAllowRunCommands);
-        if (!bVisible) continue;
-        const FRunEncounterOffer& Offer = View.EncounterProgress.Offers[Index];
-        // World cards mirror the clickable buildings, so they show only the encounter name.
-        // 월드 카드는 클릭 가능한 건물과 같으므로 인카운터 이름만 표시합니다.
-        Button->Configure(Offer.EncounterId, EncounterName(Offer));
-        Button->SetToolTipText(EncounterShopDescription(Offer));
-        if (UTextBlock* Label = Cast<UTextBlock>(Button->GetContent()))
-        {
-            Label->SetWrapTextAt(150.0f);
-            Theme.StyleText(Label, true, 17);
-        }
-    }
 }
 
 void URunEncounterWidget::RefreshTownLabels(const FGameplayViewState& View, bool bVisible)
 {
     const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
+    const int32 DepartureIndex = TownLabels.Num() - 1;
     for (int32 Index = 0; Index < TownLabels.Num(); ++Index)
     {
-        ATownBuilding* Building = bVisible && Controller && View.EncounterProgress.Offers.IsValidIndex(Index) ? Controller->FindTownBuilding(View.EncounterProgress.TownTag, Index) : nullptr;
+        ATownBuilding* Building = nullptr;
+        if (bVisible && Controller && Index == DepartureIndex) Building = Controller->FindTownDeparture(View.EncounterProgress.TownTag);
+        else if (bVisible && Controller && View.EncounterProgress.Offers.IsValidIndex(Index)) Building = Controller->FindTownBuilding(View.EncounterProgress.TownTag, Index);
         TownLabelBuildings[Index] = Building;
-        if (Building) TownLabelTexts[Index]->SetText(EncounterName(View.EncounterProgress.Offers[Index]));
-        else TownLabels[Index]->SetVisibility(ESlateVisibility::Collapsed);
+        if (!Building) TownLabels[Index]->SetVisibility(ESlateVisibility::Collapsed);
+        else if (Index == DepartureIndex) TownLabelTexts[Index]->SetText(NSLOCTEXT("RunEncounter", "TownExitLabel", "출발 · 다음 전투"));
+        else TownLabelTexts[Index]->SetText(EncounterName(View.EncounterProgress.Offers[Index]));
     }
+    // The bar's depart button is only a fallback for towns without an exit actor.
+    // 하단 출발 버튼은 출구 액터가 없는 마을에서만 쓰는 대체 수단입니다.
+    if (bVisible && TownLabelBuildings[DepartureIndex].IsValid()) TownDepartButton->SetVisibility(ESlateVisibility::Collapsed);
     TownLabelCanvas->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
     UpdateTownLabelPositions();
 }

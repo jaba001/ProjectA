@@ -1,7 +1,7 @@
 #include "Controller/CombatRoundPlayerController.h"
 
 #include "Combat/Round/CombatRoundCoordinator.h"
-#include "Combat/Presentation/CombatFirstPersonCamera.h"
+#include "Combat/Presentation/CombatFollowCamera.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/InputComponent.h"
@@ -31,8 +31,8 @@ void ACombatRoundPlayerController::SetupInputComponent()
 
 void ACombatRoundPlayerController::ToggleAutoBattleView()
 {
-    // V switches between first person and the top view during auto battle only.
-    // V는 자동 전투 중에만 1인칭과 탑뷰를 전환합니다.
+    // V switches between the follow view and the top view during auto battle only.
+    // V는 자동 전투 중에만 추적 시점과 탑뷰를 전환합니다.
     if (IsLocalController() && IsValid(Coordinator) && Coordinator->IsAutoBattle()) bPreferTacticalView = !bPreferTacticalView;
 }
 
@@ -136,125 +136,137 @@ void ACombatRoundPlayerController::UpdateRoundCamera()
         return;
     }
     EnsureRoundCamera(Coordinator->GetArena());
-    // Auto battle uses the intro top view and a continuous first-person view; round planning stays in the tactical view.
-    // 자동 전투는 시작 탑뷰와 연속 1인칭 시점을 쓰고 라운드 계획은 전술 시점을 유지합니다.
+    // Auto battle uses the intro top view, then a third-person or quarter view; round planning stays in the tactical view.
+    // 자동 전투는 시작 탑뷰 후 3인칭이나 쿼터뷰를 쓰고 라운드 계획은 전술 시점을 유지합니다.
     if (Coordinator->IsAutoBattle())
     {
         UpdateAutoBattleCamera();
         return;
     }
-    if (IsFirstPersonViewActive()) ReturnToTacticalCamera();
+    if (IsFollowViewActive()) ReturnToTacticalCamera();
 }
 
-bool ACombatRoundPlayerController::IsFirstPersonViewActive() const
+bool ACombatRoundPlayerController::IsFollowViewActive() const
 {
-    if (!FirstPersonCameras.IsValidIndex(ActiveFirstPersonCamera) || !IsValid(FirstPersonCameras[ActiveFirstPersonCamera])) return false;
+    if (!FollowCameras.IsValidIndex(ActiveFollowCamera) || !IsValid(FollowCameras[ActiveFollowCamera])) return false;
     // The view target changes only when a blend finishes, so a pending blend toward the camera also counts.
     // 시점 대상은 블렌드가 끝나야 바뀌므로 카메라로 향하는 진행 중 블렌드도 활성으로 봅니다.
-    const AActor* Camera = FirstPersonCameras[ActiveFirstPersonCamera];
+    const AActor* Camera = FollowCameras[ActiveFollowCamera];
     return GetViewTarget() == Camera || (PlayerCameraManager && PlayerCameraManager->PendingViewTarget.Target == Camera);
 }
 
-AUnitBase* ACombatRoundPlayerController::ChooseFirstPersonUnit() const
+AUnitBase* ACombatRoundPlayerController::ChooseFollowUnit() const
 {
-    if (!IsValid(Coordinator)) return nullptr;
+    if (!IsValid(Coordinator) || ParticipantSlot <= 0) return nullptr;
     const TArray<FCombatRoundUnitView>& Units = Coordinator->GetView().Units;
-    const auto IsLivingAlly = [](const FCombatRoundUnitView& Entry) { return !Entry.bEnemy && Entry.HP > 0.f && IsValid(Entry.Unit) && Entry.Unit->IsUnitAlive(); };
-    // Own character first, then the other owned characters, then any living ally as a spectator view.
-    // 자기 캐릭터를 먼저, 다음은 다른 소유 캐릭터, 그다음 관전용으로 생존 아군을 고릅니다.
+    const auto IsOwnLivingAlly = [this](const FCombatRoundUnitView& Entry) { return !Entry.bEnemy && Entry.HP > 0.f && Entry.OwnerSlot == ParticipantSlot && IsValid(Entry.Unit) && Entry.Unit->IsUnitAlive(); };
+    // Only the player's own characters are followed; AI companions are never taken over as a spectator view.
+    // 플레이어 본인 캐릭터만 따라가며 AI 동료를 관전 시점으로 넘겨받지 않습니다.
     for (const FCombatRoundUnitView& Entry : Units)
     {
-        if (IsLivingAlly(Entry) && Entry.UnitId == PreferredCameraUnitId && Entry.OwnerSlot == ParticipantSlot) return Entry.Unit;
+        if (IsOwnLivingAlly(Entry) && Entry.UnitId == PreferredCameraUnitId) return Entry.Unit;
     }
     for (const FCombatRoundUnitView& Entry : Units)
     {
-        if (IsLivingAlly(Entry) && ParticipantSlot > 0 && Entry.OwnerSlot == ParticipantSlot) return Entry.Unit;
-    }
-    for (const FCombatRoundUnitView& Entry : Units)
-    {
-        if (IsLivingAlly(Entry)) return Entry.Unit;
+        if (IsOwnLivingAlly(Entry)) return Entry.Unit;
     }
     return nullptr;
 }
 
-void ACombatRoundPlayerController::UpdateAutoBattleCamera()
+ACombatFollowCamera* ACombatRoundPlayerController::PrepareNextFollowCamera(int32& OutIndex, FMinimalViewInfo& OutTemplatePOV)
 {
-    const FCombatRoundView& View = Coordinator->GetView();
-    // The intro keeps the top view; the blend starts early so first person arrives as the first action begins.
-    // 소개 동안 탑뷰를 유지하며 첫 행동 시작에 맞춰 1인칭에 도착하도록 블렌드를 미리 시작합니다.
-    bool bWantFirstPerson = !bPreferTacticalView && (View.Phase == ECombatRoundPhase::Resolving || View.Phase == ECombatRoundPhase::Planning);
-    if (bWantFirstPerson && View.Phase == ECombatRoundPhase::Planning) bWantFirstPerson = Coordinator->GetCombatServerTime() >= Coordinator->GetAutoBattleStartTime() - FirstPersonBlendInSeconds;
-    if (!bWantFirstPerson)
-    {
-        ReturnToTacticalCamera();
-        return;
-    }
-    const double Now = GetWorld()->GetTimeSeconds();
-    AUnitBase* Current = FirstPersonUnit.Get();
-    ACombatFirstPersonCamera* Active = IsFirstPersonViewActive() ? FirstPersonCameras[ActiveFirstPersonCamera].Get() : nullptr;
-    if (Active && Current && !Current->IsUnitAlive())
-    {
-        if (FirstPersonDeathTime < 0.0)
-        {
-            FirstPersonDeathTime = Now;
-            Active->SetFrozen(true);
-        }
-        if (Now - FirstPersonDeathTime < FirstPersonDeathHoldSeconds) return;
-    }
-    AUnitBase* Desired = Active && Current && Current->IsUnitAlive() ? Current : ChooseFirstPersonUnit();
-    if (!Desired)
-    {
-        ReturnToTacticalCamera();
-        return;
-    }
-    if (Active && Desired == Current)
-    {
-        const FCombatRoundUnitView* Entry = View.Units.FindByPredicate([Desired](const FCombatRoundUnitView& Unit) { return Unit.Unit == Desired; });
-        Active->SetReturning(Entry && Entry->ActionPhase == ECombatRoundActionPhase::Returning);
-        return;
-    }
-    // Leave the view alone while another presentation (result, menu, encounter) owns it.
-    // 결과·메뉴·인카운터 등 다른 연출이 시점을 가진 동안에는 건드리지 않습니다.
-    if (!Active && (!TacticalViewTarget.IsValid() || GetViewTarget() != TacticalViewTarget.Get())) return;
-    while (FirstPersonCameras.Num() < 2)
+    while (FollowCameras.Num() < 2)
     {
         FActorSpawnParameters Params;
         Params.Owner = this;
         Params.ObjectFlags |= RF_Transient;
         Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-        ACombatFirstPersonCamera* Camera = GetWorld()->SpawnActor<ACombatFirstPersonCamera>(Params);
-        if (!IsValid(Camera)) return;
-        FirstPersonCameras.Add(Camera);
+        ACombatFollowCamera* Camera = GetWorld()->SpawnActor<ACombatFollowCamera>(Params);
+        if (!IsValid(Camera)) return nullptr;
+        FollowCameras.Add(Camera);
     }
-    const int32 Next = Active ? (ActiveFirstPersonCamera + 1) % FirstPersonCameras.Num() : 0;
+    OutIndex = IsFollowViewActive() ? (ActiveFollowCamera + 1) % FollowCameras.Num() : 0;
+    if (TacticalViewTarget.IsValid()) TacticalViewTarget->CalcCamera(0.f, OutTemplatePOV);
+    return FollowCameras[OutIndex];
+}
+
+void ACombatRoundPlayerController::UpdateAutoBattleCamera()
+{
+    const FCombatRoundView& View = Coordinator->GetView();
+    // The intro keeps the top view; the blend starts early so the third-person view arrives as the first action begins.
+    // 소개 동안 탑뷰를 유지하며 첫 행동 시작에 맞춰 3인칭에 도착하도록 블렌드를 미리 시작합니다.
+    bool bWantFollow = !bPreferTacticalView && (View.Phase == ECombatRoundPhase::Resolving || View.Phase == ECombatRoundPhase::Planning);
+    if (bWantFollow && View.Phase == ECombatRoundPhase::Planning) bWantFollow = Coordinator->GetCombatServerTime() >= Coordinator->GetAutoBattleStartTime() - FollowBlendInSeconds;
+    if (!bWantFollow)
+    {
+        ReturnToTacticalCamera();
+        return;
+    }
+    const double Now = GetWorld()->GetTimeSeconds();
+    AUnitBase* Current = FollowUnit.Get();
+    ACombatFollowCamera* Active = IsFollowViewActive() ? FollowCameras[ActiveFollowCamera].Get() : nullptr;
+    if (Active && !Active->IsOverview() && Current && !Current->IsUnitAlive())
+    {
+        if (FollowDeathTime < 0.0)
+        {
+            FollowDeathTime = Now;
+            Active->SetFrozen(true);
+        }
+        if (Now - FollowDeathTime < FollowDeathHoldSeconds) return;
+    }
+    AUnitBase* Desired = Active && !Active->IsOverview() && Current && Current->IsUnitAlive() ? Current : ChooseFollowUnit();
+    if (Active && Desired && Desired == Current && !Active->IsOverview())
+    {
+        const FCombatRoundUnitView* Entry = View.Units.FindByPredicate([Desired](const FCombatRoundUnitView& Unit) { return Unit.Unit == Desired; });
+        Active->SetReturning(Entry && Entry->ActionPhase == ECombatRoundActionPhase::Returning);
+        return;
+    }
+    // With no own character left standing, watch the whole fight from a distant quarter view.
+    // 본인 캐릭터가 모두 쓰러지면 멀리서 쿼터뷰로 전황 전체를 봅니다.
+    if (!Desired && Active && Active->IsOverview()) return;
+    // Leave the view alone while another presentation (result, menu, encounter) owns it.
+    // 결과·메뉴·인카운터 등 다른 연출이 시점을 가진 동안에는 건드리지 않습니다.
+    if (!Active && (!TacticalViewTarget.IsValid() || GetViewTarget() != TacticalViewTarget.Get())) return;
+    int32 Next = INDEX_NONE;
     FMinimalViewInfo TemplatePOV;
-    if (TacticalViewTarget.IsValid()) TacticalViewTarget->CalcCamera(0.f, TemplatePOV);
-    FirstPersonCameras[Next]->FollowUnit(Desired, TemplatePOV);
-    SetViewTargetWithBlend(FirstPersonCameras[Next], Active ? FirstPersonSwitchBlendSeconds : FirstPersonBlendInSeconds, VTBlend_EaseInOut, 2.f, true);
-    ActiveFirstPersonCamera = Next;
-    FirstPersonUnit = Desired;
-    FirstPersonDeathTime = -1.0;
+    ACombatFollowCamera* Camera = PrepareNextFollowCamera(Next, TemplatePOV);
+    if (!Camera) return;
+    if (Desired) Camera->FollowUnit(Desired, TemplatePOV);
+    else
+    {
+        TArray<AUnitBase*> Units;
+        for (const FCombatRoundUnitView& Entry : View.Units)
+        {
+            if (IsValid(Entry.Unit)) Units.Add(Entry.Unit);
+        }
+        Camera->ShowOverview(Units, TemplatePOV);
+    }
+    const float Blend = !Active ? FollowBlendInSeconds : Desired ? FollowSwitchBlendSeconds : OverviewBlendSeconds;
+    SetViewTargetWithBlend(Camera, Blend, VTBlend_EaseInOut, 2.f, true);
+    ActiveFollowCamera = Next;
+    FollowUnit = Desired;
+    FollowDeathTime = -1.0;
 }
 
 void ACombatRoundPlayerController::ReturnToTacticalCamera(bool bImmediate)
 {
-    if (IsLocalController() && IsFirstPersonViewActive() && TacticalViewTarget.IsValid())
+    if (IsLocalController() && IsFollowViewActive() && TacticalViewTarget.IsValid())
     {
-        SetViewTargetWithBlend(TacticalViewTarget.Get(), bImmediate ? 0.f : FirstPersonBlendOutSeconds, VTBlend_EaseInOut, 2.f, true);
+        SetViewTargetWithBlend(TacticalViewTarget.Get(), bImmediate ? 0.f : FollowBlendOutSeconds, VTBlend_EaseInOut, 2.f, true);
     }
-    ActiveFirstPersonCamera = INDEX_NONE;
-    FirstPersonUnit.Reset();
-    FirstPersonDeathTime = -1.0;
+    ActiveFollowCamera = INDEX_NONE;
+    FollowUnit.Reset();
+    FollowDeathTime = -1.0;
 }
 
 void ACombatRoundPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     ReturnToTacticalCamera(true);
-    for (ACombatFirstPersonCamera* Camera : FirstPersonCameras)
+    for (ACombatFollowCamera* Camera : FollowCameras)
     {
         if (IsValid(Camera)) Camera->Destroy();
     }
-    FirstPersonCameras.Reset();
+    FollowCameras.Reset();
     Super::EndPlay(EndPlayReason);
 }
 

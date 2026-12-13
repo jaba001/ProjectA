@@ -1,13 +1,13 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
-#include "Combat/Presentation/CombatFirstPersonCamera.h"
+#include "Combat/Presentation/CombatFollowCamera.h"
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatFirstPersonCameraYawTest, "ProjectA.Combat.FirstPersonCamera.YawContinuityAndReturn", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatFollowCameraYawTest, "ProjectA.Combat.FollowCamera.YawContinuityAndReturn", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FCombatFirstPersonCameraYawTest::RunTest(const FString& Parameters)
+bool FCombatFollowCameraYawTest::RunTest(const FString& Parameters)
 {
-    using namespace CombatFirstPersonCameraGeometry;
+    using namespace CombatFollowCameraGeometry;
     const float Wrapped = UpdateYaw(179.f, -179.f, 1.f / 60.f, 12.f, 150.f, false);
     TestTrue(TEXT("Crossing the yaw seam takes the short positive path."), FMath::FindDeltaAngleDegrees(179.f, Wrapped) > 0.f && FMath::FindDeltaAngleDegrees(179.f, Wrapped) < 2.f);
     const float ReverseWrapped = UpdateYaw(-179.f, 179.f, 1.f / 60.f, 12.f, 150.f, false);

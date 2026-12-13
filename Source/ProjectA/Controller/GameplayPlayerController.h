@@ -69,6 +69,7 @@ public:
     void ServerSetDevelopmentReady(bool bReady);
     void RequestStartDevelopmentCoop();
     ATownBuilding* FindTownBuilding(FGameplayTag TownTag, int32 SlotIndex) const;
+    ATownBuilding* FindTownDeparture(FGameplayTag TownTag) const;
 
 protected:
     virtual void BeginPlay() override;

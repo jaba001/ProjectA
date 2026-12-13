@@ -169,16 +169,21 @@ SNOW_ORIGIN = (30000.0, 40000.0, 0.0)
 VOLCANO_ORIGIN = (-30000.0, 40000.0, 0.0)
 THEME_FOLDERS = ("TownSnow", "TownVolcano", "TownFX")
 OUTLINE_MATERIAL = MATERIAL_DIR + "/M_Town_Outline"
-# Depth-edge outline: compares each pixel's depth with four neighbours relative to its own distance.
-# 깊이 경계 외곽선이며 각 픽셀 깊이를 자기 거리 대비 상하좌우 이웃과 비교합니다.
-OUTLINE_HLSL = """float2 UV = GetDefaultSceneTextureUV(Parameters, 1);
+# Custom-depth edge outline (scene texture 13): only meshes that render custom depth, the shops, get an edge.
+# An edge is hidden where scene depth (texture 1) shows something nearer than the shop, such as a tree in front.
+# 커스텀 뎁스 경계 외곽선(씬 텍스처 13)이며 커스텀 뎁스를 쓰는 메시, 즉 상점에만 경계가 생깁니다.
+# 씬 깊이(텍스처 1)에 상점보다 가까운 물체(앞의 나무 등)가 보이면 그 경계는 숨깁니다.
+OUTLINE_HLSL = """float2 UV = GetDefaultSceneTextureUV(Parameters, 13);
 float2 P = View.BufferSizeAndInvSize.zw * Thickness;
-float D = SceneTextureLookup(UV, 1, false).r;
-float E = abs(SceneTextureLookup(UV + float2(P.x, 0), 1, false).r - D);
-E = max(E, abs(SceneTextureLookup(UV - float2(P.x, 0), 1, false).r - D));
-E = max(E, abs(SceneTextureLookup(UV + float2(0, P.y), 1, false).r - D));
-E = max(E, abs(SceneTextureLookup(UV - float2(0, P.y), 1, false).r - D));
-float Edge = saturate((E / max(D, 1.0) - Threshold) * 40.0);
+float D = SceneTextureLookup(UV, 13, false).r;
+float R = SceneTextureLookup(UV + float2(P.x, 0), 13, false).r;
+float L = SceneTextureLookup(UV - float2(P.x, 0), 13, false).r;
+float U = SceneTextureLookup(UV + float2(0, P.y), 13, false).r;
+float B = SceneTextureLookup(UV - float2(0, P.y), 13, false).r;
+float E = max(max(abs(R - D), abs(L - D)), max(abs(U - D), abs(B - D)));
+float Near = min(min(D, min(R, L)), min(U, B));
+float Visible = step(Near * 0.97, SceneTextureLookup(UV, 1, false).r);
+float Edge = saturate((E / max(Near, 1.0) - Threshold) * 40.0) * Visible;
 return lerp(Base.rgb, OutlineColor.rgb, Edge * Opacity);"""
 
 
@@ -496,10 +501,69 @@ def polish():
             actor.set_actor_location_and_rotation(location, unreal.MathLibrary.find_look_at_rotation(location, target), False, False)
             actor.get_editor_property("camera_component").set_editor_property("field_of_view", OVERVIEW_FOV)
             cameras.append(actor.get_actor_label())
-        elif isinstance(actor, unreal.TownBuilding) and actor.get_editor_property("slot_index") in (1, 2):
+        elif isinstance(actor, unreal.TownBuilding) and not actor.get_editor_property("departure") and actor.get_editor_property("slot_index") in (1, 2):
             lights.append(fill_light(actor).get_actor_label())
+    exits = town_exits()
+    outlined = flag_shop_outlines()
     require(unreal.EditorLoadingAndSavingUtils.save_map(world, TOWN_MAP), "Could not save Town")
-    write_report("Polish.json", {"cameras": cameras, "fill_lights": lights, "gameplay_test": "not run"})
+    write_report("Polish.json", {"cameras": cameras, "fill_lights": lights, "exits": exits, "outlined": outlined, "gameplay_test": "not run"})
+
+
+EXIT_FOLDER = "TownFX/Exits"
+# The stretch of every town's gate road that the overview camera still frames; development values matched to the gate road mesh.
+# 전경 카메라에 보이는 모든 마을 성문 길 구간이며 성문 길 메시에 맞춘 개발 초기값입니다.
+EXIT_CENTER = (-2000.0, 0.0)
+EXIT_HALF_EXTENT = (500.0, 380.0, 200.0)
+
+
+def town_exits():
+    # One departure per town: clicking the gate road leaves for the next combat.
+    # 마을마다 출발 지점 하나를 두며 성문 길을 클릭하면 다음 전투로 떠납니다.
+    for actor in ACTORS.get_all_level_actors():
+        if str(actor.get_folder_path()) == EXIT_FOLDER:
+            ACTORS.destroy_actor(actor)
+    placed = []
+    for theme, origin in (("Town.Theme.Basic", TOWN_ORIGIN), ("Town.Theme.Snow", SNOW_ORIGIN), ("Town.Theme.Volcano", VOLCANO_ORIGIN)):
+        location = unreal.Vector(origin[0] + EXIT_CENTER[0], origin[1] + EXIT_CENTER[1], origin[2])
+        actor = ACTORS.spawn_actor_from_class(unreal.TownBuilding, location, unreal.Rotator(0.0, 0.0, 0.0))
+        actor.set_actor_label("TownExit_" + theme.rsplit(".", 1)[1])
+        actor.set_folder_path(EXIT_FOLDER)
+        actor.set_editor_property("departure", True)
+        actor.set_editor_property("town_tag", make_town_tag(theme))
+        box = actor.get_component_by_class(unreal.BoxComponent)
+        box.set_box_extent(unreal.Vector(*EXIT_HALF_EXTENT), False)
+        box.set_relative_location(unreal.Vector(0.0, 0.0, EXIT_HALF_EXTENT[2]), False, False)
+        placed.append(actor.get_actor_label())
+    return placed
+
+
+def flag_shop_outlines():
+    # The outline material draws only custom-depth edges, so only meshes standing inside a shop's click volume write custom depth.
+    # Ground and wall pieces under a shop are excluded so the plaza never gets outlined.
+    # 외곽선 머티리얼은 커스텀 뎁스 경계만 그리므로 상점 클릭 범위 안에 선 메시만 커스텀 뎁스를 씁니다.
+    # 상점 아래의 바닥·성벽 조각은 제외해 광장에 외곽선이 생기지 않게 합니다.
+    boxes = []
+    for actor in ACTORS.get_all_level_actors():
+        if isinstance(actor, unreal.TownBuilding) and not actor.get_editor_property("departure"):
+            box = actor.get_component_by_class(unreal.BoxComponent)
+            boxes.append((box.get_world_transform(), box.get_unscaled_box_extent()))
+    flagged = []
+    for actor in ACTORS.get_all_level_actors():
+        if not isinstance(actor, unreal.StaticMeshActor):
+            continue
+        folder = str(actor.get_folder_path())
+        origin, extent = bounds(actor)
+        inside = False
+        if not folder.endswith(("/Ground", "/Walls")) and max(extent.x, extent.y) >= 150.0:
+            for transform, half in boxes:
+                local = transform.inverse_transform_location(origin)
+                if abs(local.x) <= half.x * 1.1 and abs(local.y) <= half.y * 1.1:
+                    inside = True
+                    break
+        actor.static_mesh_component.set_editor_property("render_custom_depth", inside)
+        if inside:
+            flagged.append(folder + "/" + actor.get_actor_label())
+    return flagged
 
 
 SCREENSHOT_ONLY = "-TownScreenshot" in COMMAND_LINE

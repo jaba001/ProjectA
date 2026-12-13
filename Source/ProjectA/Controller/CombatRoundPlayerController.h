@@ -8,14 +8,14 @@
 class ACombatRoundCoordinator;
 class ACombatGridTile;
 class ACombatArena;
-class ACombatFirstPersonCamera;
+class ACombatFollowCamera;
 class AUnitBase;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnRoundWorldUnitClicked, int32);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnRoundWorldTileClicked, FIntPoint);
 
-// Drives the combat camera (auto-battle top view and first person, tactical view otherwise) and sends round-planning requests used outside auto battle.
-// 전투 카메라(자동 전투 탑뷰와 1인칭, 그 외 전술 시점)를 구동하고 자동 전투 밖에서 쓰는 라운드 계획 요청을 보냅니다.
+// Drives the combat camera (auto-battle top view, third person and quarter view, tactical view otherwise) and sends round-planning requests used outside auto battle.
+// 전투 카메라(자동 전투 탑뷰·3인칭·쿼터뷰, 그 외 전술 시점)를 구동하고 자동 전투 밖에서 쓰는 라운드 계획 요청을 보냅니다.
 UCLASS()
 class PROJECTA_API ACombatRoundPlayerController : public APlayerController
 {
@@ -50,29 +50,33 @@ protected:
     virtual bool CanActivateRoundCamera() const { return true; }
     void EnsureRoundCamera(ACombatArena* Arena);
 
-    // Top view to first person at the end of the auto battle intro.
-    // 자동 전투 소개가 끝날 때 탑뷰에서 1인칭으로 전환하는 시간입니다.
+    // Top view to the follow view at the end of the auto battle intro.
+    // 자동 전투 소개가 끝날 때 탑뷰에서 추적 시점으로 전환하는 시간입니다.
     UPROPERTY(EditDefaultsOnly, Category = "Combat|Camera", meta = (ClampMin = "0", ClampMax = "3"))
-    float FirstPersonBlendInSeconds = 1.2f;
+    float FollowBlendInSeconds = 1.2f;
 
     UPROPERTY(EditDefaultsOnly, Category = "Combat|Camera", meta = (ClampMin = "0", ClampMax = "3"))
-    float FirstPersonBlendOutSeconds = 0.8f;
+    float FollowBlendOutSeconds = 0.8f;
 
-    // The fallen unit's last view holds this long before moving to a living ally.
-    // 쓰러진 유닛의 마지막 시점을 이 시간 동안 유지한 뒤 생존 아군으로 넘어갑니다.
+    // The fallen unit's last view holds this long before moving to the quarter view.
+    // 쓰러진 유닛의 마지막 시점을 이 시간 동안 유지한 뒤 쿼터뷰로 넘어갑니다.
     UPROPERTY(EditDefaultsOnly, Category = "Combat|Camera", meta = (ClampMin = "0", ClampMax = "3"))
-    float FirstPersonDeathHoldSeconds = 1.f;
+    float FollowDeathHoldSeconds = 1.f;
 
     UPROPERTY(EditDefaultsOnly, Category = "Combat|Camera", meta = (ClampMin = "0", ClampMax = "2"))
-    float FirstPersonSwitchBlendSeconds = 0.6f;
+    float FollowSwitchBlendSeconds = 0.6f;
+
+    UPROPERTY(EditDefaultsOnly, Category = "Combat|Camera", meta = (ClampMin = "0", ClampMax = "3"))
+    float OverviewBlendSeconds = 1.5f;
 
 private:
     void UpdateRoundCamera();
-    // Auto battle: top view during the intro, then the first-person view of the local player's character.
-    // 자동 전투: 소개 동안 탑뷰, 이후 로컬 플레이어 캐릭터의 1인칭 시점입니다.
+    // Auto battle: top view during the intro, then the third-person view of the local player's character, or the quarter view once none stands.
+    // 자동 전투: 소개 동안 탑뷰, 이후 로컬 플레이어 캐릭터의 3인칭 시점이며 모두 쓰러지면 쿼터뷰입니다.
     void UpdateAutoBattleCamera();
-    AUnitBase* ChooseFirstPersonUnit() const;
-    bool IsFirstPersonViewActive() const;
+    AUnitBase* ChooseFollowUnit() const;
+    ACombatFollowCamera* PrepareNextFollowCamera(int32& OutIndex, FMinimalViewInfo& OutTemplatePOV);
+    bool IsFollowViewActive() const;
     void ToggleAutoBattleView();
     void ReturnToTacticalCamera(bool bImmediate = false);
     bool CanSelectRoundWorldTarget() const;
@@ -120,9 +124,9 @@ private:
     // Two cameras alternate so a switch between allies blends instead of cutting.
     // 아군 간 전환이 끊기지 않고 블렌드되도록 카메라 두 대를 번갈아 씁니다.
     UPROPERTY(Transient)
-    TArray<TObjectPtr<ACombatFirstPersonCamera>> FirstPersonCameras;
-    int32 ActiveFirstPersonCamera = INDEX_NONE;
-    TWeakObjectPtr<AUnitBase> FirstPersonUnit;
-    double FirstPersonDeathTime = -1.0;
+    TArray<TObjectPtr<ACombatFollowCamera>> FollowCameras;
+    int32 ActiveFollowCamera = INDEX_NONE;
+    TWeakObjectPtr<AUnitBase> FollowUnit;
+    double FollowDeathTime = -1.0;
     bool bPreferTacticalView = false;
 };

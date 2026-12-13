@@ -733,7 +733,17 @@ ATownBuilding* AGameplayPlayerController::FindTownBuilding(FGameplayTag TownTag,
     ATownBuilding* Found = nullptr;
     for (TActorIterator<ATownBuilding> It(GetWorld()); It; ++It)
     {
-        if (It->GetSlotIndex() == SlotIndex && It->BelongsToTown(TownTag) && (!Found || It->GetPathName() < Found->GetPathName())) Found = *It;
+        if (!It->IsDeparture() && It->GetSlotIndex() == SlotIndex && It->BelongsToTown(TownTag) && (!Found || It->GetPathName() < Found->GetPathName())) Found = *It;
+    }
+    return Found;
+}
+
+ATownBuilding* AGameplayPlayerController::FindTownDeparture(FGameplayTag TownTag) const
+{
+    ATownBuilding* Found = nullptr;
+    for (TActorIterator<ATownBuilding> It(GetWorld()); It; ++It)
+    {
+        if (It->IsDeparture() && It->BelongsToTown(TownTag) && (!Found || It->GetPathName() < Found->GetPathName())) Found = *It;
     }
     return Found;
 }
@@ -813,6 +823,11 @@ bool AGameplayPlayerController::SelectTownBuildingAtScreen(const FVector2D& Scre
             Nearest = *It;
             NearestDistance = Distance;
         }
+    }
+    if (Nearest && Nearest->IsDeparture())
+    {
+        RequestLeaveRunEncounter();
+        return true;
     }
     if (!Nearest || !View.EncounterProgress.Offers.IsValidIndex(Nearest->GetSlotIndex())) return false;
     RequestSelectRunEncounter(View.EncounterProgress.Offers[Nearest->GetSlotIndex()].EncounterId);
