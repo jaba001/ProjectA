@@ -112,7 +112,7 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 - 21번: 소유 정보가 없는 기존 대상은 변경하지 않고 중단한다. 명세 [MonsterContentSpecs.json](MonsterContentSpecs.json).
 - 22번: 검토한 `Saved/Automation/AssetCleanup/DeletionPlan.json`만 처리한다(`schema_version=1`, `base_commit`, `retained_roots`, 대상별 `package`·`asset_class`·`file`·`bytes`·`sha256`). 계획을 자동 생성하지 않으며 `/Game/User_JeHoon/`의 AnimSequence·몽타주·AnimBlueprint·BlendSpace만 허용한다. 계획과 HEAD가 일치해야 하므로 검증은 커밋 전에 실행한다.
 
-## 24~28 스킬·VFX
+## 24~29 스킬·VFX
 
 | 번호 | 도구 | 기본 실행 | 옵션·결과 |
 |---|---|---|---|
@@ -121,6 +121,7 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 | 26 | `CreateDrGameSkills.py` | 스킬 60개·상점 풀·Run 풀 작성, 기본 파티 연결 | 아래 참조 |
 | 27 | `AuditSkillVfxDirections.py` | 스킬 DA의 체인·Niagara 방향 값 감사 | `-ChainSkillsAudit`. 결과 `Saved/Automation/SkillVfxDirection/AssetAudit.json` |
 | 28 | `CreateSkillVfxDirectionDerivatives.py` | 기존 파생본 읽기 전용 검사 | `-SkillVfxDirectionAuthor`(가시엄니 파생본 1개 작성) |
+| 29 | `ConfigureMagicCastMontages.py` | 마법 시전 몽타주 3개 작성, DrGame 마법 스킬 56개의 빈 `CastMontage`만 채움 | `-MagicCastVerifyOnly`. 결과 `Saved/Automation/MagicCastMontages.json`. 원본은 11번 `-ParagonAnimationPaths=gideonManny/Attack/Primary_Attack_A_Medium,MurielManny/ConsecratedGround_Cast,MurielManny/LifeLock_Fire` |
 
 - 24번: 적용·검증은 커밋 전, 명세의 기준 HEAD에서 한다. 커밋 후 다시 적용하지 않는다.
 - 26번 명세 [DrGameSkillSpecs.json](DrGameSkillSpecs.json). 재실행으로 수동 수정을 덮어쓰지 않는다. 각 옵션에 `-DrGameSkillsVerifyOnly`를 함께 주면 읽기 전용 검사다. 마이그레이션 옵션끼리는 함께 쓸 수 없다.
@@ -136,7 +137,7 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 - 체인 명세 `profiles.link.chain`의 필수 키: `max_targets`·`jump_distance`·`jump_interval_seconds`·`damage_multiplier_per_jump`.
 - 방향 수정 순서: 28번 작성 → 26번 `-DrGameSkillsUpdateVfxDirections` → 별도 프로세스에서 28번 기본 검사·26번 방향 VerifyOnly·27번 감사.
 
-## 29~33 회복 스킬
+## 30~33 회복 스킬
 
 | 번호 | 도구 | 기본 실행 | 옵션·결과 |
 |---|---|---|---|

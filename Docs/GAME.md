@@ -42,6 +42,7 @@
 - 쿨타임: 유닛의 모든 스킬이 하나를 공유하며 사용한 스킬의 값만큼 막는다. 값은 `SKILL_COOLDOWNS`(전부 3초 시험값, 행 없는 스킬 3초).
 - MP·탄약이 부족하거나 대상이 없어 쓸 스킬이 없으면 대체 스킬 타격(비무장 스킬, `Skill.AI.Fallback`)을 쓴다.
 - 적중은 서버 충돌 판정(근접 sweep·범위 overlap·투사체). 명중 확률 없음.
+- 마법 시전 몽타주(Paragon, 선딜 0.3초에 발동): 투사체·직선·연쇄 Gideon `AM_MagicProjectileCast`(1.2초), 범위 Muriel `AM_MagicAreaCast`(2.3초), 회복·보호막 Muriel `AM_MagicSupportCast`(1.3초).
 - 시점: 탑뷰 2.5초 → 자기 캐릭터 3인칭(뒤 위쪽, 자동 전투는 아군이 모두 AI라 첫 생존 아군). 따라가던 캐릭터가 쓰러지면 다른 아군으로 넘어가지 않고 생존 유닛 전체를 담는 쿼터뷰, 종료 시 탑뷰. `V`로 탑뷰 전환.
 - 체크포인트는 전투 시작 시점. 강제 종료 시 전투를 처음부터 다시 한다.
 - 설정: `DefaultGame.ini` `[/Script/ProjectA.ProjectAAutoBattleSettings]`.
