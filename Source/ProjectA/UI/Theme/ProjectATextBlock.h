@@ -13,4 +13,5 @@ class PROJECTA_API UProjectATextBlock : public UTextBlock
 
 protected:
     virtual TSharedRef<SWidget> RebuildWidget() override;
+    virtual void SynchronizeProperties() override;
 };

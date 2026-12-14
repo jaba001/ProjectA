@@ -33,6 +33,22 @@
 
 namespace UiLayoutScreenshots
 {
+    // Review viewport size; -ProjectAUiReviewSize=WxH checks smaller or odd aspect windows.
+    // 검수 뷰포트 크기이며 -ProjectAUiReviewSize=WxH로 작거나 비율이 다른 창을 검사합니다.
+    static FIntPoint ReviewSize()
+    {
+        FString Value;
+        int32 Width = 0;
+        int32 Height = 0;
+        FString Left, Right;
+        if (FParse::Value(FCommandLine::Get(), TEXT("ProjectAUiReviewSize="), Value) && Value.Split(TEXT("x"), &Left, &Right))
+        {
+            Width = FCString::Atoi(*Left);
+            Height = FCString::Atoi(*Right);
+        }
+        return Width >= 320 && Height >= 240 ? FIntPoint(Width, Height) : FIntPoint(1280, 720);
+    }
+
     template <typename T>
     T* Screen(UWorld* World)
     {
@@ -255,9 +271,9 @@ namespace UiLayoutScreenshots
             Settings->SetPlayNumberOfClients(1);
             Settings->SetRunUnderOneProcess(true);
             Settings->bLaunchSeparateServer = false;
-            Settings->NewWindowWidth = 1280;
-            Settings->NewWindowHeight = 720;
-            Settings->SetClientWindowSize(FIntPoint(1280, 720));
+            Settings->NewWindowWidth = ReviewSize().X;
+            Settings->NewWindowHeight = ReviewSize().Y;
+            Settings->SetClientWindowSize(ReviewSize());
             if (!TodoReviewWindowPlacement::Configure(Test, Settings.Get())) return End();
             FRequestPlaySessionParams Params;
             Params.EditorPlaySettings = Settings.Get();
@@ -277,10 +293,10 @@ namespace UiLayoutScreenshots
             const TSharedPtr<SWindow> Window = Widget.IsValid() ? FSlateApplication::Get().FindWidgetWindow(Widget.ToSharedRef()) : nullptr;
             if (!Viewport || !Viewport->Viewport || !Window.IsValid()) return false;
             const FIntPoint Size = Viewport->Viewport->GetSizeXY();
-            if (Size == FIntPoint(1280, 720)) return TodoReviewWindowPlacement::Ensure(Test, World);
+            if (Size == ReviewSize()) return TodoReviewWindowPlacement::Ensure(Test, World);
             if (LastResizeFrame > 0 && GFrameCounter - LastResizeFrame < 10) return false;
-            if (!Check(++ResizeAttempts <= 6 && Size.X > 0 && Size.Y > 0, TEXT("The review viewport converges to 1280x720."))) return false;
-            Window->Resize(Window->GetClientSizeInScreen() + FVector2D(1280 - Size.X, 720 - Size.Y));
+            if (!Check(++ResizeAttempts <= 6 && Size.X > 0 && Size.Y > 0, TEXT("The review viewport converges to the requested size."))) return false;
+            Window->Resize(Window->GetClientSizeInScreen() + FVector2D(ReviewSize().X - Size.X, ReviewSize().Y - Size.Y));
             LastResizeFrame = GFrameCounter;
             ResetWarm();
             return false;
@@ -390,7 +406,8 @@ bool FUiLayoutScreenshotReview::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("A fresh owned save slot protects existing Runs."), Slot.StartsWith(Prefix) && !UGameplayStatics::DoesSaveGameExist(Slot, 0))) return false;
     FString OutputRoot;
     if (!TodoReviewWindowPlacement::OutputRoot(this, OutputRoot)) return false;
-    const FString Output = OutputRoot / TEXT("UiLayout");
+    const FIntPoint Size = UiLayoutScreenshots::ReviewSize();
+    const FString Output = OutputRoot / (Size == FIntPoint(1280, 720) ? FString(TEXT("UiLayout")) : FString::Printf(TEXT("UiLayout_%dx%d"), Size.X, Size.Y));
     IFileManager::Get().MakeDirectory(*Output, true);
     ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/User_JeHoon/LEVEL/Core/MainMenu")));
     FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<UiLayoutScreenshots::FReview>(this, Slot, Output));

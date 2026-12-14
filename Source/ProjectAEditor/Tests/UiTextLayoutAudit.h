@@ -123,9 +123,10 @@ namespace UiTextLayoutAudit
                 const float LineHeight = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(TEXT("가"), Block.GetFont()).Y;
                 const int32 RenderedLines = LineHeight > 0.f ? FMath::RoundToInt((Desired.Y - Block.GetMargin().GetTotalSpaceAlong<Orient_Vertical>()) / LineHeight) : Stats.Lines;
                 for (float Shrink = 0.98f; Width < FLT_MAX && Stats.Lines < RenderedLines && Shrink >= 0.84f; Shrink -= 0.02f) Stats = MeasureWrap(Text, Block.GetFont(), Width * Shrink);
-                // Only text that wraps beyond its authored paragraphs is judged; a small tolerance absorbs centered labels sized to their text.
-                // 작성된 문단보다 줄이 늘어나는 텍스트만 판정하며 글자 폭에 맞춘 가운데 라벨은 작은 허용치로 제외합니다.
-                if (Width < FLT_MAX && Stats.WidestWord > Width + 2.f) Add(TEXT("단어 중간 분할"));
+                // Only text whose rendered height shows more lines than its authored paragraphs is judged; the scale-1 simulation alone misreads tight labels at small UI scales.
+                // 렌더링 높이상 작성된 문단보다 줄이 많은 텍스트만 판정합니다. 배율 1 시뮬레이션만으로는 작은 UI 배율의 꽉 찬 라벨을 줄바꿈으로 오판합니다.
+                if (RenderedLines <= Stats.Paragraphs) {}
+                else if (Width < FLT_MAX && Stats.WidestWord > Width + 2.f) Add(TEXT("단어 중간 분할"));
                 else if (Width < FLT_MAX && Stats.Lines > Stats.Paragraphs)
                 {
                     if (Stats.Lines >= 3 && Stats.Lines >= Stats.Words) Add(TEXT("단어마다 줄바꿈"));
