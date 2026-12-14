@@ -90,9 +90,14 @@ FText RunItemPresentation::PotionEffect(const FRunPotionDefinition& Potion)
     return Potion.bRestoreFull ? FText::Format(NSLOCTEXT("RunPotion", "FullEffect", "{0} 전부 회복"), Resource) : FText::Format(NSLOCTEXT("RunPotion", "AmountEffect", "{0} {1} 회복"), Resource, FText::AsNumber(Potion.Amount));
 }
 
+FText RunItemPresentation::BaseName(const FRunItemDefinition& Item)
+{
+    return ProjectALocalization::AssetName(Item.Asset, Item.DisplayName.IsEmpty() ? FText::FromString(Item.Asset.GetAssetName()) : Item.DisplayName);
+}
+
 FText RunItemPresentation::Name(const FRunItemDefinition& Item, const TArray<FRunWeaponRarityRule>& Rarities)
 {
-    const FText Name = ProjectALocalization::AssetName(Item.Asset, Item.DisplayName.IsEmpty() ? FText::FromString(Item.Asset.GetAssetName()) : Item.DisplayName);
+    const FText Name = BaseName(Item);
     const FRunWeaponRarityRule* Rarity = FindRarity(Item, Rarities);
     return Rarity ? FText::Format(NSLOCTEXT("RunItem", "RarityName", "[{0}] {1}"), RunItemPresentation::RarityName(*Rarity), Name) : Name;
 }

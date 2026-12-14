@@ -648,7 +648,9 @@ void UCombatRoundPlanningWidget::RefreshPartyCards(const ACombatRoundCoordinator
                 if (!Skill || RunRecoveryRules::IsConsumable(*Skill)) continue;
                 const float Remaining = Unit->SkillCooldowns.IsValidIndex(SkillIndex) ? Unit->SkillCooldowns[SkillIndex] : 0.f;
                 const FText State = Remaining > 0.f ? FText::Format(NSLOCTEXT("CombatPlanning", "CooldownRemaining", "{0}초"), FText::AsNumber(Remaining, &Seconds)) : NSLOCTEXT("CombatPlanning", "CooldownReady", "준비");
-                Detail = FText::Format(NSLOCTEXT("CombatPlanning", "DetailCooldown", "{0}\n{1} · {2}"), Detail, SkillName(*Skill), State);
+                // A no-break space keeps the charge state on the skill's line in the narrow party card.
+                // 좁은 파티 카드에서 충전 상태가 스킬 이름 줄에 붙어 있도록 줄바꿈 없는 공백을 씁니다.
+                Detail = FText::Format(NSLOCTEXT("CombatPlanning", "DetailCooldown", "{0}\n{1} {2}"), Detail, SkillName(*Skill), State);
             }
         }
         else if (Unit->HP > 0.f && Unit->bReady) Detail = FText::Format(NSLOCTEXT("CombatPlanning", "DetailReady", "{0}\n준비 완료"), Detail);
@@ -850,7 +852,7 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
             // 소개 동안 탑뷰로 전장 전체를 보여 주고 이후 3인칭으로 전투를 이어 갑니다.
             const bool bIntro = View.Phase == ECombatRoundPhase::Planning;
             ReadyLabel = bIntro ? NSLOCTEXT("CombatPlanning", "AutoBattleIntroLabel", "전장 확인 중") : NSLOCTEXT("CombatPlanning", "AutoBattleLabel", "자동 전투 중");
-            InputHint = bIntro ? NSLOCTEXT("CombatPlanning", "AutoBattleIntroHint", "곧 3인칭 자동 전투가 시작됩니다. V: 3인칭 / 탑뷰 전환") : NSLOCTEXT("CombatPlanning", "AutoBattleHint", "모든 유닛이 쿨타임이 끝난 스킬을 자동으로 사용합니다. V: 3인칭 / 탑뷰 전환");
+            InputHint = bIntro ? NSLOCTEXT("CombatPlanning", "AutoBattleIntroHint", "곧 3인칭 자동 전투가 시작됩니다.\nV: 3인칭/탑뷰 전환") : NSLOCTEXT("CombatPlanning", "AutoBattleHint", "모든 유닛이 쿨타임이 끝난 스킬을 자동으로 사용합니다.\nV: 3인칭/탑뷰 전환");
         }
         else if (View.Phase != ECombatRoundPhase::Planning)
         {

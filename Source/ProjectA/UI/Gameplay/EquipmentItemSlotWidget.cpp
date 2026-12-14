@@ -19,6 +19,8 @@
 #include "UI/Gameplay/RunItemPresentation.h"
 #include "UI/Gameplay/ShopItemTooltipWidget.h"
 #include "UI/Theme/DemonicUITheme.h"
+#include "UI/Theme/ProjectATextFit.h"
+#include "Components/ScaleBox.h"
 
 void UEquipmentItemSlotWidget::NativeOnInitialized()
 {
@@ -34,7 +36,9 @@ void UEquipmentItemSlotWidget::NativeOnInitialized()
     SlotText = WidgetTree->ConstructWidget<UProjectATextBlock>();
     SlotText->SetJustification(ETextJustify::Center);
     Theme.StyleText(SlotText, false, 13);
-    Content->AddChildToVerticalBox(SlotText)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 5.0f));
+    // Narrow slot labels shrink instead of clipping, so every label stays whole on one line.
+    // 좁은 슬롯 이름은 잘리지 않고 축소되어 항상 한 줄에 온전히 보입니다.
+    Content->AddChildToVerticalBox(ProjectATextFit::ShrinkToFit(*WidgetTree, SlotText))->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 5.0f));
     IconSize = WidgetTree->ConstructWidget<USizeBox>();
     Content->AddChildToVerticalBox(IconSize)->SetHorizontalAlignment(HAlign_Center);
     Frame = WidgetTree->ConstructWidget<UBorder>();
@@ -44,15 +48,12 @@ void UEquipmentItemSlotWidget::NativeOnInitialized()
     Icon = WidgetTree->ConstructWidget<UImage>();
     Icon->SetVisibility(ESlateVisibility::HitTestInvisible);
     Frame->SetContent(Icon);
-    // Narrow slots keep one line with an ellipsis so every slot has the same height in any language; the tooltip shows the full name.
-    // 좁은 슬롯은 한 줄과 말줄임표로 언어와 관계없이 높이를 통일하며 전체 이름은 툴팁에서 보여 줍니다.
+    // Narrow slots keep one shrunken line so every slot has the same height in any language; the tooltip shows the full name.
+    // 좁은 슬롯은 축소한 한 줄로 언어와 관계없이 높이를 통일하며 전체 이름은 툴팁에서 보여 줍니다.
     ItemText = WidgetTree->ConstructWidget<UProjectATextBlock>();
-    ItemText->SetAutoWrapText(false);
-    ItemText->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
-    ItemText->SetClipping(EWidgetClipping::ClipToBounds);
     ItemText->SetJustification(ETextJustify::Center);
     Theme.StyleText(ItemText, false, 13);
-    Content->AddChildToVerticalBox(ItemText)->SetPadding(FMargin(0.0f, 6.0f, 0.0f, 4.0f));
+    Content->AddChildToVerticalBox(ProjectATextFit::ShrinkToFit(*WidgetTree, ItemText))->SetPadding(FMargin(0.0f, 6.0f, 0.0f, 4.0f));
     StateText = WidgetTree->ConstructWidget<UProjectATextBlock>();
     StateText->SetAutoWrapText(false);
     StateText->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
@@ -137,7 +138,9 @@ void UEquipmentItemSlotWidget::RefreshSlot(FGuid InCharacterId, int32 InRevision
     else Theme.SetEquipmentIcon(Icon, EmptyIcon);
     Icon->SetColorAndOpacity(Item ? FLinearColor::White : FLinearColor(0.62f, 0.56f, 0.46f, 0.72f));
     Card->SetRenderOpacity(bListPresentation || !Item || bSupported ? 1.0f : 0.6f);
-    const FText ItemName = Item ? RunItemPresentation::Name(*Item, DisplayedRarities) : NSLOCTEXT("Equipment", "Empty", "미장착");
+    // Slot cards show rarity through the name color, so only the list row keeps the bracketed rarity prefix.
+    // 슬롯 카드는 이름 색으로 등급을 보여 주므로 목록 행에만 대괄호 등급 접두어를 붙입니다.
+    const FText ItemName = !Item ? NSLOCTEXT("Equipment", "Empty", "미장착") : bListPresentation ? RunItemPresentation::Name(*Item, DisplayedRarities) : RunItemPresentation::BaseName(*Item);
     Theme.StyleText(ItemText, false, bListPresentation ? 16 : 13);
     if (const FRunWeaponRarityRule* Rarity = RunItemPresentation::FindRarity(DisplayedItem, DisplayedRarities)) ItemText->SetColorAndOpacity(Rarity->Color);
     ItemText->SetText(bListPresentation && Item ? FText::Format(NSLOCTEXT("Equipment", "ListItem", "{0} (1)"), ItemName) : ItemName);

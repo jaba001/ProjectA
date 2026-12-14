@@ -1,0 +1,166 @@
+#pragma once
+
+#include "Components/TextBlock.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/World.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Rendering/SlateRenderer.h"
+#include "UObject/UObjectIterator.h"
+#include "Widgets/SViewport.h"
+#include "Widgets/Text/STextBlock.h"
+
+namespace UiTextLayoutAudit
+{
+    struct FIssue
+    {
+        FString Kind;
+        FString Widget;
+        FString Text;
+        FVector2D Allotted = FVector2D::ZeroVector;
+        FVector2D Desired = FVector2D::ZeroVector;
+    };
+
+    struct FWrapStats
+    {
+        int32 Paragraphs = 0;
+        int32 Lines = 0;
+        int32 Words = 0;
+        float WidestWord = 0.f;
+        bool bShortLastLine = false;
+        bool bDanglingSeparator = false;
+    };
+
+    inline bool IsSeparator(const FString& Word)
+    {
+        return Word == TEXT("·") || Word == TEXT("/") || Word == TEXT("|") || Word == TEXT("-") || Word == TEXT(":") || Word.EndsWith(TEXT(":"));
+    }
+
+    // Greedy word wrap with the same whitespace boundaries as the project line-break policy.
+    // 프로젝트 줄바꿈 정책과 같은 공백 경계로 단어를 채워 줄 상태를 계산합니다.
+    inline FWrapStats MeasureWrap(const FString& Text, const FSlateFontInfo& Font, float Width)
+    {
+        const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+        const float Space = Measure->Measure(TEXT(" "), Font).X;
+        FWrapStats Stats;
+        TArray<FString> Paragraphs;
+        Text.ParseIntoArrayLines(Paragraphs, false);
+        for (const FString& Paragraph : Paragraphs)
+        {
+            ++Stats.Paragraphs;
+            TArray<FString> Words;
+            Paragraph.ParseIntoArrayWS(Words);
+            float Line = -1.f;
+            int32 Lines = 0;
+            int32 LastLineWords = 0;
+            FString Previous;
+            for (const FString& Word : Words)
+            {
+                const float WordWidth = Measure->Measure(Word, Font).X;
+                Stats.WidestWord = FMath::Max(Stats.WidestWord, WordWidth);
+                ++Stats.Words;
+                if (Line < 0.f || Line + Space + WordWidth > Width)
+                {
+                    // A wrapped line that ends on a separator splits a "name · value" pair across lines.
+                    // 구분자로 끝난 줄은 "이름 · 값" 묶음을 두 줄로 갈라 놓습니다.
+                    if (Line >= 0.f && IsSeparator(Previous)) Stats.bDanglingSeparator = true;
+                    ++Lines;
+                    Line = WordWidth;
+                    LastLineWords = 1;
+                }
+                else
+                {
+                    Line += Space + WordWidth;
+                    ++LastLineWords;
+                }
+                Previous = Word;
+            }
+            Stats.Lines += FMath::Max(1, Lines);
+            Stats.bShortLastLine |= Lines > 1 && LastLineWords == 1 && Previous.Len() <= 2;
+        }
+        return Stats;
+    }
+
+    struct FContext
+    {
+        FSlateRect Clip;
+        bool bHasClip = false;
+        bool bScrolling = false;
+    };
+
+    inline void Visit(const TSharedRef<SWidget>& Widget, FContext Context, const TMap<const SWidget*, const UTextBlock*>& Owners, TArray<FIssue>& OutIssues)
+    {
+        if (!Widget->GetVisibility().IsVisible()) return;
+        const FGeometry& Geometry = Widget->GetTickSpaceGeometry();
+        const FName Type = Widget->GetType();
+        if (Type == TEXT("STextBlock"))
+        {
+            const STextBlock& Block = static_cast<const STextBlock&>(Widget.Get());
+            const FString Text = Block.GetText().ToString().TrimStartAndEnd();
+            const FVector2D Allotted = Geometry.GetLocalSize();
+            const FVector2D Desired = Block.GetDesiredSize();
+            if (!Text.IsEmpty() && Allotted.X > 1.f && Allotted.Y > 1.f)
+            {
+                const UTextBlock* const* Owner = Owners.Find(&Block);
+                const FString Name = Owner ? (*Owner)->GetPathName() : TEXT("(Slate)");
+                auto Add = [&](const TCHAR* Kind)
+                {
+                    OutIssues.Add({Kind, Name, Text, Allotted, Desired});
+                };
+                // Desired beyond the allotted box means the text is clipped or spills outside its control.
+                // 원하는 크기가 할당 영역보다 크면 텍스트가 잘리거나 컨트롤 밖으로 넘칩니다.
+                if (Desired.X > Allotted.X + 1.5f) Add(TEXT("가로 넘침"));
+                if (Desired.Y > Allotted.Y + 1.5f) Add(TEXT("세로 잘림"));
+                // A clipping ancestor outside a scroll view hides whatever part of the text lies beyond it.
+                // 스크롤 영역이 아닌 잘라내는 상위 위젯 밖으로 나간 텍스트 부분은 보이지 않습니다.
+                const FSlateRect Rect = Geometry.GetLayoutBoundingRect();
+                if (Context.bHasClip && !Context.bScrolling && (Rect.Right > Context.Clip.Right + 2.f || Rect.Bottom > Context.Clip.Bottom + 2.f || Rect.Left < Context.Clip.Left - 2.f || Rect.Top < Context.Clip.Top - 2.f)) Add(TEXT("상위 영역 밖 잘림"));
+                float Width = Block.GetAutoWrapText() ? Allotted.X - Block.GetMargin().GetTotalSpaceAlong<Orient_Horizontal>() : FLT_MAX;
+                if (Owner && (*Owner)->GetWrapTextAt() > 0.f) Width = FMath::Min(Width, (*Owner)->GetWrapTextAt());
+                FWrapStats Stats = MeasureWrap(Text, Block.GetFont(), Width);
+                // Outline and shaping make rendered lines slightly wider than the raw measure, so match the rendered line count first.
+                // 외곽선과 글자 조합 때문에 실제 줄이 측정보다 약간 넓으므로 먼저 실제 렌더링 줄 수에 맞춥니다.
+                const float LineHeight = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(TEXT("가"), Block.GetFont()).Y;
+                const int32 RenderedLines = LineHeight > 0.f ? FMath::RoundToInt((Desired.Y - Block.GetMargin().GetTotalSpaceAlong<Orient_Vertical>()) / LineHeight) : Stats.Lines;
+                for (float Shrink = 0.98f; Width < FLT_MAX && Stats.Lines < RenderedLines && Shrink >= 0.84f; Shrink -= 0.02f) Stats = MeasureWrap(Text, Block.GetFont(), Width * Shrink);
+                // Only text that wraps beyond its authored paragraphs is judged; a small tolerance absorbs centered labels sized to their text.
+                // 작성된 문단보다 줄이 늘어나는 텍스트만 판정하며 글자 폭에 맞춘 가운데 라벨은 작은 허용치로 제외합니다.
+                if (Width < FLT_MAX && Stats.WidestWord > Width + 2.f) Add(TEXT("단어 중간 분할"));
+                else if (Width < FLT_MAX && Stats.Lines > Stats.Paragraphs)
+                {
+                    if (Stats.Lines >= 3 && Stats.Lines >= Stats.Words) Add(TEXT("단어마다 줄바꿈"));
+                    else if (Stats.bDanglingSeparator) Add(TEXT("구분자에서 분할"));
+                    else if (Stats.bShortLastLine) Add(TEXT("짧은 단어 홀로 남음"));
+                }
+            }
+        }
+        if (Type == TEXT("SScrollBox") || Type == TEXT("SScrollPanel") || Type == TEXT("SListView") || Type == TEXT("STileView")) Context.bScrolling = true;
+        if (Widget->GetClipping() != EWidgetClipping::Inherit && Widget->GetClipping() != EWidgetClipping::OnDemand)
+        {
+            const FSlateRect Rect = Geometry.GetLayoutBoundingRect();
+            Context.Clip = Context.bHasClip ? Context.Clip.IntersectionWith(Rect) : Rect;
+            Context.bHasClip = true;
+        }
+        FChildren* Children = Widget->GetChildren();
+        for (int32 Index = 0; Children && Index < Children->Num(); ++Index) Visit(Children->GetChildAt(Index), Context, Owners, OutIssues);
+    }
+
+    // Audit every visible text block in the PIE viewport at its actual laid-out size.
+    // PIE 뷰포트에 보이는 모든 텍스트 블록을 실제 배치 크기로 검사합니다.
+    inline TArray<FIssue> Run(UWorld* World)
+    {
+        TArray<FIssue> Issues;
+        UGameViewportClient* Viewport = World ? World->GetGameViewport() : nullptr;
+        const TSharedPtr<SViewport> Root = Viewport ? Viewport->GetGameViewportWidget() : nullptr;
+        if (!Root.IsValid()) return Issues;
+        TMap<const SWidget*, const UTextBlock*> Owners;
+        for (TObjectIterator<UTextBlock> It; It; ++It)
+        {
+            if (It->GetWorld() != World) continue;
+            const TSharedPtr<SWidget> Cached = It->GetCachedWidget();
+            if (Cached.IsValid()) Owners.Add(Cached.Get(), *It);
+        }
+        Visit(Root.ToSharedRef(), FContext(), Owners, Issues);
+        return Issues;
+    }
+}

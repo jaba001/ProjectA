@@ -28,6 +28,9 @@ namespace RunItemPresentation
     // 물약 상점과 인벤토리 가방이 함께 쓰는 물약 회복 효과 문구입니다.
     FText PotionEffect(const FRunPotionDefinition& Potion);
     FText Name(const FRunItemDefinition& Item, const TArray<FRunWeaponRarityRule>& Rarities);
+    // Item name without the rarity prefix, for narrow cards that show rarity through color.
+    // 등급을 색으로 보여 주는 좁은 카드용 등급 접두어 없는 아이템 이름입니다.
+    FText BaseName(const FRunItemDefinition& Item);
     FText SkillName(const USkillDefinitionDataAsset* Skill);
     FText SkillDescription(const USkillDefinitionDataAsset* Skill);
     PROJECTA_API FText GrantedSkills(const FRunItemDefinition& Item, bool bIncludeStats = true);

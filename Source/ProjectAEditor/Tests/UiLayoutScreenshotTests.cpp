@@ -22,6 +22,7 @@
 #include "RunEncounterPIEHelpers.h"
 #include "Tests/AutomationEditorCommon.h"
 #include "TodoReviewWindowPlacement.h"
+#include "UiTextLayoutAudit.h"
 #include "UI/MainMenu/CharacterCreationWidget.h"
 #include "UI/MainMenu/EncyclopediaWidget.h"
 #include "UI/MainMenu/GameModeSelectionWidget.h"
@@ -67,7 +68,7 @@ namespace UiLayoutScreenshots
                 if (UGameplayStatics::DoesSaveGameExist(Slot, 0)) UGameplayStatics::DeleteGameInSlot(Slot, 0);
                 return true;
             }
-            if (Now - Started > 300.0 || Now - StageStarted > 90.0)
+            if (Now - Started > 480.0 || Now - StageStarted > 150.0)
             {
                 Check(false, FString::Printf(TEXT("UI layout review timed out at stage %d."), Stage));
                 return End();
@@ -170,7 +171,10 @@ namespace UiLayoutScreenshots
                     bCapturedChoice = true;
                     const TArray<FRunEncounterOffer>& Offers = Run->GetEncounterProgress().Offers;
                     if (!Check(Offers.Num() > 0, TEXT("The encounter offers at least one branch."))) return End();
-                    Controller->RequestSelectRunEncounter(Offers[0].EncounterId);
+                    // After one shop visit, accept the town quest so the review reaches the map and combat screens.
+                    // 상점을 한 번 본 뒤에는 마을 퀘스트를 받아 지도와 전투 화면까지 진행합니다.
+                    if (bCapturedShop) Controller->RequestLeaveRunEncounter();
+                    else Controller->RequestSelectRunEncounter(Offers[0].EncounterId);
                 }
                 else
                 {
@@ -202,9 +206,29 @@ namespace UiLayoutScreenshots
             }
             if (Phase == ERunPhase::Combat)
             {
+                if (bCapturedCombat)
+                {
+                    // Capture the running auto battle once its cooldown lists have changed from the opening state.
+                    // 시작 상태에서 쿨타임 목록이 바뀐 진행 중 자동 전투를 한 번 캡처합니다.
+                    if (!bCapturedAutoBattle && Warm(World, 120, 8.f))
+                    {
+                        if (!Capture(World, TEXT("11_CombatAuto"))) return End();
+                        bCapturedAutoBattle = true;
+                    }
+                    return false;
+                }
                 const ACombatRoundCoordinator* Round = Controller->GetRoundCoordinator();
                 if (!Round || Round->GetView().Phase != ECombatRoundPhase::Planning || !Controller->IsRoundInputEnabled() || !Warm(World, 60, 2.f)) return false;
                 if (!Capture(World, TEXT("10_Combat"))) return End();
+                bCapturedCombat = true;
+                ResetWarm();
+                StageStarted = FPlatformTime::Seconds();
+                return false;
+            }
+            if (bCapturedCombat && (Phase == ERunPhase::Result || Phase == ERunPhase::Defeat || Phase == ERunPhase::Complete))
+            {
+                if (!Warm(World, 30, 1.5f)) return false;
+                if (!Capture(World, TEXT("12_Result"))) return End();
                 return End();
             }
             return false;
@@ -299,6 +323,15 @@ namespace UiLayoutScreenshots
             const FString Filename = Output / (Name + TEXT(".png"));
             if (!Check(!Png.IsEmpty() && FFileHelper::SaveArrayToFile(Png, *Filename), TEXT("The screenshot is written under the review directory."))) return false;
             Test->AddInfo(TEXT("UI layout screenshot: ") + Filename);
+            // Record measured text layout problems next to the screenshot; they are review findings, not failures.
+            // 측정한 텍스트 배치 문제를 스크린샷 옆에 기록하며 실패가 아닌 검수 항목으로 다룹니다.
+            TArray<FString> Lines;
+            for (const UiTextLayoutAudit::FIssue& Issue : UiTextLayoutAudit::Run(World))
+            {
+                Lines.Add(FString::Printf(TEXT("%s | %s | 할당 %.0fx%.0f 필요 %.0fx%.0f | %s"), *Issue.Kind, *Issue.Widget, Issue.Allotted.X, Issue.Allotted.Y, Issue.Desired.X, Issue.Desired.Y, *Issue.Text.Replace(TEXT("\n"), TEXT(" / "))));
+                Test->AddInfo(TEXT("[TextAudit] ") + Name + TEXT(" | ") + Lines.Last());
+            }
+            FFileHelper::SaveStringArrayToFile(Lines, *(Output / (Name + TEXT("_TextAudit.txt"))), FFileHelper::EEncodingOptions::ForceUTF8);
             return true;
         }
 
@@ -342,6 +375,8 @@ namespace UiLayoutScreenshots
         bool bCapturedChoice = false;
         bool bCapturedShop = false;
         bool bCapturedMap = false;
+        bool bCapturedCombat = false;
+        bool bCapturedAutoBattle = false;
     };
 }
 

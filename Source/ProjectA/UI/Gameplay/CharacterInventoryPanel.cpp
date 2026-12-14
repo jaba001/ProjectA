@@ -28,6 +28,8 @@
 #include "UI/Gameplay/GameplayActionButton.h"
 #include "UI/Gameplay/RunItemPresentation.h"
 #include "UI/Theme/DemonicUITheme.h"
+#include "UI/Theme/ProjectATextFit.h"
+#include "Components/ScaleBox.h"
 
 namespace
 {
@@ -127,7 +129,7 @@ void UCharacterInventoryPanel::NativeOnInitialized()
         TabSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
         TabSlot->SetPadding(FMargin(1.0f, 0.0f));
         UVerticalBox* TabContent = WidgetTree->ConstructWidget<UVerticalBox>();
-        CastChecked<UButtonSlot>(Button->AddChild(TabContent))->SetPadding(FMargin(3.0f, 5.0f));
+        CastChecked<UButtonSlot>(Button->AddChild(TabContent))->SetPadding(FMargin(0.0f, 5.0f));
         UHorizontalBox* CountRow = WidgetTree->ConstructWidget<UHorizontalBox>();
         TabContent->AddChildToVerticalBox(CountRow)->SetHorizontalAlignment(HAlign_Center);
         USizeBox* IconSize = WidgetTree->ConstructWidget<USizeBox>();
@@ -142,7 +144,10 @@ void UCharacterInventoryPanel::NativeOnInitialized()
         CountRow->AddChildToHorizontalBox(Count)->SetVerticalAlignment(VAlign_Center);
         UTextBlock* Label = AddText(TabContent, Categories[Index].Label, 12, 0.0f);
         Label->SetJustification(ETextJustify::Center);
-        Label->SetAutoWrapText(false);
+        // Seven tabs share the panel width, so a label shrinks rather than spilling into its neighbor.
+        // 일곱 탭이 패널 폭을 나누므로 라벨은 옆 탭으로 넘치지 않고 축소됩니다.
+        Label->RemoveFromParent();
+        TabContent->AddChildToVerticalBox(ProjectATextFit::ShrinkToFit(*WidgetTree, Label))->SetHorizontalAlignment(HAlign_Center);
         CategoryButtons.Add(Button);
         CategoryCounts.Add(Count);
     }
@@ -408,7 +413,7 @@ void UCharacterInventoryPanel::RefreshInventory(const FGameplayViewState& View, 
     DisplayedMaxMP = Resource ? Resource->MaxMP : 0.0f;
     DisplayedPotions = View.RecoveryState.SchemaVersion == RunRecoveryRules::PotionSchemaVersion ? View.RecoveryState.Potions : TArray<FRunPotionDefinition>();
     bCanUsePotions = Member && Controller && Controller->CanUsePotions(View, CharacterId);
-    if (Resource && Member->CurrentMP >= 0.f) GoldText->SetText(FText::Format(NSLOCTEXT("Inventory", "GoldHPAndMP", "{0} · HP {1}/{2} · MP {3}/{4}"), GoldText->GetText(), FText::AsNumber(Member->CurrentHP), FText::AsNumber(Resource->MaxHP), FText::AsNumber(Member->CurrentMP), FText::AsNumber(Resource->MaxMP)));
+    if (Resource && Member->CurrentMP >= 0.f) GoldText->SetText(FText::Format(NSLOCTEXT("Inventory", "GoldHPAndMP", "{0}\nHP {1}/{2} · MP {3}/{4}"), GoldText->GetText(), FText::AsNumber(Member->CurrentHP), FText::AsNumber(Resource->MaxHP), FText::AsNumber(Member->CurrentMP), FText::AsNumber(Resource->MaxMP)));
     StatusText->SetText(!Member ? NSLOCTEXT("Inventory", "NoInventory", "직접 조작 캐릭터가 없어 표시할 인벤토리가 없습니다.") : Member->CurrentHP == 0.0f ? NSLOCTEXT("Inventory", "DeadInventory", "사망 · 보유 아이템과 스킬 보기") : bCanChangeEquipment ? NSLOCTEXT("Inventory", "ListDragHint", "선택하여 상세 보기 · 슬롯으로 끌어 장착") : NSLOCTEXT("Inventory", "ListReadOnlyHint", "선택하여 상세 보기 · 장비 변경은 상점에서"));
     if (Member && Controller && Controller->IsPotionUsePending()) StatusText->SetText(NSLOCTEXT("RunPotion", "Pending", "물약 사용을 저장하고 있습니다."));
     else if (Member && Controller && !Controller->GetPotionMessage().IsEmpty() && Categories.IsValidIndex(SelectedCategoryIndex) && Categories[SelectedCategoryIndex].bPotions) StatusText->SetText(Controller->GetPotionMessage());

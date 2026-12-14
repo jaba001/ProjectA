@@ -27,6 +27,7 @@
 #include "UI/MainMenu/GameModeSelectionWidget.h"
 #include "UI/MainMenu/RunSurrenderWidget.h"
 #include "UI/Theme/DemonicUITheme.h"
+#include "UI/Theme/ProjectATextFit.h"
 
 void UMainMenuScreenWidget::NativeOnInitialized()
 {
@@ -139,7 +140,11 @@ void UMainMenuScreenWidget::ApplyDemonicStyle()
         if (Label)
         {
             Label->SetJustification(ETextJustify::Center);
-            if (UButtonSlot* LabelSlot = Cast<UButtonSlot>(Label->Slot)) LabelSlot->SetPadding(FMargin(10.0f, 8.0f));
+            // The compact button beside Continue shrinks its label instead of clipping it.
+            // 이어하기 옆의 작은 버튼은 라벨을 자르지 않고 축소합니다.
+            Label->RemoveFromParent();
+            Button_Surrender->SetContent(ProjectATextFit::ShrinkToFit(*WidgetTree, Label));
+            if (UButtonSlot* LabelSlot = Cast<UButtonSlot>(Button_Surrender->GetContentSlot())) LabelSlot->SetPadding(FMargin(4.0f, 8.0f));
         }
     }
     UVerticalBox* MenuBox = Button_NewGame ? Cast<UVerticalBox>(Button_NewGame->GetParent()) : nullptr;
@@ -341,7 +346,9 @@ void UMainMenuScreenWidget::EnsureContinueRow()
     ContinueSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
     ContinueSlot->SetVerticalAlignment(VAlign_Center);
     USizeBox* Size = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("SurrenderSize"));
-    Size->SetWidthOverride(104.0f);
+    // Wide enough for the button frame plus the full label at the menu font size.
+    // 버튼 테두리와 메뉴 글자 크기의 전체 라벨이 들어가는 폭입니다.
+    Size->SetWidthOverride(116.0f);
     Size->SetHeightOverride(40.0f);
     UHorizontalBoxSlot* SurrenderSlot = Row->AddChildToHorizontalBox(Size);
     SurrenderSlot->SetPadding(FMargin(8.0f, 0.0f, 0.0f, 0.0f));
