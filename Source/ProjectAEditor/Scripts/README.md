@@ -199,7 +199,8 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 | 도구 | 기본 실행 | 옵션·결과 |
 |---|---|---|
 | `RestoreSwordTraceMesh.py` | 유닛 BP 6종의 판정 전용 `Sword` 컴포넌트에 `SM_Sword`(BladeBase/BladeTip 소켓) 복구 | 결과 `Saved/RestoreSwordTraceMesh.json`. |
-| `ConfigureTownLevel.py` | 기존 `Core/Town` 검사·갱신(옵션 필수) | `-TownInventoryOnly`, `-TownThemes`, `-TownQuestAndGear`(퀘스트 NPC·장갑·신발 상점 교체 후 다듬기), `-TownPolish`, `-TownFocus`(외곽선 머티리얼 재생성·건물별 `HighlightActors`·포커스 조명 굽기, 덮어씀), `-TownScreenshot`(렌더링이 필요해 `UnrealEditor.exe -ExecutePythonScript=... -RenderOffscreen`으로 실행). 결과 `Saved/Automation/Town`. |
+| `BuildTownThemes.py` (+`TownThemeLib.py`) | 마을 테마 레벨 굽기. 에디터 Python/MCP에서 `wheat_field()`·`hot_spring()`·`lava()`·`mushroom()` 하나씩 실행 | `Generated` 폴더 액터만 교체(그 밖 직접 수정 유지), 머티리얼은 `OVERWRITE_MATERIALS=True`일 때만 갱신. `capture_town(key)`가 `Saved/Automation/TownThemes/<key>`에 전경·상점 캡처. 게임 카메라 검사는 자동화 `ProjectA.Town.ThemeLevels` |
+| `MigrateTownLevels.py` | 1회성: `Core/Town` 안의 세 마을을 `LEVEL/Towns` 레벨로 옮기고 월드 조명에 `WorldLighting` 태그(이미 실행됨, 레벨이 있으면 중단) | - |
 | `BakeCombatArenaEnvironments.py` | `Blueprint/Environment/`에 전투장 환경 Blueprint 3종(MeadowBloom·DungeonStone·IceCitadel) 작성(기존 보존) | `-ArenaEnvironmentOverwrite`, `-ArenaEnvironmentVerifyOnly`. |
 | `BakeEncounterStageVisuals.py` | `DA_EncounterStageVisuals` 작성(기존 보존) | `-EncounterVisualsOverwrite`(Warden 손 부착 변환 갱신) |
 | `ConfigureSnapshotContent.py` | 로컬 Snapshot 검증용 콘텐츠·샘플 슬롯 작성 | [실행 명령](../../../Docs/MULTIPLAYER.md#11-개발-실행-참조) |

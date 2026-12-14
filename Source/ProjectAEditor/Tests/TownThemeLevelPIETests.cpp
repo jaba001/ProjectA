@@ -1,0 +1,215 @@
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Camera/CameraActor.h"
+#include "Components/BoxComponent.h"
+#include "Editor.h"
+#include "Engine/Engine.h"
+#include "EngineUtils.h"
+#include "Game/Town/TownBuilding.h"
+#include "Game/Town/TownLevelSubsystem.h"
+#include "Game/Town/TownThemeDataAsset.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/FileManager.h"
+#include "Misc/Paths.h"
+#include "PlayInEditorDataTypes.h"
+#include "Settings/LevelEditorPlaySettings.h"
+#include "Tests/AutomationEditorCommon.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UnrealType.h"
+#include "UnrealClient.h"
+
+namespace ProjectATownThemeTests
+{
+// Streams every registered town theme into a real PIE Core/Town and checks what the overview camera shows.
+// Each theme needs seven shop slots, a quest NPC and an exit whose click volumes win the click at their own screen point and whose labels stay apart.
+// 등록된 모든 마을 테마를 실제 PIE Core/Town에 스트리밍하고 전경 카메라가 보여 주는 내용을 검사합니다.
+// 테마마다 상점 슬롯 7개·퀘스트 NPC·출구가 있어야 하며 각 클릭 범위가 자기 화면 지점에서 클릭을 받고 이름표가 서로 떨어져 있어야 합니다.
+class FTownThemeLevelsPIE : public IAutomationLatentCommand
+{
+public:
+    explicit FTownThemeLevelsPIE(FAutomationTestBase* InTest) : Test(InTest) {}
+
+    virtual bool Update() override
+    {
+        const double Now = FPlatformTime::Seconds();
+        if (Stage == 0)
+        {
+            for (const TSoftObjectPtr<UTownThemeDataAsset>& Entry : GetDefault<UProjectATownSettings>()->Themes)
+            {
+                if (UTownThemeDataAsset* Theme = Entry.LoadSynchronous()) Themes.Add(Theme);
+            }
+            if (!Check(!Themes.IsEmpty(), TEXT("ProjectA Towns settings register at least one theme."))) return true;
+            Settings.Reset(NewObject<ULevelEditorPlaySettings>());
+            Settings->SetPlayNumberOfClients(1);
+            Settings->SetPlayNetMode(EPlayNetMode::PIE_Standalone);
+            FRequestPlaySessionParams Params;
+            Params.EditorPlaySettings = Settings.Get();
+            Params.SessionDestination = EPlaySessionDestinationType::InProcess;
+            Params.WorldType = EPlaySessionWorldType::PlayInEditor;
+            Params.bAllowOnlineSubsystem = false;
+            Params.GlobalMapOverride = TEXT("/Game/User_JeHoon/LEVEL/Core/Town");
+            GEditor->RequestPlaySession(Params);
+            Started = Now;
+            Stage = 1;
+            return false;
+        }
+        if (Now - Started > 240.0)
+        {
+            Check(false, FString::Printf(TEXT("Town theme review timed out at theme %d stage %d."), ThemeIndex, Stage));
+            return End();
+        }
+        if (Stage == 9) return GEditor->PlayWorld == nullptr;
+        UWorld* World = GEditor->PlayWorld;
+        APlayerController* Controller = World ? World->GetFirstPlayerController() : nullptr;
+        UTownLevelSubsystem* Towns = World ? World->GetSubsystem<UTownLevelSubsystem>() : nullptr;
+        if (!Controller || !Towns) return false;
+        if (ThemeIndex >= Themes.Num())
+        {
+            Towns->HideTown();
+            return End();
+        }
+        const UTownThemeDataAsset* Theme = Themes[ThemeIndex].Get();
+        if (Stage == 1)
+        {
+            if (!Towns->ShowTown(Theme->TownTag)) return false;
+            ACameraActor* Overview = nullptr;
+            for (TActorIterator<ACameraActor> It(World); It; ++It)
+            {
+                if (It->ActorHasTag(TEXT("TownOverview")) && It->ActorHasTag(Theme->TownTag.GetTagName())) Overview = *It;
+            }
+            if (!Check(Overview != nullptr, Theme->TownTag.ToString() + TEXT(" streams an overview camera tagged TownOverview and its theme."))) return End();
+            Controller->SetViewTarget(Overview);
+            Shown = Now;
+            Stage = 2;
+            return false;
+        }
+        // Give streaming textures and the camera a moment before projecting and capturing.
+        // 투영과 캡처 전에 텍스처 스트리밍과 카메라가 자리 잡을 시간을 줍니다.
+        if (Stage == 2)
+        {
+            if (Now - Shown < 4.0) return false;
+            Review(World, Controller, *Theme);
+            const FString Key = FPaths::GetBaseFilename(Theme->GetPathName()).Replace(TEXT("DA_TownTheme_"), TEXT(""));
+            const FString Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Automation/TownThemes") / Key / TEXT("Game.png"));
+            IFileManager::Get().Delete(*Path, false, true, true);
+            // The game viewport captures the world only: without a Run the HUD shows the start-from-menu notice over it.
+            // 게임 뷰포트가 월드만 캡처하며 Run이 없으면 HUD가 메뉴 시작 안내로 화면을 덮기 때문입니다.
+            FScreenshotRequest::RequestScreenshot(Path, false, false);
+            Test->AddInfo(TEXT("Game camera capture: ") + Path);
+            Shown = Now;
+            Stage = 3;
+            return false;
+        }
+        if (Now - Shown < 2.0) return false;
+        ++ThemeIndex;
+        Stage = 1;
+        return false;
+    }
+
+private:
+    void Review(UWorld* World, APlayerController* Controller, const UTownThemeDataAsset& Theme)
+    {
+        const FString Name = Theme.TownTag.ToString();
+        int32 SizeX = 0;
+        int32 SizeY = 0;
+        Controller->GetViewportSize(SizeX, SizeY);
+        if (!Check(SizeX > 0 && SizeY > 0, Name + TEXT(" has a PIE viewport to project into."))) return;
+        TArray<ATownBuilding*> Buildings;
+        for (TActorIterator<ATownBuilding> It(World); It; ++It)
+        {
+            if (It->BelongsToTown(Theme.TownTag)) Buildings.Add(*It);
+        }
+        TSet<int32> Slots;
+        int32 Quests = 0;
+        int32 Exits = 0;
+        const FArrayProperty* HighlightProperty = FindFProperty<FArrayProperty>(ATownBuilding::StaticClass(), TEXT("HighlightActors"));
+        TArray<TPair<FString, FVector2D>> Labels;
+        for (ATownBuilding* Building : Buildings)
+        {
+            const FString Label = Name + TEXT(" ") + Building->GetActorNameOrLabel();
+            if (Building->IsDeparture()) ++Exits;
+            else if (Building->IsQuestGiver()) ++Quests;
+            else
+            {
+                bool bAlreadyUsed = false;
+                Slots.Add(Building->GetSlotIndex(), &bAlreadyUsed);
+                Check(!bAlreadyUsed, Label + TEXT(" owns a unique shop slot."));
+            }
+            const bool bHighlighted = HighlightProperty && FScriptArrayHelper(HighlightProperty, HighlightProperty->ContainerPtrToValuePtr<void>(Building)).Num() > 0;
+            Check(bHighlighted, Label + TEXT(" has baked HighlightActors for the focus outline."));
+            // The label point and the click volume centre must both be on screen inside a small margin.
+            // 이름표 지점과 클릭 범위 중심이 작은 여백 안쪽 화면에 있어야 합니다.
+            FVector2D LabelScreen = FVector2D::ZeroVector;
+            const bool bLabel = Controller->ProjectWorldLocationToScreen(Building->GetLabelLocation(), LabelScreen);
+            Check(bLabel && LabelScreen.X > SizeX * 0.04 && LabelScreen.X < SizeX * 0.96 && LabelScreen.Y > SizeY * 0.05 && LabelScreen.Y < SizeY * 0.95, Label + TEXT(" label is on screen."));
+            Labels.Emplace(Label, LabelScreen);
+            const UBoxComponent* Box = Building->FindComponentByClass<UBoxComponent>();
+            FVector2D ClickScreen = FVector2D::ZeroVector;
+            if (!Check(Box && Controller->ProjectWorldLocationToScreen(Box->Bounds.Origin, ClickScreen), Label + TEXT(" click volume projects to the screen."))) continue;
+            FVector Origin;
+            FVector Direction;
+            Controller->DeprojectScreenPositionToWorld(ClickScreen.X, ClickScreen.Y, Origin, Direction);
+            const FVector End = Origin + Direction * 200000.f;
+            ATownBuilding* Nearest = nullptr;
+            float NearestDistance = TNumericLimits<float>::Max();
+            for (ATownBuilding* Other : Buildings)
+            {
+                float Distance = 0.f;
+                if (Other->TraceClick(Origin, End, Distance) && Distance < NearestDistance)
+                {
+                    Nearest = Other;
+                    NearestDistance = Distance;
+                }
+            }
+            Check(Nearest == Building, Label + TEXT(" wins the click at its own screen point (no other volume in front)."));
+        }
+        Check(Slots.Num() == 7 && Quests == 1 && Exits == 1, FString::Printf(TEXT("%s has 7 shop slots, 1 quest NPC and 1 exit (found %d, %d, %d)."), *Name, Slots.Num(), Quests, Exits));
+        // Name plates are roughly 200x40 px at 1080p; scale the separation with the viewport.
+        // 이름표는 1080p에서 약 200x40픽셀이라 뷰포트 크기에 맞춰 간격을 비교합니다.
+        const double Scale = SizeY / 1080.0;
+        for (int32 A = 0; A < Labels.Num(); ++A)
+        {
+            for (int32 B = A + 1; B < Labels.Num(); ++B)
+            {
+                const FVector2D Delta = (Labels[A].Value - Labels[B].Value).GetAbs();
+                Check(Delta.X > 200.0 * Scale || Delta.Y > 44.0 * Scale, Labels[A].Key + TEXT(" and ") + Labels[B].Key + TEXT(" labels do not overlap."));
+            }
+        }
+        Test->AddInfo(FString::Printf(TEXT("%s reviewed %d town actors in a %dx%d viewport."), *Name, Buildings.Num(), SizeX, SizeY));
+    }
+
+    bool Check(bool bCondition, const FString& Message)
+    {
+        if (!bCondition) Test->AddError(Message);
+        return bCondition;
+    }
+
+    bool End()
+    {
+        if (GEditor->PlayWorld) GEditor->RequestEndPlayMap();
+        Stage = 9;
+        return false;
+    }
+
+    FAutomationTestBase* Test;
+    TArray<TWeakObjectPtr<UTownThemeDataAsset>> Themes;
+    TStrongObjectPtr<ULevelEditorPlaySettings> Settings;
+    int32 Stage = 0;
+    int32 ThemeIndex = 0;
+    double Started = 0.0;
+    double Shown = 0.0;
+};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownThemeLevelsPIETest, "ProjectA.Town.ThemeLevels", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownThemeLevelsPIETest::RunTest(const FString& Parameters)
+{
+    ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/User_JeHoon/LEVEL/Core/Town")));
+    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<ProjectATownThemeTests::FTownThemeLevelsPIE>(this));
+    return true;
+}
+
+#endif

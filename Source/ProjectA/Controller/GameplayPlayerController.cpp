@@ -5,6 +5,7 @@
 #include "Camera/CameraActor.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Game/Town/TownBuilding.h"
+#include "Game/Town/TownLevelSubsystem.h"
 #include "Game/Run/RunTownLayout.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
@@ -118,6 +119,7 @@ void AGameplayPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason
     bPresentationEnding = true;
     SetFocusedTownBuilding(nullptr);
     ResetEncounterPresentation();
+    if (UTownLevelSubsystem* TownLevels = GetWorld()->GetSubsystem<UTownLevelSubsystem>()) TownLevels->OnTownShown.Remove(TownLevelShownHandle);
     GetWorldTimerManager().ClearTimer(BindStateTimer);
     if (GameplayState)
     {
@@ -793,11 +795,25 @@ AActor* AGameplayPlayerController::FindTownOverview(FGameplayTag TownTag) const
 void AGameplayPlayerController::RefreshTownPresentation(const FGameplayViewState& View)
 {
     const FRunEncounterProgress& Progress = View.EncounterProgress;
+    UTownLevelSubsystem* TownLevels = GetWorld()->GetSubsystem<UTownLevelSubsystem>();
     if (View.Phase != ERunPhase::EncounterChoice && View.Phase != ERunPhase::Shop && View.Phase != ERunPhase::Map)
     {
-        // Combat owns the camera through the arena; the next town visit blends in again.
-        // 전투는 전투장이 카메라를 맡고 다음 마을 방문에서 다시 블렌드합니다.
+        // Combat owns the camera through the arena; the town level hides and the next town visit blends in again.
+        // 전투는 전투장이 카메라를 맡으며 마을 레벨을 숨기고 다음 마을 방문에서 다시 블렌드합니다.
         if (bWorldEncounterPresentation) ResetEncounterPresentation();
+        if (TownLevels) TownLevels->HideTown();
+        PresentationPhase = View.Phase;
+        return;
+    }
+    // Wait for the town's own level; OnTownShown refreshes the flow once its buildings and cameras exist.
+    // 마을 고유 레벨을 기다리며 건물과 카메라가 생기면 OnTownShown이 흐름을 다시 갱신합니다.
+    if (TownLevels && !TownLevelShownHandle.IsValid()) TownLevelShownHandle = TownLevels->OnTownShown.AddUObject(this, &AGameplayPlayerController::RefreshGameplayFlow);
+    if (TownLevels && !TownLevels->ShowTown(Progress.TownTag))
+    {
+        // Keep the world layout with picking locked while the level streams in, instead of flashing the full-screen fallback.
+        // 레벨을 스트리밍하는 동안 전체 화면 대체 구성을 띄우지 않고 월드 구성을 유지하며 선택을 잠급니다.
+        bWorldEncounterPresentation = true;
+        bEncounterPresentationTransition = true;
         PresentationPhase = View.Phase;
         return;
     }

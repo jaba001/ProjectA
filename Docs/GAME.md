@@ -86,12 +86,14 @@
 
 ## 5 마을과 상점
 
-- 마을 3종(맑은·설원·화산)을 `TOWNS` 가중치로 뽑는다. 건물 배치는 세 마을 공통으로 고정이다.
-- 슬롯 7칸: 1 무기, 2 투구, 3 액세서리, 4 갑옷, 5 물약(`POTIONS`), 6 장갑, 7 신발. 장비 상점은 해당 분류 상품을 등급 확률로 진열한다. 장갑·신발 상점은 성채 쪽 집 두 채다.
+- 활성 마을 4종(황금밀밭·온천·용암·버섯)을 `TOWNS` 가중치로 뽑는다. `TOWNS.csv`는 56개 컨셉을 담고 나머지는 비활성 후보다. 기존 ID·태그(`Town_Basic`·`Snow`·`Volcano`)는 저장 호환을 위해 유지한다.
+- 마을마다 고유 레벨 `LEVEL/Towns/Town_<이름>`(지형·건물·NPC·조명·카메라 포함)을 둔다. `DA_TownTheme_<이름>`(`Town/Themes`)이 태그→레벨·소리를 잇고 `DefaultGame.ini`의 `ProjectATownSettings.Themes`에 등록한다. `UTownLevelSubsystem`이 방문 마을 레벨을 로컬 스트리밍하고 고유 조명 마을이면 `WorldLighting` 태그 조명을 숨긴다. 마을 추가는 레벨·테마 에셋·CSV 행만 더하고 C++는 건드리지 않는다.
+- 레벨은 `BuildTownThemes.py`(`TownThemeLib.py`) 레시피로 굽고 에디터에서 고친다. 다시 굽기는 아웃라이너 `Generated` 폴더만 교체한다.
+- 슬롯 7칸: 1 무기, 2 투구, 3 액세서리, 4 갑옷, 5 물약(`POTIONS`), 6 장갑, 7 신발. 장비 상점은 해당 분류 상품을 등급 확률로 진열한다. 상점마다 가판대와 상인 NPC 하나를 둔다. 배치는 마을마다 다르지만 모든 상점·출구·이름표가 전경 카메라에 겹침 없이 보여야 한다(`ProjectA.Town.ThemeLevels` 검사).
 - 마을 Run은 전투 사이에 노드 진행 지도를 띄우지 않는다.
 - 마을 전경에서 건물을 직접 클릭해 들어가며 건물 위에 상점 이름표를 띄운다. 외곽선은 상점 건물에만 그린다.
 - 선택 건물(포커스)은 호버와 별개 상태다. `AGameplayPlayerController::SetFocusedTownBuilding`이 단일 진입점이고 지금은 마우스 호버가 호출한다(패드·키보드도 같은 함수 + `ActivateFocusedTownBuilding`). 들어갈 수 있는 건물(상점·출구·퀘스트 가능 시 NPC)만 포커스된다.
-- 포커스 표시: `HighlightActors`에 스텐실 1 → `M_Town_Outline`이 금색 두꺼운 테두리+옅은 채움(`Focus*` 파라미터), 건물의 `FocusLight` 점등, 이름표는 배너·큰 금색 글씨로 살짝 떠오름. 스텐실은 `r.CustomDepth=3` 필요. `HighlightActors`·조명 위치는 `ConfigureTownLevel.py -TownFocus`로 굽고 레벨에서 수정한다.
+- 포커스 표시: `HighlightActors`에 스텐실 1 → `M_Town_Outline`이 금색 두꺼운 테두리+옅은 채움(`Focus*` 파라미터), 건물의 `FocusLight` 점등, 이름표는 배너·큰 금색 글씨로 살짝 떠오름. 스텐실은 `r.CustomDepth=3` 필요. `HighlightActors`·조명 위치는 마을 레시피가 굽고 레벨에서 수정한다.
 - 성문 길의 출구("출발 · 다음 전투", `TownBuilding` 출발 지점)를 클릭하면 다음 전투로 떠난다. 출구가 없는 마을에서만 하단 출발 버튼을 보인다. 퀘스트 NPC는 광장 가장자리에서 성문 쪽을 보고 서 있으며 퀘스트가 있을 때만 이름표가 뜬다(NPC가 없는 마을은 하단 퀘스트 버튼).
 - 회복의 샘물(HP 25/1G)은 `ENCOUNTER_POOL`에 남아 있지만 마을에 배치하지 않는다.
 - 상품 최대 5개, 가격·리롤 1G. 판매는 미장착품 절반 가격.
@@ -109,5 +111,5 @@
 | `Source/ProjectA` | 런타임 모듈(GAS·CommonUI·UMG) |
 | `Source/ProjectAEditor` | 에디터 도구·자동화 테스트, `Scripts/` Python 도구 |
 | `DataCatalogs/*.csv` | 밸런스·콘텐츠 데이터(런타임 로드) |
-| `Content/User_JeHoon` | 프로젝트 에셋. `LEVEL/Core`에 MainMenu·Town, `LEVEL/Development`에 DebugCombat |
+| `Content/User_JeHoon` | 프로젝트 에셋. `LEVEL/Core`에 MainMenu·Town, `LEVEL/Towns`에 마을 테마 레벨, `LEVEL/Development`에 DebugCombat |
 | `Config/DefaultGame.ini` | 오토배틀·상태이상 설정 |

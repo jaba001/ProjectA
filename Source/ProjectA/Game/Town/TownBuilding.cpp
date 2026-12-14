@@ -60,7 +60,7 @@ void ATownBuilding::SetFocused(bool bInFocused)
     if (HighlightActors.IsEmpty() && !bDeparture && !bReportedMissingHighlight)
     {
         bReportedMissingHighlight = true;
-        UE_LOG(LogProjectA, Warning, TEXT("%s has no HighlightActors; run ConfigureTownLevel.py -TownFocus."), *GetName());
+        UE_LOG(LogProjectA, Warning, TEXT("%s has no HighlightActors; rebake its town with BuildTownThemes.py."), *GetName());
     }
     for (AActor* Actor : HighlightActors)
     {

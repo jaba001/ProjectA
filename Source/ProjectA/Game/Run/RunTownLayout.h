@@ -11,7 +11,9 @@ namespace RunTownLayout
     // Runs created before the per-slot equipment shops keep their frozen five-slot towns.
     // 장비 슬롯별 상점 이전에 만든 Run은 고정된 5칸 마을을 유지합니다.
     constexpr int32 LegacySlotCount = 5;
-    constexpr int32 MaximumTowns = 16;
+    // Enough for every planned concept (TOWNS.csv keeps at most 64 rows); runs saved with fewer towns stay valid.
+    // 계획한 모든 컨셉을 담는 수이며(TOWNS.csv 최대 64행) 더 적은 마을로 저장된 Run도 유효합니다.
+    constexpr int32 MaximumTowns = 64;
 
     PROJECTA_API FGameplayTag GetBasicTownTag();
     PROJECTA_API bool Load(FRunTargetState& State, FText& OutError);

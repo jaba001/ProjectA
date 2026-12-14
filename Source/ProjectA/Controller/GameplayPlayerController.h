@@ -195,6 +195,7 @@ private:
     FTimerHandle EncounterPresentationTimer;
     TWeakObjectPtr<AActor> PresentationViewTarget;
     TWeakObjectPtr<ATownBuilding> FocusedTownBuilding;
+    FDelegateHandle TownLevelShownHandle;
     ERunPhase PresentationPhase = ERunPhase::None;
     FName PresentedEncounterId;
     int32 PresentedCompletedCount = INDEX_NONE;

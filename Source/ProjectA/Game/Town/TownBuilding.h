@@ -72,8 +72,8 @@ protected:
     UPROPERTY(VisibleAnywhere, Category = "Town|Focus")
     TObjectPtr<UPointLightComponent> FocusLight;
 
-    // Level actors outlined while focused, baked by ConfigureTownLevel.py -TownFocus and editable in the level.
-    // 포커스 중 외곽선을 그리는 레벨 액터이며 ConfigureTownLevel.py -TownFocus로 굽고 레벨에서 수정할 수 있습니다.
+    // Level actors outlined while focused, baked by the town recipe in BuildTownThemes.py and editable in the level.
+    // 포커스 중 외곽선을 그리는 레벨 액터이며 BuildTownThemes.py 마을 레시피로 굽고 레벨에서 수정할 수 있습니다.
     UPROPERTY(EditAnywhere, Category = "Town|Focus")
     TArray<TObjectPtr<AActor>> HighlightActors;
 
