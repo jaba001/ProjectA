@@ -1,4 +1,5 @@
 import sys
+import math
 import importlib
 from pathlib import Path
 
@@ -474,4 +475,289 @@ def hot_spring():
     town.overview((-4900.0, 0.0, 4300.0), (750.0, 0.0, 0.0), fov=55.0)
     town.finish()
     L.theme_asset("HotSpring", "Town.Theme.Snow", town.level)
+    return town.report
+
+
+def witch():
+    town = L.Town("Witch", "Town.Theme.Witch", "Town_Witch").open()
+    # Violet dusk over a swamp: low backlit sun, dense purple fog, sickly green glow from the cauldron and the bog.
+    # 늪 위 보랏빛 황혼이며 낮은 역광 해와 짙은 보라 안개, 가마솥과 늪의 초록 빛이 대비됩니다.
+    town.lighting(-12.0, 200.0, 2.6, (255, 130, 110), sky_intensity=1.0, sky_lower=(0.06, 0.03, 0.1), fog_density=0.028, fog_color=(0.32, 0.14, 0.46),
+                  fog_falloff=0.22, fog_start=2500.0, exposure=3.4, saturation=1.15, contrast=1.1, gain=(1.02, 0.92, 1.1), temperature=7600.0, bloom=1.2,
+                  vignette=0.55, clouds=False, rayleigh=(0.12, 0.04, 0.2))
+    moss = L.ground_instance("MI_Ground_WitchMoss", T["dark_grass"], (0.38, 0.32, 0.45), tiling=450.0, macro=0.6)
+    path = L.ground_instance("MI_Ground_WitchPath", T["dirt"], (0.5, 0.38, 0.45), tiling=300.0, macro=0.75)
+    square = L.ground_instance("MI_Ground_WitchStone", T["flagstone"], (0.5, 0.44, 0.56), tiling=260.0, macro=0.8)
+    bog = L.ground_instance("MI_Ground_Bog", T["sand"], (0.03, 0.07, 0.04), tiling=700.0, macro=0.35, roughness=0.15, emissive=(0.04, 0.2, 0.03), flow=(1.5, 0.8), macro_tiling=1600.0)
+    town.ground(moss, size=36000.0)
+    town.patch(square, 150.0, 0.0, 1100.0, label="Witch_Plaza")
+    town.strip(path, -2600.0, 250.0, 2600.0, 420.0, yaw=6.0, label="Witch_ExitPath")
+    roots = [L.LOWPOLY + "/SM_Env_treestump_%d" % i for i in (1, 3, 5, 7)] + [L.LOWPOLY + "/SM_Env_rock_%d" % i for i in (2, 4, 6)]
+    green = (140, 255, 90)
+
+    # Bog pools glow around the village; the exit crosses the front one.
+    # 마을 둘레에 늪 웅덩이가 빛나고 출구는 앞쪽 늪을 건넙니다.
+    river(town, bog, [(-1700.0, -4200.0), (-1600.0, -1800.0), (-1750.0, 600.0), (-1600.0, 3000.0), (-1900.0, 4800.0)], 520.0, roots, seed=101)
+    river(town, bog, [(2600.0, -3600.0), (3600.0, -2600.0), (4800.0, -2900.0)], 800.0, roots, seed=103)
+    river(town, bog, [(2900.0, 3200.0), (4200.0, 2600.0), (5200.0, 3400.0)], 760.0, roots, seed=107)
+    for x, y in ((-1650.0, -1500.0), (-1700.0, 2200.0), (3600.0, -2700.0), (4200.0, 2700.0)):
+        town.light(x, y, 150.0, green, intensity=18.0, radius=1300.0)
+        town.fx("/Game/Fantastic_Dungeon_Pack/effects/PS_FX_fog_dungeon_02_big_01_Niagara", x, y, z=0.0, scale=2.0)
+
+    # Landmark: the great bubbling cauldron on the plaza and the hanging tree with its cages behind the market.
+    # 랜드마크: 광장의 거대한 끓는 가마솥과 시장 뒤 새장이 매달린 교수목입니다.
+    cauldron = town.mesh(DMV + "/SM_Cauldron_01", 300.0, 150.0, yaw=20.0, size=620.0, folder="Landmark", label="Witch_GreatCauldron")
+    top = town.top(cauldron)
+    town.patch(bog, 300.0, 150.0, 250.0, z=top - 60.0, label="Witch_CauldronBrew")
+    town.fx(SMOKE, 300.0, 150.0, z=top - 40.0, scale=2.0)
+    town.fx("/Game/Fantastic_Dungeon_Pack/effects/PS_FX_particles_dungeon_02_Niagara", 300.0, 150.0, z=top, scale=1.5)
+    town.light(300.0, 150.0, top + 200.0, green, intensity=60.0, radius=1800.0)
+    for angle in range(0, 360, 60):
+        import math
+        px, py = 300.0 + math.cos(math.radians(angle)) * 420.0, 150.0 + math.sin(math.radians(angle)) * 420.0
+        town.mesh(DUNGEON + "/light/SM_PROP_campfire_dungeon_02", px, py, yaw=angle, size=120.0, folder="Landmark")
+    town.fx(FIRE, 300.0, 150.0, z=20.0, scale=1.4)
+    tree = town.mesh(LOWPOLY + "/SM_Env_death_tree_1", 3300.0, -300.0, yaw=200.0, height=2300.0, folder="Landmark", label="Witch_HangingTree")
+    for index, (dx, dy, dz) in enumerate(((-350.0, -450.0, 1250.0), (200.0, 380.0, 1450.0), (-150.0, 650.0, 1100.0), (300.0, -650.0, 1200.0))):
+        cage = town.mesh(DUNGEON + "/traps/SM_PROP_cage_dungeon_0%d" % (index % 3 + 1), 3300.0 + dx, -300.0 + dy, size=220.0, z=dz, folder="Landmark", ground=False)
+        town.mesh(DUNGEON + "/traps/SM_PROP_chain_dungeon_02", 3300.0 + dx, -300.0 + dy, height=500.0, z=dz + 200.0, folder="Landmark", ground=False)
+        town.light(3300.0 + dx, -300.0 + dy, dz + 100.0, green if index % 2 else (255, 150, 80), intensity=30.0, radius=1200.0)
+
+    # Pumpkin patches, graves and twisted autumn trees fill the outskirts.
+    # 호박밭·무덤·뒤틀린 가을 나무가 외곽을 채웁니다.
+    field(town, -400.0, -4300.0, 6, 2, CROPOUT + "/Crops/SM_Crop_Pumpkin_03", tile=420.0)
+    field(town, -400.0, 3500.0, 6, 2, CROPOUT + "/Crops/SM_Crop_Pumpkin_04", tile=420.0)
+    graves = [DUNGEON + "/furniture/SM_PROP_gravestone_dungeon_0%d" % i for i in (1, 2, 3)]
+    town.scatter(graves, [(2300.0 + (i % 4) * 320.0, -2300.0 - (i // 4) * 300.0) for i in range(8)], (150.0, 200.0), "Graves", seed=109, yaw_jitter=40.0)
+    town.scatter(graves, [(2300.0 + (i % 4) * 320.0, 2300.0 + (i // 4) * 300.0) for i in range(8)], (150.0, 200.0), "Graves", seed=113, yaw_jitter=40.0)
+    autumn = [BIOMS + "/Biom_Red/StaticMeshes/SM_Tree_%d" % i for i in (1, 2, 3, 4)]
+    dead = [LOWPOLY + "/SM_Env_death_tree_%d" % i for i in (2, 3, 4, 5)]
+    town.ring(autumn, 7000.0, 22, (1100.0, 1500.0), "Trees", seed=127, start=-120.0, end=120.0)
+    town.ring(dead, 5600.0, 18, (380.0, 520.0), "Trees", seed=131, start=-110.0, end=110.0)
+    town.scatter(dead + autumn[:2], [(-2400.0, -2700.0), (-2500.0, 2700.0), (1000.0, -3200.0), (1100.0, 3200.0), (5600.0, -1600.0), (5700.0, 1500.0)], (420.0, 600.0), "Trees", seed=137)
+    town.scatter([DUNGEON + "/environment/SM_PROP_spiderweb_dungeon_0%d" % i for i in (1, 2, 3)] + [L.ICE + "/EX_Env_Ice_1/StaticMesh/SM_Log_Spikes_%d" % i for i in (1, 3)],
+                 [(-1300.0 + i * 480.0, -2450.0 + (i % 2) * 140.0) for i in range(7)] + [(-1300.0 + i * 480.0, 2450.0 - (i % 2) * 140.0) for i in range(7)], (160.0, 260.0), "Props", seed=139)
+
+    # Market: crooked timber cottages, each counter lit by candles and a green lantern.
+    # 시장: 기울어진 목조 오두막이며 계산대마다 촛불과 초록 등불이 비춥니다.
+    lantern = DUNGEON + "/light/SM_PROP_lamp_dungeon_01"
+
+    def cottage(slot, x, y, facing, keeper, size, flag, keeper_side=-1.0, lean=5.0):
+        folder = "Shops/Slot%d" % slot
+        hx, hy = town.offset(x, y, facing, -440.0, 0.0)
+        actors = [town.mesh(HOUSE, hx, hy, yaw=facing, roll=lean, size=size, folder=folder, center=True)]
+        for side in (-1, 1):
+            cx, cy = town.offset(x, y, facing, 40.0, side * 190.0)
+            actors.append(town.mesh(DUNGEON + "/light/SM_PROP_candle_dungeon_0%d" % (7 + side), cx, cy, height=90.0, folder=folder))
+        lx, ly = town.offset(x, y, facing, -120.0, 300.0 * -keeper_side)
+        actors.append(town.mesh(lantern, lx, ly, height=240.0, folder=folder))
+        town.light(lx, ly, 250.0, green, intensity=22.0, radius=900.0)
+        fx, fy = town.offset(x, y, facing, 150.0, 0.0)
+        town.light(fx, fy, 220.0, (255, 170, 110), intensity=18.0, radius=800.0)
+        actors += town.stall(slot, x, y, facing, banner=FLAG % flag, banner_height=320.0)
+        return town.shop(slot, actors, facing, keeper, keeper_offset=150.0, keeper_side=keeper_side * 220.0, max_height=520.0)
+
+    cottage(0, 1500.0, 0.0, 180.0, "hooded", 760.0, 1, keeper_side=1.0, lean=4.0)
+    cottage(3, 1350.0, -1500.0, 165.0, "adventure2_2", 640.0, 4, lean=-6.0)
+    cottage(1, 1350.0, 1500.0, 195.0, "adventure1_1", 640.0, 5, keeper_side=1.0, lean=6.0)
+    cottage(4, 250.0, -1750.0, 115.0, "adventure3_2", 600.0, 6, lean=5.0)
+    cottage(2, -1050.0, -1550.0, 125.0, "skeleton", 560.0, 7, lean=-5.0)
+    cottage(5, 250.0, 1750.0, -115.0, "adventure4_2", 600.0, 8, keeper_side=1.0, lean=-5.0)
+    cottage(6, -1050.0, 1550.0, -125.0, "adventure5_2", 560.0, 9, keeper_side=1.0, lean=6.0)
+    town.quest(-450.0, -400.0, 200.0, keeper="adventure2_3")
+
+    # Exit: a rickety plank bridge over the bog between two leaning dead trees.
+    # 출구: 기울어진 두 고목 사이 늪 위의 흔들리는 널빤지 다리입니다.
+    bridge = [town.mesh(DUNGEON + "/construct/SM_PROP_woodbridge_dungeon_01", -1650.0, 250.0, yaw=0.0, size=760.0, z=5.0, folder="Exit", center=True)]
+    for side, lean in ((-1, -10.0), (1, 10.0)):
+        bridge.append(town.mesh(LOWPOLY + "/SM_Env_death_tree_small_%d" % (2 if side < 0 else 4), -1300.0, 250.0 + side * 520.0, yaw=90.0 * side, roll=lean, height=700.0, folder="Exit"))
+        bridge.append(town.mesh(lantern, -1250.0, 250.0 + side * 330.0, height=220.0, folder="Exit"))
+        town.light(-1250.0, 250.0 + side * 330.0, 240.0, green, intensity=20.0, radius=800.0)
+    town.exit(-1600.0, 250.0, 180.0, (420.0, 480.0, 280.0), bridge)
+    town.overview((-4900.0, 0.0, 4300.0), (750.0, 0.0, 0.0), fov=55.0)
+    town.finish()
+    L.theme_asset("Witch", "Town.Theme.Witch", town.level)
+    return town.report
+
+
+def dwarf_mine():
+    town = L.Town("DwarfMine", "Town.Theme.DwarfMine", "Town_DwarfMine").open()
+    # Late afternoon in a canyon: warm low sun on ochre cliffs, dusty haze, forge and lantern light around the mine.
+    # 협곡의 늦은 오후이며 황토 절벽에 낮고 따뜻한 해, 먼지 안개, 광산 둘레의 화로와 등불 빛입니다.
+    town.lighting(-34.0, 165.0, 5.5, (255, 200, 150), sky_intensity=1.6, sky_lower=(0.1, 0.07, 0.05), fog_density=0.016, fog_color=(0.55, 0.4, 0.28),
+                  fog_falloff=0.18, fog_start=4500.0, exposure=3.3, saturation=1.05, contrast=1.08, gain=(1.05, 0.98, 0.9), temperature=5600.0, bloom=0.9, vignette=0.4)
+    gravel = L.ground_instance("MI_Ground_MineGravel", T["gravel"], (0.95, 0.78, 0.6), tiling=420.0, macro=0.65)
+    square = L.ground_instance("MI_Ground_MineStone", T["flagstone"], (0.82, 0.7, 0.58), tiling=260.0, macro=0.8)
+    dirt = L.ground_instance("MI_Ground_MineDirt", T["dirt"], (0.7, 0.55, 0.42), tiling=320.0, macro=0.8)
+    wall = L.tint_instance("MI_Mine_Wall", "/Game/Fantastic_Dungeon_Pack/materials/MI_MOD_Wall_01_v3", {"Base Color Tint": (0.85, 0.7, 0.55, 1.0)})
+    cliff = L.tint_instance("MI_Mine_Cliff", "/Game/Orasot_Bundle/StylizedForestLandscape/Material_Instances/MI_Cliff_Rock", {"Tint Color": (0.62, 0.46, 0.34, 1.0), "GrassColor": (0.36, 0.32, 0.18, 1.0), "GrassPaintNoiseColor": (0.42, 0.36, 0.2, 1.0)})
+    town.ground(gravel, size=36000.0)
+    town.patch(square, 150.0, 0.0, 1100.0, label="DwarfMine_Plaza")
+    town.strip(dirt, -2600.0, 250.0, 2600.0, 460.0, label="DwarfMine_ExitRoad")
+    town.strip(dirt, 2700.0, -250.0, 2600.0, 520.0, label="DwarfMine_MineRoad")
+
+    # Terrain: a horseshoe of tall cliffs closes the canyon behind and beside the market.
+    # 지형: 높은 절벽이 말발굽처럼 시장 뒤와 양옆 협곡을 막습니다.
+    cliffs = [L.FOREST + "/SM_Rock_Cliff", L.FOREST + "/SM_Rock_Cliff_3"]
+    town.ring(cliffs, 5200.0, 16, (2600.0, 3400.0), "Cliffs", material=cliff, seed=151, start=-95.0, end=95.0)
+    town.ring(cliffs, 7600.0, 16, (3200.0, 4200.0), "Cliffs", material=cliff, seed=157, start=-110.0, end=110.0)
+    town.scatter([L.FOREST + "/SM_Big_Rock_1", L.FOREST + "/SM_Big_Rock_2", L.FOREST + "/SM_Big_Rock_3"], [(2400.0, -2700.0), (2600.0, 2700.0), (-1900.0, -2700.0), (-2000.0, 2800.0), (-700.0, -3400.0), (-700.0, 3500.0)], (900.0, 1300.0), "Rocks", material=cliff, seed=163)
+
+    # Landmark: the grand mine gate carved into the cliff, timbered, with rails and ore carts leading in, and a pulley head frame beside it.
+    # 랜드마크: 절벽에 새긴 거대한 갱도 문과 목재 버팀, 그 안으로 이어진 레일·광차, 곁의 도르래 탑입니다.
+    town.mesh(L.FOREST + "/SM_Rock_Cliff", 4300.0, -250.0, yaw=0.0, height=2600.0, center=True, folder="Landmark", material=cliff)
+    gate = town.mesh("/Game/Fantastic_Dungeon_Pack/meshes/modular/gateway/MOD_Gateway_Door_01_large", 3600.0, -250.0, yaw=90.0, height=1300.0, center=True, folder="Landmark", material=wall, label="DwarfMine_GreatGate")
+    for side in (-1, 1):
+        town.mesh(BEAM, 3450.0, -250.0 + side * 520.0, pitch=90.0, size=1500.0, folder="Landmark")
+        town.mesh(DUNGEON + "/light/SM_PROP_brazier_dungeon_02", 3200.0, -250.0 + side * 700.0, height=260.0, folder="Landmark")
+        town.fx(FIRE, 3200.0, -250.0 + side * 700.0, z=240.0, scale=1.0)
+        town.light(3150.0, -250.0 + side * 700.0, 400.0, (255, 160, 80), intensity=45.0, radius=1600.0)
+    town.mesh(BEAM, 3450.0, -250.0, yaw=90.0, size=1300.0, z=1420.0, folder="Landmark", ground=False)
+    for flag_side in (-1, 1):
+        town.mesh(FLAG % 1, 3470.0, -250.0 + flag_side * 360.0, yaw=90.0, height=700.0, z=650.0, folder="Landmark", ground=False)
+    for rail in (-120.0, 120.0):
+        for index in range(4):
+            town.mesh(DUNGEON + "/construct/SM_PROP_beam_wood_dungeon_04", 1900.0 + index * 380.0, -250.0 + rail, yaw=0.0, size=400.0, folder="Rails", center=True)
+    for index, x in enumerate((2200.0, 2900.0)):
+        cart = town.mesh(DUNGEON + "/carts/SM_PROP_cart_dungeon_01", x, -250.0, yaw=0.0, size=360.0, folder="Rails", center=True)
+        town.mesh(DUNGEON + "/environment/SM_PROP_orevein_%s_dungeon" % ("gold" if index else "iron"), x, -250.0, size=220.0, z=town.top(cart) - 60.0, folder="Rails", center=True)
+    tower = [(-200.0, -200.0), (-200.0, 200.0), (200.0, -200.0), (200.0, 200.0)]
+    for dx, dy in tower:
+        town.mesh(BEAM, 3000.0 + dx, 2000.0 + dy, pitch=90.0, size=1500.0, folder="Landmark")
+    town.mesh(DUNGEON + "/construct/SM_PROP_waterwheel_dungeon_01", 3000.0, 2000.0, yaw=0.0, height=700.0, z=1150.0, folder="Landmark", ground=False, label="DwarfMine_HeadFrame")
+    ores = [DUNGEON + "/environment/SM_PROP_orevein_%s_dungeon" % kind for kind in ("copper", "gold", "iron", "silver")]
+    town.scatter(ores, [(3700.0, -1300.0), (3800.0, 800.0), (2500.0, -2000.0), (2600.0, 2100.0), (4200.0, 1900.0), (4100.0, -2000.0)], (260.0, 380.0), "Ores", seed=167)
+    town.scatter([DUNGEON + "/environment/SM_PROP_dirtpile_dungeon_0%d" % i for i in (1, 2, 3)] + [DUNGEON + "/environment/SM_PROP_debris_stones_dungeon_0%d" % i for i in (1, 2)],
+                 [(-1300.0 + i * 500.0, -2450.0 + (i % 2) * 150.0) for i in range(8)] + [(-1300.0 + i * 500.0, 2450.0 - (i % 2) * 150.0) for i in range(8)], (200.0, 320.0), "Props", seed=173)
+
+    # Market: stone smithy alcoves held up by mine timbers; every counter has a lantern.
+    # 시장: 갱목으로 받친 석조 대장간 벽감이며 계산대마다 등불이 있습니다.
+    stone_wall = "/Game/Fantastic_Dungeon_Pack/meshes/modular/wall/pivotMiddle/MOD_Wall_01_M_straight_large"
+    lantern = DUNGEON + "/light/SM_PROP_lamp_dungeon_02"
+
+    def smithy(slot, x, y, facing, keeper, flag, keeper_side=-1.0, width=2):
+        folder = "Shops/Slot%d" % slot
+        actors = alcove(town, slot, x, y, facing, stone_wall, wall, width=width)
+        for side in (-1, 1):
+            px, py = town.offset(x, y, facing, -20.0, side * (width * 150.0 + 30.0))
+            actors.append(town.mesh(BEAM, px, py, pitch=90.0, size=520.0, folder=folder))
+        bx, by = town.offset(x, y, facing, -20.0, 0.0)
+        actors.append(town.mesh(BEAM, bx, by, yaw=facing + 90.0, size=width * 300.0 + 160.0, z=500.0, folder=folder, ground=False))
+        lx, ly = town.offset(x, y, facing, 60.0, -keeper_side * (width * 150.0 + 110.0))
+        actors.append(town.mesh(lantern, lx, ly, height=230.0, folder=folder))
+        town.light(lx, ly, 240.0, (255, 180, 100), intensity=24.0, radius=900.0)
+        actors += town.stall(slot, x, y, facing, banner=FLAG % flag, banner_height=330.0)
+        return town.shop(slot, actors, facing, keeper, keeper_offset=150.0, keeper_side=keeper_side * 220.0, max_height=540.0)
+
+    smithy(0, 1550.0, 0.0, 180.0, "dwarf", 1, keeper_side=1.0, width=3)
+    smithy(3, 1350.0, -1550.0, 165.0, "golem", 4)
+    smithy(1, 1350.0, 1550.0, 195.0, "viking", 5, keeper_side=1.0)
+    smithy(4, 200.0, -1800.0, 110.0, "barbarian", 6)
+    smithy(2, -1000.0, -1500.0, 120.0, "warrior", 7)
+    smithy(5, 200.0, 1800.0, -110.0, "knight", 8, keeper_side=1.0)
+    smithy(6, -1000.0, 1500.0, -120.0, "adventure1_2", 9, keeper_side=1.0)
+    town.mesh(L.ICE + "/EX_Env_Ice_Artifacts/StaticMesh/SM_Exo_Brazier2", 300.0, 200.0, height=320.0, folder="Plaza")
+    town.fx(FIRE, 300.0, 200.0, z=300.0, scale=1.2)
+    town.light(300.0, 200.0, 450.0, (255, 160, 80), intensity=30.0, radius=1400.0)
+    town.scatter([DUNGEON + "/container/SM_PROP_crate_dungeon_01", DUNGEON + "/container/SM_PROP_barrel_dungeon_02", DUNGEON + "/carts/SM_PROP_cart_barrel_dungeon"], [(700.0, 760.0), (820.0, 650.0), (-300.0, 820.0)], (130.0, 200.0), "Plaza", seed=179)
+    town.quest(-450.0, -400.0, 200.0, keeper="dwarf")
+
+    # Exit: a timber gatehouse on the canyon road, two standing torches.
+    # 출구: 협곡 길 위의 목재 관문이며 횃불 두 개가 섭니다.
+    gate = [town.mesh(BEAM, -1500.0, -230.0, pitch=90.0, size=620.0, folder="Exit"),
+            town.mesh(BEAM, -1500.0, 730.0, pitch=90.0, size=620.0, folder="Exit"),
+            town.mesh(BEAM, -1500.0, 250.0, yaw=90.0, size=1160.0, z=600.0, folder="Exit", ground=False),
+            town.mesh(FLAG % 2, -1470.0, 250.0, yaw=90.0, height=380.0, z=200.0, folder="Exit")]
+    for side in (-1, 1):
+        gate.append(town.mesh(DUNGEON + "/light/SM_PROP_torch_standing_dungeon", -1250.0, 250.0 + side * 420.0, height=260.0, folder="Exit"))
+        town.fx(FIRE, -1250.0, 250.0 + side * 420.0, z=town.top(gate[-1]) - 10.0, scale=0.5)
+    town.exit(-1500.0, 250.0, 180.0, (380.0, 600.0, 300.0), gate)
+    town.overview((-4900.0, 0.0, 4300.0), (750.0, 0.0, 0.0), fov=55.0)
+    town.finish()
+    L.theme_asset("DwarfMine", "Town.Theme.DwarfMine", town.level)
+    return town.report
+
+
+def desert_oasis():
+    town = L.Town("DesertOasis", "Town.Theme.DesertOasis", "Town_DesertOasis").open()
+    # Blazing noon: high white sun, short shadows, warm haze; the oasis is the only cool colour.
+    # 작열하는 한낮이며 높은 흰 해와 짧은 그림자, 따뜻한 아지랑이 속 오아시스만 차가운 색입니다.
+    town.lighting(-58.0, 140.0, 7.0, (255, 238, 210), sky_intensity=1.4, sky_lower=(0.16, 0.12, 0.08), fog_density=0.01, fog_color=(0.95, 0.78, 0.58),
+                  fog_falloff=0.12, fog_start=6000.0, exposure=2.3, saturation=1.12, contrast=1.06, gain=(1.05, 1.0, 0.9), temperature=6000.0, bloom=0.8, vignette=0.3)
+    sand = L.ground_instance("MI_Ground_DesertSand", T["sand"], (1.15, 0.95, 0.68), tiling=700.0, macro=0.75)
+    square = L.ground_instance("MI_Ground_Sandstone", T["flagstone"], (1.2, 1.0, 0.74), tiling=260.0, macro=0.85)
+    lush = L.ground_instance("MI_Ground_OasisGrass", T["grass"], (0.8, 1.05, 0.55), tiling=400.0, macro=0.75)
+    wall = L.tint_instance("MI_Desert_Wall", "/Game/Fantastic_Dungeon_Pack/materials/MI_MOD_Wall_01_v3", {"Base Color Tint": (1.35, 1.08, 0.78, 1.0)})
+    water = unreal.load_asset("/Game/Kobo_Nature/Materials/M-Instances/MI-Water/MI-Water-01")
+    town.ground(sand, size=36000.0)
+    town.patch(square, 150.0, 0.0, 1100.0, label="DesertOasis_Plaza")
+
+    # Landmark: the oasis pool inside an ancient ring shrine, ringed by palms, right behind the bazaar.
+    # 랜드마크: 시장 바로 뒤 고대 원형 성소 안의 오아시스 못과 둘레의 야자수입니다.
+    town.patch(lush, 3900.0, 0.0, 1900.0, z=0.5, label="DesertOasis_Green")
+    town.patch(water, 3900.0, 0.0, 1350.0, z=3.0, label="DesertOasis_Pool")
+    town.mesh(CROPOUT + "/Building/SM_Monument_05", 3900.0, 0.0, yaw=200.0, size=1800.0, center=True, folder="Landmark", label="DesertOasis_Shrine")
+    palms = [BIOMS + "/Biom_Desert/StaticMeshes/SM_PalmTree", BIOMS + "/Biom_Desert/StaticMeshes/SM_PalmTree_Bend", BIOMS + "/Biom_Desert/StaticMeshes/SM_PalmTree_Slightly_Bend"]
+    grove = town.ring(palms, 2100.0, 9, (800.0, 1100.0), "Palms", seed=181, start=-130.0, end=130.0, z=-90.0, center=(3900.0, 0.0))
+    town.scatter([L.FOREST + "/SM_Fern", L.FOREST + "/SM_Fern_2", BIOMS + "/Biom_Desert/StaticMeshes/SM_Mid_Bush_1"], [(3900.0 + 1250.0 * math.cos(a * 0.4), 1250.0 * math.sin(a * 0.4)) for a in range(16)], (160.0, 260.0), "Palms", seed=191)
+
+    # Mesas and dunes of rock close the horizon; palms dot the sand.
+    # 메사 절벽이 지평선을 닫고 모래 위에 야자수가 흩어집니다.
+    # The desert biome rock materials expect landscape data and render blue here, so mesas use a sandstone tint of the forest cliff material.
+    # 사막 바이옴 바위 머티리얼은 랜드스케이프 데이터를 요구해 여기서 파랗게 나오므로 메사는 숲 절벽 머티리얼의 사암 색조를 씁니다.
+    sandstone = L.tint_instance("MI_Desert_Cliff", "/Game/Orasot_Bundle/StylizedForestLandscape/Material_Instances/MI_Cliff_Rock", {"Tint Color": (0.72, 0.42, 0.24, 1.0), "GrassColor": (0.68, 0.46, 0.26, 1.0), "GrassPaintNoiseColor": (0.6, 0.38, 0.2, 1.0)})
+    mesas = [L.FOREST + "/SM_Rock_Cliff", L.FOREST + "/SM_Rock_Cliff_3"]
+    town.ring(mesas, 8200.0, 18, (2600.0, 3600.0), "Backdrop", material=sandstone, seed=193, start=-115.0, end=115.0)
+    scattered = town.scatter(palms + [BIOMS + "/Biom_Desert/StaticMeshes/SM_PalmTree_Small"], [(-2200.0, -2700.0), (-2300.0, 2800.0), (1000.0, -3300.0), (1100.0, 3300.0), (5900.0, -2600.0), (6000.0, 2500.0), (-600.0, -4200.0), (-500.0, 4100.0)], (800.0, 1200.0), "Palms", seed=197, z=-90.0)
+    # The palm bark master material blends a landscape colour at the trunk base that is missing here, so sandstone rocks hide the root.
+    # 야자 껍질 마스터 머티리얼이 밑동에 없는 랜드스케이프 색을 섞으므로 사암 바위로 뿌리를 가립니다.
+    for index, actor in enumerate(grove + scattered):
+        base = actor.get_actor_location()
+        town.mesh(L.FOREST + "/SM_Rock_%s" % ("2" if index % 2 else "4"), base.x, base.y, yaw=index * 61.0, size=260.0, z=-40.0, folder="Palms", material=sandstone)
+    town.scatter([L.FOREST + "/SM_Rock", L.FOREST + "/SM_Rock_2", L.FOREST + "/SM_Rock_4"],
+                 [(-1400.0 + i * 520.0, -2500.0 + (i % 2) * 160.0) for i in range(8)] + [(-1400.0 + i * 520.0, 2500.0 - (i % 2) * 160.0) for i in range(8)], (180.0, 320.0), "Rocks", material=sandstone, seed=199)
+
+    # Market: sandstone bazaar alcoves under stretched cloth awnings, pots and rugs everywhere.
+    # 시장: 천 차양을 친 사암 시장 벽감이며 항아리와 깔개가 곳곳에 놓입니다.
+    stone_wall = "/Game/Fantastic_Dungeon_Pack/meshes/modular/wall/pivotMiddle/MOD_Wall_01_M_straight_large"
+    awning = "/Game/InfinityBladeIceLands/Environments/Misc/Exo_Deco01/StaticMesh/SM_ClothTarps_01"
+    pots = [DUNGEON + "/container/SM_PROP_pot_dungeon_0%d" % i for i in (1, 3, 5, 7)]
+
+    def bazaar(slot, x, y, facing, keeper, rug, keeper_side=-1.0, width=2):
+        folder = "Shops/Slot%d" % slot
+        actors = alcove(town, slot, x, y, facing, stone_wall, wall, width=width, scale=0.65)
+        ax, ay = town.offset(x, y, facing, -250.0, 0.0)
+        actors.append(town.mesh(awning, ax, ay, yaw=facing, pitch=-12.0, stretch=(1.5, width * 1.6 + 0.6, 1.0), z=430.0, folder=folder, ground=False))
+        rx, ry = town.offset(x, y, facing, 120.0, 0.0)
+        actors.append(town.mesh(DUNGEON + "/fabrics/SM_PROP_rug_dungeon_0%d" % rug, rx, ry, yaw=facing + 90.0, size=420.0, z=0.5, folder=folder, center=True))
+        for index, side in enumerate((-1, 1)):
+            px, py = town.offset(x, y, facing, -60.0, side * (width * 130.0 + 150.0))
+            actors.append(town.mesh(pots[(slot + index) % len(pots)], px, py, height=120.0, folder=folder))
+        actors += town.stall(slot, x, y, facing, banner=None)
+        return town.shop(slot, actors, facing, keeper, keeper_offset=150.0, keeper_side=keeper_side * 220.0, max_height=520.0)
+
+    bazaar(0, 1550.0, 0.0, 180.0, "barbarian", 1, keeper_side=1.0, width=3)
+    bazaar(3, 1350.0, -1550.0, 165.0, "adventure1_1", 2)
+    bazaar(1, 1350.0, 1550.0, 195.0, "adventure2_1", 3, keeper_side=1.0)
+    bazaar(4, 200.0, -1800.0, 110.0, "adventure3_1", 4)
+    bazaar(2, -1000.0, -1500.0, 120.0, "hooded", 5)
+    bazaar(5, 200.0, 1800.0, -110.0, "adventure4_1", 1, keeper_side=1.0)
+    bazaar(6, -1000.0, 1500.0, -120.0, "adventure5_1", 2, keeper_side=1.0)
+    town.mesh(DUNGEON + "/construct/SM_PROP_well_dungeon_02", 300.0, 200.0, size=320.0, folder="Plaza")
+    town.scatter(pots + [DUNGEON + "/container/SM_PROP_sack_dungeon_05"], [(700.0, 760.0), (820.0, 650.0), (-300.0, 820.0), (-200.0, 900.0)], (90.0, 140.0), "Plaza", seed=211)
+    town.quest(-450.0, -400.0, 200.0, keeper="adventure2_3")
+
+    # Exit: a caravan gate of two sandstone pillars and a beam lintel on the road out.
+    # 출구: 사암 기둥 둘과 들보 상인방으로 된 대상 관문입니다.
+    column = "/Game/Fantastic_Dungeon_Pack/meshes/modular/column/MOD_Column_01_large"
+    gate = [town.mesh(column, -1500.0, -230.0, height=640.0, folder="Exit", material=wall, center=True),
+            town.mesh(column, -1500.0, 730.0, height=640.0, folder="Exit", material=wall, center=True),
+            town.mesh(BEAM, -1500.0, 250.0, yaw=90.0, size=1200.0, z=620.0, folder="Exit", ground=False),
+            town.mesh(FLAG % 6, -1470.0, 250.0, yaw=90.0, height=380.0, z=220.0, folder="Exit")]
+    town.strip(square, -2600.0, 250.0, 2400.0, 440.0, label="DesertOasis_ExitRoad")
+    town.scatter([DUNGEON + "/carts/SM_PROP_cart_dungeon_02"], [(-2300.0, 900.0)], (360.0, 360.0), "Exit", seed=223)
+    town.exit(-1500.0, 250.0, 180.0, (380.0, 600.0, 300.0), gate)
+    town.overview((-4900.0, 0.0, 4300.0), (750.0, 0.0, 0.0), fov=55.0)
+    town.finish()
+    L.theme_asset("DesertOasis", "Town.Theme.DesertOasis", town.level)
     return town.report
