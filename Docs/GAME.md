@@ -38,9 +38,12 @@
 
 ## 3 전투(오토배틀)
 
-- 각 유닛이 행동이 끝나고 쿨타임이 지나면 스킬을 AI 우선순위로 골라 즉시 쓴다. 입력 없음.
-- 쿨타임: 전투 시작 시 스킬마다 자기 쿨타임만큼 잠겨 있다(5초 스킬은 5초 뒤 첫 사용). 이후 유닛의 모든 스킬이 하나를 공유하며 사용한 스킬의 값만큼 막는다. 값은 `SKILL_COOLDOWNS`(전부 3초 시험값, 행 없는 스킬 3초).
-- MP·탄약이 부족하거나 대상이 없어 쓸 스킬이 없으면 대체 스킬 타격(비무장 스킬, `Skill.AI.Fallback`)을 쓴다.
+- 충전: 전투 시작부터 유닛의 모든 스킬이 동시에 차오르고(5초 스킬은 5초에 완충), 어떤 스킬이든 쓰면 그 유닛의 충전이 전부 0이 된다. 충전 시간은 `SKILL_COOLDOWNS`(전부 3초 시험값, 행 없는 스킬 3초). 입력 없음.
+- AI 스킬 선택(행동이 끝날 때마다):
+  1. 위험한 아군(HP 50% 이하, `ProtectAlly`는 조금이라도 다친 아군)이 있으면 회복·보호막 스킬을 기다려 가장 다친 아군에게 쓴다.
+  2. 아니면 충전이 가장 긴 공격 스킬을 기다려 쓴다(`HighestDamage`는 위력 최고, 같으면 장착 순서). MP·탄약·대상이 없는 스킬은 후보에서 빠진다.
+  3. 공격 스킬이 하나도 쓸 수 없으면 대체 스킬 타격(비무장, `Skill.AI.Fallback`).
+- 혼란: 충전된 스킬 중 무작위를 무작위 유효 대상에게.
 - 적중은 서버 충돌 판정(근접 sweep·범위 overlap·투사체). 명중 확률 없음.
 - 마법 시전 몽타주(Paragon, 선딜 0.3초에 발동): 투사체·직선·연쇄 Gideon `AM_MagicProjectileCast`(1.2초), 범위 Muriel `AM_MagicAreaCast`(2.3초), 회복·보호막 Muriel `AM_MagicSupportCast`(1.3초).
 - 시점: 탑뷰 2.5초 → 자기 캐릭터 3인칭(뒤 위쪽, 자동 전투는 아군이 모두 AI라 첫 생존 아군). 따라가던 캐릭터가 쓰러지면 다른 아군으로 넘어가지 않고 생존 유닛 전체를 담는 쿼터뷰, 종료 시 탑뷰. `V`로 탑뷰 전환.
@@ -67,18 +70,18 @@
 - 쌍수 단검: 이중타격. 일반 활: `사격`(화살통 탄약 소모, 0발이면 사용 불가). 화살통은 전투마다 보충.
 - 적용 수치: 물리·마법 피해, 물리 피해 감소(최대 90%), 최대 HP·HP%·힘·민첩·지능·최대 MP.
 
-**투구 AI 줄**(CSV `AI 줄`에 태그를 `;`로 고정 작성, 투구 전용. 전투 반영 미구현)
+**투구 AI 줄**(CSV `AI 줄`에 태그를 `;`로 고정 작성, 투구 전용. 이동 줄만 전투 미반영)
 
 | 그룹 | 한도 | 태그(`AI.` 생략) |
 |---|---:|---|
-| 대상 조건 | 2 | `Target.Filter.` RangedWeapon·Healer·LastAttacker·NoStatus·Disabled(빙결·스턴)·AllyAttacker(HP 최저 아군 공격자)·GuardedAllyAttacker |
-| 대상 정렬 | 1 | `Target.Sort.` LowestHealth·HighestHealth·Farthest·HighestIntelligence·HighestPower(힘·지능)·MostCrowded |
-| 스킬 | 1 | `Skill.` HighestDamage·Defensive(HP 50% 이하) |
+| 대상 조건 | 2 | `Target.Filter.` RangedWeapon(투사체 스킬 보유)·Healer·LastAttacker·NoStatus·Disabled(빙결·스턴)·AllyAttacker(HP 비율 최저 아군 공격자)·GuardedAllyAttacker(가장 가까운 아군 공격자) |
+| 대상 정렬 | 1 | `Target.Sort.` LowestHealth·HighestHealth·Farthest·HighestIntelligence·HighestPower(힘·지능 중 큰 값)·MostCrowded(반경 4m 적 수) |
+| 스킬 | 1 | `Skill.` HighestDamage·Defensive(자신 HP 50% 이하면 회복·보호막을 자신에게)·ProtectAlly(다친 아군 회복·보호막 우선) |
 | 이동 | 1 | `Move.` Kite·StayNearAlly·Backline |
 | 파티 | 1 | `Party.ShareTarget` |
 
 - 투구당 최대 2줄. 흰 0줄(기본: 가장 가까운 적), 초록·파랑 1줄, 보라·주황 2줄로 작성했다.
-- 판정: 대상 조건을 작성 순서대로 적용(맞는 적이 없으면 그 줄 무시) → 정렬로 선택, 정렬이 없으면 가장 가까운 적.
+- 판정(공격 스킬): 대상 조건을 작성 순서대로 적용(맞는 적이 없으면 그 줄 무시) → `ShareTarget`이면 아군이 가장 많이 노리는 적 → 정렬, 정렬이 없으면 가장 가까운 적. 공격자는 진행 중 행동의 대상 또는 마지막으로 피해를 준 적.
 
 ## 5 마을과 상점
 

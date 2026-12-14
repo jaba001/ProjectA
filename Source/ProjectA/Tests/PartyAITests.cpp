@@ -11,6 +11,8 @@
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Engine/World.h"
 #include "GAS/Ability/GA_DefaultAttack.h"
+#include "GAS/Attribute/AS_Unit.h"
+#include "Game/Run/RunItemAiRules.h"
 #include "GAS/CombatGameplayTags.h"
 #include "Grid/Combat/CombatGridManager.h"
 #include "Grid/Combat/CombatGridTile.h"
@@ -238,6 +240,117 @@ bool FPartyAISkillFallbackTest::RunTest(const FString& Parameters)
         View.Units[0].SkillIds = {TEXT("Fallback")};
         TestEqual(TEXT("An unarmed-only unit still attacks"), Choose().SkillId, FName(TEXT("Fallback")));
     }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPartyAIChargeChoiceTest, "ProjectA.Combat.AI.ChargeWaitsForStrongestAndProtectsAllies", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FPartyAIChargeChoiceTest::RunTest(const FString& Parameters)
+{
+    PartyAITests::FFixture Fixture;
+    if (!TestTrue(TEXT("The isolated AI fixture initializes"), Fixture.Initialize())) return false;
+    // A second, farther enemy lets the target lines choose between two enemies.
+    // 더 먼 두 번째 적으로 대상 줄이 두 적 중 하나를 고르게 합니다.
+    AUnitBase* FarEnemy = Fixture.AddUnit<AUnitBase>(Fixture.AddTile(FIntPoint(3, 3), ETileTerritory::Enemy), ETeam::Enemy);
+    FCombatRoundView View;
+    const auto AddEntry = [&View](int32 UnitId, AUnitBase* Unit, bool bEnemy, FIntPoint Coord)
+    {
+        FCombatRoundUnitView& Entry = View.Units.AddDefaulted_GetRef();
+        Entry.UnitId = UnitId;
+        Entry.Unit = Unit;
+        Entry.bEnemy = bEnemy;
+        Entry.HomeCoord = Coord;
+        Entry.Command.UnitId = UnitId;
+    };
+    AddEntry(1, Fixture.First, false, FIntPoint(0, 0));
+    AddEntry(2, Fixture.Second, false, FIntPoint(2, 0));
+    AddEntry(3, Fixture.Enemy, true, FIntPoint(0, 3));
+    AddEntry(4, FarEnemy, true, FIntPoint(3, 3));
+    View.Units[0].SkillIds = {TEXT("Quick"), TEXT("Heavy"), TEXT("Heal")};
+    CombatPlanValidation::FState State;
+    for (const FCombatRoundUnitView& Entry : View.Units)
+    {
+        CombatPlanValidation::FUnit& Unit = State.Units.AddDefaulted_GetRef();
+        Unit.UnitId = Entry.UnitId;
+        Unit.bAlive = true;
+        Unit.bEnemy = Entry.bEnemy;
+        Unit.MP = 5;
+        Unit.HomeCoord = Entry.HomeCoord;
+        Unit.SkillIds = Entry.SkillIds;
+    }
+    // Quick charges in 1 second, Heavy in 3; Heal is a 2-second ally skill.
+    // Quick은 1초, Heavy는 3초에 충전되며 Heal은 2초짜리 아군 스킬입니다.
+    const auto AddSkill = [&State](FName SkillId, float Cooldown, float Power)
+    {
+        FCombatRoundSkill& Skill = State.Skills.AddDefaulted_GetRef();
+        Skill.SkillId = SkillId;
+        Skill.CooldownSeconds = Cooldown;
+        Skill.Power = Power;
+    };
+    AddSkill(TEXT("Quick"), 1.f, 50.f);
+    AddSkill(TEXT("Heavy"), 3.f, 20.f);
+    AddSkill(TEXT("Heal"), 2.f, 20.f);
+    State.Skills[2].TargetRule = ESkillTargetRule::AllyUnit;
+    State.Skills[2].EffectTags.AddTag(ProjectACombatTags::Skill_Effect_Heal);
+    TMap<FName, double> Remaining = {{TEXT("Quick"), 0.0}, {TEXT("Heavy"), 1.5}, {TEXT("Heal"), 0.0}};
+    int32 LastAttacker = INDEX_NONE;
+    FCombatAutoChoiceContext Context;
+    Context.RemainingCharge = [&Remaining](FName SkillId) { return Remaining.FindRef(SkillId); };
+    Context.LastAttacker = [&LastAttacker](int32 ViewIndex) { return ViewIndex == 0 ? LastAttacker : INDEX_NONE; };
+    Context.IsDisabled = [](int32) { return false; };
+    bool bWaiting = false;
+    const auto Choose = [&]()
+    {
+        return CombatAIPlanning::ChooseAutoCommand(View, State, 0, Context, [&](const FCombatRoundCommand& Command)
+        {
+            const FCombatRoundSkill* Skill = CombatPlanValidation::FindSkill(State, Command.SkillId);
+            FText Error;
+            return Skill && CombatSkillExecution::CanUseSkill(Fixture.First, *Skill) && CombatPlanValidation::ValidateCommand(State, Command, Error);
+        }, bWaiting);
+    };
+    FCombatRoundCommand Command = Choose();
+    TestTrue(TEXT("A charged quick skill is held while the stronger skill charges"), Command.SkillId.IsNone() && bWaiting);
+    Remaining[TEXT("Heavy")] = 0.0;
+    Command = Choose();
+    TestEqual(TEXT("The longest-charging skill fires once charged"), Command.SkillId, FName(TEXT("Heavy")));
+    TestEqual(TEXT("Without helmet lines the nearest enemy is the target"), Command.TargetUnitId, 3);
+    // An ally at 40% HP outranks the ready attack; the unit waits for the heal rather than resetting it.
+    // HP 40% 아군이 준비된 공격보다 우선하며 충전을 날리지 않도록 회복을 기다립니다.
+    Fixture.Second->GetAttributeSet()->InitHP(40.f);
+    Remaining[TEXT("Heal")] = 1.0;
+    Command = Choose();
+    TestTrue(TEXT("An ally in danger makes the unit wait for its heal"), Command.SkillId.IsNone() && bWaiting);
+    Remaining[TEXT("Heal")] = 0.0;
+    Command = Choose();
+    TestTrue(TEXT("The charged heal goes to the hurt ally"), Command.SkillId == FName(TEXT("Heal")) && Command.TargetUnitId == 2);
+    // A lightly hurt ally is ignored by default but protected by the ProtectAlly line.
+    // 조금 다친 아군은 기본 AI가 무시하지만 ProtectAlly 줄은 보호합니다.
+    Fixture.Second->GetAttributeSet()->InitHP(80.f);
+    TestEqual(TEXT("The default AI keeps attacking a lightly hurt party"), Choose().SkillId, FName(TEXT("Heavy")));
+    Context.Rules = {RunItemAiTags::SkillProtectAlly};
+    Command = Choose();
+    TestTrue(TEXT("ProtectAlly heals any hurt ally first"), Command.SkillId == FName(TEXT("Heal")) && Command.TargetUnitId == 2);
+    Fixture.Second->GetAttributeSet()->InitHP(100.f);
+    TestEqual(TEXT("ProtectAlly attacks when nobody is hurt"), Choose().SkillId, FName(TEXT("Heavy")));
+    Context.Rules = {RunItemAiTags::SkillHighestDamage};
+    TestEqual(TEXT("HighestDamage prefers the highest power over the longest charge"), Choose().SkillId, FName(TEXT("Quick")));
+    // Target lines: the last attacker beats the nearest enemy, and a filter with no match falls through to the sort.
+    // 대상 줄: 마지막 공격자가 가장 가까운 적보다 우선하며 맞는 적이 없는 조건은 정렬로 넘어갑니다.
+    Context.Rules = {RunItemAiTags::FilterLastAttacker};
+    LastAttacker = 4;
+    TestEqual(TEXT("LastAttacker targets the enemy that last hit the unit"), Choose().TargetUnitId, 4);
+    LastAttacker = INDEX_NONE;
+    TestEqual(TEXT("Without a last attacker the nearest enemy remains"), Choose().TargetUnitId, 3);
+    Context.Rules = {RunItemAiTags::FilterHealer, RunItemAiTags::SortFarthest};
+    TestEqual(TEXT("An unmatched filter is skipped and the sort picks the farthest enemy"), Choose().TargetUnitId, 4);
+    Fixture.Enemy->GetAttributeSet()->InitHP(30.f);
+    Context.Rules = {RunItemAiTags::SortLowestHealth};
+    TestEqual(TEXT("LowestHealth targets the enemy with the least HP"), Choose().TargetUnitId, 3);
+    // An unaffordable strongest skill no longer holds the unit back.
+    // 비용이 부족한 가장 강한 스킬은 더 이상 유닛을 붙잡지 않습니다.
+    Context.Rules.Reset();
+    State.Skills[1].MPCost = 10;
+    TestEqual(TEXT("When the strongest skill cannot be used the next strongest fires"), Choose().SkillId, FName(TEXT("Quick")));
     return true;
 }
 

@@ -394,15 +394,14 @@ void ACombatRoundCoordinator::PublishState()
         Entry.bSkillImpactSettled = false;
         Entry.bAwaitingSkillImpact = false;
         Entry.SkillCooldowns.Reset();
-        if (bAutoBattle && ActionReadyAt.IsValidIndex(Index))
+        if (bAutoBattle && ChargeStartedAt.IsValidIndex(Index))
         {
-            // Every skill shares the unit's cooldown; until its first use each skill also waits out its own opening cooldown.
-            // 모든 스킬이 유닛 쿨타임을 공유하며 첫 사용 전에는 스킬마다 자기 시작 쿨타임도 기다립니다.
+            // Seconds each skill still needs to charge.
+            // 스킬마다 충전에 남은 초입니다.
             for (const FName SkillId : Entry.SkillIds)
             {
                 const FCombatRoundSkill* Skill = FindSkill(SkillId);
-                const double ReadyAt = FMath::Max(ActionReadyAt[Index], Skill ? GetOpeningReadyAt(*Skill) : 0.0);
-                Entry.SkillCooldowns.Add(static_cast<float>(FMath::Max(0.0, ReadyAt - SimulationTime)));
+                Entry.SkillCooldowns.Add(Skill ? static_cast<float>(FMath::Max(0.0, GetRemainingCharge(Index, *Skill))) : 0.f);
             }
         }
         if (Actions.IsValidIndex(Index))
@@ -897,10 +896,13 @@ void ACombatRoundCoordinator::PrepareActionRuntime(int32 Index)
 
 void ACombatRoundCoordinator::ResetAutoBattleRuntime()
 {
-    ActionReadyAt.Reset();
-    ActionReadyAt.SetNumZeroed(View.Units.Num());
+    // Every skill starts charging when the battle clock starts.
+    // 모든 스킬은 전투 시계가 시작될 때 충전을 시작합니다.
+    ChargeStartedAt.Reset();
+    ChargeStartedAt.SetNumZeroed(View.Units.Num());
     ActionBlockedUntil.Reset();
     ActionBlockedUntil.SetNumZeroed(View.Units.Num());
+    LastAttackerUnitId.Init(INDEX_NONE, View.Units.Num());
     NextStatusPulse = StatusPulseSeconds;
 }
 
@@ -968,16 +970,12 @@ void ACombatRoundCoordinator::ScheduleAutoBattleIntro()
     ForceNetUpdate();
 }
 
-bool ACombatRoundCoordinator::IsActionReady(int32 Index) const
+double ACombatRoundCoordinator::GetRemainingCharge(int32 Index, const FCombatRoundSkill& Skill) const
 {
-    return !ActionReadyAt.IsValidIndex(Index) || SimulationTime + 0.00001 >= ActionReadyAt[Index];
-}
-
-double ACombatRoundCoordinator::GetOpeningReadyAt(const FCombatRoundSkill& Skill)
-{
-    // The battle clock starts at zero, so a skill first becomes usable once its own cooldown has elapsed.
-    // 전투 시계는 0에서 시작하므로 스킬은 자기 쿨타임이 지난 뒤 처음 사용할 수 있습니다.
-    return FMath::Max(0.1f, Skill.CooldownSeconds);
+    // A skill is charged once its charge time has passed since the unit's last skill use (or the battle start).
+    // 스킬은 유닛이 마지막으로 스킬을 쓴 뒤(또는 전투 시작 뒤) 자기 충전 시간이 지나면 충전됩니다.
+    if (!ChargeStartedAt.IsValidIndex(Index)) return 0.0;
+    return ChargeStartedAt[Index] + FMath::Max(0.1f, Skill.CooldownSeconds) - SimulationTime - 0.00001;
 }
 
 void ACombatRoundCoordinator::AdvanceUnitStatusBoundary(FCombatRoundUnitView& Entry)
@@ -1018,11 +1016,6 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
         Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "AutoFrozen", "빙결: 행동 불가");
         return;
     }
-    if (!IsActionReady(Index))
-    {
-        Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "AutoCooldownWait", "쿨타임 대기");
-        return;
-    }
     // Clear the finished command first so its approach tile no longer reserves the grid.
     // 끝난 명령의 접근 칸이 Grid를 계속 예약하지 않도록 먼저 비웁니다.
     const FCombatRoundCommand Idle = CombatRoundRules::MakeIdleCommand(Entry);
@@ -1033,39 +1026,63 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
     // Auto battle never spends inventory consumables. Skills short of MP or ammo fail validation,
     // so the AI falls back to the unarmed strike (Skill.AI.Fallback) instead.
     // 자동 전투는 가방 소모품을 쓰지 않습니다. MP·탄약이 부족한 스킬은 검증에서 빠지므로 AI는 대신 타격(Skill.AI.Fallback)을 씁니다.
-    const auto IsAllowed = [this, &State](const FCombatRoundCommand& Command)
+    const auto IsLegal = [this, &State](const FCombatRoundCommand& Command)
     {
         const FCombatRoundSkill* Skill = FindSkill(Command.SkillId);
         FText Error;
-        return Skill && SimulationTime + 0.00001 >= GetOpeningReadyAt(*Skill) && !RunRecoveryRules::IsConsumable(*Skill) && ValidateCommand(State, Command, Error);
+        return Skill && !RunRecoveryRules::IsConsumable(*Skill) && ValidateCommand(State, Command, Error);
     };
     FCombatRoundCommand Command = Idle;
+    bool bWaiting = false;
     if (CombatStatusRules::IsActiveThisRound(Entry.Statuses, ProjectACombatTags::Status_Confused))
     {
-        const TArray<FCombatRoundCommand> Candidates = CombatAIPlanning::CollectCommands(View, State, Index, IsAllowed);
+        // A confused unit fires a random charged skill at a random legal target.
+        // 혼란 상태 유닛은 충전된 스킬 중 하나를 무작위 유효 대상에게 씁니다.
+        const TArray<FCombatRoundCommand> Candidates = CombatAIPlanning::CollectCommands(View, State, Index, [this, Index, &IsLegal](const FCombatRoundCommand& Candidate)
+        {
+            const FCombatRoundSkill* Skill = FindSkill(Candidate.SkillId);
+            return Skill && GetRemainingCharge(Index, *Skill) <= 0.0 && IsLegal(Candidate);
+        });
         // Seed from the combat, simulation time and unit so the server choice is reproducible.
         // 전투·시뮬레이션 시각·유닛으로 시드를 만들어 서버 선택을 재현할 수 있게 합니다.
         const uint32 Seed = HashCombine(HashCombine(GetTypeHash(View.CombatId), GetTypeHash(FMath::FloorToInt64(SimulationTime * 100.0))), GetTypeHash(Entry.UnitId));
         FRandomStream Stream(static_cast<int32>(Seed));
         if (!Candidates.IsEmpty()) Command = Candidates[Stream.RandRange(0, Candidates.Num() - 1)];
+        else bWaiting = true;
     }
-    else Command = CombatAIPlanning::ChooseCommand(View, State, Index, IsAllowed);
+    else
+    {
+        FCombatAutoChoiceContext Context;
+        if (Entry.Unit->CharacterEquipment && Entry.Unit->CharacterEquipment->HasEquipmentLoadout())
+        {
+            for (const FRunEquipmentVisual& Item : Entry.Unit->CharacterEquipment->GetEquipment()) Context.Rules.Append(Item.AiRules);
+        }
+        Context.RemainingCharge = [this, Index](FName SkillId)
+        {
+            const FCombatRoundSkill* Skill = FindSkill(SkillId);
+            return Skill ? GetRemainingCharge(Index, *Skill) : 0.0;
+        };
+        Context.LastAttacker = [this](int32 ViewIndex) { return LastAttackerUnitId.IsValidIndex(ViewIndex) ? LastAttackerUnitId[ViewIndex] : INDEX_NONE; };
+        Context.IsDisabled = [this](int32 ViewIndex)
+        {
+            const FCombatRoundUnitView& Other = View.Units[ViewIndex];
+            return CombatStatusRules::IsActiveThisRound(Other.Statuses, ProjectACombatTags::Status_Frozen)
+                || CombatStatusRules::IsActiveThisRound(Other.Statuses, ProjectACombatTags::Status_Stunned)
+                || (ActionBlockedUntil.IsValidIndex(ViewIndex) && SimulationTime < ActionBlockedUntil[ViewIndex]);
+        };
+        Command = CombatAIPlanning::ChooseAutoCommand(View, State, Index, Context, IsLegal, bWaiting);
+    }
     const FCombatRoundSkill* Skill = Command.SkillId.IsNone() ? nullptr : FindSkill(Command.SkillId);
     if (!Skill)
     {
-        const bool bOpeningWait = Entry.SkillIds.ContainsByPredicate([this](FName SkillId)
-        {
-            const FCombatRoundSkill* Candidate = FindSkill(SkillId);
-            return Candidate && SimulationTime + 0.00001 < GetOpeningReadyAt(*Candidate);
-        });
-        Entry.Status = bOpeningWait ? NSLOCTEXT("CombatRoundCoordinatorText", "AutoCooldownWait", "쿨타임 대기") : NSLOCTEXT("CombatRoundCoordinatorText", "AutoNoUsableSkill", "사용할 수 있는 스킬 없음");
+        Entry.Status = bWaiting ? NSLOCTEXT("CombatRoundCoordinatorText", "AutoChargeWait", "충전 중") : NSLOCTEXT("CombatRoundCoordinatorText", "AutoNoUsableSkill", "사용할 수 있는 스킬 없음");
         return;
     }
     Entry.Command = Command;
     if (Skill->MPCost > 0) Entry.Unit->ConsumeMP(Skill->MPCost);
-    // The used skill's cooldown starts now and blocks every skill of this unit.
-    // 사용한 스킬의 쿨타임이 지금 시작되며 이 유닛의 모든 스킬을 막습니다.
-    ActionReadyAt[Index] = SimulationTime + FMath::Max(0.1f, Skill->CooldownSeconds);
+    // Using any skill empties every charge of this unit.
+    // 어떤 스킬이든 쓰면 이 유닛의 모든 충전이 0이 됩니다.
+    ChargeStartedAt[Index] = SimulationTime;
     Entry.StartDelay = static_cast<float>(SimulationTime);
     PrepareActionRuntime(Index);
 }
@@ -1154,7 +1171,7 @@ void ACombatRoundCoordinator::AdvanceSimulation(float StepSeconds)
             Action.PendingAmmoCost = 0;
         }
     }
-    if (bAutoBattle && ActionReadyAt.Num() == View.Units.Num())
+    if (bAutoBattle && ChargeStartedAt.Num() == View.Units.Num())
     {
         AdvanceAutoStatusPulse();
         for (int32 Index = 0; Index < View.Units.Num(); ++Index) TryStartAutoAction(Index);
@@ -1607,6 +1624,9 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
     if (!CombatSkillExecution::ApplyEffect(Source, Target, HitSkill)) return;
     const int32 SourceIndex = View.Units.IndexOfByPredicate([Source](const FCombatRoundUnitView& Unit) { return Unit.Unit == Source; });
     if (Actions.IsValidIndex(SourceIndex)) Actions[SourceIndex].bHasSkillImpact = true;
+    // Remember the last enemy that damaged the target for the helmet attacker lines.
+    // 투구 공격자 줄을 위해 대상에게 마지막으로 피해를 준 적을 기억합니다.
+    if (bDirectDamage && View.Units.IsValidIndex(SourceIndex) && View.Units[SourceIndex].bEnemy != Entry.bEnemy && LastAttackerUnitId.IsValidIndex(Index)) LastAttackerUnitId[Index] = View.Units[SourceIndex].UnitId;
     Entry.HP = Target->GetAttributeSet() ? Target->GetAttributeSet()->GetHP() : 0.f;
     if (!Target->IsUnitAlive())
     {

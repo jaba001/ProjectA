@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameplayTagContainer.h"
+#include "NativeGameplayTags.h"
 
 // Fixed helmet AI lines: target filters narrow candidates, one sort picks among them, and skill, move and party lines adjust behavior.
 // 고정 투구 AI 줄: 대상 조건이 후보를 거르고 정렬 하나가 그중에서 고르며, 스킬·이동·파티 줄이 행동을 조정합니다.
@@ -14,4 +15,30 @@ namespace RunItemAiRules
     // Parses ';'-separated AI line tags in authored order, rejecting unknown tags, duplicates and lines that exceed their group limit.
     // ';'로 구분한 AI 줄 태그를 작성 순서대로 읽으며, 알 수 없는 태그·중복·그룹 한도를 넘는 줄을 거절합니다.
     PROJECTA_API bool Parse(const FString& Text, TArray<FGameplayTag>& OutRules, FString& OutError);
+}
+
+// Helmet AI line tags read by the auto battle AI.
+// 자동 전투 AI가 읽는 투구 AI 줄 태그입니다.
+namespace RunItemAiTags
+{
+    PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(FilterRangedWeapon);
+    PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(FilterHealer);
+    PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(FilterLastAttacker);
+    PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(FilterNoStatus);
+    PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(FilterDisabled);
+    PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(FilterAllyAttacker);
+    PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(FilterGuardedAllyAttacker);
+    PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(SortLowestHealth);
+    PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(SortHighestHealth);
+    PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(SortFarthest);
+    PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(SortHighestIntelligence);
+    PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(SortHighestPower);
+    PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(SortMostCrowded);
+    PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(SkillHighestDamage);
+    PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(SkillDefensive);
+    PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(SkillProtectAlly);
+    PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(MoveKite);
+    PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(MoveStayNearAlly);
+    PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(MoveBackline);
+    PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(PartyShareTarget);
 }

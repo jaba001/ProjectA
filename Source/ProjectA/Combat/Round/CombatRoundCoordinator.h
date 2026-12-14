@@ -141,21 +141,21 @@ private:
     float IntroSeconds = 2.5f;
     void ScheduleAutoBattleIntro();
 
-    // Auto battle runtime: per-unit shared skill cooldown end, stun end and the next status pulse.
-    // 자동 전투 런타임: 유닛별 공유 스킬 쿨타임 종료 시각, 스턴 종료 시각, 다음 상태 펄스입니다.
-    TArray<double> ActionReadyAt;
+    // Auto battle runtime: when each unit's skills began charging, stun end, the last enemy that hit each unit and the next status pulse.
+    // 자동 전투 런타임: 유닛 스킬 충전 시작 시각, 스턴 종료 시각, 유닛을 마지막으로 때린 적, 다음 상태 펄스입니다.
+    TArray<double> ChargeStartedAt;
     TArray<double> ActionBlockedUntil;
+    TArray<int32> LastAttackerUnitId;
     double NextStatusPulse = 0.0;
     float StatusPulseSeconds = 3.f;
     float StunSeconds = 1.f;
     void PrepareActionRuntime(int32 Index);
     void ResetAutoBattleRuntime();
     void ApplyAutoPlanningBoundary();
-    static double GetOpeningReadyAt(const FCombatRoundSkill& Skill);
+    double GetRemainingCharge(int32 Index, const FCombatRoundSkill& Skill) const;
     void AdvanceAutoStatusPulse();
     void AdvanceUnitStatusBoundary(FCombatRoundUnitView& Entry);
     void TryStartAutoAction(int32 Index);
-    bool IsActionReady(int32 Index) const;
     // Initialization helpers for InitializeFromCombat; they run in the same order and keep the same early returns.
     // InitializeFromCombat의 초기화 보조 함수이며 같은 순서와 같은 조기 반환을 유지합니다.
     void CollectParticipants(ACombatManager* InManager);

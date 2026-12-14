@@ -85,6 +85,11 @@ struct PROJECTA_API FRunEquipmentVisual
     UPROPERTY(BlueprintReadOnly, Category = "Equipment")
     float PhysicalReduction = 0.f;
 
+    // Helmet AI lines in authored order, read by the auto battle AI.
+    // 자동 전투 AI가 읽는 투구 AI 줄이며 작성 순서를 유지합니다.
+    UPROPERTY(BlueprintReadOnly, Category = "Equipment")
+    TArray<FGameplayTag> AiRules;
+
     UPROPERTY(BlueprintReadOnly, Category = "Equipment")
     FSoftObjectPath Asset;
 

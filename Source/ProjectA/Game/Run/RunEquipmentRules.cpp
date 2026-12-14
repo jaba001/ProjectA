@@ -267,6 +267,7 @@ bool RunEquipmentRules::BuildVisuals(const FRunPartyMember& Member, TArray<FRunE
         Visual.AmmoCapacity = Item.AmmoCapacity > 0 ? Item.AmmoCapacity : Profile->AmmoCapacity;
         Visual.MagicDamage = Item.MagicDamage;
         Visual.PhysicalReduction = Item.PhysicalReduction;
+        Visual.AiRules = Item.AiRules;
         Visual.Asset = VisualAsset;
         Visual.BodyMaterials = Catalog.ResolveBodyMaterials(Item.Asset, Member.Appearance.BodyId);
         // Attachment failures are authoring mismatches, not missing assets.
@@ -288,6 +289,7 @@ bool RunEquipmentRules::BuildVisuals(const FRunPartyMember& Member, TArray<FRunE
             ExtraVisual.AmmoCapacity = 0;
             ExtraVisual.MagicDamage = 0.f;
             ExtraVisual.PhysicalReduction = 0.f;
+            ExtraVisual.AiRules.Reset();
             ExtraVisual.Asset = ExtraAsset;
             ExtraVisual.BodyMaterials = Catalog.ResolveBodyMaterials(Extra, Member.Appearance.BodyId);
             OutVisuals.Add(MoveTemp(ExtraVisual));

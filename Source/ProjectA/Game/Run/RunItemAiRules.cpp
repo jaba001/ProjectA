@@ -10,28 +10,34 @@ UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AiSkill, "AI.Skill");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AiMove, "AI.Move");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AiParty, "AI.Party");
 
-UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AiFilterRangedWeapon, "AI.Target.Filter.RangedWeapon");
-UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AiFilterHealer, "AI.Target.Filter.Healer");
-UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AiFilterLastAttacker, "AI.Target.Filter.LastAttacker");
-UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AiFilterNoStatus, "AI.Target.Filter.NoStatus");
-UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AiFilterDisabled, "AI.Target.Filter.Disabled");
-UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AiFilterAllyAttacker, "AI.Target.Filter.AllyAttacker");
-UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AiFilterGuardedAllyAttacker, "AI.Target.Filter.GuardedAllyAttacker");
-UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AiSortLowestHealth, "AI.Target.Sort.LowestHealth");
-UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AiSortHighestHealth, "AI.Target.Sort.HighestHealth");
-UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AiSortFarthest, "AI.Target.Sort.Farthest");
-UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AiSortHighestIntelligence, "AI.Target.Sort.HighestIntelligence");
-UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AiSortHighestPower, "AI.Target.Sort.HighestPower");
-UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AiSortMostCrowded, "AI.Target.Sort.MostCrowded");
-UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AiSkillHighestDamage, "AI.Skill.HighestDamage");
-UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AiSkillDefensive, "AI.Skill.Defensive");
-UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AiMoveKite, "AI.Move.Kite");
-UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AiMoveStayNearAlly, "AI.Move.StayNearAlly");
-UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AiMoveBackline, "AI.Move.Backline");
-UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AiPartyShareTarget, "AI.Party.ShareTarget");
+namespace RunItemAiTags
+{
+    UE_DEFINE_GAMEPLAY_TAG(FilterRangedWeapon, "AI.Target.Filter.RangedWeapon");
+    UE_DEFINE_GAMEPLAY_TAG(FilterHealer, "AI.Target.Filter.Healer");
+    UE_DEFINE_GAMEPLAY_TAG(FilterLastAttacker, "AI.Target.Filter.LastAttacker");
+    UE_DEFINE_GAMEPLAY_TAG(FilterNoStatus, "AI.Target.Filter.NoStatus");
+    UE_DEFINE_GAMEPLAY_TAG(FilterDisabled, "AI.Target.Filter.Disabled");
+    UE_DEFINE_GAMEPLAY_TAG(FilterAllyAttacker, "AI.Target.Filter.AllyAttacker");
+    UE_DEFINE_GAMEPLAY_TAG(FilterGuardedAllyAttacker, "AI.Target.Filter.GuardedAllyAttacker");
+    UE_DEFINE_GAMEPLAY_TAG(SortLowestHealth, "AI.Target.Sort.LowestHealth");
+    UE_DEFINE_GAMEPLAY_TAG(SortHighestHealth, "AI.Target.Sort.HighestHealth");
+    UE_DEFINE_GAMEPLAY_TAG(SortFarthest, "AI.Target.Sort.Farthest");
+    UE_DEFINE_GAMEPLAY_TAG(SortHighestIntelligence, "AI.Target.Sort.HighestIntelligence");
+    UE_DEFINE_GAMEPLAY_TAG(SortHighestPower, "AI.Target.Sort.HighestPower");
+    UE_DEFINE_GAMEPLAY_TAG(SortMostCrowded, "AI.Target.Sort.MostCrowded");
+    UE_DEFINE_GAMEPLAY_TAG(SkillHighestDamage, "AI.Skill.HighestDamage");
+    UE_DEFINE_GAMEPLAY_TAG(SkillDefensive, "AI.Skill.Defensive");
+    UE_DEFINE_GAMEPLAY_TAG(SkillProtectAlly, "AI.Skill.ProtectAlly");
+    UE_DEFINE_GAMEPLAY_TAG(MoveKite, "AI.Move.Kite");
+    UE_DEFINE_GAMEPLAY_TAG(MoveStayNearAlly, "AI.Move.StayNearAlly");
+    UE_DEFINE_GAMEPLAY_TAG(MoveBackline, "AI.Move.Backline");
+    UE_DEFINE_GAMEPLAY_TAG(PartyShareTarget, "AI.Party.ShareTarget");
+}
 
 namespace
 {
+    using namespace RunItemAiTags;
+
     struct FAiRuleGroup
     {
         const FNativeGameplayTag* Parent;
@@ -44,9 +50,9 @@ namespace
 
     const FNativeGameplayTag* const KnownAiRules[] =
     {
-        &TAG_AiFilterRangedWeapon, &TAG_AiFilterHealer, &TAG_AiFilterLastAttacker, &TAG_AiFilterNoStatus, &TAG_AiFilterDisabled, &TAG_AiFilterAllyAttacker, &TAG_AiFilterGuardedAllyAttacker,
-        &TAG_AiSortLowestHealth, &TAG_AiSortHighestHealth, &TAG_AiSortFarthest, &TAG_AiSortHighestIntelligence, &TAG_AiSortHighestPower, &TAG_AiSortMostCrowded,
-        &TAG_AiSkillHighestDamage, &TAG_AiSkillDefensive, &TAG_AiMoveKite, &TAG_AiMoveStayNearAlly, &TAG_AiMoveBackline, &TAG_AiPartyShareTarget
+        &FilterRangedWeapon, &FilterHealer, &FilterLastAttacker, &FilterNoStatus, &FilterDisabled, &FilterAllyAttacker, &FilterGuardedAllyAttacker,
+        &SortLowestHealth, &SortHighestHealth, &SortFarthest, &SortHighestIntelligence, &SortHighestPower, &SortMostCrowded,
+        &SkillHighestDamage, &SkillDefensive, &SkillProtectAlly, &MoveKite, &MoveStayNearAlly, &MoveBackline, &PartyShareTarget
     };
 }
 
