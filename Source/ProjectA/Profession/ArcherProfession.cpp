@@ -12,4 +12,7 @@ UArcherProfession::UArcherProfession()
     Speed = 7.0f;
     Intelligence = 4.0f;
     StartingEquipment.Add({ FSoftObjectPath(TEXT("/Game/Fantastic_Dungeon_Pack/meshes/props/tools/SM_PROP_weapon_bow_dungeon.SM_PROP_weapon_bow_dungeon")), URunEquipmentCatalog::GetWeaponSlot(0) });
+    // The common quiver supplies the bow's ammo from the first combat.
+    // 일반 화살통은 첫 전투부터 활의 탄약을 공급합니다.
+    StartingEquipment.Add({ FSoftObjectPath(TEXT("/Game/PurePoly/FreeLowPolyFantasyRPGWeapons/Meshes/SM_PP_Theme_01_Quiver_001.SM_PP_Theme_01_Quiver_001")), URunEquipmentCatalog::GetWeaponSlot(1) });
 }

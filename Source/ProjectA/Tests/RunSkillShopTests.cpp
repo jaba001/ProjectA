@@ -769,15 +769,16 @@ bool FRunStartingEquipmentTest::RunTest(const FString& Parameters)
     {
         const FRunPartyMember& Member = Fixture.Member(Index);
         TestTrue(TEXT("Human and AI starting equipment is valid and explicit"), Member.Equipment.bHasLoadout && RunEquipmentRules::Validate(Member, Fixture.Error));
-        if (!TestEqual(TEXT("The warrior and rogue own two starting copies"), Member.Items.Num(), Index == 0 || Index == 3 ? 2 : 1)) return false;
+        if (!TestEqual(TEXT("The warrior, archer and rogue own two starting copies"), Member.Items.Num(), Index == 2 ? 1 : 2)) return false;
         TestEqual(TEXT("Every starting item is equipped exactly once"), Member.Equipment.Slots.Num(), Member.Items.Num());
         TestEqual(TEXT("Equipment does not add starting combat skills"), Member.Skills.Num(), 1);
     }
     TestTrue(TEXT("The warrior holds a sword and a separate shield"), Fixture.Member(0).Items[0].Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Sword"))) && Fixture.Member(0).Items[1].Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Shield"))) && RunEquipmentRules::FindItemIndexAtSlot(Fixture.Member(0), Main) == 0 && RunEquipmentRules::FindItemIndexAtSlot(Fixture.Member(0), Off) == 1);
     const FRunPartyMember& Archer = Fixture.Member(1);
-    TestTrue(TEXT("The archer's common bow occupies only the main slot"), Archer.Items[0].Tags.HasTag(EquipmentCombatRules::CommonBowTag)
+    TestTrue(TEXT("The archer's common bow occupies the main slot and the quiver the off slot"), Archer.Items[0].Tags.HasTag(EquipmentCombatRules::CommonBowTag)
+        && Archer.Items[1].Tags.HasTag(EquipmentCombatRules::QuiverTag)
         && RunEquipmentRules::FindItemIndexAtSlot(Archer, Main) == 0
-        && RunEquipmentRules::FindItemIndexAtSlot(Archer, Off) != 0);
+        && RunEquipmentRules::FindItemIndexAtSlot(Archer, Off) == 1);
     TestTrue(TEXT("The mage's single staff occupies both hands"), Fixture.Member(2).Items[0].Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.StaffWand"))) && RunEquipmentRules::FindItemIndexAtSlot(Fixture.Member(2), Main) == 0 && RunEquipmentRules::FindItemIndexAtSlot(Fixture.Member(2), Off) == 0);
     const FRunPartyMember& Rogue = Fixture.Member(3);
     const FGameplayTag Dagger = FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Dagger"));
