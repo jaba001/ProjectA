@@ -160,9 +160,9 @@ public:
         const FCombatRoundUnitView* Fast = Round->GetView().Units.FindByPredicate([](const auto& Unit) { return Unit.bEnemy && FMath::IsNearlyEqual(Unit.Speed, 12.5f); });
         const FCombatRoundUnitView* Slow = Round->GetView().Units.FindByPredicate([](const auto& Unit) { return Unit.bEnemy && FMath::IsNearlyEqual(Unit.Speed, 5.25f); });
         const FCombatRoundUnitView* PlayerView = Round->GetView().Units.FindByPredicate([](const auto& Unit) { return !Unit.bEnemy; });
-        Test->TestTrue(TEXT("Snapshot restoration retains fractional Speed and action delays."),
+        Test->TestTrue(TEXT("Snapshot restoration retains fractional Speed without a Speed start delay."),
             Fast && Slow && PlayerView && FMath::IsNearlyZero(Fast->StartDelay)
-            && FMath::IsNearlyEqual(Slow->StartDelay, 7.25f) && FMath::IsNearlyEqual(PlayerView->StartDelay, 5.5f));
+            && FMath::IsNearlyZero(Slow->StartDelay) && FMath::IsNearlyZero(PlayerView->StartDelay));
         return true;
     }
 

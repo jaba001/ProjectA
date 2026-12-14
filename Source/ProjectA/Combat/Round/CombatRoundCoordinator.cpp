@@ -901,10 +901,11 @@ void ACombatRoundCoordinator::ResetAutoBattleRuntime()
 
 void ACombatRoundCoordinator::ApplyAutoPlanningBoundary()
 {
-    // The opening boundary only staggers units by speed; real skills are chosen on cooldown during resolution.
-    // 시작 경계는 속도에 따른 시차만 만들며 실제 스킬은 해결 중 쿨타임에 맞춰 선택합니다.
+    // Cooldowns pace auto battle, so every unit acts at once without the planning flow's speed stagger.
+    // 자동 전투는 쿨타임이 행동 간격을 정하므로 계획 흐름의 속도 시차 없이 모든 유닛이 바로 행동합니다.
     for (FCombatRoundUnitView& Entry : View.Units)
     {
+        Entry.StartDelay = 0.f;
         Entry.Command = CombatRoundRules::MakeIdleCommand(Entry);
         Entry.bReady = true;
         if (IsValid(Entry.Unit) && Entry.Unit->IsUnitAlive()) Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "AutoBattleReady", "자동 전투 준비");
