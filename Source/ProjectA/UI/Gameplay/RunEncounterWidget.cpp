@@ -213,7 +213,9 @@ void URunEncounterWidget::NativeOnInitialized()
     Message->SetWrapTextAt(540.0f);
     Content->AddChildToVerticalBox(Message)->SetPadding(FMargin(0.0f, 8.0f, 0.0f, 0.0f));
     DungeonChoiceFit = WidgetTree->ConstructWidget<UScaleBox>(UScaleBox::StaticClass(), TEXT("DungeonChoiceBar"));
-    DungeonChoiceFit->SetStretch(EStretch::ScaleToFit);
+    // The bottom-aligned bar takes its height from its own desired size, so fitting height would feed a zero first layout back as a zero text scale.
+    // 아래 정렬 막대는 높이를 자기 원하는 크기로 받으므로 높이까지 맞추면 첫 배치의 0이 텍스트 배율 0으로 되먹임됩니다.
+    DungeonChoiceFit->SetStretch(EStretch::ScaleToFitX);
     DungeonChoiceFit->SetStretchDirection(EStretchDirection::DownOnly);
     DungeonChoiceFit->SetVisibility(ESlateVisibility::Collapsed);
     UOverlaySlot* DungeonSlot = Root->AddChildToOverlay(DungeonChoiceFit);
