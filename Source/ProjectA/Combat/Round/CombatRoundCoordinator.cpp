@@ -396,9 +396,14 @@ void ACombatRoundCoordinator::PublishState()
         Entry.SkillCooldowns.Reset();
         if (bAutoBattle && ActionReadyAt.IsValidIndex(Index))
         {
-            // Every skill of a unit shares one cooldown, so each entry shows the same remaining time.
-            // 유닛의 모든 스킬이 쿨타임 하나를 공유하므로 항목마다 같은 남은 시간을 표시합니다.
-            Entry.SkillCooldowns.Init(static_cast<float>(FMath::Max(0.0, ActionReadyAt[Index] - SimulationTime)), Entry.SkillIds.Num());
+            // Every skill shares the unit's cooldown; until its first use each skill also waits out its own opening cooldown.
+            // 모든 스킬이 유닛 쿨타임을 공유하며 첫 사용 전에는 스킬마다 자기 시작 쿨타임도 기다립니다.
+            for (const FName SkillId : Entry.SkillIds)
+            {
+                const FCombatRoundSkill* Skill = FindSkill(SkillId);
+                const double ReadyAt = FMath::Max(ActionReadyAt[Index], Skill ? GetOpeningReadyAt(*Skill) : 0.0);
+                Entry.SkillCooldowns.Add(static_cast<float>(FMath::Max(0.0, ReadyAt - SimulationTime)));
+            }
         }
         if (Actions.IsValidIndex(Index))
         {
@@ -968,6 +973,13 @@ bool ACombatRoundCoordinator::IsActionReady(int32 Index) const
     return !ActionReadyAt.IsValidIndex(Index) || SimulationTime + 0.00001 >= ActionReadyAt[Index];
 }
 
+double ACombatRoundCoordinator::GetOpeningReadyAt(const FCombatRoundSkill& Skill)
+{
+    // The battle clock starts at zero, so a skill first becomes usable once its own cooldown has elapsed.
+    // 전투 시계는 0에서 시작하므로 스킬은 자기 쿨타임이 지난 뒤 처음 사용할 수 있습니다.
+    return FMath::Max(0.1f, Skill.CooldownSeconds);
+}
+
 void ACombatRoundCoordinator::AdvanceUnitStatusBoundary(FCombatRoundUnitView& Entry)
 {
     // Expire durations and activate reservations before chill shapes the unit's speed.
@@ -1025,7 +1037,7 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
     {
         const FCombatRoundSkill* Skill = FindSkill(Command.SkillId);
         FText Error;
-        return Skill && !RunRecoveryRules::IsConsumable(*Skill) && ValidateCommand(State, Command, Error);
+        return Skill && SimulationTime + 0.00001 >= GetOpeningReadyAt(*Skill) && !RunRecoveryRules::IsConsumable(*Skill) && ValidateCommand(State, Command, Error);
     };
     FCombatRoundCommand Command = Idle;
     if (CombatStatusRules::IsActiveThisRound(Entry.Statuses, ProjectACombatTags::Status_Confused))
@@ -1041,7 +1053,12 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
     const FCombatRoundSkill* Skill = Command.SkillId.IsNone() ? nullptr : FindSkill(Command.SkillId);
     if (!Skill)
     {
-        Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "AutoNoUsableSkill", "사용할 수 있는 스킬 없음");
+        const bool bOpeningWait = Entry.SkillIds.ContainsByPredicate([this](FName SkillId)
+        {
+            const FCombatRoundSkill* Candidate = FindSkill(SkillId);
+            return Candidate && SimulationTime + 0.00001 < GetOpeningReadyAt(*Candidate);
+        });
+        Entry.Status = bOpeningWait ? NSLOCTEXT("CombatRoundCoordinatorText", "AutoCooldownWait", "쿨타임 대기") : NSLOCTEXT("CombatRoundCoordinatorText", "AutoNoUsableSkill", "사용할 수 있는 스킬 없음");
         return;
     }
     Entry.Command = Command;

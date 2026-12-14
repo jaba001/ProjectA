@@ -2782,11 +2782,13 @@ bool FCombatRoundAutoBattleSharedCooldownTest::RunTest(const FString& Parameters
     TArray<double> Starts;
     float LastStart = -1.f;
     bool bSawSharedCooldown = false;
+    float OpeningCooldown = -1.f;
     for (int32 Step = 0; Step < 3000 && Round->IsRoundSessionActive() && Used.Num() < 4; ++Step)
     {
         Round->Tick(0.01f);
         const FCombatRoundUnitView& Entry = Round->GetView().Units[0];
         if (Entry.Unit != Source) return TestTrue(TEXT("The first view entry is the fixture human"), false);
+        if (OpeningCooldown < 0.f && Entry.SkillCooldowns.Num() == 2) OpeningCooldown = Entry.SkillCooldowns[0] + 0.01f;
         bSawSharedCooldown |= Entry.SkillCooldowns.Num() == 2 && Entry.SkillCooldowns[0] > 0.f && Entry.SkillCooldowns[1] > 0.f;
         if (!Entry.Command.SkillId.IsNone() && Entry.StartDelay != LastStart)
         {
@@ -2800,6 +2802,9 @@ bool FCombatRoundAutoBattleSharedCooldownTest::RunTest(const FString& Parameters
     TestEqual(TEXT("Both spells spend all MP"), Source->GetCurrentMP(), 0);
     TestTrue(TEXT("Without MP the unit falls back to the strike"), Used[2] == StrikeId);
     TestTrue(TEXT("One use puts every skill on the shared cooldown"), bSawSharedCooldown);
+    // The view shows each skill's opening cooldown from the first step, and the first use waits it out.
+    // 첫 단계부터 스킬별 시작 쿨타임을 표시하며 첫 사용은 그 시간이 지난 뒤입니다.
+    TestTrue(FString::Printf(TEXT("The opening use waits out the skill's own cooldown (shown %.3f, started %.3f)"), OpeningCooldown, Starts[0]), OpeningCooldown > 0.5f && Starts[0] >= OpeningCooldown - 0.02 && Starts[0] < OpeningCooldown + 0.1);
     for (int32 Index = 1; Index < Starts.Num(); ++Index) TestTrue(TEXT("No skill starts before the shared cooldown ends"), Starts[Index] - Starts[Index - 1] >= 1.0 - 0.02);
     return true;
 }

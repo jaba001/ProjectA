@@ -151,6 +151,7 @@ private:
     void PrepareActionRuntime(int32 Index);
     void ResetAutoBattleRuntime();
     void ApplyAutoPlanningBoundary();
+    static double GetOpeningReadyAt(const FCombatRoundSkill& Skill);
     void AdvanceAutoStatusPulse();
     void AdvanceUnitStatusBoundary(FCombatRoundUnitView& Entry);
     void TryStartAutoAction(int32 Index);
