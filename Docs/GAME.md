@@ -9,6 +9,7 @@
 ```
 
 - 레벨: `Core/MainMenu` → `Core/Town`. 전투는 배경 없는 시험 그리드에서 한다.
+- 디버그 전투: `Development/DebugCombat`(`BP_CombatDebugGameMode`). Run과 무관하게 전사 1 vs 기본 적 1로 시작하며, 디버그 패널에서 유닛 추가·장비/스킬 변경·자동 전투 전환을 한다. 기본은 라운드 계획 흐름이다.
 - PvE는 마을 퀘스트 NPC에게 받는다. 받지 않고 성문으로 떠나면 그 PvE를 건너뛰고(전투·보상·성장 없음) 바로 Snapshot 전 마을로 간다.
 - PvE 승리: 최대 HP +5·속도 +1, 생존자 HP 20~40 회복, 아이템 3택1, 공통 골드.
 - Snapshot 상대(로컬 더미): 파티 인원만큼, 전사·궁수·마법사·도적 순. 직업 능력치 + 구간당 힘·지능 +1, HP·추가 속도는 `MONSTER_ENCOUNTERS` Snapshot 열(HP 100+5/구간). 직업 시작 무기와 같은 형태 무기 + 투구·갑옷·장갑·신발을 구간 단계 등급(흰→파→보→주, 첫 단계 투구는 초록 포함)으로 Run 생성 때 시드로 골라 파티와 같은 규칙으로 착용한다(능력치·스킬·외형).
@@ -108,5 +109,5 @@
 | `Source/ProjectA` | 런타임 모듈(GAS·CommonUI·UMG) |
 | `Source/ProjectAEditor` | 에디터 도구·자동화 테스트, `Scripts/` Python 도구 |
 | `DataCatalogs/*.csv` | 밸런스·콘텐츠 데이터(런타임 로드) |
-| `Content/User_JeHoon` | 프로젝트 에셋. `LEVEL/Core`에 MainMenu·Town |
+| `Content/User_JeHoon` | 프로젝트 에셋. `LEVEL/Core`에 MainMenu·Town, `LEVEL/Development`에 DebugCombat |
 | `Config/DefaultGame.ini` | 오토배틀·상태이상 설정 |
