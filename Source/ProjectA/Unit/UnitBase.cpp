@@ -365,7 +365,7 @@ bool AUnitBase::IsBusy() const
     return false;
 }
 
-void AUnitBase::Die()
+void AUnitBase::Die(AActor* Killer)
 {
     if (!HasAuthority() || bIsDead)
     {
@@ -386,10 +386,18 @@ void AUnitBase::Die()
 
     // Generate the ragdoll impulse once on the server for every viewer.
     // 래그돌 충격량은 모든 관찰자에게 전달하도록 서버에서 한 번 생성합니다.
+    // Launch away from the killer on the ground plane, or in a random horizontal direction without one.
+    // 처치자 반대 방향 수평으로 날리고, 처치자가 없으면 무작위 수평 방향을 씁니다.
     if (DeathImpulse.IsNearlyZero())
     {
-        DeathImpulse = FMath::VRand() * 2000.0f;
-        DeathImpulse.Z = FMath::Abs(DeathImpulse.Z) + 500.0f;
+        FVector Away = IsValid(Killer) && Killer != this ? GetActorLocation() - Killer->GetActorLocation() : FVector::ZeroVector;
+        Away.Z = 0.f;
+        if (!Away.Normalize())
+        {
+            const float Angle = FMath::FRandRange(0.f, 2.f * PI);
+            Away = FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.f);
+        }
+        DeathImpulse = Away * DeathLaunchHorizontalSpeed + FVector::UpVector * DeathLaunchUpSpeed;
     }
     ApplyDeathPresentation();
     ForceNetUpdate();
@@ -490,7 +498,10 @@ void AUnitBase::ApplyDeathPresentation()
     GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     GetMesh()->SetCollisionProfileName(TEXT("Ragdoll"));
     GetMesh()->SetAllBodiesSimulatePhysics(true);
-    GetMesh()->AddImpulse(DeathImpulse, NAME_None, true);
+    // Add the launch velocity to every body so limbs move with the pelvis instead of being dragged.
+    // 팔다리가 골반에 끌려가지 않도록 모든 바디에 같은 발사 속도를 더합니다.
+    GetMesh()->WakeAllRigidBodies();
+    GetMesh()->SetAllPhysicsLinearVelocity(DeathImpulse, true);
 }
 
 void AUnitBase::CancelCurrentAction()

@@ -110,7 +110,11 @@ void UAS_Unit::PostGameplayEffectExecute(const FGameplayEffectModCallbackData& D
 
             if (OwnerUnit)
             {
-                OwnerUnit->Die();
+                // Prefer the effect causer (e.g. projectile) over the instigator for the ragdoll direction.
+                // 래그돌 방향에는 시전자보다 이펙트 원인(투사체 등)을 우선 사용합니다.
+                const FGameplayEffectContextHandle& Context = Data.EffectSpec.GetContext();
+                AActor* Killer = Context.GetEffectCauser() ? Context.GetEffectCauser() : Context.GetInstigator();
+                OwnerUnit->Die(Killer);
             }
         }
     }
