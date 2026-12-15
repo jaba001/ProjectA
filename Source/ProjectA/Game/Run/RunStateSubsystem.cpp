@@ -1288,6 +1288,9 @@ bool URunStateSubsystem::BeginEncounter(FName NodeId, FGameplayTag DifficultyTag
     // Commit the selection together with preparation only after every choice check succeeds.
     // 모든 선택 검사가 성공한 뒤 준비 상태와 난이도를 함께 확정합니다.
     TargetRun = MoveTemp(Candidate);
+    // Stock kept for a return from the quest board ends once the battle begins.
+    // 퀘스트 게시판에서 돌아올 때를 위해 보관한 진열은 전투를 시작하면 끝납니다.
+    EncounterProgress.TownStocks.Reset();
     GoldRewardState = FRunGoldRewardState();
     if (!IsTargetRun() && SkillShopState.SchemaVersion == 1) GoldRewardState.SchemaVersion = 1;
     PendingGoldRewardState = FRunGoldRewardState();
@@ -1885,6 +1888,23 @@ bool URunStateSubsystem::SkipPveQuest()
     return true;
 }
 
+bool URunStateSubsystem::CanReturnToTown() const
+{
+    return Phase == ERunPhase::Map && EncounterProgress.bCompleted && IsPveQuestAvailable() && !TargetRun.CompletedEncounterChoices.IsEmpty() && TargetRun.CompletedEncounterChoices.Last() == EncounterProgress.TownId;
+}
+
+bool URunStateSubsystem::ReturnToTown()
+{
+    if ((GetWorld() && GetWorld()->GetNetMode() == NM_Client) || !CanMutateManagedRun() || bManagedResumePending || !CanReturnToTown()) return false;
+    // Undo only the departure record; the town, its offers and kept stock stay as they were.
+    // 출발 기록만 되돌리며 마을·건물 후보·보관한 진열은 그대로 둡니다.
+    TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
+    Save->EncounterProgress.bCompleted = false;
+    Save->TargetRun.CompletedEncounterChoices.Pop();
+    Save->Phase = ERunPhase::EncounterChoice;
+    return CommitSaveCandidate(Save.Get(), SaveError);
+}
+
 void URunStateSubsystem::StashTownShopStock(URunSaveGame& Save)
 {
     FRunEncounterProgress& Progress = Save.EncounterProgress;
@@ -1941,9 +1961,11 @@ bool URunStateSubsystem::LeaveTownBuilding()
     }
     if (Phase != ERunPhase::EncounterChoice || !Progress.SelectedEncounterId.IsNone()) return false;
     // Departure completes the visit; the next combat boundary draws a new town layout.
+    // Taking the quest keeps the stock so returning from the board cannot reroll the shops.
     // 출발하면 방문을 완료하며 다음 전투 경계에서 새 마을 구성을 뽑습니다.
+    // 퀘스트를 받으면 진열을 보관해 게시판에서 돌아와도 상점을 다시 뽑지 못하게 합니다.
     Progress.bCompleted = true;
-    Progress.TownStocks.Reset();
+    if (!IsPveQuestAvailable()) Progress.TownStocks.Reset();
     Save->TargetRun.CompletedEncounterChoices.Add(Progress.TownId);
     Save->Phase = ERunPhase::Map;
     return CommitSaveCandidate(Save.Get(), SaveError);

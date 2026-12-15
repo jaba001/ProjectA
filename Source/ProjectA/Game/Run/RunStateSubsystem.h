@@ -132,6 +132,10 @@ public:
     // 마을 퀘스트 NPC가 다음 PvE를 제안하며 받지 않고 출발하면 그 PvE를 건너뜁니다(전투·보상·성장 없음).
     bool IsPveQuestAvailable() const;
     bool SkipPveQuest();
+    // The quest board can go back to its town before a monster is chosen; the visit reopens with the same shop stock.
+    // 몬스터를 고르기 전 퀘스트 게시판에서 마을로 돌아갈 수 있으며 같은 상점 진열로 방문을 다시 엽니다.
+    bool CanReturnToTown() const;
+    bool ReturnToTown();
     bool PurchaseShopOffer(const FRunAccountId& BuyerAccountId, FGuid CharacterId, FName OfferId, FText& OutError, int32 ExpectedShopRevision = INDEX_NONE);
     bool CanChangeEquipment(const FRunAccountId& AccountId, FGuid CharacterId, FText& OutError) const;
     bool ChangeEquipment(const FRunAccountId& AccountId, const FRunEquipmentCommand& Command, FText& OutError);

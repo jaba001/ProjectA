@@ -34,6 +34,7 @@ public:
     void StyleBackgroundImage(UImage* Background) const;
     void SetEquipmentIcon(UImage* Image, FName SlotId) const;
     void SetItemIcon(UImage* Image, const FGameplayTagContainer& ItemTags) const;
+    bool SetMonsterPortrait(UImage* Image, FName MonsterId, float Size) const;
     void SetEquipmentBackdrop(UImage* Image) const;
     void AddDivider(UWidgetTree* Tree, UVerticalBox* Parent) const;
 

@@ -213,6 +213,11 @@ void AGameplayPlayerController::RequestSkipPveQuest()
     if (!IsShopPurchasePending() && CanIssueRunCommands() && EncounterManager) EncounterManager->SkipPveQuest();
 }
 
+void AGameplayPlayerController::RequestReturnToTown()
+{
+    if (CanIssueRunCommands() && EncounterManager) EncounterManager->ReturnToTown();
+}
+
 void AGameplayPlayerController::RequestTownDeparture()
 {
     // Leaving through the gate skips an untaken PvE quest; otherwise it departs for the next combat.

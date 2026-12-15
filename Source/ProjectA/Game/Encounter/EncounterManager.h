@@ -36,6 +36,7 @@ public:
     bool SelectRunEncounter(FName EncounterId);
     bool LeaveRunEncounter();
     bool SkipPveQuest();
+    bool ReturnToTown();
     bool PurchaseShopOffer(const FRunAccountId& BuyerAccountId, FGuid CharacterId, FName OfferId, FText& OutError, int32 ExpectedShopRevision = INDEX_NONE);
     bool ChangeEquipment(const FRunAccountId& AccountId, const FRunEquipmentCommand& Command, FText& OutError);
     bool UsePotion(const FRunAccountId& AccountId, FGuid CharacterId, FName PotionId, FText& OutError, int32 ExpectedRevision);

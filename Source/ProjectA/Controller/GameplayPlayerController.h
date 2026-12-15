@@ -39,6 +39,7 @@ public:
     void RequestSelectRunEncounter(FName EncounterId);
     void RequestLeaveRunEncounter();
     void RequestSkipPveQuest();
+    void RequestReturnToTown();
     // The town gate: skips an untaken PvE quest, otherwise departs.
     // 마을 성문: 받지 않은 PvE 퀘스트는 건너뛰고 아니면 출발합니다.
     void RequestTownDeparture();

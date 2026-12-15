@@ -14,6 +14,7 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/Texture2D.h"
 #include "GameplayTagContainer.h"
+#include "ProjectA.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -334,6 +335,25 @@ void UDemonicUITheme::SetItemIcon(UImage* Image, const FGameplayTagContainer& It
     Image->SetBrush(TextureBrush(Texture, FVector2D(48.0f, 48.0f)));
     Image->SetColorAndOpacity(FLinearColor::White);
     Image->SetVisibility(ESlateVisibility::HitTestInvisible);
+}
+
+bool UDemonicUITheme::SetMonsterPortrait(UImage* Image, FName MonsterId, float Size) const
+{
+    if (!Image) return false;
+    // Portraits are baked by BakeMonsterPortraits.py; a missing one warns once and leaves only the name.
+    // 초상화는 BakeMonsterPortraits.py로 구우며 없으면 한 번 경고하고 이름만 남깁니다.
+    const FString Name = FString::Printf(TEXT("T_MonsterPortrait_%s"), *MonsterId.ToString());
+    UTexture2D* Texture = Cast<UTexture2D>(FSoftObjectPath(FString::Printf(TEXT("/Game/User_JeHoon/UI/MonsterPortraits/%s.%s"), *Name, *Name)).TryLoad());
+    static TSet<FName> ReportedMissing;
+    if (!Texture && !ReportedMissing.Contains(MonsterId))
+    {
+        ReportedMissing.Add(MonsterId);
+        UE_LOG(LogProjectA, Warning, TEXT("Monster portrait %s is missing. Run BakeMonsterPortraits.py."), *Name);
+    }
+    Image->SetBrush(TextureBrush(Texture, FVector2D(Size, Size)));
+    Image->SetColorAndOpacity(FLinearColor::White);
+    Image->SetVisibility(Texture ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    return Texture != nullptr;
 }
 
 void UDemonicUITheme::SetEquipmentBackdrop(UImage* Image) const

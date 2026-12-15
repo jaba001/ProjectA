@@ -5,6 +5,7 @@
 #include "GameplayTagContainer.h"
 #include "RunMapWidget.generated.h"
 
+class UHorizontalBox;
 class UTextBlock;
 class UVerticalBox;
 class UBorder;
@@ -33,15 +34,12 @@ struct FRunPveDifficultyCardWidgets
     TObjectPtr<UVerticalBox> Content;
     UPROPERTY(Transient)
     TObjectPtr<UTextBlock> Heading;
+    // Quest cards show only each monster's portrait and name.
+    // 퀘스트 카드는 몬스터 초상화와 이름만 보입니다.
     UPROPERTY(Transient)
-    TObjectPtr<UTextBlock> Arena;
-    UPROPERTY(Transient)
-    TObjectPtr<UTextBlock> ArenaDescription;
-    UPROPERTY(Transient)
-    TObjectPtr<UTextBlock> Monsters;
-    UPROPERTY(Transient)
-    TObjectPtr<UTextBlock> Stats;
+    TObjectPtr<UHorizontalBox> Monsters;
     FGameplayTag ConfiguredTag;
+    TArray<FName> ConfiguredMonsters;
 };
 
 UCLASS()
@@ -94,6 +92,9 @@ private:
     TArray<FRunPveDifficultyCardWidgets> PveDifficultyCards;
 
     UPROPERTY(Transient)
+    TObjectPtr<UGameplayActionButton> ReturnToTownButton;
+
+    UPROPERTY(Transient)
     TObjectPtr<USizeBox> SnapshotPanel;
 
     UPROPERTY(Transient)
@@ -113,4 +114,5 @@ private:
     bool bRunCommandsAllowed = true;
     void HandleNodeSelected(FName NodeId);
     void HandlePveDifficultySelected(FName DifficultyName);
+    void HandleReturnToTown(FName);
 };

@@ -134,7 +134,9 @@ bool RunProgressRules::ValidateEncounterProgress(const FRunRouteDefinition& Rout
             {
                 return !Encounter.bCompleted && bTownSelected == bShop && Progress.CurrentEncounter.IsNone() && IsAwaitingTargetVisit(Progress, Completed);
             }
-            return Encounter.bCompleted && !bTownSelected && Encounter.TownStocks.IsEmpty();
+            // Only the quest board map keeps stock for a possible return to town.
+            // 마을 복귀에 대비해 진열을 보관하는 것은 퀘스트 게시판 지도뿐입니다.
+            return Encounter.bCompleted && !bTownSelected && (Encounter.TownStocks.IsEmpty() || Progress.Phase == ERunPhase::Map);
         }
         if (Encounter.SchemaVersion != 2 || Boundary < 0 || Boundary >= 20 || Encounter.AfterCompletedNodeCount != Boundary || Encounter.VisitIndex < 0 || Encounter.VisitIndex >= 3 || Encounter.Offers.Num() != 3) return false;
         TSet<FName> Ids;

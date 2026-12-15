@@ -8,6 +8,7 @@
 #include "Components/ButtonSlot.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/Image.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/ScrollBox.h"
@@ -18,7 +19,6 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Controller/GameplayPlayerController.h"
 #include "Engine/EngineBaseTypes.h"
-#include "Game/Encounter/CombatArenaEnvironment.h"
 #include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "UI/Gameplay/GameplayActionButton.h"
@@ -26,31 +26,6 @@
 
 namespace
 {
-    FText PveMonsterRole(const FRunMonsterDefinition& Monster)
-    {
-        // Describe authored classifications without inventing attacks or AI behavior from a monster's name.
-        // 몬스터 이름에서 공격이나 AI 행동을 추측하지 않고 작성된 분류만 설명합니다.
-        if (Monster.Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Monster.Role.Boss"), false))) return NSLOCTEXT("RunMap", "MonsterBoss", "우두머리");
-        if (Monster.Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Monster.Role.Brute"), false))) return NSLOCTEXT("RunMap", "MonsterBrute", "중장형");
-        if (Monster.Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Monster.Role.Skirmisher"), false))) return NSLOCTEXT("RunMap", "MonsterSkirmisher", "기동형");
-        if (Monster.Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Monster.Role.Common"), false))) return NSLOCTEXT("RunMap", "MonsterCommon", "일반형");
-        return NSLOCTEXT("RunMap", "MonsterUnclassified", "분류 정보 없음");
-    }
-
-    FText PveMonsterRoster(const TArray<FRunMonsterDefinition>& Monsters)
-    {
-        if (Monsters.IsEmpty()) return NSLOCTEXT("RunMap", "MonsterDetailsUnavailable", "등장 몬스터 상세 정보가 없습니다.");
-        TArray<FText> Lines;
-        FNumberFormattingOptions SpeedFormat;
-        SpeedFormat.SetMaximumFractionalDigits(2);
-        for (const FRunMonsterDefinition& Monster : Monsters)
-        {
-            const FText Name = ProjectALocalization::AssetName(Monster.UnitClass, Monster.DisplayName);
-            Lines.Add(FText::Format(NSLOCTEXT("RunMap", "MonsterPreview", "{0} · {1}\nHP {2} · 속도 {3} · 이동 {4}칸"), Name, PveMonsterRole(Monster), FText::AsNumber(FMath::RoundToInt(Monster.MaxHP)), FText::AsNumber(Monster.Speed, &SpeedFormat), Monster.MoveRange));
-        }
-        return FText::Join(FText::FromString(TEXT("\n\n")), Lines);
-    }
-
     FText SnapshotMemberInfo(const FText& Name, FName ClassId, float HP, float MaxHP, float Speed)
     {
         FNumberFormattingOptions SpeedFormat;
@@ -285,14 +260,12 @@ void URunMapWidget::NativeOnInitialized()
                 Card.Content->AddChildToVerticalBox(Text)->SetPadding(FMargin(0.f, 0.f, 0.f, BottomPadding));
                 return Text;
             };
-            Card.Heading = AddCardText(22, 8.f);
-            Card.Arena = AddCardText(20, 4.f);
-            Card.ArenaDescription = AddCardText(15, 12.f);
-            Card.Monsters = AddCardText(16, 12.f);
-            Card.Stats = AddCardText(16, 0.f);
+            Card.Heading = AddCardText(22, 12.f);
+            Card.Monsters = WidgetTree->ConstructWidget<UHorizontalBox>();
+            Card.Content->AddChildToVerticalBox(Card.Monsters)->SetHorizontalAlignment(HAlign_Center);
         }
         UTextBlock* RewardHint = WidgetTree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass(), TEXT("Text_PveRewardHint"));
-        RewardHint->SetText(NSLOCTEXT("RunMap", "DifficultyLegendNoAP", "100% = 해당 구간 기본값 · 세 선택의 몬스터 종류·공격 피해는 같습니다.\n승리 보상: 아이템 3개 중 1개 + 랜덤 골드 · 아이템 등급·스킬 확률은 같습니다."));
+        RewardHint->SetText(NSLOCTEXT("RunMap", "QuestRewardHint", "승리 보상: 아이템 3개 중 1개 + 랜덤 골드"));
         RewardHint->SetJustification(ETextJustify::Center);
         RewardHint->SetAutoWrapText(true);
         DifficultyContent->AddChildToVerticalBox(RewardHint)->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
@@ -301,6 +274,15 @@ void URunMapWidget::NativeOnInitialized()
         PveDifficultyMessage->SetAutoWrapText(true);
         DifficultyContent->AddChildToVerticalBox(PveDifficultyMessage)->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
         Theme.StyleText(RewardHint, false, 16);
+        ReturnToTownButton = WidgetTree->ConstructWidget<UGameplayActionButton>(UGameplayActionButton::StaticClass(), TEXT("Button_ReturnToTown"));
+        ReturnToTownButton->Configure(TEXT("ReturnToTown"), NSLOCTEXT("RunMap", "ReturnToTown", "마을로 돌아가기"));
+        ReturnToTownButton->OnActionRequested.AddUObject(this, &URunMapWidget::HandleReturnToTown);
+        USizeBox* ReturnSize = WidgetTree->ConstructWidget<USizeBox>();
+        ReturnSize->SetMinDesiredWidth(260.f);
+        ReturnSize->SetContent(ReturnToTownButton);
+        UVerticalBoxSlot* ReturnSlot = DifficultyContent->AddChildToVerticalBox(ReturnSize);
+        ReturnSlot->SetHorizontalAlignment(HAlign_Center);
+        ReturnSlot->SetPadding(FMargin(0.f, 12.f, 0.f, 0.f));
     }
     Theme.ApplyControls(WidgetTree);
     Theme.StyleText(Text_Progress, true, 28);
@@ -339,16 +321,21 @@ void URunMapWidget::RefreshRunMapView(const FGameplayViewState& View, bool bAllo
         if (!bPveChoice) continue;
         const FRunPveDifficultyOffer& Offer = View.PveDifficultyOffers[Index];
         PveDifficultyTags.Add(Offer.DifficultyTag);
-        const FText Difficulty = ProjectALocalization::Content(TEXT("Difficulty.") + Offer.DifficultyTag.ToString() + TEXT(".Name"), Offer.DisplayName);
-        // Town Runs leave through the town gate and fight in that town's combat level, so the card names the town.
-        // 마을 Run은 마을 출구로 나가 그 마을의 전투 레벨에서 싸우므로 카드에 마을 이름을 보입니다.
-        const bool bTown = View.EncounterProgress.IsTownVisit();
-        const FText& Heading = Difficulty;
-        const FCombatArenaEnvironmentProfile* Arena = bTown ? nullptr : CombatArenaEnvironment::Find(Offer.ArenaId);
-        const FText ArenaName = bTown ? FText::Format(NSLOCTEXT("RunMap", "TownArenaName", "{0} 전장"), View.PresentedTownName) : Arena ? Arena->DisplayName : Offer.ArenaId.IsNone() ? NSLOCTEXT("RunMap", "LegacyArenaName", "기존 전투장") : NSLOCTEXT("RunMap", "UnknownArenaName", "전투장 정보 없음");
-        const FText ArenaDescription = bTown ? NSLOCTEXT("RunMap", "TownArenaDescription", "방문한 마을과 같은 풍경에서 싸웁니다.") : Arena ? Arena->Description : Offer.ArenaId.IsNone() ? NSLOCTEXT("RunMap", "LegacyArenaDescription", "이 Run의 기존 전투 환경을 유지합니다.") : NSLOCTEXT("RunMap", "UnknownArenaDescription", "저장된 전투 환경의 설명을 찾을 수 없습니다.");
-        const FText Roster = PveMonsterRoster(Offer.EnemyRoster);
-        const FText Stats = FText::Format(NSLOCTEXT("RunMap", "DifficultyStats", "적 {0}명 · 총 HP {1}\n적 HP {2}% · 적 속도 {3}%\n승리 골드 {4}~{5}G ({6}%)"), Offer.EnemyCount, FMath::RoundToInt(Offer.TotalEnemyHP), FMath::RoundToInt(Offer.HPScale * 100.f), FMath::RoundToInt(Offer.SpeedScale * 100.f), Offer.GoldMin, Offer.GoldMax, FMath::RoundToInt(Offer.GoldScale * 100.f));
+        const FText Heading = ProjectALocalization::Content(TEXT("Difficulty.") + Offer.DifficultyTag.ToString() + TEXT(".Name"), Offer.DisplayName);
+        // The quest names its monsters without stats; each kind appears once with its portrait.
+        // 퀘스트는 능력치 없이 몬스터를 알리며 종류마다 초상화와 함께 한 번씩 보입니다.
+        TArray<const FRunMonsterDefinition*> Kinds;
+        for (const FRunMonsterDefinition& Monster : Offer.EnemyRoster)
+        {
+            if (!Kinds.ContainsByPredicate([&Monster](const FRunMonsterDefinition* Kind) { return Kind->MonsterId == Monster.MonsterId; })) Kinds.Add(&Monster);
+        }
+        TArray<FName> KindIds;
+        TArray<FText> KindNames;
+        for (const FRunMonsterDefinition* Kind : Kinds)
+        {
+            KindIds.Add(Kind->MonsterId);
+            KindNames.Add(ProjectALocalization::AssetName(Kind->UnitClass, Kind->DisplayName));
+        }
         FRunPveDifficultyCardWidgets& Card = PveDifficultyCards[Index];
         if (Card.ConfiguredTag != Offer.DifficultyTag)
         {
@@ -365,11 +352,38 @@ void URunMapWidget::RefreshRunMapView(const FGameplayViewState& View, bool bAllo
         const FLinearColor Colors[] = {FLinearColor(0.6f, 0.95f, 0.65f), FLinearColor(1.f, 0.9f, 0.65f), FLinearColor(1.f, 0.6f, 0.55f)};
         Card.Heading->SetText(Heading);
         Card.Heading->SetColorAndOpacity(Colors[Index]);
-        Card.Arena->SetText(ArenaName);
-        Card.ArenaDescription->SetText(ArenaDescription);
-        Card.Monsters->SetText(Roster);
-        Card.Stats->SetText(Stats);
-        Button->SetToolTipText(FText::Format(NSLOCTEXT("RunMap", "DifficultyTooltip", "{0} · {1}\n{2}\n\n{3}\n\n{4}\n배율은 해당 구간 기본값을 기준으로 합니다. 골드는 표시된 범위에서 정해집니다.\n이 카드를 선택하면 전투를 시작합니다."), Heading, ArenaName, ArenaDescription, Roster, Stats));
+        if (Card.ConfiguredMonsters != KindIds)
+        {
+            // Rebuild the portrait row only when the offered monsters change.
+            // 제안된 몬스터가 바뀔 때만 초상화 줄을 다시 만듭니다.
+            Card.ConfiguredMonsters = KindIds;
+            Card.Monsters->ClearChildren();
+            const UDemonicUITheme& Theme = UDemonicUITheme::Get();
+            for (int32 KindIndex = 0; KindIndex < KindIds.Num(); ++KindIndex)
+            {
+                UVerticalBox* Entry = WidgetTree->ConstructWidget<UVerticalBox>();
+                UHorizontalBoxSlot* EntrySlot = Card.Monsters->AddChildToHorizontalBox(Entry);
+                EntrySlot->SetPadding(FMargin(8.f, 0.f));
+                EntrySlot->SetVerticalAlignment(VAlign_Top);
+                UImage* Portrait = WidgetTree->ConstructWidget<UImage>();
+                Theme.SetMonsterPortrait(Portrait, KindIds[KindIndex], 112.f);
+                Entry->AddChildToVerticalBox(Portrait)->SetHorizontalAlignment(HAlign_Center);
+                UTextBlock* Name = WidgetTree->ConstructWidget<UProjectATextBlock>();
+                Name->SetText(KindNames[KindIndex]);
+                Name->SetJustification(ETextJustify::Center);
+                Theme.StyleText(Name, false, 18);
+                UVerticalBoxSlot* NameSlot = Entry->AddChildToVerticalBox(Name);
+                NameSlot->SetHorizontalAlignment(HAlign_Center);
+                NameSlot->SetPadding(FMargin(0.f, 6.f, 0.f, 0.f));
+            }
+        }
+        const FText Names = FText::Join(FText::FromString(TEXT(", ")), KindNames);
+        Button->SetToolTipText(FText::Format(NSLOCTEXT("RunMap", "QuestTooltip", "{0} · {1}\n이 카드를 선택하면 전투를 시작합니다."), Heading, Names));
+    }
+    if (ReturnToTownButton)
+    {
+        ReturnToTownButton->SetVisibility(bPveChoice && View.bCanReturnToTown ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+        ReturnToTownButton->SetIsEnabled(bPveChoice && View.bCanReturnToTown && bRunCommandsAllowed);
     }
     if (bPveChoice)
     {
@@ -464,6 +478,12 @@ void URunMapWidget::HandleNodeSelected(FName NodeId)
     {
         Controller->RequestStartNode(NodeId);
     }
+}
+
+void URunMapWidget::HandleReturnToTown(FName)
+{
+    if (!bRunCommandsAllowed || PveNodeId.IsNone()) return;
+    if (AGameplayPlayerController* Controller = Cast<AGameplayPlayerController>(GetOwningPlayer())) Controller->RequestReturnToTown();
 }
 
 void URunMapWidget::HandlePveDifficultySelected(FName DifficultyName)

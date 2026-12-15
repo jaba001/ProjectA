@@ -953,6 +953,19 @@ bool AEncounterManager::SkipPveQuest()
     return bSucceeded;
 }
 
+bool AEncounterManager::ReturnToTown()
+{
+    if (!HasAuthority() || bShuttingDown || bPreparing || PendingResult != ECombatResult::None || !RunState) return false;
+    bool bSucceeded = false;
+    if (ValidateManagedExecution(FlowMessage))
+    {
+        bSucceeded = RunState->ReturnToTown();
+        FlowMessage = RunState->GetSaveError();
+    }
+    OnFlowChanged.Broadcast();
+    return bSucceeded;
+}
+
 bool AEncounterManager::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, FGuid CharacterId, FName OfferId, FText& OutError, int32 ExpectedShopRevision)
 {
     OutError = NSLOCTEXT("RunSkillShop", "Unavailable", "현재 상점에서 구매할 수 없습니다.");

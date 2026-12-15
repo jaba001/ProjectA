@@ -495,6 +495,25 @@ bool FTargetRunPveQuestSkipTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunPveQuestReturnTest, "ProjectA.Run.Target.PveQuest.BoardReturnsToTown", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTargetRunPveQuestReturnTest::RunTest(const FString& Parameters)
+{
+    FTargetRunTransactionFixture Fixture;
+    if (!TestTrue(TEXT("The first town offers the PvE quest"), Fixture.InitializeEveryProfession() && Fixture.Run->IsPveQuestAvailable())) return false;
+    const FName TownId = Fixture.Run->GetEncounterProgress().TownId;
+    TestFalse(TEXT("The town overview has no board to return from"), Fixture.Run->CanReturnToTown());
+    if (!TestTrue(TEXT("Taking the quest opens the board"), Fixture.Run->LeaveRunEncounter() && Fixture.Run->GetPhase() == ERunPhase::Map && Fixture.Run->CanReturnToTown() && FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty()).bCanReturnToTown)) return false;
+    if (!TestTrue(TEXT("The board state reloads"), Fixture.ReloadBoundary(*this) && Fixture.Run->CanReturnToTown())) return false;
+    if (!TestTrue(TEXT("Returning reopens the same town without a recorded visit"), Fixture.Run->ReturnToTown())) return false;
+    const FRunEncounterProgress& Progress = Fixture.Run->GetEncounterProgress();
+    TestTrue(TEXT("The town overview is back with its quest"), Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && !Progress.bCompleted && Progress.TownId == TownId && Fixture.Run->GetTargetRunState().CompletedEncounterChoices.IsEmpty() && Fixture.Run->IsPveQuestAvailable() && Fixture.Run->GetCompletedNodes().IsEmpty());
+    TestFalse(TEXT("A return cannot repeat"), Fixture.Run->ReturnToTown());
+    if (!TestTrue(TEXT("The returned town reloads"), Fixture.ReloadBoundary(*this) && Fixture.Run->GetPhase() == ERunPhase::EncounterChoice)) return false;
+    TestTrue(TEXT("The quest can be taken again"), Fixture.Run->LeaveRunEncounter() && Fixture.Run->GetPhase() == ERunPhase::Map && Fixture.Run->GetTargetRunState().CompletedEncounterChoices.Num() == 1);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunPveDifficultyTransactionTest,"ProjectA.Run.Target.PveDifficulty.ChoiceAbortAndFrozenSave", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FTargetRunPveDifficultyTransactionTest::RunTest(const FString& Parameters)
