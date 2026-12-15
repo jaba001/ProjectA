@@ -345,7 +345,7 @@ void URunMapWidget::RefreshRunMapView(const FGameplayViewState& View, bool bAllo
         const bool bTown = View.EncounterProgress.IsTownVisit();
         const FText& Heading = Difficulty;
         const FCombatArenaEnvironmentProfile* Arena = bTown ? nullptr : CombatArenaEnvironment::Find(Offer.ArenaId);
-        const FText ArenaName = bTown ? FText::Format(NSLOCTEXT("RunMap", "TownArenaName", "{0} 전장"), View.EncounterProgress.TownName) : Arena ? Arena->DisplayName : Offer.ArenaId.IsNone() ? NSLOCTEXT("RunMap", "LegacyArenaName", "기존 전투장") : NSLOCTEXT("RunMap", "UnknownArenaName", "전투장 정보 없음");
+        const FText ArenaName = bTown ? FText::Format(NSLOCTEXT("RunMap", "TownArenaName", "{0} 전장"), View.PresentedTownName) : Arena ? Arena->DisplayName : Offer.ArenaId.IsNone() ? NSLOCTEXT("RunMap", "LegacyArenaName", "기존 전투장") : NSLOCTEXT("RunMap", "UnknownArenaName", "전투장 정보 없음");
         const FText ArenaDescription = bTown ? NSLOCTEXT("RunMap", "TownArenaDescription", "방문한 마을과 같은 풍경에서 싸웁니다.") : Arena ? Arena->Description : Offer.ArenaId.IsNone() ? NSLOCTEXT("RunMap", "LegacyArenaDescription", "이 Run의 기존 전투 환경을 유지합니다.") : NSLOCTEXT("RunMap", "UnknownArenaDescription", "저장된 전투 환경의 설명을 찾을 수 없습니다.");
         const FText Roster = PveMonsterRoster(Offer.EnemyRoster);
         const FText Stats = FText::Format(NSLOCTEXT("RunMap", "DifficultyStats", "적 {0}명 · 총 HP {1}\n적 HP {2}% · 적 속도 {3}%\n승리 골드 {4}~{5}G ({6}%)"), Offer.EnemyCount, FMath::RoundToInt(Offer.TotalEnemyHP), FMath::RoundToInt(Offer.HPScale * 100.f), FMath::RoundToInt(Offer.SpeedScale * 100.f), Offer.GoldMin, Offer.GoldMax, FMath::RoundToInt(Offer.GoldScale * 100.f));

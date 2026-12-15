@@ -803,8 +803,8 @@ void AGameplayPlayerController::RefreshTownPresentation(const FGameplayViewState
         // 전투는 전투장이 카메라를 맡으며 마을 레벨을 숨기고 다음 마을 방문에서 다시 블렌드합니다.
         // 마을 방문 뒤 전투는 그 마을의 전투 레벨에서 치르며 그 밖의 단계는 기본 그리드를 보입니다.
         if (bWorldEncounterPresentation) ResetEncounterPresentation();
-        const bool bTownBattle = Progress.IsTownVisit() && Progress.TownTag.IsValid() && (View.Phase == ERunPhase::Preparing || View.Phase == ERunPhase::Combat || View.Phase == ERunPhase::Result);
-        if (TownLevels && bTownBattle) TownLevels->ShowCombatArena(Progress.TownTag);
+        const bool bTownBattle = Progress.IsTownVisit() && View.PresentedTownTag.IsValid() && (View.Phase == ERunPhase::Preparing || View.Phase == ERunPhase::Combat || View.Phase == ERunPhase::Result);
+        if (TownLevels && bTownBattle) TownLevels->ShowCombatArena(View.PresentedTownTag);
         else if (TownLevels)
         {
             TownLevels->HideTown();
@@ -816,7 +816,7 @@ void AGameplayPlayerController::RefreshTownPresentation(const FGameplayViewState
     // Wait for the town's own level; OnTownShown refreshes the flow once its buildings and cameras exist.
     // 마을 고유 레벨을 기다리며 건물과 카메라가 생기면 OnTownShown이 흐름을 다시 갱신합니다.
     if (TownLevels && !TownLevelShownHandle.IsValid()) TownLevelShownHandle = TownLevels->OnTownShown.AddUObject(this, &AGameplayPlayerController::RefreshGameplayFlow);
-    if (TownLevels && !TownLevels->ShowTown(Progress.TownTag))
+    if (TownLevels && !TownLevels->ShowTown(View.PresentedTownTag))
     {
         // Keep the world layout with picking locked while the level streams in, instead of flashing the full-screen fallback.
         // 레벨을 스트리밍하는 동안 전체 화면 대체 구성을 띄우지 않고 월드 구성을 유지하며 선택을 잠급니다.
@@ -833,7 +833,7 @@ void AGameplayPlayerController::RefreshTownPresentation(const FGameplayViewState
         const int32 SlotIndex = Progress.Offers.IndexOfByPredicate([&Progress](const FRunEncounterOffer& Offer) { return Offer.EncounterId == Progress.SelectedEncounterId; });
         Target = FindTownBuilding(Progress.TownTag, SlotIndex);
     }
-    if (!Target) Target = FindTownOverview(Progress.TownTag);
+    if (!Target) Target = FindTownOverview(View.PresentedTownTag);
     PresentationPhase = View.Phase;
     PresentedEncounterId = Progress.SelectedEncounterId;
     PresentedCompletedCount = Progress.AfterCompletedNodeCount;

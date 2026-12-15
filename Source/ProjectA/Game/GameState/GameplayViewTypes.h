@@ -116,6 +116,14 @@ struct PROJECTA_API FGameplayViewState
     UPROPERTY()
     FRunEncounterProgress EncounterProgress;
 
+    // Town whose scenery the party sees; skipping a PvE quest keeps the town just left instead of the unseen PvP town.
+    // 파티가 보는 풍경의 마을이며 PvE 퀘스트를 건너뛰면 보지 않은 PvP 마을 대신 방금 떠난 마을을 유지합니다.
+    UPROPERTY()
+    FGameplayTag PresentedTownTag;
+
+    UPROPERTY()
+    FText PresentedTownName;
+
     UPROPERTY()
     FRunSkillShopState SkillShopState;
 
