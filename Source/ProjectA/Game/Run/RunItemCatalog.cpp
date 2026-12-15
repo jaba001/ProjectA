@@ -204,7 +204,6 @@ bool RunItemCatalog::LoadFromString(FString CsvText, TArray<FRunItemDefinition>&
             if (Part == 0) Item.Asset = Path;
             else Item.ExtraVisualAssets.Add(Path);
         }
-        if (Assets.Contains(Item.Asset)) return Fail(TEXT("다른 아이템과 대표 외형 에셋이 겹칩니다."));
         TArray<FString> SkillParts;
         FString(Row[ItemDesignColumn::Linked]).ParseIntoArray(SkillParts, TEXT(";"));
         for (const FString& Part : SkillParts)

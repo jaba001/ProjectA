@@ -131,7 +131,7 @@ bool FRunWeaponSkillFrozenCopyTest::RunTest(const FString& Parameters)
     TSet<FGuid> CopyIds;
     for (const FRunItemShopOffer& Offer : Shop.Offers)
     {
-        const FRunItemDefinition* Base = Shop.Catalog.FindByPredicate([&Offer](const FRunItemDefinition& Item) { return Item.Asset == Offer.Item.Asset; });
+        const FRunItemDefinition* Base = Shop.Catalog.FindByPredicate([&Offer](const FRunItemDefinition& Item) { return RunItemShopCatalog::IsSameCatalogItem(Item, Offer.Item); });
         if (!TestTrue(TEXT("Each displayed copy retains its frozen base definition and generated identity"), Base && Offer.Item.GenerationVersion == 1 && Offer.Item.ItemInstanceId.IsValid() && !CopyIds.Contains(Offer.Item.ItemInstanceId) && RunItemShopCatalog::IsSameBaseDefinition(*Base, Offer.Item))) return false;
         CopyIds.Add(Offer.Item.ItemInstanceId);
     }

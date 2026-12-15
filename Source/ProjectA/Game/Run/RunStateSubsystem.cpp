@@ -257,11 +257,11 @@ namespace
             }
         }
         if (Save->ItemShopState.SchemaVersion == 1 && ((Save->EncounterProgress.SchemaVersion < 1 || Save->EncounterProgress.SchemaVersion > FRunEncounterProgress::TownSchemaVersion) || (bItemShopSelected && Save->ItemShopState.Revision <= 0) || (!Route.bRepeatEncounters && (Save->ItemShopState.Revision > 0) != bItemShopSelected))) return false;
-        TSet<FSoftObjectPath> DisplayedItemAssets;
+        TSet<RunItemShopCatalog::FCatalogItemKey> DisplayedItems;
         for (const FRunItemShopOffer& Offer : Save->ItemShopState.Offers)
         {
-            if (DisplayedItemAssets.Contains(Offer.Item.Asset)) return false;
-            DisplayedItemAssets.Add(Offer.Item.Asset);
+            if (DisplayedItems.Contains(RunItemShopCatalog::GetCatalogItemKey(Offer.Item))) return false;
+            DisplayedItems.Add(RunItemShopCatalog::GetCatalogItemKey(Offer.Item));
         }
         return true;
     }
@@ -291,7 +291,7 @@ namespace
             }
             for (const FRunItemDefinition& Item : Member.Items)
             {
-                const FRunItemDefinition* CatalogItem = Save->ItemShopState.Catalog.FindByPredicate([&Item](const FRunItemDefinition& Candidate) { return Candidate.Asset == Item.Asset; });
+                const FRunItemDefinition* CatalogItem = Save->ItemShopState.Catalog.FindByPredicate([&Item](const FRunItemDefinition& Candidate) { return RunItemShopCatalog::IsSameCatalogItem(Candidate, Item); });
                 if (!CatalogItem || !RunItemShopCatalog::IsSameBaseDefinition(*CatalogItem, Item)) return false;
                 if (FrozenWeaponRules ? !RunWeaponSkillRules::ValidateGeneratedCopy(Item, *FrozenWeaponRules, OutError) : !RunItemShopCatalog::IsSameDefinition(*CatalogItem, Item)) return false;
                 if (FrozenWeaponRules)

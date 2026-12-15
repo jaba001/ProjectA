@@ -55,13 +55,13 @@ bool FTodoPackagedCatalogTest::RunTest(const FString& Parameters)
         return false;
     }
     if (!TestEqual(TEXT("The staged item design catalog retains all 108 designed equipment definitions."), Catalog.Num(), 108)) return false;
-    TSet<FSoftObjectPath> Assets;
+    TSet<FName> Ids;
     for (const FRunItemDefinition& Item : Catalog)
     {
-        if (!TestTrue(TEXT("Every catalog item retains its unique asset path, display name, positive price and equipment tag."), !Item.Asset.IsNull() && !Assets.Contains(Item.Asset) && !Item.DisplayName.IsEmpty() && Item.Price > 0 && Item.Tags.HasTag(RunItemCatalog::GetEquipmentTag()))) return false;
+        if (!TestTrue(TEXT("Every catalog item retains its unique design ID, asset path, display name, positive price and equipment tag."), !Item.ItemId.IsNone() && !Ids.Contains(Item.ItemId) && !Item.Asset.IsNull() && !Item.DisplayName.IsEmpty() && Item.Price > 0 && Item.Tags.HasTag(RunItemCatalog::GetEquipmentTag()))) return false;
         if (!TestNotNull(FString::Printf(TEXT("Every staged catalog item resolves an equipment profile: %s"), *Item.Asset.ToString()), URunEquipmentCatalog::Get().ResolveProfile(Item))) return false;
         if (!TestTrue(FString::Printf(TEXT("The original item package exists in the runtime filesystem: %s"), *Item.Asset.GetLongPackageName()), FPackageName::DoesPackageExist(Item.Asset.GetLongPackageName()))) return false;
-        Assets.Add(Item.Asset);
+        Ids.Add(Item.ItemId);
     }
     AddInfo(FString::Printf(TEXT("Production CSV path=%s; items=%d; cooked=%d."), *CatalogPath, Catalog.Num(), FPlatformProperties::RequiresCookedData()));
     return true;
@@ -497,7 +497,7 @@ private:
         {
             for (const FRunItemDefinition& Item : Member.Items)
             {
-                const FRunItemDefinition* CatalogItem = Save->ItemShopState.Catalog.FindByPredicate([&Item](const FRunItemDefinition& Candidate) { return Candidate.Asset == Item.Asset; });
+                const FRunItemDefinition* CatalogItem = Save->ItemShopState.Catalog.FindByPredicate([&Item](const FRunItemDefinition& Candidate) { return RunItemShopCatalog::IsSameCatalogItem(Candidate, Item); });
                 if (!Test->TestNotNull(TEXT("Every preserved starting item has its frozen catalog definition."), CatalogItem)) return false;
                 Test->AddInfo(FString::Printf(TEXT("Saved item definition: asset=%s catalogName=%s ownedName=%s catalogTextKey=%s ownedTextKey=%s strictEqual=%d valueEqual=%d GIsEditor=%d"), *Item.Asset.ToString(), *CatalogItem->DisplayName.ToString(), *Item.DisplayName.ToString(), *FTextInspector::GetKey(CatalogItem->DisplayName).Get(FString()), *FTextInspector::GetKey(Item.DisplayName).Get(FString()), FRunItemDefinition::StaticStruct()->CompareScriptStruct(CatalogItem, &Item, 0), RunItemShopCatalog::IsSameDefinition(*CatalogItem, Item), GIsEditor));
                 if (!Test->TestTrue(TEXT("Menu save validation preserves identical item values across Editor and game text identities."), RunItemShopCatalog::IsSameDefinition(*CatalogItem, Item))) return false;

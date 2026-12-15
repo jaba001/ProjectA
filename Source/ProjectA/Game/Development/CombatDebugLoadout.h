@@ -26,7 +26,7 @@ public:
     const FGameplayTagContainer& GetSkillTags(const FSoftObjectPath& Asset) const;
     const TArray<FRunItemDefinition>& GetEquipmentItems() const { return EquipmentItems; }
     const FRunPartyMember* GetEquipmentMember(int32 UnitId) const;
-    bool GrantEquipment(APlayerController* Controller, int32 UnitId, const FSoftObjectPath& Asset, FGameplayTag Slot, FText& OutError);
+    bool GrantEquipment(APlayerController* Controller, int32 UnitId, int32 ItemIndex, const FSoftObjectPath& Asset, FGameplayTag Slot, FText& OutError);
     bool RemoveEquipment(APlayerController* Controller, int32 UnitId, int32 ItemIndex, FText& OutError);
 
 private:

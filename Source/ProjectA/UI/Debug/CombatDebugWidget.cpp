@@ -1075,15 +1075,16 @@ void UCombatDebugWidget::RebuildLists()
                 AddAction(OwnedList, TEXT("제거 · ") + Member->Items[Index].DisplayName.ToString() + Slots, ECombatDebugAction::RemoveEquipment, Member->Items[Index].Asset, Index);
             }
         }
-        for (const FRunItemDefinition& Item : Loadout->GetEquipmentItems())
+        for (int32 ItemIndex = 0; ItemIndex < Loadout->GetEquipmentItems().Num(); ++ItemIndex)
         {
+            const FRunItemDefinition& Item = Loadout->GetEquipmentItems()[ItemIndex];
             if (!Query.IsEmpty() && !Item.DisplayName.ToString().Contains(Query) && !Item.Asset.GetAssetName().Contains(Query)) continue;
             const FRunEquipmentProfile* Profile = URunEquipmentCatalog::Get().ResolveProfile(Item);
             if (!Profile) continue;
             AddText(CatalogList, Item.DisplayName.ToString() + TEXT(" · ") + Item.Asset.GetAssetName());
             for (const FGameplayTag& EquipmentSlot : URunEquipmentCatalog::GetSlotTags())
             {
-                if (URunEquipmentCatalog::ResolveSlot(*Profile, EquipmentSlot).IsValid()) AddAction(CatalogList, TEXT("획득 + ") + RunItemPresentation::SlotName(EquipmentSlot).ToString() + TEXT(" 장착"), ECombatDebugAction::GrantEquipment, Item.Asset, INDEX_NONE, EquipmentSlot);
+                if (URunEquipmentCatalog::ResolveSlot(*Profile, EquipmentSlot).IsValid()) AddAction(CatalogList, TEXT("획득 + ") + RunItemPresentation::SlotName(EquipmentSlot).ToString() + TEXT(" 장착"), ECombatDebugAction::GrantEquipment, Item.Asset, ItemIndex, EquipmentSlot);
             }
             ++Count;
         }
@@ -1165,7 +1166,7 @@ void UCombatDebugWidget::HandleAction(UCombatDebugActionButton* Button)
         else Error = NSLOCTEXT("CombatDebugWidgetText", "M_48CFBE4A", "목록이 바뀌었습니다. 다시 선택하세요.");
         if (Error.IsEmpty()) bSucceeded = Round->SetDebugUnitSkills(Controller, SelectedUnitId, Skills, Error);
     }
-    else if (Button->Action == ECombatDebugAction::GrantEquipment) bSucceeded = Loadout->GrantEquipment(Controller, SelectedUnitId, Button->Asset, Button->EquipmentSlot, Error);
+    else if (Button->Action == ECombatDebugAction::GrantEquipment) bSucceeded = Loadout->GrantEquipment(Controller, SelectedUnitId, Button->Index, Button->Asset, Button->EquipmentSlot, Error);
     else bSucceeded = Loadout->RemoveEquipment(Controller, SelectedUnitId, Button->Index, Error);
     ActionMessage = bSucceeded ? NSLOCTEXT("CombatDebugWidgetText", "M_974DEE99", "반영했습니다. 전투 화면에서 바로 확인할 수 있습니다.") : Error;
     RebuildLists();

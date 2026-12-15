@@ -69,14 +69,14 @@ bool RunCombatRewards::Validate(const FRunGoldRewardState& State, const FRunItem
     const FGameplayTagQuery Query = FGameplayTagQuery::MakeQuery_MatchTag(RunItemShopCatalog::GetWeaponTag());
     TArray<int32> EligibleIndices;
     if (!RunItemRarityProbabilities::GetEligibleIndices(Shop.Catalog, Shop.RarityProbabilities, Query, EligibleIndices, OutError, &Rules)) return false;
-    TSet<FSoftObjectPath> Assets;
+    TSet<RunItemShopCatalog::FCatalogItemKey> Keys;
     TSet<FGuid> ItemIds;
     for (const FRunItemDefinition& Item : State.ItemChoices)
     {
-        const int32 CatalogIndex = Shop.Catalog.IndexOfByPredicate([&Item](const FRunItemDefinition& Base) { return Base.Asset == Item.Asset; });
-        if (CatalogIndex == INDEX_NONE || !EligibleIndices.Contains(CatalogIndex) || !RunItemShopCatalog::IsSameBaseDefinition(Shop.Catalog[CatalogIndex], Item) || !RunItemShopCatalog::ValidateItem(Item) || Item.GenerationVersion != 1 || Assets.Contains(Item.Asset) || ItemIds.Contains(Item.ItemInstanceId)) return Fail();
+        const int32 CatalogIndex = Shop.Catalog.IndexOfByPredicate([&Item](const FRunItemDefinition& Base) { return RunItemShopCatalog::IsSameCatalogItem(Base, Item); });
+        if (CatalogIndex == INDEX_NONE || !EligibleIndices.Contains(CatalogIndex) || !RunItemShopCatalog::IsSameBaseDefinition(Shop.Catalog[CatalogIndex], Item) || !RunItemShopCatalog::ValidateItem(Item) || Item.GenerationVersion != 1 || Keys.Contains(RunItemShopCatalog::GetCatalogItemKey(Item)) || ItemIds.Contains(Item.ItemInstanceId)) return Fail();
         if (!RunWeaponSkillRules::ValidateGeneratedCopy(Item, Rules, OutError)) return false;
-        Assets.Add(Item.Asset);
+        Keys.Add(RunItemShopCatalog::GetCatalogItemKey(Item));
         ItemIds.Add(Item.ItemInstanceId);
     }
     OutError = FText::GetEmpty();

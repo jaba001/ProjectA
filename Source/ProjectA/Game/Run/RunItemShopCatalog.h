@@ -29,4 +29,9 @@ namespace RunItemShopCatalog
     PROJECTA_API bool IsTopLevelGameObjectPath(const FSoftObjectPath& Path);
     PROJECTA_API bool IsSameDefinition(const FRunItemDefinition& Left, const FRunItemDefinition& Right);
     PROJECTA_API bool IsSameBaseDefinition(const FRunItemDefinition& Left, const FRunItemDefinition& Right);
+    // Catalog items are identified by design ID plus representative asset, so designed items may share one mesh while ID-less items keep asset identity.
+    // 카탈로그 아이템은 기획 ID와 대표 에셋 쌍으로 구분하므로 기획 아이템은 메시를 공유할 수 있고 ID 없는 아이템은 에셋으로 구분됩니다.
+    using FCatalogItemKey = TPair<FName, FSoftObjectPath>;
+    inline FCatalogItemKey GetCatalogItemKey(const FRunItemDefinition& Item) { return FCatalogItemKey(Item.ItemId, Item.Asset); }
+    inline bool IsSameCatalogItem(const FRunItemDefinition& Left, const FRunItemDefinition& Right) { return Left.ItemId == Right.ItemId && Left.Asset == Right.Asset; }
 }

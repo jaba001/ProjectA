@@ -61,15 +61,15 @@ namespace
         if (!RunItemRarityProbabilities::Validate(State, OutError) || (WeaponSkillRules && !RunWeaponSkillRules::Validate(*WeaponSkillRules, OutError))) return false;
         OutError = NSLOCTEXT("ItemRarityProbabilities", "InvalidCatalog", "등급별 추첨에는 유효한 원본 아이템 카탈로그와 양수 선택 개수가 필요합니다.");
         if (Catalog.IsEmpty()) return false;
-        TSet<FSoftObjectPath> Assets;
+        TSet<RunItemShopCatalog::FCatalogItemKey> Keys;
         OutCandidates.Reserve(Catalog.Num());
         for (int32 Index = 0; Index < Catalog.Num(); ++Index)
         {
             const FRunItemDefinition& Item = Catalog[Index];
-            if (!RunItemShopCatalog::ValidateItem(Item) || Item.GenerationVersion != 0 || Assets.Contains(Item.Asset)) return false;
+            if (!RunItemShopCatalog::ValidateItem(Item) || Item.GenerationVersion != 0 || Keys.Contains(RunItemShopCatalog::GetCatalogItemKey(Item))) return false;
             const FRunItemRarityProbability* Rarity = State.Entries.FindByPredicate([&Item](const FRunItemRarityProbability& Entry) { return Entry.RarityTag == Item.CatalogRarityTag; });
             if (State.SchemaVersion == 1 && !Rarity) return false;
-            Assets.Add(Item.Asset);
+            Keys.Add(RunItemShopCatalog::GetCatalogItemKey(Item));
             FGameplayTagWeightedCandidate& Candidate = OutCandidates.AddDefaulted_GetRef();
             Candidate.Tags = Item.Tags;
             if (State.SchemaVersion == 1) Candidate.Tags.AddTag(Item.CatalogRarityTag);

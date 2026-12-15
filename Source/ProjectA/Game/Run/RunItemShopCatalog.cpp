@@ -89,11 +89,11 @@ namespace
     bool ValidateCatalog(const TArray<FRunItemDefinition>& Catalog)
     {
         if (Catalog.Num() < OfferCount || Catalog.Num() > MaximumCatalogSize) return false;
-        TSet<FSoftObjectPath> Assets;
+        TSet<RunItemShopCatalog::FCatalogItemKey> Keys;
         for (const FRunItemDefinition& Item : Catalog)
         {
-            if (!RunItemShopCatalog::ValidateItem(Item) || Item.GenerationVersion != 0 || Assets.Contains(Item.Asset)) return false;
-            Assets.Add(Item.Asset);
+            if (!RunItemShopCatalog::ValidateItem(Item) || Item.GenerationVersion != 0 || Keys.Contains(RunItemShopCatalog::GetCatalogItemKey(Item))) return false;
+            Keys.Add(RunItemShopCatalog::GetCatalogItemKey(Item));
         }
         return true;
     }
@@ -373,14 +373,14 @@ bool RunItemShopCatalog::Validate(const FRunItemShopState& State, FText& OutErro
     const bool bGenerated = WeaponSkillRules && WeaponSkillRules->SchemaVersion == 1;
     TSet<FName> OfferIds;
     TSet<FGuid> ItemInstanceIds;
-    TSet<FSoftObjectPath> OfferedAssets;
+    TSet<FCatalogItemKey> OfferedItems;
     for (const FRunItemShopOffer& Offer : State.Offers)
     {
         if (Offer.OfferId.IsNone() || Offer.OfferId == FRunItemShopState::GetRerollOfferId() || OfferIds.Contains(Offer.OfferId) || !ValidateItem(Offer.Item)) return Fail();
         if (State.EquipmentSelectionVersion == 1 && !URunEquipmentCatalog::Get().ResolveProfile(Offer.Item)) return Fail();
-        const int32 CatalogIndex = State.Catalog.IndexOfByPredicate([&Offer](const FRunItemDefinition& Item) { return Item.Asset == Offer.Item.Asset; });
+        const int32 CatalogIndex = State.Catalog.IndexOfByPredicate([&Offer](const FRunItemDefinition& Item) { return IsSameCatalogItem(Item, Offer.Item); });
         if (CatalogIndex == INDEX_NONE || !IsSameBaseDefinition(State.Catalog[CatalogIndex], Offer.Item)) return Fail();
-        if (State.SelectionVersion == 1 && (!EligibleIndices.Contains(CatalogIndex) || OfferedAssets.Contains(Offer.Item.Asset))) return Fail();
+        if (State.SelectionVersion == 1 && (!EligibleIndices.Contains(CatalogIndex) || OfferedItems.Contains(GetCatalogItemKey(Offer.Item)))) return Fail();
         if (State.RarityProbabilities.SchemaVersion == 1 && !State.RarityProbabilities.Entries.ContainsByPredicate([&Offer](const FRunItemRarityProbability& Entry) { return Entry.RarityTag == Offer.Item.CatalogRarityTag && Entry.ProbabilityBasisPoints > 0; })) return Fail();
         if (bGenerated)
         {
@@ -389,7 +389,7 @@ bool RunItemShopCatalog::Validate(const FRunItemShopState& State, FText& OutErro
         }
         else if (Offer.Item.GenerationVersion != 0) return Fail();
         OfferIds.Add(Offer.OfferId);
-        OfferedAssets.Add(Offer.Item.Asset);
+        OfferedItems.Add(GetCatalogItemKey(Offer.Item));
     }
     return true;
 }

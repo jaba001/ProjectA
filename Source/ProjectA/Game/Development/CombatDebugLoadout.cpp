@@ -209,12 +209,14 @@ bool UCombatDebugLoadout::ApplyEquipment(APlayerController* Controller, int32 Un
     return true;
 }
 
-bool UCombatDebugLoadout::GrantEquipment(APlayerController* Controller, int32 UnitId, const FSoftObjectPath& Asset, FGameplayTag Slot, FText& OutError)
+bool UCombatDebugLoadout::GrantEquipment(APlayerController* Controller, int32 UnitId, int32 ItemIndex, const FSoftObjectPath& Asset, FGameplayTag Slot, FText& OutError)
 {
     ACombatRoundCoordinator* Coordinator = nullptr;
     AUnitBase* Unit = nullptr;
     if (!ResolveEditableUnit(Controller, UnitId, Coordinator, Unit, OutError)) return false;
-    const FRunItemDefinition* Item = EquipmentItems.FindByPredicate([&Asset](const FRunItemDefinition& Candidate) { return Candidate.Asset == Asset; });
+    // Items may share a mesh, so the list index selects the item and the asset only confirms the list has not changed.
+    // 아이템이 메시를 공유할 수 있으므로 목록 번호로 아이템을 고르고 에셋은 목록이 바뀌지 않았는지만 확인합니다.
+    const FRunItemDefinition* Item = EquipmentItems.IsValidIndex(ItemIndex) && EquipmentItems[ItemIndex].Asset == Asset ? &EquipmentItems[ItemIndex] : nullptr;
     OutError = NSLOCTEXT("CombatDebug", "EquipmentNotInCatalog", "장착 가능한 디버그 장비 목록과 유효한 장비 슬롯에서 선택하세요.");
     if (!Item || !Slot.IsValid()) return false;
     FRunPartyMember Candidate = *EquipmentMembers.Find(UnitId);

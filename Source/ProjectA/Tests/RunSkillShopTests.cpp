@@ -695,12 +695,12 @@ bool FRunItemShopPersistenceTest::RunTest(const FString& Parameters)
     if (!TestEqual(TEXT("The item shop displays exactly five offers"), Initial.Offers.Num(), 5)) return false;
     TestEqual(TEXT("The complete designed equipment catalog is available"), Initial.Catalog.Num(), 108);
     TestTrue(TEXT("New runs load authored gameplay names"), Initial.Catalog.ContainsByPredicate([](const FRunItemDefinition& Item) { return Item.DisplayName.ToString() != Item.Asset.GetAssetName(); }));
-    TSet<FSoftObjectPath> Assets;
+    TSet<RunItemShopCatalog::FCatalogItemKey> Keys;
     for (const FRunItemShopOffer& Offer : Initial.Offers)
     {
-        TestFalse(TEXT("Displayed stock contains no duplicate asset"), Assets.Contains(Offer.Item.Asset));
-        Assets.Add(Offer.Item.Asset);
-        const FRunItemDefinition* CatalogItem = Initial.Catalog.FindByPredicate([&Offer](const FRunItemDefinition& Item) { return Item.Asset == Offer.Item.Asset; });
+        TestFalse(TEXT("Displayed stock contains no duplicate catalog item"), Keys.Contains(RunItemShopCatalog::GetCatalogItemKey(Offer.Item)));
+        Keys.Add(RunItemShopCatalog::GetCatalogItemKey(Offer.Item));
+        const FRunItemDefinition* CatalogItem = Initial.Catalog.FindByPredicate([&Offer](const FRunItemDefinition& Item) { return RunItemShopCatalog::IsSameCatalogItem(Item, Offer.Item); });
         if (!TestNotNull(TEXT("Every displayed product belongs to the frozen catalog"), CatalogItem)) return false;
         TestEqual(TEXT("The product keeps its authored catalog name"), Offer.Item.DisplayName.ToString(), CatalogItem->DisplayName.ToString());
         TestEqual(TEXT("Each displayed item keeps its authored catalog price"), Offer.Item.Price, CatalogItem->Price);
