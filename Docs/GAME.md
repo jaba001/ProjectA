@@ -8,7 +8,7 @@
 파티 생성(1~4명) → [마을(퀘스트 NPC) → (퀘스트 시) 세 몬스터 중 선택 → PvE → 마을 → Snapshot 전투] × PvP 10승 → 결과
 ```
 
-- 레벨: `Core/MainMenu` → `Core/Town`. 전투는 배경 없는 시험 그리드에서 한다.
+- 레벨: `Core/MainMenu` → `Core/Town`. 마을 Run 전투는 방문 마을의 전투 레벨에서, 그 밖은 시험 그리드에서 한다.
 - 디버그 전투: `Development/DebugCombat`(`BP_CombatDebugGameMode`). Run과 무관하게 전사 1 vs 기본 적 1로 시작하며, 디버그 패널에서 유닛 추가·장비/스킬 변경·자동 전투 전환을 한다. 기본은 라운드 계획 흐름이다.
 - PvE는 마을 퀘스트 NPC에게 받는다. 받지 않고 성문으로 떠나면 그 PvE를 건너뛰고(전투·보상·성장 없음) 바로 Snapshot 전 마을로 간다.
 - PvE 승리: 최대 HP +5·속도 +1, 생존자 HP 20~40 회복, 아이템 3택1, 공통 골드.
@@ -87,7 +87,7 @@
 ## 5 마을과 상점
 
 - 활성 마을 29종을 `TOWNS` 가중치로 뽑는다. `TOWNS.csv`는 56개 컨셉을 담고 나머지 27종은 에셋 부족으로 보류(비활성)다. 콘셉트를 그대로 못 만드는 마을은 보유 에셋 기준으로 다시 기획한다(예: 해적 항구→피오르 항구). 마을별 상태·부족 에셋은 [TOWN_ASSETS](TOWN_ASSETS.csv). 기존 ID·태그(`Town_Basic`·`Snow`·`Volcano`)는 저장 호환을 위해 유지한다.
-- 마을마다 고유 레벨 `LEVEL/Towns/Town_<이름>`(지형·건물·NPC·조명·카메라 포함)을 둔다. `DA_TownTheme_<이름>`(`Town/Themes`)이 태그→레벨·소리를 잇고 `DefaultGame.ini`의 `ProjectATownSettings.Themes`에 등록한다. `UTownLevelSubsystem`이 방문 마을 레벨을 로컬 스트리밍하고 고유 조명 마을이면 `WorldLighting` 태그 조명을 숨긴다. 마을 추가는 레벨·테마 에셋·CSV 행만 더하고 C++는 건드리지 않는다.
+- 마을마다 고유 레벨 `LEVEL/Towns/Town_<이름>`(지형·건물·NPC·조명·카메라 포함)을 둔다. `DA_TownTheme_<이름>`(`Town/Themes`)이 태그→레벨·소리를 잇고 `DefaultGame.ini`의 `ProjectATownSettings.Themes`에 등록한다. `UTownLevelSubsystem`이 방문 마을 레벨을 로컬 스트리밍하고 고유 조명 마을이면 `WorldLighting` 태그 조명을 숨긴다. 전투(준비·전투·결과)에서는 테마 `CombatLevel`(`LEVEL/Arenas/Arena_<이름>`, `BakeTownCombatArenas.py`로 구움, 충돌 없음)을 마을 방문 중 미리 불러 두었다 보이고 `WorldLighting`·`CombatFloor` 태그 액터를 숨긴다. 로컬 연출이라 복제하지 않는다. 마을 추가는 레벨·테마 에셋·CSV 행만 더하고 C++는 건드리지 않는다.
 - 레벨은 `BuildTownThemes.py`·`BuildTownThemes2.py`(`TownThemeLib.py`) 레시피로 굽고 에디터에서 고친다. 다시 굽기는 아웃라이너 `Generated` 폴더만 교체한다.
 - 슬롯 7칸: 1 무기, 2 투구, 3 액세서리, 4 갑옷, 5 물약(`POTIONS`), 6 장갑, 7 신발. 장비 상점은 해당 분류 상품을 등급 확률로 진열한다. 상점마다 가판대와 상인 NPC 하나를 둔다. 배치는 마을마다 다르지만 모든 상점·출구·이름표가 전경 카메라에 겹침 없이 보여야 한다(`ProjectA.Town.ThemeLevels` 검사).
 - 마을 Run은 전투 사이에 노드 진행 지도를 띄우지 않는다.
@@ -112,5 +112,5 @@
 | `Source/ProjectAEditor` | 에디터 도구·자동화 테스트, `Scripts/` Python 도구 |
 | `DataCatalogs/*.csv` | 밸런스·콘텐츠 데이터(런타임 로드) |
 | `Docs/*_ASSETS.csv` | 에셋·제작 현황 참고 목록(게임은 읽지 않음) |
-| `Content/User_JeHoon` | 프로젝트 에셋. `LEVEL/Core`에 MainMenu·Town, `LEVEL/Towns`에 마을 테마 레벨, `LEVEL/Development`에 DebugCombat |
+| `Content/User_JeHoon` | 프로젝트 에셋. `LEVEL/Core`에 MainMenu·Town, `LEVEL/Towns`에 마을 테마 레벨, `LEVEL/Arenas`에 마을 전투 레벨, `LEVEL/Development`에 DebugCombat |
 | `Config/DefaultGame.ini` | 오토배틀·상태이상 설정 |

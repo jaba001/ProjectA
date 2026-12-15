@@ -799,9 +799,17 @@ void AGameplayPlayerController::RefreshTownPresentation(const FGameplayViewState
     if (View.Phase != ERunPhase::EncounterChoice && View.Phase != ERunPhase::Shop && View.Phase != ERunPhase::Map)
     {
         // Combat owns the camera through the arena; the town level hides and the next town visit blends in again.
+        // Battles after a town visit are fought inside that town's combat level; other phases show the plain grid.
         // 전투는 전투장이 카메라를 맡으며 마을 레벨을 숨기고 다음 마을 방문에서 다시 블렌드합니다.
+        // 마을 방문 뒤 전투는 그 마을의 전투 레벨에서 치르며 그 밖의 단계는 기본 그리드를 보입니다.
         if (bWorldEncounterPresentation) ResetEncounterPresentation();
-        if (TownLevels) TownLevels->HideTown();
+        const bool bTownBattle = Progress.IsTownVisit() && Progress.TownTag.IsValid() && (View.Phase == ERunPhase::Preparing || View.Phase == ERunPhase::Combat || View.Phase == ERunPhase::Result);
+        if (TownLevels && bTownBattle) TownLevels->ShowCombatArena(Progress.TownTag);
+        else if (TownLevels)
+        {
+            TownLevels->HideTown();
+            TownLevels->HideCombatArena();
+        }
         PresentationPhase = View.Phase;
         return;
     }

@@ -36,6 +36,11 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Town")
     bool bReplacesWorldLighting = true;
 
+    // Baked combat level of the same town, authored around the fixed combat grid and shown during battles after the visit.
+    // 같은 마을의 전투 레벨이며 고정 전투 그리드 기준으로 구워 방문 뒤 전투 중에 표시합니다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Combat")
+    TSoftObjectPtr<UWorld> CombatLevel;
+
     // Looping 2D ambience while the town is shown; empty plays nothing.
     // 마을 표시 중 반복 재생하는 2D 환경음이며 비우면 재생하지 않습니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
@@ -75,6 +80,11 @@ public:
     // 이 태그를 가진 퍼시스턴트 레벨 액터(전투 그리드용 태양·하늘·안개)는 마을 레벨이 장면을 비추는 동안 숨깁니다.
     UPROPERTY(Config, EditAnywhere, Category = "Towns")
     FName WorldLightingTag = TEXT("WorldLighting");
+
+    // Persistent-level actors carrying this tag (the plain combat floor) are hidden while a town combat level covers the grid.
+    // 이 태그를 가진 퍼시스턴트 레벨 액터(기본 전투 바닥)는 마을 전투 레벨이 그리드를 덮는 동안 숨깁니다.
+    UPROPERTY(Config, EditAnywhere, Category = "Towns")
+    FName CombatFloorTag = TEXT("CombatFloor");
 
     // Town levels are authored around their own origin and streamed in at this offset, far from the combat grid.
     // 마을 레벨은 자체 원점 기준으로 제작하며 전투 그리드에서 먼 이 위치로 스트리밍합니다.

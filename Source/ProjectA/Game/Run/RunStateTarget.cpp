@@ -19,8 +19,8 @@ bool URunStateSubsystem::GetCurrentCombatArenaId(FName& OutArenaId, FText& OutEr
 {
     OutError = NSLOCTEXT("RunPveDifficulty", "InactiveArena", "전투 준비 또는 진행 중에만 현재 전투 무대를 해석할 수 있습니다.");
     if (Phase != ERunPhase::Preparing && Phase != ERunPhase::Combat) return false;
-    // Town Runs fight on the plain test grid until combat backgrounds are replaced.
-    // 마을 Run은 전투 배경을 교체하기 전까지 기본 시험 그리드에서 싸웁니다.
+    // Town Runs use no arena environment; the visited town's combat level is local presentation (UTownLevelSubsystem).
+    // 마을 Run은 전투장 환경을 쓰지 않으며 방문 마을의 전투 레벨은 로컬 연출(UTownLevelSubsystem)입니다.
     if (IsTargetRun() && !TargetRun.IsTownRun()) return RunPveDifficulty::ResolveArena(TargetRun, CompletedNodes.Num(), OutArenaId, OutError);
     OutArenaId = NAME_None;
     OutError = FText::GetEmpty();

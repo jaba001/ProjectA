@@ -12,7 +12,9 @@ void UTownLevelSubsystem::Deinitialize()
 {
     StopAudio();
     if (StreamingLevel) StreamingLevel->OnLevelShown.RemoveAll(this);
+    if (ArenaStreamingLevel) ArenaStreamingLevel->OnLevelShown.RemoveAll(this);
     StreamingLevel = nullptr;
+    ArenaStreamingLevel = nullptr;
     Super::Deinitialize();
 }
 
@@ -30,6 +32,7 @@ UTownThemeDataAsset* UTownLevelSubsystem::FindTheme(FGameplayTag TownTag)
 
 bool UTownLevelSubsystem::ShowTown(FGameplayTag TownTag)
 {
+    HideCombatArena();
     UTownThemeDataAsset* Theme = FindTheme(TownTag);
     if (!Theme || Theme->Level.IsNull())
     {
@@ -72,52 +75,135 @@ void UTownLevelSubsystem::HandleLevelShown()
 {
     if (!StreamingLevel || !StreamingLevel->IsLevelVisible() || !StreamingLevel->ShouldBeVisible() || ShownTag == LoadedTag) return;
     ShownTag = LoadedTag;
-    if (ActiveTheme)
-    {
-        SetWorldLightingHidden(ActiveTheme->bReplacesWorldLighting);
-        StartAudio(*ActiveTheme);
-    }
+    UpdatePersistentVisibility();
+    if (ActiveTheme) StartAudio(*ActiveTheme);
+    // Load the battle scenery while the player shops so the next combat does not wait for streaming.
+    // 상점 이용 중에 전투 배경을 미리 읽어 다음 전투가 스트리밍을 기다리지 않게 합니다.
+    EnsureArenaLoaded(ShownTag, false);
     OnTownShown.Broadcast();
 }
 
 void UTownLevelSubsystem::HideTown()
 {
     if (StreamingLevel) StreamingLevel->SetShouldBeVisible(false);
-    SetWorldLightingHidden(false);
     StopAudio();
     ShownTag = FGameplayTag();
+    UpdatePersistentVisibility();
 }
 
-void UTownLevelSubsystem::SetWorldLightingHidden(bool bHidden)
+bool UTownLevelSubsystem::ShowCombatArena(FGameplayTag TownTag)
 {
-    if (bWorldLightingHidden == bHidden) return;
-    bWorldLightingHidden = bHidden;
+    HideTown();
+    if (bArenaRequested && ArenaLoadedTag != TownTag) HideCombatArena();
+    ULevelStreamingDynamic* Arena = EnsureArenaLoaded(TownTag, true);
+    if (!Arena)
+    {
+        // Without a baked combat level the battle keeps the plain grid; EnsureArenaLoaded already warned.
+        // 구운 전투 레벨이 없으면 기본 그리드를 유지하며 경고는 EnsureArenaLoaded가 남겼습니다.
+        HideCombatArena();
+        return true;
+    }
+    bArenaRequested = true;
+    if (!Arena->IsLevelVisible()) return false;
+    HandleArenaShown();
+    return true;
+}
+
+void UTownLevelSubsystem::HandleArenaShown()
+{
+    if (!bArenaRequested || bArenaShown || !ArenaStreamingLevel || !ArenaStreamingLevel->IsLevelVisible()) return;
+    bArenaShown = true;
+    UpdatePersistentVisibility();
+}
+
+void UTownLevelSubsystem::HideCombatArena()
+{
+    if (ArenaStreamingLevel) ArenaStreamingLevel->SetShouldBeVisible(false);
+    bArenaRequested = false;
+    bArenaShown = false;
+    UpdatePersistentVisibility();
+}
+
+ULevelStreamingDynamic* UTownLevelSubsystem::EnsureArenaLoaded(FGameplayTag TownTag, bool bVisible)
+{
+    UTownThemeDataAsset* Theme = FindTheme(TownTag);
+    if (!Theme || Theme->CombatLevel.IsNull())
+    {
+        // A themed town without a baked combat level is a content gap, so report it once instead of building scenery at runtime.
+        // 전투 레벨이 구워지지 않은 테마 마을은 콘텐츠 누락이므로 런타임에 배경을 만들지 않고 한 번 경고합니다.
+        if (Theme && !ReportedMissingArenas.Contains(TownTag))
+        {
+            ReportedMissingArenas.Add(TownTag);
+            UE_LOG(LogProjectA, Warning, TEXT("Town %s has no baked combat level; combat uses the plain grid. Run BakeTownCombatArenas.py."), *TownTag.ToString());
+        }
+        return nullptr;
+    }
+    if (ArenaLoadedTag != TownTag)
+    {
+        if (ArenaStreamingLevel)
+        {
+            ArenaStreamingLevel->OnLevelShown.RemoveAll(this);
+            ArenaStreamingLevel->SetIsRequestingUnloadAndRemoval(true);
+            ArenaStreamingLevel = nullptr;
+        }
+        ArenaLoadedTag = TownTag;
+        // Combat levels are baked in persistent coordinates around the grid, so they stream at the origin.
+        // 전투 레벨은 그리드 주변 퍼시스턴트 좌표로 구워 원점에 스트리밍합니다.
+        const FString InstanceName = TEXT("TownArena_") + TownTag.GetTagName().ToString().Replace(TEXT("."), TEXT("_"));
+        ULevelStreamingDynamic::FLoadLevelInstanceParams Params(GetWorld(), Theme->CombatLevel.ToSoftObjectPath().ToString(), FTransform::Identity);
+        Params.OptionalLevelNameOverride = &InstanceName;
+        Params.bInitiallyVisible = bVisible;
+        bool bSuccess = false;
+        ArenaStreamingLevel = ULevelStreamingDynamic::LoadLevelInstance(Params, bSuccess);
+        if (!bSuccess || !ArenaStreamingLevel)
+        {
+            UE_LOG(LogProjectA, Warning, TEXT("Combat level %s for %s could not be streamed."), *Theme->CombatLevel.ToString(), *TownTag.ToString());
+            ArenaStreamingLevel = nullptr;
+            return nullptr;
+        }
+        ArenaStreamingLevel->OnLevelShown.AddDynamic(this, &UTownLevelSubsystem::HandleArenaShown);
+    }
+    if (ArenaStreamingLevel) ArenaStreamingLevel->SetShouldBeVisible(bVisible);
+    return ArenaStreamingLevel;
+}
+
+void UTownLevelSubsystem::UpdatePersistentVisibility()
+{
+    const UProjectATownSettings* Settings = GetDefault<UProjectATownSettings>();
+    const bool bTownLighting = ShownTag.IsValid() && ActiveTheme && ActiveTheme->bReplacesWorldLighting;
+    SetTaggedHidden(HiddenLighting, Settings->WorldLightingTag, bTownLighting || bArenaShown);
+    SetTaggedHidden(HiddenFloor, Settings->CombatFloorTag, bArenaShown);
+}
+
+void UTownLevelSubsystem::SetTaggedHidden(FHiddenGroup& Group, FName Tag, bool bHidden)
+{
+    if (Group.bHidden == bHidden) return;
+    Group.bHidden = bHidden;
     if (!bHidden)
     {
-        for (const FHiddenComponent& Saved : HiddenLighting)
+        for (const FHiddenComponent& Saved : Group.Components)
         {
             if (USceneComponent* Component = Saved.Component.Get()) Component->SetVisibility(Saved.bVisible);
         }
-        HiddenLighting.Reset();
+        Group.Components.Reset();
         return;
     }
-    const FName Tag = GetDefault<UProjectATownSettings>()->WorldLightingTag;
     ULevel* Persistent = GetWorld()->PersistentLevel;
     for (AActor* Actor : Persistent ? Persistent->Actors : TArray<TObjectPtr<AActor>>())
     {
         if (!Actor || !Actor->ActorHasTag(Tag)) continue;
-        Actor->ForEachComponent<USceneComponent>(false, [this](USceneComponent* Component)
+        Actor->ForEachComponent<USceneComponent>(false, [&Group](USceneComponent* Component)
         {
-            HiddenLighting.Add({Component, Component->GetVisibleFlag()});
+            Group.Components.Add({Component, Component->GetVisibleFlag()});
             Component->SetVisibility(false);
         });
     }
-    // Without tagged world lighting the town is lit twice; report it once instead of guessing which actors to hide.
-    // 태그된 월드 조명이 없으면 마을이 이중으로 비춰지므로 숨길 액터를 추측하지 않고 한 번 경고합니다.
-    if (HiddenLighting.IsEmpty() && !bReportedMissingLighting)
+    // Without tagged actors the scene is lit twice or the floor z-fights; report it once instead of guessing which actors to hide.
+    // 태그된 액터가 없으면 조명이 겹치거나 바닥이 겹쳐 보이므로 숨길 액터를 추측하지 않고 한 번 경고합니다.
+    if (Group.Components.IsEmpty() && !Group.bReportedMissing)
     {
-        bReportedMissingLighting = true;
-        UE_LOG(LogProjectA, Warning, TEXT("No persistent actor carries the %s tag; town lighting overlaps the world lighting."), *Tag.ToString());
+        Group.bReportedMissing = true;
+        UE_LOG(LogProjectA, Warning, TEXT("No persistent actor carries the %s tag; the town or combat level overlaps it."), *Tag.ToString());
     }
 }
 

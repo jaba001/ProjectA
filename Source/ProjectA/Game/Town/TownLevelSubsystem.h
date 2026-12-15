@@ -12,8 +12,10 @@ class USceneComponent;
 
 // Streams the visited town's authored level on this machine only; buildings are local presentation, so nothing replicates.
 // Combat hides the level (and restores the world lighting) without unloading it, so returning to the same town is instant.
+// Battles after a visit show the town's baked combat level around the fixed combat grid, also locally.
 // 방문한 마을의 제작 레벨을 이 기기에서만 스트리밍하며 건물은 로컬 연출이라 복제하지 않습니다.
 // 전투 중에는 레벨을 내리지 않고 숨기며(월드 조명 복원) 같은 마을로 돌아오면 바로 보입니다.
+// 방문 뒤 전투는 고정 전투 그리드 주변에 그 마을의 구운 전투 레벨을 역시 로컬로 표시합니다.
 UCLASS()
 class PROJECTA_API UTownLevelSubsystem : public UWorldSubsystem
 {
@@ -32,6 +34,12 @@ public:
     void HideTown();
     FGameplayTag GetShownTownTag() const { return ShownTag; }
 
+    // Show the town's combat level instead of the town; returns true once visible or when the town has none (plain grid).
+    // 마을 대신 마을 전투 레벨을 표시하며 보이거나 전투 레벨이 없으면(기본 그리드) true를 반환합니다.
+    bool ShowCombatArena(FGameplayTag TownTag);
+    void HideCombatArena();
+    bool IsCombatArenaShown() const { return bArenaShown; }
+
     // Fired when a requested town level becomes visible so presentation can bind its buildings and cameras.
     // 요청한 마을 레벨이 보이게 되면 연출이 건물과 카메라를 연결하도록 알립니다.
     FSimpleMulticastDelegate OnTownShown;
@@ -40,7 +48,16 @@ private:
     UFUNCTION()
     void HandleLevelShown();
 
-    void SetWorldLightingHidden(bool bHidden);
+    UFUNCTION()
+    void HandleArenaShown();
+
+    // Load the combat level of the tag (hidden unless requested) and return it; null when the town has none.
+    // 태그의 전투 레벨을 읽어(요청 전에는 숨김) 반환하며 전투 레벨이 없는 마을이면 null입니다.
+    ULevelStreamingDynamic* EnsureArenaLoaded(FGameplayTag TownTag, bool bVisible);
+
+    // Hide persistent lighting while a town or combat level lights the scene, and the plain floor while a combat level covers it.
+    // 마을·전투 레벨이 장면을 비추는 동안 퍼시스턴트 조명을, 전투 레벨이 덮는 동안 기본 바닥을 숨깁니다.
+    void UpdatePersistentVisibility();
     void StartAudio(const UTownThemeDataAsset& Theme);
     void StopAudio();
 
@@ -50,8 +67,20 @@ private:
         bool bVisible = true;
     };
 
+    struct FHiddenGroup
+    {
+        TArray<FHiddenComponent> Components;
+        bool bHidden = false;
+        bool bReportedMissing = false;
+    };
+
+    void SetTaggedHidden(FHiddenGroup& Group, FName Tag, bool bHidden);
+
     UPROPERTY(Transient)
     TObjectPtr<ULevelStreamingDynamic> StreamingLevel;
+
+    UPROPERTY(Transient)
+    TObjectPtr<ULevelStreamingDynamic> ArenaStreamingLevel;
 
     UPROPERTY(Transient)
     TObjectPtr<UTownThemeDataAsset> ActiveTheme;
@@ -59,9 +88,12 @@ private:
     UPROPERTY(Transient)
     TArray<TObjectPtr<UAudioComponent>> AudioComponents;
 
-    TArray<FHiddenComponent> HiddenLighting;
+    FHiddenGroup HiddenLighting;
+    FHiddenGroup HiddenFloor;
     FGameplayTag LoadedTag;
     FGameplayTag ShownTag;
-    bool bWorldLightingHidden = false;
-    bool bReportedMissingLighting = false;
+    FGameplayTag ArenaLoadedTag;
+    TSet<FGameplayTag> ReportedMissingArenas;
+    bool bArenaRequested = false;
+    bool bArenaShown = false;
 };

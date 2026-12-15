@@ -4,9 +4,15 @@
 
 #include "Camera/CameraActor.h"
 #include "Components/BoxComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Editor.h"
+#include "Engine/Brush.h"
 #include "Engine/Engine.h"
+#include "Engine/Level.h"
+#include "GameFramework/Volume.h"
+#include "Engine/LevelStreaming.h"
 #include "EngineUtils.h"
+#include "Game/Encounter/CombatArena.h"
 #include "Game/Town/TownBuilding.h"
 #include "Game/Town/TownLevelSubsystem.h"
 #include "Game/Town/TownThemeDataAsset.h"
@@ -55,7 +61,7 @@ public:
             Stage = 1;
             return false;
         }
-        if (Now - Started > 240.0)
+        if (Now - Started > 900.0)
         {
             Check(false, FString::Printf(TEXT("Town theme review timed out at theme %d stage %d."), ThemeIndex, Stage));
             return End();
@@ -102,10 +108,42 @@ public:
             Stage = 3;
             return false;
         }
+        if (Stage == 3)
+        {
+            if (Now - Shown < 2.0) return false;
+            Stage = 4;
+            return false;
+        }
+        // The town's combat level replaces the town around the fixed grid and is seen through the combat camera.
+        // 마을 전투 레벨이 고정 그리드 주변에서 마을을 대신하며 전투 카메라로 봅니다.
+        if (Stage == 4)
+        {
+            if (!Check(!Theme->CombatLevel.IsNull(), Theme->TownTag.ToString() + TEXT(" has a baked combat level."))) return Advance();
+            if (!Towns->ShowCombatArena(Theme->TownTag)) return false;
+            ACombatArena* Arena = nullptr;
+            for (TActorIterator<ACombatArena> It(World); It; ++It) Arena = *It;
+            if (!Check(Arena && IsValid(Arena->CameraAnchor), TEXT("Core/Town places a combat arena with a camera anchor."))) return End();
+            Controller->SetViewTarget(Arena->CameraAnchor);
+            Shown = Now;
+            Stage = 5;
+            return false;
+        }
+        if (Stage == 5)
+        {
+            if (Now - Shown < 4.0) return false;
+            ReviewArena(World, *Theme, Towns->IsCombatArenaShown());
+            const FString Key = FPaths::GetBaseFilename(Theme->GetPathName()).Replace(TEXT("DA_TownTheme_"), TEXT(""));
+            const FString Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Automation/TownThemes") / Key / TEXT("Combat.png"));
+            IFileManager::Get().Delete(*Path, false, true, true);
+            FScreenshotRequest::RequestScreenshot(Path, false, false);
+            Test->AddInfo(TEXT("Combat camera capture: ") + Path);
+            Shown = Now;
+            Stage = 6;
+            return false;
+        }
         if (Now - Shown < 2.0) return false;
-        ++ThemeIndex;
-        Stage = 1;
-        return false;
+        Towns->HideCombatArena();
+        return Advance();
     }
 
 private:
@@ -178,6 +216,51 @@ private:
             }
         }
         Test->AddInfo(FString::Printf(TEXT("%s reviewed %d town actors in a %dx%d viewport."), *Name, Buildings.Num(), SizeX, SizeY));
+    }
+
+    void ReviewArena(UWorld* World, const UTownThemeDataAsset& Theme, bool bShown)
+    {
+        const FString Name = Theme.TownTag.ToString();
+        if (!Check(bShown, Name + TEXT(" combat level is shown."))) return;
+        const FName FloorTag = GetDefault<UProjectATownSettings>()->CombatFloorTag;
+        int32 Floors = 0;
+        for (TActorIterator<AActor> It(World); It; ++It)
+        {
+            if (!It->ActorHasTag(FloorTag)) continue;
+            ++Floors;
+            Check(It->GetRootComponent() && !It->GetRootComponent()->IsVisible(), Name + TEXT(" hides the plain combat floor under its own ground."));
+        }
+        Check(Floors > 0, TEXT("Core/Town tags the plain combat floor with ") + FloorTag.ToString() + TEXT("."));
+        // Scenery must not bring town click volumes or collision onto the battlefield.
+        // 배경이 마을 클릭 범위나 충돌을 전장에 가져오면 안 됩니다.
+        const FString Instance = TEXT("TownArena_") + Theme.TownTag.GetTagName().ToString().Replace(TEXT("."), TEXT("_"));
+        const ULevel* Level = nullptr;
+        for (const ULevelStreaming* Streaming : World->GetStreamingLevels())
+        {
+            if (Streaming && Streaming->IsLevelVisible() && Streaming->GetWorldAssetPackageName().Contains(Instance)) Level = Streaming->GetLoadedLevel();
+        }
+        if (!Check(Level != nullptr, Name + TEXT(" combat level instance is loaded."))) return;
+        int32 Meshes = 0;
+        for (const AActor* Actor : Level->Actors)
+        {
+            // Every level owns a default builder brush without geometry; it is not scenery.
+            // 모든 레벨은 형상 없는 기본 빌더 브러시를 가지며 배경이 아닙니다.
+            if (!Actor || (Actor->IsA<ABrush>() && !Actor->IsA<AVolume>())) continue;
+            Check(!Actor->IsA<ATownBuilding>() && !Actor->IsA<ACameraActor>(), Name + TEXT(" combat level has no town click volume or camera: ") + Actor->GetActorNameOrLabel());
+            Actor->ForEachComponent<UPrimitiveComponent>(false, [&](const UPrimitiveComponent* Component)
+            {
+                Meshes += Component->IsA<UStaticMeshComponent>() ? 1 : 0;
+                Check(Component->GetCollisionEnabled() == ECollisionEnabled::NoCollision, Name + TEXT(" combat scenery has no collision: ") + Actor->GetActorNameOrLabel());
+            });
+        }
+        Check(Meshes > 20, FString::Printf(TEXT("%s combat level keeps the town scenery (%d meshes)."), *Name, Meshes));
+    }
+
+    bool Advance()
+    {
+        ++ThemeIndex;
+        Stage = 1;
+        return false;
     }
 
     bool Check(bool bCondition, const FString& Message)
