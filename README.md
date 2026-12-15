@@ -42,6 +42,7 @@ C++ 파일 추가·삭제 후 프로젝트 파일 재생성:
 | [MULTIPLAYER](Docs/MULTIPLAYER.md) | 멀티플레이 계약 |
 | [EXTERNAL_ASSETS](Docs/EXTERNAL_ASSETS.md) | 외부 에셋 팩 목록 |
 | [Scripts README](Source/ProjectAEditor/Scripts/README.md) | 에셋 도구 명령 |
+| `Docs/*_ASSETS.csv` | 에셋·제작 현황 참고 목록: `MONSTER`·`SKILL`·`SKILL_EFFECT`·`SKILL_SOUND`·`TOWN` |
 
 ## DataCatalogs
 
@@ -55,9 +56,9 @@ C++ 파일 추가·삭제 후 프로젝트 파일 재생성:
 | `SKILL_RARITY_PROBABILITIES`* | 장비×스킬 등급 가중치 |
 | `SKILL_STATUS_EFFECTS`* | 스킬별 상태이상 |
 | `ENCOUNTER_POOL`* | 마을 건물 후보 가중치 |
-| `TOWNS`* | 마을 3종·건물 슬롯 |
+| `TOWNS`* | 마을 56개 컨셉(활성 29종)·건물 슬롯 |
+| `ARMORS`* | 방어구 에셋·가격·등급 |
 | `POTIONS`* | 물약 회복량·가격 |
 | `MONSTER_STATS`* · `MONSTER_SPAWN_PROBABILITIES`* · `MONSTER_ENCOUNTERS`* | 몬스터 수치·출현·편성 |
 | `PVE_DIFFICULTIES`* · `PVE_HEALTH_CURVE`* | 난이도 배율·HP 곡선 |
 | `SKILL_COOLDOWNS` | 쿨타임(전투 시작마다 읽음) |
-| `ARMOR_ASSETS` · `MONSTER_ASSETS` · `SKILL_EFFECT_ASSETS` · `SKILL_CREATION_STATUS` · `SKILL_SOUND_ASSETS` | 참고 목록 |

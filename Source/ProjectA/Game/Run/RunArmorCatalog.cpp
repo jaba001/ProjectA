@@ -32,7 +32,7 @@ namespace
 bool RunArmorCatalog::Load(TArray<FRunItemDefinition>& OutCatalog, FText& OutError)
 {
     FString CsvText;
-    if (!ProjectACsv::LoadDataCatalog(TEXT("ARMOR_ASSETS.csv"), CsvText))
+    if (!ProjectACsv::LoadDataCatalog(TEXT("ARMORS.csv"), CsvText))
     {
         OutError = NSLOCTEXT("RunArmorCatalog", "MissingCatalog", "방어구 에셋 CSV를 읽을 수 없습니다.");
         return false;

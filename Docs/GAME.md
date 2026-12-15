@@ -86,7 +86,7 @@
 
 ## 5 마을과 상점
 
-- 활성 마을 29종을 `TOWNS` 가중치로 뽑는다. `TOWNS.csv`는 56개 컨셉을 담고 나머지 27종은 에셋 부족으로 보류(비활성)다. 콘셉트를 그대로 못 만드는 마을은 보유 에셋 기준으로 다시 기획한다(예: 해적 항구→피오르 항구). 마을별 상태·부족 에셋은 `TOWN_STATUS.csv`. 기존 ID·태그(`Town_Basic`·`Snow`·`Volcano`)는 저장 호환을 위해 유지한다.
+- 활성 마을 29종을 `TOWNS` 가중치로 뽑는다. `TOWNS.csv`는 56개 컨셉을 담고 나머지 27종은 에셋 부족으로 보류(비활성)다. 콘셉트를 그대로 못 만드는 마을은 보유 에셋 기준으로 다시 기획한다(예: 해적 항구→피오르 항구). 마을별 상태·부족 에셋은 [TOWN_ASSETS](TOWN_ASSETS.csv). 기존 ID·태그(`Town_Basic`·`Snow`·`Volcano`)는 저장 호환을 위해 유지한다.
 - 마을마다 고유 레벨 `LEVEL/Towns/Town_<이름>`(지형·건물·NPC·조명·카메라 포함)을 둔다. `DA_TownTheme_<이름>`(`Town/Themes`)이 태그→레벨·소리를 잇고 `DefaultGame.ini`의 `ProjectATownSettings.Themes`에 등록한다. `UTownLevelSubsystem`이 방문 마을 레벨을 로컬 스트리밍하고 고유 조명 마을이면 `WorldLighting` 태그 조명을 숨긴다. 마을 추가는 레벨·테마 에셋·CSV 행만 더하고 C++는 건드리지 않는다.
 - 레벨은 `BuildTownThemes.py`·`BuildTownThemes2.py`(`TownThemeLib.py`) 레시피로 굽고 에디터에서 고친다. 다시 굽기는 아웃라이너 `Generated` 폴더만 교체한다.
 - 슬롯 7칸: 1 무기, 2 투구, 3 액세서리, 4 갑옷, 5 물약(`POTIONS`), 6 장갑, 7 신발. 장비 상점은 해당 분류 상품을 등급 확률로 진열한다. 상점마다 가판대와 상인 NPC 하나를 둔다. 배치는 마을마다 다르지만 모든 상점·출구·이름표가 전경 카메라에 겹침 없이 보여야 한다(`ProjectA.Town.ThemeLevels` 검사).
@@ -111,5 +111,6 @@
 | `Source/ProjectA` | 런타임 모듈(GAS·CommonUI·UMG) |
 | `Source/ProjectAEditor` | 에디터 도구·자동화 테스트, `Scripts/` Python 도구 |
 | `DataCatalogs/*.csv` | 밸런스·콘텐츠 데이터(런타임 로드) |
+| `Docs/*_ASSETS.csv` | 에셋·제작 현황 참고 목록(게임은 읽지 않음) |
 | `Content/User_JeHoon` | 프로젝트 에셋. `LEVEL/Core`에 MainMenu·Town, `LEVEL/Towns`에 마을 테마 레벨, `LEVEL/Development`에 DebugCombat |
 | `Config/DefaultGame.ini` | 오토배틀·상태이상 설정 |
