@@ -100,6 +100,9 @@ URunEquipmentCatalog::URunEquipmentCatalog()
     const FTransform UprightShield(FQuat(FMatrix(FVector(1.0, 0.0, 0.0), FVector(0.0, 0.0, -1.0), FVector(0.0, 1.0, 0.0), FVector::ZeroVector)), FVector::ZeroVector, FVector(0.8));
     AddAssetGrip(Shield, TEXT("/Game/Fantastic_Dungeon_Pack/meshes/props/tools/SM_PROP_weapon_shield_dungeon_03.SM_PROP_weapon_shield_dungeon_03"), TAG_EquipmentOffHand, TEXT("hand_l"), UprightShield);
     AddAssetGrip(Shield, TEXT("/Game/Fantastic_Dungeon_Pack/meshes/props/tools/SM_PROP_weapon_shield_dungeon_02.SM_PROP_weapon_shield_dungeon_02"), TAG_EquipmentOffHand, TEXT("hand_l"), UprightShield);
+    // The modular shield is already upright but 94 cm wide with its rim 9 cm behind the origin; shrink it to the original shield and pull its face off the forearm.
+    // 모듈 방패는 이미 서 있지만 지름 94cm에 테두리가 원점 뒤 9cm에 있으므로 기존 방패 크기로 줄이고 면을 팔뚝 밖으로 뺍니다.
+    AddAssetGrip(Shield, TEXT("/Game/Dungeon_Modular_V1/Meshes/SM_Shield_01.SM_Shield_01"), TAG_EquipmentOffHand, TEXT("hand_l"), FTransform(FQuat::Identity, FVector(0.0, -8.5, 0.0), FVector(0.75)));
     Profiles.Add(MoveTemp(Shield));
 
     FRunEquipmentProfile CommonBow = MakeWeaponProfile(TEXT("CommonBow"), EquipmentCombatRules::CommonBowTag.GetTag().GetTagName());
@@ -110,6 +113,13 @@ URunEquipmentCatalog::URunEquipmentCatalog()
     // The dungeon bow lies along Y with its limbs toward +X; match the original bow (length Z, limbs -Y) and shorten it.
     // 던전 활은 Y축으로 누워 있고 활대가 +X를 향하므로 기존 활(길이 Z, 활대 -Y)에 맞추고 길이를 줄입니다.
     AddAssetGrip(CommonBow, TEXT("/Game/Fantastic_Dungeon_Pack/meshes/props/tools/SM_PROP_weapon_bow_dungeon.SM_PROP_weapon_bow_dungeon"), TAG_EquipmentMainHand, TEXT("hand_l"), FTransform(FQuat(FMatrix(FVector(0.0, -1.0, 0.0), FVector(0.0, 0.0, 1.0), FVector(-1.0, 0.0, 0.0), FVector::ZeroVector)), FVector::ZeroVector, FVector(0.85)));
+    // The Ravi bows stand along Z with the grip at the origin but bend their limbs toward -X; turn them so the limbs bend toward -Y like the original bow.
+    // Ravi 활은 Z축으로 서 있고 손잡이가 원점이지만 활대가 -X로 휘므로 기존 활처럼 -Y로 휘도록 돌립니다.
+    const FTransform RaviBow(FQuat(FVector::ZAxisVector, HALF_PI));
+    for (const TCHAR* Asset : { TEXT("/Game/CR/LQ/Weapon/Weapon_001_Ravi/Mesh/SM_Bow_001_01.SM_Bow_001_01"), TEXT("/Game/CR/LQ/Weapon/Weapon_001_Ravi/Mesh/SM_Bow_001_02.SM_Bow_001_02"), TEXT("/Game/CR/LQ/Weapon/Weapon_001_Ravi/Mesh/SM_Bow_001_03.SM_Bow_001_03") })
+    {
+        AddAssetGrip(CommonBow, Asset, TAG_EquipmentMainHand, TEXT("hand_l"), RaviBow);
+    }
     Profiles.Add(MoveTemp(CommonBow));
 
     FRunEquipmentProfile Quiver = MakeWeaponProfile(TEXT("Quiver"), EquipmentCombatRules::QuiverTag.GetTag().GetTagName());
@@ -180,6 +190,12 @@ URunEquipmentCatalog::URunEquipmentCatalog()
     TwoHanded.Add(MakeTwoHanded(TEXT("DesignTwoHandedSword"), TEXT("Item.Weapon.Sword"), TAG_EquipmentMainHand));
     TwoHanded.Add(MakeTwoHanded(TEXT("DesignStaff"), TEXT("Item.Weapon.StaffWand"), TAG_EquipmentMainHand));
     TwoHanded.Add(MakeTwoHanded(TEXT("DesignTowerShield"), TEXT("Item.Weapon.Shield"), TAG_EquipmentOffHand));
+    // The Staff of Ancients starts at its butt (Z 0~157); move its shaft below the head (Z 60) into the fist.
+    // 고대의 지팡이는 원점이 밑동(Z 0~157)이므로 머리 아래 자루(Z 60)를 주먹으로 옮깁니다.
+    AddBladeGrips(TwoHanded[1], TEXT("/Game/InfinityBladeWeapons/Weapons/Staff/StaticMesh/SM_Stf_StaffofAncients.SM_Stf_StaffofAncients"), FQuat::Identity, 60.0, 1.0);
+    // The tower shield lies flat like the other dungeon shields, so it shares their upright grip.
+    // 탑 방패도 다른 던전 방패처럼 누워 있으므로 같은 세우기 그립을 씁니다.
+    AddAssetGrip(TwoHanded[2], TEXT("/Game/Fantastic_Dungeon_Pack/meshes/props/tools/SM_PROP_weapon_shield_dungeon_01.SM_PROP_weapon_shield_dungeon_01"), TAG_EquipmentOffHand, TEXT("hand_l"), UprightShield);
     Profiles.Insert(TwoHanded, 0);
 }
 

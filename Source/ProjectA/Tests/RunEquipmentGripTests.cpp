@@ -22,6 +22,13 @@ bool FRunEquipmentAssetGripTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The off-hand grip mirrors the main-hand offset because hand_l negates every hand_r axis"), MainGrip.GetTranslation().Equals(-OffGrip.GetTranslation(), 0.01));
     TestTrue(TEXT("Items without an asset grip keep the general socket grip"), URunEquipmentCatalog::GetAttachment(*Dagger, FSoftObjectPath(TEXT("/Game/Other/SM_Other.SM_Other")), Main, GeneralSocket, GeneralGrip, bFollow) && GeneralSocket == TEXT("hand_r") && GeneralGrip.Equals(FTransform::Identity));
     TestTrue(TEXT("The asset-free lookup ignores asset grips"), URunEquipmentCatalog::GetAttachment(*Dagger, Main, GeneralSocket, GeneralGrip) && GeneralGrip.Equals(FTransform::Identity));
+
+    // The two-handed tower shield must stand upright instead of using the flat general off-hand grip.
+    // 두손 탑 방패는 누운 일반 보조 손 그립 대신 세운 그립을 써야 합니다.
+    const FRunEquipmentProfile* TowerShield = Catalog.Profiles.FindByPredicate([](const FRunEquipmentProfile& Profile) { return Profile.ProfileId == TEXT("DesignTowerShield"); });
+    FName TowerSocket;
+    FTransform TowerGrip;
+    TestTrue(TEXT("The tower shield has an upright asset grip"), TowerShield && URunEquipmentCatalog::GetAttachment(*TowerShield, FSoftObjectPath(TEXT("/Game/Fantastic_Dungeon_Pack/meshes/props/tools/SM_PROP_weapon_shield_dungeon_01.SM_PROP_weapon_shield_dungeon_01")), Off, TowerSocket, TowerGrip, bFollow) && TowerSocket == TEXT("hand_l") && !TowerGrip.GetRotation().Equals(FQuat::Identity));
     return true;
 }
 
