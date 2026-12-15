@@ -86,9 +86,9 @@
 
 ## 5 마을과 상점
 
-- 활성 마을 7종(황금밀밭·온천·용암·버섯·마녀·드워프 광산·사막 오아시스)을 `TOWNS` 가중치로 뽑는다. `TOWNS.csv`는 56개 컨셉을 담고 나머지는 비활성 후보다. 기존 ID·태그(`Town_Basic`·`Snow`·`Volcano`)는 저장 호환을 위해 유지한다.
+- 활성 마을 23종을 `TOWNS` 가중치로 뽑는다. `TOWNS.csv`는 56개 컨셉을 담고 나머지 33종은 에셋 부족으로 보류(비활성)다. 마을별 상태·부족 에셋은 `TOWN_STATUS.csv`. 기존 ID·태그(`Town_Basic`·`Snow`·`Volcano`)는 저장 호환을 위해 유지한다.
 - 마을마다 고유 레벨 `LEVEL/Towns/Town_<이름>`(지형·건물·NPC·조명·카메라 포함)을 둔다. `DA_TownTheme_<이름>`(`Town/Themes`)이 태그→레벨·소리를 잇고 `DefaultGame.ini`의 `ProjectATownSettings.Themes`에 등록한다. `UTownLevelSubsystem`이 방문 마을 레벨을 로컬 스트리밍하고 고유 조명 마을이면 `WorldLighting` 태그 조명을 숨긴다. 마을 추가는 레벨·테마 에셋·CSV 행만 더하고 C++는 건드리지 않는다.
-- 레벨은 `BuildTownThemes.py`(`TownThemeLib.py`) 레시피로 굽고 에디터에서 고친다. 다시 굽기는 아웃라이너 `Generated` 폴더만 교체한다.
+- 레벨은 `BuildTownThemes.py`·`BuildTownThemes2.py`(`TownThemeLib.py`) 레시피로 굽고 에디터에서 고친다. 다시 굽기는 아웃라이너 `Generated` 폴더만 교체한다.
 - 슬롯 7칸: 1 무기, 2 투구, 3 액세서리, 4 갑옷, 5 물약(`POTIONS`), 6 장갑, 7 신발. 장비 상점은 해당 분류 상품을 등급 확률로 진열한다. 상점마다 가판대와 상인 NPC 하나를 둔다. 배치는 마을마다 다르지만 모든 상점·출구·이름표가 전경 카메라에 겹침 없이 보여야 한다(`ProjectA.Town.ThemeLevels` 검사).
 - 마을 Run은 전투 사이에 노드 진행 지도를 띄우지 않는다.
 - 마을 전경에서 건물을 직접 클릭해 들어가며 건물 위에 상점 이름표를 띄운다. 외곽선은 상점 건물에만 그린다.

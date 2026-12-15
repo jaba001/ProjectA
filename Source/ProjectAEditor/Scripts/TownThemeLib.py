@@ -36,7 +36,6 @@ ORASOT = "/Game/Orasot_Bundle"
 BIOMS = ORASOT + "/Stylized_Landscape_5_Bioms"
 FOREST = ORASOT + "/StylizedForestLandscape/Meshes"
 LOWPOLY = ORASOT + "/LowPolyForestVol2/StaticMeshes/Environment"
-CREATURES = "/Game/StylizedCreaturesBundle"
 
 IDLE_HUMAN = "/Game/Fantasy_Pack/Animations/2Without_Weapon/Anim_Idle_Without_Weapon"
 IDLE_ADVENTURE = "/Game/Adventures_Pack/Demoscene_UE4/Animations/ThirdPersonIdle"
@@ -49,6 +48,18 @@ NPC = {
     "warrior": "/Game/Fantasy_Pack/Characters/Warrior/Mesh/SK_Warrior",
     "skeleton": "/Game/Skeleton_Guard/Mesh_UE4/Full/SKM_Skeleton_Guard",
     "golem": "/Game/Fantasy_Pack/Characters/Golem/Mesh/SK_Golem",
+    "orc": "/Game/Fantasy_Pack/Characters/Orc_Hummer/Mesh/SK_Orc_Hummer",
+    "troll": "/Game/Fantasy_Pack/Characters/Troll/Mesh/SK_Troll",
+}
+# Creature meshes with their own idle; used as residents, landmarks and flying ambience.
+# 고유 대기 동작이 있는 생물 메시이며 주민·랜드마크·비행 분위기 연출에 씁니다.
+CREATURE_DIR = "/Game/StylizedCreaturesBundle"
+CREATURES = {
+    "eagle": (CREATURE_DIR + "/Meshes/Eagle/SK_Eagle", CREATURE_DIR + "/Animations/Eagle/A_Eagle_Idle_Fly"),
+    "bat": (CREATURE_DIR + "/Meshes/Bat/SK_Bat", CREATURE_DIR + "/Animations/Bat/A_Bat_Fly_Idle"),
+    "spider": (CREATURE_DIR + "/Meshes/Spider/SK_Spider", CREATURE_DIR + "/Animations/Spider/A_Spider_idle"),
+    "cat": (CREATURE_DIR + "/Meshes/Cat/SK_Cat", CREATURE_DIR + "/Animations/Cat/A_Cat_idle"),
+    "toad": (CREATURE_DIR + "/Meshes/Toad/SK_Toad", CREATURE_DIR + "/Animations/Toad/A_Toad_idle"),
 }
 for index in range(1, 6):
     for variant in ((1, 2, 3) if index == 2 else (1, 2)):
@@ -280,7 +291,7 @@ class Town:
         require(LEVELS.save_current_level(), "Could not save " + self.level)
 
     # ---------- placement ----------
-    def mesh(self, path, x, y, yaw=0.0, size=None, scale=None, z=0.0, folder="Props", material=None, stretch=None, height=None, pitch=0.0, roll=0.0, ground=True, label=None, shadow=True, center=False):
+    def mesh(self, path, x, y, yaw=0.0, size=None, scale=None, z=0.0, folder="Props", material=None, stretch=None, height=None, pitch=0.0, roll=0.0, ground=True, label=None, shadow=True, center=False, swap=None):
         asset = require(unreal.load_asset(path), "Missing mesh " + path)
         box = asset.get_bounding_box()
         width = max(box.max.x - box.min.x, box.max.y - box.min.y, 1.0)
@@ -313,10 +324,22 @@ class Town:
         if material:
             for index in range(component.get_num_materials()):
                 component.set_material(index, material)
+        if swap:
+            # Replace only the slots whose original material path contains a key, e.g. {"Leaves": pink} recolours foliage but keeps the bark.
+            # 원래 머티리얼 경로에 키가 들어 있는 슬롯만 바꾸며 예를 들어 {"Leaves": 분홍}은 잎만 바꾸고 줄기는 유지합니다.
+            for index in range(component.get_num_materials()):
+                original = component.get_material(index)
+                for key, replacement in swap.items():
+                    if original and key in original.get_path_name():
+                        component.set_material(index, replacement)
         self.count += 1
         actor.set_actor_label(label or ("%s_%s_%d" % (self.key, path.rsplit("/", 1)[1], self.count)))
         actor.set_folder_path(GENERATED + "/" + folder)
         return actor
+
+    def creature(self, kind, x, y, facing, scale=1.0, z=0.0, folder="Creatures", start=0.0):
+        path, anim = CREATURES[kind]
+        return self.skeletal(path, x, y, facing, scale, anim, z=z, folder=folder, start=start)
 
     def scatter(self, paths, points, size_range, folder, material=None, seed=1, z=0.0, yaw_jitter=360.0):
         placed = []
