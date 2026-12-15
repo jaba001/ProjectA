@@ -44,7 +44,8 @@
 - AI 스킬 선택(행동이 끝날 때마다):
   1. 위험한 아군(HP 50% 이하, `ProtectAlly`는 조금이라도 다친 아군)이 있으면 회복·보호막 스킬을 기다려 가장 다친 아군에게 쓴다.
   2. 아니면 충전이 가장 긴 공격 스킬을 기다려 쓴다(`HighestDamage`는 위력 최고, 같으면 장착 순서). MP·탄약·대상이 없는 스킬은 후보에서 빠진다.
-  3. 공격 스킬이 하나도 쓸 수 없으면 대체 스킬 타격(비무장, `Skill.AI.Fallback`).
+  3. 공격 스킬이 하나도 쓸 수 없으면 대체 스킬(`Skill.AI.Fallback`): 비무장 공격과 기본 무기 타격(`BasicWeaponAttacks`).
+- 무기 타격은 `AM_WeaponStrike`(Greystone 중간 공격)로 무기를 휘두른다. 주먹 몽타주는 비무장 공격만. `ConfigureWeaponStrikeMontage.py`로 연결.
 - 혼란: 충전된 스킬 중 무작위를 무작위 유효 대상에게.
 - 적중은 서버 충돌 판정(근접 sweep·범위 overlap·투사체). 명중 확률 없음.
 - 마법 시전 몽타주(Paragon, 선딜 0.3초에 발동): 투사체·직선·연쇄 Gideon `AM_MagicProjectileCast`(1.2초), 범위 Muriel `AM_MagicAreaCast`(2.3초), 회복·보호막 Muriel `AM_MagicSupportCast`(1.3초).

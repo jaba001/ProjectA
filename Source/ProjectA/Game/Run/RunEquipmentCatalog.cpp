@@ -129,7 +129,7 @@ URunEquipmentCatalog::URunEquipmentCatalog()
     // spine_03은 X가 위, Y가 앞, Z가 옆이므로 화살통(+Z)을 등 뒤에 약간 비스듬히 세웁니다.
     const FQuat UprightQuiver(FMatrix(FVector(0.0, 0.0, 1.0), FVector(0.0, -1.0, 0.0), FVector(1.0, 0.0, 0.0), FVector::ZeroVector));
     Quiver.Attachments[1].RelativeTransform = FTransform(FQuat(FVector::YAxisVector, FMath::DegreesToRadians(20.0)) * UprightQuiver, FVector(-25.0, -16.0, 0.0));
-    Quiver.AmmoCapacity = 3;
+    Quiver.AmmoCapacity = 30;
     Profiles.Add(MoveTemp(Quiver));
 
     FRunEquipmentProfile Bow = MakeWeaponProfile(TEXT("Bow"), TEXT("Item.Weapon.Bow"));

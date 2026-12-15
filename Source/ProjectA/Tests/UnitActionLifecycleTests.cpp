@@ -151,6 +151,9 @@ bool FCombatRoundSkillMigrationTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("Saved attack defaults reference the expected montage"), AuthoredAttack->GetAuthoredAttackMontage(), AuthoredMontage);
         if (!TestTrue(TEXT("The authored skill resolves without activating its ability"), AuthoredSkill->ResolveRoundSkill(Resolved, Error))) return false;
         TestEqual(TEXT("Migration retains the authored attack montage"), Resolved.CastMontage.Get(), AuthoredSkill->bUseRoundDefinition && AuthoredSkill->RoundDefinition.CastMontage ? AuthoredSkill->RoundDefinition.CastMontage.Get() : AuthoredMontage);
+        // The weapon strike swings its weapon; only the unarmed attack keeps the punch.
+        // 무기 타격은 무기를 휘두르며 주먹 동작은 비무장 공격만 사용합니다.
+        if (FCString::Strcmp(Authored.Key, TEXT("BPDA_Strike")) == 0) TestNotEqual(TEXT("The weapon strike does not play the unarmed punch"), Resolved.CastMontage.Get(), AuthoredMontage);
         USkillDefinitionDataAsset* PresentationSkill = MakeSkill(GetTransientPackage(), AuthoredSkill->AbilityClass);
         PresentationSkill->bUseRoundDefinition = true;
         TestTrue(TEXT("An explicit profile can reuse the legacy montage"), PresentationSkill->ResolveRoundSkill(Resolved, Error));

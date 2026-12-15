@@ -116,9 +116,10 @@ bool ACombatRoundCoordinator::ResolveSessionSkill(USkillDefinitionDataAsset* Def
     // DebugCombat처럼 Run이 없는 전투는 현재 상태이상 표를 직접 읽습니다.
     if (!Run && (!RunSkillBalance::ApplyCurrentStatusEffects(Definition->GetPrimaryAssetId(), OutSkill, OutError) || !RunSkillBalance::ApplyCurrentMPCost(Definition->GetPrimaryAssetId(), OutSkill, OutError))) return false;
     if (!RunSkillBalance::ApplyCurrentCooldown(Definition->GetPrimaryAssetId(), DefaultCooldown, OutSkill, OutError)) return false;
-    // Classify the configured unarmed asset without relying on its name or position in the loadout.
-    // 이름이나 장착 목록 순서 대신 설정된 비무장 스킬 에셋으로 대체 행동을 분류합니다.
-    if (FSoftObjectPath(Definition) == UnarmedSkillPath) OutSkill.EffectTags.AddTag(ProjectACombatTags::Skill_AI_Fallback);
+    // Classify the configured unarmed asset and the basic weapon strikes without relying on their names or loadout order, so AI uses them only after every other skill.
+    // 이름이나 장착 목록 순서 대신 설정된 비무장 스킬과 기본 무기 타격 에셋으로 대체 행동을 분류해 AI가 다른 스킬을 모두 검토한 뒤에만 사용하게 합니다.
+    const FSoftObjectPath DefinitionPath(Definition);
+    if (DefinitionPath == UnarmedSkillPath || GetDefault<UEquipmentCombatRules>()->BasicWeaponAttacks.Contains(DefinitionPath)) OutSkill.EffectTags.AddTag(ProjectACombatTags::Skill_AI_Fallback);
     return true;
 }
 
