@@ -42,6 +42,15 @@ HERO_TREE = BIOMS + "/Biom_Desert/StaticMeshes/SM_Hero_Tree_1_with_Roots"
 RED_TREES = [BIOMS + "/Biom_Red/StaticMeshes/SM_Tree_%d" % i for i in (1, 2, 3, 4)]
 DEAD_TREES = [LOWPOLY + "/SM_Env_death_tree_%d" % i for i in (1, 2, 3, 4, 5)]
 ICE_FLAGS = [ICE + "/Env_Ice_Deco2/StaticMesh/SM_Env_Ice_Deco2_Flag1"] + [ICE + "/Env_Ice_Deco2/StaticMesh/SM_Env_Ice_Deco2_flag%d" % i for i in (2, 3, 4, 5, 6)]
+KOBO = "/Game/Kobo_Nature/Meshes"
+KOBO_CRYSTAL = KOBO + "/SM-Crystal-01"
+KOBO_PALMS = [KOBO + "/SM-Palm/SM-Palm-0%d" % i for i in (1, 2, 3, 4, 5)]
+KOBO_ROCKS = [KOBO + "/SM-Rocks/SM-Rock-%02d" % i for i in (1, 3, 5, 7, 9, 11)]
+KOBO_PLANTS = [KOBO + "/SM-Plants/SM-Plants-%02d" % i for i in (1, 2, 3, 4, 5, 6)]
+ICE_BUILD = ICE + "/Env_Ice_Buildings/StaticMesh/SM_"
+RUINS = ICE + "/EXO_RockyRuins/StaticMesh/SM_"
+TARP = MISC + "SM_ClothTarps_01"
+CARTS = [DUNGEON + "/carts/SM_PROP_cart_dungeon_01", DUNGEON + "/carts/SM_PROP_cart_dungeon_02", DUNGEON + "/carts/SM_PROP_cart_barrel_dungeon"]
 OVERVIEW = ((-4900.0, 0.0, 4300.0), (750.0, 0.0, 0.0))
 
 
@@ -331,7 +340,7 @@ def salt_lake():
     salt = L.ground_instance("MI_Ground_SaltFlat", ICE + "/DR_Ice_Mountain/Textures/T_Snow_Snow", (1.12, 1.08, 1.06), tiling=600.0, macro=0.85, roughness=0.5)
     crust = L.ground_instance("MI_Ground_SaltCrust2", ICE + "/DR_Ice_Mountain/Textures/T_Snow_Snow", (1.0, 0.95, 0.95), tiling=260.0, macro=0.6, roughness=0.6)
     crystal = L.ground_instance("MI_Salt_Crystal", ICE + "/DR_Ice_Mountain/Textures/T_Snow_Snow", (1.1, 0.95, 1.0), tiling=200.0, macro=0.7, roughness=0.2, emissive=(0.18, 0.12, 0.16))
-    wall = wall_tint("MI_Salt_Wall2", (3.0, 2.85, 2.8))
+    wall = wall_tint("MI_Salt_Wall3", (4.4, 4.2, 4.1))
     mirror = L.ground_instance("MI_Ground_SaltMirror3", ICE + "/DR_Ice_Mountain/Textures/T_Snow_Snow", (0.62, 0.78, 0.95), tiling=2400.0, macro=0.2, roughness=0.02, emissive=(0.22, 0.3, 0.42))
     base_grounds(town, key, salt, crust, crust)
     # Landmark: a towering salt crystal rising from a still mirror lake.
@@ -819,8 +828,246 @@ def goblin_junk():
     return close(town, key, "primitive4_2")
 
 
+# ---------------------------------------------------------------- asset-led recipes
+# These concepts were re-planned around hero assets already in the project (Viking houses, the ruin statue, Cropout bridges, creatures).
+# 프로젝트에 있는 대표 에셋(바이킹 집·유적 석상·Cropout 다리·생물)을 기준으로 다시 기획한 마을입니다.
+
+def creature_height(town, kind, x, y, facing, height, z=0.0, folder="Creatures", start=0.0):
+    # Scale a creature to a target height from its skeletal bounds.
+    # 스켈레탈 경계로 생물을 목표 높이에 맞춥니다.
+    path, _ = L.CREATURES[kind]
+    extent = unreal.load_asset(path).get_bounds().box_extent
+    return town.creature(kind, x, y, facing, scale=height / max(extent.z * 2.0, 1.0), z=z, folder=folder, start=start)
+
+
+def viking_harbor():
+    key = "PirateHarbor"
+    town = L.Town(key, "Town.Theme.PirateHarbor", "Town_PirateHarbor").open()
+    # Grey northern morning on a fjord; longhouses with dragon-head gables line the harbour.
+    # 피오르의 잿빛 북방 아침이며 용머리 박공 장옥이 항구를 두릅니다.
+    town.lighting(-30.0, 120.0, 4.6, (235, 240, 255), sky_intensity=1.5, sky_lower=(0.1, 0.12, 0.15), fog_density=0.018, fog_color=(0.6, 0.7, 0.8),
+                  fog_falloff=0.15, fog_start=3500.0, exposure=2.9, saturation=1.0, temperature=7200.0, bloom=0.8, vignette=0.4)
+    snow = L.ground_instance("MI_Ground_FjordSnow", ICE + "/DR_Ice_Mountain/Textures/T_Snow_Snow", (0.88, 0.92, 0.98), tiling=900.0, macro=0.7)
+    planks = L.ground_instance("MI_Ground_FjordPlanks3", T["flagstone"], (0.82, 0.86, 0.95), tiling=260.0, macro=0.85)
+    sea = pond_instance("MI_Ground_FjordSea", (0.12, 0.26, 0.34), (0.01, 0.03, 0.05))
+    base_grounds(town, key, snow, planks, planks)
+    # The fjord: dark water behind the market, wooden piers reaching out, ice cliffs closing both sides.
+    # 피오르: 시장 뒤 짙은 바다와 뻗어 나간 나무 부두, 양옆을 막는 빙벽입니다.
+    town.mesh("/Engine/BasicShapes/Plane", 7600.0, 0.0, stretch=(90.0, 120.0, 1.0), z=3.0, folder="Ground", ground=False, material=sea, label=key + "_Fjord")
+    for y in (-1500.0, 0.0, 1500.0):
+        town.mesh(ICE_BUILD + "Snowy_Bridge_Wooden_noBase", 3300.0, y, yaw=0.0, size=1500.0, z=5.0, folder="Piers", ground=False, center=True)
+    longhouse = town.mesh(ICE_BUILD + "Viking_House_A", 3800.0, -2300.0, yaw=200.0, size=2600.0, folder="Landmark", label=key + "_Longhouse")
+    town.mesh(ICE_BUILD + "Snowy_Farm", 3700.0, 2400.0, yaw=160.0, size=1700.0, folder="Landmark")
+    cliffs = [ICE + "/Env_Ice_Cliffs/StaticMesh/SM_Env_Ice_Cliffs_CliffWall_0%s" % k for k in ("1a", "2a", "3a")]
+    for side in (-1, 1):
+        for index in range(4):
+            town.mesh(cliffs[index % 3], 4200.0 + index * 1800.0, side * (4300.0 + index * 300.0), yaw=90.0 * side + 180.0, height=2600.0 + index * 300.0, folder="Backdrop")
+    town.ring([FOREST + "/SM_Pine", FOREST + "/SM_Pine_2"], 5200.0, 22, (800.0, 1200.0), "Trees", seed=503, start=-115.0, end=-45.0)
+    town.ring([FOREST + "/SM_Pine", FOREST + "/SM_Pine_2"], 5200.0, 22, (800.0, 1200.0), "Trees", seed=509, start=45.0, end=115.0)
+    town.scatter([DUNGEON + "/container/SM_PROP_barrel_dungeon_01", DUNGEON + "/container/SM_PROP_crate_dungeon_01", DUNGEON + "/container/SM_PROP_sack_dungeon_01", MISC + "SM_Exo_Hay"],
+                 [(2500.0, -900.0), (2600.0, 900.0), (2300.0, -2300.0), (2400.0, 2300.0), (2900.0, 300.0)], (160.0, 240.0), "Docks", seed=521)
+    town.fx(SMOKE, 3800.0, -2300.0, z=900.0, scale=2.0)
+    # Market: small Viking houses, a brazier at each.
+    # 시장: 작은 바이킹 집과 화로입니다.
+    sizes = {0: 1000.0, 3: 920.0, 1: 920.0, 4: 880.0, 2: 860.0, 5: 880.0, 6: 860.0}
+    homes = [ICE_BUILD + "Viking_House_A", ICE_BUILD + "Village_Low_Poly"]
+    market(town, lambda slot, x, y, facing, keeper, side: build_shop(town, slot, x, y, facing, keeper, side, [(homes[slot % 2], 470.0, 0.0, {"size": sizes[slot], "yaw": 90.0})],
+                                                                                     banner=ICE_FLAGS[slot % 6], lamp=DUNGEON + "/light/SM_PROP_brazier_dungeon_01", lamp_height=170.0, lamp_color=(255, 160, 90), fire=True),
+           ["viking", "barbarian", "dwarf", "viking", "warrior", "barbarian", "viking"])
+    gate_exit(town, BEAM, post_height=640.0, post_options={"pitch": 90.0}, flag=ICE_FLAGS[2], torch=TORCH, light=(255, 160, 90))
+    return close(town, key, "viking")
+
+
+def moonlight():
+    key = "Moonlight"
+    town = L.Town(key, "Town.Theme.Moonlight", "Town_Moonlight").open()
+    # Silver-blue full moon over the ruins of a giant statue; the market lives in the old vaults.
+    # 거대 석상 유적 위로 은청색 보름달이 뜨고 시장은 옛 궁륭 안에 있습니다.
+    town.lighting(-38.0, -60.0, 1.6, (175, 205, 255), sky_intensity=1.0, sky_lower=(0.03, 0.05, 0.1), fog_density=0.02, fog_color=(0.2, 0.28, 0.45),
+                  fog_falloff=0.18, fog_start=3000.0, exposure=4.0, saturation=1.0, temperature=8600.0, gain=(0.92, 0.98, 1.1), bloom=1.2, vignette=0.5,
+                  clouds=False, rayleigh=(0.04, 0.07, 0.16))
+    grass = L.ground_instance("MI_Ground_MoonGrass", T["dark_grass"], (0.42, 0.52, 0.62), tiling=450.0, macro=0.6)
+    stone = L.ground_instance("MI_Ground_MoonStone", T["flagstone"], (0.62, 0.66, 0.78), tiling=260.0, macro=0.8)
+    pool = pond_instance("MI_Ground_MoonPool", (0.3, 0.42, 0.62), (0.12, 0.18, 0.32))
+    base_grounds(town, key, grass, stone, stone)
+    silver = (170, 200, 255)
+    # Landmark: the colossal statue on its rock, a moon pool at its feet, broken arches around it.
+    # 랜드마크: 바위 위 거대 석상과 발치의 달빛 연못, 둘레의 무너진 아치입니다.
+    town.patch(pool, 3000.0, 0.0, 1100.0, z=2.0, label=key + "_MoonPool")
+    town.mesh(RUINS + "Statue01", 3300.0, 0.0, yaw=180.0, height=2300.0, folder="Landmark", center=True, label=key + "_Statue")
+    town.light(3000.0, 0.0, 1400.0, silver, intensity=60.0, radius=3000.0)
+    for index, (x, y, yaw) in enumerate(((2600.0, -2300.0, 40.0), (2700.0, 2300.0, -40.0), (4200.0, -1600.0, 80.0), (4200.0, 1600.0, -80.0))):
+        town.mesh(RUINS + "EX_CraggyArch_Arch_001", x, y, yaw=yaw, size=1300.0, folder="Ruins")
+    for index, (x, y) in enumerate(ring_points((400.0, 0.0), 3000.0, 12, start=-140.0, end=140.0, seed=541)):
+        town.mesh(RUINS + ("Ex_Pillar_001" if index % 3 else "Ex_Walls_Pillar_002"), x, y, yaw=index * 30.0, height=500.0 + (index % 4) * 180.0, folder="Ruins")
+    town.scatter([RUINS + "Env_RockyRuins_Statue01gibA", RUINS + "Env_RockyRuins_Statue01gibB", RUINS + "Env_RockyRuins_Statue01gibC"], [(2200.0, -800.0), (2300.0, 900.0), (3300.0, -1300.0), (3400.0, 1300.0)], (260.0, 420.0), "Ruins", seed=547)
+    grove(town, DEAD_TREES, ring_points((400.0, 0.0), 5200.0, 16, start=-125.0, end=125.0, seed=557), (900.0, 1300.0), "Trees", seed=563)
+    town.ring([FOREST + "/SM_Rock_Cliff", FOREST + "/SM_Rock_Cliff_3"], 7400.0, 16, (2000.0, 2800.0), "Backdrop", material=cliff_tint("MI_Moon_Cliff", (0.36, 0.4, 0.5), (0.25, 0.3, 0.38)), seed=569, start=-110.0, end=110.0)
+    town.fx("/Game/Fantastic_Dungeon_Pack/effects/PS_FX_fog_dungeon_02_big_01_Niagara", 3000.0, 0.0, z=0.0, scale=4.0)
+    # Market: stalls tucked into ruined vaults, candles in each.
+    # 시장: 무너진 궁륭 안에 들인 가판과 촛불입니다.
+    market(town, lambda slot, x, y, facing, keeper, side: build_shop(town, slot, x, y, facing, keeper, side, [(RUINS + "Ex_Walls_Vault_001", 300.0, 0.0, {"size": 620.0, "yaw": 90.0})],
+                                                                                     banner=FLAG % (4 + slot % 6), lamp=DMV + "/SM_CandleStand_01", lamp_height=200.0, lamp_color=silver, glow=silver),
+           ["hooded", "adventure1_2", "adventure2_2", "adventure3_2", "knight", "adventure4_2", "adventure5_2"])
+    gate_exit(town, RUINS + "Ex_Pillar_001", post_height=700.0, flag=FLAG % 7, light=silver)
+    return close(town, key, "hooded")
+
+
+def water_city():
+    key = "WaterCity"
+    town = L.Town(key, "Town.Theme.WaterCity", "Town_WaterCity").open()
+    # Bright afternoon over a lagoon town: houses on stilts linked by arched bridges.
+    # 석호 마을의 밝은 오후이며 기둥 위 집들을 아치 다리가 잇습니다.
+    town.lighting(-40.0, 150.0, 5.8, (255, 244, 225), sky_intensity=1.6, sky_lower=(0.1, 0.12, 0.14), fog_density=0.01, fog_color=(0.7, 0.82, 0.95),
+                  fog_falloff=0.1, fog_start=6000.0, exposure=2.5, saturation=1.12, temperature=6300.0, bloom=0.9, vignette=0.3)
+    lagoon = pond_instance("MI_Ground_Lagoon2", (0.08, 0.32, 0.62), (0.01, 0.06, 0.14))
+    deck = L.ground_instance("MI_Ground_CityDeck", T["flagstone"], (0.95, 0.86, 0.72), tiling=240.0, macro=0.85)
+    town.ground(lagoon, size=36000.0)
+    town.patch(deck, 150.0, 0.0, 1100.0, label=key + "_Plaza")
+    town.strip(deck, -2600.0, 250.0, 2600.0, 440.0, label=key + "_ExitRoad")
+    # Landmark: the town hall on its own island, reached by a long bridge.
+    # 랜드마크: 섬 위 시청이며 긴 다리로 건너갑니다.
+    town.patch(deck, 3500.0, 0.0, 1200.0, z=1.0, label=key + "_HallIsland")
+    town.mesh(L.CROPOUT + "/Building/SM_TownHall", 3600.0, 0.0, yaw=180.0, height=1500.0, folder="Landmark", label=key + "_TownHall")
+    # Causeway to the hall island and rails of posts along it.
+    # 섬 시청으로 가는 둑길과 그 옆 말뚝입니다.
+    town.strip(deck, 2400.0, 0.0, 1400.0, 360.0, z=1.5, label=key + "_Causeway")
+    for index in range(6):
+        for side in (-1, 1):
+            town.mesh(BEAM, 1800.0 + index * 240.0, side * 200.0, pitch=90.0, size=160.0, folder="Bridges")
+    for x, y, r in ((2700.0, -2700.0, 700.0), (2800.0, 2700.0, 700.0), (-1700.0, -2900.0, 600.0), (-1800.0, 3000.0, 600.0)):
+        town.patch(deck, x, y, r, z=1.0)
+        town.mesh(HOUSE, x, y, yaw=x * 0.05, size=900.0, folder="Houses")
+    town.ring([FOREST + "/SM_Poplar_Tree", FOREST + "/SM_Poplar_Tree_2"], 6800.0, 20, (700.0, 900.0), "Trees", seed=613, start=-115.0, end=115.0)
+    # Market: stilt houses over the water, each joined to the plaza by a bridge.
+    # 시장: 물 위 기둥 집이며 저마다 다리로 광장에 이어집니다.
+    sizes = {0: 700.0, 3: 620.0, 1: 620.0, 4: 580.0, 2: 560.0, 5: 580.0, 6: 560.0}
+
+    def stilt(slot, x, y, facing, keeper, side):
+        town.patch(deck, *town.offset(x, y, facing, -200.0, 0.0), 560.0, z=1.5)
+        bx, by = town.offset(x, y, facing, 560.0, 0.0)
+        town.strip(deck, bx, by, 600.0, 300.0, yaw=facing, z=1.5)
+        return build_shop(town, slot, x, y, facing, keeper, side, [(HOUSE, 470.0, 0.0, {"size": sizes[slot], "z": 60.0})],
+                          banner=FLAG % (4 + slot % 6), lamp=LAMP2, lamp_color=(255, 210, 150))
+
+    market(town, stilt, ["adventure1_1", "adventure2_1", "adventure3_1", "adventure4_1", "adventure5_1", "adventure2_2", "knight"])
+    gate_exit(town, BEAM, post_height=620.0, post_options={"pitch": 90.0}, flag=FLAG % 5, torch=LAMP2, light=(255, 210, 150))
+    return close(town, key, "adventure2_3")
+
+
+def cat_town():
+    key = "Cat"
+    town = L.Town(key, "Town.Theme.Cat", "Town_Cat").open()
+    # Lazy golden afternoon; a colossal cat naps behind the market and cats lounge on every roof.
+    # 나른한 황금빛 오후이며 시장 뒤에 거대한 고양이가 자고 지붕마다 고양이가 누워 있습니다.
+    town.lighting(-30.0, 160.0, 5.2, (255, 225, 185), sky_intensity=1.5, sky_lower=(0.12, 0.1, 0.08), fog_density=0.012, fog_color=(0.95, 0.8, 0.65),
+                  fog_falloff=0.12, fog_start=5000.0, exposure=2.6, saturation=1.12, temperature=5800.0, gain=(1.04, 1.0, 0.94), bloom=0.9, vignette=0.35)
+    grass = L.ground_instance("MI_Ground_CatGrass", T["grass"], (0.95, 1.0, 0.6), tiling=450.0, macro=0.75)
+    stone = L.ground_instance("MI_Ground_CatCobble", T["flagstone"], (1.0, 0.9, 0.8), tiling=250.0, macro=0.85)
+    base_grounds(town, key, grass, stone, stone)
+    # Landmark: the giant cat curled on a cushion of hay.
+    # 랜드마크: 건초 방석 위에 몸을 만 거대 고양이입니다.
+    town.scatter([MISC + "SM_Exo_Hay"], [(3700.0, -500.0), (3700.0, 500.0), (4200.0, 0.0)], (900.0, 1100.0), "Landmark", seed=631)
+    creature_height(town, "cat", 3700.0, 0.0, 200.0, 1700.0, folder="Landmark")
+    for index, (x, y, facing) in enumerate(((2400.0, -800.0, 150.0), (2500.0, 900.0, 220.0), (-300.0, 900.0, 300.0), (600.0, -900.0, 60.0), (2200.0, 2600.0, 200.0), (2300.0, -2600.0, 160.0))):
+        creature_height(town, "cat", x, y, facing, 90.0, start=index * 0.37)
+    town.scatter([DUNGEON + "/container/SM_PROP_barrel_dungeon_01", DUNGEON + "/container/SM_PROP_sack_dungeon_02", DUNGEON + "/container/SM_PROP_crate_dungeon_01"],
+                 [(2600.0, -1700.0), (2700.0, 1700.0), (900.0, -2700.0), (900.0, 2700.0)], (160.0, 220.0), "Props", seed=641)
+    town.ring([FOREST + "/SM_Oak_Tree", FOREST + "/SM_Oak_Tree_2"], 5600.0, 22, (800.0, 1000.0), "Trees", seed=643, start=-120.0, end=120.0)
+    town.scatter([FOREST + "/SM_Flower", FOREST + "/SM_Red_Flower", FOREST + "/SM_Pink_Flower"], ring_points((300.0, 0.0), 2700.0, 26, start=-150.0, end=150.0, seed=647), (120.0, 180.0), "Plants", seed=653)
+    # Market: cottages with a cat sunning on each roof.
+    # 시장: 지붕마다 고양이가 볕을 쬐는 오두막입니다.
+    sizes = {0: 720.0, 3: 620.0, 1: 620.0, 4: 580.0, 2: 560.0, 5: 580.0, 6: 560.0}
+
+    def cottage(slot, x, y, facing, keeper, side):
+        shop = build_shop(town, slot, x, y, facing, keeper, side, [(HOUSE, 440.0, 0.0, {"size": sizes[slot]})], banner=FLAG % (4 + slot % 6), lamp=LAMP2, lamp_color=(255, 200, 140))
+        hx, hy = town.offset(x, y, facing, -440.0, 0.0)
+        creature_height(town, "cat", hx, hy, facing + 90.0, 80.0, z=sizes[slot] * 0.62, start=slot * 0.5)
+        return shop
+
+    market(town, cottage, ["adventure1_1", "adventure2_1", "adventure3_1", "adventure4_1", "adventure5_1", "adventure1_2", "adventure3_2"])
+    gate_exit(town, BEAM, post_height=600.0, post_options={"pitch": 90.0}, flag=FLAG % 6, torch=LAMP2, light=(255, 200, 140))
+    return close(town, key, "adventure2_3")
+
+
+def caravan():
+    key = "Caravan"
+    town = L.Town(key, "Town.Theme.Caravan", "Town_Caravan").open()
+    # Dusty gold steppe at sunset; wagons circled around a campfire under striped canopies.
+    # 해질녘 먼지 낀 황금 초원이며 줄무늬 차양 아래 마차들이 모닥불을 둘러쌉니다.
+    town.lighting(-14.0, 175.0, 4.2, (255, 190, 130), sky_intensity=1.3, sky_lower=(0.14, 0.09, 0.05), fog_density=0.014, fog_color=(0.95, 0.7, 0.45),
+                  fog_falloff=0.12, fog_start=5000.0, exposure=3.5, saturation=1.05, temperature=6000.0, gain=(1.02, 0.98, 0.92), bloom=1.0, vignette=0.4)
+    steppe = L.ground_instance("MI_Ground_Steppe", T["grass_yellow"], (1.0, 0.88, 0.6), tiling=500.0, macro=0.7)
+    trail = L.ground_instance("MI_Ground_Trail2", T["dirt"], (1.0, 0.9, 0.74), tiling=320.0, macro=0.8)
+    base_grounds(town, key, steppe, trail, trail)
+    # Landmark: the caravan master's great tent of tarps on poles with banners, campfire before it.
+    # 랜드마크: 기둥에 천을 씌운 상단주의 큰 천막과 깃발, 그 앞의 모닥불입니다.
+    for dx, dy in ((-500.0, -700.0), (-500.0, 700.0), (500.0, -700.0), (500.0, 700.0), (0.0, 0.0)):
+        town.mesh(BEAM, 3800.0 + dx, dy, pitch=90.0, size=1300.0 if dx or dy else 1700.0, folder="Landmark")
+    town.mesh(TARP, 3800.0, -380.0, yaw=0.0, stretch=(6.0, 5.0, 2.0), z=900.0, roll=-18.0, folder="Landmark", ground=False, label=key + "_GreatTent")
+    town.mesh(TARP, 3800.0, 380.0, yaw=180.0, stretch=(6.0, 5.0, 2.0), z=900.0, roll=-18.0, folder="Landmark", ground=False)
+    for index in range(3):
+        town.mesh(FLAG % (4 + index), 3300.0, -600.0 + index * 600.0, yaw=180.0, height=600.0, z=700.0, folder="Landmark", ground=False)
+    town.mesh(DUNGEON + "/light/SM_PROP_campfire_dungeon_01", 2700.0, 0.0, size=500.0, folder="Landmark")
+    town.fx(FIRE, 2700.0, 0.0, z=40.0, scale=2.5)
+    town.light(2700.0, 0.0, 300.0, (255, 150, 70), intensity=60.0, radius=2200.0)
+    for index, (x, y) in enumerate(ring_points((800.0, 0.0), 3100.0, 14, start=-150.0, end=150.0, seed=661)):
+        town.mesh(CARTS[index % 3], x, y, yaw=math.degrees(math.atan2(y, x - 800.0)) + 90.0, size=520.0, folder="Wagons")
+    town.scatter([DUNGEON + "/container/SM_PROP_sack_dungeon_0%d" % i for i in (1, 2, 4)] + [DUNGEON + "/container/SM_PROP_barrel_dungeon_02", DUNGEON + "/container/SM_PROP_crate_dungeon_01"],
+                 ring_points((800.0, 0.0), 2700.0, 16, start=-150.0, end=150.0, seed=673), (130.0, 200.0), "Cargo", seed=677)
+    town.ring([FOREST + "/SM_Birch_Tree", FOREST + "/SM_Birch_Tree_2"], 6800.0, 14, (800.0, 1100.0), "Trees", seed=683, start=-110.0, end=110.0)
+    # Market: covered wagons with a tarp canopy over each counter.
+    # 시장: 계산대 위에 천 차양을 친 덮개 마차입니다.
+
+    def wagon_parts(slot):
+        return [(CARTS[slot % 2], 380.0, 0.0, {"size": 520.0, "yaw": 90.0}), (TARP, 220.0, 0.0, {"stretch": (2.4, 3.0, 1.0), "z": 330.0, "pitch": -12.0, "ground": False})]
+
+    market(town, lambda slot, x, y, facing, keeper, side: build_shop(town, slot, x, y, facing, keeper, side, wagon_parts(slot), banner=FLAG % (4 + slot % 6), lamp=LAMP, lamp_color=(255, 180, 110)),
+           ["adventure1_1", "dwarf", "adventure2_1", "adventure3_1", "hooded", "adventure4_1", "adventure5_1"])
+    gate_exit(town, BEAM, post_height=600.0, post_options={"pitch": 90.0}, flag=FLAG % 8, torch=LAMP, light=(255, 180, 110))
+    return close(town, key, "adventure2_3")
+
+
+def festival():
+    key = "Festival"
+    town = L.Town(key, "Town.Theme.Festival", "Town_Festival").open()
+    # Festival evening: warm lantern light, flag garlands strung across the square, a maypole in the middle of the meadow.
+    # 축제 저녁: 따뜻한 등불과 광장을 가로지른 깃발 줄, 풀밭 가운데의 오월 기둥입니다.
+    town.lighting(-10.0, 200.0, 3.4, (255, 170, 140), sky_intensity=1.2, sky_lower=(0.12, 0.06, 0.1), fog_density=0.014, fog_color=(0.85, 0.5, 0.55),
+                  fog_falloff=0.12, fog_start=4500.0, exposure=3.2, saturation=1.2, temperature=5600.0, gain=(1.04, 0.96, 1.0), bloom=1.3, vignette=0.35)
+    grass = L.ground_instance("MI_Ground_FestivalGrass", T["grass"], (0.85, 1.0, 0.6), tiling=450.0, macro=0.75)
+    square = L.ground_instance("MI_Ground_FestivalSquare", T["flagstone"], (1.0, 0.88, 0.82), tiling=240.0, macro=0.85)
+    base_grounds(town, key, grass, square, square)
+    # Landmark: the maypole hung with banners, ringed by lantern posts and a small stage.
+    # 랜드마크: 깃발을 단 오월 기둥과 둘레의 등불 기둥, 작은 무대입니다.
+    pole = town.mesh(BEAM, 3300.0, 0.0, pitch=90.0, size=2600.0, folder="Landmark", label=key + "_Maypole")
+    for index in range(8):
+        angle = index * 45.0
+        town.mesh(FLAG % (1 + index % 9), 3300.0 + math.cos(math.radians(angle)) * 160.0, math.sin(math.radians(angle)) * 160.0, yaw=angle, height=700.0, z=1500.0, folder="Landmark", ground=False)
+    for index, (x, y) in enumerate(ring_points((3300.0, 0.0), 900.0, 8, seed=701, jitter=0.0)):
+        town.mesh(LAMP2, x, y, height=320.0, folder="Landmark")
+        town.light(x, y, 340.0, ((255, 190, 120), (255, 140, 180), (160, 200, 255))[index % 3], intensity=30.0, radius=1100.0)
+    town.mesh(DUNGEON + "/construct/SM_PROP_platform_dungeon", 4300.0, 0.0, yaw=90.0, size=1200.0, folder="Landmark")
+    # Flag garlands: a ring of tall banner poles around the plaza.
+    # 깃발 줄: 광장을 두르는 높은 깃발 기둥입니다.
+    for index, (x, y) in enumerate(ring_points((150.0, 0.0), 1250.0, 10, start=-150.0, end=150.0, seed=703, jitter=0.0)):
+        town.mesh(FLAG % (1 + index % 9), x, y, yaw=math.degrees(math.atan2(y, x - 150.0)), height=520.0, folder="Garlands")
+    town.scatter([DUNGEON + "/container/SM_PROP_barrel_dungeon_01", DUNGEON + "/furniture/SM_PROP_table_dungeon_02", DUNGEON + "/container/SM_PROP_sack_dungeon_02"],
+                 [(2400.0, -1000.0), (2400.0, 1000.0), (700.0, -2700.0), (700.0, 2700.0)], (200.0, 300.0), "Props", seed=709)
+    town.ring([FOREST + "/SM_Oak_Tree", FOREST + "/SM_Poplar_Tree"], 5600.0, 22, (700.0, 1000.0), "Trees", seed=719, start=-120.0, end=120.0)
+    # Market: houses with bunting and lanterns.
+    # 시장: 깃발 장식과 등불을 단 집입니다.
+    sizes = {0: 720.0, 3: 620.0, 1: 620.0, 4: 580.0, 2: 560.0, 5: 580.0, 6: 560.0}
+    market(town, lambda slot, x, y, facing, keeper, side: build_shop(town, slot, x, y, facing, keeper, side, [(HOUSE, 440.0, 0.0, {"size": sizes[slot]})],
+                                                                                     banner=FLAG % (1 + slot % 9), lamp=LAMP2, lamp_color=((255, 190, 120), (255, 140, 180), (160, 200, 255))[slot % 3]),
+           ["adventure1_1", "adventure2_2", "adventure3_1", "adventure4_2", "adventure5_1", "adventure1_2", "adventure3_2"])
+    gate_exit(town, BEAM, post_height=620.0, post_options={"pitch": 90.0}, flag=FLAG % 9, torch=LAMP2, light=(255, 190, 120))
+    return close(town, key, "adventure2_3")
+
+
 RECIPES = {
     "SkyIsland": sky_island, "Bamboo": bamboo, "Glacier": glacier, "CherryBlossom": cherry_blossom,
     "SaltLake": salt_lake, "OrcTribe": orc_tribe, "Skeleton": skeleton, "Giant": giant, "Crystal": crystal, "Vampire": vampire, "Spider": spider,
     "KnightFortress": knight_fortress, "TreasureChest": treasure_chest, "MagicSchool": magic_school, "DragonBones": dragon_bones, "GoblinJunk": goblin_junk,
+    "PirateHarbor": viking_harbor, "Moonlight": moonlight, "WaterCity": water_city, "Cat": cat_town, "Caravan": caravan, "Festival": festival,
 }

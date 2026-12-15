@@ -103,7 +103,9 @@ def wheat_field():
 
     # Landmark: big watermill on a stream behind the market, with the granary tower beside it.
     # 랜드마크: 시장 뒤 개울가의 큰 물레방앗간과 곁의 곡물창고 탑입니다.
-    water = unreal.load_asset("/Game/Kobo_Nature/Materials/M-Instances/MI-Water/MI-Water-01")
+    # Still pool as a glossy ground tint; the Kobo water material shows its tiling grid on flat patches.
+    # 잔잔한 못을 광택 지면 틴트로 표현하며 Kobo 물 머티리얼은 평면 패치에서 타일 격자가 보입니다.
+    water = L.ground_instance("MI_Ground_OasisPool", T["sand"], (0.1, 0.42, 0.5), tiling=900.0, macro=0.45, roughness=0.04, emissive=(0.01, 0.05, 0.06), flow=(8.0, 3.0), macro_tiling=1600.0)
     town.mesh(WATER, 3900.0, 0.0, yaw=90.0, stretch=(80.0, 5.0, 1.0), z=6.0, folder="Landmark", ground=False, center=True, material=water)
     town.mesh(HOUSE, 4650.0, -900.0, yaw=180.0, size=1250.0, folder="Landmark", label="WheatField_Watermill")
     town.mesh(DUNGEON + "/construct/SM_PROP_waterwheel_dungeon_01", 3950.0, -1000.0, yaw=0.0, height=1000.0, z=-160.0, folder="Landmark")
@@ -688,7 +690,9 @@ def desert_oasis():
     square = L.ground_instance("MI_Ground_Sandstone", T["flagstone"], (1.2, 1.0, 0.74), tiling=260.0, macro=0.85)
     lush = L.ground_instance("MI_Ground_OasisGrass", T["grass"], (0.8, 1.05, 0.55), tiling=400.0, macro=0.75)
     wall = L.tint_instance("MI_Desert_Wall", "/Game/Fantastic_Dungeon_Pack/materials/MI_MOD_Wall_01_v3", {"Base Color Tint": (1.35, 1.08, 0.78, 1.0)})
-    water = unreal.load_asset("/Game/Kobo_Nature/Materials/M-Instances/MI-Water/MI-Water-01")
+    # Still pool as a glossy ground tint; the Kobo water material shows its tiling grid on flat patches.
+    # 잔잔한 못을 광택 지면 틴트로 표현하며 Kobo 물 머티리얼은 평면 패치에서 타일 격자가 보입니다.
+    water = L.ground_instance("MI_Ground_OasisPool", T["sand"], (0.1, 0.42, 0.5), tiling=900.0, macro=0.45, roughness=0.04, emissive=(0.01, 0.05, 0.06), flow=(8.0, 3.0), macro_tiling=1600.0)
     town.ground(sand, size=36000.0)
     town.patch(square, 150.0, 0.0, 1100.0, label="DesertOasis_Plaza")
 
@@ -705,7 +709,7 @@ def desert_oasis():
     # 메사 절벽이 지평선을 닫고 모래 위에 야자수가 흩어집니다.
     # The desert biome rock materials expect landscape data and render blue here, so mesas use a sandstone tint of the forest cliff material.
     # 사막 바이옴 바위 머티리얼은 랜드스케이프 데이터를 요구해 여기서 파랗게 나오므로 메사는 숲 절벽 머티리얼의 사암 색조를 씁니다.
-    sandstone = L.tint_instance("MI_Desert_Cliff", "/Game/Orasot_Bundle/StylizedForestLandscape/Material_Instances/MI_Cliff_Rock", {"Tint Color": (0.72, 0.42, 0.24, 1.0), "GrassColor": (0.68, 0.46, 0.26, 1.0), "GrassPaintNoiseColor": (0.6, 0.38, 0.2, 1.0)})
+    sandstone = L.tint_instance("MI_Desert_Cliff2", "/Game/Orasot_Bundle/StylizedForestLandscape/Material_Instances/MI_Cliff_Rock", {"Tint Color": (1.15, 0.6, 0.3, 1.0), "GrassColor": (1.05, 0.66, 0.36, 1.0), "GrassPaintNoiseColor": (0.95, 0.56, 0.3, 1.0)})
     mesas = [L.FOREST + "/SM_Rock_Cliff", L.FOREST + "/SM_Rock_Cliff_3"]
     town.ring(mesas, 8200.0, 18, (2600.0, 3600.0), "Backdrop", material=sandstone, seed=193, start=-115.0, end=115.0)
     scattered = town.scatter(palms + [BIOMS + "/Biom_Desert/StaticMeshes/SM_PalmTree_Small"], [(-2200.0, -2700.0), (-2300.0, 2800.0), (1000.0, -3300.0), (1100.0, 3300.0), (5900.0, -2600.0), (6000.0, 2500.0), (-600.0, -4200.0), (-500.0, 4100.0)], (800.0, 1200.0), "Palms", seed=197, z=-90.0)
