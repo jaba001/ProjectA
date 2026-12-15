@@ -4,6 +4,7 @@
 #include "Components/AudioComponent.h"
 #include "Distributions/DistributionFloatParticleParameter.h"
 #include "Distributions/DistributionVectorParticleParameter.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Kismet/GameplayStatics.h"
@@ -259,6 +260,12 @@ bool CombatSkillPresentation::Prepare(UWorld* World, const TArray<FCombatRoundSk
                 Assets.AddUnique(Sound);
             }
         }
+        if (!Skill.ProjectileMesh.IsNull())
+        {
+            UStaticMesh* Mesh = Skill.ProjectileMesh.LoadSynchronous();
+            if (!IsValid(Mesh)) return Fail(Skill, Skill.ProjectileMesh.ToString(), TEXT("투사체 메시 에셋을 불러오지 못했습니다."));
+            Assets.AddUnique(Mesh);
+        }
     }
     for (UObject* Asset : Assets)
     {
@@ -276,6 +283,7 @@ void CombatSkillPresentation::CollectAssetPaths(const FCombatRoundSkill& Skill, 
         if (!Visual->Cascade.IsNull()) OutPaths.AddUnique(Visual->Cascade.ToSoftObjectPath());
         if (!Visual->Sound.IsNull()) OutPaths.AddUnique(Visual->Sound.ToSoftObjectPath());
     }
+    if (!Skill.ProjectileMesh.IsNull()) OutPaths.AddUnique(Skill.ProjectileMesh.ToSoftObjectPath());
 }
 
 void CombatSkillPresentation::Attach(AActor* Owner, const FCombatSkillVfx& Visual, TArray<TObjectPtr<UFXSystemComponent>>& Components, FAudioState& Audio,

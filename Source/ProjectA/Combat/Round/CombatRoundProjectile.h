@@ -103,6 +103,14 @@ private:
     UPROPERTY(ReplicatedUsing = OnRep_VisualRadius)
     float VisualRadius = 12.0f;
 
+    // An authored projectile mesh replaces the radius-scaled temporary sphere.
+    // 작성된 투사체 메시는 반경에 맞춰 키우는 임시 구체를 대신합니다.
+    UPROPERTY(ReplicatedUsing = OnRep_VisualRadius)
+    TSoftObjectPtr<UStaticMesh> VisualMesh;
+
+    UPROPERTY(ReplicatedUsing = OnRep_VisualRadius)
+    FTransform VisualMeshTransform;
+
     TWeakObjectPtr<AUnitBase> SourceUnit;
     TWeakObjectPtr<AUnitBase> TargetUnit;
     TSet<TWeakObjectPtr<AUnitBase>> AllowedTargets;

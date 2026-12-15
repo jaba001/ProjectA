@@ -215,6 +215,7 @@ bool CombatRoundRules::IsValidSkill(const FCombatRoundSkill& Skill)
         return true;
     };
     if (!IsValidVfx(Skill.Vfx) || !IsValidVfx(Skill.ImpactVfx)) return false;
+    if (Skill.ProjectileMeshTransform.ContainsNaN() || !Skill.ProjectileMeshTransform.GetRotation().IsNormalized() || Skill.ProjectileMeshTransform.GetScale3D().GetMin() <= 0.0) return false;
     if (!FMath::IsFinite(Skill.EffectHitDelaySeconds) || Skill.EffectHitDelaySeconds < 0.f || Skill.EffectHitDelaySeconds > 10.f) return false;
     if (Skill.bUseEffectCollision)
     {

@@ -13,6 +13,7 @@ class UGameplayEffect;
 class UNiagaraSystem;
 class UParticleSystem;
 class USoundBase;
+class UStaticMesh;
 
 // Endpoint space belongs to the authored Niagara graph; ParameterType preserves legacy defaults.
 // 끝점 공간은 작성된 Niagara 그래프가 결정하며 ParameterType은 기존 기본 동작을 보존합니다.
@@ -227,6 +228,16 @@ struct PROJECTA_API FCombatRoundSkill
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Presentation")
     FCombatSkillVfx ImpactVfx;
+
+    // Projectile skills may fly a plain mesh, such as an arrow, instead of the temporary sphere; it is shown alongside any Vfx.
+    // 투사체 스킬은 임시 구체 대신 화살 같은 일반 메시를 날릴 수 있으며 Vfx가 있으면 함께 표시됩니다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Presentation")
+    TSoftObjectPtr<UStaticMesh> ProjectileMesh;
+
+    // Turns and scales the mesh so its tip points along the flight direction (+X).
+    // 메시 끝이 비행 방향(+X)을 향하도록 회전·크기를 맞춥니다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Presentation", meta = (EditCondition = "!ProjectileMesh.IsNull()"))
+    FTransform ProjectileMeshTransform;
 
     // A shared actor transform moves the visual and query volume; no rigid-body simulation is used.
     // 같은 액터 변환으로 연출과 판정 영역을 이동하며 강체 물리 시뮬레이션은 사용하지 않습니다.

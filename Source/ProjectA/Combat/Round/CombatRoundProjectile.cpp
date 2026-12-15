@@ -62,6 +62,8 @@ void ACombatRoundProjectile::GetLifetimeReplicatedProps(TArray<FLifetimeProperty
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ACombatRoundProjectile, VisualRadius);
+    DOREPLIFETIME(ACombatRoundProjectile, VisualMesh);
+    DOREPLIFETIME(ACombatRoundProjectile, VisualMeshTransform);
     DOREPLIFETIME(ACombatRoundProjectile, Visual);
     DOREPLIFETIME(ACombatRoundProjectile, VisualVelocity);
     DOREPLIFETIME(ACombatRoundProjectile, VisualLifetime);
@@ -77,6 +79,9 @@ void ACombatRoundProjectile::ConfigurePresentation(const FCombatRoundSkill& Skil
     if (!HasAuthority() || bInitialized || bResolved) return;
     Visual = Skill.Vfx;
     ImpactVisual = Skill.ImpactVfx;
+    VisualMesh = Skill.ProjectileMesh;
+    VisualMeshTransform = Skill.ProjectileMeshTransform;
+    OnRep_VisualRadius();
     ForceNetUpdate();
 }
 
@@ -338,10 +343,18 @@ void ACombatRoundProjectile::ResolveProjectile(AUnitBase* HitUnit, bool bDestroy
 
 void ACombatRoundProjectile::OnRep_VisualRadius()
 {
-    if (ProjectileMesh)
+    if (!ProjectileMesh) return;
+    // The actor faces its flight direction, so the authored transform alone aims the mesh tip along +X.
+    // 액터가 비행 방향을 바라보므로 작성된 변환만으로 메시 끝을 +X로 향하게 합니다.
+    UStaticMesh* AuthoredMesh = VisualMesh.IsNull() ? nullptr : VisualMesh.LoadSynchronous();
+    if (AuthoredMesh)
     {
-        ProjectileMesh->SetRelativeScale3D(FVector(VisualRadius / 50.0f));
+        ProjectileMesh->SetStaticMesh(AuthoredMesh);
+        ProjectileMesh->SetRelativeTransform(VisualMeshTransform);
+        ProjectileMesh->SetVisibility(true);
+        return;
     }
+    ProjectileMesh->SetRelativeScale3D(FVector(VisualRadius / 50.0f));
 }
 
 void ACombatRoundProjectile::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -363,7 +376,7 @@ void ACombatRoundProjectile::OnRep_Visual()
     UpdateVisualOrigin();
     SetActorTickEnabled(GetNetMode() != NM_DedicatedServer);
     CombatSkillPresentation::Attach(this, Visual, VisualComponents, VisualAudio, Endpoints, false, &Parameters, VisualOrigin);
-    if (ProjectileMesh) ProjectileMesh->SetVisibility(VisualComponents.IsEmpty());
+    if (ProjectileMesh) ProjectileMesh->SetVisibility(!VisualMesh.IsNull() || VisualComponents.IsEmpty());
 }
 
 void ACombatRoundProjectile::Tick(float DeltaSeconds)
