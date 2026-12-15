@@ -122,6 +122,7 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 | 27 | `AuditSkillVfxDirections.py` | 스킬 DA의 체인·Niagara 방향 값 감사 | `-ChainSkillsAudit`. 결과 `Saved/Automation/SkillVfxDirection/AssetAudit.json` |
 | 28 | `CreateSkillVfxDirectionDerivatives.py` | 기존 파생본 읽기 전용 검사 | `-SkillVfxDirectionAuthor`(가시엄니 파생본 1개 작성) |
 | 29 | `ConfigureMagicCastMontages.py` | 마법 시전 몽타주 3개 작성, DrGame 마법 스킬 56개의 빈 `CastMontage`만 채움 | `-MagicCastVerifyOnly`. 결과 `Saved/Automation/MagicCastMontages.json`. 원본은 11번 `-ParagonAnimationPaths=gideonManny/Attack/Primary_Attack_A_Medium,MurielManny/ConsecratedGround_Cast,MurielManny/LifeLock_Fire` |
+| 29b | `ConfigureBowAttackMontage.py` | Sparrow 활 몽타주 `AM_BowAttack` 검증, 활 스킬 3개(`DA_BowShot`·정밀 화살·화염 화살비)의 빈 또는 공통 마법 시전 `CastMontage`만 교체 | `-BowAttackVerifyOnly`. 결과 `Saved/Automation/BowAttackMontage.json`. 29번은 이 3개를 건너뜀 |
 | 30 | `RelinkMonsterAttackMontages.py` | 몬스터 공격 스킬 12개의 `CastMontage`를 각 골격의 `AM_Monster_*`로 연결 | `-MonsterMontageVerifyOnly`. 결과 `Saved/Automation/MonsterAttackMontages.json`. 회귀 테스트 `ProjectA.Content.Monster` |
 
 - 24번: 적용·검증은 커밋 전, 명세의 기준 HEAD에서 한다. 커밋 후 다시 적용하지 않는다.

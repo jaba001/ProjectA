@@ -23,6 +23,9 @@ MONTAGES = {
 # Slash skills keep their sword montage; every other DrGame profile is a spell.
 # 참격 스킬은 검 몽타주를 유지하며 나머지 DrGame 프로필은 모두 마법입니다.
 PROFILE_MONTAGE = {"projectile": "projectile", "line": "projectile", "link": "projectile", "area": "area", "heal": "support", "shield": "support"}
+# Bow skills draw a bow instead; ConfigureBowAttackMontage.py owns their cast montage.
+# 활 스킬은 활 당기기 동작을 쓰며 시전 몽타주는 ConfigureBowAttackMontage.py가 관리합니다.
+BOW_SKILLS = {ROOT + "/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_Arrow", ROOT + "/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_FireArrow"}
 SKELETON = "/Game/Characters/Mannequins/Meshes/SK_Mannequin"
 SPEC = json.loads(Path(__file__).with_name("DrGameSkillSpecs.json").read_text(encoding="utf-8"))
 REPORT = Path(unreal.Paths.project_dir()).resolve() / "Saved/Automation/MagicCastMontages.json"
@@ -91,7 +94,7 @@ def assign(montages):
     updated, unchanged, profiles = [], 0, Counter()
     for entry in SPEC["entries"]:
         key = PROFILE_MONTAGE.get(entry["profile"])
-        if key is None:
+        if key is None or entry["destination"] in BOW_SKILLS:
             continue
         skill = load(entry["destination"])
         require(isinstance(skill, unreal.SkillDefinitionDataAsset) and ASSETS.get_metadata_tag(skill, SKILL_OWNER_KEY) == SKILL_OWNER, "Unowned DrGame skill: " + entry["destination"])
