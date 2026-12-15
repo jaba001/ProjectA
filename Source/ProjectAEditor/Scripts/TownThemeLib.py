@@ -633,7 +633,7 @@ class Town:
         # 상점을 만든 액터로 포커스 강조를 구워 범위 밖 소품이 켜지지 않게 합니다.
         for slot, entry in self.shops.items():
             building = entry["building"]
-            building.set_editor_property("highlight_actors", [actor for actor in entry["actors"] if actor])
+            building.set_editor_property("highlight_actors", [actor for actor in entry["actors"] if actor and not is_foliage(actor)])
             self._focus_light(building)
         quest = self.existing(self.key + "_QuestGiver")
         if quest:
@@ -641,7 +641,7 @@ class Town:
             self._focus_light(quest)
         exit_actor = self.existing(self.key + "_Exit")
         if exit_actor:
-            exit_actor.set_editor_property("highlight_actors", getattr(self, "exit_actors", []))
+            exit_actor.set_editor_property("highlight_actors", [actor for actor in getattr(self, "exit_actors", []) if not is_foliage(actor)])
             self._focus_light(exit_actor)
         missing = [SLOT_NAMES[slot] for slot in range(7) if slot not in self.shops]
         if missing:
@@ -702,6 +702,16 @@ class Town:
         self.report["warnings"].extend(problems)
         return {"entries": entries, "problems": problems}
 
+
+def is_foliage(actor):
+    # Leaves (masked two-sided foliage) are left out of focus highlights: their gaps would ring the shop with jagged edges.
+    # 잎(마스크드 양면 식생)은 틈 때문에 테두리가 자글자글해지므로 포커스 강조에서 뺍니다.
+    for component in actor.get_components_by_class(unreal.MeshComponent):
+        for material in component.get_materials():
+            base = material.get_base_material() if material else None
+            if base and base.get_editor_property("blend_mode") == unreal.BlendMode.BLEND_MASKED and base.get_editor_property("shading_model") == unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE:
+                return True
+    return False
 
 def write_report(name, report):
     OUTPUT.mkdir(parents=True, exist_ok=True)
