@@ -138,6 +138,14 @@ bool UTargetRunDefinitionDataAsset::Validate(const FRunTargetState& State, const
     }
     if (State.SchemaVersion != 1 || !bTargetRoute || State.Groups.Num() != 10 || State.EncounterPool.Num() < 3 || State.EncounterPool.Num() > 32 || Encounter.SchemaVersion != (State.IsTownRun() ? FRunEncounterProgress::TownSchemaVersion : 2) || State.CompletedEncounterChoices.Num() > 60) return false;
     if (State.BonusLives < 0 || State.BonusLives > FRunTargetState::MaxBonusLives) return false;
+    // A wipe with a life left passes its combat, so every lost index is a distinct completed node.
+    // 목숨이 남은 전멸은 그 전투를 넘기므로 진 인덱스는 서로 다른 완료 노드여야 합니다.
+    TSet<int32> LostCombats;
+    for (const int32 CombatIndex : State.LostCombats)
+    {
+        if (CombatIndex < 0 || CombatIndex >= Progress.CompletedNodes.Num() || LostCombats.Contains(CombatIndex)) return false;
+        LostCombats.Add(CombatIndex);
+    }
     // Nested validators clear their output on success, so only copy it on failure to keep the target Run message for later checks.
     // 하위 검증은 성공 시 출력을 비우므로 실패할 때만 복사해 이후 검사에서 목표 Run 오류 문구를 유지합니다.
     FText NestedError;

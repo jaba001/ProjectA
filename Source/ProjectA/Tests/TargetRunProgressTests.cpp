@@ -423,6 +423,10 @@ bool FTargetRunLevelRestTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("A Run without wipes holds its single base life and no bonus"), Granted.IsValid() && Granted->TargetRun.BonusLives == 0 && Fixture.Run->GetTargetRunState().GetMaxLives() == 1 && Fixture.Run->GetTargetRunState().GetLivesRemaining() == 1)) return false;
     Granted->TargetRun.BonusLives = FRunTargetState::MaxBonusLives + 1;
     TestFalse(TEXT("A bonus above the save bound is rejected"), FRunCheckpointStorage::Save(Granted.Get(), Fixture.Slot, Fixture.Error) && Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error));
+    Granted->TargetRun.BonusLives = 0;
+    Granted->TargetRun.LostCombats = {Granted->CompletedNodes.Num()};
+    TestFalse(TEXT("A lost combat that is not a completed node is rejected"), FRunCheckpointStorage::Save(Granted.Get(), Fixture.Slot, Fixture.Error) && Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error));
+    Granted->TargetRun.LostCombats.Reset();
     Granted->TargetRun.BonusLives = 2;
     if (!TestTrue(TEXT("Bonus lives save and reload with the Run"), FRunCheckpointStorage::Save(Granted.Get(), Fixture.Slot, Fixture.Error) && Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error))) return false;
     const FGameplayViewState LivesView = FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty());
@@ -449,21 +453,19 @@ bool FTargetRunLevelRestTest::RunTest(const FString& Parameters)
     const FGameplayViewState RevivedView = FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty());
     TestTrue(TEXT("The revive shows no reward or rest and reports the remaining lives"), Fixture.Run->GetGoldRewardState().SchemaVersion == 0 && RevivedView.bRevived && RevivedView.LivesRemaining == 2 && RevivedView.VictoryRestHP == 0.f);
     if (!Fixture.ReloadBoundary(*this)) return false;
-    // A lost PvP does not advance: the party returns to the pre-PvP town and faces the same tier after leaving again.
-    // 진 PvP는 진행하지 않으며 파티는 PvP 직전 마을로 돌아가 다시 출발하면 같은 구간과 싸웁니다.
+    // A lost PvP passes like a lost PvE: no win is counted and the party moves on to the next town and tier.
+    // 진 PvP도 진 PvE처럼 넘기며 승수 없이 다음 마을·다음 구간으로 갑니다.
     if (!TestTrue(TEXT("The Run continues to the PvP after the PvE revive"), Fixture.Run->ContinueRun() && Fixture.BeginNextSyntheticCombat())) return false;
-    for (int32 Wipe = 2; Wipe <= 4; ++Wipe)
-    {
-        for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers()) FinalHP.Add(Member.SlotIndex, 0.f);
-        if (!TestTrue(TEXT("Each PvP wipe is accepted"), Fixture.Run->CompleteEncounter(ECombatResult::Defeat, FinalHP, FinalStock))) return false;
-        if (Wipe == 4) break;
-        const FGameplayViewState RetryView = FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty());
-        const FRunEncounterProgress& Town = Fixture.Run->GetEncounterProgress();
-        if (!TestTrue(TEXT("A lost PvP returns to the pre-PvP town without a win"), Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Town.IsTownVisit() && !Town.bCompleted && Town.AfterCompletedNodeCount == 3 && Fixture.Run->GetTargetRunState().CompletedEncounterChoices.Num() == 3 && Fixture.Run->GetCompletedNodes().Num() == 3 && RetryView.PvpWins == 1 && RetryView.LivesRemaining == 3 - Wipe)) return false;
-        for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers()) TestTrue(TEXT("The PvP revive restores HP"), Member.CurrentHP > 0.f);
-        if (!TestTrue(TEXT("The retry state reloads and the same PvP restarts"), Fixture.ReloadBoundary(*this) && Fixture.BeginNextSyntheticCombat())) return false;
-    }
-    TestTrue(TEXT("The fourth wipe ends the Run without a revive"), Fixture.Run->GetPhase() == ERunPhase::Defeat && Fixture.Run->GetTargetRunState().GetLivesRemaining() == 0 && Fixture.Run->GetCompletedNodes().Num() == 3);
+    if (!TestTrue(TEXT("A PvP wipe with lives left passes the combat"), Fixture.Run->CompleteEncounter(ECombatResult::Defeat, FinalHP, FinalStock) && Fixture.Run->GetPhase() == ERunPhase::Result && Fixture.Run->GetCompletedNodes().Num() == 4)) return false;
+    const FGameplayViewState LostPvpView = FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty());
+    TestTrue(TEXT("The lost PvP revives without a win or reward"), LostPvpView.bRevived && LostPvpView.PvpWins == 1 && LostPvpView.LivesRemaining == 1 && Fixture.Run->GetGoldRewardState().SchemaVersion == 0);
+    for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers()) TestTrue(TEXT("The PvP revive restores HP"), Member.CurrentHP > 0.f);
+    if (!TestTrue(TEXT("The passed PvP reloads and continues"), Fixture.ReloadBoundary(*this) && Fixture.Run->ContinueRun())) return false;
+    const FRunEncounterProgress& NextTown = Fixture.Run->GetEncounterProgress();
+    TestTrue(TEXT("The next town offers the next tier's quest"), Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && NextTown.IsTownVisit() && !NextTown.bCompleted && NextTown.AfterCompletedNodeCount == 4 && Fixture.Run->GetTargetRunState().CompletedEncounterChoices.Num() == 4 && Fixture.Run->IsPveQuestAvailable());
+    if (!TestTrue(TEXT("The third wipe spends the last life on the next PvE"), Fixture.ReloadBoundary(*this) && Fixture.BeginNextSyntheticCombat() && Fixture.Run->CompleteEncounter(ECombatResult::Defeat, FinalHP, FinalStock) && Fixture.Run->GetPhase() == ERunPhase::Result && Fixture.Run->GetTargetRunState().GetLivesRemaining() == 0)) return false;
+    if (!TestTrue(TEXT("The following PvP wipe is accepted"), Fixture.Run->ContinueRun() && Fixture.BeginNextSyntheticCombat() && Fixture.Run->CompleteEncounter(ECombatResult::Defeat, FinalHP, FinalStock))) return false;
+    TestTrue(TEXT("The fourth wipe ends the Run without a revive"), Fixture.Run->GetPhase() == ERunPhase::Defeat && Fixture.Run->GetTargetRunState().GetLivesRemaining() == 0 && Fixture.Run->GetCompletedNodes().Num() == 5 && FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty()).PvpWins == 1);
     TestEqual(TEXT("The public defeat view does not advertise rest"), FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty()).VictoryRestHP, 0.f);
     FTargetRunTransactionFixture LegacyFixture;
     if (!LegacyFixture.InitializeEveryProfession()) return false;
@@ -565,8 +567,10 @@ bool FTargetRunTownStockTest::RunTest(const FString& Parameters)
         }
         return true;
     };
-    for (const bool bSkipQuest : {false, true})
+    for (int32 Case = 0; Case < 4; ++Case)
     {
+        const bool bSkipQuest = Case % 2 != 0;
+        const bool bLosePvp = Case >= 2;
         FTargetRunTransactionFixture Fixture;
         if (!TestTrue(TEXT("The first town offers the PvE quest"), Fixture.InitializeEveryProfession() && Fixture.Run->IsPveQuestAvailable())) return false;
         const FName TownId = Fixture.Run->GetEncounterProgress().TownId;
@@ -606,14 +610,13 @@ bool FTargetRunTownStockTest::RunTest(const FString& Parameters)
             if (!TestTrue(TEXT("The returned town reloads and reopens its shop"), Fixture.ReloadBoundary(*this) && VisitShop(AfterQuest))) return false;
             TestTrue(TEXT("Clearing the quest does not restock the town"), SameStock(Stock, AfterQuest));
         }
-        for (TPair<int32, float>& Entry : FinalHP) Entry.Value = 0.f;
-        if (!TestTrue(TEXT("A lost PvP returns to the same town"), Fixture.BeginNextSyntheticCombat() && Fixture.Run->CompleteEncounter(ECombatResult::Defeat, FinalHP, FinalConsumables) && Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Fixture.Run->GetEncounterProgress().TownId == TownId)) return false;
-        TArray<FRunItemShopOffer> AfterLoss;
-        if (!TestTrue(TEXT("The town reloads and reopens its shop after the loss"), Fixture.ReloadBoundary(*this) && VisitShop(AfterLoss))) return false;
-        TestTrue(TEXT("A lost PvP does not restock the town"), SameStock(Stock, AfterLoss));
-        for (TPair<int32, float>& Entry : FinalHP) Entry.Value = 40.f;
-        if (!TestTrue(TEXT("A won PvP moves on to the next town"), Fixture.BeginNextSyntheticCombat() && Fixture.Run->CompleteEncounter(ECombatResult::Victory, FinalHP, FinalConsumables) && Fixture.Run->ContinueRun() && Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Fixture.Run->GetEncounterProgress().AfterCompletedNodeCount == 2)) return false;
-        TestTrue(TEXT("The next town starts without kept stock"), Fixture.Run->GetEncounterProgress().TownStocks.IsEmpty());
+        // The PvP ends the stay whether it is won or lost with a life left, and only a win is counted.
+        // PvP는 이기든 목숨이 남은 채 지든 머무름을 끝내며 승리만 승수로 셉니다.
+        for (TPair<int32, float>& Entry : FinalHP) Entry.Value = bLosePvp ? 0.f : 40.f;
+        if (!TestTrue(TEXT("The PvP result is published"), Fixture.BeginNextSyntheticCombat() && Fixture.Run->CompleteEncounter(bLosePvp ? ECombatResult::Defeat : ECombatResult::Victory, FinalHP, FinalConsumables) && Fixture.Run->GetPhase() == ERunPhase::Result && Fixture.ReloadBoundary(*this))) return false;
+        if (!TestTrue(TEXT("Either PvP result moves on to the next town"), Fixture.Run->ContinueRun() && Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Fixture.Run->GetEncounterProgress().AfterCompletedNodeCount == 2)) return false;
+        TestEqual(TEXT("Only a won PvP counts as a win"), FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty()).PvpWins, bLosePvp ? 0 : 1);
+        TestTrue(TEXT("The next town starts without kept stock and offers the next quest"), Fixture.Run->GetEncounterProgress().TownStocks.IsEmpty() && Fixture.Run->IsPveQuestAvailable());
         TArray<FRunItemShopOffer> NextTown;
         if (!TestTrue(TEXT("The next town opens a shop"), Fixture.ReloadBoundary(*this) && VisitShop(NextTown))) return false;
         TestFalse(TEXT("The next town draws new stock"), SameStock(Stock, NextTown));

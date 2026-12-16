@@ -99,8 +99,8 @@ struct PROJECTA_API FGameplayViewState
     UPROPERTY()
     bool bRevived = false;
 
-    // PvP wins so far; the target Run ends at the last Snapshot node's win.
-    // 지금까지의 PvP 승수이며 목표 Run은 마지막 Snapshot 노드 승리로 끝납니다.
+    // PvP wins so far and the goal; a lost PvP passes without a win, so the route can end below the goal.
+    // 지금까지의 PvP 승수와 목표이며 진 PvP는 승수 없이 넘어가 경로가 목표보다 적은 승수로 끝날 수 있습니다.
     UPROPERTY()
     int32 PvpWins = 0;
 

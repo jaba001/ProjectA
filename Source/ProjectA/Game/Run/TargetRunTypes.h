@@ -162,4 +162,13 @@ struct PROJECTA_API FRunTargetState
     int32 GetMaxLives() const { return BaseLives + FMath::Clamp(BonusLives, 0, MaxBonusLives); }
     int32 GetLivesRemaining() const { return FMath::Max(0, GetMaxLives() - LostCombats.Num()); }
     bool IsLostCombat(int32 CombatIndex) const { return LostCombats.Contains(CombatIndex); }
+
+    // Snapshot battles sit on the odd route indices, and a lost one passes without a win.
+    // Snapshot 전투는 경로의 홀수 인덱스이며 진 전투는 승수 없이 지나갑니다.
+    int32 GetPvpWins(int32 CompletedCombats) const
+    {
+        int32 Wins = CompletedCombats / 2;
+        for (const int32 CombatIndex : LostCombats) if (CombatIndex % 2 != 0 && CombatIndex < CompletedCombats) --Wins;
+        return FMath::Max(0, Wins);
+    }
 };
