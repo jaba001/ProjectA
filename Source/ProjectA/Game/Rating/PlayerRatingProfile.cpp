@@ -8,7 +8,9 @@ namespace
 {
     bool IsValidRatingProfile(const FPlayerRatingProfile& Profile, const FPlayerRatingRules& Rules)
     {
-        const bool bValidRating = Profile.Rating == Rules.ClampRating(Profile.Rating);
+        // A rating saved under other rank ranges may sit below today's floor; it is raised on load instead of rejecting the file.
+        // 다른 계급 구간에서 저장한 평점은 지금 하한보다 낮을 수 있으며 파일을 거절하지 않고 불러올 때 끌어올립니다.
+        const bool bValidRating = Profile.Rating >= 0 && Profile.Rating <= FPlayerRatingRules::MaxRating;
         if (Profile.SchemaVersion != 1 || !bValidRating || Profile.SettledRuns.Num() > FPlayerRatingProfile::MaxSettledRuns) return false;
         for (const FGuid& RunId : Profile.SettledRuns)
         {
@@ -34,6 +36,7 @@ bool PlayerRatingProfile::Load(const FString& Slot, const FPlayerRatingRules& Ru
     OutError = FText::Format(NSLOCTEXT("PlayerRating", "InvalidProfile", "평점 프로필({0})을 읽을 수 없습니다. 기존 파일은 그대로 둡니다."), FText::FromString(Slot));
     if (!Save || !IsValidRatingProfile(Save->Profile, Rules)) return false;
     OutProfile = Save->Profile;
+    OutProfile.Rating = Rules.ClampRating(OutProfile.Rating);
     OutError = FText::GetEmpty();
     return true;
 }

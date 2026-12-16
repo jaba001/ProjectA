@@ -1077,6 +1077,8 @@ bool FTargetRunRatingRulesTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Seven tiers: iron to legend"), Settings.Tiers.Num(), 7);
     TestEqual(TEXT("Every tier below legend has five divisions"), Settings.DivisionCount, 5);
     TestEqual(TEXT("The last tier has no division"), Settings.GetRank(FPlayerRatingRules::MaxRating).Division, 0);
+    TestEqual(TEXT("A new profile starts in the lowest tier"), Settings.GetRank(Settings.InitialRating).TierIndex, 0);
+    TestEqual(TEXT("A new profile starts in the lowest division"), Settings.GetRank(Settings.InitialRating).Division, Settings.DivisionCount);
 
     // Hand-made numbers keep the formula checks independent of the provisional settings.
     // 직접 만든 수치로 계산식 검증이 임시 설정값에 의존하지 않게 합니다.
@@ -1227,7 +1229,7 @@ bool FTargetRunRatingSettlementTest::RunTest(const FString& Parameters)
     Rating = Lost.View().Rating;
     TestTrue(TEXT("An ended Run is settled"), Rating.bSettled);
     TestEqual(TEXT("The settlement starts from the profile's rating"), Rating.Before, Start);
-    TestEqual(TEXT("Both lost rounds are applied"), Rating.Delta, LostDelta);
+    TestEqual(TEXT("Both lost rounds are applied down to the rating floor"), Rating.Delta, Rules.ClampRating(static_cast<int64>(Start) + LostDelta) - Start);
     TestFalse(TEXT("The final result shows the applied rating"), UEncounterResultWidget::MakeRatingLine(Lost.View()).IsEmpty());
     if (!TestTrue(TEXT("The profile was written"), PlayerRatingProfile::Load(RatingSlot, Rules, Profile, Error))) return false;
     TestEqual(TEXT("The profile holds the new rating"), Profile.Rating, Rules.ClampRating(static_cast<int64>(Start) + LostDelta));
