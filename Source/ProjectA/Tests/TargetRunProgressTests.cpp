@@ -438,8 +438,8 @@ bool FTargetRunLevelRestTest::RunTest(const FString& Parameters)
     const FGameplayViewState RevivedView = FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty());
     TestTrue(TEXT("The revive shows no reward or rest and reports the remaining lives"), Fixture.Run->GetGoldRewardState().SchemaVersion == 0 && RevivedView.bRevived && RevivedView.LivesRemaining == 2 && RevivedView.VictoryRestHP == 0.f);
     if (!Fixture.ReloadBoundary(*this)) return false;
-    // A lost PvP does not advance: the party returns to the same pre-PvP map and retries the same tier.
-    // 진 PvP는 진행하지 않으며 파티는 같은 PvP 직전 지도로 돌아가 같은 구간에 재도전합니다.
+    // A lost PvP does not advance: the party returns to the pre-PvP town and faces the same tier after leaving again.
+    // 진 PvP는 진행하지 않으며 파티는 PvP 직전 마을로 돌아가 다시 출발하면 같은 구간과 싸웁니다.
     if (!TestTrue(TEXT("The Run continues to the PvP after the PvE revive"), Fixture.Run->ContinueRun() && Fixture.BeginNextSyntheticCombat())) return false;
     for (int32 Wipe = 2; Wipe <= 4; ++Wipe)
     {
@@ -447,7 +447,8 @@ bool FTargetRunLevelRestTest::RunTest(const FString& Parameters)
         if (!TestTrue(TEXT("Each PvP wipe is accepted"), Fixture.Run->CompleteEncounter(ECombatResult::Defeat, FinalHP, FinalStock))) return false;
         if (Wipe == 4) break;
         const FGameplayViewState RetryView = FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty());
-        if (!TestTrue(TEXT("A lost PvP returns to the same map without a win"), Fixture.Run->GetPhase() == ERunPhase::Map && Fixture.Run->GetCompletedNodes().Num() == 3 && RetryView.bPvpRetry && RetryView.PvpWins == 1 && RetryView.LivesRemaining == 3 - Wipe)) return false;
+        const FRunEncounterProgress& Town = Fixture.Run->GetEncounterProgress();
+        if (!TestTrue(TEXT("A lost PvP returns to the pre-PvP town without a win"), Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Town.IsTownVisit() && !Town.bCompleted && Town.AfterCompletedNodeCount == 3 && Fixture.Run->GetTargetRunState().CompletedEncounterChoices.Num() == 3 && Fixture.Run->GetCompletedNodes().Num() == 3 && RetryView.PvpWins == 1 && RetryView.LivesRemaining == 3 - Wipe)) return false;
         for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers()) TestTrue(TEXT("The PvP revive restores HP"), Member.CurrentHP > 0.f);
         if (!TestTrue(TEXT("The retry state reloads and the same PvP restarts"), Fixture.ReloadBoundary(*this) && Fixture.BeginNextSyntheticCombat())) return false;
     }

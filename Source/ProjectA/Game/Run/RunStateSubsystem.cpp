@@ -1462,8 +1462,8 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
             SaveError = NSLOCTEXT("RunLives", "CatalogMissing", "부활에 필요한 파티 카탈로그를 찾을 수 없습니다. 기존 파티와 저장을 유지합니다.");
             return false;
         }
-        // Only PvP wins advance the Snapshot nodes, so a lost PvP retries the same tier and the Run ends at ten wins.
-        // PvP 승리만 Snapshot 노드를 진행하므로 진 PvP는 같은 구간에 다시 도전하며 Run은 10승에 끝납니다.
+        // Only PvP wins advance the Snapshot nodes, so a lost PvP stays on the same tier and the Run ends at ten wins.
+        // PvP 승리만 Snapshot 노드를 진행하므로 진 PvP는 같은 구간에 머물며 Run은 10승에 끝납니다.
         const bool bSnapshot = CombatIndex % 2 != 0;
         Save->TargetRun.LostCombats.Add(CombatIndex);
         if (!bSnapshot) Save->GoldRewardState = FRunGoldRewardState();
@@ -1478,11 +1478,22 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
         Save->Result = ECombatResult::Victory;
         if (bSnapshot)
         {
-            // Return to the same pre-PvP map; the PvE before it stays the last completed node.
-            // 같은 PvP 직전 지도로 돌아가며 그 앞 PvE가 마지막 완료 노드로 남습니다.
+            // The PvE before it stays the last completed node.
+            // 그 앞 PvE가 마지막 완료 노드로 남습니다.
             Save->CurrentNode = Save->Nodes[CombatIndex - 1].NodeId;
             Save->CurrentEncounter = NAME_None;
             Save->Phase = ERunPhase::Map;
+            FRunEncounterProgress& Progress = Save->EncounterProgress;
+            TArray<FName>& Choices = Save->TargetRun.CompletedEncounterChoices;
+            if (Progress.IsTownVisit() && Progress.bCompleted && Progress.AfterCompletedNodeCount == CombatIndex && !Choices.IsEmpty() && Choices.Last() == Progress.TownId)
+            {
+                // Undo the departure so the party is back in the pre-PvP town; leaving again faces the same opponent.
+                // 출발 기록을 되돌려 PvP 직전 마을로 돌아가며 다시 출발하면 같은 상대와 싸웁니다.
+                Progress.bCompleted = false;
+                Progress.SelectedEncounterId = NAME_None;
+                Choices.Pop();
+                Save->Phase = ERunPhase::EncounterChoice;
+            }
             return CommitSaveCandidate(Save.Get(), SaveError);
         }
     }

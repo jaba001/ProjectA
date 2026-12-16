@@ -48,7 +48,9 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
         // 건너뛴 PvE 퀘스트는 PvP 마을을 보여 주지 않고 방문 처리하므로 풍경은 퀘스트를 건너뛴 마을에 머뭅니다.
         const int32 Boundary = View.EncounterProgress.AfterCompletedNodeCount;
         const TArray<FGameplayTag>& PveTags = Run->GetTargetRunState().PveDifficulty.SelectedTags;
-        const bool bSkippedPve = View.EncounterProgress.IsTownVisit() && Boundary % 2 != 0 && PveTags.IsValidIndex(Boundary / 2) && PveTags[Boundary / 2] == RunPveDifficulty::GetSkippedTag();
+        // A lost PvP returns to its own town, so from then on that town is the one presented.
+        // 진 PvP는 자기 마을로 돌아가므로 그 뒤로는 그 마을을 보여 줍니다.
+        const bool bSkippedPve = View.EncounterProgress.IsTownVisit() && Boundary % 2 != 0 && PveTags.IsValidIndex(Boundary / 2) && PveTags[Boundary / 2] == RunPveDifficulty::GetSkippedTag() && !Run->GetTargetRunState().IsLostCombat(Boundary);
         if (const FRunTownDefinition* SkippedTown = bSkippedPve ? RunTownLayout::SelectTown(Run->GetTargetRunState(), Boundary - 1) : nullptr)
         {
             View.PresentedTownTag = SkippedTown->TownTag;
@@ -71,7 +73,6 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
         View.bPveQuestAvailable = Run->IsPveQuestAvailable();
         View.bCanReturnToTown = Run->CanReturnToTown();
         View.LivesRemaining = Run->IsTargetRun() ? Run->GetTargetRunState().GetLivesRemaining() : -1;
-        View.bPvpRetry = View.Phase == ERunPhase::Map && View.CompletedNodes.Num() % 2 != 0 && Run->GetTargetRunState().IsLostCombat(View.CompletedNodes.Num());
         View.PvpWins = View.bTargetRun ? View.CompletedNodes.Num() / 2 : 0;
         View.PvpWinsTarget = View.bTargetRun ? View.Nodes.Num() / 2 : 0;
         View.bRevived = View.Phase == ERunPhase::Result && View.LastResult == ECombatResult::Victory && !View.CompletedNodes.IsEmpty() && Run->GetTargetRunState().IsLostCombat(View.CompletedNodes.Num() - 1);

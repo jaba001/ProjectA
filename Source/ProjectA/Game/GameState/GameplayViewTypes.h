@@ -96,11 +96,6 @@ struct PROJECTA_API FGameplayViewState
     UPROPERTY()
     bool bRevived = false;
 
-    // A lost PvP waits on its map for a retry against the same tier.
-    // 진 PvP가 같은 구간 재도전을 지도에서 기다립니다.
-    UPROPERTY()
-    bool bPvpRetry = false;
-
     // PvP wins so far; the target Run ends at the last Snapshot node's win.
     // 지금까지의 PvP 승수이며 목표 Run은 마지막 Snapshot 노드 승리로 끝납니다.
     UPROPERTY()
