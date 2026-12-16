@@ -253,7 +253,7 @@ namespace NormalTargetRunReview
                 }
                 if (Now - TerminalStarted < 0.75) return false;
                 const bool bComplete = Run->GetPhase() == ERunPhase::Complete;
-                if (!Check(bComplete ? Run->GetCompletedNodes().Num() == 20 && Run->GetTargetRunState().CompletedEncounterChoices.Num() == 60 : Run->GetLastResult() == ECombatResult::Defeat && !Run->CanContinueAfterRewards(), TEXT("The actual terminal Run preserves either full target completion or a final natural defeat."))) return End();
+                if (!Check(bComplete ? Run->GetCompletedNodes().Num() == Run->GetNodes().Num() && Run->GetTargetRunState().CompletedEncounterChoices.Num() == 60 : Run->GetLastResult() == ECombatResult::Defeat && !Run->CanContinueAfterRewards(), TEXT("The actual terminal Run preserves either full target completion or a final natural defeat."))) return End();
                 Outcome = bComplete ? TEXT("Completed80Stages") : TEXT("ObservedNaturalDefeat");
                 Event(Run, Outcome);
                 if (!Capture(World, Outcome)) return End();

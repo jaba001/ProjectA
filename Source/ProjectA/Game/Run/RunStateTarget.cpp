@@ -53,15 +53,8 @@ bool URunStateSubsystem::ConfigureTargetRun(URunSaveGame* Save, FText& OutError)
     Save->ItemShopState.SelectionVersion = 1;
     Save->SkillShopState = FRunSkillShopState();
     Save->TargetRun.EncounterPool.RemoveAll([](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag().MatchesTag(FRunEncounterOffer::GetSkillShopTag()); });
-    Save->Nodes = RunProgressRules::GetTargetRoute().Nodes;
-    if (Save->TargetRun.LevelDesign.SchemaVersion == 1)
-    {
-        for (int32 Index = 0; Index < Save->Nodes.Num(); ++Index)
-        {
-            const FRunLevelRule& Rule = Save->TargetRun.LevelDesign.Rules[Index / 2];
-            Save->Nodes[Index].DisplayName = FText::Format(NSLOCTEXT("RunLevelDesign", "NodeName", "{0} · {1}/10 · {2}"), Rule.Name, FText::AsNumber(Index / 2 + 1), (Index % 2 == 0 ? NSLOCTEXT("RunStateTargetText", "M_EC2E9CCD", "PvE") : NSLOCTEXT("RunStateTargetText", "M_E8E82B63", "로컬 Snapshot")));
-        }
-    }
+    Save->Nodes.Reset();
+    ExtendTargetRoute(*Save);
     Save->EncounterProgress = FRunEncounterProgress();
     Save->EncounterProgress.SchemaVersion = Save->TargetRun.IsTownRun() ? FRunEncounterProgress::TownSchemaVersion : 2;
     Save->EncounterProgress.AfterCompletedNodeCount = 0;
@@ -87,6 +80,25 @@ bool URunStateSubsystem::ConfigureTargetRun(URunSaveGame* Save, FText& OutError)
         if (!RunEquipmentRules::BuildEquippedSkills(Member, Member.Skills, OutError)) return false;
     }
     return ConfigureRecoveryRun(Save, OutError);
+}
+
+void URunStateSubsystem::ExtendTargetRoute(URunSaveGame& Save)
+{
+    const FRunTargetState& Target = Save.TargetRun;
+    const TArray<FRunNodeDefinition>& Route = RunProgressRules::GetTargetRoute(Target.GetExtraTiers()).Nodes;
+    for (int32 Index = Save.Nodes.Num(); Index < Route.Num(); ++Index)
+    {
+        FRunNodeDefinition& Node = Save.Nodes.Add_GetRef(Route[Index]);
+        const int32 GroupIndex = Target.GetGroupIndex(Index);
+        if (Target.LevelDesign.SchemaVersion != 1 || !Target.LevelDesign.Rules.IsValidIndex(GroupIndex)) continue;
+        // An extra tier repeats the last tier, so it carries that tier's name with its own extra number.
+        // 추가 구간은 마지막 구간을 반복하므로 그 구간의 이름에 추가 구간 번호를 붙입니다.
+        const FText& TierName = Target.LevelDesign.Rules[GroupIndex].Name;
+        const FText Kind = Index % 2 == 0 ? NSLOCTEXT("RunStateTargetText", "M_EC2E9CCD", "PvE") : NSLOCTEXT("RunStateTargetText", "M_E8E82B63", "로컬 Snapshot");
+        const int32 ExtraTier = Index / 2 + 1 - FRunTargetState::PvpWinGoal;
+        if (ExtraTier > 0) Node.DisplayName = FText::Format(NSLOCTEXT("RunLevelDesign", "ExtraNodeName", "{0} · 추가 {1} · {2}"), TierName, FText::AsNumber(ExtraTier), Kind);
+        else Node.DisplayName = FText::Format(NSLOCTEXT("RunLevelDesign", "NodeName", "{0} · {1}/10 · {2}"), TierName, FText::AsNumber(Index / 2 + 1), Kind);
+    }
 }
 
 bool URunStateSubsystem::ResolveProfessionAt(const UPartyDefinitionDataAsset& Catalog, const FRunTargetState& Target, int32 CompletedCombats, const FRunPartyMember& Member, FProfessionDefinition& OutProfession, FText& OutError)

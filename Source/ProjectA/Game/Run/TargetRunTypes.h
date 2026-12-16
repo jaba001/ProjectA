@@ -158,6 +158,14 @@ struct PROJECTA_API FRunTargetState
     // BonusLives의 저장 검증용 상한이며 밸런스 수치가 아닙니다.
     static constexpr int32 MaxBonusLives = 99;
 
+    // The Run ends at this many PvP wins, and the route starts with one tier (a PvE and a Snapshot battle) per win.
+    // Run은 PvP를 이만큼 이기면 끝나며 경로는 승리 하나마다 구간(PvE와 Snapshot 전투) 하나로 시작합니다.
+    static constexpr int32 PvpWinGoal = 10;
+
+    // Longest possible route, where every life was spent on a lost PvP.
+    // 모든 목숨을 진 PvP에 쓴 경우의 가장 긴 경로입니다.
+    static constexpr int32 MaxRouteNodeCount = (PvpWinGoal + BaseLives + MaxBonusLives) * 2;
+
     bool IsTownRun() const { return !Towns.IsEmpty(); }
     int32 GetMaxLives() const { return BaseLives + FMath::Clamp(BonusLives, 0, MaxBonusLives); }
     int32 GetLivesRemaining() const { return FMath::Max(0, GetMaxLives() - LostCombats.Num()); }
@@ -171,4 +179,18 @@ struct PROJECTA_API FRunTargetState
         for (const int32 CombatIndex : LostCombats) if (CombatIndex % 2 != 0 && CombatIndex < CompletedCombats) --Wins;
         return FMath::Max(0, Wins);
     }
+
+    // Each passed PvP loss adds one tier, so the route always ends exactly at the win goal.
+    // 넘긴 PvP 패배마다 구간이 하나 늘어 경로는 항상 정확히 목표 승수에서 끝납니다.
+    int32 GetExtraTiers() const
+    {
+        int32 Tiers = 0;
+        for (const int32 CombatIndex : LostCombats) if (CombatIndex % 2 != 0) ++Tiers;
+        return Tiers;
+    }
+    int32 GetRouteNodeCount() const { return (PvpWinGoal + GetExtraTiers()) * 2; }
+
+    // Tiers past the frozen groups repeat the last group's monsters, opponent, reward, growth and rest.
+    // 고정한 묶음을 넘는 구간은 마지막 묶음의 몬스터·상대·보상·성장·휴식을 반복합니다.
+    int32 GetGroupIndex(int32 CombatIndex) const { return FMath::Min(CombatIndex / 2, Groups.Num() - 1); }
 };

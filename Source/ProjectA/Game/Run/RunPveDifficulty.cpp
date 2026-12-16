@@ -62,7 +62,7 @@ namespace RunPveDifficultyInternal
 
     bool ValidRules(const FRunPveDifficultyState& State)
     {
-        if (State.SchemaVersion != 1 || State.PresentationVersion < 0 || State.PresentationVersion > 1 || State.HealthCurveVersion < 0 || State.HealthCurveVersion > 1 || State.Rules.Num() != DifficultyCount || State.SelectedTags.Num() > GroupCount) return false;
+        if (State.SchemaVersion != 1 || State.PresentationVersion < 0 || State.PresentationVersion > 1 || State.HealthCurveVersion < 0 || State.HealthCurveVersion > 1 || State.Rules.Num() != DifficultyCount) return false;
         const TArray<FGameplayTag> ExpectedTags = Tags();
         TSet<FName> ArenaIds;
         for (int32 Index = 0; Index < DifficultyCount; ++Index)
@@ -144,6 +144,9 @@ namespace RunPveDifficultyInternal
     bool ValidPolicy(const FRunTargetState& State)
     {
         if (State.SchemaVersion != 1 || State.LevelDesign.SchemaVersion != 1 || State.Groups.Num() != GroupCount || !ValidRules(State.PveDifficulty)) return false;
+        // One selection per tier, including the tiers added by passed PvP losses.
+        // 선택은 구간마다 하나이며 넘긴 PvP 패배로 늘어난 구간도 포함합니다.
+        if (State.PveDifficulty.SelectedTags.Num() > State.GetRouteNodeCount() / 2) return false;
         for (int32 GroupIndex = 0; GroupIndex < State.Groups.Num(); ++GroupIndex)
         {
             for (const FRunPveDifficultyRule& Rule : State.PveDifficulty.Rules)
@@ -158,7 +161,7 @@ namespace RunPveDifficultyInternal
 
     bool ValidCombatIndex(const FRunTargetState& State, int32 CombatIndex)
     {
-        return State.SchemaVersion == 1 && State.Groups.Num() == GroupCount && CombatIndex >= 0 && CombatIndex < GroupCount * 2 && CombatIndex % 2 == 0;
+        return State.SchemaVersion == 1 && State.Groups.Num() == GroupCount && CombatIndex >= 0 && CombatIndex < State.GetRouteNodeCount() && CombatIndex % 2 == 0;
     }
 }
 
@@ -279,7 +282,7 @@ bool RunPveDifficulty::Validate(const FRunTargetState& State, const FRunProgress
         OutError = FText::GetEmpty();
         return true;
     }
-    if (!RunPveDifficultyInternal::ValidPolicy(State) || Progress.Nodes.Num() != 20 || Progress.CompletedNodes.Num() > 20) return false;
+    if (!RunPveDifficultyInternal::ValidPolicy(State) || Progress.Nodes.Num() != State.GetRouteNodeCount() || Progress.CompletedNodes.Num() > Progress.Nodes.Num()) return false;
     int32 ExpectedSelections = (Progress.CompletedNodes.Num() + 1) / 2;
     if (Progress.Phase == ERunPhase::Preparing || Progress.Phase == ERunPhase::Combat || Progress.Phase == ERunPhase::Defeat)
     {
@@ -296,7 +299,10 @@ bool RunPveDifficulty::Resolve(const FRunTargetState& State, int32 CombatIndex, 
 {
     OutError = NSLOCTEXT("RunPveDifficulty", "InvalidSelection", "해당 PvE에 확정된 난이도 또는 저장된 편성·보상 배율이 올바르지 않습니다.");
     if (!RunPveDifficultyInternal::ValidCombatIndex(State, CombatIndex)) return false;
-    const FTargetRunGroup& Group = State.Groups[CombatIndex / 2];
+    // The selection is recorded per tier, while a tier past the frozen groups takes the last group's content.
+    // 선택은 구간마다 기록하고 고정한 묶음을 넘는 구간은 마지막 묶음의 내용을 씁니다.
+    const int32 GroupIndex = State.GetGroupIndex(CombatIndex);
+    const FTargetRunGroup& Group = State.Groups[GroupIndex];
     if (State.PveDifficulty.SchemaVersion == 0)
     {
         if (!RunPveDifficultyInternal::Empty(State.PveDifficulty)) return false;
@@ -308,7 +314,7 @@ bool RunPveDifficulty::Resolve(const FRunTargetState& State, int32 CombatIndex, 
         if (!RunPveDifficultyInternal::ValidPolicy(State) || !State.PveDifficulty.SelectedTags.IsValidIndex(CombatIndex / 2)) return false;
         const FGameplayTag Selected = State.PveDifficulty.SelectedTags[CombatIndex / 2];
         const FRunPveDifficultyRule* Rule = State.PveDifficulty.Rules.FindByPredicate([Selected](const FRunPveDifficultyRule& Entry) { return Entry.DifficultyTag == Selected; });
-        if (!Rule || !RunPveDifficultyInternal::ScaleGroup(Group, *Rule, CombatIndex / 2, State.PveDifficulty.HealthCurveVersion, OutRoster, OutGoldChoices)) return false;
+        if (!Rule || !RunPveDifficultyInternal::ScaleGroup(Group, *Rule, GroupIndex, State.PveDifficulty.HealthCurveVersion, OutRoster, OutGoldChoices)) return false;
     }
     OutError = FText::GetEmpty();
     return true;
@@ -317,7 +323,7 @@ bool RunPveDifficulty::Resolve(const FRunTargetState& State, int32 CombatIndex, 
 bool RunPveDifficulty::ResolveArena(const FRunTargetState& State, int32 CombatIndex, FName& OutArenaId, FText& OutError)
 {
     OutError = NSLOCTEXT("RunPveDifficulty", "InvalidArena", "저장된 PvE 전투 무대 또는 확정된 난이도를 해석할 수 없습니다.");
-    if (State.SchemaVersion != 1 || State.Groups.Num() != RunPveDifficultyInternal::GroupCount || CombatIndex < 0 || CombatIndex >= RunPveDifficultyInternal::GroupCount * 2) return false;
+    if (State.SchemaVersion != 1 || State.Groups.Num() != RunPveDifficultyInternal::GroupCount || CombatIndex < 0 || CombatIndex >= State.GetRouteNodeCount()) return false;
     if (State.PveDifficulty.SchemaVersion == 0)
     {
         if (!RunPveDifficultyInternal::Empty(State.PveDifficulty)) return false;
@@ -346,12 +352,13 @@ bool RunPveDifficulty::BuildOffers(const FRunTargetState& State, int32 CombatInd
     OutError = NSLOCTEXT("RunPveDifficulty", "InvalidOffers", "PvE 난이도 선택지를 구성할 수 없습니다.");
     if (!RunPveDifficultyInternal::ValidCombatIndex(State, CombatIndex) || !RunPveDifficultyInternal::ValidPolicy(State)) return false;
     TArray<FRunPveDifficultyOffer> Offers;
+    const int32 GroupIndex = State.GetGroupIndex(CombatIndex);
     for (const FRunPveDifficultyRule& Rule : State.PveDifficulty.Rules)
     {
         TArray<FRunMonsterDefinition> Roster;
         TArray<int32> Gold;
         float HPScale = 1.f;
-        if (!RunPveDifficultyInternal::ScaleGroup(State.Groups[CombatIndex / 2], Rule, CombatIndex / 2, State.PveDifficulty.HealthCurveVersion, Roster, Gold, &HPScale)) return false;
+        if (!RunPveDifficultyInternal::ScaleGroup(State.Groups[GroupIndex], Rule, GroupIndex, State.PveDifficulty.HealthCurveVersion, Roster, Gold, &HPScale)) return false;
         FRunPveDifficultyOffer Offer;
         Offer.DifficultyTag = Rule.DifficultyTag;
         Offer.DisplayName = Rule.DisplayName;

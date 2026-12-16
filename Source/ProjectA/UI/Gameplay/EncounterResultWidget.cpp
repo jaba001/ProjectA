@@ -250,9 +250,9 @@ void UEncounterResultWidget::RefreshResult(const FGameplayViewState& View)
     ShowResult(View.LastResult, View.FlowMessage);
     if (View.bRevived)
     {
-        // A lost PvP passes without a win and a lost PvE without its reward.
-        // 진 PvP는 승수 없이, 진 PvE는 보상 없이 넘어갑니다.
-        const FText Outcome = View.CompletedNodes.Num() % 2 == 0 ? NSLOCTEXT("RunLives", "RevivedNoWin", "PvP 승수는 오르지 않습니다.") : NSLOCTEXT("RunLives", "RevivedNoReward", "이 전투의 보상은 없습니다.");
+        // A lost PvP passes without a win and adds one more tier; a lost PvE passes without its reward.
+        // 진 PvP는 승수 없이 넘어가며 구간이 하나 늘고, 진 PvE는 보상 없이 넘어갑니다.
+        const FText Outcome = View.CompletedNodes.Num() % 2 == 0 ? NSLOCTEXT("RunLives", "RevivedExtraTier", "PvP 승수는 오르지 않고 추가 구간이 생깁니다.") : NSLOCTEXT("RunLives", "RevivedNoReward", "이 전투의 보상은 없습니다.");
         Text_Result->SetText(FText::Format(NSLOCTEXT("RunLives", "Revived", "전멸 · 목숨 1개를 잃고 전원 부활했습니다.\n남은 목숨 {0} · {1}"), FText::AsNumber(View.LivesRemaining), Outcome));
     }
     if (View.VictoryRestHP > 0.0f) Text_Result->SetText(FText::Format(NSLOCTEXT("CombatItemReward", "PartyRestComplete", "{0}\n휴식 완료 · 생존 파티 HP 최대 +{1}"), Text_Result->GetText(), FText::AsNumber(View.VictoryRestHP)));

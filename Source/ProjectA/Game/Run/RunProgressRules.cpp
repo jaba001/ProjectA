@@ -1,4 +1,5 @@
 #include "Game/Run/RunProgressRules.h"
+#include "Game/Run/TargetRunTypes.h"
 
 namespace
 {
@@ -61,25 +62,33 @@ const FRunRouteDefinition& RunProgressRules::GetPrototypeRoute()
     return Route;
 }
 
-const FRunRouteDefinition& RunProgressRules::GetTargetRoute()
+const FRunRouteDefinition& RunProgressRules::GetTargetRoute(int32 ExtraTiers)
 {
-    static const FRunRouteDefinition Route = []()
+    // Routes differ only in length, so each length is built once and kept for the process.
+    // 경로는 길이만 다르므로 길이마다 한 번 만들어 프로세스 동안 보관합니다.
+    static FCriticalSection Lock;
+    static TMap<int32, TUniquePtr<FRunRouteDefinition>> Routes;
+    const int32 Tiers = FRunTargetState::PvpWinGoal + FMath::Clamp(ExtraTiers, 0, FRunTargetState::MaxRouteNodeCount / 2 - FRunTargetState::PvpWinGoal);
+    FScopeLock Scope(&Lock);
+    if (const TUniquePtr<FRunRouteDefinition>* Found = Routes.Find(Tiers)) return **Found;
+    TUniquePtr<FRunRouteDefinition> Definition = MakeUnique<FRunRouteDefinition>();
+    Definition->bTargetRun = true;
+    Definition->bRepeatEncounters = true;
+    Definition->EncounterAfterCompletedNodes = 0;
+    Definition->EncounterOfferCount = 3;
+    for (int32 Index = 0; Index < Tiers * 2; ++Index)
     {
-        FRunRouteDefinition Definition;
-        Definition.bTargetRun = true;
-        Definition.bRepeatEncounters = true;
-        Definition.EncounterAfterCompletedNodes = 0;
-        Definition.EncounterOfferCount = 3;
-        for (int32 Index = 0; Index < 20; ++Index)
-        {
-            FRunNodeDefinition& Node = Definition.Nodes.AddDefaulted_GetRef();
-            Node.NodeId = FName(*FString::Printf(TEXT("TargetCombat_%02d"), Index + 1));
-            Node.EncounterId = Index % 2 == 0 ? TEXT("TargetPvE") : TEXT("TargetSnapshot");
-            Node.DisplayName = FText::FromString(FString::Printf(TEXT("%d / 10 · %s"), Index / 2 + 1, Index % 2 == 0 ? TEXT("PvE") : TEXT("로컬 Snapshot")));
-        }
-        return Definition;
-    }();
-    return Route;
+        FRunNodeDefinition& Node = Definition->Nodes.AddDefaulted_GetRef();
+        const int32 Tier = Index / 2 + 1;
+        const int32 ExtraTier = Tier - FRunTargetState::PvpWinGoal;
+        const TCHAR* Kind = Index % 2 == 0 ? TEXT("PvE") : TEXT("로컬 Snapshot");
+        Node.NodeId = FName(*FString::Printf(TEXT("TargetCombat_%02d"), Index + 1));
+        Node.EncounterId = Index % 2 == 0 ? TEXT("TargetPvE") : TEXT("TargetSnapshot");
+        // Tiers past the win goal exist only because a PvP was lost, so they are numbered as extras.
+        // 목표 승수를 넘는 구간은 PvP를 졌을 때만 생기므로 추가 구간으로 번호를 매깁니다.
+        Node.DisplayName = FText::FromString(ExtraTier > 0 ? FString::Printf(TEXT("추가 %d · %s"), ExtraTier, Kind) : FString::Printf(TEXT("%d / 10 · %s"), Tier, Kind));
+    }
+    return *Routes.Add(Tiers, MoveTemp(Definition));
 }
 
 const FRunRouteDefinition* RunProgressRules::GetRouteForNodes(TConstArrayView<FRunNodeDefinition> Nodes)
@@ -88,8 +97,13 @@ const FRunRouteDefinition* RunProgressRules::GetRouteForNodes(TConstArrayView<FR
     // 저장된 경로 길이를 보존하며 노드 식별자와 순서는 별도로 검증합니다.
     if (Nodes.Num() == GetPrototypeRoute().Nodes.Num()) return &GetPrototypeRoute();
     if (Nodes.Num() == GetLegacyPrototypeRoute().Nodes.Num()) return &GetLegacyPrototypeRoute();
-    if (Nodes.Num() == GetTargetRoute().Nodes.Num()) return &GetTargetRoute();
-    return nullptr;
+    // A target route holds whole tiers: the win goal's worth plus one per passed PvP loss.
+    // 목표 경로는 구간 단위이며 목표 승수만큼에 넘긴 PvP 패배마다 하나를 더한 길이입니다.
+    const int32 BaseNodes = FRunTargetState::PvpWinGoal * 2;
+    const bool bTargetLength = Nodes.Num() >= BaseNodes
+        && Nodes.Num() <= FRunTargetState::MaxRouteNodeCount
+        && Nodes.Num() % 2 == 0;
+    return bTargetLength ? &GetTargetRoute((Nodes.Num() - BaseNodes) / 2) : nullptr;
 }
 
 bool RunProgressRules::ValidateNodes(const FRunRouteDefinition& Route, const FRunProgressView& Progress)
@@ -117,7 +131,7 @@ bool RunProgressRules::ValidateEncounterProgress(const FRunRouteDefinition& Rout
         {
             // A town stays at visit zero; leaving a building returns to the overview and departure completes the visit.
             // 마을은 방문 0을 유지하며 건물에서 나오면 전경으로 돌아가고 출발하면 방문을 완료합니다.
-            if (Boundary < 0 || Boundary >= 20 || Encounter.AfterCompletedNodeCount != Boundary || Encounter.VisitIndex != 0 || Encounter.Offers.IsEmpty() || Encounter.Offers.Num() > 8) return false;
+            if (Boundary < 0 || Boundary >= Progress.Nodes.Num() || Encounter.AfterCompletedNodeCount != Boundary || Encounter.VisitIndex != 0 || Encounter.Offers.IsEmpty() || Encounter.Offers.Num() > 8) return false;
             TSet<FName> TownIds;
             if (!CollectTargetOfferIds(Encounter.Offers, TownIds)) return false;
             if (Encounter.TownId.IsNone() || Encounter.TownName.IsEmpty() || !Encounter.TownTag.IsValid()) return false;
@@ -138,7 +152,7 @@ bool RunProgressRules::ValidateEncounterProgress(const FRunRouteDefinition& Rout
             // 출발한 파티는 같은 마을로 돌아올 때를 위해 전투 중에도 마을 진열을 보관합니다.
             return Encounter.bCompleted && !bTownSelected;
         }
-        if (Encounter.SchemaVersion != 2 || Boundary < 0 || Boundary >= 20 || Encounter.AfterCompletedNodeCount != Boundary || Encounter.VisitIndex < 0 || Encounter.VisitIndex >= 3 || Encounter.Offers.Num() != 3) return false;
+        if (Encounter.SchemaVersion != 2 || Boundary < 0 || Boundary >= Progress.Nodes.Num() || Encounter.AfterCompletedNodeCount != Boundary || Encounter.VisitIndex < 0 || Encounter.VisitIndex >= 3 || Encounter.Offers.Num() != 3) return false;
         TSet<FName> Ids;
         if (!CollectTargetOfferIds(Encounter.Offers, Ids)) return false;
         const bool bSelected = !Encounter.SelectedEncounterId.IsNone();

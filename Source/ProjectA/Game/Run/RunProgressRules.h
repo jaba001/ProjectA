@@ -32,7 +32,9 @@ namespace RunProgressRules
 {
     PROJECTA_API const FRunRouteDefinition& GetPrototypeRoute();
     PROJECTA_API const FRunRouteDefinition& GetLegacyPrototypeRoute();
-    PROJECTA_API const FRunRouteDefinition& GetTargetRoute();
+    // The target route with ExtraTiers repeated tiers appended; each passed PvP loss adds one.
+    // 반복 구간 ExtraTiers개를 덧붙인 목표 경로이며 넘긴 PvP 패배마다 하나씩 늘어납니다.
+    PROJECTA_API const FRunRouteDefinition& GetTargetRoute(int32 ExtraTiers = 0);
     PROJECTA_API const FRunRouteDefinition* GetRouteForNodes(TConstArrayView<FRunNodeDefinition> Nodes);
     PROJECTA_API bool ValidateNodes(const FRunRouteDefinition& Route, const FRunProgressView& Progress);
     PROJECTA_API bool ValidateEncounterProgress(const FRunRouteDefinition& Route, const FRunProgressView& Progress, const FRunEncounterProgress& Encounter);

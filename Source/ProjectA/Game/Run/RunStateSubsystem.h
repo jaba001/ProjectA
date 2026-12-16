@@ -206,6 +206,9 @@ private:
     bool InitializeStandaloneRun(const TArray<FRunPartyMember>& Members, bool bTarget, FText& OutError);
     bool InitializeIdentifiedRun(const TArray<FRunPartyMember>& Members, const FRunIdentityData& Identity, bool bTarget, FText& OutError);
     bool ConfigureTargetRun(URunSaveGame* Save, FText& OutError) const;
+    // Append the route nodes the Run still lacks: its starting tiers, then one repeated tier per passed PvP loss.
+    // Run에 아직 없는 경로 노드를 덧붙입니다. 시작 구간들, 그 뒤로는 넘긴 PvP 패배마다 반복 구간 하나입니다.
+    static void ExtendTargetRoute(URunSaveGame& Save);
     bool ConfigureRecoveryRun(URunSaveGame* Save, FText& OutError) const;
     bool ValidateRecoverySave(const URunSaveGame* Save, FText& OutError) const;
     const FRunPartyMember* ResolveRecoveryActor(const FRunAccountId& AccountId, FGuid CharacterId, FText& OutError) const;

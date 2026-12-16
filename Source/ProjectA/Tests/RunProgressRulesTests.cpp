@@ -73,6 +73,22 @@ bool FRunRouteRulesTest::RunTest(const FString& Parameters)
     Completed[1] = TEXT("SkippedNode");
     TestFalse(TEXT("Progress must still be the exact prefix of the supplied route"), RunProgressRules::ValidateNodes(Alternate, Progress));
     TestEqual(TEXT("The alternate fixture never changes production route content"), RunProgressRules::GetPrototypeRoute().Nodes.Num(), 10);
+    // A target route grows by one tier per passed PvP loss, and only whole tiers within the life bound resolve.
+    // 목표 경로는 넘긴 PvP 패배마다 구간 하나씩 늘며 목숨 상한 안의 온전한 구간 수만 해석됩니다.
+    const FRunRouteDefinition& Target = RunProgressRules::GetTargetRoute();
+    const FRunRouteDefinition& Extended = RunProgressRules::GetTargetRoute(2);
+    if (!TestTrue(TEXT("The target route starts with one tier per PvP win and adds whole tiers"), Target.Nodes.Num() == FRunTargetState::PvpWinGoal * 2 && Extended.Nodes.Num() == Target.Nodes.Num() + 4 && Extended.bTargetRun)) return false;
+    TestTrue(TEXT("Added tiers continue the PvE and Snapshot order and identifiers"), Extended.Nodes[20].NodeId == TEXT("TargetCombat_21") && Extended.Nodes[20].EncounterId == TEXT("TargetPvE") && Extended.Nodes[23].NodeId == TEXT("TargetCombat_24") && Extended.Nodes[23].EncounterId == TEXT("TargetSnapshot"));
+    TestTrue(TEXT("Saved target routes resolve by their extended lengths"), RunProgressRules::GetRouteForNodes(Target.Nodes) == &Target && RunProgressRules::GetRouteForNodes(Extended.Nodes) == &Extended);
+    TArray<FRunNodeDefinition> HalfTier = Target.Nodes;
+    HalfTier.Add(Extended.Nodes[20]);
+    TestNull(TEXT("A route holding half a tier cannot acquire a target route"), RunProgressRules::GetRouteForNodes(HalfTier));
+    TArray<FRunNodeDefinition> TooLong;
+    TooLong.SetNum(FRunTargetState::MaxRouteNodeCount + 2);
+    TestNull(TEXT("A route longer than every life could add cannot acquire a target route"), RunProgressRules::GetRouteForNodes(TooLong));
+    FRunTargetState Lost;
+    Lost.LostCombats = {1, 4, 7};
+    TestTrue(TEXT("Only lost PvP battles add tiers to the expected route length"), Lost.GetExtraTiers() == 2 && Lost.GetRouteNodeCount() == Extended.Nodes.Num());
     return true;
 }
 

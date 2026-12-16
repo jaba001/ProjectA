@@ -99,8 +99,8 @@ struct PROJECTA_API FGameplayViewState
     UPROPERTY()
     bool bRevived = false;
 
-    // PvP wins so far and the goal; a lost PvP passes without a win, so the route can end below the goal.
-    // 지금까지의 PvP 승수와 목표이며 진 PvP는 승수 없이 넘어가 경로가 목표보다 적은 승수로 끝날 수 있습니다.
+    // PvP wins so far and the goal; a lost PvP passes without a win and adds a tier, so the route ends exactly at the goal.
+    // 지금까지의 PvP 승수와 목표이며 진 PvP는 승수 없이 넘어가고 구간을 하나 늘려 경로가 정확히 목표 승수에서 끝납니다.
     UPROPERTY()
     int32 PvpWins = 0;
 
@@ -148,9 +148,9 @@ struct PROJECTA_API FGameplayViewState
     UPROPERTY()
     bool bTargetRun = false;
 
-    // Town Runs count twenty combats plus twenty towns; other target Runs count twenty combats plus sixty encounter choices.
-    // 마을 Run은 전투 20회와 마을 20곳을, 그 외 목표 Run은 전투 20회와 인카운터 선택 60회를 합산합니다.
-    int32 GetTargetTotalSteps() const { return EncounterProgress.IsTownVisit() ? 40 : 80; }
+    // Town Runs count every combat plus its town; other target Runs count every combat plus its three encounter choices.
+    // 마을 Run은 전투마다 마을 한 곳을, 그 외 목표 Run은 전투마다 인카운터 선택 3회를 합산합니다.
+    int32 GetTargetTotalSteps() const { return Nodes.Num() * (EncounterProgress.IsTownVisit() ? 2 : 4); }
 
     UPROPERTY()
     FRunGoldRewardState GoldRewardState;

@@ -117,27 +117,33 @@ bool UTargetRunDefinitionDataAsset::BuildState(FRunTargetState& OutState, FText&
 
 void UTargetRunDefinitionDataAsset::ApplyGrowth(const FRunTargetState& State, int32 CompletedCombats, FProfessionDefinition& Profession)
 {
-    for (int32 Index = 0; Index < FMath::Min((CompletedCombats + 1) / 2, State.Groups.Num()); ++Index)
+    if (State.Groups.IsEmpty()) return;
+    for (int32 Index = 0; Index < FMath::Min((CompletedCombats + 1) / 2, State.GetRouteNodeCount() / 2); ++Index)
     {
         // Growth is the PvE quest reward, so a skipped quest grows nothing.
         // 성장은 PvE 퀘스트 보상이므로 건너뛴 퀘스트는 성장시키지 않습니다.
         if (RunPveDifficulty::IsSkipped(State, Index) || State.IsLostCombat(Index * 2)) continue;
-        Profession.MaxHP += State.Groups[Index].MaxHPGrowth;
-        Profession.Speed += State.Groups[Index].SpeedGrowth;
+        const FTargetRunGroup& Group = State.Groups[State.GetGroupIndex(Index * 2)];
+        Profession.MaxHP += Group.MaxHPGrowth;
+        Profession.Speed += Group.SpeedGrowth;
     }
 }
 
 bool UTargetRunDefinitionDataAsset::Validate(const FRunTargetState& State, const FRunProgressView& Progress, const FRunEncounterProgress& Encounter, FText& OutError)
 {
     OutError = NSLOCTEXT("TargetRun", "Invalid", "목표 Run의 고정 편성·선택 기록·콘텐츠 버전이 유효하지 않습니다. 저장 원본을 유지합니다.");
-    const bool bTargetRoute = Progress.Nodes.Num() == 20;
+    const FRunRouteDefinition* Route = RunProgressRules::GetRouteForNodes(Progress.Nodes);
+    const bool bTargetRoute = Route && Route->bTargetRun;
     if (State.SchemaVersion == 0)
     {
         const FRunTargetState Empty;
         return !bTargetRoute && FRunTargetState::StaticStruct()->CompareScriptStruct(&State, &Empty, 0);
     }
-    if (State.SchemaVersion != 1 || !bTargetRoute || State.Groups.Num() != 10 || State.EncounterPool.Num() < 3 || State.EncounterPool.Num() > 32 || Encounter.SchemaVersion != (State.IsTownRun() ? FRunEncounterProgress::TownSchemaVersion : 2) || State.CompletedEncounterChoices.Num() > 60) return false;
+    if (State.SchemaVersion != 1 || !bTargetRoute || State.Groups.Num() != 10 || State.EncounterPool.Num() < 3 || State.EncounterPool.Num() > 32 || Encounter.SchemaVersion != (State.IsTownRun() ? FRunEncounterProgress::TownSchemaVersion : 2) || State.CompletedEncounterChoices.Num() > Progress.Nodes.Num() * 3) return false;
     if (State.BonusLives < 0 || State.BonusLives > FRunTargetState::MaxBonusLives) return false;
+    // The route holds one tier per PvP win still needed, so its length follows the passed PvP losses exactly.
+    // 경로는 남은 PvP 승리마다 구간 하나를 가지므로 길이는 넘긴 PvP 패배 수를 정확히 따릅니다.
+    if (Progress.Nodes.Num() != State.GetRouteNodeCount()) return false;
     // A wipe with a life left passes its combat, so every lost index is a distinct completed node.
     // 목숨이 남은 전멸은 그 전투를 넘기므로 진 인덱스는 서로 다른 완료 노드여야 합니다.
     TSet<int32> LostCombats;

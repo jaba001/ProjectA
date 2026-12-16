@@ -9,7 +9,7 @@
 | 전투 | 기본은 쿨타임 기반 풀 오토배틀(아군·적 전원 서버 AI, 행동 요청 거절). 라운드 계획·시간차 실행은 DebugCombat·`bEnableAutoBattle=False`에만 적용. 두 방식 모두 `ACombatRoundCoordinator`가 서버 계획·시각·위치·충돌·피해를 소유 |
 | 같은 PC 협동 | Listen Server 2·4인 개발 협동(10전투·9상점 경로) |
 | 복구 | 비전투 관리 재개와 schema 3 전투 경계 복구(오토배틀은 전투 시작 경계). 이전 순차 Combat 저장은 거절 |
-| 새 싱글 Run | 마을 방문 + 20전투(10PvE·10로컬 Snapshot). 기존 60인카운터 목표 Run·2/10전투 저장과 개발 협동은 원래 경로 |
+| 새 싱글 Run | 마을 방문 + 20전투(10PvE·10로컬 Snapshot, 목숨으로 넘긴 PvP 패배마다 +2전투). 기존 60인카운터 목표 Run·2/10전투 저장과 개발 협동은 원래 경로 |
 | Steam | 480 개발 설정의 세션·SteamSockets·SteamAuth 관측 시제품. 기본 실행은 Steam 비활성 |
 | 미구현 | PlayFab, 공유 저장, 온라인 Run 참가/재개, 관전, 결과 검증, MMR, 실제 2PC 확인 |
 
@@ -75,7 +75,7 @@
 | CombatCheckpoint schema 3 | Actor 없는 양 팀 유닛 값·라운드/수정 번호·스킬/대상·Ready·차감 전 자원 |
 | EncounterProgress schema 0 / 1 / 2 / 3 | 0은 상점 없는 경로, 1은 2/10전투·개발 협동, 2는 기존 목표 Run(전투 전 인카운터 3회), 3은 마을 Run(전투 경계마다 마을 1곳, `TownSchemaVersion`) |
 | DungeonState schema 0 / 1 | 0은 빈 계획, 1은 지형 시드·통로 변형·후보 ID 3개 |
-| TargetRun schema 0 / 1 | 1은 싱글 20전투의 고정 편성·성장·보상·로컬 Snapshot. `Towns`가 있으면 마을 Run, 없으면 60선택 통로 경로 |
+| TargetRun schema 0 / 1 | 1은 싱글 20전투의 고정 편성·성장·보상·로컬 Snapshot. 노드 수는 `(10 + LostCombats의 PvP 수) × 2`와 같아야 한다. `Towns`가 있으면 마을 Run, 없으면 60선택 통로 경로 |
 | GoldReward schema 0 / 1 / 2 | 0 무보상, 1 골드 3택1, 2 아이템 3택1 + 공통 골드 |
 | Recovery schema 0 / 1 / 2 | 1은 회복 시험값·서비스 revision·캐릭터별 소모품 수량, 2는 전투 밖 물약 카탈로그 고정(`PotionSchemaVersion`) |
 

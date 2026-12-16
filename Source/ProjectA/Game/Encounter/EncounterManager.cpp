@@ -182,10 +182,13 @@ bool AEncounterManager::CompletePreparation()
     {
         const FRunTargetState& Target = RunState->GetTargetRunState();
         const int32 CombatIndex = RunState->GetCompletedNodes().Num();
-        if (!Target.Groups.IsValidIndex(CombatIndex / 2)) return FailPreparation(NSLOCTEXT("TargetRun", "MissingGroup", "목표 Run의 전투 묶음이 없습니다."));
+        // Tiers added by a lost PvP repeat the last group.
+        // 진 PvP로 늘어난 구간은 마지막 묶음을 반복합니다.
+        const int32 GroupIndex = Target.GetGroupIndex(CombatIndex);
+        if (!Target.Groups.IsValidIndex(GroupIndex)) return FailPreparation(NSLOCTEXT("TargetRun", "MissingGroup", "목표 Run의 전투 묶음이 없습니다."));
         Definition = NewObject<UEncounterDefinitionDataAsset>(this);
         if (CombatIndex % 2 != 0) Definition->SnapshotCatalog = Cast<UOpponentSnapshotCatalogDataAsset>(Target.OpponentCatalog.TryLoad());
-        else for (const FSoftClassPath& Path : Target.Groups[CombatIndex / 2].EnemyClasses) Definition->EnemyUnitClasses.Add(Path.TryLoadClass<AEnemyUnit>());
+        else for (const FSoftClassPath& Path : Target.Groups[GroupIndex].EnemyClasses) Definition->EnemyUnitClasses.Add(Path.TryLoadClass<AEnemyUnit>());
     }
     if (!IsValid(Definition) || !SpawnEncounter(Definition))
     {
@@ -271,9 +274,10 @@ void AEncounterManager::StartBackgroundPreparation()
     {
         const FRunTargetState& Target = RunState->GetTargetRunState();
         const int32 CombatIndex = RunState->GetCompletedNodes().Num();
-        if (CombatIndex % 2 == 0 && Target.Groups.IsValidIndex(CombatIndex / 2))
+        const int32 GroupIndex = Target.GetGroupIndex(CombatIndex);
+        if (CombatIndex % 2 == 0 && Target.Groups.IsValidIndex(GroupIndex))
         {
-            const FTargetRunGroup& Group = Target.Groups[CombatIndex / 2];
+            const FTargetRunGroup& Group = Target.Groups[GroupIndex];
             for (const FSoftClassPath& Class : Group.EnemyClasses) Add(Class);
             for (const FRunMonsterDefinition& Monster : Group.EnemyRoster) Add(Monster.Skill);
         }
@@ -637,7 +641,7 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
             FlowMessage = NSLOCTEXT("EncounterManagerText", "M_8A0D62F2", "Opponent Snapshot catalog is missing. / 상대 스냅샷 카탈로그가 없습니다.");
             return false;
         }
-        if (bTargetSnapshot) Snapshot = RunState->GetTargetRunState().Groups[RunState->GetCompletedNodes().Num() / 2].Opponent;
+        if (bTargetSnapshot) Snapshot = RunState->GetTargetRunState().Groups[RunState->GetTargetRunState().GetGroupIndex(RunState->GetCompletedNodes().Num())].Opponent;
         else if (!UPartySnapshotLibrary::LoadSnapshot(Definition->OpponentSnapshotSlot, Snapshot, FlowMessage)) return false;
         if (!Definition->SnapshotCatalog->ValidateForEncounter(Snapshot, Arena->EnemyCoords.Num(), FlowMessage))
         {

@@ -178,7 +178,7 @@ bool RunTownLayout::Validate(const FRunTargetState& State, FText& OutError)
 
 const FRunTownDefinition* RunTownLayout::SelectTown(const FRunTargetState& State, int32 CombatIndex)
 {
-    if (!State.IsTownRun() || CombatIndex < 0 || CombatIndex >= 20) return nullptr;
+    if (!State.IsTownRun() || CombatIndex < 0 || CombatIndex >= State.GetRouteNodeCount()) return nullptr;
     if (State.Towns.Num() == 1) return &State.Towns[0];
     TArray<FGameplayTagWeightedCandidate> Candidates;
     for (const FRunTownDefinition& Town : State.Towns)

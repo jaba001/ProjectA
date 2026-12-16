@@ -152,12 +152,10 @@ bool URunStateSubsystem::ValidateGoldRewardState(const URunSaveGame* Save) const
         const bool bRewardPhase = Save->Phase == ERunPhase::Result || Save->Phase == ERunPhase::EncounterChoice || Save->Phase == ERunPhase::Shop || Save->Phase == ERunPhase::Map;
         const bool bPveReward = bRewardPhase && Save->Result == ECombatResult::Victory && Save->CompletedNodes.Num() % 2 != 0 && !RunPveDifficulty::IsSkipped(Save->TargetRun, Save->CompletedNodes.Num() / 2) && !Save->TargetRun.IsLostCombat(Save->CompletedNodes.Num() - 1);
         if (!bPveReward) return Reward.SchemaVersion == 0 && bEmpty;
-        const int32 GroupIndex = Save->CompletedNodes.Num() / 2;
-        if (!Save->TargetRun.Groups.IsValidIndex(GroupIndex)) return false;
         TArray<FRunMonsterDefinition> Roster;
         TArray<int32> GoldChoices;
         FText RewardError;
-        if (!RunPveDifficulty::Resolve(Save->TargetRun, GroupIndex * 2, Roster, GoldChoices, RewardError)) return false;
+        if (!RunPveDifficulty::Resolve(Save->TargetRun, Save->CompletedNodes.Num() - 1, Roster, GoldChoices, RewardError)) return false;
         if (bItemReward)
         {
             if (!RunCombatRewards::Validate(Reward, Save->ItemShopState, Save->WeaponSkillRules, GoldChoices, RewardError)) return false;
@@ -360,7 +358,8 @@ namespace
         {
             const bool bSnapshot = Save->CompletedNodes.Num() % 2 != 0;
             if (Checkpoint.bHasOpponentSnapshot != bSnapshot) return false;
-            if (bSnapshot && (Checkpoint.OpponentCatalog != Save->TargetRun.OpponentCatalog || !FPartySnapshot::StaticStruct()->CompareScriptStruct(&Checkpoint.OpponentSnapshot, &Save->TargetRun.Groups[Save->CompletedNodes.Num() / 2].Opponent, 0))) return false;
+            const int32 GroupIndex = Save->TargetRun.GetGroupIndex(Save->CompletedNodes.Num());
+            if (bSnapshot && (Checkpoint.OpponentCatalog != Save->TargetRun.OpponentCatalog || !Save->TargetRun.Groups.IsValidIndex(GroupIndex) || !FPartySnapshot::StaticStruct()->CompareScriptStruct(&Checkpoint.OpponentSnapshot, &Save->TargetRun.Groups[GroupIndex].Opponent, 0))) return false;
             if (!bSnapshot && Save->TargetRun.LevelDesign.SchemaVersion == 1)
             {
                 // Match immutable enemy values to the frozen roster while preserving live combat costs and damage.
@@ -659,7 +658,7 @@ bool URunStateSubsystem::CommitCombatCheckpoint(const FCombatCheckpointData& Che
     {
         Save->CombatCheckpoint.bHasOpponentSnapshot = true;
         Save->CombatCheckpoint.OpponentCatalog = TargetRun.OpponentCatalog;
-        Save->CombatCheckpoint.OpponentSnapshot = TargetRun.Groups[CompletedNodes.Num() / 2].Opponent;
+        Save->CombatCheckpoint.OpponentSnapshot = TargetRun.Groups[TargetRun.GetGroupIndex(CompletedNodes.Num())].Opponent;
     }
     for (FRunPartyMember& Member : Save->Party)
     {
@@ -1370,7 +1369,7 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
     {
         // Apply rest inside the unpublished result only after checking both saved and final HP against the old cap.
         // 이전 상한으로 저장 체력과 최종 체력을 확인한 뒤 미공개 결과 안에서만 휴식 회복을 적용합니다.
-        const int32 GroupIndex = CompletedNodes.Num() / 2;
+        const int32 GroupIndex = Save->TargetRun.GetGroupIndex(CompletedNodes.Num());
         const UPartyDefinitionDataAsset* Catalog = Cast<UPartyDefinitionDataAsset>(Save->Catalog.TryLoad());
         if (!Catalog || !Save->TargetRun.LevelDesign.Rules.IsValidIndex(GroupIndex))
         {
@@ -1462,6 +1461,9 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
         // A lost PvP passes like a lost PvE, so the party moves on to the next town and tier without a win.
         // 진 PvP도 진 PvE처럼 넘기므로 파티는 승수 없이 다음 마을·다음 구간으로 갑니다.
         Save->TargetRun.LostCombats.Add(CombatIndex);
+        // The win it missed is still owed, so a lost PvP adds one more tier to the end of the route.
+        // 놓친 승리는 여전히 필요하므로 진 PvP는 경로 끝에 구간 하나를 더합니다.
+        ExtendTargetRoute(*Save);
         Save->GoldRewardState = FRunGoldRewardState();
         for (FRunPartyMember& Member : Save->Party)
         {
