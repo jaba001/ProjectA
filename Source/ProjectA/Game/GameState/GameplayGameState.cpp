@@ -44,18 +44,6 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
         View.EncounterProgress = Run->GetEncounterProgress();
         View.PresentedTownTag = View.EncounterProgress.TownTag;
         View.PresentedTownName = View.EncounterProgress.TownName;
-        // A skipped PvE quest records the PvP town as visited without showing it, so the scenery stays in the skipped quest's town.
-        // 건너뛴 PvE 퀘스트는 PvP 마을을 보여 주지 않고 방문 처리하므로 풍경은 퀘스트를 건너뛴 마을에 머뭅니다.
-        const int32 Boundary = View.EncounterProgress.AfterCompletedNodeCount;
-        const TArray<FGameplayTag>& PveTags = Run->GetTargetRunState().PveDifficulty.SelectedTags;
-        // A lost PvP returns to its own town, so from then on that town is the one presented.
-        // 진 PvP는 자기 마을로 돌아가므로 그 뒤로는 그 마을을 보여 줍니다.
-        const bool bSkippedPve = View.EncounterProgress.IsTownVisit() && Boundary % 2 != 0 && PveTags.IsValidIndex(Boundary / 2) && PveTags[Boundary / 2] == RunPveDifficulty::GetSkippedTag() && !Run->GetTargetRunState().IsLostCombat(Boundary);
-        if (const FRunTownDefinition* SkippedTown = bSkippedPve ? RunTownLayout::SelectTown(Run->GetTargetRunState(), Boundary - 1) : nullptr)
-        {
-            View.PresentedTownTag = SkippedTown->TownTag;
-            View.PresentedTownName = SkippedTown->TownName;
-        }
         View.SkillShopState = Run->GetSkillShopState();
         View.ItemShopState = Run->GetItemShopState();
         // Replicate only displayed stock; candidate catalogs and selection queries stay on the authority.

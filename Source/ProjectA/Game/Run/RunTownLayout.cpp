@@ -41,6 +41,13 @@ namespace
         return FRandomStream(static_cast<int32>(Value));
     }
 
+    // Both boundaries of a PvE and PvP pair draw with the pair's first index.
+    // PvE·PvP 한 쌍의 두 경계는 쌍의 첫 인덱스로 추첨합니다.
+    int32 GetTownIndex(int32 CombatIndex)
+    {
+        return CombatIndex - CombatIndex % 2;
+    }
+
     bool IsSameTown(const FRunTownDefinition& Town, const FRunEncounterProgress& Progress)
     {
         return Progress.TownId == Town.TownId && Progress.TownName.EqualTo(Town.TownName) && Progress.TownTag == Town.TownTag;
@@ -180,7 +187,9 @@ const FRunTownDefinition* RunTownLayout::SelectTown(const FRunTargetState& State
         Candidate.Tags.AddTag(Town.TownTag);
         Candidate.BaseWeight = Town.Weight;
     }
-    FRandomStream Random = MakeStream(State.EncounterSeed, CombatIndex, 0x51ed270bu);
+    // A quest PvE and the PvP after it share one town, so the party returns to the town it left.
+    // 퀘스트 PvE와 그 뒤 PvP는 한 마을을 공유해 파티가 떠난 마을로 돌아옵니다.
+    FRandomStream Random = MakeStream(State.EncounterSeed, GetTownIndex(CombatIndex), 0x51ed270bu);
     TArray<int32> Selected;
     if (!GameplayTagCandidateSelection::Select(Candidates, FGameplayTagQuery(), 1, false, Random, Selected) || !State.Towns.IsValidIndex(Selected[0])) return nullptr;
     return &State.Towns[Selected[0]];
@@ -190,7 +199,7 @@ bool RunTownLayout::SelectOffers(const FRunTargetState& State, int32 CombatIndex
 {
     OutError = NSLOCTEXT("RunTown", "InvalidSelection", "마을 건물에 배치할 인카운터 후보가 부족합니다.");
     const FRunTownDefinition* Town = SelectTown(State, CombatIndex);
-    if (!Town || !SelectTownOffers(*Town, State, CombatIndex, OutOffers)) return false;
+    if (!Town || !SelectTownOffers(*Town, State, GetTownIndex(CombatIndex), OutOffers)) return false;
     OutError = FText::GetEmpty();
     return true;
 }

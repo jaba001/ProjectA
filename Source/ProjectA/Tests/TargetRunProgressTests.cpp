@@ -482,8 +482,9 @@ bool FTargetRunPveQuestSkipTest::RunTest(const FString& Parameters)
         const int32 GoldBefore = Fixture.Run->GetPartyMembers()[0].Gold;
         const FGameplayTag QuestTown = Fixture.Run->GetEncounterProgress().TownTag;
         if (!TestTrue(TEXT("Skipping the quest passes the PvE node without combat"), Fixture.Run->SkipPveQuest())) return false;
-        // The unseen PvP town is recorded, but the scenery and battle stay in the town the party left.
-        // 보지 않은 PvP 마을은 기록되지만 풍경과 전투는 파티가 떠난 마을에 머뭅니다.
+        // The PvP boundary shares the quest's town, so the scenery and battle stay in the town the party left.
+        // PvP 경계는 퀘스트와 같은 마을을 쓰므로 풍경과 전투는 파티가 떠난 마을에 머뭅니다.
+        TestEqual(TEXT("The PvP boundary keeps the quest's town"), Fixture.Run->GetEncounterProgress().TownTag, QuestTown);
         TestEqual(TEXT("The skipped quest keeps presenting the town just left"), FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty()).PresentedTownTag, QuestTown);
         const FRunTargetState& Target = Fixture.Run->GetTargetRunState();
         TestTrue(TEXT("The skipped PvE is recorded and the next node is PvP"), Fixture.Run->GetCompletedNodes().Num() == 1 && Target.PveDifficulty.SelectedTags == TArray<FGameplayTag>{RunPveDifficulty::GetSkippedTag()} && RunPveDifficulty::IsSkipped(Target, 0));
