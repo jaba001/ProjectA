@@ -7,8 +7,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import BakeFormFrameEquipment as importer
 import TownArchitecture as kit
 import TownThemeLib as lib
+import TownWardrobe
 
 FOLDER = "/Game/User_JeHoon/Town/Architecture"
+WARDROBE = "/Game/User_JeHoon/Town/Wardrobe"
 
 
 def run():
@@ -16,14 +18,18 @@ def run():
     replace = "ArchitectureOverwrite" in switches
     chosen = options.get("ArchitectureOnly", "").split(",")
     surface = lib.tint_instance("MI_TownAlloy", importer.FOLDER + "/M_Armory", scalar_values={"보석 발광": 2.3})
-    for name in kit.generate():
-        if chosen != [""] and name not in chosen:
-            continue
-        path = FOLDER + "/" + name
-        if lib.ASSETS.does_asset_exist(path) and not replace:
-            continue
-        mesh = importer.import_mesh(name[3:], surface, replace, FOLDER, kit.WORK)
-        unreal.log(f"Town architecture {name}: {mesh.get_bounding_box()}")
+    batches = [(WARDROBE, TownWardrobe.generate)]
+    if "WardrobeOnly" not in switches:
+        batches.append((FOLDER, kit.generate))
+    for folder, generate in batches:
+        for name in generate():
+            if chosen != [""] and name not in chosen:
+                continue
+            path = folder + "/" + name
+            if lib.ASSETS.does_asset_exist(path) and not replace:
+                continue
+            mesh = importer.import_mesh(name[3:], surface, replace, folder, kit.WORK)
+            unreal.log(f"{path} {mesh.get_bounding_box()}")
 
 
 if __name__ == "__main__":

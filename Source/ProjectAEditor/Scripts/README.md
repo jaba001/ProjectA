@@ -201,8 +201,9 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 | 도구 | 기본 실행 | 옵션·결과 |
 |---|---|---|
 | `RestoreSwordTraceMesh.py` | 유닛 BP 6종의 판정 전용 `Sword` 컴포넌트에 `SM_Sword`(BladeBase/BladeTip 소켓) 복구 | 결과 `Saved/RestoreSwordTraceMesh.json`. |
-| `ImportTownArchitecture.py` | `TownArchitecture.py`와 `TownEmblems.py`로 `Saved/Atelier`에 GLB 작성 후 `Town/Architecture`에 없는 메시만 임포트. ROG 재질은 `MI_TownAlloy`로 연결 | `-ArchitectureOnly=SM_Hearth,SM_SealWheatField`, `-ArchitectureOverwrite` |
+| `ImportTownArchitecture.py` | 건축·문장과 `TownWardrobe.py`의 복식을 `Saved/Atelier`에 GLB로 작성. `Town/Architecture`와 `Town/Wardrobe`에 없는 메시만 임포트하고 `MI_TownAlloy` 연결 | `-WardrobeOnly`로 복식만 선택. 개별 선택은 `-ArchitectureOnly=SM_Hearth,SM_SealWheatField`, 갱신은 `-ArchitectureOverwrite` |
 | `BuildTownThemes.py` | `DISTRICTS`에서 테마를 골라 마을·전투장을 각각 작성. 기존 레벨은 기본 보존 | `-TownOnly=WheatField,Lava`, `-TownOverwrite`로 `Generated`만 교체. 검사 결과 `Saved/Automation/TownThemes/<이름>/Square.json`·`Court.json`, PIE 검사는 `ProjectA.Town.ThemeLevels` |
+| `TownResidents.py` | `BuildTownThemes.py`에서 사용하는 마을별 NPC 구성. `ROSTERS`의 첫 인물은 퀘스트 담당자, 나머지는 상점 슬롯 1~7 순서 | 캐릭터와 대기 동작은 원본 참조. 모자·망토·예복은 레벨에서 머리·등·골반 뼈에 연결된 액터로 편집 |
 | `ConfigureTownOutline.py` | 포커스 테두리를 상점 전체 바깥 둘레에만 그리도록 `M_Town_Outline` 노드 갱신(FocusClosing 픽셀 안에서 둘러싸인 틈은 안쪽 취급), 모든 마을 `HighlightActors`에서 잎(마스크드 양면 식생) 제거 | `-TownOutlineOverwrite`(노드·FocusClosing 다시 씀), `-TownOutlineVerifyOnly`, `-TownOutlineCapture=<Key>`(렌더링 에디터, `Saved/Automation/TownOutline/<Key>`), `-TownOutlineQuit`. 결과 `Saved/Automation/TownOutline.json` |
 | `MigrateTownLevels.py` | 1회성: `Core/Town` 안의 세 마을을 `LEVEL/Towns` 레벨로 옮기고 월드 조명에 `WorldLighting` 태그(이미 실행됨, 레벨이 있으면 중단) | - |
 | `BakeTownCombatArenas.py` | 전투장만 작성. 전투 카메라와 파티 뒤 시점 캡처는 렌더링 에디터에서 `-ExecCmds="py <스크립트 절대 경로>"` 사용 | `-TownArenaOnly=A,B`, `-TownArenaOverwrite`, `-TownArenaCapture`, `-TownArenaQuit`. 출력 `Saved/Automation/TownArenas` |

@@ -97,6 +97,7 @@
 - `Town/Themes/DA_TownTheme_<이름>`이 태그와 소리, 마을(`LEVEL/Towns/Town_<이름>`), 전투장(`LEVEL/Arenas/Arena_<이름>`)을 연결한다. 테마 목록은 `DefaultGame.ini`의 `ProjectATownSettings.Themes`에 둔다.
 - `UTownLevelSubsystem`은 마을 방문 중 전투장을 미리 불러온다. 테마 조명 사용 시 `WorldLighting`, 전투장 표시 시 `CombatFloor`도 숨긴다. 전투장 배경은 충돌·내비게이션에 참여하지 않는다. 두 레벨은 로컬로 스트리밍한다.
 - 광장과 전투장에는 같은 마을 문장을 새긴다. 건축 모듈은 `Town/Architecture`, 표면은 ROG 원본 텍스처를 쓰는 `M_Armory`의 자식 `MI_TownAlloy`다. [에디터 제작 도구](../Source/ProjectAEditor/Scripts/README.md)로 구운 배치는 레벨에서 수정한다.
+- 마을별 퀘스트 담당자와 상인 7명의 종족·복식은 `TownResidents.py`의 `ROSTERS`에 둔다. 캐릭터와 대기 동작은 원본을 참조하고 `Town/Wardrobe`의 모자·망토·예복은 레벨에서 인물의 뼈에 연결한다.
 - 슬롯 7칸: 1 무기, 2 투구, 3 액세서리, 4 갑옷, 5 물약(`POTIONS`), 6 장갑, 7 신발. 장비 상점은 해당 분류 상품을 등급 확률로 진열한다. 상점마다 가판대와 상인 NPC 하나를 둔다. 배치는 마을마다 다르지만 모든 상점·출구·이름표가 전경 카메라에 겹침 없이 보여야 한다(`ProjectA.Town.ThemeLevels` 검사).
 - 마을 Run은 전투 사이에 노드 진행 지도를 띄우지 않는다.
 - 마을 전경에서 건물을 직접 클릭해 들어가며 건물 위에 상점 이름표를 띄운다. 외곽선은 상점 건물에만 그린다.

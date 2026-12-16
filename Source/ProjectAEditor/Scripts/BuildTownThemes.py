@@ -6,6 +6,7 @@ from pathlib import Path
 import unreal
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import TownResidents as residents
 import TownThemeLib as L
 from TownThemeLib import ACTORS, ASSETS, BIOMS, DUNGEON, FOREST, ICE, require, vec
 
@@ -75,7 +76,6 @@ DISTRICTS = {
 }
 HALLS = dict(zip("HIGMBAVDST", ("Hearth", "Inn", "Guild", "Manor", "Bastion", "Abbey", "Vault", "Dome", "Silk", "Belfry")))
 AWNINGS = ["Wine", "Indigo", "Sea", "Copper", "Moss", "Ruby", "Indigo"]
-TRADERS = ["adventure1_1", "adventure2_2", "adventure3_1", "adventure4_2", "adventure5_1", "adventure1_2", "adventure2_1"]
 SKIES = {
     "gold": (5.4, (255, 218, 169), (0.73, 0.57, 0.37), -36, 52),
     "clear": (5.9, (255, 241, 217), (0.48, 0.67, 0.82), -47, -59),
@@ -265,9 +265,8 @@ class District:
             return self.t.offset(x, y, yaw, d, s)
 
         actors.extend(self.t.stall(slot, *offset(501, 0), yaw, counter=KIT + "Counter", banner=None, cloth=None, counter_size=258, z=-9, goods_scale=0.9))
-        keeper = {"Skeleton": "skeleton", "DwarfMine": "dwarf", "OrcTribe": "orc"}.get(self.key, TRADERS[slot])
-        person = self.t.npc(keeper, *offset(371, 0), yaw, 1.0, folder=group, label=f"{self.key}_Slot{slot}_Keeper", start=slot * 0.35)
-        actors.append(person)
+        person, costume = residents.spawn(self.t, slot + 1, *offset(371, 0), yaw)
+        actors.extend([person, *costume])
         self.light(*offset(548, 62), 196, 37, 412)
         if slot == 3:
             self.light(*offset(603, -175), 194, 27, 361, (254, 211, 158))
@@ -289,7 +288,10 @@ class District:
             self.merchant((0, 3, 1, 5, 4, 2, 6)[i], location)
         gate = self.place(self.gate, 2070 if self.key == "DragonBones" else 1775, 0, 180, 1.05, -10, "Waygate")
         self.t.exit(1775, 0, 180, (215, 389, 418), [gate])
-        self.t.quest(-206, -376 if self.plan != 2 else 376, 184, "knight")
+        position = (-206, -376 if self.plan != 2 else 376, 184)
+        person, costume = residents.spawn(self.t, 0, *position)
+        quest = self.t.quest(*position, npc=person, costume=costume)
+        residents.focus_quest(quest, self.t)
         self.t.overview((-4780, 0, 4380), (143, 0, 273), 54)
 
     def landscape(self):
@@ -405,7 +407,8 @@ class District:
                 self.t.fx(SMOKE, *self.point(1970, s * 551), 15, 1.23)
             if key in ("Cat", "Mushroom"):
                 px, py = (996, s * 648) if self.battle else (463, s * 188)
-                self.t.creature("cat" if key == "Cat" else "toad", *self.point(px, py), self.turn + 212, 1.6, -9)
+                size = 1.6 if self.battle else 0.52 if key == "Cat" else 0.86
+                self.t.creature("cat" if key == "Cat" else "toad", *self.point(px, py), self.turn + 212, size, -9)
             if key == "Spider":
                 px, py = (1220, s * 654) if self.battle else (1106, s * 303)
                 self.t.creature("spider", *self.point(px, py), self.turn + 180, 1.33, -6)
@@ -469,7 +472,7 @@ class District:
                 for i in range(3):
                     self.place("Wheat" if key == "WheatField" else "Garden", x - 141, y + s * (i * 154 + 80), 82 + i * 13, 1.27, -12, "Gardens")
                 if key == "Cat":
-                    self.t.creature("cat", x + 81, y, 181 + 58 * s, 2.67, -9)
+                    self.t.creature("cat", x + 81, y, 181 + 58 * s, 0.68, -9)
                 if key in ("Bamboo", "CherryBlossom"):
                     self.place("Beacon", x, y - 93 * s, 0, 1.32, -10, "Temple")
                     self.light(x, y - 93 * s, 243, 29, 501)

@@ -38,7 +38,6 @@ FOREST = ORASOT + "/StylizedForestLandscape/Meshes"
 LOWPOLY = ORASOT + "/LowPolyForestVol2/StaticMeshes/Environment"
 
 IDLE_HUMAN = "/Game/Fantasy_Pack/Animations/2Without_Weapon/Anim_Idle_Without_Weapon"
-IDLE_ADVENTURE = "/Game/Adventures_Pack/Demoscene_UE4/Animations/ThirdPersonIdle"
 NPC = {
     "dwarf": "/Game/Fantasy_Pack/Characters/Dwarf/Mesh/SK_Dwarf",
     "knight": "/Game/Fantasy_Pack/Characters/RPG_Knight/Mesh/SK_Knight_Full",
@@ -61,14 +60,10 @@ CREATURES = {
     "cat": (CREATURE_DIR + "/Meshes/Cat/SK_Cat", CREATURE_DIR + "/Animations/Cat/A_Cat_idle"),
     "toad": (CREATURE_DIR + "/Meshes/Toad/SK_Toad", CREATURE_DIR + "/Animations/Toad/A_Toad_idle"),
 }
-for index in range(1, 6):
-    for variant in ((1, 2, 3) if index == 2 else (1, 2)):
-        NPC["adventure%d_%d" % (index, variant)] = "/Game/Adventures_Pack/Mesh/Adventure_0%d/Mesh_UE4/Full/SK_UE4_Adventure_0%d_Full_0%d" % (index, index, variant)
 # Each character pack ships its own copy of the UE4 mannequin skeleton, so the idle is chosen by the mesh's skeleton.
 # 캐릭터 팩마다 UE4 마네킹 스켈레톤 사본이 따로 있으므로 대기 애니메이션은 메시의 스켈레톤으로 고릅니다.
 IDLES = {
     "/Game/Fantasy_Pack/DemoScene/Mesh/UE4_Mannequin_Skeleton": IDLE_HUMAN,
-    "/Game/Adventures_Pack/Demoscene_UE4/Mesh/UE4_Mannequin_Skeleton": IDLE_ADVENTURE,
     "/Game/Primitive_Characters_Pack/Demoscene_UE4/Mesh/UE4_Mannequin_Skeleton": "/Game/Primitive_Characters_Pack/Demoscene_UE4/Animations/ThirdPersonIdle",
     "/Game/Skeleton_Guard/Demoscene_UE4/Mesh/UE4_Mannequin_Skeleton": "/Game/Skeleton_Guard/Demoscene_UE4/Animations/ThirdPersonIdle",
     "/Game/Fantasy_Pack/Characters/Orc_Hummer/Mesh/SK_Orc_Hummer_Skeleton": "/Game/Fantasy_Pack/Characters/Orc_Hummer/Animations/Anim_Orc_Hummer_Idle",
@@ -601,18 +596,20 @@ class Town:
         self.shops[slot] = {"building": building, "actors": list(actors) + ([keeper_actor] if keeper_actor else []), "keeper": keeper_actor}
         return building
 
-    def quest(self, x, y, facing, keeper="knight", props=True):
+    def quest(self, x, y, facing, keeper="knight", props=True, npc=None, costume=()):
         radians = math.radians(facing)
         behind = (x - math.cos(radians) * 140.0, y - math.sin(radians) * 140.0)
         extras = []
         if props:
             extras.append(self.mesh(DUNGEON + "/furniture/SM_PROP_readingstand_dungeon", behind[0], behind[1], yaw=facing + 90.0, height=150.0, folder="Quest"))
             extras.append(self.mesh(DUNGEON + "/fabrics/SM_PROP_flag_dungeon_01", behind[0] - math.sin(radians) * 150.0, behind[1] + math.cos(radians) * 150.0, yaw=facing + 90.0, height=320.0, folder="Quest"))
-        npc = self.npc(keeper, x, y, facing, 1.4, folder="Quest", label=self.key + "_QuestNpc")
+        if npc is None:
+            npc = self.npc(keeper, x, y, facing, 1.4, folder="Quest", label=self.key + "_QuestNpc")
         building = self._building(self.key + "_QuestGiver", x, y, facing, (230.0, 230.0, 260.0), 260.0, (700.0, 0.0, 300.0))
         building.set_editor_property("quest_giver", True)
         building.set_editor_property("departure", False)
         self.quest_actors = [npc] + extras
+        self.quest_highlights = [npc, *costume]
         return building
 
     def exit(self, x, y, facing, half_extent=(450.0, 450.0, 300.0), actors=None):
@@ -645,7 +642,7 @@ class Town:
             self._focus_light(building)
         quest = self.existing(self.key + "_QuestGiver")
         if quest:
-            quest.set_editor_property("highlight_actors", getattr(self, "quest_actors", [])[:1])
+            quest.set_editor_property("highlight_actors", getattr(self, "quest_highlights", []))
             self._focus_light(quest)
         exit_actor = self.existing(self.key + "_Exit")
         if exit_actor:
