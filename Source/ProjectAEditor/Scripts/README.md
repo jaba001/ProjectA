@@ -219,3 +219,10 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 - `Saved/FormFrame`에 UTF-8로 `.mm` 명세를 둔다. 좌표는 미터 단위이며 높이는 +Y다. 예를 들어 `Pedestal.mm`에 `base = box(1.2, 1, 1.2, bevel=0.03) | align_ymin(0)`을 쓴다.
 - 공통 명령의 기본형에서 `CheckFormFrame.py`와 `-FormFrameSource=Pedestal.mm`을 사용한다. 에디터에서는 MCP로 Python의 `runpy.run_path(스크립트절대경로)["check_formframe"]("Pedestal.mm")`을 호출한다.
 - 실행마다 `Saved/FormFrame` 하위 새 폴더에 GLB·PNG·`model.json`과 UE 임시 임포트 결과 `unreal.json`(메시별 XYZ 크기 cm·재질 슬롯 수)을 쓴다. 채택한 GLB만 에디터에서 `/Game/User_JeHoon/`의 해당 폴더로 임포트한다.
+
+## 41 장착 무기 외형
+
+- `FormFrameEquipment.py`는 일반 Python으로 실행한다. `FormFrameRegalia.py`·`FormFrameShields.py`·`FormFrameStaves.py`의 장비별 형상과 공통 색상표로 `Saved/FormFrame/Atelier`에 모델·미리보기를 만든다. 한 종은 `--item Shield_White`, 생성 파일 교체는 `--overwrite`를 붙인다.
+- `BakeFormFrameEquipment.py`는 기본형 명령으로 카탈로그 경로·재질을 검사한다. 생성 명세가 있으면 크기도 대조한다. 작성할 때는 `-NullRHI`를 `-AllowCommandletRendering -RenderOffscreen`으로 바꾼다.
+- `-FormFrameCreate`는 없는 에셋만 생성한다. `-FormFrameUpdate`는 메시, `-FormFrameUpdateMaterial`은 공통 재질을 덮어쓴다. `-FormFrameItem=Shield_White`는 메시 대상을 한정한다.
+- `/Game/User_JeHoon/Assets/Weapons/SM_<아이템 ID>`는 한 재질 슬롯을 쓴다. `M_Armory`는 ROG의 `T_Detail_N`·`T_MacroVariation`을 직접 참조한다. 정점 RGB는 표면색, 알파는 발광, UV0은 무늬, UV1은 금속성·거칠기다.

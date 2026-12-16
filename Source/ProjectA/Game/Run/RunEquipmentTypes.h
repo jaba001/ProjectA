@@ -113,9 +113,19 @@ struct PROJECTA_API FRunStartingEquipment
 {
     GENERATED_BODY()
 
+    // Only catalogs without design IDs need the original mesh to identify a starting item.
+    // 기획 ID가 없는 카탈로그에서만 원본 메시로 시작 아이템을 식별합니다.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
     FSoftObjectPath Asset;
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
     FGameplayTag SlotTag;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
+    FName ItemId;
+
+    bool Matches(FName CandidateId, const FSoftObjectPath& CandidateAsset) const
+    {
+        return ItemId.IsNone() || CandidateId.IsNone() ? CandidateAsset == Asset : CandidateId == ItemId;
+    }
 };

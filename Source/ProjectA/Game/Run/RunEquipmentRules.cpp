@@ -5,6 +5,7 @@
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/EquipmentCombatRules.h"
+#include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Profession/ProfessionBase.h"
 #include "Unit/UnitDataRules.h"
@@ -13,6 +14,15 @@ DEFINE_LOG_CATEGORY_STATIC(LogRunEquipment, Log, All);
 
 namespace
 {
+    // Saved items retain their catalog identity and stats. Only their weapon mesh and its grip follow the current design.
+    // 저장 아이템의 카탈로그 식별자와 능력치는 유지하고 무기 메시와 그립만 현재 기획을 따릅니다.
+    FSoftObjectPath ResolveVisualSource(const FRunItemDefinition& Item)
+    {
+        if (Item.ItemId.IsNone() || !Item.Tags.HasTag(RunItemShopCatalog::GetWeaponTag())) return Item.Asset;
+        const FRunItemDesignEntry* Entry = RunItemCatalog::FindEntry(Item.ItemId);
+        return Entry ? Entry->VisualAsset : Item.Asset;
+    }
+
     // Keeps ConditionalSkillVersion 1 saves loading with the retired equipment-combination skills; new loadouts use version 2 intrinsic skills.
     // ConditionalSkillVersion 1 저장의 이전 장비 조합 스킬을 유지하기 위한 경로이며 새 장비 구성은 버전 2 기본 스킬을 사용합니다.
     bool AppendConditionalSkills(const FRunPartyMember& Member, TArray<FSoftObjectPath>& Skills, FText& OutError)
@@ -256,7 +266,8 @@ bool RunEquipmentRules::BuildVisuals(const FRunPartyMember& Member, TArray<FRunE
     {
         const FRunItemDefinition& Item = Member.Items[Slot.ItemIndex];
         const FRunEquipmentProfile* Profile = Catalog.ResolveProfile(Item);
-        const FSoftObjectPath VisualAsset = Catalog.ResolveBodyMesh(Item.Asset, Member.Appearance.BodyId);
+        const FSoftObjectPath Source = ResolveVisualSource(Item);
+        const FSoftObjectPath VisualAsset = Catalog.ResolveBodyMesh(Source, Member.Appearance.BodyId);
         UObject* Mesh = VisualAsset.TryLoad();
         OutError = NSLOCTEXT("RunEquipment", "MissingMesh", "장비의 원본 메시를 불러올 수 없습니다. 기존 장비를 유지합니다.");
         if (!Mesh || (!Mesh->IsA<UStaticMesh>() && !Mesh->IsA<USkeletalMesh>())) return false;
@@ -269,11 +280,12 @@ bool RunEquipmentRules::BuildVisuals(const FRunPartyMember& Member, TArray<FRunE
         Visual.PhysicalReduction = Item.PhysicalReduction;
         Visual.AiRules = Item.AiRules;
         Visual.Asset = VisualAsset;
-        Visual.BodyMaterials = Catalog.ResolveBodyMaterials(Item.Asset, Member.Appearance.BodyId);
+        Visual.BodyMaterials = Catalog.ResolveBodyMaterials(Source, Member.Appearance.BodyId);
         // Attachment failures are authoring mismatches, not missing assets.
         // 부착 실패는 에셋 누락이 아니라 슬롯·부착 규칙 불일치입니다.
         OutError = NSLOCTEXT("RunEquipment", "InvalidAttachment", "장비 부착 위치 또는 메시 형식이 슬롯과 맞지 않습니다. 기존 장비를 유지합니다.");
-        if (!Catalog.GetAttachment(*Profile, Item.Asset, Slot.SlotTag, Visual.SocketName, Visual.RelativeTransform, Visual.bFollowBodyPose) || (Visual.bFollowBodyPose && !Mesh->IsA<USkeletalMesh>())) return false;
+        if (!Catalog.GetAttachment(*Profile, Source, Slot.SlotTag, Visual.SocketName, Visual.RelativeTransform, Visual.bFollowBodyPose)
+            || (Visual.bFollowBodyPose && !Mesh->IsA<USkeletalMesh>())) return false;
         OutVisuals.Add(Visual);
         OutError = NSLOCTEXT("RunEquipment", "MissingMesh", "장비의 원본 메시를 불러올 수 없습니다. 기존 장비를 유지합니다.");
         // Extra worn meshes share the primary attachment but carry no tags or combat values.
@@ -307,11 +319,11 @@ void RunEquipmentRules::InitializeStartingEquipment(FRunPartyMember& Member, con
     if (!Profession) return;
     for (const FRunStartingEquipment& Starting : Profession->StartingEquipment)
     {
-        const FRunItemDefinition* Item = Items.FindByPredicate([&Starting](const FRunItemDefinition& Candidate) { return Candidate.Asset == Starting.Asset; });
-        UObject* Mesh = Item ? Item->Asset.TryLoad() : nullptr;
+        const FRunItemDefinition* Item = Items.FindByPredicate([&Starting](const FRunItemDefinition& Candidate) { return Starting.Matches(Candidate.ItemId, Candidate.Asset); });
+        UObject* Mesh = Item ? ResolveVisualSource(*Item).TryLoad() : nullptr;
         if (!Mesh || (!Mesh->IsA<UStaticMesh>() && !Mesh->IsA<USkeletalMesh>()))
         {
-            UE_LOG(LogRunEquipment, Warning, TEXT("Starting equipment unavailable; slot remains empty: %s / 시작 장비 원본 없음: %s"), *Member.ClassId.ToString(), *Starting.Asset.ToString());
+            UE_LOG(LogRunEquipment, Warning, TEXT("시작 장비를 찾을 수 없어 슬롯을 비웁니다. 직업 %s, 아이템 %s"), *Member.ClassId.ToString(), *Starting.ItemId.ToString());
             continue;
         }
         FRunPartyMember Candidate = Member;
@@ -323,7 +335,7 @@ void RunEquipmentRules::InitializeStartingEquipment(FRunPartyMember& Member, con
         FText Error;
         if (!Apply(Candidate, Command, Error))
         {
-            UE_LOG(LogRunEquipment, Warning, TEXT("Starting equipment unsupported; slot remains empty: %s / 시작 장비 설정 확인: %s"), *Starting.Asset.ToString(), *Error.ToString());
+            UE_LOG(LogRunEquipment, Warning, TEXT("시작 장비를 장착할 수 없어 슬롯을 비웁니다. 아이템 %s, 사유 %s"), *Starting.ItemId.ToString(), *Error.ToString());
             continue;
         }
         Member = MoveTemp(Candidate);

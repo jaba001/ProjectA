@@ -204,6 +204,7 @@ bool RunItemCatalog::LoadFromString(FString CsvText, TArray<FRunItemDefinition>&
             if (Part == 0) Item.Asset = Path;
             else Item.ExtraVisualAssets.Add(Path);
         }
+        Entry.VisualAsset = Item.Asset;
         TArray<FString> SkillParts;
         FString(Row[ItemDesignColumn::Linked]).ParseIntoArray(SkillParts, TEXT(";"));
         for (const FString& Part : SkillParts)

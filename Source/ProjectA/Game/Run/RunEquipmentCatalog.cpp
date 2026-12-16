@@ -87,6 +87,12 @@ URunEquipmentCatalog::URunEquipmentCatalog()
     // 손잡이 중심과 칼날 방향은 각 메시의 긴 축 단면을 측정해 정했습니다.
     const FQuat EdgeFromY(FVector::ZAxisVector, -HALF_PI);
     FRunEquipmentProfile Dagger = MakeWeaponProfile(TEXT("Dagger"), TEXT("Item.Weapon.Dagger"));
+    // The original designs share a palm-centred pivot. Keep the previous corrections for items without design IDs.
+    // 자체 제작 모델은 손바닥 중심 피벗을 공유하며 기획 ID가 없는 아이템에는 기존 보정을 유지합니다.
+    AddBladeGrips(Dagger, TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Weapon_Dagger_White.SM_Weapon_Dagger_White"), FQuat::Identity, 0.0, 1.0);
+    AddBladeGrips(Dagger, TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Weapon_Dagger_Blue.SM_Weapon_Dagger_Blue"), FQuat::Identity, 0.0, 1.0);
+    AddBladeGrips(Dagger, TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Weapon_Dagger_Purple.SM_Weapon_Dagger_Purple"), FQuat::Identity, 0.0, 1.0);
+    AddBladeGrips(Dagger, TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Weapon_Dagger_Orange.SM_Weapon_Dagger_Orange"), FQuat::Identity, 0.0, 1.0);
     AddBladeGrips(Dagger, TEXT("/Game/Weapon_Pack/Mesh/Weapons/Weapons_Kit/SM_Dagger_1.SM_Dagger_1"), FQuat::Identity, 0.0, 1.0);
     AddBladeGrips(Dagger, TEXT("/Game/Weapon_Pack/Mesh/Weapons/Weapons_Kit/SM_Dagger_2.SM_Dagger_2"), FQuat::Identity, -3.0, 1.0);
     AddBladeGrips(Dagger, TEXT("/Game/Assassin/Mesh/Separated_Mesh/Weapon/SM_dagger_Mesh.SM_dagger_Mesh"), FQuat::Identity, -2.0, 1.0);
@@ -95,6 +101,13 @@ URunEquipmentCatalog::URunEquipmentCatalog()
 
     FRunEquipmentProfile Shield = MakeWeaponProfile(TEXT("Shield"), TEXT("Item.Weapon.Shield"));
     Shield.AllowedSlots.RemoveTag(TAG_EquipmentMainHand);
+    // Keep the crest upright in the mannequin's idle pose.
+    // 마네킹의 대기 자세에서 방패 문장이 똑바로 서도록 맞춥니다.
+    const FTransform CrestUp(FRotator(90.0, 0.0, 0.0));
+    AddAssetGrip(Shield, TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Shield_White.SM_Shield_White"), TAG_EquipmentOffHand, TEXT("hand_l"), CrestUp);
+    AddAssetGrip(Shield, TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Shield_Blue.SM_Shield_Blue"), TAG_EquipmentOffHand, TEXT("hand_l"), CrestUp);
+    AddAssetGrip(Shield, TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Shield_Orange.SM_Shield_Orange"), TAG_EquipmentOffHand, TEXT("hand_l"), CrestUp);
+    AddAssetGrip(Shield, TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Shield_Thorns.SM_Shield_Thorns"), TAG_EquipmentOffHand, TEXT("hand_l"), CrestUp);
     // These shields lie flat in XY; turn them upright like the original shield (face in XZ, body toward +Y) and fit its size.
     // 이 방패들은 XY 평면에 누워 있으므로 기존 방패처럼 세우고(면 XZ, 몸체 +Y) 크기를 맞춥니다.
     const FTransform UprightShield(FQuat(FMatrix(FVector(1.0, 0.0, 0.0), FVector(0.0, 0.0, -1.0), FVector(0.0, 1.0, 0.0), FVector::ZeroVector)), FVector::ZeroVector, FVector(0.8));
@@ -138,6 +151,17 @@ URunEquipmentCatalog::URunEquipmentCatalog()
     Profiles.Add(MoveTemp(Bow));
 
     FRunEquipmentProfile OneHandedSword = MakeWeaponProfile(TEXT("OneHandedSword"), TEXT("Item.Weapon.Sword"));
+    const TCHAR* CenteredSwords[] =
+    {
+        TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Weapon_Sword_White.SM_Weapon_Sword_White"),
+        TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Weapon_Sword_Blue.SM_Weapon_Sword_Blue"),
+        TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Weapon_Sword_Orange.SM_Weapon_Sword_Orange")
+    };
+    for (const TCHAR* Asset : CenteredSwords)
+    {
+        OneHandedSword.ItemAssets.Add(FSoftObjectPath(Asset));
+        AddBladeGrips(OneHandedSword, Asset, FQuat::Identity, 0.0, 1.0);
+    }
     OneHandedSword.ItemAssets.Add(FSoftObjectPath(TEXT("/Game/Weapon_Pack/Mesh/Weapons/Weapons_Kit/SM_Sword.SM_Sword")));
     OneHandedSword.ItemAssets.Add(FSoftObjectPath(TEXT("/Game/InfinityBladeWeapons/Weapons/Blade/Swords/Blade_SwordA/SK_Blade_SwordA.SK_Blade_SwordA")));
     OneHandedSword.ItemAssets.Add(FSoftObjectPath(TEXT("/Game/InfinityBladeWeapons/Weapons/Blade/Swords/Blade_DragonSword/SK_Blade_DragonSword.SK_Blade_DragonSword")));
@@ -158,6 +182,8 @@ URunEquipmentCatalog::URunEquipmentCatalog()
     Profiles.Add(MoveTemp(TwoHandedSword));
 
     FRunEquipmentProfile StartingStaff = MakeWeaponProfile(TEXT("StartingStaff"), TEXT("Item.Weapon.StaffWand"));
+    StartingStaff.ItemAssets.Add(FSoftObjectPath(TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Weapon_Staff_White.SM_Weapon_Staff_White")));
+    StartingStaff.ItemAssets.Add(FSoftObjectPath(TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Weapon_Staff_White.SM_Weapon_Staff_White")));
     StartingStaff.ItemAssets.Add(FSoftObjectPath(TEXT("/Game/MageStaff_FreeWeapons/SM_Staff_01.SM_Staff_01")));
     StartingStaff.OccupiedSlots = StartingStaff.AllowedSlots;
     StartingStaff.PreferredSlot = TAG_EquipmentMainHand;
@@ -190,6 +216,7 @@ URunEquipmentCatalog::URunEquipmentCatalog()
     TwoHanded.Add(MakeTwoHanded(TEXT("DesignTwoHandedSword"), TEXT("Item.Weapon.Sword"), TAG_EquipmentMainHand));
     TwoHanded.Add(MakeTwoHanded(TEXT("DesignStaff"), TEXT("Item.Weapon.StaffWand"), TAG_EquipmentMainHand));
     TwoHanded.Add(MakeTwoHanded(TEXT("DesignTowerShield"), TEXT("Item.Weapon.Shield"), TAG_EquipmentOffHand));
+    AddAssetGrip(TwoHanded[2], TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Shield_Purple.SM_Shield_Purple"), TAG_EquipmentOffHand, TEXT("hand_l"), CrestUp);
     // The Staff of Ancients starts at its butt (Z 0~157); move its shaft below the head (Z 60) into the fist.
     // 고대의 지팡이는 원점이 밑동(Z 0~157)이므로 머리 아래 자루(Z 60)를 주먹으로 옮깁니다.
     AddBladeGrips(TwoHanded[1], TEXT("/Game/InfinityBladeWeapons/Weapons/Staff/StaticMesh/SM_Stf_StaffofAncients.SM_Stf_StaffofAncients"), FQuat::Identity, 60.0, 1.0);

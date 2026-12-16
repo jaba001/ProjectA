@@ -3,11 +3,12 @@
 #include "CoreMinimal.h"
 #include "Game/Run/RunItemShopTypes.h"
 
-// Display text of one design row, kept beside the game item for the encyclopedia and tooltips.
-// 백과사전과 툴팁을 위해 게임 아이템 옆에 보관하는 기획 행의 표시 문구입니다.
+// Current presentation of one design row, independent of the frozen Run catalog.
+// Run에 고정한 카탈로그와 별개로 읽는 기획 행의 현재 표시 정보입니다.
 struct PROJECTA_API FRunItemDesignEntry
 {
     FName ItemId;
+    FSoftObjectPath VisualAsset;
     FText DisplayName;
     FString Category;
     FString EquipmentType;
@@ -43,7 +44,7 @@ namespace RunItemCatalog
     PROJECTA_API bool Load(TArray<FRunItemDefinition>& OutItems, TArray<FRunItemDesignEntry>* OutEntries, FText& OutError);
     PROJECTA_API bool LoadFromString(FString CsvText, TArray<FRunItemDefinition>& OutItems, TArray<FRunItemDesignEntry>* OutEntries, FText& OutError);
 
-    // Design text for an item id, loaded once per process.
-    // 아이템 ID의 기획 문구이며 프로세스당 한 번 읽습니다.
+    // Presentation data by item ID, loaded once per process.
+    // 아이템 ID별 표시 정보이며 프로세스당 한 번 읽습니다.
     PROJECTA_API const FRunItemDesignEntry* FindEntry(FName ItemId);
 }

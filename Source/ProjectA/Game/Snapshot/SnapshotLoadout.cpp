@@ -86,7 +86,7 @@ void SnapshotLoadout::PickItems(FName ClassId, int32 Tier, FRandomStream& Random
     // 무기는 직업 시작 무기와 같은 장비 프로필을 유지하며 단계 등급으로 고릅니다.
     for (const FRunStartingEquipment& Starting : Profession->StartingEquipment)
     {
-        const FRunItemDefinition* Base = Catalog.FindByPredicate([&Starting](const FRunItemDefinition& Item) { return !Item.ItemId.IsNone() && Item.Asset == Starting.Asset; });
+        const FRunItemDefinition* Base = Catalog.FindByPredicate([&Starting](const FRunItemDefinition& Item) { return !Item.ItemId.IsNone() && Starting.Matches(Item.ItemId, Item.Asset); });
         const FRunEquipmentProfile* BaseProfile = Base ? EquipmentCatalog.ResolveProfile(*Base) : nullptr;
         if (!BaseProfile) continue;
         TArray<const FRunItemDefinition*> Graded;

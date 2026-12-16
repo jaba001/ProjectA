@@ -1,7 +1,24 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunEquipmentCatalog.h"
+#include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunItemCatalog.h"
+#include "Game/Run/RunItemShopCatalog.h"
+#include "Game/Snapshot/SnapshotLoadout.h"
+#include "Materials/MaterialInterface.h"
+#include "Profession/ProfessionBase.h"
+#include "StaticMeshResources.h"
+#include "Unit/CharacterEquipmentComponent.h"
+#include "Unit/UnitBase.h"
+#include "UObject/StrongObjectPtr.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunEquipmentAssetGripTest, "ProjectA.Run.Equipment.AssetGrips", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -29,6 +46,151 @@ bool FRunEquipmentAssetGripTest::RunTest(const FString& Parameters)
     FName TowerSocket;
     FTransform TowerGrip;
     TestTrue(TEXT("The tower shield has an upright asset grip"), TowerShield && URunEquipmentCatalog::GetAttachment(*TowerShield, FSoftObjectPath(TEXT("/Game/Fantastic_Dungeon_Pack/meshes/props/tools/SM_PROP_weapon_shield_dungeon_01.SM_PROP_weapon_shield_dungeon_01")), Off, TowerSocket, TowerGrip, bFollow) && TowerSocket == TEXT("hand_l") && !TowerGrip.GetRotation().Equals(FQuat::Identity));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunWeaponVisualTest, "ProjectA.Run.Equipment.WeaponVisuals", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunWeaponVisualTest::RunTest(const FString& Parameters)
+{
+    TArray<FRunItemDefinition> Items;
+    FText Error;
+    if (!TestTrue(TEXT("기획 카탈로그 로드"), RunItemShopCatalog::Load(Items, Error))) return false;
+    const UWorld::InitializationValues Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true)
+        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false);
+    TStrongObjectPtr<UWorld> TestWorld(UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values));
+    if (!TestNotNull(TEXT("장착 검사용 월드"), TestWorld.Get())) return false;
+    ON_SCOPE_EXIT
+    {
+        TestWorld->DestroyWorld(false);
+    };
+    USkeletalMesh* Body = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/ROG_Modular_Armor/Characters/UE5_Mannequins/Quinn/SK_Quinn.SK_Quinn"));
+    AUnitBase* Unit = TestWorld->SpawnActor<AUnitBase>();
+    if (!TestNotNull(TEXT("퀸 메시"), Body) || !TestNotNull(TEXT("장착 유닛"), Unit)) return false;
+    if (!TestNotNull(TEXT("장비 컴포넌트"), Unit->CharacterEquipment.Get())) return false;
+    Unit->GetMesh()->SetSkeletalMeshAsset(Body);
+    const auto Attach = [Unit](const TArray<FRunEquipmentVisual>& Visuals, const UStaticMesh* Mesh)
+    {
+        if (!Unit->CharacterEquipment->SetEquipment(true, Visuals)) return false;
+        for (USceneComponent* Child : Unit->GetMesh()->GetAttachChildren())
+        {
+            const UStaticMeshComponent* Part = Cast<UStaticMeshComponent>(Child);
+            if (!Part || Part->GetStaticMesh() != Mesh) continue;
+            return Part->IsRegistered()
+                && Part->GetAttachSocketName() == Visuals[0].SocketName
+                && Part->GetRelativeTransform().Equals(Visuals[0].RelativeTransform, 0.001);
+        }
+        return false;
+    };
+    const URunEquipmentCatalog& Catalog = URunEquipmentCatalog::Get();
+    const FGameplayTag Main = URunEquipmentCatalog::GetWeaponSlot(0);
+    const FGameplayTag Off = URunEquipmentCatalog::GetWeaponSlot(1);
+    const FGameplayTag Shield = FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Shield"));
+    TSet<FSoftObjectPath> Meshes;
+    FRunPartyMember Member;
+    Member.bCreated = true;
+    Member.bHasSkillLoadout = true;
+    Member.Equipment.bHasLoadout = true;
+    FRunEquipmentSlot& Slot = Member.Equipment.Slots.AddDefaulted_GetRef();
+    Slot.ItemIndex = 0;
+    for (const FRunItemDefinition& Item : Items)
+    {
+        if (!Item.Tags.HasTag(RunItemShopCatalog::GetWeaponTag())) continue;
+        const FString Id = Item.ItemId.ToString();
+        TestTrue(Id + TEXT(" 전용 경로"), Item.Asset.GetLongPackageName() == TEXT("/Game/User_JeHoon/Assets/Weapons/SM_") + Id);
+        TestFalse(Id + TEXT(" 외형 중복 없음"), Meshes.Contains(Item.Asset));
+        Meshes.Add(Item.Asset);
+        const UStaticMesh* Mesh = Cast<UStaticMesh>(Item.Asset.TryLoad());
+        if (!TestNotNull(Id + TEXT(" 스태틱 메시"), Mesh)) return false;
+        // M_Armory reads both colour and glow from the vertex colour stream.
+        // M_Armory는 정점 색 스트림에서 표면색과 발광량을 함께 읽습니다.
+        const FStaticMeshRenderData* RenderData = Mesh->GetRenderData();
+        if (!TestTrue(Id + TEXT(" LOD0 데이터"), RenderData && RenderData->LODResources.IsValidIndex(0))) return false;
+        const FStaticMeshVertexBuffers& Buffers = RenderData->LODResources[0].VertexBuffers;
+        const uint32 Vertices = Buffers.PositionVertexBuffer.GetNumVertices();
+        TestTrue(Id + TEXT(" 모든 정점에 색상 존재"), Vertices > 0 && Buffers.ColorVertexBuffer.GetNumVertices() == Vertices);
+        TestTrue(Id + TEXT(" 표면 무늬와 금속성 UV 채널"), Buffers.StaticMeshVertexBuffer.GetNumTexCoords() >= 2);
+        TestTrue(Id + TEXT(" 유효한 크기와 재질 슬롯"), Mesh->GetBoundingBox().GetSize().GetMin() > 0.0 && !Mesh->GetStaticMaterials().IsEmpty());
+        for (const FStaticMaterial& Material : Mesh->GetStaticMaterials()) TestTrue(Id + TEXT(" 재질 연결"), Material.MaterialInterface != nullptr);
+        const FRunEquipmentProfile* Profile = Catalog.ResolveProfile(Item);
+        if (!TestNotNull(Id + TEXT(" 장착 프로필"), Profile)) return false;
+        const bool bBack = Item.Tags.HasTag(EquipmentCombatRules::QuiverTag);
+        const bool bShield = Item.Tags.HasTag(Shield);
+        const bool bBow = Item.Tags.HasTag(EquipmentCombatRules::CommonBowTag);
+        const bool bTwoHanded = Item.Tags.HasTag(RunItemCatalog::GetTwoHandedTag());
+        Member.Items = { Item };
+        Slot.SlotTag = bBack || bShield ? Off : Main;
+        TestEqual(Id + TEXT(" 슬롯 점유 수"), Catalog.GetOccupiedSlots(*Profile, Slot.SlotTag).Num(), bTwoHanded ? 2 : 1);
+        TArray<FRunEquipmentVisual> Visuals;
+        if (!TestTrue(Id + TEXT(" 장착 표시"), RunEquipmentRules::BuildVisuals(Member, Visuals, Error) && Visuals.Num() == 1)) return false;
+        const FRunEquipmentVisual Visual = Visuals[0];
+        const FName Socket = bBack ? TEXT("spine_03") : (bShield || bBow ? TEXT("hand_l") : TEXT("hand_r"));
+        TestTrue(Id + TEXT(" 부착 소켓과 메시"), Visual.SocketName == Socket && Visual.Asset == Item.Asset);
+        TestTrue(Id + TEXT(" 퀸 소켓 부착"), Attach(Visuals, Mesh));
+        if (bShield) TestTrue(Id + TEXT(" 방패 문장 방향"), Visual.RelativeTransform.GetRotation().Equals(FRotator(90.0, 0.0, 0.0).Quaternion(), 0.001));
+        TestTrue(Id + TEXT(" 원래 크기와 태그"), Visual.RelativeTransform.GetScale3D().Equals(FVector::OneVector) && Visual.ItemTags == Item.Tags);
+        if (bBack)
+        {
+            // The seven frozen quiver rows once shared a single path.
+            // 저장된 화살통 7종은 한 경로를 공유하므로 ID로 외형을 구별합니다.
+            const FSoftObjectPath Shared(TEXT("/Game/PurePoly/FreeLowPolyFantasyRPGWeapons/Meshes/SM_PP_Theme_01_Quiver_001.SM_PP_Theme_01_Quiver_001"));
+            Member.Items[0].Asset = Shared;
+            if (!TestTrue(Id + TEXT(" 저장 화살통 장착"), RunEquipmentRules::BuildVisuals(Member, Visuals, Error) && Visuals.Num() == 1)) return false;
+            TestTrue(Id + TEXT(" 원본 저장 유지와 개별 외형"), Member.Items[0].Asset == Shared && Visuals[0].Asset == Item.Asset);
+        }
+        else if (!bBow && !bShield)
+        {
+            TestTrue(Id + TEXT(" 손바닥 중심"), Visual.RelativeTransform.GetTranslation().Size() > 1.0);
+            if (bTwoHanded) continue;
+            Slot.SlotTag = Off;
+            if (!TestTrue(Id + TEXT(" 보조 손 장착"), RunEquipmentRules::BuildVisuals(Member, Visuals, Error) && Visuals.Num() == 1)) return false;
+            TestTrue(Id + TEXT(" 퀸 보조 손 부착"), Attach(Visuals, Mesh));
+            TestTrue(Id + TEXT(" 좌우 그립 대칭"), Visuals[0].SocketName == TEXT("hand_l") && Visuals[0].RelativeTransform.GetTranslation().Equals(-Visual.RelativeTransform.GetTranslation(), 0.01));
+        }
+    }
+    TestEqual(TEXT("무기 외형 수"), Meshes.Num(), 31);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunWeaponSavedVisualTest, "ProjectA.Run.Equipment.SavedWeaponVisuals", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunWeaponSavedVisualTest::RunTest(const FString& Parameters)
+{
+    TArray<FRunItemDefinition> Items;
+    FText Error;
+    if (!TestTrue(TEXT("기획 카탈로그 로드"), RunItemShopCatalog::Load(Items, Error))) return false;
+    for (FName ClassId : UProfessionBase::GetPlayableIds())
+    {
+        const UProfessionBase* Profession = UProfessionBase::FindProfession(ClassId);
+        if (!TestNotNull(ClassId.ToString(), Profession)) return false;
+        TArray<FRunItemDefinition> Saved = Items;
+        for (const FRunStartingEquipment& Starting : Profession->StartingEquipment)
+        {
+            FRunItemDefinition* Item = Saved.FindByPredicate([&Starting](const FRunItemDefinition& Entry) { return Entry.ItemId == Starting.ItemId; });
+            if (!TestNotNull(Starting.ItemId.ToString(), Item)) return false;
+            Item->Asset = Starting.Asset;
+            Item->WeaponDamage = 7.f;
+        }
+        FRunPartyMember Member;
+        Member.bCreated = true;
+        Member.bHasSkillLoadout = true;
+        Member.ClassId = ClassId;
+        RunEquipmentRules::InitializeStartingEquipment(Member, Saved);
+        TArray<FRunEquipmentVisual> Visuals;
+        if (!TestTrue(TEXT("저장 카탈로그 시작 장비"), RunEquipmentRules::BuildVisuals(Member, Visuals, Error) && Visuals.Num() == Profession->StartingEquipment.Num())) return false;
+        FRandomStream Random(17);
+        TArray<FName> Picked;
+        SnapshotLoadout::PickItems(ClassId, 0, Random, Saved, Picked);
+        for (int32 Index = 0; Index < Visuals.Num(); ++Index)
+        {
+            const FRunStartingEquipment& Starting = Profession->StartingEquipment[Index];
+            const FRunEquipmentVisual& Visual = Visuals[Index];
+            const FRunItemDesignEntry* Entry = RunItemCatalog::FindEntry(Starting.ItemId);
+            TestTrue(TEXT("시작 장비 경로와 수치 보존"), Member.Items[Index].Asset == Starting.Asset && Visual.WeaponDamage == 7.f);
+            TestTrue(TEXT("시작 장비 외형 전환"), Entry && Entry->VisualAsset == Visual.Asset);
+            TestTrue(TEXT("스냅샷 시작 장비 선택"), Picked.Contains(Starting.ItemId));
+        }
+    }
     return true;
 }
 

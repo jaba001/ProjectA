@@ -11,5 +11,5 @@ UMageProfession::UMageProfession()
     Strength = 1.0f;
     Speed = 5.0f;
     Intelligence = 10.0f;
-    StartingEquipment.Add({ FSoftObjectPath(TEXT("/Game/MageStaff_FreeWeapons/SM_Staff_01.SM_Staff_01")), URunEquipmentCatalog::GetWeaponSlot(0) });
+    StartingEquipment.Add({ FSoftObjectPath(TEXT("/Game/MageStaff_FreeWeapons/SM_Staff_01.SM_Staff_01")), URunEquipmentCatalog::GetWeaponSlot(0), TEXT("Weapon_Staff_White") });
 }
