@@ -41,6 +41,9 @@ namespace CombatStatusRules
     // Stack a value status by addition; freeze and confusion reserve the next round instead.
     // 수치형 상태는 합산하고 빙결·혼란은 다음 라운드를 예약합니다.
     PROJECTA_API void AddValueStatus(TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status, int32 Value, const FTuning& Tuning);
+
+    // Reserve the next round; a freeze or confusion that is already active stays active and also covers that single next round.
+    // 다음 라운드를 예약하며, 이미 발동 중인 빙결·혼란은 풀리지 않고 그 다음 한 라운드까지 이어집니다.
     PROJECTA_API void ReserveNextRound(TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status);
 
     PROJECTA_API int32 NextBurn(int32 Burn, ECombatBurnDecay Decay);

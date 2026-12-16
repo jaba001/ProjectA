@@ -75,6 +75,50 @@ bool FCombatStatusRulesTest::RunTest(const FString& Parameters)
     CombatStatusRules::AdvancePlanningBoundary(Control);
     TestFalse(TEXT("Repeated freeze does not extend to a second round."), CombatStatusRules::LocksPlan(Control));
 
+    // Reapplying an active freeze or confusion never releases it; it only adds the single next boundary window.
+    // 발동 중인 빙결·혼란을 다시 부여해도 풀리지 않으며 다음 경계 구간 하나만 더합니다.
+    const TArray<FGameplayTag> ControlStatuses = {Status_Frozen, Status_Confused};
+    for (const FGameplayTag& Status : ControlStatuses)
+    {
+        TArray<FCombatStatusEntry> Active;
+        CombatStatusRules::ReserveNextRound(Active, Status);
+        CombatStatusRules::AdvancePlanningBoundary(Active);
+        CombatStatusRules::ReserveNextRound(Active, Status);
+        CombatStatusRules::ReserveNextRound(Active, Status);
+        TestTrue(TEXT("Reapplying an active control status keeps it active."), CombatStatusRules::IsActiveThisRound(Active, Status));
+        TestTrue(TEXT("The extended entry stays valid for checkpoints."), Active.Num() == 1 && CombatStatusRules::IsValidEntry(Active[0]));
+        CombatStatusRules::AdvancePlanningBoundary(Active);
+        TestTrue(TEXT("The reapplied control status covers the next window."), CombatStatusRules::IsActiveThisRound(Active, Status));
+        CombatStatusRules::AdvancePlanningBoundary(Active);
+        TestFalse(TEXT("Repeated reapplication adds only one window."), CombatStatusRules::Has(Active, Status));
+
+        // One hit in every window keeps the status going, one window at a time.
+        // 구간마다 한 번씩 맞으면 한 구간씩 이어집니다.
+        TArray<FCombatStatusEntry> Chained;
+        CombatStatusRules::ReserveNextRound(Chained, Status);
+        for (int32 Window = 0; Window < 3; ++Window)
+        {
+            CombatStatusRules::AdvancePlanningBoundary(Chained);
+            TestTrue(TEXT("A hit in every window keeps the control status active."), CombatStatusRules::IsActiveThisRound(Chained, Status));
+            CombatStatusRules::ReserveNextRound(Chained, Status);
+        }
+        CombatStatusRules::AdvancePlanningBoundary(Chained);
+        TestTrue(TEXT("The last hit still covers the window after it."), CombatStatusRules::IsActiveThisRound(Chained, Status));
+        CombatStatusRules::AdvancePlanningBoundary(Chained);
+        TestFalse(TEXT("The chain ends one window after the last hit."), CombatStatusRules::Has(Chained, Status));
+    }
+
+    // A stored value above the extension marker still adds one window only.
+    // 저장된 수치가 연장 표시보다 커도 한 구간만 더합니다.
+    TArray<FCombatStatusEntry> Stored;
+    FCombatStatusEntry& Oversized = Stored.AddDefaulted_GetRef();
+    Oversized.Status = Status_Frozen;
+    Oversized.Value = 99;
+    CombatStatusRules::AdvancePlanningBoundary(Stored);
+    TestTrue(TEXT("An oversized stored value keeps one more window."), CombatStatusRules::IsActiveThisRound(Stored, Status_Frozen));
+    CombatStatusRules::AdvancePlanningBoundary(Stored);
+    TestFalse(TEXT("An oversized stored value never extends past one window."), CombatStatusRules::Has(Stored, Status_Frozen));
+
     FCombatStatusEntry Stun;
     Stun.Status = Status_Stunned;
     Stun.Value = 1;

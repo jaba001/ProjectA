@@ -32,6 +32,14 @@ namespace
     {
         return static_cast<int32>(FMath::Clamp<int64>(static_cast<int64>(A) + B, 0, MAX_int32));
     }
+
+    // Freeze and confusion are active while their reservation counter is zero.
+    // 빙결·혼란은 예약 카운터가 0인 동안 발동 중입니다.
+    bool IsActiveControl(const FCombatStatusEntry& Entry)
+    {
+        const bool bControl = Entry.Status == Status_Frozen || Entry.Status == Status_Confused;
+        return bControl && Entry.RemainingRounds == 0;
+    }
 }
 
 CombatStatusRules::FTuning CombatStatusRules::FTuning::FromSettings()
@@ -98,6 +106,13 @@ void CombatStatusRules::ReserveNextRound(TArray<FCombatStatusEntry>& Entries, co
 {
     if (Status != Status_Frozen && Status != Status_Confused) return;
     FCombatStatusEntry* Entry = Find(Entries, Status);
+    // An active entry stays active and also covers the single next round; Value 2 marks that until the boundary.
+    // 발동 중인 항목은 풀리지 않고 다음 한 라운드까지 이어지며, 경계가 올 때까지 Value 2로 표시합니다.
+    if (Entry && IsActiveControl(*Entry))
+    {
+        Entry->Value = 2;
+        return;
+    }
     if (!Entry)
     {
         Entry = &Entries.AddDefaulted_GetRef();
@@ -134,6 +149,14 @@ TArray<CombatStatusRules::FRoundEndDamage> CombatStatusRules::TickRoundEnd(TArra
 
 void CombatStatusRules::AdvancePlanningBoundary(TArray<FCombatStatusEntry>& Entries)
 {
+    // An active freeze or confusion that was applied again is reserved once more, so the decrement below keeps it active for one more round.
+    // 발동 중에 다시 부여된 빙결·혼란은 한 번 더 예약해, 아래 감소 뒤에도 한 라운드 더 발동 상태로 남깁니다.
+    for (FCombatStatusEntry& Entry : Entries)
+    {
+        if (!IsActiveControl(Entry) || Entry.Value <= 1) continue;
+        Entry.Value = 1;
+        Entry.RemainingRounds = 1;
+    }
     Entries.RemoveAll([](const FCombatStatusEntry& Entry) { return UsesDuration(Entry.Status) && Entry.RemainingRounds <= 0; });
     for (FCombatStatusEntry& Entry : Entries)
     {
@@ -144,7 +167,7 @@ void CombatStatusRules::AdvancePlanningBoundary(TArray<FCombatStatusEntry>& Entr
 bool CombatStatusRules::IsActiveThisRound(const TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status)
 {
     const FCombatStatusEntry* Entry = Find(Entries, Status);
-    return Entry && (Status == Status_Frozen || Status == Status_Confused) && Entry->RemainingRounds == 0;
+    return Entry && IsActiveControl(*Entry);
 }
 
 bool CombatStatusRules::LocksPlan(const TArray<FCombatStatusEntry>& Entries)

@@ -30,6 +30,8 @@ struct PROJECTA_API FCombatStatusEntry
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame, Category = "Status")
     FGameplayTag Status;
 
+    // Strength of burn, poison, bleeding, chill and shock. Freeze and confusion keep 1, or 2 while an active entry also covers the next boundary.
+    // 화상·중독·출혈·냉각·감전의 세기입니다. 빙결·혼란은 1이며, 발동 중인 항목이 다음 경계까지 이어질 때만 2입니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame, Category = "Status")
     int32 Value = 0;
 

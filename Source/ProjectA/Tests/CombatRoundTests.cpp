@@ -35,6 +35,7 @@
 #include "UObject/StrongObjectPtr.h"
 #include "Tests/CombatChainTestHelpers.h"
 #include "Combat/Round/CombatConsumableRules.h"
+#include "Combat/Round/CombatStatusRules.h"
 #include "Combat/Round/CombatStatusSettings.h"
 #include "Misc/ScopeExit.h"
 #include <limits>
@@ -2806,6 +2807,95 @@ bool FCombatRoundAutoBattleSharedCooldownTest::RunTest(const FString& Parameters
     // 첫 단계부터 스킬별 시작 쿨타임을 표시하며 첫 사용은 그 시간이 지난 뒤입니다.
     TestTrue(FString::Printf(TEXT("The opening use waits out the skill's own cooldown (shown %.3f, started %.3f)"), OpeningCooldown, Starts[0]), OpeningCooldown > 0.5f && Starts[0] >= OpeningCooldown - 0.02 && Starts[0] < OpeningCooldown + 0.1);
     for (int32 Index = 1; Index < Starts.Num(); ++Index) TestTrue(TEXT("No skill starts before the shared cooldown ends"), Starts[Index] - Starts[Index - 1] >= 1.0 - 0.02);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundAutoBattleRefreezeTest, "ProjectA.Combat.Round.AutoBattleRefreezeKeepsTargetFrozen", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatRoundAutoBattleRefreezeTest::RunTest(const FString& Parameters)
+{
+    using namespace CombatRoundTests;
+    // No opening intro, a status pulse every 2 seconds and a 1.3-second charge; all are restored when the test ends.
+    // Fixture skills have no SKILL_COOLDOWNS row, so every skill charges for the default time.
+    // 시작 소개 시간 없이 상태 펄스는 2초마다, 충전은 1.3초이며 시험이 끝나면 모두 되돌립니다.
+    // 픽스처 스킬은 SKILL_COOLDOWNS 행이 없어 모든 스킬이 기본 충전 시간을 씁니다.
+    UProjectAAutoBattleSettings* Settings = GetMutableDefault<UProjectAAutoBattleSettings>();
+    TGuardValue<float> IntroGuard(Settings->IntroSeconds, 0.f);
+    TGuardValue<float> PulseGuard(Settings->StatusPulseSeconds, 2.f);
+    TGuardValue<float> CooldownGuard(Settings->DefaultSkillCooldownSeconds, 1.3f);
+    FFixture Fixture;
+    Fixture.UseAutoBattle(true);
+    Fixture.bFreeAuthoredSkills = true;
+    // The freeze costs 1 of the 2 MP, so it lands exactly twice: at about 1.3s (reserved) and 2.6s (inside the frozen window).
+    // 빙결은 MP 2 중 1을 쓰므로 정확히 두 번 적중합니다. 약 1.3초(예약)와 2.6초(빙결 구간 도중)입니다.
+    FCombatRoundSkill Freeze;
+    Freeze.Kind = ECombatRoundSkillKind::GroundAttack;
+    Freeze.Approach = ECombatRoundApproach::None;
+    Freeze.HitRange = 1000.f;
+    Freeze.Power = 1.f;
+    Freeze.WindupSeconds = 0.05f;
+    Freeze.MPCost = 1;
+    FCombatStatusApplication& Application = Freeze.StatusApplications.AddDefaulted_GetRef();
+    Application.Status = ProjectACombatTags::Status_Frozen;
+    // The enemy jabs as soon as its charge is ready and it is free to act: at 1.3s, then at the first free moment after 2.6s.
+    // 적은 충전이 끝나고 행동할 수 있으면 바로 공격합니다. 1.3초에 한 번, 그 뒤로는 2.6초 이후 풀려나는 즉시입니다.
+    FCombatRoundSkill Jab;
+    Jab.Kind = ECombatRoundSkillKind::GroundAttack;
+    Jab.Approach = ECombatRoundApproach::None;
+    Jab.HitRange = 1000.f;
+    Jab.Power = 1.f;
+    Jab.WindupSeconds = 0.05f;
+    if (!TestTrue(TEXT("An auto battle with a freezing caster and a jabbing enemy initializes"), Fixture.Initialize(1, 10.f, &Jab, FIntPoint(0, 3), 1, &Freeze, 20.f, false))) return false;
+    ACombatRoundCoordinator* Round = Fixture.Round;
+    AUnitBase* Source = Fixture.Humans[0];
+    AUnitBase* Target = Fixture.Enemies[0];
+    const int32 TargetIndex = Round->GetView().Units.IndexOfByPredicate([Target](const FCombatRoundUnitView& Entry) { return Entry.Unit == Target; });
+    if (!TestTrue(TEXT("The enemy is part of the round view"), Round->GetView().Units.IsValidIndex(TargetIndex))) return false;
+    // Each status pulse advances the round number, so it counts the pulse windows.
+    // 상태 펄스마다 라운드 번호가 오르므로 이를 펄스 구간 번호로 씁니다.
+    const int32 FirstRound = Round->GetView().RoundNumber;
+    TArray<int32> HitWindows;
+    int32 StartsBeforeFreeze = 0;
+    int32 StartsWhileFrozen = 0;
+    int32 StartsAfterFreeze = 0;
+    int32 ThawedSteps = 0;
+    int32 FrozenStepsAfterExtension = 0;
+    bool bReservedBeforeFirstPulse = false;
+    float LastStart = -1.f;
+    float LastHP = Target->GetAttributeSet()->GetHP();
+    // The loop ends at the enemy's first action after the freeze; a battle that ended early simply stops changing.
+    // 빙결이 끝난 뒤 적의 첫 행동에서 멈추며, 전투가 일찍 끝났다면 더 이상 변하지 않을 뿐입니다.
+    for (int32 Step = 0; Step < 800 && StartsAfterFreeze == 0; ++Step)
+    {
+        Round->Tick(0.01f);
+        const FCombatRoundView& View = Round->GetView();
+        if (!View.Units.IsValidIndex(TargetIndex)) break;
+        const FCombatRoundUnitView& Entry = View.Units[TargetIndex];
+        const int32 Window = View.RoundNumber - FirstRound;
+        const bool bHasFreeze = CombatStatusRules::Has(Entry.Statuses, ProjectACombatTags::Status_Frozen);
+        const bool bFrozen = CombatStatusRules::IsActiveThisRound(Entry.Statuses, ProjectACombatTags::Status_Frozen);
+        const bool bReserved = bHasFreeze && !bFrozen;
+        const bool bInFrozenWindows = Window == 1 || Window == 2;
+        const float HP = Target->GetAttributeSet()->GetHP();
+        if (HP < LastHP) HitWindows.Add(Window);
+        LastHP = HP;
+        if (Window == 0 && bReserved) bReservedBeforeFirstPulse = true;
+        if (bInFrozenWindows && !bFrozen) ++ThawedSteps;
+        if (Window >= 3 && bHasFreeze) ++FrozenStepsAfterExtension;
+        if (Entry.Command.SkillId.IsNone() || Entry.StartDelay == LastStart) continue;
+        LastStart = Entry.StartDelay;
+        if (Window == 0) ++StartsBeforeFreeze;
+        else if (bInFrozenWindows) ++StartsWhileFrozen;
+        else ++StartsAfterFreeze;
+    }
+    TestTrue(TEXT("The enemy acts freely before the freeze"), StartsBeforeFreeze > 0);
+    TestTrue(TEXT("The first freeze is reserved until the next status pulse"), bReservedBeforeFirstPulse);
+    TestTrue(TEXT("The freeze lands once before the first pulse and once inside the frozen window"), HitWindows == TArray<int32>{0, 1});
+    TestEqual(TEXT("Both freezes spend all MP, so no third freeze follows"), Source->GetCurrentMP(), 0);
+    TestEqual(TEXT("A second freeze inside the frozen window never releases the target"), ThawedSteps, 0);
+    TestEqual(TEXT("The frozen target starts no action until the extended freeze ends"), StartsWhileFrozen, 0);
+    TestEqual(TEXT("The second freeze extends the lock by exactly one pulse"), FrozenStepsAfterExtension, 0);
+    TestTrue(TEXT("The target acts again once the extended freeze ends"), StartsAfterFreeze > 0);
     return true;
 }
 
