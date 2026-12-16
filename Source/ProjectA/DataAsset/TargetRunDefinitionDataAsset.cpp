@@ -137,6 +137,7 @@ bool UTargetRunDefinitionDataAsset::Validate(const FRunTargetState& State, const
         return !bTargetRoute && FRunTargetState::StaticStruct()->CompareScriptStruct(&State, &Empty, 0);
     }
     if (State.SchemaVersion != 1 || !bTargetRoute || State.Groups.Num() != 10 || State.EncounterPool.Num() < 3 || State.EncounterPool.Num() > 32 || Encounter.SchemaVersion != (State.IsTownRun() ? FRunEncounterProgress::TownSchemaVersion : 2) || State.CompletedEncounterChoices.Num() > 60) return false;
+    if (State.BonusLives < 0 || State.BonusLives > FRunTargetState::MaxBonusLives) return false;
     // Nested validators clear their output on success, so only copy it on failure to keep the target Run message for later checks.
     // 하위 검증은 성공 시 출력을 비우므로 실패할 때만 복사해 이후 검사에서 목표 Run 오류 문구를 유지합니다.
     FText NestedError;

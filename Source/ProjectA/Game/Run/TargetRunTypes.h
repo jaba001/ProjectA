@@ -145,9 +145,21 @@ struct PROJECTA_API FRunTargetState
     UPROPERTY(BlueprintReadOnly, SaveGame)
     TArray<int32> LostCombats;
 
-    static constexpr int32 MaxLives = 3;
+    // Lives gained during this Run on top of the base life; items and other effects raise the count here.
+    // 이 Run에서 기본 목숨에 더해 얻은 목숨이며 아이템 등의 효과는 이 값을 늘립니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame)
+    int32 BonusLives = 0;
+
+    // Every Run starts with one life.
+    // 모든 Run은 목숨 하나로 시작합니다.
+    static constexpr int32 BaseLives = 1;
+
+    // Save sanity bound for BonusLives, not a balance value.
+    // BonusLives의 저장 검증용 상한이며 밸런스 수치가 아닙니다.
+    static constexpr int32 MaxBonusLives = 99;
 
     bool IsTownRun() const { return !Towns.IsEmpty(); }
-    int32 GetLivesRemaining() const { return FMath::Max(0, MaxLives - LostCombats.Num()); }
+    int32 GetMaxLives() const { return BaseLives + FMath::Clamp(BonusLives, 0, MaxBonusLives); }
+    int32 GetLivesRemaining() const { return FMath::Max(0, GetMaxLives() - LostCombats.Num()); }
     bool IsLostCombat(int32 CombatIndex) const { return LostCombats.Contains(CombatIndex); }
 };

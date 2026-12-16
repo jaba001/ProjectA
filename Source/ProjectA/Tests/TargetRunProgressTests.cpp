@@ -416,7 +416,18 @@ bool FTargetRunLevelRestTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("The subsequent synthetic Snapshot victory is accepted"), Fixture.Run->CompleteEncounter(ECombatResult::Victory, FinalHP, FinalStock) && Fixture.ReloadBoundary(*this))) return false;
     TestEqual(TEXT("The public Snapshot result view does not advertise rest"), FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty()).VictoryRestHP, 0.f);
     for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers()) TestEqual(TEXT("Snapshot victory provides no rest to either human or AI survivors"), Member.CurrentHP, FinalHP[Member.SlotIndex]);
-    if (!TestTrue(TEXT("The next PvE remains accessible with the original frozen party-size policy"), Fixture.Run->ContinueRun() && Fixture.BeginNextSyntheticCombat())) return false;
+    if (!TestTrue(TEXT("The Run continues to the next town"), Fixture.Run->ContinueRun())) return false;
+    // Lives granted during the Run add to the single base life; two bonus lives give the three-wipe scenario below.
+    // Run 중 얻은 목숨은 기본 목숨 하나에 더해지며 추가 목숨 두 개로 아래의 전멸 세 번 시나리오를 진행합니다.
+    TStrongObjectPtr<URunSaveGame> Granted(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
+    if (!TestTrue(TEXT("A Run without wipes holds its single base life and no bonus"), Granted.IsValid() && Granted->TargetRun.BonusLives == 0 && Fixture.Run->GetTargetRunState().GetMaxLives() == 1 && Fixture.Run->GetTargetRunState().GetLivesRemaining() == 1)) return false;
+    Granted->TargetRun.BonusLives = FRunTargetState::MaxBonusLives + 1;
+    TestFalse(TEXT("A bonus above the save bound is rejected"), FRunCheckpointStorage::Save(Granted.Get(), Fixture.Slot, Fixture.Error) && Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error));
+    Granted->TargetRun.BonusLives = 2;
+    if (!TestTrue(TEXT("Bonus lives save and reload with the Run"), FRunCheckpointStorage::Save(Granted.Get(), Fixture.Slot, Fixture.Error) && Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error))) return false;
+    const FGameplayViewState LivesView = FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty());
+    TestTrue(TEXT("The view reports base and bonus lives together"), Fixture.Run->GetTargetRunState().GetLivesRemaining() == 3 && LivesView.MaxLives == 3 && LivesView.LivesRemaining == 3);
+    if (!TestTrue(TEXT("The next PvE remains accessible with the original frozen party-size policy"), Fixture.BeginNextSyntheticCombat())) return false;
     for (TPair<int32, float>& Entry : FinalHP) Entry.Value = 0.f;
     TMap<int32, float> MaxHPBeforeWipe;
     for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers())
@@ -425,7 +436,7 @@ bool FTargetRunLevelRestTest::RunTest(const FString& Parameters)
         if (!Fixture.Run->ResolveMemberProfession(Member, Before, Fixture.Error)) return false;
         MaxHPBeforeWipe.Add(Member.SlotIndex, Before.MaxHP);
     }
-    // Each of the three lives revives one PvE wipe; the fourth wipe ends the Run.
+    // Each of the three lives revives one wipe; the fourth wipe ends the Run.
     // 목숨 세 개가 전멸을 한 번씩 부활시키며 네 번째 전멸에 Run이 끝납니다.
     if (!TestTrue(TEXT("A PvE wipe with lives left spends one life and passes the combat"), Fixture.Run->CompleteEncounter(ECombatResult::Defeat, FinalHP, FinalStock) && Fixture.Run->GetPhase() == ERunPhase::Result && Fixture.Run->GetCompletedNodes().Num() == 3 && Fixture.Run->GetTargetRunState().GetLivesRemaining() == 2)) return false;
     for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers())
@@ -467,6 +478,31 @@ bool FTargetRunLevelRestTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("A legacy PvE victory remains valid without the new rest policy"), LegacyFixture.Run->CompleteEncounter(ECombatResult::Victory, LegacyHP))) return false;
     for (const FRunPartyMember& Member : LegacyFixture.Run->GetPartyMembers()) TestEqual(TEXT("Legacy PvE victory preserves supplied HP without retroactive rest"), Member.CurrentHP, 40.f);
     TestEqual(TEXT("Legacy result views do not advertise new rest"), FGameplayViewState::FromRun(LegacyFixture.Run.Get(), FText::GetEmpty()).VictoryRestHP, 0.f);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunSingleLifeTest, "ProjectA.Run.Target.Lives.OneReviveThenRunEnds", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTargetRunSingleLifeTest::RunTest(const FString& Parameters)
+{
+    FTargetRunTransactionFixture Fixture;
+    if (!TestTrue(TEXT("A new target Run starts"), Fixture.InitializeEveryProfession())) return false;
+    const FGameplayViewState StartView = FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty());
+    TestTrue(TEXT("A new Run shows its single base life"), StartView.MaxLives == FRunTargetState::BaseLives && StartView.MaxLives == 1 && StartView.LivesRemaining == 1);
+    TMap<int32, float> FinalHP;
+    TMap<int32, TArray<FRunConsumableStack>> FinalConsumables;
+    for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers())
+    {
+        FinalHP.Add(Member.SlotIndex, 0.f);
+        FinalConsumables.Add(Member.SlotIndex, Member.Consumables);
+    }
+    if (!TestTrue(TEXT("The first wipe spends the only life and revives the party"), Fixture.BeginNextSyntheticCombat() && Fixture.Run->CompleteEncounter(ECombatResult::Defeat, FinalHP, FinalConsumables) && Fixture.Run->GetPhase() == ERunPhase::Result)) return false;
+    const FGameplayViewState RevivedView = FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty());
+    TestTrue(TEXT("The revive leaves no life"), RevivedView.bRevived && RevivedView.MaxLives == 1 && RevivedView.LivesRemaining == 0);
+    for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers()) TestTrue(TEXT("The revive restores HP"), Member.CurrentHP > 0.f);
+    if (!TestTrue(TEXT("The Run goes on to the PvP without a life"), Fixture.ReloadBoundary(*this) && Fixture.Run->ContinueRun() && Fixture.BeginNextSyntheticCombat())) return false;
+    if (!TestTrue(TEXT("The second wipe is accepted"), Fixture.Run->CompleteEncounter(ECombatResult::Defeat, FinalHP, FinalConsumables))) return false;
+    TestTrue(TEXT("The second wipe ends the Run without a revive"), Fixture.Run->GetPhase() == ERunPhase::Defeat && Fixture.Run->GetTargetRunState().GetLivesRemaining() == 0 && Fixture.Run->GetCompletedNodes().Num() == 1);
     return true;
 }
 

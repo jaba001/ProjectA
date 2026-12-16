@@ -61,6 +61,7 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
         View.bPveQuestAvailable = Run->IsPveQuestAvailable();
         View.bCanReturnToTown = Run->CanReturnToTown();
         View.LivesRemaining = Run->IsTargetRun() ? Run->GetTargetRunState().GetLivesRemaining() : -1;
+        View.MaxLives = Run->IsTargetRun() ? Run->GetTargetRunState().GetMaxLives() : -1;
         View.PvpWins = View.bTargetRun ? View.CompletedNodes.Num() / 2 : 0;
         View.PvpWinsTarget = View.bTargetRun ? View.Nodes.Num() / 2 : 0;
         View.bRevived = View.Phase == ERunPhase::Result && View.LastResult == ECombatResult::Victory && !View.CompletedNodes.IsEmpty() && Run->GetTargetRunState().IsLostCombat(View.CompletedNodes.Num() - 1);
