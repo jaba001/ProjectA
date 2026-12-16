@@ -15,7 +15,12 @@ ROOT = "/Game/User_JeHoon"
 SPARROW = ROOT + "/Assets/ParagonAnimationsRetargetedToManny/SparrowManny/Attack"
 SOURCE = SPARROW + "/Primary_Fire_Slow"
 MONTAGE = SPARROW + "/AM_BowAttack"
-MAGIC_PROJECTILE = ROOT + "/Assets/ParagonAnimationsRetargetedToManny/gideonManny/Attack/AM_MagicProjectileCast"
+# Generic spell casts that ConfigureMagicCastMontages.py filled into bow skills before it skipped them.
+# ConfigureMagicCastMontages.py가 활 스킬을 건너뛰기 전에 채워 둔 공통 마법 시전입니다.
+MAGIC_CASTS = {
+    ROOT + "/Assets/ParagonAnimationsRetargetedToManny/gideonManny/Attack/AM_MagicProjectileCast",
+    ROOT + "/Assets/ParagonAnimationsRetargetedToManny/MurielManny/AM_MagicAreaCast",
+}
 SKELETON = "/Game/Characters/Mannequins/Meshes/SK_Mannequin"
 # Draw 0.5~1.0s is fitted into the 0.3s windup, then the release 0.0~0.4s plays at its own rate.
 # 당기기 0.5~1.0초를 선딜 0.3초에 맞추고 이어서 놓기 0.0~0.4초를 원래 속도로 재생합니다.
@@ -77,7 +82,7 @@ def assign(montage):
             continue
         # Replace only an empty slot or the generic spell cast filled in earlier; other editor choices are preserved.
         # 비어 있거나 이전에 채운 공통 마법 시전만 교체하며 에디터에서 고른 다른 몽타주는 보존합니다.
-        require(current is None or path_of(current) == MAGIC_PROJECTILE, "Existing cast montage differs; review without overwriting: " + path + " / " + str(path_of(current)))
+        require(current is None or path_of(current) in MAGIC_CASTS,"Existing cast montage differs; review without overwriting: " + path + " / " + str(path_of(current)))
         require(not VERIFY, "Bow skill has no bow montage: " + path)
         profile.set_editor_property("cast_montage", montage)
         skill.set_editor_property("round_definition", profile)
