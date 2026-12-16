@@ -128,6 +128,7 @@ bool FRunWeaponVisualTest::RunTest(const FString& Parameters)
         TestTrue(Id + TEXT(" 부착 소켓과 메시"), Visual.SocketName == Socket && Visual.Asset == Item.Asset);
         TestTrue(Id + TEXT(" 퀸 소켓 부착"), Attach(Visuals, Mesh));
         if (bShield) TestTrue(Id + TEXT(" 방패 문장 방향"), Visual.RelativeTransform.GetRotation().Equals(FRotator(90.0, 0.0, 0.0).Quaternion(), 0.001));
+        if (bBow) TestTrue(Id + TEXT(" 시위가 궁수 쪽"), Visual.RelativeTransform.GetRotation().Equals(FQuat(FVector::ZAxisVector, PI), 0.001));
         TestTrue(Id + TEXT(" 원래 크기와 태그"), Visual.RelativeTransform.GetScale3D().Equals(FVector::OneVector) && Visual.ItemTags == Item.Tags);
         if (bBack)
         {

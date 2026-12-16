@@ -133,6 +133,17 @@ URunEquipmentCatalog::URunEquipmentCatalog()
     {
         AddAssetGrip(CommonBow, Asset, TAG_EquipmentMainHand, TEXT("hand_l"), RaviBow);
     }
+    // The original-design bows carry their string at -Y, behind the grip; turn them so the string faces the archer in the bow montage.
+    // 자체 제작 활은 시위가 -Y에 있어 그대로 쥐면 과녁 쪽을 향하므로 활 몽타주에서 시위가 궁수 쪽으로 오도록 돌립니다.
+    const FTransform StringToArcher(FQuat(FVector::ZAxisVector, PI));
+    const TCHAR* DesignBows[] =
+    {
+        TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Weapon_Bow_White.SM_Weapon_Bow_White"),
+        TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Weapon_Bow_Blue.SM_Weapon_Bow_Blue"),
+        TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Weapon_Bow_Purple.SM_Weapon_Bow_Purple"),
+        TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Weapon_Bow_Orange.SM_Weapon_Bow_Orange")
+    };
+    for (const TCHAR* Asset : DesignBows) AddAssetGrip(CommonBow, Asset, TAG_EquipmentMainHand, TEXT("hand_l"), StringToArcher);
     Profiles.Add(MoveTemp(CommonBow));
 
     FRunEquipmentProfile Quiver = MakeWeaponProfile(TEXT("Quiver"), EquipmentCombatRules::QuiverTag.GetTag().GetTagName());
