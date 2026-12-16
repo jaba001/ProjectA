@@ -211,3 +211,11 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 | `ConfigureSnapshotContent.py` | 로컬 Snapshot 검증용 콘텐츠·샘플 슬롯 작성 | [실행 명령](../../../Docs/MULTIPLAYER.md#11-개발-실행-참조) |
 | `ConfigureMenuPreview.py` | MainMenu 스테이지·표시 전용 프리뷰 설정(Designer 위젯 보존) | 없음 |
 | `ConfigureCombatContent.py` | 검토된 폐기 스킬 DA 제거 | 없음 |
+
+## 40 FormFrame 스태틱 메시 검사
+
+- [FormFrame 소스](https://github.com/sungkue/FormFrame/tree/8434eb662da77d49bdbfb4be82f08489773fc9cc) 루트에서 Rust 2024 환경으로 `cargo install --path . --offline --locked` 후 실행 파일을 PATH에 둔다. 게임 실행에는 필요 없다.
+- `formframe tool index --json`으로 작업 종류, `formframe guide`로 사용법, `formframe make-model spec`으로 모델링 문법을 확인한다.
+- `Saved/FormFrame`에 UTF-8로 `.mm` 명세를 둔다. 좌표는 미터 단위이며 높이는 +Y다. 예를 들어 `Pedestal.mm`에 `base = box(1.2, 1, 1.2, bevel=0.03) | align_ymin(0)`을 쓴다.
+- 공통 명령의 기본형에서 `CheckFormFrame.py`와 `-FormFrameSource=Pedestal.mm`을 사용한다. 에디터에서는 MCP로 Python의 `runpy.run_path(스크립트절대경로)["check_formframe"]("Pedestal.mm")`을 호출한다.
+- 실행마다 `Saved/FormFrame` 하위 새 폴더에 GLB·PNG·`model.json`과 UE 임시 임포트 결과 `unreal.json`(메시별 XYZ 크기 cm·재질 슬롯 수)을 쓴다. 채택한 GLB만 에디터에서 `/Game/User_JeHoon/`의 해당 폴더로 임포트한다.
