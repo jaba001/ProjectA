@@ -63,6 +63,15 @@ namespace
         return FTransform(FQuat(0.289771769, -0.026343001, 0.954720189, -0.062026727).GetNormalized(), FVector(-8.471887, 2.925897, 1.059226));
     }
 
+    // The original-design staves reach 105 cm above the grip, so they lean off the fist axis to clear the torso and head through the cast, strike and idle poses.
+    // 자체 제작 스태프는 손 위로 105cm가 뻗으므로 시전·타격·대기 자세에서 몸통과 머리를 비켜 가도록 주먹 축에서 기울입니다.
+    FTransform StaffFist()
+    {
+        const FTransform Right = RightFist();
+        const FQuat Lean = FQuat(FVector::XAxisVector, FMath::DegreesToRadians(-30.0)) * FQuat(FVector::YAxisVector, FMath::DegreesToRadians(10.0));
+        return FTransform(Right.GetRotation() * Lean, Right.GetTranslation());
+    }
+
     // hand_l is hand_r mirrored with every local axis negated, so the mirrored grip negates the offset and turns the weapon about its flat normal.
     // hand_l은 모든 로컬 축이 반전된 hand_r의 거울상이므로 오프셋을 반전하고 무기를 칼면 법선(Y)축으로 돌립니다.
     FTransform LeftFist()
@@ -201,6 +210,19 @@ URunEquipmentCatalog::URunEquipmentCatalog()
     // Align the original staff shaft with the closed right palm used by the authored casting animations.
     // 작성한 시전 애니메이션의 쥔 오른손 손바닥에 원본 지팡이 축을 맞춥니다.
     StartingStaff.Attachments[0].RelativeTransform = RightFist();
+    // Saved items may resolve either staff profile, so both carry the grips of every original-design staff.
+    // 저장 아이템은 두 스태프 프로필 어느 쪽으로도 결정될 수 있으므로 자체 제작 스태프 그립을 양쪽에 모두 둡니다.
+    const TCHAR* DesignStaves[] =
+    {
+        TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Weapon_Staff_White.SM_Weapon_Staff_White"),
+        TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Weapon_Staff_Blue_Fire.SM_Weapon_Staff_Blue_Fire"),
+        TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Weapon_Staff_Blue_Cold.SM_Weapon_Staff_Blue_Cold"),
+        TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Weapon_Staff_Blue_Lightning.SM_Weapon_Staff_Blue_Lightning"),
+        TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Weapon_Staff_Blue_Chaos.SM_Weapon_Staff_Blue_Chaos"),
+        TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Weapon_Staff_Purple.SM_Weapon_Staff_Purple"),
+        TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Weapon_Staff_Orange.SM_Weapon_Staff_Orange")
+    };
+    for (const TCHAR* Asset : DesignStaves) AddAssetGrip(StartingStaff, Asset, TAG_EquipmentMainHand, TEXT("hand_r"), StaffFist());
     Profiles.Add(MoveTemp(StartingStaff));
 
     Profiles.Add(MakeWornProfile(TEXT("BodyArmor"), TAG_ItemArmorBody, TAG_EquipmentBody));
@@ -228,6 +250,7 @@ URunEquipmentCatalog::URunEquipmentCatalog()
     TwoHanded.Add(MakeTwoHanded(TEXT("DesignStaff"), TEXT("Item.Weapon.StaffWand"), TAG_EquipmentMainHand));
     TwoHanded.Add(MakeTwoHanded(TEXT("DesignTowerShield"), TEXT("Item.Weapon.Shield"), TAG_EquipmentOffHand));
     AddAssetGrip(TwoHanded[2], TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Shield_Purple.SM_Shield_Purple"), TAG_EquipmentOffHand, TEXT("hand_l"), CrestUp);
+    for (const TCHAR* Asset : DesignStaves) AddAssetGrip(TwoHanded[1], Asset, TAG_EquipmentMainHand, TEXT("hand_r"), StaffFist());
     // The Staff of Ancients starts at its butt (Z 0~157); move its shaft below the head (Z 60) into the fist.
     // 고대의 지팡이는 원점이 밑동(Z 0~157)이므로 머리 아래 자루(Z 60)를 주먹으로 옮깁니다.
     AddBladeGrips(TwoHanded[1], TEXT("/Game/InfinityBladeWeapons/Weapons/Staff/StaticMesh/SM_Stf_StaffofAncients.SM_Stf_StaffofAncients"), FQuat::Identity, 60.0, 1.0);

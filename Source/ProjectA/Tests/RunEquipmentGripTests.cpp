@@ -142,6 +142,10 @@ bool FRunWeaponVisualTest::RunTest(const FString& Parameters)
         else if (!bBow && !bShield)
         {
             TestTrue(Id + TEXT(" 손바닥 중심"), Visual.RelativeTransform.GetTranslation().Size() > 1.0);
+            // Staves lean off the blade grip so the long head clears the body while casting.
+            // 스태프는 긴 머리가 시전 중 몸을 비켜 가도록 칼날 그립에서 기울어 있어야 합니다.
+            const bool bLeans = !Visual.RelativeTransform.GetRotation().Equals(FQuat(0.289771769, -0.026343001, 0.954720189, -0.062026727).GetNormalized(), 0.01);
+            TestEqual(Id + TEXT(" 스태프만 기울인 그립"), bLeans, Item.Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.StaffWand"))));
             if (bTwoHanded) continue;
             Slot.SlotTag = Off;
             if (!TestTrue(Id + TEXT(" 보조 손 장착"), RunEquipmentRules::BuildVisuals(Member, Visuals, Error) && Visuals.Num() == 1)) return false;
