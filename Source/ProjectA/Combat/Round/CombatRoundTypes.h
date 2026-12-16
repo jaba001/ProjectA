@@ -111,7 +111,6 @@ enum class ECombatRoundActionPhase : uint8
     Waiting,
     Approaching,
     Casting,
-    Returning,
     Complete,
     Cancelled,
     Recovery
@@ -412,8 +411,8 @@ struct PROJECTA_API FCombatRoundSkill
     UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "0.1", ClampMax = "1000.0", EditCondition = "Kind == ECombatRoundSkillKind::Melee"))
     float MeleeRadius = 35.f;
 
-    // Melee approach and return apply the round speed scale to this authored movement rate.
-    // 근접 접근과 복귀는 이 작성 이동 속도에 라운드 속도 배율을 적용합니다.
+    // Melee approach applies the round speed scale to this authored movement rate.
+    // 근접 접근은 이 작성 이동 속도에 라운드 속도 배율을 적용합니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly)
     float MoveSpeed = 700.f;
 

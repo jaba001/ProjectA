@@ -226,12 +226,7 @@ void ACombatRoundPlayerController::UpdateAutoBattleCamera()
     // Once the followed character falls, the fight is watched from the quarter view instead of another character.
     // 따라가던 캐릭터가 쓰러지면 다른 캐릭터로 넘어가지 않고 쿼터뷰로 전투를 봅니다.
     AUnitBase* Desired = bFollowedUnitFell ? nullptr : Active && !Active->IsOverview() && Current && Current->IsUnitAlive() ? Current : ChooseFollowUnit();
-    if (Active && Desired && Desired == Current && !Active->IsOverview())
-    {
-        const FCombatRoundUnitView* Entry = View.Units.FindByPredicate([Desired](const FCombatRoundUnitView& Unit) { return Unit.Unit == Desired; });
-        Active->SetReturning(Entry && Entry->ActionPhase == ECombatRoundActionPhase::Returning);
-        return;
-    }
+    if (Active && Desired && Desired == Current && !Active->IsOverview()) return;
     // With the followed character down (or no ally standing), watch the whole fight from a distant quarter view.
     // 따라가던 캐릭터가 쓰러지면(또는 생존 아군이 없으면) 멀리서 쿼터뷰로 전황 전체를 봅니다.
     if (!Desired && Active && Active->IsOverview()) return;

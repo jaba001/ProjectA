@@ -409,9 +409,9 @@ void ACombatRoundCoordinator::PublishState()
         {
             const FActionRuntime& Action = Actions[Index];
             const FCombatRoundSkill* Skill = FindCommandSkill(Entry.Command);
-            const bool bReturnOnImpact = Skill && (Skill->Kind == ECombatRoundSkillKind::Projectile || Skill->Kind == ECombatRoundSkillKind::GroundAttack);
-            Entry.bSkillImpactSettled = bReturnOnImpact && (Action.bHasSkillImpact || (Action.bReleased && Action.PendingSkillImpacts == 0));
-            Entry.bAwaitingSkillImpact = bReturnOnImpact && Action.PendingSkillImpacts > 0 && !Entry.bSkillImpactSettled;
+            const bool bTracksImpact = Skill && (Skill->Kind == ECombatRoundSkillKind::Projectile || Skill->Kind == ECombatRoundSkillKind::GroundAttack);
+            Entry.bSkillImpactSettled = bTracksImpact && (Action.bHasSkillImpact || (Action.bReleased && Action.PendingSkillImpacts == 0));
+            Entry.bAwaitingSkillImpact = bTracksImpact && Action.PendingSkillImpacts > 0 && !Entry.bSkillImpactSettled;
         }
     }
     View.ElapsedSeconds = static_cast<float>(SimulationTime);
@@ -860,8 +860,8 @@ void ACombatRoundCoordinator::BeginActionResolution()
         SuspendRound();
         return;
     }
-    // Every surviving attack captures its home and starts the original speed clock at zero.
-    // 모든 생존 공격은 원점을 캡처하고 기존 속도 시계를 0에서 시작합니다.
+    // Every surviving attack captures its starting location and starts the original speed clock at zero.
+    // 모든 생존 공격은 시작 위치를 캡처하고 기존 속도 시계를 0에서 시작합니다.
     for (int32 Index = 0; Index < View.Units.Num(); ++Index) PrepareActionRuntime(Index);
     View.Message = NSLOCTEXT("CombatRoundCoordinatorText", "PlansLockedResolve", "계획 잠금 완료. 속도차에 따라 행동을 실행합니다.");
     if (bAutoBattle) View.Message = NSLOCTEXT("CombatRoundCoordinatorText", "AutoBattleRunning", "자동 전투 진행 중: 스킬은 쿨타임이 끝나면 자동으로 사용됩니다.");
@@ -883,7 +883,6 @@ void ACombatRoundCoordinator::PrepareActionRuntime(int32 Index)
     FActionRuntime& Action = Actions[Index];
     Action = FActionRuntime();
     Action.OriginalLocation = Entry.Unit->GetActorLocation();
-    Action.OriginalRotation = Entry.Unit->GetActorRotation();
     Action.EffectiveTargetUnitId = Entry.Command.TargetUnitId;
     const int32 TargetIndex = FindUnitIndex(Entry.Command.TargetUnitId);
     Action.AimLocation = Action.OriginalLocation;
@@ -1214,7 +1213,7 @@ void ACombatRoundCoordinator::AdvanceAction(int32 Index, float StepSeconds)
     const FCombatRoundSkill* Skill = FindCommandSkill(Entry.Command);
     if (!Skill)
     {
-        StartReturn(Index, true, NSLOCTEXT("CombatRoundCoordinatorText", "M_4321F015", "스킬 정의 누락"));
+        FinishAction(Index, true, NSLOCTEXT("CombatRoundCoordinatorText", "M_4321F015", "스킬 정의 누락"));
         return;
     }
     if (Entry.ActionPhase == ECombatRoundActionPhase::Waiting)
@@ -1251,8 +1250,8 @@ void ACombatRoundCoordinator::AdvanceAction(int32 Index, float StepSeconds)
                 if (View.Units.IsValidIndex(TargetIndex))
                 {
                     Action.EffectiveTargetUnitId = View.Units[TargetIndex].UnitId;
-                    // Restart only the unreleased cast; keep the paid costs, locked command and original return point.
-                    // 미발동 시전만 다시 시작하며 차감한 비용·잠긴 명령·원래 복귀점은 유지합니다.
+                    // Restart only the unreleased cast; keep the paid costs and locked command.
+                    // 미발동 시전만 다시 시작하며 차감한 비용·잠긴 명령은 유지합니다.
                     Entry.Unit->SetRoundCastMontage(nullptr, true);
                     Entry.Unit->SetRoundMovementVelocity(FVector::ZeroVector);
                     Action.PhaseStarted = SimulationTime;
@@ -1271,7 +1270,7 @@ void ACombatRoundCoordinator::AdvanceAction(int32 Index, float StepSeconds)
             }
             if (Skill->TargetLoss == ECombatRoundTargetLoss::Cancel || (Skill->TargetLoss == ECombatRoundTargetLoss::NearestEnemy && !View.Units.IsValidIndex(TargetIndex)))
             {
-                StartReturn(Index, true, NSLOCTEXT("CombatRoundCoordinatorText", "M_19005738", "목표 사망으로 불발"));
+                FinishAction(Index, true, NSLOCTEXT("CombatRoundCoordinatorText", "M_19005738", "목표 사망으로 불발"));
                 return;
             }
         }
@@ -1288,7 +1287,7 @@ void ACombatRoundCoordinator::AdvanceAction(int32 Index, float StepSeconds)
                 ACombatGridTile* Tile = Arena->Grid->GetTileAtCoord(Entry.Command.DestinationCoord);
                 if (!Tile || (Tile->GetOccupyingUnit() && Tile->GetOccupyingUnit() != Entry.Unit) || IsDestinationReservedByOther(Index, Entry.Command.DestinationCoord))
                 {
-                    StartReturn(Index, true, NSLOCTEXT("CombatRoundCoordinatorText", "M_7A5A3B1D", "접근 칸 점유 또는 예약 충돌로 불발"));
+                    FinishAction(Index, true, NSLOCTEXT("CombatRoundCoordinatorText", "M_7A5A3B1D", "접근 칸 점유 또는 예약 충돌로 불발"));
                     return;
                 }
             }
@@ -1303,7 +1302,7 @@ void ACombatRoundCoordinator::AdvanceAction(int32 Index, float StepSeconds)
             }
             if (SimulationTime - Action.PhaseStarted > MovementTimeout)
             {
-                StartReturn(Index, true, NSLOCTEXT("CombatRoundCoordinatorText", "M_5CC8DA49", "접근 시간 초과로 불발"));
+                FinishAction(Index, true, NSLOCTEXT("CombatRoundCoordinatorText", "M_5CC8DA49", "접근 시간 초과로 불발"));
                 return;
             }
             if (!bWithinApproachRange && !MoveUnitToward(Index, Destination, CombatRoundRules::AttackMoveSpeed(*Skill, Entry.Speed), StepSeconds)) return;
@@ -1351,37 +1350,12 @@ void ACombatRoundCoordinator::AdvanceAction(int32 Index, float StepSeconds)
         if (!bFinished && MontageClock + 0.00001 < Action.MontageStartedAt + Action.MontageRecoverySeconds) return;
         if (!bFinished)
         {
-            if (bHasMontageInstance) UE_LOG(LogProjectA, Warning, TEXT("[RoundAnimation] Recovery timeout Unit=%d Round=%d / 몽타주 종료 대기 시간 초과로 표현을 정리하고 복귀합니다"), Entry.UnitId, View.RoundNumber);
-            // A zero blend stops held or looping poses before return movement begins, including on remote clients.
-            // 원격 클라이언트를 포함하여 복귀 이동 전에 유지되거나 반복되는 자세를 0초 블렌드로 정리합니다.
+            if (bHasMontageInstance) UE_LOG(LogProjectA, Warning, TEXT("[RoundAnimation] Recovery timeout Unit=%d Round=%d / 몽타주 종료 대기 시간 초과로 표현을 정리하고 행동을 끝냅니다"), Entry.UnitId, View.RoundNumber);
+            // A zero blend stops held or looping poses before the action ends, including on remote clients.
+            // 원격 클라이언트를 포함하여 행동을 끝내기 전에 유지되거나 반복되는 자세를 0초 블렌드로 정리합니다.
             Entry.Unit->SetRoundCastMontage(nullptr, true);
         }
-        StartReturn(Index, Action.bFailed, Entry.Status);
-        return;
-    }
-
-    if (Entry.ActionPhase == ECombatRoundActionPhase::Returning)
-    {
-        if (SimulationTime - Action.PhaseStarted > MovementTimeout)
-        {
-            // Recover a failed return to its reserved home, never strand a survivor in enemy territory.
-            // 복귀 실패 시 예약한 원위치로 정리하여 생존 유닛을 상대 진영에 남기지 않습니다.
-            Entry.Unit->SetActorLocation(Action.OriginalLocation, false);
-            Action.bFailed = true;
-            Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "M_25B385B9", "복귀 시간 초과: 예약 칸으로 복원");
-            UE_LOG(LogProjectA, Warning, TEXT("[Round] Return timeout Unit=%d Round=%d / 복귀 시간 초과"), Entry.UnitId, View.RoundNumber);
-        }
-        else if (!MoveUnitToward(Index, Action.OriginalLocation, CombatRoundRules::AttackMoveSpeed(*Skill, Entry.Speed), StepSeconds))
-        {
-            return;
-        }
-        Entry.Unit->SetRoundMovementVelocity(FVector::ZeroVector);
-        // Return travel faces home; restore the pre-action facing once the return has settled.
-        // 복귀 이동 중에는 원위치를 바라보고 복귀가 끝나면 행동 전 방향을 복원합니다.
-        Entry.Unit->SetActorRotation(Action.OriginalRotation);
-        Entry.Unit->ForceNetUpdate();
-        Entry.ActionPhase = ECombatRoundActionPhase::Complete;
-        if (Action.bFailed) Entry.ActionPhase = ECombatRoundActionPhase::Cancelled;
+        FinishAction(Index, Action.bFailed, Entry.Status);
     }
 }
 
@@ -1391,29 +1365,24 @@ void ACombatRoundCoordinator::StartRecovery(int32 Index, bool bFailed, const FTe
     FActionRuntime& Action = Actions[Index];
     if (Action.MontageRecoverySeconds <= 0.0)
     {
-        StartReturn(Index, bFailed, Status);
+        FinishAction(Index, bFailed, Status);
         return;
     }
-    // Release remains authoritative and runs once; only the movement home waits for presentation to finish.
-    // 발동은 서버에서 한 번만 실행하며 표현 종료를 기다리는 대상은 원위치 복귀뿐입니다.
+    // Release remains authoritative and runs once; only the end of the action waits for presentation to finish.
+    // 발동은 서버에서 한 번만 실행하며 표현 종료를 기다리는 대상은 행동 종료뿐입니다.
     Action.bFailed = bFailed;
     Entry.Status = Status;
     Entry.ActionPhase = ECombatRoundActionPhase::Recovery;
 }
 
-void ACombatRoundCoordinator::StartReturn(int32 Index, bool bFailed, const FText& Status)
+void ACombatRoundCoordinator::FinishAction(int32 Index, bool bFailed, const FText& Status)
 {
     FCombatRoundUnitView& Entry = View.Units[Index];
     FActionRuntime& Action = Actions[Index];
     Action.bFailed = bFailed;
-    Action.PhaseStarted = SimulationTime;
     Entry.Status = Status;
-    Entry.ActionPhase = ECombatRoundActionPhase::Returning;
-    if (!IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive())
-    {
-        Entry.ActionPhase = ECombatRoundActionPhase::Cancelled;
-        return;
-    }
+    Entry.ActionPhase = ECombatRoundActionPhase::Cancelled;
+    if (!IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive()) return;
     const FCombatRoundSkill* Skill = FindCommandSkill(Entry.Command);
     if (bFailed && !Action.bReleased) Entry.Unit->SetRoundCastMontage(nullptr);
     if (Skill && Skill->bRemainAtDestination && !bFailed)
@@ -1423,23 +1392,19 @@ void ACombatRoundCoordinator::StartReturn(int32 Index, bool bFailed, const FText
         {
             Entry.Unit->SetCurrentTile(Tile);
             Entry.HomeCoord = Tile->GridCoord;
-            Entry.Unit->SetRoundMovementVelocity(FVector::ZeroVector);
-            Entry.Unit->ForceNetUpdate();
-            Entry.ActionPhase = ECombatRoundActionPhase::Complete;
-            return;
         }
-        Action.bFailed = true;
-        bFailed = true;
-        Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "M_19AF2AB8", "최종 배치 실패: 출발 칸으로 복귀");
+        else
+        {
+            Action.bFailed = true;
+            bFailed = true;
+            Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "M_19AF2AB8", "최종 배치 실패: 칸을 옮기지 못함");
+        }
     }
-    if (FVector::DistSquared2D(Entry.Unit->GetActorLocation(), Action.OriginalLocation) <= 4.f)
-    {
-        Entry.Unit->SetRoundMovementVelocity(FVector::ZeroVector);
-        Entry.Unit->SetActorRotation(Action.OriginalRotation);
-        Entry.Unit->ForceNetUpdate();
-        Entry.ActionPhase = ECombatRoundActionPhase::Complete;
-        if (bFailed) Entry.ActionPhase = ECombatRoundActionPhase::Cancelled;
-    }
+    // The unit stays where the action ended and keeps its facing; nothing walks it back to its starting tile.
+    // 유닛은 행동이 끝난 자리와 방향을 그대로 유지하며 시작 칸으로 걸어 돌아가지 않습니다.
+    Entry.Unit->SetRoundMovementVelocity(FVector::ZeroVector);
+    Entry.Unit->ForceNetUpdate();
+    if (!bFailed) Entry.ActionPhase = ECombatRoundActionPhase::Complete;
 }
 
 void ACombatRoundCoordinator::AdvanceWeaponTrace(int32 Index, const FCombatRoundSkill& Skill)
@@ -1655,8 +1620,8 @@ bool ACombatRoundCoordinator::TryBlockWaitingAction(int32 Index, const FText& St
 {
     FCombatRoundUnitView& Entry = View.Units[Index];
     const FCombatRoundSkill* Skill = FindCommandSkill(Entry.Command);
-    // Only an unstarted real action is blockable; approach, cast and return continue unchanged.
-    // 시작 전의 실제 행동만 차단하며 접근·시전·복귀는 그대로 진행합니다.
+    // Only an unstarted real action is blockable; approach and cast continue unchanged.
+    // 시작 전의 실제 행동만 차단하며 접근·시전은 그대로 진행합니다.
     if (Entry.ActionPhase != ECombatRoundActionPhase::Waiting || !Skill || Skill->Kind == ECombatRoundSkillKind::Wait) return false;
     Entry.ActionPhase = ECombatRoundActionPhase::Cancelled;
     Entry.Status = Status;

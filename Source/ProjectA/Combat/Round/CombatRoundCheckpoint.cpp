@@ -202,7 +202,6 @@ bool ACombatRoundCoordinator::RestorePlanningCheckpoint(const FCombatCheckpointD
         Unit->UnitIndex = View.Units[Index].UnitId;
         CombatStatusRules::SyncOwnedTags(Unit, View.Units[Index].Statuses);
         Actions[Index].OriginalLocation = Unit->GetActorLocation();
-        Actions[Index].OriginalRotation = Unit->GetActorRotation();
         Unit->ForceNetUpdate();
     }
     Accumulator = SimulationTime = MontageClock = 0.0;

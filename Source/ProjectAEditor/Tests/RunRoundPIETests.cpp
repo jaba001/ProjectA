@@ -430,7 +430,7 @@ private:
     {
         if (Source.bEnemy || !IsValid(Source.Unit) || !Source.Unit->IsUnitAlive()) return;
         const FString Key = FString::Printf(TEXT("%d/%d/%d"), EncounterIndex, Round->GetView().RoundNumber, Source.UnitId);
-        if ((Source.ActionPhase == ECombatRoundActionPhase::Recovery || Source.ActionPhase == ECombatRoundActionPhase::Returning || CombatRoundRules::IsTerminal(Source.ActionPhase)) && !SwordOutcomeDiagnostics.Contains(Key))
+        if ((Source.ActionPhase == ECombatRoundActionPhase::Recovery || CombatRoundRules::IsTerminal(Source.ActionPhase)) && !SwordOutcomeDiagnostics.Contains(Key))
         {
             SwordOutcomeDiagnostics.Add(Key);
             Test->AddInfo(FString::Printf(TEXT("Original attack fixture outcome %s skill=%s phase=%d status=%s"), *Key, *Source.Command.SkillId.ToString(), static_cast<int32>(Source.ActionPhase), *Source.Status.ToString()));

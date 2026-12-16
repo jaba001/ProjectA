@@ -705,12 +705,8 @@ bool FCombatRoundLocomotionInputsTest::RunTest(const FString& Parameters)
         for (int32 Step = 0; Step < 200 && Round->GetView().Units[0].ActionPhase != ECombatRoundActionPhase::Casting; ++Step) Round->Tick(0.01f);
         if (!TestTrue(TEXT("The attack reaches its windup"), Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Casting)) return false;
         TestTrue(TEXT("Casting clears velocity and acceleration together"), HasStoppedInputs(Source));
-        for (int32 Step = 0; Step < 100 && Round->GetView().Units[0].ActionPhase != ECombatRoundActionPhase::Returning; ++Step) Round->Tick(0.01f);
-        if (!TestTrue(TEXT("The released attack enters return movement"), Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Returning)) return false;
-        Round->Tick(0.01f);
-        TestTrue(TEXT("MP return supplies both locomotion inputs"), Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Returning && HasMotionInputs(Source));
-        if (!TestTrue(TEXT("The completed return reaches the next planning phase"), Fixture.AdvanceUntilNextRound(1))) return false;
-        TestTrue(TEXT("Completed MP movement leaves both participants stopped"), HasStoppedInputs(Source) && HasStoppedInputs(Friend));
+        if (!TestTrue(TEXT("The finished attack reaches the next planning phase"), Fixture.AdvanceUntilNextRound(1))) return false;
+        TestTrue(TEXT("The finished attack leaves both participants stopped"), HasStoppedInputs(Source) && HasStoppedInputs(Friend));
     }
     for (int32 Case = 0; Case < 2; ++Case)
     {
@@ -738,14 +734,14 @@ bool FCombatRoundAuthoredTileAITest::RunTest(const FString& Parameters)
     Skill.TargetLoss = ECombatRoundTargetLoss::KeepLocation;
     Skill.Power = 10.0f;
     FFixture Fixture;
-    if (!TestTrue(TEXT("An enemy with an authored returning tile attack initializes"), Fixture.Initialize(2, 10, &Skill, FIntPoint(2, 3)))) return false;
+    if (!TestTrue(TEXT("An enemy with an authored tile attack initializes"), Fixture.Initialize(2, 10, &Skill, FIntPoint(2, 3)))) return false;
     ACombatRoundCoordinator* Round = Fixture.Round;
     const FCombatRoundCommand EnemyPlan = Round->GetView().Units.Last().Command;
     const FIntPoint NearestEnemyHome = Fixture.Humans[1]->GetCurrentTile()->GridCoord;
     TestEqual(TEXT("AI chooses its equipped authored attack"), EnemyPlan.SkillId, Fixture.EnemySkillId);
     TestTrue(TEXT("AI targets the nearest opponent rather than the first roster entry"), EnemyPlan.TargetCoord == NearestEnemyHome);
     ACombatGridTile* ApproachTile = Fixture.Grid->GetTileAtCoord(EnemyPlan.DestinationCoord);
-    TestTrue(TEXT("AI approaches a vacant tile while preserving the target's return home"), ApproachTile && !ApproachTile->GetOccupyingUnit() && EnemyPlan.DestinationCoord != NearestEnemyHome);
+    TestTrue(TEXT("AI approaches a vacant tile while preserving the target's home tile"), ApproachTile && !ApproachTile->GetOccupyingUnit() && EnemyPlan.DestinationCoord != NearestEnemyHome);
     TestTrue(TEXT("AI plan is ready before human edits"), Round->GetView().Units.Last().bReady);
     FText Error;
     TestTrue(TEXT("The generated enemy plan passes the same planning validation"), Round->CanPlanCommand(EnemyPlan, Error));
@@ -904,7 +900,7 @@ bool FCombatRoundStandaloneCompanionsTest::RunTest(const FString& Parameters)
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundMovementTest, "ProjectA.Combat.Round.ActualApproachAndReturn", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundMovementTest, "ProjectA.Combat.Round.ActualApproachAndStay", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FCombatRoundMovementTest::RunTest(const FString& Parameters)
 {
@@ -924,10 +920,11 @@ bool FCombatRoundMovementTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Approach exposes actual movement velocity"), Source->GetVelocity().IsNearlyZero());
     TestEqual(TEXT("Home remains reserved during the attack excursion"), Source->GetCurrentTile(), Home);
     TestTrue(TEXT("Melee has not damaged a distant target before approach and windup"), FMath::IsNearlyEqual(Target->GetAttributeSet()->GetHP(), 100.0f));
-    if (!TestTrue(TEXT("The round waits through attack and return"), Fixture.AdvanceUntilNextRound(1))) return false;
-    TestTrue(TEXT("The survivor physically returns home"), FVector::Dist2D(Origin, Source->GetActorLocation()) <= 2.0f);
-    TestTrue(TEXT("Returning restores the rotation captured when the plan was locked"), Source->GetActorRotation().Equals(OriginalRotation, 0.1f));
-    TestTrue(TEXT("Returning clears the movement velocity"), Source->GetVelocity().IsNearlyZero());
+    if (!TestTrue(TEXT("The round waits through the attack"), Fixture.AdvanceUntilNextRound(1))) return false;
+    TestTrue(TEXT("The survivor stays where it attacked instead of walking home"), FVector::Dist2D(Origin, Source->GetActorLocation()) > 50.0f);
+    TestFalse(TEXT("The finished attack keeps its aimed facing"), Source->GetActorRotation().Equals(OriginalRotation, 0.1f));
+    TestTrue(TEXT("Finishing clears the movement velocity"), Source->GetVelocity().IsNearlyZero());
+    TestEqual(TEXT("Home remains reserved after the attack"), Source->GetCurrentTile(), Home);
     TestTrue(TEXT("Actual close-range hit applies damage"), Target->GetAttributeSet()->GetHP() < 100.0f);
     return true;
 }
@@ -1009,16 +1006,16 @@ bool FCombatRoundDeadTargetRetargetTest::RunTest(const FString& Parameters)
         }
         for (int32 Step = 0; Step < 200 && FinalTarget->GetAttributeSet()->GetHP() == 100.f; ++Step) Fixture.Round->Tick(0.01f);
         TestEqual(Context + TEXT(" damages the closest living valid enemy once"), FinalTarget->GetAttributeSet()->GetHP(), 83.f);
-        if (!TestTrue(Context + TEXT(" completes and returns"), Fixture.AdvanceUntilNextRound(1))) return false;
-        TestTrue(Context + TEXT(" restores home position, reservation and facing"), Source->GetActorLocation().Equals(Origin, 2.f) && Source->GetCurrentTile() == Home && Source->GetActorRotation().Equals(Facing, 0.1f));
+        if (!TestTrue(Context + TEXT(" completes"), Fixture.AdvanceUntilNextRound(1))) return false;
+        TestTrue(Context + TEXT(" keeps its home reservation and stays where the action ended"), Source->GetCurrentTile() == Home && Source->GetActorLocation().Equals(Origin, 2.f) == (Case == 2) && !Source->GetActorRotation().Equals(Facing, 0.1f));
         TestTrue(Context + TEXT(" excludes the corpse, ally and another combat roster"), Original->GetAttributeSet()->GetHP() == OriginalHP && Friend->GetAttributeSet()->GetHP() == 100.f && OtherCombat->GetAttributeSet()->GetHP() == 100.f);
         TestEqual(Context + TEXT(" never damages the farther or newly dead alternative"), (Case == 3 ? Nearest : Farther)->GetAttributeSet()->GetHP(), Case == 3 ? NearestHP : 100.f);
-        TestEqual(Context + TEXT(" never repeats the final hit during recovery or return"), FinalTarget->GetAttributeSet()->GetHP(), 83.f);
+        TestEqual(Context + TEXT(" never repeats the final hit during recovery"), FinalTarget->GetAttributeSet()->GetHP(), 83.f);
     }
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundDeadTargetWithoutReplacementTest, "ProjectA.Combat.Round.DeadTargetWithoutReplacementReturns", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundDeadTargetWithoutReplacementTest, "ProjectA.Combat.Round.DeadTargetWithoutReplacementCancels", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FCombatRoundDeadTargetWithoutReplacementTest::RunTest(const FString& Parameters)
 {
@@ -1036,10 +1033,10 @@ bool FCombatRoundDeadTargetWithoutReplacementTest::RunTest(const FString& Parame
     Target->Die();
     const float DeadHP = Target->GetAttributeSet()->GetHP();
     Fixture.Round->Tick(0.01f);
-    TestTrue(TEXT("No eligible replacement cancels the unreleased attack and returns"), Fixture.Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Returning);
+    TestTrue(TEXT("No eligible replacement cancels the unreleased attack in place"), Fixture.Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Cancelled);
     TestEqual(TEXT("An unsuccessful replacement does not charge MP for the free Strike"), Source->GetCurrentMP(), 2);
     for (int32 Step = 0; Step < 200 && Fixture.Round->IsRoundSessionActive(); ++Step) Fixture.Round->Tick(0.01f);
-    TestTrue(TEXT("Combat finishes after the surviving caster returns"), Fixture.Round->GetView().Phase == ECombatRoundPhase::Finished && Source->GetActorLocation().Equals(Origin, 2.f) && Source->GetActorRotation().Equals(Facing, 0.1f));
+    TestTrue(TEXT("Combat finishes with the surviving caster left where it stopped"), Fixture.Round->GetView().Phase == ECombatRoundPhase::Finished && FVector::Dist2D(Origin, Source->GetActorLocation()) > 50.f && Source->GetVelocity().IsNearlyZero());
     TestEqual(TEXT("The dead target never receives the cancelled damage"), Target->GetAttributeSet()->GetHP(), DeadHP);
     return true;
 }
@@ -1132,9 +1129,9 @@ bool FCombatRoundUnitApproachTrackingTest::RunTest(const FString& Parameters)
         TestTrue(Context + TEXT(" stops locomotion and retains the reserved home"), Source->GetVelocity().IsNearlyZero() && Source->GetCurrentTile() == Home);
         TestEqual(Context + TEXT(" preserves windup before damage"), Target->GetAttributeSet()->GetHP(), 100.f);
         for (int32 Step = 0; Step < 30 && Target->GetAttributeSet()->GetHP() == 100.f; ++Step) Fixture.Round->Tick(0.01f);
-        TestEqual(Context + TEXT(" releases exactly one close-range hit before returning"), Target->GetAttributeSet()->GetHP(), 75.f);
+        TestEqual(Context + TEXT(" releases exactly one close-range hit"), Target->GetAttributeSet()->GetHP(), 75.f);
         if (!TestTrue(Context + TEXT(" settles into the next round"), Fixture.AdvanceUntilNextRound(1))) return false;
-        TestTrue(Context + TEXT(" returns to the original home without repeating damage"), Source->GetActorLocation().Equals(Origin, 2.f) && Source->GetCurrentTile() == Home && Target->GetAttributeSet()->GetHP() == 75.f);
+        TestTrue(Context + TEXT(" stays at its cast position and keeps its home tile without repeating damage"), Source->GetActorLocation().Equals(CastLocation, 2.f) && Source->GetCurrentTile() == Home && Target->GetAttributeSet()->GetHP() == 75.f);
     }
     FCombatRoundSkill EnemySkill;
     EnemySkill.HitRange = 100.f;
@@ -1151,8 +1148,8 @@ bool FCombatRoundUnitApproachTrackingTest::RunTest(const FString& Parameters)
     for (int32 Step = 0; Step < 210 && Mutual.Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Waiting; ++Step) Mutual.Round->Tick(0.01f);
     TestTrue(TEXT("The faster opponent approaches and casts first"), Mutual.Round->GetView().Units[1].ActionPhase == ECombatRoundActionPhase::Casting && FVector::Dist2D(EnemyOrigin, Enemy->GetActorLocation()) > 500.f);
     TestTrue(TEXT("The delayed attacker casts in place when the opponent has already approached"), Mutual.Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Casting && Human->GetActorLocation().Equals(HumanOrigin, 0.01f));
-    if (!TestTrue(TEXT("Mutual attacks settle through their separate windups and returns"), Mutual.AdvanceUntilNextRound(1))) return false;
-    TestTrue(TEXT("Both attacks release once and both survivors retain their original homes"), Human->GetAttributeSet()->GetHP() == 75.f && Enemy->GetAttributeSet()->GetHP() == 75.f && Human->GetActorLocation().Equals(HumanOrigin, 2.f) && Enemy->GetActorLocation().Equals(EnemyOrigin, 2.f));
+    if (!TestTrue(TEXT("Mutual attacks settle through their separate windups"), Mutual.AdvanceUntilNextRound(1))) return false;
+    TestTrue(TEXT("Both attacks release once and both survivors stay where they attacked"), Human->GetAttributeSet()->GetHP() == 75.f && Enemy->GetAttributeSet()->GetHP() == 75.f && Human->GetActorLocation().Equals(HumanOrigin, 2.f) && FVector::Dist2D(EnemyOrigin, Enemy->GetActorLocation()) > 500.f);
     return true;
 }
 
@@ -1207,17 +1204,14 @@ bool FCombatRoundMeleeSpeedTest::RunTest(const FString& Parameters)
             TestEqual(TEXT("The active round retains its planned speed"), Round->GetView().Units[0].Speed, 10.0f);
             TestTrue(TEXT("Changing Speed mid-approach does not accelerate the active movement"), FMath::IsNearlyEqual(FVector::Dist2D(BeforeChange, Source->GetActorLocation()), 35.0, 0.01));
         }
-        for (int32 Step = 0; Step < 400 && Round->GetView().Phase == ECombatRoundPhase::Resolving && Round->GetView().Units[0].ActionPhase != ECombatRoundActionPhase::Returning; ++Step) Round->Tick(0.01f);
-        if (!TestTrue(Context + TEXT(" releases one attack before returning"), Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Returning && Target->GetAttributeSet()->GetHP() == 75.0f)) return false;
-        const FVector ReturnStart = Source->GetActorLocation();
-        Round->Tick(0.1f);
-        TestTrue(Context + TEXT(" uses the same planned speed for 0.1 seconds of return"), FMath::IsNearlyEqual(FVector::Dist2D(ReturnStart, Source->GetActorLocation()), ExpectedDistances[Case], 0.01));
-        TestTrue(Context + TEXT(" moves toward its reserved home during return"), FVector::DistSquared2D(Origin, Source->GetActorLocation()) < FVector::DistSquared2D(Origin, ReturnStart));
         if (!TestTrue(Context + TEXT(" settles into the next round"), Fixture.AdvanceUntilNextRound(1))) return false;
-        TestTrue(Context + TEXT(" returns to the original tile with one damage application"), Source->GetCurrentTile() == Home && Source->GetActorLocation().Equals(Origin, 2.0f) && Target->GetAttributeSet()->GetHP() == 75.0f);
+        TestTrue(Context + TEXT(" keeps its home tile and stays at the attack position with one damage application"), Source->GetCurrentTile() == Home && !Source->GetActorLocation().Equals(Origin, 2.0f) && Target->GetAttributeSet()->GetHP() == 75.0f);
         if (Case == 2)
         {
             TestEqual(TEXT("The next planning snapshot adopts the changed Speed"), Round->GetView().Units[0].Speed, 20.0f);
+            // The unit stayed in reach, so move it back to give the next approach distance to cover.
+            // 유닛이 사거리 안에 남아 있으므로 다음 접근에 이동 거리가 생기도록 시작 위치로 옮깁니다.
+            Source->SetActorLocation(Origin, false);
             if (!TestTrue(TEXT("The next melee plan submits"), Fixture.Submit(0, Command)) || !TestTrue(TEXT("The next melee round locks"), Fixture.Ready(0))) return false;
             const FVector NextOrigin = Source->GetActorLocation();
             Round->Tick(0.1f);
@@ -1227,21 +1221,21 @@ bool FCombatRoundMeleeSpeedTest::RunTest(const FString& Parameters)
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundReturnFacingTest, "ProjectA.Combat.Round.ReturnFacingBoundaries", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundFinishFacingTest, "ProjectA.Combat.Round.FinishPositionAndFacing", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FCombatRoundReturnFacingTest::RunTest(const FString& Parameters)
+bool FCombatRoundFinishFacingTest::RunTest(const FString& Parameters)
 {
     using namespace CombatRoundTests;
-    for (int32 Case = 0; Case < 4; ++Case)
+    for (int32 Case = 0; Case < 3; ++Case)
     {
-        const FString Context = Case == 0 ? TEXT("Enemy return") : Case == 1 ? TEXT("Stationary projectile") : Case == 2 ? TEXT("Return timeout") : TEXT("Resident movement");
+        const FString Context = Case == 0 ? TEXT("Enemy melee") : Case == 1 ? TEXT("Stationary projectile") : TEXT("Resident movement");
         FCombatRoundSkill Skill;
-        Skill.Kind = Case == 1 ? ECombatRoundSkillKind::Projectile : Case == 3 ? ECombatRoundSkillKind::GroundAttack : ECombatRoundSkillKind::Melee;
-        Skill.Approach = Case == 1 ? ECombatRoundApproach::None : Case == 3 ? ECombatRoundApproach::Tile : ECombatRoundApproach::Unit;
-        Skill.bRemainAtDestination = Case == 3;
+        Skill.Kind = Case == 1 ? ECombatRoundSkillKind::Projectile : Case == 2 ? ECombatRoundSkillKind::GroundAttack : ECombatRoundSkillKind::Melee;
+        Skill.Approach = Case == 1 ? ECombatRoundApproach::None : Case == 2 ? ECombatRoundApproach::Tile : ECombatRoundApproach::Unit;
+        Skill.bRemainAtDestination = Case == 2;
         Skill.WindupSeconds = 0.2f;
         Skill.Power = 5.0f;
-        Skill.HitRange = Case == 3 ? 500.0f : 150.0f;
+        Skill.HitRange = Case == 2 ? 500.0f : 150.0f;
         Skill.ProjectileSpeed = 1000.0f;
         FFixture Fixture;
         if (!TestTrue(Context + TEXT(" initializes"), Fixture.Initialize(1, 20, Case == 0 ? &Skill : nullptr, FIntPoint(0, 3), 1, Case == 0 ? nullptr : &Skill))) return false;
@@ -1254,38 +1248,20 @@ bool FCombatRoundReturnFacingTest::RunTest(const FString& Parameters)
         ACombatGridTile* Home = Source->GetCurrentTile();
         ACombatGridTile* Destination = Fixture.Grid->GetTileAtCoord(FIntPoint(0, 1));
         FCombatRoundCommand Command = Case == 0 ? Fixture.Command(Fixture.Humans[0], TEXT("Wait")) : Fixture.Command(Source, Fixture.HumanSkillId, Target);
-        if (Case == 3) Command.DestinationCoord = Destination->GridCoord;
+        if (Case == 2) Command.DestinationCoord = Destination->GridCoord;
         if (!TestTrue(Context + TEXT(" submits"), Fixture.Submit(0, Command)) || !TestTrue(Context + TEXT(" locks"), Fixture.Ready(0))) return false;
 
-        if (Case == 0 || Case == 2)
-        {
-            for (int32 Step = 0; Step < 400 && Fixture.Round->GetView().Phase == ECombatRoundPhase::Resolving && Fixture.Round->GetView().Units[SourceIndex].ActionPhase != ECombatRoundActionPhase::Returning; ++Step) Fixture.Round->Tick(0.01f);
-            if (!TestTrue(Context + TEXT(" reaches the return phase after attacking away from home"), Fixture.Round->GetView().Units[SourceIndex].ActionPhase == ECombatRoundActionPhase::Returning && FVector::Dist2D(Origin, Source->GetActorLocation()) > 50.0f)) return false;
-            TestFalse(Context + TEXT(" has changed the original facing"), Source->GetActorRotation().Equals(OriginalRotation, 0.1f));
-        }
         if (Case == 1)
         {
             Fixture.Round->Tick(0.1f);
             TestTrue(TEXT("Stationary casting remains at its home position"), Source->GetActorLocation().Equals(Origin, 0.1f));
-            TestFalse(TEXT("Stationary casting temporarily faces the target"), Source->GetActorRotation().Equals(OriginalRotation, 0.1f));
+            TestFalse(TEXT("Stationary casting faces the target"), Source->GetActorRotation().Equals(OriginalRotation, 0.1f));
             Fixture.Round->Tick(0.15f);
-            TestTrue(TEXT("A released projectile restores facing before the projectile settles"), Fixture.Round->GetView().Units[SourceIndex].ActionPhase == ECombatRoundActionPhase::Complete && Source->GetActorRotation().Equals(OriginalRotation, 0.1f));
-        }
-        if (Case == 2)
-        {
-            // Hold the unit away from home after each move so the real return timeout must recover it.
-            // 매 이동 뒤 유닛을 원위치 밖에 유지하여 실제 복귀 제한 시간이 복구를 수행하게 합니다.
-            AddExpectedError(TEXT("[Round] Return timeout"), EAutomationExpectedErrorFlags::Contains, 1, false);
-            const FVector InterruptedReturnLocation = Source->GetActorLocation();
-            for (int32 Step = 0; Step < 650 && Fixture.Round->GetView().RoundNumber == 1 && Fixture.Round->GetView().Phase == ECombatRoundPhase::Resolving; ++Step)
-            {
-                Source->SetActorLocation(InterruptedReturnLocation, false);
-                Fixture.Round->Tick(0.01f);
-            }
+            TestTrue(TEXT("A released projectile completes before the projectile settles and keeps its aimed facing"), Fixture.Round->GetView().Units[SourceIndex].ActionPhase == ECombatRoundActionPhase::Complete && !Source->GetActorRotation().Equals(OriginalRotation, 0.1f));
         }
         if (!TestTrue(Context + TEXT(" settles into the next planning round"), Fixture.AdvanceUntilNextRound(1))) return false;
         TestTrue(Context + TEXT(" applies its attack before settling"), Target->GetAttributeSet()->GetHP() < 100.0f);
-        if (Case == 3)
+        if (Case == 2)
         {
             FVector Facing = Target->GetActorLocation() - Source->GetActorLocation();
             Facing.Z = 0.0f;
@@ -1298,14 +1274,16 @@ bool FCombatRoundReturnFacingTest::RunTest(const FString& Parameters)
         {
             TestTrue(Context + TEXT(" stops movement at completion"), Source->GetVelocity().IsNearlyZero());
             TestEqual(Context + TEXT(" keeps its reserved home"), Source->GetCurrentTile(), Home);
-            TestTrue(Context + TEXT(" restores its original position"), Source->GetActorLocation().Equals(Origin, Case == 0 ? 2.0f : 0.1f));
-            TestTrue(Context + TEXT(" restores its original facing"), Source->GetActorRotation().Equals(OriginalRotation, 0.1f));
+            // Melee stays beside its target; a stationary cast never left home. Neither turns back to the old facing.
+            // 근접은 대상 곁에 남고 제자리 시전은 원위치를 떠난 적이 없으며, 둘 다 이전 방향으로 되돌아가지 않습니다.
+            TestTrue(Context + TEXT(" stays where its action ended"), Case == 0 ? FVector::Dist2D(Origin, Source->GetActorLocation()) > 50.0f : Source->GetActorLocation().Equals(Origin, 0.1f));
+            TestFalse(Context + TEXT(" keeps its aimed facing"), Source->GetActorRotation().Equals(OriginalRotation, 0.1f));
         }
     }
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundMontageRecoveryTest, "ProjectA.Combat.Round.MontageRecoveryBeforeReturn", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundMontageRecoveryTest, "ProjectA.Combat.Round.MontageRecoveryBeforeFinish", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FCombatRoundMontageRecoveryTest::RunTest(const FString& Parameters)
 {
@@ -1338,10 +1316,15 @@ bool FCombatRoundMontageRecoveryTest::RunTest(const FString& Parameters)
         Source->SetActorRotation(OriginalRotation);
         if (!TestNull(Context + TEXT(" uses the no-AnimInstance recovery path"), Source->GetMesh()->GetAnimInstance())) return false;
         if (!TestTrue(Context + TEXT(" submits"), Fixture.Submit(0, Fixture.Command(Source, Fixture.HumanSkillId, Target))) || !TestTrue(Context + TEXT(" locks"), Fixture.Ready(0))) return false;
+        const auto HasEndedAction = [&Fixture]()
+        {
+            const FCombatRoundView& Now = Fixture.Round->GetView();
+            return Now.RoundNumber > 1 || CombatRoundRules::IsTerminal(Now.Units[0].ActionPhase);
+        };
         if (Case >= 5)
         {
             if (!TestTrue(TEXT("A looping or invalid-rate montage settles before the finite deadline."), Fixture.AdvanceUntilNextRound(1))) return false;
-            TestTrue(TEXT("Bounded recovery restores home without duplicate damage."), Source->GetActorLocation().Equals(Origin, 2.f) && FMath::IsNearlyEqual(Target->GetAttributeSet()->GetHP(), 83.f));
+            TestTrue(TEXT("Bounded recovery settles in place without duplicate damage."), !Source->GetActorLocation().Equals(Origin, 2.f) && FMath::IsNearlyEqual(Target->GetAttributeSet()->GetHP(), 83.f));
             continue;
         }
         if (Case == 4)
@@ -1361,10 +1344,10 @@ bool FCombatRoundMontageRecoveryTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("The hitch recovery keeps the released attack stationary without repeating damage"), Source->GetActorLocation().Equals(RecoveryLocation, 0.1f) && Source->GetActorRotation().Equals(RecoveryRotation, 0.1f) && Source->GetVelocity().IsNearlyZero() && FMath::IsNearlyEqual(Target->GetAttributeSet()->GetHP(), 83.0f));
             TestEqual(TEXT("The hitch still charges the action cost only once"), Source->GetCurrentMP(), 1);
             Fixture.Round->Tick(1.06f);
-            TestTrue(TEXT("Actual elapsed montage time releases the return after the hitch"), Fixture.Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Returning);
+            TestTrue(TEXT("Actual elapsed montage time ends the action after the hitch"), HasEndedAction());
             if (!TestTrue(Context + TEXT(" settles into the next planning round"), Fixture.AdvanceUntilNextRound(1))) return false;
-            TestTrue(Context + TEXT(" restores the home position and original facing"), Source->GetActorLocation().Equals(Origin, 2.0f) && Source->GetActorRotation().Equals(OriginalRotation, 0.1f));
-            TestTrue(Context + TEXT(" applies no extra damage while returning"), FMath::IsNearlyEqual(Target->GetAttributeSet()->GetHP(), 83.0f));
+            TestTrue(Context + TEXT(" stays at the attack position with its aimed facing"), !Source->GetActorLocation().Equals(Origin, 2.0f) && !Source->GetActorRotation().Equals(OriginalRotation, 0.1f));
+            TestTrue(Context + TEXT(" applies no extra damage after the action ends"), FMath::IsNearlyEqual(Target->GetAttributeSet()->GetHP(), 83.0f));
             continue;
         }
         for (int32 Step = 0; Step < 200 && Fixture.Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Approaching; ++Step) Fixture.Round->Tick(0.01f);
@@ -1393,28 +1376,28 @@ bool FCombatRoundMontageRecoveryTest::RunTest(const FString& Parameters)
             TestEqual(Context + TEXT(" charges the action cost once"), Source->GetCurrentMP(), 1);
             if (Case == 0)
             {
-                TestTrue(TEXT("Released damage enters recovery before movement home"), Fixture.Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Recovery);
+                TestTrue(TEXT("Released damage enters recovery before the action ends"), Fixture.Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Recovery);
                 for (; CastingSteps < 130; ++CastingSteps) Fixture.Round->Tick(0.01f);
                 TestTrue(TEXT("Recovery includes the rate-adjusted montage, blend-out and grace from casting start"), Fixture.Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Recovery);
                 TestTrue(TEXT("Recovery preserves the attack position and facing with zero movement"), Source->GetActorLocation().Equals(CastLocation, 0.1f) && Source->GetActorRotation().Equals(CastRotation, 0.1f) && Source->GetVelocity().IsNearlyZero());
                 TestTrue(TEXT("Recovery ticks do not repeat the released damage"), FMath::IsNearlyEqual(Target->GetAttributeSet()->GetHP(), 83.0f));
                 Fixture.Round->Tick(0.06f);
-                TestTrue(TEXT("The finite no-AnimInstance deadline releases the return without restarting a full wait"), Fixture.Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Returning);
+                TestTrue(TEXT("The finite no-AnimInstance deadline ends the action without restarting a full wait"), HasEndedAction());
             }
             else if (Case == 1)
             {
                 Fixture.Round->Tick(0.02f);
-                TestTrue(TEXT("A long windup does not add the montage duration again after damage"), Fixture.Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Returning);
+                TestTrue(TEXT("A long windup does not add the montage duration again after damage"), HasEndedAction());
             }
             else
             {
-                TestTrue(TEXT("A skill without a montage keeps its immediate return behavior"), Fixture.Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Returning);
+                TestTrue(TEXT("A skill without a montage ends its action immediately"), HasEndedAction());
             }
         }
         if (!TestTrue(Context + TEXT(" settles into the next planning round"), Fixture.AdvanceUntilNextRound(1))) return false;
-        TestTrue(Context + TEXT(" restores the home position and original facing"), Source->GetActorLocation().Equals(Origin, 2.0f) && Source->GetActorRotation().Equals(OriginalRotation, 0.1f));
-        TestTrue(Context + TEXT(" applies no extra damage while returning"), FMath::IsNearlyEqual(Target->GetAttributeSet()->GetHP(), Case == 3 ? 100.0f : 83.0f));
-        if (Case == 3) TestEqual(TEXT("Replacement recovery and return never repeat the damage"), Fixture.Enemies[1]->GetAttributeSet()->GetHP(), 83.f);
+        TestTrue(Context + TEXT(" stays at the attack position with its aimed facing"), !Source->GetActorLocation().Equals(Origin, 2.0f) && !Source->GetActorRotation().Equals(OriginalRotation, 0.1f));
+        TestTrue(Context + TEXT(" applies no extra damage after the action ends"), FMath::IsNearlyEqual(Target->GetAttributeSet()->GetHP(), Case == 3 ? 100.0f : 83.0f));
+        if (Case == 3) TestEqual(TEXT("Replacement recovery never repeats the damage"), Fixture.Enemies[1]->GetAttributeSet()->GetHP(), 83.f);
     }
     return true;
 }
@@ -1577,13 +1560,12 @@ bool FCombatRoundMeleeAreaCollisionTest::RunTest(const FString& Parameters)
     if (!Fixture.Initialize(1, 10, nullptr, FIntPoint(0, 3), 1, &Moving)) return false;
     AUnitBase* Source = Fixture.Humans[0];
     const FVector Origin = Source->GetActorLocation();
-    const FRotator Facing = Source->GetActorRotation();
     if (!Fixture.Submit(0, Fixture.Command(Source, Fixture.HumanSkillId, Fixture.Enemies[0])) || !Fixture.Ready(0)) return false;
     Fixture.Round->Tick(0.2f);
     TestFalse(TEXT("Wide melee still approaches physically"), Source->GetActorLocation().Equals(Origin, 1.f));
-    TestTrue(TEXT("Wide melee completes its approach and return"), Fixture.AdvanceUntilNextRound(1));
+    TestTrue(TEXT("Wide melee completes its approach and attack"), Fixture.AdvanceUntilNextRound(1));
     TestEqual(TEXT("Approaching wide melee delivers the authored damage"), Fixture.Enemies[0]->GetAttributeSet()->GetHP(), 75.f);
-    TestTrue(TEXT("Wide melee restores its home and facing"), Source->GetActorLocation().Equals(Origin, 2.f) && Source->GetActorRotation().Equals(Facing, 0.1f));
+    TestFalse(TEXT("Wide melee stays at its attack position instead of walking home"), Source->GetActorLocation().Equals(Origin, 2.f));
     Moving.SkillId = TEXT("InvalidArea");
     Moving.MeleeArea = ESkillAreaType::TargetAndSides;
     TestFalse(TEXT("Tile coverage and physical area collision cannot be mixed implicitly"), CombatRoundRules::IsValidSkill(Moving));
@@ -1614,7 +1596,6 @@ bool FCombatRoundMeleeSidesTest::RunTest(const FString& Parameters)
         const int32 SelectedIndex = Case == 1 ? 0 : Case == 2 ? 3 : 1;
         AUnitBase* Selected = Fixture.Enemies[SelectedIndex];
         const FVector Origin = Source->GetActorLocation();
-        const FRotator Facing = Source->GetActorRotation();
         Friend->SetActorLocation(Selected->GetActorLocation(), false);
         AUnitBase* OtherCombat = Fixture.AddUnit(FIntPoint(3, 2), ETeam::Enemy);
         if (!OtherCombat) return false;
@@ -1632,20 +1613,15 @@ bool FCombatRoundMeleeSidesTest::RunTest(const FString& Parameters)
         TArray<float> BeforeHP;
         for (AUnitBase* Enemy : Fixture.Enemies) BeforeHP.Add(Enemy->GetAttributeSet()->GetHP());
         bool bApproached = false;
-        bool bReturned = false;
         for (int32 Step = 0; Step < 1000 && Fixture.Round->GetView().RoundNumber == 1; ++Step)
         {
             Fixture.Round->Tick(0.01f);
             bApproached |= !Source->GetActorLocation().Equals(Origin, 5.f);
-            for (const auto& Unit : Fixture.Round->GetView().Units)
-            {
-                if (Unit.Unit == Source && Unit.ActionPhase == ECombatRoundActionPhase::Returning) bReturned = true;
-            }
         }
         const FString Context = FString::Printf(TEXT("Melee sides case %d"), Case);
         TestEqual(Context + TEXT(" settles at the next planning phase"), Fixture.Round->GetView().RoundNumber, 2);
-        TestTrue(Context + TEXT(" approaches and returns through the melee movement flow"), bApproached && bReturned);
-        TestTrue(Context + TEXT(" restores the original position and facing"), Source->GetActorLocation().Equals(Origin, 2.f) && Source->GetActorRotation().Equals(Facing, 0.1f));
+        TestTrue(Context + TEXT(" approaches through the melee movement flow"), bApproached);
+        TestFalse(Context + TEXT(" stays at the attack position instead of walking home"), Source->GetActorLocation().Equals(Origin, 5.f));
         for (int32 Index = 0; Index < Fixture.Enemies.Num(); ++Index)
         {
             const bool bDead = (Case == 7 && Index == 2) || (Case == 9 && Index == SelectedIndex);

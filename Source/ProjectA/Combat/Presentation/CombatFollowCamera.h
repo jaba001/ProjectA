@@ -9,9 +9,9 @@ class AUnitBase;
 
 namespace CombatFollowCameraGeometry
 {
-    // Turns toward the unit heading at a bounded rate; returning holds the current yaw.
-    // 유닛 방향으로 제한된 속도로 회전하며 복귀 중에는 현재 방향을 유지합니다.
-    PROJECTA_API float UpdateYaw(float CurrentYaw, float UnitYaw, float DeltaTime, float InterpSpeed, float MaxDegreesPerSecond, bool bReturning);
+    // Turns toward the unit heading at a bounded rate.
+    // 유닛 방향으로 제한된 속도로 회전합니다.
+    PROJECTA_API float UpdateYaw(float CurrentYaw, float UnitYaw, float DeltaTime, float InterpSpeed, float MaxDegreesPerSecond);
     // Builds the follow view template from the tactical POV.
     // 전술 시점에서 추적 시점 템플릿을 만듭니다.
     PROJECTA_API FMinimalViewInfo MakeViewTemplate(const FMinimalViewInfo& TacticalPOV, float NearClipPlane);
@@ -35,9 +35,6 @@ public:
     void ShowOverview(const TArray<AUnitBase*>& InUnits, const FMinimalViewInfo& TacticalPOV);
     AUnitBase* GetFollowedUnit() const { return FollowedUnit.Get(); }
     bool IsOverview() const { return bOverview; }
-    // Hold the action heading while walking home so the view does not spin 180 degrees.
-    // 복귀 이동 중에는 행동 시선을 유지해 시점이 180도 돌지 않게 합니다.
-    void SetReturning(bool bInReturning) { bReturning = bInReturning; }
     // A fallen unit's ragdoll must not drive the view; keep the last pose instead.
     // 쓰러진 유닛의 래그돌이 시점을 흔들지 않도록 마지막 구도를 유지합니다.
     void SetFrozen(bool bInFrozen) { bFrozen = bInFrozen; }
@@ -95,7 +92,6 @@ private:
     float SmoothedDistance = 0.f;
     float OverviewBaseYaw = 0.f;
     bool bHasPose = false;
-    bool bReturning = false;
     bool bFrozen = false;
     bool bOverview = false;
 };

@@ -63,7 +63,7 @@ bool CombatPlanValidation::ValidateCommand(const FState& State, const FCombatRou
     if (Skill->Approach == ECombatRoundApproach::Tile)
     {
         const int32* Occupant = State.Tiles.Find(Command.DestinationCoord);
-        if (!Occupant || (*Occupant != INDEX_NONE && *Occupant != Unit->UnitId) || IsReservedByOther(State, Unit->UnitId, Command.DestinationCoord)) return Fail(OutError, TEXT("다른 유닛의 복귀 칸이나 예약 목적지가 아닌 빈 접근 칸을 선택하세요."));
+        if (!Occupant || (*Occupant != INDEX_NONE && *Occupant != Unit->UnitId) || IsReservedByOther(State, Unit->UnitId, Command.DestinationCoord)) return Fail(OutError, TEXT("다른 유닛의 자기 칸이나 예약 목적지가 아닌 빈 접근 칸을 선택하세요."));
         if (Skill->bRemainAtDestination && !CombatRoundRules::IsOwnTerritory(Unit->bEnemy, Command.DestinationCoord)) return Fail(OutError, TEXT("이동 공격의 최종 위치는 자기 진영이어야 합니다."));
     }
     if (!CombatRoundRules::UsesUnitTarget(*Skill))

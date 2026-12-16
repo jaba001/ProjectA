@@ -209,7 +209,6 @@ bool ACombatRoundCoordinator::AddDebugUnit(APlayerController* Controller, AUnitB
     const int32 AddedIndex = View.Units.Add(MoveTemp(Added));
     Actions.AddDefaulted();
     Actions[AddedIndex].OriginalLocation = Unit->GetActorLocation();
-    Actions[AddedIndex].OriginalRotation = Unit->GetActorRotation();
     Skills = MoveTemp(NewSkills);
     PreparedSkillVisualAssets = MoveTemp(PreparedVisualAssets);
     const bool bFinished = View.Phase == ECombatRoundPhase::Finished;
@@ -270,7 +269,7 @@ ACombatGridTile* ACombatRoundCoordinator::FindDebugReviveTile(int32 UnitIndex) c
     ACombatGridTile* Home = Arena->Grid->GetTileAtCoord(View.Units[UnitIndex].HomeCoord);
     if (Available(Home)) return Home;
     // Prefer home, then scan free allied tiles without displacing units or reserved destinations.
-    // 원래 복귀 칸을 우선하고 다른 유닛이나 예약 목적지를 막지 않는 빈 아군 칸을 탐색합니다.
+    // 원래 자기 칸을 우선하고 다른 유닛이나 예약 목적지를 막지 않는 빈 아군 칸을 탐색합니다.
     for (int32 Y = 0; Y < 2; ++Y)
     {
         for (int32 X = 0; X < 4; ++X)

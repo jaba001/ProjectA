@@ -3,9 +3,8 @@
 #include "Components/SceneComponent.h"
 #include "Unit/UnitBase.h"
 
-float CombatFollowCameraGeometry::UpdateYaw(float CurrentYaw, float UnitYaw, float DeltaTime, float InterpSpeed, float MaxDegreesPerSecond, bool bReturning)
+float CombatFollowCameraGeometry::UpdateYaw(float CurrentYaw, float UnitYaw, float DeltaTime, float InterpSpeed, float MaxDegreesPerSecond)
 {
-    if (bReturning) return CurrentYaw;
     const float Step = FMath::Clamp(DeltaTime, 0.f, 0.1f);
     const float Alpha = 1.f - FMath::Exp(-FMath::Max(1.f, InterpSpeed) * Step);
     const float DeltaYaw = FMath::FindDeltaAngleDegrees(CurrentYaw, UnitYaw);
@@ -49,7 +48,6 @@ void ACombatFollowCamera::FollowUnit(AUnitBase* InUnit, const FMinimalViewInfo& 
     OverviewUnits.Reset();
     bOverview = false;
     bHasPose = false;
-    bReturning = false;
     bFrozen = false;
     ViewTemplate = CombatFollowCameraGeometry::MakeViewTemplate(TacticalPOV, 10.f);
     LastView = TacticalPOV;
@@ -67,7 +65,6 @@ void ACombatFollowCamera::ShowOverview(const TArray<AUnitBase*>& InUnits, const 
     bOverview = true;
     OverviewBaseYaw = TacticalPOV.Rotation.Yaw;
     bHasPose = false;
-    bReturning = false;
     bFrozen = false;
     ViewTemplate = CombatFollowCameraGeometry::MakeViewTemplate(TacticalPOV, 10.f);
     LastView = TacticalPOV;
@@ -104,7 +101,7 @@ void ACombatFollowCamera::CalcFollow(float DeltaTime, const AUnitBase& Unit, FMi
     {
         SmoothedFocus = FMath::Lerp(SmoothedFocus, Focus, Alpha);
         SmoothedFocus = Focus + (SmoothedFocus - Focus).GetClampedToMaxSize(FMath::Max(0.f, MaxPositionLag));
-        SmoothedYaw = CombatFollowCameraGeometry::UpdateYaw(SmoothedYaw, Unit.GetActorRotation().Yaw, DeltaTime, YawInterpSpeed, MaxYawDegreesPerSecond, bReturning);
+        SmoothedYaw = CombatFollowCameraGeometry::UpdateYaw(SmoothedYaw, Unit.GetActorRotation().Yaw, DeltaTime, YawInterpSpeed, MaxYawDegreesPerSecond);
     }
     // Sit behind and above the unit, looking at a point over its shoulders along its heading.
     // 유닛 뒤 위쪽에 서서 진행 방향의 어깨 위 지점을 바라봅니다.

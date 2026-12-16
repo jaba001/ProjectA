@@ -93,7 +93,6 @@ private:
     struct FActionRuntime
     {
         FVector OriginalLocation = FVector::ZeroVector;
-        FRotator OriginalRotation = FRotator::ZeroRotator;
         FVector AimLocation = FVector::ZeroVector;
         FVector Destination = FVector::ZeroVector;
         double PhaseStarted = 0.0;
@@ -240,7 +239,7 @@ private:
     void AdvanceWeaponTrace(int32 Index, const FCombatRoundSkill& Skill);
     void AdvanceMeleeSequence(int32 Index, const FCombatRoundSkill& Skill);
     void StartRecovery(int32 Index, bool bFailed, const FText& Status);
-    void StartReturn(int32 Index, bool bFailed, const FText& Status);
+    void FinishAction(int32 Index, bool bFailed, const FText& Status);
     void FinishRoundIfSettled();
     void PublishState();
     bool HasExecutionAuthority() const;

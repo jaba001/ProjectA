@@ -329,8 +329,8 @@ bool ACombatManager::IsCombatActive() const
 
 void ACombatManager::HandleUnitDied(AUnitBase* Unit)
 {
-    // The round coordinator waits for pending attacks and returns before declaring the final result.
-    // 라운드 조정자가 잔여 공격과 복귀를 기다린 뒤 최종 결과를 선언합니다.
+    // The round coordinator waits for pending attacks before declaring the final result.
+    // 라운드 조정자가 잔여 공격을 기다린 뒤 최종 결과를 선언합니다.
     PublishCombatView();
 }
 
