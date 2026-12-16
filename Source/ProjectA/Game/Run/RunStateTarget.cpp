@@ -10,6 +10,7 @@
 #include "Game/Run/RunEncounterPool.h"
 #include "Game/Run/RunLevelDesign.h"
 #include "Game/Run/RunPveDifficulty.h"
+#include "Game/Run/RunPvpMatch.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Game/Run/RunRecoveryTypes.h"
 #include "Game/Run/RunTownLayout.h"
@@ -39,6 +40,9 @@ bool URunStateSubsystem::ConfigureTargetRun(URunSaveGame* Save, FText& OutError)
         for (const FRunPartyMember& Member : Save->Party) PartySize += Member.bCreated ? 1 : 0;
         if (!RunLevelDesign::Load(Save->TargetRun, PartySize, OutError)) return false;
         if (!RunPveDifficulty::Load(Save->TargetRun.PveDifficulty, OutError)) return false;
+        // New native Runs match an opponent right before each Snapshot battle instead of fighting the group's frozen one.
+        // 새 기본 Run은 묶음에 고정한 상대와 싸우는 대신 Snapshot 전투 직전에 상대를 배정합니다.
+        if (!RunPvpMatch::Load(Save->TargetRun, OutError)) return false;
     }
     // Freeze the new acquisition policy only for new ordinary Runs, preserving existing saved routes.
     // 기존 저장 경로를 보존하며 새 일반 Run에만 새 획득 정책을 고정합니다.

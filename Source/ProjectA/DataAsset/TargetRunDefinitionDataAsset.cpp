@@ -6,6 +6,7 @@
 #include "Game/Run/RunEncounterPool.h"
 #include "Game/Run/RunLevelDesign.h"
 #include "Game/Run/RunPveDifficulty.h"
+#include "Game/Run/RunPvpMatch.h"
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Snapshot/PartySnapshotLibrary.h"
 #include "NativeGameplayTags.h"
@@ -160,6 +161,11 @@ bool UTargetRunDefinitionDataAsset::Validate(const FRunTargetState& State, const
         OutError = NestedError;
         return false;
     }
+    if (!RunPvpMatch::Validate(State, Progress, NestedError))
+    {
+        OutError = NestedError;
+        return false;
+    }
     UOpponentSnapshotCatalogDataAsset* Catalog = Cast<UOpponentSnapshotCatalogDataAsset>(State.OpponentCatalog.TryLoad());
     if (!Catalog) return false;
     TSet<FName> OfferIds;
@@ -191,11 +197,7 @@ bool UTargetRunDefinitionDataAsset::Validate(const FRunTargetState& State, const
             OutError = CatalogError;
             return false;
         }
-        for (const FPartySnapshotMember& Member : Group.Opponent.Members)
-        {
-            if (State.SnapshotClasses.FindRef(Member.ClassId) != FSoftClassPath(Catalog->EnemyClasses.FindRef(Member.ClassId).Get())) return false;
-            for (FName SkillId : Member.SkillIds) if (State.SnapshotSkills.FindRef(SkillId) != FSoftObjectPath(Catalog->Skills.FindRef(SkillId))) return false;
-        }
+        if (!RunPvpMatch::IsFrozenContent(State, *Catalog, Group.Opponent)) return false;
     }
     // A town departure records the town once per boundary instead of one of three corridor choices.
     // 마을 출발은 세 통로 선택 대신 경계마다 마을을 한 번 기록합니다.

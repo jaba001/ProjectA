@@ -5,6 +5,7 @@
 #include "Game/Run/RunEncounterTypes.h"
 #include "Game/Run/RunLevelDesignTypes.h"
 #include "Game/Run/RunPveDifficultyTypes.h"
+#include "Game/Run/RunPvpMatchTypes.h"
 #include "Game/Run/RunRecoveryTypes.h"
 #include "Game/Snapshot/PartySnapshotTypes.h"
 #include "TargetRunTypes.generated.h"
@@ -150,6 +151,11 @@ struct PROJECTA_API FRunTargetState
     UPROPERTY(BlueprintReadOnly, SaveGame)
     int32 BonusLives = 0;
 
+    // Version zero keeps the group opponents; new Runs freeze a matching policy and record the opponent matched for each PvP round.
+    // 버전 0은 묶음의 상대를 유지하며 새 Run은 매칭 정책을 고정하고 PvP 회차마다 배정한 상대를 기록합니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame)
+    FRunPvpMatchState PvpMatch;
+
     // Every Run starts with one life.
     // 모든 Run은 목숨 하나로 시작합니다.
     static constexpr int32 BaseLives = 1;
@@ -190,7 +196,35 @@ struct PROJECTA_API FRunTargetState
     }
     int32 GetRouteNodeCount() const { return (PvpWinGoal + GetExtraTiers()) * 2; }
 
-    // Tiers past the frozen groups repeat the last group's monsters, opponent, reward, growth and rest.
-    // 고정한 묶음을 넘는 구간은 마지막 묶음의 몬스터·상대·보상·성장·휴식을 반복합니다.
+    // Tiers past the frozen groups repeat the last group's monsters, PvP stage, reward, growth and rest.
+    // 고정한 묶음을 넘는 구간은 마지막 묶음의 몬스터·PvP 회차·보상·성장·휴식을 반복합니다.
     int32 GetGroupIndex(int32 CombatIndex) const { return FMath::Min(CombatIndex / 2, Groups.Num() - 1); }
+
+    // The stage a Snapshot battle is matched at is its tier, so a tier past the frozen groups is matched like the last one.
+    // Snapshot 전투를 매칭하는 회차는 그 전투의 구간이므로 고정한 묶음을 넘는 구간은 마지막 구간처럼 매칭합니다.
+    int32 GetPvpStage(int32 CombatIndex) const { return GetGroupIndex(CombatIndex) + 1; }
+
+    // The opponent of the Snapshot battle at a route index: its matched round, or the group's frozen opponent in a Run that predates matching.
+    // Null when the index is not a Snapshot battle or its round is not matched yet.
+    // 경로 인덱스의 Snapshot 전투 상대이며 배정한 회차의 상대, 매칭 이전 Run에서는 묶음에 고정한 상대입니다.
+    // Snapshot 전투가 아니거나 아직 회차를 배정하지 않았으면 null입니다.
+    const FPartySnapshot* FindPvpOpponent(int32 CombatIndex) const
+    {
+        if (CombatIndex < 0 || CombatIndex % 2 == 0) return nullptr;
+        if (PvpMatch.SchemaVersion != 0) return PvpMatch.Rounds.IsValidIndex(CombatIndex / 2) ? &PvpMatch.Rounds[CombatIndex / 2].Snapshot : nullptr;
+        const int32 GroupIndex = GetGroupIndex(CombatIndex);
+        return Groups.IsValidIndex(GroupIndex) ? &Groups[GroupIndex].Opponent : nullptr;
+    }
+
+    // How the Nth PvP of the Run (route index 2N - 1) ended, read from the facts that already count wins so no result is stored twice.
+    // A finished Snapshot battle is won unless it is a passed loss, the wipe that ended the Run loses the round it happened in, and later rounds are pending.
+    // Run의 N번째 PvP(경로 인덱스 2N - 1)가 어떻게 끝났는지이며 이미 승수를 세는 기록에서 읽으므로 결과를 따로 저장하지 않습니다.
+    // 끝난 Snapshot 전투는 넘긴 패배가 아니면 승리이고, Run을 끝낸 전멸은 그 전멸이 일어난 회차의 패배이며, 그 뒤 회차는 미정입니다.
+    ERunPvpRoundResult GetPvpRoundResult(int32 Round, int32 CompletedCombats, bool bRunDefeated) const
+    {
+        if (Round < 1 || Round > (CompletedCombats + 1) / 2) return ERunPvpRoundResult::Pending;
+        const int32 CombatIndex = Round * 2 - 1;
+        if (CombatIndex == CompletedCombats) return bRunDefeated ? ERunPvpRoundResult::Lost : ERunPvpRoundResult::Pending;
+        return IsLostCombat(CombatIndex) ? ERunPvpRoundResult::Lost : ERunPvpRoundResult::Won;
+    }
 };

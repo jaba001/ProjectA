@@ -182,9 +182,9 @@ namespace
             Group.SpeedGrowth = Rule.SpeedGrowth;
             if (State.LevelDesign.SnapshotMirrorVersion == 1)
             {
-                // The frozen Run keeps each stage's dummy at its authored strength; rating-based matching uses the same generator with a level shift.
+                // Each group keeps the unshifted dummy of its stage. Runs that predate per-round matching fight it; later Runs match every round with the same generator plus a rating shift.
                 // Equipment is picked by the first build and then kept, so a Run made by Load wears the picks of its seed-zero validation build.
-                // 고정 Run은 회차별 더미를 제작 강도 그대로 두며, 평점 기반 매칭은 같은 생성기에 레벨 보정을 더해 만듭니다.
+                // 묶음마다 해당 회차의 보정 없는 더미를 둡니다. 회차별 매칭 이전 Run은 이 상대와 싸우고, 이후 Run은 같은 생성기에 평점 보정을 더해 회차마다 매칭합니다.
                 // 장비는 첫 빌드에서 고른 뒤 유지하므로 Load로 만든 Run은 시드 0 검증 빌드에서 고른 장비를 착용합니다.
                 FSnapshotDummyRequest DummyRequest;
                 DummyRequest.ProgressStage = GroupIndex + 1;

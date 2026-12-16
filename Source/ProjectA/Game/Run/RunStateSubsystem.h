@@ -48,6 +48,14 @@ public:
     bool InitializeTargetRun(const TArray<FRunPartyMember>& Members, FText& OutError);
     bool IsTargetRun() const { return TargetRun.SchemaVersion == 1; }
     const FRunTargetState& GetTargetRunState() const { return TargetRun; }
+    // Snapshots the next PvP rounds may be matched with. Local development data, not publication authority: nothing publishes Snapshots yet,
+    // so the pool stays empty in play and every round meets a generated dummy. It belongs to no Run and is never saved.
+    // 다음 PvP 회차들을 매칭할 Snapshot 후보입니다. 게시 권위가 아닌 로컬 개발 데이터이며 아직 Snapshot을 게시하는 경로가 없어
+    // 실제 플레이에서는 비어 있고 모든 회차가 생성 더미를 만납니다. 어느 Run에도 속하지 않으며 저장하지 않습니다.
+    void SetLocalSnapshotCandidates(TArray<FPartySnapshotCandidate> Candidates) { LocalSnapshotCandidates = MoveTemp(Candidates); }
+    // How the Nth PvP of the current Run ended; the opponent it met is GetTargetRunState().PvpMatch.Rounds[N - 1].
+    // 현재 Run의 N번째 PvP가 어떻게 끝났는지이며 그때 만난 상대는 GetTargetRunState().PvpMatch.Rounds[N - 1]입니다.
+    ERunPvpRoundResult GetPvpRoundResult(int32 Round) const { return TargetRun.GetPvpRoundResult(Round, CompletedNodes.Num(), Phase == ERunPhase::Defeat); }
     bool GetCurrentCombatArenaId(FName& OutArenaId, FText& OutError) const;
     bool ResolveMemberProfession(const FRunPartyMember& Member, FProfessionDefinition& OutProfession, FText& OutError) const;
     // Resolve a member's grown and equipped profession for an explicit Run state, such as a save candidate.
@@ -185,6 +193,9 @@ private:
     // 목록의 인카운터 풀 또는 기본 풀을 반환하며 null을 반환하지 않습니다.
     const URunEncounterPoolDataAsset* GetEncounterPool() const;
     bool LeaveTownBuilding();
+    // Match the opponent of the Snapshot battle a save candidate is setting out for; a PvE departure changes nothing.
+    // 저장 후보가 출발하려는 Snapshot 전투의 상대를 배정하며 PvE 출발에는 아무것도 바꾸지 않습니다.
+    bool AssignPvpOpponent(URunSaveGame& Save, FText& OutError) const;
     static void StashTownShopStock(URunSaveGame& Save);
     static bool OpenTownShopStock(URunSaveGame& Save, const FRunEncounterOffer& Offer, FText& OutError);
     bool ValidateGoldRewardState(const URunSaveGame* Save) const;
@@ -235,6 +246,9 @@ private:
 
     UPROPERTY(Transient)
     FRunTargetState TargetRun;
+
+    UPROPERTY(Transient)
+    TArray<FPartySnapshotCandidate> LocalSnapshotCandidates;
 
     UPROPERTY(Transient)
     FRunSkillShopState SkillShopState;

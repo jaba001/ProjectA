@@ -641,7 +641,18 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
             FlowMessage = NSLOCTEXT("EncounterManagerText", "M_8A0D62F2", "Opponent Snapshot catalog is missing. / 상대 스냅샷 카탈로그가 없습니다.");
             return false;
         }
-        if (bTargetSnapshot) Snapshot = RunState->GetTargetRunState().Groups[RunState->GetTargetRunState().GetGroupIndex(RunState->GetCompletedNodes().Num())].Opponent;
+        if (bTargetSnapshot)
+        {
+            // Fight the opponent the Run recorded for this battle when the party left town.
+            // 파티가 마을을 떠날 때 Run이 이 전투의 상대로 기록한 Snapshot과 싸웁니다.
+            const FPartySnapshot* Opponent = RunState->GetTargetRunState().FindPvpOpponent(RunState->GetCompletedNodes().Num());
+            if (!Opponent)
+            {
+                FlowMessage = NSLOCTEXT("EncounterManagerText", "MissingPvpOpponent", "이 PvP의 상대가 Run에 기록되어 있지 않아 전투를 시작할 수 없습니다.");
+                return false;
+            }
+            Snapshot = *Opponent;
+        }
         else if (!UPartySnapshotLibrary::LoadSnapshot(Definition->OpponentSnapshotSlot, Snapshot, FlowMessage)) return false;
         if (!Definition->SnapshotCatalog->ValidateForEncounter(Snapshot, Arena->EnemyCoords.Num(), FlowMessage))
         {

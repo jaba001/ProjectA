@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "DataAsset/OpponentSnapshotCatalogDataAsset.h"
 #include "DataAsset/TargetRunDefinitionDataAsset.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "DataAsset/RunEncounterPoolDataAsset.h"
@@ -9,14 +10,19 @@
 #include "Game/Run/RunCheckpointStorage.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunItemShopCatalog.h"
+#include "Game/Run/RunLevelDesign.h"
 #include "Game/Run/RunProgressRules.h"
 #include "Game/Run/RunPveDifficulty.h"
+#include "Game/Run/RunPvpMatch.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Game/GameState/GameplayViewTypes.h"
+#include "Game/Snapshot/PartySnapshotMatchRules.h"
+#include "Game/Snapshot/SnapshotDummy.h"
 #include "Kismet/GameplayStatics.h"
+#include "Tests/SnapshotTestHelpers.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 
@@ -210,6 +216,34 @@ namespace
             const FGameplayTag Difficulty = Run->GetTargetRunState().PveDifficulty.SchemaVersion == 1 && Run->GetCompletedNodes().Num() % 2 == 0 ? RunPveDifficulty::GetMediumTag() : FGameplayTag();
             return Run->GetPhase() == ERunPhase::Map && Run->GetNodes().IsValidIndex(Run->GetCompletedNodes().Num()) && Run->BeginEncounter(Run->GetNodes()[Run->GetCompletedNodes().Num()].NodeId, Difficulty) && Run->MarkCombatStarted();
         }
+
+        // Publish one synthetic combat result through the public commands; a negative HP keeps each winner's current HP.
+        // 공개 명령으로 합성 전투 결과 하나를 확정하며 음수 HP는 승리한 파티원의 현재 HP를 유지합니다.
+        bool Fight(bool bWin, float WinnerHP = -1.f)
+        {
+            if (!BeginNextSyntheticCombat()) return false;
+            TMap<int32, float> FinalHP;
+            TMap<int32, TArray<FRunConsumableStack>> FinalStock;
+            for (const FRunPartyMember& Member : Run->GetPartyMembers())
+            {
+                const float WonHP = WinnerHP < 0.f ? Member.CurrentHP : WinnerHP;
+                FinalHP.Add(Member.SlotIndex, bWin ? WonHP : 0.f);
+                FinalStock.Add(Member.SlotIndex, Member.Consumables);
+            }
+            return Run->CompleteEncounter(bWin ? ECombatResult::Victory : ECombatResult::Defeat, FinalHP, FinalStock);
+        }
+
+        // A won PvE waits for its reward before the Run can continue.
+        // 이긴 PvE는 보상을 받아야 Run을 이어 갈 수 있습니다.
+        bool Advance()
+        {
+            const FRunGoldRewardState Reward = Run->GetGoldRewardState();
+            const FRunPartyMember Buyer = Run->GetPartyMembers()[0];
+            if (Reward.SchemaVersion != 0 && !Run->SelectGoldReward(Buyer.OwnerAccountId, Buyer.CharacterId, Reward.NodeId, 0, Error)) return false;
+            return Run->ContinueRun();
+        }
+
+        FGameplayViewState View() const { return FGameplayViewState::FromRun(Run.Get(), FText::GetEmpty()); }
 
         bool FreezeInitialBasicShop()
         {
@@ -473,6 +507,9 @@ bool FTargetRunLevelRestTest::RunTest(const FString& Parameters)
     if (!Legacy) return false;
     Legacy->TargetRun.LevelDesign = FRunLevelDesignState();
     Legacy->TargetRun.PveDifficulty = FRunPveDifficultyState();
+    // Per-round matching needs the level policy, so a Run without one keeps its group opponents.
+    // 회차별 매칭에는 레벨 정책이 필요하므로 레벨 정책이 없는 Run은 묶음의 상대를 유지합니다.
+    Legacy->TargetRun.PvpMatch = FRunPvpMatchState();
     for (FTargetRunGroup& Group : Legacy->TargetRun.Groups) Group.EnemyRoster.Reset();
     if (!TestTrue(TEXT("An old target policy reloads without adopting CSV levels or difficulty selection"), FRunCheckpointStorage::Save(Legacy.Get(), LegacyFixture.Slot, LegacyFixture.Error) && LegacyFixture.Run->LoadStandaloneCheckpoint(LegacyFixture.Error) && LegacyFixture.Run->GetTargetRunState().LevelDesign.SchemaVersion == 0 && LegacyFixture.Run->GetTargetRunState().PveDifficulty.SchemaVersion == 0 && LegacyFixture.BeginNextSyntheticCombat())) return false;
     TMap<int32, float> LegacyHP;
@@ -512,35 +549,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunExtraTierTest, "ProjectA.Run.Target.E
 
 bool FTargetRunExtraTierTest::RunTest(const FString& Parameters)
 {
-    // Publish one synthetic combat result through the public commands; a negative HP keeps each winner's current HP.
-    // 공개 명령으로 합성 전투 결과 하나를 확정하며 음수 HP는 승리한 파티원의 현재 HP를 유지합니다.
-    const auto Fight = [](FTargetRunTransactionFixture& Scenario, bool bWin, float WinnerHP = -1.f)
-    {
-        if (!Scenario.BeginNextSyntheticCombat()) return false;
-        TMap<int32, float> FinalHP;
-        TMap<int32, TArray<FRunConsumableStack>> FinalStock;
-        for (const FRunPartyMember& Member : Scenario.Run->GetPartyMembers())
-        {
-            const float WonHP = WinnerHP < 0.f ? Member.CurrentHP : WinnerHP;
-            FinalHP.Add(Member.SlotIndex, bWin ? WonHP : 0.f);
-            FinalStock.Add(Member.SlotIndex, Member.Consumables);
-        }
-        return Scenario.Run->CompleteEncounter(bWin ? ECombatResult::Victory : ECombatResult::Defeat, FinalHP, FinalStock);
-    };
-    // A won PvE waits for its reward before the Run can continue.
-    // 이긴 PvE는 보상을 받아야 Run을 이어 갈 수 있습니다.
-    const auto Advance = [](FTargetRunTransactionFixture& Scenario)
-    {
-        const FRunGoldRewardState Reward = Scenario.Run->GetGoldRewardState();
-        const FRunPartyMember Buyer = Scenario.Run->GetPartyMembers()[0];
-        if (Reward.SchemaVersion != 0 && !Scenario.Run->SelectGoldReward(Buyer.OwnerAccountId, Buyer.CharacterId, Reward.NodeId, 0, Scenario.Error)) return false;
-        return Scenario.Run->ContinueRun();
-    };
-    const auto View = [](const FTargetRunTransactionFixture& Scenario) { return FGameplayViewState::FromRun(Scenario.Run.Get(), FText::GetEmpty()); };
     const int32 BaseNodes = FRunTargetState::PvpWinGoal * 2;
 
     FTargetRunTransactionFixture Fixture;
-    if (!TestTrue(TEXT("A new target Run starts with one tier per PvP win it needs"), Fixture.InitializeEveryProfession() && Fixture.Run->GetNodes().Num() == BaseNodes && View(Fixture).PvpWinsTarget == FRunTargetState::PvpWinGoal && View(Fixture).GetTargetTotalSteps() == BaseNodes * 2)) return false;
+    if (!TestTrue(TEXT("A new target Run starts with one tier per PvP win it needs"), Fixture.InitializeEveryProfession() && Fixture.Run->GetNodes().Num() == BaseNodes && Fixture.View().PvpWinsTarget == FRunTargetState::PvpWinGoal && Fixture.View().GetTargetTotalSteps() == BaseNodes * 2)) return false;
     const FRunTargetState FrozenTarget = Fixture.Run->GetTargetRunState();
     if (!TestTrue(TEXT("The default Run freezes ten level-designed groups"), FrozenTarget.LevelDesign.SchemaVersion == 1 && FrozenTarget.Groups.Num() == FRunTargetState::PvpWinGoal && FrozenTarget.LevelDesign.Rules.Num() == FrozenTarget.Groups.Num())) return false;
     const FTargetRunGroup& LastGroup = FrozenTarget.Groups.Last();
@@ -548,12 +560,12 @@ bool FTargetRunExtraTierTest::RunTest(const FString& Parameters)
 
     // The only life passes the first PvP without a win, and the missed win adds one tier to the route.
     // 하나뿐인 목숨으로 첫 PvP를 승수 없이 넘기며 놓친 승리만큼 경로에 구간이 하나 늘어납니다.
-    if (!TestTrue(TEXT("The first PvE is won and its PvP is lost with the only life"), Fight(Fixture, true) && Advance(Fixture) && Fight(Fixture, false) && Fixture.Run->GetPhase() == ERunPhase::Result)) return false;
+    if (!TestTrue(TEXT("The first PvE is won and its PvP is lost with the only life"), Fixture.Fight(true) && Fixture.Advance() && Fixture.Fight(false) && Fixture.Run->GetPhase() == ERunPhase::Result)) return false;
     const TArray<FRunNodeDefinition> ExtendedNodes = Fixture.Run->GetNodes();
     if (!TestEqual(TEXT("A lost PvP adds one tier of two nodes"), ExtendedNodes.Num(), BaseNodes + 2)) return false;
     TestTrue(TEXT("The added tier is a PvE and a Snapshot battle continuing the route ids"), ExtendedNodes[BaseNodes].NodeId == TEXT("TargetCombat_21") && ExtendedNodes[BaseNodes].EncounterId == TEXT("TargetPvE") && ExtendedNodes[BaseNodes + 1].NodeId == TEXT("TargetCombat_22") && ExtendedNodes[BaseNodes + 1].EncounterId == TEXT("TargetSnapshot"));
     TestTrue(TEXT("The added tier is named after the last tier with its own extra number"), ExtendedNodes[BaseNodes].DisplayName.ToString().Contains(LastRule.Name.ToString()) && ExtendedNodes[BaseNodes].DisplayName.ToString().Contains(TEXT("추가 1")));
-    const FGameplayViewState LostView = View(Fixture);
+    const FGameplayViewState LostView = Fixture.View();
     TestTrue(TEXT("The lost PvP counts no win and keeps the ten-win goal"), LostView.bRevived && LostView.PvpWins == 0 && LostView.PvpWinsTarget == FRunTargetState::PvpWinGoal && LostView.LivesRemaining == 0 && LostView.GetTargetTotalSteps() == (BaseNodes + 2) * 2);
     if (!TestTrue(TEXT("The extended route reloads"), Fixture.ReloadBoundary(*this) && Fixture.Run->GetNodes().Num() == BaseNodes + 2)) return false;
 
@@ -570,20 +582,20 @@ bool FTargetRunExtraTierTest::RunTest(const FString& Parameters)
 
     // Winning every remaining authored tier leaves the Run one win short, so it goes on instead of ending.
     // 남은 기본 구간을 모두 이겨도 1승이 모자라므로 Run은 끝나지 않고 이어집니다.
-    if (!TestTrue(TEXT("The Run moves on to the second tier's town"), Advance(Fixture) && Fixture.Run->GetPhase() == ERunPhase::EncounterChoice)) return false;
+    if (!TestTrue(TEXT("The Run moves on to the second tier's town"), Fixture.Advance() && Fixture.Run->GetPhase() == ERunPhase::EncounterChoice)) return false;
     for (int32 CombatIndex = 2; CombatIndex < BaseNodes; ++CombatIndex)
     {
-        if (!TestTrue(FString::Printf(TEXT("Authored combat %d is won and the Run continues"), CombatIndex + 1), Fight(Fixture, true) && Advance(Fixture))) return false;
+        if (!TestTrue(FString::Printf(TEXT("Authored combat %d is won and the Run continues"), CombatIndex + 1), Fixture.Fight(true) && Fixture.Advance())) return false;
     }
     const FRunEncounterProgress& ExtraTown = Fixture.Run->GetEncounterProgress();
-    if (!TestTrue(TEXT("Nine wins after the tenth tier lead to another town and quest"), Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Fixture.Run->GetCompletedNodes().Num() == BaseNodes && ExtraTown.IsTownVisit() && !ExtraTown.TownId.IsNone() && ExtraTown.AfterCompletedNodeCount == BaseNodes && Fixture.Run->IsPveQuestAvailable() && View(Fixture).PvpWins == FRunTargetState::PvpWinGoal - 1)) return false;
+    if (!TestTrue(TEXT("Nine wins after the tenth tier lead to another town and quest"), Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Fixture.Run->GetCompletedNodes().Num() == BaseNodes && ExtraTown.IsTownVisit() && !ExtraTown.TownId.IsNone() && ExtraTown.AfterCompletedNodeCount == BaseNodes && Fixture.Run->IsPveQuestAvailable() && Fixture.View().PvpWins == FRunTargetState::PvpWinGoal - 1)) return false;
     if (!Fixture.ReloadBoundary(*this)) return false;
 
     // The extra tier repeats the last tier's monsters, reward, growth and rest.
     // 추가 구간은 마지막 구간의 몬스터·보상·성장·휴식을 반복합니다.
     FProfessionDefinition BeforeGrowth;
     if (!Fixture.Run->ResolveMemberProfession(Fixture.Run->GetPartyMembers()[0], BeforeGrowth, Fixture.Error)) return false;
-    if (!TestTrue(TEXT("The extra PvE is won"), Fight(Fixture, true, 1.f) && Fixture.Run->GetPhase() == ERunPhase::Result && Fixture.Run->GetCompletedNodes().Last() == ExtendedNodes[BaseNodes].NodeId)) return false;
+    if (!TestTrue(TEXT("The extra PvE is won"), Fixture.Fight(true, 1.f) && Fixture.Run->GetPhase() == ERunPhase::Result && Fixture.Run->GetCompletedNodes().Last() == ExtendedNodes[BaseNodes].NodeId)) return false;
     TArray<FRunMonsterDefinition> ExtraRoster;
     TArray<FRunMonsterDefinition> LastRoster;
     TArray<int32> ExtraGold;
@@ -597,21 +609,25 @@ bool FTargetRunExtraTierTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("The extra PvE grants the last tier's maximum-HP growth"), AfterGrowth.MaxHP, BeforeGrowth.MaxHP + LastGroup.MaxHPGrowth);
     TestEqual(TEXT("The extra PvE grants the last tier's speed growth"), AfterGrowth.Speed, BeforeGrowth.Speed + LastGroup.SpeedGrowth);
     TestEqual(TEXT("The extra PvE rests survivors by the last tier's amount"), Fixture.Run->GetPartyMembers()[0].CurrentHP, FMath::Min(AfterGrowth.MaxHP, 1.f + LastRule.RestHP));
-    TestEqual(TEXT("The extra PvE result shows the last tier's rest"), View(Fixture).VictoryRestHP, LastRule.RestHP);
+    TestEqual(TEXT("The extra PvE result shows the last tier's rest"), Fixture.View().VictoryRestHP, LastRule.RestHP);
     const FRunGoldRewardState ExtraReward = Fixture.Run->GetGoldRewardState();
     TestTrue(TEXT("The extra PvE offers the last tier's reward"), ExtraReward.SchemaVersion == 2 && ExtraReward.ItemChoices.Num() == 3 && ExtraReward.BonusGold >= FMath::Min3(LastGroup.GoldChoices[0], LastGroup.GoldChoices[1], LastGroup.GoldChoices[2]) && ExtraReward.BonusGold <= FMath::Max3(LastGroup.GoldChoices[0], LastGroup.GoldChoices[1], LastGroup.GoldChoices[2]));
-    if (!TestTrue(TEXT("The extra PvE result reloads and continues to its Snapshot town"), Fixture.ReloadBoundary(*this) && Advance(Fixture) && Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Fixture.Run->GetEncounterProgress().AfterCompletedNodeCount == BaseNodes + 1)) return false;
+    if (!TestTrue(TEXT("The extra PvE result reloads and continues to its Snapshot town"), Fixture.ReloadBoundary(*this) && Fixture.Advance() && Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Fixture.Run->GetEncounterProgress().AfterCompletedNodeCount == BaseNodes + 1)) return false;
 
-    // The extra Snapshot repeats the last tier's opponent, and winning it reaches the goal and ends the Run.
-    // 추가 Snapshot은 마지막 구간의 상대를 반복하며 이기면 목표 승수에 닿아 Run이 끝납니다.
+    // The extra Snapshot is its own round matched at the last tier's stage, and winning it reaches the goal and ends the Run.
+    // 추가 Snapshot은 마지막 구간의 회차로 매칭하는 별도 회차이며 이기면 목표 승수에 닿아 Run이 끝납니다.
     if (!TestTrue(TEXT("Leaving the town opens the extra Snapshot battle"), Fixture.Run->LeaveRunEncounter() && Fixture.Run->GetPhase() == ERunPhase::Map && Fixture.Run->CanStartNode(ExtendedNodes[BaseNodes + 1].NodeId) && Fixture.ReloadBoundary(*this))) return false;
-    const FGameplayViewState PreviewView = View(Fixture);
+    const TArray<FPartySnapshotMatch>& Rounds = Fixture.Run->GetTargetRunState().PvpMatch.Rounds;
+    if (!TestEqual(TEXT("The extra Snapshot is the eleventh round of the Run"), Rounds.Num(), FRunTargetState::PvpWinGoal + 1)) return false;
+    TestEqual(TEXT("The extra round is matched at the last tier's stage"), Rounds.Last().ProgressStage, FRunTargetState::PvpWinGoal);
+    TestTrue(TEXT("The lost first round stays recorded as lost"), Fixture.Run->GetPvpRoundResult(1) == ERunPvpRoundResult::Lost);
+    const FGameplayViewState PreviewView = Fixture.View();
     bool bSameOpponent = PreviewView.bSnapshotPreview && PreviewView.SnapshotOpponentMembers.Num() == LastGroup.Opponent.Members.Num() && !PreviewView.SnapshotOpponentMembers.IsEmpty();
     for (int32 Index = 0; bSameOpponent && Index < PreviewView.SnapshotOpponentMembers.Num(); ++Index) bSameOpponent = FPartySnapshotMember::StaticStruct()->CompareScriptStruct(&PreviewView.SnapshotOpponentMembers[Index], &LastGroup.Opponent.Members[Index], 0);
-    TestTrue(TEXT("The extra Snapshot previews the last tier's opponent"), bSameOpponent);
-    if (!TestTrue(TEXT("The extra Snapshot is won"), Fight(Fixture, true) && Fixture.Run->GetPhase() == ERunPhase::Result && Fixture.Run->GetCompletedNodes().Num() == BaseNodes + 2 && Fixture.ReloadBoundary(*this))) return false;
-    TestEqual(TEXT("The tenth PvP win is counted on the extra tier"), View(Fixture).PvpWins, FRunTargetState::PvpWinGoal);
-    if (!TestTrue(TEXT("The Run completes exactly at ten PvP wins"), Advance(Fixture) && Fixture.Run->GetPhase() == ERunPhase::Complete && Fixture.Run->GetCompletedNodes().Num() == BaseNodes + 2 && Fixture.Run->GetNodes().Num() == BaseNodes + 2 && View(Fixture).PvpWins == FRunTargetState::PvpWinGoal)) return false;
+    TestTrue(TEXT("At the baseline rating the extra Snapshot previews an opponent as strong as the last tier's"), bSameOpponent);
+    if (!TestTrue(TEXT("The extra Snapshot is won"), Fixture.Fight(true) && Fixture.Run->GetPhase() == ERunPhase::Result && Fixture.Run->GetCompletedNodes().Num() == BaseNodes + 2 && Fixture.ReloadBoundary(*this))) return false;
+    TestEqual(TEXT("The tenth PvP win is counted on the extra tier"), Fixture.View().PvpWins, FRunTargetState::PvpWinGoal);
+    if (!TestTrue(TEXT("The Run completes exactly at ten PvP wins"), Fixture.Advance() && Fixture.Run->GetPhase() == ERunPhase::Complete && Fixture.Run->GetCompletedNodes().Num() == BaseNodes + 2 && Fixture.Run->GetNodes().Num() == BaseNodes + 2 && Fixture.View().PvpWins == FRunTargetState::PvpWinGoal)) return false;
     TStrongObjectPtr<URunSaveGame> Completed(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
     TestTrue(TEXT("The terminal save holds the complete extended route"), Completed.IsValid() && Completed->Phase == ERunPhase::Complete && Completed->Nodes.Num() == BaseNodes + 2 && SameTargetTransactionState(*Completed.Get(), *Fixture.Run.Get()));
     TestFalse(TEXT("The finished Run cannot continue into another tier"), Fixture.Run->ContinueRun());
@@ -619,9 +635,409 @@ bool FTargetRunExtraTierTest::RunTest(const FString& Parameters)
     // A wipe with no life left still ends the Run, also after a lost PvP extended the route.
     // 목숨이 없는 전멸은 진 PvP로 경로가 늘어난 뒤에도 Run을 끝냅니다.
     FTargetRunTransactionFixture NoLife;
-    if (!TestTrue(TEXT("A second Run spends its only life on the first PvP"), NoLife.InitializeEveryProfession() && Fight(NoLife, true) && Advance(NoLife) && Fight(NoLife, false) && Advance(NoLife) && NoLife.Run->GetNodes().Num() == BaseNodes + 2 && NoLife.Run->GetTargetRunState().GetLivesRemaining() == 0)) return false;
-    if (!TestTrue(TEXT("The next wipe is accepted"), Fight(NoLife, false))) return false;
-    TestTrue(TEXT("A wipe without a life ends the Run and adds no tier"), NoLife.Run->GetPhase() == ERunPhase::Defeat && NoLife.Run->GetCompletedNodes().Num() == 2 && NoLife.Run->GetNodes().Num() == BaseNodes + 2 && View(NoLife).PvpWins == 0);
+    if (!TestTrue(TEXT("A second Run spends its only life on the first PvP"), NoLife.InitializeEveryProfession() && NoLife.Fight(true) && NoLife.Advance() && NoLife.Fight(false) && NoLife.Advance() && NoLife.Run->GetNodes().Num() == BaseNodes + 2 && NoLife.Run->GetTargetRunState().GetLivesRemaining() == 0)) return false;
+    if (!TestTrue(TEXT("The next wipe is accepted"), NoLife.Fight(false))) return false;
+    TestTrue(TEXT("A wipe without a life ends the Run and adds no tier"), NoLife.Run->GetPhase() == ERunPhase::Defeat && NoLife.Run->GetCompletedNodes().Num() == 2 && NoLife.Run->GetNodes().Num() == BaseNodes + 2 && NoLife.View().PvpWins == 0);
+    return true;
+}
+
+namespace
+{
+    bool SameTargetOpponentMembers(const TArray<FPartySnapshotMember>& Left, const TArray<FPartySnapshotMember>& Right)
+    {
+        if (Left.Num() != Right.Num()) return false;
+        for (int32 Index = 0; Index < Left.Num(); ++Index)
+        {
+            if (!FPartySnapshotMember::StaticStruct()->CompareScriptStruct(&Left[Index], &Right[Index], 0)) return false;
+        }
+        return true;
+    }
+
+    bool SameTargetRunState(const FRunTargetState& Left, const FRunTargetState& Right)
+    {
+        return FRunTargetState::StaticStruct()->CompareScriptStruct(&Left, &Right, 0);
+    }
+
+    // A published opponent the Run's catalog can spawn, built by the dummy generator under its own ID.
+    // Run의 카탈로그가 생성할 수 있는 게시 상대이며 더미 생성기로 만들고 자체 ID를 붙입니다.
+    bool MakeTargetPublishedOpponent(const FRunTargetState& Target, FName SnapshotId, int32 ProgressStage, int32 Rating, FPartySnapshotCandidate& OutCandidate)
+    {
+        const UOpponentSnapshotCatalogDataAsset* Catalog = Cast<UOpponentSnapshotCatalogDataAsset>(Target.OpponentCatalog.TryLoad());
+        if (!Catalog) return false;
+        FPartySnapshotCandidate Candidate;
+        Candidate.Snapshot.SnapshotId = SnapshotId;
+        Candidate.Snapshot.ContentVersion = Catalog->ContentVersion;
+        Candidate.ProgressStage = ProgressStage;
+        Candidate.Rating = Rating;
+        FSnapshotDummyItems Items;
+        if (!SnapshotDummy::Build(SnapshotTests::MakeDummyRequest(ProgressStage, Target.LevelDesign.PartySize, 99), Target.LevelDesign.Rules, Items, Candidate.Snapshot)) return false;
+        OutCandidate = MoveTemp(Candidate);
+        return true;
+    }
+
+    // A rating inside the nearest band of the Run's frozen numbers, so the candidate is matched whatever the provisional settings are.
+    // Run이 고정한 수치에서 가장 가까운 밴드 안의 평점이며 임시 설정값과 무관하게 후보가 매칭됩니다.
+    int32 GetTargetNearRating(const FRunPvpMatchState& Policy)
+    {
+        return Policy.Rating + (Policy.Rules.RatingBands.IsEmpty() ? 50 : Policy.Rules.RatingBands[0].MaxDistance);
+    }
+
+    // The target state of a new native Run without a subsystem or a save: definition, level design and matching policy.
+    // 서브시스템·저장 없이 만든 새 기본 Run의 목표 상태이며 정의·레벨 디자인·매칭 정책을 갖습니다.
+    bool MakeTargetMatchState(FRunTargetState& OutState, FText& OutError)
+    {
+        FRunTargetState State;
+        if (!GetDefault<UTargetRunDefinitionDataAsset>()->BuildState(State, OutError) || !RunLevelDesign::Load(State, 4, OutError)) return false;
+        if (!RunPvpMatch::Load(State, OutError)) return false;
+        OutState = MoveTemp(State);
+        return true;
+    }
+
+    // Take a new Run through its first PvE to the town before its first PvP.
+    // 새 Run을 첫 PvE를 지나 첫 PvP 앞 마을까지 진행합니다.
+    bool ReachTargetFirstPvpTown(FTargetRunTransactionFixture& Fixture)
+    {
+        if (!Fixture.InitializeEveryProfession() || !Fixture.Fight(true)) return false;
+        return Fixture.Advance() && Fixture.Run->GetPhase() == ERunPhase::EncounterChoice;
+    }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunPvpMatchDepartureTest, "ProjectA.Run.Target.PvpMatch.RoundMatchedAtDeparture", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTargetRunPvpMatchDepartureTest::RunTest(const FString& Parameters)
+{
+    FTargetRunTransactionFixture Fixture;
+    if (!TestTrue(TEXT("A new target Run starts"), Fixture.InitializeEveryProfession())) return false;
+    const FRunPvpMatchState Policy = Fixture.Run->GetTargetRunState().PvpMatch;
+    const FPartySnapshotMatchRules& Settings = GetDefault<UProjectASnapshotMatchSettings>()->Rules;
+    TestEqual(TEXT("A new Run matches an opponent for every round"), Policy.SchemaVersion, 1);
+    TestTrue(TEXT("A new Run freezes the matching numbers of the project settings"), FPartySnapshotMatchRules::StaticStruct()->CompareScriptStruct(&Policy.Rules, &Settings, 0));
+    TestEqual(TEXT("A new Run starts at the dummy baseline rating"), Policy.Rating, Settings.DummyBaselineRating);
+    TestTrue(TEXT("No round is matched when the Run starts"), Policy.Rounds.IsEmpty());
+    TestTrue(TEXT("The first PvP has no opponent before the party sets out for it"), Fixture.Run->GetTargetRunState().FindPvpOpponent(1) == nullptr);
+
+    // The quest departure and the PvE battle match nothing, and neither does staying in the town before the PvP.
+    // 퀘스트 출발과 PvE 전투는 아무것도 배정하지 않으며 PvP 앞 마을에 머무는 동안에도 배정하지 않습니다.
+    if (!TestTrue(TEXT("The first PvE is won and the Run continues"), Fixture.Fight(true) && Fixture.Advance())) return false;
+    TestTrue(TEXT("The party waits in the town before the PvP"), Fixture.Run->GetPhase() == ERunPhase::EncounterChoice);
+    TestTrue(TEXT("Staying in the town matches no round"), Fixture.Run->GetTargetRunState().PvpMatch.Rounds.IsEmpty());
+    if (!Fixture.ReloadBoundary(*this)) return false;
+
+    // Leaving that town matches the round in the same save as the departure.
+    // 그 마을을 떠나면 출발과 같은 저장에서 회차를 배정합니다.
+    if (!TestTrue(TEXT("Leaving the town opens the PvP board"), Fixture.Run->LeaveRunEncounter() && Fixture.Run->GetPhase() == ERunPhase::Map)) return false;
+    const FRunTargetState Departed = Fixture.Run->GetTargetRunState();
+    if (!TestEqual(TEXT("The departure matches the first round"), Departed.PvpMatch.Rounds.Num(), 1)) return false;
+    const FPartySnapshotMatch& Round = Departed.PvpMatch.Rounds[0];
+    TestTrue(TEXT("With no published Snapshot the round meets a generated dummy"), Round.bDummy);
+    TestEqual(TEXT("The round records its stage"), Round.ProgressStage, 1);
+    TestEqual(TEXT("A dummy stands at the Run's rating"), Round.Rating, Policy.Rating);
+    TestEqual(TEXT("At the baseline rating the dummy keeps its stage's level"), Round.Snapshot.SnapshotId, FName(TEXT("LocalDummy_Stage01_Level01")));
+    TestTrue(TEXT("At the baseline rating the dummy is as strong as the first tier's authored opponent"), SameTargetOpponentMembers(Round.Snapshot.Members, Departed.Groups[0].Opponent.Members));
+    TestTrue(TEXT("The battle reads the round's opponent"), Departed.FindPvpOpponent(1) == &Round.Snapshot);
+    const FGameplayViewState Preview = Fixture.View();
+    TestTrue(TEXT("The board previews the matched opponent"), Preview.bSnapshotPreview && SameTargetOpponentMembers(Preview.SnapshotOpponentMembers, Round.Snapshot.Members));
+    TestTrue(TEXT("A matched round is pending until its battle ends"), Fixture.Run->GetPvpRoundResult(1) == ERunPvpRoundResult::Pending);
+    if (!TestTrue(TEXT("The matched round reloads unchanged"), Fixture.ReloadBoundary(*this) && SameTargetRunState(Departed, Fixture.Run->GetTargetRunState()))) return false;
+
+    // Backing out of the preparation returns to the board without matching again.
+    // 전투 준비에서 물러나면 다시 배정하지 않고 보드로 돌아옵니다.
+    const FName PvpNode = Fixture.Run->GetNodes()[1].NodeId;
+    if (!TestTrue(TEXT("The PvP can be prepared and backed out of"), Fixture.Run->BeginEncounter(PvpNode, FGameplayTag()) && Fixture.Run->AbortEncounter())) return false;
+    TestTrue(TEXT("Backing out keeps the matched opponent"), SameTargetRunState(Departed, Fixture.Run->GetTargetRunState()));
+    if (!TestTrue(TEXT("The first PvP is won"), Fixture.Fight(true) && Fixture.ReloadBoundary(*this))) return false;
+    TestEqual(TEXT("A finished battle keeps its round and matches no new one"), Fixture.Run->GetTargetRunState().PvpMatch.Rounds.Num(), 1);
+
+    // The second tier's quest matches nothing; its PvP is the second round, matched at the second stage.
+    // 두 번째 구간의 퀘스트는 아무것도 배정하지 않으며 그 PvP가 두 번째 회차로 2회차에 매칭됩니다.
+    if (!TestTrue(TEXT("The second PvE is won"), Fixture.Advance() && Fixture.Fight(true))) return false;
+    TestEqual(TEXT("The quest departure and the PvE battle match no round"), Fixture.Run->GetTargetRunState().PvpMatch.Rounds.Num(), 1);
+    if (!TestTrue(TEXT("The party leaves the town before the second PvP"), Fixture.Advance() && Fixture.Run->LeaveRunEncounter())) return false;
+    if (!Fixture.ReloadBoundary(*this)) return false;
+    const TArray<FPartySnapshotMatch>& Rounds = Fixture.Run->GetTargetRunState().PvpMatch.Rounds;
+    if (!TestEqual(TEXT("Two rounds are recorded in order"), Rounds.Num(), 2)) return false;
+    TestTrue(TEXT("The first round stays as it was matched"), FPartySnapshotMatch::StaticStruct()->CompareScriptStruct(&Rounds[0], &Round, 0));
+    TestEqual(TEXT("The second round is matched at the second stage"), Rounds[1].ProgressStage, 2);
+    TestEqual(TEXT("The second round's dummy names its own stage"), Rounds[1].Snapshot.SnapshotId, FName(TEXT("LocalDummy_Stage02_Level02")));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunPvpRoundResultTest, "ProjectA.Run.Target.PvpMatch.RoundResults", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTargetRunPvpRoundResultTest::RunTest(const FString& Parameters)
+{
+    FTargetRunTransactionFixture Fixture;
+    if (!TestTrue(TEXT("The Run reaches the town before its first PvP"), ReachTargetFirstPvpTown(Fixture))) return false;
+    TestTrue(TEXT("Round numbers start at one"), Fixture.Run->GetPvpRoundResult(0) == ERunPvpRoundResult::Pending);
+    TestTrue(TEXT("A round is pending before its battle"), Fixture.Run->GetPvpRoundResult(1) == ERunPvpRoundResult::Pending);
+
+    // A PvP passed with the only life is a lost round, and it stays lost while later rounds are fought.
+    // 하나뿐인 목숨으로 넘긴 PvP는 패배한 회차이며 이후 회차를 치르는 동안에도 패배로 남습니다.
+    if (!TestTrue(TEXT("The first PvP is lost with the only life"), Fixture.Fight(false) && Fixture.Run->GetPhase() == ERunPhase::Result)) return false;
+    TestTrue(TEXT("A PvP passed with a life is a lost round"), Fixture.Run->GetPvpRoundResult(1) == ERunPvpRoundResult::Lost);
+    TestTrue(TEXT("The round after it is pending"), Fixture.Run->GetPvpRoundResult(2) == ERunPvpRoundResult::Pending);
+    if (!TestTrue(TEXT("The second tier's PvE is won"), Fixture.Advance() && Fixture.Fight(true))) return false;
+    if (!TestTrue(TEXT("The second tier's PvP is won"), Fixture.Advance() && Fixture.Fight(true))) return false;
+    if (!Fixture.ReloadBoundary(*this)) return false;
+    TestTrue(TEXT("The lost round stays lost"), Fixture.Run->GetPvpRoundResult(1) == ERunPvpRoundResult::Lost);
+    TestTrue(TEXT("The won round is recorded as won"), Fixture.Run->GetPvpRoundResult(2) == ERunPvpRoundResult::Won);
+    TestTrue(TEXT("A round not fought yet is pending"), Fixture.Run->GetPvpRoundResult(3) == ERunPvpRoundResult::Pending);
+
+    // The wipe that ends the Run loses the round it happened in.
+    // Run을 끝낸 전멸은 그 전멸이 일어난 회차의 패배입니다.
+    if (!TestTrue(TEXT("The third tier's PvE is won"), Fixture.Advance() && Fixture.Fight(true))) return false;
+    if (!TestTrue(TEXT("The third PvP wipe is accepted without a life"), Fixture.Advance() && Fixture.Fight(false))) return false;
+    TestTrue(TEXT("The wipe ends the Run"), Fixture.Run->GetPhase() == ERunPhase::Defeat);
+    TestEqual(TEXT("The ended Run keeps the round it lost"), Fixture.Run->GetTargetRunState().PvpMatch.Rounds.Num(), 3);
+    TestTrue(TEXT("The round the Run ended in is lost"), Fixture.Run->GetPvpRoundResult(3) == ERunPvpRoundResult::Lost);
+    TestTrue(TEXT("The ending leaves the first round lost"), Fixture.Run->GetPvpRoundResult(1) == ERunPvpRoundResult::Lost);
+    TestTrue(TEXT("The ending leaves the second round won"), Fixture.Run->GetPvpRoundResult(2) == ERunPvpRoundResult::Won);
+    TestTrue(TEXT("No round follows the ended Run"), Fixture.Run->GetPvpRoundResult(4) == ERunPvpRoundResult::Pending);
+
+    // A wipe in a PvE ends the Run between rounds, so it loses no PvP round.
+    // PvE에서의 전멸은 회차 사이에서 Run을 끝내므로 PvP 회차를 패배로 만들지 않습니다.
+    FTargetRunTransactionFixture PveWipe;
+    if (!TestTrue(TEXT("A second Run reaches the town before its first PvP"), ReachTargetFirstPvpTown(PveWipe))) return false;
+    if (!TestTrue(TEXT("It spends its only life on the first PvP"), PveWipe.Fight(false) && PveWipe.Advance())) return false;
+    if (!TestTrue(TEXT("The next PvE wipe is accepted"), PveWipe.Fight(false))) return false;
+    TestTrue(TEXT("The PvE wipe ends the Run"), PveWipe.Run->GetPhase() == ERunPhase::Defeat);
+    TestEqual(TEXT("Only the fought round is recorded"), PveWipe.Run->GetTargetRunState().PvpMatch.Rounds.Num(), 1);
+    TestTrue(TEXT("The passed PvP stays a lost round"), PveWipe.Run->GetPvpRoundResult(1) == ERunPvpRoundResult::Lost);
+    TestTrue(TEXT("The round the party never set out for is pending"), PveWipe.Run->GetPvpRoundResult(2) == ERunPvpRoundResult::Pending);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunPvpMatchPublishedTest, "ProjectA.Run.Target.PvpMatch.PublishedOpponentSaved", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTargetRunPvpMatchPublishedTest::RunTest(const FString& Parameters)
+{
+    FTargetRunTransactionFixture Fixture;
+    if (!TestTrue(TEXT("The Run reaches the town before its first PvP"), ReachTargetFirstPvpTown(Fixture))) return false;
+    const FRunTargetState Start = Fixture.Run->GetTargetRunState();
+    // Published at both stages under one ID, so only having met it can keep it out of the second round.
+    // 두 회차에 같은 ID로 게시해 두 번째 회차에서 빠질 이유가 이미 만났다는 것뿐이게 합니다.
+    const int32 PublishedRating = GetTargetNearRating(Start.PvpMatch);
+    FPartySnapshotCandidate FirstStage;
+    FPartySnapshotCandidate SecondStage;
+    const bool bFirstBuilt = MakeTargetPublishedOpponent(Start, TEXT("PublishedRival"), 1, PublishedRating, FirstStage);
+    const bool bSecondBuilt = MakeTargetPublishedOpponent(Start, TEXT("PublishedRival"), 2, PublishedRating, SecondStage);
+    if (!TestTrue(TEXT("Publishable opponents build for both stages"), bFirstBuilt && bSecondBuilt)) return false;
+    const TArray<FPartySnapshotCandidate> Pool = {FirstStage, SecondStage};
+    Fixture.Run->SetLocalSnapshotCandidates(Pool);
+
+    if (!TestTrue(TEXT("Leaving the town matches the first round"), Fixture.Run->LeaveRunEncounter() && Fixture.Run->GetTargetRunState().PvpMatch.Rounds.Num() == 1)) return false;
+    const FPartySnapshotMatch First = Fixture.Run->GetTargetRunState().PvpMatch.Rounds[0];
+    TestFalse(TEXT("A published Snapshot of the same stage is preferred over a dummy"), First.bDummy);
+    TestEqual(TEXT("The round records the published rating"), First.Rating, PublishedRating);
+    TestTrue(TEXT("The round keeps a value copy of the published party"), SnapshotTests::SameSnapshot(First.Snapshot, FirstStage.Snapshot));
+    TestTrue(TEXT("The board previews the published party"), SameTargetOpponentMembers(Fixture.View().SnapshotOpponentMembers, FirstStage.Snapshot.Members));
+
+    // The opponent is saved with the Run, so a fresh subsystem with an empty pool meets the same one.
+    // 상대는 Run과 함께 저장하므로 후보가 없는 새 서브시스템도 같은 상대를 만납니다.
+    if (!TestTrue(TEXT("The matched published opponent reloads without its pool"), Fixture.ReloadBoundary(*this))) return false;
+    TestTrue(TEXT("The reloaded round is the same published party"), SnapshotTests::SameSnapshot(Fixture.Run->GetTargetRunState().PvpMatch.Rounds[0].Snapshot, FirstStage.Snapshot));
+
+    Fixture.Run->SetLocalSnapshotCandidates(Pool);
+    if (!TestTrue(TEXT("The first PvP is won"), Fixture.Fight(true) && Fixture.Advance())) return false;
+    if (!TestTrue(TEXT("The second PvE is won"), Fixture.Fight(true) && Fixture.Advance())) return false;
+    if (!TestTrue(TEXT("The party leaves the town before the second PvP"), Fixture.Run->LeaveRunEncounter() && Fixture.ReloadBoundary(*this))) return false;
+    const TArray<FPartySnapshotMatch>& Rounds = Fixture.Run->GetTargetRunState().PvpMatch.Rounds;
+    if (!TestEqual(TEXT("Two rounds are recorded"), Rounds.Num(), 2)) return false;
+    TestTrue(TEXT("A published Snapshot already met in this Run is not matched again"), Rounds[1].bDummy);
+    TestEqual(TEXT("A dummy of the second stage takes its place"), Rounds[1].Snapshot.SnapshotId, FName(TEXT("LocalDummy_Stage02_Level02")));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunPvpMatchAssignTest, "ProjectA.Run.Target.PvpMatch.AssignRules", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTargetRunPvpMatchAssignTest::RunTest(const FString& Parameters)
+{
+    FRunTargetState Start;
+    FText Error;
+    if (!TestTrue(TEXT("A new native target state builds with its matching policy"), MakeTargetMatchState(Start, Error))) return false;
+    const int32 NearRating = GetTargetNearRating(Start.PvpMatch);
+    FPartySnapshotCandidate Rival;
+    FPartySnapshotCandidate LaterRival;
+    FPartySnapshotCandidate OtherRival;
+    const bool bRivalBuilt = MakeTargetPublishedOpponent(Start, TEXT("PublishedRival"), 1, NearRating, Rival);
+    const bool bLaterBuilt = MakeTargetPublishedOpponent(Start, TEXT("PublishedRival"), 2, NearRating, LaterRival) && MakeTargetPublishedOpponent(Start, TEXT("OtherRival"), 2, NearRating, OtherRival);
+    if (!TestTrue(TEXT("Publishable opponents build"), bRivalBuilt && bLaterBuilt)) return false;
+
+    // Only the next unmatched Snapshot battle is matched; anything else leaves the state as it was.
+    // 아직 배정하지 않은 바로 다음 Snapshot 전투만 배정하며 그 밖에는 상태를 그대로 둡니다.
+    FRunTargetState State = Start;
+    TestTrue(TEXT("A PvE battle needs no opponent"), RunPvpMatch::Assign(State, 0, {Rival}, Error) && SameTargetRunState(State, Start));
+    TestFalse(TEXT("A round cannot be matched before the rounds ahead of it"), RunPvpMatch::Assign(State, 3, {}, Error));
+    TestTrue(TEXT("A rejected round reports why and changes nothing"), !Error.IsEmpty() && SameTargetRunState(State, Start));
+    if (!TestTrue(TEXT("The first round is matched"), RunPvpMatch::Assign(State, 1, {}, Error) && State.PvpMatch.Rounds.Num() == 1)) return false;
+    TestTrue(TEXT("A successful match clears the error"), Error.IsEmpty());
+    const FRunTargetState Matched = State;
+    TestTrue(TEXT("A matched round is never matched again"), RunPvpMatch::Assign(State, 1, {Rival}, Error) && SameTargetRunState(State, Matched));
+
+    // A Run meets a published Snapshot once; another one published at the same stage is still matched.
+    // Run은 게시 Snapshot을 한 번만 만나며 같은 회차에 게시된 다른 Snapshot은 그대로 매칭합니다.
+    FRunTargetState Met = Start;
+    if (!TestTrue(TEXT("The published opponent is matched for the first round"), RunPvpMatch::Assign(Met, 1, {Rival}, Error) && Met.PvpMatch.Rounds.Num() == 1)) return false;
+    TestFalse(TEXT("The first round met the published opponent"), Met.PvpMatch.Rounds[0].bDummy);
+    FRunTargetState MetAgain = Met;
+    const bool bMetAgainMatched = RunPvpMatch::Assign(MetAgain, 3, {LaterRival}, Error) && MetAgain.PvpMatch.Rounds.Num() == 2;
+    if (!TestTrue(TEXT("The second round is matched from a pool holding only the met opponent"), bMetAgainMatched)) return false;
+    TestTrue(TEXT("The met opponent is replaced by a dummy"), MetAgain.PvpMatch.Rounds[1].bDummy);
+    FRunTargetState MetOther = Met;
+    const bool bMetOtherMatched = RunPvpMatch::Assign(MetOther, 3, {LaterRival, OtherRival}, Error) && MetOther.PvpMatch.Rounds.Num() == 2;
+    if (!TestTrue(TEXT("The second round is matched from a pool holding another opponent too"), bMetOtherMatched)) return false;
+    TestEqual(TEXT("The opponent not met before is matched"), MetOther.PvpMatch.Rounds[1].Snapshot.SnapshotId, FName(TEXT("OtherRival")));
+
+    // The draw comes from the Run's own seed and the round, so repeating a departure meets the same opponent.
+    // 추첨은 Run의 시드와 회차에서 나오므로 같은 출발을 반복하면 같은 상대를 만납니다.
+    FPartySnapshotCandidate SecondRival = Rival;
+    SecondRival.Snapshot.SnapshotId = TEXT("SecondRival");
+    const TArray<FPartySnapshotCandidate> Pair = {Rival, SecondRival};
+    FRunTargetState FirstDraw = Start;
+    FRunTargetState SecondDraw = Start;
+    const bool bBothDrawn = RunPvpMatch::Assign(FirstDraw, 1, Pair, Error) && RunPvpMatch::Assign(SecondDraw, 1, Pair, Error);
+    TestTrue(TEXT("The same Run, round and pool draw the same opponent"), bBothDrawn && SameTargetRunState(FirstDraw, SecondDraw));
+
+    // The dummy follows the numbers and the rating the Run froze, not the project settings.
+    // 더미는 프로젝트 설정이 아니라 Run이 고정한 수치와 평점을 따릅니다.
+    FRunTargetState Rated = Start;
+    Rated.PvpMatch.Rules = SnapshotTests::MakeMatchRules();
+    Rated.PvpMatch.Rules.DummyRatingPerLevel = 50;
+    Rated.PvpMatch.Rules.DummyMaxLevelShift = 2;
+    Rated.PvpMatch.Rating = 1100;
+    if (!TestTrue(TEXT("A rated Run matches its first round"), RunPvpMatch::Assign(Rated, 1, {}, Error) && Rated.PvpMatch.Rounds.Num() == 1)) return false;
+    const FPartySnapshotMatch& Raised = Rated.PvpMatch.Rounds[0];
+    TestEqual(TEXT("100 points at 50 per row raise the dummy two rows"), Raised.Snapshot.SnapshotId, FName(TEXT("LocalDummy_Stage01_Level03")));
+    TestEqual(TEXT("The raised dummy stands at the Run's rating"), Raised.Rating, 1100);
+    FPartySnapshot Expected;
+    Expected.ContentVersion = Raised.Snapshot.ContentVersion;
+    FSnapshotDummyItems Items;
+    const bool bBuilt = SnapshotDummy::Build(SnapshotTests::MakeDummyRequest(1, Start.LevelDesign.PartySize, Start.PvpMatch.DummySeed, 2), Start.LevelDesign.Rules, Items, Expected);
+    TestTrue(TEXT("The round is exactly the generator's dummy for the Run's stage, party size, seed and level"), bBuilt && SnapshotTests::SameSnapshot(Expected, Raised.Snapshot));
+
+    // Content a new opponent brings is frozen when the Run first meets it.
+    // 새 상대가 가져온 콘텐츠는 Run이 처음 만날 때 고정합니다.
+    FRunTargetState Unfrozen = Start;
+    Unfrozen.SnapshotSkills.Remove(TEXT("DefaultAttack"));
+    Unfrozen.SnapshotClasses.Remove(TEXT("Warrior"));
+    if (!TestTrue(TEXT("A round is matched for a Run that has not frozen the opponent's content"), RunPvpMatch::Assign(Unfrozen, 1, {}, Error))) return false;
+    TestTrue(TEXT("The opponent's skills are frozen with the round"), Unfrozen.SnapshotSkills.OrderIndependentCompareEqual(Start.SnapshotSkills));
+    TestTrue(TEXT("The opponent's classes are frozen with the round"), Unfrozen.SnapshotClasses.OrderIndependentCompareEqual(Start.SnapshotClasses));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunPvpMatchPolicyTest, "ProjectA.Run.Target.PvpMatch.PolicyAndLegacyRuns", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTargetRunPvpMatchPolicyTest::RunTest(const FString& Parameters)
+{
+    FRunTargetState Start;
+    FText Error;
+    if (!TestTrue(TEXT("A new native target state builds with its matching policy"), MakeTargetMatchState(Start, Error))) return false;
+    FPartySnapshotCandidate Rival;
+    if (!TestTrue(TEXT("A publishable opponent builds"), MakeTargetPublishedOpponent(Start, TEXT("PublishedRival"), 1, GetTargetNearRating(Start.PvpMatch), Rival))) return false;
+
+    // A Run that predates matching has no policy and keeps the opponents frozen in its groups, also on tiers a lost PvP added.
+    // 매칭 이전 Run은 정책이 없으며 진 PvP로 늘어난 구간에서도 묶음에 고정한 상대를 유지합니다.
+    FRunTargetState Legacy = Start;
+    Legacy.PvpMatch = FRunPvpMatchState();
+    const FRunTargetState LegacyBefore = Legacy;
+    TestTrue(TEXT("A Run without the policy matches nothing"), RunPvpMatch::Assign(Legacy, 1, {Rival}, Error) && SameTargetRunState(Legacy, LegacyBefore));
+    TestTrue(TEXT("It fights the opponent frozen in its first group"), Legacy.FindPvpOpponent(1) == &Legacy.Groups[0].Opponent);
+    TestTrue(TEXT("A tier past its groups repeats the last group's opponent"), Legacy.FindPvpOpponent(21) == &Legacy.Groups.Last().Opponent);
+    TestTrue(TEXT("A PvE battle has no opponent in either kind of Run"), Legacy.FindPvpOpponent(0) == nullptr && Start.FindPvpOpponent(0) == nullptr);
+    TestTrue(TEXT("A matching Run has no opponent before the round is matched"), Start.FindPvpOpponent(1) == nullptr);
+
+    // The policy is frozen once, with valid numbers, and only into a Run whose opponents mirror the party.
+    // 정책은 올바른 수치로 한 번만 고정하며 상대가 파티를 따르는 Run에만 고정합니다.
+    FRunTargetState Frozen = Legacy;
+    if (!TestTrue(TEXT("The policy loads into a Run that has none"), RunPvpMatch::LoadFromRules(SnapshotTests::MakeMatchRules(), 1234, Frozen, Error))) return false;
+    TestEqual(TEXT("The loaded policy matches per round"), Frozen.PvpMatch.SchemaVersion, 1);
+    TestEqual(TEXT("The loaded policy keeps the given rating"), Frozen.PvpMatch.Rating, 1234);
+    const FRunTargetState FrozenBefore = Frozen;
+    TestFalse(TEXT("A frozen policy is never replaced"), RunPvpMatch::LoadFromRules(SnapshotTests::MakeMatchRules(), 1000, Frozen, Error));
+    TestTrue(TEXT("The rejected replacement changes nothing"), !Error.IsEmpty() && SameTargetRunState(Frozen, FrozenBefore));
+    FPartySnapshotMatchRules Broken = SnapshotTests::MakeMatchRules();
+    Broken.DummyRatingPerLevel = -1;
+    FRunTargetState Rejected = Legacy;
+    TestFalse(TEXT("Invalid matching numbers are rejected"), RunPvpMatch::LoadFromRules(Broken, 1000, Rejected, Error));
+    TestTrue(TEXT("The rejected numbers change nothing"), SameTargetRunState(Rejected, Legacy));
+    FRunTargetState Unmirrored = Legacy;
+    Unmirrored.LevelDesign.SnapshotMirrorVersion = 0;
+    TestFalse(TEXT("A Run whose opponents do not mirror the party keeps its group opponents"), RunPvpMatch::LoadFromRules(SnapshotTests::MakeMatchRules(), 1000, Unmirrored, Error));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunPvpMatchSaveTest, "ProjectA.Run.Target.PvpMatch.SavedRoundsFollowProgress", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTargetRunPvpMatchSaveTest::RunTest(const FString& Parameters)
+{
+    FTargetRunTransactionFixture Fixture;
+    if (!TestTrue(TEXT("The Run reaches the town before its first PvP"), ReachTargetFirstPvpTown(Fixture))) return false;
+    TStrongObjectPtr<URunSaveGame> Town(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
+    if (!TestTrue(TEXT("The town save holds no round yet"), Town.IsValid() && Town->TargetRun.PvpMatch.Rounds.IsEmpty())) return false;
+    if (!TestTrue(TEXT("Leaving the town saves the matched round"), Fixture.Run->LeaveRunEncounter() && Fixture.ReloadBoundary(*this))) return false;
+    TStrongObjectPtr<URunSaveGame> Valid(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
+    if (!TestTrue(TEXT("The board save holds exactly the departed round"), Valid.IsValid() && Valid->TargetRun.PvpMatch.Rounds.Num() == 1)) return false;
+
+    // Saved rounds must follow the progress exactly and stay spawnable from the catalog.
+    // 저장된 회차는 진행 상태를 정확히 따르고 카탈로그로 생성할 수 있어야 합니다.
+    const TCHAR* Cases[] =
+    {
+        TEXT("the departed round is missing"),
+        TEXT("a round nobody set out for is recorded"),
+        TEXT("a round is matched at another stage"),
+        TEXT("the matching numbers are invalid"),
+        TEXT("the opponent's class is unknown to the catalog"),
+        TEXT("a Run without the policy still holds rounds"),
+        TEXT("the policy version is unknown"),
+        TEXT("a round is recorded while the party is still in town")
+    };
+    for (int32 Case = 0; Case < UE_ARRAY_COUNT(Cases); ++Case)
+    {
+        TStrongObjectPtr<URunSaveGame> Invalid(DuplicateObject<URunSaveGame>(Case == 7 ? Town.Get() : Valid.Get(), GetTransientPackage()));
+        FRunPvpMatchState& Match = Invalid->TargetRun.PvpMatch;
+        if (Case == 0) Match.Rounds.Reset();
+        else if (Case == 1) Match.Rounds.Add(FPartySnapshotMatch(Match.Rounds[0]));
+        else if (Case == 2) Match.Rounds[0].ProgressStage = 2;
+        else if (Case == 3) Match.Rules.DummyRatingPerLevel = -1;
+        else if (Case == 4) Match.Rounds[0].Snapshot.Members[0].ClassId = TEXT("UnknownClass");
+        else if (Case == 5) Match.SchemaVersion = 0;
+        else if (Case == 6) Match.SchemaVersion = 2;
+        else Match.Rounds = Valid->TargetRun.PvpMatch.Rounds;
+        if (!TestTrue(TEXT("A malformed disposable match fixture can be serialized for the loader"), FRunCheckpointStorage::Save(Invalid.Get(), Fixture.Slot, Fixture.Error))) return false;
+        const TArray<uint8> InvalidBytes = Fixture.ReadBytes();
+        TestFalse(FString::Printf(TEXT("Loading rejects a save where %s"), Cases[Case]), Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error));
+        TestTrue(TEXT("Rejected loading preserves the active Run and the supplied file"), SameTargetTransactionState(*Valid.Get(), *Fixture.Run.Get()) && InvalidBytes == Fixture.ReadBytes());
+    }
+    if (!TestTrue(TEXT("Restoring the valid save allows a fresh reload"), FRunCheckpointStorage::Save(Valid.Get(), Fixture.Slot, Fixture.Error) && Fixture.ReloadBoundary(*this))) return false;
+
+    // A finished round is kept as a record, and a record that is no longer a party is rejected too.
+    // 끝난 회차는 기록으로 남으며 더는 파티가 아닌 기록도 거절합니다.
+    if (!TestTrue(TEXT("The first PvP is won and its result reloads"), Fixture.Fight(true) && Fixture.ReloadBoundary(*this))) return false;
+    TStrongObjectPtr<URunSaveGame> Fought(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
+    if (!TestTrue(TEXT("The result save keeps the fought round"), Fought.IsValid() && Fought->TargetRun.PvpMatch.Rounds.Num() == 1)) return false;
+    TStrongObjectPtr<URunSaveGame> Emptied(DuplicateObject<URunSaveGame>(Fought.Get(), GetTransientPackage()));
+    Emptied->TargetRun.PvpMatch.Rounds[0].Snapshot.Members.Reset();
+    if (!TestTrue(TEXT("A fought round without its party can be serialized for the loader"), FRunCheckpointStorage::Save(Emptied.Get(), Fixture.Slot, Fixture.Error))) return false;
+    TestFalse(TEXT("Loading rejects a fought round without its party"), Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error));
+    TestTrue(TEXT("The rejected record preserves the active Run"), SameTargetTransactionState(*Fought.Get(), *Fixture.Run.Get()));
+
+    // A Run saved before matching existed has no policy and goes on fighting the opponents frozen in its groups.
+    // 매칭이 생기기 전에 저장한 Run은 정책이 없으며 묶음에 고정한 상대와 계속 싸웁니다.
+    TStrongObjectPtr<URunSaveGame> Legacy(DuplicateObject<URunSaveGame>(Town.Get(), GetTransientPackage()));
+    Legacy->TargetRun.PvpMatch = FRunPvpMatchState();
+    const bool bLegacyLoaded = FRunCheckpointStorage::Save(Legacy.Get(), Fixture.Slot, Fixture.Error) && Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error);
+    if (!TestTrue(TEXT("A Run without the matching policy loads"), bLegacyLoaded)) return false;
+    if (!TestTrue(TEXT("It leaves the town for its PvP"), Fixture.Run->LeaveRunEncounter() && Fixture.ReloadBoundary(*this))) return false;
+    const FRunTargetState LegacyTarget = Fixture.Run->GetTargetRunState();
+    TestEqual(TEXT("Its policy stays absent"), LegacyTarget.PvpMatch.SchemaVersion, 0);
+    TestTrue(TEXT("Its departure records no round"), LegacyTarget.PvpMatch.Rounds.IsEmpty());
+    const FPartySnapshot* FrozenOpponent = LegacyTarget.FindPvpOpponent(1);
+    if (!TestNotNull(TEXT("It still has an opponent for its PvP"), FrozenOpponent)) return false;
+    TestEqual(TEXT("It fights the opponent frozen in its first group"), FrozenOpponent->SnapshotId, FName(TEXT("TargetLocalOpponent_01")));
+    TestTrue(TEXT("The board previews that opponent"), SameTargetOpponentMembers(Fixture.View().SnapshotOpponentMembers, LegacyTarget.Groups[0].Opponent.Members));
+    if (!TestTrue(TEXT("The frozen opponent's battle is won and reloads"), Fixture.Fight(true) && Fixture.ReloadBoundary(*this))) return false;
+    TestTrue(TEXT("Its round result is still read from the passed battles"), Fixture.Run->GetPvpRoundResult(1) == ERunPvpRoundResult::Won);
     return true;
 }
 
@@ -644,6 +1060,9 @@ bool FTargetRunPveQuestSkipTest::RunTest(const FString& Parameters)
         const FRunTargetState& Target = Fixture.Run->GetTargetRunState();
         TestTrue(TEXT("The skipped PvE is recorded and the next node is PvP"), Fixture.Run->GetCompletedNodes().Num() == 1 && Target.PveDifficulty.SelectedTags == TArray<FGameplayTag>{RunPveDifficulty::GetSkippedTag()} && RunPveDifficulty::IsSkipped(Target, 0));
         TestTrue(TEXT("Skipping lands on the PvP map with both towns visited"), Fixture.Run->GetPhase() == ERunPhase::Map && Fixture.Run->CanStartNode(Fixture.Run->GetNodes()[1].NodeId) && Target.CompletedEncounterChoices.Num() == 2 && !Fixture.Run->IsPveQuestAvailable());
+        // Skipping sets out for the PvP at once, so its round is matched in the same save.
+        // 건너뛰면 곧바로 PvP로 출발하므로 같은 저장에서 회차를 배정합니다.
+        TestTrue(TEXT("Skipping matches the first round"), Target.PvpMatch.Rounds.Num() == 1 && Target.FindPvpOpponent(1) != nullptr);
         TestTrue(TEXT("A skipped quest grants no reward"), Fixture.Run->GetGoldRewardState().SchemaVersion == 0 && Fixture.Run->GetPartyMembers()[0].Gold == GoldBefore);
         TestFalse(TEXT("A skip cannot repeat"), Fixture.Run->SkipPveQuest());
         if (!TestTrue(TEXT("The skipped state reloads"), Fixture.ReloadBoundary(*this) && RunPveDifficulty::IsSkipped(Fixture.Run->GetTargetRunState(), 0) && Fixture.Run->GetPhase() == ERunPhase::Map)) return false;

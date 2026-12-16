@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GameplayTagContainer.h"
 #include "Serialization/Archive.h"
 #include "Unit/CharacterAppearanceTypes.h"
 #include "PartySnapshotTypes.generated.h"
@@ -120,4 +121,54 @@ struct PROJECTA_API FPartySnapshot
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")
     TArray<FPartySnapshotMember> Members;
+};
+
+// Local candidate metadata is value data and does not establish remote publication authority.
+// 로컬 후보 메타데이터는 값 데이터이며 원격 게시의 권위를 증명하지 않습니다.
+USTRUCT(BlueprintType)
+struct PROJECTA_API FPartySnapshotCandidate
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")
+    FPartySnapshot Snapshot;
+
+    // For rating-based matching: the 1-based ordinal of the PvP battle within the publisher's Run.
+    // 평점 기반 매칭에서는 게시자의 Run 안에서 몇 번째 PvP인지(1부터)입니다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")
+    int32 ProgressStage = INDEX_NONE;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")
+    FGameplayTagContainer Tags;
+
+    // Publisher's rating at publication; only rating-based matching reads it.
+    // 게시 시점의 게시자 평점이며 평점 기반 매칭만 읽습니다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")
+    int32 Rating = 0;
+};
+
+// The opponent chosen for one PvP battle and how it was found.
+// PvP 한 판의 상대와 그 상대를 구한 방법입니다.
+USTRUCT(BlueprintType)
+struct PROJECTA_API FPartySnapshotMatch
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Snapshot")
+    FPartySnapshot Snapshot;
+
+    // The stage the opponent was matched at.
+    // 상대를 매칭한 회차입니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Snapshot")
+    int32 ProgressStage = INDEX_NONE;
+
+    // The candidate's published rating, or the requester's rating for a generated dummy.
+    // 후보의 게시 평점이며 생성 더미는 요청자의 평점입니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Snapshot")
+    int32 Rating = 0;
+
+    // True when no published candidate matched and a dummy was generated.
+    // 맞는 게시 후보가 없어 더미를 생성했으면 참입니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Snapshot")
+    bool bDummy = false;
 };

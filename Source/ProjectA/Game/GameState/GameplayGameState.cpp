@@ -67,8 +67,8 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
         View.bRevived = View.Phase == ERunPhase::Result && View.LastResult == ECombatResult::Victory && !View.CompletedNodes.IsEmpty() && Run->GetTargetRunState().IsLostCombat(View.CompletedNodes.Num() - 1);
         const FRunLevelDesignState& LevelDesign = Run->GetTargetRunState().LevelDesign;
         const int32 CompletedCount = View.CompletedNodes.Num();
-        // Tiers added by a lost PvP repeat the last group's rest, opponent and monsters.
-        // 진 PvP로 늘어난 구간은 마지막 묶음의 휴식·상대·몬스터를 반복합니다.
+        // Tiers added by a lost PvP repeat the last group's rest and monsters.
+        // 진 PvP로 늘어난 구간은 마지막 묶음의 휴식·몬스터를 반복합니다.
         const int32 GroupIndex = Run->GetTargetRunState().GetGroupIndex(CompletedCount);
         if (View.Phase == ERunPhase::Result
             && View.LastResult == ECombatResult::Victory
@@ -129,7 +129,9 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
         if (View.Phase == ERunPhase::Map && View.bTargetRun && CompletedCount % 2 != 0 && View.Nodes.IsValidIndex(CompletedCount))
         {
             View.bSnapshotPreview = true;
-            if (Target.Groups.IsValidIndex(GroupIndex)) View.SnapshotOpponentMembers = Target.Groups[GroupIndex].Opponent.Members;
+            // Preview the opponent matched for this battle at departure.
+            // 출발할 때 이 전투에 배정한 상대를 미리 보여줍니다.
+            if (const FPartySnapshot* Opponent = Target.FindPvpOpponent(CompletedCount)) View.SnapshotOpponentMembers = Opponent->Members;
             for (int32 MemberIndex = 0; MemberIndex < View.PartyMembers.Num(); ++MemberIndex)
             {
                 const TOptional<FProfessionDefinition>& Profession = MemberProfessions[MemberIndex];

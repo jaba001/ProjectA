@@ -11,15 +11,15 @@ struct PROJECTA_API FPartySnapshotRatingBand
 {
     GENERATED_BODY()
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Snapshot", meta = (ClampMin = "0"))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot", meta = (ClampMin = "0"))
     int32 MaxDistance = 0;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Snapshot", meta = (ClampMin = "0"))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot", meta = (ClampMin = "0"))
     float Weight = 1.0f;
 };
 
-// Matching numbers kept as data. The defaults ignore rating; the values in use live in the project settings.
-// 매칭 수치를 데이터로 둡니다. 기본값은 평점을 무시하며 실제 사용 값은 프로젝트 설정에 둡니다.
+// Matching numbers kept as data. The defaults ignore rating; the values in use live in the project settings and each Run freezes its own copy.
+// 매칭 수치를 데이터로 둡니다. 기본값은 평점을 무시하며 실제 사용 값은 프로젝트 설정에 두고 Run마다 사본을 고정합니다.
 USTRUCT(BlueprintType)
 struct PROJECTA_API FPartySnapshotMatchRules
 {
@@ -27,22 +27,22 @@ struct PROJECTA_API FPartySnapshotMatchRules
 
     // Ascending by MaxDistance; a candidate past the last band is never matched. Empty ignores rating.
     // MaxDistance 오름차순이며 마지막 밴드를 넘는 후보는 매칭하지 않습니다. 비어 있으면 평점을 무시합니다.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Snapshot")
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")
     TArray<FPartySnapshotRatingBand> RatingBands;
 
     // Rating at which a generated dummy has exactly the authored strength of its stage.
     // 생성 더미가 해당 회차의 제작 강도와 정확히 같아지는 평점입니다.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Snapshot")
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")
     int32 DummyBaselineRating = 0;
 
     // Rating points that move a generated dummy by one level-rule row; 0 keeps the authored strength.
     // 생성 더미를 레벨 규칙 한 행만큼 옮기는 평점이며 0이면 제작 강도를 유지합니다.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Snapshot", meta = (ClampMin = "0"))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot", meta = (ClampMin = "0"))
     int32 DummyRatingPerLevel = 0;
 
     // Largest level shift in either direction.
     // 양쪽 방향의 최대 레벨 보정입니다.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Snapshot", meta = (ClampMin = "0"))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot", meta = (ClampMin = "0"))
     int32 DummyMaxLevelShift = 0;
 
     bool IsValid() const;

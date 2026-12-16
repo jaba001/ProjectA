@@ -12,6 +12,7 @@
 #include "Game/Run/RunItemRarityProbabilities.h"
 #include "Game/Run/RunCombatRewards.h"
 #include "Game/Run/RunPveDifficulty.h"
+#include "Game/Run/RunPvpMatch.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunItemSaleRules.h"
 #include "Game/Run/RunEquipmentCatalog.h"
@@ -358,8 +359,14 @@ namespace
         {
             const bool bSnapshot = Save->CompletedNodes.Num() % 2 != 0;
             if (Checkpoint.bHasOpponentSnapshot != bSnapshot) return false;
-            const int32 GroupIndex = Save->TargetRun.GetGroupIndex(Save->CompletedNodes.Num());
-            if (bSnapshot && (Checkpoint.OpponentCatalog != Save->TargetRun.OpponentCatalog || !Save->TargetRun.Groups.IsValidIndex(GroupIndex) || !FPartySnapshot::StaticStruct()->CompareScriptStruct(&Checkpoint.OpponentSnapshot, &Save->TargetRun.Groups[GroupIndex].Opponent, 0))) return false;
+            if (bSnapshot)
+            {
+                // The checkpoint must fight exactly the opponent this Run recorded for the battle.
+                // 체크포인트는 이 Run이 해당 전투의 상대로 기록한 Snapshot과 정확히 같은 상대와 싸워야 합니다.
+                const FPartySnapshot* Opponent = Save->TargetRun.FindPvpOpponent(Save->CompletedNodes.Num());
+                if (!Opponent || Checkpoint.OpponentCatalog != Save->TargetRun.OpponentCatalog) return false;
+                if (!FPartySnapshot::StaticStruct()->CompareScriptStruct(&Checkpoint.OpponentSnapshot, Opponent, 0)) return false;
+            }
             if (!bSnapshot && Save->TargetRun.LevelDesign.SchemaVersion == 1)
             {
                 // Match immutable enemy values to the frozen roster while preserving live combat costs and damage.
@@ -656,9 +663,11 @@ bool URunStateSubsystem::CommitCombatCheckpoint(const FCombatCheckpointData& Che
     Save->CombatCheckpoint = Checkpoint;
     if (IsTargetRun() && CompletedNodes.Num() % 2 != 0)
     {
+        const FPartySnapshot* Opponent = TargetRun.FindPvpOpponent(CompletedNodes.Num());
+        if (!Opponent) return false;
         Save->CombatCheckpoint.bHasOpponentSnapshot = true;
         Save->CombatCheckpoint.OpponentCatalog = TargetRun.OpponentCatalog;
-        Save->CombatCheckpoint.OpponentSnapshot = TargetRun.Groups[TargetRun.GetGroupIndex(CompletedNodes.Num())].Opponent;
+        Save->CombatCheckpoint.OpponentSnapshot = *Opponent;
     }
     for (FRunPartyMember& Member : Save->Party)
     {
@@ -1820,7 +1829,13 @@ bool URunStateSubsystem::LeaveRunEncounter()
             }
         }
     }
+    if (Save->Phase == ERunPhase::Map && !AssignPvpOpponent(*Save, SaveError)) return false;
     return CommitSaveCandidate(Save.Get(), SaveError);
+}
+
+bool URunStateSubsystem::AssignPvpOpponent(URunSaveGame& Save, FText& OutError) const
+{
+    return RunPvpMatch::Assign(Save.TargetRun, Save.CompletedNodes.Num(), LocalSnapshotCandidates, OutError);
 }
 
 bool URunStateSubsystem::IsPveQuestAvailable() const
@@ -1869,7 +1884,9 @@ bool URunStateSubsystem::SkipPveQuest()
     Progress.bCompleted = true;
     Save->TargetRun.CompletedEncounterChoices.Add(Progress.TownId);
     Save->Phase = ERunPhase::Map;
-    if (!CommitSaveCandidate(Save.Get(), SaveError)) return false;
+    // Skipping the quest sets out for the PvP at once, so its opponent is matched in the same transaction.
+    // 퀘스트를 건너뛰면 곧바로 PvP로 출발하므로 같은 저장 트랜잭션에서 상대를 배정합니다.
+    if (!AssignPvpOpponent(*Save, SaveError) || !CommitSaveCandidate(Save.Get(), SaveError)) return false;
     PendingGoldRewardState = FRunGoldRewardState();
     return true;
 }
@@ -1951,6 +1968,9 @@ bool URunStateSubsystem::LeaveTownBuilding()
     Progress.bCompleted = true;
     Save->TargetRun.CompletedEncounterChoices.Add(Progress.TownId);
     Save->Phase = ERunPhase::Map;
+    // Leaving the town before a Snapshot battle matches its opponent, so the preview, the battle and a reload all meet the same one.
+    // Snapshot 전투 앞 마을을 떠날 때 상대를 배정하므로 미리보기·전투·다시 불러오기가 모두 같은 상대를 만납니다.
+    if (!AssignPvpOpponent(*Save, SaveError)) return false;
     return CommitSaveCandidate(Save.Get(), SaveError);
 }
 
