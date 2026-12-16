@@ -726,7 +726,7 @@ def write_report(name, report):
     return str(path)
 
 
-def theme_asset(key, tag, level, replaces_lighting=True):
+def theme_asset(key, tag, level, replaces_lighting=True, combat=None):
     # One TownTheme data asset per tag; an existing asset keeps its sounds and tags, only the level link is refreshed.
     # 태그마다 TownTheme 데이터 에셋 하나를 두며 기존 에셋은 소리·태그를 유지하고 레벨 연결만 갱신합니다.
     name = "DA_TownTheme_" + key
@@ -739,7 +739,9 @@ def theme_asset(key, tag, level, replaces_lighting=True):
         asset = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, THEME_DIR, unreal.TownThemeDataAsset, factory)
         require(asset, "Could not create " + path)
     asset.set_editor_property("town_tag", make_tag(tag))
-    asset.set_editor_property("level", unreal.load_asset(level))
+    asset.set_editor_property("level", require(unreal.load_asset(level), level))
+    if combat:
+        asset.set_editor_property("combat_level", require(unreal.load_asset(combat), combat))
     asset.set_editor_property("replaces_world_lighting", replaces_lighting)
     require(ASSETS.save_loaded_asset(asset), "Could not save " + path)
     return path

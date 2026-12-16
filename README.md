@@ -56,7 +56,7 @@ C++ 파일 추가·삭제 후 프로젝트 파일 재생성:
 | `SKILL_RARITY_PROBABILITIES`* | 장비×스킬 등급 가중치 |
 | `SKILL_STATUS_EFFECTS`* | 스킬별 상태이상 |
 | `ENCOUNTER_POOL`* | 마을 건물 후보 가중치 |
-| `TOWNS`* | 마을 56개 컨셉(활성 29종)·건물 슬롯 |
+| `TOWNS`* | 마을 60개 콘셉트(활성 40종)·건물 슬롯 |
 | `ARMORS`* | 방어구 에셋·가격·등급 |
 | `POTIONS`* | 물약 회복량·가격 |
 | `MONSTER_STATS`* · `MONSTER_SPAWN_PROBABILITIES`* · `MONSTER_ENCOUNTERS`* | 몬스터 수치·출현·편성 |

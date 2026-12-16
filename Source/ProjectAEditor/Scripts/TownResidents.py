@@ -10,6 +10,7 @@ VILLAGERS = {
     "weaver": "primitive5_1", "pale": "primitive5_2", "scrapper": "orc", "brute": "barbarian",
 }
 CATS = {"tabby": "Rd", "blackCat": "Bk", "silverCat": "Gr", "tuxedo": "BkWh"}
+TURTLES = {"reef": "Gn", "lagoon": "Bl", "coral": "Rd", "sunrise": "Ye"}
 CLOAKS = {"sand": 1, "jade": 2, "raven": 3, "night": 4}
 
 
@@ -23,6 +24,50 @@ class Look(NamedTuple):
 # Quest giver followed by the seven slots in L.SLOT_NAMES order.
 # 퀘스트 담당자 다음에 무기·투구·액세서리·갑옷·물약·장갑·신발 상인 순으로 둔다.
 ROSTERS = {
+    "Clockwork": (
+        Look("dwarf", "Horologist", "Sea"), Look("worker", "Lenses", "Ash"), Look("knight", "Horologist", "Ash"), Look("weaver", "Lenses", "Sea"),
+        Look("warrior", "Lamp"), Look("elder", "Horologist", "Pine"), Look("dwarf", "Lenses"), Look("huntress", "Lamp", "Ash"),
+    ),
+    "TurtleShell": (
+        Look("reef"), Look("elder", "Captain", "Sea"), Look("lagoon"), Look("sunrise"),
+        Look("viking", None, "Sea"), Look("coral"), Look("worker", "Reed", "Sea"), Look("huntress", "Captain", "Snow"),
+    ),
+    "WorldTree": (
+        Look("seer", None, "Pine", "Briar"), Look("jade"), Look("warrior", "Laurel", "Pine"), Look("weaver", "Bloom", "Pine"),
+        Look("golem"), Look("herbalist", "Laurel", "Leaf"), Look("worker", "Laurel", "Sea"), Look("huntress", "Harvest", "Pine"),
+    ),
+    "PopupBook": (
+        Look("weaver", "Folio", "Leaf", "Leaf"), Look("warrior", "Folio", "Royal"), Look("knight", "Plume", "Rose"), Look("huntress", "Folio", "Leaf"),
+        Look("worker", "Folio", "Rose"), Look("elder", "Star", "Leaf"), Look("herbalist", "Folio", "Royal"), Look("dwarf", "Folio", "Ash"),
+    ),
+    "ThiefAlley": (
+        Look("raven"), Look("night"), Look("warrior", "Rook", "Ash"), Look("dwarf", "Lenses", "Rose"),
+        Look("sand"), Look("pale", "Rook", "Void"), Look("worker", "Rook", "Rose"), Look("jade"),
+    ),
+    "Abyss": (
+        Look("pale", "Oracle", "Void", "Void"), Look("bones", "Oracle", "Ash"), Look("night"), Look("weaver", "Thorn", "Void"),
+        Look("skeleton", None, "Void"), Look("herbalist", "Oracle", "Night"), Look("wolf"), Look("raven"),
+    ),
+    "Capital": (
+        Look("worker", "Regent", "Royal", "Royal"), Look("knight", "Plume", "Royal"), Look("warrior", "Sun", "Rose"), Look("weaver", "Regent", "Snow"),
+        Look("viking", None, "Royal"), Look("elder", "Sun", "Royal"), Look("huntress", "Plume", "Royal"), Look("herbalist", "Bloom", "Rose"),
+    ),
+    "Colosseum": (
+        Look("warrior", "Champion", "Rose"), Look("brute"), Look("orc", "Champion"), Look("huntress", "Laurel", "Rose"),
+        Look("knight", "Champion"), Look("elder", "Laurel", "Snow"), Look("dwarf", "Champion"), Look("viking", None, "Rose"),
+    ),
+    "Circus": (
+        Look("huntress", "Ringmaster", "Rose", "Wine"), Look("dwarf", "Jester", "Sea"), Look("worker", "Ringmaster", "Royal"), Look("weaver", "Jester", "Rose"),
+        Look("orc", "Jester"), Look("herbalist", "Dusk", "Void"), Look("warrior", "Jester", "Night"), Look("elder", "Ringmaster", "Sea"),
+    ),
+    "Sanctuary": (
+        Look("herbalist", "Pontiff", "Chapel", "Chapel"), Look("knight", "Sun", "Chapel"), Look("warrior", "Plume", "Snow"), Look("weaver", "Laurel", "Chapel"),
+        Look("viking", None, "Chapel"), Look("elder", "Pontiff", "Snow"), Look("huntress", "Laurel", "Sea"), Look("worker", "Pontiff", "Chapel"),
+    ),
+    "MageTower": (
+        Look("elder", "Astral", "Void", "Star"), Look("night"), Look("knight", "Astral", "Night"), Look("weaver", "Star", "Void"),
+        Look("golem"), Look("herbalist", "Astral", "Void"), Look("worker", "Dusk", "Night"), Look("huntress", "Astral", "Royal"),
+    ),
     "WheatField": (
         Look("worker", "Harvest", "Pine"), Look("dwarf", "Lenses"), Look("warrior", "Plume", "Rose"), Look("weaver", "Bloom", "Pine"),
         Look("knight", None, "Ash"), Look("herbalist", "Harvest", "Pine"), Look("huntress", "Bloom", "Rose"), Look("elder", "Harvest"),
@@ -143,6 +188,8 @@ ROSTERS = {
 
 
 def source(body):
+    if body in TURTLES:
+        return L.CREATURE_DIR + "/Meshes/Turtle/SK_Turtle_Body", L.CREATURE_DIR + "/Animations/Turtle/A_Turtle_idle"
     if body in CATS:
         return L.CREATURES["cat"]
     if body in CLOAKS:
@@ -219,8 +266,8 @@ def tailor(person, look):
 
 
 def perch(person, position, facing, index):
-    # A low bench keeps the shop cat's paws behind the goods and its face above the counter.
-    # 낮은 발판으로 고양이 상인의 발은 상품 뒤에 두고 얼굴은 진열대 위로 올린다.
+    # A low bench keeps animal merchants behind the goods with their faces above the counter.
+    # 낮은 발판으로 동물 상인의 발은 상품 뒤에 두고 얼굴은 진열대 위로 올린다.
     back = facing.get_forward_vector()
     base = position - back * 51
     if index == 1:
@@ -228,7 +275,7 @@ def perch(person, position, facing, index):
     seat = ACTORS.spawn_actor_from_class(unreal.StaticMeshActor, base, unreal.Rotator(0, 0, facing.yaw + 90))
     seat.set_actor_label(person.get_actor_label() + "_Perch")
     seat.set_folder_path(person.get_folder_path())
-    seat.static_mesh_component.set_static_mesh(require(unreal.load_asset("/Game/User_JeHoon/Town/Architecture/SM_Counter"), "고양이 발판"))
+    seat.static_mesh_component.set_static_mesh(require(unreal.load_asset("/Game/User_JeHoon/Town/Architecture/SM_Counter"), "동물 발판"))
     seat.static_mesh_component.set_collision_profile_name("NoCollision")
     seat.set_actor_scale3d(vec(0.53, 1.67, 0.94))
     person.set_actor_location(base + vec(0, 0, 82), False, True)
@@ -238,7 +285,7 @@ def perch(person, position, facing, index):
 def focus_quest(building, town):
     camera = building.get_component_by_class(unreal.CameraComponent)
     eye = vec(568, 0, 210)
-    target = vec(0, 0, 101 if town.key == "Cat" else 144)
+    target = vec(0, 0, 101 if town.key in ("Cat", "TurtleShell") else 144)
     camera.set_editor_property("field_of_view", 64 if town.key in ("Giant", "OrcTribe", "Moonlight", "Spider", "DragonBones") else 60)
     camera.set_relative_location(eye, False, False)
     camera.set_relative_rotation(L.look_rotation(eye, target), False, False)
@@ -251,6 +298,26 @@ def focus_quest(building, town):
         key_light.set_actor_label(town.key + "_QuestNpc_KeyLight")
 
 
+def turtle_shell(person, color, animation, start, rate):
+    # Body and shell share the same skeleton and animation phase.
+    # 몸체와 등껍질이 같은 스켈레톤과 대기 자세의 재생 시점을 공유한다.
+    path = L.CREATURE_DIR + "/Meshes/Turtle/ModularParts/SK_Turtle_Shell_01"
+    shell = ACTORS.spawn_actor_from_class(unreal.SkeletalMeshActor, person.get_actor_location(), person.get_actor_rotation())
+    shell.set_actor_label(person.get_actor_label() + "_Shell")
+    shell.set_folder_path(person.get_folder_path())
+    component = shell.skeletal_mesh_component
+    mesh = require(unreal.load_asset(path), path)
+    require(mesh.get_editor_property("skeleton") == animation.get_editor_property("skeleton"), path)
+    component.set_skinned_asset_and_update(mesh, True)
+    component.override_animation_data(animation, True, True, start, rate)
+    for part, slot in [("Body", person.skeletal_mesh_component), ("Shell", component)]:
+        material = L.CREATURE_DIR + "/Materials/Instances/Turtle/MI_Turtle_" + part + "_" + color
+        slot.set_material(0, require(unreal.load_asset(material), material))
+    rule = unreal.AttachmentRule.SNAP_TO_TARGET
+    require(shell.attach_to_actor(person, "None", rule, rule, rule, False), path)
+    return shell
+
+
 def dress(person, key, index):
     look = ROSTERS[key][index]
     path, idle = source(look.body)
@@ -261,7 +328,8 @@ def dress(person, key, index):
     component.set_editor_property("override_materials", [])
     component.set_skinned_asset_and_update(mesh, True)
     variant = (index * 7 + sum(map(ord, key))) % 11
-    component.override_animation_data(animation, True, True, animation.get_play_length() * variant / 11, 0.91 + 0.017 * variant)
+    start, rate = animation.get_play_length() * variant / 11, 0.91 + 0.017 * variant
+    component.override_animation_data(animation, True, True, start, rate)
     scale = {"troll": 0.87, "golem": 0.97, "scrapper": 0.92, "dwarf": 0.97, "orc": 1.02, "bones": 1.04}.get(look.body, 1.02)
     if key == "Giant" and look.body != "golem":
         scale *= 1.09
@@ -273,6 +341,12 @@ def dress(person, key, index):
         if index:
             facing = unreal.Rotator(0, 0, person.get_actor_rotation().yaw + 90)
             parts.append(perch(person, person.get_actor_location(), facing, index))
+    if look.body in TURTLES:
+        scale = 0.79 if index else 1.26
+        if index:
+            facing = unreal.Rotator(0, 0, person.get_actor_rotation().yaw + 90)
+            parts.append(perch(person, person.get_actor_location(), facing, index))
+        parts.append(turtle_shell(person, TURTLES[look.body], animation, start, rate))
     if index == 0:
         scale *= 1.33
     person.set_actor_scale3d(vec(scale, scale, scale))

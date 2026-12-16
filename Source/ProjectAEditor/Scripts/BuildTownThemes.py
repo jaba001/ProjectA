@@ -6,6 +6,7 @@ from pathlib import Path
 import unreal
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import TownDistricts as districts
 import TownResidents as residents
 import TownThemeLib as L
 from TownThemeLib import ACTORS, ASSETS, BIOMS, DUNGEON, FOREST, ICE, require, vec
@@ -44,6 +45,7 @@ TREES = {
 # Paving, heraldry, architecture sequence, orchard, light, plan and principal silhouette.
 # 포장·문장·건축 조합·수목·채광·배치·중심 실루엣.
 DISTRICTS = {
+    **districts.DISTRICTS,
     "WheatField": ("Stone", "Crown", "HIMGGHI", "grove", "gold", 0, "Windmill"),
     "HotSpring": ("Ash", "Lotus", "IMGIGMH", "snow", "ice", 2, "Inn"),
     "Lava": ("Slate", "Kiln", "VAVBVBA", "ash", "ember", 1, "Vault"),
@@ -77,6 +79,7 @@ DISTRICTS = {
 HALLS = dict(zip("HIGMBAVDST", ("Hearth", "Inn", "Guild", "Manor", "Bastion", "Abbey", "Vault", "Dome", "Silk", "Belfry")))
 AWNINGS = ["Wine", "Indigo", "Sea", "Copper", "Moss", "Ruby", "Indigo"]
 SKIES = {
+    **districts.SKIES,
     "gold": (5.4, (255, 218, 169), (0.73, 0.57, 0.37), -36, 52),
     "clear": (5.9, (255, 241, 217), (0.48, 0.67, 0.82), -47, -59),
     "spring": (5.3, (255, 225, 202), (0.78, 0.55, 0.55), -51, 44),
@@ -108,6 +111,10 @@ class District:
         self.battle = battle
         self.rng = random.Random(key + ("Court" if battle else "Town"))
         self.stone, self.crest, self.halls, self.wood, self.sky, self.plan, self.hero = DISTRICTS[key]
+        self.stalls = PLANS[self.plan].copy()
+        if key in ("TurtleShell", "Circus", "PopupBook"):
+            x, y, yaw = self.stalls[0]
+            self.stalls[0] = (x, y - 150, yaw)
         self.tag = "Town.Theme." + {"WheatField": "Basic", "HotSpring": "Snow", "Lava": "Volcano"}.get(key, key)
         self.t = L.Town(key, self.tag, "Town_" + key)
         if battle:
@@ -125,7 +132,7 @@ class District:
         return (-300 - y, 400 + x) if self.battle else (x, y)
 
     def in_shop_view(self, x, y, radius):
-        for sx, sy, yaw in PLANS[self.plan]:
+        for sx, sy, yaw in self.stalls:
             a = math.radians(yaw)
             dx, dy = x - sx, y - sy
             depth = dx * math.cos(a) + dy * math.sin(a)
@@ -251,14 +258,15 @@ class District:
     def merchant(self, slot, location):
         x, y, yaw = location
         group = f"Shops/{L.SLOT_NAMES[slot]}"
-        style = HALLS[self.halls[slot]]
+        style = "House" + self.key if self.halls[slot] == "X" else HALLS[self.halls[slot]]
         if self.key in ("Caravan", "OrcTribe", "Festival") and style == "Silk":
             style = "Tent"
         if self.key == "Mushroom" and slot in (0, 2, 4, 6):
             style = "Mushroom"
         if self.key in ("CherryBlossom", "Bamboo") and slot in (0, 4):
             style = "Pagoda"
-        parts = [style, "Awning" + AWNINGS[slot], "Sign" + L.SLOT_NAMES[slot]]
+        fabrics = districts.AWNINGS.get(self.key, AWNINGS)
+        parts = [style, "Awning" + fabrics[slot % len(fabrics)], "Sign" + L.SLOT_NAMES[slot]]
         actors = [self.place(name, x, y, yaw, z=-10, folder=group) for name in parts]
 
         def offset(d, s):
@@ -268,6 +276,8 @@ class District:
         person, costume = residents.spawn(self.t, slot + 1, *offset(371, 0), yaw)
         actors.extend([person, *costume])
         self.light(*offset(548, 62), 196, 37, 412)
+        if residents.ROSTERS[self.key][slot + 1].body in residents.CLOAKS and self.key in districts.DISTRICTS:
+            self.light(*offset(523, -85), 143, 19, 265, (188, 202, 255))
         if slot == 3:
             self.light(*offset(603, -175), 194, 27, 361, (254, 211, 158))
         for s in (-1, 1):
@@ -284,15 +294,21 @@ class District:
         self.t.shops[slot] = {"building": building, "actors": actors, "keeper": person}
 
     def market(self):
-        for i, location in enumerate(PLANS[self.plan]):
+        for i, location in enumerate(self.stalls):
             self.merchant((0, 3, 1, 5, 4, 2, 6)[i], location)
-        gate = self.place(self.gate, 2070 if self.key == "DragonBones" else 1775, 0, 180, 1.05, -10, "Waygate")
+        if self.key in districts.DISTRICTS:
+            gate = districts.gateway(self)
+        else:
+            gate = self.place(self.gate, 2070 if self.key == "DragonBones" else 1775, 0, 180, 1.05, -10, "Waygate")
         self.t.exit(1775, 0, 180, (215, 389, 418), [gate])
         position = (-206, -376 if self.plan != 2 else 376, 184)
         person, costume = residents.spawn(self.t, 0, *position)
         quest = self.t.quest(*position, npc=person, costume=costume)
         residents.focus_quest(quest, self.t)
-        self.t.overview((-4780, 0, 4380), (143, 0, 273), 54)
+        if self.key in districts.DISTRICTS:
+            self.t.overview((-4780, 0, 4380), (151, 0, 321), 59 if self.key in ("TurtleShell", "WorldTree", "Circus", "PopupBook") else 55)
+        else:
+            self.t.overview((-4780, 0, 4380), (143, 0, 273), 54)
 
     def landscape(self):
         rng = self.rng
@@ -527,8 +543,11 @@ class District:
             return
         self.t.open()
         self.lighting()
-        self.ground()
-        self.landscape()
+        if self.key in districts.DISTRICTS:
+            districts.compose(self)
+        else:
+            self.ground()
+            self.landscape()
         if not self.battle:
             self.market()
             self.t.finish()
@@ -556,6 +575,12 @@ def run(modes=(False, True)):
     for key in keys:
         for battle in modes:
             District(key, battle).bake("TownOverwrite" in switches)
+        if set(modes) != {False, True}:
+            continue
+        path = L.THEME_DIR + "/DA_TownTheme_" + key
+        if not ASSETS.does_asset_exist(path):
+            town = District(key, False)
+            L.theme_asset(key, town.tag, town.t.level, combat=ARENAS + key)
 
 
 if __name__ == "__main__":

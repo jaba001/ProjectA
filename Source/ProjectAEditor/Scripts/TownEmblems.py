@@ -197,5 +197,71 @@ def engrave(key, mesh):
             path([(28 * cos(a), 28 * sin(a)), (63 * cos(a), 63 * sin(a))], 4, "ruby" if i % 2 else ink)
             disk(79 * cos(a), 79 * sin(a), 6, line)
         disk(0, 0, 19, "amber")
+    elif key == "Clockwork":
+        arc(74, 0, 1, w=5)
+        path([(-42, -27), (0, 0), (41, -53)], 7, line)
+        for i in range(12):
+            disk(84 * cos(tau * i / 12), 84 * sin(tau * i / 12), 6)
+    elif key == "TurtleShell":
+        disk(0, -64, 18)
+        for s in (-1, 1):
+            for t in (-1, 1):
+                diamond(60 * s, 41 * t, 17, 24)
+        disk(0, 6, 51, ink, 6)
+        disk(0, 6, 38, dark, 6)
+        disk(0, 6, 24, "sea", 6)
+    elif key == "WorldTree":
+        path([(0, -23), (0, 51)], 10)
+        for s in (-1, 1):
+            path([(0, 26), (37 * s, -15), (58 * s, -25)], 6)
+            path([(0, 39), (44 * s, 67)], 6)
+            diamond(46 * s, -39, 21, 28, "fern")
+        diamond(0, -48, 22, 42)
+    elif key == "PopupBook":
+        for s in (-1, 1):
+            polygon([(s * 4, -34), (s * 68, -61), (s * 68, 35), (s * 4, 57)], line)
+            path([(0, 71), (79 * s, 43), (79 * s, -35)], 4)
+            for j in range(3):
+                path([(18 * s, j * 20 - 21), (55 * s, j * 20 - 35)], 3, dark)
+    elif key == "ThiefAlley":
+        disk(0, -21, 56)
+        disk(0, -21, 31, dark)
+        polygon([(-12, -8), (12, -8), (27, 68), (-27, 68)], dark)
+        path([(-43, 58), (-66, 0), (0, -83), (66, 0), (43, 58)], 5, "copper")
+    elif key == "Abyss":
+        for s in (-1, 1):
+            path([(-78, 0), (-42, 34 * s), (0, 51 * s), (42, s * 34), (78, 0)])
+        diamond(0, 0, 26, 43, "lilac")
+        diamond(0, 0, 9, 29, dark)
+    elif key == "Capital":
+        for i in range(5):
+            x = 31 * (i - 2)
+            polygon([(x * 0.65 - 16, 22), (x, -66 + (i % 2) * 34), (x * 0.65 + 16, 22)])
+            disk(x, -66 + (i % 2) * 34, 7, line)
+        path([(-53, 38), (53, 38)], 9)
+        diamond(0, 25, 13, 24, "ruby")
+    elif key == "Colosseum":
+        arc(76, 0.5, 1, y=5, w=9)
+        path([(-77, 47), (-77, 3), (77, 3), (77, 47)], 7)
+        for x in (-29, 29):
+            path([(x, 2), (x, 47)], 8)
+        path([(-62, 56), (62, 56)], 5)
+    elif key == "Circus":
+        for i in range(8):
+            a = i * tau / 8
+            polygon([(0, 0), (37 * cos(a - 0.41), 37 * sin(a - 0.41)), (86 * cos(a), 86 * sin(a)), (37 * cos(a + 0.41), 37 * sin(a + 0.41))], ink if i % 2 else line)
+        disk(0, 0, 21, "ruby")
+    elif key == "Sanctuary":
+        arc(30, 0, 1, y=-32, w=6)
+        diamond(0, 24, 14, 52, line)
+        for s in (-1, 1):
+            for j in range(3):
+                path([(23 * s, 9 + j * 16), (s * (81 - j * 14), -26 + j * 32)], 6)
+    elif key == "MageTower":
+        diamond(0, -51, 19, 36, "lilac")
+        for s in (-1, 1):
+            path([(s * 47, -14), (s * 25, 13), (s * 37, 59)], 7)
+        path([(-48, 62), (48, 62)])
+        path([(-41, -10), (41, -10)])
     else:
         raise KeyError(key)

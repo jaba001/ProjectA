@@ -6,6 +6,8 @@ import unreal
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import BakeFormFrameEquipment as importer
 import TownArchitecture as kit
+import TownCraft
+import TownRegalia
 import TownThemeLib as lib
 import TownWardrobe
 
@@ -18,9 +20,13 @@ def run():
     replace = "ArchitectureOverwrite" in switches
     chosen = options.get("ArchitectureOnly", "").split(",")
     surface = lib.tint_instance("MI_TownAlloy", importer.FOLDER + "/M_Armory", scalar_values={"보석 발광": 2.3})
-    batches = [(WARDROBE, TownWardrobe.generate)]
+    batches = [(WARDROBE, TownRegalia.generate)]
+    if "DistrictsOnly" not in switches:
+        batches.append((WARDROBE, TownWardrobe.generate))
     if "WardrobeOnly" not in switches:
-        batches.append((FOLDER, kit.generate))
+        batches.append((FOLDER, TownCraft.generate))
+        if "DistrictsOnly" not in switches:
+            batches.append((FOLDER, kit.generate))
     for folder, generate in batches:
         for name in generate():
             if chosen != [""] and name not in chosen:

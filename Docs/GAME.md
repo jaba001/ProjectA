@@ -93,7 +93,7 @@
 
 ## 5 마을과 상점
 
-- `TOWNS.csv` 56종 중 활성 29종을 가중치로 뽑는다. 마을별 랜드마크와 보류 27종은 [TOWN_ASSETS](TOWN_ASSETS.csv).
+- `TOWNS.csv` 60종 중 활성 40종을 가중치로 뽑는다. 마을별 랜드마크와 보류 20종은 [TOWN_ASSETS](TOWN_ASSETS.csv).
 - `Town/Themes/DA_TownTheme_<이름>`이 태그와 소리, 마을(`LEVEL/Towns/Town_<이름>`), 전투장(`LEVEL/Arenas/Arena_<이름>`)을 연결한다. 테마 목록은 `DefaultGame.ini`의 `ProjectATownSettings.Themes`에 둔다.
 - `UTownLevelSubsystem`은 마을 방문 중 전투장을 미리 불러온다. 테마 조명 사용 시 `WorldLighting`, 전투장 표시 시 `CombatFloor`도 숨긴다. 전투장 배경은 충돌·내비게이션에 참여하지 않는다. 두 레벨은 로컬로 스트리밍한다.
 - 광장과 전투장에는 같은 마을 문장을 새긴다. 건축 모듈은 `Town/Architecture`, 표면은 ROG 원본 텍스처를 쓰는 `M_Armory`의 자식 `MI_TownAlloy`다. [에디터 제작 도구](../Source/ProjectAEditor/Scripts/README.md)로 구운 배치는 레벨에서 수정한다.
