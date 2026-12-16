@@ -7,6 +7,7 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
+#include "Tests/SnapshotTestHelpers.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 #include <limits>
@@ -207,6 +208,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunLevelDesignSelectionTest, "ProjectA.Run.Lev
 bool FRunLevelDesignSelectionTest::RunTest(const FString& Parameters)
 {
     const FLevelDesignCsvFixture Fixture;
+    const FRunTargetState Initial = Fixture.EmptyTarget();
+    FSnapshotDummyItems DummyItems;
     FText Error;
     for (int32 PartySize = 1; PartySize <= 4; ++PartySize)
     {
@@ -245,6 +248,12 @@ bool FRunLevelDesignSelectionTest::RunTest(const FString& Parameters)
             for (const FPartySnapshotMember& Member : Group.Opponent.Members) TestTrue(TEXT("Snapshot members receive the frozen per-level HP and profession speed plus the level bonus"), Member.Stats.MaxHP == Rule.SnapshotHP && Member.Stats.CurrentHP == Rule.SnapshotHP && Member.Stats.Speed > Rule.SnapshotSpeed && Member.Stats.Strength >= GroupIndex + 1 && !Member.ClassId.IsNone());
             for (const FPartySnapshotMember& Member : Group.Opponent.Members) TestTrue(TEXT("Mirrored opponents wear a weapon and armor like a party member"), Member.EquipmentIds.Num() >= 3 && Member.EquipmentIds.ContainsByPredicate([](FName Id) { return Id.ToString().StartsWith(TEXT("Weapon_")); }) && Member.EquipmentIds.ContainsByPredicate([](FName Id) { return Id.ToString().StartsWith(TEXT("Armor_Head_")); }));
             TestTrue(TEXT("Frozen growth and gold endpoints match the level policy"), Group.MaxHPGrowth == Rule.MaxHPGrowth && Group.SpeedGrowth == Rule.SpeedGrowth && Group.GoldChoices.Num() == 3 && Group.GoldChoices[0] == Rule.GoldMin && Group.GoldChoices.Last() == Rule.GoldMax);
+            // The frozen opponent is exactly the unshifted dummy generated from the same seed, stage and party size.
+            // 고정 상대는 같은 시드·회차·파티 인원으로 생성한 보정 없는 더미와 정확히 같습니다.
+            FPartySnapshot ExpectedOpponent = Initial.Groups[GroupIndex].Opponent;
+            const FSnapshotDummyRequest DummyRequest = SnapshotTests::MakeDummyRequest(GroupIndex + 1, PartySize, State.LevelDesign.Seed);
+            const bool bBuiltDummy = SnapshotDummy::Build(DummyRequest, State.LevelDesign.Rules, DummyItems, ExpectedOpponent);
+            TestTrue(TEXT("A frozen Snapshot opponent is the unshifted generated dummy of its stage"), bBuiltDummy && SnapshotTests::SameSnapshot(ExpectedOpponent, Group.Opponent));
         }
         const FRunTargetState BeforeBuild = State;
         TestTrue(TEXT("Rebuilding from frozen inputs is deterministic and idempotent"), RunLevelDesign::Build(State, Error) && SameLevelDesignTarget(State, BeforeBuild));

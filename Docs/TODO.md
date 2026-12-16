@@ -45,9 +45,11 @@
 - [ ] 자체 Steam App ID·PlayFab Title 준비, SDK 연결
 - [ ] 정본 저장(PlayFab, revision/epoch·lease)
 - [ ] 초대 참가·재접속·관전
+- [ ] Run의 회차별 상대 배정: PvP 직전에 `MatchOpponent`로 상대를 정해 Run에 저장하고 회차별 결과를 기록(계정 없이 로컬 선행 가능). 지금은 Run 생성 시 고정한 더미를 쓴다
 - [ ] 온라인 Snapshot 게시·매칭
 - [ ] MMR 정산(파티 공통 변동)
 - [ ] 결과 재검증·재실행 방지
+- 미결정: 매칭 평점 밴드·더미 평점 보정 수치(임시값 사용 중), 표를 넘는 회차의 더미 강도, 상대 배정 시점, 더미 장비를 Run마다 다르게 할지(지금은 모든 Run이 같음)([MULTIPLAYER 5절](MULTIPLAYER.md#5-async-pvp-상대-snapshot))
 
 ## 에셋
 
