@@ -15,6 +15,7 @@
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunSkillBalance.h"
 #include "Game/Run/RunWeaponSkillRules.h"
+#include "Game/Run/TargetRunTypes.h"
 #include "GAS/CombatGameplayTags.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -391,7 +392,14 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
     else AddError(OutEntries, EEncyclopediaCategory::Professions, NSLOCTEXT("Encyclopedia", "PartyMissing", "직업 정의를 읽지 못했습니다. 콘텐츠 설치 상태를 확인해 주세요."));
     AddStatuses(OutEntries);
     AddFormulas(OutEntries);
-    Add(OutEntries, EEncyclopediaCategory::Run, NSLOCTEXT("Encyclopedia", "RunFlow", "모험의 진행과 저장"), NSLOCTEXT("Encyclopedia", "RunFlowBody", "기본 Run은 10묶음으로 진행합니다. 각 전투 전에 3번의 인카운터를 선택하며, 묶음마다 PvE와 Snapshot PvP 전투를 진행합니다. 전체 60선택·20전투가 기본 목표입니다.\n\n싱글플레이에서는 선택한 캐릭터 1명을 직접 조작하고 다른 파티원은 AI가 조작합니다. 미로에서 선택한 장소나 전장으로 이동한 뒤 다음 화면을 엽니다.\n\n이어하기는 저장된 진행과 생성 결과를 복원합니다. 전투의 복구 기준은 확정된 준비 경계이며 진행 중 연출의 매 프레임을 저장하지는 않습니다."));
+    // The win goal and life count come from the Run rules so this entry cannot drift from them.
+    // 목표 승수와 목숨 수는 Run 규칙에서 가져오므로 이 항목이 규칙과 어긋나지 않습니다.
+    Add(OutEntries, EEncyclopediaCategory::Run, NSLOCTEXT("Encyclopedia", "RunFlow", "모험의 진행과 저장"), Join({
+        FText::Format(NSLOCTEXT("Encyclopedia", "RunFlowRoute", "기본 Run은 마을과 전투를 오가는 {0}묶음으로 시작하며 Snapshot PvP에서 {0}승을 거두면 끝납니다. 묶음마다 마을의 퀘스트 NPC에게 몬스터 토벌(PvE)을 받아 퀘스트 게시판의 세 난이도 중 하나를 골라 싸우고, 같은 마을로 돌아와 정비한 뒤 출발 지점에서 Snapshot PvP 전투로 떠납니다."), FText::AsNumber(FRunTargetState::PvpWinGoal)),
+        NSLOCTEXT("Encyclopedia", "RunFlowQuest", "PvE에서 이기면 파티원이 성장하고 생존자가 HP를 회복하며 아이템 세 개 중 하나와 골드를 받습니다. 퀘스트를 받지 않고 출발하면 그 PvE를 전투·보상·성장 없이 건너뛰고 바로 PvP로 갑니다. Snapshot PvP 전투에는 보상이 없습니다. 마을과 상점 진열은 PvP 전투를 치른 뒤에 바뀌며 퀘스트를 다녀오는 동안에는 그대로 유지됩니다."),
+        FText::Format(NSLOCTEXT("Encyclopedia", "RunFlowLives", "기본 목숨은 {0}개입니다. 전멸하면 목숨 1개를 잃고 전원이 최대 HP·MP로 부활합니다. 이때 진 PvE는 보상과 성장 없이, 진 PvP는 승수 없이 넘어가며 진 PvP마다 마지막 묶음을 반복하는 추가 구간이 경로 끝에 하나 생깁니다. 목숨이 없을 때 전멸하면 Run이 끝납니다. 남은 목숨과 PvP 승수는 보유 골드 아래에 표시됩니다."), FText::AsNumber(FRunTargetState::BaseLives)),
+        NSLOCTEXT("Encyclopedia", "RunFlowCombat", "전투는 자동으로 진행되며 파티원과 적 모두 AI가 행동합니다. 마을에서는 상점 건물과 퀘스트 NPC, 출발 지점을 선택해 이용합니다."),
+        NSLOCTEXT("Encyclopedia", "RunFlowSave", "이어하기는 저장된 진행과 생성 결과를 복원합니다. 전투 도중에 종료하면 그 전투를 처음부터 다시 합니다.")}));
     Add(OutEntries, EEncyclopediaCategory::Run, NSLOCTEXT("Encyclopedia", "Shops", "장비·스킬 상점"), NSLOCTEXT("Encyclopedia", "ShopsBody", "장비 상점에서는 가격과 장착 위치, 부여 스킬을 확인하고 골드로 구매합니다. 기본 상점은 5개 상품을 진열하고 전문 상점은 조건에 맞는 상품을 최대 5개 진열합니다. 재추첨은 화면에 표시된 비용을 지불하며 기존 구매를 되돌리지 않습니다.\n\n새 기본 Run에서는 장비에 부여된 스킬을 사용하며 스킬 상점을 제시하지 않습니다. 이전 Run·명시적인 시험 구성·개발 협동의 스킬 상점은 후보를 선택해 스킬을 습득하는 기존 방식을 유지합니다. 실제 방문의 상품·가격·부여 스킬·비용은 방문 화면에 표시된 저장 결과가 기준입니다."));
     Add(OutEntries, EEncyclopediaCategory::Run, NSLOCTEXT("Encyclopedia", "Recovery", "회복·부활·소모품"), NSLOCTEXT("Encyclopedia", "RecoveryBody", "회복은 살아 있는 파티원의 HP를 보충하고 부활은 사망한 파티원을 되살립니다. 비용과 회복량은 해당 방문의 화면에서 확인합니다.\n\n회복 소모품은 수량을 따로 보관하며, 스킬로 회복할 때 실제 행동 비용과 수량을 함께 확인합니다. 소모품을 무제한 보유 스킬과 같은 것으로 취급하지 않습니다. 회복 공식과 최대 HP 제한은 전투·공식 탭을 확인하세요."));
     FRunItemRarityProbabilityState ItemProbabilities;
