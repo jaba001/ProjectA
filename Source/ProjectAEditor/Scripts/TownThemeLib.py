@@ -101,9 +101,16 @@ GOODS = {
     0: [("side", WEAPONS + "/Props/Interior/SM_Weapon_rack_1", 230.0), ("table", WEAPONS + "/Weapons/Weapons_Kit/SM_Sword", 120.0), ("table", WEAPONS + "/Weapons/Weapons_Kit/SM_Axe", 90.0), ("table", WEAPONS + "/Weapons/Weapons_Kit/SM_Mace", 80.0)],
     1: [("skeletal", HELM, 1.6), ("skeletal", HELM, 1.6), ("side", WEAPONS + "/Weapons/Weapons_Kit/SM_Shield", 120.0)],
     2: [("table", DUNGEON + "/container/SM_PROP_chest_dungeon_02", 80.0), ("table", DUNGEON + "/small_deco/SM_PROP_goldpile_dungeon_02", 60.0), ("table", DUNGEON + "/light/SM_PROP_candle_dungeon_05", 30.0), ("table", DUNGEON + "/small_deco/SM_PROP_coin_dungeon_02", 25.0)],
-    3: [("armor", ROG_ACC + "/Robes/Meshes/SM_Chest2_Light_T2", 1.5), ("armor", ROG_ACC + "/Shoulders/Meshes/SM_Shoulders_Heavy_T5", 1.5), ("side", WEAPONS + "/Weapons/Weapons_Kit/SM_Shield", 110.0)],
+    3: [
+        ("armor", ROG_ACC + "/Robes/Meshes/SM_Chest2_Light_T2", 1.5), ("armor", ROG_ACC + "/Shoulders/Meshes/SM_Shoulders_Heavy_T5", 1.5),
+        ("side", WEAPONS + "/Weapons/Weapons_Kit/SM_Shield", 110.0), ("table", ROG_ACC + "/Shoulders/Meshes/SM_Shoulders_Heavy_T3", 97.0),
+        ("table", ROG_ACC + "/Shoulders/Meshes/SM_Shoulders_Barb_T4", 97.0),
+    ],
     4: [("side", "/Game/Dungeon_Modular_V1/Meshes/SM_Cauldron_01", 140.0), ("table", POTION, 45.0), ("table", DUNGEON + "/small_deco/SM_PROP_bottle_dungeon_03", 30.0), ("table", DUNGEON + "/small_deco/SM_PROP_bottle_dungeon_07", 30.0), ("table", DUNGEON + "/small_deco/SM_PROP_bottle_dungeon_12", 30.0)],
-    5: [("table_scale", ROG_ACC + "/Gloves/Meshes/SM_Gloves1_Heavy_T3", 1.8), ("table_scale", ROG_ACC + "/Gloves/Meshes/SM_Gloves1_Medium_T2", 1.8), ("side", DUNGEON + "/container/SM_PROP_crate_dungeon_01", 110.0)],
+    5: [
+        ("table", ROG_ACC + "/Gloves/Meshes/SM_Gloves1_Heavy_T3", 112.0), ("table", ROG_ACC + "/Gloves/Meshes/SM_Gloves1_Medium_T2", 112.0),
+        ("side", DUNGEON + "/container/SM_PROP_crate_dungeon_01", 110.0),
+    ],
     6: [("skeletal", BOOTS, 1.6), ("skeletal", BOOTS, 1.6), ("side", DUNGEON + "/container/SM_PROP_sack_dungeon_03", 100.0)],
 }
 
@@ -276,9 +283,9 @@ class Town:
             require(LEVELS.load_level(self.level), "Could not load " + self.level)
         # Rebuild replaces only generated actors; hand-placed or migrated actors stay.
         # 다시 굽기는 생성 액터만 교체하고 직접 배치하거나 이관한 액터는 유지합니다.
-        for actor in ACTORS.get_all_level_actors():
-            if str(actor.get_folder_path()).split("/")[0] == GENERATED:
-                ACTORS.destroy_actor(actor)
+        generated = [actor for actor in ACTORS.get_all_level_actors() if str(actor.get_folder_path()).split("/")[0] == GENERATED]
+        if generated:
+            require(ACTORS.destroy_actors(generated), "Cannot clear " + self.level)
         return self
 
     def existing(self, label):
@@ -429,16 +436,17 @@ class Town:
         if cloth:
             actors.append(self.mesh(cloth, x, y, yaw=facing + 90.0, size=counter_size * 0.9, z=top - 2.0, folder=folder, center=True))
             top = max(top, self.top(actors[-1]) - 3.0)
-        table_items = [item for item in GOODS[slot] if item[0] in ("table", "table_scale", "skeletal")]
+        table_items = [item for item in GOODS[slot] if item[0] in ("table", "skeletal")]
         for index, (kind, path, size) in enumerate(table_items):
             lateral = (index - (len(table_items) - 1) / 2.0) * counter_size * 0.8 / max(len(table_items), 1)
             px, py = self.offset(x, y, facing, 0.0, lateral)
             if kind == "skeletal":
                 actors.append(self._display_skeletal(path, px, py, facing, size * goods_scale, top, folder))
-            elif kind == "table_scale":
-                actors.append(self.mesh(path, px, py, yaw=facing + 90.0, scale=size * goods_scale, z=top, folder=folder, center=True))
             else:
-                actors.append(self.mesh(path, px, py, yaw=facing + 90.0 + index * 25.0, size=size * goods_scale, z=top, folder=folder, center=True))
+                mesh = require(unreal.load_asset(path), path)
+                span = mesh.get_bounding_box()
+                scale = size * goods_scale / max(span.max.x - span.min.x, span.max.y - span.min.y, span.max.z - span.min.z, 1)
+                actors.append(self.mesh(path, px, py, yaw=facing + 90.0 + index * 25, scale=scale, z=top, folder=folder, center=True))
         side_index = 0
         for kind, path, size in GOODS[slot]:
             if kind == "side":
@@ -716,6 +724,7 @@ def is_foliage(actor):
 def write_report(name, report):
     OUTPUT.mkdir(parents=True, exist_ok=True)
     path = OUTPUT / name
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return str(path)
 
@@ -765,5 +774,5 @@ def capture_town(key, suffix=""):
             written.append(capture(actor.get_actor_location(), actor.get_actor_rotation(), camera.field_of_view, OUTPUT / key / ("Overview" + suffix + ".png")))
         elif isinstance(actor, unreal.TownBuilding) and not actor.get_editor_property("departure"):
             camera = actor.get_component_by_class(unreal.CameraComponent)
-            written.append(capture(camera.get_world_location(), camera.get_world_rotation(), 55.0, OUTPUT / key / (actor.get_actor_label() + suffix + ".png"), 800, 450))
+            written.append(capture(camera.get_world_location(), camera.get_world_rotation(), camera.field_of_view, OUTPUT / key / (actor.get_actor_label() + suffix + ".png"), 800, 450))
     return written

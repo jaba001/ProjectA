@@ -104,13 +104,13 @@ def armory_material(create, update):
     return material
 
 
-def import_mesh(item, material, update):
+def import_mesh(item, material, update, folder=FOLDER, work=WORK):
     name = "SM_" + item
-    source = WORK / (name + ".glb")
+    source = work / (name + ".glb")
     require(source.is_file(), str(source))
     task = unreal.AssetImportTask()
     task.set_editor_property("filename", str(source))
-    task.set_editor_property("destination_path", FOLDER)
+    task.set_editor_property("destination_path", folder)
     task.set_editor_property("automated", True)
     task.set_editor_property("async_", False)
     task.set_editor_property("save", False)
@@ -132,7 +132,7 @@ def import_mesh(item, material, update):
     meshes = [asset for asset in assets if isinstance(asset, unreal.StaticMesh)]
     require(len(meshes) == 1, str(paths))
     mesh = meshes[0]
-    require(mesh.get_path_name() == f"{FOLDER}/{name}.{name}", str(paths))
+    require(mesh.get_path_name() == f"{folder}/{name}.{name}", str(paths))
     mesh.set_material(0, material)
     save(mesh)
     return mesh

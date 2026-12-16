@@ -93,9 +93,10 @@
 
 ## 5 마을과 상점
 
-- 활성 마을 29종을 `TOWNS` 가중치로 뽑는다. `TOWNS.csv`는 56개 컨셉을 담고 나머지 27종은 에셋 부족으로 보류(비활성)다. 콘셉트를 그대로 못 만드는 마을은 보유 에셋 기준으로 다시 기획한다(예: 해적 항구→피오르 항구). 마을별 상태·부족 에셋은 [TOWN_ASSETS](TOWN_ASSETS.csv). 기존 ID·태그(`Town_Basic`·`Snow`·`Volcano`)는 저장 호환을 위해 유지한다.
-- 마을마다 고유 레벨 `LEVEL/Towns/Town_<이름>`(지형·건물·NPC·조명·카메라 포함)을 둔다. `DA_TownTheme_<이름>`(`Town/Themes`)이 태그→레벨·소리를 잇고 `DefaultGame.ini`의 `ProjectATownSettings.Themes`에 등록한다. `UTownLevelSubsystem`이 방문 마을 레벨을 로컬 스트리밍하고 고유 조명 마을이면 `WorldLighting` 태그 조명을 숨긴다. 전투(준비·전투·결과)에서는 테마 `CombatLevel`(`LEVEL/Arenas/Arena_<이름>`, `BakeTownCombatArenas.py`로 구움: 마을 조명·지형에 마을 자체 조각(광장 바닥·소품·바위·건물·웅덩이·효과·등불)으로 그리드 둘레를 새로 꾸밈, 충돌 없음)을 마을 방문 중 미리 불러 두었다 보이고 `WorldLighting`·`CombatFloor` 태그 액터를 숨긴다. 로컬 연출이라 복제하지 않는다. 마을 추가는 레벨·테마 에셋·CSV 행만 더하고 C++는 건드리지 않는다.
-- 레벨은 `BuildTownThemes.py`·`BuildTownThemes2.py`(`TownThemeLib.py`) 레시피로 굽고 에디터에서 고친다. 다시 굽기는 아웃라이너 `Generated` 폴더만 교체한다.
+- `TOWNS.csv` 56종 중 활성 29종을 가중치로 뽑는다. 마을별 랜드마크와 보류 27종은 [TOWN_ASSETS](TOWN_ASSETS.csv).
+- `Town/Themes/DA_TownTheme_<이름>`이 태그와 소리, 마을(`LEVEL/Towns/Town_<이름>`), 전투장(`LEVEL/Arenas/Arena_<이름>`)을 연결한다. 테마 목록은 `DefaultGame.ini`의 `ProjectATownSettings.Themes`에 둔다.
+- `UTownLevelSubsystem`은 마을 방문 중 전투장을 미리 불러온다. 테마 조명 사용 시 `WorldLighting`, 전투장 표시 시 `CombatFloor`도 숨긴다. 전투장 배경은 충돌·내비게이션에 참여하지 않는다. 두 레벨은 로컬로 스트리밍한다.
+- 광장과 전투장에는 같은 마을 문장을 새긴다. 건축 모듈은 `Town/Architecture`, 표면은 ROG 원본 텍스처를 쓰는 `M_Armory`의 자식 `MI_TownAlloy`다. [에디터 제작 도구](../Source/ProjectAEditor/Scripts/README.md)로 구운 배치는 레벨에서 수정한다.
 - 슬롯 7칸: 1 무기, 2 투구, 3 액세서리, 4 갑옷, 5 물약(`POTIONS`), 6 장갑, 7 신발. 장비 상점은 해당 분류 상품을 등급 확률로 진열한다. 상점마다 가판대와 상인 NPC 하나를 둔다. 배치는 마을마다 다르지만 모든 상점·출구·이름표가 전경 카메라에 겹침 없이 보여야 한다(`ProjectA.Town.ThemeLevels` 검사).
 - 마을 Run은 전투 사이에 노드 진행 지도를 띄우지 않는다.
 - 마을 전경에서 건물을 직접 클릭해 들어가며 건물 위에 상점 이름표를 띄운다. 외곽선은 상점 건물에만 그린다.
