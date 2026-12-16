@@ -64,6 +64,7 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
         View.MaxLives = Run->IsTargetRun() ? Run->GetTargetRunState().GetMaxLives() : -1;
         View.PvpWins = View.bTargetRun ? Run->GetTargetRunState().GetPvpWins(View.CompletedNodes.Num()) : 0;
         View.PvpWinsTarget = View.bTargetRun ? FRunTargetState::PvpWinGoal : 0;
+        View.Rating = Run->GetRunRatingView();
         View.bRevived = View.Phase == ERunPhase::Result && View.LastResult == ECombatResult::Victory && !View.CompletedNodes.IsEmpty() && Run->GetTargetRunState().IsLostCombat(View.CompletedNodes.Num() - 1);
         const FRunLevelDesignState& LevelDesign = Run->GetTargetRunState().LevelDesign;
         const int32 CompletedCount = View.CompletedNodes.Num();

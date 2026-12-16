@@ -42,7 +42,17 @@ bool URunStateSubsystem::ConfigureTargetRun(URunSaveGame* Save, FText& OutError)
         if (!RunPveDifficulty::Load(Save->TargetRun.PveDifficulty, OutError)) return false;
         // New native Runs match an opponent right before each Snapshot battle instead of fighting the group's frozen one.
         // 새 기본 Run은 묶음에 고정한 상대와 싸우는 대신 Snapshot 전투 직전에 상대를 배정합니다.
-        if (!RunPvpMatch::Load(Save->TargetRun, OutError)) return false;
+        // A rated single-player Run is matched with the local profile's rating; any other Run keeps the dummy baseline.
+        // 평점을 매기는 싱글플레이 Run은 로컬 프로필의 평점으로 매칭하며 그 밖의 Run은 더미 기준 평점을 유지합니다.
+        const FPartySnapshotMatchRules& MatchRules = GetDefault<UProjectASnapshotMatchSettings>()->Rules;
+        int32 Rating = MatchRules.DummyBaselineRating;
+        if (!RatingSlot.IsEmpty() && Save->Identity.OriginalParticipants.Num() == 1)
+        {
+            FPlayerRatingProfile Profile;
+            if (!PlayerRatingProfile::Load(RatingSlot, GetDefault<UProjectAPlayerRatingSettings>()->Rules, Profile, OutError)) return false;
+            Rating = Profile.Rating;
+        }
+        if (!RunPvpMatch::LoadFromRules(MatchRules, Rating, Save->TargetRun, OutError)) return false;
     }
     // Freeze the new acquisition policy only for new ordinary Runs, preserving existing saved routes.
     // 기존 저장 경로를 보존하며 새 일반 Run에만 새 획득 정책을 고정합니다.

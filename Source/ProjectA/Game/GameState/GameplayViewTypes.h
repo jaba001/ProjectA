@@ -7,6 +7,7 @@
 #include "Game/Run/RunWeaponSkillTypes.h"
 #include "Game/Run/RunGoldRewardTypes.h"
 #include "Game/Run/RunPveDifficultyTypes.h"
+#include "Game/Rating/PlayerRatingRules.h"
 #include "Game/Snapshot/PartySnapshotTypes.h"
 #include "Types/CombatResult.h"
 #include "GameplayViewTypes.generated.h"
@@ -106,6 +107,11 @@ struct PROJECTA_API FGameplayViewState
 
     UPROPERTY()
     int32 PvpWinsTarget = 0;
+
+    // Rating change of this Run: projected until the Run ends, then the applied one.
+    // 이 Run의 평점 변동이며 Run이 끝나기 전에는 예상값, 끝난 뒤에는 반영한 값입니다.
+    UPROPERTY()
+    FRunRatingView Rating;
 
     UPROPERTY()
     bool bSnapshotPreview = false;

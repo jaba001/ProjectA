@@ -11,6 +11,7 @@
 #include "Game/Run/TargetRunTypes.h"
 #include "Game/Run/ManagedRunTypes.h"
 #include "Game/Run/Authority/LocalRunAuthorityStore.h"
+#include "Game/Rating/PlayerRatingProfile.h"
 #include "Combat/Checkpoint/CombatCheckpointTypes.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "UObject/StrongObjectPtr.h"
@@ -56,6 +57,13 @@ public:
     // How the Nth PvP of the current Run ended; the opponent it met is GetTargetRunState().PvpMatch.Rounds[N - 1].
     // 현재 Run의 N번째 PvP가 어떻게 끝났는지이며 그때 만난 상대는 GetTargetRunState().PvpMatch.Rounds[N - 1]입니다.
     ERunPvpRoundResult GetPvpRoundResult(int32 Round) const { return TargetRun.GetPvpRoundResult(Round, CompletedNodes.Num(), Phase == ERunPhase::Defeat); }
+    // The local profile a single-player Run takes its starting rating from and settles into once when it ends. Empty leaves Runs unrated.
+    // The real profile is used only with the default save slot, so isolated development slots never move it.
+    // 싱글플레이 Run이 시작 평점을 가져오고 끝날 때 한 번 정산하는 로컬 프로필입니다. 비어 있으면 Run에 평점을 매기지 않습니다.
+    // 실제 프로필은 기본 저장 슬롯에서만 쓰므로 분리한 개발용 슬롯은 프로필을 바꾸지 않습니다.
+    void SetRatingProfileSlot(const FString& Slot);
+    void UseLocalRatingProfile() { SetRatingProfileSlot(SaveSlot == TEXT("ProjectA_Run") ? PlayerRatingProfile::DefaultSlot : TEXT("")); }
+    FRunRatingView GetRunRatingView() const;
     bool GetCurrentCombatArenaId(FName& OutArenaId, FText& OutError) const;
     bool ResolveMemberProfession(const FRunPartyMember& Member, FProfessionDefinition& OutProfession, FText& OutError) const;
     // Resolve a member's grown and equipped profession for an explicit Run state, such as a save candidate.
@@ -196,6 +204,9 @@ private:
     // Match the opponent of the Snapshot battle a save candidate is setting out for; a PvE departure changes nothing.
     // 저장 후보가 출발하려는 Snapshot 전투의 상대를 배정하며 PvE 출발에는 아무것도 바꾸지 않습니다.
     bool AssignPvpOpponent(URunSaveGame& Save, FText& OutError) const;
+    bool CanRateRun() const;
+    int32 GetRunRatingDelta() const;
+    void SettleRunRating();
     static void StashTownShopStock(URunSaveGame& Save);
     static bool OpenTownShopStock(URunSaveGame& Save, const FRunEncounterOffer& Offer, FText& OutError);
     bool ValidateGoldRewardState(const URunSaveGame* Save) const;
@@ -249,6 +260,10 @@ private:
 
     UPROPERTY(Transient)
     TArray<FPartySnapshotCandidate> LocalSnapshotCandidates;
+    FString RatingSlot;
+    // The profile as last settled by this subsystem; its latest settlement tells whether the current Run is already applied.
+    // 이 서브시스템이 마지막으로 정산한 프로필이며 최근 정산으로 현재 Run을 이미 반영했는지 알 수 있습니다.
+    FPlayerRatingProfile SettledRatingProfile;
 
     UPROPERTY(Transient)
     FRunSkillShopState SkillShopState;

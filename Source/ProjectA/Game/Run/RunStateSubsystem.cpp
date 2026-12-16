@@ -137,8 +137,66 @@ void URunStateSubsystem::EnableCheckpointSaving(const FString& Slot)
     if (!Slot.IsEmpty())
     {
         SaveSlot = Slot;
+        // An explicit slot is an isolated Run (development co-op, tests), which never touches a rating profile on its own.
+        // 명시한 슬롯은 분리된 Run(개발 협동·테스트)이며 스스로 평점 프로필을 건드리지 않습니다.
+        SetRatingProfileSlot(FString());
     }
     bCheckpointSaving = true;
+}
+
+void URunStateSubsystem::SetRatingProfileSlot(const FString& Slot)
+{
+    RatingSlot = Slot;
+    SettledRatingProfile = FPlayerRatingProfile();
+}
+
+bool URunStateSubsystem::CanRateRun() const
+{
+    const bool bSinglePlayer = !bManagedRun && RunIdentity.RunId.IsValid() && RunIdentity.OriginalParticipants.Num() == 1;
+    return !RatingSlot.IsEmpty() && bSinglePlayer && TargetRun.PvpMatch.SchemaVersion == 1;
+}
+
+int32 URunStateSubsystem::GetRunRatingDelta() const
+{
+    TArray<FPlayerRatedMatch> Matches;
+    const FRunPvpMatchState& Policy = TargetRun.PvpMatch;
+    for (int32 Round = 1; Round <= Policy.Rounds.Num(); ++Round)
+    {
+        const ERunPvpRoundResult Result = GetPvpRoundResult(Round);
+        if (Result == ERunPvpRoundResult::Pending) continue;
+        FPlayerRatedMatch& Match = Matches.AddDefaulted_GetRef();
+        Match.OpponentRating = Policy.Rounds[Round - 1].Rating;
+        Match.bWon = Result == ERunPvpRoundResult::Won;
+    }
+    return GetDefault<UProjectAPlayerRatingSettings>()->Rules.GetRunDelta(Policy.Rating, Matches);
+}
+
+FRunRatingView URunStateSubsystem::GetRunRatingView() const
+{
+    FRunRatingView View;
+    if (!CanRateRun()) return View;
+    View.bRated = true;
+    View.bSettled = SettledRatingProfile.LastRunId == RunIdentity.RunId;
+    View.Before = View.bSettled ? SettledRatingProfile.LastBefore : TargetRun.PvpMatch.Rating;
+    View.Delta = View.bSettled ? SettledRatingProfile.LastAfter - SettledRatingProfile.LastBefore : GetRunRatingDelta();
+    return View;
+}
+
+void URunStateSubsystem::SettleRunRating()
+{
+    // The Run is decided at the wipe that ends it or at the result of its last battle, so that result screen already shows the applied rating.
+    // Run은 끝내는 전멸이나 마지막 전투 결과에서 결정되므로 그 결과창이 이미 반영한 평점을 보여 줍니다.
+    const bool bLastResult = Phase == ERunPhase::Result && !Nodes.IsEmpty() && CompletedNodes.Num() >= Nodes.Num();
+    const bool bDecided = Phase == ERunPhase::Defeat || Phase == ERunPhase::Complete || bLastResult;
+    if (!bDecided || !CanRateRun() || SettledRatingProfile.LastRunId == RunIdentity.RunId) return;
+    FPlayerRatingProfile Profile;
+    FText Error;
+    if (!PlayerRatingProfile::Settle(RatingSlot, GetDefault<UProjectAPlayerRatingSettings>()->Rules, RunIdentity.RunId, GetRunRatingDelta(), Profile, Error))
+    {
+        UE_LOG(LogProjectA, Warning, TEXT("[RunStateSubsystem] Rating settlement failed: %s"), *Error.ToString());
+        return;
+    }
+    SettledRatingProfile = MoveTemp(Profile);
 }
 
 bool URunStateSubsystem::ValidateGoldRewardState(const URunSaveGame* Save) const
@@ -647,6 +705,7 @@ bool URunStateSubsystem::CommitSaveCandidate(URunSaveGame* Save, FText& OutError
         return false;
     }
     ApplySaveData(Save, Save->Phase != ERunPhase::Combat);
+    SettleRunRating();
     SaveError = FText::GetEmpty();
     OutError = FText::GetEmpty();
     OnRunStateChanged.Broadcast();
@@ -817,6 +876,9 @@ bool URunStateSubsystem::LoadCheckpointInternal(bool bStandaloneOnly, FText& Out
         return false;
     }
     ApplySaveData(Save.Get());
+    // A Run saved on its last result is already decided; settling is idempotent, so this only fills in a settlement the profile missed.
+    // 마지막 결과에서 저장한 Run은 이미 결정됐으며 정산은 한 번만 반영되므로 프로필이 놓친 정산만 채웁니다.
+    SettleRunRating();
     SaveError = FText::GetEmpty();
     bCheckpointSaving = true;
     OnRunStateChanged.Broadcast();

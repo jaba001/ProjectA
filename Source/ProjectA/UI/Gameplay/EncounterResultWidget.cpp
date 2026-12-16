@@ -245,6 +245,31 @@ void UEncounterResultWidget::ShowResult(ECombatResult Result, const FText& Messa
     }
 }
 
+FText UEncounterResultWidget::MakeRatingLine(const FGameplayViewState& View)
+{
+    const FRunRatingView& Rating = View.Rating;
+    if (!Rating.bRated) return FText::GetEmpty();
+    const FPlayerRatingRules& Rules = GetDefault<UProjectAPlayerRatingSettings>()->Rules;
+    FNumberFormattingOptions Signed;
+    Signed.AlwaysSign = true;
+    const FText Delta = Rating.Delta == 0 ? NSLOCTEXT("PlayerRating", "NoChange", "±0") : FText::AsNumber(Rating.Delta, &Signed);
+    if (Rating.bSettled)
+    {
+        // The Run is over: show the applied rating, and the rank change when the rank moved.
+        // Run이 끝났으므로 반영한 평점을 보이고 계급이 바뀌었으면 계급 변화도 보입니다.
+        const int32 After = Rating.Before + Rating.Delta;
+        const FText BeforeRank = Rules.GetRankText(Rating.Before);
+        const FText AfterRank = Rules.GetRankText(After);
+        const FText Rank = BeforeRank.EqualTo(AfterRank) ? AfterRank : FText::Format(NSLOCTEXT("PlayerRating", "RankChange", "{0} → {1}"), BeforeRank, AfterRank);
+        return FText::Format(NSLOCTEXT("PlayerRating", "Settled", "MMR {0} → {1} ({2}) · {3}"), FText::AsNumber(Rating.Before), FText::AsNumber(After), Delta, Rank);
+    }
+    // Mid-Run only a PvP result shows the projection; the rating itself moves once, when the Run ends.
+    // Run 도중에는 PvP 결과에서만 예상값을 보이며 평점은 Run이 끝날 때 한 번 바뀝니다.
+    const bool bPvpResult = View.Phase == ERunPhase::Result && !View.CompletedNodes.IsEmpty() && View.CompletedNodes.Num() % 2 == 0;
+    if (!bPvpResult) return FText::GetEmpty();
+    return FText::Format(NSLOCTEXT("PlayerRating", "Projected", "MMR {0} · {1} · 이번 Run 예상 변동 {2} (Run 종료 시 반영)"), FText::AsNumber(Rating.Before), Rules.GetRankText(Rating.Before), Delta);
+}
+
 void UEncounterResultWidget::RefreshResult(const FGameplayViewState& View)
 {
     ShowResult(View.LastResult, View.FlowMessage);
@@ -255,6 +280,8 @@ void UEncounterResultWidget::RefreshResult(const FGameplayViewState& View)
         const FText Outcome = View.CompletedNodes.Num() % 2 == 0 ? NSLOCTEXT("RunLives", "RevivedExtraTier", "PvP 승수는 오르지 않고 추가 구간이 생깁니다.") : NSLOCTEXT("RunLives", "RevivedNoReward", "이 전투의 보상은 없습니다.");
         Text_Result->SetText(FText::Format(NSLOCTEXT("RunLives", "Revived", "전멸 · 목숨 1개를 잃고 전원 부활했습니다.\n남은 목숨 {0} · {1}"), FText::AsNumber(View.LivesRemaining), Outcome));
     }
+    const FText RatingLine = MakeRatingLine(View);
+    if (!RatingLine.IsEmpty()) Text_Result->SetText(FText::Format(NSLOCTEXT("PlayerRating", "ResultWithRating", "{0}\n{1}"), Text_Result->GetText(), RatingLine));
     if (View.VictoryRestHP > 0.0f) Text_Result->SetText(FText::Format(NSLOCTEXT("CombatItemReward", "PartyRestComplete", "{0}\n휴식 완료 · 생존 파티 HP 최대 +{1}"), Text_Result->GetText(), FText::AsNumber(View.VictoryRestHP)));
     const FRunGoldRewardState& Rewards = View.GoldRewardState;
     const bool bItemRewards = Rewards.SchemaVersion == 2;

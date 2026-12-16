@@ -22,7 +22,9 @@
 #include "Game/Snapshot/PartySnapshotMatchRules.h"
 #include "Game/Snapshot/SnapshotDummy.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/ScopeExit.h"
 #include "Tests/SnapshotTestHelpers.h"
+#include "UI/Gameplay/EncounterResultWidget.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 
@@ -1041,7 +1043,231 @@ bool FTargetRunPvpMatchSaveTest::RunTest(const FString& Parameters)
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunPveQuestSkipTest, "ProjectA.Run.Target.PveQuest.SkipPassesToPvP", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+namespace
+{
+    // Matches against opponents of one rating, as a Run of generated dummies meets them.
+    // 생성 더미만 만나는 Run처럼 평점이 같은 상대와 치른 판들입니다.
+    TArray<FPlayerRatedMatch> MakeTargetRatedMatches(int32 OpponentRating, int32 Wins, int32 Losses)
+    {
+        TArray<FPlayerRatedMatch> Matches;
+        for (int32 Index = 0; Index < Wins + Losses; ++Index)
+        {
+            FPlayerRatedMatch& Match = Matches.AddDefaulted_GetRef();
+            Match.OpponentRating = OpponentRating;
+            Match.bWon = Index < Wins;
+        }
+        return Matches;
+    }
+
+    FPlayerRankTier MakeTargetRankTier(const TCHAR* Name, int32 MinRating)
+    {
+        FPlayerRankTier Tier;
+        Tier.Name = FText::FromString(Name);
+        Tier.MinRating = MinRating;
+        return Tier;
+    }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunRatingRulesTest, "ProjectA.Run.Rating.RulesAndRanks", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTargetRunRatingRulesTest::RunTest(const FString& Parameters)
+{
+    const FPlayerRatingRules& Settings = GetDefault<UProjectAPlayerRatingSettings>()->Rules;
+    if (!TestTrue(TEXT("The project rating rules are valid"), Settings.IsValid())) return false;
+    TestEqual(TEXT("Seven tiers: iron to legend"), Settings.Tiers.Num(), 7);
+    TestEqual(TEXT("Every tier below legend has five divisions"), Settings.DivisionCount, 5);
+    TestEqual(TEXT("The last tier has no division"), Settings.GetRank(FPlayerRatingRules::MaxRating).Division, 0);
+
+    // Hand-made numbers keep the formula checks independent of the provisional settings.
+    // 직접 만든 수치로 계산식 검증이 임시 설정값에 의존하지 않게 합니다.
+    FPlayerRatingRules Rules;
+    Rules.InitialRating = 100;
+    Rules.MatchFactor = 32.0f;
+    Rules.RatingScale = 400.0f;
+    Rules.DivisionCount = 5;
+    Rules.Tiers = {MakeTargetRankTier(TEXT("A"), 0), MakeTargetRankTier(TEXT("B"), 100), MakeTargetRankTier(TEXT("C"), 200)};
+    if (!TestTrue(TEXT("The hand-made rules are valid"), Rules.IsValid())) return false;
+
+    TestTrue(TEXT("An even win moves half the factor up"), FMath::IsNearlyEqual(Rules.GetMatchDelta(1000, 1000, true), 16.0));
+    TestTrue(TEXT("An even loss moves half the factor down"), FMath::IsNearlyEqual(Rules.GetMatchDelta(1000, 1000, false), -16.0));
+    TestTrue(TEXT("Beating a stronger opponent gains more"), Rules.GetMatchDelta(1000, 1400, true) > 16.0);
+    TestTrue(TEXT("Losing to a stronger opponent costs less"), Rules.GetMatchDelta(1000, 1400, false) > -16.0);
+    TestTrue(TEXT("A ten-times favourite gains one eleventh of the factor"), FMath::IsNearlyEqual(Rules.GetMatchDelta(1400, 1000, true), 32.0 / 11.0));
+    TestEqual(TEXT("A Run sums its matches"), Rules.GetRunDelta(1000, MakeTargetRatedMatches(1000, 3, 1)), 32);
+    TestEqual(TEXT("An even split changes nothing"), Rules.GetRunDelta(1000, MakeTargetRatedMatches(1000, 2, 2)), 0);
+    TestEqual(TEXT("A Run without a finished PvP changes nothing"), Rules.GetRunDelta(1000, {}), 0);
+    TestEqual(TEXT("The sum is rounded once"), Rules.GetRunDelta(1400, MakeTargetRatedMatches(1000, 2, 0)), 6);
+
+    TestEqual(TEXT("The floor is the lowest division"), Rules.GetRank(0).Division, 5);
+    TestEqual(TEXT("A division lasts its whole step"), Rules.GetRank(19).Division, 5);
+    TestEqual(TEXT("The next step is the next division"), Rules.GetRank(20).Division, 4);
+    TestEqual(TEXT("The top of a tier is division one"), Rules.GetRank(99).Division, 1);
+    TestEqual(TEXT("The next tier starts at its own floor"), Rules.GetRank(100).TierIndex, 1);
+    TestEqual(TEXT("A new tier starts in its lowest division"), Rules.GetRank(100).Division, 5);
+    TestEqual(TEXT("The last tier is reached at its floor"), Rules.GetRank(200).TierIndex, 2);
+    TestEqual(TEXT("The last tier is ranked by standing, not division"), Rules.GetRank(5000).Division, 0);
+    TestEqual(TEXT("A rating below the floor reads as the lowest rank"), Rules.GetRank(-5).Division, 5);
+    TestEqual(TEXT("A division is written as a numeral"), Rules.GetRankText(20).ToString(), FString(TEXT("A IV")));
+    TestEqual(TEXT("The last tier is written by name only"), Rules.GetRankText(200).ToString(), FString(TEXT("C")));
+    TestEqual(TEXT("A rating is clamped to the floor"), Rules.ClampRating(-40), 0);
+    TestEqual(TEXT("A rating is clamped to the sanity bound"), Rules.ClampRating(static_cast<int64>(FPlayerRatingRules::MaxRating) + 1), FPlayerRatingRules::MaxRating);
+
+    FPlayerRatingRules Narrow = Rules;
+    Narrow.Tiers[1].MinRating = 4;
+    TestFalse(TEXT("A tier narrower than its divisions is rejected"), Narrow.IsValid());
+    FPlayerRatingRules Empty = Rules;
+    Empty.Tiers.Reset();
+    TestFalse(TEXT("Rules without tiers are rejected"), Empty.IsValid());
+    FPlayerRatingRules LowStart = Rules;
+    LowStart.Tiers[0].MinRating = 150;
+    TestFalse(TEXT("Tiers out of order are rejected"), LowStart.IsValid());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunRatingProfileTest, "ProjectA.Run.Rating.ProfileSettlesEachRunOnce", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTargetRunRatingProfileTest::RunTest(const FString& Parameters)
+{
+    const FPlayerRatingRules& Rules = GetDefault<UProjectAPlayerRatingSettings>()->Rules;
+    const FString Slot = TEXT("RatingProfileTest_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+    ON_SCOPE_EXIT { UGameplayStatics::DeleteGameInSlot(Slot, 0); };
+    FPlayerRatingProfile Profile;
+    FText Error;
+
+    if (!TestTrue(TEXT("A missing file is a new profile"), PlayerRatingProfile::Load(Slot, Rules, Profile, Error))) return false;
+    TestEqual(TEXT("A new profile starts at the initial rating"), Profile.Rating, Rules.InitialRating);
+    TestFalse(TEXT("Reading a new profile writes nothing"), UGameplayStatics::DoesSaveGameExist(Slot, 0));
+
+    const FGuid FirstRun = FGuid::NewGuid();
+    if (!TestTrue(TEXT("The first Run settles"), PlayerRatingProfile::Settle(Slot, Rules, FirstRun, 30, Profile, Error))) return false;
+    TestEqual(TEXT("The change is applied"), Profile.Rating, Rules.InitialRating + 30);
+    TestEqual(TEXT("The settlement keeps the rating before it"), Profile.LastBefore, Rules.InitialRating);
+    TestEqual(TEXT("The settlement keeps the rating after it"), Profile.LastAfter, Rules.InitialRating + 30);
+    TestTrue(TEXT("The settlement names its Run"), Profile.LastRunId == FirstRun);
+
+    if (!TestTrue(TEXT("Settling the same Run again succeeds"), PlayerRatingProfile::Settle(Slot, Rules, FirstRun, -500, Profile, Error))) return false;
+    TestEqual(TEXT("A Run is applied once"), Profile.Rating, Rules.InitialRating + 30);
+    FPlayerRatingProfile Reloaded;
+    if (!TestTrue(TEXT("The saved profile loads"), PlayerRatingProfile::Load(Slot, Rules, Reloaded, Error))) return false;
+    TestEqual(TEXT("The saved rating is the applied one"), Reloaded.Rating, Rules.InitialRating + 30);
+    TestTrue(TEXT("The saved profile remembers the Run"), Reloaded.SettledRuns.Contains(FirstRun));
+
+    TestFalse(TEXT("A Run without an identity is rejected"), PlayerRatingProfile::Settle(Slot, Rules, FGuid(), 10, Profile, Error));
+    if (!TestTrue(TEXT("A huge loss settles"), PlayerRatingProfile::Settle(Slot, Rules, FGuid::NewGuid(), -2 * FPlayerRatingRules::MaxRating, Profile, Error))) return false;
+    TestEqual(TEXT("The rating never drops below the floor"), Profile.Rating, Rules.Tiers[0].MinRating);
+
+    // Only recent Runs are remembered, so the file stays bounded.
+    // 최근 Run만 기억하므로 파일 크기가 늘지 않습니다.
+    FGuid LastRun;
+    for (int32 Index = 0; Index < FPlayerRatingProfile::MaxSettledRuns; ++Index)
+    {
+        LastRun = FGuid::NewGuid();
+        if (!TestTrue(TEXT("Another Run settles"), PlayerRatingProfile::Settle(Slot, Rules, LastRun, 1, Profile, Error))) return false;
+    }
+    TestEqual(TEXT("The remembered Runs are bounded"), Profile.SettledRuns.Num(), FPlayerRatingProfile::MaxSettledRuns);
+    TestFalse(TEXT("The oldest Run drops off"), Profile.SettledRuns.Contains(FirstRun));
+    TestTrue(TEXT("The latest Run is the last settlement"), Profile.LastRunId == LastRun);
+
+    // A file that is not a rating profile is never replaced.
+    // 평점 프로필이 아닌 파일은 덮어쓰지 않습니다.
+    const FString Foreign = Slot + TEXT("_Foreign");
+    ON_SCOPE_EXIT { UGameplayStatics::DeleteGameInSlot(Foreign, 0); };
+    if (!TestTrue(TEXT("A foreign save is written"), UGameplayStatics::SaveGameToSlot(NewObject<URunSaveGame>(), Foreign, 0))) return false;
+    TArray<uint8> Before;
+    UGameplayStatics::LoadDataFromSlot(Before, Foreign, 0);
+    TestFalse(TEXT("A foreign file does not load as a profile"), PlayerRatingProfile::Load(Foreign, Rules, Reloaded, Error));
+    TestFalse(TEXT("A foreign file is not settled into"), PlayerRatingProfile::Settle(Foreign, Rules, FGuid::NewGuid(), 5, Reloaded, Error));
+    TArray<uint8> After;
+    UGameplayStatics::LoadDataFromSlot(After, Foreign, 0);
+    TestTrue(TEXT("The foreign file is left untouched"), Before == After);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunRatingSettlementTest, "ProjectA.Run.Target.Rating.SettledOnceWhenRunEnds", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTargetRunRatingSettlementTest::RunTest(const FString& Parameters)
+{
+    const FPlayerRatingRules& Rules = GetDefault<UProjectAPlayerRatingSettings>()->Rules;
+    const FString RatingSlot = TEXT("RatingRunTest_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+    ON_SCOPE_EXIT { UGameplayStatics::DeleteGameInSlot(RatingSlot, 0); };
+    FPlayerRatingProfile Profile;
+    FText Error;
+
+    // A Run without a profile is unrated and keeps the dummy baseline.
+    // 프로필이 없는 Run은 평점을 매기지 않으며 더미 기준 평점을 유지합니다.
+    FTargetRunTransactionFixture Unrated;
+    if (!TestTrue(TEXT("An unrated Run reaches the town before its first PvP"), ReachTargetFirstPvpTown(Unrated))) return false;
+    TestFalse(TEXT("A Run without a profile is unrated"), Unrated.View().Rating.bRated);
+    TestEqual(TEXT("An unrated Run is matched at the dummy baseline"), Unrated.Run->GetTargetRunState().PvpMatch.Rating, GetDefault<UProjectASnapshotMatchSettings>()->Rules.DummyBaselineRating);
+
+    // A rated Run starts at the profile's rating and only projects its change until it ends.
+    // 평점을 매기는 Run은 프로필 평점으로 시작하며 끝날 때까지 변동을 예상값으로만 보입니다.
+    FTargetRunTransactionFixture Lost;
+    Lost.Run->SetRatingProfileSlot(RatingSlot);
+    if (!TestTrue(TEXT("A rated Run reaches the town before its first PvP"), ReachTargetFirstPvpTown(Lost))) return false;
+    const int32 Start = Lost.Run->GetTargetRunState().PvpMatch.Rating;
+    TestEqual(TEXT("A first Run starts at the initial rating"), Start, Rules.InitialRating);
+    if (!TestTrue(TEXT("The first PvP is lost with the only life"), Lost.Fight(false) && Lost.Run->GetPhase() == ERunPhase::Result)) return false;
+    FRunRatingView Rating = Lost.View().Rating;
+    TestTrue(TEXT("The Run is rated"), Rating.bRated);
+    TestFalse(TEXT("A Run in progress is not settled"), Rating.bSettled);
+    TestEqual(TEXT("The projection starts from the Run's rating"), Rating.Before, Start);
+    TestEqual(TEXT("A lost PvP projects its loss"), Rating.Delta, Rules.GetRunDelta(Start, MakeTargetRatedMatches(Start, 0, 1)));
+    TestFalse(TEXT("A PvP result shows the projection"), UEncounterResultWidget::MakeRatingLine(Lost.View()).IsEmpty());
+    TestFalse(TEXT("Nothing is written while the Run goes on"), UGameplayStatics::DoesSaveGameExist(RatingSlot, 0));
+    if (!TestTrue(TEXT("The second tier's PvE is won"), Lost.Advance() && Lost.Fight(true))) return false;
+    TestTrue(TEXT("A mid-Run PvE result shows no rating"), UEncounterResultWidget::MakeRatingLine(Lost.View()).IsEmpty());
+
+    // The wipe that ends the Run applies the whole Run once.
+    // Run을 끝낸 전멸이 Run 전체를 한 번 반영합니다.
+    const FGuid LostRunId = Lost.Run->GetRunIdentity().RunId;
+    if (!TestTrue(TEXT("The second PvP wipe is accepted without a life"), Lost.Advance() && Lost.Fight(false))) return false;
+    if (!TestTrue(TEXT("The wipe ends the Run"), Lost.Run->GetPhase() == ERunPhase::Defeat)) return false;
+    const int32 LostDelta = Rules.GetRunDelta(Start, MakeTargetRatedMatches(Start, 0, 2));
+    Rating = Lost.View().Rating;
+    TestTrue(TEXT("An ended Run is settled"), Rating.bSettled);
+    TestEqual(TEXT("The settlement starts from the profile's rating"), Rating.Before, Start);
+    TestEqual(TEXT("Both lost rounds are applied"), Rating.Delta, LostDelta);
+    TestFalse(TEXT("The final result shows the applied rating"), UEncounterResultWidget::MakeRatingLine(Lost.View()).IsEmpty());
+    if (!TestTrue(TEXT("The profile was written"), PlayerRatingProfile::Load(RatingSlot, Rules, Profile, Error))) return false;
+    TestEqual(TEXT("The profile holds the new rating"), Profile.Rating, Rules.ClampRating(static_cast<int64>(Start) + LostDelta));
+    TestTrue(TEXT("The profile remembers the Run"), Profile.SettledRuns.Contains(LostRunId));
+
+    // The next Run starts from the settled rating and is applied at the result of its tenth win, not again when it is continued.
+    // 다음 Run은 정산한 평점에서 시작하며 10번째 승리 결과에서 반영하고 계속하기에서 다시 반영하지 않습니다.
+    FTargetRunTransactionFixture Won;
+    Won.Run->SetRatingProfileSlot(RatingSlot);
+    if (!TestTrue(TEXT("The next Run starts"), Won.InitializeEveryProfession())) return false;
+    const int32 NextStart = Won.Run->GetTargetRunState().PvpMatch.Rating;
+    TestEqual(TEXT("The next Run starts at the settled rating"), NextStart, Profile.Rating);
+    const int32 CombatCount = FRunTargetState::PvpWinGoal * 2;
+    for (int32 CombatIndex = 0; CombatIndex < CombatCount; ++CombatIndex)
+    {
+        if (!TestTrue(TEXT("Every combat of the next Run is won"), Won.Fight(true))) return false;
+        if (CombatIndex == 3)
+        {
+            // A reloaded Run keeps its starting rating and is rated again once the profile is named.
+            // 다시 불러온 Run은 시작 평점을 유지하며 프로필을 지정하면 다시 평점을 매깁니다.
+            if (!Won.ReloadBoundary(*this)) return false;
+            TestFalse(TEXT("A reloaded Run is unrated until its profile is named"), Won.View().Rating.bRated);
+            Won.Run->SetRatingProfileSlot(RatingSlot);
+            TestEqual(TEXT("Two won rounds are projected after the reload"), Won.View().Rating.Delta, Rules.GetRunDelta(NextStart, MakeTargetRatedMatches(NextStart, 2, 0)));
+        }
+        if (CombatIndex + 1 < CombatCount && !TestTrue(TEXT("The next Run continues"), Won.Advance())) return false;
+    }
+    const int32 WonDelta = Rules.GetRunDelta(NextStart, MakeTargetRatedMatches(NextStart, FRunTargetState::PvpWinGoal, 0));
+    Rating = Won.View().Rating;
+    TestTrue(TEXT("The tenth win's result is the last one"), Won.Run->GetPhase() == ERunPhase::Result);
+    TestTrue(TEXT("The Run is settled at its last result"), Rating.bSettled);
+    TestEqual(TEXT("Ten wins are applied"), Rating.Delta, WonDelta);
+    if (!TestTrue(TEXT("The finished Run completes"), Won.Advance() && Won.Run->GetPhase() == ERunPhase::Complete)) return false;
+    if (!TestTrue(TEXT("The profile loads after the Run"), PlayerRatingProfile::Load(RatingSlot, Rules, Profile, Error))) return false;
+    TestEqual(TEXT("Completing does not apply the Run again"), Profile.Rating, Rules.ClampRating(static_cast<int64>(NextStart) + WonDelta));
+    TestEqual(TEXT("Two Runs are settled"), Profile.SettledRuns.Num(), 2);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunPveQuestSkipTest,"ProjectA.Run.Target.PveQuest.SkipPassesToPvP", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FTargetRunPveQuestSkipTest::RunTest(const FString& Parameters)
 {

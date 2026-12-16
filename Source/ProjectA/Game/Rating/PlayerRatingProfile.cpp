@@ -1,0 +1,66 @@
+#include "Game/Rating/PlayerRatingProfile.h"
+
+#include "Kismet/GameplayStatics.h"
+
+const TCHAR* const PlayerRatingProfile::DefaultSlot = TEXT("ProjectA_PlayerRating");
+
+namespace
+{
+    bool IsValidRatingProfile(const FPlayerRatingProfile& Profile, const FPlayerRatingRules& Rules)
+    {
+        const bool bValidRating = Profile.Rating == Rules.ClampRating(Profile.Rating);
+        if (Profile.SchemaVersion != 1 || !bValidRating || Profile.SettledRuns.Num() > FPlayerRatingProfile::MaxSettledRuns) return false;
+        for (const FGuid& RunId : Profile.SettledRuns)
+        {
+            if (!RunId.IsValid()) return false;
+        }
+        return !Profile.LastRunId.IsValid() || Profile.SettledRuns.Contains(Profile.LastRunId);
+    }
+}
+
+bool PlayerRatingProfile::Load(const FString& Slot, const FPlayerRatingRules& Rules, FPlayerRatingProfile& OutProfile, FText& OutError)
+{
+    OutError = NSLOCTEXT("PlayerRating", "InvalidRules", "평점 규칙이 올바르지 않습니다. 프로젝트 설정의 ProjectA Player Rating을 확인해 주세요.");
+    if (Slot.IsEmpty() || !Rules.IsValid()) return false;
+    if (!UGameplayStatics::DoesSaveGameExist(Slot, 0))
+    {
+        OutProfile = FPlayerRatingProfile();
+        OutProfile.SchemaVersion = 1;
+        OutProfile.Rating = Rules.InitialRating;
+        OutError = FText::GetEmpty();
+        return true;
+    }
+    const UPlayerRatingSaveGame* Save = Cast<UPlayerRatingSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0));
+    OutError = FText::Format(NSLOCTEXT("PlayerRating", "InvalidProfile", "평점 프로필({0})을 읽을 수 없습니다. 기존 파일은 그대로 둡니다."), FText::FromString(Slot));
+    if (!Save || !IsValidRatingProfile(Save->Profile, Rules)) return false;
+    OutProfile = Save->Profile;
+    OutError = FText::GetEmpty();
+    return true;
+}
+
+bool PlayerRatingProfile::Settle(const FString& Slot, const FPlayerRatingRules& Rules, const FGuid& RunId, int32 Delta, FPlayerRatingProfile& OutProfile, FText& OutError)
+{
+    FPlayerRatingProfile Profile;
+    if (!Load(Slot, Rules, Profile, OutError)) return false;
+    OutError = NSLOCTEXT("PlayerRating", "InvalidRun", "평점을 정산할 Run 식별자가 올바르지 않습니다.");
+    if (!RunId.IsValid()) return false;
+    if (Profile.SettledRuns.Contains(RunId))
+    {
+        OutProfile = MoveTemp(Profile);
+        OutError = FText::GetEmpty();
+        return true;
+    }
+    Profile.LastRunId = RunId;
+    Profile.LastBefore = Profile.Rating;
+    Profile.Rating = Rules.ClampRating(static_cast<int64>(Profile.Rating) + Delta);
+    Profile.LastAfter = Profile.Rating;
+    Profile.SettledRuns.Add(RunId);
+    while (Profile.SettledRuns.Num() > FPlayerRatingProfile::MaxSettledRuns) Profile.SettledRuns.RemoveAt(0);
+    UPlayerRatingSaveGame* Save = NewObject<UPlayerRatingSaveGame>();
+    Save->Profile = Profile;
+    OutError = FText::Format(NSLOCTEXT("PlayerRating", "SaveFailed", "평점 프로필({0})을 저장하지 못했습니다. 이 Run의 평점 변동은 반영되지 않았습니다."), FText::FromString(Slot));
+    if (!UGameplayStatics::SaveGameToSlot(Save, Slot, 0)) return false;
+    OutProfile = MoveTemp(Profile);
+    OutError = FText::GetEmpty();
+    return true;
+}

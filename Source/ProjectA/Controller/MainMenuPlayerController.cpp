@@ -131,6 +131,7 @@ bool AMainMenuPlayerController::StartNewGameFromParty(const TArray<FRunPartyMemb
         return false;
     }
 
+    RunState->UseLocalRatingProfile();
     bool bPrototype = false;
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
     bPrototype = FParse::Param(FCommandLine::Get(), TEXT("ProjectAPrototypeRun"));
@@ -154,6 +155,7 @@ bool AMainMenuPlayerController::ContinueSavedGame(FText& OutError)
 {
     if (!HasRunLevel(OutError)) return false;
     URunStateSubsystem* Run = GetGameInstance()->GetSubsystem<URunStateSubsystem>();
+    if (Run) Run->UseLocalRatingProfile();
     if (!Run || !Run->LoadStandaloneCheckpoint(OutError))
     {
         return false;
