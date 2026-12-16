@@ -182,8 +182,8 @@ bool ACombatRoundCoordinator::InitializeFromCombat(ACombatManager* InManager, FT
     const UProjectAAutoBattleSettings* AutoSettings = GetDefault<UProjectAAutoBattleSettings>();
     bAutoBattle = AutoSettings->bEnableAutoBattle && !ACombatDebugGameMode::IsDebugWorld(GetWorld());
     bDebugAutoStopRequested = false;
-    StatusPulseSeconds = FMath::Clamp(AutoSettings->StatusPulseSeconds, 0.5f, 60.f);
-    StunSeconds = FMath::Clamp(AutoSettings->StunSeconds, 0.f, 10.f);
+    StatusPulseSeconds = AutoSettings->GetStatusPulseSeconds();
+    StunSeconds = AutoSettings->GetStunSeconds();
     IntroSeconds = FMath::Clamp(AutoSettings->IntroSeconds, 0.f, 10.f);
     const float DefaultCooldown = FMath::Clamp(AutoSettings->DefaultSkillCooldownSeconds, 0.1f, 60.f);
     View.CombatId = InManager->GetCombatInstanceId();

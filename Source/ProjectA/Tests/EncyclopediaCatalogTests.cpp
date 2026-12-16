@@ -1,4 +1,6 @@
 #include "Misc/AutomationTest.h"
+#include "Combat/Round/CombatStatusSettings.h"
+#include "Game/Run/RunRecoveryTypes.h"
 #include "Game/Run/TargetRunTypes.h"
 #include "UI/MainMenu/EncyclopediaCatalog.h"
 
@@ -17,8 +19,59 @@ bool FEncyclopediaRunFlowTest::RunTest(const FString& Parameters)
     const FString Body = RunFlow->Body.ToString();
     TestTrue(TEXT("The entry states the PvP win goal of the Run rules"), Body.Contains(FString::Printf(TEXT("%d묶음"), FRunTargetState::PvpWinGoal)) && Body.Contains(FString::Printf(TEXT("%d승"), FRunTargetState::PvpWinGoal)));
     TestTrue(TEXT("The entry states the base life count of the Run rules"), Body.Contains(FString::Printf(TEXT("목숨은 %d개"), FRunTargetState::BaseLives)));
-    TestTrue(TEXT("The entry covers the town quest, the tier a lost PvP adds and the wipe that ends the Run"), Body.Contains(TEXT("퀘스트")) && Body.Contains(TEXT("추가 구간")) && Body.Contains(TEXT("Run이 끝납니다")));
+    TestTrue(TEXT("The entry covers the town quest"), Body.Contains(TEXT("퀘스트")));
+    TestTrue(TEXT("The entry covers the tier a lost PvP adds"), Body.Contains(TEXT("추가 구간")));
+    TestTrue(TEXT("The entry covers the wipe that ends the Run"), Body.Contains(TEXT("Run이 끝납니다")));
     TestFalse(TEXT("No format placeholder is left unfilled"), Body.Contains(TEXT("{")));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEncyclopediaAutoBattleTextTest, "ProjectA.UI.Encyclopedia.CombatTextFollowsAutoBattle", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FEncyclopediaAutoBattleTextTest::RunTest(const FString& Parameters)
+{
+    // Build with non-default timings so the text must come from the settings combat reads, not from a written number.
+    // 기본값이 아닌 시간으로 만들어 문구가 적어 둔 숫자가 아니라 전투가 읽는 설정에서 나오는지 확인합니다.
+    UProjectAAutoBattleSettings* AutoBattle = GetMutableDefault<UProjectAAutoBattleSettings>();
+    UProjectAStatusEffectSettings* StatusEffects = GetMutableDefault<UProjectAStatusEffectSettings>();
+    TGuardValue<float> PulseGuard(AutoBattle->StatusPulseSeconds, 5.f);
+    TGuardValue<float> StunGuard(AutoBattle->StunSeconds, 2.f);
+    TGuardValue<int32> BleedGuard(StatusEffects->BleedingRounds, 3);
+    TGuardValue<int32> ChillGuard(StatusEffects->ChillRounds, 4);
+    TGuardValue<int32> ShockGuard(StatusEffects->ShockRounds, 5);
+    TArray<FEncyclopediaEntry> Entries;
+    EncyclopediaCatalog::Build(nullptr, {}, Entries);
+    const auto FindBody = [&Entries](EEncyclopediaCategory Category, const TCHAR* Title)
+    {
+        const FEncyclopediaEntry* Found = Entries.FindByPredicate([Category, Title](const FEncyclopediaEntry& Entry) { return Entry.Category == Category && Entry.Title.ToString() == Title; });
+        return Found ? Found->Body.ToString() : FString();
+    };
+    TestTrue(TEXT("The common status rules state the status pulse interval"), FindBody(EEncyclopediaCategory::Statuses, TEXT("상태이상의 공통 규칙")).Contains(TEXT("5초마다")));
+    TestTrue(TEXT("Stun blocks new actions for the stun seconds"), FindBody(EEncyclopediaCategory::Statuses, TEXT("스턴")).Contains(TEXT("2초 동안")));
+    TestTrue(TEXT("Freeze blocks new actions for one pulse"), FindBody(EEncyclopediaCategory::Statuses, TEXT("빙결")).Contains(TEXT("5초 동안")));
+    TestTrue(TEXT("Confusion lasts one pulse"), FindBody(EEncyclopediaCategory::Statuses, TEXT("혼란")).Contains(TEXT("5초 동안")));
+    TestTrue(TEXT("Chill lasts its pulse count from the next pulse"), FindBody(EEncyclopediaCategory::Statuses, TEXT("냉각")).Contains(TEXT("펄스 4회(20초)")));
+    // A duration of N boundaries is removed by the (N + 1)th pulse after the hit.
+    // 지속시간 N은 부여 후 (N + 1)번째 펄스에 제거됩니다.
+    TestTrue(TEXT("Bleed is removed by the pulse after its duration"), FindBody(EEncyclopediaCategory::Statuses, TEXT("출혈")).Contains(TEXT("4번째 상태 펄스")));
+    TestTrue(TEXT("Shock can discharge until the pulse after its duration"), FindBody(EEncyclopediaCategory::Statuses, TEXT("감전")).Contains(TEXT("6번째 상태 펄스")));
+    const FString Damage = FindBody(EEncyclopediaCategory::Formulas, TEXT("피해와 보호막 공식"));
+    TestTrue(TEXT("Damage covers the Strength and Intelligence bonuses"), Damage.Contains(TEXT("힘")) && Damage.Contains(TEXT("지능")));
+    TestTrue(TEXT("Damage covers the physical reduction of equipment"), Damage.Contains(TEXT("물리 피해 감소")));
+    TestTrue(TEXT("Shields last until the battle ends"), Damage.Contains(TEXT("전투가 끝날 때까지")));
+    TestTrue(TEXT("Max MP follows the Run recovery rule"), FindBody(EEncyclopediaCategory::Formulas, TEXT("HP · 속도 · MP")).Contains(FString::Printf(TEXT("지능 × %d"), FMath::RoundToInt(RunRecoveryRules::MPPerIntelligence))));
+    // Both tabs describe the cooldown auto battle, so no entry may keep planning-round wording or an unfilled placeholder.
+    // 두 탭은 쿨타임 자동 전투를 설명하므로 계획 라운드 표현이나 채워지지 않은 자리표시자가 남으면 안 됩니다.
+    int32 Checked = 0;
+    for (const FEncyclopediaEntry& Entry : Entries)
+    {
+        if (Entry.Category != EEncyclopediaCategory::Statuses && Entry.Category != EEncyclopediaCategory::Formulas) continue;
+        ++Checked;
+        const FString Body = Entry.Body.ToString();
+        TestFalse(FString::Printf(TEXT("Entry %d keeps no planning-round wording"), Checked), Body.Contains(TEXT("라운드")) || Body.Contains(TEXT("계획 단계")));
+        TestFalse(FString::Printf(TEXT("Entry %d leaves no format placeholder unfilled"), Checked), Body.Contains(TEXT("{")));
+    }
+    TestTrue(TEXT("The status and formula tabs were checked"), Checked > 0);
     return true;
 }
 

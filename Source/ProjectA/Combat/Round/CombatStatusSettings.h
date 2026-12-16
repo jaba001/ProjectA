@@ -84,4 +84,9 @@ public:
     // 첫 행동 전에 유지하는 탑뷰 전장 소개 시간이며 끝날 때 3인칭 시점으로 블렌드합니다.
     UPROPERTY(Config, EditAnywhere, Category = "Auto Battle", meta = (ClampMin = "0.0", ClampMax = "10.0"))
     float IntroSeconds = 2.5f;
+
+    // Clamped seconds that combat and the encyclopedia both read, so the shown values match the battle.
+    // 전투와 백과사전이 함께 읽는 보정된 초 값이므로 표시되는 수치가 실제 전투와 같습니다.
+    float GetStatusPulseSeconds() const { return FMath::Clamp(StatusPulseSeconds, 0.5f, 60.f); }
+    float GetStunSeconds() const { return FMath::Clamp(StunSeconds, 0.f, 10.f); }
 };

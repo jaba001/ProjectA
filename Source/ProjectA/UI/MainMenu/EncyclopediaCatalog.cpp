@@ -1,6 +1,7 @@
 #include "UI/MainMenu/EncyclopediaCatalog.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Combat/Round/CombatRoundTypes.h"
 #include "Combat/Round/CombatStatusRules.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "DataAsset/RunWeaponSkillRulesDataAsset.h"
@@ -13,6 +14,7 @@
 #include "Game/Run/RunItemRarityProbabilities.h"
 #include "Game/Run/RunLevelDesign.h"
 #include "Game/Run/RunPveDifficulty.h"
+#include "Game/Run/RunRecoveryTypes.h"
 #include "Game/Run/RunSkillBalance.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Game/Run/TargetRunTypes.h"
@@ -135,27 +137,50 @@ namespace
     {
         const EEncyclopediaCategory Category = EEncyclopediaCategory::Statuses;
         const CombatStatusRules::FTuning Tuning = CombatStatusRules::FTuning::FromSettings();
+        // Pulse and stun seconds come from the auto-battle settings combat reads, so the text cannot drift from the battle.
+        // 펄스와 스턴 시간은 전투가 읽는 자동 전투 설정에서 가져오므로 문구가 실제 전투와 어긋나지 않습니다.
+        const UProjectAAutoBattleSettings* AutoBattle = GetDefault<UProjectAAutoBattleSettings>();
+        const float PulseSeconds = AutoBattle->GetStatusPulseSeconds();
+        const FText Pulse = FText::AsNumber(PulseSeconds);
         const FText BurnFormula = FText::AsCultureInvariant(Tuning.BurnDecay == ECombatBurnDecay::HalfFloor ? TEXT("floor(B / 2)") : TEXT("max(0, floor(B / 2) - 1)"));
-        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "StatusRules", "상태이상의 공통 규칙"), NSLOCTEXT("Encyclopedia", "StatusRulesBody", "수치형 상태는 다시 적중하면 수치를 더합니다. 출혈·냉각·감전은 남은 지속시간도 갱신합니다. 빙결·혼란의 다음 라운드 예약은 중복 부여해도 연장되지 않습니다.\n\n상태 피해도 보호막을 먼저 소모합니다. 사망하거나 전투가 끝나면 상태를 제거합니다. 현재 별도의 정화 행동은 없습니다.\n\n상태이상은 스킬에 실제로 설정된 부여 정보가 있어야 발생합니다. 각 스킬 항목에서 부여 여부와 수치를 확인하세요."));
-        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Burn", "화상"), FText::Format(NSLOCTEXT("Encyclopedia", "BurnBody", "라운드의 모든 행동과 투사체가 끝나면 현재 화상 B만큼 피해를 줍니다. 이후 B를 감소시키고, 0이면 제거합니다. 화상을 먼저 처리하고 중독을 처리합니다.\n\n피해 = B\n다음 화상 = {0}\n\n예: 화상 10을 부여한 뒤 첫 피해는 10, 다음 수치는 {1}입니다."), BurnFormula, FText::AsNumber(CombatStatusRules::NextBurn(10, Tuning.BurnDecay))));
-        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Poison", "중독"), NSLOCTEXT("Encyclopedia", "PoisonBody", "라운드 종료 시 화상 다음에 현재 중독 P만큼 피해를 줍니다. 이후 수치를 1 줄이고, 0이면 제거합니다.\n\n피해 = P\n다음 중독 = max(0, P - 1)\n\n예: 중독 3은 추가 부여가 없으면 3 → 2 → 1의 피해를 줍니다."));
-        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Bleed", "출혈"), FText::Format(NSLOCTEXT("Encyclopedia", "BleedBody", "출혈 상태를 표시합니다. 지속시간은 {0}라운드입니다. 전술 이동이 없어 현재는 추가 피해를 주지 않습니다."), FText::AsNumber(Tuning.BleedingRounds)));
+        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "StatusRules", "상태이상의 공통 규칙"), Join({
+            FText::Format(NSLOCTEXT("Encyclopedia", "StatusRulesPulse", "상태이상은 전투가 시작된 뒤 {0}초마다 오는 상태 펄스에서 처리합니다. 펄스마다 화상·중독 피해를 주고, 지속시간을 줄이고, 예약된 빙결·혼란을 시작하고, 냉각을 속도에 반영합니다. 펄스는 전투 시간에 맞춰 일정하게 오므로 상태를 부여한 직후에 올 수도 있습니다. 스턴만 펄스를 기다리지 않고 적중 즉시 적용됩니다."), Pulse),
+            NSLOCTEXT("Encyclopedia", "StatusRulesStack", "화상·중독·출혈·냉각·감전은 다시 적중하면 수치를 더합니다. 출혈·냉각·감전은 남은 지속시간도 갱신합니다. 빙결·혼란은 겹쳐 맞아도 펄스 1회 분량만 예약됩니다."),
+            NSLOCTEXT("Encyclopedia", "StatusRulesDamage", "상태 피해는 장비의 물리 피해 감소를 받지 않으며 보호막을 먼저 소모합니다. 사망하거나 전투가 끝나면 상태를 제거합니다. 현재 별도의 정화 행동은 없습니다."),
+            NSLOCTEXT("Encyclopedia", "StatusRulesSource", "상태이상은 스킬에 실제로 설정된 부여 정보가 있어야 발생합니다. 각 스킬 항목에서 부여 여부와 수치를 확인하세요.")}));
+        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Burn", "화상"), FText::Format(NSLOCTEXT("Encyclopedia", "BurnBody", "상태 펄스마다 현재 화상 B만큼 피해를 줍니다. 이후 B를 감소시키고, 0이면 제거합니다. 같은 펄스에서는 화상을 먼저 처리하고 중독을 처리합니다.\n\n피해 = B\n다음 화상 = {0}\n\n예: 화상 10은 첫 펄스에 10의 피해를 주고, 다음 수치는 {1}입니다."), BurnFormula, FText::AsNumber(CombatStatusRules::NextBurn(10, Tuning.BurnDecay))));
+        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Poison", "중독"), NSLOCTEXT("Encyclopedia", "PoisonBody", "상태 펄스마다 화상 다음에 현재 중독 P만큼 피해를 줍니다. 이후 수치를 1 줄이고, 0이면 제거합니다.\n\n피해 = P\n다음 중독 = max(0, P - 1)\n\n예: 중독 3은 추가 부여가 없으면 펄스마다 3 → 2 → 1의 피해를 줍니다."));
+        // A duration of N boundaries survives N pulses and is removed by the next one, the (N + 1)th after the hit.
+        // 지속시간 N은 펄스 N회를 넘기고 그다음, 곧 부여 후 (N + 1)번째 펄스에 제거됩니다.
+        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Bleed", "출혈"), FText::Format(NSLOCTEXT("Encyclopedia", "BleedBody", "출혈 상태를 표시합니다. 부여한 뒤 {0}번째 상태 펄스에 사라집니다. 현재는 추가 피해를 주지 않습니다."), FText::AsNumber(Tuning.BleedingRounds + 1)));
         // Compute the chill example with the combat rule so the text cannot drift from combat.
         // 냉각 예시는 전투 규칙으로 계산해 실제 전투와 어긋나지 않게 합니다.
         TArray<FCombatStatusEntry> ChillExample;
         ChillExample.Add({ProjectACombatTags::Status_Chilled, 3, 0});
-        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Chill", "냉각"), FText::Format(NSLOCTEXT("Encyclopedia", "ChillBody", "다음 계획 단계부터 {0}라운드 동안 속도를 낮춥니다. 이미 정해진 현재 라운드의 행동 시각은 바꾸지 않습니다.\n\n적용 속도 = min(기본 속도, max({1}, 기본 속도 - 냉각 수치 × {2}))\n기본 속도가 최소값보다 낮아도 속도를 올리지는 않습니다.\n예: 기본 속도 10, 냉각 3이면 속도는 {3}입니다."), FText::AsNumber(Tuning.ChillRounds), FText::AsNumber(Tuning.MinimumChilledSpeed), FText::AsNumber(Tuning.ChillSpeedPerPoint), FText::AsNumber(CombatStatusRules::ChilledSpeed(10.f, ChillExample, Tuning))));
-        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Freeze", "빙결"), NSLOCTEXT("Encyclopedia", "FreezeBody", "아직 시작하지 않은 대기 행동이 남았다면 현재 행동을 취소합니다. 이미 접근·시전·복귀 중이거나 행동을 마쳤다면 다음 라운드의 행동을 막습니다. 다음 라운드가 봉쇄되면 행동 없이 준비 처리합니다. 중복 부여로 봉쇄 라운드를 늘리지는 않습니다."));
-        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Stun", "스턴"), NSLOCTEXT("Encyclopedia", "StunBody", "적중 순간 아직 시작하지 않은 대기 행동이 남은 대상의 현재 행동을 취소합니다. 이미 접근·시전·복귀 중이거나 행동을 마친 대상에게는 효과가 없습니다. 다음 라운드로 이어지지 않습니다."));
-        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Confusion", "혼란"), NSLOCTEXT("Encyclopedia", "ConfusionBody", "다음 계획 단계에서 보유한 유효 스킬과 유효 대상을 무작위로 선택합니다. 아이템은 사용하지 않습니다. 사용할 수 있는 스킬이나 대상이 없으면 대기합니다. 빙결과 겹치면 빙결을 먼저 적용하며 혼란도 소비합니다."));
-        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Shock", "감전"), FText::Format(NSLOCTEXT("Encyclopedia", "ShockBody", "{0}라운드 안에 다음 직접 피해 스킬에 맞으면 발동합니다. 대상 자신과 같은 팀의 상하좌우 인접 유닛에게 현재 감전 S만큼 추가 피해를 줍니다. 대각선은 제외하며 감전은 한 번 발동한 뒤 제거됩니다. 회복·보호막에는 발동하지 않고, 감전 피해로 다른 감전이 연쇄 발동하지 않습니다.\n\n각 대상의 추가 피해 = S\n예: 감전 5가 자신과 인접 동료 2명에게 적용되면 각 5, 합계 15입니다."), FText::AsNumber(Tuning.ShockRounds)));
+        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Chill", "냉각"), FText::Format(NSLOCTEXT("Encyclopedia", "ChillBody", "다음 상태 펄스부터 펄스 {0}회({1}초) 동안 속도를 낮춥니다. 전투에서 속도는 근접 스킬의 접근·복귀 이동에만 쓰이므로, 냉각된 대상은 근접 공격이 늦게 닿고 늦게 돌아와 다음 행동도 늦어집니다. 스킬 충전 시간은 바뀌지 않습니다.\n\n적용 속도 = min(기본 속도, max({2}, 기본 속도 - 냉각 수치 × {3}))\n기본 속도가 최소값보다 낮아도 속도를 올리지는 않습니다.\n예: 기본 속도 10, 냉각 3이면 속도는 {4}입니다."), FText::AsNumber(Tuning.ChillRounds), FText::AsNumber(Tuning.ChillRounds * PulseSeconds), FText::AsNumber(Tuning.MinimumChilledSpeed), FText::AsNumber(Tuning.ChillSpeedPerPoint), FText::AsNumber(CombatStatusRules::ChilledSpeed(10.f, ChillExample, Tuning))));
+        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Freeze", "빙결"), FText::Format(NSLOCTEXT("Encyclopedia", "FreezeBody", "적중하면 다음 상태 펄스부터 그다음 펄스까지 {0}초 동안 새 행동을 시작하지 못합니다. 이미 접근·시전·복귀 중인 행동은 끝까지 진행하며 스킬 충전도 계속됩니다. 적중한 순간 막 시작하려던 행동이 있으면 예약하는 대신 그 행동을 취소합니다. 겹쳐 맞아도 봉쇄는 펄스 1회 분량만 예약됩니다."), Pulse));
+        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Stun", "스턴"), FText::Format(NSLOCTEXT("Encyclopedia", "StunBody", "적중한 순간부터 {0}초 동안 새 행동을 시작하지 못합니다. 이미 접근·시전·복귀 중인 행동은 끝까지 진행하며 스킬 충전도 계속됩니다. 적중한 순간 막 시작하려던 행동은 취소합니다. 스턴 중에 다시 맞으면 그 시점부터 {0}초로 갱신하며 시간을 더하지는 않습니다."), FText::AsNumber(AutoBattle->GetStunSeconds())));
+        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Confusion", "혼란"), FText::Format(NSLOCTEXT("Encyclopedia", "ConfusionBody", "적중하면 다음 상태 펄스부터 그다음 펄스까지 {0}초 동안 혼란에 빠집니다. 혼란 중에 시작하는 행동은 충전이 끝난 사용 가능한 스킬과 그 스킬의 유효 대상을 무작위로 고릅니다. 고를 수 있는 스킬이나 대상이 없으면 기다립니다. 빙결과 겹치면 행동하지 못한 채 혼란도 함께 지나갑니다. 겹쳐 맞아도 펄스 1회 분량만 예약됩니다."), Pulse));
+        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Shock", "감전"), FText::Format(NSLOCTEXT("Encyclopedia", "ShockBody", "부여한 뒤 {0}번째 상태 펄스가 오기 전에 직접 피해 스킬에 맞으면 발동합니다. 대상 자신과, 대상의 배치 칸에서 상하좌우로 붙어 있는 같은 팀 유닛에게 현재 감전 S만큼 추가 피해를 줍니다. 대각선은 제외하며 감전은 한 번 발동한 뒤 제거됩니다. 회복·보호막에는 발동하지 않고, 감전 피해로 다른 감전이 연쇄 발동하지 않습니다.\n\n각 대상의 추가 피해 = S\n예: 감전 5가 자신과 인접 동료 2명에게 적용되면 각 5, 합계 15입니다."), FText::AsNumber(Tuning.ShockRounds + 1)));
     }
 
     void AddFormulas(TArray<FEncyclopediaEntry>& Entries)
     {
         const EEncyclopediaCategory Category = EEncyclopediaCategory::Formulas;
-        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "StatsMP", "HP · 속도 · MP"), NSLOCTEXT("Encyclopedia", "StatsBodyMP", "HP가 0이 되면 사망합니다. 최대 HP는 회복의 상한입니다. 속도는 준비가 끝난 라운드에서 행동을 시작하는 순서를 정합니다.\n\n각 캐릭터는 라운드마다 스킬을 한 번 사용합니다. MP는 마법·회복·방어 스킬이 소모하며 라운드가 지나도 회복되지 않습니다. 최대 MP는 지능 × 10이고, 남은 MP는 다음 전투로 이어집니다. 물리 스킬은 MP를 쓰지 않습니다."));
-        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Damage", "피해와 보호막 공식"), NSLOCTEXT("Encyclopedia", "DamageBody", "기본 피해 D는 해당 스킬의 위력을 사용합니다. 실제 적중과 효과 적용에 성공한 대상에 적용하며, 현재 기본 경로에는 별도의 방어력·치명타 배율·확률 명중식이 없습니다.\n\n보호막 흡수 = min(현재 보호막, D)\n남은 보호막 = max(0, 현재 보호막 - D)\n남은 HP = max(0, 현재 HP - max(0, D - 현재 보호막))\n\n예: HP 100, 보호막 15에서 피해 25를 받으면 보호막 0, HP 90입니다. 보호막은 라운드 종료 시 제거합니다."));
+        // Compute the melee movement examples with the combat rule so the text cannot drift from combat.
+        // 근접 이동 예시는 전투 규칙으로 계산해 실제 전투와 어긋나지 않게 합니다.
+        FCombatRoundSkill MeleeExample;
+        MeleeExample.Kind = ECombatRoundSkillKind::Melee;
+        const auto MovePercent = [&MeleeExample](float Speed) { return FText::AsNumber(FMath::RoundToInt(100.f * CombatRoundRules::AttackMoveSpeed(MeleeExample, Speed) / MeleeExample.MoveSpeed)); };
+        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "StatsMP", "HP · 속도 · MP"), Join({
+            NSLOCTEXT("Encyclopedia", "StatsHealth", "HP가 0이 되면 사망합니다. 최대 HP는 회복의 상한입니다."),
+            FText::Format(NSLOCTEXT("Encyclopedia", "StatsSpeed", "속도는 민첩 능력치입니다. 전투는 자동으로 진행되어 속도로 행동 순서를 정하지 않으며, 속도는 근접 스킬의 접근·복귀 이동만 빠르게 합니다. 근접 스킬은 속도 10이면 스킬에 정해진 이동 속도의 {0}%, 속도 20이면 {1}%, 속도 30이면 {2}%로 움직입니다. 행동 간격은 스킬의 충전 시간이 정하며 행동 시각 공식 항목에서 설명합니다."), MovePercent(10.f), MovePercent(20.f), MovePercent(30.f)),
+            FText::Format(NSLOCTEXT("Encyclopedia", "StatsMana", "MP는 스킬을 쓰기 시작할 때 그 스킬의 MP 비용만큼 줄어들고 전투 중에는 회복되지 않습니다. MP가 모자란 스킬은 쓸 수 없어 AI가 다른 스킬이나 기본 타격을 씁니다. 캐릭터의 최대 MP는 지능 × {0}에 장비의 최대 MP 보너스를 더한 값이며, 남은 MP는 다음 전투로 이어집니다. 스킬별 MP 비용은 스킬 탭에서 확인하세요."), FText::AsNumber(RunRecoveryRules::MPPerIntelligence))}));
+        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Damage", "피해와 보호막 공식"), Join({
+            NSLOCTEXT("Encyclopedia", "DamagePower", "직접 피해 D는 스킬의 위력에서 시작합니다. 무기 피해를 쓰는 스킬(무기의 기본 타격 등)은 위력 대신 장착 무기의 물리 피해를 쓰고, 마법 스킬은 장착한 장비에 마법 피해가 있으면 위력 대신 그중 가장 높은 값을 씁니다. 여기에 근접 스킬은 힘을, 마법 스킬은 지능을 1점당 1씩 더합니다."),
+            NSLOCTEXT("Encyclopedia", "DamageReduction", "마법·속성 피해가 아닌 물리 피해는 대상이 장착한 장비의 물리 피해 감소 합계(최대 90%)만큼 줄어듭니다. 치명타와 확률 명중식은 없으며 실제로 적중한 대상에게만 적용합니다."),
+            NSLOCTEXT("Encyclopedia", "DamageFormula", "D = (위력 또는 장비 피해 + 힘·지능 보너스) × (1 - 물리 피해 감소)\n물리 피해 감소는 물리 피해에만 곱합니다.\n\n보호막 흡수 = min(현재 보호막, D)\n남은 보호막 = max(0, 현재 보호막 - D)\n남은 HP = max(0, 현재 HP - max(0, D - 현재 보호막))"),
+            NSLOCTEXT("Encyclopedia", "DamageShield", "예: HP 100, 보호막 15에서 피해 25를 받으면 보호막 0, HP 90입니다. 보호막은 다시 받으면 더해지며, 모두 소모되거나 전투가 끝날 때까지 유지됩니다.")}));
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Healing", "회복 공식"), NSLOCTEXT("Encyclopedia", "HealingBody", "회복 스킬은 살아 있는 대상에 위력만큼 HP를 더하고 최대 HP에서 제한합니다. 사망자를 회복 스킬로 살릴 수는 없습니다.\n\n회복 후 HP = min(최대 HP, 현재 HP + 회복 위력)\n실제 회복량 = min(회복 위력, 최대 HP - 현재 HP)\n\n예: 최대 HP 100, 현재 HP 90, 회복 25이면 HP 100이며 실제 회복량은 10입니다."));
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Timing", "행동 시각 공식"), NSLOCTEXT("Encyclopedia", "TimingBody", "전투가 시작되면 캐릭터의 모든 스킬이 동시에 충전됩니다(충전 5초 스킬은 5초에 완충). 어떤 스킬이든 쓰면 그 캐릭터의 충전이 전부 0이 됩니다. AI는 다친 아군이 있으면 회복·보호막을, 아니면 충전이 가장 긴 공격 스킬을 기다려 씁니다.\n\n발동 시각 = 행동 시작 + 접근 시간 + 선딜\n\n민첩은 근접 스킬의 접근 이동 속도를 높입니다. 투사체나 효과의 판정 대기가 있으면 실제 적중은 발동 이후입니다."));
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "ChainFormula", "연쇄 피해와 투사체"), NSLOCTEXT("Encyclopedia", "ChainFormulaBody", "연쇄 최대 대상 수에는 처음 맞은 대상도 포함합니다. 각 도약의 피해 배율은 누적 적용합니다. 거리와 도약 간격은 스킬별 정보를 확인하세요.\n\n도약 k의 피해 = 기본 위력 × 도약 배율^k (첫 대상 k = 0)\n예: 위력 40, 배율 0.5이면 40 → 20 → 10입니다.\n\n고정 속도의 투사체 예상 이동 시간 = 이동 거리 / 투사체 속도\n이 값은 예상치이며 실제 이동·충돌·대상 위치에 따라 적중 시점이 달라집니다."));
