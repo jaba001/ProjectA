@@ -208,10 +208,12 @@ bool RunTownLayout::ApplyVisit(const FRunTargetState& State, int32 CombatIndex, 
 {
     const FRunTownDefinition* Town = SelectTown(State, CombatIndex);
     if (!Town) return false;
+    // Shops keep the stock they showed while the party stays in one town; only arriving at a new town clears it.
+    // 한 마을에 머무는 동안 상점은 보여 준 진열을 유지하며 새 마을에 도착할 때만 비웁니다.
+    if (CombatIndex == GetTownIndex(CombatIndex) || !IsSameTown(*Town, Progress)) Progress.TownStocks.Reset();
     Progress.TownId = Town->TownId;
     Progress.TownName = Town->TownName;
     Progress.TownTag = Town->TownTag;
-    Progress.TownStocks.Reset();
     return true;
 }
 

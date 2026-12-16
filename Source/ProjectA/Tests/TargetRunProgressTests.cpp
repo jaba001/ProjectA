@@ -516,6 +516,75 @@ bool FTargetRunPveQuestReturnTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunTownStockTest, "ProjectA.Run.Target.TownStockKeptUntilNextTown", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTargetRunTownStockTest::RunTest(const FString& Parameters)
+{
+    const auto SameStock = [](const TArray<FRunItemShopOffer>& Left, const TArray<FRunItemShopOffer>& Right)
+    {
+        if (Left.Num() != Right.Num()) return false;
+        for (int32 Index = 0; Index < Left.Num(); ++Index)
+        {
+            if (!FRunItemShopOffer::StaticStruct()->CompareScriptStruct(&Left[Index], &Right[Index], 0)) return false;
+        }
+        return true;
+    };
+    for (const bool bSkipQuest : {false, true})
+    {
+        FTargetRunTransactionFixture Fixture;
+        if (!TestTrue(TEXT("The first town offers the PvE quest"), Fixture.InitializeEveryProfession() && Fixture.Run->IsPveQuestAvailable())) return false;
+        const FName TownId = Fixture.Run->GetEncounterProgress().TownId;
+        // Enter the town's first item shop through the public commands and report what it displays.
+        // 공개 명령으로 마을의 첫 아이템 상점에 들어가 진열을 확인하고 나옵니다.
+        const auto VisitShop = [&Fixture](TArray<FRunItemShopOffer>& OutStock)
+        {
+            const FRunEncounterOffer* Shop = Fixture.Run->GetEncounterProgress().Offers.FindByPredicate([](const FRunEncounterOffer& Offer) { return Offer.IsItemShop(); });
+            if (!Shop || !Fixture.Run->SelectRunEncounter(Shop->EncounterId)) return false;
+            OutStock = Fixture.Run->GetItemShopState().Offers;
+            return !OutStock.IsEmpty() && Fixture.Run->LeaveRunEncounter() && Fixture.Run->GetPhase() == ERunPhase::EncounterChoice;
+        };
+        TArray<FRunItemShopOffer> Stock;
+        if (!TestTrue(TEXT("The quest town shows its shop stock"), VisitShop(Stock))) return false;
+        TMap<int32, float> FinalHP;
+        TMap<int32, TArray<FRunConsumableStack>> FinalConsumables;
+        for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers())
+        {
+            FinalHP.Add(Member.SlotIndex, 40.f);
+            FinalConsumables.Add(Member.SlotIndex, Member.Consumables);
+        }
+        if (bSkipQuest)
+        {
+            if (!TestTrue(TEXT("Leaving without the quest passes straight to PvP"), Fixture.Run->SkipPveQuest() && Fixture.Run->GetPhase() == ERunPhase::Map)) return false;
+        }
+        else
+        {
+            // The stock stays saved through the quest battle, its result and the return to the same town.
+            // 진열은 퀘스트 전투와 결과를 거쳐 같은 마을로 돌아올 때까지 저장에 남습니다.
+            if (!TestTrue(TEXT("The quest PvE is won with the stock still saved"), Fixture.BeginNextSyntheticCombat() && Fixture.Run->CompleteEncounter(ECombatResult::Victory, FinalHP, FinalConsumables) && Fixture.ReloadBoundary(*this))) return false;
+            const FRunPartyMember Buyer = Fixture.Run->GetPartyMembers()[0];
+            const FName RewardNode = Fixture.Run->GetGoldRewardState().NodeId;
+            if (!TestTrue(TEXT("The reward is claimed and the Run continues"), Fixture.Run->SelectGoldReward(Buyer.OwnerAccountId, Buyer.CharacterId, RewardNode, 0, Fixture.Error) && Fixture.Run->ContinueRun())) return false;
+            const FRunEncounterProgress& Returned = Fixture.Run->GetEncounterProgress();
+            if (!TestTrue(TEXT("The party is back in the quest town before PvP"), Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Returned.TownId == TownId && Returned.AfterCompletedNodeCount == 1 && !Returned.bCompleted)) return false;
+            TArray<FRunItemShopOffer> AfterQuest;
+            if (!TestTrue(TEXT("The returned town reloads and reopens its shop"), Fixture.ReloadBoundary(*this) && VisitShop(AfterQuest))) return false;
+            TestTrue(TEXT("Clearing the quest does not restock the town"), SameStock(Stock, AfterQuest));
+        }
+        for (TPair<int32, float>& Entry : FinalHP) Entry.Value = 0.f;
+        if (!TestTrue(TEXT("A lost PvP returns to the same town"), Fixture.BeginNextSyntheticCombat() && Fixture.Run->CompleteEncounter(ECombatResult::Defeat, FinalHP, FinalConsumables) && Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Fixture.Run->GetEncounterProgress().TownId == TownId)) return false;
+        TArray<FRunItemShopOffer> AfterLoss;
+        if (!TestTrue(TEXT("The town reloads and reopens its shop after the loss"), Fixture.ReloadBoundary(*this) && VisitShop(AfterLoss))) return false;
+        TestTrue(TEXT("A lost PvP does not restock the town"), SameStock(Stock, AfterLoss));
+        for (TPair<int32, float>& Entry : FinalHP) Entry.Value = 40.f;
+        if (!TestTrue(TEXT("A won PvP moves on to the next town"), Fixture.BeginNextSyntheticCombat() && Fixture.Run->CompleteEncounter(ECombatResult::Victory, FinalHP, FinalConsumables) && Fixture.Run->ContinueRun() && Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Fixture.Run->GetEncounterProgress().AfterCompletedNodeCount == 2)) return false;
+        TestTrue(TEXT("The next town starts without kept stock"), Fixture.Run->GetEncounterProgress().TownStocks.IsEmpty());
+        TArray<FRunItemShopOffer> NextTown;
+        if (!TestTrue(TEXT("The next town opens a shop"), Fixture.ReloadBoundary(*this) && VisitShop(NextTown))) return false;
+        TestFalse(TEXT("The next town draws new stock"), SameStock(Stock, NextTown));
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunPveDifficultyTransactionTest,"ProjectA.Run.Target.PveDifficulty.ChoiceAbortAndFrozenSave", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FTargetRunPveDifficultyTransactionTest::RunTest(const FString& Parameters)

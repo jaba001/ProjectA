@@ -68,8 +68,8 @@ struct PROJECTA_API FRunEncounterOffer
     bool IsSupportedEncounter() const;
 };
 
-// Keep each town shop's stock while the party walks between buildings of one visit.
-// 한 번의 마을 방문에서 건물 사이를 오가는 동안 상점별 진열을 보관합니다.
+// Keep each town shop's stock while the party stays in one town, across its buildings, quest and PvP.
+// 한 마을에 머무는 동안 건물 이동·퀘스트·PvP를 거쳐도 상점별 진열을 보관합니다.
 USTRUCT(BlueprintType)
 struct PROJECTA_API FRunTownShopStock
 {

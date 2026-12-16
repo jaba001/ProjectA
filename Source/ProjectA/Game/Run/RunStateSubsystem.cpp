@@ -1288,9 +1288,6 @@ bool URunStateSubsystem::BeginEncounter(FName NodeId, FGameplayTag DifficultyTag
     // Commit the selection together with preparation only after every choice check succeeds.
     // 모든 선택 검사가 성공한 뒤 준비 상태와 난이도를 함께 확정합니다.
     TargetRun = MoveTemp(Candidate);
-    // Stock kept for a return from the quest board ends once the battle begins.
-    // 퀘스트 게시판에서 돌아올 때를 위해 보관한 진열은 전투를 시작하면 끝납니다.
-    EncounterProgress.TownStocks.Reset();
     GoldRewardState = FRunGoldRewardState();
     if (!IsTargetRun() && SkillShopState.SchemaVersion == 1) GoldRewardState.SchemaVersion = 1;
     PendingGoldRewardState = FRunGoldRewardState();
@@ -1593,7 +1590,6 @@ bool URunStateSubsystem::ContinueRun()
         Save->EncounterProgress.bCompleted = false;
         Save->EncounterProgress.AfterCompletedNodeCount = Save->CompletedNodes.Num();
         Save->EncounterProgress.VisitIndex = 0;
-        Save->EncounterProgress.TownStocks.Reset();
         if (!UTargetRunDefinitionDataAsset::BuildOffers(Save->TargetRun, Save->CompletedNodes.Num(), 0, Save->EncounterProgress.Offers))
         {
             SaveError = NSLOCTEXT("RunEncounter", "MissingNextOffers", "다음 인카운터 후보를 구성할 수 없습니다.");
@@ -1867,7 +1863,6 @@ bool URunStateSubsystem::SkipPveQuest()
     if (bInTown)
     {
         Progress.bCompleted = true;
-        Progress.TownStocks.Reset();
         Save->TargetRun.CompletedEncounterChoices.Add(Progress.TownId);
     }
     // The skipped PvE node passes without combat, reward or growth.
@@ -1885,7 +1880,6 @@ bool URunStateSubsystem::SkipPveQuest()
     Progress.bCompleted = false;
     Progress.AfterCompletedNodeCount = Completed + 1;
     Progress.VisitIndex = 0;
-    Progress.TownStocks.Reset();
     if (!UTargetRunDefinitionDataAsset::BuildOffers(Save->TargetRun, Completed + 1, 0, Progress.Offers) || (Progress.IsTownVisit() && !RunTownLayout::ApplyVisit(Save->TargetRun, Completed + 1, Progress)))
     {
         SaveError = NSLOCTEXT("RunEncounter", "MissingNextOffers", "다음 인카운터 후보를 구성할 수 없습니다.");
@@ -1971,12 +1965,9 @@ bool URunStateSubsystem::LeaveTownBuilding()
         return CommitSaveCandidate(Save.Get(), SaveError);
     }
     if (Phase != ERunPhase::EncounterChoice || !Progress.SelectedEncounterId.IsNone()) return false;
-    // Departure completes the visit; the next combat boundary draws a new town layout.
-    // Taking the quest keeps the stock so returning from the board cannot reroll the shops.
-    // 출발하면 방문을 완료하며 다음 전투 경계에서 새 마을 구성을 뽑습니다.
-    // 퀘스트를 받으면 진열을 보관해 게시판에서 돌아와도 상점을 다시 뽑지 못하게 합니다.
+    // Departure completes the visit and keeps the stock, so coming back to this town cannot reroll its shops.
+    // 출발하면 방문을 완료하고 진열은 보관해 이 마을로 돌아와도 상점을 다시 뽑지 못하게 합니다.
     Progress.bCompleted = true;
-    if (!IsPveQuestAvailable()) Progress.TownStocks.Reset();
     Save->TargetRun.CompletedEncounterChoices.Add(Progress.TownId);
     Save->Phase = ERunPhase::Map;
     return CommitSaveCandidate(Save.Get(), SaveError);
