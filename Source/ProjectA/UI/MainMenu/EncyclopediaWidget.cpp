@@ -117,7 +117,7 @@ void UEncyclopediaWidget::NativeOnInitialized()
     UHorizontalBoxSlot* HeaderTextSlot = Header->AddChildToHorizontalBox(HeaderText);
     HeaderTextSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
     HeaderTextSlot->SetVerticalAlignment(VAlign_Center);
-    HeaderText->AddChildToVerticalBox(MakeText(NSLOCTEXT("Encyclopedia", "Title", "백과사전"), 34, true));
+    HeaderText->AddChildToVerticalBox(MakeText(NSLOCTEXT("Encyclopedia", "Title", "사전"), 34, true));
     const FText Scope = FText::FromString(TEXT("새 여정의 기본 규칙입니다. 저장된 여정이나 전투 상황에 따라 수치가 달라질 수 있습니다."));
     HeaderText->AddChildToVerticalBox(MakeText(Scope, 16))->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
     Back = MakeButton(NSLOCTEXT("Encyclopedia", "Back", "메인메뉴로 돌아가기"));
@@ -345,7 +345,7 @@ void UEncyclopediaWidget::RefreshEntries()
         VisibleIndices.Add(Index);
     }
     const FText Scope = Subcategories.IsValidIndex(ActiveSubcategory) ? FText::Format(NSLOCTEXT("Encyclopedia", "CategoryScope", "{0} / {1}"), EncyclopediaCatalog::CategoryName(ActiveCategory), Subcategories[ActiveSubcategory].Label) : EncyclopediaCatalog::CategoryName(ActiveCategory);
-    Count->SetText(bLoading ? NSLOCTEXT("Encyclopedia", "Loading", "백과사전 데이터를 불러오는 중…") : FText::Format(NSLOCTEXT("Encyclopedia", "ResultCount", "{0} · {1} / {2}개 항목"), Scope, FText::AsNumber(Rows.Num()), FText::AsNumber(CategoryCount)));
+    Count->SetText(bLoading ? NSLOCTEXT("Encyclopedia", "Loading", "사전 데이터를 불러오는 중…") : FText::Format(NSLOCTEXT("Encyclopedia", "ResultCount", "{0} · {1} / {2}개 항목"), Scope, FText::AsNumber(Rows.Num()), FText::AsNumber(CategoryCount)));
     if (!VisibleIndices.IsEmpty()) SelectEntry(VisibleIndices.Contains(SelectedIndex) ? SelectedIndex : VisibleIndices[0]);
     else
     {

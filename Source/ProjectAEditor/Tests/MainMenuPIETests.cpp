@@ -212,7 +212,7 @@ namespace MainMenuPIE
             {
                 if (!Capture(World, TEXT("04_Encyclopedia"))) return End();
                 // The encyclopedia creates its back control without a stable widget name.
-                // 백과사전의 돌아가기 버튼은 고정된 위젯 이름 없이 생성됩니다.
+                // 사전의 돌아가기 버튼은 고정된 위젯 이름 없이 생성됩니다.
                 UButton* Back = nullptr;
                 Screen->WidgetTree->ForEachWidget([&Back](UWidget* Widget)
                 {

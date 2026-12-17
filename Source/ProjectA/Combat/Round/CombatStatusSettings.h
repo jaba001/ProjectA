@@ -86,7 +86,7 @@ public:
     float IntroSeconds = 2.5f;
 
     // Clamped seconds that combat and the encyclopedia both read, so the shown values match the battle.
-    // 전투와 백과사전이 함께 읽는 보정된 초 값이므로 표시되는 수치가 실제 전투와 같습니다.
+    // 전투와 사전이 함께 읽는 보정된 초 값이므로 표시되는 수치가 실제 전투와 같습니다.
     float GetStatusPulseSeconds() const { return FMath::Clamp(StatusPulseSeconds, 0.5f, 60.f); }
     float GetStunSeconds() const { return FMath::Clamp(StunSeconds, 0.f, 10.f); }
 };

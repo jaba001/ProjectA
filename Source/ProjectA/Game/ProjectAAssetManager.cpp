@@ -19,7 +19,7 @@ void UProjectAAssetManager::ModifyCook(TConstArrayView<const ITargetPlatform*> T
 {
     Super::ModifyCook(TargetPlatforms, PackagesToCook, PackagesToNeverCook);
     // Keep every live encyclopedia definition available in packages without cooking source effect packs.
-    // 원본 효과 팩 전체를 쿠킹하지 않고 백과사전의 유효 정의를 패키지에 포함합니다.
+    // 원본 효과 팩 전체를 쿠킹하지 않고 사전의 유효 정의를 패키지에 포함합니다.
     TArray<FSoftObjectPath> EncyclopediaAssets;
     EncyclopediaCatalog::GetSkillPaths(EncyclopediaAssets);
     EncyclopediaAssets.AddUnique(EncyclopediaCatalog::DefaultPartyPath());
