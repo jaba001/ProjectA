@@ -31,6 +31,11 @@ public:
 
 protected:
     virtual void NativeOnInitialized() override;
+    // Designer cells share the inventory drag identity and validation with native slots.
+    // 디자이너 셀도 기존 슬롯과 같은 인벤토리 드래그 식별 정보와 검증을 사용합니다.
+    virtual void InitializeSlotVisuals();
+    virtual void RefreshSlotVisuals(const FRunItemDefinition* Item, FName EmptyIcon, const FText& SlotLabel, bool bSupported);
+    virtual void UpdateSlotHighlight();
     virtual FReply NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& KeyEvent) override;
     virtual void NativeOnMouseEnter(const FGeometry& Geometry, const FPointerEvent& MouseEvent) override;
     virtual void NativeOnMouseLeave(const FPointerEvent& MouseEvent) override;
@@ -40,9 +45,17 @@ protected:
     virtual void NativeOnDragLeave(const FDragDropEvent& DragDropEvent, UDragDropOperation* Operation) override;
     virtual bool NativeOnDrop(const FGeometry& Geometry, const FDragDropEvent& DragDropEvent, UDragDropOperation* Operation) override;
 
+    UPROPERTY(Transient)
+    TArray<FRunWeaponRarityRule> DisplayedRarities;
+
+    bool bCanDrag = false;
+    bool bSelected = false;
+    bool bListHovered = false;
+    bool bDropHighlighted = false;
+    bool bDropAccepted = false;
+
 private:
     void ResetDropHighlight();
-    void UpdateListHighlight();
 
     UPROPERTY(Transient)
     TObjectPtr<UBorder> Card;
@@ -71,17 +84,9 @@ private:
     UPROPERTY(Transient)
     FRunItemDefinition DisplayedItem;
 
-    UPROPERTY(Transient)
-    TArray<FRunWeaponRarityRule> DisplayedRarities;
-
     FGuid CharacterId;
     FGameplayTag TargetSlot;
     int32 ItemIndex = INDEX_NONE;
     int32 Revision = INDEX_NONE;
-    bool bCanDrag = false;
     bool bListPresentation = false;
-    bool bSelected = false;
-    bool bListHovered = false;
-    bool bDropHighlighted = false;
-    bool bDropAccepted = false;
 };

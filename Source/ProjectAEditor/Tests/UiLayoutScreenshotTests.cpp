@@ -23,6 +23,7 @@
 #include "Tests/AutomationEditorCommon.h"
 #include "TodoReviewWindowPlacement.h"
 #include "UiTextLayoutAudit.h"
+#include "UI/Gameplay/WheatShopWidget.h"
 #include "UI/MainMenu/CharacterCreationWidget.h"
 #include "UI/MainMenu/EncyclopediaWidget.h"
 #include "UI/MainMenu/GameModeSelectionWidget.h"
@@ -179,7 +180,8 @@ namespace UiLayoutScreenshots
             const ERunPhase Phase = Run->GetPhase();
             if (Phase == ERunPhase::EncounterChoice || Phase == ERunPhase::Shop)
             {
-                URunEncounterWidget* Widget = RunEncounterPIE::FindScreen(Controller.Get());
+                UUserWidget* Widget = RunEncounterPIE::FindScreen(Controller.Get());
+                if (!Widget && Phase == ERunPhase::Shop) Widget = RunEncounterPIE::FindActiveScreen<UWheatShopWidget>(Controller.Get());
                 if (!RunEncounterPIE::PresentationReady(Controller.Get(), Widget) || !Warm(World, 20, 0.6f)) return false;
                 if (Phase == ERunPhase::EncounterChoice)
                 {

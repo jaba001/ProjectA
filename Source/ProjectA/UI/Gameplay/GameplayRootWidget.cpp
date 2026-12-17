@@ -22,6 +22,8 @@
 #include "UI/Gameplay/EncounterResultWidget.h"
 #include "UI/Gameplay/RunMapWidget.h"
 #include "UI/Gameplay/RunEncounterWidget.h"
+#include "UI/Gameplay/WheatShopWidget.h"
+#include "ProjectA.h"
 #include "UI/Gameplay/InventoryWidget.h"
 #include "UI/MainMenu/OptionsWidget.h"
 #include "Widgets/CommonActivatableWidgetContainer.h"
@@ -98,7 +100,8 @@ void UGameplayRootWidget::RefreshGold()
     const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
     const FGuid CharacterId = Controller ? Controller->GetInventoryCharacterId(CurrentView) : FGuid();
     const FRunPartyMember* Member = CurrentView.FindCreatedMember(CharacterId);
-    const bool bVisible = Member && !bFlowTransition && CurrentView.Phase != ERunPhase::None && !(DevelopmentWidget && DevelopmentWidget->IsActivated());
+    const bool bVisible = Member && !bFlowTransition && !WheatShop
+        && CurrentView.Phase != ERunPhase::None && !(DevelopmentWidget && DevelopmentWidget->IsActivated());
     GoldPanel->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
     // Display only the confirmed personal balance shared with inventory and replicated Run views.
     // 인벤토리 및 복제 Run 뷰와 같은 확정 개인 잔액만 표시합니다.
@@ -325,7 +328,9 @@ void UGameplayRootWidget::RefreshFlowView(const FGameplayViewState& View, bool b
     const bool bLoading = (View.Phase == ERunPhase::Preparing && View.FlowMessage.IsEmpty() && !bCanRetryCheckpoint) || (View.Phase == ERunPhase::Combat && bPresentationTransition);
     PreparationNotice->SetVisibility(bLoading ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
     if (bFlowTransition && UtilityLayer && Cast<UInventoryWidget>(UtilityLayer->GetActiveWidget())) UtilityLayer->ClearWidgets();
-    if (Phase == ERunPhase::Shop && UtilityLayer)
+    const bool bWheatShop = UWheatShopWidget::Matches(View);
+    if (UtilityLayer && Phase == ERunPhase::Shop
+        && !(bWheatShop && WheatShop))
     {
         if (UInventoryWidget* Inventory = Cast<UInventoryWidget>(UtilityLayer->GetActiveWidget())) Inventory->DeactivateWidget();
     }
@@ -333,7 +338,8 @@ void UGameplayRootWidget::RefreshFlowView(const FGameplayViewState& View, bool b
     CheckpointMessage->SetText(View.FlowMessage);
     RetryCheckpointButton->SetVisibility(bCanRetryCheckpoint ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 
-    if (!bHasDisplayedPhase || DisplayedPhase != Phase)
+    if (!bHasDisplayedPhase || DisplayedPhase != Phase
+        || (Phase == ERunPhase::Shop && bWheatShop != (WheatShop != nullptr)))
     {
         bHasDisplayedPhase = true;
         DisplayedPhase = Phase;
@@ -343,6 +349,7 @@ void UGameplayRootWidget::RefreshFlowView(const FGameplayViewState& View, bool b
         RunMapWidget = nullptr;
         ResultWidget = nullptr;
         RunEncounterWidget = nullptr;
+        WheatShop = nullptr;
         RunLayer->SetVisibility(ESlateVisibility::Collapsed);
         CombatLayer->SetVisibility(ESlateVisibility::Collapsed);
         ModalLayer->SetVisibility(ESlateVisibility::Collapsed);
@@ -360,7 +367,14 @@ void UGameplayRootWidget::RefreshFlowView(const FGameplayViewState& View, bool b
         else if (Phase == ERunPhase::EncounterChoice || Phase == ERunPhase::Shop)
         {
             RunLayer->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-            RunEncounterWidget = RunLayer->AddWidget<URunEncounterWidget>(URunEncounterWidget::StaticClass());
+            if (bWheatShop)
+            {
+                UClass* ShopClass = LoadClass<UWheatShopWidget>(nullptr, TEXT("/Game/User_JeHoon/UI/Gameplay/WheatField/WBP_WheatShop.WBP_WheatShop_C"));
+                if (ShopClass) WheatShop = RunLayer->AddWidget<UWheatShopWidget>(ShopClass);
+                if (WheatShop) WheatShop->OpenInventory.BindUObject(this, &UGameplayRootWidget::ToggleInventory);
+                else UE_LOG(LogProjectA, Warning, TEXT("황금밀밭 무기 상점 위젯을 불러올 수 없어 공통 상점을 표시합니다."));
+            }
+            if (!WheatShop) RunEncounterWidget = RunLayer->AddWidget<URunEncounterWidget>(URunEncounterWidget::StaticClass());
         }
         else
         {
@@ -380,7 +394,13 @@ void UGameplayRootWidget::RefreshFlowView(const FGameplayViewState& View, bool b
         RunEncounterWidget->RefreshEncounter(View, bAllowRunCommands, bWorldPresentation);
         RunEncounterWidget->SetIsEnabled(!bPresentationTransition);
     }
-    if (RunMapWidget || RunEncounterWidget) RunLayer->SetVisibility(bPresentationTransition ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+    if (WheatShop)
+    {
+        WheatShop->RefreshShop(View, bAllowRunCommands);
+        WheatShop->SetIsEnabled(!bPresentationTransition);
+    }
+    if (RunMapWidget || RunEncounterWidget
+        || WheatShop) RunLayer->SetVisibility(bPresentationTransition ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
 
     if (ResultWidget)
     {

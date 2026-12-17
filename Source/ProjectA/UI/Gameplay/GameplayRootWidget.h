@@ -13,6 +13,7 @@ class UCombatHUDWidget;
 class UEncounterResultWidget;
 class URunMapWidget;
 class URunEncounterWidget;
+class UWheatShopWidget;
 class UBorder;
 class UButton;
 class UTextBlock;
@@ -113,4 +114,7 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<URunEncounterWidget> RunEncounterWidget;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UWheatShopWidget> WheatShop;
 };

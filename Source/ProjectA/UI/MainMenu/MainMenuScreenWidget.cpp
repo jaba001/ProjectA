@@ -131,7 +131,7 @@ void UMainMenuScreenWidget::ApplyDemonicStyle()
     Theme.ApplyControls(WidgetTree);
     Theme.StyleButton(Button_NewGame, true);
     Theme.StylePanel(ManagedResumePanel);
-    Theme.StyleText(Text_Title, true, 40);
+    Theme.StyleText(Text_Title, true, 32);
     Theme.StyleText(SaveStatus, false, 14);
     if (Button_Surrender)
     {
@@ -313,7 +313,7 @@ void UMainMenuScreenWidget::EnsureCodeGeneratedLayout()
 
     if (Text_Title)
     {
-        Text_Title->SetText(FText::FromString(TEXT("PROJECT A")));
+        Text_Title->SetText(FText::FromString(TEXT("Auto Squard Fight")));
         UVerticalBoxSlot* TitleSlot = MenuBox->AddChildToVerticalBox(Text_Title);
 
         if (TitleSlot)

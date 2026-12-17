@@ -26,6 +26,11 @@ void UEquipmentItemSlotWidget::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
     SetVisibility(ESlateVisibility::Visible);
+    InitializeSlotVisuals();
+}
+
+void UEquipmentItemSlotWidget::InitializeSlotVisuals()
+{
     const UDemonicUITheme& Theme = UDemonicUITheme::Get();
     Card = WidgetTree->ConstructWidget<UBorder>();
     Theme.StyleInset(Card);
@@ -104,13 +109,13 @@ void UEquipmentItemSlotWidget::UseListPresentation()
     StateSlot->SetVerticalAlignment(VAlign_Center);
     StateText->SetAutoWrapText(false);
     StateText->SetWrapTextAt(0.0f);
-    UpdateListHighlight();
+    UpdateSlotHighlight();
 }
 
 void UEquipmentItemSlotWidget::SetSelected(bool bInSelected)
 {
     bSelected = bInSelected;
-    UpdateListHighlight();
+    UpdateSlotHighlight();
 }
 
 void UEquipmentItemSlotWidget::RefreshSlot(FGuid InCharacterId, int32 InRevision, int32 InItemIndex, const FRunItemDefinition* Item, FGameplayTag InTargetSlot, FName EmptyIcon, const FText& SlotLabel, bool bAllowDrag, const TArray<FRunWeaponRarityRule>& Rarities)
@@ -124,6 +129,13 @@ void UEquipmentItemSlotWidget::RefreshSlot(FGuid InCharacterId, int32 InRevision
     const bool bEquipmentSlot = TargetSlot.IsValid();
     const bool bSupported = Item && URunEquipmentCatalog::Get().ResolveProfile(*Item);
     bCanDrag = bAllowDrag && Item && (bEquipmentSlot || bSupported);
+    RefreshSlotVisuals(Item, EmptyIcon, SlotLabel, bSupported);
+    ResetDropHighlight();
+}
+
+void UEquipmentItemSlotWidget::RefreshSlotVisuals(const FRunItemDefinition* Item, FName EmptyIcon, const FText& SlotLabel, bool bSupported)
+{
+    const bool bEquipmentSlot = TargetSlot.IsValid();
     const UDemonicUITheme& Theme = UDemonicUITheme::Get();
     SlotText->SetText(SlotLabel);
     SlotText->SetVisibility(bListPresentation || SlotLabel.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
@@ -165,7 +177,6 @@ void UEquipmentItemSlotWidget::RefreshSlot(FGuid InCharacterId, int32 InRevision
         SetToolTip(nullptr);
         SetToolTipText(FText::Format(NSLOCTEXT("Equipment", "EmptySlotTooltip", "{0} · 미장착\n지원하는 아이템을 상점에서 이 슬롯으로 끌어 장착하세요."), SlotLabel));
     }
-    ResetDropHighlight();
 }
 
 FReply UEquipmentItemSlotWidget::NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& KeyEvent)
@@ -182,14 +193,14 @@ void UEquipmentItemSlotWidget::NativeOnMouseEnter(const FGeometry& Geometry, con
 {
     Super::NativeOnMouseEnter(Geometry, MouseEvent);
     bListHovered = true;
-    UpdateListHighlight();
+    UpdateSlotHighlight();
 }
 
 void UEquipmentItemSlotWidget::NativeOnMouseLeave(const FPointerEvent& MouseEvent)
 {
     Super::NativeOnMouseLeave(MouseEvent);
     bListHovered = false;
-    UpdateListHighlight();
+    UpdateSlotHighlight();
 }
 
 FReply UEquipmentItemSlotWidget::NativeOnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& MouseEvent)
@@ -214,7 +225,8 @@ void UEquipmentItemSlotWidget::NativeOnDragDetected(const FGeometry& Geometry, c
     Drag->CharacterId = CharacterId;
     Drag->ItemIndex = ItemIndex;
     Drag->ExpectedRevision = Revision;
-    UEquipmentItemSlotWidget* Preview = CreateWidget<UEquipmentItemSlotWidget>(GetOwningPlayer());
+    UEquipmentItemSlotWidget* Preview = CreateWidget<UEquipmentItemSlotWidget>(GetOwningPlayer(), GetClass());
+    if (!Preview) return;
     Preview->RefreshSlot(CharacterId, Revision, ItemIndex, &DisplayedItem, FGameplayTag(), NAME_None, FText::GetEmpty(), false, DisplayedRarities);
     Preview->SetVisibility(ESlateVisibility::HitTestInvisible);
     Preview->SetRenderOpacity(0.9f);
@@ -230,8 +242,7 @@ bool UEquipmentItemSlotWidget::NativeOnDragOver(const FGeometry& Geometry, const
     const bool bAccepted = CanAcceptDrop.Execute(Drag, TargetSlot);
     bDropHighlighted = true;
     bDropAccepted = bAccepted;
-    if (bListPresentation) UpdateListHighlight();
-    else Frame->SetBrushColor(bAccepted ? FLinearColor(0.62f, 1.0f, 0.65f, 1.0f) : FLinearColor(1.0f, 0.35f, 0.3f, 1.0f));
+    UpdateSlotHighlight();
     return true;
 }
 
@@ -252,13 +263,19 @@ bool UEquipmentItemSlotWidget::NativeOnDrop(const FGeometry& Geometry, const FDr
 void UEquipmentItemSlotWidget::ResetDropHighlight()
 {
     bDropHighlighted = false;
-    if (bListPresentation) UpdateListHighlight();
-    else if (Frame) UDemonicUITheme::Get().StyleSlot(Frame, ItemIndex != INDEX_NONE);
+    UpdateSlotHighlight();
 }
 
-void UEquipmentItemSlotWidget::UpdateListHighlight()
+void UEquipmentItemSlotWidget::UpdateSlotHighlight()
 {
-    if (!bListPresentation || !Card) return;
+    if (!bListPresentation)
+    {
+        if (!Frame) return;
+        if (bDropHighlighted) Frame->SetBrushColor(bDropAccepted ? FLinearColor(0.62f, 1.0f, 0.65f, 1.0f) : FLinearColor(1.0f, 0.35f, 0.3f, 1.0f));
+        else UDemonicUITheme::Get().StyleSlot(Frame, ItemIndex != INDEX_NONE);
+        return;
+    }
+    if (!Card) return;
     const bool bUnsupported = ItemIndex != INDEX_NONE && !URunEquipmentCatalog::Get().ResolveProfile(DisplayedItem);
     StateText->SetText(bSelected ? NSLOCTEXT("Equipment", "SelectedItem", "선택") : bUnsupported ? NSLOCTEXT("Equipment", "Unsupported", "장착 미지원") : FText::GetEmpty());
     StateText->SetVisibility(bSelected || bUnsupported ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);

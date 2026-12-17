@@ -33,7 +33,7 @@
 			"type": "TextBlock",
 			"parent": "MenuBox",
 			"bind": true,
-			"text": "PROJECT A",
+			"text": "Auto Squard Fight",
 			"horizontalAlignment": "Center",
 			"padding": [0.0, 0.0, 0.0, 24.0]
 		},

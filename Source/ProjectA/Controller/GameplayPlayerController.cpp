@@ -385,7 +385,7 @@ void AGameplayPlayerController::ExecuteShopPurchase(FGuid CharacterId, FName Off
         {
             Error = OfferId == FRunItemShopState::GetRerollOfferId()
                 ? NSLOCTEXT("RunItemShop", "Rerolled", "아이템 상점의 상품을 다시 추첨했습니다.")
-                : NSLOCTEXT("RunItemShop", "PurchasedInlineInventory", "아이템을 가방에 보관했습니다. 왼쪽 장비 슬롯으로 드래그하여 장착하세요.");
+                : NSLOCTEXT("RunItemShop", "PurchasedInlineInventory", "가방에 넣었습니다. 장비 칸으로 끌어 장착하세요.");
         }
         else if (OfferId == FRunSkillShopState::GetRerollOfferId())
         {
