@@ -42,6 +42,11 @@ protected:
     UPROPERTY(meta = (BindWidgetOptional))
     TObjectPtr<UButton> Button_Continue;
 
+    // Shown only for a lost Run, which has nothing to continue to.
+    // 이어갈 단계가 없는 패배한 Run에서만 표시합니다.
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UButton> Button_MainMenu;
+
 private:
     bool bContinueAllowed = true;
     bool bRewardsComplete = true;
@@ -101,4 +106,7 @@ private:
 
     UFUNCTION()
     void HandleContinueClicked();
+
+    UFUNCTION()
+    void HandleMainMenuClicked();
 };

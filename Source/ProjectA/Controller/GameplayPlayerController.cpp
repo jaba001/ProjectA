@@ -23,6 +23,7 @@
 #include "TimerManager.h"
 #include "Game/Development/DevelopmentCoopLobby.h"
 #include "Game/Development/DevelopmentCoopSubsystem.h"
+#include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
 #include "Unit/UnitBase.h"
 
@@ -216,6 +217,19 @@ void AGameplayPlayerController::RequestSkipPveQuest()
 void AGameplayPlayerController::RequestReturnToTown()
 {
     if (CanIssueRunCommands() && EncounterManager) EncounterManager->ReturnToTown();
+}
+
+void AGameplayPlayerController::RequestReturnToMainMenu()
+{
+    if (!IsLocalController() || GetViewedPhase() != ERunPhase::Defeat) return;
+    // The defeat is already saved, and a managed Run releases its lease when the game mode ends.
+    // 패배는 이미 저장되어 있으며 관리 Run은 게임 모드가 끝날 때 lease를 반환합니다.
+    if (GameplayState && GameplayState->GetDevelopmentLobby())
+    {
+        GetGameInstance()->GetSubsystem<UDevelopmentCoopSubsystem>()->Leave(this);
+        return;
+    }
+    UGameplayStatics::OpenLevel(this, TEXT("/Game/User_JeHoon/LEVEL/Core/MainMenu"), true);
 }
 
 void AGameplayPlayerController::RequestTownDeparture()

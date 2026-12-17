@@ -60,6 +60,27 @@
 				24,
 				12
 			]
+		},
+		{
+			"name": "Button_MainMenu",
+			"type": "Button",
+			"parent": "ContentBox",
+			"horizontalAlignment": "Fill",
+			"padding": [0, 18, 0, 0],
+			"bind": true
+		},
+		{
+			"name": "Text_MainMenu",
+			"type": "TextBlock",
+			"parent": "Button_MainMenu",
+			"text": "메인 메뉴로 돌아가기",
+			"fontSize": 21,
+			"padding": [
+				24,
+				12,
+				24,
+				12
+			]
 		}
 	]
 }

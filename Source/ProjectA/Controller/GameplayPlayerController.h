@@ -41,6 +41,9 @@ public:
     void RequestLeaveRunEncounter();
     void RequestSkipPveQuest();
     void RequestReturnToTown();
+    // Leaves a lost Run for the main menu; ignored while the Run is still in progress.
+    // 패배한 Run에서 메인 메뉴로 나가며 Run이 진행 중이면 무시합니다.
+    void RequestReturnToMainMenu();
     // The town gate: skips an untaken PvE quest, otherwise departs.
     // 마을 성문: 받지 않은 PvE 퀘스트는 건너뛰고 아니면 출발합니다.
     void RequestTownDeparture();

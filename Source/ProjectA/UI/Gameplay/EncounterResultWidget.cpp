@@ -18,6 +18,7 @@
 #include "Controller/GameplayPlayerController.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Game/GameState/GameplayViewTypes.h"
+#include "ProjectA.h"
 #include "UI/Gameplay/GameplayActionButton.h"
 #include "UI/Gameplay/RunItemPresentation.h"
 #include "UI/Gameplay/ShopItemTooltipWidget.h"
@@ -53,6 +54,11 @@ void UEncounterResultWidget::NativeOnInitialized()
         Content->AddChildToVerticalBox(Text_Result);
         Theme.AddDivider(WidgetTree, Content);
         Content->AddChildToVerticalBox(Button_Continue)->SetPadding(FMargin(48.0f, 12.0f, 48.0f, 0.0f));
+        Button_MainMenu = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("Button_MainMenu"));
+        UTextBlock* MainMenuText = WidgetTree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass(), TEXT("Text_MainMenu"));
+        MainMenuText->SetText(FText::FromString(TEXT("메인 메뉴로 돌아가기")));
+        CastChecked<UButtonSlot>(Button_MainMenu->AddChild(MainMenuText))->SetPadding(FMargin(24.0f, 12.0f));
+        Content->AddChildToVerticalBox(Button_MainMenu)->SetPadding(FMargin(48.0f, 12.0f, 48.0f, 0.0f));
     }
 
     if (Root && Background && Background->GetParent() == Root)
@@ -216,6 +222,14 @@ void UEncounterResultWidget::NativeOnInitialized()
     for (UTextBlock* Details : RewardItemDetails) Theme.StyleText(Details, false, 14);
     Theme.StyleButton(Button_Continue, true);
     Button_Continue->OnClicked.AddUniqueDynamic(this, &UEncounterResultWidget::HandleContinueClicked);
+    if (!Button_MainMenu)
+    {
+        UE_LOG(LogProjectA, Warning, TEXT("결과 화면에 Button_MainMenu가 없어 패배 후 메인 메뉴로 나갈 수 없습니다. WBP_EncounterResultWidget을 확인해 주세요."));
+        return;
+    }
+    Theme.StyleButton(Button_MainMenu, true);
+    Button_MainMenu->SetVisibility(ESlateVisibility::Collapsed);
+    Button_MainMenu->OnClicked.AddUniqueDynamic(this, &UEncounterResultWidget::HandleMainMenuClicked);
 }
 
 void UEncounterResultWidget::ShowResult(ECombatResult Result, const FText& Message)
@@ -232,6 +246,7 @@ void UEncounterResultWidget::ShowResult(ECombatResult Result, const FText& Messa
     const bool bVictory = Result == ECombatResult::Victory;
     Button_Continue->SetIsEnabled(bVictory && bContinueAllowed);
     Button_Continue->SetVisibility(ESlateVisibility::Collapsed);
+    if (Button_MainMenu) Button_MainMenu->SetVisibility(Result == ECombatResult::Defeat ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     Text_Result->SetText(FText::FromString(TEXT("전투 패배\n여정이 끝났습니다.")));
 
     if (bVictory)
@@ -418,6 +433,12 @@ void UEncounterResultWidget::HandleRewardSelection(FName ChoiceId)
         for (UGameplayActionButton* Button : RewardButtons) Button->SetIsEnabled(false);
         Controller->RequestSelectGoldReward(RewardCharacterId, RewardNodeId, ChoiceIndex);
     }
+}
+
+void UEncounterResultWidget::HandleMainMenuClicked()
+{
+    if (DisplayedResult != ECombatResult::Defeat) return;
+    if (AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>()) Controller->RequestReturnToMainMenu();
 }
 
 void UEncounterResultWidget::HandleContinueClicked()
