@@ -11,6 +11,7 @@
 #include "Combat/Library/CombatWeaponTraceLibrary.h"
 #include "Combat/Round/CombatRoundCoordinator.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
+#include "DataAsset/RunWeaponSkillRulesDataAsset.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
@@ -23,16 +24,22 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Game/GameModes/GameplayGameModeBase.h"
+#include "Game/Run/RunEquipmentCatalog.h"
+#include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunSaveGame.h"
+#include "Game/Run/RunWeaponSkillRules.h"
 #include "GAS/Attribute/AS_Unit.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/App.h"
 #include "PlayInEditorDataTypes.h"
 #include "Settings/LevelEditorPlaySettings.h"
 #include "Tests/AutomationEditorCommon.h"
 #include "UI/Gameplay/EncounterResultWidget.h"
 #include "UI/Gameplay/GameplayActionButton.h"
 #include "UI/Gameplay/RunMapWidget.h"
+#include "Unit/CharacterEquipmentComponent.h"
 #include "Unit/UnitBase.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -82,6 +89,9 @@ public:
         }
         if (Stage == 0)
         {
+            // The map, reward and shop steps click real activated screens, and CommonUI never activates them without a renderer.
+            // 지도·보상·상점 단계는 실제 활성 화면을 클릭하며 렌더러가 없으면 CommonUI가 화면을 활성화하지 않습니다.
+            if (!bGeometryOnly && !Check(FApp::CanEverRender(), TEXT("Run PIE screens need a renderer: run with -RenderOffscreen instead of -NullRHI."))) return true;
             Settings.Reset(DuplicateObject<ULevelEditorPlaySettings>(GetDefault<ULevelEditorPlaySettings>(), GetTransientPackage()));
             Settings->SetPlayNetMode(Count == 1 ? PIE_Standalone : PIE_ListenServer);
             Settings->SetPlayNumberOfClients(Count);
@@ -144,19 +154,6 @@ public:
                 UGameplayActionButton* Node = Cast<UGameplayActionButton>(Child);
                 if (!Node || !Node->GetIsEnabled()) continue;
                 Node->OnClicked.Broadcast();
-                Active = 0;
-                bSawRemoteWalking = false;
-                bSawMontage = false;
-                bSawBladeCast = false;
-                bSawUnarmedCast = false;
-                bPreparedCombatHP = false;
-                ExpectedSubmittedSkills.Reset();
-                RemoteCosts.Reset();
-                RemoteMontages.Reset();
-                RewardPartyBefore.Reset();
-                RewardChoices.Reset();
-                RewardParticipant = 0;
-                bRewardRequestSent = false;
                 Advance(3);
                 return false;
             }
@@ -165,15 +162,16 @@ public:
         ACombatRoundCoordinator* Round = Host->GetRoundCoordinator();
         if (Stage == 3)
         {
-            if (!Round || Round->GetView().Phase != ECombatRoundPhase::Planning || !Synchronized()) return false;
-            const auto& Units = Round->GetView().Units;
-            if (!Check(Units.FilterByPredicate([](const auto& Unit) { return !Unit.bEnemy; }).Num() == Count, TEXT("Authored combat spawns exactly one character per participant."))) return End();
-            if (!Check(Units.FilterByPredicate([](const auto& Unit) { return Unit.bEnemy; }).Num() == 4, TEXT("The authored encounter retains all four enemies in every fixture combat."))) return End();
+            if (!Round || Run->GetPhase() != ERunPhase::Combat) return false;
             if (!bPreparedCombatHP)
             {
+                // The previous combat's finished session can outlive the node request, so wait for this encounter's own combat.
+                // 이전 전투의 종료된 세션이 노드 요청 뒤에도 남을 수 있으므로 이번 인카운터의 전투를 기다립니다.
+                if (!Round->GetView().CombatId.IsValid() || Round->GetView().CombatId == CombatId) return false;
+                if (!Check(Round->IsAutoBattle() && Round->GetView().Phase == ECombatRoundPhase::Planning, TEXT("Every authored Run combat opens in the auto battle intro before any unit acts."))) return End();
                 // Isolate survival and one-hit enemy health through live GAS attributes without modifying authored balance.
                 // 작성된 밸런스를 바꾸지 않고 실제 GAS 속성으로 생존과 적 1회 타격 체력을 고정합니다.
-                for (const auto& Unit : Units)
+                for (const auto& Unit : Round->GetView().Units)
                 {
                     if (!IsValid(Unit.Unit) || Unit.HP <= 0.0f) continue;
                     UAbilitySystemComponent* AbilitySystem = Unit.Unit->GetAbilitySystemComponent();
@@ -184,75 +182,92 @@ public:
                 FCombatCheckpointData FixtureCheckpoint;
                 FText Error;
                 if (!Check(Round->CapturePlanningCheckpoint(FixtureCheckpoint, Error), *FString::Printf(TEXT("The survival fixture satisfies the authored checkpoint validation: %s"), *Error.ToString()))) return End();
+                CombatId = Round->GetView().CombatId;
+                Active = 0;
+                bSawRemoteWalking = false;
+                bSawMontage = false;
+                bSawBladeCast = false;
+                bSawUnarmedCast = false;
+                bSawResolvingSync = false;
+                bSawMPSpent = false;
+                RemoteCosts.Reset();
+                RemoteMontages.Reset();
+                RewardPartyBefore.Reset();
+                RewardChoices.Reset();
+                RewardParticipant = 0;
+                bRewardRequestSent = false;
                 bPreparedCombatHP = true;
                 return false;
             }
+            if (!Synchronized()) return false;
+            const auto& Units = Round->GetView().Units;
+            if (Active == 0)
+            {
+                if (!Check(Units.FilterByPredicate([](const auto& Unit) { return !Unit.bEnemy; }).Num() == Count, TEXT("Authored combat spawns exactly one character per participant."))) return End();
+                if (!Check(Units.FilterByPredicate([](const auto& Unit) { return Unit.bEnemy; }).Num() == 4, TEXT("The authored encounter retains all four enemies in every fixture combat."))) return End();
+                ManualPlanRevision = Round->GetView().PlanRevision;
+            }
             if (Active >= Count)
             {
-                Active = 0;
                 Advance(4);
                 return false;
             }
             AGameplayPlayerController* Controller = Active == 0 ? Host : Clients[Active - 1];
             const FCombatRoundUnitView* Unit = Units.FindByPredicate([Controller](const auto& Candidate) { return !Candidate.bEnemy && Candidate.OwnerSlot == Controller->GetRoundParticipantSlot(); });
-            TArray<const FCombatRoundUnitView*> LivingEnemies;
-            for (const auto& Candidate : Units)
-            {
-                if (Candidate.bEnemy && Candidate.HP > 0 && IsValid(Candidate.Unit)) LivingEnemies.Add(&Candidate);
-            }
-            const FCombatRoundUnitView* Enemy = LivingEnemies.IsEmpty() ? nullptr : LivingEnemies[bGeometryOnly ? 0 : Active % LivingEnemies.Num()];
-            if (!Unit || !Enemy || !IsValid(Unit->Unit) || Controller->IsRoundRequestPending()) return false;
+            const FCombatRoundUnitView* Enemy = Units.FindByPredicate([](const auto& Candidate) { return Candidate.bEnemy && Candidate.HP > 0 && IsValid(Candidate.Unit); });
+            Status = TEXT("Waiting for the participant's unit, a living enemy and enabled round input.");
+            if (!Unit || !Enemy || !IsValid(Unit->Unit) || !Controller->IsRoundInputEnabled()) return false;
             AGameplayGameModeBase* Mode = Host->GetWorld()->GetAuthGameMode<AGameplayGameModeBase>();
             const FGuid CharacterId = Mode->GetEncounterManager()->GetCombatManager()->GetCharacterId(Unit->Unit);
             const FRunPartyMember* Member = Run->GetPartyMembers().FindByPredicate([CharacterId](const FRunPartyMember& Candidate) { return Candidate.bCreated && Candidate.CharacterId == CharacterId; });
+            const TArray<FSoftObjectPath>* EquippedSkills = EquippedLoadouts.Find(CharacterId);
             TArray<TObjectPtr<USkillDefinitionDataAsset>> MemberSkills;
             FText Error;
-            if (!Check(Member && Mode->PartyDefinition->ResolveMemberSkills(*Member, MemberSkills, Error), *FString::Printf(TEXT("The original character resolves its saved acquired loadout: %s"), *Error.ToString()))) return End();
+            if (!Check(Member && EquippedSkills && Member->Skills == *EquippedSkills && Mode->PartyDefinition->ResolveMemberSkills(*Member, MemberSkills, Error), *FString::Printf(TEXT("The original character resolves its saved equipped-weapon loadout: %s"), *Error.ToString()))) return End();
             TArray<FName> ExpectedSkillIds;
             for (const USkillDefinitionDataAsset* Skill : MemberSkills)
             {
                 FCombatRoundSkill Definition;
-                if (!Check(Skill && Skill->ResolveRoundSkill(Definition, Error), *FString::Printf(TEXT("An authored profession skill resolves for the expected loadout: %s"), *Error.ToString()))) return End();
+                if (!Check(Skill && Skill->ResolveRoundSkill(Definition, Error), *FString::Printf(TEXT("An equipped weapon skill resolves for the expected loadout: %s"), *Error.ToString()))) return End();
                 ExpectedSkillIds.Add(Definition.SkillId);
             }
-            if (!Check(Unit->SkillIds == ExpectedSkillIds && ExpectedSkillIds.Contains(SwordSkillId) && ExpectedSkillIds.Contains(UnarmedSkillId) && Unit->HP > 0, TEXT("Each original owner retains both saved original attacks, their order, and a living character."))) return End();
+            if (!Check(Unit->SkillIds == ExpectedSkillIds && !ExpectedSkillIds.IsEmpty() && !ExpectedSkillIds.Contains(UnarmedSkillId) && Unit->HP > 0, TEXT("Each original owner fights with exactly its equipped weapon skills, without the replaced unarmed attack, and a living character."))) return End();
+            if (!Check(CharacterId != SwordOwnerId || ExpectedSkillIds.Contains(SwordSkillId), TEXT("The sword owner keeps the blade attack its equipped starting sword grants."))) return End();
+            const UCharacterEquipmentComponent* Worn = Unit->Unit->CharacterEquipment;
+            if (!Check(Worn && Worn->HasEquipmentLoadout() && Worn->GetEquipment().ContainsByPredicate([](const FRunEquipmentVisual& Visual) { return Visual.ItemTags.HasTag(RunItemShopCatalog::GetWeaponTag()); }), TEXT("Each combat character wears its saved starting weapon."))) return End();
+            const FCombatRoundSkill* ManualSkill = Round->FindSkill(Unit->SkillIds[0]);
+            if (!Check(ManualSkill != nullptr, TEXT("The combat session resolves every equipped weapon skill."))) return End();
+            if (EncounterIndex == 0) Test->AddInfo(FString::Printf(TEXT("Equipped loadout slot=%d class=%s skills=%s"), Unit->OwnerSlot, *Member->ClassId.ToString(), *FString::JoinBy(Unit->SkillIds, TEXT(","), [](FName Id) { return Id.ToString(); })));
+            // Auto battle owns every action, so a well-formed manual plan must come back rejected through the real request path.
+            // 자동 전투가 모든 행동을 정하므로 형식이 올바른 수동 계획도 실제 요청 경로에서 거절되어야 합니다.
             FCombatRoundCommand Command;
             Command.UnitId = Unit->UnitId;
+            Command.SkillId = ManualSkill->SkillId;
             Command.TargetUnitId = Enemy->UnitId;
             Command.TargetCoord = Enemy->HomeCoord;
             Command.DestinationCoord = Unit->HomeCoord;
-            // Keep the original blade profile for upright bodies; the preserved unarmed profile covers the shorter fixture body.
-            // 직립 몸체에는 원래 칼날 프로필을 유지하고 작은 픽스처 몸체에는 보존된 비무장 프로필을 사용합니다.
-            const bool bUseBlade = bGeometryOnly || Enemy->Unit->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() >= Unit->Unit->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-            Command.SkillId = bUseBlade ? SwordSkillId : UnarmedSkillId;
-            const FCombatRoundSkill* SelectedSkill = Round->FindSkill(Command.SkillId);
-            if (!Check(SelectedSkill && SelectedSkill->bUseWeaponTrace == bUseBlade, TEXT("The fixture selects the real authored blade or unarmed collision profile without changing it."))) return End();
-            ExpectedSubmittedSkills.Add(Unit->UnitId, Command.SkillId);
             Controller->SubmitRoundPlan(Command);
             ++Active;
             return false;
         }
         if (Stage == 4)
         {
-            if (!Round || !Synchronized()) return false;
-            if (Active >= Count)
+            if (!Round) return false;
+            TArray<AGameplayPlayerController*> Participants = Clients;
+            Participants.Insert(Host, 0);
+            for (AGameplayPlayerController* Controller : Participants)
             {
-                PlannedRoundNumber = Round->GetView().RoundNumber;
-                Advance(5);
-                return false;
+                Status = Controller->GetRoundRequestStatus().ToString();
+                if (Controller->IsRoundRequestPending() || Controller->GetRoundRequestStatus().IsEmpty()) return false;
             }
-            AGameplayPlayerController* Controller = Active == 0 ? Host : Clients[Active - 1];
-            if (Controller->IsRoundRequestPending()) return false;
-            const auto* Unit = Round->GetView().Units.FindByPredicate([Controller](const auto& Candidate) { return !Candidate.bEnemy && Candidate.OwnerSlot == Controller->GetRoundParticipantSlot(); });
-            const FName* ExpectedSkill = Unit ? ExpectedSubmittedSkills.Find(Unit->UnitId) : nullptr;
-            if (!Check(Unit && ExpectedSkill && Unit->Command.SkillId == *ExpectedSkill, TEXT("Each local or remote original-attack request reaches the authoritative round."))) return End();
-            Controller->SetRoundReady(true);
-            ++Active;
+            if (!Check(Round->IsAutoBattle() && Round->GetView().PlanRevision == ManualPlanRevision, TEXT("Each local or remote manual plan request reaches the authoritative auto battle and is rejected without changing any plan."))) return End();
+            if (EncounterIndex == 0) Test->AddInfo(FString::Printf(TEXT("Auto battle answered every manual plan request with: %s"), *Status));
+            Advance(5);
             return false;
         }
         if (Stage == 5)
         {
-            if (Round)
+            if (Round && Round->GetView().CombatId == CombatId)
             {
                 for (const auto& Unit : Round->GetView().Units)
                 {
@@ -261,9 +276,10 @@ public:
                     {
                         const FCombatRoundSkill* Skill = Round->FindSkill(Unit.Command.SkillId);
                         if (Skill && Skill->SkillId == SwordSkillId && Skill->bUseWeaponTrace) bSawBladeCast = true;
-                        if (Skill && Skill->SkillId == UnarmedSkillId && !Skill->bUseWeaponTrace) bSawUnarmedCast = true;
+                        if (Skill && Skill->SkillId == UnarmedSkillId) bSawUnarmedCast = true;
                     }
                     if (Unit.Unit && !Unit.bEnemy && Unit.Unit->HasRoundCastMontageInstance()) bSawMontage = true;
+                    if (Unit.Unit && !Unit.bEnemy && Unit.Unit->GetCurrentMP() < Unit.Unit->GetMaxMP()) bSawMPSpent = true;
                 }
                 for (AGameplayPlayerController* Client : Clients)
                 {
@@ -272,30 +288,24 @@ public:
                         for (const auto& Unit : Remote->GetView().Units)
                         {
                             if (!Unit.Unit || Unit.bEnemy) continue;
-                            if (Unit.Unit->GetCurrentMP() == 1) RemoteCosts.Add(Client);
+                            if (Unit.Unit->GetCurrentMP() < Unit.Unit->GetMaxMP()) RemoteCosts.Add(Client);
                             if (Unit.Unit->HasRoundCastMontageInstance()) RemoteMontages.Add(Client);
                             if (Unit.Unit->GetVelocity().Size2D() > 1 && Unit.Unit->GetMesh()->GetAnimInstance()) bSawRemoteWalking = true;
                         }
                     }
                 }
+                // Auto battle never returns to planning, so remote views must match the server while actions resolve.
+                // 자동 전투는 계획 단계로 돌아가지 않으므로 행동 해결 중에 원격 화면이 서버와 일치해야 합니다.
+                if (Round->GetView().Phase == ECombatRoundPhase::Resolving && Synchronized()) bSawResolvingSync = true;
                 if (bGeometryOnly && bFullSwordGeometryRecorded)
                 {
                     Test->AddInfo(TEXT("Geometry-only diagnostic ended after the complete authored swing scan; encounter victory and multiplayer behavior were not validated."));
                     return End();
                 }
             }
-            if (Run->GetPhase() == ERunPhase::Combat && Round && Round->GetView().Phase == ECombatRoundPhase::Planning && Round->GetView().RoundNumber > PlannedRoundNumber)
-            {
-                // Submit another real attack round when fewer participants than enemies cannot finish in one round.
-                // 참가자가 적보다 적어 한 라운드에 끝나지 않으면 실제 공격 라운드를 다시 제출합니다.
-                if (!Check(Round->GetView().RoundNumber <= 16, TEXT("The original blade and unarmed collisions defeat all four authored enemies within the bounded fixture rounds."))) return End();
-                Active = 0;
-                ExpectedSubmittedSkills.Reset();
-                Advance(3);
-                return false;
-            }
             if (Run->GetPhase() != ERunPhase::Result || !ClientsAt(ERunPhase::Result)) return false;
             if (!Check(Run->GetLastResult() == ECombatResult::Victory, TEXT("The actual authored attack completes the encounter with victory."))) return End();
+            if (bGeometryOnly && !Check(bFullSwordGeometryRecorded, TEXT("The geometry-only fixture scans a real sword swing against a shorter authored enemy before the first victory."))) return End();
             UEncounterResultWidget* Result = Screen<UEncounterResultWidget>(Host);
             UButton* Continue = Result ? Cast<UButton>(Result->GetWidgetFromName(TEXT("Button_Continue"))) : nullptr;
             if (!Continue) return false;
@@ -354,9 +364,10 @@ public:
                 if (!Check(!RemoteContinue->GetIsEnabled() && !Client->CanIssueRunCommands(), TEXT("Only the original host can continue the replicated result."))) return End();
             }
             if (!Check(bSawMontage, TEXT("The authored montage has an active animation instance during real PIE combat."))) return End();
-            if (!Check(bSawBladeCast && bSawUnarmedCast, TEXT("Every fixture encounter actually casts both retained attacks before its real victory."))) return End();
+            if (!Check(bSawBladeCast && !bSawUnarmedCast, TEXT("Every fixture encounter actually casts the equipped blade attack, never the replaced unarmed attack, before its real victory."))) return End();
+            if (!Check(bSawResolvingSync, TEXT("Every remote view matches the authoritative units, health and commands while the auto battle resolves."))) return End();
             if (Count > 1 && !Check(bSawRemoteWalking, TEXT("A real remote NetDriver delivers approach walking velocity to an animated mesh."))) return End();
-            if (!Check(RemoteCosts.Num() == Clients.Num() && RemoteMontages.Num() == Clients.Num(), TEXT("Every remote client receives MP consumption and actual casting montage playback."))) return End();
+            if (!Check(RemoteMontages.Num() == Clients.Num() && (!bSawMPSpent || RemoteCosts.Num() == Clients.Num()), TEXT("Every remote client receives actual casting montage playback and every MP cost the auto battle paid."))) return End();
             FText Error;
             TStrongObjectPtr<URunStateSubsystem> Restored(NewObject<URunStateSubsystem>(Host->GetGameInstance()));
             Restored->EnableCheckpointSaving(Slot);
@@ -369,6 +380,7 @@ public:
                 if (!Check(Live && Live->Gold == Member.Gold && Live->CurrentHP == Member.CurrentHP && FMath::IsFinite(Member.CurrentHP) && Member.CurrentHP > 0.0f && Member.CurrentHP <= FixtureMaxHP, TEXT("Personal gold and the surviving combat HP persist exactly through result reload."))) return End();
             }
             Continue->OnClicked.Broadcast();
+            bPreparedCombatHP = false;
             Advance(6);
             return false;
         }
@@ -429,7 +441,10 @@ private:
     void LogSwordContactDiagnostics(ACombatRoundCoordinator* Round, const FCombatRoundUnitView& Source)
     {
         if (Source.bEnemy || !IsValid(Source.Unit) || !Source.Unit->IsUnitAlive()) return;
-        const FString Key = FString::Printf(TEXT("%d/%d/%d"), EncounterIndex, Round->GetView().RoundNumber, Source.UnitId);
+        // Auto battle starts many actions inside one status pulse, so each action is keyed by its own start time.
+        // 자동 전투는 상태 펄스 하나 안에서 여러 행동을 시작하므로 행동마다 시작 시각으로 구분합니다.
+        const FString Key = FString::Printf(TEXT("%d/%d/%.2f"), EncounterIndex, Source.UnitId, Source.StartDelay);
+        if (Source.Command.SkillId.IsNone()) return;
         if ((Source.ActionPhase == ECombatRoundActionPhase::Recovery || CombatRoundRules::IsTerminal(Source.ActionPhase)) && !SwordOutcomeDiagnostics.Contains(Key))
         {
             SwordOutcomeDiagnostics.Add(Key);
@@ -632,33 +647,69 @@ private:
         const bool bInitialized = Count == 1 ? Run->InitializeRun(Party, Error) : Run->InitializeRunWithIdentity(Party, Identity, Error);
         if (!Check(bInitialized, *FString::Printf(TEXT("Initialize authored Run: %s"), *Error.ToString()))) return false;
         if (!Check(Run->GetNodes().Num() == 10, TEXT("The newly initialized Run exposes ten sequential combat nodes."))) return false;
-        // This network combat fixture starts from an explicitly saved purchase; shop transactions have separate coverage.
-        // 이 네트워크 전투 픽스처는 명시적으로 저장한 구매부터 시작하며 상점 거래는 별도로 검사합니다.
+        // The prototype route keeps purchased-skill saves and only town Runs derive skills from weapons, so this fixture saves the loadout the current weapon rule gives each equipped starting weapon.
+        // prototype 경로는 구매 스킬 저장을 유지하고 마을 Run만 무기에서 스킬을 도출하므로 현행 무기 규칙이 장착한 시작 무기에 부여하는 스킬 구성을 픽스처 저장에 기록합니다.
         TStrongObjectPtr<URunSaveGame> Saved(Cast<URunSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0)));
-        if (!Check(Saved.IsValid(), TEXT("New Run has a durable save for the acquired-skill fixture."))) return false;
-        USkillDefinitionDataAsset* Sword = LoadObject<USkillDefinitionDataAsset>(nullptr, TEXT("/Game/User_JeHoon/Blueprint/DataAsset/Skills/BPDA_Strike.BPDA_Strike"));
-        FCombatRoundSkill SwordDefinition;
-        if (!Check(Sword && Sword->ResolveRoundSkill(SwordDefinition, Error) && SwordDefinition.Power > 0.0f && SwordDefinition.bUseWeaponTrace, TEXT("The retained sword skill has a valid original blade collision profile."))) return false;
-        SwordSkillId = SwordDefinition.SkillId;
+        if (!Check(Saved.IsValid(), TEXT("New Run has a durable save for the equipped-weapon fixture."))) return false;
+        FRunWeaponSkillRulesState WeaponRules;
+        if (!Check(URunWeaponSkillRulesDataAsset::ResolveForParty(Mode->PartyDefinition)->BuildState(WeaponRules, Error), *FString::Printf(TEXT("The current weapon skill rules resolve for the fixture: %s"), *Error.ToString()))) return false;
+        FRandomStream ItemRandom(0);
+        FixtureEnemyHP = 0.0f;
         for (FRunPartyMember& Member : Saved->Party)
         {
-            if (!Check(Member.bHasSkillLoadout && Member.Skills.Num() == 1 && Member.Gold == 10, TEXT("Every newly initialized character starts unarmed with ten gold."))) return false;
-            USkillDefinitionDataAsset* Unarmed = Cast<USkillDefinitionDataAsset>(Member.Skills[0].TryLoad());
+            if (!Check(Member.bHasSkillLoadout && Member.Skills.Num() == 1 && Member.InnateSkills.IsEmpty() && Member.Gold == 10, TEXT("Every newly initialized character starts with the unarmed attack and ten gold."))) return false;
+            const FSoftObjectPath UnarmedPath = Member.Skills[0];
+            USkillDefinitionDataAsset* Unarmed = Cast<USkillDefinitionDataAsset>(UnarmedPath.TryLoad());
             FCombatRoundSkill UnarmedDefinition;
             if (!Check(Unarmed && Unarmed->ResolveRoundSkill(UnarmedDefinition, Error) && UnarmedDefinition.Power > 0.0f && UnarmedDefinition.Kind == ECombatRoundSkillKind::Melee && UnarmedDefinition.TargetRule == ESkillTargetRule::EnemyUnit && UnarmedDefinition.Approach == ECombatRoundApproach::Unit && !UnarmedDefinition.bUseWeaponTrace && !UnarmedDefinition.bUseEffectCollision, TEXT("The saved starting skill retains its original non-blade melee collision profile."))) return false;
             if (UnarmedSkillId.IsNone()) UnarmedSkillId = UnarmedDefinition.SkillId;
-            if (!Check(UnarmedDefinition.SkillId == UnarmedSkillId && UnarmedSkillId != SwordSkillId, TEXT("All original owners retain the same distinct starting unarmed attack."))) return false;
-            FixtureEnemyHP = FMath::Min(SwordDefinition.Power, UnarmedDefinition.Power);
-            Member.Skills.Add(FSoftObjectPath(Sword));
-            Member.Gold = 9;
+            if (!Check(UnarmedDefinition.SkillId == UnarmedSkillId, TEXT("All original owners start from the same unarmed attack."))) return false;
+            // Production initialization already equipped the starting items; grant their weapon skills exactly as a new town Run does.
+            // 제품 초기화가 이미 시작 아이템을 장착했으며 새 마을 Run과 동일하게 무기 스킬을 부여합니다.
+            const int32 WeaponIndex = RunEquipmentRules::FindItemIndexAtSlot(Member, URunEquipmentCatalog::GetWeaponSlot(0));
+            if (!Check(Member.Equipment.bHasLoadout && RunEquipmentRules::Validate(Member, Error) && Member.Items.IsValidIndex(WeaponIndex) && Member.Items[WeaponIndex].Tags.HasTag(RunItemShopCatalog::GetWeaponTag()) && Member.Items[WeaponIndex].WeaponDamage > 0.0f, *FString::Printf(TEXT("Every new character has its authored starting weapon equipped: %s"), *Error.ToString()))) return false;
+            FRunPartyMember Wearer = Member;
+            Wearer.InnateSkills = Member.Skills;
+            for (FRunItemDefinition& Item : Wearer.Items)
+            {
+                FRunItemDefinition Generated;
+                if (!Check(RunWeaponSkillRules::Generate(Item, WeaponRules, ItemRandom, Generated, Error), *FString::Printf(TEXT("The current weapon rule generates each starting item: %s"), *Error.ToString()))) return false;
+                Item = MoveTemp(Generated);
+            }
+            TArray<FSoftObjectPath> EquippedSkills;
+            if (!Check(RunEquipmentRules::BuildEquippedSkills(Wearer, EquippedSkills, Error) && !EquippedSkills.IsEmpty() && !EquippedSkills.Contains(UnarmedPath), *FString::Printf(TEXT("An equipped weapon skill replaces the unarmed attack under the current rule: %s"), *Error.ToString()))) return false;
+            if (Member.SlotIndex == 0)
+            {
+                // The first owner is the warrior, whose sword must grant a real blade-trace attack.
+                // 첫 소유자는 전사이며 그 검은 실제 칼날 궤적 공격을 부여해야 합니다.
+                FCombatRoundSkill SwordDefinition;
+                for (const FSoftObjectPath& Path : EquippedSkills)
+                {
+                    const USkillDefinitionDataAsset* Skill = Cast<USkillDefinitionDataAsset>(Path.TryLoad());
+                    FCombatRoundSkill Definition;
+                    if (Skill && Skill->ResolveRoundSkill(Definition, Error) && Definition.bUseWeaponTrace && SwordDefinition.SkillId.IsNone()) SwordDefinition = Definition;
+                }
+                if (!Check(Member.ClassId == TEXT("Warrior") && !SwordDefinition.SkillId.IsNone() && SwordDefinition.Power > 0.0f && SwordDefinition.SkillId != UnarmedSkillId, TEXT("The warrior's equipped starting sword grants a valid blade collision attack."))) return false;
+                SwordSkillId = SwordDefinition.SkillId;
+                SwordOwnerId = Member.CharacterId;
+            }
+            FixtureEnemyHP = FixtureEnemyHP > 0.0f ? FMath::Min(FixtureEnemyHP, Member.Items[WeaponIndex].WeaponDamage) : Member.Items[WeaponIndex].WeaponDamage;
+            Member.Skills = EquippedSkills;
+            EquippedLoadouts.Add(Member.CharacterId, EquippedSkills);
         }
-        if (!Check(UGameplayStatics::SaveGameToSlot(Saved.Get(), Slot, 0) && Run->LoadCheckpoint(Error), *FString::Printf(TEXT("Reload both explicitly saved original attacks for the network combat fixture: %s"), *Error.ToString()))) return false;
+        if (!Check(UGameplayStatics::SaveGameToSlot(Saved.Get(), Slot, 0) && Run->LoadCheckpoint(Error), *FString::Printf(TEXT("Reload the saved equipped-weapon loadouts for the network combat fixture: %s"), *Error.ToString()))) return false;
         for (const FRunPartyMember& Member : Run->GetPartyMembers())
         {
             const FRunPartyMember* Expected = Saved->Party.FindByPredicate([&Member](const FRunPartyMember& Candidate) { return Candidate.CharacterId == Member.CharacterId; });
             TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills;
-            if (!Check(Expected && Member.bHasSkillLoadout && Member.Skills.Num() == 2 && Member.Skills == Expected->Skills && Mode->PartyDefinition->ResolveMemberSkills(Member, Skills, Error) && Skills.Num() == 2 && FName(*Skills[0]->GetPrimaryAssetId().ToString()) == UnarmedSkillId && FName(*Skills[1]->GetPrimaryAssetId().ToString()) == SwordSkillId, TEXT("Durable reload preserves the original owner's ordered unarmed and blade DataAsset loadout."))) return false;
+            TArray<FRunEquipmentVisual> Visuals;
+            if (!Check(Expected && Member.bHasSkillLoadout && Member.Skills == Expected->Skills && FRunEquipmentState::StaticStruct()->CompareScriptStruct(&Member.Equipment, &Expected->Equipment, 0) && Member.Items.Num() == Expected->Items.Num() && Mode->PartyDefinition->ResolveMemberSkills(Member, Skills, Error) && Skills.Num() == Expected->Skills.Num() && RunEquipmentRules::BuildVisuals(Member, Visuals, Error) && !Visuals.IsEmpty(), *FString::Printf(TEXT("Durable reload preserves each owner's equipped starting items and ordered weapon skill loadout: %s"), *Error.ToString()))) return false;
+            for (int32 Index = 0; Index < Skills.Num(); ++Index)
+            {
+                if (!Check(FSoftObjectPath(Skills[Index]) == Expected->Skills[Index] && FName(*Skills[Index]->GetPrimaryAssetId().ToString()) != UnarmedSkillId, TEXT("Every reloaded skill is the equipped weapon's DataAsset, never the replaced unarmed attack."))) return false;
+            }
         }
+        if (!Check(!SwordSkillId.IsNone() && FixtureEnemyHP > 0.0f, TEXT("The fixture resolves the warrior's blade attack and a one-hit enemy health from equipped weapon damage."))) return false;
         if (Count == 1)
         {
             FRunAccountId AccountId;
@@ -720,18 +771,22 @@ private:
     int32 Stage = 0;
     int32 Active = 0;
     int32 EncounterIndex = 0;
-    int32 PlannedRoundNumber = 0;
+    int32 ManualPlanRevision = 0;
     int32 RewardParticipant = 0;
     double Started = 0;
     bool bSawMontage = false;
     bool bSawBladeCast = false;
     bool bSawUnarmedCast = false;
+    bool bSawResolvingSync = false;
+    bool bSawMPSpent = false;
     bool bPreparedCombatHP = false;
     static constexpr float FixtureMaxHP = 10000.0f;
     float FixtureEnemyHP = 0.0f;
     FName SwordSkillId;
     FName UnarmedSkillId;
-    TMap<int32, FName> ExpectedSubmittedSkills;
+    FGuid SwordOwnerId;
+    FGuid CombatId;
+    TMap<FGuid, TArray<FSoftObjectPath>> EquippedLoadouts;
     bool bSawRemoteWalking = false;
     bool bRewardRequestSent = false;
     AGameplayPlayerController* Host = nullptr;

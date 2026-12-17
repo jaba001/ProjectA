@@ -21,6 +21,7 @@
 #include "Particles/ParticleModuleRequired.h"
 #include "Particles/Lifetime/ParticleModuleLifetime.h"
 #include "Particles/Velocity/ParticleModuleVelocity.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Sound/SoundBase.h"
 #include "TimerManager.h"
 
@@ -218,6 +219,11 @@ bool CombatSkillPresentation::Prepare(UWorld* World, const TArray<FCombatRoundSk
         PreparedAssets.Reset();
         return true;
     }
+    TRACE_CPUPROFILER_EVENT_SCOPE(ProjectA_SkillEffectPrepare);
+    // Measure the editor-only compile wait separately from synchronous asset resolution.
+    // 에디터 전용 컴파일 대기를 동기 에셋 해석과 구분해 측정합니다.
+    const double PrepareStarted = FPlatformTime::Seconds();
+    double CompileWaitSeconds = 0.0;
     TArray<TObjectPtr<UObject>> Assets;
     const auto Fail = [&OutError](const FCombatRoundSkill& Skill, const FString& Path, const TCHAR* Reason)
     {
@@ -240,7 +246,9 @@ bool CombatSkillPresentation::Prepare(UWorld* World, const TArray<FCombatRoundSk
 #if WITH_EDITORONLY_DATA
                     // Loading the package starts asynchronous Niagara compilation; include GPU shaders before accepting the loadout.
                     // 패키지 로드가 비동기 Niagara 컴파일을 시작하므로 장착 승인 전에 GPU 셰이더까지 준비합니다.
+                    const double WaitStarted = FPlatformTime::Seconds();
                     System->WaitForCompilationComplete(true, false);
+                    CompileWaitSeconds += FPlatformTime::Seconds() - WaitStarted;
 #endif
                     if (!System->IsReadyToRun()) return Fail(Skill, System->GetPathName(), TEXT("이펙트 실행 준비가 끝나지 않았습니다. 잠시 후 다시 시도하고 계속 실패하면 에셋 컴파일 로그를 확인하세요."));
                     if (!System->IsValid()) return Fail(Skill, System->GetPathName(), TEXT("Niagara 이펙트의 스크립트 또는 이미터 구성이 유효하지 않습니다. 에셋 컴파일 로그를 확인하세요."));
@@ -271,6 +279,8 @@ bool CombatSkillPresentation::Prepare(UWorld* World, const TArray<FCombatRoundSk
     {
         if (!PreparedAssets.Contains(Asset)) UE_LOG(LogCombatSkillPresentation, Log, TEXT("Effect ready before combat execution Asset=%s / 전투 실행 전 스킬 효과 준비 완료"), *Asset->GetPathName());
     }
+    const double TotalMs = (FPlatformTime::Seconds() - PrepareStarted) * 1000.0;
+    UE_LOG(LogCombatSkillPresentation, Log, TEXT("[Perf] Effect preparation Skills=%d Assets=%d CompileWait=%.1fms Total=%.1fms / 스킬 효과 준비 시간"), Skills.Num(), Assets.Num(), CompileWaitSeconds * 1000.0, TotalMs);
     PreparedAssets = MoveTemp(Assets);
     return true;
 }
