@@ -182,7 +182,9 @@ void UEncyclopediaWidget::NativeOnInitialized()
     DetailTitle = MakeText(FText::GetEmpty(), 32, true);
     DetailContent->AddChildToVerticalBox(DetailTitle)->SetPadding(FMargin(0.0f, 0.0f, 24.0f, 20.0f));
     DetailBody = MakeText(FText::GetEmpty(), 21);
-    DetailBody->SetLineHeightPercentage(1.2f);
+    // Keep the line height a multiple of 0.25: the engine's wrapped-line check compares float sums exactly, and 1.2 made long paragraphs fail it by a rounding error.
+    // 줄 높이는 0.25의 배수로 둡니다. 엔진의 줄바꿈 검사가 float 합을 정확히 비교하므로 1.2에서는 긴 문단이 반올림 오차로 ensure에 걸렸습니다.
+    DetailBody->SetLineHeightPercentage(1.25f);
     DetailContent->AddChildToVerticalBox(DetailBody)->SetPadding(FMargin(0.0f, 0.0f, 24.0f, 0.0f));
     Theme.ApplyControls(WidgetTree);
     SelectCategory(static_cast<int32>(ActiveCategory));
