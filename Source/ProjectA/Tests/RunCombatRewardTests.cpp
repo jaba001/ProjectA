@@ -3,6 +3,7 @@
 #include "Misc/AutomationTest.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Game/Run/RunCombatRewards.h"
+#include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunItemRarityProbabilities.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunSaveGame.h"
@@ -128,6 +129,99 @@ bool FRunCombatRewardBuildTest::RunTest(const FString& Parameters)
     FRunGoldRewardState MixedReward;
     if (!TestTrue(TEXT("Combat rewards include supported shields and bows and ignore an unrelated shop filter"), RunCombatRewards::Build(TEXT("Combat_01"), Mixed, Fixture.Rules, {7, 7, 7}, Random, MixedReward, Error) && MixedReward.ItemChoices.Num() == 3 && MixedReward.BonusGold == 7)) return false;
     for (const FRunItemDefinition& Item : MixedReward.ItemChoices) TestEqual(TEXT("Only items matching the frozen skill weapon query receive skills"), Item.GrantedSkills.Num(), Fixture.Rules.WeaponQuery.Matches(Item.Tags) ? 1 : 0);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunItemOriginTest, "ProjectA.Run.Reward.Items.AcquisitionSources", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunItemOriginTest::RunTest(const FString& Parameters)
+{
+    FCombatRewardFixture Fixture;
+    FRunItemShopState& Shop = Fixture.Shop;
+    Shop.SelectionVersion = 1;
+    FText Error;
+    if (!RunItemShopCatalog::Load(Shop.Catalog, Error))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+    int32 Specialties = 0;
+    int32 Uniques = 0;
+    TMap<FGameplayTag, int32> TownCounts;
+    TMap<FName, int32> MonsterCounts;
+    const FGameplayTag Theme = FGameplayTag::RequestGameplayTag(TEXT("Town.Theme"));
+    for (const FRunItemDefinition& Item : Shop.Catalog)
+    {
+        if (Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag()))
+        {
+            ++Specialties;
+            for (const FGameplayTag& Tag : Item.Tags) if (Tag.MatchesTag(Theme)) ++TownCounts.FindOrAdd(Tag);
+        }
+        else if (Item.Tags.HasTag(RunItemCatalog::GetMonsterUniqueTag()))
+        {
+            ++Uniques;
+            ++MonsterCounts.FindOrAdd(Item.DropMonsterId);
+        }
+        else TestTrue(TEXT("일반 장비의 공통 태그"), Item.Tags.HasTag(RunItemCatalog::GetCommonTag()));
+    }
+    TestEqual(TEXT("특산품 수"), Specialties, 58);
+    TestEqual(TEXT("유니크 수"), Uniques, 24);
+    TestEqual(TEXT("특산품 보유 마을 수"), TownCounts.Num(), 40);
+    TestEqual(TEXT("전리품 보유 몬스터 수"), MonsterCounts.Num(), 12);
+    for (const auto& Pair : TownCounts) TestEqual(Pair.Key.ToString(), Pair.Value, 2);
+    for (const auto& Pair : MonsterCounts) TestEqual(Pair.Key.ToString(), Pair.Value, 2);
+    TArray<int32> Common;
+    if (!RunItemRarityProbabilities::GetEligibleIndices(Shop.Catalog, Shop.RarityProbabilities, FGameplayTagQuery(), Common, Error, &Fixture.Rules, true)) return false;
+    TestEqual(TEXT("공통 풀의 장착 가능 후보"), Common.Num(), 323);
+    for (int32 Index : Common) TestTrue(TEXT("특산품·유니크 제외"), Shop.Catalog[Index].Tags.HasTag(RunItemCatalog::GetCommonTag()));
+
+    const FGameplayTagQuery Weapons = FGameplayTagQuery::MakeQuery_MatchTag(RunItemShopCatalog::GetWeaponTag());
+    const FGameplayTag Volcano = FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.Volcano"));
+    if (!RunItemShopCatalog::BeginVisit(Shop, TEXT("Shop_Item_Basic"), Weapons, 0, Error, &Fixture.Rules, Volcano)) return false;
+    if (!TestEqual(TEXT("일반 5종과 특산 무기 1종"), Shop.Offers.Num(), 6)) return false;
+    Shop.Offers.Last().bSold = true;
+    const FRunItemShopOffer Specialty = Shop.Offers.Last();
+    TestTrue(TEXT("용암 마을 특산 무기"), Specialty.Item.Tags.HasTagExact(Volcano) && Specialty.Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag()));
+    if (!RunItemShopCatalog::Reroll(Shop, Error, &Fixture.Rules)) return false;
+    TestTrue(TEXT("리롤 후에도 판매 여부와 사본 ID 보존"), Shop.Offers.Last().bSold && Shop.Offers.Last().Item.ItemInstanceId == Specialty.Item.ItemInstanceId);
+    Shop.ActiveTownTag = FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.Basic"));
+    TestFalse(TEXT("다른 마을 특산 진열 거절"), RunItemShopCatalog::Validate(Shop, Error, &Fixture.Rules));
+    Shop.ActiveTownTag = Volcano;
+
+    TArray<FRunMonsterDefinition> Roster;
+    Roster.AddDefaulted_GetRef().MonsterId = TEXT("Wolf");
+    TestTrue(TEXT("편성에 없는 몬스터 전리품 제외"), RunCombatRewards::FindMonsterDrops(Shop, Roster, TEXT("Bear")).IsEmpty());
+    const TArray<int32> Drops = RunCombatRewards::FindMonsterDrops(Shop, Roster, TEXT("Wolf"));
+    if (!TestEqual(TEXT("편성에 포함된 늑대의 전리품 후보"), Drops.Num(), 2)) return false;
+    const RunCombatRewards::FHuntEncounter Hunt{Roster, 1};
+    const FString Header = TEXT("PvE 번호,사냥 목표 몬스터 ID,전리품 ID,드롭 확률(만분율)\n");
+    const FString First = FString::Printf(TEXT("1,Wolf,%s,10000\n"), *Shop.Catalog[Drops[0]].ItemId.ToString());
+    const FString Second = FString::Printf(TEXT("1,Wolf,%s,1\n"), *Shop.Catalog[Drops[1]].ItemId.ToString());
+    TestTrue(TEXT("미지정 사냥 규칙 허용"), RunCombatRewards::LoadHuntRulesFromString(Header, Shop, Error));
+    TestFalse(TEXT("합산 확률 초과 거부"), RunCombatRewards::LoadHuntRulesFromString(Header + First + Second, Shop, Error));
+    TestFalse(TEXT("다른 몬스터 전리품 거부"), RunCombatRewards::LoadHuntRulesFromString(Header + First.Replace(TEXT(",Wolf,"), TEXT(",Bear,")), Shop, Error));
+    if (!RunCombatRewards::LoadHuntRulesFromString(Header + First, Shop, Error)) return false;
+    FRandomStream Random(227);
+    FRunGoldRewardState Reward;
+    if (!RunCombatRewards::Build(TEXT("Combat_01"), Shop, Fixture.Rules, {5, 7, 10}, Random, Reward, Error, &Hunt)) return false;
+    TestEqual(TEXT("드롭 성공 시 세 번째 칸은 지정된 유니크"), Reward.ItemChoices.Last().ItemId, Shop.Catalog[Drops[0]].ItemId);
+    TestFalse(TEXT("확정하지 않은 전리품 거절"), RunCombatRewards::Validate(Reward, Shop, Fixture.Rules, {5, 7, 10}, Error));
+    TStrongObjectPtr<URunSaveGame> Save(NewObject<URunSaveGame>());
+    Save->ItemShopState = Shop;
+    Save->WeaponSkillRules = Fixture.Rules;
+    Save->GoldRewardState = Reward;
+    TArray<uint8> Bytes;
+    if (!TestTrue(TEXT("사냥 규칙과 전리품 선택지 저장"), UGameplayStatics::SaveGameToMemory(Save.Get(), Bytes))) return false;
+    TStrongObjectPtr<URunSaveGame> Restored(Cast<URunSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes)));
+    if (!TestNotNull(TEXT("사냥 보상 복원"), Restored.Get())) return false;
+    TestEqual(TEXT("추첨값 재사용"), Restored->GoldRewardState.HuntRoll, Reward.HuntRoll);
+    TestTrue(TEXT("저장된 편성·규칙·사본 일치"), RunCombatRewards::Validate(Restored->GoldRewardState, Restored->ItemShopState, Restored->WeaponSkillRules, {5, 7, 10}, Error, &Hunt));
+    Restored->GoldRewardState.HuntRoll = INDEX_NONE;
+    TestFalse(TEXT("유니크 당첨 규칙의 추첨값 누락 거절"), RunCombatRewards::Validate(Restored->GoldRewardState, Restored->ItemShopState, Restored->WeaponSkillRules, {5, 7, 10}, Error, &Hunt));
+    Roster[0].MonsterId = TEXT("Bear");
+    TestFalse(TEXT("사냥 목표가 편성에 없으면 유니크 거절"), RunCombatRewards::Validate(Reward, Shop, Fixture.Rules, {5, 7, 10}, Error, &Hunt));
+    if (!RunCombatRewards::Build(TEXT("Combat_01"), Shop, Fixture.Rules, {5, 7, 10}, Random, Reward, Error, &Hunt)) return false;
+    TestTrue(TEXT("목표 없는 전투에는 추첨 없이 공통 무기 세 종"), Reward.HuntRoll == INDEX_NONE && Reward.ItemChoices.Last().Tags.HasTag(RunItemCatalog::GetCommonTag()));
     return true;
 }
 

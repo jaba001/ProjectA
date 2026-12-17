@@ -4,6 +4,7 @@
 #include "Engine/Texture2D.h"
 #include "Game/Run/RunItemShopTypes.h"
 #include "ProjectA.h"
+#include "UI/Gameplay/RunItemPresentation.h"
 #include "UI/Theme/DemonicUITheme.h"
 
 void WheatShopArt::SetTile(UImage* Image, int32 Index)
@@ -27,8 +28,9 @@ void WheatShopArt::SetTile(UImage* Image, int32 Index)
     Image->SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 
-void WheatShopArt::SetIcon(UImage* Image, const FRunItemDefinition& Item)
+void WheatShopArt::SetIcon(UImage* Image, const FRunItemDefinition& Item, const FRunWeaponRarityRule* Rarity)
 {
+    if (!Image || RunItemPresentation::TrySetIllustration(Image, Item.ItemId, Rarity)) return;
     static const FName IconTags[] =
     {
         TEXT("Item.Weapon.Sword"), TEXT("Item.Weapon.Shield"), TEXT("Item.Weapon.Bow"), TEXT("Item.Weapon.Dagger"),

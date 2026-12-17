@@ -50,7 +50,10 @@ C++ 파일 추가·삭제 후 프로젝트 파일 재생성:
 
 | CSV | 내용 |
 |---|---|
-| `ITEM_DESIGN_DRAFT`* | 아이템 103종 |
+| `ITEM_DESIGN_DRAFT`* | 장비 405종과 획득처·AI·옵션 태그 |
+| `ITEM_PASSIVES` | 패시브 효과·내부 쿨타임·기동 비용 |
+| `MONSTER_DROPS`* | PvE별 사냥 목표와 유니크 드롭 만분율. 비어 있으면 공통 무기 3종 |
+| `WEAPON_LOADOUTS` · `WEAPON_ACTIVES` | 무기별 액티브 연결과 63종의 판정·충전·자원 |
 | `ITEM_RARITY_PROBABILITIES`* | 등급 확률 |
 | `SKILL_BALANCE`* | 스킬 62종 위력·MP·선딜 |
 | `SKILL_RARITY_PROBABILITIES`* | 장비×스킬 등급 가중치 |

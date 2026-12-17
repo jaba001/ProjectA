@@ -5,6 +5,7 @@
 #include "Game/Run/RunWeaponSkillTypes.h"
 
 struct FRunPotionDefinition;
+class UImage;
 class USkillDefinitionDataAsset;
 
 namespace RunItemPresentation
@@ -18,6 +19,9 @@ namespace RunItemPresentation
         FLinearColor Color = FLinearColor::White;
     };
 
+    inline constexpr float IconSize = 44.f;
+    bool TrySetIllustration(UImage* Image, FName ItemId, const FRunWeaponRarityRule* Rarity);
+    void SetItemIcon(UImage* Image, const FRunItemDefinition& Item, const FRunWeaponRarityRule* Rarity = nullptr);
     FText SlotName(FGameplayTag Slot);
     const FRunWeaponRarityRule* FindRarity(const FRunItemDefinition& Item, const TArray<FRunWeaponRarityRule>& Rarities);
     const FRunWeaponRarityRule* FindRarity(const FRunPotionDefinition& Potion, const TArray<FRunWeaponRarityRule>& Rarities);
@@ -39,6 +43,7 @@ namespace RunItemPresentation
     // 같은 장비 프로필의 모든 아이템에 공통인 장착 위치·탄약 문구이며 아이템별 무기 피해량은 제외합니다.
     FText EquipmentSlotDescription(const FRunItemDefinition& Item);
     FText EquipmentDescription(const FRunItemDefinition& Item);
+    FText EquipmentDetails(const FRunItemDefinition& Item);
     // Applied combat numbers and stat bonuses of an item, one line per group; empty when it has none.
     // 아이템에 적용되는 전투 수치와 능력치 보너스를 묶음별 한 줄로 표시하며 없으면 비어 있습니다.
     FText DesignStats(const FRunItemDefinition& Item);

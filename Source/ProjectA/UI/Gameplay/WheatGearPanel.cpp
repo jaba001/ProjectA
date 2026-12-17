@@ -25,13 +25,20 @@ namespace
         Label->SetToolTipText(Value);
     }
 
-    FText GearSummary(const FRunItemDefinition& Item)
+    FText GearSummary(const FRunItemDefinition& Item, bool bShowActions)
     {
-        const FString Stats = RunItemPresentation::DesignStats(Item).ToString().Replace(TEXT("\n"), TEXT(" · "));
-        const FText Skills = RunItemPresentation::GrantedSkills(Item, false);
-        if (Stats.IsEmpty()) return Skills;
-        if (Skills.IsEmpty()) return FText::FromString(Stats);
-        return FText::Format(FText::FromString(TEXT("{0} · {1}")), FText::FromString(Stats), Skills);
+        // Fit both equipped hands on one line. Each item's hover still exposes its complete action list.
+        // 양손의 수치를 한 줄에 맞추고 전체 액티브 목록은 아이템 툴팁에서 보여 줍니다.
+        FString Stats = RunItemPresentation::DesignStats(Item).ToString().Replace(TEXT("\n"), TEXT(" · "));
+        Stats.ReplaceInline(TEXT("물리 피해 감소"), TEXT("방어"));
+        Stats.ReplaceInline(TEXT("물리 피해"), TEXT("물리"));
+        Stats.ReplaceInline(TEXT("마법 피해"), TEXT("마법"));
+        if (bShowActions)
+        {
+            const int32 Count = RunItemPresentation::SkillDetails(Item).Num();
+            if (Count > 0) Stats += FString::Printf(TEXT("%s액티브 %d개"), Stats.IsEmpty() ? TEXT("") : TEXT(" · "), Count);
+        }
+        return FText::FromString(Stats);
     }
 
     void SetResource(UTextBlock* Label, UProgressBar* Bar, const TCHAR* Name, float Value, float Maximum)
@@ -66,9 +73,9 @@ void UWheatGearCell::RefreshSlotVisuals(const FRunItemDefinition* Item, FName Em
         return;
     }
 
-    WheatShopArt::SetIcon(CellIcon, *Item);
     CellIcon->SetRenderOpacity(bSupported ? 1.0f : 0.55f);
     const FRunWeaponRarityRule* Rarity = RunItemPresentation::FindRarity(*Item, DisplayedRarities);
+    WheatShopArt::SetIcon(CellIcon, *Item, Rarity);
     const FLinearColor Color = Rarity ? Rarity->Color : FLinearColor::FromSRGBColor(FColor(251, 238, 208));
     IdleColor = FMath::Lerp(IdleColor, Color, 0.6f);
     CellCaption->SetColorAndOpacity(SlotLabel.IsEmpty() ? Color : FLinearColor::FromSRGBColor(FColor(251, 238, 208)));
@@ -126,7 +133,7 @@ void UWheatGearPanel::PreviewItem(const FRunItemDefinition* SelectedItem)
         if (!Member.Items.IsValidIndex(Index) || Seen.Contains(Index)) continue;
         Seen.Add(Index);
         Names.Add(RunItemPresentation::BaseName(Member.Items[Index]));
-        const FText Summary = GearSummary(Member.Items[Index]);
+        const FText Summary = GearSummary(Member.Items[Index], Occupied.Num() == 1);
         if (!Summary.IsEmpty()) Stats.Add(Summary);
     }
     const FText Separator = FText::FromString(TEXT(" · "));
@@ -136,7 +143,7 @@ void UWheatGearPanel::PreviewItem(const FRunItemDefinition* SelectedItem)
     SetGearText(CurrentName, Names.IsEmpty() ? FText::FromString(Anchor.IsValid() ? TEXT("미장착") : TEXT("—")) : FText::Join(Separator, Names));
     SetGearText(CurrentStats, FText::Join(Separator, Stats));
     SetGearText(OfferName, SelectedItem ? RunItemPresentation::BaseName(*SelectedItem) : FText::FromString(TEXT("상품을 선택하세요")));
-    SetGearText(OfferStats, SelectedItem ? GearSummary(*SelectedItem) : FText::GetEmpty());
+    SetGearText(OfferStats, SelectedItem ? GearSummary(*SelectedItem, true) : FText::GetEmpty());
 }
 
 void UWheatGearPanel::RefreshCell(UWheatGearCell* Cell, int32 ItemIndex, FGameplayTag SlotTag, FName EmptyIcon, const TArray<FRunWeaponRarityRule>& Rarities)

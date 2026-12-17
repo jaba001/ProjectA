@@ -346,6 +346,25 @@ bool FPartyAIChargeChoiceTest::RunTest(const FString& Parameters)
     Fixture.Enemy->GetAttributeSet()->InitHP(30.f);
     Context.Rules = {RunItemAiTags::SortLowestHealth};
     TestEqual(TEXT("LowestHealth targets the enemy with the least HP"), Choose().TargetUnitId, 3);
+    FCombatStatusEntry& Poison = View.Units[3].Statuses.AddDefaulted_GetRef();
+    Poison.Status = ProjectACombatTags::Status_Poisoned;
+    Poison.Value = 3;
+    Context.Rules = {RunItemAiTags::FilterPoisoned};
+    TestEqual(TEXT("거리가 멀어도 중독된 대상 우선"), Choose().TargetUnitId, 4);
+    View.Units[3].Statuses.Reset();
+    TestEqual(TEXT("중독이 사라지면 가장 가까운 적으로 복귀"), Choose().TargetUnitId, 3);
+    Context.Rules = {RunItemAiTags::FilterPursue};
+    Context.Memory.PursuitTargetId = 4;
+    TestEqual(TEXT("직전 공격 대상을 한 번 더 추적"), Choose().TargetUnitId, 4);
+    Context.Rules = {RunItemAiTags::FilterRevenge, RunItemAiTags::SkillRevenge};
+    Context.Memory.RevengeTargetId = 4;
+    Command = Choose();
+    TestTrue(TEXT("첫 전사자의 처치자에게 가장 강한 일격"), Command.TargetUnitId == 4 && Command.SkillId == FName(TEXT("Quick")));
+    Context.Rules = {RunItemAiTags::FilterEvadedCaster, RunItemAiTags::SkillQuickResponse};
+    Context.EvadedCasterId = 4;
+    State.Skills[0].WindupSeconds = 0.1f;
+    Command = Choose();
+    TestTrue(TEXT("회피한 시전자에게 준비된 기술 중 가장 짧은 선딜로 응수"), Command.TargetUnitId == 4 && Command.SkillId == FName(TEXT("Quick")));
     // An unaffordable strongest skill no longer holds the unit back.
     // 비용이 부족한 가장 강한 스킬은 더 이상 유닛을 붙잡지 않습니다.
     Context.Rules.Reset();

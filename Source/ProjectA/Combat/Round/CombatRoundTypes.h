@@ -206,6 +206,83 @@ struct PROJECTA_API FCombatMeleeStrike
     FGameplayTag WeaponSlot;
 };
 
+// Equipment modifies an owner's execution copy without changing the source skill ID or its stat scaling.
+// 장비는 원본 스킬 ID와 능력치 산식을 보존하고 소유자의 실행 사본만 변경합니다.
+USTRUCT(BlueprintType)
+struct PROJECTA_API FCombatSkillVariant
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadOnly)
+    int32 UnitId = INDEX_NONE;
+
+    UPROPERTY(BlueprintReadOnly)
+    FGameplayTagContainer OriginalTags;
+
+    UPROPERTY(BlueprintReadOnly)
+    FGameplayTag Shape;
+
+    UPROPERTY(BlueprintReadOnly)
+    float PowerScale = 1.f;
+
+    UPROPERTY(BlueprintReadOnly)
+    float LengthCm = 0.f;
+
+    UPROPERTY(BlueprintReadOnly)
+    float InnerRadiusCm = 0.f;
+
+    UPROPERTY(BlueprintReadOnly)
+    float PulseSeconds = 0.f;
+
+    UPROPERTY(BlueprintReadOnly)
+    float WidthCm = 0.f;
+
+    UPROPERTY(BlueprintReadOnly)
+    float AngleDegrees = 0.f;
+
+    UPROPERTY(BlueprintReadOnly)
+    int32 MinimumTargets = 1;
+
+    UPROPERTY(BlueprintReadOnly)
+    int32 PierceCount = 0;
+
+    UPROPERTY(BlueprintReadOnly)
+    int32 ChainCount = 0;
+
+    UPROPERTY(BlueprintReadOnly)
+    int32 ProjectileCount = 1;
+
+    UPROPERTY(BlueprintReadOnly)
+    float SpreadDegrees = 30.f;
+
+    UPROPERTY(BlueprintReadOnly)
+    bool bFork = false;
+
+    UPROPERTY(BlueprintReadOnly)
+    bool bReturnOnly = false;
+
+    UPROPERTY(BlueprintReadOnly)
+    bool bPersistentArea = false;
+
+    UPROPERTY(BlueprintReadOnly)
+    int32 ExtraTargetId = INDEX_NONE;
+
+    UPROPERTY(BlueprintReadOnly)
+    int32 TargetLimit = 0;
+
+    UPROPERTY(BlueprintReadOnly)
+    bool bRepeatShot = false;
+
+    UPROPERTY(BlueprintReadOnly)
+    float FirstHitScale = 1.f;
+
+    UPROPERTY(BlueprintReadOnly)
+    float PiercedHitScale = 1.f;
+
+    UPROPERTY(BlueprintReadOnly)
+    FGameplayTagContainer Modifiers;
+};
+
 // Round execution values and optional presentation are resolved without activating legacy abilities.
 // 기존 어빌리티를 활성화하지 않고 라운드 실행 수치와 선택적 표현을 해석합니다.
 USTRUCT(BlueprintType)
@@ -215,6 +292,9 @@ struct PROJECTA_API FCombatRoundSkill
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly)
     FName SkillId;
+
+    UPROPERTY(BlueprintReadOnly, Category = "Equipment")
+    FCombatSkillVariant Variant;
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly)
     FText Name;
@@ -530,6 +610,59 @@ struct PROJECTA_API FCombatRoundUnitView
     // SkillIds 항목별 남은 자동 전투 쿨타임(초)입니다.
     UPROPERTY(BlueprintReadOnly)
     TArray<float> SkillCooldowns;
+
+    // Store hit history per combatant so separate battles never share reaction windows.
+    // 반응 조건이 전투 사이에 공유되지 않도록 유닛별 피격 이력을 저장합니다.
+    UPROPERTY()
+    float LastMovementSeconds = 0.f;
+
+    UPROPERTY()
+    float LastDirectHitSeconds = -1.f;
+
+    UPROPERTY()
+    float LastMeleeHitSeconds = -1.f;
+
+    UPROPERTY()
+    int32 LastAttackerId = INDEX_NONE;
+
+    UPROPERTY()
+    float StoredDirectLoss = 0.f;
+
+    UPROPERTY()
+    float IncomingMeleeUntil = -1.f;
+
+    UPROPERTY()
+    float BraceUntil = -1.f;
+
+    UPROPERTY()
+    float NextAttackPenalty = 0.f;
+
+    UPROPERTY()
+    bool bPenaltyMeleeOnly = false;
+
+    UPROPERTY()
+    bool bInterruptRequested = false;
+
+    UPROPERTY()
+    int32 WeaponHitCount = 0;
+
+    UPROPERTY()
+    float ArmorWeakenedUntil = -1.f;
+
+    UPROPERTY(NotReplicated)
+    bool bArmorWeaknessExtended = false;
+
+    UPROPERTY(NotReplicated)
+    FGameplayTagContainer SeamSlots;
+
+    UPROPERTY(NotReplicated)
+    TArray<FIntPoint> SeamContacts;
+
+    UPROPERTY()
+    float NextApproachUntil = -1.f;
+
+    UPROPERTY()
+    float SlipUntil = -1.f;
 };
 
 USTRUCT(BlueprintType)

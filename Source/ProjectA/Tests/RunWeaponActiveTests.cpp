@@ -1,0 +1,194 @@
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "AbilitySystemComponent.h"
+#include "Combat/Round/CombatSkillEffectActor.h"
+#include "Combat/Round/CombatSkillExecutor.h"
+#include "Combat/Round/CombatSkillVariants.h"
+#include "Combat/Round/CombatStatusRules.h"
+#include "Components/CapsuleComponent.h"
+#include "Engine/World.h"
+#include "GAS/Attribute/AS_Unit.h"
+#include "GAS/CombatGameplayTags.h"
+#include "Game/Run/RunEquipmentCatalog.h"
+#include "Game/Run/RunEquipmentTypes.h"
+#include "Game/Run/RunItemCatalog.h"
+#include "Game/Run/RunWeaponActives.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "Unit/UnitBase.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunWeaponActiveCatalogTest, "ProjectA.Run.WeaponActives.Catalog", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
+{
+    TArray<FRunItemDefinition> Items;
+    FText Error;
+    if (!RunItemCatalog::Load(Items, nullptr, Error))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+    TSet<FName> Seen;
+    int32 Count = 0;
+    for (const FRunItemDefinition& Item : Items)
+    {
+        const auto Preview = RunWeaponActives::Preview(Item.Tags);
+        if (Preview.IsEmpty()) continue;
+        ++Count;
+        const FString Id = Item.ItemId.ToString();
+        FRunEquipmentVisual Main;
+        Main.SlotTag = URunEquipmentCatalog::GetWeaponSlot(0);
+        Main.WeaponSkillAssets = Item.FixedSkills;
+        Main.ItemTags = Item.Tags;
+        Main.PhysicalReduction = Item.PhysicalReduction;
+        TArray<FRunEquipmentVisual> Equipment = {Main};
+        const bool bDagger = Item.Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Dagger")));
+        for (int32 TestIndex = 0; TestIndex < (bDagger ? 2 : 1); ++TestIndex)
+        {
+            if (TestIndex == 1)
+            {
+                Equipment.Add(Main);
+                Equipment[1].SlotTag = URunEquipmentCatalog::GetWeaponSlot(1);
+            }
+            FCombatRoundUnitView Unit;
+            Unit.UnitId = 5;
+            TArray<FCombatRoundSkill> Skills;
+            TSet<FSoftObjectPath> Replaced;
+            if (!RunWeaponActives::Append(Equipment, Unit, Skills, Replaced, Error))
+            {
+                AddError(Id + TEXT(" · ") + Error.ToString());
+                continue;
+            }
+            TestTrue(*Id, !Skills.IsEmpty() && Skills.Num() == Unit.SkillIds.Num());
+            bool bBasic = false;
+            for (const FSoftObjectPath& Asset : Item.FixedSkills) TestTrue(*Id, Replaced.Contains(Asset));
+            for (const FCombatRoundSkill& Skill : Skills)
+            {
+                Seen.Add(Skill.SkillId);
+                TestTrue(*Id, CombatRoundRules::IsValidSkill(Skill));
+                TestTrue(*Id, CombatSkillVariants::Find(Skills, Skill.SkillId, Unit.UnitId) == &Skill);
+                TestNull(*Id, CombatSkillVariants::Find(Skills, Skill.SkillId, Unit.UnitId + 1));
+                TestTrue(*Id, Skill.CooldownSeconds > 0.f && Skill.EffectTags.HasTagExact(FGameplayTag::RequestGameplayTag(Skill.SkillId)));
+                if (Skill.SkillId == TEXT("Skill.Active.Venom"))
+                {
+                    TestEqual(TEXT("맹독 찌르기 단검 수에 따른 손별 타격"), Skill.MeleeStrikes.Num(), TestIndex == 0 ? 0 : 2);
+                    TestEqual(TEXT("손별 계수"), Skill.Variant.PowerScale, TestIndex == 0 ? 1.f : 0.6f);
+                    if (TestEqual(TEXT("맹독 기본 부여"), Skill.StatusApplications.Num(), 1)) TestEqual(TEXT("한 손 중독 3, 쌍수 중독 2씩"), Skill.StatusApplications[0].Value, TestIndex == 0 ? 3 : 2);
+                }
+                if (Skill.SkillId == TEXT("Skill.Active.Echo"))
+                {
+                    TestFalse(TEXT("맥동하는 고리의 빈 중앙"), CombatSkillVariants::Intersects(Skill.Variant, FVector(199.f, 0.f, 0.f), 35.f, 80.f));
+                    TestTrue(TEXT("맥동하는 고리의 타격 경계"), CombatSkillVariants::Intersects(Skill.Variant, FVector(200.f, 0.f, 0.f), 35.f, 80.f));
+                }
+                if (Skill.SkillId == TEXT("Skill.Active.Rain")) TestFalse(TEXT("화살비의 근접 판정 배제"), Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Melee));
+                bBasic |= Skill.MPCost == 0 && Skill.AmmoCost == 0;
+            }
+            TestTrue(*Id, bBasic);
+        }
+    }
+    TestEqual(TEXT("Every weapon other than quivers grants an action"), Count, 86);
+    TestEqual(TEXT("Every authored active has a valid weapon loadout"), Seen.Num(), 63);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunWeaponActiveHitTest, "ProjectA.Run.WeaponActives.HitAndCosts", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunWeaponActiveHitTest::RunTest(const FString& Parameters)
+{
+    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true).CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false);
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+    if (!TestNotNull(TEXT("액티브 판정 월드"), World)) return false;
+    ON_SCOPE_EXIT
+    {
+        World->DestroyWorld(false);
+    };
+    FCombatRoundView View;
+    View.Units.SetNum(2);
+    for (int32 Index = 0; Index < 2; ++Index)
+    {
+        FCombatRoundUnitView& Entry = View.Units[Index];
+        Entry.UnitId = Index + 1;
+        Entry.bEnemy = Index != 0;
+        Entry.Unit = World->SpawnActor<AUnitBase>(FVector(Index * 125.f, 0.f, 100.f), FRotator::ZeroRotator);
+        if (!TestNotNull(TEXT("전투 대상"), Entry.Unit.Get())) return false;
+        Entry.Unit->SetTeam(Entry.bEnemy ? ETeam::Enemy : ETeam::Player);
+        Entry.Unit->UnitIndex = Entry.UnitId;
+        Entry.Unit->GetCapsuleComponent()->SetCollisionObjectType(ECC_Pawn);
+        Entry.Unit->GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+        Entry.Unit->GetCapsuleComponent()->SetCollisionResponseToAllChannels(ECR_Ignore);
+        UAbilitySystemComponent* ASC = Entry.Unit->GetAbilitySystemComponent();
+        ASC->InitAbilityActorInfo(Entry.Unit, Entry.Unit);
+        ASC->AddAttributeSetSubobject(Entry.Unit->GetAttributeSet());
+        Entry.HP = Entry.bEnemy ? 100.f : 50.f;
+        Entry.Unit->GetAttributeSet()->InitMaxHP(100.f);
+        Entry.Unit->GetAttributeSet()->InitHP(Entry.HP);
+    }
+    FCombatRoundUnitView& Caster = View.Units[0];
+    FCombatRoundUnitView& Target = View.Units[1];
+    FRunEquipmentVisual Weapon;
+    Weapon.SlotTag = URunEquipmentCatalog::GetWeaponSlot(0);
+    Weapon.ItemTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Dagger")));
+    if (!TestTrue(TEXT("정찰 단검 태그"), RunWeaponActives::AppendTags(TEXT("Common_Dagger_Open"), Weapon.ItemTags))) return false;
+    TSet<FSoftObjectPath> Replaced;
+    TArray<FCombatRoundSkill> Skills;
+    FText Error;
+    if (!TestTrue(TEXT("한 손 단검 액티브"), RunWeaponActives::Append({Weapon}, Caster, Skills, Replaced, Error))) return false;
+    TestFalse(TEXT("단검 한 자루로는 이중타격 불가"), Caster.SkillIds.Contains(TEXT("Skill.Active.Twin")));
+    const FCombatRoundSkill* Extract = CombatSkillVariants::Find(Skills, TEXT("Skill.Active.Extract"), Caster.UnitId);
+    if (!TestNotNull(TEXT("독 뽑기"), Extract)) return false;
+    TestEqual(TEXT("독 뽑기 충전"), Extract->CooldownSeconds, 3.3f);
+    TestFalse(TEXT("중독 필요"), RunWeaponActives::MeetsTargetRule(View, 0, 1, *Extract));
+    CombatStatusRules::AddValueStatus(Target.Statuses, ProjectACombatTags::Status_Poisoned, 3, CombatStatusRules::FTuning());
+    TestTrue(TEXT("중독 조건 성립"), RunWeaponActives::MeetsTargetRule(View, 0, 1, *Extract));
+    FCombatRoundSkill Hit = *Extract;
+    Hit.Power = 10.f;
+    RunWeaponActives::PrepareHit(View, Caster.Unit, Target, Hit);
+    if (!TestTrue(TEXT("GAS 직접 피해"), CombatSkillExecution::ApplyEffect(Caster.Unit, Target.Unit, Hit))) return false;
+    RunWeaponActives::AfterHit(View, Caster.Unit, Target, Hit);
+    TestEqual(TEXT("중독 3 소모 시 기본 10과 추가 13 피해"), Target.Unit->GetAttributeSet()->GetHP(), 77.f);
+    TestEqual(TEXT("중독 3 소모 시 4 회복"), Caster.Unit->GetAttributeSet()->GetHP(), 54.f);
+    TestFalse(TEXT("소모한 중독 재사용 금지"), RunWeaponActives::MeetsTargetRule(View, 0, 1, Hit));
+    FRunEquipmentVisual Staff;
+    Staff.SlotTag = Weapon.SlotTag;
+    if (!TestTrue(TEXT("독샘 스태프 태그"), RunWeaponActives::AppendTags(TEXT("Common_Staff_VenomBloom"), Staff.ItemTags))) return false;
+    if (!TestTrue(TEXT("포자 구름 액티브"), RunWeaponActives::Append({Staff}, Caster, Skills, Replaced, Error))) return false;
+    const FCombatRoundSkill* Cloud = CombatSkillVariants::Find(Skills, TEXT("Skill.Active.Spore"), Caster.UnitId);
+    if (!TestNotNull(TEXT("포자 구름"), Cloud)) return false;
+    ACombatSkillEffectActor* Area = World->SpawnActor<ACombatSkillEffectActor>();
+    if (!TestNotNull(TEXT("지속 범위"), Area)) return false;
+    int32 Pulses = 0;
+    Area->OnImpact.AddLambda([&Pulses](AUnitBase*, AUnitBase*, float) { ++Pulses; });
+    Area->InitializeEffect(Caster.Unit, Target.Unit, Target.Unit->GetActorLocation(), *Cloud, View.Units);
+    Area->AdvanceEffect(0.5f);
+    TestEqual(TEXT("첫 구간 중복 타격 금지"), Pulses, 1);
+    Area->AdvanceEffect(1.6f);
+    TestEqual(TEXT("1초와 2초의 두 타격 보존"), Pulses, 3);
+    Area->AdvanceEffect(1.f);
+    TestEqual(TEXT("3초 만료 시 추가 타격 금지"), Pulses, 3);
+    TestTrue(TEXT("구름 만료"), Area->HasResolved());
+    FRunEquipmentVisual Seam;
+    Seam.SlotTag = Weapon.SlotTag;
+    Seam.ItemTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Dagger")));
+    if (!TestTrue(TEXT("이음새 태그"), RunWeaponActives::AppendTags(TEXT("Common_Dagger_Seam"), Seam.ItemTags))) return false;
+    if (!TestTrue(TEXT("실밥 뜯기 액티브"), RunWeaponActives::Append({Seam}, Caster, Skills, Replaced, Error))) return false;
+    const FCombatRoundSkill* Unpick = CombatSkillVariants::Find(Skills, TEXT("Skill.Active.Unpick"), Caster.UnitId);
+    if (!TestNotNull(TEXT("실밥 뜯기"), Unpick)) return false;
+    Hit = *Unpick;
+    Hit.EffectTags.RemoveTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Unpick")));
+    Hit.EffectTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Strike")));
+    RunWeaponActives::AfterHit(View, Caster.Unit, Target, Hit);
+    Hit.DamageWeaponSlot = URunEquipmentCatalog::GetWeaponSlot(1);
+    RunWeaponActives::AfterHit(View, Caster.Unit, Target, Hit);
+    TestFalse(TEXT("다른 손은 약화 횟수 제외"), RunWeaponActives::MeetsTargetRule(View, 0, 1, *Unpick));
+    Hit.DamageWeaponSlot = Seam.SlotTag;
+    RunWeaponActives::AfterHit(View, Caster.Unit, Target, Hit);
+    TestTrue(TEXT("같은 손 2회 적중 시 방어 약화"), RunWeaponActives::MeetsTargetRule(View, 0, 1, *Unpick));
+    RunWeaponActives::AfterHit(View, Caster.Unit, Target, *Unpick);
+    RunWeaponActives::AfterHit(View, Caster.Unit, Target, *Unpick);
+    TestEqual(TEXT("같은 약화 2초 연장은 한 번만 적용"), Target.ArmorWeakenedUntil, View.ElapsedSeconds + 7.f);
+    View.ElapsedSeconds += 7.f;
+    TestFalse(TEXT("약화 만료 시 실밥 뜯기 불가"), RunWeaponActives::MeetsTargetRule(View, 0, 1, *Unpick));
+    return true;
+}
+
+#endif

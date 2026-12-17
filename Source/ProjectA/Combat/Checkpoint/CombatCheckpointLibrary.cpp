@@ -1,5 +1,6 @@
 #include "Combat/Checkpoint/CombatCheckpointLibrary.h"
 #include "Game/Run/RunWeaponSkillRules.h"
+#include "Game/Run/RunEquipmentRules.h"
 #include "Combat/Round/CombatPlanValidator.h"
 #include "Unit/UnitDataRules.h"
 #include "Combat/Library/CombatTargetingLibrary.h"
@@ -55,6 +56,7 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
     OutError = NSLOCTEXT("CombatCheckpoint", "Invalid", "전투 체크포인트가 손상되었거나 현재 콘텐츠와 호환되지 않습니다.");
     const bool bRound = Checkpoint.SchemaVersion == CurrentSchemaVersion;
     const bool bLegacyOffline = Checkpoint.Identity.Origin == ERunIdentityOrigin::LegacyOffline;
+    TMap<int32, TArray<FRunEquipmentVisual>> ActiveEquipment;
     if (Checkpoint.SchemaVersion < 1
         || Checkpoint.SchemaVersion > CurrentSchemaVersion
         || Checkpoint.ContentVersion != CurrentContentVersion
@@ -82,6 +84,13 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
     if (!URunIdentityLibrary::ValidateIdentity(Checkpoint.Identity, Party, OutError))
     {
         return false;
+    }
+    // Rebuild only saved weapon actions from the owner's loadout, never from an untrusted action ID alone.
+    // 저장된 무기 액티브는 식별자만 믿지 않고 소유자의 장착 정보로 다시 구성합니다.
+    const FGameplayTag Active = FGameplayTag::RequestGameplayTag(TEXT("Skill.Active"));
+    for (const FCombatCheckpointRoundPlan& Plan : Checkpoint.RoundPlans)
+    {
+        if (FGameplayTag::RequestGameplayTag(Plan.Command.SkillId, false).MatchesTag(Active)) ActiveEquipment.Add(Plan.UnitId);
     }
     OutError = NSLOCTEXT("CombatCheckpoint", "Units", "전투 체크포인트의 유닛·소유권·스탯·장착·점유 정보가 올바르지 않습니다.");
     TSet<FGuid> UnitIds;
@@ -170,6 +179,11 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
                 return false;
             }
             PartySlots.Add(Unit.PartySlot);
+            if (TArray<FRunEquipmentVisual>* Equipment = ActiveEquipment.Find(Unit.RoundUnitId))
+            {
+                FText EquipmentError;
+                if (!RunEquipmentRules::BuildVisuals(*Member, *Equipment, EquipmentError, false)) return false;
+            }
             if (!FCharacterAppearanceSelection::StaticStruct()->CompareScriptStruct(&Member->Appearance, &Unit.Appearance, 0)) return false;
             LivingPlayers += !Unit.bDead ? 1 : 0;
         }
@@ -258,7 +272,6 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
     {
         return false;
     }
-    if (bRound && !CombatPlanValidation::ValidateCheckpointPlans(Checkpoint, OutError, WeaponSkillRules)) return false;
     if (Checkpoint.bHasOpponentSnapshot)
     {
         if (!IsAssetPath(Checkpoint.OpponentCatalog))
@@ -299,6 +312,7 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
             {
                 return false;
             }
+            if (TArray<FRunEquipmentVisual>* Equipment = ActiveEquipment.Find(Unit.RoundUnitId)) *Equipment = MoveTemp(Build.Visuals);
             for (int32 SkillIndex = 0; SkillIndex < Build.Skills.Num(); ++SkillIndex)
             {
                 const USkillDefinitionDataAsset* Skill = Build.Skills[SkillIndex];
@@ -317,6 +331,7 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
             return false;
         }
     }
+    if (bRound && !CombatPlanValidation::ValidateCheckpointPlans(Checkpoint, OutError, WeaponSkillRules, &ActiveEquipment)) return false;
     OutError = FText::GetEmpty();
     return true;
 }

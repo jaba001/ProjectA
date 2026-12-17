@@ -5,6 +5,7 @@
 #include "Components/Button.h"
 #include "Game/Run/RunItemSaleTypes.h"
 #include "Game/Run/RunTypes.h"
+#include "Game/Run/RunWeaponActives.h"
 #include "Game/Run/RunWeaponSkillTypes.h"
 #include "CharacterInventoryPanel.generated.h"
 
@@ -66,7 +67,7 @@ private:
     UTextBlock* AddText(UVerticalBox* Parent, const FText& Text, int32 FontSize, float BottomPadding = 8.0f);
     void InitializeCategories();
     void AddItem(const FRunItemDefinition& Item, int32 ItemIndex);
-    void AddSkill(const USkillDefinitionDataAsset* Skill);
+    void AddSkill(const USkillDefinitionDataAsset* Skill, const RunWeaponActives::FPreview* Active = nullptr);
     void SelectCategory(int32 CategoryIndex);
     void SelectItem(int32 ItemIndex);
     void RebuildList();
@@ -126,6 +127,8 @@ private:
 
     UPROPERTY(Transient)
     TArray<TObjectPtr<USkillDefinitionDataAsset>> DisplayedSkills;
+
+    TArray<RunWeaponActives::FPreview> DisplayedActives;
 
     UPROPERTY(Transient)
     TObjectPtr<UTextBlock> GoldText;

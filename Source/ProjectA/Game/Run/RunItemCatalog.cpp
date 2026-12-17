@@ -3,7 +3,9 @@
 #include "Combat/Round/CombatRoundTypes.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunItemAiRules.h"
+#include "Game/Run/RunItemPassives.h"
 #include "Game/Run/RunItemShopCatalog.h"
+#include "Game/Run/RunWeaponActives.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -13,6 +15,9 @@
 #include "Types/ProjectACsv.h"
 
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemEquipment, "Item.Equipment");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemCommonSource, "Item.Source.Common");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemTownSpecialty, "Item.Source.Town");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemMonsterUnique, "Item.Source.Monster");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemTwoHanded, "Item.Equip.TwoHanded");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemArmor, "Item.Armor");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemArmorHead, "Item.Armor.Head");
@@ -27,11 +32,58 @@ namespace
     {
         TEXT("아이템 ID"), TEXT("게임 내 이름"), TEXT("분류"), TEXT("장비 종류"), TEXT("슬롯"), TEXT("손"), TEXT("등급"), TEXT("속성"), TEXT("상태이상"), TEXT("스킬 단계"), TEXT("스킬"),
         TEXT("물리 피해"), TEXT("마법 피해"), TEXT("물리 피해 감소"), TEXT("효과"), TEXT("단점"), TEXT("빌드 축"), TEXT("가격(G)"), TEXT("획득 경로"), TEXT("외형 에셋"), TEXT("연동 에셋"), TEXT("상태"), TEXT("비고"),
-        TEXT("최대 HP"), TEXT("최대 HP(%)"), TEXT("힘"), TEXT("민첩"), TEXT("지능"), TEXT("최대 MP"), TEXT("AI 줄")
+        TEXT("최대 HP"), TEXT("최대 HP(%)"), TEXT("힘"), TEXT("민첩"), TEXT("지능"), TEXT("최대 MP"), TEXT("AI 줄"), TEXT("획득 구분"), TEXT("획득 조건"), TEXT("옵션 태그")
     };
     namespace ItemDesignColumn
     {
-        enum Type { Id, Name, Category, EquipmentType, Slot, Hands, Rarity, Element, Status, SkillStage, Skills, Physical, Magic, Reduction, Effect, Drawback, BuildAxis, Price, Acquisition, Visual, Linked, State, Note, StatHP, StatHPPercent, StatStrength, StatAgility, StatIntelligence, StatMP, AiRules };
+        enum Type
+        {
+            Id, Name, Category, EquipmentType, Slot, Hands, Rarity, Element, Status, SkillStage, Skills, Physical, Magic, Reduction,
+            Effect, Drawback, BuildAxis, Price, Acquisition, Visual, Linked, State,
+            Note, StatHP, StatHPPercent, StatStrength, StatAgility, StatIntelligence, StatMP, AiRules, Source, SourceCondition, OptionTags
+        };
+    }
+
+    // Freeze origin and optional skill tags together with each catalog entry.
+    // 획득 조건과 스킬 옵션 태그를 각 카탈로그 항목에 함께 고정합니다.
+    bool ParseItemTags(const TArray<const TCHAR*>& Row, FRunItemDefinition& Item)
+    {
+        const FString Source(Row[ItemDesignColumn::Source]);
+        const FString Condition(Row[ItemDesignColumn::SourceCondition]);
+        if (Source == TEXT("공통") && Condition.IsEmpty()) Item.Tags.AddTag(TAG_ItemCommonSource);
+        else if (Source == TEXT("마을 특산") && !Condition.IsEmpty())
+        {
+            Item.Tags.AddTag(TAG_ItemTownSpecialty);
+            const FGameplayTag Theme = FGameplayTag::RequestGameplayTag(TEXT("Town.Theme"));
+            TArray<FString> Towns;
+            Condition.ParseIntoArray(Towns, TEXT(";"), false);
+            for (const FString& Town : Towns)
+            {
+                const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(FName(*Town.TrimStartAndEnd()), false);
+                if (!Tag.MatchesTag(Theme)
+                    || Tag == Theme
+                    || Item.Tags.HasTagExact(Tag)) return false;
+                Item.Tags.AddTag(Tag);
+            }
+        }
+        else if (Source == TEXT("몬스터 유니크") && !Condition.IsEmpty())
+        {
+            Item.Tags.AddTag(TAG_ItemMonsterUnique);
+            Item.DropMonsterId = FName(*Condition);
+            if (Item.DropMonsterId.IsNone() || Condition.Contains(TEXT(";"))) return false;
+        }
+        else return false;
+        TArray<FString> Options;
+        FString(Row[ItemDesignColumn::OptionTags]).ParseIntoArray(Options, TEXT(";"));
+        for (const FString& Option : Options)
+        {
+            const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(FName(*Option.TrimStartAndEnd()), false);
+            if (!Tag.IsValid() || Item.Tags.HasTagExact(Tag)) return false;
+            Item.Tags.AddTag(Tag);
+        }
+        RunItemPassives::AppendTags(Item.ItemId, Item.Tags);
+        if (Item.Tags.HasTag(RunItemShopCatalog::GetWeaponTag()) && !RunWeaponActives::AppendTags(Item.ItemId, Item.Tags)) return false;
+        return true;
     }
 
     // Translate the design equipment type into the tags the equipment profiles and shops query.
@@ -84,7 +136,7 @@ namespace
     // 화살통 탄약은 효과 문구에서 읽으므로 수량을 읽을 수 없는 행은 기본값 대신 거절합니다.
     bool ParseAmmo(const FString& Effect, int32& OutAmmo)
     {
-        if (Effect.Contains(TEXT("탄약 제한 없음")))
+        if (Effect.Contains(TEXT("탄약 제한 없음")) || Effect.Contains(TEXT("탄약 무제한")))
         {
             OutAmmo = CombatRoundRules::MaximumAmmo;
             return true;
@@ -102,6 +154,9 @@ FGameplayTag RunItemCatalog::GetEquipmentTag() { return TAG_ItemEquipment; }
 FGameplayTag RunItemCatalog::GetTwoHandedTag() { return TAG_ItemTwoHanded; }
 FGameplayTag RunItemCatalog::GetHeadTag() { return TAG_ItemArmorHead; }
 FGameplayTag RunItemCatalog::GetFeetTag() { return TAG_ItemArmorFeet; }
+FGameplayTag RunItemCatalog::GetCommonTag() { return TAG_ItemCommonSource; }
+FGameplayTag RunItemCatalog::GetTownSpecialtyTag() { return TAG_ItemTownSpecialty; }
+FGameplayTag RunItemCatalog::GetMonsterUniqueTag() { return TAG_ItemMonsterUnique; }
 
 bool RunItemCatalog::Load(TArray<FRunItemDefinition>& OutItems, TArray<FRunItemDesignEntry>* OutEntries, FText& OutError)
 {
@@ -127,7 +182,6 @@ bool RunItemCatalog::LoadFromString(FString CsvText, TArray<FRunItemDefinition>&
     TArray<FRunItemDefinition> Items;
     TArray<FRunItemDesignEntry> Entries;
     TSet<FName> Ids;
-    TSet<FSoftObjectPath> Assets;
     for (int32 RowIndex = 1; RowIndex < Rows.Num(); ++RowIndex)
     {
         const TArray<const TCHAR*>& Row = Rows[RowIndex];
@@ -185,6 +239,7 @@ bool RunItemCatalog::LoadFromString(FString CsvText, TArray<FRunItemDefinition>&
         else if (CategoryText == TEXT("액세서리")) Item.Tags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Accessory")));
         else return Fail(TEXT("분류는 무기·방어구·액세서리 중 하나여야 합니다."));
         if (Entry.Hands == TEXT("두손")) Item.Tags.AddTag(TAG_ItemTwoHanded);
+        if (!ParseItemTags(Row, Item)) return Fail(TEXT("획득 구분·획득 조건 또는 옵션 태그가 올바르지 않습니다."));
         Item.WeaponDamage = Entry.PhysicalDamage;
         Item.MagicDamage = Entry.MagicDamage;
         Item.PhysicalReduction = Entry.PhysicalReduction;
@@ -215,7 +270,6 @@ bool RunItemCatalog::LoadFromString(FString CsvText, TArray<FRunItemDefinition>&
             Item.FixedSkills.Add(Path);
         }
         Ids.Add(Entry.ItemId);
-        Assets.Add(Item.Asset);
         Items.Add(MoveTemp(Item));
         Entries.Add(MoveTemp(Entry));
     }

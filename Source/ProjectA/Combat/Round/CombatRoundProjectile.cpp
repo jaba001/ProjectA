@@ -1,5 +1,9 @@
 #include "Combat/Round/CombatRoundProjectile.h"
 #include "Combat/Library/CombatCollisionPolicy.h"
+#include "Combat/Library/CombatEffectLibrary.h"
+#include "GAS/Effect/GE_Damage.h"
+#include "GAS/CombatGameplayTags.h"
+#include "Unit/CharacterEquipmentComponent.h"
 #include "Combat/Round/CombatSkillExecutor.h"
 #include "Combat/Round/CombatSkillPresentation.h"
 #include "CollisionQueryParams.h"
@@ -77,6 +81,15 @@ void ACombatRoundProjectile::GetLifetimeReplicatedProps(TArray<FLifetimeProperty
 void ACombatRoundProjectile::ConfigurePresentation(const FCombatRoundSkill& Skill)
 {
     if (!HasAuthority() || bInitialized || bResolved) return;
+    Definition = Skill;
+    bNativeReturn = Skill.Variant.bReturnOnly && Skill.EffectTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Return")));
+    RemainingPierces = bNativeReturn ? CombatRoundRules::MaxCombatUnits : Skill.Variant.PierceCount;
+    if (!SharedCast)
+    {
+        SharedCast = MakeShared<FCombatProjectileCast>();
+        SharedCast->RemainingChains = Skill.Variant.ChainCount;
+        SharedCast->bCanFork = Skill.Variant.bFork;
+    }
     Visual = Skill.Vfx;
     ImpactVisual = Skill.ImpactVfx;
     VisualMesh = Skill.ProjectileMesh;
@@ -138,6 +151,8 @@ void ACombatRoundProjectile::InitializeProjectile(AUnitBase* Source, AUnitBase* 
     VisualSourcePosition = LaunchTransform.TransformPosition(LaunchOffset);
     if (VisualSourcePosition.ContainsNaN()) VisualSourcePosition = Source->GetActorLocation();
     CollisionLaunchPosition = GetActorLocation();
+    if (bTerminalBranch || bReturning
+        || !Source->GetActorLocation().Equals(CollisionLaunchPosition, 1.f)) VisualSourcePosition = CollisionLaunchPosition;
     VisualLaunchOffset = VisualSourcePosition - CollisionLaunchPosition;
     VisualTargetPosition = AimPoint;
     // Straight-flight parameters describe actual travel; homing systems retain their authored behavior.
@@ -156,6 +171,12 @@ void ACombatRoundProjectile::InitializeProjectile(AUnitBase* Source, AUnitBase* 
 bool ACombatRoundProjectile::IsEligibleTarget(AUnitBase* Unit) const
 {
     if (!CombatCollisionPolicy::IsLivingEnemy(GetWorld(), SourceUnit.Get(), SourceTeam, Unit) || (bOnlyTarget && Unit != TargetUnit.Get()) || (bRestrictTargets && !AllowedTargets.Contains(TWeakObjectPtr<AUnitBase>(Unit)))) return false;
+    if (Definition.Variant.bReturnOnly && !bReturning
+        && !bNativeReturn) return false;
+    const bool bCanRepeat = bRepeatedShot && !bHasPierced
+        && Unit == TargetUnit.Get();
+    if (!bCanRepeat && SharedCast
+        && SharedCast->Hits.Contains(Unit)) return false;
     return CombatSkillExecution::MatchesOwnedTags(Unit, TargetTagQuery, TargetRequiredTags, TargetBlockedTags);
 }
 
@@ -167,11 +188,25 @@ void ACombatRoundProjectile::SetTargetTagConditions(const FGameplayTagQuery& Que
     TargetBlockedTags = BlockedTags;
 }
 
+void ACombatRoundProjectile::DelayRepeat(float DelaySeconds)
+{
+    bRepeatedShot = true;
+    RepeatDelay = DelaySeconds;
+    SetActorHiddenInGame(true);
+}
+
 void ACombatRoundProjectile::AdvanceProjectile(float DeltaSeconds, double PresentationTime)
 {
     if (!HasAuthority() || !bInitialized || bResolved || !FMath::IsFinite(DeltaSeconds) || DeltaSeconds <= 0.0f)
     {
         return;
+    }
+    if (RepeatDelay > 0.f)
+    {
+        RepeatDelay -= DeltaSeconds;
+        if (RepeatDelay > 0.f) return;
+        SetActorHiddenInGame(false);
+        PresentationStartedAt = PresentationTime;
     }
     if (!SourceUnit.IsValid() || !GetWorld())
     {
@@ -294,18 +329,31 @@ void ACombatRoundProjectile::AdvanceProjectile(float DeltaSeconds, double Presen
     // A blocking wall wins an equal-time contact so an overlapping capsule cannot receive damage through it.
     // 차단 벽은 동시 접촉에서 우선하므로 겹친 캡슐이 벽 너머 피해를 받지 않습니다.
     const float WorldHitTime = WorldHit.bStartPenetrating ? 0.0f : WorldHit.Time;
-    if (bHitWorld && (Candidates.IsEmpty() || CombatCollisionPolicy::IsBlockedByWorld(bHitWorld, WorldHitTime, Candidates[0].Time)))
+    for (const FProjectileCandidate& Hit : Candidates)
+    {
+        if (CombatCollisionPolicy::IsBlockedByWorld(bHitWorld, WorldHitTime, Hit.Time)) break;
+        if (!IsEligibleTarget(Hit.Unit)) continue;
+        SetActorLocation(Hit.Location, false, nullptr, ETeleportType::TeleportPhysics);
+        if (RemainingPierces <= 0)
+        {
+            ResolveProjectile(Hit.Unit);
+            return;
+        }
+        --RemainingPierces;
+        RecordHit(Hit.Unit);
+        bHasPierced = true;
+        if (bResolved || IsActorBeingDestroyed()) return;
+    }
+    if (bHitWorld)
     {
         SetActorLocation(WorldHit.bStartPenetrating ? Start : FVector(WorldHit.Location), false, nullptr, ETeleportType::TeleportPhysics);
+        if (Definition.Variant.bReturnOnly && !bReturning)
+        {
+            SetActorLocation(GetActorLocation() - GetActorForwardVector() * 2.f);
+            BeginReturn();
+        }
         if (CombatSkillPresentation::HasAny(ImpactVisual)) MulticastImpact(ImpactVisual, FTransform(GetActorQuat(), GetActorLocation()));
         ResolveProjectile();
-        return;
-    }
-    if (!Candidates.IsEmpty())
-    {
-        const FProjectileCandidate& Hit = Candidates[0];
-        SetActorLocation(Hit.Location, false, nullptr, ETeleportType::TeleportPhysics);
-        ResolveProjectile(Hit.Unit);
         return;
     }
 
@@ -313,8 +361,130 @@ void ACombatRoundProjectile::AdvanceProjectile(float DeltaSeconds, double Presen
     RemainingLifetime = FMath::Max(0.0f, RemainingLifetime - StepSeconds);
     if (Travel >= Distance || RemainingLifetime <= 0.0f)
     {
+        if (Definition.Variant.bReturnOnly && !bReturning) BeginReturn();
         ResolveProjectile();
     }
+}
+
+void ACombatRoundProjectile::RecordHit(AUnitBase* Unit)
+{
+    if (CombatSkillPresentation::HasAny(ImpactVisual)) MulticastImpact(ImpactVisual, FTransform(GetActorQuat(), GetActorLocation()));
+    if (bPrimary) FinalContact = Unit->GetActorLocation();
+    float Scale = bHasPierced ? Definition.Variant.PiercedHitScale : 1.f;
+    if (SharedCast)
+    {
+        const FGameplayTagContainer& Gear = Definition.Variant.Modifiers;
+        const double Distance = FVector::Dist2D(CollisionLaunchPosition, Unit->GetActorLocation());
+        if (SharedCast->Hits.IsEmpty())
+        {
+            Scale *= Definition.Variant.FirstHitScale;
+            if (Gear.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Variant.Hunter"))))
+            {
+                if (Distance <= 200.0) Scale *= 1.3f;
+                if (Distance > 400.0) Scale *= 0.8f;
+            }
+        }
+        if (!Definition.Variant.bReturnOnly && Distance >= 400.0
+            && Gear.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Variant.Lens")))) Scale *= 1.12f;
+        SharedCast->Hits.Add(Unit);
+    }
+    OnImpact.Broadcast(SourceUnit.Get(), Unit, DamageAmount * Scale);
+}
+
+void ACombatRoundProjectile::SpawnBranch(FVector Aim, float Scale, bool bTerminal, bool bReturn)
+{
+    if (!OnBranch.IsBound() || !SourceUnit.IsValid()
+        || !GetWorld()
+        || IsActorBeingDestroyed()) return;
+    const FVector Origin = GetActorLocation();
+    if (Origin.Equals(Aim, 1.f)) return;
+    FActorSpawnParameters Params;
+    Params.Owner = GetOwner();
+    Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    ACombatRoundProjectile* Child = GetWorld()->SpawnActor<ACombatRoundProjectile>(Origin, GetActorRotation(), Params);
+    if (!Child) return;
+    Child->SharedCast = SharedCast;
+    Child->ConfigurePresentation(Definition);
+    Child->bTerminalBranch = bTerminal;
+    Child->bReturning = bReturn;
+    Child->RemainingPierces = bReturn ? (bNativeReturn ? CombatRoundRules::MaxCombatUnits : 2) : 0;
+    Child->AllowedTargets = AllowedTargets;
+    Child->bRestrictTargets = bRestrictTargets;
+    Child->SetTargetTagConditions(TargetTagQuery, TargetRequiredTags, TargetBlockedTags);
+    OnBranch.Broadcast(Child);
+    float Radius = CollisionRadius;
+    if (bReturn && Definition.Variant.Modifiers.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Variant.Acrobat")))) Radius += 35.f;
+    const float Lifetime = static_cast<float>(FVector::Dist(Origin, Aim) / FlightSpeed);
+    Child->InitializeProjectile(SourceUnit.Get(), nullptr, Aim, FlightSpeed, DamageAmount * Scale, Radius, Lifetime, false, false);
+}
+
+void ACombatRoundProjectile::FinalBlast()
+{
+    if (!FinalContact.IsSet() || !SharedCast
+        || !SourceUnit.IsValid()
+        || Definition.Variant.bReturnOnly
+        || !Definition.EffectTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Fire"), false))) return;
+    AUnitBase* Source = SourceUnit.Get();
+    const FVector Center = *FinalContact;
+    float BasePower = Definition.Power;
+    if (Source->CharacterEquipment)
+    {
+        for (const FRunEquipmentVisual& Item : Source->CharacterEquipment->GetEquipment()) BasePower = FMath::Max(BasePower, Item.MagicDamage);
+    }
+    const float Power = (BasePower + Source->GetAttackStatBonus(Definition.Variant.OriginalTags)) * Definition.Variant.PowerScale * 0.35f / 0.9f;
+    const auto Params = CombatCollisionPolicy::WorldQuery(GetWorld(), this);
+    for (const TWeakObjectPtr<AUnitBase>& Candidate : AllowedTargets)
+    {
+        AUnitBase* Unit = Candidate.Get();
+        if (SharedCast->Hits.Contains(Candidate) || !CombatSkillExecution::IsValidEffectTarget(Source, Unit, Definition)) continue;
+        const FVector Position = Unit->GetActorLocation();
+        if (FVector::DistSquared2D(Center, Position) > FMath::Square(150.0)) continue;
+        if (GetWorld()->LineTraceTestByChannel(Center, Position, ECC_WorldDynamic, Params, CombatCollisionPolicy::WorldResponses())) continue;
+        SharedCast->Hits.Add(Candidate);
+        UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source, Unit, UGE_Damage::StaticClass(), Power, Definition.EffectTags);
+    }
+}
+
+void ACombatRoundProjectile::BeginReturn()
+{
+    if (!SourceUnit.IsValid()) return;
+    const FVector Destination = bNativeReturn ? CollisionLaunchPosition : SourceUnit->GetActorLocation();
+    const bool bAcrobat = Definition.Variant.Modifiers.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Variant.Acrobat")));
+    const float Scale = bNativeReturn ? 0.65f * (bAcrobat ? 0.9f : 1.f) : 1.f;
+    SpawnBranch(Destination, Scale, true, true);
+}
+
+void ACombatRoundProjectile::PropagateHit(AUnitBase* Unit)
+{
+    if (!SharedCast || bTerminalBranch) return;
+    const FVector Origin = GetActorLocation();
+    if (SharedCast->bCanFork)
+    {
+        SharedCast->bCanFork = false;
+        const FVector Axis = GetActorForwardVector() * FMath::Max(400.f, Definition.HitRange);
+        SpawnBranch(Origin + Axis.RotateAngleAxis(-30.f, FVector::UpVector), 0.55f, true, false);
+        SpawnBranch(Origin + Axis.RotateAngleAxis(30.f, FVector::UpVector), 0.55f, true, false);
+        return;
+    }
+    if (SharedCast->RemainingChains <= 0) return;
+    const FVector LastTarget = IsValid(Unit) ? Unit->GetActorLocation() : Origin;
+    AUnitBase* Nearest = nullptr;
+    double Best = FMath::Square(400.0);
+    for (const TWeakObjectPtr<AUnitBase>& Candidate : AllowedTargets)
+    {
+        AUnitBase* Other = Candidate.Get();
+        if (!IsEligibleTarget(Other)) continue;
+        const double Dist = FVector::DistSquared2D(LastTarget, Other->GetActorLocation());
+        if (Dist > Best
+            || (Nearest
+                && Dist == Best
+                && Other->UnitIndex > Nearest->UnitIndex)) continue;
+        Best = Dist;
+        Nearest = Other;
+    }
+    if (!Nearest) return;
+    --SharedCast->RemainingChains;
+    SpawnBranch(Nearest->GetActorLocation(), 0.7f, false, false);
 }
 
 void ACombatRoundProjectile::ResolveProjectile(AUnitBase* HitUnit, bool bDestroyActor)
@@ -329,10 +499,13 @@ void ACombatRoundProjectile::ResolveProjectile(AUnitBase* HitUnit, bool bDestroy
     bResolved = true;
     if (SourceUnit.IsValid() && IsEligibleTarget(HitUnit))
     {
-        if (CombatSkillPresentation::HasAny(ImpactVisual)) MulticastImpact(ImpactVisual, FTransform(GetActorQuat(), GetActorLocation()));
-        OnImpact.Broadcast(SourceUnit.Get(), HitUnit, DamageAmount);
+        RecordHit(HitUnit);
+        if (!IsActorBeingDestroyed()) PropagateHit(HitUnit);
     }
+    if (bDestroyActor && bPrimary
+        && !IsActorBeingDestroyed()) FinalBlast();
     OnImpact.Clear();
+    OnBranch.Clear();
     OnResolved.Broadcast(this);
     OnResolved.Clear();
     if (bDestroyActor && !IsActorBeingDestroyed())

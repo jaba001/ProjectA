@@ -30,6 +30,7 @@ public:
     virtual void InitializeEffect(AUnitBase* Source, AUnitBase* Target, FVector AimLocation, const FCombatRoundSkill& Skill, const TArray<FCombatRoundUnitView>& Units, double PresentationTime = -1.0);
     virtual void AdvanceEffect(float DeltaSeconds, double PresentationTime = -1.0);
     bool HasResolved() const { return bResolved; }
+    AUnitBase* PredictAreaHit(AUnitBase* Target, const FVector& Position, float Horizon, float& OutTime, bool bLineOnly) const;
 
     FOnCombatSkillEffectImpact OnImpact;
     FOnCombatSkillEffectResolved OnResolved;
@@ -77,6 +78,7 @@ private:
     FVector InitialOcclusionOrigin = FVector::ZeroVector;
     double ElapsedSeconds = 0.0;
     double PresentationStartedAt = -1.0;
+    int32 DeliveredPulses = 0;
     bool bInitialized = false;
     bool bResolved = false;
     bool bOnlyTarget = false;

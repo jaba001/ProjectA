@@ -1,4 +1,5 @@
 #include "Combat/Round/CombatSkillExecutor.h"
+#include "Combat/Round/CombatSkillVariants.h"
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimMontage.h"
 #include "Combat/Library/CombatCollisionPolicy.h"
@@ -253,21 +254,54 @@ CombatSkillExecution::FReleaseResult CombatSkillExecution::Release(const FReleas
         FActorSpawnParameters Params;
         Params.Owner = Context.Owner;
         Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-        ACombatRoundProjectile* Projectile = World->SpawnActor<ACombatRoundProjectile>(Context.Source->GetActorLocation(), FRotator::ZeroRotator, Params);
-        if (!Projectile)
-        {
-            Result.Status = NSLOCTEXT("CombatSkillExecutorText", "M_DD2AE7E8", "투사체 생성 실패");
-            return Result;
-        }
-        RegisterProjectile(Projectile);
         TArray<AUnitBase*> AllowedTargets;
         for (const FCombatRoundUnitView& Candidate : Units) AllowedTargets.Add(Candidate.Unit);
-        Projectile->SetAllowedTargets(AllowedTargets);
-        Projectile->SetTargetTagConditions(Skill.TargetTagQuery, Skill.TargetRequiredTags, Skill.TargetBlockedTags);
-        Projectile->ConfigurePresentation(Skill);
-        const float SpeedScale = GetProjectileSpeedScale();
-        Projectile->InitializeProjectile(Context.Source, Context.Target, Context.AimLocation, Skill.ProjectileSpeed * SpeedScale, Skill.Power, Skill.ProjectileRadius, Skill.ProjectileLifetime / SpeedScale, Skill.bHoming, Skill.bTargetOnly, Context.PresentationTime);
-        Result.bSucceeded = !Projectile->HasResolved();
+        const FVector Origin = Context.TrapOrigin.IsSet() ? *Context.TrapOrigin : CombatSkillVariants::LaunchOrigin(Skill, Units, Context.Source, Context.AimLocation);
+        const float Speed = Skill.ProjectileSpeed * GetProjectileSpeedScale();
+        const int32 Count = FMath::Clamp(Skill.Variant.ProjectileCount, 1, 5);
+        const TSharedPtr<FCombatProjectileCast> CastState = MakeShared<FCombatProjectileCast>();
+        CastState->RemainingChains = Skill.Variant.ChainCount;
+        CastState->bCanFork = Skill.Variant.bFork;
+        for (int32 Index = 0; Index < Count + static_cast<int32>(Skill.Variant.bRepeatShot); ++Index)
+        {
+            const bool bRepeat = Index == Count;
+            AUnitBase* Target = Context.Target;
+            if (bRepeat && Skill.Variant.ExtraTargetId != INDEX_NONE)
+            {
+                const auto* Other = Units.FindByPredicate([&Skill](const auto& Entry) { return Entry.UnitId == Skill.Variant.ExtraTargetId; });
+                if (!Other || !IsValidEffectTarget(Context.Source, Other->Unit, Skill)) continue;
+                Target = Other->Unit;
+            }
+            ACombatRoundProjectile* Projectile = World->SpawnActor<ACombatRoundProjectile>(Origin, FRotator::ZeroRotator, Params);
+            if (!Projectile) continue;
+            RegisterProjectile(Projectile);
+            if (Index == 0) Projectile->MarkPrimary();
+            Projectile->SharedCast = CastState;
+            Projectile->SetAllowedTargets(AllowedTargets);
+            Projectile->SetTargetTagConditions(Skill.TargetTagQuery, Skill.TargetRequiredTags, Skill.TargetBlockedTags);
+            Projectile->ConfigurePresentation(Skill);
+            FVector Aim = bRepeat && IsValid(Target) ? Target->GetActorLocation() : Context.AimLocation;
+            float Lifetime = Skill.ProjectileLifetime / GetProjectileSpeedScale();
+            if (Count > 1 || Skill.Variant.PierceCount > 0
+                || Skill.Variant.bReturnOnly)
+            {
+                const float Spread = Skill.Variant.SpreadDegrees > 0.f ? Skill.Variant.SpreadDegrees : 30.f;
+                const int32 Side = Index % 2 == 1 ? -1 : 1;
+                const float Angle = bRepeat || Index == 0 ? 0.f : Side * Spread * 0.5f * ((Index + 1) / 2) / (Count / 2);
+                const float Distance = Skill.Variant.bReturnOnly ? Skill.Variant.LengthCm : FMath::Max(Skill.HitRange, Speed * Lifetime);
+                Aim = Origin + (Aim - Origin).GetSafeNormal2D().RotateAngleAxis(Angle, FVector::UpVector) * Distance;
+                if (Skill.Variant.bReturnOnly)
+                {
+                    Lifetime = Distance / Speed;
+                    if (!Skill.EffectTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Return")))) Lifetime = FMath::Min(0.5f, Lifetime);
+                }
+            }
+            const bool bProxy = !Context.TrapOrigin.IsSet() && !Context.Source->GetActorLocation().Equals(Origin, 1.f);
+            const float Power = bProxy ? Skill.Power * 0.9f : Skill.Power;
+            if (bRepeat) Projectile->DelayRepeat(0.15f);
+            Projectile->InitializeProjectile(Context.Source, Target, Aim, Speed, Power, Skill.ProjectileRadius, Lifetime, Skill.bHoming, Skill.bTargetOnly, Context.PresentationTime);
+            Result.bSucceeded |= !Projectile->HasResolved();
+        }
         Result.Status = (Result.bSucceeded ? NSLOCTEXT("CombatSkillExecutorText", "M_ADDD92E2", "발사 완료") : NSLOCTEXT("CombatSkillExecutorText", "M_81331848", "발사 대상 또는 투사체 설정이 유효하지 않습니다."));
         return Result;
     }

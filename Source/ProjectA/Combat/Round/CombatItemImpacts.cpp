@@ -1,0 +1,359 @@
+#include "Combat/Round/CombatItemPassives.h"
+#include "Combat/Round/CombatStatusRules.h"
+#include "GAS/CombatGameplayTags.h"
+#include "Unit/UnitBase.h"
+
+namespace CombatItemPassives
+{
+    using namespace ProjectACombatTags;
+
+    void Add(FCombatRoundSkill& Skill, FGameplayTag Status, int32 Value)
+    {
+        if (Value <= 0) return;
+        for (FCombatStatusApplication& Application : Skill.StatusApplications)
+        {
+            if (Application.Status != Status) continue;
+            Application.Value += Value;
+            return;
+        }
+        FCombatStatusApplication& Added = Skill.StatusApplications.AddDefaulted_GetRef();
+        Added.Status = Status;
+        Added.Value = Value;
+    }
+
+    static void Convert(FState& Owner, FCombatRoundSkill& Skill)
+    {
+        TArray<FCombatStatusApplication> Base = MoveTemp(Skill.StatusApplications);
+        for (const FCombatStatusApplication& Original : Base)
+        {
+            int32 Value = Original.Value;
+            FGameplayTag Status = Original.Status;
+            if (Status == Status_Bleeding && Owner.Has("BleedToPoison"))
+            {
+                Status = Status_Poisoned;
+                Value = FMath::Min(3, Value);
+            }
+            else if (Status == Status_Poisoned && Owner.Has("PoisonToBurn"))
+            {
+                Status = Status_Burning;
+                Value = FMath::Min(6, Value * 2);
+            }
+            else if (Status == Status_Burning && Owner.Has("BurnToChill"))
+            {
+                Status = Status_Chilled;
+                Value = FMath::Min(3, Value / 2);
+            }
+            if (Status == Status_Frozen && Owner.Has("Frost"))
+            {
+                Status = Status_Chilled;
+                Value = 2;
+            }
+            if (Value < 1) continue;
+            if (Owner.Has("Infuse")
+                && (Status == Status_Burning
+                    || Status == Status_Chilled
+                    || Status == Status_Poisoned
+                    || Status == Status_Shocked)) Value += Value / 2;
+            Add(Skill, Status, Value);
+        }
+    }
+
+    static void ApplyLimits(FState& Owner, FState& Target, FCombatRoundUnitView& Defender, FCombatRoundSkill& Skill, double Now)
+    {
+        for (FCombatStatusApplication& Application : Skill.StatusApplications)
+        {
+            const FGameplayTag Status = Application.Status;
+            const int32 Held = CombatStatusRules::GetValue(Defender.Statuses, Status);
+            int32& Value = Application.Value;
+            if ((Status == Status_Burning
+                    || Status == Status_Poisoned)
+                && Target.Use("Detox", Now))
+            {
+                Grant(Defender, 18.f);
+                Value = 0;
+            }
+            else if (Status == Status_Burning)
+            {
+                Value += Owner.Amount("BurnAmount");
+                if (Target.Use("BurnWard", Now))
+                {
+                    Value -= 5;
+                    Grant(Defender, 10.f);
+                }
+                Value = FMath::Min3(Value, 8, 16 - Held);
+            }
+            else if (Status == Status_Poisoned)
+            {
+                Value += Owner.Amount("PoisonAmount");
+                if (Target.Has("PoisonGuard")) Value -= 2;
+                Value = FMath::Min3(Value, 6, 10 - Held);
+            }
+            else if (Status == Status_Chilled)
+            {
+                Value += Owner.Amount("ChillAmount");
+                if (Target.Use("ChillGuard", Now)) Value -= 3;
+                if (Target.Has("Winter")) --Value;
+                if (Value > 0 && Target.Use("Thaw", Now))
+                {
+                    Value = 0;
+                    Remove(Defender, Status_Chilled);
+                    Target.BoostUntil = Now + 4.0;
+                }
+            }
+            else if (Status == Status_Bleeding) Value = FMath::Min(Value + static_cast<int32>(Owner.Amount("BleedAmount")), 5 - Held);
+            else if (Status == Status_Shocked) Value = Target.Use("ShockGuard", Now) ? 0 : Value + static_cast<int32>(Owner.Amount("ShockAmount"));
+        }
+        Skill.StatusApplications.RemoveAll([](const FCombatStatusApplication& Item) { return Item.Value <= 0; });
+    }
+
+    void AdjustHit(FState& A, FState& D, FCombatRoundUnitView& Attacker, FCombatRoundUnitView& Defender, FCombatRoundSkill& Skill, double Now, bool bPhysical)
+    {
+        const bool bFirst = A.Contacts.IsEmpty();
+        const int32 Contact = ++A.Contacts.FindOrAdd(Defender.UnitId);
+        const bool bMelee = Skill.EffectTags.HasTag(Skill_Attack_Melee);
+        const bool bMagic = Skill.EffectTags.HasTag(Skill_Attack_Magic);
+        const bool bShot = IsShot(Skill);
+        const float Distance = FVector::Dist2D(Attacker.Unit->GetActorLocation(), Defender.Unit->GetActorLocation());
+        const int32 Fire = CombatStatusRules::GetValue(Defender.Statuses, Status_Burning);
+        const int32 Poison = CombatStatusRules::GetValue(Defender.Statuses, Status_Poisoned);
+        const int32 Bleed = CombatStatusRules::GetValue(Defender.Statuses, Status_Bleeding);
+        const int32 Cold = CombatStatusRules::GetValue(Defender.Statuses, Status_Chilled);
+        float& Damage = Skill.Power;
+        if (Contact > 1)
+        {
+            // Both blades apply their own base venom. Equipment bonuses apply only on the first contact.
+            // 쌍수는 각 손의 기본 중독만 별도로 적용하며 장비 추가량은 첫 적중에만 더합니다.
+            const bool bVenom = Contact == 2 && Skill.EffectTags.HasTagExact(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Venom")));
+            Skill.StatusApplications.Reset();
+            if (bVenom) Add(Skill, Status_Poisoned, FMath::Min(2, 10 - Poison));
+        }
+        else Convert(A, Skill);
+        if (bFirst)
+        {
+            if (A.CounterTarget != INDEX_NONE)
+            {
+                if (bMelee && A.Has("MoonRoll")) Damage *= 1.4f;
+                if (bMelee && A.Has("Dive")) Grant(Attacker, 18.f);
+                if (bMelee && A.Has("FirstGuard")) Grant(Attacker, 20.f);
+                if (bShot && A.bCounterShot
+                    && A.CounterTarget == Defender.UnitId
+                    && A.Use("AnswerShot", Now)) Damage += A.Amount("AnswerShot");
+                A.CounterTarget = INDEX_NONE;
+            }
+            Damage = (Damage + A.NextDamage) * A.NextMultiplier;
+            A.NextDamage = 0.f;
+            A.NextMultiplier = 1.f;
+            if (A.Has("KillPower") && Now < A.KillBonusUntil)
+            {
+                Damage *= 1.4f;
+                A.KillBonusUntil = 0.0;
+            }
+            if (Poison > 0 && A.Use("PoisonFirst", Now)) Damage += 8.f;
+            if (A.Use("Confuse", Now)) Add(Skill, Status_Confused, 1);
+            if (A.Use("FirstBurn", Now)) Add(Skill, Status_Burning, A.Amount("FirstBurn"));
+            if (A.Use("ShockOpening", Now)) Add(Skill, Status_Shocked, 8);
+            if (A.Use("Permafrost", Now)) Add(Skill, Cold ? Status_Frozen : Status_Chilled, Cold ? 1 : 2);
+            if (bPhysical && A.Use("BurnHit", Now)) Add(Skill, Status_Burning, A.Amount("BurnHit"));
+            if (bPhysical && A.Use("BloodVenom", Now))
+            {
+                Add(Skill, Status_Bleeding, 1);
+                Add(Skill, Status_Poisoned, 2);
+            }
+            if (bMagic && A.Use("MagicBurn", Now)) Add(Skill, Status_Burning, A.Amount("MagicBurn"));
+            if (bMagic && A.Use("FirstSpell", Now)) Damage += 5.f;
+            if (bMagic)
+            {
+                Damage += A.SpellBonus;
+                A.SpellBonus = 0.f;
+            }
+            if (bShot && A.Use("PoisonHit", Now)) Add(Skill, Status_Poisoned, A.Amount("PoisonHit"));
+            if (bShot
+                && Distance > 400.f
+                && A.Has("LongShot")) Damage += 6.f;
+            if (bShot
+                && Now - A.StillSince >= 3.0
+                && A.Use("Aim", Now)) Damage += 8.f;
+            if (bMelee)
+            {
+                const bool bHeavy = Skill.EffectTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Duel")))
+                    || Skill.EffectTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Cleave")));
+                if (bHeavy && A.Has("Heavy")) Damage *= 1.2f;
+                Damage += A.MeleeBonus;
+                A.MeleeBonus = 0.f;
+                if (A.Has("NewTarget") && A.PreviousTarget != Defender.UnitId) Damage += 8.f;
+                if (A.Walked >= 200.f && A.Has("RunningBlow")) Damage += 6.f;
+                if (A.Walked >= 300.f && A.Use("RunStrike", Now)) Damage += 6.f;
+                if (!A.Approached.Contains(Defender.UnitId) && A.Has("Comet")) Damage += 6.f * FMath::FloorToFloat(A.Walked / 100.f);
+                if (A.Distance >= 300.f && A.Use("FireWalk", Now))
+                {
+                    A.Distance -= 300.f;
+                    Add(Skill, Status_Burning, Fire ? 3 : 5);
+                    if (Fire) Damage += 6.f;
+                }
+                if (A.Use("RedBlade", Now))
+                {
+                    Add(Skill, Status_Bleeding, 1);
+                    if (Bleed) Damage += 8.f;
+                }
+                if (!Skill.EffectTags.HasTag(Skill_Shape_Area) && A.Has("Duel")) Damage *= 1.18f;
+                if (A.LastMelee == Defender.UnitId
+                    && !A.Staggered.Contains(Defender.UnitId)
+                    && A.Has("Stagger"))
+                {
+                    A.Staggered.Add(Defender.UnitId);
+                    Add(Skill, Status_Stunned, 1);
+                }
+                A.LastMelee = Defender.UnitId;
+                UAS_Unit* Stats = Attacker.Unit->GetAttributeSet();
+                if (Stats->GetShield() > 0.f && A.Use("SpendShield", Now))
+                {
+                    const float Spent = FMath::Min(15.f, Stats->GetShield());
+                    Stats->SetShield(Stats->GetShield() - Spent);
+                    Damage += Spent * 2.f;
+                }
+            }
+        }
+        if (Contact == 1)
+        {
+            if (A.Has("FirstPoison") && !A.Poisoned.Contains(Defender.UnitId))
+            {
+                A.Poisoned.Add(Defender.UnitId);
+                Add(Skill, Status_Poisoned, 3);
+            }
+            if (Now < D.ControlHitUntil && A.UseOnTarget("ControlHit", Defender.UnitId, Now)) Damage += 20.f;
+            if (Poison && A.UseOnTarget("ColdPoison", Defender.UnitId, Now))
+            {
+                Add(Skill, Status_Chilled, 2);
+                if (Cold) Damage += 10.f;
+            }
+            if ((Fire
+                    || Poison)
+                && A.Use("Catalyst", Now))
+            {
+                if (Fire && Poison) Damage += Fire + Poison;
+                else Add(Skill, Fire ? Status_Poisoned : Status_Burning, 4);
+            }
+            ApplyLimits(A, D, Defender, Skill, Now);
+        }
+        if (A.Has("Frost")
+            && D.ChillSource == Attacker.UnitId
+            && Cold >= 2
+            && bShot) Damage *= 1.2f;
+        if (D.Has("Frost")
+            && A.ChillSource == Defender.UnitId
+            && CombatStatusRules::GetValue(Attacker.Statuses, Status_Chilled) >= 2) Damage *= 0.9f;
+        if (A.Has("Infuse")) Damage *= 0.75f;
+        if (A.Has("Afflictions")) Damage *= 1.f + 0.12f * FMath::Min(3, Defender.Statuses.Num());
+        if (Contact == 2 && A.Has("Double")) Damage *= 1.6f;
+        if (Fire && A.Has("FirstBurn")) Damage *= 1.25f;
+        if (A.Has("Fourth") && A.AttackCount % 4 == 0) Damage *= 1.35f;
+        if (A.Has("Tide")
+            && Now >= 6.0
+            && Now < 12.0) Damage *= 1.25f;
+        if (A.Has("Desperate") && Fraction(Attacker) <= 0.4f) Damage *= 1.35f;
+        if (A.Has("Freeze") && !Skill.EffectTags.HasTag(Skill_Element_Cold)) Damage *= 0.8f;
+        if (bMelee
+            && (Bleed
+                || Fraction(Defender) <= 0.5f)
+            && A.Has("BleedAmount")) Damage *= 1.12f;
+        if (bMelee && A.Has("MissingLife")) Damage += FMath::Min(8.f, FMath::FloorToFloat((Life(Attacker) - Attacker.HP) / 10.f));
+        if (bMelee
+            && A.Has("Berserk")
+            && Fraction(Attacker) <= 0.5f) Damage += 5.f;
+        if (D.bHealer && A.UseOnTarget("WoundHealer", Defender.UnitId, Now)) D.WoundUntil = Now + 4.0;
+        if (bMagic
+            && !D.bEnemyHealer
+            && D.Use("FirstSpellGuard", Now)) Damage -= 8.f;
+        if (D.Has("Winter") && CombatStatusRules::Has(Attacker.Statuses, Status_Chilled)) Damage *= 0.85f;
+        if (D.Use("ShieldBefore", Now)) Grant(Defender, D.Amount("ShieldBefore"));
+        if (D.Use("FirstGuard", Now)) Damage -= D.Amount("FirstGuard");
+        if (D.Has("PerEnemy") && !D.Guarded.Contains(Attacker.UnitId))
+        {
+            D.Guarded.Add(Attacker.UnitId);
+            Damage -= 15.f;
+        }
+        if (bShot && D.Use("FirstArrowGuard", Now)) Damage -= D.Amount("FirstArrowGuard");
+        if (bMagic && D.Has("MagicResist")) Damage *= 1.f - D.Amount("MagicResist");
+        if (bMagic && D.Has("StoreMagic"))
+        {
+            D.SpellBonus += FMath::Max(0.f, Damage * 0.3f);
+            Damage *= 0.7f;
+        }
+        if (Damage >= 25.f && D.Has("HeavyGuard")) Damage -= D.Amount("HeavyGuard");
+        if (D.Use("Hive", Now)) Damage -= 8.f;
+        if (Now < 5.0 && D.Has("InitialGuard")) Damage -= D.Amount("InitialGuard");
+        if (Now < 6.0 && D.Has("Tide")) Damage *= 0.75f;
+        if (Now - D.StillSince >= 3.0 && D.Has("Anchor")) Damage *= 0.8f;
+        if (Now - D.StillSince >= 2.0 && D.Has("Root")) Damage *= 0.85f;
+        if (Now - D.StillSince >= 2.0 && D.Use("Ambush", Now)) Damage -= 18.f;
+        if (Now - D.StillSince >= 3.0 && D.Use("Brace", Now)) Damage -= 12.f;
+        if (D.Has("FarGuard")) Damage *= Distance >= 400.f ? 0.7f : (Distance <= 200.f ? 1.15f : 1.f);
+        if (D.Has("Desperate") && Fraction(Defender) <= 0.4f) Damage *= 1.1f;
+        if (D.Has("ShockResist") && CombatStatusRules::Has(Attacker.Statuses, Status_Shocked)) Damage *= 0.85f;
+        if (bMelee
+            && D.Has("FrostCounter")
+            && CombatStatusRules::Has(Attacker.Statuses, Status_Chilled)) Damage -= 12.f;
+        if (Contact == 1
+            && D.Has("BleedGuard")
+            && CombatStatusRules::Has(Attacker.Statuses, Status_Bleeding)) Damage -= 12.f;
+        Damage = FMath::Max(0.f, Damage - D.NextReduction);
+        D.NextReduction = 0.f;
+        if (Now < D.ProtectedUntil)
+        {
+            D.NextDamage += Damage * 0.35f;
+            Damage *= 0.65f;
+        }
+    }
+
+    void AfterHit(FState& A, FState& D, FCombatRoundUnitView& Attacker, FCombatRoundUnitView& Defender, FCombatRoundSkill& Skill, double Now, float Health, float Shield)
+    {
+        const float Lost = FMath::Max(0.f, Health - Defender.HP);
+        if (Lost > 0.f
+            && Attacker.HP < Life(Attacker)
+            && A.Use("Drain", Now)) Grant(Attacker, 10.f, true);
+        if (Lost > 0.f && A.Use("Overflow", Now)) Grant(Attacker, 10.f, true);
+        if (A.LastHit == Defender.UnitId
+            && Skill.EffectTags.HasTag(Skill_Attack_Melee)
+            && A.Use("MoonHeal", Now)) Grant(Attacker, A.Amount("MoonHeal"), true);
+        if (A.LastHit == Defender.UnitId
+            && !A.Retaliated.Contains(Defender.UnitId)
+            && A.Use("RevengeSpeed", Now))
+        {
+            A.Retaliated.Add(Defender.UnitId);
+            Grant(Attacker, 18.f);
+            A.BoostUntil = Now + 4.0;
+        }
+        D.LastHit = Attacker.UnitId;
+        if (FVector::DistSquared2D(Attacker.Unit->GetActorLocation(), Defender.Unit->GetActorLocation()) > 160000.0 && A.Use("FarShield", Now)) Grant(Attacker, 20.f);
+        if (Health >= Attacker.HP
+            && Defender.HP < Attacker.HP
+            && !A.Overtaken.Contains(Defender.UnitId)
+            && A.Use("Overtake", Now))
+        {
+            A.Overtaken.Add(Defender.UnitId);
+            Grant(Attacker, 25.f);
+        }
+        if (!Defender.Unit->IsUnitAlive())
+        {
+            A.bKilled = true;
+            if (A.Use("KillHeal", Now)) Grant(Attacker, A.Amount("KillHeal"), true);
+            if (A.Use("Harvest", Now)) Grant(Attacker, A.Amount("Harvest"), true);
+            if (A.Use("KillPower", Now)) A.KillBonusUntil = Now + 5.0;
+            if (A.Use("KillGuard", Now)) A.NextReduction = 15.f;
+            return;
+        }
+        if (Shield > 0.f && Defender.Unit->GetAttributeSet()->GetShield() <= 0.f)
+        {
+            if (D.Use("GuardBreak", Now)) D.NextDamage += 10.f;
+            if (D.Use("Regenerate", Now)) D.WardAt = Now + 3.0;
+            if (D.Use("BreakPower", Now)) D.NextMultiplier *= 1.35f;
+        }
+        if (Lost >= 20.f && D.Use("HeavyCounter", Now)) D.MeleeBonus = 22.f;
+        if (Lost > 0.f
+            && Fraction(Defender) <= 0.3f
+            && D.Use("CrisisShield", Now)) Grant(Defender, D.Amount("CrisisShield"));
+        if (Fraction(Defender) <= 0.5f && D.Use("Reprisal", Now)) D.ProtectedUntil = Now + 4.0;
+        if (Fraction(Defender) <= 0.4f && D.Use("Survival", Now)) Grant(Defender, FMath::Min(45.f, (Life(Defender) - Defender.HP) * 0.35f), true);
+        if (D.Use("HitHaste", Now)) D.BoostUntil = Now + 3.0;
+    }
+}

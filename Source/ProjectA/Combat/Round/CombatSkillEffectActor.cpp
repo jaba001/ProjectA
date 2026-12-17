@@ -1,11 +1,14 @@
 #include "Combat/Round/CombatSkillEffectActor.h"
 #include "Combat/Library/CombatCollisionPolicy.h"
 #include "Combat/Round/CombatSkillExecutor.h"
+#include "Combat/Round/CombatSkillVariants.h"
 #include "Combat/Round/CombatSkillPresentation.h"
 #include "CollisionShape.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SceneComponent.h"
 #include "DataAsset/CombatMeleeVfxCatalog.h"
+#include "GAS/CombatGameplayTags.h"
+#include "GAS/Attribute/AS_Unit.h"
 #include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
 #include "Particles/ParticleSystemComponent.h"
@@ -72,7 +75,12 @@ void ACombatSkillEffectActor::InitializeEffect(AUnitBase* Source, AUnitBase* Tar
         ResolveEffect();
         return;
     }
-    const FVector AimPoint = bUnitTarget && IsValid(Target) && Target->GetWorld() == GetWorld() ? Target->GetCapsuleComponent()->GetComponentLocation() : AimLocation;
+    const bool bTrackAim = bUnitTarget && !CombatSkillVariants::LocksDirection(Skill)
+        && !(Skill.Variant.Shape.IsValid()
+            && Skill.Kind == ECombatRoundSkillKind::GroundAttack)
+        && IsValid(Target)
+        && Target->GetWorld() == GetWorld();
+    const FVector AimPoint = bTrackAim ? Target->GetCapsuleComponent()->GetComponentLocation() : AimLocation;
     FVector Direction = AimPoint - SourceLocation;
     Direction.Z = 0.f;
     const FQuat Rotation = Direction.IsNearlyZero() ? Source->GetActorQuat() : Direction.Rotation().Quaternion();
@@ -95,6 +103,13 @@ void ACombatSkillEffectActor::InitializeEffect(AUnitBase* Source, AUnitBase* Tar
     // Resolve the unit's actual montage before applying presentation-only corrections to the replicated visual copy.
     // 유닛의 실제 몽타주를 해석한 뒤 복제할 시각 사본에만 표현 보정을 적용합니다.
     Visual = GetDefault<UCombatMeleeVfxCatalog>()->Resolve(Skill, Source->ResolveRoundCastMontage(Skill.CastMontage));
+    if (Skill.Variant.Shape.IsValid())
+    {
+        const float ReachScale = Skill.Variant.LengthCm / 250.f;
+        const float SpanScale = Skill.Variant.WidthCm > 0.f ? Skill.Variant.WidthCm / 400.f : ReachScale * FMath::Min(Skill.Variant.AngleDegrees / 100.f, 1.3f);
+        Visual.RelativeTransform.MultiplyScale3D(FVector(ReachScale, SpanScale, 1.f));
+        CombatSkillVariants::Present(Skill, Source, true);
+    }
     VisualSourcePosition = SourceLocation;
     VisualTargetPosition = AimPoint;
     bPresentationReady = true;
@@ -126,6 +141,23 @@ void ACombatSkillEffectActor::AdvanceEffect(float DeltaSeconds, double Presentat
     ElapsedSeconds = FMath::Min(ElapsedSeconds + StepSeconds, TotalDuration);
     if (ElapsedSeconds < Definition.EffectHitDelaySeconds) return;
     const double ActiveSeconds = ElapsedSeconds - Definition.EffectHitDelaySeconds;
+    const float PulseSeconds = Definition.Variant.PulseSeconds;
+    int32 PulseCount = 1;
+    if (PulseSeconds > 0.f)
+    {
+        // Emit at the beginning of each interval, including intervals crossed in a long simulation step.
+        // 각 구간 시작에 한 차례 타격하며 긴 시뮬레이션 스텝으로 건너뛴 구간도 반영합니다.
+        const int32 Limit = FMath::CeilToInt(Definition.EffectDuration / PulseSeconds);
+        const int32 Due = FMath::Min(Limit, 1 + FMath::FloorToInt((ActiveSeconds + UE_SMALL_NUMBER) / PulseSeconds));
+        PulseCount = Due - DeliveredPulses;
+        if (PulseCount <= 0)
+        {
+            if (ElapsedSeconds >= TotalDuration) ResolveEffect();
+            return;
+        }
+        DeliveredPulses = Due;
+        HitOnceUnits.Reset();
+    }
     const FVector Start = GetActorLocation();
     FVector End = FMath::Lerp(StartLocation, EndLocation, ActiveSeconds / Definition.EffectDuration);
     const FQuat Rotation = GetActorQuat();
@@ -160,11 +192,26 @@ void ACombatSkillEffectActor::AdvanceEffect(float DeltaSeconds, double Presentat
     {
         AUnitBase* Target = WeakTarget.Get();
         if (HitOnceUnits.Contains(WeakTarget) || (bOnlyTarget && Target != TargetUnit.Get()) || !CombatSkillExecution::IsValidEffectTarget(Source, Target, Definition) || !Target->GetActorEnableCollision()) continue;
+        if (Definition.Variant.TargetLimit > 0 && Definition.TargetRule == ESkillTargetRule::AllyUnit)
+        {
+            const UAS_Unit* Stats = Target->GetAttributeSet();
+            if (!Stats) continue;
+            if (Definition.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Heal) && Stats->GetHP() >= Stats->GetMaxHP()) continue;
+            if (Definition.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Shield) && Stats->GetShield() > 0.f) continue;
+            if (Definition.Variant.ExtraTargetId != INDEX_NONE && Target != TargetUnit.Get()
+                && Target->UnitIndex != Definition.Variant.ExtraTargetId) continue;
+        }
         UCapsuleComponent* Capsule = Target->GetCapsuleComponent();
         if (!IsValid(Capsule) || !Capsule->IsQueryCollisionEnabled()) continue;
         FHitResult Hit;
-        const bool bOverlap = Capsule->OverlapComponent(Start, Rotation, Shape);
-        if (!bOverlap && !Capsule->SweepComponent(Hit, Start, End, Rotation, Shape)) continue;
+        const bool bVariant = Definition.Variant.Shape.IsValid();
+        const FVector LocalCenter = Rotation.UnrotateVector(Capsule->GetComponentLocation() - Start);
+        const bool bOverlap = bVariant
+            ? CombatSkillVariants::Intersects(Definition.Variant, LocalCenter, Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight())
+            : Capsule->OverlapComponent(Start, Rotation, Shape);
+        if (!bOverlap
+            && (bVariant
+                || !Capsule->SweepComponent(Hit, Start, End, Rotation, Shape))) continue;
         const float HitTime = bOverlap || Hit.bStartPenetrating ? 0.f : Hit.Time;
         const FVector ContactOrigin = OcclusionStart + (End - Start) * HitTime;
         FVector Contact;
@@ -176,24 +223,40 @@ void ACombatSkillEffectActor::AdvanceEffect(float DeltaSeconds, double Presentat
     {
         return CombatCollisionPolicy::IsEarlierContact(Left.Time, Left.UnitId, Right.Time, Right.UnitId);
     });
-    SetActorLocation(End, false, nullptr, ETeleportType::TeleportPhysics);
-    for (const FEffectContact& Contact : Contacts)
+    if (Definition.Variant.TargetLimit > 0)
     {
-        if (bResolved || IsActorBeingDestroyed()) return;
-        AUnitBase* Target = Contact.Unit.Get();
-        if (!SourceUnit.IsValid() || !SourceUnit->IsUnitAlive())
+        const bool bSelf = Definition.Variant.AngleDegrees == 360.f && Definition.Kind == ECombatRoundSkillKind::Melee;
+        const FVector Focus = bSelf ? InitialSourceLocation : VisualTargetPosition;
+        Contacts.StableSort([Focus](const FEffectContact& A, const FEffectContact& B)
         {
-            ResolveEffect();
-            return;
-        }
-        if (!CombatSkillExecution::IsValidEffectTarget(SourceUnit.Get(), Target, Definition)) continue;
-        // Record the unit before callbacks because effect application may reenter combat cleanup.
-        // 효과 적용이 전투 정리에 재진입할 수 있으므로 콜백 전에 피격 유닛을 기록합니다.
-        HitOnceUnits.Add(Contact.Unit);
-        if (CombatSkillPresentation::HasAny(Definition.ImpactVfx)) MulticastImpact(Definition.ImpactVfx, FTransform(Rotation, Contact.Point));
-        OnImpact.Broadcast(SourceUnit.Get(), Target, Definition.Power);
+            return FVector::DistSquared2D(A.Unit->GetActorLocation(), Focus) < FVector::DistSquared2D(B.Unit->GetActorLocation(), Focus);
+        });
     }
-    if (bHitWall || ElapsedSeconds >= TotalDuration) ResolveEffect();
+    SetActorLocation(End, false, nullptr, ETeleportType::TeleportPhysics);
+    for (int32 Pulse = 0; Pulse < PulseCount; ++Pulse)
+    {
+        if (Pulse > 0) HitOnceUnits.Reset();
+        for (const FEffectContact& Contact : Contacts)
+        {
+            if (bResolved || IsActorBeingDestroyed()) return;
+            if (Definition.Variant.TargetLimit > 0 && HitOnceUnits.Num() >= Definition.Variant.TargetLimit) break;
+            AUnitBase* Target = Contact.Unit.Get();
+            if (!SourceUnit.IsValid() || !SourceUnit->IsUnitAlive())
+            {
+                ResolveEffect();
+                return;
+            }
+            if (!CombatSkillExecution::IsValidEffectTarget(SourceUnit.Get(), Target, Definition)) continue;
+            // Record the unit before callbacks because effect application may reenter combat cleanup.
+            // 효과 적용이 전투 정리에 재진입할 수 있으므로 콜백 전에 피격 유닛을 기록합니다.
+            HitOnceUnits.Add(Contact.Unit);
+            if (CombatSkillPresentation::HasAny(Definition.ImpactVfx)) MulticastImpact(Definition.ImpactVfx, FTransform(Rotation, Contact.Point));
+            OnImpact.Broadcast(SourceUnit.Get(), Target, Definition.Power);
+        }
+    }
+    if ((Definition.Variant.Shape.IsValid() && !Definition.Variant.bPersistentArea)
+        || bHitWall
+        || ElapsedSeconds >= TotalDuration) ResolveEffect();
 }
 
 void ACombatSkillEffectActor::ResolveEffect(bool bDestroyActor)

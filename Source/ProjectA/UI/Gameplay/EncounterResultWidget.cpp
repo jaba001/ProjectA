@@ -344,7 +344,7 @@ void UEncounterResultWidget::RefreshResult(const FGameplayViewState& View)
             const FRunItemDefinition& Item = Rewards.ItemChoices[Index];
             RewardAmounts[Index]->SetText(RunItemPresentation::Name(Item, View.ItemRarities));
             if (const FRunWeaponRarityRule* Rarity = RunItemPresentation::FindRarity(Item, View.ItemRarities)) RewardAmounts[Index]->SetColorAndOpacity(Rarity->Color);
-            Theme.SetItemIcon(RewardIcons[Index], Item.Tags);
+            RunItemPresentation::SetItemIcon(RewardIcons[Index], Item, RunItemPresentation::FindRarity(Item, View.ItemRarities));
             const FText Skills = RunItemPresentation::GrantedSkills(Item, false);
             RewardItemDetails[Index]->SetText(Skills);
             RewardItemDetails[Index]->SetVisibility(Skills.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);

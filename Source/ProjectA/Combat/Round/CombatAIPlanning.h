@@ -8,6 +8,15 @@ namespace CombatPlanValidation
     struct FState;
 }
 
+// Per-combat intent survives idle charge checks and is consumed only on actual casts.
+// 전투 중 판단 기록은 충전 대기에 유지하고 실제 시전에만 갱신합니다.
+struct FCombatAutoChoiceMemory
+{
+    int32 PursuitTargetId = INDEX_NONE;
+    int32 RevengeTargetId = INDEX_NONE;
+    bool bAllyLost = false;
+};
+
 // What the auto battle AI needs from the coordinator besides the view.
 // 자동 전투 AI가 View 외에 조정자에게서 받는 정보입니다.
 struct FCombatAutoChoiceContext
@@ -24,6 +33,9 @@ struct FCombatAutoChoiceContext
     // Whether a view unit cannot act now (frozen or stunned).
     // View 유닛이 지금 행동할 수 없는지(빙결·스턴) 여부입니다.
     TFunction<bool(int32 ViewIndex)> IsDisabled;
+    FCombatAutoChoiceMemory Memory;
+    int32 EvadedCasterId = INDEX_NONE;
+    bool bEvadedProjectile = false;
 };
 
 namespace CombatAIPlanning

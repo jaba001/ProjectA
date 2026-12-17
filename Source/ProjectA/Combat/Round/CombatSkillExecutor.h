@@ -17,6 +17,7 @@ namespace CombatSkillExecution
         AUnitBase* Source = nullptr;
         AUnitBase* Target = nullptr;
         FVector AimLocation = FVector::ZeroVector;
+        TOptional<FVector> TrapOrigin;
         double PresentationTime = -1.0;
     };
 

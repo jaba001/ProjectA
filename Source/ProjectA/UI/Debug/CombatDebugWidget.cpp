@@ -713,7 +713,7 @@ void UCombatDebugWidget::RefreshSkillTiming(bool bResetInput)
     {
         for (FName SkillId : Selected->SkillIds)
         {
-            const FCombatRoundSkill* Skill = Round->FindSkill(SkillId);
+            const FCombatRoundSkill* Skill = Round->FindSkill(SkillId, SelectedUnitId);
             if (!Skill) continue;
             const FString Label = FString::Printf(TEXT("%d · %s"), Labels.Num() + 1, Skill->Name.IsEmpty() ? *SkillId.ToString() : *Skill->Name.ToString());
             Labels.Add(Label);
@@ -742,7 +742,7 @@ void UCombatDebugWidget::RefreshSkillTiming(bool bResetInput)
     FSoftObjectPath Asset;
     FText Error = NSLOCTEXT("CombatDebugWidgetText", "M_CFBE937C", "위 대상 목록에서 아군을 고르고 보유 스킬을 선택하세요.");
     const bool bHasSkill = Round && !SelectedTimingSkill.IsNone() && Round->GetDebugSkillTiming(SelectedUnitId, SelectedTimingSkill, Current, Original, Asset, Error);
-    const FCombatRoundSkill* Skill = bHasSkill ? Round->FindSkill(SelectedTimingSkill) : nullptr;
+    const FCombatRoundSkill* Skill = bHasSkill ? Round->FindSkill(SelectedTimingSkill, SelectedUnitId) : nullptr;
     const bool bCanEdit = Skill && Round->CanEditDebugUnit(Controller, SelectedUnitId, Error);
     WindupInput->SetIsEnabled(bCanEdit);
     EffectDelayInput->SetIsEnabled(bCanEdit && Skill->bUseEffectCollision);
@@ -795,7 +795,7 @@ bool UCombatDebugWidget::ReadSkillTimingInputs(FCombatDebugSkillTiming& OutTimin
     FCombatDebugSkillTiming Original;
     FSoftObjectPath Asset;
     if (!Round || !Round->GetDebugSkillTiming(SelectedUnitId, SelectedTimingSkill, OutTiming, Original, Asset, OutError)) return false;
-    const FCombatRoundSkill* Skill = Round->FindSkill(SelectedTimingSkill);
+    const FCombatRoundSkill* Skill = Round->FindSkill(SelectedTimingSkill, SelectedUnitId);
     if (!Skill) return false;
     const auto Parse = [](const UEditableTextBox* Input, float& Value)
     {

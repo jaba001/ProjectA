@@ -3,6 +3,8 @@
 #include "Misc/AutomationTest.h"
 #include "DataAsset/OpponentSnapshotCatalogDataAsset.h"
 #include "DataAsset/TargetRunDefinitionDataAsset.h"
+#include "Game/Run/RunEquipmentCatalog.h"
+#include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunLevelDesign.h"
 #include "Game/Run/RunRecoveryTypes.h"
@@ -31,6 +33,11 @@ bool FSnapshotDummyStageTableTest::RunTest(const FString& Parameters)
     TArray<FRunItemDefinition> ItemCatalog;
     FText Error;
     if (!TestTrue(TEXT("The production item catalog loads"), RunItemShopCatalog::Load(ItemCatalog, Error))) return false;
+    const URunEquipmentCatalog& Equipment = URunEquipmentCatalog::Get();
+    const auto FindItem = [&ItemCatalog](FName Id)
+    {
+        return ItemCatalog.FindByPredicate([Id](const FRunItemDefinition& Item) { return Item.ItemId == Id; });
+    };
     FSnapshotDummyItems Items;
     for (int32 PartySize = 1; PartySize <= 4; ++PartySize)
     {
@@ -66,7 +73,25 @@ bool FSnapshotDummyStageTableTest::RunTest(const FString& Parameters)
                 TArray<FName> ExpectedItems;
                 SnapshotLoadout::PickItems(ClassIds[Slot], (Stage - 1) * 4 / Rules.Num(), ItemRandom, ItemCatalog, ExpectedItems);
                 TestTrue(TEXT("Equipment keeps the frozen Run's grade and seed formula"), Member.EquipmentIds == ExpectedItems);
-                TestTrue(TEXT("A dummy wears a weapon"), Member.EquipmentIds.ContainsByPredicate([](FName Id) { return Id.ToString().StartsWith(TEXT("Weapon_")); }));
+                for (FName ItemId : Member.EquipmentIds)
+                {
+                    const FRunItemDefinition* Item = FindItem(ItemId);
+                    if (!TestNotNull(TEXT("더미 장비는 카탈로그에 존재"), Item)) return false;
+                    TestTrue(TEXT("더미 장비는 공통품만 추첨"), Item->Tags.HasTag(RunItemCatalog::GetCommonTag()));
+                }
+                // Catalog IDs no longer imply weapon type. Check each hand against its profession's starting profile.
+                // 카탈로그 ID로 무기 종류를 추정하지 않고 직업별 시작 장비의 손마다 실제 프로필을 대조합니다.
+                if (!TestFalse(TEXT("직업별 시작 무기 보유"), Profession->StartingEquipment.IsEmpty())) return false;
+                for (int32 Hand = 0; Hand < Profession->StartingEquipment.Num(); ++Hand)
+                {
+                    const FRunItemDefinition* Base = FindItem(Profession->StartingEquipment[Hand].ItemId);
+                    const FRunItemDefinition* Worn = Member.EquipmentIds.IsValidIndex(Hand) ? FindItem(Member.EquipmentIds[Hand]) : nullptr;
+                    if (!TestNotNull(TEXT("직업별 시작 무기"), Base) || !TestNotNull(TEXT("더미가 착용한 무기"), Worn)) return false;
+                    TestTrue(TEXT("더미가 실제 무기 착용"), Worn->Tags.HasTag(RunItemShopCatalog::GetWeaponTag()));
+                    const FRunEquipmentProfile* BaseProfile = Equipment.ResolveProfile(*Base);
+                    TestTrue(TEXT("더미의 손별 장비 형태 유지"), BaseProfile && Equipment.ResolveProfile(*Worn) == BaseProfile);
+                    if (Stage == 1) TestTrue(TEXT("첫 회차에 기본 무기 우선"), Member.EquipmentIds.Contains(Base->ItemId));
+                }
             }
         }
     }

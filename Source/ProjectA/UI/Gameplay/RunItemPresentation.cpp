@@ -1,14 +1,21 @@
 #include "UI/Gameplay/RunItemPresentation.h"
 
+#include "Components/Image.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
+#include "Engine/Texture2D.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Combat/Round/CombatRoundTypes.h"
 #include "Game/Run/RunItemCatalog.h"
+#include "Game/Run/RunItemPassives.h"
+#include "Game/Run/RunWeaponActives.h"
 #include "Game/Run/RunRecoveryTypes.h"
 #include "Game/Run/RunSkillBalance.h"
 #include "GAS/CombatGameplayTags.h"
+#include "Misc/PackageName.h"
+#include "ProjectA.h"
 #include "UI/ProjectALocalization.h"
+#include "UI/Theme/DemonicUITheme.h"
 
 namespace RunItemPresentationInternal
 {
@@ -56,6 +63,52 @@ namespace RunItemPresentationInternal
     {
         return FText::Format(NSLOCTEXT("RunItem", "DetailedSkillStatsMP", "위력 {0} · MP {1} · 선딜 {2}초"), FText::AsNumber(Power), FText::AsNumber(MP), FText::AsNumber(Windup));
     }
+}
+
+bool RunItemPresentation::TrySetIllustration(UImage* Image, FName ItemId, const FRunWeaponRarityRule* Rarity)
+{
+    if (!Image) return false;
+    // Reuse a visible texture across slots and tooltips without pinning the entire catalog.
+    // 슬롯과 툴팁이 표시 중인 텍스처를 재사용하되 전체 카탈로그를 메모리에 고정하지 않습니다.
+    static TMap<FName, TWeakObjectPtr<UTexture2D>> Icons;
+    TWeakObjectPtr<UTexture2D>& Icon = Icons.FindOrAdd(ItemId);
+    if (!Icon.IsValid())
+    {
+        const FString Id = ItemId.ToString();
+        const FString Package = TEXT("/Game/User_JeHoon/UI/Shared/ItemIcons/T_Item_") + Id;
+        const FString Path = Package + TEXT(".T_Item_") + Id;
+        if (!ItemId.IsNone() && FPackageName::IsValidObjectPath(Path)
+            && FPackageName::DoesPackageExist(Package))
+        {
+            Icon = LoadObject<UTexture2D>(nullptr, *Path);
+        }
+        if (!Icon.IsValid())
+        {
+            static TSet<FName> Warned;
+            if (!Warned.Contains(ItemId))
+            {
+                Warned.Add(ItemId);
+                UE_LOG(LogProjectA, Warning, TEXT("아이템 아이콘이 없어 분류 아이콘을 표시합니다. %s"), *Path);
+            }
+            return false;
+        }
+    }
+    // Replace the entire brush so a recycled wheat shop cell cannot keep the old atlas UVs.
+    // 황금밀밭 상점 칸을 재사용할 때 기존 시트의 UV가 남지 않도록 브러시 전체를 교체합니다.
+    FSlateBrush Brush;
+    Brush.SetResourceObject(Icon.Get());
+    Brush.SetImageSize(FVector2D(IconSize, IconSize));
+    Brush.DrawAs = Rarity ? ESlateBrushDrawType::RoundedBox : ESlateBrushDrawType::Image;
+    if (Rarity) Brush.OutlineSettings = FSlateBrushOutlineSettings(3.f, FSlateColor(Rarity->Color), 1.5f);
+    Image->SetBrush(Brush);
+    Image->SetColorAndOpacity(FLinearColor::White);
+    Image->SetVisibility(ESlateVisibility::HitTestInvisible);
+    return true;
+}
+
+void RunItemPresentation::SetItemIcon(UImage* Image, const FRunItemDefinition& Item, const FRunWeaponRarityRule* Rarity)
+{
+    if (!TrySetIllustration(Image, Item.ItemId, Rarity)) UDemonicUITheme::Get().SetItemIcon(Image, Item.Tags);
 }
 
 // Labels follow the catalog slot order so every panel names a slot the same way.
@@ -120,6 +173,11 @@ FText RunItemPresentation::SkillDescription(const USkillDefinitionDataAsset* Ski
 FText RunItemPresentation::GrantedSkills(const FRunItemDefinition& Item, bool bIncludeStats)
 {
     TArray<FText> Names;
+    for (const RunWeaponActives::FPreview& Skill : RunWeaponActives::Preview(Item.Tags))
+    {
+        Names.Add(bIncludeStats ? FText::Format(FText::FromString(TEXT("{0} · {1}")), Skill.Name, Skill.Values) : Skill.Name);
+    }
+    if (!Names.IsEmpty()) return FText::Format(FText::FromString(TEXT("액티브 · {0}")), FText::Join(FText::FromString(TEXT(" / ")), Names));
     for (const FSoftObjectPath& Path : EquipmentCombatRules::GetIntrinsicSkills(Item.Tags))
     {
         if (Item.GrantedSkills.Contains(Path)) continue;
@@ -185,7 +243,7 @@ FText RunItemPresentation::Tooltip(const FRunItemDefinition& Item, const TArray<
     if (const FRunItemDesignEntry* Design = RunItemCatalog::FindEntry(Item.ItemId))
     {
         if (!Design->Effect.IsEmpty()) Lines.Add(FText::Format(NSLOCTEXT("RunItem", "DesignEffect", "효과: {0}"), FText::FromString(Design->Effect)));
-        if (!Design->Drawback.IsEmpty() && Design->Drawback != TEXT("-")) Lines.Add(FText::Format(NSLOCTEXT("RunItem", "DesignDrawback", "단점: {0}"), FText::FromString(Design->Drawback)));
+        if (!Design->Drawback.IsEmpty() && Design->Drawback != TEXT("-")) Lines.Add(FText::Format(FText::FromString(TEXT("활용·제약 · {0}")), FText::FromString(Design->Drawback)));
     }
     return FText::Join(FText::AsCultureInvariant(TEXT("\n")), Lines);
 }
@@ -223,7 +281,11 @@ namespace
         }
         const FText Attachment = FText::Format(NSLOCTEXT("RunItem", "EquipmentDescription", "장착 위치: {0}{1}"), FText::Join(FText::FromString(TEXT(" · ")), Labels),
             bTwoHanded ? NSLOCTEXT("RunItem", "OccupiesBothHands", " · 양손 슬롯 사용") : FText::GetEmpty());
-        OutText = OutProfile->AmmoCapacity > 0 ? FText::Format(NSLOCTEXT("RunItem", "AmmoCapacity", "{0}\n탄약 {1}발 · 새 전투 시작 시 보충"), Attachment, FText::AsNumber(OutProfile->AmmoCapacity)) : Attachment;
+        OutText = Attachment;
+        if (OutProfile->AmmoCapacity > 0 && Item.AmmoCapacity == 0)
+        {
+            OutText = FText::Format(FText::FromString(TEXT("{0}\n탄약 {1}발 · 새 전투 시작 시 보충")), Attachment, FText::AsNumber(OutProfile->AmmoCapacity));
+        }
         return true;
     }
 }
@@ -244,9 +306,40 @@ FText RunItemPresentation::EquipmentDescription(const FRunItemDefinition& Item)
     return FText::Format(NSLOCTEXT("RunItem", "WeaponDamageDescription", "{0}\n무기 피해량: {1}"), SlotText, FText::AsNumber(Item.WeaponDamage));
 }
 
+FText RunItemPresentation::EquipmentDetails(const FRunItemDefinition& Item)
+{
+    if (Item.ItemId.IsNone()) return EquipmentDescription(Item);
+    TArray<FText> Lines = {EquipmentSlotDescription(Item)};
+    const FText Stats = DesignStats(Item);
+    if (!Stats.IsEmpty()) Lines.Add(Stats);
+    if (const FRunItemDesignEntry* Design = RunItemCatalog::FindEntry(Item.ItemId))
+    {
+        const bool bTown = Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag());
+        const bool bMonster = Item.Tags.HasTag(RunItemCatalog::GetMonsterUniqueTag());
+        if (bTown || bMonster) Lines.Add(FText::FromString((bTown ? TEXT("마을 특산 · ") : TEXT("몬스터 유니크 · ")) + Design->Acquisition));
+        for (const FGameplayTag& Tag : Item.Tags)
+        {
+            const RunItemPassives::FRule* Passive = RunItemPassives::Find(Tag);
+            if (!Passive) continue;
+            if (!Design->Effect.IsEmpty()) Lines.Add(FText::FromString(Design->Effect));
+            if (Passive->Interval > 0.f) Lines.Add(FText::FromString(FString::Printf(TEXT("패시브 재사용 대기시간 %g초"), Passive->Interval)));
+        }
+    }
+    return FText::Join(FText::FromString(TEXT("\n")), Lines);
+}
+
 TArray<RunItemPresentation::FItemSkillDetails> RunItemPresentation::SkillDetails(const FRunItemDefinition& Item)
 {
     TArray<FItemSkillDetails> Details;
+    for (const RunWeaponActives::FPreview& Skill : RunWeaponActives::Preview(Item.Tags))
+    {
+        FItemSkillDetails& Detail = Details.AddDefaulted_GetRef();
+        Detail.Name = Skill.Name;
+        Detail.SkillAsset = Skill.Asset;
+        Detail.Description = Skill.Condition;
+        Detail.Stats = Skill.Values;
+    }
+    if (!Details.IsEmpty()) return Details;
     TArray<FItemSkillDetails> IntrinsicDetails;
     for (const FSoftObjectPath& Path : EquipmentCombatRules::GetIntrinsicSkills(Item.Tags))
     {

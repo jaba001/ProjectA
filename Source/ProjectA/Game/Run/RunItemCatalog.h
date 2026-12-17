@@ -38,6 +38,9 @@ namespace RunItemCatalog
     PROJECTA_API FGameplayTag GetTwoHandedTag();
     PROJECTA_API FGameplayTag GetHeadTag();
     PROJECTA_API FGameplayTag GetFeetTag();
+    PROJECTA_API FGameplayTag GetCommonTag();
+    PROJECTA_API FGameplayTag GetTownSpecialtyTag();
+    PROJECTA_API FGameplayTag GetMonsterUniqueTag();
 
     // Reads DataCatalogs/ITEM_DESIGN_DRAFT.csv; every row becomes an equippable game item.
     // DataCatalogs/ITEM_DESIGN_DRAFT.csv를 읽어 모든 행을 장착 가능한 게임 아이템으로 만듭니다.

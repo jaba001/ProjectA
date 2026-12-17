@@ -1,0 +1,379 @@
+#include "Game/Run/RunWeaponActives.h"
+
+#include "Algo/Count.h"
+#include "Combat/Round/CombatSkillVariants.h"
+#include "Combat/Round/CombatStatusRules.h"
+#include "DataAsset/SkillDefinitionDataAsset.h"
+#include "GAS/CombatGameplayTags.h"
+#include "Game/Run/EquipmentCombatRules.h"
+#include "Game/Run/RunEquipmentTypes.h"
+#include "Misc/PackageName.h"
+#include "ProjectA.h"
+#include "Types/ProjectACsv.h"
+
+namespace RunWeaponActivesInternal
+{
+    struct FAction
+    {
+        FGameplayTag Tag;
+        FSoftObjectPath Asset;
+        FText Name;
+        FText Condition;
+        FGameplayTagContainer Tags;
+        FCombatStatusApplication Status;
+        float Scale = 1.f;
+        float Fixed = 0.f;
+        float Range = 0.f;
+        float Radius = 0.f;
+        float Width = 0.f;
+        float Angle = 0.f;
+        int32 Minimum = 1;
+        int32 Count = 1;
+        int32 Pierce = 0;
+        int32 Chain = 0;
+        float Windup = 0.f;
+        float Charge = 0.f;
+        int32 MP = 0;
+        int32 Ammo = 0;
+    };
+
+    FGameplayTag ResolveTag(const TCHAR* Name)
+    {
+        return FGameplayTag::RequestGameplayTag(FName(Name), false);
+    }
+
+    bool ParseTags(const TCHAR* Input, FGameplayTagContainer& Output)
+    {
+        TArray<FString> Parts;
+        FString(Input).ParseIntoArray(Parts, TEXT(";"), false);
+        for (const FString& Part : Parts)
+        {
+            const FGameplayTag Tag = ResolveTag(*Part.TrimStartAndEnd());
+            if (!Tag.IsValid() || Output.HasTagExact(Tag)) return false;
+            Output.AddTag(Tag);
+        }
+        return !Output.IsEmpty();
+    }
+
+    bool ParseAction(const TArray<const TCHAR*>& Row, FAction& Action)
+    {
+        if (Row.Num() != 21) return false;
+        Action.Tag = ResolveTag(Row[0]);
+        Action.Name = FText::FromString(Row[1]);
+        const FString Package = Row[2];
+        const FString Path = Package + TEXT(".") + FPackageName::GetShortName(Package);
+        if (!Action.Tag.MatchesTag(ResolveTag(TEXT("Skill.Active"))) || Action.Name.IsEmpty()
+            || !FPackageName::IsValidObjectPath(Path)
+            || !ParseTags(Row[3], Action.Tags)) return false;
+        Action.Asset = FSoftObjectPath(Path);
+        Action.Condition = FText::FromString(Row[20]);
+        if (!LexTryParseString(Action.Scale, Row[4]) || !LexTryParseString(Action.Fixed, Row[5])
+            || !LexTryParseString(Action.Range, Row[6])
+            || !LexTryParseString(Action.Radius, Row[7])
+            || !LexTryParseString(Action.Width, Row[8])
+            || !LexTryParseString(Action.Angle, Row[9])
+            || !LexTryParseString(Action.Minimum, Row[10])
+            || !LexTryParseString(Action.Count, Row[11])
+            || !LexTryParseString(Action.Pierce, Row[12])
+            || !LexTryParseString(Action.Chain, Row[13])
+            || !LexTryParseString(Action.Windup, Row[14])
+            || !LexTryParseString(Action.Charge, Row[15])
+            || !LexTryParseString(Action.MP, Row[16])
+            || !LexTryParseString(Action.Ammo, Row[17])
+            || !LexTryParseString(Action.Status.Value, Row[19])) return false;
+        if (*Row[18])
+        {
+            Action.Status.Status = ResolveTag(Row[18]);
+            if (!CombatStatusRules::IsSupportedStatus(Action.Status.Status) || Action.Status.Value < 1) return false;
+        }
+        else if (Action.Status.Value != 0) return false;
+        return Action.Scale > 0.f && Action.Scale <= 1000.f
+            && Action.Fixed >= 0.f
+            && Action.Fixed <= 10000.f
+            && Action.Range >= 0.f
+            && Action.Range <= 100.f
+            && Action.Radius >= 0.f
+            && Action.Radius <= 100.f
+            && Action.Width >= 0.f
+            && Action.Width <= 100.f
+            && Action.Angle >= 0.f
+            && Action.Angle <= 360.f
+            && FMath::IsWithinInclusive(Action.Minimum, 1, CombatRoundRules::MaxCombatUnits)
+            && FMath::IsWithinInclusive(Action.Count, 1, 5)
+            && FMath::IsWithinInclusive(Action.Pierce, 0, 2)
+            && FMath::IsWithinInclusive(Action.Chain, 0, 2)
+            && Action.Windup >= 0.f
+            && Action.Windup <= 10.f
+            && Action.Charge > 0.f
+            && Action.Charge <= 60.f
+            && FMath::IsWithinInclusive(Action.MP, 0, 100)
+            && FMath::IsWithinInclusive(Action.Ammo, 0, CombatRoundRules::MaximumAmmo);
+    }
+
+    struct FCatalog
+    {
+        TMap<FGameplayTag, FAction> Actions;
+        TMap<FName, FGameplayTagContainer> Loadouts;
+        bool bLoaded = false;
+
+        FCatalog()
+        {
+            bLoaded = Load();
+            if (!bLoaded) UE_LOG(LogProjectA, Error, TEXT("무기 액티브 또는 무기별 액티브 목록이 잘못되었습니다."));
+        }
+
+        bool Load()
+        {
+            FString Source;
+            if (!ProjectACsv::LoadDataCatalog(TEXT("WEAPON_ACTIVES.csv"), Source)) return false;
+            const FCsvParser Parser(MoveTemp(Source));
+            const auto& Rows = Parser.GetRows();
+            const TCHAR* Headers[] =
+            {
+                TEXT("액티브 태그"), TEXT("이름"), TEXT("연출 에셋"), TEXT("효과 태그"), TEXT("위력(%)"), TEXT("고정 위력"), TEXT("거리(m)"), TEXT("반경·길이(m)"), TEXT("너비(m)"), TEXT("각도"),
+                TEXT("최소 대상"), TEXT("투사체 수"), TEXT("관통"), TEXT("연쇄"), TEXT("선딜(초)"), TEXT("충전(초)"), TEXT("MP"), TEXT("탄약"), TEXT("상태 태그"), TEXT("상태 수치"), TEXT("선택 조건")
+            };
+            if (Rows.Num() < 2 || !ProjectACsv::HasExactHeader(Rows, Headers)) return false;
+            for (int32 Index = 1; Index < Rows.Num(); ++Index)
+            {
+                FAction Action;
+                if (!ParseAction(Rows[Index], Action) || Actions.Contains(Action.Tag))
+                {
+                    UE_LOG(LogProjectA, Error, TEXT("WEAPON_ACTIVES.csv %d행 오류"), Index + 1);
+                    return false;
+                }
+                Actions.Add(Action.Tag, MoveTemp(Action));
+            }
+            if (!ProjectACsv::LoadDataCatalog(TEXT("WEAPON_LOADOUTS.csv"), Source)) return false;
+            const FCsvParser Weapons(MoveTemp(Source));
+            const auto& Table = Weapons.GetRows();
+            const TCHAR* WeaponHeaders[] = {TEXT("아이템 ID"), TEXT("액티브 태그")};
+            if (Table.Num() < 2 || !ProjectACsv::HasExactHeader(Table, WeaponHeaders)) return false;
+            for (int32 Index = 1; Index < Table.Num(); ++Index)
+            {
+                if (Table[Index].Num() != 2) return false;
+                const FName Id(Table[Index][0]);
+                FGameplayTagContainer Grants;
+                if (Id.IsNone() || Loadouts.Contains(Id)
+                    || !ParseTags(Table[Index][1], Grants)) return false;
+                for (const FGameplayTag& Tag : Grants) if (!Actions.Contains(Tag)) return false;
+                Loadouts.Add(Id, MoveTemp(Grants));
+            }
+            return true;
+        }
+    };
+
+    const FCatalog& GetCatalog()
+    {
+        static const FCatalog Catalog;
+        return Catalog;
+    }
+
+    void SetGeometry(const FAction& Action, FCombatRoundSkill& Skill)
+    {
+        FCombatSkillVariant& Variant = Skill.Variant;
+        Variant.PowerScale = Action.Scale / 100.f;
+        Variant.LengthCm = Action.Radius * 100.f;
+        Variant.WidthCm = Action.Width * 100.f;
+        Variant.AngleDegrees = Action.Angle;
+        Variant.MinimumTargets = Action.Minimum;
+        Variant.ProjectileCount = Action.Count;
+        Variant.PierceCount = Action.Pierce;
+        Variant.ChainCount = Action.Chain;
+        Skill.HitRange = FMath::Max(1.f, Action.Range * 100.f);
+        if (Action.Tags.HasTag(ProjectACombatTags::Skill_Shape_Projectile))
+        {
+            Skill.Kind = ECombatRoundSkillKind::Projectile;
+            Skill.Approach = ECombatRoundApproach::None;
+            Skill.ProjectileLifetime = Skill.HitRange / Skill.ProjectileSpeed;
+            if (Action.Tags.HasTag(ResolveTag(TEXT("Skill.Trigger.Aligned"))) || Action.Count == 2) Variant.SpreadDegrees = 0.f;
+            if (Action.Tag == ResolveTag(TEXT("Skill.Active.Return")))
+            {
+                Skill.EffectTags.RemoveTag(ProjectACombatTags::Skill_Shape_Projectile);
+                Skill.EffectTags.AddTag(ResolveTag(TEXT("Skill.Shape.Returning")));
+                Skill.bTargetOnly = false;
+                Variant.LengthCm = Skill.HitRange;
+                Variant.bReturnOnly = true;
+            }
+            return;
+        }
+        if (Action.Tags.HasTag(ProjectACombatTags::Skill_Shape_Slash))
+        {
+            Variant.Shape = ResolveTag(Action.Angle > 0.f ? TEXT("Skill.Shape.Slash.Fan") : TEXT("Skill.Shape.Slash.Rectangle"));
+            Skill.bTargetOnly = false;
+            return;
+        }
+        const bool bSupport = !Action.Tags.HasTag(ProjectACombatTags::Skill_Effect_Damage);
+        const bool bArea = Action.Tags.HasTag(ProjectACombatTags::Skill_Shape_Area);
+        if (!bArea && !bSupport)
+        {
+            if (Action.Tags.HasTag(ProjectACombatTags::Skill_Shape_Chain))
+            {
+                Skill.Approach = ECombatRoundApproach::None;
+                Skill.bUseEffectCollision = true;
+                Skill.Chain.MaxTargets = Action.Chain + 1;
+                Skill.Chain.JumpDistance = 400.f;
+                Skill.Chain.JumpIntervalSeconds = 0.15f;
+                Skill.Chain.DamageMultiplierPerJump = 1.f;
+            }
+            return;
+        }
+        Skill.TargetRule = bSupport ? ESkillTargetRule::AllyUnit : ESkillTargetRule::EnemyUnit;
+        Skill.bUseEffectCollision = true;
+        Skill.bTargetOnly = bSupport;
+        Skill.Kind = Action.Tags.HasTag(ResolveTag(TEXT("Skill.Origin.Caster"))) ? ECombatRoundSkillKind::Melee : ECombatRoundSkillKind::GroundAttack;
+        Skill.Approach = ECombatRoundApproach::None;
+        Skill.EffectOffset = FVector::ZeroVector;
+        Skill.EffectHalfExtent = FVector(bArea ? Variant.LengthCm : 75.f);
+        Skill.bEffectSphere = true;
+        if (bArea)
+        {
+            Variant.Shape = ResolveTag(TEXT("Skill.Shape.Area.Circle"));
+            Variant.AngleDegrees = 360.f;
+            if (Action.Tag == ResolveTag(TEXT("Skill.Active.Echo"))) Variant.InnerRadiusCm = 200.f;
+        }
+        if (Action.Tag == ResolveTag(TEXT("Skill.Active.Spore")))
+        {
+            Skill.EffectDuration = 3.f;
+            Variant.PulseSeconds = 1.f;
+            Variant.bPersistentArea = true;
+        }
+    }
+
+    bool Build(const FAction& Action, const FRunEquipmentVisual& Weapon, const TArray<FRunEquipmentVisual>& Equipment, int32 UnitId, bool bDualDaggers, FCombatRoundSkill& Skill, FText& Error)
+    {
+        const bool bDualVenom = bDualDaggers && Action.Tag == ResolveTag(TEXT("Skill.Active.Venom"));
+        const FAction* Animation = bDualVenom ? GetCatalog().Actions.Find(ResolveTag(TEXT("Skill.Active.Twin"))) : &Action;
+        const USkillDefinitionDataAsset* Definition = Animation ? Cast<USkillDefinitionDataAsset>(Animation->Asset.TryLoad()) : nullptr;
+        FCombatRoundSkill Art;
+        if (!Definition || !Definition->ResolveRoundSkill(Art, Error))
+        {
+            Error = FText::Format(FText::FromString(TEXT("{0} 연출 에셋을 불러올 수 없습니다. {1}")), Action.Name, Error);
+            return false;
+        }
+        // Reuse the authored visuals while preserving a separate combat identity for each action and wielder.
+        // 연출은 원본 에셋에서 가져오고 판정과 식별자는 액티브 및 사용자별로 구분합니다.
+        Skill.SkillId = Action.Tag.GetTagName();
+        Skill.Name = Action.Name;
+        Skill.Vfx = Art.Vfx;
+        Skill.ImpactVfx = Art.ImpactVfx;
+        Skill.CastMontage = Art.CastMontage;
+        Skill.ProjectileMesh = Art.ProjectileMesh;
+        Skill.ProjectileMeshTransform = Art.ProjectileMeshTransform;
+        Skill.WindupSeconds = Action.Windup;
+        Skill.CooldownSeconds = Action.Charge;
+        Skill.MPCost = Action.MP;
+        Skill.AmmoCost = Action.Ammo;
+        Skill.EffectTags = Action.Tags;
+        Skill.EffectTags.AddTag(Action.Tag);
+        if (Action.Status.Status.IsValid()) Skill.StatusApplications.Add(Action.Status);
+        Skill.bUseEquippedWeaponDamage = Action.Tags.HasTag(ProjectACombatTags::Skill_Element_Physical) && !Action.Tags.HasTag(ResolveTag(TEXT("Skill.Power.Shield")));
+        if (Skill.bUseEquippedWeaponDamage) Skill.DamageWeaponSlot = Weapon.SlotTag;
+        Skill.Power = FMath::Max(1.f, Action.Fixed);
+        if (Action.Tags.HasTag(ResolveTag(TEXT("Skill.Power.Shield"))) && Action.Fixed == 0.f)
+        {
+            const float Multiplier = Action.Tag == ResolveTag(TEXT("Skill.Active.GuardHit")) ? 50.f : 100.f;
+            float Reduction = Weapon.PhysicalReduction;
+            if (Action.Tag == ResolveTag(TEXT("Skill.Active.Charge")))
+            {
+                Reduction = 0.f;
+                for (const FRunEquipmentVisual& Item : Equipment) Reduction += Item.PhysicalReduction;
+                Reduction = FMath::Min(0.6f, Reduction);
+            }
+            Skill.Power = FMath::Max(1.f, Reduction * Multiplier);
+        }
+        SetGeometry(Action, Skill);
+        if (bDualVenom)
+        {
+            Skill.EffectTags.AddTag(ResolveTag(TEXT("Skill.Attack.DualStrike")));
+            Skill.Variant.PowerScale = 0.6f;
+            if (!Skill.StatusApplications.IsEmpty()) Skill.StatusApplications[0].Value = 2;
+        }
+        if (Skill.EffectTags.HasTag(ResolveTag(TEXT("Skill.Attack.DualStrike"))))
+        {
+            Skill.WindupSeconds = Art.WindupSeconds;
+            Skill.MeleeStrikes = Art.MeleeStrikes;
+            Skill.RequiredEquipment = Art.RequiredEquipment;
+        }
+        CombatSkillVariants::ApplyModifiers(Skill, Equipment, UnitId);
+        if (CombatRoundRules::IsValidSkill(Skill)) return true;
+        Error = FText::Format(FText::FromString(TEXT("{0} 액티브 판정 수치가 올바르지 않습니다.")), Action.Name);
+        return false;
+    }
+}
+
+bool RunWeaponActives::AppendTags(FName ItemId, FGameplayTagContainer& Tags)
+{
+    const auto& Catalog = RunWeaponActivesInternal::GetCatalog();
+    if (!Catalog.bLoaded) return false;
+    if (const FGameplayTagContainer* ActionTags = Catalog.Loadouts.Find(ItemId)) Tags.AppendTags(*ActionTags);
+    return true;
+}
+
+TArray<RunWeaponActives::FPreview> RunWeaponActives::Preview(const FGameplayTagContainer& Tags)
+{
+    using namespace RunWeaponActivesInternal;
+    TArray<FPreview> Result;
+    for (const FGameplayTag& Tag : Tags)
+    {
+        const FAction* Action = GetCatalog().Actions.Find(Tag);
+        if (!Action) continue;
+        FPreview& Detail = Result.AddDefaulted_GetRef();
+        Detail.Tag = Action->Tag;
+        Detail.Asset = Action->Asset;
+        Detail.Name = Action->Name;
+        Detail.Condition = Action->Condition;
+        TArray<FString> Values;
+        if (Action->Fixed > 0.f) Values.Add(FString::Printf(TEXT("기본 위력 %g"), Action->Fixed));
+        else if (!Action->Tags.HasTag(ResolveTag(TEXT("Skill.Power.Shield")))) Values.Add(FString::Printf(TEXT("위력 %g%%"), Action->Scale));
+        Values.Add(FString::Printf(TEXT("충전 %g초"), Action->Charge));
+        if (Action->MP > 0) Values.Add(FString::Printf(TEXT("MP %d"), Action->MP));
+        if (Action->Ammo > 0) Values.Add(FString::Printf(TEXT("탄약 %d"), Action->Ammo));
+        if (Action->Range > 0.f) Values.Add(FString::Printf(TEXT("거리 %gm"), Action->Range));
+        if (Action->Angle > 0.f) Values.Add(FString::Printf(TEXT("각도 %g°"), Action->Angle));
+        if (Action->Width > 0.f) Values.Add(FString::Printf(TEXT("폭 %gm"), Action->Width));
+        if (Action->Radius > 0.f && Action->Radius != Action->Range) Values.Add(FString::Printf(TEXT("반경 %gm"), Action->Radius));
+        if (Action->Count > 1) Values.Add(FString::Printf(TEXT("투사체 %d개"), Action->Count));
+        if (Action->Pierce > 0) Values.Add(FString::Printf(TEXT("관통 %d회"), Action->Pierce));
+        if (Action->Chain > 0) Values.Add(FString::Printf(TEXT("연쇄 %d회"), Action->Chain));
+        Detail.Values = FText::FromString(FString::Join(Values, TEXT(" · ")));
+    }
+    return Result;
+}
+
+bool RunWeaponActives::Append(const TArray<FRunEquipmentVisual>& Equipment, FCombatRoundUnitView& Entry, TArray<FCombatRoundSkill>& Skills, TSet<FSoftObjectPath>& Replaced, FText& Error)
+{
+    using namespace RunWeaponActivesInternal;
+    const FCatalog& Catalog = GetCatalog();
+    if (!Catalog.bLoaded)
+    {
+        Error = FText::FromString(TEXT("무기 액티브 목록을 불러오지 못했습니다."));
+        return false;
+    }
+    const SIZE_T WeaponCount = Algo::CountIf(Equipment, [](const FRunEquipmentVisual& Item) { return EquipmentCombatRules::IsDamageWeapon(Item.ItemTags); });
+    const FGameplayTag Dagger = ResolveTag(TEXT("Item.Weapon.Dagger"));
+    const SIZE_T DaggerCount = Algo::CountIf(Equipment, [Dagger](const FRunEquipmentVisual& Item) { return Item.ItemTags.HasTag(Dagger); });
+    for (const FRunEquipmentVisual& Weapon : Equipment)
+    {
+        if (Weapon.ItemTags.HasTagExact(ResolveTag(TEXT("Skill.Active.Unpick")))) Entry.SeamSlots.AddTag(Weapon.SlotTag);
+        bool bManaged = false;
+        for (const FGameplayTag& Tag : Weapon.ItemTags)
+        {
+            const FAction* Action = Catalog.Actions.Find(Tag);
+            if (!Action) continue;
+            bManaged = true;
+            if (Entry.SkillIds.Contains(Tag.GetTagName())) continue;
+            if (Action->Tags.HasTag(ResolveTag(TEXT("Skill.Trigger.ShieldOnly"))) && WeaponCount > 0) continue;
+            if (Action->Tags.HasTag(ResolveTag(TEXT("Skill.Trigger.Dual"))) && DaggerCount != 2) continue;
+            if (Action->Tags.HasTag(ResolveTag(TEXT("Skill.Trigger.SingleHand"))) && DaggerCount != 1) continue;
+            FCombatRoundSkill Skill;
+            if (!Build(*Action, Weapon, Equipment, Entry.UnitId, DaggerCount == 2, Skill, Error)) return false;
+            Entry.SkillIds.Add(Skill.SkillId);
+            Skills.Add(MoveTemp(Skill));
+        }
+        if (!bManaged) continue;
+        for (const FSoftObjectPath& Path : Weapon.WeaponSkillAssets) Replaced.Add(Path);
+        for (const FSoftObjectPath& Path : EquipmentCombatRules::GetIntrinsicSkills(Weapon.ItemTags)) Replaced.Add(Path);
+    }
+    return true;
+}

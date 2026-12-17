@@ -73,6 +73,11 @@ struct PROJECTA_API FRunEquipmentVisual
     UPROPERTY(BlueprintReadOnly, Category = "Equipment")
     FGameplayTagContainer ItemTags;
 
+    // Only assets supplied by this weapon may be replaced by its tagged actions.
+    // 이 무기가 부여한 에셋만 태그로 선택한 액티브로 교체할 수 있습니다.
+    UPROPERTY(BlueprintReadOnly, Category = "Equipment")
+    TArray<FSoftObjectPath> WeaponSkillAssets;
+
     UPROPERTY(BlueprintReadOnly, Category = "Equipment")
     float WeaponDamage = 10.f;
 

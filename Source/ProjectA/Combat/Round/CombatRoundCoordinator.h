@@ -3,8 +3,11 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Combat/Round/CombatRoundTypes.h"
+#include "Combat/Round/CombatAIPlanning.h"
 #include "Combat/Round/CombatSkillExecutor.h"
+#include "Combat/Round/CombatSkillVariants.h"
 #include "Combat/Round/CombatStatusRules.h"
+#include "Combat/Round/CombatItemPassives.h"
 #include "Game/Development/CombatDebugSkillTiming.h"
 #include "Types/CombatResult.h"
 #include "CombatRoundCoordinator.generated.h"
@@ -75,7 +78,7 @@ public:
     bool IsValidUnitTarget(int32 SourceUnitId, FName SkillId, int32 TargetUnitId) const;
     const FCombatRoundView& GetView() const { return View; }
     const TArray<FCombatRoundSkill>& GetSkills() const { return Skills; }
-    const FCombatRoundSkill* FindSkill(FName SkillId) const;
+    const FCombatRoundSkill* FindSkill(FName SkillId, int32 UnitId = INDEX_NONE) const;
     ACombatArena* GetArena() const { return Arena; }
     // Every unit uses ready skills on cooldown without human planning.
     // 모든 유닛이 인간 계획 없이 준비된 스킬을 쿨타임마다 사용합니다.
@@ -90,6 +93,9 @@ public:
     double GetAutoBattleStartTime() const { return AutoBattleStartTime; }
 
 private:
+#if WITH_DEV_AUTOMATION_TESTS
+    friend class FCombatEquipmentMovementTest;
+#endif
     struct FActionRuntime
     {
         FVector OriginalLocation = FVector::ZeroVector;
@@ -99,6 +105,7 @@ private:
         double MontageStartedAt = 0.0;
         double MontageRecoverySeconds = 0.0;
         CombatSkillExecution::FWeaponTraceState WeaponTrace;
+        TOptional<FCombatRoundSkill> PreparedVariant;
         int32 NextMeleeStrike = 0;
         bool bMeleeSequenceHit = false;
         bool bReleased = false;
@@ -143,8 +150,20 @@ private:
     // Auto battle runtime: when each unit's skills began charging, stun end, the last enemy that hit each unit and the next status pulse.
     // 자동 전투 런타임: 유닛 스킬 충전 시작 시각, 스턴 종료 시각, 유닛을 마지막으로 때린 적, 다음 상태 펄스입니다.
     TArray<double> ChargeStartedAt;
+    TArray<CombatItemPassives::FState> Passives;
+    void UpdateEquipment(int32 Index, float StepSeconds);
+    bool TryEquipmentMove(int32 Index, const FCombatRoundCommand* Proposed);
+    void StartAdditionalEquipment(int32 Index);
+    bool TriggerCastPassives(int32 Index, const FCombatRoundSkill& Skill);
+    void TrackEquipmentMovement(int32 Index, const FVector& From, const FVector& To);
+    void ModifyEquipmentHit(int32 SourceIndex, int32 Index, FCombatRoundSkill& Skill, bool bPhysical);
+    void RememberEquipmentHit(int32 SourceIndex, int32 Index, const FCombatRoundSkill& Skill, float HealthBefore, bool bDirect);
+    void FinishAdditionalEquipment(int32 Index, const FCombatRoundSkill& Skill);
+    void HandleEquipmentImpact(int32 Index, int32 SourceIndex, FCombatRoundSkill& HitSkill, float Health, float Shield, bool bDirectDamage);
+    bool PreventFatal(int32 Index, float& Amount);
     TArray<double> ActionBlockedUntil;
     TArray<int32> LastAttackerUnitId;
+    TArray<FCombatAutoChoiceMemory> AutoChoiceMemory;
     double NextStatusPulse = 0.0;
     float StatusPulseSeconds = 3.f;
     float StunSeconds = 1.f;
@@ -176,6 +195,8 @@ private:
     UPROPERTY()
     TArray<TObjectPtr<ACombatSkillEffectActor>> ActiveEffects;
 
+    TMap<int32, CombatSkillVariants::FState> VariantStates;
+    void AdvanceVariants(int32 Index);
     TArray<FActionRuntime> Actions;
     double SimulationTime = 0.0;
     double MontageClock = 0.0;
@@ -202,7 +223,11 @@ private:
     // 상태 규칙은 피격·전술 이동·라운드 종료·계획 경계·자동 전투 상태 펄스에서만 연결됩니다.
     bool IsPlanLocked(int32 Index) const;
     bool TryBlockWaitingAction(int32 Index, const FText& Status);
-    void ApplyStatusesFromHit(int32 Index, const FCombatRoundSkill& Skill);
+    void ApplyStatusesFromHit(int32 Index, const FCombatRoundSkill& Skill, int32 SourceIndex = INDEX_NONE);
+    int32 FindAdjacentUnit(int32 Index, float Range) const;
+    void ApplyOpeningPassives();
+    void UpdateEquipmentAuras(int32 Index);
+    void SpreadBurnOnDeath(int32 Index);
     void ApplyStatusDamage(int32 Index, AUnitBase* Source, const FGameplayTag& Status, float Amount);
     void ApplyRoundEndStatuses();
     void PrepareStatusesForPlanning();
@@ -254,6 +279,7 @@ private:
     int32 FindNearestEnemy(int32 SourceIndex, FName SkillId = NAME_None) const;
     bool MoveUnitToward(int32 Index, FVector Destination, float Speed, float StepSeconds);
     void ApplyHit(AUnitBase* Source, AUnitBase* Target, const FCombatRoundSkill& Skill);
+    void RegisterRoundProjectile(ACombatRoundProjectile* Projectile, int32 Index, const FCombatRoundSkill& Skill);
     void HandleProjectileResolved(ACombatRoundProjectile* Projectile);
     void HandleEffectResolved(ACombatSkillEffectActor* Effect);
     void ClearActiveEffects();

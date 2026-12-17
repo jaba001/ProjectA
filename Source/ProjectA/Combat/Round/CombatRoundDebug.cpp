@@ -5,6 +5,8 @@
 #include "Combat/Round/CombatAIPlanning.h"
 #include "Combat/Round/CombatPlanValidator.h"
 #include "Combat/Round/CombatSkillPresentation.h"
+#include "Combat/Round/CombatSkillVariants.h"
+#include "Unit/CharacterEquipmentComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Controller/PartyPlayerController.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
@@ -134,7 +136,7 @@ bool ACombatRoundCoordinator::AddDebugUnit(APlayerController* Controller, AUnitB
     TArray<FCombatRoundSkill> NewSkills;
     TMap<FName, USkillDefinitionDataAsset*> DefinitionsById;
     TArray<FName> AddedSkillIds;
-    const auto ValidateLoadout = [this, &NewSkills, &DefinitionsById, &OutError](AUnitBase* Candidate, TArray<FName>* OutSkillIds)
+    const auto ValidateLoadout = [this, &NewSkills, &DefinitionsById, &OutError](AUnitBase* Candidate, int32 OwnerId, TArray<FName>* OutSkillIds)
     {
         if (!IsValid(Candidate))
         {
@@ -165,6 +167,12 @@ bool ACombatRoundCoordinator::AddDebugUnit(APlayerController* Controller, AUnitB
                 DefinitionsById.Add(Skill.SkillId, Definition);
                 NewSkills.Add(Skill);
             }
+            if (Candidate->CharacterEquipment && CombatSkillVariants::Resolve(Skill, FSoftObjectPath(Definition), Candidate->CharacterEquipment->GetEquipment(), OwnerId))
+            {
+                ApplyDebugSkillTimingOverride(Skill);
+                if (!CombatRoundRules::IsValidSkill(Skill)) return false;
+                NewSkills.Add(Skill);
+            }
             if (OutSkillIds) OutSkillIds->Add(Skill.SkillId);
         }
         return true;
@@ -172,11 +180,11 @@ bool ACombatRoundCoordinator::AddDebugUnit(APlayerController* Controller, AUnitB
     int32 NewUnitId = 1;
     for (const FCombatRoundUnitView& Existing : View.Units)
     {
-        if (!ValidateLoadout(Existing.Unit, nullptr)) return false;
+        if (!ValidateLoadout(Existing.Unit, Existing.UnitId, nullptr)) return false;
         NewUnitId = FMath::Max(NewUnitId, Existing.UnitId + 1);
 
     }
-    if (!ValidateLoadout(Unit, &AddedSkillIds)) return false;
+    if (!ValidateLoadout(Unit, NewUnitId, &AddedSkillIds)) return false;
     TArray<TObjectPtr<UObject>> PreparedVisualAssets = PreparedSkillVisualAssets;
     if (!CombatSkillPresentation::Prepare(GetWorld(), NewSkills, PreparedVisualAssets, OutError)) return false;
     if (!CombatManager->RegisterDebugUnit(Unit, Cast<APartyPlayerController>(Controller)))
@@ -504,6 +512,12 @@ bool ACombatRoundCoordinator::SetDebugUnitSkills(APlayerController* Controller, 
                 DefinitionsById.Add(Skill.SkillId, Definition);
                 NewSkills.Add(Skill);
             }
+            if (Unit->CharacterEquipment && CombatSkillVariants::Resolve(Skill, FSoftObjectPath(Definition), Unit->CharacterEquipment->GetEquipment(), View.Units[Index].UnitId))
+            {
+                ApplyDebugSkillTimingOverride(Skill);
+                if (!CombatRoundRules::IsValidSkill(Skill)) return false;
+                NewSkills.Add(Skill);
+            }
             NewUnitSkillIds[Index].Add(Skill.SkillId);
         }
     }
@@ -527,7 +541,7 @@ bool ACombatRoundCoordinator::GetDebugSkillTiming(int32 UnitId, FName SkillId, F
     OutError = NSLOCTEXT("CombatRoundDebugText", "M_24B0A6F4", "아군의 보유 스킬을 선택하세요.");
     OutAsset.Reset();
     const int32 UnitIndex = FindUnitIndex(UnitId);
-    const FCombatRoundSkill* Current = FindSkill(SkillId);
+    const FCombatRoundSkill* Current = FindSkill(SkillId, UnitId);
     if (!ACombatDebugGameMode::IsDebugWorld(GetWorld()) || !HasExecutionAuthority() || !View.Units.IsValidIndex(UnitIndex) || !Current) return false;
     const FCombatRoundUnitView& Entry = View.Units[UnitIndex];
     if (Entry.bEnemy || !IsValid(Entry.Unit) || !Entry.SkillIds.Contains(SkillId)) return false;
@@ -570,6 +584,10 @@ bool ACombatRoundCoordinator::SetDebugSkillTiming(APlayerController* Controller,
     if (FCombatDebugSkillTiming::StaticStruct()->CompareScriptStruct(&Current, &Timing, 0)) return true;
     DebugSkillTimingOverrides.Add(SkillId, Timing);
     *Skill = MoveTemp(Candidate);
+    for (FCombatRoundSkill& Variant : Skills)
+    {
+        if (Variant.SkillId == SkillId && Variant.Variant.UnitId != INDEX_NONE) WriteDebugSkillTiming(Variant, Timing);
+    }
     const FText Message = NSLOCTEXT("CombatRoundDebugText", "M_60F58C76", "동일 스킬 전체에 임시 타이밍 적용 · 해당 스킬을 보유한 아군의 계획과 준비 완료 해제 · 적 계획 유지");
     for (int32 Index = 0; Index < View.Units.Num(); ++Index)
     {
@@ -594,7 +612,18 @@ void ACombatRoundCoordinator::NotifyDebugEquipmentChanged(APlayerController* Con
 {
     FText Error;
     if (!CanEditDebugUnit(Controller, UnitId, Error)) return;
-    ResetDebugUnitPlan(FindUnitIndex(UnitId), NSLOCTEXT("CombatRoundDebugText", "M_1209C39D", "장비가 변경되어 해당 유닛의 계획과 자신의 준비가 해제되었습니다."));
+    const int32 Index = FindUnitIndex(UnitId);
+    const AUnitBase* Unit = View.Units[Index].Unit;
+    Skills.RemoveAll([UnitId](const FCombatRoundSkill& Skill) { return Skill.Variant.UnitId == UnitId; });
+    for (USkillDefinitionDataAsset* Definition : Unit->GetEquippedSkillDataAssets())
+    {
+        FCombatRoundSkill Skill;
+        if (!Unit->CharacterEquipment || !ResolveDebugSessionSkill(Definition, Skill, Error)) continue;
+        if (!CombatSkillVariants::Resolve(Skill, FSoftObjectPath(Definition), Unit->CharacterEquipment->GetEquipment(), UnitId)) continue;
+        ApplyDebugSkillTimingOverride(Skill);
+        if (CombatRoundRules::IsValidSkill(Skill)) Skills.Add(Skill);
+    }
+    ResetDebugUnitPlan(Index, NSLOCTEXT("CombatRoundDebugText", "M_1209C39D", "장비가 변경되어 해당 유닛의 계획과 자신의 준비가 해제되었습니다."));
 }
 
 void ACombatRoundCoordinator::ResetDebugUnitPlan(int32 UnitIndex, const FText& Message, bool bPublish)

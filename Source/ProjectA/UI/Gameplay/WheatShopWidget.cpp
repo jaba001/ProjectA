@@ -36,9 +36,9 @@ void UWheatOfferRow::SetSelected(bool bSelected)
 void UWheatOfferRow::RefreshOffer(const FRunItemShopOffer& Offer, const FGameplayViewState& View)
 {
     OfferId = Offer.OfferId;
-    WheatShopArt::SetIcon(ProductIcon, Offer.Item);
     ProductName->SetText(RunItemPresentation::BaseName(Offer.Item));
     const FRunWeaponRarityRule* Rarity = RunItemPresentation::FindRarity(Offer.Item, View.ItemRarities);
+    WheatShopArt::SetIcon(ProductIcon, Offer.Item, Rarity);
     ProductName->SetColorAndOpacity(Rarity ? Rarity->Color : FLinearColor::FromSRGBColor(FColor(251, 238, 208)));
     TArray<FText> Names;
     for (const auto& Skill : RunItemPresentation::SkillDetails(Offer.Item)) Names.Add(Skill.Name);

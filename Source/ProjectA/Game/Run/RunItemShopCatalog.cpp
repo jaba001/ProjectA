@@ -98,6 +98,23 @@ namespace
         return true;
     }
 
+    // Specialty stock is deterministic and does not consume a normal rarity roll.
+    // 마을 특산품은 고정 진열하며 일반 등급 추첨 횟수를 소모하지 않습니다.
+    TArray<int32> GetTownSpecialties(const FRunItemShopState& State)
+    {
+        TArray<int32> Indices;
+        if (!State.ActiveTownTag.IsValid()) return Indices;
+        for (int32 Index = 0; Index < State.Catalog.Num(); ++Index)
+        {
+            const FRunItemDefinition& Item = State.Catalog[Index];
+            if (!Item.Tags.HasTagExact(State.ActiveTownTag) || !Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag())) continue;
+            FGameplayTagContainer Tags = Item.Tags;
+            Tags.AddTag(Item.CatalogRarityTag);
+            if (State.ActiveItemQuery.IsEmpty() || State.ActiveItemQuery.Matches(Tags)) Indices.Add(Index);
+        }
+        return Indices;
+    }
+
     bool GenerateStock(FRunItemShopState& State, bool bAllowDuplicates, const FGameplayTagQuery& Query, int32 Count, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules)
     {
         if (State.SchemaVersion != 1 || State.Revision == MAX_int32)
@@ -110,13 +127,29 @@ namespace
         if (Count < 0 || (Count == 0 && (State.SelectionVersion != 1 || State.ActiveStockPolicyVersion != 1))) return false;
         if (Count > 0 && !RunItemRarityProbabilities::Select(State.Catalog, State.RarityProbabilities, Query, Count, bAllowDuplicates, Random, SelectedIndices, OutError, WeaponSkillRules, true)) return false;
         TArray<FRunItemShopOffer> Offers;
-        Offers.Reserve(Count);
+        SelectedIndices.Append(GetTownSpecialties(State));
+        Offers.Reserve(SelectedIndices.Num());
         for (const int32 Index : SelectedIndices)
         {
+            const FRunItemDefinition& BaseItem = State.Catalog[Index];
+            if (BaseItem.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag()))
+            {
+                const FRunItemShopOffer* Kept = State.Offers.FindByPredicate([&BaseItem](const FRunItemShopOffer& Existing)
+                {
+                    return RunItemShopCatalog::IsSameCatalogItem(BaseItem, Existing.Item);
+                });
+                if (Kept)
+                {
+                    Offers.Add(*Kept);
+                    continue;
+                }
+            }
             FRunItemShopOffer& Offer = Offers.AddDefaulted_GetRef();
             Offer.OfferId = FName(*FString::Printf(TEXT("Weapon_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-            Offer.Item = State.Catalog[Index];
-            if (WeaponSkillRules && WeaponSkillRules->SchemaVersion == 1 && !RunWeaponSkillRules::Generate(State.Catalog[Index], *WeaponSkillRules, Random, Offer.Item, OutError)) return false;
+            Offer.Item = BaseItem;
+            if (WeaponSkillRules
+                && WeaponSkillRules->SchemaVersion == 1
+                && !RunWeaponSkillRules::Generate(BaseItem, *WeaponSkillRules, Random, Offer.Item, OutError)) return false;
         }
         State.Offers = MoveTemp(Offers);
         State.EquipmentSelectionVersion = 1;
@@ -188,6 +221,14 @@ bool RunItemShopCatalog::IsTopLevelGameObjectPath(const FSoftObjectPath& Path)
 
 bool RunItemShopCatalog::ValidateItem(const FRunItemDefinition& Item)
 {
+    const bool bUnique = Item.Tags.HasTag(RunItemCatalog::GetMonsterUniqueTag());
+    const bool bSpecialty = Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag());
+    if (bUnique == Item.DropMonsterId.IsNone()
+        || (bUnique
+            && bSpecialty)) return false;
+    if (Item.Tags.HasTag(RunItemCatalog::GetCommonTag())
+        && (bUnique
+            || bSpecialty)) return false;
     if (!FMath::IsFinite(Item.WeaponDamage)
         || Item.WeaponDamage < 0.f
         || Item.WeaponDamage > 1000000.f)
@@ -346,7 +387,11 @@ bool RunItemShopCatalog::Validate(const FRunItemShopState& State, FText& OutErro
         OutError = NSLOCTEXT("RunItemShop", "InvalidShopState", "아이템 상점의 저장된 상품·가격·갱신 상태가 올바르지 않습니다.");
         return false;
     };
-    const bool bEmptyProfile = State.ActiveEncounterId.IsNone() && State.ActiveItemQuery.IsEmpty() && State.ActiveStockPolicyVersion == 0;
+    const bool bEmptyProfile = State.ActiveEncounterId.IsNone()
+        && State.ActiveItemQuery.IsEmpty()
+        && State.ActiveStockPolicyVersion == 0
+        && !State.ActiveTownTag.IsValid();
+    if (State.ActiveTownTag.IsValid() && !State.ActiveTownTag.MatchesTag(FGameplayTag::RequestGameplayTag(TEXT("Town.Theme")))) return Fail();
     if (State.EquipmentSelectionVersion < 0 || State.EquipmentSelectionVersion > 1 || (State.Revision == 0 && State.EquipmentSelectionVersion != 0)) return Fail();
     if (State.SelectionVersion < 0 || State.SelectionVersion > 1 || (State.SelectionVersion == 0 && !bEmptyProfile)) return Fail();
     if (State.SchemaVersion == 0 && State.Catalog.IsEmpty() && State.Offers.IsEmpty() && State.Revision == 0 && State.RerollPrice == 1 && State.RarityProbabilities.SchemaVersion == 0 && State.SelectionVersion == 0) return true;
@@ -368,20 +413,32 @@ bool RunItemShopCatalog::Validate(const FRunItemShopState& State, FText& OutErro
         if (State.ActiveStockPolicyVersion == 1) ExpectedCount = FMath::Min(OfferCount, EligibleIndices.Num());
         if ((ExpectedCount == 0 && State.EquipmentSelectionVersion == 0) || EligibleIndices.Num() < ExpectedCount) return Fail();
     }
-    if (State.Offers.Num() != ExpectedCount) return Fail();
+    const TArray<int32> Specialties = GetTownSpecialties(State);
+    if (State.Offers.Num() != ExpectedCount + Specialties.Num()) return Fail();
 
     const bool bGenerated = WeaponSkillRules && WeaponSkillRules->SchemaVersion == 1;
     TSet<FName> OfferIds;
     TSet<FGuid> ItemInstanceIds;
     TSet<FCatalogItemKey> OfferedItems;
-    for (const FRunItemShopOffer& Offer : State.Offers)
+    for (int32 Index = 0; Index < State.Offers.Num(); ++Index)
     {
+        const FRunItemShopOffer& Offer = State.Offers[Index];
         if (Offer.OfferId.IsNone() || Offer.OfferId == FRunItemShopState::GetRerollOfferId() || OfferIds.Contains(Offer.OfferId) || !ValidateItem(Offer.Item)) return Fail();
         if (State.EquipmentSelectionVersion == 1 && !URunEquipmentCatalog::Get().ResolveProfile(Offer.Item)) return Fail();
         const int32 CatalogIndex = State.Catalog.IndexOfByPredicate([&Offer](const FRunItemDefinition& Item) { return IsSameCatalogItem(Item, Offer.Item); });
         if (CatalogIndex == INDEX_NONE || !IsSameBaseDefinition(State.Catalog[CatalogIndex], Offer.Item)) return Fail();
-        if (State.SelectionVersion == 1 && (!EligibleIndices.Contains(CatalogIndex) || OfferedItems.Contains(GetCatalogItemKey(Offer.Item)))) return Fail();
-        if (State.RarityProbabilities.SchemaVersion == 1 && !State.RarityProbabilities.Entries.ContainsByPredicate([&Offer](const FRunItemRarityProbability& Entry) { return Entry.RarityTag == Offer.Item.CatalogRarityTag && Entry.ProbabilityBasisPoints > 0; })) return Fail();
+        if (State.SelectionVersion == 1 && OfferedItems.Contains(GetCatalogItemKey(Offer.Item))) return Fail();
+        if (Index >= ExpectedCount)
+        {
+            if (Specialties[Index - ExpectedCount] != CatalogIndex) return Fail();
+        }
+        else
+        {
+            if (Offer.Item.Tags.HasTag(RunItemCatalog::GetMonsterUniqueTag()) || Offer.Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag())) return Fail();
+            if (State.SelectionVersion == 1 && !EligibleIndices.Contains(CatalogIndex)) return Fail();
+            if (State.RarityProbabilities.SchemaVersion == 1 && !State.RarityProbabilities.Entries.ContainsByPredicate([&Offer](const FRunItemRarityProbability& Entry)
+                { return Entry.RarityTag == Offer.Item.CatalogRarityTag && Entry.ProbabilityBasisPoints > 0; })) return Fail();
+        }
         if (bGenerated)
         {
             if (!RunWeaponSkillRules::ValidateGeneratedCopy(Offer.Item, *WeaponSkillRules, OutError) || ItemInstanceIds.Contains(Offer.Item.ItemInstanceId)) return Fail();
@@ -405,7 +462,8 @@ bool RunItemShopCatalog::Roll(FRunItemShopState& State, bool bAllowDuplicates, c
     return GenerateStock(State, bAllowDuplicates, Query, OfferCount, OutError, WeaponSkillRules);
 }
 
-bool RunItemShopCatalog::BeginVisit(FRunItemShopState& State, FName EncounterId, const FGameplayTagQuery& Query, int32 StockPolicyVersion, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules)
+bool RunItemShopCatalog::BeginVisit(FRunItemShopState& State, FName EncounterId, const FGameplayTagQuery& Query, int32 StockPolicyVersion, FText& OutError,
+    const FRunWeaponSkillRulesState* WeaponSkillRules, FGameplayTag TownTag)
 {
     if (!Validate(State, OutError, WeaponSkillRules)) return false;
     if (State.SchemaVersion != 1 || State.SelectionVersion != 1 || EncounterId.IsNone() || StockPolicyVersion < 0 || StockPolicyVersion > 1)
@@ -416,6 +474,8 @@ bool RunItemShopCatalog::BeginVisit(FRunItemShopState& State, FName EncounterId,
     // Validate old stock before switching profiles, then publish the new profile and stock together.
     // 조건 전환 전에 기존 진열을 검증하고 새 조건과 상품을 함께 확정합니다.
     FRunItemShopState Candidate = State;
+    Candidate.Offers.Reset();
+    Candidate.ActiveTownTag = TownTag;
     Candidate.ActiveEncounterId = EncounterId;
     Candidate.ActiveItemQuery = Query;
     Candidate.ActiveStockPolicyVersion = StockPolicyVersion;

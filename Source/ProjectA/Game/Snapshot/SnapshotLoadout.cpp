@@ -3,6 +3,7 @@
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunRecoveryTypes.h"
 #include "Math/RandomStream.h"
@@ -11,6 +12,15 @@
 
 namespace
 {
+    // Restrict fresh draws only. Saved IDs and catalogs predating source tags still resolve as before.
+    // 신규 추첨만 제한하고 저장된 ID와 획득 태그가 없는 기존 카탈로그는 그대로 해석합니다.
+    bool IsDummyCandidate(const FRunItemDefinition& Item)
+    {
+        return !Item.ItemId.IsNone()
+            && !Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag())
+            && !Item.Tags.HasTag(RunItemCatalog::GetMonsterUniqueTag());
+    }
+
     FGameplayTag GetTierRarity(int32 Tier)
     {
         static const TCHAR* Names[] = {TEXT("흰색"), TEXT("파란색"), TEXT("보라색"), TEXT("주황색")};
@@ -93,10 +103,15 @@ void SnapshotLoadout::PickItems(FName ClassId, int32 Tier, FRandomStream& Random
         TArray<const FRunItemDefinition*> Any;
         for (const FRunItemDefinition& Item : Catalog)
         {
-            if (Item.ItemId.IsNone() || OutItemIds.Contains(Item.ItemId) || EquipmentCatalog.ResolveProfile(Item) != BaseProfile) continue;
+            if (!IsDummyCandidate(Item)
+                || OutItemIds.Contains(Item.ItemId)
+                || EquipmentCatalog.ResolveProfile(Item) != BaseProfile) continue;
             Any.Add(&Item);
             if (Item.CatalogRarityTag == Rarity) Graded.Add(&Item);
         }
+        // Prefer the actual starter at tier zero. A second dagger must still use a distinct ID.
+        // 첫 등급에는 실제 시작 장비를 우선하고 두 번째 단검은 별개 ID로 고릅니다.
+        if (Tier == 0 && Graded.Contains(Base)) Graded = {Base};
         if (!TryPick(Wearer, Graded, Random, OutItemIds)) TryPick(Wearer, Any, Random, OutItemIds);
     }
     // One armor piece per body slot; the first tier also allows green helmets so AI lines appear early.
@@ -111,7 +126,7 @@ void SnapshotLoadout::PickItems(FName ClassId, int32 Tier, FRandomStream& Random
         TArray<const FRunItemDefinition*> Any;
         for (const FRunItemDefinition& Item : Catalog)
         {
-            if (Item.ItemId.IsNone() || !Item.Tags.HasTag(SlotTag)) continue;
+            if (!IsDummyCandidate(Item) || !Item.Tags.HasTag(SlotTag)) continue;
             Any.Add(&Item);
             if (Item.CatalogRarityTag == Rarity || (bHead && Tier == 0 && Item.CatalogRarityTag == Green)) Graded.Add(&Item);
         }

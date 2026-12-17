@@ -1,6 +1,10 @@
 #include "Combat/Round/CombatAIPlanning.h"
+#include "Combat/Library/CombatCollisionPolicy.h"
 #include "Combat/Round/CombatPlanValidator.h"
 #include "Combat/Round/CombatSkillExecutor.h"
+#include "Combat/Round/CombatSkillVariants.h"
+#include "Combat/Round/CombatStatusRules.h"
+#include "Engine/World.h"
 #include "GAS/Attribute/AS_Unit.h"
 #include "GAS/CombatGameplayTags.h"
 #include "Game/Run/RunItemAiRules.h"
@@ -74,7 +78,7 @@ FCombatRoundCommand CombatAIPlanning::ChooseCommand(const FCombatRoundView& View
     // 일반 스킬을 작성 순서대로 검토하며 모두 사용할 수 없을 때를 위해 첫 유효 대체 행동을 보관합니다.
     for (FName SkillId : Entry.SkillIds)
     {
-        const FCombatRoundSkill* Skill = CombatPlanValidation::FindSkill(State, SkillId);
+        const FCombatRoundSkill* Skill = CombatPlanValidation::FindSkill(State, SkillId, Entry.UnitId);
         if (!IsPlannableSkill(Skill)) continue;
         int32 TargetIndex = INDEX_NONE;
         double TargetDistance = TNumericLimits<double>::Max();
@@ -130,9 +134,9 @@ namespace
 
     bool HasSkillMatching(const CombatPlanValidation::FState& State, const FCombatRoundUnitView& Unit, TFunctionRef<bool(const FCombatRoundSkill&)> Predicate)
     {
-        return Unit.SkillIds.ContainsByPredicate([&State, &Predicate](FName SkillId)
+        return Unit.SkillIds.ContainsByPredicate([&State, &Predicate, &Unit](FName SkillId)
         {
-            const FCombatRoundSkill* Skill = CombatPlanValidation::FindSkill(State, SkillId);
+            const FCombatRoundSkill* Skill = CombatPlanValidation::FindSkill(State, SkillId, Unit.UnitId);
             return Skill && Predicate(*Skill);
         });
     }
@@ -172,11 +176,74 @@ namespace
     {
         int32 Index = INDEX_NONE;
         FCombatRoundCommand Command;
+        int32 ExpectedHits = 1;
     };
+
+    bool IsTelegraphing(const FCombatRoundUnitView& Entry)
+    {
+        return Entry.ActionPhase == ECombatRoundActionPhase::Casting
+            && !Entry.Command.SkillId.IsNone()
+            && !Entry.bSkillImpactSettled;
+    }
+
+    bool IsIsolated(const FCombatRoundView& View, const FCombatRoundUnitView& Target)
+    {
+        for (const FCombatRoundUnitView& Other : View.Units)
+        {
+            if (&Other != &Target
+                && Other.bEnemy == Target.bEnemy
+                && IsLiving(Other)
+                && FVector::DistSquared2D(Other.Unit->GetActorLocation(), Target.Unit->GetActorLocation()) <= FMath::Square(300.0)) return false;
+        }
+        return true;
+    }
+
+    // Estimate only for helmets that compare coverage. Damage still depends on the actual hit test.
+    // 적중 범위를 비교하는 투구만 예상 인원을 계산하며 피해는 실제 충돌 판정으로 결정합니다.
+    int32 EstimateHits(const FCombatRoundView& View, int32 UnitIndex, int32 TargetIndex, const FCombatRoundSkill& Skill)
+    {
+        int32 Hits = 0;
+        if (Skill.Variant.Shape.IsValid())
+        {
+            CombatSkillVariants::MeetsTargetRule(View, UnitIndex, TargetIndex, Skill, &Hits);
+            return Hits;
+        }
+        const bool bChain = Skill.Chain.MaxTargets > 1 || Skill.Variant.ChainCount > 0;
+        const bool bTwin = Skill.EffectTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Trigger.Dual")));
+        const bool bArea = Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Shape_Area) || Skill.bUseMeleeAreaCollision;
+        if (!bChain
+            && !bTwin
+            && !bArea) return 1;
+        AUnitBase* Source = View.Units[UnitIndex].Unit;
+        AUnitBase* Target = View.Units[TargetIndex].Unit;
+        UWorld* World = Source->GetWorld();
+        if (!World) return 1;
+        const FVector Start = Source->GetActorLocation();
+        const FVector Primary = Target->GetActorLocation();
+        const FVector Origin = bChain || bArea ? Primary : Start;
+        const FCollisionQueryParams Params = CombatCollisionPolicy::WorldQuery(World, Source);
+        const FCollisionResponseParams Responses = CombatCollisionPolicy::WorldResponses();
+        const float AreaRange = Skill.bUseMeleeAreaCollision ? Skill.MeleeAreaHalfExtent.Y : Skill.EffectHalfExtent.Y;
+        const float JumpRange = Skill.Chain.JumpDistance > 0.f ? Skill.Chain.JumpDistance : Skill.HitRange;
+        const float Range = bChain ? JumpRange : (bArea ? AreaRange : Skill.HitRange);
+        const int32 Limit = bChain ? FMath::Max(Skill.Chain.MaxTargets, Skill.Variant.ChainCount + 1) : (bTwin ? 2 : MAX_int32);
+        Hits = 1;
+        for (const FCombatRoundUnitView& Other : View.Units)
+        {
+            if (Other.Unit == Target || !IsLiving(Other)) continue;
+            if (!CombatSkillExecution::IsValidEffectTarget(Source, Other.Unit, Skill)) continue;
+            const FVector Location = Other.Unit->GetActorLocation();
+            if (FVector::DistSquared2D(Location, Origin) > FMath::Square(Range)) continue;
+            if (World->LineTraceTestByChannel(Origin, Location, ECC_WorldDynamic, Params, Responses)) continue;
+            if (++Hits >= Limit) break;
+        }
+        return Hits;
+    }
 
     // Chooses the target of one skill: support skills go to the most hurt ally, attacks follow the helmet filters and sort, else the nearest.
     // 스킬 하나의 대상을 고릅니다. 지원 스킬은 가장 다친 아군에게, 공격은 투구 조건·정렬을 따르며 없으면 가장 가까운 적입니다.
-    bool ChooseTarget(const FCombatRoundView& View, const CombatPlanValidation::FState& State, int32 UnitIndex, FName SkillId, const FCombatRoundSkill& Skill, const FCombatAutoChoiceContext& Context, TFunctionRef<bool(const FCombatRoundCommand&)> IsLegal, FCombatRoundCommand& OutCommand, float& OutTargetRatio)
+    bool ChooseTarget(const FCombatRoundView& View, const CombatPlanValidation::FState& State, int32 UnitIndex, FName SkillId, const FCombatRoundSkill& Skill,
+        const FCombatAutoChoiceContext& Context, TFunctionRef<bool(const FCombatRoundCommand&)> IsLegal, FCombatRoundCommand& OutCommand, float& OutTargetRatio, int32& OutHits)
     {
         const FCombatRoundUnitView& Entry = View.Units[UnitIndex];
         TArray<FTargetCandidate> Candidates;
@@ -201,8 +268,13 @@ namespace
             if (!Kept.IsEmpty()) Candidates = MoveTemp(Kept);
         };
         TFunction<double(const FTargetCandidate&)> Score = Distance;
+        const auto Unit = [&View](const FTargetCandidate& Candidate) { return View.Units[Candidate.Index].Unit.Get(); };
         if (IsSupportSkill(Skill))
         {
+            if (Context.Rules.Contains(SkillSpreadShield) && Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Shield))
+            {
+                Narrow([&](const FTargetCandidate& Candidate) { return Attribute(Unit(Candidate), &UAS_Unit::GetShield) <= 0.f; });
+            }
             // Defensive wearers below half HP look after themselves first.
             // 방어 줄 착용자는 HP가 절반 이하면 자신을 먼저 챙깁니다.
             if (Context.Rules.Contains(SkillDefensive) && HealthRatio(Entry.Unit) <= CombatAIPlanning::AllyDangerRatio) Narrow([UnitIndex](const FTargetCandidate& Candidate) { return Candidate.Index == UnitIndex; });
@@ -210,12 +282,57 @@ namespace
         }
         else
         {
+            if (Context.Rules.Contains(SkillAreaThree)
+                || Context.Rules.Contains(SkillMultiHit)
+                || Context.Rules.Contains(FilterTwinAim))
+            {
+                int32 MostHits = 0;
+                for (FTargetCandidate& Candidate : Candidates)
+                {
+                    Candidate.ExpectedHits = EstimateHits(View, UnitIndex, Candidate.Index, Skill);
+                    MostHits = FMath::Max(MostHits, Candidate.ExpectedHits);
+                }
+                const int32 Threshold = Context.Rules.Contains(SkillAreaThree) ? 3 : 2;
+                if (MostHits >= Threshold) Narrow([MostHits](const FTargetCandidate& Candidate) { return Candidate.ExpectedHits == MostHits; });
+            }
             for (const FGameplayTag& Rule : Context.Rules)
             {
                 if (Rule == FilterRangedWeapon) Narrow([&](const FTargetCandidate& Candidate) { return HasSkillMatching(State, View.Units[Candidate.Index], [](const FCombatRoundSkill& Other) { return Other.Kind == ECombatRoundSkillKind::Projectile; }); });
                 else if (Rule == FilterHealer) Narrow([&](const FTargetCandidate& Candidate) { return HasSkillMatching(State, View.Units[Candidate.Index], [](const FCombatRoundSkill& Other) { return Other.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Heal); }); });
                 else if (Rule == FilterLastAttacker && Context.LastAttacker) Narrow([&](const FTargetCandidate& Candidate) { return Context.LastAttacker(UnitIndex) == View.Units[Candidate.Index].UnitId; });
                 else if (Rule == FilterNoStatus) Narrow([&](const FTargetCandidate& Candidate) { return View.Units[Candidate.Index].Statuses.IsEmpty(); });
+                else if (Rule == FilterPoisoned
+                    || Rule == FilterShocked
+                    || Rule == FilterChilled)
+                {
+                    const FGameplayTag Status = Rule == FilterPoisoned ? ProjectACombatTags::Status_Poisoned.GetTag()
+                        : (Rule == FilterShocked ? ProjectACombatTags::Status_Shocked.GetTag() : ProjectACombatTags::Status_Chilled.GetTag());
+                    Narrow([&](const FTargetCandidate& Candidate) { return CombatStatusRules::Has(View.Units[Candidate.Index].Statuses, Status); });
+                }
+                else if (Rule == FilterCasting) Narrow([&](const FTargetCandidate& Candidate) { return IsTelegraphing(View.Units[Candidate.Index]); });
+                else if (Rule == FilterIsolated) Narrow([&](const FTargetCandidate& Candidate) { return IsIsolated(View, View.Units[Candidate.Index]); });
+                else if (Rule == FilterPursue) Narrow([&](const FTargetCandidate& Candidate) { return Context.Memory.PursuitTargetId == View.Units[Candidate.Index].UnitId; });
+                else if (Rule == FilterRevenge) Narrow([&](const FTargetCandidate& Candidate) { return Context.Memory.RevengeTargetId == View.Units[Candidate.Index].UnitId; });
+                else if (Rule == FilterEvadedCaster
+                    || (Rule == FilterEvadedShooter
+                        && Context.bEvadedProjectile))
+                {
+                    Narrow([&](const FTargetCandidate& Candidate) { return Context.EvadedCasterId == View.Units[Candidate.Index].UnitId; });
+                }
+                else if (Rule == FilterUnengaged)
+                {
+                    Narrow([&](const FTargetCandidate& Candidate)
+                    {
+                        for (int32 Ally = 0; Ally < View.Units.Num(); ++Ally)
+                        {
+                            if (Ally != UnitIndex
+                                && View.Units[Ally].bEnemy == Entry.bEnemy
+                                && IsLiving(View.Units[Ally])
+                                && IsAttacking(View, Context, Ally, Candidate.Index)) return false;
+                        }
+                        return true;
+                    });
+                }
                 else if (Rule == FilterDisabled && Context.IsDisabled) Narrow([&](const FTargetCandidate& Candidate) { return Context.IsDisabled(Candidate.Index); });
                 else if (Rule == FilterAllyAttacker || Rule == FilterGuardedAllyAttacker)
                 {
@@ -244,7 +361,6 @@ namespace
                 for (const FTargetCandidate& Candidate : Candidates) MostAttackers = FMath::Max(MostAttackers, Attackers(Candidate));
                 if (MostAttackers > 0) Narrow([&](const FTargetCandidate& Candidate) { return Attackers(Candidate) == MostAttackers; });
             }
-            const auto Unit = [&View](const FTargetCandidate& Candidate) { return View.Units[Candidate.Index].Unit.Get(); };
             if (Context.Rules.Contains(SortLowestHealth)) Score = [&](const FTargetCandidate& Candidate) { return static_cast<double>(Attribute(Unit(Candidate), &UAS_Unit::GetHP)); };
             else if (Context.Rules.Contains(SortHighestHealth)) Score = [&](const FTargetCandidate& Candidate) { return -static_cast<double>(Attribute(Unit(Candidate), &UAS_Unit::GetHP)); };
             else if (Context.Rules.Contains(SortFarthest)) Score = [&](const FTargetCandidate& Candidate) { return -Distance(Candidate); };
@@ -283,6 +399,7 @@ namespace
             }
         }
         OutCommand = Best->Command;
+        OutHits = Best->ExpectedHits;
         OutTargetRatio = HealthRatio(View.Units[Best->Index].Unit);
         return true;
     }
@@ -293,7 +410,61 @@ namespace
         FCombatRoundCommand Command;
         float TargetRatio = 1.f;
         double Remaining = 0.0;
+        int32 Hits = 1;
     };
+
+    bool IsThreatened(const FCombatRoundView& View, const FCombatRoundUnitView& Entry)
+    {
+        for (const FCombatRoundUnitView& Other : View.Units)
+        {
+            if (Other.bEnemy == Entry.bEnemy || !IsLiving(Other)) continue;
+            const bool bTargeted = Other.Command.TargetUnitId == Entry.UnitId && !CombatRoundRules::IsTerminal(Other.ActionPhase);
+            if (!bTargeted) continue;
+            if (IsTelegraphing(Other) || FVector::DistSquared2D(Other.Unit->GetActorLocation(), Entry.Unit->GetActorLocation()) <= FMath::Square(300.0)) return true;
+        }
+        return false;
+    }
+
+    bool CanInterrupt(const FCombatRoundView& View, const CombatPlanValidation::FState& State, const FCombatRoundUnitView& Entry, const FAutoOption& Option)
+    {
+        if (!Option.Skill->EffectTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Trigger.Interrupt")))) return false;
+        const FCombatRoundUnitView* Target = View.Units.FindByPredicate([&Option](const FCombatRoundUnitView& Unit) { return Unit.UnitId == Option.Command.TargetUnitId; });
+        if (!Target || !IsTelegraphing(*Target)) return false;
+        const FCombatRoundSkill* Cast = CombatPlanValidation::FindSkill(State, Target->Command.SkillId, Target->UnitId);
+        if (!Cast) return false;
+        const double Distance = FVector::Dist2D(Entry.Unit->GetActorLocation(), Target->Unit->GetActorLocation());
+        const double Travel = FMath::Max(0.0, Distance - Option.Skill->HitRange) / FMath::Max(1.f, Option.Skill->MoveSpeed);
+        return View.ElapsedSeconds + FMath::Max(0.0, Option.Remaining) + Option.Skill->WindupSeconds + Travel <= Target->StartDelay + Cast->WindupSeconds;
+    }
+
+    // Only a matching tactical line promotes a basic attack over the normal active pool.
+    // 전술 조건에 맞을 때만 기본 공격이 일반 액티브 후보보다 앞섭니다.
+    int32 TacticalPriority(const FCombatRoundView& View, const CombatPlanValidation::FState& State, int32 UnitIndex, const FCombatAutoChoiceContext& Context, const FAutoOption& Option)
+    {
+        const FCombatRoundSkill& Skill = *Option.Skill;
+        const FCombatRoundUnitView& Entry = View.Units[UnitIndex];
+        for (const FGameplayTag& Rule : Context.Rules)
+        {
+            if (Rule == SkillQuickResponse && Option.Remaining <= 0.0) return 1;
+            if (Rule == SkillMelee && Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Melee)) return 1;
+            if (Rule == SkillProjectile && Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Shape_Projectile)) return 1;
+            if (Rule == SkillInterrupt && CanInterrupt(View, State, Entry, Option)) return 1;
+            if (Rule == SkillReaction && Skill.EffectTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Trigger.Retaliate")))) return 1;
+            if (Rule == SkillSaveAmmo
+                && Entry.Ammo > 0
+                && Entry.Ammo <= 5
+                && Skill.AmmoCost > 0) return 6 - Skill.AmmoCost;
+            if (Rule == SkillAreaThree)
+            {
+                if (Option.Hits >= 3) return Option.Hits;
+                if (!CombatRoundRules::CanHitMultipleTargets(Skill) && !Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Shape_Area)) return 1;
+            }
+            if ((Rule == SkillMultiHit
+                    || Rule == FilterTwinAim)
+                && Option.Hits > 1) return Option.Hits;
+        }
+        return 0;
+    }
 
     // The option that charges first; the longer charge breaks ties so a stronger skill is not skipped.
     // 가장 먼저 충전되는 선택지이며 같으면 충전이 긴 강한 스킬을 고릅니다.
@@ -320,8 +491,12 @@ FCombatRoundCommand CombatAIPlanning::ChooseAutoCommand(const FCombatRoundView& 
     for (FName SkillId : Entry.SkillIds)
     {
         FAutoOption Option;
-        Option.Skill = CombatPlanValidation::FindSkill(State, SkillId);
-        if (!IsPlannableSkill(Option.Skill) || !ChooseTarget(View, State, UnitIndex, SkillId, *Option.Skill, Context, IsLegal, Option.Command, Option.TargetRatio)) continue;
+        Option.Skill = CombatPlanValidation::FindSkill(State, SkillId, Entry.UnitId);
+        if (!IsPlannableSkill(Option.Skill)) continue;
+        if (Context.Rules.Contains(SkillReaction)
+            && Option.Skill->EffectTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Trigger.Retaliate")))
+            && !IsThreatened(View, Entry)) continue;
+        if (!ChooseTarget(View, State, UnitIndex, SkillId, *Option.Skill, Context, IsLegal, Option.Command, Option.TargetRatio, Option.Hits)) continue;
         Option.Remaining = Context.RemainingCharge ? Context.RemainingCharge(SkillId) : 0.0;
         if (Option.Skill->EffectTags.HasTag(ProjectACombatTags::Skill_AI_Fallback)) Fallback.Add(MoveTemp(Option));
         else if (IsSupportSkill(*Option.Skill)) Support.Add(MoveTemp(Option));
@@ -333,7 +508,24 @@ FCombatRoundCommand CombatAIPlanning::ChooseAutoCommand(const FCombatRoundView& 
     // ProtectAlly는 피해를 조금만 입어도 반응하고 Defensive는 HP 절반 이하인 자신을 대상으로 잡아 반영합니다.
     const float DangerRatio = Context.Rules.Contains(SkillProtectAlly) ? 0.999f : AllyDangerRatio;
     TArray<FAutoOption> Urgent = Support.FilterByPredicate([DangerRatio](const FAutoOption& Option) { return Option.TargetRatio < 0.999f && Option.TargetRatio <= DangerRatio; });
-    const TArray<FAutoOption>& Pool = !Urgent.IsEmpty() ? Urgent : (!Attack.IsEmpty() ? Attack : Fallback);
+    TArray<FAutoOption> Preferred;
+    if (Urgent.IsEmpty() && !Context.Rules.IsEmpty())
+    {
+        int32 HighestPriority = 0;
+        for (const TArray<FAutoOption>* Options : {&Attack, &Fallback})
+        {
+            for (const FAutoOption& Option : *Options)
+            {
+                const int32 Priority = TacticalPriority(View, State, UnitIndex, Context, Option);
+                if (Priority <= 0 || Priority < HighestPriority) continue;
+                if (Priority > HighestPriority) Preferred.Reset();
+                HighestPriority = Priority;
+                Preferred.Add(Option);
+            }
+        }
+    }
+    const TArray<FAutoOption>& Offensive = !Preferred.IsEmpty() ? Preferred : (!Attack.IsEmpty() ? Attack : Fallback);
+    const TArray<FAutoOption>& Pool = !Urgent.IsEmpty() ? Urgent : Offensive;
     if (Pool.IsEmpty())
     {
         // Only support skills with nobody hurt: keep charging and wait.
@@ -342,16 +534,21 @@ FCombatRoundCommand CombatAIPlanning::ChooseAutoCommand(const FCombatRoundView& 
         return Idle;
     }
     const FAutoOption* Chosen = nullptr;
-    if (&Pool == &Attack)
+    if (&Pool == &Attack || &Pool == &Preferred)
     {
         // Wait for the strongest attack: the longest charge, or the highest power for HighestDamage; authored order breaks ties.
         // 가장 강한 공격을 기다립니다. 충전이 가장 긴 스킬이며 HighestDamage는 위력이 가장 높은 스킬이고 같으면 작성 순서입니다.
-        const bool bByDamage = Context.Rules.Contains(SkillHighestDamage);
-        for (const FAutoOption& Option : Attack)
+        const bool bByDamage = Context.Rules.Contains(SkillHighestDamage)
+            || (Context.Rules.Contains(SkillRevenge)
+                && Context.Memory.RevengeTargetId != INDEX_NONE);
+        const bool bQuick = Context.Rules.Contains(SkillQuickResponse) && !Preferred.IsEmpty();
+        const auto Rank = [bQuick, bByDamage](const FAutoOption& Option)
         {
-            const float Key = bByDamage ? Option.Skill->Power : Option.Skill->CooldownSeconds;
-            const float BestKey = Chosen ? (bByDamage ? Chosen->Skill->Power : Chosen->Skill->CooldownSeconds) : 0.f;
-            if (!Chosen || Key > BestKey + KINDA_SMALL_NUMBER) Chosen = &Option;
+            return bQuick ? -Option.Skill->WindupSeconds : (bByDamage ? Option.Skill->Power : Option.Skill->CooldownSeconds);
+        };
+        for (const FAutoOption& Option : Pool)
+        {
+            if (!Chosen || Rank(Option) > Rank(*Chosen) + KINDA_SMALL_NUMBER) Chosen = &Option;
         }
     }
     else Chosen = FindSoonest(Pool);
@@ -369,7 +566,7 @@ TArray<FCombatRoundCommand> CombatAIPlanning::CollectCommands(const FCombatRound
     const FCombatRoundUnitView& Entry = View.Units[UnitIndex];
     for (FName SkillId : Entry.SkillIds)
     {
-        const FCombatRoundSkill* Skill = CombatPlanValidation::FindSkill(State, SkillId);
+        const FCombatRoundSkill* Skill = CombatPlanValidation::FindSkill(State, SkillId, Entry.UnitId);
         if (!IsPlannableSkill(Skill)) continue;
         for (int32 CandidateIndex = 0; CandidateIndex < View.Units.Num(); ++CandidateIndex)
         {

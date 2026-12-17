@@ -32,6 +32,32 @@ namespace RunItemAiTags
     UE_DEFINE_GAMEPLAY_TAG(MoveStayNearAlly, "AI.Move.StayNearAlly");
     UE_DEFINE_GAMEPLAY_TAG(MoveBackline, "AI.Move.Backline");
     UE_DEFINE_GAMEPLAY_TAG(PartyShareTarget, "AI.Party.ShareTarget");
+    UE_DEFINE_GAMEPLAY_TAG(FilterPoisoned, "AI.Target.Filter.Poisoned");
+    UE_DEFINE_GAMEPLAY_TAG(FilterShocked, "AI.Target.Filter.Shocked");
+    UE_DEFINE_GAMEPLAY_TAG(SkillAreaThree, "AI.Skill.AreaThree");
+    UE_DEFINE_GAMEPLAY_TAG(MoveRetreat, "AI.Move.Retreat");
+    UE_DEFINE_GAMEPLAY_TAG(FilterCasting, "AI.Target.Filter.Casting");
+    UE_DEFINE_GAMEPLAY_TAG(FilterPursue, "AI.Target.Filter.Pursue");
+    UE_DEFINE_GAMEPLAY_TAG(MoveClearLine, "AI.Move.ClearLine");
+    UE_DEFINE_GAMEPLAY_TAG(SkillSaveAmmo, "AI.Skill.SaveAmmo");
+    UE_DEFINE_GAMEPLAY_TAG(FilterChilled, "AI.Target.Filter.Chilled");
+    UE_DEFINE_GAMEPLAY_TAG(SkillInterrupt, "AI.Skill.Interrupt");
+    UE_DEFINE_GAMEPLAY_TAG(FilterIsolated, "AI.Target.Filter.Isolated");
+    UE_DEFINE_GAMEPLAY_TAG(FilterEvadedCaster, "AI.Target.Filter.EvadedCaster");
+    UE_DEFINE_GAMEPLAY_TAG(SkillQuickResponse, "AI.Skill.QuickResponse");
+    UE_DEFINE_GAMEPLAY_TAG(FilterUnengaged, "AI.Target.Filter.Unengaged");
+    UE_DEFINE_GAMEPLAY_TAG(FilterRevenge, "AI.Target.Filter.Revenge");
+    UE_DEFINE_GAMEPLAY_TAG(SkillRevenge, "AI.Skill.Revenge");
+    UE_DEFINE_GAMEPLAY_TAG(MoveRegroup, "AI.Move.Regroup");
+    UE_DEFINE_GAMEPLAY_TAG(SkillSpreadShield, "AI.Skill.SpreadShield");
+    UE_DEFINE_GAMEPLAY_TAG(SkillProjectile, "AI.Skill.Projectile");
+    UE_DEFINE_GAMEPLAY_TAG(MoveCounterRange, "AI.Move.CounterRange");
+    UE_DEFINE_GAMEPLAY_TAG(MoveHoldPosition, "AI.Move.HoldPosition");
+    UE_DEFINE_GAMEPLAY_TAG(FilterEvadedShooter, "AI.Target.Filter.EvadedShooter");
+    UE_DEFINE_GAMEPLAY_TAG(SkillMultiHit, "AI.Skill.MultiHit");
+    UE_DEFINE_GAMEPLAY_TAG(SkillMelee, "AI.Skill.Melee");
+    UE_DEFINE_GAMEPLAY_TAG(SkillReaction, "AI.Skill.Reaction");
+    UE_DEFINE_GAMEPLAY_TAG(FilterTwinAim, "AI.Target.Filter.TwinAim");
 }
 
 namespace
@@ -52,7 +78,12 @@ namespace
     {
         &FilterRangedWeapon, &FilterHealer, &FilterLastAttacker, &FilterNoStatus, &FilterDisabled, &FilterAllyAttacker, &FilterGuardedAllyAttacker,
         &SortLowestHealth, &SortHighestHealth, &SortFarthest, &SortHighestIntelligence, &SortHighestPower, &SortMostCrowded,
-        &SkillHighestDamage, &SkillDefensive, &SkillProtectAlly, &MoveKite, &MoveStayNearAlly, &MoveBackline, &PartyShareTarget
+        &SkillHighestDamage, &SkillDefensive, &SkillProtectAlly, &MoveKite, &MoveStayNearAlly, &MoveBackline, &PartyShareTarget,
+        &FilterPoisoned, &FilterShocked, &SkillAreaThree, &MoveRetreat, &FilterCasting, &FilterPursue,
+        &MoveClearLine, &SkillSaveAmmo, &FilterChilled, &SkillInterrupt, &FilterIsolated, &FilterEvadedCaster,
+        &SkillQuickResponse, &FilterUnengaged, &FilterRevenge, &SkillRevenge, &MoveRegroup, &SkillSpreadShield,
+        &SkillProjectile, &MoveCounterRange, &MoveHoldPosition, &FilterEvadedShooter, &SkillMultiHit, &SkillMelee,
+        &SkillReaction, &FilterTwinAim
     };
 }
 

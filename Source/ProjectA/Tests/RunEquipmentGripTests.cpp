@@ -87,6 +87,8 @@ bool FRunWeaponVisualTest::RunTest(const FString& Parameters)
     const FGameplayTag Off = URunEquipmentCatalog::GetWeaponSlot(1);
     const FGameplayTag Shield = FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Shield"));
     TSet<FSoftObjectPath> Meshes;
+    int32 WeaponCount = 0;
+    int32 DedicatedMeshCount = 0;
     FRunPartyMember Member;
     Member.bCreated = true;
     Member.bHasSkillLoadout = true;
@@ -97,8 +99,10 @@ bool FRunWeaponVisualTest::RunTest(const FString& Parameters)
     {
         if (!Item.Tags.HasTag(RunItemShopCatalog::GetWeaponTag())) continue;
         const FString Id = Item.ItemId.ToString();
-        TestTrue(Id + TEXT(" 전용 경로"), Item.Asset.GetLongPackageName() == TEXT("/Game/User_JeHoon/Assets/Weapons/SM_") + Id);
-        TestFalse(Id + TEXT(" 외형 중복 없음"), Meshes.Contains(Item.Asset));
+        ++WeaponCount;
+        const FString SourcePrefix = TEXT("/Game/User_JeHoon/Assets/Weapons/SM_");
+        TestTrue(Id + TEXT(" 무기 원본 참조"), Item.Asset.GetLongPackageName().StartsWith(SourcePrefix));
+        if (Item.Asset.GetLongPackageName() == SourcePrefix + Id) ++DedicatedMeshCount;
         Meshes.Add(Item.Asset);
         const UStaticMesh* Mesh = Cast<UStaticMesh>(Item.Asset.TryLoad());
         if (!TestNotNull(Id + TEXT(" 스태틱 메시"), Mesh)) return false;
@@ -154,6 +158,8 @@ bool FRunWeaponVisualTest::RunTest(const FString& Parameters)
         }
     }
     TestEqual(TEXT("무기 외형 수"), Meshes.Num(), 31);
+    TestEqual(TEXT("기존 무기 전용 경로 보존"), DedicatedMeshCount, 31);
+    TestEqual(TEXT("공통·특산·유니크 무기 장착"), WeaponCount, 102);
     return true;
 }
 

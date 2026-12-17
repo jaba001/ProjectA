@@ -2,6 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
+#include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Snapshot/SnapshotLoadout.h"
 #include "Math/RandomStream.h"
@@ -59,6 +60,25 @@ bool FSnapshotLoadoutTest::RunTest(const FString& Parameters)
             }
             TestTrue(*FString::Printf(TEXT("%s tier %d resolves the same visuals without loading meshes"), ClassId, Tier), bSameVisuals);
         }
+    }
+    // A restricted helmet cannot fill an empty pool, but its saved ID must still resolve.
+    // 특산·유니크 투구는 일반 후보가 없어도 지급하지 않으며 저장된 ID로는 착용할 수 있습니다.
+    for (FGameplayTag Source : {RunItemCatalog::GetTownSpecialtyTag(), RunItemCatalog::GetMonsterUniqueTag()})
+    {
+        const FRunItemDefinition* Helmet = Catalog.FindByPredicate([Source](const FRunItemDefinition& Item)
+        {
+            return Item.Tags.HasTag(Source) && Item.Tags.HasTag(RunItemCatalog::GetHeadTag());
+        });
+        if (!TestNotNull(TEXT("획득 제한 투구"), Helmet)) return false;
+        FRandomStream Random(37);
+        FPartySnapshotMember Frozen;
+        Frozen.ClassId = TEXT("Warrior");
+        SnapshotLoadout::PickItems(Frozen.ClassId, 0, Random, {*Helmet}, Frozen.EquipmentIds);
+        TestTrue(TEXT("공통 후보가 없어도 획득 제한 장비 제외"), Frozen.EquipmentIds.IsEmpty());
+        Frozen.EquipmentIds = {Helmet->ItemId};
+        FRunPartyMember Wearer;
+        SnapshotLoadout::BuildMember(Frozen, {}, Catalog, Wearer);
+        TestTrue(TEXT("저장된 획득 제한 장비 복원"), Wearer.Items.Num() == 1 && Wearer.Items[0].ItemId == Helmet->ItemId);
     }
     FPartySnapshotMember Removed;
     Removed.ClassId = TEXT("Warrior");

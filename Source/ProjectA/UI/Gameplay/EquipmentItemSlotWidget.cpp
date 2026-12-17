@@ -48,7 +48,7 @@ void UEquipmentItemSlotWidget::InitializeSlotVisuals()
     Content->AddChildToVerticalBox(IconSize)->SetHorizontalAlignment(HAlign_Center);
     Frame = WidgetTree->ConstructWidget<UBorder>();
     Theme.StyleSlot(Frame);
-    Frame->SetPadding(FMargin(9.0f));
+    Frame->SetPadding(FMargin(8.0f));
     IconSize->SetContent(Frame);
     Icon = WidgetTree->ConstructWidget<UImage>();
     Icon->SetVisibility(ESlateVisibility::HitTestInvisible);
@@ -80,8 +80,8 @@ void UEquipmentItemSlotWidget::UseListPresentation()
     ItemText->RemoveFromParent();
     StateText->RemoveFromParent();
     IconSize->SetContent(Icon);
-    IconSize->SetWidthOverride(24.0f);
-    IconSize->SetHeightOverride(24.0f);
+    IconSize->SetWidthOverride(RunItemPresentation::IconSize);
+    IconSize->SetHeightOverride(RunItemPresentation::IconSize);
     SlotText->SetVisibility(ESlateVisibility::Collapsed);
     StateText->SetVisibility(ESlateVisibility::Collapsed);
     ItemText->SetAutoWrapText(false);
@@ -94,7 +94,7 @@ void UEquipmentItemSlotWidget::UseListPresentation()
     Card->SetBrush(FSlateColorBrush(FLinearColor::White));
     Card->SetPadding(FMargin(8.0f, 4.0f));
     USizeBox* RowSize = WidgetTree->ConstructWidget<USizeBox>();
-    RowSize->SetMinDesiredHeight(24.0f);
+    RowSize->SetMinDesiredHeight(RunItemPresentation::IconSize);
     Card->SetContent(RowSize);
     UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
     RowSize->SetContent(Row);
@@ -139,14 +139,16 @@ void UEquipmentItemSlotWidget::RefreshSlotVisuals(const FRunItemDefinition* Item
     const UDemonicUITheme& Theme = UDemonicUITheme::Get();
     SlotText->SetText(SlotLabel);
     SlotText->SetVisibility(bListPresentation || SlotLabel.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
-    IconSize->SetWidthOverride(bListPresentation ? 24.0f : bEquipmentSlot ? 60.0f : 54.0f);
-    IconSize->SetHeightOverride(bListPresentation ? 24.0f : bEquipmentSlot ? 60.0f : 54.0f);
+    const float Size = bListPresentation ? RunItemPresentation::IconSize : bEquipmentSlot ? 60.0f : 54.0f;
+    IconSize->SetWidthOverride(Size);
+    IconSize->SetHeightOverride(Size);
+    if (!bListPresentation) Frame->SetPadding(FMargin((Size - RunItemPresentation::IconSize) * 0.5f));
     // Single-line names with an ellipsis keep every card the same height; the tooltip carries the full name.
     // 한 줄 이름과 말줄임표로 모든 카드 높이를 같게 유지하며 전체 이름은 툴팁에 표시합니다.
     ItemText->SetWrapTextAt(0.0f);
     StateText->SetWrapTextAt(0.0f);
     Theme.StyleSlot(Frame, Item != nullptr);
-    if (Item) Theme.SetItemIcon(Icon, Item->Tags);
+    if (Item) RunItemPresentation::SetItemIcon(Icon, *Item, RunItemPresentation::FindRarity(*Item, DisplayedRarities));
     else Theme.SetEquipmentIcon(Icon, EmptyIcon);
     Icon->SetColorAndOpacity(Item ? FLinearColor::White : FLinearColor(0.62f, 0.56f, 0.46f, 0.72f));
     Card->SetRenderOpacity(bListPresentation || !Item || bSupported ? 1.0f : 0.6f);

@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Components/Image.h"
 #include "Components/VerticalBox.h"
 #include "Components/WrapBox.h"
 #include "Editor.h"
@@ -220,6 +221,10 @@ namespace WheatShopPIE
             if (!Test->TestTrue(TEXT("The weapon shop shows the gear panel."), RunEncounterPIE::IsWidgetVisible(Gear))) return End();
             UVerticalBox* List = Cast<UVerticalBox>(Shop->GetWidgetFromName(TEXT("OfferList")));
             if (!Test->TestTrue(TEXT("Every real offer has exactly one row."), List && List->GetChildrenCount() == Stock.Offers.Num())) return End();
+            for (int32 Index = 0; Index < Stock.Offers.Num(); ++Index)
+            {
+                if (!CheckIcon(List->GetChildAt(Index), TEXT("ProductIcon"), Stock.Offers[Index].Item)) return End();
+            }
             if (Step == EStep::Select)
             {
                 const FString Asset = TEXT("/Game/User_JeHoon/UI/Gameplay/WheatField/WBP_WheatShop.WBP_WheatShop_C");
@@ -274,6 +279,7 @@ namespace WheatShopPIE
                 Hand = RunEquipmentRules::CanDrop(*Buyer, ExpectedItems - 1, URunEquipmentCatalog::GetWeaponSlot(0), Error) ? 0 : 1;
                 ExpectedEquipmentRevision = Buyer->Equipment.Revision + 1;
                 UWheatGearCell* Cell = PurchasedCell(Gear);
+                if (!CheckIcon(Cell, TEXT("CellIcon"), Purchase.Item)) return End();
                 UWidget* SlotWidget = Gear->GetWidgetFromName(Hand == 0 ? TEXT("MainHandCell") : TEXT("OffHandCell"));
                 return Advance(EStep::Equipped, Drag(Cell, SlotWidget, SlotWidget));
             }
@@ -284,13 +290,14 @@ namespace WheatShopPIE
                 if (!Test->TestEqual(TEXT("The selected hand holds the purchased item."), EquippedIndex, ExpectedItems - 1)) return End();
                 if (!Capture(World, TEXT("02b_Equipped"))) return End();
                 UWidget* SlotWidget = Gear->GetWidgetFromName(Hand == 0 ? TEXT("MainHandCell") : TEXT("OffHandCell"));
+                if (!CheckIcon(SlotWidget, TEXT("CellIcon"), Purchase.Item)) return End();
                 return Advance(EStep::Unequipped, Drag(SlotWidget, Gear, Gear->GetWidgetFromName(TEXT("BagScroll"))));
             }
             if (Step == EStep::Unequipped)
             {
                 if (!Test->TestEqual(TEXT("The unequip request advanced the equipment revision."), Buyer->Equipment.Revision, ExpectedEquipmentRevision + 1)) return End();
                 if (!Test->TestFalse(TEXT("The weapon is no longer equipped."), RunEquipmentRules::IsItemEquipped(*Buyer, ExpectedItems - 1))) return End();
-                if (!Test->TestNotNull(TEXT("The purchased item returned to its bag cell."), PurchasedCell(Gear))) return End();
+                if (!CheckIcon(PurchasedCell(Gear), TEXT("CellIcon"), Purchase.Item)) return End();
                 return Advance(EStep::Inventory, Click(Shop, TEXT("InventoryButton")));
             }
             if (Step == EStep::Reroll)
@@ -310,6 +317,15 @@ namespace WheatShopPIE
             TArray<FName> Result;
             for (const FRunItemShopOffer& Offer : Stock.Offers) Result.Add(Offer.OfferId);
             return Result;
+        }
+
+        bool CheckIcon(UWidget* Widget, FName ImageName, const FRunItemDefinition& Item) const
+        {
+            UUserWidget* Cell = Cast<UUserWidget>(Widget);
+            UImage* Image = Cell ? Cast<UImage>(Cell->GetWidgetFromName(ImageName)) : nullptr;
+            if (!Test->TestTrue(*ImageName.ToString(), RunEncounterPIE::IsWidgetVisible(Image))) return false;
+            const UObject* Texture = Image->GetBrush().GetResourceObject();
+            return Test->TestEqual(*ImageName.ToString(), GetNameSafe(Texture), TEXT("T_Item_") + Item.ItemId.ToString());
         }
 
         UWheatGearCell* PurchasedCell(UWheatGearPanel* Gear) const

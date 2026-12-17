@@ -54,7 +54,7 @@ bool FTodoPackagedCatalogTest::RunTest(const FString& Parameters)
         AddError(Error.ToString());
         return false;
     }
-    if (!TestEqual(TEXT("The staged item design catalog retains all 108 designed equipment definitions."), Catalog.Num(), 108)) return false;
+    if (!TestEqual(TEXT("패키지에 기획 장비 405종 포함"), Catalog.Num(), 405)) return false;
     TSet<FName> Ids;
     for (const FRunItemDefinition& Item : Catalog)
     {

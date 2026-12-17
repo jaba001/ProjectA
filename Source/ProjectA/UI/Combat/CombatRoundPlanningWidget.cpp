@@ -346,7 +346,7 @@ bool UCombatRoundPlanningWidget::RefreshOptions(const ACombatRoundCoordinator* C
         // 복제된 유닛 식별자가 스킬 목록보다 먼저 도착할 수 있으므로 정의가 도착하면 버튼을 채웁니다.
         for (FName SkillId : Selected->SkillIds)
         {
-            if (Coordinator->FindSkill(SkillId)) NewSkills.Add(SkillId);
+            if (Coordinator->FindSkill(SkillId, SelectedId)) NewSkills.Add(SkillId);
         }
     }
     if (OwnUnitIds == NewOwnIds && SkillIds == NewSkills && ObservedTextRevision == FTextLocalizationManager::Get().GetTextRevision()) return false;
@@ -365,7 +365,7 @@ bool UCombatRoundPlanningWidget::RefreshOptions(const ACombatRoundCoordinator* C
     SkillButtons.Reset();
     for (FName SkillId : SkillIds)
     {
-        const FCombatRoundSkill* Skill = Coordinator->FindSkill(SkillId);
+        const FCombatRoundSkill* Skill = Coordinator->FindSkill(SkillId, SelectedId);
         if (!Skill) continue;
         UCombatRoundSkillButton* Button = WidgetTree->ConstructWidget<UCombatRoundSkillButton>();
         Button->InitializeSkill(SkillId);
@@ -411,7 +411,7 @@ FCombatRoundCommand UCombatRoundPlanningWidget::BuildCommand(FName SkillId) cons
     Command.DestinationCoord = SelectedTargetCoord;
     const ACombatRoundPlayerController* Controller = Cast<ACombatRoundPlayerController>(GetOwningPlayer());
     const ACombatRoundCoordinator* Coordinator = Controller ? Controller->GetRoundCoordinator() : nullptr;
-    const FCombatRoundSkill* Skill = Coordinator ? Coordinator->FindSkill(SkillId) : nullptr;
+    const FCombatRoundSkill* Skill = Coordinator ? Coordinator->FindSkill(SkillId, Command.UnitId) : nullptr;
     if (Coordinator && Skill && RunRecoveryRules::IsConsumable(*Skill))
     {
         const FCombatRoundUnitView* Unit = FindUnitView(Coordinator->GetView(), Command.UnitId);
@@ -643,7 +643,7 @@ void UCombatRoundPlanningWidget::RefreshPartyCards(const ACombatRoundCoordinator
         // 자동 전투에는 라운드 계획이 없으므로 사망 상태만 쿨타임 목록 대신 표시합니다.
         if (!Coordinator->IsAutoBattle() || Unit->HP <= 0.f)
         {
-            const FCombatRoundSkill* Planned = Coordinator->FindSkill(Unit->Command.SkillId);
+            const FCombatRoundSkill* Planned = Coordinator->FindSkill(Unit->Command.SkillId, Unit->UnitId);
             const FText Plan = Unit->HP <= 0.f ? NSLOCTEXT("CombatPlanning", "Dead", "사망") : Planned ? SkillName(*Planned) : Unit->Command.SkillId.IsNone() ? NSLOCTEXT("CombatPlanning", "SkipTurn", "턴 넘기기") : NSLOCTEXT("CombatPlanning", "UnknownSkill", "스킬 확인 필요");
             Detail = FText::Format(NSLOCTEXT("CombatPlanning", "DetailPlan", "{0}\n{1}"), Detail, Plan);
         }
@@ -656,7 +656,7 @@ void UCombatRoundPlanningWidget::RefreshPartyCards(const ACombatRoundCoordinator
             Seconds.SetMinimumFractionalDigits(1).SetMaximumFractionalDigits(1);
             for (int32 SkillIndex = 0; SkillIndex < Unit->SkillIds.Num() && Unit->HP > 0.f; ++SkillIndex)
             {
-                const FCombatRoundSkill* Skill = Coordinator->FindSkill(Unit->SkillIds[SkillIndex]);
+                const FCombatRoundSkill* Skill = Coordinator->FindSkill(Unit->SkillIds[SkillIndex], Unit->UnitId);
                 if (!Skill || RunRecoveryRules::IsConsumable(*Skill)) continue;
                 const float Remaining = Unit->SkillCooldowns.IsValidIndex(SkillIndex) ? Unit->SkillCooldowns[SkillIndex] : 0.f;
                 const FText State = Remaining > 0.f ? FText::Format(NSLOCTEXT("CombatPlanning", "CooldownRemaining", "{0}초"), FText::AsNumber(Remaining, &Seconds)) : NSLOCTEXT("CombatPlanning", "CooldownReady", "준비");
@@ -796,7 +796,7 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
             }
             if (Unit.bEnemy)
             {
-                const FCombatRoundSkill* Planned = Coordinator->FindSkill(Unit.Command.SkillId);
+                const FCombatRoundSkill* Planned = Coordinator->FindSkill(Unit.Command.SkillId, Unit.UnitId);
                 const FText Plan = Unit.HP <= 0.f ? NSLOCTEXT("CombatPlanning", "Dead", "사망") : Planned ? SkillName(*Planned) : NSLOCTEXT("CombatPlanning", "Waiting", "대기");
                 FText Enemy = bAuto && Unit.HP > 0.f ? FText::Format(NSLOCTEXT("CombatPlanning", "ControlHealth", "{0} · HP {1}"), UnitLabel(Unit), HealthLabel(Unit.HP)) : FText::Format(NSLOCTEXT("CombatPlanning", "EnemyDetail", "{0} · HP {1}\n{2}"), UnitLabel(Unit), HealthLabel(Unit.HP), Plan);
                 if (!bAuto && Unit.bReady) Enemy = FText::Format(NSLOCTEXT("CombatPlanning", "EnemyReady", "{0} · 준비 완료"), Enemy);
@@ -825,7 +825,7 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
                 UnitDetails->SetText(FText::Format(NSLOCTEXT("CombatPlanning", "ConsumableQuantity", "{0} · 소모품 {1}개"), UnitDetails->GetText(), FText::AsNumber(Quantity)));
             }
             UnitDetails->SetText(WithStatuses(UnitDetails->GetText(), *SelectedUnit));
-            const FCombatRoundSkill* Applied = Coordinator->FindSkill(SelectedUnit->Command.SkillId);
+            const FCombatRoundSkill* Applied = Coordinator->FindSkill(SelectedUnit->Command.SkillId, SelectedUnit->UnitId);
             bHasSkillPlan = !SelectedUnit->Command.SkillId.IsNone();
             SelectedSkillId = SelectedUnit->Command.SkillId;
             const FCombatRoundUnitView* AppliedTarget = FindUnitView(View, SelectedUnit->Command.TargetUnitId);
@@ -928,7 +928,7 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
     {
         FText Error;
         const bool bValid = bConnected && Coordinator->CanPlanCommand(BuildCommand(Button->GetSkillId()), Error);
-        const FCombatRoundSkill* Skill = bConnected ? Coordinator->FindSkill(Button->GetSkillId()) : nullptr;
+        const FCombatRoundSkill* Skill = bConnected ? Coordinator->FindSkill(Button->GetSkillId(), GetSelectedUnitId()) : nullptr;
         const int32 SelectedId = GetSelectedUnitId();
         const auto* SelectedUnit = bConnected ? FindUnitView(Coordinator->GetView(), SelectedId) : nullptr;
         const UCharacterEquipmentComponent* Equipment = SelectedUnit && IsValid(SelectedUnit->Unit) ? SelectedUnit->Unit->CharacterEquipment.Get() : nullptr;

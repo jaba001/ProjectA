@@ -37,7 +37,7 @@ bool FRunItemAiRulesTest::RunTest(const FString& Parameters)
         ++HelmetsWithLines;
         TestTrue(*FString::Printf(TEXT("Only helmets carry AI lines: %s"), *Item.ItemId.ToString()), Item.Tags.HasTag(RunItemCatalog::GetHeadTag()));
     }
-    TestEqual(TEXT("Twelve existing and nine green helmets carry AI lines"), HelmetsWithLines, 21);
+    TestEqual(TEXT("기본 판단 투구 5종을 제외한 투구에 전술 규칙 적용"), HelmetsWithLines, 65);
     return true;
 }
 

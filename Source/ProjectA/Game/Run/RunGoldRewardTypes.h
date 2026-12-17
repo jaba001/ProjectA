@@ -49,4 +49,9 @@ struct PROJECTA_API FRunGoldRewardState
 
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Reward")
     int32 BonusGold = 0;
+
+    // No draw is made when the target is absent or no hunt is configured.
+    // 사냥 대상이 없거나 규칙을 지정하지 않은 경우에는 추첨하지 않습니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Reward|Hunt")
+    int32 HuntRoll = INDEX_NONE;
 };

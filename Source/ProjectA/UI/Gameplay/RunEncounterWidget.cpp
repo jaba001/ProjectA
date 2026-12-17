@@ -24,6 +24,7 @@
 #include "Engine/EngineBaseTypes.h"
 #include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Run/RunEquipmentCatalog.h"
+#include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Town/TownBuilding.h"
 #include "UI/Gameplay/GameplayActionButton.h"
@@ -48,8 +49,8 @@ namespace
     {
         const FGameplayTag Tag = Offer.GetResolvedTag();
         if (Tag.MatchesTag(FRunEncounterOffer::GetRarityItemShopTag())) return NSLOCTEXT("RunShop", "RarityStock", "선택한 등급의 상품을 최대 5개 진열합니다. 해당 등급의 가용 상품이 적으면 진열 수도 줄어듭니다.");
-        if (Tag.MatchesTag(FRunEncounterOffer::GetTagItemShopTag())) return NSLOCTEXT("RunShop", "TagStock", "선택한 종류의 상품을 최대 5개 진열합니다. 해당 종류의 가용 상품이 적으면 진열 수도 줄어듭니다.");
-        if (Tag.MatchesTag(FRunEncounterOffer::GetItemShopTag())) return FText::FromString(TEXT("서로 다른 장비 다섯 가지를 판매합니다."));
+        if (Tag.MatchesTag(FRunEncounterOffer::GetTagItemShopTag())) return FText::FromString(TEXT("선택한 종류의 장비를 최대 5개 진열합니다. 이 마을의 해당 부위 특산 장비도 함께 판매합니다."));
+        if (Tag.MatchesTag(FRunEncounterOffer::GetItemShopTag())) return FText::FromString(TEXT("일반 장비는 최대 5개까지 판매합니다. 이 마을의 특산 장비가 있으면 추가로 진열합니다."));
         if (Tag.MatchesTag(FRunEncounterOffer::GetRecoveryTag())) return NSLOCTEXT("RunShop", "RecoveryChoice", "샘물을 마셔 생존한 본인 캐릭터의 HP를 회복합니다. 최대 HP이면 이용할 수 없습니다.");
         if (Tag.MatchesTag(FRunEncounterOffer::GetRevivalTag())) return NSLOCTEXT("RunShop", "RevivalChoice", "사망한 본인 직접 조작 캐릭터를 부활시킵니다. AI 동료는 대상이 아닙니다.");
         if (Tag.MatchesTag(FRunEncounterOffer::GetConsumableShopTag())) return NSLOCTEXT("RunShop", "ConsumableChoice", "전투에서 사용할 회복 소모품을 구매합니다. 본인 생존 캐릭터만 구매할 수 있습니다.");
@@ -364,8 +365,8 @@ void URunEncounterWidget::EnsureShopCards(int32 OfferCount)
         UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
         Card->SetContent(Row);
         USizeBox* IconSize = WidgetTree->ConstructWidget<USizeBox>();
-        IconSize->SetWidthOverride(44.0f);
-        IconSize->SetHeightOverride(44.0f);
+        IconSize->SetWidthOverride(RunItemPresentation::IconSize);
+        IconSize->SetHeightOverride(RunItemPresentation::IconSize);
         UHorizontalBoxSlot* IconSlot = Row->AddChildToHorizontalBox(IconSize);
         IconSlot->SetVerticalAlignment(VAlign_Center);
         IconSlot->SetPadding(FMargin(0.0f, 0.0f, 10.0f, 0.0f));
@@ -424,20 +425,20 @@ void URunEncounterWidget::RefreshPotionCard(int32 Index, const FGameplayViewStat
 void URunEncounterWidget::RefreshItemCard(int32 Index, int32 OfferIndex, const FGameplayViewState& View, const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer)
 {
     UGameplayActionButton* Button = ShopButtons[Index];
-    const UDemonicUITheme& Theme = UDemonicUITheme::Get();
     const FRunItemShopOffer& Offer = View.ItemShopState.Offers[OfferIndex];
     const bool bAffordable = Buyer && Offer.Item.Price > 0 && Buyer->Gold >= Offer.Item.Price;
     const FText Status = ShopActionStatus(!Offer.bSold, Buyer != nullptr, bAffordable, Controller && Controller->IsShopPurchasePending(), NSLOCTEXT("RunItemShop", "Sold", "판매 완료"));
     Button->Configure(Offer.OfferId, Status);
-    ShopNames[Index]->SetText(RunItemPresentation::Name(Offer.Item, View.ItemRarities));
+    const FText Name = RunItemPresentation::Name(Offer.Item, View.ItemRarities);
+    const bool bSpecialty = Offer.Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag());
+    ShopNames[Index]->SetText(bSpecialty ? FText::Format(FText::FromString(TEXT("마을 특산 · {0}")), Name) : Name);
     if (const FRunWeaponRarityRule* Rarity = RunItemPresentation::FindRarity(Offer.Item, View.ItemRarities)) ShopNames[Index]->SetColorAndOpacity(Rarity->Color);
     ShopPrices[Index]->SetText(FText::Format(NSLOCTEXT("RunItemShop", "Price", "{0}G"), FText::AsNumber(Offer.Item.Price)));
     const FText GrantedSkills = RunItemPresentation::GrantedSkills(Offer.Item, false);
     if (!GrantedSkills.IsEmpty()) ShopPrices[Index]->SetText(FText::Format(NSLOCTEXT("RunItemShop", "PriceAndSkills", "{0}\n{1}"), ShopPrices[Index]->GetText(), GrantedSkills));
     ShopPrices[Index]->SetAutoWrapText(true);
     ShopPrices[Index]->SetWrapTextAt(320.0f);
-    Theme.SetItemIcon(ShopIcons[Index], Offer.Item.Tags);
-    ShopIcons[Index]->SetVisibility(ESlateVisibility::HitTestInvisible);
+    RunItemPresentation::SetItemIcon(ShopIcons[Index], Offer.Item, RunItemPresentation::FindRarity(Offer.Item, View.ItemRarities));
     ShopCards[Index]->SetRenderOpacity(Offer.bSold ? 0.55f : 1.0f);
     ShopTooltips[Index]->ConfigureItem(Offer.Item, View.ItemRarities, Status);
     // Let the entire card expose the same details, including disabled purchase buttons.
@@ -465,7 +466,11 @@ void URunEncounterWidget::RefreshSkillCard(int32 Index, const FGameplayViewState
     ShopNames[Index]->SetText(Skill ? RunItemPresentation::SkillName(Skill) : Offer.DisplayName);
     ShopPrices[Index]->SetText(FText::Format(NSLOCTEXT("RunSkillShop", "Price", "{0}G"), FText::AsNumber(Offer.Price)));
     ShopIcons[Index]->SetVisibility(Skill && Skill->SkillIcon ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
-    if (Skill && Skill->SkillIcon) ShopIcons[Index]->SetBrushFromTexture(Skill->SkillIcon);
+    if (Skill && Skill->SkillIcon)
+    {
+        ShopIcons[Index]->SetBrush(FSlateBrush());
+        ShopIcons[Index]->SetBrushFromTexture(Skill->SkillIcon);
+    }
     ShopCards[Index]->SetRenderOpacity(bOwned ? 0.55f : 1.0f);
     ShopCards[Index]->SetToolTip(nullptr);
     FText Description = Skill ? ProjectALocalization::SkillDescription(FName(*Skill->GetPrimaryAssetId().ToString()), Offer.Description) : Offer.Description;

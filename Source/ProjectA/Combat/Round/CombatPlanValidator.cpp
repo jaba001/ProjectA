@@ -1,4 +1,5 @@
 #include "Combat/Round/CombatPlanValidator.h"
+#include "Combat/Round/CombatSkillVariants.h"
 #include "GAS/CombatGameplayTags.h"
 
 namespace
@@ -10,9 +11,9 @@ namespace
     }
 }
 
-const FCombatRoundSkill* CombatPlanValidation::FindSkill(const FState& State, FName SkillId)
+const FCombatRoundSkill* CombatPlanValidation::FindSkill(const FState& State, FName SkillId, int32 UnitId)
 {
-    return State.Skills.FindByPredicate([SkillId](const FCombatRoundSkill& Skill) { return Skill.SkillId == SkillId; });
+    return CombatSkillVariants::Find(State.Skills, SkillId, UnitId);
 }
 
 bool CombatPlanValidation::IsProtectedByFront(const FState& State, const FUnit& Source, const FUnit& Target)
@@ -53,7 +54,7 @@ bool CombatPlanValidation::IsReservedByOther(const FState& State, int32 UnitId, 
     {
         if (Unit.UnitId == UnitId || !Unit.bAlive) continue;
         if (Unit.HomeCoord == Coord) return true;
-        const FCombatRoundSkill* Skill = FindSkill(State, Unit.Command.SkillId);
+        const FCombatRoundSkill* Skill = FindSkill(State, Unit.Command.SkillId, Unit.UnitId);
         if (Skill && Skill->Approach == ECombatRoundApproach::Tile && Unit.Command.DestinationCoord == Coord) return true;
     }
     return false;
@@ -63,10 +64,11 @@ bool CombatPlanValidation::ValidateCommand(const FState& State, const FCombatRou
 {
     OutError = FText::GetEmpty();
     const FUnit* Unit = State.Units.FindByPredicate([&Command](const FUnit& Candidate) { return Candidate.UnitId == Command.UnitId; });
-    const FCombatRoundSkill* Skill = FindSkill(State, Command.SkillId);
+    const FCombatRoundSkill* Skill = FindSkill(State, Command.SkillId, Command.UnitId);
     if (!Unit || !Unit->bAlive || (!Command.SkillId.IsNone() && !Skill)) return Fail(OutError, TEXT("행동할 유닛 또는 스킬이 올바르지 않습니다."));
     if (!Command.SkillId.IsNone() && !Unit->SkillIds.Contains(Command.SkillId)) return Fail(OutError, TEXT("이 유닛에게 부여된 스킬이 아닙니다."));
-    const int32 MPCost = Skill ? Skill->MPCost : 0;
+    const bool bOffering = Skill && CombatSkillVariants::CanOffer(*Skill, Command.TargetUnitId == Unit->UnitId, Unit->CurrentHP, Unit->MaximumHP);
+    const int32 MPCost = Skill && !bOffering ? Skill->MPCost : 0;
     if (Unit->MP < MPCost) return Fail(OutError, TEXT("MP가 부족합니다. MP 비용이 0인 스킬을 선택하거나 물약으로 MP를 회복하세요."));
     if (Skill && Unit->Ammo < Skill->AmmoCost) return Fail(OutError, TEXT("화살통의 탄약이 부족합니다."));
     if (!Skill || Skill->Kind == ECombatRoundSkillKind::Wait) return true;
@@ -101,7 +103,7 @@ bool CombatPlanValidation::ValidateDestinations(const FState& State, FText& OutE
     for (const FUnit& Unit : State.Units)
     {
         if (!Unit.bAlive) continue;
-        const FCombatRoundSkill* Skill = FindSkill(State, Unit.Command.SkillId);
+        const FCombatRoundSkill* Skill = FindSkill(State, Unit.Command.SkillId, Unit.UnitId);
         if (!Skill || Skill->Approach != ECombatRoundApproach::Tile) continue;
         const int32* Existing = Reserved.Find(Unit.Command.DestinationCoord);
         if (Existing && *Existing != Unit.UnitId) return Fail(OutError, TEXT("목적지가 다른 유닛의 원래 칸 또는 스킬 접근 목적지와 겹칩니다."));

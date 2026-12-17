@@ -139,7 +139,10 @@ bool RunProgressRules::ValidateEncounterProgress(const FRunRouteDefinition& Rout
             for (const FRunTownShopStock& Stock : Encounter.TownStocks)
             {
                 const FRunEncounterOffer* Shop = Encounter.Offers.FindByPredicate([&Stock](const FRunEncounterOffer& Offer) { return Offer.EncounterId == Stock.EncounterId; });
-                if (!Shop || !Shop->IsItemShop() || StockIds.Contains(Stock.EncounterId) || Stock.Offers.Num() > 5 || Stock.RerollPrice <= 0) return false;
+                if (!Shop || !Shop->IsItemShop()
+                    || StockIds.Contains(Stock.EncounterId)
+                    || Stock.Offers.Num() > 6
+                    || Stock.RerollPrice <= 0) return false;
                 StockIds.Add(Stock.EncounterId);
             }
             const bool bTownSelected = !Encounter.SelectedEncounterId.IsNone();

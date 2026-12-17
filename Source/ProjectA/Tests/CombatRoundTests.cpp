@@ -7,6 +7,9 @@
 #include "Combat/Commands/CombatActionAuthority.h"
 #include "Combat/Library/CombatEffectLibrary.h"
 #include "Combat/Round/CombatRoundCoordinator.h"
+#include "Combat/Round/CombatSkillVariants.h"
+#include "Combat/Round/CombatSkillEffectActor.h"
+#include "Game/Run/RunEquipmentTypes.h"
 #include "Combat/Round/CombatChainEffectActor.h"
 #include "Combat/Round/CombatPlanValidator.h"
 #include "Combat/Round/CombatAIPlanning.h"
@@ -1976,6 +1979,82 @@ bool FCombatRoundProjectileCollisionTest::RunTest(const FString& Parameters)
     Expiring->AdvanceProjectile(1.0f);
     TestEqual(TEXT("Missed projectile has a bounded lifetime"), Expired, 1);
     TestEqual(TEXT("Expiration never fabricates a hit"), UnexpectedHits, 0);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatVariantContactTest, "ProjectA.Combat.Round.Variants.Contacts", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatVariantContactTest::RunTest(const FString& Parameters)
+{
+    CombatRoundTests::FFixture Fixture;
+    AUnitBase* Source = Fixture.AddUnit(FIntPoint(0, 0), ETeam::Player);
+    AUnitBase* First = Fixture.AddUnit(FIntPoint(0, 2), ETeam::Enemy);
+    AUnitBase* Second = Fixture.AddUnit(FIntPoint(1, 2), ETeam::Enemy);
+    AUnitBase* Behind = Fixture.AddUnit(FIntPoint(2, 2), ETeam::Enemy);
+    if (!Source || !First
+        || !Second
+        || !Behind) return false;
+    FCombatRoundView View;
+    for (AUnitBase* Unit : { Source, First, Second, Behind })
+    {
+        FCombatRoundUnitView& Entry = View.Units.AddDefaulted_GetRef();
+        Entry.Unit = Unit;
+        Entry.UnitId = Unit->UnitIndex = View.Units.Num();
+        Entry.bEnemy = Unit->GetTeam() == ETeam::Enemy;
+    }
+    const FVector Origin = Source->GetActorLocation();
+    Source->SetActorRotation(FRotator::ZeroRotator);
+    First->SetActorLocation(Origin + FVector(140, 0, 0));
+    Second->SetActorLocation(Origin + FVector(145, 130, 0));
+    Behind->SetActorLocation(Origin - FVector(160, 0, 0));
+    FCombatRoundSkill Skill;
+    Skill.SkillId = TEXT("Sweep");
+    Skill.Kind = ECombatRoundSkillKind::Melee;
+    Skill.EffectTags.AddTag(ProjectACombatTags::Skill_Effect_Damage);
+    Skill.EffectTags.AddTag(ProjectACombatTags::Skill_Attack_Melee);
+    Skill.Variant.Shape = FGameplayTag::RequestGameplayTag(TEXT("Skill.Shape.Slash.Fan"));
+    Skill.Variant.LengthCm = 250.f;
+    Skill.Variant.AngleDegrees = 100.f;
+    Skill.Variant.MinimumTargets = 2;
+    CombatSkillVariants::ApplyModifiers(Skill, {}, 1);
+    int32 Count = 0;
+    TestTrue(TEXT("AI가 최종 부채꼴 안의 두 명을 확인"), CombatSkillVariants::MeetsTargetRule(View, 0, 1, Skill, &Count));
+    TestEqual(TEXT("후방 제외"), Count, 2);
+    TArray<AUnitBase*> Hits;
+    CombatSkillExecution::FReleaseContext Context;
+    Context.Owner = Fixture.Combat;
+    Context.Source = Source;
+    Context.Target = First;
+    Context.AimLocation = First->GetActorLocation();
+    CombatSkillExecution::Release(Context, View.Units, Skill, [](AUnitBase*) {}, [](ACombatRoundProjectile*) {}, [&Hits](ACombatSkillEffectActor* Effect)
+    {
+        Effect->OnImpact.AddLambda([&Hits](AUnitBase*, AUnitBase* Unit, float) { Hits.Add(Unit); });
+    });
+    TestTrue(TEXT("서버 실충돌과 예측 일치"), Hits.Num() == 2 && Hits.Contains(First)
+        && Hits.Contains(Second)
+        && !Hits.Contains(Behind));
+    Second->SetActorLocation(Origin + FVector(320, 0, 0));
+    TestFalse(TEXT("산개 시 최소 인원 미달"), CombatSkillVariants::MeetsTargetRule(View, 0, 1, Skill));
+    Skill = FCombatRoundSkill();
+    Skill.Kind = ECombatRoundSkillKind::Projectile;
+    Skill.Approach = ECombatRoundApproach::None;
+    Skill.ProjectileSpeed = 1000.f;
+    Skill.HitRange = 500.f;
+    Skill.ProjectileLifetime = 0.5f;
+    Skill.bTargetOnly = false;
+    Skill.Variant.PierceCount = 1;
+    TArray<ACombatRoundProjectile*> Projectiles;
+    Hits.Reset();
+    CombatSkillExecution::Release(Context, View.Units, Skill, [](AUnitBase*) {}, [&](ACombatRoundProjectile* Projectile)
+    {
+        Projectiles.Add(Projectile);
+        Projectile->OnImpact.AddLambda([&Hits](AUnitBase*, AUnitBase* Unit, float) { Hits.Add(Unit); });
+    });
+    if (!TestEqual(TEXT("한 발 생성"), Projectiles.Num(), 1)) return false;
+    Projectiles[0]->AdvanceProjectile(2.f);
+    TestEqual(TEXT("같은 프레임 관통 적중"), Hits.Num(), 2);
+    TestTrue(TEXT("접촉 순서 유지"), Hits.Num() == 2 && Hits[0] == First
+        && Hits[1] == Second);
     return true;
 }
 

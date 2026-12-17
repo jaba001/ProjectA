@@ -49,6 +49,11 @@ struct PROJECTA_API FRunItemDefinition
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item")
     FName ItemId;
 
+    // Only monster uniques carry the target's frozen roster ID.
+    // 몬스터 유니크에만 고정 편성의 사냥 목표 ID를 저장합니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item")
+    FName DropMonsterId;
+
     // Extra worn meshes for the same slot, such as a right bracer or shoulder pads.
     // 오른쪽 팔목 보호대나 어깨 보호대처럼 같은 슬롯에 함께 입는 추가 메시입니다.
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item")
@@ -168,6 +173,26 @@ struct PROJECTA_API FRunItemRarityProbabilityState
     TArray<FRunItemRarityProbability> Entries;
 };
 
+// One target per PvE encounter, with a separate probability for each eligible unique.
+// PvE 전투별 사냥 목표는 하나이며 대상별 유니크마다 확률을 따로 저장합니다.
+USTRUCT(BlueprintType)
+struct PROJECTA_API FRunMonsterHuntRule
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Reward|Hunt")
+    int32 PveNumber = 0;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Reward|Hunt")
+    FName MonsterId;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Reward|Hunt")
+    FName ItemId;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Reward|Hunt")
+    int32 ProbabilityBasisPoints = 0;
+};
+
 USTRUCT(BlueprintType)
 struct PROJECTA_API FRunItemShopState
 {
@@ -178,6 +203,9 @@ struct PROJECTA_API FRunItemShopState
 
     UPROPERTY(BlueprintReadOnly, Category = "Shop")
     TArray<FRunItemDefinition> Catalog;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Reward|Hunt")
+    TArray<FRunMonsterHuntRule> HuntRules;
 
     UPROPERTY(BlueprintReadOnly, Category = "Shop")
     TArray<FRunItemShopOffer> Offers;
@@ -203,6 +231,9 @@ struct PROJECTA_API FRunItemShopState
 
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Shop|Selection")
     FName ActiveEncounterId;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Shop|Selection")
+    FGameplayTag ActiveTownTag;
 
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Shop|Selection")
     FGameplayTagQuery ActiveItemQuery;

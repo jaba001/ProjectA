@@ -297,6 +297,7 @@ bool RunEquipmentRules::BuildVisuals(const FRunPartyMember& Member, TArray<FRunE
         FRunEquipmentVisual Visual;
         Visual.SlotTag = Slot.SlotTag;
         Visual.ItemTags = Item.Tags;
+        Visual.WeaponSkillAssets = Item.GrantedSkills;
         Visual.WeaponDamage = Item.WeaponDamage;
         Visual.AmmoCapacity = Item.AmmoCapacity > 0 ? Item.AmmoCapacity : Profile->AmmoCapacity;
         Visual.MagicDamage = Item.MagicDamage;
@@ -320,6 +321,7 @@ bool RunEquipmentRules::BuildVisuals(const FRunPartyMember& Member, TArray<FRunE
             if (!IsMeshClass(ExtraClass) || (Visual.bFollowBodyPose && !ExtraClass->IsChildOf<USkeletalMesh>())) return false;
             FRunEquipmentVisual ExtraVisual = Visual;
             ExtraVisual.ItemTags.Reset();
+            ExtraVisual.WeaponSkillAssets.Reset();
             ExtraVisual.WeaponDamage = 0.f;
             ExtraVisual.AmmoCapacity = 0;
             ExtraVisual.MagicDamage = 0.f;

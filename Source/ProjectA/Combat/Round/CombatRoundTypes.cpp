@@ -140,6 +140,10 @@ bool CombatRoundRules::UsesUnitTarget(const FCombatRoundSkill& Skill)
 bool CombatRoundRules::CanHitMultipleTargets(const FCombatRoundSkill& Skill)
 {
     if (Skill.Kind == ECombatRoundSkillKind::Wait) return false;
+    if (Skill.Variant.PierceCount > 0 || Skill.Variant.ChainCount > 0
+        || Skill.Variant.ProjectileCount > 1
+        || Skill.Variant.bFork
+        || Skill.Variant.bReturnOnly) return true;
     if (UsesChain(Skill) && Skill.Chain.MaxTargets > 1) return true;
     if (Skill.bUseEffectCollision)
     {
@@ -319,7 +323,10 @@ bool CombatRoundRules::IsValidSkill(const FCombatRoundSkill& Skill)
     if (Skill.MPCost < 0 || Skill.MPCost > 100) return false;
     if (Skill.AmmoCost < 0
         || Skill.AmmoCost > MaximumAmmo
-        || (Skill.AmmoCost > 0 && Skill.Kind != ECombatRoundSkillKind::Projectile))
+        || (Skill.AmmoCost > 0
+            && Skill.Kind != ECombatRoundSkillKind::Projectile
+            && !(Skill.Kind == ECombatRoundSkillKind::GroundAttack
+                && Skill.Variant.UnitId != INDEX_NONE)))
     {
         return false;
     }

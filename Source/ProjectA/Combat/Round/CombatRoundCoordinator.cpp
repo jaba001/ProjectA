@@ -1,4 +1,5 @@
 #include "Combat/Round/CombatRoundCoordinator.h"
+#include "Combat/Round/CombatSkillVariants.h"
 #include "ProjectA.h"
 #include "Combat/Round/CombatSkillEffectActor.h"
 #include "Combat/Round/CombatSkillPresentation.h"
@@ -16,6 +17,7 @@
 #include "Engine/GameInstance.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "Game/Run/RunWeaponSkillRules.h"
+#include "Game/Run/RunWeaponActives.h"
 #include "Game/Run/RunSkillBalance.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/EquipmentCombatRules.h"
@@ -103,9 +105,9 @@ void ACombatRoundCoordinator::GetLifetimeReplicatedProps(TArray<FLifetimePropert
     DOREPLIFETIME(ACombatRoundCoordinator, Arena);
 }
 
-const FCombatRoundSkill* ACombatRoundCoordinator::FindSkill(FName SkillId) const
+const FCombatRoundSkill* ACombatRoundCoordinator::FindSkill(FName SkillId, int32 UnitId) const
 {
-    return Skills.FindByPredicate([SkillId](const FCombatRoundSkill& Skill) { return Skill.SkillId == SkillId; });
+    return CombatSkillVariants::Find(Skills, SkillId, UnitId);
 }
 
 bool ACombatRoundCoordinator::ResolveSessionSkill(USkillDefinitionDataAsset* Definition, const URunStateSubsystem* Run, float DefaultCooldown, const FSoftObjectPath& UnarmedSkillPath, FCombatRoundSkill& OutSkill, FText& OutError) const
@@ -148,7 +150,7 @@ const FCombatRoundSkill* ACombatRoundCoordinator::FindCommandSkill(const FCombat
         }();
         return &Idle;
     }
-    return FindSkill(Command.SkillId);
+    return FindSkill(Command.SkillId, Command.UnitId);
 }
 
 int32 ACombatRoundCoordinator::FindUnitIndex(int32 UnitId) const
@@ -291,12 +293,17 @@ void ACombatRoundCoordinator::CollectParticipants(ACombatManager* InManager)
 
 bool ACombatRoundCoordinator::AppendUnitSkills(AUnitBase* Unit, URunStateSubsystem* Run, const FSoftObjectPath& UnarmedSkillPath, float DefaultCooldown, FCombatRoundUnitView& Entry, FText& OutError)
 {
+    TSet<FSoftObjectPath> Replaced;
+    if (Unit->CharacterEquipment && !RunWeaponActives::Append(Unit->CharacterEquipment->GetEquipment(), Entry, Skills, Replaced, OutError)) return false;
+    if (!Entry.SkillIds.IsEmpty()) Replaced.Add(UnarmedSkillPath);
     for (USkillDefinitionDataAsset* Definition : Unit->GetEquippedSkillDataAssets())
     {
-        if (!IsValid(Definition)) continue;
+        if (!IsValid(Definition) || Replaced.Contains(FSoftObjectPath(Definition))) continue;
         FCombatRoundSkill Skill;
         if (!ResolveSessionSkill(Definition, Run, DefaultCooldown, UnarmedSkillPath, Skill, OutError)) return false;
         if (!FindSkill(Skill.SkillId)) Skills.Add(Skill);
+        if (!Entry.SkillIds.Contains(Skill.SkillId) && Unit->CharacterEquipment
+            && CombatSkillVariants::Resolve(Skill, FSoftObjectPath(Definition), Unit->CharacterEquipment->GetEquipment(), Entry.UnitId)) Skills.Add(Skill);
         Entry.SkillIds.AddUnique(Skill.SkillId);
     }
     return true;
@@ -402,7 +409,7 @@ void ACombatRoundCoordinator::PublishState()
             // 스킬마다 충전에 남은 초입니다.
             for (const FName SkillId : Entry.SkillIds)
             {
-                const FCombatRoundSkill* Skill = FindSkill(SkillId);
+                const FCombatRoundSkill* Skill = FindSkill(SkillId, Entry.UnitId);
                 Entry.SkillCooldowns.Add(Skill ? static_cast<float>(FMath::Max(0.0, GetRemainingCharge(Index, *Skill))) : 0.f);
             }
         }
@@ -678,7 +685,7 @@ bool ACombatRoundCoordinator::IsValidUnitTarget(const CombatPlanValidation::FSta
 {
     const int32 SourceIndex = FindUnitIndex(SourceUnitId);
     const int32 TargetIndex = FindUnitIndex(TargetUnitId);
-    const FCombatRoundSkill* Skill = FindSkill(SkillId);
+    const FCombatRoundSkill* Skill = FindSkill(SkillId, SourceUnitId);
     if (!View.Units.IsValidIndex(SourceIndex) || !View.Units.IsValidIndex(TargetIndex) || !Skill) return false;
     if (!CombatRoundRules::UsesUnitTarget(*Skill)) return false;
     const FCombatRoundUnitView& Source = View.Units[SourceIndex];
@@ -687,7 +694,7 @@ bool ACombatRoundCoordinator::IsValidUnitTarget(const CombatPlanValidation::FSta
     if (!(Source.HP > 0.f) || !(Target.HP > 0.f) || !Source.SkillIds.Contains(SkillId)) return false;
     if (RunRecoveryRules::IsConsumable(*Skill)) return CombatConsumableRules::CanUse(Source.Unit, Target.Unit, *Skill, Source.OwnerSlot > 0 && !Source.bEnemy);
     if (CombatPlanValidation::IsTargetProtectedByFront(State, SourceUnitId, *Skill, TargetUnitId)) return false;
-    return CombatSkillExecution::IsValidEffectTarget(Source.Unit, Target.Unit, *Skill);
+    return CombatSkillExecution::IsValidEffectTarget(Source.Unit, Target.Unit, *Skill) && CombatSkillVariants::MeetsTargetRule(View, SourceIndex, TargetIndex, *Skill);
 }
 
 CombatPlanValidation::FState ACombatRoundCoordinator::BuildPlanningState() const
@@ -702,6 +709,12 @@ CombatPlanValidation::FState ACombatRoundCoordinator::BuildPlanningState() const
         Unit.bEnemy = Entry.bEnemy;
         Unit.MP = Unit.bAlive ? Entry.Unit->GetCurrentMP() : 0;
         Unit.Ammo = Entry.Ammo;
+        if (bAutoBattle && Unit.bAlive
+            && Entry.Unit->GetAttributeSet())
+        {
+            Unit.CurrentHP = Entry.Unit->GetAttributeSet()->GetHP();
+            Unit.MaximumHP = Entry.Unit->GetAttributeSet()->GetMaxHP();
+        }
         Unit.HomeCoord = Entry.HomeCoord;
         if (Unit.bAlive) Unit.Location = Entry.Unit->GetActorLocation();
         Unit.SkillIds = Entry.SkillIds;
@@ -912,6 +925,12 @@ void ACombatRoundCoordinator::PrepareActionRuntime(int32 Index)
     {
         Action.AimLocation = Arena->Grid->GetTileAtCoord(Entry.Command.TargetCoord)->GetActorLocation() + FVector(0.f, 0.f, 100.f);
     }
+    if (bAutoBattle && Skill.Variant.UnitId == Entry.UnitId)
+    {
+        Action.PreparedVariant = Skill;
+        CombatSkillVariants::Prepare(VariantStates.FindOrAdd(Entry.UnitId), View, Index, *Action.PreparedVariant, Action.EffectiveTargetUnitId, Action.AimLocation, SimulationTime);
+        RunWeaponActives::PrepareCast(View, Index, *Action.PreparedVariant, Action.EffectiveTargetUnitId, Action.AimLocation);
+    }
     Action.Destination = Action.OriginalLocation;
     if (Skill.Approach == ECombatRoundApproach::Tile) Action.Destination = Arena->Grid->GetTileAtCoord(Entry.Command.DestinationCoord)->GetActorLocation() + FVector(0.f, 0.f, 100.f);
     Entry.ActionPhase = ECombatRoundActionPhase::Waiting;
@@ -922,11 +941,21 @@ void ACombatRoundCoordinator::ResetAutoBattleRuntime()
 {
     // Every skill starts charging when the battle clock starts.
     // 모든 스킬은 전투 시계가 시작될 때 충전을 시작합니다.
+    VariantStates.Reset();
     ChargeStartedAt.Reset();
     ChargeStartedAt.SetNumZeroed(View.Units.Num());
+    Passives.Reset();
+    Passives.SetNum(View.Units.Num());
+    for (int32 Index = 0; Index < View.Units.Num(); ++Index)
+    {
+        CombatItemPassives::Start(Passives[Index], View.Units[Index]);
+        StartAdditionalEquipment(Index);
+    }
     ActionBlockedUntil.Reset();
     ActionBlockedUntil.SetNumZeroed(View.Units.Num());
+    ApplyOpeningPassives();
     LastAttackerUnitId.Init(INDEX_NONE, View.Units.Num());
+    AutoChoiceMemory.Init(FCombatAutoChoiceMemory(), View.Units.Num());
     NextStatusPulse = StatusPulseSeconds;
 }
 
@@ -999,7 +1028,13 @@ double ACombatRoundCoordinator::GetRemainingCharge(int32 Index, const FCombatRou
     // A skill is charged once its charge time has passed since the unit's last skill use (or the battle start).
     // 스킬은 유닛이 마지막으로 스킬을 쓴 뒤(또는 전투 시작 뒤) 자기 충전 시간이 지나면 충전됩니다.
     if (!ChargeStartedAt.IsValidIndex(Index)) return 0.0;
-    return ChargeStartedAt[Index] + FMath::Max(0.1f, Skill.CooldownSeconds) - SimulationTime - 0.00001;
+    const CombatItemPassives::FState* Passive = Passives.IsValidIndex(Index) ? &Passives[Index] : nullptr;
+    const float Credit = Passive ? Passive->ChargeCredit : 0.f;
+    float Delta = 0.f;
+    if (Passive
+        && Passive->AttackCount > 0
+        && Passive->Has("Clock")) Delta = Passive->AttackCount % 2 == 1 ? -1.f : 0.5f;
+    return ChargeStartedAt[Index] + FMath::Max(0.1f, Skill.CooldownSeconds + Delta) * (1.f - Credit) - SimulationTime - 0.00001;
 }
 
 void ACombatRoundCoordinator::AdvanceUnitStatusBoundary(FCombatRoundUnitView& Entry)
@@ -1030,6 +1065,7 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
 {
     FCombatRoundUnitView& Entry = View.Units[Index];
     if (bDebugAutoStopRequested || !IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive() || !CombatRoundRules::IsTerminal(Entry.ActionPhase)) return;
+    if (Passives.IsValidIndex(Index) && Passives[Index].bMoving) return;
     const FActionRuntime& Previous = Actions[Index];
     if (Previous.PendingSkillImpacts > 0 || Previous.PendingAmmoCost > 0) return;
     const bool bOpponentAlive = View.Units.ContainsByPredicate([&Entry](const FCombatRoundUnitView& Other) { return Other.bEnemy != Entry.bEnemy && IsValid(Other.Unit) && Other.Unit->IsUnitAlive(); });
@@ -1042,17 +1078,22 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
     }
     // Clear the finished command first so its approach tile no longer reserves the grid.
     // 끝난 명령의 접근 칸이 Grid를 계속 예약하지 않도록 먼저 비웁니다.
+    if (TryEquipmentMove(Index, nullptr)) return;
     const FCombatRoundCommand Idle = CombatRoundRules::MakeIdleCommand(Entry);
     Entry.Command = Idle;
     // Build the planning state once so every candidate in this selection sees the same snapshot.
     // 이번 선택의 모든 후보가 같은 스냅샷을 보도록 계획 상태를 한 번만 만듭니다.
-    const CombatPlanValidation::FState State = BuildPlanningState();
+    CombatPlanValidation::FState State = BuildPlanningState();
+    if (Passives.IsValidIndex(Index) && Passives[Index].Extra.NextSpellDiscount > 0)
+    {
+        for (FCombatRoundSkill& Option : State.Skills) Option.MPCost = Passives[Index].SpellCost(Option);
+    }
     // Auto battle never spends inventory consumables. Skills short of MP or ammo fail validation,
     // so the AI falls back to the unarmed strike (Skill.AI.Fallback) instead.
     // 자동 전투는 가방 소모품을 쓰지 않습니다. MP·탄약이 부족한 스킬은 검증에서 빠지므로 AI는 대신 타격(Skill.AI.Fallback)을 씁니다.
     const auto IsLegal = [this, &State](const FCombatRoundCommand& Command)
     {
-        const FCombatRoundSkill* Skill = FindSkill(Command.SkillId);
+        const FCombatRoundSkill* Skill = FindSkill(Command.SkillId, Command.UnitId);
         FText Error;
         return Skill && !RunRecoveryRules::IsConsumable(*Skill) && ValidateCommand(State, Command, Error);
     };
@@ -1064,7 +1105,7 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
         // 혼란 상태 유닛은 충전된 스킬 중 하나를 무작위 유효 대상에게 씁니다.
         const TArray<FCombatRoundCommand> Candidates = CombatAIPlanning::CollectCommands(View, State, Index, [this, Index, &IsLegal](const FCombatRoundCommand& Candidate)
         {
-            const FCombatRoundSkill* Skill = FindSkill(Candidate.SkillId);
+            const FCombatRoundSkill* Skill = FindSkill(Candidate.SkillId, Candidate.UnitId);
             return Skill && GetRemainingCharge(Index, *Skill) <= 0.0 && IsLegal(Candidate);
         });
         // Seed from the combat, simulation time and unit so the server choice is reproducible.
@@ -1077,13 +1118,19 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
     else
     {
         FCombatAutoChoiceContext Context;
+        if (Passives.IsValidIndex(Index) && Passives[Index].EvadedUntil > SimulationTime)
+        {
+            Context.EvadedCasterId = Passives[Index].EvadedCasterId;
+            Context.bEvadedProjectile = Passives[Index].bEvadedProjectile;
+        }
+        if (AutoChoiceMemory.IsValidIndex(Index)) Context.Memory = AutoChoiceMemory[Index];
         if (Entry.Unit->CharacterEquipment && Entry.Unit->CharacterEquipment->HasEquipmentLoadout())
         {
             for (const FRunEquipmentVisual& Item : Entry.Unit->CharacterEquipment->GetEquipment()) Context.Rules.Append(Item.AiRules);
         }
         Context.RemainingCharge = [this, Index](FName SkillId)
         {
-            const FCombatRoundSkill* Skill = FindSkill(SkillId);
+            const FCombatRoundSkill* Skill = FindSkill(SkillId, View.Units[Index].UnitId);
             return Skill ? GetRemainingCharge(Index, *Skill) : 0.0;
         };
         Context.LastAttacker = [this](int32 ViewIndex) { return LastAttackerUnitId.IsValidIndex(ViewIndex) ? LastAttackerUnitId[ViewIndex] : INDEX_NONE; };
@@ -1096,14 +1143,55 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
         };
         Command = CombatAIPlanning::ChooseAutoCommand(View, State, Index, Context, IsLegal, bWaiting);
     }
-    const FCombatRoundSkill* Skill = Command.SkillId.IsNone() ? nullptr : FindSkill(Command.SkillId);
+    const FCombatRoundSkill* Skill = Command.SkillId.IsNone() ? nullptr : FindSkill(Command.SkillId, Command.UnitId);
     if (!Skill)
     {
         Entry.Status = bWaiting ? NSLOCTEXT("CombatRoundCoordinatorText", "AutoChargeWait", "충전 중") : NSLOCTEXT("CombatRoundCoordinatorText", "AutoNoUsableSkill", "사용할 수 있는 스킬 없음");
         return;
     }
+    if (TryEquipmentMove(Index, &Command)) return;
     Entry.Command = Command;
-    if (Skill->MPCost > 0) Entry.Unit->ConsumeMP(Skill->MPCost);
+    if (Passives.IsValidIndex(Index))
+    {
+        const bool bSustainBleed = TriggerCastPassives(Index, *Skill);
+        if (CombatItemPassives::IsAttack(*Skill))
+        {
+            const int32 Bleed = CombatStatusRules::GetValue(Entry.Statuses, ProjectACombatTags::Status_Bleeding);
+            if (Bleed > 0)
+            {
+                if (!bSustainBleed)
+                {
+                    CombatStatusRules::Remove(Entry.Statuses, ProjectACombatTags::Status_Bleeding);
+                    CombatStatusRules::AddValueStatus(Entry.Statuses, ProjectACombatTags::Status_Bleeding, Bleed - 1, StatusTuning);
+                    CombatStatusRules::SyncOwnedTags(Entry.Unit, Entry.Statuses);
+                }
+                ApplyStatusDamage(Index, nullptr, ProjectACombatTags::Status_Bleeding, Bleed);
+                if (!Entry.Unit->IsUnitAlive()) return;
+            }
+        }
+        if (Passives[Index].Has("Cover"))
+        {
+            const FCombatRoundUnitView* Patient = View.Units.FindByPredicate([&Command](const FCombatRoundUnitView& Other) { return Other.UnitId == Command.TargetUnitId; });
+            Passives[Index].bCoverAlly = Patient && Patient != &Entry
+                && Patient->bEnemy == Entry.bEnemy
+                && IsValid(Patient->Unit)
+                && CombatItemPassives::Fraction(*Patient) <= 0.3f;
+        }
+        CombatItemPassives::BeginCast(Passives[Index], Entry, *Skill, SimulationTime);
+    }
+    if (AutoChoiceMemory.IsValidIndex(Index))
+    {
+        FCombatAutoChoiceMemory& Memory = AutoChoiceMemory[Index];
+        const bool bAttack = !Skill->EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Heal) && !Skill->EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Shield);
+        Memory.PursuitTargetId = bAttack && Memory.PursuitTargetId != Command.TargetUnitId ? Command.TargetUnitId : INDEX_NONE;
+        if (bAttack) Memory.RevengeTargetId = INDEX_NONE;
+    }
+    if (Skill->MPCost > 0 && !CombatSkillVariants::PayOffering(VariantStates.FindOrAdd(Entry.UnitId), *Skill, Entry))
+    {
+        const int32 Cost = Passives.IsValidIndex(Index) ? Passives[Index].SpellCost(*Skill) : Skill->MPCost;
+        if (Cost < Skill->MPCost) Passives[Index].Extra.NextSpellDiscount = 0;
+        if (Cost > 0) Entry.Unit->ConsumeMP(Cost);
+    }
     // Using any skill empties every charge of this unit.
     // 어떤 스킬이든 쓰면 이 유닛의 모든 충전이 0이 됩니다.
     ChargeStartedAt[Index] = SimulationTime;
@@ -1114,6 +1202,17 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
 void ACombatRoundCoordinator::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    if (View.Phase == ECombatRoundPhase::Resolving && GetNetMode() != NM_DedicatedServer)
+    {
+        for (const FCombatRoundUnitView& Entry : View.Units)
+        {
+            if (Entry.ActionPhase != ECombatRoundActionPhase::Casting) continue;
+            const int32 Index = FindUnitIndex(Entry.UnitId);
+            const bool bPrepared = Actions.IsValidIndex(Index) && Actions[Index].PreparedVariant.IsSet();
+            const FCombatRoundSkill* Skill = bPrepared ? &*Actions[Index].PreparedVariant : FindCommandSkill(Entry.Command);
+            if (Skill) CombatSkillVariants::Present(*Skill, Entry.Unit, false);
+        }
+    }
     if (!HasAuthority() || !IsRoundSessionActive() || !FMath::IsFinite(DeltaSeconds) || DeltaSeconds < 0.f) return;
     if (!HasExecutionAuthority())
     {
@@ -1171,6 +1270,7 @@ void ACombatRoundCoordinator::AdvanceSimulation(float StepSeconds)
     }
     for (int32 Index = 0; Index < View.Units.Num(); ++Index)
     {
+        if (bAutoBattle) AdvanceVariants(Index);
         AdvanceAction(Index, StepSeconds);
     }
     const TArray<TObjectPtr<ACombatRoundProjectile>> Pending = Projectiles;
@@ -1203,6 +1303,7 @@ void ACombatRoundCoordinator::AdvanceSimulation(float StepSeconds)
     if (bAutoBattle && ChargeStartedAt.Num() == View.Units.Num())
     {
         AdvanceAutoStatusPulse();
+        for (int32 Index = 0; Index < View.Units.Num(); ++Index) UpdateEquipment(Index, StepSeconds);
         for (int32 Index = 0; Index < View.Units.Num(); ++Index) TryStartAutoAction(Index);
     }
     FinishRoundIfSettled();
@@ -1221,12 +1322,50 @@ bool ACombatRoundCoordinator::MoveUnitToward(int32 Index, FVector Destination, f
         Unit->SetRoundMovementVelocity(FVector::ZeroVector);
         return true;
     }
+    if (bAutoBattle && Passives.IsValidIndex(Index))
+    {
+        CombatItemPassives::FState& Passive = Passives[Index];
+        if (Passive.WalkStart < 0.0) Passive.WalkStart = SimulationTime;
+        if (!Passive.bMoving) Speed *= Passive.SpeedScale(SimulationTime);
+        if (!Passive.bMoving && Passive.Extra.SlowedUntil > SimulationTime) Speed *= 1.f - Passive.Extra.SlowFraction;
+    }
     const FVector Delta = Difference.GetClampedToMaxSize(Speed * StepSeconds);
     FHitResult Hit;
     Unit->SetActorLocation(Current + Delta, true, &Hit);
+    if (bAutoBattle && Passives.IsValidIndex(Index))
+    {
+        const float Distance = FVector::Dist2D(Current, Unit->GetActorLocation());
+        Passives[Index].Walked += Distance;
+        Passives[Index].Distance += Distance;
+        Passives[Index].WalkTotal += Distance;
+        if (Distance > 0.f) TrackEquipmentMovement(Index, Current, Unit->GetActorLocation());
+        if (Distance > 0.f) View.Units[Index].LastMovementSeconds = static_cast<float>(SimulationTime);
+    }
     if (!Difference.IsNearlyZero()) Unit->SetActorRotation(Difference.Rotation());
     if (StepSeconds > 0.f) Unit->SetRoundMovementVelocity((Unit->GetActorLocation() - Current) / StepSeconds);
     return FVector::DistSquared2D(Unit->GetActorLocation(), Destination) <= 4.f;
+}
+
+void ACombatRoundCoordinator::AdvanceVariants(int32 Index)
+{
+    FCombatRoundUnitView& Entry = View.Units[Index];
+    CombatSkillVariants::FState* State = VariantStates.Find(Entry.UnitId);
+    if (!State) return;
+    AUnitBase* Target = CombatSkillVariants::Advance(*State, View, Index, SimulationTime);
+    if (!Target || !State->TrapShot.IsSet()) return;
+    FCombatRoundSkill Shot = MoveTemp(*State->TrapShot);
+    State->TrapShot.Reset();
+    CombatSkillExecution::FReleaseContext Context;
+    Context.Owner = this;
+    Context.Source = Entry.Unit;
+    Context.Target = Target;
+    Context.TrapOrigin = State->TrapLocation;
+    Context.AimLocation = Target->GetActorLocation();
+    Context.PresentationTime = MontageClock;
+    CombatSkillExecution::Release(Context, View.Units, Shot, [](AUnitBase*) {}, [this, &Shot](ACombatRoundProjectile* Projectile)
+    {
+        RegisterRoundProjectile(Projectile, INDEX_NONE, Shot);
+    });
 }
 
 void ACombatRoundCoordinator::AdvanceAction(int32 Index, float StepSeconds)
@@ -1240,7 +1379,7 @@ void ACombatRoundCoordinator::AdvanceAction(int32 Index, float StepSeconds)
         Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "M_F4142938", "발동 전 사망으로 취소");
         return;
     }
-    const FCombatRoundSkill* Skill = FindCommandSkill(Entry.Command);
+    const FCombatRoundSkill* Skill = Action.PreparedVariant.IsSet() ? &*Action.PreparedVariant : FindCommandSkill(Entry.Command);
     if (!Skill)
     {
         FinishAction(Index, true, NSLOCTEXT("CombatRoundCoordinatorText", "M_4321F015", "스킬 정의 누락"));
@@ -1269,7 +1408,11 @@ void ACombatRoundCoordinator::AdvanceAction(int32 Index, float StepSeconds)
     if (Entry.ActionPhase == ECombatRoundActionPhase::Approaching || Entry.ActionPhase == ECombatRoundActionPhase::Casting)
     {
         int32 TargetIndex = FindUnitIndex(Action.EffectiveTargetUnitId);
-        const bool bNeedsUnit = CombatRoundRules::UsesUnitTarget(*Skill);
+        const bool bFixedPoint = Skill->Kind == ECombatRoundSkillKind::GroundAttack && Skill->Variant.Shape.IsValid();
+        const bool bLocked = bFixedPoint
+            || (Action.bMontageStarted
+                && CombatSkillVariants::LocksDirection(*Skill));
+        const bool bNeedsUnit = CombatRoundRules::UsesUnitTarget(*Skill) && !bLocked;
         if (bNeedsUnit
             && Action.NextMeleeStrike == 0
             && (!View.Units.IsValidIndex(TargetIndex) || !IsValid(View.Units[TargetIndex].Unit) || !View.Units[TargetIndex].Unit->IsUnitAlive()))
@@ -1342,6 +1485,13 @@ void ACombatRoundCoordinator::AdvanceAction(int32 Index, float StepSeconds)
         }
         if (Entry.ActionPhase == ECombatRoundActionPhase::Casting)
         {
+            if (Action.PreparedVariant.IsSet() && !Action.bMontageStarted
+                && CombatSkillVariants::WaitForCounter(VariantStates.FindOrAdd(Entry.UnitId), View, Index, *Action.PreparedVariant, Action.EffectiveTargetUnitId, Action.AimLocation, SimulationTime))
+            {
+                Entry.Status = FText::FromString(TEXT("받아치기 자세"));
+                Action.PhaseStarted = SimulationTime;
+                return;
+            }
             FVector Facing = Action.AimLocation - Entry.Unit->GetActorLocation();
             Facing.Z = 0.f;
             if (!Facing.IsNearlyZero()) Entry.Unit->SetActorRotation(Facing.Rotation());
@@ -1413,7 +1563,7 @@ void ACombatRoundCoordinator::FinishAction(int32 Index, bool bFailed, const FTex
     Entry.Status = Status;
     Entry.ActionPhase = ECombatRoundActionPhase::Cancelled;
     if (!IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive()) return;
-    const FCombatRoundSkill* Skill = FindCommandSkill(Entry.Command);
+    const FCombatRoundSkill* Skill = Action.PreparedVariant.IsSet() ? &*Action.PreparedVariant : FindCommandSkill(Entry.Command);
     if (bFailed && !Action.bReleased) Entry.Unit->SetRoundCastMontage(nullptr);
     if (Skill && Skill->bRemainAtDestination && !bFailed)
     {
@@ -1435,6 +1585,14 @@ void ACombatRoundCoordinator::FinishAction(int32 Index, bool bFailed, const FTex
     Entry.Unit->SetRoundMovementVelocity(FVector::ZeroVector);
     Entry.Unit->ForceNetUpdate();
     if (!bFailed) Entry.ActionPhase = ECombatRoundActionPhase::Complete;
+    if (bAutoBattle
+        && !bFailed
+        && Skill
+        && Passives.IsValidIndex(Index))
+    {
+        CombatItemPassives::FinishCast(Passives[Index], Entry, *Skill, SimulationTime);
+        FinishAdditionalEquipment(Index, *Skill);
+    }
 }
 
 void ACombatRoundCoordinator::AdvanceWeaponTrace(int32 Index, const FCombatRoundSkill& Skill)
@@ -1481,6 +1639,17 @@ void ACombatRoundCoordinator::AdvanceMeleeSequence(int32 Index, const FCombatRou
         ++Action.NextMeleeStrike;
         FCombatRoundSkill HitSkill = Skill;
         HitSkill.DamageWeaponSlot = Strike.WeaponSlot;
+        if (Action.NextMeleeStrike == 2)
+        {
+            if (Skill.Variant.ExtraTargetId != INDEX_NONE)
+            {
+                const int32 Other = FindUnitIndex(Skill.Variant.ExtraTargetId);
+                if (!View.Units.IsValidIndex(Other) || !CombatSkillExecution::IsValidEffectTarget(Entry.Unit, View.Units[Other].Unit, Skill)) continue;
+                Action.AimLocation = View.Units[Other].Unit->GetActorLocation();
+                const FVector Direction = (Action.AimLocation - Entry.Unit->GetActorLocation()).GetSafeNormal2D();
+                Entry.Unit->SetActorRotation(Direction.Rotation());
+            }
+        }
         CombatSkillExecution::FReleaseContext Context;
         Context.Owner = this;
         Context.Source = Entry.Unit;
@@ -1506,6 +1675,12 @@ void ACombatRoundCoordinator::ReleaseSkill(int32 Index, const FCombatRoundSkill&
         return;
     }
     Action.bReleased = true;
+    if (bAutoBattle && CombatSkillVariants::PlantTrap(VariantStates.FindOrAdd(Entry.UnitId), Skill, Entry.Unit->GetActorLocation(), SimulationTime))
+    {
+        Action.PendingAmmoCost = Skill.AmmoCost;
+        StartRecovery(Index, false, FText::FromString(TEXT("덫 설치")));
+        return;
+    }
     const int32 TargetIndex = FindUnitIndex(Action.EffectiveTargetUnitId);
     if (RunRecoveryRules::IsConsumable(Skill))
     {
@@ -1526,17 +1701,7 @@ void ACombatRoundCoordinator::ReleaseSkill(int32 Index, const FCombatRoundSkill&
         ApplyHit(Entry.Unit, Hit, Skill);
     }, [this, Skill, Index](ACombatRoundProjectile* Projectile)
     {
-        Projectiles.Add(Projectile);
-        ++Actions[Index].PendingSkillImpacts;
-        Projectile->OnImpact.AddWeakLambda(this, [this, Skill](AUnitBase* Source, AUnitBase* Target, float Damage)
-        {
-            ApplyHit(Source, Target, Skill);
-        });
-        Projectile->OnResolved.AddWeakLambda(this, [this, Index](ACombatRoundProjectile* Resolved)
-        {
-            if (Actions.IsValidIndex(Index)) Actions[Index].PendingSkillImpacts = FMath::Max(0, Actions[Index].PendingSkillImpacts - 1);
-            HandleProjectileResolved(Resolved);
-        });
+        RegisterRoundProjectile(Projectile, Index, Skill);
     }, [this, Skill, Index](ACombatSkillEffectActor* Effect)
     {
         ActiveEffects.Add(Effect);
@@ -1550,8 +1715,15 @@ void ACombatRoundCoordinator::ReleaseSkill(int32 Index, const FCombatRoundSkill&
             ImpactSkill.Power = Power;
             ApplyHit(Source, Target, ImpactSkill);
         });
-        Effect->OnResolved.AddWeakLambda(this, [this, Index](ACombatSkillEffectActor* Resolved)
+        const bool bZoneAttack = Skill.Variant.bPersistentArea && CombatItemPassives::IsAttack(Skill);
+        Effect->OnResolved.AddWeakLambda(this, [this, Index, bZoneAttack](ACombatSkillEffectActor* Resolved)
         {
+            if (bAutoBattle && bZoneAttack
+                && Passives.IsValidIndex(Index)
+                && View.Units.IsValidIndex(Index))
+            {
+                CombatItemPassives::ResolveMomentum(Passives[Index], View.Units[Index], SimulationTime);
+            }
             if (Actions.IsValidIndex(Index)) Actions[Index].PendingSkillImpacts = FMath::Max(0, Actions[Index].PendingSkillImpacts - 1);
             HandleEffectResolved(Resolved);
         });
@@ -1569,7 +1741,14 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
     // Capture an existing shock before the hit so a lethal hit cannot erase the discharge targets.
     // 치명타가 방전 대상을 지우지 않도록 피격 전에 기존 감전을 확인합니다.
     const bool bDirectDamage = Skill.Power > 0.f && !Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Heal) && !Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Shield);
-    const int32 Shock = bDirectDamage ? CombatStatusRules::GetValue(Entry.Statuses, ProjectACombatTags::Status_Shocked) : 0;
+    const int32 SourceIndex = View.Units.IndexOfByPredicate([Source](const FCombatRoundUnitView& Unit) { return Unit.Unit == Source; });
+    const bool bEquipment = bAutoBattle
+        && Passives.IsValidIndex(Index)
+        && Passives.IsValidIndex(SourceIndex);
+    const bool bCanShock = bDirectDamage
+        && (!bEquipment
+            || !Passives[SourceIndex].Contacts.Contains(Entry.UnitId));
+    const int32 Shock = bCanShock ? CombatStatusRules::GetValue(Entry.Statuses, ProjectACombatTags::Status_Shocked) : 0;
     TArray<int32> ShockTargets;
     if (Shock > 0)
     {
@@ -1577,7 +1756,7 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         // 피해로 대상이 이동하거나 사라지기 전에 피격 순간의 수평 거리로 전도 대상을 정합니다.
         const FVector ImpactCenter = Target->GetActorLocation();
         ShockTargets.Add(Index);
-        for (int32 Other = 0; Other < View.Units.Num(); ++Other)
+        for (int32 Other = 0; !CombatSkillVariants::FocusShock(Skill) && Other < View.Units.Num(); ++Other)
         {
             const FCombatRoundUnitView& Candidate = View.Units[Other];
             if (Other == Index || Candidate.bEnemy != Entry.bEnemy) continue;
@@ -1607,25 +1786,105 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
     }
     // Strength or Intelligence adds a flat amount per hit target only to direct damage of tagged melee or magic skills.
     // 힘·지능은 근접·마법 태그 스킬의 직접 피해에만 맞은 대상마다 고정값으로 더합니다.
-    if (bDirectDamage) HitSkill.Power += Source->GetAttackStatBonus(Skill.EffectTags);
+    if (bDirectDamage)
+    {
+        const FGameplayTagContainer& StatTags = Skill.Variant.UnitId == INDEX_NONE ? Skill.EffectTags : Skill.Variant.OriginalTags;
+        float StatBonus = Source->GetAttackStatBonus(StatTags);
+        if (bEquipment && StatTags.HasTag(Passives[SourceIndex].Extra.BonusStat)) StatBonus += Passives[SourceIndex].Extra.StatBonus;
+        HitSkill.Power = (HitSkill.Power + StatBonus) * CombatSkillVariants::DamageScale(Skill, Entry);
+        RunWeaponActives::PrepareHit(View, Source, Entry, HitSkill);
+    }
     // Equipped physical reduction lowers hits with no element and no magic tag; the total is capped at 90%.
     // 장착한 물리 피해 감소는 속성·마법 태그가 없는 피해에만 적용하며 합계는 최대 90%입니다.
     const bool bPhysical = !Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Magic) && !Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Element_Fire) && !Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Element_Cold) && !Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Element_Lightning) && !Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Element_Chaos);
+    const float HealthBefore = Entry.HP;
+    const float ShieldBefore = Target->GetAttributeSet() ? Target->GetAttributeSet()->GetShield() : 0.f;
+    if (bEquipment)
+    {
+        CombatItemPassives::FState& A = Passives[SourceIndex];
+        CombatItemPassives::FState& D = Passives[Index];
+        if (bDirectDamage)
+        {
+            ModifyEquipmentHit(SourceIndex, Index, HitSkill, bPhysical);
+            CombatItemPassives::AdjustHit(A, D, View.Units[SourceIndex], Entry, HitSkill, SimulationTime, bPhysical);
+        }
+        else if (HitSkill.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Heal))
+        {
+            if (A.Has("HealBonus")) HitSkill.Power += 4.f;
+            if (SimulationTime < D.WoundUntil) HitSkill.Power *= 0.6f;
+            if (D.Has("Berserk") && CombatItemPassives::Fraction(Entry) <= 0.5f) HitSkill.Power *= 0.75f;
+        }
+    }
+    float Reflected = 0.f;
     if (bDirectDamage && bPhysical && Target->CharacterEquipment && Target->CharacterEquipment->HasEquipmentLoadout())
     {
         float Reduction = 0.f;
         for (const FRunEquipmentVisual& Item : Target->CharacterEquipment->GetEquipment()) Reduction += Item.PhysicalReduction;
+        if (bEquipment)
+        {
+            const auto& D = Passives[Index];
+            if (D.Has("Fortify") && SimulationTime - D.StillSince >= 2.0) Reduction += 0.2f;
+            if (D.Has("Paving") && SimulationTime - D.StillSince >= 2.0) Reduction += 0.1f;
+            if (D.Has("Harden")) Reduction += FMath::Min(3.f, FMath::FloorToFloat(SimulationTime / 4.0)) * D.Amount("Harden");
+            if (Entry.ArmorWeakenedUntil > SimulationTime && Reduction > 0.f) Reduction = FMath::Max(0.f, Reduction - 0.15f);
+            if (D.Has("Reflect") && HitSkill.EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Melee))
+            {
+                Reflected = FMath::Min(10.f, FMath::FloorToFloat(HitSkill.Power * FMath::Clamp(Reduction, 0.f, 0.9f) * 0.5f));
+            }
+        }
         HitSkill.Power = FMath::Max(0.f, HitSkill.Power * (1.f - FMath::Clamp(Reduction, -1.f, 0.9f)));
     }
+    if (bAutoBattle) CombatSkillVariants::BeforeHit(VariantStates, View, Source->UnitIndex, Index, HitSkill, SimulationTime);
+    int32 Splash = INDEX_NONE;
+    float SplashPower = 0.f;
+    if (bEquipment
+        && bDirectDamage
+        && Passives[SourceIndex].Has("Splash")
+        && Passives[SourceIndex].Contacts.Num() == 1)
+    {
+        Splash = FindAdjacentUnit(Index, 300.f);
+        if (Splash != INDEX_NONE && Passives[SourceIndex].Use("Splash", SimulationTime))
+        {
+            SplashPower = FMath::Min(20.f, HitSkill.Power * 0.45f);
+            HitSkill.Power *= 0.85f;
+        }
+    }
+    if (bDirectDamage) PreventFatal(Index, HitSkill.Power);
     if (!CombatSkillExecution::ApplyEffect(Source, Target, HitSkill)) return;
-    const int32 SourceIndex = View.Units.IndexOfByPredicate([Source](const FCombatRoundUnitView& Unit) { return Unit.Unit == Source; });
+    RunWeaponActives::AfterHit(View, Source, Entry, HitSkill);
+    if (Entry.bInterruptRequested)
+    {
+        Entry.bInterruptRequested = false;
+        if (Entry.ActionPhase == ECombatRoundActionPhase::Casting
+            && Actions.IsValidIndex(Index)
+            && !Actions[Index].bReleased) FinishAction(Index, true, FText::FromString(TEXT("시전 차단")));
+    }
     if (Actions.IsValidIndex(SourceIndex)) Actions[SourceIndex].bHasSkillImpact = true;
     // Remember the last enemy that damaged the target for the helmet attacker lines.
     // 투구 공격자 줄을 위해 대상에게 마지막으로 피해를 준 적을 기억합니다.
     if (bDirectDamage && View.Units.IsValidIndex(SourceIndex) && View.Units[SourceIndex].bEnemy != Entry.bEnemy && LastAttackerUnitId.IsValidIndex(Index)) LastAttackerUnitId[Index] = View.Units[SourceIndex].UnitId;
     Entry.HP = Target->GetAttributeSet() ? Target->GetAttributeSet()->GetHP() : 0.f;
+    if (bEquipment)
+    {
+        HandleEquipmentImpact(Index, SourceIndex, HitSkill, HealthBefore, ShieldBefore, bDirectDamage);
+        RememberEquipmentHit(SourceIndex, Index, HitSkill, HealthBefore, bDirectDamage);
+    }
+    if (Reflected > 0.f && Passives[Index].Use("Reflect", SimulationTime)) ApplyStatusDamage(SourceIndex, Target, ProjectACombatTags::Skill_Element_Physical, Reflected);
+    if (SplashPower > 0.f) ApplyStatusDamage(Splash, Source, ProjectACombatTags::Skill_Attack_Magic, SplashPower);
+    if (bEquipment && !Target->IsUnitAlive()) SpreadBurnOnDeath(Index);
     if (!Target->IsUnitAlive())
     {
+        // The first ally death grants a single chance to target its killer.
+        // 첫 아군 사망 후 처치자를 한 번만 우선 대상으로 삼습니다.
+        for (int32 AllyIndex = 0; AllyIndex < AutoChoiceMemory.Num(); ++AllyIndex)
+        {
+            FCombatAutoChoiceMemory& Memory = AutoChoiceMemory[AllyIndex];
+            if (Memory.bAllyLost
+                || !View.Units.IsValidIndex(AllyIndex)
+                || View.Units[AllyIndex].bEnemy != Entry.bEnemy) continue;
+            Memory.bAllyLost = true;
+            if (View.Units.IsValidIndex(SourceIndex) && View.Units[SourceIndex].bEnemy != Entry.bEnemy) Memory.RevengeTargetId = View.Units[SourceIndex].UnitId;
+        }
         Entry.ActionPhase = ECombatRoundActionPhase::Cancelled;
         Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "M_8F480533", "사망으로 남은 행동 취소");
     }
@@ -1636,9 +1895,68 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         // 감전 하나는 한 번만 방전하며 먼저 제거한 뒤 확보한 유닛마다 재귀 없이 한 번씩 피해를 줍니다.
         CombatStatusRules::Remove(Entry.Statuses, ProjectACombatTags::Status_Shocked);
         CombatStatusRules::SyncOwnedTags(Target, Entry.Statuses);
-        for (const int32 ShockIndex : ShockTargets) ApplyStatusDamage(ShockIndex, Source, ProjectACombatTags::Status_Shocked, static_cast<float>(Shock));
+        float Damage = static_cast<float>(Shock);
+        if (bEquipment)
+        {
+            CombatItemPassives::FState& A = Passives[SourceIndex];
+            if (A.Has("FocusedShock") || CombatSkillVariants::FocusShock(Skill))
+            {
+                ShockTargets.SetNum(1);
+                Damage *= 1.75f;
+            }
+            else if (A.Has("Conduct"))
+            {
+                int32 Extra = INDEX_NONE;
+                double Best = 150.0;
+                for (int32 Other = 0; Other < View.Units.Num(); ++Other)
+                {
+                    const FCombatRoundUnitView& Candidate = View.Units[Other];
+                    if (Candidate.bEnemy != Entry.bEnemy
+                        || !IsValid(Candidate.Unit)
+                        || !Candidate.Unit->IsUnitAlive()) continue;
+                    const double Range = FVector::Dist2D(Target->GetActorLocation(), Candidate.Unit->GetActorLocation());
+                    if (Range <= 100.0 || Range > Best) continue;
+                    Extra = Other;
+                    Best = Range;
+                }
+                if (Extra != INDEX_NONE) ShockTargets.AddUnique(Extra);
+            }
+            if (A.Use("ShockShield", SimulationTime)) CombatItemPassives::Grant(View.Units[SourceIndex], A.Amount("ShockShield"));
+            if (A.Use("ShockHaste", SimulationTime))
+            {
+                A.NextDamage += A.Amount("ShockHaste");
+                A.BoostUntil = SimulationTime + 4.0;
+            }
+        }
+        const int32 EffectOwnerIndex = bEquipment ? FindUnitIndex(Passives[Index].ShockSource) : INDEX_NONE;
+        const bool bEcho = Passives.IsValidIndex(EffectOwnerIndex) && Passives[EffectOwnerIndex].UseOnTarget("EchoShock", Entry.UnitId, SimulationTime);
+        if (bEquipment) Passives[Index].ShockSource = INDEX_NONE;
+        for (const int32 ShockIndex : ShockTargets)
+        {
+            ApplyStatusDamage(ShockIndex, Source, ProjectACombatTags::Status_Shocked, Damage);
+            if (bEcho) ApplyStatusDamage(ShockIndex, View.Units[EffectOwnerIndex].Unit, ProjectACombatTags::Status_Shocked, Damage * 0.6f);
+        }
     }
-    if (Target->IsUnitAlive()) ApplyStatusesFromHit(Index, Skill);
+    if (Target->IsUnitAlive())
+    {
+        ApplyStatusesFromHit(Index, HitSkill, SourceIndex);
+        if (bEquipment
+            && Passives[SourceIndex].Has("Freeze")
+            && Passives[Index].FreezeReady <= SimulationTime
+            && Passives[Index].ControlReady <= SimulationTime
+            && HitSkill.StatusApplications.ContainsByPredicate([](const auto& App) { return App.Status == ProjectACombatTags::Status_Chilled; }))
+        {
+            const int32 Cold = CombatStatusRules::GetValue(Entry.Statuses, ProjectACombatTags::Status_Chilled);
+            if (Cold >= 3)
+            {
+                CombatStatusRules::Remove(Entry.Statuses, ProjectACombatTags::Status_Chilled);
+                CombatStatusRules::AddValueStatus(Entry.Statuses, ProjectACombatTags::Status_Chilled, Cold - 3, StatusTuning);
+                FCombatRoundSkill Freeze;
+                CombatItemPassives::Add(Freeze, ProjectACombatTags::Status_Frozen, 1);
+                ApplyStatusesFromHit(Index, Freeze, SourceIndex);
+            }
+        }
+    }
 }
 
 bool ACombatRoundCoordinator::IsPlanLocked(int32 Index) const
@@ -1659,13 +1977,48 @@ bool ACombatRoundCoordinator::TryBlockWaitingAction(int32 Index, const FText& St
     return true;
 }
 
-void ACombatRoundCoordinator::ApplyStatusesFromHit(int32 Index, const FCombatRoundSkill& Skill)
+void ACombatRoundCoordinator::ApplyStatusesFromHit(int32 Index, const FCombatRoundSkill& Skill, int32 SourceIndex)
 {
     if (Skill.StatusApplications.IsEmpty()) return;
     FCombatRoundUnitView& Entry = View.Units[Index];
     for (const FCombatStatusApplication& Application : Skill.StatusApplications)
     {
         const FGameplayTag& Status = Application.Status;
+        if (bAutoBattle && Passives.IsValidIndex(Index))
+        {
+            auto& D = Passives[Index];
+            const bool bFreeze = Status == ProjectACombatTags::Status_Frozen;
+            const bool bStun = Status == ProjectACombatTags::Status_Stunned;
+            const bool bConfuse = Status == ProjectACombatTags::Status_Confused;
+            const bool bGear = Skill.Variant.UnitId != INDEX_NONE
+                || !D.Tags.IsEmpty()
+                || (Passives.IsValidIndex(SourceIndex)
+                    && !Passives[SourceIndex].Tags.IsEmpty());
+            if (bGear
+                && (bFreeze
+                    || bStun)
+                && SimulationTime < D.ControlReady) continue;
+            if (bGear
+                && ((bFreeze
+                        && SimulationTime < D.FreezeReady)
+                    || (bConfuse
+                        && SimulationTime < D.ConfuseReady))) continue;
+            if ((bStun
+                    || bConfuse)
+                && D.Use("ControlGuard", SimulationTime)) continue;
+            if (Passives.IsValidIndex(SourceIndex))
+            {
+                const int32 InstigatorId = View.Units[SourceIndex].UnitId;
+                if (Status == ProjectACombatTags::Status_Shocked) D.ShockSource = InstigatorId;
+                if (Status == ProjectACombatTags::Status_Chilled) D.ChillSource = InstigatorId;
+                if (Status == ProjectACombatTags::Status_Poisoned && !CombatStatusRules::Has(Entry.Statuses, Status)) D.bKeepPoison = false;
+                if (Status == ProjectACombatTags::Status_Poisoned && Passives[SourceIndex].UseOnTarget("PoisonHold", Entry.UnitId, SimulationTime)) D.bKeepPoison = true;
+            }
+            if (bFreeze || bStun) D.ControlHitUntil = SimulationTime + 4.0;
+            if (bFreeze) D.FreezeReady = SimulationTime + 9.0;
+            if (bConfuse) D.ConfuseReady = SimulationTime + 6.0;
+            if (bStun || bFreeze) D.ControlReady = SimulationTime + (bStun ? StunSeconds : StatusPulseSeconds) + 3.0;
+        }
         if (Status == ProjectACombatTags::Status_Stunned)
         {
             TryBlockWaitingAction(Index, NSLOCTEXT("CombatRoundCoordinatorText", "StatusStunBlocked", "스턴: 이번 행동 차단"));
@@ -1702,6 +2055,14 @@ void ACombatRoundCoordinator::ApplyStatusDamage(int32 Index, AUnitBase* Source, 
     FCombatRoundUnitView& Entry = View.Units[Index];
     AUnitBase* Unit = Entry.Unit;
     if (!IsValid(Unit) || !Unit->IsUnitAlive()) return;
+    if (bAutoBattle && Passives.IsValidIndex(Index))
+    {
+        const auto& D = Passives[Index];
+        if (Status == ProjectACombatTags::Status_Burning
+            && (D.Has("BurnCounter")
+                || D.Has("FireResist"))) Amount *= 0.5f;
+        if (PreventFatal(Index, Amount) && Amount <= 0.f) return;
+    }
     FGameplayTagContainer StatusTags;
     StatusTags.AddTag(ProjectACombatTags::Skill_Effect_Damage);
     StatusTags.AddTag(Status);
@@ -1711,7 +2072,14 @@ void ACombatRoundCoordinator::ApplyStatusDamage(int32 Index, AUnitBase* Source, 
     if (!UCombatEffectLibrary::ApplyTaggedEffectToUnit(IsValid(Source) ? Source : Unit, Unit, UGE_Damage::StaticClass(), Amount, StatusTags)) return;
     Entry.HP = Unit->GetAttributeSet() ? Unit->GetAttributeSet()->GetHP() : 0.f;
     UE_LOG(LogProjectA, Log, TEXT("[RoundStatus] Round=%d Time=%.2f Target=%d Status=%s Damage=%.1f / 상태 피해"), View.RoundNumber, SimulationTime, Entry.UnitId, *Status.ToString(), Amount);
-    if (Unit->IsUnitAlive()) return;
+    if (Unit->IsUnitAlive())
+    {
+        if (Status == ProjectACombatTags::Status_Burning
+            && Passives.IsValidIndex(Index)
+            && Passives[Index].Use("BurnShield", SimulationTime)) CombatItemPassives::Grant(Entry, 8.f);
+        return;
+    }
+    if (bAutoBattle) SpreadBurnOnDeath(Index);
     if (!CombatRoundRules::IsTerminal(Entry.ActionPhase))
     {
         Entry.ActionPhase = ECombatRoundActionPhase::Cancelled;
@@ -1731,7 +2099,18 @@ void ACombatRoundCoordinator::ApplyRoundEndStatuses()
             continue;
         }
         const TArray<CombatStatusRules::FRoundEndDamage> Damage = CombatStatusRules::TickRoundEnd(Entry.Statuses, StatusTuning);
-        for (const CombatStatusRules::FRoundEndDamage& Tick : Damage) ApplyStatusDamage(Index, nullptr, Tick.Status, static_cast<float>(Tick.Amount));
+        for (const CombatStatusRules::FRoundEndDamage& Tick : Damage)
+        {
+            if (bAutoBattle
+                && Passives.IsValidIndex(Index)
+                && Tick.Status == ProjectACombatTags::Status_Poisoned
+                && Passives[Index].bKeepPoison)
+            {
+                Passives[Index].bKeepPoison = false;
+                CombatStatusRules::AddValueStatus(Entry.Statuses, Tick.Status, 1, StatusTuning);
+            }
+            ApplyStatusDamage(Index, nullptr, Tick.Status, static_cast<float>(Tick.Amount));
+        }
         if (View.Units[Index].Unit && View.Units[Index].Unit->IsUnitAlive()) CombatStatusRules::SyncOwnedTags(Entry.Unit, Entry.Statuses);
     }
 }
@@ -1776,7 +2155,7 @@ FCombatRoundCommand ACombatRoundCoordinator::ChooseConfusedCommand(int32 Index) 
     {
         // Confusion never spends items; existing validation keeps targets on the skill's own side rules.
         // 혼란은 아이템을 쓰지 않으며 기존 검증이 스킬의 대상 진영 규칙을 유지합니다.
-        const FCombatRoundSkill* Skill = FindSkill(Command.SkillId);
+        const FCombatRoundSkill* Skill = FindSkill(Command.SkillId, Command.UnitId);
         FText Error;
         return Skill && !RunRecoveryRules::IsConsumable(*Skill) && ValidateCommand(State, Command, Error);
     });
@@ -1786,6 +2165,27 @@ FCombatRoundCommand ACombatRoundCoordinator::ChooseConfusedCommand(int32 Index) 
     const uint32 Seed = HashCombine(HashCombine(GetTypeHash(View.CombatId), GetTypeHash(View.RoundNumber)), GetTypeHash(View.Units[Index].UnitId));
     FRandomStream Stream(static_cast<int32>(Seed));
     return Candidates[Stream.RandRange(0, Candidates.Num() - 1)];
+}
+
+void ACombatRoundCoordinator::RegisterRoundProjectile(ACombatRoundProjectile* Projectile, int32 Index, const FCombatRoundSkill& Skill)
+{
+    Projectiles.Add(Projectile);
+    if (Actions.IsValidIndex(Index)) ++Actions[Index].PendingSkillImpacts;
+    Projectile->OnImpact.AddWeakLambda(this, [this, Skill](AUnitBase* Source, AUnitBase* Target, float Damage)
+    {
+        FCombatRoundSkill ImpactSkill = Skill;
+        if (Skill.Power > 0.f) ImpactSkill.Variant.PowerScale *= Damage / Skill.Power;
+        ApplyHit(Source, Target, ImpactSkill);
+    });
+    Projectile->OnBranch.AddWeakLambda(this, [this, Index, Skill](ACombatRoundProjectile* Child)
+    {
+        RegisterRoundProjectile(Child, Index, Skill);
+    });
+    Projectile->OnResolved.AddWeakLambda(this, [this, Index](ACombatRoundProjectile* Resolved)
+    {
+        if (Actions.IsValidIndex(Index)) Actions[Index].PendingSkillImpacts = FMath::Max(0, Actions[Index].PendingSkillImpacts - 1);
+        HandleProjectileResolved(Resolved);
+    });
 }
 
 void ACombatRoundCoordinator::HandleProjectileResolved(ACombatRoundProjectile* Projectile)

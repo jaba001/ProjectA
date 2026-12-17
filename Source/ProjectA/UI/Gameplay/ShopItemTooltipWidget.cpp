@@ -134,14 +134,14 @@ void UShopItemTooltipWidget::ConfigureDetails(const FRunItemDefinition& Item, co
     if (!ItemName || !SkillList) return;
     UpdateMaximumHeight();
     const UDemonicUITheme& Theme = UDemonicUITheme::Get();
-    Theme.SetItemIcon(ItemIcon, Item.Tags);
+    RunItemPresentation::SetItemIcon(ItemIcon, Item, RunItemPresentation::FindRarity(Item, Rarities));
     Theme.StyleText(ItemName, true, 18);
     ItemName->SetText(RunItemPresentation::Name(Item, Rarities));
     if (const FRunWeaponRarityRule* Rarity = RunItemPresentation::FindRarity(Item, Rarities)) ItemName->SetColorAndOpacity(Rarity->Color);
     PriceStatus->SetText(Summary);
     PriceStatus->SetVisibility(Summary.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
     FooterHint->SetText(Hint);
-    const FText Equipment = RunItemPresentation::EquipmentDescription(Item);
+    const FText Equipment = RunItemPresentation::EquipmentDetails(Item);
     EquipmentText->SetText(Equipment);
     EquipmentText->SetVisibility(Equipment.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
     // Store resolved display values in widgets and reuse rows; no references to the changing Run view are retained.

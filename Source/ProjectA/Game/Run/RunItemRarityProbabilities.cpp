@@ -1,6 +1,7 @@
 #include "Game/Run/RunItemRarityProbabilities.h"
 
 #include "Game/Run/RunItemShopCatalog.h"
+#include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Misc/FileHelper.h"
@@ -75,6 +76,9 @@ namespace
             if (State.SchemaVersion == 1) Candidate.Tags.AddTag(Item.CatalogRarityTag);
             Candidate.BaseWeight = WeaponSkillRules && WeaponSkillRules->SchemaVersion == 1 && !RunWeaponSkillRules::CanGenerate(Item, *WeaponSkillRules) ? 0.0f : 1.0f;
             if (bRequireEquipment && !URunEquipmentCatalog::Get().ResolveProfile(Item)) Candidate.BaseWeight = 0.0f;
+            // Keep older untagged catalogs eligible while reserving specialties and drops for their own sources.
+            // 이전의 획득 태그 없는 카탈로그는 유지하고 특산품과 전리품은 전용 경로로 분리합니다.
+            if (Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag()) || Item.Tags.HasTag(RunItemCatalog::GetMonsterUniqueTag())) Candidate.BaseWeight = 0.0f;
             if (Candidate.BaseWeight > 0.0f && (Query.IsEmpty() || Query.Matches(Candidate.Tags)) && (!Rarity || Rarity->ProbabilityBasisPoints > 0)) OutEligibleIndices.Add(Index);
         }
         OutError = FText::GetEmpty();

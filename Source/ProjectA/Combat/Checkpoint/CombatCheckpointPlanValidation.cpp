@@ -2,8 +2,11 @@
 #include "Combat/Checkpoint/CombatCheckpointLibrary.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Game/Run/RunWeaponSkillRules.h"
+#include "Game/Run/RunEquipmentTypes.h"
+#include "Game/Run/RunWeaponActives.h"
 
-bool CombatPlanValidation::ValidateCheckpointPlans(const FCombatCheckpointData& Checkpoint, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules)
+bool CombatPlanValidation::ValidateCheckpointPlans(const FCombatCheckpointData& Checkpoint, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules,
+    const TMap<int32, TArray<FRunEquipmentVisual>>* ActiveEquipment)
 {
     OutError = NSLOCTEXT("CombatCheckpoint", "RoundPlans", "저장된 준비 계획·대상·비용이 현재 전투 상태와 일치하지 않습니다.");
     FState State;
@@ -30,8 +33,19 @@ bool CombatPlanValidation::ValidateCheckpointPlans(const FCombatCheckpointData& 
         Unit.Command.SkillId = UCombatCheckpointLibrary::ResolveSavedSkillId(Unit.Command.SkillId);
         if (!Unit.bAlive && !Unit.Command.SkillId.IsNone()) return false;
         if (Unit.bAlive) State.Tiles.Add(Unit.HomeCoord, Unit.UnitId);
+        TSet<FSoftObjectPath> Replaced;
+        if (const auto* Equipment = ActiveEquipment ? ActiveEquipment->Find(Unit.UnitId) : nullptr)
+        {
+            FCombatRoundUnitView Entry;
+            Entry.UnitId = Unit.UnitId;
+            FText SkillError;
+            if (!RunWeaponActives::Append(*Equipment, Entry, State.Skills, Replaced, SkillError)) return false;
+            if (!Entry.SkillIds.Contains(Unit.Command.SkillId)) return false;
+            Unit.SkillIds = MoveTemp(Entry.SkillIds);
+        }
         for (const FSoftObjectPath& Path : Saved->Skills)
         {
+            if (Replaced.Contains(Path)) continue;
             const USkillDefinitionDataAsset* Definition = Cast<USkillDefinitionDataAsset>(Path.TryLoad());
             FCombatRoundSkill Skill;
             // Skill helpers clear their error on success, so keep the plan message unless the skill reports its own reason.

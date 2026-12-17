@@ -231,7 +231,10 @@ bool URunStateSubsystem::ValidateGoldRewardState(const URunSaveGame* Save) const
     const FRunGoldRewardState& Reward = Save->GoldRewardState;
     const bool bItemReward = Reward.SchemaVersion == 2;
     const bool bEmpty = Reward.NodeId.IsNone() && Reward.GoldChoices.IsEmpty() && Reward.Claims.IsEmpty() && Reward.ItemChoices.IsEmpty() && Reward.BonusGold == 0;
-    if (!bItemReward && (!Reward.ItemChoices.IsEmpty() || Reward.BonusGold != 0)) return false;
+    if (!bItemReward
+        && (!Reward.ItemChoices.IsEmpty()
+            || Reward.BonusGold != 0
+            || Reward.HuntRoll != INDEX_NONE)) return false;
     if (bItemReward && (Save->TargetRun.SchemaVersion != 1 || Save->WeaponSkillAcquisitionVersion != 1)) return false;
     if (Save->TargetRun.SchemaVersion == 1)
     {
@@ -244,7 +247,8 @@ bool URunStateSubsystem::ValidateGoldRewardState(const URunSaveGame* Save) const
         if (!RunPveDifficulty::Resolve(Save->TargetRun, Save->CompletedNodes.Num() - 1, Roster, GoldChoices, RewardError)) return false;
         if (bItemReward)
         {
-            if (!RunCombatRewards::Validate(Reward, Save->ItemShopState, Save->WeaponSkillRules, GoldChoices, RewardError)) return false;
+            const RunCombatRewards::FHuntEncounter Hunt{Roster, Save->CompletedNodes.Num() / 2 + 1};
+            if (!RunCombatRewards::Validate(Reward, Save->ItemShopState, Save->WeaponSkillRules, GoldChoices, RewardError, &Hunt)) return false;
         }
         else if (Reward.SchemaVersion != 1 || Reward.GoldChoices != GoldChoices) return false;
     }
@@ -307,7 +311,7 @@ namespace
     {
         FText ShopError;
         const FRunWeaponSkillRulesState* FrozenWeaponRules = Save->WeaponSkillRules.SchemaVersion == 1 ? &Save->WeaponSkillRules : nullptr;
-        if (!RunItemShopCatalog::Validate(Save->ItemShopState, ShopError, FrozenWeaponRules))
+        if (!RunItemShopCatalog::Validate(Save->ItemShopState, ShopError, FrozenWeaponRules) || !RunCombatRewards::ValidateHuntRules(Save->ItemShopState, ShopError))
         {
             OutError = ShopError;
             return false;
@@ -338,6 +342,9 @@ namespace
                 const FRunEncounterOffer* ActiveShop = Save->TargetRun.EncounterPool.FindByPredicate([Save](const FRunEncounterOffer& Shop) { return Shop.EncounterId == Save->ItemShopState.ActiveEncounterId; });
                 if (!ActiveShop || !ActiveShop->IsItemShop() || ActiveShop->ItemStockPolicyVersion != Save->ItemShopState.ActiveStockPolicyVersion || !FGameplayTagQuery::StaticStruct()->CompareScriptStruct(&ActiveShop->ItemQuery, &Save->ItemShopState.ActiveItemQuery, 0)) return false;
                 if (bItemShopSelected && Save->EncounterProgress.SelectedEncounterId != Save->ItemShopState.ActiveEncounterId) return false;
+                if (bItemShopSelected
+                    && Save->ItemShopState.ActiveTownTag.IsValid()
+                    && Save->EncounterProgress.TownTag != Save->ItemShopState.ActiveTownTag) return false;
             }
         }
         if (Save->ItemShopState.SchemaVersion == 1 && ((Save->EncounterProgress.SchemaVersion < 1 || Save->EncounterProgress.SchemaVersion > FRunEncounterProgress::TownSchemaVersion) || (bItemShopSelected && Save->ItemShopState.Revision <= 0) || (!Route.bRepeatEncounters && (Save->ItemShopState.Revision > 0) != bItemShopSelected))) return false;
@@ -1005,6 +1012,7 @@ URunSaveGame* URunStateSubsystem::CreateInitialSaveData(const TArray<FRunPartyMe
     if (!Pool->BuildFixedOffers(Save->EncounterProgress.Offers, OutError)) return nullptr;
     if (!Pool->BuildSkillShop(Save->SkillShopState, OutError)) return nullptr;
     if (!RunItemShopCatalog::Load(Save->ItemShopState.Catalog, OutError)) return nullptr;
+    if (!RunCombatRewards::LoadHuntRules(Save->ItemShopState, OutError)) return nullptr;
     Save->ItemShopState.SchemaVersion = 1;
     if (!Pool->ValidateGoldRewardRange(OutError)) return nullptr;
     Save->GoldRewardState.SchemaVersion = 1;
@@ -1547,7 +1555,8 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
                 if (PendingGoldRewardState.NodeId != CurrentNodeId || PendingGoldRewardState.SchemaVersion != 2)
                 {
                     FRandomStream RewardRandom(ProjectARandom::NewSeed());
-                    if (!RunCombatRewards::Build(CurrentNodeId, ItemShopState, WeaponSkillRules, GoldChoices, RewardRandom, PendingGoldRewardState, SaveError)) return false;
+                    const RunCombatRewards::FHuntEncounter Hunt{Roster, CompletedNodes.Num() / 2 + 1};
+                    if (!RunCombatRewards::Build(CurrentNodeId, ItemShopState, WeaponSkillRules, GoldChoices, RewardRandom, PendingGoldRewardState, SaveError, &Hunt)) return false;
                 }
                 Save->GoldRewardState = PendingGoldRewardState;
             }
@@ -2085,13 +2094,14 @@ bool URunStateSubsystem::OpenTownShopStock(URunSaveGame& Save, const FRunEncount
         Shop.Offers = Stock->Offers;
         Shop.RerollPrice = Stock->RerollPrice;
         Shop.ActiveEncounterId = Offer.EncounterId;
+        Shop.ActiveTownTag = Save.EncounterProgress.TownTag;
         Shop.ActiveItemQuery = Offer.ItemQuery;
         Shop.ActiveStockPolicyVersion = Offer.ItemStockPolicyVersion;
         Shop.Revision = FMath::Max(Shop.Revision, 0) + 1;
         return true;
     }
     const FRunWeaponSkillRulesState* FrozenWeaponRules = Save.WeaponSkillRules.SchemaVersion == 1 ? &Save.WeaponSkillRules : nullptr;
-    return RunItemShopCatalog::BeginVisit(Shop, Offer.EncounterId, Offer.ItemQuery, Offer.ItemStockPolicyVersion, OutError, FrozenWeaponRules);
+    return RunItemShopCatalog::BeginVisit(Shop, Offer.EncounterId, Offer.ItemQuery, Offer.ItemStockPolicyVersion, OutError, FrozenWeaponRules, Save.EncounterProgress.TownTag);
 }
 
 bool URunStateSubsystem::LeaveTownBuilding()

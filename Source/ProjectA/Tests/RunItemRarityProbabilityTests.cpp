@@ -391,6 +391,14 @@ bool FRunItemLegacyEquipmentStockTest::RunTest(const FString& Parameters)
     if (!RunItemShopCatalog::Load(Catalog, Error)) return false;
     const FName Categories[] = {TEXT("Item.Weapon.Sword"), TEXT("Item.Weapon.StaffWand")};
     const int32 SupportedCounts[] = {4, 7};
+    // Recreate the original saved catalog without pulling in later weapons of the same category.
+    // 같은 분류로 추가된 신규 무기는 제외하고 저장 당시의 검과 스태프 목록을 재현합니다.
+    const TSet<FName> SavedIds =
+    {
+        TEXT("Weapon_Sword_White"), TEXT("Weapon_Sword_Blue"), TEXT("Weapon_Sword_Purple"), TEXT("Weapon_Sword_Orange"),
+        TEXT("Weapon_Staff_White"), TEXT("Weapon_Staff_Blue_Fire"), TEXT("Weapon_Staff_Blue_Cold"), TEXT("Weapon_Staff_Blue_Lightning"),
+        TEXT("Weapon_Staff_Blue_Chaos"), TEXT("Weapon_Staff_Purple"), TEXT("Weapon_Staff_Orange")
+    };
     for (int32 CategoryIndex = 0; CategoryIndex < UE_ARRAY_COUNT(Categories); ++CategoryIndex)
     {
         const FGameplayTag Category = FGameplayTag::RequestGameplayTag(Categories[CategoryIndex]);
@@ -401,7 +409,7 @@ bool FRunItemLegacyEquipmentStockTest::RunTest(const FString& Parameters)
         Legacy.ActiveEncounterId = FName(*FString::Printf(TEXT("LegacyCategory_%d"), CategoryIndex));
         Legacy.ActiveItemQuery = FGameplayTagQuery::MakeQuery_MatchTag(Category);
         Legacy.ActiveStockPolicyVersion = 1;
-        Legacy.Catalog = Catalog.FilterByPredicate([Category](const FRunItemDefinition& Item) { return Item.Tags.HasTag(Category); });
+        Legacy.Catalog = Catalog.FilterByPredicate([Category, &SavedIds](const FRunItemDefinition& Item) { return SavedIds.Contains(Item.ItemId) && Item.Tags.HasTag(Category); });
         if (!TestEqual(TEXT("The retained exact-asset equipment category has its authored supported count"), Legacy.Catalog.Num(), SupportedCounts[CategoryIndex])) return false;
         // Keep the historical shape: three supported copies plus unsupported legacy products fill five offers.
         // 기존 형태를 유지해 지원 아이템 3개와 미지원 기존 상품으로 상품 5개를 채웁니다.

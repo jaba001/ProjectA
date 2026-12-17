@@ -16,6 +16,15 @@ enum class ETeam : uint8;
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnCombatRoundProjectileImpact, AUnitBase*, AUnitBase*, float);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnCombatRoundProjectileResolved, ACombatRoundProjectile*);
 
+// One paid release shares hit exclusions and propagation limits across every projectile.
+// 한 번 비용을 지불한 시전의 모든 투사체가 피격 제외 목록과 전파 한도를 공유합니다.
+struct FCombatProjectileCast
+{
+    TSet<TWeakObjectPtr<AUnitBase>> Hits;
+    int32 RemainingChains = 0;
+    bool bCanFork = false;
+};
+
 // The round coordinator advances this projectile independently of the source ability.
 // 라운드 조정자가 시전자 어빌리티와 독립적으로 이 투사체를 진행합니다.
 UCLASS()
@@ -43,12 +52,22 @@ public:
     // 서버 조정자만 시뮬레이션 간격을 전달하며 액터 Tick은 피해를 적용하지 않습니다.
     void AdvanceProjectile(float DeltaSeconds, double PresentationTime = -1.0);
     bool HasResolved() const { return bResolved; }
+    AUnitBase* PredictStraightHit(AUnitBase* Target, float Horizon, FVector& OutDirection, float& OutTime) const;
 
+    void DelayRepeat(float DelaySeconds);
+    void MarkPrimary() { bPrimary = true; }
+    TSharedPtr<FCombatProjectileCast> SharedCast;
+    FOnCombatRoundProjectileResolved OnBranch;
     FOnCombatRoundProjectileImpact OnImpact;
     FOnCombatRoundProjectileResolved OnResolved;
 
 private:
     bool IsEligibleTarget(AUnitBase* Unit) const;
+    void RecordHit(AUnitBase* Unit);
+    void PropagateHit(AUnitBase* Unit);
+    void FinalBlast();
+    void SpawnBranch(FVector Aim, float Scale, bool bTerminal, bool bReturn);
+    void BeginReturn();
     void ResolveProjectile(AUnitBase* HitUnit = nullptr, bool bDestroyActor = true);
 
     UFUNCTION()
@@ -114,6 +133,18 @@ private:
     TWeakObjectPtr<AUnitBase> SourceUnit;
     TWeakObjectPtr<AUnitBase> TargetUnit;
     TSet<TWeakObjectPtr<AUnitBase>> AllowedTargets;
+    UPROPERTY(Transient)
+    FCombatRoundSkill Definition;
+
+    float RepeatDelay = 0.f;
+    bool bRepeatedShot = false;
+    bool bTerminalBranch = false;
+    bool bReturning = false;
+    bool bNativeReturn = false;
+    bool bPrimary = false;
+    TOptional<FVector> FinalContact;
+    bool bHasPierced = false;
+    int32 RemainingPierces = 0;
     FGameplayTagQuery TargetTagQuery;
     FGameplayTagContainer TargetRequiredTags;
     FGameplayTagContainer TargetBlockedTags;
