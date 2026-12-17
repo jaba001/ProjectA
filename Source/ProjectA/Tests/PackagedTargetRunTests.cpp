@@ -15,6 +15,7 @@
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Game/Encounter/EncounterManager.h"
+#include "Game/GameModes/GameplayGameModeBase.h"
 #include "Game/GameState/GameplayGameState.h"
 #include "Game/Run/RunCheckpointStorage.h"
 #include "Game/Run/RunPveDifficulty.h"
@@ -24,9 +25,12 @@
 #include "HAL/FileManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "UI/MainMenu/CharacterCreationWidget.h"
+#include "UI/MainMenu/GameModeSelectionWidget.h"
 #include "UI/MainMenu/MainMenuScreenWidget.h"
 #include "Unit/UnitBase.h"
 #include "UObject/StrongObjectPtr.h"
@@ -346,6 +350,274 @@ bool FPackagedLongCheckpointTest::RunTest(const FString& Parameters)
     IFileManager::Get().FindFiles(TemporaryFiles, *(Path + TEXT(".*.tmp")), true, false);
     if (!TestTrue(TEXT("Successful completion leaves neither the UUID save nor a temporary file."), TemporaryFiles.IsEmpty())) return false;
     AddInfo(FString::Printf(TEXT("Cooked long checkpoint passed: slot=%s; finalPathChars=%d; temporaryPathChars=%d; wrote=1; reloaded=1; replaced=1; writeFailurePreserved=1; staleTokenRejected=1; deleteFailurePreserved=1; deleted=1."), *Slot, Path.Len(), Path.Len() + 37));
+    return true;
+}
+
+namespace StandalonePveEntry
+{
+    bool SlotExists(const FString& Slot)
+    {
+        return FPaths::FileExists(FRunCheckpointStorage::GetSlotPath(Slot)) || UGameplayStatics::DoesSaveGameExist(Slot, 0);
+    }
+
+    template <typename T>
+    T* ActiveScreen(UWorld* World)
+    {
+        TArray<UUserWidget*> Widgets;
+        UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Widgets, T::StaticClass(), false);
+        for (UUserWidget* Widget : Widgets)
+        {
+            if (Widget->GetOwningPlayer() == World->GetFirstPlayerController() && Cast<T>(Widget)->IsActivated()) return Cast<T>(Widget);
+        }
+        return nullptr;
+    }
+
+    class FMeasureEntry final : public IAutomationLatentCommand
+    {
+    public:
+        FMeasureEntry(FAutomationTestBase* InTest, FString InSlot) : Test(InTest), Slot(MoveTemp(InSlot))
+        {
+        }
+
+        ~FMeasureEntry() override
+        {
+            if (!bFinished) Cleanup();
+        }
+
+        virtual bool Update() override
+        {
+            if (FPlatformTime::Seconds() - Started > 120.0) return End(FString::Printf(TEXT("첫 PvE 측정 시간 초과. 단계 %d, 슬롯 %s"), static_cast<int32>(Stage), *Slot));
+            if (Stage == EStage::Measure) return CheckMeasurement();
+
+            UWorld* World = nullptr;
+            for (const FWorldContext& Context : GEngine->GetWorldContexts())
+            {
+                if (Context.WorldType != EWorldType::Game || !Context.World()) continue;
+                if (World) return End(TEXT("게임 월드가 여러 개여서 중단합니다."));
+                World = Context.World();
+            }
+            if (!World || !World->GetGameInstance()
+                || !World->GetFirstPlayerController()) return false;
+            if (!World->GetGameViewport() || !World->GetGameViewport()->GetGameViewportWidget()) return false;
+            if (World->GetNetMode() != NM_Standalone || !World->GetFirstPlayerController()->IsLocalController()) return End(TEXT("독립 실행 게임이 아닙니다."));
+            if (PlacedWorld.Get() != World)
+            {
+                if (!PlacePackagedTargetWindow(*Test, World)) return End();
+                PlacedWorld = World;
+            }
+            URunStateSubsystem* State = World->GetGameInstance()->GetSubsystem<URunStateSubsystem>();
+            if (!State || State->IsManagedRun()) return End(TEXT("싱글플레이 진행 상태가 필요합니다."));
+            if (!RunId.IsValid()) return CreateParty(World, State);
+            if (State != Run.Get() || State->GetRunIdentity().RunId != RunId) return End(TEXT("측정 도중 진행 식별자가 바뀌었습니다."));
+            Controller = Cast<AGameplayPlayerController>(World->GetFirstPlayerController());
+            if (!Controller.IsValid() || !Controller->CanIssueRunCommands()) return false;
+            if (Stage == EStage::Town)
+            {
+                const AGameplayGameModeBase* Mode = World->GetAuthGameMode<AGameplayGameModeBase>();
+                if (!Mode || !Mode->GetEncounterManager()) return false;
+                if (State->GetPhase() != ERunPhase::EncounterChoice || !State->IsPveQuestAvailable()) return End(TEXT("첫 마을의 PvE 퀘스트를 찾을 수 없습니다."));
+                Controller->RequestLeaveRunEncounter();
+                if (State->GetPhase() != ERunPhase::Map) return End(TEXT("퀘스트 게시판 진입에 실패했습니다."));
+                FrameHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FMeasureEntry::SampleFrame);
+                Stage = EStage::Board;
+                return false;
+            }
+
+            if (LastFrame == 0.0) return false;
+            const FName Node(TEXT("TargetCombat_01"));
+            const FGameplayTag Difficulty = RunPveDifficulty::GetMediumTag();
+            if (!State->CanStartNode(Node) || !Difficulty.IsValid()) return End(TEXT("첫 PvE 노드 또는 보통 난이도를 선택할 수 없습니다."));
+            Requested = FPlatformTime::Seconds();
+            Controller->RequestStartNode(Node, Difficulty);
+            if (State->GetPhase() != ERunPhase::Preparing || State->GetCurrentNodeId() != Node) return End(TEXT("첫 PvE 요청이 배경 준비 단계로 진입하지 않았습니다."));
+            Stage = EStage::Measure;
+            return false;
+        }
+
+    private:
+        enum class EStage : uint8
+        {
+            Menu,
+            Mode,
+            Party,
+            Town,
+            Board,
+            Measure
+        };
+
+        bool Click(UUserWidget* Screen, FName Name)
+        {
+            UButton* Button = Cast<UButton>(Screen->GetWidgetFromName(Name));
+            if (!Button || !Button->GetIsEnabled())
+            {
+                Test->AddError(FString::Printf(TEXT("활성 버튼을 찾지 못했습니다. %s"), *Name.ToString()));
+                return false;
+            }
+            Button->OnClicked.Broadcast();
+            return true;
+        }
+
+        bool CreateParty(UWorld* World, URunStateSubsystem* State)
+        {
+            if (State->GetPhase() != ERunPhase::None || State->IsCheckpointSavingEnabled()) return End(TEXT("진행 중인 게임이 있어 중단합니다."));
+            if (Stage == EStage::Menu)
+            {
+                UMainMenuScreenWidget* Menu = ActiveScreen<UMainMenuScreenWidget>(World);
+                if (!Menu) return false;
+                if (State->HasCheckpointFile() || SlotExists(Slot)) return End(TEXT("이미 존재하는 저장 슬롯은 사용하지 않습니다."));
+                if (!Click(Menu, TEXT("Button_NewGame"))) return End();
+                Stage = EStage::Mode;
+                return false;
+            }
+            if (Stage == EStage::Mode)
+            {
+                UGameModeSelectionWidget* Mode = ActiveScreen<UGameModeSelectionWidget>(World);
+                if (!Mode) return false;
+                if (!Click(Mode, TEXT("Button_SinglePlayer"))) return End();
+                Stage = EStage::Party;
+                return false;
+            }
+            UCharacterCreationWidget* Creation = ActiveScreen<UCharacterCreationWidget>(World);
+            if (!Creation) return false;
+            for (int32 Index = 0; Index < 4; ++Index)
+            {
+                if (!Click(Creation, FName(*FString::Printf(TEXT("Button_Slot%d_Create"), Index)))) return End();
+            }
+            if (!Click(Creation, TEXT("Button_Slot0_PlayerControl"))) return End();
+            const TArray<FRunPartyMember> Members = Creation->GetPartyMembers();
+            const bool bCreated = Members.Num() == 4 && !Members.ContainsByPredicate([](const FRunPartyMember& Member)
+            {
+                return !Member.bCreated || Member.bPlayerControlled != (Member.SlotIndex == 0);
+            });
+            if (!bCreated) return End(TEXT("파티 생성 또는 첫 캐릭터 선택에 실패했습니다."));
+            if (State->HasCheckpointFile() || SlotExists(Slot)) return End(TEXT("캐릭터 생성 중 슬롯이 생겨 저장을 중단합니다."));
+            if (!Click(Creation, TEXT("Button_StartGame"))) return End();
+            Run = State;
+            RunId = State->GetRunIdentity().RunId;
+            if (!RunId.IsValid() || !State->IsTargetRun()
+                || !State->IsCheckpointSavingEnabled()
+                || !SlotExists(Slot)) return End(TEXT("격리 슬롯에 새 게임을 저장하지 못했습니다."));
+            Stage = EStage::Town;
+            return false;
+        }
+
+        // Sample actual end-of-frame intervals independently of the automation polling rate.
+        // 자동화 명령의 호출 주기와 무관하게 실제 게임 프레임 종료 간격을 측정합니다.
+        void SampleFrame()
+        {
+            if (FirstAction > 0.0) return;
+            const double Now = FPlatformTime::Seconds();
+            const double Interval = Now - LastFrame;
+            LastFrame = Now;
+            if (Requested == 0.0) return;
+            ++Frames;
+            if (CombatReady == 0.0) EntryPeak = FMath::Max(EntryPeak, Interval);
+            else ActionPeak = FMath::Max(ActionPeak, Interval);
+            if (!Run.IsValid() || !Controller.IsValid()) return;
+            const ACombatRoundCoordinator* Round = Controller->GetRoundCoordinator();
+            if (Run->GetPhase() != ERunPhase::Combat || !Run->HasCombatCheckpoint()
+                || !IsValid(Round)
+                || !Round->IsAutoBattle()) return;
+            if (CombatReady == 0.0) CombatReady = Now;
+            const FCombatRoundView& View = Round->GetView();
+            if (View.Phase != ECombatRoundPhase::Resolving) return;
+            for (const FCombatRoundUnitView& Unit : View.Units)
+            {
+                if (Unit.Command.SkillId.IsNone()) continue;
+                if (Unit.ActionPhase != ECombatRoundActionPhase::Approaching && Unit.ActionPhase != ECombatRoundActionPhase::Casting) continue;
+                FirstAction = Now;
+                FirstSkill = Unit.Command.SkillId;
+                break;
+            }
+        }
+
+        bool CheckMeasurement()
+        {
+            if (!Run.IsValid() || !Controller.IsValid()
+                || Run->GetRunIdentity().RunId != RunId)
+            {
+                return End(TEXT("측정 중 플레이어 또는 진행 상태가 바뀌었습니다."));
+            }
+            if (Run->GetPhase() != ERunPhase::Preparing && Run->GetPhase() != ERunPhase::Combat) return End(TEXT("첫 행동 전에 전투 준비가 중단되었습니다. ") + Run->GetSaveError().ToString());
+            if (FirstAction == 0.0) return false;
+            Test->AddInfo(FString::Printf(TEXT("[StandalonePVE] EntryMs=%.2f FirstActionMs=%.2f EntryPeakFrameMs=%.2f ActionPeakFrameMs=%.2f Frames=%d Skill=%s"),
+                (CombatReady - Requested) * 1000.0, (FirstAction - Requested) * 1000.0, EntryPeak * 1000.0, ActionPeak * 1000.0, Frames, *FirstSkill.ToString()));
+            return End();
+        }
+
+        bool Cleanup()
+        {
+            if (FrameHandle.IsValid()) FCoreDelegates::OnEndFrame.Remove(FrameHandle);
+            if (!RunId.IsValid()) return true;
+            if (Run.IsValid() && Run->GetRunIdentity().RunId == RunId
+                && Controller.IsValid())
+            {
+                UWorld* World = Controller->GetWorld();
+                const AGameplayGameModeBase* Mode = World ? World->GetAuthGameMode<AGameplayGameModeBase>() : nullptr;
+                if (Mode && Mode->GetEncounterManager()) Mode->GetEncounterManager()->ShutdownGameplay();
+            }
+            // The run ID establishes ownership and the storage token guards against replacement during cleanup.
+            // 진행 식별자로 테스트 소유권을 확인하고 정리 중 교체된 파일은 저장 토큰으로 보호합니다.
+            if (!SlotExists(Slot)) return true;
+            FText Error;
+            FString Token;
+            const URunSaveGame* Save = Cast<URunSaveGame>(FRunCheckpointStorage::Load(Slot, Error, &Token));
+            if (!Save || Save->Identity.RunId != RunId) return false;
+            return FRunCheckpointStorage::DeleteIfUnchanged(Slot, Token, Error) && !SlotExists(Slot);
+        }
+
+        bool End(const FString& Error = FString())
+        {
+            if (!Error.IsEmpty()) Test->AddError(Error);
+            if (!Cleanup()) Test->AddError(FString::Printf(TEXT("테스트 저장 파일의 소유권 확인 또는 정리에 실패했습니다. %s"), *Slot));
+            bFinished = true;
+            return true;
+        }
+
+        FAutomationTestBase* Test;
+        FString Slot;
+        FGuid RunId;
+        TWeakObjectPtr<UWorld> PlacedWorld;
+        TWeakObjectPtr<URunStateSubsystem> Run;
+        TWeakObjectPtr<AGameplayPlayerController> Controller;
+        EStage Stage = EStage::Menu;
+        FDelegateHandle FrameHandle;
+        double Started = FPlatformTime::Seconds();
+        double Requested = 0.0;
+        double LastFrame = 0.0;
+        double CombatReady = 0.0;
+        double FirstAction = 0.0;
+        double ActionPeak = 0.0;
+        double EntryPeak = 0.0;
+        int32 Frames = 0;
+        FName FirstSkill;
+        bool bFinished = false;
+    };
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStandalonePveEntryTest, "ProjectA.Standalone.PveEntry", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FStandalonePveEntryTest::RunTest(const FString& Parameters)
+{
+    const TCHAR* Args = FCommandLine::Get();
+    const bool bStandalone = !GIsEditor && !FPlatformProperties::RequiresCookedData()
+        && FParse::Param(Args, TEXT("game"))
+        && FParse::Param(Args, TEXT("Windowed"))
+        && FParse::Param(Args, TEXT("ProjectAReviewLeftMonitor"))
+        && !FParse::Param(Args, TEXT("ProjectAPrototypeRun"));
+    if (!TestTrue(TEXT("왼쪽 모니터의 독립 실행 게임 창이 필요합니다."), bStandalone)) return false;
+    const FString Prefix = TEXT("ProjectA_Automation_Entry_");
+    FString Slot;
+    FGuid Id;
+    const bool bIsolated = FParse::Value(Args, TEXT("ProjectASaveSlot="), Slot)
+        && Slot.StartsWith(Prefix, ESearchCase::CaseSensitive)
+        && FGuid::ParseExact(Slot.Mid(Prefix.Len()), EGuidFormats::Digits, Id)
+        && Id.IsValid()
+        && FRunCheckpointStorage::IsSafeSlotName(Slot)
+        && URunStateSubsystem::ResolveCheckpointSlot(Args) == Slot;
+    if (!TestTrue(TEXT("새 UUID가 붙은 전용 슬롯이 필요합니다."), bIsolated)) return false;
+    if (!TestFalse(TEXT("기존 저장 파일을 보존하고 측정을 중단합니다."), StandalonePveEntry::SlotExists(Slot))) return false;
+    ADD_LATENT_AUTOMATION_COMMAND(StandalonePveEntry::FMeasureEntry(this, Slot));
     return true;
 }
 

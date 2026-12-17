@@ -389,20 +389,15 @@ void AEncounterManager::FinishBackgroundEffectPreparation(uint32 Generation)
 #if WITH_EDITORONLY_DATA
     if (PreparationEffectLoad && FApp::CanEverRender())
     {
-        // Streaming starts Niagara compilation. Let the editor keep rendering while its jobs finish.
-        // 스트리밍으로 시작된 나이아가라 컴파일이 끝날 때까지 에디터가 계속 화면을 그릴 수 있게 합니다.
+        // Polling can start a deferred compile on the game thread. Give each pending system and the final spawn separate frames.
+        // 컴파일 확인 시 게임 스레드에서 지연된 작업을 시작할 수 있으므로 각 시스템과 최종 생성을 별도 프레임에 처리합니다.
         TArray<UObject*> Loaded;
         PreparationEffectLoad->GetLoadedAssets(Loaded);
-        bool bPending = false;
         for (UObject* Asset : Loaded)
         {
             UNiagaraSystem* System = Cast<UNiagaraSystem>(Asset);
-            if (!IsValid(System)) continue;
+            if (!IsValid(System) || !System->HasOutstandingCompilationRequests(true)) continue;
             System->PollForCompilationComplete();
-            bPending |= System->HasOutstandingCompilationRequests(true);
-        }
-        if (bPending)
-        {
             const FTimerDelegate Retry = FTimerDelegate::CreateUObject(this, &AEncounterManager::FinishBackgroundEffectPreparation, Generation);
             PreparationTimer = GetWorldTimerManager().SetTimerForNextTick(Retry);
             return;
