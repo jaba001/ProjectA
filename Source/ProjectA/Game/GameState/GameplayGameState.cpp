@@ -141,10 +141,9 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
             {
                 const TOptional<FProfessionDefinition>& Profession = MemberProfessions[MemberIndex];
                 if (!Profession.IsSet()) continue;
-                FRunPartyCombatStatsView& Stats = View.SnapshotPartyStats.AddDefaulted_GetRef();
-                Stats.CharacterId = View.PartyMembers[MemberIndex].CharacterId;
-                Stats.MaxHP = Profession->MaxHP;
-                Stats.Speed = Profession->Speed;
+                FRunPartyPortraitView& Portrait = View.SnapshotPartyPortraits.AddDefaulted_GetRef();
+                Portrait.CharacterId = View.PartyMembers[MemberIndex].CharacterId;
+                Portrait.CombatClass = Profession->CombatClass;
             }
         }
         if (View.Phase == ERunPhase::Map

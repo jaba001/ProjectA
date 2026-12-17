@@ -100,6 +100,7 @@ void UGameplayRootWidget::RefreshGold()
     const FGuid CharacterId = Controller ? Controller->GetInventoryCharacterId(CurrentView) : FGuid();
     const FRunPartyMember* Member = CurrentView.FindCreatedMember(CharacterId);
     const bool bVisible = Member && !bFlowTransition
+        && !CurrentView.bSnapshotPreview
         && CurrentView.Phase != ERunPhase::None && !(DevelopmentWidget && DevelopmentWidget->IsActivated());
     GoldPanel->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
     // Display only the confirmed personal balance shared with inventory and replicated Run views.

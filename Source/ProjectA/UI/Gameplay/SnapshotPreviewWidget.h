@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
-#include "Game/Snapshot/PartySnapshotTypes.h"
+#include "Unit/CharacterAppearanceTypes.h"
 #include "SnapshotPreviewWidget.generated.h"
 
 class UButton;
@@ -38,12 +38,22 @@ private:
     void StartCombat();
 
     void FinishPortraits();
-    void RefreshOpponents(const FGameplayViewState& View);
+    void RefreshTeams(const FGameplayViewState& View);
 
     UPROPERTY(Transient)
     TArray<TObjectPtr<UTextureRenderTarget2D>> Portraits;
 
-    TArray<FPartySnapshotMember> PreviousMembers;
+    struct FPortraitKey
+    {
+        FGuid CharacterId;
+        TWeakObjectPtr<UClass> ModelClass;
+        FName ClassId;
+        FCharacterAppearanceSelection Appearance;
+        TArray<FName> EquipmentIds;
+        int32 EquipmentRevision = 0;
+        bool operator==(const FPortraitKey&) const = default;
+    };
+    TArray<FPortraitKey> PreviousMembers;
     FSoftObjectPath PreviousCatalog;
     FName PendingNode;
     TSharedPtr<FSnapshotPortraitSession> Session;

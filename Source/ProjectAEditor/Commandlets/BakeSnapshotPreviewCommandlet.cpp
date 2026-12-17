@@ -1,7 +1,7 @@
 #include "BakeSnapshotPreviewCommandlet.h"
 
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Blueprint/WidgetTree.h"
-#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/ButtonSlot.h"
@@ -13,8 +13,13 @@
 #include "Components/ScaleBox.h"
 #include "Components/ScaleBoxSlot.h"
 #include "Components/SizeBox.h"
+#include "Engine/Font.h"
+#include "Engine/Texture2D.h"
+#include "FileHelpers.h"
+#include "Misc/PackageName.h"
 #include "PvpPortraitStageBake.h"
 #include "UI/Gameplay/SnapshotPreviewWidget.h"
+#include "UI/Theme/JourneyUIStyle.h"
 #include "UI/Theme/ProjectATextBlock.h"
 #include "WheatShopLayout.h"
 
@@ -23,92 +28,156 @@ namespace SnapshotLayout
     using WheatLayout::Box;
     using WheatLayout::Label;
     using WheatLayout::Place;
-    const FColor Ivory(252, 237, 203);
-    const FColor Gold(249, 206, 129);
-    const FColor Mist(189, 213, 211);
-    const FColor Coral(252, 162, 130);
-    const FColor Jade(142, 226, 201);
+    const FColor Ivory(255, 242, 214);
+    const FColor Gold(233, 192, 117);
+    const FColor Coral(255, 161, 132);
+    const FColor Jade(127, 232, 207);
+    constexpr float RowHeight = 0.444f;
 
-    void BuildRow(UWidgetTree* Tree, UCanvasPanel* Canvas, bool bEnemy)
+    // Bake one shared alpha ramp so a designer can tint or reposition the fade over each portrait.
+    // 각 초상화에서 색과 위치를 편집할 수 있도록 공통 투명도 그라데이션을 굽습니다.
+    UTexture2D* PortraitFade()
+    {
+        const FString Path = TEXT("/Game/User_JeHoon/UI/Gameplay/T_PortraitFade");
+        if (FPackageName::DoesPackageExist(Path)) return LoadObject<UTexture2D>(nullptr, *Path);
+        UTexture2D* Texture = NewObject<UTexture2D>(CreatePackage(*Path), TEXT("T_PortraitFade"), RF_Public | RF_Standalone);
+        FColor Ramp[128];
+        for (int32 Y = 0; Y < UE_ARRAY_COUNT(Ramp); ++Y)
+        {
+            const float Alpha = FMath::SmoothStep(0.f, 1.f, Y / 127.f);
+            Ramp[Y] = FColor(255, 255, 255, FMath::RoundToInt(Alpha * 255.f));
+        }
+        Texture->Source.Init(1, UE_ARRAY_COUNT(Ramp), 1, 1, TSF_BGRA8, reinterpret_cast<const uint8*>(Ramp));
+        Texture->CompressionSettings = TC_EditorIcon;
+        Texture->LODGroup = TEXTUREGROUP_UI;
+        Texture->MipGenSettings = TMGS_NoMipmaps;
+        Texture->AddressY = TA_Clamp;
+        Texture->NeverStream = true;
+        Texture->PostEditChange();
+        FAssetRegistryModule::AssetCreated(Texture);
+        Texture->MarkPackageDirty();
+        return UEditorLoadingAndSavingUtils::SavePackages({Texture->GetOutermost()}, false) ? Texture : nullptr;
+    }
+
+    void Anchor(UWidget* Widget, float Top, float Bottom, FMargin Inset)
+    {
+        UCanvasPanelSlot* Slot = CastChecked<UCanvasPanelSlot>(Widget->Slot);
+        Slot->SetAnchors(FAnchors(0, Top, 1, Bottom));
+        Slot->SetOffsets(Inset);
+    }
+
+    void FitSection(UCanvasPanel* Canvas, const TCHAR* Name, UWidget* Content, float Top, float Bottom)
+    {
+        UScaleBox* Fit = CastChecked<UScaleBox>(Place(Canvas, UScaleBox::StaticClass(), Name, 0, 0, 0, 0));
+        Anchor(Fit, Top, Bottom, FMargin(12, Top == 0.f ? 14 : 0, 12, Bottom == 1.f ? 14 : 0));
+        Fit->SetStretch(EStretch::ScaleToFit);
+        UScaleBoxSlot* Slot = CastChecked<UScaleBoxSlot>(Fit->AddChild(Content));
+        Slot->SetHorizontalAlignment(HAlign_Center);
+        Slot->SetVerticalAlignment(VAlign_Center);
+    }
+
+    void Heading(UTextBlock* Block, const UJourneyUIStyle& Style)
+    {
+        FSlateFontInfo Font = Block->GetFont();
+        Font.FontObject = Style.HeadingFont;
+        Font.TypefaceFontName = NAME_None;
+        Block->SetFont(Font);
+    }
+
+    void BuildRow(UWidgetTree* Tree, UCanvasPanel* Canvas, const UJourneyUIStyle& Style, UTexture2D* Fade, bool bEnemy)
     {
         const FString Side = bEnemy ? TEXT("Opponent") : TEXT("Ally");
-        UHorizontalBox* Row = CastChecked<UHorizontalBox>(Place(Canvas, UHorizontalBox::StaticClass(), *(Side + TEXT("Row")), 530, bEnemy ? 68 : 414, 0, 0));
-        UCanvasPanelSlot* RowSlot = CastChecked<UCanvasPanelSlot>(Row->Slot);
-        RowSlot->SetAlignment(FVector2D(0.5f, 0.f));
-        RowSlot->SetAutoSize(true);
+        const FColor Accent = bEnemy ? Coral : Jade;
+        const FColor Edge = bEnemy ? FColor(193, 112, 85) : FColor(71, 162, 153);
+        const FColor Ink = bEnemy ? FColor(35, 21, 27) : FColor(7, 32, 37);
+        UHorizontalBox* Row = Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), FName(*(Side + TEXT("Row"))));
+        FitSection(Canvas, *(Side + TEXT("Fit")), Row, bEnemy ? 0.f : 1.f - RowHeight, bEnemy ? RowHeight : 1.f);
         for (int32 Index = 0; Index < 4; ++Index)
         {
             const FString Suffix = FString::Printf(TEXT("_%d"), Index);
             const FString Key = Side + Suffix;
+            const FString Prefix = bEnemy ? TEXT("") : TEXT("Ally");
             USizeBox* Tile = Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), FName(*Key));
             Tile->bIsVariable = true;
-            Tile->SetWidthOverride(236);
-            Tile->SetHeightOverride(bEnemy ? 286 : 86);
-            Row->AddChildToHorizontalBox(Tile)->SetPadding(FMargin(6, 0));
+            Tile->SetWidthOverride(400);
+            Tile->SetHeightOverride(466);
+            Row->AddChildToHorizontalBox(Tile)->SetPadding(FMargin(10, 0));
             UCanvasPanel* Panel = Tree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), FName(*(Key + TEXT("Panel"))));
             Tile->SetContent(Panel);
-            Box(Panel, *(Key + TEXT("Frame")), 0, 0, 236, bEnemy ? 286 : 86, bEnemy ? FColor(129, 85, 63) : FColor(61, 100, 99));
-            Box(Panel, *(Key + TEXT("Fill")), 1, 1, 234, bEnemy ? 284 : 84, bEnemy ? FColor(41, 35, 35) : FColor(22, 51, 54));
-            Box(Panel, *(Key + TEXT("Band")), 0, 0, 236, 3, bEnemy ? Coral : Jade);
-            if (bEnemy)
-            {
-                Label(Panel, *(TEXT("PortraitStatus") + Suffix), TEXT("초상화 준비 중"), 16, 90, 204, 32, 16, Mist, ETextJustify::Center);
-                UWidget* Portrait = Place(Panel, UImage::StaticClass(), *(TEXT("Portrait") + Suffix), 20, 8, 196, 196);
-                Portrait->SetVisibility(ESlateVisibility::Hidden);
-            }
-            const float Top = bEnemy ? 210 : 10;
-            Label(Panel, *(Key + TEXT("Name")), TEXT("이름"), 12, Top, 140, 32, 18, Ivory);
-            Label(Panel, *(Key + TEXT("Class")), TEXT("직업"), 154, Top + 3, 70, 30, 16, bEnemy ? Coral : Jade, ETextJustify::Right);
-            Label(Panel, *(Key + TEXT("Stats")), TEXT("HP    ·    속도"), 8, Top + 35, 220, 32, 15, Mist, ETextJustify::Center);
+            Box(Panel, *(Key + TEXT("Frame")), 0, 0, 400, 466, Edge);
+            Box(Panel, *(Key + TEXT("Fill")), 2, 2, 396, 462, Ink);
+            Label(Panel, *(Prefix + TEXT("PortraitStatus") + Suffix), TEXT("초상화 준비 중"), 20, 175, 360, 36, 18, Ivory, ETextJustify::Center);
+            UWidget* Portrait = Place(Panel, UImage::StaticClass(), *(Prefix + TEXT("Portrait") + Suffix), 3, 3, 394, 394);
+            Portrait->SetVisibility(ESlateVisibility::Hidden);
+            UImage* Shadow = CastChecked<UImage>(Place(Panel, UImage::StaticClass(), *(Key + TEXT("Fade")), 3, 260, 394, 137));
+            Shadow->SetBrushFromTexture(Fade);
+            Shadow->SetColorAndOpacity(FLinearColor::FromSRGBColor(Ink));
+            Shadow->SetVisibility(ESlateVisibility::HitTestInvisible);
+            Box(Panel, *(Key + TEXT("Band")), 2, 2, 396, 3, Accent);
+            Box(Panel, *(Key + TEXT("LeftRule")), 34, 427, 96, 1, Edge);
+            Box(Panel, *(Key + TEXT("RightRule")), 270, 427, 96, 1, Edge);
+            Box(Panel, *(Key + TEXT("LeftGem")), 128, 424, 7, 7, Gold)->SetRenderTransformAngle(45.f);
+            Box(Panel, *(Key + TEXT("RightGem")), 265, 424, 7, 7, Gold)->SetRenderTransformAngle(45.f);
+            Heading(Label(Panel, *(Key + TEXT("Name")), TEXT("이름"), 14, 361, 372, 45, 26, Ivory, ETextJustify::Center), Style);
+            Label(Panel, *(Key + TEXT("Class")), TEXT("직업"), 140, 411, 120, 34, 19, Accent, ETextJustify::Center);
         }
     }
 
-    void Build(UWidgetTree* Tree)
+    void Build(UWidgetTree* Tree, const UJourneyUIStyle& Style, UTexture2D* Fade)
     {
-        UScaleBox* Fit = Tree->ConstructWidget<UScaleBox>(UScaleBox::StaticClass(), TEXT("FitPreview"));
-        Tree->RootWidget = Fit;
-        Fit->SetStretch(EStretch::ScaleToFit);
-        Fit->SetStretchDirection(EStretchDirection::DownOnly);
-        USizeBox* Size = Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("PreviewSize"));
-        Size->SetWidthOverride(1060);
-        Size->SetHeightOverride(630);
-        UScaleBoxSlot* Center = CastChecked<UScaleBoxSlot>(Fit->AddChild(Size));
-        Center->SetHorizontalAlignment(HAlign_Center);
-        Center->SetVerticalAlignment(VAlign_Center);
-        UCanvasPanel* Canvas = Tree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("PreviewLayout"));
-        Size->SetContent(Canvas);
-        Box(Canvas, TEXT("OuterEdge"), 0, 0, 1060, 630, FColor(162, 128, 80));
-        Box(Canvas, TEXT("Ground"), 2, 2, 1056, 626, FColor(11, 29, 33));
-        Box(Canvas, TEXT("HeaderLeft"), 40, 35, 385, 1, FColor(126, 99, 66));
-        Box(Canvas, TEXT("HeaderRight"), 635, 35, 385, 1, FColor(126, 99, 66));
-        Label(Canvas, TEXT("OpponentHeading"), TEXT("PvP 상대"), 430, 14, 200, 44, 26, Gold, ETextJustify::Center);
-        BuildRow(Tree, Canvas, true);
-        Label(Canvas, TEXT("PartyHeading"), TEXT("우리 파티"), 430, 367, 200, 38, 20, Jade, ETextJustify::Center);
-        BuildRow(Tree, Canvas, false);
-        UButton* Start = CastChecked<UButton>(Place(Canvas, UButton::StaticClass(), TEXT("Button_StartSnapshotCombat"), 380, 520, 300, 56));
-        FButtonStyle Style = Start->GetStyle();
-        Style.SetNormal(FSlateRoundedBoxBrush(FLinearColor::FromSRGBColor(Gold), 5.f));
-        Style.SetHovered(FSlateRoundedBoxBrush(FLinearColor::FromSRGBColor(Ivory), 5.f));
-        Style.SetPressed(FSlateRoundedBoxBrush(FLinearColor::FromSRGBColor(FColor(204, 151, 87)), 5.f));
-        Start->SetStyle(Style);
+        UCanvasPanel* Root = WheatLayout::Root(Tree);
+        Anchor(Box(Root, TEXT("Dusk"), 0, 0, 0, 0, FColor(4, 13, 23, 156)), 0.f, 1.f, FMargin(0));
+        BuildRow(Tree, Root, Style, Fade, true);
+        BuildRow(Tree, Root, Style, Fade, false);
+
+        USizeBox* Center = Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("CenterSize"));
+        Center->SetWidthOverride(1660);
+        Center->SetHeightOverride(120);
+        FitSection(Root, TEXT("CenterFit"), Center, RowHeight, 1.f - RowHeight);
+        UCanvasPanel* Canvas = Tree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("CenterPanel"));
+        Center->SetContent(Canvas);
+        Box(Canvas, TEXT("LeftWing"), 0, 55, 388, 1, Gold);
+        Box(Canvas, TEXT("RightWing"), 1272, 55, 388, 1, Gold);
+        Box(Canvas, TEXT("LeftTip"), 0, 51, 9, 9, Gold)->SetRenderTransformAngle(45.f);
+        Box(Canvas, TEXT("RightTip"), 1651, 51, 9, 9, Gold)->SetRenderTransformAngle(45.f);
+        Heading(Label(Canvas, TEXT("OpponentHeading"), TEXT("상대 파티"), 390, 33, 204, 46, 24, Coral, ETextJustify::Center), Style);
+        Heading(Label(Canvas, TEXT("PartyHeading"), TEXT("우리 파티"), 1066, 33, 204, 46, 24, Jade, ETextJustify::Center), Style);
+        UImage* LeftStar = CastChecked<UImage>(Place(Canvas, UImage::StaticClass(), TEXT("LeftStar"), 595, 35, 40, 40));
+        UImage* RightStar = CastChecked<UImage>(Place(Canvas, UImage::StaticClass(), TEXT("RightStar"), 1025, 35, 40, 40));
+        LeftStar->SetBrush(Style.Toggle.CheckedImage);
+        RightStar->SetBrush(Style.Toggle.CheckedImage);
+        UButton* Start = CastChecked<UButton>(Place(Canvas, UButton::StaticClass(), TEXT("Button_StartSnapshotCombat"), 665, 21, 330, 68));
+        Start->SetStyle(Style.Primary);
         UTextBlock* Caption = Tree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass(), TEXT("StartCaption"));
         FSlateFontInfo Font = Caption->GetFont();
-        Font.Size = 21;
-        Font.TypefaceFontName = TEXT("Bold");
+        Font.Size = 25;
         Caption->SetFont(Font);
+        Heading(Caption, Style);
         Caption->SetText(FText::FromString(TEXT("전투 시작")));
-        Caption->SetColorAndOpacity(FSlateColor(FLinearColor::FromSRGBColor(FColor(34, 29, 21))));
+        Caption->SetColorAndOpacity(FSlateColor::UseForeground());
         UButtonSlot* ButtonSlot = CastChecked<UButtonSlot>(Start->AddChild(Caption));
         ButtonSlot->SetHorizontalAlignment(HAlign_Center);
         ButtonSlot->SetVerticalAlignment(VAlign_Center);
-        Label(Canvas, TEXT("SnapshotMessage"), TEXT(""), 28, 582, 1004, 40, 15, Mist, ETextJustify::Center);
+        Label(Canvas, TEXT("SnapshotMessage"), TEXT(""), 200, 91, 1260, 28, 15, Ivory, ETextJustify::Center);
     }
 }
 
 int32 UBakeSnapshotPreviewCommandlet::Main(const FString& Params)
 {
     const bool bReplace = FParse::Param(*Params, TEXT("Replace"));
+    const bool bReplaceLayout = bReplace || FParse::Param(*Params, TEXT("ReplaceLayout"));
     if (!BakePvpPortraitStage(bReplace)) return 1;
-    UClass* Screen = WheatLayout::BakeAt(TEXT("/Game/User_JeHoon/UI/Gameplay"), USnapshotPreviewWidget::StaticClass(), TEXT("WBP_SnapshotPreview"), bReplace, SnapshotLayout::Build);
+    const UJourneyUIStyle* Style = LoadObject<UJourneyUIStyle>(nullptr, TEXT("/Game/User_JeHoon/UI/Shared/DA_JourneyStyle.DA_JourneyStyle"));
+    UTexture2D* Fade = SnapshotLayout::PortraitFade();
+    if (!Style || !Style->HeadingFont
+        || !Fade)
+    {
+        UE_LOG(LogTemp, Error, TEXT("PvP 미리보기의 공통 스타일, 글꼴 또는 그라데이션을 찾지 못했습니다."));
+        return 1;
+    }
+    UClass* Screen = WheatLayout::BakeAt(TEXT("/Game/User_JeHoon/UI/Gameplay"), USnapshotPreviewWidget::StaticClass(), TEXT("WBP_SnapshotPreview"), bReplaceLayout, [Style, Fade](UWidgetTree* Tree)
+    {
+        SnapshotLayout::Build(Tree, *Style, Fade);
+    });
     return Screen ? 0 : 1;
 }

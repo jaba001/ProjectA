@@ -12,10 +12,11 @@
 #include "Types/CombatResult.h"
 #include "GameplayViewTypes.generated.h"
 
+class APlayerUnit;
 class URunStateSubsystem;
 
 USTRUCT()
-struct PROJECTA_API FRunPartyCombatStatsView
+struct PROJECTA_API FRunPartyPortraitView
 {
     GENERATED_BODY()
 
@@ -23,10 +24,7 @@ struct PROJECTA_API FRunPartyCombatStatsView
     FGuid CharacterId;
 
     UPROPERTY()
-    float MaxHP = 0.f;
-
-    UPROPERTY()
-    float Speed = 0.f;
+    TSubclassOf<APlayerUnit> CombatClass;
 };
 
 USTRUCT()
@@ -123,7 +121,7 @@ struct PROJECTA_API FGameplayViewState
     TArray<FPartySnapshotMember> SnapshotOpponentMembers;
 
     UPROPERTY()
-    TArray<FRunPartyCombatStatsView> SnapshotPartyStats;
+    TArray<FRunPartyPortraitView> SnapshotPartyPortraits;
 
     UPROPERTY()
     FRunEncounterProgress EncounterProgress;

@@ -35,6 +35,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "Profession/ProfessionBase.h"
 #include "UI/Gameplay/RunMapWidget.h"
 #include "UI/Gameplay/SnapshotPreviewWidget.h"
 #include "UI/MainMenu/CharacterCreationWidget.h"
@@ -394,7 +395,7 @@ namespace StandaloneEntry
     class FEntryCommand final : public IAutomationLatentCommand
     {
     public:
-        FEntryCommand(FAutomationTestBase* InTest, FString InSlot, EScenario InScenario) : Test(InTest), Slot(MoveTemp(InSlot)), Scenario(InScenario)
+        FEntryCommand(FAutomationTestBase* InTest, FString InSlot, EScenario InScenario, int32 InPartySize) : Test(InTest), Slot(MoveTemp(InSlot)), Scenario(InScenario), PartySize(InPartySize)
         {
         }
 
@@ -515,15 +516,15 @@ namespace StandaloneEntry
             }
             UCharacterCreationWidget* Creation = ActiveScreen<UCharacterCreationWidget>(World);
             if (!Creation) return false;
-            for (int32 Index = 0; Index < 4; ++Index)
+            for (int32 Index = 0; Index < PartySize; ++Index)
             {
                 if (!Click(Creation, FName(*FString::Printf(TEXT("Button_Slot%d_Create"), Index)))) return End();
             }
             if (!Click(Creation, TEXT("Button_Slot0_PlayerControl"))) return End();
             const TArray<FRunPartyMember> Members = Creation->GetPartyMembers();
-            const bool bCreated = Members.Num() == 4 && !Members.ContainsByPredicate([](const FRunPartyMember& Member)
+            const bool bCreated = Members.Num() == 4 && !Members.ContainsByPredicate([this](const FRunPartyMember& Member)
             {
-                return !Member.bCreated || Member.bPlayerControlled != (Member.SlotIndex == 0);
+                return Member.bCreated != (Member.SlotIndex < PartySize) || Member.bPlayerControlled != (Member.SlotIndex == 0);
             });
             if (!bCreated) return End(TEXT("파티 생성 또는 첫 캐릭터 선택에 실패했습니다."));
             if (State->HasCheckpointFile() || SlotExists(Slot)) return End(TEXT("캐릭터 생성 중 슬롯이 생겨 저장을 중단합니다."));
@@ -537,8 +538,8 @@ namespace StandaloneEntry
             return false;
         }
 
-        // Capture the Slate viewport so the PNG includes the opponent cards and start button.
-        // 상대 카드와 시작 버튼까지 PNG에 담도록 슬레이트 뷰포트를 캡처합니다.
+        // Capture the Slate viewport with both teams and the start button.
+        // 양 팀과 시작 버튼을 모두 담도록 슬레이트 뷰포트를 캡처합니다.
         bool CapturePreview(UWorld* World)
         {
             const TSharedPtr<SViewport> Viewport = World->GetGameViewport()->GetGameViewportWidget();
@@ -551,11 +552,20 @@ namespace StandaloneEntry
             TArray64<uint8> Png;
             FImageUtils::PNGCompressImageArray(Size.X, Size.Y, Pixels, Png);
             const FString Directory = FPaths::ProjectSavedDir() / TEXT("Automation/PvpPortraits");
-            const FString File = Directory / TEXT("Preview.png");
+            const FString File = Directory / (PartySize == 4 ? FString(TEXT("Preview.png")) : FString::Printf(TEXT("Preview_%d.png"), PartySize));
             if (Png.IsEmpty() || !IFileManager::Get().MakeDirectory(*Directory, true)
                 || !FFileHelper::SaveArrayToFile(Png, *File)) return false;
             Test->AddInfo(TEXT("PvP 미리보기 캡처 저장 완료. ") + File);
             return true;
+        }
+
+        // Compare rendered screen rectangles so DPI scaling and the window origin cancel out.
+        // 실제 화면 좌표로 비교해 DPI 배율과 창 위치의 영향을 없앱니다.
+        static bool Fits(const UWidget* Widget, const FSlateRect& Bounds)
+        {
+            if (!Widget || !Widget->IsVisible() || Widget->GetRenderOpacity() <= 0.f) return false;
+            const FSlateRect Rect = Widget->GetCachedGeometry().GetRenderBoundingRect();
+            return !Rect.IsEmpty() && Bounds.ExtendBy(FMargin(1.f)).ContainsRect(Rect);
         }
 
         bool CheckPvpPreview(UWorld* World)
@@ -586,36 +596,69 @@ namespace StandaloneEntry
                 }
             }
             if (!Preview) return End(TEXT("활성 지도에서 PvP 미리보기 위젯을 찾지 못했습니다."));
-            const TArray<FPartySnapshotMember>& Opponents = GameState->GetViewState().SnapshotOpponentMembers;
-            if (Opponents.Num() != 4) return End(TEXT("미리보기 상대가 네 명이 아닙니다."));
-            TSet<const UTextureRenderTarget2D*> Targets;
-            TArray<const UImage*> Images;
-            for (int32 Index = 0; Index < Opponents.Num(); ++Index)
-            {
-                const FName Name(*FString::Printf(TEXT("Portrait_%d"), Index));
-                const UImage* Portrait = Cast<UImage>(Preview->GetWidgetFromName(Name));
-                const UTextureRenderTarget2D* Target = Portrait ? Cast<UTextureRenderTarget2D>(Portrait->GetBrush().GetResourceObject()) : nullptr;
-                if (!IsValid(Target) || Targets.Contains(Target)
-                    || Target->SizeX <= 0 || Target->SizeY <= 0) return End(FString::Printf(TEXT("%s에 독립 렌더 타깃이 없습니다."), *Name.ToString()));
-                const FVector2D Size(Portrait->GetCachedGeometry().GetLocalSize());
-                if (!Portrait->IsVisible() || Portrait->GetRenderOpacity() <= 0.f
-                    || Size.X <= 0.f || Size.Y <= 0.f) return End(FString::Printf(TEXT("%s가 화면에 표시되지 않았습니다."), *Name.ToString()));
-                Targets.Add(Target);
-                Images.Add(Portrait);
-                const UTextBlock* Stats = Cast<UTextBlock>(Preview->GetWidgetFromName(FName(*FString::Printf(TEXT("Opponent_%dStats"), Index))));
-                if (!Stats) return End(TEXT("상대 능력치가 없습니다."));
-                PreviewStats.Add(Stats->GetText().ToString());
-                PreviewNames.Add(Opponents[Index].CharacterName);
-                PreviewClasses.Add(Run->GetTargetRunState().SnapshotClasses.FindRef(Opponents[Index].ClassId));
-            }
+            const FGameplayViewState& View = GameState->GetViewState();
+            const TArray<FPartySnapshotMember>& Opponents = View.SnapshotOpponentMembers;
+            TArray<const FRunPartyMember*> Allies;
+            for (const FRunPartyMember& Member : Run->GetPartyMembers()) if (Member.bCreated) Allies.Add(&Member);
+            Allies.Sort([](const FRunPartyMember& A, const FRunPartyMember& B) { return A.SlotIndex < B.SlotIndex; });
+            if (Opponents.Num() != PartySize || Allies.Num() != PartySize) return End(TEXT("미리보기의 양 팀 인원이 생성한 파티와 다릅니다."));
             UButton* Button = Cast<UButton>(Preview->GetWidgetFromName(TEXT("Button_StartSnapshotCombat")));
-            if (!Button) return End(TEXT("PvP 전투 시작 버튼이 없습니다."));
-            Preview->Refresh(GameState->GetViewState(), false);
-            if (Button->GetIsEnabled()) return End(TEXT("진행 권한이 없는 상태에서 시작 버튼이 활성화됩니다."));
-            Preview->Refresh(GameState->GetViewState(), true);
-            for (const UImage* Image : Images)
+            const FSlateRect Screen = World->GetGameViewport()->GetGameViewportWidget()->GetCachedGeometry().GetRenderBoundingRect();
+            if (!Fits(Button, Screen)) return End(TEXT("PvP 전투 시작 버튼이 보이지 않거나 화면 밖으로 잘렸습니다."));
+            const FSlateRect StartBounds = Button->GetCachedGeometry().GetRenderBoundingRect();
+            const float Height = Screen.GetSize2f().Y;
+            if (FMath::Abs(StartBounds.GetCenter2f().Y - Screen.GetCenter2f().Y) > Height * 0.1f) return End(TEXT("시작 버튼이 화면 중앙에서 벗어났습니다."));
+            TMap<const UImage*, const UTextureRenderTarget2D*> Images;
+            for (bool bEnemy : {true, false})
             {
-                if (!Targets.Contains(Cast<UTextureRenderTarget2D>(Image->GetBrush().GetResourceObject()))) return End(TEXT("같은 편성의 권한 변경에서 초상화를 다시 촬영했습니다."));
+                float PreviousRight = Screen.Left;
+                for (int32 Index = 0; Index < 4; ++Index)
+                {
+                    const FString Key = FString::Printf(TEXT("%s_%d"), bEnemy ? TEXT("Opponent") : TEXT("Ally"), Index);
+                    const UWidget* Card = Preview->GetWidgetFromName(FName(*Key));
+                    if (Preview->GetWidgetFromName(FName(*(Key + TEXT("Stats"))))) return End(Key + TEXT("에 능력치 위젯이 남았습니다."));
+                    if (Index >= PartySize)
+                    {
+                        if (Card && Card->IsVisible()) return End(Key + TEXT("에 빈 파티 슬롯이 표시됩니다."));
+                        continue;
+                    }
+                    if (!Fits(Card, Screen)) return End(Key + TEXT(" 카드가 보이지 않거나 잘렸습니다."));
+                    const FSlateRect Bounds = Card->GetCachedGeometry().GetRenderBoundingRect();
+                    const bool bCorrectSide = bEnemy ? Bounds.Bottom <= StartBounds.Top + 1.f : Bounds.Top >= StartBounds.Bottom - 1.f;
+                    const float EdgeGap = bEnemy ? Bounds.Top - Screen.Top : Screen.Bottom - Bounds.Bottom;
+                    if (!bCorrectSide || Bounds.Left < PreviousRight - 1.f
+                        || Bounds.GetSize2f().Y < Height * 0.30f || EdgeGap > Height * 0.15f) return End(Key + TEXT("의 상하 배치 또는 카드 간격을 확인하세요."));
+                    PreviousRight = Bounds.Right;
+                    const FName ImageName(*FString::Printf(TEXT("%s_%d"), bEnemy ? TEXT("Portrait") : TEXT("AllyPortrait"), Index));
+                    const UImage* Portrait = Cast<UImage>(Preview->GetWidgetFromName(ImageName));
+                    const UTextBlock* Name = Cast<UTextBlock>(Preview->GetWidgetFromName(FName(*(Key + TEXT("Name")))));
+                    const UTextBlock* Profession = Cast<UTextBlock>(Preview->GetWidgetFromName(FName(*(Key + TEXT("Class")))));
+                    if (!Fits(Portrait, Bounds) || !Fits(Name, Bounds)
+                        || !Fits(Profession, Bounds)) return End(Key + TEXT(" 카드 안의 초상화·이름·직업이 보이지 않거나 잘렸습니다."));
+                    const UTextureRenderTarget2D* Target = Cast<UTextureRenderTarget2D>(Portrait->GetBrush().GetResourceObject());
+                    if (!IsValid(Target) || Images.FindKey(Target)
+                        || Target->SizeX <= 0 || Target->SizeY <= 0) return End(Key + TEXT("에 독립 렌더 타깃이 없습니다."));
+                    Images.Add(Portrait, Target);
+                    const FName ClassId = bEnemy ? Opponents[Index].ClassId : Allies[Index]->ClassId;
+                    const UProfessionBase* ExpectedClass = UProfessionBase::FindProfession(ClassId);
+                    const FString ExpectedName = bEnemy ? Opponents[Index].CharacterName : Allies[Index]->CharacterName.ToString();
+                    if (!ExpectedClass || !Profession->GetText().EqualTo(ExpectedClass->DisplayName)
+                        || Name->GetText().ToString() != ExpectedName) return End(Key + TEXT("에 표시된 이름 또는 직업 순서가 다릅니다."));
+                    if (bEnemy)
+                    {
+                        PreviewNames.Add(ExpectedName);
+                        PreviewClasses.Add(Run->GetTargetRunState().SnapshotClasses.FindRef(ClassId));
+                    }
+                }
+            }
+            for (bool bAllow : {false, true})
+            {
+                Preview->Refresh(View, bAllow);
+                if (Button->GetIsEnabled() != bAllow) return End(TEXT("PvP 시작 버튼이 진행 권한과 일치하지 않습니다."));
+                for (const auto& Entry : Images)
+                {
+                    if (Entry.Key->GetBrush().GetResourceObject() != Entry.Value) return End(TEXT("같은 편성의 권한 변경에서 초상화가 바뀌었습니다."));
+                }
             }
             if (!Button->IsVisible() || !Button->GetIsEnabled()) return End(TEXT("PvP 전투 시작 버튼이 표시되거나 활성화되지 않았습니다."));
             Button->OnClicked.Broadcast();
@@ -637,14 +680,10 @@ namespace StandaloneEntry
                 if (!PreviewNames.IsValidIndex(Index)
                     || Unit->RuntimeCharacterName.ToString() != PreviewNames[Index]
                     || FSoftClassPath(Unit->GetClass()) != PreviewClasses[Index]) return End(FString::Printf(TEXT("상대 %d번의 이름 또는 직업이 미리보기와 다릅니다."), Index + 1));
-                const FString MaxHP = FText::AsNumber(FMath::RoundToInt(Unit->GetAttributeSet()->GetMaxHP())).ToString();
-                const FString Speed = FText::AsNumber(Unit->GetCombatSpeed()).ToString();
-                if (!PreviewStats[Index].Contains(TEXT("/ ") + MaxHP + TEXT(" "))
-                    || !PreviewStats[Index].EndsWith(TEXT("속도 ") + Speed)) return End(TEXT("상대의 장비 장착 후 능력치와 미리보기가 다릅니다. ") + PreviewStats[Index]);
                 ++Index;
             }
             if (Index != PreviewNames.Num()) return End(TEXT("PvP 전투 상대 수가 미리보기와 다릅니다."));
-            Test->AddInfo(TEXT("PvP 상대 4명의 개별 초상화와 전투 출전 순서별 이름·직업 블루프린트를 확인했습니다."));
+            Test->AddInfo(FString::Printf(TEXT("양 팀 %d명씩의 초상화·이름·직업과 실제 상대 출전 순서를 확인했습니다."), PartySize));
             return End();
         }
 
@@ -732,6 +771,7 @@ namespace StandaloneEntry
         FAutomationTestBase* Test;
         FString Slot;
         EScenario Scenario;
+        int32 PartySize;
         FGuid RunId;
         TWeakObjectPtr<UWorld> PlacedWorld;
         TWeakObjectPtr<URunStateSubsystem> Run;
@@ -750,7 +790,6 @@ namespace StandaloneEntry
         double PreviewStarted = 0.0;
         uint64 PreviewFrame = 0;
         TArray<FString> PreviewNames;
-        TArray<FString> PreviewStats;
         TArray<FSoftClassPath> PreviewClasses;
         bool bFinished = false;
     };
@@ -775,7 +814,14 @@ namespace StandaloneEntry
             && URunStateSubsystem::ResolveCheckpointSlot(Args) == Slot;
         if (!Test.TestTrue(TEXT("새 UUID가 붙은 전용 슬롯이 필요합니다."), bIsolated)) return false;
         if (!Test.TestFalse(TEXT("기존 저장 파일을 보존하고 검증을 중단합니다."), SlotExists(Slot))) return false;
-        ADD_LATENT_AUTOMATION_COMMAND(FEntryCommand(&Test, Slot, Scenario));
+        int32 PartySize = 4;
+        FString RequestedSize;
+        if (Scenario == EScenario::PvpPortraits && FParse::Value(Args, TEXT("PvpPortraitPartySize="), RequestedSize))
+        {
+            const bool bValidSize = LexTryParseString(PartySize, *RequestedSize) && FMath::IsWithinInclusive(PartySize, 1, 4);
+            if (!Test.TestTrue(TEXT("PvP 초상화 검사의 파티 인원은 1명에서 4명까지입니다."), bValidSize)) return false;
+        }
+        ADD_LATENT_AUTOMATION_COMMAND(FEntryCommand(&Test, Slot, Scenario, PartySize));
         return true;
     }
 }

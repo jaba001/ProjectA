@@ -35,9 +35,9 @@ namespace
 
     void ConfigurePortraitCapture(USceneCaptureComponent2D* Capture)
     {
-        // Leave headroom for helmets while filling the frame with the head and shoulders.
-        // 투구 위에 여백을 남기고 머리와 어깨가 화면을 채우도록 잡습니다.
-        const FVector Center(0.0, 0.0, 64.0);
+        // The stage origin marks the head joint. Allow space above the face for hair and helmets.
+        // 무대 원점을 머리 관절에 맞추고 얼굴 위에 머리카락과 투구를 위한 공간을 둡니다.
+        const FVector Center(0.0, 0.0, 5.0);
         const FVector Direction = FRotator(1.0, 17.0, 0.0).Vector();
         const double Distance = 37.5 / FMath::Tan(FMath::DegreesToRadians(15.0));
         Capture->Modify();
@@ -48,6 +48,7 @@ namespace
         Capture->TextureTarget = nullptr;
         Capture->bCaptureEveryFrame = false;
         Capture->bCaptureOnMovement = false;
+        Capture->bOverrideVirtualTextureThrottle = true;
         Capture->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
         Capture->PostProcessBlendWeight = 1.0f;
         FPostProcessSettings& Settings = Capture->PostProcessSettings;
