@@ -35,6 +35,7 @@
 #include "Grid/Combat/CombatGridManager.h"
 #include "Grid/Combat/CombatGridTile.h"
 #include "Net/UnrealNetwork.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Unit/UnitBase.h"
 
 namespace
@@ -537,8 +538,16 @@ bool ACombatRoundCoordinator::PersistPlanningCheckpoint(FText& OutError) const
         OutError = FText::GetEmpty();
         return true;
     }
+    TRACE_CPUPROFILER_EVENT_SCOPE(ProjectA_PlanningCheckpoint);
+    // Split capture from commit; commit minus the Run save log is state publication and UI refresh.
+    // 수집과 확정을 나눠 측정하며, 확정에서 Run 저장 로그를 뺀 값이 상태 게시와 UI 갱신 시간입니다.
+    const double Started = FPlatformTime::Seconds();
     FCombatCheckpointData Checkpoint;
-    return CapturePlanningCheckpoint(Checkpoint, OutError) && Run->CommitCombatCheckpoint(Checkpoint, OutError);
+    const bool bCaptured = CapturePlanningCheckpoint(Checkpoint, OutError);
+    const double Captured = FPlatformTime::Seconds();
+    const bool bCommitted = bCaptured && Run->CommitCombatCheckpoint(Checkpoint, OutError);
+    UE_LOG(LogProjectA, Log, TEXT("[Perf] Planning checkpoint Capture=%.1fms Commit=%.1fms Saved=%d / 준비 체크포인트 저장 시간"), (Captured - Started) * 1000.0, (FPlatformTime::Seconds() - Captured) * 1000.0, bCommitted ? 1 : 0);
+    return bCommitted;
 }
 
 bool ACombatRoundCoordinator::RetryPlanningCheckpoint(FText& OutError)
