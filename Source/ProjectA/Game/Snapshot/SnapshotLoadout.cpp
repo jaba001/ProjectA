@@ -92,27 +92,41 @@ void SnapshotLoadout::PickItems(FName ClassId, int32 Tier, FRandomStream& Random
     const URunEquipmentCatalog& EquipmentCatalog = URunEquipmentCatalog::Get();
     const FGameplayTag Rarity = GetTierRarity(Tier);
     FRunPartyMember Wearer = MakeWearer(ClassId, FCharacterAppearanceSelection(), {});
-    // Weapons keep the profession's starting shape (same equipment profile) at the tier's grade.
-    // 무기는 직업 시작 무기와 같은 장비 프로필을 유지하며 단계 등급으로 고릅니다.
+    // Keep exact-profile draws stable and check equivalent grips before falling back to other grades.
+    // 동일 프로필 추첨은 유지하고 다른 등급으로 넘어가기 전에 같은 장착 형태의 후보를 확인합니다.
     for (const FRunStartingEquipment& Starting : Profession->StartingEquipment)
     {
         const FRunItemDefinition* Base = Catalog.FindByPredicate([&Starting](const FRunItemDefinition& Item) { return !Item.ItemId.IsNone() && Starting.Matches(Item.ItemId, Item.Asset); });
         const FRunEquipmentProfile* BaseProfile = Base ? EquipmentCatalog.ResolveProfile(*Base) : nullptr;
         if (!BaseProfile) continue;
         TArray<const FRunItemDefinition*> Graded;
+        TArray<const FRunItemDefinition*> Compatible;
         TArray<const FRunItemDefinition*> Any;
+        const FGameplayTagContainer Occupied = URunEquipmentCatalog::GetOccupiedSlots(*BaseProfile, Starting.SlotTag);
         for (const FRunItemDefinition& Item : Catalog)
         {
-            if (!IsDummyCandidate(Item)
-                || OutItemIds.Contains(Item.ItemId)
-                || EquipmentCatalog.ResolveProfile(Item) != BaseProfile) continue;
-            Any.Add(&Item);
-            if (Item.CatalogRarityTag == Rarity) Graded.Add(&Item);
+            if (!IsDummyCandidate(Item) || OutItemIds.Contains(Item.ItemId)) continue;
+            const FRunEquipmentProfile* Profile = EquipmentCatalog.ResolveProfile(Item);
+            if (!Profile) continue;
+            if (Profile == BaseProfile)
+            {
+                Any.Add(&Item);
+                if (Item.CatalogRarityTag == Rarity) Graded.Add(&Item);
+            }
+            else if (Item.CatalogRarityTag == Rarity
+                && !Occupied.IsEmpty()
+                && BaseProfile->RequiredTags.Matches(Item.Tags)
+                && Profile->RequiredTags.Matches(Base->Tags)
+                && URunEquipmentCatalog::GetOccupiedSlots(*Profile, Starting.SlotTag) == Occupied)
+            {
+                Compatible.Add(&Item);
+            }
         }
         // Prefer the actual starter at tier zero. A second dagger must still use a distinct ID.
         // 첫 등급에는 실제 시작 장비를 우선하고 두 번째 단검은 별개 ID로 고릅니다.
         if (Tier == 0 && Graded.Contains(Base)) Graded = {Base};
-        if (!TryPick(Wearer, Graded, Random, OutItemIds)) TryPick(Wearer, Any, Random, OutItemIds);
+        if (TryPick(Wearer, Graded, Random, OutItemIds)) continue;
+        if (!TryPick(Wearer, Compatible, Random, OutItemIds)) TryPick(Wearer, Any, Random, OutItemIds);
     }
     // One armor piece per body slot; the first tier also allows green helmets so AI lines appear early.
     // 부위마다 방어구 하나를 두며 첫 단계는 AI 줄이 일찍 보이도록 초록 투구도 허용합니다.

@@ -89,7 +89,19 @@ bool FSnapshotDummyStageTableTest::RunTest(const FString& Parameters)
                     if (!TestNotNull(TEXT("직업별 시작 무기"), Base) || !TestNotNull(TEXT("더미가 착용한 무기"), Worn)) return false;
                     TestTrue(TEXT("더미가 실제 무기 착용"), Worn->Tags.HasTag(RunItemShopCatalog::GetWeaponTag()));
                     const FRunEquipmentProfile* BaseProfile = Equipment.ResolveProfile(*Base);
-                    TestTrue(TEXT("더미의 손별 장비 형태 유지"), BaseProfile && Equipment.ResolveProfile(*Worn) == BaseProfile);
+                    const FRunEquipmentProfile* WornProfile = Equipment.ResolveProfile(*Worn);
+                    if (!TestNotNull(TEXT("시작 무기 프로필"), BaseProfile) || !TestNotNull(TEXT("더미 무기 프로필"), WornProfile)) return false;
+                    if (BaseProfile != WornProfile)
+                    {
+                        // A different mesh grip must still fit the same hand, weapon type and stage grade.
+                        // 메시 손잡이 설정이 달라도 같은 손의 장착 형태, 무기 종류와 구간 등급을 모두 지켜야 합니다.
+                        const FGameplayTag Anchor = Profession->StartingEquipment[Hand].SlotTag;
+                        const FGameplayTagContainer Occupied = URunEquipmentCatalog::GetOccupiedSlots(*BaseProfile, Anchor);
+                        TestTrue(TEXT("더미의 손별 장비 형태 유지"), !Occupied.IsEmpty() && URunEquipmentCatalog::GetOccupiedSlots(*WornProfile, Anchor) == Occupied);
+                        TestTrue(TEXT("직업 시작 무기의 종류 유지"), BaseProfile->RequiredTags.Matches(Worn->Tags) && WornProfile->RequiredTags.Matches(Base->Tags));
+                        const TCHAR* Grades[] = {TEXT("흰색"), TEXT("파란색"), TEXT("보라색"), TEXT("주황색")};
+                        TestEqual(TEXT("다른 프로필의 무기는 구간 등급과 일치"), Worn->CatalogRarityTag, RunItemShopCatalog::ResolveRarityTag(Grades[(Stage - 1) * 4 / Rules.Num()]));
+                    }
                     if (Stage == 1) TestTrue(TEXT("첫 회차에 기본 무기 우선"), Member.EquipmentIds.Contains(Base->ItemId));
                 }
             }

@@ -61,6 +61,35 @@ bool FSnapshotLoadoutTest::RunTest(const FString& Parameters)
             TestTrue(*FString::Printf(TEXT("%s tier %d resolves the same visuals without loading meshes"), ClassId, Tier), bSameVisuals);
         }
     }
+    // A staff with a different mesh grip can satisfy the requested grade. A two-handed sword cannot replace the sword and shield.
+    // 메시 손잡이 설정이 다른 지팡이도 해당 등급에 맞춰 뽑되 검과 방패를 양손검으로 바꾸지 않습니다.
+    const TCHAR* Grades[] = {TEXT("흰색"), TEXT("파란색"), TEXT("보라색"), TEXT("주황색")};
+    const FGameplayTag Staff = FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.StaffWand"));
+    const FGameplayTag Sword = FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Sword"));
+    for (int32 Tier = 0; Tier < UE_ARRAY_COUNT(Grades); ++Tier)
+    {
+        const FGameplayTag Rarity = RunItemShopCatalog::ResolveRarityTag(Grades[Tier]);
+        for (const int32 Seed : {0, 1, 37, 104729})
+        {
+            FRandomStream Random(Seed);
+            TArray<FName> Picks;
+            SnapshotLoadout::PickItems(TEXT("Mage"), Tier, Random, Catalog, Picks);
+            const FRunItemDefinition* Weapon = Catalog.FindByPredicate([&](const FRunItemDefinition& Item) { return Picks.Contains(Item.ItemId) && Item.Tags.HasTag(Staff); });
+            if (!TestNotNull(TEXT("마법사 더미의 양손 지팡이"), Weapon)) return false;
+            TestTrue(TEXT("지팡이 종류와 점유 슬롯 유지"), Weapon->Tags.HasTag(RunItemCatalog::GetTwoHandedTag()));
+            TestEqual(FString::Printf(TEXT("지팡이 %s 등급 유지, 시드 %d"), Grades[Tier], Seed), Weapon->CatalogRarityTag, Rarity);
+            SnapshotLoadout::PickItems(TEXT("Warrior"), Tier, Random, Catalog, Picks);
+            const FRunItemDefinition* Blade = Catalog.FindByPredicate([&](const FRunItemDefinition& Item) { return Picks.Contains(Item.ItemId) && Item.Tags.HasTag(Sword); });
+            if (!TestNotNull(TEXT("전사 더미의 검"), Blade)) return false;
+            TestFalse(TEXT("한손검 대신 양손검 선택 금지"), Blade->Tags.HasTag(RunItemCatalog::GetTwoHandedTag()));
+        }
+    }
+    FPartySnapshotMember SavedMage;
+    SavedMage.ClassId = TEXT("Mage");
+    SavedMage.EquipmentIds = {TEXT("Common_Staff_Verdure")};
+    FRunPartyMember SavedWearer;
+    SnapshotLoadout::BuildMember(SavedMage, {}, Catalog, SavedWearer);
+    TestTrue(TEXT("이미 저장된 초록 지팡이는 등급을 다시 뽑지 않음"), SavedWearer.Items.Num() == 1 && SavedWearer.Items[0].ItemId == SavedMage.EquipmentIds[0]);
     // A restricted helmet cannot fill an empty pool, but its saved ID must still resolve.
     // 특산·유니크 투구는 일반 후보가 없어도 지급하지 않으며 저장된 ID로는 착용할 수 있습니다.
     for (FGameplayTag Source : {RunItemCatalog::GetTownSpecialtyTag(), RunItemCatalog::GetMonsterUniqueTag()})
