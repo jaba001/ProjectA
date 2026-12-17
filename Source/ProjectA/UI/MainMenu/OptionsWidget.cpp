@@ -162,7 +162,7 @@ void UOptionsWidget::NativeOnInitialized()
     Status = AddText(Content, FText::GetEmpty(), 16, 16.0f);
     UHorizontalBox* Actions = WidgetTree->ConstructWidget<UHorizontalBox>();
     Content->AddChildToVerticalBox(Actions);
-    ApplyButton = CreateButton(TEXT("ApplyOptionsButton"), NSLOCTEXT("Options", "Apply", "적용 및 저장"));
+    ApplyButton = CreateButton(TEXT("ApplyOptionsButton"), FText::FromString(TEXT("적용·저장")));
     ApplyButton->OnClicked.AddUniqueDynamic(this, &UOptionsWidget::ApplyOptions);
     UHorizontalBoxSlot* ApplySlot = Actions->AddChildToHorizontalBox(ApplyButton);
     ApplySlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
