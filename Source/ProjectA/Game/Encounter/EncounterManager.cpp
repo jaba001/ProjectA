@@ -664,7 +664,10 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
             Snapshot = *Opponent;
         }
         else if (!UPartySnapshotLibrary::LoadSnapshot(Definition->OpponentSnapshotSlot, Snapshot, FlowMessage)) return false;
-        if (!Definition->SnapshotCatalog->ValidateForEncounter(Snapshot, Arena->EnemyCoords.Num(), FlowMessage))
+        // Validation and the builds spawned below read the item catalog once between them.
+        // 검증과 아래에서 생성할 빌드가 아이템 카탈로그를 합쳐서 한 번만 읽습니다.
+        FSnapshotItemCatalog ItemCatalog;
+        if (!Definition->SnapshotCatalog->ValidateForEncounter(Snapshot, Arena->EnemyCoords.Num(), FlowMessage, &ItemCatalog))
         {
             return false;
         }
@@ -683,7 +686,7 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
                 return false;
             }
             FormationTiles.Add(Tile);
-            if (!Definition->SnapshotCatalog->ResolveBuild(Member, SnapshotBuilds.AddDefaulted_GetRef(), FlowMessage))
+            if (!Definition->SnapshotCatalog->ResolveBuild(Member, SnapshotBuilds.AddDefaulted_GetRef(), FlowMessage, &ItemCatalog))
             {
                 return false;
             }
