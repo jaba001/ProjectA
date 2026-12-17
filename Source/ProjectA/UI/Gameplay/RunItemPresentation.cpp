@@ -6,6 +6,8 @@
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Combat/Round/CombatRoundTypes.h"
+#include "Combat/Round/CombatSkillVariants.h"
+#include "Game/Run/RunItemAiRules.h"
 #include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunItemPassives.h"
 #include "Game/Run/RunWeaponActives.h"
@@ -145,6 +147,9 @@ FText RunItemPresentation::PotionEffect(const FRunPotionDefinition& Potion)
 
 FText RunItemPresentation::BaseName(const FRunItemDefinition& Item)
 {
+    // Different items can share a mesh while keeping distinct names in the run.
+    // 외형이 같은 장비도 여정에 저장된 개별 아이템 이름을 유지합니다.
+    if (!Item.ItemId.IsNone() && !Item.DisplayName.IsEmpty()) return Item.DisplayName;
     return ProjectALocalization::AssetName(Item.Asset, Item.DisplayName.IsEmpty() ? FText::FromString(Item.Asset.GetAssetName()) : Item.DisplayName);
 }
 
@@ -230,22 +235,21 @@ FText RunItemPresentation::DesignStats(const FRunItemDefinition& Item)
     return FText::Join(FText::AsCultureInvariant(TEXT("\n")), Lines);
 }
 
+FText RunItemPresentation::Description(const FRunItemDefinition& Item)
+{
+    TArray<FText> Lines = {EquipmentDetails(Item)};
+    for (const FItemSkillDetails& Skill : SkillDetails(Item))
+    {
+        Lines.Add(FText::Format(FText::FromString(TEXT("\n액티브 · {0}")), Skill.Name));
+        if (!Skill.Description.IsEmpty()) Lines.Add(Skill.Description);
+        if (!Skill.Stats.IsEmpty()) Lines.Add(Skill.Stats);
+    }
+    return FText::Join(FText::FromString(TEXT("\n")), Lines);
+}
+
 FText RunItemPresentation::Tooltip(const FRunItemDefinition& Item, const TArray<FRunWeaponRarityRule>& Rarities)
 {
-    TArray<FText> Lines;
-    Lines.Add(Name(Item, Rarities));
-    const FText Stats = DesignStats(Item);
-    if (!Stats.IsEmpty()) Lines.Add(Stats);
-    const FText Skills = GrantedSkills(Item);
-    if (!Skills.IsEmpty()) Lines.Add(Skills);
-    // Design effects and drawbacks are shown as authored text.
-    // 기획 효과와 단점은 작성된 문구 그대로 표시합니다.
-    if (const FRunItemDesignEntry* Design = RunItemCatalog::FindEntry(Item.ItemId))
-    {
-        if (!Design->Effect.IsEmpty()) Lines.Add(FText::Format(NSLOCTEXT("RunItem", "DesignEffect", "효과: {0}"), FText::FromString(Design->Effect)));
-        if (!Design->Drawback.IsEmpty() && Design->Drawback != TEXT("-")) Lines.Add(FText::Format(FText::FromString(TEXT("활용·제약 · {0}")), FText::FromString(Design->Drawback)));
-    }
-    return FText::Join(FText::AsCultureInvariant(TEXT("\n")), Lines);
+    return FText::Join(FText::FromString(TEXT("\n")), TArray<FText>{Name(Item, Rarities), Description(Item)});
 }
 
 namespace
@@ -312,18 +316,28 @@ FText RunItemPresentation::EquipmentDetails(const FRunItemDefinition& Item)
     TArray<FText> Lines = {EquipmentSlotDescription(Item)};
     const FText Stats = DesignStats(Item);
     if (!Stats.IsEmpty()) Lines.Add(Stats);
-    if (const FRunItemDesignEntry* Design = RunItemCatalog::FindEntry(Item.ItemId))
+    if (Item.AmmoCapacity > 0 && Item.AmmoCapacity < CombatRoundRules::MaximumAmmo) Lines.Add(FText::FromString(TEXT("활 스킬에 사용하며 전투마다 보충됩니다.")));
+
+    // Use the actual saved rules and tags for effects. The catalog also contains unimplemented design notes.
+    // 효과는 저장된 규칙과 태그를 따릅니다. 카탈로그 원문에는 아직 적용되지 않은 기획 내용도 있습니다.
+    const FText AI = RunItemAiRules::Description(Item.AiRules);
+    if (!AI.IsEmpty()) Lines.Add(FText::Format(FText::FromString(TEXT("전투 AI · {0}")), AI));
+    for (const FGameplayTag& Tag : Item.Tags)
     {
-        const bool bTown = Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag());
-        const bool bMonster = Item.Tags.HasTag(RunItemCatalog::GetMonsterUniqueTag());
-        if (bTown || bMonster) Lines.Add(FText::FromString((bTown ? TEXT("마을 특산 · ") : TEXT("몬스터 유니크 · ")) + Design->Acquisition));
-        for (const FGameplayTag& Tag : Item.Tags)
+        if (const RunItemPassives::FRule* Passive = RunItemPassives::Find(Tag))
         {
-            const RunItemPassives::FRule* Passive = RunItemPassives::Find(Tag);
-            if (!Passive) continue;
-            if (!Design->Effect.IsEmpty()) Lines.Add(FText::FromString(Design->Effect));
-            if (Passive->Interval > 0.f) Lines.Add(FText::FromString(FString::Printf(TEXT("패시브 재사용 대기시간 %g초"), Passive->Interval)));
+            const FText Effect = RunItemPassives::Description(*Passive);
+            if (!Effect.IsEmpty()) Lines.Add(FText::Format(FText::FromString(TEXT("패시브 · {0}")), Effect));
         }
+        const FText Modifier = CombatSkillVariants::ModifierDescription(Tag);
+        if (!Modifier.IsEmpty()) Lines.Add(FText::Format(FText::FromString(TEXT("스킬 변형 · {0}")), Modifier));
+    }
+    const bool bTown = Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag());
+    const bool bMonster = Item.Tags.HasTag(RunItemCatalog::GetMonsterUniqueTag());
+    if (bTown || bMonster)
+    {
+        const FRunItemDesignEntry* Design = RunItemCatalog::FindEntry(Item.ItemId);
+        if (Design) Lines.Add(FText::FromString((bTown ? TEXT("마을 특산 · ") : TEXT("몬스터 유니크 · ")) + Design->Acquisition));
     }
     return FText::Join(FText::FromString(TEXT("\n")), Lines);
 }

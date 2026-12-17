@@ -36,6 +36,22 @@ bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
         if (Preview.IsEmpty()) continue;
         ++Count;
         const FString Id = Item.ItemId.ToString();
+        for (const RunWeaponActives::FPreview& Detail : Preview)
+        {
+            const FString Label = Id + TEXT(" · ") + Detail.Name.ToString();
+            const FString Values = Detail.Values.ToString();
+            const FString Description = Detail.Condition.ToString();
+            TestFalse(*Label, Description.IsEmpty());
+            TestTrue(*Label, Values.Contains(TEXT("선딜")) && Values.Contains(TEXT("충전")));
+            const FName SkillId = Detail.Tag.GetTagName();
+            if (SkillId == TEXT("Skill.Active.Cleave")) TestTrue(*Label, Description.Contains(TEXT("140%")) && Description.Contains(TEXT("폭 +30%")));
+            if (SkillId == TEXT("Skill.Active.BloodEdge")) TestTrue(*Label, Values.Contains(TEXT("출혈 2")) && Description.Contains(TEXT("+20%")));
+            if (SkillId == TEXT("Skill.Active.Fire")) TestTrue(*Label, Values.Contains(TEXT("화상 4")) && Description.Contains(TEXT("35%")));
+            if (SkillId == TEXT("Skill.Active.GuardHit")) TestTrue(*Label, Values.Contains(TEXT("1%당 위력 0.5")));
+            if (SkillId == TEXT("Skill.Active.Ward")) TestTrue(*Label, Values.Contains(TEXT("보호막 12")));
+            if (SkillId == TEXT("Skill.Active.Heal")) TestTrue(*Label, Values.Contains(TEXT("HP 회복 18")));
+            if (SkillId == TEXT("Skill.Active.Venom")) TestTrue(*Label, Values.Contains(TEXT("중독 3")) && Description.Contains(TEXT("중독 2")));
+        }
         FRunEquipmentVisual Main;
         Main.SlotTag = URunEquipmentCatalog::GetWeaponSlot(0);
         Main.WeaponSkillAssets = Item.FixedSkills;

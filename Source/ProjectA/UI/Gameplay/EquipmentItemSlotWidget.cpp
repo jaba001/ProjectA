@@ -131,6 +131,28 @@ void UEquipmentItemSlotWidget::RefreshSlot(FGuid InCharacterId, int32 InRevision
     bCanDrag = bAllowDrag && Item && (bEquipmentSlot || bSupported);
     RefreshSlotVisuals(Item, EmptyIcon, SlotLabel, bSupported);
     ResetDropHighlight();
+
+    // Share the same tooltip even when a designer slot replaces the normal visuals.
+    // 디자이너 슬롯이 기본 표시를 대체해도 같은 상세 툴팁을 사용합니다.
+    const FText State = !Item ? FText::GetEmpty() : bEquipmentSlot ? FText::FromString(TEXT("장착 중")) : FText::FromString(bSupported ? TEXT("보관 중") : TEXT("장착 미지원"));
+    if (StateText)
+    {
+        StateText->SetText(State);
+        StateText->SetVisibility(Item && !bListPresentation ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    }
+    if (!Item)
+    {
+        SetToolTip(nullptr);
+        SetToolTipText(FText::Format(FText::FromString(TEXT("{0} · 미장착\n지원하는 아이템을 상점에서 이 슬롯으로 끌어 장착하세요.")), SlotLabel));
+        return;
+    }
+    if (!ItemTooltip) ItemTooltip = CreateWidget<UShopItemTooltipWidget>(GetOwningPlayer());
+    ItemTooltip->ConfigureInventory(*Item, DisplayedRarities, State);
+    if (GetToolTip() != ItemTooltip)
+    {
+        SetToolTipText(FText::GetEmpty());
+        SetToolTip(ItemTooltip);
+    }
 }
 
 void UEquipmentItemSlotWidget::RefreshSlotVisuals(const FRunItemDefinition* Item, FName EmptyIcon, const FText& SlotLabel, bool bSupported)
@@ -158,27 +180,6 @@ void UEquipmentItemSlotWidget::RefreshSlotVisuals(const FRunItemDefinition* Item
     Theme.StyleText(ItemText, false, bListPresentation ? 16 : 13);
     if (const FRunWeaponRarityRule* Rarity = RunItemPresentation::FindRarity(DisplayedItem, DisplayedRarities)) ItemText->SetColorAndOpacity(Rarity->Color);
     ItemText->SetText(bListPresentation && Item ? FText::Format(NSLOCTEXT("Equipment", "ListItem", "{0} (1)"), ItemName) : ItemName);
-    StateText->SetText(!Item ? FText::GetEmpty() : bEquipmentSlot ? NSLOCTEXT("Equipment", "Equipped", "장착 중") : bSupported ? NSLOCTEXT("Equipment", "Stored", "보관 중") : NSLOCTEXT("Equipment", "Unsupported", "장착 미지원"));
-    StateText->SetVisibility(Item && !bListPresentation ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-    if (Item)
-    {
-        // Cache the shared item details on refresh; hovering never changes equipment or loads a new random copy.
-        // 갱신 시 공통 아이템 상세를 보관하며 hover로 장비를 바꾸거나 새 사본을 추첨하지 않습니다.
-        if (!ItemTooltip) ItemTooltip = CreateWidget<UShopItemTooltipWidget>(GetOwningPlayer());
-        const FText Hint = bCanDrag ? bEquipmentSlot ? NSLOCTEXT("Equipment", "TooltipUnequipHint", "가방으로 끌어 해제할 수 있습니다.") : NSLOCTEXT("Equipment", "TooltipEquipHint", "장비 슬롯으로 끌어 장착할 수 있습니다.") : FText::GetEmpty();
-        const FText Status = Hint.IsEmpty() ? StateText->GetText() : FText::Format(NSLOCTEXT("Equipment", "TooltipItemState", "{0}\n{1}"), StateText->GetText(), Hint);
-        ItemTooltip->ConfigureInventory(*Item, DisplayedRarities, Status);
-        if (GetToolTip() != ItemTooltip)
-        {
-            SetToolTipText(FText::GetEmpty());
-            SetToolTip(ItemTooltip);
-        }
-    }
-    else
-    {
-        SetToolTip(nullptr);
-        SetToolTipText(FText::Format(NSLOCTEXT("Equipment", "EmptySlotTooltip", "{0} · 미장착\n지원하는 아이템을 상점에서 이 슬롯으로 끌어 장착하세요."), SlotLabel));
-    }
 }
 
 FReply UEquipmentItemSlotWidget::NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& KeyEvent)

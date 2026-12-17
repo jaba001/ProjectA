@@ -23,6 +23,8 @@ public:
 
 namespace CombatSkillVariants
 {
+    PROJECTA_API FText ModifierDescription(FGameplayTag Tag);
+
     struct FDelayedHit
     {
         int32 TargetId = INDEX_NONE;

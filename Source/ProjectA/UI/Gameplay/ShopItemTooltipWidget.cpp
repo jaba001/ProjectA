@@ -93,12 +93,10 @@ void UShopItemTooltipWidget::NativeOnInitialized()
     ItemName = AddText(Identity, 18, HeaderWidth, true);
     PriceStatus = AddText(Identity, 16, HeaderWidth);
     EquipmentText = AddText(Content, 16, ContentWidth);
-    Theme.AddDivider(WidgetTree, Content);
-    AddText(Content, 18, ContentWidth, true)->SetText(NSLOCTEXT("ShopItemTooltip", "SkillsHeading", "부여 스킬"));
     SkillList = WidgetTree->ConstructWidget<UVerticalBox>();
     Content->AddChildToVerticalBox(SkillList);
-    EmptySkills = AddText(SkillList, 16, ContentWidth);
-    EmptySkills->SetText(NSLOCTEXT("ShopItemTooltip", "NoSkills", "부여된 스킬 없음"));
+    Theme.AddDivider(WidgetTree, SkillList);
+    AddText(SkillList, 18, ContentWidth, true)->SetText(FText::FromString(TEXT("액티브")));
     Theme.AddDivider(WidgetTree, Content);
     FooterHint = AddText(Content, 16, ContentWidth);
 }
@@ -116,12 +114,12 @@ void UShopItemTooltipWidget::AddSkillRow()
 void UShopItemTooltipWidget::ConfigureItem(const FRunItemDefinition& Item, const TArray<FRunWeaponRarityRule>& Rarities, const FText& Status)
 {
     const FText Summary = Status.IsEmpty() ? FText::Format(NSLOCTEXT("ShopItemTooltip", "Price", "가격 {0}G"), FText::AsNumber(Item.Price)) : FText::Format(NSLOCTEXT("ShopItemTooltip", "PriceStatus", "가격 {0}G · {1}"), FText::AsNumber(Item.Price), Status);
-    ConfigureDetails(Item, Rarities, Summary, NSLOCTEXT("ShopItemTooltip", "EquipHint", "구매한 아이템은 인벤토리에 보관됩니다. 상점에서 캐릭터에게 장착하면 부여 스킬을 사용할 수 있습니다."));
+    ConfigureDetails(Item, Rarities, Summary, FText::FromString(TEXT("구매한 장비는 가방에 보관됩니다. 상점에서 장착할 수 있습니다.")));
 }
 
 void UShopItemTooltipWidget::ConfigureInventory(const FRunItemDefinition& Item, const TArray<FRunWeaponRarityRule>& Rarities, const FText& State)
 {
-    ConfigureDetails(Item, Rarities, State, NSLOCTEXT("ItemTooltip", "InventoryHint", "장비 변경은 상점에서 가능합니다. 장비 슬롯으로 끌어 장착하고, 가방으로 끌어 해제합니다."));
+    ConfigureDetails(Item, Rarities, State, FText::FromString(TEXT("상점에서 장비를 끌어 장착하거나 해제할 수 있습니다.")));
 }
 
 void UShopItemTooltipWidget::ConfigureReward(const FRunItemDefinition& Item, const TArray<FRunWeaponRarityRule>& Rarities, const FText& State)
@@ -148,7 +146,7 @@ void UShopItemTooltipWidget::ConfigureDetails(const FRunItemDefinition& Item, co
     // 해석한 표시값만 위젯에 저장하고 행을 재사용하며 변경되는 Run 뷰의 참조는 보관하지 않습니다.
     const TArray<RunItemPresentation::FItemSkillDetails> Skills = RunItemPresentation::SkillDetails(Item);
     while (SkillRows.Num() < Skills.Num()) AddSkillRow();
-    EmptySkills->SetVisibility(Skills.IsEmpty() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    SkillList->SetVisibility(Skills.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
     for (int32 Index = 0; Index < SkillRows.Num(); ++Index)
     {
         const bool bVisible = Skills.IsValidIndex(Index);

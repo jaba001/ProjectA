@@ -38,6 +38,7 @@ namespace RunItemPresentation
     FText SkillName(const USkillDefinitionDataAsset* Skill);
     FText SkillDescription(const USkillDefinitionDataAsset* Skill);
     PROJECTA_API FText GrantedSkills(const FRunItemDefinition& Item, bool bIncludeStats = true);
+    FText Description(const FRunItemDefinition& Item);
     FText Tooltip(const FRunItemDefinition& Item, const TArray<FRunWeaponRarityRule>& Rarities);
     // Slot placement and ammo text shared by every item of the same equipment profile; excludes per-item weapon damage.
     // 같은 장비 프로필의 모든 아이템에 공통인 장착 위치·탄약 문구이며 아이템별 무기 피해량은 제외합니다.

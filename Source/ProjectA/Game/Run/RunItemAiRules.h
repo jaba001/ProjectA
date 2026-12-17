@@ -15,6 +15,10 @@ namespace RunItemAiRules
     // Parses ';'-separated AI line tags in authored order, rejecting unknown tags, duplicates and lines that exceed their group limit.
     // ';'로 구분한 AI 줄 태그를 작성 순서대로 읽으며, 알 수 없는 태그·중복·그룹 한도를 넘는 줄을 거절합니다.
     PROJECTA_API bool Parse(const FString& Text, TArray<FGameplayTag>& OutRules, FString& OutError);
+
+    // Describe the equipped tactics in their authored order without a heading.
+    // 장비의 전술을 작성 순서대로 제목 없이 설명합니다.
+    PROJECTA_API FText Description(const TArray<FGameplayTag>& Rules);
 }
 
 // Helmet AI line tags read by the auto battle AI.

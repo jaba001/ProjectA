@@ -2,16 +2,19 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Blueprint/WidgetTree.h"
 #include "Components/Image.h"
 #include "Components/VerticalBox.h"
 #include "Components/WrapBox.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
+#include "Engine/Texture.h"
 #include "Game/Run/RunCheckpointStorage.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunTownLayout.h"
+#include "Game/Run/RunWeaponSkillRules.h"
 #include "Game/Town/TownLevelSubsystem.h"
 #include "Game/Town/TownBuilding.h"
 #include "HAL/FileManager.h"
@@ -24,8 +27,11 @@
 #include "RenderingThread.h"
 #include "RunEncounterPIEHelpers.h"
 #include "Tests/AutomationEditorCommon.h"
+#include "TextureCompiler.h"
 #include "TodoReviewWindowPlacement.h"
 #include "UI/Gameplay/InventoryWidget.h"
+#include "UI/Gameplay/RunItemPresentation.h"
+#include "UI/Gameplay/ShopItemTooltipWidget.h"
 #include "UI/Gameplay/WheatGearPanel.h"
 #include "UI/Gameplay/WheatShopWidget.h"
 #include "UI/MainMenu/CharacterCreationWidget.h"
@@ -34,6 +40,7 @@
 #include "UiTextLayoutAudit.h"
 #include "UnrealClient.h"
 #include "UObject/StrongObjectPtr.h"
+#include "Widgets/IToolTip.h"
 
 namespace WheatShopPIE
 {
@@ -164,6 +171,11 @@ namespace WheatShopPIE
                 if (!CheckPanelOrder(Shop, TEXT("MerchantSize"), TEXT("InventorySize"))
                     || !CheckPanelOrder(Shop, TEXT("InventorySize"), TEXT("EquipmentSize"))) return End();
                 if (!Capture(World, TEXT("05_Helmets"))) return End();
+                UVerticalBox* Cards = Cast<UVerticalBox>(Shop->GetWidgetFromName(TEXT("ShopActions")));
+                const FGameplayViewState View = FGameplayViewState::FromRun(Run, FText::GetEmpty());
+                const int32 Index = View.ItemShopState.Offers.IndexOfByPredicate([](const FRunItemShopOffer& Offer) { return !Offer.Item.AiRules.IsEmpty(); });
+                UWidget* Card = Cards ? Cards->GetChildAt(Index == INDEX_NONE ? 0 : Index) : nullptr;
+                if (!Test->TestNotNull(TEXT("A regular helmet offer is present."), Card) || !CaptureTooltip(World, Card, TEXT("05b_HelmetDetails"))) return End();
                 return Advance(EStep::Reenter, Click(Shop, TEXT("Button_LeaveShop")));
             }
             UInventoryWidget* Inventory = RunEncounterPIE::FindActiveScreen<UInventoryWidget>(Controller);
@@ -252,6 +264,33 @@ namespace WheatShopPIE
                 ExpectedItems = Buyer->Items.Num() + 1;
                 ExpectedRevision = Stock.Revision + 1;
                 UWheatOfferRow* Row = Cast<UWheatOfferRow>(List->GetChildAt(Selected));
+                if (!CaptureTooltip(World, Row, TEXT("01b_OfferDetails"))) return End();
+                // Reuse the same widget from a four-action weapon to passive and AI equipment, without changing the stock.
+                // 진열 데이터는 그대로 두고 액티브 네 개짜리 무기에서 패시브와 AI 장비로 같은 툴팁을 재사용합니다.
+                const TArray<FRunItemDefinition>& Catalog = Run->GetItemShopState().Catalog;
+                UShopItemTooltipWidget* Tooltip = CastChecked<UShopItemTooltipWidget>(Row->GetToolTip());
+                FRandomStream Random(17);
+                for (const FName Id : {FName(TEXT("Common_Bow_Orbit")), FName(TEXT("Common_Feet_Roll")), FName(TEXT("Armor_Head_Green_Executioner"))})
+                {
+                    const FRunItemDefinition* Sample = Catalog.FindByPredicate([Id](const FRunItemDefinition& Item) { return Item.ItemId == Id; });
+                    if (!Test->TestNotNull(*Id.ToString(), Sample)) return End();
+                    FRunItemDefinition Reward;
+                    FText Error;
+                    if (!Test->TestTrue(*Id.ToString(), RunWeaponSkillRules::Generate(*Sample, Run->GetWeaponSkillRules(), Random, Reward, Error))) return End();
+                    Tooltip->ConfigureReward(Reward, View.ItemRarities, FText::GetEmpty());
+                    // The editor may still be compiling the icon when the same frame requests a screenshot.
+                    // 같은 프레임에 캡처하므로 에디터에서 아직 컴파일 중인 아이콘만 기다립니다.
+                    TArray<UTexture*> Icons;
+                    Tooltip->WidgetTree->ForEachWidget([&Icons](UWidget* Child)
+                    {
+                        const UImage* Image = Cast<UImage>(Child);
+                        if (UTexture* Icon = Image ? Cast<UTexture>(Image->GetBrush().GetResourceObject()) : nullptr) Icons.Add(Icon);
+                    });
+                    if (!Test->TestEqual(TEXT("The reward tooltip has one item icon."), Icons.Num(), 1)) return End();
+                    FTextureCompilingManager::Get().FinishCompilation(Icons);
+                    if (!CaptureTooltip(World, Row, TEXT("01c_") + Id.ToString())) return End();
+                }
+                Row->RefreshOffer(Purchase, View);
                 return Advance(EStep::Buy, Click(Row, TEXT("SelectButton")));
             }
             if (Step == EStep::Buy)
@@ -279,7 +318,7 @@ namespace WheatShopPIE
                 Hand = RunEquipmentRules::CanDrop(*Buyer, ExpectedItems - 1, URunEquipmentCatalog::GetWeaponSlot(0), Error) ? 0 : 1;
                 ExpectedEquipmentRevision = Buyer->Equipment.Revision + 1;
                 UWheatGearCell* Cell = PurchasedCell(Gear);
-                if (!CheckIcon(Cell, TEXT("CellIcon"), Purchase.Item)) return End();
+                if (!CheckIcon(Cell, TEXT("CellIcon"), Purchase.Item) || !CaptureTooltip(World, Cell, TEXT("02a_BagDetails"))) return End();
                 UWidget* SlotWidget = Gear->GetWidgetFromName(Hand == 0 ? TEXT("MainHandCell") : TEXT("OffHandCell"));
                 return Advance(EStep::Equipped, Drag(Cell, SlotWidget, SlotWidget));
             }
@@ -290,7 +329,7 @@ namespace WheatShopPIE
                 if (!Test->TestEqual(TEXT("The selected hand holds the purchased item."), EquippedIndex, ExpectedItems - 1)) return End();
                 if (!Capture(World, TEXT("02b_Equipped"))) return End();
                 UWidget* SlotWidget = Gear->GetWidgetFromName(Hand == 0 ? TEXT("MainHandCell") : TEXT("OffHandCell"));
-                if (!CheckIcon(SlotWidget, TEXT("CellIcon"), Purchase.Item)) return End();
+                if (!CheckIcon(SlotWidget, TEXT("CellIcon"), Purchase.Item) || !CaptureTooltip(World, SlotWidget, TEXT("02c_EquippedDetails"))) return End();
                 return Advance(EStep::Unequipped, Drag(SlotWidget, Gear, Gear->GetWidgetFromName(TEXT("BagScroll"))));
             }
             if (Step == EStep::Unequipped)
@@ -324,6 +363,22 @@ namespace WheatShopPIE
             UUserWidget* Cell = Cast<UUserWidget>(Widget);
             UImage* Image = Cell ? Cast<UImage>(Cell->GetWidgetFromName(ImageName)) : nullptr;
             if (!Test->TestTrue(*ImageName.ToString(), RunEncounterPIE::IsWidgetVisible(Image))) return false;
+            UShopItemTooltipWidget* Tooltip = Cast<UShopItemTooltipWidget>(Cell->GetToolTip());
+            if (!Test->TestNotNull(TEXT("The item has a detailed tooltip."), Tooltip)) return false;
+            TArray<FString> Lines;
+            Tooltip->WidgetTree->ForEachWidget([&Lines](UWidget* Child)
+            {
+                if (const UTextBlock* Text = Cast<UTextBlock>(Child)) Lines.Add(Text->GetText().ToString());
+            });
+            const FString Name = Item.DisplayName.ToString();
+            const bool bShowsName = Lines.ContainsByPredicate([&Name](const FString& Line) { return Line.EndsWith(Name); });
+            if (!Test->TestTrue(TEXT("The tooltip matches the current item."), bShowsName)) return false;
+            for (const auto& Skill : RunItemPresentation::SkillDetails(Item))
+            {
+                if (!Test->TestTrue(TEXT("The tooltip shows the action, condition and values."), Lines.Contains(Skill.Name.ToString())
+                    && Lines.Contains(Skill.Description.ToString())
+                    && Lines.Contains(Skill.Stats.ToString()))) return false;
+            }
             const UObject* Texture = Image->GetBrush().GetResourceObject();
             return Test->TestEqual(*ImageName.ToString(), GetNameSafe(Texture), TEXT("T_Item_") + Item.ItemId.ToString());
         }
@@ -396,14 +451,34 @@ namespace WheatShopPIE
             return Test->TestTrue(TEXT("The next visit changes the destination."), Next.IsValid() && Next != Previous);
         }
 
-        bool Capture(UWorld* World, const FString& Name)
+        bool CaptureTooltip(UWorld* World, UWidget* Cell, const FString& Name)
+        {
+            // Exercise the real Slate tooltip without moving the desktop cursor.
+            // 데스크톱 커서를 움직이지 않고 실제 슬롯에 연결된 Slate 툴팁을 엽니다.
+            const TSharedPtr<IToolTip> Tooltip = Cell->TakeWidget()->GetToolTip();
+            if (!Test->TestTrue(TEXT("Slate exposes the item tooltip."), Tooltip.IsValid() && !Tooltip->IsEmpty())) return false;
+            FSlateApplication& Slate = FSlateApplication::Get();
+            Slate.SpawnToolTip(Tooltip.ToSharedRef(), Cell->GetCachedGeometry().GetAbsolutePositionAtCoordinates(FVector2D(0.5, 0.5)));
+            // Allow the auto-sized tooltip window to finish its first layout before reading back pixels.
+            // 크기를 자동으로 맞추는 툴팁 창의 첫 배치를 마친 뒤 화면을 읽습니다.
+            const TSharedPtr<SWindow> Window = Slate.FindWidgetWindow(Tooltip->AsWidget());
+            if (Window) Slate.ForceRedrawWindow(Window.ToSharedRef());
+            const bool bCaptured = Capture(World, Name, Tooltip->AsWidget());
+            Slate.CloseToolTip();
+            return bCaptured;
+        }
+
+        bool Capture(UWorld* World, const FString& Name, TSharedPtr<SWidget> Widget = nullptr)
         {
             if (!TodoReviewWindowPlacement::Ensure(Test, World)) return false;
-            const TSharedPtr<SViewport> Widget = World->GetGameViewport()->GetGameViewportWidget();
+            const bool bTooltip = Widget.IsValid();
+            if (!Widget) Widget = World->GetGameViewport()->GetGameViewportWidget();
             TArray<FColor> Pixels;
             FIntVector Size = FIntVector::ZeroValue;
             if (!Test->TestTrue(TEXT("Slate captured the gameplay viewport."), FSlateApplication::Get().TakeScreenshot(Widget.ToSharedRef(), Pixels, Size))) return false;
             if (!Test->TestTrue(TEXT("The captured viewport contains pixels."), !Pixels.IsEmpty() && Pixels.Num() == Size.X * Size.Y)) return false;
+            if (bTooltip && !Test->TestTrue(TEXT("The tooltip window has expanded to its content."), Size.X > 300
+                && Size.Y > 100)) return false;
             for (FColor& Pixel : Pixels) Pixel.A = 255;
             TArray64<uint8> Png;
             FImageUtils::PNGCompressImageArray(Size.X, Size.Y, Pixels, Png);

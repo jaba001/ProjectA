@@ -69,7 +69,6 @@ void UWheatGearCell::RefreshSlotVisuals(const FRunItemDefinition* Item, FName Em
         CellIcon->SetRenderOpacity(0.4f);
         CellCaption->SetText(SlotLabel);
         CellCaption->SetColorAndOpacity(FLinearColor::FromSRGBColor(FColor(189, 200, 182)));
-        SetToolTipText(FText::Format(FText::FromString(TEXT("{0} · 미장착")), SlotLabel));
         return;
     }
 
@@ -80,9 +79,6 @@ void UWheatGearCell::RefreshSlotVisuals(const FRunItemDefinition* Item, FName Em
     IdleColor = FMath::Lerp(IdleColor, Color, 0.6f);
     CellCaption->SetColorAndOpacity(SlotLabel.IsEmpty() ? Color : FLinearColor::FromSRGBColor(FColor(251, 238, 208)));
     CellCaption->SetText(SlotLabel.IsEmpty() ? RunItemPresentation::BaseName(*Item) : SlotLabel);
-    TArray<FText> Details = {RunItemPresentation::Tooltip(*Item, DisplayedRarities), RunItemPresentation::EquipmentSlotDescription(*Item)};
-    if (bCanDrag) Details.Add(FText::FromString(SlotLabel.IsEmpty() ? TEXT("장비 칸으로 끌어 장착하세요.") : TEXT("가방으로 끌어 해제하세요.")));
-    SetToolTipText(FText::Join(FText::FromString(TEXT("\n")), Details));
 }
 
 void UWheatGearCell::UpdateSlotHighlight()

@@ -52,9 +52,6 @@ private:
     TObjectPtr<UVerticalBox> SkillList;
 
     UPROPERTY(Transient)
-    TObjectPtr<UTextBlock> EmptySkills;
-
-    UPROPERTY(Transient)
     TArray<TObjectPtr<UVerticalBox>> SkillRows;
 
     UPROPERTY(Transient)

@@ -42,6 +42,7 @@ namespace MainMenuPIE
         Options,
         BackFromOptions,
         Encyclopedia,
+        EquipmentDescription,
         BackFromEncyclopedia,
         Mode,
         BackFromMode,
@@ -210,7 +211,31 @@ namespace MainMenuPIE
             }
             if (Step == EStep::Encyclopedia && Screen->IsA<UEncyclopediaWidget>())
             {
+                if (!CastChecked<UEncyclopediaWidget>(Screen)->IsCatalogReady()) return false;
                 if (!Capture(World, TEXT("04_Encyclopedia"))) return End();
+                UButton* Shield = nullptr;
+                Screen->WidgetTree->ForEachWidget([&Shield](UWidget* Widget)
+                {
+                    UButton* Button = Cast<UEncyclopediaChoiceButton>(Widget);
+                    const UTextBlock* Text = Button ? Cast<UTextBlock>(Button->GetContent()) : nullptr;
+                    if (Text && Text->GetText().ToString() == TEXT("철테 방패")) Shield = Button;
+                });
+                if (!Test->TestNotNull(TEXT("The shield is listed in the equipment tab."), Shield)) return End();
+                Shield->OnClicked.Broadcast();
+                return Advance(EStep::EquipmentDescription);
+            }
+            if (Step == EStep::EquipmentDescription && Screen->IsA<UEncyclopediaWidget>())
+            {
+                bool bHasCondition = false;
+                Screen->WidgetTree->ForEachWidget([&bHasCondition](UWidget* Widget)
+                {
+                    const UTextBlock* Label = Cast<UTextBlock>(Widget);
+                    if (!Label) return;
+                    const FString Text = Label->GetText().ToString();
+                    bHasCondition |= Text.Contains(TEXT("방패 가격")) && Text.Contains(TEXT("충전"));
+                });
+                if (!Test->TestTrue(TEXT("The selected shield lists its actual attack and charge time."), bHasCondition)) return End();
+                if (!Capture(World, TEXT("04b_Shield"))) return End();
                 // The encyclopedia creates its back control without a stable widget name.
                 // 사전의 돌아가기 버튼은 고정된 위젯 이름 없이 생성됩니다.
                 UButton* Back = nullptr;

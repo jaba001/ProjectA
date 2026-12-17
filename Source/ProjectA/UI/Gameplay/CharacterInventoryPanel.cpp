@@ -599,7 +599,7 @@ void UCharacterInventoryPanel::RefreshSelectedItem()
     const TArray<RunItemPresentation::FItemSkillDetails> SkillDetails = RunItemPresentation::SkillDetails(SelectedItem);
     if (!SkillDetails.IsEmpty())
     {
-        AddText(DetailsSkills, NSLOCTEXT("Inventory", "GrantedSkillDetailsTitle", "장착 시 사용할 스킬"), 16, 6.0f);
+        AddText(DetailsSkills, FText::FromString(TEXT("액티브")), 16, 6.0f);
         for (const RunItemPresentation::FItemSkillDetails& Detail : SkillDetails)
         {
             AddText(DetailsSkills, Detail.Name, 16, 4.0f)->SetColorAndOpacity(Detail.Color);
@@ -607,7 +607,6 @@ void UCharacterInventoryPanel::RefreshSelectedItem()
             AddText(DetailsSkills, Detail.Description, 14, 10.0f);
         }
     }
-    else AddText(DetailsSkills, NSLOCTEXT("Inventory", "NoGrantedSkills", "이 아이템에 저장된 부여 스킬이 없습니다."), 14, 0.0f);
     const FRunEquipmentProfile* Profile = URunEquipmentCatalog::Get().ResolveProfile(SelectedItem);
     if (!Profile)
     {

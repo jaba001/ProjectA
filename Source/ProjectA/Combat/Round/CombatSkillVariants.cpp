@@ -228,6 +228,60 @@ namespace
     }
 }
 
+FText CombatSkillVariants::ModifierDescription(FGameplayTag Tag)
+{
+    // Describe the equipped modifier independently of the base action and the other gear.
+    // 기본 액티브와 다른 부위의 장비에 관계없이 이 옵션 자체가 바꾸는 효과를 표시합니다.
+    static const TMap<FGameplayTag, const TCHAR*> Descriptions =
+    {
+        {EquipStarRobe, TEXT("MP를 쓰는 지점 공격 주문의 원형 반경 +20%.")},
+        {EquipSnare, TEXT("투사체 대신 발밑에 덫을 놓습니다. 0.5초 뒤부터 3초 안에 3m 이내에 보이는 가장 가까운 적에게 위력 115%로 한 번 발사합니다. 내부 쿨타임 6초.")},
+        {EquipWatch, TEXT("근접 공격을 최대 1.5초 기다립니다. 그동안 직접 공격한 적이 사거리와 시야 안에 있으면 위력 130%로 반격하고, 기회가 없으면 원래 공격을 위력 70%로 사용합니다. 내부 쿨타임 5초.")},
+        {EquipOffering, TEXT("다른 아군을 회복하거나 보호할 때 MP 대신 HP 8을 쓰고 위력 +25%. 지불 후 HP가 40% 미만이면 원래 MP를 사용합니다.")},
+        {EquipRally, TEXT("원형 공격의 중심을 조준점에서 2m 안의 가장 가까운 아군에게 옮기면 반경 +20%, 위력 -15%. 사거리와 시야 안에 있는 아군만 선택합니다.")},
+        {EquipMercy, TEXT("부상자가 있으면 공격을 회복으로 바꿔 시야 안에서 HP 비율이 가장 낮은 아군의 HP를 공격 위력의 60%만큼 회복합니다. 최대 24, 내부 쿨타임 6초.")},
+        {EquipBridge, TEXT("지원 대상 3m 이내에 회복이나 보호막이 필요한 다른 아군이 있으면 둘에게 각각 위력 65%로 적용합니다. 사거리와 시야가 닿아야 합니다.")},
+        {EquipHearth, TEXT("지원 대상의 위치에 3초간 반경 2m의 구호소를 만듭니다. 최대 3명에게 원래 회복량 또는 보호막의 55%씩 부여합니다.")},
+        {EquipChime, TEXT("지속되지 않는 범위 공격을 적 하나에게 집중합니다. 위력 +45%.")},
+        {EquipCenser, TEXT("첫 적중의 화상 부여를 2초 뒤 반경 2m의 폭발로 바꿉니다. 화염 피해는 화상 수치의 3배, 첫 타 위력 -20%. 내부 쿨타임 4초.")},
+        {EquipReed, TEXT("직사 화살 관통 +1회. 첫 적중 피해 -10%.")},
+        {EquipPair, TEXT("직사 화살 +1발. 화살 위력 -15%. 추가 탄약은 소모하지 않습니다.")},
+        {EquipQuiverFork, TEXT("직사 화살이 관통을 마치면 시전당 한 번 두 갈래로 분열합니다. 갈라진 화살의 위력은 각각 55%입니다.")},
+        {EquipRicochet, TEXT("직사 화살 연쇄 +2회. 첫 적중 피해 -20%.")},
+        {EquipShot, TEXT("직사 화살 속도 +15%.")},
+        {EquipVolley, TEXT("직사 투사체 +1개. 투사체 위력 -15%.")},
+        {EquipFork, TEXT("직사 투사체가 관통을 마치면 시전당 한 번 두 갈래로 분열합니다. 갈라진 투사체의 위력은 각각 55%입니다.")},
+        {EquipPierce, TEXT("직사 투사체 관통 +1회. 첫 적중 피해 -10%, 관통 후 피해 +15%.")},
+        {EquipChain, TEXT("직사 투사체 연쇄 +1회. 적중한 지점에서 4m 안의 다른 적을 노립니다. 첫 적중 피해 -15%.")},
+        {EquipFan, TEXT("직사 투사체 +2개. 투사체 위력 -25%.")},
+        {EquipBranch, TEXT("직사 투사체의 관통을 같은 횟수의 연쇄로 바꿉니다. 총 연쇄는 최대 2회입니다.")},
+        {EquipBrooch, TEXT("직사 투사체 관통 +1회. 투사체 속도 -15%.")},
+        {EquipLens, TEXT("직사 투사체 속도 +35%. 4m 이상 떨어진 적에게 주는 직사 피해 +12%.")},
+        {EquipVolleyArc, TEXT("단발 직사 공격을 0.6초 뒤 조준점을 때리는 반경 1.8m의 원형 공격으로 바꿉니다. 위력 75%, 관통과 연쇄는 사라집니다.")},
+        {EquipMonsoon, TEXT("원형 지점 공격의 범위가 3초간 남습니다. 위력은 75%이며 같은 적은 한 번만 맞습니다.")},
+        {EquipKite, TEXT("단발 직사 투사체가 5m를 날아간 뒤 돌아오며 피해를 줍니다. 위력 85%. 관통·연쇄·분열은 사라집니다.")},
+        {EquipBeacon, TEXT("자신과 4m 이내인 아군 중 목표에 가장 가까운 아군의 위치에서 투사체를 발사합니다. 위력 -10%. 사거리나 시야가 닿지 않으면 원래대로 발사합니다.")},
+        {EquipDuet, TEXT("쌍타나 연사의 두 번째 타격을 첫 표적 3m 안의 다른 적에게 돌릴 수 있으면 두 타격 모두 위력 +20%.")},
+        {EquipWeld, TEXT("두 번 때리는 근접 공격이나 연사를 한 번으로 합쳐 한 타의 180% 위력으로 공격합니다.")},
+        {EquipWisdom, TEXT("MP가 절반 이상이면 마력탄 연쇄 +1회. 이때 MP를 절반 미만으로 낮추는 공격 주문은 사용하지 않습니다.")},
+        {EquipHunter, TEXT("직사 투사체의 펼침각 -25%. 발사 지점에서 첫 표적까지 거리가 2m 이하면 피해 +30%, 4m를 넘으면 피해 -20%.")},
+        {EquipAcrobat, TEXT("돌아오는 투사체의 충돌 반경 +0.35m, 피해 -10%.")},
+        {EquipHunt, TEXT("첫 적중 위력의 30%를 보류합니다. 4초 안에 다른 아군이 같은 적을 맞히면 보류량의 두 배를 그 공격에 더합니다.")},
+        {EquipIncense, TEXT("회복과 보호막을 위력 60%로 적용하고 2초 뒤 다시 적용합니다. 보호막은 부족한 양만 보충합니다.")},
+        {EquipEdge, TEXT("근접 단일 공격의 사거리 +0.6m, 위력 -8%.")},
+        {WindEdge, TEXT("타격과 부채꼴 참격을 사거리 5m의 직사 투사체로 바꿉니다. 위력 80%, 관통 1회.")},
+        {Mill, TEXT("타격과 부채꼴 참격을 자신 중심 반경 2m의 원형 근접 공격으로 바꿉니다. 위력 75%.")},
+        {Furrow, TEXT("부채꼴 참격과 원형 지점 공격을 폭 1.6m의 직선 공격으로 바꿉니다. 길이는 각각 5m와 6m, 위력 +10%.")},
+        {WideBlade, TEXT("부채꼴 참격의 전체각 +40° 또는 직선 참격의 폭 +0.8m. 반경 또는 길이 -0.3m, 위력 -10%.")},
+        {LongBlade, TEXT("참격의 반경 또는 길이 +1m. 부채꼴 전체각 -35° 또는 직선 폭 -0.4m.")},
+        {Counterweight, TEXT("참격의 반경 또는 길이 +20%, 위력 +20%. 해당 액티브 충전 시간 +0.8초.")},
+        {FangSeal, TEXT("참격이 적 한 명부터 발동하고 위력 +40%. 부채꼴 전체각 또는 직선 폭 -40%, 원형 참격 반경 -25%.")},
+        {Reach, TEXT("부채꼴 참격의 전체각과 원형 공격의 반경 +25%. 해당 공격 위력 -12%.")}
+    };
+    const TCHAR* const* Text = Descriptions.Find(Tag);
+    return Text ? FText::FromString(*Text) : FText::GetEmpty();
+}
+
 UCombatSkillVariantSettings::UCombatSkillVariantSettings()
 {
     const FString Prefix = TEXT("/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/SlashHitVFX/DA_DrGame_SlashHitVFX_Slash_");

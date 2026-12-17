@@ -1,6 +1,9 @@
 #include "Misc/AutomationTest.h"
 #include "Combat/Round/CombatStatusSettings.h"
+#include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunRecoveryTypes.h"
+#include "Game/Run/RunWeaponActives.h"
+#include "UI/Gameplay/RunItemPresentation.h"
 #include "Game/Run/TargetRunTypes.h"
 #include "UI/MainMenu/EncyclopediaCatalog.h"
 
@@ -78,6 +81,73 @@ bool FEncyclopediaAutoBattleTextTest::RunTest(const FString& Parameters)
         TestFalse(FString::Printf(TEXT("Entry %d leaves no format placeholder unfilled"), Checked), Body.Contains(TEXT("{")));
     }
     TestTrue(TEXT("The status and formula tabs were checked"), Checked > 0);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEncyclopediaEquipmentTest, "ProjectA.UI.Encyclopedia.EquipmentDescriptions", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FEncyclopediaEquipmentTest::RunTest(const FString& Parameters)
+{
+    TArray<FRunItemDefinition> Items;
+    FText Error;
+    if (!RunItemCatalog::Load(Items, nullptr, Error))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+    TArray<FEncyclopediaEntry> Entries;
+    EncyclopediaCatalog::Build(nullptr, {}, Entries);
+    TMap<FString, FString> Pages;
+    for (const FEncyclopediaEntry& Entry : Entries)
+    {
+        if (Entry.Category == EEncyclopediaCategory::Equipment) Pages.Add(Entry.Title.ToString(), Entry.Body.ToString());
+    }
+    if (!TestTrue(TEXT("The encyclopedia includes individual equipment entries"), Pages.Num() >= Items.Num())) return false;
+    for (const FRunItemDefinition& Item : Items)
+    {
+        const FString Name = Item.DisplayName.ToString();
+        const FString* Page = Pages.Find(Name);
+        if (!TestNotNull(Name, Page)) continue;
+        const FString Tooltip = RunItemPresentation::Tooltip(Item, {}).ToString();
+        const FString Details = RunItemPresentation::EquipmentDetails(Item).ToString();
+        TestTrue(Name, Page->Contains(Details) && Tooltip.Contains(Details));
+        TestTrue(Name, Details != RunItemPresentation::EquipmentSlotDescription(Item).ToString() && Tooltip.StartsWith(Name));
+        for (const TCHAR* Invalid : {TEXT("기획 스킬"), TEXT("• 없음"), TEXT("무기 피해량: 0"), TEXT("확인할 수 없습니다"), TEXT("{"), TEXT("}")})
+        {
+            TestFalse(Name + TEXT(" · ") + Invalid, Page->Contains(Invalid) || Tooltip.Contains(Invalid));
+        }
+        const TArray<RunWeaponActives::FPreview> Actives = RunWeaponActives::Preview(Item.Tags);
+        TestEqual(Name, RunItemPresentation::SkillDetails(Item).Num(), Actives.Num());
+        for (const RunWeaponActives::FPreview& Active : Actives)
+        {
+            for (const FText& Text : {Active.Name, Active.Condition, Active.Values})
+            {
+                TestTrue(Name, !Text.IsEmpty()
+                    && Page->Contains(Text.ToString())
+                    && Tooltip.Contains(Text.ToString()));
+            }
+        }
+    }
+
+    // The helmets share base stats. Their actual targeting priorities must still be distinguishable.
+    // 두 투구는 기본 수치가 같아도 실제 목표 선택 규칙에 따라 구별되어야 합니다.
+    const auto Check = [this, &Pages](const TCHAR* Name, const TCHAR* Expected)
+    {
+        TestTrue(FString(Name) + TEXT(" · ") + Expected, Pages.FindRef(Name).Contains(Expected));
+    };
+    Check(TEXT("처형인의 가면"), TEXT("현재 HP가 가장 낮은 적"));
+    Check(TEXT("거인 사냥꾼의 뿔"), TEXT("현재 HP가 가장 높은 적"));
+    Check(TEXT("철테 방패"), TEXT("방패 가격"));
+    Check(TEXT("결투장의 대검"), TEXT("일기토"));
+    Check(TEXT("벌새의 깍지"), TEXT("투사체 +1"));
+    Check(TEXT("벌새의 깍지"), TEXT("-15%"));
+    Check(TEXT("넓적날 검갑"), TEXT("40°"));
+    Check(TEXT("뒤구르기 장화"), TEXT("이동 속도 +8%"));
+    Check(TEXT("뒤구르기 장화"), TEXT("전투당 2회"));
+    Check(TEXT("뒤구르기 장화"), TEXT("5초"));
+    Check(TEXT("뒤구르기 장화"), TEXT("2.5m"));
+    Check(TEXT("뒤구르기 장화"), TEXT("회피 1점"));
+    Check(TEXT("불새의 화살통"), TEXT("탄약 30"));
     return true;
 }
 

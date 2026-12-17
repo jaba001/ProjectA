@@ -169,6 +169,51 @@ namespace RunWeaponActivesInternal
         return Catalog;
     }
 
+    FString PreviewPower(const FAction& Action)
+    {
+        using namespace ProjectACombatTags;
+        if (Action.Tags.HasTag(Skill_Effect_Heal)) return FString::Printf(TEXT("HP 회복 %g"), Action.Fixed);
+        if (Action.Tags.HasTag(Skill_Effect_Shield)) return FString::Printf(TEXT("보호막 %g"), Action.Fixed);
+        if (Action.Fixed == 0.f && Action.Tags.HasTag(ResolveTag(TEXT("Skill.Power.Shield"))))
+        {
+            if (Action.Tag == ResolveTag(TEXT("Skill.Active.Bell"))) return TEXT("물리 위력 = 저장한 HP");
+            if (Action.Tag == ResolveTag(TEXT("Skill.Active.Charge"))) return TEXT("장비 물리 피해 감소율 1%당 위력 1(최소 1, 최대 60)");
+            if (Action.Tag == ResolveTag(TEXT("Skill.Active.GuardHit"))) return TEXT("방패 물리 피해 감소율 1%당 위력 0.5(최소 1)");
+            return TEXT("방패 물리 피해 감소율 1%당 위력 1(최소 1)");
+        }
+        const TCHAR* Element = TEXT("마법");
+        if (Action.Tags.HasTag(Skill_Element_Physical)) Element = TEXT("물리");
+        else if (Action.Tags.HasTag(Skill_Element_Fire)) Element = TEXT("화염");
+        else if (Action.Tags.HasTag(Skill_Element_Cold)) Element = TEXT("냉기");
+        else if (Action.Tags.HasTag(Skill_Element_Lightning)) Element = TEXT("번개");
+        else if (Action.Tags.HasTag(Skill_Element_Chaos)) Element = TEXT("혼돈");
+        if (Action.Fixed > 0.f) return FString::Printf(TEXT("%s 위력 %g"), Element, Action.Fixed);
+        return FString::Printf(TEXT("%s 위력 %g%%"), Element, Action.Scale);
+    }
+
+    FString PreviewStatus(const FCombatStatusApplication& Application)
+    {
+        using namespace ProjectACombatTags;
+        if (Application.Status == Status_Confused) return TEXT("혼란 1펄스");
+        if (Application.Status == Status_Frozen) return TEXT("빙결");
+        if (Application.Status == Status_Stunned) return TEXT("스턴");
+        FCombatStatusEntry Entry;
+        Entry.Status = Application.Status;
+        Entry.Value = Application.Value;
+        return CombatStatusRules::Summary({Entry}).ToString();
+    }
+
+    float PreviewWindup(const FAction& Action)
+    {
+        if (!Action.Tags.HasTag(ResolveTag(TEXT("Skill.Attack.DualStrike")))) return Action.Windup;
+        // Dual strikes take their first hit timing from the animation asset, not the catalog's zero placeholder.
+        // 쌍수는 목록의 0초 대신 연출 에셋에 설정된 첫 타격 시점을 사용합니다.
+        const USkillDefinitionDataAsset* Definition = Cast<USkillDefinitionDataAsset>(Action.Asset.TryLoad());
+        FCombatRoundSkill Art;
+        FText Error;
+        return Definition && Definition->ResolveRoundSkill(Art, Error) ? Art.WindupSeconds : 0.f;
+    }
+
     void SetGeometry(const FAction& Action, FCombatRoundSkill& Skill)
     {
         FCombatSkillVariant& Variant = Skill.Variant;
@@ -323,19 +368,23 @@ TArray<RunWeaponActives::FPreview> RunWeaponActives::Preview(const FGameplayTagC
         Detail.Asset = Action->Asset;
         Detail.Name = Action->Name;
         Detail.Condition = Action->Condition;
-        TArray<FString> Values;
-        if (Action->Fixed > 0.f) Values.Add(FString::Printf(TEXT("기본 위력 %g"), Action->Fixed));
-        else if (!Action->Tags.HasTag(ResolveTag(TEXT("Skill.Power.Shield")))) Values.Add(FString::Printf(TEXT("위력 %g%%"), Action->Scale));
-        Values.Add(FString::Printf(TEXT("충전 %g초"), Action->Charge));
-        if (Action->MP > 0) Values.Add(FString::Printf(TEXT("MP %d"), Action->MP));
-        if (Action->Ammo > 0) Values.Add(FString::Printf(TEXT("탄약 %d"), Action->Ammo));
-        if (Action->Range > 0.f) Values.Add(FString::Printf(TEXT("거리 %gm"), Action->Range));
-        if (Action->Angle > 0.f) Values.Add(FString::Printf(TEXT("각도 %g°"), Action->Angle));
-        if (Action->Width > 0.f) Values.Add(FString::Printf(TEXT("폭 %gm"), Action->Width));
-        if (Action->Radius > 0.f && Action->Radius != Action->Range) Values.Add(FString::Printf(TEXT("반경 %gm"), Action->Radius));
-        if (Action->Count > 1) Values.Add(FString::Printf(TEXT("투사체 %d개"), Action->Count));
+        TArray<FString> Values = {PreviewPower(*Action)};
+        if (Action->Status.Status.IsValid()) Values.Add(PreviewStatus(Action->Status));
+        if (Action->Angle > 0.f) Values.Add(FString::Printf(TEXT("전방 %gm %g°"), Action->Radius, Action->Angle));
+        else if (Action->Width > 0.f) Values.Add(FString::Printf(TEXT("길이 %gm 폭 %gm"), Action->Radius, Action->Width));
+        else
+        {
+            if (Action->Range > 0.f && !Action->Tags.HasTag(ResolveTag(TEXT("Skill.Origin.Caster")))) Values.Add(FString::Printf(TEXT("사거리 %gm"), Action->Range));
+            if (Action->Radius > 0.f) Values.Add(FString::Printf(TEXT("반경 %gm"), Action->Radius));
+        }
+        if (Action->Count > 1) Values.Add(FString::Printf(TEXT("투사체 %d발"), Action->Count));
         if (Action->Pierce > 0) Values.Add(FString::Printf(TEXT("관통 %d회"), Action->Pierce));
         if (Action->Chain > 0) Values.Add(FString::Printf(TEXT("연쇄 %d회"), Action->Chain));
+        const float Windup = PreviewWindup(*Action);
+        if (Windup > 0.f) Values.Add(FString::Printf(TEXT("선딜 %g초"), Windup));
+        Values.Add(FString::Printf(TEXT("충전 %g초"), Action->Charge));
+        if (Action->MP > 0) Values.Add(FString::Printf(TEXT("MP %d"), Action->MP));
+        if (Action->Ammo > 0) Values.Add(FString::Printf(TEXT("탄약 %d발"), Action->Ammo));
         Detail.Values = FText::FromString(FString::Join(Values, TEXT(" · ")));
     }
     return Result;
