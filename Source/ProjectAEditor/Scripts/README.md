@@ -167,8 +167,9 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 | `MaxSeconds` | > 0 (Run당 실제 시간) | 7200 |
 
 - 시간 배율은 1/60초 월드 tick 사이의 실제 대기만 줄인다. time dilation·스킬 타이밍·판정 간격은 그대로다.
-- 정책 v1: 생성 UI와 같은 직업 순서·기본 장비로 새 기본 Run을 만들고 전원을 서버 동료 AI에 배정한다. 인카운터·난이도·보상·상점 구매는 시드로 고른다. 골드·구매 권한은 싱글플레이의 선택 캐릭터 규칙을 따른다.
+- 정책 v2는 마을 방문마다 건물 한 곳을 이용하고 출발한다. 생성 UI와 같은 직업 순서·기본 장비로 새 기본 Run을 만들고 전원을 서버 동료 AI에 배정한다. 인카운터·난이도·보상·상점 구매는 시드로 고른다. 골드·구매 권한은 싱글플레이의 선택 캐릭터 규칙을 따른다.
 - 결과: `Saved/BalanceSim/<UTC 타임스탬프_UUID>/runs.csv`·`combats.csv`(UTF-8), Run별 선택 기록 `RunHistory/<RunId>.json`(집계는 42번).
+- `combats.csv`의 `result`는 부활해도 전투 패배를 `Defeat`로 기록한다. `loadouts`는 전투 시작 시점의 `슬롯:장비ID|장비ID`를 파티원별로 `;`로 구분한다.
 - Run 결과: `Complete`·`Defeat`는 완주·자연 패배, `StepLimit`·`Timeout`·`Error`는 미완료.
 - 종료 코드: 0 전체 기록 성공, 1 인자 오류, 2 미완료 포함.
 - 열: `progress_steps`는 완료 선택 + 승리 전투 수, `final_gold`는 파티 골드 합, `gold_earned`는 전투와 보상 선택의 골드 순증. Snapshot 난이도는 `N/A`. 중단된 전투는 행을 만들지 않는다.

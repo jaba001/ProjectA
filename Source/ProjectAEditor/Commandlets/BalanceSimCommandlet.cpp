@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "Game/Encounter/EncounterManager.h"
 #include "Game/GameModes/GameplayGameModeBase.h"
+#include "Game/Run/RunChoiceLog.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunPveDifficulty.h"
@@ -56,7 +57,8 @@ namespace BalanceSim
         FString Kind;
         FString Difficulty;
         FString Enemies;
-        bool bFinished = false;
+        TArray<FString> Loadouts;
+        ECombatResult Result = ECombatResult::None;
     };
 
     FString Cell(FString Value)
@@ -93,6 +95,7 @@ namespace BalanceSim
         {
             Member = Run.GetPartyMembers().FindByPredicate([CharacterId](const FRunPartyMember& Value) { return Value.CharacterId == CharacterId; });
             if (!Member || !Member->Items.IsValidIndex(Index)) return;
+            if (RunEquipmentRules::IsItemEquipped(*Member, Index)) continue;
             const FRunEquipmentProfile* Profile = URunEquipmentCatalog::Get().ResolveProfile(Member->Items[Index]);
             if (!Profile) continue;
             FText Error;
@@ -177,6 +180,7 @@ namespace BalanceSim
             {
                 World->BeginTearingDown();
                 if (AGameplayGameModeBase* Mode = World->GetAuthGameMode<AGameplayGameModeBase>()) if (AEncounterManager* Encounter = Mode->GetEncounterManager()) Encounter->ShutdownGameplay();
+                World->EndPlay(EEndPlayReason::Quit);
                 World->DestroyWorld(false);
                 Instance->Shutdown();
                 GEngine->DestroyWorldContext(World);
@@ -233,7 +237,7 @@ namespace BalanceSim
                     {
                         ResultHandle = Encounter->GetCombatManager()->OnCombatResult.AddLambda([&Combat, Encounter](ECombatResult Result)
                         {
-                            Combat.bFinished = Result != ECombatResult::None;
+                            Combat.Result = Result;
                             Combat.HP = 0.f;
                             Combat.Survivors = 0;
                             if (const ACombatRoundCoordinator* Round = Encounter->GetCombatManager()->GetRoundCoordinator()) Combat.Rounds = FMath::Max(Combat.Rounds, Round->GetView().RoundNumber);
@@ -253,12 +257,22 @@ namespace BalanceSim
                 {
                     if (const ACombatRoundCoordinator* Round = Encounter->GetCombatManager()->GetRoundCoordinator()) Combat.Rounds = FMath::Max(Combat.Rounds, Round->GetView().RoundNumber);
                     const ERunPhase Phase = Run->GetPhase();
-                    if ((Phase == ERunPhase::Result || Phase == ERunPhase::Defeat) && Combat.bFinished)
+                    if ((Phase == ERunPhase::Result || Phase == ERunPhase::Defeat)
+                        && Combat.Result != ECombatResult::None)
                     {
                         if (Phase == ERunPhase::Result && !Rewards(*Run, *Encounter, Policy, Error)) break;
                         const int64 Earned = Gold(*Run) - Combat.GoldBefore;
-                        if (!Append(Output / TEXT("combats.csv"), {LexToString(Seed), LexToString(Combat.Number), Combat.Kind, Combat.Difficulty, LexToString((Combat.Number + 1) / 2), Combat.Enemies, Phase == ERunPhase::Defeat ? TEXT("Defeat") : TEXT("Victory"), LexToString(Combat.Rounds), LexToString(Combat.HP), LexToString(Combat.MaxHP), LexToString(Combat.Survivors), LexToString(Earned)})) break;
-                        Combat.bFinished = false;
+                        // A revival advances the Run despite losing the fight. Use the server result for the battle record.
+                        // 부활하면 패배해도 여정은 진행되므로 전투 기록은 서버의 승패 판정을 사용합니다.
+                        const FString Result = Combat.Result == ECombatResult::Victory ? TEXT("Victory") : TEXT("Defeat");
+                        const int32 Group = Run->GetTargetRunState().GetGroupIndex(Combat.Number - 1) + 1;
+                        const TArray<FString> Row =
+                        {
+                            LexToString(Seed), LexToString(Combat.Number), Combat.Kind, Combat.Difficulty, LexToString(Group), Combat.Enemies, Result,
+                            LexToString(Combat.Rounds), LexToString(Combat.HP), LexToString(Combat.MaxHP), LexToString(Combat.Survivors), LexToString(Earned), FString::Join(Combat.Loadouts, TEXT(";"))
+                        };
+                        if (!Append(Output / TEXT("combats.csv"), Row)) break;
+                        Combat.Result = ECombatResult::None;
                     }
                     if (Phase == ERunPhase::Defeat || Phase == ERunPhase::Complete)
                     {
@@ -286,6 +300,11 @@ namespace BalanceSim
                     {
                         Shop(*Run, *Encounter, Policy);
                         if (!Encounter->LeaveRunEncounter()) break;
+                        // A town shop closes to the overview. Depart once after the seeded building choice.
+                        // 마을 상점에서 나오면 전경으로 돌아오므로 시드로 고른 건물 하나를 이용한 뒤 출발합니다.
+                        if (Run->GetEncounterProgress().IsTownVisit()
+                            && Run->GetPhase() == ERunPhase::EncounterChoice
+                            && !Encounter->LeaveRunEncounter()) break;
                     }
                     else if (Phase == ERunPhase::Map)
                     {
@@ -304,6 +323,12 @@ namespace BalanceSim
                             if (!Member.bCreated) continue;
                             FProfessionDefinition Profession;
                             if (Run->ResolveMemberProfession(Member, Profession, Error)) Combat.MaxHP += Profession.MaxHP;
+                            TArray<FString> Equipped;
+                            for (const FRunEquipmentSlot& Slot : Member.Equipment.Slots)
+                            {
+                                if (Member.Items.IsValidIndex(Slot.ItemIndex)) Equipped.Add(RunChoiceLog::ItemKey(Member.Items[Slot.ItemIndex]).ToString());
+                            }
+                            Combat.Loadouts.Add(FString::Printf(TEXT("%d:%s"), Member.SlotIndex, *FString::Join(Equipped, TEXT("|"))));
                         }
                         if (!Encounter->RequestStartNode(Run->GetNodes()[Index].NodeId, bPve ? Tags[Choice] : FGameplayTag())) break;
                         TArray<FString> Enemies;
@@ -378,8 +403,14 @@ int32 UBalanceSimCommandlet::Main(const FString& Params)
     const FString Output = FPaths::ProjectSavedDir() / TEXT("BalanceSim") / (FDateTime::UtcNow().ToString(TEXT("%Y%m%d_%H%M%S")) + TEXT("_") + FGuid::NewGuid().ToString(EGuidFormats::Digits));
     if (!IFileManager::Get().MakeDirectory(*Output, true)) return 1;
     if (!BalanceSim::Append(Output / TEXT("runs.csv"), {TEXT("seed"), TEXT("players"), TEXT("difficulty_policy"), TEXT("result"), TEXT("defeat_combat"), TEXT("progress_steps"), TEXT("final_gold"), TEXT("real_seconds")})) return 1;
-    if (!BalanceSim::Append(Output / TEXT("combats.csv"), {TEXT("seed"), TEXT("combat_number"), TEXT("kind"), TEXT("difficulty"), TEXT("group"), TEXT("enemies"), TEXT("result"), TEXT("rounds"), TEXT("ally_hp"), TEXT("ally_max_hp"), TEXT("surviving_allies"), TEXT("gold_earned")})) return 1;
-    UE_LOG(LogBalanceSim, Display, TEXT("Output=%s; policy=v1; fixed tick=1/60; TimeScale=%g; MaxSteps=%d; MaxSeconds=%g"), *FPaths::ConvertRelativePathToFull(Output), Options.TimeScale, Options.MaxSteps, Options.MaxSeconds);
+    const TArray<FString> CombatColumns =
+    {
+        TEXT("seed"), TEXT("combat_number"), TEXT("kind"), TEXT("difficulty"), TEXT("group"), TEXT("enemies"), TEXT("result"),
+        TEXT("rounds"), TEXT("ally_hp"), TEXT("ally_max_hp"), TEXT("surviving_allies"), TEXT("gold_earned"), TEXT("loadouts")
+    };
+    if (!BalanceSim::Append(Output / TEXT("combats.csv"), CombatColumns)) return 1;
+    UE_LOG(LogBalanceSim, Display, TEXT("Output=%s; policy=v2; fixed tick=1/60; TimeScale=%g; MaxSteps=%d; MaxSeconds=%g"),
+        *FPaths::ConvertRelativePathToFull(Output), Options.TimeScale, Options.MaxSteps, Options.MaxSeconds);
     const double PreviousDelta = FApp::GetDeltaTime();
     ON_SCOPE_EXIT { FApp::SetDeltaTime(PreviousDelta); };
     bool bSucceeded = true;
