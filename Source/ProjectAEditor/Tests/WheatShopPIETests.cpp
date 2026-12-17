@@ -4,6 +4,7 @@
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Image.h"
+#include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
@@ -144,7 +145,9 @@ namespace WheatShopPIE
                     bCapturedNext = true;
                     return false;
                 }
-                if (!RunEncounterPIE::PresentationReady(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
+                URunEncounterWidget* Town = RunEncounterPIE::FindScreen(Controller);
+                if (!Ready(Controller, Town)) return false;
+                if (!CheckTownHeading(Town, Run->GetEncounterProgress())) return End();
                 Test->TestTrue(TEXT("Both town loading screens appeared."), bCapturedArrival && bCapturedNext);
                 Test->TestEqual(TEXT("The next town is visible."), World->GetSubsystem<UTownLevelSubsystem>()->GetShownTownTag(), Run->GetEncounterProgress().TownTag);
                 Capture(World, TEXT("07_NextTown"));
@@ -159,11 +162,18 @@ namespace WheatShopPIE
             if (Step == EStep::EnterWeapons || Step == EStep::EnterHelmets
                 || Step == EStep::Reenter)
             {
-                if (Run->GetPhase() != ERunPhase::EncounterChoice || !RunEncounterPIE::PresentationReady(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
+                URunEncounterWidget* Town = RunEncounterPIE::FindScreen(Controller);
+                if (Run->GetPhase() != ERunPhase::EncounterChoice || !Ready(Controller, Town)) return false;
+                if (!CheckTownHeading(Town, Run->GetEncounterProgress())) return End();
+                if (Step == EStep::EnterWeapons)
+                {
+                    if (!Capture(World, TEXT("00_FirstTown")) || !CheckTownEmblems(Town, Run)) return End();
+                }
                 return Enter(Controller, Run);
             }
             URunEncounterWidget* Shop = RunEncounterPIE::FindScreen(Controller);
             if (Run->GetPhase() != ERunPhase::Shop || !Ready(Controller, Shop)) return false;
+            if (!Test->TestFalse(TEXT("상점에서 마을 이름표가 사라진다"), RunEncounterPIE::IsWidgetVisible(Shop->GetWidgetFromName(TEXT("TownHeading"))))) return End();
             const FString Asset = TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_RunEncounterWidget.WBP_RunEncounterWidget_C");
             if (!Test->TestEqual(TEXT("Weapon and helmet shops render the same Widget Blueprint."), Shop->GetClass()->GetPathName(), Asset)) return End();
             if (!Test->TestNull(TEXT("The bag stays inside the shop."), RunEncounterPIE::FindActiveScreen<UInventoryWidget>(Controller))) return End();
@@ -194,6 +204,63 @@ namespace WheatShopPIE
         }
 
     private:
+        // Exercise every saved town on a detached widget without moving the camera or mutating the run.
+        // 카메라와 진행 상태를 바꾸지 않고 화면에 붙이지 않은 위젯으로 저장된 모든 마을을 검증합니다.
+        bool CheckTownEmblems(URunEncounterWidget* Screen, const URunStateSubsystem* Run)
+        {
+            URunEncounterWidget* Probe = CreateWidget<URunEncounterWidget>(Screen->GetOwningPlayer(), Screen->GetClass());
+            if (!Test->TestNotNull(TEXT("마을 위젯 생성"), Probe)) return false;
+            const TSharedRef<SWidget> ProbeSlate = Probe->TakeWidget();
+            FGameplayViewState View = FGameplayViewState::FromRun(Run, FText::GetEmpty());
+            const UImage* Emblem = Cast<UImage>(Probe->GetWidgetFromName(TEXT("TownEmblem")));
+            const UTextBlock* Name = Cast<UTextBlock>(Probe->GetWidgetFromName(TEXT("TownName")));
+            if (!Emblem || !Name) return false;
+            TSet<FVector2f> Tiles;
+            for (const FRunTownDefinition& Town : Run->GetTargetRunState().Towns)
+            {
+                View.EncounterProgress.TownTag = Town.TownTag;
+                View.EncounterProgress.TownName = Town.TownName;
+                Probe->RefreshEncounter(View, true, true);
+                const FBox2f Tile = Emblem->GetBrush().GetUVRegion();
+                const bool bValid = RunEncounterPIE::IsWidgetVisible(Emblem) && Tile.bIsValid
+                    && Tile.Min.X >= 0 && Tile.Min.Y >= 0
+                    && Tile.Max.X <= 1 && Tile.Max.Y <= 1
+                    && Tile.GetArea() > 0 && !Tiles.Contains(Tile.Min);
+                if (!Test->TestTrue(Town.TownName.ToString() + TEXT(" 고유 문장"), bValid)) return false;
+                Test->TestEqual(TEXT("마을명 갱신"), Name->GetText().ToString(), Town.TownName.ToString());
+                Tiles.Add(Tile.Min);
+            }
+            Test->AddInfo(FString::Printf(TEXT("마을 문장 %d종 확인"), Tiles.Num()));
+            View.FlowMessage = FText::FromString(TEXT("진행 안내"));
+            Probe->RefreshEncounter(View, true, true);
+            return Test->TestTrue(TEXT("안내 메시지는 계속 표시한다"), RunEncounterPIE::IsWidgetVisible(Probe->GetWidgetFromName(TEXT("Text_DungeonChoiceMessage"))));
+        }
+
+        bool CheckTownHeading(URunEncounterWidget* Screen, const FRunEncounterProgress& Progress)
+        {
+            const UWidget* Heading = Screen->GetWidgetFromName(TEXT("TownHeading"));
+            const UTextBlock* Name = Cast<UTextBlock>(Screen->GetWidgetFromName(TEXT("TownName")));
+            const UImage* Emblem = Cast<UImage>(Screen->GetWidgetFromName(TEXT("TownEmblem")));
+            if (!Test->TestTrue(TEXT("마을 이름과 문장을 표시한다"), RunEncounterPIE::IsWidgetVisible(Heading) && RunEncounterPIE::IsWidgetVisible(Name)
+                && RunEncounterPIE::IsWidgetVisible(Emblem))) return false;
+            Test->TestEqual(TEXT("마을 이름만 표시한다"), Name->GetText().ToString(), Progress.TownName.ToString());
+            Test->TestEqual(TEXT("마을 클릭을 가로채지 않는다"), Heading->GetVisibility(), ESlateVisibility::HitTestInvisible);
+            const FSlateRect View = Screen->GetCachedGeometry().GetLayoutBoundingRect();
+            const FSlateRect Bounds = Heading->GetCachedGeometry().GetLayoutBoundingRect();
+            Test->TestTrue(TEXT("이름표가 상단 중앙에 있다"), FMath::Abs(Bounds.GetCenter().X - View.GetCenter().X) < 2.f && Bounds.Top >= View.Top
+                && Bounds.Bottom < View.Top + View.GetSize().Y * 0.15f);
+            const FBox2f Region = Emblem->GetBrush().GetUVRegion();
+            Test->TestTrue(TEXT("문장에 유효한 텍스처 영역이 있다"), Emblem->GetBrush().GetResourceObject() && Region.bIsValid);
+            if (FirstEmblem.bIsValid) Test->TestEqual(TEXT("같은 마을에서만 문장을 유지한다"), Region == FirstEmblem, Progress.TownTag == RunTownLayout::GetBasicTownTag());
+            else FirstEmblem = Region;
+            Test->TestFalse(TEXT("하단 진행 제목을 숨긴다"), RunEncounterPIE::IsWidgetVisible(Screen->GetWidgetFromName(TEXT("Text_DungeonChoiceTitle"))));
+            const bool bMessage = Screen->GetWidgetFromName(TEXT("Text_DungeonChoiceMessage"))->GetVisibility() != ESlateVisibility::Collapsed;
+            const bool bDeparture = Screen->GetWidgetFromName(TEXT("TownDepartSize"))->GetVisibility() != ESlateVisibility::Collapsed;
+            const bool bQuest = Screen->GetWidgetFromName(TEXT("TownQuestSize"))->GetVisibility() != ESlateVisibility::Collapsed;
+            return Test->TestEqual(TEXT("안내나 대체 버튼이 있을 때만 하단 판을 표시한다"), RunEncounterPIE::IsWidgetVisible(Screen->GetWidgetFromName(TEXT("DungeonChoiceBar"))),
+                bMessage || bDeparture || bQuest);
+        }
+
         bool Enter(AGameplayPlayerController* Controller, const URunStateSubsystem* Run)
         {
             const FRunEncounterProgress& Progress = Run->GetEncounterProgress();
@@ -578,6 +645,7 @@ namespace WheatShopPIE
         double VisibleSince = 0.0;
         uint64 FirstFrame = 0;
         FGuid RunId;
+        FBox2f FirstEmblem = FBox2f(ForceInit);
         bool bCapturedArrival = false;
         bool bCapturedNext = false;
         FRunItemShopOffer Purchase;

@@ -2,9 +2,11 @@
 
 #include "CoreMinimal.h"
 #include "CommonActivatableWidget.h"
+#include "GameplayTagContainer.h"
 #include "RunEncounterWidget.generated.h"
 
 class UTextBlock;
+class UTexture2D;
 class UVerticalBox;
 class UGameplayActionButton;
 class UBorder;
@@ -40,6 +42,7 @@ protected:
     virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 private:
+    void RefreshTownHeading(const FGameplayViewState& View, bool bVisible);
     void RefreshTownLabels(const FGameplayViewState& View, bool bVisible);
     // Follow each labeled building on screen while the overview camera moves, and emphasize the focused one.
     // 전경 카메라가 움직이는 동안 이름표가 각 건물의 화면 위치를 따라가고 포커스된 건물의 이름표를 강조합니다.
@@ -70,22 +73,47 @@ private:
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UScaleBox> ContentFit;
 
-    UPROPERTY(Transient)
-    TObjectPtr<UScaleBox> DungeonChoiceFit;
+    UPROPERTY(EditDefaultsOnly, Category = "Town")
+    TObjectPtr<UTexture2D> TownEmblemAtlas;
 
-    UPROPERTY(Transient)
-    TObjectPtr<UTextBlock> DungeonChoiceTitle;
+    UPROPERTY(EditDefaultsOnly, Category = "Town", meta = (Categories = "Town.Theme"))
+    TMap<FGameplayTag, FBox2D> TownEmblemRegions;
 
-    UPROPERTY(Transient)
-    TObjectPtr<UTextBlock> DungeonChoiceMessage;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UBorder> TownHeading;
 
-    UPROPERTY(Transient)
-    TObjectPtr<UGameplayActionButton> TownDepartButton;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<USizeBox> TownEmblemSize;
 
-    // Fallback quest NPC for towns without a placed quest giver.
-    // 퀘스트 NPC가 배치되지 않은 마을에서 쓰는 대체 버튼입니다.
-    UPROPERTY(Transient)
-    TObjectPtr<UGameplayActionButton> TownQuestButton;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UImage> TownEmblem;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> TownName;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UScaleBox> DungeonChoiceBar;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UBorder> DungeonPanel;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> Text_DungeonChoiceTitle;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> Text_DungeonChoiceMessage;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<USizeBox> TownDepartSize;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<USizeBox> TownQuestSize;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UGameplayActionButton> Button_TownDepart;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UGameplayActionButton> Button_TownQuest;
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UBorder> TownClickCatcher;

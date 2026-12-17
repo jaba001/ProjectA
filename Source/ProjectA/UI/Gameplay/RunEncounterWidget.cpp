@@ -12,7 +12,6 @@
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Overlay.h"
-#include "Components/OverlaySlot.h"
 #include "Components/ScaleBox.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
@@ -22,6 +21,7 @@
 #include "Controller/GameplayPlayerController.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Engine/EngineBaseTypes.h"
+#include "Engine/Texture2D.h"
 #include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunItemCatalog.h"
@@ -151,60 +151,25 @@ void URunEncounterWidget::NativeOnInitialized()
     Message->SetAutoWrapText(true);
     Message->SetWrapTextAt(540.0f);
     Content->AddChildToVerticalBox(Message)->SetPadding(FMargin(0.0f, 8.0f, 0.0f, 0.0f));
-    DungeonChoiceFit = WidgetTree->ConstructWidget<UScaleBox>(UScaleBox::StaticClass(), TEXT("DungeonChoiceBar"));
-    // The bottom-aligned bar takes its height from its own desired size, so fitting height would feed a zero first layout back as a zero text scale.
-    // 아래 정렬 막대는 높이를 자기 원하는 크기로 받으므로 높이까지 맞추면 첫 배치의 0이 텍스트 배율 0으로 되먹임됩니다.
-    DungeonChoiceFit->SetStretch(EStretch::ScaleToFitX);
-    DungeonChoiceFit->SetStretchDirection(EStretchDirection::DownOnly);
-    DungeonChoiceFit->SetVisibility(ESlateVisibility::Collapsed);
-    UOverlaySlot* DungeonSlot = Root->AddChildToOverlay(DungeonChoiceFit);
-    DungeonSlot->SetHorizontalAlignment(HAlign_Fill);
-    DungeonSlot->SetVerticalAlignment(VAlign_Bottom);
-    DungeonSlot->SetPadding(FMargin(32.0f, 0.0f, 32.0f, 24.0f));
-    USizeBox* DungeonSize = WidgetTree->ConstructWidget<USizeBox>();
-    DungeonSize->SetWidthOverride(560.0f);
-    DungeonChoiceFit->SetContent(DungeonSize);
-    UBorder* DungeonPanel = WidgetTree->ConstructWidget<UBorder>();
+    // Fit the width only. The bottom bar gets its height from its visible children.
+    // 하단 막대는 보이는 자식으로 높이를 정하므로 가로 폭에만 맞춥니다.
+    DungeonChoiceBar->SetStretch(EStretch::ScaleToFitX);
+    DungeonChoiceBar->SetStretchDirection(EStretchDirection::DownOnly);
     Theme.StyleInset(DungeonPanel);
-    DungeonPanel->SetPadding(FMargin(16.0f, 12.0f));
-    DungeonSize->SetContent(DungeonPanel);
-    UVerticalBox* DungeonContent = WidgetTree->ConstructWidget<UVerticalBox>();
-    DungeonPanel->SetContent(DungeonContent);
-    DungeonChoiceTitle = WidgetTree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass(), TEXT("Text_DungeonChoiceTitle"));
-    DungeonChoiceTitle->SetJustification(ETextJustify::Center);
-    DungeonContent->AddChildToVerticalBox(DungeonChoiceTitle)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 8.0f));
-    // Buildings are entered by clicking them in the town; the bar only offers departure.
-    // 건물은 마을에서 직접 클릭해 들어가며 하단 막대는 출발만 제공합니다.
-    USizeBox* DepartSize = WidgetTree->ConstructWidget<USizeBox>();
-    DepartSize->SetMinDesiredHeight(80.0f);
-    DepartSize->SetWidthOverride(240.0f);
-    DungeonContent->AddChildToVerticalBox(DepartSize)->SetHorizontalAlignment(HAlign_Center);
-    TownDepartButton = WidgetTree->ConstructWidget<UGameplayActionButton>(UGameplayActionButton::StaticClass(), TEXT("Button_TownDepart"));
-    TownDepartButton->Configure(TEXT("Depart"), NSLOCTEXT("RunEncounter", "TownDepart", "출발\n다음 전투로"));
-    TownDepartButton->OnActionRequested.AddUObject(this, &URunEncounterWidget::HandleTownDepart);
-    TownDepartButton->SetVisibility(ESlateVisibility::Collapsed);
-    DepartSize->SetContent(TownDepartButton);
-    USizeBox* QuestSize = WidgetTree->ConstructWidget<USizeBox>();
-    QuestSize->SetMinDesiredHeight(80.0f);
-    QuestSize->SetWidthOverride(240.0f);
-    DungeonContent->AddChildToVerticalBox(QuestSize)->SetHorizontalAlignment(HAlign_Center);
-    TownQuestButton = WidgetTree->ConstructWidget<UGameplayActionButton>(UGameplayActionButton::StaticClass(), TEXT("Button_TownQuest"));
-    TownQuestButton->Configure(TEXT("Quest"), NSLOCTEXT("RunEncounter", "TownQuest", "퀘스트 NPC\n몬스터 토벌"));
-    TownQuestButton->OnActionRequested.AddUObject(this, &URunEncounterWidget::HandleQuest);
-    TownQuestButton->SetVisibility(ESlateVisibility::Collapsed);
-    QuestSize->SetContent(TownQuestButton);
-    DungeonChoiceMessage = WidgetTree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass(), TEXT("Text_DungeonChoiceMessage"));
-    DungeonChoiceMessage->SetJustification(ETextJustify::Center);
-    DungeonChoiceMessage->SetAutoWrapText(true);
-    DungeonChoiceMessage->SetWrapTextAt(520.0f);
-    DungeonContent->AddChildToVerticalBox(DungeonChoiceMessage)->SetPadding(FMargin(0.0f, 8.0f, 0.0f, 0.0f));
+    Theme.StyleHud(TownHeading);
+    Text_DungeonChoiceTitle->SetJustification(ETextJustify::Center);
+    Text_DungeonChoiceMessage->SetJustification(ETextJustify::Center);
+    Text_DungeonChoiceMessage->SetWrapTextAt(520.f);
+    Button_TownDepart->OnActionRequested.AddUObject(this, &URunEncounterWidget::HandleTownDepart);
+    Button_TownQuest->Configure(TEXT("Quest"), FText::FromString(TEXT("퀘스트 NPC\n몬스터 토벌")));
+    Button_TownQuest->OnActionRequested.AddUObject(this, &URunEncounterWidget::HandleQuest);
     Theme.ApplyControls(WidgetTree);
     Theme.StyleText(Title, true, 28);
     Theme.StyleText(ShopBalance, true, 18);
     Theme.StyleText(ShopHint, false, 14);
     Theme.StyleText(Message, false, 14);
-    Theme.StyleText(DungeonChoiceTitle, true, 20);
-    Theme.StyleText(DungeonChoiceMessage, false, 16);
+    Theme.StyleText(TownName, true);
+    Theme.StyleText(Text_DungeonChoiceTitle, true);
 }
 
 void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool bAllowRunCommands, bool bWorldPresentation)
@@ -238,7 +203,8 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
     const UDemonicUITheme& Theme = UDemonicUITheme::Get();
     Backdrop->SetVisibility(bWorldPresentation ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
     ContentFit->SetVisibility(bDungeonChoice ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
-    DungeonChoiceFit->SetVisibility(bDungeonChoice ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+    const bool bTownOverview = bTown && bDungeonChoice;
+    RefreshTownHeading(View, bTownOverview);
     EquipmentSize->SetVisibility(bInShop ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
     InventorySize->SetVisibility(bInShop ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
     ShopNpcFocusGap->SetVisibility(bInShop && bWorldPresentation ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
@@ -317,13 +283,11 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
     LeaveButton->Configure(TEXT("Leave"), !bTown ? NSLOCTEXT("RunEncounter", "Leave", "나가기") : View.Phase == ERunPhase::Shop ? NSLOCTEXT("RunEncounter", "BackToTown", "마을로 돌아가기") : NSLOCTEXT("RunEncounter", "TownDepartShort", "출발"));
     LeaveButton->SetVisibility(bLeaveVisible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     LeaveButton->SetIsEnabled(bLeaveVisible && bAllowRunCommands);
-    TownDepartButton->SetVisibility(bTown && bDungeonChoice ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-    TownDepartButton->SetIsEnabled(bTown && bDungeonChoice && bAllowRunCommands);
-    TownDepartButton->Configure(TEXT("Depart"), View.bPveQuestAvailable ? NSLOCTEXT("RunEncounter", "TownDepartSkipQuest", "출발\n퀘스트 없이 PvP로") : NSLOCTEXT("RunEncounter", "TownDepart", "출발\n다음 전투로"));
-    TownQuestButton->SetVisibility(bTown && bDungeonChoice && View.bPveQuestAvailable ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-    TownQuestButton->SetIsEnabled(bTown && bDungeonChoice && View.bPveQuestAvailable && bAllowRunCommands);
-    TownClickCatcher->SetVisibility(bTown && bDungeonChoice && bAllowRunCommands ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-    RefreshTownLabels(View, bTown && bDungeonChoice);
+    Button_TownDepart->SetIsEnabled(bTownOverview && bAllowRunCommands);
+    Button_TownDepart->Configure(TEXT("Depart"), FText::FromString(View.bPveQuestAvailable ? TEXT("출발\n퀘스트 없이 PvP로") : TEXT("출발\n다음 전투로")));
+    Button_TownQuest->SetIsEnabled(bTownOverview && bAllowRunCommands);
+    TownClickCatcher->SetVisibility(bTownOverview && bAllowRunCommands ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    RefreshTownLabels(View, bTownOverview);
     FText DisplayMessage = View.FlowMessage;
     if (bInShop && Controller && !Controller->GetShopPurchaseMessage().IsEmpty()) DisplayMessage = DisplayMessage.IsEmpty() ? Controller->GetShopPurchaseMessage() : FText::Format(NSLOCTEXT("RunSkillShop", "FlowAndPurchaseMessage", "{0}\n{1}"), DisplayMessage, Controller->GetShopPurchaseMessage());
     if (bInShop && Controller && Controller->IsShopPurchasePending()) DisplayMessage = NSLOCTEXT("RunShop", "Pending", "상점 요청을 처리하는 중입니다.");
@@ -336,8 +300,20 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
     }
     Message->SetText(DisplayMessage);
     Message->SetVisibility(DisplayMessage.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
-    DungeonChoiceMessage->SetText(DisplayMessage);
-    DungeonChoiceMessage->SetVisibility(DisplayMessage.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+    Text_DungeonChoiceMessage->SetText(DisplayMessage);
+    Text_DungeonChoiceMessage->SetVisibility(DisplayMessage.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+    Text_DungeonChoiceTitle->SetVisibility(bTownOverview ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+    const bool bShowTownBar = TownDepartSize->GetVisibility() != ESlateVisibility::Collapsed || TownQuestSize->GetVisibility() != ESlateVisibility::Collapsed
+        || !DisplayMessage.IsEmpty();
+    const bool bShowBar = bDungeonChoice
+        && (!bTown || bShowTownBar);
+    DungeonChoiceBar->SetVisibility(bShowBar ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+    if (bTownOverview)
+    {
+        Title->SetText(FText::GetEmpty());
+        Text_DungeonChoiceTitle->SetText(FText::GetEmpty());
+        return;
+    }
     if (View.Phase == ERunPhase::EncounterChoice)
     {
         Title->SetText(bTown ? FText::Format(NSLOCTEXT("RunEncounter", "TownChooseNamed", "{0} · 들를 건물 선택"), View.EncounterProgress.TownName) : bDungeonChoice ? NSLOCTEXT("RunEncounter", "DungeonChoose", "갈림길 · 이동할 통로 선택") : NSLOCTEXT("RunEncounter", "Choose", "인카운터 선택"));
@@ -348,7 +324,7 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
         Title->SetText(Selected ? EncounterName(*Selected) : NSLOCTEXT("RunEncounter", "Shop", "상점"));
     }
     if (View.bTargetRun && (View.Phase == ERunPhase::EncounterChoice || bInShop)) Title->SetText(FText::Format(NSLOCTEXT("RunEncounter", "TargetProgressTitleTotal", "{0} · {1}/{2} 완료"), Title->GetText(), FText::AsNumber(View.TargetCompletedSteps), FText::AsNumber(View.GetTargetTotalSteps())));
-    DungeonChoiceTitle->SetText(Title->GetText());
+    Text_DungeonChoiceTitle->SetText(Title->GetText());
 }
 
 void URunEncounterWidget::EnsureShopCards(int32 OfferCount)
@@ -539,6 +515,27 @@ void URunEncounterWidget::RefreshChoiceButtons(const FGameplayViewState& View, b
     }
 }
 
+void URunEncounterWidget::RefreshTownHeading(const FGameplayViewState& View, bool bVisible)
+{
+    TownHeading->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    if (!bVisible) return;
+    TownName->SetText(View.EncounterProgress.TownName);
+    const FGameplayTag Tag = View.EncounterProgress.TownTag;
+    const FBox2D* Region = TownEmblemRegions.Find(Tag);
+    if (!TownEmblemAtlas || !Region
+        || !Region->bIsValid)
+    {
+        UE_LOG(LogTemp, Warning, TEXT("마을 문장을 찾지 못했습니다. %s"), *Tag.ToString());
+        TownEmblemSize->SetVisibility(ESlateVisibility::Collapsed);
+        return;
+    }
+    FSlateBrush Brush = TownEmblem->GetBrush();
+    Brush.SetResourceObject(TownEmblemAtlas);
+    Brush.SetUVRegion(*Region);
+    TownEmblem->SetBrush(Brush);
+    TownEmblemSize->SetVisibility(ESlateVisibility::HitTestInvisible);
+}
+
 void URunEncounterWidget::RefreshTownLabels(const FGameplayViewState& View, bool bVisible)
 {
     const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
@@ -556,10 +553,12 @@ void URunEncounterWidget::RefreshTownLabels(const FGameplayViewState& View, bool
         else if (Index == QuestIndex) TownLabelTexts[Index]->SetText(NSLOCTEXT("RunEncounter", "TownQuestLabel", "퀘스트 · 몬스터 토벌"));
         else TownLabelTexts[Index]->SetText(EncounterName(View.EncounterProgress.Offers[Index]));
     }
-    // The bar's depart button is only a fallback for towns without an exit actor.
-    // 하단 출발 버튼은 출구 액터가 없는 마을에서만 쓰는 대체 수단입니다.
-    if (bVisible && TownLabelBuildings[DepartureIndex].IsValid()) TownDepartButton->SetVisibility(ESlateVisibility::Collapsed);
-    if (bVisible && TownLabelBuildings[QuestIndex].IsValid()) TownQuestButton->SetVisibility(ESlateVisibility::Collapsed);
+    // Keep the fallback buttons only when the corresponding world actors are missing.
+    // 마을에 해당 액터가 없을 때만 대체 버튼을 표시합니다.
+    const bool bShowQuest = bVisible && View.bPveQuestAvailable
+        && !TownLabelBuildings[QuestIndex].IsValid();
+    TownDepartSize->SetVisibility(bVisible && !TownLabelBuildings[DepartureIndex].IsValid() ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+    TownQuestSize->SetVisibility(bShowQuest ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
     TownLabelCanvas->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
     UpdateTownLabelPositions();
 }

@@ -37,6 +37,8 @@
 #include "Misc/Paths.h"
 #include "UI/Gameplay/CharacterEquipmentPanel.h"
 #include "UI/Gameplay/CharacterInventoryPanel.h"
+#include "UI/Gameplay/GameplayActionButton.h"
+#include "UI/Theme/ProjectATextBlock.h"
 #include "UI/MainMenu/CharacterCreationWidget.h"
 #include "UI/Theme/DemonicUITheme.h"
 #include "Serialization/JsonReader.h"
@@ -225,6 +227,8 @@ const FScaffoldWidgetType ScaffoldWidgetTypes[] =
 	{ TEXT("CanvasPanel"), TEXT("UCanvasPanel"), &UCanvasPanel::StaticClass, true, false },
 	{ TEXT("Overlay"), TEXT("UOverlay"), &UOverlay::StaticClass, true, false },
 	{ TEXT("Button"), TEXT("UButton"), &UButton::StaticClass, true, true },
+	{ TEXT("GameplayActionButton"), TEXT("UGameplayActionButton"), &UGameplayActionButton::StaticClass, true, true },
+	{ TEXT("ProjectATextBlock"), TEXT("UProjectATextBlock"), &UProjectATextBlock::StaticClass, false, false },
 	{ TEXT("AppearanceCycleButton"), TEXT("UAppearanceCycleButton"), &UAppearanceCycleButton::StaticClass, true, true },
 	{ TEXT("DemonicComboBoxString"), TEXT("UDemonicComboBoxString"), &UDemonicComboBoxString::StaticClass, false, false },
 	{ TEXT("ScrollBox"), TEXT("UScrollBox"), &UScrollBox::StaticClass, true, false },
@@ -432,7 +436,8 @@ bool ValidateSpec(const FUiScaffoldSpec& Spec)
 	{
 		const FUiScaffoldWidgetSpec& Widget = Spec.Widgets[Index];
 		if (Widget.FontSize < 0 || Widget.FontSize > 256
-			|| (Widget.FontSize > 0 && Widget.Type != TEXT("TextBlock")))
+			|| (Widget.FontSize > 0 && Widget.Type != TEXT("TextBlock")
+				&& Widget.Type != TEXT("ProjectATextBlock")))
 		{
 			UE_LOG(LogTemp, Error, TEXT("[GenerateUiScaffoldCommandlet] fontSize must be 1..256 and belongs only to TextBlock: %s"), *Widget.Name);
 			bValid = false;
@@ -964,7 +969,7 @@ bool ApplyWidgetProperties(const FUiScaffoldWidgetSpec& WidgetSpec, UWidget* Wid
 {
 	Widget->SetVisibility(WidgetSpec.bCollapsed ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 
-	if (WidgetSpec.Type == TEXT("TextBlock"))
+	if (WidgetSpec.Type == TEXT("TextBlock") || WidgetSpec.Type == TEXT("ProjectATextBlock"))
 	{
 		UTextBlock* TextBlock = Cast<UTextBlock>(Widget);
 		if (!TextBlock)
