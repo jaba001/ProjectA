@@ -32,7 +32,6 @@
 #include "GAS/CombatGameplayTags.h"
 #include "Grid/Combat/CombatGridManager.h"
 #include "Grid/Combat/CombatGridTile.h"
-#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "TimerManager.h"
 #include "Unit/EnemyUnit.h"
 #include "Unit/PlayerUnit.h"
@@ -170,10 +169,6 @@ bool AEncounterManager::CompletePreparation()
     {
         return FailPreparation(NSLOCTEXT("EncounterManagerText", "M_A2B4F756", "Gameplay setup is incomplete. Check Arena and PartyDefinition. / Gameplay 설정을 확인하세요."));
     }
-    TRACE_CPUPROFILER_EVENT_SCOPE(ProjectA_EncounterEntry);
-    // Split the single entry frame into arena, spawn, and combat start so the stall can be attributed.
-    // 한 프레임에 실행되는 진입을 전투장·스폰·전투 시작으로 나눠 정지 원인을 구분합니다.
-    const double EntryStarted = FPlatformTime::Seconds();
     FText ArenaError;
     FName ArenaId;
     // Resolve the saved choice before preparing scenery; collision and checkpoint coordinates stay fixed.
@@ -182,7 +177,6 @@ bool AEncounterManager::CompletePreparation()
     {
         return FailPreparation(ArenaError);
     }
-    const double ArenaReady = FPlatformTime::Seconds();
     UEncounterDefinitionDataAsset* Definition = Definitions.FindRef(RunState->GetCurrentEncounterId());
     if (RunState->IsTargetRun())
     {
@@ -220,9 +214,7 @@ bool AEncounterManager::CompletePreparation()
         return FailPreparation(NSLOCTEXT("EncounterManagerText", "M_A7F11564", "Run 전투 상태를 활성화하지 못했습니다."));
     }
     bPreparing = false;
-    const double UnitsReady = FPlatformTime::Seconds();
     CombatManager->StartCombat_Internal();
-    const double CombatStarted = FPlatformTime::Seconds();
     if (!CombatManager->IsCombatActive())
     {
         if (PendingResult != ECombatResult::None)
@@ -234,8 +226,6 @@ bool AEncounterManager::CompletePreparation()
     SetPlayerCombatInput(CombatManager->IsCombatActive());
     UE_LOG(LogProjectA, Log, TEXT("[Encounter] Started Node=%s Units=%d"), *RunState->GetCurrentNodeId().ToString(), SpawnedUnits.Num());
     OnFlowChanged.Broadcast();
-    const double EntryMs = (FPlatformTime::Seconds() - EntryStarted) * 1000.0;
-    UE_LOG(LogProjectA, Log, TEXT("[Perf] Encounter entry Arena=%.1fms Spawn=%.1fms CombatStart=%.1fms Total=%.1fms / 전투 진입 구간 시간"), (ArenaReady - EntryStarted) * 1000.0, (UnitsReady - ArenaReady) * 1000.0, (CombatStarted - UnitsReady) * 1000.0, EntryMs);
     return true;
 }
 

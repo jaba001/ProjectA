@@ -32,7 +32,6 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
-#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Game/Development/DevelopmentCoopSubsystem.h"
 #include "Unit/UnitDataRules.h"
@@ -660,19 +659,10 @@ URunSaveGame* URunStateSubsystem::CreateSaveData() const
 
 bool URunStateSubsystem::WriteSaveData(URunSaveGame* Save, FText& OutError)
 {
-    TRACE_CPUPROFILER_EVENT_SCOPE(ProjectA_RunSave);
-    const double Started = FPlatformTime::Seconds();
     if (!ValidateSave(Save, OutError)) return false;
-    const double Validated = FPlatformTime::Seconds();
     // Keep full checkpoint validation while the measurement commandlet publishes only in memory.
     // 측정 commandlet은 전체 체크포인트 검증을 유지하며 메모리에만 게시합니다.
     if (ProjectARandom::IsBalanceSimulation()) return !bManagedRun;
-    // Validation resolves soft references synchronously; report it apart from the storage write on every exit.
-    // 검증은 소프트 참조를 동기 해석하므로 모든 종료 경로에서 저장 기록과 구분해 남깁니다.
-    ON_SCOPE_EXIT
-    {
-        UE_LOG(LogProjectA, Log, TEXT("[Perf] Run save Phase=%d Validate=%.1fms Write=%.1fms / Run 저장 검증·기록 시간"), static_cast<int32>(Save->Phase), (Validated - Started) * 1000.0, (FPlatformTime::Seconds() - Validated) * 1000.0);
-    };
     if (!bManagedRun)
     {
         // An unmanaged Run must never persist a managed envelope; report it instead of failing silently.
