@@ -10,6 +10,7 @@
 
 - 레벨: `Core/MainMenu` → `Core/Town`. 마을 Run 전투는 방문 마을의 전투 레벨에서, 그 밖은 시험 그리드에서 한다.
 - 메인 메뉴 제목은 `UI/MainMenu/WBP_MainMenuScreenWidget`의 `Text_Title`에서 편집한다. 이어갈 싱글플레이 저장이 있으면 맨 위에 이어하기와 항복하기가 보인다.
+- 공통 UI의 글꼴·색·브러시는 `UI/Shared/DA_JourneyStyle`, 파티 편성 배치는 `UI/MainMenu/WBP_CharacterCreationWidget`에서 편집한다.
 - 디버그 전투: `Development/DebugCombat`(`BP_CombatDebugGameMode`). Run과 무관하게 전사 1 vs 기본 적 1로 시작하며, 디버그 패널에서 유닛 추가·장비/스킬 변경·자동 전투 전환을 한다. 기본은 라운드 계획 흐름이다.
 - PvE는 마을 퀘스트 NPC에게 받는다. 받지 않고 성문으로 떠나면 그 PvE를 건너뛰고(전투·보상·성장 없음) 바로 Snapshot 전투로 간다.
 - 퀘스트 PvE와 그 뒤 Snapshot 전투는 같은 마을(같은 건물 구성)을 쓴다. PvE를 마치면 떠났던 마을로 돌아온다. 마을과 상점 진열(상품·판매 표시·리롤 가격)은 Snapshot 전투 뒤(승패 무관)에 바뀌며, 퀘스트 전후에는 그대로 유지한다.
@@ -107,8 +108,9 @@
 - 마을 Run은 전투 사이에 노드 진행 지도를 띄우지 않는다.
 - 마을 전경에서 건물을 직접 클릭해 들어가며 건물 위에 상점 이름표를 띄운다. 외곽선은 상점 건물에만 그린다.
 - 황금밀밭 무기 상점(`Town.Theme.Basic` + `Encounter.Shop.Item.Basic`)은 `UI/Gameplay/WheatField/WBP_WheatShop`을 쓴다. 왼쪽에서 상품을 선택·구매하고 오른쪽에서 장비 비교와 가방 드래그를 한다. `I`로 판매·물약 사용 등 가방 상세를 연다.
+- 일반 상점은 `UI/Gameplay/WBP_RunEncounterWidget`에서 왼쪽에 상품, 오른쪽에 가방과 장비를 배치한다. 전체 가방 창은 `UI/Gameplay/WBP_InventoryWidget`을 쓴다.
 - 선택 건물(포커스)은 호버와 별개 상태다. `AGameplayPlayerController::SetFocusedTownBuilding`이 단일 진입점이고 지금은 마우스 호버가 호출한다(패드·키보드도 같은 함수 + `ActivateFocusedTownBuilding`). 들어갈 수 있는 건물(상점·출구·퀘스트 가능 시 NPC)만 포커스된다.
-- 포커스 표시: `HighlightActors`에 스텐실 1 → `M_Town_Outline`이 상점 전체 바깥 둘레에만 금색 테두리+옅은 채움(`Focus*` 파라미터, 안쪽 틈은 채움). 잎(마스크드 양면 식생)은 강조에서 뺀다, 건물의 `FocusLight` 점등, 이름표는 배너·큰 금색 글씨로 살짝 떠오름. 스텐실은 `r.CustomDepth=3` 필요. `HighlightActors`·조명 위치는 마을 레시피가 굽고 레벨에서 수정한다.
+- 포커스 표시: `HighlightActors`에 스텐실 1 → `M_Town_Outline`이 상점 전체 바깥 둘레에만 금색 테두리+옅은 채움(`Focus*` 파라미터, 안쪽 틈은 채움). 잎(마스크드 양면 식생)은 강조에서 뺀다, 건물의 `FocusLight` 점등, 이름표는 금색 배경에 진한 글씨로 커지며 살짝 떠오름. 스텐실은 `r.CustomDepth=3` 필요. `HighlightActors`·조명 위치는 마을 레시피가 굽고 레벨에서 수정한다.
 - 성문 길의 출구("출발 · 다음 전투", `TownBuilding` 출발 지점)를 클릭하면 다음 전투로 떠난다. 출구가 없는 마을에서만 하단 출발 버튼을 보인다. 퀘스트 NPC는 광장 가장자리에서 성문 쪽을 보고 서 있으며 퀘스트가 있을 때만 이름표가 뜬다(NPC가 없는 마을은 하단 퀘스트 버튼).
 - 회복의 샘물(HP 25/1G)은 `ENCOUNTER_POOL`에 남아 있지만 마을에 배치하지 않는다.
 - 상품 최대 5개, 가격·리롤 1G. 판매는 미장착품 절반 가격.

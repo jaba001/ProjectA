@@ -4,6 +4,7 @@
 #include "CommonActivatableWidget.h"
 #include "InventoryWidget.generated.h"
 
+class UBorder;
 class UButton;
 class UCharacterEquipmentPanel;
 class UCharacterInventoryPanel;
@@ -29,12 +30,15 @@ private:
     UFUNCTION()
     void HandleClose();
 
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UCharacterEquipmentPanel> EquipmentPanel;
 
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UCharacterInventoryPanel> InventoryPanel;
 
-    UPROPERTY(Transient)
-    TObjectPtr<UButton> CloseButton;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UBorder> InventoryFooter;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> Button_CloseInventory;
 };

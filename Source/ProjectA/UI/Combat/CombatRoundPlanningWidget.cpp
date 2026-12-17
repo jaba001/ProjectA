@@ -163,7 +163,7 @@ void UCombatRoundPlanningWidget::NativeOnInitialized()
         Size->SetMaxDesiredHeight(MaxHeight);
         Size->SetVisibility(bInteractive ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::HitTestInvisible);
         UBorder* Panel = WidgetTree->ConstructWidget<UBorder>();
-        Panel->SetBrush(FSlateRoundedBoxBrush(FLinearColor(0.012f, 0.016f, 0.022f, 0.92f), 8.f, FLinearColor(0.3f, 0.25f, 0.18f, 0.85f), 1.f));
+        UDemonicUITheme::Get().StyleHud(Panel);
         Panel->SetPadding(FMargin(14.f, 10.f));
         Size->SetContent(Panel);
         Content = WidgetTree->ConstructWidget<UVerticalBox>();
@@ -620,7 +620,7 @@ void UCombatRoundPlanningWidget::RefreshPartyCards(const ACombatRoundCoordinator
         if (!Unit) continue;
         const bool bSelected = UnitId == GetSelectedUnitId();
         const FLinearColor Accent = Unit->HP <= 0.f ? FLinearColor(0.5f, 0.18f, 0.16f) : bSelected ? FLinearColor(0.95f, 0.72f, 0.3f) : FLinearColor(0.16f, 0.5f, 0.42f);
-        PartyCards[Index]->SetBrush(FSlateRoundedBoxBrush(FLinearColor(0.024f, 0.03f, 0.036f, 0.96f), 4.f, Accent, bSelected ? 2.f : 1.f));
+        PartyCards[Index]->SetBrush(FSlateRoundedBoxBrush(FLinearColor::FromSRGBColor(FColor(15, 50, 52, 245)), 4.f, Accent, bSelected ? 2.f : 1.f));
         const FText Name = UnitLabel(*Unit);
         PartyNames[Index]->SetText(Name);
         PartyNames[Index]->SetToolTipText(Name);

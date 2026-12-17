@@ -37,19 +37,23 @@
 			"type": "TextBlock",
 			"parent": "ContentBox",
 			"bind": true,
-			"text": "Victory / 승리"
+			"text": "전투 승리",
+			"horizontalAlignment": "Center"
 		},
 		{
 			"name": "Button_Continue",
 			"type": "Button",
 			"parent": "ContentBox",
+			"horizontalAlignment": "Fill",
+			"padding": [0, 18, 0, 0],
 			"bind": true
 		},
 		{
 			"name": "Text_Continue",
 			"type": "TextBlock",
 			"parent": "Button_Continue",
-			"text": "Continue / 계속",
+			"text": "계속",
+			"fontSize": 21,
 			"padding": [
 				24,
 				12,

@@ -47,7 +47,7 @@ void UEncounterResultWidget::NativeOnInitialized()
         Text_Result = WidgetTree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass(), TEXT("Text_Result"));
         Button_Continue = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("Button_Continue"));
         UTextBlock* ContinueText = WidgetTree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass(), TEXT("Text_Continue"));
-        ContinueText->SetText(NSLOCTEXT("EncounterResult", "Text6D195380", "Continue / 계속"));
+        ContinueText->SetText(FText::FromString(TEXT("계속")));
         UButtonSlot* ButtonSlot = Cast<UButtonSlot>(Button_Continue->AddChild(ContinueText));
         ButtonSlot->SetPadding(FMargin(24.0f, 12.0f));
         Content->AddChildToVerticalBox(Text_Result);
@@ -232,12 +232,12 @@ void UEncounterResultWidget::ShowResult(ECombatResult Result, const FText& Messa
     const bool bVictory = Result == ECombatResult::Victory;
     Button_Continue->SetIsEnabled(bVictory && bContinueAllowed);
     Button_Continue->SetVisibility(ESlateVisibility::Collapsed);
-    Text_Result->SetText(NSLOCTEXT("EncounterResult", "TextB97C5DC9", "Defeat / 패배\nThe run has ended. / 진행이 종료되었습니다."));
+    Text_Result->SetText(FText::FromString(TEXT("전투 패배\n여정이 끝났습니다.")));
 
     if (bVictory)
     {
         Button_Continue->SetVisibility(ESlateVisibility::Visible);
-        Text_Result->SetText(NSLOCTEXT("EncounterResult", "TextC349D382", "Victory / 승리\nEncounter complete. / 전투를 완료했습니다."));
+        Text_Result->SetText(FText::FromString(TEXT("전투 승리")));
     }
     if (!Message.IsEmpty())
     {
@@ -386,7 +386,7 @@ void UEncounterResultWidget::RefreshResult(const FGameplayViewState& View)
     }
     else
     {
-        Message = bItemRewards ? NSLOCTEXT("CombatItemReward", "DetailsSelectionHint", "마우스를 올려 장비와 스킬 상세를 확인하세요. 선택한 아이템은 인벤토리로 지급되며 상점에서 장착할 수 있습니다.") : NSLOCTEXT("CombatGoldReward", "SelectionHint", "원하는 골드를 선택하면 본인 캐릭터에게 즉시 지급됩니다.");
+        Message = bItemRewards ? FText::FromString(TEXT("마우스를 올리면 상세 정보를 볼 수 있습니다.\n받은 장비는 상점에서 장착하세요.")) : FText::FromString(TEXT("선택한 골드는 내 캐릭터에게 즉시 지급됩니다."));
     }
     if (Claim || !Member)
     {

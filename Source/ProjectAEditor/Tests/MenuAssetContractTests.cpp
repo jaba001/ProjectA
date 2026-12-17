@@ -10,12 +10,24 @@
 #include "Serialization/JsonSerializer.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "UI/Theme/JourneyUIStyle.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMenuAssetContractTest, "ProjectA.Menu.AssetContracts", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FMenuAssetContractTest::RunTest(const FString& Parameters)
 {
-    for (const TCHAR* Name : { TEXT("MainMenuRootWidget"), TEXT("MainMenuScreenWidget"), TEXT("CharacterCreationWidget") })
+    const UJourneyUIStyle* Style = LoadObject<UJourneyUIStyle>(nullptr, TEXT("/Game/User_JeHoon/UI/Shared/DA_JourneyStyle.DA_JourneyStyle"));
+    if (!TestNotNull(TEXT("Common UI style is available"), Style)) return false;
+    TestNotNull(TEXT("Korean heading font is assigned"), Style->HeadingFont.Get());
+    TestNotNull(TEXT("Panel texture is assigned"), Style->Panel.GetResourceObject());
+    TestNotNull(TEXT("Menu backdrop is assigned"), Style->Backdrop.GetResourceObject());
+    TestNotNull(TEXT("Checked indicator is assigned"), Style->Toggle.CheckedImage.GetResourceObject());
+    const TCHAR* Screens[] =
+    {
+        TEXT("MainMenuRootWidget"), TEXT("MainMenuScreenWidget"), TEXT("CharacterCreationWidget"),
+        TEXT("InventoryWidget"), TEXT("EncounterResultWidget"), TEXT("RunEncounterWidget")
+    };
+    for (const TCHAR* Name : Screens)
     {
         FString Text;
         const FString SpecPath = FPaths::ProjectDir() / TEXT("Source/ProjectAEditor/UiScaffoldSpecs") / (FString(Name) + TEXT(".json"));

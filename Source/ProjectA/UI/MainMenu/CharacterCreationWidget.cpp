@@ -179,13 +179,15 @@ void UCharacterCreationWidget::NativeOnInitialized()
     RefreshClassSlotWidgets();
     const UDemonicUITheme& Theme = UDemonicUITheme::Get();
     Theme.ApplyControls(WidgetTree);
-    Theme.StylePanel(BottomPanel);
+    Theme.StyleHud(Cast<UBorder>(GetWidgetFromName(TEXT("PartyHeader"))));
+    Theme.StyleText(Cast<UTextBlock>(GetWidgetFromName(TEXT("PartyHeading"))), true, 28);
+    Theme.StyleHud(BottomPanel);
     Theme.StylePanel(DetailPanel);
     Theme.StyleButton(Button_StartGame, true);
     Theme.StyleButton(DetailSave, true);
-    for (int32 SlotIndex = 0; SlotIndex < FCharacterPartyDraft::Capacity; ++SlotIndex)
+    for (const FCharacterCreationSlotWidgets& SlotPresentation : SlotWidgets)
     {
-        Theme.StylePanel(Cast<UBorder>(GetWidgetFromName(FName(*FString::Printf(TEXT("SlotPanel_%d"), SlotIndex)))));
+        Theme.StyleText(SlotPresentation.Title, true, 23);
     }
 }
 
@@ -564,6 +566,7 @@ void UCharacterCreationWidget::InitializeClassSlotWidgetArrays()
         SlotPresentation.ClassIcon = Cast<UImage>(Find(TEXT("Image_Slot%d_ClassIcon")));
         SlotPresentation.ClassName = Cast<UTextBlock>(Find(TEXT("Text_Slot%d_ClassName")));
         SlotPresentation.Edit = Cast<UButton>(Find(TEXT("Button_Slot%d_Edit")));
+        SlotPresentation.PlayerControl = Cast<UButton>(Find(TEXT("Button_Slot%d_PlayerControl")));
         SlotPresentation.Delete = Cast<UButton>(Find(TEXT("Button_Slot%d_Delete")));
         SlotPresentation.ClassInfo = Cast<UButton>(Find(TEXT("Button_Slot%d_ClassInfo")));
     }
@@ -615,9 +618,13 @@ bool UCharacterCreationWidget::SelectPlayerControlledSlot(int32 SlotIndex)
 void UCharacterCreationWidget::RefreshPlayerControlSelection()
 {
     const bool bHasSelection = IsSlotCreated(PartyDraft.GetControlledSlot());
+    const UDemonicUITheme& Theme = UDemonicUITheme::Get();
     for (int32 SlotIndex = 0; SlotIndex < SlotClassIds.Num(); ++SlotIndex)
     {
         const bool bSelected = bHasSelection && PartyDraft.GetControlledSlot() == SlotIndex;
+        UBorder* Card = Cast<UBorder>(GetWidgetFromName(FName(*FString::Printf(TEXT("SlotPanel_%d"), SlotIndex))));
+        if (bSelected) Theme.StyleSectionHeader(Card);
+        else Theme.StyleInset(Card);
         if (SlotWidgets.IsValidIndex(SlotIndex) && SlotWidgets[SlotIndex].PlayerControl)
         {
             UButton* Button = SlotWidgets[SlotIndex].PlayerControl;
@@ -629,7 +636,9 @@ void UCharacterCreationWidget::RefreshPlayerControlSelection()
             SlotWidgets[SlotIndex].ClassName->SetText(FText::Format(NSLOCTEXT("CharacterCreation", "ClassControl", "{0} · {1}"), GetDisplayNameForClassId(SlotClassIds[SlotIndex]), bSelected ? NSLOCTEXT("CharacterCreation", "PlayerControl", "직접 조작") : NSLOCTEXT("CharacterCreation", "AIControl", "AI")));
         }
     }
-    const FText Status = bHasSelection ? FText::Format(NSLOCTEXT("CharacterCreation", "ControlledSlot", "직접 조작: 슬롯 {0} · 나머지 동료는 AI가 조작합니다."), FText::AsNumber(PartyDraft.GetControlledSlot() + 1)) : NSLOCTEXT("CharacterCreation", "SelectControlledSlot", "캐릭터를 생성한 뒤 직접 조작할 1명을 선택하세요. 나머지 동료는 AI가 조작합니다.");
+    const FText Status = bHasSelection
+        ? FText::Format(FText::FromString(TEXT("{0}번 캐릭터를 직접 조작합니다. 나머지 동료는 AI가 맡습니다.")), FText::AsNumber(PartyDraft.GetControlledSlot() + 1))
+        : FText::FromString(TEXT("캐릭터를 만든 뒤 직접 조작할 한 명을 선택하세요."));
     if (Text_StartGameStatus) Text_StartGameStatus->SetText(Status);
     if (Button_StartGame)
     {
@@ -698,9 +707,7 @@ void UCharacterCreationWidget::SetSlotClass(int32 SlotIndex, FName ClassId)
         UTexture2D* Icon = Definition ? Definition->Icon.Get() : nullptr;
         SlotWidgets[SlotIndex].ClassIcon->SetBrushFromTexture(Icon);
         SlotWidgets[SlotIndex].ClassIcon->SetToolTipText(DisplayName);
-        // A missing class icon keeps its space but no longer draws an empty white box.
-        // 직업 아이콘이 없으면 자리는 유지하되 빈 흰색 상자를 그리지 않습니다.
-        SlotWidgets[SlotIndex].ClassIcon->SetVisibility(Icon ? ESlateVisibility::Visible : ESlateVisibility::Hidden);
+        SlotWidgets[SlotIndex].ClassIcon->SetVisibility(Icon ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     }
     RefreshSlotVisibility(SlotIndex);
 

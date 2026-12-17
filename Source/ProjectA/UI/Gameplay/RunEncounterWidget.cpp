@@ -14,10 +14,8 @@
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/ScaleBox.h"
-#include "Components/ScaleBoxSlot.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
-#include "Components/Spacer.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
@@ -51,7 +49,7 @@ namespace
         const FGameplayTag Tag = Offer.GetResolvedTag();
         if (Tag.MatchesTag(FRunEncounterOffer::GetRarityItemShopTag())) return NSLOCTEXT("RunShop", "RarityStock", "선택한 등급의 상품을 최대 5개 진열합니다. 해당 등급의 가용 상품이 적으면 진열 수도 줄어듭니다.");
         if (Tag.MatchesTag(FRunEncounterOffer::GetTagItemShopTag())) return NSLOCTEXT("RunShop", "TagStock", "선택한 종류의 상품을 최대 5개 진열합니다. 해당 종류의 가용 상품이 적으면 진열 수도 줄어듭니다.");
-        if (Tag.MatchesTag(FRunEncounterOffer::GetItemShopTag())) return NSLOCTEXT("RunShop", "BasicStock", "이 Run의 아이템 후보에서 서로 다른 상품 5개를 진열합니다.");
+        if (Tag.MatchesTag(FRunEncounterOffer::GetItemShopTag())) return FText::FromString(TEXT("서로 다른 장비 다섯 가지를 판매합니다."));
         if (Tag.MatchesTag(FRunEncounterOffer::GetRecoveryTag())) return NSLOCTEXT("RunShop", "RecoveryChoice", "샘물을 마셔 생존한 본인 캐릭터의 HP를 회복합니다. 최대 HP이면 이용할 수 없습니다.");
         if (Tag.MatchesTag(FRunEncounterOffer::GetRevivalTag())) return NSLOCTEXT("RunShop", "RevivalChoice", "사망한 본인 직접 조작 캐릭터를 부활시킵니다. AI 동료는 대상이 아닙니다.");
         if (Tag.MatchesTag(FRunEncounterOffer::GetConsumableShopTag())) return NSLOCTEXT("RunShop", "ConsumableChoice", "전투에서 사용할 회복 소모품을 구매합니다. 본인 생존 캐릭터만 구매할 수 있습니다.");
@@ -76,29 +74,11 @@ void URunEncounterWidget::NativeOnInitialized()
     Super::NativeOnInitialized();
     SetVisibility(ESlateVisibility::SelfHitTestInvisible);
     const UDemonicUITheme& Theme = UDemonicUITheme::Get();
-    UOverlay* Root = WidgetTree->ConstructWidget<UOverlay>();
+    UOverlay* Root = CastChecked<UOverlay>(WidgetTree->RootWidget);
     Root->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-    WidgetTree->RootWidget = Root;
-    Backdrop = WidgetTree->ConstructWidget<UBorder>();
     Theme.StyleBackdrop(Backdrop);
-    UOverlaySlot* BackgroundSlot = Root->AddChildToOverlay(Backdrop);
-    BackgroundSlot->SetHorizontalAlignment(HAlign_Fill);
-    BackgroundSlot->SetVerticalAlignment(VAlign_Fill);
-    // A transparent layer behind the cards receives viewport clicks so buildings can be picked in the town overview.
-    // 카드 뒤의 투명 레이어가 화면 클릭을 받아 마을 전경에서 건물을 고를 수 있게 합니다.
-    TownClickCatcher = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("TownClickCatcher"));
-    TownClickCatcher->SetBrushColor(FLinearColor::Transparent);
     TownClickCatcher->SetVisibility(ESlateVisibility::Collapsed);
-    UOverlaySlot* CatcherSlot = Root->AddChildToOverlay(TownClickCatcher);
-    CatcherSlot->SetHorizontalAlignment(HAlign_Fill);
-    CatcherSlot->SetVerticalAlignment(VAlign_Fill);
-    // Shop names float above their buildings in the town overview and never block a building click.
-    // 마을 전경에서 상점 이름이 건물 위에 떠 있으며 건물 클릭을 막지 않습니다.
-    TownLabelCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("TownLabelCanvas"));
     TownLabelCanvas->SetVisibility(ESlateVisibility::Collapsed);
-    UOverlaySlot* LabelSlot = Root->AddChildToOverlay(TownLabelCanvas);
-    LabelSlot->SetHorizontalAlignment(HAlign_Fill);
-    LabelSlot->SetVerticalAlignment(VAlign_Fill);
     // One label per shop slot, then the town exit and the quest NPC.
     // 상점 슬롯마다 이름표 하나를 두고 마을 출구와 퀘스트 NPC용 이름표를 뒤에 둡니다.
     for (int32 Index = 0; Index <= RunTownLayout::SlotCount + 1; ++Index)
@@ -116,54 +96,12 @@ void URunEncounterWidget::NativeOnInitialized()
         StyleTownLabel(Index, false);
     }
     TownLabelBuildings.SetNum(RunTownLayout::SlotCount + 2);
-    ContentFit =WidgetTree->ConstructWidget<UScaleBox>();
-    ContentFit->SetStretch(EStretch::ScaleToFit);
     ContentFit->SetStretchDirection(EStretchDirection::DownOnly);
-    UOverlaySlot* ContentSlot = Root->AddChildToOverlay(ContentFit);
-    ContentSlot->SetHorizontalAlignment(HAlign_Fill);
-    ContentSlot->SetVerticalAlignment(VAlign_Fill);
-    ContentSlot->SetPadding(FMargin(32.0f, 64.0f, 32.0f, 32.0f));
-    UHorizontalBox* Columns = WidgetTree->ConstructWidget<UHorizontalBox>();
-    Columns->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-    ContentFit->SetContent(Columns);
-    if (UScaleBoxSlot* FitSlot = Cast<UScaleBoxSlot>(Columns->Slot))
-    {
-        FitSlot->SetHorizontalAlignment(HAlign_Center);
-        FitSlot->SetVerticalAlignment(VAlign_Center);
-    }
-    EquipmentSize = WidgetTree->ConstructWidget<USizeBox>();
-    EquipmentSize->SetWidthOverride(300.0f);
-    EquipmentSize->SetHeightOverride(840.0f);
     EquipmentSize->SetClipping(EWidgetClipping::ClipToBounds);
-    EquipmentPanel = CreateWidget<UCharacterEquipmentPanel>(GetOwningPlayer());
-    EquipmentSize->SetContent(EquipmentPanel);
-    Columns->AddChildToHorizontalBox(EquipmentSize)->SetPadding(FMargin(0.0f, 0.0f, 16.0f, 0.0f));
-    InventorySize = WidgetTree->ConstructWidget<USizeBox>();
-    InventorySize->SetWidthOverride(430.0f);
-    InventorySize->SetHeightOverride(840.0f);
     InventorySize->SetClipping(EWidgetClipping::ClipToBounds);
-    InventoryPanel = CreateWidget<UCharacterInventoryPanel>(GetOwningPlayer());
-    InventorySize->SetContent(InventoryPanel);
-    Columns->AddChildToHorizontalBox(InventorySize);
-    // Reserve actual layout space for the NPC instead of overlaying either inventory or merchandise on the face.
-    // 가방이나 상품이 얼굴 위에 겹치지 않도록 NPC를 위한 실제 배치 공간을 확보합니다.
-    NpcFocusGap = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("ShopNpcFocusGap"));
-    NpcFocusGap->SetWidthOverride(480.0f);
-    NpcFocusGap->SetHeightOverride(840.0f);
-    NpcFocusGap->SetVisibility(ESlateVisibility::HitTestInvisible);
-    NpcFocusGap->SetContent(WidgetTree->ConstructWidget<USpacer>());
-    Columns->AddChildToHorizontalBox(NpcFocusGap);
-    MerchantSize = WidgetTree->ConstructWidget<USizeBox>();
-    MerchantSize->SetWidthOverride(620.0f);
-    MerchantSize->SetHeightOverride(840.0f);
     MerchantSize->SetClipping(EWidgetClipping::ClipToBounds);
-    Columns->AddChildToHorizontalBox(MerchantSize);
-    UBorder* Panel = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("EncounterPanel"));
-    Theme.StylePanel(Panel);
-    Panel->SetPadding(FMargin(24.0f, 40.0f, 24.0f, 24.0f));
-    MerchantSize->SetContent(Panel);
-    UVerticalBox* Content = WidgetTree->ConstructWidget<UVerticalBox>();
-    Panel->SetContent(Content);
+    Theme.StylePanel(EncounterPanel);
+    UVerticalBox* Content = MerchantContent;
     UBorder* TitleBar = WidgetTree->ConstructWidget<UBorder>();
     Theme.StyleSectionHeader(TitleBar);
     TitleBar->SetPadding(FMargin(20.0f, 8.0f));
@@ -300,13 +238,10 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
     Backdrop->SetVisibility(bWorldPresentation ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
     ContentFit->SetVisibility(bDungeonChoice ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
     DungeonChoiceFit->SetVisibility(bDungeonChoice ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
-    if (UOverlaySlot* ContentSlot = Cast<UOverlaySlot>(ContentFit->Slot)) ContentSlot->SetHorizontalAlignment(HAlign_Fill);
-    MerchantSize->SetWidthOverride(620.0f);
     EquipmentSize->SetVisibility(bInShop ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
     InventorySize->SetVisibility(bInShop ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
-    NpcFocusGap->SetWidthOverride(bWorldPresentation ? 480.0f : 16.0f);
-    NpcFocusGap->SetVisibility(bInShop ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-    MerchantSize->SetHeightOverride(bInShop ? 840.0f : 440.0f);
+    ShopNpcFocusGap->SetVisibility(bInShop && bWorldPresentation ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    MerchantSize->SetHeightOverride(bInShop ? InventorySize->GetHeightOverride() : 440.0f);
     if (bInShop)
     {
         // Reading owned inventory remains available when the character cannot buy, including after death.
@@ -337,10 +272,10 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
         if (Buyer && BuyerView && Buyer->CurrentMP >= 0.f) ShopBalance->SetText(FText::Format(NSLOCTEXT("RunSkillShop", "BalanceHPAndMP", "{0} · MP {1}/{2}"), ShopBalance->GetText(), FText::AsNumber(Buyer->CurrentMP), FText::AsNumber(BuyerView->MaxMP)));
         if (bItemShop)
         {
-            FText Hint = SelectedOffer ? EncounterShopDescription(*SelectedOffer) : FText::GetEmpty();
             int32 Remaining = 0;
             for (const int32 Index : VisibleItemOfferIndices) if (!View.ItemShopState.Offers[Index].bSold) ++Remaining;
-            Hint = FText::Format(NSLOCTEXT("RunItemShop", "StockSummaryWithDetails", "{0}\n진열 {1}개 · 미판매 {2}개 · 상품 위에 마우스를 올려 상세 확인\n구매한 아이템은 인벤토리에 보관되며 자동 장착되지 않습니다."), Hint, FText::AsNumber(VisibleItemOfferIndices.Num()), FText::AsNumber(Remaining));
+            const FText Summary = FText::FromString(TEXT("남은 상품 {0} / {1}    마우스를 올려 상세 정보를 확인하세요.\n구매한 장비는 가방에서 장비 칸으로 끌어 장착하세요."));
+            FText Hint = FText::Format(Summary, FText::AsNumber(Remaining), FText::AsNumber(VisibleItemOfferIndices.Num()));
             if (VisibleItemOfferIndices.IsEmpty()) Hint = FText::Format(NSLOCTEXT("RunItemShop", "EmptyStockHint", "{0}\n{1}"), Hint, View.bCanRerollItemShop ? NSLOCTEXT("RunItemShop", "EmptyStockReroll", "현재 진열에 장착 가능한 상품이 없습니다. 리롤하여 새 상품을 확인하거나 나갈 수 있습니다.") : NSLOCTEXT("RunItemShop", "EmptyStockLeave", "이 상점 조건에 맞는 장착 가능 상품이 부족하여 리롤할 수 없습니다. 나가기를 선택해 진행할 수 있습니다."));
             else if (Remaining == 0) Hint = FText::Format(NSLOCTEXT("RunItemShop", "SoldStockHint", "{0}\n{1}"), Hint, View.bCanRerollItemShop ? NSLOCTEXT("RunItemShop", "SoldStockReroll", "현재 상품은 모두 판매되었습니다. 리롤하여 새 상품을 확인하거나 나갈 수 있습니다.") : NSLOCTEXT("RunItemShop", "SoldStockLeave", "현재 상품은 모두 판매되었으며 리롤할 수 없습니다. 나가기를 선택해 진행할 수 있습니다."));
             ShopHint->SetText(View.ItemShopState.SchemaVersion == 0 ? NSLOCTEXT("RunItemShop", "LegacyRun", "이전 저장에는 아이템 상점이 적용되지 않습니다. 새 Run에서 이용할 수 있습니다.") : Hint);
@@ -628,17 +563,14 @@ void URunEncounterWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 
 void URunEncounterWidget::StyleTownLabel(int32 Index, bool bFocused)
 {
-    // The focused label switches to the header banner, grows, turns gold, rises slightly and draws above its neighbours.
-    // 포커스된 이름표는 헤더 배너로 바뀌고 커지며 금색으로 살짝 떠올라 이웃 이름표 위에 그려집니다.
+    // Lift the focused nameplate above its neighbours.
+    // 포커스가 있는 이름표를 이웃 이름표 위로 올립니다.
     const UDemonicUITheme& Theme = UDemonicUITheme::Get();
     UBorder* Label = TownLabels[Index];
     UTextBlock* LabelText = TownLabelTexts[Index];
-    if (bFocused) Theme.StyleSectionHeader(Label);
-    else Theme.StyleInset(Label);
+    Theme.StyleNameplate(Label, LabelText, bFocused);
     Label->SetPadding(bFocused ? FMargin(22.0f, 9.0f) : FMargin(14.0f, 6.0f));
     Label->SetRenderTranslation(FVector2D(0.0f, bFocused ? -10.0f : 0.0f));
-    Theme.StyleText(LabelText, true, bFocused ? 24 : 18);
-    if (bFocused) LabelText->SetColorAndOpacity(FSlateColor(FLinearColor(1.0f, 0.82f, 0.38f)));
     if (UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(Label->Slot)) CanvasSlot->SetZOrder(bFocused ? 1 : 0);
 }
 

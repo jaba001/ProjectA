@@ -53,6 +53,7 @@ int32 UCombatUnitHealthDebugWidget::NativePaint(const FPaintArgs& Args, const FG
     const FSlateBrush* BarBrush = FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"));
     FNumberFormattingOptions Numbers;
     Numbers.SetUseGrouping(false).SetMinimumFractionalDigits(0).SetMaximumFractionalDigits(1);
+    TArray<FBox2D, TInlineAllocator<16>> Occupied;
     for (const FCombatRoundUnitView& Entry : Coordinator->GetView().Units)
     {
         const AUnitBase* Unit = Entry.Unit;
@@ -74,7 +75,24 @@ int32 UCombatUnitHealthDebugWidget::NativePaint(const FPaintArgs& Args, const FG
         if (Attributes->GetShield() > 0.f) Label += FString::Printf(TEXT("  보호막 %s"), *FText::AsNumber(Attributes->GetShield(), &Numbers).ToString());
         const FVector2D TextSize = FontMeasure->Measure(Label, Font);
         const FVector2D PanelSize(FMath::Max(116.0, TextSize.X + 16.0), TextSize.Y + 19.0);
-        const FVector2D PanelPosition = Position - FVector2D(PanelSize.X * 0.5, PanelSize.Y);
+        const double Left = FMath::Clamp(Position.X - PanelSize.X * 0.5, 0.0, FMath::Max(0.0, Bounds.X - PanelSize.X));
+        const double LastTop = FMath::Max(0.0, Bounds.Y - PanelSize.Y);
+        const double Top = FMath::Clamp(Position.Y - PanelSize.Y, 0.0, LastTop);
+        FVector2D PanelPosition(Left, Top);
+        // Find the nearest free row when the camera projects units onto each other.
+        // 카메라 시점에서 유닛이 겹치면 가장 가까운 빈 줄에 체력을 표시합니다.
+        const double Step = PanelSize.Y + 4.0;
+        for (int32 Try = 0; Try <= Occupied.Num() * 2; ++Try)
+        {
+            const double Y = Top + (Try % 2 == 0 ? 1 : -1) * ((Try + 1) / 2) * Step;
+            if (Y < 0.0 || Y > LastTop) continue;
+            const FVector2D Candidate(Left, Y);
+            const FBox2D Area(Candidate, Candidate + PanelSize);
+            if (Occupied.ContainsByPredicate([&Area](const FBox2D& Other) { return Area.Intersect(Other); })) continue;
+            PanelPosition = Candidate;
+            break;
+        }
+        Occupied.Emplace(PanelPosition, PanelPosition + PanelSize);
         const FLinearColor TeamColor = Entry.bEnemy ? FLinearColor(1.f, 0.36f, 0.16f) : FLinearColor(0.18f, 0.85f, 0.64f);
         const FVector2D BarPosition = PanelPosition + FVector2D(8.0, PanelSize.Y - 10.0);
         const FVector2D BarSize(PanelSize.X - 16.0, 4.0);

@@ -132,6 +132,8 @@ namespace WheatShopPIE
                 if (!Ready(Controller, Shop)) return false;
                 if (!Test->TestFalse(TEXT("Helmet shop uses only the regular encounter screen."), RunEncounterPIE::FindActiveScreen<UWheatShopWidget>(Controller) != nullptr)) return End();
                 if (!Test->TestFalse(TEXT("Helmet shop does not match the wheat weapon shop."), UWheatShopWidget::Matches(FGameplayViewState::FromRun(Run, FText::GetEmpty())))) return End();
+                if (!CheckPanelOrder(Shop, TEXT("MerchantSize"), TEXT("InventorySize"))
+                    || !CheckPanelOrder(Shop, TEXT("InventorySize"), TEXT("EquipmentSize"))) return End();
                 if (!Capture(World, TEXT("05_Helmets"))) return End();
                 return Advance(EStep::Reenter, Click(Shop, TEXT("Button_LeaveShop")));
             }
@@ -139,12 +141,25 @@ namespace WheatShopPIE
             if (Step == EStep::Inventory)
             {
                 if (!Ready(Controller, Inventory)) return false;
+                if (!CheckPanelOrder(Inventory, TEXT("InventoryPanel"), TEXT("EquipmentPanel"))) return End();
                 if (!Capture(World, TEXT("03_Inventory"))) return End();
                 return Advance(EStep::Reroll, Click(Inventory, TEXT("Button_CloseInventory")));
             }
             UWheatShopWidget* Shop = RunEncounterPIE::FindActiveScreen<UWheatShopWidget>(Controller);
             if (Inventory || !Ready(Controller, Shop)) return false;
             return Visit(Controller, Run, Shop);
+        }
+
+        bool CheckPanelOrder(UUserWidget* Screen, FName Left, FName Right)
+        {
+            const UWidget* First = Screen->GetWidgetFromName(Left);
+            const UWidget* Second = Screen->GetWidgetFromName(Right);
+            if (!Test->TestNotNull(*Left.ToString(), First) || !Test->TestNotNull(*Right.ToString(), Second)) return false;
+            const FSlateRect A = First->GetCachedGeometry().GetLayoutBoundingRect();
+            const FSlateRect B = Second->GetCachedGeometry().GetLayoutBoundingRect();
+            const FString Description = FString::Printf(TEXT("%s is visible to the left of %s without overlap."), *Left.ToString(), *Right.ToString());
+            return Test->TestTrue(*Description, A.GetSize().X > 0.f && B.GetSize().X > 0.f
+                && A.Right <= B.Left + 1.f);
         }
 
     private:

@@ -12,17 +12,15 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Engine/Font.h"
 #include "Engine/Texture2D.h"
+#include "UI/Theme/JourneyUIStyle.h"
 #include "GameplayTagContainer.h"
 #include "ProjectA.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
 {
-const FLinearColor BodyColor(0.91f, 0.87f, 0.81f);
-const FLinearColor HeadingColor(0.96f, 0.89f, 0.74f);
-const FLinearColor MutedColor(0.48f, 0.45f, 0.42f);
-
 FSlateBrush TextureBrush(UTexture2D* Texture, FVector2D Size)
 {
     FSlateBrush Brush;
@@ -34,36 +32,23 @@ FSlateBrush TextureBrush(UTexture2D* Texture, FVector2D Size)
     return Brush;
 }
 
-bool UsesDefaultTextColor(const UTextBlock* Text)
+bool UsesDefaultTextColor(const UTextBlock* Text, const FLinearColor& BodyColor)
 {
     const FSlateColor Color = Text->GetColorAndOpacity();
     return !Color.IsColorSpecified() || Color.GetSpecifiedColor().Equals(FLinearColor::White) || Color.GetSpecifiedColor().Equals(BodyColor);
 }
 
-FScrollBarStyle ThemeScrollBar(FScrollBarStyle Style)
+FScrollBarStyle ThemeScrollBar(FScrollBarStyle Style, const UJourneyUIStyle& Palette)
 {
-    Style.NormalThumbImage.TintColor = MutedColor;
-    Style.HoveredThumbImage.TintColor = BodyColor;
-    Style.DraggedThumbImage.TintColor = HeadingColor;
+    Style.NormalThumbImage.TintColor = Palette.Muted;
+    Style.HoveredThumbImage.TintColor = Palette.Body;
+    Style.DraggedThumbImage.TintColor = Palette.Heading;
     return Style;
 }
 }
 
 UDemonicUITheme::UDemonicUITheme()
 {
-    static ConstructorHelpers::FObjectFinder<UTexture2D> Ready(TEXT("/Game/DemonicUI/GUI_Elements/Button_A_Long_Ready.Button_A_Long_Ready"));
-    static ConstructorHelpers::FObjectFinder<UTexture2D> Hovered(TEXT("/Game/DemonicUI/GUI_Elements/Button_A_Long_aimed.Button_A_Long_aimed"));
-    static ConstructorHelpers::FObjectFinder<UTexture2D> Pressed(TEXT("/Game/DemonicUI/GUI_Elements/Button_A_Long_active.Button_A_Long_active"));
-    static ConstructorHelpers::FObjectFinder<UTexture2D> SmallReady(TEXT("/Game/DemonicUI/GUI_Elements/Button_A_Lil_Ready.Button_A_Lil_Ready"));
-    static ConstructorHelpers::FObjectFinder<UTexture2D> SmallHovered(TEXT("/Game/DemonicUI/GUI_Elements/Button_A_Lil_aimed.Button_A_Lil_aimed"));
-    static ConstructorHelpers::FObjectFinder<UTexture2D> SmallPressed(TEXT("/Game/DemonicUI/GUI_Elements/Button_A_Lil_active.Button_A_Lil_active"));
-    static ConstructorHelpers::FObjectFinder<UTexture2D> Panel(TEXT("/Game/DemonicUI/GUI_Elements/pop_up_window_B.pop_up_window_B"));
-    static ConstructorHelpers::FObjectFinder<UTexture2D> Backdrop(TEXT("/Game/DemonicUI/Backgrounds/Background.Background"));
-    static ConstructorHelpers::FObjectFinder<UTexture2D> Unchecked(TEXT("/Game/DemonicUI/Red_buttons/Button_tiny_ready.Button_tiny_ready"));
-    static ConstructorHelpers::FObjectFinder<UTexture2D> Checked(TEXT("/Game/DemonicUI/Red_buttons/Button_tiny_ok.Button_tiny_ok"));
-    static ConstructorHelpers::FObjectFinder<UTexture2D> Divider(TEXT("/Game/DemonicUI/GUI_Elements/Top_frame_m.Top_frame_m"));
-    static ConstructorHelpers::FObjectFinder<UTexture2D> Slot(TEXT("/Game/DemonicUI/GUI_Elements/Icon_frame.Icon_frame"));
-    static ConstructorHelpers::FObjectFinder<UTexture2D> SectionHeader(TEXT("/Game/DemonicUI/GUI_Elements/bar_button_mid.bar_button_mid"));
     static ConstructorHelpers::FObjectFinder<UTexture2D> EquipmentBackdrop(TEXT("/Game/DemonicUI/GUI_Elements/equipment_male.equipment_male"));
     static ConstructorHelpers::FObjectFinder<UTexture2D> Weapon(TEXT("/Game/DemonicUI/Equipment_icons/weapon.weapon"));
     static ConstructorHelpers::FObjectFinder<UTexture2D> Head(TEXT("/Game/DemonicUI/Equipment_icons/helm.helm"));
@@ -80,19 +65,6 @@ UDemonicUITheme::UDemonicUITheme()
     static ConstructorHelpers::FObjectFinder<UTexture2D> Firearm(TEXT("/Game/DemonicUI/Menu_icons/Icon_Engineering.Icon_Engineering"));
     static ConstructorHelpers::FObjectFinder<UTexture2D> Explosive(TEXT("/Game/DemonicUI/Menu_icons/Icon_alchemy.Icon_alchemy"));
     static ConstructorHelpers::FObjectFinder<UTexture2D> Inventory(TEXT("/Game/DemonicUI/Menu_icons/Icon_inventory.Icon_inventory"));
-    ButtonReady = Ready.Object;
-    ButtonHovered = Hovered.Object;
-    ButtonPressed = Pressed.Object;
-    CompactReady = SmallReady.Object;
-    CompactHovered = SmallHovered.Object;
-    CompactPressed = SmallPressed.Object;
-    PanelTexture = Panel.Object;
-    BackdropTexture = Backdrop.Object;
-    CheckReady = Unchecked.Object;
-    CheckSelected = Checked.Object;
-    DividerTexture = Divider.Object;
-    SlotTexture = Slot.Object;
-    SectionHeaderTexture = SectionHeader.Object;
     EquipmentBackdropTexture = EquipmentBackdrop.Object;
     ItemFallbackTexture = Inventory.Object;
     EquipmentIcons.Add(TEXT("Weapon"), Weapon.Object);
@@ -123,43 +95,27 @@ UDemonicUITheme::UDemonicUITheme()
 
 const UDemonicUITheme& UDemonicUITheme::Get()
 {
-    return *GetDefault<UDemonicUITheme>();
-}
-
-FButtonStyle UDemonicUITheme::MakeButtonStyle(const FButtonStyle& Existing, bool bPrimary, bool bCompact) const
-{
-    FButtonStyle Style = Existing;
-    UTexture2D* Ready = bCompact ? CompactReady.Get() : ButtonReady.Get();
-    UTexture2D* Hovered = bCompact ? CompactHovered.Get() : ButtonHovered.Get();
-    UTexture2D* Pressed = bCompact ? CompactPressed.Get() : ButtonPressed.Get();
-    if (!Ready || !Hovered || !Pressed) return Style;
-    const FVector2D Size = bCompact ? FVector2D(40.0f, 40.0f) : FVector2D(256.0f, 48.0f);
-    Style.Normal = TextureBrush(bPrimary ? Pressed : Ready, Size);
-    Style.Hovered = TextureBrush(bPrimary ? Pressed : Hovered, Size);
-    Style.Pressed = TextureBrush(Pressed, Size);
-    Style.Pressed.TintColor = FLinearColor(0.8f, 0.8f, 0.8f);
-    Style.Disabled = TextureBrush(Ready, Size);
-    Style.Disabled.TintColor = FLinearColor(0.38f, 0.38f, 0.38f);
-    Style.NormalForeground = BodyColor;
-    Style.HoveredForeground = FLinearColor::White;
-    Style.PressedForeground = FLinearColor::White;
-    Style.DisabledForeground = MutedColor;
-    return Style;
+    UDemonicUITheme* Theme = GetMutableDefault<UDemonicUITheme>();
+    if (!Theme->Palette)
+    {
+        Theme->Palette = LoadObject<UJourneyUIStyle>(nullptr, TEXT("/Game/User_JeHoon/UI/Shared/DA_JourneyStyle.DA_JourneyStyle"));
+        if (!Theme->Palette) UE_LOG(LogProjectA, Warning, TEXT("DA_JourneyStyle 공통 UI 스타일을 찾지 못했습니다."));
+    }
+    return *Theme;
 }
 
 void UDemonicUITheme::StyleButton(UButton* Button, bool bPrimary) const
 {
-    if (!Button) return;
-    const UTextBlock* DirectLabel = Cast<UTextBlock>(Button->GetContent());
-    const FString Label = DirectLabel ? DirectLabel->GetText().ToString() : FString();
-    const bool bCompact = Label == TEXT("<") || Label == TEXT(">") || Label == TEXT("X") || Label == TEXT("×") || Label == TEXT("+") || Label == TEXT("-");
-    Button->SetStyle(MakeButtonStyle(Button->GetStyle(), bPrimary, bCompact));
+    if (!Button || !Palette) return;
+    Button->SetStyle(bPrimary ? Palette->Primary : Palette->Action);
+    Button->SetCursor(EMouseCursor::Hand);
     Button->SetBackgroundColor(FLinearColor::White);
-    UWidgetTree::ForWidgetAndChildren(Button, [this](UWidget* Widget)
+    UWidgetTree::ForWidgetAndChildren(Button, [this, bPrimary](UWidget* Widget)
     {
-        if (UTextBlock* Text = Cast<UTextBlock>(Widget); Text && UsesDefaultTextColor(Text))
+        if (UTextBlock* Text = Cast<UTextBlock>(Widget); Text && UsesDefaultTextColor(Text, Palette->Body))
         {
             StyleText(Text);
+            if (bPrimary) Text->SetShadowOffset(FVector2D::ZeroVector);
             Text->SetColorAndOpacity(FSlateColor::UseForeground());
         }
     });
@@ -167,21 +123,23 @@ void UDemonicUITheme::StyleButton(UButton* Button, bool bPrimary) const
 
 void UDemonicUITheme::StyleText(UTextBlock* Text, bool bHeading, int32 FontSize) const
 {
-    if (!Text) return;
-    Text->SetColorAndOpacity(bHeading ? HeadingColor : BodyColor);
-    Text->SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.85f));
-    Text->SetShadowOffset(FVector2D(1.0f, 1.0f));
-    if (FontSize > 0)
+    if (!Text || !Palette) return;
+    Text->SetColorAndOpacity(bHeading ? Palette->Heading : Palette->Body);
+    Text->SetShadowColorAndOpacity(FLinearColor(0.f, 0.008f, 0.01f, 0.68f));
+    Text->SetShadowOffset(FVector2D(0.f, 1.f));
+    FSlateFontInfo Font = Text->GetFont();
+    if (FontSize > 0) Font.Size = FontSize;
+    if (bHeading && Palette->HeadingFont)
     {
-        FSlateFontInfo Font = Text->GetFont();
-        Font.Size = FontSize;
-        Text->SetFont(Font);
+        Font.FontObject = Palette->HeadingFont;
+        Font.TypefaceFontName = TEXT("Default");
     }
+    Text->SetFont(Font);
 }
 
 void UDemonicUITheme::ApplyControls(UWidgetTree* Tree) const
 {
-    if (!Tree) return;
+    if (!Tree || !Palette) return;
     Tree->ForEachWidget([this](UWidget* Widget)
     {
         if (UButton* Button = Cast<UButton>(Widget))
@@ -191,17 +149,17 @@ void UDemonicUITheme::ApplyControls(UWidgetTree* Tree) const
         else if (UComboBoxString* Combo = Cast<UComboBoxString>(Widget))
         {
             FComboBoxStyle Style = Combo->GetWidgetStyle();
-            Style.ComboButtonStyle.ButtonStyle = MakeButtonStyle(Style.ComboButtonStyle.ButtonStyle, false);
-            Style.ComboButtonStyle.DownArrowImage.TintColor = BodyColor;
-            Style.ComboButtonStyle.MenuBorderBrush = TextureBrush(PanelTexture, FVector2D(128.0f, 128.0f));
+            Style.ComboButtonStyle.ButtonStyle = Palette->Action;
+            Style.ComboButtonStyle.DownArrowImage.TintColor = Palette->Body;
+            Style.ComboButtonStyle.MenuBorderBrush = Palette->Hud;
             Style.ComboButtonStyle.MenuBorderPadding = FMargin(8.0f);
             Combo->SetWidgetStyle(Style);
             FTableRowStyle Row = Combo->GetItemStyle();
-            Row.TextColor = BodyColor;
+            Row.TextColor = Palette->Body;
             Row.SelectedTextColor = FLinearColor::White;
-            Row.EvenRowBackgroundBrush = FSlateColorBrush(FLinearColor(0.018f, 0.022f, 0.03f));
+            Row.EvenRowBackgroundBrush = Palette->Inset;
             Row.OddRowBackgroundBrush = Row.EvenRowBackgroundBrush;
-            Row.EvenRowBackgroundHoveredBrush = FSlateColorBrush(FLinearColor(0.10f, 0.14f, 0.19f));
+            Row.EvenRowBackgroundHoveredBrush = Palette->Section;
             Row.OddRowBackgroundHoveredBrush = Row.EvenRowBackgroundHoveredBrush;
             Row.ActiveBrush = Row.EvenRowBackgroundHoveredBrush;
             Row.ActiveHoveredBrush = Row.EvenRowBackgroundHoveredBrush;
@@ -211,90 +169,98 @@ void UDemonicUITheme::ApplyControls(UWidgetTree* Tree) const
         }
         else if (UCheckBox* Check = Cast<UCheckBox>(Widget))
         {
-            FCheckBoxStyle Style = Check->GetWidgetStyle();
-            Style.UncheckedImage = TextureBrush(CheckReady, FVector2D(28.0f, 28.0f));
-            Style.UncheckedHoveredImage = Style.UncheckedImage;
-            Style.UncheckedPressedImage = Style.UncheckedImage;
-            Style.CheckedImage = TextureBrush(CheckSelected, FVector2D(28.0f, 28.0f));
-            Style.CheckedHoveredImage = Style.CheckedImage;
-            Style.CheckedPressedImage = Style.CheckedImage;
-            Style.ForegroundColor = BodyColor;
-            Style.HoveredForeground = FLinearColor::White;
-            Style.CheckedForeground = BodyColor;
-            Check->SetWidgetStyle(Style);
+            Check->SetWidgetStyle(Palette->Toggle);
         }
         else if (UEditableTextBox* Input = Cast<UEditableTextBox>(Widget))
         {
             FEditableTextBoxStyle Style = Input->GetWidgetStyle();
-            const FButtonStyle ButtonStyle = MakeButtonStyle(FButtonStyle(), false);
+            Style.TextStyle.Font.Size = 18;
+            Style.Padding = FMargin(12.f, 6.f);
+            const FButtonStyle& ButtonStyle = Palette->Action;
             Style.BackgroundImageNormal = ButtonStyle.Normal;
             Style.BackgroundImageHovered = ButtonStyle.Hovered;
             Style.BackgroundImageFocused = ButtonStyle.Hovered;
             Style.BackgroundImageReadOnly = ButtonStyle.Disabled;
-            Style.ForegroundColor = BodyColor;
-            Style.ReadOnlyForegroundColor = MutedColor;
+            Style.ForegroundColor = Palette->Body;
+            Style.ReadOnlyForegroundColor = Palette->Muted;
             Style.FocusedForegroundColor = FLinearColor::White;
             Input->SetWidgetStyle(Style);
-            Input->SetForegroundColor(BodyColor);
+            Input->SetForegroundColor(Palette->Body);
         }
         else if (UScrollBox* Scroll = Cast<UScrollBox>(Widget))
         {
-            Scroll->SetWidgetBarStyle(ThemeScrollBar(Scroll->GetWidgetBarStyle()));
+            Scroll->SetWidgetBarStyle(ThemeScrollBar(Scroll->GetWidgetBarStyle(), *Palette));
             Scroll->SetScrollbarThickness(FVector2D(10.f, 10.f));
             Scroll->SetAllowOverscroll(false);
             Scroll->SetAnimateWheelScrolling(true);
             if (Scroll->GetScrollWhenFocusChanges() == EScrollWhenFocusChanges::NoScroll) Scroll->SetScrollWhenFocusChanges(EScrollWhenFocusChanges::AnimatedScroll);
         }
-        else if (UTextBlock* Text = Cast<UTextBlock>(Widget); Text && UsesDefaultTextColor(Text))
+        else if (UTextBlock* Text = Cast<UTextBlock>(Widget); Text && UsesDefaultTextColor(Text, Palette->Body))
         {
             // Preserve inherited button-state colors and explicit warning or profession colors.
             // 버튼 상태의 상속 색상과 명시적인 경고 또는 직업 색상을 보존합니다.
-            const bool bInherited = !Text->GetColorAndOpacity().IsColorSpecified();
-            StyleText(Text);
-            if (bInherited) Text->SetColorAndOpacity(FSlateColor::UseForeground());
+            if (Text->GetColorAndOpacity().IsColorSpecified()) StyleText(Text);
         }
     });
 }
 
 void UDemonicUITheme::StylePanel(UBorder* Panel) const
 {
-    if (!Panel || !PanelTexture) return;
-    Panel->SetBrush(TextureBrush(PanelTexture, FVector2D(128.0f, 128.0f)));
+    if (!Panel || !Palette) return;
+    Panel->SetBrush(Palette->Panel);
+    Panel->SetBrushColor(FLinearColor::White);
+}
+
+void UDemonicUITheme::StyleHud(UBorder* Panel) const
+{
+    if (!Panel || !Palette) return;
+    Panel->SetBrush(Palette->Hud);
     Panel->SetBrushColor(FLinearColor::White);
 }
 
 void UDemonicUITheme::StyleInset(UBorder* Panel) const
 {
-    if (!Panel) return;
-    Panel->SetBrush(FSlateColorBrush(FLinearColor::White));
-    Panel->SetBrushColor(FLinearColor(0.018f, 0.014f, 0.012f, 0.96f));
+    if (!Panel || !Palette) return;
+    Panel->SetBrush(Palette->Inset);
+    Panel->SetBrushColor(FLinearColor::White);
 }
 
 void UDemonicUITheme::StyleSlot(UBorder* Panel, bool bOccupied) const
 {
-    if (!Panel || !SlotTexture) return;
-    Panel->SetBrush(TextureBrush(SlotTexture, FVector2D(80.0f, 80.0f)));
-    Panel->SetBrushColor(bOccupied ? FLinearColor(0.95f, 0.88f, 0.75f) : FLinearColor(0.6f, 0.6f, 0.6f));
+    if (!Panel || !Palette) return;
+    Panel->SetBrush(bOccupied ? Palette->Equipped : Palette->Slot);
+    Panel->SetBrushColor(FLinearColor::White);
 }
 
 void UDemonicUITheme::StyleSectionHeader(UBorder* Panel) const
 {
-    if (!Panel || !SectionHeaderTexture) return;
-    Panel->SetBrush(TextureBrush(SectionHeaderTexture, FVector2D(320.0f, 40.0f)));
+    if (!Panel || !Palette) return;
+    Panel->SetBrush(Palette->Section);
     Panel->SetBrushColor(FLinearColor::White);
 }
 
-void UDemonicUITheme::StyleBackdrop(UBorder* Background) const
+void UDemonicUITheme::StyleNameplate(UBorder* Panel, UTextBlock* Text, bool bFocused) const
 {
-    if (!Background || !BackdropTexture) return;
-    Background->SetBrush(TextureBrush(BackdropTexture, FVector2D(1920.0f, 1080.0f)));
-    Background->SetBrushColor(FLinearColor(0.35f, 0.35f, 0.35f));
+    if (!Panel || !Text
+        || !Palette) return;
+    Panel->SetBrush(bFocused ? Palette->FocusedNameplate : Palette->Nameplate);
+    Panel->SetBrushColor(FLinearColor::White);
+    StyleText(Text, true, bFocused ? 23 : 18);
+    Text->SetColorAndOpacity(bFocused ? Palette->Primary.NormalForeground : FSlateColor(Palette->Body));
+    if (bFocused) Text->SetShadowOffset(FVector2D::ZeroVector);
+}
+
+void UDemonicUITheme::StyleBackdrop(UBorder* Panel) const
+{
+    if (!Panel || !Palette) return;
+    Panel->SetBrush(Palette->Backdrop);
+    Panel->SetBrushColor(FLinearColor::White);
 }
 
 void UDemonicUITheme::StyleBackgroundImage(UImage* Background) const
 {
-    if (!Background || !BackdropTexture) return;
-    Background->SetBrush(TextureBrush(BackdropTexture, FVector2D(1920.0f, 1080.0f)));
+    if (!Background || !Palette) return;
+    Background->SetBrush(Palette->Backdrop);
     Background->SetColorAndOpacity(FLinearColor::White);
 }
 
@@ -366,11 +332,12 @@ void UDemonicUITheme::SetEquipmentBackdrop(UImage* Image) const
 
 void UDemonicUITheme::AddDivider(UWidgetTree* Tree, UVerticalBox* Parent) const
 {
-    if (!Tree || !Parent || !DividerTexture) return;
+    if (!Tree || !Parent
+        || !Palette) return;
     USizeBox* Size = Tree->ConstructWidget<USizeBox>();
-    Size->SetHeightOverride(10.0f);
+    Size->SetHeightOverride(2.f);
     UImage* Image = Tree->ConstructWidget<UImage>();
-    Image->SetBrush(TextureBrush(DividerTexture, FVector2D(320.0f, 10.0f)));
+    Image->SetBrush(Palette->Divider);
     Image->SetVisibility(ESlateVisibility::HitTestInvisible);
     Size->SetContent(Image);
     Parent->AddChildToVerticalBox(Size)->SetPadding(FMargin(0.0f, 8.0f));
@@ -380,6 +347,5 @@ UDemonicComboBoxString::UDemonicComboBoxString()
 {
     // Initialize the inherited text color before Slate builds the selected item and popup rows.
     // Slate가 선택 항목과 펼침 목록을 만들기 전에 상속 글자색을 초기화합니다.
-    InitForegroundColor(BodyColor);
-    InitScrollBarStyle(ThemeScrollBar(GetScrollBarStyle()));
+    InitForegroundColor(FLinearColor::FromSRGBColor(FColor(246, 241, 222)));
 }

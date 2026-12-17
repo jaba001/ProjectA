@@ -279,10 +279,10 @@ void UEquipmentItemSlotWidget::UpdateSlotHighlight()
     const bool bUnsupported = ItemIndex != INDEX_NONE && !URunEquipmentCatalog::Get().ResolveProfile(DisplayedItem);
     StateText->SetText(bSelected ? NSLOCTEXT("Equipment", "SelectedItem", "선택") : bUnsupported ? NSLOCTEXT("Equipment", "Unsupported", "장착 미지원") : FText::GetEmpty());
     StateText->SetVisibility(bSelected || bUnsupported ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-    FLinearColor Background(0.028f, 0.024f, 0.02f, 0.68f);
+    FLinearColor Background = FLinearColor::FromSRGBColor(FColor(9, 35, 38, 220));
     if (bDropHighlighted) Background = bDropAccepted ? FLinearColor(0.1f, 0.24f, 0.1f, 0.92f) : FLinearColor(0.3f, 0.09f, 0.06f, 0.92f);
-    else if (bSelected) Background = FLinearColor(0.34f, 0.28f, 0.2f, 0.94f);
-    else if (bListHovered) Background = FLinearColor(0.18f, 0.15f, 0.11f, 0.88f);
+    else if (bSelected) Background = FLinearColor::FromSRGBColor(FColor(44, 93, 88));
+    else if (bListHovered) Background = FLinearColor::FromSRGBColor(FColor(28, 67, 66));
     Card->SetBrushColor(Background);
     const FRunWeaponRarityRule* Rarity = RunItemPresentation::FindRarity(DisplayedItem, DisplayedRarities);
     ItemText->SetColorAndOpacity(Rarity ? Rarity->Color : bSelected || bListHovered ? FLinearColor(1.0f, 0.96f, 0.84f) : FLinearColor(0.91f, 0.87f, 0.81f));

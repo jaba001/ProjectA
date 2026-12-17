@@ -23,6 +23,7 @@
 #include "Tests/AutomationEditorCommon.h"
 #include "TodoReviewWindowPlacement.h"
 #include "UiTextLayoutAudit.h"
+#include "UI/Gameplay/EncounterResultWidget.h"
 #include "UI/Gameplay/WheatShopWidget.h"
 #include "UI/MainMenu/CharacterCreationWidget.h"
 #include "UI/MainMenu/EncyclopediaWidget.h"
@@ -122,7 +123,8 @@ namespace UiLayoutScreenshots
             if (Stage == 4)
             {
                 UEncyclopediaWidget* Encyclopedia = Screen<UEncyclopediaWidget>(World);
-                if (!Encyclopedia || !Warm(World, 10, 0.3f)) return false;
+                if (!Encyclopedia || !Encyclopedia->IsCatalogReady()
+                    || !Warm(World, 10, 0.3f)) return false;
                 if (!Capture(World, TEXT("03_Encyclopedia"))) return End();
                 Encyclopedia->DeactivateWidget();
                 Advance(5);
@@ -245,6 +247,12 @@ namespace UiLayoutScreenshots
             }
             if (bCapturedCombat && (Phase == ERunPhase::Result || Phase == ERunPhase::Defeat || Phase == ERunPhase::Complete))
             {
+                if (!RunEncounterPIE::PresentationReady(Controller.Get(), RunEncounterPIE::FindActiveScreen<UEncounterResultWidget>(Controller.Get()))) return false;
+                if (!bResultVisible)
+                {
+                    ResetWarm();
+                    bResultVisible = true;
+                }
                 if (!Warm(World, 30, 1.5f)) return false;
                 if (!Capture(World, TEXT("12_Result"))) return End();
                 return End();
@@ -395,6 +403,7 @@ namespace UiLayoutScreenshots
         bool bCapturedMap = false;
         bool bCapturedCombat = false;
         bool bCapturedAutoBattle = false;
+        bool bResultVisible = false;
     };
 }
 

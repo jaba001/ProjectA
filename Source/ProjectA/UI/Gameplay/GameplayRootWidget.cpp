@@ -111,7 +111,9 @@ void UGameplayRootWidget::RefreshGold()
         // Filled hearts for lives left, empty ones for lives spent.
         // 남은 목숨은 채운 하트, 쓴 목숨은 빈 하트로 표시합니다.
         const int32 Spent = FMath::Max(0, CurrentView.MaxLives - CurrentView.LivesRemaining);
-        GoldLine = FText::Format(NSLOCTEXT("GameplayHUD", "GoldLivesWins", "{0}\n목숨  {1}{2}\nPvP 승리  {3} / {4}"), GoldLine, FText::FromString(FString::ChrN(CurrentView.LivesRemaining, TEXT('♥'))), FText::FromString(FString::ChrN(Spent, TEXT('♡'))), FText::AsNumber(CurrentView.PvpWins), FText::AsNumber(CurrentView.PvpWinsTarget));
+        const FText Lives = FText::FromString(FString::ChrN(CurrentView.LivesRemaining, TEXT('♥')) + FString::ChrN(Spent, TEXT('♡')));
+        const FText Progress = FText::Format(FText::FromString(TEXT("목숨  {0}     PvP 승리  {1} / {2}")), Lives, FText::AsNumber(CurrentView.PvpWins), FText::AsNumber(CurrentView.PvpWinsTarget));
+        GoldLine = CurrentView.Phase == ERunPhase::Shop ? Progress : FText::Format(FText::FromString(TEXT("{0}\n{1}")), GoldLine, Progress);
     }
     GoldText->SetText(GoldLine);
 }
@@ -132,8 +134,14 @@ void UGameplayRootWidget::ToggleInventory()
         Inventory->DeactivateWidget();
         return;
     }
+    UClass* InventoryClass = LoadClass<UInventoryWidget>(nullptr, TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_InventoryWidget.WBP_InventoryWidget_C"));
+    if (!InventoryClass)
+    {
+        UE_LOG(LogProjectA, Warning, TEXT("WBP_InventoryWidget을 찾지 못했습니다."));
+        return;
+    }
     UtilityLayer->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-    UtilityLayer->AddWidget<UInventoryWidget>(UInventoryWidget::StaticClass());
+    UtilityLayer->AddWidget<UInventoryWidget>(InventoryClass);
     RefreshInventory();
 }
 
@@ -216,7 +224,7 @@ void UGameplayRootWidget::NativeOnInitialized()
     ContentSlot->SetHorizontalAlignment(HAlign_Fill);
     ContentSlot->SetVerticalAlignment(VAlign_Fill);
     GoldPanel = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("PersonalGoldPanel"));
-    GoldPanel->SetBrush(FSlateRoundedBoxBrush(FLinearColor(0.012f, 0.016f, 0.022f, 0.92f), 8.f, FLinearColor(0.3f, 0.25f, 0.18f, 0.85f), 1.f));
+    UDemonicUITheme::Get().StyleHud(GoldPanel);
     GoldPanel->SetPadding(FMargin(16.f, 10.f));
     GoldPanel->SetVisibility(ESlateVisibility::Collapsed);
     UOverlaySlot* GoldSlot = NoticeRoot->AddChildToOverlay(GoldPanel);
@@ -303,9 +311,9 @@ void UGameplayRootWidget::NativeOnInitialized()
     UtilitySlot->SetVerticalAlignment(VAlign_Fill);
     const UDemonicUITheme& Theme = UDemonicUITheme::Get();
     Theme.ApplyControls(WidgetTree);
-    Theme.StylePanel(CheckpointNotice);
-    Theme.StylePanel(DevelopmentBar);
-    Theme.StylePanel(PreparationNotice);
+    Theme.StyleHud(CheckpointNotice);
+    Theme.StyleHud(DevelopmentBar);
+    Theme.StyleHud(PreparationNotice);
 
     SetVisibility(ESlateVisibility::SelfHitTestInvisible);
     WidgetTree->RootWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
@@ -374,7 +382,12 @@ void UGameplayRootWidget::RefreshFlowView(const FGameplayViewState& View, bool b
                 if (WheatShop) WheatShop->OpenInventory.BindUObject(this, &UGameplayRootWidget::ToggleInventory);
                 else UE_LOG(LogProjectA, Warning, TEXT("황금밀밭 무기 상점 위젯을 불러올 수 없어 공통 상점을 표시합니다."));
             }
-            if (!WheatShop) RunEncounterWidget = RunLayer->AddWidget<URunEncounterWidget>(URunEncounterWidget::StaticClass());
+            if (!WheatShop)
+            {
+                UClass* EncounterClass = LoadClass<URunEncounterWidget>(nullptr, TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_RunEncounterWidget.WBP_RunEncounterWidget_C"));
+                if (EncounterClass) RunEncounterWidget = RunLayer->AddWidget<URunEncounterWidget>(EncounterClass);
+                else UE_LOG(LogProjectA, Warning, TEXT("WBP_RunEncounterWidget을 찾지 못했습니다."));
+            }
         }
         else
         {

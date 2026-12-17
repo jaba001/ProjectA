@@ -1,0 +1,27 @@
+{
+	"nativeClass": "UInventoryWidget",
+	"nativeHeaderPath": "Source/ProjectA/UI/Gameplay/InventoryWidget.h",
+	"nativeSourcePath": "Source/ProjectA/UI/Gameplay/InventoryWidget.cpp",
+	"blueprintName": "WBP_InventoryWidget",
+	"assetPath": "/Game/User_JeHoon/UI/Gameplay",
+	"parentClass": "UCommonActivatableWidget",
+	"generateNativeSource": false,
+	"widgets": [
+		{ "name": "InventoryRoot", "type": "Overlay", "parent": "" },
+		{ "name": "InventoryInputBlocker", "type": "Border", "parent": "InventoryRoot", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "color": [0.001, 0.006, 0.008, 0.74] },
+		{ "name": "InventoryFit", "type": "ScaleBox", "parent": "InventoryRoot", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "padding": [32, 38, 32, 38] },
+		{ "name": "InventorySize", "type": "SizeBox", "parent": "InventoryFit", "widthOverride": 1180, "heightOverride": 950 },
+		{ "name": "InventoryContent", "type": "VerticalBox", "parent": "InventorySize", "horizontalAlignment": "Fill", "verticalAlignment": "Fill" },
+		{ "name": "InventoryPanels", "type": "HorizontalBox", "parent": "InventoryContent", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "sizeRule": "Fill", "fill": 1 },
+		{ "name": "InventoryPanel", "type": "CharacterInventoryPanel", "parent": "InventoryPanels",
+			"horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true, "sizeRule": "Fill", "fill": 1.45, "padding": [0, 0, 16, 0] },
+		{ "name": "EquipmentPanel", "type": "CharacterEquipmentPanel", "parent": "InventoryPanels",
+			"horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true, "sizeRule": "Fill", "fill": 1 },
+		{ "name": "InventoryFooter", "type": "Border", "parent": "InventoryContent", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true, "padding": [0, 12, 0, 0] },
+		{ "name": "InventoryActions", "type": "HorizontalBox", "parent": "InventoryFooter", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "padding": [24, 12, 12, 12] },
+		{ "name": "InventoryShortcuts", "type": "TextBlock", "parent": "InventoryActions", "horizontalAlignment": "Left",
+			"verticalAlignment": "Center", "sizeRule": "Fill", "fill": 1, "fontSize": 17, "text": "I  가방 닫기      Esc / O  설정 열기" },
+		{ "name": "Button_CloseInventory", "type": "Button", "parent": "InventoryActions", "bind": true, "verticalAlignment": "Center" },
+		{ "name": "InventoryCloseLabel", "type": "TextBlock", "parent": "Button_CloseInventory", "padding": [40, 10, 40, 10], "fontSize": 20, "text": "닫기" }
+	]
+}

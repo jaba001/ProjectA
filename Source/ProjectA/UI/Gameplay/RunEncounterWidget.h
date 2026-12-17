@@ -64,10 +64,10 @@ private:
     FGuid BuyerCharacterId;
     int32 ShopRevision = INDEX_NONE;
 
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UBorder> Backdrop;
 
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UScaleBox> ContentFit;
 
     UPROPERTY(Transient)
@@ -87,10 +87,10 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<UGameplayActionButton> TownQuestButton;
 
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UBorder> TownClickCatcher;
 
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UCanvasPanel> TownLabelCanvas;
 
     UPROPERTY(Transient)
@@ -113,22 +113,28 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<UTextBlock> ShopHint;
 
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<USizeBox> EquipmentSize;
 
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<USizeBox> InventorySize;
 
-    UPROPERTY(Transient)
-    TObjectPtr<USizeBox> NpcFocusGap;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<USizeBox> ShopNpcFocusGap;
 
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UBorder> EncounterPanel;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UVerticalBox> MerchantContent;
+
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<USizeBox> MerchantSize;
 
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UCharacterEquipmentPanel> EquipmentPanel;
 
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UCharacterInventoryPanel> InventoryPanel;
 
     UPROPERTY(Transient)

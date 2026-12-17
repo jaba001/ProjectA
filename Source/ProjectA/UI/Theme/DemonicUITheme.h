@@ -8,6 +8,7 @@
 class UBorder;
 class UButton;
 class UImage;
+class UJourneyUIStyle;
 class UTextBlock;
 class UTexture2D;
 class UVerticalBox;
@@ -27,6 +28,8 @@ public:
     void StyleButton(UButton* Button, bool bPrimary = false) const;
     void StyleText(UTextBlock* Text, bool bHeading = false, int32 FontSize = 0) const;
     void StylePanel(UBorder* Panel) const;
+    void StyleHud(UBorder* Panel) const;
+    void StyleNameplate(UBorder* Panel, UTextBlock* Text, bool bFocused) const;
     void StyleInset(UBorder* Panel) const;
     void StyleSlot(UBorder* Panel, bool bOccupied = false) const;
     void StyleSectionHeader(UBorder* Panel) const;
@@ -39,36 +42,9 @@ public:
     void AddDivider(UWidgetTree* Tree, UVerticalBox* Parent) const;
 
 private:
-    FButtonStyle MakeButtonStyle(const FButtonStyle& Existing, bool bPrimary, bool bCompact = false) const;
+    UPROPERTY()
+    TObjectPtr<UJourneyUIStyle> Palette;
 
-    // Keep native default-object references visible to garbage collection and asset cooking.
-    // 네이티브 기본 객체의 에셋 참조를 가비지 수집과 에셋 쿠킹에 유지합니다.
-    UPROPERTY()
-    TObjectPtr<UTexture2D> ButtonReady;
-    UPROPERTY()
-    TObjectPtr<UTexture2D> ButtonHovered;
-    UPROPERTY()
-    TObjectPtr<UTexture2D> ButtonPressed;
-    UPROPERTY()
-    TObjectPtr<UTexture2D> CompactReady;
-    UPROPERTY()
-    TObjectPtr<UTexture2D> CompactHovered;
-    UPROPERTY()
-    TObjectPtr<UTexture2D> CompactPressed;
-    UPROPERTY()
-    TObjectPtr<UTexture2D> PanelTexture;
-    UPROPERTY()
-    TObjectPtr<UTexture2D> BackdropTexture;
-    UPROPERTY()
-    TObjectPtr<UTexture2D> CheckReady;
-    UPROPERTY()
-    TObjectPtr<UTexture2D> CheckSelected;
-    UPROPERTY()
-    TObjectPtr<UTexture2D> DividerTexture;
-    UPROPERTY()
-    TObjectPtr<UTexture2D> SlotTexture;
-    UPROPERTY()
-    TObjectPtr<UTexture2D> SectionHeaderTexture;
     UPROPERTY()
     TObjectPtr<UTexture2D> EquipmentBackdropTexture;
     UPROPERTY()

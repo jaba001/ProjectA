@@ -1,0 +1,28 @@
+{
+	"nativeClass": "URunEncounterWidget",
+	"nativeHeaderPath": "Source/ProjectA/UI/Gameplay/RunEncounterWidget.h",
+	"nativeSourcePath": "Source/ProjectA/UI/Gameplay/RunEncounterWidget.cpp",
+	"blueprintName": "WBP_RunEncounterWidget",
+	"assetPath": "/Game/User_JeHoon/UI/Gameplay",
+	"parentClass": "UCommonActivatableWidget",
+	"generateNativeSource": false,
+	"widgets": [
+		{ "name": "EncounterRoot", "type": "Overlay", "parent": "" },
+		{ "name": "Backdrop", "type": "Border", "parent": "EncounterRoot", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true },
+		{ "name": "TownClickCatcher", "type": "Border", "parent": "EncounterRoot", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true, "color": [0, 0, 0, 0] },
+		{ "name": "TownLabelCanvas", "type": "CanvasPanel", "parent": "EncounterRoot", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true },
+		{ "name": "ContentFit", "type": "ScaleBox", "parent": "EncounterRoot", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true, "padding": [32, 112, 32, 24] },
+		{ "name": "ShopColumns", "type": "HorizontalBox", "parent": "ContentFit" },
+		{ "name": "MerchantSize", "type": "SizeBox", "parent": "ShopColumns", "horizontalAlignment": "Fill",
+			"verticalAlignment": "Fill", "bind": true, "widthOverride": 620, "heightOverride": 870, "padding": [0, 0, 16, 0] },
+		{ "name": "EncounterPanel", "type": "Border", "parent": "MerchantSize", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true },
+		{ "name": "MerchantContent", "type": "VerticalBox", "parent": "EncounterPanel", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true, "padding": [24, 28, 24, 24] },
+		{ "name": "ShopNpcFocusGap", "type": "SizeBox", "parent": "ShopColumns", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true, "widthOverride": 432 },
+		{ "name": "ShopGap", "type": "Spacer", "parent": "ShopNpcFocusGap", "horizontalAlignment": "Fill", "verticalAlignment": "Fill" },
+		{ "name": "InventorySize", "type": "SizeBox", "parent": "ShopColumns", "horizontalAlignment": "Fill",
+			"verticalAlignment": "Fill", "bind": true, "widthOverride": 450, "heightOverride": 870, "padding": [0, 0, 16, 0] },
+		{ "name": "InventoryPanel", "type": "CharacterInventoryPanel", "parent": "InventorySize", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true },
+		{ "name": "EquipmentSize", "type": "SizeBox", "parent": "ShopColumns", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true, "widthOverride": 322, "heightOverride": 870 },
+		{ "name": "EquipmentPanel", "type": "CharacterEquipmentPanel", "parent": "EquipmentSize", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true }
+	]
+}

@@ -140,9 +140,9 @@ void UCharacterInventoryPanel::NativeOnInitialized()
         Theme.SetItemIcon(Icon, Categories[Index].IconTags);
         IconSize->SetContent(Icon);
         UTextBlock* Count = WidgetTree->ConstructWidget<UProjectATextBlock>();
-        Theme.StyleText(Count, false, 13);
+        Theme.StyleText(Count, false, 15);
         CountRow->AddChildToHorizontalBox(Count)->SetVerticalAlignment(VAlign_Center);
-        UTextBlock* Label = AddText(TabContent, Categories[Index].Label, 12, 0.0f);
+        UTextBlock* Label = AddText(TabContent, Categories[Index].Label, 15, 0.0f);
         Label->SetJustification(ETextJustify::Center);
         // Seven tabs share the panel width, so a label shrinks rather than spilling into its neighbor.
         // 일곱 탭이 패널 폭을 나누므로 라벨은 옆 탭으로 넘치지 않고 축소됩니다.

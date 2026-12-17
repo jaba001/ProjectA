@@ -141,7 +141,7 @@ void UCharacterEquipmentPanel::RefreshEquipment(const FGameplayViewState& View, 
     const UProfessionBase* Profession = UProfessionBase::FindProfession(Member->ClassId);
     const FText ClassName = Profession ? Profession->DisplayName : FText::FromName(Member->ClassId);
     const FText CharacterName = Member->CharacterName.IsEmpty() ? ClassName : Member->CharacterName;
-    CharacterText->SetText(FText::Format(NSLOCTEXT("Equipment", "Character", "{0}\n{1}"), CharacterName, ClassName));
+    CharacterText->SetText(CharacterName.EqualTo(ClassName) ? ClassName : FText::Format(FText::FromString(TEXT("{0} · {1}")), CharacterName, ClassName));
     TSet<int32> EquippedItems;
     for (const FRunEquipmentSlot& EquippedSlot : Member->Equipment.Slots) if (Member->Items.IsValidIndex(EquippedSlot.ItemIndex)) EquippedItems.Add(EquippedSlot.ItemIndex);
     StatusText->SetText(!Member->Equipment.bHasLoadout ? NSLOCTEXT("Equipment", "LegacyEquipment", "이전 저장 · 장비 정보 없음") : Member->CurrentHP == 0.0f ? NSLOCTEXT("Equipment", "Dead", "사망 · 보관 정보 보기") : FText::Format(NSLOCTEXT("Equipment", "EquippedCount", "장착 아이템 {0}개"), FText::AsNumber(EquippedItems.Num())));

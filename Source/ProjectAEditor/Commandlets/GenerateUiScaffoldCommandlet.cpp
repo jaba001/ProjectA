@@ -21,6 +21,7 @@
 #include "Components/ScaleBoxSlot.h"
 #include "Components/SizeBox.h"
 #include "Components/SizeBoxSlot.h"
+#include "Components/Spacer.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
@@ -33,6 +34,8 @@
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "UI/Gameplay/CharacterEquipmentPanel.h"
+#include "UI/Gameplay/CharacterInventoryPanel.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "WidgetBlueprint.h"
@@ -224,6 +227,9 @@ const FScaffoldWidgetType ScaffoldWidgetTypes[] =
 	{ TEXT("HorizontalBox"), TEXT("UHorizontalBox"), &UHorizontalBox::StaticClass, true, false },
 	{ TEXT("Image"), TEXT("UImage"), &UImage::StaticClass, false, false },
 	{ TEXT("ScaleBox"), TEXT("UScaleBox"), &UScaleBox::StaticClass, true, true },
+	{ TEXT("Spacer"), TEXT("USpacer"), &USpacer::StaticClass, false, false },
+	{ TEXT("CharacterEquipmentPanel"), TEXT("UCharacterEquipmentPanel"), &UCharacterEquipmentPanel::StaticClass, false, false },
+	{ TEXT("CharacterInventoryPanel"), TEXT("UCharacterInventoryPanel"), &UCharacterInventoryPanel::StaticClass, false, false },
 	{ TEXT("SizeBox"), TEXT("USizeBox"), &USizeBox::StaticClass, true, true },
 	{ TEXT("CommonActivatableWidgetStack"), TEXT("UCommonActivatableWidgetStack"), &UCommonActivatableWidgetStack::StaticClass, false, false }
 };
@@ -869,6 +875,12 @@ bool AddChildWidget(UWidget* Parent, UWidget* Child, const FUiScaffoldWidgetSpec
 		{
 			VerticalBoxSlot->SetHorizontalAlignment(GetHorizontalAlignment(ChildSpec.HorizontalAlignment));
 			VerticalBoxSlot->SetVerticalAlignment(GetVerticalAlignment(ChildSpec.VerticalAlignment));
+			if (ChildSpec.SizeRule == TEXT("Fill"))
+			{
+				FSlateChildSize Size(ESlateSizeRule::Fill);
+				Size.Value = ChildSpec.FillValue;
+				VerticalBoxSlot->SetSize(Size);
+			}
 			if (ChildSpec.bHasPadding)
 			{
 				VerticalBoxSlot->SetPadding(ChildSpec.Padding);

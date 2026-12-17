@@ -71,7 +71,9 @@ UEncyclopediaChoiceButton* UEncyclopediaWidget::MakeButton(const FText& Text, bo
     Label->SetJustification(bTab ? ETextJustify::Center : ETextJustify::Left);
     UWidget* Content = Label;
     if (bTab && !Text.ToString().Contains(TEXT(" "))) Content = ProjectATextFit::ShrinkToFit(*WidgetTree, Label);
-    CastChecked<UButtonSlot>(Button->AddChild(Content))->SetPadding(bTab ? FMargin(6.0f, 8.0f) : FMargin(12.0f, 10.0f));
+    UButtonSlot* ButtonSlot = CastChecked<UButtonSlot>(Button->AddChild(Content));
+    ButtonSlot->SetHorizontalAlignment(HAlign_Fill);
+    ButtonSlot->SetPadding(bTab ? FMargin(6.0f, 8.0f) : FMargin(12.0f, 10.0f));
     Button->BindSelection();
     UDemonicUITheme::Get().StyleButton(Button);
     return Button;
@@ -116,8 +118,10 @@ void UEncyclopediaWidget::NativeOnInitialized()
     HeaderTextSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
     HeaderTextSlot->SetVerticalAlignment(VAlign_Center);
     HeaderText->AddChildToVerticalBox(MakeText(NSLOCTEXT("Encyclopedia", "Title", "백과사전"), 34, true));
-    HeaderText->AddChildToVerticalBox(MakeText(NSLOCTEXT("Encyclopedia", "Scope", "현재 콘텐츠와 새 Run의 기본 규칙을 안내합니다. 이어하기의 저장 수치와 실제 전투 조건은 다를 수 있습니다."), 15))->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
+    const FText Scope = FText::FromString(TEXT("새 여정의 기본 규칙입니다. 저장된 여정이나 전투 상황에 따라 수치가 달라질 수 있습니다."));
+    HeaderText->AddChildToVerticalBox(MakeText(Scope, 16))->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
     Back = MakeButton(NSLOCTEXT("Encyclopedia", "Back", "메인메뉴로 돌아가기"));
+    CastChecked<UTextBlock>(Back->GetContent())->SetAutoWrapText(false);
     Back->Selected.BindUObject(this, &UEncyclopediaWidget::HandleBack);
     UHorizontalBoxSlot* BackSlot = Header->AddChildToHorizontalBox(Back);
     BackSlot->SetVerticalAlignment(VAlign_Center);
@@ -145,7 +149,7 @@ void UEncyclopediaWidget::NativeOnInitialized()
     UHorizontalBox* SearchRow = WidgetTree->ConstructWidget<UHorizontalBox>();
     Content->AddChildToVerticalBox(SearchRow)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 12.0f));
     Search = WidgetTree->ConstructWidget<UEditableTextBox>();
-    Search->SetHintText(NSLOCTEXT("Encyclopedia", "SearchHint", "선택한 탭·종류에서 이름 또는 설명 검색"));
+    Search->SetHintText(FText::FromString(TEXT("이름 또는 설명 검색")));
     Search->OnTextChanged.AddUniqueDynamic(this, &UEncyclopediaWidget::HandleSearchChanged);
     USizeBox* SearchSize = WidgetTree->ConstructWidget<USizeBox>();
     SearchSize->SetWidthOverride(520.0f);

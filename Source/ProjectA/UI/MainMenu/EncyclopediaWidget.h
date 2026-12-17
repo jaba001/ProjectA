@@ -38,6 +38,10 @@ class PROJECTA_API UEncyclopediaWidget : public UCommonActivatableWidget
 public:
     UEncyclopediaWidget();
     virtual TOptional<FUIInputConfig> GetDesiredInputConfig() const override;
+    bool IsCatalogReady() const
+    {
+        return !bLoading && !Entries.IsEmpty();
+    }
 
 protected:
     virtual void NativeOnInitialized() override;
