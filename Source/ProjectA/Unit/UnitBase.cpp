@@ -161,7 +161,9 @@ void AUnitBase::RefreshSkillPresentation()
     }
 }
 
-void AUnitBase::SetRoundCastMontage(UAnimMontage* Montage, bool bImmediateStop)
+const FName AUnitBase::SpellReleaseSection(TEXT("SpellRelease"));
+
+void AUnitBase::SetRoundCastMontage(UAnimMontage* Montage, bool bImmediateStop, float WindupSeconds)
 {
     // Actor destruction is replicated separately; do not send cosmetic RPCs from a closing actor.
     // 액터 파괴는 별도로 복제되므로 종료 중인 액터에서 표현 RPC를 보내지 않습니다.
@@ -170,7 +172,7 @@ void AUnitBase::SetRoundCastMontage(UAnimMontage* Montage, bool bImmediateStop)
         StopRoundCastMontage(0.f);
         return;
     }
-    if (HasAuthority()) MulticastSetRoundCastMontage(Montage, bImmediateStop);
+    if (HasAuthority()) MulticastSetRoundCastMontage(Montage, bImmediateStop, WindupSeconds);
 }
 
 UAnimMontage* AUnitBase::ResolveRoundCastMontage(UAnimMontage* Montage) const
@@ -187,17 +189,28 @@ bool AUnitBase::HasRoundCastMontageInstance() const
     return Instance && Instance->IsValid();
 }
 
-void AUnitBase::MulticastSetRoundCastMontage_Implementation(UAnimMontage* Montage, bool bImmediateStop)
+void AUnitBase::MulticastSetRoundCastMontage_Implementation(UAnimMontage* Montage, bool bImmediateStop, float WindupSeconds)
 {
     StopRoundCastMontage(bImmediateStop ? 0.f : 0.1f);
-    if (!Montage || bIsDead || GetNetMode() == NM_DedicatedServer) return;
+    if (!Montage || bIsDead) return;
     if (!FMath::IsFinite(Montage->GetPlayLength()) || Montage->GetPlayLength() <= 0.f || !FMath::IsFinite(Montage->RateScale) || Montage->RateScale <= 0.f)
     {
         UE_LOG(LogProjectA, Warning, TEXT("[RoundAnimation] Invalid montage duration or rate Unit=%s Montage=%s / 몽타주 길이 또는 속도가 유효하지 않아 시간 제한 대기를 사용합니다"), *GetPathName(), *GetPathNameSafe(Montage));
         return;
     }
+    // Fit the lead-in to this cast, never changing the shared montage or triggering gameplay from animation.
+    // 공유 몽타주를 변경하거나 애니메이션에서 판정을 실행하지 않고 이번 시전의 준비 동작만 선딜에 맞춥니다.
+    const int32 Section = WindupSeconds >= 0.f && FMath::IsFinite(WindupSeconds) ? Montage->GetSectionIndex(SpellReleaseSection) : INDEX_NONE;
+    const float Release = Section > 0 ? Montage->CompositeSections[Section].GetTime() : 0.f;
+    if (Release > 0.f && Release < Montage->GetPlayLength()) RoundSpellReleaseTime = Release;
+    if (GetNetMode() == NM_DedicatedServer) return;
+    const bool bSync = RoundSpellReleaseTime > 0.f;
+    const bool bInstant = bSync && WindupSeconds <= UE_KINDA_SMALL_NUMBER;
+    const float PlayRate = bSync && !bInstant ? Release / (WindupSeconds * Montage->RateScale) : 1.f;
+    FAlphaBlendArgs BlendIn = Montage->GetBlendInArgs();
+    if (bSync) BlendIn.BlendTime = FMath::Min(BlendIn.BlendTime, WindupSeconds);
     UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
-    if (!AnimInstance || AnimInstance->Montage_Play(Montage, 1.f, EMontagePlayReturnType::MontageLength, 0.f, false) <= 0.f)
+    if (!AnimInstance || AnimInstance->Montage_PlayWithBlendIn(Montage, BlendIn, PlayRate, EMontagePlayReturnType::MontageLength, bInstant ? Release : 0.f, false) <= 0.f)
     {
         UE_LOG(LogProjectA, Warning, TEXT("[RoundAnimation] Montage playback failed Unit=%s Montage=%s AnimInstance=%s / 몽타주 재생 실패: AnimBP, Skeleton, Slot 확인"), *GetPathName(), *GetPathNameSafe(Montage), *GetPathNameSafe(AnimInstance));
         return;
@@ -210,6 +223,40 @@ void AUnitBase::MulticastSetRoundCastMontage_Implementation(UAnimMontage* Montag
         RoundMontageAnimInstance = AnimInstance;
         RoundMontageInstanceId = Instance->GetInstanceID();
         UE_LOG(LogProjectA, Log, TEXT("[RoundAnimation] Started Unit=%s Montage=%s / 시전 몽타주 시작"), *GetPathName(), *GetPathNameSafe(Montage));
+    }
+}
+
+void AUnitBase::BeginRoundSpellRecovery(float ElapsedSeconds)
+{
+    if (HasAuthority() && RoundSpellReleaseTime > 0.f) MulticastBeginRoundSpellRecovery(ElapsedSeconds);
+}
+
+void AUnitBase::MulticastBeginRoundSpellRecovery_Implementation(float ElapsedSeconds)
+{
+    USkeletalMeshComponent* Body = HasAuthority() ? GetMesh() : nullptr;
+    if (Body && RoundMontageAnimInstance.IsValid()) Body->HandleExistingParallelEvaluationTask(true, true);
+    UAnimInstance* Anim = RoundMontageAnimInstance.Get();
+    FAnimMontageInstance* Instance = Anim ? Anim->GetMontageInstanceForID(RoundMontageInstanceId) : nullptr;
+    if (!Instance || Instance->IsStopped()) return;
+    // Follow the authoritative release even if a frame skipped the section transition.
+    // 프레임이 섹션 전환을 건너뛰어도 서버 발동에 맞춰 남은 동작을 원래 종료 시각 안에 재생합니다.
+    UAnimMontage* Montage = Instance->Montage;
+    Instance->SetPosition(RoundSpellReleaseTime);
+    const float Remaining = Montage->GetPlayLength() / Montage->RateScale - ElapsedSeconds;
+    if (Remaining <= 2.f * Montage->BlendOut.GetBlendTime())
+    {
+        // Blend directly to idle when playing the entire follow-through would whip the hands back.
+        // 남은 시간이 짧으면 손이 급하게 되감기지 않도록 자연 속도로 대기 자세에 섞습니다.
+        Instance->SetPlayRate(1.f);
+        Instance->Stop(FAlphaBlend(Montage->BlendOut, FMath::Max(0.f, Remaining)), false);
+    }
+    else Instance->SetPlayRate((Montage->GetPlayLength() - RoundSpellReleaseTime) / (Remaining * Montage->RateScale));
+    // The server reads the hand socket immediately, before the mesh may have evaluated this frame.
+    // 서버가 이번 프레임의 메시 평가 전에 손 소켓을 읽을 수 있어 시간을 진행하지 않고 발동 자세를 반영합니다.
+    if (Body)
+    {
+        Body->TickAnimation(0.f, false);
+        Body->RefreshBoneTransforms();
     }
 }
 
@@ -269,6 +316,7 @@ void AUnitBase::StopRoundCastMontage(float BlendOutSeconds)
     }
     RoundMontageAnimInstance.Reset();
     RoundMontageInstanceId = INDEX_NONE;
+    RoundSpellReleaseTime = 0.f;
 }
 
 void AUnitBase::OnRep_Team()

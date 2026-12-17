@@ -2,6 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "AbilitySystemComponent.h"
+#include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Combat/CombatManager.h"
 #include "Combat/Commands/CombatActionAuthority.h"
@@ -178,6 +179,7 @@ namespace CombatRoundTests
         // Optional ordered loadout for the first human, registered under the aliases Loadout0, Loadout1, ...
         // 첫 인간 유닛의 선택적 장착 목록이며 Loadout0, Loadout1, ... 별칭으로 등록합니다.
         TArray<FCombatRoundSkill> FirstHumanLoadout;
+        TSubclassOf<AUnitBase> HumanClass = AUnitBase::StaticClass();
 
         bool GiveRoundSkill(AUnitBase* Unit, const FCombatRoundSkill* Definition, FName& OutSkillId, bool bIncludeWait = false)
         {
@@ -248,7 +250,7 @@ namespace CombatRoundTests
             TArray<AUnitBase*> Units;
             for (int32 Index = 0; Index < HumanCount; ++Index)
             {
-                AUnitBase* Unit = AddUnit(HumanPositions.IsValidIndex(Index) ? HumanPositions[Index] : FIntPoint(Index * 2, 0), ETeam::Player);
+                AUnitBase* Unit = AddUnit(HumanPositions.IsValidIndex(Index) ? HumanPositions[Index] : FIntPoint(Index * 2, 0), ETeam::Player, HumanClass);
                 APartyPlayerController* Controller = World->SpawnActor<APartyPlayerController>();
                 if (!Unit || !Controller) return false;
                 if (Index == 0 && FirstConsumables) Unit->Consumables = *FirstConsumables;
@@ -1309,6 +1311,89 @@ bool FCombatRoundFinishFacingTest::RunTest(const FString& Parameters)
             // 근접은 대상 곁에 남고 제자리 시전은 원위치를 떠난 적이 없으며, 둘 다 이전 방향으로 되돌아가지 않습니다.
             TestTrue(Context + TEXT(" stays where its action ended"), Case == 0 ? FVector::Dist2D(Origin, Source->GetActorLocation()) > 50.0f : Source->GetActorLocation().Equals(Origin, 0.1f));
             TestFalse(Context + TEXT(" keeps its aimed facing"), Source->GetActorRotation().Equals(OriginalRotation, 0.1f));
+        }
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundSpellPoseTest, "ProjectA.Combat.Round.SpellReleasePose", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatRoundSpellPoseTest::RunTest(const FString& Parameters)
+{
+    UClass* Mage = LoadClass<AUnitBase>(nullptr, TEXT("/Game/User_JeHoon/Blueprint/Unit/BP_MageUnit.BP_MageUnit_C"));
+    if (!TestNotNull(TEXT("Mage combat Blueprint"), Mage)) return false;
+    const TCHAR* Projectile = TEXT("ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_MagicLanceShuriken");
+    const TCHAR* Area = TEXT("__AoeVFX/DA_DrGame_AoeVFX_AOE_LavaLotus");
+    const TCHAR* Support = TEXT("__AoeVFX/DA_DrGame_AoeVFX_AOE_Guardian");
+    for (const TCHAR* Path : {Projectile, Area, Support})
+    {
+        const FString AssetPath = FString(TEXT("/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/")) + Path;
+        const USkillDefinitionDataAsset* Asset = LoadObject<USkillDefinitionDataAsset>(nullptr, *AssetPath);
+        FCombatRoundSkill Skill;
+        FText Error;
+        if (!TestNotNull(AssetPath, Asset)) return false;
+        if (!TestTrue(AssetPath, Asset->ResolveRoundSkill(Skill, Error) && Skill.CastMontage)) return false;
+        UAnimMontage* Montage = Skill.CastMontage;
+        if (!TestTrue(TEXT("Spells have a release section"), Montage->GetSectionIndex(AUnitBase::SpellReleaseSection) == 1)) return false;
+        for (int32 WindupSteps : {30, 70, 100})
+        {
+            CombatRoundTests::FFixture Fixture;
+            Fixture.HumanClass = Mage;
+            Skill.WindupSeconds = WindupSteps * 0.01f;
+            Skill.MPCost = 1;
+            if (!TestTrue(TEXT("Mage round initializes"), Fixture.Initialize(1, 10.f, nullptr, FIntPoint(0, 3), 1, &Skill))) return false;
+            // Actor initialization enables the multicast that plays the montage in this isolated world.
+            // 격리 월드에서 액터를 초기화해야 몽타주 재생 멀티캐스트가 실행됩니다.
+            Fixture.World->InitializeActorsForPlay(FURL(), false);
+            AUnitBase* Source = Fixture.Humans[0];
+            AUnitBase* Target = Path == Support ? Source : Fixture.Enemies[0];
+            if (!Fixture.Submit(0, Fixture.Command(Source, Fixture.HumanSkillId, Target)) || !Fixture.Ready(0))
+            {
+                AddError(Fixture.Error.ToString());
+                return false;
+            }
+            USkeletalMeshComponent* Body = Source->GetMesh();
+            UAnimInstance* Anim = Body->GetAnimInstance();
+            FAnimMontageInstance* Instance = Anim ? Anim->GetActiveInstanceForMontage(Montage) : nullptr;
+            if (!TestNotNull(TEXT("Mage starts the authored cast"), Instance)) return false;
+            const int32 Id = Instance->GetInstanceID();
+            // Advance both clocks in lockstep and sample the actual skeletal pose on the first effect frame.
+            // 두 시계를 함께 진행하고 효과가 처음 생성되는 프레임에 실제 스켈레탈 자세를 측정합니다.
+            int32 Step = 0;
+            while (Source->HasRoundCastMontageInstance() && Step < 300)
+            {
+                ++Step;
+                Body->TickAnimation(0.01f, false);
+                // Simulate a slow frame where the last evaluated socket still belongs to the windup.
+                // 느린 프레임에서 직전 소켓 위치가 준비 자세에 남아 있는 경우도 재현합니다.
+                if (Path != Projectile || Step <= WindupSteps - 10
+                    || Step > WindupSteps) Body->RefreshBoneTransforms();
+                if (Step == WindupSteps)
+                {
+                    Instance = Anim->GetMontageInstanceForID(Id);
+                    if (!TestNotNull(TEXT("Cast is visible at release"), Instance)) return false;
+                    TestTrue(TEXT("Windup reaches the pose marker before recovery"), FMath::IsNearlyEqual(Instance->GetPosition(), Montage->CompositeSections[1].GetTime(), 0.001f));
+                }
+                Fixture.Round->Tick(0.01f);
+                const FCombatRoundView& View = Fixture.Round->GetView();
+                if (Step < WindupSteps && !TestEqual(TEXT("No early spell"), View.PendingEffects + View.PendingProjectiles, 0)) return false;
+                if (Step != WindupSteps) continue;
+                TestEqual(TEXT("One spell appears at the configured windup"), View.PendingEffects + View.PendingProjectiles, 1);
+                const FVector Right = Body->GetSocketTransform(TEXT("hand_r"), RTS_Component).GetLocation();
+                const FVector Left = Body->GetSocketTransform(TEXT("hand_l"), RTS_Component).GetLocation();
+                AddInfo(FString::Printf(TEXT("%s windup=%.2f pose=%.3f R=%s L=%s"), *Montage->GetName(), Skill.WindupSeconds, Instance->GetPosition(), *Right.ToString(), *Left.ToString()));
+                if (Path == Area) TestTrue(TEXT("Both hands are raised"), FMath::Min(Left.Z, Right.Z) > 150.f);
+                else TestTrue(TEXT("Casting hand is extended"), Right.Y > 60.f);
+                if (Path == Projectile)
+                {
+                    TActorIterator<ACombatRoundProjectile> Shot(Fixture.World.Get());
+                    if (!TestTrue(TEXT("The cast spawned a projectile"), !!Shot)) return false;
+                    const FVector Hand = Body->GetSocketTransform(Source->ProjectileVisualSocket).TransformPosition(Source->ProjectileVisualSocketOffset);
+                    const USceneComponent* Visual = Cast<USceneComponent>(Shot->GetDefaultSubobjectByName(TEXT("VisualOrigin")));
+                    TestTrue(TEXT("The effect starts at the current release pose"), Visual && Visual->GetComponentLocation().Equals(Hand, 0.1f));
+                }
+            }
+            TestEqual(TEXT("Retiming preserves the action length"), Step * 0.01f, Montage->GetPlayLength(), 0.03f);
         }
     }
     return true;

@@ -556,6 +556,42 @@ TArray<UAnimSequenceBase*> UWarriorAssetLibrary::GetMontageAnimations(UAnimMonta
     return Animations;
 }
 
+bool UWarriorAssetLibrary::EnsureSpellReleaseSection(UAnimMontage* Montage, UAnimSequence* Source, float ReleaseSeconds, bool bAddMissing)
+{
+    if (!IsProjectCopy(Montage) || !IsValid(Source)
+        || Montage->GetSkeleton() != Source->GetSkeleton()
+        || Montage->SlotAnimTracks.Num() != 1
+        || Montage->SlotAnimTracks[0].SlotName != FAnimSlotGroup::DefaultSlotName
+        || Montage->SlotAnimTracks[0].AnimTrack.AnimSegments.Num() != 1
+        || !Montage->Notifies.IsEmpty()
+        || !Montage->bEnableAutoBlendOut
+        || Montage->RateScale != 1.f) return false;
+    const FAnimSegment& Segment = Montage->SlotAnimTracks[0].AnimTrack.AnimSegments[0];
+    if (Segment.GetAnimReference() != Source || Segment.LoopingCount != 1
+        || Segment.StartPos != 0.f
+        || Segment.AnimStartTime != 0.f
+        || Segment.AnimPlayRate != 1.f
+        || !FMath::IsNearlyEqual(Segment.AnimEndTime, Source->GetPlayLength())) return false;
+    if (!FMath::IsFinite(ReleaseSeconds) || ReleaseSeconds <= 0.f
+        || ReleaseSeconds >= Montage->GetPlayLength()
+        || Montage->GetNumSections() == 0
+        || Montage->GetSectionName(0) != TEXT("Default")
+        || Montage->CompositeSections[0].GetTime() != 0.f) return false;
+    const FName Release = AUnitBase::SpellReleaseSection;
+    if (bAddMissing && Montage->GetNumSections() == 1
+        && Montage->CompositeSections[0].NextSectionName.IsNone())
+    {
+        Montage->Modify();
+        if (Montage->AddAnimCompositeSection(Release, ReleaseSeconds) != 1) return false;
+        Montage->PostEditChange();
+    }
+    return Montage->GetNumSections() == 2
+        && Montage->CompositeSections[0].NextSectionName == Release
+        && Montage->GetSectionName(1) == Release
+        && Montage->CompositeSections[1].NextSectionName.IsNone()
+        && FMath::IsNearlyEqual(Montage->CompositeSections[1].GetTime(), ReleaseSeconds);
+}
+
 TArray<FTransform> UWarriorAssetLibrary::GetAnimationBoneTrackTransforms(UAnimSequence* Sequence, FName BoneName)
 {
     if (!IsValid(Sequence) || BoneName.IsNone()) return {};

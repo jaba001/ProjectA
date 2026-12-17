@@ -92,7 +92,12 @@ public:
 
     // The server starts cosmetic round montages; null stops only the previous round montage.
     // 서버가 라운드 표현용 몽타주를 시작하며 null은 이전 라운드 몽타주만 중지합니다.
-    void SetRoundCastMontage(UAnimMontage* Montage, bool bImmediateStop = false);
+    void SetRoundCastMontage(UAnimMontage* Montage, bool bImmediateStop = false, float WindupSeconds = -1.f);
+
+    // Only montages with this section opt into aligning the release pose with the server windup.
+    // 이 섹션이 있는 몽타주만 발동 자세를 서버 선딜에 맞춥니다.
+    static const FName SpellReleaseSection;
+    void BeginRoundSpellRecovery(float ElapsedSeconds);
 
     // The server loops an approach animation until the cast montage or any round montage stop replaces it.
     // 서버가 접근 애니메이션을 반복 재생하며 시전 몽타주나 라운드 몽타주 중지가 이를 대체합니다.
@@ -113,7 +118,10 @@ protected:
     friend class UCharacterEquipmentComponent;
 
     UFUNCTION(NetMulticast, Reliable)
-    void MulticastSetRoundCastMontage(UAnimMontage* Montage, bool bImmediateStop);
+    void MulticastSetRoundCastMontage(UAnimMontage* Montage, bool bImmediateStop, float WindupSeconds);
+
+    UFUNCTION(NetMulticast, Reliable)
+    void MulticastBeginRoundSpellRecovery(float ElapsedSeconds);
 
     UFUNCTION(NetMulticast, Reliable)
     void MulticastSetRoundApproachAnimation(UAnimSequenceBase* Animation, float PlayRate);
@@ -122,6 +130,7 @@ protected:
     void StopRoundApproachAnimation(float BlendOutSeconds);
     TWeakObjectPtr<UAnimInstance> RoundMontageAnimInstance;
     int32 RoundMontageInstanceId = INDEX_NONE;
+    float RoundSpellReleaseTime = 0.f;
     TWeakObjectPtr<UAnimInstance> RoundApproachAnimInstance;
     int32 RoundApproachInstanceId = INDEX_NONE;
 

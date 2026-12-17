@@ -1562,7 +1562,8 @@ void ACombatRoundCoordinator::AdvanceAction(int32 Index, float StepSeconds)
                 Action.MontageStartedAt = MontageClock;
                 Action.MontageRecoverySeconds = MontageRecoveryBudget(Montage);
                 Entry.Unit->SetRoundMovementVelocity(FVector::ZeroVector);
-                Entry.Unit->SetRoundCastMontage(Montage);
+                const bool bTimedStrikes = Skill->bUseWeaponTrace || !Skill->MeleeStrikes.IsEmpty();
+                Entry.Unit->SetRoundCastMontage(Montage, false, bTimedStrikes ? -1.f : Skill->WindupSeconds);
                 Action.bTrackMontageCompletion = Entry.Unit->HasRoundCastMontageInstance();
             }
             if (Skill->bUseWeaponTrace)
@@ -1742,6 +1743,7 @@ void ACombatRoundCoordinator::ReleaseSkill(int32 Index, const FCombatRoundSkill&
     FCombatRoundUnitView& Entry = View.Units[Index];
     FActionRuntime& Action = Actions[Index];
     if (Action.bReleased || !HasExecutionAuthority() || !IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive()) return;
+    Entry.Unit->BeginRoundSpellRecovery(static_cast<float>(MontageClock - Action.MontageStartedAt));
     if (Entry.Ammo < Skill.AmmoCost)
     {
         StartRecovery(Index, true, NSLOCTEXT("CombatRoundCoordinatorText", "InsufficientAmmo", "화살통의 탄약이 부족합니다."));

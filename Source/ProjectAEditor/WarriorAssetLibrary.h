@@ -63,6 +63,11 @@ public:
     UFUNCTION(BlueprintPure, Category = "ProjectA|Asset Authoring")
     static TArray<UAnimSequenceBase*> GetMontageAnimations(UAnimMontage* Montage);
 
+    // Add a missing release section only on request, preserving any existing artist timing.
+    // 명시적으로 요청할 때만 누락된 발동 섹션을 추가하고 이미 조정된 시점은 보존합니다.
+    UFUNCTION(BlueprintCallable, Category = "ProjectA|Asset Authoring")
+    static bool EnsureSpellReleaseSection(UAnimMontage* Montage, UAnimSequence* Source, float ReleaseSeconds, bool bAddMissing);
+
     // Expose current animation-model local keys to Python without relying on removed raw-track storage.
     // 제거된 원시 트랙 저장 방식에 의존하지 않고 현재 애니메이션 모델의 로컬 키를 Python에 제공합니다.
     UFUNCTION(BlueprintPure, Category = "ProjectA|Asset Authoring")

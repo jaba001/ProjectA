@@ -11,14 +11,17 @@ sys.dont_write_bytecode = True
 
 # Build spell cast montages from imported Paragon caster animations and fill them into DrGame spell skills.
 # 임포트한 Paragon 시전자 애니메이션으로 마법 시전 몽타주를 만들고 DrGame 마법 스킬에 채웁니다.
-# Usage: UnrealEditor-Cmd ProjectA.uproject -run=pythonscript -script=<this file> [-MagicCastVerifyOnly]
+# Usage / 사용법
+# UnrealEditor-Cmd ProjectA.uproject -run=pythonscript -script=<this file> [-MagicCastVerifyOnly | -MagicCastAddRelease]
 # Import the sources first: ImportParagonAnimations.py -ParagonAnimationPaths=gideonManny/Attack/Primary_Attack_A_Medium,MurielManny/ConsecratedGround_Cast,MurielManny/LifeLock_Fire
 ROOT = "/Game/User_JeHoon"
 PARAGON = ROOT + "/Assets/ParagonAnimationsRetargetedToManny"
+# At 30 fps the right hand reaches forward on frames 6 and 5, and both hands peak on frame 8.
+# 30fps 기준 투사체와 지원은 각각 6·5프레임에 오른손을 뻗고 범위는 8프레임에 양손이 정점에 이릅니다.
 MONTAGES = {
-    "projectile": {"source": PARAGON + "/gideonManny/Attack/Primary_Attack_A_Medium", "montage": PARAGON + "/gideonManny/Attack/AM_MagicProjectileCast"},
-    "area": {"source": PARAGON + "/MurielManny/ConsecratedGround_Cast", "montage": PARAGON + "/MurielManny/AM_MagicAreaCast"},
-    "support": {"source": PARAGON + "/MurielManny/LifeLock_Fire", "montage": PARAGON + "/MurielManny/AM_MagicSupportCast"},
+    "projectile": {"source": PARAGON + "/gideonManny/Attack/Primary_Attack_A_Medium", "montage": PARAGON + "/gideonManny/Attack/AM_MagicProjectileCast", "release_frame": 6},
+    "area": {"source": PARAGON + "/MurielManny/ConsecratedGround_Cast", "montage": PARAGON + "/MurielManny/AM_MagicAreaCast", "release_frame": 8},
+    "support": {"source": PARAGON + "/MurielManny/LifeLock_Fire", "montage": PARAGON + "/MurielManny/AM_MagicSupportCast", "release_frame": 5},
 }
 # Slash skills keep their sword montage; every other DrGame profile is a spell.
 # 참격 스킬은 검 몽타주를 유지하며 나머지 DrGame 프로필은 모두 마법입니다.
@@ -32,6 +35,7 @@ REPORT = Path(unreal.Paths.project_dir()).resolve() / "Saved/Automation/MagicCas
 ASSETS = unreal.EditorAssetLibrary
 TOOLS = unreal.AssetToolsHelpers.get_asset_tools()
 VERIFY = "-MagicCastVerifyOnly" in unreal.SystemLibrary.get_command_line()
+ADD_RELEASE = not VERIFY and "-MagicCastAddRelease" in unreal.SystemLibrary.get_command_line()
 OWNER_KEY = "ProjectA.MagicCastMontages"
 OWNER = "MagicCastMontages.v1"
 SKILL_OWNER_KEY = "ProjectA.DrGameSkills"
@@ -70,23 +74,19 @@ def obtain_montage(path, source, skeleton):
 
 def build_montages():
     skeleton = load(SKELETON)
-    windup = SPEC["defaults"]["windup_seconds"]
     montages, results = {}, []
     for key, entry in MONTAGES.items():
         source = load(entry["source"])
         require(isinstance(source, unreal.AnimSequence) and source.get_editor_property("skeleton") == skeleton, "Source must be a Manny animation: " + entry["source"])
         montage, created = obtain_montage(entry["montage"], source, skeleton)
-        require(list(unreal.WarriorAssetLibrary.get_montage_animations(montage)) == [source], "Montage source changed: " + entry["montage"])
-        require(unreal.MonsterAssetLibrary.validate_monster_montage(montage, source), "Montage must use one non-looping DefaultSlot segment: " + entry["montage"])
-        require(montage.get_editor_property("enable_auto_blend_out"), "Montage must blend out on its own: " + entry["montage"])
         require(math.isclose(montage.get_play_length(), source.get_play_length(), abs_tol=0.001), "Montage length changed: " + entry["montage"])
-        # The round releases a spell at the shared windup, so the montage must still be playing then.
-        # 라운드는 공통 선딜 시점에 주문을 발동하므로 그때까지 몽타주가 재생 중이어야 합니다.
-        require(windup < montage.get_play_length(), "Spell release exceeds montage: " + entry["montage"])
-        if created:
+        release = entry["release_frame"] / 30.0
+        add_missing = created or (ADD_RELEASE and montage.get_num_sections() == 1)
+        require(unreal.WarriorAssetLibrary.ensure_spell_release_section(montage, source, release, add_missing), "Check DefaultSlot and SpellRelease timing: " + entry["montage"])
+        if add_missing:
             save(montage)
         montages[key] = montage
-        results.append({"montage": montage.get_path_name(), "source": entry["source"], "seconds": round(montage.get_play_length(), 3), "created": created})
+        results.append({"montage": montage.get_path_name(), "source": entry["source"], "seconds": round(montage.get_play_length(), 3), "release_seconds": round(release, 3), "created": created})
     return montages, results
 
 
