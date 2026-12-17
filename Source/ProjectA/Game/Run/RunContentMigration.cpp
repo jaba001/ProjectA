@@ -83,6 +83,9 @@ static TSet<FName> CollectLoadoutSkillIds(const FRunPartyMember& Member)
     }
     for (const FRunEquipmentSlot& Slot : Member.Equipment.Slots)
     {
+        // A damaged save can point a slot outside the bag; such a slot contributes no active skill instead of reading past the array.
+        // 손상된 저장은 슬롯이 가방 범위를 벗어날 수 있으므로 배열 밖을 읽지 않고 해당 슬롯의 액티브를 제외합니다.
+        if (!Member.Items.IsValidIndex(Slot.ItemIndex)) continue;
         for (const auto& Active : RunWeaponActives::Preview(Member.Items[Slot.ItemIndex].Tags)) Ids.Add(Active.Tag.GetTagName());
     }
     return Ids;

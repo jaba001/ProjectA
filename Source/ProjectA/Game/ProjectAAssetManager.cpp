@@ -54,25 +54,30 @@ void UProjectAAssetManager::ModifyCook(TConstArrayView<const ITargetPlatform*> T
     }
     // The consumable uses a runtime path; cook only its authored package and normal dependencies.
     // 소모품은 런타임 경로를 사용하므로 작성된 패키지 하나와 일반 의존성만 쿠킹에 포함합니다.
+    // Every stage below reports its own failure and lets the later stages run, so one missing source never hides the rest of the cook list.
+    // 아래 각 단계는 자기 실패만 보고하고 뒤 단계를 계속 실행해 원본 하나가 없어도 나머지 쿠킹 목록이 빠지지 않게 합니다.
     const FName RecoveryPackage = RunRecoveryRules::GetHealingSkillPath().GetLongPackageFName();
     if (PackagesToNeverCook.Contains(RecoveryPackage) || !FPackageName::DoesPackageExist(RecoveryPackage.ToString()))
     {
         UE_LOG(LogProjectAAssetManager, Error, TEXT("Recovery skill package is missing or excluded from cooking: %s"), *RecoveryPackage.ToString());
-        return;
     }
-    PackagesToCook.AddUnique(RecoveryPackage);
+    else
+    {
+        PackagesToCook.AddUnique(RecoveryPackage);
+    }
     // Include only the selected library scenery and its dependencies, never an entire source pack.
     // 원본 팩 전체가 아니라 선택한 라이브러리 무대 에셋과 해당 의존성만 포함합니다.
     TArray<FSoftObjectPath> StageAssets;
-    const UEncounterStageVisualCatalog* StageCatalog = UEncounterStageVisualCatalog::LoadAuthoredDefault();
-    if (!StageCatalog)
+    if (const UEncounterStageVisualCatalog* StageCatalog = UEncounterStageVisualCatalog::LoadAuthoredDefault())
+    {
+        StageAssets.Add(UEncounterStageVisualCatalog::GetDefaultAssetPath());
+        StageAssets.Add(GetDefault<AEncounterPrototypeStage>()->SignWidgetClass.ToSoftObjectPath());
+        StageCatalog->GetReferencedAssets(StageAssets);
+    }
+    else
     {
         UE_LOG(LogProjectAAssetManager, Error, TEXT("The authored encounter visual catalog is missing; bake DA_EncounterStageVisuals before cooking."));
-        return;
     }
-    StageAssets.Add(UEncounterStageVisualCatalog::GetDefaultAssetPath());
-    StageAssets.Add(GetDefault<AEncounterPrototypeStage>()->SignWidgetClass.ToSoftObjectPath());
-    StageCatalog->GetReferencedAssets(StageAssets);
     for (const FSoftObjectPath& Asset : StageAssets)
     {
         const FName Package = Asset.GetLongPackageFName();
@@ -88,7 +93,7 @@ void UProjectAAssetManager::ModifyCook(TConstArrayView<const ITargetPlatform*> T
     if (!RunItemShopCatalog::Load(Catalog, Error))
     {
         UE_LOG(LogProjectAAssetManager, Error, TEXT("Cannot collect item catalog packages for cooking: %s"), *Error.ToString());
-        return;
+        Catalog.Reset();
     }
 
     // Include the configured body variants of starter clothing alongside the standard catalog's runtime paths.
@@ -97,7 +102,7 @@ void UProjectAAssetManager::ModifyCook(TConstArrayView<const ITargetPlatform*> T
     if (!RunEquipmentRules::GetStartingOutfitAssets(ItemAssets))
     {
         UE_LOG(LogProjectAAssetManager, Error, TEXT("STARTING_OUTFITS.csv에서 쿠킹할 시작 의상을 읽을 수 없습니다."));
-        return;
+        ItemAssets.Reset();
     }
     for (const FRunItemDefinition& Item : Catalog)
     {
@@ -123,7 +128,7 @@ void UProjectAAssetManager::ModifyCook(TConstArrayView<const ITargetPlatform*> T
     if (!RunLevelDesign::Load(Monsters, 4, Error))
     {
         UE_LOG(LogProjectAAssetManager, Error, TEXT("Cannot collect monster catalog packages for cooking: %s"), *Error.ToString());
-        return;
+        Monsters.LevelDesign.Catalog.Reset();
     }
     for (const FRunMonsterDefinition& Monster : Monsters.LevelDesign.Catalog)
     {

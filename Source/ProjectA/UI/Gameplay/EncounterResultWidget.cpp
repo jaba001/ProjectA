@@ -39,6 +39,9 @@ void UEncounterResultWidget::NativeOnInitialized()
 
     if (!Text_Result || !Button_Continue)
     {
+        // The authored layout lives in WBP_EncounterResultWidget; building it here must stay visible in the log.
+        // 제작된 배치는 WBP_EncounterResultWidget에 있으므로 여기서 대신 만들 때는 로그에 드러냅니다.
+        UE_LOG(LogProjectA, Warning, TEXT("[EncounterResultWidget] %s has no authored bindings; building the fallback layout in code."), *GetClass()->GetName());
         Root = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("RootOverlay"));
         WidgetTree->RootWidget = Root;
         Background = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Background"));

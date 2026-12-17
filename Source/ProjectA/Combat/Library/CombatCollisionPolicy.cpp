@@ -3,6 +3,42 @@
 #include "EngineUtils.h"
 #include "Unit/UnitBase.h"
 
+namespace
+{
+    // Every combat world query ignores all pawns. Many queries run per simulation step, so the list is rebuilt only when the frame or the world's actor count changes.
+    // 모든 전투 월드 질의는 폰 전체를 무시합니다. 시뮬레이션 스텝마다 질의가 여러 번 실행되므로 프레임이나 월드의 액터 수가 바뀔 때만 목록을 다시 만듭니다.
+    struct FIgnoredPawns
+    {
+        TWeakObjectPtr<const UWorld> World;
+        uint64 Frame = 0;
+        int32 ActorCount = INDEX_NONE;
+        TArray<uint32> ActorIds;
+    };
+
+    const TArray<uint32>& IgnoredPawnIds(UWorld* World)
+    {
+        static TArray<FIgnoredPawns> Caches;
+        FIgnoredPawns* Cache = Caches.FindByPredicate([World](const FIgnoredPawns& Entry) { return Entry.World.Get() == World; });
+        if (!Cache)
+        {
+            Caches.RemoveAll([](const FIgnoredPawns& Entry) { return !Entry.World.IsValid(); });
+            Cache = &Caches.AddDefaulted_GetRef();
+            Cache->World = World;
+        }
+        // Spawning any actor or streaming a level in changes the count; a destroyed pawn only leaves a harmless stale ID until the next frame.
+        // 액터 생성이나 레벨 스트리밍은 액터 수를 바꾸며, 파괴된 폰은 다음 프레임까지 무해한 이전 ID만 남깁니다.
+        const int32 ActorCount = World->GetActorCount();
+        if (Cache->Frame != GFrameCounter || Cache->ActorCount != ActorCount)
+        {
+            Cache->Frame = GFrameCounter;
+            Cache->ActorCount = ActorCount;
+            Cache->ActorIds.Reset();
+            for (TActorIterator<APawn> It(World); It; ++It) Cache->ActorIds.Add(It->GetUniqueID());
+        }
+        return Cache->ActorIds;
+    }
+}
+
 FCollisionResponseParams CombatCollisionPolicy::WorldResponses()
 {
     FCollisionResponseParams Responses(ECR_Ignore);
@@ -18,7 +54,7 @@ FCollisionQueryParams CombatCollisionPolicy::WorldQuery(UWorld* World, const AAc
     Params.bIgnoreTouches = true;
     if (World)
     {
-        for (TActorIterator<APawn> It(World); It; ++It) Params.AddIgnoredActor(*It);
+        for (const uint32 ActorId : IgnoredPawnIds(World)) Params.AddIgnoredActor(ActorId);
     }
     return Params;
 }

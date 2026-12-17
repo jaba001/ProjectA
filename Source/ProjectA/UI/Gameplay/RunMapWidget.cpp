@@ -21,6 +21,7 @@
 #include "Engine/EngineBaseTypes.h"
 #include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Run/RunStateSubsystem.h"
+#include "ProjectA.h"
 #include "UI/Gameplay/GameplayActionButton.h"
 #include "UI/Gameplay/SnapshotPreviewWidget.h"
 #include "UI/Theme/DemonicUITheme.h"
@@ -40,6 +41,9 @@ void URunMapWidget::NativeOnInitialized()
 
     if (!Text_Progress || !Text_Party || !Text_FlowMessage || !NodeList)
     {
+        // The authored layout lives in WBP_RunMapWidget; building it here must stay visible in the log.
+        // 제작된 배치는 WBP_RunMapWidget에 있으므로 여기서 대신 만들 때는 로그에 드러냅니다.
+        UE_LOG(LogProjectA, Warning, TEXT("[RunMapWidget] %s has no authored bindings; building the fallback layout in code."), *GetClass()->GetName());
         Root = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("RootOverlay"));
         WidgetTree->RootWidget = Root;
         Background = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Background"));

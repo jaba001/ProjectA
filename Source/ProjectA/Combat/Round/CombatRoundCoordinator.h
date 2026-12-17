@@ -274,7 +274,9 @@ private:
     void FinishAction(int32 Index, bool bFailed, const FText& Status);
     void ResolvePendingAttackHits(int32 Index);
     void FinishRoundIfSettled();
-    void PublishState();
+    // The per-frame publish passes false so observers rebuild their views only when gameplay-visible state changed.
+    // 프레임마다 하는 게시는 false를 넘겨 게임에 보이는 상태가 바뀐 경우에만 관찰자가 화면을 다시 만들게 합니다.
+    void PublishState(bool bNotifyUnchanged = true);
     bool HasExecutionAuthority() const;
     bool ValidateRequest(APlayerController* Controller, FGuid CombatId, int32 RoundNumber, int32 Revision, FText& OutError) const;
     bool ValidateCommand(const FCombatRoundCommand& Command, FText& OutError) const;

@@ -707,6 +707,13 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
 {
     const bool bTargetSnapshot = RunState->IsTargetRun() && RunState->GetCompletedNodes().Num() % 2 != 0;
     const bool bUseSnapshot = bTargetSnapshot || !Definition->OpponentSnapshotSlot.IsNone();
+    // Rejections without a player-facing message still name their cause beside the generic spawn error that follows.
+    // 플레이어용 문구가 없는 거절도 뒤따르는 공통 스폰 오류 옆에 원인을 남깁니다.
+    const auto Reject = [](const FString& Cause)
+    {
+        UE_LOG(LogProjectA, Display, TEXT("[EncounterSpawn] Rejected: %s"), *Cause);
+        return false;
+    };
     FPartySnapshot Snapshot;
     TArray<FSnapshotResolvedBuild> SnapshotBuilds;
     if (bUseSnapshot)
@@ -772,15 +779,24 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
         {
             for (const FRunMonsterDefinition& Monster : ResolvedRoster) Definition->EnemyUnitClasses.Add(Monster.UnitClass.TryLoadClass<AEnemyUnit>());
         }
-        if (ResolvedRoster.Num() != Definition->EnemyUnitClasses.Num()) return false;
+        if (ResolvedRoster.Num() != Definition->EnemyUnitClasses.Num())
+        {
+            return Reject(FString::Printf(TEXT("the frozen roster has %d monsters but the encounter has %d enemy classes"), ResolvedRoster.Num(), Definition->EnemyUnitClasses.Num()));
+        }
         FrozenRoster = &ResolvedRoster;
         for (int32 Index = 0; Index < FrozenRoster->Num(); ++Index)
         {
-            if ((*FrozenRoster)[Index].UnitClass != FSoftClassPath(Definition->EnemyUnitClasses[Index].Get())) return false;
+            if ((*FrozenRoster)[Index].UnitClass != FSoftClassPath(Definition->EnemyUnitClasses[Index].Get()))
+            {
+                return Reject(FString::Printf(TEXT("monster %d class %s could not be loaded or differs from the frozen roster"), Index, *(*FrozenRoster)[Index].UnitClass.ToString()));
+            }
         }
     }
     if (!bUseSnapshot
-        && (Definition->EnemyUnitClasses.IsEmpty() || Definition->EnemyUnitClasses.Num() > Arena->EnemyCoords.Num())) return false;
+        && (Definition->EnemyUnitClasses.IsEmpty() || Definition->EnemyUnitClasses.Num() > Arena->EnemyCoords.Num()))
+    {
+        return Reject(FString::Printf(TEXT("%d enemy classes do not fit the arena's %d enemy coordinates"), Definition->EnemyUnitClasses.Num(), Arena->EnemyCoords.Num()));
+    }
     FActorSpawnParameters Params;
     Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
     Params.Owner = this;
@@ -792,7 +808,7 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
         }
         if (!Arena->PlayerCoords.IsValidIndex(Member.SlotIndex))
         {
-            return false;
+            return Reject(FString::Printf(TEXT("party slot %d is outside the arena's %d player coordinates"), Member.SlotIndex, Arena->PlayerCoords.Num()));
         }
         FProfessionDefinition Profession;
         TArray<TObjectPtr<USkillDefinitionDataAsset>> MemberSkills;
@@ -812,12 +828,12 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
         TSubclassOf<APlayerUnit> UnitClass = Profession.CombatClass;
         if (!Tile || Tile->GetOccupyingUnit() || Tile->GetTerritory() != ETileTerritory::Player || !UnitClass)
         {
-            return false;
+            return Reject(FString::Printf(TEXT("party slot %d has no free player tile or its profession has no combat class"), Member.SlotIndex));
         }
         APlayerUnit* Unit = GetWorld()->SpawnActor<APlayerUnit>(UnitClass, Tile->GetActorLocation() + FVector(0.f, 0.f, 100.f), FRotator(0.f, 90.f, 0.f), Params);
         if (!Unit)
         {
-            return false;
+            return Reject(FString::Printf(TEXT("party slot %d could not spawn %s"), Member.SlotIndex, *UnitClass->GetName()));
         }
         SpawnedUnits.Add(Unit);
         PartyActors.Add(Member.SlotIndex, Unit);
@@ -830,7 +846,7 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
         // 직업 전투 능력치를 적용하면서 Run에서 구매한 장착 스킬을 유지합니다.
         if (!Unit->ConfigureProfession(Profession.MaxHP, Profession.MaxMP, MemberSkills, Profession.Speed, Profession.Strength, Profession.Intelligence))
         {
-            return false;
+            return Reject(FString::Printf(TEXT("party slot %d rejected its profession attributes or %d skills"), Member.SlotIndex, MemberSkills.Num()));
         }
         TArray<FRunEquipmentVisual> EquipmentVisuals;
         if (!RunEquipmentRules::BuildVisuals(Member, EquipmentVisuals, FlowMessage) || !Unit->CharacterEquipment || !Unit->CharacterEquipment->SetEquipment(Member.Equipment.bHasLoadout, EquipmentVisuals))
@@ -852,7 +868,7 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
     }
     if (PartyActors.IsEmpty())
     {
-        return false;
+        return Reject(TEXT("no created party member is alive"));
     }
     const int32 EnemyCount = bUseSnapshot ? Snapshot.Members.Num() : Definition->EnemyUnitClasses.Num();
     for (int32 Index = 0; Index < EnemyCount; ++Index)
@@ -860,7 +876,7 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
         const FPartySnapshotMember* Member = bUseSnapshot ? &Snapshot.Members[Index] : nullptr;
         const int32 FormationSlot = Member ? Member->FormationSlot : Index;
         TSubclassOf<AEnemyUnit> EnemyClass = Member ? Definition->SnapshotCatalog->EnemyClasses.FindRef(Member->ClassId) : Definition->EnemyUnitClasses[Index];
-        if (!EnemyClass) return false;
+        if (!EnemyClass) return Reject(FString::Printf(TEXT("enemy %d has no unit class"), Index));
         TArray<TObjectPtr<USkillDefinitionDataAsset>> EnemySkills;
         if (FrozenRoster) EnemySkills.Add(Cast<USkillDefinitionDataAsset>((*FrozenRoster)[Index].Skill.TryLoad()));
         else if (!Member) EnemySkills = EnemyClass->GetDefaultObject<AEnemyUnit>()->GetEquippedSkillDataAssets();
@@ -869,12 +885,12 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
         ACombatGridTile* Tile = Member ? Arena->Grid->GetTileAtCoord(Arena->EnemyCoords[FormationSlot]) : FindInitialFormationTile(Arena->Grid, true, Arena->EnemyCoords[FormationSlot], EnemySkills);
         if (!Tile || Tile->GetOccupyingUnit() || Tile->GetTerritory() != ETileTerritory::Enemy || !EnemyClass)
         {
-            return false;
+            return Reject(FString::Printf(TEXT("enemy %d (%s) has no free enemy tile at formation slot %d"), Index, *EnemyClass->GetName(), FormationSlot));
         }
         AEnemyUnit* Unit = GetWorld()->SpawnActor<AEnemyUnit>(EnemyClass, Tile->GetActorLocation() + FVector(0.f, 0.f, 100.f), FRotator(0.f, -90.f, 0.f), Params);
         if (!Unit)
         {
-            return false;
+            return Reject(FString::Printf(TEXT("enemy %d could not spawn %s"), Index, *EnemyClass->GetName()));
         }
         SpawnedUnits.Add(Unit);
         if (Member)
@@ -896,7 +912,7 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
             Unit->RuntimeCharacterName = FText::FromString(Member->CharacterName);
             if (!Unit->ConfigureMoveRange(Member->Stats.MoveRange))
             {
-                return false;
+                return Reject(FString::Printf(TEXT("opponent %d rejected move range %d"), Index, Member->Stats.MoveRange));
             }
             // Enemy item decisions are unsupported, so snapshot actors receive no implicit healing items.
             // 적 아이템 판단은 미지원이므로 스냅샷 액터에는 암묵적인 회복 아이템을 지급하지 않습니다.

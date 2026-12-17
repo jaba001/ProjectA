@@ -187,18 +187,23 @@ void UGameplayRootWidget::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
 
+    // The authored screens and layers live in the Widget Blueprints; every native substitute below must stay visible in the log.
+    // 제작된 화면과 레이어는 Widget Blueprint에 있으므로 아래에서 네이티브로 대신할 때는 모두 로그에 드러냅니다.
     if (!RunMapWidgetClass)
     {
+        UE_LOG(LogProjectA, Warning, TEXT("[GameplayRootWidget] RunMapWidgetClass is not set on %s; using the native fallback."), *GetClass()->GetName());
         RunMapWidgetClass = URunMapWidget::StaticClass();
     }
 
     if (!ResultWidgetClass)
     {
+        UE_LOG(LogProjectA, Warning, TEXT("[GameplayRootWidget] ResultWidgetClass is not set on %s; using the native fallback."), *GetClass()->GetName());
         ResultWidgetClass = UEncounterResultWidget::StaticClass();
     }
 
     if (!RunLayer || !CombatLayer || !ModalLayer)
     {
+        UE_LOG(LogProjectA, Warning, TEXT("[GameplayRootWidget] %s has no authored layers; building the fallback layout in code."), *GetClass()->GetName());
         UOverlay* Root = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("RootOverlay"));
         WidgetTree->RootWidget = Root;
         RunLayer = WidgetTree->ConstructWidget<UCommonActivatableWidgetStack>(UCommonActivatableWidgetStack::StaticClass(), TEXT("RunLayer"));

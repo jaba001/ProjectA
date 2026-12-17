@@ -396,7 +396,7 @@ void ACombatRoundCoordinator::EndPlay(const EEndPlayReason::Type EndPlayReason)
     Super::EndPlay(EndPlayReason);
 }
 
-void ACombatRoundCoordinator::PublishState()
+void ACombatRoundCoordinator::PublishState(bool bNotifyUnchanged)
 {
     for (int32 Index = 0; Index < View.Units.Num(); ++Index)
     {
@@ -438,12 +438,13 @@ void ACombatRoundCoordinator::PublishState()
         Signature = HashCombine(Signature, HashCombine(GetTypeHash(static_cast<uint8>(Entry.ActionPhase)), HashCombine(GetTypeHash(Entry.HP), GetTypeHash(Entry.bReady))));
         for (const FCombatStatusEntry& Status : Entry.Statuses) Signature = HashCombine(Signature, HashCombine(GetTypeHash(Status.Status), HashCombine(GetTypeHash(Status.Value), GetTypeHash(Status.RemainingRounds))));
     }
-    if (Signature != PublishedSignature)
+    const bool bChanged = Signature != PublishedSignature;
+    if (bChanged)
     {
         PublishedSignature = Signature;
         ForceNetUpdate();
     }
-    OnRoundStateChanged.Broadcast();
+    if (bChanged || bNotifyUnchanged) OnRoundStateChanged.Broadcast();
 }
 
 int32 ACombatRoundCoordinator::FindNearestEnemy(int32 SourceIndex, FName SkillId) const
@@ -1300,7 +1301,9 @@ void ACombatRoundCoordinator::Tick(float DeltaSeconds)
         CombatManager->RefreshTileProtectedByFront();
         bFormationMoved = false;
     }
-    if (View.Phase == ECombatRoundPhase::Resolving) PublishState();
+    // Timers still refresh every frame; the combat view, tile cover and forced replication follow only real changes. Movement and deaths refresh tile cover themselves.
+    // 타이머는 프레임마다 갱신하되 전투 화면·타일 보호·강제 복제는 실제 변경에만 따릅니다. 이동과 사망은 타일 보호를 직접 갱신합니다.
+    if (View.Phase == ECombatRoundPhase::Resolving) PublishState(false);
 }
 
 void ACombatRoundCoordinator::AdvanceSimulation(float StepSeconds)

@@ -664,6 +664,8 @@ bool CombatSkillVariants::PayOffering(FState& State, const FCombatRoundSkill& Sk
     const UAS_Unit* Stats = Source.Unit->GetAttributeSet();
     if (!Stats || !Source.Unit->GetAbilitySystemComponent()) return false;
     if (!CanOffer(Skill, Source.Command.TargetUnitId == Source.UnitId, Stats->GetHP(), Stats->GetMaxHP())) return false;
+    // The HP price is a cost, not a hit: write the attribute directly so no damage effect, hit reaction or shield runs. CanOffer keeps it non-lethal.
+    // HP 지불은 피격이 아닌 비용이므로 피해 효과·피격 반응·보호막이 개입하지 않게 능력치를 직접 씁니다. CanOffer가 치사를 막습니다.
     Source.Unit->GetAbilitySystemComponent()->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), Stats->GetHP() - 8.f);
     Source.HP = Stats->GetHP();
     State.bOffering = true;
