@@ -58,7 +58,9 @@ bool FEncyclopediaAutoBattleTextTest::RunTest(const FString& Parameters)
     // A duration of N boundaries is removed by the (N + 1)th pulse after the hit.
     // 지속시간 N은 부여 후 (N + 1)번째 펄스에 제거됩니다.
     TestTrue(TEXT("Bleed is removed by the pulse after its duration"), FindBody(EEncyclopediaCategory::Statuses, TEXT("출혈")).Contains(TEXT("4번째 상태 펄스")));
-    TestTrue(TEXT("Shock can discharge until the pulse after its duration"), FindBody(EEncyclopediaCategory::Statuses, TEXT("감전")).Contains(TEXT("6번째 상태 펄스")));
+    const FString ShockBody = FindBody(EEncyclopediaCategory::Statuses, TEXT("감전"));
+    TestTrue(TEXT("Shock can discharge until the pulse after its duration"), ShockBody.Contains(TEXT("6번째 상태 펄스")));
+    TestTrue(TEXT("Shock uses the current position at impact"), ShockBody.Contains(TEXT("피격 순간")) && ShockBody.Contains(TEXT("반경 1m")));
     const FString Damage = FindBody(EEncyclopediaCategory::Formulas, TEXT("피해와 보호막 공식"));
     TestTrue(TEXT("Damage covers the Strength and Intelligence bonuses"), Damage.Contains(TEXT("힘")) && Damage.Contains(TEXT("지능")));
     TestTrue(TEXT("Damage covers the physical reduction of equipment"), Damage.Contains(TEXT("물리 피해 감소")));

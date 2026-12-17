@@ -11,6 +11,12 @@ bool FCombatStatusRulesTest::RunTest(const FString& Parameters)
     using namespace ProjectACombatTags;
     CombatStatusRules::FTuning Tuning;
 
+    const FVector Center(250.0, -150.0, 80.0);
+    TestTrue(TEXT("Shock includes a diagonal ally exactly one metre away despite a different capsule height."), CombatStatusRules::IsWithinShockRadius(Center, Center + FVector(60.0, 80.0, 60.0)));
+    TestFalse(TEXT("Shock excludes an ally just beyond one metre."), CombatStatusRules::IsWithinShockRadius(Center, Center + FVector(100.01, 0.0, 0.0)));
+    TestFalse(TEXT("Shock uses a circle, not a square."), CombatStatusRules::IsWithinShockRadius(Center, Center + FVector(80.0, 80.0, 0.0)));
+    TestTrue(TEXT("Shock includes a nearby ally in any direction."), CombatStatusRules::IsWithinShockRadius(Center, Center + FVector(-70.0, -70.0, 0.0)));
+
     // SE-01·SE-02: damage the current burn first, then decay with either formula.
     // SE-01·SE-02: 현재 화상만큼 먼저 피해를 주고 각 공식으로 감소합니다.
     const auto BurnSequence = [&Tuning](ECombatBurnDecay Decay)

@@ -10,6 +10,9 @@ class AUnitBase;
 // 라운드 조정자·체크포인트·테스트가 함께 쓰는 순수 상태 계산입니다.
 namespace CombatStatusRules
 {
+    inline constexpr double ShockRadiusCm = 100.0;
+    PROJECTA_API bool IsWithinShockRadius(const FVector& ImpactCenter, const FVector& AllyCenter);
+
     // Tunable values copied from project settings so tests can supply their own.
     // 테스트가 직접 지정할 수 있도록 프로젝트 설정에서 복사한 조정값입니다.
     struct PROJECTA_API FTuning

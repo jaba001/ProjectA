@@ -1554,14 +1554,16 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
     TArray<int32> ShockTargets;
     if (Shock > 0)
     {
+        // Snapshot horizontal distances at impact, before damage can move or remove the target.
+        // 피해로 대상이 이동하거나 사라지기 전에 피격 순간의 수평 거리로 전도 대상을 정합니다.
+        const FVector ImpactCenter = Target->GetActorLocation();
         ShockTargets.Add(Index);
         for (int32 Other = 0; Other < View.Units.Num(); ++Other)
         {
             const FCombatRoundUnitView& Candidate = View.Units[Other];
-            const FIntPoint Offset = Candidate.HomeCoord - Entry.HomeCoord;
-            // Orthogonal neighbours on the reserved tiles of the same team; diagonals never conduct.
-            // 같은 진영의 예약 칸 기준 상하좌우만 포함하며 대각선은 전도하지 않습니다.
-            if (Other != Index && Candidate.bEnemy == Entry.bEnemy && IsValid(Candidate.Unit) && Candidate.Unit->IsUnitAlive() && FMath::Abs(Offset.X) + FMath::Abs(Offset.Y) == 1) ShockTargets.Add(Other);
+            if (Other == Index || Candidate.bEnemy != Entry.bEnemy) continue;
+            if (!IsValid(Candidate.Unit) || !Candidate.Unit->IsUnitAlive()) continue;
+            if (CombatStatusRules::IsWithinShockRadius(ImpactCenter, Candidate.Unit->GetActorLocation())) ShockTargets.Add(Other);
         }
     }
     FCombatRoundSkill HitSkill = Skill;

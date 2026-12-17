@@ -2786,6 +2786,47 @@ bool FCombatRoundAutoBattleSharedCooldownTest::RunTest(const FString& Parameters
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundShockImpactTest, "ProjectA.Combat.Round.ShockUsesPositionsAtImpact", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatRoundShockImpactTest::RunTest(const FString& Parameters)
+{
+    using namespace CombatRoundTests;
+    FCombatRoundSkill Shock;
+    Shock.Kind = ECombatRoundSkillKind::GroundAttack;
+    Shock.Approach = ECombatRoundApproach::None;
+    Shock.HitRange = 25.f;
+    Shock.Power = 5.f;
+    Shock.WindupSeconds = 0.1f;
+    FCombatStatusApplication& Application = Shock.StatusApplications.AddDefaulted_GetRef();
+    Application.Status = ProjectACombatTags::Status_Shocked;
+    Application.Value = 7;
+    FFixture Fixture;
+    if (!TestTrue(TEXT("A shock caster faces three waiting enemies"), Fixture.Initialize(1, 10.f, nullptr, FIntPoint(0, 3), 3, &Shock))) return false;
+    AUnitBase* Source = Fixture.Humans[0];
+    AUnitBase* Target = Fixture.Enemies[0];
+    AUnitBase* AdjacentStart = Fixture.Enemies[1];
+    AUnitBase* DistantStart = Fixture.Enemies[2];
+    const FCombatRoundCommand Attack = Fixture.Command(Source, Fixture.HumanSkillId, Target);
+    if (!TestTrue(TEXT("The first attack locks"), Fixture.Submit(0, Attack) && Fixture.Ready(0))) return false;
+    if (!TestTrue(TEXT("The first hit resolves"), Fixture.AdvanceUntilNextRound(1))) return false;
+    TestEqual(TEXT("The first hit only deals direct damage"), Target->GetAttributeSet()->GetHP(), 95.f);
+    if (!TestTrue(TEXT("The second attack locks"), Fixture.Submit(0, Attack) && Fixture.Ready(0))) return false;
+
+    // Move after lock so both the starting tiles and the ground aim point give the opposite result from the impact positions.
+    // 공격 확정 후 이동해 시작 칸과 지면 조준점 기준 판정이 모두 피격 순간 위치 기준과 반대가 되도록 합니다.
+    const FVector ImpactCenter = Target->GetActorLocation() + FVector(20.f, 0.f, 0.f);
+    Target->SetActorLocation(ImpactCenter);
+    DistantStart->SetActorLocation(ImpactCenter + FVector(100.f, 0.f, 30.f));
+    AdjacentStart->SetActorLocation(ImpactCenter - FVector(101.f, 0.f, 0.f));
+    Source->SetActorLocation(ImpactCenter - FVector(0.f, 90.f, 0.f));
+    if (!TestTrue(TEXT("The second hit resolves"), Fixture.AdvanceUntilNextRound(2))) return false;
+    TestEqual(TEXT("The target receives two hits and one discharge"), Target->GetAttributeSet()->GetHP(), 83.f);
+    TestEqual(TEXT("An ally exactly one horizontal metre away takes one discharge despite elevation"), DistantStart->GetAttributeSet()->GetHP(), 93.f);
+    TestEqual(TEXT("An ally now 101 cm away takes no damage"), AdjacentStart->GetAttributeSet()->GetHP(), 100.f);
+    TestEqual(TEXT("The nearby opposing caster takes no damage"), Source->GetAttributeSet()->GetHP(), 100.f);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundAutoBattleRefreezeTest, "ProjectA.Combat.Round.AutoBattleRefreezeKeepsTargetFrozen", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FCombatRoundAutoBattleRefreezeTest::RunTest(const FString& Parameters)

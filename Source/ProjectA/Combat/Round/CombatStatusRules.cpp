@@ -57,6 +57,11 @@ CombatStatusRules::FTuning CombatStatusRules::FTuning::FromSettings()
     return Tuning;
 }
 
+bool CombatStatusRules::IsWithinShockRadius(const FVector& ImpactCenter, const FVector& AllyCenter)
+{
+    return FVector::DistSquared2D(ImpactCenter, AllyCenter) <= FMath::Square(ShockRadiusCm);
+}
+
 bool CombatStatusRules::IsSupportedStatus(const FGameplayTag& Status)
 {
     return SupportedStatuses().Contains(Status);

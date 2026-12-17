@@ -161,7 +161,9 @@ namespace
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Freeze", "빙결"), FText::Format(NSLOCTEXT("Encyclopedia", "FreezeBody", "적중하면 다음 상태 펄스부터 그다음 펄스까지 {0}초 동안 새 행동을 시작하지 못합니다. 이미 접근·시전 중인 행동은 끝까지 진행하며 스킬 충전도 계속됩니다. 적중한 순간 막 시작하려던 행동이 있으면 예약하는 대신 그 행동을 취소합니다. 발동 전에 겹쳐 맞아도 봉쇄는 펄스 1회 분량만 예약됩니다. 빙결 중에 다시 맞으면 풀리지 않고, 다음 상태 펄스에서 끝나는 대신 그다음 펄스까지 {0}초 더 이어집니다. 다음 펄스가 오기 전에 여러 번 맞아도 연장은 1회뿐이며, 연장된 동안 또 맞으면 같은 방식으로 다시 이어집니다."), Pulse));
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Stun", "스턴"), FText::Format(NSLOCTEXT("Encyclopedia", "StunBody", "적중한 순간부터 {0}초 동안 새 행동을 시작하지 못합니다. 이미 접근·시전 중인 행동은 끝까지 진행하며 스킬 충전도 계속됩니다. 적중한 순간 막 시작하려던 행동은 취소합니다. 스턴 중에 다시 맞으면 그 시점부터 {0}초로 갱신하며 시간을 더하지는 않습니다."), FText::AsNumber(AutoBattle->GetStunSeconds())));
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Confusion", "혼란"), FText::Format(NSLOCTEXT("Encyclopedia", "ConfusionBody", "적중하면 다음 상태 펄스부터 그다음 펄스까지 {0}초 동안 혼란에 빠집니다. 혼란 중에 시작하는 행동은 충전이 끝난 사용 가능한 스킬과 그 스킬의 유효 대상을 무작위로 고릅니다. 고를 수 있는 스킬이나 대상이 없으면 기다립니다. 빙결과 겹치면 행동하지 못한 채 혼란도 함께 지나갑니다. 발동 전에 겹쳐 맞아도 펄스 1회 분량만 예약됩니다. 혼란 중에 다시 맞으면 풀리지 않고, 다음 상태 펄스에서 끝나는 대신 그다음 펄스까지 {0}초 더 이어집니다. 다음 펄스가 오기 전에 여러 번 맞아도 연장은 1회뿐이며, 연장된 동안 또 맞으면 같은 방식으로 다시 이어집니다."), Pulse));
-        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Shock", "감전"), FText::Format(NSLOCTEXT("Encyclopedia", "ShockBody", "부여한 뒤 {0}번째 상태 펄스가 오기 전에 직접 피해 스킬에 맞으면 발동합니다. 대상 자신과, 대상의 배치 칸에서 상하좌우로 붙어 있는 같은 팀 유닛에게 현재 감전 S만큼 추가 피해를 줍니다. 대각선은 제외하며 감전은 한 번 발동한 뒤 제거됩니다. 회복·보호막에는 발동하지 않고, 감전 피해로 다른 감전이 연쇄 발동하지 않습니다.\n\n각 대상의 추가 피해 = S\n예: 감전 5가 자신과 인접 동료 2명에게 적용되면 각 5, 합계 15입니다."), FText::AsNumber(Tuning.ShockRounds + 1)));
+        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Shock", "감전"), FText::Format(
+            NSLOCTEXT("Encyclopedia", "ShockBody", "{0}번째 상태 펄스 전에 직접 피해를 받으면 감전이 소모됩니다. 피격 순간 대상과 그 중심에서 수평 반경 {1}m 이내인 같은 팀 유닛에게 감전 수치만큼 번개 피해를 한 번씩 줍니다. 회복·보호막·감전 피해로는 발동하지 않습니다."),
+            FText::AsNumber(Tuning.ShockRounds + 1), FText::AsNumber(CombatStatusRules::ShockRadiusCm / 100.0)));
     }
 
     void AddFormulas(TArray<FEncyclopediaEntry>& Entries)
