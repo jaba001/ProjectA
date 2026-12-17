@@ -529,6 +529,15 @@ bool RunEquipmentRules::ValidateStartingOutfit(const FRunPartyMember& Member, FT
         if (!Piece || Piece->ClassId != Member.ClassId) return false;
         FRunItemDefinition Expected = Piece->Item;
         Expected.ItemInstanceId = Item.ItemInstanceId;
+        // CSV text built by FromString is culture invariant only outside the editor. Compare the exact plain name across processes.
+        // CSV 원문은 에디터 밖에서만 문화권 불변으로 생성되므로 프로세스가 달라도 같은 원문인지 확인합니다.
+        if (Expected.DisplayName.IsCultureInvariant() != Item.DisplayName.IsCultureInvariant())
+        {
+            if (Item.DisplayName.IsFromStringTable()
+                || Item.DisplayName.IsTransient()
+                || !Expected.DisplayName.ToString().Equals(Item.DisplayName.ToString(), ESearchCase::CaseSensitive)) return false;
+            Expected.DisplayName = Item.DisplayName;
+        }
         if (!RunItemShopCatalog::IsSameDefinition(Expected, Item)) return false;
         Seen.Add(Item.ItemId);
     }

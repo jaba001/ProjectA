@@ -866,6 +866,11 @@ bool FRunStartingOutfitsTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("일반 갑옷을 입으면 시작 의상은 가방에 남는다"), RunEquipmentRules::Apply(Owner, Change, Fixture.Error)
         && !RunEquipmentRules::IsItemEquipped(Owner, BodyIndex)
         && RunEquipmentRules::ValidateStartingOutfit(Owner, Fixture.Error));
+    const FString OriginalName = Owner.Items[BodyIndex].DisplayName.ToString();
+    Owner.Items[BodyIndex].DisplayName = FText::AsCultureInvariant(OriginalName + TEXT("변경"));
+    TestFalse(TEXT("저장된 시작 의상의 이름이 다르면 거부한다"), RunEquipmentRules::ValidateStartingOutfit(Owner, Fixture.Error));
+    Owner.Items[BodyIndex].DisplayName = FText::AsCultureInvariant(OriginalName);
+    TestTrue(TEXT("실행 환경에 따라 원문 플래그만 바뀐 의상은 허용한다"), RunEquipmentRules::ValidateStartingOutfit(Owner, Fixture.Error));
     Owner.Items[BodyIndex].Stats.Strength = 1.f;
     TestFalse(TEXT("능력치를 변조한 시작 의상을 거부한다"), RunEquipmentRules::ValidateStartingOutfit(Owner, Fixture.Error));
     return true;
