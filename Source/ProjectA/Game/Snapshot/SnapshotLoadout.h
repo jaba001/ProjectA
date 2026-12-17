@@ -43,5 +43,7 @@ namespace SnapshotLoadout
     // Callers resolving several members pass one shared catalog so the CSV is not read and parsed per member.
     // 능력치·스킬·외형을 해석하며 기본 스킬은 카탈로그에서 해석한 SkillIds입니다.
     // 여러 멤버를 해석하는 호출자는 공유 카탈로그 하나를 넘겨 멤버마다 CSV를 읽고 파싱하지 않게 합니다.
-    PROJECTA_API bool Resolve(const FPartySnapshotMember& Member, const TArray<TObjectPtr<USkillDefinitionDataAsset>>& InnateSkills, FSnapshotResolvedBuild& OutBuild, FText& OutError, FSnapshotItemCatalog* SharedCatalog = nullptr);
+    // bLoadMeshes false resolves the same build without loading equipment meshes; validation and preloading use it.
+    // bLoadMeshes가 false이면 장비 메시를 로드하지 않고 같은 빌드를 해석하며 검증과 사전 로드가 사용합니다.
+    PROJECTA_API bool Resolve(const FPartySnapshotMember& Member, const TArray<TObjectPtr<USkillDefinitionDataAsset>>& InnateSkills, FSnapshotResolvedBuild& OutBuild, FText& OutError, FSnapshotItemCatalog* SharedCatalog = nullptr, bool bLoadMeshes = true);
 }

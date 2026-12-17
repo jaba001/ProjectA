@@ -38,6 +38,8 @@ public:
     bool ResolveSkills(const FPartySnapshotMember& Member, TArray<TObjectPtr<USkillDefinitionDataAsset>>& OutSkills, FText& OutError) const;
     // Skills, stats and equipment visuals after wearing the member's EquipmentIds.
     // 멤버의 EquipmentIds를 착용한 뒤의 스킬·능력치·장비 외형입니다.
-    bool ResolveBuild(const FPartySnapshotMember& Member, FSnapshotResolvedBuild& OutBuild, FText& OutError, FSnapshotItemCatalog* ItemCatalog = nullptr) const;
+    // Only spawning needs the equipment meshes loaded; validation and preloading pass bLoadMeshes false.
+    // 장비 메시 로드는 생성할 때만 필요하며 검증과 사전 로드는 bLoadMeshes를 false로 넘깁니다.
+    bool ResolveBuild(const FPartySnapshotMember& Member, FSnapshotResolvedBuild& OutBuild, FText& OutError, FSnapshotItemCatalog* ItemCatalog = nullptr, bool bLoadMeshes = true) const;
     bool MatchesSavedUnitClass(const FPartySnapshotMember& Member, const FSoftObjectPath& SavedClass) const;
 };

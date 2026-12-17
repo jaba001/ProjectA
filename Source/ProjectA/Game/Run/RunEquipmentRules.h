@@ -12,6 +12,8 @@ namespace RunEquipmentRules
     PROJECTA_API bool Apply(FRunPartyMember& Member, const FRunEquipmentCommand& Command, FText& OutError);
     PROJECTA_API bool BuildEquippedSkills(const FRunPartyMember& Member, TArray<FSoftObjectPath>& OutSkills, FText& OutError);
     PROJECTA_API bool AppendIntrinsicSkills(const FRunPartyMember& Member, TArray<FSoftObjectPath>& Skills, FText& OutError);
-    PROJECTA_API bool BuildVisuals(const FRunPartyMember& Member, TArray<FRunEquipmentVisual>& OutVisuals, FText& OutError);
+    // Pass bLoadMeshes false when only the result is checked or the paths are queued for streaming; the meshes are then not loaded if the asset registry confirms them.
+    // 결과만 확인하거나 경로를 스트리밍에 넘길 때는 bLoadMeshes를 false로 넘기며, 에셋 레지스트리가 확인해 주면 메시를 로드하지 않습니다.
+    PROJECTA_API bool BuildVisuals(const FRunPartyMember& Member, TArray<FRunEquipmentVisual>& OutVisuals, FText& OutError, bool bLoadMeshes = true);
     PROJECTA_API void InitializeStartingEquipment(FRunPartyMember& Member, const TArray<FRunItemDefinition>& Items);
 }

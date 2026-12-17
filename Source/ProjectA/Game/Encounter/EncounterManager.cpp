@@ -301,7 +301,7 @@ void AEncounterManager::StartBackgroundPreparation()
         FText Error;
         if (RunState->ResolveMemberProfession(Member, Profession, Error)) AddAppearance(Profession.AppearanceCatalog, Member.Appearance);
         TArray<FRunEquipmentVisual> Visuals;
-        if (RunEquipmentRules::BuildVisuals(Member, Visuals, Error)) for (const FRunEquipmentVisual& Visual : Visuals) Add(Visual.Asset);
+        if (RunEquipmentRules::BuildVisuals(Member, Visuals, Error, false)) for (const FRunEquipmentVisual& Visual : Visuals) Add(Visual.Asset);
     }
     if (Assets.IsEmpty()) FinishBackgroundPreparation(Generation);
     else
@@ -338,6 +338,27 @@ void AEncounterManager::FinishBackgroundPreparation(uint32 Generation)
         {
             if (const USkillDefinitionDataAsset* Skill = Cast<USkillDefinitionDataAsset>(Asset)) AddSkill(Skill);
             else if (const UOpponentSnapshotCatalogDataAsset* Catalog = Cast<UOpponentSnapshotCatalogDataAsset>(Asset)) for (const auto& Entry : Catalog->Skills) AddSkill(Entry.Value);
+        }
+        // Save validation no longer loads opponent equipment, so the recorded PvP opponent's meshes and body materials are streamed here instead of loading synchronously while spawning.
+        // 저장 검증이 상대 장비를 로드하지 않으므로, 기록된 PvP 상대의 메시와 몸체 머티리얼을 생성 중 동기 로드 대신 여기서 스트리밍합니다.
+        const int32 CombatIndex = RunState->GetCompletedNodes().Num();
+        if (RunState->IsTargetRun() && CombatIndex % 2 != 0)
+        {
+            const FRunTargetState& Target = RunState->GetTargetRunState();
+            const UOpponentSnapshotCatalogDataAsset* Catalog = Cast<UOpponentSnapshotCatalogDataAsset>(Target.OpponentCatalog.ResolveObject());
+            const FPartySnapshot* Opponent = Target.FindPvpOpponent(CombatIndex);
+            FSnapshotItemCatalog ItemCatalog;
+            if (Catalog && Opponent) for (const FPartySnapshotMember& Member : Opponent->Members)
+            {
+                FSnapshotResolvedBuild Build;
+                FText Error;
+                if (!Catalog->ResolveBuild(Member, Build, Error, &ItemCatalog, false)) continue;
+                for (const FRunEquipmentVisual& Visual : Build.Visuals)
+                {
+                    Effects.AddUnique(Visual.Asset);
+                    for (const FSoftObjectPath& Material : Visual.BodyMaterials) Effects.AddUnique(Material);
+                }
+            }
         }
         if (!Effects.IsEmpty())
         {

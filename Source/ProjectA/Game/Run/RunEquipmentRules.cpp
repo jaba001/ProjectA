@@ -1,5 +1,6 @@
 #include "Game/Run/RunEquipmentRules.h"
 
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
@@ -21,6 +22,28 @@ namespace
         if (Item.ItemId.IsNone() || !Item.Tags.HasTag(RunItemShopCatalog::GetWeaponTag())) return Item.Asset;
         const FRunItemDesignEntry* Entry = RunItemCatalog::FindEntry(Item.ItemId);
         return Entry ? Entry->VisualAsset : Item.Asset;
+    }
+
+    bool IsMeshClass(const UClass* Class)
+    {
+        return Class && (Class->IsChildOf<UStaticMesh>() || Class->IsChildOf<USkeletalMesh>());
+    }
+
+    // A check that does not need the mesh itself takes its class from memory or the asset registry.
+    // Anything the registry cannot confirm as a mesh (unscanned, redirected, missing) falls back to loading, so a mesh is rejected only when it cannot load.
+    // 메시 자체가 필요 없는 확인은 메모리나 에셋 레지스트리에서 클래스를 얻습니다.
+    // 레지스트리가 메시로 확인하지 못하면(미스캔·리디렉터·누락) 로드로 넘어가므로, 로드할 수 없을 때만 메시를 거부합니다.
+    const UClass* ResolveMeshClass(const FSoftObjectPath& Path, bool bLoadMeshes)
+    {
+        if (const UObject* Loaded = Path.ResolveObject()) return Loaded->GetClass();
+        if (!bLoadMeshes)
+        {
+            const IAssetRegistry* Registry = IAssetRegistry::Get();
+            const UClass* Known = Registry ? Registry->GetAssetByObjectPath(Path).GetClass() : nullptr;
+            if (IsMeshClass(Known)) return Known;
+        }
+        const UObject* Mesh = Path.TryLoad();
+        return Mesh ? Mesh->GetClass() : nullptr;
     }
 
     // Keeps ConditionalSkillVersion 1 saves loading with the retired equipment-combination skills; new loadouts use version 2 intrinsic skills.
@@ -257,7 +280,7 @@ bool RunEquipmentRules::CanDrop(const FRunPartyMember& Member, int32 ItemIndex, 
     return Apply(Candidate, Command, OutError);
 }
 
-bool RunEquipmentRules::BuildVisuals(const FRunPartyMember& Member, TArray<FRunEquipmentVisual>& OutVisuals, FText& OutError)
+bool RunEquipmentRules::BuildVisuals(const FRunPartyMember& Member, TArray<FRunEquipmentVisual>& OutVisuals, FText& OutError, bool bLoadMeshes)
 {
     OutVisuals.Reset();
     if (!Validate(Member, OutError)) return false;
@@ -268,9 +291,9 @@ bool RunEquipmentRules::BuildVisuals(const FRunPartyMember& Member, TArray<FRunE
         const FRunEquipmentProfile* Profile = Catalog.ResolveProfile(Item);
         const FSoftObjectPath Source = ResolveVisualSource(Item);
         const FSoftObjectPath VisualAsset = Catalog.ResolveBodyMesh(Source, Member.Appearance.BodyId);
-        UObject* Mesh = VisualAsset.TryLoad();
+        const UClass* MeshClass = ResolveMeshClass(VisualAsset, bLoadMeshes);
         OutError = NSLOCTEXT("RunEquipment", "MissingMesh", "장비의 원본 메시를 불러올 수 없습니다. 기존 장비를 유지합니다.");
-        if (!Mesh || (!Mesh->IsA<UStaticMesh>() && !Mesh->IsA<USkeletalMesh>())) return false;
+        if (!IsMeshClass(MeshClass)) return false;
         FRunEquipmentVisual Visual;
         Visual.SlotTag = Slot.SlotTag;
         Visual.ItemTags = Item.Tags;
@@ -285,7 +308,7 @@ bool RunEquipmentRules::BuildVisuals(const FRunPartyMember& Member, TArray<FRunE
         // 부착 실패는 에셋 누락이 아니라 슬롯·부착 규칙 불일치입니다.
         OutError = NSLOCTEXT("RunEquipment", "InvalidAttachment", "장비 부착 위치 또는 메시 형식이 슬롯과 맞지 않습니다. 기존 장비를 유지합니다.");
         if (!Catalog.GetAttachment(*Profile, Source, Slot.SlotTag, Visual.SocketName, Visual.RelativeTransform, Visual.bFollowBodyPose)
-            || (Visual.bFollowBodyPose && !Mesh->IsA<USkeletalMesh>())) return false;
+            || (Visual.bFollowBodyPose && !MeshClass->IsChildOf<USkeletalMesh>())) return false;
         OutVisuals.Add(Visual);
         OutError = NSLOCTEXT("RunEquipment", "MissingMesh", "장비의 원본 메시를 불러올 수 없습니다. 기존 장비를 유지합니다.");
         // Extra worn meshes share the primary attachment but carry no tags or combat values.
@@ -293,8 +316,8 @@ bool RunEquipmentRules::BuildVisuals(const FRunPartyMember& Member, TArray<FRunE
         for (const FSoftObjectPath& Extra : Item.ExtraVisualAssets)
         {
             const FSoftObjectPath ExtraAsset = Catalog.ResolveBodyMesh(Extra, Member.Appearance.BodyId);
-            UObject* ExtraMesh = ExtraAsset.TryLoad();
-            if (!ExtraMesh || (Visual.bFollowBodyPose ? !ExtraMesh->IsA<USkeletalMesh>() : (!ExtraMesh->IsA<UStaticMesh>() && !ExtraMesh->IsA<USkeletalMesh>()))) return false;
+            const UClass* ExtraClass = ResolveMeshClass(ExtraAsset, bLoadMeshes);
+            if (!IsMeshClass(ExtraClass) || (Visual.bFollowBodyPose && !ExtraClass->IsChildOf<USkeletalMesh>())) return false;
             FRunEquipmentVisual ExtraVisual = Visual;
             ExtraVisual.ItemTags.Reset();
             ExtraVisual.WeaponDamage = 0.f;

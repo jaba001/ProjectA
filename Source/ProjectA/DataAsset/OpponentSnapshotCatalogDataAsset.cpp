@@ -113,8 +113,10 @@ bool UOpponentSnapshotCatalogDataAsset::ValidateForEncounter(const FPartySnapsho
             OutError = NSLOCTEXT("Snapshot", "InvalidPlacement", "Opponent requires positive HP and a valid arena formation slot. / 상대에게 양수 HP와 유효한 아레나 배치 슬롯이 필요합니다.");
             return false;
         }
+        // Validation checks that every worn mesh exists as a mesh without loading it; a save validates forty opponents.
+        // 검증은 착용 메시가 메시로 존재하는지만 로드 없이 확인합니다. 저장 한 번이 상대 40명을 검증하기 때문입니다.
         FSnapshotResolvedBuild Build;
-        if (!ResolveBuild(Member, Build, OutError, SharedCatalog))
+        if (!ResolveBuild(Member, Build, OutError, SharedCatalog, false))
         {
             return false;
         }
@@ -123,8 +125,8 @@ bool UOpponentSnapshotCatalogDataAsset::ValidateForEncounter(const FPartySnapsho
     return true;
 }
 
-bool UOpponentSnapshotCatalogDataAsset::ResolveBuild(const FPartySnapshotMember& Member, FSnapshotResolvedBuild& OutBuild, FText& OutError, FSnapshotItemCatalog* ItemCatalog) const
+bool UOpponentSnapshotCatalogDataAsset::ResolveBuild(const FPartySnapshotMember& Member, FSnapshotResolvedBuild& OutBuild, FText& OutError, FSnapshotItemCatalog* ItemCatalog, bool bLoadMeshes) const
 {
     TArray<TObjectPtr<USkillDefinitionDataAsset>> Innate;
-    return ResolveSkills(Member, Innate, OutError) && SnapshotLoadout::Resolve(Member, Innate, OutBuild, OutError, ItemCatalog);
+    return ResolveSkills(Member, Innate, OutError) && SnapshotLoadout::Resolve(Member, Innate, OutBuild, OutError, ItemCatalog, bLoadMeshes);
 }

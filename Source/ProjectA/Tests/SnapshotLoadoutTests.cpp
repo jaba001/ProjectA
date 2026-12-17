@@ -33,6 +33,10 @@ bool FSnapshotLoadoutTest::RunTest(const FString& Parameters)
             SnapshotLoadout::PickItems(Member.ClassId, Tier, Same, Catalog, Repeated);
             TestTrue(*FString::Printf(TEXT("%s tier %d picks the same items from the same seed"), ClassId, Tier), Repeated == Member.EquipmentIds);
             TestTrue(*FString::Printf(TEXT("%s tier %d wears a weapon and four armor pieces"), ClassId, Tier), Member.EquipmentIds.Num() >= 5);
+            // Resolved first, while the meshes may still be unloaded, so the check that skips loading is the one exercised.
+            // 메시가 아직 로드되지 않았을 수 있는 시점에 먼저 해석하여 로드를 건너뛰는 확인 경로를 실행합니다.
+            FSnapshotResolvedBuild CheckedBuild;
+            const bool bChecked = SnapshotLoadout::Resolve(Member, {Unarmed}, CheckedBuild, Error, &Shared, false);
             FSnapshotResolvedBuild Build;
             if (!TestTrue(*FString::Printf(TEXT("%s tier %d resolves its build: %s"), ClassId, Tier, *Error.ToString()), SnapshotLoadout::Resolve(Member, {Unarmed}, Build, Error))) continue;
             TestTrue(TEXT("A weapon replaces the unarmed attack exactly as for the party"), Build.bHasLoadout && !Build.Skills.IsEmpty() && !Build.Skills.Contains(Unarmed));
@@ -44,6 +48,16 @@ bool FSnapshotLoadoutTest::RunTest(const FString& Parameters)
                 && SharedBuild.Visuals.Num() == Build.Visuals.Num()
                 && FPartySnapshotStats::StaticStruct()->CompareScriptStruct(&SharedBuild.Stats, &Build.Stats, 0);
             TestTrue(*FString::Printf(TEXT("%s tier %d resolves the same build from a shared catalog"), ClassId, Tier), bSameBuild);
+            // Validation resolves the build without loading meshes and must reach the same assets and attachments.
+            // 검증은 메시를 로드하지 않고 빌드를 해석하며 같은 에셋과 부착 결과에 도달해야 합니다.
+            bool bSameVisuals = bChecked && CheckedBuild.Skills == Build.Skills && CheckedBuild.Visuals.Num() == Build.Visuals.Num();
+            for (int32 Index = 0; bSameVisuals && Index < Build.Visuals.Num(); ++Index)
+            {
+                bSameVisuals = CheckedBuild.Visuals[Index].Asset == Build.Visuals[Index].Asset
+                    && CheckedBuild.Visuals[Index].SocketName == Build.Visuals[Index].SocketName
+                    && CheckedBuild.Visuals[Index].bFollowBodyPose == Build.Visuals[Index].bFollowBodyPose;
+            }
+            TestTrue(*FString::Printf(TEXT("%s tier %d resolves the same visuals without loading meshes"), ClassId, Tier), bSameVisuals);
         }
     }
     FPartySnapshotMember Removed;

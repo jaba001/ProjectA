@@ -289,7 +289,7 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
             // 전투 생성과 똑같이 장비를 적용한 뒤의 빌드와 비교합니다.
             FSnapshotResolvedBuild Build;
             FText BuildError;
-            if (!Catalog->ResolveBuild(Member, Build, BuildError, &ItemCatalog)
+            if (!Catalog->ResolveBuild(Member, Build, BuildError, &ItemCatalog, false)
                 || !Catalog->MatchesSavedUnitClass(Member, Unit.UnitClass)
                 || Unit.MaxHP != Build.Stats.MaxHP
                 || Unit.Speed != Build.Stats.Speed
