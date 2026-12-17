@@ -6,6 +6,8 @@
 #include "Combat/Checkpoint/CombatCheckpointLibrary.h"
 #include "Combat/Round/CombatRoundCoordinator.h"
 #include "Combat/Round/CombatSkillPresentation.h"
+#include "Game/Run/RunWeaponActives.h"
+#include "NiagaraSystem.h"
 #include "Combat/Commands/CombatActionAuthority.h"
 #include "Components/CapsuleComponent.h"
 #include "Controller/PartyPlayerController.h"
@@ -306,7 +308,12 @@ void AEncounterManager::StartBackgroundPreparation()
         FText Error;
         if (RunState->ResolveMemberProfession(Member, Profession, Error)) AddAppearance(Profession.AppearanceCatalog, Member.Appearance);
         TArray<FRunEquipmentVisual> Visuals;
-        if (RunEquipmentRules::BuildVisuals(Member, Visuals, Error, false)) for (const FRunEquipmentVisual& Visual : Visuals) Add(Visual.Asset);
+        if (!RunEquipmentRules::BuildVisuals(Member, Visuals, Error, false)) continue;
+        for (const FRunEquipmentVisual& Visual : Visuals)
+        {
+            Add(Visual.Asset);
+            RunWeaponActives::CollectPresentationAssets(Visual.ItemTags, Assets);
+        }
     }
     if (Assets.IsEmpty()) FinishBackgroundPreparation(Generation);
     else
@@ -379,6 +386,29 @@ void AEncounterManager::FinishBackgroundPreparation(uint32 Generation)
 void AEncounterManager::FinishBackgroundEffectPreparation(uint32 Generation)
 {
     if (Generation != PreparationGeneration || bShuttingDown || !bPreparing || !RunState || RunState->GetPhase() != ERunPhase::Preparing) return;
+#if WITH_EDITORONLY_DATA
+    if (PreparationEffectLoad && FApp::CanEverRender())
+    {
+        // Streaming starts Niagara compilation. Let the editor keep rendering while its jobs finish.
+        // 스트리밍으로 시작된 나이아가라 컴파일이 끝날 때까지 에디터가 계속 화면을 그릴 수 있게 합니다.
+        TArray<UObject*> Loaded;
+        PreparationEffectLoad->GetLoadedAssets(Loaded);
+        bool bPending = false;
+        for (UObject* Asset : Loaded)
+        {
+            UNiagaraSystem* System = Cast<UNiagaraSystem>(Asset);
+            if (!IsValid(System)) continue;
+            System->PollForCompilationComplete();
+            bPending |= System->HasOutstandingCompilationRequests(true);
+        }
+        if (bPending)
+        {
+            const FTimerDelegate Retry = FTimerDelegate::CreateUObject(this, &AEncounterManager::FinishBackgroundEffectPreparation, Generation);
+            PreparationTimer = GetWorldTimerManager().SetTimerForNextTick(Retry);
+            return;
+        }
+    }
+#endif
     CompleteBackgroundPreparation();
 }
 

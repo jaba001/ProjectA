@@ -355,6 +355,16 @@ bool RunWeaponActives::AppendTags(FName ItemId, FGameplayTagContainer& Tags)
     return true;
 }
 
+void RunWeaponActives::CollectPresentationAssets(const FGameplayTagContainer& Tags, TArray<FSoftObjectPath>& Assets)
+{
+    using namespace RunWeaponActivesInternal;
+    const FCatalog& Catalog = GetCatalog();
+    for (const FGameplayTag& Tag : Tags)
+    {
+        if (const FAction* Action = Catalog.Actions.Find(Tag)) Assets.AddUnique(Action->Asset);
+    }
+}
+
 TArray<RunWeaponActives::FPreview> RunWeaponActives::Preview(const FGameplayTagContainer& Tags)
 {
     using namespace RunWeaponActivesInternal;

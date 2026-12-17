@@ -33,12 +33,18 @@ bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
     for (const FRunItemDefinition& Item : Items)
     {
         const auto Preview = RunWeaponActives::Preview(Item.Tags);
+        TArray<FSoftObjectPath> Assets;
+        RunWeaponActives::CollectPresentationAssets(Item.Tags, Assets);
+        const int32 AssetCount = Assets.Num();
+        RunWeaponActives::CollectPresentationAssets(Item.Tags, Assets);
+        TestEqual(TEXT("같은 무기 연출은 한 번만 준비"), Assets.Num(), AssetCount);
         if (Preview.IsEmpty()) continue;
         ++Count;
         const FString Id = Item.ItemId.ToString();
         for (const RunWeaponActives::FPreview& Detail : Preview)
         {
             const FString Label = Id + TEXT(" · ") + Detail.Name.ToString();
+            TestTrue(*Label, !Detail.Asset.IsNull() && Assets.Contains(Detail.Asset));
             const FString Values = Detail.Values.ToString();
             const FString Description = Detail.Condition.ToString();
             TestFalse(*Label, Description.IsEmpty());
