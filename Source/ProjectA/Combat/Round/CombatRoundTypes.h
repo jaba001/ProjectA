@@ -319,8 +319,8 @@ struct PROJECTA_API FCombatRoundSkill
     UPROPERTY(EditAnywhere, BlueprintReadOnly)
     ECombatRoundSkillKind Kind = ECombatRoundSkillKind::Melee;
 
-    // TargetAndSides covers the aimed unit and one adjacent tile on each side at the same formation depth.
-    // TargetAndSides는 대상과 같은 전열·후열에서 양옆 한 칸씩을 포함합니다.
+    // TargetAndSides sweeps across the aim point perpendicular to the horizontal attack direction.
+    // TargetAndSides는 조준점을 중심으로 수평 공격 방향에 수직인 선분을 따라 타격합니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (EditCondition = "Kind == ECombatRoundSkillKind::Melee"))
     ESkillAreaType MeleeArea = ESkillAreaType::Single;
 
@@ -329,9 +329,9 @@ struct PROJECTA_API FCombatRoundSkill
     UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (EditCondition = "Kind == ECombatRoundSkillKind::Melee"))
     bool bUseMeleeAreaCollision = false;
 
-    // Box half extents in cm: forward depth, lateral width and height; the rear face starts at the caster.
-    // cm 단위 박스 반크기이며 전방 깊이·좌우 폭·높이 순서입니다. 뒷면은 시전자 위치에서 시작합니다.
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "0.1", ClampMax = "1000.0", EditCondition = "bUseMeleeAreaCollision"))
+    // Box half extents in cm, with the rear face at the caster. TargetAndSides uses only Y for the sweep distance on each side of the aim point.
+    // 시전자 위치에서 시작하는 박스의 전방·좌우·높이 반크기(cm)입니다. TargetAndSides는 조준점 양쪽으로 각각 Y만큼 타격합니다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "0.1", ClampMax = "1000.0", EditCondition = "bUseMeleeAreaCollision || MeleeArea == ESkillAreaType::TargetAndSides"))
     FVector MeleeAreaHalfExtent = FVector(75.f, 250.f, 100.f);
 
     // Trace the equipped blade during a bounded swing window instead of a fixed forward volume.

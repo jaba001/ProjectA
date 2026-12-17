@@ -86,11 +86,16 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skill|Area")
     ESkillAreaType AreaType = ESkillAreaType::Single;
 
-    // Grid radius used for AroundTarget and AroundSelf types.
-    // AroundTarget과 AroundSelf 타입에서 사용하는 그리드 반경입니다.
-    // Range calculation is based on Chebyshev distance.
-    // 범위 계산은 체비셰프 거리를 기준으로 합니다.
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skill|Area", meta = (ClampMin = "0"))
+    // Simple ground profiles use a world-space radius. Zero reads the radius stored by older assets.
+    // 간편 지면 스킬은 월드 거리 반경을 사용합니다. 0이면 기존 에셋에 저장된 반경을 읽습니다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skill|Area", meta = (ClampMin = "0", Units = "cm", EditCondition = "!bUseRoundDefinition"))
+    float AreaRadiusCm = 0.f;
+
+    // Preserve the serialized field for existing assets and Blueprint readers.
+    // 기존 에셋과 블루프린트가 읽는 직렬화 필드를 유지합니다.
+    UPROPERTY(BlueprintReadOnly, Category = "Skill|Area")
     int32 AreaRadius = 0;
+
+    float GetAreaRadiusCm() const;
 
 };

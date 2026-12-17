@@ -312,6 +312,27 @@ namespace CombatRoundTests
             return Result;
         }
 
+        FCombatCheckpointData MakePlanCheckpoint() const
+        {
+        const FCombatRoundView& View = Round->GetView();
+        FCombatCheckpointData Checkpoint;
+        for (const FCombatRoundUnitView& Entry : View.Units)
+        {
+            FCombatCheckpointUnit& Unit = Checkpoint.Units.AddDefaulted_GetRef();
+            Unit.RoundUnitId = Entry.UnitId;
+            Unit.Team = Entry.Unit->GetTeam();
+            Unit.bDead = !Entry.Unit->IsUnitAlive();
+            Unit.MP = Entry.Unit->GetCurrentMP();
+            Unit.GridCoord = Entry.HomeCoord;
+            Unit.Transform = Entry.Unit->GetActorTransform();
+            for (USkillDefinitionDataAsset* Definition : Entry.Unit->GetEquippedSkillDataAssets()) Unit.Skills.Add(FSoftObjectPath(Definition));
+            FCombatCheckpointRoundPlan& Plan = Checkpoint.RoundPlans.AddDefaulted_GetRef();
+            Plan.UnitId = Entry.UnitId;
+            Plan.Command = Entry.Command;
+        }
+            return Checkpoint;
+        }
+
         bool InitializeStandalone(bool bSelectedCharacterDead)
         {
             if (!World.IsValid() || !Combat || !Arena || !Grid || Grid->TileMap.Num() != 16) return false;
@@ -753,6 +774,13 @@ bool FCombatRoundAuthoredTileAITest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Authored tile AI command can be locked with the human plans"), Round->GetView().Phase == ECombatRoundPhase::Resolving);
     TestTrue(TEXT("Locking preserves the fixed enemy coordinates"), SameCommand(EnemyPlan, Round->GetView().Units.Last().Command));
     TestEqual(TEXT("Locking charges the authored action cost once"), Fixture.Enemies[0]->GetCurrentMP(), 1);
+    const FIntPoint NearTarget(1, 1);
+    Fixture.Humans[0]->SetActorLocation(FVector(0, 650, 100));
+    Fixture.Humans[1]->SetActorLocation(Fixture.Grid->GetTileAtCoord(NearTarget)->GetActorLocation() + FVector(0, -15, 100));
+    if (!TestTrue(TEXT("The next planning phase uses the moved opponents"), Fixture.AdvanceUntilNextRound(1))) return false;
+    const FCombatRoundCommand& NextPlan = Round->GetView().Units.Last().Command;
+    TestEqual(TEXT("The nearer world position determines the target"), NextPlan.TargetUnitId, Fixture.Humans[1]->UnitIndex);
+    TestTrue(TEXT("The approach point is closest to the moved target even if its original tile is elsewhere"), NextPlan.DestinationCoord == NearTarget);
     return true;
 }
 
@@ -1583,18 +1611,60 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundMeleeSidesTest, "ProjectA.Combat.Ro
 bool FCombatRoundMeleeSidesTest::RunTest(const FString& Parameters)
 {
     using namespace CombatRoundTests;
-    for (int32 Case = 0; Case < 10; ++Case)
+    for (int32 Case = 0; Case < 15; ++Case)
     {
         FCombatRoundSkill Skill;
         Skill.MeleeArea = ESkillAreaType::TargetAndSides;
         Skill.Power = 17.f;
         Skill.WindupSeconds = 0.1f;
+        if (Case == 11) Skill.MeleeAreaHalfExtent.Y = 80.f;
+        if (Case == 12) Skill.MeleeAreaHalfExtent.Y = 450.f;
         FFixture Fixture;
         if (!TestTrue(TEXT("The melee side fixture initializes"), Fixture.Initialize(2, 10, nullptr, FIntPoint(0, 3), 4, &Skill))) return false;
         AUnitBase* Source = Fixture.Humans[0];
         AUnitBase* Friend = Fixture.Humans[1];
         const int32 SelectedIndex = Case == 1 ? 0 : Case == 2 ? 3 : 1;
         AUnitBase* Selected = Fixture.Enemies[SelectedIndex];
+        const FVector Center = Selected->GetActorLocation();
+        const FVector ApproachTarget = Case == 9 ? Fixture.Enemies[0]->GetActorLocation() : Center;
+        Source->SetActorLocation(ApproachTarget - FVector(0, 600, 0));
+        TArray<int32> ExpectedHits{0, 1, 2};
+        // Both sides remain reachable even beyond the outermost starting column.
+        // 시작 열의 양 끝에서도 열 바깥쪽을 포함해 양쪽 모두 타격할 수 있습니다.
+        if (Case == 1)
+        {
+            Fixture.Enemies[3]->SetActorLocation(Center - FVector(200, 0, 0));
+            ExpectedHits = {0, 1, 3};
+        }
+        if (Case == 2)
+        {
+            Fixture.Enemies[0]->SetActorLocation(Center + FVector(200, 0, 0));
+            ExpectedHits = {0, 2, 3};
+        }
+        // Attack along X or from the target's position. Both require a Y sweep, leaving the enemy along X untouched.
+        // X축으로 접근하거나 대상과 겹친 채 X축을 바라보면 Y축으로 휘둘러 X축 위의 적은 빗나갑니다.
+        if (Case == 10 || Case == 13)
+        {
+            Source->SetActorLocation(Case == 10 ? Center - FVector(600, 0, 0) : Center);
+            Source->SetActorRotation(FRotator::ZeroRotator);
+            Fixture.Enemies[0]->SetActorLocation(Center - FVector(0, 200, 0));
+            Fixture.Enemies[2]->SetActorLocation(Center + FVector(0, 200, 0));
+            Fixture.Enemies[3]->SetActorLocation(Center + FVector(200, 0, 0));
+        }
+        if (Case == 14)
+        {
+            Source->SetActorLocation(Center - FVector(360, 480, 0));
+            Fixture.Enemies[0]->SetActorLocation(Center - FVector(160, -120, 0));
+            Fixture.Enemies[2]->SetActorLocation(Center + FVector(160, -120, 0));
+            Fixture.Enemies[3]->SetActorLocation(Center + FVector(200, 0, 0));
+        }
+        if (Case == 3) ExpectedHits.Remove(0);
+        if (Case == 4
+            || Case == 5
+            || Case == 8) ExpectedHits.Remove(2);
+        if (Case == 9) ExpectedHits = {0};
+        if (Case == 11) ExpectedHits = {1};
+        if (Case == 12) ExpectedHits.Add(3);
         const FVector Origin = Source->GetActorLocation();
         Friend->SetActorLocation(Selected->GetActorLocation(), false);
         AUnitBase* OtherCombat = Fixture.AddUnit(FIntPoint(3, 2), ETeam::Enemy);
@@ -1620,16 +1690,13 @@ bool FCombatRoundMeleeSidesTest::RunTest(const FString& Parameters)
         }
         const FString Context = FString::Printf(TEXT("Melee sides case %d"), Case);
         TestEqual(Context + TEXT(" settles at the next planning phase"), Fixture.Round->GetView().RoundNumber, 2);
-        TestTrue(Context + TEXT(" approaches through the melee movement flow"), bApproached);
-        TestFalse(Context + TEXT(" stays at the attack position instead of walking home"), Source->GetActorLocation().Equals(Origin, 5.f));
+        TestEqual(Context + TEXT(" approaches only when not already on the target"), bApproached, Case != 13);
+        TestEqual(Context + TEXT(" stays at the attack position"), Source->GetActorLocation().Equals(Origin, 5.f), Case == 13);
         for (int32 Index = 0; Index < Fixture.Enemies.Num(); ++Index)
         {
             const bool bDead = (Case == 7 && Index == 2) || (Case == 9 && Index == SelectedIndex);
-            const bool bExcluded = (Case == 3 && Index == 0) || ((Case == 4 || Case == 5 || Case == 8) && Index == 2);
-            const int32 EffectiveSelectedIndex = Case == 9 ? 0 : SelectedIndex;
-            const bool bHit = !bExcluded && FMath::Abs(Index - EffectiveSelectedIndex) <= 1;
-            const float Expected = bDead ? BeforeHP[Index] : bHit ? 83.f : 100.f;
-            TestEqual(Context + FString::Printf(TEXT(" enemy %d gets one physical hit only inside the adjacent span"), Index), Fixture.Enemies[Index]->GetAttributeSet()->GetHP(), Expected);
+            const float Expected = bDead ? BeforeHP[Index] : ExpectedHits.Contains(Index) ? 83.f : 100.f;
+            TestEqual(Context + FString::Printf(TEXT(" enemy %d takes one hit only on contact with the lateral sweep"), Index), Fixture.Enemies[Index]->GetAttributeSet()->GetHP(), Expected);
         }
         TestEqual(Context + TEXT(" excludes allies"), Friend->GetAttributeSet()->GetHP(), 100.f);
         TestEqual(Context + TEXT(" excludes another combat's same-index capsule"), OtherCombat->GetAttributeSet()->GetHP(), 100.f);
@@ -1641,6 +1708,40 @@ bool FCombatRoundMeleeSidesTest::RunTest(const FString& Parameters)
     Invalid.MeleeArea = ESkillAreaType::TargetAndSides;
     Invalid.Approach = ECombatRoundApproach::None;
     TestFalse(TEXT("TargetAndSides requires melee approach"), CombatRoundRules::IsValidSkill(Invalid));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatGroundAimTest, "ProjectA.Combat.Round.GroundAimAtCurrentPosition", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatGroundAimTest::RunTest(const FString& Parameters)
+{
+    using namespace CombatRoundTests;
+    FCombatRoundSkill Skill;
+    Skill.Kind = ECombatRoundSkillKind::GroundAttack;
+    Skill.Approach = ECombatRoundApproach::None;
+    Skill.TargetRule = ESkillTargetRule::EnemyTile;
+    Skill.TargetLoss = ECombatRoundTargetLoss::KeepLocation;
+    Skill.HitRange = 50.f;
+    Skill.Power = 17.f;
+    Skill.WindupSeconds = 0.1f;
+    FFixture Fixture;
+    if (!TestTrue(TEXT("A ground attack initializes"), Fixture.Initialize(1, 10.f, nullptr, FIntPoint(0, 3), 3, &Skill))) return false;
+    AUnitBase* Caster = Fixture.Humans[0];
+    AUnitBase* Target = Fixture.Enemies[0];
+    AUnitBase* AtHome = Fixture.Enemies[1];
+    AUnitBase* AtAim = Fixture.Enemies[2];
+    const FVector Aim = Target->GetActorLocation() + FVector(350.f, -130.f, 0.f);
+    AtHome->SetActorLocation(Target->GetActorLocation());
+    Target->SetActorLocation(Aim);
+    FText Error;
+    TestFalse(TEXT("An enemy ground attack cannot use a friendly unit as its anchor"), Fixture.Round->CanPlanCommand(Fixture.Command(Caster, Fixture.HumanSkillId, Caster), Error));
+    if (!TestTrue(TEXT("The caster locks the moving target's position"), Fixture.Submit(0, Fixture.Command(Caster, Fixture.HumanSkillId, Target)) && Fixture.Ready(0))) return false;
+    Target->SetActorLocation(Aim + FVector(200.f, 0.f, 0.f));
+    AtAim->SetActorLocation(Aim);
+    if (!TestTrue(TEXT("The ground effect resolves"), Fixture.AdvanceUntilNextRound(1))) return false;
+    TestEqual(TEXT("An enemy entering the locked area is hit"), AtAim->GetAttributeSet()->GetHP(), 83.f);
+    TestEqual(TEXT("Leaving the area avoids the hit"), Target->GetAttributeSet()->GetHP(), 100.f);
+    TestEqual(TEXT("The starting tile is not targeted"), AtHome->GetAttributeSet()->GetHP(), 100.f);
     return true;
 }
 
@@ -2067,21 +2168,7 @@ bool FCombatRoundPlanningParityTest::RunTest(const FString& Parameters)
     Skill.Approach = ECombatRoundApproach::Tile;
     FFixture Fixture;
     if (!Fixture.Initialize(2, 0.f, nullptr, FIntPoint(0, 3), 1, &Skill)) return false;
-    const FCombatRoundView& View = Fixture.Round->GetView();
-    FCombatCheckpointData Checkpoint;
-    for (const FCombatRoundUnitView& Entry : View.Units)
-    {
-        FCombatCheckpointUnit& Unit = Checkpoint.Units.AddDefaulted_GetRef();
-        Unit.RoundUnitId = Entry.UnitId;
-        Unit.Team = Entry.Unit->GetTeam();
-        Unit.bDead = !Entry.Unit->IsUnitAlive();
-        Unit.MP = Entry.Unit->GetCurrentMP();
-        Unit.GridCoord = Entry.HomeCoord;
-        for (USkillDefinitionDataAsset* Definition : Entry.Unit->GetEquippedSkillDataAssets()) Unit.Skills.Add(FSoftObjectPath(Definition));
-        FCombatCheckpointRoundPlan& Plan = Checkpoint.RoundPlans.AddDefaulted_GetRef();
-        Plan.UnitId = Entry.UnitId;
-        Plan.Command = Entry.Command;
-    }
+    const FCombatCheckpointData Checkpoint = Fixture.MakePlanCheckpoint();
     AUnitBase* Source = Fixture.Humans[0];
     FCombatRoundCommand Command = Fixture.Command(Source, Fixture.HumanSkillId, Fixture.Enemies[0]);
     for (int32 Case = 0; Case < 4; ++Case)
@@ -2593,10 +2680,23 @@ bool FFrontProtectionRuntimeReviewTest::RunTest(const FString& Parameters)
     AUnitBase* HumanFront = Fixture.Humans[1];
     AUnitBase* EnemyRear = Fixture.Enemies[0];
     AUnitBase* EnemyFront = Fixture.Enemies[1];
+    const FName EnemyRearSkill = Fixture.SkillId(EnemyRear, TEXT("Authored"));
+    const auto CanSelectFromCheckpoint = [&Fixture, HumanRear, EnemyRear, EnemyRearSkill]()
+    {
+        FCombatCheckpointData Checkpoint = Fixture.MakePlanCheckpoint();
+        for (FCombatCheckpointRoundPlan& Plan : Checkpoint.RoundPlans)
+        {
+            if (Plan.UnitId == EnemyRear->UnitIndex) Plan.Command = Fixture.Command(EnemyRear, EnemyRearSkill, HumanRear);
+            else Plan.Command.SkillId = NAME_None;
+        }
+        FText Error;
+        return CombatPlanValidation::ValidateCheckpointPlans(Checkpoint, Error);
+    };
+    TestFalse(TEXT("Checkpoint validation respects cover at the saved position"), CanSelectFromCheckpoint());
     TestTrue(TEXT("Both rear tiles display authoritative protection"), HumanRear->GetCurrentTile()->GetProtectedByFront() && EnemyRear->GetCurrentTile()->GetProtectedByFront());
     TestFalse(TEXT("The live target preview rejects a protected rear enemy"), Round->IsValidUnitTarget(HumanRear->UnitIndex, Fixture.HumanSkillId, EnemyRear->UnitIndex));
     TestFalse(TEXT("The server rejects a direct protected-target command"), Fixture.Submit(0, Fixture.Command(HumanRear, Fixture.HumanSkillId, EnemyRear)));
-    TestTrue(TEXT("The enemy-side target preview applies the same protection"), !Round->IsValidUnitTarget(EnemyRear->UnitIndex, Fixture.EnemySkillId, HumanRear->UnitIndex));
+    TestTrue(TEXT("The enemy-side target preview applies the same protection"), !Round->IsValidUnitTarget(EnemyRear->UnitIndex, EnemyRearSkill, HumanRear->UnitIndex));
     TestTrue(TEXT("The front enemy remains selectable"), Round->IsValidUnitTarget(HumanRear->UnitIndex, Fixture.HumanSkillId, EnemyFront->UnitIndex));
     CombatPlanValidation::FState State;
     for (const FCombatRoundUnitView& Unit : Round->GetView().Units)
@@ -2606,14 +2706,22 @@ bool FFrontProtectionRuntimeReviewTest::RunTest(const FString& Parameters)
             if (!CombatPlanValidation::FindSkill(State, Id)) State.Skills.Add(*Round->FindSkill(Id));
         }
     }
+    const FVector HumanRearStart = HumanRear->GetActorLocation();
     HumanRear->SetActorLocation(EnemyRear->GetActorLocation() + FVector(10.f, 0.f, 0.f));
+    Fixture.Combat->RefreshTileProtectedByFront();
+    TestFalse(TEXT("Walking beyond cover clears the indicator despite the same starting tile"), HumanRear->GetCurrentTile()->GetProtectedByFront());
+    TestTrue(TEXT("The same saved placement permits a target that moved out of cover"), CanSelectFromCheckpoint());
+    TestTrue(TEXT("A rear ally that moves beyond cover becomes a legal enemy target"), Round->IsValidUnitTarget(EnemyRear->UnitIndex, EnemyRearSkill, HumanRear->UnitIndex));
     const int32 EnemyIndex = Round->GetView().Units.IndexOfByPredicate([EnemyRear](const FCombatRoundUnitView& Unit) { return Unit.Unit == EnemyRear; });
     const FCombatRoundCommand AICommand = CombatAIPlanning::ChooseCommand(Round->GetView(), State, EnemyIndex, [Round](const FCombatRoundCommand& Command)
     {
         FText Error;
         return Round->CanPlanCommand(Command, Error);
     });
-    TestEqual(TEXT("AI skips the nearest protected rear unit and still chooses an available attack"), AICommand.TargetUnitId, HumanFront->UnitIndex);
+    TestEqual(TEXT("AI selects the nearest exposed unit after movement"), AICommand.TargetUnitId, HumanRear->UnitIndex);
+    HumanRear->SetActorLocation(HumanRearStart);
+    Fixture.Combat->RefreshTileProtectedByFront();
+    TestFalse(TEXT("Returning to cover restores the melee restriction"), Round->IsValidUnitTarget(EnemyRear->UnitIndex, EnemyRearSkill, HumanRear->UnitIndex));
     EnemyFront->Die();
     TestFalse(TEXT("Front death immediately clears the rear tile indicator"), EnemyRear->GetCurrentTile()->GetProtectedByFront());
     TestTrue(TEXT("Front death immediately unlocks live melee selection"), Round->IsValidUnitTarget(HumanRear->UnitIndex, Fixture.HumanSkillId, EnemyRear->UnitIndex));
@@ -2622,7 +2730,7 @@ bool FFrontProtectionRuntimeReviewTest::RunTest(const FString& Parameters)
     Fixture.Controllers[1]->SetAsLocalPlayerController();
     if (!TestTrue(TEXT("The local owner's real debug revival restores the original front unit: ") + Fixture.Error.ToString(), Round->ReviveDebugUnit(Fixture.Controllers[1], HumanFront->UnitIndex, Fixture.Error))) return false;
     TestTrue(TEXT("Revival restores both the protection indicator and enemy selection restriction"),
-        HumanRear->GetCurrentTile()->GetProtectedByFront() && !Round->IsValidUnitTarget(EnemyRear->UnitIndex, Fixture.EnemySkillId, HumanRear->UnitIndex));
+        HumanRear->GetCurrentTile()->GetProtectedByFront() && !Round->IsValidUnitTarget(EnemyRear->UnitIndex, EnemyRearSkill, HumanRear->UnitIndex));
 
     return true;
 }

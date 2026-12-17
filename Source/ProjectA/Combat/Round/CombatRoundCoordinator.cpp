@@ -446,6 +446,7 @@ int32 ACombatRoundCoordinator::FindNearestEnemy(int32 SourceIndex, FName SkillId
 
 void ACombatRoundCoordinator::BeginPlanning()
 {
+    CombatManager->RefreshTileProtectedByFront();
     for (const FCombatRoundUnitView& Entry : View.Units) UCombatEffectLibrary::ClearRoundShield(Entry.Unit);
     ++View.RoundNumber;
     ++View.PlanRevision;
@@ -685,7 +686,7 @@ bool ACombatRoundCoordinator::IsValidUnitTarget(const CombatPlanValidation::FSta
     if (!IsValid(Source.Unit) || !IsValid(Target.Unit) || !Source.Unit->IsUnitAlive() || !Target.Unit->IsUnitAlive()) return false;
     if (!(Source.HP > 0.f) || !(Target.HP > 0.f) || !Source.SkillIds.Contains(SkillId)) return false;
     if (RunRecoveryRules::IsConsumable(*Skill)) return CombatConsumableRules::CanUse(Source.Unit, Target.Unit, *Skill, Source.OwnerSlot > 0 && !Source.bEnemy);
-    if (CombatPlanValidation::IsTargetProtectedByFront(State, Source.bEnemy, *Skill, TargetUnitId)) return false;
+    if (CombatPlanValidation::IsTargetProtectedByFront(State, SourceUnitId, *Skill, TargetUnitId)) return false;
     return CombatSkillExecution::IsValidEffectTarget(Source.Unit, Target.Unit, *Skill);
 }
 
@@ -702,6 +703,7 @@ CombatPlanValidation::FState ACombatRoundCoordinator::BuildPlanningState() const
         Unit.MP = Unit.bAlive ? Entry.Unit->GetCurrentMP() : 0;
         Unit.Ammo = Entry.Ammo;
         Unit.HomeCoord = Entry.HomeCoord;
+        if (Unit.bAlive) Unit.Location = Entry.Unit->GetActorLocation();
         Unit.SkillIds = Entry.SkillIds;
         Unit.Command = Entry.Command;
     }
@@ -713,6 +715,7 @@ CombatPlanValidation::FState ACombatRoundCoordinator::BuildPlanningState() const
             AUnitBase* Occupant = Pair.Value->GetOccupyingUnit();
             const int32 Index = View.Units.IndexOfByPredicate([Occupant](const FCombatRoundUnitView& Entry) { return Entry.Unit == Occupant; });
             State.Tiles.Add(Pair.Key, !Occupant ? INDEX_NONE : (View.Units.IsValidIndex(Index) ? View.Units[Index].UnitId : MIN_int32));
+            State.TileCenters.Add(Pair.Key, Pair.Value->GetActorLocation());
         }
     }
     return State;
@@ -738,7 +741,14 @@ bool ACombatRoundCoordinator::ValidateCommand(const CombatPlanValidation::FState
         OutError = NSLOCTEXT("CombatRoundCoordinatorText", "M_A6620634", "스킬 발동 태그 조건을 만족하지 않습니다.");
         return false;
     }
-    if (!CombatRoundRules::UsesUnitTarget(*Skill)) return true;
+    if (!CombatRoundRules::UsesUnitTarget(*Skill))
+    {
+        if (Skill->Kind == ECombatRoundSkillKind::Wait || Command.TargetUnitId == INDEX_NONE) return true;
+        const int32 Anchor = FindUnitIndex(Command.TargetUnitId);
+        if (View.Units.IsValidIndex(Anchor) && CombatSkillExecution::IsValidEffectTarget(View.Units[Index].Unit, View.Units[Anchor].Unit, *Skill)) return true;
+        OutError = FText::FromString(TEXT("지면 공격을 조준할 대상이 유효하지 않습니다."));
+        return false;
+    }
     if (!IsValidUnitTarget(State, Command.UnitId, Command.SkillId, Command.TargetUnitId))
     {
         OutError = NSLOCTEXT("CombatRoundCoordinatorText", "M_FC8A76E3", "스킬의 대상 진영 또는 태그 조건이 올바르지 않습니다.");
@@ -895,8 +905,13 @@ void ACombatRoundCoordinator::PrepareActionRuntime(int32 Index)
     Action.EffectiveTargetUnitId = Entry.Command.TargetUnitId;
     const int32 TargetIndex = FindUnitIndex(Entry.Command.TargetUnitId);
     Action.AimLocation = Action.OriginalLocation;
+    // Ground attacks lock the selected unit's current position once. Only manual point commands use a tile centre.
+    // 지면 공격은 선택한 유닛의 현재 위치를 한 번만 고정합니다. 직접 지점을 지정할 때만 타일 중심을 사용합니다.
     if (View.Units.IsValidIndex(TargetIndex) && IsValid(View.Units[TargetIndex].Unit)) Action.AimLocation = View.Units[TargetIndex].Unit->GetActorLocation();
-    if (Skill.Kind == ECombatRoundSkillKind::GroundAttack && !CombatRoundRules::UsesUnitTarget(Skill)) Action.AimLocation = Arena->Grid->GetTileAtCoord(Entry.Command.TargetCoord)->GetActorLocation() + FVector(0.f, 0.f, 100.f);
+    else if (Skill.Kind == ECombatRoundSkillKind::GroundAttack && Entry.Command.TargetUnitId == INDEX_NONE)
+    {
+        Action.AimLocation = Arena->Grid->GetTileAtCoord(Entry.Command.TargetCoord)->GetActorLocation() + FVector(0.f, 0.f, 100.f);
+    }
     Action.Destination = Action.OriginalLocation;
     if (Skill.Approach == ECombatRoundApproach::Tile) Action.Destination = Arena->Grid->GetTileAtCoord(Entry.Command.DestinationCoord)->GetActorLocation() + FVector(0.f, 0.f, 100.f);
     Entry.ActionPhase = ECombatRoundActionPhase::Waiting;
@@ -1139,6 +1154,11 @@ void ACombatRoundCoordinator::Tick(float DeltaSeconds)
         AdvanceSimulation(RoundStep);
         ++Steps;
     }
+    if (bFormationMoved && IsValid(CombatManager))
+    {
+        CombatManager->RefreshTileProtectedByFront();
+        bFormationMoved = false;
+    }
     if (View.Phase == ECombatRoundPhase::Resolving) PublishState();
 }
 
@@ -1190,6 +1210,7 @@ void ACombatRoundCoordinator::AdvanceSimulation(float StepSeconds)
 
 bool ACombatRoundCoordinator::MoveUnitToward(int32 Index, FVector Destination, float Speed, float StepSeconds)
 {
+    bFormationMoved = true;
     AUnitBase* Unit = View.Units[Index].Unit;
     const FVector Current = Unit->GetActorLocation();
     Destination.Z = Actions[Index].OriginalLocation.Z;
@@ -1498,9 +1519,7 @@ void ACombatRoundCoordinator::ReleaseSkill(int32 Index, const FCombatRoundSkill&
     Context.Owner = this;
     Context.Source = Entry.Unit;
     Context.Target = View.Units.IsValidIndex(TargetIndex) ? View.Units[TargetIndex].Unit.Get() : nullptr;
-    Context.Grid = IsValid(Arena) ? Arena->Grid.Get() : nullptr;
     Context.AimLocation = Action.AimLocation;
-    Context.TargetCoord = View.Units.IsValidIndex(TargetIndex) ? View.Units[TargetIndex].HomeCoord : Entry.Command.TargetCoord;
     Context.PresentationTime = MontageClock;
     const CombatSkillExecution::FReleaseResult Result = CombatSkillExecution::Release(Context, View.Units, Skill, [this, &Entry, &Skill](AUnitBase* Hit)
     {

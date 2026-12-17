@@ -86,7 +86,15 @@ namespace
         {
             if (Skill.bUseWeaponTrace) Parts.Add(FText::Format(NSLOCTEXT("Encyclopedia", "WeaponTraceStats", "무기 궤적 판정 · 반경 {0} cm"), FText::AsNumber(Skill.WeaponTraceRadius)));
             else if (Skill.bUseMeleeAreaCollision) Parts.Add(FText::Format(NSLOCTEXT("Encyclopedia", "MeleeAreaStats", "근접 범위 반크기 X {0} / Y {1} / Z {2} cm"), FText::AsNumber(Skill.MeleeAreaHalfExtent.X), FText::AsNumber(Skill.MeleeAreaHalfExtent.Y), FText::AsNumber(Skill.MeleeAreaHalfExtent.Z)));
-            else Parts.Add(FText::Format(NSLOCTEXT("Encyclopedia", "MeleeStats", "근접 유효 거리 {0} cm · 판정 반경 {1} cm"), FText::AsNumber(Skill.HitRange), FText::AsNumber(FMath::Min(Skill.MeleeRadius, Skill.HitRange * 0.5f))));
+            else
+            {
+                const float Radius = FMath::Min(Skill.MeleeRadius, Skill.HitRange * 0.5f);
+                Parts.Add(FText::Format(NSLOCTEXT("Encyclopedia", "MeleeStats", "근접 유효 거리 {0} cm · 판정 반경 {1} cm"), FText::AsNumber(Skill.HitRange), FText::AsNumber(Radius)));
+                if (Skill.MeleeArea == ESkillAreaType::TargetAndSides)
+                {
+                    Parts.Add(FText::Format(NSLOCTEXT("Encyclopedia", "SideSweepWidth", "조준점에서 공격 방향에 수직으로 좌우 각각 {0}m 타격"), FText::AsNumber(Skill.MeleeAreaHalfExtent.Y / 100.0)));
+                }
+            }
         }
         if (Skill.Kind == ECombatRoundSkillKind::GroundAttack && !Skill.bUseEffectCollision) Parts.Add(FText::Format(NSLOCTEXT("Encyclopedia", "GroundStats", "지면 판정 반경 {0} cm"), FText::AsNumber(Skill.HitRange)));
         if (Skill.bUseEffectCollision)

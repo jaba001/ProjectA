@@ -15,26 +15,36 @@ const FCombatRoundSkill* CombatPlanValidation::FindSkill(const FState& State, FN
     return State.Skills.FindByPredicate([SkillId](const FCombatRoundSkill& Skill) { return Skill.SkillId == SkillId; });
 }
 
-bool CombatPlanValidation::IsProtectedByFront(const FState& State, bool bEnemy, FIntPoint Coord)
+bool CombatPlanValidation::IsProtectedByFront(const FState& State, const FUnit& Source, const FUnit& Target)
 {
-    if (!CombatRoundRules::IsOwnTerritory(bEnemy, Coord) || Coord.Y != (bEnemy ? 3 : 0)) return false;
-    const FIntPoint FrontCoord(Coord.X, bEnemy ? 2 : 1);
-    return State.Units.ContainsByPredicate([bEnemy, FrontCoord](const FUnit& Unit)
+    if (!Source.bAlive || !Target.bAlive) return false;
+    if (Source.bEnemy == Target.bEnemy) return false;
+    constexpr double GuardRangeCm = 200.0;
+    constexpr double GuardHalfWidthCm = 100.0;
+    const FVector ToTarget = Target.Location - Source.Location;
+    const double DistanceSq = ToTarget.SizeSquared2D();
+    if (DistanceSq <= UE_DOUBLE_SMALL_NUMBER) return false;
+    const FVector Forward = ToTarget.GetSafeNormal2D();
+    return State.Units.ContainsByPredicate([&](const FUnit& Guard)
     {
-        return Unit.bAlive
-            && Unit.bEnemy == bEnemy
-            && Unit.HomeCoord == FrontCoord;
+        if (!Guard.bAlive || Guard.bEnemy != Target.bEnemy) return false;
+        if (Guard.UnitId == Target.UnitId) return false;
+        if (FVector::DistSquared2D(Guard.Location, Target.Location) > FMath::Square(GuardRangeCm)) return false;
+        const FVector Offset = Guard.Location - Source.Location;
+        // Requiring a strictly nearer guard prevents two side-by-side units from protecting each other.
+        // 공격자에게 더 가까운 유닛만 보호할 수 있어 나란히 선 둘이 서로를 보호하지 않습니다.
+        if (Offset.SizeSquared2D() >= DistanceSq || FVector::DotProduct(Offset, Forward) <= 0.0) return false;
+        return FMath::Abs(Offset.X * Forward.Y - Offset.Y * Forward.X) <= GuardHalfWidthCm;
     });
 }
 
-bool CombatPlanValidation::IsTargetProtectedByFront(const FState& State, bool bSourceEnemy, const FCombatRoundSkill& Skill, int32 TargetUnitId)
+bool CombatPlanValidation::IsTargetProtectedByFront(const FState& State, int32 SourceUnitId, const FCombatRoundSkill& Skill, int32 TargetUnitId)
 {
     if (!Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Melee)) return false;
+    const FUnit* Source = State.Units.FindByPredicate([SourceUnitId](const FUnit& Unit) { return Unit.UnitId == SourceUnitId; });
     const FUnit* Target = State.Units.FindByPredicate([TargetUnitId](const FUnit& Unit) { return Unit.UnitId == TargetUnitId; });
-    return Target
-        && Target->bAlive
-        && Target->bEnemy != bSourceEnemy
-        && IsProtectedByFront(State, Target->bEnemy, Target->HomeCoord);
+    if (!Source || !Target) return false;
+    return IsProtectedByFront(State, *Source, *Target);
 }
 
 bool CombatPlanValidation::IsReservedByOther(const FState& State, int32 UnitId, FIntPoint Coord)
@@ -66,13 +76,17 @@ bool CombatPlanValidation::ValidateCommand(const FState& State, const FCombatRou
         if (!Occupant || (*Occupant != INDEX_NONE && *Occupant != Unit->UnitId) || IsReservedByOther(State, Unit->UnitId, Command.DestinationCoord)) return Fail(OutError, TEXT("다른 유닛의 자기 칸이나 예약 목적지가 아닌 빈 접근 칸을 선택하세요."));
         if (Skill->bRemainAtDestination && !CombatRoundRules::IsOwnTerritory(Unit->bEnemy, Command.DestinationCoord)) return Fail(OutError, TEXT("이동 공격의 최종 위치는 자기 진영이어야 합니다."));
     }
-    if (!CombatRoundRules::UsesUnitTarget(*Skill))
+    const bool bUnitTarget = CombatRoundRules::UsesUnitTarget(*Skill);
+    if (!bUnitTarget && Command.TargetUnitId == INDEX_NONE)
     {
         return State.Tiles.Contains(Command.TargetCoord) || Fail(OutError, TEXT("공격할 지점 칸을 선택하세요."));
     }
     const FUnit* Target = State.Units.FindByPredicate([&Command](const FUnit& Candidate) { return Candidate.UnitId == Command.TargetUnitId; });
     if (!Target || !Target->bAlive) return Fail(OutError, TEXT("살아 있는 대상 유닛을 선택하세요."));
-    if (IsTargetProtectedByFront(State, Unit->bEnemy, *Skill, Target->UnitId)) return Fail(OutError, TEXT("전열의 생존 아군이 보호하는 후열 유닛은 근접 공격 대상으로 선택할 수 없습니다."));
+    if (bUnitTarget && IsTargetProtectedByFront(State, Unit->UnitId, *Skill, Target->UnitId))
+    {
+        return Fail(OutError, TEXT("대상 앞을 동료가 막고 있어 근접 공격 대상으로 선택할 수 없습니다."));
+    }
     return CombatRoundRules::MatchesTargetTeam(*Skill, Unit->bEnemy, Target->bEnemy) || Fail(OutError, TEXT("스킬의 대상 진영이 올바르지 않습니다."));
 }
 

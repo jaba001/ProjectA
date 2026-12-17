@@ -35,6 +35,15 @@
 
 namespace
 {
+    // Only a unit covering the tile centre can be picked through the ground after it moves.
+    // 이동 후에는 타일 중심을 실제로 덮고 있는 유닛만 바닥을 통해 선택할 수 있습니다.
+    bool CoversTileCenter(const FCombatRoundUnitView& Unit, const ACombatGridTile* Tile)
+    {
+        if (!IsValid(Tile) || !IsValid(Unit.Unit)) return false;
+        if (Unit.HP <= 0.f || !Unit.Unit->IsUnitAlive()) return false;
+        return FVector::DistSquared2D(Unit.Unit->GetActorLocation(), Tile->GetActorLocation()) <= FMath::Square(Unit.Unit->GetSimpleCollisionRadius());
+    }
+
     FText RoundPhaseName(ECombatRoundPhase Phase)
     {
         switch (Phase)
@@ -450,7 +459,10 @@ void UCombatRoundPlanningWidget::HandleWorldTileClicked(FIntPoint Coord)
 {
     if (!CanEdit() || !BoundController.IsValid()) return;
     const ACombatRoundCoordinator* Coordinator = BoundController->GetRoundCoordinator();
-    const FCombatRoundUnitView* Occupant = Coordinator->GetView().Units.FindByPredicate([Coord](const FCombatRoundUnitView& Unit) { return Unit.HomeCoord == Coord && Unit.HP > 0.f; });
+    const ACombatArena* Arena = Coordinator->GetArena();
+    if (!IsValid(Arena) || !IsValid(Arena->Grid)) return;
+    const ACombatGridTile* Tile = Arena->Grid->GetTileAtCoord(Coord);
+    const FCombatRoundUnitView* Occupant = Coordinator->GetView().Units.FindByPredicate([Tile](const FCombatRoundUnitView& Unit) { return CoversTileCenter(Unit, Tile); });
     if (Occupant)
     {
         HandleWorldUnitClicked(Occupant->UnitId);
@@ -554,14 +566,14 @@ void UCombatRoundPlanningWidget::RefreshHighlights()
         const ACombatRoundCoordinator* Coordinator = BoundController->GetRoundCoordinator();
         const ACombatArena* Arena = Coordinator->GetArena();
         const ACombatGridManager* Grid = Arena ? Arena->Grid.Get() : nullptr;
-        const int32 UnitId = GetSelectedUnitId();
-        const FCombatRoundUnitView* Unit = FindUnitView(Coordinator->GetView(), UnitId);
-        if (Grid)
+        const FCombatRoundUnitView* Target = FindUnitView(Coordinator->GetView(), SelectedTargetId);
+        if (Grid && bHasTargetTile)
         {
             for (const TPair<FIntPoint, ACombatGridTile*>& Entry : Grid->TileMap)
             {
                 if (!IsValid(Entry.Value)) continue;
-                if (bHasTargetTile && Entry.Key == SelectedTargetCoord) Desired.Add(Entry.Value, false);
+                const bool bSelected = Target ? CoversTileCenter(*Target, Entry.Value) : Entry.Key == SelectedTargetCoord;
+                if (bSelected) Desired.Add(Entry.Value, false);
             }
         }
     }

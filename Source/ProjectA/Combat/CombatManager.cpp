@@ -420,20 +420,25 @@ void ACombatManager::RefreshTileProtectedByFront()
     CombatPlanValidation::FState State;
     for (AUnitBase* Unit : CombatUnits)
     {
-        if (!IsValid(Unit)
-            || !Unit->IsUnitAlive()
-            || !IsValid(Unit->GetCurrentTile())) continue;
+        if (!IsValid(Unit) || !Unit->IsUnitAlive()) continue;
         CombatPlanValidation::FUnit& Entry = State.Units.AddDefaulted_GetRef();
+        Entry.UnitId = Unit->UnitIndex;
         Entry.bAlive = true;
         Entry.bEnemy = Unit->GetTeam() == ETeam::Enemy;
-        Entry.HomeCoord = Unit->GetCurrentTile()->GridCoord;
+        Entry.Location = Unit->GetActorLocation();
     }
+    // The shared marker indicates cover from at least one direction. Individual commands check the actual attacker.
+    // 공용 표시는 한 방향 이상에서 보호받는다는 뜻입니다. 개별 명령은 실제 공격자 기준으로 검증합니다.
     for (const TPair<FIntPoint, ACombatGridTile*>& Pair : CombatGridManager->TileMap)
     {
         ACombatGridTile* Tile = Pair.Value;
         if (!IsValid(Tile)) continue;
-        const bool bCombatTerritory = Tile->GetTerritory() == ETileTerritory::Player || Tile->GetTerritory() == ETileTerritory::Enemy;
-        const bool bProtected = bCombatTerritory && CombatPlanValidation::IsProtectedByFront(State, Tile->GetTerritory() == ETileTerritory::Enemy, Pair.Key);
+        const AUnitBase* Occupant = Tile->GetOccupyingUnit();
+        const CombatPlanValidation::FUnit* Target = IsValid(Occupant) ? State.Units.FindByPredicate([Occupant](const auto& Unit) { return Unit.UnitId == Occupant->UnitIndex; }) : nullptr;
+        const bool bProtected = Target && State.Units.ContainsByPredicate([&State, Target](const auto& Source)
+        {
+            return CombatPlanValidation::IsProtectedByFront(State, Source, *Target);
+        });
         if (Tile->GetProtectedByFront() != bProtected) Tile->SetProtectedByFront(bProtected);
     }
 }

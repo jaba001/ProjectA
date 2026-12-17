@@ -182,6 +182,7 @@ private:
     double Accumulator = 0.0;
     bool bCleaningUp = false;
     bool bLockRetryBlocked = false;
+    bool bFormationMoved = false;
     CombatStatusRules::FTuning StatusTuning;
 
     // Each slot only needs a view that already contains its own last accepted change; others' edits never invalidate it.

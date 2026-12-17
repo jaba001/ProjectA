@@ -17,8 +17,6 @@
 #include "GAS/CombatGameplayTags.h"
 #include "GAS/Effect/GE_Heal.h"
 #include "GAS/Effect/GE_Shield.h"
-#include "Grid/Combat/CombatGridManager.h"
-#include "Grid/Combat/CombatGridTile.h"
 #include "HAL/IConsoleManager.h"
 #include "Unit/UnitBase.h"
 
@@ -91,22 +89,23 @@ namespace
         return Hits;
     }
 
-    TArray<AUnitBase*> FindMeleeSideCollisions(UWorld* World, AUnitBase* Source, const TArray<FCombatRoundUnitView>& Units, const FCombatRoundSkill& Skill, ACombatGridManager* Grid, FIntPoint TargetCoord, FVector Center)
+    TArray<AUnitBase*> FindMeleeSideCollisions(UWorld* World, AUnitBase* Source, const TArray<FCombatRoundUnitView>& Units, const FCombatRoundSkill& Skill, FVector Center)
     {
         TArray<AUnitBase*> Hits;
-        ACombatGridTile* TargetTile = IsValid(Grid) ? Grid->GetTileAtCoord(TargetCoord) : nullptr;
-        if (!IsValid(TargetTile) || FVector::Dist2D(Source->GetActorLocation(), Center) > Skill.HitRange) return Hits;
-        FVector Start = Center;
-        FVector End = Center;
-        if (ACombatGridTile* Left = Grid->GetTileAtCoord(TargetCoord + FIntPoint(-1, 0))) Start += Left->GetActorLocation() - TargetTile->GetActorLocation();
-        if (ACombatGridTile* Right = Grid->GetTileAtCoord(TargetCoord + FIntPoint(1, 0))) End += Right->GetActorLocation() - TargetTile->GetActorLocation();
+        const FVector Aim = Center - Source->GetActorLocation();
+        if (Aim.SizeSquared2D() > FMath::Square(Skill.HitRange)) return Hits;
+        // Sweep perpendicular to the horizontal aim, using the attacker's facing when both positions coincide.
+        // 수평 조준 방향에 수직으로 휘두르며 두 위치가 겹치면 공격자가 바라보는 방향을 사용합니다.
+        FVector Forward = Aim.GetSafeNormal2D();
+        if (Forward.IsNearlyZero()) Forward = Source->GetActorForwardVector().GetSafeNormal2D();
+        const FVector Side = FVector::CrossProduct(FVector::UpVector, Forward) * Skill.MeleeAreaHalfExtent.Y;
+        const FVector Start = Center - Side;
+        const FVector End = Center + Side;
         const FCollisionShape Shape = FCollisionShape::MakeSphere(FMath::Min(Skill.MeleeRadius, Skill.HitRange * 0.5f));
         const FCollisionQueryParams Params = CombatCollisionPolicy::WorldQuery(World, Source);
         const FCollisionResponseParams Responses = CombatCollisionPolicy::WorldResponses();
         if (World->OverlapBlockingTestByChannel(Center, FQuat::Identity, ECC_WorldDynamic, FCollisionShape::MakeSphere(0.1f), Params, Responses)) return Hits;
         if (World->LineTraceTestByChannel(Source->GetCapsuleComponent()->GetComponentLocation(), Center, ECC_WorldDynamic, Params, Responses)) return Hits;
-        // Tiles size the lateral sweep; only current capsule contacts receive damage, once per enemy.
-        // 타일은 횡방향 스윕 길이만 정하며 현재 캡슐이 충돌한 적에게만 한 번씩 피해를 줍니다.
         for (const FCombatRoundUnitView& Candidate : Units)
         {
             UCapsuleComponent* Capsule = CombatCollisionPolicy::TargetCapsule(World, Source, Source->GetTeam(), Candidate.Unit);
@@ -285,7 +284,7 @@ CombatSkillExecution::FReleaseResult CombatSkillExecution::Release(const FReleas
     else if (Skill.Kind == ECombatRoundSkillKind::Melee)
     {
         if (Skill.bUseMeleeAreaCollision) Hits = FindMeleeAreaCollisions(World, Context.Source, EligibleUnits, Skill);
-        else if (Skill.MeleeArea == ESkillAreaType::TargetAndSides) Hits = FindMeleeSideCollisions(World, Context.Source, EligibleUnits, Skill, Context.Grid, Context.TargetCoord, Context.AimLocation);
+        else if (Skill.MeleeArea == ESkillAreaType::TargetAndSides) Hits = FindMeleeSideCollisions(World, Context.Source, EligibleUnits, Skill, Context.AimLocation);
         else if (AUnitBase* Hit = FindMeleeCollision(World, Context.Source, EligibleUnits, Skill)) Hits.Add(Hit);
     }
     for (AUnitBase* Hit : Hits)

@@ -3,5 +3,11 @@
 
 bool UCombatTargetingLibrary::IsSupportedSkillArea(const USkillDefinitionDataAsset* SkillData)
 {
-    return IsValid(SkillData) && SkillData->AreaRadius >= 0 && (SkillData->AreaType == ESkillAreaType::Single || SkillData->AreaType == ESkillAreaType::AroundTarget || SkillData->AreaType == ESkillAreaType::AroundSelf || SkillData->AreaType == ESkillAreaType::TargetAndSides);
+    if (!IsValid(SkillData)) return false;
+    const float RadiusCm = SkillData->GetAreaRadiusCm();
+    if (!FMath::IsFinite(RadiusCm) || RadiusCm <= 0.f) return false;
+    return SkillData->AreaType == ESkillAreaType::Single
+        || SkillData->AreaType == ESkillAreaType::AroundTarget
+        || SkillData->AreaType == ESkillAreaType::AroundSelf
+        || SkillData->AreaType == ESkillAreaType::TargetAndSides;
 }

@@ -42,7 +42,8 @@ namespace
         Command.SkillId = SkillId;
         Command.DestinationCoord = Entry.HomeCoord;
         if (Skill.Approach != ECombatRoundApproach::Tile) return Command;
-        int32 BestDistance = MAX_int32;
+        const FVector TargetLocation = View.Units[TargetIndex].Unit->GetActorLocation();
+        double BestDistance = TNumericLimits<double>::Max();
         for (int32 X = 0; X < 4; ++X)
         {
             for (int32 Y = 0; Y < 4; ++Y)
@@ -50,8 +51,9 @@ namespace
                 const FIntPoint Coord(X, Y);
                 const int32* Occupant = State.Tiles.Find(Coord);
                 if (!Occupant || (*Occupant != INDEX_NONE && *Occupant != Entry.UnitId) || CombatPlanValidation::IsReservedByOther(State, Entry.UnitId, Coord)) continue;
-                const FIntPoint Offset = Coord - Command.TargetCoord;
-                const int32 Distance = FMath::Abs(Offset.X) + FMath::Abs(Offset.Y);
+                const FVector* Center = State.TileCenters.Find(Coord);
+                if (!Center) continue;
+                const double Distance = FVector::DistSquared2D(*Center, TargetLocation);
                 if (Distance < BestDistance)
                 {
                     BestDistance = Distance;

@@ -27,6 +27,9 @@ bool FCombatFrontProtectionTest::RunTest(const FString& Parameters)
         State.Units[0].HomeCoord = FIntPoint(0, bEnemyTarget ? 1 : 2);
         State.Units[1].HomeCoord = FIntPoint(1, bEnemyTarget ? 3 : 0);
         State.Units[2].HomeCoord = FIntPoint(1, bEnemyTarget ? 2 : 1);
+        State.Units[0].Location = FVector(0, -600, 0);
+        State.Units[1].Location = FVector::ZeroVector;
+        State.Units[2].Location = FVector(0, -200, 50);
         FCombatRoundCommand Command;
         Command.UnitId = 0;
         Command.SkillId = Skill.SkillId;
@@ -52,8 +55,21 @@ bool FCombatFrontProtectionTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("A dead front unit no longer protects the rear"), CombatPlanValidation::ValidateCommand(State, Command, Error));
         State.Units[2].bAlive = true;
         State.Units[2].HomeCoord.X = 2;
-        TestTrue(TEXT("A different column does not provide protection"), CombatPlanValidation::ValidateCommand(State, Command, Error));
+        TestFalse(TEXT("Starting column and capsule height do not affect a guard exactly two metres away"), CombatPlanValidation::ValidateCommand(State, Command, Error));
         State.Units[2].HomeCoord.X = 1;
+        State.Units[2].Location = FVector(0, -201, 0);
+        TestTrue(TEXT("A guard beyond two metres no longer protects"), CombatPlanValidation::ValidateCommand(State, Command, Error));
+        State.Units[2].Location = FVector(100, -100, 0);
+        TestFalse(TEXT("A guard exactly one metre from the attack line protects"), CombatPlanValidation::ValidateCommand(State, Command, Error));
+        State.Units[2].Location.X = 101;
+        TestTrue(TEXT("Stepping sideways opens the attack line"), CombatPlanValidation::ValidateCommand(State, Command, Error));
+        State.Units[2].Location = FVector(0, 100, 0);
+        TestTrue(TEXT("A guard behind the target does not protect"), CombatPlanValidation::ValidateCommand(State, Command, Error));
+        State.Units[0].Location = FVector(0, 600, 0);
+        TestFalse(TEXT("Attacking from the opposite side reverses the protected direction"), CombatPlanValidation::ValidateCommand(State, Command, Error));
+        State.Units[0].Location = FVector(0, 50, 0);
+        TestTrue(TEXT("A guard behind the attacker cannot block"), CombatPlanValidation::ValidateCommand(State, Command, Error));
+        State.Units[0].Location = FVector(0, 600, 0);
         State.Units[2].bEnemy = !bEnemyTarget;
         TestTrue(TEXT("An opposing front occupant does not provide protection"), CombatPlanValidation::ValidateCommand(State, Command, Error));
         State.Units[2].bEnemy = bEnemyTarget;
@@ -61,7 +77,7 @@ bool FCombatFrontProtectionTest::RunTest(const FString& Parameters)
         State.Skills[0].TargetRule = ESkillTargetRule::AllyUnit;
         State.Units[0].bEnemy = bEnemyTarget;
         TestTrue(TEXT("Friendly selection remains available"), CombatPlanValidation::ValidateCommand(State, Command, Error));
-        TestFalse(TEXT("Coordinates outside the combat grid are never protected"), CombatPlanValidation::IsProtectedByFront(State, bEnemyTarget, FIntPoint(4, bEnemyTarget ? 3 : 0)));
+        TestFalse(TEXT("A missing attacker cannot provide an attack direction"), CombatPlanValidation::IsTargetProtectedByFront(State, INDEX_NONE, Skill, 1));
     }
     return true;
 }

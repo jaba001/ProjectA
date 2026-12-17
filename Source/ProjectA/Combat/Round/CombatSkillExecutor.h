@@ -3,7 +3,6 @@
 #include "CoreMinimal.h"
 #include "Combat/Round/CombatRoundTypes.h"
 
-class ACombatGridManager;
 class ACombatRoundProjectile;
 class ACombatSkillEffectActor;
 class AActor;
@@ -17,9 +16,7 @@ namespace CombatSkillExecution
         AActor* Owner = nullptr;
         AUnitBase* Source = nullptr;
         AUnitBase* Target = nullptr;
-        ACombatGridManager* Grid = nullptr;
         FVector AimLocation = FVector::ZeroVector;
-        FIntPoint TargetCoord = FIntPoint::ZeroValue;
         double PresentationTime = -1.0;
     };
 

@@ -189,6 +189,12 @@ bool FCombatRoundSkillMigrationTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Stationary enemy tile areas do not approach"), Resolved.Approach, ECombatRoundApproach::None);
     TestEqual(TEXT("Enemy tile areas retain their selected location"), Resolved.TargetLoss, ECombatRoundTargetLoss::KeepLocation);
     TestEqual(TEXT("Enemy tile area radius uses the existing conversion"), Resolved.HitRange, 400.f);
+    Skill->AreaRadiusCm = 137.5f;
+    TestTrue(TEXT("A physical radius can be authored independently of the old grid size"), Skill->ResolveRoundSkill(Resolved, Error));
+    TestEqual(TEXT("The physical radius is preserved without rounding to a tile"), Resolved.HitRange, 137.5f);
+    Skill->AreaRadiusCm = -1.f;
+    TestFalse(TEXT("A negative physical radius is invalid"), Skill->ResolveRoundSkill(Resolved, Error));
+    Skill->AreaRadiusCm = 0.f;
     Skill->bMoveToTarget = true;
     TestTrue(TEXT("Moving enemy tile areas resolve"), Skill->ResolveRoundSkill(Resolved, Error));
     TestEqual(TEXT("Moving enemy tile areas approach a tile instead of tracking a unit"), Resolved.Approach, ECombatRoundApproach::Tile);

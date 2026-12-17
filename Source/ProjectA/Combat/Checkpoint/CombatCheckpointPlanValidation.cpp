@@ -25,6 +25,7 @@ bool CombatPlanValidation::ValidateCheckpointPlans(const FCombatCheckpointData& 
         Unit.MP = Saved->MP;
         Unit.Ammo = Saved->Ammo;
         Unit.HomeCoord = Saved->GridCoord;
+        Unit.Location = Saved->Transform.GetLocation();
         Unit.Command = Plan.Command;
         Unit.Command.SkillId = UCombatCheckpointLibrary::ResolveSavedSkillId(Unit.Command.SkillId);
         if (!Unit.bAlive && !Unit.Command.SkillId.IsNone()) return false;

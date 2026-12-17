@@ -18,6 +18,7 @@ namespace CombatPlanValidation
         int32 MP = 0;
         int32 Ammo = 0;
         FIntPoint HomeCoord = FIntPoint::ZeroValue;
+        FVector Location = FVector::ZeroVector;
         TArray<FName> SkillIds;
         FCombatRoundCommand Command;
     };
@@ -29,13 +30,14 @@ namespace CombatPlanValidation
         // INDEX_NONE denotes an empty tile; unknown external occupants use a distinct blocked value.
         // INDEX_NONE은 빈칸이며 전투 외부 점유자는 별도 차단 값으로 표시합니다.
         TMap<FIntPoint, int32> Tiles;
+        TMap<FIntPoint, FVector> TileCenters;
     };
 
     PROJECTA_API const FCombatRoundSkill* FindSkill(const FState& State, FName SkillId);
-    // Formation protection uses committed home tiles, wherever the units currently stand.
-    // 유닛이 실제로 서 있는 위치와 관계없이 확정된 자기 칸을 기준으로 진형 보호를 판정합니다.
-    PROJECTA_API bool IsProtectedByFront(const FState& State, bool bEnemy, FIntPoint Coord);
-    PROJECTA_API bool IsTargetProtectedByFront(const FState& State, bool bSourceEnemy, const FCombatRoundSkill& Skill, int32 TargetUnitId);
+    // A guard must stand between the attacker and the target in the current horizontal plane.
+    // 보호자는 현재 수평 위치 기준으로 공격자와 대상 사이에 있어야 합니다.
+    PROJECTA_API bool IsProtectedByFront(const FState& State, const FUnit& Source, const FUnit& Target);
+    PROJECTA_API bool IsTargetProtectedByFront(const FState& State, int32 SourceUnitId, const FCombatRoundSkill& Skill, int32 TargetUnitId);
     PROJECTA_API bool IsReservedByOther(const FState& State, int32 UnitId, FIntPoint Coord);
     PROJECTA_API bool ValidateCommand(const FState& State, const FCombatRoundCommand& Command, FText& OutError);
     PROJECTA_API bool ValidateDestinations(const FState& State, FText& OutError);
