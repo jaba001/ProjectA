@@ -1154,6 +1154,40 @@ bool FTargetRunRatingProfileTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("The saved rating is the applied one"), Reloaded.Rating, Rules.InitialRating + 30);
     TestTrue(TEXT("The saved profile remembers the Run"), Reloaded.SettledRuns.Contains(FirstRun));
 
+#if PLATFORM_WINDOWS
+    const FGuid RetryRun = FGuid::NewGuid();
+    const FString Path = FRunCheckpointStorage::GetSlotPath(Slot);
+    TArray<uint8> BeforeRetry;
+    TArray<uint8> AfterRetry;
+    if (!TestTrue(TEXT("정산 전 프로필 읽기"), FFileHelper::LoadFileToArray(BeforeRetry, *Path))) return false;
+    FRunCheckpointStorage::FailNextWriteForTesting();
+    TestFalse(TEXT("파일 교체 실패 시 평점 정산 실패"), PlayerRatingProfile::Settle(Slot, Rules, RetryRun, 10, Profile, Error));
+    TestTrue(TEXT("기존 프로필 파일 보존"), FFileHelper::LoadFileToArray(AfterRetry, *Path) && BeforeRetry == AfterRetry);
+    TestTrue(TEXT("정산 재시도"), PlayerRatingProfile::Settle(Slot, Rules, RetryRun, 10, Profile, Error));
+    TestTrue(TEXT("이미 처리된 정산 재요청"), PlayerRatingProfile::Settle(Slot, Rules, RetryRun, 10, Profile, Error));
+    TestEqual(TEXT("재시도 후 한 번만 반영"), Profile.Rating, Rules.InitialRating + 40);
+    const FString BrokenSlot = Slot + TEXT("_Invalid");
+    ON_SCOPE_EXIT { UGameplayStatics::DeleteGameInSlot(BrokenSlot, 0); };
+    const FString BrokenPath = FRunCheckpointStorage::GetSlotPath(BrokenSlot);
+    for (int32 Case = 0; Case < 5; ++Case)
+    {
+        TStrongObjectPtr<UPlayerRatingSaveGame> Invalid(NewObject<UPlayerRatingSaveGame>());
+        Invalid->Profile = Profile;
+        if (Case == 0) Invalid->Profile.SettledRuns.Add(RetryRun);
+        else if (Case == 1) Invalid->Profile.LastRunId = FirstRun;
+        else if (Case == 2) Invalid->Profile.LastBefore = MIN_int32;
+        else if (Case == 3) ++Invalid->Profile.LastAfter;
+        else
+        {
+            Invalid->Profile.SettledRuns.Reset();
+            Invalid->Profile.LastRunId.Invalidate();
+        }
+        if (!TestTrue(TEXT("손상된 정산 정보 재현"), FRunCheckpointStorage::Save(Invalid.Get(), BrokenSlot, Error))) return false;
+        if (!TestTrue(TEXT("손상된 원본 읽기"), FFileHelper::LoadFileToArray(BeforeRetry, *BrokenPath))) return false;
+        TestFalse(TEXT("잘못된 정산 기록이 있으면 새 정산 거부"), PlayerRatingProfile::Settle(BrokenSlot, Rules, FGuid::NewGuid(), 10, Reloaded, Error));
+        TestTrue(TEXT("기존 기록을 덮어쓰지 않음"), FFileHelper::LoadFileToArray(AfterRetry, *BrokenPath) && BeforeRetry == AfterRetry);
+    }
+#endif
     TestFalse(TEXT("A Run without an identity is rejected"), PlayerRatingProfile::Settle(Slot, Rules, FGuid(), 10, Profile, Error));
     if (!TestTrue(TEXT("A huge loss settles"), PlayerRatingProfile::Settle(Slot, Rules, FGuid::NewGuid(), -2 * FPlayerRatingRules::MaxRating, Profile, Error))) return false;
     TestEqual(TEXT("The rating never drops below the floor"), Profile.Rating, Rules.Tiers[0].MinRating);
@@ -1295,6 +1329,13 @@ bool FTargetRunPveQuestSkipTest::RunTest(const FString& Parameters)
         TestFalse(TEXT("A skip cannot repeat"), Fixture.Run->SkipPveQuest());
         if (!TestTrue(TEXT("The skipped state reloads"), Fixture.ReloadBoundary(*this) && RunPveDifficulty::IsSkipped(Fixture.Run->GetTargetRunState(), 0) && Fixture.Run->GetPhase() == ERunPhase::Map)) return false;
         TestEqual(TEXT("A reload keeps presenting the town just left"), FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty()).PresentedTownTag, QuestTown);
+        TStrongObjectPtr<URunSaveGame> Invalid(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
+        if (!TestNotNull(TEXT("건너뛴 퀘스트 저장"), Invalid.Get())) return false;
+        Invalid->TargetRun.LostCombats.Add(0);
+        if (!TestTrue(TEXT("건너뛴 전투에 패배를 기록한 파일 생성"), FRunCheckpointStorage::Save(Invalid.Get(), Fixture.Slot, Fixture.Error))) return false;
+        const TArray<uint8> Bytes = Fixture.ReadBytes();
+        TestFalse(TEXT("건너뛴 전투의 목숨 차감 기록 거절"), Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error));
+        TestTrue(TEXT("현재 여정과 원본 파일 유지"), Fixture.Run->GetTargetRunState().LostCombats.IsEmpty() && Fixture.ReadBytes() == Bytes);
     }
     return true;
 }
@@ -1315,6 +1356,34 @@ bool FTargetRunPveQuestReturnTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("A return cannot repeat"), Fixture.Run->ReturnToTown());
     if (!TestTrue(TEXT("The returned town reloads"), Fixture.ReloadBoundary(*this) && Fixture.Run->GetPhase() == ERunPhase::EncounterChoice)) return false;
     TestTrue(TEXT("The quest can be taken again"), Fixture.Run->LeaveRunEncounter() && Fixture.Run->GetPhase() == ERunPhase::Map && Fixture.Run->GetTargetRunState().CompletedEncounterChoices.Num() == 1);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunAbortedQuestReturnTest, "ProjectA.Run.Target.PveQuest.AbortAndReturnAfterSnapshot", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTargetRunAbortedQuestReturnTest::RunTest(const FString& Parameters)
+{
+    for (const bool bWon : {true, false})
+    {
+        FTargetRunTransactionFixture Fixture;
+        if (!TestTrue(TEXT("첫 퀘스트 건너뛰기"), Fixture.InitializeEveryProfession() && Fixture.Run->SkipPveQuest())) return false;
+        if (!TestTrue(TEXT("승리 또는 목숨 소모 후 두 번째 마을 진입"), Fixture.Fight(bWon) && Fixture.Run->ContinueRun())) return false;
+        const FName Town = Fixture.Run->GetEncounterProgress().TownId;
+        const int32 Gold = Fixture.Run->GetPartyMembers()[0].Gold;
+        const FRunTargetState Before = Fixture.Run->GetTargetRunState();
+        for (int32 Attempt = 0; Attempt < 2; ++Attempt)
+        {
+            if (!TestTrue(TEXT("두 번째 퀘스트 출발"), Fixture.Run->LeaveRunEncounter())) return false;
+            if (!TestTrue(TEXT("전투 준비 시작"), Fixture.Run->BeginEncounter(Fixture.Run->GetNodes()[2].NodeId, RunPveDifficulty::GetMediumTag()))) return false;
+            if (!TestTrue(TEXT("준비 취소 후 저장 복원"), Fixture.Run->AbortEncounter() && Fixture.ReloadBoundary(*this))) return false;
+            if (!TestTrue(TEXT("취소한 의뢰의 마을로 복귀"), Fixture.Run->CanReturnToTown() && Fixture.Run->ReturnToTown())) return false;
+            if (!Fixture.ReloadBoundary(*this)) return false;
+            TestEqual(TEXT("같은 마을 유지"), Fixture.Run->GetEncounterProgress().TownId, Town);
+            TestEqual(TEXT("추가 골드 없음"), Fixture.Run->GetPartyMembers()[0].Gold, Gold);
+            TestTrue(TEXT("승패·목숨·난이도·방문 기록 유지"), SameTargetRunState(Before, Fixture.Run->GetTargetRunState()));
+            TestFalse(TEXT("복귀 중복 요청 거부"), Fixture.Run->ReturnToTown());
+        }
+    }
     return true;
 }
 
@@ -1586,6 +1655,95 @@ bool FTargetRunItemRewardCompatibilityTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Rejected loading preserves public progression inventory gold offers and the original file"), SameTargetTransactionState(*Valid.Get(), *Fixture.Run.Get()) && InvalidBytes == Fixture.ReadBytes());
     }
     return TestTrue(TEXT("Restoring the valid frozen reward fixture allows a fresh reload"), FRunCheckpointStorage::Save(Valid.Get(), Fixture.Slot, Fixture.Error) && Fixture.ReloadBoundary(*this));
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunArmorHealthTest, "ProjectA.Run.Target.Equipment.ArmorHealthAtomicRetry", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTargetRunArmorHealthTest::RunTest(const FString& Parameters)
+{
+    FTargetRunTransactionFixture Fixture;
+    if (!TestTrue(TEXT("임시 슬롯에 새 여정을 저장한다"), Fixture.InitializeEveryProfession())) return false;
+    // Seed the bag from the frozen catalog so the test never relies on a random shop roll.
+    // 상점 추첨에 의존하지 않도록 저장된 카탈로그에서 갑옷을 생성해 가방에 넣습니다.
+    TStrongObjectPtr<URunSaveGame> Save(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
+    if (!TestTrue(TEXT("초기 저장을 읽는다"), Save.IsValid())) return false;
+    const FRunItemDefinition* Base = Save->ItemShopState.Catalog.FindByPredicate([](const FRunItemDefinition& Item) { return Item.ItemId == TEXT("Armor_Chest_White"); });
+    FRandomStream Random(1);
+    FRunItemDefinition Armor;
+    if (!TestTrue(TEXT("최대 체력이 증가하는 갑옷을 생성한다"), Base && RunWeaponSkillRules::Generate(*Base, Save->WeaponSkillRules, Random, Armor, Fixture.Error))) return false;
+    const FGameplayTag Body = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Body"));
+    FRunPartyMember& Owner = Save->Party[0];
+    FRunEquipmentCommand Command;
+    Command.CharacterId = Owner.CharacterId;
+    Command.ItemIndex = Owner.Items.Add(Armor);
+    const FRunItemDefinition* Gloves = Save->ItemShopState.Catalog.FindByPredicate([](const FRunItemDefinition& Item) { return Item.ItemId == TEXT("Armor_Hands_Blue_Brute"); });
+    FRunItemDefinition Penalty;
+    if (!TestTrue(TEXT("최대 체력 감소 장갑을 생성한다"), Gloves && RunWeaponSkillRules::Generate(*Gloves, Save->WeaponSkillRules, Random, Penalty, Fixture.Error))) return false;
+    const int32 GloveIndex = Owner.Items.Add(Penalty);
+    Command.TargetSlot = Body;
+    Command.ExpectedRevision = Owner.Equipment.Revision;
+    if (!TestTrue(TEXT("갑옷을 가진 여정을 불러온다"), FRunCheckpointStorage::Save(Save.Get(), Fixture.Slot, Fixture.Error) && Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error))) return false;
+    const FRunEncounterOffer* Shop = Fixture.Run->GetEncounterProgress().Offers.FindByPredicate([](const FRunEncounterOffer& Offer) { return Offer.IsItemShop(); });
+    if (!TestNotNull(TEXT("장비 상점이 있다"), Shop)) return false;
+    const FName ShopId = Shop->EncounterId;
+    if (!TestTrue(TEXT("상점에 들어간다"), Fixture.Run->SelectRunEncounter(ShopId))) return false;
+    FProfessionDefinition Unarmored;
+    if (!Fixture.Run->ResolveMemberProfession(Owner, Unarmored, Fixture.Error)) return false;
+    if (!TestTrue(TEXT("갑옷을 장착한다"), Fixture.Run->ChangeEquipment(Owner.OwnerAccountId, Command, Fixture.Error))) return false;
+    FProfessionDefinition Armored;
+    if (!Fixture.Run->ResolveMemberProfession(Fixture.Run->GetPartyMembers()[0], Armored, Fixture.Error)) return false;
+    if (!TestTrue(TEXT("갑옷은 최대 체력만 높인다"), Armored.MaxHP > Unarmored.MaxHP && Fixture.Run->GetPartyMembers()[0].CurrentHP == Owner.CurrentHP)) return false;
+
+    // Revival fills the equipped maximum without granting PvE growth or rewards.
+    // 부활로 PvE 성장과 보상 없이 장착 상태의 최대 체력까지 회복합니다.
+    if (!TestTrue(TEXT("전멸 후 부활한다"), Fixture.Run->LeaveRunEncounter() && Fixture.Fight(false))) return false;
+    if (!TestTrue(TEXT("같은 상점을 다시 연다"), Fixture.Advance() && Fixture.Run->SelectRunEncounter(ShopId))) return false;
+    if (!Fixture.ReloadBoundary(*this)) return false;
+    const TArray<FRunPartyMember> Before = Fixture.Run->GetPartyMembers();
+    if (!TestEqual(TEXT("장착 후 최대 체력으로 저장된다"), Before[0].CurrentHP, Armored.MaxHP)) return false;
+    Command.ExpectedRevision = Before[0].Equipment.Revision;
+    Command.TargetSlot = FGameplayTag();
+    const TArray<uint8> Bytes = Fixture.ReadBytes();
+    int32 Publications = 0;
+    Fixture.Run->OnRunStateChanged.AddLambda([&Publications]() { ++Publications; });
+    FRunCheckpointStorage::FailNextWriteForTesting();
+    TestFalse(TEXT("저장 실패 시 갑옷 해제를 거부한다"), Fixture.Run->ChangeEquipment(Owner.OwnerAccountId, Command, Fixture.Error));
+    TestTrue(TEXT("실패 시 체력과 장비, 저장 파일을 보존한다"), SameTargetTransactionParty(Before, Fixture.Run->GetPartyMembers()) && Fixture.ReadBytes() == Bytes);
+    TestEqual(TEXT("저장에 실패한 변경은 공개하지 않는다"), Publications, 0);
+    const bool bRetried = Fixture.Run->ChangeEquipment(Owner.OwnerAccountId, Command, Fixture.Error);
+    Fixture.Run->OnRunStateChanged.Clear();
+    if (!TestTrue(TEXT("동일한 해제 요청을 재시도하면 한 번만 반영한다"), bRetried && Publications == 1)) return false;
+    if (!Fixture.ReloadBoundary(*this)) return false;
+    const FRunPartyMember Removed = Fixture.Run->GetPartyMembers()[0];
+    TestFalse(TEXT("갑옷이 해제된다"), RunEquipmentRules::IsItemEquipped(Removed, Command.ItemIndex));
+    TestEqual(TEXT("해제 후 초과 체력만 줄어든다"), Removed.CurrentHP, Unarmored.MaxHP);
+    TestEqual(TEXT("장비 변경 횟수는 한 번만 증가한다"), Removed.Equipment.Revision, Command.ExpectedRevision + 1);
+    Command.ExpectedRevision = Removed.Equipment.Revision;
+    Command.TargetSlot = Body;
+    FRunEquipmentCommand Stale = Command;
+    Stale.ExpectedRevision = Before[0].Equipment.Revision;
+    TestFalse(TEXT("이전 장비 상태에서 보낸 재장착 요청은 거부한다"), Fixture.Run->ChangeEquipment(Owner.OwnerAccountId, Stale, Fixture.Error));
+    if (!TestTrue(TEXT("같은 갑옷을 다시 장착한다"), Fixture.Run->ChangeEquipment(Owner.OwnerAccountId, Command, Fixture.Error))) return false;
+    if (!Fixture.ReloadBoundary(*this)) return false;
+    const FRunPartyMember& Restored = Fixture.Run->GetPartyMembers()[0];
+    TestEqual(TEXT("동일한 갑옷을 장착한 상태로 복원한다"), RunEquipmentRules::FindItemIndexAtSlot(Restored, Body), Command.ItemIndex);
+    TestEqual(TEXT("재장착으로 체력을 회복하지 않는다"), Restored.CurrentHP, Unarmored.MaxHP);
+    Command.ExpectedRevision = Restored.Equipment.Revision;
+    Command.TargetSlot = FGameplayTag();
+    if (!TestTrue(TEXT("다시 갑옷을 해제한다"), Fixture.Run->ChangeEquipment(Owner.OwnerAccountId, Command, Fixture.Error))) return false;
+    Command.ExpectedRevision = Fixture.Run->GetPartyMembers()[0].Equipment.Revision;
+    Command.ItemIndex = GloveIndex;
+    Command.TargetSlot = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Hands"));
+    if (!TestTrue(TEXT("체력 감소 장갑을 장착한다"), Fixture.Run->ChangeEquipment(Owner.OwnerAccountId, Command, Fixture.Error))) return false;
+    FProfessionDefinition Gloved;
+    if (!Fixture.Run->ResolveMemberProfession(Fixture.Run->GetPartyMembers()[0], Gloved, Fixture.Error)) return false;
+    TestTrue(TEXT("장갑의 전투 체력 감소 효과는 유지한다"), Gloved.MaxHP < Unarmored.MaxHP);
+    if (!Fixture.ReloadBoundary(*this)) return false;
+    Command.ExpectedRevision = Fixture.Run->GetPartyMembers()[0].Equipment.Revision;
+    Command.TargetSlot = FGameplayTag();
+    if (!TestTrue(TEXT("체력 감소 장갑을 해제한다"), Fixture.Run->ChangeEquipment(Owner.OwnerAccountId, Command, Fixture.Error))) return false;
+    TestEqual(TEXT("체력 감소 장비를 입었다 벗어도 체력을 잃지 않는다"), Fixture.Run->GetPartyMembers()[0].CurrentHP, Unarmored.MaxHP);
+    return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunWeaponTransactionsTest, "ProjectA.Run.Target.WeaponCopiesPurchaseEquipmentAtomicAndContinue", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

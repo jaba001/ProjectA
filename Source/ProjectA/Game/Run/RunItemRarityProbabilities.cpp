@@ -49,9 +49,9 @@ namespace
             }
         }
         if (FractionDigits == 1) Fraction *= 10;
-        const int32 BasisPoints = Whole * 100 + Fraction;
-        if (BasisPoints > TotalBasisPoints) return false;
-        OutBasisPoints = BasisPoints;
+        const int32 ParsedBasisPoints = Whole * 100 + Fraction;
+        if (ParsedBasisPoints > TotalBasisPoints) return false;
+        OutBasisPoints = ParsedBasisPoints;
         return true;
     }
 

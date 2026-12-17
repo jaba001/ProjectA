@@ -1,22 +1,34 @@
 #include "Game/Rating/PlayerRatingProfile.h"
 
+#include "Game/Run/RunCheckpointStorage.h"
 #include "Kismet/GameplayStatics.h"
 
 const TCHAR* const PlayerRatingProfile::DefaultSlot = TEXT("ProjectA_PlayerRating");
 
 namespace
 {
-    bool IsValidRatingProfile(const FPlayerRatingProfile& Profile, const FPlayerRatingRules& Rules)
+    bool IsValidRatingProfile(const FPlayerRatingProfile& Profile)
     {
         // A rating saved under other rank ranges may sit below today's floor; it is raised on load instead of rejecting the file.
         // 다른 계급 구간에서 저장한 평점은 지금 하한보다 낮을 수 있으며 파일을 거절하지 않고 불러올 때 끌어올립니다.
         const bool bValidRating = Profile.Rating >= 0 && Profile.Rating <= FPlayerRatingRules::MaxRating;
         if (Profile.SchemaVersion != 1 || !bValidRating || Profile.SettledRuns.Num() > FPlayerRatingProfile::MaxSettledRuns) return false;
+        TSet<FGuid> Seen;
         for (const FGuid& RunId : Profile.SettledRuns)
         {
-            if (!RunId.IsValid()) return false;
+            if (!RunId.IsValid() || Seen.Contains(RunId)) return false;
+            Seen.Add(RunId);
         }
-        return !Profile.LastRunId.IsValid() || Profile.SettledRuns.Contains(Profile.LastRunId);
+        if (Profile.SettledRuns.IsEmpty())
+        {
+            return !Profile.LastRunId.IsValid()
+                && Profile.LastBefore == 0
+                && Profile.LastAfter == 0;
+        }
+        return Profile.LastRunId == Profile.SettledRuns.Last()
+            && Profile.LastBefore >= 0
+            && Profile.LastBefore <= FPlayerRatingRules::MaxRating
+            && Profile.LastAfter == Profile.Rating;
     }
 }
 
@@ -34,7 +46,7 @@ bool PlayerRatingProfile::Load(const FString& Slot, const FPlayerRatingRules& Ru
     }
     const UPlayerRatingSaveGame* Save = Cast<UPlayerRatingSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0));
     OutError = FText::Format(NSLOCTEXT("PlayerRating", "InvalidProfile", "평점 프로필({0})을 읽을 수 없습니다. 기존 파일은 그대로 둡니다."), FText::FromString(Slot));
-    if (!Save || !IsValidRatingProfile(Save->Profile, Rules)) return false;
+    if (!Save || !IsValidRatingProfile(Save->Profile)) return false;
     OutProfile = Save->Profile;
     OutProfile.Rating = Rules.ClampRating(OutProfile.Rating);
     OutError = FText::GetEmpty();
@@ -62,7 +74,12 @@ bool PlayerRatingProfile::Settle(const FString& Slot, const FPlayerRatingRules& 
     UPlayerRatingSaveGame* Save = NewObject<UPlayerRatingSaveGame>();
     Save->Profile = Profile;
     OutError = FText::Format(NSLOCTEXT("PlayerRating", "SaveFailed", "평점 프로필({0})을 저장하지 못했습니다. 이 Run의 평점 변동은 반영되지 않았습니다."), FText::FromString(Slot));
+#if PLATFORM_WINDOWS
+    FText WriteError;
+    if (!FRunCheckpointStorage::Save(Save, Slot, WriteError)) return false;
+#else
     if (!UGameplayStatics::SaveGameToSlot(Save, Slot, 0)) return false;
+#endif
     OutProfile = MoveTemp(Profile);
     OutError = FText::GetEmpty();
     return true;

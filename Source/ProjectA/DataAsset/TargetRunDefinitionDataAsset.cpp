@@ -151,7 +151,11 @@ bool UTargetRunDefinitionDataAsset::Validate(const FRunTargetState& State, const
     TSet<int32> LostCombats;
     for (const int32 CombatIndex : State.LostCombats)
     {
-        if (CombatIndex < 0 || CombatIndex >= Progress.CompletedNodes.Num() || LostCombats.Contains(CombatIndex)) return false;
+        if (CombatIndex < 0
+            || CombatIndex >= Progress.CompletedNodes.Num()
+            || LostCombats.Contains(CombatIndex)
+            || (CombatIndex % 2 == 0
+                && RunPveDifficulty::IsSkipped(State, CombatIndex / 2))) return false;
         LostCombats.Add(CombatIndex);
     }
     // Nested validators clear their output on success, so only copy it on failure to keep the target Run message for later checks.

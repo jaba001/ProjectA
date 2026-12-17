@@ -247,7 +247,7 @@ bool URunStateSubsystem::ValidateGoldRewardState(const URunSaveGame* Save) const
         if (!RunPveDifficulty::Resolve(Save->TargetRun, Save->CompletedNodes.Num() - 1, Roster, GoldChoices, RewardError)) return false;
         if (bItemReward)
         {
-            const RunCombatRewards::FHuntEncounter Hunt{Roster, Save->CompletedNodes.Num() / 2 + 1};
+            const RunCombatRewards::FHuntEncounter Hunt{Roster, Save->TargetRun.GetGroupIndex(Save->CompletedNodes.Num() - 1) + 1};
             if (!RunCombatRewards::Validate(Reward, Save->ItemShopState, Save->WeaponSkillRules, GoldChoices, RewardError, &Hunt)) return false;
         }
         else if (Reward.SchemaVersion != 1 || Reward.GoldChoices != GoldChoices) return false;
@@ -357,7 +357,18 @@ namespace
         return true;
     }
 
-    // Per-member party checks; counts created and living members for the phase check.
+    // A checkpoint accepts both the grown base HP and the equipped cap. Trying on a penalty must not cost permanent health.
+    // 저장은 성장 후 기본 체력과 장착 상한을 모두 허용합니다. 체력 감소 장비를 입어 보는 것만으로 체력을 잃지 않습니다.
+    float GetCheckpointHealthLimit(const URunSaveGame& Save, const UPartyDefinitionDataAsset& Catalog, const FRunPartyMember& Member, FProfessionDefinition Base)
+    {
+        UTargetRunDefinitionDataAsset::ApplyGrowth(Save.TargetRun, Save.CompletedNodes.Num(), Base);
+        FProfessionDefinition Equipped;
+        FText Error;
+        if (!URunStateSubsystem::ResolveProfessionAt(Catalog, Save.TargetRun, Save.CompletedNodes.Num(), Member, Equipped, Error)) return Base.MaxHP;
+        return FMath::Max(Base.MaxHP, Equipped.MaxHP);
+    }
+
+    // Per-member party checks count created and living members for the phase check.
     // 파티원별 검사를 수행하고 단계 검사에 쓸 생성·생존 인원을 셉니다.
     bool ValidateSaveParty(const URunSaveGame* Save, const UPartyDefinitionDataAsset& Catalog, int32& OutCreated, int32& OutLiving, FText& OutError)
     {
@@ -375,6 +386,13 @@ namespace
             if ((!Member.bCreated || !Member.bHasSkillLoadout) && (Member.Gold != 0 || !Member.Skills.IsEmpty() || !Member.Items.IsEmpty())) return false;
             if (Save->ItemShopState.SchemaVersion == 0 && !Member.Items.IsEmpty()) return false;
             FText MemberError;
+            FProfessionDefinition Definition;
+            if (Member.bCreated && !Catalog.ResolveProfession(Member.ClassId, Definition, MemberError))
+            {
+                OutError = FText::Format(NSLOCTEXT("RunCheckpoint", "SavedProfessionUnsupported", "저장된 직업 '{0}'을 현재 직업 설정으로 불러올 수 없습니다. 저장 원본을 유지합니다. {1}"),
+                    FText::FromName(Member.ClassId), MemberError);
+                return false;
+            }
             if (!RunEquipmentRules::Validate(Member, MemberError) || !RunEquipmentRules::ValidateStartingOutfit(Member, MemberError))
             {
                 if (!MemberError.IsEmpty()) OutError = MemberError;
@@ -406,26 +424,14 @@ namespace
             else if (!Member.InnateSkills.IsEmpty()) return false;
             if (Member.bCreated)
             {
-                FProfessionDefinition Definition;
                 const bool bInitialHP = Member.CurrentHP == -1.0f && Save->Phase == ERunPhase::Map && Save->CompletedNodes.IsEmpty();
                 if (Member.CharacterName.ToString().TrimStartAndEnd().IsEmpty() || (Member.CurrentHP < 0.0f && !bInitialHP))
                 {
                     return false;
                 }
-                FText ProfessionError;
-                if (!Catalog.ResolveProfession(Member.ClassId, Definition, ProfessionError))
-                {
-                    OutError = FText::Format(NSLOCTEXT("RunCheckpoint", "SavedProfessionUnsupported", "저장된 직업 '{0}'을 현재 직업 설정으로 불러올 수 없습니다. 저장 원본을 유지합니다. {1}"), FText::FromName(Member.ClassId), ProfessionError);
-                    return false;
-                }
                 if (Save->TargetRun.LevelDesign.SchemaVersion == 1)
                 {
-                    UTargetRunDefinitionDataAsset::ApplyGrowth(Save->TargetRun, Save->CompletedNodes.Num(), Definition);
-                    // Equipped HP bonuses raise the cap; the bonus-less cap stays accepted so previously written saves still load.
-                    // 장착 HP 보너스가 상한을 올리며, 이전에 기록된 저장도 불러오도록 보너스 없는 상한도 계속 허용합니다.
-                    FProfessionDefinition Equipped;
-                    FText EquippedError;
-                    const float MaxHP = URunStateSubsystem::ResolveProfessionAt(Catalog, Save->TargetRun, Save->CompletedNodes.Num(), Member, Equipped, EquippedError) ? FMath::Max(Definition.MaxHP, Equipped.MaxHP) : Definition.MaxHP;
+                    const float MaxHP = GetCheckpointHealthLimit(*Save, Catalog, Member, Definition);
                     if (!UnitDataRules::IsValidHealth(MaxHP, Member.CurrentHP)) return false;
                 }
                 if (!Catalog.ValidateMemberAppearance(Member, MemberError))
@@ -1534,12 +1540,7 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
                 return false;
             }
             if (!Catalog->ResolveProfession(Member.ClassId, Profession, SaveError)) return false;
-            FProfessionDefinition Current = Profession;
-            UTargetRunDefinitionDataAsset::ApplyGrowth(Save->TargetRun, Save->CompletedNodes.Num(), Current);
-            // Pre-rest HP may reach the equipped maximum that combat used, or the bonus-less one accepted for older saves.
-            // 휴식 전 체력은 전투가 사용한 장착 최대치 또는 이전 저장에서 허용하던 보너스 없는 최대치까지 가능합니다.
-            FProfessionDefinition Equipped;
-            const float CurrentMaxHP = ResolveProfessionAt(*Catalog, Save->TargetRun, Save->CompletedNodes.Num(), Member, Equipped, SaveError) ? FMath::Max(Current.MaxHP, Equipped.MaxHP) : Current.MaxHP;
+            const float CurrentMaxHP = GetCheckpointHealthLimit(*Save, *Catalog, Member, Profession);
             if (!UnitDataRules::IsValidHealth(CurrentMaxHP, Previous->CurrentHP) || !UnitDataRules::IsValidHealth(CurrentMaxHP, Member.CurrentHP))
             {
                 SaveError = NSLOCTEXT("RunLevelDesign", "RestInvalidHP", "휴식 회복 전 체력이 현재 최대 체력을 벗어났습니다. 기존 파티와 저장을 유지합니다.");
@@ -1564,7 +1565,7 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
                 if (PendingGoldRewardState.NodeId != CurrentNodeId || PendingGoldRewardState.SchemaVersion != 2)
                 {
                     FRandomStream RewardRandom(ProjectARandom::NewSeed());
-                    const RunCombatRewards::FHuntEncounter Hunt{Roster, CompletedNodes.Num() / 2 + 1};
+                    const RunCombatRewards::FHuntEncounter Hunt{Roster, TargetRun.GetGroupIndex(CompletedNodes.Num()) + 1};
                     if (!RunCombatRewards::Build(CurrentNodeId, ItemShopState, WeaponSkillRules, GoldChoices, RewardRandom, PendingGoldRewardState, SaveError, &Hunt)) return false;
                 }
                 Save->GoldRewardState = PendingGoldRewardState;
@@ -1924,6 +1925,13 @@ bool URunStateSubsystem::ChangeEquipment(const FRunAccountId& AccountId, const F
     TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
     FRunPartyMember* Member = Save->Party.FindByPredicate([&Command](const FRunPartyMember& Entry) { return Entry.CharacterId == Command.CharacterId; });
     if (!Member || !RunEquipmentRules::Apply(*Member, Command, OutError)) return false;
+    if (Save->TargetRun.LevelDesign.SchemaVersion == 1)
+    {
+        const UPartyDefinitionDataAsset* Catalog = GetPartyCatalog();
+        FProfessionDefinition Base;
+        if (!Catalog || !Catalog->ResolveProfession(Member->ClassId, Base, OutError)) return false;
+        Member->CurrentHP = FMath::Min(Member->CurrentHP, GetCheckpointHealthLimit(*Save, *Catalog, *Member, Base));
+    }
     TArray<FRunEquipmentVisual> Visuals;
     if (!RunEquipmentRules::BuildVisuals(*Member, Visuals, OutError)) return false;
     // Commit the complete loadout before publishing the new equipment to UI or future combat actors.
@@ -2068,6 +2076,13 @@ bool URunStateSubsystem::ReturnToTown()
     TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
     Save->EncounterProgress.bCompleted = false;
     Save->TargetRun.CompletedEncounterChoices.Pop();
+    // Aborting preparation clears the active node. Restore the town boundary without replaying the completed fight.
+    // 준비 취소는 진행 노드를 비우므로 완료 전투를 재처리하지 않고 마을 진입 시점의 진행 상태만 복구합니다.
+    if (Save->CurrentNode.IsNone() && !Save->CompletedNodes.IsEmpty())
+    {
+        Save->CurrentNode = Save->CompletedNodes.Last();
+        Save->Result = ECombatResult::Victory;
+    }
     Save->Phase = ERunPhase::EncounterChoice;
     return CommitSaveCandidate(Save.Get(), SaveError);
 }
