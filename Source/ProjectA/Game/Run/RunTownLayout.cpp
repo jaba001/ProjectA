@@ -169,22 +169,16 @@ FGameplayTag RunTownLayout::GetBasicTownTag()
     return TAG_TownThemeBasic;
 }
 
-bool RunTownLayout::Load(FRunTargetState& State, FText& OutError)
+static bool ReadTownCsv(FString& CsvText, FText& OutError)
 {
-    FString CsvText;
-    if (!ProjectACsv::LoadDataCatalog(TEXT("TOWNS.csv"), CsvText))
-    {
-        OutError = NSLOCTEXT("RunTown", "MissingCsv", "마을 CSV를 읽을 수 없습니다.");
-        return false;
-    }
-    return LoadFromString(MoveTemp(CsvText), State, OutError);
+    if (ProjectACsv::LoadDataCatalog(TEXT("TOWNS.csv"), CsvText)) return true;
+    OutError = NSLOCTEXT("RunTown", "MissingCsv", "마을 CSV를 읽을 수 없습니다.");
+    return false;
 }
 
-bool RunTownLayout::LoadFromString(FString CsvText, FRunTargetState& State, FText& OutError)
+static bool ParseTownDefinitions(FString CsvText, TArray<FRunTownDefinition>& OutTowns, FText& OutError)
 {
     OutError = NSLOCTEXT("RunTown", "InvalidCsv", "마을 CSV의 열·식별자·태그·등장 구간·가중치 또는 건물 슬롯이 올바르지 않습니다.");
-    if (State.SchemaVersion != 1 || State.EncounterSelectionVersion != 1
-        || State.IsTownRun()) return false;
     const FCsvParser Parser(MoveTemp(CsvText));
     const FCsvParser::FRows& Rows = Parser.GetRows();
     const TCHAR* Headers[] =
@@ -193,8 +187,7 @@ bool RunTownLayout::LoadFromString(FString CsvText, FRunTargetState& State, FTex
         TEXT("슬롯 1"), TEXT("슬롯 2"), TEXT("슬롯 3"), TEXT("슬롯 4"), TEXT("슬롯 5"), TEXT("슬롯 6"), TEXT("슬롯 7"), TEXT("확인 사항")
     };
     if (Rows.Num() < 2 || Rows.Num() > 65 || !ProjectACsv::HasExactHeader(Rows, Headers)) return false;
-    FRunTargetState Candidate = State;
-    Candidate.TownSelectionVersion = 1;
+    TArray<FRunTownDefinition> Towns;
     for (int32 RowIndex = 1; RowIndex < Rows.Num(); ++RowIndex)
     {
         const TArray<const TCHAR*>& Row = Rows[RowIndex];
@@ -210,17 +203,45 @@ bool RunTownLayout::LoadFromString(FString CsvText, FRunTargetState& State, FTex
         if (Town.TownId.IsNone() || Name.IsEmpty() || Name.Len() > 64
             || !Town.TownTag.IsValid() || Town.TownTag.ToString() != Row[2]
             || !ParseWeight(Row[4], Town.Weight) || !GameplayTagCandidateSelection::ParseTagList(Row[5], Town.VisitTags)) return false;
-        for (int32 Slot = 0; Slot < SlotCount; ++Slot)
+        for (int32 Slot = 0; Slot < RunTownLayout::SlotCount; ++Slot)
         {
             FGameplayTagContainer SlotTags;
             if (Row[6 + Slot][0] == TEXT('\0') || !GameplayTagCandidateSelection::ParseTagList(Row[6 + Slot], SlotTags)) return false;
             Town.Slots.AddDefaulted_GetRef().EncounterTags = MoveTemp(SlotTags);
         }
-        Candidate.Towns.Add(MoveTemp(Town));
+        Towns.Add(MoveTemp(Town));
     }
     // A new Run needs at least one enabled town; never fall back to the legacy corridor flow.
     // 새 Run에는 활성 마을이 하나 이상 필요하며 이전 통로 흐름으로 대체하지 않습니다.
-    if (Candidate.Towns.IsEmpty()) return false;
+    if (Towns.IsEmpty()) return false;
+    OutTowns = MoveTemp(Towns);
+    OutError = FText::GetEmpty();
+    return true;
+}
+
+bool RunTownLayout::LoadDefinitions(TArray<FRunTownDefinition>& OutTowns, FText& OutError)
+{
+    FString CsvText;
+    return ReadTownCsv(CsvText, OutError) && ParseTownDefinitions(MoveTemp(CsvText), OutTowns, OutError);
+}
+
+bool RunTownLayout::Load(FRunTargetState& State, FText& OutError)
+{
+    FString CsvText;
+    return ReadTownCsv(CsvText, OutError) && LoadFromString(MoveTemp(CsvText), State, OutError);
+}
+
+bool RunTownLayout::LoadFromString(FString CsvText, FRunTargetState& State, FText& OutError)
+{
+    if (State.SchemaVersion != 1 || State.EncounterSelectionVersion != 1
+        || State.IsTownRun())
+    {
+        OutError = FText::FromString(TEXT("마을 정보를 적용할 수 없는 런 상태입니다."));
+        return false;
+    }
+    FRunTargetState Candidate = State;
+    Candidate.TownSelectionVersion = 1;
+    if (!ParseTownDefinitions(MoveTemp(CsvText), Candidate.Towns, OutError)) return false;
     if (!Validate(Candidate, OutError)) return false;
     State = MoveTemp(Candidate);
     OutError = FText::GetEmpty();

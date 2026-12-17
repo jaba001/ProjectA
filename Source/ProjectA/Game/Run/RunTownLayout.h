@@ -16,6 +16,9 @@ namespace RunTownLayout
     constexpr int32 MaximumTowns = 64;
 
     PROJECTA_API FGameplayTag GetBasicTownTag();
+    // Read active rows in CSV order without a Run, encounter pool or visit draw.
+    // 런과 인카운터 풀, 방문 추첨 없이 CSV 순서대로 활성 행을 읽습니다.
+    PROJECTA_API bool LoadDefinitions(TArray<FRunTownDefinition>& OutTowns, FText& OutError);
     PROJECTA_API bool Load(FRunTargetState& State, FText& OutError);
     PROJECTA_API bool LoadFromString(FString CsvText, FRunTargetState& State, FText& OutError);
     PROJECTA_API bool Validate(const FRunTargetState& State, FText& OutError);

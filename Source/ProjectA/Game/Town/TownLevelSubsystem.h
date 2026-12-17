@@ -10,6 +10,12 @@ class ULevelStreamingDynamic;
 class UTownThemeDataAsset;
 class USceneComponent;
 
+enum class ETownView
+{
+    Visit,
+    Preview
+};
+
 // Streams the visited town's authored level on this machine only; buildings are local presentation, so nothing replicates.
 // Combat hides the level (and restores the world lighting) without unloading it, so returning to the same town is instant.
 // Battles after a visit show the town's baked combat level around the fixed combat grid, also locally.
@@ -30,7 +36,8 @@ public:
 
     // Start showing the town; returns true once its level is visible (or when the town has no own level).
     // 마을 표시를 시작하며 레벨이 보이면(또는 고유 레벨이 없는 마을이면) true를 반환합니다.
-    bool ShowTown(FGameplayTag TownTag);
+    bool ShowTown(FGameplayTag TownTag, ETownView View = ETownView::Visit);
+    AActor* FindTownOverview(FGameplayTag TownTag) const;
     bool IsLoadingTown() const;
     void HideTown();
     FGameplayTag GetShownTownTag() const { return ShownTag; }
@@ -92,6 +99,7 @@ private:
     FHiddenGroup HiddenLighting;
     FHiddenGroup HiddenFloor;
     FGameplayTag LoadedTag;
+    ETownView LoadedView = ETownView::Visit;
     FGameplayTag ShownTag;
     FGameplayTag ArenaLoadedTag;
     TSet<FGameplayTag> ReportedMissingArenas;

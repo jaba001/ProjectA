@@ -1,9 +1,12 @@
 #include "Game/Town/TownLevelSubsystem.h"
 
+#include "Camera/CameraActor.h"
 #include "Components/AudioComponent.h"
 #include "Engine/Level.h"
 #include "Engine/LevelStreamingDynamic.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Game/Run/RunTownLayout.h"
 #include "Game/Town/TownThemeDataAsset.h"
 #include "Kismet/GameplayStatics.h"
 #include "ProjectA.h"
@@ -37,7 +40,22 @@ bool UTownLevelSubsystem::IsLoadingTown() const
     return StreamingLevel && !StreamingLevel->IsLevelLoaded();
 }
 
-bool UTownLevelSubsystem::ShowTown(FGameplayTag TownTag)
+AActor* UTownLevelSubsystem::FindTownOverview(FGameplayTag TownTag) const
+{
+    // An overview without a theme tag belongs to the basic town.
+    // 테마 태그가 없는 전경 카메라는 기본 마을에 속합니다.
+    AActor* Found = nullptr;
+    for (TActorIterator<ACameraActor> It(GetWorld()); It; ++It)
+    {
+        if (!It->ActorHasTag(TEXT("TownOverview"))) continue;
+        const bool bThemed = It->Tags.ContainsByPredicate([](const FName& Tag) { return Tag.ToString().StartsWith(TEXT("Town.Theme.")); });
+        const bool bMatches = bThemed ? It->ActorHasTag(TownTag.GetTagName()) : TownTag == RunTownLayout::GetBasicTownTag();
+        if (bMatches && (!Found || It->GetPathName() < Found->GetPathName())) Found = *It;
+    }
+    return Found;
+}
+
+bool UTownLevelSubsystem::ShowTown(FGameplayTag TownTag, ETownView View)
 {
     HideCombatArena();
     UTownThemeDataAsset* Theme = FindTheme(TownTag);
@@ -48,7 +66,8 @@ bool UTownLevelSubsystem::ShowTown(FGameplayTag TownTag)
         HideTown();
         return true;
     }
-    if (LoadedTag != TownTag || !StreamingLevel)
+    if (LoadedTag != TownTag || !StreamingLevel
+        || LoadedView != View)
     {
         HideTown();
         if (StreamingLevel)
@@ -60,9 +79,10 @@ bool UTownLevelSubsystem::ShowTown(FGameplayTag TownTag)
         bool bSuccess = false;
         // A stable instance name keeps the host and each client on the same package name for level visibility updates.
         // 고정 인스턴스 이름으로 호스트와 각 클라이언트의 레벨 표시 갱신 패키지 이름을 같게 둡니다.
-        const FString InstanceName = TEXT("TownTheme_") + TownTag.GetTagName().ToString().Replace(TEXT("."), TEXT("_"));
+        const FString InstanceName = View == ETownView::Visit ? TEXT("TownTheme_") + TownTag.GetTagName().ToString().Replace(TEXT("."), TEXT("_")) : FString();
         StreamingLevel = ULevelStreamingDynamic::LoadLevelInstanceBySoftObjectPtr(GetWorld(), Theme->Level, GetDefault<UProjectATownSettings>()->TownLevelOffset, FRotator::ZeroRotator, bSuccess, InstanceName);
         LoadedTag = TownTag;
+        LoadedView = View;
         ActiveTheme = Theme;
         if (!bSuccess || !StreamingLevel)
         {
@@ -95,7 +115,7 @@ void UTownLevelSubsystem::HandleLevelShown()
     if (ActiveTheme) StartAudio(*ActiveTheme);
     // Load the battle scenery while the player shops so the next combat does not wait for streaming.
     // 상점 이용 중에 전투 배경을 미리 읽어 다음 전투가 스트리밍을 기다리지 않게 합니다.
-    EnsureArenaLoaded(ShownTag, false);
+    if (LoadedView == ETownView::Visit) EnsureArenaLoaded(ShownTag, false);
     OnTownPresentationChanged.Broadcast();
 }
 
@@ -186,7 +206,10 @@ ULevelStreamingDynamic* UTownLevelSubsystem::EnsureArenaLoaded(FGameplayTag Town
 void UTownLevelSubsystem::UpdatePersistentVisibility()
 {
     const UProjectATownSettings* Settings = GetDefault<UProjectATownSettings>();
-    const bool bTownLighting = ShownTag.IsValid() && ActiveTheme && ActiveTheme->bReplacesWorldLighting;
+    // The preview map has no persistent lighting or combat grid.
+    // 미리보기 맵에는 퍼시스턴트 조명과 전투 그리드가 없습니다.
+    const bool bTownLighting = LoadedView == ETownView::Visit && ShownTag.IsValid()
+        && ActiveTheme && ActiveTheme->bReplacesWorldLighting;
     SetTaggedHidden(HiddenLighting, Settings->WorldLightingTag, bTownLighting || bArenaShown);
     SetTaggedHidden(HiddenFloor, Settings->CombatFloorTag, bArenaShown);
 }

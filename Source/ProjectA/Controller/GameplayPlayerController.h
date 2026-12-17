@@ -113,7 +113,6 @@ private:
     void ResetEncounterPresentation();
     void FinishEncounterPresentation(uint32 Generation);
     void RefreshTownPresentation(const FGameplayViewState& View);
-    AActor* FindTownOverview(FGameplayTag TownTag) const;
     // True while the overview accepts building picks: town visit, choosing, and not blending the camera.
     // 마을 방문 중 선택 단계이고 카메라 블렌드 중이 아닐 때 전경에서 건물을 고를 수 있습니다.
     bool CanPickTownBuildings(const FGameplayViewState& View) const;

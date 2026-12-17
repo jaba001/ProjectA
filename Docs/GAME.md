@@ -109,6 +109,8 @@
 
 ## 5 마을과 상점
 
+- 로컬 개발 플레이에서 콘솔(`~`)로 `DebugTown list`를 입력하면 활성 마을 목록이 나온다. `DebugTown 3`, `DebugTown 용암 마을`, `DebugTown Lava`, `DebugTown Town_Volcano`, `DebugTown Town.Theme.Volcano`는 모두 용암 마을을 연다. 번호는 활성 행 순서다.
+- `Development/DebugTown`은 런·상점 거래·저장 없이 마을 전경을 보여 준다. 직접 열거나 `DebugTown`만 입력하면 황금밀밭 마을이 나온다. 같은 명령으로 마을을 바꾸고 `open MainMenu`로 돌아간다.
 - 1구간은 황금밀밭 마을로 고정한다. 2~4구간은 초반, 5~7구간은 중반, 8구간부터는 후반이다. [TOWNS.csv](../DataCatalogs/TOWNS.csv)에서 활성 마을 40종의 등장 구간 태그와 가중치를 런 시작 시 고정한다. 여러 구간은 `|`로 연결한다.
 - 방문한 마을은 다른 구간에서도 제외한다. 남은 후보 중 한 곳을 가중치에 비례해 뽑고, 추가 구간에서 후반 후보를 모두 소진하면 후반 후보만 다시 채운다. 퀘스트 복귀는 새 방문으로 세지 않는다.
 - [마을별 확률표](TOWN_PROBABILITY_ASSETS.csv)는 기본 10구간을 모두 방문할 때의 이론값이다. 구간별 열은 이전 추첨 결과를 모두 고려한 확률이다. [마을 목록](TOWN_ASSETS.csv)에서 희귀로 분류한 4종의 가중치는 0.5~1, 일반 추첨 마을은 3~12다.
@@ -142,5 +144,5 @@
 | `Source/ProjectAEditor` | 에디터 도구·자동화 테스트, `Scripts/` Python 도구 |
 | `DataCatalogs/*.csv` | 밸런스·콘텐츠 데이터(런타임 로드) |
 | `Docs/*_ASSETS.csv` | 에셋·제작 현황 참고 목록(게임은 읽지 않음) |
-| `Content/User_JeHoon` | 프로젝트 에셋. `LEVEL/Core`에 MainMenu·Town, `LEVEL/Towns`에 마을 테마 레벨, `LEVEL/Arenas`에 마을 전투 레벨, `LEVEL/Development`에 DebugCombat |
+| `Content/User_JeHoon` | 프로젝트 에셋. `LEVEL/Core`에 MainMenu·Town, `LEVEL/Towns`에 마을 테마 레벨, `LEVEL/Arenas`에 마을 전투 레벨, `LEVEL/Development`에 DebugCombat·DebugTown |
 | `Config/DefaultGame.ini` | 오토배틀·상태이상 설정 |

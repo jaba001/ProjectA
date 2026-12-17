@@ -2,11 +2,9 @@
 
 #include "Combat/CombatManager.h"
 #include "Combat/Round/CombatRoundCoordinator.h"
-#include "Camera/CameraActor.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Game/Town/TownBuilding.h"
 #include "Game/Town/TownLevelSubsystem.h"
-#include "Game/Run/RunTownLayout.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
@@ -797,21 +795,6 @@ ATownBuilding* AGameplayPlayerController::FindTownQuestGiver(FGameplayTag TownTa
     return Found;
 }
 
-AActor* AGameplayPlayerController::FindTownOverview(FGameplayTag TownTag) const
-{
-    // Overview cameras carry "TownOverview" plus their theme tag name; an untagged one is the basic town's.
-    // 전경 카메라는 "TownOverview"와 테마 태그 이름을 가지며 테마가 없으면 기본 마을 카메라입니다.
-    AActor* Found = nullptr;
-    for (TActorIterator<ACameraActor> It(GetWorld()); It; ++It)
-    {
-        if (!It->ActorHasTag(TEXT("TownOverview"))) continue;
-        const bool bThemed = It->Tags.ContainsByPredicate([](const FName& Tag) { return Tag.ToString().StartsWith(TEXT("Town.Theme.")); });
-        const bool bMatches = bThemed ? It->ActorHasTag(TownTag.GetTagName()) : TownTag == RunTownLayout::GetBasicTownTag();
-        if (bMatches && (!Found || It->GetPathName() < Found->GetPathName())) Found = *It;
-    }
-    return Found;
-}
-
 void AGameplayPlayerController::RefreshTownPresentation(const FGameplayViewState& View)
 {
     const FRunEncounterProgress& Progress = View.EncounterProgress;
@@ -860,7 +843,7 @@ void AGameplayPlayerController::RefreshTownPresentation(const FGameplayViewState
         const int32 SlotIndex = Progress.Offers.IndexOfByPredicate([&Progress](const FRunEncounterOffer& Offer) { return Offer.EncounterId == Progress.SelectedEncounterId; });
         Target = FindTownBuilding(Progress.TownTag, SlotIndex);
     }
-    if (!Target) Target = FindTownOverview(View.PresentedTownTag);
+    if (!Target && TownLevels) Target = TownLevels->FindTownOverview(View.PresentedTownTag);
     PresentationPhase = View.Phase;
     PresentedEncounterId = Progress.SelectedEncounterId;
     PresentedCompletedCount = Progress.AfterCompletedNodeCount;

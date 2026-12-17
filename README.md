@@ -10,6 +10,7 @@ Unreal Engine 5.9 파티 오토배틀 로그라이트. 게임 규칙·구조는 
 
 | 진입점 | 용도 |
 |---|---|
+| 로컬 PIE·에디터 독립 실행 중 `~` → `DebugTown list` | [마을 전경 미리보기](Docs/GAME.md#5-마을과-상점). `DebugTown Lava` 또는 `DebugTown 용암 마을`로 바로 이동 |
 | 독립 게임 창 2개 → 멀티플레이 | 개발 협동(두 번째 창이 `127.0.0.1:7777`로 참가). [MULTIPLAYER](Docs/MULTIPLAYER.md) |
 | `UnrealEditor-Cmd -run=BalanceSim -nullrhi` | 밸런스 측정 자동 Run. [Scripts README](Source/ProjectAEditor/Scripts/README.md) |
 | `-CustomConfig=SteamDev -ProjectASteamDev` | Steam 480 연결 확인(Win64 Development 게임) |
