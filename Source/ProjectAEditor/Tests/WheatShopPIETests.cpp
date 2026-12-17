@@ -11,6 +11,7 @@
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunTownLayout.h"
+#include "Game/Town/TownLevelSubsystem.h"
 #include "Game/Town/TownBuilding.h"
 #include "HAL/FileManager.h"
 #include "ImageUtils.h"
@@ -54,6 +55,8 @@ namespace WheatShopPIE
         Helmets,
         Reenter,
         Restored,
+        Depart,
+        Arrive,
         Teardown
     };
 
@@ -120,6 +123,31 @@ namespace WheatShopPIE
             if (!Controller || !Run) return false;
             if (Run->GetPhase() == ERunPhase::None || Controller->IsShopPurchasePending()) return false;
             if (!RunId.IsValid()) RunId = Run->GetRunIdentity().RunId;
+            if (Step == EStep::Depart)
+            {
+                if (!RunEncounterPIE::PresentationReady(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
+                return Advance(EStep::Arrive, AdvanceToNextTown(Run));
+            }
+            if (Step == EStep::Arrive)
+            {
+                if (Controller->IsEncounterPresentationTransitioning())
+                {
+                    if (!bCapturedNext && !Capture(World, TEXT("06_NextLoading"))) return End();
+                    bCapturedNext = true;
+                    return false;
+                }
+                if (!RunEncounterPIE::PresentationReady(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
+                Test->TestTrue(TEXT("Both town loading screens appeared."), bCapturedArrival && bCapturedNext);
+                Test->TestEqual(TEXT("The next town is visible."), World->GetSubsystem<UTownLevelSubsystem>()->GetShownTownTag(), Run->GetEncounterProgress().TownTag);
+                Capture(World, TEXT("07_NextTown"));
+                return End();
+            }
+            if (Step == EStep::EnterWeapons && !bCapturedArrival
+                && Controller->IsEncounterPresentationTransitioning())
+            {
+                if (!Capture(World, TEXT("00_TownLoading"))) return End();
+                bCapturedArrival = true;
+            }
             if (Step == EStep::EnterWeapons || Step == EStep::EnterHelmets
                 || Step == EStep::Reenter)
             {
@@ -233,6 +261,7 @@ namespace WheatShopPIE
             if (Step == EStep::Restored)
             {
                 Test->TestTrue(TEXT("Returning to the weapon shop retains every rerolled offer."), OfferIds(Stock) == RerolledIds);
+                if (FParse::Param(FCommandLine::Get(), TEXT("ProjectATownLoadingReview"))) return Advance(EStep::Depart, Click(Shop, TEXT("LeaveButton")));
                 return End();
             }
             if (!Test->TestEqual(TEXT("Each stock action advances its revision exactly once."), Stock.Revision, ExpectedRevision)) return End();
@@ -331,6 +360,26 @@ namespace WheatShopPIE
             return GFrameCounter - FirstFrame >= 12 && FPlatformTime::Seconds() - VisibleSince >= 0.55;
         }
 
+        // Simulate the snapshot result only in this test's isolated save and let normal Continue select the destination.
+        // 테스트 전용 저장에서만 스냅샷 결과를 모의 처리하고 실제 계속 진행으로 목적지를 결정합니다.
+        bool AdvanceToNextTown(URunStateSubsystem* Run)
+        {
+            const FGameplayTag Previous = Run->GetEncounterProgress().TownTag;
+            if (!Test->TestTrue(TEXT("Skip the first quest."), Run->SkipPveQuest() && Run->GetNodes().IsValidIndex(1))) return false;
+            TMap<int32, float> Health;
+            TMap<int32, TArray<FRunConsumableStack>> Stock;
+            for (const FRunPartyMember& Member : Run->GetPartyMembers())
+            {
+                Health.Add(Member.SlotIndex, Member.CurrentHP);
+                Stock.Add(Member.SlotIndex, Member.Consumables);
+            }
+            if (!Test->TestTrue(TEXT("Begin the snapshot."), Run->BeginEncounter(Run->GetNodes()[1].NodeId) && Run->MarkCombatStarted())) return false;
+            if (!Test->TestTrue(TEXT("Commit a synthetic win and continue."), Run->CompleteEncounter(ECombatResult::Victory, Health, Stock) && Run->ContinueRun())) return false;
+            const FGameplayTag Next = Run->GetEncounterProgress().TownTag;
+            Test->AddInfo(Previous.ToString() + TEXT(" -> ") + Next.ToString());
+            return Test->TestTrue(TEXT("The next visit changes the destination."), Next.IsValid() && Next != Previous);
+        }
+
         bool Capture(UWorld* World, const FString& Name)
         {
             if (!TodoReviewWindowPlacement::Ensure(Test, World)) return false;
@@ -420,6 +469,8 @@ namespace WheatShopPIE
         double VisibleSince = 0.0;
         uint64 FirstFrame = 0;
         FGuid RunId;
+        bool bCapturedArrival = false;
+        bool bCapturedNext = false;
         FRunItemShopOffer Purchase;
         TArray<FName> RerolledIds;
         int32 ExpectedGold = 0;

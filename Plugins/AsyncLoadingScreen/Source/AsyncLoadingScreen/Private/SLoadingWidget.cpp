@@ -99,20 +99,20 @@ void SLoadingWidget::ConstructLoadingIcon(const FLoadingWidgetSettings& Settings
 	}
 	else if (Settings.LoadingIconType == ELoadingIconType::LIT_CircularThrobber)
 	{
-		// Loading Widget is SCircularThrobber
+		ThrobberBrush = Settings.CircularThrobberSettings.Image;
 		LoadingIcon = SNew(SCircularThrobber)
 			.NumPieces(Settings.CircularThrobberSettings.NumberOfPieces)
 			.Period(Settings.CircularThrobberSettings.Period)
 			.Radius(Settings.CircularThrobberSettings.Radius)
-			.PieceImage(&Settings.CircularThrobberSettings.Image);
+			.PieceImage(&ThrobberBrush);
 	}
 	else
 	{
-		// Loading Widget is SThrobber
+		ThrobberBrush = Settings.ThrobberSettings.Image;
 		LoadingIcon = SNew(SThrobber)
 			.NumPieces(Settings.ThrobberSettings.NumberOfPieces)
 			.Animate(GetThrobberAnimation(Settings.ThrobberSettings))
-			.PieceImage(&Settings.ThrobberSettings.Image);
+			.PieceImage(&ThrobberBrush);
 	}
 
 	// Set Loading Icon render transform

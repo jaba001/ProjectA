@@ -119,7 +119,7 @@ void AGameplayPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason
     bPresentationEnding = true;
     SetFocusedTownBuilding(nullptr);
     ResetEncounterPresentation();
-    if (UTownLevelSubsystem* TownLevels = GetWorld()->GetSubsystem<UTownLevelSubsystem>()) TownLevels->OnTownShown.Remove(TownLevelShownHandle);
+    if (UTownLevelSubsystem* TownLevels = GetWorld()->GetSubsystem<UTownLevelSubsystem>()) TownLevels->OnTownPresentationChanged.Remove(TownLevelShownHandle);
     GetWorldTimerManager().ClearTimer(BindStateTimer);
     if (GameplayState)
     {
@@ -728,6 +728,7 @@ bool AGameplayPlayerController::CanActivateRoundCamera() const
 
 void AGameplayPlayerController::ResetEncounterPresentation()
 {
+    TownLoadingScreen.Hide();
     GetWorldTimerManager().ClearTimer(EncounterPresentationTimer);
     ++PresentationGeneration;
     PresentationViewTarget.Reset();
@@ -818,11 +819,18 @@ void AGameplayPlayerController::RefreshTownPresentation(const FGameplayViewState
         PresentationPhase = View.Phase;
         return;
     }
-    // Wait for the town's own level; OnTownShown refreshes the flow once its buildings and cameras exist.
-    // 마을 고유 레벨을 기다리며 건물과 카메라가 생기면 OnTownShown이 흐름을 다시 갱신합니다.
-    if (TownLevels && !TownLevelShownHandle.IsValid()) TownLevelShownHandle = TownLevels->OnTownShown.AddUObject(this, &AGameplayPlayerController::RefreshGameplayFlow);
+    if (TownLevels && !TownLevelShownHandle.IsValid()) TownLevelShownHandle = TownLevels->OnTownPresentationChanged.AddUObject(this, &AGameplayPlayerController::RefreshGameplayFlow);
     if (TownLevels && !TownLevels->ShowTown(View.PresentedTownTag))
     {
+        if (TownLevels->IsLoadingTown())
+        {
+            // A stale blend must not dismiss the destination artwork while the next level is pending.
+            // 다음 레벨을 기다리는 동안 이전 카메라 전환이 목적지 그림을 닫지 않도록 합니다.
+            GetWorldTimerManager().ClearTimer(EncounterPresentationTimer);
+            ++PresentationGeneration;
+            PresentationViewTarget.Reset();
+            TownLoadingScreen.Show(GetWorld()->GetGameViewport(), View.PresentedTownTag);
+        }
         // Keep the world layout with picking locked while the level streams in, instead of flashing the full-screen fallback.
         // 레벨을 스트리밍하는 동안 전체 화면 대체 구성을 띄우지 않고 월드 구성을 유지하며 선택을 잠급니다.
         bWorldEncounterPresentation = true;
@@ -856,7 +864,11 @@ void AGameplayPlayerController::RefreshTownPresentation(const FGameplayViewState
     PresentationViewTarget = Target;
     bWorldEncounterPresentation = true;
     bEncounterPresentationTransition = GetViewTarget() != Target;
-    if (!bEncounterPresentationTransition) return;
+    if (!bEncounterPresentationTransition)
+    {
+        TownLoadingScreen.Hide();
+        return;
+    }
     SetViewTargetWithBlend(Target, 0.5f, VTBlend_Cubic);
     GetWorldTimerManager().SetTimer(EncounterPresentationTimer, FTimerDelegate::CreateUObject(this, &AGameplayPlayerController::FinishEncounterPresentation, PresentationGeneration), 0.5f, false);
 }
@@ -956,6 +968,7 @@ void AGameplayPlayerController::FinishEncounterPresentation(uint32 Generation)
     // Complete the local blend before exposing buttons, independently of purchase and save revisions.
     // 구매 및 저장 revision과 별개로 로컬 카메라 이동을 끝낸 뒤 버튼을 표시합니다.
     SetViewTargetWithBlend(PresentationViewTarget.Get(), 0.f);
+    TownLoadingScreen.Hide();
     bEncounterPresentationTransition = false;
     RefreshGameplayFlow();
 }

@@ -31,6 +31,7 @@ public:
     // Start showing the town; returns true once its level is visible (or when the town has no own level).
     // 마을 표시를 시작하며 레벨이 보이면(또는 고유 레벨이 없는 마을이면) true를 반환합니다.
     bool ShowTown(FGameplayTag TownTag);
+    bool IsLoadingTown() const;
     void HideTown();
     FGameplayTag GetShownTownTag() const { return ShownTag; }
 
@@ -40,9 +41,9 @@ public:
     void HideCombatArena();
     bool IsCombatArenaShown() const { return bArenaShown; }
 
-    // Fired when a requested town level becomes visible so presentation can bind its buildings and cameras.
-    // 요청한 마을 레벨이 보이게 되면 연출이 건물과 카메라를 연결하도록 알립니다.
-    FSimpleMulticastDelegate OnTownShown;
+    // Refresh presentation on visibility or failure so a failed stream cannot keep input locked.
+    // 레벨 표시 또는 실패 시 연출을 갱신해 스트리밍이 실패해도 입력 잠금을 해제합니다.
+    FSimpleMulticastDelegate OnTownPresentationChanged;
 
 private:
     UFUNCTION()

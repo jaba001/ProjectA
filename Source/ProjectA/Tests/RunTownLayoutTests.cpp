@@ -2,6 +2,12 @@
 
 #include "Misc/AutomationTest.h"
 #include "DataAsset/TargetRunDefinitionDataAsset.h"
+#include "Engine/Texture2D.h"
+#include "Game/Town/TownLevelSubsystem.h"
+#include "Game/Town/TownThemeDataAsset.h"
+#include "UI/Gameplay/TownLoadingScreen.h"
+#include "Widgets/Images/SImage.h"
+#include "Layout/Children.h"
 #include "Game/Run/RunEncounterPool.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunTownLayout.h"
@@ -18,6 +24,51 @@ namespace
         State.Groups = GetDefault<UTargetRunDefinitionDataAsset>()->Groups;
         return RunEncounterPool::Load(State, Error);
     }
+
+    bool HasTownIllustration(SWidget& Widget, const UTexture2D* Texture)
+    {
+        if (Widget.GetType() == TEXT("SImage"))
+        {
+            const FSlateBrush* Image = static_cast<SImage&>(Widget).GetImage();
+            if (Image && Image->GetResourceObject() == Texture) return true;
+        }
+        FChildren* Children = Widget.GetChildren();
+        for (int32 Index = 0; Index < Children->Num(); ++Index)
+        {
+            if (HasTownIllustration(Children->GetChildAt(Index).Get(), Texture)) return true;
+        }
+        return false;
+    }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunTownLoadingTest, "ProjectA.Run.Towns.LoadingIllustrations", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunTownLoadingTest::RunTest(const FString& Parameters)
+{
+    FRunTargetState State;
+    FText Error;
+    if (!TestTrue(TEXT("활성 마을을 읽는다"), PrepareTownRun(State, Error) && RunTownLayout::Load(State, Error))) return false;
+    TSet<FSoftObjectPath> Images;
+    for (const FRunTownDefinition& Town : State.Towns)
+    {
+        const FString Name = Town.TownName.ToString();
+        const UTownThemeDataAsset* Theme = UTownLevelSubsystem::FindTheme(Town.TownTag);
+        if (!TestNotNull(Name + TEXT(" 테마"), Theme)) return false;
+        FString Key = Theme->Level.GetAssetName();
+        if (!TestTrue(Name + TEXT(" 레벨 이름"), Key.RemoveFromStart(TEXT("Town_")))) return false;
+        const FSoftObjectPath Path = Theme->LoadingIllustration.ToSoftObjectPath();
+        TestEqual(Name + TEXT(" 도착지 레벨에 맞는 그림"), Path.GetLongPackageName(), TEXT("/Game/User_JeHoon/UI/Loading/Towns/T_Loading_") + Key);
+        Images.Add(Path);
+        const TSharedPtr<SWidget> Widget = FTownLoadingScreen::CreateWidget(Town.TownTag);
+        const UTexture2D* Texture = Theme->LoadingIllustration.Get();
+        if (!TestNotNull(Name + TEXT(" 텍스처"), Texture)) return false;
+        TestTrue(Name + TEXT(" 로딩 배경"), Widget && HasTownIllustration(*Widget, Texture));
+        TestTrue(Name + TEXT(" 원본 색상 및 UI 설정"), Texture->SRGB && Texture->LODGroup == TEXTUREGROUP_UI
+            && Texture->NeverStream);
+    }
+    TestEqual(TEXT("활성 마을마다 고유한 그림을 표시한다"), Images.Num(), State.Towns.Num());
+    AddInfo(FString::Printf(TEXT("도착지 그림 %d종 확인"), Images.Num()));
+    return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunTownPhaseTest, "ProjectA.Run.Towns.PhasesAndWeights", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

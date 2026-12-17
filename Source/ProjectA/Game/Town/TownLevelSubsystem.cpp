@@ -7,9 +7,11 @@
 #include "Game/Town/TownThemeDataAsset.h"
 #include "Kismet/GameplayStatics.h"
 #include "ProjectA.h"
+#include "Streaming/LevelStreamingDelegates.h"
 
 void UTownLevelSubsystem::Deinitialize()
 {
+    FLevelStreamingDelegates::OnLevelStreamingStateChanged.RemoveAll(this);
     StopAudio();
     if (StreamingLevel) StreamingLevel->OnLevelShown.RemoveAll(this);
     if (ArenaStreamingLevel) ArenaStreamingLevel->OnLevelShown.RemoveAll(this);
@@ -28,6 +30,11 @@ UTownThemeDataAsset* UTownLevelSubsystem::FindTheme(FGameplayTag TownTag)
         if (Theme && Theme->TownTag == TownTag) return Theme;
     }
     return nullptr;
+}
+
+bool UTownLevelSubsystem::IsLoadingTown() const
+{
+    return StreamingLevel && !StreamingLevel->IsLevelLoaded();
 }
 
 bool UTownLevelSubsystem::ShowTown(FGameplayTag TownTag)
@@ -64,7 +71,15 @@ bool UTownLevelSubsystem::ShowTown(FGameplayTag TownTag)
             return true;
         }
         StreamingLevel->OnLevelShown.AddDynamic(this, &UTownLevelSubsystem::HandleLevelShown);
+        FLevelStreamingDelegates::OnLevelStreamingStateChanged.RemoveAll(this);
+        FLevelStreamingDelegates::OnLevelStreamingStateChanged.AddWeakLambda(this, [this](UWorld*, const ULevelStreaming* Level, ULevel*, ELevelStreamingState, ELevelStreamingState State)
+        {
+            if (Level != StreamingLevel || State != ELevelStreamingState::FailedToLoad) return;
+            UE_LOG(LogProjectA, Warning, TEXT("Town streaming failed for %s."), *LoadedTag.ToString());
+            OnTownPresentationChanged.Broadcast();
+        });
     }
+    if (StreamingLevel->GetLevelStreamingState() == ELevelStreamingState::FailedToLoad) return true;
     StreamingLevel->SetShouldBeVisible(true);
     if (!StreamingLevel->IsLevelVisible()) return false;
     if (ShownTag != TownTag) HandleLevelShown();
@@ -75,12 +90,13 @@ void UTownLevelSubsystem::HandleLevelShown()
 {
     if (!StreamingLevel || !StreamingLevel->IsLevelVisible() || !StreamingLevel->ShouldBeVisible() || ShownTag == LoadedTag) return;
     ShownTag = LoadedTag;
+    FLevelStreamingDelegates::OnLevelStreamingStateChanged.RemoveAll(this);
     UpdatePersistentVisibility();
     if (ActiveTheme) StartAudio(*ActiveTheme);
     // Load the battle scenery while the player shops so the next combat does not wait for streaming.
     // 상점 이용 중에 전투 배경을 미리 읽어 다음 전투가 스트리밍을 기다리지 않게 합니다.
     EnsureArenaLoaded(ShownTag, false);
-    OnTownShown.Broadcast();
+    OnTownPresentationChanged.Broadcast();
 }
 
 void UTownLevelSubsystem::HideTown()

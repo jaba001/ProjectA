@@ -51,9 +51,7 @@ public class ProjectA : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "AssetRegistry", "ApplicationCore", "Json" });
         PublicDependencyModuleNames.Add("DeveloperSettings");
-        // Read the loading screen settings only when collecting editor cook dependencies.
-        // 에디터의 쿠킹 의존성 수집에서만 로딩 화면 설정을 참조합니다.
-        if (Target.bBuildEditor) PrivateDependencyModuleNames.Add("AsyncLoadingScreen");
+        PrivateDependencyModuleNames.Add("AsyncLoadingScreen");
         PublicDependencyModuleNames.Add("OnlineSubsystem");
         bool bSteamDevelopment = Target.Platform == UnrealTargetPlatform.Win64 && Target.Configuration != UnrealTargetConfiguration.Shipping && Target.Configuration != UnrealTargetConfiguration.Test;
         PublicDefinitions.Add("PROJECTA_WITH_STEAM_DEV=" + (bSteamDevelopment ? "1" : "0"));

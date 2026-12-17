@@ -152,30 +152,37 @@ void FAsyncLoadingScreenModule::SetupLoadingScreen(const FALoadingScreenSettings
 		}
 		else
 		{
-			const ULoadingScreenSettings* Settings = GetDefault<ULoadingScreenSettings>();
-
-			switch (LoadingScreenSettings.Layout)
-			{
-			case EAsyncLoadingScreenLayout::ALSL_Classic:
-				LoadingScreen.WidgetLoadingScreen = SNew(SClassicLayout, LoadingScreenSettings, Settings->Classic);
-				break;
-			case EAsyncLoadingScreenLayout::ALSL_Center:
-				LoadingScreen.WidgetLoadingScreen = SNew(SCenterLayout, LoadingScreenSettings, Settings->Center);
-				break;
-			case EAsyncLoadingScreenLayout::ALSL_Letterbox:
-				LoadingScreen.WidgetLoadingScreen = SNew(SLetterboxLayout, LoadingScreenSettings, Settings->Letterbox);
-				break;
-			case EAsyncLoadingScreenLayout::ALSL_Sidebar:
-				LoadingScreen.WidgetLoadingScreen = SNew(SSidebarLayout, LoadingScreenSettings, Settings->Sidebar);
-				break;
-			case EAsyncLoadingScreenLayout::ALSL_DualSidebar:
-				LoadingScreen.WidgetLoadingScreen = SNew(SDualSidebarLayout, LoadingScreenSettings, Settings->DualSidebar);
-				break;
-			}
+			LoadingScreen.WidgetLoadingScreen = CreateScreenWidget(LoadingScreenSettings);
 		}
 	}
 
 	GetMoviePlayer()->SetupLoadingScreen(LoadingScreen);
+}
+
+void FAsyncLoadingScreenModule::PrepareTravelScreen(const FALoadingScreenSettings& Screen)
+{
+	if (!IsMoviePlayerEnabled() || !UAsyncLoadingScreenLibrary::GetIsEnableLoadingScreen()) return;
+	bIsStartupLoadingScreen = false;
+	SetupLoadingScreen(Screen);
+}
+
+TSharedPtr<SWidget> FAsyncLoadingScreenModule::CreateScreenWidget(const FALoadingScreenSettings& Screen)
+{
+	const ULoadingScreenSettings* Settings = GetDefault<ULoadingScreenSettings>();
+	switch (Screen.Layout)
+	{
+	case EAsyncLoadingScreenLayout::ALSL_Classic:
+		return SNew(SClassicLayout, Screen, Settings->Classic);
+	case EAsyncLoadingScreenLayout::ALSL_Center:
+		return SNew(SCenterLayout, Screen, Settings->Center);
+	case EAsyncLoadingScreenLayout::ALSL_Letterbox:
+		return SNew(SLetterboxLayout, Screen, Settings->Letterbox);
+	case EAsyncLoadingScreenLayout::ALSL_Sidebar:
+		return SNew(SSidebarLayout, Screen, Settings->Sidebar);
+	case EAsyncLoadingScreenLayout::ALSL_DualSidebar:
+		return SNew(SDualSidebarLayout, Screen, Settings->DualSidebar);
+	}
+	return nullptr;
 }
 
 void FAsyncLoadingScreenModule::ShuffleMovies(TArray<FString>& MoviesList)

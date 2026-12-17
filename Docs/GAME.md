@@ -101,6 +101,7 @@
 - 방문한 마을은 다른 구간에서도 제외한다. 남은 후보 중 한 곳을 가중치에 비례해 뽑고, 추가 구간에서 후반 후보를 모두 소진하면 후반 후보만 다시 채운다. 퀘스트 복귀는 새 방문으로 세지 않는다.
 - [마을별 확률표](TOWN_PROBABILITY_ASSETS.csv)는 기본 10구간을 모두 방문할 때의 이론값이다. 구간별 열은 이전 추첨 결과를 모두 고려한 확률이다. [마을 목록](TOWN_ASSETS.csv)에서 희귀로 분류한 4종의 가중치는 0.5~1, 일반 추첨 마을은 3~12다.
 - `Town/Themes/DA_TownTheme_<이름>`이 태그와 소리, 마을(`LEVEL/Towns/Town_<이름>`), 전투장(`LEVEL/Arenas/Arena_<이름>`)을 연결한다. 테마 목록은 `DefaultGame.ini`의 `ProjectATownSettings.Themes`에 둔다.
+- 새 게임·이어하기와 마을 간 이동은 도착지 테마의 `LoadingIllustration`(`UI/Loading/Towns/T_Loading_<이름>`)을 표시한다. 마을 스트리밍과 카메라 전환이 끝나면 닫히며, 같은 마을의 상점 이동에는 표시하지 않는다.
 - `UTownLevelSubsystem`은 마을 방문 중 전투장을 미리 불러온다. 테마 조명 사용 시 `WorldLighting`, 전투장 표시 시 `CombatFloor`도 숨긴다. 전투장 배경은 충돌·내비게이션에 참여하지 않는다. 두 레벨은 로컬로 스트리밍한다.
 - 광장과 전투장에는 같은 마을 문장을 새긴다. 건축 모듈은 `Town/Architecture`, 표면은 ROG 원본 텍스처를 쓰는 `M_Armory`의 자식 `MI_TownAlloy`다. [에디터 제작 도구](../Source/ProjectAEditor/Scripts/README.md)로 구운 배치는 레벨에서 수정한다.
 - 마을별 퀘스트 담당자와 상인 7명의 종족·복식은 `TownResidents.py`의 `ROSTERS`에 둔다. 캐릭터와 대기 동작은 원본을 참조하고 `Town/Wardrobe`의 모자·망토·예복은 레벨에서 인물의 뼈에 연결한다.

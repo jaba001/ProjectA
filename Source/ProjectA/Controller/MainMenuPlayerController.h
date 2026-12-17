@@ -100,5 +100,6 @@ protected:
     bool HasRunLevel(FText& OutError) const;
 
 private:
+    void OpenRunLevel(const URunStateSubsystem& Run);
     bool StartManagedSolo(bool bConvert, FText& OutError);
 };

@@ -12,6 +12,7 @@
 #include "Modules/ModuleManager.h"
 
 struct FALoadingScreenSettings;
+class SWidget;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogAsyncLoadingScreen, Log, All);
 
@@ -63,6 +64,11 @@ public:
 	 * Is showing Startup Loading Screen?
 	 */
 	bool IsStartupLoadingScreen() { return bIsStartupLoadingScreen; }
+
+	// Reuse one configured layout for movie playback and non-blocking level streaming.
+	// 맵 전환과 비동기 레벨 스트리밍에서 같은 설정의 레이아웃을 사용합니다.
+	ASYNCLOADINGSCREEN_API void PrepareTravelScreen(const FALoadingScreenSettings& Screen);
+	static ASYNCLOADINGSCREEN_API TSharedPtr<SWidget> CreateScreenWidget(const FALoadingScreenSettings& Screen);
 
 private:
 	/**

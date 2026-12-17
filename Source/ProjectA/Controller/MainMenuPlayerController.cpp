@@ -4,6 +4,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Engine/GameInstance.h"
 #include "Game/Run/RunStateSubsystem.h"
+#include "UI/Gameplay/TownLoadingScreen.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
 #include "Misc/CommandLine.h"
@@ -118,6 +119,13 @@ void AMainMenuPlayerController::ShowCharacterCreationScreen()
     MainMenuRootWidget->PushMenuScreen(CharacterCreationWidgetClass);
 }
 
+void AMainMenuPlayerController::OpenRunLevel(const URunStateSubsystem& Run)
+{
+    const FRunEncounterProgress& Visit = Run.GetEncounterProgress();
+    if (Visit.IsTownVisit()) FTownLoadingScreen::PrepareTravel(Visit.TownTag);
+    UGameplayStatics::OpenLevel(this, TownLevelName);
+}
+
 bool AMainMenuPlayerController::StartNewGameFromParty(const TArray<FRunPartyMember>& PartyMembers, FText& OutError)
 {
     if (!HasRunLevel(OutError)) return false;
@@ -152,7 +160,7 @@ bool AMainMenuPlayerController::StartNewGameFromParty(const TArray<FRunPartyMemb
         return false;
     }
     RunState->EnableCheckpointSaving();
-    UGameplayStatics::OpenLevel(this, TownLevelName);
+    OpenRunLevel(*RunState);
     return true;
 }
 
@@ -165,7 +173,7 @@ bool AMainMenuPlayerController::ContinueSavedGame(FText& OutError)
     {
         return false;
     }
-    UGameplayStatics::OpenLevel(this, TownLevelName);
+    OpenRunLevel(*Run);
     return true;
 }
 
@@ -229,6 +237,6 @@ bool AMainMenuPlayerController::StartManagedSolo(bool bConvert, FText& OutError)
         Run->CloseManagedRun();
         return false;
     }
-    UGameplayStatics::OpenLevel(this, TownLevelName);
+    OpenRunLevel(*Run);
     return true;
 }

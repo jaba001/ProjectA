@@ -7,6 +7,7 @@
 #include "TownThemeDataAsset.generated.h"
 
 class USoundBase;
+class UTexture2D;
 class UWorld;
 
 // Visual and audio identity of one town theme: the authored level shown for its TOWNS.csv tag plus its sounds.
@@ -30,6 +31,11 @@ public:
     // 방문 중 스트리밍하는 제작 마을 레벨이며 건물·카메라·조명·장식을 담습니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Town")
     TSoftObjectPtr<UWorld> Level;
+
+    // Resolve only the destination artwork when travelling, even when several themes are already in memory.
+    // 여러 테마가 메모리에 있어도 이동할 때는 도착지 그림만 불러옵니다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Town")
+    TSoftObjectPtr<UTexture2D> LoadingIllustration;
 
     // The level brings its own sun, sky and fog, so the persistent world lighting is hidden while it is shown.
     // 레벨이 자체 태양·하늘·안개를 가지므로 표시 중에는 퍼시스턴트 월드 조명을 숨깁니다.
