@@ -15,6 +15,7 @@ class APartyPlayerController;
 class UCombatActionAuthority;
 class ADevelopmentCoopLobby;
 class URunStateSubsystem;
+struct FStreamableHandle;
 
 UCLASS()
 class PROJECTA_API AGameplayGameModeBase : public AGameModeBase
@@ -79,5 +80,8 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<AEncounterManager> EncounterManager;
 
+#if WITH_EDITOR
+    TSharedPtr<FStreamableHandle> FirstBattleEffects;
+#endif
     FTimerHandle InitializeTimer;
 };

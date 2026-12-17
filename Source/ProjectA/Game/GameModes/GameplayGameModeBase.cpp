@@ -22,6 +22,61 @@
 #include "Game/Development/DevelopmentCoopSubsystem.h"
 #include "GameFramework/GameSession.h"
 #include "Kismet/GameplayStatics.h"
+#if WITH_EDITOR
+#include "Combat/Round/CombatRoundTypes.h"
+#include "DataAsset/SkillDefinitionDataAsset.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
+#include "Game/Run/RunWeaponActives.h"
+#include "NiagaraSystem.h"
+#endif
+
+#if WITH_EDITOR
+namespace
+{
+    // Issue deferred Niagara compilation while travelling to the first town. The real encounter checks the final gear again.
+    // 첫 마을 이동 중 지연된 나이아가라 컴파일을 시작합니다. 실제 전투 준비에서 최종 장비를 다시 확인합니다.
+    TSharedPtr<FStreamableHandle> PrimeFirstBattleEffects(const URunStateSubsystem& Run)
+    {
+        if (!Run.GetCompletedNodes().IsEmpty()
+            || !Run.IsPveQuestAvailable()
+            || Run.GetTargetRunState().Groups.IsEmpty()) return nullptr;
+
+        TArray<FSoftObjectPath> Skills;
+        for (const FRunPartyMember& Member : Run.GetPartyMembers())
+        {
+            if (!Member.bCreated || Member.CurrentHP == 0.f) continue;
+            for (const FSoftObjectPath& Skill : Member.Skills) Skills.AddUnique(Skill);
+            for (const FRunEquipmentSlot& Slot : Member.Equipment.Slots)
+            {
+                if (Member.Items.IsValidIndex(Slot.ItemIndex)) RunWeaponActives::CollectPresentationAssets(Member.Items[Slot.ItemIndex].Tags, Skills);
+            }
+        }
+        for (const FRunMonsterDefinition& Monster : Run.GetTargetRunState().Groups[0].EnemyRoster) Skills.AddUnique(Monster.Skill);
+        TArray<FSoftObjectPath> Effects;
+        for (const FSoftObjectPath& Path : Skills)
+        {
+            const USkillDefinitionDataAsset* Skill = Cast<USkillDefinitionDataAsset>(Path.TryLoad());
+            FCombatRoundSkill Resolved;
+            FText Error;
+            if (!Skill || !Skill->ResolveRoundSkill(Resolved, Error)) continue;
+            if (!Resolved.Vfx.Niagara.IsNull()) Effects.AddUnique(Resolved.Vfx.Niagara.ToSoftObjectPath());
+            if (!Resolved.ImpactVfx.Niagara.IsNull()) Effects.AddUnique(Resolved.ImpactVfx.Niagara.ToSoftObjectPath());
+        }
+        if (Effects.IsEmpty()) return nullptr;
+        TSharedPtr<FStreamableHandle> Handle = UAssetManager::GetStreamableManager().RequestSyncLoad(Effects);
+        if (!Handle) return nullptr;
+        TArray<UObject*> Loaded;
+        Handle->GetLoadedAssets(Loaded);
+        for (UObject* Asset : Loaded)
+        {
+            UNiagaraSystem* System = Cast<UNiagaraSystem>(Asset);
+            if (IsValid(System) && System->HasOutstandingCompilationRequests(true)) System->PollForCompilationComplete();
+        }
+        return Handle;
+    }
+}
+#endif
 
 AGameplayGameModeBase::AGameplayGameModeBase()
 {
@@ -79,6 +134,27 @@ void AGameplayGameModeBase::PreLogin(const FString& Options, const FString& Addr
 void AGameplayGameModeBase::BeginPlay()
 {
     Super::BeginPlay();
+#if WITH_EDITOR
+    if (FApp::CanEverRender()
+        && GetWorld()->WorldType == EWorldType::Game
+        && GetNetMode() == NM_Standalone
+        && GetGameInstance())
+    {
+        if (URunStateSubsystem* Run = GetGameInstance()->GetSubsystem<URunStateSubsystem>())
+        {
+            FirstBattleEffects = PrimeFirstBattleEffects(*Run);
+            if (FirstBattleEffects)
+            {
+                Run->OnRunStateChanged.AddWeakLambda(this, [this, Run]()
+                {
+                    if (Run->GetPhase() != ERunPhase::Combat && Run->GetCompletedNodes().IsEmpty()) return;
+                    FirstBattleEffects.Reset();
+                    Run->OnRunStateChanged.RemoveAll(this);
+                });
+            }
+        }
+    }
+#endif
     if (HasAuthority())
     {
         // Wait for placed grids and the player controller to complete BeginPlay.
@@ -438,6 +514,10 @@ void AGameplayGameModeBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     GetWorldTimerManager().ClearTimer(InitializeTimer);
     URunStateSubsystem* Run = GetGameInstance() ? GetGameInstance()->GetSubsystem<URunStateSubsystem>() : nullptr;
+#if WITH_EDITOR
+    if (Run) Run->OnRunStateChanged.RemoveAll(this);
+    FirstBattleEffects.Reset();
+#endif
     if (Run && Run->IsManagedRun())
     {
         // Stop actors and callbacks before releasing the execution lease retained by the GameInstance.
