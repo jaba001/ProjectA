@@ -286,7 +286,11 @@ namespace
         const FText Attachment = FText::Format(NSLOCTEXT("RunItem", "EquipmentDescription", "장착 위치: {0}{1}"), FText::Join(FText::FromString(TEXT(" · ")), Labels),
             bTwoHanded ? NSLOCTEXT("RunItem", "OccupiesBothHands", " · 양손 슬롯 사용") : FText::GetEmpty());
         OutText = Attachment;
-        if (OutProfile->AmmoCapacity > 0 && Item.AmmoCapacity == 0)
+        if (!bTwoHanded && Item.Tags.HasTag(EquipmentCombatRules::CommonBowTag))
+        {
+            OutText = FText::Format(FText::FromString(TEXT("{0}\n보조 무기는 화살통만 가능합니다.\n다른 보조 무기는 가방으로 옮깁니다.")), Attachment);
+        }
+        else if (OutProfile->AmmoCapacity > 0 && Item.AmmoCapacity == 0)
         {
             OutText = FText::Format(FText::FromString(TEXT("{0}\n탄약 {1}발 · 새 전투 시작 시 보충")), Attachment, FText::AsNumber(OutProfile->AmmoCapacity));
         }

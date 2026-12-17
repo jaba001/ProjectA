@@ -78,7 +78,30 @@ namespace
     }
 }
 
-bool RunEquipmentRules::Validate(const FRunPartyMember& Member, FText& OutError)
+// Inspect actual anchors so a single two-handed item never conflicts with itself.
+// 양손 장비 한 개를 두 아이템으로 보지 않도록 실제 장착 기준 슬롯만 확인합니다.
+static int32 FindBowConflict(const FRunPartyMember& Member)
+{
+    const FGameplayTag Main = URunEquipmentCatalog::GetWeaponSlot(0);
+    const FGameplayTag Off = URunEquipmentCatalog::GetWeaponSlot(1);
+    bool bBow = false;
+    int32 Incompatible = INDEX_NONE;
+    for (const FRunEquipmentSlot& Slot : Member.Equipment.Slots)
+    {
+        if (!Member.Items.IsValidIndex(Slot.ItemIndex)) continue;
+        const FGameplayTagContainer& Tags = Member.Items[Slot.ItemIndex].Tags;
+        if (Slot.SlotTag == Main) bBow = Tags.HasTag(EquipmentCombatRules::CommonBowTag);
+        if (Slot.SlotTag == Off && !Tags.HasTag(EquipmentCombatRules::QuiverTag)) Incompatible = Slot.ItemIndex;
+    }
+    return bBow ? Incompatible : INDEX_NONE;
+}
+
+static void StowOffHand(FRunPartyMember& Member, int32 ItemIndex)
+{
+    Member.Equipment.Slots.RemoveAll([ItemIndex](const FRunEquipmentSlot& Slot) { return Slot.ItemIndex == ItemIndex; });
+}
+
+static bool ValidateEquipmentSlots(const FRunPartyMember& Member, FText& OutError)
 {
     OutError = NSLOCTEXT("RunEquipment", "InvalidState", "저장된 장비 슬롯 또는 보유 아이템 연결이 올바르지 않습니다.");
     const FRunEquipmentState& State = Member.Equipment;
@@ -123,6 +146,14 @@ bool RunEquipmentRules::Validate(const FRunPartyMember& Member, FText& OutError)
     return true;
 }
 
+bool RunEquipmentRules::Validate(const FRunPartyMember& Member, FText& OutError)
+{
+    if (!ValidateEquipmentSlots(Member, OutError)) return false;
+    if (FindBowConflict(Member) == INDEX_NONE) return true;
+    OutError = FText::FromString(TEXT("활을 장착한 동안 보조 무기 칸에는 화살통만 장착할 수 있습니다."));
+    return false;
+}
+
 int32 RunEquipmentRules::FindItemIndexAtSlot(const FRunPartyMember& Member, FGameplayTag Slot)
 {
     const URunEquipmentCatalog& Catalog = URunEquipmentCatalog::Get();
@@ -140,9 +171,8 @@ bool RunEquipmentRules::IsItemEquipped(const FRunPartyMember& Member, int32 Item
     return Member.Equipment.Slots.ContainsByPredicate([ItemIndex](const FRunEquipmentSlot& Slot) { return Slot.ItemIndex == ItemIndex; });
 }
 
-bool RunEquipmentRules::BuildEquippedSkills(const FRunPartyMember& Member, TArray<FSoftObjectPath>& OutSkills, FText& OutError)
+static bool CollectEquipmentSkills(const FRunPartyMember& Member, TArray<FSoftObjectPath>& OutSkills, FText& OutError)
 {
-    if (!Validate(Member, OutError)) return false;
     TArray<FSoftObjectPath> Candidate;
     TSet<FName> SkillIds;
     const auto AppendSource = [&Candidate, &SkillIds, &OutError](const TArray<FSoftObjectPath>& Paths)
@@ -179,12 +209,53 @@ bool RunEquipmentRules::BuildEquippedSkills(const FRunPartyMember& Member, TArra
         if (!AppendSource(Item.GrantedSkills)) return false;
     }
     if (Member.Equipment.ConditionalSkillVersion == 1 && !AppendConditionalSkills(Member, Candidate, OutError)) return false;
-    if (Member.Equipment.ConditionalSkillVersion == 2 && !AppendIntrinsicSkills(Member, Candidate, OutError)) return false;
+    if (Member.Equipment.ConditionalSkillVersion == 2 && !RunEquipmentRules::AppendIntrinsicSkills(Member, Candidate, OutError)) return false;
     // Any equipment skill replaces the innate unarmed attack, which returns once no equipment skill remains.
     // 장비 스킬이 하나라도 있으면 기본 비무장 공격을 빼고, 장비 스킬이 모두 사라지면 다시 돌려줍니다.
     if (Candidate.Num() > InnateCount) Candidate.RemoveAt(0, InnateCount);
     OutSkills = MoveTemp(Candidate);
     OutError = FText::GetEmpty();
+    return true;
+}
+
+bool RunEquipmentRules::BuildEquippedSkills(const FRunPartyMember& Member, TArray<FSoftObjectPath>& OutSkills, FText& OutError)
+{
+    return Validate(Member, OutError) && CollectEquipmentSkills(Member, OutSkills, OutError);
+}
+
+bool RunEquipmentRules::RestoreBowLoadout(const FRunPartyMember& Member, TOptional<FRunPartyMember>& OutRestored, FText& OutError)
+{
+    OutRestored.Reset();
+    const int32 Conflict = FindBowConflict(Member);
+    if (Conflict == INDEX_NONE) return true;
+    if (!ValidateEquipmentSlots(Member, OutError)) return false;
+    // Only migrate a previously valid pair. Do not repair unrelated corrupt skills or duplicate slots.
+    // 이전에 유효했던 조합만 변환하고 별개의 스킬 오류나 중복 슬롯은 복구하지 않습니다.
+    if (!Member.InnateSkills.IsEmpty())
+    {
+        TArray<FSoftObjectPath> Expected;
+        if (!CollectEquipmentSkills(Member, Expected, OutError)) return false;
+        if (Member.Skills != Expected)
+        {
+            TArray<FSoftObjectPath> WithoutInnate = Member.Skills;
+            WithoutInnate.RemoveAll([&Member](const FSoftObjectPath& Path) { return Member.InnateSkills.Contains(Path); });
+            if (WithoutInnate != Expected)
+            {
+                OutError = FText::FromString(TEXT("저장된 활과 보조 무기의 스킬 구성이 올바르지 않습니다."));
+                return false;
+            }
+        }
+    }
+    if (Member.Equipment.Revision == MAX_int32)
+    {
+        OutError = FText::FromString(TEXT("저장된 장비 변경 횟수가 한도에 도달했습니다."));
+        return false;
+    }
+    FRunPartyMember Candidate = Member;
+    StowOffHand(Candidate, Conflict);
+    ++Candidate.Equipment.Revision;
+    if (!Candidate.InnateSkills.IsEmpty() && !BuildEquippedSkills(Candidate, Candidate.Skills, OutError)) return false;
+    OutRestored = MoveTemp(Candidate);
     return true;
 }
 
@@ -261,9 +332,16 @@ bool RunEquipmentRules::Apply(FRunPartyMember& Member, const FRunEquipmentComman
     Candidate.ConditionalSkillVersion = 2;
     ++Candidate.Revision;
     FRunPartyMember Validated = Member;
-    Validated.Equipment = Candidate;
+    Validated.Equipment = MoveTemp(Candidate);
+    // Equipping a bow stows the previous off-hand. An incompatible off-hand drop must leave the bow in place.
+    // 활을 장착할 때만 기존 보조 장비를 가방에 넣고, 호환되지 않는 보조 장비를 끌어 놓으면 활을 유지합니다.
+    if (Command.TargetSlot == URunEquipmentCatalog::GetWeaponSlot(0))
+    {
+        const int32 Conflict = FindBowConflict(Validated);
+        if (Conflict != INDEX_NONE) StowOffHand(Validated, Conflict);
+    }
     if (!Validate(Validated, OutError)) return false;
-    if (!Member.InnateSkills.IsEmpty() && !BuildEquippedSkills(Validated, Validated.Skills, OutError)) return false;
+    if (!Member.InnateSkills.IsEmpty() && !CollectEquipmentSkills(Validated, Validated.Skills, OutError)) return false;
     Member = MoveTemp(Validated);
     OutError = FText::GetEmpty();
     return true;

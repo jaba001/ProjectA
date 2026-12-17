@@ -3,6 +3,7 @@
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "DataAsset/RunEncounterPoolDataAsset.h"
 #include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunWeaponActives.h"
 #include "Types/GameplayTagCandidateSelection.h"
 
 namespace
@@ -68,6 +69,62 @@ void RunContentMigration::DropUnarmedBesideWeapons(URunSaveGame& Save)
         WithoutInnate.RemoveAll([&Member](const FSoftObjectPath& Path) { return Member.InnateSkills.Contains(Path); });
         if (WithoutInnate == Expected) Member.Skills = MoveTemp(Expected);
     }
+}
+
+static TSet<FName> CollectLoadoutSkillIds(const FRunPartyMember& Member)
+{
+    TSet<FName> Ids;
+    for (const FSoftObjectPath& Path : Member.Skills)
+    {
+        const USkillDefinitionDataAsset* Skill = Cast<USkillDefinitionDataAsset>(Path.TryLoad());
+        FCombatRoundSkill Definition;
+        FText Error;
+        if (Skill && Skill->ResolveRoundSkill(Definition, Error)) Ids.Add(Definition.SkillId);
+    }
+    for (const FRunEquipmentSlot& Slot : Member.Equipment.Slots)
+    {
+        for (const auto& Active : RunWeaponActives::Preview(Member.Items[Slot.ItemIndex].Tags)) Ids.Add(Active.Tag.GetTagName());
+    }
+    return Ids;
+}
+
+bool RunContentMigration::RestoreBowLoadouts(URunSaveGame& Save, FText& OutError)
+{
+    FCombatCheckpointData& Checkpoint = Save.CombatCheckpoint;
+    for (FRunPartyMember& Member : Save.Party)
+    {
+        TOptional<FRunPartyMember> Restored;
+        if (!RunEquipmentRules::RestoreBowLoadout(Member, Restored, OutError)) return false;
+        if (!Restored.IsSet()) continue;
+        FRunPartyMember& Candidate = Restored.GetValue();
+        // Keep the checkpoint consistent and cancel only a skill lost with the off-hand item.
+        // 전투 저장과 장비 구성을 일치시키고 해제된 보조 장비로 인해 사라진 스킬 예약만 취소합니다.
+        for (FCombatCheckpointUnit& Unit : Checkpoint.Units)
+        {
+            if (Unit.Team != ETeam::Player || Unit.PartySlot != Member.SlotIndex) continue;
+            OutError = FText::FromString(TEXT("전투 저장의 활 장비와 스킬 구성을 갱신할 수 없습니다."));
+            if (Unit.Skills != Member.Skills) return false;
+            if (Unit.Skills != Candidate.Skills)
+            {
+                Unit.Skills = Candidate.Skills;
+                const USkillDefinitionDataAsset* First = Unit.Skills.IsEmpty() ? nullptr : Cast<USkillDefinitionDataAsset>(Unit.Skills[0].TryLoad());
+                Unit.DefaultAttackAbility = First ? FSoftObjectPath(First->AbilityClass.Get()) : FSoftObjectPath();
+            }
+            for (FCombatCheckpointRoundPlan& Plan : Checkpoint.RoundPlans)
+            {
+                if (Plan.UnitId != Unit.RoundUnitId || Plan.Command.SkillId.IsNone()) continue;
+                if (!CollectLoadoutSkillIds(Member).Contains(Plan.Command.SkillId) || CollectLoadoutSkillIds(Candidate).Contains(Plan.Command.SkillId)) continue;
+                if (Checkpoint.PlanRevision < 1 || Checkpoint.PlanRevision >= MAX_int32 - 1) return false;
+                Plan.Command = FCombatRoundCommand();
+                Plan.Command.UnitId = Plan.UnitId;
+                if (!Unit.bDead && Unit.PartyControlMode == EPartyControlMode::Human) Plan.bReady = false;
+                ++Checkpoint.PlanRevision;
+            }
+        }
+        Member = MoveTemp(Candidate);
+    }
+    OutError = FText::GetEmpty();
+    return true;
 }
 
 bool RunContentMigration::RemoveDeletedSkills(URunSaveGame& Save, FText& OutError)

@@ -166,6 +166,7 @@ USaveGame* FRunCheckpointStorage::Load(const FString& Slot, FText& OutError, FSt
     if (URunSaveGame* RunSave = Cast<URunSaveGame>(Save))
     {
         if (!RunContentMigration::RemoveDeletedSkills(*RunSave, OutError)) return nullptr;
+        if (!RunContentMigration::RestoreBowLoadouts(*RunSave, OutError)) return nullptr;
         RunContentMigration::DropUnarmedBesideWeapons(*RunSave);
     }
     if (Save)

@@ -233,13 +233,16 @@ namespace WheatShopPIE
                 const int32 Members = View.PartyMembers.FilterByPredicate([](const FRunPartyMember& Member) { return Member.bCreated; }).Num();
                 if (!Test->TestEqual(TEXT("All four party members were created."), Members, 4)) return End();
                 if (!Capture(World, TEXT("01_Weapons"))) return End();
-                // Buy a later card to verify that its own button targets the correct offer.
-                // 뒤쪽 상품의 구매 버튼이 해당 상품을 정확히 처리하는지 검증합니다.
+                // Prefer a real bow offer to exercise the starting shield being returned to the inventory.
+                // 시작 방패가 가방으로 돌아가는 경로를 검증하도록 실제 진열에서 활을 우선 구매합니다.
+                const FGameplayTag Bow = FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Bow.Common"));
                 int32 Selected = INDEX_NONE;
                 for (int32 Index = 0; Index < Stock.Offers.Num(); ++Index)
                 {
                     const FRunItemShopOffer& Offer = Stock.Offers[Index];
-                    if (!Offer.bSold && Offer.Item.Price <= Buyer->Gold - Stock.RerollPrice) Selected = Index;
+                    if (Offer.bSold || Offer.Item.Price > Buyer->Gold - Stock.RerollPrice) continue;
+                    Selected = Index;
+                    if (Offer.Item.Tags.HasTag(Bow)) break;
                 }
                 if (!Test->TestTrue(TEXT("Stock has a weapon affordable alongside one reroll."), Selected != INDEX_NONE)) return End();
                 Purchase = Stock.Offers[Selected];
@@ -307,6 +310,11 @@ namespace WheatShopPIE
                 if (!Test->TestEqual(TEXT("The equip request advanced the equipment revision."), Buyer->Equipment.Revision, ExpectedEquipmentRevision)) return End();
                 const int32 EquippedIndex = RunEquipmentRules::FindItemIndexAtSlot(*Buyer, URunEquipmentCatalog::GetWeaponSlot(Hand));
                 if (!Test->TestEqual(TEXT("The selected hand holds the purchased item."), EquippedIndex, ExpectedItems - 1)) return End();
+                if (Purchase.Item.Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Bow.Common"))))
+                {
+                    const int32 OffHand = RunEquipmentRules::FindItemIndexAtSlot(*Buyer, URunEquipmentCatalog::GetWeaponSlot(1));
+                    if (!Test->TestEqual(TEXT("The bow leaves the starting shield in the bag."), OffHand, INDEX_NONE)) return End();
+                }
                 if (!Capture(World, TEXT("02b_Equipped"))) return End();
                 UWidget* SlotWidget = HandCell(Gear);
                 if (!CheckIcon(SlotWidget, Purchase.Item) || !CaptureTooltip(World, SlotWidget, TEXT("02c_EquippedDetails"))) return End();
