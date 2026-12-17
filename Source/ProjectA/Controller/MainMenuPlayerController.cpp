@@ -57,10 +57,15 @@ void AMainMenuPlayerController::BeginPlay()
         UE_LOG(LogProjectA, Warning, TEXT("[MainMenuPlayerController] MainMenuRootWidgetClass is not set. Using native fallback."));
     }
 
-    if (!MainMenuScreenWidgetClass)
+    if (!MainMenuScreenWidgetClass || MainMenuScreenWidgetClass == UMainMenuScreenWidget::StaticClass())
     {
-        MainMenuScreenWidgetClass = UMainMenuScreenWidget::StaticClass();
-        UE_LOG(LogProjectA, Warning, TEXT("[MainMenuPlayerController] MainMenuScreenWidgetClass is not set. Using native fallback."));
+        UE_LOG(LogProjectA, Warning, TEXT("메인 메뉴 클래스가 지정되지 않아 기본 위젯 블루프린트를 불러옵니다."));
+        MainMenuScreenWidgetClass = LoadClass<UMainMenuScreenWidget>(nullptr, TEXT("/Game/User_JeHoon/UI/MainMenu/WBP_MainMenuScreenWidget.WBP_MainMenuScreenWidget_C"));
+        if (!MainMenuScreenWidgetClass)
+        {
+            UE_LOG(LogProjectA, Error, TEXT("메인 메뉴 위젯 블루프린트를 불러올 수 없습니다."));
+            return;
+        }
     }
 
     if (!CharacterCreationWidgetClass)

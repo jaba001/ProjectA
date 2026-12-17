@@ -7,126 +7,57 @@
 	"parentClass": "UCommonActivatableWidget",
 	"generateNativeSource": false,
 	"widgets": [
-		{
-			"name": "RootOverlay",
-			"type": "Overlay",
-			"parent": ""
-		},
-		{
-			"name": "Image_Background",
-			"type": "Image",
-			"parent": "RootOverlay",
-			"bind": true,
-			"horizontalAlignment": "Fill",
-			"verticalAlignment": "Fill",
-			"color": [0.12, 0.12, 0.12, 1.0]
-		},
-		{
-			"name": "MenuBox",
-			"type": "VerticalBox",
-			"parent": "RootOverlay",
-			"horizontalAlignment": "Center",
-			"verticalAlignment": "Center"
-		},
-		{
-			"name": "Text_Title",
-			"type": "TextBlock",
-			"parent": "MenuBox",
-			"bind": true,
-			"text": "Auto Squard Fight",
-			"horizontalAlignment": "Center",
-			"padding": [0.0, 0.0, 0.0, 24.0]
-		},
-		{
-			"name": "Button_NewGame",
-			"type": "Button",
-			"parent": "MenuBox",
-			"bind": true,
-			"horizontalAlignment": "Fill",
-			"padding": [0.0, 4.0, 0.0, 4.0]
-		},
-		{
-			"name": "Text_NewGame",
-			"type": "TextBlock",
-			"parent": "Button_NewGame",
-			"text": "게임 시작",
-			"padding": [24.0, 12.0, 24.0, 12.0]
-		},
-		{
-			"name": "ContinueRow",
-			"type": "HorizontalBox",
-			"parent": "MenuBox",
-			"horizontalAlignment": "Fill",
-			"padding": [0.0, 4.0, 0.0, 4.0]
-		},
-		{
-			"name": "Button_Continue",
-			"type": "Button",
-			"parent": "ContinueRow",
-			"bind": true,
-			"sizeRule": "Fill",
-			"fill": 1.0,
-			"verticalAlignment": "Center"
-		},
-		{
-			"name": "Text_Continue",
-			"type": "TextBlock",
-			"parent": "Button_Continue",
-			"text": "이어하기",
-			"padding": [24.0, 12.0, 24.0, 12.0]
-		},
-		{
-			"name": "SurrenderSize",
-			"type": "SizeBox",
-			"parent": "ContinueRow",
-			"sizeRule": "Auto",
-			"widthOverride": 104.0,
-			"heightOverride": 40.0,
-			"verticalAlignment": "Center",
-			"padding": [8.0, 0.0, 0.0, 0.0]
-		},
-		{
-			"name": "Button_Surrender",
-			"type": "Button",
-			"parent": "SurrenderSize",
-			"bind": true
-		},
-		{
-			"name": "Text_Surrender",
-			"type": "TextBlock",
-			"parent": "Button_Surrender",
-			"text": "항복하기",
-			"padding": [10.0, 8.0, 10.0, 8.0]
-		},
-		{
-			"name": "Button_Options",
-			"type": "Button",
-			"parent": "MenuBox",
-			"bind": true,
-			"horizontalAlignment": "Fill",
-			"padding": [0.0, 4.0, 0.0, 4.0]
-		},
-		{
-			"name": "Text_Options",
-			"type": "TextBlock",
-			"parent": "Button_Options",
-			"text": "Options",
-			"padding": [24.0, 12.0, 24.0, 12.0]
-		},
-		{
-			"name": "Button_Quit",
-			"type": "Button",
-			"parent": "MenuBox",
-			"bind": true,
-			"horizontalAlignment": "Fill",
-			"padding": [0.0, 4.0, 0.0, 4.0]
-		},
-		{
-			"name": "Text_Quit",
-			"type": "TextBlock",
-			"parent": "Button_Quit",
-			"text": "Quit",
-			"padding": [24.0, 12.0, 24.0, 12.0]
-		}
+		{"name": "Matte", "type": "Border", "parent": "", "color": [0.002,0.01,0.012,1]},
+		{"name": "FitScreen", "type": "ScaleBox", "parent": "Matte", "padding": [0,0,0,0]},
+		{"name": "Page", "type": "SizeBox", "parent": "FitScreen", "widthOverride": 1680, "heightOverride": 945},
+		{"name": "RootOverlay", "type": "Overlay", "parent": "Page", "horizontalAlignment": "Fill", "verticalAlignment": "Fill"},
+		{"name": "Image_Background", "type": "Image", "parent": "RootOverlay", "bind": true, "horizontalAlignment": "Fill", "verticalAlignment": "Fill"},
+		{"name": "Header", "type": "SizeBox", "parent": "RootOverlay", "horizontalAlignment": "Left", "verticalAlignment": "Top", "widthOverride": 785, "heightOverride": 184, "padding": [53,75,0,0]},
+		{"name": "Wordmark", "type": "HorizontalBox", "parent": "Header", "horizontalAlignment": "Fill", "verticalAlignment": "Fill"},
+		{"name": "Image_Compass", "type": "Image", "parent": "Wordmark"},
+		{"name": "FitTitle", "type": "ScaleBox", "parent": "Wordmark", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "sizeRule": "Fill", "padding": [6,0,0,0]},
+		{"name": "Text_Title", "type": "TextBlock", "parent": "FitTitle", "bind": true, "horizontalAlignment": "Left", "text": "Auto Squard Fight", "fontSize": 62},
+		{"name": "MenuBox", "type": "VerticalBox", "parent": "RootOverlay", "horizontalAlignment": "Left", "verticalAlignment": "Top", "padding": [62,286,0,0]},
+		{"name": "ContinueRow", "type": "HorizontalBox", "parent": "MenuBox", "horizontalAlignment": "Left"},
+		{"name": "Button_Continue", "type": "Button", "parent": "ContinueRow", "bind": true, "horizontalAlignment": "Left"},
+		{"name": "Content_Continue", "type": "HorizontalBox", "parent": "Button_Continue", "horizontalAlignment": "Left", "padding": [0,9,0,9]},
+		{"name": "Image_Marker_Continue", "type": "Image", "parent": "Content_Continue"},
+		{"name": "Text_Continue", "type": "TextBlock", "parent": "Content_Continue", "text": "이어하기", "fontSize": 40, "padding": [12,0,17,0]},
+		{"name": "Image_Rule_Continue", "type": "Image", "parent": "Content_Continue"},
+		{"name": "Button_Surrender", "type": "Button", "parent": "ContinueRow", "bind": true, "horizontalAlignment": "Left"},
+		{"name": "Content_Surrender", "type": "HorizontalBox", "parent": "Button_Surrender", "horizontalAlignment": "Left", "padding": [12,12,12,12]},
+		{"name": "Image_Marker_Surrender", "type": "Image", "parent": "Content_Surrender"},
+		{"name": "Text_Surrender", "type": "TextBlock", "parent": "Content_Surrender", "text": "항복하기", "fontSize": 24, "padding": [5,0,0,0]},
+		{"name": "Button_NewGame", "type": "Button", "parent": "MenuBox", "bind": true, "horizontalAlignment": "Left"},
+		{"name": "Content_NewGame", "type": "HorizontalBox", "parent": "Button_NewGame", "horizontalAlignment": "Left", "padding": [0,9,0,9]},
+		{"name": "Image_Marker_NewGame", "type": "Image", "parent": "Content_NewGame"},
+		{"name": "Text_NewGame", "type": "TextBlock", "parent": "Content_NewGame", "text": "게임 시작", "fontSize": 40, "padding": [12,0,17,0]},
+		{"name": "Image_Rule_NewGame", "type": "Image", "parent": "Content_NewGame"},
+		{"name": "Button_Encyclopedia", "type": "Button", "parent": "MenuBox", "bind": true, "horizontalAlignment": "Left"},
+		{"name": "Content_Encyclopedia", "type": "HorizontalBox", "parent": "Button_Encyclopedia", "horizontalAlignment": "Left", "padding": [0,9,0,9]},
+		{"name": "Image_Marker_Encyclopedia", "type": "Image", "parent": "Content_Encyclopedia"},
+		{"name": "Text_Encyclopedia", "type": "TextBlock", "parent": "Content_Encyclopedia", "text": "백과사전", "fontSize": 40, "padding": [12,0,17,0]},
+		{"name": "Image_Rule_Encyclopedia", "type": "Image", "parent": "Content_Encyclopedia"},
+		{"name": "Button_Options", "type": "Button", "parent": "MenuBox", "bind": true, "horizontalAlignment": "Left"},
+		{"name": "Content_Options", "type": "HorizontalBox", "parent": "Button_Options", "horizontalAlignment": "Left", "padding": [0,9,0,9]},
+		{"name": "Image_Marker_Options", "type": "Image", "parent": "Content_Options"},
+		{"name": "Text_Options", "type": "TextBlock", "parent": "Content_Options", "text": "설정", "fontSize": 40, "padding": [12,0,17,0]},
+		{"name": "Image_Rule_Options", "type": "Image", "parent": "Content_Options"},
+		{"name": "Button_Quit", "type": "Button", "parent": "MenuBox", "bind": true, "horizontalAlignment": "Left"},
+		{"name": "Content_Quit", "type": "HorizontalBox", "parent": "Button_Quit", "horizontalAlignment": "Left", "padding": [0,9,0,9]},
+		{"name": "Image_Marker_Quit", "type": "Image", "parent": "Content_Quit"},
+		{"name": "Text_Quit", "type": "TextBlock", "parent": "Content_Quit", "text": "게임 종료", "fontSize": 40, "padding": [12,0,17,0]},
+		{"name": "Image_Rule_Quit", "type": "Image", "parent": "Content_Quit"},
+		{"name": "SaveStatusPanel", "type": "Border", "parent": "RootOverlay", "bind": true,
+			"verticalAlignment": "Bottom", "padding": [62,0,0,44], "color": [0.004,0.019,0.021,0.86], "horizontalAlignment": "Left"},
+		{"name": "SaveStatus", "type": "TextBlock", "parent": "SaveStatusPanel", "bind": true, "fontSize": 18, "padding": [19,11,19,11]},
+		{"name": "ManagedResumePanel", "type": "Border", "parent": "RootOverlay", "bind": true, "horizontalAlignment": "Right", "padding": [0,0,64,0], "color": [0.004,0.022,0.025,0.95]},
+		{"name": "ManagedResumeBox", "type": "SizeBox", "parent": "ManagedResumePanel", "widthOverride": 384, "padding": [30,28,30,28]},
+		{"name": "ManagedActions", "type": "VerticalBox", "parent": "ManagedResumeBox", "horizontalAlignment": "Fill", "verticalAlignment": "Fill"},
+		{"name": "Text_ManagedResume", "type": "TextBlock", "parent": "ManagedActions", "bind": true, "horizontalAlignment": "Left", "fontSize": 20, "padding": [0,0,0,18]},
+		{"name": "Button_ConvertToSolo", "type": "Button", "parent": "ManagedActions", "bind": true, "horizontalAlignment": "Fill"},
+		{"name": "Text_ConvertToSolo", "type": "TextBlock", "parent": "Button_ConvertToSolo", "text": "싱글로 전환하기", "fontSize": 21, "padding": [8,12,8,12]},
+		{"name": "Button_ResumeSolo", "type": "Button", "parent": "ManagedActions", "bind": true, "horizontalAlignment": "Fill"},
+		{"name": "Text_ResumeSolo", "type": "TextBlock", "parent": "Button_ResumeSolo", "text": "싱글 진행 이어하기", "fontSize": 21, "padding": [8,12,8,12]}
 	]
 }

@@ -1,0 +1,393 @@
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Blueprint/WidgetTree.h"
+#include "Components/Image.h"
+#include "Controller/MainMenuPlayerController.h"
+#include "Editor.h"
+#include "Engine/Engine.h"
+#include "Game/Run/RunCheckpointStorage.h"
+#include "Game/Run/RunSaveGame.h"
+#include "HAL/FileManager.h"
+#include "ImageUtils.h"
+#include "InputCoreTypes.h"
+#include "Misc/App.h"
+#include "Misc/FileHelper.h"
+#include "PlayInEditorDataTypes.h"
+#include "RenderingThread.h"
+#include "RunEncounterPIEHelpers.h"
+#include "Tests/AutomationEditorCommon.h"
+#include "TodoReviewWindowPlacement.h"
+#include "UI/MainMenu/CharacterCreationWidget.h"
+#include "UI/MainMenu/EncyclopediaWidget.h"
+#include "UI/MainMenu/GameModeSelectionWidget.h"
+#include "UI/MainMenu/MainMenuRootWidget.h"
+#include "UI/MainMenu/MainMenuScreenWidget.h"
+#include "UI/MainMenu/OptionsWidget.h"
+#include "UI/MainMenu/RunSurrenderWidget.h"
+#include "UiTextLayoutAudit.h"
+#include "UnrealClient.h"
+#include "UObject/StrongObjectPtr.h"
+#include "WidgetBlueprint.h"
+#include "Widgets/CommonActivatableWidgetContainer.h"
+
+namespace MainMenuPIE
+{
+    enum class EStep : uint8
+    {
+        Start,
+        EmptyMenu,
+        Focus,
+        Options,
+        BackFromOptions,
+        Encyclopedia,
+        BackFromEncyclopedia,
+        Mode,
+        BackFromMode,
+        SinglePlayer,
+        Party,
+        FirstTown,
+        Restart,
+        SavedMenu,
+        Surrender,
+        Cancelled,
+        RestoredTown,
+        Teardown
+    };
+
+    bool HasPIE()
+    {
+        for (const FWorldContext& Context : GEngine->GetWorldContexts()) if (Context.WorldType == EWorldType::PIE) return true;
+        return GEditor->PlayWorld != nullptr;
+    }
+
+    // Start a real run in an empty slot and reopen the menu in a fresh game instance before continuing.
+    // 빈 슬롯에 실제 진행을 만든 뒤 새 게임 인스턴스에서 메뉴를 다시 열어 이어하기를 확인합니다.
+    class FReview final : public IAutomationLatentCommand
+    {
+    public:
+        FReview(FAutomationTestBase* InTest, FString InSlot, FString InOutput) : Test(InTest), Slot(MoveTemp(InSlot)), Output(MoveTemp(InOutput)) {}
+
+        virtual bool Update() override
+        {
+            if (Step == EStep::Start) return Start();
+            if (Step == EStep::Restart || Step == EStep::Teardown) return Finish();
+            if (FPlatformTime::Seconds() - StepStart > 120.0)
+            {
+                Test->AddError(FString::Printf(TEXT("Main menu PIE timed out at step %d."), static_cast<int32>(Step)));
+                return End();
+            }
+            UWorld* World = GEditor->PlayWorld;
+            if (!World || !World->GetFirstPlayerController()) return false;
+            if (Step == EStep::FirstTown || Step == EStep::RestoredTown) return CheckTown(World);
+            AMainMenuPlayerController* Controller = Cast<AMainMenuPlayerController>(World->GetFirstPlayerController());
+            UMainMenuRootWidget* Root = Controller ? Controller->GetMainMenuRootWidget() : nullptr;
+            if (!Root || !Warm()) return false;
+            UCommonActivatableWidgetStack* Main = Cast<UCommonActivatableWidgetStack>(Root->GetWidgetFromName(TEXT("MainStack")));
+            UCommonActivatableWidgetStack* Flow = Cast<UCommonActivatableWidgetStack>(Root->GetWidgetFromName(TEXT("MenuStack")));
+            UCommonActivatableWidgetStack* Modal = Cast<UCommonActivatableWidgetStack>(Root->GetWidgetFromName(TEXT("ModalStack")));
+            if (!Test->TestTrue(TEXT("The menu exposes all three stacks."), Main && Flow
+                && Modal)) return End();
+            if (Step == EStep::Surrender)
+            {
+                URunSurrenderWidget* Confirmation = Cast<URunSurrenderWidget>(Modal->GetActiveWidget());
+                if (!Confirmation || !Confirmation->IsActivated()) return false;
+                if (!Capture(World, TEXT("07_Surrender"))) return End();
+                return Advance(EStep::Cancelled, Click(Confirmation, TEXT("Button_SurrenderCancel")));
+            }
+            if (UCommonActivatableWidget* Screen = Flow->GetActiveWidget())
+            {
+                if (!Screen->IsActivated()) return false;
+                if (!Test->TestFalse(TEXT("Submenus hide the main screen."), Main->IsVisible())) return End();
+                return CheckFlow(World, Screen);
+            }
+            UMainMenuScreenWidget* Menu = Cast<UMainMenuScreenWidget>(Main->GetActiveWidget());
+            if (Modal->GetActiveWidget() || !Main->IsVisible()) return false;
+            if (!Menu || !Menu->IsActivated()) return false;
+            if (Step == EStep::EmptyMenu || Step == EStep::SavedMenu)
+            {
+                if (!TodoReviewWindowPlacement::Ensure(Test, World)) return End();
+                RetainedViewport = World->GetGameViewport()->GetGameViewportWidget()->GetViewportInterface().Pin();
+                const bool bSaved = Step == EStep::SavedMenu;
+                if (!Capture(World, bSaved ? TEXT("06_Saved") : TEXT("01_Empty")) || !CheckTitle(Menu, bSaved)) return End();
+                if (bSaved) return Advance(EStep::Surrender, Click(Menu, TEXT("Button_Surrender")));
+                // Route a hover through Slate without moving the user's desktop cursor.
+                // 사용자 마우스 위치를 옮기지 않고 Slate에 올림 이벤트를 전달합니다.
+                UButton* Book = GetButton(Menu, TEXT("Button_Encyclopedia"));
+                const FGeometry Geometry = Book->GetCachedGeometry();
+                const FVector2D Center = Geometry.GetAbsolutePositionAtCoordinates(FVector2D(0.5, 0.5));
+                const FPointerEvent Hover(0, Center, Center, TSet<FKey>(), EKeys::Invalid, 0.f, FModifierKeysState());
+                Book->TakeWidget()->OnMouseEnter(Geometry, Hover);
+                const bool bHighlighted = CheckMarkers(Menu, TEXT("Encyclopedia"));
+                Book->TakeWidget()->OnMouseLeave(Hover);
+                if (!bHighlighted) return End();
+                GetButton(Menu, TEXT("Button_Options"))->SetUserFocus(Controller);
+                return Advance(EStep::Focus);
+            }
+            if (Step == EStep::Focus)
+            {
+                UButton* Options = GetButton(Menu, TEXT("Button_Options"));
+                if (!Capture(World, TEXT("02_Focus"))) return End();
+                if (!Test->TestTrue(TEXT("Settings receives keyboard focus."), Options && Options->HasUserFocus(Controller))) return End();
+                if (!CheckMarkers(Menu, TEXT("Options"))) return End();
+                const FKeyEvent Enter(EKeys::Enter, FModifierKeysState(), 0, false, 0, 0);
+                const TSharedRef<SWidget> Button = Options->TakeWidget();
+                Button->OnKeyDown(Options->GetCachedGeometry(), Enter);
+                const FReply Reply = Button->OnKeyUp(Options->GetCachedGeometry(), Enter);
+                return Advance(EStep::Options, Test->TestTrue(TEXT("Enter activates settings through Slate."), Reply.IsEventHandled()));
+            }
+            if (Step == EStep::BackFromOptions) return Advance(EStep::Encyclopedia, Click(Menu, TEXT("Button_Encyclopedia")));
+            if (Step == EStep::BackFromEncyclopedia) return Advance(EStep::Mode, Click(Menu, TEXT("Button_NewGame")));
+            if (Step == EStep::BackFromMode) return Advance(EStep::SinglePlayer, Click(Menu, TEXT("Button_NewGame")));
+            if (Step == EStep::Cancelled)
+            {
+                FText Error;
+                FString CurrentToken;
+                const bool bUnchanged = Controller->GetSurrenderToken(CurrentToken, Error) && CurrentToken == SavedToken;
+                if (!Test->TestTrue(TEXT("Cancelling surrender leaves the original checkpoint intact."), bUnchanged)) return End();
+                return Advance(EStep::RestoredTown, Click(Menu, TEXT("Button_Continue")));
+            }
+            return false;
+        }
+
+    private:
+        static UButton* GetButton(UUserWidget* Screen, FName Name)
+        {
+            return Cast<UButton>(Screen->GetWidgetFromName(Name));
+        }
+
+        bool Click(UUserWidget* Screen, FName Name)
+        {
+            UButton* Button = GetButton(Screen, Name);
+            if (!Test->TestTrue(TEXT("Visible enabled button: ") + Name.ToString(), RunEncounterPIE::IsWidgetVisible(Button) && Button->GetIsEnabled())) return false;
+            Button->OnClicked.Broadcast();
+            return true;
+        }
+
+        bool CheckTitle(UMainMenuScreenWidget* Menu, bool bSaved)
+        {
+            UTextBlock* Title = Cast<UTextBlock>(Menu->GetWidgetFromName(TEXT("Text_Title")));
+            if (!Test->TestTrue(TEXT("The title is visible."), RunEncounterPIE::IsWidgetVisible(Title))) return false;
+            UWidgetBlueprint* Designer = Cast<UWidgetBlueprint>(Menu->GetClass()->ClassGeneratedBy);
+            const UTextBlock* Original = Designer ? Cast<UTextBlock>(Designer->WidgetTree->FindWidget(TEXT("Text_Title"))) : nullptr;
+            if (!Test->TestTrue(TEXT("The designer has a title."), Original && !Original->GetText().IsEmpty())) return false;
+            if (!Test->TestEqual(TEXT("The title keeps its authored spelling."), Title->GetText().ToString(), Original->GetText().ToString())) return false;
+            for (const TCHAR* Name : {TEXT("Button_NewGame"), TEXT("Button_Encyclopedia"), TEXT("Button_Options"), TEXT("Button_Quit")})
+            {
+                UButton* Button = GetButton(Menu, Name);
+                if (!Test->TestTrue(Name, RunEncounterPIE::IsWidgetVisible(Button) && Button->GetIsEnabled())) return false;
+            }
+            UButton* Resume = GetButton(Menu, TEXT("Button_Continue"));
+            UButton* Surrender = GetButton(Menu, TEXT("Button_Surrender"));
+            if (!Test->TestTrue(TEXT("Both saved-run controls are bound."), Resume && Surrender)) return false;
+            if (!Test->TestEqual(TEXT("Continue is visible only with a checkpoint."), RunEncounterPIE::IsWidgetVisible(Resume), bSaved)) return false;
+            if (!Test->TestEqual(TEXT("Surrender is visible only with a checkpoint."), RunEncounterPIE::IsWidgetVisible(Surrender), bSaved)) return false;
+            if (!Test->TestEqual(TEXT("The status strip is absent on a clean first launch."), RunEncounterPIE::IsWidgetVisible(Menu->GetWidgetFromName(TEXT("SaveStatus"))), bSaved)) return false;
+            UButton* Primary = bSaved ? Resume : GetButton(Menu, TEXT("Button_NewGame"));
+            if (!Test->TestTrue(TEXT("The default action follows checkpoint availability."), Menu->GetDesiredFocusTarget() == Primary)) return false;
+            return CheckMarkers(Menu, bSaved ? TEXT("Continue") : TEXT("NewGame"));
+        }
+
+        bool CheckMarkers(UMainMenuScreenWidget* Menu, FName Selected)
+        {
+            for (const TCHAR* Action : {TEXT("NewGame"), TEXT("Continue"), TEXT("Options"), TEXT("Encyclopedia"), TEXT("Surrender"), TEXT("Quit")})
+            {
+                const FName Name(*FString::Printf(TEXT("Image_Marker_%s"), Action));
+                UImage* Marker = Cast<UImage>(Menu->GetWidgetFromName(Name));
+                const ESlateVisibility Expected = Selected == Action ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden;
+                if (!Test->TestTrue(TEXT("Menu selection marker: ") + Name.ToString(), Marker && Marker->GetVisibility() == Expected)) return false;
+            }
+            return true;
+        }
+
+        bool CheckFlow(UWorld* World, UCommonActivatableWidget* Screen)
+        {
+            if (Step == EStep::Options && Screen->IsA<UOptionsWidget>())
+            {
+                if (!Capture(World, TEXT("03_Options"))) return End();
+                return Advance(EStep::BackFromOptions, Click(Screen, TEXT("CloseOptionsButton")));
+            }
+            if (Step == EStep::Encyclopedia && Screen->IsA<UEncyclopediaWidget>())
+            {
+                if (!Capture(World, TEXT("04_Encyclopedia"))) return End();
+                // The encyclopedia creates its back control without a stable widget name.
+                // 백과사전의 돌아가기 버튼은 고정된 위젯 이름 없이 생성됩니다.
+                UButton* Back = nullptr;
+                Screen->WidgetTree->ForEachWidget([&Back](UWidget* Widget)
+                {
+                    UButton* Button = Cast<UEncyclopediaChoiceButton>(Widget);
+                    const UTextBlock* Text = Button ? Cast<UTextBlock>(Button->GetContent()) : nullptr;
+                    if (Text && Text->GetText().ToString() == TEXT("메인메뉴로 돌아가기")) Back = Button;
+                });
+                if (!Test->TestNotNull(TEXT("The encyclopedia exposes its back button."), Back)) return End();
+                return Advance(EStep::BackFromEncyclopedia, Click(Screen, Back->GetFName()));
+            }
+            if (Step == EStep::Mode && Screen->IsA<UGameModeSelectionWidget>())
+            {
+                if (!Capture(World, TEXT("05_Mode"))) return End();
+                return Advance(EStep::BackFromMode, Click(Screen, TEXT("Button_GameModeBack")));
+            }
+            if (Step == EStep::SinglePlayer && Screen->IsA<UGameModeSelectionWidget>()) return Advance(EStep::Party, Click(Screen, TEXT("Button_SinglePlayer")));
+            if (Step == EStep::Party && Screen->IsA<UCharacterCreationWidget>())
+            {
+                if (!Click(Screen, TEXT("Button_Slot0_Create")) || !Click(Screen, TEXT("Button_Slot0_PlayerControl"))) return End();
+                if (!Click(Screen, TEXT("Button_StartGame"))) return End();
+                RunId = World->GetGameInstance()->GetSubsystem<URunStateSubsystem>()->GetRunIdentity().RunId;
+                return Advance(EStep::FirstTown, Test->TestTrue(TEXT("The menu created a real single-player run."), RunId.IsValid()));
+            }
+            return false;
+        }
+
+        bool CheckTown(UWorld* World)
+        {
+            AGameplayPlayerController* Controller = Cast<AGameplayPlayerController>(World->GetFirstPlayerController());
+            if (!Controller || !RunEncounterPIE::PresentationReady(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
+            URunStateSubsystem* Run = World->GetGameInstance()->GetSubsystem<URunStateSubsystem>();
+            if (!Test->TestEqual(TEXT("Town uses the same run identity."), Run->GetRunIdentity().RunId, RunId)) return End();
+            if (!Test->TestTrue(TEXT("The town overview is ready."), Run->GetPhase() == ERunPhase::EncounterChoice && Run->GetEncounterProgress().IsTownVisit())) return End();
+            if (Step == EStep::RestoredTown) return End();
+            FText Error;
+            TStrongObjectPtr<URunSaveGame> Saved(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Slot, Error, &SavedToken)));
+            if (!Test->TestTrue(TEXT("The isolated save belongs to the new run."), Saved.IsValid() && Saved->Identity.RunId == RunId)) return End();
+            GEditor->RequestEndPlayMap();
+            return Advance(EStep::Restart);
+        }
+
+        bool Capture(UWorld* World, const FString& Name)
+        {
+            if (!TodoReviewWindowPlacement::Ensure(Test, World)) return false;
+            const TSharedPtr<SViewport> Widget = World->GetGameViewport()->GetGameViewportWidget();
+            TArray<FColor> Pixels;
+            FIntVector Size = FIntVector::ZeroValue;
+            if (!Test->TestTrue(TEXT("Slate captured the menu."), FSlateApplication::Get().TakeScreenshot(Widget.ToSharedRef(), Pixels, Size))) return false;
+            if (!Test->TestTrue(TEXT("The viewport contains pixels."), !Pixels.IsEmpty() && Pixels.Num() == Size.X * Size.Y)) return false;
+            for (FColor& Pixel : Pixels) Pixel.A = 255;
+            TArray64<uint8> Png;
+            FImageUtils::PNGCompressImageArray(Size.X, Size.Y, Pixels, Png);
+            const FString File = Output / (Name + TEXT(".png"));
+            if (!Test->TestTrue(TEXT("The rendered menu is saved."), !Png.IsEmpty() && FFileHelper::SaveArrayToFile(Png, *File))) return false;
+            Test->AddInfo(FString::Printf(TEXT("Main menu capture %dx%d %s"), Size.X, Size.Y, *File));
+            for (const UiTextLayoutAudit::FIssue& Issue : UiTextLayoutAudit::Run(World)) Test->AddInfo(Name + TEXT(" | ") + Issue.Kind + TEXT(" | ") + Issue.Widget + TEXT(" | ") + Issue.Text);
+            return true;
+        }
+
+        bool Start()
+        {
+            FIntPoint Size(1280, 720);
+            FString Value, Width, Height;
+            if (FParse::Value(FCommandLine::Get(), TEXT("ProjectAUiReviewSize="), Value) && Value.Split(TEXT("x"), &Width, &Height)) Size = FIntPoint(FCString::Atoi(*Width), FCString::Atoi(*Height));
+            if (!Test->TestTrue(TEXT("Valid menu viewport size."), Size.X > 0 && Size.Y > 0)) return true;
+            Settings.Reset(DuplicateObject<ULevelEditorPlaySettings>(GetDefault<ULevelEditorPlaySettings>(), GetTransientPackage()));
+            Settings->SetPlayNetMode(PIE_Standalone);
+            Settings->SetPlayNumberOfClients(1);
+            Settings->SetRunUnderOneProcess(true);
+            Settings->bLaunchSeparateServer = false;
+            Settings->NewWindowWidth = Size.X;
+            Settings->NewWindowHeight = Size.Y;
+            Settings->SetClientWindowSize(Size);
+            if (!TodoReviewWindowPlacement::Configure(Test, Settings.Get())) return true;
+            FRequestPlaySessionParams Params;
+            Params.EditorPlaySettings = Settings.Get();
+            Params.SessionDestination = EPlaySessionDestinationType::InProcess;
+            Params.WorldType = EPlaySessionWorldType::PlayInEditor;
+            Params.bAllowOnlineSubsystem = false;
+            Params.GlobalMapOverride = TEXT("/Game/User_JeHoon/LEVEL/Core/MainMenu");
+            GEditor->RequestPlaySession(Params);
+            return Advance(RunId.IsValid() ? EStep::SavedMenu : EStep::EmptyMenu);
+        }
+
+        bool Warm()
+        {
+            if (FirstFrame == 0)
+            {
+                FirstFrame = GFrameCounter;
+                VisibleSince = FPlatformTime::Seconds();
+            }
+            return GFrameCounter - FirstFrame >= 10 && FPlatformTime::Seconds() - VisibleSince > 0.35;
+        }
+
+        bool Advance(EStep Next, bool bSuccess = true)
+        {
+            if (!bSuccess) return End();
+            Step = Next;
+            StepStart = FPlatformTime::Seconds();
+            FirstFrame = 0;
+            return false;
+        }
+
+        bool End()
+        {
+            GEditor->RequestEndPlayMap();
+            return Advance(EStep::Teardown);
+        }
+
+        bool Finish()
+        {
+            if (HasPIE())
+            {
+                if (FPlatformTime::Seconds() - StepStart < 30.0) return false;
+                Test->AddError(TEXT("PIE did not close. The isolated checkpoint was preserved."));
+                return true;
+            }
+            FlushRenderingCommands();
+            RetainedViewport.Reset();
+            if (Step == EStep::Restart) return Advance(EStep::Start);
+            if (!RunId.IsValid()) return true;
+            // Preserve any replacement and remove only the checkpoint owned by this test.
+            // 다른 진행으로 교체된 경우 보존하고 이번 테스트가 소유한 체크포인트만 정리합니다.
+            FText Error;
+            FString Token;
+            TStrongObjectPtr<URunSaveGame> Saved(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Slot, Error, &Token)));
+            if (!Test->TestTrue(TEXT("The checkpoint still belongs to this run."), Saved.IsValid() && Saved->Identity.RunId == RunId)) return true;
+            Test->TestTrue(TEXT("The isolated checkpoint is removed."), FRunCheckpointStorage::DeleteIfUnchanged(Slot, Token, Error));
+            return true;
+        }
+
+        FAutomationTestBase* Test;
+        FString Slot;
+        FString Output;
+        TStrongObjectPtr<ULevelEditorPlaySettings> Settings;
+        TSharedPtr<ISlateViewport> RetainedViewport;
+        EStep Step = EStep::Start;
+        double StepStart = 0.0;
+        double VisibleSince = 0.0;
+        uint64 FirstFrame = 0;
+        FGuid RunId;
+        FString SavedToken;
+    };
+}
+
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(FMainMenuPIETest, "ProjectA.Menu.MainMenuPIE", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+void FMainMenuPIETest::GetTests(TArray<FString>& Names, TArray<FString>& Commands) const
+{
+    if (!FParse::Param(FCommandLine::Get(), TEXT("ProjectAMainMenuReview"))) return;
+    Names.Add(GetBeautifiedTestName());
+    Commands.Add(FString());
+}
+
+bool FMainMenuPIETest::RunTest(const FString& Parameters)
+{
+    const TCHAR* Args = FCommandLine::Get();
+    if (!TestTrue(TEXT("Main menu review requires opt-in."), FParse::Param(Args, TEXT("ProjectAMainMenuReview")) && FParse::Param(Args, TEXT("ProjectAReviewLeftMonitor")))) return false;
+    if (!TestTrue(TEXT("The editor must have no existing PIE."), GEditor && GEngine
+        && !MainMenuPIE::HasPIE())) return false;
+    if (!TestTrue(TEXT("A rendered Slate viewport is required."), FApp::CanEverRender() && FSlateApplication::IsInitialized()
+        && !FParse::Param(Args, TEXT("nullrhi")))) return false;
+    const FString Slot = URunStateSubsystem::ResolveCheckpointSlot(Args);
+    const FString Prefix = TEXT("ProjectA_Automation_MainMenu_");
+    FGuid Id;
+    const bool bOwned = Slot.StartsWith(Prefix) && Slot.Len() == Prefix.Len() + 32
+        && FGuid::ParseExact(Slot.Right(32), EGuidFormats::Digits, Id) && Id.IsValid();
+    if (!TestTrue(TEXT("An unused ProjectA_Automation_MainMenu_<32 hex> slot is required."), bOwned && !IFileManager::Get().FileExists(*FRunCheckpointStorage::GetSlotPath(Slot)))) return false;
+    FString Root;
+    if (!TodoReviewWindowPlacement::OutputRoot(this, Root)) return false;
+    const FString Output = Root / TEXT("MainMenu") / Slot;
+    if (!TestTrue(TEXT("The review output directory is available."), IFileManager::Get().MakeDirectory(*Output, true))) return false;
+    ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/User_JeHoon/LEVEL/Core/MainMenu")));
+    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<MainMenuPIE::FReview>(this, Slot, Output));
+    return true;
+}
+
+#endif

@@ -7,7 +7,6 @@
 class UButton;
 class UImage;
 class UTextBlock;
-class UVerticalBox;
 class UBorder;
 
 // Main menu screen widget base for blueprint button callbacks.
@@ -31,90 +30,65 @@ public:
     void RefreshResumeActions();
 
 protected:
-    // Initializes fallback menu layout and button events.
-    // 대체 메뉴 레이아웃과 버튼 이벤트를 초기화합니다.
     virtual void NativeOnInitialized() override;
     virtual void NativeOnActivated() override;
     virtual void NativeOnDeactivated() override;
-
-    // Enables native C++ layout creation when designer widgets are absent.
-    // 디자이너 위젯이 없을 때 네이티브 C++ 레이아웃 생성을 활성화합니다.
-    UPROPERTY(EditDefaultsOnly, Category = "Main Menu|Code UI")
-    bool bCreateLayoutInCode = true;
-
-    // Background image optionally bound from a designer widget.
-    // 디자이너 위젯에서 선택적으로 바인딩되는 배경 이미지입니다.
-    UPROPERTY(meta = (BindWidgetOptional))
-    TObjectPtr<UImage> Image_Background;
-
-    // Title text optionally bound from a designer widget.
-    // 디자이너 위젯에서 선택적으로 바인딩되는 제목 텍스트입니다.
-    UPROPERTY(meta = (BindWidgetOptional))
-    TObjectPtr<UTextBlock> Text_Title;
-
-    // New Game button optionally bound from a designer widget.
-    // 디자이너 위젯에서 선택적으로 바인딩되는 새 게임 버튼입니다.
-    UPROPERTY(meta = (BindWidgetOptional))
-    TObjectPtr<UButton> Button_NewGame;
-
-    // Continue button optionally bound from a designer widget.
-    // 디자이너 위젯에서 선택적으로 바인딩되는 이어하기 버튼입니다.
-    UPROPERTY(meta = (BindWidgetOptional))
-    TObjectPtr<UButton> Button_Continue;
-
-    // A compact action beside Continue for the same saved single-player run.
-    // 이어하기와 같은 싱글플레이 저장을 대상으로 하는 작은 보조 버튼입니다.
-    UPROPERTY(meta = (BindWidgetOptional))
-    TObjectPtr<UButton> Button_Surrender;
-
-    UPROPERTY(meta = (BindWidgetOptional))
-    TObjectPtr<UButton> Button_Encyclopedia;
-
-    // Options button optionally bound from a designer widget.
-    // 디자이너 위젯에서 선택적으로 바인딩되는 옵션 버튼입니다.
-    UPROPERTY(meta = (BindWidgetOptional))
-    TObjectPtr<UButton> Button_Options;
-
-    // Quit button optionally bound from a designer widget.
-    // 디자이너 위젯에서 선택적으로 바인딩되는 종료 버튼입니다.
-    UPROPERTY(meta = (BindWidgetOptional))
-    TObjectPtr<UButton> Button_Quit;
+    virtual UWidget* NativeGetDesiredFocusTarget() const override;
+    virtual void NativeOnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent) override;
 
 private:
-    UPROPERTY(Transient)
-    TObjectPtr<UTextBlock> SaveStatus;
-    UPROPERTY(Transient)
-    TObjectPtr<UBorder> ManagedResumePanel;
-    UPROPERTY(Transient)
-    TObjectPtr<UTextBlock> ManagedResumeText;
-    UPROPERTY(Transient)
-    TObjectPtr<UButton> ConvertToSoloButton;
-    UPROPERTY(Transient)
-    TObjectPtr<UButton> ResumeSoloButton;
-    // Creates the fallback main menu layout in C++.
-    // C++에서 대체 메인메뉴 레이아웃을 생성합니다.
-    void EnsureCodeGeneratedLayout();
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UImage> Image_Background;
 
-    void EnsureContinueRow();
-    void EnsureEncyclopediaButton();
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> Text_Title;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> Button_NewGame;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> Button_Continue;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> Button_Surrender;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> Button_Encyclopedia;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> Button_Options;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> Button_Quit;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UBorder> SaveStatusPanel;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> SaveStatus;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UBorder> ManagedResumePanel;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> Text_ManagedResume;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> Button_ConvertToSolo;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> Button_ResumeSolo;
+
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UButton>> MenuActions;
+
     void RefreshSavedActions();
     void HandleSurrendered();
+    void ShowSaveStatus(const FText& Message);
+    void HighlightAction(UButton* Selected);
 
-    // Styles existing Designer bindings and the native fallback with the shared Demonic art.
-    // 기존 Designer 바인딩과 네이티브 대체 화면에 공통 Demonic 아트를 적용합니다.
-    void ApplyDemonicStyle();
-
-    // Applies the Demonic landscape background.
-    // Demonic 풍경 배경을 적용합니다.
-    void ConfigureBackgroundImage();
-
-    // Creates a menu button and attaches it to the parent box.
-    // 메뉴 버튼을 생성하고 부모 박스에 추가합니다.
-    UButton* CreateMenuButton(UVerticalBox* ParentBox, const FText& ButtonText);
-
-    // Creates button text and attaches it to the parent button.
-    // 버튼 텍스트를 생성하고 부모 버튼에 추가합니다.
-    UTextBlock* CreateButtonText(UButton* ParentButton, const FText& ButtonText);
+    UFUNCTION()
+    void HandleActionHovered();
 
     UFUNCTION()
     void HandleNewGameClicked();

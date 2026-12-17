@@ -792,6 +792,11 @@ bool URunStateSubsystem::CanContinueSavedRun(FText& OutError) const
     return CanContinueSavedRunInternal(false, OutError);
 }
 
+bool URunStateSubsystem::HasCheckpointFile() const
+{
+    return FRunCheckpointStorage::IsSafeSlotName(SaveSlot) && FPaths::FileExists(FRunCheckpointStorage::GetSlotPath(SaveSlot));
+}
+
 bool URunStateSubsystem::CanContinueStandaloneSavedRun(FText& OutError) const
 {
     return CanContinueSavedRunInternal(true, OutError);

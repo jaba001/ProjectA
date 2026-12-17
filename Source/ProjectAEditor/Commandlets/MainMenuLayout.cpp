@@ -1,0 +1,130 @@
+#include "MainMenuLayout.h"
+
+#include "Brushes/SlateNoResource.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Components/Button.h"
+#include "Components/Image.h"
+#include "Components/ScaleBox.h"
+#include "Components/TextBlock.h"
+#include "Engine/Font.h"
+#include "Engine/Texture2D.h"
+
+namespace MainMenuLayout
+{
+    const FLinearColor Gold = FLinearColor::FromSRGBColor(FColor(255, 202, 94));
+    const FLinearColor Ivory = FLinearColor::FromSRGBColor(FColor(255, 244, 220));
+
+    void StyleButton(UButton& Button)
+    {
+        const FString Name = Button.GetName();
+        FButtonStyle Style = Button.GetStyle();
+        Style.Normal = FSlateNoResource();
+        Style.Hovered = FSlateNoResource();
+        Style.Pressed = FSlateNoResource();
+        Style.Disabled = FSlateNoResource();
+        Style.NormalPadding = FMargin(0.f);
+        Style.PressedPadding = FMargin(0.f, 2.f, 0.f, -2.f);
+        Style.NormalForeground = Ivory;
+        Style.HoveredForeground = Gold;
+        Style.PressedForeground = Gold;
+        if (Name == TEXT("Button_ConvertToSolo") || Name == TEXT("Button_ResumeSolo"))
+        {
+            Style.Normal = FSlateRoundedBoxBrush(FLinearColor(0.02f, 0.09f, 0.09f), 4.f, Gold, 1.f);
+            Style.Hovered = FSlateRoundedBoxBrush(FLinearColor(0.06f, 0.19f, 0.17f), 4.f, Gold, 2.f);
+            Style.Pressed = Style.Normal;
+        }
+        Button.SetStyle(Style);
+        Button.SetCursor(EMouseCursor::Hand);
+    }
+
+    void StyleLabel(UTextBlock& Label, UFont* Typeface)
+    {
+        const FString Name = Label.GetName();
+        const bool bTitle = Name == TEXT("Text_Title");
+        const bool bStatus = Name == TEXT("SaveStatus") || Name == TEXT("Text_ManagedResume");
+        FSlateFontInfo Font = Label.GetFont();
+        Font.FontObject = Typeface;
+        Font.TypefaceFontName = TEXT("Default");
+        if (bTitle)
+        {
+            Font.LetterSpacing = 8;
+            Font.OutlineSettings.OutlineSize = 1;
+            Font.OutlineSettings.OutlineColor = Ivory;
+            Label.SetTextTransformPolicy(ETextTransformPolicy::ToUpper);
+            Label.SetRenderScale(FVector2D(1.f, 1.48f));
+        }
+        Label.SetFont(Font);
+        Label.SetColorAndOpacity(Name == TEXT("Text_NewGame") ? Gold : Ivory);
+        Label.SetShadowColorAndOpacity(FLinearColor(0.f, 0.012f, 0.014f, 0.75f));
+        Label.SetShadowOffset(FVector2D(1.f, 2.f));
+        Label.SetVisibility(ESlateVisibility::HitTestInvisible);
+        if (bStatus)
+        {
+            Label.SetWrapTextAt(Name == TEXT("SaveStatus") ? 660.f : 384.f);
+            Label.SetWrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping);
+        }
+    }
+
+    void StyleImage(UImage& Image, UTexture2D* Landscape, UTexture2D* Compass)
+    {
+        const FString Name = Image.GetName();
+        Image.SetVisibility(ESlateVisibility::HitTestInvisible);
+        if (Name == TEXT("Image_Background"))
+        {
+            Image.SetBrushFromTexture(Landscape);
+            return;
+        }
+        const bool bEmblem = Name == TEXT("Image_Compass");
+        const bool bSmall = Name.EndsWith(TEXT("_Surrender"));
+        FSlateBrush Brush;
+        Brush.DrawAs = ESlateBrushDrawType::Image;
+        if (Name.StartsWith(TEXT("Image_Rule_")))
+        {
+            Brush.TintColor = Gold;
+            Brush.SetImageSize(FVector2D(Name == TEXT("Image_Rule_Continue") ? 38.f : 162.f, 2.6f));
+        }
+        else
+        {
+            // Each half of this texture is an independent, transparent square.
+            // 텍스처 양쪽 절반은 각각 독립적인 투명 정사각형입니다.
+            const float Size = bEmblem ? 184.f : bSmall ? 30.f : 53.f;
+            Brush.SetResourceObject(Compass);
+            Brush.SetImageSize(FVector2D(Size, Size));
+            Brush.SetUVRegion(bEmblem ? FBox2f(FVector2f(0.f, 0.f), FVector2f(0.5f, 1.f)) : FBox2f(FVector2f(0.5f, 0.f), FVector2f(1.f, 1.f)));
+        }
+        Image.SetBrush(Brush);
+        if (!bEmblem && !Name.EndsWith(TEXT("_NewGame"))) Image.SetVisibility(ESlateVisibility::Hidden);
+    }
+
+    bool Apply(const TMap<FString, UWidget*>& Widgets)
+    {
+        UTexture2D* Landscape = LoadObject<UTexture2D>(nullptr, TEXT("/Game/User_JeHoon/UI/MainMenu/T_WheatfieldJourney.T_WheatfieldJourney"));
+        UTexture2D* Compass = LoadObject<UTexture2D>(nullptr, TEXT("/Game/User_JeHoon/UI/MainMenu/T_WheatCompass.T_WheatCompass"));
+        UFont* Typeface = LoadObject<UFont>(nullptr, TEXT("/Game/User_JeHoon/UI/MainMenu/NanumMyeongjoExtraBold_Font.NanumMyeongjoExtraBold_Font"));
+        if (!Landscape || !Compass
+            || !Typeface)
+        {
+            UE_LOG(LogTemp, Error, TEXT("메인 메뉴 배경, 문장 또는 글꼴을 찾을 수 없습니다."));
+            return false;
+        }
+        for (const TPair<FString, UWidget*>& Pair : Widgets)
+        {
+            UWidget* Widget = Pair.Value;
+            const FString& Name = Pair.Key;
+            if (UImage* Image = Cast<UImage>(Widget)) StyleImage(*Image, Landscape, Compass);
+            if (UButton* Button = Cast<UButton>(Widget)) StyleButton(*Button);
+            if (UTextBlock* Label = Cast<UTextBlock>(Widget)) StyleLabel(*Label, Typeface);
+            if (UScaleBox* Fit = Cast<UScaleBox>(Widget))
+            {
+                Fit->SetStretch(EStretch::ScaleToFit);
+                if (Name == TEXT("FitTitle")) Fit->SetStretchDirection(EStretchDirection::DownOnly);
+            }
+            if (Name == TEXT("Button_NewGame")) Widget->SetToolTipText(FText::FromString(TEXT("새 파티와 여정을 만듭니다. 새 싱글플레이 여정을 시작하면 기존 저장을 교체합니다.")));
+            if (Name == TEXT("Button_Continue")) Widget->SetToolTipText(FText::FromString(TEXT("마지막으로 저장된 체크포인트에서 여정을 이어갑니다.")));
+            if (Name == TEXT("Button_Options")) Widget->SetToolTipText(FText::FromString(TEXT("언어·화면 모드·해상도·그래픽 품질을 조정합니다.")));
+            if (Name == TEXT("Button_Surrender") || Name == TEXT("Button_Continue")
+                || Name == TEXT("SaveStatusPanel") || Name == TEXT("ManagedResumePanel")) Widget->SetVisibility(ESlateVisibility::Collapsed);
+        }
+        return true;
+    }
+}

@@ -17,6 +17,8 @@
 #include "Components/Image.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
+#include "Components/ScaleBox.h"
+#include "Components/ScaleBoxSlot.h"
 #include "Components/SizeBox.h"
 #include "Components/SizeBoxSlot.h"
 #include "Components/TextBlock.h"
@@ -26,6 +28,7 @@
 #include "IAssetTools.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "MainMenuLayout.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
@@ -220,6 +223,7 @@ const FScaffoldWidgetType ScaffoldWidgetTypes[] =
 	{ TEXT("EditableTextBox"), TEXT("UEditableTextBox"), &UEditableTextBox::StaticClass, false, false },
 	{ TEXT("HorizontalBox"), TEXT("UHorizontalBox"), &UHorizontalBox::StaticClass, true, false },
 	{ TEXT("Image"), TEXT("UImage"), &UImage::StaticClass, false, false },
+	{ TEXT("ScaleBox"), TEXT("UScaleBox"), &UScaleBox::StaticClass, true, true },
 	{ TEXT("SizeBox"), TEXT("USizeBox"), &USizeBox::StaticClass, true, true },
 	{ TEXT("CommonActivatableWidgetStack"), TEXT("UCommonActivatableWidgetStack"), &UCommonActivatableWidgetStack::StaticClass, false, false }
 };
@@ -795,7 +799,7 @@ void RegisterDesignerWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, 
 	}
 
 	Widget->bIsVariable = bBind;
-	WidgetBlueprint->OnVariableAdded(Widget->GetFName());
+	if (!WidgetBlueprint->WidgetVariableNameToGuidMap.Contains(Widget->GetFName())) WidgetBlueprint->OnVariableAdded(Widget->GetFName());
 }
 
 bool AddChildWidget(UWidget* Parent, UWidget* Child, const FUiScaffoldWidgetSpec& ChildSpec)
@@ -898,6 +902,14 @@ bool AddChildWidget(UWidget* Parent, UWidget* Child, const FUiScaffoldWidgetSpec
 			Border->SetPadding(ChildSpec.Padding);
 		}
 
+		return true;
+	}
+
+	if (UScaleBox* Fit = Cast<UScaleBox>(Parent))
+	{
+		UScaleBoxSlot* Slot = CastChecked<UScaleBoxSlot>(Fit->AddChild(Child));
+		Slot->SetHorizontalAlignment(GetHorizontalAlignment(ChildSpec.HorizontalAlignment));
+		Slot->SetVerticalAlignment(GetVerticalAlignment(ChildSpec.VerticalAlignment));
 		return true;
 	}
 
@@ -1050,6 +1062,7 @@ bool AddMissingDesignerWidgets(const FUiScaffoldSpec& Spec, UWidgetBlueprint* Wi
 			return false;
 		}
 	}
+	if (Spec.NativeClass == TEXT("UMainMenuScreenWidget") && !MainMenuLayout::Apply(AddedWidgets)) return false;
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
 	UE_LOG(LogTemp, Display, TEXT("[GenerateUiScaffoldCommandlet] Added %d missing widgets; existing Designer properties and hierarchy preserved."), AddedWidgets.Num());
 	return true;
@@ -1064,7 +1077,10 @@ bool PopulateDesignerTree(const FUiScaffoldSpec& Spec, UWidgetBlueprint* WidgetB
 	}
 
 	WidgetBlueprint->Modify();
-	WidgetBlueprint->WidgetVariableNameToGuidMap.Reset();
+	// Preserve references to designer widgets that survive an explicit rebake.
+	// 명시적으로 다시 구워도 유지되는 디자이너 위젯의 참조는 보존합니다.
+	TSet<FName> RemovedWidgets;
+	WidgetBlueprint->WidgetVariableNameToGuidMap.GetKeys(RemovedWidgets);
 
 	UWidgetTree* PreviousWidgetTree = WidgetBlueprint->WidgetTree;
 	PreviousWidgetTree->ClearFlags(RF_ArchetypeObject | RF_DefaultSubObject);
@@ -1111,6 +1127,7 @@ bool PopulateDesignerTree(const FUiScaffoldSpec& Spec, UWidgetBlueprint* WidgetB
 		}
 
 		CreatedWidgets.Add(WidgetSpec.Name, Widget);
+		RemovedWidgets.Remove(Widget->GetFName());
 
 		if (WidgetSpec.Parent.IsEmpty())
 		{
@@ -1149,6 +1166,8 @@ bool PopulateDesignerTree(const FUiScaffoldSpec& Spec, UWidgetBlueprint* WidgetB
 		}
 	}
 
+	for (FName Removed : RemovedWidgets) WidgetBlueprint->OnVariableRemoved(Removed);
+	if (Spec.NativeClass == TEXT("UMainMenuScreenWidget") && !MainMenuLayout::Apply(CreatedWidgets)) return false;
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
 	UE_LOG(LogTemp, Display, TEXT("[GenerateUiScaffoldCommandlet] Designer tree populated from JSON spec."));
 	return true;

@@ -176,6 +176,7 @@ public:
     bool SaveCheckpoint(FText& OutError);
     bool LoadCheckpoint(FText& OutError);
     bool CanContinueSavedRun(FText& OutError) const;
+    bool HasCheckpointFile() const;
     // The menu opens Standalone and cannot bind accounts from a cooperative or authenticated session.
     // 메뉴는 Standalone으로 열리며 협동 또는 인증 세션의 계정을 연결할 수 없습니다.
     bool CanContinueStandaloneSavedRun(FText& OutError) const;
