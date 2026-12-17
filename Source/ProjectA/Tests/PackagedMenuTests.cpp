@@ -56,6 +56,8 @@ bool FTodoPackagedCatalogTest::RunTest(const FString& Parameters)
         return false;
     }
     if (!TestEqual(TEXT("패키지에 기획 장비 405종 포함"), Catalog.Num(), 405)) return false;
+    const FString QuestWeights = FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/MONSTER_QUEST_WEIGHTS.csv"));
+    if (!TestTrue(TEXT("새 게임에 필요한 마을 퀘스트 가중치가 패키지에 포함된다"), IFileManager::Get().FileExists(*QuestWeights))) return false;
     const FString OutfitPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/STARTING_OUTFITS.csv"));
     TArray<FSoftObjectPath> OutfitAssets;
     if (!TestTrue(TEXT("패키지에서 시작 의상 CSV를 읽는다"), IFileManager::Get().FileExists(*OutfitPath) && RunEquipmentRules::GetStartingOutfitAssets(OutfitAssets))) return false;
