@@ -89,6 +89,11 @@ struct PROJECTA_API FRunTownDefinition
     UPROPERTY(BlueprintReadOnly, SaveGame)
     float Weight = 1.0f;
 
+    // One town may participate in multiple visit phases.
+    // 한 마을이 여러 방문 구간의 추첨에 참여할 수 있습니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, meta = (Categories = "Town.Visit"))
+    FGameplayTagContainer VisitTags;
+
     UPROPERTY(BlueprintReadOnly, SaveGame)
     TArray<FRunTownSlot> Slots;
 };
@@ -140,6 +145,11 @@ struct PROJECTA_API FRunTargetState
     // 비어 있으면 통로 경로를 유지하며 마을을 고정하면 3문 방문을 경계마다 가중 추첨한 마을 한 곳으로 대체합니다.
     UPROPERTY(BlueprintReadOnly, SaveGame)
     TArray<FRunTownDefinition> Towns;
+
+    // Zero preserves independent draws for Runs saved without visit tags.
+    // 방문 구간 태그 없이 저장된 Run은 버전 0으로 독립 추첨을 유지합니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame)
+    int32 TownSelectionVersion = 0;
 
     // Route indices of combats the party wiped in; each wipe spends one life and revives the party to pass on without reward.
     // 파티가 전멸한 전투의 경로 인덱스이며 전멸마다 목숨 하나를 쓰고 파티를 부활시켜 보상 없이 넘어갑니다.

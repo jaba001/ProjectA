@@ -7,12 +7,77 @@
 #include "Types/GameplayTagCandidateSelection.h"
 #include "Types/ProjectACsv.h"
 
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownTheme, "Town.Theme");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownThemeBasic, "Town.Theme.Basic");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownThemeSnow, "Town.Theme.Snow");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownThemeVolcano, "Town.Theme.Volcano");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownVisitStart, "Town.Visit.Start");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownVisitEarly, "Town.Visit.Early");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownVisitMiddle, "Town.Visit.Middle");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownVisitLate, "Town.Visit.Late");
 
 namespace
 {
+    constexpr int32 FirstMiddleVisit = 5;
+    constexpr int32 FirstLateVisit = 8;
+    constexpr int32 EarlyDraws = FirstMiddleVisit - 2;
+    constexpr int32 MiddleDraws = FirstLateVisit - FirstMiddleVisit;
+    constexpr int32 LateDraws = FRunTargetState::PvpWinGoal - FirstLateVisit + 1;
+
+    const FGameplayTagQuery& VisitQuery(int32 Visit)
+    {
+        static const FGameplayTagQuery Start = FGameplayTagQuery::MakeQuery_MatchTag(TAG_TownVisitStart);
+        static const FGameplayTagQuery Early = FGameplayTagQuery::MakeQuery_MatchTag(TAG_TownVisitEarly);
+        static const FGameplayTagQuery Middle = FGameplayTagQuery::MakeQuery_MatchTag(TAG_TownVisitMiddle);
+        static const FGameplayTagQuery Late = FGameplayTagQuery::MakeQuery_MatchTag(TAG_TownVisitLate);
+        if (Visit == 1) return Start;
+        if (Visit < FirstMiddleVisit) return Early;
+        if (Visit < FirstLateVisit) return Middle;
+        return Late;
+    }
+
+    // Reserve enough distinct towns even if every earlier draw takes a shared candidate.
+    // 앞 구간에서 공통 후보를 최대한 뽑아도 기본 경로를 중복 없이 채울 수 있어야 합니다.
+    bool HasVisitCoverage(const TArray<FRunTownDefinition>& Towns)
+    {
+        static const FGameplayTagContainer Allowed = FGameplayTagContainer::CreateFromArray(TArray<FGameplayTag>{TAG_TownVisitStart, TAG_TownVisitEarly, TAG_TownVisitMiddle, TAG_TownVisitLate});
+        int32 Starts = 0;
+        int32 Early = 0;
+        int32 Middle = 0;
+        int32 Late = 0;
+        int32 EarlyMiddle = 0;
+        int32 EarlyLate = 0;
+        int32 MiddleLate = 0;
+        int32 SharedLate = 0;
+        for (const FRunTownDefinition& Town : Towns)
+        {
+            const FGameplayTagContainer& Tags = Town.VisitTags;
+            if (!Town.TownTag.MatchesTag(TAG_TownTheme) || Town.TownTag == TAG_TownTheme) return false;
+            if (Tags.IsEmpty() || !Allowed.HasAllExact(Tags)) return false;
+            if (Tags.HasTagExact(TAG_TownVisitStart))
+            {
+                if (Tags.Num() != 1) return false;
+                ++Starts;
+                continue;
+            }
+            const bool bEarly = Tags.HasTagExact(TAG_TownVisitEarly);
+            const bool bMiddle = Tags.HasTagExact(TAG_TownVisitMiddle);
+            const bool bLate = Tags.HasTagExact(TAG_TownVisitLate);
+            Early += bEarly;
+            Middle += bMiddle;
+            Late += bLate;
+            EarlyMiddle += bEarly && bMiddle;
+            EarlyLate += bEarly && bLate;
+            MiddleLate += bMiddle && bLate;
+            if (bLate) SharedLate += bEarly || bMiddle;
+        }
+        const int32 UsedBeforeMiddle = FMath::Min(EarlyDraws, EarlyMiddle);
+        const int32 UsedBeforeLate = FMath::Min(SharedLate, FMath::Min(EarlyDraws, EarlyLate) + FMath::Min(MiddleDraws, MiddleLate));
+        return Starts == 1 && Early >= EarlyDraws
+            && Middle - UsedBeforeMiddle >= MiddleDraws
+            && Late - UsedBeforeLate >= LateDraws;
+    }
+
     bool ParseWeight(const TCHAR* Text, float& OutWeight)
     {
         const FString Value = FString(Text).TrimStartAndEnd();
@@ -117,13 +182,19 @@ bool RunTownLayout::Load(FRunTargetState& State, FText& OutError)
 
 bool RunTownLayout::LoadFromString(FString CsvText, FRunTargetState& State, FText& OutError)
 {
-    OutError = NSLOCTEXT("RunTown", "InvalidCsv", "마을 CSV의 열·식별자·태그·가중치 또는 건물 슬롯이 올바르지 않습니다.");
-    if (State.SchemaVersion != 1 || State.EncounterSelectionVersion != 1 || State.IsTownRun()) return false;
+    OutError = NSLOCTEXT("RunTown", "InvalidCsv", "마을 CSV의 열·식별자·태그·등장 구간·가중치 또는 건물 슬롯이 올바르지 않습니다.");
+    if (State.SchemaVersion != 1 || State.EncounterSelectionVersion != 1
+        || State.IsTownRun()) return false;
     const FCsvParser Parser(MoveTemp(CsvText));
     const FCsvParser::FRows& Rows = Parser.GetRows();
-    const TCHAR* Headers[] = {TEXT("마을 ID"), TEXT("게임 내 이름"), TEXT("마을 태그"), TEXT("활성 여부"), TEXT("가중치"), TEXT("슬롯 1"), TEXT("슬롯 2"), TEXT("슬롯 3"), TEXT("슬롯 4"), TEXT("슬롯 5"), TEXT("슬롯 6"), TEXT("슬롯 7"), TEXT("확인 사항")};
+    const TCHAR* Headers[] =
+    {
+        TEXT("마을 ID"), TEXT("게임 내 이름"), TEXT("마을 태그"), TEXT("활성 여부"), TEXT("가중치"), TEXT("등장 구간 태그"),
+        TEXT("슬롯 1"), TEXT("슬롯 2"), TEXT("슬롯 3"), TEXT("슬롯 4"), TEXT("슬롯 5"), TEXT("슬롯 6"), TEXT("슬롯 7"), TEXT("확인 사항")
+    };
     if (Rows.Num() < 2 || Rows.Num() > 65 || !ProjectACsv::HasExactHeader(Rows, Headers)) return false;
     FRunTargetState Candidate = State;
+    Candidate.TownSelectionVersion = 1;
     for (int32 RowIndex = 1; RowIndex < Rows.Num(); ++RowIndex)
     {
         const TArray<const TCHAR*>& Row = Rows[RowIndex];
@@ -136,11 +207,13 @@ bool RunTownLayout::LoadFromString(FString CsvText, FRunTargetState& State, FTex
         Town.TownId = FName(Row[0]);
         Town.TownName = FText::FromString(Name);
         Town.TownTag = FGameplayTag::RequestGameplayTag(FName(Row[2]), false);
-        if (Town.TownId.IsNone() || Name.IsEmpty() || Name.Len() > 64 || !Town.TownTag.IsValid() || Town.TownTag.ToString() != Row[2] || !ParseWeight(Row[4], Town.Weight)) return false;
+        if (Town.TownId.IsNone() || Name.IsEmpty() || Name.Len() > 64
+            || !Town.TownTag.IsValid() || Town.TownTag.ToString() != Row[2]
+            || !ParseWeight(Row[4], Town.Weight) || !GameplayTagCandidateSelection::ParseTagList(Row[5], Town.VisitTags)) return false;
         for (int32 Slot = 0; Slot < SlotCount; ++Slot)
         {
             FGameplayTagContainer SlotTags;
-            if (Row[5 + Slot][0] == TEXT('\0') || !GameplayTagCandidateSelection::ParseTagList(Row[5 + Slot], SlotTags)) return false;
+            if (Row[6 + Slot][0] == TEXT('\0') || !GameplayTagCandidateSelection::ParseTagList(Row[6 + Slot], SlotTags)) return false;
             Town.Slots.AddDefaulted_GetRef().EncounterTags = MoveTemp(SlotTags);
         }
         Candidate.Towns.Add(MoveTemp(Town));
@@ -159,11 +232,21 @@ bool RunTownLayout::Validate(const FRunTargetState& State, FText& OutError)
     OutError = NSLOCTEXT("RunTown", "InvalidState", "저장된 마을 정보 또는 건물 슬롯 후보가 올바르지 않습니다.");
     if (!State.IsTownRun()) return true;
     if (State.Towns.Num() > MaximumTowns || State.EncounterSelectionVersion != 1) return false;
+    if (State.TownSelectionVersion != 0 && State.TownSelectionVersion != 1) return false;
+    if (State.TownSelectionVersion == 1 && !HasVisitCoverage(State.Towns))
+    {
+        OutError = FText::FromString(TEXT("시작 마을은 한 곳이어야 하며 초반·중반·후반에 중복 없이 방문할 마을이 충분해야 합니다."));
+        return false;
+    }
     TSet<FName> Ids;
     TSet<FGameplayTag> Themes;
     for (const FRunTownDefinition& Town : State.Towns)
     {
-        if (Town.TownId.IsNone() || Ids.Contains(Town.TownId) || Town.TownName.IsEmpty() || !Town.TownTag.IsValid() || Themes.Contains(Town.TownTag) || !FMath::IsFinite(Town.Weight) || Town.Weight <= 0.0f || (Town.Slots.Num() != SlotCount && Town.Slots.Num() != LegacySlotCount)) return false;
+        if (Town.TownId.IsNone() || Ids.Contains(Town.TownId) || Town.TownName.IsEmpty()
+            || !Town.TownTag.IsValid() || Themes.Contains(Town.TownTag)
+            || !FMath::IsFinite(Town.Weight) || Town.Weight <= 0.0f
+            || (Town.Slots.Num() != SlotCount && Town.Slots.Num() != LegacySlotCount)) return false;
+        if (State.TownSelectionVersion == 0 && !Town.VisitTags.IsEmpty()) return false;
         Ids.Add(Town.TownId);
         Themes.Add(Town.TownTag);
         for (const FRunTownSlot& Slot : Town.Slots) if (Slot.EncounterTags.IsEmpty()) return false;
@@ -178,20 +261,41 @@ bool RunTownLayout::Validate(const FRunTargetState& State, FText& OutError)
 
 const FRunTownDefinition* RunTownLayout::SelectTown(const FRunTargetState& State, int32 CombatIndex)
 {
-    if (!State.IsTownRun() || CombatIndex < 0 || CombatIndex >= State.GetRouteNodeCount()) return nullptr;
-    if (State.Towns.Num() == 1) return &State.Towns[0];
+    if (!State.IsTownRun() || CombatIndex < 0
+        || CombatIndex >= State.GetRouteNodeCount()) return nullptr;
+    if (State.TownSelectionVersion != 0 && State.TownSelectionVersion != 1) return nullptr;
     TArray<FGameplayTagWeightedCandidate> Candidates;
+    Candidates.Reserve(State.Towns.Num());
     for (const FRunTownDefinition& Town : State.Towns)
     {
         FGameplayTagWeightedCandidate& Candidate = Candidates.AddDefaulted_GetRef();
         Candidate.Tags.AddTag(Town.TownTag);
+        Candidate.Tags.AppendTags(Town.VisitTags);
         Candidate.BaseWeight = Town.Weight;
     }
-    // A quest PvE and the PvP after it share one town, so the party returns to the town it left.
-    // 퀘스트 PvE와 그 뒤 PvP는 한 마을을 공유해 파티가 떠난 마을로 돌아옵니다.
-    FRandomStream Random = MakeStream(State.EncounterSeed, GetTownIndex(CombatIndex), 0x51ed270bu);
+    // Replay the seeded prefix so quests, future previews and save checks agree without a mutable draw history.
+    // 퀘스트·미리보기·저장 검증이 별도 추첨 이력 없이 일치하도록 시드로 앞 구간부터 재현합니다.
+    const int32 TargetVisit = GetTownIndex(CombatIndex) / 2 + 1;
+    const bool bPhased = State.TownSelectionVersion == 1;
+    const FGameplayTagQuery Unrestricted;
     TArray<int32> Selected;
-    if (!GameplayTagCandidateSelection::Select(Candidates, FGameplayTagQuery(), 1, false, Random, Selected) || !State.Towns.IsValidIndex(Selected[0])) return nullptr;
+    for (int32 Visit = bPhased ? 1 : TargetVisit; Visit <= TargetVisit; ++Visit)
+    {
+        FRandomStream Random = MakeStream(State.EncounterSeed, (Visit - 1) * 2, 0x51ed270bu);
+        const FGameplayTagQuery& Query = bPhased ? VisitQuery(Visit) : Unrestricted;
+        if (!GameplayTagCandidateSelection::Select(Candidates, Query, 1, false, Random, Selected))
+        {
+            // Extra visits can exhaust the late towns. Refill that phase only.
+            // 추가 방문으로 후반 후보를 소진하면 후반 마을만 다시 채웁니다.
+            if (!bPhased || Visit <= FRunTargetState::PvpWinGoal) return nullptr;
+            for (int32 Index = 0; Index < Candidates.Num(); ++Index)
+            {
+                if (Query.Matches(Candidates[Index].Tags)) Candidates[Index].BaseWeight = State.Towns[Index].Weight;
+            }
+            if (!GameplayTagCandidateSelection::Select(Candidates, Query, 1, false, Random, Selected)) return nullptr;
+        }
+        Candidates[Selected[0]].BaseWeight = 0.0f;
+    }
     return &State.Towns[Selected[0]];
 }
 
