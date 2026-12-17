@@ -3,6 +3,7 @@
 #include "Misc/AutomationTest.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "DataAsset/RunEncounterPoolDataAsset.h"
+#include "DataAsset/RunWeaponSkillRulesDataAsset.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Engine/GameInstance.h"
 #include "Game/Run/EquipmentCombatRules.h"
@@ -13,6 +14,7 @@
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunStateSubsystem.h"
+#include "Game/Run/RunWeaponSkillRules.h"
 #include "Tests/RunRewardTestHelpers.h"
 #include "UI/Gameplay/RunItemPresentation.h"
 #include "Kismet/GameplayStatics.h"
@@ -652,6 +654,83 @@ bool FRunItemShopEquipmentSupportTest::RunTest(const FString& Parameters)
         if (!TestTrue(FString::Printf(TEXT("Every retained item has a usable slot and authored attachment: %s"), *Item.Asset.ToString()), bHasAttachment)) return false;
     }
     return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunEquipmentRoundTripTest, "ProjectA.Run.Equipment.CatalogRoundTrip", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunEquipmentRoundTripTest::RunTest(const FString& Parameters)
+{
+    FSkillShopFixture Fixture;
+    if (!TestTrue(TEXT("장비 검사용 파티 생성"), Fixture.Initialize())) return false;
+    FRunWeaponSkillRulesState Rules;
+    if (!GetDefault<URunWeaponSkillRulesDataAsset>()->BuildState(Rules, Fixture.Error))
+    {
+        AddError(Fixture.Error.ToString());
+        return false;
+    }
+    const TArray<FRunItemDefinition>& Catalog = Fixture.Run->GetItemShopState().Catalog;
+    FRandomStream Random(8295);
+    int32 Checks = 0;
+    TSet<FName> Verified;
+    for (const FRunItemDefinition& Base : Catalog)
+    {
+        const FString Name = Base.ItemId.ToString();
+        FRunItemDefinition Item;
+        if (!TestTrue(Name, RunWeaponSkillRules::Generate(Base, Rules, Random, Item, Fixture.Error) && RunWeaponSkillRules::ValidateGeneratedCopy(Item, Rules, Fixture.Error))) return false;
+        const FRunEquipmentProfile* Profile = URunEquipmentCatalog::Get().ResolveProfile(Item);
+        if (!TestNotNull(Name, Profile)) return false;
+        for (const FGameplayTag Slot : Profile->AllowedSlots)
+        {
+            // Use an empty loadout to exercise every valid destination without a conflicting weapon.
+            // 다른 무기와의 충돌 없이 허용된 모든 부위를 검사하도록 빈 장착 상태에서 시작합니다.
+            FRunPartyMember Member = Fixture.Member(0);
+            Member.Items = {Item};
+            Member.Equipment = FRunEquipmentState();
+            Member.InnateSkills = {Fixture.Run->PartyDefinition->UnarmedStartingSkill.ToSoftObjectPath()};
+            Member.Skills = Member.InnateSkills;
+            const FString Label = Name + TEXT(" / ") + Slot.ToString();
+            FRunEquipmentCommand Change;
+            Change.CharacterId = Member.CharacterId;
+            Change.ItemIndex = 0;
+            Change.TargetSlot = Slot;
+            Change.ExpectedRevision = Member.Equipment.Revision;
+            if (!TestTrue(Label, RunEquipmentRules::CanDrop(Member, 0, Slot, Fixture.Error) && RunEquipmentRules::Apply(Member, Change, Fixture.Error))) return false;
+            TestFalse(Label, RunEquipmentRules::Apply(Member, Change, Fixture.Error));
+            const FGameplayTag Destination = URunEquipmentCatalog::ResolveSlot(*Profile, Slot);
+            TestEqual(Label, RunEquipmentRules::FindItemIndexAtSlot(Member, Destination), 0);
+            for (const FName Body : {FName(TEXT("Male")), FName(TEXT("Female"))})
+            {
+                Member.Appearance.BodyId = Body;
+                TArray<FRunEquipmentVisual> Visuals;
+                if (!RunEquipmentRules::BuildVisuals(Member, Visuals, Fixture.Error) || Visuals.IsEmpty())
+                {
+                    AddError(Label + TEXT(" / ") + Body.ToString() + TEXT(" / ") + Fixture.Error.ToString());
+                    return false;
+                }
+                TestTrue(Label, Visuals[0].SlotTag == Destination
+                    && Visuals[0].ItemTags == Item.Tags
+                    && Visuals[0].WeaponSkillAssets == Item.GrantedSkills
+                    && Visuals[0].AiRules == Item.AiRules);
+                for (int32 Index = 1; Index < Visuals.Num(); ++Index)
+                {
+                    TestTrue(Label, Visuals[Index].ItemTags.IsEmpty()
+                        && Visuals[Index].WeaponSkillAssets.IsEmpty()
+                        && Visuals[Index].AiRules.IsEmpty());
+                }
+                ++Checks;
+            }
+            Change.ExpectedRevision = Member.Equipment.Revision;
+            Change.TargetSlot = FGameplayTag();
+            if (!TestTrue(Label, RunEquipmentRules::Apply(Member, Change, Fixture.Error))) return false;
+            TestTrue(Label, Member.Equipment.Slots.IsEmpty()
+                && Member.Skills == Member.InnateSkills
+                && Member.Items.Num() == 1
+                && RunItemShopCatalog::IsSameDefinition(Item, Member.Items[0]));
+            Verified.Add(Item.ItemId);
+        }
+    }
+    AddInfo(FString::Printf(TEXT("장비 %d종, 체형별 슬롯 %d건 검사"), Verified.Num(), Checks));
+    return TestTrue(TEXT("모든 장비가 착용·해제 검사를 거쳤다"), !Catalog.IsEmpty() && Verified.Num() == Catalog.Num());
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunItemShopUnsupportedLegacyPurchaseTest, "ProjectA.Run.Shop.UnsupportedLegacyPurchaseAtomicity", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
