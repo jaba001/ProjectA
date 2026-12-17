@@ -11,6 +11,7 @@
 - 레벨: `Core/MainMenu` → `Core/Town`. 마을 Run 전투는 방문 마을의 전투 레벨에서, 그 밖은 시험 그리드에서 한다.
 - 메인 메뉴 제목은 `UI/MainMenu/WBP_MainMenuScreenWidget`의 `Text_Title`에서 편집한다. 이어갈 싱글플레이 저장이 있으면 맨 위에 이어하기와 항복하기가 보인다.
 - 공통 UI의 글꼴·색·브러시는 `UI/Shared/DA_JourneyStyle`, 파티 편성 배치는 `UI/MainMenu/WBP_CharacterCreationWidget`에서 편집한다.
+- 파티 편성의 돌바닥·바위·풀과 황금밀밭 원경은 `Core/MainMenu` 레벨의 `PartyStage` 폴더에 있다. 풍차 속도·밀밭 바람·캐릭터 확대 시 원경 흐림은 `UI/MainMenu/PartyStage/M_WheatfieldHills`에서 조절한다.
 - 디버그 전투: `Development/DebugCombat`(`BP_CombatDebugGameMode`). Run과 무관하게 전사 1 vs 기본 적 1로 시작하며, 디버그 패널에서 유닛 추가·장비/스킬 변경·자동 전투 전환을 한다. 기본은 라운드 계획 흐름이다.
 - PvE는 마을 퀘스트 NPC에게 받는다. 받지 않고 성문으로 떠나면 그 PvE를 건너뛰고(전투·보상·성장 없음) 바로 Snapshot 전투로 간다.
 - 퀘스트 PvE와 그 뒤 Snapshot 전투는 같은 마을(같은 건물 구성)을 쓴다. PvE를 마치면 떠났던 마을로 돌아온다. 마을과 상점 진열(상품·판매 표시·리롤 가격)은 Snapshot 전투 뒤(승패 무관)에 바뀌며, 퀘스트 전후에는 그대로 유지한다.
