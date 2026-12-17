@@ -14,6 +14,35 @@
 #include "Misc/ScopeExit.h"
 #include "UObject/StrongObjectPtr.h"
 
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunLockedCheckpointTest, "ProjectA.Persistence.LockedCheckpoint", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunLockedCheckpointTest::RunTest(const FString& Parameters)
+{
+    const FString Slot = TEXT("ProjectA_Automation_Lock_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+    ON_SCOPE_EXIT { UGameplayStatics::DeleteGameInSlot(Slot, 0); };
+    TStrongObjectPtr<URunSaveGame> Save(NewObject<URunSaveGame>());
+    FText Error;
+    Save->CurrentNode = TEXT("Original");
+    if (!TestTrue(TEXT("잠금 전 원본 저장"), FRunCheckpointStorage::Save(Save.Get(), Slot, Error))) return false;
+    Save->CurrentNode = TEXT("Updated");
+    {
+        const FString Path = FRunCheckpointStorage::GetSlotPath(Slot);
+        const HANDLE Reader = ::CreateFileW(*Path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (!TestTrue(TEXT("파일 교체를 허용하지 않는 읽기 핸들"), Reader != INVALID_HANDLE_VALUE)) return false;
+        ON_SCOPE_EXIT { ::CloseHandle(Reader); };
+        TestFalse(TEXT("잠금이 유지되면 저장 실패"), FRunCheckpointStorage::Save(Save.Get(), Slot, Error));
+    }
+    const URunSaveGame* Original = Cast<URunSaveGame>(FRunCheckpointStorage::Load(Slot, Error));
+    TestTrue(TEXT("교체 실패 뒤 원본을 읽을 수 있다"), Original && Original->CurrentNode == TEXT("Original"));
+    if (!TestTrue(TEXT("잠금 해제 뒤 같은 요청으로 저장"), FRunCheckpointStorage::Save(Save.Get(), Slot, Error))) return false;
+    const URunSaveGame* Updated = Cast<URunSaveGame>(FRunCheckpointStorage::Load(Slot, Error));
+    return TestTrue(TEXT("교체된 파일을 읽을 수 있다"), Updated && Updated->CurrentNode == TEXT("Updated"));
+}
+#endif
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunInitialPublicationTest, "ProjectA.Persistence.InitialRunAtomicRetry", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FRunInitialPublicationTest::RunTest(const FString& Parameters)

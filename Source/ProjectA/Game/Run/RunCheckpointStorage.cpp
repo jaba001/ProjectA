@@ -3,6 +3,7 @@
 #include "Game/Run/RunContentMigration.h"
 #include "Game/Run/RunSaveGame.h"
 #include "GameFramework/SaveGame.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/PlatformFileManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/FileHelper.h"
@@ -127,18 +128,30 @@ bool FRunCheckpointStorage::Save(USaveGame* SaveGame, const FString& Slot, FText
         return false;
     }
 #endif
-    // Both paths share a directory; never delete the destination before replacement.
-    // 두 경로는 같은 디렉터리이며 교체 전에 목적지 파일을 삭제하지 않습니다.
-    const bool bReplaced = ::MoveFileExW(*ToWindowsApiPath(Temporary), *ToWindowsApiPath(Destination), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
-    if (!bReplaced)
+    // A short-lived Windows file lock can block replacement. Retry the same verified bytes without deleting the last checkpoint.
+    // 일시적 파일 잠금에는 마지막 저장을 삭제하지 않고 검증된 같은 임시 파일로 교체를 재시도합니다.
+    const FString SourcePath = ToWindowsApiPath(Temporary);
+    const FString TargetPath = ToWindowsApiPath(Destination);
+    for (int32 Attempt = 0; ; ++Attempt)
     {
+        if (::MoveFileExW(*SourcePath, *TargetPath, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        {
+            OutError = FText::GetEmpty();
+            return true;
+        }
         const uint32 MoveError = ::GetLastError();
+        const bool bPossibleLock = MoveError == ERROR_ACCESS_DENIED
+            || MoveError == ERROR_SHARING_VIOLATION
+            || MoveError == ERROR_LOCK_VIOLATION;
+        if (bPossibleLock && Attempt < 3)
+        {
+            FPlatformProcess::SleepNoStats(0.005f * (1 << Attempt));
+            continue;
+        }
         UE_LOG(LogRunCheckpoint, Warning, TEXT("Checkpoint save failed to replace '%s' (Win32 error %u)."), *Destination, MoveError);
         PlatformFile.DeleteFile(*Temporary);
         return false;
     }
-    OutError = FText::GetEmpty();
-    return true;
 #endif
 }
 
