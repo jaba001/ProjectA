@@ -166,6 +166,11 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 | `MaxSteps` | 1..80 | 80 |
 | `MaxSeconds` | > 0 (Run당 실제 시간) | 7200 |
 
+- 선택 인자 `-FirstSnapshot`은 첫 PvE부터 첫 Snapshot까지 실제 전투 2회를 측정한다. `-ProbeCombat=N`(1~20)과 함께 쓸 수 없다.
+- `-ProbeCombat=N`은 앞 N−1전만 전투 피해 없는 승리로 제출한다. 기존 마을·성장·보상·매칭 절차를 거쳐 N번째 전투를 실제로 실행하고 결과 처리 뒤 종료한다. N은 구간이 아니라 전투 순번이다(홀수 PvE, 짝수 Snapshot).
+- 두 방식 모두 목표가 Snapshot일 때만 `-RefillHP`·`-RefillMP`(출전한 아군만)·`-WeaponsOnly`(같은 편성·레벨·무기로 방어구를 뺀 로컬 후보)를 조합할 수 있다. 옵션이 없으면 일반 전투 조건을 유지한다.
+- 비교 결과는 `Saved/BalanceProbes/<실행>/`로 분리한다. `probe.csv`에 합성 승리 수와 조건, `runs.csv`에 목표 전투의 `ProbeVictory`·`ProbeDefeat`를 기록한다. 일반 완주율에 합산하지 않는다.
+- `units.csv`는 양 팀 출전자의 슬롯, 전투 직전 HP·MP와 비교 조건 적용 후 수치, 능력치, 장비 ID와 스킬을 기록한다. 사망으로 출전하지 않은 캐릭터는 제외한다.
 - 시간 배율은 1/60초 월드 tick 사이의 실제 대기만 줄인다. time dilation·스킬 타이밍·판정 간격은 그대로다.
 - 정책 v2는 마을 방문마다 건물 한 곳을 이용하고 출발한다. 생성 UI와 같은 직업 순서·기본 장비로 새 기본 Run을 만들고 전원을 서버 동료 AI에 배정한다. 인카운터·난이도·보상·상점 구매는 시드로 고른다. 골드·구매 권한은 싱글플레이의 선택 캐릭터 규칙을 따른다.
 - 결과: `Saved/BalanceSim/<UTC 타임스탬프_UUID>/runs.csv`·`combats.csv`(UTF-8), Run별 선택 기록 `RunHistory/<RunId>.json`(집계는 42번).

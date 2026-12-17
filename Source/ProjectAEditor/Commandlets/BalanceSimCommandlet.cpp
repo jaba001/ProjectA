@@ -24,6 +24,8 @@
 #include "Misc/ScopeExit.h"
 #include "Profession/ProfessionBase.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
+#include "DataAsset/OpponentSnapshotCatalogDataAsset.h"
+#include "Game/Snapshot/SnapshotDummy.h"
 #include "Types/ProjectARandom.h"
 #include "UI/MainMenu/CharacterPartyDraft.h"
 #include "Unit/UnitBase.h"
@@ -38,6 +40,14 @@ namespace BalanceSim
     struct FOptions
     {
         int32 Players = 1;
+        int32 ProbeCombat = 0;
+        bool bFirstSnapshot = false;
+        bool bRefillHP = false;
+        bool bRefillMP = false;
+        bool bWeaponsOnly = false;
+
+        int32 StopAfter() const { return bFirstSnapshot ? 2 : ProbeCombat; }
+
         int32 Repeats = 1;
         int32 Seed = 1;
         int32 MaxSteps = 80;
@@ -164,6 +174,145 @@ namespace BalanceSim
         return Run.CanContinueAfterRewards();
     }
 
+    // Use a local candidate with the dummy's exact level, formation and weapons. Only the diagnostic candidate loses its armor.
+    // 모의전 후보만 방어구를 빼고 더미의 레벨과 배치, 무기를 그대로 사용합니다.
+    bool RegisterWeaponControl(URunStateSubsystem& Run, int32 CombatNumber)
+    {
+        const FRunTargetState& Target = Run.GetTargetRunState();
+        const UOpponentSnapshotCatalogDataAsset* Catalog = Cast<UOpponentSnapshotCatalogDataAsset>(Target.OpponentCatalog.TryLoad());
+        if (!Catalog || Target.PvpMatch.SchemaVersion != 1) return false;
+        FPartySnapshotCandidate Candidate;
+        Candidate.Snapshot.SnapshotId = TEXT("BalanceProbe_Weapons");
+        Candidate.Snapshot.ContentVersion = Catalog->ContentVersion;
+        Candidate.Rating = Target.PvpMatch.Rating;
+        Candidate.ProgressStage = Target.GetPvpStage(CombatNumber - 1);
+        FSnapshotDummyRequest Request;
+        Request.ProgressStage = Candidate.ProgressStage;
+        Request.PartySize = Target.LevelDesign.PartySize;
+        Request.Seed = Target.PvpMatch.DummySeed;
+        Request.LevelShift = Target.PvpMatch.Rules.GetDummyLevelShift(Candidate.Rating);
+        FSnapshotDummyItems Items;
+        if (!SnapshotDummy::Build(Request, Target.LevelDesign.Rules, Items, Candidate.Snapshot)) return false;
+        const FGameplayTag Armor = FGameplayTag::RequestGameplayTag(TEXT("Item.Armor"));
+        for (FPartySnapshotMember& Member : Candidate.Snapshot.Members)
+        {
+            const int32 Removed = Member.EquipmentIds.RemoveAll([&Items, Armor](FName Id)
+            {
+                const FRunItemDefinition* Item = Items.Get().FindByPredicate([Id](const FRunItemDefinition& Value) { return Value.ItemId == Id; });
+                return Item && Item->Tags.HasTag(Armor);
+            });
+            if (Removed == 0 || Member.EquipmentIds.IsEmpty()) return false;
+        }
+        Run.SetLocalSnapshotCandidates({Candidate});
+        return true;
+    }
+
+    // No prefix combat is counted. Normal Run transactions still choose rewards, grow the party and match opponents.
+    // 앞선 전투는 집계에서 빼고 실제 여정 절차로 보상 선택, 성장, 상대 배정을 처리합니다.
+    bool AdvancePrefix(URunStateSubsystem& Run, AEncounterManager& Encounter, FRandomStream& Policy, FText& Error, FName Node, FGameplayTag Difficulty)
+    {
+        if (!Run.BeginEncounter(Node, Difficulty) || !Run.MarkCombatStarted()) return false;
+        if (!Run.CompleteEncounter(ECombatResult::Victory) || !Rewards(Run, Encounter, Policy, Error)) return false;
+        return Encounter.ContinueRun();
+    }
+
+    struct FCarriedResources
+    {
+        float HP;
+        int32 MP;
+    };
+
+    using FRosterResources = TMap<const AUnitBase*, FCarriedResources>;
+
+    bool StartMeasuredCombat(const FOptions& Options, URunStateSubsystem& Run, AEncounterManager& Encounter, FName Node, FGameplayTag Difficulty, FRosterResources& Carried)
+    {
+        const bool bTarget = Run.GetCompletedNodes().Num() + 1 == Options.StopAfter();
+        if (!bTarget || (!Options.bRefillHP && !Options.bRefillMP)) return Encounter.RequestStartNode(Node, Difficulty);
+        // MarkCombatStarted publishes the spawned survivors before the coordinator captures HP and makes its first decision.
+        // MarkCombatStarted는 조정자가 HP를 기록하고 첫 행동을 결정하기 전에 출전한 생존자를 공개합니다.
+        const FDelegateHandle Handle = Run.OnRunStateChanged.AddLambda([&]()
+        {
+            if (Run.GetPhase() != ERunPhase::Combat || !Carried.IsEmpty()) return;
+            for (AUnitBase* Unit : Encounter.GetSpawnedUnits())
+            {
+                if (!IsValid(Unit)
+                    || Unit->GetTeam() != ETeam::Player
+                    || !Unit->GetAttributeSet()) continue;
+                const UAS_Unit* Stats = Unit->GetAttributeSet();
+                Carried.Add(Unit, FCarriedResources{Stats->GetHP(), Unit->GetCurrentMP()});
+                if (Options.bRefillHP) Unit->GetAbilitySystemComponent()->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), Stats->GetMaxHP());
+                if (Options.bRefillMP) Unit->RestoreFullMP();
+            }
+        });
+        const bool bStarted = Encounter.RequestStartNode(Node, Difficulty);
+        Run.OnRunStateChanged.Remove(Handle);
+        return bStarted && !Carried.IsEmpty();
+    }
+
+    bool WriteRoster(const FOptions& Options, const FString& Output, int32 Seed, int32 Number, const URunStateSubsystem& Run, AEncounterManager& Encounter, const FRosterResources& Carried)
+    {
+        const FPartySnapshot* Snapshot = Run.GetTargetRunState().FindPvpOpponent(Number - 1);
+        const bool bMeasured = Number == Options.StopAfter();
+        if (Number % 2 == 0 && !Snapshot) return false;
+        const bool bControlledOpponent = Snapshot && Snapshot->SnapshotId == TEXT("BalanceProbe_Weapons");
+        if (bMeasured && Options.bWeaponsOnly != bControlledOpponent) return false;
+        const ACombatRoundCoordinator* Round = Encounter.GetCombatManager()->GetRoundCoordinator();
+        if (!Round) return false;
+        int32 EnemyIndex = 0;
+        for (AUnitBase* Unit : Encounter.GetSpawnedUnits())
+        {
+            if (!IsValid(Unit) || !Unit->GetAttributeSet()) return false;
+            const bool bAlly = Unit->GetTeam() == ETeam::Player;
+            const UAS_Unit* Stats = Unit->GetAttributeSet();
+            const FCarriedResources* Original = Carried.Find(Unit);
+            const float BeforeHP = Original ? Original->HP : Stats->GetHP();
+            const int32 BeforeMP = Original ? Original->MP : Unit->GetCurrentMP();
+            TArray<FString> Items;
+            FName ClassId = Unit->GetClass()->GetFName();
+            int32 Slot = EnemyIndex;
+            if (bAlly)
+            {
+                const FGuid Character = Encounter.GetCombatManager()->GetCharacterId(Unit);
+                const FRunPartyMember* Member = Run.GetPartyMembers().FindByPredicate([Character](const FRunPartyMember& M) { return M.CharacterId == Character; });
+                if (!Member) return false;
+                Slot = Member->SlotIndex;
+                ClassId = Member->ClassId;
+                for (const FRunEquipmentSlot& Worn : Member->Equipment.Slots) Items.Add(RunChoiceLog::ItemKey(Member->Items[Worn.ItemIndex]).ToString());
+                if (!Carried.IsEmpty() && !Original) return false;
+            }
+            else
+            {
+                if (Snapshot)
+                {
+                    if (!Snapshot->Members.IsValidIndex(EnemyIndex)) return false;
+                    const FPartySnapshotMember& Enemy = Snapshot->Members[EnemyIndex];
+                    if (Unit->RuntimeCharacterName.ToString() != Enemy.CharacterName) return false;
+                    Slot = Enemy.FormationSlot;
+                    ClassId = Enemy.ClassId;
+                    for (FName Id : Enemy.EquipmentIds) Items.Add(Id.ToString());
+                }
+                ++EnemyIndex;
+            }
+            TArray<FString> Skills;
+            const FCombatRoundUnitView* Entry = Round->GetView().Units.FindByPredicate([Unit](const FCombatRoundUnitView& Value) { return Value.Unit == Unit; });
+            if (!Entry) return false;
+            if (Original)
+            {
+                if (Options.bRefillHP && Entry->HP != Stats->GetMaxHP()) return false;
+                if (Options.bRefillMP && Unit->GetCurrentMP() != Unit->GetMaxMP()) return false;
+            }
+            for (FName Skill : Entry->SkillIds) Skills.Add(Skill.ToString());
+            const TArray<FString> Row =
+            {
+                LexToString(Seed), LexToString(Number), bAlly ? TEXT("Party") : TEXT("Enemy"), LexToString(Slot), ClassId.ToString(),
+                LexToString(BeforeHP), LexToString(Stats->GetHP()), LexToString(Stats->GetMaxHP()), LexToString(BeforeMP), LexToString(Unit->GetCurrentMP()), LexToString(Unit->GetMaxMP()),
+                LexToString(Stats->GetStrength()), LexToString(Stats->GetSpeed()), LexToString(Stats->GetIntelligence()), FString::Join(Items, TEXT("|")), FString::Join(Skills, TEXT("|"))
+            };
+            if (!Append(Output / TEXT("units.csv"), Row)) return false;
+        }
+        return Snapshot ? EnemyIndex == Snapshot->Members.Num() : EnemyIndex > 0;
+    }
+
     bool RunOnce(const FOptions& Options, int32 Seed, const FString& Output)
     {
         ProjectARandom::FScopedBalanceSimulation Scope(Seed);
@@ -210,10 +359,11 @@ namespace BalanceSim
         Run->EnableCheckpointSaving(TEXT("ProjectA_BalanceSim_MemoryOnly"));
         // Keep the measured Runs' choice histories beside this run's CSV, apart from play statistics.
         // 측정 Run의 선택 기록을 플레이 통계와 분리해 이번 실행의 CSV 옆에 둡니다.
-        Run->SetChoiceHistoryDirectory(Output / TEXT("RunHistory"), TEXT("BalanceSim"));
+        Run->SetChoiceHistoryDirectory(Output / TEXT("RunHistory"), Options.StopAfter() ? TEXT("BalanceProbe") : TEXT("BalanceSim"));
         FURL URL(nullptr, TEXT("/Game/User_JeHoon/LEVEL/Core/Town"), TRAVEL_Absolute);
         if (Run->PartyDefinition && Run->InitializeTargetRun(Draft.ExportParty(), Error) && GEngine->LoadMap(*Context, URL, nullptr, LoadError))
         {
+            if (Options.bWeaponsOnly && !RegisterWeaponControl(*Run, Options.StopAfter())) return false;
             UWorld* World = Context->World();
             GWorld = World;
             AEncounterManager* Encounter = nullptr;
@@ -273,6 +423,12 @@ namespace BalanceSim
                         };
                         if (!Append(Output / TEXT("combats.csv"), Row)) break;
                         Combat.Result = ECombatResult::None;
+                        if (Combat.Number == Options.StopAfter())
+                        {
+                            if (Phase == ERunPhase::Result && !Encounter->ContinueRun()) break;
+                            Outcome = TEXT("Probe") + Result;
+                            break;
+                        }
                     }
                     if (Phase == ERunPhase::Defeat || Phase == ERunPhase::Complete)
                     {
@@ -313,6 +469,11 @@ namespace BalanceSim
                         const bool bPve = Index % 2 == 0;
                         const int32 Choice = Options.Difficulty == TEXT("Random") && bPve ? Policy.RandRange(0, 2) : Options.Difficulty == TEXT("Low") ? 0 : Options.Difficulty == TEXT("High") ? 2 : 1;
                         const TArray<FGameplayTag> Tags = {RunPveDifficulty::GetLowTag(), RunPveDifficulty::GetMediumTag(), RunPveDifficulty::GetHighTag()};
+                        if (Index + 1 < Options.ProbeCombat)
+                        {
+                            if (!AdvancePrefix(*Run, *Encounter, Policy, Error, Run->GetNodes()[Index].NodeId, bPve ? Tags[Choice] : FGameplayTag())) break;
+                            continue;
+                        }
                         Combat = FCombatRecord();
                         Combat.Number = Index + 1;
                         Combat.Kind = bPve ? TEXT("PvE") : TEXT("Snapshot");
@@ -330,7 +491,9 @@ namespace BalanceSim
                             }
                             Combat.Loadouts.Add(FString::Printf(TEXT("%d:%s"), Member.SlotIndex, *FString::Join(Equipped, TEXT("|"))));
                         }
-                        if (!Encounter->RequestStartNode(Run->GetNodes()[Index].NodeId, bPve ? Tags[Choice] : FGameplayTag())) break;
+                        FRosterResources Carried;
+                        if (!StartMeasuredCombat(Options, *Run, *Encounter, Run->GetNodes()[Index].NodeId, bPve ? Tags[Choice] : FGameplayTag(), Carried)) break;
+                        if (!WriteRoster(Options, Output, Seed, Combat.Number, *Run, *Encounter, Carried)) break;
                         TArray<FString> Enemies;
                         for (AUnitBase* Unit : Encounter->GetSpawnedUnits())
                         {
@@ -358,7 +521,8 @@ namespace BalanceSim
                 if (Wait > 0.0) FPlatformProcess::SleepNoStats(static_cast<float>(Wait));
             }
         }
-        const bool bTerminal = Outcome == TEXT("Complete") || Outcome == TEXT("Defeat");
+        const bool bProbeDone = Outcome == TEXT("ProbeVictory") || Outcome == TEXT("ProbeDefeat");
+        const bool bTerminal = Options.StopAfter() ? bProbeDone : Outcome == TEXT("Complete") || Outcome == TEXT("Defeat");
         const bool bWritten = Append(Output / TEXT("runs.csv"), {LexToString(Seed), LexToString(Options.Players), Options.Difficulty, Outcome, Outcome == TEXT("Defeat") ? LexToString(Combat.Number) : TEXT("0"), LexToString(Steps(*Run)), LexToString(Gold(*Run)), LexToString(FPlatformTime::Seconds() - Started)});
         if (!bTerminal)
         {
@@ -384,6 +548,23 @@ int32 UBalanceSimCommandlet::Main(const FString& Params)
 {
     BalanceSim::FOptions Options;
     FParse::Value(*Params, TEXT("Players="), Options.Players);
+    Options.bFirstSnapshot = FParse::Param(*Params, TEXT("FirstSnapshot"));
+    Options.bRefillHP = FParse::Param(*Params, TEXT("RefillHP"));
+    Options.bRefillMP = FParse::Param(*Params, TEXT("RefillMP"));
+    Options.bWeaponsOnly = FParse::Param(*Params, TEXT("WeaponsOnly"));
+    FString Probe;
+    if (FParse::Value(*Params, TEXT("ProbeCombat="), Probe))
+    {
+        if (!Probe.IsNumeric()
+            || !LexTryParseString(Options.ProbeCombat, *Probe)
+            || Options.ProbeCombat < 1
+            || Options.ProbeCombat > 20
+            || Options.bFirstSnapshot) return 1;
+    }
+    const bool bControl = Options.bWeaponsOnly
+        || Options.bRefillHP
+        || Options.bRefillMP;
+    if (bControl && (Options.StopAfter() == 0 || Options.StopAfter() % 2 != 0)) return 1;
     FParse::Value(*Params, TEXT("Repeats="), Options.Repeats);
     FParse::Value(*Params, TEXT("Seed="), Options.Seed);
     FParse::Value(*Params, TEXT("MaxSteps="), Options.MaxSteps);
@@ -400,9 +581,25 @@ int32 UBalanceSimCommandlet::Main(const FString& Params)
         UE_LOG(LogBalanceSim, Error, TEXT("Require -nullrhi Players=1..4 Difficulty=Low|Medium|High|Random Repeats=1..100000 Seed=int32 TimeScale=1..1000 MaxSteps=1..80 MaxSeconds>0."));
         return 1;
     }
-    const FString Output = FPaths::ProjectSavedDir() / TEXT("BalanceSim") / (FDateTime::UtcNow().ToString(TEXT("%Y%m%d_%H%M%S")) + TEXT("_") + FGuid::NewGuid().ToString(EGuidFormats::Digits));
+    const FString Root = Options.StopAfter() ? TEXT("BalanceProbes") : TEXT("BalanceSim");
+    const FString Output = FPaths::ProjectSavedDir() / Root / (FDateTime::UtcNow().ToString(TEXT("%Y%m%d_%H%M%S")) + TEXT("_") + FGuid::NewGuid().ToString(EGuidFormats::Digits));
     if (!IFileManager::Get().MakeDirectory(*Output, true)) return 1;
     if (!BalanceSim::Append(Output / TEXT("runs.csv"), {TEXT("seed"), TEXT("players"), TEXT("difficulty_policy"), TEXT("result"), TEXT("defeat_combat"), TEXT("progress_steps"), TEXT("final_gold"), TEXT("real_seconds")})) return 1;
+    const TArray<FString> UnitColumns =
+    {
+        TEXT("seed"), TEXT("combat_number"), TEXT("team"), TEXT("slot"), TEXT("class"), TEXT("carried_hp"), TEXT("hp"), TEXT("max_hp"), TEXT("carried_mp"), TEXT("mp"), TEXT("max_mp"),
+        TEXT("strength"), TEXT("speed"), TEXT("intelligence"), TEXT("equipment_ids"), TEXT("skills")
+    };
+    if (!BalanceSim::Append(Output / TEXT("units.csv"), UnitColumns)) return 1;
+    if (Options.StopAfter())
+    {
+        const TArray<FString> Fields = {TEXT("synthetic_wins"), TEXT("measured_combat"), TEXT("refill_hp"), TEXT("refill_mp"), TEXT("weapons_only")};
+        const TArray<FString> Values =
+        {
+            LexToString(FMath::Max(Options.ProbeCombat - 1, 0)), LexToString(Options.StopAfter()), LexToString(Options.bRefillHP), LexToString(Options.bRefillMP), LexToString(Options.bWeaponsOnly)
+        };
+        if (!BalanceSim::Append(Output / TEXT("probe.csv"), Fields) || !BalanceSim::Append(Output / TEXT("probe.csv"), Values)) return 1;
+    }
     const TArray<FString> CombatColumns =
     {
         TEXT("seed"), TEXT("combat_number"), TEXT("kind"), TEXT("difficulty"), TEXT("group"), TEXT("enemies"), TEXT("result"),
