@@ -13,7 +13,7 @@ namespace
 
 const FCombatRoundSkill* CombatPlanValidation::FindSkill(const FState& State, FName SkillId, int32 UnitId)
 {
-    return CombatSkillVariants::Find(State.Skills, SkillId, UnitId);
+    return CombatSkillVariants::Find(State.LiveSkills ? *State.LiveSkills : State.Skills, SkillId, UnitId);
 }
 
 bool CombatPlanValidation::IsProtectedByFront(const FState& State, const FUnit& Source, const FUnit& Target)

@@ -116,7 +116,7 @@ namespace
         {&SkillInterrupt, TEXT("적의 시전이 끝나기 전에 닿는 차단기 우선")},
         {&SkillQuickResponse, TEXT("충전된 공격 중 선딜이 가장 짧은 스킬 우선")},
         {&SkillRevenge, TEXT("복수할 때 위력이 가장 높은 공격 우선")},
-        {&SkillSpreadShield, TEXT("보호막이 없는 아군부터 보호막 부여")},
+        {&SkillSpreadShield, TEXT("보호막이 없거나 HP가 30% 이하인 아군에게 보호막 우선 부여")},
         {&SkillProjectile, TEXT("투사체 공격 우선")},
         {&SkillMultiHit, TEXT("적 둘 이상을 맞힐 수 있으면 가장 많이 맞히는 공격 우선")},
         {&SkillMelee, TEXT("근접 공격 우선")},

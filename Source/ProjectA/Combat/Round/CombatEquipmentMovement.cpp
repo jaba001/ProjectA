@@ -106,6 +106,7 @@ void ACombatRoundCoordinator::UpdateEquipment(int32 Index, float StepSeconds)
                 }
                 State.LandingAlly = INDEX_NONE;
             }
+            State.bRetreating = false;
             State.bMoving = false;
             Unit->SetRoundMovementVelocity(FVector::ZeroVector);
         }
@@ -537,6 +538,7 @@ bool ACombatRoundCoordinator::TryEquipmentMove(int32 Index, const FCombatRoundCo
             State.ArcSpeed = Arc / Duration;
             State.MotionSpeed = (Arc != 0.f ? Range : FVector::Dist2D(Start, Goal)) / Duration;
             State.MoveEnd = SimulationTime + Duration;
+            State.bRetreating = bCrisis;
             State.bMoving = true;
         }
         return true;

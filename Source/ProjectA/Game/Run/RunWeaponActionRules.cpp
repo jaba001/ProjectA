@@ -72,10 +72,10 @@ namespace RunWeaponActionRules
         return !Has(Skill, TEXT("Skill.Trigger.InjuredPair")) || bPair;
     }
 
-    int32 Consume(FCombatRoundUnitView& Entry, const FGameplayTag Status, int32 Limit)
+    int32 Consume(FCombatRoundUnitView& Entry, const FGameplayTag Status, int32 Limit, int32 Minimum = 1)
     {
         FCombatStatusEntry* Found = Entry.Statuses.FindByPredicate([Status](const FCombatStatusEntry& Value) { return Value.Status == Status; });
-        if (!Found) return 0;
+        if (!Found || Found->Value < Minimum) return 0;
         const int32 Value = FMath::Min(Limit, Found->Value);
         Found->Value -= Value;
         if (Found->Value <= 0) CombatStatusRules::Remove(Entry.Statuses, Status);
@@ -350,13 +350,13 @@ void RunWeaponActives::AfterHit(FCombatRoundView& View, AUnitBase* Source, FComb
         Target.NextAttackPenalty = 0.15f;
         Target.bPenaltyMeleeOnly = Has(Skill, TEXT("Skill.Active.Riposte"));
     }
-    if (Has(Skill, TEXT("Skill.Active.Rend"))) Consume(Target, Status_Bleeding, 2);
+    if (Has(Skill, TEXT("Skill.Active.Rend"))) Consume(Target, Status_Bleeding, 2, 2);
     if (Has(Skill, TEXT("Skill.Active.Lava")) && Caster->Command.TargetUnitId == Target.UnitId) Consume(Target, Status_Burning, 4);
-    if (Has(Skill, TEXT("Skill.Active.Shatter")) && CombatStatusRules::GetValue(Target.Statuses, Status_Chilled) >= 3) Consume(Target, Status_Chilled, 3);
+    if (Has(Skill, TEXT("Skill.Active.Shatter"))) Consume(Target, Status_Chilled, 3, 3);
     if (Has(Skill, TEXT("Skill.Active.Cover"))) Secondary(Source, *Caster, Skill_Effect_Shield, 12.f);
     if (Has(Skill, TEXT("Skill.Active.Extract")))
     {
-        const int32 Poison = Consume(Target, Status_Poisoned, 4);
+        const int32 Poison = Consume(Target, Status_Poisoned, 4, 2);
         if (Poison < 2) return;
         Secondary(Source, Target, Skill_Effect_Damage, Poison == 4 ? 18.f : Poison == 3 ? 13.f : 9.f);
         Secondary(Source, *Caster, Skill_Effect_Heal, Poison == 4 ? 6.f : Poison == 3 ? 4.f : 3.f);
@@ -373,7 +373,7 @@ void RunWeaponActives::AfterHit(FCombatRoundView& View, AUnitBase* Source, FComb
     }
     const bool bDrain = Has(Skill, TEXT("Skill.Active.Drain"));
     if (!bDrain && !Has(Skill, TEXT("Skill.Active.RelayHeal"))) return;
-    if (bDrain && Consume(Target, Status_Poisoned, 5) < 5) return;
+    if (bDrain && Consume(Target, Status_Poisoned, 5, 5) < 5) return;
     FCombatRoundUnitView* Lowest = nullptr;
     for (FCombatRoundUnitView& Ally : View.Units)
     {

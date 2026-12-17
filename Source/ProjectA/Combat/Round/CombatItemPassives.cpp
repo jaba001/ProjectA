@@ -84,7 +84,7 @@ namespace CombatItemPassives
         const float Shoe = bSprinting
             || bNewEnemy
             || BoostUntil > Now ? Boost : BaseSpeed;
-        const float Other = Has("RevengeSpeed") && BoostUntil > Now ? 0.3f : 0.f;
+        const float Other = Has("RevengeSpeed") && RevengeSpeedUntil > Now ? 0.3f : 0.f;
         return 1.f + FMath::Clamp(Shoe + Other, 0.f, 0.5f);
     }
 
@@ -259,16 +259,16 @@ namespace CombatItemPassives
         if (State.Walked > 0) State.bFirstWalk = false;
         if (State.bAfterMelee) State.Approached.Add(State.LastTarget);
         State.Walked = 0.f;
-        if (State.bAfterSupport)
-        {
-            if (State.Use("AidShield", Now)) Grant(Unit, 8.f);
-            return;
-        }
+        if (State.bAfterSupport && State.Use("AidShield", Now)) Grant(Unit, 8.f);
+    }
+
+    void ResolveAttackHits(FState& State, FCombatRoundUnitView& Unit, double Now)
+    {
         const int32 Hits = State.Contacts.Num();
         if (Hits == 0 && State.Use("Miss", Now)) State.NextDamage += 20.f;
         if (Hits == 1 && State.Use("SoloImpact", Now)) State.NextDamage += 5.f;
         if (Hits >= 2 && State.Use("CrowdShield", Now)) Grant(Unit, 16.f);
-        if (!Skill.Variant.bPersistentArea) ResolveMomentum(State, Unit, Now);
+        ResolveMomentum(State, Unit, Now);
         if (Hits > 0
             && ++State.SuccessfulCasts % 3 == 0
             && State.Use("ThirdHeal", Now)) Grant(Unit, 9.f, true);

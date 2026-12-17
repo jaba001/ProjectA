@@ -30,6 +30,9 @@ namespace CombatPlanValidation
     {
         TArray<FUnit> Units;
         TArray<FCombatRoundSkill> Skills;
+        // A single synchronous AI choice can borrow the coordinator's unchanged skill catalog.
+        // 한 번의 동기 AI 판단에서는 조정자의 변경 없는 스킬 목록을 직접 참조합니다.
+        const TArray<FCombatRoundSkill>* LiveSkills = nullptr;
         // INDEX_NONE denotes an empty tile; unknown external occupants use a distinct blocked value.
         // INDEX_NONE은 빈칸이며 전투 외부 점유자는 별도 차단 값으로 표시합니다.
         TMap<FIntPoint, int32> Tiles;

@@ -332,6 +332,25 @@ bool FPartyAIChargeChoiceTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("ProtectAlly heals any hurt ally first"), Command.SkillId == FName(TEXT("Heal")) && Command.TargetUnitId == 2);
     Fixture.Second->GetAttributeSet()->InitHP(100.f);
     TestEqual(TEXT("ProtectAlly attacks when nobody is hurt"), Choose().SkillId, FName(TEXT("Heavy")));
+    Fixture.Second->GetAttributeSet()->InitMaxHP(1000.f);
+    Fixture.Second->GetAttributeSet()->InitHP(999.f);
+    TestEqual(TEXT("구호대는 HP 1만 잃어도 지원"), Choose().TargetUnitId, 2);
+    Fixture.Second->GetAttributeSet()->InitMaxHP(100.f);
+    Fixture.Second->GetAttributeSet()->InitShield(10.f);
+    Context.Rules = {RunItemAiTags::SkillSpreadShield};
+    State.Skills[2].EffectTags.RemoveTag(ProjectACombatTags::Skill_Effect_Heal);
+    State.Skills[2].EffectTags.AddTag(ProjectACombatTags::Skill_Effect_Shield);
+    Fixture.Second->GetAttributeSet()->InitHP(30.f);
+    Command = Choose();
+    TestTrue(TEXT("보호막이 남은 HP 30% 아군도 우선 지원"), Command.SkillId == FName(TEXT("Heal")) && Command.TargetUnitId == 2);
+    Fixture.Second->GetAttributeSet()->InitHP(31.f);
+    Fixture.First->GetAttributeSet()->InitHP(40.f);
+    TestEqual(TEXT("HP 30%를 넘으면 보호막이 없는 아군 우선"), Choose().TargetUnitId, 1);
+    Fixture.First->GetAttributeSet()->InitHP(100.f);
+    Fixture.Second->GetAttributeSet()->InitHP(100.f);
+    Fixture.Second->GetAttributeSet()->InitShield(0.f);
+    State.Skills[2].EffectTags.RemoveTag(ProjectACombatTags::Skill_Effect_Shield);
+    State.Skills[2].EffectTags.AddTag(ProjectACombatTags::Skill_Effect_Heal);
     Context.Rules = {RunItemAiTags::SkillHighestDamage};
     TestEqual(TEXT("HighestDamage prefers the highest power over the longest charge"), Choose().SkillId, FName(TEXT("Quick")));
     // Target lines: the last attacker beats the nearest enemy, and a filter with no match falls through to the sort.

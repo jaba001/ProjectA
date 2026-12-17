@@ -183,7 +183,7 @@ namespace CombatItemPassives
                 if (A.Has("NewTarget") && A.PreviousTarget != Defender.UnitId) Damage += 8.f;
                 if (A.Walked >= 200.f && A.Has("RunningBlow")) Damage += 6.f;
                 if (A.Walked >= 300.f && A.Use("RunStrike", Now)) Damage += 6.f;
-                if (!A.Approached.Contains(Defender.UnitId) && A.Has("Comet")) Damage += 6.f * FMath::FloorToFloat(A.Walked / 100.f);
+                if (!A.Approached.Contains(Defender.UnitId) && A.Has("Comet")) Damage += FMath::Min(30.f, 6.f * FMath::FloorToFloat(A.Walked / 100.f));
                 if (A.Distance >= 300.f && A.Use("FireWalk", Now))
                 {
                     A.Distance -= 300.f;
@@ -321,7 +321,7 @@ namespace CombatItemPassives
         {
             A.Retaliated.Add(Defender.UnitId);
             Grant(Attacker, 18.f);
-            A.BoostUntil = Now + 4.0;
+            A.RevengeSpeedUntil = Now + 4.0;
         }
         D.LastHit = Attacker.UnitId;
         if (FVector::DistSquared2D(Attacker.Unit->GetActorLocation(), Defender.Unit->GetActorLocation()) > 160000.0 && A.Use("FarShield", Now)) Grant(Attacker, 20.f);

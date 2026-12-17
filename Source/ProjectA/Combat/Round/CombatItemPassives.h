@@ -84,6 +84,7 @@ namespace CombatItemPassives
         bool bFirstWalk = true;
         bool bSpentLife = false;
         bool bMoving = false;
+        bool bRetreating = false;
         bool bCoverAlly = false;
         bool bRetreated = false;
         double ThreatTime = 0.0;
@@ -105,6 +106,7 @@ namespace CombatItemPassives
         float SpellBonus = 0.f;
         float MeleeBonus = 0.f;
         double BoostUntil = 0.0;
+        double RevengeSpeedUntil = 0.0;
         double StillSince = 0.0;
         double WalkStart = -1.0;
         double EvadedUntil = 0.0;
@@ -150,6 +152,6 @@ namespace CombatItemPassives
     void Start(FState& State, FCombatRoundUnitView& Unit);
     void Tick(FState& State, FCombatRoundUnitView& Unit, double Now);
     void BeginCast(FState& State, FCombatRoundUnitView& Unit, const FCombatRoundSkill& Skill, double Now);
-    void ResolveMomentum(FState& State, FCombatRoundUnitView& Unit, double Now);
+    void ResolveAttackHits(FState& State, FCombatRoundUnitView& Unit, double Now);
     void FinishCast(FState& State, FCombatRoundUnitView& Unit, const FCombatRoundSkill& Skill, double Now);
 }

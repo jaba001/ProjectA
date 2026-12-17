@@ -8,8 +8,10 @@
 #include "Engine/World.h"
 #include "GAS/Attribute/AS_Unit.h"
 #include "GAS/CombatGameplayTags.h"
+#include "Game/Encounter/CombatArena.h"
 #include "Game/Run/RunItemAiRules.h"
 #include "Game/Run/RunItemCatalog.h"
+#include "Grid/Combat/CombatGridManager.h"
 #include "Misc/ScopeExit.h"
 #include "Unit/UnitBase.h"
 
@@ -75,6 +77,7 @@ bool FCombatEquipmentMovementTest::RunTest(const FString& Parameters)
     };
     if (!TestTrue(TEXT("구르기 신발 실데이터 로드"), Equip(TEXT("Common_Feet_Roll")))) return false;
     TestFalse(TEXT("근접 공격 전에는 구르지 않음"), Coordinator->TryEquipmentMove(0, nullptr));
+    Coordinator->bAutoBattle = true;
     State.bAfterMelee = true;
     State.LastTarget = 2;
     State.Tags.AddTag(RunItemAiTags::MoveHoldPosition);
@@ -84,6 +87,18 @@ bool FCombatEquipmentMovementTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("구르기는 즉시 이동하지 않음"), Hero->GetActorLocation().Equals(Origin) && State.bMoving);
     Advance(37);
     TestTrue(TEXT("구르기는 공격한 대상 반대편 2.5m에 정지"), !State.bMoving && Hero->GetActorLocation().Equals(Origin - FVector(250.f, 0.f, 0.f), 2.f));
+
+    TestEqual(TEXT("구르기는 첫 도보 접근을 시작하지 않음"), State.WalkStart, -1.0);
+    TestEqual(TEXT("구르기는 이번 접근 거리에서 제외"), State.Walked, 0.f);
+    TestEqual(TEXT("구르기는 누적 도보 보상에서 제외"), State.Distance, 0.f);
+    TestEqual(TEXT("구르기는 정지 후 재발동 거리에서 제외"), State.WalkTotal, 0.f);
+    TestTrue(TEXT("구르기도 이동 시각은 갱신"), Coordinator->View.Units[0].LastMovementSeconds > 0.f);
+    Coordinator->MoveUnitToward(0, Origin, 100.f, 0.5f);
+    TestTrue(TEXT("구르기 뒤 실제 도보만 누적"), State.Walked > 0.f
+        && State.WalkTotal == State.Walked
+        && State.Distance == State.Walked
+        && State.WalkStart == Coordinator->SimulationTime);
+    Coordinator->bAutoBattle = false;
 
     if (!TestTrue(TEXT("옆걸음 신발 실데이터 로드"), Equip(TEXT("Common_Feet_Sidestep")))) return false;
     const auto SpawnShot = [&](bool bHoming)
@@ -137,6 +152,26 @@ bool FCombatEquipmentMovementTest::RunTest(const FString& Parameters)
         State.Equip(Gear->Tags);
         return true;
     };
+    if (!TestTrue(TEXT("반격 투구 로드"), Wear(TEXT("Common_Head_Duel")))) return false;
+    FGameplayTagContainer Shoes;
+    RunItemPassives::AppendTags("Local_Bamboo", Shoes);
+    State.Equip(Shoes);
+    CombatItemPassives::FState& Foe = Coordinator->Passives[1];
+    FCombatRoundUnitView& PlayerView = Coordinator->View.Units[0];
+    FCombatRoundUnitView& EnemyView = Coordinator->View.Units[1];
+    FCombatRoundSkill Strike;
+    Strike.EffectTags.AddTag(ProjectACombatTags::Skill_Attack_Melee);
+    CombatItemPassives::AfterHit(Foe, State, EnemyView, PlayerView, Strike, 1.0, PlayerView.HP, 0.f);
+    TestEqual(TEXT("피격만으로 반격 투구가 발동하지 않음"), State.SpeedScale(1.0), 1.25f);
+    CombatItemPassives::AfterHit(State, Foe, PlayerView, EnemyView, Strike, 2.0, EnemyView.HP, 0.f);
+    TestEqual(TEXT("피격 가속과 반격 가속 동시 적용 시 상한 유지"), State.SpeedScale(2.0), 1.5f);
+    TestEqual(TEXT("피격 가속부터 만료되고 신발의 기본 속도와 반격 가속 유지"), State.SpeedScale(4.0), 1.38f);
+    TestEqual(TEXT("반격 가속까지 만료"), State.SpeedScale(6.0), 1.08f);
+    if (!TestTrue(TEXT("혜성의 궤적 로드"), Wear(TEXT("Common_Feet_Pursuit")))) return false;
+    State.Walked = 600.f;
+    Strike.Power = 10.f;
+    CombatItemPassives::AdjustHit(State, Foe, PlayerView, EnemyView, Strike, 7.0, true);
+    TestEqual(TEXT("6m 접근해도 첫 근접 타격 추가 피해는 최대 30"), Strike.Power, 40.f);
     if (!TestTrue(TEXT("염호 특산품 로드"), Wear(TEXT("Local_SaltLake")))) return false;
     TestTrue(TEXT("보호막 제거는 다른 대상에게 독립적으로 발동"), State.UseOnTarget("StripWard", 2, 1.0) && State.UseOnTarget("StripWard", 3, 1.0));
     TestFalse(TEXT("같은 대상에게 4초 안에 재발동 불가"), State.UseOnTarget("StripWard", 2, 4.9));
@@ -162,6 +197,57 @@ bool FCombatEquipmentMovementTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("직접 2m 이탈 시 다음 공격 첫 타 25% 증가"), Area.Power, 25.f);
     Coordinator->ModifyEquipmentHit(0, 1, Area, false);
     TestEqual(TEXT("이탈 보너스는 한 번만 적용"), Area.Power, 25.f);
+    Coordinator->bAutoBattle = true;
+    for (const bool bHit : {true, false})
+    {
+        if (!TestTrue(TEXT("빗나감 보상 장비 로드"), Wear(TEXT("Trade_MagicSchool")))) return false;
+        auto& Action = Coordinator->Actions[0];
+        Action.PreparedVariant = Area;
+        Action.PendingSkillImpacts = 2;
+        Coordinator->FinishAction(0, false, FText::GetEmpty());
+        TestEqual(TEXT("후딜이 끝나도 비행 중이면 미적중 보상 없음"), State.NextDamage, 0.f);
+        Action.PendingSkillImpacts = 1;
+        Coordinator->ResolvePendingAttackHits(0);
+        TestEqual(TEXT("마지막 판정까지 대기"), State.NextDamage, 0.f);
+        if (bHit) State.Contacts.Add(2, 1);
+        Action.PendingSkillImpacts = 0;
+        Coordinator->ResolvePendingAttackHits(0);
+        Coordinator->ResolvePendingAttackHits(0);
+        TestEqual(TEXT("전부 빗나간 경우만 다음 공격 강화"), State.NextDamage, bHit ? 0.f : 20.f);
+        TestEqual(TEXT("적중한 시전을 한 번만 집계"), State.SuccessfulCasts, bHit ? 1 : 0);
+    }
+    if (!TestTrue(TEXT("왕진 구두 로드"), Equip(TEXT("Common_Feet_Salve")))) return false;
+    Coordinator->Arena = World->SpawnActor<ACombatArena>();
+    Coordinator->Arena->Grid = World->SpawnActor<ACombatGridManager>();
+    FCombatRoundSkill& Support = Coordinator->Skills.AddDefaulted_GetRef();
+    Support.SkillId = TEXT("Skill.Active.Heal");
+    Support.TargetRule = ESkillTargetRule::AllyUnit;
+    Support.Approach = ECombatRoundApproach::None;
+    Support.HitRange = 800.f;
+    Support.EffectTags.AddTag(ProjectACombatTags::Skill_Effect_Heal);
+    Support.EffectTags.AddTag(FGameplayTag::RequestGameplayTag(Support.SkillId));
+    PlayerView.SkillIds = {Support.SkillId};
+    PlayerView.ActionPhase = ECombatRoundActionPhase::Complete;
+    Coordinator->Actions[0].PreparedVariant.Reset();
+    AUnitBase* Patient = Spawn(Origin + FVector(0.f, 1050.f, 0.f), false);
+    Patient->GetAttributeSet()->InitHP(30.f);
+    Coordinator->View.Units[2].HP = 30.f;
+    Coordinator->TryStartAutoAction(0);
+    TestFalse(TEXT("한 번의 왕진으로 닿지 않으면 이동하지 않음"), Coordinator->Passives[0].bMoving);
+    Patient->SetActorLocation(Origin + FVector(0.f, 950.f, 0.f));
+    TestFalse(TEXT("이동 전에는 사거리 밖 시전 불가"), Coordinator->IsValidUnitTarget(1, Support.SkillId, 3));
+    Coordinator->Passives[0].Tags.AddTag(RunItemAiTags::MoveHoldPosition);
+    Coordinator->TryStartAutoAction(0);
+    TestFalse(TEXT("위치 고정 중에는 사거리 밖으로 왕진하지 않음"), Coordinator->Passives[0].bMoving);
+    Coordinator->Passives[0].Tags.RemoveTag(RunItemAiTags::MoveHoldPosition);
+    Coordinator->TryStartAutoAction(0);
+    TestTrue(TEXT("사거리보다 1.5m 먼 부상자에게 자동 접근"), Coordinator->Passives[0].bMoving);
+    Advance(40);
+    TestEqual(TEXT("부상자의 지원 사거리 경계에서 정지"), FVector::Dist2D(Hero->GetActorLocation(), Patient->GetActorLocation()), 800.0);
+    TestTrue(TEXT("접근 후 원래 사거리에서만 지원 가능"), Coordinator->IsValidUnitTarget(1, Support.SkillId, 3));
+    TestEqual(TEXT("왕진으로 시전 사거리가 늘어나지 않음"), Support.HitRange, 800.f);
+    Patient->SetActorLocation(Origin + FVector(0.f, 1000.f, 0.f));
+    TestFalse(TEXT("부상자가 다시 멀어지면 지원 불가"), Coordinator->IsValidUnitTarget(1, Support.SkillId, 3));
     return true;
 }
 

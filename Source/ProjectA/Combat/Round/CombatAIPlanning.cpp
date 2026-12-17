@@ -273,7 +273,7 @@ namespace
         {
             if (Context.Rules.Contains(SkillSpreadShield) && Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Shield))
             {
-                Narrow([&](const FTargetCandidate& Candidate) { return Attribute(Unit(Candidate), &UAS_Unit::GetShield) <= 0.f; });
+                Narrow([&](const FTargetCandidate& Candidate) { return Attribute(Unit(Candidate), &UAS_Unit::GetShield) <= 0.f || HealthRatio(Unit(Candidate)) <= 0.3f; });
             }
             // Defensive wearers below half HP look after themselves first.
             // 방어 줄 착용자는 HP가 절반 이하면 자신을 먼저 챙깁니다.
@@ -506,8 +506,8 @@ FCombatRoundCommand CombatAIPlanning::ChooseAutoCommand(const FCombatRoundView& 
     // ProtectAlly reacts to any damage; Defensive also counts the wearer below half HP through its self target.
     // 위험한 아군이 먼저입니다. 사용하면 모든 충전이 초기화되므로 공격이 준비돼도 지원 스킬을 기다립니다.
     // ProtectAlly는 피해를 조금만 입어도 반응하고 Defensive는 HP 절반 이하인 자신을 대상으로 잡아 반영합니다.
-    const float DangerRatio = Context.Rules.Contains(SkillProtectAlly) ? 0.999f : AllyDangerRatio;
-    TArray<FAutoOption> Urgent = Support.FilterByPredicate([DangerRatio](const FAutoOption& Option) { return Option.TargetRatio < 0.999f && Option.TargetRatio <= DangerRatio; });
+    const bool bProtectAlly = Context.Rules.Contains(SkillProtectAlly);
+    TArray<FAutoOption> Urgent = Support.FilterByPredicate([bProtectAlly](const FAutoOption& Option) { return bProtectAlly ? Option.TargetRatio < 1.f : Option.TargetRatio <= AllyDangerRatio; });
     TArray<FAutoOption> Preferred;
     if (Urgent.IsEmpty() && !Context.Rules.IsEmpty())
     {

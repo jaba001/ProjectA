@@ -112,6 +112,7 @@ private:
         // Track only this caster's pending effects; other units must not delay its local camera return.
         // 다른 유닛이 로컬 카메라 복귀를 지연하지 않도록 이 시전자의 대기 효과만 추적합니다.
         int32 PendingSkillImpacts = 0;
+        bool bAwaitingAttackHits = false;
         int32 PendingAmmoCost = 0;
         bool bHasSkillImpact = false;
         bool bMontageStarted = false;
@@ -237,7 +238,7 @@ private:
     // Resolve server-only AI idling separately from the equipped skill catalogue.
     // 서버 전용 AI 대기는 장착 스킬 목록과 분리하여 해석합니다.
     const FCombatRoundSkill* FindCommandSkill(const FCombatRoundCommand& Command) const;
-    CombatPlanValidation::FState BuildPlanningState() const;
+    CombatPlanValidation::FState BuildPlanningState(bool bBorrowSkills = false) const;
     void BeginActionResolution();
     void CleanupUnits();
     void BeginPlanning();
@@ -266,13 +267,14 @@ private:
     void AdvanceMeleeSequence(int32 Index, const FCombatRoundSkill& Skill);
     void StartRecovery(int32 Index, bool bFailed, const FText& Status);
     void FinishAction(int32 Index, bool bFailed, const FText& Status);
+    void ResolvePendingAttackHits(int32 Index);
     void FinishRoundIfSettled();
     void PublishState();
     bool HasExecutionAuthority() const;
     bool ValidateRequest(APlayerController* Controller, FGuid CombatId, int32 RoundNumber, int32 Revision, FText& OutError) const;
     bool ValidateCommand(const FCombatRoundCommand& Command, FText& OutError) const;
-    bool ValidateCommand(const CombatPlanValidation::FState& State, const FCombatRoundCommand& Command, FText& OutError) const;
-    bool IsValidUnitTarget(const CombatPlanValidation::FState& State, int32 SourceUnitId, FName SkillId, int32 TargetUnitId) const;
+    bool ValidateCommand(const CombatPlanValidation::FState& State, const FCombatRoundCommand& Command, FText& OutError, float SupportStep = 0.f) const;
+    bool IsValidUnitTarget(const CombatPlanValidation::FState& State, int32 SourceUnitId, FName SkillId, int32 TargetUnitId, float SupportStep = 0.f) const;
     bool ValidateDestinations(FText& OutError, int32 CandidateIndex = INDEX_NONE, const FCombatRoundCommand* CandidateCommand = nullptr) const;
     bool IsDestinationReservedByOther(int32 UnitIndex, FIntPoint Coord) const;
     int32 FindUnitIndex(int32 UnitId) const;
