@@ -6,6 +6,7 @@
 #include "Combat/Round/CombatSkillVariants.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DataAsset/RunWeaponSkillRulesDataAsset.h"
+#include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "GAS/Attribute/AS_Unit.h"
@@ -32,7 +33,9 @@ namespace EquippedCombatTests
 
         ~FFixture()
         {
-            if (World) World->DestroyWorld(false);
+            if (!World) return;
+            GEngine->DestroyWorldContext(World);
+            World->DestroyWorld(false);
         }
 
         bool Initialize(FAutomationTestBase& Test)
@@ -45,8 +48,10 @@ namespace EquippedCombatTests
             const UWorld::InitializationValues Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true)
                 .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false);
             World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+            if (!Test.TestNotNull(TEXT("장비 전투 검증 월드"), World)) return false;
+            GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
             Body = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/ROG_Modular_Armor/Characters/UE5_Mannequins/Quinn/SK_Quinn.SK_Quinn"));
-            return Test.TestNotNull(TEXT("장비 전투 검증 월드"), World) && Test.TestNotNull(TEXT("착용자 메시"), Body);
+            return Test.TestNotNull(TEXT("착용자 메시"), Body);
         }
 
         AUnitBase* Spawn(bool bEnemy = false)
@@ -310,7 +315,8 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
         TestEqual(Id + TEXT(" 사망 시 보호막 제거 및 재부여 차단"), Wearer->GetAttributeSet()->GetShield(), 0.f);
         Round->CleanupUnits();
         TestFalse(Id + TEXT(" 전투 종료 시 생존 판정 해제"), Wearer->GetAttributeSet()->OnLethalDamage.IsBound());
-        Wearer->Destroy();
+        if (!TestTrue(Id + TEXT(" 전투 종료 후 착용자 제거"), Wearer->Destroy())) return false;
+        TestFalse(Id + TEXT(" 다음 장비 검사에 이전 착용자가 남지 않음"), IsValid(Wearer));
         Items.Add(Base.ItemId);
     }
     TestEqual(TEXT("장착부터 사망까지 확인한 장비"), Items.Num(), 405);
