@@ -67,16 +67,12 @@ bool UOpponentSnapshotCatalogDataAsset::ResolveSkills(const FPartySnapshotMember
     return true;
 }
 
-bool UOpponentSnapshotCatalogDataAsset::ValidateForEncounter(const FPartySnapshot& Snapshot, int32 FormationSlotCount, FText& OutError, FSnapshotItemCatalog* ItemCatalog) const
+bool UOpponentSnapshotCatalogDataAsset::ValidateForEncounter(const FPartySnapshot& Snapshot, int32 FormationSlotCount, FText& OutError) const
 {
     if (!UPartySnapshotLibrary::ValidateSnapshot(Snapshot, OutError))
     {
         return false;
     }
-    // Members of one snapshot share the item catalog even when the caller supplies none.
-    // 호출자가 넘기지 않아도 한 Snapshot의 멤버들은 아이템 카탈로그를 공유합니다.
-    FSnapshotItemCatalog OwnCatalog;
-    FSnapshotItemCatalog* SharedCatalog = ItemCatalog ? ItemCatalog : &OwnCatalog;
     if (ContentVersion <= 0 || Snapshot.ContentVersion != ContentVersion)
     {
         OutError = NSLOCTEXT("Snapshot", "ContentVersion", "Snapshot content version is incompatible. / Snapshot 콘텐츠 버전이 호환되지 않습니다.");
@@ -114,7 +110,7 @@ bool UOpponentSnapshotCatalogDataAsset::ValidateForEncounter(const FPartySnapsho
             return false;
         }
         FSnapshotResolvedBuild Build;
-        if (!ResolveBuild(Member, Build, OutError, SharedCatalog))
+        if (!ResolveBuild(Member, Build, OutError))
         {
             return false;
         }
@@ -123,8 +119,8 @@ bool UOpponentSnapshotCatalogDataAsset::ValidateForEncounter(const FPartySnapsho
     return true;
 }
 
-bool UOpponentSnapshotCatalogDataAsset::ResolveBuild(const FPartySnapshotMember& Member, FSnapshotResolvedBuild& OutBuild, FText& OutError, FSnapshotItemCatalog* ItemCatalog) const
+bool UOpponentSnapshotCatalogDataAsset::ResolveBuild(const FPartySnapshotMember& Member, FSnapshotResolvedBuild& OutBuild, FText& OutError) const
 {
     TArray<TObjectPtr<USkillDefinitionDataAsset>> Innate;
-    return ResolveSkills(Member, Innate, OutError) && SnapshotLoadout::Resolve(Member, Innate, OutBuild, OutError, ItemCatalog);
+    return ResolveSkills(Member, Innate, OutError) && SnapshotLoadout::Resolve(Member, Innate, OutBuild, OutError);
 }

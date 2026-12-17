@@ -266,10 +266,7 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
             return false;
         }
         const UOpponentSnapshotCatalogDataAsset* Catalog = Cast<UOpponentSnapshotCatalogDataAsset>(Checkpoint.OpponentCatalog.TryLoad());
-        // Validation and the per-unit build comparison below read the item catalog once between them.
-        // 검증과 아래 유닛별 빌드 비교가 아이템 카탈로그를 합쳐서 한 번만 읽습니다.
-        FSnapshotItemCatalog ItemCatalog;
-        if (!Catalog || Checkpoint.OpponentSnapshot.Members.Num() != EnemyCount || !Catalog->ValidateForEncounter(Checkpoint.OpponentSnapshot, 4, OutError, &ItemCatalog))
+        if (!Catalog || Checkpoint.OpponentSnapshot.Members.Num() != EnemyCount || !Catalog->ValidateForEncounter(Checkpoint.OpponentSnapshot, 4, OutError))
         {
             return false;
         }
@@ -289,7 +286,7 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
             // 전투 생성과 똑같이 장비를 적용한 뒤의 빌드와 비교합니다.
             FSnapshotResolvedBuild Build;
             FText BuildError;
-            if (!Catalog->ResolveBuild(Member, Build, BuildError, &ItemCatalog)
+            if (!Catalog->ResolveBuild(Member, Build, BuildError)
                 || !Catalog->MatchesSavedUnitClass(Member, Unit.UnitClass)
                 || Unit.MaxHP != Build.Stats.MaxHP
                 || Unit.Speed != Build.Stats.Speed

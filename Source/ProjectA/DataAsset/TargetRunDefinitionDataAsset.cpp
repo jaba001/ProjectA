@@ -9,7 +9,6 @@
 #include "Game/Run/RunPvpMatch.h"
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Snapshot/PartySnapshotLibrary.h"
-#include "Game/Snapshot/SnapshotLoadout.h"
 #include "NativeGameplayTags.h"
 #include "Unit/EnemyUnit.h"
 #include "Unit/UnitDataRules.h"
@@ -175,9 +174,6 @@ bool UTargetRunDefinitionDataAsset::Validate(const FRunTargetState& State, const
         if (Offer.EncounterId.IsNone() || OfferIds.Contains(Offer.EncounterId) || !Offer.EncounterTag.IsValid() || !Offer.IsSupportedEncounter() || Offer.DisplayName.IsEmpty()) return false;
         OfferIds.Add(Offer.EncounterId);
     }
-    // Every group's opponent wears items from the same catalog, so one save reads it once instead of once per member.
-    // 모든 구간의 상대가 같은 카탈로그의 아이템을 착용하므로 저장 한 번에 멤버마다가 아니라 한 번만 읽습니다.
-    FSnapshotItemCatalog ItemCatalog;
     for (const FTargetRunGroup& Group : State.Groups)
     {
         if (Group.Tags.IsEmpty() || Group.EnemyClasses.IsEmpty() || Group.EnemyClasses.Num() > 4 || !FMath::IsFinite(Group.MaxHPGrowth) || Group.MaxHPGrowth < 0.0f || Group.MaxHPGrowth > 100.0f || !FMath::IsFinite(Group.SpeedGrowth) || Group.SpeedGrowth < 0.0f || Group.SpeedGrowth > 100.0f || Group.GoldChoices.Num() != 3 || Group.GoldChoices.ContainsByPredicate([](int32 Gold) { return Gold <= 0 || Gold > 1000; })) return false;
@@ -196,7 +192,7 @@ bool UTargetRunDefinitionDataAsset::Validate(const FRunTargetState& State, const
             }
         }
         FText CatalogError;
-        if (!Catalog->ValidateForEncounter(Group.Opponent, 4, CatalogError, &ItemCatalog))
+        if (!Catalog->ValidateForEncounter(Group.Opponent, 4, CatalogError))
         {
             OutError = CatalogError;
             return false;

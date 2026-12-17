@@ -18,19 +18,6 @@ struct PROJECTA_API FSnapshotResolvedBuild
     bool bHasLoadout = false;
 };
 
-// Reads the item design catalog at most once for a batch of opponent builds, and only when a member wears equipment.
-// 여러 상대 빌드를 해석하는 동안 아이템 기획 카탈로그를 한 번만 읽으며, 장비를 착용한 멤버가 있을 때만 읽습니다.
-struct PROJECTA_API FSnapshotItemCatalog
-{
-    const TArray<FRunItemDefinition>* Get(FText& OutError);
-
-private:
-    TArray<FRunItemDefinition> Items;
-    FText Error;
-    bool bLoaded = false;
-    bool bValid = false;
-};
-
 namespace SnapshotLoadout
 {
     // Rarity tier 0..3 (White, Blue, Purple, Orange): profession weapons of that grade plus one armor piece per slot.
@@ -40,8 +27,6 @@ namespace SnapshotLoadout
     // 남아 있는 ID만 착용한 임시 파티원을 만들며 삭제된 아이템은 건너뜁니다.
     PROJECTA_API void BuildMember(const FPartySnapshotMember& Member, const TArray<FSoftObjectPath>& InnateSkills, const TArray<FRunItemDefinition>& Catalog, FRunPartyMember& OutMember);
     // Resolves stats, skills and visuals; innate skills are the catalog-resolved SkillIds.
-    // Callers resolving several members pass one shared catalog so the CSV is not read and parsed per member.
     // 능력치·스킬·외형을 해석하며 기본 스킬은 카탈로그에서 해석한 SkillIds입니다.
-    // 여러 멤버를 해석하는 호출자는 공유 카탈로그 하나를 넘겨 멤버마다 CSV를 읽고 파싱하지 않게 합니다.
-    PROJECTA_API bool Resolve(const FPartySnapshotMember& Member, const TArray<TObjectPtr<USkillDefinitionDataAsset>>& InnateSkills, FSnapshotResolvedBuild& OutBuild, FText& OutError, FSnapshotItemCatalog* SharedCatalog = nullptr);
+    PROJECTA_API bool Resolve(const FPartySnapshotMember& Member, const TArray<TObjectPtr<USkillDefinitionDataAsset>>& InnateSkills, FSnapshotResolvedBuild& OutBuild, FText& OutError);
 }
