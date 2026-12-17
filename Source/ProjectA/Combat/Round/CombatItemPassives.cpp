@@ -141,7 +141,8 @@ namespace CombatItemPassives
         }
         State.ChargeCredit = State.Amount("FirstCharge");
         const float Ward = State.Amount("StartWard") + State.Amount("StartBulwark") + State.Amount("Regenerate") + State.Amount("BreakPower") + State.Amount("SpendShield");
-        Grant(Unit, Ward + (State.Has("LifeShield") ? Life(Unit) * 0.15f : 0.f));
+        const float LifeWard = State.Has("LifeShield") ? FMath::Min(30.f, FMath::FloorToFloat(Life(Unit) * 0.15f)) : 0.f;
+        Grant(Unit, Ward + LifeWard);
     }
 
     void Tick(FState& State, FCombatRoundUnitView& Unit, double Now)

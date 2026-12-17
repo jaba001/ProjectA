@@ -97,6 +97,7 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FCombatEquipmentMovementTest;
     friend class FCombatLethalEquipmentTest;
+    friend class FCombatEquippedCatalogTest;
 #endif
     struct FActionRuntime
     {

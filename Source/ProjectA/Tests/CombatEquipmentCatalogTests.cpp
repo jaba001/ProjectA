@@ -1,0 +1,363 @@
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "AbilitySystemComponent.h"
+#include "Combat/Library/CombatEffectLibrary.h"
+#include "Combat/Round/CombatRoundCoordinator.h"
+#include "Combat/Round/CombatSkillVariants.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "DataAsset/RunWeaponSkillRulesDataAsset.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
+#include "GAS/Attribute/AS_Unit.h"
+#include "GAS/CombatGameplayTags.h"
+#include "GAS/Effect/GE_Damage.h"
+#include "Game/Run/RunEquipmentCatalog.h"
+#include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunItemShopCatalog.h"
+#include "Game/Run/RunWeaponSkillRules.h"
+#include "Misc/AutomationTest.h"
+#include "Unit/CharacterEquipmentComponent.h"
+#include "Unit/UnitBase.h"
+
+namespace EquippedCombatTests
+{
+    struct FFixture
+    {
+        UWorld* World = nullptr;
+        USkeletalMesh* Body = nullptr;
+        FRunWeaponSkillRulesState Rules;
+        FRandomStream Random{817};
+        TArray<FRunItemDefinition> Catalog;
+        FText Error;
+
+        ~FFixture()
+        {
+            if (World) World->DestroyWorld(false);
+        }
+
+        bool Initialize(FAutomationTestBase& Test)
+        {
+            if (!RunItemShopCatalog::Load(Catalog, Error) || !GetDefault<URunWeaponSkillRulesDataAsset>()->BuildState(Rules, Error))
+            {
+                Test.AddError(Error.ToString());
+                return false;
+            }
+            const UWorld::InitializationValues Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true)
+                .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false);
+            World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+            Body = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/ROG_Modular_Armor/Characters/UE5_Mannequins/Quinn/SK_Quinn.SK_Quinn"));
+            return Test.TestNotNull(TEXT("장비 전투 검증 월드"), World) && Test.TestNotNull(TEXT("착용자 메시"), Body);
+        }
+
+        AUnitBase* Spawn(bool bEnemy = false)
+        {
+            FActorSpawnParameters Args;
+            Args.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+            const FVector Location(bEnemy ? 450.f : 0.f, 0.f, 100.f);
+            AUnitBase* Unit = World->SpawnActor<AUnitBase>(Location, FRotator::ZeroRotator, Args);
+            if (!Unit || !Unit->CharacterEquipment) return nullptr;
+            Unit->UnitIndex = bEnemy ? 2 : 1;
+            Unit->SetTeam(bEnemy ? ETeam::Enemy : ETeam::Player);
+            Unit->GetMesh()->SetSkeletalMeshAsset(Body);
+            UAbilitySystemComponent* ASC = Unit->GetAbilitySystemComponent();
+            ASC->InitAbilityActorInfo(Unit, Unit);
+            ASC->AddAttributeSetSubobject(Unit->GetAttributeSet());
+            Unit->GetAttributeSet()->InitMaxHP(1000.f);
+            Unit->GetAttributeSet()->InitHP(1000.f);
+            return Unit;
+        }
+
+        // Use inventory commands and the actual worn meshes so hidden or displaced items cannot contribute tags.
+        // 실제 장착 명령과 착용 메시를 사용해 가방에 있는 장비나 밀려난 장비가 태그를 부여하지 않도록 검사합니다.
+        bool Wear(AUnitBase* Unit, std::initializer_list<FName> Ids)
+        {
+            FRunPartyMember Member;
+            Member.bCreated = true;
+            Member.bHasSkillLoadout = true;
+            Member.CharacterId = FGuid::NewGuid();
+            Member.Appearance.BodyId = TEXT("Female");
+            for (const FName Id : Ids)
+            {
+                const FRunItemDefinition* Base = Catalog.FindByPredicate([Id](const FRunItemDefinition& Item) { return Item.ItemId == Id; });
+                FRunItemDefinition Item;
+                if (!Base || !RunWeaponSkillRules::Generate(*Base, Rules, Random, Item, Error)) return false;
+                const FRunEquipmentProfile* Profile = URunEquipmentCatalog::Get().ResolveProfile(Item);
+                if (!Profile || Profile->AllowedSlots.IsEmpty()) return false;
+                FRunEquipmentCommand Command;
+                Command.CharacterId = Member.CharacterId;
+                Command.ExpectedRevision = Member.Equipment.Revision;
+                Command.ItemIndex = Member.Items.Add(MoveTemp(Item));
+                for (const FGameplayTag Slot : Profile->AllowedSlots)
+                {
+                    if (RunEquipmentRules::FindItemIndexAtSlot(Member, Slot) != INDEX_NONE) continue;
+                    Command.TargetSlot = Slot;
+                    break;
+                }
+                if (!RunEquipmentRules::Apply(Member, Command, Error)) return false;
+            }
+            TArray<FRunEquipmentVisual> Visuals;
+            return Member.Equipment.Slots.Num() == Member.Items.Num()
+                && RunEquipmentRules::BuildVisuals(Member, Visuals, Error)
+                && Unit->CharacterEquipment->SetEquipment(true, Visuals);
+        }
+    };
+
+    // Probe the common activation gate on an isolated copy. The actual hit checks must retain all charges.
+    // 공통 발동 제한은 복사본에서 검사해 실제 적중 검증의 발동 횟수를 보존합니다.
+    void CheckBudget(FAutomationTestBase& Test, const FString& Id, const RunItemPassives::FRule& Rule, CombatItemPassives::FState State)
+    {
+        const FName Effect = Rule.Tag.GetTagLeafName();
+        Test.TestTrue(Id + TEXT(" 효과 이름으로 착용 태그 조회"), State.Has(Effect));
+        Test.TestEqual(Id + TEXT(" 착용 효과량"), State.Amount(Effect), Rule.Amount);
+        Test.TestEqual(Id + TEXT(" 이동 속도"), State.BaseSpeed, Rule.Speed);
+        Test.TestEqual(Id + TEXT(" 조건부 이동 속도"), State.Boost, Rule.Boost);
+        Test.TestTrue(Id + TEXT(" 이동기 등록"), Rule.RangeCm > 0.f ? State.Motion == Rule.Tag : !State.Motion.IsValid());
+        const int32 Uses = Rule.Limit > 0 ? Rule.Limit : 2;
+        for (int32 Index = 0; Index < Uses; ++Index)
+        {
+            const double Now = 1.0 + Index * Rule.Interval;
+            if (!Test.TestTrue(Id + TEXT(" 발동 가능 시각에 사용"), State.Use(Effect, Now))) return;
+            if (Rule.Interval > 0.f) Test.TestFalse(Id + TEXT(" 재사용 직전에는 발동 거부"), State.Use(Rule.Tag, Now + Rule.Interval - 0.01));
+            const CombatItemPassives::FActivation* Activation = State.Cooldowns.Find(Rule.Tag);
+            if (!Test.TestNotNull(Id + TEXT(" 발동 기록"), Activation)) return;
+            Test.TestEqual(Id + TEXT(" 발동 횟수"), Activation->Count, Index + 1);
+            Test.TestEqual(Id + TEXT(" 재사용 시각"), Activation->ReadyAt, Now + Rule.Interval);
+            Test.TestEqual(Id + TEXT(" 남은 회피 점수"), State.EvadePoints, 2 - (Index + 1) * Rule.Cost);
+        }
+        if (Rule.Limit > 0) Test.TestFalse(Id + TEXT(" 전투 횟수 소진 후 재사용 금지"), State.Use(Rule.Tag, 1000.0));
+    }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatLifeShieldTest, "ProjectA.Combat.Equipment.LifeShield", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatLifeShieldTest::RunTest(const FString& Parameters)
+{
+    EquippedCombatTests::FFixture Fixture;
+    if (!Fixture.Initialize(*this)) return false;
+    AUnitBase* Unit = Fixture.Spawn();
+    if (!TestNotNull(TEXT("거인의 술통 고리 착용자"), Unit)) return false;
+    FCombatRoundUnitView Entry;
+    Entry.Unit = Unit;
+    const auto Check = [&](float MaxHP, float Expected)
+    {
+        UAS_Unit* Stats = Unit->GetAttributeSet();
+        Unit->GetAbilitySystemComponent()->SetNumericAttributeBase(UAS_Unit::GetMaxHPAttribute(), MaxHP);
+        Unit->GetAbilitySystemComponent()->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), MaxHP);
+        Entry.HP = MaxHP;
+        CombatItemPassives::FState State;
+        CombatItemPassives::Start(State, Entry);
+        TestEqual(FString::Printf(TEXT("최대 HP %.0f의 시작 보호막"), MaxHP), Stats->GetShield(), Expected);
+        TestEqual(TEXT("보호막은 HP를 변경하지 않음"), Stats->GetHP(), MaxHP);
+        TestTrue(TEXT("전투 종료 시 시작 보호막 제거"), UCombatEffectLibrary::ClearRoundShield(Unit));
+    };
+    if (!TestTrue(TEXT("거인의 술통 고리 단독 장착"), Fixture.Wear(Unit, {TEXT("Local_Giant")}))) return false;
+    Check(6.f, 0.f);
+    Check(7.f, 1.f);
+    Check(199.f, 29.f);
+    Check(200.f, 30.f);
+    Check(400.f, 30.f);
+    if (!TestTrue(TEXT("고리와 시작 보호막 갑옷 동시 장착"), Fixture.Wear(Unit, {TEXT("Local_Giant"), TEXT("Common_Body_Bark")}))) return false;
+    Check(199.f, 41.f);
+    Check(400.f, 42.f);
+    if (!TestTrue(TEXT("고리를 벗고 갑옷만 유지"), Fixture.Wear(Unit, {TEXT("Common_Body_Bark")}))) return false;
+    Check(400.f, 12.f);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatEquippedCatalogTest, "ProjectA.Combat.Equipment.EquippedCatalog", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
+{
+    using namespace ProjectACombatTags;
+    using namespace CombatItemPassives;
+    EquippedCombatTests::FFixture Fixture;
+    if (!Fixture.Initialize(*this)) return false;
+    ACombatRoundCoordinator* Round = Fixture.World->SpawnActor<ACombatRoundCoordinator>();
+    AUnitBase* Enemy = Fixture.Spawn(true);
+    if (!TestNotNull(TEXT("전투 조정자"), Round) || !TestNotNull(TEXT("피격 상대"), Enemy)) return false;
+    Round->bAutoBattle = true;
+    Round->View.Phase = ECombatRoundPhase::Resolving;
+    const auto Begin = [&](AUnitBase* Wearer)
+    {
+        Round->CleanupUnits();
+        Round->Skills.Reset();
+        Round->SimulationTime = 0.0;
+        Round->View.ElapsedSeconds = 0.f;
+        for (AUnitBase* Unit : {Wearer, Enemy})
+        {
+            FCombatRoundUnitView& Entry = Round->View.Units.AddDefaulted_GetRef();
+            Entry.UnitId = Unit->UnitIndex;
+            Entry.Unit = Unit;
+            Entry.bEnemy = Unit == Enemy;
+            Entry.HP = Entry.bEnemy ? 1000.f : 250.f;
+            Unit->GetAbilitySystemComponent()->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), Entry.HP);
+            Round->Actions.AddDefaulted_GetRef().OriginalLocation = Unit->GetActorLocation();
+        }
+        if (!Round->AppendUnitSkills(Wearer, nullptr, FSoftObjectPath(), 3.f, Round->View.Units[0], Fixture.Error)) return false;
+        Round->ResetAutoBattleRuntime();
+        return true;
+    };
+    // Drive confirmed hits through the server and GAS. Target selection, travel and collision are tested separately.
+    // 명중이 확정된 뒤의 서버 판정과 GAS를 실행합니다. 대상 선택·이동·충돌은 별도 테스트에서 검사합니다.
+    const auto Impact = [&](int32 Source, int32 Target, const FCombatRoundSkill& Skill, double Time, int32 Hits = 1)
+    {
+        Round->SimulationTime = Time;
+        Round->View.ElapsedSeconds = static_cast<float>(Time);
+        FCombatRoundUnitView& Caster = Round->View.Units[Source];
+        FCombatRoundUnitView& Recipient = Round->View.Units[Target];
+        Caster.Command.UnitId = Caster.UnitId;
+        Caster.Command.TargetUnitId = Recipient.UnitId;
+        Caster.Command.SkillId = Skill.SkillId;
+        Round->Actions[Source].bHasSkillImpact = false;
+        Round->TriggerCastPassives(Source, Skill);
+        BeginCast(Round->Passives[Source], Caster, Skill, Time);
+        for (int32 Hit = 0; Hit < Hits; ++Hit) Round->ApplyHit(Caster.Unit, Recipient.Unit, Skill);
+        FinishCast(Round->Passives[Source], Caster, Skill, Time);
+        Round->FinishAdditionalEquipment(Source, Skill);
+        if (IsAttack(Skill)) ResolveAttackHits(Round->Passives[Source], Caster, Time);
+        return Round->Actions[Source].bHasSkillImpact;
+    };
+    FCombatRoundSkill Strike;
+    Strike.Power = 35.f;
+    Strike.EffectTags.AddTag(Skill_Effect_Damage);
+    Strike.EffectTags.AddTag(Skill_Attack_Melee);
+    Strike.EffectTags.AddTag(Skill_Element_Physical);
+    FCombatRoundSkill Shot;
+    Shot.Kind = ECombatRoundSkillKind::Projectile;
+    Shot.Power = 20.f;
+    Shot.EffectTags.AddTag(Skill_Effect_Damage);
+    Shot.EffectTags.AddTag(Skill_Attack_Magic);
+    Shot.EffectTags.AddTag(Skill_Shape_Projectile);
+    FCombatRoundSkill Heal;
+    Heal.TargetRule = ESkillTargetRule::AllyUnit;
+    Heal.Power = 18.f;
+    Heal.EffectTags.AddTag(Skill_Effect_Heal);
+    const FGameplayTag Dagger = FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Dagger"));
+    TSet<FName> Items;
+    TSet<FName> Actives;
+    TSet<FGameplayTag> Passives;
+    int32 WeaponCount = 0;
+    for (const FRunItemDefinition& Base : Fixture.Catalog)
+    {
+        const FString Id = Base.ItemId.ToString();
+        AUnitBase* Wearer = Fixture.Spawn();
+        if (!TestNotNull(Id + TEXT(" 착용자"), Wearer)) return false;
+        const bool bDagger = Base.Tags.HasTag(Dagger);
+        for (int32 Hands = 1; Hands <= (bDagger ? 2 : 1); ++Hands)
+        {
+            const bool bEquipped = Hands == 1 ? Fixture.Wear(Wearer, {Base.ItemId}) : Fixture.Wear(Wearer, {Base.ItemId, Base.ItemId});
+            if (!bEquipped || !Begin(Wearer))
+            {
+                AddError(Id + TEXT(" 실제 장착 및 전투 초기화 실패 ") + Fixture.Error.ToString());
+                return false;
+            }
+            FState& State = Round->Passives[0];
+            FGameplayTagContainer Expected = Base.Tags;
+            for (const FGameplayTag Tag : Base.AiRules) Expected.AddTag(Tag);
+            TestTrue(Id + TEXT(" 전투에 실제 착용 태그와 투구 AI만 전달"), State.Tags == Expected);
+            TestTrue(Id + TEXT(" 비착용 상대에게 효과가 전파되지 않음"), Round->Passives[1].Tags.IsEmpty());
+            for (const FGameplayTag Tag : Base.Tags)
+            {
+                const FRule* Rule = RunItemPassives::Find(Tag);
+                if (!Rule) continue;
+                Passives.Add(Tag);
+                TestFalse(Id + TEXT(" 미착용자는 패시브 발동 불가"), Round->Passives[1].Use(Tag, 0.0));
+                EquippedCombatTests::CheckBudget(*this, Id, *Rule, State);
+            }
+            if (Hands == 1 && !Round->Skills.IsEmpty()) ++WeaponCount;
+            for (const FCombatRoundSkill& Skill : Round->Skills)
+            {
+                const FString Label = Id + TEXT(" / ") + Skill.SkillId.ToString();
+                TestTrue(Label + TEXT(" 착용자별 액티브"), Skill.Variant.UnitId == Wearer->UnitIndex && Skill.Variant.Modifiers.HasAllExact(Base.Tags));
+                const bool bAttack = IsAttack(Skill);
+                AUnitBase* Target = bAttack ? Enemy : Wearer;
+                const UAS_Unit* Attributes = Target->GetAttributeSet();
+                const float Before = Attributes->GetHP() + Attributes->GetShield();
+                if (!TestTrue(Label + TEXT(" 액티브 적중 처리"), Impact(0, bAttack ? 1 : 0, Skill, Round->SimulationTime + 1.0))) continue;
+                const float After = Attributes->GetHP() + Attributes->GetShield();
+                TestTrue(Label + TEXT(" 공격은 생명력 감소, 지원은 회복 또는 보호막 증가"), bAttack ? After < Before : After > Before);
+                Actives.Add(Skill.SkillId);
+            }
+        }
+        // Every wearer receives a real incoming hit and casts both attack and support effects before the lethal boundary.
+        // 모든 착용자가 실제 직격을 받고 공격과 지원 효과를 사용한 다음 치명상 경계를 확인합니다.
+        FCombatRoundSkill Melee = Strike;
+        FCombatRoundSkill Projectile = Shot;
+        const TArray<FRunEquipmentVisual>& Worn = Wearer->CharacterEquipment->GetEquipment();
+        CombatSkillVariants::ApplyModifiers(Melee, Worn, Wearer->UnitIndex);
+        CombatSkillVariants::ApplyModifiers(Projectile, Worn, Wearer->UnitIndex);
+        TestTrue(Id + TEXT(" 근접·투사체에 장착 옵션 전달"), Melee.Variant.Modifiers == Base.Tags && Projectile.Variant.Modifiers == Base.Tags);
+        TestTrue(Id + TEXT(" 피격"), Impact(1, 0, Strike, 8.0));
+        TestTrue(Id + TEXT(" 근접 적중"), Impact(0, 1, Melee, 9.0));
+        TestTrue(Id + TEXT(" 투사체 적중"), Impact(0, 1, Projectile, 10.0));
+        TestTrue(Id + TEXT(" 지원 적용"), Impact(0, 0, Heal, 11.0));
+        FCombatRoundUnitView& Hero = Round->View.Units[0];
+        FState& State = Round->Passives[0];
+        Tick(State, Hero, 12.0);
+        TestEqual(Id + TEXT(" GAS와 전투 체력 일치"), Hero.HP, Wearer->GetAttributeSet()->GetHP());
+        TestTrue(Id + TEXT(" 치명상 경계 검사 직전 생존"), Hero.HP > 0.f && Wearer->IsUnitAlive());
+        const bool bGuard = Base.ItemId == TEXT("Drop_Golem_Accessory");
+        const bool bPhoenix = Base.ItemId == TEXT("Armor_Chest_Orange_Phoenix");
+        const float Fatal = Hero.HP + Wearer->GetAttributeSet()->GetShield();
+        Round->ApplyStatusDamage(0, Enemy, Status_Poisoned, Fatal);
+        TestEqual(Id + TEXT(" 치명상 방지 발동 여부"), State.bSpentLife, bGuard || bPhoenix);
+        TestEqual(Id + TEXT(" 체력과 보호막 합만큼 피해를 받은 뒤 생존 여부"), Wearer->IsUnitAlive(), bGuard || bPhoenix);
+        if (bGuard || bPhoenix) Round->ApplyStatusDamage(0, Enemy, Status_Poisoned, Fatal + 100.f);
+        TestFalse(Id + TEXT(" 치명상 방지 소진 후 사망"), Wearer->IsUnitAlive());
+        Grant(Hero, 20.f, true);
+        Grant(Hero, 20.f);
+        TestEqual(Id + TEXT(" 패시브가 사망자를 되살리지 않음"), Wearer->GetAttributeSet()->GetHP(), 0.f);
+        TestEqual(Id + TEXT(" 사망 시 보호막 제거 및 재부여 차단"), Wearer->GetAttributeSet()->GetShield(), 0.f);
+        Round->CleanupUnits();
+        TestFalse(Id + TEXT(" 전투 종료 시 생존 판정 해제"), Wearer->GetAttributeSet()->OnLethalDamage.IsBound());
+        Wearer->Destroy();
+        Items.Add(Base.ItemId);
+    }
+    TestEqual(TEXT("장착부터 사망까지 확인한 장비"), Items.Num(), 405);
+    TestEqual(TEXT("실제 장착 시 액티브를 제공하는 장비"), WeaponCount, 86);
+    TestEqual(TEXT("쌍수 전용을 포함해 적중한 무기 액티브"), Actives.Num(), 63);
+    TestEqual(TEXT("발동 제한을 확인한 패시브"), Passives.Num(), 200);
+
+    AUnitBase* Hero = Fixture.Spawn();
+    if (!TestNotNull(TEXT("조합 검사 착용자"), Hero)) return false;
+    if (!TestTrue(TEXT("화상 장갑·중독 액세서리·지원 신발 동시 장착"), Fixture.Wear(Hero, {TEXT("Common_Hands_Wick"), TEXT("Common_Acc_Pool"), TEXT("Common_Feet_Silk")}) && Begin(Hero))) return false;
+    FCombatRoundSkill Arrow = Shot;
+    Arrow.EffectTags.RemoveTag(Skill_Attack_Magic);
+    Arrow.EffectTags.AddTag(Skill_Element_Physical);
+    Add(Arrow, Status_Burning, 4);
+    Add(Arrow, Status_Poisoned, 1);
+    CombatSkillVariants::ApplyModifiers(Arrow, Hero->CharacterEquipment->GetEquipment(), Hero->UnitIndex);
+    const auto CheckStacks = [&](double Time, int32 Fire, int32 Poison)
+    {
+        const FString Label = FString::Printf(TEXT("%.2f초 연속 적중"), Time);
+        TestTrue(Label, Impact(0, 1, Arrow, Time, 2));
+        TestEqual(Label + TEXT(" 단일 시전 2연타"), Round->Passives[0].Contacts.FindRef(Enemy->UnitIndex), 2);
+        TestEqual(Label + TEXT(" 화상 중첩"), CombatStatusRules::GetValue(Round->View.Units[1].Statuses, Status_Burning), Fire);
+        TestEqual(Label + TEXT(" 중독 중첩"), CombatStatusRules::GetValue(Round->View.Units[1].Statuses, Status_Poisoned), Poison);
+    };
+    // No status pulse between casts. Each contact pair applies the base stacks once, plus bonuses on independent timers.
+    // 시전 사이 상태 갱신 없이 각 연타의 기본 중첩은 한 번만 주고 장비 보너스는 각 재사용 시각에 더합니다.
+    CheckStacks(1.0, 7, 3);
+    CheckStacks(3.99, 11, 4);
+    CheckStacks(4.0, 15, 7);
+    CheckStacks(7.0, 16, 10);
+    TestTrue(TEXT("지원 신발 첫 발동"), Impact(0, 0, Heal, 8.0));
+    TestEqual(TEXT("지원 시 보호막 획득"), Hero->GetAttributeSet()->GetShield(), 8.f);
+    TestTrue(TEXT("지원 신발 재사용 전 회복"), Impact(0, 0, Heal, 13.99));
+    TestEqual(TEXT("재사용 전 중첩 차단"), Hero->GetAttributeSet()->GetShield(), 8.f);
+    TestTrue(TEXT("지원 신발 6초 경계 회복"), Impact(0, 0, Heal, 14.0));
+    TestEqual(TEXT("재사용 후 보호막 중첩"), Hero->GetAttributeSet()->GetShield(), 16.f);
+
+    if (!TestTrue(TEXT("골렘의 핵과 불사조 갑옷 동시 장착"), Fixture.Wear(Hero, {TEXT("Drop_Golem_Accessory"), TEXT("Armor_Chest_Orange_Phoenix")}) && Begin(Hero))) return false;
+    FCombatRoundSkill Lethal = Strike;
+    Lethal.Power = 10000.f;
+    TestTrue(TEXT("치명적 직격 적중"), Impact(1, 0, Lethal, 1.0));
+    TestEqual(TEXT("골렘의 핵이 직격을 무효화"), Hero->GetAttributeSet()->GetHP(), 250.f);
+    TestEqual(TEXT("직격 방어 보호막"), Hero->GetAttributeSet()->GetShield(), 25.f);
+    TestTrue(TEXT("후속 GAS 피해 적용"), UCombatEffectLibrary::ApplyDamageToUnit(Enemy, Hero, UGE_Damage::StaticClass(), 275.f));
+    TestFalse(TEXT("직격과 부가 피해에 서로 다른 생존 장비를 중복 발동하지 않음"), Hero->IsUnitAlive());
+    Round->CleanupUnits();
+    return true;
+}
+
+#endif
