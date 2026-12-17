@@ -14,6 +14,7 @@ import unreal
 # 렌더링에는 셰이더 컴파일 동안 계속 진행하는 전체 에디터가 필요합니다: UnrealEditor.exe <uproject> "-ExecCmds=py <this>" -RenderOffscreen -MonsterPortraitQuit
 ROOT = Path(unreal.Paths.project_dir()).resolve()
 PORTRAIT_DIR = "/Game/User_JeHoon/UI/MonsterPortraits"
+SPECS = json.loads(Path(__file__).with_name("MonsterContentSpecs.json").read_text(encoding="utf-8-sig"))["units"]
 COMMAND_LINE = unreal.SystemLibrary.get_command_line()
 OVERWRITE = "-MonsterPortraitOverwrite" in COMMAND_LINE
 ONLY = next((token.split("=", 1)[1].split(",") for token in COMMAND_LINE.split() if token.startswith("-MonsterPortraitOnly=")), None)
@@ -40,6 +41,11 @@ def read_monsters():
 
 
 def find_idle(mesh):
+    # Use the exact authored idle including hovering and coiled poses before looking for a skeleton-wide fallback.
+    # 공중 대기와 몸을 감은 자세를 포함해 제작 명세의 대기 모션을 우선하며 없을 때만 골격에서 찾습니다.
+    for spec in SPECS:
+        if spec["mesh"] == mesh.get_path_name().split(".")[0]:
+            return spec["locomotion"][0]
     # Use an authored idle of the same skeleton, preferring the creature's own folder over shared poses such as swimming.
     # 같은 스켈레톤의 제작된 대기 애니메이션을 쓰며 수영 같은 공용 포즈보다 생물 자신의 폴더를 우선합니다.
     registry = unreal.AssetRegistryHelpers.get_asset_registry()
@@ -75,7 +81,7 @@ def build_stage():
     rim.light_component.set_cast_shadows(False)
 
 
-def frame(component, mesh):
+def frame(component, mesh, monster_id):
     bounds = mesh.get_bounds()
     transform = component.get_world_transform()
     center = transform.transform_location(bounds.origin)
@@ -84,9 +90,17 @@ def frame(component, mesh):
     height = extent.z * abs(scale.z)
     width = max(extent.x * abs(scale.x), extent.y * abs(scale.y))
     half = max(height, width * 0.8) * 1.05
-    distance = half / math.tan(math.radians(FOV / 2.0))
     yaw = math.radians(VIEW_YAW)
     pitch = math.radians(VIEW_PITCH)
+    # A coiled or flying creature has a different silhouette than its reference pose. Frame it in camera space.
+    # 몸을 감거나 날고 있는 몬스터는 기준 자세와 윤곽이 달라 카메라 기준으로 구도를 조정합니다.
+    crop = next((spec.get("portrait", {}) for spec in SPECS if spec["id"] == monster_id), {})
+    right = (0.5 - crop.get("center_x", 0.5)) * 2.0 * half
+    up = (0.5 - crop.get("center_y", 0.5)) * 2.0 * half
+    center = vec(center.x - math.sin(yaw) * right - math.sin(pitch) * math.cos(yaw) * up,
+                 center.y + math.cos(yaw) * right - math.sin(pitch) * math.sin(yaw) * up,
+                 center.z + math.cos(pitch) * up)
+    distance = half / (crop.get("zoom", 1.0) * math.tan(math.radians(FOV / 2.0)))
     eye = vec(center.x + math.cos(yaw) * math.cos(pitch) * distance, center.y + math.sin(yaw) * math.cos(pitch) * distance, center.z + math.sin(pitch) * distance)
     rotation = unreal.MathLibrary.find_look_at_rotation(eye, center)
     return eye, rotation
@@ -162,7 +176,7 @@ def place(index, monster_id, class_path, report):
 
 def finish(pending, report):
     for monster_id, name, actor, component, mesh in pending:
-        eye, rotation = frame(component, mesh)
+        eye, rotation = frame(component, mesh, monster_id)
         png = ROOT / "Saved/Automation/MonsterPortraits" / (monster_id + ".png")
         capture(actor, eye, rotation, png)
         ACTORS.destroy_actor(actor)

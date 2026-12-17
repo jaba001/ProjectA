@@ -109,7 +109,8 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 | `-EnvironmentSurfacesReportDir=Saved/Automation/<폴더>` | 재질 도구 보고서 위치 |
 
 - 20번 지면 명세 키: `color_low`·`color_high`(색상 범위), `macro_texture`·`macro_uv_scale`, `detail_weight`(색상 범위 모드), `macro_strength`(원본 RGB 모드), `normal_strength`. 생략하면 이전 그래프를 유지한다. 기본 보고서 `Saved/Automation/Environments/`.
-- 21번: 소유 정보가 없는 기존 대상은 변경하지 않고 중단한다. 명세 [MonsterContentSpecs.json](MonsterContentSpecs.json).
+- 21번은 [MonsterContentSpecs.json](MonsterContentSpecs.json)의 신규 에셋만 생성한다. `-MonsterOnly=Tiger,Goat`로 대상을 한정하고 `-MonsterUpdateCatalog`로 전체 목록에 추가한다. `-MonsterOverwrite`는 도구가 소유한 기존 에셋의 설정을 갱신한다.
+- 골렘 재질은 `ConfigureGolemMaterials.py`를 `-AllowCommandletRendering -RenderOffscreen`으로 먼저 실행한다. 검증은 `-GolemMaterialsVerifyOnly`, 명시적 재작성은 `-GolemMaterialsOverwrite`를 사용한다.
 - 22번: 검토한 `Saved/Automation/AssetCleanup/DeletionPlan.json`만 처리한다(`schema_version=1`, `base_commit`, `retained_roots`, 대상별 `package`·`asset_class`·`file`·`bytes`·`sha256`). 계획을 자동 생성하지 않으며 `/Game/User_JeHoon/`의 AnimSequence·몽타주·AnimBlueprint·BlendSpace만 허용한다. 계획과 HEAD가 일치해야 하므로 검증은 커밋 전에 실행한다.
 
 ## 24~29 스킬·VFX
@@ -124,7 +125,7 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 | 29 | `ConfigureMagicCastMontages.py` | 마법 시전 몽타주 3개 작성, DrGame 마법 스킬 54개의 빈 `CastMontage`만 채움 | `-MagicCastVerifyOnly` 검증, `-MagicCastAddRelease` 기존 몽타주에 누락된 `SpellRelease` 섹션만 추가. 결과 `Saved/Automation/MagicCastMontages.json`. 원본은 11번 `-ParagonAnimationPaths=gideonManny/Attack/Primary_Attack_A_Medium,MurielManny/ConsecratedGround_Cast,MurielManny/LifeLock_Fire` |
 | 29b | `ConfigureBowAttackMontage.py` | Sparrow 활 몽타주 `AM_BowAttack` 검증, 활 스킬 3개(`DA_BowShot`·정밀 화살·화염 화살비)의 빈 또는 공통 마법 시전 `CastMontage`만 교체 | `-BowAttackVerifyOnly`. 결과 `Saved/Automation/BowAttackMontage.json`. 29번은 이 3개를 건너뜀 |
 | 29c | `ConfigureWeaponStrikeMontage.py` | 무기 타격 몽타주 `AM_WeaponStrike`(+Skeleton Guard) 작성, `BPDA_Strike`·`DA_MeleeAttack`의 빈 또는 주먹 `CastMontage`만 교체, Skeleton Guard 유닛 교체 추가 | `-WeaponStrikeVerifyOnly`, `-WeaponStrikeOverwrite`. 결과 `Saved/Automation/WeaponStrikeMontage.json` |
-| 30 | `RelinkMonsterAttackMontages.py` | 몬스터 공격 스킬 12개의 `CastMontage`를 각 골격의 `AM_Monster_*`로 연결 | `-MonsterMontageVerifyOnly`. 결과 `Saved/Automation/MonsterAttackMontages.json`. 회귀 테스트 `ProjectA.Content.Monster` |
+| 30 | `RelinkMonsterAttackMontages.py` | 몬스터 공격 스킬의 `CastMontage`를 각 골격의 `AM_Monster_*`로 연결 | 기본 검증, `-MonsterMontageOverwrite`로 누락된 연결 수정. 결과 `Saved/Automation/MonsterAttackMontages.json`. 회귀 테스트 `ProjectA.Content.Monster` |
 
 - 24번: 적용·검증은 커밋 전, 명세의 기준 HEAD에서 한다. 커밋 후 다시 적용하지 않는다.
 - 26번 명세 [DrGameSkillSpecs.json](DrGameSkillSpecs.json). 재실행으로 수동 수정을 덮어쓰지 않는다. 각 옵션에 `-DrGameSkillsVerifyOnly`를 함께 주면 읽기 전용 검사다. 마이그레이션 옵션끼리는 함께 쓸 수 없다.
@@ -216,7 +217,7 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 | `ConfigureTownOutline.py` | 포커스 테두리를 상점 전체 바깥 둘레에만 그리도록 `M_Town_Outline` 노드 갱신(FocusClosing 픽셀 안에서 둘러싸인 틈은 안쪽 취급), 모든 마을 `HighlightActors`에서 잎(마스크드 양면 식생) 제거 | `-TownOutlineOverwrite`(노드·FocusClosing 다시 씀), `-TownOutlineVerifyOnly`, `-TownOutlineCapture=<Key>`(렌더링 에디터, `Saved/Automation/TownOutline/<Key>`), `-TownOutlineQuit`. 결과 `Saved/Automation/TownOutline.json` |
 | `MigrateTownLevels.py` | 1회성: `Core/Town` 안의 세 마을을 `LEVEL/Towns` 레벨로 옮기고 월드 조명에 `WorldLighting` 태그(이미 실행됨, 레벨이 있으면 중단) | - |
 | `BakeTownCombatArenas.py` | 전투장만 작성. 전투 카메라와 파티 뒤 시점 캡처는 렌더링 에디터에서 `-ExecCmds="py <스크립트 절대 경로>"` 사용 | `-TownArenaOnly=A,B`, `-TownArenaOverwrite`, `-TownArenaCapture`, `-TownArenaQuit`. 출력 `Saved/Automation/TownArenas` |
-| `BakeMonsterPortraits.py` | `MONSTER_STATS.csv` 몬스터마다 유닛 Blueprint를 빈 무대에서 대기 포즈로 렌더링해 `UI/MonsterPortraits/T_MonsterPortrait_<ID>` 텍스처로 굽기(기존 보존). 전체 에디터 `"-ExecCmds=py <스크립트>" -RenderOffscreen`로 실행(셰이더 대기) | `-MonsterPortraitOverwrite`, `-MonsterPortraitOnly=A,B`, `-MonsterPortraitQuit`. 결과 `Saved/Automation/MonsterPortraits.json`, PNG `Saved/Automation/MonsterPortraits` |
+| `BakeMonsterPortraits.py` | `MONSTER_STATS.csv` 몬스터마다 유닛 Blueprint를 빈 무대에서 대기 포즈로 렌더링해 `UI/MonsterPortraits/T_MonsterPortrait_<ID>` 텍스처로 굽기(기존 보존). 전체 에디터 `"-ExecCmds=py <스크립트>" -RenderOffscreen`로 실행(셰이더 대기) | `-MonsterPortraitOverwrite`, `-MonsterPortraitOnly=A,B`, `-MonsterPortraitQuit`. 명세의 `portrait`에서 화면 중심과 확대율 지정. 결과 `Saved/Automation/MonsterPortraits.json`, PNG `Saved/Automation/MonsterPortraits` |
 | `BakeCombatArenaEnvironments.py` | `Blueprint/Environment/`에 전투장 환경 Blueprint 3종(MeadowBloom·DungeonStone·IceCitadel) 작성(기존 보존) | `-ArenaEnvironmentOverwrite`, `-ArenaEnvironmentVerifyOnly`. |
 | `BakeEncounterStageVisuals.py` | `DA_EncounterStageVisuals` 작성(기존 보존) | `-EncounterVisualsOverwrite`(Warden 손 부착 변환 갱신) |
 | `ConfigureSnapshotContent.py` | 로컬 Snapshot 검증용 콘텐츠·샘플 슬롯 작성 | [실행 명령](../../../Docs/MULTIPLAYER.md#11-개발-실행-참조) |

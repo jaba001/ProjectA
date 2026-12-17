@@ -260,6 +260,443 @@
       "material": "/Game/StylizedCreaturesBundle/Materials/Instances/Bear/MI_Bear_Wh",
       "share_animation": "Bear",
       "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/Bear"
+    },
+    {
+      "id": "Tiger",
+      "name": "대숲 호랑이",
+      "source_pack": "Stylized Fantasy Creatures Bundle",
+      "mesh": "/Game/StylizedCreaturesBundle/Meshes/Tiger/SK_Tiger",
+      "output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Blueprints/Tiger",
+      "locomotion": [
+        "/Game/StylizedCreaturesBundle/Animations/Tiger/A_Tiger_idle",
+        "/Game/StylizedCreaturesBundle/Animations/Tiger/A_Tiger_Walk_Forward",
+        "/Game/StylizedCreaturesBundle/Animations/Tiger/A_Tiger_Run_Forward"
+      ],
+      "attack": "/Game/StylizedCreaturesBundle/Animations/Tiger/A_Tiger_Combat_Unarmed_Attack",
+      "retarget": false,
+      "scale": 0.54,
+      "capsule_radius": 42,
+      "capsule_half_height": 70,
+      "windup": 0.47,
+      "material": "/Game/StylizedCreaturesBundle/Materials/Instances/Tiger/MI_Tiger_Or",
+      "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/Tiger",
+      "portrait": {
+        "zoom": 0.94,
+        "center_x": 0.5508,
+        "center_y": 0.5898
+      }
+    },
+    {
+      "id": "Raptor",
+      "name": "불꽃등 랩터",
+      "source_pack": "Stylized Fantasy Creatures Bundle",
+      "mesh": "/Game/StylizedCreaturesBundle/Meshes/SmallDinosaur/SK_SmallDinosaur",
+      "output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Blueprints/SmallDinosaur",
+      "locomotion": [
+        "/Game/StylizedCreaturesBundle/Animations/SmallDinosaur/A_SmallDinosaur_idle",
+        "/Game/StylizedCreaturesBundle/Animations/SmallDinosaur/A_SmallDinosaur_Walk_Forward",
+        "/Game/StylizedCreaturesBundle/Animations/SmallDinosaur/A_SmallDinosaur_Run_Forward"
+      ],
+      "attack": "/Game/StylizedCreaturesBundle/Animations/SmallDinosaur/A_SmallDinosaur_Combat_Unarmed_Attack",
+      "retarget": false,
+      "scale": 0.54,
+      "capsule_radius": 42,
+      "capsule_half_height": 70,
+      "windup": 0.4,
+      "material": "/Game/StylizedCreaturesBundle/Materials/Instances/SmallDinosaur/MI_SmallDinosaur_Rd",
+      "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/SmallDinosaur",
+      "portrait": {
+        "zoom": 1.03,
+        "center_x": 0.6484,
+        "center_y": 0.5312
+      }
+    },
+    {
+      "id": "Goat",
+      "name": "바위뿔 산양",
+      "source_pack": "Stylized Fantasy Creatures Bundle",
+      "mesh": "/Game/StylizedCreaturesBundle/Meshes/Goat/SK_Goat",
+      "output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Blueprints/Goat",
+      "locomotion": [
+        "/Game/StylizedCreaturesBundle/Animations/Goat/A_Goat_idle",
+        "/Game/StylizedCreaturesBundle/Animations/Goat/A_Goat_Walk_Forward",
+        "/Game/StylizedCreaturesBundle/Animations/Goat/A_Goat_Run_Forward"
+      ],
+      "attack": "/Game/StylizedCreaturesBundle/Animations/Goat/A_Goat_Combat_Unarmed_Attack",
+      "retarget": false,
+      "scale": 0.65,
+      "capsule_radius": 42,
+      "capsule_half_height": 70,
+      "windup": 0.53,
+      "material": "/Game/StylizedCreaturesBundle/Materials/Instances/Goat/MI_Goat_BkWh",
+      "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/Goat",
+      "portrait": {
+        "zoom": 0.83,
+        "center_x": 0.5352,
+        "center_y": 0.5
+      }
+    },
+    {
+      "id": "Eagle",
+      "name": "절벽 독수리",
+      "source_pack": "Stylized Fantasy Creatures Bundle",
+      "mesh": "/Game/StylizedCreaturesBundle/Meshes/Eagle/SK_Eagle",
+      "output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Blueprints/Eagle",
+      "locomotion": [
+        "/Game/StylizedCreaturesBundle/Animations/Eagle/A_Eagle_Idle_Fly",
+        "/Game/StylizedCreaturesBundle/Animations/Eagle/A_Eagle_Walk_Fly_Forward",
+        "/Game/StylizedCreaturesBundle/Animations/Eagle/A_Eagle_Run_Fly_Forward"
+      ],
+      "attack": "/Game/StylizedCreaturesBundle/Animations/Eagle/A_Eagle_Combat_Fly_Attack",
+      "retarget": false,
+      "scale": 0.39,
+      "capsule_radius": 42,
+      "capsule_half_height": 70,
+      "windup": 0.33,
+      "material": "/Game/StylizedCreaturesBundle/Materials/Instances/Eagle/MI_Eagle_BrWh",
+      "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/Eagle",
+      "hover_cm": 65,
+      "portrait": {
+        "zoom": 0.79,
+        "center_x": 0.5195,
+        "center_y": 0.375
+      }
+    },
+    {
+      "id": "Bat",
+      "name": "붉은 날개 박쥐",
+      "source_pack": "Stylized Fantasy Creatures Bundle",
+      "mesh": "/Game/StylizedCreaturesBundle/Meshes/Bat/SK_Bat",
+      "output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Blueprints/Bat",
+      "locomotion": [
+        "/Game/StylizedCreaturesBundle/Animations/Bat/A_Bat_Fly_Idle",
+        "/Game/StylizedCreaturesBundle/Animations/Bat/A_Bat_Walk_Fly_Forward",
+        "/Game/StylizedCreaturesBundle/Animations/Bat/A_Bat_Run_Fly_Forward"
+      ],
+      "attack": "/Game/StylizedCreaturesBundle/Animations/Bat/A_Bat_Combat_Fly_Attack",
+      "retarget": false,
+      "scale": 0.5,
+      "capsule_radius": 42,
+      "capsule_half_height": 70,
+      "windup": 0.33,
+      "material": "/Game/StylizedCreaturesBundle/Materials/Instances/Bat/MI_Bat_Rd",
+      "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/Bat",
+      "hover_cm": 30,
+      "portrait": {
+        "zoom": 1.08,
+        "center_x": 0.5273,
+        "center_y": 0.3516
+      }
+    },
+    {
+      "id": "Wasp",
+      "name": "황금 말벌",
+      "source_pack": "Stylized Fantasy Creatures Bundle",
+      "mesh": "/Game/StylizedCreaturesBundle/Meshes/Wasp/SK_Wasp",
+      "output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Blueprints/Wasp",
+      "locomotion": [
+        "/Game/StylizedCreaturesBundle/Animations/Wasp/A_Wasp_Fly_Idle",
+        "/Game/StylizedCreaturesBundle/Animations/Wasp/A_Wasp_Walk_Fly_Forward",
+        "/Game/StylizedCreaturesBundle/Animations/Wasp/A_Wasp_Walk_Fly_Forward"
+      ],
+      "attack": "/Game/StylizedCreaturesBundle/Animations/Wasp/A_Wasp_Combat_Fly_Attack",
+      "retarget": false,
+      "scale": 0.46,
+      "capsule_radius": 42,
+      "capsule_half_height": 70,
+      "windup": 0.33,
+      "material": "/Game/StylizedCreaturesBundle/Materials/Instances/Wasp/MI_Wasp_Ye",
+      "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/Wasp",
+      "hover_cm": 42,
+      "portrait": {
+        "zoom": 0.82,
+        "center_x": 0.4336,
+        "center_y": 0.5273
+      }
+    },
+    {
+      "id": "Snake",
+      "name": "늪지 독사",
+      "source_pack": "Stylized Fantasy Creatures Bundle",
+      "mesh": "/Game/StylizedCreaturesBundle/Meshes/Snake/SK_Snake",
+      "output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Blueprints/Snake",
+      "locomotion": [
+        "/Game/StylizedCreaturesBundle/Animations/Snake/A_Snake_idle",
+        "/Game/StylizedCreaturesBundle/Animations/Snake/A_Snake_Walk_Forward",
+        "/Game/StylizedCreaturesBundle/Animations/Snake/A_Snake_Run_Forward"
+      ],
+      "attack": "/Game/StylizedCreaturesBundle/Animations/Snake/A_Snake_Combat_Unarmed_Attack",
+      "retarget": false,
+      "scale": 0.51,
+      "capsule_radius": 42,
+      "capsule_half_height": 70,
+      "windup": 0.4,
+      "material": "/Game/StylizedCreaturesBundle/Materials/Instances/Snake/MI_Snake_Gn",
+      "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/Snake",
+      "portrait": {
+        "zoom": 2.41,
+        "center_x": 0.5273,
+        "center_y": 0.4141
+      }
+    },
+    {
+      "id": "Wildcat",
+      "name": "잿빛 들고양이",
+      "source_pack": "Stylized Fantasy Creatures Bundle",
+      "mesh": "/Game/StylizedCreaturesBundle/Meshes/Cat/SK_Cat",
+      "output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Blueprints/Cat",
+      "locomotion": [
+        "/Game/StylizedCreaturesBundle/Animations/Cat/A_Cat_idle",
+        "/Game/StylizedCreaturesBundle/Animations/Cat/A_Cat_Walk_Forward",
+        "/Game/StylizedCreaturesBundle/Animations/Cat/A_Cat_Run_Forward"
+      ],
+      "attack": "/Game/StylizedCreaturesBundle/Animations/Cat/A_Cat_Combat_Unarmed_Attack",
+      "retarget": false,
+      "scale": 1,
+      "capsule_radius": 42,
+      "capsule_half_height": 70,
+      "windup": 0.4,
+      "material": "/Game/StylizedCreaturesBundle/Materials/Instances/Cat/MI_Cat_Gr",
+      "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/Cat",
+      "portrait": {
+        "zoom": 0.91,
+        "center_x": 0.6016,
+        "center_y": 0.6172
+      }
+    },
+    {
+      "id": "Panther",
+      "name": "그림자 표범",
+      "source_pack": "Stylized Fantasy Creatures Bundle",
+      "mesh": "/Game/StylizedCreaturesBundle/Meshes/Tiger/SK_Tiger",
+      "output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Blueprints/Tiger",
+      "locomotion": [
+        "/Game/StylizedCreaturesBundle/Animations/Tiger/A_Tiger_idle",
+        "/Game/StylizedCreaturesBundle/Animations/Tiger/A_Tiger_Walk_Forward",
+        "/Game/StylizedCreaturesBundle/Animations/Tiger/A_Tiger_Run_Forward"
+      ],
+      "attack": "/Game/StylizedCreaturesBundle/Animations/Tiger/A_Tiger_Combat_Unarmed_Attack",
+      "retarget": false,
+      "scale": 0.54,
+      "capsule_radius": 42,
+      "capsule_half_height": 70,
+      "windup": 0.3,
+      "material": "/Game/StylizedCreaturesBundle/Materials/Instances/Tiger/MI_Tiger_Panther",
+      "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/Tiger",
+      "share_animation": "Tiger",
+      "portrait": {
+        "zoom": 0.94,
+        "center_x": 0.5508,
+        "center_y": 0.5898
+      }
+    },
+    {
+      "id": "SnowTiger",
+      "name": "설산 백호",
+      "source_pack": "Stylized Fantasy Creatures Bundle",
+      "mesh": "/Game/StylizedCreaturesBundle/Meshes/Tiger/SK_Tiger",
+      "output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Blueprints/Tiger",
+      "locomotion": [
+        "/Game/StylizedCreaturesBundle/Animations/Tiger/A_Tiger_idle",
+        "/Game/StylizedCreaturesBundle/Animations/Tiger/A_Tiger_Walk_Forward",
+        "/Game/StylizedCreaturesBundle/Animations/Tiger/A_Tiger_Run_Forward"
+      ],
+      "attack": "/Game/StylizedCreaturesBundle/Animations/Tiger/A_Tiger_Combat_Unarmed_Attack",
+      "retarget": false,
+      "scale": 0.57,
+      "capsule_radius": 42,
+      "capsule_half_height": 70,
+      "windup": 0.47,
+      "material": "/Game/StylizedCreaturesBundle/Materials/Instances/Tiger/MI_Tiger_Wh",
+      "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/Tiger",
+      "share_animation": "Tiger",
+      "portrait": {
+        "zoom": 0.94,
+        "center_x": 0.5508,
+        "center_y": 0.5898
+      }
+    },
+    {
+      "id": "FrostRaptor",
+      "name": "서리발 랩터",
+      "source_pack": "Stylized Fantasy Creatures Bundle",
+      "mesh": "/Game/StylizedCreaturesBundle/Meshes/SmallDinosaur/SK_SmallDinosaur",
+      "output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Blueprints/SmallDinosaur",
+      "locomotion": [
+        "/Game/StylizedCreaturesBundle/Animations/SmallDinosaur/A_SmallDinosaur_idle",
+        "/Game/StylizedCreaturesBundle/Animations/SmallDinosaur/A_SmallDinosaur_Walk_Forward",
+        "/Game/StylizedCreaturesBundle/Animations/SmallDinosaur/A_SmallDinosaur_Run_Forward"
+      ],
+      "attack": "/Game/StylizedCreaturesBundle/Animations/SmallDinosaur/A_SmallDinosaur_Combat_Unarmed_Attack",
+      "retarget": false,
+      "scale": 0.54,
+      "capsule_radius": 42,
+      "capsule_half_height": 70,
+      "windup": 0.4,
+      "material": "/Game/StylizedCreaturesBundle/Materials/Instances/SmallDinosaur/MI_SmallDinosaur_Bl",
+      "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/SmallDinosaur",
+      "share_animation": "Raptor",
+      "portrait": {
+        "zoom": 1.03,
+        "center_x": 0.6484,
+        "center_y": 0.5312
+      }
+    },
+    {
+      "id": "CaveBear",
+      "name": "흑굴 곰",
+      "source_pack": "Stylized Fantasy Creatures Bundle",
+      "mesh": "/Game/StylizedCreaturesBundle/Meshes/Bear/SK_Bear",
+      "output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Blueprints/Bear",
+      "locomotion": [
+        "/Game/StylizedCreaturesBundle/Animations/Bear/A_Bear_idle",
+        "/Game/StylizedCreaturesBundle/Animations/Bear/A_Bear_Walk_Forward",
+        "/Game/StylizedCreaturesBundle/Animations/Bear/A_Bear_Run_Forward"
+      ],
+      "attack": "/Game/StylizedCreaturesBundle/Animations/Bear/A_Bear_Combat_Unarmed_Attack",
+      "retarget": false,
+      "scale": 0.8,
+      "capsule_radius": 42,
+      "capsule_half_height": 70,
+      "windup": 0.47,
+      "material": "/Game/StylizedCreaturesBundle/Materials/Instances/Bear/MI_Bear_Bk",
+      "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/Bear",
+      "share_animation": "Bear",
+      "portrait": {
+        "zoom": 0.94,
+        "center_x": 0.5156,
+        "center_y": 0.5781
+      }
+    },
+    {
+      "id": "IceBoar",
+      "name": "빙하 멧돼지",
+      "source_pack": "Stylized Fantasy Creatures Bundle",
+      "mesh": "/Game/StylizedCreaturesBundle/Meshes/Boar/SK_Boar",
+      "output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Blueprints/Boar",
+      "locomotion": [
+        "/Game/StylizedCreaturesBundle/Animations/Boar/A_Boar_idle",
+        "/Game/StylizedCreaturesBundle/Animations/Boar/A_Boar_Walk_Forward",
+        "/Game/StylizedCreaturesBundle/Animations/Boar/A_Boar_Run_Forward"
+      ],
+      "attack": "/Game/StylizedCreaturesBundle/Animations/Boar/A_Boar_Combat_Unarmed_Attack",
+      "retarget": false,
+      "scale": 0.68,
+      "capsule_radius": 42,
+      "capsule_half_height": 70,
+      "windup": 0.53,
+      "material": "/Game/StylizedCreaturesBundle/Materials/Instances/Boar/MI_Boar_Bl",
+      "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/Boar",
+      "share_animation": "Boar",
+      "portrait": {
+        "zoom": 0.91,
+        "center_x": 0.5781,
+        "center_y": 0.5664
+      }
+    },
+    {
+      "id": "VenomSpider",
+      "name": "자수정 거미",
+      "source_pack": "Stylized Fantasy Creatures Bundle",
+      "mesh": "/Game/StylizedCreaturesBundle/Meshes/Spider/SK_Spider",
+      "output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Blueprints/Spider",
+      "locomotion": [
+        "/Game/StylizedCreaturesBundle/Animations/Spider/A_Spider_idle",
+        "/Game/StylizedCreaturesBundle/Animations/Spider/A_Spider_Walk_Forward",
+        "/Game/StylizedCreaturesBundle/Animations/Spider/A_Spider_Run_Forward"
+      ],
+      "attack": "/Game/StylizedCreaturesBundle/Animations/Spider/A_Spider_Combat_Unarmed_Attack",
+      "retarget": false,
+      "scale": 0.72,
+      "capsule_radius": 42,
+      "capsule_half_height": 70,
+      "windup": 0.33,
+      "material": "/Game/StylizedCreaturesBundle/Materials/Instances/Spider/MI_Spider_Pe",
+      "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/Spider",
+      "share_animation": "Spider",
+      "portrait": {
+        "zoom": 0.7,
+        "center_x": 0.4883,
+        "center_y": 0.5469
+      }
+    },
+    {
+      "id": "CaveTiger",
+      "name": "황금 송곳니",
+      "source_pack": "Stylized Fantasy Creatures Bundle",
+      "mesh": "/Game/StylizedCreaturesBundle/Meshes/Tiger/SK_Tiger",
+      "output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Blueprints/Tiger",
+      "locomotion": [
+        "/Game/StylizedCreaturesBundle/Animations/Tiger/A_Tiger_idle",
+        "/Game/StylizedCreaturesBundle/Animations/Tiger/A_Tiger_Walk_Forward",
+        "/Game/StylizedCreaturesBundle/Animations/Tiger/A_Tiger_Run_Forward"
+      ],
+      "attack": "/Game/StylizedCreaturesBundle/Animations/Tiger/A_Tiger_Combat_Unarmed_Attack",
+      "retarget": false,
+      "scale": 0.54,
+      "capsule_radius": 42,
+      "capsule_half_height": 70,
+      "windup": 0.47,
+      "material": "/Game/StylizedCreaturesBundle/Materials/Instances/Tiger/MI_Tiger_Ye",
+      "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/Tiger",
+      "share_animation": "Tiger",
+      "portrait": {
+        "zoom": 0.94,
+        "center_x": 0.5508,
+        "center_y": 0.5898
+      }
+    },
+    {
+      "id": "FrostGolem",
+      "name": "빙정 골렘",
+      "source_pack": "Fantasy Characters (Pack)",
+      "mesh": "/Game/Fantasy_Pack/Characters/Golem/Mesh/SK_Golem",
+      "output": "/Game/User_JeHoon/Assets/Fantasy_Pack/Characters/Golem/Blueprints",
+      "locomotion": [
+        "/Game/Fantasy_Pack/Animations/2Without_Weapon/Anim_Idle_Without_Weapon",
+        "/Game/Fantasy_Pack/Animations/2Without_Weapon/Anim_Walk_Without_Weapon",
+        "/Game/Fantasy_Pack/Animations/2Without_Weapon/Anim_Run_Without_Weapon"
+      ],
+      "attack": "/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_01",
+      "retarget": true,
+      "height_cm": 210,
+      "capsule_radius": 42,
+      "capsule_half_height": 96,
+      "windup": 0.3,
+      "material": "/Game/User_JeHoon/Assets/Fantasy_Pack/Characters/Golem/Material/MI_Monster_FrostGolem",
+      "animation_output": "/Game/User_JeHoon/Assets/Fantasy_Pack/Characters/Golem/Animations",
+      "share_animation": "Golem",
+      "portrait": {
+        "zoom": 0.83,
+        "center_x": 0.4961,
+        "center_y": 0.4961
+      }
+    },
+    {
+      "id": "MagmaGolem",
+      "name": "용암 골렘",
+      "source_pack": "Fantasy Characters (Pack)",
+      "mesh": "/Game/Fantasy_Pack/Characters/Golem/Mesh/SK_Golem",
+      "output": "/Game/User_JeHoon/Assets/Fantasy_Pack/Characters/Golem/Blueprints",
+      "locomotion": [
+        "/Game/Fantasy_Pack/Animations/2Without_Weapon/Anim_Idle_Without_Weapon",
+        "/Game/Fantasy_Pack/Animations/2Without_Weapon/Anim_Walk_Without_Weapon",
+        "/Game/Fantasy_Pack/Animations/2Without_Weapon/Anim_Run_Without_Weapon"
+      ],
+      "attack": "/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_01",
+      "retarget": true,
+      "height_cm": 210,
+      "capsule_radius": 42,
+      "capsule_half_height": 96,
+      "windup": 0.3,
+      "material": "/Game/User_JeHoon/Assets/Fantasy_Pack/Characters/Golem/Material/MI_Monster_MagmaGolem",
+      "animation_output": "/Game/User_JeHoon/Assets/Fantasy_Pack/Characters/Golem/Animations",
+      "share_animation": "Golem",
+      "portrait": {
+        "zoom": 0.83,
+        "center_x": 0.4961,
+        "center_y": 0.4961
+      }
     }
   ]
 }

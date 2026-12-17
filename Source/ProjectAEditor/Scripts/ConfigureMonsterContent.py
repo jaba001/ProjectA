@@ -7,7 +7,7 @@ import unreal
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from RetargetContentLibrary import retarget, verify_retarget_motion
+from RetargetContentLibrary import pelvis_motion_span, retarget, verify_retarget_motion
 from WarriorContentPaths import mirrored_path
 
 
@@ -17,7 +17,10 @@ SPEC = json.loads(Path(__file__).with_name("MonsterContentSpecs.json").read_text
 ASSETS = unreal.EditorAssetLibrary
 TOOLS = unreal.AssetToolsHelpers.get_asset_tools()
 HELPER = unreal.MonsterAssetLibrary
-VERIFY = "-MonsterVerifyOnly" in unreal.SystemLibrary.get_command_line()
+ARGS = [token.strip('"') for token in unreal.SystemLibrary.get_command_line().split()]
+VERIFY = "-MonsterVerifyOnly" in ARGS
+OVERWRITE = not VERIFY and "-MonsterOverwrite" in ARGS
+UPDATE_CATALOG = "-MonsterUpdateCatalog" in ARGS
 OWNER_KEY = "ProjectA.MonsterContent"
 OWNER = "MonsterContent.v1"
 BASE_SKILL = ROOT + "/Blueprint/DataAsset/Skills/BPDA_DefaulatAttack"
@@ -36,6 +39,22 @@ def load(path):
     return require(unreal.load_asset(path), "Missing asset: " + path)
 
 
+def selected_ids():
+    ids = [spec["id"] for spec in SPEC["units"]]
+    require(len(ids) == len(set(ids)), "Duplicate monster ID in spec")
+    selections = [arg for arg in ARGS if arg.partition("=")[0] == "-MonsterOnly"]
+    if not selections:
+        return None
+    require(len(selections) == 1, "Use one -MonsterOnly=ID,ID argument")
+    selected = set(selections[0].partition("=")[2].strip('"').split(","))
+    require("" not in selected and selected.issubset(ids), "Unknown or empty -MonsterOnly ID: " + selections[0])
+    return selected
+
+
+def require_clean(path):
+    require(not any(package.get_name() == path for package in unreal.EditorLoadingAndSavingUtils.get_dirty_content_packages()), "Unsaved asset: " + path)
+
+
 def save(asset):
     require(asset.get_path_name().startswith(ROOT + "/"), "Refusing external source save")
     require(not VERIFY, "Verification must not save")
@@ -47,13 +66,15 @@ def obtain(path, cls, factory):
     if ASSETS.does_asset_exist(path):
         asset = load(path)
         require(isinstance(asset, cls) and ASSETS.get_metadata_tag(asset, OWNER_KEY) == OWNER, "Unowned destination: " + path)
-        return asset
+        if OVERWRITE:
+            require_clean(path)
+        return asset, OVERWRITE
     require(not VERIFY, "Missing generated asset: " + path)
     directory, name = path.rsplit("/", 1)
     factory.set_editor_property("edit_after_new", False)
     asset = require(TOOLS.create_asset(name, directory, cls, factory), "Factory failed: " + path)
     ASSETS.set_metadata_tag(asset, OWNER_KEY, OWNER)
-    return asset
+    return asset, True
 
 
 def near(actual, expected):
@@ -84,16 +105,43 @@ def attack_for(spec, mesh):
     suffix = "_Monster" + spec["id"]
     rigs = spec["output"].rsplit("/", 1)[0] + "/Rigs"
     source_mesh = load("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple")
-    if not VERIFY:
-        retarget(source_mesh, mesh, rigs, suffix, [source], report=REPORT, force_rebuild=False, anim_blueprint_sources=[], mirror_path=mirrored_path, output_path=lambda name, selected_suffix, inputs: mirrored_path(source.get_path_name(), selected_suffix), save_asset=save)
-    verify_retarget_motion(source_mesh, mesh, rigs, suffix, [source], report=REPORT, anim_blueprint_sources=[], mirror_path=mirrored_path)
-    return load(mirrored_path(source.get_path_name(), suffix))
+    destination = mirrored_path(source.get_path_name(), suffix)
+    if not VERIFY and not ASSETS.does_asset_exist(destination):
+        require(OVERWRITE or not ASSETS.does_asset_exist(rigs + "/RTG" + suffix), "Existing retargeter requires -MonsterOverwrite: " + suffix)
+        require_clean(rigs + "/RTG" + suffix)
+        retarget(source_mesh, mesh, rigs, suffix, [source], report=REPORT, force_rebuild=False, anim_blueprint_sources=[], mirror_path=mirrored_path,
+                 output_path=lambda name, selected_suffix, inputs: destination, save_asset=save)
+    target = load(destination)
+    if ASSETS.does_asset_exist(rigs + "/RTG" + suffix):
+        verify_retarget_motion(source_mesh, mesh, rigs, suffix, [source], report=REPORT, anim_blueprint_sources=[], mirror_path=mirrored_path)
+    else:
+        # A shipped sequence can outlive its authoring rig. Check the baked motion without regenerating intermediates.
+        # 제작용 리그가 정리된 경우 중간 에셋을 재생성하지 않고 구운 동작을 검증합니다.
+        for flag in ("enable_root_motion", "force_root_lock", "root_motion_root_lock"):
+            require(target.get_editor_property(flag) == source.get_editor_property(flag), "Retargeted root motion policy changed: " + destination)
+        require(near(target.get_play_length(), source.get_play_length()), "Retargeted animation length changed: " + destination)
+        source_span = pelvis_motion_span(source, source_mesh)
+        target_span = pelvis_motion_span(target, mesh)
+        require(target_span <= source_span * 2.0 + 20.0, "Excessive retargeted pelvis travel: " + destination)
+        REPORT.setdefault("retarget_motion", []).append({"asset": target.get_path_name(), "source_pelvis_span_cm": source_span, "target_pelvis_span_cm": target_span})
+    return target
 
 
-def animations_for(spec, mesh, shared):
-    if spec.get("share_animation"):
-        return shared[spec["share_animation"]]
+def animations_for(spec, mesh):
     skeleton = mesh.get_editor_property("skeleton")
+    if spec.get("share_animation"):
+        # Shared animation assets are read-only dependencies, even when the owner is outside the selection.
+        # 공유 애니메이션은 소유 종의 선택 여부와 무관하게 읽기 전용으로 참조합니다.
+        owner = next((item for item in SPEC["units"] if item["id"] == spec["share_animation"]), None)
+        require(owner and not owner.get("share_animation"), "Invalid animation owner: " + spec["share_animation"])
+        directory = owner["animation_output"]
+        blueprint = load(directory + "/ABP_Monster_" + owner["id"])
+        blend = load(directory + "/BS_Monster_" + owner["id"])
+        montage = load(directory + "/AM_Monster_" + owner["id"])
+        require(HELPER.validate_locomotion_anim_blueprint(blueprint, blend, "DefaultSlot"), "Invalid shared animation graph: " + spec["id"])
+        require(blend.get_editor_property("skeleton") == skeleton and montage.get_editor_property("skeleton") == skeleton, "Shared skeleton mismatch: " + spec["id"])
+        require(spec["windup"] < montage.get_play_length(), "Attack release exceeds shared montage: " + spec["id"])
+        return blueprint, montage
     idle, walk, run = [load(path) for path in spec["locomotion"]]
     attack = attack_for(spec, mesh)
     for sequence in [idle, walk, run, attack]:
@@ -101,36 +149,35 @@ def animations_for(spec, mesh, shared):
     factory = unreal.BlendSpaceFactory1D()
     factory.set_editor_property("target_skeleton", skeleton)
     factory.set_editor_property("preview_skeletal_mesh", mesh)
-    blend = obtain(spec["animation_output"] + "/BS_Monster_" + spec["id"], unreal.BlendSpace1D, factory)
-    operation = HELPER.validate_monster_blend_space if VERIFY else HELPER.configure_monster_blend_space
+    blend, write_blend = obtain(spec["animation_output"] + "/BS_Monster_" + spec["id"], unreal.BlendSpace1D, factory)
+    operation = HELPER.configure_monster_blend_space if write_blend else HELPER.validate_monster_blend_space
     require(operation(blend, idle, walk, run, 250.0, 700.0), "Invalid locomotion blend: " + spec["id"])
     factory = unreal.AnimBlueprintFactory()
     factory.set_editor_property("parent_class", unreal.MonsterAnimInstance)
     factory.set_editor_property("target_skeleton", skeleton)
     factory.set_editor_property("preview_skeletal_mesh", mesh)
-    blueprint = obtain(spec["animation_output"] + "/ABP_Monster_" + spec["id"], unreal.AnimBlueprint, factory)
-    operation = HELPER.validate_locomotion_anim_blueprint if VERIFY else HELPER.configure_locomotion_anim_blueprint
+    blueprint, write_blueprint = obtain(spec["animation_output"] + "/ABP_Monster_" + spec["id"], unreal.AnimBlueprint, factory)
+    operation = HELPER.configure_locomotion_anim_blueprint if write_blueprint else HELPER.validate_locomotion_anim_blueprint
     require(operation(blueprint, blend, "DefaultSlot"), "Invalid animation graph: " + spec["id"])
     factory = unreal.AnimMontageFactory()
     factory.set_editor_property("target_skeleton", skeleton)
     factory.set_editor_property("source_animation", attack)
-    montage = obtain(spec["animation_output"] + "/AM_Monster_" + spec["id"], unreal.AnimMontage, factory)
+    montage, write_montage = obtain(spec["animation_output"] + "/AM_Monster_" + spec["id"], unreal.AnimMontage, factory)
     require(list(unreal.WarriorAssetLibrary.get_montage_animations(montage)) == [attack], "Attack montage source changed")
     require(HELPER.validate_monster_montage(montage, attack), "Attack montage must use one non-looping DefaultSlot segment")
     require(near(montage.get_play_length(), attack.get_play_length()), "Attack montage length changed")
     require(spec["windup"] < montage.get_play_length(), "Attack release exceeds montage")
-    if not VERIFY:
-        for asset in [blend, blueprint, montage]:
+    for asset, writable in ((blend, write_blend), (blueprint, write_blueprint), (montage, write_montage)):
+        if writable:
             save(asset)
-    shared[spec["id"]] = (blueprint, montage, blend, attack)
-    return shared[spec["id"]]
+    return blueprint, montage
 
 
 def skill_for(spec, montage, base):
     factory = unreal.DataAssetFactory()
     factory.set_editor_property("data_asset_class", unreal.SkillDefinitionDataAsset)
-    asset = obtain(ROOT + "/Blueprint/DataAsset/Skills/Monsters/DA_Monster_" + spec["id"], unreal.SkillDefinitionDataAsset, factory)
-    if not VERIFY:
+    asset, writable = obtain(ROOT + "/Blueprint/DataAsset/Skills/Monsters/DA_Monster_" + spec["id"], unreal.SkillDefinitionDataAsset, factory)
+    if writable:
         # Preserve the resolved GAS contract and existing basic damage; only presentation timing differs.
         # 해석된 GAS 계약과 기존 기본 피해를 보존하고 표현 시간만 몬스터에 맞춥니다.
         profile = HELPER.get_resolved_monster_skill(base)
@@ -150,7 +197,9 @@ def skill_for(spec, montage, base):
     require(HELPER.validate_monster_skill(asset), "Invalid GAS skill contract")
     profile = HELPER.get_resolved_monster_skill(asset)
     reference = HELPER.get_resolved_monster_skill(base)
-    for field in ["power", "sub_action_point_cost", "effect_class", "effect_tags", "source_tag_query", "target_tag_query", "source_required_tags", "source_blocked_tags", "target_required_tags", "target_blocked_tags", "hit_range", "melee_radius", "target_rule", "kind", "approach", "melee_area", "move_speed", "remain_at_destination", "use_weapon_trace", "use_melee_area_collision", "use_effect_collision", "target_loss", "vfx", "impact_vfx"]:
+    for field in ["power", "mp_cost", "ammo_cost", "cooldown_seconds", "effect_class", "effect_tags", "source_tag_query", "target_tag_query", "source_required_tags", "source_blocked_tags",
+                  "target_required_tags", "target_blocked_tags", "hit_range", "melee_radius", "target_rule", "kind", "approach", "melee_area", "move_speed", "remain_at_destination",
+                  "use_weapon_trace", "use_melee_area_collision", "use_effect_collision", "target_loss", "vfx", "impact_vfx"]:
         require(normalized(profile.get_editor_property(field)) == normalized(reference.get_editor_property(field)), "Basic attack contract changed: " + field)
     require(asset.get_editor_property("ability_class") == base.get_editor_property("ability_class") and asset.get_editor_property("use_round_definition"), "GAS ability contract source changed")
     require(profile.get_editor_property("cast_montage") == montage and near(profile.get_editor_property("windup_seconds"), spec["windup"]), "Attack presentation mismatch")
@@ -160,16 +209,18 @@ def skill_for(spec, montage, base):
 def unit_for(spec, mesh, animation, skill):
     factory = unreal.BlueprintFactory()
     factory.set_editor_property("parent_class", unreal.EnemyUnit)
-    blueprint = obtain(spec["output"] + "/BP_Monster_" + spec["id"], unreal.Blueprint, factory)
+    blueprint, writable = obtain(spec["output"] + "/BP_Monster_" + spec["id"], unreal.Blueprint, factory)
     defaults = unreal.get_default_object(blueprint.generated_class())
     component = defaults.get_editor_property("mesh")
     capsule = defaults.get_editor_property("capsule_component")
     bounds = mesh.get_bounds()
     scale = spec.get("scale", spec.get("height_cm", 180.0) / (bounds.box_extent.z * 2.0))
     require(0.1 <= scale <= 2.0, "Invalid monster scale")
-    ground = -spec["capsule_half_height"] - (bounds.origin.z - bounds.box_extent.z) * scale
+    hover = spec.get("hover_cm", 0.0)
+    require(math.isfinite(hover) and hover >= 0.0, "Invalid hover height: " + spec["id"])
+    ground = -spec["capsule_half_height"] - (bounds.origin.z - bounds.box_extent.z) * scale + hover
     material = load(spec["material"]) if spec["material"] else None
-    if not VERIFY:
+    if writable:
         component.set_editor_property("skeletal_mesh_asset", mesh)
         component.set_editor_property("anim_class", animation.generated_class())
         component.set_editor_property("animation_mode", unreal.AnimationMode.ANIMATION_BLUEPRINT)
@@ -183,7 +234,6 @@ def unit_for(spec, mesh, animation, skill):
         capsule.set_capsule_size(spec["capsule_radius"], spec["capsule_half_height"])
         defaults.set_editor_property("runtime_character_name", spec["name"])
         defaults.set_editor_property("equipped_skill_data_assets", [skill])
-        defaults.set_editor_property("equipped_skill_ability_classes", [])
         defaults.set_editor_property("default_attack_ability_class", None)
         defaults.set_editor_property("round_montage_overrides", {})
         defaults.set_editor_property("weapon_presentation_skills", [])
@@ -202,27 +252,37 @@ def unit_for(spec, mesh, animation, skill):
     require(all(near(axis, scale) for axis in [component.get_editor_property("relative_scale3d").y, component.get_editor_property("relative_scale3d").z]), "Nonuniform monster scale")
     rotation = component.get_editor_property("relative_rotation")
     location = component.get_editor_property("relative_location")
-    require(near(rotation.pitch, 0.0) and near(rotation.yaw, -90.0) and near(rotation.roll, 0.0) and near(location.x, 0.0) and near(location.y, 0.0), "Monster mesh orientation changed: " + rotation.export_text() + " " + location.export_text())
-    require(component.get_editor_property("animation_mode") == unreal.AnimationMode.ANIMATION_BLUEPRINT and not component.get_editor_property("can_ever_affect_navigation") and component.get_editor_property("enable_update_rate_optimizations"), "Monster component policy changed")
+    require(near(rotation.pitch, 0.0) and near(rotation.yaw, -90.0) and near(rotation.roll, 0.0)
+            and near(location.x, 0.0) and near(location.y, 0.0), "Monster mesh orientation changed: " + rotation.export_text() + " " + location.export_text())
+    require(component.get_editor_property("animation_mode") == unreal.AnimationMode.ANIMATION_BLUEPRINT
+            and not component.get_editor_property("can_ever_affect_navigation")
+            and component.get_editor_property("enable_update_rate_optimizations"), "Monster component policy changed")
     require(near(defaults.get_editor_property("init_max_hp"), 150.0), "Existing enemy balance changed")
     require(not defaults.get_editor_property("character_appearance").get_editor_property("appearance_catalog"), "Unexpected player appearance catalog")
     require(unreal.WarriorAssetLibrary.validate_character_physics(mesh), "Invalid source ragdoll")
     require(not material or component.get_material(0) == material, "Original material override changed")
-    REPORT["units"].append({"id": spec["id"], "name": spec["name"], "blueprint": blueprint.get_path_name(), "mesh": mesh.get_path_name(), "skeleton": mesh.get_editor_property("skeleton").get_path_name(), "physics": mesh.get_editor_property("physics_asset").get_path_name(), "animation": animation.get_path_name(), "skill": skill.get_path_name(), "scale": scale, "mesh_ground_offset": ground, "material": material.get_path_name() if material else None, "hp": 150, "ap": 2, "source_copies": 0})
-    return blueprint.generated_class()
+    REPORT["units"].append({"id": spec["id"], "name": spec["name"], "blueprint": blueprint.get_path_name(), "mesh": mesh.get_path_name(),
+                            "skeleton": mesh.get_editor_property("skeleton").get_path_name(), "physics": mesh.get_editor_property("physics_asset").get_path_name(),
+                            "animation": animation.get_path_name(), "skill": skill.get_path_name(), "scale": scale, "mesh_ground_offset": ground, "hover_cm": hover,
+                            "material": material.get_path_name() if material else None, "hp": defaults.get_editor_property("init_max_hp"), "source_copies": 0})
 
 
-def configure_encounter(classes):
+def configure_encounter():
+    classes = {spec["id"]: load(spec["output"] + "/BP_Monster_" + spec["id"]).generated_class() for spec in SPEC["units"]}
     encounter = load(ENCOUNTER)
     legacy = load(LEGACY_ENEMY).generated_class()
     catalog = list(classes.values()) + [legacy]
     formation = [classes[key] for key in SPEC["default_formation"]]
     require(str(encounter.get_editor_property("opponent_snapshot_slot")) == "None", "Do not replace Snapshot encounters")
-    if not VERIFY:
-        existing = list(encounter.get_editor_property("enemy_unit_classes"))
-        require(existing == [legacy] * 4 or existing == formation, "User-authored formation differs; inspect before changing")
+    require(len(formation) == 4 and list(encounter.get_editor_property("enemy_unit_classes")) == formation, "User-authored formation differs; preserving it")
+    existing = list(encounter.get_editor_property("enemy_catalog_classes"))
+    if (UPDATE_CATALOG and not VERIFY
+            and existing != catalog):
+        # Only insert missing classes. Never discard or reorder a user entry, or rewrite the starting formation.
+        # 누락된 클래스만 추가하며 사용자 항목을 지우거나 순서와 기본 편성을 바꾸지 않습니다.
+        require(existing == [entry for entry in catalog if entry in existing], "Catalog contains custom classes or ordering; preserving it")
+        require_clean(ENCOUNTER)
         encounter.set_editor_property("enemy_catalog_classes", catalog)
-        encounter.set_editor_property("enemy_unit_classes", formation)
         save(encounter)
     require(list(encounter.get_editor_property("enemy_catalog_classes")) == catalog, "Monster catalog mismatch")
     require(list(encounter.get_editor_property("enemy_unit_classes")) == formation, "Four-unit formation mismatch")
@@ -231,18 +291,20 @@ def configure_encounter(classes):
 
 
 def main():
+    selected = selected_ids()
     DIRECTORY.mkdir(parents=True, exist_ok=True)
-    require(HELPER.validate_monster_skill(load(BASE_SKILL)), "Basic source skill is invalid")
     base = load(BASE_SKILL)
-    classes = {}
-    shared = {}
-    for spec in SPEC["units"]:
+    require(HELPER.validate_monster_skill(base), "Basic source skill is invalid")
+    units = [spec for spec in SPEC["units"] if selected is None or spec["id"] in selected]
+    for spec in sorted(units, key=lambda unit: bool(unit.get("share_animation"))):
         unreal.log("MONSTER_AUTHORING " + spec["id"])
         mesh = load(spec["mesh"])
-        animation, montage, blend, attack = animations_for(spec, mesh, shared)
+        animation, montage = animations_for(spec, mesh)
         skill = skill_for(spec, montage, base)
-        classes[spec["id"]] = unit_for(spec, mesh, animation, skill)
-    configure_encounter(classes)
+        unit_for(spec, mesh, animation, skill)
+    if (UPDATE_CATALOG
+            or (VERIFY and selected is None)):
+        configure_encounter()
     output = DIRECTORY / ("Reload.json" if VERIFY else "Configuration.json")
     output.write_text(json.dumps(REPORT, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     unreal.log("MONSTER_CONTENT_COMPLETE " + str(output))
