@@ -68,6 +68,23 @@ struct PROJECTA_API FRunLevelRule
     float SnapshotSpeed = 10.0f;
 };
 
+// Quest odds are saved separately from the enemy's combat data and the selected card payload.
+// 퀘스트 가중치는 적의 전투 수치 및 선택한 카드 정보와 분리해 저장합니다.
+USTRUCT()
+struct PROJECTA_API FRunQuestMonsterWeight
+{
+    GENERATED_BODY()
+
+    UPROPERTY(SaveGame)
+    FName MonsterId;
+    UPROPERTY(SaveGame)
+    TArray<float> StageWeights;
+    UPROPERTY(SaveGame)
+    FGameplayTagContainer PreferredTowns;
+    UPROPERTY(SaveGame)
+    float TownScale = 1.f;
+};
+
 USTRUCT(BlueprintType)
 struct PROJECTA_API FRunLevelDesignState
 {
@@ -91,4 +108,8 @@ struct PROJECTA_API FRunLevelDesignState
     TArray<FRunMonsterDefinition> Catalog;
     UPROPERTY(BlueprintReadOnly, SaveGame)
     TArray<FRunLevelRule> Rules;
+    UPROPERTY(SaveGame)
+    int32 QuestVersion = 0;
+    UPROPERTY(SaveGame)
+    TArray<FRunQuestMonsterWeight> QuestWeights;
 };

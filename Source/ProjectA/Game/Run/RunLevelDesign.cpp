@@ -3,6 +3,7 @@
 
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Game/Run/TargetRunTypes.h"
+#include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunRecoveryTypes.h"
 #include "Game/Snapshot/SnapshotDummy.h"
 #include "Misc/FileHelper.h"
@@ -103,11 +104,73 @@ namespace
         return UnitDataRules::IsValidMaxHP(OutMonster.MaxHP) && UnitDataRules::IsValidSpeed(OutMonster.Speed);
     }
 
+    constexpr int32 QuestCardCount = 3;
+
+    bool ValidQuestWeights(const FRunTargetState& State)
+    {
+        const FRunLevelDesignState& Policy = State.LevelDesign;
+        if (Policy.QuestVersion == 0) return Policy.QuestWeights.IsEmpty();
+        if (Policy.QuestVersion != 1
+            || Policy.QuestWeights.Num() != Policy.Catalog.Num()
+            || !State.IsTownRun()
+            || State.PveDifficulty.Rules.Num() != QuestCardCount) return false;
+        const FGameplayTag Theme = FGameplayTag::RequestGameplayTag(TEXT("Town.Theme"));
+        for (int32 Index = 0; Index < Policy.Catalog.Num(); ++Index)
+        {
+            const FRunQuestMonsterWeight& Entry = Policy.QuestWeights[Index];
+            if (Entry.MonsterId != Policy.Catalog[Index].MonsterId
+                || Entry.StageWeights.Num() != GroupCount
+                || !FMath::IsFinite(Entry.TownScale)
+                || Entry.TownScale < 1.f) return false;
+            for (FGameplayTag Town : Entry.PreferredTowns)
+            {
+                if (!Town.MatchesTag(Theme) || Town == Theme) return false;
+            }
+            for (float Weight : Entry.StageWeights)
+            {
+                const float Maximum = Weight * Entry.TownScale * Policy.Catalog[Index].Weight;
+                if (!FMath::IsFinite(Maximum) || Weight < 0.f) return false;
+            }
+        }
+        return true;
+    }
+
+    bool ParseQuestWeights(FString Text, FRunLevelDesignState& Policy)
+    {
+        const FCsvParser Parser(MoveTemp(Text));
+        const FCsvParser::FRows& Rows = Parser.GetRows();
+        const TCHAR* Headers[] =
+        {
+            TEXT("몬스터 ID"), TEXT("1구간"), TEXT("2구간"), TEXT("3구간"), TEXT("4구간"), TEXT("5구간"), TEXT("6구간"), TEXT("7구간"),
+            TEXT("8구간"), TEXT("9구간"), TEXT("10구간"), TEXT("선호 마을 태그"), TEXT("마을 배율")
+        };
+        if (Rows.Num() != Policy.Catalog.Num() + 1 || !ProjectACsv::HasExactHeader(Rows, Headers)) return false;
+        Policy.QuestWeights.SetNum(Policy.Catalog.Num());
+        for (int32 Index = 1; Index < Rows.Num(); ++Index)
+        {
+            const TArray<const TCHAR*>& Row = Rows[Index];
+            if (Row.Num() != UE_ARRAY_COUNT(Headers) || !ProjectATextValidation::IsAsciiIdentifier(Row[0])) return false;
+            const FName Id(Row[0]);
+            const int32 Slot = Policy.Catalog.IndexOfByPredicate([Id](const FRunMonsterDefinition& Monster) { return Monster.MonsterId == Id; });
+            if (Slot == INDEX_NONE || !Policy.QuestWeights[Slot].MonsterId.IsNone()) return false;
+            FRunQuestMonsterWeight& Entry = Policy.QuestWeights[Slot];
+            Entry.MonsterId = Id;
+            for (int32 Group = 0; Group < GroupCount; ++Group)
+            {
+                if (!ParseFloat(Row[Group + 1], Entry.StageWeights.AddDefaulted_GetRef())) return false;
+            }
+            if (!ParseTags(Row[GroupCount + 1], Entry.PreferredTowns) || !ParseFloat(Row[GroupCount + 2], Entry.TownScale)) return false;
+        }
+        Policy.QuestVersion = 1;
+        return true;
+    }
+
     bool ValidPolicy(const FRunTargetState& State)
     {
         const FRunLevelDesignState& Policy = State.LevelDesign;
         if (Policy.MinimumEnemyCount < 1 || Policy.MinimumEnemyCount > 2) return false;
         if (State.SchemaVersion != 1 || Policy.SchemaVersion != 1 || Policy.PartySize < 1 || Policy.PartySize > 4 || Policy.Catalog.IsEmpty() || Policy.Catalog.Num() > MaximumLevelDesignCatalogSize || Policy.Rules.Num() != GroupCount || State.Groups.Num() != GroupCount) return false;
+        if (!ValidQuestWeights(State)) return false;
         TSet<FName> Ids;
         TSet<FSoftClassPath> Classes;
         for (const FRunMonsterDefinition& Monster : Policy.Catalog)
@@ -124,15 +187,27 @@ namespace
             if (Policy.SnapshotMirrorVersion == 0 && State.Groups[Index].Opponent.Members.Num() < ScaledCount(Rule.SnapshotCount, Policy.PartySize)) return false;
             int32 Eligible = 0;
             int32 Leaders = 0;
-            for (const FRunMonsterDefinition& Monster : Policy.Catalog)
+            int32 QuestCandidates = 0;
+            int32 QuestLeaders = 0;
+            for (int32 Slot = 0; Slot < Policy.Catalog.Num(); ++Slot)
             {
+                const FRunMonsterDefinition& Monster = Policy.Catalog[Slot];
                 if (Monster.Weight == 0.0f || (!Rule.EnemyQuery.IsEmpty() && !Rule.EnemyQuery.Matches(Monster.Tags))) continue;
                 FRunMonsterDefinition Scaled;
                 if (!ScaleMonster(Monster, Rule, Policy.PartySize, Scaled)) return false;
                 ++Eligible;
-                if (Rule.LeaderQuery.IsEmpty() || Rule.LeaderQuery.Matches(Monster.Tags)) ++Leaders;
+                const bool bLeader = Rule.LeaderQuery.IsEmpty() || Rule.LeaderQuery.Matches(Monster.Tags);
+                if (bLeader) ++Leaders;
+                if (Policy.QuestVersion == 1 && Policy.QuestWeights[Slot].StageWeights[Index] > 0.f)
+                {
+                    ++QuestCandidates;
+                    if (bLeader) ++QuestLeaders;
+                }
             }
-            if (Eligible < FMath::Max(Policy.MinimumEnemyCount, ScaledCount(Rule.EnemyCount, Policy.PartySize)) || Leaders == 0) return false;
+            const int32 Count = FMath::Max(Policy.MinimumEnemyCount, ScaledCount(Rule.EnemyCount, Policy.PartySize));
+            if (Eligible < Count || Leaders == 0) return false;
+            if (Policy.QuestVersion == 1
+                && (QuestCandidates < Count * QuestCardCount || QuestLeaders < QuestCardCount)) return false;
         }
         return true;
     }
@@ -332,6 +407,84 @@ bool RunLevelDesign::LoadFromStrings(FString Stats, FString Weights, FString Lev
     if (!ParseStats(MoveTemp(Stats), Candidate.LevelDesign.Catalog) || !ParseWeights(MoveTemp(Weights), Candidate.LevelDesign.Catalog) || !ParseLevels(MoveTemp(Levels), Candidate.LevelDesign.Rules) || !Build(Candidate, OutError)) return false;
     State = MoveTemp(Candidate);
     OutError = FText::GetEmpty();
+    return true;
+}
+
+bool RunLevelDesign::LoadQuestWeights(FRunTargetState& State, FText& OutError)
+{
+    OutError = FText::FromString(TEXT("마을 퀘스트의 몬스터 가중치, 마을 태그 또는 난이도별 후보 수를 확인하세요."));
+    FString Csv;
+    if (State.LevelDesign.QuestVersion != 0
+        || !State.LevelDesign.QuestWeights.IsEmpty()
+        || !State.PveDifficulty.SelectedTags.IsEmpty()
+        || !ProjectACsv::LoadDataCatalog(TEXT("MONSTER_QUEST_WEIGHTS.csv"), Csv)) return false;
+    FRunTargetState Candidate = State;
+    if (!ParseQuestWeights(MoveTemp(Csv), Candidate.LevelDesign) || !ValidPolicy(Candidate)) return false;
+    State.LevelDesign.QuestVersion = Candidate.LevelDesign.QuestVersion;
+    State.LevelDesign.QuestWeights = MoveTemp(Candidate.LevelDesign.QuestWeights);
+    OutError = FText::GetEmpty();
+    return true;
+}
+
+bool RunLevelDesign::BuildQuestGroups(const FRunTargetState& State, int32 CombatIndex, TArray<FTargetRunGroup>& OutGroups)
+{
+    const FRunLevelDesignState& Policy = State.LevelDesign;
+    const int32 Index = State.GetGroupIndex(CombatIndex);
+    if (Policy.QuestVersion != 1
+        || CombatIndex % 2 != 0
+        || !State.Groups.IsValidIndex(Index)
+        || !Policy.Rules.IsValidIndex(Index)
+        || Index >= GroupCount
+        || !ValidQuestWeights(State)) return false;
+    const FRunTownDefinition* Town = RunTownLayout::SelectTown(State, CombatIndex);
+    if (!Town) return false;
+    const FRunLevelRule& Rule = Policy.Rules[Index];
+    const int32 Count = State.Groups[Index].EnemyRoster.Num();
+    if (Count < 1 || Count > 4) return false;
+    TArray<FGameplayTagWeightedCandidate> Candidates;
+    Candidates.Reserve(Policy.Catalog.Num());
+    for (int32 Slot = 0; Slot < Policy.Catalog.Num(); ++Slot)
+    {
+        const FRunMonsterDefinition& Monster = Policy.Catalog[Slot];
+        const FRunQuestMonsterWeight& Entry = Policy.QuestWeights[Slot];
+        FGameplayTagWeightedCandidate& Candidate = Candidates.AddDefaulted_GetRef();
+        Candidate.Tags = Monster.Tags;
+        const float TownScale = Entry.PreferredTowns.HasTagExact(Town->TownTag) ? Entry.TownScale : 1.f;
+        Candidate.BaseWeight = Rule.EnemyQuery.IsEmpty() || Rule.EnemyQuery.Matches(Monster.Tags) ? Entry.StageWeights[Index] * TownScale * Monster.Weight : 0.f;
+    }
+
+    // Reserve every mandatory leader first. One draw without replacement keeps all cards disjoint.
+    // 필수 선봉을 세 장 모두 먼저 확보합니다. 전체를 비복원 추첨해 카드 사이에도 중복을 막습니다.
+    FRandomStream Random(static_cast<int32>(static_cast<uint32>(Policy.Seed) ^ (0x9e3779b9u * (1u + static_cast<uint32>(CombatIndex / 2)))));
+    TArray<int32> Picks;
+    if (!Rule.LeaderQuery.IsEmpty())
+    {
+        if (!GameplayTagCandidateSelection::Select(Candidates, Rule.LeaderQuery, QuestCardCount, false, Random, Picks)) return false;
+        for (int32 Leader : Picks) Candidates[Leader].BaseWeight = 0.f;
+    }
+    const int32 Remaining = Count * QuestCardCount - Picks.Num();
+    TArray<int32> Others;
+    if (Remaining > 0 && !GameplayTagCandidateSelection::Select(Candidates, Rule.EnemyQuery, Remaining, false, Random, Others)) return false;
+    Picks.Append(Others);
+
+    // Shuffle which difficulty receives the first weighted pick, then deal one slot per card.
+    // 높은 가중치가 특정 난이도에 몰리지 않도록 카드를 섞은 뒤 각 카드에 한 자리씩 나눕니다.
+    TArray<FTargetRunGroup> Groups;
+    Groups.SetNum(QuestCardCount);
+    for (FTargetRunGroup& Group : Groups) Group.GoldChoices = State.Groups[Index].GoldChoices;
+    int32 Order[QuestCardCount] = {0, 1, 2};
+    for (int32 Slot = 0; Slot < Count; ++Slot)
+    {
+        for (int32 End = QuestCardCount - 1; End > 0; --End) Swap(Order[End], Order[Random.RandRange(0, End)]);
+        for (int32 Card = 0; Card < QuestCardCount; ++Card)
+        {
+            FTargetRunGroup& Group = Groups[Order[Card]];
+            FRunMonsterDefinition& Monster = Group.EnemyRoster.AddDefaulted_GetRef();
+            if (!ScaleMonster(Policy.Catalog[Picks[Slot * QuestCardCount + Card]], Rule, Policy.PartySize, Monster)) return false;
+            Group.EnemyClasses.Add(Monster.UnitClass);
+        }
+    }
+    OutGroups = MoveTemp(Groups);
     return true;
 }
 

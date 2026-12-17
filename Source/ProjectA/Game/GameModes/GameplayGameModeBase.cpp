@@ -27,6 +27,7 @@
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
+#include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunWeaponActives.h"
 #include "NiagaraSystem.h"
 #endif
@@ -52,7 +53,18 @@ namespace
                 if (Member.Items.IsValidIndex(Slot.ItemIndex)) RunWeaponActives::CollectPresentationAssets(Member.Items[Slot.ItemIndex].Tags, Skills);
             }
         }
-        for (const FRunMonsterDefinition& Monster : Run.GetTargetRunState().Groups[0].EnemyRoster) Skills.AddUnique(Monster.Skill);
+        const FRunTargetState& Target = Run.GetTargetRunState();
+        if (Target.LevelDesign.QuestVersion != 0)
+        {
+            TArray<FRunPveDifficultyOffer> Offers;
+            FText OfferError;
+            if (!RunPveDifficulty::BuildOffers(Target, 0, Offers, OfferError)) return nullptr;
+            for (const FRunPveDifficultyOffer& Offer : Offers)
+            {
+                for (const FRunMonsterDefinition& Monster : Offer.EnemyRoster) Skills.AddUnique(Monster.Skill);
+            }
+        }
+        else for (const FRunMonsterDefinition& Monster : Target.Groups[0].EnemyRoster) Skills.AddUnique(Monster.Skill);
         TArray<FSoftObjectPath> Effects;
         for (const FSoftObjectPath& Path : Skills)
         {

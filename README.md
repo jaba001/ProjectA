@@ -63,6 +63,6 @@ C++ 파일 추가·삭제 후 프로젝트 파일 재생성:
 | `TOWNS`* | 마을 60개 콘셉트(활성 40종)·등장 구간·가중치·건물 슬롯. [마을별 확률표](Docs/TOWN_PROBABILITY_ASSETS.csv) |
 | `ARMORS`* | 방어구 에셋·가격·등급 |
 | `POTIONS`* | 물약 회복량·가격 |
-| `MONSTER_STATS`* · `MONSTER_SPAWN_PROBABILITIES`* · `MONSTER_ENCOUNTERS`* | 몬스터 수치·출현·편성 |
+| `MONSTER_STATS`* · `MONSTER_SPAWN_PROBABILITIES`* · `MONSTER_ENCOUNTERS`* · `MONSTER_QUEST_WEIGHTS`* | 몬스터 수치·편성·구간별 출현과 마을 배율 |
 | `PVE_DIFFICULTIES`* · `PVE_HEALTH_CURVE`* | 난이도 배율·HP 곡선 |
 | `SKILL_COOLDOWNS` | 쿨타임(전투 시작마다 읽음) |

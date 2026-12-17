@@ -593,8 +593,11 @@ bool FTargetRunExtraTierTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("Nine wins after the tenth tier lead to another town and quest"), Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Fixture.Run->GetCompletedNodes().Num() == BaseNodes && ExtraTown.IsTownVisit() && !ExtraTown.TownId.IsNone() && ExtraTown.AfterCompletedNodeCount == BaseNodes && Fixture.Run->IsPveQuestAvailable() && Fixture.View().PvpWins == FRunTargetState::PvpWinGoal - 1)) return false;
     if (!Fixture.ReloadBoundary(*this)) return false;
 
-    // The extra tier repeats the last tier's monsters, reward, growth and rest.
-    // 추가 구간은 마지막 구간의 몬스터·보상·성장·휴식을 반복합니다.
+    // The extra visit redraws its own board under the final tier's rules, rewards, growth and rest.
+    // 추가 마을의 편성은 최종 구간 규칙으로 다시 추첨하고 보상·성장·휴식을 유지합니다.
+    TArray<FRunPveDifficultyOffer> ExtraCards;
+    if (!TestTrue(TEXT("연장 마을의 세 퀘스트 확인"), RunPveDifficulty::BuildOffers(Fixture.Run->GetTargetRunState(), BaseNodes, ExtraCards, Fixture.Error) && ExtraCards.Num() == 3)) return false;
+    const TArray<FRunMonsterDefinition>& Preview = ExtraCards[1].EnemyRoster;
     FProfessionDefinition BeforeGrowth;
     if (!Fixture.Run->ResolveMemberProfession(Fixture.Run->GetPartyMembers()[0], BeforeGrowth, Fixture.Error)) return false;
     if (!TestTrue(TEXT("The extra PvE is won"), Fixture.Fight(true, 1.f) && Fixture.Run->GetPhase() == ERunPhase::Result && Fixture.Run->GetCompletedNodes().Last() == ExtendedNodes[BaseNodes].NodeId)) return false;
@@ -603,9 +606,15 @@ bool FTargetRunExtraTierTest::RunTest(const FString& Parameters)
     TArray<int32> ExtraGold;
     TArray<int32> LastGold;
     if (!TestTrue(TEXT("Both the last authored PvE and the extra PvE resolve"), RunPveDifficulty::Resolve(Fixture.Run->GetTargetRunState(), BaseNodes, ExtraRoster, ExtraGold, Fixture.Error) && RunPveDifficulty::Resolve(Fixture.Run->GetTargetRunState(), BaseNodes - 2, LastRoster, LastGold, Fixture.Error))) return false;
-    bool bSameRoster = ExtraRoster.Num() == LastRoster.Num() && !ExtraRoster.IsEmpty();
-    for (int32 Index = 0; bSameRoster && Index < ExtraRoster.Num(); ++Index) bSameRoster = FRunMonsterDefinition::StaticStruct()->CompareScriptStruct(&ExtraRoster[Index], &LastRoster[Index], 0);
-    TestTrue(TEXT("The extra PvE fields the last tier's monsters and gold choices"), bSameRoster && ExtraGold == LastGold);
+    if (!TestTrue(TEXT("연장 전투의 인원과 마지막 구간 보상 유지"), !ExtraRoster.IsEmpty()
+        && ExtraRoster.Num() == LastRoster.Num()
+        && ExtraRoster.Num() == Preview.Num()
+        && ExtraGold == LastGold)) return false;
+    TestTrue(TEXT("연장 구간의 골렘 선봉 유지"), LastRule.LeaderQuery.Matches(ExtraRoster[0].Tags));
+    for (int32 Index = 0; Index < Preview.Num(); ++Index)
+    {
+        TestTrue(TEXT("연장 마을의 중급 카드와 출전 몬스터 일치"), FRunMonsterDefinition::StaticStruct()->CompareScriptStruct(&ExtraRoster[Index], &Preview[Index], 0));
+    }
     FProfessionDefinition AfterGrowth;
     if (!Fixture.Run->ResolveMemberProfession(Fixture.Run->GetPartyMembers()[0], AfterGrowth, Fixture.Error)) return false;
     TestEqual(TEXT("The extra PvE grants the last tier's maximum-HP growth"), AfterGrowth.MaxHP, BeforeGrowth.MaxHP + LastGroup.MaxHPGrowth);
@@ -1505,10 +1514,14 @@ bool FTargetRunPveDifficultyTransactionTest::RunTest(const FString& Parameters)
         const float FirstReferenceHP = SelectedTag == RunPveDifficulty::GetLowTag() ? 50.f : 150.f;
         TestEqual(TEXT("The first battle freezes the requested low or high health endpoint"), Rule->ReferenceHPByGroup[0], FirstReferenceHP);
         float MaximumBaseHP = 0.f;
-        for (const FRunMonsterDefinition& Monster : Target.Groups[0].EnemyRoster) MaximumBaseHP = FMath::Max(MaximumBaseHP, Monster.MaxHP);
+        TArray<FTargetRunGroup> Choices;
+        if (!TestTrue(TEXT("취소 전 저장으로 원래 세 편성 복원"), RunLevelDesign::BuildQuestGroups(BeforeMap->TargetRun, 0, Choices) && Choices.Num() == 3)) return false;
+        const int32 Card = Target.PveDifficulty.Rules.IndexOfByPredicate([SelectedTag](const FRunPveDifficultyRule& Entry) { return Entry.DifficultyTag == SelectedTag; });
+        if (!TestTrue(TEXT("다시 고른 카드의 몬스터 수 유지"), Choices.IsValidIndex(Card) && Choices[Card].EnemyRoster.Num() == Roster.Num())) return false;
+        for (const FRunMonsterDefinition& Monster : Choices[Card].EnemyRoster) MaximumBaseHP = FMath::Max(MaximumBaseHP, Monster.MaxHP);
         for (int32 Index = 0; Index < Roster.Num(); ++Index)
         {
-            const FRunMonsterDefinition& Base = Target.Groups[0].EnemyRoster[Index];
+            const FRunMonsterDefinition& Base = Choices[Card].EnemyRoster[Index];
             const float ExpectedHP = static_cast<float>(FMath::CeilToFloat(static_cast<double>(FirstReferenceHP) * Base.MaxHP / MaximumBaseHP));
             const float ExpectedSpeed = static_cast<float>(static_cast<double>(Base.Speed) * Rule->SpeedScale);
             TestTrue(TEXT("HP follows the saved reference while speed identity MP movement and skill retain their contracts"), Roster[Index].MaxHP == ExpectedHP && Roster[Index].Speed == ExpectedSpeed && Roster[Index].MonsterId == Base.MonsterId && Roster[Index].UnitClass == Base.UnitClass && Roster[Index].MaxMP == Base.MaxMP && Roster[Index].MoveRange == Base.MoveRange && Roster[Index].Skill == Base.Skill);

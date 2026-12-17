@@ -1,6 +1,7 @@
 #include "Game/Run/RunPveDifficulty.h"
 
 #include "Game/Encounter/CombatArenaEnvironment.h"
+#include "Game/Run/RunLevelDesign.h"
 #include "Game/Run/RunProgressRules.h"
 #include "Game/Run/TargetRunTypes.h"
 #include "Misc/FileHelper.h"
@@ -313,8 +314,12 @@ bool RunPveDifficulty::Resolve(const FRunTargetState& State, int32 CombatIndex, 
     {
         if (!RunPveDifficultyInternal::ValidPolicy(State) || !State.PveDifficulty.SelectedTags.IsValidIndex(CombatIndex / 2)) return false;
         const FGameplayTag Selected = State.PveDifficulty.SelectedTags[CombatIndex / 2];
-        const FRunPveDifficultyRule* Rule = State.PveDifficulty.Rules.FindByPredicate([Selected](const FRunPveDifficultyRule& Entry) { return Entry.DifficultyTag == Selected; });
-        if (!Rule || !RunPveDifficultyInternal::ScaleGroup(Group, *Rule, GroupIndex, State.PveDifficulty.HealthCurveVersion, OutRoster, OutGoldChoices)) return false;
+        const int32 Card = State.PveDifficulty.Rules.IndexOfByPredicate([Selected](const FRunPveDifficultyRule& Entry) { return Entry.DifficultyTag == Selected; });
+        TArray<FTargetRunGroup> Quests;
+        if (Card == INDEX_NONE) return false;
+        if (State.LevelDesign.QuestVersion != 0 && !RunLevelDesign::BuildQuestGroups(State, CombatIndex, Quests)) return false;
+        const FTargetRunGroup& SelectedGroup = Quests.IsEmpty() ? Group : Quests[Card];
+        if (!RunPveDifficultyInternal::ScaleGroup(SelectedGroup, State.PveDifficulty.Rules[Card], GroupIndex, State.PveDifficulty.HealthCurveVersion, OutRoster, OutGoldChoices)) return false;
     }
     OutError = FText::GetEmpty();
     return true;
@@ -353,12 +358,15 @@ bool RunPveDifficulty::BuildOffers(const FRunTargetState& State, int32 CombatInd
     if (!RunPveDifficultyInternal::ValidCombatIndex(State, CombatIndex) || !RunPveDifficultyInternal::ValidPolicy(State)) return false;
     TArray<FRunPveDifficultyOffer> Offers;
     const int32 GroupIndex = State.GetGroupIndex(CombatIndex);
+    TArray<FTargetRunGroup> Quests;
+    if (State.LevelDesign.QuestVersion != 0 && !RunLevelDesign::BuildQuestGroups(State, CombatIndex, Quests)) return false;
     for (const FRunPveDifficultyRule& Rule : State.PveDifficulty.Rules)
     {
+        const FTargetRunGroup& Group = Quests.IsEmpty() ? State.Groups[GroupIndex] : Quests[Offers.Num()];
         TArray<FRunMonsterDefinition> Roster;
         TArray<int32> Gold;
         float HPScale = 1.f;
-        if (!RunPveDifficultyInternal::ScaleGroup(State.Groups[GroupIndex], Rule, GroupIndex, State.PveDifficulty.HealthCurveVersion, Roster, Gold, &HPScale)) return false;
+        if (!RunPveDifficultyInternal::ScaleGroup(Group, Rule, GroupIndex, State.PveDifficulty.HealthCurveVersion, Roster, Gold, &HPScale)) return false;
         FRunPveDifficultyOffer Offer;
         Offer.DifficultyTag = Rule.DifficultyTag;
         Offer.DisplayName = Rule.DisplayName;

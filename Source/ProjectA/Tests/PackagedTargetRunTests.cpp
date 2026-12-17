@@ -197,9 +197,14 @@ namespace
             for (TActorIterator<AEncounterManager> It(World); It; ++It) Encounter = *It;
             ACombatRoundCoordinator* Round = Encounter && Encounter->GetCombatManager() ? Encounter->GetCombatManager()->GetRoundCoordinator() : nullptr;
             if (Run->GetPhase() != ERunPhase::Combat || !Round || Round->GetView().Phase != ECombatRoundPhase::Planning || !Run->HasCombatCheckpoint()) return false;
-            const FTargetRunGroup& FirstGroup = Run->GetTargetRunState().Groups[0];
-            const int32 ExpectedEnemies = FirstGroup.EnemyClasses.Num();
-            if (!Test->TestTrue(TEXT("The cooked first PvE encounter uses its nonempty frozen CSV roster."), Run->GetTargetRunState().LevelDesign.SchemaVersion == 1 && ExpectedEnemies > 0 && FirstGroup.EnemyRoster.Num() == ExpectedEnemies)) return true;
+            TArray<FRunMonsterDefinition> Roster;
+            TArray<int32> Gold;
+            FText RosterError;
+            const bool bResolved = RunPveDifficulty::Resolve(Run->GetTargetRunState(), 0, Roster, Gold, RosterError);
+            if (!Test->TestTrue(TEXT("패키지 첫 전투에서 선택한 퀘스트 해석"), bResolved
+                && Run->GetTargetRunState().LevelDesign.SchemaVersion == 1
+                && !Roster.IsEmpty())) return true;
+            const int32 ExpectedEnemies = Roster.Num();
             int32 Players = 0;
             int32 Enemies = 0;
             for (AUnitBase* Unit : Encounter->GetSpawnedUnits())
@@ -212,7 +217,7 @@ namespace
                 }
                 else
                 {
-                    if (!Test->TestTrue(TEXT("Every actual cooked enemy follows its own frozen first-PvE class and slot."), FirstGroup.EnemyClasses.IsValidIndex(Enemies) && FSoftClassPath(Unit->GetClass()) == FirstGroup.EnemyClasses[Enemies] && FirstGroup.EnemyRoster[Enemies].UnitClass == FirstGroup.EnemyClasses[Enemies])) return true;
+                    if (!Test->TestTrue(TEXT("패키지 첫 전투의 몬스터 클래스와 순서 일치"), Roster.IsValidIndex(Enemies) && FSoftClassPath(Unit->GetClass()) == Roster[Enemies].UnitClass)) return true;
                     ++Enemies;
                 }
             }
@@ -427,6 +432,12 @@ namespace StandalonePveEntry
             const FName Node(TEXT("TargetCombat_01"));
             const FGameplayTag Difficulty = RunPveDifficulty::GetMediumTag();
             if (!State->CanStartNode(Node) || !Difficulty.IsValid()) return End(TEXT("첫 PvE 노드 또는 보통 난이도를 선택할 수 없습니다."));
+            TArray<FRunPveDifficultyOffer> Cards;
+            FText Error;
+            if (!RunPveDifficulty::BuildOffers(State->GetTargetRunState(), 0, Cards, Error)
+                || Cards.Num() != 3
+                || Cards[1].DifficultyTag != Difficulty) return End(TEXT("첫 마을의 중급 카드를 확인할 수 없습니다."));
+            for (const FRunMonsterDefinition& Monster : Cards[1].EnemyRoster) PreviewClasses.Add(Monster.UnitClass);
             Requested = FPlatformTime::Seconds();
             Controller->RequestStartNode(Node, Difficulty);
             if (State->GetPhase() != ERunPhase::Preparing || State->GetCurrentNodeId() != Node) return End(TEXT("첫 PvE 요청이 배경 준비 단계로 진입하지 않았습니다."));
@@ -540,6 +551,14 @@ namespace StandalonePveEntry
             }
             if (Run->GetPhase() != ERunPhase::Preparing && Run->GetPhase() != ERunPhase::Combat) return End(TEXT("첫 행동 전에 전투 준비가 중단되었습니다. ") + Run->GetSaveError().ToString());
             if (FirstAction == 0.0) return false;
+            const AGameplayGameModeBase* Mode = Controller->GetWorld()->GetAuthGameMode<AGameplayGameModeBase>();
+            if (!Mode || !Mode->GetEncounterManager()) return End(TEXT("첫 전투 출전자를 확인할 수 없습니다."));
+            TArray<FSoftClassPath> SpawnedClasses;
+            for (const AUnitBase* Unit : Mode->GetEncounterManager()->GetSpawnedUnits())
+            {
+                if (IsValid(Unit) && Unit->GetTeam() == ETeam::Enemy) SpawnedClasses.Add(FSoftClassPath(Unit->GetClass()));
+            }
+            if (PreviewClasses.IsEmpty() || SpawnedClasses != PreviewClasses) return End(TEXT("중급 카드와 실제 적의 종류 또는 배치 순서가 다릅니다."));
             Test->AddInfo(FString::Printf(TEXT("[StandalonePVE] EntryMs=%.2f FirstActionMs=%.2f EntryPeakFrameMs=%.2f ActionPeakFrameMs=%.2f Frames=%d Skill=%s"),
                 (CombatReady - Requested) * 1000.0, (FirstAction - Requested) * 1000.0, EntryPeak * 1000.0, ActionPeak * 1000.0, Frames, *FirstSkill.ToString()));
             return End();
@@ -591,6 +610,7 @@ namespace StandalonePveEntry
         double EntryPeak = 0.0;
         int32 Frames = 0;
         FName FirstSkill;
+        TArray<FSoftClassPath> PreviewClasses;
         bool bFinished = false;
     };
 }

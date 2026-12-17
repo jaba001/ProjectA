@@ -196,7 +196,10 @@ bool AEncounterManager::CompletePreparation()
         if (!Target.Groups.IsValidIndex(GroupIndex)) return FailPreparation(NSLOCTEXT("TargetRun", "MissingGroup", "목표 Run의 전투 묶음이 없습니다."));
         Definition = NewObject<UEncounterDefinitionDataAsset>(this);
         if (CombatIndex % 2 != 0) Definition->SnapshotCatalog = Cast<UOpponentSnapshotCatalogDataAsset>(Target.OpponentCatalog.TryLoad());
-        else for (const FSoftClassPath& Path : Target.Groups[GroupIndex].EnemyClasses) Definition->EnemyUnitClasses.Add(Path.TryLoadClass<AEnemyUnit>());
+        else if (Target.LevelDesign.QuestVersion == 0)
+        {
+            for (const FSoftClassPath& Path : Target.Groups[GroupIndex].EnemyClasses) Definition->EnemyUnitClasses.Add(Path.TryLoadClass<AEnemyUnit>());
+        }
     }
     if (!IsValid(Definition) || !SpawnEncounter(Definition))
     {
@@ -294,9 +297,22 @@ void AEncounterManager::StartBackgroundPreparation()
         const int32 GroupIndex = Target.GetGroupIndex(CombatIndex);
         if (CombatIndex % 2 == 0 && Target.Groups.IsValidIndex(GroupIndex))
         {
-            const FTargetRunGroup& Group = Target.Groups[GroupIndex];
-            for (const FSoftClassPath& Class : Group.EnemyClasses) Add(Class);
-            for (const FRunMonsterDefinition& Monster : Group.EnemyRoster) Add(Monster.Skill);
+            if (Target.LevelDesign.SchemaVersion == 1)
+            {
+                TArray<FRunMonsterDefinition> Roster;
+                TArray<int32> Gold;
+                if (!RunPveDifficulty::Resolve(Target, CombatIndex, Roster, Gold, FlowMessage))
+                {
+                    FailPreparation(FlowMessage);
+                    return;
+                }
+                for (const FRunMonsterDefinition& Monster : Roster)
+                {
+                    Add(Monster.UnitClass);
+                    Add(Monster.Skill);
+                }
+            }
+            else for (const FSoftClassPath& Class : Target.Groups[GroupIndex].EnemyClasses) Add(Class);
         }
         else if (CombatIndex % 2 != 0) Add(Target.OpponentCatalog);
     }
@@ -743,23 +759,28 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
             }
         }
     }
-    else if (Definition->EnemyUnitClasses.IsEmpty() || Definition->EnemyUnitClasses.Num() > Arena->EnemyCoords.Num())
-    {
-        return false;
-    }
     TArray<FRunMonsterDefinition> ResolvedRoster;
     const TArray<FRunMonsterDefinition>* FrozenRoster = nullptr;
     if (!bUseSnapshot && RunState->IsTargetRun() && RunState->GetTargetRunState().LevelDesign.SchemaVersion == 1)
     {
         const FRunTargetState& Target = RunState->GetTargetRunState();
         TArray<int32> GoldChoices;
-        if (!RunPveDifficulty::Resolve(Target, RunState->GetCompletedNodes().Num(), ResolvedRoster, GoldChoices, FlowMessage) || ResolvedRoster.Num() != Definition->EnemyUnitClasses.Num()) return false;
+        if (!RunPveDifficulty::Resolve(Target, RunState->GetCompletedNodes().Num(), ResolvedRoster, GoldChoices, FlowMessage)) return false;
+        // Populate the transient encounter from the same resolved card as the combat attributes.
+        // 전투 능력치와 같은 카드에서 해석한 클래스로 임시 인카운터를 구성합니다.
+        if (Target.LevelDesign.QuestVersion == 1)
+        {
+            for (const FRunMonsterDefinition& Monster : ResolvedRoster) Definition->EnemyUnitClasses.Add(Monster.UnitClass.TryLoadClass<AEnemyUnit>());
+        }
+        if (ResolvedRoster.Num() != Definition->EnemyUnitClasses.Num()) return false;
         FrozenRoster = &ResolvedRoster;
         for (int32 Index = 0; Index < FrozenRoster->Num(); ++Index)
         {
             if ((*FrozenRoster)[Index].UnitClass != FSoftClassPath(Definition->EnemyUnitClasses[Index].Get())) return false;
         }
     }
+    if (!bUseSnapshot
+        && (Definition->EnemyUnitClasses.IsEmpty() || Definition->EnemyUnitClasses.Num() > Arena->EnemyCoords.Num())) return false;
     FActorSpawnParameters Params;
     Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
     Params.Owner = this;

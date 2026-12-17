@@ -64,6 +64,7 @@ bool URunStateSubsystem::ConfigureTargetRun(URunSaveGame* Save, FText& OutError)
     // New native Runs visit one town per combat boundary.
     // 새 기본 Run은 전투 경계마다 마을 한 곳을 방문합니다.
     if (!RunTownLayout::Load(Save->TargetRun, OutError)) return false;
+    if (Save->TargetRun.LevelDesign.SchemaVersion == 1 && !RunLevelDesign::LoadQuestWeights(Save->TargetRun, OutError)) return false;
     Save->ItemShopState.SelectionVersion = 1;
     Save->SkillShopState = FRunSkillShopState();
     Save->TargetRun.EncounterPool.RemoveAll([](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag().MatchesTag(FRunEncounterOffer::GetSkillShopTag()); });
