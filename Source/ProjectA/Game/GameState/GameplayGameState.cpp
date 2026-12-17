@@ -132,7 +132,11 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
             View.bSnapshotPreview = true;
             // Preview the opponent matched for this battle at departure.
             // 출발할 때 이 전투에 배정한 상대를 미리 보여줍니다.
-            if (const FPartySnapshot* Opponent = Target.FindPvpOpponent(CompletedCount)) View.SnapshotOpponentMembers = Opponent->Members;
+            if (const FPartySnapshot* Opponent = Target.FindPvpOpponent(CompletedCount))
+            {
+                View.SnapshotOpponentCatalog = Target.OpponentCatalog;
+                View.SnapshotOpponentMembers = Opponent->Members;
+            }
             for (int32 MemberIndex = 0; MemberIndex < View.PartyMembers.Num(); ++MemberIndex)
             {
                 const TOptional<FProfessionDefinition>& Profession = MemberProfessions[MemberIndex];

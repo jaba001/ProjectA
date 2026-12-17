@@ -2,15 +2,19 @@
 
 #include "Misc/AutomationTest.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Blueprint/WidgetTree.h"
 #include "Combat/CombatManager.h"
 #include "Combat/Round/CombatRoundCoordinator.h"
 #include "Components/Button.h"
+#include "Components/Image.h"
+#include "Components/TextBlock.h"
 #include "Controller/GameplayPlayerController.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
@@ -23,12 +27,16 @@
 #include "Game/Run/RunStateSubsystem.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "HAL/FileManager.h"
+#include "ImageUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "UI/Gameplay/RunMapWidget.h"
+#include "UI/Gameplay/SnapshotPreviewWidget.h"
 #include "UI/MainMenu/CharacterCreationWidget.h"
 #include "UI/MainMenu/GameModeSelectionWidget.h"
 #include "UI/MainMenu/MainMenuScreenWidget.h"
@@ -358,8 +366,14 @@ bool FPackagedLongCheckpointTest::RunTest(const FString& Parameters)
     return true;
 }
 
-namespace StandalonePveEntry
+namespace StandaloneEntry
 {
+    enum class EScenario : uint8
+    {
+        PveEntry,
+        PvpPortraits
+    };
+
     bool SlotExists(const FString& Slot)
     {
         return FPaths::FileExists(FRunCheckpointStorage::GetSlotPath(Slot)) || UGameplayStatics::DoesSaveGameExist(Slot, 0);
@@ -377,21 +391,21 @@ namespace StandalonePveEntry
         return nullptr;
     }
 
-    class FMeasureEntry final : public IAutomationLatentCommand
+    class FEntryCommand final : public IAutomationLatentCommand
     {
     public:
-        FMeasureEntry(FAutomationTestBase* InTest, FString InSlot) : Test(InTest), Slot(MoveTemp(InSlot))
+        FEntryCommand(FAutomationTestBase* InTest, FString InSlot, EScenario InScenario) : Test(InTest), Slot(MoveTemp(InSlot)), Scenario(InScenario)
         {
         }
 
-        ~FMeasureEntry() override
+        ~FEntryCommand() override
         {
             if (!bFinished) Cleanup();
         }
 
         virtual bool Update() override
         {
-            if (FPlatformTime::Seconds() - Started > 120.0) return End(FString::Printf(TEXT("첫 PvE 측정 시간 초과. 단계 %d, 슬롯 %s"), static_cast<int32>(Stage), *Slot));
+            if (FPlatformTime::Seconds() - Started > 120.0) return End(FString::Printf(TEXT("전투 진입 검증 시간 초과. 단계 %d, 슬롯 %s"), static_cast<int32>(Stage), *Slot));
             if (Stage == EStage::Measure) return CheckMeasurement();
 
             UWorld* World = nullptr;
@@ -416,14 +430,23 @@ namespace StandalonePveEntry
             if (State != Run.Get() || State->GetRunIdentity().RunId != RunId) return End(TEXT("측정 도중 진행 식별자가 바뀌었습니다."));
             Controller = Cast<AGameplayPlayerController>(World->GetFirstPlayerController());
             if (!Controller.IsValid() || !Controller->CanIssueRunCommands()) return false;
+            if (Stage == EStage::Preview) return CheckPvpPreview(World);
+            if (Stage == EStage::PvpCombat) return CheckPvpCombat(World);
             if (Stage == EStage::Town)
             {
                 const AGameplayGameModeBase* Mode = World->GetAuthGameMode<AGameplayGameModeBase>();
                 if (!Mode || !Mode->GetEncounterManager()) return false;
                 if (State->GetPhase() != ERunPhase::EncounterChoice || !State->IsPveQuestAvailable()) return End(TEXT("첫 마을의 PvE 퀘스트를 찾을 수 없습니다."));
+                if (Scenario == EScenario::PvpPortraits)
+                {
+                    Controller->RequestSkipPveQuest();
+                    if (State->GetPhase() != ERunPhase::Map || State->GetCompletedNodes().Num() != 1) return End(TEXT("퀘스트 건너뛰기 실패. ") + State->GetSaveError().ToString());
+                    Stage = EStage::Preview;
+                    return false;
+                }
                 Controller->RequestLeaveRunEncounter();
                 if (State->GetPhase() != ERunPhase::Map) return End(TEXT("퀘스트 게시판 진입에 실패했습니다."));
-                FrameHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FMeasureEntry::SampleFrame);
+                FrameHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FEntryCommand::SampleFrame);
                 Stage = EStage::Board;
                 return false;
             }
@@ -453,7 +476,9 @@ namespace StandalonePveEntry
             Party,
             Town,
             Board,
-            Measure
+            Measure,
+            Preview,
+            PvpCombat
         };
 
         bool Click(UUserWidget* Screen, FName Name)
@@ -510,6 +535,117 @@ namespace StandalonePveEntry
                 || !SlotExists(Slot)) return End(TEXT("격리 슬롯에 새 게임을 저장하지 못했습니다."));
             Stage = EStage::Town;
             return false;
+        }
+
+        // Capture the Slate viewport so the PNG includes the opponent cards and start button.
+        // 상대 카드와 시작 버튼까지 PNG에 담도록 슬레이트 뷰포트를 캡처합니다.
+        bool CapturePreview(UWorld* World)
+        {
+            const TSharedPtr<SViewport> Viewport = World->GetGameViewport()->GetGameViewportWidget();
+            TArray<FColor> Pixels;
+            FIntVector Size = FIntVector::ZeroValue;
+            if (!FSlateApplication::Get().TakeScreenshot(Viewport.ToSharedRef(), Pixels, Size)
+                || Size.X <= 0 || Size.Y <= 0
+                || Pixels.Num() != Size.X * Size.Y) return false;
+            for (FColor& Pixel : Pixels) Pixel.A = 255;
+            TArray64<uint8> Png;
+            FImageUtils::PNGCompressImageArray(Size.X, Size.Y, Pixels, Png);
+            const FString Directory = FPaths::ProjectSavedDir() / TEXT("Automation/PvpPortraits");
+            const FString File = Directory / TEXT("Preview.png");
+            if (Png.IsEmpty() || !IFileManager::Get().MakeDirectory(*Directory, true)
+                || !FFileHelper::SaveArrayToFile(Png, *File)) return false;
+            Test->AddInfo(TEXT("PvP 미리보기 캡처 저장 완료. ") + File);
+            return true;
+        }
+
+        bool CheckPvpPreview(UWorld* World)
+        {
+            if (Run->GetPhase() != ERunPhase::Map) return End(TEXT("시작 버튼을 누르기 전에 PvP 미리보기를 벗어났습니다."));
+            const AGameplayGameState* GameState = World->GetGameState<AGameplayGameState>();
+            URunMapWidget* Map = ActiveScreen<URunMapWidget>(World);
+            if (!GameState || !GameState->GetViewState().bSnapshotPreview
+                || !Map || !Map->IsVisible()) return false;
+            // Let the live preview render before reading brush resources and capturing the frame.
+            // 실제 미리보기를 여러 프레임 그린 뒤 브러시 리소스를 확인하고 화면을 캡처합니다.
+            if (PreviewStarted == 0.0)
+            {
+                PreviewStarted = FPlatformTime::Seconds();
+                PreviewFrame = GFrameCounter;
+            }
+            if (GFrameCounter - PreviewFrame < 30 || FPlatformTime::Seconds() - PreviewStarted < 1.5) return false;
+            if (!CapturePreview(World)) return End(TEXT("PvP 미리보기 화면을 저장하지 못했습니다."));
+            TArray<UWidget*> Children;
+            Map->WidgetTree->GetAllWidgets(Children);
+            USnapshotPreviewWidget* Preview = nullptr;
+            for (UWidget* Child : Children)
+            {
+                if (USnapshotPreviewWidget* Panel = Cast<USnapshotPreviewWidget>(Child); Panel && Panel->IsVisible())
+                {
+                    Preview = Panel;
+                    break;
+                }
+            }
+            if (!Preview) return End(TEXT("활성 지도에서 PvP 미리보기 위젯을 찾지 못했습니다."));
+            const TArray<FPartySnapshotMember>& Opponents = GameState->GetViewState().SnapshotOpponentMembers;
+            if (Opponents.Num() != 4) return End(TEXT("미리보기 상대가 네 명이 아닙니다."));
+            TSet<const UTextureRenderTarget2D*> Targets;
+            TArray<const UImage*> Images;
+            for (int32 Index = 0; Index < Opponents.Num(); ++Index)
+            {
+                const FName Name(*FString::Printf(TEXT("Portrait_%d"), Index));
+                const UImage* Portrait = Cast<UImage>(Preview->GetWidgetFromName(Name));
+                const UTextureRenderTarget2D* Target = Portrait ? Cast<UTextureRenderTarget2D>(Portrait->GetBrush().GetResourceObject()) : nullptr;
+                if (!IsValid(Target) || Targets.Contains(Target)
+                    || Target->SizeX <= 0 || Target->SizeY <= 0) return End(FString::Printf(TEXT("%s에 독립 렌더 타깃이 없습니다."), *Name.ToString()));
+                const FVector2D Size(Portrait->GetCachedGeometry().GetLocalSize());
+                if (!Portrait->IsVisible() || Portrait->GetRenderOpacity() <= 0.f
+                    || Size.X <= 0.f || Size.Y <= 0.f) return End(FString::Printf(TEXT("%s가 화면에 표시되지 않았습니다."), *Name.ToString()));
+                Targets.Add(Target);
+                Images.Add(Portrait);
+                const UTextBlock* Stats = Cast<UTextBlock>(Preview->GetWidgetFromName(FName(*FString::Printf(TEXT("Opponent_%dStats"), Index))));
+                if (!Stats) return End(TEXT("상대 능력치가 없습니다."));
+                PreviewStats.Add(Stats->GetText().ToString());
+                PreviewNames.Add(Opponents[Index].CharacterName);
+                PreviewClasses.Add(Run->GetTargetRunState().SnapshotClasses.FindRef(Opponents[Index].ClassId));
+            }
+            UButton* Button = Cast<UButton>(Preview->GetWidgetFromName(TEXT("Button_StartSnapshotCombat")));
+            if (!Button) return End(TEXT("PvP 전투 시작 버튼이 없습니다."));
+            Preview->Refresh(GameState->GetViewState(), false);
+            if (Button->GetIsEnabled()) return End(TEXT("진행 권한이 없는 상태에서 시작 버튼이 활성화됩니다."));
+            Preview->Refresh(GameState->GetViewState(), true);
+            for (const UImage* Image : Images)
+            {
+                if (!Targets.Contains(Cast<UTextureRenderTarget2D>(Image->GetBrush().GetResourceObject()))) return End(TEXT("같은 편성의 권한 변경에서 초상화를 다시 촬영했습니다."));
+            }
+            if (!Button->IsVisible() || !Button->GetIsEnabled()) return End(TEXT("PvP 전투 시작 버튼이 표시되거나 활성화되지 않았습니다."));
+            Button->OnClicked.Broadcast();
+            Stage = EStage::PvpCombat;
+            return false;
+        }
+
+        bool CheckPvpCombat(UWorld* World)
+        {
+            if (Run->GetPhase() == ERunPhase::Preparing) return false;
+            if (Run->GetPhase() != ERunPhase::Combat) return End(TEXT("시작 버튼으로 PvP 전투에 진입하지 못했습니다. ") + Run->GetSaveError().ToString());
+            if (!Run->HasCombatCheckpoint() || !Controller->GetRoundCoordinator()) return false;
+            const AGameplayGameModeBase* Mode = World->GetAuthGameMode<AGameplayGameModeBase>();
+            if (!Mode || !Mode->GetEncounterManager()) return End(TEXT("PvP 전투 출전자를 확인할 수 없습니다."));
+            int32 Index = 0;
+            for (const AUnitBase* Unit : Mode->GetEncounterManager()->GetSpawnedUnits())
+            {
+                if (!IsValid(Unit) || Unit->GetTeam() != ETeam::Enemy) continue;
+                if (!PreviewNames.IsValidIndex(Index)
+                    || Unit->RuntimeCharacterName.ToString() != PreviewNames[Index]
+                    || FSoftClassPath(Unit->GetClass()) != PreviewClasses[Index]) return End(FString::Printf(TEXT("상대 %d번의 이름 또는 직업이 미리보기와 다릅니다."), Index + 1));
+                const FString MaxHP = FText::AsNumber(FMath::RoundToInt(Unit->GetAttributeSet()->GetMaxHP())).ToString();
+                const FString Speed = FText::AsNumber(Unit->GetCombatSpeed()).ToString();
+                if (!PreviewStats[Index].Contains(TEXT("/ ") + MaxHP + TEXT(" "))
+                    || !PreviewStats[Index].EndsWith(TEXT("속도 ") + Speed)) return End(TEXT("상대의 장비 장착 후 능력치와 미리보기가 다릅니다. ") + PreviewStats[Index]);
+                ++Index;
+            }
+            if (Index != PreviewNames.Num()) return End(TEXT("PvP 전투 상대 수가 미리보기와 다릅니다."));
+            Test->AddInfo(TEXT("PvP 상대 4명의 개별 초상화와 전투 출전 순서별 이름·직업 블루프린트를 확인했습니다."));
+            return End();
         }
 
         // Sample actual end-of-frame intervals independently of the automation polling rate.
@@ -595,6 +731,7 @@ namespace StandalonePveEntry
 
         FAutomationTestBase* Test;
         FString Slot;
+        EScenario Scenario;
         FGuid RunId;
         TWeakObjectPtr<UWorld> PlacedWorld;
         TWeakObjectPtr<URunStateSubsystem> Run;
@@ -610,35 +747,51 @@ namespace StandalonePveEntry
         double EntryPeak = 0.0;
         int32 Frames = 0;
         FName FirstSkill;
+        double PreviewStarted = 0.0;
+        uint64 PreviewFrame = 0;
+        TArray<FString> PreviewNames;
+        TArray<FString> PreviewStats;
         TArray<FSoftClassPath> PreviewClasses;
         bool bFinished = false;
     };
+
+    bool Start(FAutomationTestBase& Test, EScenario Scenario)
+    {
+        const TCHAR* Args = FCommandLine::Get();
+        const bool bStandalone = !GIsEditor && !FPlatformProperties::RequiresCookedData()
+            && FParse::Param(Args, TEXT("game"))
+            && FParse::Param(Args, TEXT("Windowed"))
+            && FParse::Param(Args, TEXT("ProjectAReviewLeftMonitor"))
+            && !FParse::Param(Args, TEXT("ProjectAPrototypeRun"));
+        if (!Test.TestTrue(TEXT("왼쪽 모니터의 독립 실행 게임 창이 필요합니다."), bStandalone)) return false;
+        const FString Prefix = TEXT("ProjectA_Automation_Entry_");
+        FString Slot;
+        FGuid Id;
+        const bool bIsolated = FParse::Value(Args, TEXT("ProjectASaveSlot="), Slot)
+            && Slot.StartsWith(Prefix, ESearchCase::CaseSensitive)
+            && FGuid::ParseExact(Slot.Mid(Prefix.Len()), EGuidFormats::Digits, Id)
+            && Id.IsValid()
+            && FRunCheckpointStorage::IsSafeSlotName(Slot)
+            && URunStateSubsystem::ResolveCheckpointSlot(Args) == Slot;
+        if (!Test.TestTrue(TEXT("새 UUID가 붙은 전용 슬롯이 필요합니다."), bIsolated)) return false;
+        if (!Test.TestFalse(TEXT("기존 저장 파일을 보존하고 검증을 중단합니다."), SlotExists(Slot))) return false;
+        ADD_LATENT_AUTOMATION_COMMAND(FEntryCommand(&Test, Slot, Scenario));
+        return true;
+    }
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStandalonePveEntryTest, "ProjectA.Standalone.PveEntry", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 
 bool FStandalonePveEntryTest::RunTest(const FString& Parameters)
 {
-    const TCHAR* Args = FCommandLine::Get();
-    const bool bStandalone = !GIsEditor && !FPlatformProperties::RequiresCookedData()
-        && FParse::Param(Args, TEXT("game"))
-        && FParse::Param(Args, TEXT("Windowed"))
-        && FParse::Param(Args, TEXT("ProjectAReviewLeftMonitor"))
-        && !FParse::Param(Args, TEXT("ProjectAPrototypeRun"));
-    if (!TestTrue(TEXT("왼쪽 모니터의 독립 실행 게임 창이 필요합니다."), bStandalone)) return false;
-    const FString Prefix = TEXT("ProjectA_Automation_Entry_");
-    FString Slot;
-    FGuid Id;
-    const bool bIsolated = FParse::Value(Args, TEXT("ProjectASaveSlot="), Slot)
-        && Slot.StartsWith(Prefix, ESearchCase::CaseSensitive)
-        && FGuid::ParseExact(Slot.Mid(Prefix.Len()), EGuidFormats::Digits, Id)
-        && Id.IsValid()
-        && FRunCheckpointStorage::IsSafeSlotName(Slot)
-        && URunStateSubsystem::ResolveCheckpointSlot(Args) == Slot;
-    if (!TestTrue(TEXT("새 UUID가 붙은 전용 슬롯이 필요합니다."), bIsolated)) return false;
-    if (!TestFalse(TEXT("기존 저장 파일을 보존하고 측정을 중단합니다."), StandalonePveEntry::SlotExists(Slot))) return false;
-    ADD_LATENT_AUTOMATION_COMMAND(StandalonePveEntry::FMeasureEntry(this, Slot));
-    return true;
+    return StandaloneEntry::Start(*this, StandaloneEntry::EScenario::PveEntry);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStandalonePvpPortraitsTest, "ProjectA.Standalone.PvpPortraits", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FStandalonePvpPortraitsTest::RunTest(const FString& Parameters)
+{
+    return StandaloneEntry::Start(*this, StandaloneEntry::EScenario::PvpPortraits);
 }
 
 #endif

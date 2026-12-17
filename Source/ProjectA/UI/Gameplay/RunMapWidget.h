@@ -11,19 +11,8 @@ class UVerticalBox;
 class UBorder;
 class UGameplayActionButton;
 class USizeBox;
+class USnapshotPreviewWidget;
 struct FGameplayViewState;
-
-USTRUCT()
-struct FRunCombatPreviewCardWidgets
-{
-    GENERATED_BODY()
-
-    UPROPERTY(Transient)
-    TObjectPtr<USizeBox> Container;
-
-    UPROPERTY(Transient)
-    TObjectPtr<UTextBlock> Info;
-};
 
 USTRUCT()
 struct FRunPveDifficultyCardWidgets
@@ -95,19 +84,7 @@ private:
     TObjectPtr<UGameplayActionButton> ReturnToTownButton;
 
     UPROPERTY(Transient)
-    TObjectPtr<USizeBox> SnapshotPanel;
-
-    UPROPERTY(Transient)
-    TObjectPtr<UTextBlock> SnapshotMessage;
-
-    UPROPERTY(Transient)
-    TObjectPtr<UGameplayActionButton> SnapshotStartButton;
-
-    UPROPERTY(Transient)
-    TArray<FRunCombatPreviewCardWidgets> SnapshotOpponentCards;
-
-    UPROPERTY(Transient)
-    TArray<FRunCombatPreviewCardWidgets> SnapshotPartyCards;
+    TObjectPtr<USnapshotPreviewWidget> SnapshotPanel;
 
     FName PveNodeId;
     TArray<FGameplayTag> PveDifficultyTags;

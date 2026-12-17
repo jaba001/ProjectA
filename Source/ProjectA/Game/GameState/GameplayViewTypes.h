@@ -117,6 +117,9 @@ struct PROJECTA_API FGameplayViewState
     bool bSnapshotPreview = false;
 
     UPROPERTY()
+    FSoftObjectPath SnapshotOpponentCatalog;
+
+    UPROPERTY()
     TArray<FPartySnapshotMember> SnapshotOpponentMembers;
 
     UPROPERTY()

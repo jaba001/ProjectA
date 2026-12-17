@@ -36,7 +36,12 @@ namespace WheatLayout
 
     UClass* Bake(UClass* Parent, const TCHAR* Name, bool bReplace, TFunctionRef<void(UWidgetTree*)> Build)
     {
-        const FString Path = Folder / Name;
+        return BakeAt(Folder, Parent, Name, bReplace, Build);
+    }
+
+    UClass* BakeAt(const FString& Directory, UClass* Parent, const TCHAR* Name, bool bReplace, TFunctionRef<void(UWidgetTree*)> Build)
+    {
+        const FString Path = Directory / Name;
         UWidgetBlueprint* BP = nullptr;
         if (FPackageName::DoesPackageExist(Path))
         {
@@ -55,7 +60,7 @@ namespace WheatLayout
             Factory->BlueprintType = BPTYPE_Normal;
             Factory->ParentClass = Parent;
             IAssetTools& Tools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
-            BP = Cast<UWidgetBlueprint>(Tools.CreateAsset(Name, Folder, UWidgetBlueprint::StaticClass(), Factory));
+            BP = Cast<UWidgetBlueprint>(Tools.CreateAsset(Name, Directory, UWidgetBlueprint::StaticClass(), Factory));
         }
         if (!BP || !BP->WidgetTree) return nullptr;
         // Preserve existing designer references when explicitly rebaking the same named widgets.
