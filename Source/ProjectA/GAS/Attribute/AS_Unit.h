@@ -21,6 +21,11 @@ class PROJECTA_API UAS_Unit : public UAttributeSet
 public:
     UAS_Unit();
 
+    // The active battle can intercept a lethal damage effect before any shield is consumed.
+    // 현재 전투에서 보호막을 소모하기 전에 치명적인 피해 효과를 처리할 수 있습니다.
+    DECLARE_DELEGATE_TwoParams(FOnLethalDamage, const UAS_Unit*, float&);
+    FOnLethalDamage OnLethalDamage;
+
     // Current hit points.
     // 현재 체력입니다.
     UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_HP, Category = "Attributes")

@@ -137,6 +137,18 @@ void ACombatRoundCoordinator::SpreadBurnOnDeath(int32 Index)
     }
 }
 
+// Secondary explosions and delayed hits reach GAS outside the direct hit path. Both paths spend the same single protection.
+// 부가 폭발과 지연 타격은 직격 처리 밖에서 GAS에 도달하며 양쪽 모두 같은 일회성 생존 효과를 소모합니다.
+void ACombatRoundCoordinator::HandleLethalDamage(const UAS_Unit* Attributes, float& Damage, int32 Index)
+{
+    if (bCleaningUp
+        || View.Phase != ECombatRoundPhase::Resolving
+        || !View.Units.IsValidIndex(Index)
+        || !IsValid(View.Units[Index].Unit)
+        || View.Units[Index].Unit->GetAttributeSet() != Attributes) return;
+    PreventFatal(Index, Damage);
+}
+
 bool ACombatRoundCoordinator::PreventFatal(int32 Index, float& Amount)
 {
     if (!bAutoBattle || !Passives.IsValidIndex(Index)) return false;

@@ -3,12 +3,14 @@
 #include "Misc/AutomationTest.h"
 #include "AbilitySystemComponent.h"
 #include "Combat/Library/CombatEffectLibrary.h"
+#include "Combat/Round/CombatRoundCoordinator.h"
 #include "Engine/World.h"
 #include "GAS/Attribute/AS_Unit.h"
 #include "GAS/CombatGameplayTags.h"
 #include "GAS/Effect/GE_Damage.h"
 #include "GAS/Effect/GE_Heal.h"
 #include "GAS/Effect/GE_Shield.h"
+#include "Game/Run/RunItemPassives.h"
 #include "Unit/PlayerUnit.h"
 #include <limits>
 
@@ -43,6 +45,47 @@ namespace CombatSupportEffectTests
             return Unit;
         }
     };
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatLethalEquipmentTest, "ProjectA.Combat.Effects.LethalSecondaryDamage", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatLethalEquipmentTest::RunTest(const FString& Parameters)
+{
+    for (const bool bGuard : {false, true})
+    {
+        CombatSupportEffectTests::FScopedWorld Scope;
+        APlayerUnit* Source = Scope.SpawnUnit();
+        APlayerUnit* Target = Scope.SpawnUnit();
+        if (!TestNotNull(TEXT("공격자"), Source) || !TestNotNull(TEXT("방어자"), Target)) return false;
+        ACombatRoundCoordinator* Coordinator = Scope.World->SpawnActor<ACombatRoundCoordinator>();
+        if (!TestNotNull(TEXT("전투 조정자"), Coordinator)) return false;
+        Coordinator->bAutoBattle = true;
+        Coordinator->View.Phase = ECombatRoundPhase::Resolving;
+        FCombatRoundUnitView& Entry = Coordinator->View.Units.AddDefaulted_GetRef();
+        Entry.Unit = Target;
+        Entry.UnitId = 1;
+        Entry.HP = 100.f;
+        Coordinator->ResetAutoBattleRuntime();
+        FGameplayTagContainer Tags;
+        RunItemPassives::AppendTags(TEXT("Armor_Chest_Orange_Phoenix"), Tags);
+        if (bGuard) RunItemPassives::AppendTags(TEXT("Drop_Golem_Accessory"), Tags);
+        CombatItemPassives::FState& Defense = Coordinator->Passives[0];
+        Defense.Equip(Tags);
+        UAS_Unit* Attributes = Target->GetAttributeSet();
+        CombatItemPassives::Grant(Entry, 20.f);
+        const auto Damage = [Source, Target](float Amount) { return UCombatEffectLibrary::ApplyDamageToUnit(Source, Target, UGE_Damage::StaticClass(), Amount); };
+        if (!TestTrue(TEXT("보호막을 뺀 피해만 반영"), Damage(30.f) && Attributes->GetHP() == 90.f)) return false;
+        TestFalse(TEXT("치명적이지 않은 피해는 생존 효과를 소모하지 않는다"), Defense.bSpentLife);
+        CombatItemPassives::Grant(Entry, 10.f);
+        if (!TestTrue(TEXT("체력과 보호막의 합만큼 부가 피해 적용"), Damage(100.f))) return false;
+        TestTrue(TEXT("치명상 방지는 한 번만 발동한다"), Defense.bSpentLife && Target->IsUnitAlive());
+        TestEqual(TEXT("불사조는 체력 1, 골렘은 기존 체력 유지"), Attributes->GetHP(), bGuard ? 90.f : 1.f);
+        TestEqual(TEXT("골렘은 기존 보호막을 보존하고 25를 더한다"), Attributes->GetShield(), bGuard ? 35.f : 0.f);
+        TestTrue(TEXT("두 효과를 함께 장착해도 다음 치명타로 사망한다"), Damage(200.f) && !Target->IsUnitAlive());
+        Coordinator->CleanupUnits();
+        TestFalse(TEXT("전투 종료 시 생존 판정 연결 해제"), Attributes->OnLethalDamage.IsBound());
+    }
+    return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatSupportEffectLifecycleTest, "ProjectA.Combat.Effects.HealAndRoundShield", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

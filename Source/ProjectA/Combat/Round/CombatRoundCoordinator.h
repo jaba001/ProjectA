@@ -19,6 +19,7 @@ class ACombatGridTile;
 class APlayerController;
 class AUnitBase;
 class ACombatManager;
+class UAS_Unit;
 class USkillDefinitionDataAsset;
 class URunStateSubsystem;
 struct FCombatCheckpointData;
@@ -95,6 +96,7 @@ public:
 private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FCombatEquipmentMovementTest;
+    friend class FCombatLethalEquipmentTest;
 #endif
     struct FActionRuntime
     {
@@ -162,6 +164,7 @@ private:
     void FinishAdditionalEquipment(int32 Index, const FCombatRoundSkill& Skill);
     void HandleEquipmentImpact(int32 Index, int32 SourceIndex, FCombatRoundSkill& HitSkill, float Health, float Shield, bool bDirectDamage);
     bool PreventFatal(int32 Index, float& Amount);
+    void HandleLethalDamage(const UAS_Unit* Attributes, float& Damage, int32 Index);
     TArray<double> ActionBlockedUntil;
     TArray<int32> LastAttackerUnitId;
     TArray<FCombatAutoChoiceMemory> AutoChoiceMemory;

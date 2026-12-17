@@ -377,6 +377,8 @@ void ACombatRoundCoordinator::CleanupUnits()
         CombatStatusRules::SyncOwnedTags(Entry.Unit, {});
         if (IsValid(Entry.Unit))
         {
+            UAS_Unit* Attributes = Entry.Unit->GetAttributeSet();
+            if (Attributes && Attributes->OnLethalDamage.IsBoundToObject(this)) Attributes->OnLethalDamage.Unbind();
             Entry.Unit->SetRoundCastMontage(nullptr);
             Entry.Unit->SetRoundMovementVelocity(FVector::ZeroVector);
             Entry.Unit->ForceNetUpdate();
@@ -964,6 +966,8 @@ void ACombatRoundCoordinator::ResetAutoBattleRuntime()
     for (int32 Index = 0; Index < View.Units.Num(); ++Index)
     {
         CombatItemPassives::Start(Passives[Index], View.Units[Index]);
+        AUnitBase* Unit = View.Units[Index].Unit;
+        if (IsValid(Unit) && Unit->GetAttributeSet()) Unit->GetAttributeSet()->OnLethalDamage.BindUObject(this, &ACombatRoundCoordinator::HandleLethalDamage, Index);
         StartAdditionalEquipment(Index);
     }
     ActionBlockedUntil.Reset();
