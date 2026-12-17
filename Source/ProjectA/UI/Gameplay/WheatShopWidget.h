@@ -65,7 +65,6 @@ class PROJECTA_API UWheatShopWidget : public UCommonActivatableWidget
     GENERATED_BODY()
 
 public:
-    static bool Matches(const FGameplayViewState& View);
     void RefreshShop(const FGameplayViewState& View, bool bAllowRunCommands);
     FSimpleDelegate OpenInventory;
     virtual TOptional<FUIInputConfig> GetDesiredInputConfig() const override;

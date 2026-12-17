@@ -10,7 +10,6 @@
 #include "Engine/EngineBaseTypes.h"
 #include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Run/RunEquipmentCatalog.h"
-#include "Game/Run/RunTownLayout.h"
 #include "ProjectA.h"
 #include "UI/Gameplay/RunItemPresentation.h"
 #include "UI/Gameplay/ShopItemTooltipWidget.h"
@@ -55,15 +54,6 @@ void UWheatOfferRow::RefreshOffer(const FRunItemShopOffer& Offer, const FGamepla
     if (!Details) Details = CreateWidget<UShopItemTooltipWidget>(GetOwningPlayer());
     Details->ConfigureItem(Offer.Item, View.ItemRarities, Offer.bSold ? FText::FromString(TEXT("판매 완료")) : FText::FromString(TEXT("선택하여 장비 비교")));
     SetToolTip(Details);
-}
-
-bool UWheatShopWidget::Matches(const FGameplayViewState& View)
-{
-    const FRunEncounterProgress& Visit = View.EncounterProgress;
-    if (View.Phase != ERunPhase::Shop || !Visit.IsTownVisit()) return false;
-    const FRunEncounterOffer* Offer = Visit.FindSelectedOffer();
-    return Visit.TownTag == RunTownLayout::GetBasicTownTag()
-        && Offer && Offer->GetResolvedTag() == FRunEncounterOffer::GetBasicItemShopTag();
 }
 
 TOptional<FUIInputConfig> UWheatShopWidget::GetDesiredInputConfig() const

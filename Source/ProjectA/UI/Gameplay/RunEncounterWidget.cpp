@@ -433,11 +433,15 @@ void URunEncounterWidget::RefreshItemCard(int32 Index, int32 OfferIndex, const F
     const bool bSpecialty = Offer.Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag());
     ShopNames[Index]->SetText(bSpecialty ? FText::Format(FText::FromString(TEXT("마을 특산 · {0}")), Name) : Name);
     if (const FRunWeaponRarityRule* Rarity = RunItemPresentation::FindRarity(Offer.Item, View.ItemRarities)) ShopNames[Index]->SetColorAndOpacity(Rarity->Color);
-    ShopPrices[Index]->SetText(FText::Format(NSLOCTEXT("RunItemShop", "Price", "{0}G"), FText::AsNumber(Offer.Item.Price)));
-    const FText GrantedSkills = RunItemPresentation::GrantedSkills(Offer.Item, false);
-    if (!GrantedSkills.IsEmpty()) ShopPrices[Index]->SetText(FText::Format(NSLOCTEXT("RunItemShop", "PriceAndSkills", "{0}\n{1}"), ShopPrices[Index]->GetText(), GrantedSkills));
-    ShopPrices[Index]->SetAutoWrapText(true);
-    ShopPrices[Index]->SetWrapTextAt(320.0f);
+    const FText Price = FText::Format(FText::FromString(TEXT("{0}G")), FText::AsNumber(Offer.Item.Price));
+    // Keep every price on one line. The card tooltip lists all skills and their effects.
+    // 모든 상품의 가격 줄을 한 줄로 맞추고 전체 스킬과 효과는 카드 툴팁에 표시합니다.
+    TArray<FText> SkillNames;
+    for (const auto& Skill : RunItemPresentation::SkillDetails(Offer.Item)) SkillNames.Add(Skill.Name);
+    const FText Skills = FText::Join(FText::FromString(TEXT(" / ")), SkillNames);
+    ShopPrices[Index]->SetText(Skills.IsEmpty() ? Price : FText::Format(FText::FromString(TEXT("{0}    {1}")), Price, Skills));
+    ShopPrices[Index]->SetAutoWrapText(false);
+    ShopPrices[Index]->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
     RunItemPresentation::SetItemIcon(ShopIcons[Index], Offer.Item, RunItemPresentation::FindRarity(Offer.Item, View.ItemRarities));
     ShopCards[Index]->SetRenderOpacity(Offer.bSold ? 0.55f : 1.0f);
     ShopTooltips[Index]->ConfigureItem(Offer.Item, View.ItemRarities, Status);

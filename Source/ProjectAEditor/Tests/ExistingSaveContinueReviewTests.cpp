@@ -45,7 +45,6 @@
 #include "TodoReviewGameplayPresentation.h"
 #include "UI/Gameplay/EncounterResultWidget.h"
 #include "UI/Gameplay/RunEncounterWidget.h"
-#include "UI/Gameplay/WheatShopWidget.h"
 #include "UI/Gameplay/RunMapWidget.h"
 #include "UI/MainMenu/MainMenuScreenWidget.h"
 #include "Unit/UnitBase.h"
@@ -358,13 +357,14 @@ namespace ExistingSaveContinueReview
                 if (Phase == ERunPhase::Shop)
                 {
                     const FRunEncounterOffer* Offer = Run->GetEncounterProgress().FindSelectedOffer();
-                    const bool bWheat = UWheatShopWidget::Matches(FGameplayViewState::FromRun(Run, FText::GetEmpty()));
-                    if (bWheat) Screen = ActiveScreen<UWheatShopWidget>(Controller);
-                    UTextBlock* Title = Screen ? Cast<UTextBlock>(Screen->GetWidgetFromName(bWheat ? TEXT("ShopTitle") : TEXT("Text_EncounterTitle"))) : nullptr;
+                    const FGameplayViewState View = FGameplayViewState::FromRun(Run, FText::GetEmpty());
+                    UTextBlock* Title = Screen ? Cast<UTextBlock>(Screen->GetWidgetFromName(TEXT("Text_EncounterTitle"))) : nullptr;
                     FText ExpectedTitle = Offer ? Offer->GetDisplayName() : FText::GetEmpty();
-                    if (bWheat) ExpectedTitle = FText::FromString(TEXT("무기 상점"));
-                    else if (Run->IsTargetRun()) ExpectedTitle = FText::Format(NSLOCTEXT("RunEncounter", "TargetProgressTitle", "{0} · {1}/80 완료"),
-                        ExpectedTitle, FText::AsNumber(Run->GetCompletedNodes().Num() + Run->GetTargetRunState().CompletedEncounterChoices.Num()));
+                    if (View.bTargetRun)
+                    {
+                        const FText ProgressFormat = FText::FromString(TEXT("{0} · {1}/{2} 완료"));
+                        ExpectedTitle = FText::Format(ProgressFormat, ExpectedTitle, FText::AsNumber(View.TargetCompletedSteps), FText::AsNumber(View.GetTargetTotalSteps()));
+                    }
                     bContentReady = Offer && Title && Title->GetText().ToString() == ExpectedTitle.ToString();
                     PresentationReport->SetStringField(TEXT("selected_encounter"), Offer ? Offer->EncounterId.ToString() : TEXT("missing"));
                     PresentationReport->SetStringField(TEXT("view_target"), Controller->GetViewTarget() ? Controller->GetViewTarget()->GetName() : TEXT("missing"));
