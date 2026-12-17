@@ -52,7 +52,7 @@ void UGameModeSelectionWidget::NativeOnInitialized()
     UOverlay* Root = WidgetTree->ConstructWidget<UOverlay>();
     WidgetTree->RootWidget = Root;
     UBorder* Background = WidgetTree->ConstructWidget<UBorder>();
-    Theme.StyleBackdrop(Background);
+    Theme.StyleMenuBackdrop(WidgetTree, Background);
     UOverlaySlot* BackgroundSlot = Root->AddChildToOverlay(Background);
     BackgroundSlot->SetHorizontalAlignment(HAlign_Fill);
     BackgroundSlot->SetVerticalAlignment(VAlign_Fill);

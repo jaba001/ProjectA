@@ -7,6 +7,7 @@
 #include "Components/CheckBox.h"
 #include "Components/EditableTextBox.h"
 #include "Components/Image.h"
+#include "Components/ScaleBox.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
@@ -262,6 +263,29 @@ void UDemonicUITheme::StyleBackgroundImage(UImage* Background) const
     if (!Background || !Palette) return;
     Background->SetBrush(Palette->Backdrop);
     Background->SetColorAndOpacity(FLinearColor::White);
+}
+
+void UDemonicUITheme::StyleMenuBackdrop(UWidgetTree* Tree, UBorder* Matte) const
+{
+    if (!Tree || !Matte
+        || !Palette) return;
+    // The main menu frames this illustration as a 1680x945 page scaled to fit, so its sub-screens must not stretch it to the viewport.
+    // 메인 메뉴가 이 일러스트를 1680x945 페이지로 비율을 유지해 맞추므로 하위 화면도 뷰포트에 늘려 그리지 않습니다.
+    Matte->SetBrushColor(FLinearColor(0.002f, 0.01f, 0.012f));
+    Matte->SetPadding(FMargin(0.0f));
+    Matte->SetHorizontalAlignment(HAlign_Fill);
+    Matte->SetVerticalAlignment(VAlign_Fill);
+    USizeBox* Page = Tree->ConstructWidget<USizeBox>();
+    Page->SetWidthOverride(1680.0f);
+    Page->SetHeightOverride(945.0f);
+    UImage* Illustration = Tree->ConstructWidget<UImage>();
+    StyleBackgroundImage(Illustration);
+    Illustration->SetVisibility(ESlateVisibility::HitTestInvisible);
+    Page->SetContent(Illustration);
+    UScaleBox* Fit = Tree->ConstructWidget<UScaleBox>();
+    Fit->SetStretch(EStretch::ScaleToFit);
+    Fit->SetContent(Page);
+    Matte->SetContent(Fit);
 }
 
 void UDemonicUITheme::SetEquipmentIcon(UImage* Image, FName SlotId) const

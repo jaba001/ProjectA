@@ -51,7 +51,7 @@ void URunSurrenderWidget::NativeOnInitialized()
     // 전체 화면 히트 테스트 배경으로 아래 메뉴에 클릭이 전달되지 않도록 합니다.
     UBorder* Background = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("SurrenderInputBlocker"));
     Background->SetVisibility(ESlateVisibility::Visible);
-    Theme.StyleBackdrop(Background);
+    Theme.StyleMenuBackdrop(WidgetTree, Background);
     UOverlaySlot* BackgroundSlot = Root->AddChildToOverlay(Background);
     BackgroundSlot->SetHorizontalAlignment(HAlign_Fill);
     BackgroundSlot->SetVerticalAlignment(VAlign_Fill);

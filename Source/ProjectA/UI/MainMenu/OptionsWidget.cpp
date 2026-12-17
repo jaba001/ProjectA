@@ -121,7 +121,7 @@ void UOptionsWidget::NativeOnInitialized()
     UOverlay* Root = WidgetTree->ConstructWidget<UOverlay>();
     WidgetTree->RootWidget = Root;
     UBorder* Background = WidgetTree->ConstructWidget<UBorder>();
-    UDemonicUITheme::Get().StyleBackdrop(Background);
+    UDemonicUITheme::Get().StyleMenuBackdrop(WidgetTree, Background);
     UOverlaySlot* BackgroundSlot = Root->AddChildToOverlay(Background);
     BackgroundSlot->SetHorizontalAlignment(HAlign_Fill);
     BackgroundSlot->SetVerticalAlignment(VAlign_Fill);

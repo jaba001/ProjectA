@@ -35,6 +35,9 @@ public:
     void StyleSectionHeader(UBorder* Panel) const;
     void StyleBackdrop(UBorder* Background) const;
     void StyleBackgroundImage(UImage* Background) const;
+    // Fills a full-screen border with the menu illustration at the main menu's aspect-preserving framing.
+    // 전체 화면 Border를 메인 메뉴와 같은 비율 유지 배치의 메뉴 일러스트로 채웁니다.
+    void StyleMenuBackdrop(UWidgetTree* Tree, UBorder* Matte) const;
     void SetEquipmentIcon(UImage* Image, FName SlotId) const;
     void SetItemIcon(UImage* Image, const FGameplayTagContainer& ItemTags) const;
     bool SetMonsterPortrait(UImage* Image, FName MonsterId, float Size) const;
