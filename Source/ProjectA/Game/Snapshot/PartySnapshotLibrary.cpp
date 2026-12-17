@@ -135,7 +135,10 @@ bool UPartySnapshotLibrary::ValidateSnapshot(const FPartySnapshot& Snapshot, FTe
             OutError = NSLOCTEXT("PartySnapshot", "EquipmentTactics", "파티원의 장비 또는 전술 식별자가 올바르지 않습니다.");
             return false;
         }
-        if (Member.Appearance.ItemIds.Num() > 16 || !HasUniqueIdentifiers(Member.Appearance.ItemIds) || (!Member.Appearance.BodyId.IsNone() && !IsStableIdentifier(Member.Appearance.BodyId)))
+        const auto InvalidId = [](FName Id) { return !Id.IsNone() && !IsStableIdentifier(Id); };
+        const FCharacterAppearanceSelection& Style = Member.Appearance;
+        if (Style.ItemIds.Num() > 16 || !HasUniqueIdentifiers(Style.ItemIds) || InvalidId(Style.BodyId)
+            || InvalidId(Style.FaceId) || InvalidId(Style.HairId) || InvalidId(Style.SkinToneId) || InvalidId(Style.HairColorId))
         {
             OutError = NSLOCTEXT("PartySnapshot", "Appearance", "파티원의 몸체·의상 식별자가 올바르지 않거나 중복됩니다.");
             return false;

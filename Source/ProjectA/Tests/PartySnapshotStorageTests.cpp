@@ -115,6 +115,8 @@ bool FPartySnapshotValidationTest::RunTest(const FString& Parameters)
         Invalid = Valid;
     };
 
+    Invalid.Members[0].Appearance.HairId = TEXT("/Game/Hair");
+    Reject(TEXT("Hairstyle identifiers cannot supply an asset path"));
     Invalid.SchemaVersion = 0;
     Reject(TEXT("Old schema is rejected"));
     Invalid.SchemaVersion = 2;
@@ -230,7 +232,13 @@ bool FPartySnapshotStorageTest::RunTest(const FString& Parameters)
 {
     const FScopedSnapshotTestSlot Slot;
     const FString SlotName = UPartySnapshotLibrary::GetSaveSlotName(Slot.Id);
-    const FPartySnapshot Original = MakeStorageTestSnapshot();
+    FPartySnapshot Original = MakeStorageTestSnapshot();
+    FCharacterAppearanceSelection& Style = Original.Members[0].Appearance;
+    Style.BodyId = TEXT("Female");
+    Style.FaceId = TEXT("Briar");
+    Style.HairId = TEXT("Pony");
+    Style.SkinToneId = TEXT("Warm");
+    Style.HairColorId = TEXT("Copper");
     FPartySnapshot Restored = Original;
     Restored.SnapshotId = TEXT("PreserveMe");
     const FPartySnapshot BeforeLoad = Restored;

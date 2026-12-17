@@ -140,6 +140,9 @@ def configure(bodies):
     preview = unreal.get_default_object(load(ROOT + "/Blueprint/UI/BP_PartyMenuPreview").generated_class()).get_editor_property("skeletal_mesh_component")
     preview_transform = mesh_transform(preview)
     preview_transform.rotation = unreal.Rotator().quaternion()
+    # Keep authored human faces and clothing when the animation source is refreshed.
+    # 애니메이션 원본을 갱신해도 작성한 사람 얼굴과 기본 옷을 유지합니다.
+    existing = {str(entry.body_id): entry for entry in catalog.get_editor_property("body_variants")}
     variants = []
     for body_id, title, path in bodies:
         mesh = load(path)
@@ -150,7 +153,7 @@ def configure(bodies):
         # Register Unreal's animation compatibility without copying meshes, skeletons, or animation assets.
         # 메시·뼈대·애니메이션을 복제하지 않고 Unreal의 애니메이션 호환 설정을 등록합니다.
         require(ASSETS.save_loaded_asset(skeleton, only_if_is_dirty=True), "Could not save the original skeleton compatibility")
-        variant = unreal.CharacterAppearanceBodyVariant()
+        variant = existing.get(body_id, unreal.CharacterAppearanceBodyVariant())
         for field, value in {"body_id": body_id, "display_name": title, "mesh": mesh, "animation_class": animation, "preview_animation": idle, "mesh_transform": mesh_transform(unit), "preview_mesh_transform": preview_transform}.items():
             variant.set_editor_property(field, value)
         variants.append(variant)

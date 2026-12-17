@@ -12,6 +12,7 @@
 #include "Game/Run/RunStateSubsystem.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunItemShopCatalog.h"
+#include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Controller/GameplayPlayerController.h"
@@ -55,6 +56,13 @@ bool FTodoPackagedCatalogTest::RunTest(const FString& Parameters)
         return false;
     }
     if (!TestEqual(TEXT("패키지에 기획 장비 405종 포함"), Catalog.Num(), 405)) return false;
+    const FString OutfitPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("DataCatalogs/STARTING_OUTFITS.csv"));
+    TArray<FSoftObjectPath> OutfitAssets;
+    if (!TestTrue(TEXT("패키지에서 시작 의상 CSV를 읽는다"), IFileManager::Get().FileExists(*OutfitPath) && RunEquipmentRules::GetStartingOutfitAssets(OutfitAssets))) return false;
+    for (const FSoftObjectPath& Asset : OutfitAssets)
+    {
+        if (!TestTrue(FString::Printf(TEXT("시작 의상과 체형별 에셋이 포함된다. %s"), *Asset.ToString()), FPackageName::DoesPackageExist(Asset.GetLongPackageName()))) return false;
+    }
     TSet<FName> Ids;
     for (const FRunItemDefinition& Item : Catalog)
     {
@@ -495,8 +503,10 @@ private:
         }
         for (const FRunPartyMember& Member : Save->Party)
         {
+            if (!Test->TestTrue(TEXT("Preserved starter clothing matches its class"), RunEquipmentRules::ValidateStartingOutfit(Member, Error))) return false;
             for (const FRunItemDefinition& Item : Member.Items)
             {
+                if (RunEquipmentRules::IsStartingOutfit(Item)) continue;
                 const FRunItemDefinition* CatalogItem = Save->ItemShopState.Catalog.FindByPredicate([&Item](const FRunItemDefinition& Candidate) { return RunItemShopCatalog::IsSameCatalogItem(Candidate, Item); });
                 if (!Test->TestNotNull(TEXT("Every preserved starting item has its frozen catalog definition."), CatalogItem)) return false;
                 Test->AddInfo(FString::Printf(TEXT("Saved item definition: asset=%s catalogName=%s ownedName=%s catalogTextKey=%s ownedTextKey=%s strictEqual=%d valueEqual=%d GIsEditor=%d"), *Item.Asset.ToString(), *CatalogItem->DisplayName.ToString(), *Item.DisplayName.ToString(), *FTextInspector::GetKey(CatalogItem->DisplayName).Get(FString()), *FTextInspector::GetKey(Item.DisplayName).Get(FString()), FRunItemDefinition::StaticStruct()->CompareScriptStruct(CatalogItem, &Item, 0), RunItemShopCatalog::IsSameDefinition(*CatalogItem, Item), GIsEditor));

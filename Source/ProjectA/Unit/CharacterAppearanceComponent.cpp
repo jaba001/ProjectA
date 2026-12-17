@@ -12,6 +12,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/Character.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Net/UnrealNetwork.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 
@@ -72,8 +73,25 @@ USkeletalMeshComponent* UCharacterAppearanceComponent::FindPoseLeader() const
     return nullptr;
 }
 
+void UCharacterAppearanceComponent::RefreshLayerVisibility()
+{
+    const UCharacterEquipmentComponent* Equipment = GetOwner()->FindComponentByClass<UCharacterEquipmentComponent>();
+    for (const auto& Layer : StyleLayers)
+    {
+        USkeletalMeshComponent* Mesh = Layer.Key.Get();
+        if (!IsValid(Mesh)) continue;
+        const bool bCovered = Equipment && Equipment->GetEquipment().ContainsByPredicate([Mesh, Slot = Layer.Value](const FRunEquipmentVisual& Visual)
+        {
+            if (!Visual.bFollowBodyPose) return false;
+            return (Slot.IsValid() && Slot == Visual.SlotTag) || Visual.Asset.ResolveObject() == Mesh->GetSkeletalMeshAsset();
+        });
+        Mesh->SetVisibility(!bCovered, false);
+    }
+}
+
 void UCharacterAppearanceComponent::RemoveModularMeshes()
 {
+    StyleLayers.Reset();
     for (USkeletalMeshComponent* Mesh : ModularMeshes)
     {
         if (!IsValid(Mesh)) continue;
@@ -206,9 +224,24 @@ bool UCharacterAppearanceComponent::RefreshAppearance()
         TArray<TSoftObjectPtr<UMaterialInterface>> MaterialReferences;
         USkeletalMesh* Mesh = nullptr;
         TArray<UMaterialInterface*> Materials;
+        const FLinearColor* Tint = nullptr;
+        FGameplayTag HiddenBySlot;
+        bool bStyleLayer = false;
+        FTransform HeadFit = FTransform::Identity;
     };
     FGameplayTagContainer HiddenParts;
     TArray<FAppearanceMeshPlan> MeshPlans;
+    const bool bHuman = Body && !Body->Faces.IsEmpty();
+    AppearanceCatalog->ForEachStyleMesh(Selection, [&MeshPlans](const FCharacterStyleMesh& Part, const FLinearColor* Tint)
+    {
+        FAppearanceMeshPlan& Plan = MeshPlans.AddDefaulted_GetRef();
+        Plan.MeshReference = Part.Mesh;
+        if (!Part.Material.IsNull()) Plan.MaterialReferences.Add(Part.Material);
+        Plan.Tint = Tint;
+        Plan.HiddenBySlot = Part.HiddenBySlot;
+        Plan.HeadFit = Part.HeadFit;
+        Plan.bStyleLayer = true;
+    });
     if (AppearanceCatalog->bEnableOutfits)
     {
         for (FName ItemId : Selection.ItemIds)
@@ -223,10 +256,10 @@ bool UCharacterAppearanceComponent::RefreshAppearance()
             }
         }
     }
-    const bool bUseModularBody = !HiddenParts.IsEmpty();
+    const bool bUseModularBody = bHuman || !HiddenParts.IsEmpty();
     // Use the original body when clothing does not require hiding any body region.
     // 의상에서 신체 부위를 숨길 필요가 없으면 원본 전체 신체를 표시합니다.
-    if (bUseModularBody)
+    if (bUseModularBody && !bHuman)
     {
         for (const FCharacterAppearanceBodyPart& Part : AppearanceCatalog->BodyParts)
         {
@@ -245,7 +278,17 @@ bool UCharacterAppearanceComponent::RefreshAppearance()
         USkeletalMesh* Mesh = Plan.MeshReference.LoadSynchronous();
         if (!IsValid(Mesh)) return Fail(FString::Printf(TEXT("Cannot load %s"), *Plan.MeshReference.ToString()));
         const FReferenceSkeleton& FollowerBones = Mesh->GetRefSkeleton();
-        for (int32 BoneIndex = 0; BoneIndex < FollowerBones.GetRawBoneNum(); ++BoneIndex)
+        // Head parts can include unused UE5 limb correctives absent from the lightweight animation skeleton.
+        // 얼굴과 머리에는 경량 애니메이션 뼈대에 없는 팔다리 보정 본이 포함될 수 있습니다.
+        if (Plan.Tint)
+        {
+            if (!Plan.HeadFit.IsValid() || Plan.HeadFit.GetScale3D().GetMin() <= SMALL_NUMBER) return Fail(TEXT("Invalid head fit"));
+            for (FName Bone : {FName(TEXT("neck_01")), FName(TEXT("head"))})
+            {
+                if (LeaderBones.FindBoneIndex(Bone) == INDEX_NONE || FollowerBones.FindBoneIndex(Bone) == INDEX_NONE) return Fail(TEXT("Head or neck bone is missing"));
+            }
+        }
+        for (int32 BoneIndex = 0; !Plan.Tint && BoneIndex < FollowerBones.GetRawBoneNum(); ++BoneIndex)
         {
             const FName BoneName = FollowerBones.GetBoneName(BoneIndex);
             if (LeaderBones.FindBoneIndex(BoneName) == INDEX_NONE) return Fail(FString::Printf(TEXT("%s requires missing leader bone %s"), *Mesh->GetName(), *BoneName.ToString()));
@@ -299,18 +342,34 @@ bool UCharacterAppearanceComponent::RefreshAppearance()
         USkeletalMeshComponent* Follower = NewObject<USkeletalMeshComponent>(Owner, NAME_None, RF_Transient);
         Owner->AddInstanceComponent(Follower);
         ModularMeshes.Add(Follower);
-        Follower->SetupAttachment(Leader);
-        Follower->SetRelativeTransform(FTransform::Identity);
+        const bool bFitToHead = Plan.Tint && !Plan.HeadFit.Equals(FTransform::Identity);
+        if (bFitToHead)
+        {
+            const FTransform Head = LeaderBones.GetBoneAbsoluteTransform(LeaderBones.FindBoneIndex(TEXT("head")));
+            FTransform Fit = Plan.HeadFit;
+            Fit.AddToTranslation(Head.GetTranslation() - Fit.TransformVector(Head.GetTranslation()));
+            Follower->SetupAttachment(Leader, TEXT("head"));
+            Follower->SetRelativeTransform(Fit.GetRelativeTransform(Head));
+        }
+        else
+        {
+            Follower->SetupAttachment(Leader);
+        }
         Follower->SetSkeletalMeshAsset(Plan.Mesh);
         for (int32 MaterialIndex = 0; MaterialIndex < Plan.Materials.Num(); ++MaterialIndex)
         {
             Follower->SetMaterial(MaterialIndex, Plan.Materials[MaterialIndex]);
         }
+        if (Plan.Tint)
+        {
+            if (UMaterialInstanceDynamic* Material = Follower->CreateDynamicMaterialInstance(0)) Material->SetVectorParameterValue(TEXT("Tint"), *Plan.Tint);
+        }
+        if (Plan.bStyleLayer) StyleLayers.Add(Follower, Plan.HiddenBySlot);
         Follower->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Follower->SetGenerateOverlapEvents(false);
         Follower->SetCanEverAffectNavigation(false);
         Follower->SetSimulatePhysics(false);
-        Follower->SetLeaderPoseComponent(Leader, true, false);
+        if (!bFitToHead) Follower->SetLeaderPoseComponent(Leader, true, false);
         Follower->RegisterComponent();
     }
 

@@ -9,10 +9,12 @@
 #include "Game/Run/RunCheckpointStorage.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunItemSaleRules.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "Tests/RunRewardTestHelpers.h"
+#include "UI/Gameplay/RunItemPresentation.h"
 #include "Kismet/GameplayStatics.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -741,7 +743,10 @@ bool FRunItemShopPersistenceTest::RunTest(const FString& Parameters)
     for (FRunItemShopOffer& Offer : LegacyNames->ItemShopState.Offers) Offer.Item.DisplayName = FText::FromString(Offer.Item.Asset.GetAssetName());
     for (FRunPartyMember& Member : LegacyNames->Party)
     {
-        for (FRunItemDefinition& Item : Member.Items) Item.DisplayName = FText::FromString(Item.Asset.GetAssetName());
+        for (FRunItemDefinition& Item : Member.Items)
+        {
+            if (!RunEquipmentRules::IsStartingOutfit(Item)) Item.DisplayName = FText::FromString(Item.Asset.GetAssetName());
+        }
     }
     if (!FRunCheckpointStorage::Save(LegacyNames.Get(), Fixture.Slot, Fixture.Error)) return false;
     if (!TestTrue(TEXT("Continue still accepts original asset names saved before game naming"), Restored->LoadStandaloneCheckpoint(Fixture.Error))) return false;
@@ -769,7 +774,7 @@ bool FRunStartingEquipmentTest::RunTest(const FString& Parameters)
     {
         const FRunPartyMember& Member = Fixture.Member(Index);
         TestTrue(TEXT("Human and AI starting equipment is valid and explicit"), Member.Equipment.bHasLoadout && RunEquipmentRules::Validate(Member, Fixture.Error));
-        if (!TestEqual(TEXT("The warrior, archer and rogue own two starting copies"), Member.Items.Num(), Index == 2 ? 1 : 2)) return false;
+        if (!TestEqual(TEXT("Every profession owns its starting weapons and three pieces of clothing"), Member.Items.Num(), Index == 2 ? 4 : 5)) return false;
         TestEqual(TEXT("Every starting item is equipped exactly once"), Member.Equipment.Slots.Num(), Member.Items.Num());
         TestEqual(TEXT("Equipment does not add starting combat skills"), Member.Skills.Num(), 1);
     }
@@ -789,12 +794,91 @@ bool FRunStartingEquipmentTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunStartingOutfitsTest, "ProjectA.Run.Equipment.GrayStartingOutfits", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunStartingOutfitsTest::RunTest(const FString& Parameters)
+{
+    FSkillShopFixture Fixture;
+    if (!Fixture.Initialize()) return false;
+    const FGameplayTag Gray = FGameplayTag::RequestGameplayTag(TEXT("Item.Rarity.Gray"));
+    const FGameplayTag Body = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Body"));
+    const FGameplayTag Hands = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Hands"));
+    const FGameplayTag Feet = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Feet"));
+    const FGameplayTag Head = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Head"));
+    const TArray<FRunItemDefinition>& Catalog = Fixture.Run->GetItemShopState().Catalog;
+    TestFalse(TEXT("시작 의상은 상점과 보상 후보에 포함되지 않는다"), Catalog.ContainsByPredicate(RunEquipmentRules::IsStartingOutfit));
+    TSet<FName> Outfits;
+    for (FRunPartyMember Member : Fixture.Run->GetPartyMembers())
+    {
+        TestFalse(TEXT("시작 의상을 중복 지급하지 않는다"), RunEquipmentRules::EquipStartingOutfit(Member, Fixture.Error));
+        TestEqual(TEXT("시작 시 얼굴을 가리지 않는다"), RunEquipmentRules::FindItemIndexAtSlot(Member, Head), INDEX_NONE);
+        for (FGameplayTag Slot : {Body, Hands, Feet})
+        {
+            const int32 Index = RunEquipmentRules::FindItemIndexAtSlot(Member, Slot);
+            if (!TestTrue(TEXT("몸통·손·발에 시작 의상을 장착한다"), Member.Items.IsValidIndex(Index))) return false;
+            const FRunItemDefinition& Item = Member.Items[Index];
+            const FRunWeaponRarityRule* Rarity = RunItemPresentation::FindRarity(Item, {});
+            TestTrue(TEXT("회색 장비는 별도 등급으로 표시한다"), RunEquipmentRules::IsStartingOutfit(Item)
+                && Item.RarityTag == Gray
+                && Item.CatalogRarityTag == Gray
+                && Rarity && Rarity->RarityTag == Gray
+                && Rarity->DisplayName.ToString() == TEXT("회색")
+                && !RunEquipmentRules::GetStartingOutfitIcon(Item.ItemId).IsNone());
+            TestTrue(TEXT("시작 의상은 전투 수치·스킬·판매 가치가 없다"), Item.Stats.IsZero()
+                && Item.WeaponDamage == 0.f
+                && Item.MagicDamage == 0.f
+                && Item.PhysicalReduction == 0.f
+                && Item.AmmoCapacity == 0
+                && Item.FixedSkills.IsEmpty()
+                && Item.GrantedSkills.IsEmpty()
+                && Item.AiRules.IsEmpty()
+                && RunItemSaleRules::GetPrice(Item) == 0);
+            Outfits.Add(Item.ItemId);
+        }
+        for (FName BodyId : {FName(TEXT("Male")), FName(TEXT("Female"))})
+        {
+            Member.Appearance.BodyId = BodyId;
+            TArray<FRunEquipmentVisual> Preview;
+            TArray<FRunEquipmentVisual> Worn;
+            if (!TestTrue(TEXT("생성과 실제 착용 메시를 모두 불러온다"), RunEquipmentRules::BuildStartingOutfitVisuals(Member.ClassId, BodyId, Preview, Fixture.Error)
+                && RunEquipmentRules::BuildVisuals(Member, Worn, Fixture.Error))) return false;
+            TestTrue(TEXT("상의에 바지를 함께 장착한다"), Preview.Num() >= 4);
+            for (const FRunEquipmentVisual& Part : Preview)
+            {
+                TestTrue(TEXT("체형에 맞는 ROG 원본 메시를 사용한다"), Part.bFollowBodyPose && Part.Asset.ToString().Contains(BodyId == TEXT("Female") ? TEXT("/Quinn/") : TEXT("/Manny/")));
+                TestTrue(TEXT("미리보기와 실제 의상의 슬롯과 메시가 같다"), Worn.ContainsByPredicate([&Part](const FRunEquipmentVisual& Visual)
+                {
+                    return Part.Asset == Visual.Asset && Part.SlotTag == Visual.SlotTag;
+                }));
+            }
+        }
+    }
+    TestEqual(TEXT("네 직업에 고유한 세 부위씩 지급한다"), Outfits.Num(), 12);
+    FRunPartyMember Owner = Fixture.Member(0);
+    const int32 BodyIndex = RunEquipmentRules::FindItemIndexAtSlot(Owner, Body);
+    const FRunItemDefinition* Armor = Catalog.FindByPredicate([](const FRunItemDefinition& Item) { return Item.Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Armor.Body"))); });
+    if (!Armor || !Owner.Items.IsValidIndex(BodyIndex)) return false;
+    FRunEquipmentCommand Change;
+    Change.CharacterId = Owner.CharacterId;
+    Change.ExpectedRevision = Owner.Equipment.Revision;
+    Change.ItemIndex = Owner.Items.Add(*Armor);
+    Change.TargetSlot = Body;
+    TestTrue(TEXT("일반 갑옷을 입으면 시작 의상은 가방에 남는다"), RunEquipmentRules::Apply(Owner, Change, Fixture.Error)
+        && !RunEquipmentRules::IsItemEquipped(Owner, BodyIndex)
+        && RunEquipmentRules::ValidateStartingOutfit(Owner, Fixture.Error));
+    Owner.Items[BodyIndex].Stats.Strength = 1.f;
+    TestFalse(TEXT("능력치를 변조한 시작 의상을 거부한다"), RunEquipmentRules::ValidateStartingOutfit(Owner, Fixture.Error));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunEquipmentSwapTest, "ProjectA.Run.Equipment.SwapUnequipAndTwoHandCollision", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FRunEquipmentSwapTest::RunTest(const FString& Parameters)
 {
     FSkillShopFixture Fixture;
-    if (!Fixture.Initialize() || Fixture.Member(0).Items.Num() != 2 || Fixture.Member(1).Items.IsEmpty() || Fixture.Member(3).Items.IsEmpty()) return false;
+    if (!Fixture.Initialize() || Fixture.Member(0).Items.Num() != 5
+        || Fixture.Member(1).Items.IsEmpty()
+        || Fixture.Member(3).Items.IsEmpty()) return false;
     FRunPartyMember Member = Fixture.Member(0);
     const int32 Dagger = Member.Items.Add(Fixture.Member(3).Items[0]);
     const int32 Bow = Member.Items.Add(Fixture.Member(1).Items[0]);
@@ -814,16 +898,24 @@ bool FRunEquipmentSwapTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("A bag dagger can replace the shield"), Change(Dagger, Off))) return false;
     TestFalse(TEXT("The replaced shield returns to the bag"), RunEquipmentRules::IsItemEquipped(Member, 1));
     if (!TestTrue(TEXT("Compatible equipped single-hand copies swap"), Change(0, Off))) return false;
-    TestTrue(TEXT("The dagger and sword exchange hands without duplication"), RunEquipmentRules::FindItemIndexAtSlot(Member, Main) == Dagger && RunEquipmentRules::FindItemIndexAtSlot(Member, Off) == 0 && Member.Equipment.Slots.Num() == 2);
+    TestTrue(TEXT("The dagger and sword exchange hands without duplication"), RunEquipmentRules::FindItemIndexAtSlot(Member, Main) == Dagger
+        && RunEquipmentRules::FindItemIndexAtSlot(Member, Off) == 0
+        && Member.Equipment.Slots.Num() == 5);
     if (!TestTrue(TEXT("A two-handed bow replaces both held items"), Change(Bow, Main))) return false;
-    TestTrue(TEXT("Both occupied hands resolve to one physical bow copy"), Member.Equipment.Slots.Num() == 1 && RunEquipmentRules::FindItemIndexAtSlot(Member, Main) == Bow && RunEquipmentRules::FindItemIndexAtSlot(Member, Off) == Bow && !RunEquipmentRules::IsItemEquipped(Member, Dagger) && !RunEquipmentRules::IsItemEquipped(Member, 0));
+    TestTrue(TEXT("Both occupied hands resolve to one physical bow copy"), Member.Equipment.Slots.Num() == 4
+        && RunEquipmentRules::FindItemIndexAtSlot(Member, Main) == Bow
+        && RunEquipmentRules::FindItemIndexAtSlot(Member, Off) == Bow
+        && !RunEquipmentRules::IsItemEquipped(Member, Dagger)
+        && !RunEquipmentRules::IsItemEquipped(Member, 0));
     FRunPartyMember Overlap = Member;
     FRunEquipmentSlot& OverlappingSword = Overlap.Equipment.Slots.AddDefaulted_GetRef();
     OverlappingSword.SlotTag = Main;
     OverlappingSword.ItemIndex = 0;
     TestFalse(TEXT("A malformed two-handed overlap is rejected"), RunEquipmentRules::Validate(Overlap, Fixture.Error));
     if (!TestTrue(TEXT("Dropping equipment into the bag unequips it"), Change(Bow, FGameplayTag()))) return false;
-    TestTrue(TEXT("Unequip clears both hands without deleting owned copies"), Member.Equipment.Slots.IsEmpty() && Member.Items.Num() == 4);
+    TestTrue(TEXT("Unequip clears both hands and keeps the outfit on"), Member.Equipment.Slots.Num() == 3
+        && !RunEquipmentRules::IsItemEquipped(Member, Bow)
+        && Member.Items.Num() == 7);
     Member.Equipment = FRunEquipmentState();
     TestTrue(TEXT("A saved legacy inventory supports its first explicit equipment command"), Change(0, Main) && Member.Equipment.bHasLoadout);
     return true;
@@ -834,7 +926,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunEquipmentGrantedSkillRightsTest, "ProjectA.
 bool FRunEquipmentGrantedSkillRightsTest::RunTest(const FString& Parameters)
 {
     FSkillShopFixture Fixture;
-    if (!Fixture.Initialize() || Fixture.Member(0).Items.Num() != 2 || Fixture.Member(1).Items.IsEmpty() || Fixture.Member(3).Items.IsEmpty()) return false;
+    if (!Fixture.Initialize() || Fixture.Member(0).Items.Num() != 5
+        || Fixture.Member(1).Items.IsEmpty()
+        || Fixture.Member(3).Items.IsEmpty()) return false;
     FRunPartyMember Member = Fixture.Member(0);
     Member.InnateSkills = {Fixture.Run->PartyDefinition->UnarmedStartingSkill.ToSoftObjectPath()};
     TStrongObjectPtr<USkillDefinitionDataAsset> Shared(NewObject<USkillDefinitionDataAsset>());
@@ -886,7 +980,10 @@ bool FRunEquipmentGrantedSkillRightsTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("A two-handed bow replaces both equipped weapon sources"), Change(Bow, Main))) return false;
     Expected.Reset();
     Expected.Add(BowPath);
-    TestTrue(TEXT("Both occupied hands provide one bow source and one bow skill"), Member.Equipment.Slots.Num() == 1 && RunEquipmentRules::FindItemIndexAtSlot(Member, Main) == Bow && RunEquipmentRules::FindItemIndexAtSlot(Member, Off) == Bow && Member.Skills == Expected);
+    TestTrue(TEXT("Both occupied hands provide one bow source and one bow skill"), Member.Equipment.Slots.Num() == 4
+        && RunEquipmentRules::FindItemIndexAtSlot(Member, Main) == Bow
+        && RunEquipmentRules::FindItemIndexAtSlot(Member, Off) == Bow
+        && Member.Skills == Expected);
     Member.Items[Dagger].GrantedSkills = {SharedPath, SharedPath};
     const FRunPartyMember Before = Member;
     TestFalse(TEXT("Duplicate grants inside one weapon reject the equipment transaction"), Change(Dagger, Off));

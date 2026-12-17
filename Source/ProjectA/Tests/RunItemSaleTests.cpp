@@ -327,6 +327,36 @@ bool FRunItemSaleRewardReceiptTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunStartingOutfitSaleTest, "ProjectA.Run.ItemSale.StartingOutfitOwnership", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunStartingOutfitSaleTest::RunTest(const FString& Parameters)
+{
+    FItemSaleFixture Fixture;
+    if (!Fixture.ReachPrototypeItemShop()) return false;
+    const FRunPartyMember Before = Fixture.Run->GetPartyMembers()[0];
+    const FGameplayTag Slot = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Hands"));
+    FRunEquipmentCommand Change;
+    Change.CharacterId = Before.CharacterId;
+    Change.ItemIndex = RunEquipmentRules::FindItemIndexAtSlot(Before, Slot);
+    Change.ExpectedRevision = Before.Equipment.Revision;
+    if (!TestTrue(TEXT("시작 장갑을 해제하고 저장을 다시 읽는다"), Fixture.Run->ChangeEquipment(Before.OwnerAccountId, Change, Fixture.Error) && Fixture.Reload())) return false;
+    const FRunPartyMember Owner = Fixture.Run->GetPartyMembers()[0];
+    if (!TestTrue(TEXT("저장 후 가방에 같은 장갑이 남아 있다"), Owner.Items.IsValidIndex(Change.ItemIndex)
+        && !RunEquipmentRules::IsItemEquipped(Owner, Change.ItemIndex)
+        && RunItemShopCatalog::IsSameDefinition(Before.Items[Change.ItemIndex], Owner.Items[Change.ItemIndex]))) return false;
+    const FRunItemSaleCommand Sale = MakeSaleCommand(Owner, Fixture.Run->GetItemShopState(), Fixture.Run->GetEncounterProgress(), Change.ItemIndex);
+    const TArray<uint8> Bytes = Fixture.ReadBytes();
+    TestFalse(TEXT("해제한 시작 장갑도 판매할 수 없다"), Fixture.Run->SellItem(Owner.OwnerAccountId, Sale, Fixture.Error));
+    TestTrue(TEXT("거부한 판매는 골드와 저장을 바꾸지 않는다"), Fixture.ReadBytes() == Bytes && Fixture.Run->GetPartyMembers()[0].Gold == Before.Gold);
+    Change.TargetSlot = Slot;
+    Change.ExpectedRevision = Owner.Equipment.Revision;
+    TestTrue(TEXT("시작 장갑을 다시 장착해도 사본을 추가하지 않는다"), Fixture.Run->ChangeEquipment(Owner.OwnerAccountId, Change, Fixture.Error)
+        && Fixture.Reload()
+        && RunEquipmentRules::IsItemEquipped(Fixture.Run->GetPartyMembers()[0], Change.ItemIndex)
+        && Fixture.Run->GetPartyMembers()[0].Items.Num() == Before.Items.Num());
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunItemSaleLegacyTest, "ProjectA.Run.ItemSale.LegacyInventoryAndGoldReceiptCompatibility", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FRunItemSaleLegacyTest::RunTest(const FString& Parameters)
@@ -337,6 +367,7 @@ bool FRunItemSaleLegacyTest::RunTest(const FString& Parameters)
     if (!Legacy || Legacy->WeaponSkillAcquisitionVersion != 0 || Legacy->GoldRewardState.Claims.Num() != 1) return false;
     const FRunItemDefinition Unsupported = MakeSaleTestItem(TEXT("LegacySaleSword"), TEXT("Item.Weapon.Sword"));
     Legacy->ItemShopState.Catalog.Add(Unsupported);
+    Legacy->Party[0].Items.RemoveAll(RunEquipmentRules::IsStartingOutfit);
     Legacy->Party[0].Items.Add(Unsupported);
     Legacy->Party[0].Equipment = FRunEquipmentState();
     if (!TestTrue(TEXT("An old no-loadout inventory and unsupported bag copy remain loadable"), FRunCheckpointStorage::Save(Legacy.Get(), Fixture.Slot, Fixture.Error) && Fixture.Reload())) return false;

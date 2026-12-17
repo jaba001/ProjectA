@@ -8,6 +8,9 @@
 #include "GameFramework/PlayerController.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Unit/CharacterAppearanceComponent.h"
+#include "Unit/CharacterEquipmentComponent.h"
+#include "Game/Run/RunEquipmentRules.h"
+#include "DataAsset/CharacterAppearanceCatalog.h"
 #include "UI/MainMenu/CharacterPartyDraft.h"
 
 namespace MainMenuPreviewStageConstants
@@ -197,7 +200,7 @@ void AMainMenuPreviewStage::ClearAllPreviewActors()
     }
 }
 
-bool AMainMenuPreviewStage::SetPreviewAppearance(int32 SlotIndex, UCharacterAppearanceCatalog* Catalog, const FCharacterAppearanceSelection& Selection)
+bool AMainMenuPreviewStage::SetPreviewAppearance(int32 SlotIndex, UCharacterAppearanceCatalog* Catalog, const FCharacterAppearanceSelection& Selection, FName ClassId)
 {
     AActor* PreviewActor = GetPreviewActorForSlot(SlotIndex);
     if (!PreviewActor) return false;
@@ -211,10 +214,31 @@ bool AMainMenuPreviewStage::SetPreviewAppearance(int32 SlotIndex, UCharacterAppe
         PreviewActor->AddInstanceComponent(Appearance);
         Appearance->RegisterComponent();
     }
-    const bool bApplied = Appearance ? Appearance->SetAppearance(Catalog, Selection) : !Catalog && Selection.IsEmpty();
+    const FCharacterAppearanceBodyVariant* Body = Catalog ? Catalog->FindBodyVariant(Selection.BodyId) : nullptr;
+    UCharacterEquipmentComponent* Equipment = PreviewActor->FindComponentByClass<UCharacterEquipmentComponent>();
+    const bool bShowOutfit = Body && !Body->Faces.IsEmpty();
+    TArray<FRunEquipmentVisual> Outfit;
+    FText Error;
+    if (bShowOutfit && !RunEquipmentRules::BuildStartingOutfitVisuals(ClassId, Body->BodyId, Outfit, Error))
+    {
+        UE_LOG(LogProjectA, Warning, TEXT("Cannot preview %s outfit: %s"), *ClassId.ToString(), *Error.ToString());
+        return false;
+    }
+    bool bApplied = Appearance ? Appearance->SetAppearance(Catalog, Selection) : !Catalog && Selection.IsEmpty();
+    if (bApplied && bShowOutfit && !Equipment)
+    {
+        Equipment = NewObject<UCharacterEquipmentComponent>(PreviewActor);
+        PreviewActor->AddInstanceComponent(Equipment);
+        Equipment->RegisterComponent();
+    }
+    if (bApplied && Equipment) bApplied = Equipment->SetEquipment(bShowOutfit, Outfit);
     if (bApplied && PreviewActor->GetRootComponent()) PreviewBaseRotations[SlotIndex] = PreviewActor->GetRootComponent()->GetRelativeTransform().GetRotation();
     if (bApplied) InvalidateOverviewCameraFit();
-    if (FocusedSlot == SlotIndex) RefreshPreviewFocus();
+    if (FocusedSlot == SlotIndex)
+    {
+        if (bFaceZoom) PreviewActor->PrestreamTextures(3.f, true);
+        RefreshPreviewFocus();
+    }
     return bApplied;
 }
 
@@ -226,8 +250,19 @@ void AMainMenuPreviewStage::SetFocusedPreviewSlot(int32 SlotIndex)
         UnfocusedCameraTransform = PreviewCamera->GetComponentTransform();
         UnfocusedFieldOfView = PreviewCamera->FieldOfView;
     }
+    if (FocusedSlot != SlotIndex) bFaceZoom = false;
     FocusedSlot = SlotIndex;
     FocusedYawOffset = 0.0f;
+    RefreshPreviewFocus();
+}
+
+void AMainMenuPreviewStage::SetFaceZoom(bool bEnabled)
+{
+    bFaceZoom = bEnabled && FocusedSlot != INDEX_NONE;
+    if (bFaceZoom)
+    {
+        if (AActor* Actor = GetPreviewActorForSlot(FocusedSlot)) Actor->PrestreamTextures(3.f, true);
+    }
     RefreshPreviewFocus();
 }
 
@@ -244,8 +279,10 @@ void AMainMenuPreviewStage::RefreshPreviewFocus()
     const FQuat RotationOffset(FVector::UpVector, FMath::DegreesToRadians(FocusedYawOffset));
     FocusedActor->SetActorRelativeRotation(RotationOffset * PreviewBaseRotations[FocusedSlot]);
     const USkeletalMeshComponent* Mesh = FocusedActor->FindComponentByClass<USkeletalMeshComponent>();
-    const FVector Center = Mesh ? Mesh->Bounds.Origin : FocusedActor->GetActorLocation() + FVector(0.0f, 0.0f, 90.0f);
-    const float HalfHeight = Mesh ? FMath::Max(90.0f, Mesh->Bounds.BoxExtent.Z) : 100.0f;
+    const bool bPortrait = bFaceZoom && Mesh && Mesh->DoesSocketExist(TEXT("head"));
+    const FVector BodyCenter = Mesh ? Mesh->Bounds.Origin : FocusedActor->GetActorLocation() + FVector(0.0f, 0.0f, 90.0f);
+    const FVector Center = bPortrait ? Mesh->GetSocketLocation(TEXT("head")) : BodyCenter;
+    const float HalfHeight = bPortrait ? 31.0f : Mesh ? FMath::Max(90.0f, Mesh->Bounds.BoxExtent.Z) : 100.0f;
     int32 Width = 1920;
     int32 Height = 1080;
     if (APlayerController* Controller = GetWorld()->GetFirstPlayerController()) Controller->GetViewportSize(Width, Height);
@@ -281,6 +318,7 @@ void AMainMenuPreviewStage::ClearPreviewFocus()
     }
     PreviewCamera->SetWorldTransform(UnfocusedCameraTransform);
     PreviewCamera->SetFieldOfView(UnfocusedFieldOfView);
+    bFaceZoom = false;
     FocusedSlot = INDEX_NONE;
     FocusedYawOffset = 0.0f;
 }

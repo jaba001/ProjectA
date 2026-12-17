@@ -4,6 +4,7 @@
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Engine/Texture2D.h"
 #include "Game/Run/RunEquipmentCatalog.h"
+#include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Combat/Round/CombatRoundTypes.h"
 #include "Combat/Round/CombatSkillVariants.h"
@@ -110,7 +111,8 @@ bool RunItemPresentation::TrySetIllustration(UImage* Image, FName ItemId, const 
 
 void RunItemPresentation::SetItemIcon(UImage* Image, const FRunItemDefinition& Item, const FRunWeaponRarityRule* Rarity)
 {
-    if (!TrySetIllustration(Image, Item.ItemId, Rarity)) UDemonicUITheme::Get().SetItemIcon(Image, Item.Tags);
+    const FName IconId = RunEquipmentRules::IsStartingOutfit(Item) ? RunEquipmentRules::GetStartingOutfitIcon(Item.ItemId) : Item.ItemId;
+    if (!TrySetIllustration(Image, IconId, Rarity)) UDemonicUITheme::Get().SetItemIcon(Image, Item.Tags);
 }
 
 // Labels follow the catalog slot order so every panel names a slot the same way.
@@ -126,6 +128,18 @@ FText RunItemPresentation::SlotName(FGameplayTag Slot)
 const FRunWeaponRarityRule* RunItemPresentation::FindRarity(const FRunItemDefinition& Item, const TArray<FRunWeaponRarityRule>& Rarities)
 {
     if (Item.GenerationVersion == 0) return nullptr;
+    if (RunEquipmentRules::IsStartingOutfit(Item))
+    {
+        static const FRunWeaponRarityRule Gray = []
+        {
+            FRunWeaponRarityRule Rule;
+            Rule.RarityTag = FGameplayTag::RequestGameplayTag(TEXT("Item.Rarity.Gray"));
+            Rule.DisplayName = FText::FromString(TEXT("회색"));
+            Rule.Color = FLinearColor(0.51f, 0.51f, 0.51f);
+            return Rule;
+        }();
+        return &Gray;
+    }
     return Rarities.FindByPredicate([&Item](const FRunWeaponRarityRule& Rule) { return Rule.RarityTag == Item.RarityTag; });
 }
 
@@ -318,6 +332,7 @@ FText RunItemPresentation::EquipmentDetails(const FRunItemDefinition& Item)
 {
     if (Item.ItemId.IsNone()) return EquipmentDescription(Item);
     TArray<FText> Lines = {EquipmentSlotDescription(Item)};
+    if (RunEquipmentRules::IsStartingOutfit(Item)) Lines.Add(FText::FromString(TEXT("시작 의상 · 능력치와 효과 없음 · 판매 불가")));
     const FText Stats = DesignStats(Item);
     if (!Stats.IsEmpty()) Lines.Add(Stats);
     if (Item.AmmoCapacity > 0 && Item.AmmoCapacity < CombatRoundRules::MaximumAmmo) Lines.Add(FText::FromString(TEXT("활 스킬에 사용하며 전투마다 보충됩니다.")));

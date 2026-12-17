@@ -1604,7 +1604,17 @@ bool FTargetRunWeaponTransactionsTest::RunTest(const FString& Parameters)
         if (!TestTrue(TEXT("Every profession keeps innate unarmed but its equipped starting weapon replaces it"), Member.InnateSkills.Contains(Unarmed) && !Member.Skills.Contains(Unarmed) && !Member.Skills.IsEmpty() && !Member.Items.IsEmpty())) return false;
         for (const FRunItemDefinition& Item : Member.Items)
         {
-            TestTrue(TEXT("All starting copies have independent persistent identities and tag-compatible fixed results"), Item.GenerationVersion == 1 && !StartingIds.Contains(Item.ItemInstanceId) && RunWeaponSkillRules::ValidateGeneratedCopy(Item, Rules, Fixture.Error));
+            TestTrue(TEXT("All starting copies have independent persistent identities"), Item.GenerationVersion == 1
+                && Item.ItemInstanceId.IsValid()
+                && !StartingIds.Contains(Item.ItemInstanceId));
+            if (RunEquipmentRules::IsStartingOutfit(Item))
+            {
+                TestTrue(TEXT("Gray clothing skips the weapon draw"), Item.RarityTag == FGameplayTag::RequestGameplayTag(TEXT("Item.Rarity.Gray")) && Item.GrantedSkills.IsEmpty());
+            }
+            else
+            {
+                TestTrue(TEXT("Starting weapons have tag-compatible fixed results"), RunWeaponSkillRules::ValidateGeneratedCopy(Item, Rules, Fixture.Error));
+            }
             // Designed catalog items keep their authored skills; only legacy items draw the delegated count.
             // 기획 카탈로그 아이템은 작성된 스킬을 유지하며 기존 아이템만 위임된 개수를 추첨합니다.
             if (!Item.ItemId.IsNone()) TestTrue(TEXT("A designed starting item keeps exactly its authored skills"), Item.GrantedSkills == Item.FixedSkills);

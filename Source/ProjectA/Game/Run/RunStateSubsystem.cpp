@@ -375,17 +375,24 @@ namespace
             if ((!Member.bCreated || !Member.bHasSkillLoadout) && (Member.Gold != 0 || !Member.Skills.IsEmpty() || !Member.Items.IsEmpty())) return false;
             if (Save->ItemShopState.SchemaVersion == 0 && !Member.Items.IsEmpty()) return false;
             FText MemberError;
-            if (!RunEquipmentRules::Validate(Member, MemberError))
+            if (!RunEquipmentRules::Validate(Member, MemberError) || !RunEquipmentRules::ValidateStartingOutfit(Member, MemberError))
             {
                 if (!MemberError.IsEmpty()) OutError = MemberError;
                 return false;
             }
             for (const FRunItemDefinition& Item : Member.Items)
             {
-                const FRunItemDefinition* CatalogItem = Save->ItemShopState.Catalog.FindByPredicate([&Item](const FRunItemDefinition& Candidate) { return RunItemShopCatalog::IsSameCatalogItem(Candidate, Item); });
-                if (!CatalogItem || !RunItemShopCatalog::IsSameBaseDefinition(*CatalogItem, Item)) return false;
-                if (FrozenWeaponRules ? !RunWeaponSkillRules::ValidateGeneratedCopy(Item, *FrozenWeaponRules, OutError) : !RunItemShopCatalog::IsSameDefinition(*CatalogItem, Item)) return false;
-                if (FrozenWeaponRules)
+                const bool bStarter = RunEquipmentRules::IsStartingOutfit(Item);
+                if (!bStarter)
+                {
+                    const FRunItemDefinition* CatalogItem = Save->ItemShopState.Catalog.FindByPredicate([&Item](const FRunItemDefinition& Candidate)
+                    {
+                        return RunItemShopCatalog::IsSameCatalogItem(Candidate, Item);
+                    });
+                    if (!CatalogItem || !RunItemShopCatalog::IsSameBaseDefinition(*CatalogItem, Item)) return false;
+                    if (FrozenWeaponRules ? !RunWeaponSkillRules::ValidateGeneratedCopy(Item, *FrozenWeaponRules, OutError) : !RunItemShopCatalog::IsSameDefinition(*CatalogItem, Item)) return false;
+                }
+                if (bStarter || FrozenWeaponRules)
                 {
                     if (OwnedItemIds.Contains(Item.ItemInstanceId)) return false;
                     OwnedItemIds.Add(Item.ItemInstanceId);
@@ -1049,6 +1056,7 @@ URunSaveGame* URunStateSubsystem::CreateInitialSaveData(const TArray<FRunPartyMe
             if (!Catalog->ResolveStartingSkills(Member.ClassId, Skills, OutError)) return nullptr;
             for (USkillDefinitionDataAsset* Skill : Skills) Member.Skills.Add(FSoftObjectPath(Skill));
             RunEquipmentRules::InitializeStartingEquipment(Member, Save->ItemShopState.Catalog);
+            if (!RunEquipmentRules::EquipStartingOutfit(Member, OutError)) return nullptr;
             const bool bSinglePlayer = Identity.Origin == ERunIdentityOrigin::LocalDevelopment && Identity.OriginalParticipants.Num() == 1;
             if (!bSinglePlayer || Member.bPlayerControlled) Member.Gold = Pool->StartingGold;
         }

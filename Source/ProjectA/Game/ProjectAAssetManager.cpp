@@ -4,6 +4,7 @@
 #include "DataAsset/EncounterStageVisualCatalog.h"
 #include "Game/Encounter/EncounterPrototypeStage.h"
 #include "Game/Run/EquipmentCombatRules.h"
+#include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "DataAsset/TargetRunDefinitionDataAsset.h"
 #include "Game/Run/RunLevelDesign.h"
@@ -90,22 +91,28 @@ void UProjectAAssetManager::ModifyCook(TConstArrayView<const ITargetPlatform*> T
         return;
     }
 
-    // CSV paths are runtime references; include every listed item and its extra '+' meshes without cooking the entire source pack.
-    // CSV 경로는 런타임 참조이므로 원본 팩 전체 대신 목록에 기록된 아이템과 '+' 추가 외형 메시를 모두 포함합니다.
+    // Include the configured body variants of starter clothing alongside the standard catalog's runtime paths.
+    // 일반 카탈로그의 런타임 경로와 함께 시작 의상의 체형별 메시와 재질을 포함합니다.
+    TArray<FSoftObjectPath> ItemAssets;
+    if (!RunEquipmentRules::GetStartingOutfitAssets(ItemAssets))
+    {
+        UE_LOG(LogProjectAAssetManager, Error, TEXT("STARTING_OUTFITS.csv에서 쿠킹할 시작 의상을 읽을 수 없습니다."));
+        return;
+    }
     for (const FRunItemDefinition& Item : Catalog)
     {
-        TArray<FSoftObjectPath> ItemAssets = Item.ExtraVisualAssets;
-        ItemAssets.Insert(Item.Asset, 0);
-        for (const FSoftObjectPath& Asset : ItemAssets)
+        ItemAssets.Add(Item.Asset);
+        ItemAssets.Append(Item.ExtraVisualAssets);
+    }
+    for (const FSoftObjectPath& Asset : ItemAssets)
+    {
+        const FName Package = Asset.GetLongPackageFName();
+        if (PackagesToNeverCook.Contains(Package) || !FPackageName::DoesPackageExist(Package.ToString()))
         {
-            const FName Package = Asset.GetLongPackageFName();
-            if (PackagesToNeverCook.Contains(Package) || !FPackageName::DoesPackageExist(Package.ToString()))
-            {
-                UE_LOG(LogProjectAAssetManager, Error, TEXT("Item catalog package is missing or excluded from cooking: %s"), *Package.ToString());
-                continue;
-            }
-            PackagesToCook.AddUnique(Package);
+            UE_LOG(LogProjectAAssetManager, Error, TEXT("아이템 에셋이 없거나 쿠킹에서 제외되었습니다. %s"), *Package.ToString());
+            continue;
         }
+        PackagesToCook.AddUnique(Package);
     }
 
     // Cook every authored monster candidate, including candidates absent from this seed's roster.

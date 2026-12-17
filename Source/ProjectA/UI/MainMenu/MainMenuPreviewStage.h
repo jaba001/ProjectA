@@ -36,8 +36,9 @@ public:
     UFUNCTION(BlueprintPure, Category = "MainMenu|Preview")
     AActor* GetPreviewActorForSlot(int32 SlotIndex) const;
 
-    bool SetPreviewAppearance(int32 SlotIndex, UCharacterAppearanceCatalog* Catalog, const FCharacterAppearanceSelection& Selection);
+    bool SetPreviewAppearance(int32 SlotIndex, UCharacterAppearanceCatalog* Catalog, const FCharacterAppearanceSelection& Selection, FName ClassId);
     void SetFocusedPreviewSlot(int32 SlotIndex);
+    void SetFaceZoom(bool bEnabled);
     void RotateFocusedPreview(float DeltaYaw);
     void ClearPreviewFocus();
 
@@ -92,6 +93,7 @@ private:
     bool bOverviewCameraFitInvalidated = true;
 
     int32 FocusedSlot = INDEX_NONE;
+    bool bFaceZoom = false;
     FTransform UnfocusedCameraTransform;
     float UnfocusedFieldOfView = 90.0f;
     float FocusedYawOffset = 0.0f;

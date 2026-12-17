@@ -11,6 +11,68 @@ class UMaterialInterface;
 class UAnimInstance;
 class UAnimationAsset;
 
+USTRUCT(BlueprintType)
+struct PROJECTA_API FCharacterStyleOption
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+    FName Id;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+    FText DisplayName;
+};
+
+USTRUCT(BlueprintType)
+struct PROJECTA_API FCharacterStyleColor : public FCharacterStyleOption
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+    FLinearColor Tint = FLinearColor::White;
+};
+
+USTRUCT(BlueprintType)
+struct PROJECTA_API FCharacterStyleMesh
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+    TSoftObjectPtr<USkeletalMesh> Mesh;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+    TSoftObjectPtr<UMaterialInterface> Material;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+    FGameplayTag HiddenBySlot;
+
+    // A non-identity fit anchors hair to the head, with scale and offset measured about the head bone in the reference pose.
+    // 헤어 보정값이 있으면 기준 포즈의 머리 본을 중심으로 크기와 위치를 맞추고 그 본에 부착합니다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+    FTransform HeadFit = FTransform::Identity;
+};
+
+USTRUCT(BlueprintType)
+struct PROJECTA_API FCharacterHairStyle : public FCharacterStyleOption
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+    TArray<FCharacterStyleMesh> Parts;
+};
+
+USTRUCT(BlueprintType)
+struct PROJECTA_API FCharacterFaceStyle : public FCharacterStyleOption
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+    FCharacterStyleMesh Face;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+    TArray<FCharacterHairStyle> HairStyles;
+};
+
 // Body identifiers are extensible catalog entries rather than a fixed gender enumeration.
 // 몸체 식별자는 고정된 성별 열거형 대신 확장 가능한 카탈로그 항목으로 관리합니다.
 USTRUCT(BlueprintType)
@@ -38,6 +100,12 @@ struct PROJECTA_API FCharacterAppearanceBodyVariant
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
     FTransform PreviewMeshTransform = FTransform::Identity;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+    TArray<FCharacterFaceStyle> Faces;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+    TArray<FCharacterStyleMesh> BaseLayers;
 };
 
 USTRUCT(BlueprintType)
@@ -102,6 +170,17 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Appearance")
     FName DefaultBodyId;
 
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Appearance")
+    TArray<FCharacterStyleColor> SkinTones;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Appearance")
+    TArray<FCharacterStyleColor> HairColors;
+
+    // Slot presets seed new drafts only. Editing a profession never resets a saved face.
+    // 슬롯별 기본 외형은 새 캐릭터에만 적용하고 직업 변경 시에는 저장된 얼굴을 유지합니다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Appearance")
+    TArray<FCharacterAppearanceSelection> CreationPresets;
+
     // Retain saved outfit identifiers while temporarily hiding outfit controls and rendering.
     // 의상 선택 UI와 렌더링을 임시로 숨겨도 저장된 의상 식별자는 유지합니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Appearance")
@@ -119,6 +198,8 @@ public:
     UFUNCTION(BlueprintPure, Category = "Appearance")
     bool ValidateSelection(const FCharacterAppearanceSelection& InSelection, FText& OutError) const;
 
+    void GetStyleOptions(const FCharacterAppearanceSelection& Selection, FName Field, TArray<FCharacterStyleOption>& OutOptions) const;
+    void ForEachStyleMesh(const FCharacterAppearanceSelection& Selection, TFunctionRef<void(const FCharacterStyleMesh&, const FLinearColor*)> Visit) const;
     const FCharacterAppearanceItem* FindItem(FName ItemId) const;
     const FCharacterAppearanceBodyVariant* FindBodyVariant(FName BodyId) const;
 

@@ -59,6 +59,7 @@
 #include "UnrealClient.h"
 #include "Unit/UnitBase.h"
 #include "Unit/CharacterAppearanceComponent.h"
+#include "Unit/CharacterEquipmentComponent.h"
 #include "Widgets/CommonActivatableWidgetContainer.h"
 
 namespace ProjectAVerticalSliceTests
@@ -696,36 +697,127 @@ private:
         return Result;
     }
 
-    bool CheckStoredBody(UCharacterCreationWidget* Creation, FName ExpectedBodyId)
+    bool CheckStoredBody(UCharacterCreationWidget* Creation, const FCharacterAppearanceSelection& ExpectedAppearance)
     {
         const FRunPartyMember Actual = Creation->GetPartyMembers()[0];
         FRunPartyMember Expected = BodyOriginalMember;
-        Expected.Appearance.BodyId = ExpectedBodyId;
+        Expected.Appearance = ExpectedAppearance;
         Expected.CharacterName = Actual.CharacterName;
         const bool bStored = Actual.CharacterName.ToString() == BodyOriginalMember.CharacterName.ToString() && FRunPartyMember::StaticStruct()->CompareScriptStruct(&Expected, &Actual, 0);
-        if (!Require(bStored, TEXT("A body edit changes only its saved body identifier and preserves the original name, class, outfit identifiers, control and complete remaining draft data."))) bBodyReviewFailed = true;
+        if (!Require(bStored, TEXT("Only the saved appearance changes while the name, class, outfit identifiers, control and remaining party draft data are preserved."))) bBodyReviewFailed = true;
         return bStored;
     }
 
-    bool CheckPreviewBody(UCharacterCreationWidget* Creation, AMainMenuPlayerController* Menu, FName BodyId, bool bDetailOpen)
+    // A modular preview hides the animation leader and renders the selected face, hair and starting clothes through pose followers.
+    // 모듈형 프리뷰는 애니메이션 리더를 숨기고 선택한 얼굴과 헤어, 시작 의상을 포즈 추종 메시로 표시합니다.
+    bool CheckVisiblePreview(AActor* Actor, USkeletalMeshComponent* Leader)
+    {
+        if (!Actor || Actor->IsHidden() ||
+            !Leader || !Leader->GetSkeletalMeshAsset()) return false;
+        const UCharacterAppearanceComponent* Appearance = Actor->FindComponentByClass<UCharacterAppearanceComponent>();
+        const UCharacterAppearanceCatalog* Catalog = Appearance ? Appearance->AppearanceCatalog.Get() : nullptr;
+        const FCharacterAppearanceBodyVariant* Body = Catalog ? Catalog->FindBodyVariant(Appearance->Selection.BodyId) : nullptr;
+        if (!Body || Body->Faces.IsEmpty()) return Leader->IsVisible();
+        if (Leader->IsVisible() || Leader->GetSkeletalMeshAsset() != Body->Mesh.Get()) return false;
+
+        TSet<FSoftObjectPath> Visible;
+        for (USkeletalMeshComponent* Part : TInlineComponentArray<USkeletalMeshComponent*>(Actor))
+        {
+            const bool bAttachedHair = Part->GetAttachParent() == Leader && Part->GetAttachSocketName() == TEXT("head");
+            if ((Part->LeaderPoseComponent.Get() == Leader || bAttachedHair) && Part->IsRegistered()
+                && Part->IsVisible() && !Part->bHiddenInGame && Part->GetSkeletalMeshAsset())
+            {
+                Visible.Add(FSoftObjectPath(Part->GetSkeletalMeshAsset()));
+            }
+        }
+        const FName FaceId = Appearance->Selection.FaceId;
+        const FCharacterFaceStyle* Face = FaceId.IsNone() ? &Body->Faces[0] : Body->Faces.FindByPredicate([FaceId](const FCharacterFaceStyle& Entry) { return Entry.Id == FaceId; });
+        if (!Face || Face->HairStyles.IsEmpty() ||
+            !Visible.Contains(Face->Face.Mesh.ToSoftObjectPath())) return false;
+        const FName HairId = Appearance->Selection.HairId;
+        const FCharacterHairStyle* Hair = HairId.IsNone() ? &Face->HairStyles[0] : Face->HairStyles.FindByPredicate([HairId](const FCharacterHairStyle& Entry) { return Entry.Id == HairId; });
+        if (!Hair) return false;
+        for (const FCharacterStyleMesh& Part : Hair->Parts)
+        {
+            if (!Visible.Contains(Part.Mesh.ToSoftObjectPath())) return false;
+        }
+        const UCharacterEquipmentComponent* Equipment = Actor->FindComponentByClass<UCharacterEquipmentComponent>();
+        if (!Equipment || !Equipment->HasEquipmentLoadout()) return false;
+        bool bHasClothes = false;
+        for (const FRunEquipmentVisual& Garment : Equipment->GetEquipment())
+        {
+            if (!Garment.bFollowBodyPose) continue;
+            if (!Visible.Contains(Garment.Asset)) return false;
+            bHasClothes = true;
+        }
+        return bHasClothes;
+    }
+
+    bool CheckPreviewBody(UCharacterCreationWidget* Creation, AMainMenuPlayerController* Menu, const FCharacterAppearanceSelection& Expected, bool bDetailOpen)
     {
         FProfessionDefinition Profession;
         const bool bResolved = Creation->PartyDefinition && Creation->PartyDefinition->ResolveProfession(BodyOriginalMember.ClassId, Profession);
-        const FCharacterAppearanceBodyVariant* Body = bResolved && Profession.AppearanceCatalog ? Profession.AppearanceCatalog->FindBodyVariant(BodyId) : nullptr;
+        const FCharacterAppearanceBodyVariant* Body = bResolved && Profession.AppearanceCatalog ? Profession.AppearanceCatalog->FindBodyVariant(Expected.BodyId) : nullptr;
         AActor* Actor = Menu->GetPreviewStage()->GetPreviewActorForSlot(0);
         USkeletalMeshComponent* Mesh = Actor ? Actor->FindComponentByClass<USkeletalMeshComponent>() : nullptr;
         UCharacterAppearanceComponent* Appearance = Actor ? Actor->FindComponentByClass<UCharacterAppearanceComponent>() : nullptr;
         UWidget* Panel = Creation->GetWidgetFromName(TEXT("ProfessionDetailPanel"));
         UTextBlock* Name = Cast<UTextBlock>(Creation->GetWidgetFromName(TEXT("AppearanceBodyName")));
-        const bool bMesh = Body && Mesh && Mesh->IsVisible() && !Actor->IsHidden() && Mesh->GetSkeletalMeshAsset() && Mesh->GetSkeletalMeshAsset()->GetPathName() == Body->Mesh.ToSoftObjectPath().ToString() && Appearance && Profession.AppearanceCatalog->FindBodyVariant(Appearance->Selection.BodyId) == Body;
-        const bool bUI = Panel && (bDetailOpen ? Panel->IsVisible() && Name && Name->GetText().ToString() == Body->DisplayName.ToString() : Panel->GetVisibility() == ESlateVisibility::Collapsed);
-        if (!Require(bMesh && bUI, TEXT("The actual preview uses the catalog's original selected body mesh and the actual detail label or closed panel agrees with that body.")))
+        const bool bMesh = Body && Appearance && Appearance->AppearanceCatalog == Profession.AppearanceCatalog &&
+            Appearance->Selection == Expected && CheckVisiblePreview(Actor, Mesh);
+        const bool bLabel = Body && Name &&
+            Name->GetText().ToString() == Body->DisplayName.ToString();
+        const bool bUI = Panel &&
+            (bDetailOpen ? Panel->IsVisible() && bLabel : Panel->GetVisibility() == ESlateVisibility::Collapsed);
+        if (!Require(bMesh && bUI, TEXT("The selected face and starting clothes follow the hidden body leader and the editor agrees with the preview.")))
         {
             bBodyReviewFailed = true;
             return false;
         }
-        Test->AddInfo(FString::Printf(TEXT("Body UI stage=%d selected=%s originalMesh=%s savedBody=%s detailOpen=%d."), BodyReviewStage, *BodyId.ToString(), *Mesh->GetSkeletalMeshAsset()->GetPathName(), *Creation->GetPartyMembers()[0].Appearance.BodyId.ToString(), bDetailOpen));
+        Test->AddInfo(FString::Printf(TEXT("Body UI stage=%d selected=%s face=%s hair=%s skin=%s hairColor=%s detailOpen=%d."), BodyReviewStage, *Body->BodyId.ToString(),
+            *Expected.FaceId.ToString(), *Expected.HairId.ToString(), *Expected.SkinToneId.ToString(), *Expected.HairColorId.ToString(), bDetailOpen));
         return true;
+    }
+
+    bool ReviewStyleControls(UCharacterCreationWidget* Creation, AMainMenuPlayerController* Menu, FCharacterAppearanceSelection& Expected, bool bForward)
+    {
+        FProfessionDefinition Profession;
+        if (!Require(Creation->PartyDefinition->ResolveProfession(BodyOriginalMember.ClassId, Profession) && Profession.AppearanceCatalog,
+            TEXT("The edited profession has an appearance catalog."))) return false;
+        const auto Cycle = [&](const TCHAR* Field, FName& Id)
+        {
+            TArray<FCharacterStyleOption> Options;
+            Profession.AppearanceCatalog->GetStyleOptions(Expected, Field, Options);
+            const FString Prefix = FString::Printf(TEXT("Appearance%s"), Field);
+            const FString Arrow = Prefix + (bForward ? TEXT("Next") : TEXT("Previous"));
+            UButton* Button = Cast<UButton>(Creation->GetWidgetFromName(FName(*Arrow)));
+            UTextBlock* Label = Cast<UTextBlock>(Creation->GetWidgetFromName(FName(*(Prefix + TEXT("Name")))));
+            const int32 Current = Id.IsNone() ? 0 : Options.IndexOfByPredicate([Id](const FCharacterStyleOption& Option) { return Id == Option.Id; });
+            if (!Require(Button && Button->GetIsEnabled() && Label &&
+                Options.Num() >= 2 && Options.IsValidIndex(Current), TEXT("The style row has a bound arrow and at least two valid choices."))) return false;
+            const FCharacterStyleOption& Target = Options[(Current + (bForward ? 1 : -1) + Options.Num()) % Options.Num()];
+            Button->OnClicked.Broadcast();
+            Id = Target.Id;
+            return Require(Label->GetText().ToString() == Target.DisplayName.ToString(), TEXT("The style label follows the selected option.")) && CheckPreviewBody(Creation, Menu, Expected, true);
+        };
+        return Cycle(TEXT("Face"), Expected.FaceId) && Cycle(TEXT("Hair"), Expected.HairId) &&
+            Cycle(TEXT("SkinTone"), Expected.SkinToneId) && Cycle(TEXT("HairColor"), Expected.HairColorId);
+    }
+
+    bool CheckPortrait(AMainMenuPlayerController* Menu, const TCHAR* FileName)
+    {
+        if (bFlowOnly) return true;
+        USkeletalMeshComponent* Leader = Menu->GetPreviewStage()->GetPreviewActorForSlot(0)->FindComponentByClass<USkeletalMeshComponent>();
+        const FVector Head = Leader->GetSocketLocation(TEXT("head"));
+        FVector2D Screen;
+        int32 Width = 0;
+        int32 Height = 0;
+        Menu->GetViewportSize(Width, Height);
+        const bool bZoomed = FVector::Dist(Menu->PlayerCameraManager->GetCameraLocation(), Head) < FVector::Dist(FullBodyCameraLocation, Head);
+        const bool bInView = Menu->ProjectWorldLocationToScreen(Head, Screen, true) && Screen.X > 0 && Screen.X < Width * 0.5 &&
+            Screen.Y > 0 && Screen.Y < Height;
+        if (!Require(bZoomed && bInView, TEXT("Portrait zoom brings the head closer and keeps it on the preview side of the screen."))) return false;
+        return Capture(FileName);
     }
 
     // Release the routed review gesture and restore the cursor even when a later assertion fails.
@@ -783,7 +875,8 @@ private:
             Slate.ProcessMouseMoveEvent(FPointerEvent(FSlateApplication::CursorPointerIndex, PreviewDragEnd, PreviewDragStart, Pressed, EKeys::Invalid, 0, FModifierKeysState()));
             PreviewRotationAfterDrag = Actor->GetActorQuat();
             const double Delta = FMath::Abs(FRotator::NormalizeAxis(PreviewRotationAfterDrag.Rotator().Yaw - PreviewRotationBeforeDrag.Rotator().Yaw));
-            if (!Require(Delta > 10.0 && Delta < 80.0 && Creation->HasMouseCaptureByUser(0) && CheckStoredBody(Creation, TEXT("Female")), TEXT("Actual captured Slate move rotates the pending body while leaving the saved female party draft unchanged."))) return Fail();
+            if (!Require(Delta > 10.0 && Delta < 80.0 && Creation->HasMouseCaptureByUser(0) &&
+                CheckStoredBody(Creation, FemaleStyle), TEXT("A captured Slate move rotates only the pending preview and preserves the saved female style."))) return Fail();
             Test->AddInfo(FString::Printf(TEXT("Actual Slate RMB preview drag: start=%s end=%s yawBefore=%.3f yawAfter=%.3f delta=%.3f capture=%d."), *PreviewDragStart.ToString(), *PreviewDragEnd.ToString(), PreviewRotationBeforeDrag.Rotator().Yaw, PreviewRotationAfterDrag.Rotator().Yaw, Delta, Creation->HasMouseCaptureByUser(0)));
         }
         else if (PreviewDragStage == 2)
@@ -809,49 +902,83 @@ private:
     // 실제 몸체 선택·저장·취소 델리게이트를 사용하고 대기 중 프리뷰와 저장된 파티 초안을 각각 관찰합니다.
     bool ReviewBodyControls(UCharacterCreationWidget* Creation, AMainMenuPlayerController* Menu, UWorld* World)
     {
-        if (BodyReviewStage >= 7) return true;
+        if (BodyReviewStage >= 10) return true;
         UButton* Edit = Cast<UButton>(Creation->GetWidgetFromName(TEXT("Button_Slot0_Edit")));
         UButton* Next = Cast<UButton>(Creation->GetWidgetFromName(TEXT("AppearanceBodyNext")));
         UButton* Previous = Cast<UButton>(Creation->GetWidgetFromName(TEXT("AppearanceBodyPrevious")));
+        UButton* Reset = Cast<UButton>(Creation->GetWidgetFromName(TEXT("AppearanceReset")));
+        UButton* Zoom = Cast<UButton>(Creation->GetWidgetFromName(TEXT("AppearanceZoom")));
         UButton* Save = FindDetailButton(Creation, TEXT("저장"));
         UButton* Cancel = FindDetailButton(Creation, TEXT("닫기 / 취소"));
         const auto Fail = [this]() { bBodyReviewFailed = true; return false; };
-        if (!Require(Edit && Next && Previous && Save && Cancel, TEXT("The real body selector and detail save/cancel actions are present in the saved character creation UI."))) return Fail();
+        if (!Require(Edit && Next && Previous && Reset && Zoom &&
+            Save && Cancel, TEXT("The appearance selector, reset, zoom and save/cancel actions exist in the character creation UI."))) return Fail();
         if (BodyReviewStage == 0)
         {
             BodyOriginalMember = Creation->GetPartyMembers()[0];
             FProfessionDefinition Profession;
-            if (!Require(Creation->PartyDefinition && Creation->PartyDefinition->ResolveProfession(BodyOriginalMember.ClassId, Profession) && Profession.AppearanceCatalog && Profession.AppearanceCatalog->DefaultBodyId == FName(TEXT("Male")) && Profession.AppearanceCatalog->FindBodyVariant(TEXT("Female")), TEXT("The current profession resolves its actual default male and selectable female catalog entries."))) return Fail();
+            const bool bResolved = Creation->PartyDefinition && Creation->PartyDefinition->ResolveProfession(BodyOriginalMember.ClassId, Profession);
+            const UCharacterAppearanceCatalog* Catalog = bResolved ? Profession.AppearanceCatalog.Get() : nullptr;
+            const auto HasStyles = [](const FCharacterAppearanceBodyVariant* Body, int32 MinimumFaces)
+            {
+                return Body && Body->Faces.Num() >= MinimumFaces &&
+                    !Body->Faces.ContainsByPredicate([](const FCharacterFaceStyle& Face) { return Face.HairStyles.Num() < 2; });
+            };
+            if (!Require(Catalog && Catalog->DefaultBodyId == TEXT("Male") && HasStyles(Catalog->FindBodyVariant(TEXT("Male")), 3) &&
+                HasStyles(Catalog->FindBodyVariant(TEXT("Female")), 2), TEXT("Both bodies have selectable faces with multiple hairstyles per face."))) return Fail();
             Edit->OnClicked.Broadcast();
             if (!Require(Next->GetIsEnabled() && Previous->GetIsEnabled(), TEXT("Both actual body selector arrows are enabled while editing."))) return Fail();
             Next->OnClicked.Broadcast();
-            if (!CheckStoredBody(Creation, BodyOriginalMember.Appearance.BodyId) || !CheckPreviewBody(Creation, Menu, TEXT("Female"), true)) return Fail();
+            DefaultStyle.ItemIds = BodyOriginalMember.Appearance.ItemIds;
+            FemaleStyle = DefaultStyle;
+            FemaleStyle.BodyId = TEXT("Female");
+            if (!CheckPreviewBody(Creation, Menu, FemaleStyle, true) || !ReviewStyleControls(Creation, Menu, FemaleStyle, true)) return Fail();
+            if (!CheckStoredBody(Creation, BodyOriginalMember.Appearance)) return Fail();
         }
         else
         {
             if (!bFlowOnly && !WaitForPreviewCamera(Menu, World)) return false;
-            if (BodyReviewStage == 1)
+            if (BodyReviewStage == 1 || BodyReviewStage == 4)
             {
-                if (!CheckPreviewBody(Creation, Menu, TEXT("Female"), true) || (!bFlowOnly && !Capture(TEXT("00-BodyFemaleDraft.png")))) return Fail();
-                Save->OnClicked.Broadcast();
-                if (!CheckStoredBody(Creation, TEXT("Female")) || !CheckPreviewBody(Creation, Menu, TEXT("Female"), false)) return Fail();
-                SavedFemalePreviewRotation = Menu->GetPreviewStage()->GetPreviewActorForSlot(0)->GetActorQuat();
-                Test->AddInfo(FString::Printf(TEXT("Saved female preview original facing: %s."), *SavedFemalePreviewRotation.Rotator().ToString()));
+                if (!bFlowOnly)
+                {
+                    FullBodyCameraLocation = Menu->PlayerCameraManager->GetCameraLocation();
+                    if (BodyReviewStage == 1 && !Capture(TEXT("00-BodyFemaleDraft.png"))) return Fail();
+                }
+                Zoom->OnClicked.Broadcast();
             }
             else if (BodyReviewStage == 2)
             {
-                Edit->OnClicked.Broadcast();
-                if (!CheckPreviewBody(Creation, Menu, TEXT("Female"), true)) return Fail();
-                if (!Require(Menu->GetPreviewStage()->GetPreviewActorForSlot(0)->GetActorQuat().Equals(SavedFemalePreviewRotation, 0.001), TEXT("Opening the saved female editor retains that body's original facing before switching to a pending male body."))) return Fail();
-                Previous->OnClicked.Broadcast();
-                if (!CheckStoredBody(Creation, TEXT("Female")) || !CheckPreviewBody(Creation, Menu, TEXT("Male"), true)) return Fail();
+                if (!CheckPreviewBody(Creation, Menu, FemaleStyle, true) || !CheckPortrait(Menu, TEXT("00-FaceFemale.png"))) return Fail();
+                Save->OnClicked.Broadcast();
+                if (!CheckStoredBody(Creation, FemaleStyle) || !CheckPreviewBody(Creation, Menu, FemaleStyle, false)) return Fail();
+                SavedFemalePreviewRotation = Menu->GetPreviewStage()->GetPreviewActorForSlot(0)->GetActorQuat();
+                Test->AddInfo(FString::Printf(TEXT("Saved female preview original facing: %s."), *SavedFemalePreviewRotation.Rotator().ToString()));
             }
             else if (BodyReviewStage == 3)
             {
+                Edit->OnClicked.Broadcast();
+                if (!CheckPreviewBody(Creation, Menu, FemaleStyle, true)) return Fail();
+                if (!Require(Menu->GetPreviewStage()->GetPreviewActorForSlot(0)->GetActorQuat().Equals(SavedFemalePreviewRotation, 0.001), TEXT("Opening the saved female editor retains that body's original facing before switching to a pending male body."))) return Fail();
+                Previous->OnClicked.Broadcast();
+                MaleStyle = FemaleStyle;
+                MaleStyle.BodyId = TEXT("Male");
+                MaleStyle.FaceId = MaleStyle.HairId = NAME_None;
+                if (!CheckPreviewBody(Creation, Menu, MaleStyle, true) || !ReviewStyleControls(Creation, Menu, MaleStyle, false)) return Fail();
+                if (!CheckStoredBody(Creation, FemaleStyle)) return Fail();
+            }
+            else if (BodyReviewStage == 5)
+            {
+                if (!CheckPreviewBody(Creation, Menu, MaleStyle, true) || !CheckPortrait(Menu, TEXT("00-FaceMale.png"))) return Fail();
+                Zoom->OnClicked.Broadcast();
+            }
+            else if (BodyReviewStage == 6)
+            {
                 if (!bFlowOnly && !ReviewPreviewDrag(Creation, Menu)) return false;
-                if (!CheckPreviewBody(Creation, Menu, TEXT("Male"), true) || (!bFlowOnly && !Capture(TEXT("00-BodyMaleCancelledDraft.png")))) return Fail();
+                if (!CheckPreviewBody(Creation, Menu, MaleStyle, true) ||
+                    (!bFlowOnly && !Capture(TEXT("00-BodyMaleCancelledDraft.png")))) return Fail();
                 Cancel->OnClicked.Broadcast();
-                if (!CheckStoredBody(Creation, TEXT("Female")) || !CheckPreviewBody(Creation, Menu, TEXT("Female"), false)) return Fail();
+                if (!CheckStoredBody(Creation, FemaleStyle) || !CheckPreviewBody(Creation, Menu, FemaleStyle, false)) return Fail();
                 if (!bFlowOnly)
                 {
                     AActor* Actor = Menu->GetPreviewStage()->GetPreviewActorForSlot(0);
@@ -861,17 +988,18 @@ private:
                     RestorePreviewPointer();
                 }
             }
-            else if (BodyReviewStage == 4)
+            else if (BodyReviewStage == 7)
             {
-                if (!CheckPreviewBody(Creation, Menu, TEXT("Female"), false) || (!bFlowOnly && !Capture(TEXT("00-BodyFemaleAfterCancel.png")))) return Fail();
+                if (!CheckPreviewBody(Creation, Menu, FemaleStyle, false) ||
+                    (!bFlowOnly && !Capture(TEXT("00-BodyFemaleAfterCancel.png")))) return Fail();
                 Edit->OnClicked.Broadcast();
-                if (!CheckPreviewBody(Creation, Menu, TEXT("Female"), true)) return Fail();
-                Previous->OnClicked.Broadcast();
-                if (!CheckPreviewBody(Creation, Menu, TEXT("Male"), true)) return Fail();
+                if (!CheckPreviewBody(Creation, Menu, FemaleStyle, true)) return Fail();
+                Reset->OnClicked.Broadcast();
+                if (!CheckStoredBody(Creation, FemaleStyle) || !CheckPreviewBody(Creation, Menu, DefaultStyle, true)) return Fail();
                 Save->OnClicked.Broadcast();
-                if (!CheckStoredBody(Creation, TEXT("Male")) || !CheckPreviewBody(Creation, Menu, TEXT("Male"), false)) return Fail();
+                if (!CheckStoredBody(Creation, DefaultStyle) || !CheckPreviewBody(Creation, Menu, DefaultStyle, false)) return Fail();
             }
-            else if (BodyReviewStage == 5)
+            else if (BodyReviewStage == 8)
             {
                 for (int32 Index = 1; Index < 4; ++Index)
                 {
@@ -881,10 +1009,13 @@ private:
                     if (!VerifyCreatedSlot(Test, Creation, Index)) return Fail();
                 }
             }
-            else if (BodyReviewStage == 6)
+            else if (BodyReviewStage == 9)
             {
-                if (!CheckStoredBody(Creation, TEXT("Male")) || !CheckPreviewBody(Creation, Menu, TEXT("Male"), false) || (!bFlowOnly && (!ReviewPartyBounds(Menu, World, FIntPoint(1280, 720), TEXT("body-default-restored")) || !Capture(TEXT("00-BodyMaleRestored.png"))))) return Fail();
-                Test->AddInfo(bFlowOnly ? TEXT("Actual body arrows, original Female/Male mesh application, save, cancel and complete draft preservation are verified; FlowOnly skips rendered preview RMB input.") : TEXT("Actual body arrows, original Female/Male mesh application, save, cancel, complete draft preservation and routed Slate RMB down/move/up, capture release and cancel-facing restoration are verified."));
+                if (!CheckStoredBody(Creation, DefaultStyle) || !CheckPreviewBody(Creation, Menu, DefaultStyle, false)) return Fail();
+                if (!bFlowOnly && (!ReviewPartyBounds(Menu, World, FIntPoint(1280, 720), TEXT("body-default-restored")) ||
+                    !Capture(TEXT("00-BodyMaleRestored.png")))) return Fail();
+                Test->AddInfo(TEXT("Appearance arrows, visible modular parts and starting clothes, save, cancel, reset and party draft preservation are verified."));
+                if (!bFlowOnly) Test->AddInfo(TEXT("Both portraits, RMB rotation, capture release and cancel-facing restoration are verified."));
             }
         }
         ++BodyReviewStage;
@@ -954,7 +1085,7 @@ private:
         {
             AActor* Actor = Menu->GetPreviewStage()->GetPreviewActorForSlot(Index);
             USkeletalMeshComponent* Mesh = Actor ? Actor->FindComponentByClass<USkeletalMeshComponent>() : nullptr;
-            if (!Require(Mesh && Mesh->IsVisible() && !Actor->IsHidden() && !Mesh->Bounds.BoxExtent.IsNearlyZero(), TEXT("Every original party preview has actual visible skeletal mesh bounds during ratio review.")))
+            if (!Require(CheckVisiblePreview(Actor, Mesh) && !Mesh->Bounds.BoxExtent.IsNearlyZero(), TEXT("Each party member has a visible preview and valid mesh bounds.")))
             {
                 bPreviewGeometryFailed = true;
                 return false;
@@ -1014,6 +1145,10 @@ private:
     bool bBodyReviewFailed = false;
     int32 BodyReviewStage = 0;
     FRunPartyMember BodyOriginalMember;
+    FCharacterAppearanceSelection DefaultStyle;
+    FCharacterAppearanceSelection FemaleStyle;
+    FCharacterAppearanceSelection MaleStyle;
+    FVector FullBodyCameraLocation = FVector::ZeroVector;
     int32 PreviewDragStage = 0;
     bool bPreviewPointerPressed = false;
     bool bPreviewCursorMoved = false;

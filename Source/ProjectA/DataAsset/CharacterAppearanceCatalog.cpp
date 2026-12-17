@@ -18,6 +18,65 @@ UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AppearanceBodyHands, "Appearance.Body.Hands");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AppearanceBodyLegs, "Appearance.Body.Legs");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AppearanceBodyFeet, "Appearance.Body.Feet");
 
+namespace
+{
+    template<typename Option>
+    const Option* ResolveOption(const TArray<Option>& Options, FName Id)
+    {
+        if (Options.IsEmpty()) return nullptr;
+        if (Id.IsNone()) return &Options[0];
+        return Options.FindByPredicate([Id](const Option& Entry) { return Entry.Id == Id; });
+    }
+
+    template<typename Option>
+    bool ValidOptions(const TArray<Option>& Options)
+    {
+        if (Options.IsEmpty() || Options.Num() > 64) return false;
+        TSet<FName> Ids;
+        for (const Option& Entry : Options)
+        {
+            if (Entry.Id.IsNone() || Ids.Contains(Entry.Id)) return false;
+            Ids.Add(Entry.Id);
+        }
+        return true;
+    }
+}
+
+void UCharacterAppearanceCatalog::GetStyleOptions(const FCharacterAppearanceSelection& Selection, FName Field, TArray<FCharacterStyleOption>& OutOptions) const
+{
+    OutOptions.Reset();
+    const FCharacterAppearanceBodyVariant* Body = FindBodyVariant(Selection.BodyId);
+    if (!Body || Body->Faces.IsEmpty()) return;
+    const auto Append = [&OutOptions](const auto& Entries)
+    {
+        for (const FCharacterStyleOption& Entry : Entries) OutOptions.Add(Entry);
+    };
+    if (Field == TEXT("Face")) Append(Body->Faces);
+    else if (Field == TEXT("SkinTone")) Append(SkinTones);
+    else if (Field == TEXT("HairColor")) Append(HairColors);
+    else if (Field == TEXT("Hair"))
+    {
+        if (const FCharacterFaceStyle* Face = ResolveOption(Body->Faces, Selection.FaceId)) Append(Face->HairStyles);
+    }
+}
+
+// Share the same part selection between preloading and pose followers.
+// 사전 로드와 포즈 추종 메시 생성에 같은 파츠 선택을 사용합니다.
+void UCharacterAppearanceCatalog::ForEachStyleMesh(const FCharacterAppearanceSelection& Selection, TFunctionRef<void(const FCharacterStyleMesh&, const FLinearColor*)> Visit) const
+{
+    const FCharacterAppearanceBodyVariant* Body = FindBodyVariant(Selection.BodyId);
+    if (!Body) return;
+    const FCharacterFaceStyle* Face = ResolveOption(Body->Faces, Selection.FaceId);
+    if (!Face) return;
+    const FCharacterHairStyle* Hair = ResolveOption(Face->HairStyles, Selection.HairId);
+    const FCharacterStyleColor* Skin = ResolveOption(SkinTones, Selection.SkinToneId);
+    const FCharacterStyleColor* Color = ResolveOption(HairColors, Selection.HairColorId);
+    if (!Hair || !Skin || !Color) return;
+    Visit(Face->Face, &Skin->Tint);
+    for (const FCharacterStyleMesh& Part : Hair->Parts) Visit(Part, &Color->Tint);
+    for (const FCharacterStyleMesh& Part : Body->BaseLayers) Visit(Part, nullptr);
+}
+
 const FCharacterAppearanceItem* UCharacterAppearanceCatalog::FindItem(FName ItemId) const
 {
     if (ItemId.IsNone() || Items.Num() > MaxItems) return nullptr;
@@ -61,6 +120,30 @@ bool UCharacterAppearanceCatalog::ValidateSelection(const FCharacterAppearanceSe
     if (!InSelection.BodyId.IsNone() && !BodyIds.Contains(InSelection.BodyId))
     {
         return Fail(NSLOCTEXT("CharacterAppearance", "InvalidSelectedBody", "목록에 없는 몸체가 선택되었습니다."));
+    }
+
+    const FCharacterAppearanceBodyVariant* SelectedBody = FindBodyVariant(InSelection.BodyId);
+    if (SelectedBody && !SelectedBody->Faces.IsEmpty())
+    {
+        const FCharacterFaceStyle* Face = ResolveOption(SelectedBody->Faces, InSelection.FaceId);
+        const auto InvalidPart = [](const FCharacterStyleMesh& Part) { return Part.Mesh.IsNull() || Part.Material.IsNull(); };
+        if (!ValidOptions(SelectedBody->Faces) || !Face || InvalidPart(Face->Face)
+            || !ValidOptions(Face->HairStyles) || !ValidOptions(SkinTones) || !ValidOptions(HairColors)
+            || !ResolveOption(SkinTones, InSelection.SkinToneId) || !ResolveOption(HairColors, InSelection.HairColorId))
+        {
+            return Fail(FText::FromString(TEXT("선택한 얼굴이나 색상을 사용할 수 없습니다.")));
+        }
+        const FCharacterHairStyle* Hair = ResolveOption(Face->HairStyles, InSelection.HairId);
+        if (!Hair || Hair->Parts.Num() > MaxMeshesPerItem || Hair->Parts.ContainsByPredicate(InvalidPart)
+            || SelectedBody->BaseLayers.Num() > MaxMeshesPerItem || SelectedBody->BaseLayers.ContainsByPredicate([](const FCharacterStyleMesh& Layer) { return Layer.Mesh.IsNull(); }))
+        {
+            return Fail(FText::FromString(TEXT("선택한 머리 모양이나 기본 복장을 사용할 수 없습니다.")));
+        }
+    }
+    else if (!InSelection.FaceId.IsNone() || !InSelection.HairId.IsNone()
+        || !InSelection.SkinToneId.IsNone() || !InSelection.HairColorId.IsNone())
+    {
+        return Fail(FText::FromString(TEXT("이 체형에는 얼굴과 머리 모양을 지정할 수 없습니다.")));
     }
 
     TSet<FGameplayTag> SlotTags;

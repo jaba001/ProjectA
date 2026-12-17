@@ -21,7 +21,13 @@ bool RunItemSaleRules::Validate(const FRunPartyMember& Member, const FRunItemSho
     OutError = NSLOCTEXT("RunItemSale", "ChangedInventory", "보유품이나 장비가 변경되었습니다. 최신 목록에서 다시 선택하세요.");
     if (!Command.CharacterId.IsValid() || Command.CharacterId != Member.CharacterId || Command.ExpectedEquipmentRevision != Member.Equipment.Revision || Member.Equipment.Revision == MAX_int32 || !Member.Items.IsValidIndex(Command.ItemIndex)) return false;
     const FRunItemDefinition& Item = Member.Items[Command.ItemIndex];
-    if (Command.Asset != Item.Asset || Command.ItemInstanceId != Item.ItemInstanceId || !RunItemShopCatalog::ValidateItem(Item)) return false;
+    if (Command.Asset != Item.Asset || Command.ItemInstanceId != Item.ItemInstanceId) return false;
+    if (RunEquipmentRules::IsStartingOutfit(Item))
+    {
+        OutError = FText::FromString(TEXT("시작 의상은 판매할 수 없습니다."));
+        return false;
+    }
+    if (!RunItemShopCatalog::ValidateItem(Item)) return false;
     OutError = NSLOCTEXT("RunItemSale", "UnequipFirst", "장착 중인 아이템은 먼저 해제한 뒤 판매하세요.");
     if (RunEquipmentRules::IsItemEquipped(Member, Command.ItemIndex)) return false;
     OutError = NSLOCTEXT("RunItemSale", "InvalidPrice", "이 아이템의 판매 금액을 계산할 수 없습니다.");

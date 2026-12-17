@@ -19,6 +19,7 @@
 #include "Components/OverlaySlot.h"
 #include "Components/ScaleBox.h"
 #include "Components/ScaleBoxSlot.h"
+#include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
 #include "Components/SizeBoxSlot.h"
 #include "Components/Spacer.h"
@@ -36,6 +37,8 @@
 #include "Misc/Paths.h"
 #include "UI/Gameplay/CharacterEquipmentPanel.h"
 #include "UI/Gameplay/CharacterInventoryPanel.h"
+#include "UI/MainMenu/CharacterCreationWidget.h"
+#include "UI/Theme/DemonicUITheme.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "WidgetBlueprint.h"
@@ -60,6 +63,8 @@ struct FUiScaffoldWidgetSpec
 	float WidthOverride = 0.0f;
 	float HeightOverride = 0.0f;
 	bool bBind = false;
+	bool bCollapsed = false;
+	bool bAutoWrapText = false;
 	bool bHasPadding = false;
 	bool bHasColor = false;
 	bool bHasWidthOverride = false;
@@ -220,6 +225,9 @@ const FScaffoldWidgetType ScaffoldWidgetTypes[] =
 	{ TEXT("CanvasPanel"), TEXT("UCanvasPanel"), &UCanvasPanel::StaticClass, true, false },
 	{ TEXT("Overlay"), TEXT("UOverlay"), &UOverlay::StaticClass, true, false },
 	{ TEXT("Button"), TEXT("UButton"), &UButton::StaticClass, true, true },
+	{ TEXT("AppearanceCycleButton"), TEXT("UAppearanceCycleButton"), &UAppearanceCycleButton::StaticClass, true, true },
+	{ TEXT("DemonicComboBoxString"), TEXT("UDemonicComboBoxString"), &UDemonicComboBoxString::StaticClass, false, false },
+	{ TEXT("ScrollBox"), TEXT("UScrollBox"), &UScrollBox::StaticClass, true, false },
 	{ TEXT("TextBlock"), TEXT("UTextBlock"), &UTextBlock::StaticClass, false, false },
 	{ TEXT("VerticalBox"), TEXT("UVerticalBox"), &UVerticalBox::StaticClass, true, false },
 	{ TEXT("Border"), TEXT("UBorder"), &UBorder::StaticClass, true, true },
@@ -331,6 +339,8 @@ bool ParseSpecFile(const FString& SpecFullPath, FUiScaffoldSpec& OutSpec)
 		bWidgetValid &= TryReadRequiredString(WidgetObject, TEXT("type"), WidgetSpec.Type);
 		WidgetObject->TryGetStringField(TEXT("parent"), WidgetSpec.Parent);
 		WidgetObject->TryGetBoolField(TEXT("bind"), WidgetSpec.bBind);
+		WidgetObject->TryGetBoolField(TEXT("collapsed"), WidgetSpec.bCollapsed);
+		WidgetObject->TryGetBoolField(TEXT("autoWrapText"), WidgetSpec.bAutoWrapText);
 		WidgetObject->TryGetStringField(TEXT("text"), WidgetSpec.Text);
 		WidgetObject->TryGetNumberField(TEXT("fontSize"), WidgetSpec.FontSize);
 		WidgetObject->TryGetStringField(TEXT("horizontalAlignment"), WidgetSpec.HorizontalAlignment);
@@ -925,6 +935,11 @@ bool AddChildWidget(UWidget* Parent, UWidget* Child, const FUiScaffoldWidgetSpec
 		return true;
 	}
 
+	if (UScrollBox* ScrollBox = Cast<UScrollBox>(Parent))
+	{
+		return ScrollBox->AddChild(Child) != nullptr;
+	}
+
 	if (USizeBox* SizeBox = Cast<USizeBox>(Parent))
 	{
 		USizeBoxSlot* SizeBoxSlot = Cast<USizeBoxSlot>(SizeBox->AddChild(Child));
@@ -947,7 +962,7 @@ bool AddChildWidget(UWidget* Parent, UWidget* Child, const FUiScaffoldWidgetSpec
 
 bool ApplyWidgetProperties(const FUiScaffoldWidgetSpec& WidgetSpec, UWidget* Widget)
 {
-	Widget->SetVisibility(ESlateVisibility::Visible);
+	Widget->SetVisibility(WidgetSpec.bCollapsed ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 
 	if (WidgetSpec.Type == TEXT("TextBlock"))
 	{
@@ -957,6 +972,7 @@ bool ApplyWidgetProperties(const FUiScaffoldWidgetSpec& WidgetSpec, UWidget* Wid
 			return false;
 		}
 
+		if (WidgetSpec.bAutoWrapText) TextBlock->SetAutoWrapText(true);
 		if (!WidgetSpec.Text.IsEmpty())
 		{
 			TextBlock->SetText(FText::FromString(WidgetSpec.Text));

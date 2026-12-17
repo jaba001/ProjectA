@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "GameplayTagContainer.h"
 #include "SingleAnimationPlayData.h"
 #include "Unit/CharacterAppearanceTypes.h"
 #include "CharacterAppearanceComponent.generated.h"
@@ -39,6 +40,8 @@ public:
 
     UFUNCTION(BlueprintCallable, Category = "Appearance")
     bool RefreshAppearance();
+
+    void RefreshLayerVisibility();
 
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
@@ -84,6 +87,7 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<USkeletalMesh> AppliedBodyMesh;
 
+    TMap<TWeakObjectPtr<USkeletalMeshComponent>, FGameplayTag> StyleLayers;
     FTransform OriginalMeshTransform = FTransform::Identity;
     FTransform AppliedMeshTransform = FTransform::Identity;
     uint8 OriginalAnimationMode = 0;

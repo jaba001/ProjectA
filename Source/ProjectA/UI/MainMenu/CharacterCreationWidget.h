@@ -5,15 +5,16 @@
 #include "Game/Run/RunTypes.h"
 #include "UI/MainMenu/CharacterPartyDraft.h"
 #include "Unit/CharacterAppearanceTypes.h"
+#include "Components/Button.h"
 #include "Components/ComboBoxString.h"
 #include "CharacterCreationWidget.generated.h"
 
 class UPartyDefinitionDataAsset;
-class UButton;
 class UBorder;
 class UEditableTextBox;
 class UHorizontalBox;
 class UImage;
+class UScrollBox;
 class USizeBox;
 class UTextBlock;
 class UTexture2D;
@@ -22,8 +23,6 @@ class UWidget;
 class UCharacterAppearanceCatalog;
 class AMainMenuPreviewStage;
 
-// One slot presentation reuses both saved Designer bindings and the native fallback.
-// 슬롯 표현 하나가 저장된 Designer 바인딩과 네이티브 대체 레이아웃을 함께 사용합니다.
 USTRUCT()
 struct FCharacterCreationSlotWidgets
 {
@@ -63,6 +62,38 @@ struct FCharacterCreationSlotWidgets
     TObjectPtr<UButton> PlayerControl;
 
     void SetCharacterVisible(bool bCreated) const;
+};
+
+// Forward the field and direction through a delegate shared by the selector buttons.
+// 각 선택 버튼이 외형 항목과 방향을 공통 델리게이트로 전달합니다.
+UCLASS()
+class PROJECTA_API UAppearanceCycleButton : public UButton
+{
+    GENERATED_BODY()
+
+public:
+    void BindAction(FSimpleDelegate InAction);
+
+private:
+    UFUNCTION()
+    void HandleClicked();
+
+    FSimpleDelegate Action;
+};
+
+USTRUCT()
+struct FAppearanceSelectorWidgets
+{
+    GENERATED_BODY()
+
+    UPROPERTY(Transient)
+    TObjectPtr<UWidget> Controls;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> Name;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> Position;
 };
 
 // Character creation screen widget base with temporary selection data.
@@ -105,8 +136,7 @@ public:
     bool SelectPlayerControlledSlot(int32 SlotIndex);
 
 protected:
-    // Initializes fallback character creation layout and events.
-    // 대체 캐릭터 생성 레이아웃과 이벤트를 초기화합니다.
+    virtual void InitializeNativeClassData() override;
     virtual void NativeOnInitialized() override;
     virtual void NativeOnDeactivated() override;
     virtual void NativeOnActivated() override;
@@ -121,11 +151,6 @@ protected:
     // 화면 배율에 따라 드래그 속도가 달라지지 않도록 논리 UI 단위당 회전 감도를 사용합니다.
     UPROPERTY(EditDefaultsOnly, Category = "CharacterCreation|Preview", meta = (ClampMin = "0.01"))
     float PreviewRotationSensitivity = 0.4f;
-
-    // Enables native C++ layout creation when designer widgets are absent.
-    // 디자이너 위젯이 없을 때 네이티브 C++ 레이아웃 생성을 활성화합니다.
-    UPROPERTY(EditDefaultsOnly, Category = "Character Creation|Code UI")
-    bool bCreateLayoutInCode = true;
 
     // Top-right close button optionally bound from a designer widget.
     // 디자이너 위젯에서 선택적으로 바인딩되는 우측 상단 닫기 버튼입니다.
@@ -285,10 +310,6 @@ protected:
     TObjectPtr<UButton> Button_Slot3_ClassInfo;
 
 private:
-    // Creates the fallback character creation layout in C++.
-    // C++에서 대체 캐릭터 생성 레이아웃을 생성합니다.
-    void EnsureCodeGeneratedLayout();
-
     // Applies hit-testable settings to the new fullscreen input blocker.
     // 새 전체 화면 입력 차단기에 히트 테스트 가능한 설정을 적용합니다.
     void ConfigureFullscreenInputBlocker();
@@ -302,7 +323,6 @@ private:
     void InitializeClassSlotWidgetArrays();
     void InitializeClassSlots();
     void SyncDraftProperties();
-    void BuildPlayerControlButtons();
     void RefreshPlayerControlSelection();
     void RefreshClassSlotWidgets();
     void ChangeSlotClass(int32 SlotIndex, int32 Direction);
@@ -311,7 +331,6 @@ private:
     void ClearCharacterSlot(int32 SlotIndex);
     void RefreshSlotVisibility(int32 SlotIndex);
     bool IsSlotCreated(int32 SlotIndex) const;
-    bool HasDeferredSlotCreationWidgets() const;
     FText GetDisplayNameForClassId(FName ClassId) const;
     void UpdatePreviewStageSlot(int32 SlotIndex, FName ClassId);
     void ClearPreviewStageSlot(int32 SlotIndex);
@@ -319,14 +338,6 @@ private:
     // Returns the main menu preview stage owned by this widget's player controller, or nullptr.
     // 이 위젯의 플레이어 컨트롤러가 가진 메인 메뉴 미리보기 무대를 반환하며 없으면 nullptr를 반환합니다.
     AMainMenuPreviewStage* GetPreviewStage() const;
-
-    // Creates a button and attaches it to the parent box.
-    // 버튼을 생성하고 부모 박스에 추가합니다.
-    UButton* CreateButton(UVerticalBox* ParentBox, const FText& ButtonText);
-
-    // Creates button text and attaches it to the parent button.
-    // 버튼 텍스트를 생성하고 부모 버튼에 추가합니다.
-    UTextBlock* CreateButtonText(UButton* ParentButton, const FText& ButtonText);
 
     UFUNCTION()
     void HandleCloseClicked();
@@ -433,46 +444,74 @@ private:
 
     FCharacterPartyDraft PartyDraft;
 
-    void BuildDetailPanel();
-    void RefreshBodySelector();
-    void ChangeBodyVariant(int32 Direction);
+    bool InitializeDetailPanel();
+    void RefreshAppearanceSelectors();
+    void ChangeAppearanceOption(int32 FieldIndex, int32 Direction);
+    void PreviewSelection(FCharacterAppearanceSelection Selection);
     void RefreshDetailPreview(bool bReplaceActor);
     void StopPreviewRotation();
     UCharacterAppearanceCatalog* GetAppearanceCatalog(FName ClassId) const;
+
     UFUNCTION()
     void HandleDetailClassChanged(FString SelectedItem, ESelectInfo::Type SelectionType);
+
     UFUNCTION()
-    void HandleResetBody();
+    void HandleResetAppearance();
+
     UFUNCTION()
-    void HandlePreviousBody();
-    UFUNCTION()
-    void HandleNextBody();
-    UPROPERTY(Transient)
-    TObjectPtr<UBorder> DetailBackdrop;
-    UPROPERTY(Transient)
-    TObjectPtr<UBorder> DetailPanel;
+    void HandleToggleZoom();
+
     UPROPERTY(Transient)
     TObjectPtr<UWidget> DetailUnderlyingRoot;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UWidget> ProfessionOverlay;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UBorder> ProfessionDetailPanel;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UTextBlock> ProfessionDetailHeading;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UScrollBox> CharacterDetailScroll;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UWidget> AppearanceEditor;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UEditableTextBox> ProfessionNameInput;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UComboBoxString> ProfessionClassSelect;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UTextBlock> ProfessionDetailText;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UTextBlock> ProfessionDetailError;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UButton> ProfessionDetailSave;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UButton> ProfessionDetailClose;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UButton> AppearanceReset;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UButton> AppearanceZoom;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UTextBlock> AppearanceZoomLabel;
+
     UPROPERTY(Transient)
-    TObjectPtr<UEditableTextBox> DetailName;
-    UPROPERTY(Transient)
-    TObjectPtr<UComboBoxString> DetailClass;
-    UPROPERTY(Transient)
-    TObjectPtr<UTextBlock> DetailText;
-    UPROPERTY(Transient)
-    TObjectPtr<UTextBlock> DetailError;
-    UPROPERTY(Transient)
-    TObjectPtr<UButton> DetailSave;
-    UPROPERTY(Transient)
-    TObjectPtr<UButton> DetailResetBody;
-    UPROPERTY(Transient)
-    TObjectPtr<UButton> DetailPreviousBody;
-    UPROPERTY(Transient)
-    TObjectPtr<UButton> DetailNextBody;
-    UPROPERTY(Transient)
-    TObjectPtr<UTextBlock> DetailBodyName;
-    UPROPERTY(Transient)
-    TObjectPtr<UTextBlock> DetailBodyPosition;
+    TArray<FAppearanceSelectorWidgets> AppearanceSelectors;
+
+    bool bDetailReady = false;
+    bool bFaceZoom = false;
+
     UPROPERTY(Transient)
     FCharacterAppearanceSelection PendingAppearance;
     FName PendingClassId;

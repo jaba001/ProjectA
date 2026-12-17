@@ -87,6 +87,7 @@ bool URunStateSubsystem::ConfigureTargetRun(URunSaveGame* Save, FText& OutError)
         Member.InnateSkills = Member.Skills;
         for (FRunItemDefinition& Item : Member.Items)
         {
+            if (RunEquipmentRules::IsStartingOutfit(Item)) continue;
             FRunItemDefinition Generated;
             if (!RunWeaponSkillRules::Generate(Item, Save->WeaponSkillRules, ItemRandom, Generated, OutError)) return false;
             Item = MoveTemp(Generated);

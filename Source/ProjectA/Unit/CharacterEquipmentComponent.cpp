@@ -7,6 +7,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Net/UnrealNetwork.h"
 #include "Unit/UnitBase.h"
+#include "Unit/CharacterAppearanceComponent.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogCharacterEquipment, Log, All);
 
@@ -86,16 +87,23 @@ bool UCharacterEquipmentComponent::SetEquipment(bool bHasLoadout, const TArray<F
 
 bool UCharacterEquipmentComponent::RefreshEquipment()
 {
-    AUnitBase* Unit = Cast<AUnitBase>(GetOwner());
-    if (IsTemplate() || !IsValid(Unit) || Unit->IsTemplate() || !Unit->GetWorld() || !Unit->GetWorld()->IsGameWorld()) return false;
+    AActor* Owner = GetOwner();
+    if (IsTemplate() || !IsValid(Owner) || Owner->IsTemplate()
+        || !Owner->GetWorld() || !Owner->GetWorld()->IsGameWorld()) return false;
+    AUnitBase* Unit = Cast<AUnitBase>(Owner);
+    const auto RefreshPresentation = [Owner, Unit]()
+    {
+        if (UCharacterAppearanceComponent* Appearance = Owner->FindComponentByClass<UCharacterAppearanceComponent>()) Appearance->RefreshLayerVisibility();
+        if (Unit) Unit->RefreshSkillPresentation();
+    };
     if (!Presentation.bHasLoadout)
     {
         RestoreBodyMaterials();
         RemoveEquipmentMeshes();
-        Unit->RefreshSkillPresentation();
+        RefreshPresentation();
         return true;
     }
-    USkeletalMeshComponent* Body = Unit->GetMesh();
+    USkeletalMeshComponent* Body = Unit ? Unit->GetMesh() : Cast<USkeletalMeshComponent>(Owner->GetRootComponent());
     if (!IsValid(Body) || !IsValid(Body->GetSkeletalMeshAsset()))
     {
         UE_LOG(LogCharacterEquipment, Warning, TEXT("%s has no valid body skeletal mesh for equipment; retaining the previous equipment."), *GetPathName());
@@ -145,17 +153,17 @@ bool UCharacterEquipmentComponent::RefreshEquipment()
         UMeshComponent* Mesh = nullptr;
         if (UStaticMesh* StaticAsset = Cast<UStaticMesh>(Assets[Index]))
         {
-            UStaticMeshComponent* StaticMesh = NewObject<UStaticMeshComponent>(Unit, NAME_None, RF_Transient);
+            UStaticMeshComponent* StaticMesh = NewObject<UStaticMeshComponent>(Owner, NAME_None, RF_Transient);
             StaticMesh->SetStaticMesh(StaticAsset);
             Mesh = StaticMesh;
         }
         else
         {
-            USkeletalMeshComponent* SkeletalMesh = NewObject<USkeletalMeshComponent>(Unit, NAME_None, RF_Transient);
+            USkeletalMeshComponent* SkeletalMesh = NewObject<USkeletalMeshComponent>(Owner, NAME_None, RF_Transient);
             SkeletalMesh->SetSkeletalMeshAsset(CastChecked<USkeletalMesh>(Assets[Index]));
             Mesh = SkeletalMesh;
         }
-        Unit->AddInstanceComponent(Mesh);
+        Owner->AddInstanceComponent(Mesh);
         NewMeshes.Add(Mesh);
         Mesh->SetMobility(EComponentMobility::Movable);
         Mesh->SetupAttachment(Body, Visual.SocketName);
@@ -179,6 +187,6 @@ bool UCharacterEquipmentComponent::RefreshEquipment()
         for (int32 Index = 0; Index < Body->GetNumMaterials(); ++Index) OriginalBodyMaterials.Add(Body->GetMaterial(Index));
         for (int32 Index = 0; Index < BodyMaterials.Num(); ++Index) Body->SetMaterial(Index, BodyMaterials[Index]);
     }
-    Unit->RefreshSkillPresentation();
+    RefreshPresentation();
     return true;
 }

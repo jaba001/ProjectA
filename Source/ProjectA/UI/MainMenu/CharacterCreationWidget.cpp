@@ -1,7 +1,7 @@
 #include "UI/MainMenu/CharacterCreationWidget.h"
-#include "UI/Theme/ProjectATextBlock.h"
 #include "ProjectA.h"
 
+#include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetTree.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "DataAsset/CharacterAppearanceCatalog.h"
@@ -9,20 +9,13 @@
 #include "Game/Run/RunStateSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Components/Border.h"
-#include "Components/Button.h"
-#include "Components/ButtonSlot.h"
 #include "Components/EditableTextBox.h"
 #include "Components/HorizontalBox.h"
-#include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
-#include "Components/Overlay.h"
-#include "Components/OverlaySlot.h"
 #include "Components/SizeBox.h"
-#include "Components/SizeBoxSlot.h"
 #include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
-#include "Components/VerticalBoxSlot.h"
 #include "Components/Widget.h"
 #include "Controller/MainMenuPlayerController.h"
 #include "Engine/Texture2D.h"
@@ -30,7 +23,6 @@
 #include "Framework/Application/SlateUser.h"
 #include "InputCoreTypes.h"
 #include "UI/MainMenu/MainMenuPreviewStage.h"
-#include "UI/MainMenu/MainMenuRootWidget.h"
 #include "UI/ProjectALocalization.h"
 #include "UI/Theme/DemonicUITheme.h"
 
@@ -43,6 +35,69 @@ const TArray<FName>& GetAvailablePartyClassIds()
 }
 
 constexpr float PartySlotsFixedHeight = 260.0f;
+
+struct FAppearanceField
+{
+    const TCHAR* Key;
+    FName FCharacterAppearanceSelection::*Id;
+};
+
+constexpr FAppearanceField AppearanceFields[] =
+{
+    { TEXT("Body"), &FCharacterAppearanceSelection::BodyId },
+    { TEXT("Face"), &FCharacterAppearanceSelection::FaceId },
+    { TEXT("Hair"), &FCharacterAppearanceSelection::HairId },
+    { TEXT("SkinTone"), &FCharacterAppearanceSelection::SkinToneId },
+    { TEXT("HairColor"), &FCharacterAppearanceSelection::HairColorId }
+};
+
+int32 GetAppearanceChoices(const UCharacterAppearanceCatalog& Catalog, const FCharacterAppearanceSelection& Selection, const FAppearanceField& Field, TArray<FCharacterStyleOption>& Options)
+{
+    FName CurrentId = Selection.*Field.Id;
+    if (Field.Id == &FCharacterAppearanceSelection::BodyId)
+    {
+        if (CurrentId.IsNone()) CurrentId = Catalog.DefaultBodyId;
+        for (const FCharacterAppearanceBodyVariant& Body : Catalog.BodyVariants)
+        {
+            FCharacterStyleOption& Option = Options.AddDefaulted_GetRef();
+            Option.Id = Body.BodyId;
+            Option.DisplayName = Body.DisplayName;
+        }
+    }
+    else
+    {
+        Catalog.GetStyleOptions(Selection, Field.Key, Options);
+    }
+
+    if (Options.IsEmpty()) return INDEX_NONE;
+    if (CurrentId.IsNone()) return 0;
+    return Options.IndexOfByPredicate([CurrentId](const FCharacterStyleOption& Option) { return Option.Id == CurrentId; });
+}
+}
+
+void UAppearanceCycleButton::BindAction(FSimpleDelegate InAction)
+{
+    Action = MoveTemp(InAction);
+    OnClicked.AddUniqueDynamic(this, &UAppearanceCycleButton::HandleClicked);
+}
+
+void UAppearanceCycleButton::HandleClicked()
+{
+    Action.ExecuteIfBound();
+}
+
+void UCharacterCreationWidget::InitializeNativeClassData()
+{
+    Super::InitializeNativeClassData();
+
+    // Native instances use the saved Designer tree and bind only properties available on their own class.
+    // 네이티브 인스턴스도 저장된 디자이너 트리를 사용하며 자체 클래스에 있는 속성만 연결합니다.
+    const UClass* Layout = LoadClass<UCharacterCreationWidget>(nullptr, TEXT("/Game/User_JeHoon/UI/MainMenu/WBP_CharacterCreationWidget.WBP_CharacterCreationWidget_C"));
+    const UWidgetBlueprintGeneratedClass* Designer = Cast<UWidgetBlueprintGeneratedClass>(Layout);
+    if (Designer && Designer->GetWidgetTreeArchetype())
+    {
+        UWidgetBlueprintGeneratedClass::InitializeWidgetStatic(this, GetClass(), Designer->GetWidgetTreeArchetype(), Designer, {}, {});
+    }
 }
 
 void UCharacterCreationWidget::NativeOnInitialized()
@@ -60,31 +115,17 @@ void UCharacterCreationWidget::NativeOnInitialized()
         UE_LOG(LogProjectA, Warning, TEXT("[CharacterCreationWidget] PartyDefinition is not set and DA_VerticalSliceParty could not be loaded."));
     }
 
-    if (bCreateLayoutInCode)
+    if (!FullscreenInputBlocker || !Text_StartGameStatus)
     {
-        EnsureCodeGeneratedLayout();
-    }
-    else if (!FullscreenInputBlocker)
-    {
-        UE_LOG(LogProjectA, Warning, TEXT("[CharacterCreationWidget] Background blocker is missing and code-generated layout is disabled."));
+        UE_LOG(LogProjectA, Warning, TEXT("[CharacterCreationWidget] WBP_CharacterCreationWidget is missing required party controls."));
     }
 
     InitializeClassSlotWidgetArrays();
-    BuildPlayerControlButtons();
     InitializeClassSlots();
-    BuildDetailPanel();
-
-    // Designer labels are asset text outside the gathered catalog, so reapply the localized source text.
-    // Designer 라벨은 수집 카탈로그 밖의 에셋 문구이므로 현지화된 원문을 다시 적용합니다.
-    const auto Relabel = [](UButton* Button, const FText& Text)
+    bDetailReady = InitializeDetailPanel();
+    if (!bDetailReady)
     {
-        if (UTextBlock* Label = Button ? Cast<UTextBlock>(Button->GetContent()) : nullptr) Label->SetText(Text);
-    };
-    Relabel(Button_StartGame, NSLOCTEXT("CharacterCreation", "StartGame", "게임 시작"));
-    for (const FCharacterCreationSlotWidgets& SlotPresentation : SlotWidgets)
-    {
-        Relabel(SlotPresentation.ClassInfo, NSLOCTEXT("CharacterCreation", "ClassInfo", "클래스 정보"));
-        Relabel(SlotPresentation.CreateButton, NSLOCTEXT("CharacterCreation", "CreateCharacter", "캐릭터 생성하기"));
+        UE_LOG(LogProjectA, Warning, TEXT("[CharacterCreationWidget] WBP_CharacterCreationWidget is missing required character appearance controls."));
     }
 
     if (FullscreenInputBlocker)
@@ -102,18 +143,6 @@ void UCharacterCreationWidget::NativeOnInitialized()
     if (Button_StartGame)
     {
         Button_StartGame->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleStartGameClicked);
-
-        if (!Text_StartGameStatus && WidgetTree)
-        {
-            if (UOverlay* HeaderOverlay = Cast<UOverlay>(Button_StartGame->GetParent()))
-            {
-                Text_StartGameStatus = WidgetTree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass(), TEXT("Text_StartGameStatus"));
-                UOverlaySlot* StatusSlot = HeaderOverlay->AddChildToOverlay(Text_StartGameStatus);
-                StatusSlot->SetHorizontalAlignment(HAlign_Center);
-                StatusSlot->SetVerticalAlignment(VAlign_Top);
-                StatusSlot->SetPadding(FMargin(0.0f, 96.0f, 0.0f, 0.0f));
-            }
-        }
     }
 
     // Click handler names per party slot, in Create/Prev/Next/Edit/Delete/ClassInfo/PlayerControl order.
@@ -182,344 +211,17 @@ void UCharacterCreationWidget::NativeOnInitialized()
     Theme.StyleHud(Cast<UBorder>(GetWidgetFromName(TEXT("PartyHeader"))));
     Theme.StyleText(Cast<UTextBlock>(GetWidgetFromName(TEXT("PartyHeading"))), true, 28);
     Theme.StyleHud(BottomPanel);
-    Theme.StylePanel(DetailPanel);
+    Theme.StylePanel(ProfessionDetailPanel);
+    Theme.StyleText(ProfessionDetailHeading, true, 26);
+    Theme.StyleText(Cast<UTextBlock>(GetWidgetFromName(TEXT("AppearanceHeading"))), true, 20);
+    Theme.StyleText(Cast<UTextBlock>(GetWidgetFromName(TEXT("ProfessionInfoHeading"))), true, 20);
     Theme.StyleButton(Button_StartGame, true);
-    Theme.StyleButton(DetailSave, true);
+    Theme.StyleButton(ProfessionDetailSave, true);
     for (const FCharacterCreationSlotWidgets& SlotPresentation : SlotWidgets)
     {
         Theme.StyleText(SlotPresentation.Title, true, 23);
+        if (SlotPresentation.Edit) SlotPresentation.Edit->SetToolTipText(FText::FromString(TEXT("이름, 직업, 외형을 설정합니다.")));
     }
-}
-
-void UCharacterCreationWidget::EnsureCodeGeneratedLayout()
-{
-    if (FullscreenInputBlocker || BottomPanel || BottomHorizontalBox)
-    {
-        return;
-    }
-
-    if (Button_Close || Button_StartGame)
-    {
-        UE_LOG(LogProjectA, Warning, TEXT("[CharacterCreationWidget] Background blocker is missing while designer character creation widgets are present."));
-        return;
-    }
-
-    if (!WidgetTree)
-    {
-        UE_LOG(LogProjectA, Warning, TEXT("[CharacterCreationWidget] WidgetTree is not available."));
-        return;
-    }
-
-    UOverlay* RootOverlay = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("CodeGeneratedCharacterCreationOverlay"));
-    FullscreenInputBlocker = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("FullscreenInputBlocker"));
-    BottomPanel = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BottomPanel"));
-    PartySlotsFixedHeightBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("PartySlotsFixedHeightBox"));
-    BottomHorizontalBox = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("BottomHorizontalBox"));
-    Button_StartGame = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("Button_StartGame"));
-    Button_Close = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("Button_Close"));
-
-    if (!RootOverlay || !FullscreenInputBlocker || !BottomPanel || !PartySlotsFixedHeightBox || !BottomHorizontalBox || !Button_StartGame || !Button_Close)
-    {
-        UE_LOG(LogProjectA, Warning, TEXT("[CharacterCreationWidget] Failed to create character creation party slot fallback layout."));
-        return;
-    }
-
-    WidgetTree->RootWidget = RootOverlay;
-
-    RootOverlay->SetVisibility(ESlateVisibility::Visible);
-    ConfigureFullscreenInputBlocker();
-    ConfigurePartySlotsFixedHeight();
-
-    BottomPanel->SetVisibility(ESlateVisibility::Visible);
-    BottomPanel->SetBrushColor(FLinearColor(0.02f, 0.025f, 0.03f, 0.75f));
-
-    UOverlaySlot* InputBlockerSlot = RootOverlay->AddChildToOverlay(FullscreenInputBlocker);
-
-    if (InputBlockerSlot)
-    {
-        InputBlockerSlot->SetHorizontalAlignment(HAlign_Fill);
-        InputBlockerSlot->SetVerticalAlignment(VAlign_Fill);
-    }
-
-    UOverlaySlot* BottomPanelSlot = RootOverlay->AddChildToOverlay(BottomPanel);
-
-    if (BottomPanelSlot)
-    {
-        BottomPanelSlot->SetHorizontalAlignment(HAlign_Fill);
-        BottomPanelSlot->SetVerticalAlignment(VAlign_Bottom);
-    }
-
-    BottomPanel->SetContent(PartySlotsFixedHeightBox);
-
-    USizeBoxSlot* PartySlotsSlot = Cast<USizeBoxSlot>(PartySlotsFixedHeightBox->AddChild(BottomHorizontalBox));
-
-    if (PartySlotsSlot)
-    {
-        PartySlotsSlot->SetHorizontalAlignment(HAlign_Fill);
-        PartySlotsSlot->SetVerticalAlignment(VAlign_Fill);
-        PartySlotsSlot->SetPadding(FMargin(24.0f, 16.0f, 24.0f, 20.0f));
-    }
-
-    UOverlaySlot* StartGameButtonSlot = RootOverlay->AddChildToOverlay(Button_StartGame);
-
-    if (StartGameButtonSlot)
-    {
-        StartGameButtonSlot->SetHorizontalAlignment(HAlign_Center);
-        StartGameButtonSlot->SetVerticalAlignment(VAlign_Top);
-        StartGameButtonSlot->SetPadding(FMargin(0.0f, 28.0f, 0.0f, 0.0f));
-    }
-
-    UTextBlock* StartGameText = WidgetTree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass(), TEXT("Text_StartGame"));
-
-    if (StartGameText)
-    {
-        StartGameText->SetText(NSLOCTEXT("CharacterCreation", "StartGame", "게임 시작"));
-        UButtonSlot* StartGameTextSlot = Cast<UButtonSlot>(Button_StartGame->AddChild(StartGameText));
-
-        if (StartGameTextSlot)
-        {
-            StartGameTextSlot->SetHorizontalAlignment(HAlign_Center);
-            StartGameTextSlot->SetVerticalAlignment(VAlign_Center);
-            StartGameTextSlot->SetPadding(FMargin(36.0f, 12.0f, 36.0f, 12.0f));
-        }
-    }
-
-    UOverlaySlot* CloseButtonSlot = RootOverlay->AddChildToOverlay(Button_Close);
-
-    if (CloseButtonSlot)
-    {
-        CloseButtonSlot->SetHorizontalAlignment(HAlign_Right);
-        CloseButtonSlot->SetVerticalAlignment(VAlign_Top);
-        CloseButtonSlot->SetPadding(FMargin(0.0f, 22.0f, 26.0f, 0.0f));
-    }
-
-    CreateButtonText(Button_Close, FText::FromString(TEXT("X")));
-
-    Text_StartGameStatus = WidgetTree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass(), TEXT("Text_StartGameStatus"));
-    UOverlaySlot* StatusSlot = RootOverlay->AddChildToOverlay(Text_StartGameStatus);
-    StatusSlot->SetHorizontalAlignment(HAlign_Center);
-    StatusSlot->SetVerticalAlignment(VAlign_Top);
-    StatusSlot->SetPadding(FMargin(24.0f, 96.0f, 24.0f, 0.0f));
-
-    auto AddTextToVerticalBox = [this](UVerticalBox* ParentBox, const FName& WidgetName, const FText& Text, const FMargin& SlotPadding, EHorizontalAlignment HorizontalAlignment) -> UTextBlock*
-    {
-        if (!WidgetTree || !ParentBox)
-        {
-            return nullptr;
-        }
-
-        UTextBlock* TextBlock = WidgetTree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass(), WidgetName);
-
-        if (!TextBlock)
-        {
-            return nullptr;
-        }
-
-        TextBlock->SetText(Text);
-        UVerticalBoxSlot* TextSlot = ParentBox->AddChildToVerticalBox(TextBlock);
-
-        if (TextSlot)
-        {
-            TextSlot->SetHorizontalAlignment(HorizontalAlignment);
-            TextSlot->SetPadding(SlotPadding);
-        }
-
-        return TextBlock;
-    };
-
-    auto AddButtonToHorizontalBox = [this](UHorizontalBox* ParentBox, const FName& WidgetName, const FText& Text) -> UButton*
-    {
-        if (!WidgetTree || !ParentBox)
-        {
-            return nullptr;
-        }
-
-        UButton* Button = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), WidgetName);
-
-        if (!Button)
-        {
-            return nullptr;
-        }
-
-        CreateButtonText(Button, Text);
-        UHorizontalBoxSlot* ButtonSlot = ParentBox->AddChildToHorizontalBox(Button);
-
-        if (ButtonSlot)
-        {
-            FSlateChildSize ButtonSize;
-            ButtonSize.SizeRule = ESlateSizeRule::Automatic;
-            ButtonSlot->SetSize(ButtonSize);
-            ButtonSlot->SetVerticalAlignment(VAlign_Center);
-            ButtonSlot->SetPadding(FMargin(2.0f, 0.0f, 2.0f, 0.0f));
-        }
-
-        return Button;
-    };
-
-    auto AddButtonToVerticalBox = [this](UVerticalBox* ParentBox, const FName& WidgetName, const FText& Text, const FMargin& SlotPadding) -> UButton*
-    {
-        if (!WidgetTree || !ParentBox)
-        {
-            return nullptr;
-        }
-
-        UButton* Button = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), WidgetName);
-
-        if (!Button)
-        {
-            return nullptr;
-        }
-
-        CreateButtonText(Button, Text);
-        UVerticalBoxSlot* ButtonSlot = ParentBox->AddChildToVerticalBox(Button);
-
-        if (ButtonSlot)
-        {
-            ButtonSlot->SetHorizontalAlignment(HAlign_Fill);
-            ButtonSlot->SetPadding(SlotPadding);
-        }
-
-        return Button;
-    };
-
-    for (int32 SlotIndex = 0; SlotIndex < FCharacterPartyDraft::Capacity; ++SlotIndex)
-    {
-        const TArray<FName>& Classes = GetAvailablePartyClassIds();
-        const FText DisplayName = Classes.IsEmpty() ? FText::GetEmpty() : GetDisplayNameForClassId(Classes[SlotIndex % Classes.Num()]);
-        UBorder* SlotPanel = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), FName(*FString::Printf(TEXT("SlotPanel_%d"), SlotIndex)));
-        UOverlay* SlotContentOverlay = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), FName(*FString::Printf(TEXT("SlotContentOverlay_%d"), SlotIndex)));
-        UButton* CreateSlotButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), FName(*FString::Printf(TEXT("Button_Slot%d_Create"), SlotIndex)));
-        UVerticalBox* SlotEditorBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), FName(*FString::Printf(TEXT("SlotEditorBox_%d"), SlotIndex)));
-
-        if (!SlotPanel || !SlotContentOverlay || !CreateSlotButton || !SlotEditorBox)
-        {
-            UE_LOG(LogProjectA, Warning, TEXT("[CharacterCreationWidget] Failed to create fallback party slot widgets. SlotIndex: %d"), SlotIndex);
-            continue;
-        }
-
-        SlotPanel->SetVisibility(ESlateVisibility::Visible);
-        SlotPanel->SetBrushColor(FLinearColor(0.08f, 0.09f, 0.1f, 0.95f));
-        SlotPanel->SetPadding(FMargin(12.0f, 10.0f, 12.0f, 12.0f));
-
-        UHorizontalBoxSlot* SlotPanelSlot = BottomHorizontalBox->AddChildToHorizontalBox(SlotPanel);
-
-        if (SlotPanelSlot)
-        {
-            FSlateChildSize SlotSize;
-            SlotSize.SizeRule = ESlateSizeRule::Fill;
-            SlotSize.Value = 1.0f;
-            SlotPanelSlot->SetSize(SlotSize);
-            SlotPanelSlot->SetHorizontalAlignment(HAlign_Fill);
-            SlotPanelSlot->SetVerticalAlignment(VAlign_Fill);
-            SlotPanelSlot->SetPadding(FMargin(8.0f, 0.0f, 8.0f, 0.0f));
-        }
-
-        SlotPanel->SetContent(SlotContentOverlay);
-        CreateButtonText(CreateSlotButton, NSLOCTEXT("CharacterCreation", "CreateCharacter", "캐릭터 생성하기"));
-
-        UOverlaySlot* CreateButtonSlot = SlotContentOverlay->AddChildToOverlay(CreateSlotButton);
-
-        if (CreateButtonSlot)
-        {
-            CreateButtonSlot->SetHorizontalAlignment(HAlign_Center);
-            CreateButtonSlot->SetVerticalAlignment(VAlign_Center);
-        }
-
-        UOverlaySlot* EditorBoxSlot = SlotContentOverlay->AddChildToOverlay(SlotEditorBox);
-
-        if (EditorBoxSlot)
-        {
-            EditorBoxSlot->SetHorizontalAlignment(HAlign_Fill);
-            EditorBoxSlot->SetVerticalAlignment(VAlign_Center);
-        }
-
-        AddTextToVerticalBox(SlotEditorBox, FName(*FString::Printf(TEXT("Text_Slot%d_Title"), SlotIndex)), DisplayName, FMargin(0.0f, 0.0f, 0.0f, 8.0f), HAlign_Center);
-        UHorizontalBox* SelectorBox = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), FName(*FString::Printf(TEXT("SlotSelectorBox_%d"), SlotIndex)));
-
-        if (SelectorBox)
-        {
-            UVerticalBoxSlot* SelectorBoxSlot = SlotEditorBox->AddChildToVerticalBox(SelectorBox);
-
-            if (SelectorBoxSlot)
-            {
-                SelectorBoxSlot->SetHorizontalAlignment(HAlign_Fill);
-                SelectorBoxSlot->SetPadding(FMargin(0.0f, 2.0f, 0.0f, 4.0f));
-            }
-        }
-
-        AddButtonToHorizontalBox(SelectorBox, FName(*FString::Printf(TEXT("Button_Slot%d_Prev"), SlotIndex)), FText::FromString(TEXT("<")));
-        UImage* ClassIcon = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), FName(*FString::Printf(TEXT("Image_Slot%d_ClassIcon"), SlotIndex)));
-
-        if (SelectorBox && ClassIcon)
-        {
-            UHorizontalBoxSlot* IconSlot = SelectorBox->AddChildToHorizontalBox(ClassIcon);
-
-            if (IconSlot)
-            {
-                FSlateChildSize IconSize;
-                IconSize.SizeRule = ESlateSizeRule::Fill;
-                IconSize.Value = 1.0f;
-                IconSlot->SetSize(IconSize);
-                IconSlot->SetHorizontalAlignment(HAlign_Fill);
-                IconSlot->SetVerticalAlignment(VAlign_Fill);
-                IconSlot->SetPadding(FMargin(8.0f, 0.0f, 8.0f, 0.0f));
-            }
-        }
-
-        AddButtonToHorizontalBox(SelectorBox, FName(*FString::Printf(TEXT("Button_Slot%d_Next"), SlotIndex)), FText::FromString(TEXT(">")));
-        AddTextToVerticalBox(SlotEditorBox, FName(*FString::Printf(TEXT("Text_Slot%d_ClassName"), SlotIndex)), DisplayName, FMargin(0.0f, 4.0f, 0.0f, 8.0f), HAlign_Center);
-        UHorizontalBox* ActionBox = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), FName(*FString::Printf(TEXT("SlotActionBox_%d"), SlotIndex)));
-
-        if (ActionBox)
-        {
-            UVerticalBoxSlot* ActionBoxSlot = SlotEditorBox->AddChildToVerticalBox(ActionBox);
-
-            if (ActionBoxSlot)
-            {
-                ActionBoxSlot->SetHorizontalAlignment(HAlign_Center);
-                ActionBoxSlot->SetPadding(FMargin(0.0f, 2.0f, 0.0f, 6.0f));
-            }
-        }
-
-        AddButtonToHorizontalBox(ActionBox, FName(*FString::Printf(TEXT("Button_Slot%d_Edit"), SlotIndex)), NSLOCTEXT("CharacterCreation", "Edit", "수정"));
-        AddButtonToHorizontalBox(ActionBox, FName(*FString::Printf(TEXT("Button_Slot%d_Delete"), SlotIndex)), FText::FromString(TEXT("X")));
-        AddButtonToVerticalBox(SlotEditorBox, FName(*FString::Printf(TEXT("Button_Slot%d_ClassInfo"), SlotIndex)), NSLOCTEXT("CharacterCreation", "ClassInfo", "클래스 정보"), FMargin(0.0f, 0.0f, 0.0f, 0.0f));
-
-        if (SlotIndex < FCharacterPartyDraft::Capacity - 1)
-        {
-            USizeBox* DividerBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), FName(*FString::Printf(TEXT("SlotDividerBox_%d"), SlotIndex)));
-            UBorder* Divider = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), FName(*FString::Printf(TEXT("SlotDivider_%d"), SlotIndex)));
-
-            if (!DividerBox || !Divider)
-            {
-                continue;
-            }
-
-            DividerBox->SetWidthOverride(1.0f);
-            Divider->SetBrushColor(FLinearColor(0.35f, 0.33f, 0.25f, 0.65f));
-
-            UHorizontalBoxSlot* DividerBoxSlot = BottomHorizontalBox->AddChildToHorizontalBox(DividerBox);
-
-            if (DividerBoxSlot)
-            {
-                FSlateChildSize DividerSize;
-                DividerSize.SizeRule = ESlateSizeRule::Automatic;
-                DividerBoxSlot->SetSize(DividerSize);
-                DividerBoxSlot->SetHorizontalAlignment(HAlign_Center);
-                DividerBoxSlot->SetVerticalAlignment(VAlign_Fill);
-            }
-
-            USizeBoxSlot* DividerSlot = Cast<USizeBoxSlot>(DividerBox->AddChild(Divider));
-
-            if (DividerSlot)
-            {
-                DividerSlot->SetHorizontalAlignment(HAlign_Fill);
-                DividerSlot->SetVerticalAlignment(VAlign_Fill);
-            }
-        }
-    }
-
-    UE_LOG(LogProjectA, Warning, TEXT("[CharacterCreationWidget] Character creation party slot fallback layout was created in code."));
 }
 
 void UCharacterCreationWidget::ConfigureFullscreenInputBlocker()
@@ -589,23 +291,8 @@ void UCharacterCreationWidget::SyncDraftProperties()
 
 void UCharacterCreationWidget::InitializeClassSlots()
 {
-    PartyDraft.Reset(GetAvailablePartyClassIds(), !HasDeferredSlotCreationWidgets());
+    PartyDraft.Reset(GetAvailablePartyClassIds(), false);
     SyncDraftProperties();
-}
-
-void UCharacterCreationWidget::BuildPlayerControlButtons()
-{
-    if (!WidgetTree) return;
-    for (int32 SlotIndex = 0; SlotIndex < SlotWidgets.Num(); ++SlotIndex)
-    {
-        FCharacterCreationSlotWidgets& SlotPresentation = SlotWidgets[SlotIndex];
-        if (SlotPresentation.PlayerControl) continue;
-        UHorizontalBox* Actions = SlotPresentation.Edit ? Cast<UHorizontalBox>(SlotPresentation.Edit->GetParent()) : nullptr;
-        if (!Actions) continue;
-        SlotPresentation.PlayerControl = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), FName(*FString::Printf(TEXT("Button_Slot%d_PlayerControl"), SlotIndex)));
-        CreateButtonText(SlotPresentation.PlayerControl, NSLOCTEXT("CharacterCreation", "PlayerControl", "직접 조작"));
-        Actions->AddChildToHorizontalBox(SlotPresentation.PlayerControl)->SetPadding(FMargin(2.0f, 0.0f));
-    }
 }
 
 bool UCharacterCreationWidget::SelectPlayerControlledSlot(int32 SlotIndex)
@@ -711,20 +398,30 @@ void UCharacterCreationWidget::SetSlotClass(int32 SlotIndex, FName ClassId)
     }
     RefreshSlotVisibility(SlotIndex);
 
-    if (IsSlotCreated(SlotIndex))
-    {
-        UpdatePreviewStageSlot(SlotIndex, ClassId);
-    }
-    else
+    // Closing the editor refreshes the model once, after both class and appearance have been saved.
+    // 수정창을 닫을 때 직업과 외형을 모두 저장한 뒤 모델을 한 번만 갱신합니다.
+    if (!IsSlotCreated(SlotIndex))
     {
         ClearPreviewStageSlot(SlotIndex);
+    }
+    else if (DetailSlot != SlotIndex)
+    {
+        UpdatePreviewStageSlot(SlotIndex, ClassId);
     }
     RefreshPlayerControlSelection();
 }
 
 void UCharacterCreationWidget::CreateCharacterInSlot(int32 SlotIndex)
 {
-    if (!PartyDraft.Create(SlotIndex)) return;
+    if (PartyDraft.IsCreated(SlotIndex) || !PartyDraft.Create(SlotIndex)) return;
+    const UCharacterAppearanceCatalog* Catalog = GetAppearanceCatalog(PartyDraft.GetSlot(SlotIndex)->ClassId);
+    if (Catalog && Catalog->CreationPresets.IsValidIndex(SlotIndex))
+    {
+        const FCharacterAppearanceSelection& Preset = Catalog->CreationPresets[SlotIndex];
+        FText Error;
+        if (Catalog->ValidateSelection(Preset, Error)) PartyDraft.SetAppearance(SlotIndex, Preset);
+        else UE_LOG(LogProjectA, Warning, TEXT("Invalid character preset in slot %d: %s"), SlotIndex, *Error.ToString());
+    }
     SyncDraftProperties();
     SetSlotClass(SlotIndex, SlotClassIds[SlotIndex]);
     UE_LOG(LogProjectA, Log, TEXT("[CharacterCreationWidget] Character created. SlotIndex: %d, ClassId: %s"), SlotIndex, *SlotClassIds[SlotIndex].ToString());
@@ -765,11 +462,6 @@ bool UCharacterCreationWidget::IsSlotCreated(int32 SlotIndex) const
     return PartyDraft.IsCreated(SlotIndex);
 }
 
-bool UCharacterCreationWidget::HasDeferredSlotCreationWidgets() const
-{
-    return SlotWidgets.ContainsByPredicate([](const FCharacterCreationSlotWidgets& SlotPresentation) { return SlotPresentation.CreateButton || SlotPresentation.EditorBox; });
-}
-
 FText UCharacterCreationWidget::GetDisplayNameForClassId(FName ClassId) const
 {
     const UProfessionBase* Definition = UProfessionBase::FindProfession(ClassId);
@@ -788,7 +480,7 @@ void UCharacterCreationWidget::UpdatePreviewStageSlot(int32 SlotIndex, FName Cla
     {
         PreviewStage->SetPreviewActorForSlot(SlotIndex, ClassId);
         const FRunPartyMember* Member = PartyDraft.GetSlot(SlotIndex);
-        if (Member) PreviewStage->SetPreviewAppearance(SlotIndex, GetAppearanceCatalog(ClassId), Member->Appearance);
+        if (Member) PreviewStage->SetPreviewAppearance(SlotIndex, GetAppearanceCatalog(ClassId), Member->Appearance, ClassId);
     }
 }
 
@@ -798,60 +490,6 @@ void UCharacterCreationWidget::ClearPreviewStageSlot(int32 SlotIndex)
     {
         PreviewStage->ClearPreviewActorForSlot(SlotIndex);
     }
-}
-
-UButton* UCharacterCreationWidget::CreateButton(UVerticalBox* ParentBox, const FText& ButtonText)
-{
-    if (!WidgetTree || !ParentBox)
-    {
-        return nullptr;
-    }
-
-    UButton* NewButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass());
-
-    if (!NewButton)
-    {
-        return nullptr;
-    }
-
-    CreateButtonText(NewButton, ButtonText);
-
-    UVerticalBoxSlot* ButtonSlot = ParentBox->AddChildToVerticalBox(NewButton);
-
-    if (ButtonSlot)
-    {
-        ButtonSlot->SetHorizontalAlignment(HAlign_Fill);
-        ButtonSlot->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 4.0f));
-    }
-
-    return NewButton;
-}
-
-UTextBlock* UCharacterCreationWidget::CreateButtonText(UButton* ParentButton, const FText& ButtonText)
-{
-    if (!WidgetTree || !ParentButton)
-    {
-        return nullptr;
-    }
-
-    UTextBlock* ButtonTextBlock = WidgetTree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass());
-
-    if (!ButtonTextBlock)
-    {
-        return nullptr;
-    }
-
-    ButtonTextBlock->SetText(ButtonText);
-    UButtonSlot* ButtonSlot = Cast<UButtonSlot>(ParentButton->AddChild(ButtonTextBlock));
-
-    if (ButtonSlot)
-    {
-        ButtonSlot->SetHorizontalAlignment(HAlign_Center);
-        ButtonSlot->SetVerticalAlignment(VAlign_Center);
-        ButtonSlot->SetPadding(FMargin(12.0f, 8.0f, 12.0f, 8.0f));
-    }
-
-    return ButtonTextBlock;
 }
 
 void UCharacterCreationWidget::HandleCloseClicked()
@@ -1100,121 +738,55 @@ void UCharacterCreationWidget::RequestStartGame()
     }
 }
 
-void UCharacterCreationWidget::BuildDetailPanel()
+bool UCharacterCreationWidget::InitializeDetailPanel()
 {
-    if (!WidgetTree || !WidgetTree->RootWidget || DetailPanel)
+    DetailUnderlyingRoot = GetWidgetFromName(TEXT("MainOverlay"));
+    if (!DetailUnderlyingRoot || !ProfessionOverlay || !ProfessionDetailPanel ||
+        !ProfessionDetailHeading || !CharacterDetailScroll || !AppearanceEditor ||
+        !ProfessionNameInput || !ProfessionClassSelect || !ProfessionDetailText ||
+        !ProfessionDetailError || !ProfessionDetailSave || !ProfessionDetailClose ||
+        !AppearanceReset || !AppearanceZoom || !AppearanceZoomLabel)
     {
-        return;
+        return false;
     }
-    DetailUnderlyingRoot = WidgetTree->RootWidget;
-    UOverlay* Root = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("ProfessionOverlay"));
-    WidgetTree->RootWidget = Root;
-    UOverlaySlot* UnderlyingSlot = Root->AddChildToOverlay(DetailUnderlyingRoot);
-    UnderlyingSlot->SetHorizontalAlignment(HAlign_Fill);
-    UnderlyingSlot->SetVerticalAlignment(VAlign_Fill);
-    DetailBackdrop = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ProfessionDetailBackdrop"));
-    DetailBackdrop->SetBrushColor(FLinearColor::Transparent);
-    UOverlaySlot* BackdropSlot = Root->AddChildToOverlay(DetailBackdrop);
-    BackdropSlot->SetHorizontalAlignment(HAlign_Fill);
-    BackdropSlot->SetVerticalAlignment(VAlign_Fill);
-    DetailBackdrop->SetVisibility(ESlateVisibility::Collapsed);
-    DetailPanel = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ProfessionDetailPanel"));
-    DetailPanel->SetBrushColor(FLinearColor(0.025f, 0.035f, 0.05f, 0.98f));
-    DetailPanel->SetPadding(FMargin(24.0f));
-    UOverlaySlot* DetailOverlaySlot = Root->AddChildToOverlay(DetailPanel);
-    DetailOverlaySlot->SetHorizontalAlignment(HAlign_Right);
-    DetailOverlaySlot->SetVerticalAlignment(VAlign_Fill);
-    DetailOverlaySlot->SetPadding(FMargin(24.0f));
-    USizeBox* Size = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
-    Size->SetWidthOverride(420.0f);
-    DetailPanel->SetContent(Size);
-    UVerticalBox* PanelContent = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
-    Size->SetContent(PanelContent);
-    UTextBlock* Heading = WidgetTree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass());
-    Heading->SetText(NSLOCTEXT("CharacterCreation", "CharacterSettings", "캐릭터 설정"));
-    UDemonicUITheme::Get().StyleText(Heading, true, 24);
-    PanelContent->AddChildToVerticalBox(Heading)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 12.0f));
-    UScrollBox* Scroll = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("CharacterDetailScroll"));
-    Scroll->SetConsumeMouseWheel(EConsumeMouseWheel::Always);
-    PanelContent->AddChildToVerticalBox(Scroll)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-    UVerticalBox* Content = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
-    Scroll->AddChild(Content);
-    const auto AddLabel = [this, Content](const FText& Text)
+
+    ProfessionOverlay->SetVisibility(ESlateVisibility::Collapsed);
+    ProfessionDetailPanel->SetVisibility(ESlateVisibility::Collapsed);
+    CharacterDetailScroll->SetConsumeMouseWheel(EConsumeMouseWheel::Always);
+    ProfessionNameInput->SetHintText(FText::FromString(TEXT("캐릭터 이름")));
+    ProfessionClassSelect->OnSelectionChanged.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleDetailClassChanged);
+    ProfessionDetailSave->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::SaveSlotDetails);
+    ProfessionDetailClose->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::CloseSlotDetails);
+    AppearanceReset->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleResetAppearance);
+    AppearanceZoom->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleToggleZoom);
+
+    AppearanceSelectors.SetNum(UE_ARRAY_COUNT(AppearanceFields));
+    for (int32 Index = 0; Index < AppearanceSelectors.Num(); ++Index)
     {
-        UTextBlock* Label = WidgetTree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass());
-        Label->SetText(Text);
-        UDemonicUITheme::Get().StyleText(Label, false, 16);
-        Content->AddChildToVerticalBox(Label)->SetPadding(FMargin(0.0f, 6.0f));
-    };
-    AddLabel(NSLOCTEXT("CharacterCreation", "Name", "이름"));
-    DetailName = WidgetTree->ConstructWidget<UEditableTextBox>(UEditableTextBox::StaticClass(), TEXT("ProfessionNameInput"));
-    DetailName->SetHintText(NSLOCTEXT("CharacterCreation", "NameHint", "캐릭터 이름"));
-    Content->AddChildToVerticalBox(DetailName)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 12.0f));
-    AddLabel(NSLOCTEXT("CharacterCreation", "Profession", "직업"));
-    DetailClass = WidgetTree->ConstructWidget<UDemonicComboBoxString>(UDemonicComboBoxString::StaticClass(), TEXT("ProfessionClassSelect"));
-    for (FName ClassId : GetAvailablePartyClassIds())
-    {
-        DetailClass->AddOption(GetDisplayNameForClassId(ClassId).ToString());
+        const FString Prefix = FString::Printf(TEXT("Appearance%s"), AppearanceFields[Index].Key);
+        const auto Find = [this, &Prefix](const TCHAR* Suffix) { return GetWidgetFromName(FName(*(Prefix + Suffix))); };
+        FAppearanceSelectorWidgets& Row = AppearanceSelectors[Index];
+        Row.Controls = Find(TEXT("Controls"));
+        Row.Name = Cast<UTextBlock>(Find(TEXT("Name")));
+        Row.Position = Cast<UTextBlock>(Find(TEXT("Position")));
+        UAppearanceCycleButton* Previous = Cast<UAppearanceCycleButton>(Find(TEXT("Previous")));
+        UAppearanceCycleButton* Next = Cast<UAppearanceCycleButton>(Find(TEXT("Next")));
+        if (!Row.Controls || !Row.Name || !Row.Position ||
+            !Previous || !Next)
+        {
+            UE_LOG(LogProjectA, Warning, TEXT("[CharacterCreationWidget] Incomplete appearance row %s."), *Prefix);
+            return false;
+        }
+        Previous->BindAction(FSimpleDelegate::CreateUObject(this, &UCharacterCreationWidget::ChangeAppearanceOption, Index, -1));
+        Next->BindAction(FSimpleDelegate::CreateUObject(this, &UCharacterCreationWidget::ChangeAppearanceOption, Index, 1));
     }
-    DetailClass->OnSelectionChanged.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleDetailClassChanged);
-    Content->AddChildToVerticalBox(DetailClass)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 12.0f));
-    AddLabel(NSLOCTEXT("CharacterCreation", "Body", "몸체"));
-    UHorizontalBox* BodyControls = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("AppearanceBodyControls"));
-    Content->AddChildToVerticalBox(BodyControls)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 4.0f));
-    DetailPreviousBody = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("AppearanceBodyPrevious"));
-    DetailNextBody = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("AppearanceBodyNext"));
-    CreateButtonText(DetailPreviousBody, FText::FromString(TEXT("◀")));
-    CreateButtonText(DetailNextBody, FText::FromString(TEXT("▶")));
-    DetailPreviousBody->SetToolTipText(NSLOCTEXT("CharacterCreation", "PreviousBody", "이전 몸체"));
-    DetailNextBody->SetToolTipText(NSLOCTEXT("CharacterCreation", "NextBody", "다음 몸체"));
-    USizeBox* PreviousBodySize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
-    PreviousBodySize->SetWidthOverride(64.0f);
-    PreviousBodySize->SetContent(DetailPreviousBody);
-    BodyControls->AddChildToHorizontalBox(PreviousBodySize);
-    DetailBodyName = WidgetTree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass(), TEXT("AppearanceBodyName"));
-    DetailBodyName->SetJustification(ETextJustify::Center);
-    DetailBodyName->SetAutoWrapText(true);
-    UDemonicUITheme::Get().StyleText(DetailBodyName, false, 20);
-    UHorizontalBoxSlot* BodyNameSlot = BodyControls->AddChildToHorizontalBox(DetailBodyName);
-    BodyNameSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-    BodyNameSlot->SetVerticalAlignment(VAlign_Center);
-    BodyNameSlot->SetPadding(FMargin(12.0f, 0.0f));
-    USizeBox* NextBodySize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
-    NextBodySize->SetWidthOverride(64.0f);
-    NextBodySize->SetContent(DetailNextBody);
-    BodyControls->AddChildToHorizontalBox(NextBodySize);
-    DetailPreviousBody->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandlePreviousBody);
-    DetailNextBody->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleNextBody);
-    DetailBodyPosition = WidgetTree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass(), TEXT("AppearanceBodyPosition"));
-    DetailBodyPosition->SetJustification(ETextJustify::Center);
-    UDemonicUITheme::Get().StyleText(DetailBodyPosition, false, 14);
-    Content->AddChildToVerticalBox(DetailBodyPosition)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 8.0f));
-    DetailResetBody = CreateButton(Content, NSLOCTEXT("CharacterCreation", "ResetBody", "기본 몸체로 초기화"));
-    DetailResetBody->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleResetBody);
-    AddLabel(NSLOCTEXT("CharacterCreation", "Preview", "미리보기"));
-    UTextBlock* RotationHint = WidgetTree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass(), TEXT("AppearanceRotationHint"));
-    RotationHint->SetText(NSLOCTEXT("CharacterCreation", "RotationHint", "캐릭터가 보이는 영역을 우클릭한 채 좌우로 드래그하여 회전"));
-    RotationHint->SetAutoWrapText(true);
-    UDemonicUITheme::Get().StyleText(RotationHint, false, 14);
-    Content->AddChildToVerticalBox(RotationHint)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 12.0f));
-    AddLabel(NSLOCTEXT("CharacterCreation", "ProfessionInfo", "직업 정보"));
-    DetailText = WidgetTree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass(), TEXT("ProfessionDetailText"));
-    DetailText->SetAutoWrapText(true);
-    Content->AddChildToVerticalBox(DetailText)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 16.0f));
-    DetailError = WidgetTree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass(), TEXT("ProfessionDetailError"));
-    DetailError->SetColorAndOpacity(FLinearColor(1.0f, 0.45f, 0.35f));
-    DetailError->SetAutoWrapText(true);
-    PanelContent->AddChildToVerticalBox(DetailError)->SetPadding(FMargin(0.0f, 8.0f));
-    DetailSave = CreateButton(PanelContent, NSLOCTEXT("CharacterCreation", "Save", "저장"));
-    DetailSave->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::SaveSlotDetails);
-    UButton* Close = CreateButton(PanelContent, NSLOCTEXT("CharacterCreation", "CloseCancel", "닫기 / 취소"));
-    Close->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::CloseSlotDetails);
-    DetailPanel->SetVisibility(ESlateVisibility::Collapsed);
+    return true;
 }
 
 void UCharacterCreationWidget::ShowSlotDetails(int32 SlotIndex, bool bEditable)
 {
-    if (!DetailPanel || !IsSlotCreated(SlotIndex) || !SlotClassIds.IsValidIndex(SlotIndex))
+    if (!bDetailReady || !IsSlotCreated(SlotIndex) ||
+        !SlotClassIds.IsValidIndex(SlotIndex))
     {
         return;
     }
@@ -1223,46 +795,51 @@ void UCharacterCreationWidget::ShowSlotDetails(int32 SlotIndex, bool bEditable)
     if (!Member || !Member->bCreated) return;
     DetailSlot = SlotIndex;
     bDetailEditable = bEditable;
+    ProfessionDetailHeading->SetText(FText::FromString(bEditable ? TEXT("캐릭터 설정") : TEXT("클래스 정보")));
+    AppearanceEditor->SetVisibility(bEditable ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     PendingClassId = Member->ClassId;
     PendingAppearance = Member->Appearance;
-    DetailError->SetText(FText::GetEmpty());
-    DetailName->SetText(GetPartyMembers()[SlotIndex].CharacterName);
-    DetailName->SetIsReadOnly(!bEditable);
+    ProfessionDetailError->SetText(FText::GetEmpty());
+    ProfessionNameInput->SetText(GetPartyMembers()[SlotIndex].CharacterName);
+    ProfessionNameInput->SetIsReadOnly(!bEditable);
     bUpdatingDetail = true;
-    // Rebuild string-backed profession labels after returning from a language change in Options.
-    // 설정에서 언어를 바꾼 뒤 돌아왔을 때 문자열 기반 직업 선택 문구를 다시 구성합니다.
-    DetailClass->ClearOptions();
-    for (FName ClassId : GetAvailablePartyClassIds()) DetailClass->AddOption(GetDisplayNameForClassId(ClassId).ToString());
-    DetailClass->SetSelectedIndex(GetAvailablePartyClassIds().IndexOfByKey(PendingClassId));
+    ProfessionClassSelect->ClearOptions();
+    for (FName ClassId : GetAvailablePartyClassIds()) ProfessionClassSelect->AddOption(GetDisplayNameForClassId(ClassId).ToString());
+    ProfessionClassSelect->SetSelectedIndex(GetAvailablePartyClassIds().IndexOfByKey(PendingClassId));
     bUpdatingDetail = false;
-    DetailClass->SetIsEnabled(bEditable);
-    DetailText->SetText(PartyDefinition ? PartyDefinition->GetProfessionDetails(SlotClassIds[SlotIndex]) : FText::GetEmpty());
-    DetailSave->SetVisibility(bEditable ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-    RefreshBodySelector();
+    ProfessionClassSelect->SetIsEnabled(bEditable);
+    ProfessionDetailText->SetText(PartyDefinition ? PartyDefinition->GetProfessionDetails(SlotClassIds[SlotIndex]) : FText::GetEmpty());
+    ProfessionDetailSave->SetVisibility(bEditable ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    RefreshAppearanceSelectors();
     DetailUnderlyingVisibility = DetailUnderlyingRoot->GetVisibility();
     DetailUnderlyingRoot->SetVisibility(ESlateVisibility::Collapsed);
-    DetailBackdrop->SetVisibility(ESlateVisibility::Visible);
-    DetailPanel->SetVisibility(ESlateVisibility::Visible);
+    ProfessionOverlay->SetVisibility(ESlateVisibility::Visible);
+    ProfessionDetailPanel->SetVisibility(ESlateVisibility::Visible);
+    CharacterDetailScroll->ScrollToStart();
     RefreshDetailPreview(true);
     if (AMainMenuPreviewStage* Stage = GetPreviewStage()) Stage->SetFocusedPreviewSlot(DetailSlot);
     if (bEditable)
     {
-        DetailName->SetKeyboardFocus();
+        ProfessionNameInput->SetKeyboardFocus();
     }
 }
 
 void UCharacterCreationWidget::HandleDetailClassChanged(FString SelectedItem, ESelectInfo::Type SelectionType)
 {
-    if (bUpdatingDetail || !bDetailEditable || DetailSlot == INDEX_NONE) return;
-    const int32 Index = DetailClass->GetSelectedIndex();
+    if (bUpdatingDetail || !bDetailEditable ||
+        DetailSlot == INDEX_NONE)
+    {
+        return;
+    }
+    const int32 Index = ProfessionClassSelect->GetSelectedIndex();
     if (GetAvailablePartyClassIds().IsValidIndex(Index) && PartyDefinition)
     {
         const FName ClassId = GetAvailablePartyClassIds()[Index];
         if (PendingClassId != ClassId) PendingAppearance.ItemIds.Reset();
         PendingClassId = ClassId;
-        DetailText->SetText(PartyDefinition->GetProfessionDetails(ClassId));
-        DetailError->SetText(FText::GetEmpty());
-        RefreshBodySelector();
+        ProfessionDetailText->SetText(PartyDefinition->GetProfessionDetails(ClassId));
+        ProfessionDetailError->SetText(FText::GetEmpty());
+        RefreshAppearanceSelectors();
         RefreshDetailPreview(true);
     }
 }
@@ -1273,52 +850,83 @@ UCharacterAppearanceCatalog* UCharacterCreationWidget::GetAppearanceCatalog(FNam
     return PartyDefinition && PartyDefinition->ResolveProfession(ClassId, Definition) ? Definition.AppearanceCatalog.Get() : nullptr;
 }
 
-void UCharacterCreationWidget::RefreshBodySelector()
+void UCharacterCreationWidget::RefreshAppearanceSelectors()
 {
-    if (!DetailBodyName || !DetailBodyPosition || !DetailPreviousBody || !DetailNextBody || !DetailResetBody) return;
     const UCharacterAppearanceCatalog* Catalog = GetAppearanceCatalog(PendingClassId);
-    const FCharacterAppearanceBodyVariant* Body = Catalog ? Catalog->FindBodyVariant(PendingAppearance.BodyId) : nullptr;
-    const int32 BodyCount = Catalog ? Catalog->BodyVariants.Num() : 0;
-    const int32 BodyIndex = Body ? Catalog->BodyVariants.IndexOfByPredicate([Body](const FCharacterAppearanceBodyVariant& Variant) { return Variant.BodyId == Body->BodyId; }) : INDEX_NONE;
-    DetailBodyName->SetText(Body ? ProjectALocalization::Content(Catalog->GetPathName() + TEXT(".Body.") + Body->BodyId.ToString() + TEXT(".Name"), Body->DisplayName) : NSLOCTEXT("CharacterCreation", "DefaultBody", "기본 몸체"));
-    DetailBodyPosition->SetText(BodyIndex != INDEX_NONE ? FText::Format(NSLOCTEXT("CharacterCreation", "BodyPosition", "{0} / {1}"), FText::AsNumber(BodyIndex + 1), FText::AsNumber(BodyCount)) : FText::GetEmpty());
-    DetailPreviousBody->SetIsEnabled(bDetailEditable && BodyCount > 1);
-    DetailNextBody->SetIsEnabled(bDetailEditable && BodyCount > 1);
-    DetailResetBody->SetVisibility(bDetailEditable && BodyCount > 0 ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    bool bHasChoices = false;
+    for (int32 Index = 0; Index < AppearanceSelectors.Num(); ++Index)
+    {
+        const FAppearanceSelectorWidgets& Row = AppearanceSelectors[Index];
+        TArray<FCharacterStyleOption> Options;
+        const int32 Current = Catalog ? GetAppearanceChoices(*Catalog, PendingAppearance, AppearanceFields[Index], Options) : INDEX_NONE;
+        Row.Controls->SetVisibility(Options.Num() > 1 ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+        if (Options.Num() < 2) continue;
+
+        bHasChoices = true;
+        Row.Name->SetText(Options.IsValidIndex(Current) ? Options[Current].DisplayName : FText::FromString(TEXT("다시 선택")));
+        Row.Position->SetText(FText::FromString(FString::Printf(TEXT("%d / %d"), Current + 1, Options.Num())));
+    }
+    AppearanceReset->SetIsEnabled(bHasChoices);
 }
 
-void UCharacterCreationWidget::ChangeBodyVariant(int32 Direction)
+void UCharacterCreationWidget::ChangeAppearanceOption(int32 FieldIndex, int32 Direction)
+{
+    if (!bDetailEditable || bUpdatingDetail ||
+        DetailSlot == INDEX_NONE || !AppearanceSelectors.IsValidIndex(FieldIndex))
+    {
+        return;
+    }
+
+    const UCharacterAppearanceCatalog* Catalog = GetAppearanceCatalog(PendingClassId);
+    if (!Catalog) return;
+    const FAppearanceField& Field = AppearanceFields[FieldIndex];
+    TArray<FCharacterStyleOption> Options;
+    const int32 Current = GetAppearanceChoices(*Catalog, PendingAppearance, Field, Options);
+    if (Options.Num() < 2) return;
+
+    const int32 Next = Current == INDEX_NONE ? 0 : (Current + Direction + Options.Num()) % Options.Num();
+    FCharacterAppearanceSelection Selection = PendingAppearance;
+    Selection.*Field.Id = Options[Next].Id;
+    // Body and face changes invalidate only their dependent mesh choices.
+    // 체형과 얼굴을 바꿀 때는 해당 메시와 호환되어야 하는 하위 선택만 초기화합니다.
+    if (Field.Id == &FCharacterAppearanceSelection::BodyId) Selection.FaceId = NAME_None;
+    if (Field.Id == &FCharacterAppearanceSelection::BodyId || Field.Id == &FCharacterAppearanceSelection::FaceId) Selection.HairId = NAME_None;
+    PreviewSelection(MoveTemp(Selection));
+}
+
+void UCharacterCreationWidget::HandleResetAppearance()
+{
+    if (!bDetailEditable || DetailSlot == INDEX_NONE) return;
+    FCharacterAppearanceSelection Selection;
+    Selection.ItemIds = PendingAppearance.ItemIds;
+    PreviewSelection(MoveTemp(Selection));
+}
+
+void UCharacterCreationWidget::PreviewSelection(FCharacterAppearanceSelection Selection)
 {
     const UCharacterAppearanceCatalog* Catalog = GetAppearanceCatalog(PendingClassId);
-    if (!bDetailEditable || bUpdatingDetail || DetailSlot == INDEX_NONE || !Catalog || Catalog->BodyVariants.Num() < 2 || Direction == 0) return;
-    const FCharacterAppearanceBodyVariant* Body = Catalog->FindBodyVariant(PendingAppearance.BodyId);
-    const int32 CurrentIndex = Body ? Catalog->BodyVariants.IndexOfByPredicate([Body](const FCharacterAppearanceBodyVariant& Variant) { return Variant.BodyId == Body->BodyId; }) : INDEX_NONE;
-    const int32 BodyCount = Catalog->BodyVariants.Num();
-    // Stable body identifiers and catalog order support adding more body variants without UI changes.
-    // 안정적인 몸체 식별자와 카탈로그 순서를 사용하여 UI 변경 없이 몸체 종류를 추가할 수 있습니다.
-    const int32 NextIndex = CurrentIndex == INDEX_NONE ? 0 : (CurrentIndex + (Direction > 0 ? 1 : -1) + BodyCount) % BodyCount;
-    FCharacterAppearanceSelection Selection = PendingAppearance;
-    Selection.BodyId = Catalog->BodyVariants[NextIndex].BodyId;
+    if (!Catalog) return;
     FText Error;
     if (!Catalog->ValidateSelection(Selection, Error))
     {
-        DetailError->SetText(Error);
+        ProfessionDetailError->SetText(Error);
         return;
     }
     PendingAppearance = MoveTemp(Selection);
-    DetailError->SetText(FText::GetEmpty());
-    RefreshBodySelector();
+    ProfessionDetailError->SetText(FText::GetEmpty());
+    RefreshAppearanceSelectors();
     RefreshDetailPreview(false);
 }
 
-void UCharacterCreationWidget::HandlePreviousBody()
+void UCharacterCreationWidget::HandleToggleZoom()
 {
-    ChangeBodyVariant(-1);
-}
-
-void UCharacterCreationWidget::HandleNextBody()
-{
-    ChangeBodyVariant(1);
+    if (!bDetailEditable || DetailSlot == INDEX_NONE) return;
+    if (AMainMenuPreviewStage* Stage = GetPreviewStage())
+    {
+        bFaceZoom = !bFaceZoom;
+        Stage->SetFaceZoom(bFaceZoom);
+        AppearanceZoomLabel->SetText(FText::FromString(bFaceZoom ? TEXT("전신 보기") : TEXT("얼굴 확대")));
+    }
 }
 
 void UCharacterCreationWidget::RefreshDetailPreview(bool bReplaceActor)
@@ -1327,23 +935,20 @@ void UCharacterCreationWidget::RefreshDetailPreview(bool bReplaceActor)
     AMainMenuPreviewStage* Stage = GetPreviewStage();
     if (!Stage) return;
     if (bReplaceActor) Stage->SetPreviewActorForSlot(DetailSlot, PendingClassId);
-    if (!Stage->SetPreviewAppearance(DetailSlot, GetAppearanceCatalog(PendingClassId), PendingAppearance)) DetailError->SetText(NSLOCTEXT("CharacterCreation", "BodyUnavailable", "몸체를 표시할 수 없습니다. 선택을 다시 확인해 주세요."));
-}
-
-void UCharacterCreationWidget::HandleResetBody()
-{
-    if (!bDetailEditable || DetailSlot == INDEX_NONE) return;
-    PendingAppearance.BodyId = NAME_None;
-    DetailError->SetText(FText::GetEmpty());
-    RefreshBodySelector();
-    RefreshDetailPreview(false);
+    if (!Stage->SetPreviewAppearance(DetailSlot, GetAppearanceCatalog(PendingClassId), PendingAppearance, PendingClassId))
+    {
+        ProfessionDetailError->SetText(FText::FromString(TEXT("몸체를 표시할 수 없습니다. 선택을 다시 확인해 주세요.")));
+    }
 }
 
 FReply UCharacterCreationWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
     // Start on the preview backdrop only; form controls keep their normal mouse behavior.
     // 미리보기 배경에서만 회전을 시작하고 설정 입력 요소는 기존 마우스 동작을 유지합니다.
-    if (InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton && !InMouseEvent.IsTouchEvent() && IsActivated() && DetailSlot != INDEX_NONE && DetailPanel && DetailPanel->IsVisible() && InGeometry.IsUnderLocation(InMouseEvent.GetScreenSpacePosition()) && !DetailPanel->GetCachedGeometry().IsUnderLocation(InMouseEvent.GetScreenSpacePosition()))
+    if (InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton && !InMouseEvent.IsTouchEvent() &&
+        IsActivated() && DetailSlot != INDEX_NONE && ProfessionDetailPanel && ProfessionDetailPanel->IsVisible() &&
+        InGeometry.IsUnderLocation(InMouseEvent.GetScreenSpacePosition()) &&
+        !ProfessionDetailPanel->GetCachedGeometry().IsUnderLocation(InMouseEvent.GetScreenSpacePosition()))
     {
         if (GetPreviewStage())
         {
@@ -1408,27 +1013,29 @@ void UCharacterCreationWidget::StopPreviewRotation()
 
 void UCharacterCreationWidget::SaveSlotDetails()
 {
-    if (!bDetailEditable || DetailSlot == INDEX_NONE || !IsSlotCreated(DetailSlot))
+    if (!bDetailEditable || DetailSlot == INDEX_NONE ||
+        !IsSlotCreated(DetailSlot))
     {
         return;
     }
-    const FString Name = DetailName->GetText().ToString().TrimStartAndEnd();
-    const int32 Index = DetailClass->GetSelectedIndex();
+    const FString Name = ProfessionNameInput->GetText().ToString().TrimStartAndEnd();
+    const int32 Index = ProfessionClassSelect->GetSelectedIndex();
     FProfessionDefinition Definition;
     if (Name.IsEmpty() || Name.Len() > 32)
     {
-        DetailError->SetText(NSLOCTEXT("CharacterCreation", "InvalidName", "이름은 1~32자로 입력해 주세요."));
+        ProfessionDetailError->SetText(FText::FromString(TEXT("이름은 1~32자로 입력해 주세요.")));
         return;
     }
-    if (!GetAvailablePartyClassIds().IsValidIndex(Index) || !PartyDefinition || !PartyDefinition->ResolveProfession(GetAvailablePartyClassIds()[Index], Definition))
+    if (!GetAvailablePartyClassIds().IsValidIndex(Index) || !PartyDefinition ||
+        !PartyDefinition->ResolveProfession(GetAvailablePartyClassIds()[Index], Definition))
     {
-        DetailError->SetText(NSLOCTEXT("CharacterCreation", "InvalidProfessionCombat", "직업 전투 설정을 확인해 주세요."));
+        ProfessionDetailError->SetText(FText::FromString(TEXT("직업 전투 설정을 확인해 주세요.")));
         return;
     }
     FText AppearanceError;
     if (Definition.AppearanceCatalog && !Definition.AppearanceCatalog->ValidateSelection(PendingAppearance, AppearanceError))
     {
-        DetailError->SetText(AppearanceError);
+        ProfessionDetailError->SetText(AppearanceError);
         return;
     }
     SetSlotCharacterName(DetailSlot, FText::FromString(Name));
@@ -1445,11 +1052,18 @@ void UCharacterCreationWidget::CloseSlotDetails()
     bDetailEditable = false;
     PendingAppearance = FCharacterAppearanceSelection();
     PendingClassId = NAME_None;
-    if (AMainMenuPreviewStage* Stage = GetPreviewStage()) Stage->ClearPreviewFocus();
-    if (DetailPanel)
+    bFaceZoom = false;
+    if (AMainMenuPreviewStage* Stage = GetPreviewStage())
     {
-        DetailPanel->SetVisibility(ESlateVisibility::Collapsed);
-        DetailBackdrop->SetVisibility(ESlateVisibility::Collapsed);
+        Stage->SetFaceZoom(false);
+        Stage->ClearPreviewFocus();
+    }
+    if (bDetailReady)
+    {
+        AppearanceZoomLabel->SetText(FText::FromString(TEXT("얼굴 확대")));
+        CharacterDetailScroll->ScrollWidgetIntoView(nullptr);
+        ProfessionDetailPanel->SetVisibility(ESlateVisibility::Collapsed);
+        ProfessionOverlay->SetVisibility(ESlateVisibility::Collapsed);
         if (PreviousSlot != INDEX_NONE) DetailUnderlyingRoot->SetVisibility(DetailUnderlyingVisibility);
     }
     if (IsSlotCreated(PreviousSlot)) UpdatePreviewStageSlot(PreviousSlot, PartyDraft.GetSlot(PreviousSlot)->ClassId);

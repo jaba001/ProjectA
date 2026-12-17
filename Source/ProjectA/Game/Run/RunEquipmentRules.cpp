@@ -8,13 +8,85 @@
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunItemShopCatalog.h"
+#include "NativeGameplayTags.h"
 #include "Profession/ProfessionBase.h"
+#include "Types/ProjectACsv.h"
 #include "Unit/UnitDataRules.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogRunEquipment, Log, All);
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemStarterSource, "Item.Source.Starter");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemRarityGray, "Item.Rarity.Gray");
 
 namespace
 {
+    struct FStartingOutfitPiece
+    {
+        FName ClassId;
+        FName IconId;
+        FRunItemDefinition Item;
+    };
+
+    // Starter clothing has its own source and grade, outside every shop, reward and skill draw.
+    // 시작 의상은 상점·보상·스킬 추첨에 포함되지 않는 별도 출처와 등급을 사용합니다.
+    TArray<FStartingOutfitPiece> LoadStartingOutfits()
+    {
+        FString CsvText;
+        if (!ProjectACsv::LoadDataCatalog(TEXT("STARTING_OUTFITS.csv"), CsvText)) return {};
+        const FCsvParser Parser(MoveTemp(CsvText));
+        const FCsvParser::FRows& Rows = Parser.GetRows();
+        const TCHAR* Headers[] = {TEXT("직업 ID"), TEXT("아이템 ID"), TEXT("이름"), TEXT("장비 태그"), TEXT("외형 에셋"), TEXT("추가 에셋"), TEXT("아이콘 ID")};
+        if (!ProjectACsv::HasExactHeader(Rows, Headers)) return {};
+        FGameplayTagContainer Categories;
+        Categories.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Armor.Body")));
+        Categories.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Armor.Hands")));
+        Categories.AddTag(RunItemCatalog::GetFeetTag());
+        TArray<FStartingOutfitPiece> Pieces;
+        TSet<FName> ItemIds;
+        for (int32 Index = 1; Index < Rows.Num(); ++Index)
+        {
+            const TArray<const TCHAR*>& Row = Rows[Index];
+            if (Row.Num() != UE_ARRAY_COUNT(Headers)) return {};
+            FStartingOutfitPiece& Piece = Pieces.AddDefaulted_GetRef();
+            Piece.ClassId = FName(Row[0]);
+            Piece.IconId = FName(Row[6]);
+            FRunItemDefinition& Item = Piece.Item;
+            Item.ItemId = FName(Row[1]);
+            Item.DisplayName = FText::FromString(Row[2]);
+            const FGameplayTag Category = FGameplayTag::RequestGameplayTag(FName(Row[3]), false);
+            Item.Asset = FSoftObjectPath(Row[4]);
+            if (Piece.ClassId.IsNone()
+                || Piece.IconId.IsNone()
+                || Item.ItemId.IsNone()
+                || ItemIds.Contains(Item.ItemId)
+                || Item.DisplayName.IsEmpty()
+                || !Categories.HasTagExact(Category)
+                || !RunItemShopCatalog::IsTopLevelGameObjectPath(Item.Asset)) return {};
+            ItemIds.Add(Item.ItemId);
+            TArray<FString> Extras;
+            FString(Row[5]).ParseIntoArray(Extras, TEXT(";"));
+            for (const FString& Extra : Extras)
+            {
+                if (!RunItemShopCatalog::IsTopLevelGameObjectPath(Item.ExtraVisualAssets.Emplace_GetRef(Extra))) return {};
+            }
+            Item.Tags.AddTag(RunItemCatalog::GetEquipmentTag());
+            Item.Tags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Armor")));
+            Item.Tags.AddTag(Category);
+            Item.Tags.AddTag(TAG_ItemStarterSource);
+            Item.Price = 0;
+            Item.WeaponDamage = 0.f;
+            Item.CatalogRarityTag = TAG_ItemRarityGray;
+            Item.RarityTag = TAG_ItemRarityGray;
+            Item.GenerationVersion = 1;
+        }
+        return Pieces;
+    }
+
+    const TArray<FStartingOutfitPiece>& GetStartingOutfits()
+    {
+        static const TArray<FStartingOutfitPiece> Pieces = LoadStartingOutfits();
+        return Pieces;
+    }
+
     // Saved items retain their catalog identity and stats. Only their weapon mesh and its grip follow the current design.
     // 저장 아이템의 카탈로그 식별자와 능력치는 유지하고 무기 메시와 그립만 현재 기획을 따릅니다.
     FSoftObjectPath ResolveVisualSource(const FRunItemDefinition& Item)
@@ -412,6 +484,91 @@ bool RunEquipmentRules::BuildVisuals(const FRunPartyMember& Member, TArray<FRunE
     }
     OutError = FText::GetEmpty();
     return true;
+}
+
+bool RunEquipmentRules::IsStartingOutfit(const FRunItemDefinition& Item)
+{
+    return Item.Tags.HasTagExact(TAG_ItemStarterSource);
+}
+
+FName RunEquipmentRules::GetStartingOutfitIcon(FName ItemId)
+{
+    const FStartingOutfitPiece* Piece = GetStartingOutfits().FindByPredicate([ItemId](const FStartingOutfitPiece& Entry) { return Entry.Item.ItemId == ItemId; });
+    return Piece ? Piece->IconId : NAME_None;
+}
+
+bool RunEquipmentRules::GetStartingOutfitAssets(TArray<FSoftObjectPath>& OutAssets)
+{
+    OutAssets.Reset();
+    for (const FStartingOutfitPiece& Piece : GetStartingOutfits())
+    {
+        OutAssets.AddUnique(Piece.Item.Asset);
+        for (const FSoftObjectPath& Extra : Piece.Item.ExtraVisualAssets) OutAssets.AddUnique(Extra);
+    }
+    for (const FRunEquipmentBodyMesh& Variant : URunEquipmentCatalog::Get().BodyMeshes)
+    {
+        if (!OutAssets.Contains(Variant.ItemAsset)) continue;
+        OutAssets.AddUnique(Variant.MeshAsset);
+        for (const FSoftObjectPath& Material : Variant.BodyMaterials)
+        {
+            if (!Material.IsNull()) OutAssets.AddUnique(Material);
+        }
+    }
+    return !OutAssets.IsEmpty();
+}
+
+bool RunEquipmentRules::ValidateStartingOutfit(const FRunPartyMember& Member, FText& OutError)
+{
+    OutError = FText::FromString(TEXT("저장된 시작 의상이 직업별 지급 목록과 맞지 않습니다."));
+    TSet<FName> Seen;
+    for (const FRunItemDefinition& Item : Member.Items)
+    {
+        if (!IsStartingOutfit(Item)) continue;
+        if (!Item.ItemInstanceId.IsValid() || Seen.Contains(Item.ItemId)) return false;
+        const FStartingOutfitPiece* Piece = GetStartingOutfits().FindByPredicate([&Item](const FStartingOutfitPiece& Entry) { return Entry.Item.ItemId == Item.ItemId; });
+        if (!Piece || Piece->ClassId != Member.ClassId) return false;
+        FRunItemDefinition Expected = Piece->Item;
+        Expected.ItemInstanceId = Item.ItemInstanceId;
+        if (!RunItemShopCatalog::IsSameDefinition(Expected, Item)) return false;
+        Seen.Add(Item.ItemId);
+    }
+    // Older parties have no outfit. Unequipped pieces remain in the owner's bag.
+    // 이전 파티에는 시작 의상이 없으며, 해제한 의상은 소유자의 가방에 남습니다.
+    if (!Seen.IsEmpty() && (!Member.Equipment.bHasLoadout || Seen.Num() != 3)) return false;
+    OutError = FText::GetEmpty();
+    return true;
+}
+
+bool RunEquipmentRules::EquipStartingOutfit(FRunPartyMember& Member, FText& OutError)
+{
+    OutError = FText::FromString(TEXT("시작 의상을 장착할 수 없습니다. STARTING_OUTFITS.csv의 직업과 장비 태그를 확인하세요."));
+    if (!Member.Equipment.bHasLoadout || Member.Items.ContainsByPredicate(IsStartingOutfit)) return false;
+    FRunPartyMember Candidate = Member;
+    for (const FStartingOutfitPiece& Piece : GetStartingOutfits())
+    {
+        if (Piece.ClassId != Member.ClassId) continue;
+        const FRunEquipmentProfile* Profile = URunEquipmentCatalog::Get().ResolveProfile(Piece.Item);
+        if (!Profile || Profile->AllowedSlots.Num() != 1) return false;
+        FRunEquipmentSlot& Slot = Candidate.Equipment.Slots.AddDefaulted_GetRef();
+        Slot.SlotTag = Profile->AllowedSlots.First();
+        Slot.ItemIndex = Candidate.Items.Add(Piece.Item);
+        Candidate.Items[Slot.ItemIndex].ItemInstanceId = FGuid::NewGuid();
+    }
+    if (Candidate.Items.Num() != Member.Items.Num() + 3 || !Validate(Candidate, OutError)) return false;
+    Member = MoveTemp(Candidate);
+    return true;
+}
+
+bool RunEquipmentRules::BuildStartingOutfitVisuals(FName ClassId, FName BodyId, TArray<FRunEquipmentVisual>& OutVisuals, FText& OutError)
+{
+    OutVisuals.Reset();
+    FRunPartyMember Preview;
+    Preview.ClassId = ClassId;
+    Preview.Appearance.BodyId = BodyId;
+    Preview.bCreated = true;
+    Preview.bHasSkillLoadout = true;
+    Preview.Equipment.bHasLoadout = true;
+    return EquipStartingOutfit(Preview, OutError) && BuildVisuals(Preview, OutVisuals, OutError);
 }
 
 void RunEquipmentRules::InitializeStartingEquipment(FRunPartyMember& Member, const TArray<FRunItemDefinition>& Items)

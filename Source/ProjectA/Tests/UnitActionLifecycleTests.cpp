@@ -17,6 +17,9 @@
 #include "GAS/Ability/GA_AreaAttack.h"
 #include "GAS/Effect/GE_Damage.h"
 #include "Game/Run/RunTypes.h"
+#include "Game/Run/RunEquipmentRules.h"
+#include "Unit/CharacterEquipmentComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Grid/Combat/CombatGridTile.h"
 #include "Profession/ProfessionBase.h"
 #include "Profession/WarriorProfession.h"
@@ -407,6 +410,61 @@ bool FRunStartingSkillLoadoutTest::RunTest(const FString& Parameters)
     }
     TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills;
     TestTrue(TEXT("Pure Run initialization can resolve unarmed without a combat class catalog"), GetDefault<UPartyDefinitionDataAsset>()->ResolveStartingSkills(TEXT("Warrior"), Skills, Error) && Skills == TArray<TObjectPtr<USkillDefinitionDataAsset>>{Unarmed});
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHumanLoadoutTest, "ProjectA.Party.HumanLoadout", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FHumanLoadoutTest::RunTest(const FString& Parameters)
+{
+    const UPartyDefinitionDataAsset* Party = LoadObject<UPartyDefinitionDataAsset>(nullptr, TEXT("/Game/User_JeHoon/Blueprint/DataAsset/Parties/DA_VerticalSliceParty.DA_VerticalSliceParty"));
+    if (!TestNotNull(TEXT("파티 정의"), Party)) return false;
+    UnitActionLifecycleTests::FScopedWorld Scope;
+    FText Error;
+    for (FName ClassId : UProfessionBase::GetPlayableIds())
+    {
+        FProfessionDefinition Profession;
+        if (!Party->ResolveProfession(ClassId, Profession, Error)) return false;
+        UCharacterAppearanceCatalog* Catalog = Profession.AppearanceCatalog;
+        if (!TestNotNull(TEXT("직업별 외형 카탈로그"), Catalog)) return false;
+        FActorSpawnParameters Spawn;
+        Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        APlayerUnit* Unit = Scope.World->SpawnActor<APlayerUnit>(Profession.CombatClass, FVector::ZeroVector, FRotator::ZeroRotator, Spawn);
+        if (!Unit || !Unit->CharacterAppearance
+            || !Unit->CharacterEquipment) return false;
+        for (const FCharacterAppearanceBodyVariant& Body : Catalog->BodyVariants)
+        {
+            FCharacterAppearanceSelection Selection;
+            Selection.BodyId = Body.BodyId;
+            TArray<FRunEquipmentVisual> Outfit;
+            if (!TestTrue(TEXT("전투 캐릭터의 체형에 맞는 시작 의상"), RunEquipmentRules::BuildStartingOutfitVisuals(ClassId, Body.BodyId, Outfit, Error))) return false;
+            for (const FCharacterFaceStyle& Face : Body.Faces)
+            {
+                Selection.FaceId = Face.Id;
+                Selection.HairId = TEXT("UnknownHair");
+                TestFalse(TEXT("얼굴과 맞지 않는 헤어 거부"), Catalog->ValidateSelection(Selection, Error));
+                if (!TestFalse(TEXT("얼굴별 헤어 목록"), Face.HairStyles.IsEmpty())) return false;
+                Selection.HairId = Face.HairStyles.Last().Id;
+                if (!TestTrue(TEXT("전투 캐릭터에 선택한 얼굴 적용"), Unit->CharacterAppearance->SetAppearance(Catalog, Selection))) return false;
+                if (!TestTrue(TEXT("시작 의상 착용"), Unit->CharacterEquipment->SetEquipment(true, Outfit))) return false;
+                const auto VisibleCount = [Unit](const FSoftObjectPath& Asset)
+                {
+                    int32 Count = 0;
+                    for (const USkeletalMeshComponent* Part : TInlineComponentArray<USkeletalMeshComponent*>(Unit))
+                    {
+                        if (Part->IsVisible() && Part->LeaderPoseComponent.Get() == Unit->GetMesh()
+                            && FSoftObjectPath(Part->GetSkeletalMeshAsset()) == Asset) ++Count;
+                    }
+                    return Count;
+                };
+                TestFalse(TEXT("전투 중 마네킹 표면 숨김"), Unit->GetMesh()->IsVisible());
+                TestEqual(TEXT("얼굴 한 개만 표시"), VisibleCount(Face.Face.Mesh.ToSoftObjectPath()), 1);
+                for (const FRunEquipmentVisual& Piece : Outfit) TestEqual(TEXT("의상과 기본 옷이 중복되지 않음"), VisibleCount(Piece.Asset), 1);
+                if (!Unit->CharacterEquipment->SetEquipment(true, {})) return false;
+                for (const FCharacterStyleMesh& Layer : Body.BaseLayers) TestEqual(TEXT("탈의 시 기본 복장 복원"), VisibleCount(Layer.Mesh.ToSoftObjectPath()), 1);
+            }
+        }
+    }
     return true;
 }
 
