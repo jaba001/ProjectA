@@ -26,12 +26,13 @@ void SCenterLayout::Construct(const FArguments& InArgs, const FALoadingScreenSet
 			SNew(SBackgroundWidget, Settings.Background)
 		];
 
-	// Add loading widget at center
+	// Match the centered indicator to the same viewport scale as its caption.
+	// 중앙 표시와 안내 문구에 같은 화면 배율을 적용합니다.
 	Root->AddSlot()
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Center)
 		[
-			MakeLoadingWidget(Settings.LoadingWidget)
+			SNew(SDPIScaler).DPIScale(this, &SCenterLayout::GetDPIScale)[MakeLoadingWidget(Settings.LoadingWidget)]
 		];
 
 	// The tip border is anchored to the bottom or top edge of the screen

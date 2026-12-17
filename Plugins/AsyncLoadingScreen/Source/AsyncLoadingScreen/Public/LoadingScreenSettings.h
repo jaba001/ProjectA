@@ -161,6 +161,11 @@ struct FCircularThrobberSettings
 	/** Image to use for each segment of the throbber */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
 	FSlateBrush Image;
+
+	// Optional stationary emblem inside the rotating pieces.
+	// 회전하는 조각 안쪽에 고정할 선택형 문장입니다.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	FSlateBrush CenterImage;
 };
 
 USTRUCT(BlueprintType)

@@ -38,6 +38,7 @@ protected:
 	// Slate retains the brush pointer after per-travel settings go out of scope.
 	// 이동별 설정의 수명이 끝난 뒤에도 Slate가 브러시 포인터를 참조합니다.
 	FSlateBrush ThrobberBrush;
+	FSlateBrush CenterBrush;
 
 	// Placeholder widgets
 	TSharedRef<SWidget> LoadingIcon = SNullWidget::NullWidget;

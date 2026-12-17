@@ -13,6 +13,7 @@
 #include "Engine/Texture2D.h"
 #include "MoviePlayer.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 
 int32 SLoadingWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
@@ -105,6 +106,14 @@ void SLoadingWidget::ConstructLoadingIcon(const FLoadingWidgetSettings& Settings
 			.Period(Settings.CircularThrobberSettings.Period)
 			.Radius(Settings.CircularThrobberSettings.Radius)
 			.PieceImage(&ThrobberBrush);
+		if (Settings.CircularThrobberSettings.CenterImage.GetResourceObject())
+		{
+			CenterBrush = Settings.CircularThrobberSettings.CenterImage;
+			TSharedRef<SOverlay> Ring = SNew(SOverlay);
+			Ring->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Center)[SNew(SImage).Image(&CenterBrush)];
+			Ring->AddSlot()[LoadingIcon];
+			LoadingIcon = Ring;
+		}
 	}
 	else
 	{
