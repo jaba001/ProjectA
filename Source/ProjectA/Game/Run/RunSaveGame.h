@@ -9,6 +9,7 @@
 #include "Game/Run/RunGoldRewardTypes.h"
 #include "Game/Run/RunParticipationTypes.h"
 #include "Game/Run/TargetRunTypes.h"
+#include "Game/Run/RunChoiceLogTypes.h"
 #include "Combat/Checkpoint/CombatCheckpointTypes.h"
 #include "Types/CombatResult.h"
 #include "RunSaveGame.generated.h"
@@ -59,4 +60,6 @@ public:
     FRunGoldRewardState GoldRewardState;
     UPROPERTY()
     FRunTargetState TargetRun;
+    UPROPERTY(SaveGame)
+    FRunChoiceLog ChoiceLog;
 };

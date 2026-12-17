@@ -168,7 +168,7 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 
 - 시간 배율은 1/60초 월드 tick 사이의 실제 대기만 줄인다. time dilation·스킬 타이밍·판정 간격은 그대로다.
 - 정책 v1: 생성 UI와 같은 직업 순서·기본 장비로 새 기본 Run을 만들고 전원을 서버 동료 AI에 배정한다. 인카운터·난이도·보상·상점 구매는 시드로 고른다. 골드·구매 권한은 싱글플레이의 선택 캐릭터 규칙을 따른다.
-- 결과: `Saved/BalanceSim/<UTC 타임스탬프_UUID>/runs.csv`·`combats.csv`(UTF-8).
+- 결과: `Saved/BalanceSim/<UTC 타임스탬프_UUID>/runs.csv`·`combats.csv`(UTF-8), Run별 선택 기록 `RunHistory/<RunId>.json`(집계는 42번).
 - Run 결과: `Complete`·`Defeat`는 완주·자연 패배, `StepLimit`·`Timeout`·`Error`는 미완료.
 - 종료 코드: 0 전체 기록 성공, 1 인자 오류, 2 미완료 포함.
 - 열: `progress_steps`는 완료 선택 + 승리 전투 수, `final_gold`는 파티 골드 합, `gold_earned`는 전투와 보상 선택의 골드 순증. Snapshot 난이도는 `N/A`. 중단된 전투는 행을 만들지 않는다.
@@ -230,3 +230,23 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 - `BakeFormFrameEquipment.py`는 기본형 명령으로 카탈로그 경로·재질을 검사한다. 생성 명세가 있으면 크기도 대조한다. 작성할 때는 `-NullRHI`를 `-AllowCommandletRendering -RenderOffscreen`으로 바꾼다.
 - `-FormFrameCreate`는 없는 에셋만 생성한다. `-FormFrameUpdate`는 메시, `-FormFrameUpdateMaterial`은 공통 재질을 덮어쓴다. `-FormFrameItem=Shield_White`는 메시 대상을 한정한다.
 - `/Game/User_JeHoon/Assets/Weapons/SM_<아이템 ID>`는 한 재질 슬롯을 쓴다. `M_Armory`는 ROG의 `T_Detail_N`·`T_MacroVariation`을 직접 참조한다. 정점 RGB는 표면색, 알파는 발광, UV0은 무늬, UV1은 금속성·거칠기다.
+
+## 42 Run 선택 통계
+
+`ReportRunChoices.py`는 일반 Python으로 실행한다. Run 선택 기록(JSON)을 읽어 선택률·완주율 CSV를 쓴다.
+
+```powershell
+& "$env:USERPROFILE\Epic Games\UE_5.9\Engine\Binaries\ThirdParty\Python3\3.13\Win64\python.exe" Source\ProjectAEditor\Scripts\ReportRunChoices.py
+```
+
+| 인자 | 내용 |
+|---|---|
+| `--input <폴더>` | 기록 폴더(하위 폴더 포함, 여러 번 지정 가능). 기본 `Saved/RunHistory`. 34번 결과는 `Saved/BalanceSim/<실행>/RunHistory` |
+| `--output <폴더>` | CSV 위치. 기본은 첫 입력 폴더 |
+| `--source` | `Play` 또는 `BalanceSim`만 집계 |
+
+- 기록: 기본 저장 슬롯의 플레이와 관리 Run만 `Saved/RunHistory/<RunId>.json`에 쓴다. 자동화 테스트와 분리한 저장 슬롯은 쓰지 않는다. 선택이 확정될 때마다 Run 전체 기록으로 덮어쓰며 `outcome`은 `InProgress`·`Complete`·`Defeat`·`Surrendered`다.
+- `CHOICE_STATS.csv`: 데이터 버전·분류·ID별 제시·선택·선택률과, 그 항목을 고르거나 보유한 결정 Run 수·완주율. 분류는 상점·전투 보상·건물·난이도·직업·서비스·보유 아이템.
+- `COMBAT_STATS.csv`: 전투 종류·난이도별 전투 수·승률.
+- 데이터 버전은 Run 생성 시점의 `DataCatalogs/*.csv` 해시 8자리다. 진행 중인 Run은 선택률에만 반영하고 완주율에서는 뺀다.
+- 다른 PC의 기록은 받은 JSON을 한 폴더에 모아 `--input`으로 지정한다. 같은 Run이 여러 번 있으면 기록이 많은 사본 하나만 센다.

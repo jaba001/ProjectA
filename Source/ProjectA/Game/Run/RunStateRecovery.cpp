@@ -1,5 +1,6 @@
 #include "Game/Run/RunStateSubsystem.h"
 #include "Game/Run/RunSaveGame.h"
+#include "Game/Run/RunChoiceLog.h"
 #include "Game/Run/RunIdentityLibrary.h"
 #include "Game/Run/RunParticipationLibrary.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
@@ -148,6 +149,7 @@ bool URunStateSubsystem::PurchaseRecoveryOffer(const FRunAccountId& BuyerAccount
         ++Stack->Quantity;
     }
     else Purchased->CurrentHP = bRevival ? Profession.MaxHP * Rules.RevivalFraction : FMath::Min(Profession.MaxHP, Purchased->CurrentHP + Rules.RecoveryHP);
+    RunChoiceLog::Add(*Save, ERunChoiceKind::Service, Selected->EncounterId, CharacterId, OfferId, {}, -Price);
     ++Save->TargetRun.Recovery.Revision;
     if (!CommitSaveCandidate(Save.Get(), OutError)) return false;
     OutError = FText::GetEmpty();

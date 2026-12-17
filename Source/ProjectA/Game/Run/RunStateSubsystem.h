@@ -10,6 +10,7 @@
 #include "Game/Run/RunItemSaleTypes.h"
 #include "Game/Run/TargetRunTypes.h"
 #include "Game/Run/ManagedRunTypes.h"
+#include "Game/Run/RunChoiceLogTypes.h"
 #include "Game/Run/Authority/LocalRunAuthorityStore.h"
 #include "Game/Rating/PlayerRatingProfile.h"
 #include "Combat/Checkpoint/CombatCheckpointTypes.h"
@@ -64,6 +65,12 @@ public:
     void SetRatingProfileSlot(const FString& Slot);
     void UseLocalRatingProfile() { SetRatingProfileSlot(SaveSlot == TEXT("ProjectA_Run") ? PlayerRatingProfile::DefaultSlot : TEXT("")); }
     FRunRatingView GetRunRatingView() const;
+    // Choices recorded so far; they are saved with the Run and exported as one JSON history per Run.
+    // 지금까지 기록한 선택이며 Run과 함께 저장하고 Run마다 JSON 기록 하나로 내보냅니다.
+    const FRunChoiceLog& GetChoiceLog() const { return ChoiceLog; }
+    // Empty keeps the default: only real play on the default save slot or a managed Run exports, to Saved/RunHistory.
+    // 비어 있으면 기본 동작이며 기본 저장 슬롯의 실제 플레이와 관리 Run만 Saved/RunHistory로 내보냅니다.
+    void SetChoiceHistoryDirectory(const FString& Directory, const FString& Source = TEXT("Play"));
     bool GetCurrentCombatArenaId(FName& OutArenaId, FText& OutError) const;
     bool ResolveMemberProfession(const FRunPartyMember& Member, FProfessionDefinition& OutProfession, FText& OutError) const;
     // Resolve a member's grown and equipped profession for an explicit Run state, such as a save candidate.
@@ -207,6 +214,10 @@ private:
     bool CanRateRun() const;
     int32 GetRunRatingDelta() const;
     void SettleRunRating();
+    FString ResolveChoiceHistoryDirectory() const;
+    // Rewrite the Run's history file when its records or outcome changed since the last export.
+    // 마지막 내보내기 이후 기록이나 결과가 바뀌었을 때 Run의 기록 파일을 다시 씁니다.
+    void PublishChoiceHistory(const URunSaveGame& Save, const FString& Outcome);
     static void StashTownShopStock(URunSaveGame& Save);
     static bool OpenTownShopStock(URunSaveGame& Save, const FRunEncounterOffer& Offer, FText& OutError);
     bool ValidateGoldRewardState(const URunSaveGame* Save) const;
@@ -264,6 +275,14 @@ private:
     // The profile as last settled by this subsystem; its latest settlement tells whether the current Run is already applied.
     // 이 서브시스템이 마지막으로 정산한 프로필이며 최근 정산으로 현재 Run을 이미 반영했는지 알 수 있습니다.
     FPlayerRatingProfile SettledRatingProfile;
+    FString ChoiceHistoryDirectory;
+    FString ChoiceHistorySource = TEXT("Play");
+    // Run, record count and outcome of the last export.
+    // 마지막으로 내보낸 Run·기록 수·결과입니다.
+    FString ExportedChoiceHistory;
+
+    UPROPERTY(Transient)
+    FRunChoiceLog ChoiceLog;
 
     UPROPERTY(Transient)
     FRunSkillShopState SkillShopState;

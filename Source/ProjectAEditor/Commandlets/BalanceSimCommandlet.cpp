@@ -204,6 +204,9 @@ namespace BalanceSim
         // Validate normal checkpoint transactions, but the scoped storage sink never touches a save file.
         // 정상 체크포인트 트랜잭션을 검증하되 범위 내 저장 대상은 저장 파일에 접근하지 않습니다.
         Run->EnableCheckpointSaving(TEXT("ProjectA_BalanceSim_MemoryOnly"));
+        // Keep the measured Runs' choice histories beside this run's CSV, apart from play statistics.
+        // 측정 Run의 선택 기록을 플레이 통계와 분리해 이번 실행의 CSV 옆에 둡니다.
+        Run->SetChoiceHistoryDirectory(Output / TEXT("RunHistory"), TEXT("BalanceSim"));
         FURL URL(nullptr, TEXT("/Game/User_JeHoon/LEVEL/Core/Town"), TRAVEL_Absolute);
         if (Run->PartyDefinition && Run->InitializeTargetRun(Draft.ExportParty(), Error) && GEngine->LoadMap(*Context, URL, nullptr, LoadError))
         {

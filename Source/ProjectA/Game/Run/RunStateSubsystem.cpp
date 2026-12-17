@@ -4,6 +4,7 @@
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunIdentityLibrary.h"
 #include "Game/Run/RunCheckpointStorage.h"
+#include "Game/Run/RunChoiceLog.h"
 #include "Game/Run/RunContentMigration.h"
 #include "Game/Run/RunParticipationLibrary.h"
 #include "Game/Run/RunProgressRules.h"
@@ -48,6 +49,7 @@ void URunStateSubsystem::ClearRunMemory()
     WeaponSkillRules = FRunWeaponSkillRulesState();
     GoldRewardState = FRunGoldRewardState();
     PendingGoldRewardState = FRunGoldRewardState();
+    ChoiceLog = FRunChoiceLog();
     PartyMembers.Reset();
     Nodes.Reset();
     CompletedNodes.Reset();
@@ -180,6 +182,30 @@ FRunRatingView URunStateSubsystem::GetRunRatingView() const
     View.Before = View.bSettled ? SettledRatingProfile.LastBefore : TargetRun.PvpMatch.Rating;
     View.Delta = View.bSettled ? SettledRatingProfile.LastAfter - SettledRatingProfile.LastBefore : GetRunRatingDelta();
     return View;
+}
+
+void URunStateSubsystem::SetChoiceHistoryDirectory(const FString& Directory, const FString& Source)
+{
+    ChoiceHistoryDirectory = Directory;
+    ChoiceHistorySource = Source;
+    ExportedChoiceHistory.Reset();
+}
+
+FString URunStateSubsystem::ResolveChoiceHistoryDirectory() const
+{
+    if (!ChoiceHistoryDirectory.IsEmpty()) return ChoiceHistoryDirectory;
+    // Isolated slots, automation tests and measurement Runs stay out of play statistics unless a directory is given.
+    // 분리한 슬롯·자동화 테스트·측정 Run은 폴더를 지정하지 않는 한 플레이 통계에 섞지 않습니다.
+    const bool bRealPlay = (bManagedRun || SaveSlot == TEXT("ProjectA_Run")) && !GIsAutomationTesting && !ProjectARandom::IsBalanceSimulation();
+    return bRealPlay ? RunChoiceLog::GetDefaultDirectory() : FString();
+}
+
+void URunStateSubsystem::PublishChoiceHistory(const URunSaveGame& Save, const FString& Outcome)
+{
+    const FString Directory = ResolveChoiceHistoryDirectory();
+    if (Directory.IsEmpty() || Save.ChoiceLog.SchemaVersion != RunChoiceLog::CurrentSchemaVersion) return;
+    const FString Signature = FString::Printf(TEXT("%s|%d|%s"), *Save.Identity.RunId.ToString(), Save.ChoiceLog.Records.Num(), *Outcome);
+    if (Signature != ExportedChoiceHistory && RunChoiceLog::Export(Save, Outcome, ChoiceHistorySource, Directory)) ExportedChoiceHistory = Signature;
 }
 
 void URunStateSubsystem::SettleRunRating()
@@ -618,6 +644,7 @@ URunSaveGame* URunStateSubsystem::CreateSaveData() const
     Save->WeaponSkillAcquisitionVersion = WeaponSkillAcquisitionVersion;
     Save->WeaponSkillRules = WeaponSkillRules;
     Save->GoldRewardState = GoldRewardState;
+    Save->ChoiceLog = ChoiceLog;
     Save->Party = PartyMembers;
     Save->Nodes = Nodes;
     Save->CompletedNodes = CompletedNodes;
@@ -706,6 +733,7 @@ bool URunStateSubsystem::CommitSaveCandidate(URunSaveGame* Save, FText& OutError
     }
     ApplySaveData(Save, Save->Phase != ERunPhase::Combat);
     SettleRunRating();
+    PublishChoiceHistory(*Save, RunChoiceLog::ResolveOutcome(*Save));
     SaveError = FText::GetEmpty();
     OutError = FText::GetEmpty();
     OnRunStateChanged.Broadcast();
@@ -853,7 +881,12 @@ bool URunStateSubsystem::SurrenderStandaloneSavedRun(const FString& ExpectedToke
         OutError = NSLOCTEXT("RunSurrender", "Changed", "확인 후 저장이 변경되었습니다. 최신 진행을 확인한 뒤 다시 포기해 주세요.");
         return false;
     }
+    // Read the Run before deleting it so its history closes as surrendered instead of staying in progress.
+    // 삭제 전에 Run을 읽어 기록이 진행 중으로 남지 않고 포기로 끝나게 합니다.
+    FText HistoryError;
+    TStrongObjectPtr<URunSaveGame> Surrendered(Cast<URunSaveGame>(FRunCheckpointStorage::Load(SaveSlot, HistoryError)));
     if (!FRunCheckpointStorage::DeleteIfUnchanged(SaveSlot, ExpectedToken, OutError)) return false;
+    if (Surrendered) PublishChoiceHistory(*Surrendered, TEXT("Surrendered"));
     // Publish cleared memory only after the confirmed file is deleted, preventing automatic save resurrection.
     // 확인한 파일이 삭제된 뒤에만 메모리 초기화를 공개하여 자동 저장으로 진행이 되살아나지 않게 합니다.
     ClearRunMemory();
@@ -896,6 +929,7 @@ void URunStateSubsystem::ApplySaveData(const URunSaveGame* Save, bool bResetPend
     WeaponSkillAcquisitionVersion = Save->WeaponSkillAcquisitionVersion;
     WeaponSkillRules = Save->WeaponSkillRules;
     GoldRewardState = Save->GoldRewardState;
+    ChoiceLog = Save->ChoiceLog;
     if (bResetPendingReward) PendingGoldRewardState = FRunGoldRewardState();
     bManagedRun = FRunSaveFormat::IsManaged(Save->Version);
     PartyMembers = Save->Party;
@@ -1014,6 +1048,7 @@ bool URunStateSubsystem::CreateManagedRun(const TArray<FRunPartyMember>& Members
     {
         Save->Participation.HumanParticipants.Add(Participant.AccountId);
     }
+    RunChoiceLog::Begin(*Save);
     if (!ValidateSave(Save.Get(), OutError)) return false;
     TArray<uint8> Payload;
     if (!UGameplayStatics::SaveGameToMemory(Save.Get(), Payload))
@@ -1323,6 +1358,9 @@ bool URunStateSubsystem::InitializeIdentifiedRun(const TArray<FRunPartyMember>& 
     {
         if (!ConfigureTargetRun(Save.Get(), OutError) || !ValidateSave(Save.Get(), OutError)) return false;
     }
+    // Start the log after the Run froze its catalogs and generated the starting items.
+    // Run이 카탈로그를 고정하고 시작 아이템을 생성한 뒤에 기록을 시작합니다.
+    RunChoiceLog::Begin(*Save);
     return CommitSaveCandidate(Save.Get(), OutError);
 }
 
@@ -1546,6 +1584,12 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
         }
         Save->Result = ECombatResult::Victory;
     }
+    const FRunPveDifficultyState& Difficulty = Save->TargetRun.PveDifficulty;
+    const bool bChoseDifficulty = Difficulty.SchemaVersion == 1 && CompletedNodes.Num() % 2 == 0 && !Difficulty.SelectedTags.IsEmpty();
+    const FName CombatOutcome = Result == ECombatResult::Victory ? FName(TEXT("Victory")) : bRevive ? FName(TEXT("Revived")) : FName(TEXT("Defeat"));
+    const FName PickedDifficulty = bChoseDifficulty ? Difficulty.SelectedTags.Last().GetTagName() : NAME_None;
+    const TArray<FName> OfferedDifficulties = bChoseDifficulty ? RunChoiceLog::DifficultyChoices(Difficulty, Save->TargetRun.IsTownRun()) : TArray<FName>();
+    RunChoiceLog::Add(*Save, ERunChoiceKind::Combat, CurrentEncounterId, FGuid(), PickedDifficulty, OfferedDifficulties, 0, CombatOutcome);
     if (Result == ECombatResult::Victory || bRevive)
     {
         Save->CompletedNodes.AddUnique(CurrentNodeId);
@@ -1622,6 +1666,8 @@ bool URunStateSubsystem::SelectGoldReward(const FRunAccountId& AccountId, FGuid 
     FRunGoldRewardClaim& Claim = Save->GoldRewardState.Claims.AddDefaulted_GetRef();
     Claim.CharacterId = CharacterId;
     Claim.ChoiceIndex = ChoiceIndex;
+    const TArray<FName> Choices = RunChoiceLog::RewardChoices(GoldRewardState);
+    RunChoiceLog::Add(*Save, ERunChoiceKind::Reward, ExpectedNodeId, CharacterId, Choices[ChoiceIndex], Choices, Amount);
     return CommitSaveCandidate(Save.Get(), OutError);
 }
 
@@ -1679,16 +1725,27 @@ bool URunStateSubsystem::SelectRunEncounter(FName EncounterId)
         ++Save->TargetRun.Recovery.Revision;
     }
     const FRunWeaponSkillRulesState* FrozenWeaponRules = Save->WeaponSkillRules.SchemaVersion == 1 ? &Save->WeaponSkillRules : nullptr;
+    // Reopening stock the town visit already showed is not a new offer.
+    // 마을 방문에서 이미 보여 준 진열을 다시 여는 것은 새 제시가 아닙니다.
+    bool bNewItemStock = false;
     if (Save->EncounterProgress.IsTownVisit() && Offer->IsItemShop() && Save->ItemShopState.SchemaVersion == 1 && Save->ItemShopState.SelectionVersion == 1)
     {
+        bNewItemStock = !Save->EncounterProgress.FindTownStock(Offer->EncounterId);
         if (!OpenTownShopStock(*Save, *Offer, SaveError)) return false;
     }
     else if (Offer->IsItemShop() && Save->ItemShopState.SchemaVersion == 1)
     {
         const bool bRolled = Save->ItemShopState.SelectionVersion == 1 ? RunItemShopCatalog::BeginVisit(Save->ItemShopState, Offer->EncounterId, Offer->ItemQuery, Offer->ItemStockPolicyVersion, SaveError, FrozenWeaponRules) : RunItemShopCatalog::Roll(Save->ItemShopState, false, FGameplayTagQuery::MakeQuery_MatchTag(RunItemShopCatalog::GetWeaponTag()), SaveError, FrozenWeaponRules);
         if (!bRolled) return false;
+        bNewItemStock = true;
     }
-    if (!Offer->IsItemShop() && !Offer->IsService() && URunEncounterPoolDataAsset::GetSkillShopOfferCount(Save->SkillShopState) > 0 && !URunEncounterPoolDataAsset::RollSkillShop(Save->SkillShopState, true, SaveError)) return false;
+    const bool bSkillStock = !Offer->IsItemShop() && !Offer->IsService() && URunEncounterPoolDataAsset::GetSkillShopOfferCount(Save->SkillShopState) > 0;
+    if (bSkillStock && !URunEncounterPoolDataAsset::RollSkillShop(Save->SkillShopState, true, SaveError)) return false;
+    TArray<FName> Doors;
+    for (const FRunEncounterOffer& Candidate : EncounterProgress.Offers) Doors.Add(Candidate.EncounterId);
+    RunChoiceLog::Add(*Save, ERunChoiceKind::Building, EncounterProgress.TownId, FGuid(), EncounterId, MoveTemp(Doors));
+    if (bNewItemStock) RunChoiceLog::Add(*Save, ERunChoiceKind::Stock, EncounterId, FGuid(), NAME_None, RunChoiceLog::ItemStock(Save->ItemShopState.Offers));
+    if (bSkillStock) RunChoiceLog::Add(*Save, ERunChoiceKind::Stock, EncounterId, FGuid(), NAME_None, RunChoiceLog::SkillStock(Save->SkillShopState.Offers));
     return CommitSaveCandidate(Save.Get(), SaveError);
 }
 
@@ -1800,6 +1857,14 @@ bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, 
     else if (bRecovery) PurchasedMember->CurrentHP = RecoveredHP;
     else PurchasedMember->Skills.Add(Offer->Skill);
     if (!bItemShop && !bSkillReroll && Save->SkillShopState.Revision > 0) ++Save->SkillShopState.Revision;
+    // A reroll offers the new stock; a purchase is weighed against what was still on sale when it was made.
+    // 리롤은 새 진열을 제시하며 구매는 그 시점에 아직 팔던 상품과 견줍니다.
+    const FName ShopId = EncounterProgress.SelectedEncounterId;
+    if (bItemReroll) RunChoiceLog::Add(*Save, ERunChoiceKind::Reroll, ShopId, CharacterId, NAME_None, RunChoiceLog::ItemStock(Save->ItemShopState.Offers), -Price);
+    else if (bSkillReroll) RunChoiceLog::Add(*Save, ERunChoiceKind::Reroll, ShopId, CharacterId, NAME_None, RunChoiceLog::SkillStock(Save->SkillShopState.Offers), -Price);
+    else if (bItemShop) RunChoiceLog::Add(*Save, ERunChoiceKind::Purchase, ShopId, CharacterId, RunChoiceLog::ItemKey(ItemOffer->Item), RunChoiceLog::ItemStock(ItemShopState.Offers), -Price);
+    else if (bRecovery) RunChoiceLog::Add(*Save, ERunChoiceKind::Service, ShopId, CharacterId, OfferId, {}, -Price);
+    else RunChoiceLog::Add(*Save, ERunChoiceKind::Purchase, ShopId, CharacterId, RunChoiceLog::SkillKey(Offer->Skill), RunChoiceLog::SkillStock(SkillShopState.Offers), -Price);
     return CommitSaveCandidate(Save.Get(), OutError);
 }
 
@@ -1855,7 +1920,10 @@ bool URunStateSubsystem::SellItem(const FRunAccountId& AccountId, const FRunItem
     if (!CanSellItem(AccountId, Command, OutError)) return false;
     TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
     FRunPartyMember* Member = Save->Party.FindByPredicate([&Command](const FRunPartyMember& Entry) { return Entry.CharacterId == Command.CharacterId; });
+    const FName SoldKey = Member && Member->Items.IsValidIndex(Command.ItemIndex) ? RunChoiceLog::ItemKey(Member->Items[Command.ItemIndex]) : NAME_None;
+    const int32 GoldBeforeSale = Member ? Member->Gold : 0;
     if (!Member || !RunItemSaleRules::Apply(*Member, Save->ItemShopState, Save->EncounterProgress, Command, OutError)) return false;
+    RunChoiceLog::Add(*Save, ERunChoiceKind::Sale, Command.EncounterId, Command.CharacterId, SoldKey, {}, Member->Gold - GoldBeforeSale);
     if (Save->GoldRewardState.SchemaVersion == 2)
     {
         for (FRunGoldRewardClaim& Claim : Save->GoldRewardState.Claims)
@@ -1926,6 +1994,7 @@ bool URunStateSubsystem::SkipPveQuest()
     // The skipped PvE node passes without combat, reward or growth.
     // 건너뛴 PvE 노드는 전투·보상·성장 없이 지나갑니다.
     const FRunNodeDefinition& Node = Save->Nodes[Completed];
+    RunChoiceLog::Add(*Save, ERunChoiceKind::QuestSkip, Node.EncounterId, FGuid(), RunPveDifficulty::GetSkippedTag().GetTagName(), RunChoiceLog::DifficultyChoices(Save->TargetRun.PveDifficulty, true));
     Save->TargetRun.PveDifficulty.SelectedTags.Add(RunPveDifficulty::GetSkippedTag());
     Save->CompletedNodes.Add(Node.NodeId);
     Save->CurrentNode = Node.NodeId;

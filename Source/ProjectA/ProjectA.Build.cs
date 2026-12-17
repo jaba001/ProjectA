@@ -49,7 +49,7 @@ public class ProjectA : ModuleRules
 			"GameplayTasks"
         });
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "AssetRegistry", "ApplicationCore" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "AssetRegistry", "ApplicationCore", "Json" });
         PublicDependencyModuleNames.Add("DeveloperSettings");
         // Read the loading screen settings only when collecting editor cook dependencies.
         // 에디터의 쿠킹 의존성 수집에서만 로딩 화면 설정을 참조합니다.
