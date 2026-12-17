@@ -3,6 +3,7 @@
 #include "DataAsset/OpponentSnapshotCatalogDataAsset.h"
 #include "Game/Snapshot/PartySnapshotLibrary.h"
 #include "Game/Snapshot/SnapshotDummy.h"
+#include "Game/Snapshot/SnapshotLoadout.h"
 #include "Types/GameplayTagCandidateSelection.h"
 
 namespace
@@ -30,6 +31,9 @@ namespace
         TArray<FGameplayTagWeightedCandidate> Eligible;
         TArray<int32> CandidateIndices;
         TSet<FName> SnapshotIds;
+        // Every candidate is checked against the same item catalog, read once for the whole draw.
+        // 모든 후보를 같은 아이템 카탈로그로 검사하며 추첨 전체에서 한 번만 읽습니다.
+        FSnapshotItemCatalog ItemCatalog;
         for (int32 Index = 0; Index < Candidates.Num(); ++Index)
         {
             const FPartySnapshotCandidate& Candidate = Candidates[Index];
@@ -38,7 +42,7 @@ namespace
             const float Weight = GetWeight(Candidate);
             if (!FMath::IsFinite(Weight) || Weight <= 0.0f) continue;
             FText ValidationError;
-            if (!Catalog.ValidateForEncounter(Candidate.Snapshot, FormationSlotCount, ValidationError)) continue;
+            if (!Catalog.ValidateForEncounter(Candidate.Snapshot, FormationSlotCount, ValidationError, &ItemCatalog)) continue;
             if (SnapshotIds.Contains(Candidate.Snapshot.SnapshotId))
             {
                 OutError = NSLOCTEXT("SnapshotSelection", "DuplicateId", "동일한 Snapshot 식별자가 적격 후보에 중복되어 추첨할 수 없습니다.");

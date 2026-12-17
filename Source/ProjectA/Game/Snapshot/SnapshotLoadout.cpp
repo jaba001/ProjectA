@@ -129,7 +129,18 @@ void SnapshotLoadout::BuildMember(const FPartySnapshotMember& Member, const TArr
     }
 }
 
-bool SnapshotLoadout::Resolve(const FPartySnapshotMember& Member, const TArray<TObjectPtr<USkillDefinitionDataAsset>>& InnateSkills, FSnapshotResolvedBuild& OutBuild, FText& OutError)
+const TArray<FRunItemDefinition>* FSnapshotItemCatalog::Get(FText& OutError)
+{
+    if (!bLoaded)
+    {
+        bLoaded = true;
+        bValid = RunItemShopCatalog::Load(Items, Error);
+    }
+    OutError = Error;
+    return bValid ? &Items : nullptr;
+}
+
+bool SnapshotLoadout::Resolve(const FPartySnapshotMember& Member, const TArray<TObjectPtr<USkillDefinitionDataAsset>>& InnateSkills, FSnapshotResolvedBuild& OutBuild, FText& OutError, FSnapshotItemCatalog* SharedCatalog)
 {
     OutBuild = FSnapshotResolvedBuild();
     OutBuild.Stats = Member.Stats;
@@ -139,12 +150,13 @@ bool SnapshotLoadout::Resolve(const FPartySnapshotMember& Member, const TArray<T
         OutError = FText::GetEmpty();
         return true;
     }
-    TArray<FRunItemDefinition> Catalog;
-    if (!RunItemShopCatalog::Load(Catalog, OutError)) return false;
+    FSnapshotItemCatalog OwnCatalog;
+    const TArray<FRunItemDefinition>* Catalog = (SharedCatalog ? SharedCatalog : &OwnCatalog)->Get(OutError);
+    if (!Catalog) return false;
     TArray<FSoftObjectPath> InnatePaths;
     for (const USkillDefinitionDataAsset* Skill : InnateSkills) InnatePaths.Add(FSoftObjectPath(Skill));
     FRunPartyMember Wearer;
-    BuildMember(Member, InnatePaths, Catalog, Wearer);
+    BuildMember(Member, InnatePaths, *Catalog, Wearer);
     TArray<FSoftObjectPath> SkillPaths;
     if (!RunEquipmentRules::BuildEquippedSkills(Wearer, SkillPaths, OutError) || !RunEquipmentRules::BuildVisuals(Wearer, OutBuild.Visuals, OutError)) return false;
     OutBuild.Skills.Reset();
