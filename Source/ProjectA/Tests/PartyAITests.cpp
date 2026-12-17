@@ -6,13 +6,18 @@
 #include "Combat/Commands/CombatActionAuthority.h"
 #include "Combat/Round/CombatAIPlanning.h"
 #include "Combat/Round/CombatPlanValidator.h"
+#include "Combat/Round/CombatRoundCoordinator.h"
 #include "Combat/Round/CombatSkillExecutor.h"
 #include "Controller/PartyPlayerController.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Engine/World.h"
 #include "GAS/Ability/GA_DefaultAttack.h"
 #include "GAS/Attribute/AS_Unit.h"
+#include "Game/Encounter/CombatArena.h"
+#include "Game/Run/RunEquipmentCatalog.h"
+#include "Game/Run/RunEquipmentTypes.h"
 #include "Game/Run/RunItemAiRules.h"
+#include "Game/Run/RunWeaponActives.h"
 #include "GAS/CombatGameplayTags.h"
 #include "Grid/Combat/CombatGridManager.h"
 #include "Grid/Combat/CombatGridTile.h"
@@ -389,6 +394,144 @@ bool FPartyAIChargeChoiceTest::RunTest(const FString& Parameters)
     Context.Rules.Reset();
     State.Skills[1].MPCost = 10;
     TestEqual(TEXT("When the strongest skill cannot be used the next strongest fires"), Choose().SkillId, FName(TEXT("Quick")));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatAutoTacticsTest, "ProjectA.Combat.AI.AutoBattleTactics", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatAutoTacticsTest::RunTest(const FString& Parameters)
+{
+    PartyAITests::FFixture Fixture;
+    if (!TestTrue(TEXT("자동 전투 판단 환경 초기화"), Fixture.Initialize())) return false;
+    AUnitBase* FarEnemy = Fixture.AddUnit<AUnitBase>(Fixture.AddTile(FIntPoint(2, 3), ETileTerritory::Enemy), ETeam::Enemy);
+    ACombatRoundCoordinator* Coordinator = Fixture.World->SpawnActor<ACombatRoundCoordinator>();
+    Coordinator->bAutoBattle = true;
+    Coordinator->Arena = Fixture.World->SpawnActor<ACombatArena>();
+    Coordinator->Arena->Grid = Fixture.Grid;
+    TArray<FCombatRoundUnitView>& Units = Coordinator->View.Units;
+    for (AUnitBase* Unit : TArray<AUnitBase*>{Fixture.First, Fixture.Second, Fixture.Enemy, FarEnemy})
+    {
+        FCombatRoundUnitView& Entry = Units.AddDefaulted_GetRef();
+        Entry.UnitId = Units.Num();
+        Entry.Unit = Unit;
+        Entry.bEnemy = Unit->GetTeam() == ETeam::Enemy;
+        Entry.HP = Unit->GetAttributeSet()->GetHP();
+        Entry.HomeCoord = Unit->GetCurrentTile()->GridCoord;
+        Entry.Command = CombatRoundRules::MakeIdleCommand(Entry);
+        Entry.ActionPhase = ECombatRoundActionPhase::Complete;
+    }
+    Coordinator->Actions.SetNum(Units.Num());
+    FCombatRoundUnitView& Hero = Units[0];
+    const auto SetHP = [&Units](int32 Index, float HP)
+    {
+        Units[Index].HP = HP;
+        Units[Index].Unit->GetAttributeSet()->InitHP(HP);
+    };
+    const auto Equip = [&](FName ItemId)
+    {
+        Hero.SkillIds.Reset();
+        Coordinator->Skills.Reset();
+        FRunEquipmentVisual Weapon;
+        Weapon.SlotTag = URunEquipmentCatalog::GetWeaponSlot(0);
+        TSet<FSoftObjectPath> Replaced;
+        if (!RunWeaponActives::AppendTags(ItemId, Weapon.ItemTags) || !RunWeaponActives::Append({Weapon}, Hero, Coordinator->Skills, Replaced, Fixture.Error))
+        {
+            AddError(Fixture.Error.ToString());
+            return false;
+        }
+        Coordinator->ResetAutoBattleRuntime();
+        return !Hero.SkillIds.IsEmpty();
+    };
+    // Drive the actual selection and charge clocks while skipping animation and hit resolution.
+    // 연출과 적중 판정만 건너뛰고 실제 스킬 선택과 충전 시계를 사용합니다.
+    const auto DecideAt = [Coordinator](double Seconds)
+    {
+        Coordinator->SimulationTime = Seconds;
+        Coordinator->View.ElapsedSeconds = static_cast<float>(Seconds);
+        Coordinator->TryStartAutoAction(0);
+    };
+    const auto Finish = [Coordinator]() { Coordinator->FinishAction(0, false, FText::GetEmpty()); };
+    if (!TestTrue(TEXT("치유와 마력탄을 지팡이 목록에서 로드"), Equip(TEXT("Common_Staff_Hymn")))) return false;
+    SetHP(1, 40.f);
+    DecideAt(3.49);
+    TestTrue(TEXT("위급한 동료가 있으면 먼저 충전된 마력탄을 아낌"), Hero.Command.SkillId.IsNone());
+    TestEqual(TEXT("충전 중 MP 미소모"), Fixture.First->GetCurrentMP(), 4);
+    DecideAt(3.5);
+    TestEqual(TEXT("충전 완료 시 치유 시전"), Hero.Command.SkillId, FName(TEXT("Skill.Active.Heal")));
+    TestEqual(TEXT("부상 아군에게 치유"), Hero.Command.TargetUnitId, 2);
+    TestEqual(TEXT("시전 시작 시 MP 차감"), Fixture.First->GetCurrentMP(), 2);
+    DecideAt(3.6);
+    TestEqual(TEXT("진행 중인 시전의 MP 중복 차감 방지"), Fixture.First->GetCurrentMP(), 2);
+    Finish();
+    SetHP(1, 100.f);
+    DecideAt(6.49);
+    TestTrue(TEXT("치유 사용으로 마력탄 충전도 초기화"), Hero.Command.SkillId.IsNone());
+    DecideAt(7.0);
+    TestEqual(TEXT("모두 건강하면 치유를 낭비하지 않음"), Hero.Command.SkillId, FName(TEXT("Skill.Active.Bolt")));
+    TestEqual(TEXT("가까운 아군을 건너뛰고 가장 가까운 적을 공격"), Hero.Command.TargetUnitId, 3);
+    TestEqual(TEXT("마력탄은 MP를 소모하지 않음"), Fixture.First->GetCurrentMP(), 2);
+    Finish();
+
+    // Give the nearest enemy a blocked GAS tag and leave the farther enemy in range.
+    // 가까운 적만 GAS 제외 태그를 보유하고 먼 적도 사거리 안에 있게 합니다.
+    for (FCombatRoundSkill& Skill : Coordinator->Skills) Skill.TargetBlockedTags.AddTag(ProjectACombatTags::Status_Bleeding);
+    Fixture.Enemy->GetAbilitySystemComponent()->AddLooseGameplayTag(ProjectACombatTags::Status_Bleeding);
+    SetHP(1, 40.f);
+    TestTrue(TEXT("치유 비용 미만으로 MP 설정"), Fixture.First->SetCurrentMP(1));
+    DecideAt(10.5);
+    TestEqual(TEXT("MP 부족 시 치유를 기다리지 않고 대체 공격"), Hero.Command.SkillId, FName(TEXT("Skill.Active.Bolt")));
+    TestEqual(TEXT("태그 조건을 만족하는 먼 적에게 전환"), Hero.Command.TargetUnitId, 4);
+    TestEqual(TEXT("사용 불가능한 치유 비용 보존"), Fixture.First->GetCurrentMP(), 1);
+    Finish();
+    Fixture.Enemy->GetAbilitySystemComponent()->RemoveLooseGameplayTag(ProjectACombatTags::Status_Bleeding);
+    SetHP(1, 100.f);
+
+    // Equal fallback charges must not make a staff user walk into melee when the bolt already reaches the same target.
+    // 기본기 충전이 같아도 마력탄 사거리 안의 적에게 근접하려고 걸어가지 않아야 합니다.
+    if (!TestTrue(TEXT("시작 지팡이의 타격과 마력탄 로드"), Equip(TEXT("Weapon_Staff_White")))) return false;
+    const FVector EnemyStart = Fixture.Enemy->GetActorLocation();
+    DecideAt(3.0);
+    TestEqual(TEXT("떨어진 상대에게 마력탄 사용"), Hero.Command.SkillId, FName(TEXT("Skill.Active.Bolt")));
+    TestEqual(TEXT("원거리 기본기로도 기존 표적 유지"), Hero.Command.TargetUnitId, 3);
+    Finish();
+    Fixture.Enemy->SetActorLocation(Fixture.First->GetActorLocation() + FVector(0.f, 100.f, 0.f));
+    DecideAt(6.0);
+    TestEqual(TEXT("가까이 붙은 적에게 지팡이 타격"), Hero.Command.SkillId, FName(TEXT("Skill.Active.Strike")));
+    Finish();
+    Fixture.Enemy->SetActorLocation(EnemyStart);
+
+    if (!TestTrue(TEXT("연사와 기본기를 활 목록에서 로드"), Equip(TEXT("Weapon_Bow_Blue")))) return false;
+    Hero.Ammo = 2;
+    DecideAt(3.0);
+    TestTrue(TEXT("연사 탄약이 충분하면 단발 사격 대신 연사 충전을 기다림"), Hero.Command.SkillId.IsNone());
+    DecideAt(3.4);
+    TestEqual(TEXT("두 발이 있으면 연사 선택"), Hero.Command.SkillId, FName(TEXT("Skill.Active.Barrage")));
+    Finish();
+
+    // A blocked one-shot retreat must not delay the attack or fire later when the ally moves away.
+    // 한 번뿐인 후퇴가 막혀도 즉시 공격하고 동료가 비켜도 다시 후퇴하지 않습니다.
+    const FVector AllyStart = Fixture.Second->GetActorLocation();
+    const FVector Start = Fixture.First->GetActorLocation();
+    Fixture.Second->SetActorLocation(Start + FVector(0.f, -150.f, 0.f));
+    Coordinator->Passives[0].Tags.AddTag(RunItemAiTags::MoveRetreat);
+    SetHP(0, 30.f);
+    Hero.Ammo = 1;
+    DecideAt(6.4);
+    TestFalse(TEXT("동료가 막은 방향으로 후퇴하지 않음"), Coordinator->Passives[0].bMoving);
+    TestTrue(TEXT("막힌 후퇴 기회도 소진"), Coordinator->Passives[0].bRetreated);
+    TestEqual(TEXT("한 발이면 연사를 기다리지 않고 즉시 사격"), Hero.Command.SkillId, FName(TEXT("Skill.Active.Shot")));
+    Finish();
+    Fixture.Second->SetActorLocation(AllyStart);
+    Hero.Ammo = 0;
+    DecideAt(9.4);
+    TestFalse(TEXT("길이 열려도 지난 후퇴를 재시도하지 않음"), Coordinator->Passives[0].bMoving);
+    TestEqual(TEXT("탄약 소진 시 활몸 치기로 전환"), Hero.Command.SkillId, FName(TEXT("Skill.Active.BowBash")));
+    Finish();
+    Coordinator->ResetAutoBattleRuntime();
+    Coordinator->Passives[0].Tags.AddTag(RunItemAiTags::MoveRetreat);
+    DecideAt(0.0);
+    TestTrue(TEXT("새 전투에서 길이 열리면 위기 후퇴 시작"), Coordinator->Passives[0].bMoving);
+    TestEqual(TEXT("가장 가까운 적의 반대 방향으로 2m 후퇴"), Coordinator->Passives[0].Destination, Start + FVector(0.f, -200.f, 0.f));
     return true;
 }
 

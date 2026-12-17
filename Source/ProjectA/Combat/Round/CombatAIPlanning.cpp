@@ -477,6 +477,29 @@ namespace
         }
         return Best;
     }
+
+    // With both staff basics charged, keep the chosen target and strike only within melee reach.
+    // 지팡이 기본기 둘이 모두 충전되면 표적을 유지하고 근접 사거리 안에서만 타격합니다.
+    const FAutoOption* ChooseFallback(const FCombatRoundView& View, const FCombatRoundUnitView& Entry, const TArray<FAutoOption>& Options)
+    {
+        const FAutoOption* First = FindSoonest(Options);
+        if (!First
+            || First->Remaining > 0.0
+            || !First->Skill->EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Melee)) return First;
+        const int32 TargetId = First->Command.TargetUnitId;
+        const FCombatRoundUnitView* Target = View.Units.FindByPredicate([TargetId](const FCombatRoundUnitView& Unit) { return Unit.UnitId == TargetId; });
+        if (!Target || !IsLiving(*Target)) return First;
+        const double Distance = FVector::DistSquared2D(Entry.Unit->GetActorLocation(), Target->Unit->GetActorLocation());
+        if (Distance <= FMath::Square(First->Skill->HitRange)) return First;
+        for (const FAutoOption& Option : Options)
+        {
+            if (Option.Command.TargetUnitId == TargetId
+                && Option.Remaining <= 0.0
+                && Option.Skill->EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Magic)
+                && Option.Skill->EffectTags.HasTag(ProjectACombatTags::Skill_Shape_Projectile)) return &Option;
+        }
+        return First;
+    }
 }
 
 FCombatRoundCommand CombatAIPlanning::ChooseAutoCommand(const FCombatRoundView& View, const CombatPlanValidation::FState& State, int32 UnitIndex, const FCombatAutoChoiceContext& Context, TFunctionRef<bool(const FCombatRoundCommand&)> IsLegal, bool& bOutWaiting)
@@ -551,6 +574,7 @@ FCombatRoundCommand CombatAIPlanning::ChooseAutoCommand(const FCombatRoundView& 
             if (!Chosen || Rank(Option) > Rank(*Chosen) + KINDA_SMALL_NUMBER) Chosen = &Option;
         }
     }
+    else if (&Pool == &Fallback) Chosen = ChooseFallback(View, Entry, Pool);
     else Chosen = FindSoonest(Pool);
     if (Chosen->Remaining > 0.0)
     {

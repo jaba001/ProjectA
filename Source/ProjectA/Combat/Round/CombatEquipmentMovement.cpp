@@ -194,6 +194,9 @@ bool ACombatRoundCoordinator::TryEquipmentMove(int32 Index, const FCombatRoundCo
     FVector Center = FVector::ZeroVector;
     if (bCrisis)
     {
+        // A blocked route spends the one crisis attempt without consuming the shoe action.
+        // 경로가 막혀도 위기 이동 기회는 한 번만 쓰며 신발 행동은 소모하지 않습니다.
+        State.bRetreated = true;
         if (bRegroup && Ally) TowardPoint(Location(Ally), 100.f);
         else Destinations.Add(Start + (Start - Location(Enemy)).GetSafeNormal2D() * Range);
     }
@@ -511,8 +514,7 @@ bool ACombatRoundCoordinator::TryEquipmentMove(int32 Index, const FCombatRoundCo
             if (!bClear) continue;
         }
         else if (!CanTravel(Start, Goal)) continue;
-        if (bCrisis) State.bRetreated = true;
-        else if (!State.Use(State.Motion, SimulationTime)) return false;
+        if (!bCrisis && !State.Use(State.Motion, SimulationTime)) return false;
         State.bMoved = true;
         if (!bCrisis && Has("Leap")
             && Ally) State.LandingAlly = Ally->UnitId;

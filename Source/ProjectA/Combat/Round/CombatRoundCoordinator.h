@@ -96,6 +96,7 @@ public:
 private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FCombatEquipmentMovementTest;
+    friend class FCombatAutoTacticsTest;
     friend class FCombatLethalEquipmentTest;
     friend class FCombatEquippedCatalogTest;
 #endif
