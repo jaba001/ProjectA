@@ -134,8 +134,8 @@ bool UTownLevelSubsystem::ShowCombatArena(FGameplayTag TownTag)
     ULevelStreamingDynamic* Arena = EnsureArenaLoaded(TownTag, true);
     if (!Arena)
     {
-        // Without a baked combat level the battle keeps the plain grid; EnsureArenaLoaded already warned.
-        // 구운 전투 레벨이 없으면 기본 그리드를 유지하며 경고는 EnsureArenaLoaded가 남겼습니다.
+        // EnsureArenaLoaded already reported the missing level. Keep the default arena.
+        // 구운 전투 레벨이 없으면 기본 전장을 유지하며 경고는 EnsureArenaLoaded가 남겼습니다.
         HideCombatArena();
         return true;
     }
@@ -170,7 +170,7 @@ ULevelStreamingDynamic* UTownLevelSubsystem::EnsureArenaLoaded(FGameplayTag Town
         if (Theme && !ReportedMissingArenas.Contains(TownTag))
         {
             ReportedMissingArenas.Add(TownTag);
-            UE_LOG(LogProjectA, Warning, TEXT("Town %s has no baked combat level; combat uses the plain grid. Run BakeTownCombatArenas.py."), *TownTag.ToString());
+            UE_LOG(LogProjectA, Warning, TEXT("%s 마을의 전투 레벨이 없어 기본 전장을 사용합니다. BakeTownCombatArenas.py로 전투 레벨을 생성하세요."), *TownTag.ToString());
         }
         return nullptr;
     }
@@ -183,8 +183,8 @@ ULevelStreamingDynamic* UTownLevelSubsystem::EnsureArenaLoaded(FGameplayTag Town
             ArenaStreamingLevel = nullptr;
         }
         ArenaLoadedTag = TownTag;
-        // Combat levels are baked in persistent coordinates around the grid, so they stream at the origin.
-        // 전투 레벨은 그리드 주변 퍼시스턴트 좌표로 구워 원점에 스트리밍합니다.
+        // Combat levels are baked in persistent world coordinates, so they stream at the origin.
+        // 전투 레벨은 퍼시스턴트 레벨의 월드 좌표로 구워 원점에 스트리밍합니다.
         const FString InstanceName = TEXT("TownArena_") + TownTag.GetTagName().ToString().Replace(TEXT("."), TEXT("_"));
         ULevelStreamingDynamic::FLoadLevelInstanceParams Params(GetWorld(), Theme->CombatLevel.ToSoftObjectPath().ToString(), FTransform::Identity);
         Params.OptionalLevelNameOverride = &InstanceName;
@@ -206,8 +206,8 @@ ULevelStreamingDynamic* UTownLevelSubsystem::EnsureArenaLoaded(FGameplayTag Town
 void UTownLevelSubsystem::UpdatePersistentVisibility()
 {
     const UProjectATownSettings* Settings = GetDefault<UProjectATownSettings>();
-    // The preview map has no persistent lighting or combat grid.
-    // 미리보기 맵에는 퍼시스턴트 조명과 전투 그리드가 없습니다.
+    // The preview map has no persistent lighting or arena.
+    // 미리보기 맵에는 퍼시스턴트 조명과 전장이 없습니다.
     const bool bTownLighting = LoadedView == ETownView::Visit && ShownTag.IsValid()
         && ActiveTheme && ActiveTheme->bReplacesWorldLighting;
     SetTaggedHidden(HiddenLighting, Settings->WorldLightingTag, bTownLighting || bArenaShown);

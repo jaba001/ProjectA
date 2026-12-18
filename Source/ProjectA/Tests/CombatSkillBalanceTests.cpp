@@ -106,7 +106,6 @@ namespace CombatSkillBalanceTests
                 Plan.Command.UnitId = Unit.RoundUnitId;
                 Plan.Command.SkillId = FName(*Definition->GetPrimaryAssetId().ToString());
                 Plan.Command.TargetUnitId = Index == 0 ? 2 : 1;
-                Plan.Command.TargetCoord = FIntPoint(1, Index == 0 ? 3 : 0);
             }
             Result.bHasOpponentSnapshot = true;
             Result.OpponentCatalog = FSoftObjectPath(Opponents.Get());

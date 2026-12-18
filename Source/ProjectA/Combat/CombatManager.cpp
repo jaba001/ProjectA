@@ -176,7 +176,6 @@ void ACombatManager::SuspendCombatForRecovery()
     // A disconnect pauses the session without inventing a result or a resumable mid-round save.
     // 연결 종료는 결과나 재개 가능한 라운드 중간 저장을 만들지 않고 세션을 정지합니다.
     bSuspendedForRecovery = true;
-    ClearPlayerSelection();
     if (IsValid(RoundCoordinator))
     {
         RoundCoordinator->SuspendRound();
@@ -310,18 +309,6 @@ bool ACombatManager::RegisterDebugUnit(AUnitBase* Unit, APartyPlayerController* 
     return true;
 }
 
-void ACombatManager::ClearPlayerSelection()
-{
-    for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
-    {
-        APartyPlayerController* Controller = Cast<APartyPlayerController>(It->Get());
-        if (Controller && Controller->GetCombatManager() == this)
-        {
-            Controller->CancelTileInputMode();
-        }
-    }
-}
-
 bool ACombatManager::IsCombatActive() const
 {
     return HasAuthority() ? !bSuspendedForRecovery && IsValid(RoundCoordinator) && RoundCoordinator->IsRoundSessionActive() : CombatView.bCombatActive;
@@ -341,7 +328,6 @@ void ACombatManager::HandleCombatResult(ECombatResult Result)
         return;
     }
     CombatView.CombatResult = Result;
-    ClearPlayerSelection();
     PublishCombatView();
     OnCombatResult.Broadcast(Result);
 }
@@ -358,7 +344,6 @@ void ACombatManager::EndCombat()
     {
         return;
     }
-    ClearPlayerSelection();
     if (IsValid(RoundCoordinator))
     {
         RoundCoordinator->StopRound();

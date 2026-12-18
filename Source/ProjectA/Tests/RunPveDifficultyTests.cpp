@@ -55,7 +55,6 @@ namespace RunPveDifficultyTests
                 Monster.MaxHP = 100.f;
                 Monster.Speed = 10.f;
                 Monster.MaxMP = 0;
-                            Monster.MoveRange = 2;
                 Group.EnemyRoster.Add(Monster);
                 Group.EnemyClasses.Add(Monster.UnitClass);
             }

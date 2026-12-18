@@ -638,14 +638,7 @@ bool ACombatRoundCoordinator::CanPlanCommand(const FCombatRoundCommand& Command,
         OutError = NSLOCTEXT("CombatRoundCoordinatorText", "StatusPlanLocked", "빙결 또는 혼란 상태라 이번 라운드 계획을 바꿀 수 없습니다.");
         return false;
     }
-    if (!ValidateCommand(Command, OutError)) return false;
-    const int32 Index = FindUnitIndex(Command.UnitId);
-    return ValidateDestinations(OutError, Index, &Command);
-}
-
-bool ACombatRoundCoordinator::IsDestinationReservedByOther(int32 UnitIndex, FIntPoint Coord) const
-{
-    return View.Units.IsValidIndex(UnitIndex) && CombatPlanValidation::IsReservedByOther(BuildPlanningState(), View.Units[UnitIndex].UnitId, Coord);
+    return ValidateCommand(Command, OutError);
 }
 
 bool ACombatRoundCoordinator::HasOwnerReady(int32 OwnerSlot) const
@@ -728,7 +721,6 @@ bool ACombatRoundCoordinator::IsValidUnitTarget(const CombatPlanValidation::FSta
 CombatPlanValidation::FState ACombatRoundCoordinator::BuildPlanningState(bool bBorrowSkills) const
 {
     CombatPlanValidation::FState State;
-    State.bFreeMovement = bAutoBattle;
     if (bBorrowSkills) State.LiveSkills = &Skills;
     else State.Skills = Skills;
     State.Units.Reserve(View.Units.Num());
@@ -746,22 +738,9 @@ CombatPlanValidation::FState ACombatRoundCoordinator::BuildPlanningState(bool bB
             Unit.CurrentHP = Entry.Unit->GetAttributeSet()->GetHP();
             Unit.MaximumHP = Entry.Unit->GetAttributeSet()->GetMaxHP();
         }
-        Unit.HomeCoord = Entry.HomeCoord;
         if (Unit.bAlive) Unit.Location = Entry.Unit->GetActorLocation();
         Unit.SkillIds = Entry.SkillIds;
         Unit.Command = Entry.Command;
-    }
-    if (State.bFreeMovement) return State;
-    if (IsValid(Arena) && IsValid(Arena->Grid))
-    {
-        for (const auto& Pair : Arena->Grid->TileMap)
-        {
-            if (!IsValid(Pair.Value)) continue;
-            AUnitBase* Occupant = Pair.Value->GetOccupyingUnit();
-            const int32 Index = View.Units.IndexOfByPredicate([Occupant](const FCombatRoundUnitView& Entry) { return Entry.Unit == Occupant; });
-            State.Tiles.Add(Pair.Key, !Occupant ? INDEX_NONE : (View.Units.IsValidIndex(Index) ? View.Units[Index].UnitId : MIN_int32));
-            State.TileCenters.Add(Pair.Key, Pair.Value->GetActorLocation());
-        }
     }
     return State;
 }
@@ -776,13 +755,6 @@ bool ACombatRoundCoordinator::ValidateCommand(const CombatPlanValidation::FState
     if (!CombatPlanValidation::ValidateCommand(State, Command, OutError)) return false;
     const int32 Index = FindUnitIndex(Command.UnitId);
     const FCombatRoundSkill* Skill = FindCommandSkill(Command);
-    if (!State.bFreeMovement
-        && Skill->Kind != ECombatRoundSkillKind::Wait
-        && (!IsValid(Arena) || !IsValid(Arena->Grid)))
-    {
-        OutError = NSLOCTEXT("CombatRoundCoordinatorText", "M_7390282D", "전투 Grid가 없습니다.");
-        return false;
-    }
     if (!CombatSkillExecution::CanUseSkill(View.Units[Index].Unit, *Skill))
     {
         OutError = NSLOCTEXT("CombatRoundCoordinatorText", "M_A6620634", "스킬 발동 태그 조건을 만족하지 않습니다.");
@@ -821,16 +793,7 @@ bool ACombatRoundCoordinator::SubmitPlan(APlayerController* Controller, FGuid Co
     ClearOwnerReady(GetParticipantSlot(Controller));
     ++View.PlanRevision;
     View.Message = NSLOCTEXT("CombatRoundCoordinatorText", "M_6C13C7E3", "계획이 변경되어 자신의 준비만 해제되었습니다.");
-    FText Conflict;
-    if (!ValidateDestinations(Conflict)) View.Message = Conflict;
     return CommitPlanEdit(Controller, PreviousView, bWasReady, OutError);
-}
-
-bool ACombatRoundCoordinator::ValidateDestinations(FText& OutError, int32 CandidateIndex, const FCombatRoundCommand* CandidateCommand) const
-{
-    CombatPlanValidation::FState State = BuildPlanningState();
-    if (State.Units.IsValidIndex(CandidateIndex) && CandidateCommand) State.Units[CandidateIndex].Command = *CandidateCommand;
-    return CombatPlanValidation::ValidateDestinations(State, OutError);
 }
 
 bool ACombatRoundCoordinator::SetParticipantReady(APlayerController* Controller, FGuid CombatId, int32 RoundNumber, int32 Revision, bool bReady, FText& OutError)
@@ -844,7 +807,6 @@ bool ACombatRoundCoordinator::SetParticipantReady(APlayerController* Controller,
             const FCombatRoundUnitView& Entry = View.Units[Index];
             if (Entry.OwnerSlot == Slot && IsValid(Entry.Unit) && Entry.Unit->IsUnitAlive() && !IsPlanLocked(Index) && !CanPlanCommand(Entry.Command, OutError)) return false;
         }
-        if (!ValidateDestinations(OutError)) return false;
     }
     const FCombatRoundView PreviousView = View;
     const bool bWasReady = HasOwnerReady(Slot);
@@ -886,7 +848,6 @@ void ACombatRoundCoordinator::ClearOwnerReady(int32 OwnerSlot)
 
 bool ACombatRoundCoordinator::LockPlans(FText& OutError)
 {
-    if (!ValidateDestinations(OutError)) return false;
     for (int32 Index = 0; Index < View.Units.Num(); ++Index)
     {
         const FCombatRoundUnitView& Entry = View.Units[Index];
@@ -899,8 +860,8 @@ bool ACombatRoundCoordinator::LockPlans(FText& OutError)
     if (!PersistPlanningCheckpoint(OutError)) return false;
     bHumanReadyPersisted = true;
 
-    // Commit the complete MP budget only after every reservation passes validation.
-    // 모든 예약 검증이 끝난 뒤에만 MP 전체 비용을 확정합니다.
+    // Consume MP only after all plans pass validation.
+    // 모든 행동 검증을 통과한 뒤 MP를 차감합니다.
     for (FCombatRoundUnitView& Entry : View.Units)
     {
         if (!IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive()) continue;
@@ -921,15 +882,14 @@ bool ACombatRoundCoordinator::LockPlans(FText& OutError)
 
 void ACombatRoundCoordinator::BeginActionResolution()
 {
-    if (!IsValid(Arena)
-        || (!bAutoBattle && !IsValid(Arena->Grid)))
+    if (!IsValid(Arena))
     {
         SuspendRound();
         return;
     }
     // Only hide formation tiles once the opening checkpoint succeeds. Keep the saved placements for recovery.
     // 시작 체크포인트 저장에 성공한 뒤에만 배치 칸을 숨기고 복구용 시작 위치는 보존합니다.
-    if (bAutoBattle && IsValid(Arena->Grid)) Arena->Grid->SetGridActive(false);
+    if (IsValid(Arena->Grid) && Arena->Grid->IsGridActive()) Arena->Grid->SetGridActive(false);
     // Every surviving attack captures its starting location and starts the original speed clock at zero.
     // 모든 생존 공격은 시작 위치를 캡처하고 기존 속도 시계를 0에서 시작합니다.
     for (int32 Index = 0; Index < View.Units.Num(); ++Index) PrepareActionRuntime(Index);
@@ -956,23 +916,16 @@ void ACombatRoundCoordinator::PrepareActionRuntime(int32 Index)
     Action.EffectiveTargetUnitId = Entry.Command.TargetUnitId;
     const int32 TargetIndex = FindUnitIndex(Entry.Command.TargetUnitId);
     Action.AimLocation = Action.OriginalLocation;
-    // Ground attacks lock the selected unit's current position once. Only manual point commands use a tile centre.
-    // 지면 공격은 선택한 유닛의 현재 위치를 한 번만 고정합니다. 직접 지점을 지정할 때만 타일 중심을 사용합니다.
+    // Capture the unit's current position or the validated manual aim at action start.
+    // 행동 시작 시 대상의 현재 위치 또는 검증된 수동 조준점을 저장합니다.
     if (View.Units.IsValidIndex(TargetIndex) && IsValid(View.Units[TargetIndex].Unit)) Action.AimLocation = View.Units[TargetIndex].Unit->GetActorLocation();
-    else if (!bAutoBattle
-        && Skill.Kind == ECombatRoundSkillKind::GroundAttack
-        && Entry.Command.TargetUnitId == INDEX_NONE)
-    {
-        Action.AimLocation = Arena->Grid->GetTileAtCoord(Entry.Command.TargetCoord)->GetActorLocation() + FVector(0.f, 0.f, 100.f);
-    }
+    else if (Entry.Command.bHasTargetLocation) Action.AimLocation = Entry.Command.TargetLocation;
     if (bAutoBattle && Skill.Variant.UnitId == Entry.UnitId)
     {
         Action.PreparedVariant = Skill;
         CombatSkillVariants::Prepare(VariantStates.FindOrAdd(Entry.UnitId), View, Index, *Action.PreparedVariant, Action.EffectiveTargetUnitId, Action.AimLocation, SimulationTime);
         RunWeaponActives::PrepareCast(View, Index, *Action.PreparedVariant, Action.EffectiveTargetUnitId, Action.AimLocation);
     }
-    Action.Destination = Action.OriginalLocation;
-    if (!bAutoBattle && Skill.Approach == ECombatRoundApproach::Tile) Action.Destination = Arena->Grid->GetTileAtCoord(Entry.Command.DestinationCoord)->GetActorLocation() + FVector(0.f, 0.f, 100.f);
     Entry.ActionPhase = ECombatRoundActionPhase::Waiting;
     Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "M_5CD5934E", "시작 대기");
 }
@@ -1337,13 +1290,6 @@ void ACombatRoundCoordinator::Tick(float DeltaSeconds)
         AdvanceSimulation(RoundStep);
         ++Steps;
     }
-    if (bFormationMoved && IsValid(CombatManager))
-    {
-        if (!bAutoBattle) CombatManager->RefreshTileProtectedByFront();
-        bFormationMoved = false;
-    }
-    // Timers still refresh every frame; the combat view, tile cover and forced replication follow only real changes. Movement and deaths refresh tile cover themselves.
-    // 타이머는 프레임마다 갱신하되 전투 화면·타일 보호·강제 복제는 실제 변경에만 따릅니다. 이동과 사망은 타일 보호를 직접 갱신합니다.
     if (View.Phase == ECombatRoundPhase::Resolving) PublishState(false);
 }
 
@@ -1399,7 +1345,6 @@ void ACombatRoundCoordinator::AdvanceSimulation(float StepSeconds)
 
 bool ACombatRoundCoordinator::MoveUnitToward(int32 Index, FVector Destination, float Speed, float StepSeconds)
 {
-    bFormationMoved = true;
     AUnitBase* Unit = View.Units[Index].Unit;
     const FVector Current = Unit->GetActorLocation();
     Destination.Z = Actions[Index].OriginalLocation.Z;
@@ -1513,8 +1458,6 @@ void ACombatRoundCoordinator::AdvanceAction(int32 Index, float StepSeconds)
     if (Entry.ActionPhase == ECombatRoundActionPhase::Approaching || Entry.ActionPhase == ECombatRoundActionPhase::Casting)
     {
         int32 TargetIndex = FindUnitIndex(Action.EffectiveTargetUnitId);
-        const bool bWorldApproach = Skill->Approach == ECombatRoundApproach::Unit
-            || (bAutoBattle && Skill->Approach == ECombatRoundApproach::Tile);
         const bool bFixedPoint = Skill->Kind == ECombatRoundSkillKind::GroundAttack && Skill->Variant.Shape.IsValid();
         const bool bLocked = bFixedPoint
             || (Action.bMontageStarted
@@ -1540,7 +1483,7 @@ void ACombatRoundCoordinator::AdvanceAction(int32 Index, float StepSeconds)
                     Action.MontageStartedAt = 0.0;
                     Action.MontageRecoverySeconds = 0.0;
                     Action.WeaponTrace = CombatSkillExecution::FWeaponTraceState();
-                    if (bWorldApproach)
+                    if (Skill->Approach != ECombatRoundApproach::None)
                     {
                         Entry.ActionPhase = ECombatRoundActionPhase::Approaching;
                         StartApproachAnimation(Entry.Unit, *Skill);
@@ -1560,30 +1503,16 @@ void ACombatRoundCoordinator::AdvanceAction(int32 Index, float StepSeconds)
         }
         if (Entry.ActionPhase == ECombatRoundActionPhase::Approaching)
         {
-            FVector Destination = Action.Destination;
-            bool bWithinApproachRange = false;
-            if (!bWorldApproach)
-            {
-                ACombatGridTile* Tile = Arena->Grid->GetTileAtCoord(Entry.Command.DestinationCoord);
-                if (!Tile || (Tile->GetOccupyingUnit() && Tile->GetOccupyingUnit() != Entry.Unit) || IsDestinationReservedByOther(Index, Entry.Command.DestinationCoord))
-                {
-                    FinishAction(Index, true, NSLOCTEXT("CombatRoundCoordinatorText", "M_7A5A3B1D", "접근 칸 점유 또는 예약 충돌로 불발"));
-                    return;
-                }
-            }
-            else
-            {
-                const FVector FromTarget = Entry.Unit->GetActorLocation() - Action.AimLocation;
-                // Ground strikes test 3D reach at release. Walk horizontally toward the fixed aim without snapping to a tile.
-                // 지면 공격은 발동 시 3차원 거리를 검사하므로 칸에 맞추지 않고 고정 조준점까지 수평으로 접근합니다.
-                const double ApproachRange = Skill->Kind == ECombatRoundSkillKind::GroundAttack
-                    ? FMath::Sqrt(FMath::Max(0.0, FMath::Square(static_cast<double>(Skill->HitRange)) - FMath::Square(FromTarget.Z))) * 0.7
-                    : FMath::Max(20.f, Skill->HitRange * 0.7f);
-                // A moving target entering reach ends approach; never retreat to align with a point behind the attacker.
-                // 이동 중인 목표가 접근 범위에 들어오면 접근을 끝내며 공격자 뒤쪽 지점에 맞추려고 후퇴하지 않습니다.
-                bWithinApproachRange = FromTarget.SizeSquared2D() <= FMath::Square(ApproachRange);
-                Destination = Action.AimLocation + FromTarget.GetSafeNormal2D() * ApproachRange;
-            }
+            const FVector FromTarget = Entry.Unit->GetActorLocation() - Action.AimLocation;
+            // Ground strikes test 3D reach at release. Approach the fixed aim horizontally.
+            // 지면 공격은 발동 시 3차원 거리를 검사하므로 고정 조준점까지 수평으로 접근합니다.
+            const double ApproachRange = Skill->Kind == ECombatRoundSkillKind::GroundAttack
+                ? FMath::Sqrt(FMath::Max(0.0, FMath::Square(static_cast<double>(Skill->HitRange)) - FMath::Square(FromTarget.Z))) * 0.7
+                : FMath::Max(20.f, Skill->HitRange * 0.7f);
+            // A moving target entering reach ends approach; never retreat to align with a point behind the attacker.
+            // 이동 중인 목표가 접근 범위에 들어오면 접근을 끝내며 공격자 뒤쪽 지점에 맞추려고 후퇴하지 않습니다.
+            const bool bWithinApproachRange = FromTarget.SizeSquared2D() <= FMath::Square(ApproachRange);
+            const FVector Destination = Action.AimLocation + FromTarget.GetSafeNormal2D() * ApproachRange;
             if (SimulationTime - Action.PhaseStarted > MovementTimeout)
             {
                 FinishAction(Index, true, NSLOCTEXT("CombatRoundCoordinatorText", "M_5CC8DA49", "접근 시간 초과로 불발"));
@@ -1677,26 +1606,6 @@ void ACombatRoundCoordinator::FinishAction(int32 Index, bool bFailed, const FTex
     if (!IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive()) return;
     const FCombatRoundSkill* Skill = Action.PreparedVariant.IsSet() ? &*Action.PreparedVariant : FindCommandSkill(Entry.Command);
     if (bFailed && !Action.bReleased) Entry.Unit->SetRoundCastMontage(nullptr);
-    if (!bAutoBattle
-        && Skill
-        && Skill->bRemainAtDestination
-        && !bFailed)
-    {
-        ACombatGridTile* Tile = Arena->Grid->GetTileAtCoord(Entry.Command.DestinationCoord);
-        if (Tile && CombatRoundRules::IsOwnTerritory(Entry.bEnemy, Tile->GridCoord) && (!Tile->GetOccupyingUnit() || Tile->GetOccupyingUnit() == Entry.Unit) && !IsDestinationReservedByOther(Index, Tile->GridCoord))
-        {
-            Entry.Unit->SetCurrentTile(Tile);
-            Entry.HomeCoord = Tile->GridCoord;
-        }
-        else
-        {
-            Action.bFailed = true;
-            bFailed = true;
-            Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "M_19AF2AB8", "최종 배치 실패: 칸을 옮기지 못함");
-        }
-    }
-    // The unit stays where the action ended and keeps its facing; nothing walks it back to its starting tile.
-    // 유닛은 행동이 끝난 자리와 방향을 그대로 유지하며 시작 칸으로 걸어 돌아가지 않습니다.
     Entry.Unit->SetRoundMovementVelocity(FVector::ZeroVector);
     Entry.Unit->ForceNetUpdate();
     if (!bFailed) Entry.ActionPhase = ECombatRoundActionPhase::Complete;
@@ -2294,8 +2203,7 @@ void ACombatRoundCoordinator::ClearStatuses(int32 Index)
 
 FCombatRoundCommand ACombatRoundCoordinator::ChooseConfusedCommand(int32 Index) const
 {
-    FCombatRoundCommand Idle = View.Units[Index].Command;
-    Idle.SkillId = NAME_None;
+    const FCombatRoundCommand Idle = CombatRoundRules::MakeIdleCommand(View.Units[Index]);
     // Build the planning state once so every candidate in this selection sees the same snapshot.
     // 이번 선택의 모든 후보가 같은 스냅샷을 보도록 계획 상태를 한 번만 만듭니다.
     const CombatPlanValidation::FState State = BuildPlanningState();
@@ -2410,7 +2318,6 @@ void ACombatRoundCoordinator::FinishRoundIfSettled()
         {
             bAutoBattle = false;
             bDebugAutoStopRequested = false;
-            if (IsValid(Arena) && IsValid(Arena->Grid)) Arena->Grid->SetGridActive(true);
         }
         if (!bAutoBattle) BeginPlanning();
         return;

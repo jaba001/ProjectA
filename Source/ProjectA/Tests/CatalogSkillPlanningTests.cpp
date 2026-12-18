@@ -34,7 +34,7 @@ bool FCatalogSkillFriendlyPlanningTest::RunTest(const FString& Parameters)
     Command.SkillId = Skill.SkillId;
     Command.TargetUnitId = 1;
     FText Error;
-    TestTrue(TEXT("An ally can be selected without an enemy target or a ground tile"), CombatPlanValidation::ValidateCommand(State, Command, Error));
+    TestTrue(TEXT("적이나 지면 위치 지정 없이 아군을 선택할 수 있음"), CombatPlanValidation::ValidateCommand(State, Command, Error));
     Command.TargetUnitId = 0;
     TestTrue(TEXT("Self healing is a valid ally target"), CombatPlanValidation::ValidateCommand(State, Command, Error));
     Command.TargetUnitId = 2;
@@ -56,13 +56,13 @@ bool FCatalogSkillLegacyProfileTest::RunTest(const FString& Parameters)
     Skill.SkillId = TEXT("ExistingGroundAttack");
     Skill.Kind = ECombatRoundSkillKind::GroundAttack;
     Skill.Approach = ECombatRoundApproach::None;
-    TestFalse(TEXT("Legacy ground definitions retain tile targeting"), CombatRoundRules::UsesUnitTarget(Skill));
+    TestFalse(TEXT("기존 지면 공격은 위치를 대상으로 함"), CombatRoundRules::UsesUnitTarget(Skill));
     TestTrue(TEXT("The legacy profile remains valid"), CombatRoundRules::IsValidSkill(Skill));
     Skill.TargetRule = ESkillTargetRule::AllyUnit;
     TestFalse(TEXT("Ally support without effect collision has no team-aware hit geometry"), CombatRoundRules::IsValidSkill(Skill));
     Skill.bUseEffectCollision = true;
-    Skill.TargetRule = ESkillTargetRule::EnemyTile;
-    TestFalse(TEXT("New area attacks use tile targeting"), CombatRoundRules::UsesUnitTarget(Skill));
+    Skill.TargetRule = ESkillTargetRule::EnemyLocation;
+    TestFalse(TEXT("적 위치 범위 공격은 지점을 대상으로 함"), CombatRoundRules::UsesUnitTarget(Skill));
     Skill.TargetRule = ESkillTargetRule::AllyUnit;
     TestTrue(TEXT("New support effects use unit targeting"), CombatRoundRules::UsesUnitTarget(Skill));
     Skill.Kind = ECombatRoundSkillKind::Projectile;

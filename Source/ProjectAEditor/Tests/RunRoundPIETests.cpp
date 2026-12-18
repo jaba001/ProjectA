@@ -244,8 +244,6 @@ public:
             Command.UnitId = Unit->UnitId;
             Command.SkillId = ManualSkill->SkillId;
             Command.TargetUnitId = Enemy->UnitId;
-            Command.TargetCoord = Enemy->HomeCoord;
-            Command.DestinationCoord = Unit->HomeCoord;
             Controller->SubmitRoundPlan(Command);
             ++Active;
             return false;

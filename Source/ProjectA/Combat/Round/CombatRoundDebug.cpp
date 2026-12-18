@@ -82,14 +82,17 @@ bool ACombatRoundCoordinator::CanModifyDebugRoster(APlayerController* Controller
 ACombatGridTile* ACombatRoundCoordinator::FindDebugSpawnTile(bool bEnemy) const
 {
     if (!ACombatDebugGameMode::IsDebugWorld(GetWorld()) || !IsValid(Arena) || !IsValid(Arena->Grid)) return nullptr;
-    const CombatPlanValidation::FState State = BuildPlanningState();
     const ETileTerritory Territory = bEnemy ? ETileTerritory::Enemy : ETileTerritory::Player;
     for (int32 Y = bEnemy ? 2 : 0; Y < (bEnemy ? 4 : 2); ++Y)
     {
         for (int32 X = 0; X < 4; ++X)
         {
             ACombatGridTile* Tile = Arena->Grid->GetTileAtCoord(FIntPoint(X, Y));
-            if (IsValid(Tile) && Tile->GetWorld() == GetWorld() && Tile->GetTerritory() == Territory && CombatRoundRules::IsOwnTerritory(bEnemy, Tile->GridCoord) && !Tile->GetOccupyingUnit() && !CombatPlanValidation::IsReservedByOther(State, INDEX_NONE, Tile->GridCoord)) return Tile;
+            if (IsValid(Tile)
+                && Tile->GetWorld() == GetWorld()
+                && Tile->GetTerritory() == Territory
+                && CombatRoundRules::IsOwnTerritory(bEnemy, Tile->GridCoord)
+                && !Tile->GetOccupyingUnit()) return Tile;
         }
     }
     return nullptr;
@@ -100,7 +103,7 @@ bool ACombatRoundCoordinator::CanAddDebugUnit(APlayerController* Controller, boo
     if (!CanModifyDebugRoster(Controller, OutError)) return false;
     if (!FindDebugSpawnTile(bEnemy))
     {
-        OutError = (bEnemy ? NSLOCTEXT("CombatRoundDebugText", "M_3A25554F", "적군 진영에 점유·이동 예약이 없는 빈 칸이 없습니다.") : NSLOCTEXT("CombatRoundDebugText", "M_BEF0CE91", "아군 진영에 점유·이동 예약이 없는 빈 칸이 없습니다."));
+        OutError = (bEnemy ? NSLOCTEXT("CombatRoundDebugText", "M_3A25554F", "적군 진영에 빈 배치 위치가 없습니다.") : NSLOCTEXT("CombatRoundDebugText", "M_BEF0CE91", "아군 진영에 빈 배치 위치가 없습니다."));
         return false;
     }
     return true;
@@ -123,9 +126,14 @@ bool ACombatRoundCoordinator::AddDebugUnit(APlayerController* Controller, AUnitB
     }
     ACombatGridTile* Tile = Unit->GetCurrentTile();
     const ETileTerritory Territory = bEnemy ? ETileTerritory::Enemy : ETileTerritory::Player;
-    if (!IsValid(Tile) || Tile->GetWorld() != GetWorld() || Arena->Grid->GetTileAtCoord(Tile->GridCoord) != Tile || Tile->GetOccupyingUnit() != Unit || Tile->GetTerritory() != Territory || !CombatRoundRules::IsOwnTerritory(bEnemy, Tile->GridCoord) || CombatPlanValidation::IsReservedByOther(BuildPlanningState(), INDEX_NONE, Tile->GridCoord))
+    if (!IsValid(Tile)
+        || Tile->GetWorld() != GetWorld()
+        || Arena->Grid->GetTileAtCoord(Tile->GridCoord) != Tile
+        || Tile->GetOccupyingUnit() != Unit
+        || Tile->GetTerritory() != Territory
+        || !CombatRoundRules::IsOwnTerritory(bEnemy, Tile->GridCoord))
     {
-        OutError = NSLOCTEXT("CombatRoundDebugText", "M_0CE6D957", "추가할 캐릭터의 배치 칸이 잘못되었거나 기존 이동 예약과 겹칩니다.");
+        OutError = NSLOCTEXT("CombatRoundDebugText", "M_0CE6D957", "추가할 캐릭터의 배치 위치가 올바르지 않습니다.");
         return false;
     }
     if (!UnitDataRules::IsValidHealth(Unit->GetAttributeSet()->GetMaxHP(), Unit->GetAttributeSet()->GetHP()) || !UnitDataRules::IsValidMP(Unit->GetMaxMP(), 0) || Unit->GetActorLocation().ContainsNaN() || Unit->GetActorRotation().ContainsNaN())
@@ -211,8 +219,6 @@ bool ACombatRoundCoordinator::AddDebugUnit(APlayerController* Controller, AUnitB
     Added.HP = Unit->GetAttributeSet()->GetHP();
     Added.SkillIds = MoveTemp(AddedSkillIds);
     Added.Command.UnitId = NewUnitId;
-    Added.Command.TargetCoord = Added.HomeCoord;
-    Added.Command.DestinationCoord = Added.HomeCoord;
     Added.Status = NSLOCTEXT("CombatRoundDebugText", "M_508EC38A", "스킬 미선택 · 턴 넘기기");
     const int32 AddedIndex = View.Units.Add(MoveTemp(Added));
     Actions.AddDefaulted();
@@ -270,14 +276,18 @@ bool ACombatRoundCoordinator::AddDebugUnit(APlayerController* Controller, AUnitB
 ACombatGridTile* ACombatRoundCoordinator::FindDebugReviveTile(int32 UnitIndex) const
 {
     if (!View.Units.IsValidIndex(UnitIndex) || !IsValid(Arena) || !IsValid(Arena->Grid)) return nullptr;
-    const auto Available = [this, UnitIndex](ACombatGridTile* Tile)
+    const auto Available = [this](ACombatGridTile* Tile)
     {
-        return IsValid(Tile) && Tile->GetWorld() == GetWorld() && Tile->GetTerritory() == ETileTerritory::Player && CombatRoundRules::IsOwnTerritory(false, Tile->GridCoord) && !Tile->GetOccupyingUnit() && !IsDestinationReservedByOther(UnitIndex, Tile->GridCoord);
+        return IsValid(Tile)
+            && Tile->GetWorld() == GetWorld()
+            && Tile->GetTerritory() == ETileTerritory::Player
+            && CombatRoundRules::IsOwnTerritory(false, Tile->GridCoord)
+            && !Tile->GetOccupyingUnit();
     };
     ACombatGridTile* Home = Arena->Grid->GetTileAtCoord(View.Units[UnitIndex].HomeCoord);
     if (Available(Home)) return Home;
-    // Prefer home, then scan free allied tiles without displacing units or reserved destinations.
-    // 원래 자기 칸을 우선하고 다른 유닛이나 예약 목적지를 막지 않는 빈 아군 칸을 탐색합니다.
+    // Prefer the original deployment position when it is free.
+    // 원래 배치 위치가 비어 있으면 우선 사용합니다.
     for (int32 Y = 0; Y < 2; ++Y)
     {
         for (int32 X = 0; X < 4; ++X)
@@ -322,7 +332,7 @@ bool ACombatRoundCoordinator::CanReviveDebugUnit(APlayerController* Controller, 
     }
     if (!FindDebugReviveTile(Index))
     {
-        OutError = NSLOCTEXT("CombatRoundDebugText", "M_CD9CF76B", "아군 진영에 점유·예약 목적지를 피할 수 있는 빈 칸이 없습니다.");
+        OutError = NSLOCTEXT("CombatRoundDebugText", "M_CD9CF76B", "아군 진영에 빈 배치 위치가 없습니다.");
         return false;
     }
     return true;

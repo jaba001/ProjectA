@@ -18,7 +18,6 @@
 #include "Editor.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
-#include "Game/Encounter/CombatArena.h"
 #include "Game/GameState/GameplayGameState.h"
 #include "Game/Run/RunCheckpointStorage.h"
 #include "Game/Run/RunEquipmentRules.h"
@@ -34,7 +33,6 @@
 #include "GAS/Effect/GE_Damage.h"
 #include "GAS/Effect/GE_Heal.h"
 #include "GAS/Effect/GE_Shield.h"
-#include "Grid/Combat/CombatGridManager.h"
 #include "Grid/Combat/CombatGridTile.h"
 #include "HAL/FileManager.h"
 #include "ImageUtils.h"
@@ -702,19 +700,21 @@ namespace NormalTargetRunReview
                 AUnitBase* Unit = Entry ? Entry->Unit.Get() : nullptr;
                 const UAS_Unit* Attributes = Unit ? Unit->GetAttributeSet() : nullptr;
                 if (!Check(Unit && Attributes && Plan && FSoftObjectPath(Unit->GetClass()) == Saved.UnitClass && Unit->GetTeam() == Saved.Team && Unit->IsUnitAlive() == !Saved.bDead && Manager->GetCharacterId(Unit) == Saved.CharacterId && Manager->GetOwnerAccountId(Unit) == Saved.OwnerAccountId, TEXT("Each live checkpoint unit keeps its class, team, identity, owner and natural death state."))) return false;
-                if (!Check(FMath::IsNearlyEqual(Attributes->GetHP(), Saved.HP) && FMath::IsNearlyEqual(Attributes->GetMaxHP(), Saved.MaxHP) && FMath::IsNearlyEqual(Attributes->GetSpeed(), Saved.Speed) && Attributes->GetShield() == 0.f && Unit->GetCurrentMP() == Saved.MP && Unit->GetMaxMP() == Saved.MaxMP && Unit->GetMoveRange() == Saved.MoveRange, TEXT("Each live unit preserves saved HP, maximum stats and MP without a reset or replayed consumable cost."))) return false;
+                const bool bPreservedStats = FMath::IsNearlyEqual(Attributes->GetHP(), Saved.HP)
+                    && FMath::IsNearlyEqual(Attributes->GetMaxHP(), Saved.MaxHP)
+                    && FMath::IsNearlyEqual(Attributes->GetSpeed(), Saved.Speed)
+                    && Attributes->GetShield() == 0.f
+                    && Unit->GetCurrentMP() == Saved.MP
+                    && Unit->GetMaxMP() == Saved.MaxMP;
+                if (!Check(bPreservedStats, TEXT("복원 시 유닛의 HP·속도·MP를 보존하고 소모품 비용을 중복 차감하지 않음"))) return false;
                 if (!Check(Unit->Consumables.Num() == Saved.Consumables.Num() && Unit->HealingItemCount == Saved.HealingItemCount && FMath::IsNearlyEqual(Unit->HealingItemAmount, Saved.HealingItemAmount), TEXT("Each live unit retains the complete saved consumable inventory."))) return false;
                 for (int32 Index = 0; Index < Saved.Consumables.Num(); ++Index) if (!Check(FRunConsumableStack::StaticStruct()->CompareScriptStruct(&Unit->Consumables[Index], &Saved.Consumables[Index], 0), TEXT("Every restored consumable stack preserves its exact tag, skill and decremented quantity."))) return false;
                 if (!Check(Entry->HomeCoord == Saved.GridCoord && (Saved.bHasTile ? Unit->GetCurrentTile() && Unit->GetCurrentTile()->GridCoord == Saved.GridCoord && Unit->GetCurrentTile()->GetOccupyingUnit() == Unit : Unit->GetCurrentTile() == nullptr), TEXT("The saved live grid placement and dead-unit vacancy are preserved."))) return false;
-                // CapturePlanningCheckpoint clears unused dead-unit coordinates; normalize only this comparison copy.
-                // 저장기가 사망자의 미사용 명령 좌표를 지우므로 비교용 사본만 동일하게 정규화합니다.
-                FCombatRoundCommand ComparableCommand = Entry->Command;
-                if (Saved.bDead)
-                {
-                    ComparableCommand.TargetCoord = FIntPoint::ZeroValue;
-                    ComparableCommand.DestinationCoord = FIntPoint::ZeroValue;
-                }
-                if (!Check(FCombatRoundCommand::StaticStruct()->CompareScriptStruct(&ComparableCommand, &Plan->Command, 0) && Entry->bReady == (Saved.bDead || Entry->OwnerSlot == 0 || Plan->bReady), TEXT("The actual restored plans and readiness equal the saved boundary before another normal request."))) return false;
+                const bool bExpectedReady = Saved.bDead
+                    || Entry->OwnerSlot == 0
+                    || Plan->bReady;
+                const bool bSameCommand = FCombatRoundCommand::StaticStruct()->CompareScriptStruct(&Entry->Command, &Plan->Command, 0);
+                if (!Check(bSameCommand && Entry->bReady == bExpectedReady, TEXT("복원한 명령과 준비 여부가 저장된 상태와 일치함"))) return false;
             }
             return true;
         }
@@ -997,31 +997,34 @@ namespace NormalTargetRunReview
                     FCombatRoundCommand Candidate;
                     Candidate.UnitId = Direct->UnitId;
                     Candidate.SkillId = SkillId;
-                    Candidate.TargetUnitId = CombatRoundRules::UsesUnitTarget(*Skill) ? Target.UnitId : INDEX_NONE;
-                    Candidate.TargetCoord = Target.HomeCoord;
-                    Candidate.DestinationCoord = Direct->HomeCoord;
-                    TArray<FIntPoint> Destinations{Direct->HomeCoord};
-                    if (Skill->Approach == ECombatRoundApproach::Tile && Round->GetArena() && Round->GetArena()->Grid)
+                    if (CombatRoundRules::UsesUnitTarget(*Skill)) Candidate.TargetUnitId = Target.UnitId;
+                    else
                     {
-                        Round->GetArena()->Grid->TileMap.GetKeys(Destinations);
-                        Destinations.Sort([](FIntPoint A, FIntPoint B) { return A.X == B.X ? A.Y < B.Y : A.X < B.X; });
+                        Candidate.bHasTargetLocation = true;
+                        Candidate.TargetLocation = Target.Unit->GetActorLocation();
+                        Candidate.TargetLocation.Z = Direct->Unit->GetActorLocation().Z;
                     }
-                    for (FIntPoint Destination : Destinations)
+                    FText Error;
+                    if (!Round->CanPlanCommand(Candidate, Error)) continue;
+                    const FCombatRoundSkill* Previous = Round->FindSkill(Best.SkillId);
+                    // For equally useful legal healing, observe an owned consumable once through its actual UI.
+                    // 합법 회복의 효용이 같을 때 보유 소모품을 한 번 실제 UI로 관측합니다.
+                    const bool bObserveEquivalentConsumable = ConsumableUIUses == 0
+                        && bHeal
+                        && RunRecoveryRules::IsConsumable(*Skill)
+                        && Previous
+                        && !RunRecoveryRules::IsConsumable(*Previous)
+                        && FMath::IsNearlyEqual(EffectiveUtility, BestUtility)
+                        && FMath::IsNearlyEqual(Distance, BestDistance);
+                    const bool bBetterTie = FMath::IsNearlyEqual(EffectiveUtility, BestUtility)
+                        && (Distance < BestDistance || bObserveEquivalentConsumable);
+                    if (Priority > BestPriority
+                        || (Priority == BestPriority && (EffectiveUtility > BestUtility || bBetterTie)))
                     {
-                        Candidate.DestinationCoord = Destination;
-                        FText Error;
-                        if (!Round->CanPlanCommand(Candidate, Error)) continue;
-                        const FCombatRoundSkill* Previous = Round->FindSkill(Best.SkillId);
-                        // For equally useful legal healing, observe an owned consumable once through its actual UI.
-                        // 합법 회복의 효용이 같을 때 보유 소모품을 한 번 실제 UI로 관측합니다.
-                        const bool bObserveEquivalentConsumable = ConsumableUIUses == 0 && bHeal && RunRecoveryRules::IsConsumable(*Skill) && Previous && !RunRecoveryRules::IsConsumable(*Previous) && FMath::IsNearlyEqual(EffectiveUtility, BestUtility) && FMath::IsNearlyEqual(Distance, BestDistance);
-                        if (Priority > BestPriority || (Priority == BestPriority && (EffectiveUtility > BestUtility || (FMath::IsNearlyEqual(EffectiveUtility, BestUtility) && (Distance < BestDistance || bObserveEquivalentConsumable)))))
-                        {
-                            Best = Candidate;
-                            BestPriority = Priority;
-                            BestUtility = EffectiveUtility;
-                            BestDistance = Distance;
-                        }
+                        Best = Candidate;
+                        BestPriority = Priority;
+                        BestUtility = EffectiveUtility;
+                        BestDistance = Distance;
                     }
                 }
             }
@@ -1037,7 +1040,8 @@ namespace NormalTargetRunReview
             }
             PendingCommand = Best;
             bAwaitingPlan = true;
-            Event(Run, TEXT("request_normal_plan"), FString::Printf(TEXT("skill=%s target=%d destination=%s"), *Best.SkillId.ToString(), Best.TargetUnitId, *Best.DestinationCoord.ToString()));
+            const FString Aim = Best.bHasTargetLocation ? Best.TargetLocation.ToString() : FString::FromInt(Best.TargetUnitId);
+            Event(Run, TEXT("request_normal_plan"), FString::Printf(TEXT("skill=%s target=%s"), *Best.SkillId.ToString(), *Aim));
             if (SelectedSkill && RunRecoveryRules::IsConsumable(*SelectedSkill))
             {
                 if (!RequestConsumableUI(Run, Round, *Direct, *SelectedSkill)) return End();

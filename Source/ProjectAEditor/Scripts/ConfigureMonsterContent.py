@@ -198,7 +198,7 @@ def skill_for(spec, montage, base):
     profile = HELPER.get_resolved_monster_skill(asset)
     reference = HELPER.get_resolved_monster_skill(base)
     for field in ["power", "mp_cost", "ammo_cost", "cooldown_seconds", "effect_class", "effect_tags", "source_tag_query", "target_tag_query", "source_required_tags", "source_blocked_tags",
-                  "target_required_tags", "target_blocked_tags", "hit_range", "melee_radius", "target_rule", "kind", "approach", "melee_area", "move_speed", "remain_at_destination",
+                  "target_required_tags", "target_blocked_tags", "hit_range", "melee_radius", "target_rule", "kind", "approach", "melee_area", "move_speed",
                   "use_weapon_trace", "use_melee_area_collision", "use_effect_collision", "target_loss", "vfx", "impact_vfx"]:
         require(normalized(profile.get_editor_property(field)) == normalized(reference.get_editor_property(field)), "Basic attack contract changed: " + field)
     require(asset.get_editor_property("ability_class") == base.get_editor_property("ability_class") and asset.get_editor_property("use_round_definition"), "GAS ability contract source changed")

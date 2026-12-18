@@ -106,7 +106,6 @@ private:
     {
         FVector OriginalLocation = FVector::ZeroVector;
         FVector AimLocation = FVector::ZeroVector;
-        FVector Destination = FVector::ZeroVector;
         double PhaseStarted = 0.0;
         double MontageStartedAt = 0.0;
         double MontageRecoverySeconds = 0.0;
@@ -216,7 +215,6 @@ private:
     double Accumulator = 0.0;
     bool bCleaningUp = false;
     bool bLockRetryBlocked = false;
-    bool bFormationMoved = false;
     CombatStatusRules::FTuning StatusTuning;
 
     // Each slot only needs a view that already contains its own last accepted change; others' edits never invalidate it.
@@ -291,8 +289,6 @@ private:
     bool ValidateCommand(const FCombatRoundCommand& Command, FText& OutError) const;
     bool ValidateCommand(const CombatPlanValidation::FState& State, const FCombatRoundCommand& Command, FText& OutError, float SupportStep = 0.f) const;
     bool IsValidUnitTarget(const CombatPlanValidation::FState& State, int32 SourceUnitId, FName SkillId, int32 TargetUnitId, float SupportStep = 0.f) const;
-    bool ValidateDestinations(FText& OutError, int32 CandidateIndex = INDEX_NONE, const FCombatRoundCommand* CandidateCommand = nullptr) const;
-    bool IsDestinationReservedByOther(int32 UnitIndex, FIntPoint Coord) const;
     int32 FindUnitIndex(int32 UnitId) const;
     int32 FindNearestEnemy(int32 SourceIndex, FName SkillId = NAME_None) const;
     bool MoveUnitToward(int32 Index, FVector Destination, float Speed, float StepSeconds);

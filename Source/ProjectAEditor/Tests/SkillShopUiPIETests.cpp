@@ -560,9 +560,13 @@ namespace SkillShopUiReview
             FCombatRoundCommand Command;
             Command.UnitId = Caster->UnitId;
             Command.SkillId = Definition.SkillId;
-            Command.TargetUnitId = CombatRoundRules::UsesUnitTarget(Definition) ? (bSupport ? Caster->UnitId : Victim->UnitId) : INDEX_NONE;
-            Command.TargetCoord = bSupport ? Caster->HomeCoord : Victim->HomeCoord;
-            Command.DestinationCoord = Caster->HomeCoord;
+            if (CombatRoundRules::UsesUnitTarget(Definition)) Command.TargetUnitId = bSupport ? Caster->UnitId : Victim->UnitId;
+            else
+            {
+                Command.bHasTargetLocation = true;
+                Command.TargetLocation = Target->GetActorLocation();
+                Command.TargetLocation.Z = Source->GetActorLocation().Z;
+            }
             const FCombatRoundView View = Round->GetView();
             FText Error;
             bool bEquippedProfileMatches = false;

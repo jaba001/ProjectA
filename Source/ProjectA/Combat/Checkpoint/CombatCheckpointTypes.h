@@ -74,9 +74,6 @@ struct PROJECTA_API FCombatCheckpointUnit
     int32 MaxMP = 0;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Combat|Checkpoint")
-    int32 MoveRange = 1;
-
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Combat|Checkpoint")
     int32 HealingItemCount = 0;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Combat|Checkpoint")

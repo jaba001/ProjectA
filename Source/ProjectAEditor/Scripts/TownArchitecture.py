@@ -689,8 +689,8 @@ def extra(models):
         models.append(save("Seal" + key))
 
 
-# The raised work stays below the unit grid. The plans share a crest socket and a 19 m outside span.
-# 상감은 유닛 그리드보다 낮게 두고 문장 자리와 바깥 폭 19m를 공유한다.
+# The raised work stays below the deployment surface. The plans share a crest socket and a 19 m outside span.
+# 상감은 시작 배치면보다 낮게 두고 문장 자리와 바깥 폭 19m를 공유한다.
 def bastion(field, trim, gem, count):
     block("iron", 0, 0, -71, 1896, 1896, 63, 6)
     for i in range(-5, 6):

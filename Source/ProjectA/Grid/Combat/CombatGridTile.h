@@ -61,20 +61,6 @@ public:
     // 현재 상태에 따라 타일 스프라이트와 색상을 갱신합니다.
     void UpdateTileVisual();
 
-    // Applies the reachable movement visual.
-    // 이동 가능 타일 시각 효과를 적용합니다.
-    UFUNCTION(BlueprintCallable, Category = "CombatGridTile")
-    void ApplyMovableTileVisual();
-
-    // Applies the skill target visual.
-    // 스킬 대상 타일 시각 효과를 적용합니다.
-    UFUNCTION(BlueprintCallable, Category = "CombatGridTile")
-    void ApplySkillTargetTileVisual();
-
-    // Clears movement and skill target highlight visuals.
-    // 이동 및 스킬 대상 하이라이트 시각 효과를 해제합니다.
-    void ClearHighlightVisual();
-
 public:
     // Marks whether this tile is protected by a front-line unit.
     // 이 타일이 전열 유닛에 의해 보호되는지 표시합니다.
@@ -99,10 +85,6 @@ private:
     UPROPERTY(EditAnywhere, Category = "CombatGridTile|Presentation", meta = (ClampMin = "0", ClampMax = "1"))
     float OccupiedOpacity = 0.42f;
     UPROPERTY(EditAnywhere, Category = "CombatGridTile|Presentation", meta = (ClampMin = "0", ClampMax = "1"))
-    float MovableOpacity = 0.65f;
-    UPROPERTY(EditAnywhere, Category = "CombatGridTile|Presentation", meta = (ClampMin = "0", ClampMax = "1"))
-    float SkillTargetOpacity = 0.78f;
-    UPROPERTY(EditAnywhere, Category = "CombatGridTile|Presentation", meta = (ClampMin = "0", ClampMax = "1"))
     float HoverOpacityBoost = 0.12f;
     UPROPERTY(EditAnywhere, Category = "CombatGridTile|Presentation", meta = (ClampMin = "0", ClampMax = "1"))
     float MaximumHoverOpacity = 0.9f;
@@ -125,11 +107,6 @@ private:
     UPROPERTY(EditAnywhere, Category = "TileSprite")
     TObjectPtr<UPaperSprite> EnemySprite;
 
-    UPROPERTY(EditAnywhere, Category = "TileSprite")
-    TObjectPtr<UPaperSprite> MovableSprite;
-
-    UPROPERTY(EditAnywhere, Category = "TileSprite")
-    TObjectPtr<UPaperSprite> ActiveSprite;
 public:
     // Sets tile territory ownership.
     // 타일의 영역 소유자를 설정합니다.
@@ -173,19 +150,6 @@ private:
     void OnRep_TileState();
 
 private:
-    // Hover is local presentation state and is recomputed alongside movement and target feedback.
-    // 마우스 오버는 이동·대상 피드백과 함께 다시 계산하는 로컬 표시 상태입니다.
     UPROPERTY(Transient)
     bool bCursorHovered = false;
-
-    // Whether this tile is currently highlighted as a reachable movement tile.
-    // 이 타일이 현재 이동 가능 타일로 강조 표시되는지 여부입니다.
-    UPROPERTY()
-    bool bMovableHighlighted = false;
-
-    // Whether this tile is currently highlighted as a skill target tile.
-    // 이 타일이 현재 스킬 대상 타일로 강조 표시되는지 여부입니다.
-    UPROPERTY()
-    bool bSkillTargetHighlighted = false;
-
 };

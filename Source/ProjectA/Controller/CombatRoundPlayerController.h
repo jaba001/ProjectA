@@ -6,13 +6,12 @@
 #include "CombatRoundPlayerController.generated.h"
 
 class ACombatRoundCoordinator;
-class ACombatGridTile;
 class ACombatArena;
 class ACombatFollowCamera;
 class AUnitBase;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnRoundWorldUnitClicked, int32);
-DECLARE_MULTICAST_DELEGATE_OneParam(FOnRoundWorldTileClicked, FIntPoint);
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnRoundWorldLocationClicked, FVector);
 
 // Drives the combat camera (auto-battle top view, third person and quarter view, tactical view otherwise) and sends round-planning requests used outside auto battle.
 // 전투 카메라(자동 전투 탑뷰·3인칭·쿼터뷰, 그 외 전술 시점)를 구동하고 자동 전투 밖에서 쓰는 라운드 계획 요청을 보냅니다.
@@ -36,8 +35,7 @@ public:
     void SetRoundReady(bool bReady);
     void SetRoundCameraUnit(int32 UnitId);
     FOnRoundWorldUnitClicked OnRoundWorldUnitClicked;
-    FOnRoundWorldTileClicked OnRoundWorldTileClicked;
-    bool HandleRoundWorldTileClicked(ACombatGridTile* Tile);
+    FOnRoundWorldLocationClicked OnRoundWorldLocationClicked;
 
     UFUNCTION(Client, Reliable)
     void ClientReceiveRoundResponse(bool bAccepted, const FText& Message);
@@ -77,7 +75,7 @@ private:
     bool IsFollowViewActive() const;
     void ToggleAutoBattleView();
     void ReturnToTacticalCamera(bool bImmediate = false);
-    bool CanSelectRoundWorldTarget() const;
+    const AUnitBase* GetPlanningReferenceUnit() const;
     bool IsCursorOverGameViewport() const;
     void HandleRoundWorldClick();
     // Records the view the pending request targets and shows its status until the server replies.

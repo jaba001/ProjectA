@@ -21,7 +21,7 @@ options = unreal.AssetRegistryDependencyOptions(include_soft_package_references=
 report["world_map_references"] = [str(value) for value in registry.get_referencers(project_level_path("WorldMap"), options)]
 
 properties = ["default_game_mode", "player_controller_class", "default_pawn_class", "spectator_class", "hud_class", "combat_manager_class", "player_unit_classes", "enemy_unit_classes", "player_coords", "enemy_coords", "tile_class", "row_count", "col_count", "spacing", "gap_spacing", "gap_start_index", "hud_widget_class", "main_menu_root_widget_class", "main_menu_screen_widget_class", "character_creation_widget_class", "world_map_level_name", "equipped_skill_data_assets", "equipped_skill_ability_classes", "default_attack_ability_class", "ability_class", "attack_montage", "move_to_target", "damage", "base_damage", "skill_actor_class", "camera_actor", "auto_activate_for_player", "auto_possess_ai", "ai_controller_class", "main_menu_widget_class", "town_level_name", "party_definition", "encounter_definitions", "fallback_player_unit_class", "gameplay_root_widget_class", "run_map_widget_class", "result_widget_class", "combat_hud_widget_class", "grid", "camera_anchor"]
-properties.extend(["start_game_level_name", "damage_amount", "spawned_attack_actor_class", "empty_sprite", "player_sprite", "enemy_sprite", "movable_sprite", "active_sprite"])
+properties.extend(["start_game_level_name", "damage_amount", "spawned_attack_actor_class", "empty_sprite", "player_sprite", "enemy_sprite"])
 
 def inspect_object(obj):
     result = {"path": obj.get_path_name(), "class": obj.get_class().get_path_name(), "properties": {}}

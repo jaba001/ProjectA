@@ -9,8 +9,6 @@
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Game/Encounter/CombatArena.h"
-#include "Grid/Combat/CombatGridManager.h"
-#include "Grid/Combat/CombatGridTile.h"
 #include "Layout/WidgetPath.h"
 #include "Net/UnrealNetwork.h"
 #include "Unit/UnitBase.h"
@@ -36,15 +34,22 @@ void ACombatRoundPlayerController::ToggleAutoBattleView()
     if (IsLocalController() && IsValid(Coordinator) && Coordinator->IsAutoBattle()) bPreferTacticalView = !bPreferTacticalView;
 }
 
-bool ACombatRoundPlayerController::CanSelectRoundWorldTarget() const
+const AUnitBase* ACombatRoundPlayerController::GetPlanningReferenceUnit() const
 {
-    if (!IsLocalController() || !IsRoundInputEnabled() || !IsValid(Coordinator) || ParticipantSlot <= 0 || IsRoundRequestPending()) return false;
+    if (!IsLocalController()
+        || !IsRoundInputEnabled()
+        || !IsValid(Coordinator)
+        || ParticipantSlot <= 0
+        || IsRoundRequestPending()) return nullptr;
     const FCombatRoundView& View = Coordinator->GetView();
-    if (View.Phase != ECombatRoundPhase::Planning || Coordinator->IsAutoBattle()) return false;
-    return View.Units.ContainsByPredicate([this](const FCombatRoundUnitView& Unit)
+    if (View.Phase != ECombatRoundPhase::Planning || Coordinator->IsAutoBattle()) return nullptr;
+    for (const FCombatRoundUnitView& Unit : View.Units)
     {
-        return IsOwnedLivingAlly(Unit) && IsValid(Unit.Unit) && Unit.Unit->IsUnitAlive();
-    });
+        if (IsOwnedLivingAlly(Unit)
+            && IsValid(Unit.Unit)
+            && Unit.Unit->IsUnitAlive()) return Unit.Unit.Get();
+    }
+    return nullptr;
 }
 
 bool ACombatRoundPlayerController::IsCursorOverGameViewport() const
@@ -62,8 +67,9 @@ bool ACombatRoundPlayerController::IsCursorOverGameViewport() const
 
 void ACombatRoundPlayerController::HandleRoundWorldClick()
 {
-    if (!CanSelectRoundWorldTarget() || !IsCursorOverGameViewport()) return;
-    if (!OnRoundWorldUnitClicked.IsBound() && !OnRoundWorldTileClicked.IsBound()) return;
+    const AUnitBase* Reference = GetPlanningReferenceUnit();
+    if (!Reference || !IsCursorOverGameViewport()) return;
+    if (!OnRoundWorldUnitClicked.IsBound() && !OnRoundWorldLocationClicked.IsBound()) return;
     FVector RayStart;
     FVector RayDirection;
     if (!DeprojectMousePositionToWorld(RayStart, RayDirection)) return;
@@ -90,16 +96,17 @@ void ACombatRoundPlayerController::HandleRoundWorldClick()
         OnRoundWorldUnitClicked.Broadcast(ClickedUnitId);
         return;
     }
-    HandleRoundWorldTileClicked(Cast<ACombatGridTile>(WorldHit.GetActor()));
-}
-
-bool ACombatRoundPlayerController::HandleRoundWorldTileClicked(ACombatGridTile* Tile)
-{
-    if (!CanSelectRoundWorldTarget() || !IsCursorOverGameViewport() || !IsValid(Tile) || Tile->GetWorld() != GetWorld()) return false;
-    const ACombatArena* Arena = Coordinator->GetArena();
-    if (!IsValid(Arena) || !IsValid(Arena->Grid) || Tile->GetGridManager() != Arena->Grid || Arena->Grid->GetTileAtCoord(Tile->GridCoord) != Tile) return false;
-    OnRoundWorldTileClicked.Broadcast(Tile->GridCoord);
-    return true;
+    if (WorldHit.bBlockingHit)
+    {
+        if (WorldHit.ImpactNormal.Z > UE_KINDA_SMALL_NUMBER) OnRoundWorldLocationClicked.Broadcast(WorldHit.ImpactPoint);
+        return;
+    }
+    // A decorative floor may have no collision. Intersect the cursor ray with the floor under a living ally.
+    // 바닥 장식에 충돌이 없을 때는 생존 아군 발밑의 수평면과 커서 광선의 교점을 구합니다.
+    if (RayDirection.Z >= -UE_KINDA_SMALL_NUMBER) return;
+    const double GroundZ = Reference->GetActorLocation().Z - Reference->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+    const double Distance = (GroundZ - RayStart.Z) / RayDirection.Z;
+    if (Distance >= 0.0 && Distance <= HitResultTraceDistance) OnRoundWorldLocationClicked.Broadcast(RayStart + RayDirection * Distance);
 }
 
 void ACombatRoundPlayerController::PlayerTick(float DeltaSeconds)

@@ -24,9 +24,6 @@ bool FCombatFrontProtectionTest::RunTest(const FString& Parameters)
             Unit.MP = 10;
             Unit.SkillIds.Add(Skill.SkillId);
         }
-        State.Units[0].HomeCoord = FIntPoint(0, bEnemyTarget ? 1 : 2);
-        State.Units[1].HomeCoord = FIntPoint(1, bEnemyTarget ? 3 : 0);
-        State.Units[2].HomeCoord = FIntPoint(1, bEnemyTarget ? 2 : 1);
         State.Units[0].Location = FVector(0, -600, 0);
         State.Units[1].Location = FVector::ZeroVector;
         State.Units[2].Location = FVector(0, -200, 50);
@@ -54,9 +51,7 @@ bool FCombatFrontProtectionTest::RunTest(const FString& Parameters)
         State.Units[2].bAlive = false;
         TestTrue(TEXT("A dead front unit no longer protects the rear"), CombatPlanValidation::ValidateCommand(State, Command, Error));
         State.Units[2].bAlive = true;
-        State.Units[2].HomeCoord.X = 2;
-        TestFalse(TEXT("Starting column and capsule height do not affect a guard exactly two metres away"), CombatPlanValidation::ValidateCommand(State, Command, Error));
-        State.Units[2].HomeCoord.X = 1;
+        TestFalse(TEXT("수평 거리 2m인 보호자는 캡슐 높이 차이와 무관하게 전열을 보호함"), CombatPlanValidation::ValidateCommand(State, Command, Error));
         State.Units[2].Location = FVector(0, -201, 0);
         TestTrue(TEXT("A guard beyond two metres no longer protects"), CombatPlanValidation::ValidateCommand(State, Command, Error));
         State.Units[2].Location = FVector(100, -100, 0);

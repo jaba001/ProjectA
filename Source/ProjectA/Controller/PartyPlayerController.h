@@ -25,9 +25,6 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Combat")
     ACombatManager* GetCombatManager() const { return CombatManager; }
 
-    UFUNCTION(BlueprintCallable, Category = "Tile")
-    void CancelTileInputMode();
-
 protected:
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;

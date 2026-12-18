@@ -5,15 +5,6 @@
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Unit/UnitDataRules.h"
 
-float USkillDefinitionDataAsset::GetAreaRadiusCm() const
-{
-    if (AreaRadiusCm != 0.f) return AreaRadiusCm;
-    // Convert old serialized radii to their original physical reach, independent of the arena's tile spacing.
-    // 기존 저장 반경의 실제 도달 거리를 유지하며 전장의 타일 간격과 무관하게 변환합니다.
-    if (AreaRadius < 0) return -1.f;
-    return FMath::Max(150.f, static_cast<float>(AreaRadius) * 200.f);
-}
-
 bool USkillDefinitionDataAsset::ResolveRoundSkill(FCombatRoundSkill& OutSkill, FText& OutError) const
 {
     OutSkill = FCombatRoundSkill();
@@ -32,7 +23,8 @@ bool USkillDefinitionDataAsset::ResolveRoundSkill(FCombatRoundSkill& OutSkill, F
     if (!bUseRoundDefinition)
     {
         const bool bSupportedArea = AreaType == ESkillAreaType::Single || AreaType == ESkillAreaType::AroundTarget || (AreaType == ESkillAreaType::TargetAndSides && bMoveToTarget);
-        const bool bSupportedTarget = TargetRule == ESkillTargetRule::EnemyUnit || (TargetRule == ESkillTargetRule::EnemyTile && AreaType == ESkillAreaType::AroundTarget);
+        const bool bSupportedTarget = TargetRule == ESkillTargetRule::EnemyUnit
+            || (TargetRule == ESkillTargetRule::EnemyLocation && AreaType == ESkillAreaType::AroundTarget);
         const float RadiusCm = GetAreaRadiusCm();
         if (!bSupportedTarget
             || !bSupportedArea
@@ -40,7 +32,7 @@ bool USkillDefinitionDataAsset::ResolveRoundSkill(FCombatRoundSkill& OutSkill, F
             || RadiusCm <= 0.f
             || !UnitDataRules::IsValidMPCost(MPCost))
         {
-            return Fail(NSLOCTEXT("SkillRound", "ExplicitProfileRequired", "Automatic migration supports EnemyUnit with Single, AroundTarget or approaching TargetAndSides, or EnemyTile with AroundTarget, a nonnegative radius and an MP cost of 0 to 100. Enable bUseRoundDefinition and author RoundDefinition for other semantics. / 자동 이행은 EnemyUnit의 Single·AroundTarget·접근형 TargetAndSides 또는 EnemyTile의 AroundTarget, 0 이상의 반경과 0~100 MP 비용만 지원합니다. 그 외 의미는 bUseRoundDefinition을 켜고 RoundDefinition을 직접 작성하세요."));
+            return Fail(FText::FromString(TEXT("대상과 범위, 양수인 반경(cm), MP 비용을 확인하세요. 복합 스킬은 라운드 정의(RoundDefinition)를 사용하세요.")));
         }
         if (!Attack)
         {
@@ -61,7 +53,7 @@ bool USkillDefinitionDataAsset::ResolveRoundSkill(FCombatRoundSkill& OutSkill, F
         if (AreaType == ESkillAreaType::AroundTarget)
         {
             Skill.Kind = ECombatRoundSkillKind::GroundAttack;
-            Skill.Approach = bMoveToTarget ? ECombatRoundApproach::Tile : ECombatRoundApproach::None;
+            Skill.Approach = bMoveToTarget ? ECombatRoundApproach::Location : ECombatRoundApproach::None;
             Skill.TargetLoss = ECombatRoundTargetLoss::KeepLocation;
             Skill.HitRange = RadiusCm;
         }

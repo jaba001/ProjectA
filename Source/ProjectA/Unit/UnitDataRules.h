@@ -12,7 +12,6 @@ namespace UnitDataRules
     inline constexpr float MaxStatValue = 1000000.0f;
     inline constexpr int32 MaxMPValue = 10000;
     inline constexpr int32 MaxSkillMPCost = 100;
-    inline constexpr int32 MaxMoveRange = 32;
 
     PROJECTA_API bool IsValidMaxHP(float MaxHP);
     PROJECTA_API bool IsValidHealth(float MaxHP, float CurrentHP);
@@ -22,7 +21,6 @@ namespace UnitDataRules
     // MP는 전투 사이에 이월됩니다.
     PROJECTA_API bool IsValidMP(int32 MaxMP, int32 CurrentMP);
     PROJECTA_API bool IsValidMPCost(int32 Cost);
-    PROJECTA_API bool IsValidMoveRange(int32 MoveRange);
     PROJECTA_API bool IsValidSkillCount(int32 Count, bool bRequireSkill);
     PROJECTA_API bool ValidateSkills(const TArray<TObjectPtr<USkillDefinitionDataAsset>>& Skills, bool bRequireSkill, FText& OutError);
     // A class is usable when it exists and is not abstract, deprecated or superseded by a recompiled Blueprint.

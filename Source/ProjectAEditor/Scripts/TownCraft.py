@@ -558,8 +558,8 @@ def rose(n, start, outer, width, mat, turn=0, z=0.7):
 
 
 def pavement(key):
-    # Keep all inlays below the combat grid and reserve the centre for the town seal.
-    # 모든 상감은 전투 그리드 아래에 두고 중앙은 마을 문장 자리로 비운다.
+    # Keep all inlays below the deployment surface and reserve the centre for the town seal.
+    # 모든 상감은 시작 배치면 아래에 두고 중앙은 마을 문장 자리로 비운다.
     floor, trim, accent, _, roof, glass_mat = PAINT[key]
     rod(trim, (0, 0, -73), (0, 0, -6), 978, n=96)
     if key in ("TurtleShell", "Circus", "ThiefAlley"):

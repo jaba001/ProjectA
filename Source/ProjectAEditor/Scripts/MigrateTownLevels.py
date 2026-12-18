@@ -42,8 +42,8 @@ def migrate():
         unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
         unreal.EditorLevelUtils.remove_level_from_world(streaming.get_loaded_level())
         moved[level_name] = len(actors)
-    # The persistent sun, sky and fog light only the combat grid now; towns bring their own lighting.
-    # 퍼시스턴트 태양·하늘·안개는 이제 전투 그리드만 비추며 마을은 자체 조명을 가집니다.
+    # The persistent sun, sky and fog light only the arena. Towns have their own lighting.
+    # 퍼시스턴트 태양·하늘·안개는 이제 전장만 비추며 마을은 자체 조명을 가집니다.
     tagged = []
     for actor in ACTORS.get_all_level_actors():
         if str(actor.get_folder_path()) == "Lighting" and unreal.Name(WORLD_LIGHTING_TAG) not in actor.tags:

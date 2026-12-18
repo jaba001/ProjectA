@@ -531,7 +531,6 @@ bool ACombatRoundCoordinator::TryEquipmentMove(int32 Index, const FCombatRoundCo
         {
             Unit->SetActorLocation(Goal, false, nullptr, ETeleportType::TeleportPhysics);
             Unit->SetRoundMovementVelocity(FVector::ZeroVector);
-            bFormationMoved = true;
         }
         else
         {

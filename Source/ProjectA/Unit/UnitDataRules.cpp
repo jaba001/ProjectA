@@ -33,11 +33,6 @@ bool UnitDataRules::IsValidMPCost(int32 Cost)
     return Cost >= 0 && Cost <= MaxSkillMPCost;
 }
 
-bool UnitDataRules::IsValidMoveRange(int32 MoveRange)
-{
-    return MoveRange >= 0 && MoveRange <= MaxMoveRange;
-}
-
 bool UnitDataRules::IsValidSkillCount(int32 Count, bool bRequireSkill)
 {
     return Count >= (bRequireSkill ? 1 : 0);

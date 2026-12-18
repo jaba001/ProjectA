@@ -64,7 +64,6 @@ bool ACombatRoundCoordinator::CapturePlanningCheckpoint(FCombatCheckpointData& O
         Saved.Intelligence = Attributes->GetIntelligence();
         Saved.MP = Unit->GetCurrentMP();
         Saved.MaxMP = Unit->GetMaxMP();
-        Saved.MoveRange = Unit->GetMoveRange();
         Saved.HealingItemCount = Unit->HealingItemCount;
         Saved.HealingItemAmount = Unit->HealingItemAmount;
         Saved.Consumables = Unit->Consumables;
@@ -180,11 +179,6 @@ bool ACombatRoundCoordinator::RestorePlanningCheckpoint(const FCombatCheckpointD
     {
         ApplyAutoPlanningBoundary();
         ScheduleAutoBattleIntro();
-    }
-    if (!ValidateDestinations(OutError))
-    {
-        View = PreviousView;
-        return false;
     }
     for (const FCombatRoundUnitView& Entry : View.Units)
     {

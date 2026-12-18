@@ -286,7 +286,6 @@ bool FRunConsumableCheckpointTest::RunTest(const FString& Parameters)
         Plan.UnitId = Unit.RoundUnitId;
         Plan.bReady = true;
         Plan.Command.UnitId = Unit.RoundUnitId;
-        Plan.Command.TargetCoord = Plan.Command.DestinationCoord = Unit.GridCoord;
         if (Index == 0)
         {
             Plan.Command.SkillId = Skill.SkillId;

@@ -207,7 +207,7 @@ bool FPartyAISkillFallbackTest::RunTest(const FString& Parameters)
             Unit.bAlive = true;
             Unit.bEnemy = Entry.bEnemy;
             Unit.MP = 2;
-            Unit.HomeCoord = Entry.HomeCoord;
+            Unit.Location = Entry.Unit->GetActorLocation();
             Unit.SkillIds = Entry.SkillIds;
         }
         for (FName SkillId : View.Units[0].SkillIds)
@@ -280,7 +280,7 @@ bool FPartyAIChargeChoiceTest::RunTest(const FString& Parameters)
         Unit.bAlive = true;
         Unit.bEnemy = Entry.bEnemy;
         Unit.MP = 5;
-        Unit.HomeCoord = Entry.HomeCoord;
+        Unit.Location = Entry.Unit->GetActorLocation();
         Unit.SkillIds = Entry.SkillIds;
     }
     // Quick charges in 1 second, Heavy in 3; Heal is a 2-second ally skill.

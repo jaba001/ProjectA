@@ -86,16 +86,9 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skill|Area")
     ESkillAreaType AreaType = ESkillAreaType::Single;
 
-    // Simple ground profiles use a world-space radius. Zero reads the radius stored by older assets.
-    // 간편 지면 스킬은 월드 거리 반경을 사용합니다. 0이면 기존 에셋에 저장된 반경을 읽습니다.
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skill|Area", meta = (ClampMin = "0", Units = "cm", EditCondition = "!bUseRoundDefinition"))
-    float AreaRadiusCm = 0.f;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skill|Area", meta = (ClampMin = "0.1", Units = "cm", EditCondition = "!bUseRoundDefinition"))
+    float AreaRadiusCm = 150.f;
 
-    // Preserve the serialized field for existing assets and Blueprint readers.
-    // 기존 에셋과 블루프린트가 읽는 직렬화 필드를 유지합니다.
-    UPROPERTY(BlueprintReadOnly, Category = "Skill|Area")
-    int32 AreaRadius = 0;
-
-    float GetAreaRadiusCm() const;
+    float GetAreaRadiusCm() const { return AreaRadiusCm; }
 
 };

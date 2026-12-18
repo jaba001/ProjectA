@@ -74,7 +74,6 @@ namespace
             Player.Speed = 21.25f;
             Player.MaxMP = Profession.MaxMP;
             Player.MP = 0;
-            Player.MoveRange = 2;
             Player.HealingItemCount = 1;
             Player.HealingItemAmount = 35.0f;
             Player.GridCoord = FIntPoint(2, 1);
@@ -117,8 +116,6 @@ namespace
                         FCombatCheckpointRoundPlan& Plan = Checkpoint.RoundPlans.AddDefaulted_GetRef();
                 Plan.UnitId = Unit.RoundUnitId;
                 Plan.Command.UnitId = Unit.RoundUnitId;
-                Plan.Command.TargetCoord = Unit.GridCoord;
-                Plan.Command.DestinationCoord = Unit.GridCoord;
                         Plan.bReady = Index != 0;
                 if (Unit.Team == ETeam::Player)
                 {
@@ -126,7 +123,6 @@ namespace
                     FText Error;
                     if (MemberSkills[0]->ResolveRoundSkill(Skill, Error)) Plan.Command.SkillId = Skill.SkillId;
                     Plan.Command.TargetUnitId = 2;
-                    Plan.Command.TargetCoord = Checkpoint.Units[1].GridCoord;
                 }
             }
             return Checkpoint;
@@ -309,7 +305,6 @@ bool FCombatCheckpointRoundTripTest::RunTest(const FString& Parameters)
     Enemy.MaxHP = Opponent.Stats.MaxHP;
     Enemy.Speed = Opponent.Stats.Speed;
     Enemy.MaxMP = Opponent.Stats.MaxMP;
-    Enemy.MoveRange = Opponent.Stats.MoveRange;
     Enemy.Skills = { FSoftObjectPath(Skill) };
     Enemy.DefaultAttackAbility = FSoftObjectPath(Skill->AbilityClass.Get());
     FCombatCheckpointData MismatchedOpponent = Checkpoint;
@@ -320,8 +315,8 @@ bool FCombatCheckpointRoundTripTest::RunTest(const FString& Parameters)
     MismatchedOpponent.Units[1].Speed += 0.25f;
     TestFalse(TEXT("Frozen opponent speed cannot diverge from its Snapshot"), UCombatCheckpointLibrary::Validate(MismatchedOpponent, Fixture.Run->GetPartyMembers(), Error));
     MismatchedOpponent = Checkpoint;
-    MismatchedOpponent.Units[1].MoveRange += 1;
-    TestFalse(TEXT("Frozen opponent move range cannot diverge"), UCombatCheckpointLibrary::Validate(MismatchedOpponent, Fixture.Run->GetPartyMembers(), Error));
+    MismatchedOpponent.Units[1].MaxMP += 1;
+    TestFalse(TEXT("저장된 상대 최대 MP는 스냅샷과 같아야 함"), UCombatCheckpointLibrary::Validate(MismatchedOpponent, Fixture.Run->GetPartyMembers(), Error));
     MismatchedOpponent = Checkpoint;
     const FPartySnapshotMember ExtraOpponent = MismatchedOpponent.OpponentSnapshot.Members[0];
     MismatchedOpponent.OpponentSnapshot.Members.Add(ExtraOpponent);
@@ -638,7 +633,6 @@ bool FCombatRoundCheckpointSkipReadyTest::RunTest(const FString& Parameters)
     Ready.RoundPlans[0].bReady = true;
     Ready.RoundPlans[0].Command.SkillId = NAME_None;
     Ready.RoundPlans[0].Command.TargetUnitId = INDEX_NONE;
-    Ready.RoundPlans[0].Command.TargetCoord = Ready.Units[0].GridCoord;
     Ready.Units[0].MP = 0;
     if (!TestTrue(TEXT("Ready without a skill or MP commits"), Fixture.Run->CommitCombatCheckpoint(Ready, Error))) return false;
     TStrongObjectPtr<URunStateSubsystem> Restored(NewObject<URunStateSubsystem>(Fixture.Instance.Get()));
@@ -752,7 +746,6 @@ bool FCombatRoundCheckpointRemovedSkillTest::RunTest(const FString& Parameters)
         for (const FSoftObjectPath& Path : SavedPaths) Checkpoint.Units[0].Skills.Add(Path);
         Checkpoint.RoundPlans[0].Command.SkillId = CommandIds[Case];
         Checkpoint.RoundPlans[0].Command.TargetUnitId = Checkpoint.Units[1].RoundUnitId;
-        Checkpoint.RoundPlans[0].Command.TargetCoord = Checkpoint.Units[1].GridCoord;
         Checkpoint.RoundPlans[0].bReady = true;
         TStrongObjectPtr<UOpponentSnapshotCatalogDataAsset> OpponentCatalog(LoadObject<UOpponentSnapshotCatalogDataAsset>(nullptr, TEXT("/Game/User_JeHoon/Blueprint/DataAsset/Snapshots/DA_OpponentSnapshotCatalog.DA_OpponentSnapshotCatalog")));
         if (!TestTrue(TEXT("The retained opponent catalog has a trusted class and default attack"), OpponentCatalog.IsValid() && !OpponentCatalog->EnemyClasses.IsEmpty() && IsValid(OpponentCatalog->Skills.FindRef(TEXT("DefaultAttack"))))) return false;
@@ -774,7 +767,6 @@ bool FCombatRoundCheckpointRemovedSkillTest::RunTest(const FString& Parameters)
         Opponent.Stats.CurrentHP = Enemy.HP;
         Opponent.Stats.Speed = Enemy.Speed;
         Opponent.Stats.MaxMP = Enemy.MaxMP;
-        Opponent.Stats.MoveRange = Enemy.MoveRange;
         Enemy.Skills = {FSoftObjectPath(DefaultAttack)};
         for (const FSoftObjectPath& Path : SavedPaths) Enemy.Skills.Add(Path);
         Enemy.DefaultAttackAbility = FSoftObjectPath(DefaultAttack->AbilityClass.Get());

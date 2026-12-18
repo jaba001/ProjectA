@@ -60,7 +60,6 @@ namespace
         Member.Stats.CurrentHP = 71.25f;
         Member.Stats.Speed = 21.25f;
         Member.Stats.MaxMP = Member.Stats.CurrentMP = 30;
-            Member.Stats.MoveRange = 4;
         Member.SkillIds = { TEXT("BasicAttack"), TEXT("Sweep"), TEXT("Shield"), TEXT("Charge"), TEXT("Volley"), TEXT("Flame") };
         Member.EquipmentIds = { TEXT("Equipment.Bow"), TEXT("Equipment.Ring") };
         Member.TacticsId = TEXT("Tactics.Aggressive");
@@ -173,14 +172,14 @@ bool FPartySnapshotValidationTest::RunTest(const FString& Parameters)
         Invalid.Members[0].Stats.Intelligence = Value;
         Reject(*FString::Printf(TEXT("Invalid intelligence %g is rejected"), Value));
     }
-    Invalid.Members[0].Stats.CurrentMP = 31;
-    Reject(TEXT("Zero MP is rejected"));
+    Invalid.Members[0].Stats.CurrentMP = Invalid.Members[0].Stats.MaxMP + 1;
+    Reject(TEXT("현재 MP가 최대 MP를 넘으면 거부"));
     Invalid.Members[0].Stats.MaxMP = UnitDataRules::MaxMPValue + 1;
     Reject(TEXT("Oversized MP is rejected"));
-    Invalid.Members[0].Stats.MoveRange = -1;
-    Reject(TEXT("Negative move range is rejected"));
-    Invalid.Members[0].Stats.MoveRange = 33;
-    Reject(TEXT("Oversized move range is rejected"));
+    Invalid.Members[0].Stats.CurrentMP = -1;
+    Reject(TEXT("현재 MP가 음수이면 거부"));
+    Invalid.Members[0].Stats.MaxMP = -1;
+    Reject(TEXT("최대 MP가 음수이면 거부"));
     Invalid.Members[0].SkillIds.Empty();
     Reject(TEXT("Missing skills are rejected"));
     Invalid.Members[0].SkillIds.Add(NAME_None);
@@ -208,8 +207,8 @@ bool FPartySnapshotValidationTest::RunTest(const FString& Parameters)
     Boundary.Members[0].Stats.CurrentHP = 1000000.0f;
     Boundary.Members[0].Stats.Speed = 1000000.0f;
     Boundary.Members[0].Stats.MaxMP = UnitDataRules::MaxMPValue;
-    Boundary.Members[0].Stats.MoveRange = 32;
-    Boundary.Members[1].Stats.MoveRange = 0;
+    Boundary.Members[0].Stats.CurrentMP = UnitDataRules::MaxMPValue;
+    Boundary.Members[1].Stats.MaxMP = Boundary.Members[1].Stats.CurrentMP = 0;
     Boundary.Members[1].Stats.Speed = 0.0f;
     Boundary.Members[0].Stats.Strength = 1000000.0f;
     Boundary.Members[0].Stats.Intelligence = 1000000.0f;

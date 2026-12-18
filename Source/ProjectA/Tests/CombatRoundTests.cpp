@@ -212,7 +212,7 @@ namespace CombatRoundTests
             Skills.Add(MakeSkill(Unit, TEXT("Arrow"), Skill));
             Skill = FCombatRoundSkill();
             Skill.Kind = ECombatRoundSkillKind::GroundAttack;
-            Skill.Approach = ECombatRoundApproach::Tile;
+            Skill.Approach = ECombatRoundApproach::Location;
             Skill.TargetLoss = ECombatRoundTargetLoss::KeepLocation;
             Skill.Power = 20.0f;
             Skill.HitRange = 170.0f;
@@ -220,9 +220,8 @@ namespace CombatRoundTests
             Skills.Add(MakeSkill(Unit, TEXT("GroundStrike"), Skill));
             Skill = FCombatRoundSkill();
             Skill.Kind = ECombatRoundSkillKind::Projectile;
-            Skill.Approach = ECombatRoundApproach::Tile;
+            Skill.Approach = ECombatRoundApproach::Location;
             Skill.TargetLoss = ECombatRoundTargetLoss::KeepLocation;
-            Skill.bRemainAtDestination = true;
             Skill.Power = 15.0f;
             Skill.bTargetOnly = false;
             Skills.Add(MakeSkill(Unit, TEXT("MoveShot"), Skill));
@@ -238,7 +237,7 @@ namespace CombatRoundTests
 
         bool Initialize(int32 HumanCount = 1, float EnemySpeed = 10.0f, const FCombatRoundSkill* EnemySkill = nullptr,
             FIntPoint EnemyCoord = FIntPoint(0, 3), int32 EnemyCount = 1, const FCombatRoundSkill* FirstHumanSkill = nullptr,
-            float FirstHumanSpeed = 20.0f, bool bUseFixtureSkills = true, bool bEnemyWithoutSkills = false, int32 FirstHumanMoveRange = 1,
+            float FirstHumanSpeed = 20.0f, bool bUseFixtureSkills = true, bool bEnemyWithoutSkills = false,
             const TArray<FRunConsumableStack>* FirstConsumables = nullptr, const TArray<FIntPoint>& HumanPositions = {}, const TArray<FIntPoint>& EnemyPositions = {})
         {
             if (!World.IsValid() || !Combat || !Arena || !Grid || Grid->TileMap.Num() != 16 || EnemyCount < 1 || EnemyCount > 4) return false;
@@ -255,7 +254,6 @@ namespace CombatRoundTests
                 APartyPlayerController* Controller = World->SpawnActor<APartyPlayerController>();
                 if (!Unit || !Controller) return false;
                 if (Index == 0 && FirstConsumables) Unit->Consumables = *FirstConsumables;
-                if (Index == 0 && !Unit->ConfigureMoveRange(FirstHumanMoveRange)) return false;
                 if (Index == 0 && !FirstHumanLoadout.IsEmpty())
                 {
                     TArray<TObjectPtr<USkillDefinitionDataAsset>> Loadout;
@@ -312,8 +310,6 @@ namespace CombatRoundTests
             FCombatRoundCommand Result;
             Result.UnitId = Unit->UnitIndex;
             Result.SkillId = SkillId(Unit, Skill);
-            Result.DestinationCoord = Unit->GetCurrentTile()->GridCoord;
-            Result.TargetCoord = Target ? Target->GetCurrentTile()->GridCoord : Result.DestinationCoord;
             Result.TargetUnitId = Target ? Target->UnitIndex : INDEX_NONE;
             return Result;
         }
@@ -517,22 +513,22 @@ bool FCombatRoundPlanningTargetsTest::RunTest(const FString& Parameters)
     FText Error;
     TestTrue(TEXT("Wait is valid without a target"), Round->CanPlanCommand(Fixture.Command(Source, TEXT("Wait")), Error));
     FCombatRoundCommand Ground = Fixture.Command(Source, TEXT("GroundStrike"));
-    Ground.TargetCoord = Enemy->GetCurrentTile()->GridCoord;
-    Ground.DestinationCoord = FIntPoint(0, 2);
+    Ground.bHasTargetLocation = true;
+    Ground.TargetLocation = Enemy->GetActorLocation();
     TestTrue(TEXT("Ground attack uses valid coordinates without a unit target"), Round->CanPlanCommand(Ground, Error));
     TestTrue(TEXT("Other units' equipped actions do not replace the passive enemy's internal wait"), Round->GetView().Units.Last().Command.SkillId.IsNone());
     const FCombatRoundCommand Attack = Fixture.Command(Source, TEXT("Strike"), Enemy);
     const FCombatRoundCommand Projectile = Fixture.Command(Source, TEXT("Arrow"), Enemy);
     Fixture.Arena->Grid = nullptr;
-    TestFalse(TEXT("Missing grid rejects melee commands even without tile approach"), Round->CanPlanCommand(Attack, Error));
-    TestFalse(TEXT("Missing grid rejects direct projectiles"), Round->CanPlanCommand(Projectile, Error));
-    TestFalse(TEXT("Missing grid also rejects ground attacks"), Round->CanPlanCommand(Ground, Error));
-    TestFalse(TEXT("Server submission preserves the missing-grid rejection"), Fixture.Submit(0, Projectile));
-    TestTrue(TEXT("Wait remains valid without a grid when no movement is reserved"), Round->CanPlanCommand(Fixture.Command(Source, TEXT("Wait")), Error));
-    TestTrue(TEXT("An empty skipped command also remains valid without a grid"), Round->CanPlanCommand(Fixture.Command(Source, NAME_None), Error));
+    TestTrue(TEXT("Melee planning needs no deployment data"), Round->CanPlanCommand(Attack, Error));
+    TestTrue(TEXT("Direct projectile planning needs no deployment data"), Round->CanPlanCommand(Projectile, Error));
+    TestTrue(TEXT("Free ground aim needs no deployment data"), Round->CanPlanCommand(Ground, Error));
+    TestTrue(TEXT("Server accepts the same valid plan"), Fixture.Submit(0, Projectile));
+    TestTrue(TEXT("Wait remains valid after deployment"), Round->CanPlanCommand(Fixture.Command(Source, TEXT("Wait")), Error));
+    TestTrue(TEXT("Skipping an action needs no deployment data"), Round->CanPlanCommand(Fixture.Command(Source, NAME_None), Error));
     Fixture.Arena->Grid = Fixture.Grid;
-    TestTrue(TEXT("Restoring the grid restores ordinary melee planning"), Round->CanPlanCommand(Attack, Error));
-    TestTrue(TEXT("Restoring the grid restores ordinary projectile planning"), Round->CanPlanCommand(Projectile, Error));
+    TestTrue(TEXT("Restoring deployment data leaves melee planning unchanged"), Round->CanPlanCommand(Attack, Error));
+    TestTrue(TEXT("Restoring deployment data leaves projectile planning unchanged"), Round->CanPlanCommand(Projectile, Error));
     Enemy->Die();
     TestFalse(TEXT("A dead enemy disappears from attack candidates before another plan is submitted"), Round->IsValidUnitTarget(Source->UnitIndex, Fixture.SkillId(Source, TEXT("Strike")), Enemy->UnitIndex));
     TestFalse(TEXT("A stale attack draft fails preview after target death"), Round->CanPlanCommand(Attack, Error));
@@ -686,12 +682,15 @@ bool FCombatRoundPlanningValidationTest::RunTest(const FString& Parameters)
     Source->RestoreFullMP();
 
     FCombatRoundCommand Ground = Fixture.Command(Source, TEXT("GroundStrike"));
-    Ground.TargetCoord = Enemy->GetCurrentTile()->GridCoord;
-    Ground.DestinationCoord = FIntPoint(-1, 0);
-    CheckRejected(TEXT("Invalid approach coordinate"), Ground);
-    Ground.DestinationCoord = Source->GetCurrentTile()->GridCoord;
-    Ground.TargetCoord = FIntPoint(4, 0);
-    CheckRejected(TEXT("Invalid attack coordinate"), Ground);
+    CheckRejected(TEXT("Ground command missing an aim point"), Ground);
+    Ground.TargetLocation = Enemy->GetActorLocation();
+    CheckRejected(TEXT("An unmarked aim point is invalid"), Ground);
+    Ground.bHasTargetLocation = true;
+    Ground.TargetLocation = Enemy->GetActorLocation() + FVector(0, 0, 1000);
+    CheckRejected(TEXT("Ground command off the combat plane"), Ground);
+    Ground.TargetLocation = Enemy->GetActorLocation();
+    Ground.TargetUnitId = Enemy->UnitIndex;
+    CheckRejected(TEXT("Conflicting unit and ground targets"), Ground);
     const int32 MP = Source->GetCurrentMP();
     const int32 Revision = Round->GetView().PlanRevision;
     TestTrue(TEXT("A legal attack passes preview"), Round->CanPlanCommand(Attack, Error));
@@ -750,25 +749,22 @@ bool FCombatRoundLocomotionInputsTest::RunTest(const FString& Parameters)
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundAuthoredTileAITest, "ProjectA.Combat.Round.AuthoredTileAIPlan", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundAuthoredLocationAITest, "ProjectA.Combat.Round.AuthoredLocationAIPlan", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FCombatRoundAuthoredTileAITest::RunTest(const FString& Parameters)
+bool FCombatRoundAuthoredLocationAITest::RunTest(const FString& Parameters)
 {
     using namespace CombatRoundTests;
     FCombatRoundSkill Skill;
     Skill.Kind = ECombatRoundSkillKind::GroundAttack;
-    Skill.Approach = ECombatRoundApproach::Tile;
+    Skill.Approach = ECombatRoundApproach::Location;
     Skill.TargetLoss = ECombatRoundTargetLoss::KeepLocation;
     Skill.Power = 10.0f;
     FFixture Fixture;
-    if (!TestTrue(TEXT("An enemy with an authored tile attack initializes"), Fixture.Initialize(2, 10, &Skill, FIntPoint(2, 3)))) return false;
+    if (!TestTrue(TEXT("An enemy with an authored ground attack initializes"), Fixture.Initialize(2, 10, &Skill, FIntPoint(2, 3)))) return false;
     ACombatRoundCoordinator* Round = Fixture.Round;
     const FCombatRoundCommand EnemyPlan = Round->GetView().Units.Last().Command;
-    const FIntPoint NearestEnemyHome = Fixture.Humans[1]->GetCurrentTile()->GridCoord;
     TestEqual(TEXT("AI chooses its equipped authored attack"), EnemyPlan.SkillId, Fixture.EnemySkillId);
-    TestTrue(TEXT("AI targets the nearest opponent rather than the first roster entry"), EnemyPlan.TargetCoord == NearestEnemyHome);
-    ACombatGridTile* ApproachTile = Fixture.Grid->GetTileAtCoord(EnemyPlan.DestinationCoord);
-    TestTrue(TEXT("AI approaches a vacant tile while preserving the target's home tile"), ApproachTile && !ApproachTile->GetOccupyingUnit() && EnemyPlan.DestinationCoord != NearestEnemyHome);
+    TestEqual(TEXT("AI chooses the nearest opponent"), EnemyPlan.TargetUnitId, Fixture.Humans[1]->UnitIndex);
     TestTrue(TEXT("AI plan is ready before human edits"), Round->GetView().Units.Last().bReady);
     FText Error;
     TestTrue(TEXT("The generated enemy plan passes the same planning validation"), Round->CanPlanCommand(EnemyPlan, Error));
@@ -777,16 +773,16 @@ bool FCombatRoundAuthoredTileAITest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("Guest applies a human wait"), Fixture.Submit(1, Fixture.Command(Fixture.Humans[1], TEXT("Wait"))))) return false;
     TestTrue(TEXT("Second human edit leaves the enemy plan fixed"), SameCommand(EnemyPlan, Round->GetView().Units.Last().Command));
     if (!TestTrue(TEXT("Host readies the plan"), Fixture.Ready(0)) || !TestTrue(TEXT("Guest readies the plan"), Fixture.Ready(1))) return false;
-    TestTrue(TEXT("Authored tile AI command can be locked with the human plans"), Round->GetView().Phase == ECombatRoundPhase::Resolving);
-    TestTrue(TEXT("Locking preserves the fixed enemy coordinates"), SameCommand(EnemyPlan, Round->GetView().Units.Last().Command));
+    TestTrue(TEXT("The AI ground attack locks with the human plans"), Round->GetView().Phase == ECombatRoundPhase::Resolving);
+    TestTrue(TEXT("Locking preserves the target chosen by the AI"), SameCommand(EnemyPlan, Round->GetView().Units.Last().Command));
     TestEqual(TEXT("Locking charges the authored action cost once"), Fixture.Enemies[0]->GetCurrentMP(), 1);
-    const FIntPoint NearTarget(1, 1);
+    const FVector NearTarget(200, 185, 100);
     Fixture.Humans[0]->SetActorLocation(FVector(0, 650, 100));
-    Fixture.Humans[1]->SetActorLocation(Fixture.Grid->GetTileAtCoord(NearTarget)->GetActorLocation() + FVector(0, -15, 100));
+    Fixture.Humans[1]->SetActorLocation(NearTarget);
     if (!TestTrue(TEXT("The next planning phase uses the moved opponents"), Fixture.AdvanceUntilNextRound(1))) return false;
     const FCombatRoundCommand& NextPlan = Round->GetView().Units.Last().Command;
     TestEqual(TEXT("The nearer world position determines the target"), NextPlan.TargetUnitId, Fixture.Humans[1]->UnitIndex);
-    TestTrue(TEXT("The approach point is closest to the moved target even if its original tile is elsewhere"), NextPlan.DestinationCoord == NearTarget);
+    TestFalse(TEXT("The AI uses the actual target at lock time"), NextPlan.bHasTargetLocation);
     return true;
 }
 
@@ -797,15 +793,13 @@ bool FCombatRoundAuthoredAIScopeTest::RunTest(const FString& Parameters)
     using namespace CombatRoundTests;
     FCombatRoundSkill Skill;
     Skill.Kind = ECombatRoundSkillKind::GroundAttack;
-    Skill.Approach = ECombatRoundApproach::Tile;
-    Skill.bRemainAtDestination = true;
+    Skill.Approach = ECombatRoundApproach::Location;
     FFixture Fixture;
-    if (!TestTrue(TEXT("Deferred AI tactic fixture initializes"), Fixture.Initialize(1, 10, &Skill))) return false;
-    TestTrue(TEXT("Authored resident movement leaves only an internal AI wait"), Fixture.Round->GetView().Units.Last().Command.SkillId.IsNone());
+    if (!TestTrue(TEXT("Location approach initializes"), Fixture.Initialize(1, 10, &Skill))) return false;
+    TestEqual(TEXT("A ground approach anchors to the opposing unit"), Fixture.Round->GetView().Units.Last().Command.TargetUnitId, Fixture.Humans[0]->UnitIndex);
     Skill.SkillId = TEXT("RemovedSupport");
     Skill.Kind = static_cast<ECombatRoundSkillKind>(3);
     Skill.Approach = ECombatRoundApproach::None;
-    Skill.bRemainAtDestination = false;
     TestFalse(TEXT("The removed support enum value cannot become a different valid action"), CombatRoundRules::IsValidSkill(Skill));
     return true;
 }
@@ -952,13 +946,13 @@ bool FCombatRoundMovementTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Approach changes the authoritative world position"), FVector::Dist2D(Origin, Source->GetActorLocation()) > 50.0f);
     TestFalse(TEXT("Approach turns away from the saved home facing"), Source->GetActorRotation().Equals(OriginalRotation, 0.1f));
     TestFalse(TEXT("Approach exposes actual movement velocity"), Source->GetVelocity().IsNearlyZero());
-    TestEqual(TEXT("Home remains reserved during the attack excursion"), Source->GetCurrentTile(), Home);
+    TestEqual(TEXT("Deployment data stays unchanged during the attack excursion"), Source->GetCurrentTile(), Home);
     TestTrue(TEXT("Melee has not damaged a distant target before approach and windup"), FMath::IsNearlyEqual(Target->GetAttributeSet()->GetHP(), 100.0f));
     if (!TestTrue(TEXT("The round waits through the attack"), Fixture.AdvanceUntilNextRound(1))) return false;
     TestTrue(TEXT("The survivor stays where it attacked instead of walking home"), FVector::Dist2D(Origin, Source->GetActorLocation()) > 50.0f);
     TestFalse(TEXT("The finished attack keeps its aimed facing"), Source->GetActorRotation().Equals(OriginalRotation, 0.1f));
     TestTrue(TEXT("Finishing clears the movement velocity"), Source->GetVelocity().IsNearlyZero());
-    TestEqual(TEXT("Home remains reserved after the attack"), Source->GetCurrentTile(), Home);
+    TestEqual(TEXT("Deployment data stays unchanged after the attack"), Source->GetCurrentTile(), Home);
     TestTrue(TEXT("Actual close-range hit applies damage"), Target->GetAttributeSet()->GetHP() < 100.0f);
     return true;
 }
@@ -1019,7 +1013,7 @@ bool FCombatRoundDeadTargetRetargetTest::RunTest(const FString& Parameters)
         if (Case != 2)
         {
             TestTrue(Context + TEXT(" moves toward the replacement before restarting windup"), Fixture.Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Approaching && Source->GetActorLocation().X > BeforeRetarget.X);
-            TestEqual(Context + TEXT(" retains the original home reservation"), Source->GetCurrentTile(), Home);
+            TestEqual(Context + TEXT(" retains the initial placement"), Source->GetCurrentTile(), Home);
         }
         AUnitBase* FinalTarget = Nearest;
         float NearestHP = 100.f;
@@ -1041,7 +1035,9 @@ bool FCombatRoundDeadTargetRetargetTest::RunTest(const FString& Parameters)
         for (int32 Step = 0; Step < 200 && FinalTarget->GetAttributeSet()->GetHP() == 100.f; ++Step) Fixture.Round->Tick(0.01f);
         TestEqual(Context + TEXT(" damages the closest living valid enemy once"), FinalTarget->GetAttributeSet()->GetHP(), 83.f);
         if (!TestTrue(Context + TEXT(" completes"), Fixture.AdvanceUntilNextRound(1))) return false;
-        TestTrue(Context + TEXT(" keeps its home reservation and stays where the action ended"), Source->GetCurrentTile() == Home && Source->GetActorLocation().Equals(Origin, 2.f) == (Case == 2) && !Source->GetActorRotation().Equals(Facing, 0.1f));
+        TestTrue(Context + TEXT(" keeps its initial placement and stays where the action ended"), Source->GetCurrentTile() == Home
+            && Source->GetActorLocation().Equals(Origin, 2.f) == (Case == 2)
+            && !Source->GetActorRotation().Equals(Facing, 0.1f));
         TestTrue(Context + TEXT(" excludes the corpse, ally and another combat roster"), Original->GetAttributeSet()->GetHP() == OriginalHP && Friend->GetAttributeSet()->GetHP() == 100.f && OtherCombat->GetAttributeSet()->GetHP() == 100.f);
         TestEqual(Context + TEXT(" never damages the farther or newly dead alternative"), (Case == 3 ? Nearest : Farther)->GetAttributeSet()->GetHP(), Case == 3 ? NearestHP : 100.f);
         TestEqual(Context + TEXT(" never repeats the final hit during recovery"), FinalTarget->GetAttributeSet()->GetHP(), 83.f);
@@ -1154,13 +1150,13 @@ bool FCombatRoundUnitApproachTrackingTest::RunTest(const FString& Parameters)
             Target->SetActorLocation(Source->GetActorLocation() + FVector(250.f, 0.f, 0.f), false);
             const FVector BeforeTracking = Source->GetActorLocation();
             Fixture.Round->Tick(0.05f);
-            TestTrue(TEXT("Approach follows the target's current position instead of its reserved tile"), Source->GetActorLocation().X > BeforeTracking.X && FMath::IsNearlyEqual(Source->GetActorLocation().Y, BeforeTracking.Y, 0.01));
+            TestTrue(TEXT("Approach tracks the moving target"), Source->GetActorLocation().X > BeforeTracking.X && FMath::IsNearlyEqual(Source->GetActorLocation().Y, BeforeTracking.Y, 0.01));
             Target->SetActorLocation(Source->GetActorLocation() + FVector(80.f, 0.f, 0.f), false);
         }
         const FVector CastLocation = Source->GetActorLocation();
         Fixture.Round->Tick(0.01f);
         if (!TestTrue(Context + TEXT(" starts casting without retreating to a fixed separation"), Fixture.Round->GetView().Units[0].ActionPhase == ECombatRoundActionPhase::Casting && Source->GetActorLocation().Equals(CastLocation, 0.01f))) return false;
-        TestTrue(Context + TEXT(" stops locomotion and retains the reserved home"), Source->GetVelocity().IsNearlyZero() && Source->GetCurrentTile() == Home);
+        TestTrue(Context + TEXT(" stops locomotion and retains the initial placement"), Source->GetVelocity().IsNearlyZero() && Source->GetCurrentTile() == Home);
         TestEqual(Context + TEXT(" preserves windup before damage"), Target->GetAttributeSet()->GetHP(), 100.f);
         for (int32 Step = 0; Step < 30 && Target->GetAttributeSet()->GetHP() == 100.f; ++Step) Fixture.Round->Tick(0.01f);
         TestEqual(Context + TEXT(" releases exactly one close-range hit"), Target->GetAttributeSet()->GetHP(), 75.f);
@@ -1207,14 +1203,14 @@ bool FCombatRoundMeleeSpeedTest::RunTest(const FString& Parameters)
     for (int32 Case = 0; Case < UE_ARRAY_COUNT(RoundSpeeds); ++Case)
     {
         const bool bGroundAttack = Case == 3;
-        const FString Context = bGroundAttack ? TEXT("Non-melee tile movement") : FString::Printf(TEXT("Melee speed %.0f"), RoundSpeeds[Case]);
+        const FString Context = bGroundAttack ? TEXT("Ground approach") : FString::Printf(TEXT("Melee speed %.0f"), RoundSpeeds[Case]);
         FCombatRoundSkill Skill;
         Skill.MoveSpeed = 700.0f;
         if (bGroundAttack)
         {
             Skill.Kind = ECombatRoundSkillKind::GroundAttack;
-            Skill.Approach = ECombatRoundApproach::Tile;
-            Skill.HitRange = 1000.0f;
+            Skill.Approach = ECombatRoundApproach::Location;
+            Skill.HitRange = 300.0f;
         }
         FFixture Fixture;
         if (!TestTrue(Context + TEXT(" initializes"), Fixture.Initialize(1, 0.0f, nullptr, FIntPoint(0, 3), 1, &Skill, RoundSpeeds[Case]))) return false;
@@ -1224,7 +1220,6 @@ bool FCombatRoundMeleeSpeedTest::RunTest(const FString& Parameters)
         ACombatGridTile* Home = Source->GetCurrentTile();
         const FVector Origin = Source->GetActorLocation();
         FCombatRoundCommand Command = Fixture.Command(Source, Fixture.HumanSkillId, Target);
-        if (bGroundAttack) Command.DestinationCoord = FIntPoint(0, 1);
         if (!TestTrue(Context + TEXT(" submits"), Fixture.Submit(0, Command)) || !TestTrue(Context + TEXT(" locks"), Fixture.Ready(0))) return false;
         Round->Tick(0.1f);
         TestTrue(Context + TEXT(" covers its expected approach distance in 0.1 seconds"), FMath::IsNearlyEqual(FVector::Dist2D(Origin, Source->GetActorLocation()), ExpectedDistances[Case], 0.01));
@@ -1262,11 +1257,10 @@ bool FCombatRoundFinishFacingTest::RunTest(const FString& Parameters)
     using namespace CombatRoundTests;
     for (int32 Case = 0; Case < 3; ++Case)
     {
-        const FString Context = Case == 0 ? TEXT("Enemy melee") : Case == 1 ? TEXT("Stationary projectile") : TEXT("Resident movement");
+        const FString Context = Case == 0 ? TEXT("Enemy melee") : Case == 1 ? TEXT("Stationary projectile") : TEXT("Ground approach");
         FCombatRoundSkill Skill;
         Skill.Kind = Case == 1 ? ECombatRoundSkillKind::Projectile : Case == 2 ? ECombatRoundSkillKind::GroundAttack : ECombatRoundSkillKind::Melee;
-        Skill.Approach = Case == 1 ? ECombatRoundApproach::None : Case == 2 ? ECombatRoundApproach::Tile : ECombatRoundApproach::Unit;
-        Skill.bRemainAtDestination = Case == 2;
+        Skill.Approach = Case == 1 ? ECombatRoundApproach::None : Case == 2 ? ECombatRoundApproach::Location : ECombatRoundApproach::Unit;
         Skill.WindupSeconds = 0.2f;
         Skill.Power = 5.0f;
         Skill.HitRange = Case == 2 ? 500.0f : 150.0f;
@@ -1280,9 +1274,7 @@ bool FCombatRoundFinishFacingTest::RunTest(const FString& Parameters)
         const FRotator OriginalRotation(0.0f, Case == 0 ? -143.0f : 37.0f, 0.0f);
         Source->SetActorRotation(OriginalRotation);
         ACombatGridTile* Home = Source->GetCurrentTile();
-        ACombatGridTile* Destination = Fixture.Grid->GetTileAtCoord(FIntPoint(0, 1));
         FCombatRoundCommand Command = Case == 0 ? Fixture.Command(Fixture.Humans[0], TEXT("Wait")) : Fixture.Command(Source, Fixture.HumanSkillId, Target);
-        if (Case == 2) Command.DestinationCoord = Destination->GridCoord;
         if (!TestTrue(Context + TEXT(" submits"), Fixture.Submit(0, Command)) || !TestTrue(Context + TEXT(" locks"), Fixture.Ready(0))) return false;
 
         if (Case == 1)
@@ -1299,15 +1291,15 @@ bool FCombatRoundFinishFacingTest::RunTest(const FString& Parameters)
         {
             FVector Facing = Target->GetActorLocation() - Source->GetActorLocation();
             Facing.Z = 0.0f;
-            TestEqual(TEXT("Successful resident movement updates the reserved tile"), Source->GetCurrentTile(), Destination);
-            TestTrue(TEXT("Successful resident movement stays at the destination"), Source->GetActorLocation().Equals(Destination->GetActorLocation() + FVector(0.0f, 0.0f, 100.0f), 0.1f));
-            TestTrue(TEXT("Resident movement preserves its aimed facing"), Source->GetActorRotation().Equals(Facing.Rotation(), 0.1f));
-            TestFalse(TEXT("Resident movement does not restore the departed home's facing"), Source->GetActorRotation().Equals(OriginalRotation, 0.1f));
+            TestEqual(TEXT("Approach preserves the initial placement"), Source->GetCurrentTile(), Home);
+            TestTrue(TEXT("Ground approach stops within actual reach"), FVector::Dist(Source->GetActorLocation(), Target->GetActorLocation()) <= Skill.HitRange);
+            TestTrue(TEXT("Ground approach preserves its aimed facing"), Source->GetActorRotation().Equals(Facing.Rotation(), 0.1f));
+            TestFalse(TEXT("Ground approach does not restore the departed home's facing"), Source->GetActorRotation().Equals(OriginalRotation, 0.1f));
         }
         else
         {
             TestTrue(Context + TEXT(" stops movement at completion"), Source->GetVelocity().IsNearlyZero());
-            TestEqual(Context + TEXT(" keeps its reserved home"), Source->GetCurrentTile(), Home);
+            TestEqual(Context + TEXT(" keeps its initial placement"), Source->GetCurrentTile(), Home);
             // Melee stays beside its target; a stationary cast never left home. Neither turns back to the old facing.
             // 근접은 대상 곁에 남고 제자리 시전은 원위치를 떠난 적이 없으며, 둘 다 이전 방향으로 되돌아가지 않습니다.
             TestTrue(Context + TEXT(" stays where its action ended"), Case == 0 ? FVector::Dist2D(Origin, Source->GetActorLocation()) > 50.0f : Source->GetActorLocation().Equals(Origin, 0.1f));
@@ -1636,8 +1628,8 @@ bool FCombatRoundMeleeAreaCollisionTest::RunTest(const FString& Parameters)
         AUnitBase* Friend = Fixture.Humans[1];
         const FQuat Rotation = FRotator(0.f, Case == 1 ? 90.f : 0.f, 0.f).Quaternion();
         const auto Position = [&Rotation](float X, float Y, float Z = 100.f) { return Rotation.RotateVector(FVector(X, Y, Z)); };
-        // World contacts deliberately differ from reserved tile locations, including for the selected target.
-        // 선택 대상을 포함해 월드 충돌 위치를 예약 타일 위치와 다르게 배치합니다.
+        // Move the selected target and other units away from their deployment positions.
+        // 선택한 대상과 다른 유닛을 시작 배치 위치에서 옮깁니다.
         Fixture.Enemies[0]->SetActorLocation(Position(0, 100), false);
         Fixture.Enemies[1]->SetActorLocation(Position(200, Case == 2 ? 300 : 100, Case == 3 ? 400 : 100), false);
         Fixture.Enemies[2]->SetActorLocation(Position(-200, 100), false);
@@ -1685,7 +1677,7 @@ bool FCombatRoundMeleeAreaCollisionTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Wide melee stays at its attack position instead of walking home"), Source->GetActorLocation().Equals(Origin, 2.f));
     Moving.SkillId = TEXT("InvalidArea");
     Moving.MeleeArea = ESkillAreaType::TargetAndSides;
-    TestFalse(TEXT("Tile coverage and physical area collision cannot be mixed implicitly"), CombatRoundRules::IsValidSkill(Moving));
+    TestFalse(TEXT("Lateral sweep and box collision cannot be mixed implicitly"), CombatRoundRules::IsValidSkill(Moving));
     Moving.MeleeArea = ESkillAreaType::Single;
     for (double Extent : {0.0, -1.0, 1001.0, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
     {
@@ -1792,7 +1784,7 @@ bool FCombatRoundMeleeSidesTest::RunTest(const FString& Parameters)
     }
     FCombatRoundSkill Invalid;
     Invalid.SkillId = TEXT("InvalidSides");
-    Invalid.MeleeArea = ESkillAreaType::Row;
+    Invalid.MeleeArea = ESkillAreaType::AllEnemies;
     TestFalse(TEXT("An unimplemented full row cannot silently become a single attack"), CombatRoundRules::IsValidSkill(Invalid));
     Invalid.MeleeArea = ESkillAreaType::TargetAndSides;
     Invalid.Approach = ECombatRoundApproach::None;
@@ -1808,7 +1800,7 @@ bool FCombatGroundAimTest::RunTest(const FString& Parameters)
     FCombatRoundSkill Skill;
     Skill.Kind = ECombatRoundSkillKind::GroundAttack;
     Skill.Approach = ECombatRoundApproach::None;
-    Skill.TargetRule = ESkillTargetRule::EnemyTile;
+    Skill.TargetRule = ESkillTargetRule::EnemyLocation;
     Skill.TargetLoss = ECombatRoundTargetLoss::KeepLocation;
     Skill.HitRange = 50.f;
     Skill.Power = 17.f;
@@ -1877,7 +1869,8 @@ bool FCombatRoundGroundCollisionTest::RunTest(const FString& Parameters)
         if (Case == 5) Boundary->GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         if (Case == 6 && !Fixture.AddObstacle(Center, FVector(10.0f))) return false;
         FCombatRoundCommand Attack = Fixture.Command(Source, Fixture.HumanSkillId);
-        Attack.TargetCoord = AimTile->GridCoord;
+        Attack.bHasTargetLocation = true;
+        Attack.TargetLocation = Center;
         if (!Fixture.Submit(0, Attack) || !Fixture.Submit(1, Fixture.Command(Friend, TEXT("Wait"))) || !Fixture.Ready(0) || !Fixture.Ready(1)) return false;
         Fixture.Round->Tick(0.1f);
         const FString Context = FString::Printf(TEXT("Ground collision case %d"), Case);
@@ -2330,7 +2323,7 @@ bool FCombatRoundPlanningParityTest::RunTest(const FString& Parameters)
     using namespace CombatRoundTests;
     FCombatRoundSkill Skill;
     Skill.Kind = ECombatRoundSkillKind::Projectile;
-    Skill.Approach = ECombatRoundApproach::Tile;
+    Skill.Approach = ECombatRoundApproach::Location;
     FFixture Fixture;
     if (!Fixture.Initialize(2, 0.f, nullptr, FIntPoint(0, 3), 1, &Skill)) return false;
     const FCombatCheckpointData Checkpoint = Fixture.MakePlanCheckpoint();
@@ -2339,15 +2332,16 @@ bool FCombatRoundPlanningParityTest::RunTest(const FString& Parameters)
     for (int32 Case = 0; Case < 4; ++Case)
     {
         FCombatCheckpointData Candidate = Checkpoint;
-        Command.DestinationCoord = Case == 1 ? FIntPoint(2, 0) : FIntPoint(1, 0);
+        Command.bHasTargetLocation = Case == 1;
+        Command.TargetLocation = Case == 1 ? Source->GetActorLocation() : FVector::ZeroVector;
         Command.TargetUnitId = Case == 2 ? Fixture.Humans[1]->UnitIndex : Fixture.Enemies[0]->UnitIndex;
         Command.SkillId = Case == 3 ? FName(TEXT("NotEquipped")) : Fixture.HumanSkillId;
         Candidate.RoundPlans[0].Command = Command;
         FText SavedError;
         const bool bLive = Fixture.Round->CanPlanCommand(Command, Fixture.Error);
         const bool bSaved = CombatPlanValidation::ValidateCheckpointPlans(Candidate, SavedError);
-        TestEqual(TEXT("Live and saved plans agree on skill ownership, hostile targets and occupied destinations"), bLive, bSaved);
-        TestEqual(TEXT("Only the valid unoccupied hostile action is accepted"), bLive, Case == 0);
+        TestEqual(TEXT("Live and saved plans agree on skill ownership, hostile targets and unambiguous aim"), bLive, bSaved);
+        TestEqual(TEXT("Only the valid hostile action is accepted"), bLive, Case == 0);
     }
     return true;
 }
@@ -2378,7 +2372,7 @@ bool FCombatRoundProjectileTagGateTest::RunTest(const FString& Parameters)
     }
     return true;
 }
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundDebugRevivePlanningTest, "ProjectA.Combat.Round.DebugRevivePlanningAndReservations", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundDebugRevivePlanningTest, "ProjectA.Combat.Round.DebugRevivePlanningAndPlacement", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FCombatRoundDebugRevivePlanningTest::RunTest(const FString& Parameters)
 {
@@ -2421,26 +2415,23 @@ bool FCombatRoundDebugRevivePlanningTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Movement stays under the round coordinator"), Unit->GetCharacterMovement()->MovementMode == MOVE_None && Unit->GetVelocity().IsNearlyZero());
     TestFalse(TEXT("A living ally cannot be revived twice"), Round->ReviveDebugUnit(Fixture.Controllers[0], Unit->UnitIndex, Fixture.Error));
 
-    // Reserve the dead unit's home for another unit's MP approach.
-    // 사망 유닛의 원래 칸을 다른 유닛의 MP 접근 목적지로 예약합니다.
     Unit->Die();
-    FCombatRoundCommand Approach = Fixture.Command(Other, TEXT("MoveShot"), Fixture.Enemies[0]);
-    Approach.DestinationCoord = Home->GridCoord;
-    if (!TestTrue(TEXT("Another owner can reserve the vacant home"), Fixture.Submit(1, Approach))) return false;
+    const FCombatRoundCommand Approach = Fixture.Command(Other, TEXT("MoveShot"), Fixture.Enemies[0]);
+    if (!TestTrue(TEXT("Another owner can still plan a shot"), Fixture.Submit(1, Approach))) return false;
     TArray<AUnitBase*> Blockers;
-    for (FIntPoint Coord : {FIntPoint(3, 0), FIntPoint(0, 1), FIntPoint(1, 1), FIntPoint(2, 1), FIntPoint(3, 1), FIntPoint(1, 0)})
+    for (FIntPoint Coord : {Home->GridCoord, FIntPoint(3, 0), FIntPoint(0, 1), FIntPoint(1, 1), FIntPoint(2, 1), FIntPoint(3, 1), FIntPoint(1, 0)})
     {
         AUnitBase* Blocker = Fixture.AddUnit(Coord, ETeam::Player);
         if (!TestNotNull(TEXT("Occupied fallback fixture tile exists"), Blocker)) return false;
         Blockers.Add(Blocker);
     }
-    TestFalse(TEXT("Occupied tiles and the approach reservation prevent revival when no tile remains"), Round->ReviveDebugUnit(Fixture.Controllers[0], Unit->UnitIndex, Fixture.Error));
+    TestFalse(TEXT("Revival requires free deployment space"), Round->ReviveDebugUnit(Fixture.Controllers[0], Unit->UnitIndex, Fixture.Error));
     TestFalse(TEXT("No-space rejection leaves the same unit dead"), Unit->IsUnitAlive());
-    ACombatGridTile* Fallback = Blockers[0]->GetCurrentTile();
+    ACombatGridTile* Fallback = Blockers[1]->GetCurrentTile();
     Fallback->SetOccupyingUnit(nullptr);
-    Blockers[0]->Destroy();
-    if (!TestTrue(TEXT("A single unreserved fallback allows repeat revival"), Round->ReviveDebugUnit(Fixture.Controllers[0], Unit->UnitIndex, Fixture.Error))) return false;
-    TestTrue(TEXT("Fallback revival leaves the MP reservation untouched"), Unit->GetCurrentTile() == Fallback && Round->GetView().Units[0].HomeCoord == Fallback->GridCoord && !Home->GetOccupyingUnit() && Round->GetView().Units[1].Command.DestinationCoord == Home->GridCoord);
+    Blockers[1]->Destroy();
+    if (!TestTrue(TEXT("A free fallback position allows repeat revival"), Round->ReviveDebugUnit(Fixture.Controllers[0], Unit->UnitIndex, Fixture.Error))) return false;
+    TestTrue(TEXT("Revival keeps the other owner's world action intact"), Unit->GetCurrentTile() == Fallback && SameCommand(Round->GetView().Units[1].Command, Approach));
     Other->Die();
     TestFalse(TEXT("A local controller cannot revive another owner's dead ally"), Round->ReviveDebugUnit(Fixture.Controllers[0], Other->UnitIndex, Fixture.Error));
     Fixture.Enemies[0]->Die();
@@ -2524,8 +2515,7 @@ bool FCombatRoundDebugAddPlanningTest::RunTest(const FString& Parameters)
     Human->GetAbilitySystemComponent()->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), 73.f);
     if (!TestTrue(TEXT("Existing ally spends MP before adding characters"), Human->ConsumeMP(1))) return false;
     FCombatRoundCommand Approach = Fixture.Command(Human, TEXT("MoveShot"), Enemy);
-    Approach.DestinationCoord = FIntPoint(1, 0);
-    if (!TestTrue(TEXT("Existing MP approach reserves a vacant tile"), Fixture.Submit(0, Approach))) return false;
+    if (!TestTrue(TEXT("An approach can be planned before adding a character"), Fixture.Submit(0, Approach))) return false;
     const FCombatRoundUnitView OriginalHuman = Round->GetView().Units[0];
     const FCombatRoundUnitView OriginalEnemy = Round->GetView().Units[1];
     const FGuid CombatId = Round->GetView().CombatId;
@@ -2536,8 +2526,7 @@ bool FCombatRoundDebugAddPlanningTest::RunTest(const FString& Parameters)
     const int32 MP = Human->GetCurrentMP();
     const TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills = Human->GetEquippedSkillDataAssets();
     ACombatGridTile* AllyTile = Round->FindDebugSpawnTile(false);
-    if (!TestNotNull(TEXT("An unoccupied and unreserved allied spawn tile exists"), AllyTile)) return false;
-    TestTrue(TEXT("Automatic placement avoids the MP destination"), AllyTile->GridCoord != Approach.DestinationCoord);
+    if (!TestNotNull(TEXT("An allied deployment position is free"), AllyTile)) return false;
     AUnitBase* AddedAlly = Fixture.AddUnit(AllyTile->GridCoord, ETeam::Player, APlayerUnit::StaticClass());
     if (!TestTrue(TEXT("The new ally is appended to the existing battle"), AddedAlly && Fixture.GiveFixtureSkills(AddedAlly) && Round->AddDebugUnit(Fixture.Controllers[0], AddedAlly, Fixture.Error))) return false;
     const FCombatRoundUnitView& AllyEntry = Round->GetView().Units.Last();
@@ -2552,7 +2541,7 @@ bool FCombatRoundDebugAddPlanningTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The appended enemy receives a ready AI plan and no human ownership"), EnemyEntry.Unit == AddedEnemy && EnemyEntry.bEnemy && EnemyEntry.OwnerSlot == 0 && EnemyEntry.bReady);
     TestTrue(TEXT("Both additions preserve the combat, round and original unit identifiers"), Round->GetView().CombatId == CombatId && Fixture.Combat->GetCombatInstanceId() == ManagerCombatId && Round->GetView().RoundNumber == RoundNumber && Human->UnitIndex == OriginalHuman.UnitId && Enemy->UnitIndex == OriginalEnemy.UnitId && Fixture.Combat->GetRuntimeUnitId(Human) == HumanId && Fixture.Combat->GetRuntimeUnitId(Enemy) == EnemyId);
     TestTrue(TEXT("Both additions preserve current HP, spent resources and equipped skill assets"), FMath::IsNearlyEqual(Human->GetAttributeSet()->GetHP(), 73.f) && Human->GetCurrentMP() == MP && Human->GetEquippedSkillDataAssets() == Skills && Round->GetView().Units[0].SkillIds == OriginalHuman.SkillIds);
-    TestTrue(TEXT("Existing human and enemy commands remain intact"), SameCommand(Round->GetView().Units[0].Command, OriginalHuman.Command) && SameCommand(Round->GetView().Units[1].Command, OriginalEnemy.Command) && !Fixture.Grid->GetTileAtCoord(Approach.DestinationCoord)->GetOccupyingUnit());
+    TestTrue(TEXT("Both plans remain intact"), SameCommand(Round->GetView().Units[0].Command, OriginalHuman.Command) && SameCommand(Round->GetView().Units[1].Command, OriginalEnemy.Command));
 
     AddedAlly->Die();
     for (int32 Index = 0; Index < 4; ++Index)
@@ -2789,7 +2778,7 @@ bool FCombatRoundConsumableLifecycleTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("The authored healing potion costs no MP"), Skill.MPCost, 0);
         const TArray<FRunConsumableStack> Stacks{Stack};
         CombatRoundTests::FFixture Fixture;
-        if (!TestTrue(TEXT("Consumable stock adds a skill without consuming an acquired slot"), Fixture.Initialize(1, 10.f, nullptr, FIntPoint(0, 3), 1, nullptr, 20.f, true, false, 1, &Stacks))) return false;
+        if (!TestTrue(TEXT("Consumables leave acquired slots free"), Fixture.Initialize(1, 10.f, nullptr, FIntPoint(0, 3), 1, nullptr, 20.f, true, false, &Stacks))) return false;
         AUnitBase* Source = Fixture.Humans[0];
         ACombatRoundCoordinator* Round = Fixture.Round;
         const FCombatRoundCommand Command = Fixture.Command(Source, Skill.SkillId, Source);
@@ -2838,7 +2827,7 @@ bool FFrontProtectionRuntimeReviewTest::RunTest(const FString& Parameters)
     Melee.Approach = ECombatRoundApproach::None;
     FFixture Fixture;
     if (!TestTrue(TEXT("Both formations initialize in a disposable debug world"),
-        Fixture.EnableDebugWorld() && Fixture.Initialize(2, 20.f, &Melee, FIntPoint(0, 3), 2, &Melee, 20.f, true, false, 1, nullptr,
+        Fixture.EnableDebugWorld() && Fixture.Initialize(2, 20.f, &Melee, FIntPoint(0, 3), 2, &Melee, 20.f, true, false, nullptr,
             {FIntPoint(0, 0), FIntPoint(0, 1)}, {FIntPoint(0, 3), FIntPoint(0, 2)}))) return false;
     ACombatRoundCoordinator* Round = Fixture.Round;
     AUnitBase* HumanRear = Fixture.Humans[0];
@@ -2911,15 +2900,16 @@ bool FFrontProtectionAreaReviewTest::RunTest(const FString& Parameters)
     Skill.WindupSeconds = 0.05f;
     CombatRoundTests::FFixture Fixture;
     if (!TestTrue(TEXT("A real melee area cast initializes against a protected formation"),
-        Fixture.Initialize(1, 20.f, nullptr, FIntPoint(0, 3), 2, &Skill, 20.f, true, false, 1, nullptr, {}, {FIntPoint(0, 3), FIntPoint(0, 2)}))) return false;
+        Fixture.Initialize(1, 20.f, nullptr, FIntPoint(0, 3), 2, &Skill, 20.f, true, false, nullptr, {}, {FIntPoint(0, 3), FIntPoint(0, 2)}))) return false;
     AUnitBase* Source = Fixture.Humans[0];
     AUnitBase* Rear = Fixture.Enemies[0];
     AUnitBase* Front = Fixture.Enemies[1];
     Front->SetActorLocation(Source->GetActorLocation() + FVector(0.f, 110.f, 0.f));
     Rear->SetActorLocation(Source->GetActorLocation() + FVector(0.f, 130.f, 0.f));
+    TestFalse(TEXT("The front unit prevents direct targeting of the rear unit"), Fixture.Round->IsValidUnitTarget(Source->UnitIndex, Fixture.HumanSkillId, Rear->UnitIndex));
     if (!TestTrue(TEXT("The cast legally selects the front unit and locks"), Fixture.Submit(0, Fixture.Command(Source, Fixture.HumanSkillId, Front)) && Fixture.Ready(0))) return false;
     for (int32 Step = 0; Step < 30 && Rear->GetAttributeSet()->GetHP() == 100.f; ++Step) Fixture.Round->Tick(0.01f);
-    TestTrue(TEXT("Authoritative area collision can still damage the protected rear unit"), Rear->GetCurrentTile()->GetProtectedByFront() && Rear->GetAttributeSet()->GetHP() < 100.f);
+    TestTrue(TEXT("Authoritative area collision can still damage the protected rear unit"), Rear->GetAttributeSet()->GetHP() < 100.f);
     return true;
 }
 
@@ -3054,7 +3044,7 @@ bool FCombatRoundFreeMovementTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("A reused arena prepares its formation"), Fixture.Arena->PrepareArena(Fixture.Error))) return false;
     FCombatRoundSkill Skill;
     Skill.Kind = ECombatRoundSkillKind::GroundAttack;
-    Skill.Approach = ECombatRoundApproach::Tile;
+    Skill.Approach = ECombatRoundApproach::Location;
     Skill.TargetLoss = ECombatRoundTargetLoss::KeepLocation;
     Skill.HitRange = 170.f;
     Skill.Power = 20.f;
@@ -3083,12 +3073,12 @@ bool FCombatRoundFreeMovementTest::RunTest(const FString& Parameters)
     Target->SetActorLocation(Aim);
     for (int32 Step = 0; Step < 600 && Target->GetAttributeSet()->GetHP() == 100.f; ++Step) Fixture.Round->Tick(0.01f);
     TestTrue(TEXT("The caster walks beyond deployment into actual 3D reach"), Source->GetActorLocation().Y > 600.0 && FVector::Dist(Source->GetActorLocation(), Aim) <= Skill.HitRange);
-    TestEqual(TEXT("The ground strike hits without any approach tile"), Target->GetAttributeSet()->GetHP(), 80.f);
+    TestEqual(TEXT("The ground strike hits at the target's current location"), Target->GetAttributeSet()->GetHP(), 80.f);
     Fixture.Arena->Grid = Fixture.Grid;
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundDebugGridTest, "ProjectA.Combat.Round.DebugGridReturnsAfterAutoBattle", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundDebugGridTest, "ProjectA.Combat.Round.DebugGridOnlyAtDeployment", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FCombatRoundDebugGridTest::RunTest(const FString& Parameters)
 {
@@ -3101,7 +3091,7 @@ bool FCombatRoundDebugGridTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Auto battle disables the formation grid"), Fixture.Grid->IsGridActive());
     if (!TestTrue(TEXT("A return to planning is requested"), Fixture.Round->SetDebugAutoBattle(Fixture.Controllers[0], false, Fixture.Error))) return false;
     for (int32 Step = 0; Step < 500 && Fixture.Round->IsAutoBattle(); ++Step) Fixture.Round->Tick(0.01f);
-    TestTrue(TEXT("Manual planning restores the grid"), Fixture.Grid->IsGridActive() && Fixture.Round->GetView().Phase == ECombatRoundPhase::Planning);
+    TestTrue(TEXT("Returning to planning does not repeat deployment"), !Fixture.Grid->IsGridActive() && Fixture.Round->GetView().Phase == ECombatRoundPhase::Planning);
     return true;
 }
 

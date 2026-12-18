@@ -175,13 +175,13 @@ bool CombatSkillExecution::IsValidEffectTarget(const AUnitBase* Source, const AU
     switch (Skill.TargetRule)
     {
     case ESkillTargetRule::EnemyUnit:
-    case ESkillTargetRule::EnemyTile:
+    case ESkillTargetRule::EnemyLocation:
         return Source != Target && Source->GetTeam() != Target->GetTeam();
     case ESkillTargetRule::AllyUnit:
-    case ESkillTargetRule::AllyTile:
+    case ESkillTargetRule::AllyLocation:
         return Source->GetTeam() == Target->GetTeam();
     case ESkillTargetRule::AnyUnit:
-    case ESkillTargetRule::AnyTile:
+    case ESkillTargetRule::AnyLocation:
         return true;
     default:
         return false;

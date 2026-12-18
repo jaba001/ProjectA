@@ -175,7 +175,18 @@ namespace
         TSet<FSoftClassPath> Classes;
         for (const FRunMonsterDefinition& Monster : Policy.Catalog)
         {
-            if (!ProjectATextValidation::IsAsciiIdentifier(Monster.MonsterId.ToString()) || Ids.Contains(Monster.MonsterId) || Classes.Contains(Monster.UnitClass) || !ProjectATextValidation::IsPrintableText(Monster.DisplayName.ToString(), 128) || !ValidPath(Monster.UnitClass, true) || !ValidPath(Monster.Skill, false) || !Monster.Tags.HasTag(TAG_LevelMonster) || !UnitDataRules::IsValidMaxHP(Monster.MaxHP) || !UnitDataRules::IsValidMP(Monster.MaxMP, 0) || !UnitDataRules::IsValidSpeed(Monster.Speed) || !UnitDataRules::IsValidMoveRange(Monster.MoveRange) || !FMath::IsFinite(Monster.Weight) || Monster.Weight < 0.0f) return false;
+            if (!ProjectATextValidation::IsAsciiIdentifier(Monster.MonsterId.ToString())
+                || Ids.Contains(Monster.MonsterId)
+                || Classes.Contains(Monster.UnitClass)
+                || !ProjectATextValidation::IsPrintableText(Monster.DisplayName.ToString(), 128)
+                || !ValidPath(Monster.UnitClass, true)
+                || !ValidPath(Monster.Skill, false)
+                || !Monster.Tags.HasTag(TAG_LevelMonster)
+                || !UnitDataRules::IsValidMaxHP(Monster.MaxHP)
+                || !UnitDataRules::IsValidMP(Monster.MaxMP, 0)
+                || !UnitDataRules::IsValidSpeed(Monster.Speed)
+                || !FMath::IsFinite(Monster.Weight)
+                || Monster.Weight < 0.0f) return false;
             for (const FGameplayTag Tag : Monster.Tags) if (!Tag.IsValid()) return false;
             Ids.Add(Monster.MonsterId);
             Classes.Add(Monster.UnitClass);
@@ -297,7 +308,14 @@ namespace
             Monster.Skill = FSoftObjectPath(Row[RunLevelDesign::MonsterStatsColumn::Skill]);
             float ReferenceDamage = 0.0f;
             float ReferenceWindup = 0.0f;
-            if (!ParseTags(Row[RunLevelDesign::MonsterStatsColumn::Tags], Monster.Tags) || !ParseFloat(Row[RunLevelDesign::MonsterStatsColumn::MaxHP], Monster.MaxHP) || !ParseInt(Row[RunLevelDesign::MonsterStatsColumn::MaxMP], Monster.MaxMP) || !ParseFloat(Row[RunLevelDesign::MonsterStatsColumn::Speed], Monster.Speed) || !ParseInt(Row[RunLevelDesign::MonsterStatsColumn::MoveRange], Monster.MoveRange) || !ParseFloat(Row[RunLevelDesign::MonsterStatsColumn::ReferenceDamage], ReferenceDamage) || !ParseFloat(Row[RunLevelDesign::MonsterStatsColumn::ReferenceWindup], ReferenceWindup) || !UnitDataRules::IsValidAttribute(ReferenceDamage) || !UnitDataRules::IsValidAttribute(ReferenceWindup)) return false;
+            if (!ParseTags(Row[RunLevelDesign::MonsterStatsColumn::Tags], Monster.Tags)
+                || !ParseFloat(Row[RunLevelDesign::MonsterStatsColumn::MaxHP], Monster.MaxHP)
+                || !ParseInt(Row[RunLevelDesign::MonsterStatsColumn::MaxMP], Monster.MaxMP)
+                || !ParseFloat(Row[RunLevelDesign::MonsterStatsColumn::Speed], Monster.Speed)
+                || !ParseFloat(Row[RunLevelDesign::MonsterStatsColumn::ReferenceDamage], ReferenceDamage)
+                || !ParseFloat(Row[RunLevelDesign::MonsterStatsColumn::ReferenceWindup], ReferenceWindup)
+                || !UnitDataRules::IsValidAttribute(ReferenceDamage)
+                || !UnitDataRules::IsValidAttribute(ReferenceWindup)) return false;
             OutCatalog.Add(MoveTemp(Monster));
         }
         return true;
@@ -361,7 +379,11 @@ namespace
 
 TConstArrayView<const TCHAR*> RunLevelDesign::GetMonsterStatsHeaders()
 {
-    static const TCHAR* const Headers[] = {TEXT("몬스터 ID"), TEXT("몬스터 이름"), TEXT("Blueprint 클래스 경로"), TEXT("분류 태그"), TEXT("최대 HP"), TEXT("최대 MP"), TEXT("속도"), TEXT("이동거리(타일)"), TEXT("스킬 경로"), TEXT("공격 피해(참고)"), TEXT("공격 선딜(초·참고)"), TEXT("비고")};
+    static const TCHAR* const Headers[] =
+    {
+        TEXT("몬스터 ID"), TEXT("몬스터 이름"), TEXT("Blueprint 클래스 경로"), TEXT("분류 태그"), TEXT("최대 HP"), TEXT("최대 MP"), TEXT("속도"),
+        TEXT("스킬 경로"), TEXT("공격 피해(참고)"), TEXT("공격 선딜(초·참고)"), TEXT("비고")
+    };
     static_assert(UE_ARRAY_COUNT(Headers) == static_cast<SIZE_T>(RunLevelDesign::MonsterStatsColumn::Count), "MONSTER_STATS header count must match MonsterStatsColumn");
     return Headers;
 }

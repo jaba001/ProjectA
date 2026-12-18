@@ -4,8 +4,8 @@
 #include "GAS/Ability/GA_AttackBase.h"
 #include "GA_AreaAttack.generated.h"
 
-// Keep authored Blueprint identity without the removed direct or tile-based damage path.
-// 제거된 직접 또는 타일 기반 피해 경로 없이 제작 블루프린트 식별자를 유지합니다.
+// Preserve the class referenced by authored Blueprints.
+// 기존 블루프린트가 참조하는 클래스를 유지합니다.
 UCLASS()
 class PROJECTA_API UGA_AreaAttack : public UGA_AttackBase
 {

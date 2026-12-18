@@ -44,7 +44,6 @@ bool FCombatPlanningObservationTest::RunTest(const FString& Parameters)
     Displayed.View.PlanRevision = 7;
     Displayed.View.Units.AddDefaulted_GetRef().SkillIds.Add(TEXT("DelayedSkill"));
     Displayed.Units.AddDefaulted_GetRef().bAlive = true;
-    Displayed.Tiles.AddDefaulted_GetRef().Coord = FIntPoint(1, 0);
     Displayed.bActivated = true;
     Displayed.bInputEnabled = true;
     Displayed.OwnerSlot = 1;
@@ -56,8 +55,8 @@ bool FCombatPlanningObservationTest::RunTest(const FString& Parameters)
     Incoming.Skills.AddDefaulted_GetRef().SkillId = TEXT("DelayedSkill");
     TestFalse(TEXT("A skill catalogue arriving after unit skill IDs invalidates the display."), Displayed == Incoming);
     Incoming = Displayed;
-    Incoming.Units[0].MoveRange = 3;
-    TestFalse(TEXT("An independently replicated movement range invalidates reachable tiles at the same plan revision."), Displayed == Incoming);
+    Incoming.Units[0].MP = 3;
+    TestFalse(TEXT("계획 버전이 같아도 복제된 MP가 바뀌면 스킬 사용 가능 여부를 갱신"), Displayed == Incoming);
     Incoming = Displayed;
     Incoming.Units[0].Tags.AddTag(TAG_PresentationTestBlocked);
     TestFalse(TEXT("A GAS tag change invalidates allowed skills even at the same plan revision."), Displayed == Incoming);
@@ -68,8 +67,14 @@ bool FCombatPlanningObservationTest::RunTest(const FString& Parameters)
     Incoming.Units[0].bAlive = false;
     TestFalse(TEXT("Death arriving before the round view invalidates input eligibility."), Displayed == Incoming);
     Incoming = Displayed;
-    Incoming.Tiles[0].TileCoord = FIntPoint(2, 0);
-    TestFalse(TEXT("A late grid index update invalidates cached movement destinations."), Displayed == Incoming);
+    Incoming.Units[0].Location = FVector(102.5, 35.0, 90.0);
+    TestFalse(TEXT("계획 버전이 같아도 현재 위치가 바뀌면 사거리와 전열 보호를 갱신"), Displayed == Incoming);
+    Incoming = Displayed;
+    Incoming.TargetLocation = FVector::ZeroVector;
+    TestFalse(TEXT("월드 원점 지정과 대상 미지정을 구분"), Displayed == Incoming);
+    FCombatPlanningRefreshState MovedAim = Incoming;
+    MovedAim.TargetLocation = FVector(51.5, -107.5, 95.0);
+    TestFalse(TEXT("지면 조준점을 옮기면 대상 정보를 갱신"), Incoming == MovedAim);
     Incoming = Displayed;
     Incoming.bRequestPending = true;
     TestFalse(TEXT("A pending request disables commands without requiring a new server revision."), Displayed == Incoming);
@@ -78,7 +83,7 @@ bool FCombatPlanningObservationTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("A new target invalidates the skill eligibility view."), Displayed == Incoming);
     Incoming = Displayed;
     Incoming.bActivated = false;
-    TestFalse(TEXT("Deactivation invalidates highlights even when the round is unchanged."), Displayed == Incoming);
+    TestFalse(TEXT("같은 라운드에서도 화면 비활성화 시 입력 가능 여부를 갱신"), Displayed == Incoming);
     return true;
 }
 

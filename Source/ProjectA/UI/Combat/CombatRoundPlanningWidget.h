@@ -10,7 +10,6 @@
 
 class ACombatRoundCoordinator;
 class ACombatRoundPlayerController;
-class ACombatGridTile;
 class UBorder;
 class UHorizontalBox;
 class UTextBlock;
@@ -63,15 +62,13 @@ private:
     void RefreshPartyCards(const ACombatRoundCoordinator* Coordinator, int32 OwnerSlot);
     bool RefreshOptions(const ACombatRoundCoordinator* Coordinator, int32 OwnerSlot);
     void LoadSelectedCommand();
-    void RefreshHighlights();
-    void ClearHighlights();
     void UnbindWorldInput();
     bool CanEdit() const;
     int32 GetSelectedUnitId() const;
     FCombatRoundCommand BuildCommand(FName SkillId) const;
     bool CanReadyPlans(FText& OutError) const;
     void HandleWorldUnitClicked(int32 UnitId);
-    void HandleWorldTileClicked(FIntPoint Coord);
+    void HandleWorldLocationClicked(FVector Location);
     void HandleSkillPicked(FName SkillId);
 
     UFUNCTION()
@@ -141,7 +138,6 @@ private:
     TObjectPtr<UButton> UnreadyButton;
 
     TWeakObjectPtr<ACombatRoundPlayerController> BoundController;
-    TMap<TWeakObjectPtr<ACombatGridTile>, bool> HighlightedTiles;
     UPROPERTY(Transient)
     FCombatPlanningRefreshState ObservedState;
     bool bHasObservedState = false;
@@ -150,8 +146,7 @@ private:
     TArray<FName> SkillIds;
     FName SelectedSkillId;
     int32 SelectedTargetId = INDEX_NONE;
-    FIntPoint SelectedTargetCoord = FIntPoint::ZeroValue;
-    bool bHasTargetTile = false;
+    TOptional<FVector> SelectedTargetLocation;
     FText LocalStatus;
     int32 ObservedTextRevision = INDEX_NONE;
     FGuid ObservedCombatId;

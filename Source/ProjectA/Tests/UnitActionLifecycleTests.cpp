@@ -184,51 +184,51 @@ bool FCombatRoundSkillMigrationTest::RunTest(const FString& Parameters)
     Skill->AreaType = ESkillAreaType::AroundSelf;
     TestFalse(TEXT("Legacy self-centered area requires explicit semantics"), Skill->ResolveRoundSkill(Resolved, Error));
     Skill->AreaType = ESkillAreaType::AroundTarget;
-    Skill->AreaRadius = 2;
     TestTrue(TEXT("Legacy enemy unit areas remain supported"), Skill->ResolveRoundSkill(Resolved, Error));
-    Skill->TargetRule = ESkillTargetRule::EnemyTile;
-    TestTrue(TEXT("Legacy enemy tile areas resolve without an explicit profile"), Skill->ResolveRoundSkill(Resolved, Error));
-    TestEqual(TEXT("Enemy tile areas use ground collision"), Resolved.Kind, ECombatRoundSkillKind::GroundAttack);
-    TestEqual(TEXT("Stationary enemy tile areas do not approach"), Resolved.Approach, ECombatRoundApproach::None);
-    TestEqual(TEXT("Enemy tile areas retain their selected location"), Resolved.TargetLoss, ECombatRoundTargetLoss::KeepLocation);
-    TestEqual(TEXT("Enemy tile area radius uses the existing conversion"), Resolved.HitRange, 400.f);
+    TestEqual(TEXT("기본 범위 반경은 150cm"), Resolved.HitRange, 150.f);
+    Skill->TargetRule = ESkillTargetRule::EnemyLocation;
+    Skill->AreaRadiusCm = 400.f;
+    TestTrue(TEXT("적 위치를 대상으로 한 범위 공격은 별도 설정 없이 해석됨"), Skill->ResolveRoundSkill(Resolved, Error));
+    TestEqual(TEXT("적 위치를 겨냥한 범위 공격은 지면 충돌 판정 사용"), Resolved.Kind, ECombatRoundSkillKind::GroundAttack);
+    TestEqual(TEXT("제자리 지면 공격은 접근하지 않음"), Resolved.Approach, ECombatRoundApproach::None);
+    TestEqual(TEXT("지면 공격은 선택한 위치를 유지함"), Resolved.TargetLoss, ECombatRoundTargetLoss::KeepLocation);
+    TestEqual(TEXT("지면 공격은 cm로 작성한 반경을 유지함"), Resolved.HitRange, 400.f);
     Skill->AreaRadiusCm = 137.5f;
-    TestTrue(TEXT("A physical radius can be authored independently of the old grid size"), Skill->ResolveRoundSkill(Resolved, Error));
-    TestEqual(TEXT("The physical radius is preserved without rounding to a tile"), Resolved.HitRange, 137.5f);
+    TestTrue(TEXT("소수점 이하 반경을 지원함"), Skill->ResolveRoundSkill(Resolved, Error));
+    TestEqual(TEXT("반경을 반올림하지 않고 유지함"), Resolved.HitRange, 137.5f);
     Skill->AreaRadiusCm = -1.f;
     TestFalse(TEXT("A negative physical radius is invalid"), Skill->ResolveRoundSkill(Resolved, Error));
     Skill->AreaRadiusCm = 0.f;
+    TestFalse(TEXT("반경 0은 허용하지 않음"), Skill->ResolveRoundSkill(Resolved, Error));
+    Skill->AreaRadiusCm = 400.f;
     Skill->bMoveToTarget = true;
-    TestTrue(TEXT("Moving enemy tile areas resolve"), Skill->ResolveRoundSkill(Resolved, Error));
-    TestEqual(TEXT("Moving enemy tile areas approach a tile instead of tracking a unit"), Resolved.Approach, ECombatRoundApproach::Tile);
+    TestTrue(TEXT("접근이 필요한 지면 공격을 해석함"), Skill->ResolveRoundSkill(Resolved, Error));
+    TestEqual(TEXT("접근형 지면 공격은 고정된 위치로 이동함"), Resolved.Approach, ECombatRoundApproach::Location);
     Skill->bMoveToTarget = false;
-    Skill->AreaRadius = -1;
-    TestFalse(TEXT("Enemy tile areas reject a negative radius"), Skill->ResolveRoundSkill(Resolved, Error));
-    Skill->AreaRadius = 2;
     Skill->MPCost = 0;
-    TestTrue(TEXT("Enemy tile areas accept a free MP cost"), Skill->ResolveRoundSkill(Resolved, Error));
+    TestTrue(TEXT("지면 공격은 MP 비용 0을 허용함"), Skill->ResolveRoundSkill(Resolved, Error));
     Skill->MPCost = 101;
-    TestFalse(TEXT("Enemy tile areas reject an MP cost above 100"), Skill->ResolveRoundSkill(Resolved, Error));
+    TestFalse(TEXT("지면 공격은 MP 비용 100 초과를 거절함"), Skill->ResolveRoundSkill(Resolved, Error));
     Skill->MPCost = 1;
-    for (ESkillAreaType Area : {ESkillAreaType::Single, ESkillAreaType::Row, ESkillAreaType::AroundSelf})
+    for (ESkillAreaType Area : {ESkillAreaType::Single, ESkillAreaType::AllEnemies, ESkillAreaType::AroundSelf})
     {
         Skill->AreaType = Area;
-        TestFalse(TEXT("Other enemy tile area combinations still require explicit semantics"), Skill->ResolveRoundSkill(Resolved, Error));
-        TestTrue(TEXT("Unsupported enemy tile combinations report the required RoundDefinition"), Error.ToString().Contains(TEXT("RoundDefinition")));
+        TestFalse(TEXT("적 위치와 다른 범위 유형을 조합하려면 추가 설정이 필요함"), Skill->ResolveRoundSkill(Resolved, Error));
+        TestTrue(TEXT("지원하지 않는 적 위치 조합은 RoundDefinition 설정을 안내함"), Error.ToString().Contains(TEXT("RoundDefinition")));
     }
     Skill->AreaType = ESkillAreaType::AroundTarget;
-    for (ESkillTargetRule Target : {ESkillTargetRule::AllyTile, ESkillTargetRule::AnyTile})
+    for (ESkillTargetRule Target : {ESkillTargetRule::AllyLocation, ESkillTargetRule::AnyLocation})
     {
         Skill->TargetRule = Target;
-        TestFalse(TEXT("Other tile target rules still require explicit semantics"), Skill->ResolveRoundSkill(Resolved, Error));
+        TestFalse(TEXT("다른 위치 대상 규칙에는 추가 설정이 필요함"), Skill->ResolveRoundSkill(Resolved, Error));
     }
     Skill->bUseRoundDefinition = true;
     Skill->AbilityClass = nullptr;
     TestTrue(TEXT("Explicit round definitions do not require an ability class"), Skill->ResolveRoundSkill(Resolved, Error));
     TestFalse(TEXT("Resolved explicit definition has a stable identifier"), Resolved.SkillId.IsNone());
     Skill->RoundDefinition.Kind = ECombatRoundSkillKind::Wait;
-    Skill->RoundDefinition.Approach = ECombatRoundApproach::Tile;
-    TestFalse(TEXT("Wait cannot silently move to a tile"), Skill->ResolveRoundSkill(Resolved, Error));
+    Skill->RoundDefinition.Approach = ECombatRoundApproach::Location;
+    TestFalse(TEXT("대기 행동은 지점으로 이동할 수 없음"), Skill->ResolveRoundSkill(Resolved, Error));
     Skill->RoundDefinition.Kind = ECombatRoundSkillKind::GroundAttack;
     Skill->RoundDefinition.Approach = ECombatRoundApproach::Unit;
     TestFalse(TEXT("Ground attack cannot silently track a unit"), Skill->ResolveRoundSkill(Resolved, Error));

@@ -61,9 +61,3 @@ void APartyPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
     if (ObservedCombatManager.IsValid()) ObservedCombatManager->OnCombatViewChanged.RemoveAll(this);
     Super::EndPlay(EndPlayReason);
 }
-
-// Kept as an inert Blueprint-callable entry point; tile input modes no longer exist.
-// 비활성 Blueprint 호출 진입점으로만 유지하며 타일 입력 모드는 더 이상 존재하지 않습니다.
-void APartyPlayerController::CancelTileInputMode()
-{
-}

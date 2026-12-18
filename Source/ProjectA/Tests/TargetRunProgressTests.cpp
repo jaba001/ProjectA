@@ -1601,7 +1601,10 @@ bool FTargetRunPveDifficultyTransactionTest::RunTest(const FString& Parameters)
             const FRunMonsterDefinition& Base = Choices[Card].EnemyRoster[Index];
             const float ExpectedHP = static_cast<float>(FMath::CeilToFloat(static_cast<double>(FirstReferenceHP) * Base.MaxHP / MaximumBaseHP));
             const float ExpectedSpeed = static_cast<float>(static_cast<double>(Base.Speed) * Rule->SpeedScale);
-            TestTrue(TEXT("HP follows the saved reference while speed identity MP movement and skill retain their contracts"), Roster[Index].MaxHP == ExpectedHP && Roster[Index].Speed == ExpectedSpeed && Roster[Index].MonsterId == Base.MonsterId && Roster[Index].UnitClass == Base.UnitClass && Roster[Index].MaxMP == Base.MaxMP && Roster[Index].MoveRange == Base.MoveRange && Roster[Index].Skill == Base.Skill);
+            TestEqual(TEXT("선택한 난이도의 기준 체력을 적용"), Roster[Index].MaxHP, ExpectedHP);
+            TestEqual(TEXT("선택한 난이도의 속도 배율을 적용"), Roster[Index].Speed, ExpectedSpeed);
+            TestTrue(TEXT("선택한 편성의 몬스터와 클래스를 유지"), Roster[Index].MonsterId == Base.MonsterId && Roster[Index].UnitClass == Base.UnitClass);
+            TestTrue(TEXT("선택한 편성의 최대 MP와 스킬을 유지"), Roster[Index].MaxMP == Base.MaxMP && Roster[Index].Skill == Base.Skill);
         }
         int32 MinimumGold = MAX_int32;
         int32 MaximumGold = 0;

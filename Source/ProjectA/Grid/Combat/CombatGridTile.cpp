@@ -3,7 +3,6 @@
 #include "Engine/World.h"
 
 #include "Controller/PartyPlayerController.h"
-#include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Combat/CombatManager.h"
 #include "Unit/UnitBase.h"
 #include "Grid/Combat/CombatGridManager.h"
@@ -171,17 +170,7 @@ void ACombatGridTile::UpdateTileVisual()
     }
 
     float VisualOpacity = OccupyingUnit ? OccupiedOpacity : IdleOpacity;
-    if (bSkillTargetHighlighted && ActiveSprite)
-    {
-        TileSprite->SetSprite(ActiveSprite);
-        VisualOpacity = SkillTargetOpacity;
-    }
-    else if (bMovableHighlighted && MovableSprite)
-    {
-        TileSprite->SetSprite(MovableSprite);
-        VisualOpacity = MovableOpacity;
-    }
-    else if (!OccupyingUnit)
+    if (!OccupyingUnit)
     {
         TileSprite->SetSprite(EmptySprite);
     }
@@ -210,49 +199,6 @@ void ACombatGridTile::UpdateTileVisual()
     if (bCursorHovered) VisualOpacity = FMath::Min(VisualOpacity + HoverOpacityBoost, MaximumHoverOpacity);
     VisualColor.A = FMath::Clamp(OriginalColor.A, 0.f, 1.f) * FMath::Clamp(VisualOpacity, 0.f, 1.f);
     TileSprite->SetSpriteColor(VisualColor);
-}
-
-void ACombatGridTile::ApplyMovableTileVisual()
-{
-    if (!TileSprite)
-    {
-        UE_LOG(LogProjectA, Warning, TEXT("[GridTile] ApplyMovableTileVisual failed | TileSprite is null"));
-        return;
-    }
-
-    if (!MovableSprite)
-    {
-        UE_LOG(LogProjectA, Warning, TEXT("[GridTile] ApplyMovableTileVisual failed | MovableSprite is null | Coord=(%d,%d)"), GridCoord.X, GridCoord.Y);
-        return;
-    }
-
-    bMovableHighlighted = true;
-    bSkillTargetHighlighted = false;
-    UpdateTileVisual();
-}
-
-void ACombatGridTile::ApplySkillTargetTileVisual()
-{
-    if (!TileSprite)
-    {
-        return;
-    }
-
-    if (!ActiveSprite)
-    {
-        return;
-    }
-
-    bSkillTargetHighlighted = true;
-    bMovableHighlighted = false;
-    UpdateTileVisual();
-}
-
-void ACombatGridTile::ClearHighlightVisual()
-{
-    bMovableHighlighted = false;
-    bSkillTargetHighlighted = false;
-    UpdateTileVisual();
 }
 
 void ACombatGridTile::SetProtectedByFront(bool bInProtectedByFront)

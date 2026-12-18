@@ -11,9 +11,9 @@ enum class ESkillTargetRule : uint8
     EnemyUnit,
     AllyUnit,
     AnyUnit,
-    EnemyTile,
-    AllyTile,
-    AnyTile
+    EnemyLocation,
+    AllyLocation,
+    AnyLocation
 };
 
 // Defines how the skill area is applied.
@@ -21,14 +21,9 @@ enum class ESkillTargetRule : uint8
 UENUM(BlueprintType)
 enum class ESkillAreaType : uint8
 {
-    Single,
-    Row,
-    Column,
-    LeftAndTarget,
-    RightAndTarget,
-    DiagonalTarget,
-    AroundTarget,
-    AroundSelf,
-    AllEnemies,
-    TargetAndSides
+    Single = 0,
+    AroundTarget = 6,
+    AroundSelf = 7,
+    AllEnemies = 8,
+    TargetAndSides = 9
 };

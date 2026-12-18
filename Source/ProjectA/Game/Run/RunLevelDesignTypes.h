@@ -26,8 +26,6 @@ struct PROJECTA_API FRunMonsterDefinition
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame)
     float Speed = 5.0f;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame)
-    int32 MoveRange = 1;
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame)
     FSoftObjectPath Skill;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame)
     float Weight = 0.0f;

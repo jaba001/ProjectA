@@ -122,7 +122,6 @@ void AUnitBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
     DOREPLIFETIME(AUnitBase, bIsDead);
     DOREPLIFETIME(AUnitBase, DeathImpulse);
     DOREPLIFETIME(AUnitBase, CurrentTile);
-    DOREPLIFETIME(AUnitBase, MoveRange);
     DOREPLIFETIME(AUnitBase, Consumables);
     DOREPLIFETIME(AUnitBase, DefaultAttackAbilityClass);
     DOREPLIFETIME(AUnitBase, EquippedSkillDataAssets);
@@ -661,16 +660,6 @@ bool AUnitBase::ConfigureProfession(float MaxHP, int32 InMaxMP, const TArray<TOb
     AbilitySystem->SetNumericAttributeBase(UAS_Unit::GetStrengthAttribute(), Strength);
     AbilitySystem->SetNumericAttributeBase(UAS_Unit::GetIntelligenceAttribute(), Intelligence);
     RefreshSkillPresentation();
-    return true;
-}
-
-bool AUnitBase::ConfigureMoveRange(int32 InMoveRange)
-{
-    if (!HasAuthority() || IsBusy() || !UnitDataRules::IsValidMoveRange(InMoveRange))
-    {
-        return false;
-    }
-    MoveRange = InMoveRange;
     return true;
 }
 

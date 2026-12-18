@@ -40,9 +40,6 @@ struct PROJECTA_API FPartySnapshotStats
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")
     int32 CurrentMP = 0;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")
-    int32 MoveRange = 1;
-
     void PostSerialize(const FArchive& Ar)
     {
         if (Ar.IsLoading() && Dexterity_DEPRECATED != -MAX_flt)

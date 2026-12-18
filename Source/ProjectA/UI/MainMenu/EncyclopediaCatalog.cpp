@@ -464,7 +464,13 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
         for (const TArray<FString>& Row : Monsters)
         {
             const FSoftObjectPath SkillPath(Row[RunLevelDesign::MonsterStatsColumn::Skill]);
-            Add(OutEntries, EEncyclopediaCategory::Monsters, ProjectALocalization::AssetName(FSoftObjectPath(Row[RunLevelDesign::MonsterStatsColumn::UnitClass]), FText::FromString(Row[RunLevelDesign::MonsterStatsColumn::Name])), Join({FText::Format(NSLOCTEXT("Encyclopedia", "MonsterStatsMP", "기본 HP {0} · 속도 {1}\n최대 MP {2} · 이동거리 {3}타일\n실제 PvE HP·속도는 묶음과 선택한 난이도에 따라 달라집니다."), FText::AsCultureInvariant(Row[RunLevelDesign::MonsterStatsColumn::MaxHP]), FText::AsCultureInvariant(Row[RunLevelDesign::MonsterStatsColumn::Speed]), FText::AsCultureInvariant(Row[RunLevelDesign::MonsterStatsColumn::MaxMP]), FText::AsCultureInvariant(Row[RunLevelDesign::MonsterStatsColumn::MoveRange])), SkillDetails(SkillPath, Rules, bRulesLoaded)}));
+            const FSoftObjectPath MonsterPath(Row[RunLevelDesign::MonsterStatsColumn::UnitClass]);
+            const FText Name = ProjectALocalization::AssetName(MonsterPath, FText::FromString(Row[RunLevelDesign::MonsterStatsColumn::Name]));
+            const FText Stats = FText::Format(NSLOCTEXT("Encyclopedia", "MonsterStatsMP", "기본 HP {0} · 속도 {1} · 최대 MP {2}\n실제 PvE HP·속도는 묶음과 선택한 난이도에 따라 달라집니다."),
+                FText::AsCultureInvariant(Row[RunLevelDesign::MonsterStatsColumn::MaxHP]),
+                FText::AsCultureInvariant(Row[RunLevelDesign::MonsterStatsColumn::Speed]),
+                FText::AsCultureInvariant(Row[RunLevelDesign::MonsterStatsColumn::MaxMP]));
+            Add(OutEntries, EEncyclopediaCategory::Monsters, Name, Join({Stats, SkillDetails(SkillPath, Rules, bRulesLoaded)}));
         }
     }
     else AddError(OutEntries, EEncyclopediaCategory::Monsters, NSLOCTEXT("Encyclopedia", "MonsterDataError", "몬스터 카탈로그의 파일 또는 열 구성을 읽지 못했습니다."));

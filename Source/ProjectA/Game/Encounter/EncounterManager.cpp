@@ -594,7 +594,7 @@ bool AEncounterManager::RestoreSavedCombat(const FRunAccountId& HostAccount, FTe
         if (Saved.Team == ETeam::Player) PartyActors.Add(Saved.PartySlot, Unit);
         TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills;
         for (const FSoftObjectPath& Path : Saved.Skills) Skills.Add(Cast<USkillDefinitionDataAsset>(Path.TryLoad()));
-        if (!Unit->ConfigureProfession(Saved.MaxHP, Saved.MaxMP, Skills, Saved.Speed, Saved.Strength, Saved.Intelligence) || !Unit->ConfigureMoveRange(Saved.MoveRange)) return FailRestore();
+        if (!Unit->ConfigureProfession(Saved.MaxHP, Saved.MaxMP, Skills, Saved.Speed, Saved.Strength, Saved.Intelligence)) return FailRestore();
         Unit->Consumables = Saved.Consumables;
         Unit->UnitIndex = Saved.RoundUnitId;
         Unit->RuntimeCharacterName = Saved.CharacterName;
@@ -910,10 +910,6 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
                 return false;
             }
             Unit->RuntimeCharacterName = FText::FromString(Member->CharacterName);
-            if (!Unit->ConfigureMoveRange(Member->Stats.MoveRange))
-            {
-                return Reject(FString::Printf(TEXT("opponent %d rejected move range %d"), Index, Member->Stats.MoveRange));
-            }
             // Enemy item decisions are unsupported, so snapshot actors receive no implicit healing items.
             // 적 아이템 판단은 미지원이므로 스냅샷 액터에는 암묵적인 회복 아이템을 지급하지 않습니다.
             Unit->HealingItemCount = 0;
@@ -925,7 +921,7 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
             // Spawn only the frozen stats and original skill asset, without rereading CSV or rerolling the monster.
             // CSV 재조회나 몬스터 재추첨 없이 고정 능력치와 원본 스킬 에셋만 생성에 적용합니다.
             const FRunMonsterDefinition& Monster = (*FrozenRoster)[Index];
-            if (!Unit->ConfigureProfession(Monster.MaxHP, Monster.MaxMP, EnemySkills, Monster.Speed) || !Unit->ConfigureMoveRange(Monster.MoveRange))
+            if (!Unit->ConfigureProfession(Monster.MaxHP, Monster.MaxMP, EnemySkills, Monster.Speed))
             {
                 FlowMessage = NSLOCTEXT("RunLevelDesign", "MonsterConfiguration", "저장된 몬스터 능력치와 원본 스킬을 적용하지 못했습니다.");
                 return false;

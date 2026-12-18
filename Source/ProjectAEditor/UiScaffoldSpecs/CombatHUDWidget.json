@@ -45,7 +45,7 @@
 			"type": "TextBlock",
 			"parent": "ContentBox",
 			"bind": true,
-			"text": "Select an action, then a tile. / 행동 선택 후 타일 클릭"
+			"text": "대상이나 지점을 선택하세요."
 		},
 		{
 			"name": "SkillList",

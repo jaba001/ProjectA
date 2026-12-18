@@ -282,16 +282,6 @@ public:
 
     FOnUnitDied OnUnitDied;
 
-protected:
-    // Movement action category
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Replicated, Category = "UnitBase|Move")
-    int32 MoveRange = 1;
-
-public:
-    UFUNCTION(BlueprintCallable, Category = "UnitBase|Move")
-    int32 GetMoveRange() const { return MoveRange; }
-
-public:
     // Retired healing-item stock; kept server-side only so combat checkpoints round-trip unchanged.
     // 폐기된 회복 아이템 재고이며 전투 체크포인트 왕복 보존을 위해서만 서버에 유지합니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "UnitBase|Item")
@@ -345,9 +335,6 @@ public:
     TSubclassOf<UGameplayAbility> GetDefaultAttackAbilityClass() const { return DefaultAttackAbilityClass; }
 
     float GetInitialMaxHP() const { return InitMaxHP; }
-    // Configure runtime movement data before this unit enters an active turn.
-    // 유닛이 활성 턴에 들어가기 전에 런타임 이동 데이터를 설정합니다.
-    bool ConfigureMoveRange(int32 InMoveRange);
     // Apply resolved profession data before the spawned unit enters combat.
     // 스폰 유닛이 전투에 들어가기 전에 해석된 직업 데이터를 적용합니다.
     bool ConfigureProfession(float MaxHP, int32 InMaxMP, const TArray<TObjectPtr<USkillDefinitionDataAsset>>& Skills, float Speed = 10.0f, float Strength = 0.0f, float Intelligence = 0.0f);

@@ -10,10 +10,6 @@ bool CombatPlanValidation::ValidateCheckpointPlans(const FCombatCheckpointData& 
 {
     OutError = NSLOCTEXT("CombatCheckpoint", "RoundPlans", "저장된 준비 계획·대상·비용이 현재 전투 상태와 일치하지 않습니다.");
     FState State;
-    for (int32 X = 0; X < 4; ++X)
-    {
-        for (int32 Y = 0; Y < 4; ++Y) State.Tiles.Add(FIntPoint(X, Y), INDEX_NONE);
-    }
     TSet<int32> PlannedUnits;
     for (const FCombatCheckpointRoundPlan& Plan : Checkpoint.RoundPlans)
     {
@@ -27,12 +23,10 @@ bool CombatPlanValidation::ValidateCheckpointPlans(const FCombatCheckpointData& 
         Unit.bEnemy = Saved->Team == ETeam::Enemy;
         Unit.MP = Saved->MP;
         Unit.Ammo = Saved->Ammo;
-        Unit.HomeCoord = Saved->GridCoord;
         Unit.Location = Saved->Transform.GetLocation();
         Unit.Command = Plan.Command;
         Unit.Command.SkillId = UCombatCheckpointLibrary::ResolveSavedSkillId(Unit.Command.SkillId);
         if (!Unit.bAlive && !Unit.Command.SkillId.IsNone()) return false;
-        if (Unit.bAlive) State.Tiles.Add(Unit.HomeCoord, Unit.UnitId);
         TSet<FSoftObjectPath> Replaced;
         if (const auto* Equipment = ActiveEquipment ? ActiveEquipment->Find(Unit.UnitId) : nullptr)
         {
@@ -83,5 +77,5 @@ bool CombatPlanValidation::ValidateCheckpointPlans(const FCombatCheckpointData& 
         if (!Unit.bAlive) continue;
         if (!ValidateCommand(State, Unit.Command, OutError)) return false;
     }
-    return ValidateDestinations(State, OutError);
+    return true;
 }

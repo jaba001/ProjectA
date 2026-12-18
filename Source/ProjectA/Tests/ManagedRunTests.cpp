@@ -484,8 +484,6 @@ bool FManagedRoundReadyResumeTest::RunTest(const FString& Parameters)
         FCombatCheckpointRoundPlan& Plan = Checkpoint.RoundPlans.AddDefaulted_GetRef();
         Plan.UnitId = Unit.RoundUnitId;
         Plan.Command.UnitId = Unit.RoundUnitId;
-        Plan.Command.TargetCoord = Unit.GridCoord;
-        Plan.Command.DestinationCoord = Unit.GridCoord;
         Plan.bReady = Index != 0;
         if (Unit.Team == ETeam::Player)
         {
@@ -494,7 +492,6 @@ bool FManagedRoundReadyResumeTest::RunTest(const FString& Parameters)
             if (!Definition || !Definition->ResolveRoundSkill(Skill, Fixture.Error)) return false;
             Plan.Command.SkillId = Skill.SkillId;
             Plan.Command.TargetUnitId = Checkpoint.Units.Num();
-            Plan.Command.TargetCoord = Checkpoint.Units.Last().GridCoord;
         }
     }
     if (!TestTrue(TEXT("Managed Ready boundary publishes under its lease"), Host->CommitCombatCheckpoint(Checkpoint, Fixture.Error))) return false;

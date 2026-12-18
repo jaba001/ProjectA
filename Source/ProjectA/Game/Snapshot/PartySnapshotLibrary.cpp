@@ -115,9 +115,9 @@ bool UPartySnapshotLibrary::ValidateSnapshot(const FPartySnapshot& Snapshot, FTe
             OutError = NSLOCTEXT("PartySnapshot", "PrimaryStats", "파티원의 힘 또는 지능이 허용 범위를 벗어났습니다.");
             return false;
         }
-        if (!UnitDataRules::IsValidMP(Stats.MaxMP, 0) || !UnitDataRules::IsValidMP(Stats.MaxMP, Stats.CurrentMP) || !UnitDataRules::IsValidMoveRange(Stats.MoveRange))
+        if (!UnitDataRules::IsValidMP(Stats.MaxMP, 0) || !UnitDataRules::IsValidMP(Stats.MaxMP, Stats.CurrentMP))
         {
-            OutError = NSLOCTEXT("PartySnapshot", "ActionStatsMP", "파티원의 MP 또는 이동 범위가 허용 범위를 벗어났습니다.");
+            OutError = NSLOCTEXT("PartySnapshot", "ActionStatsMP", "파티원의 MP가 허용 범위를 벗어났습니다.");
             return false;
         }
         if (!UnitDataRules::IsValidSkillCount(Member.SkillIds.Num(), true) || !HasUniqueIdentifiers(Member.SkillIds))

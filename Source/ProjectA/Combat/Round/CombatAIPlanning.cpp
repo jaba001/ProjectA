@@ -34,39 +34,15 @@ namespace
 {
     bool IsPlannableSkill(const FCombatRoundSkill* Skill)
     {
-        return Skill && Skill->Kind != ECombatRoundSkillKind::Wait && !Skill->bRemainAtDestination;
+        return Skill && Skill->Kind != ECombatRoundSkillKind::Wait;
     }
 
-    FCombatRoundCommand BuildCommand(const FCombatRoundView& View, const CombatPlanValidation::FState& State, int32 UnitIndex, FName SkillId, const FCombatRoundSkill& Skill, int32 TargetIndex)
+    FCombatRoundCommand BuildCommand(const FCombatRoundUnitView& Source, FName SkillId, const FCombatRoundUnitView& Target)
     {
-        const FCombatRoundUnitView& Entry = View.Units[UnitIndex];
         FCombatRoundCommand Command;
-        Command.UnitId = Entry.UnitId;
-        Command.TargetUnitId = View.Units[TargetIndex].UnitId;
+        Command.UnitId = Source.UnitId;
+        Command.TargetUnitId = Target.UnitId;
         Command.SkillId = SkillId;
-        if (State.bFreeMovement) return Command;
-        Command.TargetCoord = View.Units[TargetIndex].HomeCoord;
-        Command.DestinationCoord = Entry.HomeCoord;
-        if (Skill.Approach != ECombatRoundApproach::Tile) return Command;
-        const FVector TargetLocation = View.Units[TargetIndex].Unit->GetActorLocation();
-        double BestDistance = TNumericLimits<double>::Max();
-        for (int32 X = 0; X < 4; ++X)
-        {
-            for (int32 Y = 0; Y < 4; ++Y)
-            {
-                const FIntPoint Coord(X, Y);
-                const int32* Occupant = State.Tiles.Find(Coord);
-                if (!Occupant || (*Occupant != INDEX_NONE && *Occupant != Entry.UnitId) || CombatPlanValidation::IsReservedByOther(State, Entry.UnitId, Coord)) continue;
-                const FVector* Center = State.TileCenters.Find(Coord);
-                if (!Center) continue;
-                const double Distance = FVector::DistSquared2D(*Center, TargetLocation);
-                if (Distance < BestDistance)
-                {
-                    BestDistance = Distance;
-                    Command.DestinationCoord = Coord;
-                }
-            }
-        }
         return Command;
     }
 }
@@ -74,8 +50,7 @@ namespace
 FCombatRoundCommand CombatAIPlanning::ChooseCommand(const FCombatRoundView& View, const CombatPlanValidation::FState& State, int32 UnitIndex, TFunctionRef<bool(const FCombatRoundCommand&)> IsAllowed)
 {
     const FCombatRoundUnitView& Entry = View.Units[UnitIndex];
-    FCombatRoundCommand Command = Entry.Command;
-    Command.SkillId = NAME_None;
+    FCombatRoundCommand Command = CombatRoundRules::MakeIdleCommand(Entry);
     // Try ordinary skills in authored order; retain the first legal fallback until all ordinary skills fail.
     // 일반 스킬을 작성 순서대로 검토하며 모두 사용할 수 없을 때를 위해 첫 유효 대체 행동을 보관합니다.
     for (FName SkillId : Entry.SkillIds)
@@ -89,7 +64,7 @@ FCombatRoundCommand CombatAIPlanning::ChooseCommand(const FCombatRoundView& View
         {
             const FCombatRoundUnitView& Candidate = View.Units[CandidateIndex];
             if (!CombatSkillExecution::IsValidEffectTarget(Entry.Unit, Candidate.Unit, *Skill)) continue;
-            const FCombatRoundCommand CandidateCommand = BuildCommand(View, State, UnitIndex, SkillId, *Skill, CandidateIndex);
+            const FCombatRoundCommand CandidateCommand = BuildCommand(Entry, SkillId, View.Units[CandidateIndex]);
             if (!IsAllowed(CandidateCommand)) continue;
             const double Distance = FVector::DistSquared2D(Entry.Unit->GetActorLocation(), Candidate.Unit->GetActorLocation());
             if (Distance < TargetDistance)
@@ -252,7 +227,7 @@ namespace
         for (int32 Index = 0; Index < View.Units.Num(); ++Index)
         {
             if (!IsLiving(View.Units[Index]) || !CombatSkillExecution::IsValidEffectTarget(Entry.Unit, View.Units[Index].Unit, Skill)) continue;
-            FTargetCandidate Candidate{Index, BuildCommand(View, State, UnitIndex, SkillId, Skill, Index)};
+            FTargetCandidate Candidate{Index, BuildCommand(Entry, SkillId, View.Units[Index])};
             if (IsLegal(Candidate.Command)) Candidates.Add(MoveTemp(Candidate));
         }
         if (Candidates.IsEmpty()) return false;
@@ -508,8 +483,7 @@ FCombatRoundCommand CombatAIPlanning::ChooseAutoCommand(const FCombatRoundView& 
 {
     bOutWaiting = false;
     const FCombatRoundUnitView& Entry = View.Units[UnitIndex];
-    FCombatRoundCommand Idle = Entry.Command;
-    Idle.SkillId = NAME_None;
+    const FCombatRoundCommand Idle = CombatRoundRules::MakeIdleCommand(Entry);
     TArray<FAutoOption> Support;
     TArray<FAutoOption> Attack;
     TArray<FAutoOption> Fallback;
@@ -597,7 +571,7 @@ TArray<FCombatRoundCommand> CombatAIPlanning::CollectCommands(const FCombatRound
         for (int32 CandidateIndex = 0; CandidateIndex < View.Units.Num(); ++CandidateIndex)
         {
             if (!CombatSkillExecution::IsValidEffectTarget(Entry.Unit, View.Units[CandidateIndex].Unit, *Skill)) continue;
-            const FCombatRoundCommand Candidate = BuildCommand(View, State, UnitIndex, SkillId, *Skill, CandidateIndex);
+            const FCombatRoundCommand Candidate = BuildCommand(Entry, SkillId, View.Units[CandidateIndex]);
             if (IsAllowed(Candidate)) Commands.Add(Candidate);
         }
     }

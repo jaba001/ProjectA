@@ -115,12 +115,8 @@ public:
     // 현재 세션과 등록된 액터를 보존하며 검증된 디버그 액터를 추가합니다.
     bool RegisterDebugUnit(AUnitBase* Unit, APartyPlayerController* Controller);
 
-private:
-    void ClearPlayerSelection();
-
-public:
-    // Refreshes rear-tile protection from living front-line units on both teams.
-    // 양 진영의 생존 전열 유닛을 기준으로 후열 타일의 보호 표시를 갱신합니다.
+    // Show front-line protection during deployment.
+    // 시작 배치 중 전열 보호 여부를 표시합니다.
     UFUNCTION(BlueprintCallable, Category = "Combat")
     void RefreshTileProtectedByFront();
 };

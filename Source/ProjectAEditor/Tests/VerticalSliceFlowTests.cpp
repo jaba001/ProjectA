@@ -1402,7 +1402,7 @@ public:
             }
             // Wait for the first real UI refresh before delivering one target-selection event.
             // 대상 선택 이벤트를 한 번 전달하기 전에 실제 UI의 첫 갱신을 기다립니다.
-            const bool bInputReady = Controller->IsRoundInputEnabled() && Controller->OnRoundWorldTileClicked.IsBoundToObject(Planning);
+            const bool bInputReady = Controller->IsRoundInputEnabled() && Controller->OnRoundWorldUnitClicked.IsBoundToObject(Planning);
             bool bButtonsCreated = true;
             UIReadiness = FString::Printf(TEXT("Input ready=%s; planning %s"), bInputReady ? TEXT("true") : TEXT("false"), *DescribeWidget(Planning));
             for (const FCombatRoundSkill& Skill : Skills)
@@ -1420,7 +1420,6 @@ public:
             }
             if (!Require(Target && Target->Unit->GetAttributeSet() && Target->Unit->GetAbilitySystemComponent(), TEXT("An actual enemy has observable GAS health."))) return true;
             TargetId = Target->UnitId;
-            TargetCoord = Target->HomeCoord;
             InitialTargetHP = LowestTargetHP = Target->Unit->GetAttributeSet()->GetHP();
             UGameViewportClient* Viewport = World->GetGameViewport();
             const TSharedPtr<SViewport> ViewportWidget = Viewport ? Viewport->GetGameViewportWidget() : nullptr;
@@ -1521,7 +1520,10 @@ public:
             if (bAwaitingPlan)
             {
                 const int32 ExpectedIndex = PlanIndex < Skills.Num() ? PlanIndex : SkillIndex;
-                if (!Require(Controlled->Command.SkillId == Skills[ExpectedIndex].SkillId && Controlled->Command.TargetUnitId == TargetId && Controlled->Command.TargetCoord == TargetCoord, TEXT("Clicking a real skill button submits its skill and selected enemy to the server plan."))) return true;
+                const bool bSelectedEnemy = Controlled->Command.TargetUnitId == TargetId
+                    && !Controlled->Command.bHasTargetLocation
+                    && Controlled->Command.TargetLocation.IsZero();
+                if (!Require(Controlled->Command.SkillId == Skills[ExpectedIndex].SkillId && bSelectedEnemy, TEXT("스킬 버튼은 지면 좌표 없이 선택한 적을 서버에 전달함"))) return true;
                 bAwaitingPlan = false;
                 ++PlanIndex;
             }
@@ -1629,7 +1631,6 @@ private:
     FString UIReadiness;
     int32 SourceId = INDEX_NONE;
     int32 TargetId = INDEX_NONE;
-    FIntPoint TargetCoord = FIntPoint::ZeroValue;
     int32 PlanIndex = 0;
     bool bAwaitingPlan = false;
     bool bReviewPointerPressed = false;

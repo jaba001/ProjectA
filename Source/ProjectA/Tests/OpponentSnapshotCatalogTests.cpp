@@ -36,7 +36,7 @@ namespace
             AreaAttack->SkillId = TEXT("AreaAttack");
             AreaAttack->AbilityClass = UGA_AreaAttack::StaticClass();
             AreaAttack->AreaType = ESkillAreaType::AroundTarget;
-            AreaAttack->AreaRadius = 1;
+            AreaAttack->AreaRadiusCm = 200.f;
             Catalog->Skills.Add(BasicAttack->SkillId, BasicAttack);
             Catalog->Skills.Add(AreaAttack->SkillId, AreaAttack);
             Snapshot.SnapshotId = TEXT("CatalogTest");

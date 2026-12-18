@@ -21,11 +21,8 @@
 #include "Components/WrapBox.h"
 #include "Components/WrapBoxSlot.h"
 #include "Controller/CombatRoundPlayerController.h"
-#include "Game/Encounter/CombatArena.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunRecoveryTypes.h"
-#include "Grid/Combat/CombatGridManager.h"
-#include "Grid/Combat/CombatGridTile.h"
 #include "UI/Theme/DemonicUITheme.h"
 #include "UI/ProjectALocalization.h"
 #include "Internationalization/TextLocalizationManager.h"
@@ -35,13 +32,11 @@
 
 namespace
 {
-    // Only a unit covering the tile centre can be picked through the ground after it moves.
-    // 이동 후에는 타일 중심을 실제로 덮고 있는 유닛만 바닥을 통해 선택할 수 있습니다.
-    bool CoversTileCenter(const FCombatRoundUnitView& Unit, const ACombatGridTile* Tile)
+    FText GroundLabel(const AUnitBase* Caster, const FVector& Location)
     {
-        if (!IsValid(Tile) || !IsValid(Unit.Unit)) return false;
-        if (Unit.HP <= 0.f || !Unit.Unit->IsUnitAlive()) return false;
-        return FVector::DistSquared2D(Unit.Unit->GetActorLocation(), Tile->GetActorLocation()) <= FMath::Square(Unit.Unit->GetSimpleCollisionRadius());
+        if (!IsValid(Caster)) return FText::FromString(TEXT("지면"));
+        const double Distance = FVector::Dist2D(Caster->GetActorLocation(), Location) / 100.0;
+        return FText::FromString(FString::Printf(TEXT("지면 · 거리 %.1fm"), Distance));
     }
 
     FText RoundPhaseName(ECombatRoundPhase Phase)
@@ -276,7 +271,7 @@ void UCombatRoundPlanningWidget::NativeOnActivated()
     if (BoundController.IsValid())
     {
         BoundController->OnRoundWorldUnitClicked.AddUObject(this, &UCombatRoundPlanningWidget::HandleWorldUnitClicked);
-        BoundController->OnRoundWorldTileClicked.AddUObject(this, &UCombatRoundPlanningWidget::HandleWorldTileClicked);
+        BoundController->OnRoundWorldLocationClicked.AddUObject(this, &UCombatRoundPlanningWidget::HandleWorldLocationClicked);
     }
     RefreshView();
 }
@@ -286,12 +281,11 @@ void UCombatRoundPlanningWidget::UnbindWorldInput()
     if (BoundController.IsValid())
     {
         BoundController->OnRoundWorldUnitClicked.RemoveAll(this);
-        BoundController->OnRoundWorldTileClicked.RemoveAll(this);
+        BoundController->OnRoundWorldLocationClicked.RemoveAll(this);
     }
     BoundController.Reset();
     bHasObservedState = false;
     ObservedState = FCombatPlanningRefreshState();
-    ClearHighlights();
 }
 
 void UCombatRoundPlanningWidget::NativeOnDeactivated()
@@ -387,7 +381,7 @@ void UCombatRoundPlanningWidget::LoadSelectedCommand()
 {
     SelectedSkillId = NAME_None;
     SelectedTargetId = INDEX_NONE;
-    bHasTargetTile = false;
+    SelectedTargetLocation.Reset();
     LocalStatus = FText::GetEmpty();
     const ACombatRoundPlayerController* Controller = Cast<ACombatRoundPlayerController>(GetOwningPlayer());
     const ACombatRoundCoordinator* Coordinator = Controller ? Controller->GetRoundCoordinator() : nullptr;
@@ -397,8 +391,7 @@ void UCombatRoundPlanningWidget::LoadSelectedCommand()
     if (!Unit || !SkillIds.Contains(Unit->Command.SkillId)) return;
     SelectedSkillId = Unit->Command.SkillId;
     SelectedTargetId = Unit->Command.TargetUnitId;
-    SelectedTargetCoord = Unit->Command.TargetCoord;
-    bHasTargetTile = true;
+    if (Unit->Command.bHasTargetLocation) SelectedTargetLocation = Unit->Command.TargetLocation;
 }
 
 FCombatRoundCommand UCombatRoundPlanningWidget::BuildCommand(FName SkillId) const
@@ -406,23 +399,17 @@ FCombatRoundCommand UCombatRoundPlanningWidget::BuildCommand(FName SkillId) cons
     FCombatRoundCommand Command;
     Command.UnitId = GetSelectedUnitId();
     Command.SkillId = SkillId;
-    Command.TargetUnitId = SelectedTargetId;
-    Command.TargetCoord = SelectedTargetCoord;
-    Command.DestinationCoord = SelectedTargetCoord;
     const ACombatRoundPlayerController* Controller = Cast<ACombatRoundPlayerController>(GetOwningPlayer());
     const ACombatRoundCoordinator* Coordinator = Controller ? Controller->GetRoundCoordinator() : nullptr;
     const FCombatRoundSkill* Skill = Coordinator ? Coordinator->FindSkill(SkillId, Command.UnitId) : nullptr;
-    if (Coordinator && Skill && RunRecoveryRules::IsConsumable(*Skill))
+    if (!Skill || Skill->Kind == ECombatRoundSkillKind::Wait) return Command;
+    if (RunRecoveryRules::IsConsumable(*Skill)) Command.TargetUnitId = Command.UnitId;
+    else if (SelectedTargetLocation.IsSet())
     {
-        const FCombatRoundUnitView* Unit = FindUnitView(Coordinator->GetView(), Command.UnitId);
-        Command.TargetUnitId = Command.UnitId;
-        if (Unit) Command.TargetCoord = Command.DestinationCoord = Unit->HomeCoord;
+        Command.bHasTargetLocation = true;
+        Command.TargetLocation = SelectedTargetLocation.GetValue();
     }
-    if (Coordinator && Skill && Skill->bRemainAtDestination)
-    {
-        const FCombatRoundUnitView* Unit = FindUnitView(Coordinator->GetView(), Command.UnitId);
-        if (Unit) Command.DestinationCoord = Unit->HomeCoord;
-    }
+    else Command.TargetUnitId = SelectedTargetId;
     return Command;
 }
 
@@ -449,29 +436,23 @@ void UCombatRoundPlanningWidget::HandleWorldUnitClicked(int32 UnitId)
     const FCombatRoundUnitView* Unit = Coordinator ? FindUnitView(Coordinator->GetView(), UnitId) : nullptr;
     if (!Unit || !(Unit->HP > 0.f) || !IsValid(Unit->Unit) || !Unit->Unit->IsUnitAlive()) return;
     SelectedTargetId = UnitId;
-    SelectedTargetCoord = Unit->HomeCoord;
-    bHasTargetTile = true;
+    SelectedTargetLocation.Reset();
     LocalStatus = NSLOCTEXT("CombatPlanning", "ChooseSkillHint", "사용할 스킬을 누르세요. 선택한 행동을 확인한 뒤 준비 완료를 누릅니다.");
     RefreshView();
 }
 
-void UCombatRoundPlanningWidget::HandleWorldTileClicked(FIntPoint Coord)
+void UCombatRoundPlanningWidget::HandleWorldLocationClicked(FVector Location)
 {
     if (!CanEdit() || !BoundController.IsValid()) return;
     const ACombatRoundCoordinator* Coordinator = BoundController->GetRoundCoordinator();
-    const ACombatArena* Arena = Coordinator->GetArena();
-    if (!IsValid(Arena) || !IsValid(Arena->Grid)) return;
-    const ACombatGridTile* Tile = Arena->Grid->GetTileAtCoord(Coord);
-    const FCombatRoundUnitView* Occupant = Coordinator->GetView().Units.FindByPredicate([Tile](const FCombatRoundUnitView& Unit) { return CoversTileCenter(Unit, Tile); });
-    if (Occupant)
-    {
-        HandleWorldUnitClicked(Occupant->UnitId);
-        return;
-    }
+    const FCombatRoundUnitView* Caster = FindUnitView(Coordinator->GetView(), GetSelectedUnitId());
+    if (!Caster || !IsValid(Caster->Unit)) return;
+    // Use the clicked ground coordinates at the selected caster's combat height.
+    // 클릭한 지면의 수평 위치를 선택한 시전자의 전투 높이에 맞춥니다.
+    Location.Z = Caster->Unit->GetActorLocation().Z;
     SelectedTargetId = INDEX_NONE;
-    SelectedTargetCoord = Coord;
-    bHasTargetTile = true;
-    LocalStatus = NSLOCTEXT("CombatPlanning", "TileSelectedHint", "타일을 대상으로 지정했습니다. 이 타일에 사용할 수 있는 스킬을 선택하세요.");
+    SelectedTargetLocation = Location;
+    LocalStatus = FText::FromString(TEXT("지면을 지정했습니다. 사용할 스킬을 선택하세요."));
     RefreshView();
 }
 
@@ -501,8 +482,6 @@ void UCombatRoundPlanningWidget::HandleCancelSkillPlan()
     if (!Unit) return;
     FCombatRoundCommand Command;
     Command.UnitId = UnitId;
-    Command.TargetCoord = Unit->HomeCoord;
-    Command.DestinationCoord = Unit->HomeCoord;
     LocalStatus = FText::GetEmpty();
     BoundController->SubmitRoundPlan(Command);
     RefreshView();
@@ -547,51 +526,6 @@ void UCombatRoundPlanningWidget::HandleUnready()
 {
     if (CanEdit() && BoundController.IsValid()) BoundController->SetRoundReady(false);
     RefreshView();
-}
-
-void UCombatRoundPlanningWidget::ClearHighlights()
-{
-    for (const auto& Entry : HighlightedTiles)
-    {
-        if (Entry.Key.IsValid()) Entry.Key->ClearHighlightVisual();
-    }
-    HighlightedTiles.Reset();
-}
-
-void UCombatRoundPlanningWidget::RefreshHighlights()
-{
-    TMap<TWeakObjectPtr<ACombatGridTile>, bool> Desired;
-    if (CanEdit() && BoundController.IsValid())
-    {
-        const ACombatRoundCoordinator* Coordinator = BoundController->GetRoundCoordinator();
-        const ACombatArena* Arena = Coordinator->GetArena();
-        const ACombatGridManager* Grid = Arena ? Arena->Grid.Get() : nullptr;
-        const FCombatRoundUnitView* Target = FindUnitView(Coordinator->GetView(), SelectedTargetId);
-        if (Grid && bHasTargetTile)
-        {
-            for (const TPair<FIntPoint, ACombatGridTile*>& Entry : Grid->TileMap)
-            {
-                if (!IsValid(Entry.Value)) continue;
-                const bool bSelected = Target ? CoversTileCenter(*Target, Entry.Value) : Entry.Key == SelectedTargetCoord;
-                if (bSelected) Desired.Add(Entry.Value, false);
-            }
-        }
-    }
-    // Change only tiles whose highlight changed; unchanged planning no longer resets their visuals.
-    // 하이라이트가 바뀐 타일만 변경하여 동일한 계획에서 시각 상태를 재설정하지 않습니다.
-    for (const auto& Entry : HighlightedTiles)
-    {
-        const bool* NewKind = Desired.Find(Entry.Key);
-        if (Entry.Key.IsValid() && (!NewKind || *NewKind != Entry.Value)) Entry.Key->ClearHighlightVisual();
-    }
-    for (const auto& Entry : Desired)
-    {
-        const bool* OldKind = HighlightedTiles.Find(Entry.Key);
-        if (OldKind && *OldKind == Entry.Value) continue;
-        if (Entry.Value) Entry.Key->ApplyMovableTileVisual();
-        else Entry.Key->ApplySkillTargetTileVisual();
-    }
-    HighlightedTiles = MoveTemp(Desired);
 }
 
 void UCombatRoundPlanningWidget::RefreshPartyCards(const ACombatRoundCoordinator* Coordinator, int32 OwnerSlot)
@@ -680,9 +614,7 @@ FCombatPlanningRefreshState UCombatRoundPlanningWidget::CaptureRefreshState() co
     State.bActivated = IsActivated();
     State.SelectedUnit = GetSelectedUnitId();
     State.SelectedTarget = SelectedTargetId;
-    State.TargetCoord = SelectedTargetCoord;
-
-    State.bHasTarget = bHasTargetTile;
+    State.TargetLocation = SelectedTargetLocation;
     State.LocalStatus = LocalStatus.ToString();
     if (Controller)
     {
@@ -704,40 +636,19 @@ FCombatPlanningRefreshState UCombatRoundPlanningWidget::CaptureRefreshState() co
         Observation.bAlive = Unit.Unit->IsUnitAlive();
         Observation.MP = Unit.Unit->GetCurrentMP();
 
-        Observation.MoveRange = Unit.Unit->GetMoveRange();
+        if (!Coordinator->IsAutoBattle() && State.View.Phase == ECombatRoundPhase::Planning) Observation.Location = Unit.Unit->GetActorLocation();
         if (const UCharacterEquipmentComponent* Equipment = Unit.Unit->CharacterEquipment)
         {
             Observation.bHasEquipment = Equipment->HasEquipmentLoadout();
             Observation.Equipment = Equipment->GetEquipment();
         }
         for (const FRunConsumableStack& Stack : Unit.Unit->Consumables) Observation.ConsumableQuantities.Add(Stack.Quantity);
-        Observation.CurrentTile = Unit.Unit->GetCurrentTile();
         if (UAbilitySystemComponent* ASC = Unit.Unit->GetAbilitySystemComponent())
         {
             Observation.AbilitySystem = ASC;
             ASC->GetOwnedGameplayTags(Observation.Tags);
             ASC->GetBlockedAbilityTags(Observation.BlockedAbilityTags);
         }
-    }
-    ACombatArena* Arena = Coordinator->GetArena();
-    ACombatGridManager* Grid = IsValid(Arena) ? Arena->Grid.Get() : nullptr;
-    State.Arena = Arena;
-    State.Grid = Grid;
-    if (IsValid(Grid))
-    {
-        for (const TPair<FIntPoint, ACombatGridTile*>& Entry : Grid->TileMap)
-        {
-            FCombatPlanningTileObservation& Tile = State.Tiles.AddDefaulted_GetRef();
-            Tile.Coord = Entry.Key;
-            Tile.Tile = Entry.Value;
-            Tile.bValid = IsValid(Entry.Value);
-            if (!Tile.bValid) continue;
-            Tile.TileCoord = Entry.Value->GridCoord;
-            Tile.Occupant = Entry.Value->GetOccupyingUnit();
-            Tile.Territory = static_cast<uint8>(Entry.Value->GetTerritory());
-            Tile.bProtected = Entry.Value->GetProtectedByFront();
-        }
-        State.Tiles.Sort([](const FCombatPlanningTileObservation& Left, const FCombatPlanningTileObservation& Right) { return Left.Coord.X == Right.Coord.X ? Left.Coord.Y < Right.Coord.Y : Left.Coord.X < Right.Coord.X; });
     }
     return State;
 }
@@ -833,7 +744,9 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
             {
                 // Describe the accepted command separately from the target currently being considered.
                 // 현재 지정 중인 대상과 구분하여 서버에 반영된 예약 명령을 설명합니다.
-                const FText TargetLabel = AppliedTarget ? UnitLabel(*AppliedTarget) : FText::Format(NSLOCTEXT("CombatPlanning", "TileLabel", "타일 ({0},{1})"), FText::AsNumber(SelectedUnit->Command.TargetCoord.X), FText::AsNumber(SelectedUnit->Command.TargetCoord.Y));
+                FText TargetLabel = FText::FromString(TEXT("대상 없음"));
+                if (AppliedTarget) TargetLabel = UnitLabel(*AppliedTarget);
+                else if (SelectedUnit->Command.bHasTargetLocation) TargetLabel = GroundLabel(SelectedUnit->Unit, SelectedUnit->Command.TargetLocation);
                 const FText Plan = FText::Format(NSLOCTEXT("CombatPlanning", "AcceptedSkillPlan", "예약된 스킬: {0} → {1}\n스킬 비용 {2}"),
                     SkillName(*Applied), TargetLabel, SkillCostLabel(*Applied));
                 SkillDescription->SetText(FText::Join(FText::AsCultureInvariant(TEXT("\n")), TArray<FText>{CombatRoundRules::TargetCoverageText(*Applied), Plan}));
@@ -849,13 +762,19 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
         // 자동 전투에서는 대상 선택을 쓰지 않으므로 클릭 대상 안내를 표시하지 않습니다.
         if (Target)
         {
-            SelectedTargetCoord = Target->HomeCoord;
             TargetDetails->SetText(bAuto ? FText::GetEmpty() : WithStatuses(FText::Format(NSLOCTEXT("CombatPlanning", "SelectedTarget", "지정 대상: {0} · {1} · HP {2}\n스킬 버튼을 눌러 이 대상에게 행동을 예약합니다."), UnitLabel(*Target), Target->bEnemy ? NSLOCTEXT("CombatPlanning", "Enemy", "적") : NSLOCTEXT("CombatPlanning", "Ally", "아군"), HealthLabel(Target->HP)), *Target));
         }
         else
         {
             SelectedTargetId = INDEX_NONE;
-            TargetDetails->SetText(bAuto ? FText::GetEmpty() : bHasTargetTile ? FText::Format(NSLOCTEXT("CombatPlanning", "SelectedTile", "지정 대상: 타일 ({0},{1})\n이 타일에 사용할 스킬을 선택하세요."), FText::AsNumber(SelectedTargetCoord.X), FText::AsNumber(SelectedTargetCoord.Y)) : NSLOCTEXT("CombatPlanning", "ChooseSkillTarget", "스킬 대상을 클릭하세요.\n내 다른 아군을 대상으로 지정하려면 Shift+클릭하세요."));
+            FText Hint;
+            if (!bAuto && SelectedTargetLocation.IsSet())
+            {
+                const FText Label = GroundLabel(SelectedUnit ? SelectedUnit->Unit.Get() : nullptr, SelectedTargetLocation.GetValue());
+                Hint = FText::Format(FText::FromString(TEXT("지정 대상: {0}\n이 지점에 사용할 스킬을 선택하세요.")), Label);
+            }
+            else if (!bAuto) Hint = FText::FromString(TEXT("유닛이나 지면을 클릭하세요.\n내 다른 아군을 지정하려면 Shift+클릭하세요."));
+            TargetDetails->SetText(Hint);
         }
         bReadyPlans = CanReadyPlans(ReadyError);
         if (Coordinator->IsAutoBattle() && (View.Phase == ECombatRoundPhase::Planning || View.Phase == ECombatRoundPhase::Resolving))
@@ -923,7 +842,11 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
     Status->SetVisibility(Status->GetText().IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
     UnitChoice->SetVisibility(OwnUnitIds.Num() > 1 ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     UnitChoice->SetIsEnabled(bEditable);
-    SkillList->SetVisibility(bConnected && !Coordinator->IsAutoBattle() && Coordinator->GetView().Phase == ECombatRoundPhase::Planning && bHasTargetTile ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    const bool bShowSkills = bConnected
+        && !Coordinator->IsAutoBattle()
+        && Coordinator->GetView().Phase == ECombatRoundPhase::Planning
+        && (SelectedTargetId != INDEX_NONE || SelectedTargetLocation.IsSet());
+    SkillList->SetVisibility(bShowSkills ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     for (UCombatRoundSkillButton* Button : SkillButtons)
     {
         FText Error;
@@ -966,7 +889,6 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
     ReadyButton->SetToolTipText(!bEditable || bAnyReady || ReadyError.IsEmpty() ? InputHint : ReadyError);
     UnreadyButton->SetVisibility(bAnyReady ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     UnreadyButton->SetIsEnabled(bEditable && bAnyReady);
-    RefreshHighlights();
     ObservedState = CaptureRefreshState();
     ObservedTextRevision = FTextLocalizationManager::Get().GetTextRevision();
     bHasObservedState = true;

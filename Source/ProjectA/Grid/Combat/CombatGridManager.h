@@ -77,9 +77,4 @@ public:
     // 요청한 좌표의 단일 타일을 반환합니다.
     UFUNCTION(BlueprintCallable, Category = "CombatGrid")
     ACombatGridTile* GetTileAtCoord(const FIntPoint& Coord) const;
-
-    // Returns tiles within Chebyshev range around the center tile.
-    // 중심 타일 기준 체비셰프 범위 안의 타일들을 반환합니다.
-    UFUNCTION(BlueprintCallable, Category = "CombatGrid")
-    TArray<ACombatGridTile*> GetTilesInChebyshevRange(ACombatGridTile* CenterTile, int32 Range) const;
 };

@@ -24,7 +24,7 @@ namespace RunLevelDesign
     // 런 로더와 도감이 함께 쓰는 DataCatalogs/MONSTER_STATS.csv 열 순서입니다.
     namespace MonsterStatsColumn
     {
-        enum Type : int32 { Id, Name, UnitClass, Tags, MaxHP, MaxMP, Speed, MoveRange, Skill, ReferenceDamage, ReferenceWindup, Note, Count };
+        enum Type : int32 { Id, Name, UnitClass, Tags, MaxHP, MaxMP, Speed, Skill, ReferenceDamage, ReferenceWindup, Note, Count };
     }
     PROJECTA_API TConstArrayView<const TCHAR*> GetMonsterStatsHeaders();
 }

@@ -111,8 +111,6 @@ FCombatRoundCommand CombatRoundRules::MakeIdleCommand(const FCombatRoundUnitView
 {
     FCombatRoundCommand Command;
     Command.UnitId = Entry.UnitId;
-    Command.DestinationCoord = Entry.HomeCoord;
-    Command.TargetCoord = Entry.HomeCoord;
     return Command;
 }
 
@@ -168,8 +166,8 @@ FText CombatRoundRules::TargetCoverageText(const FCombatRoundSkill& Skill)
 
 bool CombatRoundRules::MatchesTargetTeam(const FCombatRoundSkill& Skill, bool bSourceEnemy, bool bTargetEnemy)
 {
-    if (Skill.TargetRule == ESkillTargetRule::AllyUnit || Skill.TargetRule == ESkillTargetRule::AllyTile) return bSourceEnemy == bTargetEnemy;
-    if (Skill.TargetRule == ESkillTargetRule::AnyUnit || Skill.TargetRule == ESkillTargetRule::AnyTile) return true;
+    if (Skill.TargetRule == ESkillTargetRule::AllyUnit || Skill.TargetRule == ESkillTargetRule::AllyLocation) return bSourceEnemy == bTargetEnemy;
+    if (Skill.TargetRule == ESkillTargetRule::AnyUnit || Skill.TargetRule == ESkillTargetRule::AnyLocation) return true;
     return bSourceEnemy != bTargetEnemy;
 }
 
@@ -183,9 +181,12 @@ bool CombatRoundRules::IsValidSkill(const FCombatRoundSkill& Skill)
 {
     if (Skill.EffectClass && Skill.EffectClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists)) return false;
     if (!IsSupportedEffectDuration(Skill)) return false;
-    if (Skill.SkillId.IsNone() || Skill.Kind > ECombatRoundSkillKind::Wait || Skill.Approach > ECombatRoundApproach::Tile || Skill.TargetLoss > ECombatRoundTargetLoss::NearestEnemy) return false;
+    if (Skill.SkillId.IsNone()
+        || Skill.Kind > ECombatRoundSkillKind::Wait
+        || Skill.Approach > ECombatRoundApproach::Location
+        || Skill.TargetLoss > ECombatRoundTargetLoss::NearestEnemy) return false;
     if (static_cast<uint8>(Skill.Kind) == 3) return false;
-    if (Skill.TargetRule > ESkillTargetRule::AnyTile) return false;
+    if (Skill.TargetRule > ESkillTargetRule::AnyLocation) return false;
     if (!IsValidChainSettings(Skill.Chain)) return false;
     if (Skill.StatusApplications.Num() > 8) return false;
     for (const FCombatStatusApplication& Application : Skill.StatusApplications)
@@ -234,7 +235,7 @@ bool CombatRoundRules::IsValidSkill(const FCombatRoundSkill& Skill)
     if (Skill.Kind != ECombatRoundSkillKind::Wait
         && !Skill.bUseEffectCollision
         && Skill.TargetRule != ESkillTargetRule::EnemyUnit
-        && Skill.TargetRule != ESkillTargetRule::EnemyTile
+        && Skill.TargetRule != ESkillTargetRule::EnemyLocation
         && !RunRecoveryRules::IsConsumable(Skill))
     {
         return false;
@@ -330,7 +331,6 @@ bool CombatRoundRules::IsValidSkill(const FCombatRoundSkill& Skill)
     {
         return false;
     }
-    if (Skill.bRemainAtDestination && Skill.Approach != ECombatRoundApproach::Tile) return false;
     if (Skill.Kind == ECombatRoundSkillKind::Wait && Skill.Approach != ECombatRoundApproach::None) return false;
     if (Skill.Kind == ECombatRoundSkillKind::GroundAttack && Skill.Approach == ECombatRoundApproach::Unit) return false;
     return true;

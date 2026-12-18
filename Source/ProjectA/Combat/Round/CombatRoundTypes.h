@@ -132,7 +132,7 @@ enum class ECombatRoundApproach : uint8
 {
     None,
     Unit,
-    Tile
+    Location
 };
 
 UENUM(BlueprintType)
@@ -404,8 +404,8 @@ struct PROJECTA_API FCombatRoundSkill
     UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (EditCondition = "Kind == ECombatRoundSkillKind::Melee"))
     ESkillAreaType MeleeArea = ESkillAreaType::Single;
 
-    // Use a forward box to hit every overlapping enemy without consulting tile coordinates.
-    // 타일 좌표를 참조하지 않고 전방 박스와 겹치는 모든 적을 타격합니다.
+    // Hit every enemy overlapping the forward box.
+    // 전방 박스와 겹치는 모든 적을 타격합니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (EditCondition = "Kind == ECombatRoundSkillKind::Melee"))
     bool bUseMeleeAreaCollision = false;
 
@@ -446,9 +446,6 @@ struct PROJECTA_API FCombatRoundSkill
     // 저장된 정책은 보존하며 해석 시 적 유닛 대상 근접·투사체 공격만 가장 가까운 적 재선택으로 강제하고 나머지 스킬은 작성된 정책을 유지합니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly)
     ECombatRoundTargetLoss TargetLoss = ECombatRoundTargetLoss::NearestEnemy;
-
-    UPROPERTY(EditAnywhere, BlueprintReadOnly)
-    bool bRemainAtDestination = false;
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly)
     bool bHoming = false;
@@ -536,10 +533,10 @@ struct PROJECTA_API FCombatRoundCommand
     int32 TargetUnitId = INDEX_NONE;
 
     UPROPERTY(BlueprintReadOnly)
-    FIntPoint TargetCoord = FIntPoint::ZeroValue;
+    bool bHasTargetLocation = false;
 
     UPROPERTY(BlueprintReadOnly)
-    FIntPoint DestinationCoord = FIntPoint::ZeroValue;
+    FVector TargetLocation = FVector::ZeroVector;
 };
 
 USTRUCT(BlueprintType)
@@ -707,8 +704,6 @@ namespace CombatRoundRules
     PROJECTA_API float StartDelay(float HighestSpeed, float UnitSpeed);
     PROJECTA_API float AttackMoveSpeed(const FCombatRoundSkill& Skill, float RoundSpeed);
     PROJECTA_API bool IsTerminal(ECombatRoundActionPhase Phase);
-    // Idle command that reserves only the unit's home tile for both destination and target.
-    // 이동 목적지와 대상 좌표를 모두 유닛의 홈 칸으로만 예약하는 대기 명령입니다.
     PROJECTA_API FCombatRoundCommand MakeIdleCommand(const FCombatRoundUnitView& Entry);
     PROJECTA_API bool IsOwnTerritory(bool bEnemy, FIntPoint Coord);
     PROJECTA_API bool UsesUnitTarget(const FCombatRoundSkill& Skill);

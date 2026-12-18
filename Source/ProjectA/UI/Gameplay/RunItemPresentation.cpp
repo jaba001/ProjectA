@@ -36,9 +36,9 @@ namespace RunItemPresentationInternal
         case ESkillTargetRule::EnemyUnit: return NSLOCTEXT("RunItem", "EnemyUnitTarget", "대상: 적 유닛");
         case ESkillTargetRule::AllyUnit: return NSLOCTEXT("RunItem", "AllyUnitTarget", "대상: 아군 유닛");
         case ESkillTargetRule::AnyUnit: return NSLOCTEXT("RunItem", "AnyUnitTarget", "대상: 아군 또는 적 유닛");
-        case ESkillTargetRule::EnemyTile: return NSLOCTEXT("RunItem", "EnemyTileTarget", "대상: 적 진영 타일");
-        case ESkillTargetRule::AllyTile: return NSLOCTEXT("RunItem", "AllyTileTarget", "대상: 아군 진영 타일");
-        case ESkillTargetRule::AnyTile: return NSLOCTEXT("RunItem", "AnyTileTarget", "대상: 타일");
+        case ESkillTargetRule::EnemyLocation: return FText::FromString(TEXT("대상: 적 위치"));
+        case ESkillTargetRule::AllyLocation: return FText::FromString(TEXT("대상: 아군 위치"));
+        case ESkillTargetRule::AnyLocation: return FText::FromString(TEXT("대상: 지면"));
         default: return NSLOCTEXT("RunItem", "UnknownTarget", "대상 정보를 확인할 수 없습니다.");
         }
     }
