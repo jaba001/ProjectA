@@ -147,7 +147,7 @@ void UEquipmentItemSlotWidget::RefreshSlot(FGuid InCharacterId, int32 InRevision
         return;
     }
     if (!ItemTooltip) ItemTooltip = CreateWidget<UShopItemTooltipWidget>(GetOwningPlayer());
-    ItemTooltip->ConfigureInventory(*Item, DisplayedRarities, State);
+    ItemTooltip->ConfigureDetails(*Item, DisplayedRarities, State);
     if (GetToolTip() != ItemTooltip)
     {
         SetToolTipText(FText::GetEmpty());

@@ -330,7 +330,7 @@ namespace WheatShopPIE
                     FRunItemDefinition Reward;
                     FText Error;
                     if (!Test->TestTrue(*Id.ToString(), RunWeaponSkillRules::Generate(*Sample, Run->GetWeaponSkillRules(), Random, Reward, Error))) return End();
-                    Tooltip->ConfigureReward(Reward, View.ItemRarities, FText::GetEmpty());
+                    Tooltip->ConfigureDetails(Reward, View.ItemRarities, FText::GetEmpty());
                     // The editor may still be compiling the icon when the same frame requests a screenshot.
                     // 같은 프레임에 캡처하므로 에디터에서 아직 컴파일 중인 아이콘만 기다립니다.
                     TArray<UTexture*> Icons;
@@ -538,6 +538,18 @@ namespace WheatShopPIE
 
         bool CaptureTooltip(UWorld* World, UWidget* Cell, const FString& Name)
         {
+            UShopItemTooltipWidget* Details = Cast<UShopItemTooltipWidget>(Cell->GetToolTip());
+            if (!Test->TestNotNull(TEXT("장비 상세 툴팁"), Details)) return false;
+            bool bHasGuide = false;
+            Details->WidgetTree->ForEachWidget([&bHasGuide](UWidget* Child)
+            {
+                const UTextBlock* Text = Cast<UTextBlock>(Child);
+                if (!Text) return;
+                const FString Line = Text->GetText().ToString();
+                bHasGuide |= Line.Contains(TEXT("상점에서 장비를 끌어")) || Line.Contains(TEXT("상점에서 장착"))
+                    || Line.Contains(TEXT("가방에 보관"));
+            });
+            if (!Test->TestFalse(TEXT("아이템 설명에는 상점 조작이나 보관 안내가 없다"), bHasGuide)) return false;
             // Exercise the real Slate tooltip without moving the desktop cursor.
             // 데스크톱 커서를 움직이지 않고 실제 슬롯에 연결된 Slate 툴팁을 엽니다.
             const TSharedPtr<IToolTip> Tooltip = Cell->TakeWidget()->GetToolTip();

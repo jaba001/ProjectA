@@ -353,7 +353,7 @@ void UEncounterResultWidget::RefreshResult(const FGameplayViewState& View)
             // 수령 후에도 상세를 읽을 수 있도록 비활성 선택 버튼 대신 활성 카드에서 툴팁을 보유합니다.
             if (RewardTooltips[Index])
             {
-                RewardTooltips[Index]->ConfigureReward(Item, View.ItemRarities, Status);
+                RewardTooltips[Index]->ConfigureDetails(Item, View.ItemRarities, Status);
                 if (RewardCardSizes[Index]->GetToolTip() != RewardTooltips[Index])
                 {
                     RewardCardSizes[Index]->SetToolTipText(FText::GetEmpty());

@@ -613,8 +613,8 @@ void UCharacterInventoryPanel::RefreshSelectedItem()
         DetailsHint->SetText(RunItemPresentation::EquipmentDescription(SelectedItem));
         return;
     }
-    const FText Hint = DisplayedMember.CurrentHP == 0.0f ? NSLOCTEXT("Equipment", "DeadChangeHint", "사망한 캐릭터는 장비를 변경할 수 없습니다.") : bCanChangeEquipment ? NSLOCTEXT("Inventory", "DetailsDragHint", "목록에서 장비 슬롯으로 끌어 장착하세요.") : NSLOCTEXT("Inventory", "DetailsReadOnlyHint", "상점에서 장비를 변경할 수 있습니다.");
-    DetailsHint->SetText(FText::Format(NSLOCTEXT("Inventory", "ResolvedEquipmentDetails", "{0}\n{1}"), RunItemPresentation::EquipmentDetails(SelectedItem), Hint));
+    const FText Equipment = RunItemPresentation::EquipmentDetails(SelectedItem);
+    DetailsHint->SetText(DisplayedMember.CurrentHP == 0.0f ? FText::Format(FText::FromString(TEXT("{0}\n사망한 캐릭터는 장비를 변경할 수 없습니다.")), Equipment) : Equipment);
 }
 
 void UCharacterInventoryPanel::RefreshSaleControls()

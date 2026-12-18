@@ -97,8 +97,6 @@ void UShopItemTooltipWidget::NativeOnInitialized()
     Content->AddChildToVerticalBox(SkillList);
     Theme.AddDivider(WidgetTree, SkillList);
     AddText(SkillList, 18, ContentWidth, true)->SetText(FText::FromString(TEXT("액티브")));
-    Theme.AddDivider(WidgetTree, Content);
-    FooterHint = AddText(Content, 16, ContentWidth);
 }
 
 void UShopItemTooltipWidget::AddSkillRow()
@@ -114,20 +112,10 @@ void UShopItemTooltipWidget::AddSkillRow()
 void UShopItemTooltipWidget::ConfigureItem(const FRunItemDefinition& Item, const TArray<FRunWeaponRarityRule>& Rarities, const FText& Status)
 {
     const FText Summary = Status.IsEmpty() ? FText::Format(NSLOCTEXT("ShopItemTooltip", "Price", "가격 {0}G"), FText::AsNumber(Item.Price)) : FText::Format(NSLOCTEXT("ShopItemTooltip", "PriceStatus", "가격 {0}G · {1}"), FText::AsNumber(Item.Price), Status);
-    ConfigureDetails(Item, Rarities, Summary, FText::FromString(TEXT("구매한 장비는 가방에 보관됩니다. 상점에서 장착할 수 있습니다.")));
+    ConfigureDetails(Item, Rarities, Summary);
 }
 
-void UShopItemTooltipWidget::ConfigureInventory(const FRunItemDefinition& Item, const TArray<FRunWeaponRarityRule>& Rarities, const FText& State)
-{
-    ConfigureDetails(Item, Rarities, State, FText::FromString(TEXT("상점에서 장비를 끌어 장착하거나 해제할 수 있습니다.")));
-}
-
-void UShopItemTooltipWidget::ConfigureReward(const FRunItemDefinition& Item, const TArray<FRunWeaponRarityRule>& Rarities, const FText& State)
-{
-    ConfigureDetails(Item, Rarities, State, NSLOCTEXT("ItemTooltip", "RewardHint", "선택한 아이템은 인벤토리로 지급됩니다. 상점에서 장착할 수 있습니다."));
-}
-
-void UShopItemTooltipWidget::ConfigureDetails(const FRunItemDefinition& Item, const TArray<FRunWeaponRarityRule>& Rarities, const FText& Summary, const FText& Hint)
+void UShopItemTooltipWidget::ConfigureDetails(const FRunItemDefinition& Item, const TArray<FRunWeaponRarityRule>& Rarities, const FText& Summary)
 {
     if (!ItemName || !SkillList) return;
     UpdateMaximumHeight();
@@ -138,7 +126,6 @@ void UShopItemTooltipWidget::ConfigureDetails(const FRunItemDefinition& Item, co
     if (const FRunWeaponRarityRule* Rarity = RunItemPresentation::FindRarity(Item, Rarities)) ItemName->SetColorAndOpacity(Rarity->Color);
     PriceStatus->SetText(Summary);
     PriceStatus->SetVisibility(Summary.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
-    FooterHint->SetText(Hint);
     const FText Equipment = RunItemPresentation::EquipmentDetails(Item);
     EquipmentText->SetText(Equipment);
     EquipmentText->SetVisibility(Equipment.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
