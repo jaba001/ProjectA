@@ -72,7 +72,7 @@ bool CombatPlanValidation::ValidateCommand(const FState& State, const FCombatRou
     if (Unit->MP < MPCost) return Fail(OutError, TEXT("MP가 부족합니다. MP 비용이 0인 스킬을 선택하거나 물약으로 MP를 회복하세요."));
     if (Skill && Unit->Ammo < Skill->AmmoCost) return Fail(OutError, TEXT("화살통의 탄약이 부족합니다."));
     if (!Skill || Skill->Kind == ECombatRoundSkillKind::Wait) return true;
-    if (Skill->Approach == ECombatRoundApproach::Tile)
+    if (!State.bFreeMovement && Skill->Approach == ECombatRoundApproach::Tile)
     {
         const int32* Occupant = State.Tiles.Find(Command.DestinationCoord);
         if (!Occupant || (*Occupant != INDEX_NONE && *Occupant != Unit->UnitId) || IsReservedByOther(State, Unit->UnitId, Command.DestinationCoord)) return Fail(OutError, TEXT("다른 유닛의 자기 칸이나 예약 목적지가 아닌 빈 접근 칸을 선택하세요."));
@@ -81,6 +81,7 @@ bool CombatPlanValidation::ValidateCommand(const FState& State, const FCombatRou
     const bool bUnitTarget = CombatRoundRules::UsesUnitTarget(*Skill);
     if (!bUnitTarget && Command.TargetUnitId == INDEX_NONE)
     {
+        if (State.bFreeMovement) return Fail(OutError, TEXT("지면 공격을 조준할 대상이 없습니다."));
         return State.Tiles.Contains(Command.TargetCoord) || Fail(OutError, TEXT("공격할 지점 칸을 선택하세요."));
     }
     const FUnit* Target = State.Units.FindByPredicate([&Command](const FUnit& Candidate) { return Candidate.UnitId == Command.TargetUnitId; });
@@ -95,6 +96,7 @@ bool CombatPlanValidation::ValidateCommand(const FState& State, const FCombatRou
 
 bool CombatPlanValidation::ValidateDestinations(const FState& State, FText& OutError)
 {
+    if (State.bFreeMovement) return true;
     TMap<FIntPoint, int32> Reserved;
     for (const FUnit& Unit : State.Units)
     {

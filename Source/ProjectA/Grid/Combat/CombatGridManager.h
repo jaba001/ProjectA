@@ -59,6 +59,7 @@ public:
     void GenerateGrid();
 
     void ClearOccupancy();
+    bool IsGridActive() const { return bGridActive; }
     void SetGridActive(bool bActive);
     void DestroyGrid();
 

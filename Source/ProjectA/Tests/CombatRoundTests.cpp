@@ -3041,6 +3041,70 @@ bool FCombatExhaustionHealingTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundFreeMovementTest, "ProjectA.Combat.Round.AutoBattleFreeMovement", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatRoundFreeMovementTest::RunTest(const FString& Parameters)
+{
+    using namespace CombatRoundTests;
+    TGuardValue<float> Intro(GetMutableDefault<UProjectAAutoBattleSettings>()->IntroSeconds, 0.f);
+    FFixture Fixture;
+    Fixture.UseAutoBattle();
+    Fixture.bFreeAuthoredSkills = true;
+    Fixture.Grid->SetGridActive(false);
+    if (!TestTrue(TEXT("A reused arena prepares its formation"), Fixture.Arena->PrepareArena(Fixture.Error))) return false;
+    FCombatRoundSkill Skill;
+    Skill.Kind = ECombatRoundSkillKind::GroundAttack;
+    Skill.Approach = ECombatRoundApproach::Tile;
+    Skill.TargetLoss = ECombatRoundTargetLoss::KeepLocation;
+    Skill.HitRange = 170.f;
+    Skill.Power = 20.f;
+    Skill.CooldownSeconds = 0.5f;
+    if (!TestTrue(TEXT("Auto battle initializes with a ground approach"), Fixture.Initialize(1, 10.f, nullptr, FIntPoint(0, 3), 1, &Skill, 20.f, false))) return false;
+    const auto GridMatches = [&Fixture](bool bVisible)
+    {
+        for (const auto& Pair : Fixture.Grid->TileMap)
+        {
+            if (Pair.Value->IsHidden() == bVisible || Pair.Value->GetActorEnableCollision() != bVisible) return false;
+        }
+        return Fixture.Grid->TileMap.Num() == 16;
+    };
+    TestTrue(TEXT("All deployment tiles are visible and selectable before resolution"), GridMatches(true));
+    Fixture.Round->Tick(0.01f);
+    if (!TestTrue(TEXT("The first action phase hides every tile and disables picking"), GridMatches(false))) return false;
+    Fixture.Arena->ActivateArena(nullptr);
+    TestTrue(TEXT("Camera activation cannot reveal the grid"), GridMatches(false));
+
+    // Remove the arena grid after deployment and move the target beyond every possible tile and its attack radius.
+    // 배치 후 아레나의 그리드 참조를 끊고 모든 칸에서 공격 반경보다 먼 지점으로 대상을 옮깁니다.
+    Fixture.Arena->Grid = nullptr;
+    AUnitBase* Source = Fixture.Humans[0];
+    AUnitBase* Target = Fixture.Enemies[0];
+    const FVector Aim(845.0, 975.0, 235.0);
+    Target->SetActorLocation(Aim);
+    for (int32 Step = 0; Step < 600 && Target->GetAttributeSet()->GetHP() == 100.f; ++Step) Fixture.Round->Tick(0.01f);
+    TestTrue(TEXT("The caster walks beyond deployment into actual 3D reach"), Source->GetActorLocation().Y > 600.0 && FVector::Dist(Source->GetActorLocation(), Aim) <= Skill.HitRange);
+    TestEqual(TEXT("The ground strike hits without any approach tile"), Target->GetAttributeSet()->GetHP(), 80.f);
+    Fixture.Arena->Grid = Fixture.Grid;
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundDebugGridTest, "ProjectA.Combat.Round.DebugGridReturnsAfterAutoBattle", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatRoundDebugGridTest::RunTest(const FString& Parameters)
+{
+    using namespace CombatRoundTests;
+    TGuardValue<float> Intro(GetMutableDefault<UProjectAAutoBattleSettings>()->IntroSeconds, 0.f);
+    FFixture Fixture;
+    if (!TestTrue(TEXT("Debug planning starts"), Fixture.EnableDebugWorld() && Fixture.Initialize())) return false;
+    if (!TestTrue(TEXT("Debug auto battle starts"), Fixture.Round->SetDebugAutoBattle(Fixture.Controllers[0], true, Fixture.Error))) return false;
+    Fixture.Round->Tick(0.01f);
+    TestFalse(TEXT("Auto battle disables the formation grid"), Fixture.Grid->IsGridActive());
+    if (!TestTrue(TEXT("A return to planning is requested"), Fixture.Round->SetDebugAutoBattle(Fixture.Controllers[0], false, Fixture.Error))) return false;
+    for (int32 Step = 0; Step < 500 && Fixture.Round->IsAutoBattle(); ++Step) Fixture.Round->Tick(0.01f);
+    TestTrue(TEXT("Manual planning restores the grid"), Fixture.Grid->IsGridActive() && Fixture.Round->GetView().Phase == ECombatRoundPhase::Planning);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundAutoBattleCooldownTest, "ProjectA.Combat.Round.AutoBattleUsesSkillsOnCooldown", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FCombatRoundAutoBattleCooldownTest::RunTest(const FString& Parameters)

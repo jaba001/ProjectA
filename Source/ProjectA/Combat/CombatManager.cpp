@@ -416,7 +416,9 @@ void ACombatManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void ACombatManager::RefreshTileProtectedByFront()
 {
-    if (!HasAuthority() || !CombatGridManager) return;
+    if (!HasAuthority()
+        || !IsValid(CombatGridManager)
+        || !CombatGridManager->IsGridActive()) return;
     CombatPlanValidation::FState State;
     for (AUnitBase* Unit : CombatUnits)
     {

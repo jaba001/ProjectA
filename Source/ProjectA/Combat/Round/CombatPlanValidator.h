@@ -37,6 +37,9 @@ namespace CombatPlanValidation
         // INDEX_NONE은 빈칸이며 전투 외부 점유자는 별도 차단 값으로 표시합니다.
         TMap<FIntPoint, int32> Tiles;
         TMap<FIntPoint, FVector> TileCenters;
+        // Auto battle uses world positions. Manual plans and saved formations retain their tile checks.
+        // 자동 전투는 월드 위치를 쓰고 수동 계획과 저장된 배치는 칸 검증을 유지합니다.
+        bool bFreeMovement = false;
     };
 
     PROJECTA_API const FCombatRoundSkill* FindSkill(const FState& State, FName SkillId, int32 UnitId = INDEX_NONE);

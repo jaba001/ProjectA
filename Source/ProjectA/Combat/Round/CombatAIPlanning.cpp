@@ -40,10 +40,12 @@ namespace
     FCombatRoundCommand BuildCommand(const FCombatRoundView& View, const CombatPlanValidation::FState& State, int32 UnitIndex, FName SkillId, const FCombatRoundSkill& Skill, int32 TargetIndex)
     {
         const FCombatRoundUnitView& Entry = View.Units[UnitIndex];
-        FCombatRoundCommand Command = Entry.Command;
+        FCombatRoundCommand Command;
+        Command.UnitId = Entry.UnitId;
         Command.TargetUnitId = View.Units[TargetIndex].UnitId;
-        Command.TargetCoord = View.Units[TargetIndex].HomeCoord;
         Command.SkillId = SkillId;
+        if (State.bFreeMovement) return Command;
+        Command.TargetCoord = View.Units[TargetIndex].HomeCoord;
         Command.DestinationCoord = Entry.HomeCoord;
         if (Skill.Approach != ECombatRoundApproach::Tile) return Command;
         const FVector TargetLocation = View.Units[TargetIndex].Unit->GetActorLocation();

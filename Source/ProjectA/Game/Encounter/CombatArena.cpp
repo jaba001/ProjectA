@@ -170,15 +170,14 @@ bool ACombatArena::PrepareArena(FText& OutError)
         return false;
     }
     Grid->ClearOccupancy();
+    // Show the formation once per encounter. Rebinding the camera must not reveal it during combat.
+    // 전투마다 배치할 때만 그리드를 표시하고 전투 중 카메라 재연결로 다시 나타나지 않게 합니다.
+    Grid->SetGridActive(true);
     return true;
 }
 
 void ACombatArena::ActivateArena(APlayerController* Controller)
 {
-    if (Grid)
-    {
-        Grid->SetGridActive(true);
-    }
     if (!Controller)
     {
         return;
