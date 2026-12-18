@@ -12,6 +12,7 @@ class ACombatRoundCoordinator;
 class ACombatRoundPlayerController;
 class UBorder;
 class UHorizontalBox;
+class USizeBox;
 class UTextBlock;
 class UVerticalBox;
 class UWrapBox;
@@ -85,6 +86,12 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UTextBlock> Header;
+
+    UPROPERTY(Transient)
+    TObjectPtr<USizeBox> SkillsSize;
+
+    UPROPERTY(Transient)
+    TObjectPtr<USizeBox> ActionsSize;
 
     UPROPERTY(Transient)
     TObjectPtr<UTextBlock> Roster;

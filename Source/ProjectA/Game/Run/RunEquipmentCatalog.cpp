@@ -142,9 +142,10 @@ URunEquipmentCatalog::URunEquipmentCatalog()
     {
         AddAssetGrip(CommonBow, Asset, TAG_EquipmentMainHand, TEXT("hand_l"), RaviBow);
     }
-    // The original-design bows carry their string at -Y, behind the grip; turn them so the string faces the archer in the bow montage.
-    // 자체 제작 활은 시위가 -Y에 있어 그대로 쥐면 과녁 쪽을 향하므로 활 몽타주에서 시위가 궁수 쪽으로 오도록 돌립니다.
-    const FTransform StringToArcher(FQuat(FVector::ZAxisVector, PI));
+    // In the drawn pose, -Y points from the left palm to the drawing hand and +Z follows the upper limb of the bow.
+    // 활을 당긴 자세에서 왼손바닥부터 오른손까지의 방향에 시위(-Y)를, 위쪽 활대에 +Z를 맞춥니다.
+    const FQuat BowRotation = FRotationMatrix::MakeFromYZ(FVector(89.0, -19.0, 12.0), FVector(0.14, 0.45, -0.88)).ToQuat();
+    const FTransform StringToArcher(BowRotation, FVector(8.5, -3.0, -1.0));
     const TCHAR* DesignBows[] =
     {
         TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Weapon_Bow_White.SM_Weapon_Bow_White"),
@@ -249,7 +250,8 @@ URunEquipmentCatalog::URunEquipmentCatalog()
     TwoHanded.Add(MakeTwoHanded(TEXT("DesignTwoHandedSword"), TEXT("Item.Weapon.Sword"), TAG_EquipmentMainHand));
     TwoHanded.Add(MakeTwoHanded(TEXT("DesignStaff"), TEXT("Item.Weapon.StaffWand"), TAG_EquipmentMainHand));
     TwoHanded.Add(MakeTwoHanded(TEXT("DesignTowerShield"), TEXT("Item.Weapon.Shield"), TAG_EquipmentOffHand));
-    AddAssetGrip(TwoHanded[2], TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Shield_Purple.SM_Shield_Purple"), TAG_EquipmentOffHand, TEXT("hand_l"), CrestUp);
+    const FTransform TowerGrip = GetShieldHand(true).Inverse();
+    AddAssetGrip(TwoHanded[2], TEXT("/Game/User_JeHoon/Assets/Weapons/SM_Shield_Purple.SM_Shield_Purple"), TAG_EquipmentOffHand, TEXT("hand_l"), TowerGrip);
     for (const TCHAR* Asset : DesignStaves) AddAssetGrip(TwoHanded[1], Asset, TAG_EquipmentMainHand, TEXT("hand_r"), StaffFist());
     // The Staff of Ancients starts at its butt (Z 0~157); move its shaft below the head (Z 60) into the fist.
     // 고대의 지팡이는 원점이 밑동(Z 0~157)이므로 머리 아래 자루(Z 60)를 주먹으로 옮깁니다.
@@ -263,6 +265,14 @@ URunEquipmentCatalog::URunEquipmentCatalog()
 const URunEquipmentCatalog& URunEquipmentCatalog::Get()
 {
     return *GetDefault<URunEquipmentCatalog>();
+}
+
+FTransform URunEquipmentCatalog::GetShieldHand(bool bLeft)
+{
+    // The grip runs vertically along the shield. Its face and the knuckles point forward in mesh space.
+    // 방패 손잡이는 수직이며 방패 앞면과 손가락 마디가 메시 전방을 향합니다.
+    const FTransform Facing(FQuat(FVector::ZAxisVector, HALF_PI));
+    return (bLeft ? LeftFist() : RightFist()).Inverse() * Facing;
 }
 
 FGameplayTag URunEquipmentCatalog::GetWeaponSlot(int32 Index)

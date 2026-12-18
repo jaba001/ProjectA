@@ -8,6 +8,7 @@
 #include "AnimationGraphSchema.h"
 #include "AnimGraphNode_ControlRig.h"
 #include "AnimGraphNode_Root.h"
+#include "AnimGraphNode_LinkedInputPose.h"
 #include "AnimGraphNode_Slot.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -657,6 +658,28 @@ bool UWarriorAssetLibrary::ValidateSwordMontage(UAnimMontage* Montage, UAnimSequ
     if (Segments[0].GetAnimReference() != Attack || Segments[1].GetAnimReference() != Recovery || Segments[0].StartPos != 0.f || Segments[0].AnimStartTime != 0.f || Segments[0].AnimEndTime != AttackLength || Segments[1].StartPos != AttackLength || Segments[1].AnimStartTime != RecoveryStartTime || Segments[1].AnimEndTime != RecoveryLength || Segments[0].AnimPlayRate != 1.f || Segments[1].AnimPlayRate != 1.f || Segments[0].LoopingCount != 1 || Segments[1].LoopingCount != 1) return Fail(TEXT("Sword montage animation segment verification failed / 검 몽타주 애니메이션 구간 검증 실패"));
     if (Montage->BlendModeIn != EMontageBlendMode::Standard || Montage->BlendModeOut != EMontageBlendMode::Standard || !FMath::IsNearlyEqual(Montage->BlendIn.GetBlendTime(), 0.08f, 0.0001f) || !FMath::IsNearlyEqual(Montage->BlendOut.GetBlendTime(), 0.12f, 0.0001f) || Montage->BlendOutTriggerTime != -1.f || !Montage->bEnableAutoBlendOut) return Fail(TEXT("Sword montage blend verification failed / 검 몽타주 블렌드 검증 실패"));
     return FMath::IsFinite(ExpectedLength) && Montage->RateScale == 1.f && Attack->GetSamplingFrameRate().IsValid() && Recovery->GetSamplingFrameRate().IsValid() && Montage->GetCommonTargetFrameRate().IsValid() && FMath::IsNearlyEqual(Montage->GetPlayLength(), ExpectedLength, 0.0001f) && FMath::IsNearlyEqual(Montage->CalculateSequenceLength(), ExpectedLength, 0.0001f);
+}
+
+bool UWarriorAssetLibrary::ConnectPostProcessInput(UAnimBlueprint* Blueprint)
+{
+    UAnimGraphNode_Root* Root = FindOutputNode(Blueprint);
+    UEdGraphPin* Result = FindPosePin(Root, EGPD_Input);
+    if (!Result || !Result->LinkedTo.IsEmpty()) return false;
+    UEdGraph* Graph = Root->GetGraph();
+    FGraphNodeCreator<UAnimGraphNode_LinkedInputPose> Creator(*Graph);
+    UAnimGraphNode_LinkedInputPose* Input = Creator.CreateNode();
+    Input->NodePosX = Root->NodePosX - 320;
+    Input->NodePosY = Root->NodePosY;
+    Creator.Finalize();
+    UEdGraphPin* Output = FindPosePin(Input, EGPD_Output);
+    if (!Output || !Graph->GetSchema()->TryCreateConnection(Output, Result))
+    {
+        Input->DestroyNode();
+        return false;
+    }
+    FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+    FKismetEditorUtilities::CompileBlueprint(Blueprint);
+    return Blueprint->Status != BS_Error;
 }
 
 bool UWarriorAssetLibrary::ConfigureTimedAttackMontage(UAnimMontage* Montage, UAnimSequence* Draw, UAnimSequence* Release, float DrawStartTime, float DrawEndTime,

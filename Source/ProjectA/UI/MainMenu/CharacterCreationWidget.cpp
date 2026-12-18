@@ -44,6 +44,7 @@ struct FAppearanceField
 
 constexpr FAppearanceField AppearanceFields[] =
 {
+    { TEXT("Outfit"), &FCharacterAppearanceSelection::OutfitId },
     { TEXT("Body"), &FCharacterAppearanceSelection::BodyId },
     { TEXT("Face"), &FCharacterAppearanceSelection::FaceId },
     { TEXT("Hair"), &FCharacterAppearanceSelection::HairId },
@@ -51,7 +52,8 @@ constexpr FAppearanceField AppearanceFields[] =
     { TEXT("HairColor"), &FCharacterAppearanceSelection::HairColorId }
 };
 
-int32 GetAppearanceChoices(const UCharacterAppearanceCatalog& Catalog, const FCharacterAppearanceSelection& Selection, const FAppearanceField& Field, TArray<FCharacterStyleOption>& Options)
+int32 GetAppearanceChoices(const UCharacterAppearanceCatalog& Catalog, const FCharacterAppearanceSelection& Selection,
+    const FAppearanceField& Field, FName ClassId, TArray<FCharacterStyleOption>& Options)
 {
     FName CurrentId = Selection.*Field.Id;
     if (Field.Id == &FCharacterAppearanceSelection::BodyId)
@@ -67,6 +69,7 @@ int32 GetAppearanceChoices(const UCharacterAppearanceCatalog& Catalog, const FCh
     else
     {
         Catalog.GetStyleOptions(Selection, Field.Key, Options);
+        if (Field.Id == &FCharacterAppearanceSelection::OutfitId && CurrentId.IsNone()) CurrentId = ClassId;
     }
 
     if (Options.IsEmpty()) return INDEX_NONE;
@@ -858,7 +861,7 @@ void UCharacterCreationWidget::RefreshAppearanceSelectors()
     {
         const FAppearanceSelectorWidgets& Row = AppearanceSelectors[Index];
         TArray<FCharacterStyleOption> Options;
-        const int32 Current = Catalog ? GetAppearanceChoices(*Catalog, PendingAppearance, AppearanceFields[Index], Options) : INDEX_NONE;
+        const int32 Current = Catalog ? GetAppearanceChoices(*Catalog, PendingAppearance, AppearanceFields[Index], PendingClassId, Options) : INDEX_NONE;
         Row.Controls->SetVisibility(Options.Num() > 1 ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
         if (Options.Num() < 2) continue;
 
@@ -881,12 +884,13 @@ void UCharacterCreationWidget::ChangeAppearanceOption(int32 FieldIndex, int32 Di
     if (!Catalog) return;
     const FAppearanceField& Field = AppearanceFields[FieldIndex];
     TArray<FCharacterStyleOption> Options;
-    const int32 Current = GetAppearanceChoices(*Catalog, PendingAppearance, Field, Options);
+    const int32 Current = GetAppearanceChoices(*Catalog, PendingAppearance, Field, PendingClassId, Options);
     if (Options.Num() < 2) return;
 
     const int32 Next = Current == INDEX_NONE ? 0 : (Current + Direction + Options.Num()) % Options.Num();
     FCharacterAppearanceSelection Selection = PendingAppearance;
     Selection.*Field.Id = Options[Next].Id;
+    if (Field.Id == &FCharacterAppearanceSelection::OutfitId && Selection.OutfitId == PendingClassId) Selection.OutfitId = NAME_None;
     // Body and face changes invalidate only their dependent mesh choices.
     // 체형과 얼굴을 바꿀 때는 해당 메시와 호환되어야 하는 하위 선택만 초기화합니다.
     if (Field.Id == &FCharacterAppearanceSelection::BodyId) Selection.FaceId = NAME_None;

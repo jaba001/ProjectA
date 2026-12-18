@@ -231,7 +231,7 @@ void UCombatRoundPlanningWidget::NativeOnInitialized()
     PartyBox->AddChildToVerticalBox(PartyList);
 
     UVerticalBox* SkillsBox = nullptr;
-    USizeBox* SkillsSize = MakePanel(0.f, 300.f, true, SkillsBox);
+    SkillsSize = MakePanel(0.f, 300.f, true, SkillsBox);
     UHorizontalBoxSlot* SkillsSlot = BottomRow->AddChildToHorizontalBox(SkillsSize);
     SkillsSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
     SkillsSlot->SetVerticalAlignment(VAlign_Bottom);
@@ -250,7 +250,7 @@ void UCombatRoundPlanningWidget::NativeOnInitialized()
 
     UVerticalBox* ActionsBox = nullptr;
     UVerticalBox* ReadyActions = nullptr;
-    USizeBox* ActionsSize = MakePanel(400.f, 340.f, true, ActionsBox, &ReadyActions);
+    ActionsSize = MakePanel(400.f, 340.f, true, ActionsBox, &ReadyActions);
     BottomRow->AddChildToHorizontalBox(ActionsSize)->SetVerticalAlignment(VAlign_Bottom);
     AddText(ActionsBox, NSLOCTEXT("CombatPlanning", "PlanTitle", "행동 계획"), 18);
     ReadyPlanDetails = AddText(ActionsBox, FText::GetEmpty(), 14);
@@ -624,6 +624,7 @@ FCombatPlanningRefreshState UCombatRoundPlanningWidget::CaptureRefreshState() co
         State.bRequestPending = Controller->IsRoundRequestPending();
     }
     if (!IsValid(Coordinator)) return State;
+    State.bAutoBattle = Coordinator->IsAutoBattle();
     State.View = Coordinator->GetView();
     State.Skills = Coordinator->GetSkills();
 
@@ -661,6 +662,16 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
     ACombatRoundPlayerController* Controller = Cast<ACombatRoundPlayerController>(GetOwningPlayer());
     ACombatRoundCoordinator* Coordinator = Controller ? Controller->GetRoundCoordinator() : nullptr;
     const bool bConnected = IsValid(Coordinator);
+    const bool bAuto = bConnected && Coordinator->IsAutoBattle();
+    const ESlateVisibility PlanningVisibility = bConnected && !bAuto ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed;
+    SkillsSize->SetVisibility(PlanningVisibility);
+    ActionsSize->SetVisibility(PlanningVisibility);
+    const auto RecordView = [this]()
+    {
+        ObservedState = CaptureRefreshState();
+        ObservedTextRevision = FTextLocalizationManager::Get().GetTextRevision();
+        bHasObservedState = true;
+    };
     const bool bEditable = CanEdit();
     bool bReadyPlans = false;
     bool bAnyReady = false;
@@ -674,18 +685,19 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
     if (bConnected)
     {
         const FCombatRoundView& View = Coordinator->GetView();
-        // Auto battle hides round-planning wording; DebugCombat round planning keeps it.
-        // 자동 전투는 라운드 계획 문구를 숨기고 DebugCombat 라운드 계획은 유지합니다.
-        const bool bAuto = Coordinator->IsAutoBattle();
-        const bool bReloadCommand = RefreshOptions(Coordinator, Controller->GetRoundParticipantSlot());
-        if (bReloadCommand || ObservedCombatId != View.CombatId || ObservedRound != View.RoundNumber)
+        if (!bAuto)
         {
-            ObservedCombatId = View.CombatId;
-            ObservedRound = View.RoundNumber;
-            LoadSelectedCommand();
+            const bool bReloadCommand = RefreshOptions(Coordinator, Controller->GetRoundParticipantSlot());
+            if (bReloadCommand || ObservedState.bAutoBattle
+                || ObservedCombatId != View.CombatId || ObservedRound != View.RoundNumber)
+            {
+                ObservedCombatId = View.CombatId;
+                ObservedRound = View.RoundNumber;
+                LoadSelectedCommand();
+            }
+            const FText Phase = View.Phase == ECombatRoundPhase::Resolving ? NSLOCTEXT("CombatPlanning", "ExecutingSkills", "스킬 실행") : RoundPhaseName(View.Phase);
+            Header->SetText(FText::Format(NSLOCTEXT("CombatPlanning", "RoundHeader", "라운드 {0} · {1}"), FText::AsNumber(View.RoundNumber), Phase));
         }
-        const FText Phase = View.Phase == ECombatRoundPhase::Resolving ? NSLOCTEXT("CombatPlanning", "ExecutingSkills", "스킬 실행") : RoundPhaseName(View.Phase);
-        Header->SetText(FText::Format(NSLOCTEXT("CombatPlanning", "RoundHeader", "라운드 {0} · {1}"), FText::AsNumber(View.RoundNumber), Phase));
         TArray<FText> Enemies;
         int32 LivingAllies = 0;
         int32 LivingEnemies = 0;
@@ -699,7 +711,8 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
             {
                 if (Unit.bEnemy) ++LivingEnemies;
                 else ++LivingAllies;
-                if (!Unit.bEnemy && Unit.OwnerSlot > 0)
+                if (!bAuto && !Unit.bEnemy
+                    && Unit.OwnerSlot > 0)
                 {
                     ++PlanningUnits;
                     if (Unit.bReady) ++ReadyUnits;
@@ -714,6 +727,7 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
 
                 Enemies.Add(WithStatuses(Enemy, Unit));
             }
+            if (bAuto) continue;
             if (Unit.UnitId == GetSelectedUnitId()) SelectedUnit = &Unit;
             if (Unit.UnitId == SelectedTargetId && Unit.HP > 0.f) Target = &Unit;
             if (OwnUnitIds.Contains(Unit.UnitId))
@@ -723,9 +737,20 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
                 if (Unit.Command.SkillId.IsNone()) ++WaitingUnitCount;
             }
         }
-        Roster->SetText(FText::Format(NSLOCTEXT("CombatPlanning", "RosterSummary", "아군 {0} · 적 {1}  |  준비 유닛 {2} / {3}"), FText::AsNumber(LivingAllies), FText::AsNumber(LivingEnemies), FText::AsNumber(ReadyUnits), FText::AsNumber(PlanningUnits)));
         EnemyRoster->SetText(FText::Join(FText::FromString(TEXT("\n\n")), Enemies));
         RefreshPartyCards(Coordinator, Controller->GetRoundParticipantSlot());
+        if (bAuto)
+        {
+            // Keep server messages and cooldowns visible without building manual commands.
+            // 수동 명령을 구성하지 않고 서버 안내와 쿨타임만 계속 표시합니다.
+            Header->SetText(FText::Format(FText::FromString(TEXT("아군 {0} · 적 {1}    |    V 시점 전환")), FText::AsNumber(LivingAllies), FText::AsNumber(LivingEnemies)));
+            Roster->SetText(View.Message);
+            TargetDetails->SetText(FText::GetEmpty());
+            RecordView();
+            return;
+        }
+        Roster->SetText(FText::Format(NSLOCTEXT("CombatPlanning", "RosterSummary", "아군 {0} · 적 {1}  |  준비 유닛 {2} / {3}"),
+            FText::AsNumber(LivingAllies), FText::AsNumber(LivingEnemies), FText::AsNumber(ReadyUnits), FText::AsNumber(PlanningUnits)));
         if (SelectedUnit && IsValid(SelectedUnit->Unit))
         {
             UnitDetails->SetText(FText::Format(NSLOCTEXT("CombatPlanning", "SelectedUnitStatsMP", "{0}\nHP {1} · MP {2}/{3} · 속도 {4}"), UnitLabel(*SelectedUnit), HealthLabel(SelectedUnit->HP), FText::AsNumber(SelectedUnit->Unit->GetCurrentMP()), FText::AsNumber(SelectedUnit->Unit->GetMaxMP()), FText::AsNumber(SelectedUnit->Speed)));
@@ -751,41 +776,35 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
                     SkillName(*Applied), TargetLabel, SkillCostLabel(*Applied));
                 SkillDescription->SetText(FText::Join(FText::AsCultureInvariant(TEXT("\n")), TArray<FText>{CombatRoundRules::TargetCoverageText(*Applied), Plan}));
             }
-            else SkillDescription->SetText(bAuto ? FText::GetEmpty() : bHasSkillPlan ? NSLOCTEXT("CombatPlanning", "UnknownSelectedSkill", "선택한 스킬을 확인할 수 없습니다. 스킬을 다시 선택하거나 취소하세요.") : NSLOCTEXT("CombatPlanning", "NoActionPlanMP", "스킬 미선택 · 준비 완료 시 행동 없이 턴을 넘깁니다.\nMP 비용 없음"));
+            else SkillDescription->SetText(bHasSkillPlan
+                ? NSLOCTEXT("CombatPlanning", "UnknownSelectedSkill", "선택한 스킬을 확인할 수 없습니다. 스킬을 다시 선택하거나 취소하세요.")
+                : NSLOCTEXT("CombatPlanning", "NoActionPlanMP", "스킬 미선택 · 준비 완료 시 행동 없이 턴을 넘깁니다.\nMP 비용 없음"));
         }
         else
         {
             UnitDetails->SetText(NSLOCTEXT("CombatPlanning", "SpectateTitle", "전투 관전"));
             SkillDescription->SetText(NSLOCTEXT("CombatPlanning", "SpectateHint", "생존한 아군 AI가 자동으로 행동합니다."));
         }
-        // Target selection is unavailable in auto battle, so no click-to-target hint is shown.
-        // 자동 전투에서는 대상 선택을 쓰지 않으므로 클릭 대상 안내를 표시하지 않습니다.
         if (Target)
         {
-            TargetDetails->SetText(bAuto ? FText::GetEmpty() : WithStatuses(FText::Format(NSLOCTEXT("CombatPlanning", "SelectedTarget", "지정 대상: {0} · {1} · HP {2}\n스킬 버튼을 눌러 이 대상에게 행동을 예약합니다."), UnitLabel(*Target), Target->bEnemy ? NSLOCTEXT("CombatPlanning", "Enemy", "적") : NSLOCTEXT("CombatPlanning", "Ally", "아군"), HealthLabel(Target->HP)), *Target));
+            const FText Team = Target->bEnemy ? NSLOCTEXT("CombatPlanning", "Enemy", "적") : NSLOCTEXT("CombatPlanning", "Ally", "아군");
+            TargetDetails->SetText(WithStatuses(FText::Format(NSLOCTEXT("CombatPlanning", "SelectedTarget", "지정 대상: {0} · {1} · HP {2}\n스킬 버튼을 눌러 이 대상에게 행동을 예약합니다."),
+                UnitLabel(*Target), Team, HealthLabel(Target->HP)), *Target));
         }
         else
         {
             SelectedTargetId = INDEX_NONE;
             FText Hint;
-            if (!bAuto && SelectedTargetLocation.IsSet())
+            if (SelectedTargetLocation.IsSet())
             {
                 const FText Label = GroundLabel(SelectedUnit ? SelectedUnit->Unit.Get() : nullptr, SelectedTargetLocation.GetValue());
                 Hint = FText::Format(FText::FromString(TEXT("지정 대상: {0}\n이 지점에 사용할 스킬을 선택하세요.")), Label);
             }
-            else if (!bAuto) Hint = FText::FromString(TEXT("유닛이나 지면을 클릭하세요.\n내 다른 아군을 지정하려면 Shift+클릭하세요."));
+            else Hint = FText::FromString(TEXT("유닛이나 지면을 클릭하세요.\n내 다른 아군을 지정하려면 Shift+클릭하세요."));
             TargetDetails->SetText(Hint);
         }
         bReadyPlans = CanReadyPlans(ReadyError);
-        if (Coordinator->IsAutoBattle() && (View.Phase == ECombatRoundPhase::Planning || View.Phase == ECombatRoundPhase::Resolving))
-        {
-            // The intro shows the whole battlefield from the top, then the battle continues in third person.
-            // 소개 동안 탑뷰로 전장 전체를 보여 주고 이후 3인칭으로 전투를 이어 갑니다.
-            const bool bIntro = View.Phase == ECombatRoundPhase::Planning;
-            ReadyLabel = bIntro ? NSLOCTEXT("CombatPlanning", "AutoBattleIntroLabel", "전장 확인 중") : NSLOCTEXT("CombatPlanning", "AutoBattleLabel", "자동 전투 중");
-            InputHint = bIntro ? FText::FromString(TEXT("곧 3인칭 자동 전투가 시작됩니다.\nV 키로 시점 전환")) : FText::FromString(TEXT("충전된 스킬을 자동으로 사용합니다.\nV 키로 3인칭과 탑뷰 전환"));
-        }
-        else if (View.Phase != ECombatRoundPhase::Planning)
+        if (View.Phase != ECombatRoundPhase::Planning)
         {
             ReadyLabel = View.Phase == ECombatRoundPhase::Resolving ? NSLOCTEXT("CombatPlanning", "ExecutingBattle", "전투 실행 중") : RoundPhaseName(View.Phase);
             InputHint = View.Phase == ECombatRoundPhase::Resolving ? NSLOCTEXT("CombatPlanning", "PlansLocked", "계획이 확정되었습니다. 다음 계획 단계에서 변경할 수 있습니다.") : RoundPhaseName(View.Phase);
@@ -821,7 +840,8 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
             InputHint = NSLOCTEXT("CombatPlanning", "ReviewBeforeReady", "내 캐릭터의 예약을 확인한 뒤 준비하세요. 모두 준비하면 실행됩니다.");
             InputColor.Reset();
         }
-        ReadyPlanDetails->SetText(bAuto ? InputHint : FText::Format(NSLOCTEXT("CombatPlanning", "OwnPlanSummary", "내 계획 · 스킬 {0}명 · 무행동 {1}명\n{2}"), FText::AsNumber(PlannedSkillCount), FText::AsNumber(WaitingUnitCount), InputHint));
+        ReadyPlanDetails->SetText(FText::Format(NSLOCTEXT("CombatPlanning", "OwnPlanSummary", "내 계획 · 스킬 {0}명 · 무행동 {1}명\n{2}"),
+            FText::AsNumber(PlannedSkillCount), FText::AsNumber(WaitingUnitCount), InputHint));
         FText Message = View.Phase != ECombatRoundPhase::Planning ? FText::GetEmpty() : Controller->IsRoundRequestPending() || LocalStatus.IsEmpty() ? Controller->GetRoundRequestStatus() : LocalStatus;
         if (!View.Message.IsEmpty()) Message = Message.IsEmpty() ? View.Message : FText::Format(NSLOCTEXT("CombatPlanning", "CombinedStatus", "{0}\n{1}"), View.Message, Message);
         Status->SetText(Message);
@@ -889,7 +909,5 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
     ReadyButton->SetToolTipText(!bEditable || bAnyReady || ReadyError.IsEmpty() ? InputHint : ReadyError);
     UnreadyButton->SetVisibility(bAnyReady ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     UnreadyButton->SetIsEnabled(bEditable && bAnyReady);
-    ObservedState = CaptureRefreshState();
-    ObservedTextRevision = FTextLocalizationManager::Get().GetTextRevision();
-    bHasObservedState = true;
+    RecordView();
 }

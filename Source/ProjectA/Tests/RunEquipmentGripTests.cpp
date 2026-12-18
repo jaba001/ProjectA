@@ -17,6 +17,10 @@
 #include "Profession/ProfessionBase.h"
 #include "StaticMeshResources.h"
 #include "Unit/CharacterEquipmentComponent.h"
+#include "Unit/CharacterAppearanceComponent.h"
+#include "Unit/TowerShieldAnimInstance.h"
+#include "DataAsset/CharacterAppearanceCatalog.h"
+#include "Animation/AnimSequence.h"
 #include "Unit/UnitBase.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -69,6 +73,9 @@ bool FRunWeaponVisualTest::RunTest(const FString& Parameters)
     if (!TestNotNull(TEXT("퀸 메시"), Body) || !TestNotNull(TEXT("장착 유닛"), Unit)) return false;
     if (!TestNotNull(TEXT("장비 컴포넌트"), Unit->CharacterEquipment.Get())) return false;
     Unit->GetMesh()->SetSkeletalMeshAsset(Body);
+    UCharacterAppearanceCatalog* Appearance = LoadObject<UCharacterAppearanceCatalog>(nullptr, TEXT("/Game/User_JeHoon/Assets/ROG_Modular_Armor/DA_MannyAppearance.DA_MannyAppearance"));
+    if (!TestNotNull(TEXT("두손 방패 자세 설정"), Appearance)) return false;
+    Unit->CharacterAppearance->AppearanceCatalog = Appearance;
     const auto Attach = [Unit](const TArray<FRunEquipmentVisual>& Visuals, const UStaticMesh* Mesh)
     {
         if (!Unit->CharacterEquipment->SetEquipment(true, Visuals)) return false;
@@ -131,8 +138,44 @@ bool FRunWeaponVisualTest::RunTest(const FString& Parameters)
         const FName Socket = bBack ? TEXT("spine_03") : (bShield || bBow ? TEXT("hand_l") : TEXT("hand_r"));
         TestTrue(Id + TEXT(" 부착 소켓과 메시"), Visual.SocketName == Socket && Visual.Asset == Item.Asset);
         TestTrue(Id + TEXT(" 퀸 소켓 부착"), Attach(Visuals, Mesh));
-        if (bShield) TestTrue(Id + TEXT(" 방패 문장 방향"), Visual.RelativeTransform.GetRotation().Equals(FRotator(90.0, 0.0, 0.0).Quaternion(), 0.001));
-        if (bBow) TestTrue(Id + TEXT(" 시위가 궁수 쪽"), Visual.RelativeTransform.GetRotation().Equals(FQuat(FVector::ZAxisVector, PI), 0.001));
+        if (bShield && !bTwoHanded) TestTrue(Id + TEXT(" 방패 문장 방향"), Visual.RelativeTransform.GetRotation().Equals(FRotator(90.0, 0.0, 0.0).Quaternion(), 0.001));
+        if (bShield && bTwoHanded)
+        {
+            USkeletalMeshComponent* Leader = Unit->GetMesh();
+            UAnimSequence* Attack = LoadObject<UAnimSequence>(nullptr,
+                TEXT("/Game/User_JeHoon/Assets/ParagonAnimationsRetargetedToManny/steelmanny/Ability/Steel_Ability_Bash.Steel_Ability_Bash"));
+            if (!TestNotNull(TEXT("양손 방패 가격 동작"), Attack)) return false;
+            Leader->PlayAnimation(Attack, false);
+            const UTowerShieldAnimInstance* Pose = Cast<UTowerShieldAnimInstance>(Leader->GetPostProcessInstance());
+            if (!TestNotNull(TEXT("양손 방패 후처리 자세 적용"), Pose)) return false;
+            const auto Sample = [&](float Time)
+            {
+                Leader->SetPosition(Time);
+                Leader->TickAnimation(0.f, false);
+                Leader->RefreshBoneTransforms();
+                const FTransform Left = Leader->GetSocketTransform(TEXT("hand_l"), RTS_Component);
+                const FTransform Right = Leader->GetSocketTransform(TEXT("hand_r"), RTS_Component);
+                const FTransform ShieldPose = Visual.RelativeTransform * Left;
+                const FVector Brace = URunEquipmentCatalog::GetShieldHand(false).InverseTransformPosition(FVector::ZeroVector);
+                TestTrue(TEXT("왼손의 방패 문장이 똑바로 선다"), ShieldPose.GetUnitAxis(EAxis::Z).Z > 0.98);
+                TestTrue(TEXT("오른손이 방패 안쪽을 받친다"), Right.TransformPosition(Brace).Equals(ShieldPose.TransformPosition(Pose->SupportFromGrip), 1.0));
+                return ShieldPose.GetLocation().Y;
+            };
+            const double Start = Sample(0.f);
+            Sample(0.2f);
+            const double Hit = Sample(0.4f);
+            Sample(0.65f);
+            Sample(0.9f);
+            TestTrue(TEXT("가격 시 방패를 앞으로 내민다"), Hit > Start + 10.0);
+            TestTrue(TEXT("방패 해제 뒤 후처리 복구"), Unit->CharacterEquipment->SetEquipment(true, {}) && !Leader->GetPostProcessInstance());
+        }
+        if (bBow)
+        {
+            const FVector Palm = Visual.RelativeTransform.GetTranslation();
+            const FVector String = Visual.RelativeTransform.TransformVectorNoScale(-FVector::YAxisVector);
+            TestTrue(Id + TEXT(" 활 손잡이가 손바닥 안쪽"), Palm.Equals(FVector(8.5, -3.0, -1.0), 0.5));
+            TestTrue(Id + TEXT(" 시위가 사격 직전 당기는 손을 향함"), FVector::DotProduct(String, (FVector(-80.4, 16.2, -13.6) - Palm).GetSafeNormal()) > 0.99);
+        }
         TestTrue(Id + TEXT(" 원래 크기와 태그"), Visual.RelativeTransform.GetScale3D().Equals(FVector::OneVector) && Visual.ItemTags == Item.Tags);
         if (bBack)
         {

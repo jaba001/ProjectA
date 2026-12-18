@@ -49,6 +49,7 @@ struct PROJECTA_API FCombatPlanningRefreshState
     int32 SelectedTarget = INDEX_NONE;
     TOptional<FVector> TargetLocation;
     bool bActivated = false;
+    bool bAutoBattle = false;
     bool bInputEnabled = false;
     bool bRequestPending = false;
 

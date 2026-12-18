@@ -2,6 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
+#include "DataAsset/CharacterAppearanceCatalog.h"
 #include "DataAsset/RunEncounterPoolDataAsset.h"
 #include "DataAsset/RunWeaponSkillRulesDataAsset.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
@@ -933,6 +934,30 @@ bool FRunStartingOutfitsTest::RunTest(const FString& Parameters)
         }
     }
     TestEqual(TEXT("네 직업에 고유한 세 부위씩 지급한다"), Outfits.Num(), 12);
+    TArray<FCharacterStyleOption> Choices;
+    RunEquipmentRules::GetStartingOutfitOptions(Choices);
+    TestEqual(TEXT("기본 의상과 수습 의상을 직업에 관계없이 선택한다"), Choices.Num(), 8);
+    for (const FCharacterStyleOption& Choice : Choices)
+    {
+        FRunPartyMember Custom;
+        Custom.ClassId = TEXT("Warrior");
+        Custom.bCreated = Custom.bHasSkillLoadout = Custom.Equipment.bHasLoadout = true;
+        Custom.Appearance.OutfitId = Choice.Id;
+        if (!TestTrue(TEXT("선택한 세 부위를 지급하고 저장 검증을 통과한다"), RunEquipmentRules::EquipStartingOutfit(Custom, Fixture.Error)
+            && RunEquipmentRules::ValidateStartingOutfit(Custom, Fixture.Error))) return false;
+        for (FName BodyId : {FName(TEXT("Male")), FName(TEXT("Female"))})
+        {
+            Custom.Appearance.BodyId = BodyId;
+            TArray<FRunEquipmentVisual> Worn;
+            if (!TestTrue(TEXT("선택 의상 로드"), RunEquipmentRules::BuildVisuals(Custom, Worn, Fixture.Error))) return false;
+            for (const FRunEquipmentVisual& Part : Worn)
+            {
+                TestTrue(TEXT("모든 의상이 선택 체형에 맞는다"), Part.Asset.ToString().Contains(BodyId == TEXT("Female") ? TEXT("/Quinn/") : TEXT("/Manny/")));
+            }
+        }
+        Custom.Appearance.OutfitId = Choice.Id == TEXT("Mage") ? TEXT("Archer") : TEXT("Mage");
+        TestFalse(TEXT("지급 의상과 다른 선택 거부"), RunEquipmentRules::ValidateStartingOutfit(Custom, Fixture.Error));
+    }
     FRunPartyMember Owner = Fixture.Member(0);
     const int32 BodyIndex = RunEquipmentRules::FindItemIndexAtSlot(Owner, Body);
     const FRunItemDefinition* Armor = Catalog.FindByPredicate([](const FRunItemDefinition& Item) { return Item.Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Armor.Body"))); });

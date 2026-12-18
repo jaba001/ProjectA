@@ -193,9 +193,10 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 
 작성 도구는 없다. 결과 `Skills/Weapons/DA_DoubleStrike`는 유지한다.
 
-## 37 방패 돌진
+## 37 방패 가격과 돌진
 
-작성 도구는 없다. 결과 `Skills/Weapons/DA_ShieldCharge`는 유지한다.
+- 가격은 `Skills/Weapons/DA_ShieldBash`의 `AM_ShieldBash`, 돌진은 `DA_ShieldCharge`의 접근 루프와 마무리 몽타주를 쓴다.
+- `DA_MannyAppearance`의 `TowerShieldPose`에 연결된 `ABP_TowerShield`에서 양손 방패의 기본 위치·보조 손 위치·밀어내는 거리를 조정한다.
 
 ## 38 프로젝트 폴더 정리 도구
 

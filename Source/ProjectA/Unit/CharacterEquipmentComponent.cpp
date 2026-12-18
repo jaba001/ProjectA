@@ -7,6 +7,9 @@
 #include "Materials/MaterialInterface.h"
 #include "Net/UnrealNetwork.h"
 #include "Unit/UnitBase.h"
+#include "Unit/TowerShieldAnimInstance.h"
+#include "DataAsset/CharacterAppearanceCatalog.h"
+#include "Game/Run/RunItemCatalog.h"
 #include "Unit/CharacterAppearanceComponent.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogCharacterEquipment, Log, All);
@@ -29,8 +32,17 @@ void UCharacterEquipmentComponent::BeginPlay()
     RefreshEquipment();
 }
 
+void UCharacterEquipmentComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    // Finish cloth simulation before the leader discards its bone transforms during encounter teardown.
+    // 전투 종료 시 본체의 뼈 변환이 사라지기 전에 장비의 천 시뮬레이션을 마칩니다.
+    RemoveEquipmentMeshes();
+    Super::EndPlay(EndPlayReason);
+}
+
 void UCharacterEquipmentComponent::OnUnregister()
 {
+    UpdateShieldPose(nullptr);
     RestoreBodyMaterials();
     RemoveEquipmentMeshes();
     Super::OnUnregister();
@@ -85,6 +97,39 @@ bool UCharacterEquipmentComponent::SetEquipment(bool bHasLoadout, const TArray<F
     return true;
 }
 
+void UCharacterEquipmentComponent::UpdateShieldPose(USkeletalMeshComponent* Body)
+{
+    const UCharacterAppearanceComponent* Appearance = Body ? GetOwner()->FindComponentByClass<UCharacterAppearanceComponent>() : nullptr;
+    const UCharacterAppearanceCatalog* Catalog = Appearance ? Appearance->AppearanceCatalog.Get() : nullptr;
+    static const FGameplayTag Shield = FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Shield"));
+    const bool bBraced = Catalog && Presentation.Visuals.ContainsByPredicate([](const FRunEquipmentVisual& Visual)
+    {
+        return Visual.ItemTags.HasTag(Shield) && Visual.ItemTags.HasTagExact(RunItemCatalog::GetTwoHandedTag());
+    });
+    if (bBraced && ShieldBody.Get() == Body
+        && Body->OverridePostProcessAnimBP.Get() == Catalog->TowerShieldPose.Get()) return;
+    if (ShieldBody.IsValid() && ShieldBody->OverridePostProcessAnimBP
+        && ShieldBody->OverridePostProcessAnimBP->IsChildOf(UTowerShieldAnimInstance::StaticClass()))
+    {
+        ShieldBody->SetOverridePostProcessAnimBP(PreviousPostProcess, false);
+        ShieldBody->InitializeAnimScriptInstance(false);
+    }
+    ShieldBody.Reset();
+    PreviousPostProcess = nullptr;
+    if (!bBraced) return;
+    if (!Catalog->TowerShieldPose)
+    {
+        UE_LOG(LogCharacterEquipment, Warning, TEXT("양손 방패 자세가 지정되지 않았습니다. %s"), *Catalog->GetPathName());
+        return;
+    }
+    ShieldBody = Body;
+    PreviousPostProcess = Body->OverridePostProcessAnimBP;
+    // Recreate only the changed post-process instance so an active montage is not restarted.
+    // 진행 중인 몽타주가 재시작되지 않게 바뀐 후처리 인스턴스만 다시 만듭니다.
+    Body->SetOverridePostProcessAnimBP(Catalog->TowerShieldPose, false);
+    Body->InitializeAnimScriptInstance(false);
+}
+
 bool UCharacterEquipmentComponent::RefreshEquipment()
 {
     AActor* Owner = GetOwner();
@@ -98,6 +143,7 @@ bool UCharacterEquipmentComponent::RefreshEquipment()
     };
     if (!Presentation.bHasLoadout)
     {
+        UpdateShieldPose(nullptr);
         RestoreBodyMaterials();
         RemoveEquipmentMeshes();
         RefreshPresentation();
@@ -179,6 +225,7 @@ bool UCharacterEquipmentComponent::RefreshEquipment()
     }
     RemoveEquipmentMeshes();
     EquipmentMeshes = MoveTemp(NewMeshes);
+    UpdateShieldPose(Body);
     RestoreBodyMaterials();
     if (!BodyMaterials.IsEmpty())
     {

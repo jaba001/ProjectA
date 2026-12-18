@@ -114,6 +114,8 @@ bool FPartySnapshotValidationTest::RunTest(const FString& Parameters)
         Invalid = Valid;
     };
 
+    Invalid.Members[0].Appearance.OutfitId = TEXT("/Game/Outfit");
+    Reject(TEXT("의상 선택에 임의 경로를 지정할 수 없다"));
     Invalid.Members[0].Appearance.HairId = TEXT("/Game/Hair");
     Reject(TEXT("Hairstyle identifiers cannot supply an asset path"));
     Invalid.SchemaVersion = 0;
@@ -238,6 +240,7 @@ bool FPartySnapshotStorageTest::RunTest(const FString& Parameters)
     Style.HairId = TEXT("Pony");
     Style.SkinToneId = TEXT("Warm");
     Style.HairColorId = TEXT("Copper");
+    Style.OutfitId = TEXT("Rogue");
     FPartySnapshot Restored = Original;
     Restored.SnapshotId = TEXT("PreserveMe");
     const FPartySnapshot BeforeLoad = Restored;

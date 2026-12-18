@@ -138,7 +138,8 @@ bool UPartySnapshotLibrary::ValidateSnapshot(const FPartySnapshot& Snapshot, FTe
         const auto InvalidId = [](FName Id) { return !Id.IsNone() && !IsStableIdentifier(Id); };
         const FCharacterAppearanceSelection& Style = Member.Appearance;
         if (Style.ItemIds.Num() > 16 || !HasUniqueIdentifiers(Style.ItemIds) || InvalidId(Style.BodyId)
-            || InvalidId(Style.FaceId) || InvalidId(Style.HairId) || InvalidId(Style.SkinToneId) || InvalidId(Style.HairColorId))
+            || InvalidId(Style.FaceId) || InvalidId(Style.HairId) || InvalidId(Style.SkinToneId) || InvalidId(Style.HairColorId)
+            || InvalidId(Style.OutfitId))
         {
             OutError = NSLOCTEXT("PartySnapshot", "Appearance", "파티원의 몸체·의상 식별자가 올바르지 않거나 중복됩니다.");
             return false;

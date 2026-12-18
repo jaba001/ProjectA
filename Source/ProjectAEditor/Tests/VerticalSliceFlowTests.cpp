@@ -791,16 +791,25 @@ private:
             const FString Arrow = Prefix + (bForward ? TEXT("Next") : TEXT("Previous"));
             UButton* Button = Cast<UButton>(Creation->GetWidgetFromName(FName(*Arrow)));
             UTextBlock* Label = Cast<UTextBlock>(Creation->GetWidgetFromName(FName(*(Prefix + TEXT("Name")))));
-            const int32 Current = Id.IsNone() ? 0 : Options.IndexOfByPredicate([Id](const FCharacterStyleOption& Option) { return Id == Option.Id; });
+            if (Options.Num() < 2 && FCString::Strcmp(Field, TEXT("HairColor")) == 0)
+            {
+                const UWidget* Row = Creation->GetWidgetFromName(FName(*(Prefix + TEXT("Controls"))));
+                return Require(Expected.HairId == TEXT("Shaved") && Options.IsEmpty()
+                    && Row && Row->GetVisibility() == ESlateVisibility::Collapsed, TEXT("삭발한 얼굴에는 머리색 선택을 표시하지 않는다."));
+            }
+            const bool bOutfit = FCString::Strcmp(Field, TEXT("Outfit")) == 0;
+            const FName CurrentId = bOutfit && Id.IsNone() ? BodyOriginalMember.ClassId : Id;
+            const int32 Current = CurrentId.IsNone() ? 0 : Options.IndexOfByPredicate([CurrentId](const FCharacterStyleOption& Option) { return CurrentId == Option.Id; });
             if (!Require(Button && Button->GetIsEnabled() && Label &&
                 Options.Num() >= 2 && Options.IsValidIndex(Current), TEXT("The style row has a bound arrow and at least two valid choices."))) return false;
             const FCharacterStyleOption& Target = Options[(Current + (bForward ? 1 : -1) + Options.Num()) % Options.Num()];
             Button->OnClicked.Broadcast();
-            Id = Target.Id;
+            Id = bOutfit && Target.Id == BodyOriginalMember.ClassId ? NAME_None : Target.Id;
             return Require(Label->GetText().ToString() == Target.DisplayName.ToString(), TEXT("The style label follows the selected option.")) && CheckPreviewBody(Creation, Menu, Expected, true);
         };
-        return Cycle(TEXT("Face"), Expected.FaceId) && Cycle(TEXT("Hair"), Expected.HairId) &&
-            Cycle(TEXT("SkinTone"), Expected.SkinToneId) && Cycle(TEXT("HairColor"), Expected.HairColorId);
+        return Cycle(TEXT("Face"), Expected.FaceId) && Cycle(TEXT("Hair"), Expected.HairId)
+            && Cycle(TEXT("SkinTone"), Expected.SkinToneId) && Cycle(TEXT("HairColor"), Expected.HairColorId)
+            && Cycle(TEXT("Outfit"), Expected.OutfitId);
     }
 
     bool CheckPortrait(AMainMenuPlayerController* Menu, const TCHAR* FileName)
@@ -921,10 +930,10 @@ private:
             const auto HasStyles = [](const FCharacterAppearanceBodyVariant* Body, int32 MinimumFaces)
             {
                 return Body && Body->Faces.Num() >= MinimumFaces &&
-                    !Body->Faces.ContainsByPredicate([](const FCharacterFaceStyle& Face) { return Face.HairStyles.Num() < 2; });
+                    !Body->Faces.ContainsByPredicate([](const FCharacterFaceStyle& Face) { return Face.HairStyles.IsEmpty(); });
             };
             if (!Require(Catalog && Catalog->DefaultBodyId == TEXT("Male") && HasStyles(Catalog->FindBodyVariant(TEXT("Male")), 3) &&
-                HasStyles(Catalog->FindBodyVariant(TEXT("Female")), 2), TEXT("Both bodies have selectable faces with multiple hairstyles per face."))) return Fail();
+                HasStyles(Catalog->FindBodyVariant(TEXT("Female")), 2), TEXT("두 체형의 각 얼굴에 원본 머리 구성이 있다."))) return Fail();
             Edit->OnClicked.Broadcast();
             if (!Require(Next->GetIsEnabled() && Previous->GetIsEnabled(), TEXT("Both actual body selector arrows are enabled while editing."))) return Fail();
             Next->OnClicked.Broadcast();

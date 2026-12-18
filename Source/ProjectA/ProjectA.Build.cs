@@ -55,7 +55,7 @@ public class ProjectA : ModuleRules
 			"GameplayTasks"
         });
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "AssetRegistry", "ApplicationCore", "Json" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "AssetRegistry", "ApplicationCore", "AnimationCore", "Json" });
         PublicDependencyModuleNames.Add("DeveloperSettings");
         PrivateDependencyModuleNames.Add("AsyncLoadingScreen");
         PublicDependencyModuleNames.Add("OnlineSubsystem");

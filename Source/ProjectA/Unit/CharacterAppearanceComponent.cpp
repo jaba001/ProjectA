@@ -38,6 +38,15 @@ void UCharacterAppearanceComponent::BeginPlay()
     RefreshAppearance();
 }
 
+void UCharacterAppearanceComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    // Even covered layers can finish a cloth tick and still need the leader pose.
+    // 장비에 가려진 기본 의상도 천 시뮬레이션을 마칠 때 본체 포즈가 필요합니다.
+    RemoveModularMeshes();
+    bAppearanceApplied = false;
+    Super::EndPlay(EndPlayReason);
+}
+
 void UCharacterAppearanceComponent::OnUnregister()
 {
     RemoveModularMeshes();

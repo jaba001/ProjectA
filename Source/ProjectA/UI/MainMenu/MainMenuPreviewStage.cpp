@@ -219,7 +219,8 @@ bool AMainMenuPreviewStage::SetPreviewAppearance(int32 SlotIndex, UCharacterAppe
     const bool bShowOutfit = Body && !Body->Faces.IsEmpty();
     TArray<FRunEquipmentVisual> Outfit;
     FText Error;
-    if (bShowOutfit && !RunEquipmentRules::BuildStartingOutfitVisuals(ClassId, Body->BodyId, Outfit, Error))
+    const FName OutfitId = Selection.OutfitId.IsNone() ? ClassId : Selection.OutfitId;
+    if (bShowOutfit && !RunEquipmentRules::BuildStartingOutfitVisuals(OutfitId, Body->BodyId, Outfit, Error))
     {
         UE_LOG(LogProjectA, Warning, TEXT("Cannot preview %s outfit: %s"), *ClassId.ToString(), *Error.ToString());
         return false;

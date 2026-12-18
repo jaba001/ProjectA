@@ -26,6 +26,9 @@ struct PROJECTA_API FCharacterAppearanceSelection
     FName HairColorId;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Appearance")
+    FName OutfitId;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Appearance")
     TArray<FName> ItemIds;
 
     bool IsEmpty() const { return *this == FCharacterAppearanceSelection(); }
@@ -33,7 +36,8 @@ struct PROJECTA_API FCharacterAppearanceSelection
     bool operator==(const FCharacterAppearanceSelection& Other) const
     {
         return BodyId == Other.BodyId && FaceId == Other.FaceId && HairId == Other.HairId
-            && SkinToneId == Other.SkinToneId && HairColorId == Other.HairColorId && ItemIds == Other.ItemIds;
+            && SkinToneId == Other.SkinToneId && HairColorId == Other.HairColorId
+            && OutfitId == Other.OutfitId && ItemIds == Other.ItemIds;
     }
     bool operator!=(const FCharacterAppearanceSelection& Other) const { return !(*this == Other); }
 };

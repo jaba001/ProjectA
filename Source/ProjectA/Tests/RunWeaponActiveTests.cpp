@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AbilitySystemComponent.h"
+#include "Animation/AnimMontage.h"
 #include "Combat/Round/CombatSkillEffectActor.h"
 #include "Combat/Round/CombatSkillExecutor.h"
 #include "Combat/Round/CombatSkillVariants.h"
@@ -88,6 +89,17 @@ bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
             for (const FCombatRoundSkill& Skill : Skills)
             {
                 Seen.Add(Skill.SkillId);
+                if (Skill.SkillId == TEXT("Skill.Active.GuardHit"))
+                {
+                    TestTrue(*Id, Skill.CastMontage && Skill.CastMontage->GetFName() == TEXT("AM_ShieldBash"));
+                    TestNull(TEXT("제자리 가격은 돌진하지 않는다"), Skill.ApproachAnimation.Get());
+                }
+                if (Skill.SkillId == TEXT("Skill.Active.Charge"))
+                {
+                    TestTrue(*Id, Skill.CastMontage && Skill.CastMontage->GetFName() == TEXT("AM_ShieldCharge"));
+                    TestTrue(*Id, Skill.ApproachAnimation && Skill.ApproachAnimation->GetFName() == TEXT("AS_ShieldCharge_Loop"));
+                    TestEqual(TEXT("방패 돌진 접근 동작 배율"), Skill.ApproachAnimationPlayRate, 0.6f);
+                }
                 TestTrue(*Id, CombatRoundRules::IsValidSkill(Skill));
                 TestTrue(*Id, CombatSkillVariants::Find(Skills, Skill.SkillId, Unit.UnitId) == &Skill);
                 TestNull(*Id, CombatSkillVariants::Find(Skills, Skill.SkillId, Unit.UnitId + 1));

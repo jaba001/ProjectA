@@ -76,6 +76,9 @@ bool FCombatPlanningObservationTest::RunTest(const FString& Parameters)
     MovedAim.TargetLocation = FVector(51.5, -107.5, 95.0);
     TestFalse(TEXT("지면 조준점을 옮기면 대상 정보를 갱신"), Incoming == MovedAim);
     Incoming = Displayed;
+    Incoming.bAutoBattle = true;
+    TestFalse(TEXT("자동 전투 여부만 바뀌어도 수동 계획 패널을 갱신한다"), Displayed == Incoming);
+    Incoming = Displayed;
     Incoming.bRequestPending = true;
     TestFalse(TEXT("A pending request disables commands without requiring a new server revision."), Displayed == Incoming);
     Incoming = Displayed;

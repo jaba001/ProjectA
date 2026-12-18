@@ -9,6 +9,7 @@
 class USkeletalMesh;
 class UMaterialInterface;
 class UAnimInstance;
+class UTowerShieldAnimInstance;
 class UAnimationAsset;
 
 USTRUCT(BlueprintType)
@@ -71,6 +72,13 @@ struct PROJECTA_API FCharacterFaceStyle : public FCharacterStyleOption
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
     TArray<FCharacterHairStyle> HairStyles;
+
+    // Resolve retired saved styles without exposing incompatible parts in the editor.
+    // 저장된 이전 스타일은 호환되는 머리로 읽고 선택 목록에 맞지 않는 파츠를 노출하지 않습니다.
+    UPROPERTY(EditAnywhere, Category = "Appearance")
+    TMap<FName, FName> HairAliases;
+
+    const FCharacterHairStyle* ResolveHair(FName HairId) const;
 };
 
 // Body identifiers are extensible catalog entries rather than a fixed gender enumeration.
@@ -169,6 +177,9 @@ public:
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Appearance")
     FName DefaultBodyId;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Appearance")
+    TSubclassOf<UTowerShieldAnimInstance> TowerShieldPose;
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Appearance")
     TArray<FCharacterStyleColor> SkinTones;

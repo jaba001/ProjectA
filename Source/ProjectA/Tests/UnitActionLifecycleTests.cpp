@@ -458,8 +458,19 @@ bool FHumanLoadoutTest::RunTest(const FString& Parameters)
                     return Count;
                 };
                 if (!TestTrue(TEXT("시작 의상 착용"), Unit->CharacterEquipment->SetEquipment(true, Outfit))) return false;
+                for (const auto& Alias : Face.HairAliases)
+                {
+                    Selection.HairId = Alias.Key;
+                    TestTrue(TEXT("저장된 머리를 같은 얼굴의 기본 파츠로 변환한다"), Catalog->ValidateSelection(Selection, Error)
+                        && Face.ResolveHair(Alias.Key) == Face.ResolveHair(Alias.Value));
+                }
                 for (const FCharacterHairStyle& Hair : Face.HairStyles)
                 {
+                    for (const FCharacterStyleMesh& Part : Hair.Parts)
+                    {
+                        TestEqual(TEXT("머리와 수염은 얼굴과 같은 원본 캐릭터"), FPaths::GetPath(Part.Mesh.ToString()), FPaths::GetPath(Face.Face.Mesh.ToString()));
+                        TestTrue(TEXT("얼굴과 같은 기준으로 보정한다"), Part.HeadFit.Equals(Face.Face.HeadFit));
+                    }
                     Selection.HairId = Hair.Id;
                     if (!TestTrue(TEXT("전투 캐릭터에 선택한 얼굴과 머리 적용"), Unit->CharacterAppearance->SetAppearance(Catalog, Selection))) return false;
                     TestEqual(TEXT("보정된 얼굴 한 개만 몸체 포즈를 따라감"), VisibleCount(Face.Face.Mesh.ToSoftObjectPath(), &Face.Face), 1);

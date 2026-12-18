@@ -6,6 +6,7 @@
 #include "CharacterEquipmentComponent.generated.h"
 
 class UMeshComponent;
+class UAnimInstance;
 class UMaterialInterface;
 class USkeletalMeshComponent;
 class USkeletalMesh;
@@ -43,6 +44,7 @@ public:
 protected:
     virtual void OnRegister() override;
     virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     virtual void OnUnregister() override;
 
 private:
@@ -63,4 +65,10 @@ private:
 
     void RemoveEquipmentMeshes();
     void RestoreBodyMaterials();
+    void UpdateShieldPose(USkeletalMeshComponent* Body);
+
+    TWeakObjectPtr<USkeletalMeshComponent> ShieldBody;
+
+    UPROPERTY(Transient)
+    TSubclassOf<UAnimInstance> PreviousPostProcess;
 };

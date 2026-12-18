@@ -1,5 +1,6 @@
 #include "DataAsset/CharacterAppearanceCatalog.h"
 #include "NativeGameplayTags.h"
+#include "Game/Run/RunEquipmentRules.h"
 
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AppearanceSlot, "Appearance.Slot");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AppearanceSlotHead, "Appearance.Slot.Head");
@@ -42,6 +43,12 @@ namespace
     }
 }
 
+const FCharacterHairStyle* FCharacterFaceStyle::ResolveHair(FName HairId) const
+{
+    const FName* Alias = HairAliases.Find(HairId);
+    return ResolveOption(HairStyles, Alias ? *Alias : HairId);
+}
+
 void UCharacterAppearanceCatalog::GetStyleOptions(const FCharacterAppearanceSelection& Selection, FName Field, TArray<FCharacterStyleOption>& OutOptions) const
 {
     OutOptions.Reset();
@@ -51,9 +58,15 @@ void UCharacterAppearanceCatalog::GetStyleOptions(const FCharacterAppearanceSele
     {
         for (const FCharacterStyleOption& Entry : Entries) OutOptions.Add(Entry);
     };
-    if (Field == TEXT("Face")) Append(Body->Faces);
+    if (Field == TEXT("Outfit")) RunEquipmentRules::GetStartingOutfitOptions(OutOptions);
+    else if (Field == TEXT("Face")) Append(Body->Faces);
     else if (Field == TEXT("SkinTone")) Append(SkinTones);
-    else if (Field == TEXT("HairColor")) Append(HairColors);
+    else if (Field == TEXT("HairColor"))
+    {
+        const FCharacterFaceStyle* Face = ResolveOption(Body->Faces, Selection.FaceId);
+        const FCharacterHairStyle* Hair = Face ? Face->ResolveHair(Selection.HairId) : nullptr;
+        if (Hair && !Hair->Parts.IsEmpty()) Append(HairColors);
+    }
     else if (Field == TEXT("Hair"))
     {
         if (const FCharacterFaceStyle* Face = ResolveOption(Body->Faces, Selection.FaceId)) Append(Face->HairStyles);
@@ -68,7 +81,7 @@ void UCharacterAppearanceCatalog::ForEachStyleMesh(const FCharacterAppearanceSel
     if (!Body) return;
     const FCharacterFaceStyle* Face = ResolveOption(Body->Faces, Selection.FaceId);
     if (!Face) return;
-    const FCharacterHairStyle* Hair = ResolveOption(Face->HairStyles, Selection.HairId);
+    const FCharacterHairStyle* Hair = Face->ResolveHair(Selection.HairId);
     const FCharacterStyleColor* Skin = ResolveOption(SkinTones, Selection.SkinToneId);
     const FCharacterStyleColor* Color = ResolveOption(HairColors, Selection.HairColorId);
     if (!Hair || !Skin || !Color) return;
@@ -122,6 +135,10 @@ bool UCharacterAppearanceCatalog::ValidateSelection(const FCharacterAppearanceSe
         return Fail(NSLOCTEXT("CharacterAppearance", "InvalidSelectedBody", "목록에 없는 몸체가 선택되었습니다."));
     }
 
+    if (!InSelection.OutfitId.IsNone() && !RunEquipmentRules::IsStartingOutfitId(InSelection.OutfitId))
+    {
+        return Fail(FText::FromString(TEXT("선택한 시작 의상을 사용할 수 없습니다.")));
+    }
     const FCharacterAppearanceBodyVariant* SelectedBody = FindBodyVariant(InSelection.BodyId);
     if (SelectedBody && !SelectedBody->Faces.IsEmpty())
     {
@@ -133,7 +150,7 @@ bool UCharacterAppearanceCatalog::ValidateSelection(const FCharacterAppearanceSe
         {
             return Fail(FText::FromString(TEXT("선택한 얼굴이나 색상을 사용할 수 없습니다.")));
         }
-        const FCharacterHairStyle* Hair = ResolveOption(Face->HairStyles, InSelection.HairId);
+        const FCharacterHairStyle* Hair = Face->ResolveHair(InSelection.HairId);
         if (!Hair || Hair->Parts.Num() > MaxMeshesPerItem || Hair->Parts.ContainsByPredicate(InvalidPart)
             || SelectedBody->BaseLayers.Num() > MaxMeshesPerItem || SelectedBody->BaseLayers.ContainsByPredicate([](const FCharacterStyleMesh& Layer) { return Layer.Mesh.IsNull(); }))
         {

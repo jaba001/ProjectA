@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 #include "Game/Run/RunTypes.h"
 
+struct FCharacterStyleOption;
+
 namespace RunEquipmentRules
 {
     PROJECTA_API bool Validate(const FRunPartyMember& Member, FText& OutError);
@@ -18,7 +20,9 @@ namespace RunEquipmentRules
     PROJECTA_API bool BuildVisuals(const FRunPartyMember& Member, TArray<FRunEquipmentVisual>& OutVisuals, FText& OutError, bool bLoadMeshes = true);
     PROJECTA_API void InitializeStartingEquipment(FRunPartyMember& Member, const TArray<FRunItemDefinition>& Items);
     PROJECTA_API bool EquipStartingOutfit(FRunPartyMember& Member, FText& OutError);
-    PROJECTA_API bool BuildStartingOutfitVisuals(FName ClassId, FName BodyId, TArray<FRunEquipmentVisual>& OutVisuals, FText& OutError);
+    PROJECTA_API void GetStartingOutfitOptions(TArray<FCharacterStyleOption>& OutOptions);
+    PROJECTA_API bool IsStartingOutfitId(FName OutfitId);
+    PROJECTA_API bool BuildStartingOutfitVisuals(FName OutfitId, FName BodyId, TArray<FRunEquipmentVisual>& OutVisuals, FText& OutError);
     PROJECTA_API bool IsStartingOutfit(const FRunItemDefinition& Item);
     PROJECTA_API bool ValidateStartingOutfit(const FRunPartyMember& Member, FText& OutError);
     PROJECTA_API FName GetStartingOutfitIcon(FName ItemId);

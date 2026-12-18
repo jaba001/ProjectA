@@ -32,6 +32,7 @@ bool FCombatPlanningRefreshState::operator==(const FCombatPlanningRefreshState& 
         || SelectedTarget != Other.SelectedTarget
         || TargetLocation != Other.TargetLocation
         || bActivated != Other.bActivated
+        || bAutoBattle != Other.bAutoBattle
         || bInputEnabled != Other.bInputEnabled
         || bRequestPending != Other.bRequestPending
         || RequestStatus != Other.RequestStatus

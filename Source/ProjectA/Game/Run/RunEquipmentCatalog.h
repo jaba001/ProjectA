@@ -107,6 +107,7 @@ public:
 
     static const URunEquipmentCatalog& Get();
     static FGameplayTag GetWeaponSlot(int32 Index);
+    static FTransform GetShieldHand(bool bLeft);
     static TArray<FGameplayTag> GetSlotTags();
     const FRunEquipmentProfile* ResolveProfile(const FRunItemDefinition& Item) const;
     FSoftObjectPath ResolveBodyMesh(const FSoftObjectPath& ItemAsset, FName BodyId) const;

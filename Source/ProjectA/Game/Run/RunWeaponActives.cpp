@@ -330,6 +330,11 @@ namespace RunWeaponActivesInternal
             Skill.Power = FMath::Max(1.f, Reduction * Multiplier);
         }
         SetGeometry(Action, Skill);
+        if (Skill.Approach != ECombatRoundApproach::None && Art.ApproachAnimation)
+        {
+            Skill.ApproachAnimation = Art.ApproachAnimation;
+            Skill.ApproachAnimationPlayRate = Art.ApproachAnimationPlayRate;
+        }
         // Restore the caster-relative origin when reusing a slash authored around an offset collision box.
         // 앞쪽으로 옮긴 판정 상자 기준의 참격 연출을 시전자 기준으로 되돌립니다.
         if (Art.bUseEffectCollision && Art.EffectTags.HasTag(ProjectACombatTags::Skill_Shape_Slash)) Skill.Vfx.RelativeTransform.AddToTranslation(Art.EffectOffset);

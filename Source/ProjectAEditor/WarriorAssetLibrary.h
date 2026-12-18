@@ -30,6 +30,9 @@ public:
     UFUNCTION(BlueprintCallable, Category = "ProjectA|Asset Authoring")
     static bool EnsureSelectedProfessionSlot(USkeleton* Skeleton);
 
+    UFUNCTION(BlueprintCallable, Category = "ProjectA|Asset Authoring")
+    static bool ConnectPostProcessInput(UAnimBlueprint* Blueprint);
+
     UFUNCTION(BlueprintPure, Category = "ProjectA|Asset Authoring")
     static bool ValidateCharacterPhysics(USkeletalMesh* Mesh);
 
