@@ -266,6 +266,17 @@ bool ACombatRoundCoordinator::InitializeFromCombat(ACombatManager* InManager, FT
         }
     }
     if (!CombatSkillPresentation::Prepare(GetWorld(), Skills, PreparedSkillVisualAssets, OutError)) return false;
+    CombatReport = FCombatReport();
+    CombatReport.bAutoBattle = bAutoBattle;
+    for (const FCombatRoundUnitView& Entry : View.Units)
+    {
+        const int32 Index = CombatReport.Units.AddDefaulted();
+        FCombatReportUnit& Unit = CombatReport.Units[Index];
+        Unit.bEnemy = Entry.bEnemy;
+        Unit.Name = Entry.Unit->RuntimeCharacterName.ToString();
+        if (Unit.Name.IsEmpty()) Unit.Name = FString::Printf(TEXT("%s %d"), Entry.bEnemy ? TEXT("적") : TEXT("아군"), Entry.UnitId);
+        Entry.Unit->GetAttributeSet()->OnCombatEffectResolved.BindUObject(this, &ACombatRoundCoordinator::RecordCombatEffect, Index);
+    }
     Actions.SetNum(View.Units.Num());
     for (int32 Index = 0; Index < Participants.Num(); ++Index)
     {
@@ -379,6 +390,7 @@ void ACombatRoundCoordinator::CleanupUnits()
         {
             UAS_Unit* Attributes = Entry.Unit->GetAttributeSet();
             if (Attributes && Attributes->OnLethalDamage.IsBoundToObject(this)) Attributes->OnLethalDamage.Unbind();
+            if (Attributes && Attributes->OnCombatEffectResolved.IsBoundToObject(this)) Attributes->OnCombatEffectResolved.Unbind();
             Entry.Unit->SetRoundCastMontage(nullptr);
             Entry.Unit->SetRoundMovementVelocity(FVector::ZeroVector);
             Entry.Unit->ForceNetUpdate();
@@ -1940,8 +1952,8 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         HandleEquipmentImpact(Index, SourceIndex, HitSkill, HealthBefore, ShieldBefore, bDirectDamage);
         RememberEquipmentHit(SourceIndex, Index, HitSkill, HealthBefore, bDirectDamage);
     }
-    if (Reflected > 0.f && Passives[Index].Use("Reflect", SimulationTime)) ApplyStatusDamage(SourceIndex, Target, ProjectACombatTags::Skill_Element_Physical, Reflected);
-    if (SplashPower > 0.f) ApplyStatusDamage(Splash, Source, ProjectACombatTags::Skill_Attack_Magic, SplashPower);
+    if (Reflected > 0.f && Passives[Index].Use("Reflect", SimulationTime)) ApplyStatusDamage(SourceIndex, Target, ProjectACombatTags::Skill_Element_Physical, Reflected, TEXT("피해 반사"));
+    if (SplashPower > 0.f) ApplyStatusDamage(Splash, Source, ProjectACombatTags::Skill_Attack_Magic, SplashPower, TEXT("마법 파편"));
     if (bEquipment && !Target->IsUnitAlive()) SpreadBurnOnDeath(Index);
     if (!Target->IsUnitAlive())
     {
@@ -2005,7 +2017,7 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         for (const int32 ShockIndex : ShockTargets)
         {
             ApplyStatusDamage(ShockIndex, Source, ProjectACombatTags::Status_Shocked, Damage);
-            if (bEcho) ApplyStatusDamage(ShockIndex, View.Units[EffectOwnerIndex].Unit, ProjectACombatTags::Status_Shocked, Damage * 0.6f);
+            if (bEcho) ApplyStatusDamage(ShockIndex, View.Units[EffectOwnerIndex].Unit, ProjectACombatTags::Status_Shocked, Damage * 0.6f, TEXT("감전 메아리"));
         }
     }
     if (Target->IsUnitAlive())
@@ -2120,7 +2132,17 @@ void ACombatRoundCoordinator::ApplyStatusesFromHit(int32 Index, const FCombatRou
     CombatStatusRules::SyncOwnedTags(Entry.Unit, Entry.Statuses);
 }
 
-void ACombatRoundCoordinator::ApplyStatusDamage(int32 Index, AUnitBase* Source, const FGameplayTag& Status, float Amount)
+void ACombatRoundCoordinator::RecordCombatEffect(int32 SourceId, const FText& Action, ECombatReportKind Kind, const FCombatReportEvent& Effect, int32 TargetIndex)
+{
+    if (bCleaningUp || View.Phase != ECombatRoundPhase::Resolving) return;
+    FCombatReportEvent Event = Effect;
+    Event.Seconds = static_cast<float>(SimulationTime);
+    Event.Round = View.RoundNumber;
+    const TCHAR* Fallback = Kind == ECombatReportKind::Damage ? TEXT("공격") : Kind == ECombatReportKind::Heal ? TEXT("회복") : TEXT("보호막");
+    CombatReport.Record(FindUnitIndex(SourceId), TargetIndex, Action.IsEmpty() ? FString(Fallback) : Action.ToString(), Kind, Event);
+}
+
+void ACombatRoundCoordinator::ApplyStatusDamage(int32 Index, AUnitBase* Source, const FGameplayTag& Status, float Amount, const TCHAR* Action)
 {
     if (!View.Units.IsValidIndex(Index) || !(Amount > 0.f)) return;
     FCombatRoundUnitView& Entry = View.Units[Index];
@@ -2140,7 +2162,16 @@ void ACombatRoundCoordinator::ApplyStatusDamage(int32 Index, AUnitBase* Source, 
     if (Status == ProjectACombatTags::Status_Shocked) StatusTags.AddTag(ProjectACombatTags::Skill_Element_Lightning);
     // Status damage reuses the GAS damage effect; a missing source makes the unit its own instigator.
     // 상태 피해는 GAS 피해 효과를 재사용하며 원인자가 없으면 유닛 자신을 원인자로 사용합니다.
-    if (!UCombatEffectLibrary::ApplyTaggedEffectToUnit(IsValid(Source) ? Source : Unit, Unit, UGE_Damage::StaticClass(), Amount, StatusTags)) return;
+    if (!Action)
+    {
+        if (Status == ProjectACombatTags::Status_Burning) Action = TEXT("화상");
+        else if (Status == ProjectACombatTags::Status_Poisoned) Action = TEXT("중독");
+        else if (Status == ProjectACombatTags::Status_Bleeding) Action = TEXT("출혈");
+        else if (Status == ProjectACombatTags::Status_Shocked) Action = TEXT("감전");
+        else Action = TEXT("상태 피해");
+    }
+    const bool bUnknown = !IsValid(Source);
+    if (!UCombatEffectLibrary::ApplyTaggedEffectToUnit(bUnknown ? Unit : Source, Unit, UGE_Damage::StaticClass(), Amount, StatusTags, FText::FromString(Action), bUnknown)) return;
     Entry.HP = Unit->GetAttributeSet() ? Unit->GetAttributeSet()->GetHP() : 0.f;
     UE_LOG(LogProjectA, Log, TEXT("[RoundStatus] Round=%d Time=%.2f Target=%d Status=%s Damage=%.1f / 상태 피해"), View.RoundNumber, SimulationTime, Entry.UnitId, *Status.ToString(), Amount);
     if (Unit->IsUnitAlive())

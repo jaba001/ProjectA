@@ -41,6 +41,8 @@ public:
     UPROPERTY()
     ECombatResult Result = ECombatResult::None;
     UPROPERTY()
+    FCombatReport CombatReport;
+    UPROPERTY()
     FSoftObjectPath Catalog;
     UPROPERTY()
     FCombatCheckpointData CombatCheckpoint;

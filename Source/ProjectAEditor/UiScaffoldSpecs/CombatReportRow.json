@@ -1,0 +1,30 @@
+{
+	"nativeClass": "UUserWidget",
+	"nativeHeaderPath": "Source/ProjectA/UI/Gameplay/EncounterResultWidget.h",
+	"nativeSourcePath": "Source/ProjectA/UI/Gameplay/EncounterResultLog.cpp",
+	"blueprintName": "WBP_CombatReportRow",
+	"assetPath": "/Game/User_JeHoon/UI/Gameplay",
+	"parentClass": "UUserWidget",
+	"generateNativeSource": false,
+	"widgets": [
+		{ "name": "RowSurface", "type": "Border", "parent": "" },
+		{ "name": "RowSize", "type": "SizeBox", "parent": "RowSurface", "heightOverride": 60, "padding": [0, 0, 0, 2] },
+		{ "name": "Cells", "type": "HorizontalBox", "parent": "RowSize", "horizontalAlignment": "Fill", "verticalAlignment": "Fill" },
+		{ "name": "Fit0", "type": "ScaleBox", "parent": "Cells", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "sizeRule": "Fill", "fill": 0.9, "padding": [6, 6, 6, 6] },
+		{ "name": "Cell0", "type": "ProjectATextBlock", "parent": "Fit0", "text": "—", "fontSize": 21 },
+		{ "name": "Fit1", "type": "ScaleBox", "parent": "Cells", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "sizeRule": "Fill", "fill": 1.55, "padding": [6, 6, 6, 6] },
+		{ "name": "Cell1", "type": "ProjectATextBlock", "parent": "Fit1", "text": "—", "fontSize": 21 },
+		{ "name": "Fit2", "type": "ScaleBox", "parent": "Cells", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "sizeRule": "Fill", "fill": 2.05, "padding": [6, 6, 6, 6] },
+		{ "name": "Cell2", "type": "ProjectATextBlock", "parent": "Fit2", "text": "—", "fontSize": 21 },
+		{ "name": "Fit3", "type": "ScaleBox", "parent": "Cells", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "sizeRule": "Fill", "fill": 1.55, "padding": [6, 6, 6, 6] },
+		{ "name": "Cell3", "type": "ProjectATextBlock", "parent": "Fit3", "text": "—", "fontSize": 21 },
+		{ "name": "Fit4", "type": "ScaleBox", "parent": "Cells", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "sizeRule": "Fill", "fill": 1.05, "padding": [6, 6, 6, 6] },
+		{ "name": "Cell4", "type": "ProjectATextBlock", "parent": "Fit4", "text": "—", "fontSize": 21 },
+		{ "name": "Fit5", "type": "ScaleBox", "parent": "Cells", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "sizeRule": "Fill", "fill": 1.05, "padding": [6, 6, 6, 6] },
+		{ "name": "Cell5", "type": "ProjectATextBlock", "parent": "Fit5", "text": "—", "fontSize": 21 },
+		{ "name": "Fit6", "type": "ScaleBox", "parent": "Cells", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "sizeRule": "Fill", "fill": 1.33, "padding": [6, 6, 6, 6] },
+		{ "name": "Cell6", "type": "ProjectATextBlock", "parent": "Fit6", "text": "—", "fontSize": 21 },
+		{ "name": "Fit7", "type": "ScaleBox", "parent": "Cells", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "sizeRule": "Fill", "fill": 0.8, "padding": [6, 6, 6, 6] },
+		{ "name": "Cell7", "type": "ProjectATextBlock", "parent": "Fit7", "text": "—", "fontSize": 21 }
+	]
+}

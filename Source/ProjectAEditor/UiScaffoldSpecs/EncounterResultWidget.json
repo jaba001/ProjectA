@@ -81,6 +81,31 @@
 				24,
 				12
 			]
-		}
+		},
+		{ "name": "Button_ShowCombatLog", "type": "Button", "parent": "ContentBox", "bind": true, "horizontalAlignment": "Fill", "padding": [0, 12, 0, 0], "collapsed": true },
+		{ "name": "Text_ShowCombatLog", "type": "ProjectATextBlock", "parent": "Button_ShowCombatLog", "text": "전투 상세 기록", "fontSize": 20, "padding": [24, 12, 24, 12] },
+		{ "name": "CombatLogFit", "type": "ScaleBox", "parent": "RootOverlay", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "padding": [44, 138, 44, 42], "bind": true, "collapsed": true },
+		{ "name": "CombatLogSize", "type": "SizeBox", "parent": "CombatLogFit", "widthOverride": 1600, "heightOverride": 860 },
+		{ "name": "CombatLogPanel", "type": "Border", "parent": "CombatLogSize", "horizontalAlignment": "Fill", "verticalAlignment": "Fill" },
+		{ "name": "CombatLogContent", "type": "VerticalBox", "parent": "CombatLogPanel", "padding": [44, 36, 44, 36] },
+		{ "name": "LogTop", "type": "HorizontalBox", "parent": "CombatLogContent", "horizontalAlignment": "Fill" },
+		{ "name": "Text_LogTitle", "type": "ProjectATextBlock", "parent": "LogTop", "text": "전투 상세 기록", "fontSize": 34 },
+		{ "name": "Text_LogCount", "type": "ProjectATextBlock", "parent": "LogTop", "sizeRule": "Fill", "horizontalAlignment": "Left", "padding": [32, 0, 0, 0], "bind": true,
+			"fontSize": 19, "color": [0.65, 0.79, 0.73, 1] },
+		{ "name": "Button_CloseCombatLog", "type": "Button", "parent": "LogTop", "bind": true },
+		{ "name": "Text_CloseCombatLog", "type": "ProjectATextBlock", "parent": "Button_CloseCombatLog", "text": "결과로 돌아가기", "fontSize": 20, "padding": [24, 12, 24, 12] },
+		{ "name": "LogTabs", "type": "HorizontalBox", "parent": "CombatLogContent", "horizontalAlignment": "Fill", "padding": [0, 22, 0, 18] },
+		{ "name": "Button_LogUnits", "type": "Button", "parent": "LogTabs", "bind": true, "horizontalAlignment": "Fill", "sizeRule": "Fill", "padding": [0, 0, 6, 0] },
+		{ "name": "Text_LogUnits", "type": "ProjectATextBlock", "parent": "Button_LogUnits", "text": "유닛별 합계", "fontSize": 20, "padding": [24, 12, 24, 12] },
+		{ "name": "Button_LogActions", "type": "Button", "parent": "LogTabs", "bind": true, "horizontalAlignment": "Fill", "sizeRule": "Fill", "padding": [6, 0, 6, 0] },
+		{ "name": "Text_LogActions", "type": "ProjectATextBlock", "parent": "Button_LogActions", "text": "공격·효과별 내역", "fontSize": 20, "padding": [24, 12, 24, 12] },
+		{ "name": "Button_LogEvents", "type": "Button", "parent": "LogTabs", "bind": true, "horizontalAlignment": "Fill", "sizeRule": "Fill", "padding": [6, 0, 0, 0] },
+		{ "name": "Text_LogEvents", "type": "ProjectATextBlock", "parent": "Button_LogEvents", "text": "시간순 기록", "fontSize": 20, "padding": [24, 12, 24, 12] },
+		{ "name": "LogFilterSize", "type": "SizeBox", "parent": "LogTabs", "widthOverride": 322, "verticalAlignment": "Fill", "padding": [16, 0, 0, 0], "collapsed": true, "bind": true },
+		{ "name": "LogUnitFilter", "type": "DemonicComboBoxString", "parent": "LogFilterSize", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true },
+		{ "name": "CombatLogHeader", "type": "VerticalBox", "parent": "CombatLogContent", "horizontalAlignment": "Fill", "padding": [0, 0, 16, 4], "bind": true },
+		{ "name": "CombatLogRows", "type": "ScrollBox", "parent": "CombatLogContent", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true, "sizeRule": "Fill" },
+		{ "name": "Text_LogNote", "type": "ProjectATextBlock", "parent": "CombatLogContent", "horizontalAlignment": "Left", "padding": [0, 16, 0, 0], "bind": true,
+			"fontSize": 18, "color": [0.64, 0.76, 0.7, 1] }
 	]
 }

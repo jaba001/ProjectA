@@ -944,7 +944,7 @@ AUnitBase* CombatSkillVariants::Advance(FState& State, FCombatRoundView& View, i
                     || Other.bEnemy == View.Units[Index].bEnemy) continue;
                 const FVector Point = Other.Unit->GetActorLocation();
                 if (FVector::DistSquared2D(Hit.Position, Point) > 40000.0 || !ClearPath(Source, Hit.Position, Point)) continue;
-                UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source, Other.Unit, UGE_Damage::StaticClass(), Hit.Power, FGameplayTagContainer(Hit.Effect));
+                UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source, Other.Unit, UGE_Damage::StaticClass(), Hit.Power, FGameplayTagContainer(Hit.Effect), Hit.Action);
                 Other.HP = Other.Unit->GetAttributeSet()->GetHP();
             }
         }
@@ -953,7 +953,7 @@ AUnitBase* CombatSkillVariants::Advance(FState& State, FCombatRoundView& View, i
             const bool bShield = Hit.Effect == ProjectACombatTags::Skill_Effect_Shield;
             const float Value = bShield ? FMath::Max(0.f, Hit.Power - Target->Unit->GetAttributeSet()->GetShield()) : Hit.Power;
             UClass* Effect = bShield ? UGE_Shield::StaticClass() : UGE_Heal::StaticClass();
-            if (Value > 0.f) UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source, Target->Unit, Effect, Value, FGameplayTagContainer(Hit.Effect));
+            if (Value > 0.f) UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source, Target->Unit, Effect, Value, FGameplayTagContainer(Hit.Effect), Hit.Action);
             Target->HP = Target->Unit->GetAttributeSet()->GetHP();
         }
         State.Delayed.RemoveAtSwap(Pending);
@@ -991,7 +991,7 @@ void CombatSkillVariants::BeforeHit(TMap<int32, FState>& States, FCombatRoundVie
         {
             Skill.Power *= 0.6f;
             const FGameplayTag Type = bShield ? ProjectACombatTags::Skill_Effect_Shield.GetTag() : ProjectACombatTags::Skill_Effect_Heal.GetTag();
-            State.Delayed.Add({Target.UnitId, Target.Unit->GetActorLocation(), Now + 2.0, Skill.Power, Type});
+            State.Delayed.Add({Target.UnitId, Target.Unit->GetActorLocation(), Now + 2.0, Skill.Power, Type, Skill.Name});
         }
         return;
     }
@@ -1007,7 +1007,7 @@ void CombatSkillVariants::BeforeHit(TMap<int32, FState>& States, FCombatRoundVie
             Skill.StatusApplications.RemoveAt(Burn);
             Skill.Power *= 0.8f;
             State.CenserReady = Now + 4.0;
-            State.Delayed.Add({Target.UnitId, Target.Unit->GetActorLocation(), Now + 2.0, Power, ProjectACombatTags::Skill_Element_Fire});
+            State.Delayed.Add({Target.UnitId, Target.Unit->GetActorLocation(), Now + 2.0, Power, ProjectACombatTags::Skill_Element_Fire, Skill.Name});
         }
     }
     if (State.bFirstHit && Tags.HasTag(EquipHunt))

@@ -5,6 +5,9 @@
 #include "AbilitySystemComponent.h"
 #include "AS_Unit.generated.h"
 
+enum class ECombatReportKind : uint8;
+struct FCombatReportEvent;
+
 #define ATTRIBUTE_ACCESSORS(ClassName, PropertyName) \
 GAMEPLAYATTRIBUTE_PROPERTY_GETTER(ClassName, PropertyName) \
 GAMEPLAYATTRIBUTE_VALUE_GETTER(PropertyName) \
@@ -25,6 +28,9 @@ public:
     // 현재 전투에서 보호막을 소모하기 전에 치명적인 피해 효과를 처리할 수 있습니다.
     DECLARE_DELEGATE_TwoParams(FOnLethalDamage, const UAS_Unit*, float&);
     FOnLethalDamage OnLethalDamage;
+
+    DECLARE_DELEGATE_FourParams(FOnCombatEffectResolved, int32, const FText&, ECombatReportKind, const FCombatReportEvent&);
+    FOnCombatEffectResolved OnCombatEffectResolved;
 
     // Current hit points.
     // 현재 체력입니다.

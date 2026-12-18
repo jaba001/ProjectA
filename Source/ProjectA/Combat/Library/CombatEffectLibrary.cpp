@@ -1,5 +1,6 @@
 #include "Combat/Library/CombatEffectLibrary.h"
 #include "ProjectA.h"
+#include "Combat/Round/CombatReport.h"
 #include "AbilitySystemComponent.h"
 #include "GameplayEffect.h"
 #include "GameplayTagContainer.h"
@@ -12,7 +13,8 @@ bool UCombatEffectLibrary::ApplyDamageToUnit(AUnitBase* SourceUnit, AUnitBase* T
     return ApplyTaggedEffectToUnit(SourceUnit, TargetUnit, DamageEffectClass, DamageAmount, FGameplayTagContainer());
 }
 
-bool UCombatEffectLibrary::ApplyTaggedEffectToUnit(AUnitBase* SourceUnit, AUnitBase* TargetUnit, TSubclassOf<UGameplayEffect> EffectClass, float Power, const FGameplayTagContainer& AssetTags)
+bool UCombatEffectLibrary::ApplyTaggedEffectToUnit(AUnitBase* SourceUnit, AUnitBase* TargetUnit, TSubclassOf<UGameplayEffect> EffectClass, float Power,
+    const FGameplayTagContainer& AssetTags, const FText& Action, bool bUnattributed)
 {
     if (!IsValid(SourceUnit) || !IsValid(TargetUnit) || !SourceUnit->HasAuthority() || !TargetUnit->HasAuthority() || SourceUnit->GetWorld() != TargetUnit->GetWorld() || !FMath::IsFinite(Power) || Power < 0.0f)
     {
@@ -75,6 +77,10 @@ bool UCombatEffectLibrary::ApplyTaggedEffectToUnit(AUnitBase* SourceUnit, AUnitB
     SpecHandle.Data->SetSetByCallerMagnitude(ProjectACombatTags::Data_Heal, bHeal ? Power : 0.0f);
     SpecHandle.Data->SetSetByCallerMagnitude(ProjectACombatTags::Data_Shield, bShield ? Power : 0.0f);
 
+    const UAS_Unit* Attributes = TargetUnit->GetAttributeSet();
+    const bool bRecord = Attributes && Attributes->OnCombatEffectResolved.IsBound();
+    const float BeforeHP = bRecord ? Attributes->GetHP() : 0.f;
+    const float BeforeShield = bRecord ? Attributes->GetShield() : 0.f;
     const FActiveGameplayEffectHandle AppliedHandle = SourceASC->ApplyGameplayEffectSpecToTarget(*SpecHandle.Data.Get(), TargetASC);
 
     // Instant effects have no active handle; the application result still records rejection by GAS filters.
@@ -85,6 +91,22 @@ bool UCombatEffectLibrary::ApplyTaggedEffectToUnit(AUnitBase* SourceUnit, AUnitB
         return false;
     }
 
+    // Observe the committed GAS delta, including absorption and clamping. A nested guard grant records its own gain.
+    // 보호막 흡수와 체력 제한을 반영한 GAS 확정 변화만 기록합니다. 생존 효과가 부여한 보호막은 해당 효과가 따로 기록합니다.
+    if (bRecord)
+    {
+        FCombatReportEvent Event;
+        const ECombatReportKind Kind = bHeal ? ECombatReportKind::Heal : bShield ? ECombatReportKind::Shield : ECombatReportKind::Damage;
+        if (bHeal) Event.Amount = Attributes->GetHP() - BeforeHP;
+        else if (bShield) Event.Amount = Attributes->GetShield() - BeforeShield;
+        else
+        {
+            Event.Amount = FMath::Max(0.f, BeforeHP - Attributes->GetHP());
+            Event.Absorbed = FMath::Max(0.f, BeforeShield - Attributes->GetShield());
+            Event.bKill = BeforeHP > 0.f && Attributes->GetHP() <= 0.f;
+        }
+        Attributes->OnCombatEffectResolved.ExecuteIfBound(bUnattributed ? INDEX_NONE : SourceUnit->UnitIndex, Action, Kind, Event);
+    }
     return true;
 }
 

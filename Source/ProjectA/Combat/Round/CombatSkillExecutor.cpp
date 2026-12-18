@@ -210,7 +210,7 @@ bool CombatSkillExecution::ApplyEffect(AUnitBase* Source, AUnitBase* Target, con
         else if (Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Shield)) EffectClass = UGE_Shield::StaticClass();
         else EffectClass = UGE_Damage::StaticClass();
     }
-    return UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source, Target, EffectClass, Skill.Power, Skill.EffectTags);
+    return UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source, Target, EffectClass, Skill.Power, Skill.EffectTags, Skill.Name);
 }
 
 CombatSkillExecution::FReleaseResult CombatSkillExecution::Release(const FReleaseContext& Context, const TArray<FCombatRoundUnitView>& Units, const FCombatRoundSkill& Skill, TFunctionRef<void(AUnitBase*)> OnHit, TFunctionRef<void(ACombatRoundProjectile*)> RegisterProjectile, TFunction<void(ACombatSkillEffectActor*)> RegisterEffect)

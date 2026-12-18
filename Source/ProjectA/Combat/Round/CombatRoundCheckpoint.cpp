@@ -31,6 +31,7 @@ bool ACombatRoundCoordinator::CapturePlanningCheckpoint(FCombatCheckpointData& O
     Candidate.NodeId = Run->GetCurrentNodeId();
     Candidate.EncounterId = Run->GetCurrentEncounterId();
     Candidate.RoundNumber = View.RoundNumber;
+    Candidate.Report = CombatReport;
     Candidate.PlanRevision = View.PlanRevision;
     if (Run->HasCombatCheckpoint())
     {
@@ -204,6 +205,7 @@ bool ACombatRoundCoordinator::RestorePlanningCheckpoint(const FCombatCheckpointD
         Actions[Index].OriginalLocation = Unit->GetActorLocation();
         Unit->ForceNetUpdate();
     }
+    if (Checkpoint.Report.Units.Num() == View.Units.Num()) CombatReport = Checkpoint.Report;
     Accumulator = SimulationTime = MontageClock = 0.0;
     bLockRetryBlocked = false;
     bHumanReadyPersisted = View.Units.ContainsByPredicate([](const FCombatRoundUnitView& Entry) { return Entry.OwnerSlot > 0 && Entry.bReady; });

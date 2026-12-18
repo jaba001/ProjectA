@@ -5,6 +5,8 @@
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Combat/Round/CombatRoundCoordinator.h"
 #include "Components/Button.h"
+#include "Components/ComboBoxString.h"
+#include "Components/ScrollBox.h"
 #include "Controller/GameplayPlayerController.h"
 #include "Controller/MainMenuPlayerController.h"
 #include "Editor.h"
@@ -191,7 +193,8 @@ namespace UiLayoutScreenshots
                     if (!Check(Offers.Num() > 0, TEXT("The encounter offers at least one branch."))) return End();
                     // After one shop visit, accept the town quest so the review reaches the map and combat screens.
                     // 상점을 한 번 본 뒤에는 마을 퀘스트를 받아 지도와 전투 화면까지 진행합니다.
-                    if (bCapturedShop) Controller->RequestLeaveRunEncounter();
+                    if (bCapturedShop && FParse::Param(FCommandLine::Get(), TEXT("ProjectAPvpResultReview"))) Controller->RequestSkipPveQuest();
+                    else if (bCapturedShop) Controller->RequestLeaveRunEncounter();
                     else Controller->RequestSelectRunEncounter(Offers[0].EncounterId);
                 }
                 else
@@ -217,7 +220,8 @@ namespace UiLayoutScreenshots
                 bCapturedMap = true;
                 const FRunNodeDefinition* Next = Run->GetNodes().FindByPredicate([Run](const FRunNodeDefinition& Node) { return Run->CanStartNode(Node.NodeId); });
                 if (!Check(Next != nullptr, TEXT("A PvE node is available."))) return End();
-                Controller->RequestStartNode(Next->NodeId, RunPveDifficulty::GetMediumTag());
+                if (FParse::Param(FCommandLine::Get(), TEXT("ProjectAPvpResultReview"))) Controller->RequestStartNode(Next->NodeId);
+                else Controller->RequestStartNode(Next->NodeId, RunPveDifficulty::GetMediumTag());
                 ResetWarm();
                 StageStarted = FPlatformTime::Seconds();
                 return false;
@@ -236,7 +240,11 @@ namespace UiLayoutScreenshots
                     return false;
                 }
                 const ACombatRoundCoordinator* Round = Controller->GetRoundCoordinator();
-                if (!Round || Round->GetView().Phase != ECombatRoundPhase::Planning || !Controller->IsRoundInputEnabled() || !Warm(World, 60, 2.f)) return false;
+                if (!Round) return false;
+                const bool bPlanning = Round->GetView().Phase == ECombatRoundPhase::Planning && Controller->IsRoundInputEnabled();
+                const bool bRunning = Round->IsAutoBattle() && Round->GetView().Phase == ECombatRoundPhase::Resolving;
+                if ((!bPlanning && !bRunning)
+                    || !Warm(World, 60, 2.f)) return false;
                 if (!Capture(World, TEXT("10_Combat"))) return End();
                 bCapturedCombat = true;
                 ResetWarm();
@@ -245,15 +253,47 @@ namespace UiLayoutScreenshots
             }
             if (bCapturedCombat && (Phase == ERunPhase::Result || Phase == ERunPhase::Defeat || Phase == ERunPhase::Complete))
             {
-                if (!RunEncounterPIE::PresentationReady(Controller.Get(), RunEncounterPIE::FindActiveScreen<UEncounterResultWidget>(Controller.Get()))) return false;
+                UEncounterResultWidget* Result = RunEncounterPIE::FindActiveScreen<UEncounterResultWidget>(Controller.Get());
+                if (!RunEncounterPIE::PresentationReady(Controller.Get(), Result)) return false;
                 if (!bResultVisible)
                 {
                     ResetWarm();
                     bResultVisible = true;
                 }
-                if (!Warm(World, 30, 1.5f)) return false;
-                if (!Capture(World, TEXT("12_Result"))) return End();
-                return End();
+                if (!Warm(World, LogPage == 0 ? 30 : 6, LogPage == 0 ? 1.5f : 0.2f)) return false;
+                const FCombatReport& Report = Run->GetCombatReport();
+                if (!Check(!Report.Events.IsEmpty(), TEXT("실제 전투 효과가 결과에 남는다"))) return End();
+                UScrollBox* Rows = Cast<UScrollBox>(Result->GetWidgetFromName(TEXT("CombatLogRows")));
+                if (!Check(Rows != nullptr, TEXT("전투 기록 목록이 있다"))) return End();
+                if (LogPage > 0)
+                {
+                    const int32 Count = LogPage == 1 ? Report.Units.Num() : LogPage == 2 ? Report.Lines.Num() : Report.Events.Num();
+                    if (!Check(RunEncounterPIE::IsWidgetVisible(Rows) && Rows->GetChildrenCount() == Count, TEXT("열린 탭과 기록 행 수가 일치한다"))) return End();
+                }
+                if (LogPage == 2)
+                {
+                    UComboBoxString* Filter = Cast<UComboBoxString>(Result->GetWidgetFromName(TEXT("LogUnitFilter")));
+                    if (!Check(Filter && Filter->GetOptionCount() == Report.Units.Num() + 1, TEXT("참여 유닛별 필터가 있다"))) return End();
+                    int32 Expected = 0;
+                    for (const FCombatReportLine& Line : Report.Lines) if (Line.Source == 0 || Line.Target == 0) ++Expected;
+                    Filter->SetSelectedIndex(1);
+                    if (!Check(Rows->GetChildrenCount() == Expected, TEXT("첫 유닛이 주고받은 효과만 표시한다"))) return End();
+                    Filter->SetSelectedIndex(0);
+                    if (!Check(Rows->GetChildrenCount() == Report.Lines.Num(), TEXT("전체 유닛으로 복귀한다"))) return End();
+                }
+                const TCHAR* Shots[] = {TEXT("12_Result"), TEXT("13_Units"), TEXT("14_Actions"), TEXT("15_Events")};
+                const TCHAR* Buttons[] = {TEXT("Button_ShowCombatLog"), TEXT("Button_LogActions"), TEXT("Button_LogEvents"), TEXT("Button_CloseCombatLog")};
+                if (!Capture(World, Shots[LogPage])) return End();
+                if (!Check(RunEncounterPIE::IsWidgetVisible(Result->GetWidgetFromName(Buttons[LogPage])), TEXT("활성 화면에 로그 조작 버튼이 표시된다"))) return End();
+                if (!Click(Result, Buttons[LogPage])) return End();
+                if (++LogPage == UE_ARRAY_COUNT(Shots))
+                {
+                    Check(!RunEncounterPIE::IsWidgetVisible(Rows) && RunEncounterPIE::IsWidgetVisible(Result->GetWidgetFromName(TEXT("Text_Result"))), TEXT("로그를 닫으면 결과로 돌아간다"));
+                    Test->AddInfo(FString::Printf(TEXT("전투 기록 유닛 %d명, 집계 %d행, 효과 %d건"), Report.Units.Num(), Report.Lines.Num(), Report.TotalEvents));
+                    return End();
+                }
+                ResetWarm();
+                return false;
             }
             return false;
         }
@@ -402,6 +442,7 @@ namespace UiLayoutScreenshots
         bool bCapturedCombat = false;
         bool bCapturedAutoBattle = false;
         bool bResultVisible = false;
+        int32 LogPage = 0;
     };
 }
 

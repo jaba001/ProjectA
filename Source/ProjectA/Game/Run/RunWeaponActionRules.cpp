@@ -83,13 +83,13 @@ namespace RunWeaponActionRules
         return Value;
     }
 
-    void Secondary(AUnitBase* Source, FCombatRoundUnitView& Target, FGameplayTag Effect, float Power)
+    void Secondary(const FCombatRoundSkill& Skill, AUnitBase* Source, FCombatRoundUnitView& Target, FGameplayTag Effect, float Power)
     {
         if (!IsLiving(Target) || Power <= 0.f) return;
         UClass* Class = UGE_Damage::StaticClass();
         if (Effect == ProjectACombatTags::Skill_Effect_Shield) Class = UGE_Shield::StaticClass();
         if (Effect == ProjectACombatTags::Skill_Effect_Heal) Class = UGE_Heal::StaticClass();
-        if (UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source, Target.Unit, Class, Power, FGameplayTagContainer(Effect))) Target.HP = Target.Unit->GetAttributeSet()->GetHP();
+        if (UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source, Target.Unit, Class, Power, FGameplayTagContainer(Effect), Skill.Name)) Target.HP = Target.Unit->GetAttributeSet()->GetHP();
     }
 
     void ApplyNearby(FCombatRoundView& View, FCombatRoundUnitView& Source, const FCombatRoundUnitView& Center, const FCombatRoundSkill& Skill)
@@ -126,7 +126,7 @@ namespace RunWeaponActionRules
         for (int32 Index = 0; Index < FMath::Min(Limit, Nearby.Num()); ++Index)
         {
             FCombatRoundUnitView& Other = View.Units[Nearby[Index]];
-            if (bStorm) Secondary(Source.Unit, Other, Skill_Effect_Damage, 12.f);
+            if (bStorm) Secondary(Skill, Source.Unit, Other, Skill_Effect_Damage, 12.f);
             if (!IsLiving(Other)) continue;
             const FGameplayTag Status = bStorm ? Status_Shocked : bNet ? Status_Chilled : Status_Burning;
             CombatStatusRules::AddValueStatus(Other.Statuses, Status, bStorm ? 6 : bNet ? 2 : 3, Tuning);
@@ -340,8 +340,8 @@ void RunWeaponActives::AfterHit(FCombatRoundView& View, AUnitBase* Source, FComb
     if (Has(Skill, TEXT("Skill.Active.Finish")) && !Target.Unit->IsUnitAlive()) Caster->NextApproachUntil = View.ElapsedSeconds + 3.f;
     if (Has(Skill, TEXT("Skill.Active.Solar")))
     {
-        if (Caster->WeaponHitCount == 2) Secondary(Source, *Caster, Skill_Effect_Shield, 16.f);
-        if (Caster->WeaponHitCount == 3) Secondary(Source, *Caster, Skill_Effect_Shield, 8.f);
+        if (Caster->WeaponHitCount == 2) Secondary(Skill, Source, *Caster, Skill_Effect_Shield, 16.f);
+        if (Caster->WeaponHitCount == 3) Secondary(Skill, Source, *Caster, Skill_Effect_Shield, 8.f);
     }
     if (Has(Skill, TEXT("Skill.Active.Brace"))) Caster->BraceUntil = View.ElapsedSeconds + 3.f;
     if (Has(Skill, TEXT("Skill.Active.Bell"))) Caster->StoredDirectLoss = 0.f;
@@ -353,13 +353,13 @@ void RunWeaponActives::AfterHit(FCombatRoundView& View, AUnitBase* Source, FComb
     if (Has(Skill, TEXT("Skill.Active.Rend"))) Consume(Target, Status_Bleeding, 2, 2);
     if (Has(Skill, TEXT("Skill.Active.Lava")) && Caster->Command.TargetUnitId == Target.UnitId) Consume(Target, Status_Burning, 4);
     if (Has(Skill, TEXT("Skill.Active.Shatter"))) Consume(Target, Status_Chilled, 3, 3);
-    if (Has(Skill, TEXT("Skill.Active.Cover"))) Secondary(Source, *Caster, Skill_Effect_Shield, 12.f);
+    if (Has(Skill, TEXT("Skill.Active.Cover"))) Secondary(Skill, Source, *Caster, Skill_Effect_Shield, 12.f);
     if (Has(Skill, TEXT("Skill.Active.Extract")))
     {
         const int32 Poison = Consume(Target, Status_Poisoned, 4, 2);
         if (Poison < 2) return;
-        Secondary(Source, Target, Skill_Effect_Damage, Poison == 4 ? 18.f : Poison == 3 ? 13.f : 9.f);
-        Secondary(Source, *Caster, Skill_Effect_Heal, Poison == 4 ? 6.f : Poison == 3 ? 4.f : 3.f);
+        Secondary(Skill, Source, Target, Skill_Effect_Damage, Poison == 4 ? 18.f : Poison == 3 ? 13.f : 9.f);
+        Secondary(Skill, Source, *Caster, Skill_Effect_Heal, Poison == 4 ? 6.f : Poison == 3 ? 4.f : 3.f);
     }
     if (Has(Skill, TEXT("Skill.Active.Bank")))
     {
@@ -368,7 +368,7 @@ void RunWeaponActives::AfterHit(FCombatRoundView& View, AUnitBase* Source, FComb
         for (FCombatRoundUnitView& Enemy : View.Units)
         {
             if (Enemy.bEnemy == Target.bEnemy && IsLiving(Enemy)
-                && Distance(Enemy, Target) <= 200.0) Secondary(Source, Enemy, Skill_Effect_Damage, 6.f + 2.f * Burn);
+                && Distance(Enemy, Target) <= 200.0) Secondary(Skill, Source, Enemy, Skill_Effect_Damage, 6.f + 2.f * Burn);
         }
     }
     const bool bDrain = Has(Skill, TEXT("Skill.Active.Drain"));
@@ -383,5 +383,5 @@ void RunWeaponActives::AfterHit(FCombatRoundView& View, AUnitBase* Source, FComb
         if (!bDrain && Distance(Ally, Target) > 400.0) continue;
         if (!Lowest || HPFraction(Ally) < HPFraction(*Lowest)) Lowest = &Ally;
     }
-    if (Lowest) Secondary(Source, *Lowest, Skill_Effect_Heal, bDrain ? 14.f : 10.f);
+    if (Lowest) Secondary(Skill, Source, *Lowest, Skill_Effect_Heal, bDrain ? 14.f : 10.f);
 }

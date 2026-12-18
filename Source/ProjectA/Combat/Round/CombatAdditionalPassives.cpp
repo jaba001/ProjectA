@@ -247,6 +247,6 @@ void ACombatRoundCoordinator::FinishAdditionalEquipment(int32 Index, const FComb
         if (GetWorld()->LineTraceTestByChannel(Extra.HeavyOrigin, Point, ECC_WorldDynamic, Params, CombatCollisionPolicy::WorldResponses())) continue;
         // Reuse the non-triggering GAS damage path so the shockwave cannot recursively apply on-hit effects.
         // 적중 효과 없는 GAS 피해 경로를 재사용해 충격파가 다른 적중 발동을 일으키지 않게 합니다.
-        ApplyStatusDamage(Other, Source.Unit, ProjectACombatTags::Skill_Element_Physical, Extra.HeavyPower * State.Amount("AnvilShock"));
+        ApplyStatusDamage(Other, Source.Unit, ProjectACombatTags::Skill_Element_Physical, Extra.HeavyPower * State.Amount("AnvilShock"), TEXT("모루 충격"));
     }
 }

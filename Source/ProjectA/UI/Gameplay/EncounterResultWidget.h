@@ -3,9 +3,14 @@
 #include "CoreMinimal.h"
 #include "CommonActivatableWidget.h"
 #include "Types/CombatResult.h"
+#include "Combat/Round/CombatReport.h"
 #include "EncounterResultWidget.generated.h"
 
 class UButton;
+class UBorder;
+class UDemonicComboBoxString;
+class UScaleBox;
+class UScrollBox;
 class UImage;
 class USizeBox;
 class UTextBlock;
@@ -35,6 +40,8 @@ public:
 
 protected:
     virtual void NativeOnInitialized() override;
+    virtual void NativeOnDeactivated() override;
+    virtual FReply NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 
     UPROPERTY(meta = (BindWidgetOptional))
     TObjectPtr<UTextBlock> Text_Result;
@@ -48,6 +55,78 @@ protected:
     TObjectPtr<UButton> Button_MainMenu;
 
 private:
+    enum class ELogPage : uint8
+    {
+        Units,
+        Actions,
+        Events
+    };
+
+    void InitializeCombatLog();
+    void PresentCombatLog(ELogPage Page);
+    FCombatReport Report;
+    ELogPage ActiveLogPage = ELogPage::Units;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<USizeBox> LogFilterSize;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UDemonicComboBoxString> LogUnitFilter;
+
+    UFUNCTION()
+    void HandleLogFilter(FString Value, ESelectInfo::Type SelectionType);
+
+    UPROPERTY(Transient)
+    TObjectPtr<UBorder> ResultFrame;
+
+    UPROPERTY(Transient)
+    TSubclassOf<UUserWidget> ReportRowClass;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UButton> Button_ShowCombatLog;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UButton> Button_CloseCombatLog;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UButton> Button_LogUnits;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UButton> Button_LogActions;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UButton> Button_LogEvents;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UScaleBox> CombatLogFit;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UVerticalBox> CombatLogHeader;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UScrollBox> CombatLogRows;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UTextBlock> Text_LogNote;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UTextBlock> Text_LogCount;
+
+    UFUNCTION()
+    void OpenCombatLog();
+
+    UFUNCTION()
+    void CloseCombatLog();
+
+    UFUNCTION()
+    void ShowLogUnits();
+
+    UFUNCTION()
+    void ShowLogActions();
+
+    UFUNCTION()
+    void ShowLogEvents();
+
     bool bContinueAllowed = true;
     bool bRewardsComplete = true;
     bool bRewardSelectionAllowed = false;

@@ -124,6 +124,7 @@ public:
 
     UFUNCTION(BlueprintPure, Category = "Run")
     ECombatResult GetLastResult() const { return LastResult; }
+    const FCombatReport& GetCombatReport() const { return CombatReport; }
 
     UFUNCTION(BlueprintPure, Category = "Run")
     FName GetCurrentNodeId() const { return CurrentNodeId; }
@@ -140,7 +141,8 @@ public:
     // Publish final party HP in the same durable transaction as the encounter result.
     // 전투 결과와 같은 저장 트랜잭션에서 파티의 최종 HP를 공개합니다.
     bool CompleteEncounter(ECombatResult Result, const TMap<int32, float>& FinalPartyHP);
-    bool CompleteEncounter(ECombatResult Result, const TMap<int32, float>& FinalPartyHP, const TMap<int32, TArray<FRunConsumableStack>>& FinalConsumables, const TMap<int32, float>* FinalPartyMP = nullptr);
+    bool CompleteEncounter(ECombatResult Result, const TMap<int32, float>& FinalPartyHP, const TMap<int32, TArray<FRunConsumableStack>>& FinalConsumables,
+        const TMap<int32, float>* FinalPartyMP = nullptr, const FCombatReport* Report = nullptr);
     bool AbortEncounter();
     bool ContinueRun();
     bool CanContinueAfterRewards() const;
@@ -331,4 +333,7 @@ private:
 
     UPROPERTY(Transient)
     ECombatResult LastResult = ECombatResult::None;
+
+    UPROPERTY(Transient)
+    FCombatReport CombatReport;
 };

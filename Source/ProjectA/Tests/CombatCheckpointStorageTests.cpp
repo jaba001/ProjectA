@@ -472,10 +472,15 @@ bool FCombatCheckpointTerminalTest::RunTest(const FString& Parameters)
     const FCombatCheckpointData Checkpoint = Fixture.Run->GetCombatCheckpoint();
     const TArray<uint8> CombatBytes = Fixture.ReadBytes();
     Fixture.Run->UpdatePartyMemberHP(0, 61.0f);
+    FCombatReport Report;
+    Report.Units.SetNum(2);
+    FCombatReportEvent Impact;
+    Impact.Amount = 39.f;
+    Report.Record(1, 0, TEXT("강타"), ECombatReportKind::Damage, Impact);
     int32 Events = 0;
     Fixture.Run->OnRunStateChanged.AddLambda([&Events]() { ++Events; });
     FRunCheckpointStorage::FailNextWriteForTesting();
-    TestFalse(TEXT("Failed terminal write does not complete the encounter"), Fixture.Run->CompleteEncounter(ECombatResult::Victory));
+    TestFalse(TEXT("Failed terminal write does not complete the encounter"), Fixture.Run->CompleteEncounter(ECombatResult::Victory, {}, {}, nullptr, &Report));
     TestTrue(TEXT("Failed terminal write retains combat phase"), Fixture.Run->GetPhase() == ERunPhase::Combat);
     TestTrue(TEXT("Failed terminal write retains no published result"), Fixture.Run->GetLastResult() == ECombatResult::None);
     TestTrue(TEXT("Failed terminal write rolls back node completion"), Fixture.Run->GetCompletedNodes().IsEmpty());
@@ -483,7 +488,8 @@ bool FCombatCheckpointTerminalTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Failed terminal write preserves the precombat file"), Fixture.ReadBytes() == CombatBytes);
     TestFalse(TEXT("Terminal storage error is retained"), Fixture.Run->GetSaveError().IsEmpty());
     TestEqual(TEXT("Failed result publishes no event"), Events, 0);
-    TestTrue(TEXT("The same terminal result retries successfully"), Fixture.Run->CompleteEncounter(ECombatResult::Victory));
+    TestTrue(TEXT("결과 저장 전에는 전투 기록을 공개하지 않는다"), Fixture.Run->GetCombatReport().Events.IsEmpty());
+    TestTrue(TEXT("The same terminal result retries successfully"), Fixture.Run->CompleteEncounter(ECombatResult::Victory, {}, {}, nullptr, &Report));
     TestFalse(TEXT("Confirmed terminal result clears combat recovery metadata"), Fixture.Run->HasCombatCheckpoint());
     TestEqual(TEXT("Successful result publishes exactly once"), Events, 1);
     TestFalse(TEXT("Duplicate terminal callback is rejected"), Fixture.Run->CompleteEncounter(ECombatResult::Victory));
@@ -492,6 +498,9 @@ bool FCombatCheckpointTerminalTest::RunTest(const FString& Parameters)
     {
         return false;
     }
+    TestEqual(TEXT("재시도 후 기록을 한 번만 저장한다"), Disk->CombatReport.Events.Num(), 1);
+    if (!TestEqual(TEXT("저장된 기록의 유닛 수"), Disk->CombatReport.Units.Num(), 2)) return false;
+    TestEqual(TEXT("저장된 피해량"), Disk->CombatReport.Totals()[0].Taken, 39.f);
     TestEqual(TEXT("Terminal result retains noncombat version two"), Disk->Version, 2);
     TestTrue(TEXT("Terminal file contains no resumable battle"), SameCheckpoint(Disk->CombatCheckpoint, FCombatCheckpointData()));
     TestEqual(TEXT("Terminal file contains final actual HP"), Disk->Party[0].CurrentHP, 61.0f);
@@ -504,7 +513,9 @@ bool FCombatCheckpointTerminalTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Failed Continue restores the encounter ID"), Fixture.Run->GetCurrentEncounterId(), FName(TEXT("DefaultEncounter")));
     TestTrue(TEXT("Failed Continue keeps the result file"), Fixture.ReadBytes() == ResultBytes);
     TestEqual(TEXT("Failed Continue publishes no event"), Events, EventsBeforeContinue);
+    TestEqual(TEXT("보상 수령과 계속 진행 실패 시 기록 유지"), Fixture.Run->GetCombatReport().TotalEvents, 1);
     TestTrue(TEXT("Continue retries successfully"), Fixture.Run->ContinueRun());
+    TestTrue(TEXT("결과 화면을 떠나면 이전 기록 제거"), Fixture.Run->GetCombatReport().Units.IsEmpty());
     TestEqual(TEXT("Committed Continue publishes once"), Events, EventsBeforeContinue + 1);
     TestTrue(TEXT("Encounter entry and exit commit after retry"), Fixture.Run->SelectRunEncounter(TEXT("Shop_02")) && Fixture.Run->LeaveRunEncounter());
     TestTrue(TEXT("Committed Continue exposes the next node"), Fixture.Run->CanStartNode(TEXT("Combat_02")));

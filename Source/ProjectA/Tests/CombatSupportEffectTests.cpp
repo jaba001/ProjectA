@@ -100,6 +100,13 @@ bool FCombatSupportEffectLifecycleTest::RunTest(const FString& Parameters)
     UAbilitySystemComponent* TargetASC = Target->GetAbilitySystemComponent();
     const FGameplayTagContainer HealTags(ProjectACombatTags::Skill_Effect_Heal);
     const FGameplayTagContainer ShieldTags(ProjectACombatTags::Skill_Effect_Shield);
+    FCombatReport Report;
+    Report.Units.SetNum(2);
+    Source->UnitIndex = 1;
+    Attributes->OnCombatEffectResolved.BindLambda([&Report](int32 SourceId, const FText& Name, ECombatReportKind Kind, const FCombatReportEvent& Event)
+    {
+        Report.Record(SourceId - 1, 1, Name.ToString(), Kind, Event);
+    });
     Attributes->SetHP(50.0f);
     TestTrue(TEXT("Positive heal power applies through GAS"), UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source, Target, UGE_Heal::StaticClass(), 30.0f, HealTags));
     TestEqual(TEXT("Healing restores immediate HP"), Attributes->GetHP(), 80.0f);
@@ -141,6 +148,38 @@ bool FCombatSupportEffectLifecycleTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Lethal damage resolves unit death"), Target->IsUnitAlive());
     TestFalse(TEXT("Healing cannot revive a dead unit"), UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source, Target, UGE_Heal::StaticClass(), 100.0f, HealTags));
     TestEqual(TEXT("Dead HP remains zero"), Attributes->GetHP(), 0.0f);
+    Attributes->OnCombatEffectResolved.Unbind();
+    const TArray<FCombatReportTotals> Totals = Report.Totals();
+    TestEqual(TEXT("초과 피해를 빼고 실제 체력 감소량을 기록한다"), Totals[0].Dealt, 100.f);
+    TestEqual(TEXT("받은 피해는 가한 피해와 일치한다"), Totals[1].Taken, Totals[0].Dealt);
+    TestEqual(TEXT("흡수량에서 라운드 종료와 거절된 공격을 제외한다"), Totals[1].Absorbed, 75.f);
+    TestEqual(TEXT("최대 체력을 넘긴 회복은 기록하지 않는다"), Totals[0].Healing, 50.f);
+    TestEqual(TEXT("반복 부여한 보호막 제공량"), Totals[0].Shield, 105.f);
+    TestEqual(TEXT("처치 횟수"), Totals[0].Kills, 1);
+    if (!TestEqual(TEXT("피해와 두 종류의 지원을 각각 합산한다"), Report.Lines.Num(), 3)) return false;
+    TestEqual(TEXT("보호막에 완전히 막힌 타격도 집계한다"), Report.Lines[2].Count, 4);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatReportHistoryTest, "ProjectA.Combat.Report.History", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatReportHistoryTest::RunTest(const FString& Parameters)
+{
+    FCombatReport Report;
+    Report.Units.SetNum(2);
+    FCombatReportEvent Event;
+    Event.Amount = 2.f;
+    for (int32 Index = 0; Index < FCombatReport::MaxEvents + 3; ++Index)
+    {
+        Event.Seconds = Index;
+        Report.Record(0, 1, TEXT("강타"), ECombatReportKind::Damage, Event);
+    }
+    Report.Record(INDEX_NONE, 1, TEXT("화상"), ECombatReportKind::Damage, Event);
+    if (!TestEqual(TEXT("시간순 기록 상한"), Report.Events.Num(), FCombatReport::MaxEvents)) return false;
+    TestEqual(TEXT("가장 오래된 기록부터 교체한다"), Report.Events[0].Seconds, 4.f);
+    TestEqual(TEXT("전체 합계에 초기 공격도 포함한다"), Report.Totals()[0].Dealt, (FCombatReport::MaxEvents + 3) * 2.f);
+    TestEqual(TEXT("지속 피해도 받은 피해에 포함한다"), Report.Totals()[1].Taken, (FCombatReport::MaxEvents + 4) * 2.f);
+    TestEqual(TEXT("원인자가 없는 효과를 자해로 집계하지 않는다"), Report.Totals()[1].Dealt, 0.f);
     return true;
 }
 

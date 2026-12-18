@@ -119,7 +119,7 @@ namespace CombatItemPassives
         if (bHeal) Tags.AddTag(Skill_Effect_Heal);
         else Tags.AddTag(Skill_Effect_Shield);
         UClass* Type = bHeal ? UGE_Heal::StaticClass() : UGE_Shield::StaticClass();
-        UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source ? Source : Target.Unit.Get(), Target.Unit, Type, Value, Tags);
+        UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source ? Source : Target.Unit.Get(), Target.Unit, Type, Value, Tags, FText::FromString(TEXT("장비 효과")));
         Target.HP = Target.Unit->GetAttributeSet()->GetHP();
     }
 

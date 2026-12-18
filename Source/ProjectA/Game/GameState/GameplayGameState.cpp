@@ -38,6 +38,7 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
     {
         View.Phase = Run->GetPhase();
         View.LastResult = Run->GetLastResult();
+        if (View.Phase == ERunPhase::Result || View.Phase == ERunPhase::Defeat) View.CombatReport = Run->GetCombatReport();
         View.PartyMembers = Run->GetPartyMembers();
         View.Nodes = Run->GetNodes();
         View.CompletedNodes = Run->GetCompletedNodes();

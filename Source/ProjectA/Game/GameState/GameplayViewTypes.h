@@ -10,6 +10,7 @@
 #include "Game/Rating/PlayerRatingRules.h"
 #include "Game/Snapshot/PartySnapshotTypes.h"
 #include "Types/CombatResult.h"
+#include "Combat/Round/CombatReport.h"
 #include "GameplayViewTypes.generated.h"
 
 class APlayerUnit;
@@ -54,6 +55,9 @@ struct PROJECTA_API FGameplayViewState
 
     UPROPERTY()
     ECombatResult LastResult = ECombatResult::None;
+
+    UPROPERTY()
+    FCombatReport CombatReport;
 
     UPROPERTY()
     FText FlowMessage;

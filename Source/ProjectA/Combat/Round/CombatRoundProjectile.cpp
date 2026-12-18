@@ -441,7 +441,7 @@ void ACombatRoundProjectile::FinalBlast()
         if (FVector::DistSquared2D(Center, Position) > FMath::Square(150.0)) continue;
         if (GetWorld()->LineTraceTestByChannel(Center, Position, ECC_WorldDynamic, Params, CombatCollisionPolicy::WorldResponses())) continue;
         SharedCast->Hits.Add(Candidate);
-        UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source, Unit, UGE_Damage::StaticClass(), Power, Definition.EffectTags);
+        UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source, Unit, UGE_Damage::StaticClass(), Power, Definition.EffectTags, Definition.Name);
     }
 }
 

@@ -57,6 +57,7 @@ void URunStateSubsystem::ClearRunMemory()
     CurrentNodeId = CurrentEncounterId = NAME_None;
     Phase = ERunPhase::None;
     LastResult = ECombatResult::None;
+    CombatReport = FCombatReport();
     CombatCheckpoint = FCombatCheckpointData();
     SaveError = FText::GetEmpty();
 }
@@ -673,6 +674,7 @@ URunSaveGame* URunStateSubsystem::CreateSaveData() const
     Save->CurrentEncounter = CurrentEncounterId;
     Save->Phase = Phase;
     Save->Result = LastResult;
+    Save->CombatReport = CombatReport;
     Save->Catalog = FSoftObjectPath(PartyDefinition);
     if (Phase == ERunPhase::Combat) Save->CombatCheckpoint = CombatCheckpoint;
     return Save;
@@ -746,6 +748,7 @@ bool URunStateSubsystem::CommitSaveCandidate(URunSaveGame* Save, FText& OutError
     // 단계 변경은 검증 전에 저장 형식을 선택하며 비전투 경계에 전투 본문을 남기지 않습니다.
     Save->Version = FRunSaveFormat::Select(bManagedRun, Save->Identity.Origin, Save->Phase);
     if (Save->Phase != ERunPhase::Combat) Save->CombatCheckpoint = FCombatCheckpointData();
+    if (Save->Phase != ERunPhase::Result && Save->Phase != ERunPhase::Defeat) Save->CombatReport = FCombatReport();
     // Memory-only Runs preserve the difficulty selection boundary.
     // 메모리 전용 Run도 난이도 선택 경계를 유지합니다.
     const FRunProgressView Progress{Save->Nodes, Save->CompletedNodes, Save->CurrentNode, Save->CurrentEncounter, Save->Phase, Save->Result};
@@ -985,6 +988,7 @@ void URunStateSubsystem::ApplySaveData(const URunSaveGame* Save, bool bResetPend
     CurrentEncounterId = Save->CurrentEncounter;
     Phase = Save->Phase;
     LastResult = Save->Result;
+    CombatReport = Save->CombatReport;
     CombatCheckpoint = Save->CombatCheckpoint;
     PartyDefinition = Cast<UPartyDefinitionDataAsset>(Save->Catalog.ResolveObject());
 }
@@ -1441,6 +1445,7 @@ bool URunStateSubsystem::BeginEncounter(FName NodeId, FGameplayTag DifficultyTag
     CurrentEncounterId = Node.EncounterId;
     CombatCheckpoint = FCombatCheckpointData();
     LastResult = ECombatResult::None;
+    CombatReport = FCombatReport();
     Phase = ERunPhase::Preparing;
     OnRunStateChanged.Broadcast();
     return true;
@@ -1468,7 +1473,8 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
     return CompleteEncounter(Result, FinalPartyHP, {});
 }
 
-bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int32, float>& FinalPartyHP, const TMap<int32, TArray<FRunConsumableStack>>& FinalConsumables, const TMap<int32, float>* FinalPartyMP)
+bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int32, float>& FinalPartyHP, const TMap<int32, TArray<FRunConsumableStack>>& FinalConsumables,
+    const TMap<int32, float>* FinalPartyMP, const FCombatReport* Report)
 {
     if ((GetWorld() && GetWorld()->GetNetMode() == NM_Client) || !CanMutateManagedRun() || Phase != ERunPhase::Combat || (Result != ECombatResult::Victory && Result != ECombatResult::Defeat))
     {
@@ -1588,6 +1594,7 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
         Save->GoldRewardState = PendingGoldRewardState;
     }
     Save->Result = Result;
+    if (Report) Save->CombatReport = *Report;
 
     const bool bRevive = Result == ECombatResult::Defeat && IsTargetRun() && Save->TargetRun.GetLivesRemaining() > 0;
     if (bRevive)

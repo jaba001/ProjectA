@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Combat/AI/PartyControlTypes.h"
 #include "Combat/Round/CombatRoundTypes.h"
+#include "Combat/Round/CombatReport.h"
 #include "Game/Run/RunIdentityTypes.h"
 #include "Game/Snapshot/PartySnapshotTypes.h"
 #include "Unit/UnitBase.h"
@@ -197,6 +198,9 @@ struct PROJECTA_API FCombatCheckpointData
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Combat|Checkpoint")
     TArray<FCombatCheckpointRoundPlan> RoundPlans;
+
+    UPROPERTY(SaveGame)
+    FCombatReport Report;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Combat|Checkpoint")
     bool bHasOpponentSnapshot = false;

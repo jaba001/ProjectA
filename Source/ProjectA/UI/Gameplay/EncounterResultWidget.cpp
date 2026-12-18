@@ -78,6 +78,7 @@ void UEncounterResultWidget::NativeOnInitialized()
     {
         Content->RemoveFromParent();
         UBorder* Panel = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ResultPanel"));
+        ResultFrame = Panel;
         Theme.StylePanel(Panel);
         Panel->SetPadding(FMargin(40.0f));
         UOverlaySlot* ContentSlot = Root->AddChildToOverlay(Panel);
@@ -223,6 +224,7 @@ void UEncounterResultWidget::NativeOnInitialized()
     }
     for (UTextBlock* Status : RewardStatuses) Theme.StyleText(Status, false, 16);
     for (UTextBlock* Details : RewardItemDetails) Theme.StyleText(Details, false, 14);
+    InitializeCombatLog();
     Theme.StyleButton(Button_Continue, true);
     Button_Continue->OnClicked.AddUniqueDynamic(this, &UEncounterResultWidget::HandleContinueClicked);
     if (!Button_MainMenu)
@@ -291,6 +293,11 @@ FText UEncounterResultWidget::MakeRatingLine(const FGameplayViewState& View)
 void UEncounterResultWidget::RefreshResult(const FGameplayViewState& View)
 {
     ShowResult(View.LastResult, View.FlowMessage);
+    if (Button_ShowCombatLog && ReportRowClass)
+    {
+        Report = View.CombatReport;
+        Button_ShowCombatLog->SetVisibility(Report.Units.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+    }
     if (View.bRevived)
     {
         // A lost PvP passes without a win and adds one more tier; a lost PvE passes without its reward.

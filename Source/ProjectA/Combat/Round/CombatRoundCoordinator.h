@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Combat/Round/CombatRoundTypes.h"
+#include "Combat/Round/CombatReport.h"
 #include "Combat/Round/CombatAIPlanning.h"
 #include "Combat/Round/CombatSkillExecutor.h"
 #include "Combat/Round/CombatSkillVariants.h"
@@ -83,6 +84,7 @@ public:
     ACombatArena* GetArena() const { return Arena; }
     // Every unit uses ready skills on cooldown without human planning.
     // 모든 유닛이 인간 계획 없이 준비된 스킬을 쿨타임마다 사용합니다.
+    const FCombatReport& GetCombatReport() const { return CombatReport; }
     bool IsAutoBattle() const { return bAutoBattle; }
     // DebugCombat toggle: start from planning; stop lets current actions finish, then reopens planning.
     // DebugCombat 토글: 계획 단계에서 시작하고, 정지는 진행 중 행동을 마친 뒤 계획 단계를 다시 엽니다.
@@ -151,6 +153,8 @@ private:
 
     float IntroSeconds = 2.5f;
     void ScheduleAutoBattleIntro();
+    FCombatReport CombatReport;
+    void RecordCombatEffect(int32 SourceId, const FText& Action, ECombatReportKind Kind, const FCombatReportEvent& Effect, int32 TargetIndex);
 
     // Auto battle runtime: when each unit's skills began charging, stun end, the last enemy that hit each unit and the next status pulse.
     // 자동 전투 런타임: 유닛 스킬 충전 시작 시각, 스턴 종료 시각, 유닛을 마지막으로 때린 적, 다음 상태 펄스입니다.
@@ -234,7 +238,7 @@ private:
     void ApplyOpeningPassives();
     void UpdateEquipmentAuras(int32 Index);
     void SpreadBurnOnDeath(int32 Index);
-    void ApplyStatusDamage(int32 Index, AUnitBase* Source, const FGameplayTag& Status, float Amount);
+    void ApplyStatusDamage(int32 Index, AUnitBase* Source, const FGameplayTag& Status, float Amount, const TCHAR* Action = nullptr);
     void ApplyRoundEndStatuses();
     void PrepareStatusesForPlanning();
     void ClearStatuses(int32 Index);

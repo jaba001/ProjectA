@@ -32,6 +32,7 @@ namespace CombatSkillVariants
         double At = 0.0;
         float Power = 0.f;
         FGameplayTag Effect;
+        FText Action;
     };
 
     struct FState
