@@ -23,6 +23,8 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Controller/PartyPlayerController.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
+#include "DataAsset/TargetRunDefinitionDataAsset.h"
+#include "Game/Run/RunLevelDesign.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -181,6 +183,7 @@ namespace CombatRoundTests
         // 첫 인간 유닛의 선택적 장착 목록이며 Loadout0, Loadout1, ... 별칭으로 등록합니다.
         TArray<FCombatRoundSkill> FirstHumanLoadout;
         TSubclassOf<AUnitBase> HumanClass = AUnitBase::StaticClass();
+        TSubclassOf<AUnitBase> EnemyClass = AUnitBase::StaticClass();
 
         bool GiveRoundSkill(AUnitBase* Unit, const FCombatRoundSkill* Definition, FName& OutSkillId, bool bIncludeWait = false)
         {
@@ -237,7 +240,7 @@ namespace CombatRoundTests
 
         bool Initialize(int32 HumanCount = 1, float EnemySpeed = 10.0f, const FCombatRoundSkill* EnemySkill = nullptr,
             FIntPoint EnemyCoord = FIntPoint(0, 3), int32 EnemyCount = 1, const FCombatRoundSkill* FirstHumanSkill = nullptr,
-            float FirstHumanSpeed = 20.0f, bool bUseFixtureSkills = true, bool bEnemyWithoutSkills = false,
+            float FirstHumanSpeed = 20.0f, bool bUseFixtureSkills = true, bool bKeepEnemyLoadout = false,
             const TArray<FRunConsumableStack>* FirstConsumables = nullptr, const TArray<FIntPoint>& HumanPositions = {}, const TArray<FIntPoint>& EnemyPositions = {})
         {
             if (!World.IsValid() || !Combat || !Arena || !Grid || Grid->TileMap.Num() != 16 || EnemyCount < 1 || EnemyCount > 4) return false;
@@ -287,8 +290,9 @@ namespace CombatRoundTests
             Identity.HostAccountId = Identity.OriginalParticipants[0].AccountId;
             for (int32 Index = 0; Index < EnemyCount; ++Index)
             {
-                AUnitBase* Enemy = AddUnit(EnemyPositions.IsValidIndex(Index) ? EnemyPositions[Index] : EnemyCoord + FIntPoint(Index, 0), ETeam::Enemy);
-                if (!Enemy || (!bEnemyWithoutSkills && !GiveRoundSkill(Enemy, EnemySkill, EnemySkillId))) return false;
+                AUnitBase* Enemy = AddUnit(EnemyPositions.IsValidIndex(Index) ? EnemyPositions[Index] : EnemyCoord + FIntPoint(Index, 0), ETeam::Enemy, EnemyClass);
+                if (!Enemy) return false;
+                if (!bKeepEnemyLoadout && !GiveRoundSkill(Enemy, EnemySkill, EnemySkillId)) return false;
                 Enemy->GetAbilitySystemComponent()->SetNumericAttributeBase(UAS_Unit::GetSpeedAttribute(), EnemySpeed);
                 Enemies.Add(Enemy);
                 Units.Add(Enemy);
@@ -490,6 +494,100 @@ namespace CombatRoundTests
     {
         return FCombatRoundCommand::StaticStruct()->CompareScriptStruct(&Left, &Right, 0);
     }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMonsterWeaponAttackTest, "ProjectA.Combat.Round.MonsterWeaponAttacks", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMonsterWeaponAttackTest::RunTest(const FString& Parameters)
+{
+    FRunTargetState State;
+    State.SchemaVersion = 1;
+    State.Groups = GetDefault<UTargetRunDefinitionDataAsset>()->Groups;
+    FText Error;
+    if (!RunLevelDesign::Load(State, 1, Error))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+    // Spawn each real Blueprint and verify that its weapons follow the body without adding a second damage source.
+    // 실제 블루프린트를 출전시켜 무기가 몸을 따라가고 추가 충돌 피해를 만들지 않는지 검사합니다.
+    const TSet<FName> Armed = {TEXT("Orc"), TEXT("Troll"), TEXT("Dwarf"), TEXT("Knight"), TEXT("Viking"), TEXT("Warrior"), TEXT("Barbarian"), TEXT("HoodedBarbarian"), TEXT("Assassin")};
+    int32 Checked = 0;
+    for (const FRunMonsterDefinition& Monster : State.LevelDesign.Catalog)
+    {
+        if (!Armed.Contains(Monster.MonsterId)) continue;
+        const FString Name = Monster.DisplayName.ToString();
+        CombatRoundTests::FFixture Fixture;
+        Fixture.EnemyClass = Monster.UnitClass.TryLoadClass<AUnitBase>();
+        if (!TestNotNull(Name, Fixture.EnemyClass.Get())) return false;
+        if (!TestTrue(Name + TEXT(" 전투 시작"), Fixture.Initialize(1, 20.f, nullptr, FIntPoint(0, 2), 1, nullptr, 10.f, true, true))) return false;
+        AUnitBase* Enemy = Fixture.Enemies[0];
+        AUnitBase* Target = Fixture.Humans[0];
+        int32 Weapons = 0;
+        for (USceneComponent* Child : Enemy->GetMesh()->GetAttachChildren())
+        {
+            if (!Child || !Child->ComponentHasTag(TEXT("MonsterPart"))) continue;
+            const UPrimitiveComponent* Weapon = Cast<UPrimitiveComponent>(Child);
+            if (!TestTrue(Name + TEXT(" 무기 부착과 충돌 설정"), Weapon
+                && Enemy->GetMesh()->DoesSocketExist(Child->GetAttachSocketName())
+                && Weapon->GetCollisionEnabled() == ECollisionEnabled::NoCollision)) return false;
+            ++Weapons;
+        }
+        if (!TestEqual(Name + TEXT(" 무기 수"), Weapons, Monster.MonsterId == TEXT("Assassin") ? 2 : 1)) return false;
+        const auto& Loadout = Enemy->GetEquippedSkillDataAssets();
+        FCombatRoundSkill Attack;
+        if (!TestTrue(Name + TEXT(" 근접 무기 공격"), Loadout.Num() == 1
+            && Loadout[0]
+            && Loadout[0].Get() == Monster.Skill.TryLoad()
+            && Loadout[0]->ResolveRoundSkill(Attack, Error)
+            && Attack.Kind == ECombatRoundSkillKind::Melee
+            && Attack.CastMontage)) return false;
+        if (!Fixture.Submit(0, Fixture.Command(Target, TEXT("Wait"))) || !Fixture.Ready(0))
+        {
+            AddError(Fixture.Error.ToString());
+            return false;
+        }
+        if (!TestTrue(Name + TEXT(" 공격 후 라운드 종료"), Fixture.AdvanceUntilNextRound(1))) return false;
+        TestEqual(Name + TEXT(" 공격 한 번에 피해 한 번"), Target->GetAttributeSet()->GetHP(), 100.f - Attack.Power);
+        ++Checked;
+    }
+    return TestEqual(TEXT("무장한 아홉 종 모두 출전"), Checked, Armed.Num());
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMonsterVampireProjectileTest, "ProjectA.Combat.Round.VampireProjectile", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMonsterVampireProjectileTest::RunTest(const FString& Parameters)
+{
+    CombatRoundTests::FFixture Fixture;
+    Fixture.EnemyClass = LoadClass<AUnitBase>(nullptr, TEXT("/Game/User_JeHoon/Assets/Vampyr/Blueprints/BP_Monster_Vampire.BP_Monster_Vampire_C"));
+    if (!TestNotNull(TEXT("흡혈귀 군주 블루프린트"), Fixture.EnemyClass.Get())) return false;
+    // Keep the authored enemy loadout so the AI, GAS tags and projectile use the actual monster skill.
+    // 적의 원래 장착 목록을 유지해 AI와 GAS 태그, 투사체가 실제 몬스터 스킬을 사용하도록 합니다.
+    if (!TestTrue(TEXT("흡혈귀 군주와 6m 거리에서 전투 시작"), Fixture.Initialize(1, 20.f, nullptr, FIntPoint(0, 3), 1, nullptr, 10.f, true, true))) return false;
+    AUnitBase* Enemy = Fixture.Enemies[0];
+    AUnitBase* Target = Fixture.Humans[0];
+    const FVector Start = Enemy->GetActorLocation();
+    const auto& Loadout = Enemy->GetEquippedSkillDataAssets();
+    FCombatRoundSkill Spell;
+    if (!TestTrue(TEXT("흡혈귀 전용 주문을 해석한다"), Loadout.Num() == 1
+        && Loadout[0]
+        && Loadout[0]->ResolveRoundSkill(Spell, Fixture.Error))) return false;
+    TestTrue(TEXT("장비나 MP 없이 쓰는 원거리 마법"), Spell.Kind == ECombatRoundSkillKind::Projectile
+        && Spell.Approach == ECombatRoundApproach::None
+        && Spell.MPCost == 0
+        && Spell.AmmoCost == 0
+        && Spell.EffectTags.HasTagExact(FGameplayTag::RequestGameplayTag(TEXT("Skill.Attack.Magic"))));
+    if (!Fixture.Submit(0, Fixture.Command(Target, TEXT("Wait"))) || !Fixture.Ready(0))
+    {
+        AddError(Fixture.Error.ToString());
+        return false;
+    }
+    for (int32 Step = 0; Step < 500 && !Fixture.Round->GetView().PendingProjectiles; ++Step) Fixture.Round->Tick(0.01f);
+    if (!TestEqual(TEXT("AI가 마력탄 한 발을 발사한다"), Fixture.Round->GetView().PendingProjectiles, 1)) return false;
+    TestTrue(TEXT("접근하지 않고 마법을 시전한다"), Start.Equals(Enemy->GetActorLocation(), 1.f));
+    TestEqual(TEXT("투사체 적중 전에는 피해를 주지 않는다"), Target->GetAttributeSet()->GetHP(), 100.f);
+    if (!TestTrue(TEXT("마력탄 비행과 충돌 후 라운드 종료"), Fixture.AdvanceUntilNextRound(1))) return false;
+    return TestEqual(TEXT("목표에게 주문 피해가 한 번만 적용된다"), Target->GetAttributeSet()->GetHP(), 100.f - Spell.Power);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundPlanningTargetsTest, "ProjectA.Combat.Round.PlanningUnitTargets", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

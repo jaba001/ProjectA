@@ -11,6 +11,13 @@
 #include "BlendSpaceController.h"
 #include "BlendSpaceScriptingLibrary.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/SCS_Node.h"
+#include "Engine/SimpleConstructionScript.h"
+#include "Engine/SkeletalMesh.h"
+#include "Unit/EnemyUnit.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNodeUtils.h"
 #include "EdGraph/EdGraphPin.h"
@@ -174,6 +181,71 @@ bool UMonsterAssetLibrary::ValidateMonsterSkill(USkillDefinitionDataAsset* Skill
     FCombatRoundSkill Resolved;
     FText Error;
     return IsValid(SkillAsset) && SkillAsset->ResolveRoundSkill(Resolved, Error);
+}
+
+bool UMonsterAssetLibrary::EnsureMonsterPart(UBlueprint* Blueprint, UObject* Part, FName Name, FName Socket, const FTransform& Offset, bool bCreate)
+{
+    if (!IsProjectAsset(Blueprint)
+        || !Blueprint->SimpleConstructionScript
+        || !Blueprint->GeneratedClass
+        || !IsValid(Part)
+        || Name.IsNone()) return false;
+    const AEnemyUnit* Unit = Cast<AEnemyUnit>(Blueprint->GeneratedClass->GetDefaultObject());
+    const USkeletalMeshComponent* Body = Unit ? Unit->GetMesh() : nullptr;
+    if (!Body || !Body->GetSkeletalMeshAsset()) return false;
+    USkeletalMesh* Skin = Cast<USkeletalMesh>(Part);
+    UStaticMesh* Prop = Cast<UStaticMesh>(Part);
+    // Shells share the body pose. Weapons use a socket or bone and keep their own skeleton.
+    // 등껍질은 몸의 자세를 공유하고 무기는 독립된 골격을 유지하면서 소켓이나 본을 따라갑니다.
+    if (!Skin && !Prop) return false;
+    if (!Offset.IsValid() || Offset.GetScale3D().GetMin() <= 0.f) return false;
+    if (Socket.IsNone())
+    {
+        if (!Skin || Skin->GetSkeleton() != Body->GetSkeletalMeshAsset()->GetSkeleton()) return false;
+    }
+    else if (!Body->DoesSocketExist(Socket)) return false;
+    USimpleConstructionScript* Script = Blueprint->SimpleConstructionScript;
+    USCS_Node* Node = Script->FindSCSNode(Name);
+    if (bCreate)
+    {
+        const bool bNew = !Node;
+        UClass* ComponentClass = Skin ? USkeletalMeshComponent::StaticClass() : UStaticMeshComponent::StaticClass();
+        Blueprint->Modify();
+        if (bNew) Node = Script->CreateNode(ComponentClass, Name);
+        if (!Node) return false;
+        UMeshComponent* Piece = Cast<UMeshComponent>(Node->ComponentTemplate);
+        if (!Piece
+            || !Piece->IsA(ComponentClass)
+            || (!bNew && !Piece->ComponentHasTag(TEXT("MonsterPart")))) return false;
+        Node->Modify();
+        Piece->Modify();
+        Piece->SetRelativeTransform(Offset);
+        if (Skin) CastChecked<USkeletalMeshComponent>(Piece)->SetSkeletalMeshAsset(Skin);
+        else CastChecked<UStaticMeshComponent>(Piece)->SetStaticMesh(Prop);
+        Node->AttachToName = Socket;
+        Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Piece->SetCanEverAffectNavigation(false);
+        Piece->ComponentTags.AddUnique(TEXT("MonsterPart"));
+        if (bNew) Script->AddNode(Node);
+        Node->SetParent(Body);
+        FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+        return Blueprint->Status != BS_Error;
+    }
+    const UMeshComponent* Piece = Node ? Cast<UMeshComponent>(Node->ComponentTemplate) : nullptr;
+    if (!Piece
+        || !Node->bIsParentComponentNative
+        || Node->ParentComponentOrVariableName != Body->GetFName()
+        || Node->AttachToName != Socket
+        || !Piece->GetRelativeTransform().Equals(Offset, 0.001f)
+        || !Piece->ComponentHasTag(TEXT("MonsterPart"))
+        || Piece->GetCollisionEnabled() != ECollisionEnabled::NoCollision) return false;
+    if (Skin)
+    {
+        const USkeletalMeshComponent* Component = Cast<USkeletalMeshComponent>(Piece);
+        return Component && Component->GetSkeletalMeshAsset() == Skin;
+    }
+    const UStaticMeshComponent* Component = Cast<UStaticMeshComponent>(Piece);
+    return Component && Component->GetStaticMesh() == Prop;
 }
 
 bool UMonsterAssetLibrary::ConfigureMonsterBlendSpace(UBlendSpace1D* BlendSpace, UAnimSequence* Idle, UAnimSequence* Walk, UAnimSequence* Run, float WalkSpeed, float RunSpeed)

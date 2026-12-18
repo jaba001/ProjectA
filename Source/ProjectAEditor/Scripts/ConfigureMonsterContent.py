@@ -135,8 +135,9 @@ def animations_for(spec, mesh):
         owner = next((item for item in SPEC["units"] if item["id"] == spec["share_animation"]), None)
         require(owner and not owner.get("share_animation"), "Invalid animation owner: " + spec["share_animation"])
         directory = owner["animation_output"]
-        blueprint = load(directory + "/ABP_Monster_" + owner["id"])
-        blend = load(directory + "/BS_Monster_" + owner["id"])
+        graph = owner.get("share_locomotion", owner["id"])
+        blueprint = load(directory + "/ABP_Monster_" + graph)
+        blend = load(directory + "/BS_Monster_" + graph)
         montage = load(directory + "/AM_Monster_" + owner["id"])
         require(HELPER.validate_locomotion_anim_blueprint(blueprint, blend, "DefaultSlot"), "Invalid shared animation graph: " + spec["id"])
         require(blend.get_editor_property("skeleton") == skeleton and montage.get_editor_property("skeleton") == skeleton, "Shared skeleton mismatch: " + spec["id"])
@@ -146,19 +147,31 @@ def animations_for(spec, mesh):
     attack = attack_for(spec, mesh)
     for sequence in [idle, walk, run, attack]:
         check_sequence(sequence, skeleton)
-    factory = unreal.BlendSpaceFactory1D()
-    factory.set_editor_property("target_skeleton", skeleton)
-    factory.set_editor_property("preview_skeletal_mesh", mesh)
-    blend, write_blend = obtain(spec["animation_output"] + "/BS_Monster_" + spec["id"], unreal.BlendSpace1D, factory)
-    operation = HELPER.configure_monster_blend_space if write_blend else HELPER.validate_monster_blend_space
-    require(operation(blend, idle, walk, run, 250.0, 700.0), "Invalid locomotion blend: " + spec["id"])
-    factory = unreal.AnimBlueprintFactory()
-    factory.set_editor_property("parent_class", unreal.MonsterAnimInstance)
-    factory.set_editor_property("target_skeleton", skeleton)
-    factory.set_editor_property("preview_skeletal_mesh", mesh)
-    blueprint, write_blueprint = obtain(spec["animation_output"] + "/ABP_Monster_" + spec["id"], unreal.AnimBlueprint, factory)
-    operation = HELPER.configure_locomotion_anim_blueprint if write_blueprint else HELPER.validate_locomotion_anim_blueprint
-    require(operation(blueprint, blend, "DefaultSlot"), "Invalid animation graph: " + spec["id"])
+    # Armed variants share a locomotion graph even when their attack montages differ.
+    # 무장한 변형은 공격 몽타주가 달라도 이동 그래프를 공유합니다.
+    if spec.get("share_locomotion"):
+        owner = next(item for item in SPEC["units"] if item["id"] == spec["share_locomotion"])
+        require(owner["locomotion"] == spec["locomotion"], "Mismatched locomotion: " + spec["id"])
+        directory = owner["animation_output"]
+        blueprint = load(directory + "/ABP_Monster_" + owner["id"])
+        blend = load(directory + "/BS_Monster_" + owner["id"])
+        write_blueprint = write_blend = False
+        require(HELPER.validate_monster_blend_space(blend, idle, walk, run, 250.0, 700.0), "Invalid shared blend")
+        require(HELPER.validate_locomotion_anim_blueprint(blueprint, blend, "DefaultSlot"), "Invalid shared graph")
+    else:
+        factory = unreal.BlendSpaceFactory1D()
+        factory.set_editor_property("target_skeleton", skeleton)
+        factory.set_editor_property("preview_skeletal_mesh", mesh)
+        blend, write_blend = obtain(spec["animation_output"] + "/BS_Monster_" + spec["id"], unreal.BlendSpace1D, factory)
+        operation = HELPER.configure_monster_blend_space if write_blend else HELPER.validate_monster_blend_space
+        require(operation(blend, idle, walk, run, 250.0, 700.0), "Invalid locomotion blend: " + spec["id"])
+        factory = unreal.AnimBlueprintFactory()
+        factory.set_editor_property("parent_class", unreal.MonsterAnimInstance)
+        factory.set_editor_property("target_skeleton", skeleton)
+        factory.set_editor_property("preview_skeletal_mesh", mesh)
+        blueprint, write_blueprint = obtain(spec["animation_output"] + "/ABP_Monster_" + spec["id"], unreal.AnimBlueprint, factory)
+        operation = HELPER.configure_locomotion_anim_blueprint if write_blueprint else HELPER.validate_locomotion_anim_blueprint
+        require(operation(blueprint, blend, "DefaultSlot"), "Invalid animation graph: " + spec["id"])
     factory = unreal.AnimMontageFactory()
     factory.set_editor_property("target_skeleton", skeleton)
     factory.set_editor_property("source_animation", attack)
@@ -174,32 +187,36 @@ def animations_for(spec, mesh):
 
 
 def skill_for(spec, montage, base):
+    # Resolve the template before overriding presentation so its GAS tags and projectile behaviour stay intact.
+    # 원본의 GAS 태그와 투사체 동작이 유지되도록 템플릿을 해석한 다음 연출을 지정합니다.
+    if spec.get("skill_template"):
+        base = load(spec["skill_template"])
+    reference = HELPER.get_resolved_monster_skill(base)
+    power = spec.get("power", reference.get_editor_property("power"))
     factory = unreal.DataAssetFactory()
     factory.set_editor_property("data_asset_class", unreal.SkillDefinitionDataAsset)
     asset, writable = obtain(ROOT + "/Blueprint/DataAsset/Skills/Monsters/DA_Monster_" + spec["id"], unreal.SkillDefinitionDataAsset, factory)
     if writable:
-        # Preserve the resolved GAS contract and existing basic damage; only presentation timing differs.
-        # 해석된 GAS 계약과 기존 기본 피해를 보존하고 표현 시간만 몬스터에 맞춥니다.
         profile = HELPER.get_resolved_monster_skill(base)
         profile.set_editor_property("cast_montage", montage)
         profile.set_editor_property("windup_seconds", spec["windup"])
-        profile.set_editor_property("kind", unreal.CombatRoundSkillKind.MELEE)
-        profile.set_editor_property("approach", unreal.CombatRoundApproach.UNIT)
+        profile.set_editor_property("power", power)
         asset.set_editor_property("skill_id", "Monster" + spec["id"] + "Attack")
-        asset.set_editor_property("skill_name", spec["name"] + " 공격")
-        asset.set_editor_property("skill_description", "기본 근접 공격")
+        asset.set_editor_property("skill_name", spec.get("skill_name", spec["name"] + " 공격"))
+        asset.set_editor_property("skill_description", spec.get("skill_description", "기본 근접 공격"))
         asset.set_editor_property("skill_icon", base.get_editor_property("skill_icon"))
         asset.set_editor_property("ability_class", base.get_editor_property("ability_class"))
-        asset.set_editor_property("move_to_target", True)
+        asset.set_editor_property("move_to_target", profile.get_editor_property("approach") == unreal.CombatRoundApproach.UNIT)
         asset.set_editor_property("use_round_definition", True)
         asset.set_editor_property("round_definition", profile)
         save(asset)
     require(HELPER.validate_monster_skill(asset), "Invalid GAS skill contract")
     profile = HELPER.get_resolved_monster_skill(asset)
-    reference = HELPER.get_resolved_monster_skill(base)
-    for field in ["power", "mp_cost", "ammo_cost", "cooldown_seconds", "effect_class", "effect_tags", "source_tag_query", "target_tag_query", "source_required_tags", "source_blocked_tags",
-                  "target_required_tags", "target_blocked_tags", "hit_range", "melee_radius", "target_rule", "kind", "approach", "melee_area", "move_speed",
-                  "use_weapon_trace", "use_melee_area_collision", "use_effect_collision", "target_loss", "vfx", "impact_vfx"]:
+    require(near(profile.get_editor_property("power"), power), "Attack power mismatch")
+    for field in ["required_equipment", "target_only", "homing", "projectile_speed", "projectile_radius", "projectile_lifetime", "mp_cost", "ammo_cost", "cooldown_seconds",
+                  "effect_class", "effect_tags", "source_tag_query", "target_tag_query", "source_required_tags", "source_blocked_tags", "target_required_tags", "target_blocked_tags",
+                  "hit_range", "melee_radius", "target_rule", "kind", "approach", "melee_area", "move_speed", "use_weapon_trace", "use_melee_area_collision", "use_effect_collision",
+                  "target_loss", "vfx", "impact_vfx"]:
         require(normalized(profile.get_editor_property(field)) == normalized(reference.get_editor_property(field)), "Basic attack contract changed: " + field)
     require(asset.get_editor_property("ability_class") == base.get_editor_property("ability_class") and asset.get_editor_property("use_round_definition"), "GAS ability contract source changed")
     require(profile.get_editor_property("cast_montage") == montage and near(profile.get_editor_property("windup_seconds"), spec["windup"]), "Attack presentation mismatch")
@@ -220,6 +237,12 @@ def unit_for(spec, mesh, animation, skill):
     require(math.isfinite(hover) and hover >= 0.0, "Invalid hover height: " + spec["id"])
     ground = -spec["capsule_half_height"] - (bounds.origin.z - bounds.box_extent.z) * scale + hover
     material = load(spec["material"]) if spec["material"] else None
+    parts = [(path, "None", unreal.Transform()) for path in spec.get("parts", [])]
+    for part in spec.get("attachments", []):
+        part_scale = part.get("scale", 1.0)
+        rotation = unreal.Rotator(*part.get("rotation", [0, 0, 0]))
+        offset = unreal.Transform(location=unreal.Vector(*part.get("location", [0, 0, 0])), rotation=rotation, scale=unreal.Vector(part_scale, part_scale, part_scale))
+        parts.append((part["mesh"], part["socket"], offset))
     if writable:
         component.set_editor_property("skeletal_mesh_asset", mesh)
         component.set_editor_property("anim_class", animation.generated_class())
@@ -238,7 +261,13 @@ def unit_for(spec, mesh, animation, skill):
         defaults.set_editor_property("round_montage_overrides", {})
         defaults.set_editor_property("weapon_presentation_skills", [])
         unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
+        for index, (part, socket, offset) in enumerate(parts):
+            require(HELPER.ensure_monster_part(blueprint, load(part), "MonsterPart" + str(index), socket, offset, True), "Cannot attach monster part: " + part)
+        if parts:
+            unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
         save(blueprint)
+    for index, (part, socket, offset) in enumerate(parts):
+        require(HELPER.ensure_monster_part(blueprint, load(part), "MonsterPart" + str(index), socket, offset, False), "Monster part mismatch: " + part)
     defaults = unreal.get_default_object(blueprint.generated_class())
     component = defaults.get_editor_property("mesh")
     capsule = defaults.get_editor_property("capsule_component")
@@ -296,7 +325,7 @@ def main():
     base = load(BASE_SKILL)
     require(HELPER.validate_monster_skill(base), "Basic source skill is invalid")
     units = [spec for spec in SPEC["units"] if selected is None or spec["id"] in selected]
-    for spec in sorted(units, key=lambda unit: bool(unit.get("share_animation"))):
+    for spec in sorted(units, key=lambda unit: 2 if unit.get("share_animation") else int(bool(unit.get("share_locomotion")))):
         unreal.log("MONSTER_AUTHORING " + spec["id"])
         mesh = load(spec["mesh"])
         animation, montage = animations_for(spec, mesh)

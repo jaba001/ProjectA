@@ -470,7 +470,7 @@ namespace
             const bool bSnapshot = Save->CompletedNodes.Num() % 2 != 0;
             if (Checkpoint.bHasOpponentSnapshot != bSnapshot) return false;
             if (!bSnapshot
-                && Save->TargetRun.LevelDesign.QuestVersion == 2
+                && Save->TargetRun.LevelDesign.QuestVersion >= 2
                 && !Checkpoint.bWorldPveEnemies) return false;
             if (bSnapshot)
             {

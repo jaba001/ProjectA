@@ -20,6 +20,9 @@ class PROJECTAEDITOR_API UMonsterAssetLibrary : public UBlueprintFunctionLibrary
     GENERATED_BODY()
 
 public:
+    UFUNCTION(BlueprintCallable, Category = "ProjectA|Monster Authoring")
+    static bool EnsureMonsterPart(UBlueprint* Blueprint, UObject* Part, FName Name, FName Socket, const FTransform& Offset, bool bCreate);
+
     // Read the runtime-resolved profile so derived monster skills retain GAS tags, effects and values.
     // 실제 실행 프로필을 읽어 파생 몬스터 스킬의 GAS 태그, 효과와 수치를 보존합니다.
     UFUNCTION(BlueprintPure, Category = "ProjectA|Monster Authoring")

@@ -10,6 +10,7 @@
 #include "Combat/Round/CombatStatusRules.h"
 #include "Combat/Round/CombatItemPassives.h"
 #include "Game/Development/CombatDebugSkillTiming.h"
+#include "Game/Run/RunPveDifficulty.h"
 #include "Types/CombatResult.h"
 #include "CombatRoundCoordinator.generated.h"
 
@@ -158,6 +159,7 @@ private:
     // Auto battle runtime: when each unit's skills began charging, stun end, the last enemy that hit each unit and the next status pulse.
     // 자동 전투 런타임: 유닛 스킬 충전 시작 시각, 스턴 종료 시각, 유닛을 마지막으로 때린 적, 다음 상태 펄스입니다.
     TArray<double> ChargeStartedAt;
+    RunPveDifficulty::FAttackTuning EnemyAttack;
     TArray<CombatItemPassives::FState> Passives;
     void UpdateEquipment(int32 Index, float StepSeconds);
     bool TryEquipmentMove(int32 Index, const FCombatRoundCommand* Proposed);

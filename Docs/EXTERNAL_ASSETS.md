@@ -13,6 +13,17 @@
 
 ## 2 외부 팩
 
+마을 전용 몬스터는 아래 Fab 팩도 프로젝트에 추가한다. 메시와 애니메이션은 원본 폴더를 직접 참조한다.
+
+| 원본 폴더 | Fab 팩 | 몬스터 |
+| --- | --- | --- |
+| `PackOfTreeEnts` | [Pack of Tree Ents](https://www.fab.com/listings/51547bf5-5b85-4c71-8b1c-0dd20a19c3f8) | 세계수의 수호목 |
+| `FourEvilDragonsHP` | [Four Evil Dragons HP](https://www.fab.com/listings/d156922e-0e05-4251-baa7-ad0deb74fe12) | 악몽의 용 |
+| `Vampyr` | [Vampire](https://www.fab.com/listings/e0b436c8-b80a-4d44-b2a9-c67323681a96) | 흡혈귀 군주 |
+| `StoneGolem` | [Armored Stone Golem](https://www.fab.com/listings/e40713f0-ebea-4f4d-ad9b-b577db4432d5) | 철갑 석상 수호자 |
+
+### 외부 팩 사용 현황
+
 - 측정 기준일 2026-10-12.
 - 참조: `User_JeHoon`의 uasset/umap 중 해당 팩 경로를 포함한 파일 수.
 - 코드: Source·Config·DataCatalogs에서 해당 경로를 언급한 파일 수.

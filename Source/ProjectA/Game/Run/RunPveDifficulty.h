@@ -9,6 +9,14 @@ struct FRunProgressView;
 
 namespace RunPveDifficulty
 {
+    struct FAttackTuning
+    {
+        float DamageScale = 1.f;
+        float ChargeScale = 1.f;
+        float OpeningStep = 0.f;
+    };
+
+    PROJECTA_API FAttackTuning GetAttackTuning(const FRunTargetState& State, int32 CombatIndex, int32 EnemyCount);
     PROJECTA_API FGameplayTag GetLowTag();
     PROJECTA_API FGameplayTag GetMediumTag();
     PROJECTA_API FGameplayTag GetHighTag();

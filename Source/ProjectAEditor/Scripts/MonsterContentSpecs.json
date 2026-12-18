@@ -10,6 +10,30 @@
       "title": "Stylized Fantasy Creatures Bundle",
       "url": "https://www.fab.com/listings/8e208ab4-667d-4a86-870a-f0c3e9b0e080",
       "root": "/Game/StylizedCreaturesBundle"
+    },
+    {
+      "title": "Assassin",
+      "root": "/Game/Assassin"
+    },
+    {
+      "title": "Pack of Tree Ents",
+      "url": "https://www.fab.com/listings/51547bf5-5b85-4c71-8b1c-0dd20a19c3f8",
+      "root": "/Game/PackOfTreeEnts"
+    },
+    {
+      "title": "Four Evil Dragons HP",
+      "url": "https://www.fab.com/listings/d156922e-0e05-4251-baa7-ad0deb74fe12",
+      "root": "/Game/FourEvilDragonsHP"
+    },
+    {
+      "title": "Vampyr",
+      "url": "https://www.fab.com/listings/e0b436c8-b80a-4d44-b2a9-c67323681a96",
+      "root": "/Game/Vampyr"
+    },
+    {
+      "title": "Armored Stone Golem - Dark Fantasy Boss",
+      "url": "https://www.fab.com/listings/e40713f0-ebea-4f4d-ad9b-b577db4432d5",
+      "root": "/Game/StoneGolem"
     }
   ],
   "default_formation": [
@@ -37,7 +61,29 @@
       "capsule_half_height": 96,
       "windup": 0.5,
       "material": null,
-      "animation_output": "/Game/User_JeHoon/Assets/Fantasy_Pack/Characters/Orc_Hummer/Animations"
+      "animation_output": "/Game/User_JeHoon/Assets/Fantasy_Pack/Characters/Orc_Hummer/Animations",
+      "attachments": [
+        {
+          "mesh": "/Game/Fantasy_Pack/Characters/Orc_Hummer/Mesh/SM_Hummer",
+          "socket": "CATRigRArmPalm",
+          "location": [
+            7,
+            3.2,
+            8
+          ],
+          "rotation": [
+            180,
+            0,
+            0
+          ],
+          "scale": 0.49
+        }
+      ],
+      "portrait": {
+        "zoom": 0.71,
+        "center_x": 0.48,
+        "center_y": 0.53
+      }
     },
     {
       "id": "Troll",
@@ -57,7 +103,24 @@
       "capsule_half_height": 96,
       "windup": 0.9,
       "material": null,
-      "animation_output": "/Game/User_JeHoon/Assets/Fantasy_Pack/Characters/Troll/Animations"
+      "animation_output": "/Game/User_JeHoon/Assets/Fantasy_Pack/Characters/Troll/Animations",
+      "attachments": [
+        {
+          "mesh": "/Game/Fantasy_Pack/Characters/Troll/Mesh/SK_Cudgel",
+          "socket": "weapon_socket",
+          "rotation": [
+            180,
+            0,
+            0
+          ],
+          "scale": 0.46
+        }
+      ],
+      "portrait": {
+        "zoom": 0.63,
+        "center_x": 0.43,
+        "center_y": 0.54
+      }
     },
     {
       "id": "Werewolf",
@@ -697,6 +760,585 @@
         "center_x": 0.4961,
         "center_y": 0.4961
       }
+    },
+    {
+      "id": "Chicken",
+      "portrait": { "zoom": 0.77, "center_x": 0.51, "center_y": 0.47 },
+      "name": "밀밭 수탉",
+      "source_pack": "Stylized Fantasy Creatures Bundle",
+      "mesh": "/Game/StylizedCreaturesBundle/Meshes/Chicken/SK_Chicken",
+      "output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Blueprints/Chicken",
+      "locomotion": [
+        "/Game/StylizedCreaturesBundle/Animations/Chicken/A_Chicken_idle",
+        "/Game/StylizedCreaturesBundle/Animations/Chicken/A_Chicken_Walk_Forward",
+        "/Game/StylizedCreaturesBundle/Animations/Chicken/A_Chicken_Run_Forward"
+      ],
+      "attack": "/Game/StylizedCreaturesBundle/Animations/Chicken/A_Chicken_Combat_Unarmed_Attack",
+      "retarget": false,
+      "scale": 1,
+      "capsule_radius": 42,
+      "capsule_half_height": 70,
+      "windup": 0.23,
+      "material": "/Game/StylizedCreaturesBundle/Materials/Instances/Chicken/MI_Chicken_Go",
+      "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/Chicken"
+    },
+    {
+      "id": "Cow",
+      "portrait": { "zoom": 0.88, "center_x": 0.5, "center_y": 0.5 },
+      "name": "성난 황소",
+      "source_pack": "Stylized Fantasy Creatures Bundle",
+      "mesh": "/Game/StylizedCreaturesBundle/Meshes/Cow/SK_Cow",
+      "output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Blueprints/Cow",
+      "locomotion": [
+        "/Game/StylizedCreaturesBundle/Animations/Cow/A_Cow_idle",
+        "/Game/StylizedCreaturesBundle/Animations/Cow/A_Cow_Walk_Forward",
+        "/Game/StylizedCreaturesBundle/Animations/Cow/A_Cow_Run_Forward"
+      ],
+      "attack": "/Game/StylizedCreaturesBundle/Animations/Cow/A_Cow_Combat_Unarmed_Attack",
+      "retarget": false,
+      "scale": 0.64,
+      "capsule_radius": 42,
+      "capsule_half_height": 70,
+      "windup": 0.3,
+      "material": "/Game/StylizedCreaturesBundle/Materials/Instances/Cow/MI_Cow_Br",
+      "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/Cow"
+    },
+    {
+      "id": "Sheep",
+      "portrait": { "zoom": 0.88, "center_x": 0.5, "center_y": 0.5 },
+      "name": "들판 양",
+      "source_pack": "Stylized Fantasy Creatures Bundle",
+      "mesh": "/Game/StylizedCreaturesBundle/Meshes/Sheep/SK_Sheep",
+      "output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Blueprints/Sheep",
+      "locomotion": [
+        "/Game/StylizedCreaturesBundle/Animations/Sheep/A_Sheep_idle",
+        "/Game/StylizedCreaturesBundle/Animations/Sheep/A_Sheep_Walk_Forward",
+        "/Game/StylizedCreaturesBundle/Animations/Sheep/A_Sheep_Run_Forward"
+      ],
+      "attack": "/Game/StylizedCreaturesBundle/Animations/Sheep/A_Sheep_Combat_Unarmed_Attack",
+      "retarget": false,
+      "scale": 0.8,
+      "capsule_radius": 42,
+      "capsule_half_height": 70,
+      "windup": 0.37,
+      "material": "/Game/StylizedCreaturesBundle/Materials/Instances/Sheep/MI_Sheep_Wh",
+      "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/Sheep"
+    },
+    {
+      "id": "Pig",
+      "portrait": { "zoom": 0.88, "center_x": 0.5, "center_y": 0.5 },
+      "name": "농장 돼지",
+      "source_pack": "Stylized Fantasy Creatures Bundle",
+      "mesh": "/Game/StylizedCreaturesBundle/Meshes/Pig/SK_Pig",
+      "output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Blueprints/Pig",
+      "locomotion": [
+        "/Game/StylizedCreaturesBundle/Animations/Pig/A_Pig_idle",
+        "/Game/StylizedCreaturesBundle/Animations/Pig/A_Pig_Walk_Forward",
+        "/Game/StylizedCreaturesBundle/Animations/Pig/A_Pig_Run_Forward"
+      ],
+      "attack": "/Game/StylizedCreaturesBundle/Animations/Pig/A_Pig_Combat_Unarmed_Attack",
+      "retarget": false,
+      "scale": 0.8,
+      "capsule_radius": 42,
+      "capsule_half_height": 70,
+      "windup": 0.53,
+      "material": "/Game/StylizedCreaturesBundle/Materials/Instances/Pig/MI_Pig_Br",
+      "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/Pig"
+    },
+    {
+      "id": "HermitCrab",
+      "portrait": { "zoom": 0.79, "center_x": 0.55, "center_y": 0.46 },
+      "name": "갯바위 소라게",
+      "source_pack": "Stylized Fantasy Creatures Bundle",
+      "mesh": "/Game/StylizedCreaturesBundle/Meshes/HermitCrab/SK_HermitCrab",
+      "output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Blueprints/HermitCrab",
+      "locomotion": [
+        "/Game/StylizedCreaturesBundle/Animations/HermitCrab/A_HermitCrab_idle",
+        "/Game/StylizedCreaturesBundle/Animations/HermitCrab/A_HermitCrab_Walk_Forward",
+        "/Game/StylizedCreaturesBundle/Animations/HermitCrab/A_HermitCrab_Run_Forward"
+      ],
+      "attack": "/Game/StylizedCreaturesBundle/Animations/HermitCrab/A_HermitCrab_Combat_Unarmed_Attack",
+      "retarget": false,
+      "scale": 0.8,
+      "capsule_radius": 42,
+      "capsule_half_height": 70,
+      "windup": 0.33,
+      "material": "/Game/StylizedCreaturesBundle/Materials/Instances/HermitCrab/MI_HermitCrab_Body_Rd",
+      "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/HermitCrab",
+      "parts": [
+        "/Game/StylizedCreaturesBundle/Meshes/HermitCrab/ModularParts/SK_HermitCrab_Shell"
+      ]
+    },
+    {
+      "id": "Snail",
+      "portrait": { "zoom": 0.73, "center_x": 0.59, "center_y": 0.62 },
+      "name": "이끼 달팽이",
+      "source_pack": "Stylized Fantasy Creatures Bundle",
+      "mesh": "/Game/StylizedCreaturesBundle/Meshes/Snail/SK_Snail_Body",
+      "output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Blueprints/Snail",
+      "locomotion": [
+        "/Game/StylizedCreaturesBundle/Animations/Snail/A_Snail_idle",
+        "/Game/StylizedCreaturesBundle/Animations/Snail/A_Snail_Walk_Forward",
+        "/Game/StylizedCreaturesBundle/Animations/Snail/A_Snail_Walk_Forward"
+      ],
+      "attack": "/Game/StylizedCreaturesBundle/Animations/Snail/A_Snail_Combat_Unarmed_Attack",
+      "retarget": false,
+      "scale": 0.9,
+      "capsule_radius": 42,
+      "capsule_half_height": 70,
+      "windup": 0.23,
+      "material": "/Game/StylizedCreaturesBundle/Materials/Instances/Snail/MI_Snail_Gn",
+      "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/Snail",
+      "parts": [
+        "/Game/StylizedCreaturesBundle/Meshes/Snail/ModularParts/SK_Snail_Shell_01"
+      ]
+    },
+    {
+      "id": "Turtle",
+      "portrait": { "zoom": 0.88, "center_x": 0.5, "center_y": 0.5 },
+      "name": "바다거북",
+      "source_pack": "Stylized Fantasy Creatures Bundle",
+      "mesh": "/Game/StylizedCreaturesBundle/Meshes/Turtle/SK_Turtle_Body",
+      "output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Blueprints/Turtle",
+      "locomotion": [
+        "/Game/StylizedCreaturesBundle/Animations/Turtle/A_Turtle_idle",
+        "/Game/StylizedCreaturesBundle/Animations/Turtle/A_Turtle_Walk_Forward",
+        "/Game/StylizedCreaturesBundle/Animations/Turtle/A_Turtle_Run_Forward"
+      ],
+      "attack": "/Game/StylizedCreaturesBundle/Animations/Turtle/A_Turtle_Combat_Unarmed_Attack",
+      "retarget": false,
+      "scale": 0.76,
+      "capsule_radius": 42,
+      "capsule_half_height": 70,
+      "windup": 0.37,
+      "material": "/Game/StylizedCreaturesBundle/Materials/Instances/Turtle/MI_Turtle_Body_Rd",
+      "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/Turtle",
+      "parts": [
+        "/Game/StylizedCreaturesBundle/Meshes/Turtle/ModularParts/SK_Turtle_Shell_01"
+      ]
+    },
+    {
+      "id": "Dwarf",
+      "portrait": {
+        "zoom": 0.8,
+        "center_x": 0.5,
+        "center_y": 0.43
+      },
+      "name": "광산 난동꾼",
+      "source_pack": "Fantasy Characters (Pack)",
+      "mesh": "/Game/Fantasy_Pack/Characters/Dwarf/Mesh/SK_Dwarf",
+      "output": "/Game/User_JeHoon/Assets/Fantasy_Pack/Characters/Dwarf/Blueprints",
+      "locomotion": [
+        "/Game/Fantasy_Pack/Animations/1With_Weapon/Anim_Warrior_Idle",
+        "/Game/Fantasy_Pack/Animations/1With_Weapon/Anim_Warrior_Walk",
+        "/Game/Fantasy_Pack/Animations/1With_Weapon/Anim_Warrior_Run"
+      ],
+      "attack": "/Game/Fantasy_Pack/Animations/1With_Weapon/Anim_Warrior_Attack_2",
+      "retarget": false,
+      "height_cm": 145,
+      "capsule_radius": 42,
+      "capsule_half_height": 96,
+      "windup": 0.69,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/Fantasy_Pack/Animations/1With_Weapon",
+      "attachments": [
+        {
+          "mesh": "/Game/Fantasy_Pack/Characters/Dwarf/Mesh/SM_Dwarf_Axe",
+          "socket": "hand_r",
+          "location": [
+            -2.3,
+            -6.56,
+            -20.16
+          ],
+          "rotation": [
+            28.18,
+            -17.78,
+            65.71
+          ],
+          "scale": 0.92
+        }
+      ],
+      "share_locomotion": "Warrior"
+    },
+    {
+      "id": "Knight",
+      "portrait": {
+        "zoom": 0.88,
+        "center_x": 0.5,
+        "center_y": 0.5
+      },
+      "name": "타락한 기사",
+      "source_pack": "Fantasy Characters (Pack)",
+      "mesh": "/Game/Fantasy_Pack/Characters/RPG_Knight/Mesh/SK_Knight_Full",
+      "output": "/Game/User_JeHoon/Assets/Fantasy_Pack/Characters/RPG_Knight/Blueprints",
+      "locomotion": [
+        "/Game/Fantasy_Pack/Animations/1With_Weapon/Anim_Warrior_Idle",
+        "/Game/Fantasy_Pack/Animations/1With_Weapon/Anim_Warrior_Walk",
+        "/Game/Fantasy_Pack/Animations/1With_Weapon/Anim_Warrior_Run"
+      ],
+      "attack": "/Game/Fantasy_Pack/Animations/1With_Weapon/Anim_Warrior_Attack_4",
+      "retarget": false,
+      "height_cm": 190,
+      "capsule_radius": 42,
+      "capsule_half_height": 96,
+      "windup": 0.79,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/Fantasy_Pack/Animations/1With_Weapon",
+      "attachments": [
+        {
+          "mesh": "/Game/Fantasy_Pack/Characters/RPG_Knight/Mesh/SM_Knight_Axe",
+          "socket": "hand_r",
+          "location": [
+            0.56,
+            -10.52,
+            -27.72
+          ],
+          "rotation": [
+            32.93,
+            0.47,
+            35.3
+          ],
+          "scale": 0.7
+        }
+      ],
+      "share_locomotion": "Warrior"
+    },
+    {
+      "id": "Viking",
+      "portrait": {
+        "zoom": 0.88,
+        "center_x": 0.5,
+        "center_y": 0.5
+      },
+      "name": "피오르 약탈자",
+      "source_pack": "Fantasy Characters (Pack)",
+      "mesh": "/Game/Fantasy_Pack/Characters/Viking_Ulf/Mesh/SK_Ulf_Full",
+      "output": "/Game/User_JeHoon/Assets/Fantasy_Pack/Characters/Viking_Ulf/Blueprints",
+      "locomotion": [
+        "/Game/Fantasy_Pack/Animations/1With_Weapon/Anim_Warrior_Idle",
+        "/Game/Fantasy_Pack/Animations/1With_Weapon/Anim_Warrior_Walk",
+        "/Game/Fantasy_Pack/Animations/1With_Weapon/Anim_Warrior_Run"
+      ],
+      "attack": "/Game/Fantasy_Pack/Animations/1With_Weapon/Anim_Warrior_Attack_2",
+      "retarget": false,
+      "height_cm": 185,
+      "capsule_radius": 42,
+      "capsule_half_height": 96,
+      "windup": 0.69,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/Fantasy_Pack/Animations/1With_Weapon",
+      "attachments": [
+        {
+          "mesh": "/Game/Fantasy_Pack/Characters/Viking_Ulf/Mesh/SM_Viking_Axe",
+          "socket": "hand_r",
+          "location": [
+            -8,
+            0.5,
+            -15.64
+          ],
+          "rotation": [
+            23.12,
+            0.09,
+            75.04
+          ]
+        }
+      ],
+      "share_animation": "Dwarf"
+    },
+    {
+      "id": "Warrior",
+      "portrait": {
+        "zoom": 0.88,
+        "center_x": 0.5,
+        "center_y": 0.5
+      },
+      "name": "떠돌이 검투사",
+      "source_pack": "Fantasy Characters (Pack)",
+      "mesh": "/Game/Fantasy_Pack/Characters/Warrior/Mesh/SK_Warrior",
+      "output": "/Game/User_JeHoon/Assets/Fantasy_Pack/Characters/Warrior/Blueprints",
+      "locomotion": [
+        "/Game/Fantasy_Pack/Animations/1With_Weapon/Anim_Warrior_Idle",
+        "/Game/Fantasy_Pack/Animations/1With_Weapon/Anim_Warrior_Walk",
+        "/Game/Fantasy_Pack/Animations/1With_Weapon/Anim_Warrior_Run"
+      ],
+      "attack": "/Game/Fantasy_Pack/Animations/1With_Weapon/Anim_Warrior_Attack_3",
+      "retarget": false,
+      "height_cm": 180,
+      "capsule_radius": 42,
+      "capsule_half_height": 96,
+      "windup": 0.82,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/Fantasy_Pack/Animations/1With_Weapon",
+      "attachments": [
+        {
+          "mesh": "/Game/Fantasy_Pack/Characters/Warrior/Mesh/SM_Sword",
+          "socket": "hand_r",
+          "location": [
+            -5.2,
+            -2.6,
+            -12.6
+          ],
+          "rotation": [
+            22.98,
+            -24.26,
+            80.12
+          ],
+          "scale": 0.9
+        }
+      ]
+    },
+    {
+      "id": "Barbarian",
+      "portrait": {
+        "zoom": 0.84,
+        "center_x": 0.5,
+        "center_y": 0.53
+      },
+      "name": "황야의 야만인",
+      "source_pack": "Fantasy Characters (Pack)",
+      "mesh": "/Game/Fantasy_Pack/Characters/Barbarian/Mesh/SK_Barbarian_Full",
+      "output": "/Game/User_JeHoon/Assets/Fantasy_Pack/Characters/Barbarian/Blueprints",
+      "locomotion": [
+        "/Game/Fantasy_Pack/Animations/1With_Weapon/Anim_Warrior_Idle",
+        "/Game/Fantasy_Pack/Animations/1With_Weapon/Anim_Warrior_Walk",
+        "/Game/Fantasy_Pack/Animations/1With_Weapon/Anim_Warrior_Run"
+      ],
+      "attack": "/Game/Fantasy_Pack/Animations/1With_Weapon/Anim_Warrior_Attack_3",
+      "retarget": false,
+      "height_cm": 195,
+      "capsule_radius": 42,
+      "capsule_half_height": 96,
+      "windup": 0.82,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/Fantasy_Pack/Animations/1With_Weapon",
+      "attachments": [
+        {
+          "mesh": "/Game/Fantasy_Pack/Characters/Barbarian/Mesh/SM_Axel",
+          "socket": "hand_r",
+          "location": [
+            -0.4,
+            -9.2,
+            -25.2
+          ],
+          "rotation": [
+            -28.94,
+            -16.45,
+            -171.1
+          ]
+        }
+      ],
+      "share_animation": "Warrior"
+    },
+    {
+      "id": "HoodedBarbarian",
+      "portrait": {
+        "zoom": 0.88,
+        "center_x": 0.5,
+        "center_y": 0.5
+      },
+      "name": "두건 쓴 광전사",
+      "source_pack": "Fantasy Characters (Pack)",
+      "mesh": "/Game/Fantasy_Pack/Characters/Fantasy_Barbarian/Mesh/SK_Fantasy_Barbarian_Full",
+      "output": "/Game/User_JeHoon/Assets/Fantasy_Pack/Characters/Fantasy_Barbarian/Blueprints",
+      "locomotion": [
+        "/Game/Fantasy_Pack/Animations/1With_Weapon/Anim_Warrior_Idle",
+        "/Game/Fantasy_Pack/Animations/1With_Weapon/Anim_Warrior_Walk",
+        "/Game/Fantasy_Pack/Animations/1With_Weapon/Anim_Warrior_Run"
+      ],
+      "attack": "/Game/Fantasy_Pack/Animations/1With_Weapon/Anim_Warrior_Attack_3",
+      "retarget": false,
+      "height_cm": 190,
+      "capsule_radius": 42,
+      "capsule_half_height": 96,
+      "windup": 0.82,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/Fantasy_Pack/Animations/1With_Weapon",
+      "attachments": [
+        {
+          "mesh": "/Game/Fantasy_Pack/Characters/Fantasy_Barbarian/Mesh/SM_Fantasy_Barbarian_Weapon_01",
+          "socket": "hand_r",
+          "location": [
+            -5.2,
+            -2.6,
+            -12.6
+          ],
+          "rotation": [
+            22.98,
+            -24.26,
+            80.12
+          ]
+        }
+      ],
+      "share_animation": "Warrior"
+    },
+    {
+      "id": "Assassin",
+      "portrait": {
+        "zoom": 0.88,
+        "center_x": 0.5,
+        "center_y": 0.5
+      },
+      "name": "골목 암살자",
+      "source_pack": "Assassin",
+      "mesh": "/Game/Assassin/Mesh/SKM_Assassin_Skin4",
+      "output": "/Game/User_JeHoon/Assets/Assassin/Blueprints",
+      "locomotion": [
+        "/Game/Assassin/Animation/Anim_Assassin_idle1",
+        "/Game/Assassin/Animation/Anim_Assassin_walk1",
+        "/Game/Assassin/Animation/Anim_Assassin_run"
+      ],
+      "attack": "/Game/Assassin/Animation/Anim_Assassin_attack5",
+      "retarget": false,
+      "height_cm": 176,
+      "capsule_radius": 42,
+      "capsule_half_height": 96,
+      "windup": 0.4,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/Assassin/Animation",
+      "attachments": [
+        {
+          "mesh": "/Game/Assassin/Mesh/Separated_Mesh/Weapon/SM_dagger_Mesh",
+          "socket": "hand_l",
+          "location": [
+            9,
+            -3,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            180
+          ]
+        },
+        {
+          "mesh": "/Game/Assassin/Mesh/Separated_Mesh/Weapon/SM_dagger_Mesh",
+          "socket": "hand_r",
+          "location": [
+            -9,
+            3,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            180
+          ]
+        }
+      ]
+    },
+    {
+      "id": "TreeEnt",
+      "portrait": {
+        "zoom": 1.0,
+        "center_x": 0.49,
+        "center_y": 0.53
+      },
+      "name": "세계수의 수호목",
+      "source_pack": "Pack of Tree Ents",
+      "mesh": "/Game/PackOfTreeEnts/TreeEntOak/Meshes/UE5/SK_TreeEntOak_UE5",
+      "output": "/Game/User_JeHoon/Assets/PackOfTreeEnts/TreeEntOak/Blueprints/UE5",
+      "locomotion": [
+        "/Game/PackOfTreeEnts/TreeEntOak/Animations/UE5/Anim_BattleIdle",
+        "/Game/PackOfTreeEnts/TreeEntOak/Animations/UE5/Anim_Walk",
+        "/Game/PackOfTreeEnts/TreeEntOak/Animations/UE5/Anim_Run"
+      ],
+      "attack": "/Game/PackOfTreeEnts/TreeEntOak/Animations/UE5/Anim_Attack4",
+      "retarget": false,
+      "height_cm": 220,
+      "capsule_radius": 42,
+      "capsule_half_height": 96,
+      "windup": 0.63,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/PackOfTreeEnts/TreeEntOak/Animations/UE5"
+    },
+    {
+      "id": "Dragon",
+      "portrait": {
+        "zoom": 1.1,
+        "center_x": 0.55,
+        "center_y": 0.58
+      },
+      "name": "악몽의 용",
+      "source_pack": "Four Evil Dragons HP",
+      "mesh": "/Game/FourEvilDragonsHP/Meshes/DragonTheNightmare/DragonTheNightmareSK",
+      "output": "/Game/User_JeHoon/Assets/FourEvilDragonsHP/Blueprints/DragonTheNightmare",
+      "locomotion": [
+        "/Game/FourEvilDragonsHP/Animations/DragonTheNightmare/Idle01Anim",
+        "/Game/FourEvilDragonsHP/Animations/DragonTheNightmare/WalkAnim",
+        "/Game/FourEvilDragonsHP/Animations/DragonTheNightmare/RunAnim"
+      ],
+      "attack": "/Game/FourEvilDragonsHP/Animations/DragonTheNightmare/AttackMouthAnim",
+      "retarget": false,
+      "height_cm": 155,
+      "capsule_radius": 42,
+      "capsule_half_height": 96,
+      "windup": 0.9,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/FourEvilDragonsHP/Animations/DragonTheNightmare"
+    },
+    {
+      "id": "Vampire",
+      "portrait": {
+        "zoom": 0.83,
+        "center_x": 0.45,
+        "center_y": 0.54
+      },
+      "name": "흡혈귀 군주",
+      "source_pack": "Vampyr",
+      "mesh": "/Game/Vampyr/Base_Mesh/SK_Vampyr",
+      "output": "/Game/User_JeHoon/Assets/Vampyr/Blueprints",
+      "locomotion": [
+        "/Game/Vampyr/Animations/Anim_Vampyr_Iddle_1",
+        "/Game/Vampyr/Animations/Anim_Vampyr_Walking",
+        "/Game/Vampyr/Animations/Anim_Vampyr_Run"
+      ],
+      "attack": "/Game/Vampyr/Animations/Anim_Vampyr_Attack_3",
+      "retarget": false,
+      "height_cm": 195,
+      "capsule_radius": 42,
+      "capsule_half_height": 96,
+      "windup": 0.67,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/Vampyr/Animations",
+      "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_MagicLanceShuriken",
+      "skill_name": "밤의 마력탄",
+      "skill_description": "적을 향해 혼돈 마력탄을 발사합니다.",
+      "power": 40
+    },
+    {
+      "id": "ArmoredGolem",
+      "portrait": {
+        "zoom": 0.85,
+        "center_x": 0.5,
+        "center_y": 0.5
+      },
+      "name": "철갑 석상 수호자",
+      "source_pack": "Armored Stone Golem - Dark Fantasy Boss",
+      "mesh": "/Game/StoneGolem/Mesh/SKM_StoneGolem",
+      "output": "/Game/User_JeHoon/Assets/StoneGolem/Blueprint",
+      "locomotion": [
+        "/Game/StoneGolem/Animations/AS_StoneGolem_idle1",
+        "/Game/StoneGolem/Animations/AS_StoneGolem_walkF",
+        "/Game/StoneGolem/Animations/AS_StoneGolem_jogF"
+      ],
+      "attack": "/Game/StoneGolem/Animations/AS_StoneGolem_attack3",
+      "retarget": false,
+      "height_cm": 210,
+      "capsule_radius": 42,
+      "capsule_half_height": 96,
+      "windup": 0.9,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/StoneGolem/Animations",
+      "attachments": [
+        {
+          "mesh": "/Game/StoneGolem/Mesh/SM_StoneGolem_Hammer",
+          "socket": "weapon_rSocket"
+        },
+        {
+          "mesh": "/Game/StoneGolem/Mesh/SM_StoneGolem_Shield",
+          "socket": "weapon_lSocket"
+        }
+      ]
     }
   ]
 }

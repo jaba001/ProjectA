@@ -4,6 +4,7 @@
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Game/Run/TargetRunTypes.h"
 #include "Game/Run/RunTownLayout.h"
+#include "Game/Run/RunPveDifficultyTypes.h"
 #include "Game/Run/RunRecoveryTypes.h"
 #include "Game/Snapshot/SnapshotDummy.h"
 #include "Misc/FileHelper.h"
@@ -18,6 +19,7 @@
 #include "Unit/UnitDataRules.h"
 
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_LevelMonster, "Monster");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownMonster, "Monster.Origin.Town");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_LevelForest, "Monster.Region.Forest");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_LevelSwamp, "Monster.Region.Swamp");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_LevelCave, "Monster.Region.Cave");
@@ -110,7 +112,7 @@ namespace
     {
         const FRunLevelDesignState& Policy = State.LevelDesign;
         if (Policy.QuestVersion == 0) return Policy.QuestWeights.IsEmpty();
-        if (!FMath::IsWithinInclusive(Policy.QuestVersion, 1, 2)
+        if (!FMath::IsWithinInclusive(Policy.QuestVersion, 1, 3)
             || Policy.QuestWeights.Num() != Policy.Catalog.Num()
             || !State.IsTownRun()
             || State.PveDifficulty.Rules.Num() != QuestCardCount) return false;
@@ -122,6 +124,7 @@ namespace
                 || Entry.StageWeights.Num() != GroupCount
                 || !FMath::IsFinite(Entry.TownScale)
                 || Entry.TownScale < 1.f) return false;
+            if (RunLevelDesign::IsTownExclusive(Policy.Catalog[Index]) && Entry.PreferredTowns.Num() != 1) return false;
             for (FGameplayTag Town : Entry.PreferredTowns)
             {
                 if (!Town.MatchesTag(Theme) || Town == Theme) return false;
@@ -161,7 +164,7 @@ namespace
             }
             if (!ParseTags(Row[GroupCount + 1], Entry.PreferredTowns) || !ParseFloat(Row[GroupCount + 2], Entry.TownScale)) return false;
         }
-        Policy.QuestVersion = 2;
+        Policy.QuestVersion = 3;
         return true;
     }
 
@@ -169,7 +172,7 @@ namespace
     {
         const FRunLevelDesignState& Policy = State.LevelDesign;
         if (Policy.MinimumEnemyCount < 1 || Policy.MinimumEnemyCount > 2) return false;
-        if (Policy.QuestVersion == 2 && Policy.MinimumEnemyCount != 2) return false;
+        if (Policy.QuestVersion >= 2 && Policy.MinimumEnemyCount != 2) return false;
         if (State.SchemaVersion != 1 || Policy.SchemaVersion != 1 || Policy.PartySize < 1 || Policy.PartySize > 4 || Policy.Catalog.IsEmpty() || Policy.Catalog.Num() > MaximumLevelDesignCatalogSize || Policy.Rules.Num() != GroupCount || State.Groups.Num() != GroupCount) return false;
         if (!ValidQuestWeights(State)) return false;
         TSet<FName> Ids;
@@ -207,6 +210,9 @@ namespace
                 if (Monster.Weight == 0.0f || (!Rule.EnemyQuery.IsEmpty() && !Rule.EnemyQuery.Matches(Monster.Tags))) continue;
                 FRunMonsterDefinition Scaled;
                 if (!ScaleMonster(Monster, Rule, Policy.PartySize, Scaled)) return false;
+                // Shared stage rosters must still fit when no town-exclusive species is available.
+                // 마을 전용종을 빼도 공통 구간 편성과 세 퀘스트를 채울 수 있어야 합니다.
+                if (RunLevelDesign::IsTownExclusive(Monster)) continue;
                 ++Eligible;
                 const bool bLeader = Rule.LeaderQuery.IsEmpty() || Rule.LeaderQuery.Matches(Monster.Tags);
                 if (bLeader) ++Leaders;
@@ -238,7 +244,8 @@ namespace
             {
                 FGameplayTagWeightedCandidate& Candidate = Candidates.AddDefaulted_GetRef();
                 Candidate.Tags = Monster.Tags;
-                Candidate.BaseWeight = Rule.EnemyQuery.IsEmpty() || Rule.EnemyQuery.Matches(Monster.Tags) ? Monster.Weight : 0.0f;
+                const bool bRegion = Rule.EnemyQuery.IsEmpty() || Rule.EnemyQuery.Matches(Monster.Tags);
+                Candidate.BaseWeight = bRegion && !RunLevelDesign::IsTownExclusive(Monster) ? Monster.Weight : 0.f;
             }
             const int32 Count = FMath::Max(State.LevelDesign.MinimumEnemyCount, ScaledCount(Rule.EnemyCount, State.LevelDesign.PartySize));
             TArray<int32> Selected;
@@ -449,11 +456,27 @@ bool RunLevelDesign::LoadQuestWeights(FRunTargetState& State, FText& OutError)
     return true;
 }
 
+ERunPveFormation RunLevelDesign::FormationForCard(const FRunLevelDesignState& Policy, int32 CombatIndex, int32 Card)
+{
+    if (Policy.QuestVersion < 2 || !FMath::IsWithinInclusive(Card, 0, QuestCardCount - 1)) return ERunPveFormation::Standard;
+    // Shuffle only the three layouts. Leave the weighted species draw and other Run streams untouched.
+    // 세 편성의 순서만 섞어 종별 가중치 추첨과 다른 Run 난수 흐름을 보존합니다.
+    ERunPveFormation Forms[] = {ERunPveFormation::Standard, ERunPveFormation::Swarm, ERunPveFormation::Elite};
+    FRandomStream Random(static_cast<int32>(static_cast<uint32>(Policy.Seed) ^ (0x85ebca6bu * (1u + static_cast<uint32>(CombatIndex / 2)))));
+    for (int32 End = QuestCardCount - 1; End > 0; --End) Swap(Forms[End], Forms[Random.RandRange(0, End)]);
+    return Forms[Card];
+}
+
+bool RunLevelDesign::IsTownExclusive(const FRunMonsterDefinition& Monster)
+{
+    return Monster.Tags.HasTag(TAG_TownMonster);
+}
+
 bool RunLevelDesign::BuildQuestGroups(const FRunTargetState& State, int32 CombatIndex, TArray<FTargetRunGroup>& OutGroups)
 {
     const FRunLevelDesignState& Policy = State.LevelDesign;
     const int32 Index = State.GetGroupIndex(CombatIndex);
-    if (!FMath::IsWithinInclusive(Policy.QuestVersion, 1, 2)
+    if (!FMath::IsWithinInclusive(Policy.QuestVersion, 1, 3)
         || CombatIndex % 2 != 0
         || !State.Groups.IsValidIndex(Index)
         || !Policy.Rules.IsValidIndex(Index)
@@ -472,8 +495,11 @@ bool RunLevelDesign::BuildQuestGroups(const FRunTargetState& State, int32 Combat
         const FRunQuestMonsterWeight& Entry = Policy.QuestWeights[Slot];
         FGameplayTagWeightedCandidate& Candidate = Candidates.AddDefaulted_GetRef();
         Candidate.Tags = Monster.Tags;
-        const float TownScale = Entry.PreferredTowns.HasTagExact(Town->TownTag) ? Entry.TownScale : 1.f;
-        Candidate.BaseWeight = Rule.EnemyQuery.IsEmpty() || Rule.EnemyQuery.Matches(Monster.Tags) ? Entry.StageWeights[Index] * TownScale * Monster.Weight : 0.f;
+        const bool bPreferred = Entry.PreferredTowns.HasTagExact(Town->TownTag);
+        const bool bRegion = Rule.EnemyQuery.IsEmpty() || Rule.EnemyQuery.Matches(Monster.Tags);
+        const bool bAllowedInTown = bPreferred || !IsTownExclusive(Monster);
+        Candidate.BaseWeight = bRegion && bAllowedInTown ? Entry.StageWeights[Index] * (bPreferred ? Entry.TownScale : 1.f) * Monster.Weight : 0.f;
+        if (bPreferred) Candidate.Tags.AddTag(Town->TownTag);
     }
 
     // Reserve every mandatory leader first. One draw without replacement keeps all cards disjoint.
@@ -484,6 +510,29 @@ bool RunLevelDesign::BuildQuestGroups(const FRunTargetState& State, int32 Combat
     {
         if (!GameplayTagCandidateSelection::Select(Candidates, Rule.LeaderQuery, QuestCardCount, false, Random, Picks)) return false;
         for (int32 Leader : Picks) Candidates[Leader].BaseWeight = 0.f;
+    }
+    // Reserve a visible representative after leaders. Exclusive species take precedence over shared favourites.
+    // 선봉을 먼저 뽑고 마을 대표종의 출전 자리를 확보합니다. 전용종을 공통 선호종보다 우선합니다.
+    int32 TownSlot = INDEX_NONE;
+    int32 TownCard = INDEX_NONE;
+    if (Policy.QuestVersion >= 3)
+    {
+        const bool bExclusive = Candidates.ContainsByPredicate([](const FGameplayTagWeightedCandidate& Candidate)
+        {
+            return Candidate.BaseWeight > 0.f && Candidate.Tags.HasTag(TAG_TownMonster);
+        });
+        const FGameplayTag Focus = bExclusive ? TAG_TownMonster.GetTag() : Town->TownTag;
+        const FGameplayTagQuery Query = GameplayTagCandidateSelection::MakeRequiredExcludedQuery(FGameplayTagContainer(Focus), {});
+        TArray<int32> Special;
+        if (!GameplayTagCandidateSelection::Select(Candidates, Query, 1, false, Random, Special)) return false;
+        TownSlot = Picks.Num() / QuestCardCount;
+        Picks.Add(Special[0]);
+        Candidates[Special[0]].BaseWeight = 0.f;
+        const ERunPveFormation Target = bExclusive && Rule.LeaderQuery.IsEmpty() ? ERunPveFormation::Elite : ERunPveFormation::Standard;
+        for (int32 Card = 0; Card < QuestCardCount; ++Card)
+        {
+            if (FormationForCard(Policy, CombatIndex, Card) == Target) TownCard = Card;
+        }
     }
     const int32 Remaining = Count * QuestCardCount - Picks.Num();
     TArray<int32> Others;
@@ -499,6 +548,13 @@ bool RunLevelDesign::BuildQuestGroups(const FRunTargetState& State, int32 Combat
     for (int32 Slot = 0; Slot < Count; ++Slot)
     {
         for (int32 End = QuestCardCount - 1; End > 0; --End) Swap(Order[End], Order[Random.RandRange(0, End)]);
+        if (Slot == TownSlot)
+        {
+            for (int32 Card = 1; Card < QuestCardCount; ++Card)
+            {
+                if (Order[Card] == TownCard) Swap(Order[0], Order[Card]);
+            }
+        }
         for (int32 Card = 0; Card < QuestCardCount; ++Card)
         {
             FTargetRunGroup& Group = Groups[Order[Card]];

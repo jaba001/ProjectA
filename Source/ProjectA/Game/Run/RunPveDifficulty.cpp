@@ -150,34 +150,23 @@ namespace RunPveDifficultyInternal
         return true;
     }
 
-    ERunPveFormation FormationForCard(const FRunLevelDesignState& Policy, int32 CombatIndex, int32 Card)
-    {
-        if (Policy.QuestVersion < 2) return ERunPveFormation::Standard;
-        // Shuffle only the three layouts. Leave the weighted species draw and other Run streams untouched.
-        // 세 편성의 순서만 섞어 종별 가중치 추첨과 다른 Run 난수 흐름을 보존합니다.
-        ERunPveFormation Forms[] = {ERunPveFormation::Standard, ERunPveFormation::Swarm, ERunPveFormation::Elite};
-        FRandomStream Random(static_cast<int32>(static_cast<uint32>(Policy.Seed) ^ (0x85ebca6bu * (1u + static_cast<uint32>(CombatIndex / 2)))));
-        for (int32 End = DifficultyCount - 1; End > 0; --End) Swap(Forms[End], Forms[Random.RandRange(0, End)]);
-        return Forms[Card];
-    }
-
     bool ResolveCard(const FRunTargetState& State, int32 CombatIndex, int32 Card, const FTargetRunGroup& Group, FRunPveDifficultyOffer& Offer, TArray<int32>& Gold)
     {
         const int32 Stage = State.GetGroupIndex(CombatIndex);
         const FRunPveDifficultyRule& Rule = State.PveDifficulty.Rules[Card];
         TArray<FRunMonsterDefinition>& Roster = Offer.EnemyRoster;
         if (!ScaleGroup(Group, Rule, Stage, State.PveDifficulty.HealthCurveVersion, Roster, Gold, &Offer.HPScale)) return false;
-        Offer.Formation = FormationForCard(State.LevelDesign, CombatIndex, Card);
+        Offer.Formation = RunLevelDesign::FormationForCard(State.LevelDesign, CombatIndex, Card);
         for (const FRunMonsterDefinition& Monster : Roster) Offer.TotalEnemyHP += Monster.MaxHP;
         if (Offer.Formation == ERunPveFormation::Standard) return true;
         if (!State.LevelDesign.Rules.IsValidIndex(Stage)) return false;
         const bool bLeader = !State.LevelDesign.Rules[Stage].LeaderQuery.IsEmpty();
         if (Offer.Formation == ERunPveFormation::Elite)
         {
-            // A required leader always fights alone. Otherwise promote the toughest selected monster.
-            // 필수 선봉이 있으면 그 개체가 단독 출전하고, 없으면 뽑힌 종 중 체력이 가장 높은 종을 선발합니다.
+            // Prioritize required leaders and reserved town champions before comparing health.
+            // 필수 선봉과 마을 전용 강적을 우선하고 나머지는 최대 체력으로 선발합니다.
             int32 Champion = 0;
-            if (!bLeader)
+            if (!bLeader && !RunLevelDesign::IsTownExclusive(Roster[0]))
             {
                 for (int32 Index = 1; Index < Roster.Num(); ++Index)
                 {
@@ -371,6 +360,31 @@ bool RunPveDifficulty::Validate(const FRunTargetState& State, const FRunProgress
     if (State.PveDifficulty.SelectedTags.Num() != ExpectedSelections) return false;
     OutError = FText::GetEmpty();
     return true;
+}
+
+RunPveDifficulty::FAttackTuning RunPveDifficulty::GetAttackTuning(const FRunTargetState& State, int32 CombatIndex, int32 EnemyCount)
+{
+    if (State.LevelDesign.QuestVersion < 2
+        || !RunPveDifficultyInternal::ValidCombatIndex(State, CombatIndex)
+        || !State.PveDifficulty.SelectedTags.IsValidIndex(CombatIndex / 2)) return {};
+    const FGameplayTag Selected = State.PveDifficulty.SelectedTags[CombatIndex / 2];
+    const int32 Card = State.PveDifficulty.Rules.IndexOfByPredicate([Selected](const FRunPveDifficultyRule& Rule) { return Rule.DifficultyTag == Selected; });
+    const ERunPveFormation Formation = RunLevelDesign::FormationForCard(State.LevelDesign, CombatIndex, Card);
+    const int32 BaseCount = State.Groups[State.GetGroupIndex(CombatIndex)].EnemyRoster.Num();
+    if (!FMath::IsWithinInclusive(BaseCount, 2, 4)) return {};
+
+    // Use the starting roster throughout the fight. Losses reduce swarm pressure without buffing survivors.
+    // 전투 내내 최초 편성을 기준으로 삼아 무리가 줄어도 남은 개체의 공격력은 오르지 않습니다.
+    if (Formation == ERunPveFormation::Swarm && FMath::IsWithinInclusive(EnemyCount, 5, CombatRoundRules::MaxPveEnemies))
+    {
+        return {1.25f * BaseCount / EnemyCount, 1.1f, 0.14f};
+    }
+    if (Formation == ERunPveFormation::Elite && EnemyCount == 1)
+    {
+        const int32 Extra = BaseCount - 2;
+        return {1.2f + 0.15f * Extra, 0.75f - 0.1f * Extra, 0.f};
+    }
+    return {};
 }
 
 bool RunPveDifficulty::Resolve(const FRunTargetState& State, int32 CombatIndex, TArray<FRunMonsterDefinition>& OutRoster, TArray<int32>& OutGoldChoices, FText& OutError)

@@ -261,6 +261,8 @@ bool ACombatRoundCoordinator::InitializeFromCombat(ACombatManager* InManager, FT
         if (!AppendConsumableSkills(Unit, DefaultCooldown, Entry, OutError)) return false;
         View.Units.Add(Entry);
     }
+    EnemyAttack = {};
+    if (Run && PveEnemies > 0) EnemyAttack = RunPveDifficulty::GetAttackTuning(Run->GetTargetRunState(), Run->GetCompletedNodes().Num(), PveEnemies);
     const int32 Limit = Arena->UsesWorldPveEnemies() ? CombatRoundRules::MaxPveUnits : CombatRoundRules::MaxCombatUnits;
     if (View.Units.Num() < 2 || View.Units.Num() > Limit)
     {
@@ -949,15 +951,17 @@ void ACombatRoundCoordinator::PrepareActionRuntime(int32 Index)
 
 void ACombatRoundCoordinator::ResetAutoBattleRuntime()
 {
-    // Every skill starts charging when the battle clock starts.
-    // 모든 스킬은 전투 시계가 시작될 때 충전을 시작합니다.
+    // Stagger only the first swarm charge, in the same unit order on restore.
+    // 무리의 첫 충전만 시차를 두고 복구할 때도 같은 유닛 순서를 따릅니다.
     VariantStates.Reset();
     ChargeStartedAt.Reset();
     ChargeStartedAt.SetNumZeroed(View.Units.Num());
     Passives.Reset();
     Passives.SetNum(View.Units.Num());
+    int32 EnemyOrder = 0;
     for (int32 Index = 0; Index < View.Units.Num(); ++Index)
     {
+        if (View.Units[Index].bEnemy) ChargeStartedAt[Index] = EnemyAttack.OpeningStep * EnemyOrder++;
         CombatItemPassives::Start(Passives[Index], View.Units[Index]);
         AUnitBase* Unit = View.Units[Index].Unit;
         if (IsValid(Unit) && Unit->GetAttributeSet()) Unit->GetAttributeSet()->OnLethalDamage.BindUObject(this, &ACombatRoundCoordinator::HandleLethalDamage, Index);
@@ -1049,7 +1053,8 @@ double ACombatRoundCoordinator::GetRemainingCharge(int32 Index, const FCombatRou
     if (Passive
         && Passive->AttackCount > 0
         && Passive->Has("Clock")) Delta = Passive->AttackCount % 2 == 1 ? -1.f : 0.5f;
-    return ChargeStartedAt[Index] + FMath::Max(0.1f, Skill.CooldownSeconds + Delta) * (1.f - Credit) - SimulationTime - 0.00001;
+    const float Charge = View.Units[Index].bEnemy ? Skill.CooldownSeconds * EnemyAttack.ChargeScale : Skill.CooldownSeconds;
+    return ChargeStartedAt[Index] + FMath::Max(0.1f, Charge + Delta) * (1.f - Credit) - SimulationTime - 0.00001;
 }
 
 void ACombatRoundCoordinator::AdvanceUnitStatusBoundary(FCombatRoundUnitView& Entry)
@@ -1840,6 +1845,7 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         float StatBonus = Source->GetAttackStatBonus(StatTags);
         if (bEquipment && StatTags.HasTag(Passives[SourceIndex].Extra.BonusStat)) StatBonus += Passives[SourceIndex].Extra.StatBonus;
         HitSkill.Power = (HitSkill.Power + StatBonus) * CombatSkillVariants::DamageScale(Skill, Entry);
+        if (View.Units.IsValidIndex(SourceIndex) && View.Units[SourceIndex].bEnemy) HitSkill.Power *= EnemyAttack.DamageScale;
         RunWeaponActives::PrepareHit(View, Source, Entry, HitSkill);
     }
     // Equipped physical reduction lowers hits with no element and no magic tag; the total is capped at 90%.

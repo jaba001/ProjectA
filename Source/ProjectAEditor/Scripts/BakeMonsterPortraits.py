@@ -161,7 +161,7 @@ def place(index, monster_id, class_path, report):
         report[monster_id] = {"result": "missing class " + class_path}
         return None
     actor = ACTORS.spawn_actor_from_class(unit_class, vec(0, index * 3000.0, 0), unreal.Rotator(0, 0, 0))
-    component = actor.get_component_by_class(unreal.SkeletalMeshComponent)
+    component = actor.get_editor_property("mesh")
     mesh = component.get_editor_property("skeletal_mesh_asset") if component else None
     if not mesh:
         ACTORS.destroy_actor(actor)

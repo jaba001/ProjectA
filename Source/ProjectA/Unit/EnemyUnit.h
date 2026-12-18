@@ -13,4 +13,5 @@ class PROJECTA_API AEnemyUnit : public AUnitBase
 
 public:
     AEnemyUnit();
+    virtual void OnConstruction(const FTransform& Transform) override;
 };
