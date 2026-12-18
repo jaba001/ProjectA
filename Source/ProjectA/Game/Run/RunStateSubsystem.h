@@ -232,6 +232,7 @@ private:
     bool WriteSaveData(URunSaveGame* Save, FText& OutError);
     bool CommitSaveCandidate(URunSaveGame* Save, FText& OutError, bool bRequirePersistence = false);
     void ApplySaveData(const URunSaveGame* Save, bool bResetPendingReward = true);
+    void RetainValidationAssets();
     // Reset every in-memory Run field shared by all Run teardown paths; callers broadcast.
     // 모든 Run 종료 경로가 공유하는 메모리 Run 필드를 초기화하며 브로드캐스트는 호출자가 합니다.
     void ClearRunMemory();
@@ -271,6 +272,9 @@ private:
 
     UPROPERTY(Transient)
     FRunTargetState TargetRun;
+
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UObject>> ValidationAssets;
 
     UPROPERTY(Transient)
     TArray<FPartySnapshotCandidate> LocalSnapshotCandidates;

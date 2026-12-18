@@ -63,15 +63,18 @@ protected:
 private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FEncounterPreparationRetryTest;
+    friend class FEncounterDeferredStartTest;
     friend class FEncounterContinueRetryTest;
 #endif
 
     bool SpawnEncounter(UEncounterDefinitionDataAsset* Definition);
-    bool CompletePreparation();
-    void StartBackgroundPreparation();
+    bool CompletePreparation(bool bBackground);
+    bool StartPreparedCombat(double ArenaMs, double SpawnMs);
+    bool CheckBackgroundPreparation(uint32 Generation);
+    void StartBackgroundPreparation(uint32 Generation);
     void FinishBackgroundPreparation(uint32 Generation);
     void FinishBackgroundEffectPreparation(uint32 Generation);
-    void CompleteBackgroundPreparation();
+    void CompleteBackgroundPreparation(uint32 Generation, double ArenaMs, double SpawnMs);
     void CancelBackgroundPreparation();
     void HandleCombatViewChanged();
     void HandleCombatResult(ECombatResult Result);

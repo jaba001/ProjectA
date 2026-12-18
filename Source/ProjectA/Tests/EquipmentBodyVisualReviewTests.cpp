@@ -90,6 +90,11 @@ bool FEquipmentBodyMaterialRejectTest::RunTest(const FString& Parameters)
     Visual.Asset = Catalog.BodyMeshes[0].MeshAsset;
     Visual.bFollowBodyPose = true;
     Visual.BodyMaterials = {SkinPath};
+    TArray<FSoftObjectPath> Paths;
+    Visual.CollectMeshAssets(Paths);
+    Visual.CollectMeshAssets(Paths);
+    TestEqual(TEXT("장비 메시와 신체 재질을 한 번씩만 준비"), Paths.Num(), 2);
+    TestTrue(TEXT("착용 전에 메시와 신체 재질 경로를 모두 수집"), Paths.Contains(Visual.Asset) && Paths.Contains(SkinPath));
     if (!TestTrue(TEXT("The real component accepts a garment with a skin material"), Fixture.Unit->CharacterEquipment->SetEquipment(true, {Visual}))) return false;
     TestTrue(TEXT("The skin material is installed without replacing the source body mesh"),
         Fixture.Unit->GetMesh()->GetMaterial(0) == Skin && Fixture.Unit->GetMesh()->GetSkeletalMeshAsset() == Fixture.Body);

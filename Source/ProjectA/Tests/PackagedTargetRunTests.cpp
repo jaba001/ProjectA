@@ -445,7 +445,14 @@ namespace StandaloneEntry
                     Stage = EStage::Preview;
                     return false;
                 }
+                if (!CheckTravelAssets(*State)) return End();
+                // Measure the board separately because its save happens before the combat entry sample.
+                // 게시판을 열 때의 저장은 전투 진입 측정 전에 일어나므로 별도로 측정합니다.
+                SyncLoadHandle = FCoreDelegates::OnSyncLoadPackage.AddRaw(this, &FEntryCommand::RecordSyncLoad);
+                const double BoardStarted = FPlatformTime::Seconds();
                 Controller->RequestLeaveRunEncounter();
+                const double BoardMs = (FPlatformTime::Seconds() - BoardStarted) * 1000.0;
+                Test->AddInfo(FString::Printf(TEXT("[StandalonePVE] BoardRequestMs=%.2f BoardSyncLoads=%d"), BoardMs, SyncLoads));
                 if (State->GetPhase() != ERunPhase::Map) return End(TEXT("퀘스트 게시판 진입에 실패했습니다."));
                 FrameHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FEntryCommand::SampleFrame);
                 Stage = EStage::Board;
@@ -462,6 +469,7 @@ namespace StandaloneEntry
                 || Cards.Num() != 3
                 || Cards[1].DifficultyTag != Difficulty) return End(TEXT("첫 마을의 중급 카드를 확인할 수 없습니다."));
             for (const FRunMonsterDefinition& Monster : Cards[1].EnemyRoster) PreviewClasses.Add(Monster.UnitClass);
+            SyncLoads = 0;
             Requested = FPlatformTime::Seconds();
             Controller->RequestStartNode(Node, Difficulty);
             if (State->GetPhase() != ERunPhase::Preparing || State->GetCurrentNodeId() != Node) return End(TEXT("첫 PvE 요청이 배경 준비 단계로 진입하지 않았습니다."));
@@ -687,6 +695,32 @@ namespace StandaloneEntry
             return End();
         }
 
+        bool CheckTravelAssets(const URunStateSubsystem& State) const
+        {
+            const auto IsReady = [this](const FSoftObjectPath& Path)
+            {
+                if (IsValid(Path.ResolveObject())) return true;
+                Test->AddError(FString::Printf(TEXT("첫 마을 이동 중 저장 검증에 필요한 에셋이 해제됐습니다. %s"), *Path.ToString()));
+                return false;
+            };
+            const FRunTargetState& Target = State.GetTargetRunState();
+            if (!IsReady(Target.OpponentCatalog)) return false;
+            for (const FTargetRunGroup& Group : Target.Groups)
+            {
+                for (const FRunMonsterDefinition& Monster : Group.EnemyRoster)
+                {
+                    if (!IsReady(Monster.UnitClass) || !IsReady(Monster.Skill)) return false;
+                }
+            }
+            for (const FRunWeaponSkillCandidate& Candidate : State.GetWeaponSkillRules().Candidates) if (!IsReady(Candidate.Skill)) return false;
+            return true;
+        }
+
+        void RecordSyncLoad(const FString&)
+        {
+            if (FirstAction == 0.0) ++SyncLoads;
+        }
+
         // Sample actual end-of-frame intervals independently of the automation polling rate.
         // 자동화 명령의 호출 주기와 무관하게 실제 게임 프레임 종료 간격을 측정합니다.
         void SampleFrame()
@@ -700,6 +734,17 @@ namespace StandaloneEntry
             if (CombatReady == 0.0) EntryPeak = FMath::Max(EntryPeak, Interval);
             else ActionPeak = FMath::Max(ActionPeak, Interval);
             if (!Run.IsValid() || !Controller.IsValid()) return;
+            if (Run->GetPhase() == ERunPhase::Preparing)
+            {
+                const AGameplayGameModeBase* Mode = Controller->GetWorld()->GetAuthGameMode<AGameplayGameModeBase>();
+                const AEncounterManager* Encounter = Mode ? Mode->GetEncounterManager() : nullptr;
+                if (Encounter && !Encounter->GetSpawnedUnits().IsEmpty())
+                {
+                    bSawSpawnFrame = true;
+                    if (Run->HasCombatCheckpoint() || Controller->IsCombatInputEnabled()) Test->AddError(TEXT("유닛 생성 프레임에 전투 입력 또는 체크포인트가 먼저 활성화됐습니다."));
+                }
+                return;
+            }
             const ACombatRoundCoordinator* Round = Controller->GetRoundCoordinator();
             if (Run->GetPhase() != ERunPhase::Combat || !Run->HasCombatCheckpoint()
                 || !IsValid(Round)
@@ -726,6 +771,7 @@ namespace StandaloneEntry
             }
             if (Run->GetPhase() != ERunPhase::Preparing && Run->GetPhase() != ERunPhase::Combat) return End(TEXT("첫 행동 전에 전투 준비가 중단되었습니다. ") + Run->GetSaveError().ToString());
             if (FirstAction == 0.0) return false;
+            if (!bSawSpawnFrame) return End(TEXT("유닛 생성과 첫 체크포인트 저장이 별도 프레임으로 나뉘지 않았습니다."));
             const AGameplayGameModeBase* Mode = Controller->GetWorld()->GetAuthGameMode<AGameplayGameModeBase>();
             if (!Mode || !Mode->GetEncounterManager()) return End(TEXT("첫 전투 출전자를 확인할 수 없습니다."));
             TArray<FSoftClassPath> SpawnedClasses;
@@ -734,6 +780,7 @@ namespace StandaloneEntry
                 if (IsValid(Unit) && Unit->GetTeam() == ETeam::Enemy) SpawnedClasses.Add(FSoftClassPath(Unit->GetClass()));
             }
             if (PreviewClasses.IsEmpty() || SpawnedClasses != PreviewClasses) return End(TEXT("중급 카드와 실제 적의 종류 또는 배치 순서가 다릅니다."));
+            Test->AddInfo(FString::Printf(TEXT("[StandalonePVE] RequestToFirstActionSyncLoads=%d"), SyncLoads));
             Test->AddInfo(FString::Printf(TEXT("[StandalonePVE] EntryMs=%.2f FirstActionMs=%.2f EntryPeakFrameMs=%.2f ActionPeakFrameMs=%.2f Frames=%d Skill=%s"),
                 (CombatReady - Requested) * 1000.0, (FirstAction - Requested) * 1000.0, EntryPeak * 1000.0, ActionPeak * 1000.0, Frames, *FirstSkill.ToString()));
             return End();
@@ -741,6 +788,7 @@ namespace StandaloneEntry
 
         bool Cleanup()
         {
+            if (SyncLoadHandle.IsValid()) FCoreDelegates::OnSyncLoadPackage.Remove(SyncLoadHandle);
             if (FrameHandle.IsValid()) FCoreDelegates::OnEndFrame.Remove(FrameHandle);
             if (!RunId.IsValid()) return true;
             if (Run.IsValid() && Run->GetRunIdentity().RunId == RunId
@@ -778,6 +826,9 @@ namespace StandaloneEntry
         TWeakObjectPtr<AGameplayPlayerController> Controller;
         EStage Stage = EStage::Menu;
         FDelegateHandle FrameHandle;
+        FDelegateHandle SyncLoadHandle;
+        int32 SyncLoads = 0;
+        bool bSawSpawnFrame = false;
         double Started = FPlatformTime::Seconds();
         double Requested = 0.0;
         double LastFrame = 0.0;

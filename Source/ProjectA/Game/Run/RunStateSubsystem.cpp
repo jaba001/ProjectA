@@ -44,6 +44,7 @@ void URunStateSubsystem::ClearRunMemory()
     Participation = FRunParticipationData();
     EncounterProgress = FRunEncounterProgress();
     TargetRun = FRunTargetState();
+    ValidationAssets.Reset();
     SkillShopState = FRunSkillShopState();
     ItemShopState = FRunItemShopState();
     WeaponSkillAcquisitionVersion = 0;
@@ -970,6 +971,7 @@ bool URunStateSubsystem::LoadCheckpointInternal(bool bStandaloneOnly, FText& Out
 
 void URunStateSubsystem::ApplySaveData(const URunSaveGame* Save, bool bResetPendingReward)
 {
+    const bool bRunChanged = RunIdentity.RunId != Save->Identity.RunId;
     RunIdentity = Save->Identity;
     Participation = Save->Participation;
     EncounterProgress = Save->EncounterProgress;
@@ -1003,6 +1005,28 @@ void URunStateSubsystem::ApplySaveData(const URunSaveGame* Save, bool bResetPend
     CombatReport = Save->CombatReport;
     CombatCheckpoint = Save->CombatCheckpoint;
     PartyDefinition = Cast<UPartyDefinitionDataAsset>(Save->Catalog.ResolveObject());
+    if (!IsTargetRun()
+        || Phase == ERunPhase::Defeat
+        || Phase == ERunPhase::Complete) ValidationAssets.Reset();
+    else if (bRunChanged || ValidationAssets.IsEmpty()) RetainValidationAssets();
+}
+
+void URunStateSubsystem::RetainValidationAssets()
+{
+    // Keep only definitions already resolved by save validation across map travel. Every save still validates the original paths.
+    // 맵 이동 시 저장 검증에서 이미 읽은 정의만 유지합니다. 저장할 때마다 원래 경로를 다시 검증합니다.
+    ValidationAssets.Reset();
+    const auto Retain = [this](const FSoftObjectPath& Path)
+    {
+        if (UObject* Asset = Path.ResolveObject()) ValidationAssets.AddUnique(Asset);
+    };
+    Retain(TargetRun.OpponentCatalog);
+    for (const FTargetRunGroup& Group : TargetRun.Groups)
+    {
+        for (const FSoftClassPath& Class : Group.EnemyClasses) Retain(Class);
+        for (const FRunMonsterDefinition& Monster : Group.EnemyRoster) Retain(Monster.Skill);
+    }
+    for (const FRunWeaponSkillCandidate& Candidate : WeaponSkillRules.Candidates) Retain(Candidate.Skill);
 }
 
 bool URunStateSubsystem::ConfigureLocalDevelopmentCaller(const FLocalDevelopmentCallerContext& Context, FText& OutError)

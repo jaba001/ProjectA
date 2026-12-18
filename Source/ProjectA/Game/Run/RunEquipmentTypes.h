@@ -114,6 +114,13 @@ struct PROJECTA_API FRunEquipmentVisual
     // 작성된 신체 가림 재질은 해당 의상을 착용하는 동안에만 적용합니다.
     UPROPERTY(BlueprintReadOnly, Category = "Equipment")
     TArray<FSoftObjectPath> BodyMaterials;
+
+    void CollectMeshAssets(TArray<FSoftObjectPath>& Paths) const
+    {
+        if (!Asset.IsNull()) Paths.AddUnique(Asset);
+        if (!MeshMaterial.IsNull()) Paths.AddUnique(MeshMaterial);
+        for (const FSoftObjectPath& Material : BodyMaterials) if (!Material.IsNull()) Paths.AddUnique(Material);
+    }
 };
 
 USTRUCT(BlueprintType)

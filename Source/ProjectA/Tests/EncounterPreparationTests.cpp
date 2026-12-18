@@ -38,6 +38,7 @@ namespace EncounterPreparationTests
             const UWorld::InitializationValues Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true).CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false);
             World.Reset(UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values));
             if (!World.IsValid()) return;
+            GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World.Get());
             Encounter = World->SpawnActor<AEncounterManager>();
             Combat = World->SpawnActor<ACombatManager>();
             Run->PartyDefinition = LoadObject<UPartyDefinitionDataAsset>(nullptr, TEXT("/Game/User_JeHoon/Blueprint/DataAsset/Parties/DA_VerticalSliceParty.DA_VerticalSliceParty"));
@@ -48,7 +49,11 @@ namespace EncounterPreparationTests
         {
             Run->OnRunStateChanged.Clear();
             if (Encounter) Encounter->ShutdownGameplay();
-            if (World.IsValid()) World->DestroyWorld(false);
+            if (World.IsValid())
+            {
+                GEngine->DestroyWorldContext(World.Get());
+                World->DestroyWorld(false);
+            }
             UGameplayStatics::DeleteGameInSlot(Slot, 0);
         }
 
@@ -187,10 +192,52 @@ bool FEncounterPreparationRetryTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("The accepted request defers spawning and keeps combat inactive."), Fixture.Run->GetPhase() == ERunPhase::Preparing && Encounter->bPreparing && Encounter->GetSpawnedUnits().IsEmpty() && !Fixture.Combat->IsCombatActive() && Fixture.World->GetTimerManager().IsTimerActive(Encounter->PreparationTimer));
         TestFalse(TEXT("A second request cannot overwrite pending background entry."), Encounter->RequestStartNode(TEXT("Combat_01"), FGameplayTag(), true));
         const uint32 Generation = Encounter->PreparationGeneration;
+        AUnitBase* WaitingUnit = Fixture.World->SpawnActor<AUnitBase>();
+        if (!TestNotNull(TEXT("전투 시작을 기다리는 유닛 생성"), WaitingUnit)) return false;
+        Encounter->SpawnedUnits.Add(WaitingUnit);
+        Encounter->CompleteBackgroundPreparation(Generation + 1, 0.0, 0.0);
+        TestTrue(TEXT("다른 준비 요청의 콜백은 대기 중인 유닛을 건드리지 않음"), Encounter->bPreparing && Encounter->GetSpawnedUnits().Contains(WaitingUnit));
         Encounter->ShutdownGameplay();
         Encounter->FinishBackgroundPreparation(Generation);
+        Encounter->CompleteBackgroundPreparation(Generation, 0.0, 0.0);
+        TestTrue(TEXT("전투 시작 전에 종료하면 대기 중인 유닛도 정리"), WaitingUnit->IsActorBeingDestroyed());
         TestTrue(TEXT("Shutdown invalidates loading callbacks and clears pending timers without starting combat."), Encounter->PreparationGeneration != Generation && !Fixture.World->GetTimerManager().IsTimerActive(Encounter->PreparationTimer) && !Fixture.Combat->IsCombatActive() && Encounter->GetSpawnedUnits().IsEmpty() && Fixture.Run->GetPhase() == ERunPhase::Preparing);
     }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEncounterDeferredStartTest, "ProjectA.Encounter.DeferredStartCancellation", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FEncounterDeferredStartTest::RunTest(const FString& Parameters)
+{
+    EncounterPreparationTests::FFixture Fixture;
+    FText Error;
+    if (!TestTrue(TEXT("전투 시작 대기 검증 준비"), Fixture.Initialize(Error))) return false;
+    AEncounterManager* Encounter = Fixture.Encounter;
+    Encounter->RunState = Fixture.Run.Get();
+    Encounter->CombatManager = Fixture.Combat;
+    Encounter->PartyDefinition = Fixture.Run->PartyDefinition;
+    if (!TestTrue(TEXT("첫 전투 준비 요청"), Encounter->RequestStartNode(TEXT("Combat_01"), FGameplayTag(), true))) return false;
+    const uint32 Cancelled = Encounter->PreparationGeneration;
+    AUnitBase* Unit = Fixture.World->SpawnActor<AUnitBase>();
+    if (!TestNotNull(TEXT("전투 시작 직전 유닛"), Unit)) return false;
+    Encounter->SpawnedUnits.Add(Unit);
+    if (!TestTrue(TEXT("저장된 진행을 먼저 지도로 복구"), Fixture.Run->AbortEncounter())) return false;
+    const TArray<uint8> MapSave = Fixture.ReadBytes();
+    int32 Refreshes = 0;
+    const FDelegateHandle Handle = Encounter->OnFlowChanged.AddLambda([&Refreshes]() { ++Refreshes; });
+    Encounter->CompleteBackgroundPreparation(Cancelled, 0.0, 0.0);
+    Encounter->OnFlowChanged.Remove(Handle);
+    TestEqual(TEXT("대기 상태 정리 후 화면 갱신"), Refreshes, 1);
+    TestTrue(TEXT("취소한 전투의 유닛 제거"), Unit->IsActorBeingDestroyed() && Encounter->GetSpawnedUnits().IsEmpty());
+    TestTrue(TEXT("이미 복구된 저장과 단계 유지"), Fixture.ReadBytes() == MapSave && Fixture.Run->GetPhase() == ERunPhase::Map);
+    if (!TestTrue(TEXT("같은 전투 준비 재요청"), Encounter->RequestStartNode(TEXT("Combat_01"), FGameplayTag(), true))) return false;
+    Encounter->CompleteBackgroundPreparation(Cancelled, 0.0, 0.0);
+    TestTrue(TEXT("이전 콜백은 새 요청에 영향 없음"), Encounter->bPreparing && Fixture.Run->GetPhase() == ERunPhase::Preparing);
+    AddExpectedErrorPlain(TEXT("[Encounter] 전투 준비 중 전장 또는 유닛을 찾을 수 없습니다."), EAutomationExpectedErrorFlags::Contains, 1);
+    Encounter->CompleteBackgroundPreparation(Encounter->PreparationGeneration, 0.0, 0.0);
+    TestFalse(TEXT("전장이 없어지면 전투 시작 중단"), Encounter->bPreparing || Fixture.Combat->IsCombatActive());
+    TestTrue(TEXT("전장 소실 후 같은 전투 재시도 가능"), Fixture.Run->CanStartNode(TEXT("Combat_01")));
     return true;
 }
 

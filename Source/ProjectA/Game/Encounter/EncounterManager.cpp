@@ -166,23 +166,26 @@ bool AEncounterManager::RequestStartNode(FName NodeId, FGameplayTag DifficultyTa
     {
         // Let the confirmed Preparing view render before asynchronous asset work begins.
         // 비동기 에셋 준비 전에 확정된 Preparing 화면이 렌더링되도록 합니다.
-        GetWorldTimerManager().SetTimer(PreparationTimer, this, &AEncounterManager::StartBackgroundPreparation, 0.05f, false);
+        const FTimerDelegate Prepare = FTimerDelegate::CreateUObject(this, &AEncounterManager::StartBackgroundPreparation, ++PreparationGeneration);
+        GetWorldTimerManager().SetTimer(PreparationTimer, Prepare, 0.05f, false);
         return true;
     }
-    return CompletePreparation();
+    return CompletePreparation(false);
 }
 
-bool AEncounterManager::CompletePreparation()
+bool AEncounterManager::CompletePreparation(bool bBackground)
 {
-    if (!HasAuthority() || bShuttingDown || !bPreparing || !RunState || RunState->GetPhase() != ERunPhase::Preparing) return false;
+    if (!HasAuthority()
+        || bShuttingDown
+        || !bPreparing
+        || !RunState
+        || RunState->GetPhase() != ERunPhase::Preparing) return false;
     if (!ValidateManagedExecution(FlowMessage)) return FailPreparation(FlowMessage);
     if (!Arena || !CombatManager || !PartyDefinition)
     {
         return FailPreparation(NSLOCTEXT("EncounterManagerText", "M_A2B4F756", "Gameplay setup is incomplete. Check Arena and PartyDefinition. / Gameplay 설정을 확인하세요."));
     }
     TRACE_CPUPROFILER_EVENT_SCOPE(ProjectA_EncounterEntry);
-    // Split the single entry frame into arena, spawn, and combat start so the stall can be attributed.
-    // 한 프레임에 실행되는 진입을 전투장·스폰·전투 시작으로 나눠 정지 원인을 구분합니다.
     const double EntryStarted = FPlatformTime::Seconds();
     FText ArenaError;
     FName ArenaId;
@@ -213,6 +216,24 @@ bool AEncounterManager::CompletePreparation()
     {
         return FailPreparation(FlowMessage.IsEmpty() ? NSLOCTEXT("EncounterManagerText", "M_1B2B70DA", "Encounter spawn failed. Check unit classes and spawn coordinates. / 유닛 클래스와 스폰 좌표를 확인하세요.") : FlowMessage);
     }
+    const double ArenaMs = (ArenaReady - EntryStarted) * 1000.0;
+    const double SpawnMs = (FPlatformTime::Seconds() - ArenaReady) * 1000.0;
+    if (!bBackground) return StartPreparedCombat(ArenaMs, SpawnMs);
+    // Keep input and the camera in preparation until the first checkpoint can run on a separate frame from spawning.
+    // 유닛 생성과 첫 체크포인트 저장을 다른 프레임에 처리하도록 입력과 카메라는 준비 상태로 둡니다.
+    if (GetNetMode() == NM_Standalone && !RunState->IsManagedRun())
+    {
+        const FTimerDelegate Start = FTimerDelegate::CreateUObject(this, &AEncounterManager::CompleteBackgroundPreparation, PreparationGeneration, ArenaMs, SpawnMs);
+        GetWorldTimerManager().SetTimer(PreparationTimer, Start, UE_SMALL_NUMBER, false);
+    }
+    else CompleteBackgroundPreparation(PreparationGeneration, ArenaMs, SpawnMs);
+    return true;
+}
+
+bool AEncounterManager::StartPreparedCombat(double ArenaMs, double SpawnMs)
+{
+    TRACE_CPUPROFILER_EVENT_SCOPE(ProjectA_StartPreparedCombat);
+    const double Start = FPlatformTime::Seconds();
     CombatManager->SetCombatGrid(Arena->Grid);
     TArray<AUnitBase*> Units;
     for (AUnitBase* Unit : SpawnedUnits)
@@ -233,9 +254,7 @@ bool AEncounterManager::CompletePreparation()
         return FailPreparation(NSLOCTEXT("EncounterManagerText", "M_A7F11564", "Run 전투 상태를 활성화하지 못했습니다."));
     }
     bPreparing = false;
-    const double UnitsReady = FPlatformTime::Seconds();
     CombatManager->StartCombat_Internal();
-    const double CombatStarted = FPlatformTime::Seconds();
     if (!CombatManager->IsCombatActive())
     {
         if (PendingResult != ECombatResult::None)
@@ -247,15 +266,29 @@ bool AEncounterManager::CompletePreparation()
     SetPlayerCombatInput(CombatManager->IsCombatActive());
     UE_LOG(LogProjectA, Log, TEXT("[Encounter] Started Node=%s Units=%d"), *RunState->GetCurrentNodeId().ToString(), SpawnedUnits.Num());
     OnFlowChanged.Broadcast();
-    const double EntryMs = (FPlatformTime::Seconds() - EntryStarted) * 1000.0;
-    UE_LOG(LogProjectA, Log, TEXT("[Perf] Encounter entry Arena=%.1fms Spawn=%.1fms CombatStart=%.1fms Total=%.1fms / 전투 진입 구간 시간"), (ArenaReady - EntryStarted) * 1000.0, (UnitsReady - ArenaReady) * 1000.0, (CombatStarted - UnitsReady) * 1000.0, EntryMs);
+    const double CombatMs = (FPlatformTime::Seconds() - Start) * 1000.0;
+    UE_LOG(LogProjectA, Log, TEXT("[Perf] Encounter entry Arena=%.1fms Spawn=%.1fms CombatStart=%.1fms Total=%.1fms / 전투 진입 작업 시간"), ArenaMs, SpawnMs, CombatMs, ArenaMs + SpawnMs + CombatMs);
     return true;
 }
 
-void AEncounterManager::StartBackgroundPreparation()
+bool AEncounterManager::CheckBackgroundPreparation(uint32 Generation)
 {
-    if (bShuttingDown || !bPreparing || !RunState || RunState->GetPhase() != ERunPhase::Preparing) return;
-    const uint32 Generation = ++PreparationGeneration;
+    if (Generation != PreparationGeneration
+        || bShuttingDown
+        || !bPreparing) return false;
+    if (RunState && RunState->GetPhase() == ERunPhase::Preparing) return true;
+    // The Run already left preparation. Release this request without aborting the new phase or writing another checkpoint.
+    // Run이 이미 준비 단계를 벗어났으므로 새 단계를 취소하거나 다시 저장하지 않고 현재 요청만 정리합니다.
+    CancelBackgroundPreparation();
+    CleanupEncounter();
+    bPreparing = false;
+    OnFlowChanged.Broadcast();
+    return false;
+}
+
+void AEncounterManager::StartBackgroundPreparation(uint32 Generation)
+{
+    if (!CheckBackgroundPreparation(Generation)) return;
     TArray<FSoftObjectPath> Assets;
     const auto Add = [&Assets](const FSoftObjectPath& Path) { if (!Path.IsNull()) Assets.AddUnique(Path); };
     const auto AddAppearance = [&Add](const UCharacterAppearanceCatalog* Catalog, const FCharacterAppearanceSelection& Selection)
@@ -335,8 +368,7 @@ void AEncounterManager::StartBackgroundPreparation()
         if (!RunEquipmentRules::BuildVisuals(Member, Visuals, Error, false)) continue;
         for (const FRunEquipmentVisual& Visual : Visuals)
         {
-            Add(Visual.Asset);
-            Add(Visual.MeshMaterial);
+            Visual.CollectMeshAssets(Assets);
             RunWeaponActives::CollectPresentationAssets(Visual.ItemTags, Assets);
         }
     }
@@ -352,7 +384,7 @@ void AEncounterManager::StartBackgroundPreparation()
 
 void AEncounterManager::FinishBackgroundPreparation(uint32 Generation)
 {
-    if (Generation != PreparationGeneration || bShuttingDown || !bPreparing || !RunState || RunState->GetPhase() != ERunPhase::Preparing) return;
+    if (!CheckBackgroundPreparation(Generation)) return;
     if (PreparationLoad)
     {
         TArray<UObject*> Loaded;
@@ -390,12 +422,7 @@ void AEncounterManager::FinishBackgroundPreparation(uint32 Generation)
                 FSnapshotResolvedBuild Build;
                 FText Error;
                 if (!Catalog->ResolveBuild(Member, Build, Error, &ItemCatalog, false)) continue;
-                for (const FRunEquipmentVisual& Visual : Build.Visuals)
-                {
-                    Effects.AddUnique(Visual.Asset);
-                    if (!Visual.MeshMaterial.IsNull()) Effects.AddUnique(Visual.MeshMaterial);
-                    for (const FSoftObjectPath& Material : Visual.BodyMaterials) Effects.AddUnique(Material);
-                }
+                for (const FRunEquipmentVisual& Visual : Build.Visuals) Visual.CollectMeshAssets(Effects);
             }
         }
         if (!Effects.IsEmpty())
@@ -406,12 +433,12 @@ void AEncounterManager::FinishBackgroundPreparation(uint32 Generation)
             if (PreparationEffectLoad) return;
         }
     }
-    CompleteBackgroundPreparation();
+    CompletePreparation(true);
 }
 
 void AEncounterManager::FinishBackgroundEffectPreparation(uint32 Generation)
 {
-    if (Generation != PreparationGeneration || bShuttingDown || !bPreparing || !RunState || RunState->GetPhase() != ERunPhase::Preparing) return;
+    if (!CheckBackgroundPreparation(Generation)) return;
 #if WITH_EDITORONLY_DATA
     if (PreparationEffectLoad && FApp::CanEverRender())
     {
@@ -430,12 +457,23 @@ void AEncounterManager::FinishBackgroundEffectPreparation(uint32 Generation)
         }
     }
 #endif
-    CompleteBackgroundPreparation();
+    CompletePreparation(true);
 }
 
-void AEncounterManager::CompleteBackgroundPreparation()
+void AEncounterManager::CompleteBackgroundPreparation(uint32 Generation, double ArenaMs, double SpawnMs)
 {
-    CompletePreparation();
+    if (!CheckBackgroundPreparation(Generation)) return;
+    if (!IsValid(Arena)
+        || !IsValid(Arena->Grid)
+        || !IsValid(CombatManager)
+        || SpawnedUnits.IsEmpty()
+        || SpawnedUnits.ContainsByPredicate([](const AUnitBase* Unit) { return !IsValid(Unit); }))
+    {
+        FailPreparation(FText::FromString(TEXT("전투 준비 중 전장 또는 유닛을 찾을 수 없습니다.")));
+        return;
+    }
+    StartPreparedCombat(ArenaMs, SpawnMs);
+    if (Generation != PreparationGeneration) return;
     PreparationLoad.Reset();
     PreparationEffectLoad.Reset();
 }
