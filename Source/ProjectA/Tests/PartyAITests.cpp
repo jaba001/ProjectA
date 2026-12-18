@@ -304,10 +304,12 @@ bool FPartyAIChargeChoiceTest::RunTest(const FString& Parameters)
     Context.LastAttacker = [&LastAttacker](int32 ViewIndex) { return ViewIndex == 0 ? LastAttacker : INDEX_NONE; };
     Context.IsDisabled = [](int32) { return false; };
     bool bWaiting = false;
+    int32 LegalCalls = 0;
     const auto Choose = [&]()
     {
         return CombatAIPlanning::ChooseAutoCommand(View, State, 0, Context, [&](const FCombatRoundCommand& Command)
         {
+            ++LegalCalls;
             const FCombatRoundSkill* Skill = CombatPlanValidation::FindSkill(State, Command.SkillId);
             FText Error;
             return Skill && CombatSkillExecution::CanUseSkill(Fixture.First, *Skill) && CombatPlanValidation::ValidateCommand(State, Command, Error);
@@ -394,6 +396,42 @@ bool FPartyAIChargeChoiceTest::RunTest(const FString& Parameters)
     Context.Rules.Reset();
     State.Skills[1].MPCost = 10;
     TestEqual(TEXT("When the strongest skill cannot be used the next strongest fires"), Choose().SkillId, FName(TEXT("Quick")));
+    // With every plannable skill charging, one legal skill and target settles the wait without ranking the rest.
+    // 계획 가능한 스킬이 모두 충전 중이면 합법 스킬·대상 하나로 대기를 정하고 나머지는 평가하지 않습니다.
+    State.Skills[1].MPCost = 0;
+    Remaining = {{TEXT("Quick"), 0.5}, {TEXT("Heavy"), 1.5}, {TEXT("Heal"), 1.0}};
+    LegalCalls = 0;
+    Command = Choose();
+    const int32 ChargingCalls = LegalCalls;
+    TestTrue(TEXT("모든 스킬이 충전 중이면 대기"), Command.SkillId.IsNone() && bWaiting);
+    Remaining[TEXT("Quick")] = 0.0;
+    LegalCalls = 0;
+    Command = Choose();
+    TestTrue(TEXT("일부만 준비되면 기존 선택대로 강한 스킬을 기다림"), Command.SkillId.IsNone() && bWaiting);
+    TestTrue(TEXT("모두 충전 중일 때는 검증 호출이 줄어듦"), ChargingCalls > 0 && ChargingCalls < LegalCalls);
+    // Healing priority and the exact charge boundary still follow the normal choice.
+    // 회복 우선과 충전 경계는 기존 선택을 그대로 따릅니다.
+    Fixture.Second->GetAttributeSet()->InitHP(40.f);
+    Remaining = {{TEXT("Quick"), 0.5}, {TEXT("Heavy"), 1.5}, {TEXT("Heal"), 1.0}};
+    TestTrue(TEXT("위험한 아군이 있어도 모두 충전 중이면 대기"), Choose().SkillId.IsNone() && bWaiting);
+    Remaining[TEXT("Heal")] = 0.0;
+    Command = Choose();
+    TestTrue(TEXT("충전이 정확히 0인 회복은 위험한 아군에게 사용"), Command.SkillId == FName(TEXT("Heal")) && Command.TargetUnitId == 2);
+    Remaining[TEXT("Heal")] = 0.001;
+    TestTrue(TEXT("충전이 조금이라도 남으면 대기"), Choose().SkillId.IsNone() && bWaiting);
+    Fixture.Second->GetAttributeSet()->InitHP(100.f);
+    // Unaffordable skills: another legal charging skill still means a wait, none at all means no usable skill.
+    // 자원 부족: 다른 충전 중 스킬이 합법이면 대기이고 하나도 없으면 사용할 스킬 없음입니다.
+    Remaining = {{TEXT("Quick"), 0.5}, {TEXT("Heavy"), 1.5}, {TEXT("Heal"), 1.0}};
+    State.Skills[1].MPCost = 10;
+    TestTrue(TEXT("비용이 부족한 스킬이 있어도 다른 충전 중 스킬이 유효하면 대기"), Choose().SkillId.IsNone() && bWaiting);
+    for (FCombatRoundSkill& Skill : State.Skills)
+    {
+        Skill.MPCost = 10;
+    }
+    TestTrue(TEXT("충전 중인 스킬이 모두 무효면 대기가 아님"), Choose().SkillId.IsNone() && !bWaiting);
+    Remaining = {{TEXT("Quick"), 0.0}, {TEXT("Heavy"), 0.0}, {TEXT("Heal"), 0.0}};
+    TestTrue(TEXT("준비된 스킬이 모두 무효여도 대기가 아님"), Choose().SkillId.IsNone() && !bWaiting);
     return true;
 }
 

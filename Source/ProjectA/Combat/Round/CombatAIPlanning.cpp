@@ -381,6 +381,34 @@ namespace
         return true;
     }
 
+    // ChooseTarget's gate without ranking: stops at the first living, valid and legal target.
+    // 순위 계산 없는 ChooseTarget의 관문이며 살아 있고 유효하며 합법인 첫 대상에서 멈춥니다.
+    bool HasLegalTarget(const FCombatRoundView& View, int32 UnitIndex, FName SkillId, const FCombatRoundSkill& Skill, TFunctionRef<bool(const FCombatRoundCommand&)> IsLegal)
+    {
+        const FCombatRoundUnitView& Entry = View.Units[UnitIndex];
+        for (const FCombatRoundUnitView& Target : View.Units)
+        {
+            if (!IsLiving(Target) || !CombatSkillExecution::IsValidEffectTarget(Entry.Unit, Target.Unit, Skill)) continue;
+            if (IsLegal(BuildCommand(Entry, SkillId, Target))) return true;
+        }
+        return false;
+    }
+
+    // True when the unit has a plannable skill and every one of them still has charge left; without charge data the normal choice runs.
+    // 계획 가능한 스킬이 있고 모두 충전이 남았을 때 참이며 충전 정보가 없으면 기존 선택을 따릅니다.
+    bool IsEverySkillCharging(const CombatPlanValidation::FState& State, const FCombatRoundUnitView& Entry, const FCombatAutoChoiceContext& Context)
+    {
+        if (!Context.RemainingCharge) return false;
+        bool bAnyPlannable = false;
+        for (FName SkillId : Entry.SkillIds)
+        {
+            if (!IsPlannableSkill(CombatPlanValidation::FindSkill(State, SkillId, Entry.UnitId))) continue;
+            if (Context.RemainingCharge(SkillId) <= 0.0) return false;
+            bAnyPlannable = true;
+        }
+        return bAnyPlannable;
+    }
+
     struct FAutoOption
     {
         const FCombatRoundSkill* Skill = nullptr;
@@ -484,6 +512,30 @@ FCombatRoundCommand CombatAIPlanning::ChooseAutoCommand(const FCombatRoundView& 
     bOutWaiting = false;
     const FCombatRoundUnitView& Entry = View.Units[UnitIndex];
     const FCombatRoundCommand Idle = CombatRoundRules::MakeIdleCommand(Entry);
+    // A retaliation skill under the Reaction line waits until someone threatens the unit.
+    // Reaction 줄의 반격 스킬은 유닛이 위협받을 때까지 후보에서 빠집니다.
+    const auto IsHeldReaction = [&View, &Context, &Entry](const FCombatRoundSkill& Skill)
+    {
+        return Context.Rules.Contains(SkillReaction)
+            && Skill.EffectTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Trigger.Retaliate")))
+            && !IsThreatened(View, Entry);
+    };
+    // With every skill charging the choice can only be a wait, so one usable skill and target settles it.
+    // 모든 스킬이 충전 중이면 결과는 대기뿐이므로 사용할 수 있는 스킬과 대상 하나로 결정합니다.
+    if (IsEverySkillCharging(State, Entry, Context))
+    {
+        for (FName SkillId : Entry.SkillIds)
+        {
+            const FCombatRoundSkill* Skill = CombatPlanValidation::FindSkill(State, SkillId, Entry.UnitId);
+            if (!IsPlannableSkill(Skill) || IsHeldReaction(*Skill)) continue;
+            if (HasLegalTarget(View, UnitIndex, SkillId, *Skill, IsLegal))
+            {
+                bOutWaiting = true;
+                return Idle;
+            }
+        }
+        return Idle;
+    }
     TArray<FAutoOption> Support;
     TArray<FAutoOption> Attack;
     TArray<FAutoOption> Fallback;
@@ -491,10 +543,7 @@ FCombatRoundCommand CombatAIPlanning::ChooseAutoCommand(const FCombatRoundView& 
     {
         FAutoOption Option;
         Option.Skill = CombatPlanValidation::FindSkill(State, SkillId, Entry.UnitId);
-        if (!IsPlannableSkill(Option.Skill)) continue;
-        if (Context.Rules.Contains(SkillReaction)
-            && Option.Skill->EffectTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Trigger.Retaliate")))
-            && !IsThreatened(View, Entry)) continue;
+        if (!IsPlannableSkill(Option.Skill) || IsHeldReaction(*Option.Skill)) continue;
         if (!ChooseTarget(View, State, UnitIndex, SkillId, *Option.Skill, Context, IsLegal, Option.Command, Option.TargetRatio, Option.Hits)) continue;
         Option.Remaining = Context.RemainingCharge ? Context.RemainingCharge(SkillId) : 0.0;
         if (Option.Skill->EffectTags.HasTag(ProjectACombatTags::Skill_AI_Fallback)) Fallback.Add(MoveTemp(Option));
