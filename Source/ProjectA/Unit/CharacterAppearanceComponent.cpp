@@ -342,20 +342,20 @@ bool UCharacterAppearanceComponent::RefreshAppearance()
         USkeletalMeshComponent* Follower = NewObject<USkeletalMeshComponent>(Owner, NAME_None, RF_Transient);
         Owner->AddInstanceComponent(Follower);
         ModularMeshes.Add(Follower);
-        const bool bFitToHead = Plan.Tint && !Plan.HeadFit.Equals(FTransform::Identity);
-        if (bFitToHead)
-        {
-            const FTransform Head = LeaderBones.GetBoneAbsoluteTransform(LeaderBones.FindBoneIndex(TEXT("head")));
-            FTransform Fit = Plan.HeadFit;
-            Fit.AddToTranslation(Head.GetTranslation() - Fit.TransformVector(Head.GetTranslation()));
-            Follower->SetupAttachment(Leader, TEXT("head"));
-            Follower->SetRelativeTransform(Fit.GetRelativeTransform(Head));
-        }
-        else
-        {
-            Follower->SetupAttachment(Leader);
-        }
+        Follower->SetupAttachment(Leader);
         Follower->SetSkeletalMeshAsset(Plan.Mesh);
+        if (Plan.Tint && !Plan.HeadFit.Equals(FTransform::Identity))
+        {
+            // Inverse bind matrices apply the fit before skinning, preserving animated neck and long hair weights.
+            // 스키닝 전에 역바인드 행렬로 외형을 보정해 목과 긴 머리가 원래 본 가중치대로 움직이게 합니다.
+            const FReferenceSkeleton& Bones = Plan.Mesh->GetRefSkeleton();
+            const FVector Pivot = Bones.GetBoneAbsoluteTransform(Bones.FindBoneIndex(TEXT("head"))).GetTranslation();
+            FTransform Fit = Plan.HeadFit;
+            Fit.AddToTranslation(Pivot - Fit.TransformVector(Pivot));
+            TArray<FTransform> BindPose = Bones.GetRawRefBonePose();
+            BindPose[0] = BindPose[0].GetRelativeTransform(Fit);
+            Follower->SetRefPoseOverride(BindPose);
+        }
         for (int32 MaterialIndex = 0; MaterialIndex < Plan.Materials.Num(); ++MaterialIndex)
         {
             Follower->SetMaterial(MaterialIndex, Plan.Materials[MaterialIndex]);
@@ -369,7 +369,7 @@ bool UCharacterAppearanceComponent::RefreshAppearance()
         Follower->SetGenerateOverlapEvents(false);
         Follower->SetCanEverAffectNavigation(false);
         Follower->SetSimulatePhysics(false);
-        if (!bFitToHead) Follower->SetLeaderPoseComponent(Leader, true, false);
+        Follower->SetLeaderPoseComponent(Leader, true, false);
         Follower->RegisterComponent();
     }
 

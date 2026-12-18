@@ -723,8 +723,7 @@ private:
         TSet<FSoftObjectPath> Visible;
         for (USkeletalMeshComponent* Part : TInlineComponentArray<USkeletalMeshComponent*>(Actor))
         {
-            const bool bAttachedHair = Part->GetAttachParent() == Leader && Part->GetAttachSocketName() == TEXT("head");
-            if ((Part->LeaderPoseComponent.Get() == Leader || bAttachedHair) && Part->IsRegistered()
+            if (Part->LeaderPoseComponent.Get() == Leader && Part->IsRegistered()
                 && Part->IsVisible() && !Part->bHiddenInGame && Part->GetSkeletalMeshAsset())
             {
                 Visible.Add(FSoftObjectPath(Part->GetSkeletalMeshAsset()));

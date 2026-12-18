@@ -46,8 +46,8 @@ struct PROJECTA_API FCharacterStyleMesh
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
     FGameplayTag HiddenBySlot;
 
-    // A non-identity fit anchors hair to the head, with scale and offset measured about the head bone in the reference pose.
-    // 헤어 보정값이 있으면 기준 포즈의 머리 본을 중심으로 크기와 위치를 맞추고 그 본에 부착합니다.
+    // Face and hair fits are measured around each mesh's reference head in mesh space.
+    // 얼굴과 머리카락은 각 메시의 기준 포즈에서 머리 본을 중심으로 크기와 위치를 조정합니다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
     FTransform HeadFit = FTransform::Identity;
 };
