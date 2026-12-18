@@ -9,10 +9,37 @@
 #include "Unit/UnitBase.h"
 #include "Unit/TowerShieldAnimInstance.h"
 #include "DataAsset/CharacterAppearanceCatalog.h"
+#include "Animation/Skeleton.h"
+#include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunItemCatalog.h"
 #include "Unit/CharacterAppearanceComponent.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogCharacterEquipment, Log, All);
+
+namespace
+{
+    void ApplyEquipmentPoseMap(USkeletalMeshComponent& Garment, const USkeletalMeshComponent& Body)
+    {
+        const USkeleton* Source = Garment.GetSkeletalMeshAsset()->GetSkeleton();
+        const USkeleton* Target = Body.GetSkeletalMeshAsset()->GetSkeleton();
+        if (Source == Target) return;
+        // Keep the engine's name matches except for the configured joints on this skeleton pair.
+        // 이 스켈레톤 조합에 지정한 관절만 보정하고 나머지는 엔진의 이름 매칭을 유지합니다.
+        for (const FRunEquipmentPoseMap& Map : URunEquipmentCatalog::Get().PoseMaps)
+        {
+            if (Map.GarmentSkeleton.ResolveObject() != Source || Map.BodySkeleton.ResolveObject() != Target) continue;
+            TArray<int32>& Indices = Garment.GetMutableLeaderBoneMap();
+            for (const auto& Pair : Map.Bones)
+            {
+                const int32 From = Garment.GetBoneIndex(Pair.Key);
+                const int32 To = Body.GetBoneIndex(Pair.Value);
+                if (Indices.IsValidIndex(From) && To != INDEX_NONE) Indices[From] = To;
+                else UE_LOG(LogCharacterEquipment, Warning, TEXT("의상 본 연결 실패 %s %s → %s"), *Garment.GetName(), *Pair.Key.ToString(), *Pair.Value.ToString());
+            }
+            return;
+        }
+    }
+}
 
 UCharacterEquipmentComponent::UCharacterEquipmentComponent()
 {
@@ -221,6 +248,14 @@ bool UCharacterEquipmentComponent::RefreshEquipment()
         {
             for (int32 Slot = 0; Slot < Mesh->GetNumMaterials(); ++Slot) Mesh->SetMaterial(Slot, MeshMaterials[Index]);
         }
+        if (Visual.bUseSkinTone)
+        {
+            const UCharacterAppearanceComponent* Look = Owner->FindComponentByClass<UCharacterAppearanceComponent>();
+            if (Look && Look->AppearanceCatalog)
+            {
+                if (const FCharacterStyleColor* Skin = Look->AppearanceCatalog->FindSkinTone(Look->Selection.SkinToneId)) Skin->ApplyTo(*Mesh);
+            }
+        }
         Owner->AddInstanceComponent(Mesh);
         NewMeshes.Add(Mesh);
         Mesh->SetMobility(EComponentMobility::Movable);
@@ -232,8 +267,12 @@ bool UCharacterEquipmentComponent::RefreshEquipment()
         Mesh->SetSimulatePhysics(false);
         // Worn garments share the body's animated pose so they move with every authored animation and ragdoll.
         // 착용 의상은 몸체의 애니메이션 포즈를 공유하여 작성된 모든 애니메이션과 래그돌을 따라갑니다.
-        if (Visual.bFollowBodyPose) CastChecked<USkeletalMeshComponent>(Mesh)->SetLeaderPoseComponent(Body, true, false);
+        USkeletalMeshComponent* Garment = Visual.bFollowBodyPose ? CastChecked<USkeletalMeshComponent>(Mesh) : nullptr;
+        if (Garment) Garment->SetLeaderPoseComponent(Body, true, false);
         Mesh->RegisterComponent();
+        // Registration rebuilds the leader map, so apply the garment's joint mapping afterwards.
+        // 컴포넌트 등록 시 본 연결이 초기화되므로 등록 후에 의상용 관절 대응을 적용합니다.
+        if (Garment) ApplyEquipmentPoseMap(*Garment, *Body);
     }
     RemoveEquipmentMeshes();
     EquipmentMeshes = MoveTemp(NewMeshes);

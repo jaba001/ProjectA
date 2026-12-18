@@ -1,4 +1,6 @@
 #include "DataAsset/CharacterAppearanceCatalog.h"
+#include "Components/MeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "NativeGameplayTags.h"
 #include "Game/Run/RunEquipmentRules.h"
 
@@ -43,6 +45,33 @@ namespace
     }
 }
 
+void FCharacterStyleColor::ApplyTo(UMeshComponent& Mesh) const
+{
+    if (ScalarParameters.IsEmpty())
+    {
+        if (UMaterialInstanceDynamic* Material = Mesh.CreateDynamicMaterialInstance(0)) Material->SetVectorParameterValue(TEXT("Tint"), Tint);
+        return;
+    }
+    for (const auto& Parameter : ScalarParameters) Mesh.SetScalarParameterValueOnMaterials(Parameter.Key, Parameter.Value);
+}
+
+const FCharacterStyleColor* UCharacterAppearanceCatalog::FindSkinTone(FName Id) const
+{
+    return ResolveOption(SkinTones, Id);
+}
+
+const FCharacterStyleColor* UCharacterAppearanceCatalog::FindHairColor(FName Id) const
+{
+    return ResolveOption(HairColors, Id);
+}
+
+const FCharacterHairStyle* UCharacterAppearanceCatalog::FindHair(const FCharacterAppearanceSelection& Selection) const
+{
+    const FCharacterAppearanceBodyVariant* Body = FindBodyVariant(Selection.BodyId);
+    const FCharacterFaceStyle* Face = Body ? ResolveOption(Body->Faces, Selection.FaceId) : nullptr;
+    return Face ? Face->ResolveHair(Selection.HairId) : nullptr;
+}
+
 const FCharacterHairStyle* FCharacterFaceStyle::ResolveHair(FName HairId) const
 {
     const FName* Alias = HairAliases.Find(HairId);
@@ -63,9 +92,9 @@ void UCharacterAppearanceCatalog::GetStyleOptions(const FCharacterAppearanceSele
     else if (Field == TEXT("SkinTone")) Append(SkinTones);
     else if (Field == TEXT("HairColor"))
     {
-        const FCharacterFaceStyle* Face = ResolveOption(Body->Faces, Selection.FaceId);
-        const FCharacterHairStyle* Hair = Face ? Face->ResolveHair(Selection.HairId) : nullptr;
-        if (Hair && !Hair->Parts.IsEmpty()) Append(HairColors);
+        const FCharacterHairStyle* Hair = FindHair(Selection);
+        if (Hair
+            && (!Hair->Parts.IsEmpty() || !Hair->Grooms.IsEmpty())) Append(HairColors);
     }
     else if (Field == TEXT("Hair"))
     {
@@ -75,18 +104,18 @@ void UCharacterAppearanceCatalog::GetStyleOptions(const FCharacterAppearanceSele
 
 // Share the same part selection between preloading and pose followers.
 // 사전 로드와 포즈 추종 메시 생성에 같은 파츠 선택을 사용합니다.
-void UCharacterAppearanceCatalog::ForEachStyleMesh(const FCharacterAppearanceSelection& Selection, TFunctionRef<void(const FCharacterStyleMesh&, const FLinearColor*)> Visit) const
+void UCharacterAppearanceCatalog::ForEachStyleMesh(const FCharacterAppearanceSelection& Selection, TFunctionRef<void(const FCharacterStyleMesh&, const FCharacterStyleColor*)> Visit) const
 {
     const FCharacterAppearanceBodyVariant* Body = FindBodyVariant(Selection.BodyId);
     if (!Body) return;
     const FCharacterFaceStyle* Face = ResolveOption(Body->Faces, Selection.FaceId);
     if (!Face) return;
     const FCharacterHairStyle* Hair = Face->ResolveHair(Selection.HairId);
-    const FCharacterStyleColor* Skin = ResolveOption(SkinTones, Selection.SkinToneId);
-    const FCharacterStyleColor* Color = ResolveOption(HairColors, Selection.HairColorId);
+    const FCharacterStyleColor* Skin = FindSkinTone(Selection.SkinToneId);
+    const FCharacterStyleColor* Color = FindHairColor(Selection.HairColorId);
     if (!Hair || !Skin || !Color) return;
-    Visit(Face->Face, &Skin->Tint);
-    for (const FCharacterStyleMesh& Part : Hair->Parts) Visit(Part, &Color->Tint);
+    Visit(Face->Face, Skin);
+    for (const FCharacterStyleMesh& Part : Hair->Parts) Visit(Part, Color);
     for (const FCharacterStyleMesh& Part : Body->BaseLayers) Visit(Part, nullptr);
 }
 
@@ -151,7 +180,8 @@ bool UCharacterAppearanceCatalog::ValidateSelection(const FCharacterAppearanceSe
             return Fail(FText::FromString(TEXT("선택한 얼굴이나 색상을 사용할 수 없습니다.")));
         }
         const FCharacterHairStyle* Hair = Face->ResolveHair(InSelection.HairId);
-        if (!Hair || Hair->Parts.Num() > MaxMeshesPerItem || Hair->Parts.ContainsByPredicate(InvalidPart)
+        if (!Hair || Hair->Parts.Num() + Hair->Grooms.Num() > MaxMeshesPerItem || Hair->Parts.ContainsByPredicate(InvalidPart)
+            || Hair->Grooms.ContainsByPredicate([](const FCharacterGroomPart& Part) { return Part.Binding.IsNull(); })
             || SelectedBody->BaseLayers.Num() > MaxMeshesPerItem || SelectedBody->BaseLayers.ContainsByPredicate([](const FCharacterStyleMesh& Layer) { return Layer.Mesh.IsNull(); }))
         {
             return Fail(FText::FromString(TEXT("선택한 머리 모양이나 기본 복장을 사용할 수 없습니다.")));

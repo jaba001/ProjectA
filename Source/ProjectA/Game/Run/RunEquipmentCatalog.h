@@ -27,6 +27,23 @@ struct PROJECTA_API FRunEquipmentBodyMesh
     TArray<FSoftObjectPath> BodyMaterials;
 };
 
+// Match bones whose names refer to different joints on the garment and body rigs.
+// 의상과 몸체에서 같은 이름이 서로 다른 관절을 가리킬 때 대응할 본을 지정합니다.
+USTRUCT()
+struct FRunEquipmentPoseMap
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    FSoftObjectPath GarmentSkeleton;
+
+    UPROPERTY()
+    FSoftObjectPath BodySkeleton;
+
+    UPROPERTY()
+    TMap<FName, FName> Bones;
+};
+
 // Partial garments need a body part or clothing underneath when the full mannequin is hidden.
 // 전신 마네킹이 숨겨지므로 일부만 덮는 장비에는 해당 신체 부위나 안쪽 옷이 필요합니다.
 USTRUCT(BlueprintType)
@@ -42,6 +59,9 @@ struct PROJECTA_API FRunEquipmentUnderlayer
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
     FSoftObjectPath Material;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
+    bool bUseSkinTone = false;
 };
 
 USTRUCT(BlueprintType)
@@ -124,6 +144,9 @@ public:
 
     UPROPERTY(Config, EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
     TArray<FRunEquipmentUnderlayer> Underlayers;
+
+    UPROPERTY(Config)
+    TArray<FRunEquipmentPoseMap> PoseMaps;
 
     static const URunEquipmentCatalog& Get();
     static FGameplayTag GetWeaponSlot(int32 Index);

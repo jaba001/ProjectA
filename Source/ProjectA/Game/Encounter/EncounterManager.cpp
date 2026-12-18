@@ -299,7 +299,11 @@ void AEncounterManager::StartBackgroundPreparation(uint32 Generation)
             Add(Body->Mesh.ToSoftObjectPath());
             Add(Body->AnimationClass.ToSoftObjectPath());
         }
-        Catalog->ForEachStyleMesh(Selection, [&Add](const FCharacterStyleMesh& Part, const FLinearColor*)
+        if (const FCharacterHairStyle* Hair = Catalog->FindHair(Selection))
+        {
+            for (const FCharacterGroomPart& Groom : Hair->Grooms) Add(Groom.Binding.ToSoftObjectPath());
+        }
+        Catalog->ForEachStyleMesh(Selection, [&Add](const FCharacterStyleMesh& Part, const FCharacterStyleColor*)
         {
             Add(Part.Mesh.ToSoftObjectPath());
             if (!Part.Material.IsNull()) Add(Part.Material.ToSoftObjectPath());

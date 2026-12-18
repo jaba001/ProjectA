@@ -8,6 +8,7 @@
 #include "CharacterAppearanceComponent.generated.h"
 
 class UCharacterAppearanceCatalog;
+class UMeshComponent;
 class USkeletalMeshComponent;
 class USkeletalMesh;
 class UPhysicsAsset;
@@ -56,7 +57,7 @@ private:
     void OnRep_Appearance();
 
     UPROPERTY(Transient)
-    TArray<TObjectPtr<USkeletalMeshComponent>> ModularMeshes;
+    TArray<TObjectPtr<UMeshComponent>> ModularMeshes;
 
     UPROPERTY(Transient)
     TObjectPtr<USkeletalMeshComponent> PoseLeader;
@@ -88,7 +89,7 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<USkeletalMesh> AppliedBodyMesh;
 
-    TMap<TWeakObjectPtr<USkeletalMeshComponent>, FGameplayTag> StyleLayers;
+    TMap<TWeakObjectPtr<UMeshComponent>, FGameplayTag> StyleLayers;
     FTransform OriginalMeshTransform = FTransform::Identity;
     FTransform AppliedMeshTransform = FTransform::Identity;
     uint8 OriginalAnimationMode = 0;

@@ -21,6 +21,9 @@
 #include "Unit/CharacterEquipmentComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Grid/Combat/CombatGridTile.h"
+#include "GroomBindingAsset.h"
+#include "GroomComponent.h"
+#include "Materials/MaterialInterface.h"
 #include "Profession/ProfessionBase.h"
 #include "Profession/WarriorProfession.h"
 #include "Profession/MageProfession.h"
@@ -34,6 +37,8 @@
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
+#include "Rendering/SkeletalMeshLODModel.h"
+#include "Rendering/SkeletalMeshModel.h"
 #endif
 
 namespace UnitActionLifecycleTests
@@ -438,10 +443,14 @@ bool FHumanLoadoutTest::RunTest(const FString& Parameters)
         {
             FCharacterAppearanceSelection Selection;
             Selection.BodyId = Body.BodyId;
+            Selection.SkinToneId = TEXT("Tan");
+            Selection.HairColorId = TEXT("Copper");
+            TestEqual(TEXT("남녀 각 여섯 가지 얼굴"), Body.Faces.Num(), 6);
             TArray<FRunEquipmentVisual> Outfit;
             if (!TestTrue(TEXT("전투 캐릭터의 체형에 맞는 시작 의상"), RunEquipmentRules::BuildStartingOutfitVisuals(ClassId, Body.BodyId, Outfit, Error))) return false;
             for (const FCharacterFaceStyle& Face : Body.Faces)
             {
+                TestTrue(TEXT("도시 군중 팩의 얼굴 원본을 사용한다"), Face.Face.Mesh.ToString().StartsWith(TEXT("/Game/CitySampleCrowd/Character/")));
                 Selection.FaceId = Face.Id;
                 Selection.HairId = TEXT("UnknownHair");
                 TestFalse(TEXT("얼굴과 맞지 않는 헤어 거부"), Catalog->ValidateSelection(Selection, Error));
@@ -460,6 +469,18 @@ bool FHumanLoadoutTest::RunTest(const FString& Parameters)
                     return Count;
                 };
                 if (!TestTrue(TEXT("시작 의상 착용"), Unit->CharacterEquipment->SetEquipment(true, Outfit))) return false;
+                if (ClassId == TEXT("Rogue"))
+                {
+                    const USkeletalMeshComponent* Shirt = nullptr;
+                    for (const USkeletalMeshComponent* Part : TInlineComponentArray<USkeletalMeshComponent*>(Unit))
+                    {
+                        if (Part->GetSkeletalMeshAsset() && Part->GetSkeletalMeshAsset()->GetFName() == TEXT("S_shirt")) Shirt = Part;
+                    }
+                    if (!TestNotNull(TEXT("어쌔신 상의를 착용한다"), Shirt)) return false;
+                    const int32 Chest = Shirt->GetBoneIndex(TEXT("spine_03"));
+                    TestTrue(TEXT("어쌔신 상의의 가슴이 플레이어의 위쪽 척추를 따라간다"), Shirt->GetLeaderBoneMap().IsValidIndex(Chest)
+                        && Shirt->GetLeaderBoneMap()[Chest] == Unit->GetMesh()->GetBoneIndex(TEXT("spine_05")));
+                }
                 for (const auto& Alias : Face.HairAliases)
                 {
                     Selection.HairId = Alias.Key;
@@ -477,16 +498,50 @@ bool FHumanLoadoutTest::RunTest(const FString& Parameters)
                     if (!TestTrue(TEXT("전투 캐릭터에 선택한 얼굴과 머리 적용"), Unit->CharacterAppearance->SetAppearance(Catalog, Selection))) return false;
                     TestEqual(TEXT("보정된 얼굴 한 개만 몸체 포즈를 따라감"), VisibleCount(Face.Face.Mesh.ToSoftObjectPath(), &Face.Face), 1);
                     for (const FCharacterStyleMesh& Part : Hair.Parts) TestEqual(TEXT("선택한 머리와 수염이 몸체 포즈를 따라감"), VisibleCount(Part.Mesh.ToSoftObjectPath(), &Part), 1);
+                    const TInlineComponentArray<UGroomComponent*> Grooms(Unit);
+                    TestEqual(TEXT("외형 변경 시 이전 머리와 수염을 남기지 않는다"), Grooms.Num(), Hair.Grooms.Num());
+                    for (const FCharacterGroomPart& Part : Hair.Grooms)
+                    {
+                        TestTrue(TEXT("선택한 얼굴에 맞는 머리·수염 바인딩"), Grooms.ContainsByPredicate([&Part, &Face](const UGroomComponent* Groom)
+                        {
+                            const auto* Parent = Cast<USkeletalMeshComponent>(Groom->GetAttachParent());
+                            return Parent && Parent->GetSkeletalMeshAsset() == Face.Face.Mesh.Get()
+                                && Groom->IsVisible() && Groom->BindingAsset
+                                && Groom->BindingAsset.Get() == Part.Binding.Get();
+                        }));
+                    }
                 }
                 const USkeletalMesh* Head = Face.Face.Mesh.Get();
                 if (!TestNotNull(TEXT("선택한 얼굴 메시"), Head)) return false;
+#if WITH_EDITOR
+                // The crowd's imported bounds are shared across faces. Measure the rendered vertices relative to the leader's head.
+                // 군중 팩의 얼굴들은 같은 임포트 경계를 쓰므로 실제 정점을 리더의 머리 본 기준으로 측정합니다.
                 const FReferenceSkeleton& Bones = Head->GetRefSkeleton();
                 const FVector Pivot = Bones.GetBoneAbsoluteTransform(Bones.FindBoneIndex(TEXT("head"))).GetTranslation();
-                const FBoxSphereBounds Bounds = Head->GetImportedBounds();
-                const FVector Crown = Bounds.Origin + FVector::UpVector * Bounds.BoxExtent.Z;
-                const double FittedHeight = Pivot.Z + Face.Face.HeadFit.TransformPosition(Crown - Pivot).Z;
+                const FReferenceSkeleton& LeaderBones = Unit->GetMesh()->GetSkeletalMeshAsset()->GetRefSkeleton();
+                const double Height = LeaderBones.GetBoneAbsoluteTransform(LeaderBones.FindBoneIndex(TEXT("head"))).GetTranslation().Z;
+                double FittedHeight = 0.0;
+                for (const FSkelMeshSection& Section : Head->GetImportedModel()->LODModels[0].Sections)
+                {
+                    for (const FSoftSkinVertex& Vertex : Section.SoftVertices)
+                    {
+                        FittedHeight = FMath::Max(FittedHeight, Height + Face.Face.HeadFit.TransformPosition(FVector(Vertex.Position) - Pivot).Z);
+                    }
+                }
                 const double BodyHeight = Unit->GetMesh()->GetSkeletalMeshAsset()->GetImportedBounds().GetBox().Max.Z;
                 TestEqual(*FString::Printf(TEXT("%s 정수리와 체형 기준 높이 차이 2cm 이내"), *Face.Id.ToString()), FittedHeight, BodyHeight, 2.0);
+#endif
+                const FCharacterStyleColor* Tone = Catalog->FindSkinTone(Selection.SkinToneId);
+                if (!Tone || !Tone->ScalarParameters.Contains(TEXT("AtlasSelector"))) return false;
+                for (const USkeletalMeshComponent* Mesh : TInlineComponentArray<USkeletalMeshComponent*>(Unit))
+                {
+                    const bool bHands = Outfit.ContainsByPredicate([Mesh](const FRunEquipmentVisual& Part) { return Part.bUseSkinTone && Part.Asset.ResolveObject() == Mesh->GetSkeletalMeshAsset(); });
+                    if (!bHands && Mesh->GetSkeletalMeshAsset() != Head) continue;
+                    float Atlas = -1.f;
+                    const UMaterialInterface* Material = Mesh->GetMaterial(0);
+                    TestTrue(TEXT("얼굴과 노출된 손에 같은 피부색 적용"), Material && Material->GetScalarParameterValue(FMaterialParameterInfo(TEXT("AtlasSelector")), Atlas)
+                        && Atlas == Tone->ScalarParameters.FindChecked(TEXT("AtlasSelector")));
+                }
                 TestFalse(TEXT("전투 중 마네킹 표면 숨김"), Unit->GetMesh()->IsVisible());
                 for (const FRunEquipmentVisual& Piece : Outfit) TestEqual(TEXT("의상과 기본 옷이 중복되지 않음"), VisibleCount(Piece.Asset), 1);
                 if (!Unit->CharacterEquipment->SetEquipment(true, {})) return false;

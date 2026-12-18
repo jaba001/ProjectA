@@ -80,6 +80,8 @@ protected:
     TMap<FName, TSubclassOf<AActor>> PreviewActorClasses;
 
 private:
+    TSharedPtr<class ISceneViewExtension, ESPMode::ThreadSafe> PreviewViewExtension;
+
     USceneComponent* GetSlotAnchor(int32 SlotIndex) const;
     void InvalidateOverviewCameraFit();
     void RefreshPreviewFocus();

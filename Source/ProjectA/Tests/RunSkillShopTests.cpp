@@ -895,6 +895,17 @@ bool FRunStartingOutfitsTest::RunTest(const FString& Parameters)
     const FGameplayTag Head = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Head"));
     const TArray<FRunItemDefinition>& Catalog = Fixture.Run->GetItemShopState().Catalog;
     TestFalse(TEXT("시작 의상은 상점과 보상 후보에 포함되지 않는다"), Catalog.ContainsByPredicate(RunEquipmentRules::IsStartingOutfit));
+    const auto MatchesBody = [](const FRunEquipmentVisual& Part, FName OutfitId, FName BodyId)
+    {
+        const FString Path = Part.Asset.ToString();
+        if (Part.bUseSkinTone)
+        {
+            const FString Folder = BodyId == TEXT("Female") ? TEXT("Female/NormalWeight/Meshes/f_tal_nrw_body") : TEXT("Male/NormalWeight/Meshes/m_tal_nrw_body");
+            return Part.bFollowBodyPose && Path.StartsWith(TEXT("/Game/CitySampleCrowd/Character/") + Folder);
+        }
+        if (OutfitId == TEXT("Rogue") && Path.StartsWith(TEXT("/Game/Assassin/Mesh/Separated_Mesh/Armor/"))) return Part.bFollowBodyPose;
+        return Part.bFollowBodyPose && Path.Contains(BodyId == TEXT("Female") ? TEXT("/Quinn/") : TEXT("/Manny/"));
+    };
     TSet<FName> Outfits;
     for (FRunPartyMember Member : Fixture.Run->GetPartyMembers())
     {
@@ -933,7 +944,7 @@ bool FRunStartingOutfitsTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("상의에 바지를 함께 장착한다"), Preview.Num() >= 4);
             for (const FRunEquipmentVisual& Part : Preview)
             {
-                TestTrue(TEXT("체형에 맞는 ROG 원본 메시를 사용한다"), Part.bFollowBodyPose && Part.Asset.ToString().Contains(BodyId == TEXT("Female") ? TEXT("/Quinn/") : TEXT("/Manny/")));
+                TestTrue(TEXT("체형에 맞는 원본 의상을 사용한다"), MatchesBody(Part, Member.ClassId, BodyId));
                 TestTrue(TEXT("미리보기와 실제 의상의 슬롯과 메시가 같다"), Worn.ContainsByPredicate([&Part](const FRunEquipmentVisual& Visual)
                 {
                     return Part.Asset == Visual.Asset && Part.SlotTag == Visual.SlotTag;
@@ -965,7 +976,7 @@ bool FRunStartingOutfitsTest::RunTest(const FString& Parameters)
             if (!TestTrue(TEXT("선택 의상 로드"), RunEquipmentRules::BuildVisuals(Custom, Worn, Fixture.Error))) return false;
             for (const FRunEquipmentVisual& Part : Worn)
             {
-                TestTrue(TEXT("모든 의상이 선택 체형에 맞는다"), Part.Asset.ToString().Contains(BodyId == TEXT("Female") ? TEXT("/Quinn/") : TEXT("/Manny/")));
+                TestTrue(TEXT("모든 의상이 선택 체형에 맞는다"), MatchesBody(Part, Choice.Id, BodyId));
             }
         }
         Custom.Appearance.OutfitId = Choice.Id == TEXT("Mage") ? TEXT("Archer") : TEXT("Mage");
@@ -990,6 +1001,76 @@ bool FRunStartingOutfitsTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("실행 환경에 따라 원문 플래그만 바뀐 의상은 허용한다"), RunEquipmentRules::ValidateStartingOutfit(Owner, Fixture.Error));
     Owner.Items[BodyIndex].Stats.Strength = 1.f;
     TestFalse(TEXT("능력치를 변조한 시작 의상을 거부한다"), RunEquipmentRules::ValidateStartingOutfit(Owner, Fixture.Error));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunRogueOutfitTest, "ProjectA.Run.Equipment.RogueOutfit", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunRogueOutfitTest::RunTest(const FString& Parameters)
+{
+    FText Error;
+    FRunPartyMember Member;
+    Member.ClassId = TEXT("Warrior");
+    Member.Appearance.OutfitId = TEXT("Rogue");
+    Member.bCreated = Member.bHasSkillLoadout = Member.Equipment.bHasLoadout = true;
+    if (!RunEquipmentRules::EquipStartingOutfit(Member, Error)) return false;
+
+    // Recreate the exact mesh references serialized before the outfit change.
+    // 의상 변경 전에 저장된 부위별 메시 경로를 그대로 재현합니다.
+    const FGameplayTag Body = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Body"));
+    const FGameplayTag Hands = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Hands"));
+    const FGameplayTag Feet = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Feet"));
+    FRunItemDefinition& Coat = Member.Items[RunEquipmentRules::FindItemIndexAtSlot(Member, Body)];
+    FRunItemDefinition& Gloves = Member.Items[RunEquipmentRules::FindItemIndexAtSlot(Member, Hands)];
+    FRunItemDefinition& Boots = Member.Items[RunEquipmentRules::FindItemIndexAtSlot(Member, Feet)];
+    const FString Robes = TEXT("/Game/ROG_Modular_Armor/Accessories_Robes/UE5_Mannequins/Manny/");
+    const FString Cloth = TEXT("/Game/ROG_Modular_Armor/Armor_Cloth/UE5_Mannequins/Manny/");
+    Coat.Asset = FSoftObjectPath(Robes + TEXT("Robes/SkeletalMeshes/SK_Chest3_Light_T3.SK_Chest3_Light_T3"));
+    Coat.ExtraVisualAssets =
+    {
+        FSoftObjectPath(Cloth + TEXT("Pants/SkeletalMeshes/SK_Pants_Light_T2.SK_Pants_Light_T2")),
+        FSoftObjectPath(Robes + TEXT("Cloaks/SkeletalMeshes/SK_Cloak0_T1_Black.SK_Cloak0_T1_Black")),
+        FSoftObjectPath(Robes + TEXT("Shoulders/SkeletalMeshes/SK_Shoulders_Medium_T2.SK_Shoulders_Medium_T2"))
+    };
+    Gloves.Asset = FSoftObjectPath(Robes + TEXT("Gloves/SkeletalMeshes/SK_Gloves1_Medium_T4.SK_Gloves1_Medium_T4"));
+    Gloves.ExtraVisualAssets.Reset();
+    Boots.Asset = FSoftObjectPath(Cloth + TEXT("Boots/SkeletalMeshes/SK_Boots2_Light_T7_1.SK_Boots2_Light_T7_1"));
+    Boots.ExtraVisualAssets.Reset();
+    if (!TestTrue(TEXT("기존 잠행복을 선택한 다른 직업의 저장도 유효하다"), RunEquipmentRules::ValidateStartingOutfit(Member, Error))) return false;
+    TArray<FSoftObjectPath> Cooked;
+    if (!RunEquipmentRules::GetStartingOutfitAssets(Cooked)) return false;
+    for (const FRunEquipmentUnderlayer& Layer : URunEquipmentCatalog::Get().Underlayers) Cooked.AddUnique(Layer.MeshAsset);
+    RunEquipmentRules::CollectBodyVariants(Cooked);
+    for (FName BodyId : {FName(TEXT("Male")), FName(TEXT("Female"))})
+    {
+        Member.Appearance.BodyId = BodyId;
+        TArray<FRunEquipmentVisual> Worn;
+        TArray<FRunEquipmentVisual> Preview;
+        if (!RunEquipmentRules::BuildVisuals(Member, Worn, Error) || !RunEquipmentRules::BuildStartingOutfitVisuals(Member.Appearance.OutfitId, BodyId, Preview, Error)) return false;
+        TestEqual(TEXT("저장 의상과 생성 화면의 메시 개수가 같다"), Worn.Num(), Preview.Num());
+        for (const FRunEquipmentVisual& Part : Preview)
+        {
+            TestTrue(TEXT("생성 화면과 같은 파츠를 같은 슬롯에 착용하고 쿠킹한다"), Cooked.Contains(Part.Asset) && Worn.ContainsByPredicate([&Part](const FRunEquipmentVisual& Visual)
+            {
+                return Visual.Asset == Part.Asset && Visual.SlotTag == Part.SlotTag;
+            }));
+        }
+        const auto HasPart = [&Worn](FGameplayTag Slot, const TCHAR* Mesh)
+        {
+            return Worn.ContainsByPredicate([Slot, Mesh](const FRunEquipmentVisual& Part)
+            {
+                return Part.SlotTag == Slot && Part.Asset.GetAssetName() == Mesh;
+            });
+        };
+        TestTrue(TEXT("잠행복은 어쌔신 상의와 허리띠를 사용한다"), HasPart(Body, TEXT("S_shirt")) && HasPart(Body, TEXT("S_belt")));
+        TestTrue(TEXT("손가락이 드러난 장갑에는 체형에 맞는 손을 표시한다"), HasPart(Hands, BodyId == TEXT("Female") ? TEXT("f_tal_nrw_body") : TEXT("m_tal_nrw_body")));
+        TestTrue(TEXT("장갑과 장화는 서로 다른 슬롯이다"), HasPart(Hands, TEXT("S_gloves")) && HasPart(Feet, TEXT("S_boots")));
+    }
+    Gloves.Stats.Strength = 1.f;
+    TestFalse(TEXT("이전 의상의 능력치 변조를 거부한다"), RunEquipmentRules::ValidateStartingOutfit(Member, Error));
+    Gloves.Stats.Strength = 0.f;
+    Coat.ExtraVisualAssets.Pop();
+    TestFalse(TEXT("이전 의상과 다른 파츠 조합은 거부한다"), RunEquipmentRules::ValidateStartingOutfit(Member, Error));
     return true;
 }
 

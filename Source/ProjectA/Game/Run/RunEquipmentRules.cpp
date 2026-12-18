@@ -26,7 +26,19 @@ namespace
         FName OutfitId;
         FName IconId;
         FRunItemDefinition Item;
+        TArray<FSoftObjectPath> PreviousVisuals;
     };
+
+    bool ParseOutfitMeshes(const TCHAR* Cell, TArray<FSoftObjectPath>& OutMeshes)
+    {
+        TArray<FString> Paths;
+        FString(Cell).ParseIntoArray(Paths, TEXT(";"));
+        for (const FString& Path : Paths)
+        {
+            if (!RunItemShopCatalog::IsTopLevelGameObjectPath(OutMeshes.Emplace_GetRef(Path))) return false;
+        }
+        return true;
+    }
 
     // Starter clothing has its own source and grade, outside every shop, reward and skill draw.
     // 시작 의상은 상점·보상·스킬 추첨에 포함되지 않는 별도 출처와 등급을 사용합니다.
@@ -36,7 +48,7 @@ namespace
         if (!ProjectACsv::LoadDataCatalog(TEXT("STARTING_OUTFITS.csv"), CsvText)) return {};
         const FCsvParser Parser(MoveTemp(CsvText));
         const FCsvParser::FRows& Rows = Parser.GetRows();
-        const TCHAR* Headers[] = {TEXT("직업 ID"), TEXT("아이템 ID"), TEXT("이름"), TEXT("장비 태그"), TEXT("외형 에셋"), TEXT("추가 에셋"), TEXT("아이콘 ID"), TEXT("의상 ID")};
+        const TCHAR* Headers[] = {TEXT("직업 ID"), TEXT("아이템 ID"), TEXT("이름"), TEXT("장비 태그"), TEXT("외형 에셋"), TEXT("추가 에셋"), TEXT("아이콘 ID"), TEXT("의상 ID"), TEXT("이전 외형 에셋")};
         if (!ProjectACsv::HasExactHeader(Rows, Headers)) return {};
         FGameplayTagContainer Categories;
         Categories.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Armor.Body")));
@@ -72,12 +84,7 @@ namespace
                 || !RunItemShopCatalog::IsTopLevelGameObjectPath(Item.Asset)) return {};
             Slots.AddTag(Category);
             ItemIds.Add(Item.ItemId);
-            TArray<FString> Extras;
-            FString(Row[5]).ParseIntoArray(Extras, TEXT(";"));
-            for (const FString& Extra : Extras)
-            {
-                if (!RunItemShopCatalog::IsTopLevelGameObjectPath(Item.ExtraVisualAssets.Emplace_GetRef(Extra))) return {};
-            }
+            if (!ParseOutfitMeshes(Row[5], Item.ExtraVisualAssets) || !ParseOutfitMeshes(Row[8], Piece.PreviousVisuals)) return {};
             Item.Tags.AddTag(RunItemCatalog::GetEquipmentTag());
             Item.Tags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Armor")));
             Item.Tags.AddTag(Category);
@@ -99,6 +106,11 @@ namespace
     {
         static const TArray<FStartingOutfitPiece> Pieces = LoadStartingOutfits();
         return Pieces;
+    }
+
+    const FStartingOutfitPiece* FindStartingPiece(FName ItemId)
+    {
+        return GetStartingOutfits().FindByPredicate([ItemId](const FStartingOutfitPiece& Entry) { return Entry.Item.ItemId == ItemId; });
     }
 
     // Saved items retain their catalog identity and stats. Only their weapon mesh and its grip follow the current design.
@@ -453,7 +465,11 @@ bool RunEquipmentRules::BuildVisuals(const FRunPartyMember& Member, TArray<FRunE
     {
         const FRunItemDefinition& Item = Member.Items[Slot.ItemIndex];
         const FRunEquipmentProfile* Profile = Catalog.ResolveProfile(Item);
-        const FSoftObjectPath Source = ResolveVisualSource(Item);
+        // Use the current garment and all its layers together, including for saved outfits.
+        // 저장된 시작 의상도 대표 메시와 추가 파츠를 함께 현재 구성으로 표시합니다.
+        const FStartingOutfitPiece* Piece = IsStartingOutfit(Item) ? FindStartingPiece(Item.ItemId) : nullptr;
+        const FRunItemDefinition& Appearance = Piece ? Piece->Item : Item;
+        const FSoftObjectPath Source = ResolveVisualSource(Appearance);
         const FSoftObjectPath VisualAsset = Catalog.ResolveBodyMesh(Source, Member.Appearance.BodyId);
         const UClass* MeshClass = ResolveMeshClass(VisualAsset, bLoadMeshes);
         OutError = NSLOCTEXT("RunEquipment", "MissingMesh", "장비의 원본 메시를 불러올 수 없습니다. 기존 장비를 유지합니다.");
@@ -478,7 +494,7 @@ bool RunEquipmentRules::BuildVisuals(const FRunPartyMember& Member, TArray<FRunE
         OutError = NSLOCTEXT("RunEquipment", "MissingMesh", "장비의 원본 메시를 불러올 수 없습니다. 기존 장비를 유지합니다.");
         // Extra worn meshes share the primary attachment but carry no tags or combat values.
         // 추가 착용 메시는 대표 메시의 부착 방식을 공유하지만 태그와 전투 수치는 갖지 않습니다.
-        const auto AddLayer = [&](const FSoftObjectPath& Extra, const FSoftObjectPath& Material)
+        const auto AddLayer = [&](const FSoftObjectPath& Extra, const FRunEquipmentUnderlayer* Underlayer)
         {
             const FSoftObjectPath ExtraAsset = Catalog.ResolveBodyMesh(Extra, Member.Appearance.BodyId);
             const UClass* ExtraClass = ResolveMeshClass(ExtraAsset, bLoadMeshes);
@@ -490,18 +506,22 @@ bool RunEquipmentRules::BuildVisuals(const FRunPartyMember& Member, TArray<FRunE
             Layer.bFollowBodyPose = Visual.bFollowBodyPose;
             Layer.WeaponDamage = 0.f;
             Layer.Asset = ExtraAsset;
-            Layer.MeshMaterial = Material;
+            if (Underlayer)
+            {
+                Layer.MeshMaterial = Underlayer->Material;
+                Layer.bUseSkinTone = Underlayer->bUseSkinTone;
+            }
             Layer.BodyMaterials = Catalog.ResolveBodyMaterials(Extra, Member.Appearance.BodyId);
             return true;
         };
-        for (const FSoftObjectPath& Extra : Item.ExtraVisualAssets)
+        for (const FSoftObjectPath& Extra : Appearance.ExtraVisualAssets)
         {
-            if (!AddLayer(Extra, {})) return false;
+            if (!AddLayer(Extra, nullptr)) return false;
         }
         if (!Visual.bFollowBodyPose) continue;
         for (const FRunEquipmentUnderlayer& Layer : Catalog.Underlayers)
         {
-            if (Layer.ItemAssets.Contains(Source) && !AddLayer(Layer.MeshAsset, Layer.Material)) return false;
+            if (Layer.ItemAssets.Contains(Source) && !AddLayer(Layer.MeshAsset, &Layer)) return false;
         }
     }
     OutError = FText::GetEmpty();
@@ -515,7 +535,7 @@ bool RunEquipmentRules::IsStartingOutfit(const FRunItemDefinition& Item)
 
 FName RunEquipmentRules::GetStartingOutfitIcon(FName ItemId)
 {
-    const FStartingOutfitPiece* Piece = GetStartingOutfits().FindByPredicate([ItemId](const FStartingOutfitPiece& Entry) { return Entry.Item.ItemId == ItemId; });
+    const FStartingOutfitPiece* Piece = FindStartingPiece(ItemId);
     return Piece ? Piece->IconId : NAME_None;
 }
 
@@ -601,7 +621,7 @@ bool RunEquipmentRules::ValidateStartingOutfit(const FRunPartyMember& Member, FT
     {
         if (!IsStartingOutfit(Item)) continue;
         if (!Item.ItemInstanceId.IsValid() || Seen.Contains(Item.ItemId)) return false;
-        const FStartingOutfitPiece* Piece = GetStartingOutfits().FindByPredicate([&Item](const FStartingOutfitPiece& Entry) { return Entry.Item.ItemId == Item.ItemId; });
+        const FStartingOutfitPiece* Piece = FindStartingPiece(Item.ItemId);
         if (!Piece) return false;
         // A save without an explicit choice may contain the original apprentice set of this profession.
         // 의상을 직접 고르지 않은 저장에는 해당 직업의 기존 수습 의상이 남아 있을 수 있습니다.
@@ -609,6 +629,14 @@ bool RunEquipmentRules::ValidateStartingOutfit(const FRunPartyMember& Member, FT
         if (Piece->OutfitId != OutfitId) return false;
         FRunItemDefinition Expected = Piece->Item;
         Expected.ItemInstanceId = Item.ItemInstanceId;
+        // Accept only the complete previous mesh list. All other saved fields still have to match.
+        // 이전 메시 목록이 전부 일치할 때만 허용하며 나머지 저장 필드 검증은 유지합니다.
+        if (Expected.Asset != Item.Asset || Expected.ExtraVisualAssets != Item.ExtraVisualAssets)
+        {
+            if (Piece->PreviousVisuals.IsEmpty()) return false;
+            Expected.Asset = Piece->PreviousVisuals[0];
+            Expected.ExtraVisualAssets = MakeArrayView(Piece->PreviousVisuals).RightChop(1);
+        }
         // CSV text built by FromString is culture invariant only outside the editor. Compare the exact plain name across processes.
         // CSV 원문은 에디터 밖에서만 문화권 불변으로 생성되므로 프로세스가 달라도 같은 원문인지 확인합니다.
         if (Expected.DisplayName.IsCultureInvariant() != Item.DisplayName.IsCultureInvariant())

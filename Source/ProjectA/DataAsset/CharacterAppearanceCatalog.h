@@ -7,6 +7,8 @@
 #include "CharacterAppearanceCatalog.generated.h"
 
 class USkeletalMesh;
+class UMeshComponent;
+class UGroomBindingAsset;
 class UMaterialInterface;
 class UAnimInstance;
 class UTowerShieldAnimInstance;
@@ -31,6 +33,13 @@ struct PROJECTA_API FCharacterStyleColor : public FCharacterStyleOption
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
     FLinearColor Tint = FLinearColor::White;
+
+    // Shared material parameters keep exposed skin and face LODs in sync.
+    // 노출된 피부와 얼굴의 각 LOD가 같은 재질 파라미터를 사용합니다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+    TMap<FName, float> ScalarParameters;
+
+    void ApplyTo(UMeshComponent& Mesh) const;
 };
 
 USTRUCT(BlueprintType)
@@ -54,12 +63,27 @@ struct PROJECTA_API FCharacterStyleMesh
 };
 
 USTRUCT(BlueprintType)
+struct PROJECTA_API FCharacterGroomPart
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+    TSoftObjectPtr<UGroomBindingAsset> Binding;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+    FGameplayTag HiddenBySlot;
+};
+
+USTRUCT(BlueprintType)
 struct PROJECTA_API FCharacterHairStyle : public FCharacterStyleOption
 {
     GENERATED_BODY()
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
     TArray<FCharacterStyleMesh> Parts;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+    TArray<FCharacterGroomPart> Grooms;
 };
 
 USTRUCT(BlueprintType)
@@ -210,7 +234,10 @@ public:
     bool ValidateSelection(const FCharacterAppearanceSelection& InSelection, FText& OutError) const;
 
     void GetStyleOptions(const FCharacterAppearanceSelection& Selection, FName Field, TArray<FCharacterStyleOption>& OutOptions) const;
-    void ForEachStyleMesh(const FCharacterAppearanceSelection& Selection, TFunctionRef<void(const FCharacterStyleMesh&, const FLinearColor*)> Visit) const;
+    void ForEachStyleMesh(const FCharacterAppearanceSelection& Selection, TFunctionRef<void(const FCharacterStyleMesh&, const FCharacterStyleColor*)> Visit) const;
+    const FCharacterHairStyle* FindHair(const FCharacterAppearanceSelection& Selection) const;
+    const FCharacterStyleColor* FindSkinTone(FName Id) const;
+    const FCharacterStyleColor* FindHairColor(FName Id) const;
     const FCharacterAppearanceItem* FindItem(FName ItemId) const;
     const FCharacterAppearanceBodyVariant* FindBodyVariant(FName BodyId) const;
 

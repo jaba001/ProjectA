@@ -48,18 +48,19 @@
 | ___LinkChainVFX | 147 | 5 | 4 | |
 | SlashHitVFX | 154 | 4 | 6 | |
 | Kobo_Nature | 631 | 4 | 1 | |
-| Assassin | 1057 | 2 | 5 | |
+| Assassin | 1057 | 20 | 9 | [Dary Palasky · Assassin](https://www.fab.com/listings/c12ff2cb-2548-4b5a-bca6-7f52f7a85ce6) · 도적 기본 의상과 골목 암살자 |
 | BossyEnemy | 32 | 2 | 1 | |
 | Fantastic_Dungeon_Pack | 817 | 2 | 3 | |
 | stylized_dark_witch_fbx__extracted | 179 | 2 | 1 | 외부 FBX 추출본(3절 파일 추적) |
 | Weapon_Pack | 1175 | 1 | 8 | |
-| ROG_Modular_Armor | 6190 | 1 | 2 | |
+| ROG_Modular_Armor | 6190 | 57 | 12 | 플레이어 의상과 애니메이션용 몸체 |
+| CitySampleCrowd | 6204 | 1 | 3 | Epic Games · City Sample Crowds · 얼굴·헤어·수염·손 |
 | DemonicUI | 297 | 0 | 2 | 코드에서 직접 참조(공통 UI 테마) |
 | MageStaff_FreeWeapons | 1 | 0 | 8 | 사용 파일 전체를 Git이 추적 |
 | PurePoly | 2 | 0 | 6 | |
 | TopDown | 1 | 0 | 5 | UE 템플릿 |
 | CR | 5 | 0 | 3 | |
-| Adventures_Pack | 3148 | 0 | 2 | |
+| Adventures_Pack | 3148 | 0 | 4 | |
 | LevelPrototyping | 3 | 0 | 2 | UE 템플릿 |
 | Cursor | 0 | 0 | 1 | |
 | InfinityBladeWeapons | 215 | 0 | 0 | Epic 무료 |

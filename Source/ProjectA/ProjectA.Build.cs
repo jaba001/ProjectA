@@ -57,6 +57,8 @@ public class ProjectA : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "AssetRegistry", "ApplicationCore", "AnimationCore", "Json" });
         PublicDependencyModuleNames.Add("DeveloperSettings");
+        PublicDependencyModuleNames.Add("HairStrandsCore");
+        PrivateDependencyModuleNames.Add("RenderCore");
         PrivateDependencyModuleNames.Add("AsyncLoadingScreen");
         PublicDependencyModuleNames.Add("OnlineSubsystem");
         bool bSteamDevelopment = Target.Platform == UnrealTargetPlatform.Win64 && Target.Configuration != UnrealTargetConfiguration.Shipping && Target.Configuration != UnrealTargetConfiguration.Test;

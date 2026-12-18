@@ -52,7 +52,7 @@ bool FSnapshotArmorTest::RunTest(const FString& Parameters)
             const FRunEquipmentVisual& Layer = Parts.Last();
             return Layer.Asset.GetAssetFName() == LayerName && Layer.bFollowBodyPose
                 && Layer.ItemTags.IsEmpty() && Layer.WeaponDamage == 0.f
-                && (LayerName == TEXT("SK_Chest3_Light_T7_1") || Layer.MeshMaterial.TryLoad() != nullptr);
+                && (LayerName == TEXT("SK_Chest3_Light_T7_1") || (Layer.bUseSkinTone && Layer.MeshMaterial.IsNull()) || Layer.MeshMaterial.TryLoad() != nullptr);
         };
         for (const TCHAR* Id : {TEXT("Armor_Chest_White"), TEXT("Armor_Chest_Blue_Agi"), TEXT("Armor_Chest_Purple_Steel")})
         {
@@ -60,7 +60,7 @@ bool FSnapshotArmorTest::RunTest(const FString& Parameters)
         }
         for (const TCHAR* Id : {TEXT("Armor_Hands_Blue_AgiHP"), TEXT("Armor_Hands_Blue_IntHP"), TEXT("Armor_Hands_Purple_Bleed"), TEXT("Armor_Hands_Orange_Chaos")})
         {
-            TestTrue(Id, Check(Id, Hands, bFemale ? TEXT("SK_Quinn_Hands") : TEXT("SK_Manny_Hands")));
+            TestTrue(Id, Check(Id, Hands, bFemale ? TEXT("f_tal_nrw_body") : TEXT("m_tal_nrw_body")));
         }
         TestTrue(TEXT("조끼 안쪽에 몸통이 있다"), Check(TEXT("Armor_Chest_Blue_Heavy"), Body, TEXT("SK_Chest3_Light_T7_1")));
         TestTrue(TEXT("긴 소매와 일반 장갑에는 겹치는 부위가 없다"), Check(TEXT("Armor_Chest_Purple"), Body, NAME_None) && Check(TEXT("Armor_Hands_White_Agi"), Hands, NAME_None));
