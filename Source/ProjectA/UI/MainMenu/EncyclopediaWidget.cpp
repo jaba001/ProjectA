@@ -20,12 +20,14 @@
 #include "Engine/AssetManager.h"
 #include "Engine/GameInstance.h"
 #include "Engine/StreamableManager.h"
+#include "Engine/Texture2D.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "Modules/ModuleManager.h"
 #include "ProjectA.h"
 #include "UI/Gameplay/RunItemPresentation.h"
 #include "UI/MainMenu/MainMenuRootWidget.h"
 #include "UI/Theme/DemonicUITheme.h"
+#include "UI/Theme/SkillIconSet.h"
 
 namespace
 {
@@ -35,19 +37,33 @@ namespace
         Box->SetVisibility(ESlateVisibility::Collapsed);
         if (!Entry) return;
         const UDemonicUITheme& Theme = UDemonicUITheme::Get();
-        if (!Entry->ItemIcon.IsNone())
+        if (Entry->SkillAsset.IsValid())
+        {
+            const USkillIconSet* Icons = Cast<USkillIconSet>(USkillIconSet::DefaultPath().ResolveObject());
+            const FSkillIconTile* Tile = Icons ? Icons->Find(Entry->ActiveTag, Entry->SkillAsset) : nullptr;
+            if (Tile && Tile->Texture)
+            {
+                FSlateBrush Brush;
+                Brush.SetResourceObject(Tile->Texture);
+                Brush.SetUVRegion(FBox2D(Tile->UVMin, Tile->UVMax));
+                Brush.SetImageSize(FVector2D(RunItemPresentation::IconSize));
+                Icon->SetBrush(Brush);
+            }
+            else
+            {
+                UE_LOG(LogProjectA, Warning, TEXT("백과사전 스킬 아이콘 누락 · %s"), *Entry->Title.ToString());
+                const USkillDefinitionDataAsset* Skill = Cast<USkillDefinitionDataAsset>(Entry->SkillAsset.ResolveObject());
+                if (!Skill || !Skill->SkillIcon) return;
+                Icon->SetBrushFromTexture(Skill->SkillIcon);
+            }
+        }
+        else if (!Entry->ItemIcon.IsNone())
         {
             if (!RunItemPresentation::TrySetIllustration(Icon, Entry->ItemIcon, nullptr)) Theme.SetItemIcon(Icon, Entry->Tags);
         }
         else if (!Entry->MonsterId.IsNone())
         {
             if (!Theme.SetMonsterPortrait(Icon, Entry->MonsterId, RunItemPresentation::IconSize)) return;
-        }
-        else if (Entry->SkillAsset.IsValid())
-        {
-            const USkillDefinitionDataAsset* Skill = Cast<USkillDefinitionDataAsset>(Entry->SkillAsset.ResolveObject());
-            if (Skill && Skill->SkillIcon) Icon->SetBrushFromTexture(Skill->SkillIcon);
-            else Theme.SetEquipmentIcon(Icon, TEXT("Skill"));
         }
         else if (Entry->Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Consumable.Potion")))) Theme.SetItemIcon(Icon, Entry->Tags);
         else return;
@@ -196,6 +212,7 @@ void UEncyclopediaWidget::LoadDefinitions()
     URunStateSubsystem* Run = GetGameInstance() ? GetGameInstance()->GetSubsystem<URunStateSubsystem>() : nullptr;
     Party = Run ? Run->PartyDefinition : nullptr;
     TArray<FSoftObjectPath> Paths = SkillPaths;
+    Paths.Add(USkillIconSet::DefaultPath());
     Paths.AddUnique(Party ? FSoftObjectPath(Party) : EncyclopediaCatalog::DefaultPartyPath());
     // Keep the menu responsive while definition packages load, without spawning units or abilities.
     // 유닛이나 어빌리티를 생성하지 않고 정의 패키지를 불러오는 동안 메뉴 응답을 유지합니다.
@@ -225,6 +242,7 @@ void UEncyclopediaWidget::FinishLoad()
             // Retain the first batch while custom rule dependencies load and replace it with a complete handle.
             // 사용자 규칙 의존성을 읽는 동안 첫 묶음을 유지하고 전체 경로를 보존하는 핸들로 교체합니다.
             const TSharedPtr<FStreamableHandle> PreviousHandle = LoadHandle;
+            Paths.Add(USkillIconSet::DefaultPath());
             if (Party) Paths.AddUnique(FSoftObjectPath(Party));
             LoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths, FStreamableDelegate::CreateUObject(this, &UEncyclopediaWidget::FinishLoad));
             if (LoadHandle) return;
@@ -378,7 +396,7 @@ void UEncyclopediaWidget::SelectEntry(UObject* Object)
     {
         const FEncyclopediaEntry& Target = Entries[Index];
         UWrapBox* Bar = bToSkills ? SkillLinks : Links;
-        Bar->AddChildToWrapBox(MakeChoice(Target.Title, FSimpleDelegate::CreateUObject(this, &UEncyclopediaWidget::FollowLink, Index), bToSkills ? nullptr : &Target));
+        Bar->AddChildToWrapBox(MakeChoice(Target.Title, FSimpleDelegate::CreateUObject(this, &UEncyclopediaWidget::FollowLink, Index), &Target));
     }
     Details->ScrollToStart();
 }

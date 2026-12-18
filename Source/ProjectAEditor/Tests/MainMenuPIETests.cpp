@@ -11,6 +11,7 @@
 #include "Controller/MainMenuPlayerController.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
+#include "Engine/Texture2D.h"
 #include "Game/Run/RunCheckpointStorage.h"
 #include "Game/Run/RunSaveGame.h"
 #include "HAL/FileManager.h"
@@ -30,6 +31,7 @@
 #include "UI/MainMenu/MainMenuScreenWidget.h"
 #include "UI/MainMenu/OptionsWidget.h"
 #include "UI/MainMenu/RunSurrenderWidget.h"
+#include "UI/Theme/SkillIconSet.h"
 #include "UiTextLayoutAudit.h"
 #include "UnrealClient.h"
 #include "UObject/StrongObjectPtr.h"
@@ -308,6 +310,11 @@ namespace MainMenuPIE
             {
                 const FString Title = CastChecked<UTextBlock>(Screen->GetWidgetFromName(TEXT("DetailTitle")))->GetText().ToString();
                 if (!Test->TestEqual(TEXT("연결된 액티브"), Title, FString(TEXT("불덩이")))) return End();
+                const FSlateBrush& Brush = CastChecked<UImage>(Screen->GetWidgetFromName(TEXT("DetailIcon")))->GetBrush();
+                const USkillIconSet* Icons = Cast<USkillIconSet>(USkillIconSet::DefaultPath().ResolveObject());
+                const FSkillIconTile* Fire = Icons ? Icons->ActiveIcons.Find(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Fire"))) : nullptr;
+                if (!Test->TestTrue(TEXT("불덩이 전용 아이콘"), Fire && Brush.GetResourceObject() == Fire->Texture.Get()
+                    && static_cast<FBox2f>(Brush.GetUVRegion()) == FBox2f(FVector2f(Fire->UVMin), FVector2f(Fire->UVMax)))) return End();
                 return Advance(EStep::Preview, Click(Screen, TEXT("Play")));
             }
             if (Step == EStep::Preview)

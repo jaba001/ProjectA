@@ -2,12 +2,14 @@
 #include "Combat/Round/CombatStatusSettings.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
+#include "Engine/Texture2D.h"
 #include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunRecoveryTypes.h"
 #include "Game/Run/RunWeaponActives.h"
 #include "UI/Gameplay/RunItemPresentation.h"
 #include "Game/Run/TargetRunTypes.h"
 #include "UI/MainMenu/EncyclopediaCatalog.h"
+#include "UI/Theme/SkillIconSet.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -172,11 +174,27 @@ bool FEncyclopediaLinkTest::RunTest(const FString& Parameters)
         return false;
     }
     TMap<FGameplayTag, int32> Skills;
+    const USkillIconSet* Icons = Cast<USkillIconSet>(USkillIconSet::DefaultPath().TryLoad());
+    if (!TestNotNull(TEXT("스킬 아이콘 모음"), Icons)) return false;
+    TSet<TPair<UTexture2D*, FVector2D>> UsedTiles;
     int32 Count = 0;
     int32 Visuals = 0;
     for (int32 Index = 0; Index < Entries.Num(); ++Index)
     {
         const FEncyclopediaEntry& Page = Entries[Index];
+        if (Page.Category == EEncyclopediaCategory::Skills && Page.SkillAsset.IsValid())
+        {
+            const FString Name = Page.Title.ToString();
+            TestTrue(Name + TEXT(" · 장비 아이콘 미사용"), Page.ItemIcon.IsNone());
+            const FSkillIconTile* Tile = Icons->Find(Page.ActiveTag, Page.SkillAsset);
+            if (!TestTrue(Name + TEXT(" · 스킬 아이콘"), Tile && Tile->Texture)) continue;
+            TestTrue(Name + TEXT(" · 아이콘 영역"), Tile->UVMin.GetMin() >= 0.0 && Tile->UVMax.GetMax() <= 1.0
+                && (Tile->UVMax - Tile->UVMin).GetMin() > 0.0);
+            bool bDuplicate = false;
+            UsedTiles.Add({Tile->Texture.Get(), Tile->UVMin}, &bDuplicate);
+            TestFalse(Name + TEXT(" · 다른 스킬과 아이콘 중복"), bDuplicate);
+            continue;
+        }
         if (Page.Category != EEncyclopediaCategory::Equipment) continue;
         ++Count;
         if (Page.ItemIcon.IsNone())
@@ -194,6 +212,7 @@ bool FEncyclopediaLinkTest::RunTest(const FString& Parameters)
             const int32* Target = Page.Related.FindByPredicate([&](int32 I) { return Entries.IsValidIndex(I) && Entries[I].Tags.HasTagExact(Active.Tag); });
             if (!TestNotNull(Active.Name.ToString(), Target)) continue;
             const FEncyclopediaEntry& Skill = Entries[*Target];
+            TestTrue(TEXT("액티브 태그와 아이콘 일치"), Skill.ActiveTag == Active.Tag);
             TestTrue(TEXT("스킬에서 장비로 복귀"), Skill.Related.Contains(Index));
             TestTrue(TEXT("액티브 분류와 연출"), Skill.Tags.HasAllExact(Active.EffectTags) && Skill.SkillAsset == Active.Asset
                 && Skill.SkillAsset.ResolveObject());
@@ -205,6 +224,8 @@ bool FEncyclopediaLinkTest::RunTest(const FString& Parameters)
     }
     TestEqual(TEXT("아이템 수에 안내문이나 중복 분류를 포함하지 않음"), Count, Equipment.Num() + Potions.Num());
     TestTrue(TEXT("개별로 표시하는 액티브와 이펙트"), Skills.Num() > Visuals && Visuals > 0);
+    TestEqual(TEXT("무기 액티브와 스킬 정의별 전용 아이콘"), UsedTiles.Num(), Skills.Num() + Paths.Num());
+    AddInfo(FString::Printf(TEXT("서로 다른 스킬 아이콘 %d종"), UsedTiles.Num()));
     AddInfo(FString::Printf(TEXT("아이템 %d종, 무기 액티브 %d종, 연출이 있는 액티브 %d종"), Count, Skills.Num(), Visuals));
     return true;
 }

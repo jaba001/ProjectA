@@ -365,7 +365,7 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
                         Action.Tags = Active.EffectTags;
                         Action.Tags.AddTag(Active.Tag);
                         Action.SkillAsset = Active.Asset;
-                        Action.ItemIcon = Item.ItemId;
+                        Action.ActiveTag = Active.Tag;
                         Action.Summary = FText::FromString(TEXT("무기 액티브"));
                     }
                     Connect(OutEntries, ItemIndex, Index);

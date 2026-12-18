@@ -28,6 +28,7 @@ struct FEncyclopediaEntry
     FText Summary;
     FName ItemIcon;
     FName MonsterId;
+    FGameplayTag ActiveTag;
     FSoftObjectPath SkillAsset;
     TArray<int32> Related;
     bool bHasVisual = false;

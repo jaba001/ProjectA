@@ -69,7 +69,6 @@ UDemonicUITheme::UDemonicUITheme()
     EquipmentBackdropTexture = EquipmentBackdrop.Object;
     ItemFallbackTexture = Inventory.Object;
     EquipmentIcons.Add(TEXT("Weapon"), Weapon.Object);
-    EquipmentIcons.Add(TEXT("Skill"), Book.Object);
     EquipmentIcons.Add(TEXT("Head"), Head.Object);
     EquipmentIcons.Add(TEXT("Hands"), Hands.Object);
     EquipmentIcons.Add(TEXT("Feet"), Feet.Object);
