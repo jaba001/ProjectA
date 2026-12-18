@@ -478,6 +478,7 @@ class Town:
         component.set_editor_property("intensity", sun_lux)
         component.set_editor_property("light_color", unreal.Color(r=sun_color[0], g=sun_color[1], b=sun_color[2], a=255))
         component.set_editor_property("atmosphere_sun_light", True)
+        component.set_editor_property("forward_shading_priority", 1)
         component.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
         sun.set_actor_label(self.key + "_Sun")
         sun.set_folder_path(folder)
