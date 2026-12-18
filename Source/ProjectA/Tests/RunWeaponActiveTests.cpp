@@ -103,7 +103,7 @@ bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
                     const auto* Binding = GetDefault<UCombatSkillVariantSettings>()->FindAreaVfx(Skill.Vfx.Niagara.ToSoftObjectPath());
                     if (!TestNotNull(*Id, Binding)) continue;
                     const FVector Scale = Visual.RelativeTransform.GetScale3D();
-                    const float Radius = Visual.FloatParameters.FindRef(Binding->SizeParameter) * Binding->RadiusCm;
+                    const float Radius = Visual.FloatParameters.FindRef(Binding->SizeParameter) * Binding->ReferenceRadius(Footprint.HalfExtent);
                     TestTrue(*Id, FMath::IsNearlyEqual(Radius * Scale.X, Footprint.HalfExtent.X, 0.01));
                     TestTrue(*Id, FMath::IsNearlyEqual(Visual.RelativeTransform.GetTranslation().X, static_cast<double>(Footprint.ForwardOffset)));
                     if (Footprint.AngleDegrees == 360.f) TestEqual(*Id, Scale.X, Scale.Y);

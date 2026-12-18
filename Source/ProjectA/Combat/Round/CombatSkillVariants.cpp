@@ -1108,30 +1108,46 @@ const FCombatAreaVfxBinding* UCombatSkillVariantSettings::FindAreaVfx(const FSof
     });
 }
 
-void CombatSkillVariants::FitVisual(const FCombatSkillFootprint& Footprint, FCombatSkillVfx& Visual, FVector& LaunchPosition, const FVector& Origin)
+float CombatSkillVariants::FitVisual(const FCombatSkillFootprint& Footprint, FCombatSkillVfx& Visual, FVector& LaunchPosition, const FVector& Origin)
 {
-    if (!Footprint.IsValid() || Visual.Niagara.IsNull()) return;
+    if (!Footprint.IsValid() || Visual.Niagara.IsNull()) return 0.f;
     const auto* Binding = GetDefault<UCombatSkillVariantSettings>()->FindAreaVfx(Visual.Niagara.ToSoftObjectPath());
-    if (!Binding) return;
+    if (!Binding) return 0.f;
     const bool bLine = !Binding->LengthParameter.IsNone() && Binding->LengthAtOneCm > 0.f;
-    const int32 Overrides = 1 + static_cast<int32>(bLine ? Binding->HalfWidthAtOneCm > 0.f : Binding->bVerticalRain);
-    if (Visual.FloatParameters.Num() + Overrides > 64) return;
+    const bool bFan = Footprint.AngleDegrees > 0.f && Footprint.AngleDegrees < 360.f;
+    const bool bArc = bFan && Binding->ForwardTurns >= 0.f;
+    int32 Overrides = 1 + static_cast<int32>(bLine ? Binding->HalfWidthAtOneCm > 0.f : Binding->RainHeightCm > 0.f);
+    if (bArc) Overrides += Binding->ExtraRotationParameter.IsNone() ? 3 : 4;
+    if (Visual.FloatParameters.Num() + Overrides > 64) return 0.f;
     if (bLine)
     {
-        if (Footprint.AngleDegrees != 0.f) return;
+        if (Footprint.AngleDegrees != 0.f) return 0.f;
         Visual.FloatParameters.Add(Binding->LengthParameter, 2.0 * Footprint.HalfExtent.X / Binding->LengthAtOneCm);
         if (Binding->HalfWidthAtOneCm > 0.f) Visual.FloatParameters.Add(TEXT("User._SpreadWide"), Footprint.HalfExtent.Y / Binding->HalfWidthAtOneCm);
-        return;
+        return Binding->IndicatorSeconds;
     }
-    if (Binding->SizeParameter.IsNone() || Binding->RadiusCm <= 0.f) return;
+    if (Binding->SizeParameter.IsNone() || Binding->RadiusCm <= 0.f) return 0.f;
     // Scale the emitter first so world-space particles and local meshes share the same radius.
     // 월드 공간 입자와 로컬 메시의 반경을 맞추기 위해 먼저 방출부의 크기를 조절합니다.
     const double Radius = Footprint.HalfExtent.GetMin();
-    Visual.FloatParameters.Add(Binding->SizeParameter, Radius / Binding->RadiusCm);
+    const bool bBox = Footprint.AngleDegrees == 0.f;
+    Visual.FloatParameters.Add(Binding->SizeParameter, Radius / Binding->ReferenceRadius(Footprint.HalfExtent));
     FVector Scale(Footprint.HalfExtent.X / Radius, Footprint.HalfExtent.Y / Radius, 1.0);
     if (Footprint.AngleDegrees > 0.f && Footprint.AngleDegrees < 180.f) Scale.Y *= FMath::Sin(FMath::DegreesToRadians(Footprint.AngleDegrees * 0.5f));
     Visual.RelativeTransform.MultiplyScale3D(Scale);
-    if (Footprint.AngleDegrees == 0.f)
+    if (bArc)
+    {
+        // Center the animated blade on the fan at peak opacity, preserving the montage's swing direction.
+        // 몽타주의 회전 방향을 유지하고 참격이 가장 선명한 시점에 칼날을 부채꼴 정면에 맞춥니다.
+        const float Turns = Footprint.AngleDegrees / 360.f;
+        const float Speed = FMath::CopySign(Turns, Visual.FloatParameters.FindRef(TEXT("User.RotateSpeed"), 1.f));
+        const float Offset = Binding->ForwardTurns - 0.2f * Speed;
+        Visual.FloatParameters.Add(TEXT("User.Length"), Turns * 0.8f);
+        Visual.FloatParameters.Add(TEXT("User.RotateSpeed"), Speed);
+        Visual.FloatParameters.Add(TEXT("User.RotateOffset(0-1)"), Offset);
+        if (!Binding->ExtraRotationParameter.IsNone()) Visual.FloatParameters.Add(Binding->ExtraRotationParameter, Offset);
+    }
+    if (bBox)
     {
         // A radial emitter fills the box from its center. Directional line emitters above keep their authored starting edge.
         // 방사형 이펙트는 직사각형 중심에 배치합니다. 앞에서 처리한 직선 이펙트는 원래 시작 변을 유지합니다.
@@ -1139,13 +1155,17 @@ void CombatSkillVariants::FitVisual(const FCombatSkillFootprint& Footprint, FCom
         Translation.X = Footprint.ForwardOffset;
         Visual.RelativeTransform.SetTranslation(Translation);
     }
-    if (Binding->bVerticalRain)
+    if (Binding->RainHeightCm > 0.f)
     {
         // The cylinder already randomizes spawn positions. Lateral velocity would scatter landings beyond its edge.
         // 원통이 생성 위치를 이미 무작위로 분산하므로 경계 밖에 착탄시키는 횡방향 속도만 제거합니다.
         LaunchPosition = Origin;
         Visual.FloatParameters.Add(TEXT("User.DisOrder"), 0.f);
+        // Launch height affects horizontal dispersion. The narrow box keeps its authored height and separate calibration.
+        // 낙하 높이가 수평 분산에도 영향을 주므로 폭이 좁은 직선형은 원본 높이와 별도 보정값을 사용합니다.
+        if (!bBox) Visual.StartPositionOffset.Z = Binding->RainHeightCm + Visual.RelativeTransform.GetTranslation().Z;
     }
+    return Binding->IndicatorSeconds;
 }
 
 void CombatSkillVariants::PresentCast(const FCombatRoundSkill& Skill, const AUnitBase* Unit, const FVector* Aim)

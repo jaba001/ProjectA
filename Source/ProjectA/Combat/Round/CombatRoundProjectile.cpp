@@ -433,8 +433,12 @@ void ACombatRoundProjectile::FinalBlast()
     constexpr float Radius = 150.f;
     AUnitBase* Source = SourceUnit.Get();
     const FVector Center = *FinalContact;
-    Source->MulticastSkillFootprint(FCombatSkillFootprint::MakeCircle(Radius), Center);
-    if (CombatSkillPresentation::HasAny(ImpactVisual)) MulticastImpact(ImpactVisual, FTransform(GetActorQuat(), Center));
+    const FCombatSkillFootprint Footprint = FCombatSkillFootprint::MakeCircle(Radius);
+    FCombatSkillVfx Blast = ImpactVisual;
+    FVector Launch = Center;
+    const float VisibleSeconds = CombatSkillVariants::FitVisual(Footprint, Blast, Launch, Center);
+    Source->MulticastSkillFootprint(Footprint, Center, 0.f, FMath::Max(0.25f, VisibleSeconds));
+    if (CombatSkillPresentation::HasAny(Blast)) MulticastImpact(Blast, FTransform(GetActorQuat(), Center));
     float BasePower = Definition.Power;
     if (Source->CharacterEquipment)
     {

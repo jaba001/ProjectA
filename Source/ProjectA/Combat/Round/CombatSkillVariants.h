@@ -24,7 +24,19 @@ struct FCombatAreaVfxBinding
     float RadiusCm = 0.f;
 
     UPROPERTY()
-    bool bVerticalRain = false;
+    float RainHeightCm = 0.f;
+
+    UPROPERTY()
+    float LongBoxRadiusCm = 0.f;
+
+    UPROPERTY()
+    float ForwardTurns = -1.f;
+
+    UPROPERTY()
+    FName ExtraRotationParameter;
+
+    UPROPERTY()
+    float IndicatorSeconds = 0.f;
 
     UPROPERTY()
     FName LengthParameter;
@@ -34,6 +46,11 @@ struct FCombatAreaVfxBinding
 
     UPROPERTY()
     float HalfWidthAtOneCm = 0.f;
+
+    float ReferenceRadius(const FVector2D& HalfExtent) const
+    {
+        return HalfExtent.X > HalfExtent.Y && LongBoxRadiusCm > 0.f ? LongBoxRadiusCm : RadiusCm;
+    }
 };
 
 // A zero angle denotes a box. The forward offset distinguishes a thrust from a box centered on the aim point.
@@ -130,6 +147,8 @@ namespace CombatSkillVariants
     PROJECTA_API float DamageScale(const FCombatRoundSkill& Skill, const FCombatRoundUnitView& Target);
     PROJECTA_API FVector LaunchOrigin(const FCombatRoundSkill& Skill, const TArray<FCombatRoundUnitView>& Units, AUnitBase* Source, FVector Aim);
     PROJECTA_API bool LocksDirection(const FCombatRoundSkill& Skill);
-    PROJECTA_API void FitVisual(const FCombatSkillFootprint& Footprint, FCombatSkillVfx& Visual, FVector& LaunchPosition, const FVector& Origin);
+    // Fit the visual copy and return the minimum time to show the hit outline.
+    // 연출 사본을 판정에 맞추고 판정선의 최소 표시 시간을 반환합니다.
+    PROJECTA_API float FitVisual(const FCombatSkillFootprint& Footprint, FCombatSkillVfx& Visual, FVector& LaunchPosition, const FVector& Origin);
     PROJECTA_API void PresentCast(const FCombatRoundSkill& Skill, const AUnitBase* Unit, const FVector* Aim);
 }

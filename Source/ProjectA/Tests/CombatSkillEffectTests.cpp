@@ -137,10 +137,11 @@ bool FCombatSkillFootprintTest::RunTest(const FString& Parameters)
     FVector Launch(0.f, 0.f, 100.f);
     FCombatSkillVfx Visual = Skill.Vfx;
     const FCombatSkillFootprint Circle = FCombatSkillFootprint::FromSkill(Skill);
-    CombatSkillVariants::FitVisual(Circle, Visual, Launch, Aim);
+    TestTrue(TEXT("화살비 착탄까지 경계 표시"), CombatSkillVariants::FitVisual(Circle, Visual, Launch, Aim) >= 1.85f);
     TestTrue(TEXT("화살비 반경 2.5m"), Circle.HalfExtent.Equals(FVector2D(250, 250)) && Circle.AngleDegrees == 360.f);
     TestTrue(TEXT("조준점 위에서 수직 낙하"), Launch == Aim && Visual.FloatParameters.FindRef(TEXT("User.DisOrder"), -1.f) == 0.f);
-    TestTrue(TEXT("화살비 착탄 반경"), FMath::IsNearlyEqual(Visual.FloatParameters.FindRef(TEXT("User._Size")) * 230.f, 250.f));
+    TestTrue(TEXT("화살비 착탄 반경"), FMath::IsNearlyEqual(Visual.FloatParameters.FindRef(TEXT("User._Size")) * 195.f, 250.f, 0.01f));
+    TestTrue(TEXT("화살비 방출 높이"), FMath::IsNearlyEqual(Visual.StartPositionOffset.Z - Visual.RelativeTransform.GetTranslation().Z, 460.0));
     TestFalse(TEXT("원본 연출 변경 없음"), Skill.Vfx.FloatParameters.Contains(TEXT("User._Size")));
     FFixture Fixture;
     AUnitBase* Caster = Fixture.AddUnit(FVector(0.f, 0.f, 100.f), ETeam::Player);
@@ -163,6 +164,10 @@ bool FCombatSkillFootprintTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("시전 직전 반경 보정 반영"), FCombatSkillFootprint::FromSkill(Skill).HalfExtent.X, 300.0);
     if (!TestTrue(TEXT("직선 화살비 불러오기"), BuildActive(TEXT("Skill.Active.Rain"), TEXT("Item.Slash.Furrow"), Skill))) return false;
     const FCombatSkillFootprint Box = FCombatSkillFootprint::FromSkill(Skill);
+    Visual = Skill.Vfx;
+    CombatSkillVariants::FitVisual(Box, Visual, Launch, Aim);
+    TestTrue(TEXT("직선 화살비 착탄 폭"), FMath::IsNearlyEqual(Visual.FloatParameters.FindRef(TEXT("User._Size")) * 230.f, 80.f, 0.01f));
+    TestTrue(TEXT("직선 화살비 방출 높이 유지"), Visual.StartPositionOffset == Skill.Vfx.StartPositionOffset);
     TestTrue(TEXT("조준점 중심 6m × 1.6m"), Box.HalfExtent.Equals(FVector2D(300, 80)) && Box.ForwardOffset == 0.f
         && Box.AngleDegrees == 0.f);
     TestTrue(TEXT("직선 화살비 뒤 모서리"), CombatSkillVariants::Intersects(Skill.Variant, FVector(-300, 80, 0), 0.f, 90.f));
@@ -218,6 +223,11 @@ bool FCombatAreaProfilesTest::RunTest(const FString& Parameters)
         Visual.Niagara = System;
         FVector Launch(-800, 0, 100);
         FCombatSkillFootprint Footprint = FCombatSkillFootprint::MakeCircle(250.f);
+        if (Rule.ForwardTurns >= 0.f)
+        {
+            Footprint.AngleDegrees = 100.f;
+            Visual.FloatParameters.Add(TEXT("User.RotateSpeed"), -1.5f);
+        }
         if (!Rule.LengthParameter.IsNone())
         {
             Footprint.AngleDegrees = 0.f;
@@ -232,6 +242,12 @@ bool FCombatAreaProfilesTest::RunTest(const FString& Parameters)
         if (Rule.LengthParameter.IsNone()) TestTrue(*Name, FMath::IsNearlyEqual(Visual.FloatParameters.FindRef(Rule.SizeParameter) * Rule.RadiusCm, 250.f, 0.01f));
         else TestTrue(*Name, FMath::IsNearlyEqual(Visual.FloatParameters.FindRef(Rule.LengthParameter) * Rule.LengthAtOneCm, 700.f, 0.01f));
         if (Rule.HalfWidthAtOneCm > 0.f) TestTrue(*Name, FMath::IsNearlyEqual(Visual.FloatParameters.FindRef(TEXT("User._SpreadWide")) * Rule.HalfWidthAtOneCm, 130.f, 0.01f));
+        if (Rule.ForwardTurns >= 0.f)
+        {
+            const float Speed = Visual.FloatParameters.FindRef(TEXT("User.RotateSpeed"));
+            const float Offset = Visual.FloatParameters.FindRef(TEXT("User.RotateOffset(0-1)"));
+            TestTrue(*Name, Speed < 0.f && FMath::IsNearlyEqual(Offset + 0.2f * Speed, Rule.ForwardTurns));
+        }
     }
     return true;
 }

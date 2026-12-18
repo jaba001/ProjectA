@@ -108,9 +108,11 @@ void ACombatSkillEffectActor::InitializeEffect(AUnitBase* Source, AUnitBase* Tar
     const FCombatSkillFootprint Footprint = FCombatSkillFootprint::FromSkill(Skill);
     if (Footprint.IsValid())
     {
-        CombatSkillVariants::FitVisual(Footprint, Visual, VisualSourcePosition, StartLocation);
-        const float Lifetime = Skill.Variant.Shape.IsValid() && !Skill.Variant.bPersistentArea ? 0.25f : Skill.EffectDuration;
-        Source->MulticastSkillFootprint(Footprint, StartLocation, Rotation.Rotator().Yaw, Skill.EffectHitDelaySeconds + Lifetime);
+        // Keep the footprint through the main landing without extending the server's damage window.
+        // 서버 피해 판정 시간은 유지하고 주요 착탄까지 경계만 표시합니다.
+        const float VisibleSeconds = CombatSkillVariants::FitVisual(Footprint, Visual, VisualSourcePosition, StartLocation);
+        const float ActiveSeconds = Skill.Variant.Shape.IsValid() && !Skill.Variant.bPersistentArea ? 0.25f : Skill.EffectDuration;
+        Source->MulticastSkillFootprint(Footprint, StartLocation, Rotation.Rotator().Yaw, Skill.EffectHitDelaySeconds + FMath::Max(ActiveSeconds, VisibleSeconds));
     }
     bPresentationReady = true;
     OnRep_Visual();
