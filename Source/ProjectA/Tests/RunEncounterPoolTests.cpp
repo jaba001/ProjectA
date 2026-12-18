@@ -87,6 +87,16 @@ bool FRunEncounterPoolCsvTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Rejected CSV preserves the previous pool seed snapshots and progression"), FRunTargetState::StaticStruct()->CompareScriptStruct(&Rejected, &Original, 0));
         TestFalse(TEXT("Rejected CSV explains its failure"), Error.IsEmpty());
     }
+    // A number error names the file, the 1-based row counting the header, and the column; weights alone tolerate surrounding spaces.
+    // 숫자 오류는 파일명, 헤더를 포함해 1부터 센 행 번호, 열을 알려 주며 가중치만 앞뒤 공백을 허용합니다.
+    FRunTargetState Located = Original;
+    TestFalse(TEXT("An exponent weight is rejected"), RunEncounterPool::LoadFromString(Csv.Replace(TEXT("Rarity,20,15"), TEXT("Rarity,20,1e1")), 52, Located, Error));
+    TestTrue(TEXT("The rejected weight is located"), Error.ToString().Contains(TEXT("ENCOUNTER_POOL.csv 4행 '변형 가중치'")));
+    TestTrue(TEXT("The located rejection preserves the previous Run"), FRunTargetState::StaticStruct()->CompareScriptStruct(&Located, &Original, 0));
+    FRunTargetState Spaced = Original;
+    TestTrue(TEXT("Spaces around a weight are trimmed"), RunEncounterPool::LoadFromString(Csv.Replace(TEXT("Encounter.Shop.Item.Basic,40,1"), TEXT("Encounter.Shop.Item.Basic, 40 ,1")), 52, Spaced, Error));
+    const FRunEncounterOffer* Basic = Spaced.EncounterPool.FindByPredicate([](const FRunEncounterOffer& Offer) { return Offer.EncounterId == TEXT("Basic"); });
+    TestTrue(TEXT("The trimmed weight keeps its value"), Basic && Basic->GroupWeight == 40.f);
     FRunTargetState Current = MakeUnconfiguredTarget();
     TestTrue(TEXT("The repository CSV exposes 8 active grouped encounters with supported stock"), RunEncounterPool::Load(Current, Error) && Current.EncounterPool.Num() == 8 && Current.EncounterSelectionVersion == 1);
     return true;

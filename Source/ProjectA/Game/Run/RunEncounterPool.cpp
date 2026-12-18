@@ -14,25 +14,13 @@ namespace
     constexpr int32 EncounterOfferCount = 3;
     constexpr int32 MaximumPoolSize = 32;
 
+    constexpr const TCHAR* EncounterPoolFile = TEXT("ENCOUNTER_POOL.csv");
+
+    // Weights alone tolerate surrounding spaces; the number itself follows the shared unsigned grammar.
+    // 가중치만 앞뒤 공백을 허용하며 숫자 자체는 공통 무부호 문법을 따릅니다.
     bool ParseWeight(const TCHAR* Text, float& OutWeight)
     {
-        const FString Value = FString(Text).TrimStartAndEnd();
-        if (Value.IsEmpty() || Value.Len() > 64) return false;
-        bool bDecimal = false;
-        for (int32 Index = 0; Index < Value.Len(); ++Index)
-        {
-            const TCHAR Character = Value[Index];
-            if (Character == TEXT('.'))
-            {
-                if (bDecimal || Index == 0 || Index == Value.Len() - 1) return false;
-                bDecimal = true;
-            }
-            else if (Character < TEXT('0') || Character > TEXT('9')) return false;
-        }
-        const double Weight = FCString::Atod(*Value);
-        if (!FMath::IsFinite(Weight) || Weight > MAX_flt) return false;
-        OutWeight = static_cast<float>(Weight);
-        return FMath::IsFinite(OutWeight);
+        return ProjectACsv::ParseUnsignedFloat(FString(Text).TrimStartAndEnd(), OutWeight);
     }
 
     bool IsSupportedGroup(FGameplayTag Tag)
@@ -93,8 +81,15 @@ bool RunEncounterPool::LoadFromString(FString CsvText, int32 Seed, FRunTargetSta
             Offer.SelectionGroupTag = FGameplayTag::RequestGameplayTag(FName(GroupName), false);
             if (!Offer.SelectionGroupTag.IsValid() || Offer.SelectionGroupTag.ToString() != GroupName) return false;
         }
-        if ((bEnabled || Row[8][0] != TEXT('\0')) && !ParseWeight(Row[8], Offer.GroupWeight)) return false;
-        if ((bEnabled || Row[9][0] != TEXT('\0')) && !ParseWeight(Row[9], Offer.VariantWeight)) return false;
+        for (const int32 Column : {8, 9})
+        {
+            float& Weight = Column == 8 ? Offer.GroupWeight : Offer.VariantWeight;
+            if ((bEnabled || Row[Column][0] != TEXT('\0')) && !ParseWeight(Row[Column], Weight))
+            {
+                OutError = ProjectACsv::MakeNumberError(EncounterPoolFile, Rows, RowIndex, Column);
+                return false;
+            }
+        }
         FGameplayTagContainer Required;
         FGameplayTagContainer Excluded;
         if (!GameplayTagCandidateSelection::ParseTagList(Row[10], Required) || !GameplayTagCandidateSelection::ParseTagList(Row[11], Excluded) || Required.HasAnyExact(Excluded)) return false;

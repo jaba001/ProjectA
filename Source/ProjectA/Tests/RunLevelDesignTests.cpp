@@ -10,6 +10,7 @@
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "Tests/SnapshotTestHelpers.h"
+#include "Types/ProjectACsv.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 #include <limits>
@@ -198,11 +199,61 @@ bool FRunLevelDesignStrictCsvTest::RunTest(const FString& Parameters)
     Invalid = Fixture;
     Invalid.Levels.ReplaceInline(TEXT("Monster.Role.Brute"), TEXT("Monster.Role.Skirmisher"));
     Reject(TEXT("A required leader without a positive eligible candidate is rejected"), Invalid);
+    // Number errors name the file, the 1-based row counting the header, and the column.
+    // 숫자 오류는 파일명, 헤더를 포함해 1부터 센 행 번호, 열 이름을 알려 줍니다.
+    const auto RejectNumber = [&](const TCHAR* Label, const FLevelDesignCsvFixture& InvalidNumber, const TCHAR* Expected)
+    {
+        Reject(Label, InvalidNumber);
+        TestTrue(FString::Printf(TEXT("%s: 오류 위치 '%s'"), Label, Expected), Error.ToString().Contains(Expected));
+    };
+    Invalid = Fixture;
+    Invalid.Stats.ReplaceInline(*Fixture.StatsRows[1], *Fixture.StatsRows[1].Replace(TEXT(",90,2,5,"), TEXT(",9x,2,5,")));
+    RejectNumber(TEXT("An HP typo on the third stats row is located"), Invalid, TEXT("MONSTER_STATS.csv 3행 '최대 HP'"));
+    Invalid = Fixture;
+    Invalid.Weights.ReplaceInline(TEXT("ScoutA,1,6.666667,1"), TEXT("ScoutA,1,100.5,1"));
+    RejectNumber(TEXT("A percentage above 100 is located"), Invalid, TEXT("MONSTER_SPAWN_PROBABILITIES.csv 2행 '전체 후보 기준 확률(%)'"));
+    Invalid = Fixture;
+    Invalid.Levels.ReplaceInline(*Fixture.LevelRows[4], *Fixture.LevelRows[4].Replace(TEXT(",3,7,5,1,25,"), TEXT(",3.5,7,5,1,25,")));
+    RejectNumber(TEXT("A fractional gold minimum keeps the integer-only grammar"), Invalid, TEXT("MONSTER_ENCOUNTERS.csv 6행 '골드 최소'"));
+    Invalid = Fixture;
+    Invalid.Levels.ReplaceInline(*Fixture.LevelRows[0], *Fixture.LevelRows[0].Replace(TEXT(",1.25,1.2,"), TEXT(", 1.25,1.2,")));
+    RejectNumber(TEXT("Level numbers still reject surrounding spaces"), Invalid, TEXT("MONSTER_ENCOUNTERS.csv 2행 'HP 배율'"));
     Reject(TEXT("Zero original party members are rejected"), Fixture, 0);
     Reject(TEXT("Five original party members are rejected"), Fixture, 5);
     const FRunTargetState BeforeReload = Valid;
     TestFalse(TEXT("CSV loading cannot replace an already frozen level policy"), Fixture.Load(Valid, 4, 67890, Error));
     TestTrue(TEXT("Refusing CSV replacement preserves the original seed catalog rules and lineups"), SameLevelDesignTarget(Valid, BeforeReload));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunLevelDesignNumberGrammarTest, "ProjectA.Run.LevelDesign.SharedNumberGrammar", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunLevelDesignNumberGrammarTest::RunTest(const FString& Parameters)
+{
+    // Boundaries of the unsigned decimal grammar shared by level design and encounter pool CSVs.
+    // 레벨 디자인과 인카운터 풀 CSV가 함께 쓰는 무부호 십진수 문법의 경계입니다.
+    const FString SixtyFour = FString::ChrN(63, TEXT('0')) + TEXT("1");
+    const FString SixtyFive = TEXT("0") + SixtyFour;
+    double Number = -1.0;
+    TestTrue(TEXT("Zero is accepted"), ProjectACsv::ParseUnsignedNumber(TEXT("0"), Number) && Number == 0.0);
+    TestTrue(TEXT("One inner decimal point is accepted"), ProjectACsv::ParseUnsignedNumber(TEXT("12.5"), Number) && Number == 12.5);
+    TestTrue(TEXT("Exactly 64 characters are accepted"), ProjectACsv::ParseUnsignedNumber(SixtyFour, Number) && Number == 1.0);
+    TestTrue(TEXT("MAX_flt itself is accepted"), ProjectACsv::ParseUnsignedNumber(TEXT("340282346638528859811704183484516925440"), Number));
+    const TCHAR* Rejected[] = {TEXT(""), TEXT(".5"), TEXT("5."), TEXT("1.2.3"), TEXT("-1"), TEXT("+1"), TEXT(" 1"), TEXT("1 "), TEXT("1e3"), TEXT("nan"), TEXT("3402823466385288598117041834845169254400")};
+    for (const TCHAR* Text : Rejected)
+    {
+        Number = -1.0;
+        TestFalse(FString::Printf(TEXT("'%s' is rejected"), Text), ProjectACsv::ParseUnsignedNumber(Text, Number));
+        TestEqual(FString::Printf(TEXT("Rejecting '%s' leaves the output untouched"), Text), Number, -1.0);
+    }
+    TestFalse(TEXT("65 characters are rejected"), ProjectACsv::ParseUnsignedNumber(SixtyFive, Number));
+    int32 Integer = -1;
+    TestTrue(TEXT("MAX_int32 is accepted"), ProjectACsv::ParseUnsignedInt(TEXT("2147483647"), Integer) && Integer == MAX_int32);
+    TestFalse(TEXT("MAX_int32 + 1 is rejected"), ProjectACsv::ParseUnsignedInt(TEXT("2147483648"), Integer));
+    TestFalse(TEXT("Integers take no decimal point"), ProjectACsv::ParseUnsignedInt(TEXT("1.0"), Integer));
+    TestEqual(TEXT("Rejected integers leave the output untouched"), Integer, MAX_int32);
+    float Float = -1.f;
+    TestTrue(TEXT("Floats narrow a valid decimal"), ProjectACsv::ParseUnsignedFloat(TEXT("0.25"), Float) && Float == 0.25f);
     return true;
 }
 

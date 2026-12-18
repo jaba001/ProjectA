@@ -35,39 +35,21 @@ namespace
     constexpr int32 GroupCount = 10;
     constexpr int32 MaximumLevelDesignCatalogSize = 1024;
 
-    bool ParseNumber(const TCHAR* Text, double& OutValue, bool bInteger = false)
-    {
-        const FString Value(Text);
-        if (Value.IsEmpty() || Value.Len() > 64) return false;
-        bool bDecimal = false;
-        for (int32 Index = 0; Index < Value.Len(); ++Index)
-        {
-            const TCHAR Character = Value[Index];
-            if (Character == TEXT('.'))
-            {
-                if (bInteger || bDecimal || Index == 0 || Index == Value.Len() - 1) return false;
-                bDecimal = true;
-            }
-            else if (Character < TEXT('0') || Character > TEXT('9')) return false;
-        }
-        OutValue = FCString::Atod(*Value);
-        return FMath::IsFinite(OutValue) && OutValue <= MAX_flt;
-    }
+    constexpr const TCHAR* MonsterStatsFile = TEXT("MONSTER_STATS.csv");
+    constexpr const TCHAR* MonsterWeightsFile = TEXT("MONSTER_SPAWN_PROBABILITIES.csv");
+    constexpr const TCHAR* MonsterEncountersFile = TEXT("MONSTER_ENCOUNTERS.csv");
+    constexpr const TCHAR* MonsterQuestWeightsFile = TEXT("MONSTER_QUEST_WEIGHTS.csv");
 
+    // Number columns here take no surrounding spaces; the shared parser holds the grammar and range.
+    // 이 표의 숫자 열은 앞뒤 공백을 허용하지 않으며 문법과 범위는 공통 파서가 맡습니다.
     bool ParseFloat(const TCHAR* Text, float& OutValue)
     {
-        double Value = 0.0;
-        if (!ParseNumber(Text, Value)) return false;
-        OutValue = static_cast<float>(Value);
-        return FMath::IsFinite(OutValue);
+        return ProjectACsv::ParseUnsignedFloat(Text, OutValue);
     }
 
     bool ParseInt(const TCHAR* Text, int32& OutValue)
     {
-        double Value = 0.0;
-        if (!ParseNumber(Text, Value, true) || Value > MAX_int32) return false;
-        OutValue = static_cast<int32>(Value);
-        return true;
+        return ProjectACsv::ParseUnsignedInt(Text, OutValue);
     }
 
     bool ValidPath(const FSoftObjectPath& Path, bool bClass)
@@ -138,7 +120,7 @@ namespace
         return true;
     }
 
-    bool ParseQuestWeights(FString Text, FRunLevelDesignState& Policy)
+    bool ParseQuestWeights(FString Text, FRunLevelDesignState& Policy, FText& OutError)
     {
         const FCsvParser Parser(MoveTemp(Text));
         const FCsvParser::FRows& Rows = Parser.GetRows();
@@ -160,9 +142,18 @@ namespace
             Entry.MonsterId = Id;
             for (int32 Group = 0; Group < GroupCount; ++Group)
             {
-                if (!ParseFloat(Row[Group + 1], Entry.StageWeights.AddDefaulted_GetRef())) return false;
+                if (!ParseFloat(Row[Group + 1], Entry.StageWeights.AddDefaulted_GetRef()))
+                {
+                    OutError = ProjectACsv::MakeNumberError(MonsterQuestWeightsFile, Rows, Index, Group + 1);
+                    return false;
+                }
             }
-            if (!ParseTags(Row[GroupCount + 1], Entry.PreferredTowns) || !ParseFloat(Row[GroupCount + 2], Entry.TownScale)) return false;
+            if (!ParseTags(Row[GroupCount + 1], Entry.PreferredTowns)) return false;
+            if (!ParseFloat(Row[GroupCount + 2], Entry.TownScale))
+            {
+                OutError = ProjectACsv::MakeNumberError(MonsterQuestWeightsFile, Rows, Index, GroupCount + 2);
+                return false;
+            }
         }
         Policy.QuestVersion = 3;
         return true;
@@ -299,7 +290,7 @@ namespace
         return true;
     }
 
-    bool ParseStats(FString Text, TArray<FRunMonsterDefinition>& OutCatalog)
+    bool ParseStats(FString Text, TArray<FRunMonsterDefinition>& OutCatalog, FText& OutError)
     {
         const FCsvParser Parser(MoveTemp(Text));
         const FCsvParser::FRows& Rows = Parser.GetRows();
@@ -314,22 +305,27 @@ namespace
             Monster.DisplayName = FText::FromString(Row[RunLevelDesign::MonsterStatsColumn::Name]);
             Monster.UnitClass = FSoftClassPath(Row[RunLevelDesign::MonsterStatsColumn::UnitClass]);
             Monster.Skill = FSoftObjectPath(Row[RunLevelDesign::MonsterStatsColumn::Skill]);
+            if (!ParseTags(Row[RunLevelDesign::MonsterStatsColumn::Tags], Monster.Tags)) return false;
+            const auto RejectNumber = [&](int32 Column)
+            {
+                OutError = ProjectACsv::MakeNumberError(MonsterStatsFile, Rows, RowIndex, Column);
+                return false;
+            };
             float ReferenceDamage = 0.0f;
             float ReferenceWindup = 0.0f;
-            if (!ParseTags(Row[RunLevelDesign::MonsterStatsColumn::Tags], Monster.Tags)
-                || !ParseFloat(Row[RunLevelDesign::MonsterStatsColumn::MaxHP], Monster.MaxHP)
-                || !ParseInt(Row[RunLevelDesign::MonsterStatsColumn::MaxMP], Monster.MaxMP)
-                || !ParseFloat(Row[RunLevelDesign::MonsterStatsColumn::Speed], Monster.Speed)
-                || !ParseFloat(Row[RunLevelDesign::MonsterStatsColumn::ReferenceDamage], ReferenceDamage)
-                || !ParseFloat(Row[RunLevelDesign::MonsterStatsColumn::ReferenceWindup], ReferenceWindup)
-                || !UnitDataRules::IsValidAttribute(ReferenceDamage)
-                || !UnitDataRules::IsValidAttribute(ReferenceWindup)) return false;
+            if (!ParseFloat(Row[RunLevelDesign::MonsterStatsColumn::MaxHP], Monster.MaxHP)) return RejectNumber(RunLevelDesign::MonsterStatsColumn::MaxHP);
+            if (!ParseInt(Row[RunLevelDesign::MonsterStatsColumn::MaxMP], Monster.MaxMP)) return RejectNumber(RunLevelDesign::MonsterStatsColumn::MaxMP);
+            if (!ParseFloat(Row[RunLevelDesign::MonsterStatsColumn::Speed], Monster.Speed)) return RejectNumber(RunLevelDesign::MonsterStatsColumn::Speed);
+            if (!ParseFloat(Row[RunLevelDesign::MonsterStatsColumn::ReferenceDamage], ReferenceDamage)
+                || !UnitDataRules::IsValidAttribute(ReferenceDamage)) return RejectNumber(RunLevelDesign::MonsterStatsColumn::ReferenceDamage);
+            if (!ParseFloat(Row[RunLevelDesign::MonsterStatsColumn::ReferenceWindup], ReferenceWindup)
+                || !UnitDataRules::IsValidAttribute(ReferenceWindup)) return RejectNumber(RunLevelDesign::MonsterStatsColumn::ReferenceWindup);
             OutCatalog.Add(MoveTemp(Monster));
         }
         return true;
     }
 
-    bool ParseWeights(FString Text, TArray<FRunMonsterDefinition>& Catalog)
+    bool ParseWeights(FString Text, TArray<FRunMonsterDefinition>& Catalog, FText& OutError)
     {
         const FCsvParser Parser(MoveTemp(Text));
         const FCsvParser::FRows& Rows = Parser.GetRows();
@@ -346,7 +342,19 @@ namespace
             FRunMonsterDefinition* Monster = Catalog.FindByPredicate([Id](const FRunMonsterDefinition& Entry) { return Entry.MonsterId == Id; });
             const FString Enabled(Row[3]);
             double Percentage = 0.0;
-            if (!Monster || Ids.Contains(Id) || (Enabled != TEXT("0") && Enabled != TEXT("1")) || !ParseFloat(Row[1], Monster->Weight) || !ParseNumber(Row[2], Percentage) || Percentage > 100.0) return false;
+            if (!Monster
+                || Ids.Contains(Id)
+                || (Enabled != TEXT("0") && Enabled != TEXT("1"))) return false;
+            if (!ParseFloat(Row[1], Monster->Weight))
+            {
+                OutError = ProjectACsv::MakeNumberError(MonsterWeightsFile, Rows, RowIndex, 1);
+                return false;
+            }
+            if (!ProjectACsv::ParseUnsignedNumber(Row[2], Percentage) || Percentage > 100.0)
+            {
+                OutError = ProjectACsv::MakeNumberError(MonsterWeightsFile, Rows, RowIndex, 2);
+                return false;
+            }
             if (Enabled == TEXT("0")) Monster->Weight = 0.0f;
             Ids.Add(Id);
             Percentages.Add(Id, Percentage);
@@ -359,7 +367,7 @@ namespace
         return true;
     }
 
-    bool ParseLevels(FString Text, TArray<FRunLevelRule>& OutRules)
+    bool ParseLevels(FString Text, TArray<FRunLevelRule>& OutRules, FText& OutError)
     {
         const FCsvParser Parser(MoveTemp(Text));
         const FCsvParser::FRows& Rows = Parser.GetRows();
@@ -368,8 +376,17 @@ namespace
         for (int32 RowIndex = 1; RowIndex < Rows.Num(); ++RowIndex)
         {
             const TArray<const TCHAR*>& Row = Rows[RowIndex];
+            const auto RejectNumber = [&](int32 Column)
+            {
+                OutError = ProjectACsv::MakeNumberError(MonsterEncountersFile, Rows, RowIndex, Column);
+                return false;
+            };
+            if (Row.Num() != UE_ARRAY_COUNT(Headers)) return false;
             int32 Group = 0;
-            if (Row.Num() != UE_ARRAY_COUNT(Headers) || !ParseInt(Row[0], Group) || Group != RowIndex || !ProjectATextValidation::IsPrintableText(Row[1], 128) || !ProjectATextValidation::IsPrintableText(Row[16], 2048)) return false;
+            if (!ParseInt(Row[0], Group)) return RejectNumber(0);
+            if (Group != RowIndex
+                || !ProjectATextValidation::IsPrintableText(Row[1], 128)
+                || !ProjectATextValidation::IsPrintableText(Row[16], 2048)) return false;
             FRunLevelRule Rule;
             Rule.Name = FText::FromString(Row[1]);
             FGameplayTagContainer Required;
@@ -378,7 +395,18 @@ namespace
             if (!ParseTags(Row[2], Required) || !ParseTags(Row[3], Excluded) || !ParseTags(Row[4], Leaders) || Required.HasAnyExact(Excluded) || Leaders.HasAnyExact(Excluded)) return false;
             Rule.EnemyQuery = GameplayTagCandidateSelection::MakeRequiredExcludedQuery(Required, Excluded);
             Rule.LeaderQuery = GameplayTagCandidateSelection::MakeRequiredExcludedQuery(Leaders, FGameplayTagContainer());
-            if (!ParseInt(Row[5], Rule.EnemyCount) || !ParseFloat(Row[6], Rule.HPScale) || !ParseFloat(Row[7], Rule.SpeedScale) || !ParseInt(Row[8], Rule.GoldMin) || !ParseInt(Row[9], Rule.GoldMax) || !ParseFloat(Row[10], Rule.MaxHPGrowth) || !ParseFloat(Row[11], Rule.SpeedGrowth) || !ParseFloat(Row[12], Rule.RestHP) || !ParseInt(Row[13], Rule.SnapshotCount) || !ParseFloat(Row[14], Rule.SnapshotHP) || !ParseFloat(Row[15], Rule.SnapshotSpeed)) return false;
+            // Integer columns keep their integer-only grammar; the rest accept one decimal point.
+            // 정수 열은 정수 문법을 유지하고 나머지는 소수점 하나를 허용합니다.
+            const TPair<int32, int32*> Integers[] = {{5, &Rule.EnemyCount}, {8, &Rule.GoldMin}, {9, &Rule.GoldMax}, {13, &Rule.SnapshotCount}};
+            const TPair<int32, float*> Floats[] = {{6, &Rule.HPScale}, {7, &Rule.SpeedScale}, {10, &Rule.MaxHPGrowth}, {11, &Rule.SpeedGrowth}, {12, &Rule.RestHP}, {14, &Rule.SnapshotHP}, {15, &Rule.SnapshotSpeed}};
+            for (const TPair<int32, int32*>& Field : Integers)
+            {
+                if (!ParseInt(Row[Field.Key], *Field.Value)) return RejectNumber(Field.Key);
+            }
+            for (const TPair<int32, float*>& Field : Floats)
+            {
+                if (!ParseFloat(Row[Field.Key], *Field.Value)) return RejectNumber(Field.Key);
+            }
             OutRules.Add(MoveTemp(Rule));
         }
         return true;
@@ -434,7 +462,10 @@ bool RunLevelDesign::LoadFromStrings(FString Stats, FString Weights, FString Lev
     Candidate.LevelDesign.PartySize = PartySize;
     Candidate.LevelDesign.MinimumEnemyCount = 2;
     Candidate.LevelDesign.SnapshotMirrorVersion = 1;
-    if (!ParseStats(MoveTemp(Stats), Candidate.LevelDesign.Catalog) || !ParseWeights(MoveTemp(Weights), Candidate.LevelDesign.Catalog) || !ParseLevels(MoveTemp(Levels), Candidate.LevelDesign.Rules) || !Build(Candidate, OutError)) return false;
+    if (!ParseStats(MoveTemp(Stats), Candidate.LevelDesign.Catalog, OutError)
+        || !ParseWeights(MoveTemp(Weights), Candidate.LevelDesign.Catalog, OutError)
+        || !ParseLevels(MoveTemp(Levels), Candidate.LevelDesign.Rules, OutError)
+        || !Build(Candidate, OutError)) return false;
     State = MoveTemp(Candidate);
     OutError = FText::GetEmpty();
     return true;
@@ -449,7 +480,7 @@ bool RunLevelDesign::LoadQuestWeights(FRunTargetState& State, FText& OutError)
         || !State.PveDifficulty.SelectedTags.IsEmpty()
         || !ProjectACsv::LoadDataCatalog(TEXT("MONSTER_QUEST_WEIGHTS.csv"), Csv)) return false;
     FRunTargetState Candidate = State;
-    if (!ParseQuestWeights(MoveTemp(Csv), Candidate.LevelDesign) || !ValidPolicy(Candidate)) return false;
+    if (!ParseQuestWeights(MoveTemp(Csv), Candidate.LevelDesign, OutError) || !ValidPolicy(Candidate)) return false;
     State.LevelDesign.QuestVersion = Candidate.LevelDesign.QuestVersion;
     State.LevelDesign.QuestWeights = MoveTemp(Candidate.LevelDesign.QuestWeights);
     OutError = FText::GetEmpty();

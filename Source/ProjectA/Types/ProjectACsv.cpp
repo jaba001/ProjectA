@@ -29,3 +29,51 @@ bool ProjectACsv::HasExactHeader(const FCsvParser::FRows& Rows, TConstArrayView<
     }
     return true;
 }
+
+bool ProjectACsv::ParseUnsignedNumber(FStringView Text, double& OutValue, bool bInteger)
+{
+    if (Text.IsEmpty() || Text.Len() > 64) return false;
+    bool bDecimal = false;
+    for (int32 Index = 0; Index < Text.Len(); ++Index)
+    {
+        const TCHAR Character = Text[Index];
+        if (Character == TEXT('.'))
+        {
+            if (bInteger
+                || bDecimal
+                || Index == 0
+                || Index == Text.Len() - 1) return false;
+            bDecimal = true;
+        }
+        else if (Character < TEXT('0') || Character > TEXT('9')) return false;
+    }
+    const double Value = FCString::Atod(*FString(Text));
+    if (!FMath::IsFinite(Value) || Value > MAX_flt) return false;
+    OutValue = Value;
+    return true;
+}
+
+bool ProjectACsv::ParseUnsignedFloat(FStringView Text, float& OutValue)
+{
+    double Value = 0.0;
+    if (!ParseUnsignedNumber(Text, Value)) return false;
+    const float Narrowed = static_cast<float>(Value);
+    if (!FMath::IsFinite(Narrowed)) return false;
+    OutValue = Narrowed;
+    return true;
+}
+
+bool ProjectACsv::ParseUnsignedInt(FStringView Text, int32& OutValue)
+{
+    double Value = 0.0;
+    if (!ParseUnsignedNumber(Text, Value, true) || Value > MAX_int32) return false;
+    OutValue = static_cast<int32>(Value);
+    return true;
+}
+
+FText ProjectACsv::MakeNumberError(const TCHAR* FileName, const FCsvParser::FRows& Rows, int32 RowIndex, int32 Column)
+{
+    const FString Header = Rows.IsValidIndex(0) && Rows[0].IsValidIndex(Column) ? FString(Rows[0][Column]) : FString::FromInt(Column + 1);
+    return FText::Format(NSLOCTEXT("ProjectACsv", "InvalidNumber", "{0} {1}행 '{2}' 열의 숫자가 형식(64자 이내 0 이상 십진수) 또는 범위를 벗어났습니다."),
+        FText::FromString(FileName), FText::AsNumber(RowIndex + 1, &FNumberFormattingOptions::DefaultNoGrouping()), FText::FromString(Header));
+}
