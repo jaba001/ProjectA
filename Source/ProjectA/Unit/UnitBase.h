@@ -81,7 +81,6 @@ public:
     // 액터 생명주기 처리입니다.
     virtual void BeginPlay() override;
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-    virtual void Tick(float DeltaTime) override;
 
     // Network replication
     // 네트워크 복제 속성을 등록합니다.
@@ -326,9 +325,6 @@ protected:
     virtual void RefreshSkillPresentation();
 
 public:
-    // Find SkillData matching a given AbilityClass
-    USkillDefinitionDataAsset* FindSkillDataByAbilityClass(TSubclassOf<UGameplayAbility> AbilityClass) const;
-
     const TArray<TObjectPtr<USkillDefinitionDataAsset>>& GetEquippedSkillDataAssets() const { return EquippedSkillDataAssets; }
 
     UFUNCTION(BlueprintCallable, Category = "UnitBase|Skill")

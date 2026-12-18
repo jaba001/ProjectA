@@ -400,11 +400,11 @@ void URunMapWidget::RefreshRunMapView(const FGameplayViewState& View, bool bAllo
 
     if (View.Phase == ERunPhase::Complete)
     {
-        Text_FlowMessage->SetText(NSLOCTEXT("RunMap", "TextC2BDB6BA", "Run complete. / 모든 전투를 완료했습니다."));
+        Text_FlowMessage->SetText(NSLOCTEXT("RunMap", "TextC2BDB6BA", "모든 전투를 완료했습니다."));
     }
     else if (View.Phase == ERunPhase::None)
     {
-        Text_FlowMessage->SetText(NSLOCTEXT("RunMap", "TextE331F0FD", "Start a new game from MainMenu to create a party. / MainMenu에서 파티를 생성하고 시작해 주세요."));
+        Text_FlowMessage->SetText(NSLOCTEXT("RunMap", "TextE331F0FD", "메인 메뉴에서 파티를 만들고 새 게임을 시작해 주세요."));
     }
 }
 

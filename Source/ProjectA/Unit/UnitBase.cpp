@@ -90,11 +90,6 @@ void AUnitBase::BeginPlay()
     RefreshSkillPresentation();
 }
 
-void AUnitBase::Tick(float DeltaTime)
-{
-    Super::Tick(DeltaTime);
-}
-
 void AUnitBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     StopRoundCastMontage();
@@ -602,29 +597,6 @@ void AUnitBase::SetCurrentTile(ACombatGridTile* NewTile)
     {
         CombatManager->RefreshTileProtectedByFront();
     }
-}
-
-USkillDefinitionDataAsset* AUnitBase::FindSkillDataByAbilityClass(TSubclassOf<UGameplayAbility> AbilityClass) const
-{
-    if (!AbilityClass)
-    {
-        return nullptr;
-    }
-
-    for (USkillDefinitionDataAsset* SkillData : EquippedSkillDataAssets)
-    {
-        if (!SkillData)
-        {
-            continue;
-        }
-
-        if (SkillData->AbilityClass == AbilityClass)
-        {
-            return SkillData;
-        }
-    }
-
-    return nullptr;
 }
 
 float AUnitBase::GetAttackStatBonus(const FGameplayTagContainer& SkillTags) const
