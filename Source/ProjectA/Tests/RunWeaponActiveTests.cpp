@@ -29,6 +29,7 @@ bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
         return false;
     }
     TSet<FName> Seen;
+    TSet<FName> AreaSkills;
     int32 Count = 0;
     for (const FRunItemDefinition& Item : Items)
     {
@@ -91,6 +92,23 @@ bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
                 TestTrue(*Id, CombatSkillVariants::Find(Skills, Skill.SkillId, Unit.UnitId) == &Skill);
                 TestNull(*Id, CombatSkillVariants::Find(Skills, Skill.SkillId, Unit.UnitId + 1));
                 TestTrue(*Id, Skill.CooldownSeconds > 0.f && Skill.EffectTags.HasTagExact(FGameplayTag::RequestGameplayTag(Skill.SkillId)));
+                const FCombatSkillFootprint Footprint = FCombatSkillFootprint::FromSkill(Skill);
+                TestEqual(*Id, Footprint.IsValid(), Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Shape_Area));
+                if (Footprint.IsValid())
+                {
+                    AreaSkills.Add(Skill.SkillId);
+                    FCombatSkillVfx Visual = Skill.Vfx;
+                    FVector Launch(-800.f, 0.f, 0.f);
+                    CombatSkillVariants::FitVisual(Footprint, Visual, Launch, FVector::ZeroVector);
+                    const auto* Binding = GetDefault<UCombatSkillVariantSettings>()->FindAreaVfx(Skill.Vfx.Niagara.ToSoftObjectPath());
+                    if (!TestNotNull(*Id, Binding)) continue;
+                    const FVector Scale = Visual.RelativeTransform.GetScale3D();
+                    const float Radius = Visual.FloatParameters.FindRef(Binding->SizeParameter) * Binding->RadiusCm;
+                    TestTrue(*Id, FMath::IsNearlyEqual(Radius * Scale.X, Footprint.HalfExtent.X, 0.01));
+                    TestTrue(*Id, FMath::IsNearlyEqual(Visual.RelativeTransform.GetTranslation().X, static_cast<double>(Footprint.ForwardOffset)));
+                    if (Footprint.AngleDegrees == 360.f) TestEqual(*Id, Scale.X, Scale.Y);
+                    if (Footprint.AngleDegrees == 0.f) TestTrue(*Id, FMath::IsNearlyEqual(Radius * Scale.Y, Skill.Variant.WidthCm * 0.5, 0.01));
+                }
                 if (Skill.SkillId == TEXT("Skill.Active.Venom"))
                 {
                     TestEqual(TEXT("맹독 찌르기 단검 수에 따른 손별 타격"), Skill.MeleeStrikes.Num(), TestIndex == 0 ? 0 : 2);
@@ -99,6 +117,7 @@ bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
                 }
                 if (Skill.SkillId == TEXT("Skill.Active.Echo"))
                 {
+                    TestTrue(TEXT("고리의 안쪽과 바깥쪽 표시"), Footprint.InnerRadiusCm == 200.f && Footprint.HalfExtent.X == 400.0);
                     TestFalse(TEXT("맥동하는 고리의 빈 중앙"), CombatSkillVariants::Intersects(Skill.Variant, FVector(199.f, 0.f, 0.f), 35.f, 80.f));
                     TestTrue(TEXT("맥동하는 고리의 타격 경계"), CombatSkillVariants::Intersects(Skill.Variant, FVector(200.f, 0.f, 0.f), 35.f, 80.f));
                 }
@@ -110,6 +129,7 @@ bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
     }
     TestEqual(TEXT("Every weapon other than quivers grants an action"), Count, 86);
     TestEqual(TEXT("Every authored active has a valid weapon loadout"), Seen.Num(), 63);
+    TestEqual(TEXT("원형 8종, 부채꼴 4종, 직사각형 2종"), AreaSkills.Num(), 14);
     return true;
 }
 

@@ -84,6 +84,9 @@ void ACombatChainEffectActor::InitializeEffect(AUnitBase* Source, AUnitBase* Tar
     // 활성 연출과 별도 사운드의 수명을 제한하며 점프와 체인 완료 시 파티클을 즉시 제거합니다.
     ChainPresentation.VisualLifetime = FMath::Max(Skill.EffectHitDelaySeconds + Skill.EffectDuration, Skill.Chain.JumpIntervalSeconds + Skill.EffectDuration) + CombatSkillPresentation::NaturalLifetime(Skill.Vfx);
     ChainPresentation.MaxTargets = Skill.Chain.MaxTargets;
+    ChainPresentation.bPresentOnHit = Skill.EffectHitDelaySeconds == 0.f && !Skill.Vfx.EndPositionParameter.IsNone()
+        && Skill.Chain.JumpIntervalSeconds > 0.f && Skill.EffectTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active")));
+    if (ChainPresentation.bPresentOnHit) ChainPresentation.VisualLifetime = Skill.Chain.JumpIntervalSeconds;
     ChainPresentation.bReady = true;
     SetActorLocationAndRotation(SourcePosition, Runtime.InitialRotation, false, nullptr, ETeleportType::TeleportPhysics);
     if (IsValid(GetOwner())) GetOwner()->OnDestroyed.AddUniqueDynamic(this, &ACombatChainEffectActor::HandleOwnerDestroyed);
@@ -146,7 +149,13 @@ ACombatChainEffectActor::EContactResult ACombatChainEffectActor::CheckCurrentCon
         if (bOriginBlocked) return EContactResult::Invalid;
         // Preserve the first effect's active window when an enemy enters the volume or emerges from cover later.
         // 적이 나중에 판정 영역에 들어오거나 엄폐에서 벗어나면 최초 효과의 활성 구간 동안 다시 검사합니다.
-        if (!bContactUnblocked || !Capsule->OverlapComponent(Center, Runtime.InitialRotation, Shape)) return Runtime.ElapsedSeconds < ChainDefinition.EffectHitDelaySeconds + ChainDefinition.EffectDuration ? EContactResult::Pending : EContactResult::Invalid;
+        const bool bWithinRange = !ChainDefinition.EffectTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active")))
+            || FVector::DistSquared2D(Runtime.SegmentSourcePosition, Capsule->GetComponentLocation()) <= FMath::Square(ChainDefinition.HitRange);
+        if (!bContactUnblocked || !bWithinRange
+            || !Capsule->OverlapComponent(Center, Runtime.InitialRotation, Shape))
+        {
+            return Runtime.ElapsedSeconds < ChainDefinition.EffectHitDelaySeconds + ChainDefinition.EffectDuration ? EContactResult::Pending : EContactResult::Invalid;
+        }
     }
     else
     {
@@ -234,7 +243,17 @@ void ACombatChainEffectActor::AdvanceEffect(float DeltaSeconds, double Presentat
     const int32 HitUnitId = Runtime.TargetUnitId;
     Runtime.LastHitPosition = Target->GetCapsuleComponent()->GetComponentLocation();
     Runtime.HitUnitIds.Add(HitUnitId);
-    if (Segments.IsValidIndex(Runtime.HopIndex)) Segments[Runtime.HopIndex].TargetPosition = Runtime.LastHitPosition;
+    if (Segments.IsValidIndex(Runtime.HopIndex))
+    {
+        FCombatChainSegment& Segment = Segments[Runtime.HopIndex];
+        Segment.TargetPosition = Runtime.LastHitPosition;
+        if (ChainPresentation.bPresentOnHit)
+        {
+            Segment.bConfirmed = true;
+            Segment.ServerStartedAt = GetServerTime();
+            OnRep_ChainPresentation();
+        }
+    }
     FVector Direction = Runtime.LastHitPosition - Runtime.SegmentSourcePosition;
     Direction.Z = 0.f;
     const FQuat Rotation = Direction.IsNearlyZero() ? Runtime.InitialRotation : Direction.Rotation().Quaternion();
@@ -295,7 +314,7 @@ void ACombatChainEffectActor::OnRep_ChainPresentation()
     if (IsActorBeingDestroyed()) return;
     // Completion also retires the final beam and prevents late replicated history from replaying it.
     // 완료 시 마지막 연결도 제거하고 늦게 도착한 복제 이력이 재생되는 것을 차단합니다.
-    if (ChainPresentation.bFinished)
+    if (ChainPresentation.bFinished && !ChainPresentation.bPresentOnHit)
     {
         for (FCombatChainSegmentPresentation& Presentation : Presentations) CombatSkillPresentation::Destroy(Presentation.Components);
         return;
@@ -304,6 +323,19 @@ void ACombatChainEffectActor::OnRep_ChainPresentation()
     UWorld* World = GetWorld();
     if (!World || GetNetMode() == NM_DedicatedServer) return;
     SetActorTickEnabled(true);
+    // Instant hits can advance or finish in the release frame. Keep each confirmed link visible for one jump interval.
+    // 즉시 적중은 발동 프레임에 다음 대상이나 종료로 넘어갈 수 있어 확정된 각 연결을 한 점프 간격 동안 표시합니다.
+    if (ChainPresentation.bPresentOnHit)
+    {
+        for (const FCombatChainSegment& Segment : Segments)
+        {
+            if (!Segment.bConfirmed || Segment.Sequence <= LatestPresentedSequence
+                || Segment.Sequence >= ChainPresentation.MaxTargets || Segment.SourcePosition.ContainsNaN()
+                || Segment.TargetPosition.ContainsNaN() || !FMath::IsFinite(Segment.ServerStartedAt)) continue;
+            PresentSegment(Segment);
+        }
+        return;
+    }
     const FCombatChainSegment* LatestSegment = nullptr;
     for (const FCombatChainSegment& Segment : Segments)
     {
@@ -314,7 +346,12 @@ void ACombatChainEffectActor::OnRep_ChainPresentation()
     // Remove old particles before launching the next connection, including when replication skips several hops.
     // 복제로 여러 점프를 건너뛴 경우에도 다음 연결을 표시하기 전에 이전 파티클을 제거합니다.
     for (FCombatChainSegmentPresentation& Presentation : Presentations) CombatSkillPresentation::Destroy(Presentation.Components);
-    const FCombatChainSegment& Segment = *LatestSegment;
+    PresentSegment(*LatestSegment);
+}
+
+void ACombatChainEffectActor::PresentSegment(const FCombatChainSegment& Segment)
+{
+    UWorld* World = GetWorld();
     if (GetServerTime() >= Segment.ServerStartedAt + ChainPresentation.VisualLifetime)
     {
         LatestPresentedSequence = Segment.Sequence;
@@ -367,6 +404,7 @@ void ACombatChainEffectActor::UpdatePresentations()
             Presentations.RemoveAt(Index);
             continue;
         }
+        if (ChainPresentation.bPresentOnHit) continue;
         FVector TargetPosition = Segment->TargetPosition;
         AUnitBase* Target = ResolveVisualUnit(Segment->TargetUnitId);
         if (IsValid(Target) && Target->IsUnitAlive() && IsValid(Target->GetCapsuleComponent())) TargetPosition = Target->GetCapsuleComponent()->GetComponentLocation();

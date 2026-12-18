@@ -7,6 +7,60 @@
 struct FRunEquipmentVisual;
 class UCapsuleComponent;
 
+// Distances describe the main Niagara emission at unit size, excluding trailing sparks and smoke.
+// 잔광과 연기를 제외한 주 방출부의 크기 배율 1 기준 거리입니다.
+USTRUCT()
+struct FCombatAreaVfxBinding
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    FSoftObjectPath System;
+
+    UPROPERTY()
+    FName SizeParameter = TEXT("User._Size");
+
+    UPROPERTY()
+    float RadiusCm = 0.f;
+
+    UPROPERTY()
+    bool bVerticalRain = false;
+
+    UPROPERTY()
+    FName LengthParameter;
+
+    UPROPERTY()
+    float LengthAtOneCm = 0.f;
+
+    UPROPERTY()
+    float HalfWidthAtOneCm = 0.f;
+};
+
+// A zero angle denotes a box. The forward offset distinguishes a thrust from a box centered on the aim point.
+// 각도 0은 직사각형입니다. 전방 오프셋으로 찌르기와 조준점 중심 직사각형을 구분합니다.
+USTRUCT()
+struct PROJECTA_API FCombatSkillFootprint
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    FVector2D HalfExtent = FVector2D::ZeroVector;
+
+    UPROPERTY()
+    float ForwardOffset = 0.f;
+
+    UPROPERTY()
+    float AngleDegrees = 0.f;
+
+    UPROPERTY()
+    float InnerRadiusCm = 0.f;
+
+    static FCombatSkillFootprint MakeCircle(float Radius);
+    static FCombatSkillFootprint FromSkill(const FCombatRoundSkill& Skill);
+    bool IsValid() const;
+    void Draw(const AUnitBase* Source, FVector Origin, float Yaw, float Lifetime) const;
+};
+
 // Bind reusable visual assets to their original action tags before testing gear conditions.
 // 장비 조건을 검사하기 전에 재사용할 연출 에셋과 원본 행동 태그를 연결합니다.
 UCLASS(Config = Game, DefaultConfig)
@@ -16,9 +70,13 @@ class PROJECTA_API UCombatSkillVariantSettings : public UObject
 
 public:
     UCombatSkillVariantSettings();
+    const FCombatAreaVfxBinding* FindAreaVfx(const FSoftObjectPath& Path) const;
 
     UPROPERTY(Config, EditDefaultsOnly, Category = "Equipment|Skills")
     TMap<FSoftObjectPath, FGameplayTag> ActionTags;
+
+    UPROPERTY(Config)
+    TArray<FCombatAreaVfxBinding> AreaVfx;
 };
 
 namespace CombatSkillVariants
@@ -72,5 +130,6 @@ namespace CombatSkillVariants
     PROJECTA_API float DamageScale(const FCombatRoundSkill& Skill, const FCombatRoundUnitView& Target);
     PROJECTA_API FVector LaunchOrigin(const FCombatRoundSkill& Skill, const TArray<FCombatRoundUnitView>& Units, AUnitBase* Source, FVector Aim);
     PROJECTA_API bool LocksDirection(const FCombatRoundSkill& Skill);
-    PROJECTA_API void Present(const FCombatRoundSkill& Skill, const AUnitBase* Unit, bool bImpact);
+    PROJECTA_API void FitVisual(const FCombatSkillFootprint& Footprint, FCombatSkillVfx& Visual, FVector& LaunchPosition, const FVector& Origin);
+    PROJECTA_API void PresentCast(const FCombatRoundSkill& Skill, const AUnitBase* Unit, const FVector* Aim);
 }

@@ -103,6 +103,7 @@ namespace RunWeaponActionRules
         if (bEmbers && !CombatStatusRules::Has(Center.Statuses, Status_Burning)) return;
         const double Radius = bStorm ? 400.0 : bEmbers ? 300.0 : 150.0;
         const FVector Origin = Center.Unit->GetActorLocation();
+        if (bNet) Source.Unit->MulticastSkillFootprint(FCombatSkillFootprint::MakeCircle(Radius), Origin);
         const auto Params = CombatCollisionPolicy::WorldQuery(Source.Unit->GetWorld(), Source.Unit);
         TArray<int32> Nearby;
         for (int32 Index = 0; Index < View.Units.Num(); ++Index)
@@ -365,10 +366,12 @@ void RunWeaponActives::AfterHit(FCombatRoundView& View, AUnitBase* Source, FComb
     {
         const int32 Burn = Consume(Target, Status_Burning, 4);
         if (Burn <= 0) return;
+        constexpr float Radius = 200.f;
+        Source->MulticastSkillFootprint(FCombatSkillFootprint::MakeCircle(Radius), Target.Unit->GetActorLocation());
         for (FCombatRoundUnitView& Enemy : View.Units)
         {
             if (Enemy.bEnemy == Target.bEnemy && IsLiving(Enemy)
-                && Distance(Enemy, Target) <= 200.0) Secondary(Skill, Source, Enemy, Skill_Effect_Damage, 6.f + 2.f * Burn);
+                && Distance(Enemy, Target) <= Radius) Secondary(Skill, Source, Enemy, Skill_Effect_Damage, 6.f + 2.f * Burn);
         }
     }
     const bool bDrain = Has(Skill, TEXT("Skill.Active.Drain"));

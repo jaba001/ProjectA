@@ -20,6 +20,7 @@ class UAnimMontage;
 class UAnimSequenceBase;
 class UCharacterAppearanceComponent;
 class UCharacterEquipmentComponent;
+struct FCombatSkillFootprint;
 
 // Team affiliation used by combat units.
 // 전투 유닛의 소속 팀을 나타냅니다.
@@ -102,6 +103,9 @@ public:
     // The server loops an approach animation until the cast montage or any round montage stop replaces it.
     // 서버가 접근 애니메이션을 반복 재생하며 시전 몽타주나 라운드 몽타주 중지가 이를 대체합니다.
     void SetRoundApproachAnimation(UAnimSequenceBase* Animation, float PlayRate);
+
+    UFUNCTION(NetMulticast, Unreliable)
+    void MulticastSkillFootprint(const FCombatSkillFootprint& Footprint, FVector Origin, float Yaw = 0.f, float Lifetime = 0.25f);
 
     // Match shared skill presentation to this unit's skeleton without changing its gameplay definition.
     // 게임플레이 정의를 바꾸지 않고 공통 스킬 표현을 이 유닛의 스켈레톤에 맞춥니다.

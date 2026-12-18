@@ -1294,7 +1294,7 @@ void ACombatRoundCoordinator::Tick(float DeltaSeconds)
             const int32 Index = FindUnitIndex(Entry.UnitId);
             const bool bPrepared = Actions.IsValidIndex(Index) && Actions[Index].PreparedVariant.IsSet();
             const FCombatRoundSkill* Skill = bPrepared ? &*Actions[Index].PreparedVariant : FindCommandSkill(Entry.Command);
-            if (Skill) CombatSkillVariants::Present(*Skill, Entry.Unit, false);
+            if (Skill) CombatSkillVariants::PresentCast(*Skill, Entry.Unit, Actions.IsValidIndex(Index) ? &Actions[Index].AimLocation : nullptr);
         }
     }
     if (!HasAuthority() || !IsRoundSessionActive() || !FMath::IsFinite(DeltaSeconds) || DeltaSeconds < 0.f) return;

@@ -103,15 +103,15 @@ void ACombatSkillEffectActor::InitializeEffect(AUnitBase* Source, AUnitBase* Tar
     // Resolve the unit's actual montage before applying presentation-only corrections to the replicated visual copy.
     // 유닛의 실제 몽타주를 해석한 뒤 복제할 시각 사본에만 표현 보정을 적용합니다.
     Visual = GetDefault<UCombatMeleeVfxCatalog>()->Resolve(Skill, Source->ResolveRoundCastMontage(Skill.CastMontage));
-    if (Skill.Variant.Shape.IsValid())
-    {
-        const float ReachScale = Skill.Variant.LengthCm / 250.f;
-        const float SpanScale = Skill.Variant.WidthCm > 0.f ? Skill.Variant.WidthCm / 400.f : ReachScale * FMath::Min(Skill.Variant.AngleDegrees / 100.f, 1.3f);
-        Visual.RelativeTransform.MultiplyScale3D(FVector(ReachScale, SpanScale, 1.f));
-        CombatSkillVariants::Present(Skill, Source, true);
-    }
     VisualSourcePosition = SourceLocation;
     VisualTargetPosition = AimPoint;
+    const FCombatSkillFootprint Footprint = FCombatSkillFootprint::FromSkill(Skill);
+    if (Footprint.IsValid())
+    {
+        CombatSkillVariants::FitVisual(Footprint, Visual, VisualSourcePosition, StartLocation);
+        const float Lifetime = Skill.Variant.Shape.IsValid() && !Skill.Variant.bPersistentArea ? 0.25f : Skill.EffectDuration;
+        Source->MulticastSkillFootprint(Footprint, StartLocation, Rotation.Rotator().Yaw, Skill.EffectHitDelaySeconds + Lifetime);
+    }
     bPresentationReady = true;
     OnRep_Visual();
     if (IsValid(GetOwner())) GetOwner()->OnDestroyed.AddUniqueDynamic(this, &ACombatSkillEffectActor::HandleOwnerDestroyed);

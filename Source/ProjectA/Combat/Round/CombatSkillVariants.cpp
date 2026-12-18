@@ -8,6 +8,7 @@
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Unit/CharacterEquipmentComponent.h"
 #include "Combat/Round/CombatSkillExecutor.h"
+#include "Combat/Round/CombatSkillPresentation.h"
 #include "Combat/Round/CombatStatusRules.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/LineBatchComponent.h"
@@ -329,6 +330,7 @@ bool CombatSkillVariants::Resolve(FCombatRoundSkill& Skill, const FSoftObjectPat
         ApplyModifiers(Skill, Equipment, UnitId);
         return true;
     }
+    if (Skill.bUseEffectCollision) Skill.Vfx.RelativeTransform.AddToTranslation(Skill.EffectOffset);
     Skill.bUseWeaponTrace = false;
     Skill.bUseMeleeAreaCollision = false;
     Skill.bTargetOnly = false;
@@ -702,6 +704,7 @@ namespace
         Skill.Power = FMath::Min(24.f, (Power + Source.Unit->GetAttackStatBonus(Skill.Variant.OriginalTags)) * Skill.Variant.PowerScale * 0.6f);
         Skill.Variant.PowerScale = 1.f;
         Skill.Variant.Shape = FGameplayTag();
+        Skill.Variant.InnerRadiusCm = 0.f;
         Skill.Variant.MinimumTargets = 1;
         Skill.Variant.bPersistentArea = false;
         Skill.Variant.ProjectileCount = 1;
@@ -709,6 +712,9 @@ namespace
         Skill.Variant.ChainCount = 0;
         Skill.Variant.bFork = false;
         Skill.Variant.bReturnOnly = false;
+        // A converted chain has no beam segment. Only its impact plays on each ally receiving aid.
+        // 회복으로 전환한 연쇄에는 연결 구간이 없으므로 각 회복 대상에 적중 효과만 재생합니다.
+        if (CombatRoundRules::UsesChain(Skill) && CombatSkillPresentation::HasAny(Skill.ImpactVfx)) Skill.Vfx = FCombatSkillVfx();
         Skill.EffectTags.Reset();
         Skill.EffectTags.AddTag(ProjectACombatTags::Skill_Effect_Heal);
         if (Skill.Variant.OriginalTags.HasTag(ProjectACombatTags::Skill_Attack_Magic)) Skill.EffectTags.AddTag(ProjectACombatTags::Skill_Attack_Magic);
@@ -938,12 +944,14 @@ AUnitBase* CombatSkillVariants::Advance(FState& State, FCombatRoundView& View, i
         if (Now < Hit.At) continue;
         if (Hit.Effect == ProjectACombatTags::Skill_Element_Fire)
         {
+            constexpr float Radius = 200.f;
+            Source->MulticastSkillFootprint(FCombatSkillFootprint::MakeCircle(Radius), Hit.Position);
             for (FCombatRoundUnitView& Other : View.Units)
             {
                 if (!IsValid(Other.Unit) || !Other.Unit->IsUnitAlive()
                     || Other.bEnemy == View.Units[Index].bEnemy) continue;
                 const FVector Point = Other.Unit->GetActorLocation();
-                if (FVector::DistSquared2D(Hit.Position, Point) > 40000.0 || !ClearPath(Source, Hit.Position, Point)) continue;
+                if (FVector::DistSquared2D(Hit.Position, Point) > FMath::Square(Radius) || !ClearPath(Source, Hit.Position, Point)) continue;
                 UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source, Other.Unit, UGE_Damage::StaticClass(), Hit.Power, FGameplayTagContainer(Hit.Effect), Hit.Action);
                 Other.HP = Other.Unit->GetAttributeSet()->GetHP();
             }
@@ -1047,45 +1055,163 @@ bool CombatSkillVariants::LocksDirection(const FCombatRoundSkill& Skill)
             && Skill.Variant.Shape.IsValid());
 }
 
-void CombatSkillVariants::Present(const FCombatRoundSkill& Skill, const AUnitBase* Unit, bool bImpact)
+FCombatSkillFootprint FCombatSkillFootprint::MakeCircle(float Radius)
 {
+    FCombatSkillFootprint Result;
+    Result.HalfExtent = FVector2D(Radius, Radius);
+    Result.AngleDegrees = 360.f;
+    return Result;
+}
+
+FCombatSkillFootprint FCombatSkillFootprint::FromSkill(const FCombatRoundSkill& Skill)
+{
+    FCombatSkillFootprint Result;
+    if (!Skill.bUseEffectCollision || !Skill.EffectTravel.IsZero()) return Result;
     const FCombatSkillVariant& Variant = Skill.Variant;
-    if (!Variant.Shape.IsValid() || !Skill.bUseEffectCollision
-        || Skill.Kind == ECombatRoundSkillKind::GroundAttack) return;
-    if (!IsValid(Unit) || !Unit->GetWorld()
-        || Unit->GetNetMode() == NM_DedicatedServer) return;
-    const UWorld::ELineBatcherType Type = bImpact ? UWorld::ELineBatcherType::WorldPersistent : UWorld::ELineBatcherType::World;
-    ULineBatchComponent* Batch = Unit->GetWorld()->GetLineBatcher(Type);
+    if (!Variant.Shape.IsValid())
+    {
+        if (!CombatRoundRules::CanHitMultipleTargets(Skill) || CombatRoundRules::UsesChain(Skill)) return Result;
+        if (Skill.bEffectSphere) return MakeCircle(Skill.EffectHalfExtent.X);
+        Result.HalfExtent = FVector2D(Skill.EffectHalfExtent);
+        return Result;
+    }
+    // Use the prepared variant even when a late equipment modifier left the original collision bounds unchanged.
+    // 시전 직전 장비 보정이 최초 충돌 크기를 바꾸지 않아도 최종 변형을 사용합니다.
+    if (Variant.Shape == Rectangle || Variant.Shape == GroundRectangle)
+    {
+        Result.HalfExtent = FVector2D(Variant.LengthCm, Variant.WidthCm) * 0.5;
+        if (Variant.Shape == Rectangle) Result.ForwardOffset = Result.HalfExtent.X;
+    }
+    else if (Variant.Shape == GroundCircle || Variant.Shape == Circle
+        || Variant.Shape == Fan)
+    {
+        Result = MakeCircle(Variant.LengthCm);
+        if (Variant.Shape == Fan) Result.AngleDegrees = Variant.AngleDegrees;
+        Result.InnerRadiusCm = Variant.InnerRadiusCm;
+    }
+    return Result;
+}
+
+bool FCombatSkillFootprint::IsValid() const
+{
+    return !HalfExtent.ContainsNaN() && HalfExtent.GetMin() > 0.0
+        && FMath::IsFinite(ForwardOffset)
+        && AngleDegrees >= 0.f && AngleDegrees <= 360.f
+        && InnerRadiusCm >= 0.f && InnerRadiusCm < HalfExtent.X;
+}
+
+const FCombatAreaVfxBinding* UCombatSkillVariantSettings::FindAreaVfx(const FSoftObjectPath& Path) const
+{
+    return AreaVfx.FindByPredicate([&Path](const FCombatAreaVfxBinding& Rule)
+    {
+        return Rule.System == Path;
+    });
+}
+
+void CombatSkillVariants::FitVisual(const FCombatSkillFootprint& Footprint, FCombatSkillVfx& Visual, FVector& LaunchPosition, const FVector& Origin)
+{
+    if (!Footprint.IsValid() || Visual.Niagara.IsNull()) return;
+    const auto* Binding = GetDefault<UCombatSkillVariantSettings>()->FindAreaVfx(Visual.Niagara.ToSoftObjectPath());
+    if (!Binding) return;
+    const bool bLine = !Binding->LengthParameter.IsNone() && Binding->LengthAtOneCm > 0.f;
+    const int32 Overrides = 1 + static_cast<int32>(bLine ? Binding->HalfWidthAtOneCm > 0.f : Binding->bVerticalRain);
+    if (Visual.FloatParameters.Num() + Overrides > 64) return;
+    if (bLine)
+    {
+        if (Footprint.AngleDegrees != 0.f) return;
+        Visual.FloatParameters.Add(Binding->LengthParameter, 2.0 * Footprint.HalfExtent.X / Binding->LengthAtOneCm);
+        if (Binding->HalfWidthAtOneCm > 0.f) Visual.FloatParameters.Add(TEXT("User._SpreadWide"), Footprint.HalfExtent.Y / Binding->HalfWidthAtOneCm);
+        return;
+    }
+    if (Binding->SizeParameter.IsNone() || Binding->RadiusCm <= 0.f) return;
+    // Scale the emitter first so world-space particles and local meshes share the same radius.
+    // 월드 공간 입자와 로컬 메시의 반경을 맞추기 위해 먼저 방출부의 크기를 조절합니다.
+    const double Radius = Footprint.HalfExtent.GetMin();
+    Visual.FloatParameters.Add(Binding->SizeParameter, Radius / Binding->RadiusCm);
+    FVector Scale(Footprint.HalfExtent.X / Radius, Footprint.HalfExtent.Y / Radius, 1.0);
+    if (Footprint.AngleDegrees > 0.f && Footprint.AngleDegrees < 180.f) Scale.Y *= FMath::Sin(FMath::DegreesToRadians(Footprint.AngleDegrees * 0.5f));
+    Visual.RelativeTransform.MultiplyScale3D(Scale);
+    if (Footprint.AngleDegrees == 0.f)
+    {
+        // A radial emitter fills the box from its center. Directional line emitters above keep their authored starting edge.
+        // 방사형 이펙트는 직사각형 중심에 배치합니다. 앞에서 처리한 직선 이펙트는 원래 시작 변을 유지합니다.
+        FVector Translation = Visual.RelativeTransform.GetTranslation();
+        Translation.X = Footprint.ForwardOffset;
+        Visual.RelativeTransform.SetTranslation(Translation);
+    }
+    if (Binding->bVerticalRain)
+    {
+        // The cylinder already randomizes spawn positions. Lateral velocity would scatter landings beyond its edge.
+        // 원통이 생성 위치를 이미 무작위로 분산하므로 경계 밖에 착탄시키는 횡방향 속도만 제거합니다.
+        LaunchPosition = Origin;
+        Visual.FloatParameters.Add(TEXT("User.DisOrder"), 0.f);
+    }
+}
+
+void CombatSkillVariants::PresentCast(const FCombatRoundSkill& Skill, const AUnitBase* Unit, const FVector* Aim)
+{
+    if (!IsValid(Unit) || !Skill.bUseEffectCollision) return;
+    const bool bGround = Skill.Kind == ECombatRoundSkillKind::GroundAttack;
+    if (bGround && !Aim) return;
+    const FCombatSkillFootprint Footprint = FCombatSkillFootprint::FromSkill(Skill);
+    if (!Footprint.IsValid()) return;
+    const FVector Source = Unit->GetActorLocation();
+    const FVector Direction = Aim ? (*Aim - Source).GetSafeNormal2D() : FVector::ZeroVector;
+    const FRotator Rotation = Direction.IsNearlyZero() ? Unit->GetActorRotation() : Direction.Rotation();
+    const FVector Origin = bGround ? *Aim : Source;
+    Footprint.Draw(Unit, Origin + Rotation.RotateVector(Skill.EffectOffset), Rotation.Yaw, 0.f);
+}
+
+void FCombatSkillFootprint::Draw(const AUnitBase* Source, FVector Origin, float Yaw, float Lifetime) const
+{
+    if (!IsValid() || !::IsValid(Source)
+        || Origin.ContainsNaN() || !FMath::IsFinite(Yaw)) return;
+    UWorld* World = Source->GetWorld();
+    if (!World || World->GetNetMode() == NM_DedicatedServer) return;
+    const bool bImpact = Lifetime > 0.f;
+    ULineBatchComponent* Batch = World->GetLineBatcher(bImpact ? UWorld::ELineBatcherType::WorldPersistent : UWorld::ELineBatcherType::World);
     if (!Batch) return;
-    const FVector Floor = Unit->GetActorLocation() - FVector::UpVector * (Unit->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - 4.f);
-    const FTransform Transform(Unit->GetActorQuat(), Floor);
-    const FLinearColor Color = Unit->GetTeam() == ETeam::Enemy ? FLinearColor(1.f, 0.16f, 0.06f) : FLinearColor(0.12f, 0.72f, 1.f);
-    TArray<FBatchedLine, TInlineAllocator<76>> Lines;
+    FHitResult Ground;
+    const FCollisionQueryParams Params = CombatCollisionPolicy::WorldQuery(World, Source);
+    if (World->LineTraceSingleByChannel(Ground, Origin, Origin - FVector::UpVector * 500.f, ECC_WorldDynamic, Params, CombatCollisionPolicy::WorldResponses()))
+    {
+        Origin.Z = Ground.ImpactPoint.Z;
+    }
+    else Origin.Z -= Source->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+    const FTransform Transform(FRotator(0.f, Yaw, 0.f), Origin + FVector::UpVector * 4.f);
+    const FLinearColor Color = Source->GetTeam() == ETeam::Enemy ? FLinearColor(1.f, 0.16f, 0.06f) : FLinearColor(0.12f, 0.72f, 1.f);
+    TArray<FBatchedLine, TInlineAllocator<144>> Lines;
     const auto Edge = [&](const FVector& A, const FVector& B)
     {
-        Lines.Emplace(Transform.TransformPosition(A), Transform.TransformPosition(B), Color, bImpact ? 0.12f : 0.f, bImpact ? 3.f : 1.5f, 0);
+        Lines.Emplace(Transform.TransformPosition(A), Transform.TransformPosition(B), Color, Lifetime, bImpact ? 3.f : 1.5f, 0);
     };
-    if (Variant.Shape == Rectangle)
+    if (AngleDegrees == 0.f)
     {
-        const FVector Side(0.f, Variant.WidthCm * 0.5f, 0.f);
-        const FVector End(Variant.LengthCm, 0.f, 0.f);
-        Edge(-Side, Side);
-        Edge(Side, End + Side);
+        const FVector Side(0.f, HalfExtent.Y, 0.f);
+        const FVector Start(ForwardOffset - HalfExtent.X, 0.f, 0.f);
+        const FVector End(ForwardOffset + HalfExtent.X, 0.f, 0.f);
+        Edge(Start - Side, Start + Side);
+        Edge(Start + Side, End + Side);
         Edge(End + Side, End - Side);
-        Edge(End - Side, -Side);
+        Edge(End - Side, Start - Side);
     }
     else
     {
-        const int32 Steps = FMath::CeilToInt(Variant.AngleDegrees / 5.f);
+        const int32 Steps = FMath::Max(1, FMath::CeilToInt(AngleDegrees / 5.f));
         FVector Previous = FVector::ZeroVector;
         for (int32 Step = 0; Step <= Steps; ++Step)
         {
-            const float Angle = Variant.AngleDegrees * (static_cast<float>(Step) / Steps - 0.5f);
-            const FVector Next = FVector(Variant.LengthCm, 0.f, 0.f).RotateAngleAxis(Angle, FVector::UpVector);
-            if (Step > 0 || Variant.Shape == Fan) Edge(Previous, Next);
+            const float Angle = AngleDegrees * (static_cast<float>(Step) / Steps - 0.5f);
+            const FVector Next = FVector::ForwardVector.RotateAngleAxis(Angle, FVector::UpVector);
+            if (Step > 0)
+            {
+                Edge(Previous * HalfExtent.X, Next * HalfExtent.X);
+                if (InnerRadiusCm > 0.f) Edge(Previous * InnerRadiusCm, Next * InnerRadiusCm);
+            }
+            if (AngleDegrees < 360.f
+                && (Step == 0 || Step == Steps)) Edge(Next * InnerRadiusCm, Next * HalfExtent.X);
             Previous = Next;
         }
-        if (Variant.Shape == Fan) Edge(Previous, FVector::ZeroVector);
     }
     Batch->DrawLines(Lines);
 }

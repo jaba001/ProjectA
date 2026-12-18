@@ -17,6 +17,7 @@
 
 #include "Combat/CombatManager.h"
 #include "Combat/Round/CombatRoundCoordinator.h"
+#include "Combat/Round/CombatSkillVariants.h"
 #include "EngineUtils.h"
 #include "Game/GameModes/CombatDebugGameMode.h"
 #include "Grid/Combat/CombatGridManager.h"
@@ -187,6 +188,11 @@ bool AUnitBase::HasRoundCastMontageInstance() const
     UAnimInstance* AnimInstance = RoundMontageAnimInstance.Get();
     const FAnimMontageInstance* Instance = AnimInstance ? AnimInstance->GetMontageInstanceForID(RoundMontageInstanceId) : nullptr;
     return Instance && Instance->IsValid();
+}
+
+void AUnitBase::MulticastSkillFootprint_Implementation(const FCombatSkillFootprint& Footprint, FVector Origin, float Yaw, float Lifetime)
+{
+    Footprint.Draw(this, Origin, Yaw, Lifetime);
 }
 
 void AUnitBase::MulticastSetRoundCastMontage_Implementation(UAnimMontage* Montage, bool bImmediateStop, float WindupSeconds)

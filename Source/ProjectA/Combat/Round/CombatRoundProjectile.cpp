@@ -6,6 +6,7 @@
 #include "Unit/CharacterEquipmentComponent.h"
 #include "Combat/Round/CombatSkillExecutor.h"
 #include "Combat/Round/CombatSkillPresentation.h"
+#include "Combat/Round/CombatSkillVariants.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Components/CapsuleComponent.h"
@@ -368,8 +369,8 @@ void ACombatRoundProjectile::AdvanceProjectile(float DeltaSeconds, double Presen
 
 void ACombatRoundProjectile::RecordHit(AUnitBase* Unit)
 {
-    if (CombatSkillPresentation::HasAny(ImpactVisual)) MulticastImpact(ImpactVisual, FTransform(GetActorQuat(), GetActorLocation()));
     if (bPrimary) FinalContact = Unit->GetActorLocation();
+    if ((!bResolved || !HasFinalBlast()) && CombatSkillPresentation::HasAny(ImpactVisual)) MulticastImpact(ImpactVisual, FTransform(GetActorQuat(), GetActorLocation()));
     float Scale = bHasPierced ? Definition.Variant.PiercedHitScale : 1.f;
     if (SharedCast)
     {
@@ -418,14 +419,22 @@ void ACombatRoundProjectile::SpawnBranch(FVector Aim, float Scale, bool bTermina
     Child->InitializeProjectile(SourceUnit.Get(), nullptr, Aim, FlightSpeed, DamageAmount * Scale, Radius, Lifetime, false, false);
 }
 
+bool ACombatRoundProjectile::HasFinalBlast() const
+{
+    return bPrimary && FinalContact.IsSet()
+        && SharedCast && SourceUnit.IsValid()
+        && !Definition.Variant.bReturnOnly
+        && Definition.EffectTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Fire"), false));
+}
+
 void ACombatRoundProjectile::FinalBlast()
 {
-    if (!FinalContact.IsSet() || !SharedCast
-        || !SourceUnit.IsValid()
-        || Definition.Variant.bReturnOnly
-        || !Definition.EffectTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Fire"), false))) return;
+    if (!HasFinalBlast()) return;
+    constexpr float Radius = 150.f;
     AUnitBase* Source = SourceUnit.Get();
     const FVector Center = *FinalContact;
+    Source->MulticastSkillFootprint(FCombatSkillFootprint::MakeCircle(Radius), Center);
+    if (CombatSkillPresentation::HasAny(ImpactVisual)) MulticastImpact(ImpactVisual, FTransform(GetActorQuat(), Center));
     float BasePower = Definition.Power;
     if (Source->CharacterEquipment)
     {
@@ -438,7 +447,7 @@ void ACombatRoundProjectile::FinalBlast()
         AUnitBase* Unit = Candidate.Get();
         if (SharedCast->Hits.Contains(Candidate) || !CombatSkillExecution::IsValidEffectTarget(Source, Unit, Definition)) continue;
         const FVector Position = Unit->GetActorLocation();
-        if (FVector::DistSquared2D(Center, Position) > FMath::Square(150.0)) continue;
+        if (FVector::DistSquared2D(Center, Position) > FMath::Square(Radius)) continue;
         if (GetWorld()->LineTraceTestByChannel(Center, Position, ECC_WorldDynamic, Params, CombatCollisionPolicy::WorldResponses())) continue;
         SharedCast->Hits.Add(Candidate);
         UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source, Unit, UGE_Damage::StaticClass(), Power, Definition.EffectTags, Definition.Name);

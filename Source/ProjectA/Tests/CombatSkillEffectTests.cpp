@@ -5,6 +5,16 @@
 #include "Combat/Round/CombatChainEffectActor.h"
 #include "Combat/Round/CombatSkillEffectActor.h"
 #include "Combat/Round/CombatSkillExecutor.h"
+#include "Combat/Round/CombatSkillPresentation.h"
+#include "Combat/Round/CombatSkillVariants.h"
+#include "Game/Run/RunEquipmentCatalog.h"
+#include "Game/Run/RunEquipmentTypes.h"
+#include "Game/Run/RunWeaponActives.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSimCache.h"
+#include "NiagaraSimCacheFunctionLibrary.h"
+#include "NiagaraSystem.h"
+#include "NiagaraTypes.h"
 #include "Tests/CombatChainTestHelpers.h"
 #include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
@@ -23,6 +33,22 @@
 
 namespace CombatSkillEffectTests
 {
+    bool BuildActive(FName Tag, FName Modifier, FCombatRoundSkill& OutSkill)
+    {
+        FRunEquipmentVisual Weapon;
+        Weapon.SlotTag = URunEquipmentCatalog::GetWeaponSlot(0);
+        Weapon.ItemTags.AddTag(FGameplayTag::RequestGameplayTag(Tag));
+        if (!Modifier.IsNone()) Weapon.ItemTags.AddTag(FGameplayTag::RequestGameplayTag(Modifier));
+        FCombatRoundUnitView Entry;
+        Entry.UnitId = 0;
+        TSet<FSoftObjectPath> Replaced;
+        TArray<FCombatRoundSkill> Skills;
+        FText Error;
+        if (!RunWeaponActives::Append({Weapon}, Entry, Skills, Replaced, Error) || Skills.Num() != 1) return false;
+        OutSkill = Skills[0];
+        return true;
+    }
+
     struct FFixture
     {
         TStrongObjectPtr<UWorld> World;
@@ -98,6 +124,197 @@ namespace CombatSkillEffectTests
             return Result;
         }
     };
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatSkillFootprintTest, "ProjectA.Combat.EffectCollision.AreaFootprints", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatSkillFootprintTest::RunTest(const FString& Parameters)
+{
+    using namespace CombatSkillEffectTests;
+    FCombatRoundSkill Skill;
+    if (!TestTrue(TEXT("화살비 불러오기"), BuildActive(TEXT("Skill.Active.Rain"), NAME_None, Skill))) return false;
+    const FVector Aim(0.f, 800.f, 100.f);
+    FVector Launch(0.f, 0.f, 100.f);
+    FCombatSkillVfx Visual = Skill.Vfx;
+    const FCombatSkillFootprint Circle = FCombatSkillFootprint::FromSkill(Skill);
+    CombatSkillVariants::FitVisual(Circle, Visual, Launch, Aim);
+    TestTrue(TEXT("화살비 반경 2.5m"), Circle.HalfExtent.Equals(FVector2D(250, 250)) && Circle.AngleDegrees == 360.f);
+    TestTrue(TEXT("조준점 위에서 수직 낙하"), Launch == Aim && Visual.FloatParameters.FindRef(TEXT("User.DisOrder"), -1.f) == 0.f);
+    TestTrue(TEXT("화살비 착탄 반경"), FMath::IsNearlyEqual(Visual.FloatParameters.FindRef(TEXT("User._Size")) * 230.f, 250.f));
+    TestFalse(TEXT("원본 연출 변경 없음"), Skill.Vfx.FloatParameters.Contains(TEXT("User._Size")));
+    FFixture Fixture;
+    AUnitBase* Caster = Fixture.AddUnit(FVector(0.f, 0.f, 100.f), ETeam::Player);
+    AUnitBase* Inside = Fixture.AddUnit(Aim, ETeam::Enemy);
+    AUnitBase* Outside = Fixture.AddUnit(Aim + FVector(400, 0, 0), ETeam::Enemy);
+    if (!Caster || !Inside
+        || !Outside) return false;
+    Inside->SetActorLocation(Aim + FVector(249.f + Inside->GetSimpleCollisionRadius(), 0, 0));
+    Outside->SetActorLocation(Aim - FVector(251.f + Outside->GetSimpleCollisionRadius(), 0, 0));
+    auto* Effect = Fixture.World->SpawnActor<ACombatSkillEffectActor>();
+    if (!Effect) return false;
+    TArray<AUnitBase*> Hits;
+    Effect->OnImpact.AddLambda([&Hits](AUnitBase*, AUnitBase* Hit, float)
+    {
+        Hits.Add(Hit);
+    });
+    Effect->InitializeEffect(Caster, Outside, Aim, Skill, Fixture.Roster);
+    TestTrue(TEXT("고정된 조준점 기준 캡슐 경계 안팎 1cm"), Effect->GetActorLocation().Equals(Aim) && Hits == TArray<AUnitBase*>{Inside});
+    Skill.Variant.LengthCm *= 1.2f;
+    TestEqual(TEXT("시전 직전 반경 보정 반영"), FCombatSkillFootprint::FromSkill(Skill).HalfExtent.X, 300.0);
+    if (!TestTrue(TEXT("직선 화살비 불러오기"), BuildActive(TEXT("Skill.Active.Rain"), TEXT("Item.Slash.Furrow"), Skill))) return false;
+    const FCombatSkillFootprint Box = FCombatSkillFootprint::FromSkill(Skill);
+    TestTrue(TEXT("조준점 중심 6m × 1.6m"), Box.HalfExtent.Equals(FVector2D(300, 80)) && Box.ForwardOffset == 0.f
+        && Box.AngleDegrees == 0.f);
+    TestTrue(TEXT("직선 화살비 뒤 모서리"), CombatSkillVariants::Intersects(Skill.Variant, FVector(-300, 80, 0), 0.f, 90.f));
+    TestFalse(TEXT("직선 화살비 앞 경계 밖"), CombatSkillVariants::Intersects(Skill.Variant, FVector(301, 0, 0), 0.f, 90.f));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatAidFootprintTest, "ProjectA.Combat.EffectCollision.ConvertedAid", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatAidFootprintTest::RunTest(const FString& Parameters)
+{
+    using namespace CombatSkillEffectTests;
+    FFixture Fixture;
+    AUnitBase* Caster = Fixture.AddUnit(FVector(0, 0, 100), ETeam::Player);
+    AUnitBase* Ally = Fixture.AddUnit(FVector(0, 300, 100), ETeam::Player);
+    if (!Caster || !Ally) return false;
+    Ally->GetAttributeSet()->InitHP(50.f);
+    FCombatRoundView View;
+    View.Units = Fixture.Roster;
+    for (FName Tag : {FName(TEXT("Skill.Active.Conduit")), FName(TEXT("Skill.Active.Echo"))})
+    {
+        FCombatRoundSkill Skill;
+        if (!BuildActive(Tag, TEXT("Item.Variant.Mercy"), Skill)) return false;
+        const bool bChain = CombatRoundRules::UsesChain(Skill);
+        Skill.Variant.Modifiers.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Variant.Hearth")));
+        CombatSkillVariants::FState State;
+        int32 Target = INDEX_NONE;
+        FVector Aim = FVector::ZeroVector;
+        CombatSkillVariants::Prepare(State, View, 0, Skill, Target, Aim, 0.0);
+        const auto Footprint = FCombatSkillFootprint::FromSkill(Skill);
+        TestTrue(TEXT("회복 대상 기준 반경 2m"), Aim.Equals(Ally->GetActorLocation()) && Footprint.HalfExtent.Equals(FVector2D(200, 200)));
+        TestTrue(TEXT("중앙도 회복 대상에 포함"), Footprint.IsValid() && CombatSkillVariants::Intersects(Skill.Variant, FVector::ZeroVector, 0.f, 0.f));
+        if (bChain) TestTrue(TEXT("회복 시 연쇄 대신 적중만 표시"), !CombatSkillPresentation::HasAny(Skill.Vfx) && CombatSkillPresentation::HasAny(Skill.ImpactVfx));
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatAreaProfilesTest, "ProjectA.Combat.EffectCollision.NiagaraAreaProfiles", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatAreaProfilesTest::RunTest(const FString& Parameters)
+{
+    const auto& Rules = GetDefault<UCombatSkillVariantSettings>()->AreaVfx;
+    TestFalse(TEXT("범위 연출 설정 로드"), Rules.IsEmpty());
+    TSet<FSoftObjectPath> Checked;
+    for (const FCombatAreaVfxBinding& Rule : Rules)
+    {
+        const FString Name = Rule.System.GetAssetName();
+        TestFalse(*Name, Checked.Contains(Rule.System));
+        Checked.Add(Rule.System);
+        UNiagaraSystem* System = Cast<UNiagaraSystem>(Rule.System.TryLoad());
+        if (!TestNotNull(*Name, System)) continue;
+        FCombatSkillVfx Visual;
+        Visual.Niagara = System;
+        FVector Launch(-800, 0, 100);
+        FCombatSkillFootprint Footprint = FCombatSkillFootprint::MakeCircle(250.f);
+        if (!Rule.LengthParameter.IsNone())
+        {
+            Footprint.AngleDegrees = 0.f;
+            Footprint.HalfExtent = FVector2D(350, 130);
+        }
+        CombatSkillVariants::FitVisual(Footprint, Visual, Launch, FVector::ZeroVector);
+        for (const auto& Pair : Visual.FloatParameters)
+        {
+            const FNiagaraVariable Parameter(FNiagaraTypeDefinition::GetFloatDef(), Pair.Key);
+            TestNotNull(*Name, System->GetExposedParameters().FindParameterOffset(Parameter));
+        }
+        if (Rule.LengthParameter.IsNone()) TestTrue(*Name, FMath::IsNearlyEqual(Visual.FloatParameters.FindRef(Rule.SizeParameter) * Rule.RadiusCm, 250.f, 0.01f));
+        else TestTrue(*Name, FMath::IsNearlyEqual(Visual.FloatParameters.FindRef(Rule.LengthParameter) * Rule.LengthAtOneCm, 700.f, 0.01f));
+        if (Rule.HalfWidthAtOneCm > 0.f) TestTrue(*Name, FMath::IsNearlyEqual(Visual.FloatParameters.FindRef(TEXT("User._SpreadWide")) * Rule.HalfWidthAtOneCm, 130.f, 0.01f));
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRainLandingTest, "ProjectA.Combat.EffectCollision.NiagaraRainLandings",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+bool FCombatRainLandingTest::RunTest(const FString& Parameters)
+{
+    using namespace CombatSkillEffectTests;
+    FFixture Fixture;
+    AUnitBase* Caster = Fixture.AddUnit(FVector(0.f, 0.f, 100.f), ETeam::Player);
+    const FVector Aim(0.f, 800.f, 100.f);
+    if (!Caster) return false;
+    for (FName Modifier : {FName(), FName(TEXT("Item.Slash.Reach")), FName(TEXT("Item.Slash.Furrow"))})
+    {
+        FCombatRoundSkill Skill;
+        if (!BuildActive(TEXT("Skill.Active.Rain"), Modifier, Skill)) return false;
+        Skill.Vfx.BoolParameters.Add(TEXT("User.AudioOn"), false);
+        // Increase only the sample count so both axes can be checked independently of the random seed.
+        // 난수 시드와 관계없이 양쪽 축을 검사하도록 표본 수만 늘립니다.
+        Skill.Vfx.FloatParameters.Add(TEXT("User.ArrowSpawnRate"), 200.f);
+        FText Error;
+        TArray<TObjectPtr<UObject>> Assets;
+        if (!CombatSkillPresentation::Prepare(Fixture.World.Get(), {Skill}, Assets, Error))
+        {
+            AddError(Error.ToString());
+            return false;
+        }
+        auto* Effect = Fixture.World->SpawnActor<ACombatSkillEffectActor>();
+        if (!Effect) return false;
+        Effect->InitializeEffect(Caster, nullptr, Aim, Skill, Fixture.Roster);
+        UNiagaraComponent* Rain = Cast<UNiagaraComponent>(Effect->GetRootComponent()->GetChildComponent(0));
+        if (!TestNotNull(TEXT("실제 화살비 컴포넌트"), Rain)) return false;
+        Rain->SetForceSolo(true);
+        Rain->AdvanceSimulation(120, 1.f / 60.f);
+        UNiagaraSimCache* Cache = NewObject<UNiagaraSimCache>();
+        if (!TestTrue(TEXT("화살비 시뮬레이션 캡처"), UNiagaraSimCacheFunctionLibrary::CaptureNiagaraSimCacheImmediate(Cache, {}, Rain, Cache))) return false;
+        TArray<FVector> Positions;
+        Cache->ReadPositionAttribute(Positions, TEXT("Position"), TEXT("Arrow"));
+        double Reach = 0.0;
+        double Width = 0.0;
+        for (const FVector& Point : Positions)
+        {
+            const FVector Local = Effect->GetActorQuat().UnrotateVector(Point - Aim);
+            TestTrue(TEXT("화살 착탄점이 실제 타격 영역 안에 있음"), CombatSkillVariants::Intersects(Skill.Variant, Local, 0.f, 0.f));
+            Reach = FMath::Max(Reach, Skill.Variant.WidthCm > 0.f ? FMath::Abs(Local.X) * 2.0 : Local.Size2D());
+            Width = FMath::Max(Width, FMath::Abs(Local.Y) * 2.0);
+        }
+        AddInfo(FString::Printf(TEXT("화살비 %s · 화살 %d개 · 도달 %.1f / %.1fcm"), *Modifier.ToString(), Positions.Num(), Reach, Skill.Variant.LengthCm));
+        TestTrue(TEXT("중심에 뭉치지 않고 외곽까지 도달"), Reach > Skill.Variant.LengthCm * 0.8f);
+        if (Skill.Variant.WidthCm > 0.f) TestTrue(TEXT("직선 화살비 폭의 외곽까지 도달"), Width > Skill.Variant.WidthCm * 0.8f);
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatWeaponChainRangeTest, "ProjectA.Combat.Chain.WeaponRange", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatWeaponChainRangeTest::RunTest(const FString& Parameters)
+{
+    using namespace CombatSkillEffectTests;
+    FCombatRoundSkill Skill;
+    if (!TestTrue(TEXT("번개 연결 불러오기"), BuildActive(TEXT("Skill.Active.Conduit"), NAME_None, Skill))) return false;
+    TestTrue(TEXT("연쇄 시작점과 끝점"), (Skill.EffectOffset + Skill.Vfx.RelativeTransform.GetTranslation()).IsNearlyZero() && !Skill.Vfx.EndPositionParameter.IsNone());
+    const float Transition = Skill.Vfx.FloatParameters.FindRef(TEXT("User.TransitionTime"));
+    TestTrue(TEXT("점프 전에 번개가 적중 지점에 도달"), Transition > 0.f && Transition < Skill.Chain.JumpIntervalSeconds);
+    for (float Distance : {800.f, 801.f})
+    {
+        FFixture Fixture;
+        AUnitBase* Caster = Fixture.AddUnit(FVector(0, 0, 100), ETeam::Player);
+        AUnitBase* First = Fixture.AddUnit(FVector(0, Distance, 100), ETeam::Enemy);
+        AUnitBase* Second = Fixture.AddUnit(FVector(0, Distance + 400.f, 100), ETeam::Enemy);
+        AUnitBase* Third = Fixture.AddUnit(FVector(0, Distance + 801.f, 100), ETeam::Enemy);
+        auto* Chain = Fixture.World->SpawnActor<ACombatChainEffectActor>();
+        if (!Caster || !First || !Second
+            || !Third || !Chain) return false;
+        Chain->InitializeEffect(Caster, First, First->GetActorLocation(), Skill, Fixture.Roster);
+        for (int32 Step = 0; Step < 6; ++Step) Chain->AdvanceEffect(0.2f);
+        const TArray<int32>& Hits = Chain->GetChainRuntimeData().HitUnitIds;
+        if (Distance == 800.f) TestTrue(TEXT("첫 타격 8m와 다음 4m 포함, 4.01m 제외"), Hits == TArray<int32>{1, 2});
+        else TestTrue(TEXT("8.01m에서 첫 타격과 연쇄 모두 제외"), Hits.IsEmpty());
+    }
+    return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatSkillEffectMultiHitTest, "ProjectA.Combat.EffectCollision.MultiHitWallRosterAndLifetime", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

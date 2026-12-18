@@ -65,6 +65,7 @@ private:
     bool IsEligibleTarget(AUnitBase* Unit) const;
     void RecordHit(AUnitBase* Unit);
     void PropagateHit(AUnitBase* Unit);
+    bool HasFinalBlast() const;
     void FinalBlast();
     void SpawnBranch(FVector Aim, float Scale, bool bTerminal, bool bReturn);
     void BeginReturn();

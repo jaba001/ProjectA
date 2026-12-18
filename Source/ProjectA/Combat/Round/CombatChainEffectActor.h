@@ -74,6 +74,9 @@ struct PROJECTA_API FCombatChainSegment
 
     UPROPERTY()
     double ServerStartedAt = 0.0;
+
+    UPROPERTY()
+    bool bConfirmed = false;
 };
 
 USTRUCT()
@@ -100,6 +103,9 @@ struct PROJECTA_API FCombatChainPresentation
 
     UPROPERTY()
     bool bReady = false;
+
+    UPROPERTY()
+    bool bPresentOnHit = false;
 
     UPROPERTY()
     bool bFinished = false;
@@ -155,6 +161,7 @@ private:
     void BeginSegment(int32 PreviousUnitId, int32 TargetUnitId, FVector SourcePosition, double PresentationTime);
     void ResolveChain();
     double GetServerTime() const;
+    void PresentSegment(const FCombatChainSegment& Segment);
     void UpdatePresentations();
     void DestroyPresentation(FCombatChainSegmentPresentation& Presentation);
 

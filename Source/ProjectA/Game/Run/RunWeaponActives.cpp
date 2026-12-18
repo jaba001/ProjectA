@@ -256,6 +256,8 @@ namespace RunWeaponActivesInternal
             {
                 Skill.Approach = ECombatRoundApproach::None;
                 Skill.bUseEffectCollision = true;
+                Skill.EffectOffset = FVector(Skill.HitRange * 0.5f, 0.f, 0.f);
+                Skill.EffectHalfExtent.X = Skill.EffectOffset.X;
                 Skill.Chain.MaxTargets = Action.Chain + 1;
                 Skill.Chain.JumpDistance = 400.f;
                 Skill.Chain.JumpIntervalSeconds = 0.15f;
@@ -328,6 +330,16 @@ namespace RunWeaponActivesInternal
             Skill.Power = FMath::Max(1.f, Reduction * Multiplier);
         }
         SetGeometry(Action, Skill);
+        // Restore the caster-relative origin when reusing a slash authored around an offset collision box.
+        // 앞쪽으로 옮긴 판정 상자 기준의 참격 연출을 시전자 기준으로 되돌립니다.
+        if (Art.bUseEffectCollision && Art.EffectTags.HasTag(ProjectACombatTags::Skill_Shape_Slash)) Skill.Vfx.RelativeTransform.AddToTranslation(Art.EffectOffset);
+        if (Skill.Chain.MaxTargets > 1 && CombatRoundRules::UsesChain(Skill))
+        {
+            Skill.Vfx.RelativeTransform.AddToTranslation(Art.EffectOffset - Skill.EffectOffset);
+            // Reach the endpoint halfway through the flash so the beam is visible before the next jump.
+            // 다음 점프로 넘어가기 전에 연결이 보이도록 점프 간격의 절반에 끝점에 도달합니다.
+            if (float* Transition = Skill.Vfx.FloatParameters.Find(TEXT("User.TransitionTime"))) *Transition = Skill.Chain.JumpIntervalSeconds * 0.5f;
+        }
         if (bDualVenom)
         {
             Skill.EffectTags.AddTag(ResolveTag(TEXT("Skill.Attack.DualStrike")));
