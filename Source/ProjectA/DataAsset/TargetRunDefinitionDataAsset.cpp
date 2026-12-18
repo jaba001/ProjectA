@@ -43,7 +43,6 @@ UTargetRunDefinitionDataAsset::UTargetRunDefinitionDataAsset()
         TEXT("/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Blueprints/Bear/BP_Monster_SnowBear.BP_Monster_SnowBear_C"),
         TEXT("/Game/User_JeHoon/Assets/Fantasy_Pack/Characters/Golem/Blueprints/BP_Monster_Golem.BP_Monster_Golem_C")
     };
-    const FName Classes[] = {TEXT("Archer"), TEXT("Warrior"), TEXT("Mage"), TEXT("Rogue")};
     for (int32 GroupIndex = 0; GroupIndex < 10; ++GroupIndex)
     {
         FTargetRunGroup& Group = Groups.AddDefaulted_GetRef();
@@ -51,18 +50,6 @@ UTargetRunDefinitionDataAsset::UTargetRunDefinitionDataAsset()
         Group.GoldChoices = {5 + GroupIndex, 7 + GroupIndex, 10 + GroupIndex};
         const int32 Count = FMath::Min(1 + (GroupIndex + 1) / 3, 4);
         for (int32 Index = 0; Index < Count; ++Index) Group.EnemyClasses.Add(FSoftClassPath(MonsterPaths[FMath::Max(0, GroupIndex - Index)]));
-        Group.Opponent.SnapshotId = FName(*FString::Printf(TEXT("TargetLocalOpponent_%02d"), GroupIndex + 1));
-        for (int32 Index = 0; Index < Count; ++Index)
-        {
-            FPartySnapshotMember& Member = Group.Opponent.Members.AddDefaulted_GetRef();
-            Member.MemberId = FName(*FString::Printf(TEXT("Opponent_%02d"), Index + 1));
-            Member.ClassId = Classes[Index];
-            Member.CharacterName = FString::Printf(TEXT("Local %s %d"), *Member.ClassId.ToString(), GroupIndex + 1);
-            Member.FormationSlot = Index;
-            Member.SkillIds.Add(TEXT("DefaultAttack"));
-            Member.Stats.MaxHP = Member.Stats.CurrentHP = 100.0f + 5.0f * GroupIndex;
-            Member.Stats.Speed = 10.0f + GroupIndex;
-        }
     }
 }
 
@@ -102,6 +89,7 @@ bool UTargetRunDefinitionDataAsset::BuildState(FRunTargetState& OutState, FText&
     if (!Catalog) return false;
     for (FTargetRunGroup& Group : State.Groups)
     {
+        if (Group.Opponent.Members.IsEmpty()) continue;
         Group.Opponent.ContentVersion = Catalog->ContentVersion;
         for (const FPartySnapshotMember& Member : Group.Opponent.Members)
         {
@@ -166,11 +154,6 @@ bool UTargetRunDefinitionDataAsset::Validate(const FRunTargetState& State, const
         OutError = NestedError;
         return false;
     }
-    if (!RunPvpMatch::Validate(State, Progress, NestedError))
-    {
-        OutError = NestedError;
-        return false;
-    }
     UOpponentSnapshotCatalogDataAsset* Catalog = Cast<UOpponentSnapshotCatalogDataAsset>(State.OpponentCatalog.TryLoad());
     if (!Catalog) return false;
     TSet<FName> OfferIds;
@@ -199,6 +182,7 @@ bool UTargetRunDefinitionDataAsset::Validate(const FRunTargetState& State, const
                 return false;
             }
         }
+        if (State.LevelDesign.SnapshotMirrorVersion == 2) continue;
         FText CatalogError;
         if (!Catalog->ValidateForEncounter(Group.Opponent, 4, CatalogError, &ItemCatalog))
         {

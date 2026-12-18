@@ -1,15 +1,12 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
-#include "Game/Run/RunItemCatalog.h"
-#include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunLevelDesign.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Kismet/GameplayStatics.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
-#include "Tests/SnapshotTestHelpers.h"
 #include "Types/ProjectACsv.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
@@ -266,8 +263,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunLevelDesignSelectionTest, "ProjectA.Run.Lev
 bool FRunLevelDesignSelectionTest::RunTest(const FString& Parameters)
 {
     const FLevelDesignCsvFixture Fixture;
-    const FRunTargetState Initial = Fixture.EmptyTarget();
-    FSnapshotDummyItems DummyItems;
     FText Error;
     for (int32 PartySize = 1; PartySize <= 4; ++PartySize)
     {
@@ -283,7 +278,7 @@ bool FRunLevelDesignSelectionTest::RunTest(const FString& Parameters)
             const FRunLevelRule& Rule = State.LevelDesign.Rules[GroupIndex];
             const int32 ExpectedCount = FMath::Max(2, (Rule.EnemyCount * PartySize + 3) / 4);
             TestEqual(TEXT("Roster size keeps party scaling with a minimum of two PvE enemies"), Group.EnemyRoster.Num(), ExpectedCount);
-            TestEqual(TEXT("New Runs mirror the party with one Snapshot opponent per original member"), Group.Opponent.Members.Num(), PartySize);
+            TestTrue(TEXT("출전 전에는 미리 만든 상대가 없다"), Group.Opponent.Members.IsEmpty() && Group.Opponent.SnapshotId.IsNone());
             TestEqual(TEXT("Enemy class slots and frozen stat slots stay aligned"), Group.EnemyClasses.Num(), ExpectedCount);
             TSet<FName> Ids;
             TSet<FSoftClassPath> Classes;
@@ -303,26 +298,7 @@ bool FRunLevelDesignSelectionTest::RunTest(const FString& Parameters)
                 Classes.Add(Enemy.UnitClass);
             }
             if (!Rule.LeaderQuery.IsEmpty()) TestTrue(TEXT("The first slot satisfies the required leader query even for a one-person party"), !Group.EnemyRoster.IsEmpty() && Rule.LeaderQuery.Matches(Group.EnemyRoster[0].Tags));
-            for (const FPartySnapshotMember& Member : Group.Opponent.Members) TestTrue(TEXT("Snapshot members receive the frozen per-level HP and profession speed plus the level bonus"), Member.Stats.MaxHP == Rule.SnapshotHP && Member.Stats.CurrentHP == Rule.SnapshotHP && Member.Stats.Speed > Rule.SnapshotSpeed && Member.Stats.Strength >= GroupIndex + 1 && !Member.ClassId.IsNone());
-            for (const FPartySnapshotMember& Member : Group.Opponent.Members)
-            {
-                FGameplayTagContainer Tags;
-                for (const FRunItemDefinition& Item : DummyItems.Get())
-                {
-                    if (Member.EquipmentIds.Contains(Item.ItemId)) Tags.AppendTags(Item.Tags);
-                }
-                const bool bEquipped = Member.EquipmentIds.Num() >= 3
-                    && Tags.HasTag(RunItemShopCatalog::GetWeaponTag())
-                    && Tags.HasTag(RunItemCatalog::GetHeadTag());
-                TestTrue(TEXT("스냅샷 상대도 파티원과 같이 무기와 투구를 착용"), bEquipped);
-            }
             TestTrue(TEXT("Frozen growth and gold endpoints match the level policy"), Group.MaxHPGrowth == Rule.MaxHPGrowth && Group.SpeedGrowth == Rule.SpeedGrowth && Group.GoldChoices.Num() == 3 && Group.GoldChoices[0] == Rule.GoldMin && Group.GoldChoices.Last() == Rule.GoldMax);
-            // The frozen opponent is exactly the unshifted dummy generated from the same seed, stage and party size.
-            // 고정 상대는 같은 시드·회차·파티 인원으로 생성한 보정 없는 더미와 정확히 같습니다.
-            FPartySnapshot ExpectedOpponent = Initial.Groups[GroupIndex].Opponent;
-            const FSnapshotDummyRequest DummyRequest = SnapshotTests::MakeDummyRequest(GroupIndex + 1, PartySize, State.LevelDesign.Seed);
-            const bool bBuiltDummy = SnapshotDummy::Build(DummyRequest, State.LevelDesign.Rules, DummyItems, ExpectedOpponent);
-            TestTrue(TEXT("A frozen Snapshot opponent is the unshifted generated dummy of its stage"), bBuiltDummy && SnapshotTests::SameSnapshot(ExpectedOpponent, Group.Opponent));
         }
         const FRunTargetState BeforeBuild = State;
         TestTrue(TEXT("Rebuilding from frozen inputs is deterministic and idempotent"), RunLevelDesign::Build(State, Error) && SameLevelDesignTarget(State, BeforeBuild));
@@ -424,8 +400,8 @@ bool FRunLevelDesignSavedStateTest::RunTest(const FString& Parameters)
     Invalid.Groups[0].EnemyClasses[0] = FSoftClassPath(TEXT("/Game/User_JeHoon/Validation/T12/BP_Changed.BP_Changed_C"));
     Reject(Invalid, TEXT("Class slots cannot diverge from their generated stat roster"));
     Invalid = Restored->TargetRun;
-    Invalid.Groups[0].Opponent.Members[0].Stats.MaxHP += 1.f;
-    Reject(Invalid, TEXT("A saved Snapshot stat edit is rejected"));
+    Invalid.Groups[0].Opponent.Members.AddDefaulted();
+    Reject(Invalid, TEXT("기본 Run에 미리 생성한 상대를 끼워 넣을 수 없다"));
     Invalid = Restored->TargetRun;
     ++Invalid.Groups[0].GoldChoices[0];
     Reject(Invalid, TEXT("Saved reward endpoints must match frozen rules"));

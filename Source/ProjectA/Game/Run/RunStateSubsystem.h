@@ -50,10 +50,8 @@ public:
     bool InitializeTargetRun(const TArray<FRunPartyMember>& Members, FText& OutError);
     bool IsTargetRun() const { return TargetRun.SchemaVersion == 1; }
     const FRunTargetState& GetTargetRunState() const { return TargetRun; }
-    // Snapshots the next PvP rounds may be matched with. Local development data, not publication authority: nothing publishes Snapshots yet,
-    // so the pool stays empty in play and every round meets a generated dummy. It belongs to no Run and is never saved.
-    // 다음 PvP 회차들을 매칭할 Snapshot 후보입니다. 게시 권위가 아닌 로컬 개발 데이터이며 아직 Snapshot을 게시하는 경로가 없어
-    // 실제 플레이에서는 비어 있고 모든 회차가 생성 더미를 만납니다. 어느 Run에도 속하지 않으며 저장하지 않습니다.
+    // The local candidate pool is never saved. An empty draw mirrors the departing party.
+    // 로컬 후보 목록은 저장하지 않습니다. 추첨 후보가 없으면 출전 파티를 복제합니다.
     void SetLocalSnapshotCandidates(TArray<FPartySnapshotCandidate> Candidates) { LocalSnapshotCandidates = MoveTemp(Candidates); }
     // How the Nth PvP of the current Run ended; the opponent it met is GetTargetRunState().PvpMatch.Rounds[N - 1].
     // 현재 Run의 N번째 PvP가 어떻게 끝났는지이며 그때 만난 상대는 GetTargetRunState().PvpMatch.Rounds[N - 1]입니다.

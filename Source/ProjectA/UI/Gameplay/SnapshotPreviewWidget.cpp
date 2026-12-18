@@ -196,7 +196,7 @@ void USnapshotPreviewWidget::RefreshTeams(const FGameplayViewState& View)
 {
     using namespace SnapshotPreview;
     TArray<const FRunPartyMember*> Allies;
-    for (const FRunPartyMember& Member : View.PartyMembers) if (Member.bCreated) Allies.Add(&Member);
+    for (const FRunPartyMember& Member : View.PartyMembers) if (Member.bCreated && Member.CurrentHP != 0.f) Allies.Add(&Member);
     Allies.Sort([](const FRunPartyMember& Left, const FRunPartyMember& Right) { return Left.SlotIndex < Right.SlotIndex; });
 
     // The first four slots belong to the opponent. Sort allies by party slot and match their combat classes by stable character ID.
@@ -213,6 +213,7 @@ void USnapshotPreviewWidget::RefreshTeams(const FGameplayViewState& View)
             Enemy.ClassId = Member.ClassId;
             Enemy.Appearance = Member.Appearance;
             Enemy.EquipmentIds = Member.EquipmentIds;
+            Enemy.EquipmentSlots = Member.EquipmentSlots;
             EnemyName = Member.CharacterName.IsEmpty() ? FText::FromName(Member.MemberId) : FText::FromString(Member.CharacterName);
         }
         ShowMember(*this, SlotIndex, EnemyName, Enemy.ClassId);
@@ -254,7 +255,7 @@ void USnapshotPreviewWidget::RefreshTeams(const FGameplayViewState& View)
     }
 
     const UOpponentSnapshotCatalogDataAsset* Catalog = PreviousCatalog.IsNull() ? nullptr : Cast<UOpponentSnapshotCatalogDataAsset>(PreviousCatalog.TryLoad());
-    FSnapshotItemCatalog Items;
+    FSnapshotItemCatalog Items(View.PartyMembers);
     for (int32 Index = 0; Index < Portraits.Num(); ++Index)
     {
         const FPortraitKey& Key = PreviousMembers[Index];

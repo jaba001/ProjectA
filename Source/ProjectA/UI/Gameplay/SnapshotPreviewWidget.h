@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GameplayTagContainer.h"
 #include "Blueprint/UserWidget.h"
 #include "Unit/CharacterAppearanceTypes.h"
 #include "SnapshotPreviewWidget.generated.h"
@@ -50,6 +51,7 @@ private:
         FName ClassId;
         FCharacterAppearanceSelection Appearance;
         TArray<FName> EquipmentIds;
+        TArray<FGameplayTag> EquipmentSlots;
         int32 EquipmentRevision = 0;
         bool operator==(const FPortraitKey&) const = default;
     };

@@ -80,8 +80,8 @@ UProjectAPlayerRatingSettings::UProjectAPlayerRatingSettings()
     Rules.MatchFactor = 32.0f;
     Rules.RatingScale = 400.0f;
     Rules.DivisionCount = 5;
-    // Everyone starts at the bottom and climbs: the initial rating is the floor of the lowest tier, which is also the dummy baseline.
-    // 모두 가장 낮은 단계에서 시작해 올라가며 시작 평점은 가장 낮은 단계의 하한이자 더미 기준 평점입니다.
+    // Everyone starts at the bottom and climbs: the initial rating is the floor of the lowest tier.
+    // 모두 가장 낮은 단계에서 시작해 올라가며 시작 평점은 가장 낮은 단계의 하한입니다.
     Rules.Tiers.Add(MakeRankTier(NSLOCTEXT("PlayerRating", "Iron", "아이언"), 1000));
     Rules.Tiers.Add(MakeRankTier(NSLOCTEXT("PlayerRating", "Bronze", "브론즈"), 1500));
     Rules.Tiers.Add(MakeRankTier(NSLOCTEXT("PlayerRating", "Silver", "실버"), 2000));

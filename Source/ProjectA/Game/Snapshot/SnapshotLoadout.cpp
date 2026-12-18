@@ -3,30 +3,14 @@
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentRules.h"
-#include "Game/Run/RunItemCatalog.h"
+#include "Game/Run/RunChoiceLog.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunRecoveryTypes.h"
-#include "Math/RandomStream.h"
-#include "Profession/ProfessionBase.h"
+#include "Types/ProjectARandom.h"
 #include "Unit/UnitDataRules.h"
 
 namespace
 {
-    // Restrict fresh draws only. Saved IDs and catalogs predating source tags still resolve as before.
-    // 신규 추첨만 제한하고 저장된 ID와 획득 태그가 없는 기존 카탈로그는 그대로 해석합니다.
-    bool IsDummyCandidate(const FRunItemDefinition& Item)
-    {
-        return !Item.ItemId.IsNone()
-            && !Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag())
-            && !Item.Tags.HasTag(RunItemCatalog::GetMonsterUniqueTag());
-    }
-
-    FGameplayTag GetTierRarity(int32 Tier)
-    {
-        static const TCHAR* Names[] = {TEXT("흰색"), TEXT("파란색"), TEXT("보라색"), TEXT("주황색")};
-        return RunItemShopCatalog::ResolveRarityTag(Names[FMath::Clamp(Tier, 0, 3)]);
-    }
-
     FRunPartyMember MakeWearer(FName ClassId, const FCharacterAppearanceSelection& Appearance, const TArray<FSoftObjectPath>& InnateSkills)
     {
         FRunPartyMember Wearer;
@@ -68,84 +52,6 @@ namespace
         }
         return false;
     }
-
-    bool TryPick(FRunPartyMember& Wearer, TArray<const FRunItemDefinition*> Candidates, FRandomStream& Random, TArray<FName>& OutItemIds)
-    {
-        while (!Candidates.IsEmpty())
-        {
-            const int32 Index = Random.RandRange(0, Candidates.Num() - 1);
-            const FRunItemDefinition* Item = Candidates[Index];
-            Candidates.RemoveAtSwap(Index);
-            if (OutItemIds.Contains(Item->ItemId) || !Equip(Wearer, *Item)) continue;
-            OutItemIds.Add(Item->ItemId);
-            return true;
-        }
-        return false;
-    }
-}
-
-void SnapshotLoadout::PickItems(FName ClassId, int32 Tier, FRandomStream& Random, const TArray<FRunItemDefinition>& Catalog, TArray<FName>& OutItemIds)
-{
-    OutItemIds.Reset();
-    const UProfessionBase* Profession = UProfessionBase::FindProfession(ClassId);
-    if (!Profession) return;
-    const URunEquipmentCatalog& EquipmentCatalog = URunEquipmentCatalog::Get();
-    const FGameplayTag Rarity = GetTierRarity(Tier);
-    FRunPartyMember Wearer = MakeWearer(ClassId, FCharacterAppearanceSelection(), {});
-    // Keep exact-profile draws stable and check equivalent grips before falling back to other grades.
-    // 동일 프로필 추첨은 유지하고 다른 등급으로 넘어가기 전에 같은 장착 형태의 후보를 확인합니다.
-    for (const FRunStartingEquipment& Starting : Profession->StartingEquipment)
-    {
-        const FRunItemDefinition* Base = Catalog.FindByPredicate([&Starting](const FRunItemDefinition& Item) { return !Item.ItemId.IsNone() && Starting.Matches(Item.ItemId, Item.Asset); });
-        const FRunEquipmentProfile* BaseProfile = Base ? EquipmentCatalog.ResolveProfile(*Base) : nullptr;
-        if (!BaseProfile) continue;
-        TArray<const FRunItemDefinition*> Graded;
-        TArray<const FRunItemDefinition*> Compatible;
-        TArray<const FRunItemDefinition*> Any;
-        const FGameplayTagContainer Occupied = URunEquipmentCatalog::GetOccupiedSlots(*BaseProfile, Starting.SlotTag);
-        for (const FRunItemDefinition& Item : Catalog)
-        {
-            if (!IsDummyCandidate(Item) || OutItemIds.Contains(Item.ItemId)) continue;
-            const FRunEquipmentProfile* Profile = EquipmentCatalog.ResolveProfile(Item);
-            if (!Profile) continue;
-            if (Profile == BaseProfile)
-            {
-                Any.Add(&Item);
-                if (Item.CatalogRarityTag == Rarity) Graded.Add(&Item);
-            }
-            else if (Item.CatalogRarityTag == Rarity
-                && !Occupied.IsEmpty()
-                && BaseProfile->RequiredTags.Matches(Item.Tags)
-                && Profile->RequiredTags.Matches(Base->Tags)
-                && URunEquipmentCatalog::GetOccupiedSlots(*Profile, Starting.SlotTag) == Occupied)
-            {
-                Compatible.Add(&Item);
-            }
-        }
-        // Prefer the actual starter at tier zero. A second dagger must still use a distinct ID.
-        // 첫 등급에는 실제 시작 장비를 우선하고 두 번째 단검은 별개 ID로 고릅니다.
-        if (Tier == 0 && Graded.Contains(Base)) Graded = {Base};
-        if (TryPick(Wearer, Graded, Random, OutItemIds)) continue;
-        if (!TryPick(Wearer, Compatible, Random, OutItemIds)) TryPick(Wearer, Any, Random, OutItemIds);
-    }
-    // One armor piece per body slot; the first tier also allows green helmets so AI lines appear early.
-    // 부위마다 방어구 하나를 두며 첫 단계는 AI 줄이 일찍 보이도록 초록 투구도 허용합니다.
-    const FGameplayTag Green = RunItemShopCatalog::ResolveRarityTag(TEXT("초록색"));
-    for (const TCHAR* SlotName : {TEXT("Item.Armor.Head"), TEXT("Item.Armor.Body"), TEXT("Item.Armor.Hands"), TEXT("Item.Armor.Feet")})
-    {
-        const FGameplayTag SlotTag = FGameplayTag::RequestGameplayTag(SlotName, false);
-        if (!SlotTag.IsValid()) continue;
-        const bool bHead = FCString::Strcmp(SlotName, TEXT("Item.Armor.Head")) == 0;
-        TArray<const FRunItemDefinition*> Graded;
-        TArray<const FRunItemDefinition*> Any;
-        for (const FRunItemDefinition& Item : Catalog)
-        {
-            if (!IsDummyCandidate(Item) || !Item.Tags.HasTag(SlotTag)) continue;
-            Any.Add(&Item);
-            if (Item.CatalogRarityTag == Rarity || (bHead && Tier == 0 && Item.CatalogRarityTag == Green)) Graded.Add(&Item);
-        }
-        if (!TryPick(Wearer, Graded, Random, OutItemIds)) TryPick(Wearer, Any, Random, OutItemIds);
-    }
 }
 
 void SnapshotLoadout::BuildMember(const FPartySnapshotMember& Member, const TArray<FSoftObjectPath>& InnateSkills, const TArray<FRunItemDefinition>& Catalog, FRunPartyMember& OutMember)
@@ -167,6 +73,56 @@ const TArray<FRunItemDefinition>* FSnapshotItemCatalog::Get(FText& OutError)
     }
     OutError = Error;
     return bValid ? &Items : nullptr;
+}
+
+#if WITH_EDITOR
+TConstArrayView<FRunPartyMember> FSnapshotItemCatalog::SimulationParty;
+#endif
+
+TConstArrayView<FRunPartyMember> FSnapshotItemCatalog::GetMirrorParty() const
+{
+#if WITH_EDITOR
+    if (!MirrorParty.IsEmpty()
+        && ProjectARandom::IsBalanceSimulation()
+        && !SimulationParty.IsEmpty()) return SimulationParty;
+#endif
+    return MirrorParty;
+}
+
+bool FSnapshotItemCatalog::ResolveMirror(const FPartySnapshotMember& Member, FSnapshotResolvedBuild& OutBuild, FText& OutError, bool bLoadMeshes) const
+{
+    OutError = FText::FromString(TEXT("상대 편성이 출전 파티의 직업·의상·착용 장비 또는 스킬과 다릅니다."));
+    const FRunPartyMember* Source = GetMirrorParty().FindByPredicate([&Member](const FRunPartyMember& Entry) { return Entry.bCreated && Entry.SlotIndex == Member.FormationSlot; });
+    if (!Source
+        || Member.MemberId != FName(*Source->CharacterId.ToString())
+        || Member.ClassId != Source->ClassId
+        || !FCharacterAppearanceSelection::StaticStruct()->CompareScriptStruct(&Member.Appearance, &Source->Appearance, 0)
+        || Member.EquipmentIds.Num() != Source->Equipment.Slots.Num()
+        || Member.EquipmentSlots.Num() != Member.EquipmentIds.Num()
+        || Member.SkillIds.Num() != Source->Skills.Num()) return false;
+    for (int32 Index = 0; Index < Member.EquipmentIds.Num(); ++Index)
+    {
+        const FRunEquipmentSlot& Slot = Source->Equipment.Slots[Index];
+        if (!Source->Items.IsValidIndex(Slot.ItemIndex)
+            || Member.EquipmentSlots[Index] != Slot.SlotTag
+            || Member.EquipmentIds[Index] != RunChoiceLog::ItemKey(Source->Items[Slot.ItemIndex])) return false;
+    }
+
+    // Read only the equipped copies, including their rolled skills and body layers. The frozen stats already include every bonus.
+    // 확정 스킬과 체형별 의상 레이어를 포함해 실제 착용한 사본만 읽습니다. 고정 능력치에는 이미 모든 보너스가 들어 있습니다.
+    FSnapshotResolvedBuild Build;
+    Build.Stats = Member.Stats;
+    Build.bHasLoadout = Source->Equipment.bHasLoadout;
+    for (int32 Index = 0; Index < Source->Skills.Num(); ++Index)
+    {
+        const FSoftObjectPath& Path = Source->Skills[Index];
+        if (Member.SkillIds[Index] != RunChoiceLog::SkillKey(Path)) return false;
+        Build.Skills.Add(Cast<USkillDefinitionDataAsset>(Path.TryLoad()));
+    }
+    if (!UnitDataRules::ValidateSkills(Build.Skills, true, OutError) || !RunEquipmentRules::BuildVisuals(*Source, Build.Visuals, OutError, bLoadMeshes)) return false;
+    OutBuild = MoveTemp(Build);
+    OutError = FText::GetEmpty();
+    return true;
 }
 
 bool SnapshotLoadout::Resolve(const FPartySnapshotMember& Member, const TArray<TObjectPtr<USkillDefinitionDataAsset>>& InnateSkills, FSnapshotResolvedBuild& OutBuild, FText& OutError, FSnapshotItemCatalog* SharedCatalog, bool bLoadMeshes)

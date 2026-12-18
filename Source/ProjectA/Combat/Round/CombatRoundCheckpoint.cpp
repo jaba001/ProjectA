@@ -40,6 +40,17 @@ bool ACombatRoundCoordinator::CapturePlanningCheckpoint(FCombatCheckpointData& O
         Candidate.OpponentSnapshot = Previous.OpponentSnapshot;
         Candidate.OpponentCatalog = Previous.OpponentCatalog;
     }
+    else if (Run->IsTargetRun() && Run->GetCompletedNodes().Num() % 2 != 0)
+    {
+        // Validate the first combat plan against the opponent's equipped weapon skills as well.
+        // 첫 전투 계획부터 상대의 장착 무기 스킬을 포함해 검증합니다.
+        const FRunTargetState& Target = Run->GetTargetRunState();
+        const FPartySnapshot* Opponent = Target.FindPvpOpponent(Run->GetCompletedNodes().Num());
+        if (!Opponent) return false;
+        Candidate.bHasOpponentSnapshot = true;
+        Candidate.OpponentCatalog = Target.OpponentCatalog;
+        Candidate.OpponentSnapshot = *Opponent;
+    }
     for (const FCombatRoundUnitView& Entry : View.Units)
     {
         AUnitBase* Unit = Entry.Unit;

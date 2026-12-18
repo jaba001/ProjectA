@@ -90,6 +90,14 @@ struct PROJECTA_API FPartySnapshotMember
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")
     TArray<FName> EquipmentIds;
 
+    // Only local mirrors resolve skills and worn slots from the validated Run party. No inventory or asset paths are imported.
+    // 로컬 복제 상대만 검증된 Run 파티에서 스킬과 착용 슬롯을 해석합니다. 가방이나 에셋 경로는 가져오지 않습니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Snapshot")
+    bool bPartyMirror = false;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Snapshot")
+    TArray<FGameplayTag> EquipmentSlots;
+
     // Cosmetics are independent of equipment effects and use trusted catalog identifiers.
     // 외형은 장비 효과와 별개이며 신뢰된 목록의 식별자를 사용합니다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")
@@ -159,13 +167,15 @@ struct PROJECTA_API FPartySnapshotMatch
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Snapshot")
     int32 ProgressStage = INDEX_NONE;
 
-    // The candidate's published rating, or the requester's rating for a generated dummy.
-    // 후보의 게시 평점이며 생성 더미는 요청자의 평점입니다.
+    // A local mirror uses the rating of its own Run.
+    // 로컬 복제 상대는 해당 Run의 평점을 사용합니다.
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Snapshot")
     int32 Rating = 0;
 
-    // True when no published candidate matched and a dummy was generated.
-    // 맞는 게시 후보가 없어 더미를 생성했으면 참입니다.
-    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Snapshot")
+    // Read the marker of an old generated round so a pending preview can be replaced safely.
+    // 기존 자동 생성 회차 표시를 읽어 아직 전투 전인 미리보기만 안전하게 교체합니다.
+    UPROPERTY(SaveGame)
     bool bDummy = false;
+
+    bool IsPartyMirror() const { return !Snapshot.Members.IsEmpty() && Snapshot.Members[0].bPartyMirror; }
 };

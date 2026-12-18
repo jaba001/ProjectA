@@ -32,15 +32,15 @@ struct PROJECTA_API FRunPvpMatchState
     UPROPERTY(BlueprintReadOnly, SaveGame)
     FPartySnapshotMatchRules Rules;
 
-    // The rating every round is matched with. Nothing rates a player yet, so a new Run takes the dummy baseline and meets dummies of authored strength.
-    // 모든 회차를 매칭하는 평점입니다. 아직 플레이어 평점이 없어 새 Run은 더미 기준 평점을 쓰며 제작 강도의 더미를 만납니다.
+    // All rounds use the rating frozen at the start of the Run.
+    // 모든 회차가 Run 시작 시 고정한 평점을 사용합니다.
     UPROPERTY(BlueprintReadOnly, SaveGame)
     int32 Rating = 0;
 
-    // Equipment seed of generated dummies; zero gives every Run the same dummy equipment.
-    // 생성 더미의 장비 시드이며 0이면 모든 Run의 더미 장비가 같습니다.
-    UPROPERTY(BlueprintReadOnly, SaveGame)
-    int32 DummySeed = 0;
+    // Upgrading a Run that began before matching must never enroll it in rating settlement.
+    // 매칭 도입 전 시작한 Run을 변환해도 평점 정산에 새로 편입하지 않습니다.
+    UPROPERTY(SaveGame)
+    bool bUnratedLegacy = false;
 
     // One entry per Snapshot battle the party has set out for, in order: Rounds[N - 1] is the Nth PvP of the Run.
     // 파티가 출발한 Snapshot 전투마다 순서대로 한 항목이며 Rounds[N - 1]이 Run의 N번째 PvP입니다.

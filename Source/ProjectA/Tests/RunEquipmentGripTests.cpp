@@ -218,12 +218,15 @@ bool FRunWeaponSavedVisualTest::RunTest(const FString& Parameters)
         const UProfessionBase* Profession = UProfessionBase::FindProfession(ClassId);
         if (!TestNotNull(ClassId.ToString(), Profession)) return false;
         TArray<FRunItemDefinition> Saved = Items;
+        FPartySnapshotMember Snapshot;
+        Snapshot.ClassId = ClassId;
         for (const FRunStartingEquipment& Starting : Profession->StartingEquipment)
         {
             FRunItemDefinition* Item = Saved.FindByPredicate([&Starting](const FRunItemDefinition& Entry) { return Entry.ItemId == Starting.ItemId; });
             if (!TestNotNull(Starting.ItemId.ToString(), Item)) return false;
             Item->Asset = Starting.Asset;
             Item->WeaponDamage = 7.f;
+            Snapshot.EquipmentIds.AddUnique(Starting.ItemId);
         }
         FRunPartyMember Member;
         Member.bCreated = true;
@@ -232,9 +235,10 @@ bool FRunWeaponSavedVisualTest::RunTest(const FString& Parameters)
         RunEquipmentRules::InitializeStartingEquipment(Member, Saved);
         TArray<FRunEquipmentVisual> Visuals;
         if (!TestTrue(TEXT("저장 카탈로그 시작 장비"), RunEquipmentRules::BuildVisuals(Member, Visuals, Error) && Visuals.Num() == Profession->StartingEquipment.Num())) return false;
-        FRandomStream Random(17);
-        TArray<FName> Picked;
-        SnapshotLoadout::PickItems(ClassId, 0, Random, Saved, Picked);
+        FRunPartyMember Opponent;
+        SnapshotLoadout::BuildMember(Snapshot, {}, Saved, Opponent);
+        TArray<FRunEquipmentVisual> OpponentVisuals;
+        if (!TestTrue(TEXT("저장 카탈로그의 상대 시작 장비"), RunEquipmentRules::BuildVisuals(Opponent, OpponentVisuals, Error) && OpponentVisuals.Num() == Snapshot.EquipmentIds.Num())) return false;
         for (int32 Index = 0; Index < Visuals.Num(); ++Index)
         {
             const FRunStartingEquipment& Starting = Profession->StartingEquipment[Index];
@@ -242,7 +246,8 @@ bool FRunWeaponSavedVisualTest::RunTest(const FString& Parameters)
             const FRunItemDesignEntry* Entry = RunItemCatalog::FindEntry(Starting.ItemId);
             TestTrue(TEXT("시작 장비 경로와 수치 보존"), Member.Items[Index].Asset == Starting.Asset && Visual.WeaponDamage == 7.f);
             TestTrue(TEXT("시작 장비 외형 전환"), Entry && Entry->VisualAsset == Visual.Asset);
-            TestTrue(TEXT("스냅샷 시작 장비 선택"), Picked.Contains(Starting.ItemId));
+            const int32 SavedIndex = Snapshot.EquipmentIds.IndexOfByKey(Starting.ItemId);
+            TestTrue(TEXT("저장된 상대 장비의 외형과 수치 복원"), OpponentVisuals[SavedIndex].Asset == Visual.Asset && OpponentVisuals[SavedIndex].WeaponDamage == Visual.WeaponDamage);
         }
     }
     return true;

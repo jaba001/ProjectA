@@ -427,21 +427,10 @@ bool FPartySnapshotMatchRulesTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("A candidate past the last band is never matched"), Rules.GetWeight(1000, 599), 0.0f);
     TestEqual(TEXT("Extreme ratings cannot overflow the distance"), Rules.GetWeight(MIN_int32, MAX_int32), 0.0f);
 
-    TestEqual(TEXT("The baseline rating keeps the authored strength"), Rules.GetDummyLevelShift(1000), 0);
-    TestEqual(TEXT("Less than one step above the baseline does not shift"), Rules.GetDummyLevelShift(1099), 0);
-    TestEqual(TEXT("A full step above the baseline raises one row"), Rules.GetDummyLevelShift(1100), 1);
-    TestEqual(TEXT("Two and a half steps raise two rows"), Rules.GetDummyLevelShift(1250), 2);
-    TestEqual(TEXT("Less than one step below the baseline does not shift"), Rules.GetDummyLevelShift(901), 0);
-    TestEqual(TEXT("A full step below the baseline lowers one row"), Rules.GetDummyLevelShift(900), -1);
-    TestEqual(TEXT("The upward shift stops at the limit"), Rules.GetDummyLevelShift(5000), 3);
-    TestEqual(TEXT("The downward shift stops at the limit"), Rules.GetDummyLevelShift(-5000), -3);
-    TestEqual(TEXT("An extreme high rating cannot overflow"), Rules.GetDummyLevelShift(MAX_int32), 3);
-    TestEqual(TEXT("An extreme low rating cannot overflow"), Rules.GetDummyLevelShift(MIN_int32), -3);
-
     const FPartySnapshotMatchRules Neutral;
     TestTrue(TEXT("Rules without any numbers are valid"), Neutral.IsValid());
     TestEqual(TEXT("Without bands every rating draws evenly"), Neutral.GetWeight(MIN_int32, MAX_int32), 1.0f);
-    TestEqual(TEXT("Without a rating step a dummy never shifts"), Neutral.GetDummyLevelShift(MAX_int32), 0);
+
 
     FPartySnapshotMatchRules Invalid = Rules;
     Invalid.RatingBands[1].MaxDistance = Invalid.RatingBands[0].MaxDistance;
@@ -455,13 +444,6 @@ bool FPartySnapshotMatchRulesTest::RunTest(const FString& Parameters)
     Invalid = Rules;
     Invalid.RatingBands[2].Weight = std::numeric_limits<float>::quiet_NaN();
     TestFalse(TEXT("A non-finite weight is invalid"), Invalid.IsValid());
-    Invalid = Rules;
-    Invalid.DummyRatingPerLevel = -1;
-    TestFalse(TEXT("A negative rating step is invalid"), Invalid.IsValid());
-    Invalid = Rules;
-    Invalid.DummyMaxLevelShift = -1;
-    TestFalse(TEXT("A negative shift limit is invalid"), Invalid.IsValid());
-
     const FPartySnapshotMatchRules& ProjectRules = GetDefault<UProjectASnapshotMatchSettings>()->Rules;
     TestTrue(TEXT("The project's matching settings are valid"), ProjectRules.IsValid());
     TestTrue(TEXT("The project's settings match an opponent of equal rating"), ProjectRules.GetWeight(1000, 1000) > 0.0f);
@@ -475,12 +457,9 @@ bool FPartySnapshotMatchRatingTest::RunTest(const FString& Parameters)
     FSnapshotCatalogFixture Fixture;
     TStrongObjectPtr<UOpponentSnapshotCatalogDataAsset> KeepCatalog(Fixture.Catalog);
     const FPartySnapshotMatchRules Rules = SnapshotTests::MakeMatchRules();
-    const TArray<FRunLevelRule> LevelRules = SnapshotTests::MakeLevelRules();
     FPartySnapshotMatchRequest Request;
     Request.ProgressStage = 3;
     Request.Rating = 1000;
-    Request.PartySize = 1;
-    Request.Seed = 4242;
     const auto MakeCandidate = [&Fixture](const TCHAR* Id, int32 Stage, int32 Rating)
     {
         FPartySnapshotCandidate Candidate;
@@ -501,7 +480,7 @@ bool FPartySnapshotMatchRatingTest::RunTest(const FString& Parameters)
     FText Error;
     const auto Match = [&](const FPartySnapshotMatchRequest& InRequest, const TArray<FPartySnapshotCandidate>& Pool, const FPartySnapshotMatchRules& InRules, FPartySnapshotMatch& OutMatch)
     {
-        return UPartySnapshotSelectionLibrary::MatchOpponent(InRequest, Pool, Fixture.Catalog, InRules, LevelRules, Random, OutMatch, Error);
+        return UPartySnapshotSelectionLibrary::MatchOpponent(InRequest, Pool, Fixture.Catalog, InRules, Random, OutMatch, Error) == ESnapshotDraw::Selected;
     };
 
     // Weights 1 : 0.5 : 0.25 over 700 draws expect about 400, 200 and 100.
@@ -527,7 +506,7 @@ bool FPartySnapshotMatchRatingTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The match carries the complete published snapshot"), SnapshotTests::SameSnapshot(Selected.Snapshot, Mid.Snapshot));
     TestEqual(TEXT("The match records the stage"), Selected.ProgressStage, 3);
     TestEqual(TEXT("The match records the opponent's published rating"), Selected.Rating, 1150);
-    TestFalse(TEXT("A published opponent is not a dummy"), Selected.bDummy);
+    TestFalse(TEXT("게시 상대는 파티 복제를 사용하지 않는다"), Selected.IsPartyMirror());
     TestTrue(TEXT("A successful match clears the error"), Error.IsEmpty());
 
     // Several draws from one pool must all return the expected opponent.
@@ -587,24 +566,19 @@ bool FPartySnapshotMatchRatingTest::RunTest(const FString& Parameters)
         ExpectUntouched();
     };
     Rejects(Request, {Near, Near}, Rules, TEXT("Duplicate eligible snapshot IDs cannot bias the draw"));
-    Rejects(Request, {}, Rules, TEXT("A catalog that cannot host the dummy rejects an empty pool"));
-    Rejects(Request, {Outside, OtherStage}, Rules, TEXT("Out-of-band and other-stage candidates are never matched in place of the dummy"));
+    TestTrue(TEXT("적격 후보가 없으면 난수를 쓰지 않고 복제 경로로 분기한다"),
+        UPartySnapshotSelectionLibrary::MatchOpponent(Request, {Outside, OtherStage}, Fixture.Catalog, Rules, Random, Selected, Error) == ESnapshotDraw::NoCandidate);
+    ExpectUntouched();
+    TestTrue(TEXT("적격 후보 중복은 복제 경로로 넘어가지 않는다"),
+        UPartySnapshotSelectionLibrary::MatchOpponent(Request, {Near, Near}, Fixture.Catalog, Rules, Random, Selected, Error) == ESnapshotDraw::Rejected);
+    ExpectUntouched();
     FPartySnapshotMatchRequest Bad = Request;
     Bad.ProgressStage = 0;
     Rejects(Bad, {Near}, Rules, TEXT("Stage zero is not a PvP ordinal"));
     Bad.ProgressStage = INDEX_NONE;
     Rejects(Bad, {Near}, Rules, TEXT("An unspecified stage cannot match"));
-    Bad.ProgressStage = SnapshotDummy::MaxProgressStage + 1;
+    Bad.ProgressStage = 1000;
     Rejects(Bad, {Near}, Rules, TEXT("A stage past the supported range cannot match"));
-    Bad = Request;
-    Bad.PartySize = 0;
-    Rejects(Bad, {Near}, Rules, TEXT("An empty party cannot match"));
-    Bad.PartySize = 5;
-    Rejects(Bad, {Near}, Rules, TEXT("A party larger than four cannot match"));
-    Bad = Request;
-    Bad.FormationSlotCount = 2;
-    Bad.PartySize = 3;
-    Rejects(Bad, {Near}, Rules, TEXT("A party larger than the formation cannot match"));
     Bad = Request;
     Bad.FormationSlotCount = 5;
     Rejects(Bad, {Near}, Rules, TEXT("An unsupported formation slot count cannot match"));
@@ -613,120 +587,15 @@ bool FPartySnapshotMatchRatingTest::RunTest(const FString& Parameters)
     Rejects(Request, {Near}, Unordered, TEXT("Unordered rating bands cannot match"));
 
     const TArray<FPartySnapshotCandidate> NearOnly = {Near};
-    const TArray<FRunLevelRule> NoLevelRules;
-    Error = FText::GetEmpty();
-    TestFalse(TEXT("A missing catalog cannot match"), UPartySnapshotSelectionLibrary::MatchOpponent(Request, NearOnly, nullptr, Rules, LevelRules, Random, Selected, Error));
+    TestTrue(TEXT("카탈로그가 없으면 요청을 거절한다"), UPartySnapshotSelectionLibrary::MatchOpponent(Request, NearOnly, nullptr, Rules, Random, Selected, Error) == ESnapshotDraw::Rejected);
     ExpectUntouched();
-    Error = FText::GetEmpty();
-    TestFalse(TEXT("Missing level rules cannot match"), UPartySnapshotSelectionLibrary::MatchOpponent(Request, NearOnly, Fixture.Catalog, Rules, NoLevelRules, Random, Selected, Error));
-    ExpectUntouched();
-    return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPartySnapshotMatchDummyTest, "ProjectA.Snapshot.Match.DummyFallback", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FPartySnapshotMatchDummyTest::RunTest(const FString& Parameters)
-{
-    const TCHAR* CatalogPath = TEXT("/Game/User_JeHoon/Blueprint/DataAsset/Snapshots/DA_OpponentSnapshotCatalog.DA_OpponentSnapshotCatalog");
-    TStrongObjectPtr<UOpponentSnapshotCatalogDataAsset> Catalog(LoadObject<UOpponentSnapshotCatalogDataAsset>(nullptr, CatalogPath));
-    if (!TestTrue(TEXT("The trusted opponent catalog loads"), Catalog.IsValid())) return false;
-    const FPartySnapshotMatchRules Rules = SnapshotTests::MakeMatchRules();
-    const TArray<FRunLevelRule> LevelRules = SnapshotTests::MakeLevelRules();
-    FPartySnapshotMatchRequest Request;
-    Request.ProgressStage = 4;
-    Request.Rating = 1000;
-    Request.PartySize = 3;
-    Request.Seed = 4242;
-    FRandomStream Random(555);
-    FText Error = FText::FromString(TEXT("Previous error"));
-    // Matches against the production catalog and reports why a match failed.
-    // 실제 카탈로그로 매칭하며 실패하면 이유를 보고합니다.
-    const auto Match = [&](const FPartySnapshotMatchRequest& InRequest, const TArray<FPartySnapshotCandidate>& Pool, FPartySnapshotMatch& OutMatch)
-    {
-        if (UPartySnapshotSelectionLibrary::MatchOpponent(InRequest, Pool, Catalog.Get(), Rules, LevelRules, Random, OutMatch, Error)) return true;
-        AddError(FString::Printf(TEXT("Stage %d at rating %d found no opponent: %s"), InRequest.ProgressStage, InRequest.Rating, *Error.ToString()));
-        return false;
-    };
-
-    FPartySnapshotMatch Dummy;
-    if (!Match(Request, {}, Dummy)) return false;
-    TestTrue(TEXT("An empty pool falls back to a generated dummy"), Dummy.bDummy);
-    TestEqual(TEXT("The dummy records the stage"), Dummy.ProgressStage, 4);
-    TestEqual(TEXT("A dummy stands at the requester's rating"), Dummy.Rating, 1000);
-    TestEqual(TEXT("The dummy mirrors the original party size"), Dummy.Snapshot.Members.Num(), 3);
-    TestEqual(TEXT("At the baseline rating the dummy keeps its stage's level"), Dummy.Snapshot.SnapshotId, FName(TEXT("LocalDummy_Stage04_Level04")));
-    TestEqual(TEXT("The dummy carries the catalog's content version"), Dummy.Snapshot.ContentVersion, Catalog->ContentVersion);
-    TestEqual(TEXT("A dummy needs no draw, so the random stream is untouched"), Random.GetCurrentSeed(), 555);
-    TestTrue(TEXT("A successful fallback clears the error"), Error.IsEmpty());
-
-    // The requester's rating moves the dummy by level rows: one row per 100 points around 1000, three rows at most, never below the first row.
-    // 요청자 평점이 더미를 레벨 행 단위로 옮깁니다. 1000을 기준으로 100점마다 한 행, 최대 세 행이며 첫 행 아래로는 내려가지 않습니다.
-    struct FLevelCase
-    {
-        int32 Stage;
-        int32 Rating;
-        int32 Level;
-    };
-    const FLevelCase Cases[] = {{4, 1000, 4}, {4, 1250, 6}, {4, 1999, 7}, {4, 1099, 4}, {4, 901, 4}, {4, 900, 3}, {2, 0, 1}, {12, 1000, 12}, {10, 1300, 13}};
-    FSnapshotDummyItems Items;
-    for (const FLevelCase& Case : Cases)
-    {
-        FPartySnapshotMatchRequest Shifted = Request;
-        Shifted.ProgressStage = Case.Stage;
-        Shifted.Rating = Case.Rating;
-        FPartySnapshotMatch Leveled;
-        if (!Match(Shifted, {}, Leveled)) return false;
-        const FString Label = FString::Printf(TEXT("Stage %d at rating %d uses level %d"), Case.Stage, Case.Rating, Case.Level);
-        TestEqual(*Label, Leveled.Snapshot.SnapshotId, FName(*FString::Printf(TEXT("LocalDummy_Stage%02d_Level%02d"), Case.Stage, Case.Level)));
-        FPartySnapshot Expected;
-        Expected.ContentVersion = Catalog->ContentVersion;
-        const bool bBuilt = SnapshotDummy::Build(SnapshotTests::MakeDummyRequest(Case.Stage, 3, Request.Seed, Case.Level - Case.Stage), LevelRules, Items, Expected);
-        TestTrue(TEXT("The fallback is exactly the generator's dummy for the Run seed, stage, party size and level"), bBuilt && SnapshotTests::SameSnapshot(Expected, Leveled.Snapshot));
-    }
-
-    // A published opponent this catalog can spawn, built by the generator under its own ID.
-    // 이 카탈로그가 생성할 수 있는 게시 상대이며 생성기로 만들고 자체 ID를 붙입니다.
-    FPartySnapshotCandidate Published;
-    Published.Snapshot.SnapshotId = TEXT("PublishedOpponent");
-    Published.Snapshot.ContentVersion = Catalog->ContentVersion;
-    Published.ProgressStage = 4;
-    Published.Rating = 1080;
-    if (!TestTrue(TEXT("A publishable opponent builds"), SnapshotDummy::Build(SnapshotTests::MakeDummyRequest(4, 3, 99), LevelRules, Items, Published.Snapshot))) return false;
-    FPartySnapshotMatch Real;
-    if (!Match(Request, {Published}, Real)) return false;
-    TestFalse(TEXT("A published in-band opponent is preferred over a dummy"), Real.bDummy);
-    TestEqual(TEXT("The published opponent is returned"), Real.Snapshot.SnapshotId, FName(TEXT("PublishedOpponent")));
-    TestEqual(TEXT("The match records the published rating"), Real.Rating, 1080);
-
-    FPartySnapshotMatch Fallback;
-    FPartySnapshotMatchRequest AlreadyMet = Request;
-    AlreadyMet.ExcludedSnapshotIds = {TEXT("PublishedOpponent")};
-    if (!Match(AlreadyMet, {Published}, Fallback)) return false;
-    TestTrue(TEXT("When the only candidate was already met, a dummy takes its place"), Fallback.bDummy);
-    FPartySnapshotMatchRequest Distant = Request;
-    Distant.Rating = 1600;
-    if (!Match(Distant, {Published}, Fallback)) return false;
-    TestTrue(TEXT("When the only candidate is outside every rating band, a dummy takes its place"), Fallback.bDummy);
-    TestEqual(TEXT("That dummy is raised for the requester's rating"), Fallback.Snapshot.SnapshotId, FName(TEXT("LocalDummy_Stage04_Level07")));
-    FPartySnapshotMatchRequest Later = Request;
-    Later.ProgressStage = 5;
-    if (!Match(Later, {Published}, Fallback)) return false;
-    TestTrue(TEXT("A candidate from another stage is never used in place of a dummy"), Fallback.bDummy);
-
-    FPartySnapshotCandidate Second = Published;
-    Second.Snapshot.SnapshotId = TEXT("SecondPublished");
-    Second.Rating = 950;
-    const TArray<FPartySnapshotCandidate> Pool = {Published, Second};
-    FRandomStream FirstRandom(961);
-    FRandomStream ReplayRandom(961);
-    FPartySnapshotMatch First;
+    FRandomStream ReplayRandom = Random;
     FPartySnapshotMatch Replayed;
-    const bool bFirst = UPartySnapshotSelectionLibrary::MatchOpponent(Request, Pool, Catalog.Get(), Rules, LevelRules, FirstRandom, First, Error);
-    const bool bReplayed = UPartySnapshotSelectionLibrary::MatchOpponent(Request, Pool, Catalog.Get(), Rules, LevelRules, ReplayRandom, Replayed, Error);
-    if (!TestTrue(TEXT("Two published opponents can be drawn with a saved seed"), bFirst && bReplayed)) return false;
-    TestTrue(TEXT("The same request, pool and seed replay the same opponent"), FPartySnapshotMatch::StaticStruct()->CompareScriptStruct(&First, &Replayed, 0));
-    TestEqual(TEXT("Replay advances the random stream identically"), FirstRandom.GetCurrentSeed(), ReplayRandom.GetCurrentSeed());
-    TestNotEqual(TEXT("Drawing a published opponent consumes the seeded draw"), FirstRandom.GetCurrentSeed(), 961);
+    if (!Match(Request, Pool, Rules, Selected)) return false;
+    const ESnapshotDraw Replay = UPartySnapshotSelectionLibrary::MatchOpponent(Request, Pool, Fixture.Catalog, Rules, ReplayRandom, Replayed, Error);
+    TestTrue(TEXT("같은 시드와 후보는 같은 게시 상대를 선택한다"), Replay == ESnapshotDraw::Selected && SnapshotTests::SameSnapshot(Selected.Snapshot, Replayed.Snapshot));
+    TestEqual(TEXT("동일한 추첨은 난수를 같은 만큼 사용한다"), Random.GetCurrentSeed(), ReplayRandom.GetCurrentSeed());
+    TestNotEqual(TEXT("게시 상대 선택에 난수를 사용한다"), Random.GetCurrentSeed(), SeedBefore);
     return true;
 }
 

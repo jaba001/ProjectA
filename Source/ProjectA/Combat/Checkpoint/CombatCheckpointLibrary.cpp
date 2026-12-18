@@ -295,7 +295,7 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
         const UOpponentSnapshotCatalogDataAsset* Catalog = Cast<UOpponentSnapshotCatalogDataAsset>(Checkpoint.OpponentCatalog.TryLoad());
         // Validation and the per-unit build comparison below read the item catalog once between them.
         // 검증과 아래 유닛별 빌드 비교가 아이템 카탈로그를 합쳐서 한 번만 읽습니다.
-        FSnapshotItemCatalog ItemCatalog;
+        FSnapshotItemCatalog ItemCatalog(Party);
         if (!Catalog || Checkpoint.OpponentSnapshot.Members.Num() != EnemyCount || !Catalog->ValidateForEncounter(Checkpoint.OpponentSnapshot, 4, OutError, &ItemCatalog))
         {
             return false;
@@ -320,7 +320,7 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
                 || !Catalog->MatchesSavedUnitClass(Member, Unit.UnitClass)
                 || Unit.MaxHP != Build.Stats.MaxHP
                 || Unit.Speed != Build.Stats.Speed
-                || Unit.MaxMP != UPartySnapshotLibrary::ResolveMaxMP(Build.Stats)
+                || Unit.MaxMP != (Member.bPartyMirror ? Build.Stats.MaxMP : UPartySnapshotLibrary::ResolveMaxMP(Build.Stats))
                 || Unit.Skills.Num() != Build.Skills.Num())
             {
                 return false;

@@ -130,10 +130,30 @@ bool UPartySnapshotLibrary::ValidateSnapshot(const FPartySnapshot& Snapshot, FTe
             OutError = NSLOCTEXT("PartySnapshot", "RemovedSkill", "삭제된 스킬을 새 Snapshot에 포함할 수 없습니다.");
             return false;
         }
-        if (Member.EquipmentIds.Num() > 16 || !HasUniqueIdentifiers(Member.EquipmentIds) || (!Member.TacticsId.IsNone() && !IsStableIdentifier(Member.TacticsId)))
+        // A mirror can wear two copies of one dagger. Their slot tags must still be distinct.
+        // 복제 상대는 같은 단검 두 자루를 들 수 있지만 착용 슬롯은 서로 달라야 합니다.
+        const bool bMirror = Snapshot.Members[0].bPartyMirror;
+        if (Member.bPartyMirror != bMirror
+            || Member.EquipmentIds.Num() > 16
+            || Member.EquipmentSlots.Num() != (bMirror ? Member.EquipmentIds.Num() : 0)
+            || (!bMirror && !HasUniqueIdentifiers(Member.EquipmentIds))
+            || (!Member.TacticsId.IsNone() && !IsStableIdentifier(Member.TacticsId)))
         {
             OutError = NSLOCTEXT("PartySnapshot", "EquipmentTactics", "파티원의 장비 또는 전술 식별자가 올바르지 않습니다.");
             return false;
+        }
+        TSet<FGameplayTag> Slots;
+        for (int32 Index = 0; Index < Member.EquipmentSlots.Num(); ++Index)
+        {
+            const FGameplayTag Slot = Member.EquipmentSlots[Index];
+            if (!Slot.IsValid()
+                || Slots.Contains(Slot)
+                || !IsStableIdentifier(Member.EquipmentIds[Index]))
+            {
+                OutError = FText::FromString(TEXT("복제 상대의 장비나 착용 슬롯이 올바르지 않습니다."));
+                return false;
+            }
+            Slots.Add(Slot);
         }
         const auto InvalidId = [](FName Id) { return !Id.IsNone() && !IsStableIdentifier(Id); };
         const FCharacterAppearanceSelection& Style = Member.Appearance;

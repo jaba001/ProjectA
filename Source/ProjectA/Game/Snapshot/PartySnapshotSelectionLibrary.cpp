@@ -2,19 +2,11 @@
 
 #include "DataAsset/OpponentSnapshotCatalogDataAsset.h"
 #include "Game/Snapshot/PartySnapshotLibrary.h"
-#include "Game/Snapshot/SnapshotDummy.h"
 #include "Game/Snapshot/SnapshotLoadout.h"
 #include "Types/GameplayTagCandidateSelection.h"
 
 namespace
 {
-    enum class ESnapshotDraw : uint8
-    {
-        Selected,
-        NoCandidate,
-        Rejected
-    };
-
     bool ValidateSelectionRequest(const UOpponentSnapshotCatalogDataAsset* Catalog, int32 ProgressStage, int32 FormationSlotCount, FText& OutError)
     {
         OutError = NSLOCTEXT("SnapshotSelection", "InvalidRequest", "상대 후보 선정에 유효한 카탈로그·진행 단계·1~4개 배치 슬롯이 필요합니다.");
@@ -108,15 +100,14 @@ bool UPartySnapshotSelectionLibrary::LoadAndSelectOpponent(const TArray<FPartySn
     return SelectOpponent(Candidates, Catalog, ProgressStage, Query, FormationSlotCount, Random, OutSnapshot, OutError);
 }
 
-bool UPartySnapshotSelectionLibrary::MatchOpponent(const FPartySnapshotMatchRequest& Request, const TArray<FPartySnapshotCandidate>& Candidates, const UOpponentSnapshotCatalogDataAsset* Catalog,
-    const FPartySnapshotMatchRules& Rules, const TArray<FRunLevelRule>& LevelRules, FRandomStream& Random, FPartySnapshotMatch& OutMatch, FText& OutError)
+ESnapshotDraw UPartySnapshotSelectionLibrary::MatchOpponent(const FPartySnapshotMatchRequest& Request, const TArray<FPartySnapshotCandidate>& Candidates,
+    const UOpponentSnapshotCatalogDataAsset* Catalog, const FPartySnapshotMatchRules& Rules, FRandomStream& Random, FPartySnapshotMatch& OutMatch, FText& OutError)
 {
-    if (!ValidateSelectionRequest(Catalog, Request.ProgressStage, Request.FormationSlotCount, OutError)) return false;
-    OutError = NSLOCTEXT("SnapshotSelection", "InvalidMatchRequest", "상대 매칭에는 1 이상의 회차, 배치 슬롯 이하의 파티 인원, 오름차순 평점 밴드와 레벨 규칙이 필요합니다.");
-    const bool bValidStage = Request.ProgressStage >= 1 && Request.ProgressStage <= SnapshotDummy::MaxProgressStage;
-    const bool bValidParty = Request.PartySize >= 1 && Request.PartySize <= Request.FormationSlotCount;
-    const bool bValidRules = Rules.IsValid() && !LevelRules.IsEmpty();
-    if (!(bValidStage && bValidParty) || !bValidRules) return false;
+    if (!ValidateSelectionRequest(Catalog, Request.ProgressStage, Request.FormationSlotCount, OutError)) return ESnapshotDraw::Rejected;
+    OutError = FText::FromString(TEXT("상대 매칭에는 유효한 회차와 오름차순 평점 밴드가 필요합니다."));
+    if (Request.ProgressStage < 1
+        || Request.ProgressStage > 999
+        || !Rules.IsValid()) return ESnapshotDraw::Rejected;
 
     TSet<FName> Excluded;
     Excluded.Append(Request.ExcludedSnapshotIds);
@@ -126,36 +117,13 @@ bool UPartySnapshotSelectionLibrary::MatchOpponent(const FPartySnapshotMatchRequ
     };
     int32 SelectedIndex = INDEX_NONE;
     const ESnapshotDraw Draw = DrawCandidate(Candidates, *Catalog, Request.ProgressStage, Request.Query, Request.FormationSlotCount, RatingWeight, Random, SelectedIndex, OutError);
-    if (Draw == ESnapshotDraw::Rejected) return false;
+    if (Draw != ESnapshotDraw::Selected) return Draw;
 
     FPartySnapshotMatch Match;
     Match.ProgressStage = Request.ProgressStage;
-    if (Draw == ESnapshotDraw::Selected)
-    {
-        Match.Snapshot = Candidates[SelectedIndex].Snapshot;
-        Match.Rating = Candidates[SelectedIndex].Rating;
-    }
-    else
-    {
-        // The dummy is the last resort, so the exclusion list does not apply to it; it must still pass the trusted catalog.
-        // 더미는 마지막 수단이므로 제외 목록을 적용하지 않으며, 신뢰된 카탈로그 검증은 그대로 통과해야 합니다.
-        FSnapshotDummyRequest DummyRequest;
-        DummyRequest.ProgressStage = Request.ProgressStage;
-        DummyRequest.LevelShift = Rules.GetDummyLevelShift(Request.Rating);
-        DummyRequest.PartySize = Request.PartySize;
-        DummyRequest.Seed = Request.Seed;
-        FSnapshotDummyItems DummyItems;
-        Match.Snapshot.ContentVersion = Catalog->ContentVersion;
-        if (!SnapshotDummy::Build(DummyRequest, LevelRules, DummyItems, Match.Snapshot))
-        {
-            OutError = NSLOCTEXT("SnapshotSelection", "DummyBuild", "맞는 상대 후보가 없고 대체할 더미 상대도 만들지 못했습니다.");
-            return false;
-        }
-        if (!Catalog->ValidateForEncounter(Match.Snapshot, Request.FormationSlotCount, OutError)) return false;
-        Match.Rating = Request.Rating;
-        Match.bDummy = true;
-    }
+    Match.Snapshot = Candidates[SelectedIndex].Snapshot;
+    Match.Rating = Candidates[SelectedIndex].Rating;
     OutMatch = MoveTemp(Match);
     OutError = FText::GetEmpty();
-    return true;
+    return ESnapshotDraw::Selected;
 }

@@ -416,7 +416,7 @@ void AEncounterManager::FinishBackgroundPreparation(uint32 Generation)
             const FRunTargetState& Target = RunState->GetTargetRunState();
             const UOpponentSnapshotCatalogDataAsset* Catalog = Cast<UOpponentSnapshotCatalogDataAsset>(Target.OpponentCatalog.ResolveObject());
             const FPartySnapshot* Opponent = Target.FindPvpOpponent(CombatIndex);
-            FSnapshotItemCatalog ItemCatalog;
+            FSnapshotItemCatalog ItemCatalog(RunState->GetPartyMembers());
             if (Catalog && Opponent) for (const FPartySnapshotMember& Member : Opponent->Members)
             {
                 FSnapshotResolvedBuild Build;
@@ -799,7 +799,7 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
         else if (!UPartySnapshotLibrary::LoadSnapshot(Definition->OpponentSnapshotSlot, Snapshot, FlowMessage)) return false;
         // Validation and the builds spawned below read the item catalog once between them.
         // 검증과 아래에서 생성할 빌드가 아이템 카탈로그를 합쳐서 한 번만 읽습니다.
-        FSnapshotItemCatalog ItemCatalog;
+        FSnapshotItemCatalog ItemCatalog(bTargetSnapshot ? MakeConstArrayView(RunState->GetPartyMembers()) : TConstArrayView<FRunPartyMember>());
         if (!Definition->SnapshotCatalog->ValidateForEncounter(Snapshot, Arena->EnemyCoords.Num(), FlowMessage, &ItemCatalog))
         {
             return false;
@@ -960,7 +960,17 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
         if (!EnemyClass) return Reject(FString::Printf(TEXT("enemy %d has no unit class"), Index));
         TArray<TObjectPtr<USkillDefinitionDataAsset>> EnemySkills;
         if (FrozenRoster) EnemySkills.Add(Cast<USkillDefinitionDataAsset>((*FrozenRoster)[Index].Skill.TryLoad()));
-        ACombatGridTile* Tile = Member ? Arena->Grid->GetTileAtCoord(Arena->EnemyCoords[Member->FormationSlot]) : nullptr;
+        ACombatGridTile* Tile = nullptr;
+        if (Member && Member->bPartyMirror)
+        {
+            // Reflect the actual front or back row after the party's weapon-based deployment.
+            // 무기로 정해진 아군의 실제 전열·후열을 상대 진영에 대칭 배치합니다.
+            const AUnitBase* Ally = PartyActors.FindRef(Member->FormationSlot);
+            if (!Ally || !Ally->GetCurrentTile()) return Reject(TEXT("복제할 출전 위치가 없습니다."));
+            const FIntPoint Coord = Ally->GetCurrentTile()->GridCoord;
+            Tile = Arena->Grid->GetTileAtCoord(FIntPoint(Coord.X, 3 - Coord.Y));
+        }
+        else if (Member) Tile = Arena->Grid->GetTileAtCoord(Arena->EnemyCoords[Member->FormationSlot]);
         if (Member && (!Tile
             || Tile->GetOccupyingUnit()
             || Tile->GetTerritory() != ETileTerritory::Enemy)) return Reject(TEXT("invalid snapshot formation"));
@@ -982,7 +992,8 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
             // Opponents wear their items like the party: equipment stats, skills and meshes.
             // 상대도 파티처럼 아이템을 착용해 장비 능력치·스킬·메시를 적용합니다.
             const FSnapshotResolvedBuild& Build = SnapshotBuilds[Index];
-            if (!Unit->ConfigureProfession(Build.Stats.MaxHP, UPartySnapshotLibrary::ResolveMaxMP(Build.Stats), Build.Skills, Build.Stats.Speed, Build.Stats.Strength, Build.Stats.Intelligence)
+            const int32 MaxMP = Member->bPartyMirror ? Build.Stats.MaxMP : UPartySnapshotLibrary::ResolveMaxMP(Build.Stats);
+            if (!Unit->ConfigureProfession(Build.Stats.MaxHP, MaxMP, Build.Skills, Build.Stats.Speed, Build.Stats.Strength, Build.Stats.Intelligence)
                 || !Unit->CharacterEquipment || !Unit->CharacterEquipment->SetEquipment(Build.bHasLoadout, Build.Visuals))
             {
                 FlowMessage = NSLOCTEXT("EncounterManagerText", "M_4BEA5910", "Opponent Snapshot unit configuration failed. / 상대 스냅샷 유닛 설정에 실패했습니다.");
@@ -993,7 +1004,7 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
             // 적 아이템 판단은 미지원이므로 스냅샷 액터에는 암묵적인 회복 아이템을 지급하지 않습니다.
             Unit->HealingItemCount = 0;
             Unit->GetAbilitySystemComponent()->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), Build.Stats.CurrentHP);
-            Unit->SetCurrentMP(UPartySnapshotLibrary::ResolveCurrentMP(Build.Stats));
+            Unit->SetCurrentMP(Member->bPartyMirror ? Build.Stats.CurrentMP : UPartySnapshotLibrary::ResolveCurrentMP(Build.Stats));
         }
         else if (FrozenRoster)
         {

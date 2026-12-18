@@ -6,7 +6,6 @@
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunPveDifficultyTypes.h"
 #include "Game/Run/RunRecoveryTypes.h"
-#include "Game/Snapshot/SnapshotDummy.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -162,6 +161,7 @@ namespace
     bool ValidPolicy(const FRunTargetState& State)
     {
         const FRunLevelDesignState& Policy = State.LevelDesign;
+        if (Policy.SnapshotMirrorVersion < 0 || Policy.SnapshotMirrorVersion > 2) return false;
         if (Policy.MinimumEnemyCount < 1 || Policy.MinimumEnemyCount > 2) return false;
         if (Policy.QuestVersion >= 2 && Policy.MinimumEnemyCount != 2) return false;
         if (State.SchemaVersion != 1 || Policy.SchemaVersion != 1 || Policy.PartySize < 1 || Policy.PartySize > 4 || Policy.Catalog.IsEmpty() || Policy.Catalog.Num() > MaximumLevelDesignCatalogSize || Policy.Rules.Num() != GroupCount || State.Groups.Num() != GroupCount) return false;
@@ -226,7 +226,6 @@ namespace
         if (!ValidPolicy(State)) return false;
         TArray<FTargetRunGroup> Groups = State.Groups;
         FRandomStream Random(State.LevelDesign.Seed);
-        FSnapshotDummyItems DummyItems;
         for (int32 GroupIndex = 0; GroupIndex < GroupCount; ++GroupIndex)
         {
             const FRunLevelRule& Rule = State.LevelDesign.Rules[GroupIndex];
@@ -265,19 +264,8 @@ namespace
             Group.GoldChoices = {Rule.GoldMin, (Rule.GoldMin + Rule.GoldMax) / 2, Rule.GoldMax};
             Group.MaxHPGrowth = Rule.MaxHPGrowth;
             Group.SpeedGrowth = Rule.SpeedGrowth;
-            if (State.LevelDesign.SnapshotMirrorVersion == 1)
-            {
-                // Each group keeps the unshifted dummy of its stage. Runs that predate per-round matching fight it; later Runs match every round with the same generator plus a rating shift.
-                // Equipment is picked by the first build and then kept, so a Run made by Load wears the picks of its seed-zero validation build.
-                // 묶음마다 해당 회차의 보정 없는 더미를 둡니다. 회차별 매칭 이전 Run은 이 상대와 싸우고, 이후 Run은 같은 생성기에 평점 보정을 더해 회차마다 매칭합니다.
-                // 장비는 첫 빌드에서 고른 뒤 유지하므로 Load로 만든 Run은 시드 0 검증 빌드에서 고른 장비를 착용합니다.
-                FSnapshotDummyRequest DummyRequest;
-                DummyRequest.ProgressStage = GroupIndex + 1;
-                DummyRequest.PartySize = State.LevelDesign.PartySize;
-                DummyRequest.Seed = State.LevelDesign.Seed;
-                if (!SnapshotDummy::Build(DummyRequest, State.LevelDesign.Rules, DummyItems, Group.Opponent)) return false;
-                continue;
-            }
+            if (State.LevelDesign.SnapshotMirrorVersion == 2) Group.Opponent = FPartySnapshot();
+            if (State.LevelDesign.SnapshotMirrorVersion != 0) continue;
             Group.Opponent.Members.SetNum(ScaledCount(Rule.SnapshotCount, State.LevelDesign.PartySize));
             for (FPartySnapshotMember& Member : Group.Opponent.Members)
             {
@@ -465,7 +453,7 @@ bool RunLevelDesign::LoadFromStrings(FString Stats, FString Weights, FString Lev
     Candidate.LevelDesign.Seed = Seed;
     Candidate.LevelDesign.PartySize = PartySize;
     Candidate.LevelDesign.MinimumEnemyCount = 2;
-    Candidate.LevelDesign.SnapshotMirrorVersion = 1;
+    Candidate.LevelDesign.SnapshotMirrorVersion = 2;
     if (!ParseStats(MoveTemp(Stats), Candidate.LevelDesign.Catalog, OutError)
         || !ParseWeights(MoveTemp(Weights), Candidate.LevelDesign.Catalog, OutError)
         || !ParseLevels(MoveTemp(Levels), Candidate.LevelDesign.Rules, OutError)

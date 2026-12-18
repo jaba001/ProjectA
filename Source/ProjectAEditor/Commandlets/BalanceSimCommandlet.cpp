@@ -13,6 +13,7 @@
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunStateSubsystem.h"
+#include "Game/Snapshot/SnapshotLoadout.h"
 #include "GAS/Attribute/AS_Unit.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
@@ -24,10 +25,9 @@
 #include "Misc/ScopeExit.h"
 #include "Profession/ProfessionBase.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
-#include "DataAsset/OpponentSnapshotCatalogDataAsset.h"
-#include "Game/Snapshot/SnapshotDummy.h"
 #include "Types/ProjectARandom.h"
 #include "UI/MainMenu/CharacterPartyDraft.h"
+#include "Unit/CharacterEquipmentComponent.h"
 #include "Unit/UnitBase.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -174,39 +174,6 @@ namespace BalanceSim
         return Run.CanContinueAfterRewards();
     }
 
-    // Use a local candidate with the dummy's exact level, formation and weapons. Only the diagnostic candidate loses its armor.
-    // 모의전 후보만 방어구를 빼고 더미의 레벨과 배치, 무기를 그대로 사용합니다.
-    bool RegisterWeaponControl(URunStateSubsystem& Run, int32 CombatNumber)
-    {
-        const FRunTargetState& Target = Run.GetTargetRunState();
-        const UOpponentSnapshotCatalogDataAsset* Catalog = Cast<UOpponentSnapshotCatalogDataAsset>(Target.OpponentCatalog.TryLoad());
-        if (!Catalog || Target.PvpMatch.SchemaVersion != 1) return false;
-        FPartySnapshotCandidate Candidate;
-        Candidate.Snapshot.SnapshotId = TEXT("BalanceProbe_Weapons");
-        Candidate.Snapshot.ContentVersion = Catalog->ContentVersion;
-        Candidate.Rating = Target.PvpMatch.Rating;
-        Candidate.ProgressStage = Target.GetPvpStage(CombatNumber - 1);
-        FSnapshotDummyRequest Request;
-        Request.ProgressStage = Candidate.ProgressStage;
-        Request.PartySize = Target.LevelDesign.PartySize;
-        Request.Seed = Target.PvpMatch.DummySeed;
-        Request.LevelShift = Target.PvpMatch.Rules.GetDummyLevelShift(Candidate.Rating);
-        FSnapshotDummyItems Items;
-        if (!SnapshotDummy::Build(Request, Target.LevelDesign.Rules, Items, Candidate.Snapshot)) return false;
-        const FGameplayTag Armor = FGameplayTag::RequestGameplayTag(TEXT("Item.Armor"));
-        for (FPartySnapshotMember& Member : Candidate.Snapshot.Members)
-        {
-            const int32 Removed = Member.EquipmentIds.RemoveAll([&Items, Armor](FName Id)
-            {
-                const FRunItemDefinition* Item = Items.Get().FindByPredicate([Id](const FRunItemDefinition& Value) { return Value.ItemId == Id; });
-                return Item && Item->Tags.HasTag(Armor);
-            });
-            if (Removed == 0 || Member.EquipmentIds.IsEmpty()) return false;
-        }
-        Run.SetLocalSnapshotCandidates({Candidate});
-        return true;
-    }
-
     // No prefix combat is counted. Normal Run transactions still choose rewards, grow the party and match opponents.
     // 앞선 전투는 집계에서 빼고 실제 여정 절차로 보상 선택, 성장, 상대 배정을 처리합니다.
     bool AdvancePrefix(URunStateSubsystem& Run, AEncounterManager& Encounter, FRandomStream& Policy, FText& Error, FName Node, FGameplayTag Difficulty)
@@ -252,10 +219,7 @@ namespace BalanceSim
     bool WriteRoster(const FOptions& Options, const FString& Output, int32 Seed, int32 Number, const URunStateSubsystem& Run, AEncounterManager& Encounter, const FRosterResources& Carried)
     {
         const FPartySnapshot* Snapshot = Run.GetTargetRunState().FindPvpOpponent(Number - 1);
-        const bool bMeasured = Number == Options.StopAfter();
         if (Number % 2 == 0 && !Snapshot) return false;
-        const bool bControlledOpponent = Snapshot && Snapshot->SnapshotId == TEXT("BalanceProbe_Weapons");
-        if (bMeasured && Options.bWeaponsOnly != bControlledOpponent) return false;
         const ACombatRoundCoordinator* Round = Encounter.GetCombatManager()->GetRoundCoordinator();
         if (!Round) return false;
         int32 EnemyIndex = 0;
@@ -302,11 +266,20 @@ namespace BalanceSim
                 if (Options.bRefillMP && Unit->GetCurrentMP() != Unit->GetMaxMP()) return false;
             }
             for (FName Skill : Entry->SkillIds) Skills.Add(Skill.ToString());
+            TArray<FString> Visuals;
+            if (Unit->CharacterEquipment)
+            {
+                for (const FRunEquipmentVisual& Visual : Unit->CharacterEquipment->GetEquipment())
+                {
+                    Visuals.Add(FString::Printf(TEXT("%s:%s:%s"), *Visual.SlotTag.ToString(), *Visual.SocketName.ToString(), *Visual.Asset.ToString()));
+                }
+            }
             const TArray<FString> Row =
             {
                 LexToString(Seed), LexToString(Number), bAlly ? TEXT("Party") : TEXT("Enemy"), LexToString(Slot), ClassId.ToString(),
                 LexToString(BeforeHP), LexToString(Stats->GetHP()), LexToString(Stats->GetMaxHP()), LexToString(BeforeMP), LexToString(Unit->GetCurrentMP()), LexToString(Unit->GetMaxMP()),
-                LexToString(Stats->GetStrength()), LexToString(Stats->GetSpeed()), LexToString(Stats->GetIntelligence()), FString::Join(Items, TEXT("|")), FString::Join(Skills, TEXT("|"))
+                LexToString(Stats->GetStrength()), LexToString(Stats->GetSpeed()), LexToString(Stats->GetIntelligence()),
+                FString::Join(Items, TEXT("|")), FString::Join(Skills, TEXT("|")), FString::Join(Visuals, TEXT("|"))
             };
             if (!Append(Output / TEXT("units.csv"), Row)) return false;
         }
@@ -316,6 +289,8 @@ namespace BalanceSim
     bool RunOnce(const FOptions& Options, int32 Seed, const FString& Output)
     {
         ProjectARandom::FScopedBalanceSimulation Scope(Seed);
+        TArray<FRunPartyMember> Control;
+        TGuardValue<TConstArrayView<FRunPartyMember>> RestoreControl(FSnapshotItemCatalog::SimulationParty, TConstArrayView<FRunPartyMember>());
         UWorld* PreviousWorld = GWorld;
         ON_SCOPE_EXIT { GWorld = PreviousWorld; };
         GWorld = nullptr;
@@ -363,7 +338,6 @@ namespace BalanceSim
         FURL URL(nullptr, TEXT("/Game/User_JeHoon/LEVEL/Core/Town"), TRAVEL_Absolute);
         if (Run->PartyDefinition && Run->InitializeTargetRun(Draft.ExportParty(), Error) && GEngine->LoadMap(*Context, URL, nullptr, LoadError))
         {
-            if (Options.bWeaponsOnly && !RegisterWeaponControl(*Run, Options.StopAfter())) return false;
             UWorld* World = Context->World();
             GWorld = World;
             AEncounterManager* Encounter = nullptr;
@@ -456,6 +430,18 @@ namespace BalanceSim
                     {
                         Shop(*Run, *Encounter, Policy);
                         if (!Encounter->LeaveRunEncounter()) break;
+                        // Strip armor before the measured departure so the checkpoint validates the same equipment as the actors.
+                        // 목표 전투 출발 전에만 비교 파티에서 방어구를 벗겨 체크포인트가 액터와 같은 장비를 검증하게 합니다.
+                        if (Options.bWeaponsOnly && Run->GetCompletedNodes().Num() + 1 == Options.StopAfter())
+                        {
+                            Control = Run->GetPartyMembers();
+                            const FGameplayTag Armor = FGameplayTag::RequestGameplayTag(TEXT("Item.Armor"));
+                            for (FRunPartyMember& Member : Control)
+                            {
+                                Member.Equipment.Slots.RemoveAll([&Member, Armor](const FRunEquipmentSlot& Slot) { return Member.Items[Slot.ItemIndex].Tags.HasTag(Armor); });
+                            }
+                            FSnapshotItemCatalog::SimulationParty = MakeConstArrayView(Control);
+                        }
                         // A town shop closes to the overview. Depart once after the seeded building choice.
                         // 마을 상점에서 나오면 전경으로 돌아오므로 시드로 고른 건물 하나를 이용한 뒤 출발합니다.
                         if (Run->GetEncounterProgress().IsTownVisit()
@@ -588,7 +574,7 @@ int32 UBalanceSimCommandlet::Main(const FString& Params)
     const TArray<FString> UnitColumns =
     {
         TEXT("seed"), TEXT("combat_number"), TEXT("team"), TEXT("slot"), TEXT("class"), TEXT("carried_hp"), TEXT("hp"), TEXT("max_hp"), TEXT("carried_mp"), TEXT("mp"), TEXT("max_mp"),
-        TEXT("strength"), TEXT("speed"), TEXT("intelligence"), TEXT("equipment_ids"), TEXT("skills")
+        TEXT("strength"), TEXT("speed"), TEXT("intelligence"), TEXT("equipment_ids"), TEXT("skills"), TEXT("equipment_visuals")
     };
     if (!BalanceSim::Append(Output / TEXT("units.csv"), UnitColumns)) return 1;
     if (Options.StopAfter())

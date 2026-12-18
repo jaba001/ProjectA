@@ -5,7 +5,6 @@
 #include "Game/Run/RunTypes.h"
 #include "Game/Snapshot/PartySnapshotTypes.h"
 
-struct FRandomStream;
 class USkillDefinitionDataAsset;
 
 // A snapshot opponent wears catalog items by ID the same way a party member does.
@@ -22,9 +21,17 @@ struct PROJECTA_API FSnapshotResolvedBuild
 // 여러 상대 빌드를 해석하는 동안 아이템 기획 카탈로그를 한 번만 읽으며, 장비를 착용한 멤버가 있을 때만 읽습니다.
 struct PROJECTA_API FSnapshotItemCatalog
 {
+    explicit FSnapshotItemCatalog(TConstArrayView<FRunPartyMember> InParty = {}) : MirrorParty(InParty) {}
+
+#if WITH_EDITOR
+    static TConstArrayView<FRunPartyMember> SimulationParty;
+#endif
+    TConstArrayView<FRunPartyMember> GetMirrorParty() const;
     const TArray<FRunItemDefinition>* Get(FText& OutError);
+    bool ResolveMirror(const FPartySnapshotMember& Member, FSnapshotResolvedBuild& OutBuild, FText& OutError, bool bLoadMeshes) const;
 
 private:
+    TConstArrayView<FRunPartyMember> MirrorParty;
     TArray<FRunItemDefinition> Items;
     FText Error;
     bool bLoaded = false;
@@ -33,9 +40,6 @@ private:
 
 namespace SnapshotLoadout
 {
-    // Rarity tier 0..3 (White, Blue, Purple, Orange): profession weapons of that grade plus one armor piece per slot.
-    // 등급 단계 0..3(흰·파·보·주): 해당 등급의 직업 무기와 부위마다 방어구 하나를 고릅니다.
-    PROJECTA_API void PickItems(FName ClassId, int32 Tier, FRandomStream& Random, const TArray<FRunItemDefinition>& Catalog, TArray<FName>& OutItemIds);
     // Builds a temporary party member wearing the IDs that still exist; removed items are skipped.
     // 남아 있는 ID만 착용한 임시 파티원을 만들며 삭제된 아이템은 건너뜁니다.
     PROJECTA_API void BuildMember(const FPartySnapshotMember& Member, const TArray<FSoftObjectPath>& InnateSkills, const TArray<FRunItemDefinition>& Catalog, FRunPartyMember& OutMember);

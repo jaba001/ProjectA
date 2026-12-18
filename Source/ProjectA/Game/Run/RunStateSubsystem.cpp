@@ -158,7 +158,10 @@ void URunStateSubsystem::SetRatingProfileSlot(const FString& Slot)
 bool URunStateSubsystem::CanRateRun() const
 {
     const bool bSinglePlayer = !bManagedRun && RunIdentity.RunId.IsValid() && RunIdentity.OriginalParticipants.Num() == 1;
-    return !RatingSlot.IsEmpty() && bSinglePlayer && TargetRun.PvpMatch.SchemaVersion == 1;
+    return !RatingSlot.IsEmpty()
+        && bSinglePlayer
+        && TargetRun.PvpMatch.SchemaVersion == 1
+        && !TargetRun.PvpMatch.bUnratedLegacy;
 }
 
 int32 URunStateSubsystem::GetRunRatingDelta() const
@@ -654,6 +657,7 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
     int32 Created = 0;
     int32 Living = 0;
     if (!ValidateSaveParty(Save, *Catalog, Created, Living, OutError)) return false;
+    if (Save->TargetRun.SchemaVersion == 1 && !RunPvpMatch::Validate(Save->TargetRun, Progress, Save->Party, OutError)) return false;
     if (Save->TargetRun.LevelDesign.SchemaVersion == 1 && Save->TargetRun.LevelDesign.PartySize != Created) return false;
     const bool bCombat = Save->Phase == ERunPhase::Combat;
     if (!RunProgressRules::ValidatePhase(Progress, Created > 0, Living > 0) || (bCombat && !Format.bSupportsCombat) || (Format.bRequiresCombat && !bCombat))
@@ -794,14 +798,6 @@ bool URunStateSubsystem::CommitCombatCheckpoint(const FCombatCheckpointData& Che
     if (Checkpoint.Revision != CombatCheckpoint.Revision + 1 || (HasCombatCheckpoint() && Checkpoint.AttemptId != CombatCheckpoint.AttemptId)) return false;
     TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
     Save->CombatCheckpoint = Checkpoint;
-    if (IsTargetRun() && CompletedNodes.Num() % 2 != 0)
-    {
-        const FPartySnapshot* Opponent = TargetRun.FindPvpOpponent(CompletedNodes.Num());
-        if (!Opponent) return false;
-        Save->CombatCheckpoint.bHasOpponentSnapshot = true;
-        Save->CombatCheckpoint.OpponentCatalog = TargetRun.OpponentCatalog;
-        Save->CombatCheckpoint.OpponentSnapshot = *Opponent;
-    }
     for (FRunPartyMember& Member : Save->Party)
     {
         if (!Member.bCreated) continue;
@@ -958,6 +954,10 @@ bool URunStateSubsystem::LoadCheckpointInternal(bool bStandaloneOnly, FText& Out
     if (!ValidateContinuableSave(Save.Get(), bStandaloneOnly, OutError))
     {
         return false;
+    }
+    if (Save->TargetRun.LevelDesign.SchemaVersion == 1 && Save->TargetRun.LevelDesign.SnapshotMirrorVersion < 2)
+    {
+        if (!RunPvpMatch::UpgradeOpponents(*Save, OutError) || !ValidateSave(Save.Get(), OutError)) return false;
     }
     ApplySaveData(Save.Get());
     // A Run saved on its last result is already decided; settling is idempotent, so this only fills in a settlement the profile missed.
@@ -2059,7 +2059,7 @@ bool URunStateSubsystem::LeaveRunEncounter()
 
 bool URunStateSubsystem::AssignPvpOpponent(URunSaveGame& Save, FText& OutError) const
 {
-    return RunPvpMatch::Assign(Save.TargetRun, Save.CompletedNodes.Num(), LocalSnapshotCandidates, OutError);
+    return RunPvpMatch::Assign(Save.TargetRun, Save.CompletedNodes.Num(), LocalSnapshotCandidates, Save.Party, *GetPartyCatalog(), OutError);
 }
 
 bool URunStateSubsystem::IsPveQuestAvailable() const

@@ -3,12 +3,19 @@
 #include "CoreMinimal.h"
 #include "GameplayTagContainer.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
-#include "Game/Run/RunLevelDesignTypes.h"
 #include "Game/Snapshot/PartySnapshotMatchRules.h"
 #include "Game/Snapshot/PartySnapshotTypes.h"
 #include "PartySnapshotSelectionLibrary.generated.h"
 
 class UOpponentSnapshotCatalogDataAsset;
+
+UENUM(BlueprintType)
+enum class ESnapshotDraw : uint8
+{
+    Selected,
+    NoCandidate,
+    Rejected
+};
 
 // Local slots provide stored value data only; caller metadata is not online publication authority.
 // 로컬 슬롯은 저장된 값 데이터만 제공하며 호출자 메타데이터는 온라인 게시 권위가 아닙니다.
@@ -54,14 +61,6 @@ struct PROJECTA_API FPartySnapshotMatchRequest
     // 이 Run에서 이미 만났거나 요청자가 게시한 Snapshot이며 추첨하지 않습니다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Snapshot")
     TArray<FName> ExcludedSnapshotIds;
-
-    // Original party size of the Run and the equipment seed of the dummy generated when no candidate matches.
-    // Run의 원래 파티 인원과, 맞는 후보가 없을 때 생성하는 더미의 장비 시드입니다.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Snapshot")
-    int32 PartySize = 0;
-
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Snapshot")
-    int32 Seed = 0;
 };
 
 UCLASS()
@@ -80,11 +79,9 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Snapshot|Development")
     static bool LoadAndSelectOpponent(const TArray<FPartySnapshotSlotCandidate>& Slots, const UOpponentSnapshotCatalogDataAsset* Catalog, int32 ProgressStage, const FGameplayTagQuery& Query, int32 FormationSlotCount, UPARAM(ref) FRandomStream& Random, FPartySnapshot& OutSnapshot, FText& OutError);
 
-    // Pick the opponent of one PvP battle: a same-stage candidate drawn by rating-band weight, otherwise a generated dummy.
-    // The dummy depends only on the request and rules, so it does not consume the random stream. Failure preserves the output and the stream.
-    // PvP 한 판의 상대를 고릅니다. 같은 회차 후보를 평점 밴드 가중치로 추첨하고, 없으면 더미를 생성합니다.
-    // 더미는 요청과 규칙만으로 결정되어 난수를 쓰지 않습니다. 실패하면 출력과 난수 상태를 보존합니다.
+    // Only an empty draw allows the Run to mirror its party. Rejected requests keep the previous match and stream.
+    // 후보가 없을 때만 Run이 파티를 복제합니다. 거절된 요청은 이전 매칭과 난수 상태를 보존합니다.
     UFUNCTION(BlueprintCallable, Category = "Snapshot|Development")
-    static bool MatchOpponent(const FPartySnapshotMatchRequest& Request, const TArray<FPartySnapshotCandidate>& Candidates, const UOpponentSnapshotCatalogDataAsset* Catalog,
-        const FPartySnapshotMatchRules& Rules, const TArray<FRunLevelRule>& LevelRules, UPARAM(ref) FRandomStream& Random, FPartySnapshotMatch& OutMatch, FText& OutError);
+    static ESnapshotDraw MatchOpponent(const FPartySnapshotMatchRequest& Request, const TArray<FPartySnapshotCandidate>& Candidates, const UOpponentSnapshotCatalogDataAsset* Catalog,
+        const FPartySnapshotMatchRules& Rules, UPARAM(ref) FRandomStream& Random, FPartySnapshotMatch& OutMatch, FText& OutError);
 };
