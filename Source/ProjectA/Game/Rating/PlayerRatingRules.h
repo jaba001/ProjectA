@@ -34,8 +34,8 @@ struct FPlayerRatedMatch
     bool bWon = false;
 };
 
-// Rating change of the current Run for display: projected while the Run goes on, applied once it has ended.
-// 표시용 현재 Run의 평점 변동이며 Run 진행 중에는 예상값, Run이 끝나면 반영한 값입니다.
+// Rating values are available only after the profile has settled this Run.
+// 이 Run의 프로필 정산이 끝난 뒤에만 평점 값을 제공합니다.
 USTRUCT()
 struct PROJECTA_API FRunRatingView
 {
@@ -48,6 +48,9 @@ struct PROJECTA_API FRunRatingView
 
     UPROPERTY()
     bool bSettled = false;
+
+    UPROPERTY()
+    int32 PvpLosses = 0;
 
     UPROPERTY()
     int32 Before = 0;

@@ -110,8 +110,8 @@ struct PROJECTA_API FGameplayViewState
     UPROPERTY()
     int32 PvpWinsTarget = 0;
 
-    // Rating change of this Run: projected until the Run ends, then the applied one.
-    // 이 Run의 평점 변동이며 Run이 끝나기 전에는 예상값, 끝난 뒤에는 반영한 값입니다.
+    // The final result shows the rating change applied to the profile.
+    // 최종 결과창에서 프로필에 반영된 평점 변동을 표시합니다.
     UPROPERTY()
     FRunRatingView Rating;
 

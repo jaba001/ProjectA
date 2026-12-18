@@ -180,9 +180,13 @@ FRunRatingView URunStateSubsystem::GetRunRatingView() const
     FRunRatingView View;
     if (!CanRateRun()) return View;
     View.bRated = true;
-    View.bSettled = SettledRatingProfile.LastRunId == RunIdentity.RunId;
-    View.Before = View.bSettled ? SettledRatingProfile.LastBefore : TargetRun.PvpMatch.Rating;
-    View.Delta = View.bSettled ? SettledRatingProfile.LastAfter - SettledRatingProfile.LastBefore : GetRunRatingDelta();
+    if (SettledRatingProfile.LastRunId != RunIdentity.RunId) return View;
+    View.bSettled = true;
+    // All matched rounds are final at settlement, including the PvP loss that ended the Run.
+    // 정산 시 배정된 회차는 모두 끝났으며 Run을 끝낸 PvP 패배도 포함합니다.
+    View.PvpLosses = TargetRun.PvpMatch.Rounds.Num() - TargetRun.GetPvpWins(CompletedNodes.Num());
+    View.Before = SettledRatingProfile.LastBefore;
+    View.Delta = SettledRatingProfile.LastAfter - SettledRatingProfile.LastBefore;
     return View;
 }
 

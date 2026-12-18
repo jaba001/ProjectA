@@ -1245,8 +1245,8 @@ bool FTargetRunRatingSettlementTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("A Run without a profile is unrated"), Unrated.View().Rating.bRated);
     TestEqual(TEXT("An unrated Run is matched at the dummy baseline"), Unrated.Run->GetTargetRunState().PvpMatch.Rating, GetDefault<UProjectASnapshotMatchSettings>()->Rules.DummyBaselineRating);
 
-    // A rated Run starts at the profile's rating and only projects its change until it ends.
-    // 평점을 매기는 Run은 프로필 평점으로 시작하며 끝날 때까지 변동을 예상값으로만 보입니다.
+    // A rated Run uses the profile for matching and hides the rating until settlement.
+    // 평점을 매기는 Run은 매칭에 프로필을 사용하고 정산 전까지 평점을 숨깁니다.
     FTargetRunTransactionFixture Lost;
     Lost.Run->SetRatingProfileSlot(RatingSlot);
     if (!TestTrue(TEXT("A rated Run reaches the town before its first PvP"), ReachTargetFirstPvpTown(Lost))) return false;
@@ -1256,9 +1256,8 @@ bool FTargetRunRatingSettlementTest::RunTest(const FString& Parameters)
     FRunRatingView Rating = Lost.View().Rating;
     TestTrue(TEXT("The Run is rated"), Rating.bRated);
     TestFalse(TEXT("A Run in progress is not settled"), Rating.bSettled);
-    TestEqual(TEXT("The projection starts from the Run's rating"), Rating.Before, Start);
-    TestEqual(TEXT("A lost PvP projects its loss"), Rating.Delta, Rules.GetRunDelta(Start, MakeTargetRatedMatches(Start, 0, 1)));
-    TestFalse(TEXT("A PvP result shows the projection"), UEncounterResultWidget::MakeRatingLine(Lost.View()).IsEmpty());
+    TestEqual(TEXT("정산 전에는 평점 변동을 전달하지 않는다"), Rating.Delta, 0);
+    TestTrue(TEXT("PvP 패배 후 부활하면 MMR을 숨긴다"), UEncounterResultWidget::MakeRatingLine(Lost.View()).IsEmpty());
     TestFalse(TEXT("Nothing is written while the Run goes on"), UGameplayStatics::DoesSaveGameExist(RatingSlot, 0));
     if (!TestTrue(TEXT("The second tier's PvE is won"), Lost.Advance() && Lost.Fight(true))) return false;
     TestTrue(TEXT("A mid-Run PvE result shows no rating"), UEncounterResultWidget::MakeRatingLine(Lost.View()).IsEmpty());
@@ -1273,7 +1272,10 @@ bool FTargetRunRatingSettlementTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("An ended Run is settled"), Rating.bSettled);
     TestEqual(TEXT("The settlement starts from the profile's rating"), Rating.Before, Start);
     TestEqual(TEXT("Both lost rounds are applied down to the rating floor"), Rating.Delta, Rules.ClampRating(static_cast<int64>(Start) + LostDelta) - Start);
-    TestFalse(TEXT("The final result shows the applied rating"), UEncounterResultWidget::MakeRatingLine(Lost.View()).IsEmpty());
+    const FString LostSummary = UEncounterResultWidget::MakeRatingLine(Lost.View()).ToString();
+    TestTrue(TEXT("전멸 결과에 부활한 패배와 마지막 패배를 모두 표시한다"), LostSummary.Contains(TEXT("PvP 0승 2패")));
+    TestTrue(TEXT("전멸 결과에 실제 정산한 MMR을 표시한다"), LostSummary.Contains(TEXT("MMR")));
+    if (Rating.Delta == 0) TestTrue(TEXT("평점 하한에서는 실제 변동이 0임을 표시한다"), LostSummary.Contains(TEXT("±0")));
     if (!TestTrue(TEXT("The profile was written"), PlayerRatingProfile::Load(RatingSlot, Rules, Profile, Error))) return false;
     TestEqual(TEXT("The profile holds the new rating"), Profile.Rating, Rules.ClampRating(static_cast<int64>(Start) + LostDelta));
     TestTrue(TEXT("The profile remembers the Run"), Profile.SettledRuns.Contains(LostRunId));
@@ -1296,8 +1298,9 @@ bool FTargetRunRatingSettlementTest::RunTest(const FString& Parameters)
             if (!Won.ReloadBoundary(*this)) return false;
             TestFalse(TEXT("A reloaded Run is unrated until its profile is named"), Won.View().Rating.bRated);
             Won.Run->SetRatingProfileSlot(RatingSlot);
-            TestEqual(TEXT("Two won rounds are projected after the reload"), Won.View().Rating.Delta, Rules.GetRunDelta(NextStart, MakeTargetRatedMatches(NextStart, 2, 0)));
+            TestEqual(TEXT("이어하기 후에도 누적 승리의 예상 변동을 전달하지 않는다"), Won.View().Rating.Delta, 0);
         }
+        if (CombatIndex + 1 < CombatCount) TestTrue(TEXT("마지막 승리 전까지 모든 전투 결과에서 MMR을 숨긴다"), UEncounterResultWidget::MakeRatingLine(Won.View()).IsEmpty());
         if (CombatIndex + 1 < CombatCount && !TestTrue(TEXT("The next Run continues"), Won.Advance())) return false;
     }
     const int32 WonDelta = Rules.GetRunDelta(NextStart, MakeTargetRatedMatches(NextStart, FRunTargetState::PvpWinGoal, 0));
@@ -1305,10 +1308,49 @@ bool FTargetRunRatingSettlementTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The tenth win's result is the last one"), Won.Run->GetPhase() == ERunPhase::Result);
     TestTrue(TEXT("The Run is settled at its last result"), Rating.bSettled);
     TestEqual(TEXT("Ten wins are applied"), Rating.Delta, WonDelta);
+    const FString WonSummary = UEncounterResultWidget::MakeRatingLine(Won.View()).ToString();
+    TestTrue(TEXT("완주 결과에 전적과 MMR을 표시한다"), WonSummary.Contains(TEXT("PvP 10승 0패")) && WonSummary.Contains(TEXT("MMR")));
     if (!TestTrue(TEXT("The finished Run completes"), Won.Advance() && Won.Run->GetPhase() == ERunPhase::Complete)) return false;
     if (!TestTrue(TEXT("The profile loads after the Run"), PlayerRatingProfile::Load(RatingSlot, Rules, Profile, Error))) return false;
     TestEqual(TEXT("Completing does not apply the Run again"), Profile.Rating, Rules.ClampRating(static_cast<int64>(NextStart) + WonDelta));
     TestEqual(TEXT("Two Runs are settled"), Profile.SettledRuns.Num(), 2);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunRatingWipeTest, "ProjectA.Run.Target.Rating.WinsBeforeWipe", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTargetRunRatingWipeTest::RunTest(const FString& Parameters)
+{
+    const FPlayerRatingRules& Rules = GetDefault<UProjectAPlayerRatingSettings>()->Rules;
+    for (const bool bPvpWipe : {false, true})
+    {
+        const FString RatingSlot = TEXT("RatingWipeTest_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+        ON_SCOPE_EXIT
+        {
+            UGameplayStatics::DeleteGameInSlot(RatingSlot, 0);
+        };
+        FTargetRunTransactionFixture Fixture;
+        Fixture.Run->SetRatingProfileSlot(RatingSlot);
+        if (!TestTrue(TEXT("첫 PvP에서 목숨을 소모한다"), ReachTargetFirstPvpTown(Fixture) && Fixture.Fight(false))) return false;
+        for (int32 Win = 0; Win < 3; ++Win)
+        {
+            if (!TestTrue(TEXT("PvE에서 승리한다"), Fixture.Advance() && Fixture.Fight(true))) return false;
+            if (!TestTrue(TEXT("PvP에서 승리한다"), Fixture.Advance() && Fixture.Fight(true))) return false;
+        }
+        if (bPvpWipe && !TestTrue(TEXT("마지막 PvP 앞의 PvE에서 승리한다"), Fixture.Advance() && Fixture.Fight(true))) return false;
+        if (!TestTrue(TEXT("남은 목숨 없이 전멸한다"), Fixture.Advance() && Fixture.Fight(false))) return false;
+        const FGameplayViewState View = Fixture.View();
+        const int32 Losses = bPvpWipe ? 2 : 1;
+        const int32 Delta = Rules.GetRunDelta(Rules.InitialRating, MakeTargetRatedMatches(Rules.InitialRating, 3, Losses));
+        TestTrue(TEXT("전멸로 끝난 Run을 정산한다"), View.Phase == ERunPhase::Defeat && View.Rating.bSettled);
+        TestEqual(TEXT("전멸 전 승리와 PvP 패배만 평점에 반영한다"), View.Rating.Delta, Delta);
+        const FString Summary = UEncounterResultWidget::MakeRatingLine(View).ToString();
+        TestTrue(TEXT("최종 전멸이 PvP일 때만 패배가 늘어난다"), Summary.Contains(bPvpWipe ? TEXT("PvP 3승 2패") : TEXT("PvP 3승 1패")));
+        FPlayerRatingProfile Profile;
+        FText Error;
+        if (!TestTrue(TEXT("정산한 프로필을 불러온다"), PlayerRatingProfile::Load(RatingSlot, Rules, Profile, Error))) return false;
+        TestEqual(TEXT("프로필에 전멸 전 승수를 포함한 평점이 저장된다"), Profile.Rating, Rules.InitialRating + Delta);
+    }
     return true;
 }
 

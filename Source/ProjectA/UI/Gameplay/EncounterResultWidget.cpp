@@ -268,26 +268,17 @@ void UEncounterResultWidget::ShowResult(ECombatResult Result, const FText& Messa
 FText UEncounterResultWidget::MakeRatingLine(const FGameplayViewState& View)
 {
     const FRunRatingView& Rating = View.Rating;
-    if (!Rating.bRated) return FText::GetEmpty();
+    if (!Rating.bRated || !Rating.bSettled) return FText::GetEmpty();
     const FPlayerRatingRules& Rules = GetDefault<UProjectAPlayerRatingSettings>()->Rules;
     FNumberFormattingOptions Signed;
     Signed.AlwaysSign = true;
-    const FText Delta = Rating.Delta == 0 ? NSLOCTEXT("PlayerRating", "NoChange", "±0") : FText::AsNumber(Rating.Delta, &Signed);
-    if (Rating.bSettled)
-    {
-        // The Run is over: show the applied rating, and the rank change when the rank moved.
-        // Run이 끝났으므로 반영한 평점을 보이고 계급이 바뀌었으면 계급 변화도 보입니다.
-        const int32 After = Rating.Before + Rating.Delta;
-        const FText BeforeRank = Rules.GetRankText(Rating.Before);
-        const FText AfterRank = Rules.GetRankText(After);
-        const FText Rank = BeforeRank.EqualTo(AfterRank) ? AfterRank : FText::Format(NSLOCTEXT("PlayerRating", "RankChange", "{0} → {1}"), BeforeRank, AfterRank);
-        return FText::Format(NSLOCTEXT("PlayerRating", "Settled", "MMR {0} → {1} ({2}) · {3}"), FText::AsNumber(Rating.Before), FText::AsNumber(After), Delta, Rank);
-    }
-    // Mid-Run only a PvP result shows the projection; the rating itself moves once, when the Run ends.
-    // Run 도중에는 PvP 결과에서만 예상값을 보이며 평점은 Run이 끝날 때 한 번 바뀝니다.
-    const bool bPvpResult = View.Phase == ERunPhase::Result && !View.CompletedNodes.IsEmpty() && View.CompletedNodes.Num() % 2 == 0;
-    if (!bPvpResult) return FText::GetEmpty();
-    return FText::Format(NSLOCTEXT("PlayerRating", "Projected", "MMR {0} · {1} · 이번 Run 예상 변동 {2} (Run 종료 시 반영)"), FText::AsNumber(Rating.Before), Rules.GetRankText(Rating.Before), Delta);
+    const FText Delta = Rating.Delta == 0 ? FText::FromString(TEXT("±0")) : FText::AsNumber(Rating.Delta, &Signed);
+    const int32 After = Rating.Before + Rating.Delta;
+    const FText BeforeRank = Rules.GetRankText(Rating.Before);
+    const FText AfterRank = Rules.GetRankText(After);
+    const FText Rank = BeforeRank.EqualTo(AfterRank) ? AfterRank : FText::Format(FText::FromString(TEXT("{0} → {1}")), BeforeRank, AfterRank);
+    const FText Record = FText::Format(FText::FromString(TEXT("PvP {0}승 {1}패")), FText::AsNumber(View.PvpWins), FText::AsNumber(Rating.PvpLosses));
+    return FText::Format(FText::FromString(TEXT("{0}\nMMR {1} → {2} ({3})\n{4}")), Record, FText::AsNumber(Rating.Before), FText::AsNumber(After), Delta, Rank);
 }
 
 void UEncounterResultWidget::RefreshResult(const FGameplayViewState& View)

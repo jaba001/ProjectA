@@ -33,8 +33,8 @@ public:
 
     void ShowResult(ECombatResult Result, const FText& Message = FText::GetEmpty());
     void RefreshResult(const FGameplayViewState& View);
-    // Rating line of a result screen; empty when the Run is unrated or the result is a mid-Run PvE.
-    // 결과창의 평점 줄이며 평점을 매기지 않는 Run이거나 Run 도중의 PvE 결과면 비어 있습니다.
+    // Show the PvP record and rating only after settlement.
+    // 정산이 끝난 뒤에만 PvP 전적과 평점을 표시합니다.
     static FText MakeRatingLine(const FGameplayViewState& View);
     void SetContinueEnabled(bool bEnabled);
 
