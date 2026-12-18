@@ -641,8 +641,8 @@ bool FTargetRunExtraTierTest::RunTest(const FString& Parameters)
     TArray<int32> ExtraGold;
     TArray<int32> LastGold;
     if (!TestTrue(TEXT("Both the last authored PvE and the extra PvE resolve"), RunPveDifficulty::Resolve(Fixture.Run->GetTargetRunState(), BaseNodes, ExtraRoster, ExtraGold, Fixture.Error) && RunPveDifficulty::Resolve(Fixture.Run->GetTargetRunState(), BaseNodes - 2, LastRoster, LastGold, Fixture.Error))) return false;
-    if (!TestTrue(TEXT("연장 전투의 인원과 마지막 구간 보상 유지"), !ExtraRoster.IsEmpty()
-        && ExtraRoster.Num() == LastRoster.Num()
+    if (!TestTrue(TEXT("연장 전투는 미리 본 인원과 마지막 구간 보상 유지"), !ExtraRoster.IsEmpty()
+        && !LastRoster.IsEmpty()
         && ExtraRoster.Num() == Preview.Num()
         && ExtraGold == LastGold)) return false;
     TestTrue(TEXT("연장 구간의 골렘 선봉 유지"), LastRule.LeaderQuery.Matches(ExtraRoster[0].Tags));
@@ -1584,7 +1584,10 @@ bool FTargetRunPveDifficultyTransactionTest::RunTest(const FString& Parameters)
         const FRunPveDifficultyRule* Rule = Target.PveDifficulty.Rules.FindByPredicate([SelectedTag](const FRunPveDifficultyRule& Entry) { return Entry.DifficultyTag == SelectedTag; });
         TArray<FRunMonsterDefinition> Roster;
         TArray<int32> GoldChoices;
-        if (!TestTrue(TEXT("The chosen tag resolves its frozen combat roster and reward range"), Rule && RunPveDifficulty::Resolve(Target, 0, Roster, GoldChoices, Fixture.Error) && Roster.Num() == Target.Groups[0].EnemyRoster.Num() && GoldChoices.Num() == 3)) return false;
+        if (!TestTrue(TEXT("선택한 난이도로 실제 편성과 보상 범위를 결정"), Rule
+            && RunPveDifficulty::Resolve(Target, 0, Roster, GoldChoices, Fixture.Error)
+            && !Roster.IsEmpty()
+            && GoldChoices.Num() == 3)) return false;
         const FName SelectedArena = Rule->ArenaId;
         TestTrue(TEXT("Reselection resolves only the newly selected card's saved arena"), Fixture.Run->GetCurrentCombatArenaId(RetainedArena, Fixture.Error) && RetainedArena == (bGridArena ? NAME_None : SelectedArena));
         if (!TestEqual(TEXT("The selected saved curve retains all ten group references"), Rule->ReferenceHPByGroup.Num(), 10)) return false;
@@ -1594,18 +1597,32 @@ bool FTargetRunPveDifficultyTransactionTest::RunTest(const FString& Parameters)
         TArray<FTargetRunGroup> Choices;
         if (!TestTrue(TEXT("취소 전 저장으로 원래 세 편성 복원"), RunLevelDesign::BuildQuestGroups(BeforeMap->TargetRun, 0, Choices) && Choices.Num() == 3)) return false;
         const int32 Card = Target.PveDifficulty.Rules.IndexOfByPredicate([SelectedTag](const FRunPveDifficultyRule& Entry) { return Entry.DifficultyTag == SelectedTag; });
-        if (!TestTrue(TEXT("다시 고른 카드의 몬스터 수 유지"), Choices.IsValidIndex(Card) && Choices[Card].EnemyRoster.Num() == Roster.Num())) return false;
+        TArray<FRunPveDifficultyOffer> Preview;
+        if (!TestTrue(TEXT("다시 고른 카드의 몬스터 수 유지"), RunPveDifficulty::BuildOffers(BeforeMap->TargetRun, 0, Preview, Fixture.Error)
+            && Preview.IsValidIndex(Card)
+            && Choices.IsValidIndex(Card)
+            && Preview[Card].EnemyCount == Roster.Num())) return false;
         for (const FRunMonsterDefinition& Monster : Choices[Card].EnemyRoster) MaximumBaseHP = FMath::Max(MaximumBaseHP, Monster.MaxHP);
+        float ExpectedTotal = 0.f;
+        for (const FRunMonsterDefinition& Base : Choices[Card].EnemyRoster)
+        {
+            ExpectedTotal += FMath::CeilToFloat(static_cast<double>(FirstReferenceHP) * Base.MaxHP / MaximumBaseHP);
+        }
+        float ActualTotal = 0.f;
         for (int32 Index = 0; Index < Roster.Num(); ++Index)
         {
-            const FRunMonsterDefinition& Base = Choices[Card].EnemyRoster[Index];
-            const float ExpectedHP = static_cast<float>(FMath::CeilToFloat(static_cast<double>(FirstReferenceHP) * Base.MaxHP / MaximumBaseHP));
-            const float ExpectedSpeed = static_cast<float>(static_cast<double>(Base.Speed) * Rule->SpeedScale);
-            TestEqual(TEXT("선택한 난이도의 기준 체력을 적용"), Roster[Index].MaxHP, ExpectedHP);
-            TestEqual(TEXT("선택한 난이도의 속도 배율을 적용"), Roster[Index].Speed, ExpectedSpeed);
-            TestTrue(TEXT("선택한 편성의 몬스터와 클래스를 유지"), Roster[Index].MonsterId == Base.MonsterId && Roster[Index].UnitClass == Base.UnitClass);
-            TestTrue(TEXT("선택한 편성의 최대 MP와 스킬을 유지"), Roster[Index].MaxMP == Base.MaxMP && Roster[Index].Skill == Base.Skill);
+            const FRunMonsterDefinition& Actual = Roster[Index];
+            const auto* Base = Choices[Card].EnemyRoster.FindByPredicate([&Actual](const FRunMonsterDefinition& Source) { return Source.MonsterId == Actual.MonsterId; });
+            if (!TestNotNull(TEXT("선택한 카드의 종만 출전"), Base)) return false;
+            const float ExpectedSpeed = static_cast<float>(static_cast<double>(Base->Speed) * Rule->SpeedScale);
+            TestEqual(TEXT("선택한 난이도의 속도 배율을 적용"), Actual.Speed, ExpectedSpeed);
+            TestTrue(TEXT("표시한 개체별 능력치와 일치"), FRunMonsterDefinition::StaticStruct()->CompareScriptStruct(&Actual, &Preview[Card].EnemyRoster[Index], 0));
+            TestTrue(TEXT("선택한 종의 클래스·최대 MP·스킬을 유지"), Actual.UnitClass == Base->UnitClass
+                && Actual.MaxMP == Base->MaxMP
+                && Actual.Skill == Base->Skill);
+            ActualTotal += Actual.MaxHP;
         }
+        TestEqual(TEXT("편성 방식과 관계없이 난이도별 총 체력을 유지"), ActualTotal, ExpectedTotal);
         int32 MinimumGold = MAX_int32;
         int32 MaximumGold = 0;
         for (int32 Index = 0; Index < GoldChoices.Num(); ++Index)

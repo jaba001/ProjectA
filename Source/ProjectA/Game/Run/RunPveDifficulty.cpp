@@ -1,5 +1,6 @@
 #include "Game/Run/RunPveDifficulty.h"
 
+#include "Combat/Round/CombatRoundTypes.h"
 #include "Game/Encounter/CombatArenaEnvironment.h"
 #include "Game/Run/RunLevelDesign.h"
 #include "Game/Run/RunProgressRules.h"
@@ -146,6 +147,75 @@ namespace RunPveDifficultyInternal
         OutRoster = MoveTemp(Roster);
         OutGold = MoveTemp(Gold);
         if (OutHPScale) *OutHPScale = static_cast<float>(HPScale);
+        return true;
+    }
+
+    ERunPveFormation FormationForCard(const FRunLevelDesignState& Policy, int32 CombatIndex, int32 Card)
+    {
+        if (Policy.QuestVersion < 2) return ERunPveFormation::Standard;
+        // Shuffle only the three layouts. Leave the weighted species draw and other Run streams untouched.
+        // 세 편성의 순서만 섞어 종별 가중치 추첨과 다른 Run 난수 흐름을 보존합니다.
+        ERunPveFormation Forms[] = {ERunPveFormation::Standard, ERunPveFormation::Swarm, ERunPveFormation::Elite};
+        FRandomStream Random(static_cast<int32>(static_cast<uint32>(Policy.Seed) ^ (0x85ebca6bu * (1u + static_cast<uint32>(CombatIndex / 2)))));
+        for (int32 End = DifficultyCount - 1; End > 0; --End) Swap(Forms[End], Forms[Random.RandRange(0, End)]);
+        return Forms[Card];
+    }
+
+    bool ResolveCard(const FRunTargetState& State, int32 CombatIndex, int32 Card, const FTargetRunGroup& Group, FRunPveDifficultyOffer& Offer, TArray<int32>& Gold)
+    {
+        const int32 Stage = State.GetGroupIndex(CombatIndex);
+        const FRunPveDifficultyRule& Rule = State.PveDifficulty.Rules[Card];
+        TArray<FRunMonsterDefinition>& Roster = Offer.EnemyRoster;
+        if (!ScaleGroup(Group, Rule, Stage, State.PveDifficulty.HealthCurveVersion, Roster, Gold, &Offer.HPScale)) return false;
+        Offer.Formation = FormationForCard(State.LevelDesign, CombatIndex, Card);
+        for (const FRunMonsterDefinition& Monster : Roster) Offer.TotalEnemyHP += Monster.MaxHP;
+        if (Offer.Formation == ERunPveFormation::Standard) return true;
+        if (!State.LevelDesign.Rules.IsValidIndex(Stage)) return false;
+        const bool bLeader = !State.LevelDesign.Rules[Stage].LeaderQuery.IsEmpty();
+        if (Offer.Formation == ERunPveFormation::Elite)
+        {
+            // A required leader always fights alone. Otherwise promote the toughest selected monster.
+            // 필수 선봉이 있으면 그 개체가 단독 출전하고, 없으면 뽑힌 종 중 체력이 가장 높은 종을 선발합니다.
+            int32 Champion = 0;
+            if (!bLeader)
+            {
+                for (int32 Index = 1; Index < Roster.Num(); ++Index)
+                {
+                    if (Roster[Index].MaxHP > Roster[Champion].MaxHP) Champion = Index;
+                }
+            }
+            if (!UnitDataRules::IsValidMaxHP(Offer.TotalEnemyHP)) return false;
+            Roster.Swap(0, Champion);
+            Roster.SetNum(1);
+            Roster[0].MaxHP = Offer.TotalEnemyHP;
+            return true;
+        }
+
+        // Keep one mandatory leader and divide each species' health among its copies.
+        // 필수 선봉은 한 마리만 유지하고 나머지 종의 체력을 각 종의 개체 수에 맞춰 나눕니다.
+        const int32 First = bLeader ? 1 : 0;
+        const int32 Kinds = Roster.Num() - First;
+        if (Kinds <= 0) return false;
+        const int32 Count = FMath::Clamp(2 + State.LevelDesign.PartySize + Roster.Num(), 5, CombatRoundRules::MaxPveEnemies);
+        TArray<FRunMonsterDefinition> Swarm;
+        Swarm.Reserve(Count);
+        if (bLeader) Swarm.Add(Roster[0]);
+        for (int32 Index = First; Index < Roster.Num(); ++Index)
+        {
+            const int32 Copies = 1 + (Count - Index - 1) / Kinds;
+            const float HP = Roster[Index].MaxHP;
+            const float Share = HP < Copies ? HP / Copies : FMath::FloorToFloat(HP / Copies);
+            float Remainder = HP - Share * Copies;
+            for (int32 Copy = 0; Copy < Copies; ++Copy)
+            {
+                FRunMonsterDefinition& Monster = Swarm.Add_GetRef(Roster[Index]);
+                const float Extra = FMath::Clamp(Remainder, 0.f, 1.f);
+                Monster.MaxHP = Share + Extra;
+                Remainder -= Extra;
+                if (!UnitDataRules::IsValidMaxHP(Monster.MaxHP)) return false;
+            }
+        }
+        Roster = MoveTemp(Swarm);
         return true;
     }
 
@@ -326,7 +396,9 @@ bool RunPveDifficulty::Resolve(const FRunTargetState& State, int32 CombatIndex, 
         if (Card == INDEX_NONE) return false;
         if (State.LevelDesign.QuestVersion != 0 && !RunLevelDesign::BuildQuestGroups(State, CombatIndex, Quests)) return false;
         const FTargetRunGroup& SelectedGroup = Quests.IsEmpty() ? Group : Quests[Card];
-        if (!RunPveDifficultyInternal::ScaleGroup(SelectedGroup, State.PveDifficulty.Rules[Card], GroupIndex, State.PveDifficulty.HealthCurveVersion, OutRoster, OutGoldChoices)) return false;
+        FRunPveDifficultyOffer Offer;
+        if (!RunPveDifficultyInternal::ResolveCard(State, CombatIndex, Card, SelectedGroup, Offer, OutGoldChoices)) return false;
+        OutRoster = MoveTemp(Offer.EnemyRoster);
     }
     OutError = FText::GetEmpty();
     return true;
@@ -370,18 +442,15 @@ bool RunPveDifficulty::BuildOffers(const FRunTargetState& State, int32 CombatInd
     for (const FRunPveDifficultyRule& Rule : State.PveDifficulty.Rules)
     {
         const FTargetRunGroup& Group = Quests.IsEmpty() ? State.Groups[GroupIndex] : Quests[Offers.Num()];
-        TArray<FRunMonsterDefinition> Roster;
         TArray<int32> Gold;
-        float HPScale = 1.f;
-        if (!RunPveDifficultyInternal::ScaleGroup(Group, Rule, GroupIndex, State.PveDifficulty.HealthCurveVersion, Roster, Gold, &HPScale)) return false;
         FRunPveDifficultyOffer Offer;
+        if (!RunPveDifficultyInternal::ResolveCard(State, CombatIndex, Offers.Num(), Group, Offer, Gold)) return false;
         Offer.DifficultyTag = Rule.DifficultyTag;
         Offer.DisplayName = Rule.DisplayName;
         Offer.ArenaId = Rule.ArenaId;
-        Offer.HPScale = HPScale;
         Offer.SpeedScale = Rule.SpeedScale;
         Offer.GoldScale = Rule.GoldScale;
-        Offer.EnemyCount = Roster.Num();
+        Offer.EnemyCount = Offer.EnemyRoster.Num();
         Offer.GoldMin = Gold[0];
         Offer.GoldMax = Gold[0];
         for (int32 Value : Gold)
@@ -389,8 +458,6 @@ bool RunPveDifficulty::BuildOffers(const FRunTargetState& State, int32 CombatInd
             Offer.GoldMin = FMath::Min(Offer.GoldMin, Value);
             Offer.GoldMax = FMath::Max(Offer.GoldMax, Value);
         }
-        for (const FRunMonsterDefinition& Monster : Roster) Offer.TotalEnemyHP += Monster.MaxHP;
-        Offer.EnemyRoster = MoveTemp(Roster);
         Offers.Add(MoveTemp(Offer));
     }
     OutOffers = MoveTemp(Offers);

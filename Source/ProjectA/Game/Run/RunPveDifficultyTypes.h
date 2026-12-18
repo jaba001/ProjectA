@@ -53,6 +53,14 @@ struct PROJECTA_API FRunPveDifficultyState
     TArray<FGameplayTag> SelectedTags;
 };
 
+UENUM(BlueprintType)
+enum class ERunPveFormation : uint8
+{
+    Standard,
+    Swarm,
+    Elite
+};
+
 // Preview only derived values; the server still validates the requested difficulty tag.
 // 파생 값만 미리 표시하며 요청한 난이도 태그는 서버가 검증합니다.
 USTRUCT(BlueprintType)
@@ -68,6 +76,8 @@ struct PROJECTA_API FRunPveDifficultyOffer
     FName ArenaId;
     UPROPERTY(BlueprintReadOnly)
     TArray<FRunMonsterDefinition> EnemyRoster;
+    UPROPERTY(BlueprintReadOnly)
+    ERunPveFormation Formation = ERunPveFormation::Standard;
     UPROPERTY(BlueprintReadOnly)
     float HPScale = 1.f;
     UPROPERTY(BlueprintReadOnly)

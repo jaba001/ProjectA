@@ -6,6 +6,16 @@
 
 class ACombatGridTile;
 
+// Replicate deployment visibility as one value so both sides change together.
+// 양 진영의 배치 표시를 하나의 값으로 복제해 동시에 전환합니다.
+UENUM()
+enum class ECombatGridDisplay : uint8
+{
+    Hidden,
+    PlayerOnly,
+    Both
+};
+
 // Actor that generates and queries the combat grid.
 // 전투 그리드를 생성하고 조회하는 액터입니다.
 UCLASS()
@@ -28,11 +38,11 @@ protected:
 private:
     // Keep visibility consistent for tiles that arrive after the manager.
     // 매니저보다 늦게 도착하는 타일도 같은 표시 상태를 유지합니다.
-    UPROPERTY(ReplicatedUsing = OnRep_GridActive)
-    bool bGridActive = true;
+    UPROPERTY(ReplicatedUsing = OnRep_GridDisplay)
+    ECombatGridDisplay GridDisplay = ECombatGridDisplay::Both;
 
     UFUNCTION()
-    void OnRep_GridActive();
+    void OnRep_GridDisplay();
 
     UPROPERTY(EditAnywhere, Category = "CombatGrid")
     TSubclassOf<ACombatGridTile> TileClass;
@@ -59,8 +69,9 @@ public:
     void GenerateGrid();
 
     void ClearOccupancy();
-    bool IsGridActive() const { return bGridActive; }
-    void SetGridActive(bool bActive);
+    bool IsGridActive() const { return GridDisplay != ECombatGridDisplay::Hidden; }
+    void SetGridActive(bool bActive, bool bShowEnemy = true);
+    void ApplyTileVisibility(ACombatGridTile* Tile) const;
     void DestroyGrid();
 
     // Index replicated tile actors without creating client-side grid actors.

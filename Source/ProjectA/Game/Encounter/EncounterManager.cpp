@@ -43,7 +43,7 @@
 
 namespace
 {
-    ACombatGridTile* FindInitialFormationTile(ACombatGridManager* Grid, bool bEnemy, FIntPoint Anchor, const TArray<TObjectPtr<USkillDefinitionDataAsset>>& Skills)
+    bool PrefersFront(const TArray<TObjectPtr<USkillDefinitionDataAsset>>& Skills, bool bDefaultFront)
     {
         bool bMelee = false;
         bool bRanged = false;
@@ -60,13 +60,21 @@ namespace
         }
         // Melee equipment takes priority in mixed loadouts; unclassified units retain their authored depth.
         // 혼합 장비는 근접을 우선하며 분류 태그가 없는 유닛은 작성된 열을 유지합니다.
-        const int32 PreferredY = bMelee ? (bEnemy ? 2 : 1) : bRanged ? (bEnemy ? 3 : 0) : Anchor.Y;
+        if (bMelee) return true;
+        return !bRanged && bDefaultFront;
+    }
+
+    ACombatGridTile* FindPlayerFormationTile(ACombatGridManager* Grid, FIntPoint Anchor, const TArray<TObjectPtr<USkillDefinitionDataAsset>>& Skills)
+    {
+        const int32 PreferredY = PrefersFront(Skills, Anchor.Y == 1) ? 1 : 0;
         TArray<ACombatGridTile*> Candidates;
         for (const TPair<FIntPoint, ACombatGridTile*>& Entry : Grid->TileMap)
         {
             ACombatGridTile* Tile = Entry.Value;
-            if (!IsValid(Tile) || Tile->GetOccupyingUnit() || Tile->GetTerritory() != (bEnemy ? ETileTerritory::Enemy : ETileTerritory::Player)) continue;
-            if (CombatRoundRules::IsOwnTerritory(bEnemy, Tile->GridCoord)) Candidates.Add(Tile);
+            if (!IsValid(Tile)
+                || Tile->GetOccupyingUnit()
+                || Tile->GetTerritory() != ETileTerritory::Player) continue;
+            if (CombatRoundRules::IsOwnTerritory(false, Tile->GridCoord)) Candidates.Add(Tile);
         }
         // Exhaust the preferred row before using the other row, preserving the authored lane when available.
         // 선호 열을 먼저 채운 뒤 다른 열을 사용하며 가능하면 작성된 가로 위치를 유지합니다.
@@ -581,6 +589,7 @@ bool AEncounterManager::RestoreSavedCombat(const FRunAccountId& HostAccount, FTe
     };
     FName ArenaId;
     if (!RunState->GetCurrentCombatArenaId(ArenaId, OutError) || !Arena->ApplyEnvironment(ArenaId, OutError) || !Arena->PrepareArena(OutError)) return FailRestore();
+    Arena->SetWorldPveEnemies(Checkpoint.bWorldPveEnemies);
     FActorSpawnParameters Params;
     Params.Owner = this;
     Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -615,7 +624,7 @@ bool AEncounterManager::RestoreSavedCombat(const FRunAccountId& HostAccount, FTe
         Unit->GetAbilitySystemComponent()->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), Saved.HP);
         if (!Unit->SetCurrentMP(Saved.MP)) return FailRestore();
         if (Saved.bDead) Unit->Die();
-        else Unit->SetCurrentTile(Tile);
+        else if (Tile) Unit->SetCurrentTile(Tile);
     }
     CombatManager->SetCombatGrid(Arena->Grid);
     TArray<AUnitBase*> Units;
@@ -775,7 +784,7 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
         if (!RunPveDifficulty::Resolve(Target, RunState->GetCompletedNodes().Num(), ResolvedRoster, GoldChoices, FlowMessage)) return false;
         // Populate the transient encounter from the same resolved card as the combat attributes.
         // 전투 능력치와 같은 카드에서 해석한 클래스로 임시 인카운터를 구성합니다.
-        if (Target.LevelDesign.QuestVersion == 1)
+        if (Target.LevelDesign.QuestVersion != 0)
         {
             for (const FRunMonsterDefinition& Monster : ResolvedRoster) Definition->EnemyUnitClasses.Add(Monster.UnitClass.TryLoadClass<AEnemyUnit>());
         }
@@ -792,10 +801,33 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
             }
         }
     }
-    if (!bUseSnapshot
-        && (Definition->EnemyUnitClasses.IsEmpty() || Definition->EnemyUnitClasses.Num() > Arena->EnemyCoords.Num()))
+    Arena->SetWorldPveEnemies(!bUseSnapshot);
+    TArray<FVector> SpawnPositions;
+    TArray<int32> PositionOrder;
+    if (!bUseSnapshot)
     {
-        return Reject(FString::Printf(TEXT("%d enemy classes do not fit the arena's %d enemy coordinates"), Definition->EnemyUnitClasses.Num(), Arena->EnemyCoords.Num()));
+        double Radius = 0.0;
+        TArray<int32> BackLine;
+        for (int32 Index = 0; Index < Definition->EnemyUnitClasses.Num(); ++Index)
+        {
+            const TSubclassOf<AEnemyUnit> EnemyClass = Definition->EnemyUnitClasses[Index];
+            if (!EnemyClass) return Reject(FString::Printf(TEXT("enemy %d has no unit class"), Index));
+            const AEnemyUnit* Defaults = EnemyClass->GetDefaultObject<AEnemyUnit>();
+            Radius = FMath::Max(Radius, static_cast<double>(Defaults->GetCapsuleComponent()->GetScaledCapsuleRadius()));
+            TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills;
+            if (FrozenRoster) Skills.Add(Cast<USkillDefinitionDataAsset>((*FrozenRoster)[Index].Skill.TryLoad()));
+            else Skills = Defaults->GetEquippedSkillDataAssets();
+            if (PrefersFront(Skills, true)) PositionOrder.Add(Index);
+            else BackLine.Add(Index);
+        }
+        // Move only starting positions. The frozen order identifies enemies in checkpoints and rewards.
+        // 시작 위치만 역할에 따라 나누고 체크포인트와 보상에서 적을 식별하는 편성 순서는 유지합니다.
+        PositionOrder.Append(BackLine);
+        if (!Arena->BuildPveSpawnPositions(PositionOrder.Num(), Radius, SpawnPositions))
+        {
+            FlowMessage = FText::FromString(TEXT("적 무리를 배치할 수 없습니다. 전장의 PvE 시작 영역과 적 크기를 확인하세요."));
+            return false;
+        }
     }
     FActorSpawnParameters Params;
     Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -824,7 +856,7 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
             if (!Member.InnateSkills.Contains(FSoftObjectPath(Skill))) FormationSkills.Add(Skill);
         }
         if (FormationSkills.IsEmpty()) FormationSkills = MemberSkills;
-        ACombatGridTile* Tile = FindInitialFormationTile(Arena->Grid, false, Arena->PlayerCoords[Member.SlotIndex], FormationSkills);
+        ACombatGridTile* Tile = FindPlayerFormationTile(Arena->Grid, Arena->PlayerCoords[Member.SlotIndex], FormationSkills);
         TSubclassOf<APlayerUnit> UnitClass = Profession.CombatClass;
         if (!Tile || Tile->GetOccupyingUnit() || Tile->GetTerritory() != ETileTerritory::Player || !UnitClass)
         {
@@ -874,20 +906,17 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
     for (int32 Index = 0; Index < EnemyCount; ++Index)
     {
         const FPartySnapshotMember* Member = bUseSnapshot ? &Snapshot.Members[Index] : nullptr;
-        const int32 FormationSlot = Member ? Member->FormationSlot : Index;
         TSubclassOf<AEnemyUnit> EnemyClass = Member ? Definition->SnapshotCatalog->EnemyClasses.FindRef(Member->ClassId) : Definition->EnemyUnitClasses[Index];
         if (!EnemyClass) return Reject(FString::Printf(TEXT("enemy %d has no unit class"), Index));
         TArray<TObjectPtr<USkillDefinitionDataAsset>> EnemySkills;
         if (FrozenRoster) EnemySkills.Add(Cast<USkillDefinitionDataAsset>((*FrozenRoster)[Index].Skill.TryLoad()));
-        else if (!Member) EnemySkills = EnemyClass->GetDefaultObject<AEnemyUnit>()->GetEquippedSkillDataAssets();
-        // Saved opponent formations are authoritative; only newly placed PvE enemies use role preferences.
-        // 저장된 상대 배치는 그대로 사용하며 새로 배치하는 PvE 적에게만 역할별 선호 열을 적용합니다.
-        ACombatGridTile* Tile = Member ? Arena->Grid->GetTileAtCoord(Arena->EnemyCoords[FormationSlot]) : FindInitialFormationTile(Arena->Grid, true, Arena->EnemyCoords[FormationSlot], EnemySkills);
-        if (!Tile || Tile->GetOccupyingUnit() || Tile->GetTerritory() != ETileTerritory::Enemy || !EnemyClass)
-        {
-            return Reject(FString::Printf(TEXT("enemy %d (%s) has no free enemy tile at formation slot %d"), Index, *EnemyClass->GetName(), FormationSlot));
-        }
-        AEnemyUnit* Unit = GetWorld()->SpawnActor<AEnemyUnit>(EnemyClass, Tile->GetActorLocation() + FVector(0.f, 0.f, 100.f), FRotator(0.f, -90.f, 0.f), Params);
+        ACombatGridTile* Tile = Member ? Arena->Grid->GetTileAtCoord(Arena->EnemyCoords[Member->FormationSlot]) : nullptr;
+        if (Member && (!Tile
+            || Tile->GetOccupyingUnit()
+            || Tile->GetTerritory() != ETileTerritory::Enemy)) return Reject(TEXT("invalid snapshot formation"));
+        const FVector Ground = Tile ? Tile->GetActorLocation() : SpawnPositions[PositionOrder.IndexOfByKey(Index)];
+        const double HalfHeight = EnemyClass->GetDefaultObject<AEnemyUnit>()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+        AEnemyUnit* Unit = GetWorld()->SpawnActor<AEnemyUnit>(EnemyClass, Ground + FVector(0.f, 0.f, HalfHeight), FRotator(0.f, -90.f, 0.f), Params);
         if (!Unit)
         {
             return Reject(FString::Printf(TEXT("enemy %d could not spawn %s"), Index, *EnemyClass->GetName()));
@@ -928,11 +957,11 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
             }
             Unit->RuntimeCharacterName = Monster.DisplayName;
         }
-        // Match each enemy body's capsule to the tile so shorter monsters do not float at the fixed spawn height.
-        // 작은 몬스터가 고정 생성 높이에서 뜨지 않도록 각 적 몸체의 캡슐 높이를 타일에 맞춥니다.
-        Unit->SetActorLocation(Tile->GetActorLocation() + FVector(0.f, 0.f, Unit->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()), false, nullptr, ETeleportType::TeleportPhysics);
+        // Align the actual capsule after Blueprint construction, including short monsters.
+        // 블루프린트 생성 후 작은 몬스터도 실제 캡슐 높이에 맞춰 지면에 놓습니다.
+        Unit->SetActorLocation(Ground + FVector(0.f, 0.f, Unit->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()), false, nullptr, ETeleportType::TeleportPhysics);
         Unit->SetTeam(ETeam::Enemy);
-        Unit->SetCurrentTile(Tile);
+        if (Tile) Unit->SetCurrentTile(Tile);
     }
     return true;
 }

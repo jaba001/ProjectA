@@ -110,7 +110,7 @@ namespace
     {
         const FRunLevelDesignState& Policy = State.LevelDesign;
         if (Policy.QuestVersion == 0) return Policy.QuestWeights.IsEmpty();
-        if (Policy.QuestVersion != 1
+        if (!FMath::IsWithinInclusive(Policy.QuestVersion, 1, 2)
             || Policy.QuestWeights.Num() != Policy.Catalog.Num()
             || !State.IsTownRun()
             || State.PveDifficulty.Rules.Num() != QuestCardCount) return false;
@@ -161,7 +161,7 @@ namespace
             }
             if (!ParseTags(Row[GroupCount + 1], Entry.PreferredTowns) || !ParseFloat(Row[GroupCount + 2], Entry.TownScale)) return false;
         }
-        Policy.QuestVersion = 1;
+        Policy.QuestVersion = 2;
         return true;
     }
 
@@ -169,6 +169,7 @@ namespace
     {
         const FRunLevelDesignState& Policy = State.LevelDesign;
         if (Policy.MinimumEnemyCount < 1 || Policy.MinimumEnemyCount > 2) return false;
+        if (Policy.QuestVersion == 2 && Policy.MinimumEnemyCount != 2) return false;
         if (State.SchemaVersion != 1 || Policy.SchemaVersion != 1 || Policy.PartySize < 1 || Policy.PartySize > 4 || Policy.Catalog.IsEmpty() || Policy.Catalog.Num() > MaximumLevelDesignCatalogSize || Policy.Rules.Num() != GroupCount || State.Groups.Num() != GroupCount) return false;
         if (!ValidQuestWeights(State)) return false;
         TSet<FName> Ids;
@@ -209,7 +210,7 @@ namespace
                 ++Eligible;
                 const bool bLeader = Rule.LeaderQuery.IsEmpty() || Rule.LeaderQuery.Matches(Monster.Tags);
                 if (bLeader) ++Leaders;
-                if (Policy.QuestVersion == 1 && Policy.QuestWeights[Slot].StageWeights[Index] > 0.f)
+                if (Policy.QuestVersion != 0 && Policy.QuestWeights[Slot].StageWeights[Index] > 0.f)
                 {
                     ++QuestCandidates;
                     if (bLeader) ++QuestLeaders;
@@ -217,7 +218,7 @@ namespace
             }
             const int32 Count = FMath::Max(Policy.MinimumEnemyCount, ScaledCount(Rule.EnemyCount, Policy.PartySize));
             if (Eligible < Count || Leaders == 0) return false;
-            if (Policy.QuestVersion == 1
+            if (Policy.QuestVersion != 0
                 && (QuestCandidates < Count * QuestCardCount || QuestLeaders < QuestCardCount)) return false;
         }
         return true;
@@ -452,7 +453,7 @@ bool RunLevelDesign::BuildQuestGroups(const FRunTargetState& State, int32 Combat
 {
     const FRunLevelDesignState& Policy = State.LevelDesign;
     const int32 Index = State.GetGroupIndex(CombatIndex);
-    if (Policy.QuestVersion != 1
+    if (!FMath::IsWithinInclusive(Policy.QuestVersion, 1, 2)
         || CombatIndex % 2 != 0
         || !State.Groups.IsValidIndex(Index)
         || !Policy.Rules.IsValidIndex(Index)

@@ -26,6 +26,20 @@
 #include "UI/Gameplay/SnapshotPreviewWidget.h"
 #include "UI/Theme/DemonicUITheme.h"
 
+namespace
+{
+    FText PveFormationName(ERunPveFormation Formation)
+    {
+        switch (Formation)
+        {
+        case ERunPveFormation::Standard: return FText::FromString(TEXT("일반 편성"));
+        case ERunPveFormation::Swarm: return FText::FromString(TEXT("무리"));
+        case ERunPveFormation::Elite: return FText::FromString(TEXT("단독 강적"));
+        }
+        return FText::GetEmpty();
+    }
+}
+
 TOptional<FUIInputConfig> URunMapWidget::GetDesiredInputConfig() const
 {
     return FUIInputConfig(ECommonInputMode::Menu, EMouseCaptureMode::NoCapture, false);
@@ -247,20 +261,18 @@ void URunMapWidget::RefreshRunMapView(const FGameplayViewState& View, bool bAllo
         if (!bPveChoice) continue;
         const FRunPveDifficultyOffer& Offer = View.PveDifficultyOffers[Index];
         PveDifficultyTags.Add(Offer.DifficultyTag);
-        const FText Heading = ProjectALocalization::Content(TEXT("Difficulty.") + Offer.DifficultyTag.ToString() + TEXT(".Name"), Offer.DisplayName);
-        // The quest names its monsters without stats; each kind appears once with its portrait.
-        // 퀘스트는 능력치 없이 몬스터를 알리며 종류마다 초상화와 함께 한 번씩 보입니다.
-        TArray<const FRunMonsterDefinition*> Kinds;
-        for (const FRunMonsterDefinition& Monster : Offer.EnemyRoster)
-        {
-            if (!Kinds.ContainsByPredicate([&Monster](const FRunMonsterDefinition* Kind) { return Kind->MonsterId == Monster.MonsterId; })) Kinds.Add(&Monster);
-        }
+        const FText Difficulty = ProjectALocalization::Content(TEXT("Difficulty.") + Offer.DifficultyTag.ToString() + TEXT(".Name"), Offer.DisplayName);
+        const FText Heading = FText::Format(FText::FromString(TEXT("난이도 {0}\n{1} · 총 {2}마리")), Difficulty, PveFormationName(Offer.Formation), Offer.EnemyRoster.Num());
+        // Keep one portrait per species in order of first appearance, counting every monster in this offer.
+        // 이 카드에 등장하는 몬스터를 모두 세고 처음 등장한 순서대로 종마다 초상화를 하나씩 보입니다.
+        TMap<FName, int32> KindCounts;
         TArray<FName> KindIds;
         TArray<FText> KindNames;
-        for (const FRunMonsterDefinition* Kind : Kinds)
+        for (const FRunMonsterDefinition& Monster : Offer.EnemyRoster)
         {
-            KindIds.Add(Kind->MonsterId);
-            KindNames.Add(ProjectALocalization::AssetName(Kind->UnitClass, Kind->DisplayName));
+            if (++KindCounts.FindOrAdd(Monster.MonsterId) > 1) continue;
+            KindIds.Add(Monster.MonsterId);
+            KindNames.Add(ProjectALocalization::AssetName(Monster.UnitClass, Monster.DisplayName));
         }
         FRunPveDifficultyCardWidgets& Card = PveDifficultyCards[Index];
         if (Card.ConfiguredTag != Offer.DifficultyTag)
@@ -284,6 +296,7 @@ void URunMapWidget::RefreshRunMapView(const FGameplayViewState& View, bool bAllo
             // 제안된 몬스터가 바뀔 때만 초상화 줄을 다시 만듭니다.
             Card.ConfiguredMonsters = KindIds;
             Card.Monsters->ClearChildren();
+            Card.MonsterNames.Reset();
             const UDemonicUITheme& Theme = UDemonicUITheme::Get();
             for (int32 KindIndex = 0; KindIndex < KindIds.Num(); ++KindIndex)
             {
@@ -295,13 +308,18 @@ void URunMapWidget::RefreshRunMapView(const FGameplayViewState& View, bool bAllo
                 Theme.SetMonsterPortrait(Portrait, KindIds[KindIndex], 112.f);
                 Entry->AddChildToVerticalBox(Portrait)->SetHorizontalAlignment(HAlign_Center);
                 UTextBlock* Name = WidgetTree->ConstructWidget<UProjectATextBlock>();
-                Name->SetText(KindNames[KindIndex]);
+                Card.MonsterNames.Add(Name);
                 Name->SetJustification(ETextJustify::Center);
                 Theme.StyleText(Name, false, 18);
                 UVerticalBoxSlot* NameSlot = Entry->AddChildToVerticalBox(Name);
                 NameSlot->SetHorizontalAlignment(HAlign_Center);
                 NameSlot->SetPadding(FMargin(0.f, 6.f, 0.f, 0.f));
             }
+        }
+        for (int32 KindIndex = 0; KindIndex < KindIds.Num(); ++KindIndex)
+        {
+            KindNames[KindIndex] = FText::Format(FText::FromString(TEXT("{0} ×{1}")), KindNames[KindIndex], KindCounts.FindChecked(KindIds[KindIndex]));
+            Card.MonsterNames[KindIndex]->SetText(KindNames[KindIndex]);
         }
         const FText Names = FText::Join(FText::FromString(TEXT(", ")), KindNames);
         Button->SetToolTipText(FText::Format(NSLOCTEXT("RunMap", "QuestTooltip", "{0} · {1}\n이 카드를 선택하면 전투를 시작합니다."), Heading, Names));
@@ -314,13 +332,14 @@ void URunMapWidget::RefreshRunMapView(const FGameplayViewState& View, bool bAllo
     if (bPveChoice)
     {
         const FRunNodeDefinition& Node = View.Nodes[NextNodeIndex];
-        PveDifficultyTitle->SetText(FText::Format(NSLOCTEXT("RunMap", "DifficultyProgressTotal", "{0} · 퀘스트 게시판 · 세 몬스터 중 하나를 토벌 · 진행 {1} / {2} 완료"), ProjectALocalization::Content(TEXT("Node.") + Node.NodeId.ToString() + TEXT(".Name"), Node.DisplayName), View.TargetCompletedSteps, View.GetTargetTotalSteps()));
+        const FText NodeName = ProjectALocalization::Content(TEXT("Node.") + Node.NodeId.ToString() + TEXT(".Name"), Node.DisplayName);
+        PveDifficultyTitle->SetText(FText::Format(FText::FromString(TEXT("{0} · 퀘스트 게시판 · 진행 {1} / {2} 완료")), NodeName, View.TargetCompletedSteps, View.GetTargetTotalSteps()));
         // With no life left a wipe ends the Run instead of spending one.
         // 남은 목숨이 없으면 전멸은 목숨을 쓰는 대신 Run을 끝냅니다.
         const FText WipeNotice = View.LivesRemaining > 0 ? NSLOCTEXT("RunMap", "WipeSpendsLife", "전멸하면 목숨 1개를 잃습니다.") : NSLOCTEXT("RunMap", "WipeEndsRun", "남은 목숨이 없어 전멸하면 Run이 끝납니다.");
         const FText HostMessage = bRunCommandsAllowed
-            ? FText::Format(NSLOCTEXT("RunMap", "SelectDifficultyToStart", "토벌할 몬스터를 고르면 전투를 시작합니다. {0}"), WipeNotice)
-            : NSLOCTEXT("RunMap", "WaitingHostDifficulty", "선택 대기 · Host가 전투 난이도를 선택합니다.");
+            ? FText::Format(FText::FromString(TEXT("토벌 퀘스트를 하나 고르면 전투가 시작됩니다. {0}")), WipeNotice)
+            : FText::FromString(TEXT("호스트가 토벌 퀘스트를 고르고 있습니다."));
         PveDifficultyMessage->SetText(View.FlowMessage.IsEmpty() ? HostMessage : FText::Format(FText::FromString(TEXT("{0}\n{1}")), HostMessage, View.FlowMessage));
     }
     if (!NodeList)

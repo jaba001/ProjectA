@@ -30,6 +30,18 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Arena")
     FTransform CameraTransform;
 
+    // Local ground point and usable half extents for encounter units, in centimetres.
+    // 인카운터 유닛이 사용할 로컬 지면 중심과 가로·세로 반폭입니다. 단위는 cm입니다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Arena|PvE", meta = (MakeEditWidget = "true"))
+    FVector PveSpawnCenter = FVector(-300.f, 685.f, 5.f);
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Arena|PvE")
+    FVector2D PveSpawnExtent = FVector2D(455.f, 265.f);
+
+    void SetWorldPveEnemies(bool bEnabled);
+    bool UsesWorldPveEnemies() const { return bWorldPveEnemies; }
+    bool BuildPveSpawnPositions(int32 Count, double Radius, TArray<FVector>& Positions) const;
+
     // Reduce scene saturation only when the placed camera has no authored saturation override.
     // 배치된 카메라에 채도 재정의가 없을 때만 장면의 채도를 완화합니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Arena|Presentation", meta = (ClampMin = "0", ClampMax = "1"))
@@ -72,6 +84,8 @@ protected:
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+    bool bWorldPveEnemies = false;
+
     UPROPERTY(Transient)
     TObjectPtr<AActor> RuntimeCamera;
 

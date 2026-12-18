@@ -14,7 +14,7 @@ ACombatGridManager::ACombatGridManager()
 void ACombatGridManager::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
-    DOREPLIFETIME(ACombatGridManager, bGridActive);
+    DOREPLIFETIME(ACombatGridManager, GridDisplay);
 }
 
 void ACombatGridManager::BeginPlay()
@@ -103,28 +103,30 @@ void ACombatGridManager::ClearOccupancy()
     }
 }
 
-void ACombatGridManager::SetGridActive(bool bActive)
+void ACombatGridManager::SetGridActive(bool bActive, bool bShowEnemy)
 {
     if (!HasAuthority())
     {
         return;
     }
 
-    bGridActive = bActive;
-    OnRep_GridActive();
+    GridDisplay = !bActive ? ECombatGridDisplay::Hidden : bShowEnemy ? ECombatGridDisplay::Both : ECombatGridDisplay::PlayerOnly;
+    OnRep_GridDisplay();
     ForceNetUpdate();
 }
 
-void ACombatGridManager::OnRep_GridActive()
+void ACombatGridManager::OnRep_GridDisplay()
 {
-    for (const TPair<FIntPoint, ACombatGridTile*>& Entry : TileMap)
-    {
-        if (IsValid(Entry.Value))
-        {
-            Entry.Value->SetActorHiddenInGame(!bGridActive);
-            Entry.Value->SetActorEnableCollision(bGridActive);
-        }
-    }
+    for (const TPair<FIntPoint, ACombatGridTile*>& Entry : TileMap) ApplyTileVisibility(Entry.Value);
+}
+
+void ACombatGridManager::ApplyTileVisibility(ACombatGridTile* Tile) const
+{
+    if (!IsValid(Tile) || Tile->GetGridManager() != this) return;
+    const bool bVisible = GridDisplay == ECombatGridDisplay::Both
+        || (GridDisplay == ECombatGridDisplay::PlayerOnly && Tile->GetTerritory() == ETileTerritory::Player);
+    Tile->SetActorHiddenInGame(!bVisible);
+    Tile->SetActorEnableCollision(bVisible);
 }
 
 void ACombatGridManager::DestroyGrid()
@@ -157,8 +159,7 @@ void ACombatGridManager::RegisterReplicatedTile(ACombatGridTile* Tile)
 
     UnregisterReplicatedTile(Tile);
     TileMap.Add(Tile->GridCoord, Tile);
-    Tile->SetActorHiddenInGame(!bGridActive);
-    Tile->SetActorEnableCollision(bGridActive);
+    ApplyTileVisibility(Tile);
 }
 
 void ACombatGridManager::UnregisterReplicatedTile(ACombatGridTile* Tile)

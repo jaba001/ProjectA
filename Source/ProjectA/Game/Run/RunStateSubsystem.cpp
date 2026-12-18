@@ -469,6 +469,9 @@ namespace
         {
             const bool bSnapshot = Save->CompletedNodes.Num() % 2 != 0;
             if (Checkpoint.bHasOpponentSnapshot != bSnapshot) return false;
+            if (!bSnapshot
+                && Save->TargetRun.LevelDesign.QuestVersion == 2
+                && !Checkpoint.bWorldPveEnemies) return false;
             if (bSnapshot)
             {
                 // The checkpoint must fight exactly the opponent this Run recorded for the battle.

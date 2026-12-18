@@ -202,6 +202,11 @@ struct PROJECTA_API FCombatCheckpointData
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Combat|Checkpoint")
     bool bHasOpponentSnapshot = false;
 
+    // World-deployed PvE enemies restore their exact transforms without occupying a formation slot.
+    // 월드에 배치한 PvE 적은 시작 칸을 점유하지 않고 저장한 위치와 회전으로 복구합니다.
+    UPROPERTY(SaveGame)
+    bool bWorldPveEnemies = false;
+
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Combat|Checkpoint")
     FPartySnapshot OpponentSnapshot;
 

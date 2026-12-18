@@ -698,9 +698,11 @@ struct PROJECTA_API FCombatRoundView
 namespace CombatRoundRules
 {
     inline constexpr int32 MaximumAmmo = 100;
-    // Maximum combined player and enemy units in one combat, dead units included.
-    // 한 전투에 참여하는 아군·적군 합계 최대 유닛 수이며 사망한 유닛도 포함합니다.
+    // Preserve the two four-member teams for snapshots and debug sessions. PvE has its own population limit.
+    // 스냅샷과 디버그는 양쪽 네 명씩 유지하고 PvE에는 별도의 적 수 제한을 적용합니다.
     inline constexpr int32 MaxCombatUnits = 8;
+    inline constexpr int32 MaxPveEnemies = 10;
+    inline constexpr int32 MaxPveUnits = 4 + MaxPveEnemies;
     PROJECTA_API float StartDelay(float HighestSpeed, float UnitSpeed);
     PROJECTA_API float AttackMoveSpeed(const FCombatRoundSkill& Skill, float RoundSpeed);
     PROJECTA_API bool IsTerminal(ECombatRoundActionPhase Phase);

@@ -196,16 +196,32 @@ bool ACombatRoundCoordinator::InitializeFromCombat(ACombatManager* InManager, FT
     const FSoftObjectPath UnarmedSkillPath = AIPartyDefinition->UnarmedStartingSkill.ToSoftObjectPath();
     const bool bRestoring = Run && Run->GetPhase() == ERunPhase::Combat && Run->HasCombatCheckpoint();
     CollectParticipants(InManager);
+    int32 PveEnemies = 0;
     for (AUnitBase* Unit : InManager->GetRegisteredUnits())
     {
-        if (!IsValid(Unit) || !Unit->GetAttributeSet() || (!Unit->IsUnitAlive() && !bRestoring) || (Unit->IsUnitAlive() && !Unit->GetCurrentTile()))
+        if (!IsValid(Unit)
+            || !Unit->GetAttributeSet()
+            || (!Unit->IsUnitAlive() && !bRestoring))
         {
-            OutError = NSLOCTEXT("CombatRoundCoordinatorText", "M_1E843B9D", "유닛의 시작 위치 또는 생존 상태가 올바르지 않습니다.");
+            OutError = FText::FromString(TEXT("유닛의 시작 상태가 올바르지 않습니다."));
             return false;
         }
-        if (Unit->IsUnitAlive() && (Arena->Grid->GetTileAtCoord(Unit->GetCurrentTile()->GridCoord) != Unit->GetCurrentTile() || Unit->GetCurrentTile()->GetOccupyingUnit() != Unit || !CombatRoundRules::IsOwnTerritory(Unit->GetTeam() == ETeam::Enemy, Unit->GetCurrentTile()->GridCoord)))
+        const bool bEnemy = Unit->GetTeam() == ETeam::Enemy;
+        const ACombatGridTile* Tile = Unit->GetCurrentTile();
+        if (bEnemy && Arena->UsesWorldPveEnemies())
         {
-            OutError = NSLOCTEXT("CombatRoundCoordinatorText", "M_FEFE8265", "유닛의 시작 칸과 전투 Grid·진영·점유가 일치하지 않습니다.");
+            if (Tile || ++PveEnemies > CombatRoundRules::MaxPveEnemies)
+            {
+                OutError = FText::FromString(TEXT("PvE 적의 시작 위치 또는 편성 수가 올바르지 않습니다."));
+                return false;
+            }
+        }
+        else if (Unit->IsUnitAlive() && (!Tile
+            || Arena->Grid->GetTileAtCoord(Tile->GridCoord) != Tile
+            || Tile->GetOccupyingUnit() != Unit
+            || !CombatRoundRules::IsOwnTerritory(bEnemy, Tile->GridCoord)))
+        {
+            OutError = FText::FromString(TEXT("유닛의 시작 칸과 진영이 일치하지 않습니다."));
             return false;
         }
         CombatStatusRules::SyncOwnedTags(Unit, {});
@@ -245,9 +261,10 @@ bool ACombatRoundCoordinator::InitializeFromCombat(ACombatManager* InManager, FT
         if (!AppendConsumableSkills(Unit, DefaultCooldown, Entry, OutError)) return false;
         View.Units.Add(Entry);
     }
-    if (View.Units.Num() < 2 || View.Units.Num() > CombatRoundRules::MaxCombatUnits)
+    const int32 Limit = Arena->UsesWorldPveEnemies() ? CombatRoundRules::MaxPveUnits : CombatRoundRules::MaxCombatUnits;
+    if (View.Units.Num() < 2 || View.Units.Num() > Limit)
     {
-        OutError = NSLOCTEXT("CombatRoundCoordinatorText", "M_0A9B534B", "전투 유닛은 양 진영 합계 2~8명이어야 합니다.");
+        OutError = FText::FromString(FString::Printf(TEXT("전투 유닛은 양 진영 합계 2~%d명이어야 합니다."), Limit));
         return false;
     }
     const bool bHasPlayer = View.Units.ContainsByPredicate([](const FCombatRoundUnitView& Entry) { return !Entry.bEnemy; });

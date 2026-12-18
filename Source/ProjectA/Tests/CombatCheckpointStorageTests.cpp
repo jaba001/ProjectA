@@ -173,6 +173,32 @@ bool FCombatCheckpointValueTest::RunTest(const FString& Parameters)
     {
         return false;
     }
+    FCombatCheckpointData Pack = Fixture.MakeRoundCheckpoint();
+    Pack.bWorldPveEnemies = true;
+    Pack.Units[1].bHasTile = false;
+    Pack.Units[1].GridCoord = FIntPoint::ZeroValue;
+    for (int32 Index = 1; Index < CombatRoundRules::MaxPveEnemies; ++Index)
+    {
+        FCombatCheckpointUnit Enemy = Pack.Units[1];
+        Enemy.UnitId = FGuid::NewGuid();
+        Enemy.RoundUnitId = Index + 2;
+        Enemy.Transform.SetLocation(FVector(50.0 + Index * 123.5, 785.0, 95.0));
+        Pack.Units.Add(Enemy);
+        FCombatCheckpointRoundPlan Plan = Pack.RoundPlans[1];
+        Plan.UnitId = Enemy.RoundUnitId;
+        Plan.Command.UnitId = Enemy.RoundUnitId;
+        Pack.RoundPlans.Add(Plan);
+    }
+    const auto IsValidPack = [&]() { return UCombatCheckpointLibrary::Validate(Pack, Fixture.Run->GetPartyMembers(), Error); };
+    TestTrue(TEXT("시작 칸 없이 최대 규모의 PvE 무리를 저장 가능"), IsValidPack());
+    Pack.bHasOpponentSnapshot = true;
+    TestFalse(TEXT("스냅샷은 무리 배치를 사용할 수 없음"), IsValidPack());
+    Pack.bHasOpponentSnapshot = false;
+    Pack.Units[0].bHasTile = false;
+    TestFalse(TEXT("아군은 PvE에서도 시작 배치가 필요함"), IsValidPack());
+    Pack.Units[0].bHasTile = true;
+    Pack.Units[1].bHasTile = true;
+    TestFalse(TEXT("자유 배치된 적은 시작 칸을 점유할 수 없음"), IsValidPack());
     const FCombatCheckpointData Valid = Fixture.MakeCheckpoint();
     TestTrue(TEXT("Actor-free boundary validates against original ownership"), UCombatCheckpointLibrary::Validate(Valid, Fixture.Run->GetPartyMembers(), Error));
     FCombatCheckpointData WithDeadUnit = Valid;

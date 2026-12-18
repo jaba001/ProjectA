@@ -678,8 +678,8 @@ void URunEncounterWidget::HandleTownDepart(FName)
 
 void URunEncounterWidget::HandleQuest(FName)
 {
-    // Taking the quest departs to the board where one of three monsters is chosen.
-    // 퀘스트를 받으면 세 몬스터 중 하나를 고르는 게시판으로 출발합니다.
+    // Taking the quest departs to the board where one of three enemy groups is chosen.
+    // 퀘스트를 받으면 세 편성 중 하나를 고르는 게시판으로 출발합니다.
     if (!bRunCommandsAllowed) return;
     if (AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>()) Controller->RequestLeaveRunEncounter();
 }

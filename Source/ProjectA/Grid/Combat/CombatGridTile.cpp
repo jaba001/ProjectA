@@ -104,6 +104,9 @@ void ACombatGridTile::OnRep_GridIndex()
 
 void ACombatGridTile::OnRep_TileState()
 {
+    // Territory can arrive after the grid and coordinate have already registered this tile.
+    // 그리드와 좌표가 등록된 뒤에 진영 정보가 도착해도 표시와 선택 상태를 맞춥니다.
+    if (IsValid(GridManager)) GridManager->ApplyTileVisibility(this);
     UpdateTileVisual();
 }
 
@@ -114,7 +117,7 @@ void ACombatGridTile::SetTerritory(ETileTerritory NewTerritory)
         return;
     }
     Territory = NewTerritory;
-    UpdateTileVisual();
+    OnRep_TileState();
     ForceNetUpdate();
 }
 

@@ -31,6 +31,7 @@ bool ACombatRoundCoordinator::CapturePlanningCheckpoint(FCombatCheckpointData& O
     Candidate.NodeId = Run->GetCurrentNodeId();
     Candidate.EncounterId = Run->GetCurrentEncounterId();
     Candidate.RoundNumber = View.RoundNumber;
+    Candidate.bWorldPveEnemies = IsValid(Arena) && Arena->UsesWorldPveEnemies();
     Candidate.Report = CombatReport;
     Candidate.PlanRevision = View.PlanRevision;
     if (Run->HasCombatCheckpoint())

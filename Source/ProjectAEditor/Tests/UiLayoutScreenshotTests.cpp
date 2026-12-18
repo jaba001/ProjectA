@@ -12,7 +12,11 @@
 #include "Editor.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "Game/Encounter/CombatArena.h"
+#include "Grid/Combat/CombatGridManager.h"
+#include "Grid/Combat/CombatGridTile.h"
 #include "Game/Run/RunPveDifficulty.h"
+#include "Unit/UnitBase.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "HAL/FileManager.h"
 #include "ImageUtils.h"
@@ -221,7 +225,25 @@ namespace UiLayoutScreenshots
                 const FRunNodeDefinition* Next = Run->GetNodes().FindByPredicate([Run](const FRunNodeDefinition& Node) { return Run->CanStartNode(Node.NodeId); });
                 if (!Check(Next != nullptr, TEXT("A PvE node is available."))) return End();
                 if (FParse::Param(FCommandLine::Get(), TEXT("ProjectAPvpResultReview"))) Controller->RequestStartNode(Next->NodeId);
-                else Controller->RequestStartNode(Next->NodeId, RunPveDifficulty::GetMediumTag());
+                else
+                {
+                    FGameplayTag Difficulty = RunPveDifficulty::GetMediumTag();
+                    const bool bSwarm = FParse::Param(FCommandLine::Get(), TEXT("ProjectAReviewSwarm"));
+                    const bool bElite = FParse::Param(FCommandLine::Get(), TEXT("ProjectAReviewElite"));
+                    if (bSwarm || bElite)
+                    {
+                        TArray<FRunPveDifficultyOffer> Offers;
+                        FText Error;
+                        const ERunPveFormation Requested = bSwarm ? ERunPveFormation::Swarm : ERunPveFormation::Elite;
+                        const bool bBuilt = RunPveDifficulty::BuildOffers(Run->GetTargetRunState(), Run->GetCompletedNodes().Num(), Offers, Error);
+                        if (!Check(bBuilt, Error.ToString())) return End();
+                        const auto* Offer = Offers.FindByPredicate([Requested](const FRunPveDifficultyOffer& Card) { return Card.Formation == Requested; });
+                        if (!Check(Offer != nullptr, TEXT("요청한 편성 카드가 있어야 합니다."))) return End();
+                        Difficulty = Offer->DifficultyTag;
+                        ExpectedEnemies = Offer->EnemyCount;
+                    }
+                    Controller->RequestStartNode(Next->NodeId, Difficulty);
+                }
                 ResetWarm();
                 StageStarted = FPlatformTime::Seconds();
                 return false;
@@ -245,6 +267,27 @@ namespace UiLayoutScreenshots
                 const bool bRunning = Round->IsAutoBattle() && Round->GetView().Phase == ECombatRoundPhase::Resolving;
                 if ((!bPlanning && !bRunning)
                     || !Warm(World, 60, 2.f)) return false;
+                if (ExpectedEnemies > 0)
+                {
+                    const ACombatArena* Arena = Round->GetArena();
+                    if (!Check(Arena
+                        && Arena->UsesWorldPveEnemies()
+                        && Arena->Grid, TEXT("PvE 자유 배치 확인"))) return End();
+                    for (const auto& Pair : Arena->Grid->TileMap)
+                    {
+                        const ACombatGridTile* Tile = Pair.Value;
+                        if (Tile->GetTerritory() != ETileTerritory::Enemy) continue;
+                        if (!Check(Tile->IsHidden() && !Tile->GetOccupyingUnit(), TEXT("적 배치 영역은 숨기고 비워 둡니다."))) return End();
+                    }
+                    int32 Count = 0;
+                    for (const FCombatRoundUnitView& Unit : Round->GetView().Units)
+                    {
+                        if (!Unit.bEnemy) continue;
+                        if (!Check(Unit.Unit && !Unit.Unit->GetCurrentTile(), TEXT("적은 시작 칸을 사용하지 않습니다."))) return End();
+                        ++Count;
+                    }
+                    if (!Check(Count == ExpectedEnemies, TEXT("미리 본 개체 수와 전투 인원 일치"))) return End();
+                }
                 if (!Capture(World, TEXT("10_Combat"))) return End();
                 bCapturedCombat = true;
                 ResetWarm();
@@ -438,6 +481,7 @@ namespace UiLayoutScreenshots
         bool bCreated = false;
         bool bCapturedChoice = false;
         bool bCapturedShop = false;
+        int32 ExpectedEnemies = 0;
         bool bCapturedMap = false;
         bool bCapturedCombat = false;
         bool bCapturedAutoBattle = false;

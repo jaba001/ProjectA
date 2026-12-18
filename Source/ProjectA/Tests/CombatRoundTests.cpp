@@ -3078,6 +3078,72 @@ bool FCombatRoundFreeMovementTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatPlayerDeploymentGridTest, "ProjectA.Combat.Round.PlayerOnlyDeploymentGrid", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatPlayerDeploymentGridTest::RunTest(const FString& Parameters)
+{
+    CombatRoundTests::FFixture Fixture;
+    ACombatGridManager* Grid = Fixture.Grid;
+    if (!TestTrue(TEXT("배치용 격자 16칸을 준비함"), IsValid(Grid) && Grid->TileMap.Num() == 16)) return false;
+    const auto Matches = [Grid](bool bPlayer, bool bEnemy)
+    {
+        for (const auto& Pair : Grid->TileMap)
+        {
+            const ACombatGridTile* Tile = Pair.Value;
+            if (!IsValid(Tile)) return false;
+            const bool bVisible = Tile->GetTerritory() == ETileTerritory::Player ? bPlayer : bEnemy;
+            if (Tile->IsHidden() == bVisible || Tile->GetActorEnableCollision() != bVisible) return false;
+        }
+        return Grid->TileMap.Num() == 16;
+    };
+    Grid->SetGridActive(true);
+    TestTrue(TEXT("기본 배치에서는 양 진영을 표시하고 선택할 수 있음"), Matches(true, true));
+    ACombatGridTile* LateEnemy = Grid->GetTileAtCoord(FIntPoint(0, 3));
+    if (!TestNotNull(TEXT("뒤늦게 등록할 적 진영 칸이 있음"), LateEnemy)) return false;
+    Grid->UnregisterReplicatedTile(LateEnemy);
+    Grid->SetGridActive(true, false);
+    Grid->RegisterReplicatedTile(LateEnemy);
+    TestTrue(TEXT("아군만 표시하면 늦게 등록된 적 칸도 숨기고 선택을 차단함"), Grid->IsGridActive() && Matches(true, false));
+    LateEnemy->SetTerritory(ETileTerritory::Player);
+    TestTrue(TEXT("등록 후 아군으로 바뀐 칸이 표시되고 선택 가능함"), Matches(true, false));
+    LateEnemy->SetTerritory(ETileTerritory::Enemy);
+    TestTrue(TEXT("적 진영으로 되돌리면 다시 숨기고 선택을 차단함"), Matches(true, false));
+    Grid->SetGridActive(false);
+    TestTrue(TEXT("전투 시작 시 모든 칸을 숨기고 선택을 차단함"), !Grid->IsGridActive() && Matches(false, false));
+    Grid->SetGridActive(true);
+    TestTrue(TEXT("다음 전투에서는 양 진영 배치 표시를 복원할 수 있음"), Matches(true, true));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatPvePositionsTest, "ProjectA.Combat.Round.WorldEnemyPositions", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatPvePositionsTest::RunTest(const FString& Parameters)
+{
+    CombatRoundTests::FFixture Fixture;
+    ACombatArena* Arena = Fixture.Arena;
+    if (!TestNotNull(TEXT("전장 생성"), Arena)) return false;
+    Arena->EnemyCoords.Reset();
+    Arena->Grid = nullptr;
+    TArray<FVector> Points;
+    for (int32 Count = 1; Count <= CombatRoundRules::MaxPveEnemies; ++Count)
+    {
+        if (!TestTrue(TEXT("적 배치 칸 없이 월드 위치 계산"), Arena->BuildPveSpawnPositions(Count, 42.0, Points))) return false;
+        TestEqual(TEXT("적 수만큼 시작 위치 생성"), Points.Num(), Count);
+        const FVector Center = Arena->GetActorLocation() + Arena->PveSpawnCenter;
+        if (Count == 1) TestTrue(TEXT("단독 강적은 중앙에서 출발"), Points[0].Equals(Center));
+        for (int32 Index = 0; Index < Points.Num(); ++Index)
+        {
+            const FVector Offset = (Points[Index] - Center).GetAbs();
+            TestTrue(TEXT("캡슐이 PvE 영역 안에 있음"), Offset.X + 42.0 <= Arena->PveSpawnExtent.X && Offset.Y + 42.0 <= Arena->PveSpawnExtent.Y);
+            for (int32 Other = 0; Other < Index; ++Other) TestTrue(TEXT("출발 지점의 캡슐이 겹치지 않음"), FVector::Dist2D(Points[Index], Points[Other]) >= 84.0);
+        }
+    }
+    TestFalse(TEXT("잘못된 편성 규모는 거부"), Arena->BuildPveSpawnPositions(CombatRoundRules::MaxPveEnemies + 1, 42.0, Points));
+    TestFalse(TEXT("캡슐이 들어가지 않는 영역은 거부"), Arena->BuildPveSpawnPositions(3, 300.0, Points));
+    Arena->Grid = Fixture.Grid;
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundDebugGridTest, "ProjectA.Combat.Round.DebugGridOnlyAtDeployment", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FCombatRoundDebugGridTest::RunTest(const FString& Parameters)

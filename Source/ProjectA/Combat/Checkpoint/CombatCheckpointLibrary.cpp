@@ -55,6 +55,10 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
 {
     OutError = NSLOCTEXT("CombatCheckpoint", "Invalid", "전투 체크포인트가 손상되었거나 현재 콘텐츠와 호환되지 않습니다.");
     const bool bRound = Checkpoint.SchemaVersion == CurrentSchemaVersion;
+    if (Checkpoint.bWorldPveEnemies
+        && (!bRound || Checkpoint.bHasOpponentSnapshot)) return false;
+    const int32 UnitLimit = Checkpoint.bWorldPveEnemies ? CombatRoundRules::MaxPveUnits : CombatRoundRules::MaxCombatUnits;
+    const int32 EnemyLimit = Checkpoint.bWorldPveEnemies ? CombatRoundRules::MaxPveEnemies : 4;
     const bool bLegacyOffline = Checkpoint.Identity.Origin == ERunIdentityOrigin::LegacyOffline;
     TMap<int32, TArray<FRunEquipmentVisual>> ActiveEquipment;
     if (Checkpoint.SchemaVersion < 1
@@ -69,7 +73,7 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
         || Checkpoint.CompletedTurnSerial < 0
         || Checkpoint.CompletedTurnSerial == MAX_int32
         || Checkpoint.Units.Num() < 2
-        || Checkpoint.Units.Num() > CombatRoundRules::MaxCombatUnits
+        || Checkpoint.Units.Num() > UnitLimit
         || (!bRound && !Checkpoint.Units.IsValidIndex(Checkpoint.NextTurnIndex)))
     {
         return false;
@@ -112,7 +116,9 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
             return false;
         }
         UnitIds.Add(Unit.UnitId);
-        if (bRound && (Unit.RoundUnitId < 1 || Unit.RoundUnitId > CombatRoundRules::MaxCombatUnits || RoundUnitIds.Contains(Unit.RoundUnitId))) return false;
+        if (bRound && (Unit.RoundUnitId < 1
+            || Unit.RoundUnitId > UnitLimit
+            || RoundUnitIds.Contains(Unit.RoundUnitId))) return false;
         RoundUnitIds.Add(Unit.RoundUnitId);
         UClass* UnitClass = Cast<UClass>(Unit.UnitClass.TryLoad());
         UClass* ExpectedBase = Unit.Team == ETeam::Player ? APlayerUnit::StaticClass() : AEnemyUnit::StaticClass();
@@ -148,12 +154,15 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
             return false;
         }
         if (Unit.Ammo < 0 || Unit.Ammo > (bRound ? CombatRoundRules::MaximumAmmo : 0)) return false;
+        const bool bWorldEnemy = Checkpoint.bWorldPveEnemies && Unit.Team == ETeam::Enemy;
+        const bool bNeedsTile = !Unit.bDead && !bWorldEnemy;
         if (Unit.Transform.ContainsNaN()
             || !Unit.Transform.GetRotation().IsNormalized()
             || Unit.Transform.GetLocation().GetAbsMax() > 10000000.0
             || Unit.Transform.GetScale3D().GetMin() <= 0.0
             || Unit.Transform.GetScale3D().GetAbsMax() > 100.0
-            || Unit.bHasTile == Unit.bDead)
+            || Unit.bHasTile != bNeedsTile
+            || (bWorldEnemy && Unit.GridCoord != FIntPoint::ZeroValue))
         {
             return false;
         }
@@ -188,7 +197,10 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
         }
         else
         {
-            if (Unit.PartySlot != INDEX_NONE || Unit.CharacterId.IsValid() || !Unit.OwnerAccountId.IsEmpty() || ++EnemyCount > 4)
+            if (Unit.PartySlot != INDEX_NONE
+                || Unit.CharacterId.IsValid()
+                || !Unit.OwnerAccountId.IsEmpty()
+                || ++EnemyCount > EnemyLimit)
             {
                 return false;
             }

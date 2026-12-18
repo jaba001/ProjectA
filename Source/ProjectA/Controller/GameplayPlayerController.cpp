@@ -928,8 +928,8 @@ bool AGameplayPlayerController::ActivateFocusedTownBuilding()
     }
     if (Building->IsQuestGiver())
     {
-        // Accepting the quest leaves for the quest board where one of three monsters is chosen.
-        // 퀘스트를 받으면 세 몬스터 중 하나를 고르는 퀘스트 게시판으로 떠납니다.
+        // Accepting the quest leaves for the quest board where one of three enemy groups is chosen.
+        // 퀘스트를 받으면 세 편성 중 하나를 고르는 퀘스트 게시판으로 떠납니다.
         RequestLeaveRunEncounter();
         return true;
     }

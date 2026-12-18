@@ -57,8 +57,8 @@ protected:
     UPROPERTY(EditAnywhere, Category = "Town")
     bool bDeparture = false;
 
-    // The quest NPC: clicking it takes the PvE quest (choose one of three monsters) instead of entering a shop.
-    // 퀘스트 NPC이며 클릭하면 상점 대신 PvE 퀘스트(세 몬스터 중 선택)를 받습니다.
+    // The quest NPC: clicking it takes the PvE quest (choose one of three enemy groups) instead of entering a shop.
+    // 퀘스트 NPC이며 클릭하면 상점 대신 PvE 퀘스트(세 편성 중 선택)를 받습니다.
     UPROPERTY(EditAnywhere, Category = "Town", meta = (EditCondition = "!bDeparture"))
     bool bQuestGiver = false;
 

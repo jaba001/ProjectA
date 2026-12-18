@@ -23,10 +23,10 @@ struct FRunPveDifficultyCardWidgets
     TObjectPtr<UVerticalBox> Content;
     UPROPERTY(Transient)
     TObjectPtr<UTextBlock> Heading;
-    // Quest cards show only each monster's portrait and name.
-    // 퀘스트 카드는 몬스터 초상화와 이름만 보입니다.
     UPROPERTY(Transient)
     TObjectPtr<UHorizontalBox> Monsters;
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UTextBlock>> MonsterNames;
     FGameplayTag ConfiguredTag;
     TArray<FName> ConfiguredMonsters;
 };

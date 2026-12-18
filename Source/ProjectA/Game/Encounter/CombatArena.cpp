@@ -1,5 +1,6 @@
 #include "Game/Encounter/CombatArena.h"
 #include "ProjectA.h"
+#include "Combat/Round/CombatRoundTypes.h"
 #include "Game/Encounter/CombatArenaEnvironment.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -172,7 +173,48 @@ bool ACombatArena::PrepareArena(FText& OutError)
     Grid->ClearOccupancy();
     // Show the formation once per encounter. Rebinding the camera must not reveal it during combat.
     // 전투마다 배치할 때만 그리드를 표시하고 전투 중 카메라 재연결로 다시 나타나지 않게 합니다.
-    Grid->SetGridActive(true);
+    SetWorldPveEnemies(false);
+    return true;
+}
+
+void ACombatArena::SetWorldPveEnemies(bool bEnabled)
+{
+    bWorldPveEnemies = bEnabled;
+    if (IsValid(Grid)) Grid->SetGridActive(true, !bEnabled);
+}
+
+bool ACombatArena::BuildPveSpawnPositions(int32 Count, double Radius, TArray<FVector>& Positions) const
+{
+    Positions.Reset();
+    if (!FMath::IsWithinInclusive(Count, 1, CombatRoundRules::MaxPveEnemies)
+        || !FMath::IsFinite(Radius)
+        || Radius <= 0.0
+        || PveSpawnCenter.ContainsNaN()
+        || PveSpawnExtent.ContainsNaN()
+        || PveSpawnExtent.GetMin() <= Radius) return false;
+    const FVector Center = GetActorLocation() + PveSpawnCenter;
+    const double Width = PveSpawnExtent.X - Radius;
+    const double Depth = PveSpawnExtent.Y - Radius;
+    const int32 Front = Count <= 3 ? Count : (Count + 1) / 2;
+    // Two curved ranks fit the arena. Fill each from the centre so the lead enemy is visible.
+    // 전장 폭에 맞춘 두 곡선을 중앙부터 채워 선봉이 잘 보이도록 합니다.
+    for (int32 Index = 0; Index < Count; ++Index)
+    {
+        const bool bRear = Index >= Front;
+        const int32 RankCount = bRear ? Count - Front : Front;
+        const int32 Slot = bRear ? Index - Front : Index;
+        const double FromCenter = RankCount % 2 == 0 ? Slot / 2 + 0.5 : (Slot + 1) / 2;
+        const double Offset = Slot % 2 == 0 ? FromCenter : -FromCenter;
+        const double X = Offset * FMath::Min(245.0, 2.0 * Width / FMath::Max(1, RankCount - 1));
+        const double Curve = FMath::Square(X / Width) * 0.3;
+        const double Y = Count == 1 ? 0.0 : Depth * ((bRear ? 0.45 : -0.7) + Curve);
+        const FVector Point = Center + FVector(X, Y, 0.0);
+        for (const FVector& Other : Positions)
+        {
+            if (FVector::DistSquared2D(Point, Other) < FMath::Square(2.0 * Radius)) return false;
+        }
+        Positions.Add(Point);
+    }
     return true;
 }
 
