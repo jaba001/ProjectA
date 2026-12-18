@@ -69,6 +69,7 @@ UDemonicUITheme::UDemonicUITheme()
     EquipmentBackdropTexture = EquipmentBackdrop.Object;
     ItemFallbackTexture = Inventory.Object;
     EquipmentIcons.Add(TEXT("Weapon"), Weapon.Object);
+    EquipmentIcons.Add(TEXT("Skill"), Book.Object);
     EquipmentIcons.Add(TEXT("Head"), Head.Object);
     EquipmentIcons.Add(TEXT("Hands"), Hands.Object);
     EquipmentIcons.Add(TEXT("Feet"), Feet.Object);
@@ -85,6 +86,7 @@ UDemonicUITheme::UDemonicUITheme()
     ItemCategoryIcons.Add(TEXT("Item.Weapon.Gauntlet"), Hands.Object);
     ItemCategoryIcons.Add(TEXT("Item.Weapon.Firearm"), Firearm.Object);
     ItemCategoryIcons.Add(TEXT("Item.Weapon.Explosive"), Explosive.Object);
+    ItemCategoryIcons.Add(TEXT("Item.Consumable.Potion"), Explosive.Object);
     ItemCategoryIcons.Add(TEXT("Item.Weapon.ArrowBolt"), Arrow.Object);
     ItemCategoryIcons.Add(TEXT("Item.Weapon.Bullet"), Arrow.Object);
     ItemCategoryIcons.Add(TEXT("Item.Weapon.Other"), Inventory.Object);

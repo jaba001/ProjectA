@@ -3,7 +3,11 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Blueprint/WidgetTree.h"
+#include "Components/EditableTextBox.h"
 #include "Components/Image.h"
+#include "Components/ListView.h"
+#include "Components/Viewport.h"
+#include "Components/PanelWidget.h"
 #include "Controller/MainMenuPlayerController.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
@@ -42,7 +46,15 @@ namespace MainMenuPIE
         Options,
         BackFromOptions,
         Encyclopedia,
+        EquipmentList,
         EquipmentDescription,
+        Staff,
+        Fireball,
+        Preview,
+        Impact,
+        ReturnToItem,
+        SkillFilter,
+        SampleEffect,
         BackFromEncyclopedia,
         Mode,
         BackFromMode,
@@ -202,6 +214,43 @@ namespace MainMenuPIE
             return true;
         }
 
+        bool ClickChoice(UUserWidget* Screen, FName PanelName, const FString& Title)
+        {
+            UPanelWidget* Panel = CastChecked<UPanelWidget>(Screen->GetWidgetFromName(PanelName));
+            for (UWidget* Child : Panel->GetAllChildren())
+            {
+                UEncyclopediaChoice* Choice = CastChecked<UEncyclopediaChoice>(Child);
+                if (CastChecked<UTextBlock>(Choice->GetWidgetFromName(TEXT("Label")))->GetText().ToString() == Title) return Click(Choice, TEXT("Button"));
+            }
+            Test->AddError(TEXT("백과사전 버튼 누락 · ") + Title);
+            return false;
+        }
+
+        bool EffectVisible(UViewport* View)
+        {
+            const double Time = View->GetViewportWorld()->GetTimeSeconds();
+            if (EffectStart < 0.0) EffectStart = Time;
+            return Time - EffectStart >= 0.19;
+        }
+
+        bool StartEffectSample(UUserWidget* Screen)
+        {
+            const TArray<FString> Names = {TEXT("서리 파쇄"), TEXT("번개 연결"), TEXT("휩쓸기"), TEXT("사격")};
+            if (!Names.IsValidIndex(SampleIndex)) return Advance(EStep::BackFromEncyclopedia, Click(Screen, TEXT("Back")));
+            UListView* List = CastChecked<UListView>(Screen->GetWidgetFromName(TEXT("List")));
+            for (UObject* Object : List->GetListItems())
+            {
+                const FEncyclopediaEntry& Entry = CastChecked<UEncyclopediaListItem>(Object)->Entry;
+                if (Entry.Title.ToString() != Names[SampleIndex]) continue;
+                List->SetSelectedItem(Object);
+                List->RequestScrollItemIntoView(Object);
+                EffectStart = -1.0;
+                return Advance(EStep::SampleEffect, Click(Screen, TEXT("Play")));
+            }
+            Test->AddError(TEXT("이펙트 샘플 누락 · ") + Names[SampleIndex]);
+            return End();
+        }
+
         bool CheckFlow(UWorld* World, UCommonActivatableWidget* Screen)
         {
             if (Step == EStep::Options && Screen->IsA<UOptionsWidget>())
@@ -212,41 +261,92 @@ namespace MainMenuPIE
             if (Step == EStep::Encyclopedia && Screen->IsA<UEncyclopediaWidget>())
             {
                 if (!CastChecked<UEncyclopediaWidget>(Screen)->IsCatalogReady()) return false;
+                return Advance(EStep::EquipmentList);
+            }
+            if (Step == EStep::EquipmentList)
+            {
                 if (!Capture(World, TEXT("04_Encyclopedia"))) return End();
-                UButton* Shield = nullptr;
-                Screen->WidgetTree->ForEachWidget([&Shield](UWidget* Widget)
+                UListView* List = CastChecked<UListView>(Screen->GetWidgetFromName(TEXT("List")));
+                const auto Shield = List->GetListItems().FindByPredicate([](UObject* Object)
                 {
-                    UButton* Button = Cast<UEncyclopediaChoiceButton>(Widget);
-                    const UTextBlock* Text = Button ? Cast<UTextBlock>(Button->GetContent()) : nullptr;
-                    if (Text && Text->GetText().ToString() == TEXT("철테 방패")) Shield = Button;
+                    return CastChecked<UEncyclopediaListItem>(Object)->Entry.Title.ToString() == TEXT("철테 방패");
                 });
                 if (!Test->TestNotNull(TEXT("The shield is listed in the equipment tab."), Shield)) return End();
-                Shield->OnClicked.Broadcast();
+                List->SetSelectedItem(*Shield);
                 return Advance(EStep::EquipmentDescription);
             }
             if (Step == EStep::EquipmentDescription && Screen->IsA<UEncyclopediaWidget>())
             {
-                bool bHasCondition = false;
-                Screen->WidgetTree->ForEachWidget([&bHasCondition](UWidget* Widget)
-                {
-                    const UTextBlock* Label = Cast<UTextBlock>(Widget);
-                    if (!Label) return;
-                    const FString Text = Label->GetText().ToString();
-                    bHasCondition |= Text.Contains(TEXT("방패 가격")) && Text.Contains(TEXT("충전"));
-                });
-                if (!Test->TestTrue(TEXT("The selected shield lists its actual attack and charge time."), bHasCondition)) return End();
+                const FString Body = CastChecked<UTextBlock>(Screen->GetWidgetFromName(TEXT("DetailBody")))->GetText().ToString();
+                const UImage* Icon = CastChecked<UImage>(Screen->GetWidgetFromName(TEXT("DetailIcon")));
+                UObject* Resource = Icon->GetBrush().GetResourceObject();
+                if (!Test->TestTrue(TEXT("방패 가격의 조건과 충전"), Body.Contains(TEXT("방패 가격")) && Body.Contains(TEXT("충전")))) return End();
+                if (!Test->TestTrue(TEXT("철테 방패 전용 아이콘"), Resource && Resource->GetName() == TEXT("T_Item_Shield_White"))) return End();
                 if (!Capture(World, TEXT("04b_Shield"))) return End();
-                // The encyclopedia creates its back control without a stable widget name.
-                // 사전의 돌아가기 버튼은 고정된 위젯 이름 없이 생성됩니다.
-                UButton* Back = nullptr;
-                Screen->WidgetTree->ForEachWidget([&Back](UWidget* Widget)
+                UEditableTextBox* Search = CastChecked<UEditableTextBox>(Screen->GetWidgetFromName(TEXT("Search")));
+                Search->SetText(FText::FromString(TEXT("불씨 지팡이")));
+                Search->OnTextChanged.Broadcast(Search->GetText());
+                return Advance(EStep::Staff);
+            }
+            if (Step == EStep::Staff || Step == EStep::ReturnToItem)
+            {
+                const FString Title = CastChecked<UTextBlock>(Screen->GetWidgetFromName(TEXT("DetailTitle")))->GetText().ToString();
+                const FString Query = CastChecked<UEditableTextBox>(Screen->GetWidgetFromName(TEXT("Search")))->GetText().ToString();
+                if (!Test->TestTrue(TEXT("아이템 검색과 복귀"), Title == TEXT("불씨 지팡이") && Query == Title)) return End();
+                if (Step == EStep::ReturnToItem)
                 {
-                    UButton* Button = Cast<UEncyclopediaChoiceButton>(Widget);
-                    const UTextBlock* Text = Button ? Cast<UTextBlock>(Button->GetContent()) : nullptr;
-                    if (Text && Text->GetText().ToString() == TEXT("메인메뉴로 돌아가기")) Back = Button;
-                });
-                if (!Test->TestNotNull(TEXT("The encyclopedia exposes its back button."), Back)) return End();
-                return Advance(EStep::BackFromEncyclopedia, Click(Screen, Back->GetFName()));
+                    if (!Test->TestFalse(TEXT("아이템 복귀 시 이펙트 정리"), Screen->GetWidgetFromName(TEXT("PreviewBox"))->IsVisible())) return End();
+                    if (!Click(Screen, TEXT("ClearQuery"))) return End();
+                    UListView* List = CastChecked<UListView>(Screen->GetWidgetFromName(TEXT("List")));
+                    if (!Test->TestTrue(TEXT("지우기 후 전체 목록 복원"), List->GetNumItems() > 1)) return End();
+                    return Advance(EStep::SkillFilter, ClickChoice(Screen, TEXT("TabBar"), TEXT("스킬")));
+                }
+                if (!Capture(World, TEXT("04c_Staff"))) return End();
+                return Advance(EStep::Fireball, ClickChoice(Screen, TEXT("SkillLinks"), TEXT("불덩이")));
+            }
+            if (Step == EStep::Fireball)
+            {
+                const FString Title = CastChecked<UTextBlock>(Screen->GetWidgetFromName(TEXT("DetailTitle")))->GetText().ToString();
+                if (!Test->TestEqual(TEXT("연결된 액티브"), Title, FString(TEXT("불덩이")))) return End();
+                return Advance(EStep::Preview, Click(Screen, TEXT("Play")));
+            }
+            if (Step == EStep::Preview)
+            {
+                if (!GetButton(Screen, TEXT("Play"))->GetIsEnabled()) return false;
+                UViewport* View = CastChecked<UViewport>(Screen->GetWidgetFromName(TEXT("Preview")));
+                if (!Test->TestTrue(TEXT("격리된 스킬 이펙트 월드"), View->GetViewportWorld() && View->GetViewportWorld() != World
+                    && Screen->GetWidgetFromName(TEXT("PreviewBox"))->IsVisible())) return End();
+                if (!EffectVisible(View)) return false;
+                if (!Capture(World, TEXT("04d_Fireball"))) return End();
+                return Advance(EStep::Impact);
+            }
+            if (Step == EStep::Impact)
+            {
+                UViewport* View = CastChecked<UViewport>(Screen->GetWidgetFromName(TEXT("Preview")));
+                if (View->GetViewportWorld()->GetTimeSeconds() < 1.18) return false;
+                if (!Capture(World, TEXT("04d_Hit"))) return End();
+                if (!Click(Screen, TEXT("Play"))) return End();
+                return Advance(EStep::ReturnToItem, Click(Screen, TEXT("Previous")));
+            }
+            if (Step == EStep::SkillFilter)
+            {
+                if (!ClickChoice(Screen, TEXT("SubcategoryBar"), TEXT("이펙트 보기"))) return End();
+                UListView* List = CastChecked<UListView>(Screen->GetWidgetFromName(TEXT("List")));
+                for (UObject* Object : List->GetListItems())
+                {
+                    if (!Test->TestTrue(TEXT("이펙트 필터"), CastChecked<UEncyclopediaListItem>(Object)->Entry.bHasVisual)) return End();
+                }
+                return StartEffectSample(Screen);
+            }
+            if (Step == EStep::SampleEffect)
+            {
+                if (!GetButton(Screen, TEXT("Play"))->GetIsEnabled()) return false;
+                if (!Test->TestTrue(TEXT("샘플 재생"), Screen->GetWidgetFromName(TEXT("PreviewBox"))->IsVisible())) return End();
+                UViewport* View = CastChecked<UViewport>(Screen->GetWidgetFromName(TEXT("Preview")));
+                if (!EffectVisible(View)) return false;
+                if (!Capture(World, FString::Printf(TEXT("04e_Effect%d"), SampleIndex))) return End();
+                ++SampleIndex;
+                return StartEffectSample(Screen);
             }
             if (Step == EStep::Mode && Screen->IsA<UGameModeSelectionWidget>())
             {
@@ -375,6 +475,8 @@ namespace MainMenuPIE
         TStrongObjectPtr<ULevelEditorPlaySettings> Settings;
         TSharedPtr<ISlateViewport> RetainedViewport;
         EStep Step = EStep::Start;
+        int32 SampleIndex = 0;
+        double EffectStart = -1.0;
         double StepStart = 0.0;
         double VisibleSince = 0.0;
         uint64 FirstFrame = 0;

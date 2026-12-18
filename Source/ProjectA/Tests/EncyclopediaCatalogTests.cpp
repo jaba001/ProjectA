@@ -1,5 +1,7 @@
 #include "Misc/AutomationTest.h"
 #include "Combat/Round/CombatStatusSettings.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunRecoveryTypes.h"
 #include "Game/Run/RunWeaponActives.h"
@@ -148,6 +150,62 @@ bool FEncyclopediaEquipmentTest::RunTest(const FString& Parameters)
     Check(TEXT("뒤구르기 장화"), TEXT("2.5m"));
     Check(TEXT("뒤구르기 장화"), TEXT("회피 1점"));
     Check(TEXT("불새의 화살통"), TEXT("탄약 30"));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEncyclopediaLinkTest, "ProjectA.UI.Encyclopedia.ItemSkillLinks", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FEncyclopediaLinkTest::RunTest(const FString& Parameters)
+{
+    TArray<FSoftObjectPath> Paths;
+    EncyclopediaCatalog::GetSkillPaths(Paths);
+    const TSharedPtr<FStreamableHandle> Definitions = UAssetManager::GetStreamableManager().RequestSyncLoad(Paths);
+    if (!TestTrue(TEXT("스킬 정의 로드"), Definitions.IsValid())) return false;
+    TArray<FEncyclopediaEntry> Entries;
+    EncyclopediaCatalog::Build(nullptr, Paths, Entries);
+    TArray<FRunItemDefinition> Equipment;
+    TArray<FRunPotionDefinition> Potions;
+    FText Error;
+    if (!RunItemCatalog::Load(Equipment, nullptr, Error) || !RunRecoveryRules::LoadPotionCatalog(Potions, Error))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+    TMap<FGameplayTag, int32> Skills;
+    int32 Count = 0;
+    int32 Visuals = 0;
+    for (int32 Index = 0; Index < Entries.Num(); ++Index)
+    {
+        const FEncyclopediaEntry& Page = Entries[Index];
+        if (Page.Category != EEncyclopediaCategory::Equipment) continue;
+        ++Count;
+        if (Page.ItemIcon.IsNone())
+        {
+            const FRunPotionDefinition* Potion = Potions.FindByPredicate([&](const FRunPotionDefinition& P) { return P.DisplayName.EqualTo(Page.Title); });
+            if (TestNotNull(TEXT("물약 이름"), Potion)) TestTrue(TEXT("물약 회복량"), Page.Body.EqualTo(RunItemPresentation::PotionEffect(*Potion)));
+            continue;
+        }
+        const FRunItemDefinition* Item = Equipment.FindByPredicate([&](const FRunItemDefinition& Value) { return Value.ItemId == Page.ItemIcon; });
+        if (!TestNotNull(TEXT("아이콘과 장비 ID 일치"), Item)) continue;
+        const TArray<RunWeaponActives::FPreview> Actions = RunWeaponActives::Preview(Item->Tags);
+        TestEqual(TEXT("무기별 액티브 수"), Page.Related.Num(), Actions.Num());
+        for (const RunWeaponActives::FPreview& Active : Actions)
+        {
+            const int32* Target = Page.Related.FindByPredicate([&](int32 I) { return Entries.IsValidIndex(I) && Entries[I].Tags.HasTagExact(Active.Tag); });
+            if (!TestNotNull(Active.Name.ToString(), Target)) continue;
+            const FEncyclopediaEntry& Skill = Entries[*Target];
+            TestTrue(TEXT("스킬에서 장비로 복귀"), Skill.Related.Contains(Index));
+            TestTrue(TEXT("액티브 분류와 연출"), Skill.Tags.HasAllExact(Active.EffectTags) && Skill.SkillAsset == Active.Asset
+                && Skill.SkillAsset.ResolveObject());
+            TestTrue(TEXT("액티브 조건과 수치"), Skill.Title.EqualTo(Active.Name) && Skill.Body.ToString().Contains(Active.Condition.ToString())
+                && Skill.Body.ToString().Contains(Active.Values.ToString()));
+            if (!Skills.Contains(Active.Tag) && Skill.bHasVisual) ++Visuals;
+            TestEqual(TEXT("같은 액티브는 같은 페이지"), Skills.FindOrAdd(Active.Tag, *Target), *Target);
+        }
+    }
+    TestEqual(TEXT("아이템 수에 안내문이나 중복 분류를 포함하지 않음"), Count, Equipment.Num() + Potions.Num());
+    TestTrue(TEXT("개별로 표시하는 액티브와 이펙트"), Skills.Num() > Visuals && Visuals > 0);
+    AddInfo(FString::Printf(TEXT("아이템 %d종, 무기 액티브 %d종, 연출이 있는 액티브 %d종"), Count, Skills.Num(), Visuals));
     return true;
 }
 

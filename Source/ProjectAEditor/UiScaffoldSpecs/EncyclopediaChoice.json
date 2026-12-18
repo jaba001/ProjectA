@@ -1,0 +1,17 @@
+{
+    "nativeClass": "UEncyclopediaChoice",
+    "nativeHeaderPath": "Source/ProjectA/UI/MainMenu/EncyclopediaWidget.h",
+    "nativeSourcePath": "Source/ProjectA/UI/MainMenu/EncyclopediaWidget.cpp",
+    "blueprintName": "WBP_EncyclopediaChoice",
+    "assetPath": "/Game/User_JeHoon/Blueprint/UI/Encyclopedia",
+    "parentClass": "UUserWidget",
+    "generateNativeSource": false,
+    "widgets": [
+        {"name": "ButtonMargin","type": "VerticalBox","parent": ""},
+        {"name": "Button","type": "Button","parent": "ButtonMargin","bind": true,"horizontalAlignment": "Fill","verticalAlignment": "Fill","sizeRule": "Fill","padding": [2,2,2,2]},
+        {"name": "ChoiceContent","type": "HorizontalBox","parent": "Button","padding": [13,9,13,9]},
+        {"name": "IconBox","type": "SizeBox","parent": "ChoiceContent","bind": true,"collapsed": true,"widthOverride": 40,"heightOverride": 40,"padding": [0,0,10,0]},
+        {"name": "Icon","type": "Image","parent": "IconBox","bind": true,"horizontalAlignment": "Fill","verticalAlignment": "Fill"},
+        {"name": "Label","type": "ProjectATextBlock","parent": "ChoiceContent","bind": true,"fontSize": 18,"text": "분류"}
+    ]
+}

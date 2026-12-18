@@ -7,7 +7,7 @@
 #include "DataAsset/RunWeaponSkillRulesDataAsset.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Game/Run/RunContentMigration.h"
-#include "Game/Run/RunEquipmentCatalog.h"
+#include "Game/Run/RunWeaponActives.h"
 #include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunItemRarityProbabilities.h"
@@ -36,7 +36,11 @@ namespace
 
     FEncyclopediaEntry& Add(TArray<FEncyclopediaEntry>& Entries, EEncyclopediaCategory Category, const FText& Title, const FText& Body)
     {
-        return Entries.Add_GetRef({Category, Title, Body, {}});
+        FEncyclopediaEntry& Entry = Entries.AddDefaulted_GetRef();
+        Entry.Category = Category;
+        Entry.Title = Title;
+        Entry.Body = Body;
+        return Entry;
     }
 
     void AddError(TArray<FEncyclopediaEntry>& Entries, EEncyclopediaCategory Category, const FText& Reason)
@@ -44,13 +48,17 @@ namespace
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "DataError", "일부 정보를 불러올 수 없습니다"), Reason);
     }
 
-    FText ProfileName(FName Id)
+    bool HasVisual(const FCombatRoundSkill& Skill)
     {
-        const TMap<FName, FText> Names = {{TEXT("Dagger"), NSLOCTEXT("Encyclopedia", "Dagger", "단검")}, {TEXT("Shield"), NSLOCTEXT("Encyclopedia", "Shield", "방패")}, {TEXT("Bow"), NSLOCTEXT("Encyclopedia", "Bow", "활")}, {TEXT("CommonBow"), NSLOCTEXT("Encyclopedia", "Bow", "활")}, {TEXT("Quiver"), NSLOCTEXT("Encyclopedia", "QuiverProfile", "화살통")},
-            {TEXT("OneHandedSword"), NSLOCTEXT("Encyclopedia", "OneHandedSword", "한손검")}, {TEXT("TwoHandedSword"), NSLOCTEXT("Encyclopedia", "TwoHandedSword", "양손검")}, {TEXT("DesignTwoHandedSword"), NSLOCTEXT("Encyclopedia", "TwoHandedSword", "양손검")}, {TEXT("StartingStaff"), NSLOCTEXT("Encyclopedia", "Staff", "지팡이")}, {TEXT("DesignStaff"), NSLOCTEXT("Encyclopedia", "DesignStaff", "스태프(양손)")},
-            {TEXT("DesignTowerShield"), NSLOCTEXT("Encyclopedia", "TowerShield", "대형 방패(양손)")}, {TEXT("BodyArmor"), NSLOCTEXT("Encyclopedia", "BodyArmorType", "갑옷")}, {TEXT("HandArmor"), NSLOCTEXT("Encyclopedia", "HandArmorType", "장갑")}, {TEXT("HeadArmor"), NSLOCTEXT("Encyclopedia", "HeadArmorType", "투구")}, {TEXT("FootArmor"), NSLOCTEXT("Encyclopedia", "FootArmorType", "신발")}, {TEXT("Accessory"), NSLOCTEXT("Encyclopedia", "AccessoryType", "액세서리")}};
-        const FText* Name = Names.Find(Id);
-        return Name ? *Name : FText::FromName(Id);
+        return !Skill.Vfx.Niagara.IsNull() || !Skill.Vfx.Cascade.IsNull()
+            || !Skill.ImpactVfx.Niagara.IsNull() || !Skill.ImpactVfx.Cascade.IsNull()
+            || !Skill.ProjectileMesh.IsNull();
+    }
+
+    void Connect(TArray<FEncyclopediaEntry>& Entries, int32 First, int32 Second)
+    {
+        Entries[First].Related.AddUnique(Second);
+        Entries[Second].Related.AddUnique(First);
     }
 
     FText SkillDetails(const FSoftObjectPath& Path, const FRunWeaponSkillRulesState& Rules, bool bRulesLoaded)
@@ -229,7 +237,7 @@ FText EncyclopediaCatalog::CategoryName(EEncyclopediaCategory Category)
 {
     switch (Category)
     {
-    case EEncyclopediaCategory::Equipment: return NSLOCTEXT("Encyclopedia", "EquipmentTab", "장비");
+    case EEncyclopediaCategory::Equipment: return FText::FromString(TEXT("아이템"));
     case EEncyclopediaCategory::Skills: return NSLOCTEXT("Encyclopedia", "SkillsTab", "스킬");
     case EEncyclopediaCategory::Professions: return NSLOCTEXT("Encyclopedia", "ProfessionsTab", "직업");
     case EEncyclopediaCategory::Statuses: return NSLOCTEXT("Encyclopedia", "StatusesTab", "상태이상");
@@ -271,14 +279,14 @@ void EncyclopediaCatalog::GetSubcategories(EEncyclopediaCategory Category, const
             {TEXT("Item.Weapon.Scythe"), NSLOCTEXT("Encyclopedia", "ScytheType", "낫")},
             {TEXT("Item.Weapon.Bow"), NSLOCTEXT("Encyclopedia", "Bow", "활")},
             {TEXT("Item.Weapon.Crossbow"), NSLOCTEXT("Encyclopedia", "CrossbowType", "석궁")},
-            {TEXT("Item.Weapon.StaffWand"), NSLOCTEXT("Encyclopedia", "StaffWandType", "지팡이·완드")},
+            {TEXT("Item.Weapon.StaffWand"), FText::FromString(TEXT("스태프"))},
             {TEXT("Item.Weapon.Spellbook"), NSLOCTEXT("Encyclopedia", "SpellbookType", "마법서")},
             {TEXT("Item.Weapon.Shield"), NSLOCTEXT("Encyclopedia", "Shield", "방패")},
             {TEXT("Item.Weapon.Gauntlet"), NSLOCTEXT("Encyclopedia", "GauntletType", "건틀릿")},
             {TEXT("Item.Weapon.Firearm"), NSLOCTEXT("Encyclopedia", "FirearmType", "총기")},
             {TEXT("Item.Weapon.Thrown"), NSLOCTEXT("Encyclopedia", "ThrownType", "투척 무기")},
             {TEXT("Item.Weapon.Explosive"), NSLOCTEXT("Encyclopedia", "ExplosiveType", "폭발물")},
-            {TEXT("Item.Weapon.ArrowBolt"), NSLOCTEXT("Encyclopedia", "ArrowBoltType", "화살·볼트")},
+            {TEXT("Item.Weapon.ArrowBolt"), FText::FromString(TEXT("화살통"))},
             {TEXT("Item.Weapon.Bullet"), NSLOCTEXT("Encyclopedia", "BulletType", "탄환")},
             {TEXT("Item.Weapon.Other"), NSLOCTEXT("Encyclopedia", "OtherWeaponType", "기타 무기")}
         };
@@ -293,11 +301,14 @@ void EncyclopediaCatalog::GetSubcategories(EEncyclopediaCategory Category, const
             {TEXT("Item.Accessory.Necklace"), NSLOCTEXT("Encyclopedia", "NecklaceType", "목걸이")},
             {TEXT("Item.Accessory.Cloak"), NSLOCTEXT("Encyclopedia", "CloakType", "망토")}
         };
+        AddGroup(FText::FromString(TEXT("물약")), {FGameplayTag::RequestGameplayTag(TEXT("Item.Consumable.Potion"), false)});
         for (const TPair<FName, FText>& Type : WornTypes) AddGroup(Type.Value, {FGameplayTag::RequestGameplayTag(Type.Key, false)});
     }
     else
     {
-        AddGroup(NSLOCTEXT("Encyclopedia", "MeleeType", "근접·참격"), {FGameplayTag::RequestGameplayTag(TEXT("Attack.Close"), false), ProjectACombatTags::Skill_Shape_Slash});
+        OutSubcategories.Add({FText::FromString(TEXT("이펙트 보기")), {}, true});
+        AddGroup(FText::FromString(TEXT("무기 액티브")), {FGameplayTag::RequestGameplayTag(TEXT("Skill.Active"), false)});
+        AddGroup(FText::FromString(TEXT("근접·참격")), {ProjectACombatTags::Skill_Attack_Melee, ProjectACombatTags::Skill_Shape_Slash, FGameplayTag::RequestGameplayTag(TEXT("Attack.Close"), false)});
         AddGroup(NSLOCTEXT("Encyclopedia", "ProjectileType", "투사체"), {ProjectACombatTags::Skill_Shape_Projectile});
         AddGroup(NSLOCTEXT("Encyclopedia", "AreaType", "범위"), {ProjectACombatTags::Skill_Shape_Area});
         AddGroup(NSLOCTEXT("Encyclopedia", "BeamType", "광선"), {ProjectACombatTags::Skill_Shape_Beam});
@@ -326,35 +337,39 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
     const FText EquipmentGuide = FText::FromString(TEXT("장비를 선택하면 장착 위치와 능력치, 장착했을 때의 효과를 볼 수 있습니다. 양손 장비는 주 무기와 보조 무기 칸을 함께 씁니다. 물리 피해 감소의 상한은 90%입니다.\n\n")
         TEXT("액티브는 전투 AI가 조건에 맞춰 사용하는 무기 스킬입니다. 수치는 다른 장비의 보정을 받기 전 기준입니다.\n\n")
         TEXT("패시브는 조건이 맞으면 자동으로 적용되며 무기 충전과 별도로 재사용 시간을 계산합니다. 투구는 전투 AI의 우선순위를, 스킬 변형 옵션은 공격이나 지원 방식을 바꿉니다."));
-    Add(OutEntries, EEncyclopediaCategory::Equipment, FText::FromString(TEXT("장비 종류와 장착")), EquipmentGuide);
+    Add(OutEntries, EEncyclopediaCategory::Run, FText::FromString(TEXT("장비 종류와 장착")), EquipmentGuide);
+    TMap<FGameplayTag, int32> ActionIndices;
     TArray<FRunItemDefinition> Items;
     if (RunItemShopCatalog::Load(Items, ErrorText))
     {
-        for (const FRunEquipmentProfile& Profile : URunEquipmentCatalog::Get().Profiles)
-        {
-            TArray<FText> Members;
-            FText Description;
-            FGameplayTagContainer MemberTags;
-            for (const FRunItemDefinition& Item : Items)
-            {
-                if (URunEquipmentCatalog::Get().ResolveProfile(Item) != &Profile) continue;
-                Members.Add(RunItemPresentation::Name(Item, Rules.Rarities));
-                MemberTags.AppendTags(Item.Tags);
-                // A type entry shows only profile-wide slot text; per-item weapon damage stays on each item entry.
-                // 종류 항목은 프로필 공통 장착 문구만 보여 주며 아이템별 무기 피해량은 각 아이템 항목에 둡니다.
-                if (Description.IsEmpty()) Description = RunItemPresentation::EquipmentSlotDescription(Item);
-            }
-            if (!Members.IsEmpty()) Add(OutEntries, EEncyclopediaCategory::Equipment, FText::Format(NSLOCTEXT("Encyclopedia", "EquipmentType", "종류: {0}"), ProfileName(Profile.ProfileId)), Join({Description, FText::Join(FText::AsCultureInvariant(TEXT("\n")), Members)})).Tags = MemberTags;
-        }
         for (const FRunItemDefinition& Item : Items)
         {
             if (const FRunItemDesignEntry* Design = RunItemCatalog::FindEntry(Item.ItemId))
             {
-                const FText Header = FText::Format(FText::FromString(TEXT("{0} · {1} · 기준 가격 {2}G")),
-                    FText::FromString(Design->Rarity), FText::FromString(Design->EquipmentType), FText::AsNumber(Item.Price));
-                TArray<FText> Sections = {Header, RunItemPresentation::Description(Item)};
+                TArray<FText> Sections = {RunItemPresentation::Description(Item)};
                 if (Item.Tags.HasTag(RunItemCatalog::GetCommonTag())) Sections.Add(FText::FromString(TEXT("획득 · ") + Design->Acquisition));
-                Add(OutEntries, EEncyclopediaCategory::Equipment, RunItemPresentation::BaseName(Item), Join(Sections)).Tags = Item.Tags;
+                const int32 ItemIndex = OutEntries.Num();
+                FEncyclopediaEntry& Page = Add(OutEntries, EEncyclopediaCategory::Equipment, RunItemPresentation::BaseName(Item), Join(Sections));
+                Page.ItemIcon = Item.ItemId;
+                Page.Tags = Item.Tags;
+                Page.Summary = FText::FromString(FString::Printf(TEXT("%s  ·  %s  ·  %d G"), *Design->EquipmentType, *Design->Rarity, Item.Price));
+                // Several distinct attacks share the same art. Only the active tag identifies their rules and weapons.
+                // 서로 다른 공격이 같은 연출을 쓰므로 액티브 태그로 규칙과 사용 무기를 구분합니다.
+                for (const RunWeaponActives::FPreview& Active : RunWeaponActives::Preview(Item.Tags))
+                {
+                    int32& Index = ActionIndices.FindOrAdd(Active.Tag, INDEX_NONE);
+                    if (Index == INDEX_NONE)
+                    {
+                        Index = OutEntries.Num();
+                        FEncyclopediaEntry& Action = Add(OutEntries, EEncyclopediaCategory::Skills, Active.Name, Join({Active.Condition, Active.Values}));
+                        Action.Tags = Active.EffectTags;
+                        Action.Tags.AddTag(Active.Tag);
+                        Action.SkillAsset = Active.Asset;
+                        Action.ItemIcon = Item.ItemId;
+                        Action.Summary = FText::FromString(TEXT("무기 액티브"));
+                    }
+                    Connect(OutEntries, ItemIndex, Index);
+                }
                 continue;
             }
             const FRunWeaponRarityRule* Rarity = Rules.Rarities.FindByPredicate([&Item](const FRunWeaponRarityRule& Entry) { return Entry.RarityTag == Item.CatalogRarityTag; });
@@ -378,10 +393,28 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
                 }
             }
             const FText SkillList = !bRulesLoaded ? NSLOCTEXT("Encyclopedia", "UnavailableCandidates", "수치 규칙을 읽지 못해 후보를 표시할 수 없습니다.") : Skills.IsEmpty() ? NSLOCTEXT("Encyclopedia", "NoCandidates", "부여 가능한 스킬이 없습니다.") : FText::Join(FText::AsCultureInvariant(TEXT("\n")), Skills);
-            Add(OutEntries, EEncyclopediaCategory::Equipment, RunItemPresentation::Name(Item, Rules.Rarities), Join({FText::Format(NSLOCTEXT("Encyclopedia", "EquipmentStats", "가격 {0} G · 등급 {1}"), FText::AsNumber(Item.Price), Grade), RunItemPresentation::EquipmentDescription(Item), FText::Format(NSLOCTEXT("Encyclopedia", "Candidates", "부여 가능 스킬\n{0}"), SkillList)})).Tags = Item.Tags;
+            const FText Candidates = FText::Format(FText::FromString(TEXT("부여 가능 스킬\n{0}")), SkillList);
+            const FText Description = Join({RunItemPresentation::EquipmentDescription(Item), Candidates});
+            FEncyclopediaEntry& Page = Add(OutEntries, EEncyclopediaCategory::Equipment, RunItemPresentation::Name(Item, Rules.Rarities), Description);
+            Page.Summary = FText::Format(FText::FromString(TEXT("{0}  ·  {1} G")), Grade, FText::AsNumber(Item.Price));
+            Page.Tags = Item.Tags;
+            Page.ItemIcon = Item.ItemId;
         }
     }
     else AddError(OutEntries, EEncyclopediaCategory::Equipment, ErrorText);
+    TArray<FRunPotionDefinition> Potions;
+    if (RunRecoveryRules::LoadPotionCatalog(Potions, ErrorText))
+    {
+        for (const FRunPotionDefinition& Potion : Potions)
+        {
+            FEncyclopediaEntry& Page = Add(OutEntries, EEncyclopediaCategory::Equipment, Potion.DisplayName, RunItemPresentation::PotionEffect(Potion));
+            Page.Tags.AddTag(Potion.ItemTag);
+            Page.Tags.AddTag(Potion.RarityTag);
+            Page.Summary = FText::FromString(FString::Printf(TEXT("물약  ·  %d G"), Potion.Price));
+        }
+    }
+    else AddError(OutEntries, EEncyclopediaCategory::Equipment, ErrorText);
+    TMap<FSoftObjectPath, int32> DefinitionIndices;
     bool bSkillLoadFailed = false;
     for (const FSoftObjectPath& Path : SkillPaths)
     {
@@ -391,7 +424,12 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
             FCombatRoundSkill Definition;
             FText ClassificationError;
             const bool bResolved = Skill->ResolveRoundSkill(Definition, ClassificationError);
-            Add(OutEntries, EEncyclopediaCategory::Skills, RunItemPresentation::SkillName(Skill), SkillDetails(Path, Rules, bRulesLoaded)).Tags = bResolved ? Definition.EffectTags : Skill->RoundDefinition.EffectTags;
+            DefinitionIndices.Add(Path, OutEntries.Num());
+            FEncyclopediaEntry& Page = Add(OutEntries, EEncyclopediaCategory::Skills, RunItemPresentation::SkillName(Skill), SkillDetails(Path, Rules, bRulesLoaded));
+            Page.Tags = bResolved ? Definition.EffectTags : Skill->RoundDefinition.EffectTags;
+            Page.SkillAsset = Path;
+            Page.Summary = FText::FromString(TEXT("기본 스킬 정보"));
+            Page.bHasVisual = bResolved && HasVisual(Definition);
         }
         else
         {
@@ -400,6 +438,12 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
             UE_LOG(LogProjectA, Warning, TEXT("[EncyclopediaCatalog] Skill definition could not be read: %s"), *Path.ToString());
             bSkillLoadFailed = true;
         }
+    }
+    for (const TPair<FGameplayTag, int32>& Pair : ActionIndices)
+    {
+        FEncyclopediaEntry& Action = OutEntries[Pair.Value];
+        const int32* DefinitionIndex = DefinitionIndices.Find(Action.SkillAsset);
+        if (DefinitionIndex) Action.bHasVisual = OutEntries[*DefinitionIndex].bHasVisual;
     }
     // Show a single error entry no matter how many skills failed.
     // 실패한 스킬 수와 상관없이 오류 항목은 하나만 표시합니다.
@@ -485,7 +529,16 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
                 FText::AsCultureInvariant(Row[RunLevelDesign::MonsterStatsColumn::MaxHP]),
                 FText::AsCultureInvariant(Row[RunLevelDesign::MonsterStatsColumn::Speed]),
                 FText::AsCultureInvariant(Row[RunLevelDesign::MonsterStatsColumn::MaxMP]));
-            Add(OutEntries, EEncyclopediaCategory::Monsters, Name, Join({Stats, SkillDetails(SkillPath, Rules, bRulesLoaded)}));
+            const int32 MonsterIndex = OutEntries.Num();
+            FEncyclopediaEntry& Monster = Add(OutEntries, EEncyclopediaCategory::Monsters, Name, Join({Stats, SkillDetails(SkillPath, Rules, bRulesLoaded)}));
+            Monster.MonsterId = FName(*Row[RunLevelDesign::MonsterStatsColumn::Id]);
+            if (const int32* SkillIndex = DefinitionIndices.Find(SkillPath))
+            {
+                FEncyclopediaEntry& Attack = OutEntries[*SkillIndex];
+                Attack.Summary = FText::FromString(TEXT("몬스터 스킬"));
+                Attack.MonsterId = Monster.MonsterId;
+                Connect(OutEntries, MonsterIndex, *SkillIndex);
+            }
         }
     }
     else AddError(OutEntries, EEncyclopediaCategory::Monsters, NSLOCTEXT("Encyclopedia", "MonsterDataError", "몬스터 카탈로그의 파일 또는 열 구성을 읽지 못했습니다."));

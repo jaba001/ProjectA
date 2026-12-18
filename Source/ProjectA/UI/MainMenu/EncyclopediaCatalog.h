@@ -25,6 +25,12 @@ struct FEncyclopediaEntry
     FText Title;
     FText Body;
     FGameplayTagContainer Tags;
+    FText Summary;
+    FName ItemIcon;
+    FName MonsterId;
+    FSoftObjectPath SkillAsset;
+    TArray<int32> Related;
+    bool bHasVisual = false;
 };
 
 // Empty queries select all entries; specific queries inspect the actual content tags.
@@ -33,6 +39,7 @@ struct FEncyclopediaSubcategory
 {
     FText Label;
     FGameplayTagQuery Query;
+    bool bVisualsOnly = false;
 };
 
 namespace EncyclopediaCatalog

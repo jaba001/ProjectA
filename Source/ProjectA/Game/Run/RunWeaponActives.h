@@ -10,6 +10,7 @@ namespace RunWeaponActives
     struct FPreview
     {
         FGameplayTag Tag;
+        FGameplayTagContainer EffectTags;
         FSoftObjectPath Asset;
         FText Name;
         FText Condition;

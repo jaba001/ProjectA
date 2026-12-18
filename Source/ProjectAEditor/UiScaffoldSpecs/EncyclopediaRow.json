@@ -1,0 +1,19 @@
+{
+    "nativeClass": "UEncyclopediaRow",
+    "nativeHeaderPath": "Source/ProjectA/UI/MainMenu/EncyclopediaWidget.h",
+    "nativeSourcePath": "Source/ProjectA/UI/MainMenu/EncyclopediaWidget.cpp",
+    "blueprintName": "WBP_EncyclopediaRow",
+    "assetPath": "/Game/User_JeHoon/Blueprint/UI/Encyclopedia",
+    "parentClass": "UUserWidget",
+    "generateNativeSource": false,
+    "widgets": [
+        {"name": "RowHeight","type": "SizeBox","parent": "","heightOverride": 85},
+        {"name": "Surface","type": "Border","parent": "RowHeight","bind": true,"horizontalAlignment": "Fill","verticalAlignment": "Fill","padding": [0,0,5,4]},
+        {"name": "Panel","type": "HorizontalBox","parent": "Surface","horizontalAlignment": "Fill","verticalAlignment": "Fill","padding": [14,8,16,8]},
+        {"name": "IconBox","type": "SizeBox","parent": "Panel","bind": true,"widthOverride": 62,"heightOverride": 62,"padding": [0,0,16,0]},
+        {"name": "Icon","type": "Image","parent": "IconBox","bind": true,"horizontalAlignment": "Fill","verticalAlignment": "Fill"},
+        {"name": "TextColumn","type": "VerticalBox","parent": "Panel","horizontalAlignment": "Fill","sizeRule": "Fill"},
+        {"name": "Label","type": "ProjectATextBlock","parent": "TextColumn","bind": true,"horizontalAlignment": "Fill","autoWrapText": true,"fontSize": 20,"text": "아이템 이름"},
+        {"name": "Subtitle","type": "ProjectATextBlock","parent": "TextColumn","bind": true,"horizontalAlignment": "Fill","fontSize": 16,"text": "분류","color": [0.56,0.77,0.75,1],"padding": [0,3,0,0]}
+    ]
+}

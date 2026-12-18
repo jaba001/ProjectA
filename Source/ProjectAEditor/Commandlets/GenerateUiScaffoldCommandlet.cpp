@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
 #include "Blueprint/UserWidget.h"
+#include "Blueprint/IUserObjectListEntry.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
@@ -15,6 +16,7 @@
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
+#include "Components/ListView.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/ScaleBox.h"
@@ -26,6 +28,8 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Components/Viewport.h"
+#include "Components/WrapBox.h"
 #include "FileHelpers.h"
 #include "IAssetTools.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -55,6 +59,7 @@ struct FUiScaffoldWidgetSpec
 	FString Type;
 	FString Parent;
 	FString Text;
+	FString EntryWidgetClass;
 	int32 FontSize = 0;
 	FString HorizontalAlignment = TEXT("Center");
 	FString VerticalAlignment = TEXT("Center");
@@ -232,6 +237,9 @@ const FScaffoldWidgetType ScaffoldWidgetTypes[] =
 	{ TEXT("AppearanceCycleButton"), TEXT("UAppearanceCycleButton"), &UAppearanceCycleButton::StaticClass, true, true },
 	{ TEXT("DemonicComboBoxString"), TEXT("UDemonicComboBoxString"), &UDemonicComboBoxString::StaticClass, false, false },
 	{ TEXT("ScrollBox"), TEXT("UScrollBox"), &UScrollBox::StaticClass, true, false },
+	{ TEXT("ListView"), TEXT("UListView"), &UListView::StaticClass, false, false },
+	{ TEXT("WrapBox"), TEXT("UWrapBox"), &UWrapBox::StaticClass, false, false },
+	{ TEXT("Viewport"), TEXT("UViewport"), &UViewport::StaticClass, false, false },
 	{ TEXT("TextBlock"), TEXT("UTextBlock"), &UTextBlock::StaticClass, false, false },
 	{ TEXT("VerticalBox"), TEXT("UVerticalBox"), &UVerticalBox::StaticClass, true, false },
 	{ TEXT("Border"), TEXT("UBorder"), &UBorder::StaticClass, true, true },
@@ -346,6 +354,7 @@ bool ParseSpecFile(const FString& SpecFullPath, FUiScaffoldSpec& OutSpec)
 		WidgetObject->TryGetBoolField(TEXT("collapsed"), WidgetSpec.bCollapsed);
 		WidgetObject->TryGetBoolField(TEXT("autoWrapText"), WidgetSpec.bAutoWrapText);
 		WidgetObject->TryGetStringField(TEXT("text"), WidgetSpec.Text);
+		WidgetObject->TryGetStringField(TEXT("entryWidgetClass"), WidgetSpec.EntryWidgetClass);
 		WidgetObject->TryGetNumberField(TEXT("fontSize"), WidgetSpec.FontSize);
 		WidgetObject->TryGetStringField(TEXT("horizontalAlignment"), WidgetSpec.HorizontalAlignment);
 		WidgetObject->TryGetStringField(TEXT("verticalAlignment"), WidgetSpec.VerticalAlignment);
@@ -968,6 +977,15 @@ bool AddChildWidget(UWidget* Parent, UWidget* Child, const FUiScaffoldWidgetSpec
 bool ApplyWidgetProperties(const FUiScaffoldWidgetSpec& WidgetSpec, UWidget* Widget)
 {
 	Widget->SetVisibility(WidgetSpec.bCollapsed ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+
+	if (UListView* List = Cast<UListView>(Widget))
+	{
+		UClass* Row = LoadClass<UUserWidget>(nullptr, *WidgetSpec.EntryWidgetClass);
+		FClassProperty* Property = FindFProperty<FClassProperty>(List->GetClass(), TEXT("EntryWidgetClass"));
+		if (!Row || !Row->ImplementsInterface(UUserObjectListEntry::StaticClass())
+			|| !Property) return false;
+		Property->SetObjectPropertyValue_InContainer(List, Row);
+	}
 
 	if (WidgetSpec.Type == TEXT("TextBlock") || WidgetSpec.Type == TEXT("ProjectATextBlock"))
 	{

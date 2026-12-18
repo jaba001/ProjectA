@@ -198,7 +198,13 @@ void UMainMenuScreenWidget::HandleEncyclopediaClicked()
     if (!IsActivated()) return;
     if (AMainMenuPlayerController* Controller = Cast<AMainMenuPlayerController>(GetOwningPlayer()))
     {
-        if (UMainMenuRootWidget* Root = Controller->GetMainMenuRootWidget()) Root->PushMenuScreen(UEncyclopediaWidget::StaticClass());
+        UClass* Screen = LoadClass<UEncyclopediaWidget>(nullptr, TEXT("/Game/User_JeHoon/Blueprint/UI/Encyclopedia/WBP_Encyclopedia.WBP_Encyclopedia_C"));
+        if (!Screen)
+        {
+            UE_LOG(LogProjectA, Warning, TEXT("백과사전 화면을 불러올 수 없습니다."));
+            return;
+        }
+        if (UMainMenuRootWidget* Root = Controller->GetMainMenuRootWidget()) Root->PushMenuScreen(Screen);
     }
 }
 

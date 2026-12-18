@@ -1,43 +1,113 @@
 #include "UI/MainMenu/EncyclopediaWidget.h"
-#include "UI/Theme/ProjectATextBlock.h"
-#include "UI/Theme/ProjectATextFit.h"
-#include "AssetRegistry/AssetRegistryModule.h"
 
-#include "Blueprint/WidgetTree.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "CommonInputModeTypes.h"
 #include "Components/Border.h"
-#include "Components/ButtonSlot.h"
+#include "Components/Button.h"
 #include "Components/EditableTextBox.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
-#include "Components/Overlay.h"
-#include "Components/OverlaySlot.h"
-#include "Components/ScaleBox.h"
+#include "Components/Image.h"
+#include "Components/ListView.h"
 #include "Components/ScrollBox.h"
-#include "Components/ScrollBoxSlot.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
-#include "Components/VerticalBox.h"
-#include "Components/VerticalBoxSlot.h"
 #include "Components/WrapBox.h"
-#include "Components/WrapBoxSlot.h"
 #include "Controller/MainMenuPlayerController.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "DataAsset/RunWeaponSkillRulesDataAsset.h"
+#include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Engine/AssetManager.h"
 #include "Engine/GameInstance.h"
 #include "Engine/StreamableManager.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "Modules/ModuleManager.h"
+#include "ProjectA.h"
+#include "UI/Gameplay/RunItemPresentation.h"
 #include "UI/MainMenu/MainMenuRootWidget.h"
 #include "UI/Theme/DemonicUITheme.h"
 
-void UEncyclopediaChoiceButton::BindSelection()
+namespace
 {
-    OnClicked.AddUniqueDynamic(this, &UEncyclopediaChoiceButton::HandleClicked);
+    void ShowIcon(USizeBox* Box, UImage* Icon, const FEncyclopediaEntry* Entry)
+    {
+        Icon->SetBrush(FSlateBrush());
+        Box->SetVisibility(ESlateVisibility::Collapsed);
+        if (!Entry) return;
+        const UDemonicUITheme& Theme = UDemonicUITheme::Get();
+        if (!Entry->ItemIcon.IsNone())
+        {
+            if (!RunItemPresentation::TrySetIllustration(Icon, Entry->ItemIcon, nullptr)) Theme.SetItemIcon(Icon, Entry->Tags);
+        }
+        else if (!Entry->MonsterId.IsNone())
+        {
+            if (!Theme.SetMonsterPortrait(Icon, Entry->MonsterId, RunItemPresentation::IconSize)) return;
+        }
+        else if (Entry->SkillAsset.IsValid())
+        {
+            const USkillDefinitionDataAsset* Skill = Cast<USkillDefinitionDataAsset>(Entry->SkillAsset.ResolveObject());
+            if (Skill && Skill->SkillIcon) Icon->SetBrushFromTexture(Skill->SkillIcon);
+            else Theme.SetEquipmentIcon(Icon, TEXT("Skill"));
+        }
+        else if (Entry->Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Consumable.Potion")))) Theme.SetItemIcon(Icon, Entry->Tags);
+        else return;
+        Icon->SetVisibility(ESlateVisibility::HitTestInvisible);
+        Box->SetVisibility(ESlateVisibility::HitTestInvisible);
+    }
+
+    FText SubtitleFor(const FEncyclopediaEntry& Entry)
+    {
+        return Entry.bHasVisual ? FText::FromString(Entry.Summary.ToString() + TEXT("  ·  이펙트")) : Entry.Summary;
+    }
+
+    void HighlightChoice(UPanelWidget* Panel, int32 Index)
+    {
+        for (int32 I = 0; I < Panel->GetChildrenCount(); ++I) CastChecked<UEncyclopediaChoice>(Panel->GetChildAt(I))->Highlight(I == Index);
+    }
 }
 
-void UEncyclopediaChoiceButton::HandleClicked()
+void UEncyclopediaRow::NativeOnListItemObjectSet(UObject* ListItemObject)
+{
+    IUserObjectListEntry::NativeOnListItemObjectSet(ListItemObject);
+    const UEncyclopediaListItem* Item = Cast<UEncyclopediaListItem>(ListItemObject);
+    if (!Item) return;
+    Label->SetText(Item->Entry.Title);
+    Subtitle->SetText(SubtitleFor(Item->Entry));
+    Subtitle->SetVisibility(Subtitle->GetText().IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+    ShowIcon(IconBox, Icon, &Item->Entry);
+    Highlight(IsListItemSelected());
+}
+
+void UEncyclopediaRow::NativeOnItemSelectionChanged(bool bSelected)
+{
+    IUserObjectListEntry::NativeOnItemSelectionChanged(bSelected);
+    Highlight(bSelected);
+}
+
+void UEncyclopediaRow::Highlight(bool bSelected)
+{
+    const UDemonicUITheme& Theme = UDemonicUITheme::Get();
+    if (bSelected) Theme.StyleSectionHeader(Surface);
+    else Theme.StyleInset(Surface);
+    Theme.StyleText(Label, bSelected);
+    Surface->SetRenderOpacity(bSelected || IsHovered() ? 1.f : 0.9f);
+}
+
+void UEncyclopediaChoice::Setup(const FText& Title, FSimpleDelegate OnChosen, const FEncyclopediaEntry* Link)
+{
+    Selected = MoveTemp(OnChosen);
+    Button->OnClicked.AddUniqueDynamic(this, &UEncyclopediaChoice::HandleClicked);
+    Label->SetText(Title);
+    ShowIcon(IconBox, Icon, Link);
+    Highlight(false);
+}
+
+void UEncyclopediaChoice::Highlight(bool bSelected)
+{
+    UDemonicUITheme::Get().StyleButton(Button, bSelected);
+}
+
+void UEncyclopediaChoice::HandleClicked()
 {
     Selected.ExecuteIfBound();
 }
@@ -53,147 +123,51 @@ TOptional<FUIInputConfig> UEncyclopediaWidget::GetDesiredInputConfig() const
     return FUIInputConfig(ECommonInputMode::Menu, EMouseCaptureMode::NoCapture, false);
 }
 
-UTextBlock* UEncyclopediaWidget::MakeText(const FText& Text, int32 FontSize, bool bHeading)
+UEncyclopediaChoice* UEncyclopediaWidget::MakeChoice(const FText& Title, FSimpleDelegate Callback, const FEncyclopediaEntry* Link)
 {
-    UTextBlock* Label = WidgetTree->ConstructWidget<UProjectATextBlock>();
-    Label->SetText(Text);
-    Label->SetAutoWrapText(true);
-    UDemonicUITheme::Get().StyleText(Label, bHeading, FontSize);
-    return Label;
-}
-
-UEncyclopediaChoiceButton* UEncyclopediaWidget::MakeButton(const FText& Text, bool bTab)
-{
-    UEncyclopediaChoiceButton* Button = WidgetTree->ConstructWidget<UEncyclopediaChoiceButton>();
-    // Tabs wrap at spaces into at most two short lines; a single long word shrinks instead of splitting.
-    // 탭은 띄어쓰기에서 짧게 줄바꿈하고 긴 한 단어는 쪼개지 않고 축소합니다.
-    UTextBlock* Label = MakeText(Text, bTab ? 17 : 18);
-    Label->SetJustification(bTab ? ETextJustify::Center : ETextJustify::Left);
-    UWidget* Content = Label;
-    if (bTab && !Text.ToString().Contains(TEXT(" "))) Content = ProjectATextFit::ShrinkToFit(*WidgetTree, Label);
-    UButtonSlot* ButtonSlot = CastChecked<UButtonSlot>(Button->AddChild(Content));
-    ButtonSlot->SetHorizontalAlignment(HAlign_Fill);
-    ButtonSlot->SetPadding(bTab ? FMargin(6.0f, 8.0f) : FMargin(12.0f, 10.0f));
-    Button->BindSelection();
-    UDemonicUITheme::Get().StyleButton(Button);
-    return Button;
+    UEncyclopediaChoice* Choice = CreateWidget<UEncyclopediaChoice>(this, ChoiceClass);
+    Choice->Setup(Title, MoveTemp(Callback), Link);
+    return Choice;
 }
 
 void UEncyclopediaWidget::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
     const UDemonicUITheme& Theme = UDemonicUITheme::Get();
-    UOverlay* Root = WidgetTree->ConstructWidget<UOverlay>();
-    WidgetTree->RootWidget = Root;
-    UBorder* Background = WidgetTree->ConstructWidget<UBorder>();
-    Theme.StyleMenuBackdrop(WidgetTree, Background);
-    UOverlaySlot* BackgroundSlot = Root->AddChildToOverlay(Background);
-    BackgroundSlot->SetHorizontalAlignment(HAlign_Fill);
-    BackgroundSlot->SetVerticalAlignment(VAlign_Fill);
-    // A near full-screen 16:9 layout scales with the viewport so long item details stay readable.
-    // 화면 거의 전체를 쓰는 16:9 배치를 뷰포트에 맞춰 확대·축소해 긴 아이템 설명도 읽기 쉽게 합니다.
-    USizeBox* Size = WidgetTree->ConstructWidget<USizeBox>();
-    Size->SetWidthOverride(1760.0f);
-    Size->SetHeightOverride(990.0f);
-    UScaleBox* Fit = WidgetTree->ConstructWidget<UScaleBox>();
-    Fit->SetStretch(EStretch::ScaleToFit);
-    Fit->SetStretchDirection(EStretchDirection::Both);
-    Fit->SetContent(Size);
-    UOverlaySlot* FitSlot = Root->AddChildToOverlay(Fit);
-    FitSlot->SetHorizontalAlignment(HAlign_Fill);
-    FitSlot->SetVerticalAlignment(VAlign_Fill);
-    FitSlot->SetPadding(FMargin(16.0f));
-    UBorder* Frame = WidgetTree->ConstructWidget<UBorder>();
+    Theme.ApplyControls(WidgetTree);
+    Theme.StyleBackgroundImage(Backdrop);
     Theme.StylePanel(Frame);
-    Frame->SetPadding(FMargin(28.0f, 24.0f));
-    Size->SetContent(Frame);
-    UVerticalBox* Content = WidgetTree->ConstructWidget<UVerticalBox>();
-    Frame->SetContent(Content);
-    // Header: title and scope on the left, the back button on the right.
-    // 머리글: 왼쪽에 제목과 안내, 오른쪽에 돌아가기 버튼을 둡니다.
-    UHorizontalBox* Header = WidgetTree->ConstructWidget<UHorizontalBox>();
-    Content->AddChildToVerticalBox(Header)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 14.0f));
-    UVerticalBox* HeaderText = WidgetTree->ConstructWidget<UVerticalBox>();
-    UHorizontalBoxSlot* HeaderTextSlot = Header->AddChildToHorizontalBox(HeaderText);
-    HeaderTextSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-    HeaderTextSlot->SetVerticalAlignment(VAlign_Center);
-    HeaderText->AddChildToVerticalBox(MakeText(NSLOCTEXT("Encyclopedia", "Title", "사전"), 34, true));
-    const FText Scope = FText::FromString(TEXT("새 여정의 기본 규칙입니다. 저장된 여정이나 전투 상황에 따라 수치가 달라질 수 있습니다."));
-    HeaderText->AddChildToVerticalBox(MakeText(Scope, 16))->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
-    Back = MakeButton(NSLOCTEXT("Encyclopedia", "Back", "메인메뉴로 돌아가기"));
-    CastChecked<UTextBlock>(Back->GetContent())->SetAutoWrapText(false);
-    Back->Selected.BindUObject(this, &UEncyclopediaWidget::HandleBack);
-    UHorizontalBoxSlot* BackSlot = Header->AddChildToHorizontalBox(Back);
-    BackSlot->SetVerticalAlignment(VAlign_Center);
-    BackSlot->SetPadding(FMargin(16.0f, 0.0f, 0.0f, 0.0f));
-    UHorizontalBox* TabBar = WidgetTree->ConstructWidget<UHorizontalBox>();
-    Content->AddChildToVerticalBox(TabBar)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 10.0f));
+    Theme.StyleInset(DetailFrame);
+    Theme.StyleText(Heading, true);
+    Theme.StyleText(DetailTitle, true);
+    Theme.StyleText(LinkTitle, true);
+    DetailBody->SetLineHeightPercentage(1.25f);
+    Search->SetHintText(FText::FromString(TEXT("이름 또는 설명 검색")));
+    Back->OnClicked.AddUniqueDynamic(this, &UEncyclopediaWidget::HandleBack);
+    ChoiceClass = LoadClass<UEncyclopediaChoice>(nullptr, TEXT("/Game/User_JeHoon/Blueprint/UI/Encyclopedia/WBP_EncyclopediaChoice.WBP_EncyclopediaChoice_C"));
+    if (!ChoiceClass || !List->GetEntryWidgetClass())
+    {
+        UE_LOG(LogProjectA, Warning, TEXT("백과사전의 분류 또는 목록 위젯을 찾지 못했습니다."));
+        return;
+    }
+    Search->OnTextChanged.AddUniqueDynamic(this, &UEncyclopediaWidget::HandleSearchChanged);
+    ClearQuery->OnClicked.AddUniqueDynamic(this, &UEncyclopediaWidget::ClearSearch);
+    Play->OnClicked.AddUniqueDynamic(this, &UEncyclopediaWidget::PlayPreview);
+    Previous->OnClicked.AddUniqueDynamic(this, &UEncyclopediaWidget::GoPrevious);
+    List->OnItemSelectionChanged().AddUObject(this, &UEncyclopediaWidget::SelectEntry);
     for (int32 Index = 0; Index < static_cast<int32>(EEncyclopediaCategory::Count); ++Index)
     {
-        UEncyclopediaChoiceButton* Tab = MakeButton(EncyclopediaCatalog::CategoryName(static_cast<EEncyclopediaCategory>(Index)), true);
-        Tab->Selected.BindUObject(this, &UEncyclopediaWidget::SelectCategory, Index);
-        UHorizontalBoxSlot* TabSlot = TabBar->AddChildToHorizontalBox(Tab);
-        TabSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-        TabSlot->SetPadding(FMargin(3.0f, 0.0f));
-        Tabs.Add(Tab);
+        const FText Name = EncyclopediaCatalog::CategoryName(static_cast<EEncyclopediaCategory>(Index));
+        UEncyclopediaChoice* Tab = MakeChoice(Name, FSimpleDelegate::CreateUObject(this, &UEncyclopediaWidget::SelectCategory, Index));
+        TabBar->AddChildToHorizontalBox(Tab)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
     }
-    // Subcategory chips wrap onto extra lines instead of hiding behind a horizontal scroll.
-    // 하위 분류 버튼은 가로 스크롤 뒤에 숨지 않고 다음 줄로 넘어갑니다.
-    SubcategoryScroll = WidgetTree->ConstructWidget<UScrollBox>();
-    SubcategoryScroll->SetOrientation(Orient_Vertical);
-    SubcategoryScroll->SetNavigationDestination(EDescendantScrollDestination::IntoView);
-    Content->AddChildToVerticalBox(SubcategoryScroll)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 10.0f));
-    SubcategoryBar = WidgetTree->ConstructWidget<UWrapBox>();
-    SubcategoryBar->SetInnerSlotPadding(FVector2D(6.0f, 6.0f));
-    SubcategoryScroll->AddChild(SubcategoryBar);
-    UHorizontalBox* SearchRow = WidgetTree->ConstructWidget<UHorizontalBox>();
-    Content->AddChildToVerticalBox(SearchRow)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 12.0f));
-    Search = WidgetTree->ConstructWidget<UEditableTextBox>();
-    Search->SetHintText(FText::FromString(TEXT("이름 또는 설명 검색")));
-    Search->OnTextChanged.AddUniqueDynamic(this, &UEncyclopediaWidget::HandleSearchChanged);
-    USizeBox* SearchSize = WidgetTree->ConstructWidget<USizeBox>();
-    SearchSize->SetWidthOverride(520.0f);
-    SearchSize->SetContent(Search);
-    SearchRow->AddChildToHorizontalBox(SearchSize)->SetVerticalAlignment(VAlign_Center);
-    Count = MakeText(FText::GetEmpty(), 16);
-    UHorizontalBoxSlot* CountSlot = SearchRow->AddChildToHorizontalBox(Count);
-    CountSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-    CountSlot->SetVerticalAlignment(VAlign_Center);
-    CountSlot->SetPadding(FMargin(16.0f, 0.0f, 0.0f, 0.0f));
-    UHorizontalBox* Columns = WidgetTree->ConstructWidget<UHorizontalBox>();
-    Content->AddChildToVerticalBox(Columns)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-    USizeBox* ListSize = WidgetTree->ConstructWidget<USizeBox>();
-    ListSize->SetWidthOverride(420.0f);
-    Columns->AddChildToHorizontalBox(ListSize)->SetPadding(FMargin(0.0f, 0.0f, 20.0f, 0.0f));
-    List = WidgetTree->ConstructWidget<UScrollBox>();
-    List->SetScrollWhenFocusChanges(EScrollWhenFocusChanges::InstantScroll);
-    List->SetNavigationDestination(EDescendantScrollDestination::IntoView);
-    List->SetAlwaysShowScrollbar(true);
-    ListSize->SetContent(List);
-    UBorder* DetailFrame = WidgetTree->ConstructWidget<UBorder>();
-    Theme.StyleInset(DetailFrame);
-    DetailFrame->SetPadding(FMargin(36.0f, 28.0f));
-    Columns->AddChildToHorizontalBox(DetailFrame)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-    Details = WidgetTree->ConstructWidget<UScrollBox>();
-    Details->SetAlwaysShowScrollbar(true);
-    DetailFrame->SetContent(Details);
-    UVerticalBox* DetailContent = WidgetTree->ConstructWidget<UVerticalBox>();
-    Details->AddChild(DetailContent);
-    DetailTitle = MakeText(FText::GetEmpty(), 32, true);
-    DetailContent->AddChildToVerticalBox(DetailTitle)->SetPadding(FMargin(0.0f, 0.0f, 24.0f, 20.0f));
-    DetailBody = MakeText(FText::GetEmpty(), 21);
-    // Keep the line height a multiple of 0.25: the engine's wrapped-line check compares float sums exactly, and 1.2 made long paragraphs fail it by a rounding error.
-    // 줄 높이는 0.25의 배수로 둡니다. 엔진의 줄바꿈 검사가 float 합을 정확히 비교하므로 1.2에서는 긴 문단이 반올림 오차로 ensure에 걸렸습니다.
-    DetailBody->SetLineHeightPercentage(1.25f);
-    DetailContent->AddChildToVerticalBox(DetailBody)->SetPadding(FMargin(0.0f, 0.0f, 24.0f, 0.0f));
-    Theme.ApplyControls(WidgetTree);
-    SelectCategory(static_cast<int32>(ActiveCategory));
+    HighlightChoice(TabBar, static_cast<int32>(ActiveCategory));
 }
 
 void UEncyclopediaWidget::NativeOnActivated()
 {
     Super::NativeOnActivated();
-    BeginLoad();
+    if (ChoiceClass && List->GetEntryWidgetClass()) BeginLoad();
 }
 
 void UEncyclopediaWidget::BeginLoad()
@@ -202,6 +176,9 @@ void UEncyclopediaWidget::BeginLoad()
     bLoading = true;
     bLoadedRuleDependencies = false;
     Entries.Reset();
+    Items.Reset();
+    History.Reset();
+    SelectedIndex = INDEX_NONE;
     RebuildSubcategories();
     RefreshEntries();
     IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
@@ -254,6 +231,13 @@ void UEncyclopediaWidget::FinishLoad()
         }
     }
     EncyclopediaCatalog::Build(Party, SkillPaths, Entries);
+    for (int32 Index = 0; Index < Entries.Num(); ++Index)
+    {
+        UEncyclopediaListItem* Item = NewObject<UEncyclopediaListItem>(this);
+        Item->Index = Index;
+        Item->Entry = Entries[Index];
+        Items.Add(Item);
+    }
     bLoading = false;
     RebuildSubcategories();
     RefreshEntries();
@@ -261,6 +245,7 @@ void UEncyclopediaWidget::FinishLoad()
 
 void UEncyclopediaWidget::StopLoad()
 {
+    StopPreview();
     bLoading = false;
     if (RegistryLoadedHandle.IsValid())
     {
@@ -288,29 +273,28 @@ void UEncyclopediaWidget::SelectCategory(int32 Index)
 {
     if (Index < 0 || Index >= static_cast<int32>(EEncyclopediaCategory::Count)) return;
     ActiveCategory = static_cast<EEncyclopediaCategory>(Index);
+    HighlightChoice(TabBar, Index);
     SelectedIndex = INDEX_NONE;
-    for (int32 TabIndex = 0; TabIndex < Tabs.Num(); ++TabIndex) UDemonicUITheme::Get().StyleButton(Tabs[TabIndex], TabIndex == Index);
+    {
+        TGuardValue<bool> Guard(bChangingPage, true);
+        Search->SetText(FText::GetEmpty());
+    }
     RebuildSubcategories();
     RefreshEntries();
 }
 
 void UEncyclopediaWidget::RebuildSubcategories()
 {
-    if (!SubcategoryBar || !SubcategoryScroll) return;
     SubcategoryBar->ClearChildren();
-    SubcategoryButtons.Reset();
     ActiveSubcategory = 0;
     EncyclopediaCatalog::GetSubcategories(ActiveCategory, Entries, Subcategories);
-    SubcategoryScroll->SetVisibility(Subcategories.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
-    SubcategoryScroll->ScrollToStart();
+    SubcategoryBar->SetVisibility(Subcategories.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
     for (int32 Index = 0; Index < Subcategories.Num(); ++Index)
     {
-        UEncyclopediaChoiceButton* Button = MakeButton(Subcategories[Index].Label);
-        Button->Selected.BindUObject(this, &UEncyclopediaWidget::SelectSubcategory, Index);
-        SubcategoryBar->AddChildToWrapBox(Button);
-        UDemonicUITheme::Get().StyleButton(Button, Index == ActiveSubcategory);
-        SubcategoryButtons.Add(Button);
+        UEncyclopediaChoice* Filter = MakeChoice(Subcategories[Index].Label, FSimpleDelegate::CreateUObject(this, &UEncyclopediaWidget::SelectSubcategory, Index));
+        SubcategoryBar->AddChildToWrapBox(Filter);
     }
+    HighlightChoice(SubcategoryBar, ActiveSubcategory);
 }
 
 void UEncyclopediaWidget::SelectSubcategory(int32 Index)
@@ -318,66 +302,143 @@ void UEncyclopediaWidget::SelectSubcategory(int32 Index)
     if (!Subcategories.IsValidIndex(Index)) return;
     ActiveSubcategory = Index;
     SelectedIndex = INDEX_NONE;
-    for (int32 ButtonIndex = 0; ButtonIndex < SubcategoryButtons.Num(); ++ButtonIndex) UDemonicUITheme::Get().StyleButton(SubcategoryButtons[ButtonIndex], ButtonIndex == Index);
+    HighlightChoice(SubcategoryBar, Index);
     RefreshEntries();
 }
 
 void UEncyclopediaWidget::RefreshEntries()
 {
-    if (!List || !Search) return;
-    List->ClearChildren();
-    List->ScrollToStart();
-    Rows.Reset();
-    VisibleIndices.Reset();
+    StopPreview();
     const FString Query = Search->GetText().ToString().TrimStartAndEnd();
-    int32 CategoryCount = 0;
-    for (int32 Index = 0; Index < Entries.Num(); ++Index)
+    const FEncyclopediaSubcategory* Filter = Subcategories.IsValidIndex(ActiveSubcategory) ? &Subcategories[ActiveSubcategory] : nullptr;
+    TArray<UEncyclopediaListItem*> Matches;
+    TArray<UEncyclopediaListItem*> Descriptions;
+    int32 Total = 0;
+    for (UEncyclopediaListItem* Item : Items)
     {
-        const FEncyclopediaEntry& Entry = Entries[Index];
+        const FEncyclopediaEntry& Entry = Item->Entry;
         if (Entry.Category != ActiveCategory) continue;
-        if (Subcategories.IsValidIndex(ActiveSubcategory) && !Subcategories[ActiveSubcategory].Query.IsEmpty() && !Subcategories[ActiveSubcategory].Query.Matches(Entry.Tags)) continue;
-        ++CategoryCount;
-        if (!Query.IsEmpty() && !Entry.Title.ToString().Contains(Query) && !Entry.Body.ToString().Contains(Query)) continue;
-        UEncyclopediaChoiceButton* Row = MakeButton(Entry.Title);
-        Row->Selected.BindUObject(this, &UEncyclopediaWidget::SelectEntry, Index);
-        CastChecked<UScrollBoxSlot>(List->AddChild(Row))->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 4.0f));
-        Rows.Add(Row);
-        VisibleIndices.Add(Index);
+        if (Filter && Filter->bVisualsOnly
+            && !Entry.bHasVisual) continue;
+        if (Filter && !Filter->Query.IsEmpty()
+            && !Filter->Query.Matches(Entry.Tags)) continue;
+        ++Total;
+        if (Query.IsEmpty() || Entry.Title.ToString().Contains(Query)) Matches.Add(Item);
+        else if (Entry.Summary.ToString().Contains(Query) || Entry.Body.ToString().Contains(Query)) Descriptions.Add(Item);
     }
-    const FText Scope = Subcategories.IsValidIndex(ActiveSubcategory) ? FText::Format(NSLOCTEXT("Encyclopedia", "CategoryScope", "{0} / {1}"), EncyclopediaCatalog::CategoryName(ActiveCategory), Subcategories[ActiveSubcategory].Label) : EncyclopediaCatalog::CategoryName(ActiveCategory);
-    Count->SetText(bLoading ? NSLOCTEXT("Encyclopedia", "Loading", "사전 데이터를 불러오는 중…") : FText::Format(NSLOCTEXT("Encyclopedia", "ResultCount", "{0} · {1} / {2}개 항목"), Scope, FText::AsNumber(Rows.Num()), FText::AsNumber(CategoryCount)));
-    if (!VisibleIndices.IsEmpty()) SelectEntry(VisibleIndices.Contains(SelectedIndex) ? SelectedIndex : VisibleIndices[0]);
-    else
+    Matches.Append(Descriptions);
+    ClearQuery->SetIsEnabled(!Search->GetText().IsEmpty());
+    Previous->SetVisibility(History.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+    Count->SetText(bLoading ? FText::FromString(TEXT("불러오는 중…")) : FText::FromString(FString::Printf(TEXT("%d / %d개"), Matches.Num(), Total)));
+    List->SetListItems(Matches);
+    List->ScrollToTop();
+    if (!Matches.IsEmpty())
     {
+        UEncyclopediaListItem* Selected = Items.IsValidIndex(SelectedIndex) ? Items[SelectedIndex].Get() : nullptr;
+        if (!Matches.Contains(Selected)) Selected = Matches[0];
         SelectedIndex = INDEX_NONE;
-        DetailTitle->SetText(bLoading ? NSLOCTEXT("Encyclopedia", "LoadingTitle", "잠시 기다려 주세요") : NSLOCTEXT("Encyclopedia", "NoResults", "검색 결과가 없습니다"));
-        DetailBody->SetText(bLoading ? FText::GetEmpty() : NSLOCTEXT("Encyclopedia", "SearchHelp", "검색어를 줄이거나 다른 탭을 선택해 주세요."));
+        List->SetSelectedItem(Selected);
+        if (SelectedIndex == INDEX_NONE) SelectEntry(Selected);
+        if (Selected != Matches[0]) List->RequestScrollItemIntoView(Selected);
+        return;
     }
+    SelectedIndex = INDEX_NONE;
+    Links->ClearChildren();
+    SkillLinks->ClearChildren();
+    SkillBar->SetVisibility(ESlateVisibility::Collapsed);
+    LinkTitle->SetVisibility(ESlateVisibility::Collapsed);
+    Play->SetVisibility(ESlateVisibility::Collapsed);
+    DetailIconBox->SetVisibility(ESlateVisibility::Collapsed);
+    DetailSummary->SetVisibility(ESlateVisibility::Collapsed);
+    DetailTitle->SetText(FText::FromString(bLoading ? TEXT("잠시 기다려 주세요") : TEXT("검색 결과가 없습니다")));
+    DetailBody->SetText(bLoading ? FText::GetEmpty() : FText::FromString(TEXT("검색어를 줄이거나 다른 분류를 선택해 주세요.")));
+    Details->ScrollToStart();
 }
 
-void UEncyclopediaWidget::SelectEntry(int32 Index)
+void UEncyclopediaWidget::SelectEntry(UObject* Object)
 {
-    if (!Entries.IsValidIndex(Index) || !VisibleIndices.Contains(Index)) return;
-    SelectedIndex = Index;
-    DetailTitle->SetText(Entries[Index].Title);
-    DetailBody->SetText(Entries[Index].Body);
+    const UEncyclopediaListItem* Item = Cast<UEncyclopediaListItem>(Object);
+    if (!Item || !Entries.IsValidIndex(Item->Index)) return;
+    StopPreview();
+    SelectedIndex = Item->Index;
+    const FEncyclopediaEntry& Entry = Entries[SelectedIndex];
+    ShowIcon(DetailIconBox, DetailIcon, &Entry);
+    DetailTitle->SetText(Entry.Title);
+    DetailSummary->SetText(Entry.Summary);
+    DetailSummary->SetVisibility(Entry.Summary.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+    DetailBody->SetText(Entry.Body);
+    Play->SetVisibility(Entry.bHasVisual ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    Links->ClearChildren();
+    SkillLinks->ClearChildren();
+    const bool bToSkills = Entry.Category != EEncyclopediaCategory::Skills;
+    SkillBar->SetVisibility(bToSkills && !Entry.Related.IsEmpty() ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+    LinkTitle->SetVisibility(!bToSkills && !Entry.Related.IsEmpty() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    LinkTitle->SetText(FText::FromString(Entry.MonsterId.IsNone() ? TEXT("사용 장비") : TEXT("사용 몬스터")));
+    for (int32 Index : Entry.Related)
+    {
+        const FEncyclopediaEntry& Target = Entries[Index];
+        UWrapBox* Bar = bToSkills ? SkillLinks : Links;
+        Bar->AddChildToWrapBox(MakeChoice(Target.Title, FSimpleDelegate::CreateUObject(this, &UEncyclopediaWidget::FollowLink, Index), bToSkills ? nullptr : &Target));
+    }
     Details->ScrollToStart();
-    for (int32 RowIndex = 0; RowIndex < Rows.Num(); ++RowIndex) UDemonicUITheme::Get().StyleButton(Rows[RowIndex], VisibleIndices[RowIndex] == Index);
+}
+
+void UEncyclopediaWidget::FollowLink(int32 Index)
+{
+    if (!Entries.IsValidIndex(Index) || !Entries.IsValidIndex(SelectedIndex)) return;
+    if (History.Num() >= 32) History.RemoveAt(0);
+    History.Add({SelectedIndex, ActiveSubcategory, Search->GetText()});
+    ShowPage(Index, 0, FText::GetEmpty());
+}
+
+void UEncyclopediaWidget::ShowPage(int32 Index, int32 Filter, const FText& Query)
+{
+    ActiveCategory = Entries[Index].Category;
+    HighlightChoice(TabBar, static_cast<int32>(ActiveCategory));
+    RebuildSubcategories();
+    ActiveSubcategory = Filter;
+    HighlightChoice(SubcategoryBar, Filter);
+    {
+        TGuardValue<bool> Guard(bChangingPage, true);
+        Search->SetText(Query);
+    }
+    SelectedIndex = Index;
+    RefreshEntries();
+    if (GetOwningPlayer()) List->SetUserFocus(GetOwningPlayer());
+}
+
+void UEncyclopediaWidget::GoPrevious()
+{
+    if (History.IsEmpty()) return;
+    const FPage Page = History.Pop();
+    ShowPage(Page.Index, Page.Filter, Page.Query);
+}
+
+void UEncyclopediaWidget::ClearSearch()
+{
+    Search->SetText(FText::GetEmpty());
+    HandleSearchChanged(Search->GetText());
+    Search->SetKeyboardFocus();
 }
 
 void UEncyclopediaWidget::HandleSearchChanged(const FText& Text)
 {
+    if (bChangingPage) return;
+    SelectedIndex = INDEX_NONE;
     RefreshEntries();
 }
 
 UWidget* UEncyclopediaWidget::NativeGetDesiredFocusTarget() const
 {
-    return Tabs.IsEmpty() ? Back.Get() : Tabs[0].Get();
+    const UEncyclopediaChoice* Tab = Cast<UEncyclopediaChoice>(TabBar->GetChildAt(static_cast<int32>(ActiveCategory)));
+    if (Tab) return Tab->GetButton();
+    return Back;
 }
 
 bool UEncyclopediaWidget::NativeOnHandleBackAction()
 {
-    HandleBack();
+    if (!History.IsEmpty()) GoPrevious();
+    else HandleBack();
     return true;
 }
 

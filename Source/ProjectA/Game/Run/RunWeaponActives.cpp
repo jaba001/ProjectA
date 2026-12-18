@@ -387,6 +387,7 @@ TArray<RunWeaponActives::FPreview> RunWeaponActives::Preview(const FGameplayTagC
         if (!Action) continue;
         FPreview& Detail = Result.AddDefaulted_GetRef();
         Detail.Tag = Action->Tag;
+        Detail.EffectTags = Action->Tags;
         Detail.Asset = Action->Asset;
         Detail.Name = Action->Name;
         Detail.Condition = Action->Condition;
