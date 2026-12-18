@@ -1749,6 +1749,16 @@ bool URunStateSubsystem::ContinueRun()
         Save->EncounterProgress.AfterCompletedNodeCount = Save->CompletedNodes.Num();
     }
     Save->Phase = RunProgressRules::GetContinuationPhase(*Route, Save->CompletedNodes.Num(), Save->EncounterProgress);
+    // Revive fallen members on town arrival, after survivors have received their combat rest.
+    // 생존자의 전투 휴식 회복이 끝난 뒤 마을에 도착할 때 사망한 파티원을 부활시킵니다.
+    const bool bEnteringTown = Save->Phase == ERunPhase::EncounterChoice && Save->EncounterProgress.IsTownVisit();
+    if (bEnteringTown && Save->Party.ContainsByPredicate([](const FRunPartyMember& Member) { return Member.bCreated && Member.CurrentHP > 0.f; }))
+    {
+        for (FRunPartyMember& Member : Save->Party)
+        {
+            if (Member.bCreated && Member.CurrentHP == 0.f) Member.CurrentHP = 1.f;
+        }
+    }
     return CommitSaveCandidate(Save.Get(), SaveError);
 }
 

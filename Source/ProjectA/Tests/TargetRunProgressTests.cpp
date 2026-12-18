@@ -522,6 +522,41 @@ bool FTargetRunLevelRestTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunTownRevivalTest, "ProjectA.Run.Target.Lives.ReviveFallenOnTownArrival", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTargetRunTownRevivalTest::RunTest(const FString& Parameters)
+{
+    FTargetRunTransactionFixture Fixture;
+    if (!TestTrue(TEXT("네 명으로 마을에서 시작한다"), Fixture.InitializeEveryProfession())) return false;
+    const TMap<int32, float> FinalHP{{0, 0.f}, {1, 0.f}, {2, 20.f}, {3, 5.f}};
+    const TMap<int32, float> FinalMP{{0, 0.f}, {1, 3.f}};
+    for (const bool bQuest : {true, false})
+    {
+        if (!TestTrue(TEXT("전투를 시작한다"), Fixture.BeginNextSyntheticCombat())) return false;
+        if (!TestTrue(TEXT("두 명이 쓰러진 채 승리한다"), Fixture.Run->CompleteEncounter(ECombatResult::Victory, FinalHP, {}, &FinalMP))) return false;
+        if (bQuest)
+        {
+            const FRunPartyMember Buyer = Fixture.Run->GetPartyMembers()[0];
+            if (!TestTrue(TEXT("쓰러진 캐릭터도 퀘스트 보상을 받는다"), Fixture.Run->SelectGoldReward(Buyer.OwnerAccountId, Buyer.CharacterId, Fixture.Run->GetCurrentNodeId(), 0, Fixture.Error))) return false;
+        }
+        const TArray<FRunPartyMember> ResultParty = Fixture.Run->GetPartyMembers();
+        TestEqual(TEXT("결과 화면에서 플레이어는 사망 상태다"), ResultParty[0].CurrentHP, 0.f);
+        TestEqual(TEXT("결과 화면에서 동료도 사망 상태다"), ResultParty[1].CurrentHP, 0.f);
+        FRunCheckpointStorage::FailNextWriteForTesting();
+        TestFalse(TEXT("저장 실패 시 마을에 진입하지 않는다"), Fixture.Run->ContinueRun());
+        TestTrue(TEXT("저장 실패 시 부활하지 않는다"), SameTargetTransactionParty(ResultParty, Fixture.Run->GetPartyMembers()));
+        if (!Fixture.ReloadBoundary(*this)) return false;
+        if (!TestTrue(bQuest ? TEXT("퀘스트 후 마을로 돌아온다") : TEXT("PvP 후 다음 마을로 간다"), Fixture.Run->ContinueRun())) return false;
+        if (!Fixture.ReloadBoundary(*this)) return false;
+        TestEqual(TEXT("목숨을 소모하지 않는다"), Fixture.Run->GetTargetRunState().GetLivesRemaining(), FRunTargetState::BaseLives);
+        TArray<FRunPartyMember> ExpectedParty = ResultParty;
+        ExpectedParty[0].CurrentHP = 1.f;
+        ExpectedParty[1].CurrentHP = 1.f;
+        TestTrue(TEXT("사망자만 HP 1로 부활하고 생존자와 MP는 그대로다"), SameTargetTransactionParty(ExpectedParty, Fixture.Run->GetPartyMembers()));
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunSingleLifeTest, "ProjectA.Run.Target.Lives.OneReviveThenRunEnds", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FTargetRunSingleLifeTest::RunTest(const FString& Parameters)
