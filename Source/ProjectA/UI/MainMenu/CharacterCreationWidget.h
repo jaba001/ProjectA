@@ -445,6 +445,7 @@ private:
     FCharacterPartyDraft PartyDraft;
 
     bool InitializeDetailPanel();
+    void RefreshStartingItems();
     void RefreshAppearanceSelectors();
     void ChangeAppearanceOption(int32 FieldIndex, int32 Direction);
     void PreviewSelection(FCharacterAppearanceSelection Selection);
@@ -487,6 +488,9 @@ private:
 
     UPROPERTY(meta = (BindWidgetOptional))
     TObjectPtr<UTextBlock> ProfessionDetailText;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UHorizontalBox> StartingItemRow;
 
     UPROPERTY(meta = (BindWidgetOptional))
     TObjectPtr<UTextBlock> ProfessionDetailError;

@@ -2,7 +2,6 @@
 #include "Unit/PlayerUnit.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Game/Run/RunEquipmentRules.h"
-#include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunTypes.h"
 #include "Game/Run/RunRecoveryTypes.h"
 #include "Profession/ProfessionBase.h"
@@ -233,30 +232,33 @@ EDataValidationResult UPartyDefinitionDataAsset::IsDataValid(FDataValidationCont
 }
 #endif
 
-FText UPartyDefinitionDataAsset::GetProfessionDetails(FName ClassId, FName OutfitId) const
+FText UPartyDefinitionDataAsset::GetProfessionSummary(FName ClassId) const
 {
     FProfessionDefinition Definition;
     if (!ResolveProfession(ClassId, Definition)) return FText::FromString(TEXT("직업 전투 설정을 확인해 주세요."));
 
-    // Count both hands from the same profession defaults used to grant gear, without loading meshes or creating items.
-    // 실제 지급에 쓰는 직업 기본값에서 양손의 수량을 세고 메시 로드와 아이템 생성을 피합니다.
-    const UProfessionBase* Profession = UProfessionBase::FindProfession(ClassId);
-    TMap<FName, int32> Counts;
-    for (const FRunStartingEquipment& Item : Profession->StartingEquipment) ++Counts.FindOrAdd(Item.ItemId);
-    TArray<FText> Items;
-    for (const TPair<FName, int32>& Pair : Counts)
-    {
-        const FRunItemDesignEntry* Entry = RunItemCatalog::FindEntry(Pair.Key);
-        const FText Name = Entry ? Entry->DisplayName : FText::FromString(TEXT("장비 정보를 불러올 수 없습니다."));
-        Items.Add(Pair.Value > 1 ? FText::Format(FText::FromString(TEXT("{0} ×{1}")), Name, Pair.Value) : Name);
-    }
-    const TArray<FText> Outfit = RunEquipmentRules::GetStartingOutfitPieceNames(OutfitId.IsNone() ? ClassId : OutfitId);
-    if (Outfit.IsEmpty()) Items.Add(FText::FromString(TEXT("의상 정보를 불러올 수 없습니다.")));
-    else Items.Append(Outfit);
-
     FNumberFormattingOptions HPFormat;
     HPFormat.SetMaximumFractionalDigits(0);
-    return FText::Format(FText::FromString(TEXT("{0} · 시작 아이템\n• {1}\n\nHP {2} · MP {3}\n힘 {4} · 민첩 {5} · 지능 {6}")),
-        Definition.DisplayName, FText::Join(FText::FromString(TEXT("\n• ")), Items), FText::AsNumber(Definition.MaxHP, &HPFormat), Definition.MaxMP,
+    return FText::Format(FText::FromString(TEXT("{0} · HP {1} · MP {2}\n힘 {3} · 민첩 {4} · 지능 {5}")),
+        Definition.DisplayName, FText::AsNumber(Definition.MaxHP, &HPFormat), Definition.MaxMP,
         FText::AsNumber(Definition.Strength), FText::AsNumber(Definition.Speed), FText::AsNumber(Definition.Intelligence));
+}
+
+FText UPartyDefinitionDataAsset::GetProfessionDetails(FName ClassId, FName OutfitId) const
+{
+    const FText Summary = GetProfessionSummary(ClassId);
+    const TArray<FRunItemDefinition> Items = RunEquipmentRules::GetStartingItemPreviews(ClassId, OutfitId);
+    if (Items.IsEmpty()) return Summary;
+    // The encyclopedia lists quantities while character creation shows each equipped item separately.
+    // 도감에서는 수량을 합치고 캐릭터 생성창에서는 착용할 아이템을 각각 표시합니다.
+    TMap<FName, int32> Counts;
+    for (const FRunItemDefinition& Item : Items) ++Counts.FindOrAdd(Item.ItemId);
+    TArray<FText> Names;
+    for (const FRunItemDefinition& Item : Items)
+    {
+        int32 Count;
+        if (!Counts.RemoveAndCopyValue(Item.ItemId, Count)) continue;
+        Names.Add(Count > 1 ? FText::Format(FText::FromString(TEXT("{0} ×{1}")), Item.DisplayName, Count) : Item.DisplayName);
+    }
+    return FText::Format(FText::FromString(TEXT("{0}\n\n시작 아이템\n• {1}")), Summary, FText::Join(FText::FromString(TEXT("\n• ")), Names));
 }

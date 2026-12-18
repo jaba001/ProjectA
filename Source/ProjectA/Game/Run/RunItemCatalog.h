@@ -50,4 +50,5 @@ namespace RunItemCatalog
     // Presentation data by item ID, loaded once per process.
     // 아이템 ID별 표시 정보이며 프로세스당 한 번 읽습니다.
     PROJECTA_API const FRunItemDesignEntry* FindEntry(FName ItemId);
+    PROJECTA_API TConstArrayView<FRunItemDefinition> GetPresentationItems();
 }

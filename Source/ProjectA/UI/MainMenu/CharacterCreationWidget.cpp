@@ -5,7 +5,9 @@
 #include "Blueprint/WidgetTree.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "DataAsset/CharacterAppearanceCatalog.h"
+#include "DataAsset/RunWeaponSkillRulesDataAsset.h"
 #include "Profession/ProfessionBase.h"
+#include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Components/Border.h"
@@ -22,6 +24,8 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
 #include "InputCoreTypes.h"
+#include "UI/Gameplay/RunItemPresentation.h"
+#include "UI/Gameplay/ShopItemTooltipWidget.h"
 #include "UI/MainMenu/MainMenuPreviewStage.h"
 #include "UI/ProjectALocalization.h"
 #include "UI/Theme/DemonicUITheme.h"
@@ -218,6 +222,7 @@ void UCharacterCreationWidget::NativeOnInitialized()
     Theme.StyleText(ProfessionDetailHeading, true, 26);
     Theme.StyleText(Cast<UTextBlock>(GetWidgetFromName(TEXT("AppearanceHeading"))), true, 20);
     Theme.StyleText(Cast<UTextBlock>(GetWidgetFromName(TEXT("ProfessionInfoHeading"))), true, 20);
+    Theme.StyleText(Cast<UTextBlock>(GetWidgetFromName(TEXT("StartingItemHeading"))), true, 20);
     Theme.StyleButton(Button_StartGame, true);
     Theme.StyleButton(ProfessionDetailSave, true);
     for (const FCharacterCreationSlotWidgets& SlotPresentation : SlotWidgets)
@@ -746,7 +751,7 @@ bool UCharacterCreationWidget::InitializeDetailPanel()
     DetailUnderlyingRoot = GetWidgetFromName(TEXT("MainOverlay"));
     if (!DetailUnderlyingRoot || !ProfessionOverlay || !ProfessionDetailPanel ||
         !ProfessionDetailHeading || !CharacterDetailScroll || !AppearanceEditor ||
-        !ProfessionNameInput || !ProfessionClassSelect || !ProfessionDetailText ||
+        !ProfessionNameInput || !ProfessionClassSelect || !ProfessionDetailText || !StartingItemRow ||
         !ProfessionDetailError || !ProfessionDetailSave || !ProfessionDetailClose ||
         !AppearanceReset || !AppearanceZoom || !AppearanceZoomLabel)
     {
@@ -812,6 +817,7 @@ void UCharacterCreationWidget::ShowSlotDetails(int32 SlotIndex, bool bEditable)
     bUpdatingDetail = false;
     ProfessionClassSelect->SetIsEnabled(bEditable);
     ProfessionDetailSave->SetVisibility(bEditable ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    RefreshStartingItems();
     RefreshAppearanceSelectors();
     DetailUnderlyingVisibility = DetailUnderlyingRoot->GetVisibility();
     DetailUnderlyingRoot->SetVisibility(ESlateVisibility::Collapsed);
@@ -840,6 +846,7 @@ void UCharacterCreationWidget::HandleDetailClassChanged(FString SelectedItem, ES
         if (PendingClassId != ClassId) PendingAppearance.ItemIds.Reset();
         PendingClassId = ClassId;
         ProfessionDetailError->SetText(FText::GetEmpty());
+        RefreshStartingItems();
         RefreshAppearanceSelectors();
         RefreshDetailPreview(true);
     }
@@ -851,9 +858,55 @@ UCharacterAppearanceCatalog* UCharacterCreationWidget::GetAppearanceCatalog(FNam
     return PartyDefinition && PartyDefinition->ResolveProfession(ClassId, Definition) ? Definition.AppearanceCatalog.Get() : nullptr;
 }
 
+void UCharacterCreationWidget::RefreshStartingItems()
+{
+    ProfessionDetailText->SetText(PartyDefinition ? PartyDefinition->GetProfessionSummary(PendingClassId) : FText::GetEmpty());
+    TArray<FRunItemDefinition> Items = RunEquipmentRules::GetStartingItemPreviews(PendingClassId, PendingAppearance.OutfitId);
+    const FRunWeaponSkillRulesState& Rules = URunWeaponSkillRulesDataAsset::ResolveForParty(PartyDefinition)->Rules;
+    const int32 Capacity = StartingItemRow->GetChildrenCount();
+    if (Items.Num() > Capacity) UE_LOG(LogProjectA, Warning, TEXT("캐릭터 생성창의 시작 아이템 칸이 부족합니다. 필요 %d개, 현재 %d개"), Items.Num(), Capacity);
+    for (int32 Index = 0; Index < Capacity; ++Index)
+    {
+        USizeBox* Cell = Cast<USizeBox>(StartingItemRow->GetChildAt(Index));
+        UImage* Icon = Cell ? Cast<UImage>(Cell->GetContent()) : nullptr;
+        if (!Icon)
+        {
+            UE_LOG(LogProjectA, Warning, TEXT("캐릭터 생성창의 시작 아이템 칸과 아이콘을 확인하세요. %d"), Index);
+            continue;
+        }
+        if (!Items.IsValidIndex(Index))
+        {
+            Cell->SetVisibility(ESlateVisibility::Collapsed);
+            Cell->SetToolTip(nullptr);
+            continue;
+        }
+
+        // Preview authored grades and skills without rolling items or allocating inventory IDs.
+        // 아이템을 추첨하거나 가방 ID를 만들지 않고 기획된 등급과 스킬을 미리 보여 줍니다.
+        FRunItemDefinition& Item = Items[Index];
+        if (!RunEquipmentRules::IsStartingOutfit(Item))
+        {
+            Item.GenerationVersion = Rules.SchemaVersion;
+            Item.RarityTag = Item.CatalogRarityTag;
+            Item.GrantedSkills = Item.FixedSkills;
+        }
+        RunItemPresentation::SetItemIcon(Icon, Item, RunItemPresentation::FindRarity(Item, Rules.Rarities));
+        // The icon ignores hits, so its designer cell owns the tooltip.
+        // 아이콘이 입력을 통과시키므로 디자이너의 바깥 칸에 툴팁을 연결합니다.
+        Cell->SetVisibility(ESlateVisibility::Visible);
+        UShopItemTooltipWidget* Tooltip = Cast<UShopItemTooltipWidget>(Cell->GetToolTip());
+        if (!Tooltip)
+        {
+            Tooltip = CreateWidget<UShopItemTooltipWidget>(this);
+            Cell->SetToolTip(Tooltip);
+        }
+        if (Tooltip) Tooltip->ConfigureDetails(Item, Rules.Rarities, FText::GetEmpty());
+        else Cell->SetToolTipText(RunItemPresentation::Tooltip(Item, Rules.Rarities));
+    }
+}
+
 void UCharacterCreationWidget::RefreshAppearanceSelectors()
 {
-    ProfessionDetailText->SetText(PartyDefinition ? PartyDefinition->GetProfessionDetails(PendingClassId, PendingAppearance.OutfitId) : FText::GetEmpty());
     const UCharacterAppearanceCatalog* Catalog = GetAppearanceCatalog(PendingClassId);
     bool bHasChoices = false;
     for (int32 Index = 0; Index < AppearanceSelectors.Num(); ++Index)
@@ -915,8 +968,10 @@ void UCharacterCreationWidget::PreviewSelection(FCharacterAppearanceSelection Se
         ProfessionDetailError->SetText(Error);
         return;
     }
+    const bool bOutfitChanged = PendingAppearance.OutfitId != Selection.OutfitId;
     PendingAppearance = MoveTemp(Selection);
     ProfessionDetailError->SetText(FText::GetEmpty());
+    if (bOutfitChanged) RefreshStartingItems();
     RefreshAppearanceSelectors();
     RefreshDetailPreview(false);
 }

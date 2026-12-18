@@ -557,14 +557,33 @@ void RunEquipmentRules::GetStartingOutfitOptions(TArray<FCharacterStyleOption>& 
     }
 }
 
-TArray<FText> RunEquipmentRules::GetStartingOutfitPieceNames(FName OutfitId)
+TArray<FRunItemDefinition> RunEquipmentRules::GetStartingItemPreviews(FName ClassId, FName OutfitId)
 {
-    TArray<FText> Names;
+    const UProfessionBase* Profession = UProfessionBase::FindProfession(ClassId);
+    if (!Profession) return {};
+    TArray<FRunItemDefinition> Items;
+    const TConstArrayView<FRunItemDefinition> Catalog = RunItemCatalog::GetPresentationItems();
+    for (const FRunStartingEquipment& Starting : Profession->StartingEquipment)
+    {
+        const FRunItemDefinition* Item = Catalog.FindByPredicate([&Starting](const FRunItemDefinition& Candidate) { return Starting.Matches(Candidate.ItemId, Candidate.Asset); });
+        if (!Item)
+        {
+            UE_LOG(LogRunEquipment, Warning, TEXT("시작 장비 표시 정보를 찾을 수 없습니다. 직업 %s, 아이템 %s"), *ClassId.ToString(), *Starting.ItemId.ToString());
+            return {};
+        }
+        Items.Add(*Item);
+    }
+    if (OutfitId.IsNone()) OutfitId = ClassId;
     for (const FStartingOutfitPiece& Piece : GetStartingOutfits())
     {
-        if (Piece.OutfitId == OutfitId) Names.Add(Piece.Item.DisplayName);
+        if (Piece.OutfitId == OutfitId) Items.Add(Piece.Item);
     }
-    return Names;
+    if (Items.Num() == Profession->StartingEquipment.Num())
+    {
+        UE_LOG(LogRunEquipment, Warning, TEXT("시작 의상 표시 정보를 찾을 수 없습니다. 의상 %s"), *OutfitId.ToString());
+        return {};
+    }
+    return Items;
 }
 
 bool RunEquipmentRules::IsStartingOutfitId(FName OutfitId)

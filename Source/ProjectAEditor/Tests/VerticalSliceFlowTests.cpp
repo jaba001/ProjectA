@@ -17,6 +17,9 @@
 #include "Components/CheckBox.h"
 #include "Components/ComboBoxString.h"
 #include "Components/EditableTextBox.h"
+#include "Components/HorizontalBox.h"
+#include "Components/Image.h"
+#include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Controller/GameplayPlayerController.h"
@@ -29,10 +32,12 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/SkeletalMesh.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Widgets/IToolTip.h"
 #include "Widgets/SViewport.h"
 #include "Widgets/SWindow.h"
 #include "Engine/World.h"
 #include "Game/Run/RunStateSubsystem.h"
+#include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunSaveGame.h"
 #include "GAS/Attribute/AS_Unit.h"
 #include "GameFramework/GameUserSettings.h"
@@ -50,6 +55,7 @@
 #include "UI/Combat/CombatRoundPlanningWidget.h"
 #include "UI/Gameplay/GameplayActionButton.h"
 #include "UI/Gameplay/RunMapWidget.h"
+#include "UI/Gameplay/ShopItemTooltipWidget.h"
 #include "UI/MainMenu/CharacterCreationWidget.h"
 #include "UI/MainMenu/GameModeSelectionWidget.h"
 #include "UI/MainMenu/MainMenuPreviewStage.h"
@@ -373,9 +379,8 @@ public:
                 UButton* Info = Cast<UButton>(Creation->GetWidgetFromName(TEXT("Button_Slot0_ClassInfo")));
                 UEditableTextBox* NameInput = Cast<UEditableTextBox>(Creation->GetWidgetFromName(TEXT("ProfessionNameInput")));
                 UComboBoxString* ClassSelect = Cast<UComboBoxString>(Creation->GetWidgetFromName(TEXT("ProfessionClassSelect")));
-                UTextBlock* Details = Cast<UTextBlock>(Creation->GetWidgetFromName(TEXT("ProfessionDetailText")));
-                if (!Require(Edit && Info && NameInput &&
-                    ClassSelect && Details, TEXT("직업 선택과 상세 정보 위젯이 있다.")))
+                if (!Require(Edit && Info &&
+                    NameInput && ClassSelect, TEXT("직업 선택과 상세 정보 위젯이 있다.")))
                 {
                     return true;
                 }
@@ -391,19 +396,21 @@ public:
                 Creation->SaveSlotDetails();
                 Test->TestFalse(TEXT("Blank name cannot be saved."), Creation->GetPartyMembers()[0].CharacterName.ToString().TrimStartAndEnd().IsEmpty());
                 NameInput->SetText(FText::FromString(TEXT("Vertical Slice Hero")));
+                ClassSelect->SetSelectedIndex(3);
+                if (!CheckStartingItems(Creation, TEXT("Rogue"))) return true;
                 ClassSelect->SetSelectedIndex(2);
-                const FString ArcherDetails = Creation->PartyDefinition->GetProfessionDetails(TEXT("Archer")).ToString();
-                Test->TestEqual(TEXT("직업을 바꾸면 저장 전부터 궁수의 시작 아이템이 보인다."), Details->GetText().ToString(), ArcherDetails);
+                if (!CheckStartingItems(Creation, TEXT("Archer"))) return true;
                 Creation->SaveSlotDetails();
                 Test->TestEqual(TEXT("Edited class is stored in slot zero."), Creation->GetPartyMembers()[0].ClassId, FName(TEXT("Archer")));
                 Edit->OnClicked.Broadcast();
                 NameInput->SetText(FText::FromString(TEXT("Discard this name")));
                 ClassSelect->SetSelectedIndex(1);
+                if (!CheckStartingItems(Creation, TEXT("Mage"))) return true;
                 Creation->CloseSlotDetails();
                 Test->TestEqual(TEXT("Cancel preserves the saved class."), Creation->GetPartyMembers()[0].ClassId, FName(TEXT("Archer")));
                 Test->TestEqual(TEXT("Cancel preserves the saved name."), Creation->GetPartyMembers()[0].CharacterName.ToString(), FString(TEXT("Vertical Slice Hero")));
                 Info->OnClicked.Broadcast();
-                Test->TestEqual(TEXT("편집 취소 후 클래스 정보에 저장된 궁수의 시작 아이템이 보인다."), Details->GetText().ToString(), ArcherDetails);
+                if (!CheckStartingItems(Creation, TEXT("Archer"))) return true;
 
                 bProfessionPanelTested = true;
                 ProfessionPanelTime = FPlatformTime::Seconds();
@@ -415,7 +422,7 @@ public:
             }
             if (!bProfessionCaptured && !bFlowOnly)
             {
-                if (!Capture(TEXT("00-ProfessionDetails.png"))) return true;
+                if (!Capture(TEXT("00-ProfessionDetails.png")) || !CaptureStartingItemTooltip(Creation)) return true;
                 bProfessionCaptured = true;
                 ProfessionPanelTime = FPlatformTime::Seconds();
                 return false;
@@ -755,6 +762,78 @@ private:
         return bHasClothes;
     }
 
+    bool CheckStartingItems(UCharacterCreationWidget* Creation, FName ClassId, FName OutfitId = NAME_None)
+    {
+        const UTextBlock* Details = Cast<UTextBlock>(Creation->GetWidgetFromName(TEXT("ProfessionDetailText")));
+        const UHorizontalBox* Row = Cast<UHorizontalBox>(Creation->GetWidgetFromName(TEXT("StartingItemRow")));
+        const TArray<FRunItemDefinition> Items = RunEquipmentRules::GetStartingItemPreviews(ClassId, OutfitId);
+        if (!Require(Details && Details->GetText().EqualTo(Creation->PartyDefinition->GetProfessionSummary(ClassId)), TEXT("직업과 능력치는 아이콘 위에 표시한다."))) return false;
+        if (!Require(Row && !Items.IsEmpty() &&
+            Row->GetChildrenCount() >= Items.Num(), TEXT("모든 시작 아이템의 아이콘 칸이 있다."))) return false;
+        for (int32 Index = 0; Index < Row->GetChildrenCount(); ++Index)
+        {
+            USizeBox* Cell = Cast<USizeBox>(Row->GetChildAt(Index));
+            if (!Require(Cell != nullptr, TEXT("시작 아이템 칸이 있다."))) return false;
+            if (!Items.IsValidIndex(Index))
+            {
+                if (!Require(Cell->GetVisibility() == ESlateVisibility::Collapsed && !Cell->GetToolTip(), TEXT("빈 칸에는 이전 직업의 툴팁이 남지 않는다."))) return false;
+                continue;
+            }
+            const FRunItemDefinition& Item = Items[Index];
+            const FName IconId = RunEquipmentRules::IsStartingOutfit(Item) ? RunEquipmentRules::GetStartingOutfitIcon(Item.ItemId) : Item.ItemId;
+            UImage* Icon = Cast<UImage>(Cell->GetContent());
+            UShopItemTooltipWidget* Tooltip = Cast<UShopItemTooltipWidget>(Cell->GetToolTip());
+            if (!Require(Icon && Tooltip &&
+                Cell->GetVisibility() == ESlateVisibility::Visible, TEXT("시작 아이템마다 커서 입력을 받는 칸과 툴팁이 있다."))) return false;
+            const UObject* Texture = Icon->GetBrush().GetResourceObject();
+            if (!Require(Texture && Texture->GetName() == TEXT("T_Item_") + IconId.ToString(), TEXT("선택한 직업과 의상에 맞는 아이콘을 표시한다."))) return false;
+            TArray<FString> Lines;
+            Tooltip->WidgetTree->ForEachWidget([&Lines](UWidget* Child)
+            {
+                if (const UTextBlock* Text = Cast<UTextBlock>(Child)) Lines.Add(Text->GetText().ToString());
+            });
+            const FString Name = Item.DisplayName.ToString();
+            const bool bHasName = Lines.ContainsByPredicate([&Name](const FString& Line) { return Line.EndsWith(Name); });
+            if (!Require(bHasName, *FString::Printf(TEXT("시작 아이템 툴팁에 %s 이름이 있다."), *Name))) return false;
+            const bool bHasPrice = Lines.ContainsByPredicate([](const FString& Line) { return Line.StartsWith(TEXT("가격 ")) && Line.EndsWith(TEXT("G")); });
+            if (!Require(!bHasPrice, TEXT("시작 아이템 툴팁에 구매 가격은 없다."))) return false;
+            const bool bUnsellable = Lines.ContainsByPredicate([](const FString& Line) { return Line.Contains(TEXT("판매 불가")); });
+            if (RunEquipmentRules::IsStartingOutfit(Item) && !Require(bUnsellable, TEXT("시작 의상에는 판매 제한을 표시한다."))) return false;
+        }
+        return true;
+    }
+
+    bool CaptureStartingItemTooltip(UCharacterCreationWidget* Creation)
+    {
+        UWidget* Cell = Creation->GetWidgetFromName(TEXT("StartingItemCell0"));
+        if (!Require(Cell != nullptr, TEXT("주 무기 아이콘이 있다."))) return false;
+        const FVector2D Center = Cell->GetCachedGeometry().GetAbsolutePositionAtCoordinates(FVector2D(0.5, 0.5));
+        FSlateApplication& Slate = FSlateApplication::Get();
+        const FWidgetPath Path = Slate.LocateWindowUnderMouse(Center, Slate.GetInteractiveTopLevelWindows());
+        const TSharedPtr<IToolTip> Tooltip = Cell->TakeWidget()->GetToolTip();
+        if (!Require(Path.ContainsWidget(&Cell->TakeWidget().Get()) && Tooltip.IsValid() &&
+            !Tooltip->IsEmpty(), TEXT("주 무기 아이콘 중앙에서 Slate가 툴팁을 찾는다."))) return false;
+        Slate.SpawnToolTip(Tooltip.ToSharedRef(), Center);
+        ON_SCOPE_EXIT
+        {
+            Slate.CloseToolTip();
+        };
+        const TSharedPtr<SWindow> Window = Slate.FindWidgetWindow(Tooltip->AsWidget());
+        if (Window) Slate.ForceRedrawWindow(Window.ToSharedRef());
+        TArray<FColor> Pixels;
+        FIntVector Size;
+        if (!Require(Slate.TakeScreenshot(Tooltip->AsWidget(), Pixels, Size) &&
+            Size.X > 300 && Size.Y > 100, TEXT("실제 아이템 툴팁이 열리고 상세 설명을 표시한다."))) return false;
+        FString Output;
+        if (!TodoReviewWindowPlacement::OutputRoot(Test, Output)) return false;
+        for (FColor& Pixel : Pixels) Pixel.A = 255;
+        TArray64<uint8> Png;
+        FImageUtils::PNGCompressImageArray(Size.X, Size.Y, Pixels, Png);
+        const FString Folder = Output / TEXT("Screenshots");
+        IFileManager::Get().MakeDirectory(*Folder, true);
+        return Require(FFileHelper::SaveArrayToFile(Png, *(Folder / TEXT("00-StartingItemTooltip.png"))), TEXT("시작 아이템 툴팁 캡처를 저장한다."));
+    }
+
     bool CheckPreviewBody(UCharacterCreationWidget* Creation, AMainMenuPlayerController* Menu, const FCharacterAppearanceSelection& Expected, bool bDetailOpen)
     {
         FProfessionDefinition Profession;
@@ -771,11 +850,10 @@ private:
             Name->GetText().ToString() == Body->DisplayName.ToString();
         const bool bUI = Panel &&
             (bDetailOpen ? Panel->IsVisible() && bLabel : Panel->GetVisibility() == ESlateVisibility::Collapsed);
-        if (bDetailOpen)
+        if (bDetailOpen && !CheckStartingItems(Creation, BodyOriginalMember.ClassId, Expected.OutfitId))
         {
-            const UTextBlock* Details = Cast<UTextBlock>(Creation->GetWidgetFromName(TEXT("ProfessionDetailText")));
-            const FText ExpectedDetails = Creation->PartyDefinition->GetProfessionDetails(BodyOriginalMember.ClassId, Expected.OutfitId);
-            Test->TestTrue(TEXT("의상 변경과 초기화가 직업 정보의 시작 아이템에 반영된다."), Details && Details->GetText().EqualTo(ExpectedDetails));
+            bBodyReviewFailed = true;
+            return false;
         }
         if (!Require(bMesh && bUI, TEXT("The selected face and starting clothes follow the hidden body leader and the editor agrees with the preview.")))
         {

@@ -279,21 +279,33 @@ bool RunItemCatalog::LoadFromString(FString CsvText, TArray<FRunItemDefinition>&
     return true;
 }
 
+namespace
+{
+    struct FItemPresentationCatalog
+    {
+        TArray<FRunItemDefinition> Items;
+        TArray<FRunItemDesignEntry> Entries;
+
+        FItemPresentationCatalog()
+        {
+            FText Error;
+            if (!RunItemCatalog::Load(Items, &Entries, Error)) UE_LOG(LogProjectA, Warning, TEXT("아이템 표시 정보를 읽을 수 없습니다. %s"), *Error.ToString());
+        }
+    };
+
+    const FItemPresentationCatalog& GetItemPresentationCatalog()
+    {
+        static const FItemPresentationCatalog Catalog;
+        return Catalog;
+    }
+}
+
 const FRunItemDesignEntry* RunItemCatalog::FindEntry(FName ItemId)
 {
-    static TArray<FRunItemDesignEntry> Cached;
-    static bool bLoaded = false;
-    if (!bLoaded)
-    {
-        bLoaded = true;
-        TArray<FRunItemDefinition> Items;
-        FText Error;
-        // A failed load leaves item descriptions empty for the session, so report it once.
-        // 로드에 실패하면 이번 세션의 아이템 설명이 비므로 한 번 경고합니다.
-        if (!Load(Items, &Cached, Error))
-        {
-            UE_LOG(LogProjectA, Warning, TEXT("[RunItemCatalog] DataCatalogs/ITEM_DESIGN_DRAFT.csv load failed: %s"), *Error.ToString());
-        }
-    }
-    return ItemId.IsNone() ? nullptr : Cached.FindByPredicate([ItemId](const FRunItemDesignEntry& Entry) { return Entry.ItemId == ItemId; });
+    return ItemId.IsNone() ? nullptr : GetItemPresentationCatalog().Entries.FindByPredicate([ItemId](const FRunItemDesignEntry& Entry) { return Entry.ItemId == ItemId; });
+}
+
+TConstArrayView<FRunItemDefinition> RunItemCatalog::GetPresentationItems()
+{
+    return GetItemPresentationCatalog().Items;
 }
