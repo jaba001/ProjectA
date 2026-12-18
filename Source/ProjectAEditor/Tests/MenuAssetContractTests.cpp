@@ -4,7 +4,9 @@
 
 #include "Blueprint/WidgetTree.h"
 #include "WidgetBlueprint.h"
+#include "Components/Image.h"
 #include "Components/Widget.h"
+#include "Engine/Texture2D.h"
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -43,6 +45,14 @@ bool FMenuAssetContractTest::RunTest(const FString& Parameters)
             return false;
         }
         TestTrue(TEXT("Saved Blueprint has compiled successfully"), Blueprint->Status != BS_Error && Blueprint->GeneratedClass != nullptr);
+        if (FCString::Strcmp(Name, TEXT("MainMenuScreenWidget")) == 0)
+        {
+            const UImage* Logo = Cast<UImage>(Blueprint->WidgetTree->FindWidget(TEXT("Image_Compass")));
+            const UTexture2D* Emblem = LoadObject<UTexture2D>(nullptr, TEXT("/Game/User_JeHoon/UI/MainMenu/T_SwordCompass.T_SwordCompass"));
+            if (!TestNotNull(TEXT("타이틀 로고"), Logo) || !TestNotNull(TEXT("검과 나침반 텍스처"), Emblem)) return false;
+            const FBox2f Region = Logo->GetBrush().GetUVRegion();
+            TestTrue(TEXT("메인 메뉴에서 로고 전체 표시"), Logo->GetBrush().GetResourceObject() == Emblem && !Region.bIsValid);
+        }
         for (const TSharedPtr<FJsonValue>& Value : Spec->GetArrayField(TEXT("widgets")))
         {
             const TSharedPtr<FJsonObject> Widget = Value->AsObject();

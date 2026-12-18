@@ -2,6 +2,7 @@
 
 #include "AsyncLoadingScreen.h"
 #include "Engine/Font.h"
+#include "Engine/Texture2D.h"
 #include "Layout/Children.h"
 #include "LoadingScreenSettings.h"
 #include "Misc/AutomationTest.h"
@@ -43,10 +44,11 @@ bool FStartupLoadingScreenTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("제목과 메인 메뉴 글꼴"), !Loading.LoadingText.IsEmpty() && Loading.Appearance.Font.FontObject == Style->HeadingFont.Get());
     TestTrue(TEXT("문장 주위의 회전 표시"), Loading.LoadingIconType == ELoadingIconType::LIT_CircularThrobber && Ring.Period > 0.f
         && Ring.Image.GetResourceObject() == Style->Toggle.CheckedImage.GetResourceObject());
+    const UTexture2D* Emblem = LoadObject<UTexture2D>(nullptr, TEXT("/Game/User_JeHoon/UI/MainMenu/T_SwordCompass.T_SwordCompass"));
+    if (!TestNotNull(TEXT("검과 나침반 로고"), Emblem)) return false;
     const FBox2f Crest = Ring.CenterImage.GetUVRegion();
-    const FBox2f Star = Ring.Image.GetUVRegion();
-    TestTrue(TEXT("문장과 별은 같은 텍스처의 서로 다른 영역"), Ring.CenterImage.GetResourceObject() == Ring.Image.GetResourceObject() && Crest.bIsValid
-        && Star.bIsValid && Crest.Max.X <= Star.Min.X);
+    TestTrue(TEXT("중앙 로고는 전체 텍스처 표시"), Ring.CenterImage.GetResourceObject() == Emblem && !Crest.bIsValid);
+    TestTrue(TEXT("회전 표시는 선택 표시와 같은 별 영역 사용"), static_cast<FBox2f>(Ring.Image.GetUVRegion()) == static_cast<FBox2f>(Style->Toggle.CheckedImage.GetUVRegion()));
     const TSharedPtr<SWidget> Widget = FAsyncLoadingScreenModule::CreateScreenWidget(Screen);
     TestTrue(TEXT("시작 화면에 문장 표시"), Screen.bShowWidgetOverlay && Widget
         && HasStartupEmblem(*Widget, Ring.CenterImage));

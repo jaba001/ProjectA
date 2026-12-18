@@ -65,7 +65,7 @@ namespace MainMenuLayout
         }
     }
 
-    void StyleImage(UImage& Image, UTexture2D* Landscape, UTexture2D* Compass)
+    void StyleImage(UImage& Image, UTexture2D* Landscape, UTexture2D* Emblem, UTexture2D* Markers)
     {
         const FString Name = Image.GetName();
         Image.SetVisibility(ESlateVisibility::HitTestInvisible);
@@ -85,12 +85,10 @@ namespace MainMenuLayout
         }
         else
         {
-            // Each half of this texture is an independent, transparent square.
-            // 텍스처 양쪽 절반은 각각 독립적인 투명 정사각형입니다.
             const float Size = bEmblem ? 184.f : bSmall ? 30.f : 53.f;
-            Brush.SetResourceObject(Compass);
+            Brush.SetResourceObject(bEmblem ? Emblem : Markers);
             Brush.SetImageSize(FVector2D(Size, Size));
-            Brush.SetUVRegion(bEmblem ? FBox2f(FVector2f(0.f, 0.f), FVector2f(0.5f, 1.f)) : FBox2f(FVector2f(0.5f, 0.f), FVector2f(1.f, 1.f)));
+            if (!bEmblem) Brush.SetUVRegion(FBox2f(FVector2f(0.5f, 0.f), FVector2f(1.f, 1.f)));
         }
         Image.SetBrush(Brush);
         if (!bEmblem && !Name.EndsWith(TEXT("_NewGame"))) Image.SetVisibility(ESlateVisibility::Hidden);
@@ -99,19 +97,20 @@ namespace MainMenuLayout
     bool Apply(const TMap<FString, UWidget*>& Widgets)
     {
         UTexture2D* Landscape = LoadObject<UTexture2D>(nullptr, TEXT("/Game/User_JeHoon/UI/MainMenu/T_WheatfieldJourney.T_WheatfieldJourney"));
-        UTexture2D* Compass = LoadObject<UTexture2D>(nullptr, TEXT("/Game/User_JeHoon/UI/MainMenu/T_WheatCompass.T_WheatCompass"));
+        UTexture2D* Emblem = LoadObject<UTexture2D>(nullptr, TEXT("/Game/User_JeHoon/UI/MainMenu/T_SwordCompass.T_SwordCompass"));
+        UTexture2D* Markers = LoadObject<UTexture2D>(nullptr, TEXT("/Game/User_JeHoon/UI/MainMenu/T_WheatCompass.T_WheatCompass"));
         UFont* Typeface = LoadObject<UFont>(nullptr, TEXT("/Game/User_JeHoon/UI/MainMenu/NanumMyeongjoExtraBold_Font.NanumMyeongjoExtraBold_Font"));
-        if (!Landscape || !Compass
-            || !Typeface)
+        if (!Landscape || !Emblem
+            || !Markers || !Typeface)
         {
-            UE_LOG(LogTemp, Error, TEXT("메인 메뉴 배경, 문장 또는 글꼴을 찾을 수 없습니다."));
+            UE_LOG(LogTemp, Error, TEXT("메인 메뉴 배경, 로고, 선택 표시 또는 글꼴을 찾을 수 없습니다."));
             return false;
         }
         for (const TPair<FString, UWidget*>& Pair : Widgets)
         {
             UWidget* Widget = Pair.Value;
             const FString& Name = Pair.Key;
-            if (UImage* Image = Cast<UImage>(Widget)) StyleImage(*Image, Landscape, Compass);
+            if (UImage* Image = Cast<UImage>(Widget)) StyleImage(*Image, Landscape, Emblem, Markers);
             if (UButton* Button = Cast<UButton>(Widget)) StyleButton(*Button);
             if (UTextBlock* Label = Cast<UTextBlock>(Widget)) StyleLabel(*Label, Typeface);
             if (UScaleBox* Fit = Cast<UScaleBox>(Widget))
