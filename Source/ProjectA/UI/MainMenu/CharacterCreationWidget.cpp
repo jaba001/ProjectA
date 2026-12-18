@@ -53,7 +53,8 @@ constexpr FAppearanceField AppearanceFields[] =
     { TEXT("Face"), &FCharacterAppearanceSelection::FaceId },
     { TEXT("Hair"), &FCharacterAppearanceSelection::HairId },
     { TEXT("SkinTone"), &FCharacterAppearanceSelection::SkinToneId },
-    { TEXT("HairColor"), &FCharacterAppearanceSelection::HairColorId }
+    { TEXT("HairColor"), &FCharacterAppearanceSelection::HairColorId },
+    { TEXT("Helmet"), &FCharacterAppearanceSelection::HelmetId }
 };
 
 int32 GetAppearanceChoices(const UCharacterAppearanceCatalog& Catalog, const FCharacterAppearanceSelection& Selection,
@@ -785,6 +786,10 @@ bool UCharacterCreationWidget::InitializeDetailPanel()
             UE_LOG(LogProjectA, Warning, TEXT("[CharacterCreationWidget] Incomplete appearance row %s."), *Prefix);
             return false;
         }
+        if (AppearanceFields[Index].Id == &FCharacterAppearanceSelection::HelmetId)
+        {
+            Row.Controls->SetToolTipText(FText::FromString(TEXT("외형 전용 투구입니다. 전투 중 투구를 장착하면 장비가 보이고, 벗으면 이 외형으로 돌아옵니다.")));
+        }
         Previous->BindAction(FSimpleDelegate::CreateUObject(this, &UCharacterCreationWidget::ChangeAppearanceOption, Index, -1));
         Next->BindAction(FSimpleDelegate::CreateUObject(this, &UCharacterCreationWidget::ChangeAppearanceOption, Index, 1));
     }
@@ -945,7 +950,12 @@ void UCharacterCreationWidget::ChangeAppearanceOption(int32 FieldIndex, int32 Di
     if (Field.Id == &FCharacterAppearanceSelection::OutfitId && Selection.OutfitId == PendingClassId) Selection.OutfitId = NAME_None;
     // Body and face changes invalidate only their dependent mesh choices.
     // 체형과 얼굴을 바꿀 때는 해당 메시와 호환되어야 하는 하위 선택만 초기화합니다.
-    if (Field.Id == &FCharacterAppearanceSelection::BodyId) Selection.FaceId = NAME_None;
+    if (Field.Id == &FCharacterAppearanceSelection::BodyId)
+    {
+        Selection.FaceId = NAME_None;
+        const FCharacterAppearanceBodyVariant* Body = Catalog->FindBodyVariant(Selection.BodyId);
+        if (!Body || !Body->FindHelmet(Selection.HelmetId)) Selection.HelmetId = NAME_None;
+    }
     if (Field.Id == &FCharacterAppearanceSelection::BodyId || Field.Id == &FCharacterAppearanceSelection::FaceId) Selection.HairId = NAME_None;
     PreviewSelection(MoveTemp(Selection));
 }

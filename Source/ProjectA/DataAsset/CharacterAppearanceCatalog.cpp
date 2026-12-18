@@ -65,11 +65,29 @@ const FCharacterStyleColor* UCharacterAppearanceCatalog::FindHairColor(FName Id)
     return ResolveOption(HairColors, Id);
 }
 
+const FCharacterHelmetStyle* FCharacterAppearanceBodyVariant::FindHelmet(FName Id) const
+{
+    return Id.IsNone() ? nullptr : ResolveOption(Helmets, Id);
+}
+
 const FCharacterHairStyle* UCharacterAppearanceCatalog::FindHair(const FCharacterAppearanceSelection& Selection) const
 {
     const FCharacterAppearanceBodyVariant* Body = FindBodyVariant(Selection.BodyId);
     const FCharacterFaceStyle* Face = Body ? ResolveOption(Body->Faces, Selection.FaceId) : nullptr;
     return Face ? Face->ResolveHair(Selection.HairId) : nullptr;
+}
+
+void UCharacterAppearanceCatalog::GetVisibleGrooms(const FCharacterAppearanceSelection& Selection, TArray<FCharacterGroomPart>& OutGrooms) const
+{
+    OutGrooms.Reset();
+    const FCharacterHairStyle* Hair = FindHair(Selection);
+    const FCharacterAppearanceBodyVariant* Body = FindBodyVariant(Selection.BodyId);
+    if (!Hair || !Body) return;
+    const FCharacterHelmetStyle* Helmet = Body->FindHelmet(Selection.HelmetId);
+    for (const FCharacterGroomPart& Groom : Hair->Grooms)
+    {
+        if (!Helmet || !Helmet->CoversHair(Groom.HiddenBySlot)) OutGrooms.Add(Groom);
+    }
 }
 
 const FCharacterHairStyle* FCharacterFaceStyle::ResolveHair(FName HairId) const
@@ -88,6 +106,11 @@ void UCharacterAppearanceCatalog::GetStyleOptions(const FCharacterAppearanceSele
         for (const FCharacterStyleOption& Entry : Entries) OutOptions.Add(Entry);
     };
     if (Field == TEXT("Outfit")) RunEquipmentRules::GetStartingOutfitOptions(OutOptions);
+    else if (Field == TEXT("Helmet") && !Body->Helmets.IsEmpty())
+    {
+        OutOptions.AddDefaulted_GetRef().DisplayName = FText::FromString(TEXT("착용 안 함"));
+        Append(Body->Helmets);
+    }
     else if (Field == TEXT("Face")) Append(Body->Faces);
     else if (Field == TEXT("SkinTone")) Append(SkinTones);
     else if (Field == TEXT("HairColor"))
@@ -115,7 +138,12 @@ void UCharacterAppearanceCatalog::ForEachStyleMesh(const FCharacterAppearanceSel
     const FCharacterStyleColor* Color = FindHairColor(Selection.HairColorId);
     if (!Hair || !Skin || !Color) return;
     Visit(Face->Face, Skin);
-    for (const FCharacterStyleMesh& Part : Hair->Parts) Visit(Part, Color);
+    const FCharacterHelmetStyle* Helmet = Body->FindHelmet(Selection.HelmetId);
+    if (Helmet) Visit(Helmet->Part, nullptr);
+    for (const FCharacterStyleMesh& Part : Hair->Parts)
+    {
+        if (!Helmet || !Helmet->CoversHair(Part.HiddenBySlot)) Visit(Part, Color);
+    }
     for (const FCharacterStyleMesh& Part : Body->BaseLayers) Visit(Part, nullptr);
 }
 
@@ -169,6 +197,16 @@ bool UCharacterAppearanceCatalog::ValidateSelection(const FCharacterAppearanceSe
         return Fail(FText::FromString(TEXT("선택한 시작 의상을 사용할 수 없습니다.")));
     }
     const FCharacterAppearanceBodyVariant* SelectedBody = FindBodyVariant(InSelection.BodyId);
+    if (!InSelection.HelmetId.IsNone())
+    {
+        static const FGameplayTag HeadSlot = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Head"));
+        const FCharacterHelmetStyle* Helmet = SelectedBody ? SelectedBody->FindHelmet(InSelection.HelmetId) : nullptr;
+        if (!Helmet || SelectedBody->Faces.IsEmpty() || !ValidOptions(SelectedBody->Helmets)
+            || Helmet->Part.Mesh.IsNull() || Helmet->Part.HiddenBySlot != HeadSlot)
+        {
+            return Fail(FText::FromString(TEXT("이 체형에 맞는 투구를 선택하세요.")));
+        }
+    }
     if (SelectedBody && !SelectedBody->Faces.IsEmpty())
     {
         const FCharacterFaceStyle* Face = ResolveOption(SelectedBody->Faces, InSelection.FaceId);

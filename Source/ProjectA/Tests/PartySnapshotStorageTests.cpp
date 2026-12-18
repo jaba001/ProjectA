@@ -118,6 +118,8 @@ bool FPartySnapshotValidationTest::RunTest(const FString& Parameters)
     Reject(TEXT("의상 선택에 임의 경로를 지정할 수 없다"));
     Invalid.Members[0].Appearance.HairId = TEXT("/Game/Hair");
     Reject(TEXT("Hairstyle identifiers cannot supply an asset path"));
+    Invalid.Members[0].Appearance.HelmetId = TEXT("/Game/Helmet");
+    Reject(TEXT("투구 식별자에 에셋 경로를 지정할 수 없다"));
     Invalid.SchemaVersion = 0;
     Reject(TEXT("Old schema is rejected"));
     Invalid.SchemaVersion = 2;
@@ -240,6 +242,7 @@ bool FPartySnapshotStorageTest::RunTest(const FString& Parameters)
     Style.HairId = TEXT("Pony");
     Style.SkinToneId = TEXT("Warm");
     Style.HairColorId = TEXT("Copper");
+    Style.HelmetId = TEXT("Knight");
     Style.OutfitId = TEXT("Rogue");
     FPartySnapshot Restored = Original;
     Restored.SnapshotId = TEXT("PreserveMe");

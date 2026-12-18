@@ -63,6 +63,20 @@ struct PROJECTA_API FCharacterStyleMesh
 };
 
 USTRUCT(BlueprintType)
+struct PROJECTA_API FCharacterHelmetStyle : public FCharacterStyleOption
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+    FCharacterStyleMesh Part;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+    bool bHideFacialHair = false;
+
+    bool CoversHair(FGameplayTag HiddenBySlot) const { return bHideFacialHair || Part.HiddenBySlot == HiddenBySlot; }
+};
+
+USTRUCT(BlueprintType)
 struct PROJECTA_API FCharacterGroomPart
 {
     GENERATED_BODY()
@@ -135,6 +149,11 @@ struct PROJECTA_API FCharacterAppearanceBodyVariant
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
     TArray<FCharacterFaceStyle> Faces;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+    TArray<FCharacterHelmetStyle> Helmets;
+
+    const FCharacterHelmetStyle* FindHelmet(FName Id) const;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
     TArray<FCharacterStyleMesh> BaseLayers;
@@ -236,6 +255,7 @@ public:
     void GetStyleOptions(const FCharacterAppearanceSelection& Selection, FName Field, TArray<FCharacterStyleOption>& OutOptions) const;
     void ForEachStyleMesh(const FCharacterAppearanceSelection& Selection, TFunctionRef<void(const FCharacterStyleMesh&, const FCharacterStyleColor*)> Visit) const;
     const FCharacterHairStyle* FindHair(const FCharacterAppearanceSelection& Selection) const;
+    void GetVisibleGrooms(const FCharacterAppearanceSelection& Selection, TArray<FCharacterGroomPart>& OutGrooms) const;
     const FCharacterStyleColor* FindSkinTone(FName Id) const;
     const FCharacterStyleColor* FindHairColor(FName Id) const;
     const FCharacterAppearanceItem* FindItem(FName ItemId) const;

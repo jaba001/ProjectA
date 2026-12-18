@@ -1099,8 +1099,9 @@ bool AddMissingDesignerWidgets(const FUiScaffoldSpec& Spec, UWidgetBlueprint* Wi
 		}
 		AddedWidgets.Add(WidgetSpec.Name, Widget);
 	}
-	for (const FUiScaffoldWidgetSpec& WidgetSpec : Spec.Widgets)
+	for (int32 Index = 0; Index < Spec.Widgets.Num(); ++Index)
 	{
+		const FUiScaffoldWidgetSpec& WidgetSpec = Spec.Widgets[Index];
 		if (!AddedWidgets.Contains(WidgetSpec.Name))
 		{
 			continue;
@@ -1111,6 +1112,19 @@ bool AddMissingDesignerWidgets(const FUiScaffoldSpec& Spec, UWidgetBlueprint* Wi
 		{
 			UE_LOG(LogTemp, Error, TEXT("[GenerateUiScaffoldCommandlet] Failed to attach widget '%s' to parent '%s'."), *WidgetSpec.Name, *WidgetSpec.Parent);
 			return false;
+		}
+		// Insert before the next existing sibling while preserving the designer's relative order.
+		// 기존 위젯의 상대 순서를 유지하면서 명세상 다음에 오는 형제 위젯 앞에 삽입합니다.
+		UPanelWidget* Panel = Cast<UPanelWidget>(Parent);
+		if (!Panel) continue;
+		for (int32 Next = Index + 1; Next < Spec.Widgets.Num(); ++Next)
+		{
+			const FUiScaffoldWidgetSpec& Sibling = Spec.Widgets[Next];
+			if (Sibling.Parent != WidgetSpec.Parent || AddedWidgets.Contains(Sibling.Name)) continue;
+			const int32 Position = Panel->GetChildIndex(Tree->FindWidget(FName(*Sibling.Name)));
+			if (Position == INDEX_NONE) continue;
+			Panel->ShiftChild(Position, Child);
+			break;
 		}
 	}
 	if (Spec.NativeClass == TEXT("UMainMenuScreenWidget") && !MainMenuLayout::Apply(AddedWidgets)) return false;

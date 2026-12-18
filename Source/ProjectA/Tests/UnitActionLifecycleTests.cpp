@@ -552,6 +552,73 @@ bool FHumanLoadoutTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHelmetCustomizationTest, "ProjectA.Party.HelmetCustomization", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FHelmetCustomizationTest::RunTest(const FString& Parameters)
+{
+    const UPartyDefinitionDataAsset* Party = LoadObject<UPartyDefinitionDataAsset>(nullptr, TEXT("/Game/User_JeHoon/Blueprint/DataAsset/Parties/DA_VerticalSliceParty.DA_VerticalSliceParty"));
+    UnitActionLifecycleTests::FScopedWorld Scope;
+    FProfessionDefinition Profession;
+    FText Error;
+    if (!Party || !Party->ResolveProfession(TEXT("Rogue"), Profession, Error)) return false;
+    UCharacterAppearanceCatalog* Catalog = Profession.AppearanceCatalog;
+    if (!TestNotNull(TEXT("도적 외형 카탈로그"), Catalog)) return false;
+    APlayerUnit* Unit = Scope.World->SpawnActor<APlayerUnit>(Profession.CombatClass);
+    if (!TestNotNull(TEXT("투구를 착용할 전투 캐릭터"), Unit)) return false;
+    const auto VisibleCount = [Unit](const FSoftObjectPath& Asset)
+    {
+        int32 Count = 0;
+        for (const USkeletalMeshComponent* Part : TInlineComponentArray<USkeletalMeshComponent*>(Unit))
+        {
+            if (Part->IsVisible() && Part->LeaderPoseComponent.Get() == Unit->GetMesh()
+                && FSoftObjectPath(Part->GetSkeletalMeshAsset()) == Asset) ++Count;
+        }
+        return Count;
+    };
+    for (const FCharacterAppearanceBodyVariant& Body : Catalog->BodyVariants)
+    {
+        FCharacterAppearanceSelection Selection;
+        Selection.BodyId = Body.BodyId;
+        TArray<FCharacterStyleOption> Choices;
+        Catalog->GetStyleOptions(Selection, TEXT("Helmet"), Choices);
+        if (!TestTrue(TEXT("기본값은 투구 미착용"), Choices.Num() == Body.Helmets.Num() + 1
+            && Choices.Num() > 1 && Choices[0].Id.IsNone())) return false;
+        Selection.HelmetId = TEXT("UnknownHelmet");
+        TestFalse(TEXT("카탈로그에 없는 투구 거부"), Catalog->ValidateSelection(Selection, Error));
+        const FCharacterHairStyle* Hair = Catalog->FindHair(Selection);
+        if (!Hair || Hair->Grooms.IsEmpty()) return false;
+        Selection.HairId = Hair->Id;
+        FRunEquipmentVisual Equipped;
+        Equipped.Asset = Body.Helmets[0].Part.Mesh.ToSoftObjectPath();
+        Equipped.SlotTag = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Head"));
+        Equipped.bFollowBodyPose = true;
+        for (const FCharacterHelmetStyle& Helmet : Body.Helmets)
+        {
+            Selection.HelmetId = Helmet.Id;
+            const FSoftObjectPath Style = Helmet.Part.Mesh.ToSoftObjectPath();
+            if (!TestTrue(TEXT("선택한 투구 적용"), Unit->CharacterAppearance->SetAppearance(Catalog, Selection))) return false;
+            TestEqual(TEXT("외형 투구 한 개만 표시"), VisibleCount(Style), 1);
+            TestTrue(TEXT("외형 선택은 장비를 지급하지 않는다"), Unit->CharacterEquipment->GetEquipment().IsEmpty());
+            const TInlineComponentArray<UGroomComponent*> Grooms(Unit);
+            for (const FCharacterGroomPart& Groom : Hair->Grooms)
+            {
+                const bool bVisible = Grooms.ContainsByPredicate([&Groom](const UGroomComponent* Part) { return Part->IsVisible() && Part->BindingAsset.Get() == Groom.Binding.Get(); });
+                TestEqual(TEXT("투구에 가려진 머리와 수염은 표시하지 않는다"), bVisible, !Helmet.bHideFacialHair && Groom.HiddenBySlot != Equipped.SlotTag);
+            }
+            if (!Unit->CharacterEquipment->SetEquipment(true, {Equipped})) return false;
+            TestEqual(TEXT("실제 투구와 외형이 중복되지 않는다"), VisibleCount(Equipped.Asset), 1);
+            if (Style != Equipped.Asset) TestEqual(TEXT("장착한 투구가 우선한다"), VisibleCount(Style), 0);
+            if (!Unit->CharacterEquipment->SetEquipment(true, {})) return false;
+            TestEqual(TEXT("장비를 벗으면 선택한 외형 복원"), VisibleCount(Style), 1);
+        }
+        Selection.HelmetId = NAME_None;
+        if (!Unit->CharacterAppearance->SetAppearance(Catalog, Selection)) return false;
+        TestEqual(TEXT("투구 미착용 시 선택한 머리와 수염 복원"), TInlineComponentArray<UGroomComponent*>(Unit).Num(), Hair->Grooms.Num());
+        for (const FCharacterHelmetStyle& Helmet : Body.Helmets) TestEqual(TEXT("벗은 투구를 남기지 않는다"), VisibleCount(Helmet.Part.Mesh.ToSoftObjectPath()), 0);
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShopSwordPresentationTest, "ProjectA.Party.ShopSwordPresentation", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FShopSwordPresentationTest::RunTest(const FString& Parameters)

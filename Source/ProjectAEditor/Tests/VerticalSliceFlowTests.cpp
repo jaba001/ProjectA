@@ -746,8 +746,11 @@ private:
         const FName HairId = Appearance->Selection.HairId;
         const FCharacterHairStyle* Hair = HairId.IsNone() ? &Face->HairStyles[0] : Face->HairStyles.FindByPredicate([HairId](const FCharacterHairStyle& Entry) { return Entry.Id == HairId; });
         if (!Hair) return false;
+        const FCharacterHelmetStyle* Helmet = Body->FindHelmet(Appearance->Selection.HelmetId);
+        if (Helmet && !Visible.Contains(Helmet->Part.Mesh.ToSoftObjectPath())) return false;
         for (const FCharacterStyleMesh& Part : Hair->Parts)
         {
+            if (Helmet && Helmet->CoversHair(Part.HiddenBySlot)) continue;
             if (!Visible.Contains(Part.Mesh.ToSoftObjectPath())) return false;
         }
         const UCharacterEquipmentComponent* Equipment = Actor->FindComponentByClass<UCharacterEquipmentComponent>();
@@ -896,7 +899,7 @@ private:
         };
         return Cycle(TEXT("Face"), Expected.FaceId) && Cycle(TEXT("Hair"), Expected.HairId)
             && Cycle(TEXT("SkinTone"), Expected.SkinToneId) && Cycle(TEXT("HairColor"), Expected.HairColorId)
-            && Cycle(TEXT("Outfit"), Expected.OutfitId);
+            && Cycle(TEXT("Outfit"), Expected.OutfitId) && Cycle(TEXT("Helmet"), Expected.HelmetId);
     }
 
     bool CheckPortrait(AMainMenuPlayerController* Menu, const TCHAR* FileName)

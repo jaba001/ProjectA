@@ -246,13 +246,15 @@ bool UCharacterAppearanceComponent::RefreshAppearance()
         const FCharacterStyleColor* Color = nullptr;
         FGameplayTag HiddenBySlot;
         bool bStyleLayer = false;
+        bool bHeadPart = false;
         FTransform HeadFit = FTransform::Identity;
     };
     FGameplayTagContainer HiddenParts;
     TArray<FAppearanceMeshPlan> MeshPlans;
     const bool bHuman = Body && !Body->Faces.IsEmpty();
     const FCharacterStyleColor* Skin = AppearanceCatalog->FindSkinTone(Selection.SkinToneId);
-    const FCharacterHairStyle* Hair = AppearanceCatalog->FindHair(Selection);
+    TArray<FCharacterGroomPart> Grooms;
+    AppearanceCatalog->GetVisibleGrooms(Selection, Grooms);
     AppearanceCatalog->ForEachStyleMesh(Selection, [&MeshPlans](const FCharacterStyleMesh& Part, const FCharacterStyleColor* Color)
     {
         FAppearanceMeshPlan& Plan = MeshPlans.AddDefaulted_GetRef();
@@ -301,7 +303,9 @@ bool UCharacterAppearanceComponent::RefreshAppearance()
         const FReferenceSkeleton& FollowerBones = Mesh->GetRefSkeleton();
         // Head parts can include unused UE5 limb correctives absent from the lightweight animation skeleton.
         // 얼굴과 머리에는 경량 애니메이션 뼈대에 없는 팔다리 보정 본이 포함될 수 있습니다.
-        if (Plan.Color)
+        static const FGameplayTag HeadSlot = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Head"));
+        Plan.bHeadPart = Plan.Color || Plan.HiddenBySlot == HeadSlot;
+        if (Plan.bHeadPart)
         {
             if (!Plan.HeadFit.IsValid() || Plan.HeadFit.GetScale3D().GetMin() <= SMALL_NUMBER) return Fail(TEXT("Invalid head fit"));
             for (FName Bone : {FName(TEXT("neck_01")), FName(TEXT("head"))})
@@ -309,7 +313,7 @@ bool UCharacterAppearanceComponent::RefreshAppearance()
                 if (LeaderBones.FindBoneIndex(Bone) == INDEX_NONE || FollowerBones.FindBoneIndex(Bone) == INDEX_NONE) return Fail(TEXT("Head or neck bone is missing"));
             }
         }
-        for (int32 BoneIndex = 0; !Plan.Color && BoneIndex < FollowerBones.GetRawBoneNum(); ++BoneIndex)
+        for (int32 BoneIndex = 0; !Plan.bHeadPart && BoneIndex < FollowerBones.GetRawBoneNum(); ++BoneIndex)
         {
             const FName BoneName = FollowerBones.GetBoneName(BoneIndex);
             if (LeaderBones.FindBoneIndex(BoneName) == INDEX_NONE) return Fail(FString::Printf(TEXT("%s requires missing leader bone %s"), *Mesh->GetName(), *BoneName.ToString()));
@@ -324,10 +328,10 @@ bool UCharacterAppearanceComponent::RefreshAppearance()
         Plan.Mesh = Mesh;
     }
     if (bUseModularBody && MeshPlans.IsEmpty()) return Fail(TEXT("Appearance has no visible body or clothing meshes"));
-    if (Hair && !Hair->Grooms.IsEmpty())
+    if (!Grooms.IsEmpty())
     {
         const FAppearanceMeshPlan* Face = MeshPlans.FindByPredicate([Skin](const FAppearanceMeshPlan& Plan) { return Plan.Color == Skin; });
-        for (const FCharacterGroomPart& Part : Hair->Grooms)
+        for (const FCharacterGroomPart& Part : Grooms)
         {
             UGroomBindingAsset* Binding = Part.Binding.LoadSynchronous();
             if (!Binding || !Binding->GetGroom()
@@ -381,7 +385,7 @@ bool UCharacterAppearanceComponent::RefreshAppearance()
         ModularMeshes.Add(Follower);
         Follower->SetupAttachment(Leader);
         Follower->SetSkeletalMeshAsset(Plan.Mesh);
-        if (Plan.Color && !Plan.HeadFit.Equals(FTransform::Identity))
+        if (Plan.bHeadPart && !Plan.HeadFit.Equals(FTransform::Identity))
         {
             // Inverse bind matrices apply the fit before skinning, preserving animated neck and long hair weights.
             // 스키닝 전에 역바인드 행렬로 외형을 보정해 목과 긴 머리가 원래 본 가중치대로 움직이게 합니다.
@@ -405,9 +409,9 @@ bool UCharacterAppearanceComponent::RefreshAppearance()
         Follower->SetSimulatePhysics(false);
         Follower->SetLeaderPoseComponent(Leader, true, false);
         Follower->RegisterComponent();
-        if (!Hair || Plan.Color != Skin) continue;
+        if (Grooms.IsEmpty() || Plan.Color != Skin) continue;
         const FCharacterStyleColor* HairColor = AppearanceCatalog->FindHairColor(Selection.HairColorId);
-        for (const FCharacterGroomPart& Part : Hair->Grooms)
+        for (const FCharacterGroomPart& Part : Grooms)
         {
             UGroomBindingAsset* Binding = Part.Binding.Get();
             UGroomComponent* Groom = NewObject<UGroomComponent>(Owner, NAME_None, RF_Transient);
