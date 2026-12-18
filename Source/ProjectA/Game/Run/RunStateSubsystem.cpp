@@ -761,6 +761,9 @@ bool URunStateSubsystem::SaveCheckpoint(FText& OutError)
 
 bool URunStateSubsystem::CommitSaveCandidate(URunSaveGame* Save, FText& OutError, bool bRequirePersistence)
 {
+    if (Phase == ERunPhase::Combat
+        && (Save->Phase == ERunPhase::Result || Save->Phase == ERunPhase::Map)
+        && !RunPvpMatch::UpgradeOpponents(*Save, OutError)) return false;
     // Phase changes choose their envelope before validation; noncombat boundaries never retain a combat payload.
     // 단계 변경은 검증 전에 저장 형식을 선택하며 비전투 경계에 전투 본문을 남기지 않습니다.
     Save->Version = FRunSaveFormat::Select(bManagedRun, Save->Identity.Origin, Save->Phase);
@@ -955,7 +958,8 @@ bool URunStateSubsystem::LoadCheckpointInternal(bool bStandaloneOnly, FText& Out
     {
         return false;
     }
-    if (Save->TargetRun.LevelDesign.SchemaVersion == 1 && Save->TargetRun.LevelDesign.SnapshotMirrorVersion < 2)
+    if (Save->TargetRun.LevelDesign.SchemaVersion == 1
+        && (Save->TargetRun.LevelDesign.SnapshotMirrorVersion < 2 || !Save->TargetRun.LevelDesign.bFixedPartyBalance))
     {
         if (!RunPvpMatch::UpgradeOpponents(*Save, OutError) || !ValidateSave(Save.Get(), OutError)) return false;
     }

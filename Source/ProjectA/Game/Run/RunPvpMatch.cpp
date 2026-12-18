@@ -5,6 +5,7 @@
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "Game/Rating/PlayerRatingRules.h"
 #include "Game/Run/RunChoiceLog.h"
+#include "Game/Run/RunLevelDesign.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "Game/Snapshot/SnapshotLoadout.h"
@@ -38,15 +39,27 @@ namespace
         Snapshot.ContentVersion = Catalog.ContentVersion;
         Snapshot.SnapshotId = FName(*FString::Printf(TEXT("PartyMirror_%02d"), CombatIndex / 2 + 1));
         FSnapshotItemCatalog Items(Party);
+        TArray<const FRunPartyMember*> Sources;
         for (const FRunPartyMember& Source : Items.GetMirrorParty())
         {
-            if (!Source.bCreated || Source.CurrentHP == 0.f) continue;
+            if (Source.bCreated && Source.CurrentHP != 0.f) Sources.Add(&Source);
+        }
+        if (Sources.IsEmpty())
+        {
+            OutError = FText::FromString(TEXT("상대 편성에 사용할 생존 파티원이 없습니다."));
+            return false;
+        }
+        Sources.Sort([](const FRunPartyMember& Left, const FRunPartyMember& Right) { return Left.SlotIndex < Right.SlotIndex; });
+        for (int32 Index = 0; Index < FRunLevelDesignState::FullPartySize; ++Index)
+        {
+            const FRunPartyMember& Source = *Sources[Index % Sources.Num()];
             FProfessionDefinition Profession;
             if (!URunStateSubsystem::ResolveProfessionAt(PartyCatalog, State, CombatIndex, Source, Profession, OutError)) return false;
             FPartySnapshotMember& Member = Snapshot.Members.AddDefaulted_GetRef();
             Member.bPartyMirror = true;
-            Member.MemberId = FName(*Source.CharacterId.ToString());
-            Member.FormationSlot = Source.SlotIndex;
+            Member.FormationSlot = Index;
+            Member.MirrorSourceSlot = Source.SlotIndex;
+            Member.MemberId = Member.GetMirrorId(Source.CharacterId);
             Member.ClassId = Source.ClassId;
             Member.CharacterName = Source.CharacterName.ToString();
             Member.Appearance = Source.Appearance;
@@ -70,7 +83,6 @@ namespace
                 Member.EquipmentIds.Add(RunChoiceLog::ItemKey(Source.Items[Slot.ItemIndex]));
             }
         }
-        Snapshot.Members.Sort([](const FPartySnapshotMember& Left, const FPartySnapshotMember& Right) { return Left.FormationSlot < Right.FormationSlot; });
         return Catalog.ValidateForEncounter(Snapshot, 4, OutError, &Items);
     }
 
@@ -150,7 +162,8 @@ bool RunPvpMatch::Assign(FRunTargetState& State, int32 CombatIndex, const TArray
 bool RunPvpMatch::UpgradeOpponents(URunSaveGame& Save, FText& OutError)
 {
     FRunTargetState& State = Save.TargetRun;
-    if (State.LevelDesign.SchemaVersion != 1 || State.LevelDesign.SnapshotMirrorVersion == 2) return true;
+    if (State.LevelDesign.SchemaVersion != 1) return true;
+    if (State.LevelDesign.SnapshotMirrorVersion == 2 && State.LevelDesign.bFixedPartyBalance) return true;
     const int32 Completed = Save.CompletedNodes.Num();
     const bool bPreview = Save.Phase == ERunPhase::Map || Save.Phase == ERunPhase::Preparing;
     const bool bPending = Completed % 2 != 0 && bPreview;
@@ -176,9 +189,14 @@ bool RunPvpMatch::UpgradeOpponents(URunSaveGame& Save, FText& OutError)
     }
     else if (bPending
         && !Policy.Rounds.IsEmpty()
-        && Policy.Rounds.Last().bDummy) Policy.Rounds.Pop();
+        && (Policy.Rounds.Last().bDummy || Policy.Rounds.Last().IsPartyMirror())) Policy.Rounds.Pop();
     State.LevelDesign.SnapshotMirrorVersion = 2;
     for (FTargetRunGroup& Group : State.Groups) Group.Opponent = FPartySnapshot();
+    if (Save.Phase != ERunPhase::Combat && !State.LevelDesign.bFixedPartyBalance)
+    {
+        State.LevelDesign.bFixedPartyBalance = true;
+        if (!RunLevelDesign::Build(State, OutError)) return false;
+    }
     if (!bPending || Policy.Rounds.Num() > Completed / 2) return true;
     const UPartyDefinitionDataAsset* PartyCatalog = Cast<UPartyDefinitionDataAsset>(Save.Catalog.TryLoad());
     return PartyCatalog && Assign(State, Completed, {}, Save.Party, *PartyCatalog, OutError);
@@ -226,6 +244,10 @@ bool RunPvpMatch::Validate(const FRunTargetState& State, const FRunProgressView&
         // 끝난 회차는 다시 생성하지 않으므로 형태만 확인하며, 그래서 저장 검증 비용이 Run 길이에 따라 늘지 않습니다.
         // 아직 치를 회차는 카탈로그와 이 Run이 고정한 콘텐츠로 생성할 수 있어야 합니다.
         const bool bToBeFought = RoundIndex >= Completed / 2;
+        if (bToBeFought
+            && State.LevelDesign.bFixedPartyBalance
+            && Round.IsPartyMirror()
+            && Round.Snapshot.Members.Num() != FRunLevelDesignState::FullPartySize) return false;
         FText SnapshotError;
         const bool bValidSnapshot = bToBeFought ? Catalog->ValidateForEncounter(Round.Snapshot, 4, SnapshotError, &Items) : UPartySnapshotLibrary::ValidateSnapshot(Round.Snapshot, SnapshotError);
         if (!bValidSnapshot)

@@ -134,6 +134,8 @@ bool UPartySnapshotLibrary::ValidateSnapshot(const FPartySnapshot& Snapshot, FTe
         // 복제 상대는 같은 단검 두 자루를 들 수 있지만 착용 슬롯은 서로 달라야 합니다.
         const bool bMirror = Snapshot.Members[0].bPartyMirror;
         if (Member.bPartyMirror != bMirror
+            || (Member.MirrorSourceSlot != INDEX_NONE && !bMirror)
+            || !FMath::IsWithinInclusive(Member.GetMirrorSourceSlot(), 0, 3)
             || Member.EquipmentIds.Num() > 16
             || Member.EquipmentSlots.Num() != (bMirror ? Member.EquipmentIds.Num() : 0)
             || (!bMirror && !HasUniqueIdentifiers(Member.EquipmentIds))

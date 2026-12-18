@@ -167,6 +167,7 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 | `MaxSteps` | 1..80 | 80 |
 | `MaxSeconds` | > 0 (Run당 실제 시간) | 7200 |
 
+- `-Players`는 아군 시작 인원만 정한다. PvE 적 편성·HP·직접 피해는 4인 기준이며, Snapshot 후보가 없으면 생존 아군을 슬롯 순으로 반복 복제해 상대 4명을 채운다.
 - 선택 인자 `-FirstSnapshot`은 첫 PvE부터 첫 Snapshot까지 실제 전투 2회를 측정한다. `-ProbeCombat=N`(1~20)과 함께 쓸 수 없다.
 - `-ProbeCombat=N`은 앞 N−1전만 전투 피해 없는 승리로 제출한다. 기존 마을·성장·보상·매칭 절차를 거쳐 N번째 전투를 실제로 실행하고 결과 처리 뒤 종료한다. N은 구간이 아니라 전투 순번이다(홀수 PvE, 짝수 Snapshot).
 - 두 방식 모두 목표가 Snapshot일 때만 `-RefillHP`·`-RefillMP`로 출전한 아군의 HP·MP를 각각 회복하고 `-WeaponsOnly`로 상대의 방어구만 벗겨 비교할 수 있다. 옵션이 없으면 일반 전투 조건을 유지한다.

@@ -94,6 +94,14 @@ struct PROJECTA_API FRunLevelDesignState
     int32 Seed = 0;
     UPROPERTY(BlueprintReadOnly, SaveGame)
     int32 PartySize = 0;
+    // Keep the actual headcount for ownership checks. Only old saves need their original roster during validation and combat recovery.
+    // 소유권 검증에는 실제 인원을 유지합니다. 이전 저장 검증과 진행 중인 전투 복구에만 기존 편성이 필요합니다.
+    UPROPERTY(SaveGame)
+    bool bFixedPartyBalance = false;
+
+    static constexpr int32 FullPartySize = 4;
+    int32 GetBalanceSize() const { return bFixedPartyBalance ? FullPartySize : PartySize; }
+
     // Preserve the one-enemy floor when loading saves created before this field existed.
     // 이 필드가 없던 기존 저장을 불러올 때 최소 적 수 1을 보존합니다.
     UPROPERTY(BlueprintReadOnly, SaveGame)

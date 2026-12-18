@@ -114,14 +114,14 @@ namespace RunPveDifficultyInternal
         return true;
     }
 
-    bool ScaleGroup(const FTargetRunGroup& Group, const FRunPveDifficultyRule& Rule, int32 GroupIndex, int32 PartySize,
+    bool ScaleGroup(const FTargetRunGroup& Group, const FRunPveDifficultyRule& Rule, int32 GroupIndex, int32 BalanceSize,
         TArray<FRunMonsterDefinition>& OutRoster, TArray<int32>& OutGold, float* OutHPScale = nullptr)
     {
         if (Group.EnemyRoster.IsEmpty() || Group.EnemyRoster.Num() > 4 || Group.EnemyClasses.Num() != Group.EnemyRoster.Num() || Group.GoldChoices.Num() != 3) return false;
         const bool bBudget = Rule.UsesPartyBudget();
         const bool bCurve = Rule.ReferenceHPByGroup.IsValidIndex(GroupIndex);
         if (bBudget
-            && (!bCurve || !FMath::IsWithinInclusive(PartySize, 1, 4))) return false;
+            && (!bCurve || !FMath::IsWithinInclusive(BalanceSize, 1, 4))) return false;
         float BaseReferenceHP = 0.f;
         for (const FRunMonsterDefinition& Monster : Group.EnemyRoster)
         {
@@ -131,7 +131,7 @@ namespace RunPveDifficultyInternal
         // Two reference monsters per full party. Split their combined health before expanding the formation.
         // 4인은 기준 몬스터 두 마리분의 체력을 사용하며 편성을 변환하기 전에 종별로 나눕니다.
         const float ReferenceHP = bCurve ? Rule.ReferenceHPByGroup[GroupIndex] : 0.f;
-        const float TargetHP = bBudget ? FMath::RoundToFloat(ReferenceHP * PartySize / 2.f) : ReferenceHP;
+        const float TargetHP = bBudget ? FMath::RoundToFloat(ReferenceHP * BalanceSize / 2.f) : ReferenceHP;
         const double HPScale = bCurve ? static_cast<double>(TargetHP) / BaseReferenceHP : Rule.HPScale;
         if (!FMath::IsFinite(HPScale) || HPScale <= 0.0 || HPScale > MAX_flt) return false;
         if (bBudget
@@ -196,7 +196,7 @@ namespace RunPveDifficultyInternal
         const int32 Stage = State.GetGroupIndex(CombatIndex);
         const FRunPveDifficultyRule& Rule = State.PveDifficulty.Rules[Card];
         TArray<FRunMonsterDefinition>& Roster = Offer.EnemyRoster;
-        if (!ScaleGroup(Group, Rule, Stage, State.LevelDesign.PartySize, Roster, Gold, &Offer.HPScale)) return false;
+        if (!ScaleGroup(Group, Rule, Stage, State.LevelDesign.GetBalanceSize(), Roster, Gold, &Offer.HPScale)) return false;
         Offer.Formation = RunLevelDesign::FormationForCard(State.LevelDesign, CombatIndex, Card);
         for (const FRunMonsterDefinition& Monster : Roster) Offer.TotalEnemyHP += Monster.MaxHP;
         if (Offer.Formation == ERunPveFormation::Standard) return true;
@@ -226,7 +226,7 @@ namespace RunPveDifficultyInternal
         const int32 First = bLeader ? 1 : 0;
         const int32 Kinds = Roster.Num() - First;
         if (Kinds <= 0) return false;
-        const int32 Count = FMath::Clamp(2 + State.LevelDesign.PartySize + Roster.Num(), 5, CombatRoundRules::MaxPveEnemies);
+        const int32 Count = FMath::Clamp(2 + State.LevelDesign.GetBalanceSize() + Roster.Num(), 5, CombatRoundRules::MaxPveEnemies);
         TArray<FRunMonsterDefinition> Swarm;
         Swarm.Reserve(Count);
         if (bLeader) Swarm.Add(Roster[0]);
@@ -261,7 +261,7 @@ namespace RunPveDifficultyInternal
             {
                 TArray<FRunMonsterDefinition> Roster;
                 TArray<int32> Gold;
-                if (!ScaleGroup(State.Groups[GroupIndex], Rule, GroupIndex, State.LevelDesign.PartySize, Roster, Gold)) return false;
+                if (!ScaleGroup(State.Groups[GroupIndex], Rule, GroupIndex, State.LevelDesign.GetBalanceSize(), Roster, Gold)) return false;
             }
         }
         return true;
@@ -430,26 +430,13 @@ RunPveDifficulty::FAttackTuning RunPveDifficulty::GetAttackTuning(const FRunTarg
     const FRunPveDifficultyRule& Rule = State.PveDifficulty.Rules[Card];
     const bool bBudget = Rule.UsesPartyBudget();
     const float Damage = Rule.DamageScaleByGroup.IsValidIndex(Stage) ? Rule.DamageScaleByGroup[Stage] : 1.f;
-    float PartyScale = 1.f;
-    if (bBudget)
-    {
-        // The opening fight has discrete weapon hit thresholds before the party gains stats and equipment.
-        // 성장과 장비 보강 전 첫 전투는 처치에 필요한 기본 무기 타격 수에 맞춰 인원별 위력을 조정합니다.
-        constexpr float OpeningScale[] = {0.30f, 0.56f, 0.60f, 1.f};
-        const int32 PartySize = State.LevelDesign.PartySize;
-        if (!FMath::IsWithinInclusive(PartySize, 1, 4)) return {};
-        PartyScale = Stage == 0 ? OpeningScale[PartySize - 1] : PartySize / 4.f;
-    }
-    const float PerMonster = Damage * PartyScale * (bBudget ? 2.f / BaseCount : 1.f);
+    const float PerMonster = Damage * (bBudget ? 2.f / BaseCount : 1.f);
 
     // Use the starting roster throughout the fight. Losses reduce swarm pressure without buffing survivors.
     // 전투 내내 최초 편성을 기준으로 삼아 무리가 줄어도 남은 개체의 공격력은 오르지 않습니다.
     if (Formation == ERunPveFormation::Swarm && FMath::IsWithinInclusive(EnemyCount, 5, CombatRoundRules::MaxPveEnemies))
     {
-        // Account for extra hits needed to clear a large swarm, especially for small parties on easy quests.
-        // 큰 무리를 처치하는 데 필요한 추가 공격 횟수를 반영하고 하급은 소수 파티 부담도 줄입니다.
-        const float Targets = Selected == TAG_PveDifficultyLow ? 2.f * State.LevelDesign.PartySize : 8.f;
-        const float Coverage = bBudget ? FMath::Min(1.f, Targets / EnemyCount) : 1.f;
+        const float Coverage = bBudget ? FMath::Min(1.f, 8.f / EnemyCount) : 1.f;
         return {PerMonster * 1.25f * BaseCount * Coverage / EnemyCount, 1.1f, 0.14f};
     }
     if (Formation == ERunPveFormation::Elite && EnemyCount == 1)
@@ -457,7 +444,7 @@ RunPveDifficulty::FAttackTuning RunPveDifficulty::GetAttackTuning(const FRunTarg
         const int32 Extra = BaseCount - 2;
         const float Charge = 0.75f - 0.1f * Extra;
         const float Power = bBudget ? 1.2f : 1.2f + 0.15f * Extra;
-        return {Damage * PartyScale * Power, Charge, 0.f};
+        return {Damage * Power, Charge, 0.f};
     }
     return {PerMonster, 1.f, 0.f};
 }

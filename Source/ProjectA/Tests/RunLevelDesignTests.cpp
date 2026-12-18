@@ -276,8 +276,8 @@ bool FRunLevelDesignSelectionTest::RunTest(const FString& Parameters)
         {
             const FTargetRunGroup& Group = State.Groups[GroupIndex];
             const FRunLevelRule& Rule = State.LevelDesign.Rules[GroupIndex];
-            const int32 ExpectedCount = FMath::Max(2, (Rule.EnemyCount * PartySize + 3) / 4);
-            TestEqual(TEXT("Roster size keeps party scaling with a minimum of two PvE enemies"), Group.EnemyRoster.Num(), ExpectedCount);
+            const int32 ExpectedCount = FMath::Max(2, Rule.EnemyCount);
+            TestEqual(TEXT("실제 인원과 관계없이 4인용 적 수 유지"), Group.EnemyRoster.Num(), ExpectedCount);
             TestTrue(TEXT("출전 전에는 미리 만든 상대가 없다"), Group.Opponent.Members.IsEmpty() && Group.Opponent.SnapshotId.IsNone());
             TestEqual(TEXT("Enemy class slots and frozen stat slots stay aligned"), Group.EnemyClasses.Num(), ExpectedCount);
             TSet<FName> Ids;
@@ -291,7 +291,7 @@ bool FRunLevelDesignSelectionTest::RunTest(const FString& Parameters)
                 TestTrue(TEXT("One encounter never repeats an identity or class"), !Ids.Contains(Enemy.MonsterId) && !Classes.Contains(Enemy.UnitClass));
                 TestTrue(TEXT("Zero-weight disabled and positive-weight wrong-region definitions never enter a lineup"), Enemy.MonsterId != TEXT("Zero") && Enemy.MonsterId != TEXT("Disabled") && Enemy.MonsterId != TEXT("ScoutC"));
                 TestTrue(TEXT("Class and skill remain those of the selected catalog definition"), Enemy.UnitClass == Base->UnitClass && Group.EnemyClasses[Slot] == Enemy.UnitClass && Enemy.Skill == Base->Skill);
-                TestEqual(TEXT("Version one rounds scaled HP upward after applying the original-party coefficient"), Enemy.MaxHP, FMath::CeilToFloat(Base->MaxHP * Rule.HPScale * (0.4f + 0.15f * PartySize)));
+                TestEqual(TEXT("모든 파티에서 같은 몬스터 체력 적용"), Enemy.MaxHP, FMath::CeilToFloat(Base->MaxHP * Rule.HPScale));
                 TestEqual(TEXT("Speed scaling is applied only to the frozen copy"), Enemy.Speed, Base->Speed * Rule.SpeedScale);
                 TestEqual(TEXT("생성된 적의 최대 MP는 원본과 동일"), Enemy.MaxMP, Base->MaxMP);
                 Ids.Add(Enemy.MonsterId);
@@ -406,8 +406,13 @@ bool FRunLevelDesignSavedStateTest::RunTest(const FString& Parameters)
     ++Invalid.Groups[0].GoldChoices[0];
     Reject(Invalid, TEXT("Saved reward endpoints must match frozen rules"));
     Invalid = Restored->TargetRun;
+    Invalid.LevelDesign.PartySize = 0;
+    Reject(Invalid, TEXT("참가 인원이 없는 저장은 거부"));
+    Invalid = Restored->TargetRun;
     Invalid.LevelDesign.PartySize = 1;
-    Reject(Invalid, TEXT("Original party-size tampering cannot silently shrink an already saved roster"));
+    TestTrue(TEXT("시작 인원을 변경해도 고정 편성은 동일"), RunLevelDesign::Validate(Invalid, Error));
+    Invalid.LevelDesign.bFixedPartyBalance = false;
+    Reject(Invalid, TEXT("소규모 파티 보정을 다시 켜면 저장된 4인 편성과 일치하지 않는다"));
     Invalid = Restored->TargetRun;
     Invalid.LevelDesign.SchemaVersion = 2;
     Reject(Invalid, TEXT("Unknown policy versions are rejected"));

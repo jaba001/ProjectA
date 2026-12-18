@@ -41,6 +41,8 @@
 #include "UI/MainMenu/CharacterCreationWidget.h"
 #include "UI/MainMenu/GameModeSelectionWidget.h"
 #include "UI/MainMenu/MainMenuScreenWidget.h"
+#include "Unit/CharacterAppearanceComponent.h"
+#include "Unit/PlayerUnit.h"
 #include "Unit/UnitBase.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Widgets/SViewport.h"
@@ -478,6 +480,15 @@ namespace StandaloneEntry
         }
 
     private:
+        static constexpr int32 PvpOpponentCount = 4;
+
+        struct FPreviewUnit
+        {
+            FString Name;
+            FSoftClassPath CombatClass;
+            FCharacterAppearanceSelection Appearance;
+        };
+
         enum class EStage : uint8
         {
             Menu,
@@ -609,7 +620,7 @@ namespace StandaloneEntry
             TArray<const FRunPartyMember*> Allies;
             for (const FRunPartyMember& Member : Run->GetPartyMembers()) if (Member.bCreated) Allies.Add(&Member);
             Allies.Sort([](const FRunPartyMember& A, const FRunPartyMember& B) { return A.SlotIndex < B.SlotIndex; });
-            if (Opponents.Num() != PartySize || Allies.Num() != PartySize) return End(TEXT("미리보기의 양 팀 인원이 생성한 파티와 다릅니다."));
+            if (Opponents.Num() != PvpOpponentCount || Allies.Num() != PartySize) return End(FString::Printf(TEXT("미리보기에는 상대 4명과 아군 %d명이 필요합니다."), PartySize));
             UButton* Button = Cast<UButton>(Preview->GetWidgetFromName(TEXT("Button_StartSnapshotCombat")));
             const FSlateRect Screen = World->GetGameViewport()->GetGameViewportWidget()->GetCachedGeometry().GetRenderBoundingRect();
             if (!Fits(Button, Screen)) return End(TEXT("PvP 전투 시작 버튼이 보이지 않거나 화면 밖으로 잘렸습니다."));
@@ -620,12 +631,12 @@ namespace StandaloneEntry
             for (bool bEnemy : {true, false})
             {
                 float PreviousRight = Screen.Left;
-                for (int32 Index = 0; Index < 4; ++Index)
+                for (int32 Index = 0; Index < PvpOpponentCount; ++Index)
                 {
                     const FString Key = FString::Printf(TEXT("%s_%d"), bEnemy ? TEXT("Opponent") : TEXT("Ally"), Index);
                     const UWidget* Card = Preview->GetWidgetFromName(FName(*Key));
                     if (Preview->GetWidgetFromName(FName(*(Key + TEXT("Stats"))))) return End(Key + TEXT("에 능력치 위젯이 남았습니다."));
-                    if (Index >= PartySize)
+                    if (!bEnemy && Index >= PartySize)
                     {
                         if (Card && Card->IsVisible()) return End(Key + TEXT("에 빈 파티 슬롯이 표시됩니다."));
                         continue;
@@ -647,15 +658,31 @@ namespace StandaloneEntry
                     if (!IsValid(Target) || Images.FindKey(Target)
                         || Target->SizeX <= 0 || Target->SizeY <= 0) return End(Key + TEXT("에 독립 렌더 타깃이 없습니다."));
                     Images.Add(Portrait, Target);
-                    const FName ClassId = bEnemy ? Opponents[Index].ClassId : Allies[Index]->ClassId;
-                    const UProfessionBase* ExpectedClass = UProfessionBase::FindProfession(ClassId);
-                    const FString ExpectedName = bEnemy ? Opponents[Index].CharacterName : Allies[Index]->CharacterName.ToString();
+                    // The fixture creates allies in slot order. A three-member party must face A, B, C, A.
+                    // 슬롯 순서대로 생성한 아군이 세 명이라면 상대는 첫째, 둘째, 셋째, 첫째 순입니다.
+                    const FRunPartyMember& Source = *Allies[Index % PartySize];
+                    const UProfessionBase* ExpectedClass = UProfessionBase::FindProfession(Source.ClassId);
+                    const FString ExpectedName = Source.CharacterName.ToString();
                     if (!ExpectedClass || !Profession->GetText().EqualTo(ExpectedClass->DisplayName)
                         || Name->GetText().ToString() != ExpectedName) return End(Key + TEXT("에 표시된 이름 또는 직업 순서가 다릅니다."));
                     if (bEnemy)
                     {
-                        PreviewNames.Add(ExpectedName);
-                        PreviewClasses.Add(Run->GetTargetRunState().SnapshotClasses.FindRef(ClassId));
+                        const FPartySnapshotMember& Opponent = Opponents[Index];
+                        if (!Opponent.bPartyMirror
+                            || Opponent.FormationSlot != Index
+                            || Opponent.ClassId != Source.ClassId
+                            || Opponent.CharacterName != ExpectedName
+                            || Opponent.Appearance != Source.Appearance) return End(Key + TEXT("의 편성이 아군 생성 순서를 반복하지 않습니다."));
+                        OpponentPreviews.Add({ExpectedName, Run->GetTargetRunState().SnapshotClasses.FindRef(Source.ClassId), Source.Appearance});
+                    }
+                    else
+                    {
+                        const FRunPartyPortraitView* Model = View.SnapshotPartyPortraits.FindByPredicate([&Source](const FRunPartyPortraitView& Entry)
+                        {
+                            return Entry.CharacterId == Source.CharacterId;
+                        });
+                        if (!Model || !Model->CombatClass) return End(Key + TEXT("의 아군 전투 클래스를 찾을 수 없습니다."));
+                        AllyPreviews.Add({ExpectedName, FSoftClassPath(Model->CombatClass.Get()), Source.Appearance});
                     }
                 }
             }
@@ -681,17 +708,24 @@ namespace StandaloneEntry
             if (!Run->HasCombatCheckpoint() || !Controller->GetRoundCoordinator()) return false;
             const AGameplayGameModeBase* Mode = World->GetAuthGameMode<AGameplayGameModeBase>();
             if (!Mode || !Mode->GetEncounterManager()) return End(TEXT("PvP 전투 출전자를 확인할 수 없습니다."));
-            int32 Index = 0;
+            int32 Enemies = 0;
+            int32 Allies = 0;
             for (const AUnitBase* Unit : Mode->GetEncounterManager()->GetSpawnedUnits())
             {
-                if (!IsValid(Unit) || Unit->GetTeam() != ETeam::Enemy) continue;
-                if (!PreviewNames.IsValidIndex(Index)
-                    || Unit->RuntimeCharacterName.ToString() != PreviewNames[Index]
-                    || FSoftClassPath(Unit->GetClass()) != PreviewClasses[Index]) return End(FString::Printf(TEXT("상대 %d번의 이름 또는 직업이 미리보기와 다릅니다."), Index + 1));
+                if (!IsValid(Unit)) return End(TEXT("PvP 출전 유닛이 유효하지 않습니다."));
+                const bool bEnemy = Unit->GetTeam() == ETeam::Enemy;
+                const TArray<FPreviewUnit>& Team = bEnemy ? OpponentPreviews : AllyPreviews;
+                int32& Index = bEnemy ? Enemies : Allies;
+                if (!Team.IsValidIndex(Index)) return End(TEXT("PvP에 미리보기보다 많은 유닛이 출전했습니다."));
+                const FPreviewUnit& Expected = Team[Index];
+                if (Unit->RuntimeCharacterName.ToString() != Expected.Name
+                    || FSoftClassPath(Unit->GetClass()) != Expected.CombatClass
+                    || !Unit->CharacterAppearance
+                    || Unit->CharacterAppearance->Selection != Expected.Appearance) return End(FString::Printf(TEXT("%s %d번의 이름·직업·외형이 미리보기와 다릅니다."), bEnemy ? TEXT("상대") : TEXT("아군"), Index + 1));
                 ++Index;
             }
-            if (Index != PreviewNames.Num()) return End(TEXT("PvP 전투 상대 수가 미리보기와 다릅니다."));
-            Test->AddInfo(FString::Printf(TEXT("양 팀 %d명씩의 초상화·이름·직업과 실제 상대 출전 순서를 확인했습니다."), PartySize));
+            if (Enemies != PvpOpponentCount || Allies != PartySize) return End(TEXT("PvP 실제 출전 인원이 미리보기와 다릅니다."));
+            Test->AddInfo(FString::Printf(TEXT("상대 4명과 아군 %d명의 초상화·이름·직업·외형, 순환 복제와 실제 출전 순서를 확인했습니다."), PartySize));
             return End();
         }
 
@@ -840,7 +874,8 @@ namespace StandaloneEntry
         FName FirstSkill;
         double PreviewStarted = 0.0;
         uint64 PreviewFrame = 0;
-        TArray<FString> PreviewNames;
+        TArray<FPreviewUnit> OpponentPreviews;
+        TArray<FPreviewUnit> AllyPreviews;
         TArray<FSoftClassPath> PreviewClasses;
         bool bFinished = false;
     };

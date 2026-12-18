@@ -92,9 +92,9 @@ TConstArrayView<FRunPartyMember> FSnapshotItemCatalog::GetMirrorParty() const
 bool FSnapshotItemCatalog::ResolveMirror(const FPartySnapshotMember& Member, FSnapshotResolvedBuild& OutBuild, FText& OutError, bool bLoadMeshes) const
 {
     OutError = FText::FromString(TEXT("상대 편성이 출전 파티의 직업·의상·착용 장비 또는 스킬과 다릅니다."));
-    const FRunPartyMember* Source = GetMirrorParty().FindByPredicate([&Member](const FRunPartyMember& Entry) { return Entry.bCreated && Entry.SlotIndex == Member.FormationSlot; });
+    const FRunPartyMember* Source = GetMirrorParty().FindByPredicate([&Member](const FRunPartyMember& Entry) { return Entry.bCreated && Entry.SlotIndex == Member.GetMirrorSourceSlot(); });
     if (!Source
-        || Member.MemberId != FName(*Source->CharacterId.ToString())
+        || Member.MemberId != Member.GetMirrorId(Source->CharacterId)
         || Member.ClassId != Source->ClassId
         || !FCharacterAppearanceSelection::StaticStruct()->CompareScriptStruct(&Member.Appearance, &Source->Appearance, 0)
         || Member.EquipmentIds.Num() != Source->Equipment.Slots.Num()

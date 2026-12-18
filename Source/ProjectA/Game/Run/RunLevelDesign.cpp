@@ -71,14 +71,16 @@ namespace
         return true;
     }
 
-    int32 ScaledCount(int32 Count, int32 PartySize)
+    int32 EncounterCount(int32 Count, const FRunLevelDesignState& Policy)
     {
-        return (Count * PartySize + 3) / 4;
+        if (Policy.bFixedPartyBalance) return Count;
+        return (Count * Policy.PartySize + 3) / 4;
     }
 
-    bool ScaleMonster(const FRunMonsterDefinition& Original, const FRunLevelRule& Rule, int32 PartySize, FRunMonsterDefinition& OutMonster)
+    bool ScaleMonster(const FRunMonsterDefinition& Original, const FRunLevelRule& Rule, const FRunLevelDesignState& Policy, FRunMonsterDefinition& OutMonster)
     {
-        const double HP = static_cast<double>(Original.MaxHP) * Rule.HPScale * (0.4 + 0.15 * PartySize);
+        double HP = static_cast<double>(Original.MaxHP) * Rule.HPScale;
+        if (!Policy.bFixedPartyBalance) HP *= 0.4 + 0.15 * Policy.PartySize;
         const double Speed = static_cast<double>(Original.Speed) * Rule.SpeedScale;
         if (!FMath::IsFinite(HP) || HP <= 0.0 || HP > UnitDataRules::MaxStatValue || !FMath::IsFinite(Speed) || Speed < 0.0 || Speed > UnitDataRules::MaxStatValue) return false;
         OutMonster = Original;
@@ -190,7 +192,7 @@ namespace
         {
             const FRunLevelRule& Rule = Policy.Rules[Index];
             if (!ProjectATextValidation::IsPrintableText(Rule.Name.ToString(), 128) || !ValidQuery(Rule.EnemyQuery) || !ValidQuery(Rule.LeaderQuery) || Rule.EnemyCount < 1 || Rule.EnemyCount > 4 || Rule.SnapshotCount < 1 || Rule.SnapshotCount > 4 || !FMath::IsFinite(Rule.HPScale) || Rule.HPScale <= 0.0f || !FMath::IsFinite(Rule.SpeedScale) || Rule.SpeedScale <= 0.0f || Rule.GoldMin < 1 || Rule.GoldMax > 1000 || Rule.GoldMin > Rule.GoldMax || !FMath::IsFinite(Rule.MaxHPGrowth) || Rule.MaxHPGrowth < 0.0f || Rule.MaxHPGrowth > 100.0f || !FMath::IsFinite(Rule.SpeedGrowth) || Rule.SpeedGrowth < 0.0f || Rule.SpeedGrowth > 100.0f || !UnitDataRules::IsValidAttribute(Rule.RestHP) || !UnitDataRules::IsValidMaxHP(Rule.SnapshotHP) || !UnitDataRules::IsValidSpeed(Rule.SnapshotSpeed)) return false;
-            if (Policy.SnapshotMirrorVersion == 0 && State.Groups[Index].Opponent.Members.Num() < ScaledCount(Rule.SnapshotCount, Policy.PartySize)) return false;
+            if (Policy.SnapshotMirrorVersion == 0 && State.Groups[Index].Opponent.Members.Num() < EncounterCount(Rule.SnapshotCount, Policy)) return false;
             int32 Eligible = 0;
             int32 Leaders = 0;
             int32 QuestCandidates = 0;
@@ -200,7 +202,7 @@ namespace
                 const FRunMonsterDefinition& Monster = Policy.Catalog[Slot];
                 if (Monster.Weight == 0.0f || (!Rule.EnemyQuery.IsEmpty() && !Rule.EnemyQuery.Matches(Monster.Tags))) continue;
                 FRunMonsterDefinition Scaled;
-                if (!ScaleMonster(Monster, Rule, Policy.PartySize, Scaled)) return false;
+                if (!ScaleMonster(Monster, Rule, Policy, Scaled)) return false;
                 // Shared stage rosters must still fit when no town-exclusive species is available.
                 // 마을 전용종을 빼도 공통 구간 편성과 세 퀘스트를 채울 수 있어야 합니다.
                 if (RunLevelDesign::IsTownExclusive(Monster)) continue;
@@ -213,7 +215,7 @@ namespace
                     if (bLeader) ++QuestLeaders;
                 }
             }
-            const int32 Count = FMath::Max(Policy.MinimumEnemyCount, ScaledCount(Rule.EnemyCount, Policy.PartySize));
+            const int32 Count = FMath::Max(Policy.MinimumEnemyCount, EncounterCount(Rule.EnemyCount, Policy));
             if (Eligible < Count || Leaders == 0) return false;
             if (Policy.QuestVersion != 0
                 && (QuestCandidates < Count * QuestCardCount || QuestLeaders < QuestCardCount)) return false;
@@ -237,7 +239,7 @@ namespace
                 const bool bRegion = Rule.EnemyQuery.IsEmpty() || Rule.EnemyQuery.Matches(Monster.Tags);
                 Candidate.BaseWeight = bRegion && !RunLevelDesign::IsTownExclusive(Monster) ? Monster.Weight : 0.f;
             }
-            const int32 Count = FMath::Max(State.LevelDesign.MinimumEnemyCount, ScaledCount(Rule.EnemyCount, State.LevelDesign.PartySize));
+            const int32 Count = FMath::Max(State.LevelDesign.MinimumEnemyCount, EncounterCount(Rule.EnemyCount, State.LevelDesign));
             TArray<int32> Selected;
             if (Rule.LeaderQuery.IsEmpty())
             {
@@ -257,7 +259,7 @@ namespace
             for (const int32 Index : Selected)
             {
                 FRunMonsterDefinition Monster;
-                if (!ScaleMonster(State.LevelDesign.Catalog[Index], Rule, State.LevelDesign.PartySize, Monster)) return false;
+                if (!ScaleMonster(State.LevelDesign.Catalog[Index], Rule, State.LevelDesign, Monster)) return false;
                 Group.EnemyClasses.Add(Monster.UnitClass);
                 Group.EnemyRoster.Add(MoveTemp(Monster));
             }
@@ -266,7 +268,7 @@ namespace
             Group.SpeedGrowth = Rule.SpeedGrowth;
             if (State.LevelDesign.SnapshotMirrorVersion == 2) Group.Opponent = FPartySnapshot();
             if (State.LevelDesign.SnapshotMirrorVersion != 0) continue;
-            Group.Opponent.Members.SetNum(ScaledCount(Rule.SnapshotCount, State.LevelDesign.PartySize));
+            Group.Opponent.Members.SetNum(EncounterCount(Rule.SnapshotCount, State.LevelDesign));
             for (FPartySnapshotMember& Member : Group.Opponent.Members)
             {
                 Member.Stats.MaxHP = Member.Stats.CurrentHP = Rule.SnapshotHP;
@@ -452,6 +454,7 @@ bool RunLevelDesign::LoadFromStrings(FString Stats, FString Weights, FString Lev
     Candidate.LevelDesign.SchemaVersion = 1;
     Candidate.LevelDesign.Seed = Seed;
     Candidate.LevelDesign.PartySize = PartySize;
+    Candidate.LevelDesign.bFixedPartyBalance = true;
     Candidate.LevelDesign.MinimumEnemyCount = 2;
     Candidate.LevelDesign.SnapshotMirrorVersion = 2;
     if (!ParseStats(MoveTemp(Stats), Candidate.LevelDesign.Catalog, OutError)
@@ -582,7 +585,7 @@ bool RunLevelDesign::BuildQuestGroups(const FRunTargetState& State, int32 Combat
         {
             FTargetRunGroup& Group = Groups[Order[Card]];
             FRunMonsterDefinition& Monster = Group.EnemyRoster.AddDefaulted_GetRef();
-            if (!ScaleMonster(Policy.Catalog[Picks[Slot * QuestCardCount + Card]], Rule, Policy.PartySize, Monster)) return false;
+            if (!ScaleMonster(Policy.Catalog[Picks[Slot * QuestCardCount + Card]], Rule, Policy, Monster)) return false;
             Group.EnemyClasses.Add(Monster.UnitClass);
         }
     }

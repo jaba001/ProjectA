@@ -213,12 +213,13 @@ namespace
             UGameplayStatics::DeleteGameInSlot(Slot, 0);
         }
 
-        bool InitializeEveryProfession()
+        bool InitializeEveryProfession(int32 Count = 4)
         {
             if (!Run->PartyDefinition) return false;
             TArray<FRunPartyMember> Party;
             const FName Classes[] = {TEXT("Warrior"), TEXT("Archer"), TEXT("Mage"), TEXT("Rogue")};
-            for (int32 Index = 0; Index < UE_ARRAY_COUNT(Classes); ++Index)
+            if (!FMath::IsWithinInclusive(Count, 1, 4)) return false;
+            for (int32 Index = 0; Index < Count; ++Index)
             {
                 FRunPartyMember& Member = Party.AddDefaulted_GetRef();
                 Member.SlotIndex = Index;
@@ -860,6 +861,44 @@ bool FTargetRunPvpMatchDepartureTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunFourOpponentsTest, "ProjectA.Run.Target.PvpMatch.FullPartyBalance", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTargetRunFourOpponentsTest::RunTest(const FString& Parameters)
+{
+    for (int32 Count = 1; Count <= 3; ++Count)
+    {
+        FTargetRunTransactionFixture Fixture;
+        if (!Fixture.InitializeEveryProfession(Count)
+            || !Fixture.Fight(true)
+            || !Fixture.Advance()
+            || !Fixture.Run->LeaveRunEncounter()
+            || !Fixture.ReloadBoundary(*this)) return false;
+        const FRunTargetState Expected = Fixture.Run->GetTargetRunState();
+        const FPartySnapshot* Opponent = Expected.FindPvpOpponent(1);
+        if (!TestNotNull(TEXT("출발 시 생성한 상대"), Opponent) || !TestEqual(TEXT("고정 상대 수"), Opponent->Members.Num(), 4)) return false;
+        for (int32 Index = 0; Index < 4; ++Index)
+        {
+            const FPartySnapshotMember& Member = Opponent->Members[Index];
+            TestEqual(TEXT("아군 슬롯 순으로 반복"), Member.GetMirrorSourceSlot(), Index % Count);
+            TestEqual(TEXT("복제한 이름"), Member.CharacterName, Fixture.Run->GetPartyMembers()[Index % Count].CharacterName.ToString());
+        }
+
+        // Recreate a smaller saved roster and a pending mirror before the four-member policy.
+        // 4인 기준 도입 전에 저장한 소규모 몬스터 편성과 전투 전 복제 상대를 재현합니다.
+        TStrongObjectPtr<URunSaveGame> Saved(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
+        if (!Saved.IsValid()) return false;
+        Saved->TargetRun.LevelDesign.bFixedPartyBalance = false;
+        if (!RunLevelDesign::Build(Saved->TargetRun, Fixture.Error)) return false;
+        TArray<FPartySnapshotMember>& Previous = Saved->TargetRun.PvpMatch.Rounds[0].Snapshot.Members;
+        Previous.SetNum(Count);
+        for (FPartySnapshotMember& Member : Previous) Member.MirrorSourceSlot = INDEX_NONE;
+        if (!FRunCheckpointStorage::Save(Saved.Get(), Fixture.Slot, Fixture.Error) || !Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error)) return false;
+        TestTrue(TEXT("이전 저장을 4인 기준으로 전환해도 아군 수와 시드는 그대로 유지"), SameTargetRunState(Fixture.Run->GetTargetRunState(), Expected));
+        if (!Fixture.Fight(true) || !Fixture.ReloadBoundary(*this)) return false;
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunPvpEquippedOnlyTest, "ProjectA.Run.Target.PvpMatch.EquippedCopiesOnly", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FTargetRunPvpEquippedOnlyTest::RunTest(const FString& Parameters)
@@ -884,8 +923,13 @@ bool FTargetRunPvpEquippedOnlyTest::RunTest(const FString& Parameters)
     FRunTargetState Unworn = Fixture.Run->GetTargetRunState();
     if (!TestTrue(TEXT("가방에만 있는 상태로 출발"), RunPvpMatch::Assign(Unworn, 1, {}, Party, *Fixture.Run->PartyDefinition, Fixture.Error))) return false;
     const TArray<FPartySnapshotMember>& Survivors = Unworn.PvpMatch.Rounds[0].Snapshot.Members;
-    if (!TestEqual(TEXT("생존자만 출전"), Survivors.Num(), 1)) return false;
-    TestEqual(TEXT("빈자리 유지"), Survivors[0].FormationSlot, Rogue.SlotIndex);
+    if (!TestEqual(TEXT("생존자 한 명으로도 상대 4명 편성"), Survivors.Num(), 4)) return false;
+    for (int32 Index = 0; Index < Survivors.Num(); ++Index)
+    {
+        TestEqual(TEXT("고유 상대 위치"), Survivors[Index].FormationSlot, Index);
+        TestEqual(TEXT("생존한 원본 슬롯"), Survivors[Index].GetMirrorSourceSlot(), Rogue.SlotIndex);
+        TestEqual(TEXT("생존자의 직업"), Survivors[Index].ClassId, Rogue.ClassId);
+    }
     TestEqual(TEXT("부상 유지"), Survivors[0].Stats.CurrentHP, Rogue.CurrentHP);
     TestEqual(TEXT("소진한 마나 유지"), Survivors[0].Stats.CurrentMP, 0);
     TestFalse(TEXT("가방에 든 가면 제외"), Survivors[0].EquipmentIds.Contains(Mask->ItemId));
@@ -1703,7 +1747,7 @@ bool FTargetRunPveDifficultyTransactionTest::RunTest(const FString& Parameters)
             && Choices.IsValidIndex(Card)
             && Preview[Card].EnemyCount == Roster.Num())) return false;
         for (const FRunMonsterDefinition& Monster : Choices[Card].EnemyRoster) MaximumBaseHP = FMath::Max(MaximumBaseHP, Monster.MaxHP);
-        float ExpectedTotal = FMath::RoundToFloat(FirstReferenceHP * Target.LevelDesign.PartySize / 2.f);
+        float ExpectedTotal = FMath::RoundToFloat(FirstReferenceHP * 2.f);
         if (!bLow)
         {
             ExpectedTotal = 0.f;

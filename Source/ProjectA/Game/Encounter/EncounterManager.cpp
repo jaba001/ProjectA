@@ -969,10 +969,10 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
         {
             // Reflect the actual front or back row after the party's weapon-based deployment.
             // 무기로 정해진 아군의 실제 전열·후열을 상대 진영에 대칭 배치합니다.
-            const AUnitBase* Ally = PartyActors.FindRef(Member->FormationSlot);
+            const AUnitBase* Ally = PartyActors.FindRef(Member->GetMirrorSourceSlot());
             if (!Ally || !Ally->GetCurrentTile()) return Reject(TEXT("복제할 출전 위치가 없습니다."));
-            const FIntPoint Coord = Ally->GetCurrentTile()->GridCoord;
-            Tile = Arena->Grid->GetTileAtCoord(FIntPoint(Coord.X, 3 - Coord.Y));
+            const int32 Lane = Arena->EnemyCoords[Member->FormationSlot].X;
+            Tile = Arena->Grid->GetTileAtCoord(FIntPoint(Lane, 3 - Ally->GetCurrentTile()->GridCoord.Y));
         }
         else if (Member) Tile = Arena->Grid->GetTileAtCoord(Arena->EnemyCoords[Member->FormationSlot]);
         if (Member && (!Tile

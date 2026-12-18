@@ -108,6 +108,19 @@ struct PROJECTA_API FPartySnapshotMember
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")
     int32 FormationSlot = 0;
+
+    // A four-member mirror can draw several positions from the same party slot.
+    // 네 명을 편성할 때 같은 아군 슬롯을 여러 상대 위치에 배정할 수 있습니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Snapshot")
+    int32 MirrorSourceSlot = INDEX_NONE;
+
+    int32 GetMirrorSourceSlot() const { return MirrorSourceSlot == INDEX_NONE ? FormationSlot : MirrorSourceSlot; }
+
+    FName GetMirrorId(const FGuid& CharacterId) const
+    {
+        const FString Id = CharacterId.ToString();
+        return GetMirrorSourceSlot() == FormationSlot ? FName(*Id) : FName(*FString::Printf(TEXT("%s_%d"), *Id, FormationSlot));
+    }
 };
 
 USTRUCT(BlueprintType)
