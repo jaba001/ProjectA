@@ -1550,7 +1550,9 @@ bool FTargetRunPveDifficultyTransactionTest::RunTest(const FString& Parameters)
     for (FGameplayTag SelectedTag : {RunPveDifficulty::GetLowTag(), RunPveDifficulty::GetHighTag()})
     {
         FTargetRunTransactionFixture Fixture;
-        if (!TestTrue(TEXT("The new default Target freezes the version-one health curve"), Fixture.InitializeEveryProfession() && Fixture.Run->GetTargetRunState().PveDifficulty.SchemaVersion == 1 && Fixture.Run->GetTargetRunState().PveDifficulty.HealthCurveVersion == 1)) return false;
+        if (!TestTrue(TEXT("새 파티의 체력·피해 곡선을 저장한다"), Fixture.InitializeEveryProfession()
+            && Fixture.Run->GetTargetRunState().PveDifficulty.SchemaVersion == 1
+            && Fixture.Run->GetTargetRunState().PveDifficulty.HealthCurveVersion == 2)) return false;
         const FRunEncounterProgress& Progress = Fixture.Run->GetEncounterProgress();
         if (!TestTrue(TEXT("A public town visit and departure precede the difficulty choice"), Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Progress.IsTownVisit() && Fixture.Run->SelectRunEncounter(Progress.Offers[0].EncounterId) && Fixture.Run->LeaveRunEncounter() && Fixture.Run->LeaveRunEncounter() && Fixture.Run->GetPhase() == ERunPhase::Map)) return false;
         // Town Runs fight on the plain grid for now, so the difficulty card's arena is saved but not staged.
@@ -1591,7 +1593,8 @@ bool FTargetRunPveDifficultyTransactionTest::RunTest(const FString& Parameters)
         const FName SelectedArena = Rule->ArenaId;
         TestTrue(TEXT("Reselection resolves only the newly selected card's saved arena"), Fixture.Run->GetCurrentCombatArenaId(RetainedArena, Fixture.Error) && RetainedArena == (bGridArena ? NAME_None : SelectedArena));
         if (!TestEqual(TEXT("The selected saved curve retains all ten group references"), Rule->ReferenceHPByGroup.Num(), 10)) return false;
-        const float FirstReferenceHP = SelectedTag == RunPveDifficulty::GetLowTag() ? 50.f : 150.f;
+        const bool bLow = SelectedTag == RunPveDifficulty::GetLowTag();
+        const float FirstReferenceHP = bLow ? 45.f : 150.f;
         TestEqual(TEXT("The first battle freezes the requested low or high health endpoint"), Rule->ReferenceHPByGroup[0], FirstReferenceHP);
         float MaximumBaseHP = 0.f;
         TArray<FTargetRunGroup> Choices;
@@ -1603,10 +1606,11 @@ bool FTargetRunPveDifficultyTransactionTest::RunTest(const FString& Parameters)
             && Choices.IsValidIndex(Card)
             && Preview[Card].EnemyCount == Roster.Num())) return false;
         for (const FRunMonsterDefinition& Monster : Choices[Card].EnemyRoster) MaximumBaseHP = FMath::Max(MaximumBaseHP, Monster.MaxHP);
-        float ExpectedTotal = 0.f;
-        for (const FRunMonsterDefinition& Base : Choices[Card].EnemyRoster)
+        float ExpectedTotal = FMath::RoundToFloat(FirstReferenceHP * Target.LevelDesign.PartySize / 2.f);
+        if (!bLow)
         {
-            ExpectedTotal += FMath::CeilToFloat(static_cast<double>(FirstReferenceHP) * Base.MaxHP / MaximumBaseHP);
+            ExpectedTotal = 0.f;
+            for (const FRunMonsterDefinition& Base : Choices[Card].EnemyRoster) ExpectedTotal += FMath::CeilToFloat(static_cast<double>(FirstReferenceHP) * Base.MaxHP / MaximumBaseHP);
         }
         float ActualTotal = 0.f;
         for (int32 Index = 0; Index < Roster.Num(); ++Index)

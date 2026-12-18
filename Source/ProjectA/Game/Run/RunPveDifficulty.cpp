@@ -18,6 +18,12 @@ UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_PveDifficultyMedium, "Encounter.Combat.PvE.Dif
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_PveDifficultyHigh, "Encounter.Combat.PvE.Difficulty.High");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_PveSkipped, "Encounter.Combat.PvE.Skipped");
 
+bool FRunPveDifficultyRule::UsesPartyBudget() const
+{
+    return !DamageScaleByGroup.IsEmpty()
+        && (DifficultyTag == TAG_PveDifficultyLow || DifficultyTag == TAG_PveDifficultyMedium);
+}
+
 namespace RunPveDifficultyInternal
 {
     constexpr int32 GroupCount = 10;
@@ -64,13 +70,23 @@ namespace RunPveDifficultyInternal
 
     bool ValidRules(const FRunPveDifficultyState& State)
     {
-        if (State.SchemaVersion != 1 || State.PresentationVersion < 0 || State.PresentationVersion > 1 || State.HealthCurveVersion < 0 || State.HealthCurveVersion > 1 || State.Rules.Num() != DifficultyCount) return false;
+        if (State.SchemaVersion != 1
+            || !FMath::IsWithinInclusive(State.PresentationVersion, 0, 1)
+            || !FMath::IsWithinInclusive(State.HealthCurveVersion, 0, 2)
+            || State.Rules.Num() != DifficultyCount) return false;
         const TArray<FGameplayTag> ExpectedTags = Tags();
         TSet<FName> ArenaIds;
         for (int32 Index = 0; Index < DifficultyCount; ++Index)
         {
             const FRunPveDifficultyRule& Rule = State.Rules[Index];
             if (Rule.DifficultyTag != ExpectedTags[Index] || !ValidText(Rule.DisplayName.ToString(), 64) || !FMath::IsFinite(Rule.HPScale) || Rule.HPScale <= 0.f || !FMath::IsFinite(Rule.SpeedScale) || Rule.SpeedScale <= 0.f || !FMath::IsFinite(Rule.GoldScale) || Rule.GoldScale <= 0.f) return false;
+            if (Rule.DamageScaleByGroup.Num() != (State.HealthCurveVersion == 2 ? GroupCount : 0)) return false;
+            for (float Scale : Rule.DamageScaleByGroup)
+            {
+                if (!FMath::IsFinite(Scale)
+                    || Scale <= 0.f
+                    || Scale > 1.f) return false;
+            }
             if (State.HealthCurveVersion == 0)
             {
                 if (!Rule.ReferenceHPByGroup.IsEmpty()) return false;
@@ -98,19 +114,30 @@ namespace RunPveDifficultyInternal
         return true;
     }
 
-    bool ScaleGroup(const FTargetRunGroup& Group, const FRunPveDifficultyRule& Rule, int32 GroupIndex, int32 HealthCurveVersion, TArray<FRunMonsterDefinition>& OutRoster, TArray<int32>& OutGold, float* OutHPScale = nullptr)
+    bool ScaleGroup(const FTargetRunGroup& Group, const FRunPveDifficultyRule& Rule, int32 GroupIndex, int32 PartySize,
+        TArray<FRunMonsterDefinition>& OutRoster, TArray<int32>& OutGold, float* OutHPScale = nullptr)
     {
         if (Group.EnemyRoster.IsEmpty() || Group.EnemyRoster.Num() > 4 || Group.EnemyClasses.Num() != Group.EnemyRoster.Num() || Group.GoldChoices.Num() != 3) return false;
-        if (HealthCurveVersion < 0 || HealthCurveVersion > 1 || (HealthCurveVersion == 1 && !Rule.ReferenceHPByGroup.IsValidIndex(GroupIndex))) return false;
+        const bool bBudget = Rule.UsesPartyBudget();
+        const bool bCurve = Rule.ReferenceHPByGroup.IsValidIndex(GroupIndex);
+        if (bBudget
+            && (!bCurve || !FMath::IsWithinInclusive(PartySize, 1, 4))) return false;
         float BaseReferenceHP = 0.f;
         for (const FRunMonsterDefinition& Monster : Group.EnemyRoster)
         {
             if (!UnitDataRules::IsValidMaxHP(Monster.MaxHP)) return false;
-            BaseReferenceHP = FMath::Max(BaseReferenceHP, Monster.MaxHP);
+            BaseReferenceHP = bBudget ? BaseReferenceHP + Monster.MaxHP : FMath::Max(BaseReferenceHP, Monster.MaxHP);
         }
-        const float ReferenceHP = HealthCurveVersion == 1 ? Rule.ReferenceHPByGroup[GroupIndex] : 0.f;
-        const double HPScale = HealthCurveVersion == 1 ? static_cast<double>(ReferenceHP) / BaseReferenceHP : Rule.HPScale;
+        // Two reference monsters per full party. Split their combined health before expanding the formation.
+        // 4인은 기준 몬스터 두 마리분의 체력을 사용하며 편성을 변환하기 전에 종별로 나눕니다.
+        const float ReferenceHP = bCurve ? Rule.ReferenceHPByGroup[GroupIndex] : 0.f;
+        const float TargetHP = bBudget ? FMath::RoundToFloat(ReferenceHP * PartySize / 2.f) : ReferenceHP;
+        const double HPScale = bCurve ? static_cast<double>(TargetHP) / BaseReferenceHP : Rule.HPScale;
         if (!FMath::IsFinite(HPScale) || HPScale <= 0.0 || HPScale > MAX_flt) return false;
+        if (bBudget
+            && (TargetHP < Group.EnemyRoster.Num() || !UnitDataRules::IsValidMaxHP(TargetHP))) return false;
+        float RemainingHP = TargetHP;
+        double RemainingWeight = BaseReferenceHP;
         TArray<FRunMonsterDefinition> Roster = Group.EnemyRoster;
         TArray<int32> Gold;
         TSet<FName> MonsterIds;
@@ -126,12 +153,26 @@ namespace RunPveDifficultyInternal
                 || !UnitDataRules::IsValidSpeed(Monster.Speed)
                 || !UnitDataRules::IsValidMP(Monster.MaxMP, 0)) return false;
             MonsterIds.Add(Monster.MonsterId);
-            const double HP = HealthCurveVersion == 1 ? static_cast<double>(ReferenceHP) * Monster.MaxHP / BaseReferenceHP : static_cast<double>(Monster.MaxHP) * HPScale;
             const double Speed = static_cast<double>(Monster.Speed) * Rule.SpeedScale;
-            if (!FMath::IsFinite(HP) || HP <= 0.0 || HP > UnitDataRules::MaxStatValue || !FMath::IsFinite(Speed) || Speed < 0.0 || Speed > UnitDataRules::MaxStatValue) return false;
-            // Preserve the exact reference and round support HP only after the full ratio calculation.
-            // 기준 HP를 정확히 유지하고 지원 몬스터 HP는 비율 계산을 모두 마친 후 올림합니다.
-            Monster.MaxHP = HealthCurveVersion == 1 ? (Monster.MaxHP == BaseReferenceHP ? ReferenceHP : static_cast<float>(FMath::CeilToFloat(HP))) : FMath::CeilToFloat(static_cast<float>(HP));
+            if (!FMath::IsFinite(Speed)
+                || Speed < 0.0
+                || Speed > UnitDataRules::MaxStatValue) return false;
+            if (bBudget)
+            {
+                const int32 Others = Roster.Num() - Index - 1;
+                const float Share = Others == 0 ? RemainingHP : FMath::RoundToFloat(static_cast<double>(RemainingHP) * Monster.MaxHP / RemainingWeight);
+                RemainingWeight -= Monster.MaxHP;
+                Monster.MaxHP = FMath::Clamp(Share, 1.f, RemainingHP - Others);
+                RemainingHP -= Monster.MaxHP;
+            }
+            else
+            {
+                const double HP = bCurve ? static_cast<double>(ReferenceHP) * Monster.MaxHP / BaseReferenceHP : static_cast<double>(Monster.MaxHP) * HPScale;
+                if (!FMath::IsFinite(HP)
+                    || HP <= 0.0
+                    || HP > UnitDataRules::MaxStatValue) return false;
+                Monster.MaxHP = bCurve ? (Monster.MaxHP == BaseReferenceHP ? ReferenceHP : static_cast<float>(FMath::CeilToFloat(HP))) : FMath::CeilToFloat(static_cast<float>(HP));
+            }
             Monster.Speed = static_cast<float>(Speed);
             if (!UnitDataRules::IsValidMaxHP(Monster.MaxHP) || !UnitDataRules::IsValidSpeed(Monster.Speed)) return false;
         }
@@ -155,7 +196,7 @@ namespace RunPveDifficultyInternal
         const int32 Stage = State.GetGroupIndex(CombatIndex);
         const FRunPveDifficultyRule& Rule = State.PveDifficulty.Rules[Card];
         TArray<FRunMonsterDefinition>& Roster = Offer.EnemyRoster;
-        if (!ScaleGroup(Group, Rule, Stage, State.PveDifficulty.HealthCurveVersion, Roster, Gold, &Offer.HPScale)) return false;
+        if (!ScaleGroup(Group, Rule, Stage, State.LevelDesign.PartySize, Roster, Gold, &Offer.HPScale)) return false;
         Offer.Formation = RunLevelDesign::FormationForCard(State.LevelDesign, CombatIndex, Card);
         for (const FRunMonsterDefinition& Monster : Roster) Offer.TotalEnemyHP += Monster.MaxHP;
         if (Offer.Formation == ERunPveFormation::Standard) return true;
@@ -220,7 +261,7 @@ namespace RunPveDifficultyInternal
             {
                 TArray<FRunMonsterDefinition> Roster;
                 TArray<int32> Gold;
-                if (!ScaleGroup(State.Groups[GroupIndex], Rule, GroupIndex, State.PveDifficulty.HealthCurveVersion, Roster, Gold)) return false;
+                if (!ScaleGroup(State.Groups[GroupIndex], Rule, GroupIndex, State.LevelDesign.PartySize, Roster, Gold)) return false;
             }
         }
         return true;
@@ -313,18 +354,30 @@ bool RunPveDifficulty::LoadFromStrings(FString RulesCsv, FString HealthCsv, FRun
     if (!RunPveDifficultyInternal::Empty(State)) return false;
     FRunPveDifficultyState Candidate;
     if (!LoadFromString(MoveTemp(RulesCsv), Candidate, OutError)) return false;
-    OutError = NSLOCTEXT("RunPveDifficulty", "InvalidHealthCsv", "PvE 체력 곡선 CSV의 열·묶음·난이도 태그·정수 HP·증가 순서가 올바르지 않습니다.");
+    OutError = FText::FromString(TEXT("PvE 곡선 CSV의 열·구간·난이도 태그·정수 HP·증가 순서 또는 피해 배율이 올바르지 않습니다."));
     const FCsvParser Parser(MoveTemp(HealthCsv));
     const FCsvParser::FRows& Rows = Parser.GetRows();
     const TCHAR* Headers[] = {TEXT("묶음"), TEXT("난이도 태그"), TEXT("기준 몬스터 HP"), TEXT("설계 의도")};
-    if (Rows.Num() != 1 + RunPveDifficultyInternal::GroupCount * RunPveDifficultyInternal::DifficultyCount || !ProjectACsv::HasExactHeader(Rows, Headers)) return false;
+    const TCHAR* PartyHeaders[] = {TEXT("묶음"), TEXT("난이도 태그"), TEXT("기준 몬스터 HP"), TEXT("4인 피해 배율"), TEXT("설계 의도")};
+    const bool bPartyCurve = ProjectACsv::HasExactHeader(Rows, PartyHeaders);
+    if (Rows.Num() != 1 + RunPveDifficultyInternal::GroupCount * RunPveDifficultyInternal::DifficultyCount
+        || (!bPartyCurve && !ProjectACsv::HasExactHeader(Rows, Headers))) return false;
     for (int32 GroupIndex = 0; GroupIndex < RunPveDifficultyInternal::GroupCount; ++GroupIndex)
     {
         for (int32 DifficultyIndex = 0; DifficultyIndex < RunPveDifficultyInternal::DifficultyCount; ++DifficultyIndex)
         {
             const TArray<const TCHAR*>& Row = Rows[1 + GroupIndex * RunPveDifficultyInternal::DifficultyCount + DifficultyIndex];
             FRunPveDifficultyRule& Rule = Candidate.Rules[DifficultyIndex];
-            if (Row.Num() != UE_ARRAY_COUNT(Headers) || FString::FromInt(GroupIndex + 1) != Row[0] || Rule.DifficultyTag.ToString() != Row[1] || !RunPveDifficultyInternal::ValidText(Row[3], 256)) return false;
+            if (Row.Num() != Rows[0].Num()
+                || FString::FromInt(GroupIndex + 1) != Row[0]
+                || Rule.DifficultyTag.ToString() != Row[1]
+                || !RunPveDifficultyInternal::ValidText(Row.Last(), 256)) return false;
+            if (bPartyCurve)
+            {
+                float Scale = 0.f;
+                if (!RunPveDifficultyInternal::ParseScale(Row[3], Scale)) return false;
+                Rule.DamageScaleByGroup.Add(Scale);
+            }
             const FString HPText(Row[2]);
             if (HPText.IsEmpty() || HPText.Len() > 7) return false;
             for (TCHAR Character : HPText) if (Character < TEXT('0') || Character > TEXT('9')) return false;
@@ -333,7 +386,7 @@ bool RunPveDifficulty::LoadFromStrings(FString RulesCsv, FString HealthCsv, FRun
             Rule.ReferenceHPByGroup.Add(HP);
         }
     }
-    Candidate.HealthCurveVersion = 1;
+    Candidate.HealthCurveVersion = bPartyCurve ? 2 : 1;
     if (!RunPveDifficultyInternal::ValidRules(Candidate)) return false;
     State = MoveTemp(Candidate);
     OutError = FText::GetEmpty();
@@ -369,22 +422,44 @@ RunPveDifficulty::FAttackTuning RunPveDifficulty::GetAttackTuning(const FRunTarg
         || !State.PveDifficulty.SelectedTags.IsValidIndex(CombatIndex / 2)) return {};
     const FGameplayTag Selected = State.PveDifficulty.SelectedTags[CombatIndex / 2];
     const int32 Card = State.PveDifficulty.Rules.IndexOfByPredicate([Selected](const FRunPveDifficultyRule& Rule) { return Rule.DifficultyTag == Selected; });
+    if (Card == INDEX_NONE) return {};
     const ERunPveFormation Formation = RunLevelDesign::FormationForCard(State.LevelDesign, CombatIndex, Card);
-    const int32 BaseCount = State.Groups[State.GetGroupIndex(CombatIndex)].EnemyRoster.Num();
+    const int32 Stage = State.GetGroupIndex(CombatIndex);
+    const int32 BaseCount = State.Groups[Stage].EnemyRoster.Num();
     if (!FMath::IsWithinInclusive(BaseCount, 2, 4)) return {};
+    const FRunPveDifficultyRule& Rule = State.PveDifficulty.Rules[Card];
+    const bool bBudget = Rule.UsesPartyBudget();
+    const float Damage = Rule.DamageScaleByGroup.IsValidIndex(Stage) ? Rule.DamageScaleByGroup[Stage] : 1.f;
+    float PartyScale = 1.f;
+    if (bBudget)
+    {
+        // The opening fight has discrete weapon hit thresholds before the party gains stats and equipment.
+        // 성장과 장비 보강 전 첫 전투는 처치에 필요한 기본 무기 타격 수에 맞춰 인원별 위력을 조정합니다.
+        constexpr float OpeningScale[] = {0.30f, 0.56f, 0.60f, 1.f};
+        const int32 PartySize = State.LevelDesign.PartySize;
+        if (!FMath::IsWithinInclusive(PartySize, 1, 4)) return {};
+        PartyScale = Stage == 0 ? OpeningScale[PartySize - 1] : PartySize / 4.f;
+    }
+    const float PerMonster = Damage * PartyScale * (bBudget ? 2.f / BaseCount : 1.f);
 
     // Use the starting roster throughout the fight. Losses reduce swarm pressure without buffing survivors.
     // 전투 내내 최초 편성을 기준으로 삼아 무리가 줄어도 남은 개체의 공격력은 오르지 않습니다.
     if (Formation == ERunPveFormation::Swarm && FMath::IsWithinInclusive(EnemyCount, 5, CombatRoundRules::MaxPveEnemies))
     {
-        return {1.25f * BaseCount / EnemyCount, 1.1f, 0.14f};
+        // Account for extra hits needed to clear a large swarm, especially for small parties on easy quests.
+        // 큰 무리를 처치하는 데 필요한 추가 공격 횟수를 반영하고 하급은 소수 파티 부담도 줄입니다.
+        const float Targets = Selected == TAG_PveDifficultyLow ? 2.f * State.LevelDesign.PartySize : 8.f;
+        const float Coverage = bBudget ? FMath::Min(1.f, Targets / EnemyCount) : 1.f;
+        return {PerMonster * 1.25f * BaseCount * Coverage / EnemyCount, 1.1f, 0.14f};
     }
     if (Formation == ERunPveFormation::Elite && EnemyCount == 1)
     {
         const int32 Extra = BaseCount - 2;
-        return {1.2f + 0.15f * Extra, 0.75f - 0.1f * Extra, 0.f};
+        const float Charge = 0.75f - 0.1f * Extra;
+        const float Power = bBudget ? 1.2f : 1.2f + 0.15f * Extra;
+        return {Damage * PartyScale * Power, Charge, 0.f};
     }
-    return {};
+    return {PerMonster, 1.f, 0.f};
 }
 
 bool RunPveDifficulty::Resolve(const FRunTargetState& State, int32 CombatIndex, TArray<FRunMonsterDefinition>& OutRoster, TArray<int32>& OutGoldChoices, FText& OutError)

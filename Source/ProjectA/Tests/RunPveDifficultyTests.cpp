@@ -82,7 +82,7 @@ namespace RunPveDifficultyTests
         {
             const FRunPveDifficultyRule& A = Left.Rules[Index];
             const FRunPveDifficultyRule& B = Right.Rules[Index];
-            if (A.ReferenceHPByGroup != B.ReferenceHPByGroup) return false;
+            if (A.ReferenceHPByGroup != B.ReferenceHPByGroup || A.DamageScaleByGroup != B.DamageScaleByGroup) return false;
             if (A.DifficultyTag != B.DifficultyTag || A.DisplayName.ToString() != B.DisplayName.ToString() || A.ArenaId != B.ArenaId || A.HPScale != B.HPScale || A.SpeedScale != B.SpeedScale || A.GoldScale != B.GoldScale) return false;
         }
         return true;
@@ -115,7 +115,24 @@ bool FRunPveDifficultyCsvTest::RunTest(const FString& Parameters)
     }
     FRunPveDifficultyState Disk;
     FRunPveDifficultyState Expected;
-    TestTrue(TEXT("Packaged difficulty and health CSVs freeze the exact reviewed ten-group policy."), RunPveDifficulty::Load(Disk, Error) && RunPveDifficulty::LoadFromStrings(RunPveDifficultyTests::Csv(), RunPveDifficultyTests::HealthCsv(), Expected, Error) && RunPveDifficultyTests::SamePolicy(Disk, Expected));
+    if (!TestTrue(TEXT("새 Run은 10개 구간의 파티별 체력·피해 곡선을 고정한다"), RunPveDifficulty::Load(Disk, Error)
+        && Disk.HealthCurveVersion == 2
+        && RunPveDifficulty::LoadFromStrings(RunPveDifficultyTests::Csv(), RunPveDifficultyTests::HealthCsv(), Expected, Error))) return false;
+    for (int32 Group = 0; Group < 10; ++Group)
+    {
+        const float Low = Disk.Rules[0].DamageScaleByGroup[Group];
+        const float Medium = Disk.Rules[1].DamageScaleByGroup[Group];
+        TestTrue(TEXT("모든 구간에서 하급 적의 피해 배율이 중급보다 낮다"), Low > 0.f && Low < Medium);
+        TestEqual(TEXT("상급 피해 배율은 유지한다"), Disk.Rules[2].DamageScaleByGroup[Group], 1.f);
+    }
+    TestTrue(TEXT("상급 체력 곡선을 유지한다"), Disk.Rules[2].ReferenceHPByGroup == Expected.Rules[2].ReferenceHPByGroup);
+    for (FRunPveDifficultyRule& Rule : Disk.Rules)
+    {
+        Rule.ReferenceHPByGroup.Reset();
+        Rule.DamageScaleByGroup.Reset();
+    }
+    Disk.HealthCurveVersion = 0;
+    TestTrue(TEXT("속도·골드·무대 설정은 공통 난이도 규칙을 유지한다"), RunPveDifficultyTests::SamePolicy(Disk, Before));
     return true;
 }
 
@@ -300,6 +317,10 @@ bool FRunPveHealthCurveCsvTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("CSV reload cannot replace an already saved health curve."), RunPveDifficulty::LoadFromStrings(RulesCsv, HealthCsv, State, Error));
     TestTrue(TEXT("Rejected curve replacement preserves the complete policy."), !Error.IsEmpty() && RunPveDifficultyTests::SamePolicy(State, Before));
     TArray<FString> InvalidInputs;
+    const FString PartyCsv = HealthCsv.Replace(TEXT("설계 의도"), TEXT("4인 피해 배율,설계 의도")).Replace(TEXT("curve fixture"), TEXT("0.5,설계"));
+    FRunPveDifficultyState PartyPolicy;
+    if (!TestTrue(TEXT("모든 구간에 피해 배율을 지정할 수 있다"), RunPveDifficulty::LoadFromStrings(RulesCsv, PartyCsv, PartyPolicy, Error))) return false;
+    for (const TCHAR* Invalid : {TEXT("0"), TEXT("-1"), TEXT("nan"), TEXT("1.1"), TEXT("")}) InvalidInputs.Add(PartyCsv.Replace(TEXT(",0.5,"), *FString::Printf(TEXT(",%s,"), Invalid)));
     InvalidInputs.Add(HealthCsv.Replace(TEXT("기준 몬스터 HP"), TEXT("HP")));
     InvalidInputs.Add(HealthCsv.Replace(TEXT("1,Encounter"), TEXT("01,Encounter")));
     InvalidInputs.Add(HealthCsv.Replace(TEXT("Difficulty.High"), TEXT("Difficulty.Medium")));

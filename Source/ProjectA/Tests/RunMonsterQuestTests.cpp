@@ -188,7 +188,12 @@ namespace RunMonsterQuestTests
             if (Card.Formation != ERunPveFormation::Swarm && !Test.TestEqual(Context + TEXT("에서 같은 종이 반복되지 않는다"), Kinds.Num(), Card.EnemyCount)) return false;
             if (!Test.TestEqual(Context + TEXT("의 총 체력은 출전하는 개체를 모두 합산한다"), Card.TotalEnemyHP, TotalHP)) return false;
             const float ReferenceHP = State.PveDifficulty.Rules[Index].ReferenceHPByGroup[Group];
-            if (Card.Formation == ERunPveFormation::Standard && !Test.TestEqual(Context + TEXT("의 최고 체력은 난이도 곡선을 따른다"), MaxHP, ReferenceHP)) return false;
+            if (Card.DifficultyTag != RunPveDifficulty::GetHighTag())
+            {
+                const float Budget = FMath::RoundToFloat(ReferenceHP * State.LevelDesign.PartySize / 2.f);
+                if (!Test.TestEqual(Context + TEXT("의 하·중 총 체력은 시작 인원별 곡선을 따른다"), TotalHP, Budget)) return false;
+            }
+            else if (Card.Formation == ERunPveFormation::Standard && !Test.TestEqual(Context + TEXT("의 상급 최고 체력은 난이도 곡선을 따른다"), MaxHP, ReferenceHP)) return false;
             State.PveDifficulty.SelectedTags.Add(Card.DifficultyTag);
             if (!Test.TestTrue(Context + TEXT("의 선택과 전투 편성·능력치·스킬·보상이 일치한다"), MatchesBattle(State, CombatIndex, Card))) return false;
             State.PveDifficulty.SelectedTags.Pop();
@@ -366,6 +371,9 @@ bool FRunMonsterQuestSaveTest::RunTest(const FString& Parameters)
             const FRunTargetState& Restored = Copy->TargetRun;
             if (!TestEqual(TEXT("저장된 퀘스트 정책 버전을 유지한다"), Restored.LevelDesign.QuestVersion, QuestVersion)) return false;
             if (!TestTrue(TEXT("선택한 난이도를 복원한다"), Restored.PveDifficulty.SelectedTags == State.PveDifficulty.SelectedTags)) return false;
+            const auto OriginalAttack = RunPveDifficulty::GetAttackTuning(State, CombatIndex, Selected.EnemyCount);
+            const auto LoadedAttack = RunPveDifficulty::GetAttackTuning(Restored, CombatIndex, Selected.EnemyCount);
+            TestEqual(TEXT("연장 구간에도 저장한 피해 배율을 적용한다"), LoadedAttack.DamageScale, OriginalAttack.DamageScale);
             if (!TestTrue(TEXT("저장한 편성 목록과 가중치가 그대로 복원된다"), FRunLevelDesignState::StaticStruct()->CompareScriptStruct(&Restored.LevelDesign, &State.LevelDesign, 0))) return false;
             const FRunProgressView Progress{Copy->Nodes, Copy->CompletedNodes, Copy->CurrentNode, Copy->CurrentEncounter, Copy->Phase, Copy->Result};
             FText Error;
@@ -516,23 +524,32 @@ bool FRunMonsterAttackTuningTest::RunTest(const FString& Parameters)
                 State.PveDifficulty.SelectedTags.Add(Offer.DifficultyTag);
                 const auto Tuning = RunPveDifficulty::GetAttackTuning(State, CombatIndex, Offer.EnemyCount);
                 State.PveDifficulty.SelectedTags.Pop();
+                const bool bBudget = Offer.DifficultyTag != RunPveDifficulty::GetHighTag();
+                const int32 Card = State.PveDifficulty.Rules.IndexOfByPredicate([&Offer](const FRunPveDifficultyRule& Rule) { return Rule.DifficultyTag == Offer.DifficultyTag; });
+                constexpr float OpeningScale[] = {0.30f, 0.56f, 0.60f, 1.f};
+                const float PartyScale = Stage == 0 ? OpeningScale[PartySize - 1] : PartySize / 4.f;
+                const float PartyDamage = bBudget ? State.PveDifficulty.Rules[Card].DamageScaleByGroup[Stage] * PartyScale : 1.f;
+                const float StandardDamage = bBudget ? PartyDamage * 2.f / StandardCount : 1.f;
                 if (Offer.Formation == ERunPveFormation::Swarm)
                 {
-                    const float Ratio = Tuning.DamageScale * Offer.EnemyCount / (StandardCount * Tuning.ChargeScale);
-                    TestTrue(TEXT("무리는 첫 공격 분산, 개별 위력 감소, 전체 생존 시 일반 편성 대비 초당 위력 120% 이내"), Tuning.OpeningStep > 0.f
-                        && Tuning.DamageScale < 1.f
-                        && Tuning.ChargeScale > 1.f
-                        && FMath::IsWithinInclusive(Ratio, 1.f, 1.2f));
+                    const float Ratio = Tuning.DamageScale * Offer.EnemyCount / (StandardCount * StandardDamage);
+                    const float Targets = Offer.DifficultyTag == RunPveDifficulty::GetLowTag() ? 2.f * PartySize : 8.f;
+                    const float Coverage = bBudget ? FMath::Min(1.f, Targets / Offer.EnemyCount) : 1.f;
+                    TestTrue(TEXT("무리의 최초 편성 전체 위력과 첫 공격 분산"), Tuning.OpeningStep > 0.f
+                        && Tuning.DamageScale < StandardDamage
+                        && Tuning.ChargeScale == 1.1f
+                        && FMath::IsNearlyEqual(Ratio, 1.25f * Coverage, UE_KINDA_SMALL_NUMBER));
                 }
                 else if (Offer.Formation == ERunPveFormation::Elite)
                 {
-                    TestTrue(TEXT("단독 강적의 타격 강화와 충전 단축"), Tuning.DamageScale > 1.f
+                    const float Power = bBudget ? PartyDamage * 1.2f : 1.2f + 0.15f * (StandardCount - 2);
+                    TestTrue(TEXT("단독 강적의 인원별 위력과 충전 단축"), FMath::IsNearlyEqual(Tuning.DamageScale, Power, UE_KINDA_SMALL_NUMBER)
                         && Tuning.ChargeScale < 1.f
                         && Tuning.OpeningStep == 0.f);
                 }
                 else
                 {
-                    TestTrue(TEXT("일반 편성의 기본값 유지"), Tuning.DamageScale == 1.f
+                    TestTrue(TEXT("일반 편성은 기본 종 수에 맞춰 위력 분배"), FMath::IsNearlyEqual(Tuning.DamageScale, StandardDamage, UE_KINDA_SMALL_NUMBER)
                         && Tuning.ChargeScale == 1.f
                         && Tuning.OpeningStep == 0.f);
                 }

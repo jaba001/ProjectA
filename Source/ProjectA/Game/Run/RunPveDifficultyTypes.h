@@ -24,10 +24,16 @@ struct PROJECTA_API FRunPveDifficultyRule
     // 버전 1은 묶음별 최고 체력 몬스터의 HP를 고정하고 나머지 몬스터의 HP 비율을 유지합니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame)
     TArray<float> ReferenceHPByGroup;
+    // The four-member party baseline is frozen alongside the health curve.
+    // 4인 파티 기준 피해 배율을 체력 곡선과 함께 고정합니다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame)
+    TArray<float> DamageScaleByGroup;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame)
     float SpeedScale = 1.f;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame)
     float GoldScale = 1.f;
+
+    bool UsesPartyBudget() const;
 };
 
 USTRUCT(BlueprintType)
