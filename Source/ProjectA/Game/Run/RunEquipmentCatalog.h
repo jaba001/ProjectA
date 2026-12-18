@@ -27,6 +27,23 @@ struct PROJECTA_API FRunEquipmentBodyMesh
     TArray<FSoftObjectPath> BodyMaterials;
 };
 
+// Partial garments need a body part or clothing underneath when the full mannequin is hidden.
+// 전신 마네킹이 숨겨지므로 일부만 덮는 장비에는 해당 신체 부위나 안쪽 옷이 필요합니다.
+USTRUCT(BlueprintType)
+struct PROJECTA_API FRunEquipmentUnderlayer
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
+    TArray<FSoftObjectPath> ItemAssets;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
+    FSoftObjectPath MeshAsset;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
+    FSoftObjectPath Material;
+};
+
 USTRUCT(BlueprintType)
 struct PROJECTA_API FRunEquipmentAttachment
 {
@@ -104,6 +121,9 @@ public:
 
     UPROPERTY(Config, EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
     TArray<FRunEquipmentBodyMesh> BodyMeshes;
+
+    UPROPERTY(Config, EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
+    TArray<FRunEquipmentUnderlayer> Underlayers;
 
     static const URunEquipmentCatalog& Get();
     static FGameplayTag GetWeaponSlot(int32 Index);

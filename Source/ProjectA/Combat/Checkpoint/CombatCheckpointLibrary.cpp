@@ -51,8 +51,10 @@ FName UCombatCheckpointLibrary::ResolveSavedSkillId(FName SkillId)
     return Redirected.IsValid() ? FName(*Redirected.ToString()) : SkillId;
 }
 
-bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint, const TArray<FRunPartyMember>& Party, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules)
+bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint, const TArray<FRunPartyMember>& Party, FText& OutError,
+    const FRunWeaponSkillRulesState* WeaponSkillRules, TMap<int32, TArray<FRunEquipmentVisual>>* OutOpponentEquipment)
 {
+    if (OutOpponentEquipment) OutOpponentEquipment->Reset();
     OutError = NSLOCTEXT("CombatCheckpoint", "Invalid", "전투 체크포인트가 손상되었거나 현재 콘텐츠와 호환되지 않습니다.");
     const bool bRound = Checkpoint.SchemaVersion == CurrentSchemaVersion;
     if (Checkpoint.bWorldPveEnemies
@@ -61,6 +63,7 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
     const int32 EnemyLimit = Checkpoint.bWorldPveEnemies ? CombatRoundRules::MaxPveEnemies : 4;
     const bool bLegacyOffline = Checkpoint.Identity.Origin == ERunIdentityOrigin::LegacyOffline;
     TMap<int32, TArray<FRunEquipmentVisual>> ActiveEquipment;
+    TMap<int32, TArray<FRunEquipmentVisual>> OpponentEquipment;
     if (Checkpoint.SchemaVersion < 1
         || Checkpoint.SchemaVersion > CurrentSchemaVersion
         || Checkpoint.ContentVersion != CurrentContentVersion
@@ -322,6 +325,10 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
             {
                 return false;
             }
+            // The action validator expects only planned weapon skills. Restore every equipped opponent separately.
+            // 행동 검증에는 무기 스킬을 예약한 유닛만 전달하고 복구용 장비는 장착한 상대 전원에 대해 보관합니다.
+            if (OutOpponentEquipment && bRound
+                && Build.bHasLoadout) OpponentEquipment.Add(Unit.RoundUnitId, Build.Visuals);
             if (TArray<FRunEquipmentVisual>* Equipment = ActiveEquipment.Find(Unit.RoundUnitId)) *Equipment = MoveTemp(Build.Visuals);
             for (int32 SkillIndex = 0; SkillIndex < Build.Skills.Num(); ++SkillIndex)
             {
@@ -342,6 +349,7 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
         }
     }
     if (bRound && !CombatPlanValidation::ValidateCheckpointPlans(Checkpoint, OutError, WeaponSkillRules, &ActiveEquipment)) return false;
+    if (OutOpponentEquipment) *OutOpponentEquipment = MoveTemp(OpponentEquipment);
     OutError = FText::GetEmpty();
     return true;
 }

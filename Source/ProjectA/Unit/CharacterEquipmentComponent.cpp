@@ -156,6 +156,7 @@ bool UCharacterEquipmentComponent::RefreshEquipment()
         return false;
     }
     TArray<UObject*> Assets;
+    TArray<UMaterialInterface*> MeshMaterials;
     TArray<UMaterialInterface*> BodyMaterials;
     for (const FRunEquipmentVisual& Visual : Presentation.Visuals)
     {
@@ -167,6 +168,13 @@ bool UCharacterEquipmentComponent::RefreshEquipment()
             return false;
         }
         Assets.Add(Asset);
+        UMaterialInterface* Override = Visual.MeshMaterial.IsNull() ? nullptr : Cast<UMaterialInterface>(Visual.MeshMaterial.TryLoad());
+        if (!Visual.MeshMaterial.IsNull() && !IsValid(Override))
+        {
+            UE_LOG(LogCharacterEquipment, Warning, TEXT("장비 재질을 불러올 수 없습니다. %s"), *Visual.MeshMaterial.ToString());
+            return false;
+        }
+        MeshMaterials.Add(Override);
         if (!Visual.BodyMaterials.IsEmpty())
         {
             if (Visual.BodyMaterials.Num() > Body->GetNumMaterials() || !BodyMaterials.IsEmpty())
@@ -208,6 +216,10 @@ bool UCharacterEquipmentComponent::RefreshEquipment()
             USkeletalMeshComponent* SkeletalMesh = NewObject<USkeletalMeshComponent>(Owner, NAME_None, RF_Transient);
             SkeletalMesh->SetSkeletalMeshAsset(CastChecked<USkeletalMesh>(Assets[Index]));
             Mesh = SkeletalMesh;
+        }
+        if (MeshMaterials[Index])
+        {
+            for (int32 Slot = 0; Slot < Mesh->GetNumMaterials(); ++Slot) Mesh->SetMaterial(Slot, MeshMaterials[Index]);
         }
         Owner->AddInstanceComponent(Mesh);
         NewMeshes.Add(Mesh);

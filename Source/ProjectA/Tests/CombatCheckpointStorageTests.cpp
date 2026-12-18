@@ -12,6 +12,7 @@
 #include "Game/Run/RunStateSubsystem.h"
 #include "Tests/RunRewardTestHelpers.h"
 #include "Game/Snapshot/PartySnapshotSaveGame.h"
+#include "Game/Snapshot/SnapshotLoadout.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -294,6 +295,56 @@ bool FCombatCheckpointUnlimitedSkillsTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("An expanded checkpoint still rejects duplicate skill paths"), UCombatCheckpointLibrary::Validate(Checkpoint, Fixture.Run->GetPartyMembers(), Error));
     Checkpoint.Units[0].Skills.Last() = FSoftObjectPath(TEXT("/Game/User_JeHoon/Validation/T12/MissingSkill.MissingSkill"));
     TestFalse(TEXT("An expanded checkpoint still rejects missing skill assets"), UCombatCheckpointLibrary::Validate(Checkpoint, Fixture.Run->GetPartyMembers(), Error));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSnapshotEquipmentRestoreTest, "ProjectA.Checkpoint.SnapshotEquipment", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSnapshotEquipmentRestoreTest::RunTest(const FString& Parameters)
+{
+    FCheckpointStorageFixture Fixture;
+    FText Error;
+    if (!TestTrue(TEXT("전투 저장 준비"), Fixture.Initialize(Error))) return false;
+    FCombatCheckpointData Checkpoint = Fixture.MakeRoundCheckpoint();
+    Checkpoint.bHasOpponentSnapshot = true;
+    Checkpoint.OpponentCatalog = FSoftObjectPath(TEXT("/Game/User_JeHoon/Blueprint/DataAsset/Snapshots/DA_OpponentSnapshotCatalog.DA_OpponentSnapshotCatalog"));
+    const auto* Catalog = Cast<UOpponentSnapshotCatalogDataAsset>(Checkpoint.OpponentCatalog.TryLoad());
+    if (!TestNotNull(TEXT("상대 목록"), Catalog)) return false;
+    Checkpoint.OpponentSnapshot.SnapshotId = TEXT("EquippedOpponent");
+    Checkpoint.OpponentSnapshot.ContentVersion = Catalog->ContentVersion;
+    FPartySnapshotMember& Opponent = Checkpoint.OpponentSnapshot.Members.AddDefaulted_GetRef();
+    Opponent.MemberId = TEXT("Opponent_01");
+    Opponent.ClassId = TEXT("Archer");
+    Opponent.CharacterName = TEXT("상대 궁수");
+    Opponent.SkillIds.Add(TEXT("DefaultAttack"));
+    Opponent.EquipmentIds = {TEXT("Weapon_Bow_White"), TEXT("Quiver_White"), TEXT("Armor_Chest_White"), TEXT("Armor_Hands_Blue_AgiHP")};
+    FSnapshotResolvedBuild Build;
+    if (!TestTrue(TEXT("신규 전투 장비 해석"), Catalog->ResolveBuild(Opponent, Build, Error))) return false;
+    FCombatCheckpointUnit& Enemy = Checkpoint.Units[1];
+    Enemy.UnitClass = FSoftObjectPath(Catalog->EnemyClasses.FindRef(Opponent.ClassId).Get());
+    Enemy.CharacterName = FText::FromString(Opponent.CharacterName);
+    Enemy.MaxHP = Build.Stats.MaxHP;
+    Enemy.Speed = Build.Stats.Speed;
+    Enemy.MaxMP = Enemy.MP = Build.Stats.MaxMP;
+    Enemy.Skills.Reset();
+    for (const USkillDefinitionDataAsset* Skill : Build.Skills) Enemy.Skills.Add(FSoftObjectPath(Skill));
+    Enemy.DefaultAttackAbility = FSoftObjectPath(Build.Skills[0]->AbilityClass.Get());
+    TMap<int32, TArray<FRunEquipmentVisual>> Restored;
+    if (!UCombatCheckpointLibrary::Validate(Checkpoint, Fixture.Run->GetPartyMembers(), Error, nullptr, &Restored))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+    const TArray<FRunEquipmentVisual>* Worn = Restored.Find(Enemy.RoundUnitId);
+    if (!TestTrue(TEXT("행동 예약이 없어도 상대의 모든 장비를 복구한다"), Worn && Worn->Num() == Build.Visuals.Num())) return false;
+    for (int32 Index = 0; Index < Worn->Num(); ++Index)
+    {
+        TestTrue(TEXT("장비 외형과 태그, 탄약이 새 전투와 일치한다"), FRunEquipmentVisual::StaticStruct()->CompareScriptStruct(&(*Worn)[Index], &Build.Visuals[Index], 0));
+    }
+    TestTrue(TEXT("화살통의 탄약이 남는다"), Worn->ContainsByPredicate([](const FRunEquipmentVisual& Part) { return Part.AmmoCapacity > 0; }));
+    ++Enemy.MaxHP;
+    TestFalse(TEXT("고정된 상대와 달라진 저장을 거부한다"), UCombatCheckpointLibrary::Validate(Checkpoint, Fixture.Run->GetPartyMembers(), Error, nullptr, &Restored));
+    TestTrue(TEXT("검증 실패 시 복구할 장비를 남기지 않는다"), Restored.IsEmpty());
     return true;
 }
 

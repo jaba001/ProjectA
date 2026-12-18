@@ -26,5 +26,6 @@ namespace RunEquipmentRules
     PROJECTA_API bool IsStartingOutfit(const FRunItemDefinition& Item);
     PROJECTA_API bool ValidateStartingOutfit(const FRunPartyMember& Member, FText& OutError);
     PROJECTA_API FName GetStartingOutfitIcon(FName ItemId);
+    PROJECTA_API void CollectBodyVariants(TArray<FSoftObjectPath>& OutAssets);
     PROJECTA_API bool GetStartingOutfitAssets(TArray<FSoftObjectPath>& OutAssets);
 }

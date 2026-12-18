@@ -478,22 +478,30 @@ bool RunEquipmentRules::BuildVisuals(const FRunPartyMember& Member, TArray<FRunE
         OutError = NSLOCTEXT("RunEquipment", "MissingMesh", "장비의 원본 메시를 불러올 수 없습니다. 기존 장비를 유지합니다.");
         // Extra worn meshes share the primary attachment but carry no tags or combat values.
         // 추가 착용 메시는 대표 메시의 부착 방식을 공유하지만 태그와 전투 수치는 갖지 않습니다.
-        for (const FSoftObjectPath& Extra : Item.ExtraVisualAssets)
+        const auto AddLayer = [&](const FSoftObjectPath& Extra, const FSoftObjectPath& Material)
         {
             const FSoftObjectPath ExtraAsset = Catalog.ResolveBodyMesh(Extra, Member.Appearance.BodyId);
             const UClass* ExtraClass = ResolveMeshClass(ExtraAsset, bLoadMeshes);
             if (!IsMeshClass(ExtraClass) || (Visual.bFollowBodyPose && !ExtraClass->IsChildOf<USkeletalMesh>())) return false;
-            FRunEquipmentVisual ExtraVisual = Visual;
-            ExtraVisual.ItemTags.Reset();
-            ExtraVisual.WeaponSkillAssets.Reset();
-            ExtraVisual.WeaponDamage = 0.f;
-            ExtraVisual.AmmoCapacity = 0;
-            ExtraVisual.MagicDamage = 0.f;
-            ExtraVisual.PhysicalReduction = 0.f;
-            ExtraVisual.AiRules.Reset();
-            ExtraVisual.Asset = ExtraAsset;
-            ExtraVisual.BodyMaterials = Catalog.ResolveBodyMaterials(Extra, Member.Appearance.BodyId);
-            OutVisuals.Add(MoveTemp(ExtraVisual));
+            FRunEquipmentVisual& Layer = OutVisuals.AddDefaulted_GetRef();
+            Layer.SlotTag = Visual.SlotTag;
+            Layer.SocketName = Visual.SocketName;
+            Layer.RelativeTransform = Visual.RelativeTransform;
+            Layer.bFollowBodyPose = Visual.bFollowBodyPose;
+            Layer.WeaponDamage = 0.f;
+            Layer.Asset = ExtraAsset;
+            Layer.MeshMaterial = Material;
+            Layer.BodyMaterials = Catalog.ResolveBodyMaterials(Extra, Member.Appearance.BodyId);
+            return true;
+        };
+        for (const FSoftObjectPath& Extra : Item.ExtraVisualAssets)
+        {
+            if (!AddLayer(Extra, {})) return false;
+        }
+        if (!Visual.bFollowBodyPose) continue;
+        for (const FRunEquipmentUnderlayer& Layer : Catalog.Underlayers)
+        {
+            if (Layer.ItemAssets.Contains(Source) && !AddLayer(Layer.MeshAsset, Layer.Material)) return false;
         }
     }
     OutError = FText::GetEmpty();
@@ -519,6 +527,12 @@ bool RunEquipmentRules::GetStartingOutfitAssets(TArray<FSoftObjectPath>& OutAsse
         OutAssets.AddUnique(Piece.Item.Asset);
         for (const FSoftObjectPath& Extra : Piece.Item.ExtraVisualAssets) OutAssets.AddUnique(Extra);
     }
+    CollectBodyVariants(OutAssets);
+    return !OutAssets.IsEmpty();
+}
+
+void RunEquipmentRules::CollectBodyVariants(TArray<FSoftObjectPath>& OutAssets)
+{
     for (const FRunEquipmentBodyMesh& Variant : URunEquipmentCatalog::Get().BodyMeshes)
     {
         if (!OutAssets.Contains(Variant.ItemAsset)) continue;
@@ -528,7 +542,6 @@ bool RunEquipmentRules::GetStartingOutfitAssets(TArray<FSoftObjectPath>& OutAsse
             if (!Material.IsNull()) OutAssets.AddUnique(Material);
         }
     }
-    return !OutAssets.IsEmpty();
 }
 
 void RunEquipmentRules::GetStartingOutfitOptions(TArray<FCharacterStyleOption>& OutOptions)

@@ -336,6 +336,7 @@ void AEncounterManager::StartBackgroundPreparation()
         for (const FRunEquipmentVisual& Visual : Visuals)
         {
             Add(Visual.Asset);
+            Add(Visual.MeshMaterial);
             RunWeaponActives::CollectPresentationAssets(Visual.ItemTags, Assets);
         }
     }
@@ -392,6 +393,7 @@ void AEncounterManager::FinishBackgroundPreparation(uint32 Generation)
                 for (const FRunEquipmentVisual& Visual : Build.Visuals)
                 {
                     Effects.AddUnique(Visual.Asset);
+                    if (!Visual.MeshMaterial.IsNull()) Effects.AddUnique(Visual.MeshMaterial);
                     for (const FSoftObjectPath& Material : Visual.BodyMaterials) Effects.AddUnique(Material);
                 }
             }
@@ -575,7 +577,9 @@ bool AEncounterManager::RestoreSavedCombat(const FRunAccountId& HostAccount, FTe
     OutError = NSLOCTEXT("EncounterManagerText", "M_8C3768DF", "유효한 준비 완료 저장과 원래 참가자의 연결이 있어야 전투를 복구할 수 있습니다.");
     if (!HasAuthority() || bShuttingDown || bPreparing || !SpawnedUnits.IsEmpty() || !RunState || RunState->GetPhase() != ERunPhase::Combat || !Arena || !CombatManager || !RunState->ValidateCheckpointHost(HostAccount, OutError) || !ValidateManagedExecution(OutError, true)) return false;
     const FCombatCheckpointData& Checkpoint = RunState->GetCombatCheckpoint();
-    if (Checkpoint.SchemaVersion != UCombatCheckpointLibrary::CurrentSchemaVersion || !UCombatCheckpointLibrary::Validate(Checkpoint, RunState->GetPartyMembers(), OutError, &RunState->GetWeaponSkillRules())) return false;
+    TMap<int32, TArray<FRunEquipmentVisual>> OpponentEquipment;
+    if (Checkpoint.SchemaVersion != UCombatCheckpointLibrary::CurrentSchemaVersion
+        || !UCombatCheckpointLibrary::Validate(Checkpoint, RunState->GetPartyMembers(), OutError, &RunState->GetWeaponSkillRules(), &OpponentEquipment)) return false;
     TGuardValue<bool> PreparationGuard(bPreparing, true);
     SetPlayerCombatInput(false);
     const auto FailRestore = [this, &OutError]()
@@ -615,6 +619,14 @@ bool AEncounterManager::RestoreSavedCombat(const FRunAccountId& HostAccount, FTe
             if (!Member || !RunEquipmentRules::BuildVisuals(*Member, Visuals, OutError) || !Unit->CharacterEquipment || !Unit->CharacterEquipment->SetEquipment(Member->Equipment.bHasLoadout, Visuals))
             {
                 if (OutError.IsEmpty()) OutError = NSLOCTEXT("Encounter", "RestoreEquipment", "저장된 캐릭터 장비 메시를 복구하지 못했습니다.");
+                return FailRestore();
+            }
+        }
+        else if (const TArray<FRunEquipmentVisual>* Visuals = OpponentEquipment.Find(Saved.RoundUnitId))
+        {
+            if (!Unit->CharacterEquipment || !Unit->CharacterEquipment->SetEquipment(true, *Visuals))
+            {
+                OutError = FText::FromString(TEXT("저장된 상대의 장비를 복구하지 못했습니다."));
                 return FailRestore();
             }
         }

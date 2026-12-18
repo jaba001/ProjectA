@@ -5,6 +5,7 @@
 #include "Game/Encounter/EncounterPrototypeStage.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "DataAsset/TargetRunDefinitionDataAsset.h"
 #include "Game/Run/RunLevelDesign.h"
@@ -109,6 +110,13 @@ void UProjectAAssetManager::ModifyCook(TConstArrayView<const ITargetPlatform*> T
         ItemAssets.Add(Item.Asset);
         ItemAssets.Append(Item.ExtraVisualAssets);
     }
+    const URunEquipmentCatalog& Equipment = URunEquipmentCatalog::Get();
+    for (const FRunEquipmentUnderlayer& Layer : Equipment.Underlayers)
+    {
+        ItemAssets.AddUnique(Layer.MeshAsset);
+        if (!Layer.Material.IsNull()) ItemAssets.AddUnique(Layer.Material);
+    }
+    RunEquipmentRules::CollectBodyVariants(ItemAssets);
     for (const FSoftObjectPath& Asset : ItemAssets)
     {
         const FName Package = Asset.GetLongPackageFName();

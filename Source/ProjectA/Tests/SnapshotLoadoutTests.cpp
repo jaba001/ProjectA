@@ -3,9 +3,71 @@
 #include "Misc/AutomationTest.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Game/Run/RunItemCatalog.h"
+#include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Snapshot/SnapshotLoadout.h"
 #include "Math/RandomStream.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSnapshotArmorTest, "ProjectA.Run.SnapshotLoadout.ArmorParity", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSnapshotArmorTest::RunTest(const FString& Parameters)
+{
+    FText Error;
+    FSnapshotItemCatalog Items;
+    const TArray<FRunItemDefinition>* Catalog = Items.Get(Error);
+    if (!TestNotNull(TEXT("공통 장비 목록"), Catalog)) return false;
+    const FGameplayTag Body = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Body"));
+    const FGameplayTag Hands = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Hands"));
+    for (const FName BodyId : {FName(), FName(TEXT("Male")), FName(TEXT("Female"))})
+    {
+        const bool bFemale = BodyId == TEXT("Female");
+        const auto Check = [&](FName ItemId, FGameplayTag Slot, FName LayerName)
+        {
+            const auto* Item = Catalog->FindByPredicate([ItemId](const FRunItemDefinition& Entry) { return Entry.ItemId == ItemId; });
+            if (!TestNotNull(ItemId.ToString(), Item)) return false;
+            FRunPartyMember Player;
+            Player.CharacterId = FGuid::NewGuid();
+            Player.ClassId = TEXT("Warrior");
+            Player.bCreated = Player.bHasSkillLoadout = Player.Equipment.bHasLoadout = true;
+            Player.Appearance.BodyId = BodyId;
+            FRunEquipmentCommand Command;
+            Command.CharacterId = Player.CharacterId;
+            Command.ItemIndex = Player.Items.Add(*Item);
+            Command.TargetSlot = Slot;
+            Command.ExpectedRevision = Player.Equipment.Revision;
+            TArray<FRunEquipmentVisual> Parts;
+            if (!RunEquipmentRules::Apply(Player, Command, Error) || !RunEquipmentRules::BuildVisuals(Player, Parts, Error)) return false;
+            FPartySnapshotMember Opponent;
+            Opponent.ClassId = Player.ClassId;
+            Opponent.Appearance = Player.Appearance;
+            Opponent.EquipmentIds.Add(ItemId);
+            FSnapshotResolvedBuild Build;
+            if (!SnapshotLoadout::Resolve(Opponent, {}, Build, Error, &Items, false)) return false;
+            const int32 Expected = 1 + Item->ExtraVisualAssets.Num() + (LayerName.IsNone() ? 0 : 1);
+            if (Parts.Num() != Expected || Build.Visuals.Num() != Expected) return false;
+            for (int32 Index = 0; Index < Expected; ++Index)
+            {
+                if (!FRunEquipmentVisual::StaticStruct()->CompareScriptStruct(&Parts[Index], &Build.Visuals[Index], 0)) return false;
+            }
+            if (LayerName.IsNone()) return true;
+            const FRunEquipmentVisual& Layer = Parts.Last();
+            return Layer.Asset.GetAssetFName() == LayerName && Layer.bFollowBodyPose
+                && Layer.ItemTags.IsEmpty() && Layer.WeaponDamage == 0.f
+                && (LayerName == TEXT("SK_Chest3_Light_T7_1") || Layer.MeshMaterial.TryLoad() != nullptr);
+        };
+        for (const TCHAR* Id : {TEXT("Armor_Chest_White"), TEXT("Armor_Chest_Blue_Agi"), TEXT("Armor_Chest_Purple_Steel")})
+        {
+            TestTrue(Id, Check(Id, Body, bFemale ? TEXT("SK_Quinn_Arms") : TEXT("SK_Manny_Arms")));
+        }
+        for (const TCHAR* Id : {TEXT("Armor_Hands_Blue_AgiHP"), TEXT("Armor_Hands_Blue_IntHP"), TEXT("Armor_Hands_Purple_Bleed"), TEXT("Armor_Hands_Orange_Chaos")})
+        {
+            TestTrue(Id, Check(Id, Hands, bFemale ? TEXT("SK_Quinn_Hands") : TEXT("SK_Manny_Hands")));
+        }
+        TestTrue(TEXT("조끼 안쪽에 몸통이 있다"), Check(TEXT("Armor_Chest_Blue_Heavy"), Body, TEXT("SK_Chest3_Light_T7_1")));
+        TestTrue(TEXT("긴 소매와 일반 장갑에는 겹치는 부위가 없다"), Check(TEXT("Armor_Chest_Purple"), Body, NAME_None) && Check(TEXT("Armor_Hands_White_Agi"), Hands, NAME_None));
+    }
+    return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSnapshotLoadoutTest, "ProjectA.Run.SnapshotLoadout.OpponentsWearItems", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
