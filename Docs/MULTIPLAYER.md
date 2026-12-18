@@ -229,7 +229,7 @@
 - 같은 요청 ID·같은 본문은 기존 결과를 조회하고, 같은 ID·다른 본문은 거절한다. 전투 Attempt 결과와 MMR은 각각 한 번만 반영한다.
 - 로컬 전투의 물리 판정까지 결정성이 확보된 것으로 보지 않는다.
 
-## 10 T14-8 서비스 준비
+## 10 서비스 준비
 
 제안 9 선택 2(Steam 480 개발 연결)와 제안 10 선택 1(친구 초대)을 채택했다. 서로 다른 계정의 PC 2대와 PlayFab Title은 미준비다.
 
@@ -300,7 +300,7 @@ Steam 시제품(Steam 친구인 서로 다른 계정·PC 2대에서 각각 실�
 | `ProjectA.RunAuthority.ProcessProbe` | 선택 실행. `-T14AuthorityProbe=Holder\|BusyReader\|ResumeReader`, 공통 `-T14AuthorityNamespace`·`-T14AuthorityRunId`·`-T14AuthorityProbeId` |
 | `ProjectA.Persistence.ProcessRestart` | 별도 프로세스 이어하기. 옵션은 [Scripts README](../Source/ProjectAEditor/Scripts/README.md) |
 
-- Listen Server PIE는 `ProjectA.RunRoundPIE.{1,2,4}Players`(참가자별 캐릭터·실제 NetDriver 전투·상점·개인 보상·재로드·Host 진행 권한). 이전 `ProjectA.Coop.ListenServer*`·`ProjectA.ManagedRunPIE.*`는 삭제되었다.
+- Listen Server PIE는 `ProjectA.RunRoundPIE.{1,2,4}Players`(참가자별 캐릭터·실제 NetDriver 전투·상점·개인 보상·재로드·Host 진행 권한).
 
 ## 12 시간차 자동 전투의 확장 경계
 

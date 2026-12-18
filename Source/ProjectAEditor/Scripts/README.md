@@ -8,9 +8,11 @@
 
 ## 공통 명령
 
+프로젝트 루트에서 실행한다.
+
 ```powershell
 $editorExecutable = "$env:USERPROFILE\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
-$projectFile = 'C:\Users\jaba0\Desktop\MyProjects\ProjectA\ProjectA.uproject'
+$projectFile = Join-Path $PWD 'ProjectA.uproject'
 $projectDirectory = Split-Path $projectFile -Parent
 $scriptDirectory = Join-Path $projectDirectory 'Source/ProjectAEditor/Scripts'
 ```
@@ -46,8 +48,8 @@ Navigation 빌드(맵 하나 또는 폴더):
 | 4 | Navigation 빌드 | `-Package=/Game/User_JeHoon/LEVEL/Core/Town` | 저장된 경로 데이터가 없으면 이동 요청이 실패한다 |
 | 5 | `ValidateGameplayAssets.py` | 읽기 전용 검사 | 결과 `Saved/Automation/GameplayAssetValidation.json` |
 | 6 | 스킬 목록 PIE 테스트 | 아래 명령 | 실행마다 빈 전용 저장 슬롯 지정 |
-| 7 | (제거) | 테스트 원거리 공격 도구는 삭제 | 이력은 [RetiredSkillContent.json](RetiredSkillContent.json)·Git |
-| 8 | (제거) | 휩쓸기 도구는 삭제 | 이력은 [RetiredSkillContent.json](RetiredSkillContent.json)·Git |
+| 7 | (없음) | 사용하지 않는 번호 | |
+| 8 | (없음) | 사용하지 않는 번호 | |
 | 9 | `ConfigureTestEnemies.py` | Arena의 적 배치 작성 | `-TestEnemiesVerifyOnly`. 에디터를 닫고 실행한다 |
 
 2번:
@@ -74,12 +76,12 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 |---|---|---|---|
 | 10 | `ConfigureWarriorContent.py` | 이전 GKnight 전사·Skeleton_Guard 적 작성(현행 외형 카탈로그가 있으면 차단) | `-WarriorVerifyOnly`, `-WarriorRebuildRetargets`(시퀀스 48개 재작성) |
 | 11 | `ImportParagonAnimations.py` | Kwang 공격·복귀 FBX 2개 임포트 | `-ParagonVerifyOnly`, `-ParagonImportAll`, `-ParagonAnimationPaths=<상대경로,...>`, `-ParagonImportLimit=<양수>` |
-| 13 | (제거) | 파라곤 외형·사망 애니메이션 도구는 삭제 | `ImportMageStaff.py`는 원본 FBX가 있을 때만 쓰는 수동 임포트 |
+| 13 | (없음) | 사용하지 않는 번호 | `ImportMageStaff.py`는 원본 FBX가 있을 때만 쓰는 수동 임포트 |
 | 14 | `ConsolidateCopiedAssets.py` | 읽기 전용 사전검사 | `-CopiedAssetsApply`, `-CopiedAssetsVerifyOnly`(적용 기록 필요) |
 | 15 | `ConfigureWitchAssassin.py` · `VerifyWitchAssassin.py` | 이전 마녀·Assassin 구성(현행 구성에서는 차단) | `-WitchRebuildRetargets` |
 | 16 | `ConfigureRogAppearance.py` · `VerifyRogAppearance.py` | 이전 Manny 의상 구성(현행 몸체 선택에서는 차단) | `-RogAppearanceMaterialsOnly` |
 | 17 | `ConfigurePrimitiveAppearance.py` · `VerifyPrimitiveAppearance.py` | `DA_MannyAppearance.BodyVariants`에 Male·Female 등록, 네 직업 기본 메시 연결 | `-PrimitiveBodies`·`-RogBodies`(전체 구성 시 하나 필수), `-RogBodyMaterialOnly`, `-PrimitiveMageDefaultsOnly`, `-PrimitivePreviewFacingOnly` |
-| 18 | (제거) | 카탈로그 스킬·VFX 방향 작성 도구는 삭제 | 이력은 [RetiredSkillContent.json](RetiredSkillContent.json)·Git |
+| 18 | (없음) | 사용하지 않는 번호 | |
 
 - 10번 작성은 `("-ExecutePythonScript=$scriptDirectory/ConfigureWarriorContent.py") -EnablePlugins=PythonScriptPlugin -unattended -nop4 -NullRHI -RenderOffscreen -nosplash` 형태로 실행한다. 재실행하면 수동 장착·부착·직업 연결을 다시 설정한다.
 - 10번 관련 공통 코드: `WarriorContentPaths.py`(파생 결과 경로), `RetargetContentLibrary.py`(Rig·리타깃·골반 이동 검증).
@@ -99,7 +101,7 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 | 21 | `ConfigureMonsterContent.py` | 몬스터 Blueprint·애니메이션·스킬 DA와 `DA_DefaultEncounter` 작성 | `-MonsterVerifyOnly`. 결과 `Saved/Automation/Monsters/` |
 | 22 | `CleanupUnusedProjectAssets.py` | 삭제 계획 감사 | `-CleanupUnusedApply`, `-CleanupUnusedVerifyOnly`(함께 쓸 수 없음) |
 
-- 20번 명세 `EnvironmentLevelSpecs.json`의 `surfaces`·`instances`. 환경 비교 맵·던전 비교 맵·조명 도구(19·23번)는 맵과 함께 2026-12-12 삭제했다.
+- 20번 명세 `EnvironmentLevelSpecs.json`의 `surfaces`·`instances`. 19·23번은 사용하지 않는 번호다.
 
 | 20번 옵션 | 동작 |
 |---|---|
@@ -117,7 +119,7 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 
 | 번호 | 도구 | 기본 실행 | 옵션·결과 |
 |---|---|---|---|
-| 24 | (제거) | 완료된 퇴역 스킬 정리 도구는 2026-12-12 삭제 | 이력은 [RetiredSkillContent.json](RetiredSkillContent.json)·Git |
+| 24 | (없음) | 사용하지 않는 번호 | |
 | 25 | `AuditDrGameVfx.py` | 구입 VFX/SFX 6팩 읽기 전용 감사 | 결과 `Saved/Automation/DrGameSkills/Inventory.json` |
 | 26 | `CreateDrGameSkills.py` | 스킬 60개·상점 풀·Run 풀 작성, 기본 파티 연결 | 아래 참조 |
 | 27 | `AuditSkillVfxDirections.py` | 스킬 DA의 체인·Niagara 방향 값 감사 | `-ChainSkillsAudit`. 결과 `Saved/Automation/SkillVfxDirection/AssetAudit.json` |
@@ -191,15 +193,15 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 
 ## 36 단검 쌍수 이중타격
 
-작성 도구는 원본 몽타주와 함께 2026-12-12 삭제했다. 결과 `Skills/Weapons/DA_DoubleStrike`는 유지한다.
+작성 도구는 없다. 결과 `Skills/Weapons/DA_DoubleStrike`는 유지한다.
 
 ## 37 방패 돌진
 
-작성 도구는 원본 몽타주와 함께 2026-12-12 삭제했다. 결과 `Skills/Weapons/DA_ShieldCharge`는 유지한다.
+작성 도구는 없다. 결과 `Skills/Weapons/DA_ShieldCharge`는 유지한다.
 
 ## 38 프로젝트 폴더 정리 도구
 
-완료된 폴더 이동 도구(`OrganizeReferencedAssetFolders.py`·`AssetFolderLayout.json`)는 2026-12-12 삭제했다. 이전 경로는 `DefaultEngine.ini` Core Redirect가 잇는다.
+도구는 없다. 옮긴 에셋의 옛 경로는 `DefaultEngine.ini` Core Redirect가 잇는다.
 
 ## 39 기타 도구
 

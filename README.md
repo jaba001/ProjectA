@@ -43,7 +43,12 @@ C++ 파일 추가·삭제 후 프로젝트 파일 재생성:
 | [MULTIPLAYER](Docs/MULTIPLAYER.md) | 멀티플레이 계약 |
 | [EXTERNAL_ASSETS](Docs/EXTERNAL_ASSETS.md) | 외부 에셋 팩 목록 |
 | [Scripts README](Source/ProjectAEditor/Scripts/README.md) | 에셋 도구 명령 |
-| `Docs/*_ASSETS.csv` | 에셋·제작 현황 참고 목록: `MONSTER`·`SKILL`·`SKILL_EFFECT`·`SKILL_SOUND`·`TOWN` |
+| `Docs/*_ASSETS.csv` | 기획·에셋 참고 목록 15종(게임은 읽지 않음). 아래 분류 참고 |
+
+- 에셋·제작 현황: `MONSTER`·`SKILL`·`SKILL_EFFECT`·`SKILL_SOUND`·`TOWN`
+- 장비 기획: `ITEM`·`ITEM_MODIFIER`·`HELMET_AI`·`SHOE_MOVEMENT`·`WEAPON_SKILL`·`ACTIVE_SKILL`
+- 빌드 기획: `STATUS_BUILD`·`BUILD_ROUTE`·`SKILL_VARIANT`
+- 확률 분석: `TOWN_PROBABILITY`
 
 ## DataCatalogs
 
@@ -53,6 +58,7 @@ C++ 파일 추가·삭제 후 프로젝트 파일 재생성:
 |---|---|
 | `ITEM_DESIGN_DRAFT`* | 장비 405종과 획득처·AI·옵션 태그 |
 | `ITEM_PASSIVES` | 패시브 효과·내부 쿨타임·기동 비용 |
+| `STARTING_OUTFITS` | 직업별 시작 회색 의상(상하의·장갑·장화)의 외형·아이콘. 지급과 저장 검증에 사용 |
 | `MONSTER_DROPS`* | PvE별 사냥 목표와 유니크 드롭 만분율. 비어 있으면 공통 무기 3종 |
 | `WEAPON_LOADOUTS` · `WEAPON_ACTIVES` | 무기별 액티브 연결과 63종의 판정·충전·자원 |
 | `ITEM_RARITY_PROBABILITIES`* | 등급 확률 |
