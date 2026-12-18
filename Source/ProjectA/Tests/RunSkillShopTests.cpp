@@ -857,6 +857,12 @@ bool FRunStartingEquipmentTest::RunTest(const FString& Parameters)
         if (!TestEqual(TEXT("Every profession owns its starting weapons and three pieces of clothing"), Member.Items.Num(), Index == 2 ? 4 : 5)) return false;
         TestEqual(TEXT("Every starting item is equipped exactly once"), Member.Equipment.Slots.Num(), Member.Items.Num());
         TestEqual(TEXT("Equipment does not add starting combat skills"), Member.Skills.Num(), 1);
+        const FString Details = Fixture.Run->PartyDefinition->GetProfessionDetails(Member.ClassId).ToString();
+        TestTrue(TEXT("직업 정보는 시작 아이템을 안내한다"), Details.Contains(TEXT("시작 아이템")) && !Details.Contains(TEXT("시작 스킬")));
+        for (const FRunItemDefinition& Item : Member.Items)
+        {
+            TestTrue(TEXT("직업 정보에 실제 지급한 장비 이름이 있다"), Details.Contains(Item.DisplayName.ToString()));
+        }
     }
     TestTrue(TEXT("The warrior holds a sword and a separate shield"), Fixture.Member(0).Items[0].Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Sword"))) && Fixture.Member(0).Items[1].Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Shield"))) && RunEquipmentRules::FindItemIndexAtSlot(Fixture.Member(0), Main) == 0 && RunEquipmentRules::FindItemIndexAtSlot(Fixture.Member(0), Off) == 1);
     const FRunPartyMember& Archer = Fixture.Member(1);
@@ -867,6 +873,8 @@ bool FRunStartingEquipmentTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The mage's single staff occupies both hands"), Fixture.Member(2).Items[0].Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.StaffWand"))) && RunEquipmentRules::FindItemIndexAtSlot(Fixture.Member(2), Main) == 0 && RunEquipmentRules::FindItemIndexAtSlot(Fixture.Member(2), Off) == 0);
     const FRunPartyMember& Rogue = Fixture.Member(3);
     const FGameplayTag Dagger = FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Dagger"));
+    const FString RogueDetails = Fixture.Run->PartyDefinition->GetProfessionDetails(Rogue.ClassId).ToString();
+    TestTrue(TEXT("같은 단도 두 자루를 수량으로 표시한다"), RogueDetails.Contains(Rogue.Items[0].DisplayName.ToString() + TEXT(" ×2")));
     TestTrue(TEXT("The rogue holds two separate dagger copies in both hands"), Rogue.Items[0].Tags.HasTag(Dagger)
         && Rogue.Items[1].Tags.HasTag(Dagger)
         && RunEquipmentRules::FindItemIndexAtSlot(Rogue, Main) == 0
@@ -945,6 +953,11 @@ bool FRunStartingOutfitsTest::RunTest(const FString& Parameters)
         Custom.Appearance.OutfitId = Choice.Id;
         if (!TestTrue(TEXT("선택한 세 부위를 지급하고 저장 검증을 통과한다"), RunEquipmentRules::EquipStartingOutfit(Custom, Fixture.Error)
             && RunEquipmentRules::ValidateStartingOutfit(Custom, Fixture.Error))) return false;
+        const FString Details = Fixture.Run->PartyDefinition->GetProfessionDetails(Custom.ClassId, Choice.Id).ToString();
+        for (const FRunItemDefinition& Item : Custom.Items)
+        {
+            TestTrue(TEXT("선택 의상 세 부위를 직업 정보에 반영한다"), Details.Contains(Item.DisplayName.ToString()));
+        }
         for (FName BodyId : {FName(TEXT("Male")), FName(TEXT("Female"))})
         {
             Custom.Appearance.BodyId = BodyId;

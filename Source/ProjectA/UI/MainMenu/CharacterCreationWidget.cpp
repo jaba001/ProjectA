@@ -811,7 +811,6 @@ void UCharacterCreationWidget::ShowSlotDetails(int32 SlotIndex, bool bEditable)
     ProfessionClassSelect->SetSelectedIndex(GetAvailablePartyClassIds().IndexOfByKey(PendingClassId));
     bUpdatingDetail = false;
     ProfessionClassSelect->SetIsEnabled(bEditable);
-    ProfessionDetailText->SetText(PartyDefinition ? PartyDefinition->GetProfessionDetails(SlotClassIds[SlotIndex]) : FText::GetEmpty());
     ProfessionDetailSave->SetVisibility(bEditable ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     RefreshAppearanceSelectors();
     DetailUnderlyingVisibility = DetailUnderlyingRoot->GetVisibility();
@@ -840,7 +839,6 @@ void UCharacterCreationWidget::HandleDetailClassChanged(FString SelectedItem, ES
         const FName ClassId = GetAvailablePartyClassIds()[Index];
         if (PendingClassId != ClassId) PendingAppearance.ItemIds.Reset();
         PendingClassId = ClassId;
-        ProfessionDetailText->SetText(PartyDefinition->GetProfessionDetails(ClassId));
         ProfessionDetailError->SetText(FText::GetEmpty());
         RefreshAppearanceSelectors();
         RefreshDetailPreview(true);
@@ -855,6 +853,7 @@ UCharacterAppearanceCatalog* UCharacterCreationWidget::GetAppearanceCatalog(FNam
 
 void UCharacterCreationWidget::RefreshAppearanceSelectors()
 {
+    ProfessionDetailText->SetText(PartyDefinition ? PartyDefinition->GetProfessionDetails(PendingClassId, PendingAppearance.OutfitId) : FText::GetEmpty());
     const UCharacterAppearanceCatalog* Catalog = GetAppearanceCatalog(PendingClassId);
     bool bHasChoices = false;
     for (int32 Index = 0; Index < AppearanceSelectors.Num(); ++Index)

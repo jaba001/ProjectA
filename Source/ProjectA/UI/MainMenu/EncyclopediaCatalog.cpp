@@ -455,7 +455,8 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
         {
             Add(OutEntries, EEncyclopediaCategory::Professions, ProjectALocalization::Content(TEXT("Profession.") + Entry.Key.ToString() + TEXT(".Name"), Entry.Value.DisplayName), Party->GetProfessionDetails(Entry.Key));
         }
-        Add(OutEntries, EEncyclopediaCategory::Professions, NSLOCTEXT("Encyclopedia", "StartingLoadout", "새 캐릭터의 시작 스킬"), NSLOCTEXT("Encyclopedia", "StartingLoadoutBody", "직업 상세는 직업 전투 클래스의 기본 능력과 스킬을 설명합니다. 새 Run에서 만든 캐릭터는 공통 맨손 스킬로 시작하며, 실제 스킬은 습득하거나 장비를 장착하여 늘립니다. 직업의 기본 전투 클래스 장착과 새 Run의 시작 장착은 구분합니다."));
+        Add(OutEntries, EEncyclopediaCategory::Professions, FText::FromString(TEXT("시작 아이템과 스킬")),
+            FText::FromString(TEXT("직업별로 시작 장비와 기본 능력치를 확인할 수 있습니다. 캐릭터를 만들 때 의상을 바꾸면 선택한 의상 세 부위를 받습니다.\n\n모든 직업은 맨손 공격을 배운 상태로 시작합니다. 무기를 장착하면 해당 무기의 스킬을 사용합니다.")));
     }
     else AddError(OutEntries, EEncyclopediaCategory::Professions, NSLOCTEXT("Encyclopedia", "PartyMissing", "직업 정의를 읽지 못했습니다. 콘텐츠 설치 상태를 확인해 주세요."));
     AddStatuses(OutEntries);

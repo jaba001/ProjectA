@@ -21,6 +21,7 @@ namespace RunEquipmentRules
     PROJECTA_API void InitializeStartingEquipment(FRunPartyMember& Member, const TArray<FRunItemDefinition>& Items);
     PROJECTA_API bool EquipStartingOutfit(FRunPartyMember& Member, FText& OutError);
     PROJECTA_API void GetStartingOutfitOptions(TArray<FCharacterStyleOption>& OutOptions);
+    PROJECTA_API TArray<FText> GetStartingOutfitPieceNames(FName OutfitId);
     PROJECTA_API bool IsStartingOutfitId(FName OutfitId);
     PROJECTA_API bool BuildStartingOutfitVisuals(FName OutfitId, FName BodyId, TArray<FRunEquipmentVisual>& OutVisuals, FText& OutError);
     PROJECTA_API bool IsStartingOutfit(const FRunItemDefinition& Item);

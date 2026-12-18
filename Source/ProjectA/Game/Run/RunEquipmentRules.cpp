@@ -557,6 +557,16 @@ void RunEquipmentRules::GetStartingOutfitOptions(TArray<FCharacterStyleOption>& 
     }
 }
 
+TArray<FText> RunEquipmentRules::GetStartingOutfitPieceNames(FName OutfitId)
+{
+    TArray<FText> Names;
+    for (const FStartingOutfitPiece& Piece : GetStartingOutfits())
+    {
+        if (Piece.OutfitId == OutfitId) Names.Add(Piece.Item.DisplayName);
+    }
+    return Names;
+}
+
 bool RunEquipmentRules::IsStartingOutfitId(FName OutfitId)
 {
     return GetStartingOutfits().ContainsByPredicate([OutfitId](const FStartingOutfitPiece& Piece) { return Piece.OutfitId == OutfitId; });

@@ -84,7 +84,7 @@ public:
     bool ResolveStartingSkills(FName ClassId, TArray<TObjectPtr<USkillDefinitionDataAsset>>& OutSkills, FText& OutError) const;
     bool ResolveMemberSkills(const FRunPartyMember& Member, TArray<TObjectPtr<USkillDefinitionDataAsset>>& OutSkills, FText& OutError) const;
     bool ValidateMemberAppearance(const FRunPartyMember& Member, FText& OutError) const;
-    FText GetProfessionDetails(FName ClassId) const;
+    FText GetProfessionDetails(FName ClassId, FName OutfitId = NAME_None) const;
 
 #if WITH_EDITOR
     // Validate the resolved runtime loadout, including legacy class fallbacks.

@@ -320,7 +320,9 @@ bool FProfessionLoadoutTest::RunTest(const FString& Parameters)
         TestFalse(TEXT("Profession has a description"), Definition.Description.IsEmpty());
         TestTrue(TEXT("The authored catalog uses the matching native profession child"), Definition.ProfessionClass == ExpectedClasses[Index]);
         TestTrue(TEXT("Resolved starting HP and speed match the profession class"), Definition.MaxHP == Profession->MaxHP && Definition.Speed == Profession->Speed);
-        TestTrue(TEXT("Preview shows actual starting HP and speed"), Catalog->GetProfessionDetails(Id).ToString().Contains(TEXT("HP 100 · 힘")));
+        const FString Details = Catalog->GetProfessionDetails(Id).ToString();
+        TestTrue(TEXT("직업 정보에 시작 HP와 MP를 표시한다"), Details.Contains(FString::Printf(TEXT("HP 100 · MP %d"), Definition.MaxMP)));
+        TestTrue(TEXT("직업 정보에 시작 민첩을 표시한다"), Details.Contains(FString::Printf(TEXT("민첩 %.0f"), Speeds[Index])));
         APlayerUnit* Unit = Scope.SpawnUnit<APlayerUnit>(FVector::ZeroVector);
         if (!TestTrue(TEXT("Spawn configuration accepts the resolved profession"), Unit->ConfigureProfession(Definition.MaxHP, Definition.MaxMP, Definition.StartingSkills, Definition.Speed))) return false;
         TestEqual(TEXT("Spawn HP equals preview"), Unit->GetAttributeSet()->GetHP(), Definition.MaxHP);

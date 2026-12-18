@@ -1,13 +1,14 @@
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "Unit/PlayerUnit.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
+#include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunTypes.h"
 #include "Game/Run/RunRecoveryTypes.h"
 #include "Profession/ProfessionBase.h"
 #include "Unit/UnitDataRules.h"
 #include "Unit/CharacterAppearanceComponent.h"
 #include "DataAsset/CharacterAppearanceCatalog.h"
-#include "UI/ProjectALocalization.h"
 
 TSubclassOf<APlayerUnit> UPartyDefinitionDataAsset::ResolvePlayerClass(FName ClassId) const
 {
@@ -232,22 +233,30 @@ EDataValidationResult UPartyDefinitionDataAsset::IsDataValid(FDataValidationCont
 }
 #endif
 
-FText UPartyDefinitionDataAsset::GetProfessionDetails(FName ClassId) const
+FText UPartyDefinitionDataAsset::GetProfessionDetails(FName ClassId, FName OutfitId) const
 {
     FProfessionDefinition Definition;
-    TArray<TObjectPtr<USkillDefinitionDataAsset>> StartingSkills;
-    FText Error;
-    if (!ResolveProfession(ClassId, Definition) || !ResolveStartingSkills(ClassId, StartingSkills, Error))
+    if (!ResolveProfession(ClassId, Definition)) return FText::FromString(TEXT("직업 전투 설정을 확인해 주세요."));
+
+    // Count both hands from the same profession defaults used to grant gear, without loading meshes or creating items.
+    // 실제 지급에 쓰는 직업 기본값에서 양손의 수량을 세고 메시 로드와 아이템 생성을 피합니다.
+    const UProfessionBase* Profession = UProfessionBase::FindProfession(ClassId);
+    TMap<FName, int32> Counts;
+    for (const FRunStartingEquipment& Item : Profession->StartingEquipment) ++Counts.FindOrAdd(Item.ItemId);
+    TArray<FText> Items;
+    for (const TPair<FName, int32>& Pair : Counts)
     {
-        return NSLOCTEXT("CharacterCreation", "InvalidProfessionCombat", "직업 전투 설정을 확인해 주세요.");
+        const FRunItemDesignEntry* Entry = RunItemCatalog::FindEntry(Pair.Key);
+        const FText Name = Entry ? Entry->DisplayName : FText::FromString(TEXT("장비 정보를 불러올 수 없습니다."));
+        Items.Add(Pair.Value > 1 ? FText::Format(FText::FromString(TEXT("{0} ×{1}")), Name, Pair.Value) : Name);
     }
-    TArray<FText> Skills;
-    for (USkillDefinitionDataAsset* Skill : StartingSkills)
-    {
-        FCombatRoundSkill Resolved;
-        if (Skill->ResolveRoundSkill(Resolved, Error)) Skills.Add(FText::Format(NSLOCTEXT("CharacterCreation", "StartingSkill", "• {0} (MP {1})"), ProjectALocalization::SkillName(Resolved.SkillId, Skill->SkillName), FText::AsNumber(Resolved.MPCost)));
-    }
+    const TArray<FText> Outfit = RunEquipmentRules::GetStartingOutfitPieceNames(OutfitId.IsNone() ? ClassId : OutfitId);
+    if (Outfit.IsEmpty()) Items.Add(FText::FromString(TEXT("의상 정보를 불러올 수 없습니다.")));
+    else Items.Append(Outfit);
+
     FNumberFormattingOptions HPFormat;
     HPFormat.SetMaximumFractionalDigits(0);
-    return FText::Format(NSLOCTEXT("CharacterCreation", "ProfessionDetails", "{0}\n{1}\n\nHP {2} · 힘 {6} · 민첩 {3} · 지능 {7}\nMP {4}\n\n시작 스킬\n{5}"), ProjectALocalization::Content(TEXT("Profession.") + ClassId.ToString() + TEXT(".Name"), Definition.DisplayName), ProjectALocalization::Content(TEXT("Profession.") + ClassId.ToString() + TEXT(".Description"), Definition.Description), FText::AsNumber(Definition.MaxHP, &HPFormat), FText::AsNumber(Definition.Speed), FText::AsNumber(Definition.MaxMP), FText::Join(FText::AsCultureInvariant(TEXT("\n")), Skills), FText::AsNumber(Definition.Strength), FText::AsNumber(Definition.Intelligence));
+    return FText::Format(FText::FromString(TEXT("{0} · 시작 아이템\n• {1}\n\nHP {2} · MP {3}\n힘 {4} · 민첩 {5} · 지능 {6}")),
+        Definition.DisplayName, FText::Join(FText::FromString(TEXT("\n• ")), Items), FText::AsNumber(Definition.MaxHP, &HPFormat), Definition.MaxMP,
+        FText::AsNumber(Definition.Strength), FText::AsNumber(Definition.Speed), FText::AsNumber(Definition.Intelligence));
 }

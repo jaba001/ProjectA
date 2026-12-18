@@ -373,7 +373,9 @@ public:
                 UButton* Info = Cast<UButton>(Creation->GetWidgetFromName(TEXT("Button_Slot0_ClassInfo")));
                 UEditableTextBox* NameInput = Cast<UEditableTextBox>(Creation->GetWidgetFromName(TEXT("ProfessionNameInput")));
                 UComboBoxString* ClassSelect = Cast<UComboBoxString>(Creation->GetWidgetFromName(TEXT("ProfessionClassSelect")));
-                if (!Require(Edit && Info && NameInput && ClassSelect, TEXT("Slot detail controls exist.")))
+                UTextBlock* Details = Cast<UTextBlock>(Creation->GetWidgetFromName(TEXT("ProfessionDetailText")));
+                if (!Require(Edit && Info && NameInput &&
+                    ClassSelect && Details, TEXT("직업 선택과 상세 정보 위젯이 있다.")))
                 {
                     return true;
                 }
@@ -390,6 +392,8 @@ public:
                 Test->TestFalse(TEXT("Blank name cannot be saved."), Creation->GetPartyMembers()[0].CharacterName.ToString().TrimStartAndEnd().IsEmpty());
                 NameInput->SetText(FText::FromString(TEXT("Vertical Slice Hero")));
                 ClassSelect->SetSelectedIndex(2);
+                const FString ArcherDetails = Creation->PartyDefinition->GetProfessionDetails(TEXT("Archer")).ToString();
+                Test->TestEqual(TEXT("직업을 바꾸면 저장 전부터 궁수의 시작 아이템이 보인다."), Details->GetText().ToString(), ArcherDetails);
                 Creation->SaveSlotDetails();
                 Test->TestEqual(TEXT("Edited class is stored in slot zero."), Creation->GetPartyMembers()[0].ClassId, FName(TEXT("Archer")));
                 Edit->OnClicked.Broadcast();
@@ -399,8 +403,7 @@ public:
                 Test->TestEqual(TEXT("Cancel preserves the saved class."), Creation->GetPartyMembers()[0].ClassId, FName(TEXT("Archer")));
                 Test->TestEqual(TEXT("Cancel preserves the saved name."), Creation->GetPartyMembers()[0].CharacterName.ToString(), FString(TEXT("Vertical Slice Hero")));
                 Info->OnClicked.Broadcast();
-                UTextBlock* Details = Cast<UTextBlock>(Creation->GetWidgetFromName(TEXT("ProfessionDetailText")));
-                Test->TestEqual(TEXT("ClassInfo uses the shared catalog."), Details->GetText().ToString(), Creation->PartyDefinition->GetProfessionDetails(TEXT("Archer")).ToString());
+                Test->TestEqual(TEXT("편집 취소 후 클래스 정보에 저장된 궁수의 시작 아이템이 보인다."), Details->GetText().ToString(), ArcherDetails);
 
                 bProfessionPanelTested = true;
                 ProfessionPanelTime = FPlatformTime::Seconds();
@@ -768,6 +771,12 @@ private:
             Name->GetText().ToString() == Body->DisplayName.ToString();
         const bool bUI = Panel &&
             (bDetailOpen ? Panel->IsVisible() && bLabel : Panel->GetVisibility() == ESlateVisibility::Collapsed);
+        if (bDetailOpen)
+        {
+            const UTextBlock* Details = Cast<UTextBlock>(Creation->GetWidgetFromName(TEXT("ProfessionDetailText")));
+            const FText ExpectedDetails = Creation->PartyDefinition->GetProfessionDetails(BodyOriginalMember.ClassId, Expected.OutfitId);
+            Test->TestTrue(TEXT("의상 변경과 초기화가 직업 정보의 시작 아이템에 반영된다."), Details && Details->GetText().EqualTo(ExpectedDetails));
+        }
         if (!Require(bMesh && bUI, TEXT("The selected face and starting clothes follow the hidden body leader and the editor agrees with the preview.")))
         {
             bBodyReviewFailed = true;
