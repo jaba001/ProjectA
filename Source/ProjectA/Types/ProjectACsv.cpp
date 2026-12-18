@@ -74,6 +74,6 @@ bool ProjectACsv::ParseUnsignedInt(FStringView Text, int32& OutValue)
 FText ProjectACsv::MakeNumberError(const TCHAR* FileName, const FCsvParser::FRows& Rows, int32 RowIndex, int32 Column)
 {
     const FString Header = Rows.IsValidIndex(0) && Rows[0].IsValidIndex(Column) ? FString(Rows[0][Column]) : FString::FromInt(Column + 1);
-    return FText::Format(NSLOCTEXT("ProjectACsv", "InvalidNumber", "{0} {1}행 '{2}' 열의 숫자가 형식(64자 이내 0 이상 십진수) 또는 범위를 벗어났습니다."),
+    return FText::Format(FText::FromString(TEXT("{0} {1}행 '{2}' 열의 숫자가 형식(64자 이내 0 이상 십진수) 또는 범위를 벗어났습니다.")),
         FText::FromString(FileName), FText::AsNumber(RowIndex + 1, &FNumberFormattingOptions::DefaultNoGrouping()), FText::FromString(Header));
 }

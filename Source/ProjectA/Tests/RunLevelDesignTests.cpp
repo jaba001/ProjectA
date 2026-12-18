@@ -239,7 +239,11 @@ bool FRunLevelDesignNumberGrammarTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("One inner decimal point is accepted"), ProjectACsv::ParseUnsignedNumber(TEXT("12.5"), Number) && Number == 12.5);
     TestTrue(TEXT("Exactly 64 characters are accepted"), ProjectACsv::ParseUnsignedNumber(SixtyFour, Number) && Number == 1.0);
     TestTrue(TEXT("MAX_flt itself is accepted"), ProjectACsv::ParseUnsignedNumber(TEXT("340282346638528859811704183484516925440"), Number));
-    const TCHAR* Rejected[] = {TEXT(""), TEXT(".5"), TEXT("5."), TEXT("1.2.3"), TEXT("-1"), TEXT("+1"), TEXT(" 1"), TEXT("1 "), TEXT("1e3"), TEXT("nan"), TEXT("3402823466385288598117041834845169254400")};
+    const TCHAR* Rejected[] =
+    {
+        TEXT(""), TEXT(".5"), TEXT("5."), TEXT("1.2.3"), TEXT("-1"), TEXT("+1"), TEXT(" 1"), TEXT("1 "), TEXT("1e3"), TEXT("nan"),
+        TEXT("3402823466385288598117041834845169254400")
+    };
     for (const TCHAR* Text : Rejected)
     {
         Number = -1.0;

@@ -84,7 +84,8 @@ bool RunEncounterPool::LoadFromString(FString CsvText, int32 Seed, FRunTargetSta
         for (const int32 Column : {8, 9})
         {
             float& Weight = Column == 8 ? Offer.GroupWeight : Offer.VariantWeight;
-            if ((bEnabled || Row[Column][0] != TEXT('\0')) && !ParseWeight(Row[Column], Weight))
+            const bool bRequired = bEnabled || Row[Column][0] != TEXT('\0');
+            if (bRequired && !ParseWeight(Row[Column], Weight))
             {
                 OutError = ProjectACsv::MakeNumberError(EncounterPoolFile, Rows, RowIndex, Column);
                 return false;

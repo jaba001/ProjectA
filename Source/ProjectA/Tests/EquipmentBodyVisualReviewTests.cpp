@@ -34,7 +34,9 @@ namespace EquipmentBodyVisualReviewTests
             if (!World) return false;
             Body = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/ROG_Modular_Armor/Characters/UE5_Mannequins/Quinn/SK_Quinn.SK_Quinn"));
             Unit = World->SpawnActor<AUnitBase>();
-            if (!Body || !Unit || !Unit->CharacterEquipment) return false;
+            if (!Body
+                || !Unit
+                || !Unit->CharacterEquipment) return false;
             Unit->GetMesh()->SetSkeletalMeshAsset(Body);
             Original = Unit->GetMesh()->GetMaterial(0);
             return true;

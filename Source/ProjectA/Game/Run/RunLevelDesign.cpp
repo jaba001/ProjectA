@@ -398,7 +398,11 @@ namespace
             // Integer columns keep their integer-only grammar; the rest accept one decimal point.
             // 정수 열은 정수 문법을 유지하고 나머지는 소수점 하나를 허용합니다.
             const TPair<int32, int32*> Integers[] = {{5, &Rule.EnemyCount}, {8, &Rule.GoldMin}, {9, &Rule.GoldMax}, {13, &Rule.SnapshotCount}};
-            const TPair<int32, float*> Floats[] = {{6, &Rule.HPScale}, {7, &Rule.SpeedScale}, {10, &Rule.MaxHPGrowth}, {11, &Rule.SpeedGrowth}, {12, &Rule.RestHP}, {14, &Rule.SnapshotHP}, {15, &Rule.SnapshotSpeed}};
+            const TPair<int32, float*> Floats[] =
+            {
+                {6, &Rule.HPScale}, {7, &Rule.SpeedScale}, {10, &Rule.MaxHPGrowth}, {11, &Rule.SpeedGrowth},
+                {12, &Rule.RestHP}, {14, &Rule.SnapshotHP}, {15, &Rule.SnapshotSpeed}
+            };
             for (const TPair<int32, int32*>& Field : Integers)
             {
                 if (!ParseInt(Row[Field.Key], *Field.Value)) return RejectNumber(Field.Key);

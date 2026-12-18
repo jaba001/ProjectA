@@ -24,7 +24,6 @@ $scriptDirectory = Join-Path $projectDirectory 'Source/ProjectAEditor/Scripts'
 ```
 
 - 19~29·31~33번은 끝에 `-NoTraceServer -AssetGatherAll=false`를 붙인다. 31·33번은 `-nowrite`도 붙인다(INI 저장만 막고 에셋 저장은 허용).
-- 24번은 `'-EnablePlugins=PythonScriptPlugin,MovieRenderPipeline'`을 쓴다.
 - 30번은 `-EnablePlugins` 없이 `-unattended -nop4 -NullRHI -nosound -NoTraceServer`를 쓴다.
 - 옵션이 없는 기본 실행이 작성인지 검사인지는 도구마다 다르다. 아래 표의 "기본 실행"을 확인한다.
 - 작성 후에는 별도 프로세스에서 검사 옵션으로 다시 읽는다.
@@ -129,7 +128,6 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 | 29c | `ConfigureWeaponStrikeMontage.py` | 무기 타격 몽타주 `AM_WeaponStrike`(+Skeleton Guard) 작성, `BPDA_Strike`·`DA_MeleeAttack`의 빈 또는 주먹 `CastMontage`만 교체, Skeleton Guard 유닛 교체 추가 | `-WeaponStrikeVerifyOnly`, `-WeaponStrikeOverwrite`. 결과 `Saved/Automation/WeaponStrikeMontage.json` |
 | 30 | `RelinkMonsterAttackMontages.py` | 몬스터 공격 스킬의 `CastMontage`를 각 골격의 `AM_Monster_*`로 연결 | 기본 검증, `-MonsterMontageOverwrite`로 누락된 연결 수정. 결과 `Saved/Automation/MonsterAttackMontages.json`. 회귀 테스트 `ProjectA.Content.Monster` |
 
-- 24번: 적용·검증은 커밋 전, 명세의 기준 HEAD에서 한다. 커밋 후 다시 적용하지 않는다.
 - 26번 명세 [DrGameSkillSpecs.json](DrGameSkillSpecs.json). 재실행으로 수동 수정을 덮어쓰지 않는다. 각 옵션에 `-DrGameSkillsVerifyOnly`를 함께 주면 읽기 전용 검사다. 마이그레이션 옵션끼리는 함께 쓸 수 없다.
 
 | 26번 옵션 | 동작 | 결과 폴더(`Saved/Automation/`) |

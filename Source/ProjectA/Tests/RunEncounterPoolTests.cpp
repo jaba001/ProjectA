@@ -94,7 +94,8 @@ bool FRunEncounterPoolCsvTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The rejected weight is located"), Error.ToString().Contains(TEXT("ENCOUNTER_POOL.csv 4행 '변형 가중치'")));
     TestTrue(TEXT("The located rejection preserves the previous Run"), FRunTargetState::StaticStruct()->CompareScriptStruct(&Located, &Original, 0));
     FRunTargetState Spaced = Original;
-    TestTrue(TEXT("Spaces around a weight are trimmed"), RunEncounterPool::LoadFromString(Csv.Replace(TEXT("Encounter.Shop.Item.Basic,40,1"), TEXT("Encounter.Shop.Item.Basic, 40 ,1")), 52, Spaced, Error));
+    const FString SpacedCsv = Csv.Replace(TEXT("Encounter.Shop.Item.Basic,40,1"), TEXT("Encounter.Shop.Item.Basic, 40 ,1"));
+    TestTrue(TEXT("Spaces around a weight are trimmed"), RunEncounterPool::LoadFromString(SpacedCsv, 52, Spaced, Error));
     const FRunEncounterOffer* Basic = Spaced.EncounterPool.FindByPredicate([](const FRunEncounterOffer& Offer) { return Offer.EncounterId == TEXT("Basic"); });
     TestTrue(TEXT("The trimmed weight keeps its value"), Basic && Basic->GroupWeight == 40.f);
     FRunTargetState Current = MakeUnconfiguredTarget();
