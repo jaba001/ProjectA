@@ -4,20 +4,17 @@
 
 #include "RunEncounterPIEHelpers.h"
 #include "TodoReviewWindowPlacement.h"
+#include "Algo/AllOf.h"
 #include "Animation/AnimMontage.h"
-#include "Animation/AnimSequenceBase.h"
 #include "AbilitySystemComponent.h"
 #include "Combat/CombatManager.h"
-#include "Combat/Library/CombatWeaponTraceLibrary.h"
 #include "Combat/Round/CombatRoundCoordinator.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
-#include "DataAsset/RunWeaponSkillRulesDataAsset.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
 #include "Engine/NetConnection.h"
 #include "Engine/NetDriver.h"
-#include "Engine/SkeletalMesh.h"
 #include "Game/Encounter/EncounterManager.h"
 #include "Game/Encounter/CombatArena.h"
 #include "Grid/Combat/CombatGridManager.h"
@@ -28,8 +25,9 @@
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunSaveGame.h"
-#include "Game/Run/RunWeaponSkillRules.h"
+#include "Game/Run/RunWeaponActives.h"
 #include "GAS/Attribute/AS_Unit.h"
+#include "GAS/CombatGameplayTags.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/App.h"
@@ -63,7 +61,7 @@ T* Screen(AGameplayPlayerController* Controller)
 class FRunRoundPIE : public IAutomationLatentCommand
 {
 public:
-    FRunRoundPIE(FAutomationTestBase* InTest, int32 InCount, bool bInGeometryOnly = false) : Test(InTest), Count(InCount), Slot(TEXT("ProjectA_Automation_RunRound_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)), bGeometryOnly(bInGeometryOnly) {}
+    FRunRoundPIE(FAutomationTestBase* InTest, int32 InCount, bool bInSwordHitOnly = false) : Test(InTest), Count(InCount), Slot(TEXT("ProjectA_Automation_RunRound_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)), bSwordHitOnly(bInSwordHitOnly) {}
 
     virtual bool Update() override
     {
@@ -91,7 +89,7 @@ public:
         {
             // The map, reward and shop steps click real activated screens, and CommonUI never activates them without a renderer.
             // 지도·보상·상점 단계는 실제 활성 화면을 클릭하며 렌더러가 없으면 CommonUI가 화면을 활성화하지 않습니다.
-            if (!bGeometryOnly && !Check(FApp::CanEverRender(), TEXT("Run PIE screens need a renderer: run with -RenderOffscreen instead of -NullRHI."))) return true;
+            if (!bSwordHitOnly && !Check(FApp::CanEverRender(), TEXT("Run PIE screens need a renderer: run with -RenderOffscreen instead of -NullRHI."))) return true;
             Settings.Reset(DuplicateObject<ULevelEditorPlaySettings>(GetDefault<ULevelEditorPlaySettings>(), GetTransientPackage()));
             Settings->SetPlayNetMode(Count == 1 ? PIE_Standalone : PIE_ListenServer);
             Settings->SetPlayNumberOfClients(Count);
@@ -134,13 +132,13 @@ public:
         }
         if (Stage == 2)
         {
-            if (bGeometryOnly)
+            if (bSwordHitOnly)
             {
-                // Use the same authoritative request as the map button without requiring a rendered widget for geometry inspection.
-                // 형태 검사에는 렌더링된 위젯을 요구하지 않고 지도 버튼과 같은 권한 요청을 사용합니다.
+                // Use the same authoritative request as the map button without requiring a rendered widget for the hit check.
+                // 적중 검사에는 렌더링된 위젯을 요구하지 않고 지도 버튼과 같은 권한 요청을 사용합니다.
                 if (Run->GetPhase() != ERunPhase::Map) return false;
                 const FRunNodeDefinition* Node = Run->GetNodes().FindByPredicate([Run](const FRunNodeDefinition& Candidate) { return Run->CanStartNode(Candidate.NodeId); });
-                if (!Check(Node != nullptr, TEXT("The geometry-only fixture has an eligible authored Run node."))) return End();
+                if (!Check(Node != nullptr, TEXT("The sword-active fixture has an eligible authored Run node."))) return End();
                 Host->RequestStartNode(Node->NodeId);
                 Advance(3);
                 return false;
@@ -186,7 +184,7 @@ public:
                 Active = 0;
                 bSawRemoteWalking = false;
                 bSawMontage = false;
-                bSawBladeCast = false;
+                bSawSwordCast = false;
                 bSawUnarmedCast = false;
                 bSawResolvingSync = false;
                 bSawMPSpent = false;
@@ -220,22 +218,40 @@ public:
             AGameplayGameModeBase* Mode = Host->GetWorld()->GetAuthGameMode<AGameplayGameModeBase>();
             const FGuid CharacterId = Mode->GetEncounterManager()->GetCombatManager()->GetCharacterId(Unit->Unit);
             const FRunPartyMember* Member = Run->GetPartyMembers().FindByPredicate([CharacterId](const FRunPartyMember& Candidate) { return Candidate.bCreated && Candidate.CharacterId == CharacterId; });
-            const TArray<FSoftObjectPath>* EquippedSkills = EquippedLoadouts.Find(CharacterId);
-            TArray<TObjectPtr<USkillDefinitionDataAsset>> MemberSkills;
-            FText Error;
-            if (!Check(Member && EquippedSkills && Member->Skills == *EquippedSkills && Mode->PartyDefinition->ResolveMemberSkills(*Member, MemberSkills, Error), *FString::Printf(TEXT("The original character resolves its saved equipped-weapon loadout: %s"), *Error.ToString()))) return End();
-            TArray<FName> ExpectedSkillIds;
-            for (const USkillDefinitionDataAsset* Skill : MemberSkills)
-            {
-                FCombatRoundSkill Definition;
-                if (!Check(Skill && Skill->ResolveRoundSkill(Definition, Error), *FString::Printf(TEXT("An equipped weapon skill resolves for the expected loadout: %s"), *Error.ToString()))) return End();
-                ExpectedSkillIds.Add(Definition.SkillId);
-            }
-            if (!Check(Unit->SkillIds == ExpectedSkillIds && !ExpectedSkillIds.IsEmpty() && !ExpectedSkillIds.Contains(UnarmedSkillId) && Unit->HP > 0, TEXT("Each original owner fights with exactly its equipped weapon skills, without the replaced unarmed attack, and a living character."))) return End();
-            if (!Check(CharacterId != SwordOwnerId || ExpectedSkillIds.Contains(SwordSkillId), TEXT("The sword owner keeps the blade attack its equipped starting sword grants."))) return End();
+            if (!Check(Member != nullptr, TEXT("Each combat unit resolves its original party character."))) return End();
             const UCharacterEquipmentComponent* Worn = Unit->Unit->CharacterEquipment;
             if (!Check(Worn && Worn->HasEquipmentLoadout() && Worn->GetEquipment().ContainsByPredicate([](const FRunEquipmentVisual& Visual) { return Visual.ItemTags.HasTag(RunItemShopCatalog::GetWeaponTag()); }), TEXT("Each combat character wears its saved starting weapon."))) return End();
-            const FCombatRoundSkill* ManualSkill = Round->FindSkill(Unit->SkillIds[0]);
+            // Weapon actives replace the saved unarmed attack in combat.
+            // 전투에서는 무기 액티브가 저장된 비무장 공격을 대체합니다.
+            TArray<FName> ActiveIds;
+            for (const FRunEquipmentVisual& Visual : Worn->GetEquipment())
+            {
+                for (const RunWeaponActives::FPreview& Action : RunWeaponActives::Preview(Visual.ItemTags)) ActiveIds.AddUnique(Action.Tag.GetTagName());
+            }
+            const auto JoinIds = [](const TArray<FName>& Ids) { return FString::JoinBy(Ids, TEXT(","), [](FName Id) { return Id.ToString(); }); };
+            const bool bActivesOnly = !Unit->SkillIds.IsEmpty() && Algo::AllOf(Unit->SkillIds, [&ActiveIds, this, Round, Unit](FName Id)
+            {
+                return ActiveIds.Contains(Id) && Id != UnarmedSkillId && Round->FindSkill(Id, Unit->UnitId);
+            });
+            const FString Loadout = FString::Printf(TEXT("combat=[%s] actives=[%s] unarmed=%s hp=%d"), *JoinIds(Unit->SkillIds), *JoinIds(ActiveIds), *UnarmedSkillId.ToString(), static_cast<int32>(Unit->HP));
+            const FString LoadoutMessage = FString::Printf(TEXT("Each living original owner fights only with its worn weapon actives, never the replaced unarmed attack. %s"), *Loadout);
+            if (!Check(bActivesOnly && Unit->HP > 0, *LoadoutMessage)) return End();
+            if (CharacterId == SwordOwnerId)
+            {
+                // The sword owner must carry the sword's melee damage active that the hit checks follow.
+                // 검 소유자는 적중 검사가 추적할 검의 근접 피해 액티브를 가져야 합니다.
+                const FName* Strike = Unit->SkillIds.FindByPredicate([this, Round, Unit](FName Id)
+                {
+                    const FCombatRoundSkill* Skill = Round->FindSkill(Id, Unit->UnitId);
+                    return SwordActiveIds.Contains(Id) && Skill
+                        && Skill->EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Melee)
+                        && Skill->EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Damage);
+                });
+                if (!Check(Strike != nullptr, *FString::Printf(TEXT("The sword owner fights with the melee damage active its starting sword grants. %s"), *Loadout))) return End();
+                SwordSkillId = *Strike;
+                SwordUnitId = Unit->UnitId;
+            }
+            const FCombatRoundSkill* ManualSkill = Round->FindSkill(Unit->SkillIds[0], Unit->UnitId);
             if (!Check(ManualSkill != nullptr, TEXT("The combat session resolves every equipped weapon skill."))) return End();
             if (EncounterIndex == 0) Test->AddInfo(FString::Printf(TEXT("Equipped loadout slot=%d class=%s skills=%s"), Unit->OwnerSlot, *Member->ClassId.ToString(), *FString::JoinBy(Unit->SkillIds, TEXT(","), [](FName Id) { return Id.ToString(); })));
             // Auto battle owns every action, so a well-formed manual plan must come back rejected through the real request path.
@@ -267,15 +283,10 @@ public:
         {
             if (Round && Round->GetView().CombatId == CombatId)
             {
+                ObserveSwordActive(Round);
                 for (const auto& Unit : Round->GetView().Units)
                 {
-                    LogSwordContactDiagnostics(Round, Unit);
-                    if (IsValid(Unit.Unit) && !Unit.bEnemy && Unit.ActionPhase == ECombatRoundActionPhase::Casting)
-                    {
-                        const FCombatRoundSkill* Skill = Round->FindSkill(Unit.Command.SkillId);
-                        if (Skill && Skill->SkillId == SwordSkillId && Skill->bUseWeaponTrace) bSawBladeCast = true;
-                        if (Skill && Skill->SkillId == UnarmedSkillId) bSawUnarmedCast = true;
-                    }
+                    if (IsValid(Unit.Unit) && !Unit.bEnemy && Unit.ActionPhase == ECombatRoundActionPhase::Casting && Unit.Command.SkillId == UnarmedSkillId) bSawUnarmedCast = true;
                     if (Unit.Unit && !Unit.bEnemy && Unit.Unit->HasRoundCastMontageInstance()) bSawMontage = true;
                     if (Unit.Unit && !Unit.bEnemy && Unit.Unit->GetCurrentMP() < Unit.Unit->GetMaxMP()) bSawMPSpent = true;
                 }
@@ -295,15 +306,15 @@ public:
                 // Auto battle never returns to planning, so remote views must match the server while actions resolve.
                 // 자동 전투는 계획 단계로 돌아가지 않으므로 행동 해결 중에 원격 화면이 서버와 일치해야 합니다.
                 if (Round->GetView().Phase == ECombatRoundPhase::Resolving && Synchronized()) bSawResolvingSync = true;
-                if (bGeometryOnly && bFullSwordGeometryRecorded)
+                if (bSwordHitOnly && bSawSwordHit)
                 {
-                    Test->AddInfo(TEXT("Geometry-only diagnostic ended after the complete authored swing scan; encounter victory and multiplayer behavior were not validated."));
+                    Test->AddInfo(TEXT("Sword-active diagnostic ended after the first production melee hit; encounter victory and multiplayer behavior were not validated."));
                     return End();
                 }
             }
             if (Run->GetPhase() != ERunPhase::Result || !ClientsAt(ERunPhase::Result)) return false;
             if (!Check(Run->GetLastResult() == ECombatResult::Victory, TEXT("The actual authored attack completes the encounter with victory."))) return End();
-            if (bGeometryOnly && !Check(bFullSwordGeometryRecorded, TEXT("The geometry-only fixture scans a real sword swing against a shorter authored enemy before the first victory."))) return End();
+            if (bSwordHitOnly && !Check(bSawSwordHit, TEXT("The sword-active fixture lands a real melee hit with the sword's weapon active before the first victory."))) return End();
             UEncounterResultWidget* Result = Screen<UEncounterResultWidget>(Host);
             UButton* Continue = Result ? Cast<UButton>(Result->GetWidgetFromName(TEXT("Button_Continue"))) : nullptr;
             if (!Continue) return false;
@@ -362,7 +373,7 @@ public:
                 if (!Check(!RemoteContinue->GetIsEnabled() && !Client->CanIssueRunCommands(), TEXT("Only the original host can continue the replicated result."))) return End();
             }
             if (!Check(bSawMontage, TEXT("The authored montage has an active animation instance during real PIE combat."))) return End();
-            if (!Check(bSawBladeCast && !bSawUnarmedCast, TEXT("Every fixture encounter actually casts the equipped blade attack, never the replaced unarmed attack, before its real victory."))) return End();
+            if (!Check(bSawSwordCast && !bSawUnarmedCast, TEXT("Every fixture encounter actually casts the sword's weapon active, never the replaced unarmed attack, before its real victory."))) return End();
             if (!Check(bSawResolvingSync, TEXT("Every remote view matches the authoritative units, health and commands while the auto battle resolves."))) return End();
             if (Count > 1 && !Check(bSawRemoteWalking, TEXT("A real remote NetDriver delivers approach walking velocity to an animated mesh."))) return End();
             if (!Check(RemoteMontages.Num() == Clients.Num() && (!bSawMPSpent || RemoteCosts.Num() == Clients.Num()), TEXT("Every remote client receives actual casting montage playback and every MP cost the auto battle paid."))) return End();
@@ -395,6 +406,7 @@ public:
             }
             if (Run->GetPhase() != ERunPhase::Complete || !ClientsAt(ERunPhase::Complete)) return false;
             if (!Check(Run->GetCompletedNodes().Num() == Run->GetNodes().Num(), TEXT("All ten authored encounters and the nine intermediate shops complete one Run."))) return End();
+            if (!Check(bSawSwordHit, TEXT("The sword's weapon active lands at least one real melee hit through production collision during the Run."))) return End();
             Test->AddInfo(FString::Printf(TEXT("%d-player PIE completed %d real combats and %d intermediate shops, personal reward-card selection, durable result reload and replicated host-only progression."), Count, Run->GetNodes().Num(), Run->GetNodes().Num() - 1));
             if (Count == 1)
             {
@@ -434,143 +446,36 @@ public:
     }
 
 private:
-    // Observe original collision geometry without moving bodies or changing the authored trace or victory requirements.
-    // 몸체를 이동하거나 작성된 궤적·승리 조건을 바꾸지 않고 원래 충돌 형태를 관찰합니다.
-    void LogSwordContactDiagnostics(ACombatRoundCoordinator* Round, const FCombatRoundUnitView& Source)
+    // Follow the sword owner's weapon active from a real cast to the production melee hit it lands, without changing authored data.
+    // 작성 데이터를 바꾸지 않고 검 소유자 무기 액티브의 실제 시전부터 제품 근접 판정이 남긴 적중까지 추적합니다.
+    void ObserveSwordActive(ACombatRoundCoordinator* Round)
     {
-        if (Source.bEnemy || !IsValid(Source.Unit) || !Source.Unit->IsUnitAlive()) return;
-        // Auto battle starts many actions inside one status pulse, so each action is keyed by its own start time.
-        // 자동 전투는 상태 펄스 하나 안에서 여러 행동을 시작하므로 행동마다 시작 시각으로 구분합니다.
-        const FString Key = FString::Printf(TEXT("%d/%d/%.2f"), EncounterIndex, Source.UnitId, Source.StartDelay);
-        if (Source.Command.SkillId.IsNone()) return;
-        if ((Source.ActionPhase == ECombatRoundActionPhase::Recovery || CombatRoundRules::IsTerminal(Source.ActionPhase)) && !SwordOutcomeDiagnostics.Contains(Key))
+        const auto& Units = Round->GetView().Units;
+        const FCombatRoundUnitView* Sword = Units.FindByPredicate([this](const auto& Candidate) { return !Candidate.bEnemy && Candidate.UnitId == SwordUnitId; });
+        if (!Sword || !IsValid(Sword->Unit)) return;
+        if (!bSawSwordCast
+            && Sword->ActionPhase == ECombatRoundActionPhase::Casting
+            && Sword->Command.SkillId == SwordSkillId)
         {
-            SwordOutcomeDiagnostics.Add(Key);
-            Test->AddInfo(FString::Printf(TEXT("Original attack fixture outcome %s skill=%s phase=%d status=%s"), *Key, *Source.Command.SkillId.ToString(), static_cast<int32>(Source.ActionPhase), *Source.Status.ToString()));
-        }
-        if (Source.ActionPhase != ECombatRoundActionPhase::Casting || SwordPoseDiagnostics.Contains(Key)) return;
-        SwordPoseDiagnostics.Add(Key);
-        const FCombatRoundSkill* Skill = Round->FindSkill(Source.Command.SkillId);
-        UAnimMontage* Montage = Skill ? Source.Unit->ResolveRoundCastMontage(Skill->CastMontage) : nullptr;
-        if (!Skill || !Skill->bUseWeaponTrace || !IsValid(Montage)) return;
-        LogFullSwordGeometry(Round, Source, *Skill, Montage);
-        TArray<CombatWeaponTrace::FBladePose> Poses;
-        TSet<int32> FrozenHits;
-        double MinZ = TNumericLimits<double>::Max();
-        double MaxZ = TNumericLimits<double>::Lowest();
-        const double EndTime = Skill->WindupSeconds + Skill->WeaponTraceDuration;
-        for (double Time = Skill->WindupSeconds; Time <= EndTime + UE_DOUBLE_SMALL_NUMBER; Time = FMath::Min(Time + 0.005, EndTime))
-        {
-            CombatWeaponTrace::FBladePose Pose;
-            if (!CombatWeaponTrace::SampleBlade(Source.Unit, *Skill, Montage, Time * Montage->RateScale, Pose)) break;
-            const CombatWeaponTrace::FBladePose Previous = Poses.IsEmpty() ? Pose : Poses.Last();
-            if (const AUnitBase* Hit = CombatWeaponTrace::FindFirstHit(Source.Unit->GetWorld(), Source.Unit, Round->GetView().Units, Previous, Pose, Skill->WeaponTraceRadius))
+            bSawSwordCast = true;
+            const FCombatRoundSkill* Skill = Round->FindSkill(SwordSkillId, SwordUnitId);
+            const FCombatRoundUnitView* Target = Units.FindByPredicate([Sword](const auto& Candidate) { return Candidate.UnitId == Sword->Command.TargetUnitId; });
+            if (EncounterIndex == 0 && Skill && Target && IsValid(Target->Unit))
             {
-                const auto* HitView = Round->GetView().Units.FindByPredicate([Hit](const auto& Candidate) { return Candidate.Unit == Hit; });
-                if (HitView) FrozenHits.Add(HitView->UnitId);
-            }
-            Poses.Add(Pose);
-            MinZ = FMath::Min(MinZ, FMath::Min(Pose.Base.Z, Pose.Tip.Z));
-            MaxZ = FMath::Max(MaxZ, FMath::Max(Pose.Base.Z, Pose.Tip.Z));
-            if (Time + UE_DOUBLE_SMALL_NUMBER >= EndTime) break;
-        }
-        FString Targets;
-        for (const auto& Target : Round->GetView().Units)
-        {
-            if (!Target.bEnemy || Target.HP <= 0.f || !IsValid(Target.Unit)) continue;
-            const UCapsuleComponent* Capsule = Target.Unit->GetCapsuleComponent();
-            double MinGap = TNumericLimits<double>::Max();
-            for (const auto& Pose : Poses)
-            {
-                const int32 Intervals = FMath::Max(1, FMath::CeilToInt(FVector::Dist(Pose.Base, Pose.Tip) / Skill->WeaponTraceRadius));
-                for (int32 Point = 0; Point <= Intervals; ++Point)
-                {
-                    FVector Closest;
-                    const float Gap = Capsule->GetClosestPointOnCollision(FMath::Lerp(Pose.Base, Pose.Tip, static_cast<double>(Point) / Intervals), Closest);
-                    if (Gap >= 0.f) MinGap = FMath::Min(MinGap, static_cast<double>(Gap));
-                }
-            }
-            Targets += FString::Printf(TEXT(" [%d %s center=%s half=%.1f distance=%.1f gap=%.1f frozenHit=%d]"), Target.UnitId, *Target.Unit->GetClass()->GetName(), *Capsule->GetComponentLocation().ToCompactString(), Capsule->GetScaledCapsuleHalfHeight(), FVector::Dist2D(Source.Unit->GetActorLocation(), Target.Unit->GetActorLocation()), MinGap, FrozenHits.Contains(Target.UnitId));
-        }
-        Test->AddInfo(FString::Printf(TEXT("Sword fixture frozen-pose diagnostics %s source=%s range=%.1f window=%.3f..%.3f radius=%.1f bladeZ=%.1f..%.1f samples=%d%s"), *Key, *Source.Unit->GetActorLocation().ToCompactString(), Skill->HitRange, Skill->WindupSeconds, EndTime, Skill->WeaponTraceRadius, MinZ, MaxZ, Poses.Num(), *Targets));
-    }
-
-    // Scan the complete original montage once at a real close-range cast against the shorter authored enemy.
-    // 작은 원본 적을 향한 실제 근거리 시전에서 원래 몽타주 전체를 한 번 검사합니다.
-    void LogFullSwordGeometry(ACombatRoundCoordinator* Round, const FCombatRoundUnitView& Source, const FCombatRoundSkill& Skill, UAnimMontage* Montage)
-    {
-        if (bFullSwordGeometryRecorded) return;
-        const FCombatRoundUnitView* Target = Round->GetView().Units.FindByPredicate([&Source](const auto& Candidate) { return Candidate.UnitId == Source.Command.TargetUnitId; });
-        if (!Target || !IsValid(Target->Unit) || !Target->Unit->IsUnitAlive() || Target->Unit->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() >= Source.Unit->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()) return;
-        bFullSwordGeometryRecorded = true;
-        const double Length = Montage->GetPlayLength();
-        if (!Check(FMath::IsFinite(Length) && Length > 0.0 && Length <= 60.0 && FMath::IsFinite(Montage->RateScale) && Montage->RateScale > 0.f, TEXT("The full authored swing scan has a bounded length and valid rate."))) return;
-        const UCapsuleComponent* Capsule = Target->Unit->GetCapsuleComponent();
-        Test->AddInfo(FString::Printf(TEXT("Sword full geometry identity source=%s mesh=%s requestedMontage=%s resolvedMontage=%s target=%s targetCenter=%s targetHalf=%.1f targetRadius=%.1f montageLength=%.6f rate=%.6f distance=%.1f"), *Source.Unit->GetClass()->GetName(), *Source.Unit->GetMesh()->GetSkeletalMeshAsset()->GetPathName(), *GetPathNameSafe(Skill.CastMontage), *Montage->GetPathName(), *Target->Unit->GetClass()->GetName(), *Capsule->GetComponentLocation().ToCompactString(), Capsule->GetScaledCapsuleHalfHeight(), Capsule->GetScaledCapsuleRadius(), Length, Montage->RateScale, FVector::Dist2D(Source.Unit->GetActorLocation(), Target->Unit->GetActorLocation())));
-        for (const FSlotAnimationTrack& Track : Montage->SlotAnimTracks)
-        {
-            for (int32 Index = 0; Index < Track.AnimTrack.AnimSegments.Num(); ++Index)
-            {
-                const FAnimSegment& Segment = Track.AnimTrack.AnimSegments[Index];
-                Test->AddInfo(FString::Printf(TEXT("Sword full geometry segment index=%d slot=%s animation=%s montageAsset=%.6f..%.6f animationAsset=%.6f..%.6f rate=%.6f loops=%d"), Index, *Track.SlotName.ToString(), *GetPathNameSafe(Segment.GetAnimReference()), Segment.StartPos, Segment.GetEndPos(), Segment.AnimStartTime, Segment.AnimEndTime, Segment.GetValidPlayRate(), Segment.LoopingCount));
+                const double Distance = FVector::Dist2D(Sword->Unit->GetActorLocation(), Target->Unit->GetActorLocation());
+                const float TargetRadius = Target->Unit->GetCapsuleComponent()->GetScaledCapsuleRadius();
+                Test->AddInfo(FString::Printf(TEXT("Sword active cast skill=%s range=%.1f distance=%.1f targetRadius=%.1f"), *SwordSkillId.ToString(), Skill->HitRange, Distance, TargetRadius));
             }
         }
-        TArray<FCombatRoundUnitView> TargetOnly = {*Target};
-        CombatWeaponTrace::FBladePose Previous;
-        bool bHasPrevious = false;
-        bool bPreviousContact = false;
-        double MinGap = TNumericLimits<double>::Max();
-        double MinZ = TNumericLimits<double>::Max();
-        double MaxZ = TNumericLimits<double>::Lowest();
-        double FirstContact = -1.0;
-        double LastContact = -1.0;
-        double IntervalStart = -1.0;
-        double PreviousTime = 0.0;
-        FString ContactIntervals;
-        int32 Samples = 0;
-        int32 InvalidSamples = 0;
-        int32 ContactSamples = 0;
-        for (double Time = 0.0; Time <= Length + UE_DOUBLE_SMALL_NUMBER; Time = FMath::Min(Time + 0.005, Length))
+        for (const auto& Enemy : Units)
         {
-            CombatWeaponTrace::FBladePose Pose;
-            const bool bSampled = CombatWeaponTrace::SampleBlade(Source.Unit, Skill, Montage, Time, Pose);
-            bool bContact = false;
-            if (bSampled)
-            {
-                ++Samples;
-                MinZ = FMath::Min(MinZ, FMath::Min(Pose.Base.Z, Pose.Tip.Z));
-                MaxZ = FMath::Max(MaxZ, FMath::Max(Pose.Base.Z, Pose.Tip.Z));
-                const int32 Intervals = FMath::Max(1, FMath::CeilToInt(FVector::Dist(Pose.Base, Pose.Tip) / Skill.WeaponTraceRadius));
-                for (int32 Point = 0; Point <= Intervals; ++Point)
-                {
-                    FVector Closest;
-                    const float Gap = Capsule->GetClosestPointOnCollision(FMath::Lerp(Pose.Base, Pose.Tip, static_cast<double>(Point) / Intervals), Closest);
-                    if (Gap >= 0.f) MinGap = FMath::Min(MinGap, static_cast<double>(Gap));
-                }
-                bContact = CombatWeaponTrace::FindFirstHit(Source.Unit->GetWorld(), Source.Unit, TargetOnly, bHasPrevious ? Previous : Pose, Pose, Skill.WeaponTraceRadius) == Target->Unit;
-                Previous = Pose;
-                bHasPrevious = true;
-            }
-            else
-            {
-                ++InvalidSamples;
-                bHasPrevious = false;
-            }
-            if (bContact)
-            {
-                ++ContactSamples;
-                if (FirstContact < 0.0) FirstContact = Time;
-                LastContact = Time;
-                if (!bPreviousContact) IntervalStart = Time;
-            }
-            else if (bPreviousContact) ContactIntervals += FString::Printf(TEXT(" [%.6f..%.6f]"), IntervalStart / Montage->RateScale, PreviousTime / Montage->RateScale);
-            bPreviousContact = bContact;
-            PreviousTime = Time;
-            if (Time + UE_DOUBLE_SMALL_NUMBER >= Length) break;
+            // A production melee hit stamps its attacker with the same direct and melee hit time on the struck enemy.
+            // 제품 근접 적중은 맞은 적에 공격자와 같은 직접·근접 적중 시각을 함께 기록합니다.
+            if (bSawSwordHit || !Enemy.bEnemy || Enemy.LastAttackerId != SwordUnitId
+                || Enemy.LastMeleeHitSeconds < 0.f || Enemy.LastMeleeHitSeconds != Enemy.LastDirectHitSeconds) continue;
+            bSawSwordHit = true;
+            Test->AddInfo(FString::Printf(TEXT("Sword active melee hit encounter=%d skill=%s target=%d time=%.2f"), EncounterIndex + 1, *SwordSkillId.ToString(), Enemy.UnitId, Enemy.LastMeleeHitSeconds));
         }
-        if (bPreviousContact) ContactIntervals += FString::Printf(TEXT(" [%.6f..%.6f]"), IntervalStart / Montage->RateScale, PreviousTime / Montage->RateScale);
-        Check(Samples > 0, TEXT("The complete authored montage exposes real blade poses for the bounded geometry diagnostic."));
-        Test->AddInfo(FString::Printf(TEXT("Sword full geometry result minGap=%.6f bladeZ=%.6f..%.6f firstContactAsset=%.6f lastContactAsset=%.6f firstContactSeconds=%.6f lastContactSeconds=%.6f validSamples=%d invalidSamples=%d contactSamples=%d contactIntervalsSeconds=%s"), MinGap, MinZ, MaxZ, FirstContact, LastContact, FirstContact < 0.0 ? -1.0 : FirstContact / Montage->RateScale, LastContact < 0.0 ? -1.0 : LastContact / Montage->RateScale, Samples, InvalidSamples, ContactSamples, *ContactIntervals));
     }
 
     bool Connect()
@@ -645,69 +550,31 @@ private:
         const bool bInitialized = Count == 1 ? Run->InitializeRun(Party, Error) : Run->InitializeRunWithIdentity(Party, Identity, Error);
         if (!Check(bInitialized, *FString::Printf(TEXT("Initialize authored Run: %s"), *Error.ToString()))) return false;
         if (!Check(Run->GetNodes().Num() == 10, TEXT("The newly initialized Run exposes ten sequential combat nodes."))) return false;
-        // The prototype route keeps purchased-skill saves and only town Runs derive skills from weapons, so this fixture saves the loadout the current weapon rule gives each equipped starting weapon.
-        // prototype 경로는 구매 스킬 저장을 유지하고 마을 Run만 무기에서 스킬을 도출하므로 현행 무기 규칙이 장착한 시작 무기에 부여하는 스킬 구성을 픽스처 저장에 기록합니다.
-        TStrongObjectPtr<URunSaveGame> Saved(Cast<URunSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0)));
-        if (!Check(Saved.IsValid(), TEXT("New Run has a durable save for the equipped-weapon fixture."))) return false;
-        FRunWeaponSkillRulesState WeaponRules;
-        if (!Check(URunWeaponSkillRulesDataAsset::ResolveForParty(Mode->PartyDefinition)->BuildState(WeaponRules, Error), *FString::Printf(TEXT("The current weapon skill rules resolve for the fixture: %s"), *Error.ToString()))) return false;
-        FRandomStream ItemRandom(0);
+        // The prototype route keeps the initialized unarmed loadout and ungenerated starting items, so combat must replace the unarmed attack with each worn weapon's actives.
+        // prototype 경로는 초기화된 비무장 구성과 미생성 시작 아이템을 유지하므로 전투에서 착용 무기의 액티브가 비무장 공격을 대체해야 합니다.
         FixtureEnemyHP = 0.0f;
-        for (FRunPartyMember& Member : Saved->Party)
+        for (const FRunPartyMember& Member : Run->GetPartyMembers())
         {
             if (!Check(Member.bHasSkillLoadout && Member.Skills.Num() == 1 && Member.InnateSkills.IsEmpty() && Member.Gold == 10, TEXT("Every newly initialized character starts with the unarmed attack and ten gold."))) return false;
-            const FSoftObjectPath UnarmedPath = Member.Skills[0];
-            USkillDefinitionDataAsset* Unarmed = Cast<USkillDefinitionDataAsset>(UnarmedPath.TryLoad());
+            USkillDefinitionDataAsset* Unarmed = Cast<USkillDefinitionDataAsset>(Member.Skills[0].TryLoad());
             FCombatRoundSkill UnarmedDefinition;
             if (!Check(Unarmed && Unarmed->ResolveRoundSkill(UnarmedDefinition, Error) && UnarmedDefinition.Power > 0.0f && UnarmedDefinition.Kind == ECombatRoundSkillKind::Melee && UnarmedDefinition.TargetRule == ESkillTargetRule::EnemyUnit && UnarmedDefinition.Approach == ECombatRoundApproach::Unit && !UnarmedDefinition.bUseWeaponTrace && !UnarmedDefinition.bUseEffectCollision, TEXT("The saved starting skill retains its original non-blade melee collision profile."))) return false;
             if (UnarmedSkillId.IsNone()) UnarmedSkillId = UnarmedDefinition.SkillId;
             if (!Check(UnarmedDefinition.SkillId == UnarmedSkillId, TEXT("All original owners start from the same unarmed attack."))) return false;
-            // Production initialization already equipped the starting items; grant their weapon skills exactly as a new town Run does.
-            // 제품 초기화가 이미 시작 아이템을 장착했으며 새 마을 Run과 동일하게 무기 스킬을 부여합니다.
             const int32 WeaponIndex = RunEquipmentRules::FindItemIndexAtSlot(Member, URunEquipmentCatalog::GetWeaponSlot(0));
             if (!Check(Member.Equipment.bHasLoadout && RunEquipmentRules::Validate(Member, Error) && Member.Items.IsValidIndex(WeaponIndex) && Member.Items[WeaponIndex].Tags.HasTag(RunItemShopCatalog::GetWeaponTag()) && Member.Items[WeaponIndex].WeaponDamage > 0.0f, *FString::Printf(TEXT("Every new character has its authored starting weapon equipped: %s"), *Error.ToString()))) return false;
-            FRunPartyMember Wearer = Member;
-            Wearer.InnateSkills = Member.Skills;
-            for (FRunItemDefinition& Item : Wearer.Items)
-            {
-                FRunItemDefinition Generated;
-                if (!Check(RunWeaponSkillRules::Generate(Item, WeaponRules, ItemRandom, Generated, Error), *FString::Printf(TEXT("The current weapon rule generates each starting item: %s"), *Error.ToString()))) return false;
-                Item = MoveTemp(Generated);
-            }
-            TArray<FSoftObjectPath> EquippedSkills;
-            if (!Check(RunEquipmentRules::BuildEquippedSkills(Wearer, EquippedSkills, Error) && !EquippedSkills.IsEmpty() && !EquippedSkills.Contains(UnarmedPath), *FString::Printf(TEXT("An equipped weapon skill replaces the unarmed attack under the current rule: %s"), *Error.ToString()))) return false;
             if (Member.SlotIndex == 0)
             {
-                // The first owner is the warrior, whose sword must grant a real blade-trace attack.
-                // 첫 소유자는 전사이며 그 검은 실제 칼날 궤적 공격을 부여해야 합니다.
-                FCombatRoundSkill SwordDefinition;
-                for (const FSoftObjectPath& Path : EquippedSkills)
-                {
-                    const USkillDefinitionDataAsset* Skill = Cast<USkillDefinitionDataAsset>(Path.TryLoad());
-                    FCombatRoundSkill Definition;
-                    if (Skill && Skill->ResolveRoundSkill(Definition, Error) && Definition.bUseWeaponTrace && SwordDefinition.SkillId.IsNone()) SwordDefinition = Definition;
-                }
-                if (!Check(Member.ClassId == TEXT("Warrior") && !SwordDefinition.SkillId.IsNone() && SwordDefinition.Power > 0.0f && SwordDefinition.SkillId != UnarmedSkillId, TEXT("The warrior's equipped starting sword grants a valid blade collision attack."))) return false;
-                SwordSkillId = SwordDefinition.SkillId;
+                // The first owner is the warrior, whose starting sword must carry the weapon actives that replace the unarmed attack.
+                // 첫 소유자는 전사이며 시작 검에는 비무장 공격을 대체할 무기 액티브가 있어야 합니다.
+                SwordActiveIds.Reset();
+                for (const RunWeaponActives::FPreview& Action : RunWeaponActives::Preview(Member.Items[WeaponIndex].Tags)) SwordActiveIds.Add(Action.Tag.GetTagName());
+                if (!Check(Member.ClassId == TEXT("Warrior") && !SwordActiveIds.IsEmpty(), TEXT("The warrior's equipped starting sword carries the weapon actives that replace the unarmed attack."))) return false;
                 SwordOwnerId = Member.CharacterId;
             }
             FixtureEnemyHP = FixtureEnemyHP > 0.0f ? FMath::Min(FixtureEnemyHP, Member.Items[WeaponIndex].WeaponDamage) : Member.Items[WeaponIndex].WeaponDamage;
-            Member.Skills = EquippedSkills;
-            EquippedLoadouts.Add(Member.CharacterId, EquippedSkills);
         }
-        if (!Check(UGameplayStatics::SaveGameToSlot(Saved.Get(), Slot, 0) && Run->LoadCheckpoint(Error), *FString::Printf(TEXT("Reload the saved equipped-weapon loadouts for the network combat fixture: %s"), *Error.ToString()))) return false;
-        for (const FRunPartyMember& Member : Run->GetPartyMembers())
-        {
-            const FRunPartyMember* Expected = Saved->Party.FindByPredicate([&Member](const FRunPartyMember& Candidate) { return Candidate.CharacterId == Member.CharacterId; });
-            TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills;
-            TArray<FRunEquipmentVisual> Visuals;
-            if (!Check(Expected && Member.bHasSkillLoadout && Member.Skills == Expected->Skills && FRunEquipmentState::StaticStruct()->CompareScriptStruct(&Member.Equipment, &Expected->Equipment, 0) && Member.Items.Num() == Expected->Items.Num() && Mode->PartyDefinition->ResolveMemberSkills(Member, Skills, Error) && Skills.Num() == Expected->Skills.Num() && RunEquipmentRules::BuildVisuals(Member, Visuals, Error) && !Visuals.IsEmpty(), *FString::Printf(TEXT("Durable reload preserves each owner's equipped starting items and ordered weapon skill loadout: %s"), *Error.ToString()))) return false;
-            for (int32 Index = 0; Index < Skills.Num(); ++Index)
-            {
-                if (!Check(FSoftObjectPath(Skills[Index]) == Expected->Skills[Index] && FName(*Skills[Index]->GetPrimaryAssetId().ToString()) != UnarmedSkillId, TEXT("Every reloaded skill is the equipped weapon's DataAsset, never the replaced unarmed attack."))) return false;
-            }
-        }
-        if (!Check(!SwordSkillId.IsNone() && FixtureEnemyHP > 0.0f, TEXT("The fixture resolves the warrior's blade attack and a one-hit enemy health from equipped weapon damage."))) return false;
+        if (!Check(SwordOwnerId.IsValid() && FixtureEnemyHP > 0.0f, TEXT("The fixture resolves the warrior's sword actives and a one-hit enemy health from equipped weapon damage."))) return false;
         if (Count == 1)
         {
             FRunAccountId AccountId;
@@ -773,7 +640,8 @@ private:
     int32 RewardParticipant = 0;
     double Started = 0;
     bool bSawMontage = false;
-    bool bSawBladeCast = false;
+    bool bSawSwordCast = false;
+    bool bSawSwordHit = false;
     bool bSawUnarmedCast = false;
     bool bSawResolvingSync = false;
     bool bSawMPSpent = false;
@@ -782,9 +650,10 @@ private:
     float FixtureEnemyHP = 0.0f;
     FName SwordSkillId;
     FName UnarmedSkillId;
+    TArray<FName> SwordActiveIds;
     FGuid SwordOwnerId;
+    int32 SwordUnitId = INDEX_NONE;
     FGuid CombatId;
-    TMap<FGuid, TArray<FSoftObjectPath>> EquippedLoadouts;
     bool bSawRemoteWalking = false;
     bool bRewardRequestSent = false;
     AGameplayPlayerController* Host = nullptr;
@@ -799,10 +668,7 @@ private:
     TSet<AGameplayPlayerController*> RemoteMontages;
     TArray<FRunPartyMember> RewardPartyBefore;
     TArray<int32> RewardChoices;
-    TSet<FString> SwordPoseDiagnostics;
-    TSet<FString> SwordOutcomeDiagnostics;
-    bool bGeometryOnly = false;
-    bool bFullSwordGeometryRecorded = false;
+    bool bSwordHitOnly = false;
 };
 }
 
@@ -824,9 +690,9 @@ bool FRunRoundPIETest::RunTest(const FString& Parameters)
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunRoundSwordGeometryTest, "ProjectA.RunRoundSwordGeometry", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunRoundSwordActiveTest, "ProjectA.RunRoundSwordActive", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FRunRoundSwordGeometryTest::RunTest(const FString& Parameters)
+bool FRunRoundSwordActiveTest::RunTest(const FString& Parameters)
 {
     ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/User_JeHoon/LEVEL/Core/Town")));
     FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<ProjectARunRoundTests::FRunRoundPIE>(this, 1, true));
