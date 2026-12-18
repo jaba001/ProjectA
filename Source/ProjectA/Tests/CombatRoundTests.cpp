@@ -32,6 +32,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GAS/Ability/GA_DefaultAttack.h"
 #include "GAS/Effect/GE_Damage.h"
+#include "GAS/Effect/GE_Heal.h"
 #include "Grid/Combat/CombatGridManager.h"
 #include "Grid/Combat/CombatGridTile.h"
 #include "Unit/UnitBase.h"
@@ -2949,6 +2950,94 @@ bool FCurrentAttackStatBonusReviewTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("Actual server hit damage adds Strength for melee, Intelligence for magic and no bonus for unclassified attacks."),
             Target->GetAttributeSet()->GetHP(), 100.f - ExpectedDamage[Index]);
     }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundExhaustionTest, "ProjectA.Combat.Round.AutoBattleExhaustionTimingAndReport", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatRoundExhaustionTest::RunTest(const FString& Parameters)
+{
+    UProjectAAutoBattleSettings* Settings = GetMutableDefault<UProjectAAutoBattleSettings>();
+    TGuardValue<float> Intro(Settings->IntroSeconds, 0.f);
+    TGuardValue<float> Pulse(Settings->StatusPulseSeconds, 4.f);
+    CombatRoundTests::FFixture Fixture;
+    Fixture.UseAutoBattle();
+    if (!TestTrue(TEXT("양쪽 두 명씩 공격 없이 자동 전투 시작"), Fixture.Initialize(2, 10.f, nullptr, FIntPoint(0, 3), 2, nullptr, 20.f, false, true))) return false;
+    ACombatRoundCoordinator* Round = Fixture.Round;
+    const FCombatReport& Report = Round->GetCombatReport();
+    Round->Tick(0.f);
+    Fixture.Humans[1]->GetAttributeSet()->SetShield(1.f);
+    Fixture.Enemies[0]->GetAttributeSet()->SetMaxHP(200.f);
+    Fixture.Enemies[0]->GetAttributeSet()->SetHP(200.f);
+    Fixture.Enemies[1]->GetAttributeSet()->SetHP(1.f);
+
+    for (int32 Step = 0; Step < 29; ++Step) Round->Tick(0.5f);
+    Round->Tick(0.49f);
+    TestEqual(TEXT("14.99초까지는 피해 없음"), Report.TotalEvents, 0);
+    Round->Tick(0.01f);
+    if (!TestEqual(TEXT("15초에 네 명 모두 첫 피해 기록"), Report.Events.Num(), 4)) return false;
+    TestTrue(TEXT("자동 전투 상태에 탈진 안내 표시"), Round->GetView().Message.ToString().Contains(TEXT("탈진")));
+    for (const FCombatReportEvent& Event : Report.Events)
+    {
+        TestEqual(TEXT("첫 피해 시각"), Event.Seconds, 15.f);
+        TestEqual(TEXT("체력과 무관하게 고정 피해 1"), Event.Amount + Event.Absorbed, 1.f);
+        if (!TestTrue(TEXT("시간순 기록이 집계 행을 참조"), Report.Lines.IsValidIndex(Event.Line))) return false;
+        const FCombatReportLine& Line = Report.Lines[Event.Line];
+        TestEqual(TEXT("공격·효과별 내역과 시간순 기록의 표시명"), Line.Action, FString(TEXT("탈진")));
+        TestEqual(TEXT("공격자가 없는 피해"), Line.Source, INDEX_NONE);
+        TestTrue(TEXT("피해로 분류"), Line.Kind == ECombatReportKind::Damage);
+    }
+    TestFalse(TEXT("체력 1인 적은 첫 탈진으로 사망"), Fixture.Enemies[1]->IsUnitAlive());
+    for (int32 Step = 0; Step < 29; ++Step) Round->Tick(0.5f);
+    Round->Tick(0.49f);
+    TestEqual(TEXT("29.99초까지 15번 적용하고 사망자는 제외"), Report.TotalEvents, 4 + 14 * 3);
+    TestEqual(TEXT("첫 15회는 매초 1 피해"), Fixture.Humans[0]->GetAttributeSet()->GetHP(), 85.f);
+    Round->Tick(0.01f);
+    TestEqual(TEXT("30초부터 2 피해"), Report.Events.Last().Amount, 2.f);
+    Round->Tick(0.5f);
+    Round->Tick(0.5f);
+    TestEqual(TEXT("31초에는 3 피해"), Report.Events.Last().Amount, 3.f);
+    const TArray<FCombatReportTotals> Totals = Report.Totals();
+    TestEqual(TEXT("받은 피해 합계"), Totals[0].Taken, 20.f);
+    TestEqual(TEXT("보호막으로 막은 피해는 별도 집계"), Totals[1].Absorbed, 1.f);
+    TestEqual(TEXT("보호막을 제외한 체력 감소량"), Totals[1].Taken, 19.f);
+    TestEqual(TEXT("최대 체력이 두 배인 적도 동일한 누적 피해"), Totals[2].Taken, 20.f);
+    for (const FCombatReportTotals& Total : Totals) TestEqual(TEXT("탈진은 가한 피해에서 제외"), Total.Dealt, 0.f);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatExhaustionHealingTest, "ProjectA.Combat.Round.AutoBattleExhaustionEndsHealingLoop", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatExhaustionHealingTest::RunTest(const FString& Parameters)
+{
+    TGuardValue<float> Intro(GetMutableDefault<UProjectAAutoBattleSettings>()->IntroSeconds, 0.f);
+    CombatRoundTests::FFixture Fixture;
+    Fixture.UseAutoBattle();
+    if (!TestTrue(TEXT("양측이 매초 전부 회복하는 자동 전투 시작"), Fixture.Initialize(1, 10.f, nullptr, FIntPoint(0, 3), 1, nullptr, 20.f, false, true))) return false;
+    ACombatRoundCoordinator* Round = Fixture.Round;
+    Round->Tick(0.f);
+    const FGameplayTagContainer HealTags(ProjectACombatTags::Skill_Effect_Heal);
+    for (const FCombatRoundUnitView& Entry : Round->GetView().Units)
+    {
+        Entry.Unit->GetAttributeSet()->SetMaxHP(5.f);
+        Entry.Unit->GetAttributeSet()->SetHP(5.f);
+    }
+    for (int32 Second = 1; Second <= 33; ++Second)
+    {
+        Round->Tick(0.5f);
+        Round->Tick(0.5f);
+        if (Second < 15 || Second == 33) continue;
+        for (const FCombatRoundUnitView& Entry : Round->GetView().Units)
+        {
+            if (!TestTrue(TEXT("다음 탈진 전 전부 회복"), UCombatEffectLibrary::ApplyTaggedEffectToUnit(Entry.Unit, Entry.Unit, UGE_Heal::StaticClass(), 5.f, HealTags))) return false;
+            TestEqual(TEXT("최대 체력 유지"), Entry.Unit->GetAttributeSet()->GetHP(), 5.f);
+        }
+    }
+    TestFalse(TEXT("33초에 탈진 피해 5로 양측 전멸"), Fixture.Humans[0]->IsUnitAlive() || Fixture.Enemies[0]->IsUnitAlive());
+    TestTrue(TEXT("양측 동시 전멸은 기존 패배 판정"), Fixture.Combat->GetCombatResult() == ECombatResult::Defeat);
+    const int32 Events = Round->GetCombatReport().TotalEvents;
+    for (int32 Step = 0; Step < 4; ++Step) Round->Tick(0.5f);
+    TestEqual(TEXT("종료 후에는 탈진 기록을 추가하지 않음"), Round->GetCombatReport().TotalEvents, Events);
     return true;
 }
 

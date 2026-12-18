@@ -175,6 +175,8 @@ private:
     TArray<int32> LastAttackerUnitId;
     TArray<FCombatAutoChoiceMemory> AutoChoiceMemory;
     double NextStatusPulse = 0.0;
+    int32 NextExhaustionSecond = 0;
+    int32 ExhaustionRampSecond = 0;
     float StatusPulseSeconds = 3.f;
     float StunSeconds = 1.f;
     void PrepareActionRuntime(int32 Index);
@@ -182,6 +184,7 @@ private:
     void ApplyAutoPlanningBoundary();
     double GetRemainingCharge(int32 Index, const FCombatRoundSkill& Skill) const;
     void AdvanceAutoStatusPulse();
+    void AdvanceExhaustion();
     void AdvanceUnitStatusBoundary(FCombatRoundUnitView& Entry);
     void TryStartAutoAction(int32 Index);
     // Initialization helpers for InitializeFromCombat; they run in the same order and keep the same early returns.
@@ -238,7 +241,8 @@ private:
     void ApplyOpeningPassives();
     void UpdateEquipmentAuras(int32 Index);
     void SpreadBurnOnDeath(int32 Index);
-    void ApplyStatusDamage(int32 Index, AUnitBase* Source, const FGameplayTag& Status, float Amount, const TCHAR* Action = nullptr);
+    void ApplyStatusDamage(int32 Index, AUnitBase* Source, const FGameplayTag& Status, float Amount, const TCHAR* Action = nullptr, TArray<int32>* DeferredDeaths = nullptr);
+    void ResolveStatusDeath(int32 Index);
     void ApplyRoundEndStatuses();
     void PrepareStatusesForPlanning();
     void ClearStatuses(int32 Index);
@@ -277,6 +281,7 @@ private:
     void StartRecovery(int32 Index, bool bFailed, const FText& Status);
     void FinishAction(int32 Index, bool bFailed, const FText& Status);
     void ResolvePendingAttackHits(int32 Index);
+    ECombatResult GetSurvivalResult() const;
     void FinishRoundIfSettled();
     // The per-frame publish passes false so observers rebuild their views only when gameplay-visible state changed.
     // 프레임마다 하는 게시는 false를 넘겨 게임에 보이는 상태가 바뀐 경우에만 관찰자가 화면을 다시 만들게 합니다.

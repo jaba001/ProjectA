@@ -3,6 +3,7 @@
 namespace ProjectACombatTags
 {
     UE_DEFINE_GAMEPLAY_TAG(Skill_Effect_Damage, "Skill.Effect.Damage");
+    UE_DEFINE_GAMEPLAY_TAG(Skill_Effect_Damage_Exhaustion, "Skill.Effect.Damage.Exhaustion");
     UE_DEFINE_GAMEPLAY_TAG(Skill_Effect_Heal, "Skill.Effect.Heal");
     UE_DEFINE_GAMEPLAY_TAG(Skill_Effect_Shield, "Skill.Effect.Shield");
     UE_DEFINE_GAMEPLAY_TAG(Data_Damage, "Data.Damage");

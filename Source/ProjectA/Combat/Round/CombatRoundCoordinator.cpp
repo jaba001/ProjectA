@@ -989,6 +989,9 @@ void ACombatRoundCoordinator::ResetAutoBattleRuntime()
     LastAttackerUnitId.Init(INDEX_NONE, View.Units.Num());
     AutoChoiceMemory.Init(FCombatAutoChoiceMemory(), View.Units.Num());
     NextStatusPulse = StatusPulseSeconds;
+    const UProjectAAutoBattleSettings* Settings = GetDefault<UProjectAAutoBattleSettings>();
+    NextExhaustionSecond = FMath::Max(1, Settings->ExhaustionStartSecond);
+    ExhaustionRampSecond = FMath::Max(NextExhaustionSecond, Settings->ExhaustionRampSecond);
 }
 
 void ACombatRoundCoordinator::ApplyAutoPlanningBoundary()
@@ -1091,6 +1094,24 @@ void ACombatRoundCoordinator::AdvanceAutoStatusPulse()
         if (!IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive()) continue;
         AdvanceUnitStatusBoundary(Entry);
     }
+}
+
+void ACombatRoundCoordinator::AdvanceExhaustion()
+{
+    if (SimulationTime + 0.00001 < NextExhaustionSecond) return;
+    const int32 Second = NextExhaustionSecond++;
+    if (GetSurvivalResult() != ECombatResult::None) return;
+    const int32 Damage = 1 + FMath::Max(0, Second - ExhaustionRampSecond + 1);
+    if (!bDebugAutoStopRequested) View.Message = FText::FromString(FString::Printf(TEXT("서든데스 · 전원 초당 탈진 피해 %d"), Damage));
+
+    // Resolve death passives after the whole wave so a shield from one death cannot protect a later target.
+    // 사망으로 생긴 보호막이 같은 초의 다른 대상을 보호하지 않도록 전원에게 피해를 준 뒤 사망 효과를 처리합니다.
+    TArray<int32> Deaths;
+    for (int32 Index = 0; Index < View.Units.Num(); ++Index)
+    {
+        ApplyStatusDamage(Index, nullptr, ProjectACombatTags::Skill_Effect_Damage_Exhaustion, Damage, TEXT("탈진"), &Deaths);
+    }
+    for (int32 Index : Deaths) ResolveStatusDeath(Index);
 }
 
 void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
@@ -1361,6 +1382,7 @@ void ACombatRoundCoordinator::AdvanceSimulation(float StepSeconds)
     if (bAutoBattle && ChargeStartedAt.Num() == View.Units.Num())
     {
         AdvanceAutoStatusPulse();
+        AdvanceExhaustion();
         for (int32 Index = 0; Index < View.Units.Num(); ++Index) UpdateEquipment(Index, StepSeconds);
         for (int32 Index = 0; Index < View.Units.Num(); ++Index) TryStartAutoAction(Index);
     }
@@ -2142,7 +2164,7 @@ void ACombatRoundCoordinator::RecordCombatEffect(int32 SourceId, const FText& Ac
     CombatReport.Record(FindUnitIndex(SourceId), TargetIndex, Action.IsEmpty() ? FString(Fallback) : Action.ToString(), Kind, Event);
 }
 
-void ACombatRoundCoordinator::ApplyStatusDamage(int32 Index, AUnitBase* Source, const FGameplayTag& Status, float Amount, const TCHAR* Action)
+void ACombatRoundCoordinator::ApplyStatusDamage(int32 Index, AUnitBase* Source, const FGameplayTag& Status, float Amount, const TCHAR* Action, TArray<int32>* DeferredDeaths)
 {
     if (!View.Units.IsValidIndex(Index) || !(Amount > 0.f)) return;
     FCombatRoundUnitView& Entry = View.Units[Index];
@@ -2173,7 +2195,7 @@ void ACombatRoundCoordinator::ApplyStatusDamage(int32 Index, AUnitBase* Source, 
     const bool bUnknown = !IsValid(Source);
     if (!UCombatEffectLibrary::ApplyTaggedEffectToUnit(bUnknown ? Unit : Source, Unit, UGE_Damage::StaticClass(), Amount, StatusTags, FText::FromString(Action), bUnknown)) return;
     Entry.HP = Unit->GetAttributeSet() ? Unit->GetAttributeSet()->GetHP() : 0.f;
-    UE_LOG(LogProjectA, Log, TEXT("[RoundStatus] Round=%d Time=%.2f Target=%d Status=%s Damage=%.1f / 상태 피해"), View.RoundNumber, SimulationTime, Entry.UnitId, *Status.ToString(), Amount);
+    UE_LOG(LogProjectA, Log, TEXT("[RoundStatus] Round=%d Time=%.2f Target=%d Status=%s Damage=%.1f / %s"), View.RoundNumber, SimulationTime, Entry.UnitId, *Status.ToString(), Amount, Action);
     if (Unit->IsUnitAlive())
     {
         if (Status == ProjectACombatTags::Status_Burning
@@ -2181,6 +2203,13 @@ void ACombatRoundCoordinator::ApplyStatusDamage(int32 Index, AUnitBase* Source, 
             && Passives[Index].Use("BurnShield", SimulationTime)) CombatItemPassives::Grant(Entry, 8.f);
         return;
     }
+    if (DeferredDeaths) DeferredDeaths->Add(Index);
+    else ResolveStatusDeath(Index);
+}
+
+void ACombatRoundCoordinator::ResolveStatusDeath(int32 Index)
+{
+    FCombatRoundUnitView& Entry = View.Units[Index];
     if (bAutoBattle) SpreadBurnOnDeath(Index);
     if (!CombatRoundRules::IsTerminal(Entry.ActionPhase))
     {
@@ -2329,6 +2358,20 @@ void ACombatRoundCoordinator::ClearProjectiles()
     }
 }
 
+ECombatResult ACombatRoundCoordinator::GetSurvivalResult() const
+{
+    bool bPlayersAlive = false;
+    bool bEnemiesAlive = false;
+    for (const FCombatRoundUnitView& Entry : View.Units)
+    {
+        if (!IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive()) continue;
+        if (Entry.bEnemy) bEnemiesAlive = true;
+        else bPlayersAlive = true;
+        if (bPlayersAlive && bEnemiesAlive) return ECombatResult::None;
+    }
+    return bPlayersAlive ? ECombatResult::Victory : ECombatResult::Defeat;
+}
+
 void ACombatRoundCoordinator::FinishRoundIfSettled()
 {
     if (View.Phase != ECombatRoundPhase::Resolving || !Projectiles.IsEmpty() || !ActiveEffects.IsEmpty()) return;
@@ -2339,15 +2382,8 @@ void ACombatRoundCoordinator::FinishRoundIfSettled()
     // Burn and poison resolve once after every action and projectile settles, before the result check; auto battle uses status pulses instead.
     // 화상과 중독은 모든 행동과 투사체가 정리된 뒤 결과 판정 전에 한 번 처리하며 자동 전투는 상태 펄스를 대신 사용합니다.
     if (!bAutoBattle) ApplyRoundEndStatuses();
-    bool bPlayersAlive = false;
-    bool bEnemiesAlive = false;
-    for (const FCombatRoundUnitView& Entry : View.Units)
-    {
-        if (!IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive()) continue;
-        if (Entry.bEnemy) bEnemiesAlive = true;
-        else bPlayersAlive = true;
-    }
-    if (bPlayersAlive && bEnemiesAlive)
+    const ECombatResult Result = GetSurvivalResult();
+    if (Result == ECombatResult::None)
     {
         // Auto battle keeps one continuous resolution while both teams live; idle units wait for cooldowns.
         // 자동 전투는 양 팀이 살아 있는 동안 하나의 연속 해결을 유지하며 대기 유닛은 쿨타임을 기다립니다.
@@ -2367,13 +2403,7 @@ void ACombatRoundCoordinator::FinishRoundIfSettled()
         ClearStatuses(Index);
     }
     View.Phase = ECombatRoundPhase::Finished;
-    View.Message = NSLOCTEXT("CombatRoundCoordinatorText", "M_6DC2E7F3", "패배");
-    ECombatResult Result = ECombatResult::Defeat;
-    if (bPlayersAlive)
-    {
-        View.Message = NSLOCTEXT("CombatRoundCoordinatorText", "M_C9E21894", "승리");
-        Result = ECombatResult::Victory;
-    }
+    View.Message = FText::FromString(Result == ECombatResult::Victory ? TEXT("승리") : TEXT("패배"));
     PublishState();
     OnCombatFinished.Broadcast(Result);
 }

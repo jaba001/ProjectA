@@ -75,6 +75,14 @@ public:
     UPROPERTY(Config, EditAnywhere, Category = "Auto Battle", meta = (ClampMin = "0.5", ClampMax = "60.0"))
     float StatusPulseSeconds = 3.f;
 
+    // The first exhaustion hit and its first increase use whole seconds of active combat.
+    // 탈진 첫 피해와 첫 증가 시점은 실제 전투 시작부터 초 단위로 셉니다.
+    UPROPERTY(Config, EditAnywhere, Category = "Sudden Death", meta = (ClampMin = "1"))
+    int32 ExhaustionStartSecond = 15;
+
+    UPROPERTY(Config, EditAnywhere, Category = "Sudden Death", meta = (ClampMin = "1"))
+    int32 ExhaustionRampSecond = 30;
+
     // Stun stops new actions for this long after the hit.
     // 스턴은 피격 후 이 시간 동안 새 행동을 막습니다.
     UPROPERTY(Config, EditAnywhere, Category = "Auto Battle", meta = (ClampMin = "0.0", ClampMax = "10.0"))
