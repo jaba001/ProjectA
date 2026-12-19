@@ -1,0 +1,120 @@
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Animation/SkeletalMeshActor.h"
+#include "Editor.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/SkeletalMesh.h"
+#include "EngineUtils.h"
+#include "Game/Run/RunTownLayout.h"
+#include "Game/Town/TownBuilding.h"
+#include "Game/Town/TownLevelSubsystem.h"
+#include "Game/Town/TownResidentPartComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "Slate/SceneViewport.h"
+#include "Tests/AutomationEditorCommon.h"
+#include "UnrealClient.h"
+
+namespace
+{
+    class FTownResidentReview final : public IAutomationLatentCommand
+    {
+    public:
+        explicit FTownResidentReview(FAutomationTestBase* InTest) : Test(InTest) {}
+
+        virtual bool Update() override
+        {
+            const double Now = FPlatformTime::Seconds();
+            if (Now - Started > 120.0)
+            {
+                Test->AddError(TEXT("황금밀밭 주민 검사 시간 초과"));
+                return true;
+            }
+            UWorld* World = GEditor->PlayWorld;
+            APlayerController* Controller = World ? World->GetFirstPlayerController() : nullptr;
+            auto* Towns = World ? World->GetSubsystem<UTownLevelSubsystem>() : nullptr;
+            if (!Controller || !Towns) return false;
+            if (Views.IsEmpty())
+            {
+                if (!Towns->ShowTown(RunTownLayout::GetBasicTownTag())) return false;
+                // The offscreen editor dock changes aspect ratio with its layout. Capture a fixed game frame.
+                // 오프스크린 에디터의 도킹 배치에 관계없이 일정한 화면비로 게임을 촬영한다.
+                if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")) && World->GetGameViewport())
+                {
+                    if (FSceneViewport* View = World->GetGameViewport()->GetGameViewport()) View->SetFixedViewportSize(2560, 1440);
+                }
+                CheckResidents(World);
+                for (TActorIterator<ATownBuilding> It(World); It; ++It)
+                {
+                    if (It->IsDeparture()) continue;
+                    const int32 Index = It->IsShop() ? It->GetSlotIndex() : It->IsInn() ? 7 : It->IsQuestGiver() ? 8 : 9;
+                    Views.Add(Index, *It);
+                }
+                if (!Test->TestEqual(TEXT("마을 주민 카메라 수"), Views.Num(), 10)) return true;
+            }
+            if (FScreenshotRequest::IsScreenshotRequested()) return false;
+            if (IndexToShow == Views.Num()) return true;
+            ATownBuilding* Building = Views.FindRef(IndexToShow).Get();
+            if (!Test->TestNotNull(TEXT("주민 카메라"), Building)) return true;
+            if (!Shown)
+            {
+                Controller->SetViewTarget(Building);
+                Shown = Now;
+                return false;
+            }
+            // Wait for streaming and temporal hair coverage before capturing the actual game camera.
+            // 게임 카메라에서 텍스처 스트리밍과 머리카락의 시간축 합성이 안정된 뒤 캡처한다.
+            if (Now - Shown < 1.5) return false;
+            Test->TestTrue(TEXT("주민 카메라 활성화"), Controller->GetViewTarget() == Building);
+            const FString Name = FString::Printf(TEXT("Automation/TownResidents/WheatField_%d.png"), IndexToShow);
+            FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / Name), false, false);
+            ++IndexToShow;
+            Shown = 0.0;
+            return false;
+        }
+
+    private:
+        void CheckResidents(UWorld* World)
+        {
+            TSet<USkeletalMesh*> Faces;
+            int32 Count = 0;
+            for (TActorIterator<ASkeletalMeshActor> It(World); It; ++It)
+            {
+                TInlineComponentArray<UTownResidentPartComponent*> Parts(*It);
+                if (Parts.IsEmpty()) continue;
+                ++Count;
+                auto* Body = It->GetSkeletalMeshComponent();
+                Test->TestFalse(TEXT("포즈 전용 몸체 숨김"), Body->IsVisible());
+                Test->TestTrue(TEXT("ROG 인체 사용"), GetPathNameSafe(Body->GetSkeletalMeshAsset()).StartsWith(TEXT("/Game/ROG_Modular_Armor/")));
+                Test->TestTrue(TEXT("얼굴과 상하의, 신발, 장갑을 갖춘 주민"), Parts.Num() >= 5);
+                for (UTownResidentPartComponent* Part : Parts)
+                {
+                    Test->TestTrue(TEXT("플레이 시 복장 표시와 포즈 연결"), Part->IsVisible() && Part->LeaderPoseComponent.Get() == Body);
+                    if (Part->Palette && Part->GetSkeletalMeshAsset()) Faces.Add(Part->GetSkeletalMeshAsset());
+                }
+            }
+            Test->TestEqual(TEXT("황금밀밭 인간 주민 수"), Count, 10);
+            Test->TestEqual(TEXT("황금밀밭 주민의 서로 다른 얼굴 수"), Faces.Num(), 10);
+        }
+
+        FAutomationTestBase* Test;
+        TMap<int32, TWeakObjectPtr<ATownBuilding>> Views;
+        int32 IndexToShow = 0;
+        double Started = FPlatformTime::Seconds();
+        double Shown = 0.0;
+    };
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownResidentPIETest, "ProjectA.Town.ResidentPortraits", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownResidentPIETest::RunTest(const FString& Parameters)
+{
+    ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/User_JeHoon/LEVEL/Core/Town")));
+    ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
+    ADD_LATENT_AUTOMATION_COMMAND(FTownResidentReview(this));
+    ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
+    return true;
+}
+
+#endif

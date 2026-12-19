@@ -11,22 +11,20 @@ def frame(building, keeper, body, apply):
     if building.get_editor_property("inn"):
         # Leave the left half of the frame for the service menu.
         # 왼쪽 절반을 여관 메뉴에 내주고 오른쪽에 주인을 배치한다.
-        top = keeper.skeletal_mesh_component.get_skinned_asset().get_bounds().box_extent.z * 2 * scale
-        margin = max(top - 204, 0)
-        eye = point + vec(249 + margin, 22, 157)
-        target = point + vec(0, 50, 142 + margin * 0.55)
+        lift = {"troll": 28, "dwarf": 11, "orc": 9}.get(body, 0)
+        eye = point + vec(217 + lift, 20, 163 + lift)
+        target = point + vec(0, 43 + lift * 0.2, 149 + lift)
         fov, exposure = 54, -0.35
-    elif body in residents.PATTERNS:
-        # Keep handheld tools inside the gap between the two menus and leave room for the tallest hat.
-        # 양쪽 메뉴 사이에 손의 도구가 들어오게 하고 가장 높은 모자까지 여백을 확보한다.
-        top = residents.assets(body)[0].get_bounds().box_extent.z * 2 * scale
-        eye = point + vec(139, 0, 151 * scale)
-        target = point + vec(0, 0, (top + 76 * scale) / 2)
-        fov, exposure = 100, -0.65
+    elif body in residents.humans.PEOPLE:
+        # Keep the face between the shop panels with space for shoulders and headgear.
+        # 양쪽 상점 메뉴 사이에 얼굴을 두고 어깨와 투구의 여백을 남긴다.
+        eye = point + vec(113, 3, 165 * scale)
+        target = point + vec(0, 3, 146 * scale)
+        fov, exposure = 87, -0.55 if building.get_editor_property("slot_index") == 0 else 0.05
     else:
         # Stay inside the display rack. Perched animals lean further forward than humanoids.
         # 진열대 안쪽에서 촬영한다. 발판 위 동물은 사람보다 머리가 앞으로 나온다.
-        height = {"orc": 155, "troll": 176, "dwarf": 174, "golem": 150}.get(body, 162)
+        height = {"orc": 155, "troll": 176, "dwarf": 174, "golem": 150, "wolf": 176}.get(body, 162)
         distance, side, drop, fov = 114, 3, 17, 92
         if body in ("orc", "troll"):
             side, drop, fov = 9, 24, 104
@@ -66,7 +64,7 @@ def update(district, apply):
             continue
         if building.get_editor_property("inn"):
             label = district.key + "_Inn_Npc"
-            body = None
+            body = residents.resident(district.key, 8)
         elif (building.get_editor_property("departure") or building.get_editor_property("quest_giver")
                 or building.get_editor_property("village_chief")):
             continue

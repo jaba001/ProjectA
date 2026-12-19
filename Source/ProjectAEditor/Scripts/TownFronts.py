@@ -5,6 +5,7 @@ import unreal
 
 import TownDistricts as districts
 import TownPortraits as portraits
+import TownResidents as residents
 import TownThemeLib as L
 from TownThemeLib import require, vec
 
@@ -140,7 +141,7 @@ def update_inn(town, building, actors, apply):
         center, extent = barrel.get_actor_bounds(False)
         target = origin + vec(-INN_BARREL[0], -INN_BARREL[1], extent.z - 10)
         barrel.set_actor_location(barrel.get_actor_location() + (target - center), False, False)
-        portraits.frame(building, group["Npc"], None, True)
+        portraits.frame(building, group["Npc"], residents.resident(town.key, 8), True)
     return changed
 
 

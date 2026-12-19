@@ -2,10 +2,13 @@
 
 #include "CoreMinimal.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "Unit/CharacterAppearanceTypes.h"
 #include "CharacterAppearanceAssetLibrary.generated.h"
 
 class USkeletalMesh;
 class USkeleton;
+class ASkeletalMeshActor;
+class UCharacterAppearanceCatalog;
 
 UCLASS()
 class PROJECTAEDITOR_API UCharacterAppearanceAssetLibrary : public UBlueprintFunctionLibrary
@@ -13,6 +16,12 @@ class PROJECTAEDITOR_API UCharacterAppearanceAssetLibrary : public UBlueprintFun
     GENERATED_BODY()
 
 public:
+    // Return -1 for invalid assets, 0 for a matching cast, and 1 for a requested change.
+    // 에셋 오류는 -1, 일치하면 0, 변경 대상이면 1을 반환한다.
+    UFUNCTION(BlueprintCallable, Category = "ProjectA|Asset Authoring")
+    static int32 BakeTownResident(ASkeletalMeshActor* Actor, UCharacterAppearanceCatalog* Catalog, const FCharacterAppearanceSelection& Selection,
+        const TArray<USkeletalMesh*>& Clothes, bool bApply);
+
     // Check both skeleton hierarchies and the body's actual bind pose before sharing animations.
     // 애니메이션 공유 전에 두 뼈대 계층과 몸체의 실제 바인드 자세를 검사합니다.
     UFUNCTION(BlueprintPure, Category = "ProjectA|Asset Authoring")

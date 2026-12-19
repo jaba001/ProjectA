@@ -44,6 +44,8 @@ public:
 
     void RefreshLayerVisibility();
 
+    static void ApplyHeadFit(USkeletalMeshComponent& Part, FTransform Fit);
+
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 protected:

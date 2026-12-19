@@ -30,6 +30,7 @@ public class ProjectAEditor : ModuleRules
 			"ControlRigDeveloper",
 			"GameplayAbilities",
 			"GameplayTags",
+			"HairStrandsCore",
 			"InputCore",
 			"IKRig",
 			"IKRigEditor",

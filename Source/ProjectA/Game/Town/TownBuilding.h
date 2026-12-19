@@ -19,6 +19,8 @@ class PROJECTA_API ATownBuilding : public AActor
 
 public:
     ATownBuilding();
+    virtual void BecomeViewTarget(APlayerController* PC) override;
+    virtual void EndViewTarget(APlayerController* PC) override;
 
     int32 GetSlotIndex() const { return SlotIndex; }
     bool IsDeparture() const { return bDeparture; }
@@ -96,6 +98,8 @@ protected:
     int32 FocusStencilValue = 1;
 
 private:
+    TSharedPtr<class ISceneViewExtension, ESPMode::ThreadSafe> PortraitViewExtension;
+
     struct FFocusedPrimitive
     {
         TWeakObjectPtr<UPrimitiveComponent> Component;

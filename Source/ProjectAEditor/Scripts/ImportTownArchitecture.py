@@ -15,7 +15,7 @@ FOLDER = "/Game/User_JeHoon/Town/Architecture"
 
 def run():
     _, switches, options = unreal.SystemLibrary.parse_command_line(unreal.SystemLibrary.get_command_line())
-    lib.require("WardrobeOnly" not in switches, "주민 제작에는 FormFrameResidents.py와 ImportTownResidents.py를 사용하세요.")
+    lib.require("WardrobeOnly" not in switches, "주민 제작에는 BakeTownServices.py의 -TownResidents를 사용하세요.")
     replace = "ArchitectureOverwrite" in switches
     chosen = options.get("ArchitectureOnly", "").split(",")
     surface = lib.tint_instance("MI_TownAlloy", importer.FOLDER + "/M_Armory", scalar_values={"보석 발광": 2.3})

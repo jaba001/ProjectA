@@ -5,6 +5,7 @@
 #include "Components/PointLightComponent.h"
 #include "Game/Run/RunTownLayout.h"
 #include "ProjectA.h"
+#include "Unit/CharacterPreviewViewExtension.h"
 
 ATownBuilding::ATownBuilding()
 {
@@ -36,6 +37,18 @@ ATownBuilding::ATownBuilding()
     FocusLight->SetLightColor(FLinearColor(1.f, 0.78f, 0.45f));
     FocusLight->SetCastShadows(false);
     FocusLight->SetVisibility(false);
+}
+
+void ATownBuilding::BecomeViewTarget(APlayerController* PC)
+{
+    Super::BecomeViewTarget(PC);
+    if (!bDeparture) PortraitViewExtension = FSceneViewExtensions::NewExtension<FCharacterPreviewViewExtension>(*this);
+}
+
+void ATownBuilding::EndViewTarget(APlayerController* PC)
+{
+    PortraitViewExtension.Reset();
+    Super::EndViewTarget(PC);
 }
 
 void ATownBuilding::SetFocused(bool bInFocused)

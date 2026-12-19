@@ -1,7 +1,7 @@
 import unreal
 
 import TownThemeLib as L
-from ImportTownResidents import FOLDER, IDLE, PATTERNS
+import TownHumanResidents as humans
 from TownThemeLib import ACTORS, require, vec
 
 CATS = {"tabby": "Rd", "blackCat": "Bk", "silverCat": "Gr", "tuxedo": "BkWh"}
@@ -12,52 +12,52 @@ CLOAKS = {"sand": 1, "jade": 2, "raven": 3, "night": 4}
 # Quest giver, seven merchants in slot order, then the innkeeper. Original sets keep their own idle and materials.
 # 퀘스트 담당자, 슬롯 순서의 상인 일곱 명, 여관 주인 순이다. 원본 세트는 팩의 동작과 재질을 유지한다.
 ROSTERS = {
-    "WheatField": ("Harvest", "dwarf", "warrior", "Lapidary", "knight", "Elixir", "Sewing", "Tanner", "Hearth"),
-    "Mushroom": ("Briar", "dwarf", "warrior", "Jade", "knight", "Morel", "Velvet", "Tracker", "Honey"),
-    "WorldTree": ("Briar", "jade", "warrior", "Jade", "golem", "Fern", "Sewing", "Tracker", "Honey"),
-    "CherryBlossom": ("Blossom", "dwarf", "warrior", "Jade", "knight", "Fern", "Velvet", "Tracker", "TeaHouse"),
-    "Bamboo": ("Sage", "warrior", "knight", "Jade", "jade", "Fern", "Sewing", "Tanner", "TeaHouse"),
-    "HotSpring": ("viking", "dwarf", "knight", "Pearl", "warrior", "Frost", "Weaver", "Furrier", "SnowInn"),
-    "Lava": ("Mechanic", "dwarf", "knight", "Goldsmith", "golem", "Cinder", "warrior", "Tanner", "Tavern"),
-    "DesertOasis": ("Nomad", "sand", "warrior", "Goldsmith", "knight", "Coral", "Weaver", "Tracker", "Quayside"),
-    "Glacier": ("Luna", "viking", "dwarf", "Amethyst", "warrior", "Frost", "Weaver", "wolf", "SnowInn"),
-    "SaltLake": ("Scholar", "warrior", "knight", "Pearl", "sand", "Coral", "Weaver", "Furrier", "Quayside"),
-    "DwarfMine": ("dwarf", "dwarf", "Mechanic", "Goldsmith", "dwarf", "Cinder", "dwarf", "Tanner", "Tavern"),
+    "WheatField": ("Harvest", "Smith", "Helmer", "Lapidary", "Armorer", "Elixir", "Sewing", "Tanner", "Hearth"),
+    "Mushroom": ("Briar", "Smith", "Helmer", "Jade", "Armorer", "Morel", "Velvet", "Tracker", "Honey"),
+    "WorldTree": ("Briar", "jade", "Helmer", "Jade", "golem", "Fern", "Sewing", "Tracker", "Honey"),
+    "CherryBlossom": ("Blossom", "Smith", "Helmer", "Jade", "Armorer", "Fern", "Velvet", "Tracker", "TeaHouse"),
+    "Bamboo": ("Sage", "Smith", "Helmer", "Jade", "jade", "Fern", "Sewing", "Tanner", "TeaHouse"),
+    "HotSpring": ("North", "Smith", "Helmer", "Pearl", "Armorer", "Frost", "Weaver", "Furrier", "SnowInn"),
+    "Lava": ("Mechanic", "Smith", "Helmer", "Goldsmith", "golem", "Cinder", "Quartermaster", "Tanner", "Tavern"),
+    "DesertOasis": ("Nomad", "sand", "Helmer", "Goldsmith", "Armorer", "Coral", "Weaver", "Tracker", "Quayside"),
+    "Glacier": ("Luna", "North", "Helmer", "Amethyst", "Armorer", "Frost", "Weaver", "wolf", "SnowInn"),
+    "SaltLake": ("Scholar", "Smith", "Helmer", "Pearl", "sand", "Coral", "Weaver", "Furrier", "Quayside"),
+    "DwarfMine": ("dwarf", "dwarf", "Mechanic", "dwarf", "dwarf", "Cinder", "dwarf", "dwarf", "dwarf"),
     "GoblinJunk": ("Mechanic", "dwarf", "orc", "Goldsmith", "troll", "Cinder", "warrior", "Tanner", "Tavern"),
-    "OrcTribe": ("orc", "orc", "barbarian", "Goldsmith", "troll", "Cinder", "orc", "hooded", "Tavern"),
+    "OrcTribe": ("orc", "orc", "barbarian", "orc", "troll", "hooded", "orc", "barbarian", "orc"),
     "Cat": ("tabby", "tuxedo", "silverCat", "tabby", "tabby", "silverCat", "blackCat", "tabby", "MoonInn"),
-    "Skeleton": ("skeleton", "skeleton", "skeleton", "Amethyst", "skeleton", "Hemlock", "Velvet", "skeleton", "MoonInn"),
-    "Giant": ("troll", "barbarian", "orc", "Goldsmith", "golem", "hooded", "warrior", "viking", "Tavern"),
+    "Skeleton": ("skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton"),
+    "Giant": ("troll", "barbarian", "orc", "Goldsmith", "golem", "hooded", "warrior", "viking", "troll"),
     "Witch": ("Fern", "jade", "hooded", "Amethyst", "night", "Hemlock", "Velvet", "raven", "MoonInn"),
-    "Crystal": ("Magus", "dwarf", "knight", "Amethyst", "golem", "Frost", "Weaver", "sand", "SnowInn"),
-    "MagicSchool": ("Dean", "dwarf", "warrior", "Lapidary", "knight", "Elixir", "Sewing", "Tracker", "Hearth"),
-    "Clockwork": ("Mechanic", "dwarf", "knight", "Lapidary", "warrior", "Cinder", "Weaver", "Tanner", "Tavern"),
-    "Moonlight": ("Luna", "night", "knight", "Amethyst", "golem", "Frost", "Velvet", "raven", "MoonInn"),
-    "Vampire": ("Baron", "raven", "knight", "Amethyst", "night", "Hemlock", "skeleton", "wolf", "MoonInn"),
-    "Spider": ("Magus", "night", "skeleton", "Amethyst", "knight", "Hemlock", "raven", "wolf", "MoonInn"),
+    "Crystal": ("Magus", "Smith", "Helmer", "Amethyst", "golem", "Frost", "Weaver", "sand", "SnowInn"),
+    "MagicSchool": ("Dean", "Smith", "Helmer", "Lapidary", "Armorer", "Elixir", "Sewing", "Tracker", "Hearth"),
+    "Clockwork": ("Mechanic", "Smith", "Quartermaster", "Lapidary", "Armorer", "Cinder", "Weaver", "Tanner", "Tavern"),
+    "Moonlight": ("Luna", "night", "Helmer", "Amethyst", "golem", "Frost", "Velvet", "raven", "MoonInn"),
+    "Vampire": ("Baron", "raven", "Helmer", "Amethyst", "night", "Hemlock", "skeleton", "wolf", "MoonInn"),
+    "Spider": ("Magus", "night", "skeleton", "Amethyst", "Armorer", "Hemlock", "raven", "wolf", "MoonInn"),
     "Abyss": ("Baron", "skeleton", "night", "Amethyst", "golem", "Hemlock", "wolf", "raven", "MoonInn"),
-    "DragonBones": ("hooded", "warrior", "skeleton", "Goldsmith", "barbarian", "Cinder", "Tanner", "wolf", "Tavern"),
-    "PirateHarbor": ("Captain", "viking", "dwarf", "Pearl", "warrior", "Coral", "Weaver", "Tanner", "Quayside"),
-    "WaterCity": ("Captain", "warrior", "viking", "Pearl", "knight", "Coral", "Sewing", "Tracker", "Quayside"),
-    "KnightFortress": ("knight", "warrior", "viking", "Goldsmith", "knight", "Cinder", "dwarf", "Tanner", "Tavern"),
-    "Caravan": ("Nomad", "warrior", "dwarf", "Goldsmith", "sand", "Fern", "Velvet", "Tanner", "Hearth"),
-    "Festival": ("Blossom", "warrior", "knight", "Jade", "viking", "Morel", "dwarf", "Tracker", "TeaHouse"),
-    "SkyIsland": ("Luna", "knight", "warrior", "Pearl", "golem", "Frost", "Sewing", "sand", "SnowInn"),
-    "TreasureChest": ("dwarf", "knight", "Mechanic", "Goldsmith", "warrior", "Cinder", "Velvet", "Tracker", "Hearth"),
-    "TurtleShell": ("reef", "Captain", "lagoon", "sunrise", "viking", "coral", "Weaver", "Tracker", "Quayside"),
-    "PopupBook": ("Scholar", "warrior", "knight", "Lapidary", "viking", "Morel", "Sewing", "dwarf", "Hearth"),
-    "ThiefAlley": ("raven", "night", "warrior", "Goldsmith", "sand", "Hemlock", "Velvet", "jade", "Tavern"),
-    "Capital": ("Regent", "knight", "warrior", "Lapidary", "viking", "Elixir", "Velvet", "Tanner", "Hearth"),
-    "Colosseum": ("warrior", "barbarian", "orc", "Goldsmith", "knight", "Cinder", "dwarf", "viking", "Tavern"),
-    "Circus": ("Ringmaster", "dwarf", "warrior", "Jade", "orc", "Morel", "Sewing", "Tracker", "Hearth"),
-    "Sanctuary": ("Abbot", "knight", "warrior", "Pearl", "viking", "Frost", "Sewing", "Tanner", "TeaHouse"),
-    "MageTower": ("Magus", "night", "knight", "Amethyst", "golem", "Elixir", "Weaver", "raven", "MoonInn"),
+    "DragonBones": ("hooded", "Smith", "skeleton", "Goldsmith", "barbarian", "Cinder", "Tanner", "wolf", "Tavern"),
+    "PirateHarbor": ("Captain", "North", "Helmer", "Pearl", "Armorer", "Coral", "Weaver", "Tanner", "Quayside"),
+    "WaterCity": ("Captain", "Smith", "Helmer", "Pearl", "Armorer", "Coral", "Sewing", "Tracker", "Quayside"),
+    "KnightFortress": ("Guard", "Smith", "Helmer", "Goldsmith", "Armorer", "Cinder", "Quartermaster", "Tanner", "Tavern"),
+    "Caravan": ("Nomad", "Smith", "Helmer", "Goldsmith", "sand", "Fern", "Velvet", "Tanner", "Hearth"),
+    "Festival": ("Blossom", "Smith", "Helmer", "Jade", "Armorer", "Morel", "Quartermaster", "Tracker", "TeaHouse"),
+    "SkyIsland": ("Luna", "Smith", "Quartermaster", "Pearl", "golem", "Frost", "Sewing", "sand", "SnowInn"),
+    "TreasureChest": ("Regent", "Smith", "Mechanic", "Goldsmith", "Armorer", "Cinder", "Velvet", "Tracker", "Hearth"),
+    "TurtleShell": ("reef", "Captain", "lagoon", "sunrise", "Armorer", "coral", "Weaver", "Tracker", "Quayside"),
+    "PopupBook": ("Scholar", "Smith", "Helmer", "Lapidary", "Armorer", "Morel", "Sewing", "Tanner", "Hearth"),
+    "ThiefAlley": ("raven", "night", "Helmer", "Goldsmith", "sand", "Hemlock", "Velvet", "jade", "Tavern"),
+    "Capital": ("Regent", "Smith", "Helmer", "Lapidary", "Armorer", "Elixir", "Velvet", "Tanner", "Hearth"),
+    "Colosseum": ("Guard", "barbarian", "orc", "Goldsmith", "Armorer", "Cinder", "Quartermaster", "Tanner", "Tavern"),
+    "Circus": ("Ringmaster", "Smith", "Helmer", "Jade", "orc", "Morel", "Sewing", "Tracker", "Hearth"),
+    "Sanctuary": ("Abbot", "Smith", "Helmer", "Pearl", "Armorer", "Frost", "Sewing", "Tanner", "TeaHouse"),
+    "MageTower": ("Magus", "night", "Helmer", "Amethyst", "golem", "Elixir", "Weaver", "raven", "MoonInn"),
 }
 
 
 def source(body):
-    if body in PATTERNS:
-        return FOLDER + "/SK_" + body, IDLE
+    if body in humans.PEOPLE:
+        return humans.PEOPLE[body].leader()
     if body in TURTLES:
         return L.CREATURE_DIR + "/Meshes/Turtle/SK_Turtle_Body", L.CREATURE_DIR + "/Animations/Turtle/A_Turtle_idle"
     if body in CATS:
@@ -129,7 +129,8 @@ def assets(body):
     path, idle = source(body)
     mesh = require(unreal.load_asset(path), path)
     animation = require(unreal.load_asset(idle), idle)
-    require(mesh.get_editor_property("skeleton") == animation.get_editor_property("skeleton"), path + " " + idle)
+    if body not in humans.PEOPLE:
+        require(mesh.get_editor_property("skeleton") == animation.get_editor_property("skeleton"), path + " " + idle)
     return mesh, animation
 
 
@@ -153,6 +154,7 @@ def dress(person, key, index):
         scale = 1.34
     elif key == "Giant" and body != "golem":
         scale *= 1.09
+    humans.bake(person, body, True)
     parts = []
     if body in CATS:
         color = L.CREATURE_DIR + "/Materials/Instances/Cat/MI_Cat_" + CATS[body]
@@ -187,8 +189,8 @@ def spawn(town, index, x, y, facing):
 
 
 def update(district, apply):
-    # Replace only known residents and their previous generated clothing, keeping actor references and shop merchandise.
-    # 기존 주민과 자동 생성된 의상만 교체하고 액터 참조와 상점 진열품은 유지한다.
+    # Retain the existing keeper, highlight references and merchandise.
+    # 기존 주민 액터·강조 참조·진열품을 유지하고 외형만 바꾼다.
     key = district.key
     require(len(ROSTERS[key]) == 9, key + " 주민 수 오류")
     changed = []
@@ -211,26 +213,12 @@ def update(district, apply):
         component = person.skeletal_mesh_component
         body = resident(key, index)
         mesh, idle = assets(body)
-        costume = []
-        for part in actors:
-            if not isinstance(part, unreal.StaticMeshActor) or part.get_attach_parent_actor() != person:
-                continue
-            piece = part.static_mesh_component.static_mesh
-            if piece and piece.get_path_name().startswith("/Game/User_JeHoon/Town/Wardrobe/SM_"):
-                require(part.get_actor_label() == label + "_" + piece.get_name().removeprefix("SM_"), label + " 수동 의상 확인 필요")
-                costume.append(part)
         replace = component.get_skinned_asset() != mesh or component.get_editor_property("animation_data").get_editor_property("anim_to_play") != idle
-        if not costume and not replace:
+        if not replace and not humans.bake(person, body, False):
             continue
-        if replace:
-            require(body not in CATS and body not in TURTLES, label + " 동물 발판과 등껍질은 테마 도구로 배치하세요.")
+        require(body not in CATS and body not in TURTLES, label + " 동물 발판과 등껍질은 테마 도구로 배치하세요.")
         changed.append(label)
-        if not apply:
-            continue
-        if costume:
-            building.set_editor_property("highlight_actors", [a for a in actors if a not in costume])
-            require(ACTORS.destroy_actors(costume), label + " 기존 의상 분리 실패")
-        if replace:
+        if apply:
             dress(person, key, index)
     district.t.report["residents"] = changed
     return bool(changed)

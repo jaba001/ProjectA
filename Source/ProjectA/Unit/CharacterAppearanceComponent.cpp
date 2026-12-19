@@ -194,6 +194,20 @@ bool UCharacterAppearanceComponent::SetAppearance(UCharacterAppearanceCatalog* I
     return true;
 }
 
+void UCharacterAppearanceComponent::ApplyHeadFit(USkeletalMeshComponent& Part, FTransform Fit)
+{
+    // Fit around the reference head before skinning to preserve neck and hair weights.
+    // 스키닝 전에 기준 머리 본을 중심으로 보정해 목과 머리카락의 본 가중치를 유지한다.
+    const FReferenceSkeleton& Bones = Part.GetSkeletalMeshAsset()->GetRefSkeleton();
+    const int32 Head = Bones.FindBoneIndex(TEXT("head"));
+    if (!ensure(Head != INDEX_NONE)) return;
+    const FVector Pivot = Bones.GetBoneAbsoluteTransform(Head).GetTranslation();
+    Fit.AddToTranslation(Pivot - Fit.TransformVector(Pivot));
+    TArray<FTransform> BindPose = Bones.GetRawRefBonePose();
+    BindPose[0] = BindPose[0].GetRelativeTransform(Fit);
+    Part.SetRefPoseOverride(BindPose);
+}
+
 bool UCharacterAppearanceComponent::RefreshAppearance()
 {
     AActor* Owner = GetOwner();
@@ -385,18 +399,7 @@ bool UCharacterAppearanceComponent::RefreshAppearance()
         ModularMeshes.Add(Follower);
         Follower->SetupAttachment(Leader);
         Follower->SetSkeletalMeshAsset(Plan.Mesh);
-        if (Plan.bHeadPart && !Plan.HeadFit.Equals(FTransform::Identity))
-        {
-            // Inverse bind matrices apply the fit before skinning, preserving animated neck and long hair weights.
-            // 스키닝 전에 역바인드 행렬로 외형을 보정해 목과 긴 머리가 원래 본 가중치대로 움직이게 합니다.
-            const FReferenceSkeleton& Bones = Plan.Mesh->GetRefSkeleton();
-            const FVector Pivot = Bones.GetBoneAbsoluteTransform(Bones.FindBoneIndex(TEXT("head"))).GetTranslation();
-            FTransform Fit = Plan.HeadFit;
-            Fit.AddToTranslation(Pivot - Fit.TransformVector(Pivot));
-            TArray<FTransform> BindPose = Bones.GetRawRefBonePose();
-            BindPose[0] = BindPose[0].GetRelativeTransform(Fit);
-            Follower->SetRefPoseOverride(BindPose);
-        }
+        if (Plan.bHeadPart && !Plan.HeadFit.Equals(FTransform::Identity)) ApplyHeadFit(*Follower, Plan.HeadFit);
         for (int32 MaterialIndex = 0; MaterialIndex < Plan.Materials.Num(); ++MaterialIndex)
         {
             Follower->SetMaterial(MaterialIndex, Plan.Materials[MaterialIndex]);
