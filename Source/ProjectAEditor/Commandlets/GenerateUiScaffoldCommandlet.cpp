@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
+#include "HAL/FileManager.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/IUserObjectListEntry.h"
 #include "Blueprint/WidgetTree.h"
@@ -52,6 +53,10 @@
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintFactory.h"
 #include "Widgets/CommonActivatableWidgetContainer.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#endif
 
 namespace
 {
@@ -455,7 +460,7 @@ bool ValidateSpec(const FUiScaffoldSpec& Spec)
 		bValid = false;
 	}
 
-	TSet<FString> Names;
+	TSet<FName> Names;
 	TMap<FString, int32> IndexByName;
 	int32 RootCount = 0;
 
@@ -470,14 +475,15 @@ bool ValidateSpec(const FUiScaffoldSpec& Spec)
 			bValid = false;
 		}
 
-		if (Names.Contains(Widget.Name))
+		const FName WidgetName(*Widget.Name);
+		if (WidgetName.IsNone() || Names.Contains(WidgetName))
 		{
-			UE_LOG(LogTemp, Error, TEXT("[GenerateUiScaffoldCommandlet] Duplicate widget name: %s"), *Widget.Name);
+			UE_LOG(LogTemp, Error, TEXT("위젯 이름이 비어 있거나 중복되었습니다. %s"), *Widget.Name);
 			bValid = false;
 		}
 		else
 		{
-			Names.Add(Widget.Name);
+			Names.Add(WidgetName);
 			IndexByName.Add(Widget.Name, Index);
 		}
 
@@ -850,148 +856,59 @@ void RegisterDesignerWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, 
 	if (!WidgetBlueprint->WidgetVariableNameToGuidMap.Contains(Widget->GetFName())) WidgetBlueprint->OnVariableAdded(Widget->GetFName());
 }
 
+template <typename TSlot>
+void ApplyScaffoldSlotLayout(TSlot* Slot, const FUiScaffoldWidgetSpec& Spec)
+{
+	Slot->SetHorizontalAlignment(GetHorizontalAlignment(Spec.HorizontalAlignment));
+	Slot->SetVerticalAlignment(GetVerticalAlignment(Spec.VerticalAlignment));
+	if (Spec.bHasPadding) Slot->SetPadding(Spec.Padding);
+}
+
 bool AddChildWidget(UWidget* Parent, UWidget* Child, const FUiScaffoldWidgetSpec& ChildSpec)
 {
-	if (UWidgetSwitcher* Switcher = Cast<UWidgetSwitcher>(Parent)) return Switcher->AddChild(Child) != nullptr;
+	UPanelWidget* Panel = Cast<UPanelWidget>(Parent);
+	if (!Panel || !Child) return false;
+	// AddChild refuses occupied single-child slots and leaves the designer's content in place.
+	// 자식이 하나뿐인 슬롯에 기존 위젯이 있으면 AddChild가 추가를 거부하므로 디자이너 작업을 보존합니다.
+	UPanelSlot* Slot = Panel->AddChild(Child);
+	if (!Slot) return false;
 
-	if (UCanvasPanel* CanvasPanel = Cast<UCanvasPanel>(Parent))
+	if (UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(Slot))
 	{
-		UCanvasPanelSlot* CanvasSlot = CanvasPanel->AddChildToCanvas(Child);
-		if (CanvasSlot)
+		CanvasSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
+		CanvasSlot->SetOffsets(FMargin(0.0f));
+		CanvasSlot->SetAlignment(FVector2D(0.0f, 0.0f));
+	}
+	else if (UOverlaySlot* OverlaySlot = Cast<UOverlaySlot>(Slot)) ApplyScaffoldSlotLayout(OverlaySlot, ChildSpec);
+	else if (UHorizontalBoxSlot* HorizontalSlot = Cast<UHorizontalBoxSlot>(Slot))
+	{
+		ApplyScaffoldSlotLayout(HorizontalSlot, ChildSpec);
+		FSlateChildSize Size(ChildSpec.SizeRule == TEXT("Auto") ? ESlateSizeRule::Automatic : ESlateSizeRule::Fill);
+		if (Size.SizeRule == ESlateSizeRule::Fill) Size.Value = ChildSpec.FillValue;
+		HorizontalSlot->SetSize(Size);
+	}
+	else if (UVerticalBoxSlot* VerticalSlot = Cast<UVerticalBoxSlot>(Slot))
+	{
+		ApplyScaffoldSlotLayout(VerticalSlot, ChildSpec);
+		if (ChildSpec.SizeRule == TEXT("Fill"))
 		{
-			CanvasSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
-			CanvasSlot->SetOffsets(FMargin(0.0f));
-			CanvasSlot->SetAlignment(FVector2D(0.0f, 0.0f));
+			FSlateChildSize Size(ESlateSizeRule::Fill);
+			Size.Value = ChildSpec.FillValue;
+			VerticalSlot->SetSize(Size);
 		}
-
-		return true;
 	}
-
-	if (UOverlay* Overlay = Cast<UOverlay>(Parent))
+	else if (UButtonSlot* ButtonSlot = Cast<UButtonSlot>(Slot)) ApplyScaffoldSlotLayout(ButtonSlot, ChildSpec);
+	else if (UBorder* Border = Cast<UBorder>(Parent))
 	{
-		UOverlaySlot* OverlaySlot = Overlay->AddChildToOverlay(Child);
-		if (OverlaySlot)
-		{
-			OverlaySlot->SetHorizontalAlignment(GetHorizontalAlignment(ChildSpec.HorizontalAlignment));
-			OverlaySlot->SetVerticalAlignment(GetVerticalAlignment(ChildSpec.VerticalAlignment));
-			if (ChildSpec.bHasPadding)
-			{
-				OverlaySlot->SetPadding(ChildSpec.Padding);
-			}
-		}
-
-		return true;
+		if (ChildSpec.bHasPadding) Border->SetPadding(ChildSpec.Padding);
 	}
-
-	if (UHorizontalBox* HorizontalBox = Cast<UHorizontalBox>(Parent))
+	else if (UScaleBoxSlot* ScaleSlot = Cast<UScaleBoxSlot>(Slot))
 	{
-		UHorizontalBoxSlot* HorizontalBoxSlot = HorizontalBox->AddChildToHorizontalBox(Child);
-		if (HorizontalBoxSlot)
-		{
-			HorizontalBoxSlot->SetHorizontalAlignment(GetHorizontalAlignment(ChildSpec.HorizontalAlignment));
-			HorizontalBoxSlot->SetVerticalAlignment(GetVerticalAlignment(ChildSpec.VerticalAlignment));
-			if (ChildSpec.bHasPadding)
-			{
-				HorizontalBoxSlot->SetPadding(ChildSpec.Padding);
-			}
-
-			FSlateChildSize ChildSize;
-			if (ChildSpec.SizeRule == TEXT("Auto"))
-			{
-				ChildSize.SizeRule = ESlateSizeRule::Automatic;
-			}
-			else
-			{
-				ChildSize.SizeRule = ESlateSizeRule::Fill;
-				ChildSize.Value = ChildSpec.FillValue;
-			}
-
-			HorizontalBoxSlot->SetSize(ChildSize);
-		}
-
-		return true;
+		ScaleSlot->SetHorizontalAlignment(GetHorizontalAlignment(ChildSpec.HorizontalAlignment));
+		ScaleSlot->SetVerticalAlignment(GetVerticalAlignment(ChildSpec.VerticalAlignment));
 	}
-
-	if (UVerticalBox* VerticalBox = Cast<UVerticalBox>(Parent))
-	{
-		UVerticalBoxSlot* VerticalBoxSlot = VerticalBox->AddChildToVerticalBox(Child);
-		if (VerticalBoxSlot)
-		{
-			VerticalBoxSlot->SetHorizontalAlignment(GetHorizontalAlignment(ChildSpec.HorizontalAlignment));
-			VerticalBoxSlot->SetVerticalAlignment(GetVerticalAlignment(ChildSpec.VerticalAlignment));
-			if (ChildSpec.SizeRule == TEXT("Fill"))
-			{
-				FSlateChildSize Size(ESlateSizeRule::Fill);
-				Size.Value = ChildSpec.FillValue;
-				VerticalBoxSlot->SetSize(Size);
-			}
-			if (ChildSpec.bHasPadding)
-			{
-				VerticalBoxSlot->SetPadding(ChildSpec.Padding);
-			}
-		}
-
-		return true;
-	}
-
-	if (UButton* Button = Cast<UButton>(Parent))
-	{
-		UButtonSlot* ButtonSlot = Cast<UButtonSlot>(Button->SetContent(Child));
-		if (ButtonSlot)
-		{
-			ButtonSlot->SetHorizontalAlignment(GetHorizontalAlignment(ChildSpec.HorizontalAlignment));
-			ButtonSlot->SetVerticalAlignment(GetVerticalAlignment(ChildSpec.VerticalAlignment));
-			if (ChildSpec.bHasPadding)
-			{
-				ButtonSlot->SetPadding(ChildSpec.Padding);
-			}
-		}
-
-		return true;
-	}
-
-	if (UBorder* Border = Cast<UBorder>(Parent))
-	{
-		Border->SetContent(Child);
-		if (ChildSpec.bHasPadding)
-		{
-			Border->SetPadding(ChildSpec.Padding);
-		}
-
-		return true;
-	}
-
-	if (UScaleBox* Fit = Cast<UScaleBox>(Parent))
-	{
-		UScaleBoxSlot* Slot = CastChecked<UScaleBoxSlot>(Fit->AddChild(Child));
-		Slot->SetHorizontalAlignment(GetHorizontalAlignment(ChildSpec.HorizontalAlignment));
-		Slot->SetVerticalAlignment(GetVerticalAlignment(ChildSpec.VerticalAlignment));
-		return true;
-	}
-
-	if (UScrollBox* ScrollBox = Cast<UScrollBox>(Parent))
-	{
-		return ScrollBox->AddChild(Child) != nullptr;
-	}
-
-	if (USizeBox* SizeBox = Cast<USizeBox>(Parent))
-	{
-		USizeBoxSlot* SizeBoxSlot = Cast<USizeBoxSlot>(SizeBox->AddChild(Child));
-		if (SizeBoxSlot)
-		{
-			SizeBoxSlot->SetHorizontalAlignment(GetHorizontalAlignment(ChildSpec.HorizontalAlignment));
-			SizeBoxSlot->SetVerticalAlignment(GetVerticalAlignment(ChildSpec.VerticalAlignment));
-			if (ChildSpec.bHasPadding)
-			{
-				SizeBoxSlot->SetPadding(ChildSpec.Padding);
-			}
-		}
-
-		return true;
-	}
-
-	UE_LOG(LogTemp, Error, TEXT("[GenerateUiScaffoldCommandlet] Unsupported parent widget instance while attaching '%s' under '%s'."), *Child->GetName(), *Parent->GetName());
-	return false;
+	else if (USizeBoxSlot* SizeSlot = Cast<USizeBoxSlot>(Slot)) ApplyScaffoldSlotLayout(SizeSlot, ChildSpec);
+	return true;
 }
 
 bool ApplyWidgetProperties(const FUiScaffoldWidgetSpec& WidgetSpec, UWidget* Widget)
@@ -1085,58 +1002,83 @@ bool ApplyWidgetProperties(const FUiScaffoldWidgetSpec& WidgetSpec, UWidget* Wid
 	return true;
 }
 
-bool AddMissingDesignerWidgets(const FUiScaffoldSpec& Spec, UWidgetBlueprint* WidgetBlueprint)
+// Inspect the entire tree before creating widgets or assigning designer GUIDs, even when children precede their parents in the spec.
+// 명세에서 자식이 부모보다 앞서더라도 위젯 생성과 디자이너 GUID 배정 전에 전체 트리를 검사합니다.
+bool FindMissingDesignerWidgets(const FUiScaffoldSpec& Spec, UWidgetTree* Tree, TArray<int32>& OutMissing, FString& OutError)
 {
-	UWidgetTree* Tree = WidgetBlueprint->WidgetTree;
-	if (!Tree)
+	OutMissing.Reset();
+	OutError.Reset();
+	if (!Tree || !Tree->RootWidget)
 	{
-		UE_LOG(LogTemp, Error, TEXT("[GenerateUiScaffoldCommandlet] Widget Blueprint has no WidgetTree; -AddMissing cannot continue."));
+		OutError = TEXT("추가할 대상에 기존 루트 위젯이 없습니다.");
 		return false;
 	}
-	WidgetBlueprint->Modify();
-	TMap<FString, UWidget*> AddedWidgets;
-	for (const FUiScaffoldWidgetSpec& WidgetSpec : Spec.Widgets)
+	TMap<FName, UWidget*> ExistingWidgets;
+	Tree->ForEachWidget([&ExistingWidgets](UWidget* Widget)
 	{
+		ExistingWidgets.Add(Widget->GetFName(), Widget);
+	});
+	TArray<int32> Missing;
+	for (int32 Index = 0; Index < Spec.Widgets.Num(); ++Index)
+	{
+		const FUiScaffoldWidgetSpec& WidgetSpec = Spec.Widgets[Index];
 		UClass* WidgetClass = GetWidgetClass(WidgetSpec.Type);
-		UWidget* Existing = Tree->FindWidget(FName(*WidgetSpec.Name));
+		if (!WidgetClass)
+		{
+			OutError = FString::Printf(TEXT("위젯 형식을 찾을 수 없습니다. %s"), *WidgetSpec.Type);
+			return false;
+		}
+		UWidget* Existing = ExistingWidgets.FindRef(FName(*WidgetSpec.Name));
 		if (Existing)
 		{
-			if (!WidgetClass || !Existing->IsA(WidgetClass))
+			if (!Existing->IsA(WidgetClass))
 			{
-				UE_LOG(LogTemp, Error, TEXT("[GenerateUiScaffoldCommandlet] Existing widget type differs: %s"), *WidgetSpec.Name);
+				OutError = FString::Printf(TEXT("기존 위젯의 형식이 명세와 다릅니다. %s"), *WidgetSpec.Name);
 				return false;
 			}
 			continue;
 		}
-		if (!WidgetClass)
-		{
-			UE_LOG(LogTemp, Error, TEXT("[GenerateUiScaffoldCommandlet] No UClass mapping for widget type: %s"), *WidgetSpec.Type);
-			return false;
-		}
 		if (WidgetSpec.Parent.IsEmpty())
 		{
-			UE_LOG(LogTemp, Error, TEXT("[GenerateUiScaffoldCommandlet] -AddMissing requires an existing Widget Blueprint containing the root widget: %s"), *WidgetSpec.Name);
+			OutError = FString::Printf(TEXT("명세에 지정한 루트 위젯을 찾을 수 없습니다. %s"), *WidgetSpec.Name);
 			return false;
 		}
-		UWidget* Widget = Tree->ConstructWidget<UWidget>(WidgetClass, FName(*WidgetSpec.Name));
-		RegisterDesignerWidget(WidgetBlueprint, Widget, WidgetSpec.bBind);
-		if (!ApplyWidgetProperties(WidgetSpec, Widget))
+		UPanelWidget* Parent = Cast<UPanelWidget>(ExistingWidgets.FindRef(FName(*WidgetSpec.Parent)));
+		if (Parent && !Parent->CanAddMoreChildren())
 		{
-			UE_LOG(LogTemp, Error, TEXT("[GenerateUiScaffoldCommandlet] Failed to apply properties for widget '%s'."), *WidgetSpec.Name);
+			OutError = FString::Printf(TEXT("%s에 이미 %s 위젯이 있어 새 위젯 %s 추가를 취소했습니다."), *WidgetSpec.Parent, *GetNameSafe(Parent->GetChildAt(0)), *WidgetSpec.Name);
 			return false;
 		}
-		AddedWidgets.Add(WidgetSpec.Name, Widget);
+		Missing.Add(Index);
 	}
-	for (int32 Index = 0; Index < Spec.Widgets.Num(); ++Index)
+	OutMissing = MoveTemp(Missing);
+	return true;
+}
+
+bool AddMissingDesignerWidgets(const FUiScaffoldSpec& Spec, UWidgetBlueprint* WidgetBlueprint, const TArray<int32>& Missing)
+{
+	UWidgetTree* Tree = WidgetBlueprint->WidgetTree;
+	WidgetBlueprint->Modify();
+	TMap<FString, UWidget*> AddedWidgets;
+	for (int32 Index : Missing)
 	{
 		const FUiScaffoldWidgetSpec& WidgetSpec = Spec.Widgets[Index];
-		if (!AddedWidgets.Contains(WidgetSpec.Name))
+		UWidget* Widget = Tree->ConstructWidget<UWidget>(GetWidgetClass(WidgetSpec.Type), FName(*WidgetSpec.Name));
+		if (!Widget || !ApplyWidgetProperties(WidgetSpec, Widget))
 		{
-			continue;
+			UE_LOG(LogTemp, Error, TEXT("명세에 따라 위젯을 만들 수 없습니다. %s"), *WidgetSpec.Name);
+			return false;
 		}
-		UWidget* Parent = AddedWidgets.Contains(WidgetSpec.Parent) ? AddedWidgets[WidgetSpec.Parent] : Tree->FindWidget(FName(*WidgetSpec.Parent));
-		UWidget* Child = AddedWidgets[WidgetSpec.Name];
-		if (!Parent || !Child || !AddChildWidget(Parent, Child, WidgetSpec))
+		RegisterDesignerWidget(WidgetBlueprint, Widget, WidgetSpec.bBind);
+		AddedWidgets.Add(WidgetSpec.Name, Widget);
+	}
+	for (int32 Index : Missing)
+	{
+		const FUiScaffoldWidgetSpec& WidgetSpec = Spec.Widgets[Index];
+		UWidget* Parent = AddedWidgets.FindRef(WidgetSpec.Parent);
+		if (!Parent) Parent = Tree->FindWidget(FName(*WidgetSpec.Parent));
+		UWidget* Child = AddedWidgets.FindChecked(WidgetSpec.Name);
+		if (!AddChildWidget(Parent, Child, WidgetSpec))
 		{
 			UE_LOG(LogTemp, Error, TEXT("[GenerateUiScaffoldCommandlet] Failed to attach widget '%s' to parent '%s'."), *WidgetSpec.Name, *WidgetSpec.Parent);
 			return false;
@@ -1255,6 +1197,7 @@ bool PopulateDesignerTree(const FUiScaffoldSpec& Spec, UWidgetBlueprint* WidgetB
 
 		if (!AddChildWidget(*ParentPtr, *ChildPtr, WidgetSpec))
 		{
+			UE_LOG(LogTemp, Error, TEXT("%s에 %s 위젯을 추가하지 못했습니다."), *WidgetSpec.Parent, *WidgetSpec.Name);
 			return false;
 		}
 	}
@@ -1350,12 +1293,39 @@ int32 UGenerateUiScaffoldCommandlet::Main(const FString& Params)
 		return 1;
 	}
 
+	TArray<int32> Missing;
+	UWidgetBlueprint* Existing = nullptr;
+	if (bAddMissing)
+	{
+		if (!DoesAssetExist(Spec))
+		{
+			UE_LOG(LogTemp, Error, TEXT("-AddMissing 대상 위젯 블루프린트가 없습니다. %s"), *GetObjectPath(Spec));
+			return 1;
+		}
+		Existing = LoadExistingWidgetBlueprint(Spec);
+		if (!Existing) return 1;
+		UClass* ExpectedClass = FindGeneratedNativeClass(Spec);
+		if (!ExpectedClass || Existing->ParentClass != ExpectedClass)
+		{
+			UE_LOG(LogTemp, Error, TEXT("대상 위젯 블루프린트의 부모 클래스가 명세와 다릅니다. %s"), *GetObjectPath(Spec));
+			return 1;
+		}
+		FString Error;
+		if (!FindMissingDesignerWidgets(Spec, Existing->WidgetTree, Missing, Error))
+		{
+			UE_LOG(LogTemp, Error, TEXT("[GenerateUiScaffoldCommandlet] -AddMissing %s"), *Error);
+			return 1;
+		}
+		UE_LOG(LogTemp, Display, TEXT("-AddMissing 추가 대상 위젯 %d개"), Missing.Num());
+	}
+
 	if (bDryRun)
 	{
 		LogDryRunSummary(Spec, bOverwrite);
 		return 0;
 	}
 
+	if (bAddMissing && Missing.IsEmpty()) return 0;
 	if (Spec.bGenerateNativeSource && !GenerateNativeSourceFiles(Spec, bOverwrite))
 	{
 		return 1;
@@ -1366,25 +1336,17 @@ int32 UGenerateUiScaffoldCommandlet::Main(const FString& Params)
 		UE_LOG(LogTemp, Display, TEXT("[GenerateUiScaffoldCommandlet] Reusing existing native class without generating source files: %s"), *Spec.NativeClass);
 	}
 
-	UClass* NativeClass = FindGeneratedNativeClass(Spec);
-	if (!NativeClass)
+	UWidgetBlueprint* WidgetBlueprint = Existing;
+	if (!bAddMissing)
 	{
-		return 1;
+		UClass* NativeClass = FindGeneratedNativeClass(Spec);
+		if (!NativeClass) return 1;
+		const bool bSkipExisting = !bOverwrite && DoesAssetExist(Spec);
+		WidgetBlueprint = CreateOrLoadWidgetBlueprint(Spec, NativeClass, bOverwrite);
+		if (!WidgetBlueprint) return bSkipExisting ? 0 : 1;
 	}
 
-	const bool bAssetExistsBeforeRun = DoesAssetExist(Spec);
-	UWidgetBlueprint* WidgetBlueprint = CreateOrLoadWidgetBlueprint(Spec, NativeClass, bOverwrite || bAddMissing);
-	if (!WidgetBlueprint)
-	{
-		if (bAssetExistsBeforeRun && !bOverwrite && !bAddMissing)
-		{
-			return 0;
-		}
-
-		return 1;
-	}
-
-	if (!(bAddMissing ? AddMissingDesignerWidgets(Spec, WidgetBlueprint) : PopulateDesignerTree(Spec, WidgetBlueprint)))
+	if (!(bAddMissing ? AddMissingDesignerWidgets(Spec, WidgetBlueprint, Missing) : PopulateDesignerTree(Spec, WidgetBlueprint)))
 	{
 		return 1;
 	}
@@ -1402,3 +1364,61 @@ int32 UGenerateUiScaffoldCommandlet::Main(const FString& Params)
 	UE_LOG(LogTemp, Display, TEXT("[GenerateUiScaffoldCommandlet] UI scaffold generation completed."));
 	return 0;
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUiScaffoldPreserveContentTest, "ProjectA.Editor.UiScaffold.PreserveContent", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUiScaffoldPreserveContentTest::RunTest(const FString& Parameters)
+{
+	for (const TCHAR* Type : {TEXT("Button"), TEXT("Border"), TEXT("SizeBox"), TEXT("ScaleBox")})
+	{
+		FUiScaffoldSpec Spec;
+		FUiScaffoldWidgetSpec& Label = Spec.Widgets.AddDefaulted_GetRef();
+		Label.Name = TEXT("Label");
+		Label.Type = TEXT("TextBlock");
+		Label.Parent = TEXT("Frame");
+		FUiScaffoldWidgetSpec& Frame = Spec.Widgets.AddDefaulted_GetRef();
+		Frame.Name = TEXT("Frame");
+		Frame.Type = Type;
+
+		UWidgetTree* Tree = NewObject<UWidgetTree>(GetTransientPackage(), NAME_None, RF_Transient);
+		UPanelWidget* Root = Cast<UPanelWidget>(Tree->ConstructWidget<UWidget>(GetWidgetClass(Type), TEXT("Frame")));
+		if (!TestNotNull(Type, Root)) return false;
+		Tree->RootWidget = Root;
+		UTextBlock* Custom = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("CustomLabel"));
+		if (!TestNotNull(TEXT("디자이너의 기존 자식 슬롯"), Root->AddChild(Custom))) return false;
+		TArray<int32> Missing;
+		FString Error;
+		TestFalse(TEXT("사용 중인 단일 슬롯의 교체를 거부한다"), FindMissingDesignerWidgets(Spec, Tree, Missing, Error));
+		TestTrue(TEXT("충돌한 기존 자식을 알리고 추가 목록을 비운다"), Error.Contains(TEXT("CustomLabel")) && Missing.IsEmpty());
+		UTextBlock* Candidate = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Label"));
+		TestFalse(TEXT("직접 추가해도 기존 자식을 교체하지 않는다"), AddChildWidget(Root, Candidate, Spec.Widgets[0]));
+		TestTrue(TEXT("디자이너의 자식과 연결을 보존한다"), Root->GetChildAt(0) == Custom && Custom->GetParent() == Root);
+		Root->RemoveChild(Custom);
+		TestTrue(TEXT("빈 슬롯에 추가할 위젯 하나를 찾는다"), FindMissingDesignerWidgets(Spec, Tree, Missing, Error) && Missing == TArray<int32>{0});
+		if (!TestTrue(TEXT("빈 슬롯에는 추가한다"), AddChildWidget(Root, Candidate, Spec.Widgets[0]))) return false;
+		TestTrue(TEXT("다시 실행하면 추가할 위젯이 없다"), FindMissingDesignerWidgets(Spec, Tree, Missing, Error) && Missing.IsEmpty());
+		TestTrue(TEXT("다시 실행해도 새 자식을 유지한다"), Root->GetChildAt(0) == Candidate && Root->GetChildrenCount() == 1);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUiScaffoldSpecTest, "ProjectA.Editor.UiScaffold.ProjectSpecs", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUiScaffoldSpecTest::RunTest(const FString& Parameters)
+{
+	const FString Directory = FPaths::GetPath(MakeProjectFullPath(DefaultSpecPath));
+	TArray<FString> Files;
+	IFileManager::Get().FindFiles(Files, *(Directory / TEXT("*.json")), true, false);
+	if (!TestFalse(TEXT("프로젝트 UI 명세가 있다"), Files.IsEmpty())) return false;
+	for (const FString& File : Files)
+	{
+		FUiScaffoldSpec Spec;
+		TestTrue(*File, ParseSpecFile(Directory / File, Spec) && ValidateSpec(Spec));
+	}
+	AddInfo(FString::Printf(TEXT("UI 명세 %d개 검사"), Files.Num()));
+	return true;
+}
+
+#endif
