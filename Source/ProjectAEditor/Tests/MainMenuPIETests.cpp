@@ -10,11 +10,15 @@
 #include "Components/ListView.h"
 #include "Components/Viewport.h"
 #include "Components/PanelWidget.h"
+#include "Components/TextBlock.h"
+#include "Components/WidgetSwitcher.h"
 #include "Controller/MainMenuPlayerController.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
+#include "Game/Rating/PlayerRatingProfile.h"
 #include "Game/Run/RunCheckpointStorage.h"
+#include "Game/Run/RunStateSubsystem.h"
 #include "Game/Run/RunSaveGame.h"
 #include "HAL/FileManager.h"
 #include "ImageUtils.h"
@@ -143,8 +147,15 @@ namespace MainMenuPIE
                 if (!TodoReviewWindowPlacement::Ensure(Test, World)) return End();
                 RetainedViewport = World->GetGameViewport()->GetGameViewportWidget()->GetViewportInterface().Pin();
                 const bool bSaved = Step == EStep::SavedMenu;
+                if (!bProfileReady)
+                {
+                    if (!PrepareProfile(World, Menu, bSaved)) return End();
+                    bProfileReady = true;
+                    return Advance(Step);
+                }
                 if (!Capture(World, bSaved ? TEXT("06_Saved") : TEXT("01_Empty")) || !CheckTitle(Menu, bSaved)) return End();
                 if (bSaved) return Advance(EStep::Surrender, Click(Menu, TEXT("Button_Surrender")));
+                if (!CheckNameEdit(Menu)) return End();
                 // Route a hover through Slate without moving the user's desktop cursor.
                 // 사용자 마우스 위치를 옮기지 않고 Slate에 올림 이벤트를 전달합니다.
                 UButton* Book = GetButton(Menu, TEXT("Button_Encyclopedia"));
@@ -196,6 +207,49 @@ namespace MainMenuPIE
             if (!Test->TestTrue(TEXT("Visible enabled button: ") + Name.ToString(), RunEncounterPIE::IsWidgetVisible(Button) && Button->GetIsEnabled())) return false;
             Button->OnClicked.Broadcast();
             return true;
+        }
+
+        bool PrepareProfile(UWorld* World, UMainMenuScreenWidget* Menu, bool bSaved)
+        {
+            URunStateSubsystem* Run = World->GetGameInstance()->GetSubsystem<URunStateSubsystem>();
+            if (!Test->TestTrue(TEXT("분리한 진행에서 기본 프로필에 접근하지 않는다"), Run->GetLocalRatingProfileSlot().IsEmpty())) return false;
+            const FString RatingSlot = Slot + TEXT("_Rating");
+            const FPlayerRatingRules& Rules = GetDefault<UProjectAPlayerRatingSettings>()->Rules;
+            UTextBlock* Rating = Cast<UTextBlock>(Menu->GetWidgetFromName(TEXT("ProfileRating")));
+            UTextBlock* Rank = Cast<UTextBlock>(Menu->GetWidgetFromName(TEXT("ProfileRank")));
+            UWidgetSwitcher* Emblem = Cast<UWidgetSwitcher>(Menu->GetWidgetFromName(TEXT("ProfileEmblem")));
+            if (!Test->TestTrue(TEXT("메인 메뉴 평점과 계급 위젯"), Rating && Rank
+                && Emblem)) return false;
+            if (!Test->TestTrue(TEXT("분리된 슬롯에서는 실제 평점을 표시하지 않는다"), Rating->GetText().ToString() == TEXT("MMR —") && !Emblem->IsVisible())) return false;
+            if (!Test->TestFalse(TEXT("검증용 평점 슬롯은 비어 있다"), IFileManager::Get().FileExists(*FRunCheckpointStorage::GetSlotPath(RatingSlot)))) return false;
+            FPlayerRatingProfile Profile;
+            FText Error;
+            if (bSaved)
+            {
+                if (!Test->TestTrue(TEXT("검증용 평점 정산"), PlayerRatingProfile::Settle(RatingSlot, Rules, RunId, 2275, Profile, Error))) return false;
+                if (!Test->TestNotNull(TEXT("검증용 평점 저장 확인"), FRunCheckpointStorage::Load(RatingSlot, Error, &RatingToken))) return false;
+            }
+            Run->SetRatingProfileSlot(RatingSlot);
+            Menu->RefreshResumeActions();
+            const int32 Expected = bSaved ? Profile.Rating : Rules.InitialRating;
+            Test->TestEqual(TEXT("메뉴에 현재 평점을 표시한다"), Rating->GetText().ToString(), FString(TEXT("MMR ")) + FText::AsNumber(Expected).ToString());
+            Test->TestTrue(TEXT("평점의 계급명이 일치한다"), Rank->GetText().EqualTo(Rules.GetRankText(Expected)));
+            Test->TestTrue(TEXT("평점의 문장이 일치한다"), Emblem->IsVisible() && Emblem->GetActiveWidgetIndex() == Rules.GetRank(Expected).TierIndex);
+            return Test->TestEqual(TEXT("조회만으로 저장을 만들지 않는다"), IFileManager::Get().FileExists(*FRunCheckpointStorage::GetSlotPath(RatingSlot)), bSaved);
+        }
+
+        bool CheckNameEdit(UMainMenuScreenWidget* Menu)
+        {
+            UTextBlock* Name = Cast<UTextBlock>(Menu->GetWidgetFromName(TEXT("ProfileName")));
+            UEditableTextBox* Input = Cast<UEditableTextBox>(Menu->GetWidgetFromName(TEXT("ProfileNameInput")));
+            if (!Test->TestTrue(TEXT("오프라인 기본 이름과 이름 입력란"), Name && Input
+                && Name->GetText().ToString() == TEXT("모험가"))) return false;
+            if (!Click(Menu, TEXT("EditProfileName")) || !Test->TestTrue(TEXT("이름 입력란이 열린다"), Input->IsVisible())) return false;
+            Input->OnTextCommitted.Broadcast(FText::FromString(TEXT("  밀밭의 모험가  ")), ETextCommit::OnEnter);
+            Test->TestEqual(TEXT("입력한 로컬 이름을 표시한다"), Name->GetText().ToString(), FString(TEXT("밀밭의 모험가")));
+            if (!Click(Menu, TEXT("EditProfileName"))) return false;
+            Input->OnTextCommitted.Broadcast(FText::FromString(TEXT("취소")), ETextCommit::OnCleared);
+            return Test->TestEqual(TEXT("취소하면 원래 이름을 유지한다"), Name->GetText().ToString(), FString(TEXT("밀밭의 모험가")));
         }
 
         bool CheckTitle(UMainMenuScreenWidget* Menu, bool bSaved)
@@ -439,6 +493,7 @@ namespace MainMenuPIE
 
         bool Start()
         {
+            bProfileReady = false;
             FIntPoint Size(1280, 720);
             FString Value, Width, Height;
             if (FParse::Value(FCommandLine::Get(), TEXT("ProjectAUiReviewSize="), Value) && Value.Split(TEXT("x"), &Width, &Height)) Size = FIntPoint(FCString::Atoi(*Width), FCString::Atoi(*Height));
@@ -502,6 +557,7 @@ namespace MainMenuPIE
             // Preserve any replacement and remove only the checkpoint owned by this test.
             // 다른 진행으로 교체된 경우 보존하고 이번 테스트가 소유한 체크포인트만 정리합니다.
             FText Error;
+            if (!RatingToken.IsEmpty()) Test->TestTrue(TEXT("검증용 평점만 정리한다"), FRunCheckpointStorage::DeleteIfUnchanged(Slot + TEXT("_Rating"), RatingToken, Error));
             FString Token;
             TStrongObjectPtr<URunSaveGame> Saved(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Slot, Error, &Token)));
             if (!Test->TestTrue(TEXT("The checkpoint still belongs to this run."), Saved.IsValid() && Saved->Identity.RunId == RunId)) return true;
@@ -522,6 +578,8 @@ namespace MainMenuPIE
         uint64 FirstFrame = 0;
         FGuid RunId;
         FString SavedToken;
+        FString RatingToken;
+        bool bProfileReady = false;
     };
 }
 

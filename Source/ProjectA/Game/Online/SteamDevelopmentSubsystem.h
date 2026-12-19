@@ -29,6 +29,7 @@ public:
     bool IsBusy() const { return Operation != EOperation::Idle; }
     bool HasSession() const;
     bool IsReady() const;
+    FString GetLocalNickname() const;
     bool HasAuthentication(const FUniqueNetId& UserId) const;
     void ForgetAuthentication(const FUniqueNetId& UserId);
     bool IsAllowedFriend(const FUniqueNetId& UserId) const;

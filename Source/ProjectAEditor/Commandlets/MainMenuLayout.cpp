@@ -2,7 +2,9 @@
 
 #include "Brushes/SlateNoResource.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
+#include "Components/Border.h"
 #include "Components/Button.h"
+#include "Components/EditableTextBox.h"
 #include "Components/Image.h"
 #include "Components/ScaleBox.h"
 #include "Components/TextBlock.h"
@@ -27,6 +29,13 @@ namespace MainMenuLayout
         Style.NormalForeground = Ivory;
         Style.HoveredForeground = Gold;
         Style.PressedForeground = Gold;
+        if (Name == TEXT("EditProfileName"))
+        {
+            Style.Normal = FSlateRoundedBoxBrush(FLinearColor(0.02f, 0.085f, 0.08f), 3.f, Gold.CopyWithNewOpacity(0.38f), 1.f);
+            Style.Hovered = FSlateRoundedBoxBrush(FLinearColor(0.06f, 0.19f, 0.17f), 3.f, Gold, 1.f);
+            Style.Pressed = Style.Normal;
+            Button.SetToolTipText(FText::FromString(TEXT("이름을 입력하고 엔터를 눌러 저장합니다.")));
+        }
         if (Name == TEXT("Button_ConvertToSolo") || Name == TEXT("Button_ResumeSolo"))
         {
             Style.Normal = FSlateRoundedBoxBrush(FLinearColor(0.02f, 0.09f, 0.09f), 4.f, Gold, 1.f);
@@ -54,7 +63,12 @@ namespace MainMenuLayout
             Label.SetRenderScale(FVector2D(1.f, 1.48f));
         }
         Label.SetFont(Font);
-        Label.SetColorAndOpacity(Name == TEXT("Text_NewGame") ? Gold : Ivory);
+        Label.SetColorAndOpacity(Name == TEXT("Text_NewGame") || Name == TEXT("ProfileRating") ? Gold : Ivory);
+        if (Name == TEXT("ProfileName") || Name == TEXT("ProfileRank"))
+        {
+            Label.SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+            Label.SetClipping(EWidgetClipping::ClipToBounds);
+        }
         Label.SetShadowColorAndOpacity(FLinearColor(0.f, 0.012f, 0.014f, 0.75f));
         Label.SetShadowOffset(FVector2D(1.f, 2.f));
         Label.SetVisibility(ESlateVisibility::HitTestInvisible);
@@ -69,6 +83,7 @@ namespace MainMenuLayout
     {
         const FString Name = Image.GetName();
         Image.SetVisibility(ESlateVisibility::HitTestInvisible);
+        if (Name.StartsWith(TEXT("Profile"))) return;
         if (Name == TEXT("Image_Background"))
         {
             Image.SetBrushFromTexture(Landscape);
@@ -110,6 +125,26 @@ namespace MainMenuLayout
         {
             UWidget* Widget = Pair.Value;
             const FString& Name = Pair.Key;
+            if (Name == TEXT("ProfilePanel"))
+            {
+                UBorder* Panel = CastChecked<UBorder>(Widget);
+                Panel->SetBrush(FSlateRoundedBoxBrush(FLinearColor(0.003f, 0.024f, 0.025f, 0.96f), 6.f, Gold.CopyWithNewOpacity(0.8f), 1.5f));
+                Panel->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+            }
+            if (Name == TEXT("ProfileNameInput"))
+            {
+                UEditableTextBox* Input = CastChecked<UEditableTextBox>(Widget);
+                FEditableTextBoxStyle Style = Input->GetWidgetStyle();
+                Style.TextStyle.Font = FSlateFontInfo(Typeface, 22, TEXT("Default"));
+                Style.Padding = FMargin(6.f, 2.f);
+                Style.BackgroundImageNormal = FSlateRoundedBoxBrush(FLinearColor(0.02f, 0.085f, 0.08f), 3.f, Gold, 1.f);
+                Style.BackgroundImageFocused = Style.BackgroundImageHovered = Style.BackgroundImageNormal;
+                Style.ForegroundColor = Style.FocusedForegroundColor = Ivory;
+                Input->SetWidgetStyle(Style);
+                Input->SetSelectAllTextWhenFocused(true);
+                Input->SetRevertTextOnEscape(true);
+                Input->SetHintText(FText::FromString(TEXT("이름 입력 후 엔터")));
+            }
             if (UImage* Image = Cast<UImage>(Widget)) StyleImage(*Image, Landscape, Emblem, Markers);
             if (UButton* Button = Cast<UButton>(Widget)) StyleButton(*Button);
             if (UTextBlock* Label = Cast<UTextBlock>(Widget)) StyleLabel(*Label, Typeface);

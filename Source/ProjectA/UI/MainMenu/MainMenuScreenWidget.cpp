@@ -2,20 +2,39 @@
 
 #include "Components/Border.h"
 #include "Components/Button.h"
+#include "Components/EditableTextBox.h"
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
+#include "Components/WidgetSwitcher.h"
 #include "Controller/MainMenuPlayerController.h"
 #include "Engine/GameInstance.h"
 #include "Game/Development/DevelopmentCoopSubsystem.h"
+#include "Game/Online/SteamDevelopmentSubsystem.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Layout/WidgetPath.h"
+#include "Misc/ConfigCacheIni.h"
 #include "ProjectA.h"
 #include "UI/MainMenu/EncyclopediaWidget.h"
 #include "UI/MainMenu/GameModeSelectionWidget.h"
 #include "UI/MainMenu/MainMenuRootWidget.h"
 #include "UI/MainMenu/OptionsWidget.h"
 #include "UI/MainMenu/RunSurrenderWidget.h"
+
+namespace
+{
+    const TCHAR* const NameSection = TEXT("ProjectA.LocalProfile");
+    const TCHAR* const NameKey = TEXT("DisplayName");
+
+    FString SingleLineName(FString Name)
+    {
+        Name.ReplaceCharInline(TEXT('\r'), TEXT(' '));
+        Name.ReplaceCharInline(TEXT('\n'), TEXT(' '));
+        Name.ReplaceCharInline(TEXT('\t'), TEXT(' '));
+        Name.TrimStartAndEndInline();
+        return Name;
+    }
+}
 
 void UMainMenuScreenWidget::NativeOnInitialized()
 {
@@ -36,6 +55,11 @@ void UMainMenuScreenWidget::NativeOnInitialized()
     Button_Quit->OnClicked.AddUniqueDynamic(this, &UMainMenuScreenWidget::HandleQuitClicked);
     Button_ConvertToSolo->OnClicked.AddUniqueDynamic(this, &UMainMenuScreenWidget::HandleConvertToSoloClicked);
     Button_ResumeSolo->OnClicked.AddUniqueDynamic(this, &UMainMenuScreenWidget::HandleResumeSoloClicked);
+    if (EditProfileName && ProfileNameInput)
+    {
+        EditProfileName->OnClicked.AddUniqueDynamic(this, &UMainMenuScreenWidget::BeginNameEdit);
+        ProfileNameInput->OnTextCommitted.AddUniqueDynamic(this, &UMainMenuScreenWidget::CommitName);
+    }
     MenuActions = {Button_Continue, Button_Surrender, Button_NewGame, Button_Encyclopedia, Button_Options, Button_Quit};
     for (UButton* Button : MenuActions)
     {
@@ -99,10 +123,85 @@ void UMainMenuScreenWidget::NativeOnActivated()
 {
     Super::NativeOnActivated();
     URunStateSubsystem* Run = GetGameInstance()->GetSubsystem<URunStateSubsystem>();
+    if (!Run->GetLocalRatingProfileSlot().IsEmpty()) GConfig->GetString(NameSection, NameKey, LocalDisplayName, GGameUserSettingsIni);
+    LocalDisplayName = SingleLineName(LocalDisplayName);
+    if (LocalDisplayName.IsEmpty()) LocalDisplayName = TEXT("모험가");
     Run->OnRunStateChanged.RemoveAll(this);
     Run->OnRunStateChanged.AddUObject(this, &UMainMenuScreenWidget::RefreshResumeActions);
     RefreshResumeActions();
     RequestRefreshFocus();
+}
+
+void UMainMenuScreenWidget::RefreshProfile()
+{
+    if (!ProfileName || !ProfileRating || !ProfileRank
+        || !ProfileEmblem || !EditProfileName || !ProfileNameInput)
+    {
+        UE_LOG(LogProjectA, Warning, TEXT("WBP_MainMenuScreenWidget의 플레이어 프로필 바인딩을 확인해 주세요."));
+        return;
+    }
+
+    // A platform nickname is display-only. It never identifies a save, a party member or a rating profile.
+    // 플랫폼 닉네임은 표시 전용이며 저장, 파티원이나 평점 프로필 식별에 쓰지 않습니다.
+    const USteamDevelopmentSubsystem* Steam = GetGameInstance()->GetSubsystem<USteamDevelopmentSubsystem>();
+    const FString Nickname = Steam ? SingleLineName(Steam->GetLocalNickname()) : FString();
+    ProfileName->SetText(FText::FromString(Nickname.IsEmpty() ? LocalDisplayName : Nickname));
+    if (!Nickname.IsEmpty()) ProfileNameInput->SetVisibility(ESlateVisibility::Collapsed);
+    EditProfileName->SetVisibility(Nickname.IsEmpty() && !ProfileNameInput->IsVisible() ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    ProfileName->SetVisibility(ProfileNameInput->IsVisible() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+
+    const URunStateSubsystem* Run = GetGameInstance()->GetSubsystem<URunStateSubsystem>();
+    FText Error;
+    int32 Rating = 0;
+    if (!Run->ReadPlayerRating(Rating, Error))
+    {
+        ProfileEmblem->SetVisibility(ESlateVisibility::Collapsed);
+        ProfileRank->SetVisibility(ESlateVisibility::Collapsed);
+        ProfileRating->SetText(FText::FromString(Error.IsEmpty() ? TEXT("MMR —") : TEXT("MMR 불러오기 실패")));
+        if (!Error.IsEmpty()) UE_LOG(LogProjectA, Warning, TEXT("%s"), *Error.ToString());
+        return;
+    }
+    const FPlayerRatingRules& Rules = GetDefault<UProjectAPlayerRatingSettings>()->Rules;
+    const int32 Tier = Rules.GetRank(Rating).TierIndex;
+    ProfileRating->SetText(FText::Format(FText::FromString(TEXT("MMR {0}")), FText::AsNumber(Rating)));
+    ProfileRank->SetText(Rules.GetRankText(Rating));
+    ProfileRank->SetVisibility(ESlateVisibility::HitTestInvisible);
+    const bool bHasEmblem = ProfileEmblem->GetChildAt(Tier) != nullptr;
+    ProfileEmblem->SetVisibility(bHasEmblem ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    if (bHasEmblem) ProfileEmblem->SetActiveWidgetIndex(Tier);
+    else UE_LOG(LogProjectA, Warning, TEXT("메인 메뉴에 계급 %d의 문장이 없습니다."), Tier);
+}
+
+void UMainMenuScreenWidget::BeginNameEdit()
+{
+    if (!ProfileName || !ProfileNameInput) return;
+    ProfileNameInput->SetText(ProfileName->GetText());
+    ProfileName->SetVisibility(ESlateVisibility::Collapsed);
+    EditProfileName->SetVisibility(ESlateVisibility::Collapsed);
+    ProfileNameInput->SetVisibility(ESlateVisibility::Visible);
+    ProfileNameInput->SetUserFocus(GetOwningPlayer());
+}
+
+void UMainMenuScreenWidget::CommitName(const FText& Text, ETextCommit::Type Method)
+{
+    if (!ProfileNameInput->IsVisible()) return;
+    const FString Name = SingleLineName(Text.ToString());
+    const USteamDevelopmentSubsystem* Steam = GetGameInstance()->GetSubsystem<USteamDevelopmentSubsystem>();
+    if (Method == ETextCommit::OnEnter && !Name.IsEmpty()
+        && (!Steam || Steam->GetLocalNickname().IsEmpty()))
+    {
+        LocalDisplayName = Name;
+        // Keep isolated review slots out of the player's persistent settings.
+        // 별도 검증 슬롯에서는 사용자의 영구 설정에 기록하지 않습니다.
+        if (!GetGameInstance()->GetSubsystem<URunStateSubsystem>()->GetLocalRatingProfileSlot().IsEmpty())
+        {
+            GConfig->SetString(NameSection, NameKey, *LocalDisplayName, GGameUserSettingsIni);
+            GConfig->Flush(false, GGameUserSettingsIni);
+        }
+    }
+    ProfileNameInput->SetVisibility(ESlateVisibility::Collapsed);
+    RefreshProfile();
+    if (Method == ETextCommit::OnEnter || Method == ETextCommit::OnCleared) RequestRefreshFocus();
 }
 
 void UMainMenuScreenWidget::ShowSaveStatus(const FText& Message)
@@ -151,6 +250,7 @@ void UMainMenuScreenWidget::NativeOnDeactivated()
 
 void UMainMenuScreenWidget::RefreshResumeActions()
 {
+    RefreshProfile();
     RefreshSavedActions();
     if (!ManagedResumePanel || !Text_ManagedResume
         || !Button_ConvertToSolo || !Button_ResumeSolo) return;

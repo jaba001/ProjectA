@@ -5,9 +5,11 @@
 #include "MainMenuScreenWidget.generated.h"
 
 class UButton;
+class UEditableTextBox;
 class UImage;
 class UTextBlock;
 class UBorder;
+class UWidgetSwitcher;
 
 // Main menu screen widget base for blueprint button callbacks.
 // 블루프린트 버튼 콜백을 위한 메인메뉴 화면 위젯 기반 클래스입니다.
@@ -42,6 +44,24 @@ private:
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UTextBlock> Text_Title;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UWidgetSwitcher> ProfileEmblem;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UTextBlock> ProfileName;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UTextBlock> ProfileRating;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UTextBlock> ProfileRank;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UButton> EditProfileName;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UEditableTextBox> ProfileNameInput;
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UButton> Button_NewGame;
@@ -83,6 +103,15 @@ private:
     TArray<TObjectPtr<UButton>> MenuActions;
 
     void RefreshSavedActions();
+    void RefreshProfile();
+    FString LocalDisplayName;
+
+    UFUNCTION()
+    void BeginNameEdit();
+
+    UFUNCTION()
+    void CommitName(const FText& Text, ETextCommit::Type Method);
+
     void HandleSurrendered();
     void ShowSaveStatus(const FText& Message);
     void HighlightAction(UButton* Selected);

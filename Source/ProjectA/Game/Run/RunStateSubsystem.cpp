@@ -156,6 +156,19 @@ void URunStateSubsystem::SetRatingProfileSlot(const FString& Slot)
     SettledRatingProfile = FPlayerRatingProfile();
 }
 
+bool URunStateSubsystem::ReadPlayerRating(int32& OutRating, FText& OutError) const
+{
+    // The menu opens before a Run selects its profile. Reading it must not reset the last settlement.
+    // 메뉴는 Run이 프로필을 선택하기 전에 열립니다. 조회할 때 직전 정산을 초기화하지 않습니다.
+    const FString Slot = RatingSlot.IsEmpty() ? GetLocalRatingProfileSlot() : RatingSlot;
+    OutError = FText::GetEmpty();
+    if (Slot.IsEmpty()) return false;
+    FPlayerRatingProfile Profile;
+    if (!PlayerRatingProfile::Load(Slot, GetDefault<UProjectAPlayerRatingSettings>()->Rules, Profile, OutError)) return false;
+    OutRating = Profile.Rating;
+    return true;
+}
+
 bool URunStateSubsystem::CanRateRun() const
 {
     const bool bSinglePlayer = !bManagedRun && RunIdentity.RunId.IsValid() && RunIdentity.OriginalParticipants.Num() == 1;

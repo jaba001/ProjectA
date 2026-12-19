@@ -63,7 +63,9 @@ public:
     // 싱글플레이 Run이 시작 평점을 가져오고 끝날 때 한 번 정산하는 로컬 프로필입니다. 비어 있으면 Run에 평점을 매기지 않습니다.
     // 실제 프로필은 기본 저장 슬롯에서만 쓰므로 분리한 개발용 슬롯은 프로필을 바꾸지 않습니다.
     void SetRatingProfileSlot(const FString& Slot);
-    void UseLocalRatingProfile() { SetRatingProfileSlot(SaveSlot == TEXT("ProjectA_Run") ? PlayerRatingProfile::DefaultSlot : TEXT("")); }
+    FString GetLocalRatingProfileSlot() const { return SaveSlot == TEXT("ProjectA_Run") ? PlayerRatingProfile::DefaultSlot : TEXT(""); }
+    void UseLocalRatingProfile() { SetRatingProfileSlot(GetLocalRatingProfileSlot()); }
+    bool ReadPlayerRating(int32& OutRating, FText& OutError) const;
     FRunRatingView GetRunRatingView() const;
     // Choices recorded so far; they are saved with the Run and exported as one JSON history per Run.
     // 지금까지 기록한 선택이며 Run과 함께 저장하고 Run마다 JSON 기록 하나로 내보냅니다.

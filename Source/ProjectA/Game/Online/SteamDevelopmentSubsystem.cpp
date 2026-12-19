@@ -151,6 +151,12 @@ bool USteamDevelopmentSubsystem::IsReady() const
     return Identity && Identity->GetLoginStatus(0) == ELoginStatus::LoggedIn && CurrentId && *CurrentId == *LocalId && Driver && Driver->DriverClassName.ToString() == DriverPath && Driver->DriverClassNameFallback.ToString() == DriverPath;
 }
 
+FString USteamDevelopmentSubsystem::GetLocalNickname() const
+{
+    if (!IsReady()) return FString();
+    return Steam->GetIdentityInterface()->GetPlayerNickname(0).TrimStartAndEnd();
+}
+
 bool USteamDevelopmentSubsystem::HasSession() const
 {
     return bOwnsSession && Sessions && Sessions->GetNamedSession(NAME_GameSession);

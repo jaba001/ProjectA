@@ -10,6 +10,7 @@
 
 - 레벨: `Core/MainMenu` → `Core/Town`. 마을 Run 전투는 방문 마을의 전투 레벨에서, 그 밖은 시험 전장에서 한다.
 - 메인 메뉴 제목은 `UI/MainMenu/WBP_MainMenuScreenWidget`의 `Text_Title`에서 편집한다. 이어갈 싱글플레이 저장이 있으면 맨 위에 이어하기와 항복하기가 보인다.
+- 메인 메뉴 오른쪽 위에 표시 이름·계급 문장·현재 MMR이 보인다. 로컬 이름은 기본 ‘모험가’이며 ‘변경’ 후 엔터로 이 PC에 저장한다. Steam 개발 연결 시에는 로그인한 사용자의 닉네임을 표시한다.
 - 공통 UI의 글꼴·색·브러시는 `UI/Shared/DA_JourneyStyle`, 파티 편성 배치는 `UI/MainMenu/WBP_CharacterCreationWidget`에서 편집한다.
 - 메인 메뉴와 게임 중(`Esc`/`O`) 설정창은 `UI/Shared/WBP_OptionsWidget`에서 편집한다. 화면 모드·해상도는 적용 후 15초 내에 확인하지 않으면 이전 설정으로 돌아간다. `-run=BakeOptionsWidget`은 `-Replace`를 지정할 때만 기존 위젯을 덮어쓴다.
 - 파티 편성의 돌바닥·바위·풀과 황금밀밭 원경은 `Core/MainMenu` 레벨의 `PartyStage` 폴더에 있다. 풍차 속도·밀밭 바람·캐릭터 확대 시 원경 흐림은 `UI/MainMenu/PartyStage/M_WheatfieldHills`에서 조절한다.
