@@ -50,7 +50,7 @@ void AGameplayPlayerController::ServerUseTownService_Implementation(const FRunTo
         return;
     }
 
-    const FText Receipt = FText::FromString(TEXT("초보자 지원 세트 수령\n전원에게 흰색 장비 3개씩 지급했습니다."));
+    const FText Receipt = FText::FromString(TEXT("초보자 지원 세트 수령\n흰색 장비 1인당 3개"));
     ClientTownServiceResult(Receipt, true);
     for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
     {

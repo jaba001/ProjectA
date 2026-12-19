@@ -22,7 +22,8 @@ struct FGameplayViewState;
 class AGameplayPlayerController;
 struct FRunPartyMember;
 struct FRunShopBuyerView;
-struct FRunEncounterOffer;
+struct FRunSkillShopState;
+struct FRunRecoveryState;
 
 UCLASS()
 class PROJECTA_API URunEncounterWidget : public UCommonActivatableWidget
@@ -61,7 +62,9 @@ private:
     void RefreshPotionCard(int32 Index, const FGameplayViewState& View, const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer);
     void RefreshItemCard(int32 Index, int32 OfferIndex, const FGameplayViewState& View, const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer);
     void RefreshSkillCard(int32 Index, const FGameplayViewState& View, const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer);
-    void RefreshShopButtons(const FGameplayViewState& View, const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer, const FRunShopBuyerView* BuyerView, const FRunEncounterOffer* SelectedOffer, bool bItemShop, bool bService, bool bPotionShop);
+    void RefreshSkillRecovery(const FRunSkillShopState& Shop, const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer, const FRunShopBuyerView* BuyerView);
+    void RefreshReroll(const FGameplayViewState& View, const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer, bool bItemShop);
+    void RefreshService(const FRunRecoveryState& Rules, const FGameplayTag& Service, const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer, const FRunShopBuyerView* BuyerView);
     void RefreshChoiceButtons(const FGameplayViewState& View, bool bAllowRunCommands, bool bDungeonChoice);
     bool bRunCommandsAllowed = false;
     FGuid BuyerCharacterId;

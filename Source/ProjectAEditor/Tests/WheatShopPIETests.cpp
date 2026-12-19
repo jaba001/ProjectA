@@ -324,6 +324,35 @@ namespace WheatShopPIE
             return Advance(bHelmet ? EStep::Helmets : Step == EStep::Reenter ? EStep::Restored : EStep::Buy);
         }
 
+        void CheckShopAvailability(AGameplayPlayerController* Controller, URunEncounterWidget* Shop, FGameplayViewState View, int32 Index)
+        {
+            // Exercise unavailable states on a separate screen without issuing purchase requests.
+            // 별도 화면에서 실제 구매 요청 없이 구매 불가 상태를 확인합니다.
+            URunEncounterWidget* Preview = CreateWidget<URunEncounterWidget>(Controller, Shop->GetClass());
+            if (!Test->TestNotNull(TEXT("상점 상태 검사 화면"), Preview)) return;
+            UVerticalBox* List = Cast<UVerticalBox>(Preview->GetWidgetFromName(TEXT("ShopActions")));
+            if (!Test->TestNotNull(TEXT("검사용 상점의 상품 목록"), List)) return;
+            View.ItemShopState.Revision = MAX_int32;
+            Preview->RefreshEncounter(View, true);
+            UGameplayActionButton* Button = FindChild<UGameplayActionButton>(List->GetChildAt(Index));
+            if (!Test->TestNotNull(TEXT("구매 가능했던 상품의 버튼"), Button)) return;
+            Test->TestFalse(TEXT("다음 변경을 기록할 수 없는 진열은 구매를 막는다"), Button->GetIsEnabled());
+            View.ItemShopState.Revision = 1;
+            View.ShopBuyerCharacterIds.Reset();
+            Preview->RefreshEncounter(View, true);
+            Test->TestFalse(TEXT("구매 대상이 없으면 상품을 구매할 수 없다"), Button->GetIsEnabled());
+            const FName Selected = View.EncounterProgress.SelectedEncounterId;
+            FRunEncounterOffer* Offer = View.EncounterProgress.Offers.FindByPredicate([Selected](const FRunEncounterOffer& Entry) { return Entry.EncounterId == Selected; });
+            if (!Test->TestNotNull(TEXT("선택한 상점"), Offer)) return;
+            Offer->EncounterTag = FRunEncounterOffer::GetConsumableShopTag();
+            View.SkillShopState.SchemaVersion = 1;
+            Preview->RefreshEncounter(View, true);
+            UWidget* Recovery = Preview->GetWidgetFromName(TEXT("Button_ShopRecovery"));
+            UWidget* Reroll = Preview->GetWidgetFromName(TEXT("Button_ShopReroll"));
+            Test->TestTrue(TEXT("물약 상점에서 스킬 상점의 회복 버튼 숨김"), Recovery && Recovery->GetVisibility() == ESlateVisibility::Collapsed);
+            Test->TestTrue(TEXT("물약 상점에서 리롤 버튼 숨김"), Reroll && Reroll->GetVisibility() == ESlateVisibility::Collapsed);
+        }
+
         bool Visit(AGameplayPlayerController* Controller, const URunStateSubsystem* Run, URunEncounterWidget* Shop)
         {
             UWorld* World = Controller->GetWorld();
@@ -360,6 +389,7 @@ namespace WheatShopPIE
                 }
                 if (!Test->TestTrue(TEXT("Stock has a weapon affordable alongside one reroll."), Selected != INDEX_NONE)) return End();
                 Purchase = Stock.Offers[Selected];
+                CheckShopAvailability(Controller, Shop, View, Selected);
                 ExpectedGold = Buyer->Gold - Purchase.Item.Price;
                 ExpectedItems = Buyer->Items.Num() + 1;
                 ExpectedRevision = Stock.Revision + 1;
@@ -407,8 +437,12 @@ namespace WheatShopPIE
             if (!Test->TestEqual(TEXT("Each stock action advances its revision exactly once."), Stock.Revision, ExpectedRevision)) return End();
             if (Step == EStep::Purchased)
             {
-                const FRunItemShopOffer* Sold = Stock.Offers.FindByPredicate([this](const FRunItemShopOffer& Offer) { return Offer.OfferId == Purchase.OfferId; });
-                if (!Test->TestTrue(TEXT("The selected offer is sold."), Sold && Sold->bSold)) return End();
+                const int32 Sold = Stock.Offers.IndexOfByPredicate([this](const FRunItemShopOffer& Offer) { return Offer.OfferId == Purchase.OfferId; });
+                if (!Test->TestTrue(TEXT("선택한 상품이 판매됨"), Sold != INDEX_NONE && Stock.Offers[Sold].bSold)) return End();
+                UGameplayActionButton* Button = FindChild<UGameplayActionButton>(List->GetChildAt(Sold));
+                const UTextBlock* Caption = Button ? Cast<UTextBlock>(Button->GetContent()) : nullptr;
+                Test->TestTrue(TEXT("이미 구매한 상품은 재구매 불가"), Button && !Button->GetIsEnabled());
+                Test->TestTrue(TEXT("구매한 행에는 품절로 표시"), Caption && Caption->GetText().ToString() == TEXT("품절"));
                 if (!Capture(World, TEXT("02_Purchased"))) return End();
                 FText Error;
                 Hand = RunEquipmentRules::CanDrop(*Buyer, ExpectedItems - 1, URunEquipmentCatalog::GetWeaponSlot(0), Error) ? 0 : 1;
