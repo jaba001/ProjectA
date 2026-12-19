@@ -40,6 +40,7 @@ namespace
 
         ~FCheckpointStorageFixture()
         {
+            FRunCheckpointStorage::ClearFailuresForTesting();
             UGameplayStatics::DeleteGameInSlot(Slot, 0);
         }
 
@@ -114,10 +115,10 @@ namespace
                 FCombatCheckpointUnit& Unit = Checkpoint.Units[Index];
                 Unit.RoundUnitId = Index + 1;
                 Unit.MP = Unit.MaxMP;
-                        FCombatCheckpointRoundPlan& Plan = Checkpoint.RoundPlans.AddDefaulted_GetRef();
+                FCombatCheckpointRoundPlan& Plan = Checkpoint.RoundPlans.AddDefaulted_GetRef();
                 Plan.UnitId = Unit.RoundUnitId;
                 Plan.Command.UnitId = Unit.RoundUnitId;
-                        Plan.bReady = Index != 0;
+                Plan.bReady = Index != 0;
                 if (Unit.Team == ETeam::Player)
                 {
                     FCombatRoundSkill Skill;
@@ -696,6 +697,58 @@ bool FCombatRoundCheckpointReadyCommitTest::RunTest(const FString& Parameters)
     Invalidated.RoundPlans[0].bReady = false;
     TestTrue(TEXT("Editing readiness commits its invalidation"), Fixture.Run->CommitCombatCheckpoint(Invalidated, Error));
     TestTrue(TEXT("Reload sees the invalidation instead of an obsolete ready plan"), Restored->LoadStandaloneCheckpoint(Error) && !Restored->GetCombatCheckpoint().RoundPlans[0].bReady);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAutoStartCheckpointTest, "ProjectA.Checkpoint.AutoStartConfirmation",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FAutoStartCheckpointTest::RunTest(const FString& Parameters)
+{
+    FCheckpointStorageFixture Fixture;
+    FText Error;
+    if (!TestTrue(TEXT("자동 전투 저장 준비"), Fixture.Initialize(Error))) return false;
+    FCombatCheckpointData Ready = Fixture.MakeRoundCheckpoint();
+    for (FCombatCheckpointRoundPlan& Plan : Ready.RoundPlans)
+    {
+        Plan.bReady = true;
+        Plan.Command.SkillId = NAME_None;
+        Plan.Command.TargetUnitId = INDEX_NONE;
+    }
+    if (!TestTrue(TEXT("전원 준비 상태를 처음 저장"), Fixture.Run->CommitCombatCheckpoint(Ready, Error))) return false;
+    TArray<uint8> Original = Fixture.ReadBytes();
+    if (!TestFalse(TEXT("최초 파일이 비어 있지 않음"), Original.IsEmpty())) return false;
+    FCombatCheckpointData Confirmation = Ready;
+    ++Confirmation.Revision;
+    if (!TestTrue(TEXT("변경 없는 자동 전투 시작 확인"), Fixture.Run->CommitCombatCheckpoint(Confirmation, Error, true))) return false;
+    if (GIsEditor)
+    {
+        if (!TestTrue(TEXT("에디터에서는 새 파일과 다음 번호로 확정"), Original != Fixture.ReadBytes() && SameCheckpoint(Fixture.Run->GetCombatCheckpoint(), Confirmation))) return false;
+        Original = Fixture.ReadBytes();
+        Ready = Confirmation;
+        ++Confirmation.Revision;
+    }
+    else if (!TestTrue(TEXT("기존 파일과 확정 번호를 유지"), Original == Fixture.ReadBytes() && SameCheckpoint(Fixture.Run->GetCombatCheckpoint(), Ready))) return false;
+    AddExpectedMessagePlain(TEXT("Checkpoint save failed by test injection"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+    FCombatCheckpointData Changed = Confirmation;
+    --Changed.Units[0].HP;
+    FRunCheckpointStorage::FailNextWriteForTesting();
+    TestFalse(TEXT("체력이 달라지면 기록 실패를 무시하지 않음"), Fixture.Run->CommitCombatCheckpoint(Changed, Error, true));
+    TestTrue(TEXT("실패한 변경은 디스크와 메모리에 반영하지 않음"), Original == Fixture.ReadBytes() && SameCheckpoint(Fixture.Run->GetCombatCheckpoint(), Ready));
+    if (!TestTrue(TEXT("체력 변경을 다시 기록"), Fixture.Run->CommitCombatCheckpoint(Changed, Error, true))) return false;
+    TestTrue(TEXT("재시도 뒤 다음 번호로 확정"), SameCheckpoint(Fixture.Run->GetCombatCheckpoint(), Changed) && Fixture.Run->GetSaveError().IsEmpty());
+    const TArray<uint8> Updated = Fixture.ReadBytes();
+    if (!TestTrue(TEXT("같은 시험 슬롯에 이전 상태를 복원"), FFileHelper::SaveArrayToFile(Original, *FRunCheckpointStorage::GetSlotPath(Fixture.Slot)))) return false;
+    FCombatCheckpointData Retry = Changed;
+    ++Retry.Revision;
+    FRunCheckpointStorage::FailNextWriteForTesting();
+    TestFalse(TEXT("메모리와 달라진 파일을 그대로 승인하지 않음"), Fixture.Run->CommitCombatCheckpoint(Retry, Error, true));
+    TestTrue(TEXT("쓰기 실패 시 이전 파일 유지"), Fixture.ReadBytes() == Original && Updated != Original);
+    if (!TestTrue(TEXT("시험 슬롯 제거"), UGameplayStatics::DeleteGameInSlot(Fixture.Slot, 0))) return false;
+    TestTrue(TEXT("파일이 없으면 같은 계획도 다시 기록"), Fixture.Run->CommitCombatCheckpoint(Retry, Error, true) && !Fixture.ReadBytes().IsEmpty());
+    TestTrue(TEXT("복원한 파일에 새 저장 번호 반영"), SameCheckpoint(Fixture.Run->GetCombatCheckpoint(), Retry));
+    ++Retry.Revision;
+    TestTrue(TEXT("일반 저장은 동일한 계획도 새로 기록"), Fixture.Run->CommitCombatCheckpoint(Retry, Error) && SameCheckpoint(Fixture.Run->GetCombatCheckpoint(), Retry));
     return true;
 }
 

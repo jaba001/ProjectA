@@ -27,6 +27,21 @@ namespace
     bool bFailNextDelete = false;
 #endif
 
+#if PLATFORM_WINDOWS
+    bool ReadSlotHandle(HANDLE Handle, TArray<uint8>& Bytes, int32 ExpectedSize = INDEX_NONE)
+    {
+        BY_HANDLE_FILE_INFORMATION Info;
+        LARGE_INTEGER Size;
+        if (!::GetFileInformationByHandle(Handle, &Info) || (Info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY))) return false;
+        if (!::GetFileSizeEx(Handle, &Size) || Size.QuadPart <= 0
+            || Size.QuadPart > MaximumSaveBytes) return false;
+        if (ExpectedSize != INDEX_NONE && Size.QuadPart != ExpectedSize) return false;
+        Bytes.SetNumUninitialized(static_cast<int32>(Size.QuadPart));
+        DWORD ReadBytes = 0;
+        return ::ReadFile(Handle, Bytes.GetData(), static_cast<DWORD>(Bytes.Num()), &ReadBytes, nullptr) && ReadBytes == static_cast<DWORD>(Bytes.Num());
+    }
+#endif
+
     FString MakeConfirmationToken(const FString& Slot, const TArray<uint8>& Bytes)
     {
         return Slot + TEXT(":") + FSHA1::HashBuffer(Bytes.GetData(), Bytes.Num()).ToString();
@@ -190,6 +205,26 @@ USaveGame* FRunCheckpointStorage::Load(const FString& Slot, FText& OutError, FSt
     return Save;
 }
 
+bool FRunCheckpointStorage::MatchesSavedBytes(USaveGame* SaveGame, const FString& Slot)
+{
+#if PLATFORM_WINDOWS
+    if (!IsSafeSlotName(Slot) || !IsValid(SaveGame)) return false;
+    TArray<uint8> Candidate;
+    if (!UGameplayStatics::SaveGameToMemory(SaveGame, Candidate) || Candidate.IsEmpty()
+        || Candidate.Num() > MaximumSaveBytes) return false;
+    // Check the real slot without loading or migrating it, excluding concurrent writes and replacement.
+    // 로드나 변환을 거치지 않고 동시 쓰기와 교체를 차단한 상태에서 실제 슬롯과 대조합니다.
+    HANDLE Handle = ::CreateFileW(*ToWindowsApiPath(GetSlotPath(Slot)), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (Handle == INVALID_HANDLE_VALUE) return false;
+    TArray<uint8> Existing;
+    const bool bMatches = ReadSlotHandle(Handle, Existing, Candidate.Num()) && Existing == Candidate;
+    ::CloseHandle(Handle);
+    return bMatches;
+#else
+    return false;
+#endif
+}
+
 bool FRunCheckpointStorage::DeleteIfUnchanged(const FString& Slot, const FString& ExpectedToken, FText& OutError)
 {
     if (ProjectARandom::IsBalanceSimulation()) return false;
@@ -205,35 +240,20 @@ bool FRunCheckpointStorage::DeleteIfUnchanged(const FString& Slot, const FString
     HANDLE Handle = ::CreateFileW(*ToWindowsApiPath(Path), GENERIC_READ | DELETE, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (Handle == INVALID_HANDLE_VALUE) return false;
     bool bDeleted = false;
-    LARGE_INTEGER Size;
-    BY_HANDLE_FILE_INFORMATION Info;
-    if (::GetFileInformationByHandle(Handle, &Info) && !(Info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) && ::GetFileSizeEx(Handle, &Size) && Size.QuadPart > 0 && Size.QuadPart <= MaximumSaveBytes)
+    TArray<uint8> Bytes;
+    if (ReadSlotHandle(Handle, Bytes))
     {
-        TArray<uint8> Bytes;
-        Bytes.SetNumUninitialized(static_cast<int32>(Size.QuadPart));
-        DWORD ReadBytes = 0;
-        if (::ReadFile(Handle, Bytes.GetData(), static_cast<DWORD>(Bytes.Num()), &ReadBytes, nullptr) && ReadBytes == static_cast<DWORD>(Bytes.Num()))
+        if (MakeConfirmationToken(Slot, Bytes) != ExpectedToken)
         {
-            if (MakeConfirmationToken(Slot, Bytes) != ExpectedToken)
-            {
-                OutError = NSLOCTEXT("RunCheckpoint", "DeleteChanged", "확인 후 저장이 변경되었습니다. 최신 진행을 확인한 뒤 다시 포기해 주세요.");
-            }
-            else
-            {
-                bool bAllowDelete = true;
+            OutError = FText::FromString(TEXT("확인 후 저장이 변경되었습니다. 최신 진행을 확인한 뒤 다시 포기해 주세요."));
+        }
 #if WITH_DEV_AUTOMATION_TESTS
-                if (bFailNextDelete)
-                {
-                    bFailNextDelete = false;
-                    bAllowDelete = false;
-                }
+        else if (bFailNextDelete) bFailNextDelete = false;
 #endif
-                if (bAllowDelete)
-                {
-                    FILE_DISPOSITION_INFO Disposition = { 1 };
-                    bDeleted = ::SetFileInformationByHandle(Handle, FileDispositionInfo, &Disposition, sizeof(Disposition)) != 0;
-                }
-            }
+        else
+        {
+            FILE_DISPOSITION_INFO Disposition = { 1 };
+            bDeleted = ::SetFileInformationByHandle(Handle, FileDispositionInfo, &Disposition, sizeof(Disposition)) != 0;
         }
     }
     ::CloseHandle(Handle);
@@ -243,6 +263,12 @@ bool FRunCheckpointStorage::DeleteIfUnchanged(const FString& Slot, const FString
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
+void FRunCheckpointStorage::ClearFailuresForTesting()
+{
+    bFailNextWrite = false;
+    bFailNextDelete = false;
+}
+
 void FRunCheckpointStorage::FailNextWriteForTesting()
 {
     bFailNextWrite = true;

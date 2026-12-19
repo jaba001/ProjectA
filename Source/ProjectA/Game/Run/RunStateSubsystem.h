@@ -198,7 +198,7 @@ public:
     // 저장을 기록하거나 삭제하지 않고 개발용 방의 일시적인 상태만 비웁니다.
     void ResetDevelopmentRun();
     const FText& GetSaveError() const { return SaveError; }
-    bool CommitCombatCheckpoint(const FCombatCheckpointData& Checkpoint, FText& OutError);
+    bool CommitCombatCheckpoint(const FCombatCheckpointData& Checkpoint, FText& OutError, bool bConfirmAutoStart = false);
     const FCombatCheckpointData& GetCombatCheckpoint() const { return CombatCheckpoint; }
     bool HasCombatCheckpoint() const { return CombatCheckpoint.Revision > 0; }
     bool IsCheckpointSavingEnabled() const { return bCheckpointSaving; }
@@ -233,10 +233,17 @@ private:
     TStrongObjectPtr<URunSaveGame> ReadContinuableSave(bool bStandaloneOnly, FText& OutError, FString* OutToken = nullptr) const;
     TStrongObjectPtr<URunSaveGame> ReadSurrenderCandidate(FString& OutToken, FText& OutError) const;
     bool LoadCheckpointInternal(bool bStandaloneOnly, FText& OutError);
-    URunSaveGame* CreateSaveData() const;
+    URunSaveGame* CreateSaveData(const FCombatCheckpointData* PendingCheckpoint = nullptr) const;
     URunSaveGame* CreateInitialSaveData(const TArray<FRunPartyMember>& Members, const FRunIdentityData& Identity, FText& OutError) const;
-    bool WriteSaveData(URunSaveGame* Save, FText& OutError);
-    bool CommitSaveCandidate(URunSaveGame* Save, FText& OutError, bool bRequirePersistence = false);
+    enum class ESavePolicy : uint8
+    {
+        FollowRun,
+        RequireWrite,
+        ConfirmAutoStart
+    };
+
+    bool WriteSaveData(URunSaveGame* Save, FText& OutError, ESavePolicy Policy = ESavePolicy::FollowRun);
+    bool CommitSaveCandidate(URunSaveGame* Save, FText& OutError, ESavePolicy Policy = ESavePolicy::FollowRun);
     void ApplySaveData(const URunSaveGame* Save, bool bResetPendingReward = true);
     void RetainValidationAssets();
     // Reset every in-memory Run field shared by all Run teardown paths; callers broadcast.

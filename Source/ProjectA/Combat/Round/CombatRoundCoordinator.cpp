@@ -582,7 +582,9 @@ bool ACombatRoundCoordinator::PersistPlanningCheckpoint(FText& OutError) const
     FCombatCheckpointData Checkpoint;
     const bool bCaptured = CapturePlanningCheckpoint(Checkpoint, OutError);
     const double Captured = FPlatformTime::Seconds();
-    const bool bCommitted = bCaptured && Run->CommitCombatCheckpoint(Checkpoint, OutError);
+    const bool bConfirmAutoStart = bAutoBattle && GetNetMode() == NM_Standalone
+        && Run->HasCombatCheckpoint() && !Run->IsManagedRun();
+    const bool bCommitted = bCaptured && Run->CommitCombatCheckpoint(Checkpoint, OutError, bConfirmAutoStart);
     UE_LOG(LogProjectA, Log, TEXT("[Perf] Planning checkpoint Capture=%.1fms Commit=%.1fms Saved=%d / 준비 체크포인트 저장 시간"), (Captured - Started) * 1000.0, (FPlatformTime::Seconds() - Captured) * 1000.0, bCommitted ? 1 : 0);
     return bCommitted;
 }

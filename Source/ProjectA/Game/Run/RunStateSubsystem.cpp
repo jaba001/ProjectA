@@ -702,7 +702,7 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
     return true;
 }
 
-URunSaveGame* URunStateSubsystem::CreateSaveData() const
+URunSaveGame* URunStateSubsystem::CreateSaveData(const FCombatCheckpointData* PendingCheckpoint) const
 {
     URunSaveGame* Save = NewObject<URunSaveGame>();
     Save->Version = FRunSaveFormat::Select(bManagedRun, RunIdentity.Origin, Phase);
@@ -725,11 +725,11 @@ URunSaveGame* URunStateSubsystem::CreateSaveData() const
     Save->Result = LastResult;
     Save->CombatReport = CombatReport;
     Save->Catalog = FSoftObjectPath(PartyDefinition);
-    if (Phase == ERunPhase::Combat) Save->CombatCheckpoint = CombatCheckpoint;
+    if (Phase == ERunPhase::Combat) Save->CombatCheckpoint = PendingCheckpoint ? *PendingCheckpoint : CombatCheckpoint;
     return Save;
 }
 
-bool URunStateSubsystem::WriteSaveData(URunSaveGame* Save, FText& OutError)
+bool URunStateSubsystem::WriteSaveData(URunSaveGame* Save, FText& OutError, ESavePolicy Policy)
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(ProjectA_RunSave);
     const double Started = FPlatformTime::Seconds();
@@ -753,6 +753,22 @@ bool URunStateSubsystem::WriteSaveData(URunSaveGame* Save, FText& OutError)
             UE_LOG(LogProjectA, Warning, TEXT("[RunState] Unmanaged Run attempted to write a managed save format (version %d)."), Save->Version);
             OutError = NSLOCTEXT("RunCheckpoint", "ManagedLease", "현재 관리 Run Host의 유효한 실행 lease가 있어야 저장할 수 있습니다.");
             return false;
+        }
+        // Editor serialization generates new text keys on every pass, so use the regular write path there.
+        // 에디터에서는 직렬화할 때마다 새 텍스트 키를 만들므로 일반 쓰기 경로를 사용합니다.
+        if (Policy == ESavePolicy::ConfirmAutoStart && !GIsEditor
+            && HasCombatCheckpoint())
+        {
+            // Auto battle starts ready. Only reuse a byte-identical, already durable boundary.
+            // 자동 전투는 전원 준비 상태로 시작합니다. 이미 확정한 저장 전체가 바이트 단위로 같을 때만 재사용합니다.
+            const int64 NextRevision = Save->CombatCheckpoint.Revision;
+            Save->CombatCheckpoint.Revision = CombatCheckpoint.Revision;
+            if (FRunCheckpointStorage::MatchesSavedBytes(Save, SaveSlot))
+            {
+                UE_LOG(LogProjectA, Log, TEXT("[Perf] AutoStartCheckpoint ReusedRevision=%lld / 자동 전투 시작 저장 일치"), CombatCheckpoint.Revision);
+                return true;
+            }
+            Save->CombatCheckpoint.Revision = NextRevision;
         }
         return FRunCheckpointStorage::Save(Save, SaveSlot, OutError);
     }
@@ -791,7 +807,7 @@ bool URunStateSubsystem::SaveCheckpoint(FText& OutError)
     return true;
 }
 
-bool URunStateSubsystem::CommitSaveCandidate(URunSaveGame* Save, FText& OutError, bool bRequirePersistence)
+bool URunStateSubsystem::CommitSaveCandidate(URunSaveGame* Save, FText& OutError, ESavePolicy Policy)
 {
     if (Phase == ERunPhase::Combat
         && (Save->Phase == ERunPhase::Result || Save->Phase == ERunPhase::Map)
@@ -804,7 +820,7 @@ bool URunStateSubsystem::CommitSaveCandidate(URunSaveGame* Save, FText& OutError
     // Memory-only Runs preserve the difficulty selection boundary.
     // 메모리 전용 Run도 난이도 선택 경계를 유지합니다.
     const FRunProgressView Progress{Save->Nodes, Save->CompletedNodes, Save->CurrentNode, Save->CurrentEncounter, Save->Phase, Save->Result};
-    const bool bWriteCheckpoint = bCheckpointSaving || bRequirePersistence;
+    const bool bWriteCheckpoint = bCheckpointSaving || Policy != ESavePolicy::FollowRun;
     if (!bWriteCheckpoint && !RunPveDifficulty::Validate(Save->TargetRun, Progress, OutError))
     {
         SaveError = OutError;
@@ -812,7 +828,7 @@ bool URunStateSubsystem::CommitSaveCandidate(URunSaveGame* Save, FText& OutError
     }
     // Preserve memory-only runs while publishing persistent mutations only after validation and writing succeed.
     // 메모리 전용 Run의 동작을 유지하며 영속 변경은 검증과 저장이 성공한 뒤에만 공개합니다.
-    if (bWriteCheckpoint && !WriteSaveData(Save, OutError))
+    if (bWriteCheckpoint && !WriteSaveData(Save, OutError, Policy))
     {
         SaveError = OutError;
         return false;
@@ -827,14 +843,13 @@ bool URunStateSubsystem::CommitSaveCandidate(URunSaveGame* Save, FText& OutError
     return true;
 }
 
-bool URunStateSubsystem::CommitCombatCheckpoint(const FCombatCheckpointData& Checkpoint, FText& OutError)
+bool URunStateSubsystem::CommitCombatCheckpoint(const FCombatCheckpointData& Checkpoint, FText& OutError, bool bConfirmAutoStart)
 {
     OutError = NSLOCTEXT("RunCheckpoint", "PlanningBoundary", "현재 전투의 유효한 준비 계획과 저장 권한이 필요합니다. 저장 실패 시 준비 완료를 확정하지 않습니다.");
     SaveError = OutError;
     if (!bCheckpointSaving || !CanMutateManagedRun() || Phase != ERunPhase::Combat || LastResult != ECombatResult::None || Checkpoint.SchemaVersion != UCombatCheckpointLibrary::CurrentSchemaVersion || Checkpoint.NodeId != CurrentNodeId || Checkpoint.EncounterId != CurrentEncounterId || !FRunIdentityData::StaticStruct()->CompareScriptStruct(&RunIdentity, &Checkpoint.Identity, 0)) return false;
     if (Checkpoint.Revision != CombatCheckpoint.Revision + 1 || (HasCombatCheckpoint() && Checkpoint.AttemptId != CombatCheckpoint.AttemptId)) return false;
-    TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
-    Save->CombatCheckpoint = Checkpoint;
+    TStrongObjectPtr<URunSaveGame> Save(CreateSaveData(&Checkpoint));
     for (FRunPartyMember& Member : Save->Party)
     {
         if (!Member.bCreated) continue;
@@ -846,7 +861,7 @@ bool URunStateSubsystem::CommitCombatCheckpoint(const FCombatCheckpointData& Che
             Member.Consumables = Unit->Consumables;
         }
     }
-    return CommitSaveCandidate(Save.Get(), OutError, true);
+    return CommitSaveCandidate(Save.Get(), OutError, bConfirmAutoStart ? ESavePolicy::ConfirmAutoStart : ESavePolicy::RequireWrite);
 }
 
 bool URunStateSubsystem::ValidateCheckpointHost(const FRunAccountId& AccountId, FText& OutError) const
@@ -1506,7 +1521,7 @@ bool URunStateSubsystem::InitializeIdentifiedRun(const TArray<FRunPartyMember>& 
     // Start the log after the Run froze its catalogs and generated the starting items.
     // Run이 카탈로그를 고정하고 시작 아이템을 생성한 뒤에 기록을 시작합니다.
     RunChoiceLog::Begin(*Save);
-    return CommitSaveCandidate(Save.Get(), OutError, bRequirePersistence);
+    return CommitSaveCandidate(Save.Get(), OutError, bRequirePersistence ? ESavePolicy::RequireWrite : ESavePolicy::FollowRun);
 }
 
 bool URunStateSubsystem::CanStartNode(FName NodeId) const
