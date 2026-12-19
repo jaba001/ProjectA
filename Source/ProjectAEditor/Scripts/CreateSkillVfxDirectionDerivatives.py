@@ -7,7 +7,8 @@ import unreal
 
 ROOT = Path(unreal.Paths.project_dir()).resolve()
 SPEC = json.loads(Path(__file__).with_name("DrGameSkillSpecs.json").read_text(encoding="utf-8"))
-AUTHOR = "-SkillVfxDirectionAuthor" in unreal.SystemLibrary.get_command_line()
+SWITCHES = unreal.SystemLibrary.parse_command_line(unreal.SystemLibrary.get_command_line())[1]
+AUTHOR = "SkillVfxDirectionAuthor" in SWITCHES
 ASSETS = unreal.EditorAssetLibrary
 OWNER_KEY = "ProjectA.SkillVfxDirection"
 OWNER = "ModuleSpace.v1"

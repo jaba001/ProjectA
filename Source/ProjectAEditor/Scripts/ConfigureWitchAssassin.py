@@ -95,6 +95,7 @@ def skill_montage(skill):
 
 
 def configure():
+    switches = unreal.SystemLibrary.parse_command_line(unreal.SystemLibrary.get_command_line())[1]
     definitions = load(ROOT + "/Blueprint/DataAsset/Parties/DA_VerticalSliceParty").get_editor_property("professions")
     require(all(definitions[unreal.Name(name)].get_editor_property("appearance_catalog") is None for name in ["Mage", "Rogue"]), "Shared outfit customization is active; use ConfigureRogAppearance.py to preserve the current profession appearance")
     source_unit = load(ROOT + "/Blueprint/Unit/BP_PlayerUnit")
@@ -122,7 +123,11 @@ def configure():
                 require(ASSETS.save_loaded_asset(asset, only_if_is_dirty=False), "Could not save normalized Witch import")
             witch_rigs(source_mesh, mesh, directory, suffix)
             policy = {"target_root": "rig", "target_pelvis": "DEF-spine"}
-        converted = retarget(source_mesh, mesh, directory, suffix, inputs, report=REPORT, force_rebuild=profession == "Mage" and "-WitchRebuildRetargets" in unreal.SystemLibrary.get_command_line(), anim_blueprint_sources=animation_sources().values(), mirror_path=mirrored_path, output_path=retarget_output_path, save_asset=save, **policy)
+        rebuild = profession == "Mage" and "WitchRebuildRetargets" in switches
+        converted = retarget(
+            source_mesh, mesh, directory, suffix, inputs, report=REPORT, force_rebuild=rebuild, anim_blueprint_sources=animation_sources().values(),
+            mirror_path=mirrored_path, output_path=retarget_output_path, save_asset=save, **policy,
+        )
         animation = converted[source_animation]
         require(HELPER.remove_legacy_foot_ik(animation), "Could not remove incompatible Manny foot rig")
         require(HELPER.ensure_output_slot(animation, "DefaultSlot"), "Missing montage output")

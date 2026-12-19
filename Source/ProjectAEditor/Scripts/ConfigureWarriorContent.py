@@ -174,15 +174,20 @@ def configure():
     enemy_mesh, enemy_skeleton = project_mesh(ENEMY_SOURCE)
     source_mesh = load("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple")
     source_abp = load(UNARMED_SOURCE + "/ABP_Unarmed")
-    warrior_retargets = retarget(source_mesh, warrior_mesh, WARRIOR_RIGS, "_Warrior", [source_abp] + montages, report=REPORT, force_rebuild="-WarriorRebuildRetargets" in unreal.SystemLibrary.get_command_line(), anim_blueprint_sources=animation_sources().values(), mirror_path=mirrored_path, output_path=retarget_output_path, save_asset=save)
-    enemy_retargets = retarget(source_mesh, enemy_mesh, ENEMY_RIGS, "_SwordEnemy", [source_abp] + montages, report=REPORT, force_rebuild="-WarriorRebuildRetargets" in unreal.SystemLibrary.get_command_line(), anim_blueprint_sources=animation_sources().values(), mirror_path=mirrored_path, output_path=retarget_output_path, save_asset=save)
+    switches = unreal.SystemLibrary.parse_command_line(unreal.SystemLibrary.get_command_line())[1]
+    retarget_options = {
+        "report": REPORT, "force_rebuild": "WarriorRebuildRetargets" in switches, "anim_blueprint_sources": animation_sources().values(),
+        "mirror_path": mirrored_path, "output_path": retarget_output_path, "save_asset": save,
+    }
+    warrior_retargets = retarget(source_mesh, warrior_mesh, WARRIOR_RIGS, "_Warrior", [source_abp] + montages, **retarget_options)
+    enemy_retargets = retarget(source_mesh, enemy_mesh, ENEMY_RIGS, "_SwordEnemy", [source_abp] + montages, **retarget_options)
     for animation in [warrior_retargets[source_abp], enemy_retargets[source_abp]]:
         require(HELPER.remove_legacy_foot_ik(animation), "Could not remove the incompatible Manny foot rig")
         require(HELPER.ensure_output_slot(animation, "DefaultSlot"), "Montage output slot is missing")
         save(animation)
     source_attack = load(SWORD_SOURCE)
     source_recovery = load(SWORD_RECOVERY_SOURCE)
-    sword_retargets = retarget(load(SWORD_SOURCE_MESH), warrior_mesh, WARRIOR_RIGS, SWORD_SUFFIX, [source_attack, source_recovery], report=REPORT, force_rebuild="-WarriorRebuildRetargets" in unreal.SystemLibrary.get_command_line(), anim_blueprint_sources=animation_sources().values(), mirror_path=mirrored_path, output_path=retarget_output_path, save_asset=save)
+    sword_retargets = retarget(load(SWORD_SOURCE_MESH), warrior_mesh, WARRIOR_RIGS, SWORD_SUFFIX, [source_attack, source_recovery], **retarget_options)
     attack = sword_retargets[source_attack]
     recovery = sword_retargets[source_recovery]
     montage_path = WARRIOR_MONTAGE
@@ -196,7 +201,7 @@ def configure():
     require(HELPER.configure_sword_montage(montage, attack, recovery, SWORD_RECOVERY_START_SECONDS), "Could not configure Kwang attack and recovery")
     require(list(HELPER.get_montage_animations(montage)) == [attack, recovery], "Sword montage must play Kwang attack and recovery")
     save(montage)
-    enemy_sword = retarget(warrior_mesh, enemy_mesh, ENEMY_RIGS, "_Sword", [montage], report=REPORT, force_rebuild="-WarriorRebuildRetargets" in unreal.SystemLibrary.get_command_line(), anim_blueprint_sources=animation_sources().values(), mirror_path=mirrored_path, output_path=retarget_output_path, save_asset=save)[montage]
+    enemy_sword = retarget(warrior_mesh, enemy_mesh, ENEMY_RIGS, "_Sword", [montage], **retarget_options)[montage]
     enemy_attack = load(mirrored_path(SWORD_SOURCE, SWORD_SUFFIX + "_Sword"))
     enemy_recovery = load(mirrored_path(SWORD_RECOVERY_SOURCE, SWORD_SUFFIX + "_Sword"))
     require(HELPER.configure_sword_montage(enemy_sword, enemy_attack, enemy_recovery, SWORD_RECOVERY_START_SECONDS), "Could not configure enemy Kwang attack and recovery")

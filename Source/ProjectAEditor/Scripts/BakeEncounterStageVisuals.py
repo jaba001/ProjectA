@@ -5,7 +5,8 @@ import unreal
 
 
 ASSET = '/Game/User_JeHoon/Blueprint/DataAsset/Encounters/DA_EncounterStageVisuals'
-OVERWRITE = '-EncounterVisualsOverwrite' in unreal.SystemLibrary.get_command_line()
+SWITCHES = unreal.SystemLibrary.parse_command_line(unreal.SystemLibrary.get_command_line())[1]
+OVERWRITE = 'EncounterVisualsOverwrite' in SWITCHES
 assets = unreal.EditorAssetLibrary
 catalog = assets.load_asset(ASSET) if assets.does_asset_exist(ASSET) else None
 if catalog and not OVERWRITE:

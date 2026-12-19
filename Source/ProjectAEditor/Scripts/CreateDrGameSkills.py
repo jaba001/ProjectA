@@ -14,12 +14,26 @@ from RetiredSkillContent import REMOVED_SKILL_IDS, REMOVED_SKILL_PATHS
 
 ROOT = Path(unreal.Paths.project_dir()).resolve()
 SPEC = json.loads(Path(__file__).with_name("DrGameSkillSpecs.json").read_text(encoding="utf-8"))
-VERIFY = "-DrGameSkillsVerifyOnly" in unreal.SystemLibrary.get_command_line()
-ADD_CLASSIFICATION_TAGS = "-DrGameSkillsAddClassificationTags" in unreal.SystemLibrary.get_command_line()
-UPDATE_VFX_DIRECTIONS = "-DrGameSkillsUpdateVfxDirections" in unreal.SystemLibrary.get_command_line()
-ENABLE_CHAIN = "-DrGameSkillsEnableChain" in unreal.SystemLibrary.get_command_line()
-UPDATE_CHAIN_TIMING = "-DrGameSkillsUpdateChainTiming" in unreal.SystemLibrary.get_command_line()
-REPAIR_CHAIN_WRITE = "-DrGameSkillsRepairChainWrite" in unreal.SystemLibrary.get_command_line()
+COMMAND_LINE = unreal.SystemLibrary.get_command_line()
+_, SWITCHES, OPTIONS = unreal.SystemLibrary.parse_command_line(COMMAND_LINE)
+VERIFY = "-DrGameSkillsVerifyOnly" in COMMAND_LINE
+
+
+def migration_switch(name):
+    if name in SWITCHES:
+        return True
+    # Reject malformed migration flags before falling back to package creation.
+    # 잘못된 갱신 옵션 때문에 기본 패키지 생성으로 넘어가지 않도록 미리 거절합니다.
+    if not VERIFY and any(key.lstrip("-").startswith(name) for key in (*SWITCHES, *OPTIONS)):
+        raise ValueError(f"갱신 옵션은 -{name} 형식으로만 지정할 수 있습니다.")
+    return False
+
+
+ADD_CLASSIFICATION_TAGS = migration_switch("DrGameSkillsAddClassificationTags")
+UPDATE_VFX_DIRECTIONS = migration_switch("DrGameSkillsUpdateVfxDirections")
+ENABLE_CHAIN = migration_switch("DrGameSkillsEnableChain")
+UPDATE_CHAIN_TIMING = migration_switch("DrGameSkillsUpdateChainTiming")
+REPAIR_CHAIN_WRITE = migration_switch("DrGameSkillsRepairChainWrite")
 ASSETS = unreal.EditorAssetLibrary
 TOOLS = unreal.AssetToolsHelpers.get_asset_tools()
 OWNER_KEY = "ProjectA.DrGameSkills"

@@ -38,8 +38,9 @@ ASSETS = unreal.EditorAssetLibrary
 ACTORS = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 LEVELS = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 COMMAND_LINE = unreal.SystemLibrary.get_command_line()
+SWITCHES = unreal.SystemLibrary.parse_command_line(COMMAND_LINE)[1]
 VERIFY_ONLY = "-TownOutlineVerifyOnly" in COMMAND_LINE
-OVERWRITE = "-TownOutlineOverwrite" in COMMAND_LINE
+OVERWRITE = "TownOutlineOverwrite" in SWITCHES
 CAPTURE = re.search(r"-TownOutlineCapture=(\w+)", COMMAND_LINE)
 CLOSING_PIXELS = 48.0
 # Seconds of editor ticks before the first capture, so the outline and scene shaders are compiled.
@@ -221,7 +222,7 @@ def main():
         REPORT.parent.mkdir(parents=True, exist_ok=True)
         REPORT.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         unreal.log("TOWN_OUTLINE_DONE " + str(REPORT))
-        if "-TownOutlineQuit" in COMMAND_LINE:
+        if "TownOutlineQuit" in SWITCHES:
             unreal.SystemLibrary.quit_editor()
 
     try:

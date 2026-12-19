@@ -12,8 +12,10 @@ FOLDER = "/Game/User_JeHoon/Blueprint/Environment/"
 NAMES = ["MeadowBloom", "DungeonStone", "IceCitadel"]
 ACTORS = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 ASSETS = unreal.EditorAssetLibrary
-OVERWRITE = "-ArenaEnvironmentOverwrite" in unreal.SystemLibrary.get_command_line()
-VERIFY_ONLY = "-ArenaEnvironmentVerifyOnly" in unreal.SystemLibrary.get_command_line()
+COMMAND_LINE = unreal.SystemLibrary.get_command_line()
+SWITCHES = unreal.SystemLibrary.parse_command_line(COMMAND_LINE)[1]
+OVERWRITE = "ArenaEnvironmentOverwrite" in SWITCHES
+VERIFY_ONLY = "-ArenaEnvironmentVerifyOnly" in COMMAND_LINE
 
 
 def require(value, message):

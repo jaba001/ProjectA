@@ -25,8 +25,9 @@ GUARD_UNITS = [ROOT + "/Blueprint/Unit/BP_EnemyUnit", ROOT + "/Blueprint/Unit/BP
 REPORT = Path(unreal.Paths.project_dir()).resolve() / "Saved/Automation/WeaponStrikeMontage.json"
 ASSETS = unreal.EditorAssetLibrary
 COMMAND_LINE = unreal.SystemLibrary.get_command_line()
+SWITCHES = unreal.SystemLibrary.parse_command_line(COMMAND_LINE)[1]
 VERIFY_ONLY = "-WeaponStrikeVerifyOnly" in COMMAND_LINE
-OVERWRITE = "-WeaponStrikeOverwrite" in COMMAND_LINE
+OVERWRITE = "WeaponStrikeOverwrite" in SWITCHES
 
 
 def require(value, message):
