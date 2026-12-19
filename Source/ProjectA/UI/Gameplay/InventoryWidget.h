@@ -154,10 +154,7 @@ private:
     TObjectPtr<UTextBlock> DetailReduction;
 
     UPROPERTY(meta = (BindWidget))
-    TObjectPtr<UTextBlock> DetailApproach;
-
-    UPROPERTY(meta = (BindWidget))
-    TObjectPtr<UTextBlock> DetailWalkBonus;
+    TObjectPtr<UTextBlock> DetailMoveSpeed;
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UTextBlock> DetailHealthBonus;

@@ -44,13 +44,12 @@ void UInventoryWidget::RefreshDetails(const FRunPartyMember& Member, const FRunP
     DetailAmmo->SetText(Ammo == CombatRoundRules::MaximumAmmo ? FText::FromString(TEXT("제한 없음")) : FText::AsNumber(Ammo));
     DetailReduction->SetText(FText::AsPercent(FMath::Clamp(Reduction, -1.f, 0.9f)));
 
-    // Use a unit base speed to show the agility multiplier independently of a skill's movement speed.
-    // 기본 속도를 1로 두고 스킬별 이동 속도와 분리해 민첩에 따른 접근 배율을 표시합니다.
-    FCombatRoundSkill Approach;
-    Approach.Kind = ECombatRoundSkillKind::Melee;
-    Approach.MoveSpeed = 1.f;
-    DetailApproach->SetText(FText::Format(FText::FromString(TEXT("×{0}")), FText::AsNumber(CombatRoundRules::AttackMoveSpeed(Approach, Profile.Agility))));
-    DetailWalkBonus->SetText(FText::AsPercent(FMath::Clamp(Passives.BaseSpeed, 0.f, 0.5f)));
+    // Use standard melee movement and only the permanent equipment bonus between battles.
+    // 기본 근접 이동속도에 장비의 상시 보너스만 반영합니다.
+    const float SpeedBonus = FMath::Clamp(Passives.BaseSpeed, 0.f, 0.5f);
+    const float Speed = CombatRoundRules::AttackMoveSpeed(FCombatRoundSkill{}, Profile.Agility) * (1.f + SpeedBonus);
+    const FNumberFormattingOptions SpeedFormat = FNumberFormattingOptions().SetMaximumFractionalDigits(2);
+    DetailMoveSpeed->SetText(FText::Format(FText::FromString(TEXT("{0} (+{1})")), FText::AsNumber(Speed, &SpeedFormat), FText::AsPercent(SpeedBonus)));
 
     const FRunItemStatBonus Bonus = RunEquipmentRules::StatBonuses(Member);
     DetailHealthBonus->SetText(FText::Format(FText::FromString(TEXT("{0}  /  {1}%")), SignedBonus(Bonus.MaxHP), SignedBonus(Bonus.MaxHPPercent)));

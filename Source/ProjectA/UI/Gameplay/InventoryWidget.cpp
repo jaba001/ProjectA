@@ -54,7 +54,7 @@ void UInventoryWidget::NativeOnInitialized()
         || !BasicPage || !DetailsPage || !SkillsPage
         || !SkillsScroll || !InventorySkills || !SkillStatusText
         || !DetailMainDamage || !DetailOffDamage || !DetailMagicDamage || !DetailMeleeBonus || !DetailMagicBonus || !DetailAmmo
-        || !DetailReduction || !DetailApproach || !DetailWalkBonus
+        || !DetailReduction || !DetailMoveSpeed
         || !DetailHealthBonus || !DetailManaBonus || !DetailStrengthBonus || !DetailAgilityBonus || !DetailIntelligenceBonus
         || !CharacterHP || !CharacterMP || !CharacterStrength || !CharacterAgility || !CharacterIntelligence)
     {

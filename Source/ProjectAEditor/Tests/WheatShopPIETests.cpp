@@ -65,6 +65,7 @@ namespace WheatShopPIE
         OpenInventory,
         InspectBag,
         InspectDetails,
+        InspectBoots,
         InspectSkills,
         EquippedSkills,
         Equipped,
@@ -512,6 +513,35 @@ namespace WheatShopPIE
             return Test->TestTrue(TEXT("상세 수치가 캐릭터 영역 안에 표시된다"), Last && Last->GetCachedGeometry().GetLayoutBoundingRect().Bottom <= Page->GetCachedGeometry().GetLayoutBoundingRect().Bottom + 1.f);
         }
 
+        bool CheckMoveSpeed(UInventoryWidget* Inventory, const FGameplayViewState& View, FGuid Id, int32 Bonus)
+        {
+            const auto* Profile = View.SnapshotPartyPortraits.FindByPredicate([Id](const FRunPartyPortraitView& Entry) { return Entry.CharacterId == Id; });
+            const auto* Speed = Cast<UTextBlock>(Inventory->GetWidgetFromName(TEXT("DetailMoveSpeed")));
+            if (!Test->TestNotNull(TEXT("민첩 정보"), Profile) || !Test->TestNotNull(TEXT("이동속도 수치"), Speed)) return false;
+            const float Base = CombatRoundRules::AttackMoveSpeed(FCombatRoundSkill{}, Profile->Agility);
+            const FString Expected = FString::Printf(TEXT("%s (+%d%%)"), *FText::AsNumber(Base * (100 + Bonus) / 100.f).ToString(), Bonus);
+            return Test->TestEqual(TEXT("이동속도에 상시 보너스만 반영하고 단위 없이 표시한다"), Speed->GetText().ToString(), Expected);
+        }
+
+        bool PreviewBoots(UInventoryWidget* Inventory, FGameplayViewState Preview, FGuid Id, const URunStateSubsystem* Run)
+        {
+            // Equip the catalog boots only in a copy of the inventory view.
+            // 소지품 화면 데이터 사본에만 카탈로그의 장화를 장착합니다.
+            FRunPartyMember* Member = Preview.PartyMembers.FindByPredicate([Id](const FRunPartyMember& Entry) { return Entry.CharacterId == Id; });
+            const auto* Boots = Run->GetItemShopState().Catalog.FindByPredicate([](const FRunItemDefinition& Item) { return Item.ItemId == TEXT("Common_Feet_Rush"); });
+            if (!Test->TestNotNull(TEXT("장비 시험 캐릭터"), Member) || !Test->TestNotNull(TEXT("출정 장화"), Boots)) return false;
+            FRunEquipmentCommand Equip;
+            Equip.CharacterId = Id;
+            Equip.ExpectedRevision = Member->Equipment.Revision;
+            Equip.TargetSlot = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Feet"));
+            Equip.ItemIndex = Member->Items.Add(*Boots);
+            Member->Items[Equip.ItemIndex].ItemInstanceId = FGuid::NewGuid();
+            FText Error;
+            if (!Test->TestTrue(TEXT("출정 장화 장착"), RunEquipmentRules::Apply(*Member, Equip, Error))) return false;
+            Inventory->RefreshInventory(Preview, Id);
+            return true;
+        }
+
         bool CheckSkills(UInventoryWidget* Inventory, const FRunPartyMember& Member)
         {
             if (!CheckTab(Inventory, TEXT("SkillsPage"))) return false;
@@ -571,7 +601,15 @@ namespace WheatShopPIE
             }
             if (Step == EStep::InspectDetails)
             {
-                if (!CheckDetails(Inventory, *Buyer) || !Capture(World, TEXT("08a_Details"))) return End();
+                if (!CheckDetails(Inventory, *Buyer) || !CheckMoveSpeed(Inventory, View, Buyer->CharacterId, 0)) return End();
+                if (!Capture(World, TEXT("08a_Details"))) return End();
+                return Advance(EStep::InspectBoots, PreviewBoots(Inventory, View, Buyer->CharacterId, Run));
+            }
+            if (Step == EStep::InspectBoots)
+            {
+                if (!CheckMoveSpeed(Inventory, View, Buyer->CharacterId, 8) || !Capture(World, TEXT("08a_Boots"))) return End();
+                Inventory->RefreshInventory(View, Buyer->CharacterId);
+                if (!CheckMoveSpeed(Inventory, View, Buyer->CharacterId, 0)) return End();
                 return Advance(EStep::InspectSkills, Click(Inventory, TEXT("Button_SkillsTab")));
             }
             if (Step == EStep::InspectSkills)
