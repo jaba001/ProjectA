@@ -2,23 +2,15 @@
 
 #include "Components/Button.h"
 #include "Components/Image.h"
-#include "Components/MeshComponent.h"
-#include "Components/SceneCaptureComponent2D.h"
-#include "Components/SkeletalMeshComponent.h"
 #include "Components/TextBlock.h"
 #include "DataAsset/OpponentSnapshotCatalogDataAsset.h"
-#include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Game/GameState/GameplayViewTypes.h"
-#include "Game/Run/RunEquipmentRules.h"
 #include "Game/Snapshot/SnapshotLoadout.h"
-#include "Materials/MaterialInterface.h"
 #include "Misc/App.h"
-#include "PreviewScene.h"
 #include "Profession/ProfessionBase.h"
 #include "TimerManager.h"
-#include "Unit/CharacterAppearanceComponent.h"
-#include "Unit/CharacterEquipmentComponent.h"
+#include "UI/Gameplay/SnapshotPortraitSession.h"
 #include "Unit/EnemyUnit.h"
 #include "Unit/PlayerUnit.h"
 
@@ -51,104 +43,22 @@ namespace SnapshotPreview
         SetText(Widget, Key + TEXT("Name"), Name);
         SetText(Widget, Key + TEXT("Class"), Profession ? Profession->DisplayName : FText::FromName(ClassId));
     }
-
-    void Photograph(USceneCaptureComponent2D& Camera, AUnitBase* Model, UTextureRenderTarget2D* Target)
-    {
-        Camera.ShowOnlyActorComponents(Model, true);
-        Camera.TextureTarget = Target;
-        Camera.CaptureScene();
-        Camera.TextureTarget = nullptr;
-        Camera.ClearShowOnlyComponents();
-    }
-
-    // This preview world never begins play. The combat world receives no actors, lights or abilities.
-    // 게임을 시작하지 않는 전용 미리보기 월드에서 촬영해 전투 월드에 액터·조명·능력을 추가하지 않습니다.
-    AUnitBase* Pose(USceneCaptureComponent2D& Camera, TSubclassOf<AUnitBase> Class, const FCharacterAppearanceSelection& Appearance, bool bHasLoadout, const TArray<FRunEquipmentVisual>& Visuals)
-    {
-        if (!Class) return nullptr;
-        FActorSpawnParameters Params;
-        Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-        Params.ObjectFlags |= RF_Transient;
-        AUnitBase* Model = Camera.GetWorld()->SpawnActor<AUnitBase>(Class, FTransform::Identity, Params);
-        if (!Model) return nullptr;
-        if (Model->CharacterAppearance && Model->CharacterEquipment
-            && Model->CharacterAppearance->SetAppearance(Model->CharacterAppearance->AppearanceCatalog, Appearance)
-            && Model->CharacterEquipment->SetEquipment(bHasLoadout, Visuals))
-        {
-            USkeletalMeshComponent* Body = Model->GetMesh();
-            Body->TickAnimation(0.f, false);
-            Body->RefreshBoneTransforms();
-            // Align different body heights to the stage without changing the camera or scaling the character.
-            // 카메라나 캐릭터 크기를 바꾸지 않고 체형마다 다른 머리 높이를 무대 원점에 맞춥니다.
-            const double HeadZ = Body->DoesSocketExist(TEXT("head")) ? Body->GetSocketLocation(TEXT("head")).Z : Model->GetPawnViewLocation().Z;
-            Model->AddActorWorldOffset(FVector(0.0, 0.0, -HeadZ));
-            return Model;
-        }
-        Model->Destroy();
-        return nullptr;
-    }
 }
-
-struct FSnapshotPortraitSession
-{
-    FPreviewScene Studio{FPreviewScene::ConstructionValues().SetEditor(false).SetTransactional(false).SetCreateDefaultLighting(false)};
-    TSet<TWeakObjectPtr<UTexture2D>> Textures;
-    double Started = 0.0;
-    TWeakObjectPtr<USceneCaptureComponent2D> Camera;
-    TArray<TWeakObjectPtr<AUnitBase>> Models;
-
-    void AddModel(int32 Index, AUnitBase* Model)
-    {
-        Models[Index] = Model;
-        TInlineComponentArray<UMeshComponent*> Meshes(Model);
-        for (UMeshComponent* Mesh : Meshes)
-        {
-            TArray<UTexture*> Assets;
-            Mesh->GetUsedTextures(Assets, GetCurrentMaterialQualityLevelChecked());
-            for (UTexture* Asset : Assets)
-            {
-                UTexture2D* Texture = Cast<UTexture2D>(Asset);
-                if (Texture && !Texture->IsCurrentlyVirtualTextured()) Textures.Add(Texture);
-            }
-        }
-    }
-
-    // Only request enough texture detail for a cropped portrait. Loading every full-size atlas can exhaust the streaming pool.
-    // 초상화에 필요한 만큼만 요청해 원본 아틀라스 전체가 스트리밍 메모리를 채우지 않도록 합니다.
-    bool RequestDetails()
-    {
-        constexpr int32 PortraitMips = 12;
-        bool bReady = true;
-        for (const TWeakObjectPtr<UTexture2D>& Asset : Textures)
-        {
-            UTexture2D* Texture = Asset.Get();
-            if (!Texture || !Texture->IsStreamable()) continue;
-            const FStreamableRenderResourceState& State = Texture->GetStreamableResourceState();
-            const int32 Wanted = FMath::Min<int32>(PortraitMips, State.MaxNumLODs);
-            if (State.NumResidentLODs >= Wanted) continue;
-            if (State.NumRequestedLODs < Wanted) Texture->StreamIn(Wanted, true);
-            bReady = false;
-        }
-        return bReady;
-    }
-};
 
 void USnapshotPreviewWidget::FinishPortraits()
 {
     // Allow a short, nonblocking streaming window, then capture once more with the available detail and release the studio.
     // 화면을 멈추지 않고 잠시 로드를 기다린 뒤 준비된 질감으로 한 번 더 촬영하고 무대를 해제합니다.
-    if (Session && Session->Camera.IsValid())
+    if (Session)
     {
-        if (!Session->RequestDetails() && FPlatformTime::Seconds() - Session->Started < 1.1)
+        if (Session->IsStreaming())
         {
             GetWorld()->GetTimerManager().SetTimer(DetailTimer, this, &USnapshotPreviewWidget::FinishPortraits, 0.12f, false);
             return;
         }
-        for (int32 Index = 0; Index < Session->Models.Num(); ++Index)
+        for (int32 Index = 0; Index < Portraits.Num(); ++Index)
         {
-            AUnitBase* Model = Session->Models[Index].Get();
-            if (!Model || !Portraits[Index]) continue;
-            SnapshotPreview::Photograph(*Session->Camera.Get(), Model, Portraits[Index]);
+            if (!Session->Photograph(Index, Portraits[Index])) continue;
             SnapshotPreview::SetText(*this, SnapshotPreview::Element(TEXT("PortraitStatus"), Index), FText::GetEmpty());
             UWidget* Image = GetWidgetFromName(FName(*SnapshotPreview::Element(TEXT("Portrait"), Index)));
             if (Image) Image->SetVisibility(ESlateVisibility::HitTestInvisible);
@@ -239,20 +149,7 @@ void USnapshotPreviewWidget::RefreshTeams(const FGameplayViewState& View)
     Portraits.SetNum(Capacity * 2);
     GetWorld()->GetTimerManager().ClearTimer(DetailTimer);
     Session.Reset();
-    USceneCaptureComponent2D* Camera = nullptr;
-    if (FApp::CanEverRender())
-    {
-        UClass* StageClass = LoadClass<AActor>(nullptr, TEXT("/Game/User_JeHoon/Blueprint/UI/BP_PvpPortraitStage.BP_PvpPortraitStage_C"));
-        if (StageClass)
-        {
-            Session = MakeShared<FSnapshotPortraitSession>();
-            Session->Models.SetNum(Portraits.Num());
-            AActor* Stage = Session->Studio.GetWorld()->SpawnActor<AActor>(StageClass);
-            if (Stage) Camera = Stage->FindComponentByClass<USceneCaptureComponent2D>();
-            if (Camera) Camera->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
-            Session->Camera = Camera;
-        }
-    }
+    Session = FSnapshotPortraitSession::Create(Portraits.Num());
 
     const UOpponentSnapshotCatalogDataAsset* Catalog = PreviousCatalog.IsNull() ? nullptr : Cast<UOpponentSnapshotCatalogDataAsset>(PreviousCatalog.TryLoad());
     FSnapshotItemCatalog Items(View.PartyMembers);
@@ -272,36 +169,27 @@ void USnapshotPreviewWidget::RefreshTeams(const FGameplayViewState& View)
         if (Key.ClassId.IsNone()) continue;
         FText Error;
         AUnitBase* Model = nullptr;
-        if (Camera && Index >= Capacity)
+        if (Session && Index >= Capacity)
         {
-            const FRunPartyMember& Member = *Allies[Index - Capacity];
-            TArray<FRunEquipmentVisual> Visuals;
-            if (RunEquipmentRules::BuildVisuals(Member, Visuals, Error)) Model = Pose(*Camera, Key.ModelClass.Get(), Member.Appearance, Member.Equipment.bHasLoadout, Visuals);
+            Model = Session->PoseMember(Key.ModelClass.Get(), *Allies[Index - Capacity], Error);
         }
-        else if (Camera && Catalog)
+        else if (Session && Catalog)
         {
             FSnapshotResolvedBuild Build;
             const FPartySnapshotMember& Member = View.SnapshotOpponentMembers[Index];
-            if (Catalog->ResolveBuild(Member, Build, Error, &Items)) Model = Pose(*Camera, Catalog->EnemyClasses.FindRef(Member.ClassId), Member.Appearance, Build.bHasLoadout, Build.Visuals);
+            if (Catalog->ResolveBuild(Member, Build, Error, &Items)) Model = Session->Pose(Catalog->EnemyClasses.FindRef(Member.ClassId), Member.Appearance, Build.bHasLoadout, Build.Visuals);
         }
         if (Model)
         {
-            Session->AddModel(Index, Model);
-            UTextureRenderTarget2D* Target = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), NAME_None, RF_Transient);
-            Portraits[Index] = Target;
-            Target->RenderTargetFormat = RTF_RGBA8_SRGB;
-            Target->ClearColor = FLinearColor::Black;
-            Target->InitAutoFormat(512, 512);
-            Photograph(*Camera, Model, Target);
-            Image->SetBrushResourceObject(Target);
+            Portraits[Index] = Session->AddModel(Index, *Model, FIntPoint(512, 512));
+            Image->SetBrushResourceObject(Portraits[Index]);
         }
         else if (FApp::CanEverRender()) UE_LOG(LogTemp, Warning, TEXT("PvP 초상화 촬영 실패 %s %s"), *Key.ClassId.ToString(), *Error.ToString());
         SetText(*this, Element(TEXT("PortraitStatus"), Index), FText::FromString(Model ? TEXT("초상화 준비 중") : TEXT("초상화 없음")));
     }
     if (Session)
     {
-        Session->RequestDetails();
-        Session->Started = FPlatformTime::Seconds();
+        Session->BeginStreaming();
         GetWorld()->GetTimerManager().SetTimer(DetailTimer, this, &USnapshotPreviewWidget::FinishPortraits, 0.55f, false);
     }
 }

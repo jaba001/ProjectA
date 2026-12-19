@@ -1,0 +1,135 @@
+#include "UI/Gameplay/InventoryItemMenu.h"
+
+#include "Components/Border.h"
+#include "Components/ButtonSlot.h"
+#include "Components/Image.h"
+#include "Components/TextBlock.h"
+#include "Framework/Application/IMenu.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Game/Run/RunItemSaleRules.h"
+#include "Game/Run/RunWeaponSkillTypes.h"
+#include "UI/Gameplay/GameplayActionButton.h"
+#include "UI/Gameplay/RunItemPresentation.h"
+#include "UI/Theme/DemonicUITheme.h"
+
+namespace
+{
+    const FName RecipientActions[] = {TEXT("Recipient1"), TEXT("Recipient2"), TEXT("Recipient3")};
+}
+
+void UInventoryItemMenu::NativeOnInitialized()
+{
+    Super::NativeOnInitialized();
+    SetIsFocusable(true);
+    const UDemonicUITheme& Theme = UDemonicUITheme::Get();
+    Theme.ApplyControls(WidgetTree);
+    Theme.StyleHud(MenuFrame);
+    MenuItemName->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+    MenuItemName->SetClipping(EWidgetClipping::ClipToBounds);
+    MenuHint->SetJustification(ETextJustify::Center);
+    MenuHint->SetAutoWrapText(true);
+    MenuCancel->Configure(TEXT("Cancel"), FText::FromString(TEXT("취소")));
+    for (UGameplayActionButton* Button : {MenuAction1.Get(), MenuAction2.Get(), MenuAction3.Get(), MenuCancel.Get()})
+    {
+        Button->OnActionRequested.AddUObject(this, &UInventoryItemMenu::HandleAction);
+    }
+}
+
+void UInventoryItemMenu::Open(UWidget& Owner, FVector2D Position, const FRunItemDefinition& Item, const FRunWeaponRarityRule* Rarity,
+    bool bAllowSale, bool bAllowTransfer, const TArray<FInventoryRecipient>& Targets)
+{
+    Close();
+    Recipients = Targets;
+    SalePrice = RunItemSaleRules::GetPrice(Item);
+    RunItemPresentation::SetItemIcon(MenuItemIcon, Item, Rarity);
+    MenuItemName->SetText(RunItemPresentation::BaseName(Item));
+    MenuItemName->SetToolTipText(MenuItemName->GetText());
+    MenuItemName->SetColorAndOpacity(Rarity ? Rarity->Color : FLinearColor::White);
+    MenuAction1->Configure(TEXT("Sell"), FText::Format(FText::FromString(TEXT("판매하기   {0}G")), FText::AsNumber(SalePrice)));
+    MenuAction2->Configure(TEXT("Discard"), FText::FromString(TEXT("버리기")));
+    MenuAction3->Configure(TEXT("Give"), FText::FromString(TEXT("전달하기")));
+    MenuAction1->SetIsEnabled(bAllowSale && SalePrice > 0);
+    MenuAction2->SetIsEnabled(bAllowTransfer);
+    MenuAction3->SetIsEnabled(bAllowTransfer && !Recipients.IsEmpty());
+    MenuHint->SetText(FText::FromString(bAllowSale ? TEXT("판매·버리기 전 확인합니다.") : TEXT("장비 상점에서만 판매 가능")));
+    for (UGameplayActionButton* Button : {MenuAction1.Get(), MenuAction2.Get(), MenuAction3.Get()})
+    {
+        Button->SetVisibility(ESlateVisibility::Visible);
+        Button->SetToolTipText(FText::GetEmpty());
+    }
+    // Keep the menu in the game window. Slate fits it to the edges and dismisses it on focus loss or Escape.
+    // 게임 창 안에서 Slate가 가장자리에 맞춰 메뉴를 배치하고 포커스 이탈이나 Esc 입력 시 닫습니다.
+    Popup = FSlateApplication::Get().PushMenu(Owner.TakeWidget(), FWidgetPath(), TakeWidget(), Position,
+        FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu), true, FVector2f::ZeroVector, EPopupMethod::UseCurrentWindow);
+}
+
+void UInventoryItemMenu::Close()
+{
+    if (TSharedPtr<IMenu> Menu = Popup.Pin()) Menu->Dismiss();
+    Popup.Reset();
+}
+
+void UInventoryItemMenu::ShowRecipients()
+{
+    MenuHint->SetText(FText::FromString(TEXT("받을 파티원을 선택하세요.")));
+    MenuHint->SetVisibility(ESlateVisibility::HitTestInvisible);
+    UGameplayActionButton* Buttons[] = {MenuAction1.Get(), MenuAction2.Get(), MenuAction3.Get()};
+    for (int32 Index = 0; Index < UE_ARRAY_COUNT(Buttons); ++Index)
+    {
+        UGameplayActionButton* Button = Buttons[Index];
+        Button->SetVisibility(Recipients.IsValidIndex(Index) ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+        if (!Recipients.IsValidIndex(Index)) continue;
+        Button->Configure(RecipientActions[Index], Recipients[Index].Name);
+        Button->SetToolTipText(Recipients[Index].Name);
+        // Long names stay on one line so a full party fits at the bottom of the viewport.
+        // 화면 아래쪽에서도 파티원 목록이 잘리지 않도록 긴 이름은 한 줄로 표시합니다.
+        if (UTextBlock* Label = Cast<UTextBlock>(Button->GetContent()))
+        {
+            Label->SetAutoWrapText(false);
+            Label->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+            Label->SetClipping(EWidgetClipping::ClipToBounds);
+            if (UButtonSlot* RecipientSlot = Cast<UButtonSlot>(Label->Slot)) RecipientSlot->SetHorizontalAlignment(HAlign_Fill);
+        }
+        Button->SetIsEnabled(true);
+    }
+}
+
+void UInventoryItemMenu::ShowConfirmation(bool bSelling)
+{
+    MenuHint->SetText(FText::FromString(bSelling ? TEXT("판매 후 복구할 수 없습니다.") : TEXT("버리면 복구할 수 없습니다.")));
+    MenuHint->SetVisibility(ESlateVisibility::HitTestInvisible);
+    const FText Price = FText::Format(FText::FromString(TEXT("판매 확정   {0}G")), FText::AsNumber(SalePrice));
+    MenuAction1->Configure(bSelling ? TEXT("ConfirmSale") : TEXT("ConfirmDiscard"), bSelling ? Price : FText::FromString(TEXT("버리기 확정")));
+    MenuAction1->SetIsEnabled(true);
+    MenuAction2->SetVisibility(ESlateVisibility::Collapsed);
+    MenuAction3->SetVisibility(ESlateVisibility::Collapsed);
+}
+
+void UInventoryItemMenu::HandleAction(FName ActionId)
+{
+    if (!Popup.IsValid()) return;
+    if (ActionId == TEXT("Give"))
+    {
+        ShowRecipients();
+        return;
+    }
+    if (ActionId == TEXT("Sell") || ActionId == TEXT("Discard"))
+    {
+        ShowConfirmation(ActionId == TEXT("Sell"));
+        return;
+    }
+    Close();
+    if (ActionId == TEXT("ConfirmSale")) OnSaleConfirmed.ExecuteIfBound();
+    else if (ActionId == TEXT("ConfirmDiscard")) OnBagChange.ExecuteIfBound(FGuid());
+    else
+    {
+        for (int32 Index = 0; Index < UE_ARRAY_COUNT(RecipientActions); ++Index)
+        {
+            if (RecipientActions[Index] == ActionId && Recipients.IsValidIndex(Index))
+            {
+                OnBagChange.ExecuteIfBound(Recipients[Index].CharacterId);
+                return;
+            }
+        }
+    }
+}

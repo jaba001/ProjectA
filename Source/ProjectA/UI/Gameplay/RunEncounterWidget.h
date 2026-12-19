@@ -12,7 +12,6 @@ class UGameplayActionButton;
 class UBorder;
 class UImage;
 class USizeBox;
-class UCharacterEquipmentPanel;
 class UCharacterInventoryPanel;
 class UShopItemTooltipWidget;
 class UScaleBox;
@@ -142,9 +141,6 @@ private:
     TObjectPtr<UTextBlock> ShopHint;
 
     UPROPERTY(meta = (BindWidget))
-    TObjectPtr<USizeBox> EquipmentSize;
-
-    UPROPERTY(meta = (BindWidget))
     TObjectPtr<USizeBox> InventorySize;
 
     UPROPERTY(meta = (BindWidget))
@@ -158,9 +154,6 @@ private:
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<USizeBox> MerchantSize;
-
-    UPROPERTY(meta = (BindWidget))
-    TObjectPtr<UCharacterEquipmentPanel> EquipmentPanel;
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UCharacterInventoryPanel> InventoryPanel;

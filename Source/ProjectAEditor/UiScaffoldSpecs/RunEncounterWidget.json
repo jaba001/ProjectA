@@ -36,9 +36,7 @@
 		{ "name": "ShopNpcFocusGap", "type": "SizeBox", "parent": "ShopColumns", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true, "widthOverride": 432 },
 		{ "name": "ShopGap", "type": "Spacer", "parent": "ShopNpcFocusGap", "horizontalAlignment": "Fill", "verticalAlignment": "Fill" },
 		{ "name": "InventorySize", "type": "SizeBox", "parent": "ShopColumns", "horizontalAlignment": "Fill",
-			"verticalAlignment": "Fill", "bind": true, "widthOverride": 450, "heightOverride": 870, "padding": [0, 0, 16, 0] },
-		{ "name": "InventoryPanel", "type": "CharacterInventoryPanel", "parent": "InventorySize", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true },
-		{ "name": "EquipmentSize", "type": "SizeBox", "parent": "ShopColumns", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true, "widthOverride": 322, "heightOverride": 870 },
-		{ "name": "EquipmentPanel", "type": "CharacterEquipmentPanel", "parent": "EquipmentSize", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true }
+			"verticalAlignment": "Fill", "bind": true, "widthOverride": 620, "heightOverride": 870 },
+		{ "name": "InventoryPanel", "type": "CharacterInventoryPanel", "parent": "InventorySize", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true }
 	]
 }

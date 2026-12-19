@@ -7,6 +7,7 @@
 #include "Game/Run/RunTypes.h"
 #include "Game/Run/RunWeaponActives.h"
 #include "Game/Run/RunWeaponSkillTypes.h"
+#include "UI/Gameplay/InventoryItemMenu.h"
 #include "CharacterInventoryPanel.generated.h"
 
 class USkillDefinitionDataAsset;
@@ -61,6 +62,7 @@ public:
 
 protected:
     virtual void NativeOnInitialized() override;
+    virtual void NativeDestruct() override;
     virtual bool NativeOnDrop(const FGeometry& Geometry, const FDragDropEvent& DragDropEvent, UDragDropOperation* Operation) override;
 
 private:
@@ -70,6 +72,8 @@ private:
     void AddSkill(const USkillDefinitionDataAsset* Skill, const RunWeaponActives::FPreview* Active = nullptr);
     void SelectCategory(int32 CategoryIndex);
     void SelectItem(int32 ItemIndex);
+    void OpenItemMenu(int32 ItemIndex, FVector2D Position);
+    void SubmitBagChange(FGuid RecipientId);
     void RebuildList();
     void RefreshSelectedItem();
     void RefreshSaleControls();
@@ -96,6 +100,11 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<UVerticalBox> PotionList;
 
+    UPROPERTY(Transient)
+    TObjectPtr<UInventoryItemMenu> ItemMenu;
+
+    TArray<FInventoryRecipient> Recipients;
+    bool bCanChangeBagItems = false;
     bool bCanChangeEquipment = false;
     bool bCanSellItems = false;
     bool bConfirmingSale = false;

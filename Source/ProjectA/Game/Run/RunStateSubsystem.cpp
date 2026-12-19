@@ -16,6 +16,7 @@
 #include "Game/Run/RunPvpMatch.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunItemSaleRules.h"
+#include "Game/Run/RunBagItemRules.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Game/Run/RunTownLayout.h"
@@ -74,7 +75,7 @@ void URunStateSubsystem::ResetDevelopmentRun()
 
 namespace
 {
-    TArray<FGuid> ResolveGoldRewardRecipients(const FRunIdentityData& Identity, const FRunParticipationData& Participation, const TArray<FRunPartyMember>& Members, bool bManaged)
+    TArray<FGuid> ResolveHumanCharacters(const FRunIdentityData& Identity, const FRunParticipationData& Participation, const TArray<FRunPartyMember>& Members, bool bManaged)
     {
         TArray<FGuid> Recipients;
         const bool bSinglePlayer = !bManaged && Identity.Origin == ERunIdentityOrigin::LocalDevelopment && Identity.OriginalParticipants.Num() == 1;
@@ -278,13 +279,20 @@ bool URunStateSubsystem::ValidateGoldRewardState(const URunSaveGame* Save) const
     {
         const FRunPartyMember* Member = Save->Party.FindByPredicate([&Claim](const FRunPartyMember& Candidate) { return Candidate.bCreated && Candidate.CharacterId == Claim.CharacterId; });
         if (!Member || !Member->bHasSkillLoadout || !Claim.CharacterId.IsValid() || Member->OwnerAccountId.IsEmpty() || (bSinglePlayer && !Member->bPlayerControlled) || Claimed.Contains(Claim.CharacterId) || Claim.ChoiceIndex < 0 || Claim.ChoiceIndex >= ChoiceCount) return false;
-        if (Claim.bItemSold && (!bItemReward || Save->Phase == ERunPhase::Result)) return false;
+        if ((Claim.IsRemoved() || Claim.TransferredTo.IsValid())
+            && (!bItemReward || Save->Phase == ERunPhase::Result)) return false;
+        if (Claim.bItemSold && Claim.bItemDiscarded) return false;
+        if (Claim.TransferredTo.IsValid())
+        {
+            const bool bOwnerExists = Save->Party.ContainsByPredicate([&Claim](const FRunPartyMember& Entry) { return Entry.bCreated && Entry.CharacterId == Claim.TransferredTo; });
+            if (Claim.TransferredTo == Claim.CharacterId || !bOwnerExists) return false;
+        }
         Claimed.Add(Claim.CharacterId);
     }
     if (bItemReward)
     {
-        // Unsold claims require exactly one owned copy; sold and unselected copies cannot remain in inventory.
-        // 미판매 수령 사본은 정확히 하나만 보유하며 판매되거나 미선택인 사본은 인벤토리에 남을 수 없습니다.
+        // Only the latest holder may own a claimed copy. Removed and unselected items must be absent.
+        // 수령한 사본은 마지막 보유자만 가질 수 있으며 제거되거나 미선택인 사본은 남을 수 없습니다.
         for (int32 Index = 0; Index < Reward.ItemChoices.Num(); ++Index)
         {
             const FRunItemDefinition& Choice = Reward.ItemChoices[Index];
@@ -295,16 +303,19 @@ bool URunStateSubsystem::ValidateGoldRewardState(const URunSaveGame* Save) const
                 for (const FRunItemDefinition& Item : Member.Items)
                 {
                     if (Item.ItemInstanceId != Choice.ItemInstanceId) continue;
-                    if (!Claim || Claim->bItemSold || Claim->CharacterId != Member.CharacterId || !RunItemShopCatalog::IsSameDefinition(Choice, Item)) return false;
+                    if (!Claim
+                        || Claim->IsRemoved()
+                        || Claim->GetHolderId() != Member.CharacterId
+                        || !RunItemShopCatalog::IsSameDefinition(Choice, Item)) return false;
                     ++OwnedCount;
                 }
             }
-            if (OwnedCount != (Claim && !Claim->bItemSold ? 1 : 0)) return false;
+            if (OwnedCount != (Claim && !Claim->IsRemoved() ? 1 : 0)) return false;
         }
     }
     if (Save->Phase != ERunPhase::Result)
     {
-        for (const FGuid& CharacterId : ResolveGoldRewardRecipients(Save->Identity, Save->Participation, Save->Party, bManaged))
+        for (const FGuid& CharacterId : ResolveHumanCharacters(Save->Identity, Save->Participation, Save->Party, bManaged))
         {
             if (!Claimed.Contains(CharacterId)) return false;
         }
@@ -1710,7 +1721,7 @@ bool URunStateSubsystem::AbortEncounter()
 TArray<FGuid> URunStateSubsystem::GetGoldRewardRecipientIds() const
 {
     if ((GoldRewardState.SchemaVersion != 1 && GoldRewardState.SchemaVersion != 2) || GoldRewardState.NodeId.IsNone()) return {};
-    return ResolveGoldRewardRecipients(RunIdentity, Participation, PartyMembers, bManagedRun);
+    return ResolveHumanCharacters(RunIdentity, Participation, PartyMembers, bManagedRun);
 }
 
 bool URunStateSubsystem::CanContinueAfterRewards() const
@@ -1963,8 +1974,13 @@ bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, 
 
 bool URunStateSubsystem::CanChangeEquipment(const FRunAccountId& AccountId, FGuid CharacterId, FText& OutError) const
 {
-    OutError = NSLOCTEXT("RunEquipment", "ShopOnly", "장비 변경은 상점 페이즈에서만 가능합니다.");
-    if ((GetWorld() && GetWorld()->GetNetMode() == NM_Client) || !CanMutateManagedRun() || bManagedResumePending || Phase != ERunPhase::Shop || EncounterProgress.bCompleted) return false;
+    OutError = FText::FromString(TEXT("장비는 마을이나 상점 선택 화면에서 변경할 수 있습니다."));
+    const bool bInventoryPhase = Phase == ERunPhase::Shop || Phase == ERunPhase::EncounterChoice;
+    if ((GetWorld() && GetWorld()->GetNetMode() == NM_Client)
+        || !CanMutateManagedRun()
+        || bManagedResumePending
+        || !bInventoryPhase
+        || EncounterProgress.bCompleted) return false;
     const FRunPartyMember* Member = PartyMembers.FindByPredicate([CharacterId](const FRunPartyMember& Entry) { return Entry.bCreated && Entry.CharacterId == CharacterId; });
     OutError = NSLOCTEXT("RunEquipment", "OwnerOnly", "본인이 직접 조작하는 생존 캐릭터의 장비만 변경할 수 있습니다.");
     if (!Member || !Member->bHasSkillLoadout || !FMath::IsFinite(Member->CurrentHP) || Member->CurrentHP <= 0.0f || !URunIdentityLibrary::IsCharacterOwner(RunIdentity, PartyMembers, CharacterId, AccountId)) return false;
@@ -1998,6 +2014,33 @@ bool URunStateSubsystem::ChangeEquipment(const FRunAccountId& AccountId, const F
     return CommitSaveCandidate(Save.Get(), OutError);
 }
 
+bool URunStateSubsystem::ChangeBagItem(const FRunAccountId& AccountId, const FRunBagItemCommand& Command, TArray<FRunBagItemNotice>& OutNotices, FText& OutError)
+{
+    OutNotices.Reset();
+    if (!CanChangeEquipment(AccountId, Command.CharacterId, OutError)) return false;
+    const TArray<FGuid> Humans = ResolveHumanCharacters(RunIdentity, Participation, PartyMembers, bManagedRun);
+    TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
+    TArray<FRunBagItemNotice> Pending;
+    if (!RunBagItemRules::Apply(*Save, Command, Humans, Pending, OutError)) return false;
+    if (Command.RecipientId.IsValid() && !Humans.Contains(Command.RecipientId))
+    {
+        FRunPartyMember* Member = Save->Party.FindByPredicate([&Command](const FRunPartyMember& Entry) { return Entry.CharacterId == Command.RecipientId; });
+        if (!Member) return false;
+        if (Save->TargetRun.LevelDesign.SchemaVersion == 1)
+        {
+            const UPartyDefinitionDataAsset* Catalog = GetPartyCatalog();
+            FProfessionDefinition Base;
+            if (!Catalog || !Catalog->ResolveProfession(Member->ClassId, Base, OutError)) return false;
+            Member->CurrentHP = FMath::Min(Member->CurrentHP, GetCheckpointHealthLimit(*Save, *Catalog, *Member, Base));
+        }
+        TArray<FRunEquipmentVisual> Visuals;
+        if (!RunEquipmentRules::BuildVisuals(*Member, Visuals, OutError, false)) return false;
+    }
+    if (!CommitSaveCandidate(Save.Get(), OutError)) return false;
+    OutNotices = MoveTemp(Pending);
+    return true;
+}
+
 bool URunStateSubsystem::CanSellItem(const FRunAccountId& AccountId, const FRunItemSaleCommand& Command, FText& OutError) const
 {
     OutError = NSLOCTEXT("RunItemSale", "Unavailable", "현재 아이템을 판매할 수 없습니다.");
@@ -2024,13 +2067,7 @@ bool URunStateSubsystem::SellItem(const FRunAccountId& AccountId, const FRunItem
     const int32 GoldBeforeSale = Member ? Member->Gold : 0;
     if (!Member || !RunItemSaleRules::Apply(*Member, Save->ItemShopState, Save->EncounterProgress, Command, OutError)) return false;
     RunChoiceLog::Add(*Save, ERunChoiceKind::Sale, Command.EncounterId, Command.CharacterId, SoldKey, {}, Member->Gold - GoldBeforeSale);
-    if (Save->GoldRewardState.SchemaVersion == 2)
-    {
-        for (FRunGoldRewardClaim& Claim : Save->GoldRewardState.Claims)
-        {
-            if (Claim.CharacterId == Command.CharacterId && Save->GoldRewardState.ItemChoices.IsValidIndex(Claim.ChoiceIndex) && Save->GoldRewardState.ItemChoices[Claim.ChoiceIndex].ItemInstanceId == Command.ItemInstanceId) Claim.bItemSold = true;
-        }
-    }
+    if (FRunGoldRewardClaim* Claim = Save->GoldRewardState.FindItemClaim(Command.ItemInstanceId)) Claim->bItemSold = true;
     // Publish inventory, shifted equipment indices and gold only after their single durable write succeeds.
     // 인벤토리·이동한 장비 인덱스·골드를 한 번에 저장한 뒤 성공한 경우에만 공개합니다.
     return CommitSaveCandidate(Save.Get(), OutError);

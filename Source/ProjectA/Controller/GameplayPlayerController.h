@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "Controller/PartyPlayerController.h"
+#include "Game/GameState/GameplayViewTypes.h"
+#include "Game/Run/RunBagItemTypes.h"
 #include "Game/Run/RunEquipmentTypes.h"
 #include "Game/Run/RunItemSaleTypes.h"
 #include "Game/Run/RunTypes.h"
@@ -12,6 +14,7 @@
 class AEncounterManager;
 class ATownBuilding;
 class UGameplayRootWidget;
+class UInventoryNoticeWidget;
 class URunStateSubsystem;
 class AGameplayGameState;
 struct FGameplayViewState;
@@ -29,6 +32,7 @@ public:
     bool CanIssueRunCommands() const;
     bool IsEncounterPresentationTransitioning() const { return bEncounterPresentationTransition; }
     void RefreshRunFlowPermissions();
+    void PublishPrivateInventory(const FGameplayViewState& View);
     virtual bool IsRoundInputEnabled() const override;
     FGuid GetInventoryCharacterId(const FGameplayViewState& View) const;
 
@@ -61,10 +65,23 @@ public:
     // 포커스된 건물에 클릭과 같은 방식으로 들어가며 들어갈 수 있는 포커스가 없으면 false를 반환합니다.
     bool ActivateFocusedTownBuilding();
     void RequestToggleInventory();
+    // Combine the public state with this connection's private inventory on remote clients.
+    // 원격 클라이언트에서는 공용 상태에 이 연결의 개인 인벤토리만 합칩니다.
+    FGameplayViewState GetCurrentViewState() const;
     void RequestPurchaseShopOffer(FGuid CharacterId, FName OfferId, int32 ExpectedShopRevision = INDEX_NONE);
     FGuid GetShopBuyerCharacterId(const FGameplayViewState& View) const;
     const FText& GetShopPurchaseMessage() const { return ShopPurchaseMessage; }
-    bool IsShopPurchasePending() const { return bShopPurchasePending || bItemSalePending || bEquipmentChangePending || IsPotionUsePending(); }
+    bool IsShopPurchasePending() const
+    {
+        return bShopPurchasePending
+            || bItemSalePending
+            || bEquipmentChangePending
+            || IsBagItemPending()
+            || IsPotionUsePending();
+    }
+    void RequestChangeBagItem(const FRunBagItemCommand& Command);
+    bool CanChangeBagItems(const FGameplayViewState& View, FGuid CharacterId) const;
+    bool IsBagItemPending() const { return PendingBagRequestId.IsValid(); }
     void RequestSellInventoryItem(const FRunItemSaleCommand& Command);
     bool CanSellInventoryItems(const FGameplayViewState& View, FGuid CharacterId) const;
     bool IsItemSalePending() const { return bItemSalePending; }
@@ -121,14 +138,14 @@ private:
     bool CanEnterTownBuilding(const FGameplayViewState& View, const ATownBuilding* Building) const;
     void ExecuteShopPurchase(FGuid CharacterId, FName OfferId, int32 ExpectedShopRevision);
     void ExecuteItemSale(FGuid RequestId, const FRunItemSaleCommand& Command);
+    void ReconcileBagRequest();
+    void RouteBagNotices(const TArray<FRunBagItemNotice>& Notices, const URunStateSubsystem& CurrentRun);
+    void ShowBagMessage(const FText& Message);
     void ExecuteEquipmentChange(const FRunEquipmentCommand& Command);
     void ExecuteGoldRewardSelection(FGuid CharacterId, FName ExpectedNodeId, int32 ChoiceIndex);
     void ExecutePotionUse(FGuid CharacterId, FName PotionId, int32 ExpectedRevision);
     bool IsDevelopmentLobbyBlockingRunCommands() const;
     int32 GetViewedRecoveryRevision() const;
-    // Returns the authoritative run view on the server and the replicated view on clients.
-    // 서버에서는 권위 런 뷰를, 클라이언트에서는 복제된 뷰를 반환합니다.
-    FGameplayViewState GetCurrentViewState() const;
     ERunPhase GetViewedPhase() const;
 
     UFUNCTION(Server, Reliable)
@@ -152,6 +169,15 @@ private:
     UFUNCTION(Server, Reliable)
     void ServerSellInventoryItem(FGuid RequestId, const FRunItemSaleCommand& Command);
 
+    UFUNCTION(Server, Reliable)
+    void ServerChangeBagItem(FGuid RequestId, const FRunBagItemCommand& Command);
+
+    UFUNCTION(Client, Reliable)
+    void ClientReceiveBagResult(FGuid RequestId, int32 Revision, const FText& Error);
+
+    UFUNCTION(Client, Reliable)
+    void ClientReceiveBagNotice(const FText& Sender, const FString& ItemName, bool bReturned);
+
     UFUNCTION(Client, Reliable)
     void ClientReceiveItemSaleResult(FGuid RequestId, bool bSucceeded, const FText& Message, int32 ConfirmedEquipmentRevision, int32 ConfirmedShopRevision);
 
@@ -169,11 +195,24 @@ private:
     UPROPERTY(ReplicatedUsing = OnRep_RunParticipantAccount)
     FRunAccountId RunParticipantAccount;
 
+    UPROPERTY(ReplicatedUsing = OnRep_RunParticipantAccount)
+    FRunPartyMember PrivateInventory;
+
+    UPROPERTY(ReplicatedUsing = OnRep_RunParticipantAccount)
+    FRunPartyPortraitView PrivatePortrait;
+
     FText ShopPurchaseMessage;
     bool bShopPurchasePending = false;
     bool bPendingItemShop = false;
     bool bPendingService = false;
     int32 PendingShopRevision = INDEX_NONE;
+    FGuid PendingBagRequestId;
+    FGuid PendingBagCharacterId;
+    int32 PendingBagRevision = INDEX_NONE;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UInventoryNoticeWidget> BagNotice;
+
     FText ItemSaleMessage;
     bool bItemSalePending = false;
     FGuid PendingItemSaleRequestId;

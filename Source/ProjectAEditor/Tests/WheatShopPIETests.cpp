@@ -34,6 +34,8 @@
 #include "UI/Gameplay/EquipmentItemSlotWidget.h"
 #include "UI/Gameplay/GameplayActionButton.h"
 #include "UI/Gameplay/InventoryWidget.h"
+#include "UI/Gameplay/InventoryItemMenu.h"
+#include "UI/Gameplay/InventoryNoticeWidget.h"
 #include "UI/Gameplay/RunEncounterWidget.h"
 #include "UI/Gameplay/RunItemPresentation.h"
 #include "UI/Gameplay/ShopItemTooltipWidget.h"
@@ -56,8 +58,15 @@ namespace WheatShopPIE
         EnterWeapons,
         Buy,
         Purchased,
+        ShopActions,
+        CancelSale,
+        OpenInventory,
+        InspectBag,
         Equipped,
         Unequipped,
+        Actions,
+        Recipients,
+        Sent,
         Reroll,
         Rerolled,
         EnterHelmets,
@@ -132,6 +141,13 @@ namespace WheatShopPIE
             if (!Controller || !Run) return false;
             if (Run->GetPhase() == ERunPhase::None || Controller->IsShopPurchasePending()) return false;
             if (!RunId.IsValid()) RunId = Run->GetRunIdentity().RunId;
+            if (Step == EStep::OpenInventory)
+            {
+                if (!Ready(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
+                Controller->RequestToggleInventory();
+                return Advance(EStep::InspectBag);
+            }
+            if (Step >= EStep::InspectBag && Step <= EStep::Sent) return InspectBag(Controller, Run);
             if (Step == EStep::Depart)
             {
                 if (!RunEncounterPIE::PresentationReady(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
@@ -177,7 +193,8 @@ namespace WheatShopPIE
             const FString Asset = TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_RunEncounterWidget.WBP_RunEncounterWidget_C");
             if (!Test->TestEqual(TEXT("Weapon and helmet shops render the same Widget Blueprint."), Shop->GetClass()->GetPathName(), Asset)) return End();
             if (!Test->TestNull(TEXT("The bag stays inside the shop."), RunEncounterPIE::FindActiveScreen<UInventoryWidget>(Controller))) return End();
-            if (!CheckPanelOrder(Shop, TEXT("MerchantSize"), TEXT("InventorySize")) || !CheckPanelOrder(Shop, TEXT("InventorySize"), TEXT("EquipmentSize"))) return End();
+            if (!CheckPanelOrder(Shop, TEXT("MerchantSize"), TEXT("InventorySize"))) return End();
+            if (!Test->TestNull(TEXT("상점에는 착용 장비 칸이 없다"), Shop->GetWidgetFromName(TEXT("EquipmentPanel")))) return End();
             if (Step == EStep::Helmets)
             {
                 if (!Capture(World, TEXT("05_Helmets"))) return End();
@@ -287,8 +304,7 @@ namespace WheatShopPIE
             const FRunEncounterOffer* SelectedShop = View.EncounterProgress.FindSelectedOffer();
             if (!Test->TestTrue(TEXT("The selected building is the weapon shop."), SelectedShop && SelectedShop->GetResolvedTag() == FRunEncounterOffer::GetBasicItemShopTag())) return End();
             UCharacterInventoryPanel* Bag = Cast<UCharacterInventoryPanel>(Shop->GetWidgetFromName(TEXT("InventoryPanel")));
-            UCharacterEquipmentPanel* Gear = Cast<UCharacterEquipmentPanel>(Shop->GetWidgetFromName(TEXT("EquipmentPanel")));
-            if (!Test->TestTrue(TEXT("The weapon shop shows the bag and equipment together."), RunEncounterPIE::IsWidgetVisible(Bag) && RunEncounterPIE::IsWidgetVisible(Gear))) return End();
+            if (!Test->TestTrue(TEXT("거래 중에는 소지품만 표시한다"), RunEncounterPIE::IsWidgetVisible(Bag))) return End();
             UVerticalBox* List = Cast<UVerticalBox>(Shop->GetWidgetFromName(TEXT("ShopActions")));
             if (!Test->TestTrue(TEXT("Every real offer has exactly one row."), List && List->GetChildrenCount() == Stock.Offers.Num())) return End();
             for (int32 Index = 0; Index < Stock.Offers.Num(); ++Index)
@@ -355,8 +371,7 @@ namespace WheatShopPIE
             if (Step == EStep::Restored)
             {
                 Test->TestTrue(TEXT("Returning to the weapon shop retains every rerolled offer."), OfferIds(Stock) == RerolledIds);
-                if (FParse::Param(FCommandLine::Get(), TEXT("ProjectATownLoadingReview"))) return Advance(EStep::Depart, Click(Shop, TEXT("Button_LeaveShop")));
-                return End();
+                return Advance(EStep::OpenInventory, Click(Shop, TEXT("Button_LeaveShop")));
             }
             if (!Test->TestEqual(TEXT("Each stock action advances its revision exactly once."), Stock.Revision, ExpectedRevision)) return End();
             if (Step == EStep::Purchased)
@@ -369,32 +384,17 @@ namespace WheatShopPIE
                 ExpectedEquipmentRevision = Buyer->Equipment.Revision + 1;
                 UEquipmentItemSlotWidget* Cell = PurchasedCell(Bag);
                 if (!CheckIcon(Cell, Purchase.Item) || !CaptureTooltip(World, Cell, TEXT("02a_BagDetails"))) return End();
-                UWidget* SlotWidget = HandCell(Gear);
-                return Advance(EStep::Equipped, Drag(Cell, SlotWidget, SlotWidget));
-            }
-            if (Step == EStep::Equipped)
-            {
-                if (!Test->TestEqual(TEXT("The equip request advanced the equipment revision."), Buyer->Equipment.Revision, ExpectedEquipmentRevision)) return End();
-                const int32 EquippedIndex = RunEquipmentRules::FindItemIndexAtSlot(*Buyer, URunEquipmentCatalog::GetWeaponSlot(Hand));
-                if (!Test->TestEqual(TEXT("The selected hand holds the purchased item."), EquippedIndex, ExpectedItems - 1)) return End();
-                if (Purchase.Item.Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Bow.Common"))))
-                {
-                    const int32 OffHand = RunEquipmentRules::FindItemIndexAtSlot(*Buyer, URunEquipmentCatalog::GetWeaponSlot(1));
-                    if (!Test->TestEqual(TEXT("The bow leaves the starting shield in the bag."), OffHand, INDEX_NONE)) return End();
-                }
-                if (!Capture(World, TEXT("02b_Equipped"))) return End();
-                UWidget* SlotWidget = HandCell(Gear);
-                if (!CheckIcon(SlotWidget, Purchase.Item) || !CaptureTooltip(World, SlotWidget, TEXT("02c_EquippedDetails"))) return End();
-                return Advance(EStep::Unequipped, Drag(SlotWidget, Bag, Bag));
-            }
-            if (Step == EStep::Unequipped)
-            {
-                if (!Test->TestEqual(TEXT("The unequip request advanced the equipment revision."), Buyer->Equipment.Revision, ExpectedEquipmentRevision + 1)) return End();
-                if (!Test->TestFalse(TEXT("The weapon is no longer equipped."), RunEquipmentRules::IsItemEquipped(*Buyer, ExpectedItems - 1))) return End();
-                if (!CheckIcon(PurchasedCell(Bag), Purchase.Item)) return End();
                 Controller->RequestToggleInventory();
                 if (!Test->TestTrue(TEXT("The inventory shortcut focuses the inline bag."), Bag->HasUserFocusedDescendants(Controller))) return End();
-                return Advance(EStep::Reroll);
+                return Advance(EStep::ShopActions, OpenItemMenu(Cell));
+            }
+            if (Step == EStep::ShopActions || Step == EStep::CancelSale)
+            {
+                UInventoryItemMenu* Menu = VisibleWidget<UInventoryItemMenu>(World);
+                if (!Test->TestNotNull(TEXT("상점 가방의 우클릭 메뉴"), Menu)) return End();
+                if (Step == EStep::CancelSale) return Advance(EStep::Reroll, Click(Menu, TEXT("MenuCancel")));
+                if (!Capture(World, TEXT("02d_Sale"), FSlateApplication::Get().FindWidgetWindow(Shop->TakeWidget()))) return End();
+                return Advance(EStep::CancelSale, Click(Menu, TEXT("MenuAction1")));
             }
             if (Step == EStep::Reroll)
             {
@@ -451,6 +451,109 @@ namespace WheatShopPIE
             }
             const UObject* Texture = Image->GetBrush().GetResourceObject();
             return Test->TestEqual(*Item.ItemId.ToString(), GetNameSafe(Texture), TEXT("T_Item_") + Item.ItemId.ToString());
+        }
+
+        template <class T>
+        T* VisibleWidget(UWorld* World) const
+        {
+            TArray<UUserWidget*> Widgets;
+            UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Widgets, T::StaticClass(), false);
+            for (UUserWidget* Widget : Widgets)
+            {
+                if (Widget->GetOwningPlayer() == World->GetFirstPlayerController()
+                    && Widget->GetCachedWidget().IsValid()
+                    && Widget->IsVisible()) return Cast<T>(Widget);
+            }
+            return nullptr;
+        }
+
+        bool OpenItemMenu(UEquipmentItemSlotWidget* Item)
+        {
+            if (!Item) return false;
+            const FGeometry& Geometry = Item->GetCachedGeometry();
+            const FVector2D Position = Geometry.GetAbsolutePositionAtCoordinates(FVector2D(0.6, 0.5));
+            const TSet<FKey> Pressed{EKeys::RightMouseButton};
+            const FPointerEvent Event(0, Position, Position, Pressed, EKeys::RightMouseButton, 0.f, FModifierKeysState());
+            return Test->TestTrue(TEXT("우클릭 메뉴가 열린다"), Item->TakeWidget()->OnMouseButtonDown(Geometry, Event).IsEventHandled());
+        }
+
+        bool InspectBag(AGameplayPlayerController* Controller, const URunStateSubsystem* Run)
+        {
+            UWorld* World = Controller->GetWorld();
+            UInventoryWidget* Inventory = RunEncounterPIE::FindActiveScreen<UInventoryWidget>(Controller);
+            if (!Ready(Controller, Inventory)) return false;
+            if (FPlatformTime::Seconds() - VisibleSince < 1.4 && (Step == EStep::InspectBag
+                || Step == EStep::Equipped
+                || Step == EStep::Unequipped)) return false;
+            const FGameplayViewState View = FGameplayViewState::FromRun(Run, FText::GetEmpty());
+            const FRunPartyMember* Buyer = View.FindCreatedMember(Controller->GetInventoryCharacterId(View));
+            UCharacterInventoryPanel* Bag = Cast<UCharacterInventoryPanel>(Inventory->GetWidgetFromName(TEXT("InventoryPanel")));
+            UCharacterEquipmentPanel* Gear = Cast<UCharacterEquipmentPanel>(Inventory->GetWidgetFromName(TEXT("EquipmentPanel")));
+            if (!Test->TestTrue(TEXT("내 캐릭터의 장비와 가방이 함께 열린다"), Buyer && Bag
+                && Gear)) return End();
+            if (Step == EStep::InspectBag)
+            {
+                UImage* Image = Cast<UImage>(Inventory->GetWidgetFromName(TEXT("CharacterPortrait")));
+                if (!Test->TestTrue(TEXT("전신 렌더 타깃이 연결된다"), Image && Image->GetBrush().GetResourceObject())) return End();
+                for (const TCHAR* Name : {TEXT("CharacterName"), TEXT("CharacterHP"), TEXT("CharacterMP"), TEXT("CharacterStrength"), TEXT("CharacterAgility"), TEXT("CharacterIntelligence")})
+                {
+                    const UTextBlock* Value = Cast<UTextBlock>(Inventory->GetWidgetFromName(Name));
+                    if (!Test->TestTrue(Name, Value && !Value->GetText().IsEmpty()
+                        && Value->GetText().ToString() != TEXT("—"))) return End();
+                }
+                if (!Capture(World, TEXT("08_Inventory"))) return End();
+                UWidget* SlotWidget = HandCell(Gear);
+                return Advance(EStep::Equipped, Drag(PurchasedCell(Bag), SlotWidget, SlotWidget));
+            }
+            if (Step == EStep::Equipped)
+            {
+                if (!Test->TestEqual(TEXT("The equip request advanced the equipment revision."), Buyer->Equipment.Revision, ExpectedEquipmentRevision)) return End();
+                const int32 EquippedIndex = RunEquipmentRules::FindItemIndexAtSlot(*Buyer, URunEquipmentCatalog::GetWeaponSlot(Hand));
+                if (!Test->TestEqual(TEXT("The selected hand holds the purchased item."), EquippedIndex, ExpectedItems - 1)) return End();
+                if (Purchase.Item.Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Bow.Common"))))
+                {
+                    const int32 OffHand = RunEquipmentRules::FindItemIndexAtSlot(*Buyer, URunEquipmentCatalog::GetWeaponSlot(1));
+                    if (!Test->TestEqual(TEXT("The bow leaves the starting shield in the bag."), OffHand, INDEX_NONE)) return End();
+                }
+                if (!Capture(World, TEXT("02b_Equipped"))) return End();
+                UWidget* SlotWidget = HandCell(Gear);
+                if (!CheckIcon(SlotWidget, Purchase.Item) || !CaptureTooltip(World, SlotWidget, TEXT("02c_EquippedDetails"))) return End();
+                return Advance(EStep::Unequipped, Drag(SlotWidget, Bag, Bag));
+            }
+            if (Step == EStep::Unequipped)
+            {
+                if (!Test->TestEqual(TEXT("The unequip request advanced the equipment revision."), Buyer->Equipment.Revision, ExpectedEquipmentRevision + 1)) return End();
+                if (!Test->TestFalse(TEXT("The weapon is no longer equipped."), RunEquipmentRules::IsItemEquipped(*Buyer, ExpectedItems - 1))) return End();
+                if (!CheckIcon(PurchasedCell(Bag), Purchase.Item)) return End();
+                return Advance(EStep::Actions, OpenItemMenu(PurchasedCell(Bag)));
+            }
+            if (Step == EStep::Sent)
+            {
+                if (!Test->TestTrue(TEXT("전달 명령이 한 번 반영된다"), Buyer->Equipment.Revision > ExpectedEquipmentRevision + 1)) return End();
+                int32 Copies = 0;
+                for (const FRunPartyMember& Member : View.PartyMembers)
+                {
+                    for (const FRunItemDefinition& Item : Member.Items) if (Item.ItemInstanceId == Purchase.Item.ItemInstanceId) ++Copies;
+                }
+                if (!Test->TestEqual(TEXT("전달 또는 반환 후 원본은 하나만 남는다"), Copies, 1)) return End();
+                if (Buyer->Items.ContainsByPredicate([this](const FRunItemDefinition& Item) { return Item.ItemInstanceId == Purchase.Item.ItemInstanceId; }))
+                {
+                    if (!Test->TestNotNull(TEXT("반환 알림이 도착한다"), VisibleWidget<UInventoryNoticeWidget>(World))) return End();
+                    if (!Capture(World, TEXT("11_Returned"))) return End();
+                }
+                Controller->RequestToggleInventory();
+                return FParse::Param(FCommandLine::Get(), TEXT("ProjectATownLoadingReview")) ? Advance(EStep::Depart) : End();
+            }
+            UInventoryItemMenu* Menu = VisibleWidget<UInventoryItemMenu>(World);
+            if (!Test->TestNotNull(TEXT("아이템 우클릭 창"), Menu)) return End();
+            const TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(Inventory->TakeWidget());
+            if (Step == EStep::Actions)
+            {
+                if (!Capture(World, TEXT("09_Actions"), Window)) return End();
+                return Advance(EStep::Recipients, Click(Menu, TEXT("MenuAction3")));
+            }
+            if (!Capture(World, TEXT("10_Recipients"), Window)) return End();
+            return Advance(EStep::Sent, Click(Menu, TEXT("MenuAction1")));
         }
 
         UEquipmentItemSlotWidget* PurchasedCell(UCharacterInventoryPanel* Bag) const

@@ -19,6 +19,17 @@ struct PROJECTA_API FRunGoldRewardClaim
     // 지급 사본을 판매한 뒤에도 수령 기록을 유지하며 누락된 값은 이전 미판매 기록을 보존합니다.
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Reward")
     bool bItemSold = false;
+
+    // A transfer changes the holder, never the character who used the reward choice.
+    // 아이템을 전달해도 보상 선택을 사용한 캐릭터는 그대로 두고 현재 보유자만 바꿉니다.
+    UPROPERTY(SaveGame)
+    FGuid TransferredTo;
+
+    UPROPERTY(SaveGame)
+    bool bItemDiscarded = false;
+
+    FGuid GetHolderId() const { return TransferredTo.IsValid() ? TransferredTo : CharacterId; }
+    bool IsRemoved() const { return bItemSold || bItemDiscarded; }
 };
 
 // Store generated offers and individual claims together so loading never rerolls or pays twice.
@@ -54,4 +65,13 @@ struct PROJECTA_API FRunGoldRewardState
     // 사냥 대상이 없거나 규칙을 지정하지 않은 경우에는 추첨하지 않습니다.
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Reward|Hunt")
     int32 HuntRoll = INDEX_NONE;
+
+    FRunGoldRewardClaim* FindItemClaim(FGuid ItemInstanceId)
+    {
+        if (SchemaVersion != 2 || !ItemInstanceId.IsValid()) return nullptr;
+        return Claims.FindByPredicate([this, ItemInstanceId](const FRunGoldRewardClaim& Claim)
+        {
+            return ItemChoices.IsValidIndex(Claim.ChoiceIndex) && ItemChoices[Claim.ChoiceIndex].ItemInstanceId == ItemInstanceId;
+        });
+    }
 };

@@ -1,0 +1,14 @@
+{
+    "nativeClass": "UInventoryNoticeWidget",
+    "nativeHeaderPath": "Source/ProjectA/UI/Gameplay/InventoryNoticeWidget.h",
+    "nativeSourcePath": "Source/ProjectA/UI/Gameplay/InventoryNoticeWidget.cpp",
+    "blueprintName": "WBP_InventoryNoticeWidget",
+    "assetPath": "/Game/User_JeHoon/UI/Gameplay",
+    "parentClass": "UUserWidget",
+    "generateNativeSource": false,
+    "widgets": [
+        { "name": "NoticeRoot", "type": "Overlay", "parent": "" },
+        { "name": "NoticePanel", "type": "Border", "parent": "NoticeRoot", "horizontalAlignment": "Center", "verticalAlignment": "Top", "padding": [24, 74, 24, 0], "bind": true },
+        { "name": "NoticeText", "type": "ProjectATextBlock", "parent": "NoticePanel", "horizontalAlignment": "Center", "fontSize": 21, "padding": [32, 15, 32, 15], "bind": true }
+    ]
+}

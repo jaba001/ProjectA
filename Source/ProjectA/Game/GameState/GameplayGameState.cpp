@@ -1,7 +1,9 @@
 #include "Game/GameState/GameplayGameState.h"
 #include "Combat/CombatManager.h"
+#include "Controller/GameplayPlayerController.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "Engine/GameInstance.h"
+#include "Engine/World.h"
 #include "Game/Encounter/CombatArena.h"
 #include "Game/Encounter/EncounterManager.h"
 #include "Game/Run/RunItemShopCatalog.h"
@@ -87,37 +89,40 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
             && Run->GetRunIdentity().OriginalParticipants.Num() == 1;
         const FRunEncounterOffer* Selected = View.EncounterProgress.FindSelectedOffer();
         const bool bRevival = View.bTargetRun && Selected && Selected->GetResolvedTag().MatchesTag(FRunEncounterOffer::GetRevivalTag());
-        TArray<TOptional<FProfessionDefinition>> MemberProfessions;
-        MemberProfessions.Reserve(View.PartyMembers.Num());
-        for (int32 MemberIndex = 0; MemberIndex < View.PartyMembers.Num(); ++MemberIndex)
+        for (const FRunPartyMember& Member : View.PartyMembers)
         {
-            const FRunPartyMember& Member = View.PartyMembers[MemberIndex];
             FText EquipmentError;
             if (Run->CanChangeEquipment(Member.OwnerAccountId, Member.CharacterId, EquipmentError)) View.EquipmentEditableCharacterIds.Add(Member.CharacterId);
             // Resolve each created member's profession once and reuse it for every view list below.
             // 생성된 멤버의 직업은 한 번만 해석하고 아래의 모든 표시 목록에서 재사용합니다.
-            TOptional<FProfessionDefinition>& Profession = MemberProfessions.AddDefaulted_GetRef();
-            FProfessionDefinition Resolved;
+            FProfessionDefinition Profession;
             FText ProfessionError;
-            if (Member.bCreated && Run->ResolveMemberProfession(Member, Resolved, ProfessionError)) Profession = Resolved;
-            if (Profession.IsSet() && Member.CharacterId.IsValid())
+            const bool bResolved = Member.bCreated && Member.CharacterId.IsValid()
+                && Run->ResolveMemberProfession(Member, Profession, ProfessionError);
+            if (bResolved)
             {
                 FRunShopBuyerView& Resource = View.ResourceViews.AddDefaulted_GetRef();
                 Resource.CharacterId = Member.CharacterId;
-                Resource.MaxHP = Profession->MaxHP;
-                Resource.MaxMP = static_cast<float>(Profession->MaxMP);
+                Resource.MaxHP = Profession.MaxHP;
+                Resource.MaxMP = static_cast<float>(Profession.MaxMP);
+                FRunPartyPortraitView& Portrait = View.SnapshotPartyPortraits.AddDefaulted_GetRef();
+                Portrait.CharacterId = Member.CharacterId;
+                Portrait.CombatClass = Profession.CombatClass;
+                Portrait.Strength = Profession.Strength;
+                Portrait.Agility = Profession.Speed;
+                Portrait.Intelligence = Profession.Intelligence;
             }
             if (!Member.bCreated || (bRevival ? Member.CurrentHP != 0.f : Member.CurrentHP <= 0.f) || !Member.CharacterId.IsValid() || Member.OwnerAccountId.IsEmpty()) continue;
             if (!(bOrdinarySinglePlayer ? Member.bPlayerControlled : !Run->IsManagedRun() || Run->GetParticipation().HumanParticipants.Contains(Member.OwnerAccountId))) continue;
             View.ShopBuyerCharacterIds.Add(Member.CharacterId);
             // A resolved profession already guarantees a finite positive MaxHP.
             // 해석에 성공한 직업은 이미 유한한 양수 MaxHP를 보장합니다.
-            if (Profession.IsSet())
+            if (bResolved)
             {
                 FRunShopBuyerView& BuyerView = View.ShopBuyerViews.AddDefaulted_GetRef();
                 BuyerView.CharacterId = Member.CharacterId;
-                BuyerView.MaxHP = Profession->MaxHP;
-                BuyerView.MaxMP = static_cast<float>(Profession->MaxMP);
+                BuyerView.MaxHP = Profession.MaxHP;
+                BuyerView.MaxMP = static_cast<float>(Profession.MaxMP);
             }
         }
         for (const FRunNodeDefinition& Node : View.Nodes)
@@ -137,14 +142,6 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
             {
                 View.SnapshotOpponentCatalog = Target.OpponentCatalog;
                 View.SnapshotOpponentMembers = Opponent->Members;
-            }
-            for (int32 MemberIndex = 0; MemberIndex < View.PartyMembers.Num(); ++MemberIndex)
-            {
-                const TOptional<FProfessionDefinition>& Profession = MemberProfessions[MemberIndex];
-                if (!Profession.IsSet()) continue;
-                FRunPartyPortraitView& Portrait = View.SnapshotPartyPortraits.AddDefaulted_GetRef();
-                Portrait.CharacterId = View.PartyMembers[MemberIndex].CharacterId;
-                Portrait.CombatClass = Profession->CombatClass;
             }
         }
         if (View.Phase == ERunPhase::Map
@@ -196,6 +193,26 @@ void AGameplayGameState::InitializeServerView(AEncounterManager* Encounter, ACom
     RefreshServerView();
 }
 
+void FGameplayViewState::HideInventories()
+{
+    for (FRunPartyMember& Member : PartyMembers)
+    {
+        Member.Items.Reset();
+        Member.Equipment.Slots.Reset();
+        Member.Skills.Reset();
+        Member.InnateSkills.Reset();
+        Member.Consumables.Reset();
+        Member.Potions.Reset();
+    }
+    SnapshotPartyPortraits.Reset();
+    for (FRunGoldRewardClaim& Claim : GoldRewardState.Claims)
+    {
+        Claim.TransferredTo.Invalidate();
+        Claim.bItemDiscarded = false;
+        Claim.bItemSold = false;
+    }
+}
+
 void AGameplayGameState::RefreshServerView()
 {
     if (!HasAuthority())
@@ -203,6 +220,14 @@ void AGameplayGameState::RefreshServerView()
         return;
     }
     ViewState = FGameplayViewState::FromRun(RunState, EncounterManager ? EncounterManager->GetFlowMessage() : FText::GetEmpty());
+    if (RunState && GetNetMode() != NM_Standalone)
+    {
+        for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+        {
+            if (AGameplayPlayerController* Controller = Cast<AGameplayPlayerController>(It->Get())) Controller->PublishPrivateInventory(ViewState);
+        }
+        ViewState.HideInventories();
+    }
     ForceNetUpdate();
     OnRep_GameplayView();
 }

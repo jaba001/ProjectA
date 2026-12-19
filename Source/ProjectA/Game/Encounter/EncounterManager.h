@@ -14,6 +14,8 @@ class UPartyDefinitionDataAsset;
 class UEncounterDefinitionDataAsset;
 class URunStateSubsystem;
 struct FRunEquipmentCommand;
+struct FRunBagItemCommand;
+struct FRunBagItemNotice;
 struct FRunItemSaleCommand;
 struct FStreamableHandle;
 
@@ -41,6 +43,7 @@ public:
     bool ChangeEquipment(const FRunAccountId& AccountId, const FRunEquipmentCommand& Command, FText& OutError);
     bool UsePotion(const FRunAccountId& AccountId, FGuid CharacterId, FName PotionId, FText& OutError, int32 ExpectedRevision);
     bool SellItem(const FRunAccountId& AccountId, const FRunItemSaleCommand& Command, FText& OutError);
+    bool ChangeBagItem(const FRunAccountId& AccountId, const FRunBagItemCommand& Command, TArray<FRunBagItemNotice>& OutNotices, FText& OutError);
     bool SelectGoldReward(const FRunAccountId& AccountId, FGuid CharacterId, FName ExpectedNodeId, int32 ChoiceIndex, FText& OutError);
 
     // Rebuild units and ownership from a durable round planning boundary.

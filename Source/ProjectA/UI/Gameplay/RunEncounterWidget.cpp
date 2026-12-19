@@ -28,7 +28,6 @@
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Town/TownBuilding.h"
 #include "UI/Gameplay/GameplayActionButton.h"
-#include "UI/Gameplay/CharacterEquipmentPanel.h"
 #include "UI/Gameplay/CharacterInventoryPanel.h"
 #include "UI/Gameplay/RunItemPresentation.h"
 #include "UI/Gameplay/ShopItemTooltipWidget.h"
@@ -98,7 +97,6 @@ void URunEncounterWidget::NativeOnInitialized()
     }
     TownLabelBuildings.SetNum(RunTownLayout::SlotCount + 2);
     ContentFit->SetStretchDirection(EStretchDirection::DownOnly);
-    EquipmentSize->SetClipping(EWidgetClipping::ClipToBounds);
     InventorySize->SetClipping(EWidgetClipping::ClipToBounds);
     MerchantSize->SetClipping(EWidgetClipping::ClipToBounds);
     Theme.StylePanel(EncounterPanel);
@@ -205,7 +203,6 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
     ContentFit->SetVisibility(bDungeonChoice ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
     const bool bTownOverview = bTown && bDungeonChoice;
     RefreshTownHeading(View, bTownOverview);
-    EquipmentSize->SetVisibility(bInShop ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
     InventorySize->SetVisibility(bInShop ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
     ShopNpcFocusGap->SetVisibility(bInShop && bWorldPresentation ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
     MerchantSize->SetHeightOverride(bInShop ? InventorySize->GetHeightOverride() : 440.0f);
@@ -214,7 +211,6 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
         // Reading owned inventory remains available when the character cannot buy, including after death.
         // 사망 등으로 구매할 수 없어도 본인 캐릭터의 보유 현황은 계속 열람합니다.
         const FGuid InventoryCharacterId = Controller ? Controller->GetInventoryCharacterId(View) : FGuid();
-        EquipmentPanel->RefreshEquipment(View, InventoryCharacterId);
         InventoryPanel->RefreshInventory(View, InventoryCharacterId);
     }
     ShopRevision = bInShop ? (bService ? View.RecoveryState.Revision : bItemShop ? View.ItemShopState.Revision : View.SkillShopState.Revision) : INDEX_NONE;
@@ -234,14 +230,19 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
     RerollButton->SetVisibility(bInShop && !bService && (bItemShop ? View.ItemShopState.SchemaVersion == 1 : View.SkillShopState.SchemaVersion == 1) ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     if (bInShop)
     {
-        ShopBalance->SetText(Buyer ? FText::Format(NSLOCTEXT("RunSkillShop", "Balance", "{0} · 보유 골드 {1}G"), Buyer->CharacterName, FText::AsNumber(Buyer->Gold)) : NSLOCTEXT("RunSkillShop", "NoBuyer", "구매 가능한 직접 조작 캐릭터가 없습니다."));
-        if (Buyer && BuyerView) ShopBalance->SetText(FText::Format(NSLOCTEXT("RunSkillShop", "BalanceAndHP", "{0} · 보유 골드 {1}G · HP {2}/{3}"), Buyer->CharacterName, FText::AsNumber(Buyer->Gold), FText::AsNumber(Buyer->CurrentHP), FText::AsNumber(BuyerView->MaxHP)));
-        if (Buyer && BuyerView && Buyer->CurrentMP >= 0.f) ShopBalance->SetText(FText::Format(NSLOCTEXT("RunSkillShop", "BalanceHPAndMP", "{0} · MP {1}/{2}"), ShopBalance->GetText(), FText::AsNumber(Buyer->CurrentMP), FText::AsNumber(BuyerView->MaxMP)));
+        FText Balance = Buyer ? FText::Format(FText::FromString(TEXT("보유 골드 {0}G")), FText::AsNumber(Buyer->Gold)) : FText::FromString(TEXT("구매 가능한 캐릭터가 없습니다."));
+        if (bService && Buyer
+            && BuyerView)
+        {
+            Balance = FText::Format(FText::FromString(TEXT("{0} · HP {1}/{2}")), Balance, FText::AsNumber(Buyer->CurrentHP), FText::AsNumber(BuyerView->MaxHP));
+            if (Buyer->CurrentMP >= 0.f) Balance = FText::Format(FText::FromString(TEXT("{0} · MP {1}/{2}")), Balance, FText::AsNumber(Buyer->CurrentMP), FText::AsNumber(BuyerView->MaxMP));
+        }
+        ShopBalance->SetText(Balance);
         if (bItemShop)
         {
             int32 Remaining = 0;
             for (const int32 Index : VisibleItemOfferIndices) if (!View.ItemShopState.Offers[Index].bSold) ++Remaining;
-            const FText Summary = FText::FromString(TEXT("남은 상품 {0} / {1}    마우스를 올려 상세 정보를 확인하세요.\n구매한 장비는 가방에서 장비 칸으로 끌어 장착하세요."));
+            const FText Summary = FText::FromString(TEXT("남은 상품 {0} / {1}    마우스를 올려 상세 정보를 확인하세요.\n상점을 나간 뒤 I를 눌러 장비를 착용하세요."));
             FText Hint = FText::Format(Summary, FText::AsNumber(Remaining), FText::AsNumber(VisibleItemOfferIndices.Num()));
             if (VisibleItemOfferIndices.IsEmpty()) Hint = FText::Format(NSLOCTEXT("RunItemShop", "EmptyStockHint", "{0}\n{1}"), Hint, View.bCanRerollItemShop ? NSLOCTEXT("RunItemShop", "EmptyStockReroll", "현재 진열에 장착 가능한 상품이 없습니다. 리롤하여 새 상품을 확인하거나 나갈 수 있습니다.") : NSLOCTEXT("RunItemShop", "EmptyStockLeave", "이 상점 조건에 맞는 장착 가능 상품이 부족하여 리롤할 수 없습니다. 나가기를 선택해 진행할 수 있습니다."));
             else if (Remaining == 0) Hint = FText::Format(NSLOCTEXT("RunItemShop", "SoldStockHint", "{0}\n{1}"), Hint, View.bCanRerollItemShop ? NSLOCTEXT("RunItemShop", "SoldStockReroll", "현재 상품은 모두 판매되었습니다. 리롤하여 새 상품을 확인하거나 나갈 수 있습니다.") : NSLOCTEXT("RunItemShop", "SoldStockLeave", "현재 상품은 모두 판매되었으며 리롤할 수 없습니다. 나가기를 선택해 진행할 수 있습니다."));
@@ -323,7 +324,11 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
         const FRunEncounterOffer* Selected = View.EncounterProgress.FindSelectedOffer();
         Title->SetText(Selected ? EncounterName(*Selected) : NSLOCTEXT("RunEncounter", "Shop", "상점"));
     }
-    if (View.bTargetRun && (View.Phase == ERunPhase::EncounterChoice || bInShop)) Title->SetText(FText::Format(NSLOCTEXT("RunEncounter", "TargetProgressTitleTotal", "{0} · {1}/{2} 완료"), Title->GetText(), FText::AsNumber(View.TargetCompletedSteps), FText::AsNumber(View.GetTargetTotalSteps())));
+    if (View.bTargetRun && !bTown
+        && (View.Phase == ERunPhase::EncounterChoice || bInShop))
+    {
+        Title->SetText(FText::Format(FText::FromString(TEXT("{0} · {1}/{2} 완료")), Title->GetText(), FText::AsNumber(View.TargetCompletedSteps), FText::AsNumber(View.GetTargetTotalSteps())));
+    }
     Text_DungeonChoiceTitle->SetText(Title->GetText());
 }
 

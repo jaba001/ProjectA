@@ -143,7 +143,7 @@ void UEquipmentItemSlotWidget::RefreshSlot(FGuid InCharacterId, int32 InRevision
     if (!Item)
     {
         SetToolTip(nullptr);
-        SetToolTipText(FText::Format(FText::FromString(TEXT("{0} · 미장착\n지원하는 아이템을 상점에서 이 슬롯으로 끌어 장착하세요.")), SlotLabel));
+        SetToolTipText(FText::Format(FText::FromString(TEXT("{0} · 미장착\n마을에서 I로 가방을 열고 장비를 이 슬롯으로 끌어 놓으세요.")), SlotLabel));
         return;
     }
     if (!ItemTooltip) ItemTooltip = CreateWidget<UShopItemTooltipWidget>(GetOwningPlayer());
@@ -208,6 +208,12 @@ void UEquipmentItemSlotWidget::NativeOnMouseLeave(const FPointerEvent& MouseEven
 
 FReply UEquipmentItemSlotWidget::NativeOnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& MouseEvent)
 {
+    if (ItemIndex != INDEX_NONE && ItemMenuRequested.IsBound()
+        && MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
+    {
+        ItemMenuRequested.Execute(ItemIndex, MouseEvent.GetScreenSpacePosition());
+        return FReply::Handled();
+    }
     const bool bSelectItem = bListPresentation && ItemIndex != INDEX_NONE && MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton;
     if (bSelectItem)
     {

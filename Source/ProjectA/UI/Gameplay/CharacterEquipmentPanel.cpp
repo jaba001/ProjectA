@@ -18,7 +18,7 @@
 #include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentRules.h"
-#include "Profession/ProfessionBase.h"
+#include "Game/Run/EquipmentCombatRules.h"
 #include "UI/Gameplay/EquipmentDragDropOperation.h"
 #include "UI/Gameplay/EquipmentItemSlotWidget.h"
 #include "UI/Gameplay/RunItemPresentation.h"
@@ -54,7 +54,6 @@ void UCharacterEquipmentPanel::NativeOnInitialized()
     Theme.StyleText(Title, true, 26);
     Header->SetContent(Title);
     CharacterText = AddText(Content, FText::GetEmpty(), 20, 6.0f);
-    CharacterText->SetWrapTextAt(248.0f);
     CharacterText->SetWrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping);
     StatusText = AddText(Content, FText::GetEmpty(), 15, 4.0f);
     Theme.AddDivider(WidgetTree, Content);
@@ -127,7 +126,10 @@ void UCharacterEquipmentPanel::RefreshEquipment(const FGameplayViewState& View, 
         const FRunItemDefinition* Item = Member && Member->Items.IsValidIndex(ItemIndex) ? &Member->Items[ItemIndex] : nullptr;
         SlotWidgets[Index]->RefreshSlot(CharacterId, DisplayedMember.Equipment.Revision, ItemIndex, Item, SlotTags[Index], SlotIcons[Index], SlotLabels[Index], bCanChangeEquipment, View.ItemRarities);
     }
-    HintText->SetText(!Member ? NSLOCTEXT("Equipment", "NoCharacterHint", "직접 조작할 캐릭터가 생기면 장비를 확인할 수 있습니다.") : Member->CurrentHP == 0.0f ? NSLOCTEXT("Equipment", "DeadChangeHint", "사망한 캐릭터는 장비를 변경할 수 없습니다.") : bCanChangeEquipment ? NSLOCTEXT("Equipment", "DragHint", "아이템을 슬롯으로 끌어 장착·교체하세요.\n가방으로 끌면 해제됩니다.\n양손 장비는 두 무기 슬롯을 사용합니다.") : NSLOCTEXT("Equipment", "ReadOnlyHint", "장비 변경은 상점에서만 가능합니다."));
+    if (!Member) HintText->SetText(FText::FromString(TEXT("직접 조작할 캐릭터가 생기면 장비를 확인할 수 있습니다.")));
+    else if (Member->CurrentHP == 0.f) HintText->SetText(FText::FromString(TEXT("사망한 캐릭터는 장비를 변경할 수 없습니다.")));
+    else if (bCanChangeEquipment) HintText->SetText(FText::FromString(TEXT("장비 칸에 끌어 놓으면 착용하고 가방으로 옮기면 해제합니다.")));
+    else HintText->SetText(FText::FromString(TEXT("마을에서 장비를 변경할 수 있습니다.")));
     if (Controller && Controller->IsEquipmentChangePending()) HintText->SetText(NSLOCTEXT("Equipment", "Pending", "장비 변경을 저장하고 있습니다."));
     else if (Controller && !Controller->GetEquipmentMessage().IsEmpty()) HintText->SetText(Controller->GetEquipmentMessage());
     EquipmentSlots->SetRenderOpacity(Member ? 1.0f : 0.4f);
@@ -138,13 +140,25 @@ void UCharacterEquipmentPanel::RefreshEquipment(const FGameplayViewState& View, 
         return;
     }
 
-    const UProfessionBase* Profession = UProfessionBase::FindProfession(Member->ClassId);
-    const FText ClassName = Profession ? Profession->DisplayName : FText::FromName(Member->ClassId);
-    const FText CharacterName = Member->CharacterName.IsEmpty() ? ClassName : Member->CharacterName;
-    CharacterText->SetText(CharacterName.EqualTo(ClassName) ? ClassName : FText::Format(FText::FromString(TEXT("{0} · {1}")), CharacterName, ClassName));
     TSet<int32> EquippedItems;
-    for (const FRunEquipmentSlot& EquippedSlot : Member->Equipment.Slots) if (Member->Items.IsValidIndex(EquippedSlot.ItemIndex)) EquippedItems.Add(EquippedSlot.ItemIndex);
-    StatusText->SetText(!Member->Equipment.bHasLoadout ? NSLOCTEXT("Equipment", "LegacyEquipment", "이전 저장 · 장비 정보 없음") : Member->CurrentHP == 0.0f ? NSLOCTEXT("Equipment", "Dead", "사망 · 보관 정보 보기") : FText::Format(NSLOCTEXT("Equipment", "EquippedCount", "장착 아이템 {0}개"), FText::AsNumber(EquippedItems.Num())));
+    TArray<FText> Weapons;
+    float Reduction = 0.f;
+    for (const FRunEquipmentSlot& EquippedSlot : Member->Equipment.Slots)
+    {
+        if (!Member->Items.IsValidIndex(EquippedSlot.ItemIndex) || EquippedItems.Contains(EquippedSlot.ItemIndex)) continue;
+        EquippedItems.Add(EquippedSlot.ItemIndex);
+        const FRunItemDefinition& Item = Member->Items[EquippedSlot.ItemIndex];
+        Reduction += Item.PhysicalReduction;
+        if (!EquipmentCombatRules::IsDamageWeapon(Item.Tags)) continue;
+        if (Item.WeaponDamage > 0.f) Weapons.Add(FText::Format(FText::FromString(TEXT("물리 {0}")), FText::AsNumber(Item.WeaponDamage)));
+        if (Item.MagicDamage > 0.f) Weapons.Add(FText::Format(FText::FromString(TEXT("마법 {0}")), FText::AsNumber(Item.MagicDamage)));
+    }
+    const FText Damage = Weapons.IsEmpty() ? FText::FromString(TEXT("없음")) : FText::Join(FText::FromString(TEXT(" / ")), Weapons);
+    CharacterText->SetText(FText::Format(FText::FromString(TEXT("무기 피해  {0}")), Damage));
+    const FText Armor = FText::AsNumber(FMath::RoundToInt(FMath::Clamp(Reduction, 0.f, 0.9f) * 100.f));
+    if (!Member->Equipment.bHasLoadout) StatusText->SetText(FText::FromString(TEXT("장비 정보 없음")));
+    else if (Member->CurrentHP == 0.f) StatusText->SetText(FText::FromString(TEXT("사망 · 보관 정보 보기")));
+    else StatusText->SetText(FText::Format(FText::FromString(TEXT("물리 피해 감소 {0}%   ·   착용 장비 {1}개")), Armor, FText::AsNumber(EquippedItems.Num())));
 }
 
 bool UCharacterEquipmentPanel::CanAcceptDrop(const UEquipmentDragDropOperation* Operation, FGameplayTag TargetSlot) const

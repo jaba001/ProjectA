@@ -34,6 +34,8 @@
 #include "PlayInEditorDataTypes.h"
 #include "Settings/LevelEditorPlaySettings.h"
 #include "Tests/AutomationEditorCommon.h"
+#include "Tests/RunRewardTestHelpers.h"
+#include "UI/Gameplay/InventoryNoticeWidget.h"
 #include "UI/Gameplay/EncounterResultWidget.h"
 #include "UI/Gameplay/GameplayActionButton.h"
 #include "UI/Gameplay/RunMapWidget.h"
@@ -61,7 +63,16 @@ T* Screen(AGameplayPlayerController* Controller)
 class FRunRoundPIE : public IAutomationLatentCommand
 {
 public:
-    FRunRoundPIE(FAutomationTestBase* InTest, int32 InCount, bool bInSwordHitOnly = false) : Test(InTest), Count(InCount), Slot(TEXT("ProjectA_Automation_RunRound_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)), bSwordHitOnly(bInSwordHitOnly) {}
+    enum class EGoal
+    {
+        Run, SwordHit, Inventory
+    };
+
+    FRunRoundPIE(FAutomationTestBase* InTest, int32 InCount, EGoal Goal = EGoal::Run)
+        : Test(InTest), Count(InCount), Slot(TEXT("ProjectA_Automation_RunRound_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)),
+          bSwordHitOnly(Goal == EGoal::SwordHit), bInventory(Goal == EGoal::Inventory)
+    {
+    }
 
     virtual bool Update() override
     {
@@ -124,6 +135,7 @@ public:
         }
         URunStateSubsystem* Run = HostHandle->GetGameInstance()->GetSubsystem<URunStateSubsystem>();
         if (!Check(IsValid(Run), TEXT("The active PIE host retains its Run subsystem."))) return End();
+        if (bInventory) return CheckInventory(Run);
         if (Run->GetPhase() == ERunPhase::Defeat)
         {
             const int32 Living = Run->GetPartyMembers().FilterByPredicate([](const FRunPartyMember& Member) { return Member.bCreated && Member.CurrentHP > 0.0f; }).Num();
@@ -446,6 +458,97 @@ public:
     }
 
 private:
+    static FString NoticeFor(AGameplayPlayerController* Controller)
+    {
+        TArray<UUserWidget*> Widgets;
+        UWidgetBlueprintLibrary::GetAllWidgetsOfClass(Controller, Widgets, UInventoryNoticeWidget::StaticClass(), false);
+        for (UUserWidget* Widget : Widgets)
+        {
+            if (Widget->GetOwningPlayer() != Controller || !Widget->IsVisible()) continue;
+            if (UTextBlock* Label = Cast<UTextBlock>(Widget->GetWidgetFromName(TEXT("NoticeText")))) return Label->GetText().ToString();
+        }
+        return FString();
+    }
+
+    // Move the same weapon in both directions over the listen server using the two original owners.
+    // 리슨 서버에서 원래 소유자 두 명이 같은 무기를 양방향으로 전달합니다.
+    bool CheckInventory(URunStateSubsystem* Run)
+    {
+        if (Stage == 2)
+        {
+            if (!Check(Run->BeginEncounter(TEXT("Combat_01")) && Run->MarkCombatStarted(), TEXT("협동 전투를 시작한다"))) return End();
+            for (const FRunPartyMember& Entry : Run->GetPartyMembers()) Run->UpdatePartyMemberHP(Entry.SlotIndex, 70.f);
+            if (!Check(Run->CompleteEncounter(ECombatResult::Victory)
+                && RunRewardTests::CollectPendingGoldRewards(Run)
+                && Run->ContinueRun(), TEXT("전투 보상 후 마을에 도착한다"))) return End();
+            Advance(3);
+            return false;
+        }
+        AGameplayPlayerController* Guest = Clients[0];
+        const AGameplayGameState* State = Guest->GetWorld()->GetGameState<AGameplayGameState>();
+        const FGameplayViewState View = Guest->GetCurrentViewState();
+        const FRunPartyMember& Authority = Run->GetPartyMembers()[1];
+        const FRunPartyMember* Local = View.FindCreatedMember(Guest->GetInventoryCharacterId(View));
+        if (!State
+            || !Local
+            || Local->CharacterId != Authority.CharacterId
+            || !Guest->CanChangeBagItems(View, Local->CharacterId)
+            || Local->Equipment.Revision != Authority.Equipment.Revision
+            || Local->Items.Num() != Authority.Items.Num()) return false;
+        const FRunPartyMember& Other = Run->GetPartyMembers()[0];
+        const bool bHidden = Algo::AllOf(State->GetViewState().PartyMembers, [](const FRunPartyMember& Entry) { return Entry.Items.IsEmpty() && Entry.Equipment.Slots.IsEmpty(); });
+        if (!Check(bHidden, TEXT("공용 상태에 장비와 소지품이 노출되지 않는다"))) return End();
+        if (Stage == 3)
+        {
+            const FRunPartyMember* VisibleHost = View.FindCreatedMember(Other.CharacterId);
+            if (!Check(VisibleHost
+                && VisibleHost->Items.IsEmpty()
+                && View.SnapshotPartyPortraits.Num() == 1
+                && View.SnapshotPartyPortraits[0].CharacterId == Local->CharacterId, TEXT("게스트에게 본인 외형과 가방만 표시한다"))) return End();
+            GiftIndex = RunEquipmentRules::FindItemIndexAtSlot(*Local, URunEquipmentCatalog::GetWeaponSlot(0));
+            if (!Check(Local->Items.IsValidIndex(GiftIndex), TEXT("게스트가 착용한 무기를 확인한다"))) return End();
+            GiftName = Local->Items[GiftIndex].DisplayName.ToString().Replace(TEXT("_"), TEXT(" "));
+            FRunEquipmentCommand Unequip;
+            Unequip.CharacterId = Local->CharacterId;
+            Unequip.ItemIndex = GiftIndex;
+            Unequip.ExpectedRevision = Local->Equipment.Revision;
+            Guest->RequestChangeEquipment(Unequip);
+            Advance(4);
+        }
+        else if (Stage == 4 || Stage == 5)
+        {
+            const bool bReply = Stage == 5;
+            if (bReply)
+            {
+                const FString Notice = NoticeFor(Host);
+                if (!Check(Notice.Contains(Local->CharacterName.ToString())
+                    && Notice.Contains(GiftName)
+                    && NoticeFor(Guest).IsEmpty(), TEXT("호스트만 전달자와 물건 이름을 받는다"))) return End();
+            }
+            const FRunPartyMember& From = bReply ? Other : *Local;
+            FRunBagItemCommand Give;
+            Give.CharacterId = From.CharacterId;
+            Give.RecipientId = bReply ? Local->CharacterId : Other.CharacterId;
+            Give.ExpectedRevision = From.Equipment.Revision;
+            Give.ItemIndex = bReply ? From.Items.Num() - 1 : GiftIndex;
+            if (!Check(From.Items.IsValidIndex(Give.ItemIndex) && !RunEquipmentRules::IsItemEquipped(From, Give.ItemIndex), TEXT("전달할 물건이 가방에 있다"))) return End();
+            Give.ItemInstanceId = From.Items[Give.ItemIndex].ItemInstanceId;
+            (bReply ? Host : Guest)->RequestChangeBagItem(Give);
+            Advance(Stage + 1);
+        }
+        else
+        {
+            const FString Notice = NoticeFor(Guest);
+            if (Notice.IsEmpty()) return false;
+            Check(Notice.Contains(Other.CharacterName.ToString())
+                && Notice.Contains(GiftName)
+                && !Local->Items.IsEmpty()
+                && Local->Items.Last().DisplayName.ToString().Replace(TEXT("_"), TEXT(" ")) == GiftName, TEXT("게스트가 회신 알림과 원래 무기를 받는다"));
+            return End();
+        }
+        return false;
+    }
+
     // Follow the sword owner's weapon active from a real cast to the production melee hit it lands, without changing authored data.
     // 작성 데이터를 바꾸지 않고 검 소유자 무기 액티브의 실제 시전부터 제품 근접 판정이 남긴 적중까지 추적합니다.
     void ObserveSwordActive(ACombatRoundCoordinator* Round)
@@ -669,6 +772,9 @@ private:
     TArray<FRunPartyMember> RewardPartyBefore;
     TArray<int32> RewardChoices;
     bool bSwordHitOnly = false;
+    bool bInventory = false;
+    int32 GiftIndex = INDEX_NONE;
+    FString GiftName;
 };
 }
 
@@ -695,7 +801,16 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunRoundSwordActiveTest, "ProjectA.RunRoundSwo
 bool FRunRoundSwordActiveTest::RunTest(const FString& Parameters)
 {
     ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/User_JeHoon/LEVEL/Core/Town")));
-    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<ProjectARunRoundTests::FRunRoundPIE>(this, 1, true));
+    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<ProjectARunRoundTests::FRunRoundPIE>(this, 1, ProjectARunRoundTests::FRunRoundPIE::EGoal::SwordHit));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInventoryCoopPIETest, "ProjectA.InventoryCoopPIE", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FInventoryCoopPIETest::RunTest(const FString& Parameters)
+{
+    ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/User_JeHoon/LEVEL/Core/Town")));
+    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<ProjectARunRoundTests::FRunRoundPIE>(this, 2, ProjectARunRoundTests::FRunRoundPIE::EGoal::Inventory));
     return true;
 }
 

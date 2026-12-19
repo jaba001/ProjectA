@@ -44,15 +44,7 @@ bool RunItemSaleRules::Apply(FRunPartyMember& Member, FRunItemShopState& Shop, c
     if (!Validate(Member, Shop, Encounter, Command, OutError)) return false;
     FRunPartyMember Candidate = Member;
     Candidate.Gold += GetPrice(Candidate.Items[Command.ItemIndex]);
-    Candidate.Items.RemoveAt(Command.ItemIndex);
-    // Keep every surviving copy and its skill rights unchanged; only indices after the removed copy shift.
-    // 남은 모든 사본과 스킬 권한을 보존하며 삭제 사본 뒤의 인덱스만 이동합니다.
-    for (FRunEquipmentSlot& Slot : Candidate.Equipment.Slots)
-    {
-        if (Slot.ItemIndex > Command.ItemIndex) --Slot.ItemIndex;
-    }
-    ++Candidate.Equipment.Revision;
-    if (!RunEquipmentRules::Validate(Candidate, OutError)) return false;
+    if (!RunEquipmentRules::RemoveBagItem(Candidate, Command.ItemIndex, OutError)) return false;
     Member = MoveTemp(Candidate);
     ++Shop.Revision;
     OutError = FText::GetEmpty();

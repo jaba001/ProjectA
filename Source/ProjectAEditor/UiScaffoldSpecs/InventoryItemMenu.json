@@ -1,0 +1,27 @@
+{
+    "nativeClass": "UInventoryItemMenu",
+    "nativeHeaderPath": "Source/ProjectA/UI/Gameplay/InventoryItemMenu.h",
+    "nativeSourcePath": "Source/ProjectA/UI/Gameplay/InventoryItemMenu.cpp",
+    "blueprintName": "WBP_InventoryItemMenu",
+    "assetPath": "/Game/User_JeHoon/UI/Gameplay",
+    "parentClass": "UUserWidget",
+    "generateNativeSource": false,
+    "widgets": [
+        { "name": "MenuSize", "type": "SizeBox", "parent": "", "widthOverride": 302 },
+        { "name": "MenuFrame", "type": "Border", "parent": "MenuSize", "bind": true, "horizontalAlignment": "Fill", "verticalAlignment": "Fill" },
+        { "name": "MenuColumn", "type": "VerticalBox", "parent": "MenuFrame", "padding": [16, 14, 16, 16] },
+        { "name": "MenuHeading", "type": "HorizontalBox", "parent": "MenuColumn", "horizontalAlignment": "Fill", "padding": [3, 0, 3, 8] },
+        { "name": "MenuIconSize", "type": "SizeBox", "parent": "MenuHeading", "widthOverride": 40, "heightOverride": 40, "padding": [0, 0, 10, 0] },
+        { "name": "MenuItemIcon", "type": "Image", "parent": "MenuIconSize", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true },
+        { "name": "MenuItemName", "type": "TextBlock", "parent": "MenuHeading", "horizontalAlignment": "Fill", "sizeRule": "Fill", "fontSize": 17, "text": "아이템", "bind": true },
+        { "name": "MenuHint", "type": "TextBlock", "parent": "MenuColumn", "horizontalAlignment": "Fill", "padding": [0, 2, 0, 10], "fontSize": 14, "text": "받을 파티원을 선택하세요.", "bind": true },
+        { "name": "MenuAction1", "type": "GameplayActionButton", "parent": "MenuColumn", "horizontalAlignment": "Fill", "bind": true },
+        { "name": "MenuAction1Text", "type": "TextBlock", "parent": "MenuAction1", "fontSize": 18, "text": "판매하기" },
+        { "name": "MenuAction2", "type": "GameplayActionButton", "parent": "MenuColumn", "horizontalAlignment": "Fill", "padding": [0, 3, 0, 0], "bind": true },
+        { "name": "MenuAction2Text", "type": "TextBlock", "parent": "MenuAction2", "fontSize": 18, "text": "버리기" },
+        { "name": "MenuAction3", "type": "GameplayActionButton", "parent": "MenuColumn", "horizontalAlignment": "Fill", "padding": [0, 3, 0, 0], "bind": true },
+        { "name": "MenuAction3Text", "type": "TextBlock", "parent": "MenuAction3", "fontSize": 18, "text": "전달하기" },
+        { "name": "MenuCancel", "type": "GameplayActionButton", "parent": "MenuColumn", "horizontalAlignment": "Fill", "padding": [0, 9, 0, 0], "bind": true },
+        { "name": "MenuCancelText", "type": "TextBlock", "parent": "MenuCancel", "fontSize": 18, "text": "취소" }
+    ]
+}

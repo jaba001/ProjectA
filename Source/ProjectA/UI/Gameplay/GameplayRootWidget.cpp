@@ -83,6 +83,7 @@ void UGameplayRootWidget::HandleUtilityWidgetChanged(UCommonActivatableWidget* A
     {
         if (Layer) Layer->SetIsEnabled(!bOpen);
     }
+    RefreshGold();
     RefreshInventory();
 }
 
@@ -100,6 +101,7 @@ void UGameplayRootWidget::RefreshGold()
     const FGuid CharacterId = Controller ? Controller->GetInventoryCharacterId(CurrentView) : FGuid();
     const FRunPartyMember* Member = CurrentView.FindCreatedMember(CharacterId);
     const bool bVisible = Member && !bFlowTransition
+        && !(UtilityLayer && UtilityLayer->GetActiveWidget())
         && !CurrentView.bSnapshotPreview
         && CurrentView.Phase != ERunPhase::None && !(DevelopmentWidget && DevelopmentWidget->IsActivated());
     GoldPanel->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);

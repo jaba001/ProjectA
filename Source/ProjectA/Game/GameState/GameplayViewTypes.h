@@ -26,6 +26,15 @@ struct PROJECTA_API FRunPartyPortraitView
 
     UPROPERTY()
     TSubclassOf<APlayerUnit> CombatClass;
+
+    UPROPERTY()
+    float Strength = 0.f;
+
+    UPROPERTY()
+    float Agility = 0.f;
+
+    UPROPERTY()
+    float Intelligence = 0.f;
 };
 
 USTRUCT()
@@ -124,6 +133,8 @@ struct PROJECTA_API FGameplayViewState
     UPROPERTY()
     TArray<FPartySnapshotMember> SnapshotOpponentMembers;
 
+    // Both the inventory and match preview use the party's current models and resolved attributes.
+    // 인벤토리와 대전 미리보기에서 파티의 현재 외형과 최종 능력치를 함께 사용합니다.
     UPROPERTY()
     TArray<FRunPartyPortraitView> SnapshotPartyPortraits;
 
@@ -192,6 +203,10 @@ struct PROJECTA_API FGameplayViewState
     TArray<FGuid> EquipmentEditableCharacterIds;
 
     static FGameplayViewState FromRun(const URunStateSubsystem* Run, const FText& Message);
+
+    // Keep the public roster and revision for targeting and synchronization, without personal bag contents.
+    // 대상 선택과 동기화에 필요한 공개 명단과 버전만 유지하고 개인 가방 내용은 제외합니다.
+    void HideInventories();
 
     // Find a created party member by id; returns null for an invalid id or an uncreated slot.
     // id로 생성된 파티원을 찾으며 잘못된 id나 생성되지 않은 슬롯이면 null을 반환합니다.

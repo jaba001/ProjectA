@@ -13,6 +13,7 @@
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "Game/Run/RunTownLayout.h"
+#include "Game/Run/RunWeaponSkillRules.h"
 #include "Kismet/GameplayStatics.h"
 #include "Tests/RunRewardTestHelpers.h"
 #include "UObject/StrongObjectPtr.h"
@@ -421,6 +422,114 @@ bool FRunItemSaleLegacyTest::RunTest(const FString& Parameters)
     TStrongObjectPtr<URunStateSubsystem> Rejected(NewObject<URunStateSubsystem>(Fixture.Instance.Get()));
     Rejected->EnableCheckpointSaving(Fixture.Slot);
     TestFalse(TEXT("A gold-only receipt cannot claim that an item was sold"), Rejected->LoadStandaloneCheckpoint(Fixture.Error));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunBagCompanionTest, "ProjectA.Run.BagItems.CompanionEquipmentAndReturn", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunBagCompanionTest::RunTest(const FString& Parameters)
+{
+    FItemSaleFixture Fixture;
+    if (!Fixture.Initialize(true)) return false;
+    TStrongObjectPtr<URunSaveGame> Saved(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
+    if (!Saved || !Saved->EncounterProgress.IsTownVisit()) return false;
+    FRandomStream Random(17);
+    TArray<FRunItemDefinition> Gifts;
+    for (const FName Id : {FName(TEXT("Armor_Chest_White")), FName(TEXT("Armor_Chest_White")), FName(TEXT("Armor_Chest_Blue_Agi")), FName(TEXT("Weapon_Staff_White"))})
+    {
+        const FRunItemDefinition* Base = Saved->ItemShopState.Catalog.FindByPredicate([Id](const FRunItemDefinition& Entry) { return Entry.ItemId == Id; });
+        if (!Base || !RunWeaponSkillRules::Generate(*Base, Saved->WeaponSkillRules, Random, Gifts.AddDefaulted_GetRef(), Fixture.Error)) return false;
+    }
+    Saved->Party[0].Items.Append(Gifts);
+    if (!FRunCheckpointStorage::Save(Saved.Get(), Fixture.Slot, Fixture.Error) || !Fixture.Reload()) return false;
+    const TArray<FRunPartyMember> InitialParty = Fixture.Run->GetPartyMembers();
+    const FRunPartyMember& Sender = InitialParty[0];
+    const FRunPartyMember& Ally = InitialParty[1];
+    if (!TestFalse(TEXT("전달자의 초기 장비가 있다"), Sender.Equipment.Slots.IsEmpty())) return false;
+    const FGameplayTag Body = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Body"));
+    const auto IsWearing = [&Fixture, Body](const FRunItemDefinition& Expected)
+    {
+        const FRunPartyMember& Member = Fixture.Run->GetPartyMembers()[1];
+        const int32 Index = RunEquipmentRules::FindItemIndexAtSlot(Member, Body);
+        return Member.Items.IsValidIndex(Index) && RunItemShopCatalog::IsSameDefinition(Member.Items[Index], Expected);
+    };
+    TArray<FRunBagItemNotice> Notices;
+    FRunBagItemCommand Command;
+    Command.CharacterId = Sender.CharacterId;
+    Command.ItemInstanceId = Gifts[0].ItemInstanceId;
+    Command.ExpectedRevision = Sender.Equipment.Revision;
+    Command.RecipientId = Sender.CharacterId;
+    const auto Submit = [&]() { return Fixture.Run->ChangeBagItem(Sender.OwnerAccountId, Command, Notices, Fixture.Error); };
+    TestFalse(TEXT("자기 자신에게 전달할 수 없다"), Submit());
+    Command.RecipientId = FGuid::NewGuid();
+    TestFalse(TEXT("파티에 없는 캐릭터에게 전달할 수 없다"), Submit());
+    Command.RecipientId = Ally.CharacterId;
+    FRunAccountId Stranger = Sender.OwnerAccountId;
+    Stranger.Subject += TEXT("_other");
+    TestFalse(TEXT("제삼자는 전달할 수 없다"), Fixture.Run->ChangeBagItem(Stranger, Command, Notices, Fixture.Error));
+    Command.ItemInstanceId = Sender.Items[Sender.Equipment.Slots[0].ItemIndex].ItemInstanceId;
+    TestFalse(TEXT("장착한 아이템은 보낼 수 없다"), Submit());
+    Command.ItemInstanceId = Gifts[0].ItemInstanceId;
+    const TArray<uint8> Before = Fixture.ReadBytes();
+    FRunCheckpointStorage::FailNextWriteForTesting();
+    TestFalse(TEXT("저장이 실패하면 AI 장착도 취소한다"), Submit());
+    TestTrue(TEXT("저장 실패 시 저장 파일과 두 가방과 알림을 유지한다"), Before == Fixture.ReadBytes() && Notices.IsEmpty()
+        && SameSaleParty(InitialParty, Fixture.Run->GetPartyMembers()));
+    if (!TestTrue(TEXT("첫 갑옷은 동료가 받아서 장착한다"), Submit() && Fixture.Reload()
+        && IsWearing(Gifts[0]) && Notices.IsEmpty())) return false;
+    TestFalse(TEXT("이미 처리한 명령을 재실행하지 않는다"), Submit());
+    for (const int32 Index : {1, 3})
+    {
+        Command.ItemInstanceId = Gifts[Index].ItemInstanceId;
+        Command.ExpectedRevision = Fixture.Run->GetPartyMembers()[0].Equipment.Revision;
+        if (!TestTrue(TEXT("동급 중복 갑옷과 궁수의 활 조합에 맞지 않는 지팡이는 원래 보낸 이에게 반환한다"), Submit() && Notices.Num() == 1)) return false;
+        const FRunBagItemNotice& Notice = Notices[0];
+        TestTrue(TEXT("반환 알림은 원래 보낸 사람에게만 보낸다"), Notice.bReturned
+            && Notice.RecipientId == Sender.CharacterId
+            && Notice.SenderId == Ally.CharacterId
+            && Notice.ItemName == Gifts[Index].DisplayName.ToString());
+        const FRunPartyMember& Owner = Fixture.Run->GetPartyMembers()[0];
+        TestTrue(TEXT("반환 후 기존 장비와 전달한 정확한 사본을 유지한다"), IsWearing(Gifts[0])
+            && Owner.Items.ContainsByPredicate([&](const FRunItemDefinition& Item) { return RunItemShopCatalog::IsSameDefinition(Item, Gifts[Index]); }));
+        TestFalse(TEXT("같은 요청으로 반환 알림을 다시 유발하지 않는다"), Submit());
+    }
+    Command.ExpectedRevision = Fixture.Run->GetPartyMembers()[0].Equipment.Revision;
+    Command.ItemInstanceId = Gifts[2].ItemInstanceId;
+    if (!TestTrue(TEXT("상위 갑옷으로 교체하고 벗은 갑옷을 비어 있는 동료에게 전달한다"), Submit() && Fixture.Reload()
+        && IsWearing(Gifts[2]) && Notices.Num() == 1)) return false;
+    TestTrue(TEXT("AI가 준 장비는 새 사본을 만들지 않는다"), !Notices[0].bReturned
+        && Notices[0].RecipientId == Sender.CharacterId
+        && Notices[0].SenderId == Ally.CharacterId
+        && RunItemShopCatalog::IsSameDefinition(Fixture.Run->GetPartyMembers()[0].Items.Last(), Gifts[0]));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunBagDiscardTest, "ProjectA.Run.BagItems.DiscardRewardAndReload", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunBagDiscardTest::RunTest(const FString& Parameters)
+{
+    FItemSaleFixture Fixture;
+    if (!Fixture.ReachRewardItemShop()) return false;
+    const FRunPartyMember Owner = Fixture.Run->GetPartyMembers()[0];
+    const FRunGoldRewardState Reward = Fixture.Run->GetGoldRewardState();
+    if (Reward.SchemaVersion != 2 || Reward.Claims.Num() != 1) return false;
+    FRunBagItemCommand Command;
+    Command.CharacterId = Owner.CharacterId;
+    Command.ItemInstanceId = Reward.ItemChoices[Reward.Claims[0].ChoiceIndex].ItemInstanceId;
+    Command.ExpectedRevision = Owner.Equipment.Revision;
+    TArray<FRunBagItemNotice> Notices;
+    const auto Submit = [&]() { return Fixture.Run->ChangeBagItem(Owner.OwnerAccountId, Command, Notices, Fixture.Error); };
+    if (!TestTrue(TEXT("버린 보상은 저장 후에도 제거 상태로 남는다"), Submit() && Fixture.Reload())) return false;
+    const FRunGoldRewardClaim& Claim = Fixture.Run->GetGoldRewardState().Claims[0];
+    const FRunPartyMember& After = Fixture.Run->GetPartyMembers()[0];
+    TestTrue(TEXT("골드 지급·판매·재수령 없이 기존 수령 기록만 유지한다"), Notices.IsEmpty()
+        && Claim.CharacterId == Owner.CharacterId
+        && Claim.bItemDiscarded
+        && !Claim.bItemSold
+        && After.Gold == Owner.Gold
+        && After.Items.Num() == Owner.Items.Num() - 1
+        && !After.Items.ContainsByPredicate([&](const FRunItemDefinition& Item) { return Item.ItemInstanceId == Command.ItemInstanceId; }));
+    TestFalse(TEXT("버린 보상은 다시 버릴 수 없다"), Submit());
     return true;
 }
 

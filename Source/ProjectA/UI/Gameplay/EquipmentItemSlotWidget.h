@@ -15,6 +15,7 @@ class UTextBlock;
 
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FEquipmentSlotDropDelegate, const UEquipmentDragDropOperation*, FGameplayTag);
 DECLARE_DELEGATE_OneParam(FEquipmentItemSelectedDelegate, int32);
+DECLARE_DELEGATE_TwoParams(FEquipmentItemMenuDelegate, int32, FVector2D);
 
 UCLASS()
 class PROJECTA_API UEquipmentItemSlotWidget : public UCommonUserWidget
@@ -28,6 +29,7 @@ public:
     FEquipmentSlotDropDelegate CanAcceptDrop;
     FEquipmentSlotDropDelegate ReceiveDrop;
     FEquipmentItemSelectedDelegate ItemSelected;
+    FEquipmentItemMenuDelegate ItemMenuRequested;
 
 protected:
     virtual void NativeOnInitialized() override;

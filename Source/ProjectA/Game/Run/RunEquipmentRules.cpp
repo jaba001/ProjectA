@@ -269,6 +269,24 @@ bool RunEquipmentRules::IsItemEquipped(const FRunPartyMember& Member, int32 Item
     return Member.Equipment.Slots.ContainsByPredicate([ItemIndex](const FRunEquipmentSlot& Slot) { return Slot.ItemIndex == ItemIndex; });
 }
 
+bool RunEquipmentRules::RemoveBagItem(FRunPartyMember& Member, int32 ItemIndex, FText& OutError)
+{
+    OutError = FText::FromString(TEXT("장착하지 않은 가방 속 아이템만 옮길 수 있습니다."));
+    if (!Member.Items.IsValidIndex(ItemIndex)
+        || IsItemEquipped(Member, ItemIndex)
+        || IsStartingOutfit(Member.Items[ItemIndex])
+        || Member.Equipment.Revision == MAX_int32) return false;
+    Member.Items.RemoveAt(ItemIndex);
+    // Keep equipped copies and their skill sources attached to the same items after removing a bag entry.
+    // 가방 항목을 제거해도 장착 사본과 스킬 출처가 같은 아이템에 연결되도록 인덱스를 조정합니다.
+    for (FRunEquipmentSlot& Slot : Member.Equipment.Slots)
+    {
+        if (Slot.ItemIndex > ItemIndex) --Slot.ItemIndex;
+    }
+    ++Member.Equipment.Revision;
+    return Validate(Member, OutError);
+}
+
 static bool CollectEquipmentSkills(const FRunPartyMember& Member, TArray<FSoftObjectPath>& OutSkills, FText& OutError)
 {
     TArray<FSoftObjectPath> Candidate;

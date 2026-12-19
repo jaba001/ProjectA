@@ -402,7 +402,7 @@ void UEncounterResultWidget::RefreshResult(const FGameplayViewState& View)
     }
     else
     {
-        Message = bItemRewards ? FText::FromString(TEXT("마우스를 올리면 상세 정보를 볼 수 있습니다.\n받은 장비는 상점에서 장착하세요.")) : FText::FromString(TEXT("선택한 골드는 내 캐릭터에게 즉시 지급됩니다."));
+        Message = bItemRewards ? FText::FromString(TEXT("마우스를 올리면 상세 정보를 볼 수 있습니다.\n마을에서 I를 눌러 받은 장비를 착용하세요.")) : FText::FromString(TEXT("선택한 골드는 내 캐릭터에게 즉시 지급됩니다."));
     }
     if (Claim || !Member)
     {

@@ -6,6 +6,7 @@
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Engine/GameInstance.h"
+#include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Run/Authority/LocalRunAuthorityRecord.h"
 #include "Game/Run/RunCheckpointStorage.h"
 #include "Game/Run/RunIdentityLibrary.h"
@@ -511,6 +512,79 @@ bool FManagedRoundReadyResumeTest::RunTest(const FString& Parameters)
     TStrongObjectPtr<URunSaveGame> Published = Fixture.LoadPayload();
     TestTrue(TEXT("AI readiness is durable before restore exposes it"), Published.IsValid() && Published->CombatCheckpoint.RoundPlans[0].bReady && Restored.RoundPlans[0].bReady);
     TestTrue(TEXT("Gameplay reconstruction remains pending with a valid lease"), NextHost->HasManagedLease() && NextHost->IsManagedResumePending());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FManagedRunBagGiveTest, "ProjectA.Run.BagItems.ManagedGiftAndAuthority", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FManagedRunBagGiveTest::RunTest(const FString& Parameters)
+{
+    FManagedFixture Fixture(2);
+    URunStateSubsystem* Host = Fixture.NewSession(1);
+    if (!Host
+        || !Host->CreateManagedRun(Fixture.Party, Fixture.Identity, Fixture.Error)
+        || !Host->BeginEncounter(TEXT("Combat_01"))
+        || !Host->MarkCombatStarted()) return false;
+    for (const FRunPartyMember& Member : Host->GetPartyMembers()) Host->UpdatePartyMemberHP(Member.SlotIndex, 70.f);
+    if (!Host->CompleteEncounter(ECombatResult::Victory)
+        || !RunRewardTests::CollectPendingGoldRewards(Host)
+        || !Host->ContinueRun()
+        || !Host->SelectRunEncounter(TEXT("Shop_02"))) return false;
+    const FGuid Sender = Fixture.Party[1].CharacterId;
+    const FGuid Receiver = Fixture.Party[0].CharacterId;
+    const FRunPartyMember& Member = Host->GetPartyMembers()[1];
+    if (Member.Equipment.Slots.IsEmpty()) return false;
+    FRunEquipmentCommand Unequip;
+    Unequip.CharacterId = Sender;
+    Unequip.ItemIndex = Member.Equipment.Slots.Last().ItemIndex;
+    Unequip.ExpectedRevision = Member.Equipment.Revision;
+    if (!Host->ChangeEquipment(Fixture.Account(2), Unequip, Fixture.Error)) return false;
+    const TArray<FRunPartyMember> Before = Host->GetPartyMembers();
+    const FRunItemDefinition& Gift = Before[1].Items[Unequip.ItemIndex];
+    const TArray<uint8> Bytes = Fixture.FileBytes();
+    FRunBagItemCommand Command;
+    Command.CharacterId = Sender;
+    Command.RecipientId = Receiver;
+    Command.ItemIndex = Unequip.ItemIndex;
+    Command.ItemInstanceId = Gift.ItemInstanceId;
+    Command.ExpectedRevision = Before[1].Equipment.Revision;
+    TArray<FRunBagItemNotice> Notices;
+    const auto Submit = [&](int32 Ordinal) { return Host->ChangeBagItem(Fixture.Account(Ordinal), Command, Notices, Fixture.Error); };
+    TestFalse(TEXT("호스트도 상대방의 물건을 가져올 수 없다"), Submit(1));
+    FRunCheckpointStorage::FailNextWriteForTesting();
+    TestFalse(TEXT("저장 실패 시 전달은 확정되지 않는다"), Submit(2));
+    TestTrue(TEXT("재시도 전에는 두 가방과 알림이 바뀌지 않는다"), Notices.IsEmpty()
+        && Bytes == Fixture.FileBytes()
+        && Before[0].Items.Num() == Host->GetPartyMembers()[0].Items.Num()
+        && Before[1].Items.Num() == Host->GetPartyMembers()[1].Items.Num());
+    if (!TestTrue(TEXT("게스트 본인의 전달은 즉시 확정된다"), Submit(2) && Notices.Num() == 1)) return false;
+    TestTrue(TEXT("수신자 한 명에게만 전달자와 아이템을 알린다"), !Notices[0].bReturned
+        && Notices[0].SenderId == Sender
+        && Notices[0].RecipientId == Receiver
+        && Notices[0].ItemName == Gift.DisplayName.ToString());
+    TestFalse(TEXT("완료한 전달 요청은 반복할 수 없다"), Submit(2));
+    FGameplayViewState Public = FGameplayViewState::FromRun(Host, FText::GetEmpty());
+    Public.HideInventories();
+    TestTrue(TEXT("공용 화면에는 개인 장비 외형을 복제하지 않는다"), Public.PartyMembers.Num() == 2 && Public.SnapshotPartyPortraits.IsEmpty());
+    for (const FRunPartyMember& Entry : Public.PartyMembers)
+    {
+        TestTrue(TEXT("공용 화면에는 가방과 장비 목록을 복제하지 않는다"), Entry.Items.IsEmpty()
+            && Entry.Equipment.Slots.IsEmpty()
+            && Entry.Skills.IsEmpty()
+            && Entry.InnateSkills.IsEmpty()
+            && Entry.Consumables.IsEmpty()
+            && Entry.Potions.IsEmpty());
+    }
+    const TStrongObjectPtr<URunSaveGame> Saved = Fixture.LoadPayload();
+    if (!Saved || Saved->Party[0].Items.Num() != Before[0].Items.Num() + 1) return false;
+    TestTrue(TEXT("양쪽 가방과 장비 버전을 저장하고 캐릭터 소유권과 골드는 보존한다"), Saved->Party[1].Items.Num() == Before[1].Items.Num() - 1
+        && Saved->Party[0].Items.Last().ItemId == Gift.ItemId
+        && Saved->Party[0].Equipment.Revision == Before[0].Equipment.Revision + 1
+        && Saved->Party[1].Equipment.Revision == Before[1].Equipment.Revision + 1
+        && Saved->Party[0].OwnerAccountId == Fixture.Account(1)
+        && Saved->Party[1].OwnerAccountId == Fixture.Account(2)
+        && Saved->Party[0].Gold == Before[0].Gold
+        && Saved->Party[1].Gold == Before[1].Gold);
     return true;
 }
 

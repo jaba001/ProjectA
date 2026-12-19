@@ -16,6 +16,7 @@
 #include "Game/GameState/GameplayGameState.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "UI/Gameplay/GameplayRootWidget.h"
+#include "UI/Gameplay/InventoryNoticeWidget.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "TimerManager.h"
@@ -116,6 +117,7 @@ void AGameplayPlayerController::BeginPlay()
 void AGameplayPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     bPresentationEnding = true;
+    if (BagNotice) BagNotice->RemoveFromParent();
     SetFocusedTownBuilding(nullptr);
     ResetEncounterPresentation();
     if (UTownLevelSubsystem* TownLevels = GetWorld()->GetSubsystem<UTownLevelSubsystem>()) TownLevels->OnTownPresentationChanged.Remove(TownLevelShownHandle);
@@ -253,6 +255,8 @@ void AGameplayPlayerController::RefreshRunFlowPermissions()
         if (RunParticipantAccount != AccountId)
         {
             RunParticipantAccount = AccountId;
+            const URunStateSubsystem* Run = GetGameInstance() ? GetGameInstance()->GetSubsystem<URunStateSubsystem>() : nullptr;
+            if (Run && !IsLocalController()) PublishPrivateInventory(FGameplayViewState::FromRun(Run, FText::GetEmpty()));
             ForceNetUpdate();
         }
     }
@@ -263,6 +267,8 @@ void AGameplayPlayerController::GetLifetimeReplicatedProps(TArray<FLifetimePrope
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME_CONDITION(AGameplayPlayerController, RunParticipantAccount, COND_OwnerOnly);
+    DOREPLIFETIME_CONDITION(AGameplayPlayerController, PrivateInventory, COND_OwnerOnly);
+    DOREPLIFETIME_CONDITION(AGameplayPlayerController, PrivatePortrait, COND_OwnerOnly);
 }
 
 void AGameplayPlayerController::OnRep_RunParticipantAccount()
@@ -397,7 +403,7 @@ void AGameplayPlayerController::ExecuteShopPurchase(FGuid CharacterId, FName Off
         {
             Error = OfferId == FRunItemShopState::GetRerollOfferId()
                 ? NSLOCTEXT("RunItemShop", "Rerolled", "아이템 상점의 상품을 다시 추첨했습니다.")
-                : NSLOCTEXT("RunItemShop", "PurchasedInlineInventory", "가방에 넣었습니다. 장비 칸으로 끌어 장착하세요.");
+                : FText::FromString(TEXT("구매한 장비를 가방에 넣었습니다."));
         }
         else if (OfferId == FRunSkillShopState::GetRerollOfferId())
         {
@@ -430,7 +436,6 @@ void AGameplayPlayerController::ClientReceiveShopPurchaseResult_Implementation(b
 bool AGameplayPlayerController::CanChangeEquipment(const FGameplayViewState& View, FGuid CharacterId) const
 {
     if (!IsLocalController()
-        || View.Phase != ERunPhase::Shop
         || RunParticipantAccount.IsEmpty()
         || IsShopPurchasePending()
         || bEncounterPresentationTransition
@@ -504,7 +509,25 @@ int32 AGameplayPlayerController::GetViewedRecoveryRevision() const
 FGameplayViewState AGameplayPlayerController::GetCurrentViewState() const
 {
     if (HasAuthority() && RunState) return FGameplayViewState::FromRun(RunState, FText::GetEmpty());
-    return GameplayState ? GameplayState->GetViewState() : FGameplayViewState();
+    FGameplayViewState View = GameplayState ? GameplayState->GetViewState() : FGameplayViewState();
+    if (HasAuthority() || RunParticipantAccount.IsEmpty()) return View;
+    FRunPartyMember* LocalMember = View.PartyMembers.FindByPredicate([this](const FRunPartyMember& Member) { return Member.bCreated && Member.OwnerAccountId == RunParticipantAccount; });
+    if (!LocalMember) return View;
+    if (PrivateInventory.CharacterId != LocalMember->CharacterId
+        || PrivateInventory.OwnerAccountId != RunParticipantAccount
+        || PrivateInventory.Equipment.Revision != LocalMember->Equipment.Revision)
+    {
+        View.EquipmentEditableCharacterIds.Remove(LocalMember->CharacterId);
+        return View;
+    }
+    LocalMember->Equipment = PrivateInventory.Equipment;
+    LocalMember->Items = PrivateInventory.Items;
+    LocalMember->Skills = PrivateInventory.Skills;
+    LocalMember->InnateSkills = PrivateInventory.InnateSkills;
+    LocalMember->Consumables = PrivateInventory.Consumables;
+    LocalMember->Potions = PrivateInventory.Potions;
+    if (PrivatePortrait.CharacterId == LocalMember->CharacterId) View.SnapshotPartyPortraits.Add(PrivatePortrait);
+    return View;
 }
 
 ERunPhase AGameplayPlayerController::GetViewedPhase() const
@@ -593,7 +616,10 @@ void AGameplayPlayerController::ClientReceivePotionResult_Implementation(bool bS
 
 bool AGameplayPlayerController::CanSellInventoryItems(const FGameplayViewState& View, FGuid CharacterId) const
 {
-    return View.EncounterProgress.IsItemShop() && View.ShopBuyerCharacterIds.Contains(CharacterId) && CanChangeEquipment(View, CharacterId);
+    return View.Phase == ERunPhase::Shop
+        && View.EncounterProgress.IsItemShop()
+        && View.ShopBuyerCharacterIds.Contains(CharacterId)
+        && CanChangeEquipment(View, CharacterId);
 }
 
 void AGameplayPlayerController::RequestSellInventoryItem(const FRunItemSaleCommand& Command)
@@ -972,6 +998,7 @@ void AGameplayPlayerController::FinishEncounterPresentation(uint32 Generation)
 
 void AGameplayPlayerController::ReconcilePendingRequests()
 {
+    if (IsBagItemPending()) ReconcileBagRequest();
     const ERunPhase CurrentPhase = GetViewedPhase();
     const FRunEncounterProgress* SaleProgress = HasAuthority() && RunState ? &RunState->GetEncounterProgress() : GameplayState ? &GameplayState->GetViewState().EncounterProgress : nullptr;
     if (CurrentPhase != ERunPhase::Shop || !SaleProgress || (!PendingItemSaleEncounterId.IsNone() && SaleProgress->SelectedEncounterId != PendingItemSaleEncounterId))
@@ -998,7 +1025,7 @@ void AGameplayPlayerController::ReconcilePendingRequests()
             PendingItemSaleShopRevision = INDEX_NONE;
         }
     }
-    if (CurrentPhase != ERunPhase::Shop)
+    if (CurrentPhase != ERunPhase::Shop && CurrentPhase != ERunPhase::EncounterChoice)
     {
         EquipmentMessage = FText::GetEmpty();
         bEquipmentChangePending = false;
@@ -1093,7 +1120,7 @@ void AGameplayPlayerController::RefreshGameplayFlow()
     {
         if (GameplayState && GameplayRootWidget)
         {
-            const FGameplayViewState& View = GameplayState->GetViewState();
+            const FGameplayViewState View = GetCurrentViewState();
             RefreshEncounterPresentation(View);
             GameplayRootWidget->RefreshFlowView(View, false, false, bWorldEncounterPresentation, bEncounterPresentationTransition);
             if (View.Phase == ERunPhase::Combat && GameplayState->GetArena())

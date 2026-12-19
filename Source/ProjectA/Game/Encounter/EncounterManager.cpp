@@ -1185,8 +1185,13 @@ bool AEncounterManager::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, F
 
 bool AEncounterManager::ChangeEquipment(const FRunAccountId& AccountId, const FRunEquipmentCommand& Command, FText& OutError)
 {
-    OutError = NSLOCTEXT("RunEquipment", "ShopOnly", "장비 변경은 상점 페이즈에서만 가능합니다.");
-    if (!HasAuthority() || bShuttingDown || bPreparing || bPreparationAbortPending || PendingResult != ECombatResult::None || !RunState || RunState->GetPhase() != ERunPhase::Shop) return false;
+    OutError = FText::FromString(TEXT("지금은 장비를 변경할 수 없습니다."));
+    if (!HasAuthority()
+        || bShuttingDown
+        || bPreparing
+        || bPreparationAbortPending
+        || PendingResult != ECombatResult::None
+        || !RunState) return false;
     if (!ValidateManagedExecution(OutError)) return false;
     const bool bSucceeded = RunState->ChangeEquipment(AccountId, Command, OutError);
     OnFlowChanged.Broadcast();
@@ -1199,6 +1204,21 @@ bool AEncounterManager::UsePotion(const FRunAccountId& AccountId, FGuid Characte
     if (!HasAuthority() || bShuttingDown || bPreparing || bPreparationAbortPending || PendingResult != ECombatResult::None || !RunState || !RunState->CanUsePotions()) return false;
     if (!ValidateManagedExecution(OutError)) return false;
     const bool bSucceeded = RunState->UsePotion(AccountId, CharacterId, PotionId, OutError, ExpectedRevision);
+    OnFlowChanged.Broadcast();
+    return bSucceeded;
+}
+
+bool AEncounterManager::ChangeBagItem(const FRunAccountId& AccountId, const FRunBagItemCommand& Command, TArray<FRunBagItemNotice>& OutNotices, FText& OutError)
+{
+    OutError = FText::FromString(TEXT("지금은 가방의 아이템을 변경할 수 없습니다."));
+    if (!HasAuthority()
+        || bShuttingDown
+        || bPreparing
+        || bPreparationAbortPending
+        || PendingResult != ECombatResult::None
+        || !RunState
+        || !ValidateManagedExecution(OutError)) return false;
+    const bool bSucceeded = RunState->ChangeBagItem(AccountId, Command, OutNotices, OutError);
     OnFlowChanged.Broadcast();
     return bSucceeded;
 }
