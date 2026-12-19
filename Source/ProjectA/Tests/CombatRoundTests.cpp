@@ -405,13 +405,14 @@ namespace CombatRoundTests
 
         // Match the disposable debug session without configuring persistent Run ownership.
         // 영속 Run 소유권을 설정하지 않고 일회성 디버그 전투와 같은 실행 문맥을 구성합니다.
-        bool InitializeUnconfiguredCombat()
+        bool InitializeUnconfiguredCombat(const FCombatRoundSkill* EnemySkill = nullptr)
         {
             if (!World.IsValid() || !Combat || !Arena || !Grid || Grid->TileMap.Num() != 16) return false;
             APartyPlayerController* Controller = World->SpawnActor<APartyPlayerController>();
             AUnitBase* Human = AddUnit(FIntPoint(0, 0), ETeam::Player, APlayerUnit::StaticClass());
             AUnitBase* Enemy = AddUnit(FIntPoint(0, 3), ETeam::Enemy);
-            if (!Controller || !Human || !Enemy || !GiveFixtureSkills(Human) || !GiveRoundSkill(Enemy, nullptr, EnemySkillId)) return false;
+            if (!Controller || !Human || !Enemy
+                || !GiveFixtureSkills(Human) || !GiveRoundSkill(Enemy, EnemySkill, EnemySkillId)) return false;
             World->AddController(Controller);
             Controller->SetAsLocalPlayerController();
             Controller->SetCombatContext(Combat, true);
@@ -2722,6 +2723,38 @@ bool FCombatRoundDebugAddPlanningTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("A valid overflow candidate exists on the dead ally's vacant tile"), Overflow && Fixture.GiveFixtureSkills(Overflow))) return false;
     TestFalse(TEXT("Direct addition cannot exceed the roster limit"), Round->AddDebugUnit(Fixture.Controllers[0], Overflow, Fixture.Error));
     TestTrue(TEXT("Overflow leaves the registered roster and existing identities intact"), Fixture.Combat->GetRegisteredUnits().Num() == 8 && !Fixture.Combat->GetRuntimeUnitId(Overflow).IsValid() && Fixture.Combat->GetRuntimeUnitId(Human) == HumanId && Fixture.Combat->GetRuntimeUnitId(Enemy) == EnemyId);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundDebugStatusReadyTest, "ProjectA.Combat.Round.DebugAddKeepsStatusReady", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatRoundDebugStatusReadyTest::RunTest(const FString& Parameters)
+{
+    using namespace CombatRoundTests;
+    for (const FGameplayTag& Status : {ProjectACombatTags::Status_Frozen.GetTag(), ProjectACombatTags::Status_Confused.GetTag()})
+    {
+        FFixture Fixture;
+        FCombatRoundSkill Attack;
+        Attack.Kind = ECombatRoundSkillKind::GroundAttack;
+        Attack.Approach = ECombatRoundApproach::None;
+        Attack.HitRange = 1000.f;
+        Attack.Power = 1.f;
+        Attack.StatusApplications.AddDefaulted_GetRef().Status = Status;
+        if (!TestTrue(TEXT("상태 이상 공격을 하는 디버그 전투 시작"), Fixture.EnableDebugWorld() && Fixture.InitializeUnconfiguredCombat(&Attack))) return false;
+        const FCombatRoundView& View = Fixture.Round->GetView();
+        const int32 InitialRound = View.RoundNumber;
+        if (!TestTrue(TEXT("적의 공격 후 다음 계획 단계 진입"), Fixture.Ready(0) && Fixture.AdvanceUntilNextRound(InitialRound))) return false;
+        const FCombatRoundUnitView Locked = View.Units[0];
+        if (!TestTrue(TEXT("빙결 또는 혼란으로 첫 아군의 계획 고정"), Locked.bReady && CombatStatusRules::IsActiveThisRound(Locked.Statuses, Status))) return false;
+        ACombatGridTile* Tile = Fixture.Round->FindDebugSpawnTile(false);
+        if (!TestNotNull(TEXT("아군의 빈 배치 위치"), Tile)) return false;
+        AUnitBase* Ally = Fixture.AddUnit(Tile->GridCoord, ETeam::Player, APlayerUnit::StaticClass());
+        if (!TestTrue(TEXT("새 아군에 스킬 부여"), Ally && Fixture.GiveFixtureSkills(Ally))) return false;
+        if (!TestTrue(TEXT("계획 도중 아군 추가"), Fixture.Round->AddDebugUnit(Fixture.Controllers[0], Ally, Fixture.Error))) return false;
+        TestTrue(TEXT("고정 명령과 준비 상태 유지"), View.Units[0].bReady && SameCommand(View.Units[0].Command, Locked.Command));
+        TestFalse(TEXT("새 아군은 준비 대기"), View.Units.Last().bReady);
+        TestTrue(TEXT("새 아군의 준비로 전투 실행"), Fixture.Ready(0) && View.Phase == ECombatRoundPhase::Resolving);
+    }
     return true;
 }
 

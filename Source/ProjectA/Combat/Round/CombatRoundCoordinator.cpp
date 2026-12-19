@@ -654,14 +654,40 @@ bool ACombatRoundCoordinator::CanPlanCommand(const FCombatRoundCommand& Command,
     return ValidateCommand(Command, OutError);
 }
 
+bool ACombatRoundCoordinator::CanChangeReady(const FCombatRoundUnitView& Entry)
+{
+    // A fixed plan is already ready and its owner cannot submit it again.
+    // 상태로 고정된 계획은 이미 준비됐고 소유자가 다시 제출할 수 없습니다.
+    return Entry.OwnerSlot > 0 && IsValid(Entry.Unit)
+        && Entry.Unit->IsUnitAlive() && !CombatStatusRules::LocksPlan(Entry.Statuses);
+}
+
 bool ACombatRoundCoordinator::HasOwnerReady(int32 OwnerSlot) const
 {
-    for (int32 Index = 0; Index < View.Units.Num(); ++Index)
+    for (const FCombatRoundUnitView& Entry : View.Units)
     {
-        const FCombatRoundUnitView& Entry = View.Units[Index];
-        if (Entry.OwnerSlot == OwnerSlot && Entry.bReady && IsValid(Entry.Unit) && Entry.Unit->IsUnitAlive() && !IsPlanLocked(Index)) return true;
+        if (Entry.OwnerSlot == OwnerSlot && Entry.bReady
+            && CanChangeReady(Entry)) return true;
     }
     return false;
+}
+
+void ACombatRoundCoordinator::SetOwnerReady(int32 OwnerSlot, bool bReady)
+{
+    for (FCombatRoundUnitView& Entry : View.Units)
+    {
+        if (Entry.OwnerSlot == OwnerSlot && CanChangeReady(Entry)) Entry.bReady = bReady;
+    }
+}
+
+bool ACombatRoundCoordinator::AreLivingUnitsReady() const
+{
+    for (const FCombatRoundUnitView& Entry : View.Units)
+    {
+        if (!Entry.bReady && IsValid(Entry.Unit)
+            && Entry.Unit->IsUnitAlive()) return false;
+    }
+    return true;
 }
 
 bool ACombatRoundCoordinator::CommitPlanEdit(APlayerController* Controller, const FCombatRoundView& PreviousView, bool bClearedSavedReady, FText& OutError)
@@ -802,10 +828,11 @@ bool ACombatRoundCoordinator::SubmitPlan(APlayerController* Controller, FGuid Co
     }
     if (!CanPlanCommand(Command, OutError)) return false;
     const FCombatRoundView PreviousView = View;
-    const bool bWasReady = HasOwnerReady(GetParticipantSlot(Controller));
+    const int32 OwnerSlot = GetParticipantSlot(Controller);
+    const bool bWasReady = HasOwnerReady(OwnerSlot);
     View.Units[Index].Command = Command;
     View.Units[Index].Status = NSLOCTEXT("CombatRoundCoordinatorText", "M_76C51C91", "계획 적용됨");
-    ClearOwnerReady(GetParticipantSlot(Controller));
+    SetOwnerReady(OwnerSlot, false);
     ++View.PlanRevision;
     View.Message = NSLOCTEXT("CombatRoundCoordinatorText", "M_6C13C7E3", "계획이 변경되어 자신의 준비만 해제되었습니다.");
     return CommitPlanEdit(Controller, PreviousView, bWasReady, OutError);
@@ -817,30 +844,19 @@ bool ACombatRoundCoordinator::SetParticipantReady(APlayerController* Controller,
     const int32 Slot = GetParticipantSlot(Controller);
     if (bReady)
     {
-        for (int32 Index = 0; Index < View.Units.Num(); ++Index)
+        for (const FCombatRoundUnitView& Entry : View.Units)
         {
-            const FCombatRoundUnitView& Entry = View.Units[Index];
-            if (Entry.OwnerSlot == Slot && IsValid(Entry.Unit) && Entry.Unit->IsUnitAlive() && !IsPlanLocked(Index) && !CanPlanCommand(Entry.Command, OutError)) return false;
+            if (Entry.OwnerSlot != Slot || !CanChangeReady(Entry)) continue;
+            if (!CanPlanCommand(Entry.Command, OutError)) return false;
         }
     }
     const FCombatRoundView PreviousView = View;
     const bool bWasReady = HasOwnerReady(Slot);
-    for (int32 Index = 0; Index < View.Units.Num(); ++Index)
-    {
-        FCombatRoundUnitView& Entry = View.Units[Index];
-        // Status-fixed plans stay ready; the owner may still toggle readiness for other characters.
-        // 상태로 고정된 계획은 준비 상태를 유지하며 소유자는 다른 캐릭터의 준비만 바꿀 수 있습니다.
-        if (Entry.OwnerSlot == Slot && IsValid(Entry.Unit) && Entry.Unit->IsUnitAlive() && !IsPlanLocked(Index)) Entry.bReady = bReady;
-    }
+    SetOwnerReady(Slot, bReady);
     ++View.PlanRevision;
-    bool bAllReady = true;
-    for (const FCombatRoundUnitView& Entry : View.Units)
-    {
-        if (IsValid(Entry.Unit) && Entry.Unit->IsUnitAlive() && !Entry.bReady) bAllReady = false;
-    }
     // The full ready boundary is persisted by LockPlans; partial readiness stays in memory.
     // 전체 준비 경계는 LockPlans가 저장하며 일부 준비는 메모리에만 둡니다.
-    if (!bAllReady) return CommitPlanEdit(Controller, PreviousView, bWasReady && !bReady, OutError);
+    if (!AreLivingUnitsReady()) return CommitPlanEdit(Controller, PreviousView, bWasReady && !bReady, OutError);
     if (!LockPlans(OutError))
     {
         View = PreviousView;
@@ -850,15 +866,6 @@ bool ACombatRoundCoordinator::SetParticipantReady(APlayerController* Controller,
     bLockRetryBlocked = false;
     PublishState();
     return true;
-}
-
-void ACombatRoundCoordinator::ClearOwnerReady(int32 OwnerSlot)
-{
-    for (int32 Index = 0; Index < View.Units.Num(); ++Index)
-    {
-        FCombatRoundUnitView& Entry = View.Units[Index];
-        if (Entry.OwnerSlot == OwnerSlot && IsValid(Entry.Unit) && Entry.Unit->IsUnitAlive() && !IsPlanLocked(Index)) Entry.bReady = false;
-    }
 }
 
 bool ACombatRoundCoordinator::LockPlans(FText& OutError)
@@ -1279,13 +1286,9 @@ void ACombatRoundCoordinator::Tick(float DeltaSeconds)
         // Hold the opening top view until the scheduled start; every unit is already ready.
         // 예약된 시작 시각까지 시작 탑뷰를 유지하며 모든 유닛은 이미 준비 상태입니다.
         if (bAutoBattle && GetCombatServerTime() < AutoBattleStartTime) return;
-        bool bAllReady = true;
-        for (const FCombatRoundUnitView& Entry : View.Units)
-        {
-            if (IsValid(Entry.Unit) && Entry.Unit->IsUnitAlive() && !Entry.bReady) bAllReady = false;
-        }
         FText Error;
-        if (bAllReady && !bLockRetryBlocked && !LockPlans(Error))
+        if (!bLockRetryBlocked && AreLivingUnitsReady()
+            && !LockPlans(Error))
         {
             bLockRetryBlocked = true;
             View.Message = Error;

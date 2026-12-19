@@ -251,7 +251,7 @@ bool ACombatRoundCoordinator::AddDebugUnit(APlayerController* Controller, AUnitB
         for (FCombatRoundUnitView& Entry : View.Units)
         {
             Entry.StartDelay = CombatRoundRules::StartDelay(HighestSpeed, Entry.Speed);
-            if (Entry.OwnerSlot > 0 && IsValid(Entry.Unit) && Entry.Unit->IsUnitAlive()) Entry.bReady = false;
+            if (CanChangeReady(Entry)) Entry.bReady = false;
         }
         if (bEnemy && !bFinished)
         {
@@ -437,7 +437,7 @@ bool ACombatRoundCoordinator::SetDebugUnitHealth(APlayerController* Controller, 
     AbilitySystem->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), CurrentHP);
     // Health changes preserve planned moves and fixed AI commands, but require the human to confirm again.
     // 체력 변경은 이동 계획과 고정 AI 명령을 유지하며 인간 참가자의 준비 완료를 다시 받습니다.
-    ClearOwnerReady(GetParticipantSlot(Controller));
+    SetOwnerReady(GetParticipantSlot(Controller), false);
     ++View.PlanRevision;
     bLockRetryBlocked = false;
     View.Message = NSLOCTEXT("CombatRoundDebugText", "M_532024FE", "체력 설정 완료 · 기존 계획 유지 · 아군 준비 완료를 다시 눌러주세요.");
@@ -646,7 +646,7 @@ void ACombatRoundCoordinator::ResetDebugUnitPlan(int32 UnitIndex, const FText& M
     Entry.Status = NSLOCTEXT("CombatRoundDebugText", "M_508EC38A", "스킬 미선택 · 턴 넘기기");
     Actions[UnitIndex] = FActionRuntime();
     Actions[UnitIndex].OriginalLocation = Entry.Unit->GetActorLocation();
-    ClearOwnerReady(Entry.OwnerSlot);
+    SetOwnerReady(Entry.OwnerSlot, false);
     ++View.PlanRevision;
     View.Message = Message;
     bLockRetryBlocked = false;

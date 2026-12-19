@@ -228,7 +228,10 @@ private:
     // True only while the durable checkpoint holds a human readiness that a later edit must withdraw on disk.
     // 이후 편집이 디스크에서 철회해야 하는 인간 준비가 영속 체크포인트에 있을 때만 참입니다.
     bool bHumanReadyPersisted = false;
+    static bool CanChangeReady(const FCombatRoundUnitView& Entry);
     bool HasOwnerReady(int32 OwnerSlot) const;
+    void SetOwnerReady(int32 OwnerSlot, bool bReady);
+    bool AreLivingUnitsReady() const;
     bool CommitPlanEdit(APlayerController* Controller, const FCombatRoundView& PreviousView, bool bClearedSavedReady, FText& OutError);
     bool IsRevisionCurrentForSlot(int32 Slot, int32 Revision) const;
     void MarkSlotRevision(int32 Slot);
@@ -259,7 +262,6 @@ private:
     void BeginPlanning();
     bool LockPlans(FText& OutError);
     bool PersistPlanningCheckpoint(FText& OutError) const;
-    void ClearOwnerReady(int32 OwnerSlot);
     void ResetDebugUnitPlan(int32 UnitIndex, const FText& Message, bool bPublish = true);
     ACombatGridTile* FindDebugReviveTile(int32 UnitIndex) const;
     bool CanModifyDebugRoster(APlayerController* Controller, FText& OutError) const;
