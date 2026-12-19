@@ -11,11 +11,11 @@ bool USkillDefinitionDataAsset::ResolveRoundSkill(FCombatRoundSkill& OutSkill, F
     OutError = FText::GetEmpty();
     const auto Fail = [this, &OutError](const FText& Reason)
     {
-        OutError = FText::Format(NSLOCTEXT("SkillRound", "AssetError", "{0}: {1}"), FText::FromString(GetPathName()), Reason);
+        OutError = FText::FromString(GetPathName() + TEXT(" · ") + Reason.ToString());
         return false;
     };
     const FPrimaryAssetId AssetId = GetPrimaryAssetId();
-    if (!AssetId.IsValid()) return Fail(NSLOCTEXT("SkillRound", "MissingId", "A valid primary asset ID is required. / 유효한 기본 에셋 식별자가 필요합니다."));
+    if (!AssetId.IsValid()) return Fail(FText::FromString(TEXT("유효한 기본 에셋 식별자가 필요합니다.")));
 
     FCombatRoundSkill Skill = RoundDefinition;
     const UGA_AttackBase* Attack = nullptr;
@@ -36,7 +36,7 @@ bool USkillDefinitionDataAsset::ResolveRoundSkill(FCombatRoundSkill& OutSkill, F
         }
         if (!Attack)
         {
-            return Fail(NSLOCTEXT("SkillRound", "ExplicitAbilityProfileRequired", "Automatic migration requires an attack derived from UGA_AttackBase. Custom abilities need an explicit RoundDefinition. / 자동 이행에는 UGA_AttackBase를 상속한 공격이 필요합니다. 사용자 어빌리티는 RoundDefinition을 직접 작성하세요."));
+            return Fail(FText::FromString(TEXT("UGA_AttackBase를 상속한 공격만 자동으로 변환할 수 있습니다. 사용자 정의 능력에는 RoundDefinition을 직접 설정하세요.")));
         }
 
         // Reuse authored damage and optional presentation without activating the legacy ability.
@@ -66,8 +66,8 @@ bool USkillDefinitionDataAsset::ResolveRoundSkill(FCombatRoundSkill& OutSkill, F
     Skill.SkillId = FName(*AssetId.ToString());
     Skill.Name = SkillName;
     if (GetDefault<UEquipmentCombatRules>()->BasicWeaponAttacks.Contains(FSoftObjectPath(this))) Skill.bUseEquippedWeaponDamage = true;
-    if (!CombatRoundRules::IsSupportedEffectDuration(Skill)) return Fail(NSLOCTEXT("SkillRound", "UnsupportedEffectDuration", "Unsupported effect duration: round checkpoints support only Instant effects. / 지원하지 않는 효과 지속시간: 현재 라운드 체크포인트는 Instant 효과만 지원합니다."));
-    if (!CombatRoundRules::IsValidSkill(Skill)) return Fail(NSLOCTEXT("SkillRound", "InvalidProfile", "RoundDefinition contains invalid timing, power, range, cost or approach settings. / RoundDefinition의 시간·위력·범위·비용·접근 설정이 유효하지 않습니다."));
+    if (!CombatRoundRules::IsSupportedEffectDuration(Skill)) return Fail(FText::FromString(TEXT("지원하지 않는 효과 지속시간입니다. 라운드 저장에는 즉시 적용(Instant) 효과만 사용할 수 있습니다.")));
+    if (!CombatRoundRules::IsValidSkill(Skill)) return Fail(FText::FromString(TEXT("RoundDefinition의 시간·위력·범위·비용·접근 설정이 유효하지 않습니다.")));
     // Apply the shared pre-release retarget rule to existing assets without changing their saved profiles or fixed ground attacks.
     // 기존 저장 프로필과 고정 지점 공격을 변경하지 않고 발동 전 공통 재선택 규칙을 기존 에셋에도 적용합니다.
     if ((Skill.Kind == ECombatRoundSkillKind::Melee || Skill.Kind == ECombatRoundSkillKind::Projectile) && Skill.TargetRule == ESkillTargetRule::EnemyUnit) Skill.TargetLoss = ECombatRoundTargetLoss::NearestEnemy;

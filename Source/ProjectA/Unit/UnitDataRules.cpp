@@ -43,7 +43,7 @@ bool UnitDataRules::ValidateSkills(const TArray<TObjectPtr<USkillDefinitionDataA
     OutError = FText::GetEmpty();
     if (!IsValidSkillCount(Skills.Num(), bRequireSkill))
     {
-        OutError = NSLOCTEXT("UnitDataRules", "SkillCount", "At least one skill is required. / 스킬이 한 개 이상 필요합니다.");
+        OutError = FText::FromString(TEXT("스킬을 하나 이상 지정하세요."));
         return false;
     }
     TSet<FName> SkillIds;
@@ -52,19 +52,19 @@ bool UnitDataRules::ValidateSkills(const TArray<TObjectPtr<USkillDefinitionDataA
         USkillDefinitionDataAsset* Skill = Skills[Index];
         if (!IsValid(Skill) || RunContentMigration::IsRemovedSkill(FSoftObjectPath(Skill)) || RunContentMigration::IsRemovedSkillId(FName(*Skill->GetPrimaryAssetId().ToString())))
         {
-            OutError = FText::Format(NSLOCTEXT("UnitDataRules", "MissingSkill", "StartingSkills[{0}] is missing or invalid. / StartingSkills[{0}] 참조가 없거나 유효하지 않습니다."), FText::AsNumber(Index));
+            OutError = FText::Format(FText::FromString(TEXT("StartingSkills[{0}] 참조가 없거나 유효하지 않습니다.")), FText::AsNumber(Index));
             return false;
         }
         FCombatRoundSkill Definition;
         if (!Skill->ResolveRoundSkill(Definition, OutError)) return false;
         if (RunRecoveryRules::IsConsumable(Definition))
         {
-            OutError = NSLOCTEXT("UnitDataRules", "ConsumableStockRequired", "Consumables require tagged Run stock instead of an acquired skill slot. / 소모품은 습득 스킬 슬롯 대신 태그가 지정된 Run 재고가 필요합니다.");
+            OutError = FText::FromString(TEXT("소모품은 습득 스킬에 넣을 수 없습니다. 해당 태그를 지정해 진행 중인 게임의 재고에 추가하세요."));
             return false;
         }
         if (SkillIds.Contains(Definition.SkillId))
         {
-            OutError = FText::Format(NSLOCTEXT("UnitDataRules", "DuplicateSkill", "Skill asset ID is duplicated: {0}. / 스킬 에셋 ID가 중복됩니다: {0}."), FText::FromName(Definition.SkillId));
+            OutError = FText::Format(FText::FromString(TEXT("스킬 에셋 ID가 중복됩니다. ({0})")), FText::FromName(Definition.SkillId));
             return false;
         }
         SkillIds.Add(Definition.SkillId);

@@ -53,38 +53,38 @@ bool UPartyDefinitionDataAsset::ResolveProfession(FName ClassId, FProfessionDefi
     OutError = FText::GetEmpty();
     const auto Fail = [this, ClassId, &OutError](const FText& Reason)
     {
-        OutError = FText::Format(NSLOCTEXT("PartyDefinition", "ProfessionError", "{0} [{1}]: {2}"), FText::FromString(GetPathName()), FText::FromName(ClassId), Reason);
+        OutError = FText::FromString(FString::Printf(TEXT("%s [%s] · %s"), *GetPathName(), *ClassId.ToString(), *Reason.ToString()));
         return false;
     };
     if (!UProfessionBase::FindProfession(ClassId))
     {
-        return Fail(NSLOCTEXT("PartyDefinition", "UnsupportedProfession", "Select Warrior, Mage, Archer or Rogue. Start a new game instead of loading previous test professions. / 전사·마법사·궁수·도적 중 선택하세요. 이전 테스트 직업으로 저장했다면 새 게임을 시작해 주세요."));
+        return Fail(FText::FromString(TEXT("전사·마법사·궁수·도적 중 하나를 선택하세요. 이전 테스트 직업으로 저장했다면 새 게임을 시작해 주세요.")));
     }
     const FProfessionDefinition* Definition = Professions.Find(ClassId);
     if (!Definition)
     {
-        return Fail(NSLOCTEXT("PartyDefinition", "MissingProfession", "Profession definition is missing. / 직업 정의가 없습니다."));
+        return Fail(FText::FromString(TEXT("직업 정의가 없습니다.")));
     }
     OutDefinition = *Definition;
     if (!UnitDataRules::IsUsableClass(OutDefinition.ProfessionClass.Get()))
     {
-        return Fail(NSLOCTEXT("PartyDefinition", "MissingProfessionClass", "A concrete ProfessionClass is required. / 생성 가능한 직업 자식 클래스가 필요합니다."));
+        return Fail(FText::FromString(TEXT("ProfessionClass에 생성 가능한 직업 클래스를 지정하세요.")));
     }
     const UProfessionBase* Profession = OutDefinition.ProfessionClass->GetDefaultObject<UProfessionBase>();
     if (Profession->ClassId != ClassId)
     {
-        return Fail(NSLOCTEXT("PartyDefinition", "MismatchedProfessionClass", "ProfessionClass must use the same ClassId as its catalog entry. / 직업 클래스와 목록 항목의 ClassId가 일치해야 합니다."));
+        return Fail(FText::FromString(TEXT("ProfessionClass의 ClassId가 직업 목록의 ClassId와 일치해야 합니다.")));
     }
     OutDefinition.DisplayName = Profession->DisplayName;
     OutDefinition.Description = Profession->Description;
     OutDefinition.CombatClass = ResolvePlayerClass(ClassId);
     if (!OutDefinition.CombatClass)
     {
-        return Fail(NSLOCTEXT("PartyDefinition", "MissingClass", "Set CombatClass, PlayerUnitClasses or FallbackPlayerUnitClass. / CombatClass, PlayerUnitClasses 또는 FallbackPlayerUnitClass를 지정하세요."));
+        return Fail(FText::FromString(TEXT("CombatClass, PlayerUnitClasses 또는 FallbackPlayerUnitClass를 지정하세요.")));
     }
     if (!UnitDataRules::IsUsableClass(OutDefinition.CombatClass.Get()))
     {
-        return Fail(FText::Format(NSLOCTEXT("PartyDefinition", "UnspawnableClass", "Resolved CombatClass cannot be abstract or deprecated: {0}. / 실제 CombatClass는 추상 또는 사용 중단 클래스일 수 없습니다: {0}."), FText::FromString(OutDefinition.CombatClass->GetPathName())));
+        return Fail(FText::Format(FText::FromString(TEXT("추상 클래스나 사용 중단된 클래스는 CombatClass로 사용할 수 없습니다. ({0})")), FText::FromString(OutDefinition.CombatClass->GetPathName())));
     }
     const APlayerUnit* Defaults = OutDefinition.CombatClass->GetDefaultObject<APlayerUnit>();
     UCharacterAppearanceCatalog* ClassCatalog = Defaults->CharacterAppearance ? Defaults->CharacterAppearance->AppearanceCatalog.Get() : nullptr;
@@ -103,11 +103,11 @@ bool UPartyDefinitionDataAsset::ResolveProfession(FName ClassId, FProfessionDefi
     }
     if (!UnitDataRules::IsValidMaxHP(OutDefinition.MaxHP))
     {
-        return Fail(NSLOCTEXT("PartyDefinition", "InvalidHPRange", "Resolved MaxHP must be finite, positive and at most 1000000. / 실제 MaxHP는 1000000 이하의 유한한 양수여야 합니다."));
+        return Fail(FText::FromString(TEXT("최대 체력(MaxHP)은 1000000 이하의 유한한 양수여야 합니다.")));
     }
     if (!UnitDataRules::IsValidSpeed(OutDefinition.Speed))
     {
-        return Fail(NSLOCTEXT("PartyDefinition", "InvalidSpeed", "Speed must be a finite value between 0 and 1000000. / 속도는 0~1000000 범위의 유한한 값이어야 합니다."));
+        return Fail(FText::FromString(TEXT("속도(Speed)는 0~1000000 범위의 유한한 값이어야 합니다.")));
     }
     if (!UnitDataRules::IsValidAttribute(OutDefinition.Strength) || !UnitDataRules::IsValidAttribute(OutDefinition.Intelligence))
     {
@@ -116,7 +116,7 @@ bool UPartyDefinitionDataAsset::ResolveProfession(FName ClassId, FProfessionDefi
     OutDefinition.MaxMP = RunRecoveryRules::GetMaxMPValue(OutDefinition.Intelligence);
     if (!UnitDataRules::IsValidMP(OutDefinition.MaxMP, 0))
     {
-        return Fail(NSLOCTEXT("PartyDefinition", "InvalidMPRange", "Resolved MaxMP must be 0 to 10000. / 실제 최대 MP는 0~10000이어야 합니다."));
+        return Fail(FText::FromString(TEXT("최대 마나(MaxMP)는 0~10000이어야 합니다.")));
     }
     FText SkillsError;
     if (!UnitDataRules::ValidateSkills(OutDefinition.StartingSkills, true, SkillsError)) return Fail(SkillsError);
@@ -217,14 +217,14 @@ EDataValidationResult UPartyDefinitionDataAsset::IsDataValid(FDataValidationCont
     bool bValid = ParentResult != EDataValidationResult::Invalid;
     if (Professions.IsEmpty())
     {
-        Context.AddError(NSLOCTEXT("PartyDefinition", "EmptyProfessions", "At least one profession definition is required. / 직업 정의가 한 개 이상 필요합니다."));
+        Context.AddError(FText::FromString(TEXT("직업 정의가 한 개 이상 필요합니다.")));
         bValid = false;
     }
     for (const TPair<FName, FProfessionDefinition>& Entry : Professions)
     {
         if (Entry.Key.IsNone())
         {
-            Context.AddError(NSLOCTEXT("PartyDefinition", "EmptyProfessionId", "A profession ID cannot be None. / 직업 ID는 None일 수 없습니다."));
+            Context.AddError(FText::FromString(TEXT("직업 ID는 None일 수 없습니다.")));
             bValid = false;
             continue;
         }

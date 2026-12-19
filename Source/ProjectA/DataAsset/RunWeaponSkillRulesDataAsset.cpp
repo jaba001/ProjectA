@@ -123,7 +123,7 @@ bool URunWeaponSkillRulesDataAsset::BuildState(FRunWeaponSkillRulesState& OutSta
         const USkillDefinitionDataAsset* Skill = Cast<USkillDefinitionDataAsset>(Candidate.Skill.TryLoad());
         if (!Skill)
         {
-            OutError = FText::Format(NSLOCTEXT("RunWeaponSkills", "MissingDefaultCandidate", "Weapon skill candidate is unavailable: {0}. / 무기 스킬 후보를 불러올 수 없습니다: {0}."), FText::FromString(Candidate.Skill.ToString()));
+            OutError = FText::Format(FText::FromString(TEXT("무기 스킬 후보를 불러올 수 없습니다. ({0})")), FText::FromString(Candidate.Skill.ToString()));
             return false;
         }
         FCombatRoundSkill Definition;

@@ -353,7 +353,7 @@ static bool CollectEquipmentSkills(const FRunPartyMember& Member, TArray<FSoftOb
         {
             if (!Item.GrantedSkills.IsEmpty())
             {
-                OutError = NSLOCTEXT("RunEquipment", "NonWeaponSkills", "Only tagged weapons may grant equipment skills. / 무기 태그가 있는 아이템만 장착 스킬을 부여할 수 있습니다.");
+                OutError = FText::FromString(TEXT("무기 태그가 있는 아이템만 장착 스킬을 부여할 수 있습니다."));
                 return false;
             }
             continue;
