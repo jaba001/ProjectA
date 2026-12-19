@@ -444,6 +444,8 @@ public:
             MontageUnit->CancelCurrentAction();
             Check(!MontageUnit->HasRoundCastMontageInstance(), TEXT("Cancellation clears the actual looping montage instance."));
             LoopMontage->RateScale = 0.f;
+            const FString InvalidRateWarning = FString::Printf(TEXT("[RoundAnimation] Invalid montage duration or rate Unit=%s Montage=%s"), *MontageUnit->GetPathName(), *LoopMontage->GetPathName());
+            Test->AddExpectedMessagePlain(InvalidRateWarning, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
             MontageUnit->SetRoundCastMontage(LoopMontage.Get());
             Check(!MontageUnit->HasRoundCastMontageInstance(), TEXT("An unplayable rate cannot leave an active montage instance."));
             LoopMontage->RateScale = LoopMontage->GetPlayLength() / 0.2f;
