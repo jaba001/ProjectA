@@ -910,6 +910,10 @@ namespace StandaloneEntry
                 }
             }
             for (const FRunWeaponSkillCandidate& Candidate : State.GetWeaponSkillRules().Candidates) if (!IsReady(Candidate.Skill)) return false;
+            for (const FRunPartyMember& Member : State.GetPartyMembers())
+            {
+                for (const FSoftObjectPath& Skill : Member.Skills) if (!IsReady(Skill)) return false;
+            }
             return true;
         }
 

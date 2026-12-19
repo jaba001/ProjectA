@@ -1070,6 +1070,12 @@ void URunStateSubsystem::RetainValidationAssets()
         for (const FRunMonsterDefinition& Monster : Group.EnemyRoster) Retain(Monster.Skill);
     }
     for (const FRunWeaponSkillCandidate& Candidate : WeaponSkillRules.Candidates) Retain(Candidate.Skill);
+    // Equipped skills granted by item tags can fall outside the weapon roll pool.
+    // 아이템 태그로 부여한 장착 스킬은 무기 추첨 후보에 없을 수 있습니다.
+    for (const FRunPartyMember& Member : PartyMembers)
+    {
+        for (const FSoftObjectPath& Skill : Member.Skills) Retain(Skill);
+    }
 }
 
 bool URunStateSubsystem::ConfigureLocalDevelopmentCaller(const FLocalDevelopmentCallerContext& Context, FText& OutError)
