@@ -50,6 +50,9 @@ FScrollBarStyle ThemeScrollBar(FScrollBarStyle Style, const UJourneyUIStyle& Pal
 
 UDemonicUITheme::UDemonicUITheme()
 {
+    // Keep the style in the default object's initial reference graph during cooked map travel.
+    // 패키지 맵 전환 중에도 스타일이 기본 객체의 초기 참조 그래프에 포함되도록 생성 시 연결합니다.
+    static ConstructorHelpers::FObjectFinder<UJourneyUIStyle> JourneyStyle(TEXT("/Game/User_JeHoon/UI/Shared/DA_JourneyStyle.DA_JourneyStyle"));
     static ConstructorHelpers::FObjectFinder<UTexture2D> EquipmentBackdrop(TEXT("/Game/DemonicUI/GUI_Elements/equipment_male.equipment_male"));
     static ConstructorHelpers::FObjectFinder<UTexture2D> Weapon(TEXT("/Game/DemonicUI/Equipment_icons/weapon.weapon"));
     static ConstructorHelpers::FObjectFinder<UTexture2D> Head(TEXT("/Game/DemonicUI/Equipment_icons/helm.helm"));
@@ -66,6 +69,7 @@ UDemonicUITheme::UDemonicUITheme()
     static ConstructorHelpers::FObjectFinder<UTexture2D> Firearm(TEXT("/Game/DemonicUI/Menu_icons/Icon_Engineering.Icon_Engineering"));
     static ConstructorHelpers::FObjectFinder<UTexture2D> Explosive(TEXT("/Game/DemonicUI/Menu_icons/Icon_alchemy.Icon_alchemy"));
     static ConstructorHelpers::FObjectFinder<UTexture2D> Inventory(TEXT("/Game/DemonicUI/Menu_icons/Icon_inventory.Icon_inventory"));
+    Palette = JourneyStyle.Object;
     EquipmentBackdropTexture = EquipmentBackdrop.Object;
     ItemFallbackTexture = Inventory.Object;
     EquipmentIcons.Add(TEXT("Weapon"), Weapon.Object);
@@ -97,13 +101,7 @@ UDemonicUITheme::UDemonicUITheme()
 
 const UDemonicUITheme& UDemonicUITheme::Get()
 {
-    UDemonicUITheme* Theme = GetMutableDefault<UDemonicUITheme>();
-    if (!Theme->Palette)
-    {
-        Theme->Palette = LoadObject<UJourneyUIStyle>(nullptr, TEXT("/Game/User_JeHoon/UI/Shared/DA_JourneyStyle.DA_JourneyStyle"));
-        if (!Theme->Palette) UE_LOG(LogProjectA, Warning, TEXT("DA_JourneyStyle 공통 UI 스타일을 찾지 못했습니다."));
-    }
-    return *Theme;
+    return *GetDefault<UDemonicUITheme>();
 }
 
 void UDemonicUITheme::StyleButton(UButton* Button, bool bPrimary) const

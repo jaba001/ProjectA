@@ -134,7 +134,7 @@ namespace
         {
             if (FPlatformTime::Seconds() - Started > 45.0)
             {
-                Test->AddError(FString::Printf(TEXT("Cooked target review timed out at stage=%d visit=%d; slot=%s; %s"), Stage, Visit, *Slot, *LastState));
+                Test->AddError(FString::Printf(TEXT("패키지 진행 검사 시간 초과. 단계 %d, 슬롯 %s, %s"), Stage, *Slot, *LastState));
                 return true;
             }
             UWorld* World = nullptr;
@@ -189,24 +189,44 @@ namespace
             }
             if (Stage == 2)
             {
-                if (Run->GetPhase() == ERunPhase::EncounterChoice)
+                if (!Controller->CanIssueRunCommands()) return false;
+                const FRunEncounterProgress& Town = Run->GetEncounterProgress();
+                const FRunEncounterOffer* Shop = Town.Offers.FindByPredicate([](const FRunEncounterOffer& Offer)
                 {
-                    if (!Test->TestTrue(TEXT("The cooked target offers the next three candidates in order."), Run->GetEncounterProgress().Offers.Num() == 3 && Run->GetEncounterProgress().VisitIndex == Visit && Run->GetTargetRunState().CompletedEncounterChoices.Num() == Visit)) return true;
-                    Controller->RequestSelectRunEncounter(Run->GetEncounterProgress().Offers[0].EncounterId);
-                    if (!Test->TestEqual(TEXT("The production selection request enters the selected cooked service."), Run->GetPhase(), ERunPhase::Shop)) return true;
-                    return false;
-                }
-                if (Run->GetPhase() == ERunPhase::Shop)
-                {
-                    Controller->RequestLeaveRunEncounter();
-                    ++Visit;
-                    if (!Test->TestEqual(TEXT("The production leave request persists one completed choice."), Run->GetTargetRunState().CompletedEncounterChoices.Num(), Visit)) return true;
-                    return false;
-                }
-                if (!Test->TestTrue(TEXT("Exactly three completed choices open the first cooked PvE node."), Visit == 3 && Run->GetPhase() == ERunPhase::Map && Run->CanStartNode(TEXT("TargetCombat_01")))) return true;
-                const FGameplayTag Difficulty = Run->GetTargetRunState().PveDifficulty.SchemaVersion == 1 ? RunPveDifficulty::GetMediumTag() : FGameplayTag();
-                Controller->RequestStartNode(TEXT("TargetCombat_01"), Difficulty);
+                    return Offer.GetResolvedTag() == FRunEncounterOffer::GetBasicItemShopTag();
+                });
+                if (!Test->TestTrue(TEXT("이어하기로 복원한 마을의 기본 상점과 첫 퀘스트"), Town.IsTownVisit() && Shop
+                    && Run->IsPveQuestAvailable() && !Town.TownId.IsNone())) return true;
+                const FName ShopId = Shop->EncounterId;
+                Controller->RequestSelectRunEncounter(ShopId);
+                if (!Test->TestTrue(TEXT("복원된 진열에서 선택한 상점 입장"), Run->GetPhase() == ERunPhase::Shop && Run->GetEncounterProgress().SelectedEncounterId == ShopId)) return true;
                 Stage = 3;
+                return false;
+            }
+            if (Stage == 3)
+            {
+                if (!Controller->CanIssueRunCommands()) return false;
+                Controller->RequestLeaveRunEncounter();
+                if (!Test->TestTrue(TEXT("상점에서 나오면 같은 마을에서 방문 진행을 유지"), Run->GetPhase() == ERunPhase::EncounterChoice
+                    && Run->GetEncounterProgress().TownId == Saved->EncounterProgress.TownId && Run->GetTargetRunState().CompletedEncounterChoices.IsEmpty())) return true;
+                Stage = 4;
+                return false;
+            }
+            if (Stage == 4)
+            {
+                if (!Controller->CanIssueRunCommands()) return false;
+                Controller->RequestLeaveRunEncounter();
+                if (!Test->TestTrue(TEXT("게시판으로 출발할 때 마을 방문 한 번 기록"), Run->GetPhase() == ERunPhase::Map && Run->CanReturnToTown()
+                    && Run->GetTargetRunState().CompletedEncounterChoices == TArray<FName>{Saved->EncounterProgress.TownId})) return true;
+                Stage = 5;
+                return false;
+            }
+            if (Stage == 5)
+            {
+                if (!Controller->CanIssueRunCommands()) return false;
+                if (!Test->TestTrue(TEXT("첫 마을에서 PvE 시작 가능"), Run->CanStartNode(TEXT("TargetCombat_01")))) return true;
+                Controller->RequestStartNode(TEXT("TargetCombat_01"), RunPveDifficulty::GetMediumTag());
+                Stage = 6;
                 return false;
             }
             AEncounterManager* Encounter = nullptr;
@@ -237,13 +257,17 @@ namespace
                     ++Enemies;
                 }
             }
-            if (!Test->TestTrue(TEXT("Cooked public progression spawns four allies and the complete frozen first target roster without executing combat."), Players == 4 && Enemies == ExpectedEnemies && Run->GetCompletedNodes().IsEmpty() && Run->GetTargetRunState().CompletedEncounterChoices.Num() == 3)) return true;
+            if (!Test->TestTrue(TEXT("첫 마을을 거쳐 아군 네 명과 확정된 적 편성으로 전투 진입"), Players == 4 && Enemies == ExpectedEnemies
+                && Run->GetCompletedNodes().IsEmpty() && Run->GetTargetRunState().CompletedEncounterChoices == TArray<FName>{Saved->EncounterProgress.TownId})) return true;
             FText Error;
-            TStrongObjectPtr<URunSaveGame> Checkpoint(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Slot, Error)));
-            if (!Test->TestTrue(TEXT("The actual cooked Planning boundary persists the target and every spawned ally and frozen enemy."), Checkpoint && Checkpoint->Phase == ERunPhase::Combat && Checkpoint->TargetRun.SchemaVersion == 1 && Checkpoint->CombatCheckpoint.Units.Num() == Players + ExpectedEnemies)) return true;
-            if (Run->GetTargetRunState().PveDifficulty.SchemaVersion == 1 && !Test->TestTrue(TEXT("The cooked Planning boundary preserves the explicit medium PvE selection."), Checkpoint->TargetRun.PveDifficulty.SelectedTags == TArray<FGameplayTag>{RunPveDifficulty::GetMediumTag()})) return true;
-            if (!Test->TestTrue(TEXT("Only this UUID-owned cooked checkpoint is removed after successful verification."), UGameplayStatics::DeleteGameInSlot(Slot, 0) && !UGameplayStatics::DoesSaveGameExist(Slot, 0))) return true;
-            Test->AddInfo(FString::Printf(TEXT("Cooked target Continue passed: slot=%s; actualMenu=1; choices=3; allies=%d; enemies=%d; planningSaved=1; deleted=1; combatExecuted=0; normalCompletion=0."), *Slot, Players, Enemies));
+            FString Token;
+            TStrongObjectPtr<URunSaveGame> Checkpoint(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Slot, Error, &Token)));
+            if (!Test->TestTrue(TEXT("계획 단계 저장에 동일한 진행과 전체 참가자 보존"), Checkpoint && Checkpoint->Identity.RunId == Saved->Identity.RunId
+                && Checkpoint->Phase == ERunPhase::Combat && Checkpoint->TargetRun.SchemaVersion == 1
+                && Checkpoint->CombatCheckpoint.Units.Num() == Players + ExpectedEnemies)) return true;
+            if (!Test->TestTrue(TEXT("중급 PvE 선택 유지"), Checkpoint->TargetRun.PveDifficulty.SelectedTags == TArray<FGameplayTag>{RunPveDifficulty::GetMediumTag()})) return true;
+            if (!Test->TestTrue(TEXT("검증을 마친 전용 슬롯의 동일 저장본만 정리"), FRunCheckpointStorage::DeleteIfUnchanged(Slot, Token, Error) && !UGameplayStatics::DoesSaveGameExist(Slot, 0))) return true;
+            Test->AddInfo(FString::Printf(TEXT("패키지 이어하기 성공. 마을 1곳, 아군 %d명, 적 %d명, 계획 단계 저장 및 전용 슬롯 정리 확인."), Players, Enemies));
             return true;
         }
 
@@ -285,7 +309,6 @@ namespace
         bool bWrite;
         double Started;
         int32 Stage = 0;
-        int32 Visit = 0;
         FString LastState;
         TWeakObjectPtr<UWorld> PlacedWorld;
         TStrongObjectPtr<URunSaveGame> Saved;
@@ -1107,6 +1130,18 @@ namespace StandaloneEntry
         ADD_LATENT_AUTOMATION_COMMAND(FEntryCommand(&Test, Slot, Scenario, PartySize));
         return true;
     }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPackagedPveEntryTest, "ProjectA.Package.PveEntry", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FPackagedPveEntryTest::RunTest(const FString& Parameters)
+{
+    FString Slot;
+    if (!ResolvePackagedTargetSlot(*this, Slot)) return false;
+    if (!TestTrue(TEXT("왼쪽 모니터에 표시할 패키지 창이 필요합니다."), FParse::Param(FCommandLine::Get(), TEXT("Windowed")))) return false;
+    if (!TestFalse(TEXT("기존 패키지 저장 파일을 보존하고 검증을 중단합니다."), StandaloneEntry::SlotExists(Slot))) return false;
+    ADD_LATENT_AUTOMATION_COMMAND(StandaloneEntry::FEntryCommand(this, Slot, StandaloneEntry::EScenario::PveEntry, 4));
+    return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStandalonePveEntryTest, "ProjectA.Standalone.PveEntry", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)

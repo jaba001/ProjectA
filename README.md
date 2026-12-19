@@ -32,6 +32,9 @@ C++ 파일 추가·삭제 후 프로젝트 파일 재생성:
 ```
 
 - 모듈: `Source/ProjectA` 런타임, `Source/ProjectAEditor` 에디터 도구·테스트(런타임에 Editor 의존성 금지).
+- 자동화용 Win64 Development 패키지는 `RunUAT.bat BuildCookRun`에 `-ubtargs=-WithTestsFolder`를 추가해 런타임 모듈의 `Tests`를 포함한다.
+- 첫 PvE 검사는 패키지 실행 파일에 `-ExecCmds="Automation RunTests ProjectA.Package.PveEntry" -Windowed -ProjectAReviewLeftMonitor`를 지정해 왼쪽 모니터에서 실행한다.
+- 저장은 `-UserDir="<전용 폴더>" -ProjectAPackagedTargetId=<ID> -ProjectASaveSlot=ProjectA_Automation_TargetPackage_<ID>`로 격리한다. 두 ID에는 같은 새 32자리 GUID를 사용한다.
 - 에셋은 `Content/User_JeHoon`, 외부 리소스는 원본을 직접 참조한다.
 - Visual Studio 2022 17.14. C++·리플렉션 변경 후 UE 재시작.
 
