@@ -91,6 +91,9 @@ private:
     // 메뉴 스택에 화면이 표시되는 동안 메인 스택을 숨깁니다.
     void HandleMenuStackDisplayedWidgetChanged(UCommonActivatableWidget* DisplayedWidget);
 
+    TWeakObjectPtr<UCommonActivatableWidget> HiddenMainScreen;
+    ESlateVisibility PreviousMainVisibility = ESlateVisibility::Visible;
+
     UPROPERTY(Transient)
     bool bMainStackHiddenByMenu = false;
 };

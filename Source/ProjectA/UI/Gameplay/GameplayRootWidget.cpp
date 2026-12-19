@@ -172,8 +172,9 @@ void UGameplayRootWidget::ToggleInventory()
         return;
     }
     UtilityLayer->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+    // HandleUtilityWidgetChanged populates the inventory when it becomes visible.
+    // 가방이 표시되면 HandleUtilityWidgetChanged에서 목록을 채웁니다.
     UtilityLayer->AddWidget<UInventoryWidget>(InventoryClass);
-    RefreshUtility();
 }
 
 void UGameplayRootWidget::ToggleSettings()

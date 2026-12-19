@@ -29,6 +29,7 @@
 #include "GenericPlatform/GenericApplication.h"
 #include "HAL/FileManager.h"
 #include "ImageUtils.h"
+#include "Input/CommonUIActionRouterBase.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
@@ -402,6 +403,7 @@ namespace StandaloneEntry
     enum class EScenario : uint8
     {
         NewGameSaveRetry,
+        PartyBack,
         TownInterface,
         PveCancelSpawn,
         PveEntry,
@@ -535,6 +537,9 @@ namespace StandaloneEntry
             Menu,
             Mode,
             Party,
+            Details,
+            CloseDraft,
+            BackToMode,
             Town,
             Board,
             Measure,
@@ -634,6 +639,45 @@ namespace StandaloneEntry
             return true;
         }
 
+        bool CheckPartyBack(UCharacterCreationWidget* Creation)
+        {
+            const UWidget* Details = Creation->GetWidgetFromName(TEXT("ProfessionDetailPanel"));
+            if (!Details) return End(TEXT("캐릭터 상세 화면을 찾지 못했습니다."));
+            if (Stage == EStage::Party)
+            {
+                const UWidget* CreateButton = Creation->GetWidgetFromName(TEXT("Button_Slot0_Create"));
+                if (!Test->TestTrue(TEXT("첫 생성 버튼에 키보드 포커스"), CreateButton && CreateButton->HasUserFocus(Creation->GetOwningPlayer()))) return End();
+                if (!Click(Creation, TEXT("Button_Slot0_Create"))) return End();
+                Creation->ShowSlotDetails(0, true);
+                if (!Details->IsVisible()) return End(TEXT("캐릭터 상세 화면을 열지 못했습니다."));
+                Stage = EStage::Details;
+                return false;
+            }
+            if (Stage == EStage::CloseDraft)
+            {
+                const UWidget* EditButton = Creation->GetWidgetFromName(TEXT("Button_Slot0_Edit"));
+                if (!Test->TestTrue(TEXT("상세 닫기 후 편집 버튼에 포커스 복원"), EditButton && EditButton->HasUserFocus(Creation->GetOwningPlayer()))) return End();
+            }
+            // Route Escape in the game, where the editor's stop-play shortcut cannot intercept it.
+            // 에디터의 플레이 종료 단축키가 가로채지 않도록 독립 게임에서 Esc를 전달합니다.
+            UCommonUIActionRouterBase* Router = UCommonUIActionRouterBase::Get(*Creation);
+            if (!Router) return End(TEXT("메뉴 입력 라우터를 찾지 못했습니다."));
+            const ERouteUIInputResult Result = Router->ProcessInput(EKeys::Escape, IE_Pressed);
+            Router->ProcessInput(EKeys::Escape, IE_Released);
+            if (Result != ERouteUIInputResult::Handled) return End(TEXT("캐릭터 생성 화면이 Esc를 처리하지 않았습니다."));
+            if (Stage == EStage::Details)
+            {
+                const TArray<FRunPartyMember> Members = Creation->GetPartyMembers();
+                if (!Creation->IsActivated() || Details->IsVisible()
+                    || !Members.IsValidIndex(0) || !Members[0].bCreated) return End(TEXT("첫 Esc는 상세 화면만 닫고 파티를 유지해야 합니다."));
+                Stage = EStage::CloseDraft;
+                return false;
+            }
+            if (Creation->IsActivated()) return End(TEXT("두 번째 Esc로 파티 생성 화면을 닫지 못했습니다."));
+            Stage = EStage::BackToMode;
+            return false;
+        }
+
         bool CreateParty(UWorld* World, URunStateSubsystem* State)
         {
             if (State->GetPhase() != ERunPhase::None || State->IsCheckpointSavingEnabled()) return End(TEXT("진행 중인 게임이 있어 중단합니다."));
@@ -646,16 +690,18 @@ namespace StandaloneEntry
                 Stage = EStage::Mode;
                 return false;
             }
-            if (Stage == EStage::Mode)
+            if (Stage == EStage::Mode || Stage == EStage::BackToMode)
             {
                 UGameModeSelectionWidget* Mode = ActiveScreen<UGameModeSelectionWidget>(World);
                 if (!Mode) return false;
+                if (Stage == EStage::BackToMode) return End();
                 if (!Click(Mode, TEXT("Button_SinglePlayer"))) return End();
                 Stage = EStage::Party;
                 return false;
             }
             UCharacterCreationWidget* Creation = ActiveScreen<UCharacterCreationWidget>(World);
             if (!Creation) return false;
+            if (Scenario == EScenario::PartyBack) return CheckPartyBack(Creation);
             for (int32 Index = 0; Index < PartySize; ++Index)
             {
                 if (!Click(Creation, FName(*FString::Printf(TEXT("Button_Slot%d_Create"), Index)))) return End();
@@ -1160,6 +1206,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStandalonePveCancelSpawnTest, "ProjectA.Standa
 bool FStandalonePveCancelSpawnTest::RunTest(const FString& Parameters)
 {
     return StandaloneEntry::Start(*this, StandaloneEntry::EScenario::PveCancelSpawn);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStandalonePartyBackTest, "ProjectA.Standalone.PartyBack", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FStandalonePartyBackTest::RunTest(const FString& Parameters)
+{
+    return StandaloneEntry::Start(*this, StandaloneEntry::EScenario::PartyBack);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStandaloneNewGameSaveRetryTest, "ProjectA.Standalone.NewGameSaveRetry", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)

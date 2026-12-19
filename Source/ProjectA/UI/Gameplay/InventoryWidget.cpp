@@ -79,6 +79,9 @@ void UInventoryWidget::NativeOnInitialized()
 
 void UInventoryWidget::RefreshInventory(const FGameplayViewState& View, FGuid CharacterId)
 {
+#if WITH_DEV_AUTOMATION_TESTS
+    ++RefreshCount;
+#endif
     const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
     if (!Controller || CharacterId != Controller->GetInventoryCharacterId(View)) CharacterId.Invalidate();
     if (bCharacterPanelReady)

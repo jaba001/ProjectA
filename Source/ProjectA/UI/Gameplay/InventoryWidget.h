@@ -29,6 +29,9 @@ public:
     UInventoryWidget();
     virtual TOptional<FUIInputConfig> GetDesiredInputConfig() const override;
     void RefreshInventory(const FGameplayViewState& View, FGuid CharacterId);
+#if WITH_DEV_AUTOMATION_TESTS
+    int32 GetRefreshCountForTesting() const { return RefreshCount; }
+#endif
 
 protected:
     virtual void NativeOnInitialized() override;
@@ -185,6 +188,9 @@ private:
         bool operator==(const FPortraitKey&) const = default;
     };
     FPortraitKey DisplayedPortrait;
+#if WITH_DEV_AUTOMATION_TESTS
+    int32 RefreshCount = 0;
+#endif
     bool bCharacterPanelReady = false;
     FTimerHandle DetailTimer;
     TSharedPtr<FSnapshotPortraitSession> Session;

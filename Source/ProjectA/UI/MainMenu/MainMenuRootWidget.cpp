@@ -176,11 +176,18 @@ void UMainMenuRootWidget::ApplyMainStackVisibility()
         return;
     }
 
-    if (bMainStackHiddenByMenu)
+    // CommonUI compares each active screen's own visibility and last paint layer, even when its parent is hidden.
+    // CommonUI는 부모를 숨겨도 활성 화면 자체의 표시 상태와 마지막 그리기 순서로 입력 대상을 정합니다.
+    UCommonActivatableWidget* Screen = bMainStackHiddenByMenu ? MainStack->GetActiveWidget() : nullptr;
+    if (HiddenMainScreen.Get() != Screen)
     {
-        MainStack->SetVisibility(ESlateVisibility::Hidden);
-        return;
+        if (UCommonActivatableWidget* Previous = HiddenMainScreen.Get()) Previous->SetVisibility(PreviousMainVisibility);
+        HiddenMainScreen = Screen;
+        if (Screen)
+        {
+            PreviousMainVisibility = Screen->GetVisibility();
+            Screen->SetVisibility(ESlateVisibility::Hidden);
+        }
     }
-
-    MainStack->SetVisibility(ESlateVisibility::Visible);
+    MainStack->SetVisibility(bMainStackHiddenByMenu ? ESlateVisibility::Hidden : ESlateVisibility::Visible);
 }

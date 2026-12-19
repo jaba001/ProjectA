@@ -92,6 +92,11 @@ void UAppearanceCycleButton::HandleClicked()
     Action.ExecuteIfBound();
 }
 
+UCharacterCreationWidget::UCharacterCreationWidget()
+{
+    bIsBackHandler = true;
+}
+
 void UCharacterCreationWidget::InitializeNativeClassData()
 {
     Super::InitializeNativeClassData();
@@ -666,6 +671,24 @@ TArray<FRunPartyMember> UCharacterCreationWidget::GetPartyMembers() const
     return PartyMembers;
 }
 
+UWidget* UCharacterCreationWidget::NativeGetDesiredFocusTarget() const
+{
+    if (DetailSlot != INDEX_NONE)
+    {
+        if (bDetailEditable) return ProfessionNameInput;
+        return ProfessionDetailClose;
+    }
+    if (Button_Slot0_Create && !IsSlotCreated(0)) return Button_Slot0_Create;
+    if (SlotWidgets.IsValidIndex(0) && SlotWidgets[0].PlayerControl) return SlotWidgets[0].PlayerControl;
+    return Button_Close;
+}
+
+bool UCharacterCreationWidget::NativeOnHandleBackAction()
+{
+    RequestBack();
+    return true;
+}
+
 void UCharacterCreationWidget::RequestBack()
 {
     if (DetailSlot != INDEX_NONE)
@@ -1108,6 +1131,7 @@ void UCharacterCreationWidget::CloseSlotDetails()
 {
     StopPreviewRotation();
     const int32 PreviousSlot = DetailSlot;
+    const bool bWasEditable = bDetailEditable;
     DetailSlot = INDEX_NONE;
     bDetailEditable = false;
     PendingAppearance = FCharacterAppearanceSelection();
@@ -1127,6 +1151,12 @@ void UCharacterCreationWidget::CloseSlotDetails()
         if (PreviousSlot != INDEX_NONE) DetailUnderlyingRoot->SetVisibility(DetailUnderlyingVisibility);
     }
     if (IsSlotCreated(PreviousSlot)) UpdatePreviewStageSlot(PreviousSlot, PartyDraft.GetSlot(PreviousSlot)->ClassId);
+    if (IsActivated() && SlotWidgets.IsValidIndex(PreviousSlot))
+    {
+        const FCharacterCreationSlotWidgets& Controls = SlotWidgets[PreviousSlot];
+        UButton* Opener = bWasEditable ? Controls.Edit.Get() : Controls.ClassInfo.Get();
+        if (Opener && Opener->IsVisible()) Opener->SetFocus();
+    }
 }
 
 void UCharacterCreationWidget::NativeOnDeactivated()

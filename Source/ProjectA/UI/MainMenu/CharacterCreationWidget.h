@@ -104,6 +104,8 @@ class PROJECTA_API UCharacterCreationWidget : public UCommonActivatableWidget
     GENERATED_BODY()
 
 public:
+    UCharacterCreationWidget();
+
     UPROPERTY(EditDefaultsOnly, Category = "CharacterCreation")
     TObjectPtr<UPartyDefinitionDataAsset> PartyDefinition;
 
@@ -140,6 +142,8 @@ protected:
     virtual void NativeOnInitialized() override;
     virtual void NativeOnDeactivated() override;
     virtual void NativeOnActivated() override;
+    virtual UWidget* NativeGetDesiredFocusTarget() const override;
+    virtual bool NativeOnHandleBackAction() override;
     virtual void NativeDestruct() override;
     virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
     virtual FReply NativeOnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;

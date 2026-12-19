@@ -137,11 +137,13 @@ namespace MainMenuPIE
             {
                 if (!Screen->IsActivated()) return false;
                 if (!Test->TestFalse(TEXT("Submenus hide the main screen."), Main->IsVisible())) return End();
+                if (!Test->TestTrue(TEXT("숨겨진 첫 화면이 하위 메뉴의 입력을 가로채지 않는다"), Main->GetActiveWidget() && !Main->GetActiveWidget()->IsVisible())) return End();
                 return CheckFlow(World, Screen);
             }
             UMainMenuScreenWidget* Menu = Cast<UMainMenuScreenWidget>(Main->GetActiveWidget());
             if (Modal->GetActiveWidget() || !Main->IsVisible()) return false;
             if (!Menu || !Menu->IsActivated()) return false;
+            if (!Test->TestTrue(TEXT("첫 화면으로 복귀하면 표시 상태 복원"), Menu->IsVisible())) return End();
             if (Step == EStep::EmptyMenu || Step == EStep::SavedMenu)
             {
                 if (!TodoReviewWindowPlacement::Ensure(Test, World)) return End();

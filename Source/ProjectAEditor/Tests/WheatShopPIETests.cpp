@@ -170,6 +170,9 @@ namespace WheatShopPIE
                 Controller->SetFocusedTownBuilding(ExpectedShop.Get());
                 if (!Test->TestNotNull(TEXT("가방을 열기 전에 상점을 선택할 수 있다"), Controller->GetFocusedTownBuilding())) return End();
                 Controller->RequestToggleInventory();
+                const UInventoryWidget* Opened = RunEncounterPIE::FindActiveScreen<UInventoryWidget>(Controller);
+                if (!Test->TestNotNull(TEXT("가방을 열면 즉시 활성화"), Opened)) return End();
+                Test->TestEqual(TEXT("처음 열 때 가방 목록은 한 번만 갱신"), Opened->GetRefreshCountForTesting(), 1);
                 return Advance(EStep::InspectBag);
             }
             if (Step >= EStep::InspectBag && Step <= EStep::Sent) return InspectBag(Controller, Run);
