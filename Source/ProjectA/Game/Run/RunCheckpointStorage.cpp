@@ -157,9 +157,9 @@ bool FRunCheckpointStorage::Save(USaveGame* SaveGame, const FString& Slot, FText
 
 USaveGame* FRunCheckpointStorage::Load(const FString& Slot, FText& OutError, FString* OutToken)
 {
-    if (ProjectARandom::IsBalanceSimulation()) return nullptr;
     if (OutToken) OutToken->Reset();
-    OutError = NSLOCTEXT("RunCheckpoint", "Read", "이어할 저장이 없거나 파일이 손상되었습니다.");
+    OutError = FText::FromString(TEXT("이어할 저장이 없거나 파일이 손상되었습니다."));
+    if (ProjectARandom::IsBalanceSimulation()) return nullptr;
     if (!IsSafeSlotName(Slot))
     {
         return nullptr;

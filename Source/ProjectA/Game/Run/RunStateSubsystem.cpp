@@ -78,7 +78,7 @@ namespace
     TArray<FGuid> ResolveHumanCharacters(const FRunIdentityData& Identity, const FRunParticipationData& Participation, const TArray<FRunPartyMember>& Members, bool bManaged)
     {
         TArray<FGuid> Recipients;
-        const bool bSinglePlayer = !bManaged && Identity.Origin == ERunIdentityOrigin::LocalDevelopment && Identity.OriginalParticipants.Num() == 1;
+        const bool bSinglePlayer = !bManaged && Identity.HasSingleLocalParticipant();
         for (const FRunPartyMember& Member : Members)
         {
             if (!Member.bCreated || !Member.bHasSkillLoadout || !Member.CharacterId.IsValid() || Member.OwnerAccountId.IsEmpty() || (bSinglePlayer && !Member.bPlayerControlled)) continue;
@@ -287,7 +287,7 @@ bool URunStateSubsystem::ValidateGoldRewardState(const URunSaveGame* Save) const
     }
     TSet<FGuid> Claimed;
     const bool bManaged = FRunSaveFormat::IsManaged(Save->Version);
-    const bool bSinglePlayer = !bManaged && Save->Identity.Origin == ERunIdentityOrigin::LocalDevelopment && Save->Identity.OriginalParticipants.Num() == 1;
+    const bool bSinglePlayer = !bManaged && Save->Identity.HasSingleLocalParticipant();
     for (const FRunGoldRewardClaim& Claim : Reward.Claims)
     {
         const FRunPartyMember* Member = Save->Party.FindByPredicate([&Claim](const FRunPartyMember& Candidate) { return Candidate.bCreated && Candidate.CharacterId == Claim.CharacterId; });
@@ -625,7 +625,8 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
     if (!RunWeaponSkillRules::Validate(Save->WeaponSkillRules, OutError) || Save->WeaponSkillRules.SchemaVersion != Save->WeaponSkillAcquisitionVersion) return false;
     if (Save->WeaponSkillAcquisitionVersion == 1 && (Save->SkillShopState.SchemaVersion != 0 || Save->TargetRun.EncounterPool.ContainsByPredicate([](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag().MatchesTag(FRunEncounterOffer::GetSkillShopTag()); }))) return false;
     if (!ValidateRecoverySave(Save, OutError)) return false;
-    if (Save->TargetRun.SchemaVersion == 1 && (Format.bManaged || Save->Identity.Origin != ERunIdentityOrigin::LocalDevelopment || Save->Identity.OriginalParticipants.Num() != 1)) return false;
+    if (Save->TargetRun.SchemaVersion == 1
+        && (Format.bManaged || !Save->Identity.HasSingleLocalParticipant())) return false;
     if (Save->EncounterProgress.SchemaVersion != 0 && Save->Identity.Origin == ERunIdentityOrigin::LegacyOffline) return false;
     if (!ValidateGoldRewardState(Save))
     {
@@ -672,7 +673,7 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
         OutError = IdentityError;
         return false;
     }
-    if (!bManaged && Save->Identity.Origin == ERunIdentityOrigin::LocalDevelopment && Save->Identity.OriginalParticipants.Num() == 1)
+    if (!bManaged && Save->Identity.HasSingleLocalParticipant())
     {
         int32 PlayerSlot = INDEX_NONE;
         FText SelectionError;
@@ -868,7 +869,7 @@ bool URunStateSubsystem::ValidateCheckpointHost(const FRunAccountId& AccountId, 
 
 bool URunStateSubsystem::CanContinueSavedRun(FText& OutError) const
 {
-    return CanContinueSavedRunInternal(false, OutError);
+    return ReadContinuableSave(false, OutError).IsValid();
 }
 
 bool URunStateSubsystem::HasCheckpointFile() const
@@ -878,52 +879,47 @@ bool URunStateSubsystem::HasCheckpointFile() const
 
 bool URunStateSubsystem::CanContinueStandaloneSavedRun(FText& OutError) const
 {
-    return CanContinueSavedRunInternal(true, OutError);
+    return ReadContinuableSave(true, OutError).IsValid();
 }
 
-bool URunStateSubsystem::CanContinueSavedRunInternal(bool bStandaloneOnly, FText& OutError) const
+TStrongObjectPtr<URunSaveGame> URunStateSubsystem::ReadContinuableSave(bool bStandaloneOnly, FText& OutError, FString* OutToken) const
 {
+    if (OutToken) OutToken->Reset();
     if (bManagedRun || ManagedLease)
     {
-        OutError = NSLOCTEXT("RunCheckpoint", "ManagedActive", "현재 관리 세션을 먼저 닫아야 다른 진행을 불러올 수 있습니다.");
-        return false;
+        OutError = FText::FromString(TEXT("현재 관리 세션을 먼저 닫아야 다른 진행을 불러올 수 있습니다."));
+        return nullptr;
     }
-    TStrongObjectPtr<URunSaveGame> Save(Cast<URunSaveGame>(FRunCheckpointStorage::Load(SaveSlot, OutError)));
-    return ValidateContinuableSave(Save.Get(), bStandaloneOnly, OutError);
-}
-
-bool URunStateSubsystem::ValidateContinuableSave(const URunSaveGame* Save, bool bStandaloneOnly, FText& OutError) const
-{
+    FString Token;
+    TStrongObjectPtr<URunSaveGame> Save(Cast<URunSaveGame>(FRunCheckpointStorage::Load(SaveSlot, OutError, OutToken ? &Token : nullptr)));
     if (!Save)
     {
-        OutError = NSLOCTEXT("RunCheckpoint", "InvalidSave", "이어할 저장이 없거나 Run 저장 파일이 아닙니다.");
-        return false;
+        if (OutError.IsEmpty()) OutError = FText::FromString(TEXT("이 파일은 여정 저장 파일이 아닙니다."));
+        return nullptr;
     }
-    if (!ValidateSave(Save, OutError))
-    {
-        return false;
-    }
+    if (!ValidateSave(Save.Get(), OutError)) return nullptr;
     if (Save->Phase == ERunPhase::Combat && Save->CombatCheckpoint.SchemaVersion != UCombatCheckpointLibrary::CurrentSchemaVersion)
     {
         OutError = NSLOCTEXT("RunCheckpoint", "RetiredCombatSave", "기존 순차 턴 전투 저장은 준비 계획 체크포인트로 복구할 수 없습니다. 기존 저장 파일은 보존됩니다.");
-        return false;
+        return nullptr;
     }
     if (FRunSaveFormat::IsManaged(Save->Version))
     {
         OutError = NSLOCTEXT("RunCheckpoint", "ManagedResumeRequired", "관리 Run은 기준 저장소에서 실행 lease를 획득하는 명시적 재개를 사용해야 합니다.");
-        return false;
+        return nullptr;
     }
     if (Save->Phase == ERunPhase::Defeat || Save->Phase == ERunPhase::Complete)
     {
         OutError = NSLOCTEXT("RunStateSubsystemText", "M_F114E5FC", "종료된 진행입니다. 새 게임을 시작해 주세요.");
-        return false;
+        return nullptr;
     }
-    if (bStandaloneOnly && Save->Identity.Origin != ERunIdentityOrigin::LegacyOffline && (Save->Identity.Origin != ERunIdentityOrigin::LocalDevelopment || Save->Identity.OriginalParticipants.Num() != 1))
+    if (bStandaloneOnly && !Save->Identity.IsStandaloneIdentity())
     {
         OutError = NSLOCTEXT("RunCheckpoint", "SessionRequired", "계정 연결 또는 협동 세션이 필요한 저장입니다. 현재 싱글플레이 이어하기 대신 기존 Host와 원래 참가자가 연결된 세션에서 복원해야 합니다.");
-        return false;
+        return nullptr;
     }
-    return true;
+    if (OutToken) *OutToken = MoveTemp(Token);
+    return Save;
 }
 
 bool URunStateSubsystem::LoadCheckpoint(FText& OutError)
@@ -938,39 +934,42 @@ bool URunStateSubsystem::LoadStandaloneCheckpoint(FText& OutError)
 
 bool URunStateSubsystem::GetStandaloneSurrenderToken(FString& OutToken, FText& OutError) const
 {
+    return ReadSurrenderCandidate(OutToken, OutError).IsValid();
+}
+
+TStrongObjectPtr<URunSaveGame> URunStateSubsystem::ReadSurrenderCandidate(FString& OutToken, FText& OutError) const
+{
     OutToken.Reset();
-    if (bManagedRun || ManagedLease || (GetWorld() && GetWorld()->GetNetMode() != NM_Standalone))
+    if (bManagedRun
+        || ManagedLease
+        || (GetWorld() && GetWorld()->GetNetMode() != NM_Standalone))
     {
         OutError = NSLOCTEXT("RunSurrender", "Session", "현재 싱글플레이 메뉴에서 이어갈 수 있는 진행만 포기할 수 있습니다.");
-        return false;
+        return nullptr;
     }
-    if ((Phase != ERunPhase::None || !PartyMembers.IsEmpty()) && RunIdentity.Origin != ERunIdentityOrigin::LegacyOffline && (RunIdentity.Origin != ERunIdentityOrigin::LocalDevelopment || RunIdentity.OriginalParticipants.Num() != 1))
+    if ((Phase != ERunPhase::None || !PartyMembers.IsEmpty())
+        && !RunIdentity.IsStandaloneIdentity())
     {
         OutError = NSLOCTEXT("RunSurrender", "ActiveIdentity", "협동 또는 계정 세션의 진행은 싱글플레이 메뉴에서 포기할 수 없습니다.");
-        return false;
+        return nullptr;
     }
-    FString Token;
-    TStrongObjectPtr<URunSaveGame> Save(Cast<URunSaveGame>(FRunCheckpointStorage::Load(SaveSlot, OutError, &Token)));
-    if (!ValidateContinuableSave(Save.Get(), true, OutError)) return false;
-    OutToken = MoveTemp(Token);
-    return true;
+    return ReadContinuableSave(true, OutError, &OutToken);
 }
 
 bool URunStateSubsystem::SurrenderStandaloneSavedRun(const FString& ExpectedToken, FText& OutError)
 {
     FString CurrentToken;
-    if (!GetStandaloneSurrenderToken(CurrentToken, OutError)) return false;
+    TStrongObjectPtr<URunSaveGame> Surrendered = ReadSurrenderCandidate(CurrentToken, OutError);
+    if (!Surrendered) return false;
     if (ExpectedToken.IsEmpty() || CurrentToken != ExpectedToken)
     {
         OutError = NSLOCTEXT("RunSurrender", "Changed", "확인 후 저장이 변경되었습니다. 최신 진행을 확인한 뒤 다시 포기해 주세요.");
         return false;
     }
-    // Read the Run before deleting it so its history closes as surrendered instead of staying in progress.
-    // 삭제 전에 Run을 읽어 기록이 진행 중으로 남지 않고 포기로 끝나게 합니다.
-    FText HistoryError;
-    TStrongObjectPtr<URunSaveGame> Surrendered(Cast<URunSaveGame>(FRunCheckpointStorage::Load(SaveSlot, HistoryError)));
+    // Publish history from the validated snapshot only after the storage layer confirms and deletes the same bytes.
+    // 저장소가 같은 파일 내용을 확인하고 삭제한 뒤에만 검증한 진행으로 포기 기록을 남깁니다.
     if (!FRunCheckpointStorage::DeleteIfUnchanged(SaveSlot, ExpectedToken, OutError)) return false;
-    if (Surrendered) PublishChoiceHistory(*Surrendered, TEXT("Surrendered"));
+    PublishChoiceHistory(*Surrendered, TEXT("Surrendered"));
     // Publish cleared memory only after the confirmed file is deleted, preventing automatic save resurrection.
     // 확인한 파일이 삭제된 뒤에만 메모리 초기화를 공개하여 자동 저장으로 진행이 되살아나지 않게 합니다.
     ClearRunMemory();
@@ -980,18 +979,8 @@ bool URunStateSubsystem::SurrenderStandaloneSavedRun(const FString& ExpectedToke
 
 bool URunStateSubsystem::LoadCheckpointInternal(bool bStandaloneOnly, FText& OutError)
 {
-    if (bManagedRun || ManagedLease)
-    {
-        OutError = NSLOCTEXT("RunCheckpoint", "ManagedActive", "현재 관리 세션을 먼저 닫아야 다른 진행을 불러올 수 있습니다.");
-        return false;
-    }
-    TStrongObjectPtr<URunSaveGame> Save(Cast<URunSaveGame>(FRunCheckpointStorage::Load(SaveSlot, OutError)));
-    // Recheck the very same loaded object before changing memory, even if the menu checked an older file.
-    // 메뉴가 이전 파일을 검사했더라도 메모리를 바꾸기 전에 방금 읽은 동일 객체를 다시 검증합니다.
-    if (!ValidateContinuableSave(Save.Get(), bStandaloneOnly, OutError))
-    {
-        return false;
-    }
+    TStrongObjectPtr<URunSaveGame> Save = ReadContinuableSave(bStandaloneOnly, OutError);
+    if (!Save) return false;
     if (Save->TargetRun.LevelDesign.SchemaVersion == 1
         && (Save->TargetRun.LevelDesign.SnapshotMirrorVersion < 2 || !Save->TargetRun.LevelDesign.bFixedPartyBalance))
     {
@@ -1025,7 +1014,7 @@ void URunStateSubsystem::ApplySaveData(const URunSaveGame* Save, bool bResetPend
     PartyMembers = Save->Party;
     // Upgrade only ordinary single-player selection in memory; the next normal save retains it.
     // 일반 싱글플레이 선택만 메모리에서 보완하며 다음 정상 저장에 유지합니다.
-    if (!bManagedRun && RunIdentity.Origin == ERunIdentityOrigin::LocalDevelopment && RunIdentity.OriginalParticipants.Num() == 1)
+    if (!bManagedRun && RunIdentity.HasSingleLocalParticipant())
     {
         int32 PlayerSlot = INDEX_NONE;
         FText SelectionError;
@@ -1110,7 +1099,7 @@ URunSaveGame* URunStateSubsystem::CreateInitialSaveData(const TArray<FRunPartyMe
     Save->EncounterProgress.SchemaVersion = 1;
     Save->Identity = Identity;
     Save->Party = Members;
-    if (Identity.Origin == ERunIdentityOrigin::LocalDevelopment && Identity.OriginalParticipants.Num() == 1)
+    if (Identity.HasSingleLocalParticipant())
     {
         int32 PlayerSlot = INDEX_NONE;
         if (!URunParticipationLibrary::ResolveStandalonePlayerSlot(Save->Party, PlayerSlot, OutError)) return nullptr;
@@ -1143,7 +1132,7 @@ URunSaveGame* URunStateSubsystem::CreateInitialSaveData(const TArray<FRunPartyMe
             if (!Catalog->ResolveStartingSkills(Member.ClassId, Skills, OutError)) return nullptr;
             for (USkillDefinitionDataAsset* Skill : Skills) Member.Skills.Add(FSoftObjectPath(Skill));
             RunEquipmentRules::InitializeStartingEquipment(Member, Save->ItemShopState.Catalog);
-            const bool bSinglePlayer = Identity.Origin == ERunIdentityOrigin::LocalDevelopment && Identity.OriginalParticipants.Num() == 1;
+            const bool bSinglePlayer = Identity.HasSingleLocalParticipant();
             if (!bSinglePlayer || Member.bPlayerControlled) Member.Gold = Pool->StartingGold;
         }
     }
@@ -1921,7 +1910,7 @@ bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, 
         }
         if (Mode != EPartyControlMode::Human) return false;
     }
-    else if (RunIdentity.Origin == ERunIdentityOrigin::LocalDevelopment && RunIdentity.OriginalParticipants.Num() == 1 && !Member->bPlayerControlled)
+    else if (RunIdentity.HasSingleLocalParticipant() && !Member->bPlayerControlled)
     {
         return false;
     }
@@ -2012,7 +2001,7 @@ bool URunStateSubsystem::CanChangeEquipment(const FRunAccountId& AccountId, FGui
         EPartyControlMode Mode = EPartyControlMode::ServerAI;
         if (!URunParticipationLibrary::ResolveControlMode(Participation, RunIdentity, PartyMembers, CharacterId, Mode, OutError) || Mode != EPartyControlMode::Human) return false;
     }
-    else if (RunIdentity.Origin == ERunIdentityOrigin::LocalDevelopment && RunIdentity.OriginalParticipants.Num() == 1 && !Member->bPlayerControlled) return false;
+    else if (RunIdentity.HasSingleLocalParticipant() && !Member->bPlayerControlled) return false;
     OutError = FText::GetEmpty();
     return true;
 }
@@ -2077,7 +2066,7 @@ bool URunStateSubsystem::CanSellItem(const FRunAccountId& AccountId, const FRunI
         FText ControlError;
         if (!URunParticipationLibrary::ResolveControlMode(Participation, RunIdentity, PartyMembers, Command.CharacterId, Mode, ControlError) || Mode != EPartyControlMode::Human) return false;
     }
-    else if (RunIdentity.Origin == ERunIdentityOrigin::LocalDevelopment && RunIdentity.OriginalParticipants.Num() == 1 && !Member->bPlayerControlled) return false;
+    else if (RunIdentity.HasSingleLocalParticipant() && !Member->bPlayerControlled) return false;
     return RunItemSaleRules::Validate(*Member, ItemShopState, EncounterProgress, Command, OutError);
 }
 

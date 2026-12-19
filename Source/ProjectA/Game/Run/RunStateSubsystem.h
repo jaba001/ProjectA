@@ -228,8 +228,8 @@ private:
     static void StashTownShopStock(URunSaveGame& Save);
     static bool OpenTownShopStock(URunSaveGame& Save, const FRunEncounterOffer& Offer, FText& OutError);
     bool ValidateGoldRewardState(const URunSaveGame* Save) const;
-    bool ValidateContinuableSave(const URunSaveGame* Save, bool bStandaloneOnly, FText& OutError) const;
-    bool CanContinueSavedRunInternal(bool bStandaloneOnly, FText& OutError) const;
+    TStrongObjectPtr<URunSaveGame> ReadContinuableSave(bool bStandaloneOnly, FText& OutError, FString* OutToken = nullptr) const;
+    TStrongObjectPtr<URunSaveGame> ReadSurrenderCandidate(FString& OutToken, FText& OutError) const;
     bool LoadCheckpointInternal(bool bStandaloneOnly, FText& OutError);
     URunSaveGame* CreateSaveData() const;
     URunSaveGame* CreateInitialSaveData(const TArray<FRunPartyMember>& Members, const FRunIdentityData& Identity, FText& OutError) const;

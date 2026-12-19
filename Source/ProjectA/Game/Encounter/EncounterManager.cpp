@@ -535,7 +535,10 @@ bool AEncounterManager::ConfigureCombatParticipants(FText& OutError)
     }
     const FRunIdentityData& Identity = RunState->GetRunIdentity();
     APartyPlayerController* LocalController = Cast<APartyPlayerController>(GetWorld()->GetFirstPlayerController());
-    if (GetNetMode() == NM_Standalone && LocalController && LocalController->IsLocalController() && Identity.Origin == ERunIdentityOrigin::LocalDevelopment && Identity.OriginalParticipants.Num() == 1)
+    if (GetNetMode() == NM_Standalone
+        && LocalController
+        && LocalController->IsLocalController()
+        && Identity.HasSingleLocalParticipant())
     {
         int32 PlayerSlot = INDEX_NONE;
         if (!URunParticipationLibrary::ResolveStandalonePlayerSlot(RunState->GetPartyMembers(), PlayerSlot, OutError)) return false;

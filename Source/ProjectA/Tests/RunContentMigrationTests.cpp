@@ -3,8 +3,13 @@
 #include "Misc/AutomationTest.h"
 #include "NativeGameplayTags.h"
 #include "DataAsset/RunEncounterPoolDataAsset.h"
+#include "Engine/GameInstance.h"
+#include "Game/Run/RunCheckpointStorage.h"
 #include "Game/Run/RunContentMigration.h"
 #include "Game/Run/RunSaveGame.h"
+#include "Game/Run/RunStateSubsystem.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/ScopeExit.h"
 #include "UObject/StrongObjectPtr.h"
 
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_RunMigrationEligible, "ProjectA.Test.RunMigration.Eligible");
@@ -204,6 +209,48 @@ bool FRunRemovedSkillFailureTest::RunTest(const FString& Parameters)
         TestFalse(TEXT("Every rejected candidate provides a visible explanation"), Error.IsEmpty());
         TestTrue(TEXT("Migrating an isolated candidate leaves every original shop and party value unchanged"), SameShop(OriginalShop, Original.Save->SkillShopState) && FRunPartyMember::StaticStruct()->CompareScriptStruct(&OriginalMember, &Original.Save->Party[0], 0));
     }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunMigrationLoadFailureTest, "ProjectA.Run.ContentMigration.PreserveLoadFailure", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunMigrationLoadFailureTest::RunTest(const FString& Parameters)
+{
+    FRunMigrationFixture Fixture;
+    Fixture.Save->SkillShopState.Revision = MAX_int32;
+    const FString Slot = TEXT("RunMigration_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+    ON_SCOPE_EXIT
+    {
+        UGameplayStatics::DeleteGameInSlot(Slot, 0);
+    };
+    if (!TestTrue(TEXT("상점 갱신이 불가능한 저장을 격리 슬롯에 쓴다"), UGameplayStatics::SaveGameToSlot(Fixture.Save.Get(), Slot, 0))) return false;
+    TArray<uint8> Before;
+    if (!TestTrue(TEXT("원본 저장을 읽는다"), UGameplayStatics::LoadDataFromSlot(Before, Slot, 0))) return false;
+    FText Expected;
+    TestNull(TEXT("교체할 수 없는 상품의 복구를 거부한다"), FRunCheckpointStorage::Load(Slot, Expected));
+    if (!TestTrue(TEXT("상점 복구 실패와 원본 보존을 안내한다"), Expected.ToString().Contains(TEXT("상점")) && Expected.ToString().Contains(TEXT("원본 저장")))) return false;
+
+    TStrongObjectPtr<UGameInstance> Instance(NewObject<UGameInstance>());
+    TStrongObjectPtr<URunStateSubsystem> Run(NewObject<URunStateSubsystem>(Instance.Get()));
+    Run->EnableCheckpointSaving(Slot);
+    FText Error;
+    auto CheckFailure = [&](const TCHAR* Context, bool bSuccess)
+    {
+        TestFalse(Context, bSuccess);
+        TestEqual(Context, Error.ToString(), Expected.ToString());
+        Error = FText::GetEmpty();
+    };
+    CheckFailure(TEXT("이어하기 검사에서 복구 오류를 유지한다"), Run->CanContinueSavedRun(Error));
+    CheckFailure(TEXT("싱글플레이 검사에서 복구 오류를 유지한다"), Run->CanContinueStandaloneSavedRun(Error));
+    CheckFailure(TEXT("불러오기에서 복구 오류를 유지한다"), Run->LoadCheckpoint(Error));
+    CheckFailure(TEXT("싱글플레이 불러오기에서 복구 오류를 유지한다"), Run->LoadStandaloneCheckpoint(Error));
+    FString Token = TEXT("OldToken");
+    CheckFailure(TEXT("포기 확인에서 복구 오류를 유지한다"), Run->GetStandaloneSurrenderToken(Token, Error));
+    TestTrue(TEXT("포기 확인용 토큰을 비운다"), Token.IsEmpty());
+    CheckFailure(TEXT("포기 실행에서 복구 오류를 유지한다"), Run->SurrenderStandaloneSavedRun(TEXT("OldToken"), Error));
+    TestTrue(TEXT("진행과 파티를 적용하지 않는다"), Run->GetPhase() == ERunPhase::None && Run->GetPartyMembers().IsEmpty());
+    TArray<uint8> After;
+    TestTrue(TEXT("원본 파일을 그대로 보존한다"), UGameplayStatics::LoadDataFromSlot(After, Slot, 0) && Before == After);
     return true;
 }
 

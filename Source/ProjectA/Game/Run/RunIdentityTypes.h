@@ -85,4 +85,14 @@ struct PROJECTA_API FRunIdentityData
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Run|Identity")
     int32 HostEpoch = 0;
+
+    bool HasSingleLocalParticipant() const
+    {
+        return Origin == ERunIdentityOrigin::LocalDevelopment && OriginalParticipants.Num() == 1;
+    }
+
+    bool IsStandaloneIdentity() const
+    {
+        return Origin == ERunIdentityOrigin::LegacyOffline || HasSingleLocalParticipant();
+    }
 };
