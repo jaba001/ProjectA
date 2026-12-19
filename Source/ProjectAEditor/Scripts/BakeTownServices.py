@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import BuildTownThemes as towns
 import TownFronts as fronts
 import TownPortraits as portraits
+import TownResidents as residents
 import TownServices as services
 import TownThemeLib as L
 
@@ -39,13 +40,15 @@ def process(key, apply, switches):
     changed = services.install(district, apply)
     if "TownShopfronts" in switches:
         changed |= fronts.update(district, apply)
-    if "TownPortraits" in switches:
+    if "TownResidents" in switches:
+        changed |= residents.update(district, apply)
+    if "TownPortraits" in switches or "TownResidents" in switches:
         changed |= portraits.update(district, apply)
     if apply and changed:
         t.save()
     t.report["saved"] = apply and changed
     L.write_report(key + "/Services.json", t.report)
-    unreal.log(f"{t.level} 추가 대상 {t.report['services']} 외관 {t.report.get('fronts', [])} 카메라 {t.report.get('portraits', [])} 저장 {t.report['saved']}")
+    unreal.log(f"{t.level} 추가 대상 {t.report['services']} 외관 {t.report.get('fronts', [])} 주민 {t.report.get('residents', [])} 카메라 {t.report.get('portraits', [])} 저장 {t.report['saved']}")
     return changed
 
 

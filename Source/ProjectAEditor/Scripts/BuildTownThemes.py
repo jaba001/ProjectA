@@ -282,7 +282,7 @@ class District:
         person, costume = residents.spawn(self.t, slot + 1, *offset(371, 0), yaw)
         actors.extend([person, *costume])
         self.light(*offset(548, 62), 196, 37, 412)
-        if residents.ROSTERS[self.key][slot + 1].body in residents.CLOAKS and self.key in districts.DISTRICTS:
+        if residents.ROSTERS[self.key][slot + 1] in residents.CLOAKS and self.key in districts.DISTRICTS:
             self.light(*offset(523, -85), 143, 19, 265, (188, 202, 255))
         if slot == 3:
             self.light(*offset(603, -175), 194, 27, 361, (254, 211, 158))

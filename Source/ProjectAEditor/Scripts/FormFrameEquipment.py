@@ -61,7 +61,7 @@ def generate(item_id, design, folder, overwrite=False):
     return json.loads(spec.with_suffix(".json").read_text(encoding="utf-8"))
 
 
-def flatten(item_id, report, folder, overwrite):
+def flatten(item_id, report, folder, overwrite, rig=None):
     # FormFrame exports one node per ornament with baked positions. Group them into one draw per equipped item.
     # FormFrame은 장식별 노드에 좌표를 구워 출력한다. 장착 아이템 하나를 한 번에 그리도록 합친다.
     with (folder / (item_id + ".glb")).open("rb") as stream:
@@ -108,6 +108,8 @@ def flatten(item_id, report, folder, overwrite):
                 tint = 0.71 + 0.29 * (y - bounds["min"][1]) / bounds["size_m"][1]
                 colors.append((*[channel * tint for channel in shade], light))
             faces.extend((base + i,) for i, in read(part["indices"], "<I"))
+            if rig:
+                rig.bind(mesh["name"], len(vertices) - base)
     if len(faces) != report["totals"]["tris"] * 3 or max(faces)[0] >= len(vertices):
         raise ValueError(item_id)
     binary = bytearray()
@@ -120,6 +122,7 @@ def flatten(item_id, report, folder, overwrite):
             binary.extend(pack(*value))
         views.append(dict(buffer=0, byteLength=len(binary) - start, byteOffset=start))
         accessors.append(dict(bufferView=len(views) - 1, componentType=component, count=len(values), type=field))
+        return len(accessors) - 1
 
     store(vertices, "<3f", "VEC3")
     accessors[0].update(min=list(map(min, zip(*vertices))), max=list(map(max, zip(*vertices))))
@@ -128,9 +131,11 @@ def flatten(item_id, report, folder, overwrite):
     store(colors, "<4f", "VEC4")
     store(finishes, "<2f", "VEC2")
     store(faces, "<I", "SCALAR", 5125)
-    name = "SM_" + item_id
+    name = ("SK_" if rig else "SM_") + item_id
     primitive = dict(attributes=dict(POSITION=0, NORMAL=1, TEXCOORD_0=2, COLOR_0=3, TEXCOORD_1=4), indices=5, material=0)
     asset = dict(asset=doc["asset"], scene=0, scenes=[dict(nodes=[0])], nodes=[dict(mesh=0, name=name)], meshes=[dict(name=name, primitives=[primitive])])
+    if rig:
+        rig.attach(asset, store, accessors)
     asset.update(buffers=[dict(byteLength=len(binary))], bufferViews=views, accessors=accessors, materials=[dict(name="M_Armory")])
     header = json.dumps(asset).encode()
     header += b" " * (-len(header) % 4)

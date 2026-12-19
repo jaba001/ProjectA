@@ -22,7 +22,7 @@ class Service(NamedTuple):
     x: int
     y: int
     half: tuple[int, int, int]
-    look: residents.Look
+    body: str
 
     def volume(self):
         transform = unreal.Transform(location=vec(self.x, self.y, self.half[2]), rotation=unreal.Rotator(0, 0, 180), scale=vec(1, 1, 1))
@@ -34,24 +34,15 @@ def layout(district, actors):
     # 광장 앞 연못을 그대로 두고 그런 광장에서는 퀘스트 담당자 반대편에 여관을 배치한다.
     pool = any(str(actor.get_folder_path()) == L.GENERATED + "/Spring" for actor in actors)
     x, y = (-325, -478 if district.plan == 2 else 478) if pool else (-1120, 0)
-    look = residents.Look("herbalist", "Honey", "Rose", "Wine")
-    if district.pier or district.sky in ("ice", "moon", "rift", "cosmos"):
-        look = residents.Look("weaver", "Bloom", "Sea", "Tide")
-    elif district.wood in ("grove", "cherry", "pine", "bamboo"):
-        look = residents.Look("herbalist", "Bloom", "Leaf", "Leaf")
-    result = [Service("inn", district.key + "_Inn", x, y, fronts.INN_HALF, look)]
+    result = [Service("inn", district.key + "_Inn", x, y, fronts.INN_HALF, residents.resident(district.key, 8))]
     if district.tag == "Town.Theme.Basic":
-        result.append(Service("village_chief", district.key + "_VillageChief", -206, 440, (163, 176, 222), residents.Look("elder", "Regent", "Royal", "Royal")))
+        result.append(Service("village_chief", district.key + "_VillageChief", -206, 440, (163, 176, 222), residents.resident(district.key, 9)))
     return result
 
 
 def check_assets(service):
-    look = service.look
-    body, idle = residents.source(look.body)
-    mesh = require(unreal.load_asset(body), body)
-    animation = require(unreal.load_asset(idle), idle)
-    require(mesh.get_editor_property("skeleton") == animation.get_editor_property("skeleton"), body + " " + idle)
-    paths = [residents.WARDROBE + kind + name for kind, name in zip(("Hat", "Mantle", "Robe"), look[1:]) if name]
+    residents.assets(service.body)
+    paths = []
     if service.role == "inn":
         paths.extend([KIT + "Lodge", KIT + "Beacon", BARREL])
         if L.ASSETS.does_asset_exist(SIGN):
@@ -93,14 +84,12 @@ def place(district, service):
         parts.append(district.place(CHEST, x - 37, y + 116, yaw=198, size=108, z=0, folder=folder, label=name + "_Chest"))
         light = t.light(x - 209, y + 82, 277, (255, 222, 179), 24, 370, folder)
     light.set_actor_label(name + "_KeyLight")
-    body, idle = residents.source(service.look.body)
+    body, idle = residents.source(service.body)
     person = t.skeletal(body, x - fronts.INN_NPC if inn else x, y, 180, scale=1.05 if inn else 1.34, anim=idle, z=-9 if inn else 0, folder=folder, label=name + "_Npc", start=0.46)
-    costume = residents.tailor(person, service.look)
-    t.count += len(costume)
     building = t._building(name, x, y, 180, service.half, service.half[2], None if inn else (546, 0, 210))
     for role in ROLES:
         building.set_editor_property(role, role == service.role)
-    building.set_editor_property("highlight_actors", [person, *costume, *parts])
+    building.set_editor_property("highlight_actors", [person, *parts])
     if inn:
         portraits.frame(building, person, None, True)
     else:

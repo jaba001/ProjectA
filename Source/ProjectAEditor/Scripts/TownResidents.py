@@ -1,193 +1,63 @@
-from typing import NamedTuple
+import unreal
 
 import TownThemeLib as L
-import unreal
+from ImportTownResidents import FOLDER, IDLE, PATTERNS
 from TownThemeLib import ACTORS, require, vec
 
-WARDROBE = "/Game/User_JeHoon/Town/Wardrobe/SM_"
-VILLAGERS = {
-    "worker": "primitive1_1", "huntress": "primitive2_1", "elder": "primitive3_1", "seer": "primitive4_1", "herbalist": "primitive4_2",
-    "weaver": "primitive5_1", "pale": "primitive5_2", "scrapper": "orc", "brute": "barbarian",
-}
 CATS = {"tabby": "Rd", "blackCat": "Bk", "silverCat": "Gr", "tuxedo": "BkWh"}
 TURTLES = {"reef": "Gn", "lagoon": "Bl", "coral": "Rd", "sunrise": "Ye"}
 CLOAKS = {"sand": 1, "jade": 2, "raven": 3, "night": 4}
 
 
-class Look(NamedTuple):
-    body: str
-    hat: str | None = None
-    mantle: str | None = None
-    robe: str | None = None
-
-
-# Quest giver followed by the seven slots in L.SLOT_NAMES order.
-# 퀘스트 담당자 다음에 무기·투구·액세서리·갑옷·물약·장갑·신발 상인 순으로 둔다.
+# Quest giver, seven merchants in slot order, then the innkeeper. Original sets keep their own idle and materials.
+# 퀘스트 담당자, 슬롯 순서의 상인 일곱 명, 여관 주인 순이다. 원본 세트는 팩의 동작과 재질을 유지한다.
 ROSTERS = {
-    "Clockwork": (
-        Look("dwarf", "Horologist", "Sea"), Look("worker", "Lenses", "Ash"), Look("knight", "Horologist", "Ash"), Look("weaver", "Lenses", "Sea"),
-        Look("warrior", "Lamp"), Look("elder", "Horologist", "Pine"), Look("dwarf", "Lenses"), Look("huntress", "Lamp", "Ash"),
-    ),
-    "TurtleShell": (
-        Look("reef"), Look("elder", "Captain", "Sea"), Look("lagoon"), Look("sunrise"),
-        Look("viking", None, "Sea"), Look("coral"), Look("worker", "Reed", "Sea"), Look("huntress", "Captain", "Snow"),
-    ),
-    "WorldTree": (
-        Look("seer", None, "Pine", "Briar"), Look("jade"), Look("warrior", "Laurel", "Pine"), Look("weaver", "Bloom", "Pine"),
-        Look("golem"), Look("herbalist", "Laurel", "Leaf"), Look("worker", "Laurel", "Sea"), Look("huntress", "Harvest", "Pine"),
-    ),
-    "PopupBook": (
-        Look("weaver", "Folio", "Leaf", "Leaf"), Look("warrior", "Folio", "Royal"), Look("knight", "Plume", "Rose"), Look("huntress", "Folio", "Leaf"),
-        Look("worker", "Folio", "Rose"), Look("elder", "Star", "Leaf"), Look("herbalist", "Folio", "Royal"), Look("dwarf", "Folio", "Ash"),
-    ),
-    "ThiefAlley": (
-        Look("raven"), Look("night"), Look("warrior", "Rook", "Ash"), Look("dwarf", "Lenses", "Rose"),
-        Look("sand"), Look("pale", "Rook", "Void"), Look("worker", "Rook", "Rose"), Look("jade"),
-    ),
-    "Abyss": (
-        Look("pale", "Oracle", "Void", "Void"), Look("bones", "Oracle", "Ash"), Look("night"), Look("weaver", "Thorn", "Void"),
-        Look("skeleton", None, "Void"), Look("herbalist", "Oracle", "Night"), Look("wolf"), Look("raven"),
-    ),
-    "Capital": (
-        Look("worker", "Regent", "Royal", "Royal"), Look("knight", "Plume", "Royal"), Look("warrior", "Sun", "Rose"), Look("weaver", "Regent", "Snow"),
-        Look("viking", None, "Royal"), Look("elder", "Sun", "Royal"), Look("huntress", "Plume", "Royal"), Look("herbalist", "Bloom", "Rose"),
-    ),
-    "Colosseum": (
-        Look("warrior", "Champion", "Rose"), Look("brute"), Look("orc", "Champion"), Look("huntress", "Laurel", "Rose"),
-        Look("knight", "Champion"), Look("elder", "Laurel", "Snow"), Look("dwarf", "Champion"), Look("viking", None, "Rose"),
-    ),
-    "Circus": (
-        Look("huntress", "Ringmaster", "Rose", "Wine"), Look("dwarf", "Jester", "Sea"), Look("worker", "Ringmaster", "Royal"), Look("weaver", "Jester", "Rose"),
-        Look("orc", "Jester"), Look("herbalist", "Dusk", "Void"), Look("warrior", "Jester", "Night"), Look("elder", "Ringmaster", "Sea"),
-    ),
-    "Sanctuary": (
-        Look("herbalist", "Pontiff", "Chapel", "Chapel"), Look("knight", "Sun", "Chapel"), Look("warrior", "Plume", "Snow"), Look("weaver", "Laurel", "Chapel"),
-        Look("viking", None, "Chapel"), Look("elder", "Pontiff", "Snow"), Look("huntress", "Laurel", "Sea"), Look("worker", "Pontiff", "Chapel"),
-    ),
-    "MageTower": (
-        Look("elder", "Astral", "Void", "Star"), Look("night"), Look("knight", "Astral", "Night"), Look("weaver", "Star", "Void"),
-        Look("golem"), Look("herbalist", "Astral", "Void"), Look("worker", "Dusk", "Night"), Look("huntress", "Astral", "Royal"),
-    ),
-    "WheatField": (
-        Look("worker", "Harvest", "Pine"), Look("dwarf", "Lenses"), Look("warrior", "Plume", "Rose"), Look("weaver", "Bloom", "Pine"),
-        Look("knight", None, "Ash"), Look("herbalist", "Harvest", "Pine"), Look("huntress", "Bloom", "Rose"), Look("elder", "Harvest"),
-    ),
-    "Mushroom": (
-        Look("herbalist", "Scarlet", "Pine"), Look("dwarf", "Honey"), Look("elder", "Scarlet", "Pine"), Look("weaver", "Honey", "Sea"),
-        Look("warrior", "Scarlet", "Ash"), Look("huntress", "Scarlet", "Pine"), Look("worker", "Honey", "Pine"), Look("jade"),
-    ),
-    "CherryBlossom": (
-        Look("huntress", "Bloom", "Rose", "Wine"), Look("warrior", "Reed", "Rose"), Look("warrior", "Plume", "Rose"), Look("weaver", "Bloom", "Rose"),
-        Look("knight", None, "Rose"), Look("herbalist", "Bloom", "Snow"), Look("worker", "Reed", "Rose"), Look("elder", "Bloom", "Sea"),
-    ),
-    "Bamboo": (
-        Look("elder", "Reed", "Pine", "Briar"), Look("warrior", "Reed", "Ash"), Look("warrior", None, "Pine"), Look("huntress", "Reed", "Sea"),
-        Look("jade"), Look("herbalist", "Reed", "Pine"), Look("weaver", "Harvest", "Pine"), Look("worker", "Reed"),
-    ),
-    "HotSpring": (
-        Look("viking", None, "Snow"), Look("elder", "Frost", "Ash"), Look("dwarf", "Frost"), Look("huntress", "Frost", "Sea"),
-        Look("warrior", None, "Snow"), Look("herbalist", "Frost", "Snow"), Look("weaver", "Bloom", "Snow"), Look("worker", "Frost", "Pine"),
-    ),
-    "Lava": (
-        Look("dwarf", "Lamp"), Look("dwarf", "Lenses"), Look("knight", None, "Ash"), Look("worker", "Lamp", "Ash"),
-        Look("golem"), Look("hooded", None, "Rose"), Look("warrior", "Lenses", "Ash"), Look("dwarf", "Plume"),
-    ),
-    "DesertOasis": (
-        Look("herbalist", "Wrap", "Sea", "Tide"), Look("sand"), Look("worker", "Wrap", "Ash"), Look("huntress", "Sun", "Sea"),
-        Look("warrior", "Wrap", "Sea"), Look("elder", "Wrap", "Snow"), Look("weaver", "Wrap", "Rose"), Look("knight", "Wrap", "Sea"),
-    ),
-    "Glacier": (
-        Look("knight", "Ice", "Snow"), Look("viking"), Look("dwarf", "Frost"), Look("weaver", "Ice", "Snow"),
-        Look("warrior", "Frost", "Ash"), Look("elder", "Frost", "Night"), Look("huntress", "Frost", "Snow"), Look("wolf"),
-    ),
-    "SaltLake": (
-        Look("weaver", "Ice", "Sea", "Tide"), Look("warrior", "Wrap", "Sea"), Look("warrior", "Ice", "Ash"), Look("huntress", "Bloom", "Snow"),
-        Look("sand"), Look("herbalist", "Ice", "Sea"), Look("worker", "Wrap", "Snow"), Look("elder", "Harvest", "Sea"),
-    ),
-    "DwarfMine": (
-        Look("dwarf", "Lamp", "Ash"), Look("dwarf", "Lenses"), Look("dwarf", "Lamp"), Look("dwarf", "Sun", "Rose"),
-        Look("dwarf", None, "Ash"), Look("dwarf", "Briar", "Pine"), Look("dwarf", "Lenses", "Sea"), Look("dwarf", "Harvest"),
-    ),
-    "GoblinJunk": (
-        Look("scrapper", "Lenses"), Look("dwarf", "Lamp"), Look("scrapper", "Lamp"), Look("worker", "Lenses", "Ash"),
-        Look("orc", "Lenses"), Look("scrapper", "Briar"), Look("warrior", "Lenses", "Sea"), Look("scrapper", "Plume"),
-    ),
-    "OrcTribe": (
-        Look("orc", "Bone"), Look("orc", "Lenses"), Look("orc", "Bone"), Look("orc", "Plume"),
-        Look("troll"), Look("orc", "Briar"), Look("orc"), Look("orc", "Lamp"),
-    ),
-    "Cat": (
-        Look("tabby"), Look("tuxedo"), Look("silverCat"), Look("tabby"),
-        Look("tabby"), Look("silverCat"), Look("blackCat"), Look("tabby"),
-    ),
-    "Skeleton": (
-        Look("bones", "Bone", "Night"), Look("skeleton"), Look("bones", "Lamp", "Ash"), Look("bones", "Sun", "Rose"),
-        Look("skeleton", None, "Ash"), Look("bones", "Dusk", "Night"), Look("bones", "Thorn"), Look("skeleton", None, "Pine"),
-    ),
-    "Giant": (
-        Look("troll"), Look("brute"), Look("orc"), Look("warrior", "Sun", "Ash"),
-        Look("golem"), Look("hooded", None, "Pine"), Look("orc", "Lenses"), Look("viking"),
-    ),
-    "Witch": (
-        Look("herbalist", "Briar", "Pine", "Briar"), Look("jade"), Look("hooded", None, "Pine"), Look("weaver", "Dusk", "Night"),
-        Look("night"), Look("elder", "Briar", "Pine"), Look("huntress", "Briar", "Sea"), Look("raven"),
-    ),
-    "Crystal": (
-        Look("weaver", "Star", "Night", "Star"), Look("dwarf", "Lamp"), Look("knight", "Ice", "Night"), Look("huntress", "Thorn", "Night"),
-        Look("golem"), Look("herbalist", "Star", "Sea"), Look("worker", "Ice", "Night"), Look("sand"),
-    ),
-    "MagicSchool": (
-        Look("elder", "Star", "Night", "Star"), Look("warrior", "Plume", "Night"), Look("warrior", "Star", "Ash"), Look("weaver", "Star", "Sea"),
-        Look("knight", None, "Night"), Look("herbalist", "Dusk", "Rose"), Look("worker", "Plume", "Night"), Look("huntress", "Star", "Rose"),
-    ),
-    "Moonlight": (
-        Look("seer", None, "Snow", "Moon"), Look("night"), Look("knight", "Ice", "Night"), Look("weaver", "Ice", "Night"),
-        Look("golem"), Look("elder", "Star", "Snow"), Look("huntress", "Thorn", "Sea"), Look("raven"),
-    ),
-    "Vampire": (
-        Look("pale", "Thorn", "Rose", "Wine"), Look("raven"), Look("knight", "Thorn", "Rose"), Look("weaver", "Dusk", "Rose"),
-        Look("night"), Look("pale", "Dusk", "Rose"), Look("bones", None, "Rose"), Look("wolf"),
-    ),
-    "Spider": (
-        Look("seer", None, "Night", "Star"), Look("night"), Look("bones", "Thorn", "Night"), Look("pale", "Dusk", "Night"),
-        Look("skeleton", None, "Night"), Look("herbalist", "Dusk", "Pine"), Look("raven"), Look("wolf"),
-    ),
-    "DragonBones": (
-        Look("seer"), Look("warrior", "Bone", "Ash"), Look("skeleton", None, "Ash"), Look("herbalist", "Bone", "Rose"),
-        Look("brute"), Look("hooded", None, "Ash"), Look("worker", "Bone", "Rose"), Look("wolf"),
-    ),
-    "PirateHarbor": (
-        Look("elder", "Captain", "Sea"), Look("viking"), Look("dwarf", "Lenses"), Look("huntress", "Captain", "Rose"),
-        Look("warrior", "Captain", "Sea"), Look("herbalist", "Plume", "Sea"), Look("worker", "Lenses", "Sea"), Look("weaver", "Captain"),
-    ),
-    "WaterCity": (
-        Look("weaver", "Captain", "Sea", "Tide"), Look("warrior", "Captain", "Sea"), Look("viking", None, "Sea"), Look("herbalist", "Bloom", "Sea"),
-        Look("knight", None, "Sea"), Look("elder", "Wrap", "Sea"), Look("huntress", "Harvest", "Sea"), Look("worker", "Captain"),
-    ),
-    "KnightFortress": (
-        Look("knight", "Sun", "Rose"), Look("warrior", None, "Ash"), Look("viking"), Look("warrior", "Plume", "Rose"),
-        Look("knight", None, "Rose"), Look("elder", "Plume", "Snow"), Look("dwarf", "Lenses"), Look("huntress", "Plume", "Ash"),
-    ),
-    "Caravan": (
-        Look("worker", "Wrap", "Rose"), Look("warrior", "Wrap", "Ash"), Look("dwarf", "Plume"), Look("weaver", "Wrap", "Rose"),
-        Look("sand"), Look("elder", "Harvest", "Rose"), Look("huntress", "Wrap", "Pine"), Look("warrior", "Reed"),
-    ),
-    "Festival": (
-        Look("huntress", "Plume", "Rose"), Look("warrior", "Plume", "Rose"), Look("worker", "Honey", "Rose"), Look("weaver", "Bloom", "Rose"),
-        Look("warrior", "Plume", "Sea"), Look("herbalist", "Scarlet", "Rose"), Look("dwarf", "Plume"), Look("elder", "Bloom", "Pine"),
-    ),
-    "SkyIsland": (
-        Look("weaver", "Ice", "Snow", "Moon"), Look("knight", None, "Snow"), Look("warrior", "Ice", "Sea"), Look("elder", "Star", "Snow"),
-        Look("warrior", "Plume", "Snow"), Look("herbalist", "Star", "Sea"), Look("huntress", "Bloom", "Snow"), Look("sand"),
-    ),
-    "TreasureChest": (
-        Look("dwarf", "Sun", "Rose"), Look("knight", None, "Ash"), Look("dwarf", "Lamp"), Look("weaver", "Sun", "Rose"),
-        Look("warrior", "Sun", "Ash"), Look("elder", "Plume", "Rose"), Look("dwarf", "Lenses"), Look("warrior", "Plume", "Rose"),
-    ),
+    "WheatField": ("Harvest", "dwarf", "warrior", "Lapidary", "knight", "Elixir", "Sewing", "Tanner", "Hearth"),
+    "Mushroom": ("Briar", "dwarf", "warrior", "Jade", "knight", "Morel", "Velvet", "Tracker", "Honey"),
+    "WorldTree": ("Briar", "jade", "warrior", "Jade", "golem", "Fern", "Sewing", "Tracker", "Honey"),
+    "CherryBlossom": ("Blossom", "dwarf", "warrior", "Jade", "knight", "Fern", "Velvet", "Tracker", "TeaHouse"),
+    "Bamboo": ("Sage", "warrior", "knight", "Jade", "jade", "Fern", "Sewing", "Tanner", "TeaHouse"),
+    "HotSpring": ("viking", "dwarf", "knight", "Pearl", "warrior", "Frost", "Weaver", "Furrier", "SnowInn"),
+    "Lava": ("Mechanic", "dwarf", "knight", "Goldsmith", "golem", "Cinder", "warrior", "Tanner", "Tavern"),
+    "DesertOasis": ("Nomad", "sand", "warrior", "Goldsmith", "knight", "Coral", "Weaver", "Tracker", "Quayside"),
+    "Glacier": ("Luna", "viking", "dwarf", "Amethyst", "warrior", "Frost", "Weaver", "wolf", "SnowInn"),
+    "SaltLake": ("Scholar", "warrior", "knight", "Pearl", "sand", "Coral", "Weaver", "Furrier", "Quayside"),
+    "DwarfMine": ("dwarf", "dwarf", "Mechanic", "Goldsmith", "dwarf", "Cinder", "dwarf", "Tanner", "Tavern"),
+    "GoblinJunk": ("Mechanic", "dwarf", "orc", "Goldsmith", "troll", "Cinder", "warrior", "Tanner", "Tavern"),
+    "OrcTribe": ("orc", "orc", "barbarian", "Goldsmith", "troll", "Cinder", "orc", "hooded", "Tavern"),
+    "Cat": ("tabby", "tuxedo", "silverCat", "tabby", "tabby", "silverCat", "blackCat", "tabby", "MoonInn"),
+    "Skeleton": ("skeleton", "skeleton", "skeleton", "Amethyst", "skeleton", "Hemlock", "Velvet", "skeleton", "MoonInn"),
+    "Giant": ("troll", "barbarian", "orc", "Goldsmith", "golem", "hooded", "warrior", "viking", "Tavern"),
+    "Witch": ("Fern", "jade", "hooded", "Amethyst", "night", "Hemlock", "Velvet", "raven", "MoonInn"),
+    "Crystal": ("Magus", "dwarf", "knight", "Amethyst", "golem", "Frost", "Weaver", "sand", "SnowInn"),
+    "MagicSchool": ("Dean", "dwarf", "warrior", "Lapidary", "knight", "Elixir", "Sewing", "Tracker", "Hearth"),
+    "Clockwork": ("Mechanic", "dwarf", "knight", "Lapidary", "warrior", "Cinder", "Weaver", "Tanner", "Tavern"),
+    "Moonlight": ("Luna", "night", "knight", "Amethyst", "golem", "Frost", "Velvet", "raven", "MoonInn"),
+    "Vampire": ("Baron", "raven", "knight", "Amethyst", "night", "Hemlock", "skeleton", "wolf", "MoonInn"),
+    "Spider": ("Magus", "night", "skeleton", "Amethyst", "knight", "Hemlock", "raven", "wolf", "MoonInn"),
+    "Abyss": ("Baron", "skeleton", "night", "Amethyst", "golem", "Hemlock", "wolf", "raven", "MoonInn"),
+    "DragonBones": ("hooded", "warrior", "skeleton", "Goldsmith", "barbarian", "Cinder", "Tanner", "wolf", "Tavern"),
+    "PirateHarbor": ("Captain", "viking", "dwarf", "Pearl", "warrior", "Coral", "Weaver", "Tanner", "Quayside"),
+    "WaterCity": ("Captain", "warrior", "viking", "Pearl", "knight", "Coral", "Sewing", "Tracker", "Quayside"),
+    "KnightFortress": ("knight", "warrior", "viking", "Goldsmith", "knight", "Cinder", "dwarf", "Tanner", "Tavern"),
+    "Caravan": ("Nomad", "warrior", "dwarf", "Goldsmith", "sand", "Fern", "Velvet", "Tanner", "Hearth"),
+    "Festival": ("Blossom", "warrior", "knight", "Jade", "viking", "Morel", "dwarf", "Tracker", "TeaHouse"),
+    "SkyIsland": ("Luna", "knight", "warrior", "Pearl", "golem", "Frost", "Sewing", "sand", "SnowInn"),
+    "TreasureChest": ("dwarf", "knight", "Mechanic", "Goldsmith", "warrior", "Cinder", "Velvet", "Tracker", "Hearth"),
+    "TurtleShell": ("reef", "Captain", "lagoon", "sunrise", "viking", "coral", "Weaver", "Tracker", "Quayside"),
+    "PopupBook": ("Scholar", "warrior", "knight", "Lapidary", "viking", "Morel", "Sewing", "dwarf", "Hearth"),
+    "ThiefAlley": ("raven", "night", "warrior", "Goldsmith", "sand", "Hemlock", "Velvet", "jade", "Tavern"),
+    "Capital": ("Regent", "knight", "warrior", "Lapidary", "viking", "Elixir", "Velvet", "Tanner", "Hearth"),
+    "Colosseum": ("warrior", "barbarian", "orc", "Goldsmith", "knight", "Cinder", "dwarf", "viking", "Tavern"),
+    "Circus": ("Ringmaster", "dwarf", "warrior", "Jade", "orc", "Morel", "Sewing", "Tracker", "Hearth"),
+    "Sanctuary": ("Abbot", "knight", "warrior", "Pearl", "viking", "Frost", "Sewing", "Tanner", "TeaHouse"),
+    "MageTower": ("Magus", "night", "knight", "Amethyst", "golem", "Elixir", "Weaver", "raven", "MoonInn"),
 }
 
 
 def source(body):
+    if body in PATTERNS:
+        return FOLDER + "/SK_" + body, IDLE
     if body in TURTLES:
         return L.CREATURE_DIR + "/Meshes/Turtle/SK_Turtle_Body", L.CREATURE_DIR + "/Animations/Turtle/A_Turtle_idle"
     if body in CATS:
@@ -196,73 +66,10 @@ def source(body):
         return "/Game/Assassin/Mesh/SKM_Assassin_Skin" + str(CLOAKS[body]), "/Game/Assassin/Animation/Anim_Assassin_idle1"
     if body == "wolf":
         return "/Game/Fantasy_Pack/Characters/Werewolf/Mesh/SK_Werewolf_Full_01", L.IDLE_HUMAN
-    if body == "bones":
-        return L.NPC["skeleton"] + "_Body", L.IDLES["/Game/Skeleton_Guard/Demoscene_UE4/Mesh/UE4_Mannequin_Skeleton"]
-    path = L.NPC[VILLAGERS.get(body, body)]
+    path = L.NPC[body]
     mesh = require(unreal.load_asset(path), path)
     skeleton = mesh.get_editor_property("skeleton").get_path_name().split(".")[0]
     return path, L.IDLES[skeleton]
-
-
-# Bone-local frames measured at the start of each pack's idle. A newly swapped mesh can still report the previous pose.
-# 팩별 대기 동작 첫 프레임에서 측정한 뼈 기준축이다. 메시 교체 직후에는 이전 인물의 자세가 남을 수 있다.
-HUMAN = {"pelvis": (-90.52, -23.35, 89.49), "head": (-91.41, -2.22, 90.49), "spine_03": (-86.62, -18.96, 79.73)}
-FANTASY = {"head": (-92.26, 3.12, 71.56), "spine_03": (-92.56, -18.23, 79.97)}
-ORC_HEAD = "CATRigHub002Bone001"
-
-
-def accessory(actor, name, socket, forward, height, size):
-    component = actor.skeletal_mesh_component
-    require(component.does_socket_exist(socket), name + " " + socket)
-    unit = 1
-    if socket == ORC_HEAD:
-        rotation = unreal.Rotator(86.03, 0.22, -24.58)
-        unit = 1 / 2.54
-    else:
-        frames = FANTASY if component.get_skinned_asset().get_path_name().startswith("/Game/Fantasy_Pack/") else HUMAN
-        rotation = unreal.Rotator(*frames[socket])
-    point = (rotation.get_forward_vector() * forward + rotation.get_up_vector() * height) * unit
-    piece = ACTORS.spawn_actor_from_class(unreal.StaticMeshActor, actor.get_actor_location(), unreal.Rotator())
-    piece.set_actor_label(actor.get_actor_label() + "_" + name)
-    piece.set_folder_path(actor.get_folder_path())
-    part = piece.static_mesh_component
-    part.set_mobility(unreal.ComponentMobility.MOVABLE)
-    part.set_static_mesh(require(unreal.load_asset(WARDROBE + name), name))
-    part.set_collision_profile_name("NoCollision")
-    part.set_editor_property("can_ever_affect_navigation", False)
-    radius = unit * size
-    rule = unreal.AttachmentRule.KEEP_RELATIVE
-    require(piece.attach_to_component(component, socket, rule, rule, rule, False), name)
-    transform = unreal.Transform(location=point, rotation=rotation, scale=vec(radius, radius, radius))
-    piece.set_actor_relative_transform(transform, False, True)
-    return piece
-
-
-def tailor(person, look):
-    parts = []
-    if look.hat:
-        socket = "head"
-        forward, height, size = 2.4, 12.1, 1.04
-        if look.body in ("orc", "scrapper"):
-            socket = ORC_HEAD
-            forward, height, size = 12, 16.8, 1.38
-        elif look.body == "dwarf":
-            forward, height, size = 3, 11.6, 1.16
-        elif look.body == "bones":
-            forward, height, size = 1.5, 12, 1.03
-        parts.append(accessory(person, "Hat" + look.hat, socket, forward, height, size))
-    if look.mantle:
-        forward, height, size = 4, 8, 1.01
-        if look.body == "dwarf":
-            forward, height, size = 2, 1, 1.35
-        elif look.body in ("knight", "viking", "warrior"):
-            forward, height, size = 2, 7, 1.14
-        elif look.body in ("bones", "skeleton"):
-            forward, height, size = 7, 6, 0.94
-        parts.append(accessory(person, "Mantle" + look.mantle, "spine_03", forward, height, size))
-    if look.robe:
-        parts.append(accessory(person, "Robe" + look.robe, "pelvis", 3, 0, 1))
-    return parts
 
 
 def perch(person, position, facing, index):
@@ -318,39 +125,52 @@ def turtle_shell(person, color, animation, start, rate):
     return shell
 
 
-def dress(person, key, index):
-    look = ROSTERS[key][index]
-    path, idle = source(look.body)
+def assets(body):
+    path, idle = source(body)
     mesh = require(unreal.load_asset(path), path)
     animation = require(unreal.load_asset(idle), idle)
     require(mesh.get_editor_property("skeleton") == animation.get_editor_property("skeleton"), path + " " + idle)
+    return mesh, animation
+
+
+def resident(key, index):
+    return "Elder" if index == 9 else ROSTERS[key][index]
+
+
+def dress(person, key, index):
+    body = resident(key, index)
+    mesh, animation = assets(body)
     component = person.skeletal_mesh_component
     component.set_editor_property("override_materials", [])
     component.set_skinned_asset_and_update(mesh, True)
     variant = (index * 7 + sum(map(ord, key))) % 11
     start, rate = animation.get_play_length() * variant / 11, 0.91 + 0.017 * variant
     component.override_animation_data(animation, True, True, start, rate)
-    scale = {"troll": 0.87, "golem": 0.97, "scrapper": 0.92, "dwarf": 0.97, "orc": 1.02, "bones": 1.04}.get(look.body, 1.02)
-    if key == "Giant" and look.body != "golem":
+    scale = {"troll": 0.87, "golem": 0.97, "dwarf": 0.97, "orc": 1.02}.get(body, 1.02)
+    if index == 8:
+        scale = 1.05
+    elif index == 9:
+        scale = 1.34
+    elif key == "Giant" and body != "golem":
         scale *= 1.09
     parts = []
-    if look.body in CATS:
-        color = L.CREATURE_DIR + "/Materials/Instances/Cat/MI_Cat_" + CATS[look.body]
+    if body in CATS:
+        color = L.CREATURE_DIR + "/Materials/Instances/Cat/MI_Cat_" + CATS[body]
         component.set_material(0, require(unreal.load_asset(color), color))
         scale = 0.83 if index else 0.97
         if index:
             facing = unreal.Rotator(0, 0, person.get_actor_rotation().yaw + 90)
             parts.append(perch(person, person.get_actor_location(), facing, index))
-    if look.body in TURTLES:
+    if body in TURTLES:
         scale = 0.79 if index else 1.26
         if index:
             facing = unreal.Rotator(0, 0, person.get_actor_rotation().yaw + 90)
             parts.append(perch(person, person.get_actor_location(), facing, index))
-        parts.append(turtle_shell(person, TURTLES[look.body], animation, start, rate))
+        parts.append(turtle_shell(person, TURTLES[body], animation, start, rate))
     if index == 0:
         scale *= 1.33
     person.set_actor_scale3d(vec(scale, scale, scale))
-    return parts + tailor(person, look)
+    return parts
 
 
 def spawn(town, index, x, y, facing):
@@ -364,3 +184,53 @@ def spawn(town, index, x, y, facing):
     parts = dress(person, town.key, index)
     town.count += 1 + len(parts)
     return person, parts
+
+
+def update(district, apply):
+    # Replace only known residents and their previous generated clothing, keeping actor references and shop merchandise.
+    # 기존 주민과 자동 생성된 의상만 교체하고 액터 참조와 상점 진열품은 유지한다.
+    key = district.key
+    require(len(ROSTERS[key]) == 9, key + " 주민 수 오류")
+    changed = []
+    for building in ACTORS.get_all_level_actors():
+        if not isinstance(building, unreal.TownBuilding) or building.get_editor_property("departure"):
+            continue
+        if building.get_editor_property("quest_giver"):
+            index, label = 0, key + "_QuestNpc"
+        elif building.get_editor_property("inn"):
+            index, label = 8, key + "_Inn_Npc"
+        elif building.get_editor_property("village_chief"):
+            index, label = 9, key + "_VillageChief_Npc"
+        else:
+            index = building.get_editor_property("slot_index") + 1
+            label = f"{key}_Slot{index - 1}_Keeper"
+        actors = list(building.get_editor_property("highlight_actors"))
+        keepers = [actor for actor in actors if isinstance(actor, unreal.SkeletalMeshActor) and actor.get_actor_label() == label]
+        require(len(keepers) == 1, label + " 담당자 확인 필요")
+        person = keepers[0]
+        component = person.skeletal_mesh_component
+        body = resident(key, index)
+        mesh, idle = assets(body)
+        costume = []
+        for part in actors:
+            if not isinstance(part, unreal.StaticMeshActor) or part.get_attach_parent_actor() != person:
+                continue
+            piece = part.static_mesh_component.static_mesh
+            if piece and piece.get_path_name().startswith("/Game/User_JeHoon/Town/Wardrobe/SM_"):
+                require(part.get_actor_label() == label + "_" + piece.get_name().removeprefix("SM_"), label + " 수동 의상 확인 필요")
+                costume.append(part)
+        replace = component.get_skinned_asset() != mesh or component.get_editor_property("animation_data").get_editor_property("anim_to_play") != idle
+        if not costume and not replace:
+            continue
+        if replace:
+            require(body not in CATS and body not in TURTLES, label + " 동물 발판과 등껍질은 테마 도구로 배치하세요.")
+        changed.append(label)
+        if not apply:
+            continue
+        if costume:
+            building.set_editor_property("highlight_actors", [a for a in actors if a not in costume])
+            require(ACTORS.destroy_actors(costume), label + " 기존 의상 분리 실패")
+        if replace:
+            dress(person, key, index)
+    district.t.report["residents"] = changed
+    return bool(changed)
