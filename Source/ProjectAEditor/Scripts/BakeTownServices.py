@@ -6,6 +6,7 @@ import unreal
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import BuildTownThemes as towns
+import TownFronts as fronts
 import TownServices as services
 import TownThemeLib as L
 
@@ -27,7 +28,7 @@ def selection(options):
     return active
 
 
-def process(key, apply):
+def process(key, apply, shopfronts):
     # Open the existing map directly. Town.open and Town.finish rebuild generated actors and highlight lists.
     # 생성 액터와 강조 목록을 다시 쓰는 Town.open과 Town.finish를 거치지 않고 기존 맵을 직접 연다.
     district = towns.District(key, False)
@@ -35,11 +36,13 @@ def process(key, apply):
     L.require(not unreal.EditorLoadingAndSavingUtils.get_dirty_map_packages(), "저장하지 않은 레벨이 있습니다.")
     L.require(L.LEVELS.load_level(t.level), t.level + " 열기 실패")
     changed = services.install(district, apply)
+    if shopfronts:
+        changed |= fronts.update(district, apply)
     if apply and changed:
         t.save()
     t.report["saved"] = apply and changed
     L.write_report(key + "/Services.json", t.report)
-    unreal.log(f"{t.level} 추가 대상 {t.report['services']} 저장 {t.report['saved']}")
+    unreal.log(f"{t.level} 추가 대상 {t.report['services']} 외관 {t.report.get('fronts', [])} 저장 {t.report['saved']}")
     return changed
 
 
@@ -50,8 +53,8 @@ def run():
     if apply:
         dirty = {package.get_name() for package in unreal.EditorLoadingAndSavingUtils.get_dirty_content_packages()}
         L.require(not dirty.intersection({services.SIGN, services.SURFACE}), "저장하지 않은 여관 간판 또는 재질이 있습니다.")
-    changed = [key for key in keys if process(key, apply)]
-    unreal.log(f"마을 서비스 검사 {len(keys)}곳, 추가 대상 {len(changed)}곳, 저장 {len(changed) if apply else 0}곳")
+    changed = [key for key in keys if process(key, apply, "TownShopfronts" in switches)]
+    unreal.log(f"마을 서비스 검사 {len(keys)}곳, 변경 대상 {len(changed)}곳, 저장 {len(changed) if apply else 0}곳")
 
 
 if __name__ == "__main__":

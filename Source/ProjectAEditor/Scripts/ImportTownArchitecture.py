@@ -10,6 +10,7 @@ import TownCraft
 import TownRegalia
 import TownThemeLib as lib
 import TownWardrobe
+import TownWorkshops
 
 FOLDER = "/Game/User_JeHoon/Town/Architecture"
 WARDROBE = "/Game/User_JeHoon/Town/Wardrobe"
@@ -27,6 +28,9 @@ def run():
         batches.append((FOLDER, TownCraft.generate))
         if "DistrictsOnly" not in switches:
             batches.append((FOLDER, kit.generate))
+            batches.append((FOLDER, TownWorkshops.generate))
+    if "WorkshopsOnly" in switches:
+        batches = [(FOLDER, TownWorkshops.generate)]
     for folder, generate in batches:
         for name in generate():
             if chosen != [""] and name not in chosen:

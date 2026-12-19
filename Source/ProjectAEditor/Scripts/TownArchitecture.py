@@ -888,8 +888,8 @@ def merchant_sign(slot, color):
 
 
 def inn_sign():
-    # A freestanding sign keeps the luminous bed and crescent visible beside the tent entrance.
-    # 천막 입구 옆에 독립형 간판을 세우고 침대와 초승달 문양을 밝게 새긴다.
+    # A freestanding sign keeps the luminous bed and crescent visible beside the inn entrance.
+    # 여관 입구 옆에 독립형 간판을 세우고 침대와 초승달 문양을 밝게 새긴다.
     lathe("slate", 0, 0, [(0, 31), (10, 31), (17, 24), (34, 20)], 8)
     lathe("oak", 0, 0, [(23, 11), (86, 9), (213, 9)], 8)
     for h in (30, 72, 211):

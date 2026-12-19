@@ -2,6 +2,7 @@ from typing import NamedTuple
 
 import unreal
 
+import TownFronts as fronts
 import TownResidents as residents
 import TownThemeLib as L
 from TownThemeLib import require, vec
@@ -37,7 +38,7 @@ def layout(district, actors):
         look = residents.Look("weaver", "Bloom", "Sea", "Tide")
     elif district.wood in ("grove", "cherry", "pine", "bamboo"):
         look = residents.Look("herbalist", "Bloom", "Leaf", "Leaf")
-    result = [Service("inn", district.key + "_Inn", x, y, (252, 214, 192), look)]
+    result = [Service("inn", district.key + "_Inn", x, y, fronts.INN_HALF, look)]
     if district.tag == "Town.Theme.Basic":
         result.append(Service("village_chief", district.key + "_VillageChief", -206, 440, (163, 176, 222), residents.Look("elder", "Regent", "Royal", "Royal")))
     return result
@@ -51,7 +52,7 @@ def check_assets(service):
     require(mesh.get_editor_property("skeleton") == animation.get_editor_property("skeleton"), body + " " + idle)
     paths = [residents.WARDROBE + kind + name for kind, name in zip(("Hat", "Mantle", "Robe"), look[1:]) if name]
     if service.role == "inn":
-        paths.extend([KIT + "Tent", KIT + "Beacon", BARREL])
+        paths.extend([KIT + "Lodge", KIT + "Beacon", BARREL])
         if L.ASSETS.does_asset_exist(SIGN):
             paths.append(SIGN)
         else:
@@ -82,19 +83,19 @@ def place(district, service):
     parts = []
     if inn:
         ensure_sign()
-        parts.append(district.place("Tent", x + 58, y, scale=0.48, z=-10, folder=folder, label=name + "_Tent"))
-        parts.append(district.place("SignInn", x - 148, y - 134, yaw=169, z=-10, folder=folder, label=name + "_Sign"))
-        parts.append(district.place("Beacon", x - 126, y + 127, height=182, z=-10, folder=folder, label=name + "_Beacon"))
-        parts.append(district.place(BARREL, x - 184, y + 91, yaw=206, height=87, z=-10, folder=folder, label=name + "_Barrel"))
-        light = t.light(x - 231, y + 84, 182, (255, 189, 121), 25, 385, folder)
-        eye, target = (594, 0, 202), (98, 0, 125)
+        parts.extend(part.place(district, (x, y, 180), folder, name + "_" + suffix) for suffix, part in fronts.INN_PARTS.items())
+        dx, dy = fronts.INN_BARREL
+        parts.append(district.place(BARREL, x - dx, y - dy, yaw=206, height=87, z=-10, folder=folder, label=name + "_Barrel"))
+        dx, dy, z = fronts.INN_LIGHT
+        light = t.light(x - dx, y - dy, z, (255, 189, 121), 25, 385, folder)
+        eye, target = fronts.INN_EYE, fronts.INN_TARGET
     else:
         parts.append(district.place(CHEST, x - 37, y + 116, yaw=198, size=108, z=0, folder=folder, label=name + "_Chest"))
         light = t.light(x - 209, y + 82, 277, (255, 222, 179), 24, 370, folder)
         eye, target = (546, 0, 210), (0, 0, 138)
     light.set_actor_label(name + "_KeyLight")
     body, idle = residents.source(service.look.body)
-    person = t.skeletal(body, x - 163 if inn else x, y, 180, scale=1.05 if inn else 1.34, anim=idle, z=-9 if inn else 0, folder=folder, label=name + "_Npc", start=0.46)
+    person = t.skeletal(body, x - fronts.INN_NPC if inn else x, y, 180, scale=1.05 if inn else 1.34, anim=idle, z=-9 if inn else 0, folder=folder, label=name + "_Npc", start=0.46)
     costume = residents.tailor(person, service.look)
     t.count += len(costume)
     building = t._building(name, x, y, 180, service.half, service.half[2], eye)

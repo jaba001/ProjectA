@@ -7,6 +7,7 @@ import unreal
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import TownDistricts as districts
+import TownFronts as fronts
 import TownResidents as residents
 import TownServices as services
 import TownThemeLib as L
@@ -17,7 +18,7 @@ ARENAS = "/Game/User_JeHoon/LEVEL/Arenas/Arena_"
 MOUNTAIN = ICE + "/DR_Ice_Mountain/StaticMesh/SM_"
 SHARD = MOUNTAIN + "Ice_Shard_A"
 STATUE = ICE + "/EXO_RockyRuins/StaticMesh/SM_Statue01"
-FIRE = "/Game/Fantastic_Dungeon_Pack/effects/PS_FX_fire_dungeon_01_Niagara"
+FIRE = fronts.FIRE
 SMOKE = "/Game/Fantastic_Dungeon_Pack/effects/PS_FX_smoke_dungeon_Niagara"
 CART = DUNGEON + "/carts/SM_PROP_cart_barrel_dungeon"
 BARREL = DUNGEON + "/container/SM_PROP_barrel_dungeon_02"
@@ -100,7 +101,7 @@ PLANS = [
     [(1420, -1690, 154), (1390, -719, 163), (-70, -1920, 124), (-1160, -1420, 128), (1390, 820, 192), (825, 1870, 216), (-540, 1870, 233)],
 ]
 SHOP_EYE = 945
-SHOP_ORIGIN = 118
+SHOP_ORIGIN = fronts.SHOP_ORIGIN
 LOOSE_SCENERY = {
     "Market", "Street", "Garden", "Gardens", "Fields", "Graves", "Ore", "Loot", "Cargo", "Guard", "Casks", "Drifts", "Caravan", "Pennants", "Fair", "Caps", "Geodes",
 }
@@ -256,9 +257,7 @@ class District:
                 self.place("Parapet", 1202, sign * 864, 90, z=-16, folder="Gallery")
                 self.place("Parapet", 35, sign * 1488, 0, z=-16, folder="Gallery")
 
-    def merchant(self, slot, location):
-        x, y, yaw = location
-        group = f"Shops/{L.SLOT_NAMES[slot]}"
+    def shop_style(self, slot):
         style = "House" + self.key if self.halls[slot] == "X" else HALLS[self.halls[slot]]
         if self.key in ("Caravan", "OrcTribe", "Festival") and style == "Silk":
             style = "Tent"
@@ -267,8 +266,13 @@ class District:
         if self.key in ("CherryBlossom", "Bamboo") and slot in (0, 4):
             style = "Pagoda"
         fabrics = districts.AWNINGS.get(self.key, AWNINGS)
-        parts = [style, "Awning" + fabrics[slot % len(fabrics)], "Sign" + L.SLOT_NAMES[slot]]
-        actors = [self.place(name, x, y, yaw, z=-10, folder=group) for name in parts]
+        return style, fabrics[slot % len(fabrics)]
+
+    def merchant(self, slot, location):
+        x, y, yaw = location
+        group = f"Shops/{L.SLOT_NAMES[slot]}"
+        parts, half = fronts.shop(self, slot, *self.shop_style(slot))
+        actors = [part.place(self, location, group) for part in parts]
 
         def offset(d, s):
             return self.t.offset(x, y, yaw, d, s)
@@ -284,8 +288,9 @@ class District:
         for s in (-1, 1):
             actors.append(self.place(self.rng.choice([BARREL, CRATE]), *offset(321, s * 314), yaw + 12, height=self.rng.randint(79, 131), z=-10, folder=group))
         label = f"{self.key}_Slot{slot}_{L.SLOT_NAMES[slot]}Shop"
+        fronts.workshop_effects(self, slot, location, label, {}, True)
         eye = (SHOP_EYE - SHOP_ORIGIN, 0, 219)
-        building = self.t._building(label, *offset(SHOP_ORIGIN, 0), yaw, (387, 335, 366), 356, eye)
+        building = self.t._building(label, *offset(SHOP_ORIGIN, 0), yaw, half, half[2] - 5, eye)
         camera = building.get_component_by_class(unreal.CameraComponent)
         camera.set_editor_property("field_of_view", 82)
         camera.set_relative_rotation(L.look_rotation(vec(*eye), vec(430 - SHOP_ORIGIN, 0, 167)), False, False)
@@ -464,9 +469,9 @@ class District:
                     self.place(DUNGEON + "/light/SM_PROP_candle_dungeon_05", x - 91 + i * 49, y - s * 139, 0, height=81 - i * 16, z=-9, folder="Crypt")
                 self.light(x, y - 126 * s, 99, 23, 279)
             elif key in ("Lava", "DwarfMine", "OrcTribe"):
-                self.place(CAULDRON, x, s * 308, 93, height=168, z=-15, folder="Forge")
-                self.t.fx(FIRE, x, s * 308, 142, 1.68)
-                self.light(x, s * 308, 238, 123, 553, (255, 104, 33))
+                self.place(CAULDRON, x, s * fronts.BRAZIER_OFFSET, 93, height=168, z=-15, folder="Forge")
+                self.t.fx(FIRE, x, s * fronts.BRAZIER_OFFSET, 142, 1.68)
+                self.light(x, s * fronts.BRAZIER_OFFSET, 238, 123, 553, (255, 104, 33))
             elif key in ("TreasureChest", "PirateHarbor", "Giant", "WaterCity"):
                 self.place(CHEST, x, y, 176 + s * 28, height=151, z=-9, folder="Cargo")
                 self.place(BARREL, x + 138, y + s * 129, 64, height=247 if key == "Giant" else 180, z=-10, folder="Cargo")
@@ -477,8 +482,8 @@ class District:
                 self.place(mineral, x - 87, y + 79 * s, 32 * s, 0.78 if s > 0 else 0.51, -44, "Geodes")
                 self.light(x, y, 130, 35, 501, (90, 185, 250))
             elif key == "Mushroom":
-                self.place("Mushroom", x, y, 189, 0.51, -15, "Caps")
-                self.place("Mushroom", x - 125, y - 173 * s, 171, 0.26, -15, "Caps")
+                for cx, cy, yaw, scale in fronts.INN_MUSHROOMS:
+                    self.place("Mushroom", cx, s * cy, yaw, scale, -15, "Caps")
             elif key == "Witch":
                 self.place(CAULDRON, x, y + 62 * s, 82, height=193, z=-20, folder="Brew")
                 self.t.fx(SMOKE, x, y + 62 * s, 172, 0.82)
