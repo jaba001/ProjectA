@@ -3,6 +3,7 @@ from typing import NamedTuple
 import unreal
 
 import TownFronts as fronts
+import TownPortraits as portraits
 import TownResidents as residents
 import TownThemeLib as L
 from TownThemeLib import require, vec
@@ -88,23 +89,24 @@ def place(district, service):
         parts.append(district.place(BARREL, x - dx, y - dy, yaw=206, height=87, z=-10, folder=folder, label=name + "_Barrel"))
         dx, dy, z = fronts.INN_LIGHT
         light = t.light(x - dx, y - dy, z, (255, 189, 121), 25, 385, folder)
-        eye, target = fronts.INN_EYE, fronts.INN_TARGET
     else:
         parts.append(district.place(CHEST, x - 37, y + 116, yaw=198, size=108, z=0, folder=folder, label=name + "_Chest"))
         light = t.light(x - 209, y + 82, 277, (255, 222, 179), 24, 370, folder)
-        eye, target = (546, 0, 210), (0, 0, 138)
     light.set_actor_label(name + "_KeyLight")
     body, idle = residents.source(service.look.body)
     person = t.skeletal(body, x - fronts.INN_NPC if inn else x, y, 180, scale=1.05 if inn else 1.34, anim=idle, z=-9 if inn else 0, folder=folder, label=name + "_Npc", start=0.46)
     costume = residents.tailor(person, service.look)
     t.count += len(costume)
-    building = t._building(name, x, y, 180, service.half, service.half[2], eye)
+    building = t._building(name, x, y, 180, service.half, service.half[2], None if inn else (546, 0, 210))
     for role in ROLES:
         building.set_editor_property(role, role == service.role)
     building.set_editor_property("highlight_actors", [person, *costume, *parts])
-    camera = building.get_component_by_class(unreal.CameraComponent)
-    camera.set_editor_property("field_of_view", 60)
-    camera.set_relative_rotation(L.look_rotation(vec(*eye), vec(*target)), False, False)
+    if inn:
+        portraits.frame(building, person, None, True)
+    else:
+        camera = building.get_component_by_class(unreal.CameraComponent)
+        camera.set_editor_property("field_of_view", 60)
+        camera.set_relative_rotation(L.look_rotation(camera.get_editor_property("relative_location"), vec(0, 0, 138)), False, False)
     t._focus_light(building)
 
 

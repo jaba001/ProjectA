@@ -109,6 +109,8 @@ public:
     ATownBuilding* FindTownDeparture(FGameplayTag TownTag) const;
     ATownBuilding* FindTownQuestGiver(FGameplayTag TownTag) const;
     ATownBuilding* FindTownService(FGameplayTag TownTag, bool bInn) const;
+    bool IsVisitingTownInn() const { return VisitedInn.IsValid(); }
+    void CloseTownInn();
     void RequestTownService(ETownService Service);
     bool IsTownServicePending() const { return bTownServicePending; }
 
@@ -134,9 +136,9 @@ private:
     void ResetEncounterPresentation();
     void FinishEncounterPresentation(uint32 Generation);
     void RefreshTownPresentation(const FGameplayViewState& View);
-    // True while the overview accepts building picks: town visit, choosing, and not blending the camera.
-    // 마을 방문 중 선택 단계이고 카메라 블렌드 중이 아닐 때 전경에서 건물을 고를 수 있습니다.
-    bool CanPickTownBuildings(const FGameplayViewState& View) const;
+    // Building selection and inn payments both require a settled town camera.
+    // 건물 선택과 여관 결제는 모두 마을 카메라 이동이 끝난 뒤에만 가능합니다.
+    bool CanInteractInTown(const FGameplayViewState& View) const;
     // A shop needs an offer in its slot and the quest NPC needs an available quest; the exit is always enterable.
     // 상점은 해당 슬롯에 제안이, 퀘스트 NPC는 받을 수 있는 퀘스트가 있어야 하며 출구는 항상 들어갈 수 있습니다.
     bool CanEnterTownBuilding(const FGameplayViewState& View, const ATownBuilding* Building) const;
@@ -251,6 +253,7 @@ private:
     FTownLoadingScreen TownLoadingScreen;
     TWeakObjectPtr<AActor> PresentationViewTarget;
     TWeakObjectPtr<ATownBuilding> FocusedTownBuilding;
+    TWeakObjectPtr<ATownBuilding> VisitedInn;
     FDelegateHandle TownLevelShownHandle;
     ERunPhase PresentationPhase = ERunPhase::None;
     FName PresentedEncounterId;

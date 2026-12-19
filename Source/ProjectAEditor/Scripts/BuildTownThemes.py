@@ -8,6 +8,7 @@ import unreal
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import TownDistricts as districts
 import TownFronts as fronts
+import TownPortraits as portraits
 import TownResidents as residents
 import TownServices as services
 import TownThemeLib as L
@@ -289,12 +290,9 @@ class District:
             actors.append(self.place(self.rng.choice([BARREL, CRATE]), *offset(321, s * 314), yaw + 12, height=self.rng.randint(79, 131), z=-10, folder=group))
         label = f"{self.key}_Slot{slot}_{L.SLOT_NAMES[slot]}Shop"
         fronts.workshop_effects(self, slot, location, label, {}, True)
-        eye = (SHOP_EYE - SHOP_ORIGIN, 0, 219)
-        building = self.t._building(label, *offset(SHOP_ORIGIN, 0), yaw, half, half[2] - 5, eye)
-        camera = building.get_component_by_class(unreal.CameraComponent)
-        camera.set_editor_property("field_of_view", 82)
-        camera.set_relative_rotation(L.look_rotation(vec(*eye), vec(430 - SHOP_ORIGIN, 0, 167)), False, False)
+        building = self.t._building(label, *offset(SHOP_ORIGIN, 0), yaw, half, half[2] - 5)
         building.set_editor_property("slot_index", slot)
+        portraits.frame(building, person, residents.ROSTERS[self.key][slot + 1], True)
         building.set_editor_property("departure", False)
         building.set_editor_property("quest_giver", False)
         self.t.shops[slot] = {"building": building, "actors": actors, "keeper": person}

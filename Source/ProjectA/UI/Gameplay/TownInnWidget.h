@@ -21,6 +21,7 @@ public:
 
 protected:
     virtual void NativeOnInitialized() override;
+    virtual void NativeOnDeactivated() override;
     virtual UWidget* NativeGetDesiredFocusTarget() const override;
 
 private:

@@ -770,6 +770,7 @@ void AGameplayPlayerController::ResetEncounterPresentation()
     GetWorldTimerManager().ClearTimer(EncounterPresentationTimer);
     ++PresentationGeneration;
     PresentationViewTarget.Reset();
+    VisitedInn.Reset();
     bWorldEncounterPresentation = false;
     bEncounterPresentationTransition = false;
 }
@@ -778,7 +779,7 @@ void AGameplayPlayerController::RefreshEncounterPresentation(const FGameplayView
 {
     // Focus lives only in the overview; entering a shop, leaving town or losing the quest drops it.
     // 포커스는 전경에서만 유지되며 상점 입장·마을 이탈·퀘스트 소멸 시 해제합니다.
-    if (FocusedTownBuilding.IsValid() && (!CanPickTownBuildings(View) || !CanEnterTownBuilding(View, FocusedTownBuilding.Get()))) SetFocusedTownBuilding(nullptr);
+    if (FocusedTownBuilding.IsValid() && !CanEnterTownBuilding(View, FocusedTownBuilding.Get())) SetFocusedTownBuilding(nullptr);
     if (!IsLocalController() || bPresentationEnding) return;
     if (View.EncounterProgress.IsTownVisit())
     {
@@ -826,6 +827,10 @@ void AGameplayPlayerController::RefreshTownPresentation(const FGameplayViewState
 {
     const FRunEncounterProgress& Progress = View.EncounterProgress;
     UTownLevelSubsystem* TownLevels = GetWorld()->GetSubsystem<UTownLevelSubsystem>();
+    // The inn is a local view within a single visit, including payment updates.
+    // 여관은 결제 갱신을 포함해 한 번의 방문 동안만 유지하는 로컬 화면입니다.
+    if (View.Phase != ERunPhase::EncounterChoice || Progress.VisitIndex != PresentedVisitIndex
+        || (VisitedInn.IsValid() && !VisitedInn->BelongsToTown(Progress.TownTag))) VisitedInn.Reset();
     if (View.Phase != ERunPhase::EncounterChoice && View.Phase != ERunPhase::Shop && View.Phase != ERunPhase::Map)
     {
         // Combat owns the camera through the arena; the town level hides and the next town visit blends in again.
@@ -862,9 +867,9 @@ void AGameplayPlayerController::RefreshTownPresentation(const FGameplayViewState
         PresentationPhase = View.Phase;
         return;
     }
-    // A selected building frames its entrance; the overview and departure use the authored town camera.
-    // 선택한 건물은 입구를 비추고 전경과 출발은 제작된 마을 카메라를 사용합니다.
-    AActor* Target = nullptr;
+    // Shops and the inn share the same blend to the keeper's authored camera.
+    // 상점과 여관은 레벨에 배치된 주인 카메라로 같은 방식으로 이동합니다.
+    AActor* Target = VisitedInn.Get();
     if (View.Phase == ERunPhase::Shop)
     {
         const int32 SlotIndex = Progress.Offers.IndexOfByPredicate([&Progress](const FRunEncounterOffer& Offer) { return Offer.EncounterId == Progress.SelectedEncounterId; });
@@ -883,6 +888,10 @@ void AGameplayPlayerController::RefreshTownPresentation(const FGameplayViewState
         return;
     }
     if (PresentationViewTarget == Target) return;
+    // Keep the last camera pose when an inn entry is cancelled mid-blend.
+    // 여관으로 이동하다 취소하면 직전 시점부터 전경으로 복귀합니다.
+    const bool bLockOutgoing = IsVisitingTownInn()
+        || (bEncounterPresentationTransition && PresentationViewTarget.IsValid());
     GetWorldTimerManager().ClearTimer(EncounterPresentationTimer);
     ++PresentationGeneration;
     PresentationViewTarget = Target;
@@ -893,17 +902,19 @@ void AGameplayPlayerController::RefreshTownPresentation(const FGameplayViewState
         TownLoadingScreen.Hide();
         return;
     }
-    SetViewTargetWithBlend(Target, 0.5f, VTBlend_Cubic);
+    SetViewTargetWithBlend(Target, 0.5f, VTBlend_Cubic, 0.f, bLockOutgoing);
     GetWorldTimerManager().SetTimer(EncounterPresentationTimer, FTimerDelegate::CreateUObject(this, &AGameplayPlayerController::FinishEncounterPresentation, PresentationGeneration), 0.5f, false);
 }
 
-bool AGameplayPlayerController::CanPickTownBuildings(const FGameplayViewState& View) const
+bool AGameplayPlayerController::CanInteractInTown(const FGameplayViewState& View) const
 {
-    return View.EncounterProgress.IsTownVisit() && View.Phase == ERunPhase::EncounterChoice && !bEncounterPresentationTransition;
+    return View.EncounterProgress.IsTownVisit() && View.Phase == ERunPhase::EncounterChoice
+        && !bEncounterPresentationTransition;
 }
 
 bool AGameplayPlayerController::CanEnterTownBuilding(const FGameplayViewState& View, const ATownBuilding* Building) const
 {
+    if (!CanInteractInTown(View) || IsVisitingTownInn()) return false;
     if (!Building || !Building->BelongsToTown(View.EncounterProgress.TownTag)) return false;
     if (Building->IsInn() || Building->IsVillageChief()) return CanChangeEquipment(View, GetInventoryCharacterId(View));
     if (!CanIssueRunCommands()) return false;
@@ -915,7 +926,7 @@ bool AGameplayPlayerController::CanEnterTownBuilding(const FGameplayViewState& V
 ATownBuilding* AGameplayPlayerController::FindTownBuildingAtScreen(const FVector2D& ScreenPosition) const
 {
     const FGameplayViewState View = GetCurrentViewState();
-    if (!CanPickTownBuildings(View)) return nullptr;
+    if (!CanInteractInTown(View) || IsVisitingTownInn()) return nullptr;
     FVector Origin;
     FVector Direction;
     if (!DeprojectScreenPositionToWorld(ScreenPosition.X, ScreenPosition.Y, Origin, Direction)) return nullptr;
@@ -938,7 +949,8 @@ ATownBuilding* AGameplayPlayerController::FindTownBuildingAtScreen(const FVector
 
 void AGameplayPlayerController::SetFocusedTownBuilding(ATownBuilding* Building)
 {
-    if (Building && (!IsLocalController() || !CanPickTownBuildings(GetCurrentViewState()) || !CanEnterTownBuilding(GetCurrentViewState(), Building))) Building = nullptr;
+    if (Building
+        && (!IsLocalController() || !CanEnterTownBuilding(GetCurrentViewState(), Building))) Building = nullptr;
     if (FocusedTownBuilding.Get() == Building) return;
     if (ATownBuilding* Previous = FocusedTownBuilding.Get()) Previous->SetFocused(false);
     FocusedTownBuilding = Building;
@@ -948,12 +960,18 @@ void AGameplayPlayerController::SetFocusedTownBuilding(ATownBuilding* Building)
 bool AGameplayPlayerController::ActivateFocusedTownBuilding()
 {
     const FGameplayViewState View = GetCurrentViewState();
-    const ATownBuilding* Building = FocusedTownBuilding.Get();
-    if (!CanPickTownBuildings(View) || !CanEnterTownBuilding(View, Building)) return false;
+    ATownBuilding* Building = FocusedTownBuilding.Get();
+    if (!CanEnterTownBuilding(View, Building)) return false;
     if (Building->IsInn() || Building->IsVillageChief())
     {
         SetFocusedTownBuilding(nullptr);
-        if (Building->IsInn()) return GameplayRootWidget && GameplayRootWidget->OpenTownInn();
+        if (Building->IsInn())
+        {
+            if (!GameplayRootWidget || GameplayRootWidget->IsUtilityMenuOpen()) return false;
+            VisitedInn = Building;
+            RefreshGameplayFlow();
+            return true;
+        }
         RequestTownService(ETownService::StarterKit);
         return true;
     }
@@ -971,6 +989,13 @@ bool AGameplayPlayerController::ActivateFocusedTownBuilding()
     }
     RequestSelectRunEncounter(View.EncounterProgress.Offers[Building->GetSlotIndex()].EncounterId);
     return true;
+}
+
+void AGameplayPlayerController::CloseTownInn()
+{
+    if (!VisitedInn.IsValid()) return;
+    VisitedInn.Reset();
+    RefreshGameplayFlow();
 }
 
 bool AGameplayPlayerController::SelectTownBuildingAtScreen(const FVector2D& ScreenPosition)

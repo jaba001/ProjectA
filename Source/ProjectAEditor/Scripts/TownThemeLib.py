@@ -545,7 +545,7 @@ class Town:
         return self.mesh("/Engine/BasicShapes/Cube", x, y, yaw=yaw, stretch=(length / 100.0, width / 100.0, 0.02), z=z, material=material, folder="Ground", label=label, ground=False, shadow=False)
 
     # ---------- gameplay actors ----------
-    def _building(self, label, x, y, yaw, half_extent, box_center_z, camera_offset):
+    def _building(self, label, x, y, yaw, half_extent, box_center_z, camera_offset=None):
         actor = self.existing(label)
         if not actor or not isinstance(actor, unreal.TownBuilding):
             actor = ACTORS.spawn_actor_from_class(unreal.TownBuilding, vec(x, y), unreal.Rotator(0.0, 0.0, yaw))
@@ -556,9 +556,10 @@ class Town:
         box = actor.get_component_by_class(unreal.BoxComponent)
         box.set_box_extent(vec(*half_extent), False)
         box.set_relative_location(vec(0.0, 0.0, box_center_z), False, False)
-        camera = actor.get_component_by_class(unreal.CameraComponent)
-        camera.set_relative_location(vec(*camera_offset), False, False)
-        camera.set_relative_rotation(look_rotation(vec(*camera_offset), vec(0.0, 0.0, box_center_z * 0.8)), False, False)
+        if camera_offset is not None:
+            camera = actor.get_component_by_class(unreal.CameraComponent)
+            camera.set_relative_location(vec(*camera_offset), False, False)
+            camera.set_relative_rotation(look_rotation(vec(*camera_offset), vec(0.0, 0.0, box_center_z * 0.8)), False, False)
         return actor
 
     def shop(self, slot, actors, facing, keeper, keeper_offset=420.0, keeper_side=0.0, keeper_scale=1.25, camera_distance=None, label=None, padding=60.0, keeper_anim=AUTO_IDLE, max_height=None):

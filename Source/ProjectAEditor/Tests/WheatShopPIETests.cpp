@@ -83,6 +83,7 @@ namespace WheatShopPIE
         Reenter,
         Restored,
         EnterInn,
+        ReenterInn,
         InspectInn,
         PayInn,
         PaidInn,
@@ -207,6 +208,7 @@ namespace WheatShopPIE
             }
             URunEncounterWidget* Shop = RunEncounterPIE::FindScreen(Controller);
             if (Run->GetPhase() != ERunPhase::Shop || !Ready(Controller, Shop)) return false;
+            if (!Test->TestTrue(TEXT("선택한 상점의 카메라를 유지한다"), Controller->GetViewTarget() == ExpectedShop.Get())) return End();
             if (!Test->TestFalse(TEXT("상점에서 마을 이름표가 사라진다"), RunEncounterPIE::IsWidgetVisible(Shop->GetWidgetFromName(TEXT("TownHeading"))))) return End();
             const FString Asset = TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_RunEncounterWidget.WBP_RunEncounterWidget_C");
             if (!Test->TestEqual(TEXT("Weapon and helmet shops render the same Widget Blueprint."), Shop->GetClass()->GetPathName(), Asset)) return End();
@@ -305,6 +307,7 @@ namespace WheatShopPIE
             const int32 Index = Progress.Offers.IndexOfByPredicate([Tag](const FRunEncounterOffer& Entry) { return Entry.GetResolvedTag() == Tag; });
             ATownBuilding* Building = Index == INDEX_NONE ? nullptr : Controller->FindTownBuilding(Progress.TownTag, Index);
             if (!Test->TestNotNull(TEXT("The tagged shop has an actual building."), Building)) return End();
+            ExpectedShop = Building;
             const FName Expected = Progress.Offers[Index].EncounterId;
             Controller->SetFocusedTownBuilding(Building);
             if (!Test->TestTrue(TEXT("Focus opens the actual building."), Controller->ActivateFocusedTownBuilding())) return End();
@@ -816,6 +819,10 @@ namespace WheatShopPIE
             {
                 UTownInnWidget* Inn = RunEncounterPIE::FindActiveScreen<UTownInnWidget>(Controller);
                 if (!Ready(Controller, Inn)) return false;
+                ATownBuilding* Building = Controller->FindTownService(TownTag, true);
+                if (!Test->TestTrue(TEXT("입장부터 결제 후까지 여관 카메라를 유지한다"), Building && Controller->GetViewTarget() == Building)) return End();
+                Controller->SetFocusedTownBuilding(Controller->FindTownService(TownTag, false));
+                if (!Test->TestNull(TEXT("여관 안에서는 다른 건물을 선택할 수 없다"), Controller->GetFocusedTownBuilding())) return End();
                 if (Step == EStep::InspectInn)
                 {
                     if (!CheckInn(Controller, Run, Inn) || !Capture(World, TEXT("13a_Full"))) return End();
@@ -843,15 +850,23 @@ namespace WheatShopPIE
             }
             if (!Ready(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
             UInventoryNoticeWidget* Notice = VisibleWidget<UInventoryNoticeWidget>(World);
-            if (Step == EStep::EnterInn)
+            if (Step == EStep::EnterInn || Step == EStep::ReenterInn)
             {
                 if (Notice || RunEncounterPIE::FindActiveScreen<UInventoryWidget>(Controller)) return false;
-                if (!Capture(World, TEXT("12_WheatTown"))) return End();
-                return Advance(EStep::InspectInn, ActivateService(Controller, TownTag, true));
+                if (Step == EStep::EnterInn && !Capture(World, TEXT("12_WheatTown"))) return End();
+                AActor* Overview = World->GetSubsystem<UTownLevelSubsystem>()->FindTownOverview(TownTag);
+                if (!Test->TestTrue(TEXT("여관 입장과 취소 후 재입장은 전경에서 시작한다"), Overview && Controller->GetViewTarget() == Overview)) return End();
+                if (!ActivateService(Controller, TownTag, true)) return End();
+                if (!Test->TestTrue(TEXT("여관 입장 시 카메라 전환을 시작한다"), Controller->IsEncounterPresentationTransitioning())) return End();
+                if (Step == EStep::ReenterInn) return Advance(EStep::InspectInn);
+                Controller->CloseTownInn();
+                return Advance(EStep::ReenterInn);
             }
             if (Step == EStep::ClaimKit)
             {
                 if (!Test->TestNull(TEXT("나가기를 누르면 여관 창이 닫힌다"), RunEncounterPIE::FindActiveScreen<UTownInnWidget>(Controller))) return End();
+                AActor* Overview = World->GetSubsystem<UTownLevelSubsystem>()->FindTownOverview(TownTag);
+                if (!Test->TestTrue(TEXT("여관에서 나오면 마을 전경으로 돌아온다"), Overview && Controller->GetViewTarget() == Overview)) return End();
                 if (!Test->TestFalse(TEXT("첫 수령 전에는 지원 세트를 받지 않았다"), Run->GetTargetRunState().bStarterKitClaimed)) return End();
                 for (const FRunPartyMember& Member : Run->GetPartyMembers()) if (Member.bCreated) BeforeKit.Add(Member.CharacterId, Member.Items.Num());
                 if (!Test->TestEqual(TEXT("플레이어와 AI 동료 세 명이 함께 있다"), BeforeKit.Num(), 4)) return End();
@@ -1030,6 +1045,7 @@ namespace WheatShopPIE
         }
 
         FAutomationTestBase* Test;
+        TWeakObjectPtr<ATownBuilding> ExpectedShop;
         int32 InnBalance = 0;
         FString Slot;
         FString Output;

@@ -30,7 +30,6 @@ public:
     void RefreshDevelopmentLobby(ADevelopmentCoopLobby* Lobby);
     bool IsUtilityMenuOpen() const;
     void ToggleInventory();
-    bool OpenTownInn();
 
 protected:
     virtual void NativeOnInitialized() override;
@@ -58,6 +57,7 @@ protected:
 private:
     void RegisterGameplayShortcuts();
     void ToggleSettings();
+    bool OpenTownInn();
     void RefreshUtility();
     void RefreshGold();
     void HandleUtilityWidgetChanged(UCommonActivatableWidget* ActiveWidget);

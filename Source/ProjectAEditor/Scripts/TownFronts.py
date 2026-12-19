@@ -4,14 +4,13 @@ from typing import NamedTuple
 import unreal
 
 import TownDistricts as districts
+import TownPortraits as portraits
 import TownThemeLib as L
 from TownThemeLib import require, vec
 
 KIT = "/Game/User_JeHoon/Town/Architecture/SM_"
 SHOP_ORIGIN = 118
 INN_HALF = (278, 327, 281)
-INN_EYE = (1025, 0, 318)
-INN_TARGET = (158, 0, 230)
 INN_NPC = 233
 INN_LIGHT = (342, -52, 194)
 INN_BARREL = (254, -117)
@@ -41,8 +40,8 @@ INN_PARTS = {
 
 
 def shop(district, slot, style, fabric):
-    # The counter, goods and merchant keep their original scale and camera distance.
-    # 계산대와 진열 상품, 상인의 크기와 카메라 거리는 유지한다.
+    # The counter, goods and merchant keep their original scale.
+    # 계산대와 진열 상품, 상인의 크기는 유지한다.
     sign = Piece("Sign" + L.SLOT_NAMES[slot], 66, height=32, scale=(0.86, 0.86, 0.86))
     if slot == 0:
         return (Piece("Smithy"), Piece("SmithyPorch"), sign), (359, 325, 363)
@@ -141,9 +140,7 @@ def update_inn(town, building, actors, apply):
         center, extent = barrel.get_actor_bounds(False)
         target = origin + vec(-INN_BARREL[0], -INN_BARREL[1], extent.z - 10)
         barrel.set_actor_location(barrel.get_actor_location() + (target - center), False, False)
-        camera = building.get_component_by_class(unreal.CameraComponent)
-        camera.set_relative_location(vec(*INN_EYE), False, False)
-        camera.set_relative_rotation(L.look_rotation(vec(*INN_EYE), vec(*INN_TARGET)), False, False)
+        portraits.frame(building, group["Npc"], None, True)
     return changed
 
 

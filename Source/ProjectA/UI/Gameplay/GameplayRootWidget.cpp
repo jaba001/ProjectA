@@ -141,8 +141,7 @@ bool UGameplayRootWidget::OpenTownInn()
     }
     UtilityLayer->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
     UTownInnWidget* Inn = UtilityLayer->AddWidget<UTownInnWidget>(InnClass);
-    if (Inn) Inn->RefreshInn(CurrentView);
-    return Inn != nullptr;
+    return Inn && Inn->IsActivated();
 }
 
 void UGameplayRootWidget::ToggleInventory()
@@ -178,6 +177,11 @@ void UGameplayRootWidget::ToggleSettings()
     if (UTownInnWidget* Inn = Cast<UTownInnWidget>(UtilityLayer->GetActiveWidget()))
     {
         Inn->DeactivateWidget();
+        return;
+    }
+    if (auto* Controller = GetOwningPlayer<AGameplayPlayerController>(); Controller && Controller->IsVisitingTownInn())
+    {
+        Controller->CloseTownInn();
         return;
     }
     if (UOptionsWidget* Options = Cast<UOptionsWidget>(UtilityLayer->GetActiveWidget()))
@@ -430,13 +434,20 @@ void UGameplayRootWidget::RefreshFlowView(const FGameplayViewState& View, bool b
         RunEncounterWidget->RefreshEncounter(View, bAllowRunCommands, bWorldPresentation);
         RunEncounterWidget->SetIsEnabled(!bPresentationTransition);
     }
-    if (RunMapWidget || RunEncounterWidget) RunLayer->SetVisibility(bPresentationTransition ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+    auto* Controller = GetOwningPlayer<AGameplayPlayerController>();
+    const bool bAtInn = Controller && Controller->IsVisitingTownInn();
+    if (RunMapWidget || RunEncounterWidget) RunLayer->SetVisibility(bPresentationTransition || bAtInn ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
 
     if (ResultWidget)
     {
         ResultWidget->SetContinueEnabled(bAllowRunCommands);
         ResultWidget->RefreshResult(View);
     }
-    RefreshUtility();
+    const bool bShowInn = bAtInn && !bFlowTransition;
+    if (bShowInn && !Cast<UTownInnWidget>(UtilityLayer->GetActiveWidget()))
+    {
+        if (!OpenTownInn()) Controller->CloseTownInn();
+    }
+    else RefreshUtility();
     RefreshGold();
 }

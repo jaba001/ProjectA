@@ -34,6 +34,12 @@ void UTownInnWidget::NativeOnInitialized()
     Button_Leave->OnClicked.AddUniqueDynamic(this, &UTownInnWidget::Leave);
 }
 
+void UTownInnWidget::NativeOnDeactivated()
+{
+    Super::NativeOnDeactivated();
+    if (auto* Controller = GetOwningPlayer<AGameplayPlayerController>()) Controller->CloseTownInn();
+}
+
 UWidget* UTownInnWidget::NativeGetDesiredFocusTarget() const
 {
     return Button_Leave;

@@ -19,7 +19,7 @@ void AGameplayPlayerController::RequestTownService(ETownService Service)
 {
     const FGameplayViewState View = GetCurrentViewState();
     const FGuid Id = GetInventoryCharacterId(View);
-    if (bTownServicePending || !CanPickTownBuildings(View)
+    if (bTownServicePending || !CanInteractInTown(View)
         || !CanChangeEquipment(View, Id)) return;
     FRunTownServiceCommand Command;
     Command.CharacterId = Id;
