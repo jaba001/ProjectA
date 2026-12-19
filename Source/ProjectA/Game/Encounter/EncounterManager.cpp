@@ -36,6 +36,8 @@
 #include "Grid/Combat/CombatGridTile.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "TimerManager.h"
+#include "UObject/StrongObjectPtr.h"
+#include "HAL/IConsoleManager.h"
 #include "Unit/EnemyUnit.h"
 #include "Unit/PlayerUnit.h"
 #include "Unit/CharacterAppearanceComponent.h"
@@ -43,6 +45,14 @@
 
 namespace
 {
+    TAutoConsoleVariable<float> CVarPveSpawnBudgetMs(TEXT("projecta.Encounter.PveSpawnBudgetMs"), 8.f, TEXT("싱글플레이 PvE 유닛 생성의 프레임당 시간 예산(ms)입니다. 0이면 한 프레임에 생성합니다."));
+
+    bool RejectEncounterSpawn(const FString& Cause)
+    {
+        UE_LOG(LogProjectA, Display, TEXT("[EncounterSpawn] Rejected: %s"), *Cause);
+        return false;
+    }
+
     bool PrefersFront(const TArray<TObjectPtr<USkillDefinitionDataAsset>>& Skills, bool bDefaultFront)
     {
         bool bMelee = false;
@@ -92,6 +102,25 @@ namespace
         return Candidates.IsEmpty() ? nullptr : Candidates[0];
     }
 }
+
+struct AEncounterManager::FSpawnPlan
+{
+    TStrongObjectPtr<UEncounterDefinitionDataAsset> Definition;
+    FPartySnapshot Snapshot;
+    TArray<FSnapshotResolvedBuild> SnapshotBuilds;
+    TArray<FRunMonsterDefinition> Roster;
+    TArray<TStrongObjectPtr<USkillDefinitionDataAsset>> MonsterSkills;
+    TArray<FVector> EnemyPositions;
+    int32 NextParty = 0;
+    int32 NextEnemy = 0;
+    double BudgetSeconds = 0.0;
+    bool bUseSnapshot = false;
+
+    int32 NumEnemies() const
+    {
+        return bUseSnapshot ? Snapshot.Members.Num() : Definition->EnemyUnitClasses.Num();
+    }
+};
 
 AEncounterManager::AEncounterManager()
 {
@@ -212,22 +241,35 @@ bool AEncounterManager::CompletePreparation(bool bBackground)
             for (const FSoftClassPath& Path : Target.Groups[GroupIndex].EnemyClasses) Definition->EnemyUnitClasses.Add(Path.TryLoadClass<AEnemyUnit>());
         }
     }
-    if (!IsValid(Definition) || !SpawnEncounter(Definition))
-    {
-        return FailPreparation(FlowMessage.IsEmpty() ? NSLOCTEXT("EncounterManagerText", "M_1B2B70DA", "Encounter spawn failed. Check unit classes and spawn coordinates. / 유닛 클래스와 스폰 좌표를 확인하세요.") : FlowMessage);
-    }
+    FSpawnPlan Plan;
+    if (!IsValid(Definition) || !PrepareSpawnPlan(Definition, Plan)) return FailSpawn();
+    const bool bLocalPreparation = bBackground && GetNetMode() == NM_Standalone
+        && !RunState->IsManagedRun();
+    if (bLocalPreparation && !Plan.Roster.IsEmpty()) Plan.BudgetSeconds = CVarPveSpawnBudgetMs.GetValueOnGameThread() * 0.001;
+    if (!SpawnNextBatch(Plan)) return FailSpawn();
     const double ArenaMs = (ArenaReady - EntryStarted) * 1000.0;
     const double SpawnMs = (FPlatformTime::Seconds() - ArenaReady) * 1000.0;
     if (!bBackground) return StartPreparedCombat(ArenaMs, SpawnMs);
-    // Keep input and the camera in preparation until the first checkpoint can run on a separate frame from spawning.
-    // 유닛 생성과 첫 체크포인트 저장을 다른 프레임에 처리하도록 입력과 카메라는 준비 상태로 둡니다.
-    if (GetNetMode() == NM_Standalone && !RunState->IsManagedRun())
+    if (bLocalPreparation)
     {
-        const FTimerDelegate Start = FTimerDelegate::CreateUObject(this, &AEncounterManager::CompleteBackgroundPreparation, PreparationGeneration, ArenaMs, SpawnMs);
-        GetWorldTimerManager().SetTimer(PreparationTimer, Start, UE_SMALL_NUMBER, false);
+        if (Plan.NextEnemy < Plan.NumEnemies()) PendingSpawns = MakeShared<FSpawnPlan>(MoveTemp(Plan));
+        SchedulePreparationStep(ArenaMs, SpawnMs);
     }
     else CompleteBackgroundPreparation(PreparationGeneration, ArenaMs, SpawnMs);
     return true;
+}
+
+bool AEncounterManager::FailSpawn()
+{
+    return FailPreparation(FlowMessage.IsEmpty() ? FText::FromString(TEXT("전투 유닛을 생성하지 못했습니다. 유닛 클래스와 시작 위치를 확인하세요.")) : FlowMessage);
+}
+
+void AEncounterManager::SchedulePreparationStep(double ArenaMs, double SpawnMs)
+{
+    // Keep the final checkpoint separate from the last spawn frame, with input disabled until both finish.
+    // 마지막 생성 프레임과 첫 저장을 분리하고 두 작업이 끝날 때까지 입력을 차단합니다.
+    const FTimerDelegate Step = FTimerDelegate::CreateUObject(this, &AEncounterManager::CompleteBackgroundPreparation, PreparationGeneration, ArenaMs, SpawnMs);
+    GetWorldTimerManager().SetTimer(PreparationTimer, Step, UE_SMALL_NUMBER, false);
 }
 
 bool AEncounterManager::StartPreparedCombat(double ArenaMs, double SpawnMs)
@@ -475,6 +517,20 @@ void AEncounterManager::CompleteBackgroundPreparation(uint32 Generation, double 
         FailPreparation(FText::FromString(TEXT("전투 준비 중 전장 또는 유닛을 찾을 수 없습니다.")));
         return;
     }
+    if (PendingSpawns)
+    {
+        const double Started = FPlatformTime::Seconds();
+        TSharedPtr<FSpawnPlan> Plan = MoveTemp(PendingSpawns);
+        if (!SpawnNextBatch(*Plan))
+        {
+            FailSpawn();
+            return;
+        }
+        if (Generation != PreparationGeneration) return;
+        if (Plan->NextEnemy < Plan->NumEnemies()) PendingSpawns = MoveTemp(Plan);
+        SchedulePreparationStep(ArenaMs, SpawnMs + (FPlatformTime::Seconds() - Started) * 1000.0);
+        return;
+    }
     StartPreparedCombat(ArenaMs, SpawnMs);
     if (Generation != PreparationGeneration) return;
     PreparationLoad.Reset();
@@ -484,6 +540,7 @@ void AEncounterManager::CompleteBackgroundPreparation(uint32 Generation, double 
 void AEncounterManager::CancelBackgroundPreparation()
 {
     ++PreparationGeneration;
+    PendingSpawns.Reset();
     GetWorldTimerManager().ClearTimer(PreparationTimer);
     if (PreparationLoad) PreparationLoad->CancelHandle();
     if (PreparationEffectLoad) PreparationEffectLoad->CancelHandle();
@@ -768,19 +825,13 @@ void AEncounterManager::SuspendForDisconnectedParticipant()
     OnFlowChanged.Broadcast();
 }
 
-bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition)
+bool AEncounterManager::PrepareSpawnPlan(UEncounterDefinitionDataAsset* Definition, FSpawnPlan& Plan)
 {
     const bool bTargetSnapshot = RunState->IsTargetRun() && RunState->GetCompletedNodes().Num() % 2 != 0;
     const bool bUseSnapshot = bTargetSnapshot || !Definition->OpponentSnapshotSlot.IsNone();
-    // Rejections without a player-facing message still name their cause beside the generic spawn error that follows.
-    // 플레이어용 문구가 없는 거절도 뒤따르는 공통 스폰 오류 옆에 원인을 남깁니다.
-    const auto Reject = [](const FString& Cause)
-    {
-        UE_LOG(LogProjectA, Display, TEXT("[EncounterSpawn] Rejected: %s"), *Cause);
-        return false;
-    };
-    FPartySnapshot Snapshot;
-    TArray<FSnapshotResolvedBuild> SnapshotBuilds;
+    Plan.Definition.Reset(Definition);
+    Plan.bUseSnapshot = bUseSnapshot;
+    FPartySnapshot& Snapshot = Plan.Snapshot;
     if (bUseSnapshot)
     {
         // Validate the entire saved party before spawning any encounter unit.
@@ -825,15 +876,15 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
                 return false;
             }
             FormationTiles.Add(Tile);
-            if (!Definition->SnapshotCatalog->ResolveBuild(Member, SnapshotBuilds.AddDefaulted_GetRef(), FlowMessage, &ItemCatalog))
+            if (!Definition->SnapshotCatalog->ResolveBuild(Member, Plan.SnapshotBuilds.AddDefaulted_GetRef(), FlowMessage, &ItemCatalog))
             {
                 return false;
             }
         }
     }
-    TArray<FRunMonsterDefinition> ResolvedRoster;
-    const TArray<FRunMonsterDefinition>* FrozenRoster = nullptr;
-    if (!bUseSnapshot && RunState->IsTargetRun() && RunState->GetTargetRunState().LevelDesign.SchemaVersion == 1)
+    TArray<FRunMonsterDefinition>& ResolvedRoster = Plan.Roster;
+    if (!bUseSnapshot && RunState->IsTargetRun()
+        && RunState->GetTargetRunState().LevelDesign.SchemaVersion == 1)
     {
         const FRunTargetState& Target = RunState->GetTargetRunState();
         TArray<int32> GoldChoices;
@@ -846,14 +897,13 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
         }
         if (ResolvedRoster.Num() != Definition->EnemyUnitClasses.Num())
         {
-            return Reject(FString::Printf(TEXT("the frozen roster has %d monsters but the encounter has %d enemy classes"), ResolvedRoster.Num(), Definition->EnemyUnitClasses.Num()));
+            return RejectEncounterSpawn(FString::Printf(TEXT("the frozen roster has %d monsters but the encounter has %d enemy classes"), ResolvedRoster.Num(), Definition->EnemyUnitClasses.Num()));
         }
-        FrozenRoster = &ResolvedRoster;
-        for (int32 Index = 0; Index < FrozenRoster->Num(); ++Index)
+        for (int32 Index = 0; Index < ResolvedRoster.Num(); ++Index)
         {
-            if ((*FrozenRoster)[Index].UnitClass != FSoftClassPath(Definition->EnemyUnitClasses[Index].Get()))
+            if (ResolvedRoster[Index].UnitClass != FSoftClassPath(Definition->EnemyUnitClasses[Index].Get()))
             {
-                return Reject(FString::Printf(TEXT("monster %d class %s could not be loaded or differs from the frozen roster"), Index, *(*FrozenRoster)[Index].UnitClass.ToString()));
+                return RejectEncounterSpawn(FString::Printf(TEXT("monster %d class %s could not be loaded or differs from the frozen roster"), Index, *ResolvedRoster[Index].UnitClass.ToString()));
             }
         }
     }
@@ -867,11 +917,21 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
         for (int32 Index = 0; Index < Definition->EnemyUnitClasses.Num(); ++Index)
         {
             const TSubclassOf<AEnemyUnit> EnemyClass = Definition->EnemyUnitClasses[Index];
-            if (!EnemyClass) return Reject(FString::Printf(TEXT("enemy %d has no unit class"), Index));
+            if (!EnemyClass) return RejectEncounterSpawn(FString::Printf(TEXT("enemy %d has no unit class"), Index));
             const AEnemyUnit* Defaults = EnemyClass->GetDefaultObject<AEnemyUnit>();
             Radius = FMath::Max(Radius, static_cast<double>(Defaults->GetCapsuleComponent()->GetScaledCapsuleRadius()));
             TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills;
-            if (FrozenRoster) Skills.Add(Cast<USkillDefinitionDataAsset>((*FrozenRoster)[Index].Skill.TryLoad()));
+            if (!ResolvedRoster.IsEmpty())
+            {
+                USkillDefinitionDataAsset* Skill = Cast<USkillDefinitionDataAsset>(ResolvedRoster[Index].Skill.TryLoad());
+                if (!IsValid(Skill))
+                {
+                    FlowMessage = FText::FromString(TEXT("상대 몬스터의 스킬을 불러올 수 없습니다."));
+                    return RejectEncounterSpawn(FString::Printf(TEXT("monster %d has an invalid skill %s"), Index, *ResolvedRoster[Index].Skill.ToString()));
+                }
+                Plan.MonsterSkills.Emplace(Skill);
+                Skills.Add(Skill);
+            }
             else Skills = Defaults->GetEquippedSkillDataAssets();
             if (PrefersFront(Skills, true)) PositionOrder.Add(Index);
             else BackLine.Add(Index);
@@ -884,152 +944,180 @@ bool AEncounterManager::SpawnEncounter(UEncounterDefinitionDataAsset* Definition
             FlowMessage = FText::FromString(TEXT("적 무리를 배치할 수 없습니다. 전장의 PvE 시작 영역과 적 크기를 확인하세요."));
             return false;
         }
+        if (SpawnPositions.Num() != PositionOrder.Num()) return RejectEncounterSpawn(TEXT("invalid PvE spawn position count"));
+        Plan.EnemyPositions.SetNumUninitialized(PositionOrder.Num());
+        for (int32 Position = 0; Position < PositionOrder.Num(); ++Position) Plan.EnemyPositions[PositionOrder[Position]] = SpawnPositions[Position];
     }
+    return true;
+}
+
+bool AEncounterManager::SpawnNextBatch(FSpawnPlan& Plan)
+{
+    TRACE_CPUPROFILER_EVENT_SCOPE(ProjectA_SpawnEncounterBatch);
+    const double Deadline = FPlatformTime::Seconds() + Plan.BudgetSeconds;
+    const auto ShouldYield = [&Plan, Deadline]()
+    {
+        return Plan.BudgetSeconds > 0.0 && FPlatformTime::Seconds() >= Deadline;
+    };
     FActorSpawnParameters Params;
     Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
     Params.Owner = this;
-    for (const FRunPartyMember& Member : RunState->GetPartyMembers())
+    const TArray<FRunPartyMember>& Party = RunState->GetPartyMembers();
+    while (Plan.NextParty < Party.Num())
     {
-        if (!Member.bCreated || Member.CurrentHP == 0.f)
+        const FRunPartyMember& Member = Party[Plan.NextParty++];
+        if (!Member.bCreated || Member.CurrentHP == 0.f) continue;
+        if (!SpawnPartyMember(Member, Params)) return false;
+        if (ShouldYield()) return true;
+    }
+    if (PartyActors.IsEmpty()) return RejectEncounterSpawn(TEXT("no created party member is alive"));
+    while (Plan.NextEnemy < Plan.NumEnemies())
+    {
+        if (!SpawnEnemy(Plan, Plan.NextEnemy++, Params)) return false;
+        if (ShouldYield()) break;
+    }
+    return true;
+}
+
+bool AEncounterManager::SpawnPartyMember(const FRunPartyMember& Member, const FActorSpawnParameters& Params)
+{
+    if (!Arena->PlayerCoords.IsValidIndex(Member.SlotIndex))
+    {
+        return RejectEncounterSpawn(FString::Printf(TEXT("party slot %d is outside the arena's %d player coordinates"), Member.SlotIndex, Arena->PlayerCoords.Num()));
+    }
+    FProfessionDefinition Profession;
+    TArray<TObjectPtr<USkillDefinitionDataAsset>> MemberSkills;
+    if (!RunState->ResolveMemberProfession(Member, Profession, FlowMessage)
+        || !PartyDefinition->ResolveMemberSkills(Member, MemberSkills, FlowMessage)
+        || !PartyDefinition->ValidateMemberAppearance(Member, FlowMessage))
+    {
+        return false;
+    }
+    // Innate unarmed attacks must not pull an equipped archer or mage into the front row.
+    // 기본 맨손 공격 때문에 원거리 무기를 장착한 궁수·마법사가 1열로 배치되지 않게 합니다.
+    TArray<TObjectPtr<USkillDefinitionDataAsset>> FormationSkills;
+    for (USkillDefinitionDataAsset* Skill : MemberSkills)
+    {
+        if (!Member.InnateSkills.Contains(FSoftObjectPath(Skill))) FormationSkills.Add(Skill);
+    }
+    if (FormationSkills.IsEmpty()) FormationSkills = MemberSkills;
+    ACombatGridTile* Tile = FindPlayerFormationTile(Arena->Grid, Arena->PlayerCoords[Member.SlotIndex], FormationSkills);
+    TSubclassOf<APlayerUnit> UnitClass = Profession.CombatClass;
+    if (!Tile || Tile->GetOccupyingUnit()
+        || Tile->GetTerritory() != ETileTerritory::Player || !UnitClass)
+    {
+        return RejectEncounterSpawn(FString::Printf(TEXT("party slot %d has no free player tile or its profession has no combat class"), Member.SlotIndex));
+    }
+    APlayerUnit* Unit = GetWorld()->SpawnActor<APlayerUnit>(UnitClass, Tile->GetActorLocation() + FVector(0.f, 0.f, 100.f), FRotator(0.f, 90.f, 0.f), Params);
+    if (!Unit)
+    {
+        return RejectEncounterSpawn(FString::Printf(TEXT("party slot %d could not spawn %s"), Member.SlotIndex, *UnitClass->GetName()));
+    }
+    SpawnedUnits.Add(Unit);
+    PartyActors.Add(Member.SlotIndex, Unit);
+    if (!Unit->CharacterAppearance || !Unit->CharacterAppearance->SetAppearance(Profession.AppearanceCatalog, Member.Appearance))
+    {
+        FlowMessage = NSLOCTEXT("Encounter", "PartyAppearance", "캐릭터의 선택한 의상을 적용하지 못했습니다.");
+        return false;
+    }
+    // Preserve the Run's purchased loadout while applying the profession's combat attributes.
+    // 직업 전투 능력치를 적용하면서 Run에서 구매한 장착 스킬을 유지합니다.
+    if (!Unit->ConfigureProfession(Profession.MaxHP, Profession.MaxMP, MemberSkills, Profession.Speed, Profession.Strength, Profession.Intelligence))
+    {
+        return RejectEncounterSpawn(FString::Printf(TEXT("party slot %d rejected its profession attributes or %d skills"), Member.SlotIndex, MemberSkills.Num()));
+    }
+    TArray<FRunEquipmentVisual> EquipmentVisuals;
+    if (!RunEquipmentRules::BuildVisuals(Member, EquipmentVisuals, FlowMessage)
+        || !Unit->CharacterEquipment
+        || !Unit->CharacterEquipment->SetEquipment(Member.Equipment.bHasLoadout, EquipmentVisuals))
+    {
+        if (FlowMessage.IsEmpty()) FlowMessage = NSLOCTEXT("Encounter", "PartyEquipment", "캐릭터의 장착 아이템 메시를 적용하지 못했습니다.");
+        return false;
+    }
+    Unit->RuntimeCharacterName = Member.CharacterName;
+    Unit->Consumables = Member.Consumables;
+    Unit->SetTeam(ETeam::Player);
+    Unit->SetCurrentTile(Tile);
+    if (Member.CurrentHP >= 0.f && Unit->GetAttributeSet())
+    {
+        Unit->GetAbilitySystemComponent()->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), FMath::Clamp(Member.CurrentHP, 0.f, Unit->GetAttributeSet()->GetMaxHP()));
+    }
+    // Carry the Run's MP into combat; Runs from before MP keep a full pool and never write it back.
+    // Run의 MP를 전투에 반영하며 MP 도입 이전 Run은 가득 찬 MP를 쓰고 다시 기록하지 않습니다.
+    if (Member.CurrentMP >= 0.f) Unit->SetCurrentMP(FMath::Clamp(FMath::RoundToInt(Member.CurrentMP), 0, Unit->GetMaxMP()));
+    return true;
+}
+
+bool AEncounterManager::SpawnEnemy(const FSpawnPlan& Plan, int32 Index, const FActorSpawnParameters& Params)
+{
+    UEncounterDefinitionDataAsset* Definition = Plan.Definition.Get();
+    const FPartySnapshotMember* Member = Plan.bUseSnapshot ? &Plan.Snapshot.Members[Index] : nullptr;
+    TSubclassOf<AEnemyUnit> EnemyClass = Member ? Definition->SnapshotCatalog->EnemyClasses.FindRef(Member->ClassId) : Definition->EnemyUnitClasses[Index];
+    if (!EnemyClass) return RejectEncounterSpawn(FString::Printf(TEXT("enemy %d has no unit class"), Index));
+    ACombatGridTile* Tile = nullptr;
+    if (Member && Member->bPartyMirror)
+    {
+        // Reflect the actual front or back row after the party's weapon-based deployment.
+        // 무기로 정해진 아군의 실제 전열·후열을 상대 진영에 대칭 배치합니다.
+        const AUnitBase* Ally = PartyActors.FindRef(Member->GetMirrorSourceSlot());
+        if (!Ally || !Ally->GetCurrentTile()) return RejectEncounterSpawn(TEXT("복제할 출전 위치가 없습니다."));
+        const int32 Lane = Arena->EnemyCoords[Member->FormationSlot].X;
+        Tile = Arena->Grid->GetTileAtCoord(FIntPoint(Lane, 3 - Ally->GetCurrentTile()->GridCoord.Y));
+    }
+    else if (Member) Tile = Arena->Grid->GetTileAtCoord(Arena->EnemyCoords[Member->FormationSlot]);
+    if (Member && (!Tile
+        || Tile->GetOccupyingUnit()
+        || Tile->GetTerritory() != ETileTerritory::Enemy)) return RejectEncounterSpawn(TEXT("invalid snapshot formation"));
+    const FVector Ground = Tile ? Tile->GetActorLocation() : Plan.EnemyPositions[Index];
+    const double HalfHeight = EnemyClass->GetDefaultObject<AEnemyUnit>()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+    AEnemyUnit* Unit = GetWorld()->SpawnActor<AEnemyUnit>(EnemyClass, Ground + FVector(0.f, 0.f, HalfHeight), FRotator(0.f, -90.f, 0.f), Params);
+    if (!Unit)
+    {
+        return RejectEncounterSpawn(FString::Printf(TEXT("enemy %d could not spawn %s"), Index, *EnemyClass->GetName()));
+    }
+    SpawnedUnits.Add(Unit);
+    if (Member)
+    {
+        if (!Unit->CharacterAppearance || !Unit->CharacterAppearance->SetAppearance(Unit->CharacterAppearance->AppearanceCatalog, Member->Appearance))
         {
-            continue;
-        }
-        if (!Arena->PlayerCoords.IsValidIndex(Member.SlotIndex))
-        {
-            return Reject(FString::Printf(TEXT("party slot %d is outside the arena's %d player coordinates"), Member.SlotIndex, Arena->PlayerCoords.Num()));
-        }
-        FProfessionDefinition Profession;
-        TArray<TObjectPtr<USkillDefinitionDataAsset>> MemberSkills;
-        if (!RunState->ResolveMemberProfession(Member, Profession, FlowMessage) || !PartyDefinition->ResolveMemberSkills(Member, MemberSkills, FlowMessage) || !PartyDefinition->ValidateMemberAppearance(Member, FlowMessage))
-        {
+            FlowMessage = NSLOCTEXT("Encounter", "OpponentAppearance", "상대 캐릭터의 선택한 의상을 적용하지 못했습니다.");
             return false;
         }
-        // Innate unarmed attacks must not pull an equipped archer or mage into the front row.
-        // 기본 맨손 공격 때문에 원거리 무기를 장착한 궁수·마법사가 1열로 배치되지 않게 합니다.
-        TArray<TObjectPtr<USkillDefinitionDataAsset>> FormationSkills;
-        for (USkillDefinitionDataAsset* Skill : MemberSkills)
+        // Opponents wear their items like the party: equipment stats, skills and meshes.
+        // 상대도 파티처럼 아이템을 착용해 장비 능력치·스킬·메시를 적용합니다.
+        const FSnapshotResolvedBuild& Build = Plan.SnapshotBuilds[Index];
+        const int32 MaxMP = Member->bPartyMirror ? Build.Stats.MaxMP : UPartySnapshotLibrary::ResolveMaxMP(Build.Stats);
+        if (!Unit->ConfigureProfession(Build.Stats.MaxHP, MaxMP, Build.Skills, Build.Stats.Speed, Build.Stats.Strength, Build.Stats.Intelligence)
+            || !Unit->CharacterEquipment || !Unit->CharacterEquipment->SetEquipment(Build.bHasLoadout, Build.Visuals))
         {
-            if (!Member.InnateSkills.Contains(FSoftObjectPath(Skill))) FormationSkills.Add(Skill);
-        }
-        if (FormationSkills.IsEmpty()) FormationSkills = MemberSkills;
-        ACombatGridTile* Tile = FindPlayerFormationTile(Arena->Grid, Arena->PlayerCoords[Member.SlotIndex], FormationSkills);
-        TSubclassOf<APlayerUnit> UnitClass = Profession.CombatClass;
-        if (!Tile || Tile->GetOccupyingUnit() || Tile->GetTerritory() != ETileTerritory::Player || !UnitClass)
-        {
-            return Reject(FString::Printf(TEXT("party slot %d has no free player tile or its profession has no combat class"), Member.SlotIndex));
-        }
-        APlayerUnit* Unit = GetWorld()->SpawnActor<APlayerUnit>(UnitClass, Tile->GetActorLocation() + FVector(0.f, 0.f, 100.f), FRotator(0.f, 90.f, 0.f), Params);
-        if (!Unit)
-        {
-            return Reject(FString::Printf(TEXT("party slot %d could not spawn %s"), Member.SlotIndex, *UnitClass->GetName()));
-        }
-        SpawnedUnits.Add(Unit);
-        PartyActors.Add(Member.SlotIndex, Unit);
-        if (!Unit->CharacterAppearance || !Unit->CharacterAppearance->SetAppearance(Profession.AppearanceCatalog, Member.Appearance))
-        {
-            FlowMessage = NSLOCTEXT("Encounter", "PartyAppearance", "캐릭터의 선택한 의상을 적용하지 못했습니다.");
+            FlowMessage = NSLOCTEXT("EncounterManagerText", "M_4BEA5910", "Opponent Snapshot unit configuration failed. / 상대 스냅샷 유닛 설정에 실패했습니다.");
             return false;
         }
-        // Preserve the Run's purchased loadout while applying the profession's combat attributes.
-        // 직업 전투 능력치를 적용하면서 Run에서 구매한 장착 스킬을 유지합니다.
-        if (!Unit->ConfigureProfession(Profession.MaxHP, Profession.MaxMP, MemberSkills, Profession.Speed, Profession.Strength, Profession.Intelligence))
+        Unit->RuntimeCharacterName = FText::FromString(Member->CharacterName);
+        // Enemy item decisions are unsupported, so snapshot actors receive no implicit healing items.
+        // 적 아이템 판단은 미지원이므로 스냅샷 액터에는 암묵적인 회복 아이템을 지급하지 않습니다.
+        Unit->HealingItemCount = 0;
+        Unit->GetAbilitySystemComponent()->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), Build.Stats.CurrentHP);
+        Unit->SetCurrentMP(Member->bPartyMirror ? Build.Stats.CurrentMP : UPartySnapshotLibrary::ResolveCurrentMP(Build.Stats));
+    }
+    else if (!Plan.Roster.IsEmpty())
+    {
+        // Spawn only the frozen stats and original skill asset, without rereading CSV or rerolling the monster.
+        // CSV 재조회나 몬스터 재추첨 없이 고정 능력치와 원본 스킬 에셋만 생성에 적용합니다.
+        const FRunMonsterDefinition& Monster = Plan.Roster[Index];
+        const TArray<TObjectPtr<USkillDefinitionDataAsset>> EnemySkills{Plan.MonsterSkills[Index].Get()};
+        if (!Unit->ConfigureProfession(Monster.MaxHP, Monster.MaxMP, EnemySkills, Monster.Speed))
         {
-            return Reject(FString::Printf(TEXT("party slot %d rejected its profession attributes or %d skills"), Member.SlotIndex, MemberSkills.Num()));
-        }
-        TArray<FRunEquipmentVisual> EquipmentVisuals;
-        if (!RunEquipmentRules::BuildVisuals(Member, EquipmentVisuals, FlowMessage) || !Unit->CharacterEquipment || !Unit->CharacterEquipment->SetEquipment(Member.Equipment.bHasLoadout, EquipmentVisuals))
-        {
-            if (FlowMessage.IsEmpty()) FlowMessage = NSLOCTEXT("Encounter", "PartyEquipment", "캐릭터의 장착 아이템 메시를 적용하지 못했습니다.");
+            FlowMessage = NSLOCTEXT("RunLevelDesign", "MonsterConfiguration", "저장된 몬스터 능력치와 원본 스킬을 적용하지 못했습니다.");
             return false;
         }
-        Unit->RuntimeCharacterName = Member.CharacterName;
-        Unit->Consumables = Member.Consumables;
-        Unit->SetTeam(ETeam::Player);
-        Unit->SetCurrentTile(Tile);
-        if (Member.CurrentHP >= 0.f && Unit->GetAttributeSet())
-        {
-            Unit->GetAbilitySystemComponent()->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), FMath::Clamp(Member.CurrentHP, 0.f, Unit->GetAttributeSet()->GetMaxHP()));
-        }
-        // Carry the Run's MP into combat; Runs from before MP keep a full pool and never write it back.
-        // Run의 MP를 전투에 반영하며 MP 도입 이전 Run은 가득 찬 MP를 쓰고 다시 기록하지 않습니다.
-        if (Member.CurrentMP >= 0.f) Unit->SetCurrentMP(FMath::Clamp(FMath::RoundToInt(Member.CurrentMP), 0, Unit->GetMaxMP()));
+        Unit->RuntimeCharacterName = Monster.DisplayName;
     }
-    if (PartyActors.IsEmpty())
-    {
-        return Reject(TEXT("no created party member is alive"));
-    }
-    const int32 EnemyCount = bUseSnapshot ? Snapshot.Members.Num() : Definition->EnemyUnitClasses.Num();
-    for (int32 Index = 0; Index < EnemyCount; ++Index)
-    {
-        const FPartySnapshotMember* Member = bUseSnapshot ? &Snapshot.Members[Index] : nullptr;
-        TSubclassOf<AEnemyUnit> EnemyClass = Member ? Definition->SnapshotCatalog->EnemyClasses.FindRef(Member->ClassId) : Definition->EnemyUnitClasses[Index];
-        if (!EnemyClass) return Reject(FString::Printf(TEXT("enemy %d has no unit class"), Index));
-        TArray<TObjectPtr<USkillDefinitionDataAsset>> EnemySkills;
-        if (FrozenRoster) EnemySkills.Add(Cast<USkillDefinitionDataAsset>((*FrozenRoster)[Index].Skill.TryLoad()));
-        ACombatGridTile* Tile = nullptr;
-        if (Member && Member->bPartyMirror)
-        {
-            // Reflect the actual front or back row after the party's weapon-based deployment.
-            // 무기로 정해진 아군의 실제 전열·후열을 상대 진영에 대칭 배치합니다.
-            const AUnitBase* Ally = PartyActors.FindRef(Member->GetMirrorSourceSlot());
-            if (!Ally || !Ally->GetCurrentTile()) return Reject(TEXT("복제할 출전 위치가 없습니다."));
-            const int32 Lane = Arena->EnemyCoords[Member->FormationSlot].X;
-            Tile = Arena->Grid->GetTileAtCoord(FIntPoint(Lane, 3 - Ally->GetCurrentTile()->GridCoord.Y));
-        }
-        else if (Member) Tile = Arena->Grid->GetTileAtCoord(Arena->EnemyCoords[Member->FormationSlot]);
-        if (Member && (!Tile
-            || Tile->GetOccupyingUnit()
-            || Tile->GetTerritory() != ETileTerritory::Enemy)) return Reject(TEXT("invalid snapshot formation"));
-        const FVector Ground = Tile ? Tile->GetActorLocation() : SpawnPositions[PositionOrder.IndexOfByKey(Index)];
-        const double HalfHeight = EnemyClass->GetDefaultObject<AEnemyUnit>()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-        AEnemyUnit* Unit = GetWorld()->SpawnActor<AEnemyUnit>(EnemyClass, Ground + FVector(0.f, 0.f, HalfHeight), FRotator(0.f, -90.f, 0.f), Params);
-        if (!Unit)
-        {
-            return Reject(FString::Printf(TEXT("enemy %d could not spawn %s"), Index, *EnemyClass->GetName()));
-        }
-        SpawnedUnits.Add(Unit);
-        if (Member)
-        {
-            if (!Unit->CharacterAppearance || !Unit->CharacterAppearance->SetAppearance(Unit->CharacterAppearance->AppearanceCatalog, Member->Appearance))
-            {
-                FlowMessage = NSLOCTEXT("Encounter", "OpponentAppearance", "상대 캐릭터의 선택한 의상을 적용하지 못했습니다.");
-                return false;
-            }
-            // Opponents wear their items like the party: equipment stats, skills and meshes.
-            // 상대도 파티처럼 아이템을 착용해 장비 능력치·스킬·메시를 적용합니다.
-            const FSnapshotResolvedBuild& Build = SnapshotBuilds[Index];
-            const int32 MaxMP = Member->bPartyMirror ? Build.Stats.MaxMP : UPartySnapshotLibrary::ResolveMaxMP(Build.Stats);
-            if (!Unit->ConfigureProfession(Build.Stats.MaxHP, MaxMP, Build.Skills, Build.Stats.Speed, Build.Stats.Strength, Build.Stats.Intelligence)
-                || !Unit->CharacterEquipment || !Unit->CharacterEquipment->SetEquipment(Build.bHasLoadout, Build.Visuals))
-            {
-                FlowMessage = NSLOCTEXT("EncounterManagerText", "M_4BEA5910", "Opponent Snapshot unit configuration failed. / 상대 스냅샷 유닛 설정에 실패했습니다.");
-                return false;
-            }
-            Unit->RuntimeCharacterName = FText::FromString(Member->CharacterName);
-            // Enemy item decisions are unsupported, so snapshot actors receive no implicit healing items.
-            // 적 아이템 판단은 미지원이므로 스냅샷 액터에는 암묵적인 회복 아이템을 지급하지 않습니다.
-            Unit->HealingItemCount = 0;
-            Unit->GetAbilitySystemComponent()->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), Build.Stats.CurrentHP);
-            Unit->SetCurrentMP(Member->bPartyMirror ? Build.Stats.CurrentMP : UPartySnapshotLibrary::ResolveCurrentMP(Build.Stats));
-        }
-        else if (FrozenRoster)
-        {
-            // Spawn only the frozen stats and original skill asset, without rereading CSV or rerolling the monster.
-            // CSV 재조회나 몬스터 재추첨 없이 고정 능력치와 원본 스킬 에셋만 생성에 적용합니다.
-            const FRunMonsterDefinition& Monster = (*FrozenRoster)[Index];
-            if (!Unit->ConfigureProfession(Monster.MaxHP, Monster.MaxMP, EnemySkills, Monster.Speed))
-            {
-                FlowMessage = NSLOCTEXT("RunLevelDesign", "MonsterConfiguration", "저장된 몬스터 능력치와 원본 스킬을 적용하지 못했습니다.");
-                return false;
-            }
-            Unit->RuntimeCharacterName = Monster.DisplayName;
-        }
-        // Align the actual capsule after Blueprint construction, including short monsters.
-        // 블루프린트 생성 후 작은 몬스터도 실제 캡슐 높이에 맞춰 지면에 놓습니다.
-        Unit->SetActorLocation(Ground + FVector(0.f, 0.f, Unit->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()), false, nullptr, ETeleportType::TeleportPhysics);
-        Unit->SetTeam(ETeam::Enemy);
-        if (Tile) Unit->SetCurrentTile(Tile);
-    }
+    // Align the actual capsule after Blueprint construction, including short monsters.
+    // 블루프린트 생성 후 작은 몬스터도 실제 캡슐 높이에 맞춰 지면에 놓습니다.
+    Unit->SetActorLocation(Ground + FVector(0.f, 0.f, Unit->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()), false, nullptr, ETeleportType::TeleportPhysics);
+    Unit->SetTeam(ETeam::Enemy);
+    if (Tile) Unit->SetCurrentTile(Tile);
     return true;
 }
 

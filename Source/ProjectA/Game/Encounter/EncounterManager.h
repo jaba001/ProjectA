@@ -18,6 +18,7 @@ struct FRunBagItemCommand;
 struct FRunTownServiceCommand;
 struct FRunBagItemNotice;
 struct FRunItemSaleCommand;
+struct FRunPartyMember;
 struct FStreamableHandle;
 
 DECLARE_MULTICAST_DELEGATE(FOnEncounterFlowChanged);
@@ -72,13 +73,19 @@ private:
     friend class FEncounterContinueRetryTest;
 #endif
 
-    bool SpawnEncounter(UEncounterDefinitionDataAsset* Definition);
+    struct FSpawnPlan;
+    bool PrepareSpawnPlan(UEncounterDefinitionDataAsset* Definition, FSpawnPlan& Plan);
+    bool SpawnNextBatch(FSpawnPlan& Plan);
+    bool SpawnPartyMember(const FRunPartyMember& Member, const FActorSpawnParameters& Params);
+    bool SpawnEnemy(const FSpawnPlan& Plan, int32 Index, const FActorSpawnParameters& Params);
+    bool FailSpawn();
     bool CompletePreparation(bool bBackground);
     bool StartPreparedCombat(double ArenaMs, double SpawnMs);
     bool CheckBackgroundPreparation(uint32 Generation);
     void StartBackgroundPreparation(uint32 Generation);
     void FinishBackgroundPreparation(uint32 Generation);
     void FinishBackgroundEffectPreparation(uint32 Generation);
+    void SchedulePreparationStep(double ArenaMs, double SpawnMs);
     void CompleteBackgroundPreparation(uint32 Generation, double ArenaMs, double SpawnMs);
     void CancelBackgroundPreparation();
     void HandleCombatViewChanged();
@@ -119,6 +126,7 @@ private:
     FTimerHandle PreparationTimer;
     TSharedPtr<FStreamableHandle> PreparationLoad;
     TSharedPtr<FStreamableHandle> PreparationEffectLoad;
+    TSharedPtr<FSpawnPlan> PendingSpawns;
     uint32 PreparationGeneration = 0;
     bool bPreparing = false;
     bool bPreparationAbortPending = false;

@@ -36,6 +36,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopedCVar.h"
 #include "Profession/ProfessionBase.h"
 #include "UI/Gameplay/InventoryWidget.h"
 #include "UI/Gameplay/RunEncounterWidget.h"
@@ -377,6 +378,7 @@ namespace StandaloneEntry
     enum class EScenario : uint8
     {
         TownInterface,
+        PveCancelSpawn,
         PveEntry,
         PvePortraits,
         PvpPortraits
@@ -483,6 +485,7 @@ namespace StandaloneEntry
                 || Cards.Num() != 3
                 || Cards[1].DifficultyTag != Difficulty) return End(TEXT("첫 마을의 중급 카드를 확인할 수 없습니다."));
             for (const FRunMonsterDefinition& Monster : Cards[1].EnemyRoster) PreviewClasses.Add(Monster.UnitClass);
+            if (Scenario == EScenario::PveCancelSpawn) SpawnBudget.Emplace(TEXT("projecta.Encounter.PveSpawnBudgetMs"), 0.001f);
             SyncLoads.Reset();
             Requested = FPlatformTime::Seconds();
             Controller->RequestStartNode(Node, Difficulty);
@@ -873,18 +876,38 @@ namespace StandaloneEntry
             {
                 const AGameplayGameModeBase* Mode = Controller->GetWorld()->GetAuthGameMode<AGameplayGameModeBase>();
                 const AEncounterManager* Encounter = Mode ? Mode->GetEncounterManager() : nullptr;
-                if (Encounter && !Encounter->GetSpawnedUnits().IsEmpty())
+                const int32 UnitCount = Encounter ? Encounter->GetSpawnedUnits().Num() : 0;
+                if (UnitCount > 0)
                 {
-                    bSawSpawnFrame = true;
+                    if (UnitCount != SpawnedCount)
+                    {
+                        SpawnedCount = UnitCount;
+                        ++SpawnFrames;
+                        SpawnPeak = FMath::Max(SpawnPeak, Interval);
+                    }
                     if (Run->HasCombatCheckpoint() || Controller->IsCombatInputEnabled()) Test->AddError(TEXT("유닛 생성 프레임에 전투 입력 또는 체크포인트가 먼저 활성화됐습니다."));
+                    if (Scenario == EScenario::PveCancelSpawn && !bAbortRequested
+                        && UnitCount >= FMath::Min(PartySize + 1, PartySize + PreviewClasses.Num() - 1))
+                    {
+                        bAbortRequested = true;
+                        for (AUnitBase* Unit : Encounter->GetSpawnedUnits()) CancelledUnits.Add(Unit);
+                        Test->TestTrue(TEXT("여러 프레임에 걸쳐 유닛을 생성했다"), SpawnFrames > 1);
+                        Test->TestTrue(TEXT("적이 모두 생성되기 전에 취소한다"), UnitCount < PartySize + PreviewClasses.Num());
+                        Test->TestTrue(TEXT("준비 중인 전투를 취소한다"), Run->AbortEncounter());
+                    }
                 }
+                else LoadingPeak = FMath::Max(LoadingPeak, Interval);
                 return;
             }
             const ACombatRoundCoordinator* Round = Controller->GetRoundCoordinator();
             if (Run->GetPhase() != ERunPhase::Combat || !Run->HasCombatCheckpoint()
                 || !IsValid(Round)
                 || !Round->IsAutoBattle()) return;
-            if (CombatReady == 0.0) CombatReady = Now;
+            if (CombatReady == 0.0)
+            {
+                CombatReady = Now;
+                CheckpointFrame = Interval;
+            }
             const FCombatRoundView& View = Round->GetView();
             if (View.Phase != ECombatRoundPhase::Resolving) return;
             for (const FCombatRoundUnitView& Unit : View.Units)
@@ -904,9 +927,34 @@ namespace StandaloneEntry
             {
                 return End(TEXT("측정 중 플레이어 또는 진행 상태가 바뀌었습니다."));
             }
+            if (bAbortRequested && !bRetried)
+            {
+                if (Run->GetPhase() != ERunPhase::Map) return End(TEXT("유닛 생성 도중 취소 후 지도로 돌아오지 못했습니다."));
+                const AGameplayGameModeBase* Mode = Controller->GetWorld()->GetAuthGameMode<AGameplayGameModeBase>();
+                const AEncounterManager* Encounter = Mode ? Mode->GetEncounterManager() : nullptr;
+                if (!Encounter) return End(TEXT("전투 취소 후 인카운터 관리자가 사라졌습니다."));
+                if (!Encounter->GetSpawnedUnits().IsEmpty() || Controller->IsEncounterPresentationTransitioning()) return false;
+                for (const TWeakObjectPtr<AUnitBase>& Unit : CancelledUnits) Test->TestFalse(TEXT("취소한 유닛 액터를 제거했다"), Unit.IsValid());
+                Test->TestFalse(TEXT("취소한 전투의 체크포인트가 없다"), Run->HasCombatCheckpoint());
+                Test->TestFalse(TEXT("취소한 전투에 입력할 수 없다"), Controller->IsCombatInputEnabled());
+                FText Error;
+                const URunSaveGame* Saved = Cast<URunSaveGame>(FRunCheckpointStorage::Load(Slot, Error));
+                Test->TestTrue(TEXT("취소 후 저장도 지도 상태다"), Saved && Saved->Phase == ERunPhase::Map);
+                SpawnBudget.Reset();
+                Test->TestTrue(TEXT("지도로 복귀한 뒤 진행 명령을 허용한다"), Controller->CanIssueRunCommands());
+                Test->TestTrue(TEXT("취소한 노드를 다시 선택할 수 있다"), Run->CanStartNode(TEXT("TargetCombat_01")));
+                bRetried = true;
+                SpawnFrames = 0;
+                SpawnedCount = 0;
+                Controller->RequestStartNode(TEXT("TargetCombat_01"), RunPveDifficulty::GetMediumTag());
+                if (Run->GetPhase() != ERunPhase::Preparing) return End(TEXT("취소한 노드에 다시 진입하지 못했습니다."));
+                return false;
+            }
             if (Run->GetPhase() != ERunPhase::Preparing && Run->GetPhase() != ERunPhase::Combat) return End(TEXT("첫 행동 전에 전투 준비가 중단되었습니다. ") + Run->GetSaveError().ToString());
+            if (Scenario == EScenario::PveCancelSpawn && !bRetried
+                && Run->GetPhase() == ERunPhase::Combat) return End(TEXT("생성 도중 취소하기 전에 전투가 시작됐습니다."));
             if (FirstAction == 0.0) return false;
-            if (!bSawSpawnFrame) return End(TEXT("유닛 생성과 첫 체크포인트 저장이 별도 프레임으로 나뉘지 않았습니다."));
+            if (!SpawnFrames) return End(TEXT("유닛 생성과 첫 체크포인트 저장이 별도 프레임으로 나뉘지 않았습니다."));
             const AGameplayGameModeBase* Mode = Controller->GetWorld()->GetAuthGameMode<AGameplayGameModeBase>();
             if (!Mode || !Mode->GetEncounterManager()) return End(TEXT("첫 전투 출전자를 확인할 수 없습니다."));
             TArray<FSoftClassPath> SpawnedClasses;
@@ -915,6 +963,9 @@ namespace StandaloneEntry
                 if (IsValid(Unit) && Unit->GetTeam() == ETeam::Enemy) SpawnedClasses.Add(FSoftClassPath(Unit->GetClass()));
             }
             if (PreviewClasses.IsEmpty() || SpawnedClasses != PreviewClasses) return End(TEXT("중급 카드와 실제 적의 종류 또는 배치 순서가 다릅니다."));
+            if (bRetried) return End();
+            Test->AddInfo(FString::Printf(TEXT("[StandalonePVE] LoadingPeakMs=%.2f SpawnPeakMs=%.2f CheckpointFrameMs=%.2f SpawnFrames=%d Units=%d"),
+                LoadingPeak * 1000.0, SpawnPeak * 1000.0, CheckpointFrame * 1000.0, SpawnFrames, SpawnedCount));
             Test->AddInfo(FString::Printf(TEXT("[StandalonePVE] RequestToFirstActionSyncLoads=%d"), SyncLoads.Num()));
             if (!SyncLoads.IsEmpty()) Test->AddInfo(TEXT("[StandalonePVE] EntryPackages=") + FString::Join(SyncLoads, TEXT(", ")));
             Test->AddInfo(FString::Printf(TEXT("[StandalonePVE] EntryMs=%.2f FirstActionMs=%.2f EntryPeakFrameMs=%.2f ActionPeakFrameMs=%.2f Frames=%d Skill=%s"),
@@ -964,7 +1015,15 @@ namespace StandaloneEntry
         FDelegateHandle FrameHandle;
         FDelegateHandle SyncLoadHandle;
         TArray<FString> SyncLoads;
-        bool bSawSpawnFrame = false;
+        int32 SpawnedCount = 0;
+        TOptional<FScopedCVar<float>> SpawnBudget;
+        TArray<TWeakObjectPtr<AUnitBase>> CancelledUnits;
+        bool bAbortRequested = false;
+        bool bRetried = false;
+        int32 SpawnFrames = 0;
+        double LoadingPeak = 0.0;
+        double SpawnPeak = 0.0;
+        double CheckpointFrame = 0.0;
         double Started = FPlatformTime::Seconds();
         double Requested = 0.0;
         double LastFrame = 0.0;
@@ -1019,6 +1078,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStandalonePveEntryTest, "ProjectA.Standalone.P
 bool FStandalonePveEntryTest::RunTest(const FString& Parameters)
 {
     return StandaloneEntry::Start(*this, StandaloneEntry::EScenario::PveEntry);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStandalonePveCancelSpawnTest, "ProjectA.Standalone.PveCancelSpawn", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FStandalonePveCancelSpawnTest::RunTest(const FString& Parameters)
+{
+    return StandaloneEntry::Start(*this, StandaloneEntry::EScenario::PveCancelSpawn);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStandaloneTownInterfaceTest, "ProjectA.Standalone.TownInterface", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
