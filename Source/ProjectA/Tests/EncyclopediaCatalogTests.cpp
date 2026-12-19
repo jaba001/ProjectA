@@ -1,4 +1,5 @@
 #include "Misc/AutomationTest.h"
+#include "Combat/Round/CombatAIPlanning.h"
 #include "Combat/Round/CombatStatusSettings.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
@@ -24,11 +25,25 @@ bool FEncyclopediaRunFlowTest::RunTest(const FString& Parameters)
     const FEncyclopediaEntry* RunFlow = Entries.FindByPredicate([](const FEncyclopediaEntry& Entry) { return Entry.Category == EEncyclopediaCategory::Run && Entry.Title.ToString() == TEXT("모험의 진행과 저장"); });
     if (!TestNotNull(TEXT("The Run tab explains how a Run proceeds"), RunFlow)) return false;
     const FString Body = RunFlow->Body.ToString();
-    TestTrue(TEXT("The entry states the PvP win goal of the Run rules"), Body.Contains(FString::Printf(TEXT("%d묶음"), FRunTargetState::PvpWinGoal)) && Body.Contains(FString::Printf(TEXT("%d승"), FRunTargetState::PvpWinGoal)));
+    TestTrue(TEXT("여정의 시작 구간 수와 PvP 승리 목표를 표시한다"), Body.Contains(FString::Printf(TEXT("%d개 구간"), FRunTargetState::PvpWinGoal))
+        && Body.Contains(FString::Printf(TEXT("%d승"), FRunTargetState::PvpWinGoal)));
     TestTrue(TEXT("The entry states the base life count of the Run rules"), Body.Contains(FString::Printf(TEXT("목숨은 %d개"), FRunTargetState::BaseLives)));
     TestTrue(TEXT("The entry covers the town quest"), Body.Contains(TEXT("퀘스트")));
     TestTrue(TEXT("The entry covers the tier a lost PvP adds"), Body.Contains(TEXT("추가 구간")));
-    TestTrue(TEXT("The entry covers the wipe that ends the Run"), Body.Contains(TEXT("Run이 끝납니다")));
+    TestTrue(TEXT("목숨이 없을 때 전멸하면 여정이 종료된다"), Body.Contains(TEXT("목숨이 없을 때 전멸하면 여정이 끝납니다")));
+    int32 PartyBudgets = 0;
+    for (const FEncyclopediaEntry& Entry : Entries)
+    {
+        if (Entry.Category != EEncyclopediaCategory::Run) continue;
+        const FString Description = Entry.Body.ToString();
+        if (Entry.Title.ToString().StartsWith(TEXT("PvE 난이도 ")) && Description.Contains(TEXT("총 HP")))
+        {
+            ++PartyBudgets;
+            TestTrue(TEXT("파티 규모와 무관한 적 체력 기준을 안내한다"), Description.Contains(TEXT("파티 인원에 관계없이")));
+        }
+        TestFalse(TEXT("제거된 스킬 상점과 과거 회복 소모품 안내가 없다"), Description.Contains(TEXT("스킬 상점")) || Description.Contains(TEXT("회복 소모품")));
+    }
+    TestEqual(TEXT("하·중 난이도의 총 HP 안내를 확인했다"), PartyBudgets, 2);
     TestFalse(TEXT("No format placeholder is left unfilled"), Body.Contains(TEXT("{")));
     return true;
 }
@@ -64,7 +79,12 @@ bool FEncyclopediaAutoBattleTextTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Chill lasts its pulse count from the next pulse"), FindBody(EEncyclopediaCategory::Statuses, TEXT("냉각")).Contains(TEXT("펄스 4회(20초)")));
     // A duration of N boundaries is removed by the (N + 1)th pulse after the hit.
     // 지속시간 N은 부여 후 (N + 1)번째 펄스에 제거됩니다.
-    TestTrue(TEXT("Bleed is removed by the pulse after its duration"), FindBody(EEncyclopediaCategory::Statuses, TEXT("출혈")).Contains(TEXT("4번째 상태 펄스")));
+    const FString Bleeding = FindBody(EEncyclopediaCategory::Statuses, TEXT("출혈"));
+    TestTrue(TEXT("출혈 피해의 시점과 지속시간을 함께 표시한다"), Bleeding.Contains(TEXT("공격 스킬을 시작")) && Bleeding.Contains(TEXT("4번째 상태 펄스")));
+    TestTrue(TEXT("출혈 피해 후 수치가 감소한다"), Bleeding.Contains(TEXT("출혈이 1씩")));
+    const FString Timing = FindBody(EEncyclopediaCategory::Formulas, TEXT("행동 시각 공식"));
+    const FString Threshold = FText::AsNumber(CombatAIPlanning::AllyDangerRatio * 100.f).ToString() + TEXT("%");
+    TestTrue(TEXT("자동 전투에서 지원 스킬을 우선하는 체력 기준을 표시한다"), Timing.Contains(Threshold));
     const FString ShockBody = FindBody(EEncyclopediaCategory::Statuses, TEXT("감전"));
     TestTrue(TEXT("Shock can discharge until the pulse after its duration"), ShockBody.Contains(TEXT("6번째 상태 펄스")));
     TestTrue(TEXT("Shock uses the current position at impact"), ShockBody.Contains(TEXT("피격 순간")) && ShockBody.Contains(TEXT("반경 1m")));

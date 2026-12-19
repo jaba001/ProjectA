@@ -53,6 +53,14 @@ bool FStartupLoadingScreenTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("시작 화면에 문장 표시"), Screen.bShowWidgetOverlay && Widget
         && HasStartupEmblem(*Widget, Ring.CenterImage));
     TestNull(TEXT("일반 이동 화면에 시작 문장 없음"), Settings->DefaultLoadingScreen.LoadingWidget.CircularThrobberSettings.CenterImage.GetResourceObject());
+    const TArray<FText>& Tips = Settings->DefaultLoadingScreen.TipWidget.TipText;
+    TestTrue(TEXT("마을에서 장비를 바꾸는 방법을 안내한다"), Tips.ContainsByPredicate([](const FText& Tip) { return Tip.ToString().Contains(TEXT("마을에서 I 키로")); }));
+    TestTrue(TEXT("자동 전투를 안내한다"), Tips.ContainsByPredicate([](const FText& Tip) { return Tip.ToString().Contains(TEXT("전투는 자동")); }));
+    for (const FText& Tip : Tips)
+    {
+        const FString Text = Tip.ToString();
+        TestFalse(TEXT("수동 행동 예약이나 상점 전용 장착을 안내하지 않는다"), Text.Contains(TEXT("예약한 이동")) || Text.Contains(TEXT("상점에서 장착")));
+    }
     return true;
 }
 

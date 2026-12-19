@@ -1,6 +1,7 @@
 #include "UI/MainMenu/EncyclopediaCatalog.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Combat/Round/CombatAIPlanning.h"
 #include "Combat/Round/CombatRoundTypes.h"
 #include "Combat/Round/CombatStatusRules.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
@@ -167,7 +168,10 @@ namespace
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Poison", "중독"), NSLOCTEXT("Encyclopedia", "PoisonBody", "상태 펄스마다 화상 다음에 현재 중독 P만큼 피해를 줍니다. 이후 수치를 1 줄이고, 0이면 제거합니다.\n\n피해 = P\n다음 중독 = max(0, P - 1)\n\n예: 중독 3은 추가 부여가 없으면 펄스마다 3 → 2 → 1의 피해를 줍니다."));
         // A duration of N boundaries survives N pulses and is removed by the next one, the (N + 1)th after the hit.
         // 지속시간 N은 펄스 N회를 넘기고 그다음, 곧 부여 후 (N + 1)번째 펄스에 제거됩니다.
-        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Bleed", "출혈"), FText::Format(NSLOCTEXT("Encyclopedia", "BleedBody", "출혈 상태를 표시합니다. 부여한 뒤 {0}번째 상태 펄스에 사라집니다. 현재는 추가 피해를 주지 않습니다."), FText::AsNumber(Tuning.BleedingRounds + 1)));
+        const FText BleedBody = FText::Format(FText::FromString(TEXT("출혈 상태에서 공격 스킬을 시작할 때마다 현재 출혈 수치만큼 피해를 받습니다. 회복이나 보호막을 쓸 때는 출혈 피해를 받지 않습니다.\n\n")
+            TEXT("출혈 피해를 받을 때마다 출혈이 1씩 줄어듭니다. 출혈을 유지하는 장비 효과가 발동하면 수치가 줄지 않습니다.\n\n")
+            TEXT("출혈이 0이 되면 즉시 사라집니다. 수치가 더 이상 바뀌지 않으면 {0}번째 상태 펄스에 사라집니다.")), FText::AsNumber(Tuning.BleedingRounds + 1));
+        Add(Entries, Category, FText::FromString(TEXT("출혈")), BleedBody);
         // Compute the chill example with the combat rule so the text cannot drift from combat.
         // 냉각 예시는 전투 규칙으로 계산해 실제 전투와 어긋나지 않게 합니다.
         TArray<FCombatStatusEntry> ChillExample;
@@ -199,9 +203,17 @@ namespace
             NSLOCTEXT("Encyclopedia", "DamageFormula", "D = (위력 또는 장비 피해 + 힘·지능 보너스) × (1 - 물리 피해 감소)\n물리 피해 감소는 물리 피해에만 곱합니다.\n\n보호막 흡수 = min(현재 보호막, D)\n남은 보호막 = max(0, 현재 보호막 - D)\n남은 HP = max(0, 현재 HP - max(0, D - 현재 보호막))"),
             NSLOCTEXT("Encyclopedia", "DamageShield", "예: HP 100, 보호막 15에서 피해 25를 받으면 보호막 0, HP 90입니다. 보호막은 다시 받으면 더해지며, 모두 소모되거나 전투가 끝날 때까지 유지됩니다.")}));
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Healing", "회복 공식"), NSLOCTEXT("Encyclopedia", "HealingBody", "회복 스킬은 살아 있는 대상에 위력만큼 HP를 더하고 최대 HP에서 제한합니다. 사망자를 회복 스킬로 살릴 수는 없습니다.\n\n회복 후 HP = min(최대 HP, 현재 HP + 회복 위력)\n실제 회복량 = min(회복 위력, 최대 HP - 현재 HP)\n\n예: 최대 HP 100, 현재 HP 90, 회복 25이면 HP 100이며 실제 회복량은 10입니다."));
-        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Timing", "행동 시각 공식"), NSLOCTEXT("Encyclopedia", "TimingBody", "전투가 시작되면 캐릭터의 모든 스킬이 동시에 충전됩니다(충전 5초 스킬은 5초에 완충). 어떤 스킬이든 쓰면 그 캐릭터의 충전이 전부 0이 됩니다. AI는 다친 아군이 있으면 회복·보호막을, 아니면 충전이 가장 긴 공격 스킬을 기다려 씁니다.\n\n발동 시각 = 행동 시작 + 접근 시간 + 선딜\n\n민첩은 근접 스킬의 접근 이동 속도를 높입니다. 투사체나 효과의 판정 대기가 있으면 실제 적중은 발동 이후입니다."));
+        const FText SupportThreshold = FText::AsNumber(CombatAIPlanning::AllyDangerRatio * 100.f);
+        const FText Timing = FText::Format(FText::FromString(TEXT("스킬은 동시에 충전됩니다. 하나를 쓰면 그 캐릭터의 모든 스킬이 다시 충전을 시작합니다.\n\n")
+            TEXT("기본적으로 아군의 HP가 {0}% 이하면 회복이나 보호막을 우선합니다. 동료 보호 성향은 아군이 조금이라도 다치면 지원을 우선합니다. ")
+            TEXT("지원할 필요가 없으면 보통 충전 시간이 가장 긴 공격을 기다립니다. 투구의 전술에 따라 우선순위가 달라질 수 있습니다.\n\n")
+            TEXT("발동 시각 = 행동 시작 + 접근 시간 + 선딜\n\n민첩이 높을수록 근접 공격을 위해 빠르게 접근합니다. 투사체는 발동 후 대상에 닿을 때 적중합니다.")), SupportThreshold);
+        Add(Entries, Category, FText::FromString(TEXT("행동 시각 공식")), Timing);
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "ChainFormula", "연쇄 피해와 투사체"), NSLOCTEXT("Encyclopedia", "ChainFormulaBody", "연쇄 최대 대상 수에는 처음 맞은 대상도 포함합니다. 각 도약의 피해 배율은 누적 적용합니다. 거리와 도약 간격은 스킬별 정보를 확인하세요.\n\n도약 k의 피해 = 기본 위력 × 도약 배율^k (첫 대상 k = 0)\n예: 위력 40, 배율 0.5이면 40 → 20 → 10입니다.\n\n고정 속도의 투사체 예상 이동 시간 = 이동 거리 / 투사체 속도\n이 값은 예상치이며 실제 이동·충돌·대상 위치에 따라 적중 시점이 달라집니다."));
-        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Selection", "장비 부여 스킬의 선택 확률"), NSLOCTEXT("Encyclopedia", "SelectionBody", "장비 종류의 태그 조건, 장비 등급의 스킬 조건, 양수 가중치를 만족한 후보만 부여할 수 있습니다. 새 Run은 적격 후보가 남은 스킬 등급을 먼저 뽑고, 그 등급 안에서 후보를 뽑습니다. 아래 식은 콘텐츠 선택 확률이며 전투 명중 확률이 아닙니다.\n\n등급 확률 = 해당 등급 가중치 / 적격 후보가 남은 등급 가중치 합\n등급 내 후보 확률 = 후보 기본 가중치 / 같은 등급 적격 후보의 기본 가중치 합\n최종 후보 확률 = 등급 확률 × 등급 내 후보 확률\n\n예: 등급 확률 50%, 같은 등급의 후보 가중치 1과 3이면 최종 확률은 12.5%와 37.5%입니다. 중복 없이 여러 개를 부여할 때는 이미 뽑은 후보를 제외하고 다시 계산합니다. 기존 밸런스 버전 0은 등급 추첨 없이 적격 후보의 기본 가중치를 사용합니다."));
+        Add(Entries, Category, FText::FromString(TEXT("장비 부여 스킬의 선택 확률")), FText::FromString(
+            TEXT("스킬을 추첨하는 장비는 종류·등급 조건에 맞고 가중치가 양수인 스킬만 후보가 됩니다. 먼저 등급을 뽑은 뒤 그 안에서 스킬을 뽑습니다. 미리 정해진 액티브와 전투 명중 판정에는 이 확률을 쓰지 않습니다.\n\n")
+            TEXT("등급 확률 = 해당 등급 가중치 ÷ 후보가 남은 등급의 가중치 합\n등급 내 후보 확률 = 후보 가중치 ÷ 같은 등급 후보의 가중치 합\n최종 확률 = 등급 확률 × 등급 내 후보 확률\n\n")
+            TEXT("등급 확률이 50%이고 두 후보의 가중치가 1과 3이면 최종 확률은 각각 12.5%와 37.5%입니다. 중복 없이 여러 개를 뽑을 때는 이미 뽑은 후보를 제외하고 다시 계산합니다.")));
         const FText PveFormula = FText::FromString(TEXT("파티 인원과 관계없이 적 편성·체력·공격력은 4인 기준입니다. 하·중은 기준 HP의 두 배를 반올림해 종별 기본 HP에 비례하여 나눕니다.\n")
             TEXT("상은 가장 튼튼한 적에게 기준 HP를 주고, 다른 종은 기본 HP 비율에 따라 올림합니다.\n")
             TEXT("무리는 종별 HP를 개체끼리 나누고, 단독 강적은 편성 전체의 HP를 갖습니다.\n\n")
@@ -456,21 +468,28 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
             Add(OutEntries, EEncyclopediaCategory::Professions, ProjectALocalization::Content(TEXT("Profession.") + Entry.Key.ToString() + TEXT(".Name"), Entry.Value.DisplayName), Party->GetProfessionDetails(Entry.Key));
         }
         Add(OutEntries, EEncyclopediaCategory::Professions, FText::FromString(TEXT("시작 아이템과 스킬")),
-            FText::FromString(TEXT("직업별로 시작 장비와 기본 능력치를 확인할 수 있습니다. 캐릭터를 만들 때 의상을 바꾸면 선택한 의상 세 부위를 받습니다.\n\n모든 직업은 맨손 공격을 배운 상태로 시작합니다. 무기를 장착하면 해당 무기의 스킬을 사용합니다.")));
+            FText::FromString(TEXT("직업에 따라 시작 무기와 보조 장비가 정해집니다. 캐릭터 생성에서 고른 기본 외형은 장비 칸과 가방을 차지하지 않습니다.\n\n장착한 무기로 쓸 수 있는 스킬이 없으면 맨손으로 공격합니다.")));
     }
     else AddError(OutEntries, EEncyclopediaCategory::Professions, NSLOCTEXT("Encyclopedia", "PartyMissing", "직업 정의를 읽지 못했습니다. 콘텐츠 설치 상태를 확인해 주세요."));
     AddStatuses(OutEntries);
     AddFormulas(OutEntries);
     // The win goal and life count come from the Run rules so this entry cannot drift from them.
     // 목표 승수와 목숨 수는 Run 규칙에서 가져오므로 이 항목이 규칙과 어긋나지 않습니다.
-    Add(OutEntries, EEncyclopediaCategory::Run, NSLOCTEXT("Encyclopedia", "RunFlow", "모험의 진행과 저장"), Join({
-        FText::Format(NSLOCTEXT("Encyclopedia", "RunFlowRoute", "기본 Run은 마을과 전투를 오가는 {0}묶음으로 시작하며 Snapshot PvP에서 {0}승을 거두면 끝납니다. 묶음마다 마을의 퀘스트 NPC에게 몬스터 토벌(PvE)을 받아 퀘스트 게시판의 세 난이도 중 하나를 골라 싸우고, 같은 마을로 돌아와 정비한 뒤 출발 지점에서 Snapshot PvP 전투로 떠납니다."), FText::AsNumber(FRunTargetState::PvpWinGoal)),
-        NSLOCTEXT("Encyclopedia", "RunFlowQuest", "PvE에서 이기면 파티원이 성장하고 생존자가 HP를 회복하며 아이템 세 개 중 하나와 골드를 받습니다. 퀘스트를 받지 않고 출발하면 그 PvE를 전투·보상·성장 없이 건너뛰고 바로 PvP로 갑니다. Snapshot PvP 전투에는 보상이 없습니다. 마을과 상점 진열은 PvP 전투를 치른 뒤에 바뀌며 퀘스트를 다녀오는 동안에는 그대로 유지됩니다."),
-        FText::Format(NSLOCTEXT("Encyclopedia", "RunFlowLives", "기본 목숨은 {0}개입니다. 전멸하면 목숨 1개를 잃고 전원이 최대 HP·MP로 부활합니다. 이때 진 PvE는 보상과 성장 없이, 진 PvP는 승수 없이 넘어가며 진 PvP마다 마지막 묶음을 반복하는 추가 구간이 경로 끝에 하나 생깁니다. 목숨이 없을 때 전멸하면 Run이 끝납니다. 남은 목숨과 PvP 승수는 보유 골드 아래에 표시됩니다."), FText::AsNumber(FRunTargetState::BaseLives)),
-        NSLOCTEXT("Encyclopedia", "RunFlowCombat", "전투는 자동으로 진행되며 파티원과 적 모두 AI가 행동합니다. 마을에서는 상점 건물과 퀘스트 NPC, 출발 지점을 선택해 이용합니다."),
-        NSLOCTEXT("Encyclopedia", "RunFlowSave", "이어하기는 저장된 진행과 생성 결과를 복원합니다. 전투 도중에 종료하면 그 전투를 처음부터 다시 합니다.")}));
-    Add(OutEntries, EEncyclopediaCategory::Run, NSLOCTEXT("Encyclopedia", "Shops", "장비·스킬 상점"), NSLOCTEXT("Encyclopedia", "ShopsBody", "장비 상점에서는 가격과 장착 위치, 부여 스킬을 확인하고 골드로 구매합니다. 기본 상점은 5개 상품을 진열하고 전문 상점은 조건에 맞는 상품을 최대 5개 진열합니다. 재추첨은 화면에 표시된 비용을 지불하며 기존 구매를 되돌리지 않습니다.\n\n새 기본 Run에서는 장비에 부여된 스킬을 사용하며 스킬 상점을 제시하지 않습니다. 이전 Run·명시적인 시험 구성·개발 협동의 스킬 상점은 후보를 선택해 스킬을 습득하는 기존 방식을 유지합니다. 실제 방문의 상품·가격·부여 스킬·비용은 방문 화면에 표시된 저장 결과가 기준입니다."));
-    Add(OutEntries, EEncyclopediaCategory::Run, NSLOCTEXT("Encyclopedia", "Recovery", "회복·부활·소모품"), NSLOCTEXT("Encyclopedia", "RecoveryBody", "회복은 살아 있는 파티원의 HP를 보충하고 부활은 사망한 파티원을 되살립니다. 비용과 회복량은 해당 방문의 화면에서 확인합니다.\n\n회복 소모품은 수량을 따로 보관하며, 스킬로 회복할 때 실제 행동 비용과 수량을 함께 확인합니다. 소모품을 무제한 보유 스킬과 같은 것으로 취급하지 않습니다. 회복 공식과 최대 HP 제한은 전투·공식 탭을 확인하세요."));
+    Add(OutEntries, EEncyclopediaCategory::Run, FText::FromString(TEXT("모험의 진행과 저장")), Join({
+        FText::Format(FText::FromString(TEXT("여정은 {0}개 구간으로 시작합니다. 상대 파티와의 전투에서 {0}승을 거두면 여정에 성공합니다.")), FText::AsNumber(FRunTargetState::PvpWinGoal)),
+        FText::FromString(TEXT("마을에서 퀘스트를 받고 게시판의 세 카드 중 하나를 선택하면 몬스터와 자동으로 전투합니다. 승리하면 파티원이 성장하고 생존자는 HP를 회복합니다. 장비 세 개 중 하나를 고르고 골드도 받습니다.")),
+        FText::FromString(TEXT("퀘스트를 마치면 같은 마을로 돌아옵니다. 퀘스트를 받지 않고 출발하면 해당 구간의 몬스터 전투와 보상, 성장 기회를 건너뜁니다.")),
+        FText::FromString(TEXT("성문으로 출발하면 상대 파티와 PvP 전투를 합니다. PvP에는 장비나 골드 보상이 없습니다. 마을과 상점 진열은 PvP가 끝난 뒤에 바뀝니다.")),
+        FText::Format(FText::FromString(TEXT("시작 목숨은 {0}개입니다. 전멸하면 목숨 하나를 쓰고 전원이 최대 HP와 MP로 부활합니다. PvP에서 지면 마지막 구간을 반복하는 추가 구간이 생깁니다. ")
+            TEXT("목숨이 없을 때 전멸하면 여정이 끝납니다.")), FText::AsNumber(FRunTargetState::BaseLives)),
+        FText::FromString(TEXT("이어하기는 저장된 진행을 복원합니다. 전투 도중 종료하면 그 전투를 처음부터 다시 합니다."))}));
+    Add(OutEntries, EEncyclopediaCategory::Run, FText::FromString(TEXT("장비 상점과 가방")), Join({
+        FText::FromString(TEXT("장비 상점에서는 일반 상품을 최대 5개 진열합니다. 상품을 다시 뽑아도 마을 특산품과 특산품의 판매 상태는 유지됩니다.")),
+        FText::FromString(TEXT("마을에서 I 키로 가방을 열고 장비를 슬롯에 끌어 놓으세요. 가방의 장비를 우클릭하면 버리거나 생존한 파티원에게 전달할 수 있습니다. 판매는 장비 상점에서만 가능합니다."))}));
+    Add(OutEntries, EEncyclopediaCategory::Run, FText::FromString(TEXT("여관·물약·부활")), Join({
+        FText::FromString(TEXT("여관에서 휴식은 HP와 MP 일부를, 명상은 MP 전부를, 치료는 HP 전부를 회복합니다. 직접 조작하는 캐릭터는 마을을 방문할 때 한 번만 이용할 수 있습니다. 퀘스트 복귀 후에도 이용 기록이 유지됩니다.")),
+        FText::FromString(TEXT("물약 상점에서 구입한 물약은 전투 밖에서 가방의 물약 탭을 열어 사용하세요. 살아 있는 자신의 캐릭터만 마실 수 있습니다.")),
+        FText::FromString(TEXT("파티에 생존자가 있으면 마을에 도착할 때 사망한 파티원이 HP 1로 부활합니다. 목숨은 줄지 않고 MP는 그대로입니다."))}));
     FRunItemRarityProbabilityState ItemProbabilities;
     if (RunItemRarityProbabilities::Load(ItemProbabilities, ErrorText))
     {
@@ -505,7 +524,7 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
             const bool bParty = Rule.UsesPartyBudget();
             const FText Scales = FText::Format(FText::FromString(TEXT("속도 ×{0} · 골드 ×{1}")), FText::AsNumber(Rule.SpeedScale), FText::AsNumber(Rule.GoldScale));
             Health.Add(Scales);
-            Health.Add(FText::FromString(bParty ? TEXT("적의 총 HP와 공격 위력은 시작 파티 인원에 따라 달라집니다. 표는 4인 기준입니다.") : TEXT("편성을 나누기 전 가장 튼튼한 적의 HP입니다.")));
+            Health.Add(FText::FromString(bParty ? TEXT("파티 인원에 관계없이 적의 총 HP와 공격 위력은 4인 기준입니다.") : TEXT("편성을 나누기 전 가장 튼튼한 적의 HP입니다.")));
             for (int32 Index = 0; Index < Rule.ReferenceHPByGroup.Num(); ++Index)
             {
                 const float HP = Rule.ReferenceHPByGroup[Index];

@@ -57,7 +57,7 @@ bool CombatPlanValidation::ValidateCommand(const FState& State, const FCombatRou
     if (!Command.SkillId.IsNone() && !Unit->SkillIds.Contains(Command.SkillId)) return Fail(OutError, TEXT("이 유닛에게 부여된 스킬이 아닙니다."));
     const bool bOffering = Skill && CombatSkillVariants::CanOffer(*Skill, Command.TargetUnitId == Unit->UnitId, Unit->CurrentHP, Unit->MaximumHP);
     const int32 MPCost = Skill && !bOffering ? Skill->MPCost : 0;
-    if (Unit->MP < MPCost) return Fail(OutError, TEXT("MP가 부족합니다. MP 비용이 0인 스킬을 선택하거나 물약으로 MP를 회복하세요."));
+    if (Unit->MP < MPCost) return Fail(OutError, TEXT("MP가 부족합니다. 현재 MP로 쓸 수 있는 스킬을 선택하세요. 물약은 전투 밖에서만 사용할 수 있습니다."));
     if (Skill && Unit->Ammo < Skill->AmmoCost) return Fail(OutError, TEXT("화살통의 탄약이 부족합니다."));
     if (!Command.bHasTargetLocation && !Command.TargetLocation.IsZero()) return Fail(OutError, TEXT("지면을 지정할 때만 위치를 전달할 수 있습니다."));
     if (!Skill || Skill->Kind == ECombatRoundSkillKind::Wait) return !Command.bHasTargetLocation || Fail(OutError, TEXT("대기할 때는 지면을 지정할 수 없습니다."));

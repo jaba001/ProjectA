@@ -386,7 +386,8 @@ void UCharacterInventoryPanel::RefreshCategories()
         const FRunItemDefinition& Item = DisplayedMember.Items[ItemIndex];
         for (FInventoryDisplayCategory& Category : Categories)
         {
-            if (Category.bPotions || (!Category.Query.IsEmpty() && !Category.Query.Matches(Item.Tags))) continue;
+            if (Category.bPotions
+                || (!Category.Query.IsEmpty() && !Category.Query.Matches(Item.Tags))) continue;
             Category.ItemIndices.Add(ItemIndex);
         }
     }
@@ -422,7 +423,11 @@ void UCharacterInventoryPanel::RebuildList()
         {
             if (const FRunPotionDefinition* Potion = DisplayedPotions.FindByPredicate([&Stack](const FRunPotionDefinition& Candidate) { return Candidate.PotionId == Stack.PotionId; })) AddPotion(*Potion, Stack.Quantity);
         }
-        if (DisplayedMember.Potions.IsEmpty()) AddText(PotionList, DisplayedPotions.IsEmpty() ? NSLOCTEXT("RunPotion", "LegacyRun", "이 저장에는 물약이 없습니다. 새 Run에서 이용할 수 있습니다.") : NSLOCTEXT("RunPotion", "EmptyBag", "보유한 물약이 없습니다. 물약 상점에서 구매할 수 있습니다."), 16);
+        if (DisplayedMember.Potions.IsEmpty())
+        {
+            const FText Empty = FText::FromString(DisplayedPotions.IsEmpty() ? TEXT("이 여정에서는 물약을 사용할 수 없습니다. 새 여정에서 이용하세요.") : TEXT("보유한 물약이 없습니다. 물약 상점에서 구매할 수 있습니다."));
+            AddText(PotionList, Empty, 16);
+        }
     }
     const bool bEmptyItems = !bPotions && Selected.ItemIndices.IsEmpty()
         && DisplayedMember.bCreated;

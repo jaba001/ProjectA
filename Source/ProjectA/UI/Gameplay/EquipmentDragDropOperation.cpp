@@ -7,9 +7,11 @@
 bool FEquipmentDropRequest::CanDrop(const AGameplayPlayerController* Controller, const FRunPartyMember& Member, bool bCanChange, const UEquipmentDragDropOperation* Operation, FGameplayTag TargetSlot, FText& Error)
 {
     if (!Operation) return false;
-    if (!Controller || !bCanChange || Controller->IsEquipmentChangePending())
+    if (!Controller
+        || !bCanChange
+        || Controller->IsEquipmentChangePending())
     {
-        Error = NSLOCTEXT("Equipment", "ChangeUnavailable", "지금은 장비를 변경할 수 없습니다. 상점에서 변경할 수 있습니다.");
+        Error = FText::FromString(Controller && Controller->IsEquipmentChangePending() ? TEXT("장비 변경을 저장하고 있습니다.") : TEXT("지금은 장비를 변경할 수 없습니다. 마을에서 가방을 열어 장비를 변경하세요."));
         return false;
     }
     if (!Member.CharacterId.IsValid() || Operation->CharacterId != Member.CharacterId)

@@ -786,7 +786,7 @@ bool UCharacterCreationWidget::InitializeDetailPanel()
         }
         if (AppearanceFields[Index].Id == &FCharacterAppearanceSelection::HelmetId)
         {
-            Row.Controls->SetToolTipText(FText::FromString(TEXT("외형 전용 투구입니다. 전투 중 투구를 장착하면 장비가 보이고, 벗으면 이 외형으로 돌아옵니다.")));
+            Row.Controls->SetToolTipText(FText::FromString(TEXT("외형 전용 투구입니다. 마을에서 머리 장비를 착용하면 장비가 보이고, 벗으면 이 외형으로 돌아옵니다.")));
         }
         Previous->BindAction(FSimpleDelegate::CreateUObject(this, &UCharacterCreationWidget::ChangeAppearanceOption, Index, -1));
         Next->BindAction(FSimpleDelegate::CreateUObject(this, &UCharacterCreationWidget::ChangeAppearanceOption, Index, 1));
