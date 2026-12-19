@@ -48,10 +48,17 @@ bool FRunParticipationValidationTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Host character remains Human"), URunParticipationLibrary::ResolveControlMode(Participation, Identity, Members, Members[0].CharacterId, Mode, Error) && Mode == EPartyControlMode::Human);
     Members[0].CurrentHP = 0.0f;
     TestTrue(TEXT("Death does not remove a Human participant from the approved roster"), URunParticipationLibrary::Validate(Participation, Identity, Members, Error) && Participation.HumanParticipants.Contains(Identity.HostAccountId));
+    FRunControlModes Modes;
+    if (!TestTrue(TEXT("사망한 원주인과 이탈한 동료를 함께 판정"), URunParticipationLibrary::ResolveControlModes(Participation, Identity, Members, Modes, Error))) return false;
+    TestEqual(TEXT("생성한 캐릭터마다 조작 방식 하나"), Modes.Num(), 2);
+    TestTrue(TEXT("사망한 호스트의 인간 조작 유지"), Modes.Contains(Members[0].CharacterId) && Modes[Members[0].CharacterId] == EPartyControlMode::Human);
+    TestTrue(TEXT("싱글 선택 표시가 있는 이탈자는 AI 유지"), Modes.Contains(Members[1].CharacterId) && Modes[Members[1].CharacterId] == EPartyControlMode::ServerAI);
     Members = OriginalMembers;
     FRunParticipationData Invalid = Participation;
     const FRunAccountId DuplicateHuman = Invalid.HumanParticipants[0];
     Invalid.HumanParticipants.Add(DuplicateHuman);
+    TestFalse(TEXT("중복 참가자의 조작 방식 일괄 조회 거절"), URunParticipationLibrary::ResolveControlModes(Invalid, Identity, Members, Modes, Error));
+    TestTrue(TEXT("검증 실패 시 직전 조작 방식도 폐기"), Modes.IsEmpty() && !Error.IsEmpty());
     TestFalse(TEXT("Duplicate Human entries are rejected"), URunParticipationLibrary::Validate(Invalid, Identity, Members, Error));
     Invalid = Participation;
     Invalid.HumanParticipants[0] = Identity.OriginalParticipants[1].AccountId;

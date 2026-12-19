@@ -78,15 +78,17 @@ namespace
     TArray<FGuid> ResolveHumanCharacters(const FRunIdentityData& Identity, const FRunParticipationData& Participation, const TArray<FRunPartyMember>& Members, bool bManaged)
     {
         TArray<FGuid> Recipients;
+        FRunControlModes Modes;
+        FText Error;
+        if (bManaged && !URunParticipationLibrary::ResolveControlModes(Participation, Identity, Members, Modes, Error)) return {};
         const bool bSinglePlayer = !bManaged && Identity.HasSingleLocalParticipant();
         for (const FRunPartyMember& Member : Members)
         {
             if (!Member.bCreated || !Member.bHasSkillLoadout || !Member.CharacterId.IsValid() || Member.OwnerAccountId.IsEmpty() || (bSinglePlayer && !Member.bPlayerControlled)) continue;
             if (bManaged)
             {
-                EPartyControlMode Mode = EPartyControlMode::ServerAI;
-                FText Error;
-                if (!URunParticipationLibrary::ResolveControlMode(Participation, Identity, Members, Member.CharacterId, Mode, Error) || Mode != EPartyControlMode::Human) continue;
+                const EPartyControlMode* Mode = Modes.Find(Member.CharacterId);
+                if (!Mode || *Mode != EPartyControlMode::Human) continue;
             }
             Recipients.Add(Member.CharacterId);
         }
@@ -495,7 +497,7 @@ namespace
 
     // Combat-checkpoint checks: frozen enemy roster and player HP/MP/consumables/skills/control mode.
     // 전투 체크포인트 검사: 고정 적 편성과 아군 HP/MP/소모품/스킬/조작 방식을 대조합니다.
-    bool ValidateSaveCombat(const URunSaveGame* Save, const FRunSaveFormat& Format, FText& OutError)
+    bool ValidateSaveCombat(const URunSaveGame* Save, const FRunSaveFormat& Format, const FRunControlModes& Modes, FText& OutError)
     {
         const bool bManaged = Format.bManaged;
         const FCombatCheckpointData& Checkpoint = Save->CombatCheckpoint;
@@ -575,10 +577,11 @@ namespace
                     OutError = NSLOCTEXT("RunCheckpoint", "PartySkills", "전투 체크포인트와 캐릭터의 습득 스킬이 일치하지 않습니다.");
                     return false;
                 }
-                EPartyControlMode ExpectedMode = EPartyControlMode::Human;
-                if (bManaged && (!URunParticipationLibrary::ResolveControlMode(Save->Participation, Save->Identity, Save->Party, Unit.CharacterId, ExpectedMode, OutError) || Unit.PartyControlMode != ExpectedMode))
+                if (!bManaged) continue;
+                const EPartyControlMode* ExpectedMode = Modes.Find(Unit.CharacterId);
+                if (!ExpectedMode || Unit.PartyControlMode != *ExpectedMode)
                 {
-                    OutError = NSLOCTEXT("RunCheckpoint", "ManagedMode", "전투 조작 방식이 관리 Run의 영구 참여 상태와 일치하지 않습니다.");
+                    OutError = FText::FromString(TEXT("저장된 전투 조작 방식이 현재 협동 참가 상태와 일치하지 않습니다."));
                     return false;
                 }
             }
@@ -645,11 +648,12 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
     }
     const bool bManaged = Format.bManaged;
     const FRunParticipationData EmptyParticipation;
+    FRunControlModes Modes;
     if (bManaged)
     {
         if (Save->Identity.Origin != ERunIdentityOrigin::LocalDevelopment || Save->Identity.SchemaVersion != URunIdentityLibrary::CurrentSchemaVersion || Save->Identity.OriginalParticipants.Num() < 2) return false;
         FText ParticipationError;
-        if (!URunParticipationLibrary::Validate(Save->Participation, Save->Identity, Save->Party, ParticipationError))
+        if (!URunParticipationLibrary::ResolveControlModes(Save->Participation, Save->Identity, Save->Party, Modes, ParticipationError))
         {
             OutError = ParticipationError;
             return false;
@@ -665,7 +669,9 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
         return false;
     }
     FText IdentityError;
-    if (!URunIdentityLibrary::ValidateIdentity(Save->Identity, Save->Party, IdentityError))
+    // Managed controls already validate the identity and every original owner.
+    // 협동 조작 방식을 확정할 때 이미 신원과 모든 원래 소유자를 검증합니다.
+    if (!bManaged && !URunIdentityLibrary::ValidateIdentity(Save->Identity, Save->Party, IdentityError))
     {
         OutError = IdentityError;
         return false;
@@ -696,7 +702,7 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
     {
         return false;
     }
-    if (bCombat && !ValidateSaveCombat(Save, Format, OutError)) return false;
+    if (bCombat && !ValidateSaveCombat(Save, Format, Modes, OutError)) return false;
     bValid = true;
     OutError = FText::GetEmpty();
     return true;
@@ -1295,11 +1301,20 @@ bool URunStateSubsystem::ResumeManagedRun(const FRunAuthorityStamp& ExpectedStam
     Save->Participation = NextParticipation;
     if (Save->Phase == ERunPhase::Combat)
     {
+        FRunControlModes Modes;
+        if (!URunParticipationLibrary::ResolveControlModes(NextParticipation, NextIdentity, Save->Party, Modes, OutError)) return false;
         Save->CombatCheckpoint.Identity = NextIdentity;
         for (FCombatCheckpointUnit& Unit : Save->CombatCheckpoint.Units)
         {
-            if (Unit.Team == ETeam::Player && !URunParticipationLibrary::ResolveControlMode(NextParticipation, NextIdentity, Save->Party, Unit.CharacterId, Unit.PartyControlMode, OutError)) return false;
-            if (Unit.Team == ETeam::Player && Unit.PartyControlMode == EPartyControlMode::ServerAI)
+            if (Unit.Team != ETeam::Player) continue;
+            const EPartyControlMode* Mode = Modes.Find(Unit.CharacterId);
+            if (!Mode)
+            {
+                OutError = FText::FromString(TEXT("원래 파티에 없는 캐릭터의 조작 상태를 조회할 수 없습니다."));
+                return false;
+            }
+            Unit.PartyControlMode = *Mode;
+            if (Unit.PartyControlMode == EPartyControlMode::ServerAI)
             {
                 FCombatCheckpointRoundPlan* Plan = Save->CombatCheckpoint.RoundPlans.FindByPredicate([&Unit](const FCombatCheckpointRoundPlan& Entry) { return Entry.UnitId == Unit.RoundUnitId; });
                 if (!Plan) return false;

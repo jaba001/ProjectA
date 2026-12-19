@@ -73,6 +73,26 @@ bool URunParticipationLibrary::Validate(const FRunParticipationData& Participati
     return true;
 }
 
+namespace
+{
+    EPartyControlMode ResolveOwnerMode(const FRunParticipationData& Participation, const FRunPartyMember& Member)
+    {
+        return Participation.HumanParticipants.Contains(Member.OwnerAccountId) ? EPartyControlMode::Human : EPartyControlMode::ServerAI;
+    }
+}
+
+bool URunParticipationLibrary::ResolveControlModes(const FRunParticipationData& Participation, const FRunIdentityData& Identity, const TArray<FRunPartyMember>& Members,
+    FRunControlModes& OutModes, FText& OutError)
+{
+    OutModes.Reset();
+    if (!Validate(Participation, Identity, Members, OutError)) return false;
+    for (const FRunPartyMember& Member : Members)
+    {
+        if (Member.bCreated) OutModes.Add(Member.CharacterId, ResolveOwnerMode(Participation, Member));
+    }
+    return true;
+}
+
 bool URunParticipationLibrary::ResolveControlMode(const FRunParticipationData& Participation, const FRunIdentityData& Identity, const TArray<FRunPartyMember>& Members, FGuid CharacterId, EPartyControlMode& OutMode, FText& OutError)
 {
     if (!Validate(Participation, Identity, Members, OutError))
@@ -85,7 +105,7 @@ bool URunParticipationLibrary::ResolveControlMode(const FRunParticipationData& P
         OutError = NSLOCTEXT("RunParticipation", "Character", "원래 파티에 없는 캐릭터의 조작 상태를 조회할 수 없습니다.");
         return false;
     }
-    OutMode = Participation.HumanParticipants.Contains(Member->OwnerAccountId) ? EPartyControlMode::Human : EPartyControlMode::ServerAI;
+    OutMode = ResolveOwnerMode(Participation, *Member);
     return true;
 }
 

@@ -7,6 +7,8 @@
 #include "Game/Run/RunTypes.h"
 #include "RunParticipationLibrary.generated.h"
 
+using FRunControlModes = TMap<FGuid, EPartyControlMode, TInlineSetAllocator<4>>;
+
 UCLASS()
 class PROJECTA_API URunParticipationLibrary : public UBlueprintFunctionLibrary
 {
@@ -25,6 +27,10 @@ public:
     // 구조 검증은 계정 인증이나 재개·시작·복귀 정책의 승인을 대신하지 않습니다.
     UFUNCTION(BlueprintCallable, Category = "Run|Participation")
     static bool Validate(const FRunParticipationData& Participation, const FRunIdentityData& Identity, const TArray<FRunPartyMember>& Members, FText& OutError);
+
+    // Validate a cooperative roster once per operation. A failed request must never leave stale permissions.
+    // 협동 참여 명단을 한 작업에서 한 번만 검증하고 실패하면 이전 조작 권한을 남기지 않습니다.
+    static bool ResolveControlModes(const FRunParticipationData& Participation, const FRunIdentityData& Identity, const TArray<FRunPartyMember>& Members, FRunControlModes& OutModes, FText& OutError);
 
     static bool ResolveControlMode(const FRunParticipationData& Participation, const FRunIdentityData& Identity, const TArray<FRunPartyMember>& Members, FGuid CharacterId, EPartyControlMode& OutMode, FText& OutError);
 
