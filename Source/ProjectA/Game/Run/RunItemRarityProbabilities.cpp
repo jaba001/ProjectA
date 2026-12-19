@@ -7,7 +7,6 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/Csv/CsvParser.h"
-#include "Types/GameplayTagCandidateSelection.h"
 #include "Types/ProjectACsv.h"
 #include "Types/ProjectATextValidation.h"
 
@@ -57,15 +56,14 @@ namespace
 
     // Share eligibility between selection, specialized stock size and frozen-stock validation.
     // 추첨·전문 상점 상품 수·저장된 진열 검증에서 같은 적격 조건을 사용합니다.
-    bool BuildSelectionData(const TArray<FRunItemDefinition>& Catalog, const FRunItemRarityProbabilityState& State, const FGameplayTagQuery& Query, TArray<FGameplayTagWeightedCandidate>& OutCandidates, TArray<int32>& OutEligibleIndices, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules, bool bRequireEquipment)
+    bool GatherEligible(const TArray<FRunItemDefinition>& Catalog, const FRunItemRarityProbabilityState& State, const FGameplayTagQuery& Query,
+        FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules, bool bRequireEquipment, TFunctionRef<void(int32, int32, FGameplayTagWeightedCandidate&&)> Add)
     {
         if (!RunItemRarityProbabilities::Validate(State, OutError) || (WeaponSkillRules && !RunWeaponSkillRules::Validate(*WeaponSkillRules, OutError))) return false;
         OutError = NSLOCTEXT("ItemRarityProbabilities", "InvalidCatalog", "등급별 추첨에는 유효한 원본 아이템 카탈로그와 양수 선택 개수가 필요합니다.");
         if (Catalog.IsEmpty()) return false;
         TSet<RunItemShopCatalog::FCatalogItemKey> Keys;
         Keys.Reserve(Catalog.Num());
-        OutCandidates.Reserve(Catalog.Num());
-        OutEligibleIndices.Reserve(Catalog.Num());
         for (int32 Index = 0; Index < Catalog.Num(); ++Index)
         {
             const FRunItemDefinition& Item = Catalog[Index];
@@ -73,19 +71,20 @@ namespace
             bool bDuplicate = false;
             Keys.Add(RunItemShopCatalog::GetCatalogItemKey(Item), &bDuplicate);
             if (bDuplicate) return false;
-            const FRunItemRarityProbability* Rarity = State.Entries.FindByPredicate([&Item](const FRunItemRarityProbability& Entry) { return Entry.RarityTag == Item.CatalogRarityTag; });
-            if (State.SchemaVersion == 1 && !Rarity) return false;
-            FGameplayTagWeightedCandidate& Candidate = OutCandidates.AddDefaulted_GetRef();
-            Candidate.Tags = Item.Tags;
-            if (State.SchemaVersion == 1) Candidate.Tags.AddTag(Item.CatalogRarityTag);
-            Candidate.BaseWeight = WeaponSkillRules && WeaponSkillRules->SchemaVersion == 1 && !RunWeaponSkillRules::CanGenerate(Item, *WeaponSkillRules) ? 0.0f : 1.0f;
-            if (bRequireEquipment && !URunEquipmentCatalog::Get().ResolveProfile(Item)) Candidate.BaseWeight = 0.0f;
+            const int32 Grade = State.Entries.IndexOfByPredicate([&Item](const FRunItemRarityProbability& Entry) { return Entry.RarityTag == Item.CatalogRarityTag; });
+            if (State.SchemaVersion == 1 && Grade == INDEX_NONE) return false;
+            if (Grade != INDEX_NONE && State.Entries[Grade].ProbabilityBasisPoints == 0) continue;
             // Keep older untagged catalogs eligible while reserving specialties and drops for their own sources.
             // 이전의 획득 태그 없는 카탈로그는 유지하고 특산품과 전리품은 전용 경로로 분리합니다.
-            if (Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag()) || Item.Tags.HasTag(RunItemCatalog::GetMonsterUniqueTag())) Candidate.BaseWeight = 0.0f;
-            if (Candidate.BaseWeight > 0.0f
-                && (!Rarity || Rarity->ProbabilityBasisPoints > 0)
-                && (Query.IsEmpty() || Query.Matches(Candidate.Tags))) OutEligibleIndices.Add(Index);
+            if (Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag()) || Item.Tags.HasTag(RunItemCatalog::GetMonsterUniqueTag())) continue;
+            FGameplayTagWeightedCandidate Candidate;
+            Candidate.Tags = Item.Tags;
+            if (Grade != INDEX_NONE) Candidate.Tags.AddTag(Item.CatalogRarityTag);
+            if (!Query.IsEmpty() && !Query.Matches(Candidate.Tags)) continue;
+            if (bRequireEquipment && !URunEquipmentCatalog::Get().ResolveProfile(Item)) continue;
+            if (WeaponSkillRules && WeaponSkillRules->SchemaVersion == 1
+                && !RunWeaponSkillRules::CanGenerate(Item, *WeaponSkillRules)) continue;
+            Add(Index, Grade, MoveTemp(Candidate));
         }
         OutError = FText::GetEmpty();
         return true;
@@ -158,68 +157,93 @@ bool RunItemRarityProbabilities::GetEligibleShopTags(const FRunItemShopState& Sh
 {
     // Keep one entry per eligible item, including equal tag sets, to preserve stock capacity.
     // 같은 태그 조합의 상품도 진열 가능 수량에 각각 포함되도록 상품 단위로 유지합니다.
-    TArray<FGameplayTagWeightedCandidate> Candidates;
-    TArray<int32> EligibleIndices;
-    if (!BuildSelectionData(Shop.Catalog, Shop.RarityProbabilities, FGameplayTagQuery(), Candidates, EligibleIndices, OutError, WeaponSkillRules, false)) return false;
-    OutTags.Reset(EligibleIndices.Num());
-    for (int32 Index : EligibleIndices) OutTags.Add(MoveTemp(Candidates[Index].Tags));
+    TArray<FGameplayTagContainer> Tags;
+    Tags.Reserve(Shop.Catalog.Num());
+    const auto Add = [&Tags](int32, int32, FGameplayTagWeightedCandidate&& Candidate)
+    {
+        Tags.Add(MoveTemp(Candidate.Tags));
+    };
+    if (!GatherEligible(Shop.Catalog, Shop.RarityProbabilities, FGameplayTagQuery(), OutError, WeaponSkillRules, false, Add)) return false;
+    OutTags = MoveTemp(Tags);
     return true;
 }
 
-bool RunItemRarityProbabilities::GetEligibleIndices(const TArray<FRunItemDefinition>& Catalog, const FRunItemRarityProbabilityState& State, const FGameplayTagQuery& Query, TArray<int32>& OutIndices, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules, bool bRequireEquipment)
+bool RunItemRarityProbabilities::GetEligibleIndices(const TArray<FRunItemDefinition>& Catalog, const FRunItemRarityProbabilityState& State, const FGameplayTagQuery& Query,
+    TArray<int32>& OutIndices, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules, bool bRequireEquipment)
 {
-    TArray<FGameplayTagWeightedCandidate> Candidates;
     TArray<int32> EligibleIndices;
-    if (!BuildSelectionData(Catalog, State, Query, Candidates, EligibleIndices, OutError, WeaponSkillRules, bRequireEquipment)) return false;
+    EligibleIndices.Reserve(Catalog.Num());
+    const auto Add = [&EligibleIndices](int32 Index, int32, FGameplayTagWeightedCandidate&&)
+    {
+        EligibleIndices.Add(Index);
+    };
+    if (!GatherEligible(Catalog, State, Query, OutError, WeaponSkillRules, bRequireEquipment, Add)) return false;
     OutIndices = MoveTemp(EligibleIndices);
     return true;
 }
 
-bool RunItemRarityProbabilities::Select(const TArray<FRunItemDefinition>& Catalog, const FRunItemRarityProbabilityState& State, const FGameplayTagQuery& Query, int32 Count, bool bAllowDuplicates, FRandomStream& Random, TArray<int32>& OutIndices, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules, bool bRequireEquipment)
+bool RunItemRarityProbabilities::FSelectionPool::Prepare(const TArray<FRunItemDefinition>& Catalog, const FRunItemRarityProbabilityState& State, const FGameplayTagQuery& Query,
+    FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules, bool bRequireEquipment)
 {
-    TArray<FGameplayTagWeightedCandidate> Candidates;
-    TArray<int32> EligibleIndices;
-    if (!BuildSelectionData(Catalog, State, Query, Candidates, EligibleIndices, OutError, WeaponSkillRules, bRequireEquipment)) return false;
-    OutError = NSLOCTEXT("ItemRarityProbabilities", "InsufficientCandidates", "태그·등급 확률·스킬 조건을 만족하는 아이템 후보가 부족합니다.");
-    if (Count <= 0 || EligibleIndices.IsEmpty() || (!bAllowDuplicates && EligibleIndices.Num() < Count)) return false;
+    EligibleCount = 0;
+    Rarities.Reset();
+    Groups.Reset();
+    Groups.SetNum(State.SchemaVersion == 1 ? SupportedRarityCount : 1);
+    const auto Add = [this](int32 Index, int32 Grade, FGameplayTagWeightedCandidate&& Candidate)
+    {
+        FGroup& Group = Groups[Grade == INDEX_NONE ? 0 : Grade];
+        Group.CatalogIndices.Add(Index);
+        Group.Items.Add(MoveTemp(Candidate));
+        ++EligibleCount;
+    };
+    if (!GatherEligible(Catalog, State, Query, OutError, WeaponSkillRules, bRequireEquipment, Add))
+    {
+        EligibleCount = 0;
+        return false;
+    }
+    for (int32 Grade = 0; Grade < State.Entries.Num(); ++Grade)
+    {
+        FGameplayTagWeightedCandidate& Rarity = Rarities.AddDefaulted_GetRef();
+        Rarity.Tags.AddTag(State.Entries[Grade].RarityTag);
+        Rarity.BaseWeight = Groups[Grade].Items.IsEmpty() ? 0.0f : State.Entries[Grade].ProbabilityBasisPoints;
+    }
+    return true;
+}
+
+bool RunItemRarityProbabilities::FSelectionPool::Draw(int32 Count, bool bAllowDuplicates, FRandomStream& Random, TArray<int32>& OutIndices, FText& OutError) &&
+{
+    OutError = FText::FromString(TEXT("태그·등급 확률·스킬 조건을 만족하는 아이템 후보가 부족합니다."));
+    if (Count <= 0 || EligibleCount == 0
+        || (!bAllowDuplicates && EligibleCount < Count)) return false;
+    EligibleCount = 0;
     FRandomStream SelectionRandom = Random;
     TArray<int32> SelectedIndices;
-    if (State.SchemaVersion == 0)
+    SelectedIndices.Reserve(Count);
+    const FGameplayTagQuery AlreadyFiltered;
+    if (Rarities.IsEmpty())
     {
-        if (!GameplayTagCandidateSelection::Select(Candidates, Query, Count, bAllowDuplicates, SelectionRandom, SelectedIndices)) return false;
+        const FGroup& Group = Groups[0];
+        TArray<int32> Positions;
+        if (!GameplayTagCandidateSelection::Select(Group.Items, AlreadyFiltered, Count, bAllowDuplicates, SelectionRandom, Positions)) return false;
+        for (int32 Position : Positions) SelectedIndices.Add(Group.CatalogIndices[Position]);
     }
     else
     {
-        TArray<TArray<int32>> RarityItems;
-        TArray<FGameplayTagWeightedCandidate> RarityCandidates;
-        RarityItems.SetNum(State.Entries.Num());
-        RarityCandidates.SetNum(State.Entries.Num());
-        for (const int32 Index : EligibleIndices)
-        {
-            const int32 RarityIndex = State.Entries.IndexOfByPredicate([&Catalog, Index](const FRunItemRarityProbability& Entry) { return Entry.RarityTag == Catalog[Index].CatalogRarityTag; });
-            RarityItems[RarityIndex].Add(Index);
-        }
-        for (int32 RarityIndex = 0; RarityIndex < State.Entries.Num(); ++RarityIndex)
-        {
-            RarityCandidates[RarityIndex].Tags.AddTag(State.Entries[RarityIndex].RarityTag);
-            RarityCandidates[RarityIndex].BaseWeight = RarityItems[RarityIndex].IsEmpty() ? 0.0f : State.Entries[RarityIndex].ProbabilityBasisPoints;
-        }
         for (int32 Selection = 0; Selection < Count; ++Selection)
         {
             TArray<int32> SelectedRarity;
-            if (!GameplayTagCandidateSelection::Select(RarityCandidates, FGameplayTagQuery(), 1, false, SelectionRandom, SelectedRarity)) return false;
-            const int32 RarityIndex = SelectedRarity[0];
-            TArray<int32>& EligibleItems = RarityItems[RarityIndex];
-            TArray<FGameplayTagWeightedCandidate> ItemCandidates;
-            ItemCandidates.Reserve(EligibleItems.Num());
-            for (const int32 ItemIndex : EligibleItems) ItemCandidates.Add(Candidates[ItemIndex]);
+            if (!GameplayTagCandidateSelection::Select(Rarities, AlreadyFiltered, 1, false, SelectionRandom, SelectedRarity)) return false;
+            const int32 Grade = SelectedRarity[0];
+            FGroup& Group = Groups[Grade];
             TArray<int32> SelectedItem;
-            if (!GameplayTagCandidateSelection::Select(ItemCandidates, Query, 1, false, SelectionRandom, SelectedItem)) return false;
-            SelectedIndices.Add(EligibleItems[SelectedItem[0]]);
+            if (!GameplayTagCandidateSelection::Select(Group.Items, AlreadyFiltered, 1, false, SelectionRandom, SelectedItem)) return false;
+            const int32 Position = SelectedItem[0];
+            SelectedIndices.Add(Group.CatalogIndices[Position]);
             if (!bAllowDuplicates)
             {
-                EligibleItems.RemoveAt(SelectedItem[0]);
-                if (EligibleItems.IsEmpty()) RarityCandidates[RarityIndex].BaseWeight = 0.0f;
+                Group.CatalogIndices.RemoveAt(Position, 1, EAllowShrinking::No);
+                Group.Items.RemoveAt(Position, 1, EAllowShrinking::No);
+                if (Group.Items.IsEmpty()) Rarities[Grade].BaseWeight = 0.0f;
             }
         }
     }
@@ -227,4 +251,12 @@ bool RunItemRarityProbabilities::Select(const TArray<FRunItemDefinition>& Catalo
     Random = SelectionRandom;
     OutError = FText::GetEmpty();
     return true;
+}
+
+bool RunItemRarityProbabilities::Select(const TArray<FRunItemDefinition>& Catalog, const FRunItemRarityProbabilityState& State, const FGameplayTagQuery& Query,
+    int32 Count, bool bAllowDuplicates, FRandomStream& Random, TArray<int32>& OutIndices, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules, bool bRequireEquipment)
+{
+    FSelectionPool Pool;
+    if (!Pool.Prepare(Catalog, State, Query, OutError, WeaponSkillRules, bRequireEquipment)) return false;
+    return MoveTemp(Pool).Draw(Count, bAllowDuplicates, Random, OutIndices, OutError);
 }

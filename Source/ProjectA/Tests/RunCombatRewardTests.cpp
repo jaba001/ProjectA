@@ -184,6 +184,16 @@ bool FRunItemOriginTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("용암 마을 특산 무기"), Specialty.Item.Tags.HasTagExact(Volcano) && Specialty.Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag()));
     if (!RunItemShopCatalog::Reroll(Shop, Error, &Fixture.Rules)) return false;
     TestTrue(TEXT("리롤 후에도 판매 여부와 사본 ID 보존"), Shop.Offers.Last().bSold && Shop.Offers.Last().Item.ItemInstanceId == Specialty.Item.ItemInstanceId);
+    TestEqual(TEXT("특산품의 판매 식별자 보존"), Shop.Offers.Last().OfferId, Specialty.OfferId);
+    FRunItemShopState SpecialtyOnly = Shop;
+    const FGameplayTagQuery OnlyVolcano = FGameplayTagQuery::MakeQuery_MatchTag(Volcano);
+    if (!TestTrue(TEXT("일반 상품이 없어도 특산품 상점 방문 가능"), RunItemShopCatalog::BeginVisit(SpecialtyOnly, TEXT("Shop_Item_Basic"), OnlyVolcano, 1, Error, &Fixture.Rules, Volcano))) return false;
+    if (!TestEqual(TEXT("해당 마을의 특산품만 진열"), SpecialtyOnly.Offers.Num(), 2)) return false;
+    SpecialtyOnly.Offers[0].bSold = true;
+    const FRunItemShopState BeforeReroll = SpecialtyOnly;
+    TestFalse(TEXT("특산품만 진열하는 상점은 유료 갱신 비활성"), RunItemShopCatalog::CanReroll(SpecialtyOnly, &Fixture.Rules));
+    TestFalse(TEXT("특산품만 진열하는 상점은 갱신 요청 거절"), RunItemShopCatalog::Reroll(SpecialtyOnly, Error, &Fixture.Rules));
+    TestTrue(TEXT("거절 후 버전과 판매 식별자 및 판매 상태 보존"), FRunItemShopState::StaticStruct()->CompareScriptStruct(&SpecialtyOnly, &BeforeReroll, 0));
     Shop.ActiveTownTag = FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.Basic"));
     TestFalse(TEXT("다른 마을 특산 진열 거절"), RunItemShopCatalog::Validate(Shop, Error, &Fixture.Rules));
     Shop.ActiveTownTag = Volcano;

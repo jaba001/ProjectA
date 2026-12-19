@@ -163,6 +163,17 @@ bool FRunItemRarityGradeFirstTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("The reference policy loads"), RunItemRarityProbabilities::LoadFromString(DefaultProbabilityCsv(), Policy, Error))) return false;
     const TArray<FRunItemDefinition> Balanced = MakeProbabilityCatalog({5, 5, 5, 5, 5});
     const TArray<FRunItemDefinition> Uneven = MakeProbabilityCatalog({5, 8, 16, 32, 64});
+    const TArray<FRunItemDefinition> Small = MakeProbabilityCatalog({2, 3, 1, 1, 1});
+    const FGameplayTagQuery Eligible = FGameplayTagQuery::MakeQuery_MatchTag(TAG_ProbabilityEligible);
+    for (bool bAllowDuplicates : {false, true})
+    {
+        FRandomStream Fixed(512);
+        TArray<int32> Indices;
+        if (!TestTrue(TEXT("조건에 맞는 상품 여섯 개를 등급별로 추첨"), RunItemRarityProbabilities::Select(Small, Policy, Eligible, 6, bAllowDuplicates, Fixed, Indices, Error))) return false;
+        const TArray<int32> Expected = bAllowDuplicates ? TArray<int32>{3, 0, 5, 4, 3, 0} : TArray<int32>{3, 0, 5, 1, 4, 2};
+        TestTrue(TEXT("중복 허용 여부와 등급 소진에 따른 상품 순서 유지"), Indices == Expected);
+        TestEqual(TEXT("후속 무기 옵션 추첨의 시작 시드 유지"), Fixed.GetCurrentSeed(), 1630773500);
+    }
     for (int32 Trial = 0; Trial < 128; ++Trial)
     {
         FRandomStream BalancedRandom(1777 + Trial * 7919);

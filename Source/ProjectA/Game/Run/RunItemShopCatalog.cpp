@@ -115,17 +115,20 @@ namespace
         return Indices;
     }
 
-    bool GenerateStock(FRunItemShopState& State, bool bAllowDuplicates, const FGameplayTagQuery& Query, int32 Count, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules)
+    bool CanAdvanceStock(const FRunItemShopState& State, FText& OutError)
     {
-        if (State.SchemaVersion != 1 || State.Revision == MAX_int32)
-        {
-            OutError = NSLOCTEXT("RunItemShop", "CannotRollShop", "아이템 상점의 상품을 갱신할 수 없습니다.");
-            return false;
-        }
-        FRandomStream Random(ProjectARandom::NewSeed());
-        TArray<int32> SelectedIndices;
-        if (Count < 0 || (Count == 0 && (State.SelectionVersion != 1 || State.ActiveStockPolicyVersion != 1))) return false;
-        if (Count > 0 && !RunItemRarityProbabilities::Select(State.Catalog, State.RarityProbabilities, Query, Count, bAllowDuplicates, Random, SelectedIndices, OutError, WeaponSkillRules, true)) return false;
+        if (State.SchemaVersion == 1 && State.Revision != MAX_int32) return true;
+        OutError = FText::FromString(TEXT("아이템 상점의 상품을 갱신할 수 없습니다."));
+        return false;
+    }
+
+    int32 MinimumRerollCount(const FRunItemShopState& State)
+    {
+        return State.SelectionVersion == 1 && State.ActiveStockPolicyVersion == 1 ? 1 : OfferCount;
+    }
+
+    bool PublishStock(FRunItemShopState& State, TArray<int32> SelectedIndices, FRandomStream& Random, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules)
+    {
         TArray<FRunItemShopOffer> Offers;
         SelectedIndices.Append(GetTownSpecialties(State));
         Offers.Reserve(SelectedIndices.Num());
@@ -157,12 +160,22 @@ namespace
         return true;
     }
 
-    bool GenerateProfileStock(FRunItemShopState& State, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules)
+    bool GenerateProfileStock(FRunItemShopState& State, bool bReroll, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules)
     {
-        TArray<int32> EligibleIndices;
-        if (!RunItemRarityProbabilities::GetEligibleIndices(State.Catalog, State.RarityProbabilities, State.ActiveItemQuery, EligibleIndices, OutError, WeaponSkillRules, true)) return false;
-        const int32 Count = State.ActiveStockPolicyVersion == 1 ? FMath::Min(OfferCount, EligibleIndices.Num()) : OfferCount;
-        return GenerateStock(State, false, State.ActiveItemQuery, Count, OutError, WeaponSkillRules) && RunItemShopCatalog::Validate(State, OutError, WeaponSkillRules);
+        if (!CanAdvanceStock(State, OutError)) return false;
+        RunItemRarityProbabilities::FSelectionPool Pool;
+        if (!Pool.Prepare(State.Catalog, State.RarityProbabilities, State.ActiveItemQuery, OutError, WeaponSkillRules, true)) return false;
+        if (bReroll && Pool.Num() < MinimumRerollCount(State))
+        {
+            OutError = FText::FromString(TEXT("이 상점에 다시 진열할 수 있는 장착 가능한 상품이 없습니다."));
+            return false;
+        }
+        const int32 Count = State.ActiveStockPolicyVersion == 1 ? FMath::Min(OfferCount, Pool.Num()) : OfferCount;
+        FRandomStream Random(ProjectARandom::NewSeed());
+        TArray<int32> SelectedIndices;
+        if (Count > 0 && !MoveTemp(Pool).Draw(Count, false, Random, SelectedIndices, OutError)) return false;
+        if (!PublishStock(State, MoveTemp(SelectedIndices), Random, OutError, WeaponSkillRules)) return false;
+        return RunItemShopCatalog::Validate(State, OutError, WeaponSkillRules);
     }
 }
 
@@ -459,7 +472,11 @@ bool RunItemShopCatalog::Roll(FRunItemShopState& State, bool bAllowDuplicates, c
         OutError = NSLOCTEXT("RunItemShop", "RequiresSavedProfile", "새 상점은 저장된 상품 조건으로 갱신해야 합니다.");
         return false;
     }
-    return GenerateStock(State, bAllowDuplicates, Query, OfferCount, OutError, WeaponSkillRules);
+    if (!CanAdvanceStock(State, OutError)) return false;
+    FRandomStream Random(ProjectARandom::NewSeed());
+    TArray<int32> SelectedIndices;
+    if (!RunItemRarityProbabilities::Select(State.Catalog, State.RarityProbabilities, Query, OfferCount, bAllowDuplicates, Random, SelectedIndices, OutError, WeaponSkillRules, true)) return false;
+    return PublishStock(State, MoveTemp(SelectedIndices), Random, OutError, WeaponSkillRules);
 }
 
 bool RunItemShopCatalog::BeginVisit(FRunItemShopState& State, FName EncounterId, const FGameplayTagQuery& Query, int32 StockPolicyVersion, FText& OutError,
@@ -479,37 +496,32 @@ bool RunItemShopCatalog::BeginVisit(FRunItemShopState& State, FName EncounterId,
     Candidate.ActiveEncounterId = EncounterId;
     Candidate.ActiveItemQuery = Query;
     Candidate.ActiveStockPolicyVersion = StockPolicyVersion;
-    if (!GenerateProfileStock(Candidate, OutError, WeaponSkillRules)) return false;
+    if (!GenerateProfileStock(Candidate, false, OutError, WeaponSkillRules)) return false;
     State = MoveTemp(Candidate);
     return true;
 }
 
 bool RunItemShopCatalog::Reroll(FRunItemShopState& State, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules)
 {
-    if (!Validate(State, OutError, WeaponSkillRules)) return false;
     if (State.SelectionVersion == 0) return Roll(State, false, FGameplayTagQuery::MakeQuery_MatchTag(GetWeaponTag()), OutError, WeaponSkillRules);
+    if (!Validate(State, OutError, WeaponSkillRules)) return false;
     if (State.Revision <= 0)
     {
         OutError = NSLOCTEXT("RunItemShop", "UnvisitedProfile", "아직 방문하지 않은 아이템 상점은 갱신할 수 없습니다.");
         return false;
     }
-    if (!CanReroll(State, WeaponSkillRules))
-    {
-        OutError = NSLOCTEXT("RunItemShop", "NoEquippableReroll", "이 상점에 다시 진열할 수 있는 장착 가능한 상품이 없습니다.");
-        return false;
-    }
     FRunItemShopState Candidate = State;
-    if (!GenerateProfileStock(Candidate, OutError, WeaponSkillRules)) return false;
+    if (!GenerateProfileStock(Candidate, true, OutError, WeaponSkillRules)) return false;
     State = MoveTemp(Candidate);
     return true;
 }
 
 bool RunItemShopCatalog::CanReroll(const FRunItemShopState& State, const FRunWeaponSkillRulesState* WeaponSkillRules)
 {
-    if (State.SchemaVersion != 1 || State.Revision <= 0 || State.Revision == MAX_int32) return false;
-    TArray<int32> EligibleIndices;
     FText Error;
+    if (State.Revision <= 0 || !CanAdvanceStock(State, Error)) return false;
+    TArray<int32> EligibleIndices;
     const FGameplayTagQuery Query = State.SelectionVersion == 1 ? State.ActiveItemQuery : FGameplayTagQuery::MakeQuery_MatchTag(GetWeaponTag());
     if (!RunItemRarityProbabilities::GetEligibleIndices(State.Catalog, State.RarityProbabilities, Query, EligibleIndices, Error, WeaponSkillRules, true)) return false;
-    return EligibleIndices.Num() >= (State.SelectionVersion == 1 && State.ActiveStockPolicyVersion == 1 ? 1 : OfferCount);
+    return EligibleIndices.Num() >= MinimumRerollCount(State);
 }
