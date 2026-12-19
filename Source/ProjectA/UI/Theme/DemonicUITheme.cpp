@@ -332,23 +332,51 @@ void UDemonicUITheme::SetItemIcon(UImage* Image, const FGameplayTagContainer& It
     Image->SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 
+namespace
+{
+    FSoftObjectPath MonsterPortraitPath(FName MonsterId)
+    {
+        const FString Name = FString::Printf(TEXT("T_MonsterPortrait_%s"), *MonsterId.ToString());
+        return FSoftObjectPath(FString::Printf(TEXT("/Game/User_JeHoon/UI/MonsterPortraits/%s.%s"), *Name, *Name));
+    }
+
+    bool ApplyMonsterPortrait(UImage& Image, FName MonsterId, float Size, UTexture2D* Texture)
+    {
+        static TSet<FName> ReportedMissing;
+        if (!Texture && !ReportedMissing.Contains(MonsterId))
+        {
+            ReportedMissing.Add(MonsterId);
+            UE_LOG(LogProjectA, Warning, TEXT("%s 몬스터 초상화가 없습니다. BakeMonsterPortraits.py로 생성하세요."), *MonsterId.ToString());
+        }
+        Image.SetBrush(TextureBrush(Texture, FVector2D(Size, Size)));
+        Image.SetColorAndOpacity(FLinearColor::White);
+        Image.SetVisibility(Texture ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+        return Texture != nullptr;
+    }
+}
+
 bool UDemonicUITheme::SetMonsterPortrait(UImage* Image, FName MonsterId, float Size) const
 {
-    if (!Image) return false;
-    // Portraits are baked by BakeMonsterPortraits.py; a missing one warns once and leaves only the name.
-    // 초상화는 BakeMonsterPortraits.py로 구우며 없으면 한 번 경고하고 이름만 남깁니다.
-    const FString Name = FString::Printf(TEXT("T_MonsterPortrait_%s"), *MonsterId.ToString());
-    UTexture2D* Texture = Cast<UTexture2D>(FSoftObjectPath(FString::Printf(TEXT("/Game/User_JeHoon/UI/MonsterPortraits/%s.%s"), *Name, *Name)).TryLoad());
-    static TSet<FName> ReportedMissing;
-    if (!Texture && !ReportedMissing.Contains(MonsterId))
+    return Image && ApplyMonsterPortrait(*Image, MonsterId, Size, Cast<UTexture2D>(MonsterPortraitPath(MonsterId).TryLoad()));
+}
+
+void UDemonicUITheme::RequestMonsterPortrait(UImage* Image, FName MonsterId, float Size) const
+{
+    if (!Image) return;
+    const FSoftObjectPath Path = MonsterPortraitPath(MonsterId);
+    if (UTexture2D* Texture = Cast<UTexture2D>(Path.ResolveObject()))
     {
-        ReportedMissing.Add(MonsterId);
-        UE_LOG(LogProjectA, Warning, TEXT("Monster portrait %s is missing. Run BakeMonsterPortraits.py."), *Name);
+        ApplyMonsterPortrait(*Image, MonsterId, Size, Texture);
+        return;
     }
-    Image->SetBrush(TextureBrush(Texture, FVector2D(Size, Size)));
-    Image->SetColorAndOpacity(FLinearColor::White);
-    Image->SetVisibility(Texture ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-    return Texture != nullptr;
+    // Reserve the final size while loading. Each card entry owns a distinct image for its lifetime.
+    // 불러오는 동안 최종 크기를 확보합니다. 카드 항목마다 전용 이미지를 사용합니다.
+    Image->SetBrush(TextureBrush(nullptr, FVector2D(Size, Size)));
+    Image->SetVisibility(ESlateVisibility::Hidden);
+    Path.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateWeakLambda(Image, [Image, MonsterId, Size](const FSoftObjectPath&, UObject* Loaded)
+    {
+        ApplyMonsterPortrait(*Image, MonsterId, Size, Cast<UTexture2D>(Loaded));
+    }));
 }
 
 void UDemonicUITheme::SetEquipmentBackdrop(UImage* Image) const

@@ -305,7 +305,7 @@ void URunMapWidget::RefreshRunMapView(const FGameplayViewState& View, bool bAllo
                 EntrySlot->SetPadding(FMargin(8.f, 0.f));
                 EntrySlot->SetVerticalAlignment(VAlign_Top);
                 UImage* Portrait = WidgetTree->ConstructWidget<UImage>();
-                Theme.SetMonsterPortrait(Portrait, KindIds[KindIndex], 112.f);
+                Theme.RequestMonsterPortrait(Portrait, KindIds[KindIndex], 112.f);
                 Entry->AddChildToVerticalBox(Portrait)->SetHorizontalAlignment(HAlign_Center);
                 UTextBlock* Name = WidgetTree->ConstructWidget<UProjectATextBlock>();
                 Card.MonsterNames.Add(Name);

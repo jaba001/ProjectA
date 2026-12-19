@@ -14,6 +14,7 @@
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -374,6 +375,7 @@ namespace StandaloneEntry
     enum class EScenario : uint8
     {
         PveEntry,
+        PvePortraits,
         PvpPortraits
     };
 
@@ -454,7 +456,12 @@ namespace StandaloneEntry
                 const double BoardStarted = FPlatformTime::Seconds();
                 Controller->RequestLeaveRunEncounter();
                 const double BoardMs = (FPlatformTime::Seconds() - BoardStarted) * 1000.0;
-                Test->AddInfo(FString::Printf(TEXT("[StandalonePVE] BoardRequestMs=%.2f BoardSyncLoads=%d"), BoardMs, SyncLoads));
+                Test->AddInfo(FString::Printf(TEXT("[StandalonePVE] BoardRequestMs=%.2f BoardSyncLoads=%d"), BoardMs, SyncLoads.Num()));
+                if (!SyncLoads.IsEmpty()) Test->AddInfo(TEXT("[StandalonePVE] BoardPackages=") + FString::Join(SyncLoads, TEXT(", ")));
+                for (const FString& Package : SyncLoads)
+                {
+                    if (Package.Contains(TEXT("/UI/MonsterPortraits/"))) Test->AddError(TEXT("게시판에서 초상화를 동기 로드했습니다. ") + Package);
+                }
                 if (State->GetPhase() != ERunPhase::Map) return End(TEXT("퀘스트 게시판 진입에 실패했습니다."));
                 FrameHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FEntryCommand::SampleFrame);
                 Stage = EStage::Board;
@@ -462,6 +469,7 @@ namespace StandaloneEntry
             }
 
             if (LastFrame == 0.0) return false;
+            if (Scenario == EScenario::PvePortraits) return CheckBoardPortraits(World);
             const FName Node(TEXT("TargetCombat_01"));
             const FGameplayTag Difficulty = RunPveDifficulty::GetMediumTag();
             if (!State->CanStartNode(Node) || !Difficulty.IsValid()) return End(TEXT("첫 PvE 노드 또는 보통 난이도를 선택할 수 없습니다."));
@@ -471,7 +479,7 @@ namespace StandaloneEntry
                 || Cards.Num() != 3
                 || Cards[1].DifficultyTag != Difficulty) return End(TEXT("첫 마을의 중급 카드를 확인할 수 없습니다."));
             for (const FRunMonsterDefinition& Monster : Cards[1].EnemyRoster) PreviewClasses.Add(Monster.UnitClass);
-            SyncLoads = 0;
+            SyncLoads.Reset();
             Requested = FPlatformTime::Seconds();
             Controller->RequestStartNode(Node, Difficulty);
             if (State->GetPhase() != ERunPhase::Preparing || State->GetCurrentNodeId() != Node) return End(TEXT("첫 PvE 요청이 배경 준비 단계로 진입하지 않았습니다."));
@@ -585,6 +593,44 @@ namespace StandaloneEntry
             if (!Widget || !Widget->IsVisible() || Widget->GetRenderOpacity() <= 0.f) return false;
             const FSlateRect Rect = Widget->GetCachedGeometry().GetRenderBoundingRect();
             return !Rect.IsEmpty() && Bounds.ExtendBy(FMargin(1.f)).ContainsRect(Rect);
+        }
+
+        bool CheckBoardPortraits(UWorld* World)
+        {
+            if (PreviewStarted == 0.0) PreviewStarted = FPlatformTime::Seconds();
+            if (FPlatformTime::Seconds() - PreviewStarted > 15.0) return End(TEXT("게시판 초상화 표시 시간이 초과되었습니다."));
+            const AGameplayGameState* GameState = World->GetGameState<AGameplayGameState>();
+            URunMapWidget* Map = ActiveScreen<URunMapWidget>(World);
+            if (!GameState || !Map) return false;
+            const TArray<FRunPveDifficultyOffer>& Cards = GameState->GetViewState().PveDifficultyOffers;
+            if (Cards.Num() != 3) return End(TEXT("난이도 카드 세 장을 찾을 수 없습니다."));
+            int32 PortraitCount = 0;
+            for (int32 Index = 0; Index < Cards.Num(); ++Index)
+            {
+                const FName ButtonName(*FString::Printf(TEXT("Button_PveDifficulty_%d"), Index));
+                UButton* Button = Cast<UButton>(Map->GetWidgetFromName(ButtonName));
+                if (!Button || !Button->GetIsEnabled()) return End(TEXT("게시판 난이도 선택 버튼이 비활성 상태입니다."));
+                TArray<FName> Species;
+                for (const FRunMonsterDefinition& Monster : Cards[Index].EnemyRoster) Species.AddUnique(Monster.MonsterId);
+                TArray<UWidget*> Children;
+                UWidgetTree::GetChildWidgets(Button, Children);
+                int32 Kind = 0;
+                for (UWidget* Child : Children)
+                {
+                    const UImage* Image = Cast<UImage>(Child);
+                    if (!Image) continue;
+                    if (!Image->IsVisible() || Image->GetCachedGeometry().GetLocalSize().IsNearlyZero()) return false;
+                    const UTexture2D* Texture = Cast<UTexture2D>(Image->GetBrush().GetResourceObject());
+                    if (!Texture || !Species.IsValidIndex(Kind)) return End(TEXT("게시판 초상화의 텍스처 또는 개수가 올바르지 않습니다."));
+                    const FName Expected(*FString::Printf(TEXT("T_MonsterPortrait_%s"), *Species[Kind].ToString()));
+                    if (Texture->GetFName() != Expected) return End(TEXT("카드의 몬스터 순서와 초상화가 다릅니다. ") + Expected.ToString());
+                    ++Kind;
+                }
+                if (Kind == 0 || Kind != Species.Num()) return End(TEXT("카드의 몬스터 종류와 초상화 수가 다릅니다."));
+                PortraitCount += Kind;
+            }
+            Test->AddInfo(FString::Printf(TEXT("[StandalonePVE] BoardCards=%d Portraits=%d"), Cards.Num(), PortraitCount));
+            return End();
         }
 
         bool CheckPvpPreview(UWorld* World)
@@ -750,9 +796,9 @@ namespace StandaloneEntry
             return true;
         }
 
-        void RecordSyncLoad(const FString&)
+        void RecordSyncLoad(const FString& PackageName)
         {
-            if (FirstAction == 0.0) ++SyncLoads;
+            if (FirstAction == 0.0) SyncLoads.Add(PackageName);
         }
 
         // Sample actual end-of-frame intervals independently of the automation polling rate.
@@ -814,7 +860,8 @@ namespace StandaloneEntry
                 if (IsValid(Unit) && Unit->GetTeam() == ETeam::Enemy) SpawnedClasses.Add(FSoftClassPath(Unit->GetClass()));
             }
             if (PreviewClasses.IsEmpty() || SpawnedClasses != PreviewClasses) return End(TEXT("중급 카드와 실제 적의 종류 또는 배치 순서가 다릅니다."));
-            Test->AddInfo(FString::Printf(TEXT("[StandalonePVE] RequestToFirstActionSyncLoads=%d"), SyncLoads));
+            Test->AddInfo(FString::Printf(TEXT("[StandalonePVE] RequestToFirstActionSyncLoads=%d"), SyncLoads.Num()));
+            if (!SyncLoads.IsEmpty()) Test->AddInfo(TEXT("[StandalonePVE] EntryPackages=") + FString::Join(SyncLoads, TEXT(", ")));
             Test->AddInfo(FString::Printf(TEXT("[StandalonePVE] EntryMs=%.2f FirstActionMs=%.2f EntryPeakFrameMs=%.2f ActionPeakFrameMs=%.2f Frames=%d Skill=%s"),
                 (CombatReady - Requested) * 1000.0, (FirstAction - Requested) * 1000.0, EntryPeak * 1000.0, ActionPeak * 1000.0, Frames, *FirstSkill.ToString()));
             return End();
@@ -861,7 +908,7 @@ namespace StandaloneEntry
         EStage Stage = EStage::Menu;
         FDelegateHandle FrameHandle;
         FDelegateHandle SyncLoadHandle;
-        int32 SyncLoads = 0;
+        TArray<FString> SyncLoads;
         bool bSawSpawnFrame = false;
         double Started = FPlatformTime::Seconds();
         double Requested = 0.0;
@@ -917,6 +964,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStandalonePveEntryTest, "ProjectA.Standalone.P
 bool FStandalonePveEntryTest::RunTest(const FString& Parameters)
 {
     return StandaloneEntry::Start(*this, StandaloneEntry::EScenario::PveEntry);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStandalonePvePortraitsTest, "ProjectA.Standalone.PvePortraits", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FStandalonePvePortraitsTest::RunTest(const FString& Parameters)
+{
+    return StandaloneEntry::Start(*this, StandaloneEntry::EScenario::PvePortraits);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStandalonePvpPortraitsTest, "ProjectA.Standalone.PvpPortraits", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
