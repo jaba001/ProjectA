@@ -128,18 +128,7 @@ bool URunStateSubsystem::ResolveProfessionAt(const UPartyDefinitionDataAsset& Ca
     // 장착 아이템 보너스는 성장 뒤에 적용하며 HP 백분율은 고정 합계에 곱하고 능력치는 0 아래로 내려가지 않습니다.
     if (Member.Equipment.bHasLoadout)
     {
-        FRunItemStatBonus Total;
-        for (const FRunEquipmentSlot& Slot : Member.Equipment.Slots)
-        {
-            if (!Member.Items.IsValidIndex(Slot.ItemIndex)) continue;
-            const FRunItemStatBonus& Bonus = Member.Items[Slot.ItemIndex].Stats;
-            Total.MaxHP += Bonus.MaxHP;
-            Total.MaxHPPercent += Bonus.MaxHPPercent;
-            Total.Strength += Bonus.Strength;
-            Total.Agility += Bonus.Agility;
-            Total.Intelligence += Bonus.Intelligence;
-            Total.MaxMP += Bonus.MaxMP;
-        }
+        const FRunItemStatBonus Total = RunEquipmentRules::StatBonuses(Member);
         if (!Total.IsZero())
         {
             OutProfession.MaxHP = FMath::Max(1.f, FMath::RoundToFloat((OutProfession.MaxHP + Total.MaxHP) * FMath::Max(0.1f, 1.f + Total.MaxHPPercent / 100.f)));

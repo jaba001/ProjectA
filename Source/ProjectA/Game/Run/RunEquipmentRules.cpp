@@ -269,6 +269,24 @@ bool RunEquipmentRules::IsItemEquipped(const FRunPartyMember& Member, int32 Item
     return Member.Equipment.Slots.ContainsByPredicate([ItemIndex](const FRunEquipmentSlot& Slot) { return Slot.ItemIndex == ItemIndex; });
 }
 
+FRunItemStatBonus RunEquipmentRules::StatBonuses(const FRunPartyMember& Member)
+{
+    FRunItemStatBonus Total;
+    if (!Member.Equipment.bHasLoadout) return Total;
+    for (const FRunEquipmentSlot& Slot : Member.Equipment.Slots)
+    {
+        if (!Member.Items.IsValidIndex(Slot.ItemIndex)) continue;
+        const FRunItemStatBonus& Bonus = Member.Items[Slot.ItemIndex].Stats;
+        Total.MaxHP += Bonus.MaxHP;
+        Total.MaxHPPercent += Bonus.MaxHPPercent;
+        Total.Strength += Bonus.Strength;
+        Total.Agility += Bonus.Agility;
+        Total.Intelligence += Bonus.Intelligence;
+        Total.MaxMP += Bonus.MaxMP;
+    }
+    return Total;
+}
+
 bool RunEquipmentRules::RemoveBagItem(FRunPartyMember& Member, int32 ItemIndex, FText& OutError)
 {
     OutError = FText::FromString(TEXT("장착하지 않은 가방 속 아이템만 옮길 수 있습니다."));

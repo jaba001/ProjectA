@@ -11,7 +11,6 @@
 #include "GameplayEffect.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/Button.h"
-#include "Components/HorizontalBox.h"
 #include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -49,7 +48,6 @@
 #include "Settings/LevelEditorPlaySettings.h"
 #include "Tests/AutomationEditorCommon.h"
 #include "RunEncounterPIEHelpers.h"
-#include "UI/Gameplay/CharacterInventoryPanel.h"
 #include "UI/Gameplay/GameplayActionButton.h"
 #include "UI/Gameplay/InventoryWidget.h"
 #include "UI/Gameplay/RunEncounterWidget.h"
@@ -71,14 +69,6 @@ namespace SkillShopUiReview
         UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Widgets, T::StaticClass(), false);
         for (UUserWidget* Widget : Widgets) if (T* Result = Cast<T>(Widget); Result && Result->IsActivated()) return Result;
         return nullptr;
-    }
-
-    template <typename T>
-    T* Child(UUserWidget* Parent)
-    {
-        T* Result = nullptr;
-        if (Parent && Parent->WidgetTree) Parent->WidgetTree->ForEachWidget([&Result](UWidget* Widget) { if (!Result) Result = Cast<T>(Widget); });
-        return Result;
     }
 
     FString Labels(UWidget* Widget)
@@ -503,13 +493,11 @@ namespace SkillShopUiReview
 
         bool InventorySkills(UInventoryWidget* Inventory, URunStateSubsystem* Run)
         {
-            UCharacterInventoryPanel* Panel = Child<UCharacterInventoryPanel>(Inventory);
-            UHorizontalBox* Tabs = Panel ? Cast<UHorizontalBox>(Panel->GetWidgetFromName(TEXT("InventoryCategoryTabs"))) : nullptr;
-            UVerticalBox* Skills = Panel ? Cast<UVerticalBox>(Panel->GetWidgetFromName(TEXT("InventorySkills"))) : nullptr;
-            UButton* Tab = Tabs && Tabs->GetChildrenCount() == 6 ? Cast<UButton>(Tabs->GetChildAt(5)) : nullptr;
-            if (!Check(Tab && Skills && Tab->GetIsEnabled(), TEXT("The actual I inventory exposes its existing skill tab."))) return false;
-            Tab->OnClicked.Broadcast();
-            if (!Check(Skills->GetChildrenCount() == Buyer(Run)->Skills.Num(), TEXT("The actual learned skill tab has all five durable entries."))) return false;
+            if (!Click(Inventory, TEXT("Button_SkillsTab"))) return false;
+            UVerticalBox* Skills = Cast<UVerticalBox>(Inventory->GetWidgetFromName(TEXT("InventorySkills")));
+            const FRunPartyMember* Member = Buyer(Run);
+            if (!Check(Skills && Member
+                && Skills->GetChildrenCount() == Member->Skills.Num(), TEXT("캐릭터 스킬 탭에 보유한 스킬을 모두 표시한다."))) return false;
             for (const TStrongObjectPtr<USkillDefinitionDataAsset>& Asset : Definitions) if (!Check(Labels(Skills).Contains(Asset->SkillName.ToString()), TEXT("The real skill tab displays the current purchased label: ") + Asset->SkillName.ToString())) return false;
             return true;
         }

@@ -5,12 +5,10 @@
 #include "Components/Button.h"
 #include "Game/Run/RunItemSaleTypes.h"
 #include "Game/Run/RunTypes.h"
-#include "Game/Run/RunWeaponActives.h"
 #include "Game/Run/RunWeaponSkillTypes.h"
 #include "UI/Gameplay/InventoryItemMenu.h"
 #include "CharacterInventoryPanel.generated.h"
 
-class USkillDefinitionDataAsset;
 class UEquipmentDragDropOperation;
 class UEquipmentItemSlotWidget;
 class UBorder;
@@ -47,7 +45,6 @@ struct FInventoryDisplayCategory
     FText Label;
     FGameplayTagContainer IconTags;
     FGameplayTagQuery Query;
-    bool bSkills = false;
     bool bPotions = false;
 };
 
@@ -69,7 +66,6 @@ private:
     UTextBlock* AddText(UVerticalBox* Parent, const FText& Text, int32 FontSize, float BottomPadding = 8.0f);
     void InitializeCategories();
     void AddItem(const FRunItemDefinition& Item, int32 ItemIndex);
-    void AddSkill(const USkillDefinitionDataAsset* Skill, const RunWeaponActives::FPreview* Active = nullptr);
     void SelectCategory(int32 CategoryIndex);
     void SelectItem(int32 ItemIndex);
     void OpenItemMenu(int32 ItemIndex, FVector2D Position);
@@ -80,7 +76,6 @@ private:
     void HandleSaleAction(FName ActionId);
     void AddPotion(const FRunPotionDefinition& Potion, int32 Quantity);
     void HandlePotionUse(FName PotionId);
-    void ResolveDisplayedSkills();
     bool CanAcceptDrop(const UEquipmentDragDropOperation* Operation, FGameplayTag TargetSlot) const;
     bool HandleDrop(const UEquipmentDragDropOperation* Operation, FGameplayTag TargetSlot);
 
@@ -109,7 +104,6 @@ private:
     bool bCanSellItems = false;
     bool bConfirmingSale = false;
     bool bSuppressAutomaticSelection = false;
-    bool bSkillsUnavailable = false;
     int32 SelectedCategoryIndex = 0;
     int32 SelectedItemIndex = INDEX_NONE;
     TArray<FInventoryDisplayCategory> Categories;
@@ -135,11 +129,6 @@ private:
     TArray<int32> VisibleItemIndices;
 
     UPROPERTY(Transient)
-    TArray<TObjectPtr<USkillDefinitionDataAsset>> DisplayedSkills;
-
-    TArray<RunWeaponActives::FPreview> DisplayedActives;
-
-    UPROPERTY(Transient)
     TObjectPtr<UTextBlock> GoldText;
 
     UPROPERTY(Transient)
@@ -152,16 +141,10 @@ private:
     TObjectPtr<UTextBlock> EmptyItemsText;
 
     UPROPERTY(Transient)
-    TObjectPtr<UTextBlock> SkillStatusText;
-
-    UPROPERTY(Transient)
     TObjectPtr<UScrollBox> ListScroll;
 
     UPROPERTY(Transient)
     TObjectPtr<UVerticalBox> ItemList;
-
-    UPROPERTY(Transient)
-    TObjectPtr<UVerticalBox> SkillList;
 
     UPROPERTY(Transient)
     TObjectPtr<UBorder> DetailsPanel;

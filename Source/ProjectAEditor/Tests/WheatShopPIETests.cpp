@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Blueprint/WidgetTree.h"
+#include "Components/HorizontalBox.h"
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -14,6 +15,7 @@
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunTownLayout.h"
+#include "Game/Run/RunWeaponActives.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Game/Town/TownLevelSubsystem.h"
 #include "Game/Town/TownBuilding.h"
@@ -62,7 +64,11 @@ namespace WheatShopPIE
         CancelSale,
         OpenInventory,
         InspectBag,
+        InspectDetails,
+        InspectSkills,
+        EquippedSkills,
         Equipped,
+        UnequippedDetails,
         Unequipped,
         Actions,
         Recipients,
@@ -305,6 +311,7 @@ namespace WheatShopPIE
             if (!Test->TestTrue(TEXT("The selected building is the weapon shop."), SelectedShop && SelectedShop->GetResolvedTag() == FRunEncounterOffer::GetBasicItemShopTag())) return End();
             UCharacterInventoryPanel* Bag = Cast<UCharacterInventoryPanel>(Shop->GetWidgetFromName(TEXT("InventoryPanel")));
             if (!Test->TestTrue(TEXT("거래 중에는 소지품만 표시한다"), RunEncounterPIE::IsWidgetVisible(Bag))) return End();
+            if (!CheckBagTabs(Bag)) return End();
             UVerticalBox* List = Cast<UVerticalBox>(Shop->GetWidgetFromName(TEXT("ShopActions")));
             if (!Test->TestTrue(TEXT("Every real offer has exactly one row."), List && List->GetChildrenCount() == Stock.Offers.Num())) return End();
             for (int32 Index = 0; Index < Stock.Offers.Num(); ++Index)
@@ -477,6 +484,63 @@ namespace WheatShopPIE
             return Test->TestTrue(TEXT("우클릭 메뉴가 열린다"), Item->TakeWidget()->OnMouseButtonDown(Geometry, Event).IsEventHandled());
         }
 
+        bool CheckBagTabs(UCharacterInventoryPanel* Bag)
+        {
+            const UHorizontalBox* Tabs = Cast<UHorizontalBox>(Bag->GetWidgetFromName(TEXT("InventoryCategoryTabs")));
+            return Test->TestTrue(TEXT("소지품에는 스킬을 제외한 여섯 분류만 남는다"), Tabs && Tabs->GetChildrenCount() == 6
+                && !Bag->GetWidgetFromName(TEXT("InventorySkills")));
+        }
+
+        bool CheckTab(UInventoryWidget* Inventory, FName Expected)
+        {
+            for (const FName Page : {FName(TEXT("BasicPage")), FName(TEXT("DetailsPage")), FName(TEXT("SkillsPage"))})
+            {
+                if (!Test->TestEqual(*Page.ToString(), RunEncounterPIE::IsWidgetVisible(Inventory->GetWidgetFromName(Page)), Expected == Page)) return false;
+            }
+            return true;
+        }
+
+        bool CheckDetails(UInventoryWidget* Inventory, const FRunPartyMember& Member)
+        {
+            if (!CheckTab(Inventory, TEXT("DetailsPage"))) return false;
+            const auto* Reduction = Cast<UTextBlock>(Inventory->GetWidgetFromName(TEXT("DetailReduction")));
+            float Total = 0.f;
+            for (const FRunEquipmentSlot& Equipped : Member.Equipment.Slots) Total += Member.Items[Equipped.ItemIndex].PhysicalReduction;
+            if (!Test->TestTrue(TEXT("물리 피해 감소가 착용 장비를 반영한다"), Reduction && Reduction->GetText().EqualTo(FText::AsPercent(FMath::Clamp(Total, -1.f, 0.9f))))) return false;
+            const auto* Last = Inventory->GetWidgetFromName(TEXT("DetailsNote"));
+            const auto* Page = Inventory->GetWidgetFromName(TEXT("DetailsPage"));
+            return Test->TestTrue(TEXT("상세 수치가 캐릭터 영역 안에 표시된다"), Last && Last->GetCachedGeometry().GetLayoutBoundingRect().Bottom <= Page->GetCachedGeometry().GetLayoutBoundingRect().Bottom + 1.f);
+        }
+
+        bool CheckSkills(UInventoryWidget* Inventory, const FRunPartyMember& Member)
+        {
+            if (!CheckTab(Inventory, TEXT("SkillsPage"))) return false;
+            const auto* List = Cast<UVerticalBox>(Inventory->GetWidgetFromName(TEXT("InventorySkills")));
+            if (!Test->TestTrue(TEXT("스킬 행이 표시된다"), List && List->GetChildrenCount() > 0)) return false;
+            TArray<FRunEquipmentVisual> Visuals;
+            FText Error;
+            TArray<FCombatRoundSkill> Actions;
+            TSet<FSoftObjectPath> Replaced;
+            FCombatRoundUnitView Entry;
+            Entry.UnitId = 0;
+            if (!RunEquipmentRules::BuildVisuals(Member, Visuals, Error, false) || !RunWeaponActives::Append(Visuals, Entry, Actions, Replaced, Error)) return false;
+            TSet<FString> Names;
+            for (int32 Index = 0; Index < List->GetChildrenCount(); ++Index)
+            {
+                const UUserWidget* Row = Cast<UUserWidget>(List->GetChildAt(Index));
+                const auto* Label = Row ? Cast<UTextBlock>(Row->GetWidgetFromName(TEXT("SkillName"))) : nullptr;
+                const auto* Stats = Row ? Cast<UTextBlock>(Row->GetWidgetFromName(TEXT("SkillValues"))) : nullptr;
+                if (!Test->TestTrue(TEXT("각 스킬의 이름과 수치를 표시한다"), Label && !Label->GetText().IsEmpty()
+                    && Stats && !Stats->GetText().IsEmpty())) return false;
+                Names.Add(Label->GetText().ToString());
+            }
+            for (const FCombatRoundSkill& Action : Actions)
+            {
+                if (!Test->TestTrue(TEXT("현재 무기 조합의 전투 스킬을 표시한다"), Names.Contains(Action.Name.ToString()))) return false;
+            }
+            return true;
+        }
+
         bool InspectBag(AGameplayPlayerController* Controller, const URunStateSubsystem* Run)
         {
             UWorld* World = Controller->GetWorld();
@@ -493,6 +557,7 @@ namespace WheatShopPIE
                 && Gear)) return End();
             if (Step == EStep::InspectBag)
             {
+                if (!CheckBagTabs(Bag) || !CheckTab(Inventory, TEXT("BasicPage"))) return End();
                 UImage* Image = Cast<UImage>(Inventory->GetWidgetFromName(TEXT("CharacterPortrait")));
                 if (!Test->TestTrue(TEXT("전신 렌더 타깃이 연결된다"), Image && Image->GetBrush().GetResourceObject())) return End();
                 for (const TCHAR* Name : {TEXT("CharacterName"), TEXT("CharacterHP"), TEXT("CharacterMP"), TEXT("CharacterStrength"), TEXT("CharacterAgility"), TEXT("CharacterIntelligence")})
@@ -502,11 +567,27 @@ namespace WheatShopPIE
                         && Value->GetText().ToString() != TEXT("—"))) return End();
                 }
                 if (!Capture(World, TEXT("08_Inventory"))) return End();
+                return Advance(EStep::InspectDetails, Click(Inventory, TEXT("Button_DetailsTab")));
+            }
+            if (Step == EStep::InspectDetails)
+            {
+                if (!CheckDetails(Inventory, *Buyer) || !Capture(World, TEXT("08a_Details"))) return End();
+                return Advance(EStep::InspectSkills, Click(Inventory, TEXT("Button_SkillsTab")));
+            }
+            if (Step == EStep::InspectSkills)
+            {
+                if (!CheckSkills(Inventory, *Buyer) || !Capture(World, TEXT("08b_Skills"))) return End();
                 UWidget* SlotWidget = HandCell(Gear);
-                return Advance(EStep::Equipped, Drag(PurchasedCell(Bag), SlotWidget, SlotWidget));
+                return Advance(EStep::EquippedSkills, Drag(PurchasedCell(Bag), SlotWidget, SlotWidget));
+            }
+            if (Step == EStep::EquippedSkills)
+            {
+                if (!CheckSkills(Inventory, *Buyer) || !Capture(World, TEXT("08c_EquippedSkills"))) return End();
+                return Advance(EStep::Equipped, Click(Inventory, TEXT("Button_BasicTab")));
             }
             if (Step == EStep::Equipped)
             {
+                if (!CheckTab(Inventory, TEXT("BasicPage"))) return End();
                 if (!Test->TestEqual(TEXT("The equip request advanced the equipment revision."), Buyer->Equipment.Revision, ExpectedEquipmentRevision)) return End();
                 const int32 EquippedIndex = RunEquipmentRules::FindItemIndexAtSlot(*Buyer, URunEquipmentCatalog::GetWeaponSlot(Hand));
                 if (!Test->TestEqual(TEXT("The selected hand holds the purchased item."), EquippedIndex, ExpectedItems - 1)) return End();
@@ -518,7 +599,13 @@ namespace WheatShopPIE
                 if (!Capture(World, TEXT("02b_Equipped"))) return End();
                 UWidget* SlotWidget = HandCell(Gear);
                 if (!CheckIcon(SlotWidget, Purchase.Item) || !CaptureTooltip(World, SlotWidget, TEXT("02c_EquippedDetails"))) return End();
-                return Advance(EStep::Unequipped, Drag(SlotWidget, Bag, Bag));
+                if (!Click(Inventory, TEXT("Button_DetailsTab"))) return End();
+                return Advance(EStep::UnequippedDetails, Drag(SlotWidget, Bag, Bag));
+            }
+            if (Step == EStep::UnequippedDetails)
+            {
+                if (!CheckDetails(Inventory, *Buyer)) return End();
+                return Advance(EStep::Unequipped, Click(Inventory, TEXT("Button_BasicTab")));
             }
             if (Step == EStep::Unequipped)
             {

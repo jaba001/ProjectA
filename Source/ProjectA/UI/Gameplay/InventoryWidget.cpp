@@ -5,12 +5,15 @@
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/Image.h"
+#include "Components/ScrollBox.h"
+#include "Components/VerticalBox.h"
 #include "Components/TextBlock.h"
 #include "Controller/GameplayPlayerController.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "Game/GameState/GameplayViewTypes.h"
+#include "Game/Run/RunEquipmentRules.h"
 #include "Misc/App.h"
 #include "Profession/ProfessionBase.h"
 #include "TimerManager.h"
@@ -47,6 +50,12 @@ void UInventoryWidget::NativeOnInitialized()
     Button_CloseInventory->OnClicked.AddUniqueDynamic(this, &UInventoryWidget::HandleClose);
     if (!CharacterPanel || !CharacterHeader || !CharacterPortrait || !PortraitStatus
         || !CharacterName || !CharacterProfession || !CharacterStats
+        || !Button_BasicTab || !Button_DetailsTab || !Button_SkillsTab
+        || !BasicPage || !DetailsPage || !SkillsPage
+        || !SkillsScroll || !InventorySkills || !SkillStatusText
+        || !DetailMainDamage || !DetailOffDamage || !DetailMagicDamage || !DetailMeleeBonus || !DetailMagicBonus || !DetailAmmo
+        || !DetailReduction || !DetailApproach || !DetailWalkBonus
+        || !DetailHealthBonus || !DetailManaBonus || !DetailStrengthBonus || !DetailAgilityBonus || !DetailIntelligenceBonus
         || !CharacterHP || !CharacterMP || !CharacterStrength || !CharacterAgility || !CharacterIntelligence)
     {
         UE_LOG(LogProjectA, Warning, TEXT("WBP_InventoryWidget의 캐릭터 외형과 능력치 위젯 연결을 확인하세요."));
@@ -59,7 +68,12 @@ void UInventoryWidget::NativeOnInitialized()
     Theme.StyleText(CharacterStrength, true);
     Theme.StyleText(CharacterAgility, true);
     Theme.StyleText(CharacterIntelligence, true);
-    CharacterPanel->SetVisibility(ESlateVisibility::HitTestInvisible);
+    SkillStatusText->SetJustification(ETextJustify::Center);
+    CharacterPanel->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+    Button_BasicTab->OnClicked.AddUniqueDynamic(this, &UInventoryWidget::ShowBasic);
+    Button_DetailsTab->OnClicked.AddUniqueDynamic(this, &UInventoryWidget::ShowDetails);
+    Button_SkillsTab->OnClicked.AddUniqueDynamic(this, &UInventoryWidget::ShowSkills);
+    Theme.StyleButton(Button_BasicTab, true);
     bCharacterPanelReady = true;
 }
 
@@ -67,9 +81,70 @@ void UInventoryWidget::RefreshInventory(const FGameplayViewState& View, FGuid Ch
 {
     const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
     if (!Controller || CharacterId != Controller->GetInventoryCharacterId(View)) CharacterId.Invalidate();
-    if (bCharacterPanelReady) RefreshCharacter(View, CharacterId);
+    if (bCharacterPanelReady)
+    {
+        RefreshCharacter(View, CharacterId);
+        RefreshTab(View, CharacterId);
+    }
     if (EquipmentPanel) EquipmentPanel->RefreshEquipment(View, CharacterId);
     if (InventoryPanel) InventoryPanel->RefreshInventory(View, CharacterId);
+}
+
+void UInventoryWidget::ShowBasic()
+{
+    SelectTab(ECharacterTab::Basic);
+}
+
+void UInventoryWidget::ShowDetails()
+{
+    SelectTab(ECharacterTab::Details);
+}
+
+void UInventoryWidget::ShowSkills()
+{
+    SelectTab(ECharacterTab::Skills);
+}
+
+void UInventoryWidget::SelectTab(ECharacterTab Tab)
+{
+    if (ActiveTab == Tab || !bCharacterPanelReady) return;
+    ActiveTab = Tab;
+    const UDemonicUITheme& Theme = UDemonicUITheme::Get();
+    Theme.StyleButton(Button_BasicTab, Tab == ECharacterTab::Basic);
+    Theme.StyleButton(Button_DetailsTab, Tab == ECharacterTab::Details);
+    Theme.StyleButton(Button_SkillsTab, Tab == ECharacterTab::Skills);
+    if (Tab == ECharacterTab::Skills) SkillsScroll->ScrollToStart();
+    const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
+    const FGameplayViewState View = Controller ? Controller->GetCurrentViewState() : FGameplayViewState();
+    RefreshTab(View, Controller ? Controller->GetInventoryCharacterId(View) : FGuid());
+}
+
+void UInventoryWidget::RefreshTab(const FGameplayViewState& View, FGuid CharacterId)
+{
+    const FRunPartyMember* Member = View.FindCreatedMember(CharacterId);
+    const auto* Profile = View.SnapshotPartyPortraits.FindByPredicate([CharacterId](const FRunPartyPortraitView& Entry) { return Entry.CharacterId == CharacterId; });
+    const bool bReady = Member && Profile;
+    Button_DetailsTab->SetIsEnabled(bReady);
+    Button_SkillsTab->SetIsEnabled(bReady);
+    const bool bDetails = bReady && ActiveTab == ECharacterTab::Details;
+    const bool bSkills = bReady && ActiveTab == ECharacterTab::Skills;
+    BasicPage->SetVisibility(bDetails || bSkills ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+    DetailsPage->SetVisibility(bDetails ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    SkillsPage->SetVisibility(bSkills ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+    InventorySkills->ClearChildren();
+    if (!bDetails && !bSkills) return;
+    TArray<FRunEquipmentVisual> Equipment;
+    FText Error;
+    if (Member->Equipment.bHasLoadout && !RunEquipmentRules::BuildVisuals(*Member, Equipment, Error, false))
+    {
+        UE_LOG(LogProjectA, Warning, TEXT("인벤토리 장비 정보 확인 실패 %s"), *Error.ToString());
+        DetailsPage->SetVisibility(ESlateVisibility::Collapsed);
+        SkillsPage->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+        SkillStatusText->SetText(Error);
+        return;
+    }
+    if (bDetails) RefreshDetails(*Member, *Profile, Equipment);
+    else RefreshSkills(View, *Member, Equipment);
 }
 
 void UInventoryWidget::RefreshCharacter(const FGameplayViewState& View, FGuid CharacterId)
@@ -153,6 +228,7 @@ void UInventoryWidget::ClearPortrait()
 
 void UInventoryWidget::NativeOnDeactivated()
 {
+    SelectTab(ECharacterTab::Basic);
     ClearPortrait();
     Super::NativeOnDeactivated();
 }

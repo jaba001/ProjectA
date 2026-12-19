@@ -10,10 +10,13 @@ class UButton;
 class UCharacterEquipmentPanel;
 class UCharacterInventoryPanel;
 class UImage;
+class UScrollBox;
 class UTextBlock;
+class UVerticalBox;
 class UTextureRenderTarget2D;
 struct FGameplayViewState;
 struct FRunPartyMember;
+struct FRunEquipmentVisual;
 struct FRunPartyPortraitView;
 struct FSnapshotPortraitSession;
 
@@ -39,6 +42,26 @@ private:
     UFUNCTION()
     void HandleClose();
 
+    enum class ECharacterTab : uint8
+    {
+        Basic,
+        Details,
+        Skills
+    };
+
+    UFUNCTION()
+    void ShowBasic();
+
+    UFUNCTION()
+    void ShowDetails();
+
+    UFUNCTION()
+    void ShowSkills();
+
+    void SelectTab(ECharacterTab Tab);
+    void RefreshTab(const FGameplayViewState& View, FGuid CharacterId);
+    void RefreshDetails(const FRunPartyMember& Member, const FRunPartyPortraitView& Profile, const TArray<FRunEquipmentVisual>& Equipment);
+    void RefreshSkills(const FGameplayViewState& View, const FRunPartyMember& Member, const TArray<FRunEquipmentVisual>& Equipment);
     void RefreshCharacter(const FGameplayViewState& View, FGuid CharacterId);
     void RefreshPortrait(const FRunPartyMember& Member, const FRunPartyPortraitView& Profile);
     void FinishPortrait();
@@ -79,6 +102,77 @@ private:
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UTextBlock> CharacterIntelligence;
+
+    ECharacterTab ActiveTab = ECharacterTab::Basic;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> Button_BasicTab;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> Button_DetailsTab;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> Button_SkillsTab;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UVerticalBox> BasicPage;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UVerticalBox> DetailsPage;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UVerticalBox> SkillsPage;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UVerticalBox> InventorySkills;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UScrollBox> SkillsScroll;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> SkillStatusText;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> DetailMainDamage;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> DetailOffDamage;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> DetailMagicDamage;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> DetailMeleeBonus;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> DetailMagicBonus;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> DetailAmmo;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> DetailReduction;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> DetailApproach;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> DetailWalkBonus;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> DetailHealthBonus;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> DetailManaBonus;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> DetailStrengthBonus;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> DetailAgilityBonus;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> DetailIntelligenceBonus;
 
     UPROPERTY(Transient)
     TObjectPtr<UTextureRenderTarget2D> PortraitTexture;

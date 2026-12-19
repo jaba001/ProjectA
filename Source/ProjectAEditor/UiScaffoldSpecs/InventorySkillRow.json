@@ -1,0 +1,22 @@
+{
+	"nativeClass": "UInventorySkillRow",
+	"nativeHeaderPath": "Source/ProjectA/UI/Gameplay/InventorySkillRow.h",
+	"nativeSourcePath": "Source/ProjectA/UI/Gameplay/InventorySkillRow.cpp",
+	"blueprintName": "WBP_InventorySkillRow",
+	"assetPath": "/Game/User_JeHoon/UI/Gameplay",
+	"parentClass": "UUserWidget",
+	"generateNativeSource": false,
+	"widgets": [
+		{ "name": "RowRoot", "type": "VerticalBox", "parent": "" },
+		{ "name": "SkillCard", "type": "Border", "parent": "RowRoot", "horizontalAlignment": "Fill", "padding": [0,0,6,9], "bind": true },
+		{ "name": "SkillContent", "type": "VerticalBox", "parent": "SkillCard", "horizontalAlignment": "Fill", "padding": [14,12,14,12] },
+		{ "name": "SkillHeader", "type": "HorizontalBox", "parent": "SkillContent", "horizontalAlignment": "Fill", "padding": [0,0,0,8] },
+		{ "name": "IconSize", "type": "SizeBox", "parent": "SkillHeader", "widthOverride": 48, "heightOverride": 48, "padding": [0,0,12,0] },
+		{ "name": "SkillIcon", "type": "Image", "parent": "IconSize", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true },
+		{ "name": "SkillHeading", "type": "VerticalBox", "parent": "SkillHeader", "horizontalAlignment": "Fill", "sizeRule": "Fill", "verticalAlignment": "Center" },
+		{ "name": "SkillName", "type": "TextBlock", "parent": "SkillHeading", "horizontalAlignment": "Fill", "autoWrapText": true, "fontSize": 19, "bind": true },
+		{ "name": "SkillSource", "type": "TextBlock", "parent": "SkillHeading", "horizontalAlignment": "Fill", "autoWrapText": true, "fontSize": 14, "color": [0.61,0.8,0.75,1], "bind": true, "padding": [0,2,0,0] },
+		{ "name": "SkillValues", "type": "TextBlock", "parent": "SkillContent", "horizontalAlignment": "Fill", "autoWrapText": true, "fontSize": 16, "color": [1,0.87,0.6,1], "bind": true },
+		{ "name": "SkillCondition", "type": "TextBlock", "parent": "SkillContent", "horizontalAlignment": "Fill", "autoWrapText": true, "fontSize": 15, "bind": true, "padding": [0,6,0,0] }
+	]
+}

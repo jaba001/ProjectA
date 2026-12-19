@@ -304,10 +304,9 @@ public:
         {
             UInventoryWidget* Inventory = Active<UInventoryWidget>(World);
             if (!Inventory || !Warm()) return false;
-            UCharacterInventoryPanel* Panel = Child<UCharacterInventoryPanel>(Inventory);
             if (!bInventoryCatalogReviewed)
             {
-                if (!CheckCatalogAndTabs(Panel, Run) || !Capture(TEXT("InventoryAll"))) return End();
+                if (!CheckCatalogAndTabs(Inventory, Run) || !Capture(TEXT("InventoryAll"))) return End();
                 bInventoryCatalogReviewed = true;
             }
             if (!ReviewPointerEquip(Inventory, Run)) return bPointerReviewFailed ? End() : false;
@@ -588,13 +587,16 @@ private:
         return Check(Member && Member->Items.Num() == Catalog.Num() + 2 && RunItemShopCatalog::IsSameDefinition(Member->Items.Last(), Offer.Item) && Member->Gold == Gold - Offer.Item.Price && Updated && Updated->bSold && bOtherOffersUnchanged, TEXT("The actual merchant click appends its item, charges its CSV price and marks only its offer sold."));
     }
 
-    bool CheckCatalogAndTabs(UCharacterInventoryPanel* Panel, URunStateSubsystem* Run)
+    bool CheckCatalogAndTabs(UInventoryWidget* Inventory, URunStateSubsystem* Run)
     {
+        UCharacterInventoryPanel* Panel = Child<UCharacterInventoryPanel>(Inventory);
         UHorizontalBox* Tabs = Panel ? Cast<UHorizontalBox>(Panel->GetWidgetFromName(TEXT("InventoryCategoryTabs"))) : nullptr;
         UVerticalBox* Rows = Panel ? Cast<UVerticalBox>(Panel->GetWidgetFromName(TEXT("InventoryItems"))) : nullptr;
-        UVerticalBox* Skills = Panel ? Cast<UVerticalBox>(Panel->GetWidgetFromName(TEXT("InventorySkills"))) : nullptr;
+        UVerticalBox* Potions = Panel ? Cast<UVerticalBox>(Panel->GetWidgetFromName(TEXT("InventoryPotions"))) : nullptr;
         UWidget* Details = Panel ? Panel->GetWidgetFromName(TEXT("SelectedInventoryItem")) : nullptr;
-        if (!Check(Tabs && Tabs->GetChildrenCount() == 6 && Rows && Rows->GetChildrenCount() == Catalog.Num() + 2 && Skills && Details, TEXT("Actual I opens all six inventory tabs and preserves every catalog item, duplicate and purchased copy as individual unequipped rows."))) return false;
+        if (!Check(Tabs && Tabs->GetChildrenCount() == 6
+            && Rows && Rows->GetChildrenCount() == Catalog.Num() + 2
+            && Potions && Details, TEXT("소지품 여섯 분류와 중복·구매 장비의 개별 행을 표시한다."))) return false;
         bool bNames = true;
         bool bPrices = true;
         bool bSupport = true;
@@ -622,9 +624,18 @@ private:
             if (!Check(Labels.Contains(FText::AsNumber(Count).ToString()), TEXT("The category counter matches its actual individual-copy rows."))) return false;
         }
         if (!Check(PartitionTotal == Catalog.Num() + 2, TEXT("Weapon shield ammo and other tab rows partition every bag copy exactly once."))) return false;
-        CastChecked<UButton>(Tabs->GetChildAt(5))->OnClicked.Broadcast();
-        if (!Check(Skills->GetChildrenCount() == FindMember(Run)->Skills.Num() && Text(Skills).Contains(TEXT("타격")), TEXT("The actual skill tab matches the saved loadout and displays the preserved melee skill name."))) return false;
+        UButton* PotionTab = Cast<UButton>(Tabs->GetChildAt(5));
+        if (!Check(PotionTab && Text(PotionTab).Contains(TEXT("물약")), TEXT("소지품의 여섯 번째 탭은 물약이다."))) return false;
+        PotionTab->OnClicked.Broadcast();
+        if (!Check(Potions->IsVisible() && !Rows->IsVisible(), TEXT("물약 탭에서 장비 목록 대신 물약 목록을 표시한다."))) return false;
         CastChecked<UButton>(Tabs->GetChildAt(0))->OnClicked.Broadcast();
+        if (!Click(Inventory, TEXT("Button_SkillsTab"))) return false;
+        UVerticalBox* Skills = Cast<UVerticalBox>(Inventory->GetWidgetFromName(TEXT("InventorySkills")));
+        const FRunPartyMember* Member = FindMember(Run);
+        if (!Check(Skills && Member
+            && Skills->GetChildrenCount() == Member->Skills.Num()
+            && Text(Skills).Contains(TEXT("타격")), TEXT("캐릭터 스킬 탭에서 저장된 스킬 수와 타격 이름을 확인한다."))) return false;
+        if (!Click(Inventory, TEXT("Button_BasicTab"))) return false;
         UEquipmentItemSlotWidget* Duplicate = Cast<UEquipmentItemSlotWidget>(Rows->GetChildAt(DuplicateIndex));
         if (!Check(Duplicate != nullptr, TEXT("The appended duplicate remains a separate selectable row."))) return false;
         FSlateApplication::Get().SetKeyboardFocus(Duplicate->TakeWidget(), EFocusCause::SetDirectly);
@@ -730,8 +741,9 @@ private:
             const FString InventoryText = Text(Panel);
             const FString Feedback = Controller->GetEquipmentMessage().ToString();
             const bool bEquipmentDeath = EquipmentText.Contains(TEXT("사망 · 보관 정보 보기"));
-            const bool bInventoryStatus = Feedback.IsEmpty() ? InventoryText.Contains(TEXT("사망 · 보유 아이템과 스킬 보기")) : InventoryText.Contains(Feedback);
-            Test->AddInfo(FString::Printf(TEXT("Dead-owner UI inspection: character=%s authoritativeHP=%.1f equipmentDeathVisible=%d inventoryDeathHintVisible=%d currentFeedback=%s."), *SubjectId.ToString(), SubjectBefore.CurrentHP, bEquipmentDeath, InventoryText.Contains(TEXT("사망 · 보유 아이템과 스킬 보기")), *Feedback));
+            const bool bDeathHint = InventoryText.Contains(TEXT("사망 · 소지품 보기"));
+            const bool bInventoryStatus = Feedback.IsEmpty() ? bDeathHint : InventoryText.Contains(Feedback);
+            Test->AddInfo(FString::Printf(TEXT("사망 안내 확인 캐릭터=%s HP=%.1f 장비=%d 소지품=%d 메시지=%s"), *SubjectId.ToString(), SubjectBefore.CurrentHP, bEquipmentDeath, bDeathHint, *Feedback));
             if (!Check(bEquipmentDeath && bInventoryStatus, TEXT("The dead owner's actual equipment displays death while the bag displays its production death hint or exact current rejection feedback."))) return false;
         }
         const TArray<FRunPartyMember> BeforeParty = Run->GetPartyMembers();

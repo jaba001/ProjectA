@@ -13,17 +13,12 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Controller/GameplayPlayerController.h"
-#include "DataAsset/PartyDefinitionDataAsset.h"
-#include "DataAsset/SkillDefinitionDataAsset.h"
-#include "Engine/GameInstance.h"
 #include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Run/RunBagItemTypes.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentRules.h"
-#include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunItemSaleRules.h"
-#include "Game/Run/RunStateSubsystem.h"
-#include "GameFramework/PlayerController.h"
+#include "Game/Run/RunRecoveryTypes.h"
 #include "ProjectA.h"
 #include "UI/Gameplay/EquipmentDragDropOperation.h"
 #include "UI/Gameplay/EquipmentItemSlotWidget.h"
@@ -35,20 +30,14 @@
 
 namespace
 {
-    FInventoryDisplayCategory MakeCategory(const FText& Label, const TCHAR* IconTag, const FGameplayTagQuery& Query = FGameplayTagQuery(), bool bSkills = false, bool bPotions = false)
+    FInventoryDisplayCategory MakeCategory(const FText& Label, const TCHAR* IconTag, const FGameplayTagQuery& Query = FGameplayTagQuery(), bool bPotions = false)
     {
         FInventoryDisplayCategory Category;
         Category.Label = Label;
         if (IconTag) Category.IconTags.AddTag(FGameplayTag::RequestGameplayTag(FName(IconTag)));
         Category.Query = Query;
-        Category.bSkills = bSkills;
         Category.bPotions = bPotions;
         return Category;
-    }
-
-    FText SlotName(FGameplayTag Slot)
-    {
-        return URunEquipmentCatalog::GetSlotTags().Contains(Slot) ? RunItemPresentation::SlotName(Slot) : FText::GetEmpty();
     }
 }
 
@@ -90,7 +79,15 @@ void UCharacterInventoryPanel::InitializeCategories()
     Other.NoExprMatch().AddExpr(Weapon).AddExpr(Shield).AddExpr(Ammo);
     // The fallback query also keeps unknown future item tags visible instead of dropping their copies.
     // 기본 분류 쿼리는 향후 알 수 없는 아이템 태그의 사본도 누락하지 않고 표시합니다.
-    Categories = { MakeCategory(NSLOCTEXT("Inventory", "AllCategory", "전체"), nullptr), MakeCategory(NSLOCTEXT("Inventory", "WeaponsCategory", "무기"), TEXT("Item.Weapon.Sword"), FGameplayTagQuery::BuildQuery(Weapon)), MakeCategory(NSLOCTEXT("Inventory", "ShieldsCategory", "방패"), TEXT("Item.Weapon.Shield"), FGameplayTagQuery::BuildQuery(Shield)), MakeCategory(NSLOCTEXT("Inventory", "AmmoCategory", "탄약"), TEXT("Item.Weapon.ArrowBolt"), FGameplayTagQuery::BuildQuery(Ammo)), MakeCategory(NSLOCTEXT("Inventory", "OtherCategory", "기타"), TEXT("Item.Weapon.Other"), FGameplayTagQuery::BuildQuery(Other)), MakeCategory(NSLOCTEXT("Inventory", "PotionsCategory", "물약"), nullptr, FGameplayTagQuery(), false, true), MakeCategory(NSLOCTEXT("Inventory", "SkillsCategory", "스킬"), TEXT("Item.Weapon.Spellbook"), FGameplayTagQuery(), true) };
+    Categories =
+    {
+        MakeCategory(FText::FromString(TEXT("전체")), nullptr),
+        MakeCategory(FText::FromString(TEXT("무기")), TEXT("Item.Weapon.Sword"), FGameplayTagQuery::BuildQuery(Weapon)),
+        MakeCategory(FText::FromString(TEXT("방패")), TEXT("Item.Weapon.Shield"), FGameplayTagQuery::BuildQuery(Shield)),
+        MakeCategory(FText::FromString(TEXT("탄약")), TEXT("Item.Weapon.ArrowBolt"), FGameplayTagQuery::BuildQuery(Ammo)),
+        MakeCategory(FText::FromString(TEXT("기타")), TEXT("Item.Weapon.Other"), FGameplayTagQuery::BuildQuery(Other)),
+        MakeCategory(FText::FromString(TEXT("물약")), nullptr, FGameplayTagQuery(), true)
+    };
 }
 
 void UCharacterInventoryPanel::NativeOnInitialized()
@@ -146,8 +143,8 @@ void UCharacterInventoryPanel::NativeOnInitialized()
         CountRow->AddChildToHorizontalBox(Count)->SetVerticalAlignment(VAlign_Center);
         UTextBlock* Label = AddText(TabContent, Categories[Index].Label, 15, 0.0f);
         Label->SetJustification(ETextJustify::Center);
-        // Seven tabs share the panel width, so a label shrinks rather than spilling into its neighbor.
-        // 일곱 탭이 패널 폭을 나누므로 라벨은 옆 탭으로 넘치지 않고 축소됩니다.
+        // Shrink the label to fit the available tab width.
+        // 탭 너비에 맞게 이름을 축소합니다.
         Label->RemoveFromParent();
         TabContent->AddChildToVerticalBox(ProjectATextFit::ShrinkToFit(*WidgetTree, Label))->SetHorizontalAlignment(HAlign_Center);
         CategoryButtons.Add(Button);
@@ -162,9 +159,6 @@ void UCharacterInventoryPanel::NativeOnInitialized()
     EmptyItemsText = AddText(ListContent, FText::GetEmpty(), 16, 12.0f);
     ItemList = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("InventoryItems"));
     ListContent->AddChildToVerticalBox(ItemList);
-    SkillStatusText = AddText(ListContent, FText::GetEmpty(), 15, 8.0f);
-    SkillList = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("InventorySkills"));
-    ListContent->AddChildToVerticalBox(SkillList);
     PotionList = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("InventoryPotions"));
     ListContent->AddChildToVerticalBox(PotionList);
 
@@ -242,108 +236,6 @@ void UCharacterInventoryPanel::AddItem(const FRunItemDefinition& Item, int32 Ite
     VisibleItemIndices.Add(ItemIndex);
 }
 
-void UCharacterInventoryPanel::AddSkill(const USkillDefinitionDataAsset* Skill, const RunWeaponActives::FPreview* Active)
-{
-    if (!Skill)
-    {
-        AddText(SkillList, NSLOCTEXT("Inventory", "MissingSkill", "스킬 정보를 불러올 수 없습니다."), 16, 8.0f);
-        return;
-    }
-    const UDemonicUITheme& Theme = UDemonicUITheme::Get();
-    UBorder* Card = WidgetTree->ConstructWidget<UBorder>();
-    Theme.StyleInset(Card);
-    Card->SetPadding(FMargin(8.0f, 6.0f));
-    SkillList->AddChildToVerticalBox(Card)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 2.0f));
-    UVerticalBox* Content = WidgetTree->ConstructWidget<UVerticalBox>();
-    Card->SetContent(Content);
-    UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
-    Content->AddChildToVerticalBox(Row);
-    USizeBox* IconSize = WidgetTree->ConstructWidget<USizeBox>();
-    IconSize->SetWidthOverride(Active ? RunItemPresentation::IconSize : 24.0f);
-    IconSize->SetHeightOverride(Active ? RunItemPresentation::IconSize : 24.0f);
-    Row->AddChildToHorizontalBox(IconSize)->SetPadding(FMargin(0.0f, 0.0f, 8.0f, 0.0f));
-    UImage* Icon = WidgetTree->ConstructWidget<UImage>();
-    if (Skill->SkillIcon) Icon->SetBrushFromTexture(Skill->SkillIcon);
-    else Theme.SetItemIcon(Icon, Categories.Last().IconTags);
-    Icon->SetVisibility(ESlateVisibility::HitTestInvisible);
-    IconSize->SetContent(Icon);
-    const FText Name = Active ? Active->Name : RunItemPresentation::SkillName(Skill);
-    UTextBlock* Label = WidgetTree->ConstructWidget<UProjectATextBlock>();
-    Label->SetText(Name);
-    Label->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
-    Label->SetVisibility(ESlateVisibility::HitTestInvisible);
-    Theme.StyleText(Label, false, 16);
-    UHorizontalBoxSlot* NameSlot = Row->AddChildToHorizontalBox(Label);
-    NameSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-    NameSlot->SetVerticalAlignment(VAlign_Center);
-    TArray<FText> Sources;
-    if (Active)
-    {
-        for (const FRunEquipmentSlot& EquippedSlot : DisplayedMember.Equipment.Slots)
-        {
-            if (!DisplayedMember.Items.IsValidIndex(EquippedSlot.ItemIndex)) continue;
-            const FRunItemDefinition& Item = DisplayedMember.Items[EquippedSlot.ItemIndex];
-            if (!Item.Tags.HasTagExact(Active->Tag)) continue;
-            if (Sources.IsEmpty()) RunItemPresentation::SetItemIcon(Icon, Item, RunItemPresentation::FindRarity(Item, DisplayedRarities));
-            Sources.Add(RunItemPresentation::Name(Item, DisplayedRarities));
-        }
-        AddText(Content, Active->Values, 14, 4.f);
-        AddText(Content, Active->Condition, 14, 4.f);
-        AddText(Content, FText::Join(FText::FromString(TEXT(" · ")), Sources), 13, 0.f);
-        Card->SetToolTipText(FText::Join(FText::FromString(TEXT("\n")), TArray<FText>{Name, Active->Values, Active->Condition}));
-        return;
-    }
-    TSet<int32> SourceItems;
-    FCombatRoundSkill DisplayedSkill;
-    FText Error;
-    const bool bResolvedSkill = Skill->ResolveRoundSkill(DisplayedSkill, Error);
-    if (bResolvedSkill && DisplayedSkill.bUseEquippedWeaponDamage)
-    {
-        TArray<FRunEquipmentVisual> Equipment;
-        for (const FRunEquipmentSlot& EquipmentEntry : DisplayedMember.Equipment.Slots)
-        {
-            if (!DisplayedMember.Items.IsValidIndex(EquipmentEntry.ItemIndex)) continue;
-            const FRunItemDefinition& Item = DisplayedMember.Items[EquipmentEntry.ItemIndex];
-            FRunEquipmentVisual& Visual = Equipment.AddDefaulted_GetRef();
-            Visual.SlotTag = EquipmentEntry.SlotTag;
-            Visual.ItemTags = Item.Tags;
-            Visual.WeaponDamage = Item.WeaponDamage;
-        }
-        float Damage = 0.f;
-        if (EquipmentCombatRules::ResolveDamage(Equipment, FGameplayTag(), Damage)) DisplayedSkill.Power = Damage;
-    }
-    RunItemPresentation::FItemSkillDetails Detail;
-    Detail.Name = Name;
-    Detail.Description = RunItemPresentation::SkillDescription(Skill);
-    Detail.Stats = bResolvedSkill ? FText::Format(NSLOCTEXT("Inventory", "LegacySkillStatsMP", "위력 {0} · MP {1} · 선딜 {2}초"), FText::AsNumber(DisplayedSkill.Power), FText::AsNumber(DisplayedSkill.MPCost), FText::AsNumber(DisplayedSkill.WindupSeconds)) : NSLOCTEXT("Inventory", "MissingSkillStats", "스킬 수치 정보를 확인할 수 없습니다.");
-    bool bHasSourceDetails = false;
-    for (const FRunEquipmentSlot& EquipmentSlot : DisplayedMember.Equipment.Slots)
-    {
-        if (!DisplayedMember.Items.IsValidIndex(EquipmentSlot.ItemIndex) || SourceItems.Contains(EquipmentSlot.ItemIndex)) continue;
-        const FRunItemDefinition& Item = DisplayedMember.Items[EquipmentSlot.ItemIndex];
-        const TArray<RunItemPresentation::FItemSkillDetails> ItemDetails = RunItemPresentation::SkillDetails(Item);
-        const auto* SourceDetail = ItemDetails.FindByPredicate([Skill](const RunItemPresentation::FItemSkillDetails& Entry) { return Skill && Entry.SkillAsset.ResolveObject() == Skill; });
-        if (!SourceDetail) continue;
-        if (!bHasSourceDetails)
-        {
-            // Equipped copies carry the same frozen tuning used by combat; never replace it with asset description numbers.
-            // 장착 사본은 전투와 같은 고정 수치를 보유하므로 원본 설명의 숫자로 대체하지 않습니다.
-            Detail = *SourceDetail;
-            bHasSourceDetails = true;
-        }
-        SourceItems.Add(EquipmentSlot.ItemIndex);
-        Sources.Add(FText::Format(NSLOCTEXT("Inventory", "EquippedSkillSource", "{0} ({1})"), RunItemPresentation::Name(Item, DisplayedRarities), SlotName(EquipmentSlot.SlotTag)));
-    }
-    Label->SetText(Detail.Name);
-    Label->SetColorAndOpacity(Detail.Color);
-    AddText(Content, Detail.Stats, 14, 4.0f)->SetVisibility(ESlateVisibility::HitTestInvisible);
-    if (!Detail.Description.IsEmpty()) AddText(Content, Detail.Description, 14, 4.0f)->SetVisibility(ESlateVisibility::HitTestInvisible);
-    const FText SourceText = Sources.IsEmpty() ? FText::GetEmpty() : FText::Format(NSLOCTEXT("Inventory", "EquippedSkillSources", "장착 무기: {0}"), FText::Join(FText::FromString(TEXT(" · ")), Sources));
-    if (!SourceText.IsEmpty()) AddText(Content, SourceText, 13, 0.0f)->SetVisibility(ESlateVisibility::HitTestInvisible);
-    const FText Tooltip = FText::Format(NSLOCTEXT("Inventory", "ResolvedSkillTooltip", "{0}\n{1}\n{2}"), Detail.Name, Detail.Stats, Detail.Description);
-    Card->SetToolTipText(SourceText.IsEmpty() ? Tooltip : FText::Format(NSLOCTEXT("Inventory", "SkillSourceTooltip", "{0}\n{1}"), Tooltip, SourceText));
-}
-
 void UCharacterInventoryPanel::AddPotion(const FRunPotionDefinition& Potion, int32 Quantity)
 {
     const UDemonicUITheme& Theme = UDemonicUITheme::Get();
@@ -379,68 +271,9 @@ void UCharacterInventoryPanel::HandlePotionUse(FName PotionId)
     if (AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>(); Controller && bCanUsePotions) Controller->RequestUsePotion(DisplayedMember.CharacterId, PotionId);
 }
 
-void UCharacterInventoryPanel::ResolveDisplayedSkills()
-{
-    DisplayedSkills.Reset();
-    DisplayedActives.Reset();
-    bSkillsUnavailable = false;
-    SkillStatusText->SetText(FText::GetEmpty());
-    if (!DisplayedMember.bCreated) return;
-    if (DisplayedMember.bHasSkillLoadout)
-    {
-        // The inventory and battle use the same rule for dual wielding, shield attacks and replaced carrier assets.
-        // 인벤토리와 전투가 쌍수·방패 공격 및 연출 에셋 교체 조건을 공유합니다.
-        TArray<FRunEquipmentVisual> Equipment;
-        for (const FRunEquipmentSlot& EquippedSlot : DisplayedMember.Equipment.Slots)
-        {
-            if (!DisplayedMember.Items.IsValidIndex(EquippedSlot.ItemIndex)) continue;
-            const FRunItemDefinition& Item = DisplayedMember.Items[EquippedSlot.ItemIndex];
-            FRunEquipmentVisual& Visual = Equipment.AddDefaulted_GetRef();
-            Visual.SlotTag = EquippedSlot.SlotTag;
-            Visual.ItemTags = Item.Tags;
-            Visual.WeaponSkillAssets = Item.GrantedSkills;
-            Visual.PhysicalReduction = Item.PhysicalReduction;
-        }
-        TSet<FSoftObjectPath> Replaced;
-        FCombatRoundUnitView Entry;
-        Entry.UnitId = 0;
-        TArray<FCombatRoundSkill> Actions;
-        FText ActionError;
-        if (!RunWeaponActives::Append(Equipment, Entry, Actions, Replaced, ActionError))
-        {
-            bSkillsUnavailable = true;
-            SkillStatusText->SetText(ActionError);
-            return;
-        }
-        for (const FCombatRoundSkill& Action : Actions)
-        {
-            const auto Preview = RunWeaponActives::Preview(Action.Variant.OriginalTags);
-            if (!Preview.IsEmpty()) DisplayedActives.Add(Preview[0]);
-        }
-        if (!DisplayedActives.IsEmpty()) Replaced.Add(GetDefault<UPartyDefinitionDataAsset>()->UnarmedStartingSkill.ToSoftObjectPath());
-        for (const FSoftObjectPath& Path : DisplayedMember.Skills) if (!Replaced.Contains(Path)) DisplayedSkills.Add(Cast<USkillDefinitionDataAsset>(Path.TryLoad()));
-        return;
-    }
-    // Only the authoritative Run owns the legacy catalog; clients cannot substitute local defaults.
-    // 권위 Run만 이전 저장의 목록을 보유하며 클라이언트는 로컬 기본값으로 대체할 수 없습니다.
-    const APlayerController* Controller = GetOwningPlayer();
-    const UGameInstance* GameInstance = GetGameInstance();
-    const URunStateSubsystem* Run = Controller && Controller->HasAuthority() && GameInstance ? GameInstance->GetSubsystem<URunStateSubsystem>() : nullptr;
-    const UPartyDefinitionDataAsset* Catalog = Run ? Run->PartyDefinition.Get() : nullptr;
-    FText Error;
-    if (!Catalog || !Catalog->ResolveMemberSkills(DisplayedMember, DisplayedSkills, Error))
-    {
-        DisplayedSkills.Reset();
-        bSkillsUnavailable = true;
-        SkillStatusText->SetText(NSLOCTEXT("Inventory", "LegacyUnavailable", "이전 저장의 장착 스킬 정보를 불러올 수 없습니다."));
-        return;
-    }
-    SkillStatusText->SetText(NSLOCTEXT("Inventory", "LegacySkills", "이전 저장의 직업 기본 장착 스킬입니다."));
-}
-
 void UCharacterInventoryPanel::RefreshInventory(const FGameplayViewState& View, FGuid CharacterId)
 {
-    if (!ItemList || !SkillList) return;
+    if (!ItemList || !PotionList) return;
     // A refreshed view invalidates local confirmation, even when its item index happens to stay the same.
     // 표시 상태가 갱신되면 아이템 인덱스가 같아도 로컬 판매 확인을 취소합니다.
     if (ItemMenu) ItemMenu->Close();
@@ -488,7 +321,7 @@ void UCharacterInventoryPanel::RefreshInventory(const FGameplayViewState& View, 
     DisplayedPotions = View.RecoveryState.SchemaVersion == RunRecoveryRules::PotionSchemaVersion ? View.RecoveryState.Potions : TArray<FRunPotionDefinition>();
     bCanUsePotions = Member && Controller && Controller->CanUsePotions(View, CharacterId);
     if (!Member) StatusText->SetText(FText::FromString(TEXT("직접 조작 캐릭터가 없어 표시할 인벤토리가 없습니다.")));
-    else if (Member->CurrentHP == 0.f) StatusText->SetText(FText::FromString(TEXT("사망 · 보유 아이템과 스킬 보기")));
+    else if (Member->CurrentHP == 0.f) StatusText->SetText(FText::FromString(TEXT("사망 · 소지품 보기")));
     else if (bCanChangeEquipment) StatusText->SetText(FText::FromString(TEXT("슬롯으로 끌어 장착 · 우클릭으로 아이템 관리")));
     else if (bCanSellItems) StatusText->SetText(FText::FromString(TEXT("클릭으로 상세 보기 · 우클릭으로 판매, 버리기, 전달")));
     else if (bCanChangeBagItems) StatusText->SetText(FText::FromString(TEXT("클릭으로 상세 보기 · 우클릭으로 버리기, 전달")));
@@ -498,7 +331,6 @@ void UCharacterInventoryPanel::RefreshInventory(const FGameplayViewState& View, 
     else if (Controller && Controller->IsBagItemPending()) StatusText->SetText(FText::FromString(TEXT("아이템 변경을 저장하고 있습니다.")));
     else if (Member && Controller && Controller->IsItemSalePending()) StatusText->SetText(NSLOCTEXT("InventorySale", "Pending", "아이템 판매를 저장하고 있습니다."));
     else if (Member && Controller && !Controller->GetItemSaleMessage().IsEmpty()) StatusText->SetText(Controller->GetItemSaleMessage());
-    ResolveDisplayedSkills();
     RebuildList();
 }
 
@@ -527,16 +359,12 @@ void UCharacterInventoryPanel::SelectCategory(int32 CategoryIndex)
 void UCharacterInventoryPanel::RebuildList()
 {
     ItemList->ClearChildren();
-    SkillList->ClearChildren();
     PotionList->ClearChildren();
     ItemRows.Reset();
     VisibleItemIndices.Reset();
-    const bool bSkills = Categories[SelectedCategoryIndex].bSkills;
     const bool bPotions = Categories[SelectedCategoryIndex].bPotions;
-    ItemList->SetVisibility(bSkills || bPotions ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+    ItemList->SetVisibility(bPotions ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
     PotionList->SetVisibility(bPotions ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
-    SkillList->SetVisibility(bSkills ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
-    SkillStatusText->SetVisibility(bSkills && !SkillStatusText->GetText().IsEmpty() ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     TArray<int32> Counts;
     Counts.Init(0, Categories.Num());
     int32 BagCount = 0;
@@ -548,29 +376,22 @@ void UCharacterInventoryPanel::RebuildList()
         for (int32 CategoryIndex = 0; CategoryIndex < Categories.Num(); ++CategoryIndex)
         {
             const FInventoryDisplayCategory& Category = Categories[CategoryIndex];
-            if (Category.bSkills || Category.bPotions || (!Category.Query.IsEmpty() && !Category.Query.Matches(Item.Tags))) continue;
+            if (Category.bPotions
+                || (!Category.Query.IsEmpty() && !Category.Query.Matches(Item.Tags))) continue;
             ++Counts[CategoryIndex];
             if (CategoryIndex == SelectedCategoryIndex) AddItem(Item, ItemIndex);
         }
     }
     int32 PotionCount = 0;
     for (const FRunPotionStack& Stack : DisplayedMember.Potions) PotionCount += Stack.Quantity;
-    const FText SkillCount = bSkillsUnavailable ? FText::FromString(TEXT("?")) : FText::AsNumber(DisplayedSkills.Num() + DisplayedActives.Num());
     for (int32 Index = 0; Index < Categories.Num(); ++Index)
     {
         if (Categories[Index].bPotions) Counts[Index] = PotionCount;
-        CategoryCounts[Index]->SetText(Categories[Index].bSkills ? SkillCount : FText::AsNumber(Counts[Index]));
+        CategoryCounts[Index]->SetText(FText::AsNumber(Counts[Index]));
         CategoryButtons[Index]->SetIsEnabled(DisplayedMember.bCreated);
         UDemonicUITheme::Get().StyleButton(CategoryButtons[Index], Index == SelectedCategoryIndex);
     }
     ItemCountText->SetText(FText::Format(FText::FromString(TEXT("가방에 보관 중인 장비 {0}개")), FText::AsNumber(BagCount)));
-    if (bSkills && DisplayedMember.bCreated)
-    {
-        for (const RunWeaponActives::FPreview& Active : DisplayedActives) AddSkill(Cast<USkillDefinitionDataAsset>(Active.Asset.TryLoad()), &Active);
-        for (const USkillDefinitionDataAsset* Skill : DisplayedSkills) AddSkill(Skill);
-        if (DisplayedSkills.IsEmpty() && DisplayedActives.IsEmpty()
-            && !bSkillsUnavailable) AddText(SkillList, NSLOCTEXT("Inventory", "EmptySkills", "보유한 스킬이 없습니다."), 16);
-    }
     if (bPotions && DisplayedMember.bCreated)
     {
         for (const FRunPotionStack& Stack : DisplayedMember.Potions)
@@ -579,7 +400,8 @@ void UCharacterInventoryPanel::RebuildList()
         }
         if (DisplayedMember.Potions.IsEmpty()) AddText(PotionList, DisplayedPotions.IsEmpty() ? NSLOCTEXT("RunPotion", "LegacyRun", "이 저장에는 물약이 없습니다. 새 Run에서 이용할 수 있습니다.") : NSLOCTEXT("RunPotion", "EmptyBag", "보유한 물약이 없습니다. 물약 상점에서 구매할 수 있습니다."), 16);
     }
-    const bool bEmptyItems = !bSkills && !bPotions && VisibleItemIndices.IsEmpty() && DisplayedMember.bCreated;
+    const bool bEmptyItems = !bPotions && VisibleItemIndices.IsEmpty()
+        && DisplayedMember.bCreated;
     const FText EmptyBag = FText::FromString(bCanChangeEquipment ? TEXT("가방이 비어 있습니다.\n장착 아이템을 이곳으로 끌어 해제할 수 있습니다.") : TEXT("가방이 비어 있습니다."));
     EmptyItemsText->SetText(BagCount == 0 ? EmptyBag : FText::Format(NSLOCTEXT("Inventory", "EmptyCategory", "{0} 분류에 보관된 아이템이 없습니다.\n전체 탭에서 다른 아이템을 확인하세요."), Categories[SelectedCategoryIndex].Label));
     EmptyItemsText->SetVisibility(bEmptyItems ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
@@ -660,7 +482,7 @@ void UCharacterInventoryPanel::RefreshSelectedItem()
     FText CategoryLabel = Categories[0].Label;
     for (const FInventoryDisplayCategory& Category : Categories)
     {
-        if (!Category.bSkills && !Category.Query.IsEmpty() && Category.Query.Matches(SelectedItem.Tags))
+        if (!Category.Query.IsEmpty() && Category.Query.Matches(SelectedItem.Tags))
         {
             CategoryLabel = Category.Label;
             break;
