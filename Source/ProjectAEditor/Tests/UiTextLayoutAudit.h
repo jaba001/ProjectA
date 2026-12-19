@@ -1,10 +1,14 @@
 #pragma once
 
+#include "Blueprint/UserWidget.h"
+#include "Components/ListView.h"
+#include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Layout/ArrangedChildren.h"
 #include "Rendering/SlateRenderer.h"
 #include "UObject/UObjectIterator.h"
 #include "Widgets/SViewport.h"
@@ -81,17 +85,60 @@ namespace UiTextLayoutAudit
         return Stats;
     }
 
+    struct FScrollArea
+    {
+        FSlateRect Viewport;
+        EOrientation Orientation;
+    };
+
     struct FContext
     {
         FSlateRect Clip;
         bool bHasClip = false;
-        bool bScrolling = false;
+
+        // Expand just the scrollable edge for this child. Keep smaller ancestor clips and all child clips.
+        // 이 항목이 스크롤되는 방향의 경계만 넓히며 더 작은 상위 영역과 항목 내부의 잘림은 유지합니다.
+        void IncludeScrollChild(const FScrollArea& Area, const FSlateRect& Child)
+        {
+            if (!bHasClip) return;
+            const FSlateRect& View = Area.Viewport;
+            if (Area.Orientation == Orient_Vertical)
+            {
+                if (Clip.Top <= View.Top + 2.f) Clip.Top = FMath::Min(Clip.Top, Child.Top);
+                if (Clip.Bottom >= View.Bottom - 2.f) Clip.Bottom = FMath::Max(Clip.Bottom, Child.Bottom);
+            }
+            else
+            {
+                if (Clip.Left <= View.Left + 2.f) Clip.Left = FMath::Min(Clip.Left, Child.Left);
+                if (Clip.Right >= View.Right - 2.f) Clip.Right = FMath::Max(Clip.Right, Child.Right);
+            }
+        }
+
+        bool ClipsText(const FSlateRect& Rect) const
+        {
+            if (!bHasClip) return false;
+            return Rect.Right > Clip.Right + 2.f || Rect.Bottom > Clip.Bottom + 2.f
+                || Rect.Left < Clip.Left - 2.f || Rect.Top < Clip.Top - 2.f;
+        }
     };
 
-    inline void Visit(const TSharedRef<SWidget>& Widget, FContext Context, const TMap<const SWidget*, const UTextBlock*>& Owners, TArray<FIssue>& OutIssues)
+    struct FWidgetIndex
+    {
+        TMap<const SWidget*, const UTextBlock*> Owners;
+        TMap<const SWidget*, FScrollArea> ScrollChildren;
+
+        void AddScrollChild(const UWidget* Child, const FScrollArea& Area)
+        {
+            if (!Child) return;
+            const TSharedPtr<SWidget> Cached = Child->GetCachedWidget();
+            if (Cached.IsValid()) ScrollChildren.Add(Cached.Get(), Area);
+        }
+    };
+
+    inline void Visit(const TSharedRef<SWidget>& Widget, const FGeometry& Geometry, FContext Context, const FWidgetIndex& Widgets, TArray<FIssue>& OutIssues)
     {
         if (!Widget->GetVisibility().IsVisible()) return;
-        const FGeometry& Geometry = Widget->GetTickSpaceGeometry();
+        if (const FScrollArea* Area = Widgets.ScrollChildren.Find(&Widget.Get())) Context.IncludeScrollChild(*Area, Geometry.GetLayoutBoundingRect());
         const FName Type = Widget->GetType();
         if (Type == TEXT("STextBlock"))
         {
@@ -101,7 +148,7 @@ namespace UiTextLayoutAudit
             const FVector2D Desired = Block.GetDesiredSize();
             if (!Text.IsEmpty() && Allotted.X > 1.f && Allotted.Y > 1.f)
             {
-                const UTextBlock* const* Owner = Owners.Find(&Block);
+                const UTextBlock* const* Owner = Widgets.Owners.Find(&Block);
                 const FString Name = Owner ? (*Owner)->GetPathName() : TEXT("(Slate)");
                 auto Add = [&](const TCHAR* Kind)
                 {
@@ -111,10 +158,7 @@ namespace UiTextLayoutAudit
                 // 원하는 크기가 할당 영역보다 크면 텍스트가 잘리거나 컨트롤 밖으로 넘칩니다.
                 if (Desired.X > Allotted.X + 1.5f) Add(TEXT("가로 넘침"));
                 if (Desired.Y > Allotted.Y + 1.5f) Add(TEXT("세로 잘림"));
-                // A clipping ancestor outside a scroll view hides whatever part of the text lies beyond it.
-                // 스크롤 영역이 아닌 잘라내는 상위 위젯 밖으로 나간 텍스트 부분은 보이지 않습니다.
-                const FSlateRect Rect = Geometry.GetLayoutBoundingRect();
-                if (Context.bHasClip && !Context.bScrolling && (Rect.Right > Context.Clip.Right + 2.f || Rect.Bottom > Context.Clip.Bottom + 2.f || Rect.Left < Context.Clip.Left - 2.f || Rect.Top < Context.Clip.Top - 2.f)) Add(TEXT("상위 영역 밖 잘림"));
+                if (Context.ClipsText(Geometry.GetLayoutBoundingRect())) Add(TEXT("상위 영역 밖 잘림"));
                 float Width = Block.GetAutoWrapText() ? Allotted.X - Block.GetMargin().GetTotalSpaceAlong<Orient_Horizontal>() : FLT_MAX;
                 if (Owner && (*Owner)->GetWrapTextAt() > 0.f) Width = FMath::Min(Width, (*Owner)->GetWrapTextAt());
                 FWrapStats Stats = MeasureWrap(Text, Block.GetFont(), Width);
@@ -135,15 +179,17 @@ namespace UiTextLayoutAudit
                 }
             }
         }
-        if (Type == TEXT("SScrollBox") || Type == TEXT("SScrollPanel") || Type == TEXT("SListView") || Type == TEXT("STileView")) Context.bScrolling = true;
         if (Widget->GetClipping() != EWidgetClipping::Inherit && Widget->GetClipping() != EWidgetClipping::OnDemand)
         {
             const FSlateRect Rect = Geometry.GetLayoutBoundingRect();
             Context.Clip = Context.bHasClip ? Context.Clip.IntersectionWith(Rect) : Rect;
             Context.bHasClip = true;
         }
-        FChildren* Children = Widget->GetChildren();
-        for (int32 Index = 0; Children && Index < Children->Num(); ++Index) Visit(Children->GetChildAt(Index), Context, Owners, OutIssues);
+        // Unpainted links below the scroll edge can retain geometry from the previously selected entry.
+        // 스크롤 아래에서 그려지지 않은 링크는 이전 선택 항목의 좌표가 남을 수 있어 현재 배치로 검사합니다.
+        FArrangedChildren Children(EVisibility::Visible);
+        Widget->ArrangeChildren(Geometry, Children);
+        for (int32 Index = 0; Index < Children.Num(); ++Index) Visit(Children[Index].Widget, Children[Index].Geometry, Context, Widgets, OutIssues);
     }
 
     // Audit every visible text block in the PIE viewport at its actual laid-out size.
@@ -154,14 +200,28 @@ namespace UiTextLayoutAudit
         UGameViewportClient* Viewport = World ? World->GetGameViewport() : nullptr;
         const TSharedPtr<SViewport> Root = Viewport ? Viewport->GetGameViewportWidget() : nullptr;
         if (!Root.IsValid()) return Issues;
-        TMap<const SWidget*, const UTextBlock*> Owners;
+        FWidgetIndex Widgets;
         for (TObjectIterator<UTextBlock> It; It; ++It)
         {
             if (It->GetWorld() != World) continue;
             const TSharedPtr<SWidget> Cached = It->GetCachedWidget();
-            if (Cached.IsValid()) Owners.Add(Cached.Get(), *It);
+            if (Cached.IsValid()) Widgets.Owners.Add(Cached.Get(), *It);
         }
-        Visit(Root.ToSharedRef(), FContext(), Owners, Issues);
+        for (TObjectIterator<UListView> It; It; ++It)
+        {
+            if (It->GetWorld() != World || !It->GetCachedWidget().IsValid()) continue;
+            const TArray<UUserWidget*>& Rows = It->GetDisplayedEntryWidgets();
+            if (It->GetNumItems() <= Rows.Num() && It->GetScrollOffset() <= 0.f) continue;
+            const FScrollArea Area{It->GetCachedGeometry().GetLayoutBoundingRect(), It->GetOrientation()};
+            for (const UUserWidget* Row : Rows) Widgets.AddScrollChild(Row, Area);
+        }
+        for (TObjectIterator<UScrollBox> It; It; ++It)
+        {
+            if (It->GetWorld() != World || It->GetScrollOffsetOfEnd() <= 0.f) continue;
+            const FScrollArea Area{It->GetCachedGeometry().GetLayoutBoundingRect(), It->GetOrientation()};
+            for (const UWidget* Child : It->GetAllChildren()) Widgets.AddScrollChild(Child, Area);
+        }
+        Visit(Root.ToSharedRef(), Root->GetTickSpaceGeometry(), FContext(), Widgets, Issues);
         return Issues;
     }
 }

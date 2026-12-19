@@ -583,6 +583,31 @@ namespace MainMenuPIE
     };
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FScrollableTextClipTest, "ProjectA.UI.TextLayout.ScrollClipping", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FScrollableTextClipTest::RunTest(const FString& Parameters)
+{
+    const FSlateRect View(0.f, 0.f, 100.f, 100.f);
+    const FSlateRect LastRow(0.f, 80.f, 100.f, 130.f);
+    const FSlateRect Label(10.f, 90.f, 90.f, 120.f);
+    UiTextLayoutAudit::FContext Vertical{View, true};
+    TestTrue(TEXT("고정 영역 아래를 벗어난 라벨은 잘림"), Vertical.ClipsText(Label));
+    Vertical.IncludeScrollChild({View, Orient_Vertical}, LastRow);
+    TestFalse(TEXT("아래로 스크롤하면 보이는 라벨"), Vertical.ClipsText(Label));
+    TestTrue(TEXT("세로 목록의 가로 넘침 유지"), Vertical.ClipsText(FSlateRect(10.f, 90.f, 110.f, 120.f)));
+    TestTrue(TEXT("행의 끝도 벗어난 텍스트는 잘림"), Vertical.ClipsText(FSlateRect(10.f, 90.f, 90.f, 140.f)));
+    Vertical.Clip = Vertical.Clip.IntersectionWith(FSlateRect(0.f, 80.f, 100.f, 110.f));
+    TestTrue(TEXT("행 내부의 작은 영역에 가려진 라벨은 잘림"), Vertical.ClipsText(Label));
+    UiTextLayoutAudit::FContext Parent{FSlateRect(0.f, 0.f, 100.f, 85.f), true};
+    Parent.IncludeScrollChild({View, Orient_Vertical}, LastRow);
+    TestTrue(TEXT("목록 자체가 상위 창에 가려지면 잘림"), Parent.ClipsText(Label));
+    UiTextLayoutAudit::FContext Horizontal{View, true};
+    Horizontal.IncludeScrollChild({View, Orient_Horizontal}, FSlateRect(-20.f, 0.f, 30.f, 100.f));
+    TestFalse(TEXT("왼쪽으로 스크롤하면 보이는 라벨"), Horizontal.ClipsText(FSlateRect(-15.f, 10.f, 20.f, 60.f)));
+    TestTrue(TEXT("가로 목록의 세로 잘림 유지"), Horizontal.ClipsText(Label));
+    return true;
+}
+
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FMainMenuPIETest, "ProjectA.Menu.MainMenuPIE", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
 
 void FMainMenuPIETest::GetTests(TArray<FString>& Names, TArray<FString>& Commands) const
