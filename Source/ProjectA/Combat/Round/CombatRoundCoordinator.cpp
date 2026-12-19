@@ -1783,13 +1783,15 @@ void ACombatRoundCoordinator::ReleaseSkill(int32 Index, const FCombatRoundSkill&
 
 void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, const FCombatRoundSkill& Skill)
 {
-    if (!HasAuthority() || View.Phase != ECombatRoundPhase::Resolving || !CombatSkillExecution::IsValidEffectTarget(Source, Target, Skill) || !FMath::IsFinite(Skill.Power) || Skill.Power < 0.f) return;
+    if (!HasAuthority() || View.Phase != ECombatRoundPhase::Resolving
+        || !CombatSkillExecution::IsValidEffectTarget(Source, Target, Skill)
+        || !FMath::IsFinite(Skill.Power) || Skill.Power < 0.f) return;
     const int32 Index = View.Units.IndexOfByPredicate([Target](const FCombatRoundUnitView& Entry) { return Entry.Unit == Target; });
     if (!View.Units.IsValidIndex(Index)) return;
     FCombatRoundUnitView& Entry = View.Units[Index];
     // Capture an existing shock before the hit so a lethal hit cannot erase the discharge targets.
     // 치명타가 방전 대상을 지우지 않도록 피격 전에 기존 감전을 확인합니다.
-    const bool bDirectDamage = Skill.Power > 0.f && !Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Heal) && !Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Shield);
+    const bool bDirectDamage = CombatSkillExecution::IsDirectDamage(Skill);
     const int32 SourceIndex = View.Units.IndexOfByPredicate([Source](const FCombatRoundUnitView& Unit) { return Unit.Unit == Source; });
     const bool bEquipment = bAutoBattle
         && Passives.IsValidIndex(Index)
@@ -1805,7 +1807,8 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         // 피해로 대상이 이동하거나 사라지기 전에 피격 순간의 수평 거리로 전도 대상을 정합니다.
         const FVector ImpactCenter = Target->GetActorLocation();
         ShockTargets.Add(Index);
-        for (int32 Other = 0; !CombatSkillVariants::FocusShock(Skill) && Other < View.Units.Num(); ++Other)
+        const int32 CandidateCount = CombatSkillVariants::FocusShock(Skill) ? 0 : View.Units.Num();
+        for (int32 Other = 0; Other < CandidateCount; ++Other)
         {
             const FCombatRoundUnitView& Candidate = View.Units[Other];
             if (Other == Index || Candidate.bEnemy != Entry.bEnemy) continue;
@@ -1814,29 +1817,12 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         }
     }
     FCombatRoundSkill HitSkill = Skill;
-    // Equipped weapon damage replaces the authored power; a required but missing weapon cancels the hit.
-    // 장착 무기 피해가 기본 위력을 대신하며, 필요한 무기가 없으면 피격을 취소합니다.
-    if (bDirectDamage
-        && Skill.bUseEquippedWeaponDamage
-        && Source->CharacterEquipment
-        && Source->CharacterEquipment->HasEquipmentLoadout())
-    {
-        float WeaponDamage = 0.f;
-        if (EquipmentCombatRules::ResolveDamage(Source->CharacterEquipment->GetEquipment(), Skill.DamageWeaponSlot, WeaponDamage)) HitSkill.Power = WeaponDamage;
-        else if (Skill.DamageWeaponSlot.IsValid() || !Skill.RequiredEquipment.IsEmpty()) return;
-    }
-    // A staff's magic damage replaces the base power of magic skills, like weapon damage does for weapon skills.
-    // 스태프의 마법 피해는 무기 피해처럼 마법 스킬의 기본 위력을 대신합니다.
-    if (bDirectDamage && Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Magic) && Source->CharacterEquipment && Source->CharacterEquipment->HasEquipmentLoadout())
-    {
-        float MagicDamage = 0.f;
-        for (const FRunEquipmentVisual& Item : Source->CharacterEquipment->GetEquipment()) MagicDamage = FMath::Max(MagicDamage, Item.MagicDamage);
-        if (MagicDamage > 0.f) HitSkill.Power = MagicDamage;
-    }
     // Strength or Intelligence adds a flat amount per hit target only to direct damage of tagged melee or magic skills.
     // 힘·지능은 근접·마법 태그 스킬의 직접 피해에만 맞은 대상마다 고정값으로 더합니다.
     if (bDirectDamage)
     {
+        if (Source->CharacterEquipment && Source->CharacterEquipment->HasEquipmentLoadout()
+            && !CombatSkillExecution::ResolveEquippedPower(Source->CharacterEquipment->GetEquipment(), HitSkill)) return;
         const FGameplayTagContainer& StatTags = Skill.Variant.UnitId == INDEX_NONE ? Skill.EffectTags : Skill.Variant.OriginalTags;
         float StatBonus = Source->GetAttackStatBonus(StatTags);
         if (bEquipment && StatTags.HasTag(Passives[SourceIndex].Extra.BonusStat)) StatBonus += Passives[SourceIndex].Extra.StatBonus;
@@ -1844,9 +1830,7 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         if (View.Units.IsValidIndex(SourceIndex) && View.Units[SourceIndex].bEnemy) HitSkill.Power *= EnemyAttack.DamageScale;
         RunWeaponActives::PrepareHit(View, Source, Entry, HitSkill);
     }
-    // Equipped physical reduction lowers hits with no element and no magic tag; the total is capped at 90%.
-    // 장착한 물리 피해 감소는 속성·마법 태그가 없는 피해에만 적용하며 합계는 최대 90%입니다.
-    const bool bPhysical = !Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Magic) && !Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Element_Fire) && !Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Element_Cold) && !Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Element_Lightning) && !Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Element_Chaos);
+    const bool bPhysical = CombatSkillExecution::IsPhysical(Skill.EffectTags);
     const float HealthBefore = Entry.HP;
     const float ShieldBefore = Target->GetAttributeSet() ? Target->GetAttributeSet()->GetShield() : 0.f;
     if (bEquipment)
@@ -1860,29 +1844,15 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         }
         else if (HitSkill.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Heal))
         {
-            if (A.Has("HealBonus")) HitSkill.Power += 4.f;
-            if (SimulationTime < D.WoundUntil) HitSkill.Power *= 0.6f;
-            if (D.Has("Berserk") && CombatItemPassives::Fraction(Entry) <= 0.5f) HitSkill.Power *= 0.75f;
+            HitSkill.Power = CombatItemPassives::AdjustHealing(A, D, Entry, HitSkill.Power, SimulationTime);
         }
     }
     float Reflected = 0.f;
-    if (bDirectDamage && bPhysical && Target->CharacterEquipment && Target->CharacterEquipment->HasEquipmentLoadout())
+    if (bDirectDamage && bPhysical
+        && Target->CharacterEquipment && Target->CharacterEquipment->HasEquipmentLoadout())
     {
-        float Reduction = 0.f;
-        for (const FRunEquipmentVisual& Item : Target->CharacterEquipment->GetEquipment()) Reduction += Item.PhysicalReduction;
-        if (bEquipment)
-        {
-            const auto& D = Passives[Index];
-            if (D.Has("Fortify") && SimulationTime - D.StillSince >= 2.0) Reduction += 0.2f;
-            if (D.Has("Paving") && SimulationTime - D.StillSince >= 2.0) Reduction += 0.1f;
-            if (D.Has("Harden")) Reduction += FMath::Min(3.f, FMath::FloorToFloat(SimulationTime / 4.0)) * D.Amount("Harden");
-            if (Entry.ArmorWeakenedUntil > SimulationTime && Reduction > 0.f) Reduction = FMath::Max(0.f, Reduction - 0.15f);
-            if (D.Has("Reflect") && HitSkill.EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Melee))
-            {
-                Reflected = FMath::Min(10.f, FMath::FloorToFloat(HitSkill.Power * FMath::Clamp(Reduction, 0.f, 0.9f) * 0.5f));
-            }
-        }
-        HitSkill.Power = FMath::Max(0.f, HitSkill.Power * (1.f - FMath::Clamp(Reduction, -1.f, 0.9f)));
+        const CombatItemPassives::FState* Defense = bEquipment ? &Passives[Index] : nullptr;
+        Reflected = CombatItemPassives::MitigatePhysicalHit(Target->CharacterEquipment->GetEquipment(), Defense, Entry, HitSkill, SimulationTime);
     }
     if (bAutoBattle) CombatSkillVariants::BeforeHit(VariantStates, View, Source->UnitIndex, Index, HitSkill, SimulationTime);
     int32 Splash = INDEX_NONE;

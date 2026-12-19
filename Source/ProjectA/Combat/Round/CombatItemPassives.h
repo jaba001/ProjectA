@@ -4,6 +4,8 @@
 #include "Game/Run/RunItemPassives.h"
 #include "Combat/Round/CombatRoundTypes.h"
 
+struct FRunEquipmentVisual;
+
 namespace CombatItemPassives
 {
     using RunItemPassives::FRule;
@@ -154,6 +156,8 @@ namespace CombatItemPassives
     void Add(FCombatRoundSkill& Skill, FGameplayTag Status, int32 Value);
     void Remove(FCombatRoundUnitView& Target, FGameplayTag Status);
     void AdjustHit(FState& Offense, FState& Defense, FCombatRoundUnitView& Attacker, FCombatRoundUnitView& Defender, FCombatRoundSkill& Skill, double Now, bool bPhysical);
+    float AdjustHealing(const FState& Source, const FState& Target, const FCombatRoundUnitView& Recipient, float Power, double Now);
+    float MitigatePhysicalHit(TConstArrayView<FRunEquipmentVisual> Equipment, const FState* Defense, const FCombatRoundUnitView& Defender, FCombatRoundSkill& Hit, double Now);
     void AfterHit(FState& Offense, FState& Defense, FCombatRoundUnitView& Attacker, FCombatRoundUnitView& Defender, FCombatRoundSkill& Skill, double Now, float Health, float Shield);
     void Start(FState& State, FCombatRoundUnitView& Unit);
     void Tick(FState& State, FCombatRoundUnitView& Unit, double Now);

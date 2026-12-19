@@ -1,6 +1,7 @@
 #include "Combat/Round/CombatItemPassives.h"
 #include "Combat/Round/CombatStatusRules.h"
 #include "GAS/CombatGameplayTags.h"
+#include "Game/Run/RunEquipmentTypes.h"
 #include "Unit/UnitBase.h"
 
 namespace CombatItemPassives
@@ -104,6 +105,39 @@ namespace CombatItemPassives
             else if (Status == Status_Shocked) Value = Target.Use("ShockGuard", Now) ? 0 : Value + static_cast<int32>(Owner.Amount("ShockAmount"));
         }
         Skill.StatusApplications.RemoveAll([](const FCombatStatusApplication& Item) { return Item.Value <= 0; });
+    }
+
+    float AdjustHealing(const FState& Source, const FState& Target, const FCombatRoundUnitView& Recipient, float Power, double Now)
+    {
+        if (Source.Has("HealBonus")) Power += 4.f;
+        if (Now < Target.WoundUntil) Power *= 0.6f;
+        if (Target.Has("Berserk") && Fraction(Recipient) <= 0.5f) Power *= 0.75f;
+        return Power;
+    }
+
+    float MitigatePhysicalHit(TConstArrayView<FRunEquipmentVisual> Equipment, const FState* Defense, const FCombatRoundUnitView& Defender, FCombatRoundSkill& Hit, double Now)
+    {
+        float Reduction = 0.f;
+        for (const FRunEquipmentVisual& Item : Equipment) Reduction += Item.PhysicalReduction;
+        float Reflected = 0.f;
+        if (Defense)
+        {
+            if (Now - Defense->StillSince >= 2.0)
+            {
+                if (Defense->Has("Fortify")) Reduction += 0.2f;
+                if (Defense->Has("Paving")) Reduction += 0.1f;
+            }
+            if (Defense->Has("Harden")) Reduction += FMath::Min(3.f, FMath::FloorToFloat(Now / 4.0)) * Defense->Amount("Harden");
+            if (Defender.ArmorWeakenedUntil > Now && Reduction > 0.f) Reduction = FMath::Max(0.f, Reduction - 0.15f);
+            // Compute reflection from the incoming hit. Only a successful effect can spend the activation.
+            // 반사량은 감소 전 피해로 계산하고 실제 효과 적용에 성공한 뒤에만 발동 횟수를 차감합니다.
+            if (Defense->Has("Reflect") && Hit.EffectTags.HasTag(Skill_Attack_Melee))
+            {
+                Reflected = FMath::Min(10.f, FMath::FloorToFloat(Hit.Power * FMath::Clamp(Reduction, 0.f, 0.9f) * 0.5f));
+            }
+        }
+        Hit.Power = FMath::Max(0.f, Hit.Power * (1.f - FMath::Clamp(Reduction, -1.f, 0.9f)));
+        return Reflected;
     }
 
     void AdjustHit(FState& A, FState& D, FCombatRoundUnitView& Attacker, FCombatRoundUnitView& Defender, FCombatRoundSkill& Skill, double Now, bool bPhysical)

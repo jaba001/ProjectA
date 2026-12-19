@@ -149,6 +149,42 @@ float CombatSkillExecution::GetProjectileSpeedScale()
     return FMath::IsFinite(RequestedScale) ? FMath::Clamp(RequestedScale, 0.1f, 2.f) : 0.5f;
 }
 
+bool CombatSkillExecution::IsDirectDamage(const FCombatRoundSkill& Skill)
+{
+    return Skill.Power > 0.f
+        && !Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Heal)
+        && !Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Shield);
+}
+
+bool CombatSkillExecution::IsPhysical(const FGameplayTagContainer& EffectTags)
+{
+    using namespace ProjectACombatTags;
+    return !EffectTags.HasTag(Skill_Attack_Magic)
+        && !EffectTags.HasTag(Skill_Element_Fire)
+        && !EffectTags.HasTag(Skill_Element_Cold)
+        && !EffectTags.HasTag(Skill_Element_Lightning)
+        && !EffectTags.HasTag(Skill_Element_Chaos);
+}
+
+bool CombatSkillExecution::ResolveEquippedPower(const TArray<FRunEquipmentVisual>& Equipment, FCombatRoundSkill& Hit)
+{
+    // A required weapon must be present even when a staff would override the base power.
+    // 스태프의 마법 피해가 기본 위력을 대체하더라도 필수 무기는 먼저 확인합니다.
+    if (Hit.bUseEquippedWeaponDamage)
+    {
+        float WeaponDamage = 0.f;
+        if (EquipmentCombatRules::ResolveDamage(Equipment, Hit.DamageWeaponSlot, WeaponDamage)) Hit.Power = WeaponDamage;
+        else if (Hit.DamageWeaponSlot.IsValid() || !Hit.RequiredEquipment.IsEmpty()) return false;
+    }
+    if (Hit.EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Magic))
+    {
+        float MagicDamage = 0.f;
+        for (const FRunEquipmentVisual& Item : Equipment) MagicDamage = FMath::Max(MagicDamage, Item.MagicDamage);
+        if (MagicDamage > 0.f) Hit.Power = MagicDamage;
+    }
+    return true;
+}
+
 bool CombatSkillExecution::CanUseSkill(const AUnitBase* Source, const FCombatRoundSkill& Skill)
 {
     if (!IsValid(Source) || !Source->IsUnitAlive()) return false;

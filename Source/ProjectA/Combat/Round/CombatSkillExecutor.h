@@ -6,6 +6,7 @@
 class ACombatRoundProjectile;
 class ACombatSkillEffectActor;
 class AActor;
+struct FRunEquipmentVisual;
 
 // Skill execution owns collision geometry and GAS effects; the coordinator owns clocks and lifecycle transitions.
 // 스킬 실행은 충돌 지오메트리와 GAS 효과를 소유하며 조정자는 시간과 생명주기 전이를 소유합니다.
@@ -45,6 +46,9 @@ namespace CombatSkillExecution
     PROJECTA_API bool CanUseSkill(const AUnitBase* Source, const FCombatRoundSkill& Skill);
     PROJECTA_API bool CanAffectTarget(const AUnitBase* Target, const FCombatRoundSkill& Skill);
     PROJECTA_API bool IsValidEffectTarget(const AUnitBase* Source, const AUnitBase* Target, const FCombatRoundSkill& Skill);
+    bool IsDirectDamage(const FCombatRoundSkill& Skill);
+    bool IsPhysical(const FGameplayTagContainer& EffectTags);
+    bool ResolveEquippedPower(const TArray<FRunEquipmentVisual>& Equipment, FCombatRoundSkill& Hit);
     PROJECTA_API bool MatchesOwnedTags(const AUnitBase* Unit, const FGameplayTagQuery& Query, const FGameplayTagContainer& Required, const FGameplayTagContainer& Blocked);
     PROJECTA_API bool ApplyEffect(AUnitBase* Source, AUnitBase* Target, const FCombatRoundSkill& Skill);
     PROJECTA_API FReleaseResult Release(const FReleaseContext& Context, const TArray<FCombatRoundUnitView>& Units, const FCombatRoundSkill& Skill, TFunctionRef<void(AUnitBase*)> OnHit, TFunctionRef<void(ACombatRoundProjectile*)> RegisterProjectile, TFunction<void(ACombatSkillEffectActor*)> RegisterEffect = {});

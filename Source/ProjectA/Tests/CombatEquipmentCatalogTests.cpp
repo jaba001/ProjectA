@@ -2,7 +2,9 @@
 
 #include "AbilitySystemComponent.h"
 #include "Combat/Library/CombatEffectLibrary.h"
+#include "Combat/Round/CombatItemPassives.h"
 #include "Combat/Round/CombatRoundCoordinator.h"
+#include "Combat/Round/CombatSkillExecutor.h"
 #include "Combat/Round/CombatSkillVariants.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DataAsset/RunWeaponSkillRulesDataAsset.h"
@@ -120,6 +122,83 @@ namespace EquippedCombatTests
         }
         if (Rule.Limit > 0) Test.TestFalse(Id + TEXT(" 전투 횟수 소진 후 재사용 금지"), State.Use(Rule.Tag, 1000.0));
     }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEquipmentHitPowerTest, "ProjectA.Combat.Equipment.HitPower", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FEquipmentHitPowerTest::RunTest(const FString& Parameters)
+{
+    using namespace ProjectACombatTags;
+    FCombatRoundSkill Hit;
+    Hit.Power = 25.f;
+    Hit.EffectTags.AddTag(Skill_Attack_Melee);
+    TestTrue(TEXT("근접 직격은 물리 피해"), CombatSkillExecution::IsDirectDamage(Hit) && CombatSkillExecution::IsPhysical(Hit.EffectTags));
+    for (const FGameplayTag Tag : {Skill_Effect_Heal.GetTag(), Skill_Effect_Shield.GetTag()})
+    {
+        Hit.EffectTags.AddTag(Tag);
+        TestFalse(TEXT("회복과 보호막은 위력이 있어도 직접 피해에서 제외한다"), CombatSkillExecution::IsDirectDamage(Hit));
+        Hit.EffectTags.RemoveTag(Tag);
+    }
+    for (const FGameplayTag Tag : {Skill_Attack_Magic.GetTag(), Skill_Element_Fire.GetTag(), Skill_Element_Cold.GetTag(), Skill_Element_Lightning.GetTag(), Skill_Element_Chaos.GetTag()})
+    {
+        Hit.EffectTags.AddTag(Tag);
+        TestFalse(TEXT("근접이라도 마법 또는 속성이 있으면 물리 피해 감소를 받지 않는다"), CombatSkillExecution::IsPhysical(Hit.EffectTags));
+        Hit.EffectTags.RemoveTag(Tag);
+    }
+    TArray<FRunEquipmentVisual> Gear;
+    Hit.bUseEquippedWeaponDamage = true;
+    TestTrue(TEXT("무기가 선택 사항이면 기본 위력 유지"), CombatSkillExecution::ResolveEquippedPower(Gear, Hit) && Hit.Power == 25.f);
+    Hit.DamageWeaponSlot = URunEquipmentCatalog::GetWeaponSlot(0);
+    FRunEquipmentVisual& Weapon = Gear.AddDefaulted_GetRef();
+    Weapon.SlotTag = Hit.DamageWeaponSlot;
+    Weapon.WeaponDamage = 12.f;
+    Weapon.MagicDamage = 8.f;
+    Hit.EffectTags.AddTag(Skill_Attack_Magic);
+    TestFalse(TEXT("마법 피해가 있어도 필수 무기 태그가 없으면 취소"), CombatSkillExecution::ResolveEquippedPower(Gear, Hit));
+    TestEqual(TEXT("취소한 타격은 위력을 바꾸지 않는다"), Hit.Power, 25.f);
+    Weapon.ItemTags.AddTag(RunItemShopCatalog::GetWeaponTag());
+    TestTrue(TEXT("마법 위력이 무기 피해보다 작아도 우선한다"), CombatSkillExecution::ResolveEquippedPower(Gear, Hit) && Hit.Power == 8.f);
+    Hit.EffectTags.RemoveTag(Skill_Attack_Magic);
+    TestTrue(TEXT("일반 공격은 지정한 무기의 피해 사용"), CombatSkillExecution::ResolveEquippedPower(Gear, Hit) && Hit.Power == 12.f);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEquipmentImpactBoundaryTest, "ProjectA.Combat.Equipment.ImpactBoundaries", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FEquipmentImpactBoundaryTest::RunTest(const FString& Parameters)
+{
+    EquippedCombatTests::FFixture Fixture;
+    if (!Fixture.Initialize(*this)) return false;
+    FCombatRoundUnitView Recipient;
+    Recipient.Unit = Fixture.Spawn();
+    if (!TestNotNull(TEXT("타격과 회복 대상"), Recipient.Unit.Get())) return false;
+    CombatItemPassives::FState Source;
+    CombatItemPassives::FState Defense;
+    Source.Tags.AddTag(RunItemPassives::Effect("HealBonus"));
+    Defense.Tags.AddTag(RunItemPassives::Effect("Berserk"));
+    Defense.WoundUntil = 2.0;
+    Recipient.HP = 500.f;
+    TestEqual(TEXT("절반 체력에서 보너스 후 상처와 회복 감소 적용"), CombatItemPassives::AdjustHealing(Source, Defense, Recipient, 16.f, 1.99), 9.f);
+    TestEqual(TEXT("상처 종료 시각에는 절반 체력 보정만 남는다"), CombatItemPassives::AdjustHealing(Source, Defense, Recipient, 16.f, 2.0), 15.f);
+    Recipient.HP = 501.f;
+    TestEqual(TEXT("절반 초과 시 회복 보너스만 적용"), CombatItemPassives::AdjustHealing(Source, Defense, Recipient, 16.f, 2.0), 20.f);
+    Defense.Tags.AddTag(RunItemPassives::Effect("Reflect"));
+    Defense.Tags.AddTag(RunItemPassives::Effect("Fortify"));
+    TArray<FRunEquipmentVisual> Gear;
+    Gear.AddDefaulted_GetRef().PhysicalReduction = 0.25f;
+    FCombatRoundSkill Hit;
+    Hit.EffectTags.AddTag(ProjectACombatTags::Skill_Attack_Melee);
+    Hit.Power = 30.f;
+    TestEqual(TEXT("감소 전 위력으로 계산한 반사량의 소수점 버림"), CombatItemPassives::MitigatePhysicalHit(Gear, &Defense, Recipient, Hit, 1.99), 3.f);
+    TestEqual(TEXT("정지 2초 전에는 장비 감소만 적용"), Hit.Power, 22.5f);
+    Hit.Power = 30.f;
+    TestEqual(TEXT("정지 2초 경계부터 추가 감소량도 반사"), CombatItemPassives::MitigatePhysicalHit(Gear, &Defense, Recipient, Hit, 2.0), 6.f);
+    TestTrue(TEXT("피해 적용 전에는 반사 횟수를 쓰지 않는다"), Defense.Cooldowns.IsEmpty());
+    Gear[0].PhysicalReduction = 1.f;
+    Hit.Power = 100.f;
+    TestEqual(TEXT("반사 피해 상한"), CombatItemPassives::MitigatePhysicalHit(Gear, &Defense, Recipient, Hit, 2.0), 10.f);
+    TestTrue(TEXT("물리 피해 감소 상한은 90퍼센트"), FMath::IsNearlyEqual(Hit.Power, 10.f, 0.001f));
+    return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatLifeShieldTest, "ProjectA.Combat.Equipment.LifeShield", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
