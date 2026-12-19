@@ -15,7 +15,6 @@
 #include "IAssetTools.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
-#include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/MetaData.h"
 #include "UObject/Package.h"
@@ -72,38 +71,37 @@ namespace
     }
 }
 
-bool BakePvpPortraitStage(bool bReplace)
+bool BakePvpPortraitStage(UiBake::FOptions Options)
 {
     const FString Folder = TEXT("/Game/User_JeHoon/Blueprint/UI");
     const FString Name = TEXT("BP_PvpPortraitStage");
     const FString Path = Folder / Name;
     const TCHAR* Marker = TEXT("ProjectA.PvpPortraitStage");
     const TCHAR* Owner = TEXT("PvpPortraitStageBake");
-    UPackage* Loaded = FindPackage(nullptr, *Path);
-    const bool bExisting = Loaded || FPackageName::DoesPackageExist(Path);
     UBlueprint* BP = nullptr;
+    if (!UiBake::Inspect(Path, Options, BP)) return false;
+    const bool bExisting = BP != nullptr;
     if (bExisting)
     {
-        BP = LoadObject<UBlueprint>(nullptr, *(Path + TEXT(".") + Name));
-        if (!BP || BP->GetOutermost()->GetName() != Path ||
-            BP->ParentClass != AActor::StaticClass())
+        if (BP->ParentClass != AActor::StaticClass())
         {
             UE_LOG(LogTemp, Error, TEXT("PvP 초상화 무대 경로에 다른 에셋이 있습니다. %s"), *Path);
             return false;
         }
-        if (!bReplace)
+        if (!Options.bReplace)
         {
             return BP->GeneratedClass != nullptr && BP->Status != BS_Error;
         }
         UPackage* Package = BP->GetOutermost();
-        if (Package->IsDirty() || Package->GetMetaData().GetValue(BP, Marker) != Owner)
+        if (Package->GetMetaData().GetValue(BP, Marker) != Owner)
         {
-            UE_LOG(LogTemp, Error, TEXT("저장되지 않은 변경이 있거나 이 도구가 생성하지 않은 초상화 무대를 보존합니다. %s"), *Path);
+            UE_LOG(LogTemp, Error, TEXT("이 도구가 생성하지 않은 초상화 무대를 보존합니다. %s"), *Path);
             return false;
         }
     }
     else
     {
+        if (Options.bCheckOnly) return true;
         UBlueprintFactory* Factory = NewObject<UBlueprintFactory>();
         Factory->ParentClass = AActor::StaticClass();
         Factory->BlueprintType = BPTYPE_Normal;
@@ -155,6 +153,7 @@ bool BakePvpPortraitStage(bool bReplace)
         UE_LOG(LogTemp, Error, TEXT("PvP 초상화 무대의 카메라와 조명 구성을 확인하세요. %s"), *Path);
         return false;
     }
+    if (Options.bCheckOnly) return true;
     BP->Modify();
     USceneComponent* SceneRoot = CastChecked<USceneComponent>(Root->ComponentTemplate);
     SceneRoot->Modify();

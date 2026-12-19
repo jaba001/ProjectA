@@ -19,12 +19,15 @@
 #include "IAssetTools.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
-#include "Misc/PackageName.h"
 #include "UI/Gameplay/WheatShopArt.h"
 #include "UI/Gameplay/WheatShopWidget.h"
 #include "UI/Theme/ProjectATextBlock.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintFactory.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#endif
 
 namespace WheatLayout
 {
@@ -34,24 +37,35 @@ namespace WheatLayout
     const FColor Sage(189, 208, 189);
     const FColor Ink(8, 43, 44);
 
-    UClass* Bake(UClass* Parent, const TCHAR* Name, bool bReplace, TFunctionRef<void(UWidgetTree*)> Build)
+    bool Bake(UClass* Parent, const TCHAR* Name, UiBake::FOptions Options, TFunctionRef<void(UWidgetTree*)> Build, UClass** OutClass)
     {
-        return BakeAt(Folder, Parent, Name, bReplace, Build);
+        return BakeAt(Folder, Parent, Name, Options, Build, OutClass);
     }
 
-    UClass* BakeAt(const FString& Directory, UClass* Parent, const TCHAR* Name, bool bReplace, TFunctionRef<void(UWidgetTree*)> Build)
+    bool BakeAt(const FString& Directory, UClass* Parent, const TCHAR* Name, UiBake::FOptions Options, TFunctionRef<void(UWidgetTree*)> Build, UClass** OutClass)
     {
         const FString Path = Directory / Name;
         UWidgetBlueprint* BP = nullptr;
-        if (FPackageName::DoesPackageExist(Path))
+        if (!UiBake::Inspect(Path, Options, BP)) return false;
+        if (BP && (BP->ParentClass != Parent
+            || !BP->WidgetTree))
         {
-            BP = LoadObject<UWidgetBlueprint>(nullptr, *(Path + TEXT(".") + Name));
-            if (!BP || BP->ParentClass != Parent) return nullptr;
-            if (!bReplace) return BP->GeneratedClass;
+            UE_LOG(LogTemp, Error, TEXT("부모 클래스 또는 위젯 트리가 올바르지 않습니다. %s"), *Path);
+            return false;
+        }
+        if (BP && !Options.bReplace)
+        {
+            if (BP->Status == BS_Error || !BP->GeneratedClass) return false;
+            if (OutClass) *OutClass = BP->GeneratedClass.Get();
+            return true;
+        }
+        if (Options.bCheckOnly) return true;
+        if (BP)
+        {
             UWidgetTree* Previous = BP->WidgetTree;
             Previous->ClearFlags(RF_ArchetypeObject | RF_DefaultSubObject);
             Previous->SetFlags(RF_Transient);
-            if (!Previous->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty)) return nullptr;
+            if (!Previous->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty)) return false;
             BP->WidgetTree = NewObject<UWidgetTree>(BP, TEXT("WidgetTree"), RF_Transactional | RF_ArchetypeObject);
         }
         else
@@ -62,7 +76,7 @@ namespace WheatLayout
             IAssetTools& Tools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
             BP = Cast<UWidgetBlueprint>(Tools.CreateAsset(Name, Directory, UWidgetBlueprint::StaticClass(), Factory));
         }
-        if (!BP || !BP->WidgetTree) return nullptr;
+        if (!BP || !BP->WidgetTree) return false;
         // Preserve existing designer references when explicitly rebaking the same named widgets.
         // 명시적으로 다시 구워도 이름이 같은 위젯은 기존 디자이너 참조를 유지합니다.
         TSet<FName> Removed;
@@ -75,14 +89,16 @@ namespace WheatLayout
         for (FName RemovedName : Removed) BP->OnVariableRemoved(RemovedName);
         FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
         FKismetEditorUtilities::CompileBlueprint(BP);
-        if (BP->Status == BS_Error || !BP->GeneratedClass) return nullptr;
+        if (BP->Status == BS_Error || !BP->GeneratedClass) return false;
         if (UWheatShopWidget* Shop = Cast<UWheatShopWidget>(BP->GeneratedClass->GetDefaultObject()))
         {
             Shop->OfferClass = LoadClass<UWheatOfferRow>(nullptr, *(Folder / TEXT("WBP_WheatOffer.WBP_WheatOffer_C")));
-            if (!Shop->OfferClass) return nullptr;
+            if (!Shop->OfferClass) return false;
         }
         BP->MarkPackageDirty();
-        return UEditorLoadingAndSavingUtils::SavePackages({BP->GetOutermost()}, false) ? BP->GeneratedClass.Get() : nullptr;
+        if (!UEditorLoadingAndSavingUtils::SavePackages({BP->GetOutermost()}, false)) return false;
+        if (OutClass) *OutClass = BP->GeneratedClass.Get();
+        return true;
     }
 
     UCanvasPanel* Root(UWidgetTree* Tree)
@@ -238,11 +254,54 @@ int32 UBakeWheatShopCommandlet::Main(const FString& Params)
     UTexture2D* Frame = LoadObject<UTexture2D>(nullptr, *(Folder / TEXT("T_WheatFrame.T_WheatFrame")));
     if (!Forge || !Frame
         || !LoadObject<UTexture2D>(nullptr, *(Folder / TEXT("T_WheatIcons.T_WheatIcons")))) return 1;
-    UClass* Gear = BakeGear(bReplace);
-    if (!Gear || !Bake(UWheatOfferRow::StaticClass(), TEXT("WBP_WheatOffer"), bReplace, BuildOffer)) return 1;
-    UClass* Shop = Bake(UWheatShopWidget::StaticClass(), TEXT("WBP_WheatShop"), bReplace, [Gear, Forge, Frame](UWidgetTree* Tree)
+    return UiBake::Run(Params, [bReplace, Forge, Frame](bool bCheckOnly)
     {
-        BuildShop(Tree, Gear, Forge, Frame);
+        const UiBake::FOptions Options{bReplace, bCheckOnly};
+        UClass* Gear = nullptr;
+        if (!BakeGear(Options, Gear) || !Bake(UWheatOfferRow::StaticClass(), TEXT("WBP_WheatOffer"), Options, BuildOffer)) return false;
+        return Bake(UWheatShopWidget::StaticClass(), TEXT("WBP_WheatShop"), Options, [Gear, Forge, Frame](UWidgetTree* Tree)
+        {
+            BuildShop(Tree, Gear, Forge, Frame);
+        });
     });
-    return Shop ? 0 : 1;
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUiBakeTargetTest, "ProjectA.Editor.UiBake.Targets", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUiBakeTargetTest::RunTest(const FString& Parameters)
+{
+    int32 Writes = 0;
+    const auto CountWrites = [&Writes](bool bCheckOnly)
+    {
+        if (!bCheckOnly) ++Writes;
+        return true;
+    };
+    TestEqual(TEXT("덮어쓰기와 함께 지정한 미리보기가 성공한다"), UiBake::Run(TEXT("-Overwrite -DryRun"), CountWrites), 0);
+    TestEqual(TEXT("미리보기는 저장 단계로 진행하지 않는다"), Writes, 0);
+    TestEqual(TEXT("일반 실행은 사전 검사 후 진행한다"), UiBake::Run(TEXT(""), CountWrites), 0);
+    TestEqual(TEXT("저장 단계는 한 번만 실행한다"), Writes, 1);
+
+    const FString Directory = TEXT("/Temp/UiBake_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+    const FString Path = Directory / TEXT("WBP_Test");
+    bool bBuilt = false;
+    const auto Build = [&bBuilt](UWidgetTree*)
+    {
+        bBuilt = true;
+    };
+    TestTrue(TEXT("없는 위젯의 생성 계획을 검사한다"), WheatLayout::BakeAt(Directory, UWheatOfferRow::StaticClass(), TEXT("WBP_Test"), {true, true}, Build));
+    TestFalse(TEXT("미리보기 중 위젯 트리를 만들지 않는다"), bBuilt);
+    TestNull(TEXT("미리보기는 패키지를 만들지 않는다"), FindPackage(nullptr, *Path));
+    UPackage* Package = CreatePackage(*Path);
+    UWidgetBlueprint* BP = NewObject<UWidgetBlueprint>(Package, TEXT("WBP_Test"), RF_Transient);
+    const FString ActualPath = BP->GetPathName();
+    TestTrue(TEXT("기존 경로가 일치하면 검사에 성공한다"), UiBake::IsExpectedAsset(BP, ActualPath, true));
+    AddExpectedErrorPlain(TEXT("다른 에셋 또는 리다이렉터"), EAutomationExpectedErrorFlags::Contains, 1);
+    TestFalse(TEXT("다른 경로로 연결된 대상은 거절한다"), UiBake::IsExpectedAsset(BP, Directory / TEXT("Moved.Moved"), true));
+    Package->SetDirtyFlag(true);
+    AddExpectedErrorPlain(TEXT("저장되지 않은 변경을 보존합니다"), EAutomationExpectedErrorFlags::Contains, 1);
+    TestFalse(TEXT("저장되지 않은 대상은 교체하지 않는다"), UiBake::IsExpectedAsset(BP, ActualPath, true));
+    Package->SetDirtyFlag(false);
+    return true;
+}
+#endif

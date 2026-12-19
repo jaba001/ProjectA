@@ -13,6 +13,7 @@
 - 메인 메뉴 오른쪽 위에 표시 이름·계급 문장·현재 MMR이 보인다. 로컬 이름은 기본 ‘모험가’이며 ‘변경’ 후 엔터로 이 PC에 저장한다. Steam 개발 연결 시에는 로그인한 사용자의 닉네임을 표시한다.
 - 공통 UI의 글꼴·색·브러시는 `UI/Shared/DA_JourneyStyle`, 파티 편성 배치는 `UI/MainMenu/WBP_CharacterCreationWidget`에서 편집한다.
 - 메인 메뉴와 게임 중(`Esc`/`O`) 설정창은 `UI/Shared/WBP_OptionsWidget`에서 편집한다. 화면 모드·해상도는 적용 후 15초 내에 확인하지 않으면 이전 설정으로 돌아간다. `-run=BakeOptionsWidget`은 `-Replace`를 지정할 때만 기존 위젯을 덮어쓴다.
+- `BakeOptionsWidget`·`BakeJourneyStyle`·`BakeWheatShop`·`BakeSnapshotPreview`에 `-DryRun`을 붙이면 덮어쓰기 옵션이 있어도 생성·교체·유지 대상만 검사한다. 공통 스타일과 밀밭 상점 교체는 `-Overwrite`로 지정한다.
 - 파티 편성의 돌바닥·바위·풀과 황금밀밭 원경은 `Core/MainMenu` 레벨의 `PartyStage` 폴더에 있다. 풍차 속도·밀밭 바람·캐릭터 확대 시 원경 흐림은 `UI/MainMenu/PartyStage/M_WheatfieldHills`에서 조절한다.
 - 디버그 전투: `Development/DebugCombat`(`BP_CombatDebugGameMode`). Run과 무관하게 전사 1 vs 기본 적 1로 시작하며, 디버그 패널에서 유닛 추가·장비/스킬 변경·자동 전투 전환을 한다. 기본은 라운드 계획 흐름이다.
 - PvE는 마을 퀘스트 NPC에게 받는다. 받지 않고 성문으로 떠나면 그 PvE를 건너뛰고(전투·보상·성장 없음) 바로 Snapshot 전투로 간다.

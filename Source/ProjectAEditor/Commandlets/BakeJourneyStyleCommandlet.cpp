@@ -6,7 +6,7 @@
 #include "Engine/Font.h"
 #include "Engine/Texture2D.h"
 #include "FileHelpers.h"
-#include "Misc/PackageName.h"
+#include "UiBakeTarget.h"
 #include "UI/Theme/JourneyUIStyle.h"
 
 namespace JourneyStyle
@@ -43,18 +43,23 @@ int32 UBakeJourneyStyleCommandlet::Main(const FString& Params)
 {
     using namespace JourneyStyle;
     const FString Path = TEXT("/Game/User_JeHoon/UI/Shared/DA_JourneyStyle");
-    const bool bExisting = FPackageName::DoesPackageExist(Path);
-    if (bExisting && !FParse::Param(*Params, TEXT("Overwrite"))) return 0;
+    const UiBake::FOptions Options{FParse::Param(*Params, TEXT("Overwrite")), FParse::Param(*Params, TEXT("DryRun"))};
+    UJourneyUIStyle* Style = nullptr;
+    if (!UiBake::Inspect(Path, Options, Style)) return 1;
+    const bool bExisting = Style != nullptr;
+    if (bExisting && !Options.bReplace) return 0;
     UTexture2D* Panel = LoadObject<UTexture2D>(nullptr, TEXT("/Game/User_JeHoon/UI/Shared/T_WheatPanel.T_WheatPanel"));
     UTexture2D* Backdrop = LoadObject<UTexture2D>(nullptr, TEXT("/Game/User_JeHoon/UI/MainMenu/T_WheatfieldJourney.T_WheatfieldJourney"));
     UFont* Font = LoadObject<UFont>(nullptr, TEXT("/Game/User_JeHoon/UI/MainMenu/NanumMyeongjoExtraBold_Font.NanumMyeongjoExtraBold_Font"));
+    UTexture2D* Compass = LoadObject<UTexture2D>(nullptr, TEXT("/Game/User_JeHoon/UI/MainMenu/T_WheatCompass.T_WheatCompass"));
     if (!Panel || !Backdrop
-        || !Font)
+        || !Font || !Compass)
     {
-        UE_LOG(LogTemp, Error, TEXT("공통 UI의 패널, 배경 또는 글꼴을 찾지 못했습니다."));
+        UE_LOG(LogTemp, Error, TEXT("공통 UI의 패널, 배경, 글꼴 또는 체크 표시를 찾지 못했습니다."));
         return 1;
     }
-    UJourneyUIStyle* Style = bExisting ? LoadObject<UJourneyUIStyle>(nullptr, *Path) : NewObject<UJourneyUIStyle>(CreatePackage(*Path), TEXT("DA_JourneyStyle"), RF_Public | RF_Standalone);
+    if (Options.bCheckOnly) return 0;
+    if (!bExisting) Style = NewObject<UJourneyUIStyle>(CreatePackage(*Path), TEXT("DA_JourneyStyle"), RF_Public | RF_Standalone);
     if (!Style) return 1;
     Style->Modify();
     Style->HeadingFont = Font;
@@ -84,8 +89,6 @@ int32 UBakeJourneyStyleCommandlet::Main(const FString& Params)
     Style->Toggle.UncheckedPressedImage = Style->Equipped;
     // A checked box uses the menu's existing gold star instead of a color-only distinction.
     // 체크 상태는 색에만 의존하지 않고 기존 메인 메뉴의 금색 별로 구분합니다.
-    UTexture2D* Compass = LoadObject<UTexture2D>(nullptr, TEXT("/Game/User_JeHoon/UI/MainMenu/T_WheatCompass.T_WheatCompass"));
-    if (!Compass) return 1;
     for (FSlateBrush* Check : {&Style->Toggle.CheckedImage, &Style->Toggle.CheckedHoveredImage, &Style->Toggle.CheckedPressedImage})
     {
         *Check = FSlateBrush();

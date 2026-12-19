@@ -1,3 +1,5 @@
 #pragma once
 
-bool BakePvpPortraitStage(bool bReplace);
+#include "UiBakeTarget.h"
+
+bool BakePvpPortraitStage(UiBake::FOptions Options);

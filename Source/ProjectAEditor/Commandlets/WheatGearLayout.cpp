@@ -100,13 +100,13 @@ namespace WheatLayout
         }
     }
 
-    UClass* BakeGear(bool bReplace)
+    bool BakeGear(UiBake::FOptions Options, UClass*& OutGear)
     {
-        UClass* Cell = Bake(UWheatGearCell::StaticClass(), TEXT("WBP_WheatGearCell"), bReplace, BuildGearCell);
-        if (!Cell) return nullptr;
-        return Bake(UWheatGearPanel::StaticClass(), TEXT("WBP_WheatGear"), bReplace, [Cell](UWidgetTree* Tree)
+        UClass* Cell = nullptr;
+        if (!Bake(UWheatGearCell::StaticClass(), TEXT("WBP_WheatGearCell"), Options, BuildGearCell, &Cell)) return false;
+        return Bake(UWheatGearPanel::StaticClass(), TEXT("WBP_WheatGear"), Options, [Cell](UWidgetTree* Tree)
         {
             BuildGear(Tree, Cell);
-        });
+        }, &OutGear);
     }
 }

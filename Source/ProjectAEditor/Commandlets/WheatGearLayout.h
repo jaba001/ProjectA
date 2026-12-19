@@ -1,8 +1,8 @@
 #pragma once
 
-class UClass;
+#include "UiBakeTarget.h"
 
 namespace WheatLayout
 {
-    UClass* BakeGear(bool bReplace);
+    bool BakeGear(UiBake::FOptions Options, UClass*& OutGear);
 }

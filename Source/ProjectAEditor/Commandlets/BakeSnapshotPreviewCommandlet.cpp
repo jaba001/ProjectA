@@ -16,7 +16,6 @@
 #include "Engine/Font.h"
 #include "Engine/Texture2D.h"
 #include "FileHelpers.h"
-#include "Misc/PackageName.h"
 #include "PvpPortraitStageBake.h"
 #include "UI/Gameplay/SnapshotPreviewWidget.h"
 #include "UI/Theme/JourneyUIStyle.h"
@@ -36,11 +35,12 @@ namespace SnapshotLayout
 
     // Bake one shared alpha ramp so a designer can tint or reposition the fade over each portrait.
     // 각 초상화에서 색과 위치를 편집할 수 있도록 공통 투명도 그라데이션을 굽습니다.
-    UTexture2D* PortraitFade()
+    bool PortraitFade(bool bCheckOnly, UTexture2D*& Texture)
     {
         const FString Path = TEXT("/Game/User_JeHoon/UI/Gameplay/T_PortraitFade");
-        if (FPackageName::DoesPackageExist(Path)) return LoadObject<UTexture2D>(nullptr, *Path);
-        UTexture2D* Texture = NewObject<UTexture2D>(CreatePackage(*Path), TEXT("T_PortraitFade"), RF_Public | RF_Standalone);
+        if (!UiBake::Inspect(Path, {false, bCheckOnly}, Texture)) return false;
+        if (Texture || bCheckOnly) return true;
+        Texture = NewObject<UTexture2D>(CreatePackage(*Path), TEXT("T_PortraitFade"), RF_Public | RF_Standalone);
         FColor Ramp[128];
         for (int32 Y = 0; Y < UE_ARRAY_COUNT(Ramp); ++Y)
         {
@@ -56,7 +56,7 @@ namespace SnapshotLayout
         Texture->PostEditChange();
         FAssetRegistryModule::AssetCreated(Texture);
         Texture->MarkPackageDirty();
-        return UEditorLoadingAndSavingUtils::SavePackages({Texture->GetOutermost()}, false) ? Texture : nullptr;
+        return UEditorLoadingAndSavingUtils::SavePackages({Texture->GetOutermost()}, false);
     }
 
     void Anchor(UWidget* Widget, float Top, float Bottom, FMargin Inset)
@@ -166,18 +166,20 @@ int32 UBakeSnapshotPreviewCommandlet::Main(const FString& Params)
 {
     const bool bReplace = FParse::Param(*Params, TEXT("Replace"));
     const bool bReplaceLayout = bReplace || FParse::Param(*Params, TEXT("ReplaceLayout"));
-    if (!BakePvpPortraitStage(bReplace)) return 1;
     const UJourneyUIStyle* Style = LoadObject<UJourneyUIStyle>(nullptr, TEXT("/Game/User_JeHoon/UI/Shared/DA_JourneyStyle.DA_JourneyStyle"));
-    UTexture2D* Fade = SnapshotLayout::PortraitFade();
-    if (!Style || !Style->HeadingFont
-        || !Fade)
+    if (!Style || !Style->HeadingFont)
     {
-        UE_LOG(LogTemp, Error, TEXT("PvP 미리보기의 공통 스타일, 글꼴 또는 그라데이션을 찾지 못했습니다."));
+        UE_LOG(LogTemp, Error, TEXT("PvP 미리보기의 공통 스타일 또는 글꼴을 찾지 못했습니다."));
         return 1;
     }
-    UClass* Screen = WheatLayout::BakeAt(TEXT("/Game/User_JeHoon/UI/Gameplay"), USnapshotPreviewWidget::StaticClass(), TEXT("WBP_SnapshotPreview"), bReplaceLayout, [Style, Fade](UWidgetTree* Tree)
+    return UiBake::Run(Params, [bReplace, bReplaceLayout, Style](bool bCheckOnly)
     {
-        SnapshotLayout::Build(Tree, *Style, Fade);
+        UTexture2D* Fade = nullptr;
+        if (!BakePvpPortraitStage({bReplace, bCheckOnly}) || !SnapshotLayout::PortraitFade(bCheckOnly, Fade)) return false;
+        const UiBake::FOptions Options{bReplaceLayout, bCheckOnly};
+        return WheatLayout::BakeAt(TEXT("/Game/User_JeHoon/UI/Gameplay"), USnapshotPreviewWidget::StaticClass(), TEXT("WBP_SnapshotPreview"), Options, [Style, Fade](UWidgetTree* Tree)
+        {
+            SnapshotLayout::Build(Tree, *Style, Fade);
+        });
     });
-    return Screen ? 0 : 1;
 }

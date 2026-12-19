@@ -209,9 +209,10 @@ int32 UBakeOptionsWidgetCommandlet::Main(const FString& Params)
         return 1;
     }
     const bool bReplace = FParse::Param(*Params, TEXT("Replace"));
-    UClass* Screen = WheatLayout::BakeAt(TEXT("/Game/User_JeHoon/UI/Shared"), UOptionsWidget::StaticClass(), TEXT("WBP_OptionsWidget"), bReplace, [Style](UWidgetTree* Tree)
+    const UiBake::FOptions Options{bReplace, FParse::Param(*Params, TEXT("DryRun"))};
+    const bool bSuccess = WheatLayout::BakeAt(TEXT("/Game/User_JeHoon/UI/Shared"), UOptionsWidget::StaticClass(), TEXT("WBP_OptionsWidget"), Options, [Style](UWidgetTree* Tree)
     {
         OptionsLayout::Build(Tree, *Style);
     });
-    return Screen ? 0 : 1;
+    return bSuccess ? 0 : 1;
 }
