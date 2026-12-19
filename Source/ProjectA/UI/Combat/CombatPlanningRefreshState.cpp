@@ -9,6 +9,7 @@ bool FCombatPlanningUnitObservation::operator==(const FCombatPlanningUnitObserva
         || BlockedAbilityTags != Other.BlockedAbilityTags
         || Name != Other.Name
         || MP != Other.MP
+        || MaxMP != Other.MaxMP
         || ConsumableQuantities != Other.ConsumableQuantities
         || bAlive != Other.bAlive
         || bHasEquipment != Other.bHasEquipment
@@ -21,6 +22,15 @@ bool FCombatPlanningUnitObservation::operator==(const FCombatPlanningUnitObserva
         if (!FRunEquipmentVisual::StaticStruct()->CompareScriptStruct(&Equipment[Index], &Other.Equipment[Index], 0)) return false;
     }
     return true;
+}
+
+void FCombatPlanningRefreshState::CaptureView(const FCombatRoundView& Source, bool bInAutoBattle)
+{
+    bAutoBattle = bInAutoBattle;
+    View = Source;
+    // Auto battle shows individual cooldowns, never the simulation clock.
+    // 자동 전투는 시뮬레이션 시각을 표시하지 않고 개별 쿨타임을 표시합니다.
+    if (bAutoBattle) View.ElapsedSeconds = 0.f;
 }
 
 bool FCombatPlanningRefreshState::operator==(const FCombatPlanningRefreshState& Other) const

@@ -624,10 +624,9 @@ FCombatPlanningRefreshState UCombatRoundPlanningWidget::CaptureRefreshState() co
         State.bRequestPending = Controller->IsRoundRequestPending();
     }
     if (!IsValid(Coordinator)) return State;
-    State.bAutoBattle = Coordinator->IsAutoBattle();
-    State.View = Coordinator->GetView();
+    State.CaptureView(Coordinator->GetView(), Coordinator->IsAutoBattle());
     State.Skills = Coordinator->GetSkills();
-
+    State.Units.Reserve(State.View.Units.Num());
     for (const FCombatRoundUnitView& Unit : State.View.Units)
     {
         FCombatPlanningUnitObservation& Observation = State.Units.AddDefaulted_GetRef();
@@ -636,8 +635,9 @@ FCombatPlanningRefreshState UCombatRoundPlanningWidget::CaptureRefreshState() co
         if (!IsValid(Unit.Unit)) continue;
         Observation.bAlive = Unit.Unit->IsUnitAlive();
         Observation.MP = Unit.Unit->GetCurrentMP();
+        Observation.MaxMP = Unit.Unit->GetMaxMP();
 
-        if (!Coordinator->IsAutoBattle() && State.View.Phase == ECombatRoundPhase::Planning) Observation.Location = Unit.Unit->GetActorLocation();
+        if (!State.bAutoBattle && State.View.Phase == ECombatRoundPhase::Planning) Observation.Location = Unit.Unit->GetActorLocation();
         if (const UCharacterEquipmentComponent* Equipment = Unit.Unit->CharacterEquipment)
         {
             Observation.bHasEquipment = Equipment->HasEquipmentLoadout();
@@ -656,19 +656,23 @@ FCombatPlanningRefreshState UCombatRoundPlanningWidget::CaptureRefreshState() co
 
 void UCombatRoundPlanningWidget::RefreshView(bool bForce)
 {
-    // String-backed selectors must also refresh when editor preview or game localization changes.
-    // 문자열 기반 선택 목록은 에디터 미리보기나 게임 번역이 변경될 때도 갱신합니다.
-    if (!bForce && bHasObservedState && ObservedTextRevision == FTextLocalizationManager::Get().GetTextRevision() && ObservedState == CaptureRefreshState()) return;
     ACombatRoundPlayerController* Controller = Cast<ACombatRoundPlayerController>(GetOwningPlayer());
     ACombatRoundCoordinator* Coordinator = Controller ? Controller->GetRoundCoordinator() : nullptr;
     const bool bConnected = IsValid(Coordinator);
     const bool bAuto = bConnected && Coordinator->IsAutoBattle();
+    const bool bCompare = !bForce && bHasObservedState
+        && ObservedTextRevision == FTextLocalizationManager::Get().GetTextRevision();
+    FCombatPlanningRefreshState Incoming;
+    if (bAuto || bCompare) Incoming = CaptureRefreshState();
+    if (bCompare && ObservedState == Incoming) return;
     const ESlateVisibility PlanningVisibility = bConnected && !bAuto ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed;
     SkillsSize->SetVisibility(PlanningVisibility);
     ActionsSize->SetVisibility(PlanningVisibility);
-    const auto RecordView = [this]()
+    const auto RecordView = [this, bAuto, &Incoming]()
     {
-        ObservedState = CaptureRefreshState();
+        // Manual selectors can change while refreshing. Auto battle keeps the observed inputs intact.
+        // 수동 계획은 갱신 중 선택이 바뀔 수 있고 자동 전투는 처음 관찰한 입력을 그대로 사용합니다.
+        ObservedState = bAuto ? MoveTemp(Incoming) : CaptureRefreshState();
         ObservedTextRevision = FTextLocalizationManager::Get().GetTextRevision();
         bHasObservedState = true;
     };
@@ -720,9 +724,14 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
             }
             if (Unit.bEnemy)
             {
-                const FCombatRoundSkill* Planned = Coordinator->FindSkill(Unit.Command.SkillId, Unit.UnitId);
-                const FText Plan = Unit.HP <= 0.f ? NSLOCTEXT("CombatPlanning", "Dead", "사망") : Planned ? SkillName(*Planned) : NSLOCTEXT("CombatPlanning", "Waiting", "대기");
-                FText Enemy = bAuto && Unit.HP > 0.f ? FText::Format(NSLOCTEXT("CombatPlanning", "ControlHealth", "{0} · HP {1}"), UnitLabel(Unit), HealthLabel(Unit.HP)) : FText::Format(NSLOCTEXT("CombatPlanning", "EnemyDetail", "{0} · HP {1}\n{2}"), UnitLabel(Unit), HealthLabel(Unit.HP), Plan);
+                FText Enemy;
+                if (bAuto && Unit.HP > 0.f) Enemy = FText::Format(FText::FromString(TEXT("{0} · HP {1}")), UnitLabel(Unit), HealthLabel(Unit.HP));
+                else
+                {
+                    const FCombatRoundSkill* Planned = Unit.HP > 0.f ? Coordinator->FindSkill(Unit.Command.SkillId, Unit.UnitId) : nullptr;
+                    const FText Plan = Unit.HP <= 0.f ? FText::FromString(TEXT("사망")) : Planned ? SkillName(*Planned) : FText::FromString(TEXT("대기"));
+                    Enemy = FText::Format(FText::FromString(TEXT("{0} · HP {1}\n{2}")), UnitLabel(Unit), HealthLabel(Unit.HP), Plan);
+                }
                 if (!bAuto && Unit.bReady) Enemy = FText::Format(NSLOCTEXT("CombatPlanning", "EnemyReady", "{0} · 준비 완료"), Enemy);
 
                 Enemies.Add(WithStatuses(Enemy, Unit));

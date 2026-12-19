@@ -18,6 +18,7 @@ struct FCombatPlanningUnitObservation
     FGameplayTagContainer BlockedAbilityTags;
     FString Name;
     int32 MP = 0;
+    int32 MaxMP = 0;
     TArray<int32> ConsumableQuantities;
     TArray<FRunEquipmentVisual> Equipment;
     bool bHasEquipment = false;
@@ -53,5 +54,6 @@ struct PROJECTA_API FCombatPlanningRefreshState
     bool bInputEnabled = false;
     bool bRequestPending = false;
 
+    void CaptureView(const FCombatRoundView& Source, bool bInAutoBattle);
     bool operator==(const FCombatPlanningRefreshState& Other) const;
 };
