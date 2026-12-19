@@ -1,6 +1,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "Game/GameState/GameplayViewTypes.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
@@ -134,6 +136,113 @@ bool FTodoPackagedSkillProfilesTest::RunTest(const FString& Parameters)
     const FCombatSkillVfx& Ninja = Profiles[2].Vfx;
     if (!TestTrue(TEXT("The cooked Ninja project profile retains its repaired visual height without overriding original HeightOffset."), Ninja.RelativeTransform.GetTranslation().Z == -60.0 && !Ninja.FloatParameters.Contains(TEXT("User.HeightOffset")))) return false;
     AddInfo(FString::Printf(TEXT("Runtime skill catalog=%d; repaired project profiles=%d; cooked=%d; checkpoint writes=0; source Niagara defaults were not inspected."), Shop.Catalog.Num(), Profiles.Num(), FPlatformProperties::RequiresCookedData()));
+    return true;
+}
+
+namespace MenuFeedbackTests
+{
+    APlayerController* GameController()
+    {
+        for (const FWorldContext& Context : GEngine->GetWorldContexts())
+        {
+            UWorld* World = Context.World();
+            if (!World || Context.WorldType != EWorldType::Game) continue;
+            if (World->GetGameViewport()) return World->GetFirstPlayerController();
+        }
+        return nullptr;
+    }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FResultFeedbackTest, "ProjectA.Menu.ResultFeedback", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FResultFeedbackTest::RunTest(const FString& Parameters)
+{
+    APlayerController* Controller = MenuFeedbackTests::GameController();
+    UClass* Class = LoadClass<UEncounterResultWidget>(nullptr, TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_EncounterResultWidget.WBP_EncounterResultWidget_C"));
+    if (!Controller || !Class) return TestTrue(TEXT("결과 화면과 게임 컨트롤러 필요"), false);
+    UEncounterResultWidget* Result = CreateWidget<UEncounterResultWidget>(Controller, Class);
+    if (!TestNotNull(TEXT("전투 결과 화면"), Result)) return false;
+    Result->AddToViewport(100);
+    ON_SCOPE_EXIT
+    {
+        Result->RemoveFromParent();
+    };
+    UTextBlock* Summary = Cast<UTextBlock>(Result->GetWidgetFromName(TEXT("Text_Result")));
+    if (!TestNotNull(TEXT("결과 안내 문구"), Summary)) return false;
+    FGameplayViewState View;
+    View.Phase = ERunPhase::Result;
+    View.LastResult = ECombatResult::Victory;
+    View.bRevived = true;
+    View.LivesRemaining = 1;
+    View.CompletedNodes.Add(TEXT("TargetCombat_01"));
+    const FString Failure = TEXT("진행을 저장하지 못했습니다.");
+    View.FlowMessage = FText::FromString(Failure);
+    Result->RefreshResult(View);
+    Result->RefreshResult(View);
+    const FString Pve = Summary->GetText().ToString();
+    TestTrue(TEXT("부활과 보상 제외 안내 유지"), Pve.Contains(TEXT("남은 목숨 1")) && Pve.Contains(TEXT("보상은 없습니다")));
+    TestTrue(TEXT("부활 후 계속 실패를 한 번만 표시"), Pve.Contains(Failure) && Pve.Find(Failure) == Pve.Find(Failure, ESearchCase::CaseSensitive, ESearchDir::FromEnd));
+    View.CompletedNodes.Add(TEXT("TargetCombat_02"));
+    Result->RefreshResult(View);
+    const FString Pvp = Summary->GetText().ToString();
+    TestTrue(TEXT("추가 구간과 저장 실패를 함께 표시"), Pvp.Contains(TEXT("추가 구간")) && Pvp.Contains(Failure));
+    View.FlowMessage = FText::GetEmpty();
+    Result->RefreshResult(View);
+    const FString Retried = Summary->GetText().ToString();
+    TestTrue(TEXT("재시도 뒤 부활 정보만 유지"), Retried.Contains(TEXT("추가 구간")) && !Retried.Contains(Failure));
+    View.bRevived = false;
+    View.VictoryRestHP = 12.f;
+    View.FlowMessage = FText::FromString(Failure);
+    Result->RefreshResult(View);
+    const FString Rest = Summary->GetText().ToString();
+    TestTrue(TEXT("일반 승리의 휴식량과 저장 오류 유지"), Rest.Contains(TEXT("전투 승리")) && Rest.Contains(TEXT("HP 최대 +12"))
+        && Rest.Contains(Failure) && !Rest.Contains(TEXT("부활")));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FResolutionSelectionTest, "ProjectA.Menu.ResolutionSelection", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FResolutionSelectionTest::RunTest(const FString& Parameters)
+{
+    APlayerController* Controller = MenuFeedbackTests::GameController();
+    UGameUserSettings* Settings = UGameUserSettings::GetGameUserSettings();
+    if (!Controller || !Settings) return TestTrue(TEXT("창 설정과 게임 컨트롤러 필요"), false);
+    const FIntPoint OriginalSize = Settings->GetScreenResolution();
+    const EWindowMode::Type OriginalMode = Settings->GetFullscreenMode();
+    UOptionsWidget* Options = CreateWidget<UOptionsWidget>(Controller, UOptionsWidget::LoadScreenClass());
+    if (!TestNotNull(TEXT("설정 화면"), Options)) return false;
+    Options->AddToViewport(100);
+    Options->ActivateWidget();
+    ON_SCOPE_EXIT
+    {
+        Options->DeactivateWidget();
+        Options->RemoveFromParent();
+    };
+    UComboBoxString* Mode = Cast<UComboBoxString>(Options->GetWidgetFromName(TEXT("WindowModeSelect")));
+    UComboBoxString* Size = Cast<UComboBoxString>(Options->GetWidgetFromName(TEXT("ResolutionSelect")));
+    UTextBlock* Close = Cast<UTextBlock>(Options->GetWidgetFromName(TEXT("CloseCaption")));
+    if (!TestTrue(TEXT("창 모드와 해상도, 닫기 문구 연결"), Mode && Size
+        && Close)) return false;
+    const FString InitialCaption = Close->GetText().ToString();
+    const FString InitialSize = Size->GetSelectedOption();
+    Mode->SetSelectedIndex(EWindowMode::WindowedFullscreen);
+    TestFalse(TEXT("테두리 없는 전체 화면에서 해상도 고정"), Size->GetIsEnabled());
+    Mode->SetSelectedIndex(OriginalMode);
+    TestEqual(TEXT("기존 모드로 복귀하면 처음 해상도 유지"), Size->GetSelectedOption(), InitialSize);
+    TestEqual(TEXT("원래 모드로 돌아오면 변경 취소를 요구하지 않는다"), Close->GetText().ToString(), InitialCaption);
+    Mode->SetSelectedIndex(EWindowMode::Windowed);
+    if (!TestTrue(TEXT("서로 다른 창 크기 선택 가능"), Size->GetOptionCount() > 1)) return false;
+    Size->SetSelectedIndex(0);
+    const FString Chosen = Size->GetSelectedOption();
+    Mode->SetSelectedIndex(EWindowMode::WindowedFullscreen);
+    Mode->SetSelectedIndex(EWindowMode::Windowed);
+    TestEqual(TEXT("적용 전 선택한 창 크기를 유지한다"), Size->GetSelectedOption(), Chosen);
+    TestTrue(TEXT("목록 전환만으로 실제 화면 설정은 변경되지 않는다"), Settings->GetFullscreenMode() == OriginalMode && Settings->GetScreenResolution() == OriginalSize);
+    Options->DeactivateWidget();
+    Options->ActivateWidget();
+    TestEqual(TEXT("설정을 다시 열면 미적용 모드를 비운다"), Mode->GetSelectedIndex(), static_cast<int32>(OriginalMode));
+    TestEqual(TEXT("설정을 다시 열면 미적용 해상도를 비운다"), Size->GetSelectedOption(), InitialSize);
+    TestEqual(TEXT("설정을 다시 열면 변경 취소 안내도 초기화한다"), Close->GetText().ToString(), InitialCaption);
     return true;
 }
 

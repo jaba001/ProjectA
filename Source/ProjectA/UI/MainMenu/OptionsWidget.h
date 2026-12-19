@@ -103,6 +103,8 @@ private:
     TObjectPtr<UProgressBar> ConfirmationTime;
 
     TArray<FIntPoint> AvailableResolutions;
+    TMap<EWindowMode::Type, FIntPoint> PendingResolutions;
+    EWindowMode::Type ResolutionListMode = EWindowMode::Windowed;
     FIntPoint PreviousResolution = FIntPoint::ZeroValue;
     EWindowMode::Type PreviousWindowMode = EWindowMode::Windowed;
     Scalability::FQualityLevels PreviousQuality;

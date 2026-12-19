@@ -90,6 +90,7 @@ void UOptionsWidget::RefreshOptions()
     if (Settings)
     {
         TGuardValue<bool> Guard(bRefreshing, true);
+        PendingResolutions.Reset();
         WindowModeSelect->SetSelectedIndex(static_cast<int32>(Settings->GetFullscreenMode()));
         QualitySelect->SetSelectedIndex(GetQualityPreset(Settings->ScalabilityQuality));
         VSyncCheck->SetIsChecked(Settings->IsVSyncEnabled());
@@ -105,6 +106,7 @@ void UOptionsWidget::RefreshResolutions(FIntPoint PreferredResolution)
     AvailableResolutions.Reset();
     ResolutionSelect->ClearOptions();
     const EWindowMode::Type Mode = static_cast<EWindowMode::Type>(WindowModeSelect->GetSelectedIndex());
+    ResolutionListMode = Mode;
     const FIntPoint Desktop = GetDesktopResolution();
     const FIntPoint Current = Settings->GetScreenResolution();
     const bool bBorderless = Mode == EWindowMode::WindowedFullscreen;
@@ -174,7 +176,12 @@ void UOptionsWidget::HandleWindowModeChanged(FString SelectedItem, ESelectInfo::
 {
     if (bRefreshing || bAwaitingConfirmation) return;
     TGuardValue<bool> Guard(bRefreshing, true);
-    RefreshResolutions(GetSelectedResolution());
+    // The mode selector already changed, but the resolution list still belongs to the previous mode.
+    // 모드 선택은 바뀌었지만 현재 해상도 목록은 아직 이전 모드에 속합니다.
+    const FIntPoint Current = GetSelectedResolution();
+    if (ResolutionListMode != EWindowMode::WindowedFullscreen && IsValidResolution(Current)) PendingResolutions.Add(ResolutionListMode, Current);
+    const FIntPoint* Pending = PendingResolutions.Find(static_cast<EWindowMode::Type>(WindowModeSelect->GetSelectedIndex()));
+    RefreshResolutions(Pending ? *Pending : Current);
     RefreshFeedback();
 }
 

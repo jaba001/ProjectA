@@ -91,6 +91,9 @@ void UEncounterResultWidget::NativeOnInitialized()
         Panel->SetContent(ResultContentSize);
         ResultContentSize->SetContent(Content);
         Text_Result->SetJustification(ETextJustify::Center);
+        // Use the panel width instead of wrapping to the previous centered title.
+        // 이전 중앙 제목의 폭에 맞추지 않고 패널 너비를 기준으로 줄바꿈합니다.
+        Text_Result->SetAutoWrapText(false);
         Text_Result->SetWrapTextAt(540.0f);
     }
 
@@ -236,48 +239,43 @@ void UEncounterResultWidget::NativeOnInitialized()
     Button_MainMenu->OnClicked.AddUniqueDynamic(this, &UEncounterResultWidget::HandleMainMenuClicked);
 }
 
-void UEncounterResultWidget::ShowResult(ECombatResult Result, const FText& Message, bool bSettled)
+void UEncounterResultWidget::ShowResult(const FGameplayViewState& View, bool bSettled)
 {
-    DisplayedResult = Result;
+    DisplayedResult = View.LastResult;
     bRewardsComplete = true;
     bRewardSelectionAllowed = false;
     RewardsContainer->SetVisibility(ESlateVisibility::Collapsed);
     if (ResultContentSize)
     {
-        Text_Result->SetAutoWrapText(!bSettled);
         ResultContentSize->SetMinDesiredWidth(540.f);
         ResultContentSize->SetMaxDesiredWidth(640.f);
     }
-    const bool bVictory = Result == ECombatResult::Victory;
+    const bool bVictory = DisplayedResult == ECombatResult::Victory;
     Button_Continue->SetIsEnabled(bVictory && bContinueAllowed);
     Button_Continue->SetVisibility(bVictory ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-    if (Button_MainMenu) Button_MainMenu->SetVisibility(Result == ECombatResult::Defeat ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    if (Button_MainMenu) Button_MainMenu->SetVisibility(DisplayedResult == ECombatResult::Defeat ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     const TCHAR* Victory = bSettled ? TEXT("여정 완주") : TEXT("전투 승리");
     const TCHAR* Defeat = bSettled ? TEXT("파티 전멸") : TEXT("전투 패배\n여정이 끝났습니다.");
-    Text_Result->SetText(FText::FromString(bVictory ? Victory : Defeat));
-    if (!Message.IsEmpty())
+    FString Summary = bVictory ? Victory : Defeat;
+    if (View.bRevived)
     {
-        Text_Result->SetText(FText::Format(NSLOCTEXT("CombatGoldReward", "MessageWithContinue", "{0}\n{1}"), Text_Result->GetText(), Message));
+        const TCHAR* Outcome = View.CompletedNodes.Num() % 2 == 0 ? TEXT("PvP 승수 유지 · 추가 구간 발생") : TEXT("이 전투의 보상은 없습니다.");
+        Summary = FString::Printf(TEXT("전멸 후 전원 부활\n목숨 1개 사용 · 남은 목숨 %d개\n%s"), View.LivesRemaining, Outcome);
     }
+    if (View.VictoryRestHP > 0.f) Summary += TEXT("\n휴식 완료 · 생존 파티 HP 최대 +") + FText::AsNumber(View.VictoryRestHP).ToString();
+    if (!View.FlowMessage.IsEmpty()) Summary += TEXT("\n") + View.FlowMessage.ToString();
+    Text_Result->SetText(FText::FromString(MoveTemp(Summary)));
 }
 
 void UEncounterResultWidget::RefreshResult(const FGameplayViewState& View)
 {
     const bool bShowRating = RefreshRating(View);
-    ShowResult(View.LastResult, View.FlowMessage, bShowRating);
+    ShowResult(View, bShowRating);
     if (Button_ShowCombatLog && ReportRowClass)
     {
         Report = View.CombatReport;
         Button_ShowCombatLog->SetVisibility(Report.Units.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
     }
-    if (View.bRevived)
-    {
-        // A lost PvP passes without a win and adds one more tier; a lost PvE passes without its reward.
-        // 진 PvP는 승수 없이 넘어가며 구간이 하나 늘고, 진 PvE는 보상 없이 넘어갑니다.
-        const FText Outcome = View.CompletedNodes.Num() % 2 == 0 ? NSLOCTEXT("RunLives", "RevivedExtraTier", "PvP 승수는 오르지 않고 추가 구간이 생깁니다.") : NSLOCTEXT("RunLives", "RevivedNoReward", "이 전투의 보상은 없습니다.");
-        Text_Result->SetText(FText::Format(NSLOCTEXT("RunLives", "Revived", "전멸 · 목숨 1개를 잃고 전원 부활했습니다.\n남은 목숨 {0} · {1}"), FText::AsNumber(View.LivesRemaining), Outcome));
-    }
-    if (View.VictoryRestHP > 0.0f) Text_Result->SetText(FText::Format(NSLOCTEXT("CombatItemReward", "PartyRestComplete", "{0}\n휴식 완료 · 생존 파티 HP 최대 +{1}"), Text_Result->GetText(), FText::AsNumber(View.VictoryRestHP)));
     const FRunGoldRewardState& Rewards = View.GoldRewardState;
     const bool bItemRewards = Rewards.SchemaVersion == 2;
     const bool bHasRewards = View.LastResult == ECombatResult::Victory && (Rewards.SchemaVersion == 1 || bItemRewards);

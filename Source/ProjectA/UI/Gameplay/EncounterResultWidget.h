@@ -69,7 +69,7 @@ protected:
     TObjectPtr<UButton> Button_MainMenu;
 
 private:
-    void ShowResult(ECombatResult Result, const FText& Message, bool bSettled);
+    void ShowResult(const FGameplayViewState& View, bool bSettled);
     bool RefreshRating(const FGameplayViewState& View);
     void UpdateRatingAnimation(float RatingElapsed);
 

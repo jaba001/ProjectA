@@ -224,7 +224,30 @@ namespace UiLayoutScreenshots
             };
             UEncounterResultWidget* Result = Screen<UEncounterResultWidget>(World);
             if (!Check(Result != nullptr, TEXT("결과창이 활성화되어 있다"))) return End();
-            const FCase& Example = Cases[Stage - 10];
+            const int32 CaseIndex = Stage - 10;
+            if (CaseIndex == UE_ARRAY_COUNT(Cases))
+            {
+                if (WarmFrames == 0)
+                {
+                    FGameplayViewState Revived;
+                    Revived.Phase = ERunPhase::Result;
+                    Revived.LastResult = ECombatResult::Victory;
+                    Revived.bRevived = true;
+                    Revived.CompletedNodes = {TEXT("TargetCombat_01"), TEXT("TargetCombat_02")};
+                    Revived.LivesRemaining = 1;
+                    Revived.FlowMessage = FText::FromString(TEXT("진행을 저장하지 못했습니다. 이전 확정 저장을 유지합니다."));
+                    Result->RefreshResult(Revived);
+                }
+                if (!Warm(World, 3, 0.3f)) return false;
+                const UTextBlock* Summary = Cast<UTextBlock>(Result->GetWidgetFromName(TEXT("Text_Result")));
+                if (!Check(Summary && RunEncounterPIE::IsWidgetVisible(Summary), TEXT("부활 결과 안내가 보인다"))) return End();
+                Check(Summary->GetText().ToString().Contains(TEXT("저장하지 못했습니다")), TEXT("부활 후 저장 실패를 표시한다"));
+                const FVector2D Size = Summary->GetCachedGeometry().GetLocalSize();
+                Check(Size.X > Size.Y, TEXT("짧은 정산 제목에서 긴 부활 안내로 바꿔도 본문이 좁은 세로 열로 접히지 않는다"));
+                Capture(World, TEXT("RevivalSaveError"));
+                return End();
+            }
+            const FCase& Example = Cases[CaseIndex];
             FGameplayViewState View;
             const bool bWon = Example.Wins == FRunTargetState::PvpWinGoal;
             View.Phase = bWon ? ERunPhase::Result : ERunPhase::Defeat;
@@ -298,7 +321,6 @@ namespace UiLayoutScreenshots
             View.Rating.bSettled = false;
             Result->RefreshResult(View);
             Check(!RunEncounterPIE::IsWidgetVisible(Score), TEXT("정산 전 화면에 이전 점수가 남지 않는다"));
-            if (Stage - 10 + 1 == UE_ARRAY_COUNT(Cases)) return End();
             Advance(Stage + 1);
             return false;
         }
