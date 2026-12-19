@@ -6,7 +6,6 @@
 #include "Engine/World.h"
 #include "Game/Encounter/CombatArena.h"
 #include "Game/Encounter/EncounterManager.h"
-#include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "Game/Run/RunTownLayout.h"
@@ -15,6 +14,37 @@
 
 namespace
 {
+    // Copy the displayed stock directly. Candidate lists stay on the server and allocate no space in the view.
+    // 진열 상품을 바로 복사하고 서버의 후보 목록은 표시 데이터에 공간을 할당하지 않습니다.
+    FRunSkillShopState BuildShopView(const FRunSkillShopState& Source)
+    {
+        FRunSkillShopState View;
+        View.SchemaVersion = Source.SchemaVersion;
+        View.Offers = Source.Offers;
+        View.Revision = Source.Revision;
+        View.RerollPrice = Source.RerollPrice;
+        View.Recovery = Source.Recovery;
+        return View;
+    }
+
+    FRunItemShopState BuildShopView(const FRunItemShopState& Source)
+    {
+        FRunItemShopState View;
+        View.SchemaVersion = Source.SchemaVersion;
+        View.HuntRules = Source.HuntRules;
+        View.Offers = Source.Offers;
+        View.Revision = Source.Revision;
+        View.RerollPrice = Source.RerollPrice;
+        View.RarityProbabilities = Source.RarityProbabilities;
+        View.SelectionVersion = Source.SelectionVersion;
+        View.EquipmentSelectionVersion = Source.EquipmentSelectionVersion;
+        View.ActiveEncounterId = Source.ActiveEncounterId;
+        View.ActiveTownTag = Source.ActiveTownTag;
+        View.ActiveItemQuery = Source.ActiveItemQuery;
+        View.ActiveStockPolicyVersion = Source.ActiveStockPolicyVersion;
+        return View;
+    }
+
     // Appends an extra line to the flow message unless it is empty or already present.
     // 추가 문구가 비어 있지 않고 아직 포함되지 않았을 때만 흐름 메시지에 덧붙입니다.
     void AppendFlowMessage(FText& Flow, const FText& Extra)
@@ -47,15 +77,9 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
         View.EncounterProgress = Run->GetEncounterProgress();
         View.PresentedTownTag = View.EncounterProgress.TownTag;
         View.PresentedTownName = View.EncounterProgress.TownName;
-        View.SkillShopState = Run->GetSkillShopState();
-        View.ItemShopState = Run->GetItemShopState();
-        // Replicate only displayed stock; candidate catalogs and selection queries stay on the authority.
-        // 진열 상품만 복제하고 후보 카탈로그와 선택 조건은 권위 측에 유지합니다.
-        View.SkillShopState.Catalog.Reset();
-        View.SkillShopState.Query = FGameplayTagQuery();
-        View.ItemShopState.Catalog.Reset();
-        const FRunWeaponSkillRulesState* FrozenWeaponRules = Run->GetWeaponSkillRules().SchemaVersion == 1 ? &Run->GetWeaponSkillRules() : nullptr;
-        View.bCanRerollItemShop = View.Phase == ERunPhase::Shop && View.EncounterProgress.IsItemShop() && RunItemShopCatalog::CanReroll(Run->GetItemShopState(), FrozenWeaponRules);
+        View.SkillShopState = BuildShopView(Run->GetSkillShopState());
+        View.ItemShopState = BuildShopView(Run->GetItemShopState());
+        View.bCanRerollItemShop = Run->CanShowItemShopReroll();
         View.ItemRarities = Run->GetWeaponSkillRules().Rarities;
         View.RecoveryState = Run->GetRecoveryState();
         View.bTargetRun = Run->IsTargetRun();
@@ -85,9 +109,7 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
         }
         View.GoldRewardRecipientIds = Run->GetGoldRewardRecipientIds();
         View.bCanContinueAfterRewards = Run->CanContinueAfterRewards();
-        const bool bOrdinarySinglePlayer = !Run->IsManagedRun()
-            && Run->GetRunIdentity().Origin == ERunIdentityOrigin::LocalDevelopment
-            && Run->GetRunIdentity().OriginalParticipants.Num() == 1;
+        const bool bOrdinarySinglePlayer = !Run->IsManagedRun() && Run->GetRunIdentity().HasSingleLocalParticipant();
         const FRunEncounterOffer* Selected = View.EncounterProgress.FindSelectedOffer();
         const bool bRevival = View.bTargetRun && Selected && Selected->GetResolvedTag().MatchesTag(FRunEncounterOffer::GetRevivalTag());
         for (const FRunPartyMember& Member : View.PartyMembers)

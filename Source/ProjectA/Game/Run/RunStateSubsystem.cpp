@@ -48,6 +48,7 @@ void URunStateSubsystem::ClearRunMemory()
     ValidationAssets.Reset();
     SkillShopState = FRunSkillShopState();
     ItemShopState = FRunItemShopState();
+    CachedItemShopReroll.Reset();
     WeaponSkillAcquisitionVersion = 0;
     WeaponSkillRules = FRunWeaponSkillRulesState();
     GoldRewardState = FRunGoldRewardState();
@@ -997,6 +998,19 @@ bool URunStateSubsystem::LoadCheckpointInternal(bool bStandaloneOnly, FText& Out
     return true;
 }
 
+bool URunStateSubsystem::CanShowItemShopReroll() const
+{
+    if (Phase != ERunPhase::Shop || !EncounterProgress.IsItemShop()) return false;
+    // Cache only the button state for this published stock. The server checks every actual reroll separately.
+    // 확정된 진열의 버튼 상태만 재사용하고 실제 갱신은 서버에서 요청마다 다시 검증합니다.
+    if (!CachedItemShopReroll.IsSet())
+    {
+        const FRunWeaponSkillRulesState* Rules = WeaponSkillRules.SchemaVersion == 1 ? &WeaponSkillRules : nullptr;
+        CachedItemShopReroll = RunItemShopCatalog::CanReroll(ItemShopState, Rules);
+    }
+    return CachedItemShopReroll.GetValue();
+}
+
 void URunStateSubsystem::ApplySaveData(const URunSaveGame* Save, bool bResetPendingReward)
 {
     const bool bRunChanged = RunIdentity.RunId != Save->Identity.RunId;
@@ -1006,6 +1020,7 @@ void URunStateSubsystem::ApplySaveData(const URunSaveGame* Save, bool bResetPend
     TargetRun = Save->TargetRun;
     SkillShopState = Save->SkillShopState;
     ItemShopState = Save->ItemShopState;
+    CachedItemShopReroll.Reset();
     WeaponSkillAcquisitionVersion = Save->WeaponSkillAcquisitionVersion;
     WeaponSkillRules = Save->WeaponSkillRules;
     GoldRewardState = Save->GoldRewardState;

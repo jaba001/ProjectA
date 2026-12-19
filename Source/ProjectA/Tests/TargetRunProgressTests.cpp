@@ -304,6 +304,53 @@ namespace
     };
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetShopViewTest, "ProjectA.Run.Target.ShopView", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTargetShopViewTest::RunTest(const FString& Parameters)
+{
+    FTargetRunTransactionFixture Fixture;
+    if (!TestTrue(TEXT("직업별 파티원과 상점 목록을 준비한다"), Fixture.InitializeEveryProfession())) return false;
+    const auto CheckView = [this, &Fixture]()
+    {
+        const FGameplayViewState View = Fixture.View();
+        FRunItemShopState Items = Fixture.Run->GetItemShopState();
+        FRunSkillShopState Skills = Fixture.Run->GetSkillShopState();
+        TestFalse(TEXT("게임 진행에는 상품 후보가 있다"), Items.Catalog.IsEmpty());
+        Items.Catalog.Empty();
+        Skills.Catalog.Empty();
+        Skills.Query = FGameplayTagQuery();
+        TestTrue(TEXT("후보를 제외한 상품과 상점 조건이 일치한다"), FRunItemShopState::StaticStruct()->CompareScriptStruct(&Items, &View.ItemShopState, 0));
+        TestTrue(TEXT("후보와 선별 조건을 제외한 스킬 상점 정보가 일치한다"), FRunSkillShopState::StaticStruct()->CompareScriptStruct(&Skills, &View.SkillShopState, 0));
+        TestEqual(TEXT("표시용 상품 목록에 후보 배열 공간을 할당하지 않는다"), View.ItemShopState.Catalog.Max(), 0);
+        TestEqual(TEXT("표시용 스킬 목록에 후보 배열 공간을 할당하지 않는다"), View.SkillShopState.Catalog.Max(), 0);
+        const double Started = FPlatformTime::Seconds();
+        constexpr int32 Samples = 30;
+        for (int32 Index = 0; Index < Samples; ++Index) Fixture.View();
+        const double AverageUs = (FPlatformTime::Seconds() - Started) * 1000000.0 / Samples;
+        AddInfo(FString::Printf(TEXT("[ShopView] Phase=%d AverageUs=%.2f CatalogBytes=%llu"), static_cast<int32>(View.Phase), AverageUs,
+            static_cast<uint64>(View.ItemShopState.Catalog.GetAllocatedSize() + View.SkillShopState.Catalog.GetAllocatedSize())));
+    };
+    CheckView();
+    const FRunEncounterOffer* Shop = Fixture.Run->GetEncounterProgress().Offers.FindByPredicate([](const FRunEncounterOffer& Offer) { return Offer.IsItemShop(); });
+    if (!TestTrue(TEXT("실제 상점에 입장한다"), Shop && Fixture.Run->SelectRunEncounter(Shop->EncounterId))) return false;
+    CheckView();
+    if (!TestTrue(TEXT("일반 장비 상점은 진열을 갱신할 수 있다"), Fixture.View().bCanRerollItemShop)) return false;
+    TStrongObjectPtr<URunSaveGame> Saved(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
+    if (!TestNotNull(TEXT("방문 중인 상점 저장을 읽는다"), Saved.Get())) return false;
+    const int32 OriginalRevision = Saved->ItemShopState.Revision;
+    const auto ReloadStock = [&Fixture, &Saved](int32 Revision)
+    {
+        Saved->ItemShopState.Revision = Revision;
+        return FRunCheckpointStorage::Save(Saved.Get(), Fixture.Slot, Fixture.Error) && Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error);
+    };
+    if (!TestTrue(TEXT("갱신 한도에 도달한 상점을 불러온다"), ReloadStock(MAX_int32))) return false;
+    TestFalse(TEXT("이전 상점의 갱신 가능 표시가 남지 않는다"), Fixture.View().bCanRerollItemShop);
+    if (!TestTrue(TEXT("원래 상점으로 돌아간다"), ReloadStock(OriginalRevision))) return false;
+    TestTrue(TEXT("복구한 진열을 다시 갱신할 수 있다"), Fixture.View().bCanRerollItemShop);
+    if (!TestTrue(TEXT("상점에서 나간다"), Fixture.Run->LeaveRunEncounter())) return false;
+    return TestFalse(TEXT("마을에서는 갱신할 수 없다"), Fixture.View().bCanRerollItemShop);
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunDurableSyntheticResultsTest, "ProjectA.Run.Target.SyntheticResultsAllEightyStagesDurableTransactions", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FTargetRunDurableSyntheticResultsTest::RunTest(const FString& Parameters)

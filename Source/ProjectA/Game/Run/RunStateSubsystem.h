@@ -173,6 +173,7 @@ public:
     bool SellItem(const FRunAccountId& AccountId, const FRunItemSaleCommand& Command, FText& OutError);
     const FRunSkillShopState& GetSkillShopState() const { return SkillShopState; }
     const FRunItemShopState& GetItemShopState() const { return ItemShopState; }
+    bool CanShowItemShopReroll() const;
     const FRunWeaponSkillRulesState& GetWeaponSkillRules() const { return WeaponSkillRules; }
     bool UsesWeaponSkills() const { return WeaponSkillAcquisitionVersion == 1; }
     const FRunEncounterProgress& GetEncounterProgress() const { return EncounterProgress; }
@@ -301,6 +302,8 @@ private:
 
     UPROPERTY(Transient)
     FRunItemShopState ItemShopState;
+
+    mutable TOptional<bool> CachedItemShopReroll;
 
     UPROPERTY(Transient)
     int32 WeaponSkillAcquisitionVersion = 0;
