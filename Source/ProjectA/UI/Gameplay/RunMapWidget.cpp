@@ -246,7 +246,8 @@ void URunMapWidget::RefreshRunMapView(const FGameplayViewState& View, bool bAllo
     }
     // Town Runs advance through the town gate, so the legacy node route panel never appears between battles.
     // 마을 Run은 마을 출구로 진행하므로 전투 사이에 기존 노드 진행 지도 패널을 띄우지 않습니다.
-    const bool bHideRoutePanel = bPveChoice || bSnapshotPreview || View.EncounterProgress.IsTownVisit();
+    const bool bHideRoutePanel = bPveChoice || bSnapshotPreview
+        || View.EncounterProgress.IsTownVisit();
     if (MapPanel) MapPanel->SetVisibility(bHideRoutePanel ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
     if (!bSnapshotPreview && SnapshotPanel) SnapshotPanel->ClearPreview();
     if (PveDifficultyPanel)
@@ -342,10 +343,7 @@ void URunMapWidget::RefreshRunMapView(const FGameplayViewState& View, bool bAllo
             : FText::FromString(TEXT("호스트가 토벌 퀘스트를 고르고 있습니다."));
         PveDifficultyMessage->SetText(View.FlowMessage.IsEmpty() ? HostMessage : FText::Format(FText::FromString(TEXT("{0}\n{1}")), HostMessage, View.FlowMessage));
     }
-    if (!NodeList)
-    {
-        return;
-    }
+    if (!NodeList) return;
     NodeList->ClearChildren();
     Text_FlowMessage->SetText(View.FlowMessage);
     if (bSnapshotPreview)
@@ -369,6 +367,7 @@ void URunMapWidget::RefreshRunMapView(const FGameplayViewState& View, bool bAllo
         SnapshotPanel->Refresh(View, bRunCommandsAllowed);
         return;
     }
+    if (MapPanel && bHideRoutePanel) return;
     Text_Progress->SetText(FText::Format(NSLOCTEXT("RunMap", "Progress", "진행 지도  {0} / {1}"), View.CompletedNodes.Num(), View.Nodes.Num()));
     FString PartyText;
 

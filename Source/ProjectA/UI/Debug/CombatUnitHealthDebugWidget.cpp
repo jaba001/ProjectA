@@ -10,6 +10,9 @@
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#endif
 #include "Rendering/DrawElementTypes.h"
 #include "Rendering/SlateRenderer.h"
 #include "Slate/SGameLayerManager.h"
@@ -19,6 +22,20 @@
 namespace
 {
     TAutoConsoleVariable<int32> CVarDebugUnitHP(TEXT("projecta.Debug.UnitHP"), 1, TEXT("Show combat unit HP labels: 0=off, 1=on. / 전투 유닛 HP 표시: 0=끄기, 1=켜기."), ECVF_Cheat);
+}
+
+bool UCombatUnitHealthDebugWidget::FHealthLabel::Update(float HP, float MaxHP, float Shield)
+{
+    if (LastHP == HP && LastMaxHP == MaxHP
+        && LastShield == Shield) return false;
+    LastHP = HP;
+    LastMaxHP = MaxHP;
+    LastShield = Shield;
+    FNumberFormattingOptions Numbers;
+    Numbers.SetUseGrouping(false).SetMinimumFractionalDigits(0).SetMaximumFractionalDigits(1);
+    Text = FString::Printf(TEXT("HP %s / %s"), *FText::AsNumber(HP, &Numbers).ToString(), *FText::AsNumber(MaxHP, &Numbers).ToString());
+    if (Shield > 0.f) Text += FString::Printf(TEXT("  보호막 %s"), *FText::AsNumber(Shield, &Numbers).ToString());
+    return true;
 }
 #endif
 
@@ -51,11 +68,19 @@ int32 UCombatUnitHealthDebugWidget::NativePaint(const FPaintArgs& Args, const FG
     const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
     static const FSlateRoundedBoxBrush Background(FLinearColor::White, 5.f);
     const FSlateBrush* BarBrush = FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"));
-    FNumberFormattingOptions Numbers;
-    Numbers.SetUseGrouping(false).SetMinimumFractionalDigits(0).SetMaximumFractionalDigits(1);
-    TArray<FBox2D, TInlineAllocator<16>> Occupied;
-    for (const FCombatRoundUnitView& Entry : Coordinator->GetView().Units)
+    // Cache only numeric content by roster position. Reproject and resolve overlap for every frame.
+    // 명단 순서별로 수치 표시만 보관하고 화면 위치와 겹침은 매 프레임 다시 계산합니다.
+    const TArray<FCombatRoundUnitView>& Units = Coordinator->GetView().Units;
+    if (!(LabelFont == Font))
     {
+        Labels.Reset();
+        LabelFont = Font;
+    }
+    Labels.SetNum(Units.Num(), EAllowShrinking::No);
+    TArray<FBox2D, TInlineAllocator<16>> Occupied;
+    for (int32 Index = 0; Index < Units.Num(); ++Index)
+    {
+        const FCombatRoundUnitView& Entry = Units[Index];
         const AUnitBase* Unit = Entry.Unit;
         if (!IsValid(Unit) || !Unit->IsUnitAlive() || Unit->IsActorBeingDestroyed() || Unit->IsHidden()) continue;
         const UAS_Unit* Attributes = Unit->GetAttributeSet();
@@ -71,9 +96,9 @@ int32 UCombatUnitHealthDebugWidget::NativePaint(const FPaintArgs& Args, const FG
         const FVector2D ViewportPosition = ViewportPaintGeometry.GetLocalSize() * (ScreenPosition / ViewportSize);
         const FVector2D Position = AllottedGeometry.AbsoluteToLocal(ViewportPaintGeometry.LocalToAbsolute(ViewportPosition));
         if (Position.ContainsNaN() || Position.X < 0.0 || Position.Y < 0.0 || Position.X > Bounds.X || Position.Y > Bounds.Y) continue;
-        FString Label = FString::Printf(TEXT("HP %s / %s"), *FText::AsNumber(HP, &Numbers).ToString(), *FText::AsNumber(MaxHP, &Numbers).ToString());
-        if (Attributes->GetShield() > 0.f) Label += FString::Printf(TEXT("  보호막 %s"), *FText::AsNumber(Attributes->GetShield(), &Numbers).ToString());
-        const FVector2D TextSize = FontMeasure->Measure(Label, Font);
+        FHealthLabel& Label = Labels[Index];
+        if (Label.Update(HP, MaxHP, Attributes->GetShield())) Label.TextSize = FontMeasure->Measure(Label.Text, Font);
+        const FVector2D TextSize = Label.TextSize;
         const FVector2D PanelSize(FMath::Max(116.0, TextSize.X + 16.0), TextSize.Y + 19.0);
         const double Left = FMath::Clamp(Position.X - PanelSize.X * 0.5, 0.0, FMath::Max(0.0, Bounds.X - PanelSize.X));
         const double LastTop = FMath::Max(0.0, Bounds.Y - PanelSize.Y);
@@ -101,10 +126,29 @@ int32 UCombatUnitHealthDebugWidget::NativePaint(const FPaintArgs& Args, const FG
         const float Fraction = FMath::Clamp(HP / MaxHP, 0.f, 1.f);
         if (Fraction > 0.f) FSlateDrawElement::MakeBox(OutDrawElements, BaseLayer + 3, AllottedGeometry.ToPaintGeometry(FVector2D(BarSize.X * Fraction, BarSize.Y), FSlateLayoutTransform(BarPosition)), BarBrush, ESlateDrawEffect::None, TeamColor);
         const FVector2D TextPosition = PanelPosition + FVector2D((PanelSize.X - TextSize.X) * 0.5, 4.0);
-        FSlateDrawElement::MakeText(OutDrawElements, BaseLayer + 3, AllottedGeometry.ToPaintGeometry(TextSize, FSlateLayoutTransform(TextPosition)), Label, Font, ESlateDrawEffect::None, HP > 0.f ? FLinearColor::White : FLinearColor(1.f, 0.45f, 0.4f));
+        FSlateDrawElement::MakeText(OutDrawElements, BaseLayer + 3, AllottedGeometry.ToPaintGeometry(TextSize, FSlateLayoutTransform(TextPosition)), Label.Text, Font,
+            ESlateDrawEffect::None, HP > 0.f ? FLinearColor::White : FLinearColor(1.f, 0.45f, 0.4f));
     }
     return BaseLayer + 3;
 #else
     return BaseLayer;
 #endif
 }
+
+#if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatHealthLabelTest, "ProjectA.UI.Combat.HealthLabel", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatHealthLabelTest::RunTest(const FString& Parameters)
+{
+    UCombatUnitHealthDebugWidget::FHealthLabel Label;
+    TestTrue(TEXT("첫 표시"), Label.Update(100.f, 100.f, 0.f));
+    TestFalse(TEXT("수치가 그대로면 문자열과 크기를 재사용"), Label.Update(100.f, 100.f, 0.f));
+    TestTrue(TEXT("피격 후 체력 갱신"), Label.Update(80.f, 100.f, 0.f));
+    TestTrue(TEXT("최대 체력만 바뀌어도 갱신"), Label.Update(80.f, 120.f, 0.f));
+    TestTrue(TEXT("보호막만 바뀌어도 갱신"), Label.Update(80.f, 120.f, 12.f));
+    TestEqual(TEXT("현재 체력과 최대 체력 및 보호막 표시"), Label.Text, FString(TEXT("HP 80 / 120  보호막 12")));
+    TestTrue(TEXT("보호막 소진"), Label.Update(80.f, 120.f, 0.f));
+    TestEqual(TEXT("소진된 보호막 문구 제거"), Label.Text, FString(TEXT("HP 80 / 120")));
+    return true;
+}
+#endif

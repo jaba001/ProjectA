@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Fonts/SlateFontInfo.h"
 #include "CombatUnitHealthDebugWidget.generated.h"
 
 // Read-only development overlay; unit attributes remain authoritative for combat.
@@ -14,4 +15,21 @@ class PROJECTA_API UCombatUnitHealthDebugWidget : public UUserWidget
 protected:
     virtual void NativeOnInitialized() override;
     virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+private:
+    struct FHealthLabel
+    {
+        bool Update(float HP, float MaxHP, float Shield);
+        FString Text;
+        FVector2D TextSize = FVector2D::ZeroVector;
+        float LastHP = -1.f;
+        float LastMaxHP = -1.f;
+        float LastShield = -1.f;
+    };
+
+    mutable TArray<FHealthLabel> Labels;
+    mutable FSlateFontInfo LabelFont;
+    friend class FCombatHealthLabelTest;
+#endif
 };

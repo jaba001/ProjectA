@@ -1,15 +1,21 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "Components/VerticalBox.h"
 #include "DataAsset/TargetRunDefinitionDataAsset.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
 #include "Game/Encounter/CombatArenaEnvironment.h"
+#include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Run/RunLevelDesign.h"
 #include "Game/Run/RunProgressRules.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunSaveGame.h"
+#include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "UI/Gameplay/RunMapWidget.h"
 #include "UObject/StrongObjectPtr.h"
 #include <limits>
 
@@ -468,6 +474,59 @@ bool FRunPveHealthCurveSaveTest::RunTest(const FString& Parameters)
     if (!RunPveDifficulty::LoadFromString(RunPveDifficultyTests::Csv(), Legacy.PveDifficulty, Error)) return false;
     Legacy.PveDifficulty.SelectedTags.Add(RunPveDifficulty::GetHighTag());
     TestTrue(TEXT("Version-zero difficulty saves retain exact legacy multiplication and acquire no current curve."), Legacy.PveDifficulty.HealthCurveVersion == 0 && Legacy.PveDifficulty.Rules[2].ReferenceHPByGroup.IsEmpty() && RunPveDifficulty::Validate(Legacy, Fixture.Progress(ERunPhase::Combat, 0), Error) && RunPveDifficulty::Resolve(Legacy, 0, Roster, Gold, Error) && Roster[0].MaxHP == 54.f && Roster[1].MaxHP == 163.f && Roster[2].MaxHP == 163.f);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunMapRouteVisibilityTest, "ProjectA.Standalone.MapRouteVisibility", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunMapRouteVisibilityTest::RunTest(const FString& Parameters)
+{
+    APlayerController* Owner = nullptr;
+    for (const FWorldContext& Context : GEngine->GetWorldContexts())
+    {
+        if (Context.WorldType == EWorldType::Game && Context.World()) Owner = Context.World()->GetFirstPlayerController();
+    }
+    if (!TestTrue(TEXT("진행 지도의 로컬 플레이어"), Owner && Owner->IsLocalController())) return false;
+    UClass* MapClass = LoadClass<URunMapWidget>(nullptr, TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_RunMapWidget.WBP_RunMapWidget_C"));
+    URunMapWidget* Map = MapClass ? CreateWidget<URunMapWidget>(Owner, MapClass) : nullptr;
+    UVerticalBox* Route = Map ? Cast<UVerticalBox>(Map->GetWidgetFromName(TEXT("NodeList"))) : nullptr;
+    if (!TestNotNull(TEXT("실제 진행 지도의 노드 목록"), Route)) return false;
+
+    FGameplayViewState View;
+    View.Phase = ERunPhase::Map;
+    for (int32 Index = 0; Index < 20; ++Index)
+    {
+        FRunNodeDefinition& Node = View.Nodes.AddDefaulted_GetRef();
+        Node.NodeId = FName(*FString::Printf(TEXT("TestNode%d"), Index));
+        Node.DisplayName = FText::FromName(Node.NodeId);
+    }
+    View.AvailableNodes.Add(View.Nodes[0].NodeId);
+    Map->RefreshRunMapView(View, true);
+    if (!TestEqual(TEXT("일반 지도에서 모든 노드 표시"), Route->GetChildrenCount(), View.Nodes.Num())) return false;
+    TestTrue(TEXT("첫 번째 노드만 선택 가능"), Route->GetChildAt(0)->GetIsEnabled() && !Route->GetChildAt(1)->GetIsEnabled());
+
+    for (const FGameplayTag& Tag : {RunPveDifficulty::GetLowTag(), RunPveDifficulty::GetMediumTag(), RunPveDifficulty::GetHighTag()})
+    {
+        View.PveDifficultyOffers.AddDefaulted_GetRef().DifficultyTag = Tag;
+    }
+    Map->RefreshRunMapView(View, true);
+    TestEqual(TEXT("게시판 뒤에 노드를 만들지 않음"), Route->GetChildrenCount(), 0);
+    UWidget* Card = Map->GetWidgetFromName(TEXT("Button_PveDifficulty_1"));
+    if (!TestNotNull(TEXT("게시판의 두 번째 난이도 카드"), Card)) return false;
+    TestTrue(TEXT("게시판 명령 허용"), Card->GetIsEnabled());
+    Map->RefreshRunMapView(View, false);
+    TestFalse(TEXT("숨겨진 경로와 무관하게 게시판 명령 권한 갱신"), Card->GetIsEnabled());
+    View.PveDifficultyOffers.Reset();
+    View.EncounterProgress.SchemaVersion = FRunEncounterProgress::TownSchemaVersion;
+    Map->RefreshRunMapView(View, true);
+    TestEqual(TEXT("마을 이동 중에는 경로 버튼을 만들지 않음"), Route->GetChildrenCount(), 0);
+
+    View.EncounterProgress = {};
+    View.CompletedNodes.Add(View.Nodes[0].NodeId);
+    View.AvailableNodes[0] = View.Nodes[1].NodeId;
+    Map->RefreshRunMapView(View, true);
+    if (!TestEqual(TEXT("일반 지도로 돌아오면 노드 수 복원"), Route->GetChildrenCount(), View.Nodes.Num())) return false;
+    TestTrue(TEXT("진행 상태에 맞게 선택 가능한 노드 갱신"), !Route->GetChildAt(0)->GetIsEnabled() && Route->GetChildAt(1)->GetIsEnabled());
     return true;
 }
 
