@@ -63,14 +63,18 @@ namespace
         OutError = NSLOCTEXT("ItemRarityProbabilities", "InvalidCatalog", "등급별 추첨에는 유효한 원본 아이템 카탈로그와 양수 선택 개수가 필요합니다.");
         if (Catalog.IsEmpty()) return false;
         TSet<RunItemShopCatalog::FCatalogItemKey> Keys;
+        Keys.Reserve(Catalog.Num());
         OutCandidates.Reserve(Catalog.Num());
+        OutEligibleIndices.Reserve(Catalog.Num());
         for (int32 Index = 0; Index < Catalog.Num(); ++Index)
         {
             const FRunItemDefinition& Item = Catalog[Index];
-            if (!RunItemShopCatalog::ValidateItem(Item) || Item.GenerationVersion != 0 || Keys.Contains(RunItemShopCatalog::GetCatalogItemKey(Item))) return false;
+            if (!RunItemShopCatalog::ValidateItem(Item) || Item.GenerationVersion != 0) return false;
+            bool bDuplicate = false;
+            Keys.Add(RunItemShopCatalog::GetCatalogItemKey(Item), &bDuplicate);
+            if (bDuplicate) return false;
             const FRunItemRarityProbability* Rarity = State.Entries.FindByPredicate([&Item](const FRunItemRarityProbability& Entry) { return Entry.RarityTag == Item.CatalogRarityTag; });
             if (State.SchemaVersion == 1 && !Rarity) return false;
-            Keys.Add(RunItemShopCatalog::GetCatalogItemKey(Item));
             FGameplayTagWeightedCandidate& Candidate = OutCandidates.AddDefaulted_GetRef();
             Candidate.Tags = Item.Tags;
             if (State.SchemaVersion == 1) Candidate.Tags.AddTag(Item.CatalogRarityTag);
@@ -79,7 +83,9 @@ namespace
             // Keep older untagged catalogs eligible while reserving specialties and drops for their own sources.
             // 이전의 획득 태그 없는 카탈로그는 유지하고 특산품과 전리품은 전용 경로로 분리합니다.
             if (Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag()) || Item.Tags.HasTag(RunItemCatalog::GetMonsterUniqueTag())) Candidate.BaseWeight = 0.0f;
-            if (Candidate.BaseWeight > 0.0f && (Query.IsEmpty() || Query.Matches(Candidate.Tags)) && (!Rarity || Rarity->ProbabilityBasisPoints > 0)) OutEligibleIndices.Add(Index);
+            if (Candidate.BaseWeight > 0.0f
+                && (!Rarity || Rarity->ProbabilityBasisPoints > 0)
+                && (Query.IsEmpty() || Query.Matches(Candidate.Tags))) OutEligibleIndices.Add(Index);
         }
         OutError = FText::GetEmpty();
         return true;
@@ -145,6 +151,18 @@ bool RunItemRarityProbabilities::Validate(const FRunItemRarityProbabilityState& 
     }
     if (Total != TotalBasisPoints) return false;
     OutError = FText::GetEmpty();
+    return true;
+}
+
+bool RunItemRarityProbabilities::GetEligibleShopTags(const FRunItemShopState& Shop, TArray<FGameplayTagContainer>& OutTags, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules)
+{
+    // Keep one entry per eligible item, including equal tag sets, to preserve stock capacity.
+    // 같은 태그 조합의 상품도 진열 가능 수량에 각각 포함되도록 상품 단위로 유지합니다.
+    TArray<FGameplayTagWeightedCandidate> Candidates;
+    TArray<int32> EligibleIndices;
+    if (!BuildSelectionData(Shop.Catalog, Shop.RarityProbabilities, FGameplayTagQuery(), Candidates, EligibleIndices, OutError, WeaponSkillRules, false)) return false;
+    OutTags.Reset(EligibleIndices.Num());
+    for (int32 Index : EligibleIndices) OutTags.Add(MoveTemp(Candidates[Index].Tags));
     return true;
 }
 

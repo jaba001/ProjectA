@@ -354,17 +354,26 @@ namespace
         if (Save->ItemShopState.SelectionVersion == 1)
         {
             if (Save->WeaponSkillAcquisitionVersion != 1 || Save->ItemShopState.RarityProbabilities.SchemaVersion != 1) return false;
-            // Validate selectable shops against their frozen catalog, then bind saved stock to its encounter profile.
-            // 선택 가능한 상점의 저장된 카탈로그 적합성을 확인하고 진열 상태를 인카운터 조건에 연결합니다.
+            // Resolve the frozen catalog once for all selectable shops in this save.
+            // 저장 검증 한 번에 선택 가능한 모든 상점이 같은 고정 카탈로그 판정 결과를 공유합니다.
+            TOptional<TArray<FGameplayTagContainer>> EligibleTags;
             for (const FRunEncounterOffer& Shop : Save->TargetRun.EncounterPool)
             {
-                if (!Shop.IsItemShop() || Shop.GroupWeight <= 0.0f || Shop.VariantWeight <= 0.0f) continue;
+                if (!Shop.IsItemShop()
+                    || Shop.GroupWeight <= 0.0f
+                    || Shop.VariantWeight <= 0.0f) continue;
                 FGameplayTagContainer ShopTags(Shop.GetResolvedTag());
                 ShopTags.AddTag(Shop.SelectionGroupTag);
                 if (!Save->TargetRun.EncounterQuery.IsEmpty() && !Save->TargetRun.EncounterQuery.Matches(ShopTags)) continue;
-                TArray<int32> EligibleItems;
-                if (!RunItemRarityProbabilities::GetEligibleIndices(Save->ItemShopState.Catalog, Save->ItemShopState.RarityProbabilities, Shop.ItemQuery, EligibleItems, OutError, FrozenWeaponRules)) return false;
-                if (EligibleItems.Num() < (Shop.ItemStockPolicyVersion == 1 ? 1 : 5))
+                if (!EligibleTags && !RunItemRarityProbabilities::GetEligibleShopTags(Save->ItemShopState, EligibleTags.Emplace(), OutError, FrozenWeaponRules)) return false;
+                const int32 Minimum = Shop.ItemStockPolicyVersion == 1 ? 1 : 5;
+                int32 Matched = 0;
+                for (const FGameplayTagContainer& Tags : *EligibleTags)
+                {
+                    if (!Shop.ItemQuery.IsEmpty() && !Shop.ItemQuery.Matches(Tags)) continue;
+                    if (++Matched == Minimum) break;
+                }
+                if (Matched < Minimum)
                 {
                     OutError = FText::Format(NSLOCTEXT("RunItemShop", "EmptyProfile", "{0}의 조건에 맞는 상품이 부족합니다. 인카운터 태그와 등급 확률을 확인하세요."), Shop.DisplayName);
                     return false;

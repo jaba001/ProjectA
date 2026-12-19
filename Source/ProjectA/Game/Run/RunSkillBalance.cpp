@@ -22,9 +22,10 @@ UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_SkillRarityOrange, "Selection.WeaponSkill.Rari
 
 namespace RunSkillBalanceInternal
 {
-    TArray<FGameplayTag> Rarities()
+    const TArray<FGameplayTag>& Rarities()
     {
-        return {TAG_SkillRarityWhite, TAG_SkillRarityGreen, TAG_SkillRarityBlue, TAG_SkillRarityPurple, TAG_SkillRarityOrange};
+        static const TArray<FGameplayTag> Tags = {TAG_SkillRarityWhite, TAG_SkillRarityGreen, TAG_SkillRarityBlue, TAG_SkillRarityPurple, TAG_SkillRarityOrange};
+        return Tags;
     }
 
     bool Number(const TCHAR* Text, float& OutValue)
@@ -88,7 +89,7 @@ namespace RunSkillBalanceInternal
 FGameplayTag RunSkillBalance::ResolveRarityTag(const FString& Name)
 {
     const TCHAR* Names[] = {TEXT("흰색"), TEXT("초록색"), TEXT("파란색"), TEXT("보라색"), TEXT("주황색")};
-    const TArray<FGameplayTag> Tags = RunSkillBalanceInternal::Rarities();
+    const TArray<FGameplayTag>& Tags = RunSkillBalanceInternal::Rarities();
     for (int32 Index = 0; Index < Tags.Num(); ++Index) if (Name == Names[Index]) return Tags[Index];
     return FGameplayTag();
 }

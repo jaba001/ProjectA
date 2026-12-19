@@ -500,13 +500,35 @@ bool FRunItemShopProfileEligibilityTest::RunTest(const FString& Parameters)
     TArray<int32> Eligible{99};
     if (!TestTrue(TEXT("Shared eligibility removes zero-probability grades and unavailable weapon skills"), RunItemRarityProbabilities::GetEligibleIndices(Shop.Catalog, Shop.RarityProbabilities, FGameplayTagQuery(), Eligible, Error, &Fixture.Rules))) return false;
     TestTrue(TEXT("The exact available assets determine specialized capacity"), Eligible == TArray<int32>{1, 2});
+    TArray<FGameplayTagContainer> ShopTags;
+    if (!TestTrue(TEXT("상점 공통 후보를 한 번에 계산한다"), RunItemRarityProbabilities::GetEligibleShopTags(Shop, ShopTags, Error, &Fixture.Rules))) return false;
+    if (!TestEqual(TEXT("같은 태그를 가진 상품도 각각 진열할 수 있다"), ShopTags.Num(), Eligible.Num())) return false;
+    for (int32 Index = 0; Index < Eligible.Num(); ++Index)
+    {
+        const FRunItemDefinition& Item = Shop.Catalog[Eligible[Index]];
+        FGameplayTagContainer Expected = Item.Tags;
+        Expected.AddTag(Item.CatalogRarityTag);
+        TestTrue(TEXT("상품 태그와 카탈로그 등급을 개별 추첨과 동일하게 유지한다"), ShopTags[Index] == Expected);
+    }
     const FGameplayTagQuery Missing = FGameplayTagQuery::MakeQuery_MatchTag(TAG_ProbabilityExcluded);
+    for (const FGameplayTagQuery& Query : {Missing, FGameplayTagQuery::MakeQuery_MatchTag(Shop.Catalog[1].CatalogRarityTag), FGameplayTagQuery::MakeQuery_MatchTag(TAG_ProbabilityEligible)})
+    {
+        TArray<int32> ProfileIndices;
+        if (!RunItemRarityProbabilities::GetEligibleIndices(Shop.Catalog, Shop.RarityProbabilities, Query, ProfileIndices, Error, &Fixture.Rules)) return false;
+        const int32 Matches = ShopTags.FilterByPredicate([&Query](const FGameplayTagContainer& Tags) { return Query.Matches(Tags); }).Num();
+        TestEqual(TEXT("공통 후보에서 센 수량과 개별 상점 후보 수가 일치한다"), Matches, ProfileIndices.Num());
+    }
     TestTrue(TEXT("A valid query with no candidates returns an empty eligible list"), RunItemRarityProbabilities::GetEligibleIndices(Shop.Catalog, Shop.RarityProbabilities, Missing, Eligible, Error, &Fixture.Rules) && Eligible.IsEmpty());
     TArray<FRunItemDefinition> InvalidCatalog = Shop.Catalog;
     InvalidCatalog[1].Asset = InvalidCatalog[0].Asset;
     Eligible = {91, 92};
     TestFalse(TEXT("Invalid catalog data fails shared eligibility"), RunItemRarityProbabilities::GetEligibleIndices(InvalidCatalog, Shop.RarityProbabilities, FGameplayTagQuery(), Eligible, Error, &Fixture.Rules));
     TestTrue(TEXT("Failed eligibility leaves the caller output unchanged"), Eligible == TArray<int32>{91, 92});
+    FRunItemShopState InvalidShop = Shop;
+    InvalidShop.Catalog = InvalidCatalog;
+    const TArray<FGameplayTagContainer> BeforeTags = ShopTags;
+    TestFalse(TEXT("중복 상품이 있는 카탈로그는 공통 후보 계산도 실패한다"), RunItemRarityProbabilities::GetEligibleShopTags(InvalidShop, ShopTags, Error, &Fixture.Rules));
+    TestTrue(TEXT("공통 후보 계산 실패 시 기존 결과를 유지한다"), ShopTags == BeforeTags);
     if (!TestTrue(TEXT("Specialized stock uses only products that can generate their frozen skills"), RunItemShopCatalog::BeginVisit(Shop, TEXT("Available"), FGameplayTagQuery(), 1, Error, &Fixture.Rules) && Shop.Offers.Num() == 2)) return false;
     Shop.Offers[0].bSold = true;
     const FRunItemShopState Before = Shop;
