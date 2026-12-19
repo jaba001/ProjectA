@@ -40,6 +40,7 @@
 #include "Misc/ScopedCVar.h"
 #include "Misc/ScopeExit.h"
 #include "Profession/ProfessionBase.h"
+#include "ShaderPipelineCache.h"
 #include "UI/Gameplay/InventoryWidget.h"
 #include "UI/Gameplay/RunEncounterWidget.h"
 #include "UI/Gameplay/RunMapWidget.h"
@@ -428,6 +429,48 @@ namespace StandaloneEntry
         return nullptr;
     }
 
+    struct FFrameWindow
+    {
+        TArray<double> Intervals;
+        double Peak = 0.0;
+        double PeakAt = 0.0;
+        uint32 PendingBeforePeak = 0;
+        uint32 PendingAfterPeak = 0;
+        int32 OverThirtyFpsBudget = 0;
+        double Excess = 0.0;
+
+        void Record(double Interval, double Elapsed, uint32 PendingBefore, uint32 PendingAfter)
+        {
+            Intervals.Add(Interval);
+            if (Interval > Peak)
+            {
+                Peak = Interval;
+                PeakAt = Elapsed;
+                PendingBeforePeak = PendingBefore;
+                PendingAfterPeak = PendingAfter;
+            }
+            constexpr double FrameBudget = 1.0 / 30.0;
+            if (Interval <= FrameBudget) return;
+            ++OverThirtyFpsBudget;
+            Excess += Interval - FrameBudget;
+        }
+
+        double Percentile95()
+        {
+            if (Intervals.IsEmpty()) return 0.0;
+            Intervals.Sort();
+            return Intervals[FMath::CeilToInt(Intervals.Num() * 0.95) - 1];
+        }
+
+        void Report(FAutomationTestBase& Test, const TCHAR* Phase)
+        {
+            // Global queue counts bracket the longest frame. They cannot attribute the stall to a particular shader.
+            // 가장 긴 프레임 전후의 전체 대기열 수이며 특정 셰이더가 지연을 일으켰다는 의미는 아닙니다.
+            Test.AddInfo(FString::Printf(TEXT("[StandalonePVE] Phase=%s Frames=%d P95Ms=%.2f Over30FpsBudget=%d ExcessMs=%.2f PeakAtMs=%.2f PendingPSOBefore=%u PendingPSOAfter=%u"),
+                Phase, Intervals.Num(), Percentile95() * 1000.0, OverThirtyFpsBudget, Excess * 1000.0, PeakAt * 1000.0, PendingBeforePeak, PendingAfterPeak));
+        }
+    };
+
     class FEntryCommand final : public IAutomationLatentCommand
     {
     public:
@@ -515,6 +558,11 @@ namespace StandaloneEntry
             for (const FRunMonsterDefinition& Monster : Cards[1].EnemyRoster) PreviewClasses.Add(Monster.UnitClass);
             if (Scenario == EScenario::PveCancelSpawn) SpawnBudget.Emplace(TEXT("projecta.Encounter.PveSpawnBudgetMs"), 0.001f);
             SyncLoads.Reset();
+            // Reserve the sample buffers before the request so their initial allocation stays outside the measured work.
+            // 첫 버퍼 할당이 측정에 섞이지 않도록 요청 전에 표본 공간을 확보합니다.
+            EntryFrames.Intervals.Reserve(128);
+            ActionFrames.Intervals.Reserve(2048);
+            PendingPSOs = FShaderPipelineCache::NumPrecompilesRemaining();
             Requested = FPlatformTime::Seconds();
             Controller->RequestStartNode(Node, Difficulty);
             if (State->GetPhase() != ERunPhase::Preparing || State->GetCurrentNodeId() != Node) return End(TEXT("첫 PvE 요청이 배경 준비 단계로 진입하지 않았습니다."));
@@ -977,9 +1025,10 @@ namespace StandaloneEntry
             const double Interval = Now - LastFrame;
             LastFrame = Now;
             if (Requested == 0.0) return;
-            ++Frames;
-            if (CombatReady == 0.0) EntryPeak = FMath::Max(EntryPeak, Interval);
-            else ActionPeak = FMath::Max(ActionPeak, Interval);
+            const uint32 Remaining = FShaderPipelineCache::NumPrecompilesRemaining();
+            FFrameWindow& Window = CombatReady == 0.0 ? EntryFrames : ActionFrames;
+            Window.Record(Interval, Now - Requested, PendingPSOs, Remaining);
+            PendingPSOs = Remaining;
             if (!Run.IsValid() || !Controller.IsValid()) return;
             if (Run->GetPhase() == ERunPhase::Preparing)
             {
@@ -1077,8 +1126,11 @@ namespace StandaloneEntry
                 LoadingPeak * 1000.0, SpawnPeak * 1000.0, CheckpointFrame * 1000.0, SpawnFrames, SpawnedCount));
             Test->AddInfo(FString::Printf(TEXT("[StandalonePVE] RequestToFirstActionSyncLoads=%d"), SyncLoads.Num()));
             if (!SyncLoads.IsEmpty()) Test->AddInfo(TEXT("[StandalonePVE] EntryPackages=") + FString::Join(SyncLoads, TEXT(", ")));
+            const int32 Frames = EntryFrames.Intervals.Num() + ActionFrames.Intervals.Num();
             Test->AddInfo(FString::Printf(TEXT("[StandalonePVE] EntryMs=%.2f FirstActionMs=%.2f EntryPeakFrameMs=%.2f ActionPeakFrameMs=%.2f Frames=%d Skill=%s"),
-                (CombatReady - Requested) * 1000.0, (FirstAction - Requested) * 1000.0, EntryPeak * 1000.0, ActionPeak * 1000.0, Frames, *FirstSkill.ToString()));
+                (CombatReady - Requested) * 1000.0, (FirstAction - Requested) * 1000.0, EntryFrames.Peak * 1000.0, ActionFrames.Peak * 1000.0, Frames, *FirstSkill.ToString()));
+            EntryFrames.Report(*Test, TEXT("Entry"));
+            ActionFrames.Report(*Test, TEXT("Action"));
             return End();
         }
 
@@ -1138,9 +1190,9 @@ namespace StandaloneEntry
         double LastFrame = 0.0;
         double CombatReady = 0.0;
         double FirstAction = 0.0;
-        double ActionPeak = 0.0;
-        double EntryPeak = 0.0;
-        int32 Frames = 0;
+        FFrameWindow EntryFrames;
+        FFrameWindow ActionFrames;
+        uint32 PendingPSOs = 0;
         FName FirstSkill;
         double PreviewStarted = 0.0;
         uint64 PreviewFrame = 0;
@@ -1180,6 +1232,26 @@ namespace StandaloneEntry
         ADD_LATENT_AUTOMATION_COMMAND(FEntryCommand(&Test, Slot, Scenario, PartySize));
         return true;
     }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPveFrameWindowTest, "ProjectA.Encounter.PveFrameWindow", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FPveFrameWindowTest::RunTest(const FString& Parameters)
+{
+    StandaloneEntry::FFrameWindow Window;
+    TestEqual(TEXT("첫 행동이 진입 프레임에 시작하면 이후 표본이 없음"), Window.Percentile95(), 0.0);
+    Window.Record(0.100, 0.174, 11, 3);
+    TestEqual(TEXT("단일 표본의 백분위"), Window.Percentile95(), 0.100);
+    Window.Record(1.0 / 30.0, 0.208, 3, 1);
+    for (int32 Index = 1; Index <= 18; ++Index) Window.Record(0.010, 0.208 + Index * 0.010, 0, 0);
+    TestEqual(TEXT("20개 표본에서 95백분위는 19번째"), Window.Percentile95(), 1.0 / 30.0);
+    TestEqual(TEXT("경계값은 초과 프레임에서 제외"), Window.OverThirtyFpsBudget, 1);
+    TestEqual(TEXT("초과한 시간만 합산"), Window.Excess, 0.100 - 1.0 / 30.0);
+    TestEqual(TEXT("최장 프레임 길이"), Window.Peak, 0.100);
+    TestEqual(TEXT("최장 프레임 종료 시점"), Window.PeakAt, 0.174);
+    TestEqual(TEXT("최장 프레임 직전 대기열"), Window.PendingBeforePeak, 11u);
+    TestEqual(TEXT("최장 프레임 직후 대기열"), Window.PendingAfterPeak, 3u);
+    return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPackagedPveEntryTest, "ProjectA.Package.PveEntry", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
