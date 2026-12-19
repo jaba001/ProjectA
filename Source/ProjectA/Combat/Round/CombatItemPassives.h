@@ -18,6 +18,19 @@ namespace CombatItemPassives
     {
         int32 Count = 0;
         double ReadyAt = 0.0;
+
+        bool CanActivate(const FRule& Rule, double Now) const
+        {
+            return Now >= ReadyAt
+                && (Rule.Limit == 0
+                    || Count < Rule.Limit);
+        }
+
+        void Record(const FRule& Rule, double Now)
+        {
+            ++Count;
+            ReadyAt = Now + Rule.Interval;
+        }
     };
 
     // Per-target triggers and movement records expire with this combat.
@@ -139,6 +152,7 @@ namespace CombatItemPassives
         bool TryApplyControl(FGameplayTag Status, bool bEquipment, double Now, float StunSeconds, float PulseSeconds);
         bool ConfirmEvade(int32 CasterId, bool bProjectile, double Now);
         bool Has(FName Effect) const;
+        const FRule* FindEquippedRule(FName Effect) const;
         float Amount(FName Effect) const;
         bool Ready(FGameplayTag Tag, double Now) const;
         bool Use(FGameplayTag Tag, double Now);
@@ -146,6 +160,9 @@ namespace CombatItemPassives
         bool UseOnTarget(FName Effect, int32 TargetId, double Now);
         int32 SpellCost(const FCombatRoundSkill& Skill) const;
         float SpeedScale(double Now) const;
+
+    private:
+        const FRule* FindReadyRule(FGameplayTag Tag, double Now) const;
     };
 
     bool IsAttack(const FCombatRoundSkill& Skill);

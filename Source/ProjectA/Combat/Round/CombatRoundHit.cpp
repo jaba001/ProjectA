@@ -108,7 +108,7 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         Splash = FindAdjacentUnit(Index, 300.f);
         if (Splash != INDEX_NONE && Passives[SourceIndex].Use("Splash", SimulationTime))
         {
-            SplashPower = FMath::Min(20.f, HitSkill.Power * 0.45f);
+            SplashPower = FMath::Min(Passives[SourceIndex].Amount("Splash"), HitSkill.Power * 0.45f);
             HitSkill.Power *= 0.85f;
         }
     }

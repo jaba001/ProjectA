@@ -67,33 +67,38 @@ namespace CombatItemPassives
         return Tags.HasTagExact(RunItemPassives::Effect(Effect));
     }
 
-    float FState::Amount(FName Effect) const
+    const FRule* FState::FindEquippedRule(FName Effect) const
     {
         const FGameplayTag Tag = RunItemPassives::Effect(Effect);
-        const FRule* Rule = Tags.HasTagExact(Tag) ? RunItemPassives::Find(Tag) : nullptr;
+        return Tags.HasTagExact(Tag) ? RunItemPassives::Find(Tag) : nullptr;
+    }
+
+    float FState::Amount(FName Effect) const
+    {
+        const FRule* Rule = FindEquippedRule(Effect);
         return Rule ? Rule->Amount : 0.f;
+    }
+
+    const FRule* FState::FindReadyRule(FGameplayTag Tag, double Now) const
+    {
+        if (!Tags.HasTagExact(Tag)) return nullptr;
+        const FRule* Rule = RunItemPassives::Find(Tag);
+        if (!Rule || EvadePoints < Rule->Cost) return nullptr;
+        const FActivation* Prior = Cooldowns.Find(Tag);
+        return !Prior || Prior->CanActivate(*Rule, Now) ? Rule : nullptr;
     }
 
     bool FState::Ready(FGameplayTag Tag, double Now) const
     {
-        if (!Tags.HasTagExact(Tag)) return false;
-        const FRule* Rule = RunItemPassives::Find(Tag);
-        if (!Rule || EvadePoints < Rule->Cost) return false;
-        const FActivation* Prior = Cooldowns.Find(Tag);
-        return !Prior
-            || (Now >= Prior->ReadyAt
-                && (Rule->Limit == 0
-                    || Prior->Count < Rule->Limit));
+        return FindReadyRule(Tag, Now) != nullptr;
     }
 
     bool FState::Use(FGameplayTag Tag, double Now)
     {
-        if (!Ready(Tag, Now)) return false;
-        const FRule& Rule = *RunItemPassives::Find(Tag);
-        FActivation& Trigger = Cooldowns.FindOrAdd(Tag);
-        ++Trigger.Count;
-        Trigger.ReadyAt = Now + Rule.Interval;
-        EvadePoints -= Rule.Cost;
+        const FRule* Rule = FindReadyRule(Tag, Now);
+        if (!Rule) return false;
+        Cooldowns.FindOrAdd(Tag).Record(*Rule, Now);
+        EvadePoints -= Rule->Cost;
         return true;
     }
 
@@ -169,7 +174,8 @@ namespace CombatItemPassives
         }
         State.ChargeCredit = State.Amount("FirstCharge");
         const float Ward = State.Amount("StartWard") + State.Amount("StartBulwark") + State.Amount("Regenerate") + State.Amount("BreakPower") + State.Amount("SpendShield");
-        const float LifeWard = State.Has("LifeShield") ? FMath::Min(30.f, FMath::FloorToFloat(Life(Unit) * 0.15f)) : 0.f;
+        const float LifeWardLimit = State.Amount("LifeShield");
+        const float LifeWard = LifeWardLimit > 0.f ? FMath::Min(LifeWardLimit, FMath::FloorToFloat(Life(Unit) * 0.15f)) : 0.f;
         Grant(Unit, Ward + LifeWard);
     }
 

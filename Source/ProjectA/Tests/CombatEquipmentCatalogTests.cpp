@@ -201,6 +201,54 @@ bool FEquipmentImpactBoundaryTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatPassiveCapTest, "ProjectA.Combat.Equipment.PassiveCaps", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatPassiveCapTest::RunTest(const FString& Parameters)
+{
+    EquippedCombatTests::FFixture Fixture;
+    if (!Fixture.Initialize(*this)) return false;
+    FCombatRoundUnitView Attacker;
+    FCombatRoundUnitView Defender;
+    Attacker.Unit = Fixture.Spawn();
+    Defender.Unit = Fixture.Spawn(true);
+    if (!TestNotNull(TEXT("신발 착용자"), Attacker.Unit.Get()) || !TestNotNull(TEXT("물리 피해 대상"), Defender.Unit.Get())) return false;
+    Attacker.UnitId = 1;
+    Defender.UnitId = 2;
+    Attacker.HP = Defender.HP = 1000.f;
+    if (!TestTrue(TEXT("혜성의 궤적 장착"), Fixture.Wear(Attacker.Unit, {TEXT("Common_Feet_Pursuit")}))) return false;
+    const auto Strike = [&](float Walked, bool bApproached)
+    {
+        CombatItemPassives::FState Offense;
+        CombatItemPassives::FState Defense;
+        CombatItemPassives::Start(Offense, Attacker);
+        Offense.Walked = Walked;
+        if (bApproached) Offense.Approached.Add(Defender.UnitId);
+        FCombatRoundSkill Hit;
+        Hit.Power = 10.f;
+        Hit.EffectTags.AddTag(ProjectACombatTags::Skill_Attack_Melee);
+        CombatItemPassives::AdjustHit(Offense, Defense, Attacker, Defender, Hit, 1.0, true);
+        return Hit.Power;
+    };
+    TestEqual(TEXT("접근 거리 1m 미만은 추가 피해 없음"), Strike(99.f, false), 10.f);
+    TestEqual(TEXT("접근 거리 1m마다 첫 타 피해 6 증가"), Strike(499.f, false), 34.f);
+    TestEqual(TEXT("접근 거리 5m에서 상한 도달"), Strike(500.f, false), 40.f);
+    TestEqual(TEXT("장거리 접근도 최대 30만 증가"), Strike(800.f, false), 40.f);
+    TestEqual(TEXT("이미 접근한 적에게 다시 발동하지 않음"), Strike(800.f, true), 10.f);
+    CombatItemPassives::FState Armor;
+    Armor.Tags.AddTag(RunItemPassives::Effect("Harden"));
+    const auto Taken = [&](double Now)
+    {
+        FCombatRoundSkill Hit;
+        Hit.Power = 100.f;
+        CombatItemPassives::MitigatePhysicalHit({}, &Armor, Defender, Hit, Now);
+        return Hit.Power;
+    };
+    TestEqual(TEXT("4초 전에는 물리 피해 감소 없음"), Taken(3.99), 100.f);
+    TestEqual(TEXT("4초에 물리 피해 감소 5% 적용"), Taken(4.0), 95.f);
+    TestEqual(TEXT("세 번 누적되면 더 이상 감소하지 않음"), Taken(20.0), 85.f);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatLifeShieldTest, "ProjectA.Combat.Equipment.LifeShield", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FCombatLifeShieldTest::RunTest(const FString& Parameters)

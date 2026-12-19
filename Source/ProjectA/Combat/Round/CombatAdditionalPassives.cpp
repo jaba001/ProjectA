@@ -12,16 +12,12 @@ namespace CombatItemPassives
 {
     bool FState::UseOnTarget(FName Effect, int32 TargetId, double Now)
     {
-        const FGameplayTag Tag = RunItemPassives::Effect(Effect);
-        if (!Tags.HasTagExact(Tag) || TargetId == INDEX_NONE) return false;
-        const FRule* Rule = RunItemPassives::Find(Tag);
+        if (TargetId == INDEX_NONE) return false;
+        const FRule* Rule = FindEquippedRule(Effect);
         if (!Rule) return false;
-        FActivation& Activation = Extra.TargetCooldowns.FindOrAdd(Tag).FindOrAdd(TargetId);
-        if (Activation.ReadyAt > Now
-            || (Rule->Limit > 0
-                && Activation.Count >= Rule->Limit)) return false;
-        ++Activation.Count;
-        Activation.ReadyAt = Now + Rule->Interval;
+        FActivation& Activation = Extra.TargetCooldowns.FindOrAdd(Rule->Tag).FindOrAdd(TargetId);
+        if (!Activation.CanActivate(*Rule, Now)) return false;
+        Activation.Record(*Rule, Now);
         return true;
     }
 

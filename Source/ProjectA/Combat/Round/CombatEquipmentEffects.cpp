@@ -182,9 +182,9 @@ void ACombatRoundCoordinator::HandleEquipmentImpact(int32 Index, int32 SourceInd
         if (Healed > 0.f)
         {
             if (Offense.Use("StoreHealing", SimulationTime)) Offense.SpellBonus += Healed * 0.5f;
-            if (Defense.Has("HealShield"))
+            if (const FRule* ShieldRule = Defense.FindEquippedRule("HealShield"))
             {
-                const float Converted = FMath::Min(40.f - Defense.Converted, FMath::FloorToFloat(Healed * 0.5f));
+                const float Converted = FMath::Min(ShieldRule->Amount - Defense.Converted, FMath::FloorToFloat(Healed * 0.5f));
                 Grant(Target, Converted);
                 Defense.Converted += Converted;
             }

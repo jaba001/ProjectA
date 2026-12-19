@@ -177,6 +177,8 @@ bool FEncyclopediaEquipmentTest::RunTest(const FString& Parameters)
     Check(TEXT("뒤구르기 장화"), TEXT("2.5m"));
     Check(TEXT("뒤구르기 장화"), TEXT("회피 1점"));
     Check(TEXT("불새의 화살통"), TEXT("탄약 30"));
+    Check(TEXT("거인의 술통 고리"), TEXT("소수점 버림, 최대 30"));
+    Check(TEXT("혜성의 궤적"), TEXT("첫 타 피해 +6, 최대 +30"));
     return true;
 }
 

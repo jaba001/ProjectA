@@ -127,13 +127,17 @@ namespace CombatItemPassives
                 if (Defense->Has("Fortify")) Reduction += 0.2f;
                 if (Defense->Has("Paving")) Reduction += 0.1f;
             }
-            if (Defense->Has("Harden")) Reduction += FMath::Min(3.f, FMath::FloorToFloat(Now / 4.0)) * Defense->Amount("Harden");
+            if (const FRule* Harden = Defense->FindEquippedRule("Harden"); Harden && Harden->Interval > 0.f)
+            {
+                const float Stacks = FMath::FloorToFloat(Now / Harden->Interval);
+                Reduction += FMath::Min(static_cast<float>(Harden->Limit), Stacks) * Harden->Amount;
+            }
             if (Defender.ArmorWeakenedUntil > Now && Reduction > 0.f) Reduction = FMath::Max(0.f, Reduction - 0.15f);
             // Compute reflection from the incoming hit. Only a successful effect can spend the activation.
             // 반사량은 감소 전 피해로 계산하고 실제 효과 적용에 성공한 뒤에만 발동 횟수를 차감합니다.
-            if (Defense->Has("Reflect") && Hit.EffectTags.HasTag(Skill_Attack_Melee))
+            if (const FRule* Reflect = Defense->FindEquippedRule("Reflect"); Reflect && Hit.EffectTags.HasTag(Skill_Attack_Melee))
             {
-                Reflected = FMath::Min(10.f, FMath::FloorToFloat(Hit.Power * FMath::Clamp(Reduction, 0.f, 0.9f) * 0.5f));
+                Reflected = FMath::Min(Reflect->Amount, FMath::FloorToFloat(Hit.Power * FMath::Clamp(Reduction, 0.f, 0.9f) * 0.5f));
             }
         }
         Hit.Power = FMath::Max(0.f, Hit.Power * (1.f - FMath::Clamp(Reduction, -1.f, 0.9f)));
@@ -217,7 +221,10 @@ namespace CombatItemPassives
                 if (A.Has("NewTarget") && A.PreviousTarget != Defender.UnitId) Damage += 8.f;
                 if (A.Walked >= 200.f && A.Has("RunningBlow")) Damage += 6.f;
                 if (A.Walked >= 300.f && A.Use("RunStrike", Now)) Damage += 6.f;
-                if (!A.Approached.Contains(Defender.UnitId) && A.Has("Comet")) Damage += FMath::Min(30.f, 6.f * FMath::FloorToFloat(A.Walked / 100.f));
+                if (const FRule* Comet = A.FindEquippedRule("Comet"); Comet && !A.Approached.Contains(Defender.UnitId))
+                {
+                    Damage += FMath::Min(Comet->Amount, 6.f * FMath::FloorToFloat(A.Walked / 100.f));
+                }
                 if (A.Distance >= 300.f && A.Use("FireWalk", Now))
                 {
                     A.Distance -= 300.f;
@@ -277,7 +284,7 @@ namespace CombatItemPassives
             && A.ChillSource == Defender.UnitId
             && CombatStatusRules::GetValue(Attacker.Statuses, Status_Chilled) >= 2) Damage *= 0.9f;
         if (A.Has("Infuse")) Damage *= 0.75f;
-        if (A.Has("Afflictions")) Damage *= 1.f + 0.12f * FMath::Min(3, Defender.Statuses.Num());
+        if (const FRule* Afflictions = A.FindEquippedRule("Afflictions")) Damage *= 1.f + 0.12f * FMath::Min(Afflictions->Amount, static_cast<float>(Defender.Statuses.Num()));
         if (Contact == 2 && A.Has("Double")) Damage *= 1.6f;
         if (Fire && A.Has("FirstBurn")) Damage *= 1.25f;
         if (A.Has("Fourth") && A.AttackCount % 4 == 0) Damage *= 1.35f;
@@ -290,7 +297,7 @@ namespace CombatItemPassives
             && (Bleed
                 || Fraction(Defender) <= 0.5f)
             && A.Has("BleedAmount")) Damage *= 1.12f;
-        if (bMelee && A.Has("MissingLife")) Damage += FMath::Min(8.f, FMath::FloorToFloat((Life(Attacker) - Attacker.HP) / 10.f));
+        if (const FRule* Missing = A.FindEquippedRule("MissingLife"); bMelee && Missing) Damage += FMath::Min(Missing->Amount, FMath::FloorToFloat((Life(Attacker) - Attacker.HP) / 10.f));
         if (bMelee
             && A.Has("Berserk")
             && Fraction(Attacker) <= 0.5f) Damage += 5.f;
@@ -387,7 +394,7 @@ namespace CombatItemPassives
             && Fraction(Defender) <= 0.3f
             && D.Use("CrisisShield", Now)) Grant(Defender, D.Amount("CrisisShield"));
         if (Fraction(Defender) <= 0.5f && D.Use("Reprisal", Now)) D.ProtectedUntil = Now + 4.0;
-        if (Fraction(Defender) <= 0.4f && D.Use("Survival", Now)) Grant(Defender, FMath::Min(45.f, (Life(Defender) - Defender.HP) * 0.35f), true);
+        if (Fraction(Defender) <= 0.4f && D.Use("Survival", Now)) Grant(Defender, FMath::Min(D.Amount("Survival"), (Life(Defender) - Defender.HP) * 0.35f), true);
         if (D.Use("HitHaste", Now)) D.BoostUntil = Now + 3.0;
     }
 }
