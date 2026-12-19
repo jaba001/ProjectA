@@ -45,6 +45,7 @@ struct FInventoryDisplayCategory
     FText Label;
     FGameplayTagContainer IconTags;
     FGameplayTagQuery Query;
+    TArray<int32> ItemIndices;
     bool bPotions = false;
 };
 
@@ -70,6 +71,10 @@ private:
     void SelectItem(int32 ItemIndex);
     void OpenItemMenu(int32 ItemIndex, FVector2D Position);
     void SubmitBagChange(FGuid RecipientId);
+    void ResetItemActions();
+    void RefreshCategories();
+    const TArray<int32>& GetVisibleItemIndices() const { return Categories[SelectedCategoryIndex].ItemIndices; }
+    FText GetInventoryStatus(bool bPotions) const;
     void RebuildList();
     void RefreshSelectedItem();
     void RefreshSaleControls();
@@ -88,6 +93,7 @@ private:
     UPROPERTY(Transient)
     TArray<FRunPotionDefinition> DisplayedPotions;
 
+    int32 PotionCount = 0;
     float DisplayedMaxHP = 0.0f;
     float DisplayedMaxMP = 0.0f;
     bool bCanUsePotions = false;
@@ -125,8 +131,6 @@ private:
 
     UPROPERTY(Transient)
     TArray<TObjectPtr<UEquipmentItemSlotWidget>> ItemRows;
-
-    TArray<int32> VisibleItemIndices;
 
     UPROPERTY(Transient)
     TObjectPtr<UTextBlock> GoldText;

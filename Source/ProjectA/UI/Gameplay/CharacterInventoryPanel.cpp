@@ -233,7 +233,6 @@ void UCharacterInventoryPanel::AddItem(const FRunItemDefinition& Item, int32 Ite
     Row->RefreshSlot(DisplayedMember.CharacterId, DisplayedMember.Equipment.Revision, ItemIndex, &Item, FGameplayTag(), NAME_None, FText::GetEmpty(), bCanChangeEquipment, DisplayedRarities);
     ItemList->AddChildToVerticalBox(Row)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 2.0f));
     ItemRows.Add(Row);
-    VisibleItemIndices.Add(ItemIndex);
 }
 
 void UCharacterInventoryPanel::AddPotion(const FRunPotionDefinition& Potion, int32 Quantity)
@@ -276,14 +275,18 @@ void UCharacterInventoryPanel::RefreshInventory(const FGameplayViewState& View, 
     if (!ItemList || !PotionList) return;
     // A refreshed view invalidates local confirmation, even when its item index happens to stay the same.
     // 표시 상태가 갱신되면 아이템 인덱스가 같아도 로컬 판매 확인을 취소합니다.
-    if (ItemMenu) ItemMenu->Close();
-    bConfirmingSale = false;
-    SaleCommand = FRunItemSaleCommand();
+    ResetItemActions();
     const FRunPartyMember* Member = View.FindCreatedMember(CharacterId);
     // Preserve a selection only when the same character still owns the same indexed copy and definition.
     // 같은 캐릭터가 동일 인덱스의 사본과 정의를 계속 보유할 때만 선택을 유지합니다.
     const FRunItemDefinition* Candidate = Member && Member->Items.IsValidIndex(SelectedItemIndex) ? &Member->Items[SelectedItemIndex] : nullptr;
-    if (!Candidate || Member->CharacterId != DisplayedMember.CharacterId || Candidate->Asset != SelectedItem.Asset || !Candidate->DisplayName.EqualTo(SelectedItem.DisplayName) || Candidate->Tags != SelectedItem.Tags || Candidate->Price != SelectedItem.Price || Candidate->ItemInstanceId != SelectedItem.ItemInstanceId)
+    if (!Candidate
+        || Member->CharacterId != DisplayedMember.CharacterId
+        || Candidate->Asset != SelectedItem.Asset
+        || !Candidate->DisplayName.EqualTo(SelectedItem.DisplayName)
+        || Candidate->Tags != SelectedItem.Tags
+        || Candidate->Price != SelectedItem.Price
+        || Candidate->ItemInstanceId != SelectedItem.ItemInstanceId)
     {
         if (SelectedItemIndex != INDEX_NONE) bSuppressAutomaticSelection = true;
         SelectedItemIndex = INDEX_NONE;
@@ -319,26 +322,44 @@ void UCharacterInventoryPanel::RefreshInventory(const FGameplayViewState& View, 
     DisplayedMaxHP = Resource ? Resource->MaxHP : 0.0f;
     DisplayedMaxMP = Resource ? Resource->MaxMP : 0.0f;
     DisplayedPotions = View.RecoveryState.SchemaVersion == RunRecoveryRules::PotionSchemaVersion ? View.RecoveryState.Potions : TArray<FRunPotionDefinition>();
-    bCanUsePotions = Member && Controller && Controller->CanUsePotions(View, CharacterId);
-    if (!Member) StatusText->SetText(FText::FromString(TEXT("직접 조작 캐릭터가 없어 표시할 인벤토리가 없습니다.")));
-    else if (Member->CurrentHP == 0.f) StatusText->SetText(FText::FromString(TEXT("사망 · 소지품 보기")));
-    else if (bCanChangeEquipment) StatusText->SetText(FText::FromString(TEXT("슬롯으로 끌어 장착 · 우클릭으로 아이템 관리")));
-    else if (bCanSellItems) StatusText->SetText(FText::FromString(TEXT("클릭으로 상세 보기 · 우클릭으로 판매, 버리기, 전달")));
-    else if (bCanChangeBagItems) StatusText->SetText(FText::FromString(TEXT("클릭으로 상세 보기 · 우클릭으로 버리기, 전달")));
-    else StatusText->SetText(FText::FromString(TEXT("선택하여 상세 보기 · 장비 변경은 마을에서")));
-    if (Member && Controller && Controller->IsPotionUsePending()) StatusText->SetText(NSLOCTEXT("RunPotion", "Pending", "물약 사용을 저장하고 있습니다."));
-    else if (Member && Controller && !Controller->GetPotionMessage().IsEmpty() && Categories.IsValidIndex(SelectedCategoryIndex) && Categories[SelectedCategoryIndex].bPotions) StatusText->SetText(Controller->GetPotionMessage());
-    else if (Controller && Controller->IsBagItemPending()) StatusText->SetText(FText::FromString(TEXT("아이템 변경을 저장하고 있습니다.")));
-    else if (Member && Controller && Controller->IsItemSalePending()) StatusText->SetText(NSLOCTEXT("InventorySale", "Pending", "아이템 판매를 저장하고 있습니다."));
-    else if (Member && Controller && !Controller->GetItemSaleMessage().IsEmpty()) StatusText->SetText(Controller->GetItemSaleMessage());
+    bCanUsePotions = Member && Controller
+        && Controller->CanUsePotions(View, CharacterId);
+    RefreshCategories();
     RebuildList();
+}
+
+void UCharacterInventoryPanel::ResetItemActions()
+{
+    if (ItemMenu) ItemMenu->Close();
+    bConfirmingSale = false;
+    SaleCommand = FRunItemSaleCommand();
+}
+
+FText UCharacterInventoryPanel::GetInventoryStatus(bool bPotions) const
+{
+    if (!DisplayedMember.bCreated) return FText::FromString(TEXT("직접 조작 캐릭터가 없어 표시할 인벤토리가 없습니다."));
+    if (DisplayedMember.CurrentHP == 0.f) return FText::FromString(TEXT("사망 · 소지품 보기"));
+    const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
+    if (bPotions)
+    {
+        if (Controller && Controller->IsPotionUsePending()) return FText::FromString(TEXT("물약 사용을 저장하고 있습니다."));
+        if (Controller && !Controller->GetPotionMessage().IsEmpty()) return Controller->GetPotionMessage();
+        return FText::FromString(bCanUsePotions ? TEXT("사용할 물약을 선택하세요.") : TEXT("물약은 전투 밖에서만 사용할 수 있습니다."));
+    }
+    if (Controller && Controller->IsBagItemPending()) return FText::FromString(TEXT("아이템 변경을 저장하고 있습니다."));
+    if (Controller && Controller->IsItemSalePending()) return FText::FromString(TEXT("아이템 판매를 저장하고 있습니다."));
+    if (Controller && !Controller->GetItemSaleMessage().IsEmpty()) return Controller->GetItemSaleMessage();
+    if (bCanChangeEquipment) return FText::FromString(TEXT("슬롯으로 끌어 장착 · 우클릭으로 아이템 관리"));
+    if (bCanSellItems) return FText::FromString(TEXT("클릭으로 상세 보기 · 우클릭으로 판매, 버리기, 전달"));
+    if (bCanChangeBagItems) return FText::FromString(TEXT("클릭으로 상세 보기 · 우클릭으로 버리기, 전달"));
+    return FText::FromString(TEXT("선택하여 상세 보기 · 장비 변경은 마을에서"));
 }
 
 void UCharacterInventoryPanel::FocusInventory()
 {
     // Move keyboard focus without selecting a different copy or confirming a sale.
     // 다른 사본을 선택하거나 판매를 확정하지 않고 키보드 포커스만 이동합니다.
-    const int32 SelectedRow = VisibleItemIndices.IndexOfByKey(SelectedItemIndex);
+    const int32 SelectedRow = GetVisibleItemIndices().IndexOfByKey(SelectedItemIndex);
     const int32 FocusRow = ItemRows.IsValidIndex(SelectedRow) ? SelectedRow : 0;
     if (ItemRows.IsValidIndex(FocusRow)) ItemRows[FocusRow]->SetFocus();
     else if (CategoryButtons.IsValidIndex(SelectedCategoryIndex)) CategoryButtons[SelectedCategoryIndex]->SetFocus();
@@ -347,13 +368,36 @@ void UCharacterInventoryPanel::FocusInventory()
 void UCharacterInventoryPanel::SelectCategory(int32 CategoryIndex)
 {
     if (!Categories.IsValidIndex(CategoryIndex) || SelectedCategoryIndex == CategoryIndex) return;
-    if (ItemMenu) ItemMenu->Close();
-    bConfirmingSale = false;
-    SaleCommand = FRunItemSaleCommand();
+    ResetItemActions();
     SelectedCategoryIndex = CategoryIndex;
     ListScroll->ScrollToStart();
     DetailsScroll->ScrollToStart();
     RebuildList();
+}
+
+void UCharacterInventoryPanel::RefreshCategories()
+{
+    // Classify each copy once per inventory update. Tab changes reuse the original bag indices.
+    // 가방 갱신 시 사본별로 한 번만 분류하고 탭을 바꿀 때는 원래 가방 인덱스를 재사용합니다.
+    for (FInventoryDisplayCategory& Category : Categories) Category.ItemIndices.Reset();
+    for (int32 ItemIndex = 0; ItemIndex < DisplayedMember.Items.Num(); ++ItemIndex)
+    {
+        if (RunEquipmentRules::IsItemEquipped(DisplayedMember, ItemIndex)) continue;
+        const FRunItemDefinition& Item = DisplayedMember.Items[ItemIndex];
+        for (FInventoryDisplayCategory& Category : Categories)
+        {
+            if (Category.bPotions || (!Category.Query.IsEmpty() && !Category.Query.Matches(Item.Tags))) continue;
+            Category.ItemIndices.Add(ItemIndex);
+        }
+    }
+    PotionCount = 0;
+    for (const FRunPotionStack& Stack : DisplayedMember.Potions) PotionCount += Stack.Quantity;
+    for (int32 Index = 0; Index < Categories.Num(); ++Index)
+    {
+        const FInventoryDisplayCategory& Category = Categories[Index];
+        CategoryCounts[Index]->SetText(FText::AsNumber(Category.bPotions ? PotionCount : Category.ItemIndices.Num()));
+        CategoryButtons[Index]->SetIsEnabled(DisplayedMember.bCreated);
+    }
 }
 
 void UCharacterInventoryPanel::RebuildList()
@@ -361,37 +405,17 @@ void UCharacterInventoryPanel::RebuildList()
     ItemList->ClearChildren();
     PotionList->ClearChildren();
     ItemRows.Reset();
-    VisibleItemIndices.Reset();
-    const bool bPotions = Categories[SelectedCategoryIndex].bPotions;
+    const FInventoryDisplayCategory& Selected = Categories[SelectedCategoryIndex];
+    const bool bPotions = Selected.bPotions;
     ItemList->SetVisibility(bPotions ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
     PotionList->SetVisibility(bPotions ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
-    TArray<int32> Counts;
-    Counts.Init(0, Categories.Num());
-    int32 BagCount = 0;
-    for (int32 ItemIndex = 0; ItemIndex < DisplayedMember.Items.Num(); ++ItemIndex)
-    {
-        if (RunEquipmentRules::IsItemEquipped(DisplayedMember, ItemIndex)) continue;
-        const FRunItemDefinition& Item = DisplayedMember.Items[ItemIndex];
-        ++BagCount;
-        for (int32 CategoryIndex = 0; CategoryIndex < Categories.Num(); ++CategoryIndex)
-        {
-            const FInventoryDisplayCategory& Category = Categories[CategoryIndex];
-            if (Category.bPotions
-                || (!Category.Query.IsEmpty() && !Category.Query.Matches(Item.Tags))) continue;
-            ++Counts[CategoryIndex];
-            if (CategoryIndex == SelectedCategoryIndex) AddItem(Item, ItemIndex);
-        }
-    }
-    int32 PotionCount = 0;
-    for (const FRunPotionStack& Stack : DisplayedMember.Potions) PotionCount += Stack.Quantity;
-    for (int32 Index = 0; Index < Categories.Num(); ++Index)
-    {
-        if (Categories[Index].bPotions) Counts[Index] = PotionCount;
-        CategoryCounts[Index]->SetText(FText::AsNumber(Counts[Index]));
-        CategoryButtons[Index]->SetIsEnabled(DisplayedMember.bCreated);
-        UDemonicUITheme::Get().StyleButton(CategoryButtons[Index], Index == SelectedCategoryIndex);
-    }
-    ItemCountText->SetText(FText::Format(FText::FromString(TEXT("가방에 보관 중인 장비 {0}개")), FText::AsNumber(BagCount)));
+    for (int32 ItemIndex : Selected.ItemIndices) AddItem(DisplayedMember.Items[ItemIndex], ItemIndex);
+    const UDemonicUITheme& Theme = UDemonicUITheme::Get();
+    for (int32 Index = 0; Index < Categories.Num(); ++Index) Theme.StyleButton(CategoryButtons[Index], Index == SelectedCategoryIndex);
+    StatusText->SetText(GetInventoryStatus(bPotions));
+    const int32 BagCount = Categories[0].ItemIndices.Num();
+    const FText CountFormat = FText::FromString(bPotions ? TEXT("보유 물약 {0}개") : TEXT("가방에 보관 중인 장비 {0}개"));
+    ItemCountText->SetText(FText::Format(CountFormat, FText::AsNumber(bPotions ? PotionCount : BagCount)));
     if (bPotions && DisplayedMember.bCreated)
     {
         for (const FRunPotionStack& Stack : DisplayedMember.Potions)
@@ -400,23 +424,21 @@ void UCharacterInventoryPanel::RebuildList()
         }
         if (DisplayedMember.Potions.IsEmpty()) AddText(PotionList, DisplayedPotions.IsEmpty() ? NSLOCTEXT("RunPotion", "LegacyRun", "이 저장에는 물약이 없습니다. 새 Run에서 이용할 수 있습니다.") : NSLOCTEXT("RunPotion", "EmptyBag", "보유한 물약이 없습니다. 물약 상점에서 구매할 수 있습니다."), 16);
     }
-    const bool bEmptyItems = !bPotions && VisibleItemIndices.IsEmpty()
+    const bool bEmptyItems = !bPotions && Selected.ItemIndices.IsEmpty()
         && DisplayedMember.bCreated;
     const FText EmptyBag = FText::FromString(bCanChangeEquipment ? TEXT("가방이 비어 있습니다.\n장착 아이템을 이곳으로 끌어 해제할 수 있습니다.") : TEXT("가방이 비어 있습니다."));
     EmptyItemsText->SetText(BagCount == 0 ? EmptyBag : FText::Format(NSLOCTEXT("Inventory", "EmptyCategory", "{0} 분류에 보관된 아이템이 없습니다.\n전체 탭에서 다른 아이템을 확인하세요."), Categories[SelectedCategoryIndex].Label));
     EmptyItemsText->SetVisibility(bEmptyItems ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-    if (!VisibleItemIndices.Contains(SelectedItemIndex)) SelectedItemIndex = bSuppressAutomaticSelection || VisibleItemIndices.IsEmpty() ? INDEX_NONE : VisibleItemIndices[0];
+    if (!Selected.ItemIndices.Contains(SelectedItemIndex)) SelectedItemIndex = bSuppressAutomaticSelection || Selected.ItemIndices.IsEmpty() ? INDEX_NONE : Selected.ItemIndices[0];
     RefreshSelectedItem();
 }
 
 void UCharacterInventoryPanel::SelectItem(int32 ItemIndex)
 {
-    if (!VisibleItemIndices.Contains(ItemIndex) || !DisplayedMember.Items.IsValidIndex(ItemIndex)) return;
+    if (!GetVisibleItemIndices().Contains(ItemIndex) || !DisplayedMember.Items.IsValidIndex(ItemIndex)) return;
     const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
     if (Controller && Controller->IsShopPurchasePending()) return;
-    if (ItemMenu) ItemMenu->Close();
-    bConfirmingSale = false;
-    SaleCommand = FRunItemSaleCommand();
+    ResetItemActions();
     bSuppressAutomaticSelection = false;
     SelectedItemIndex = ItemIndex;
     DetailsScroll->ScrollToStart();
@@ -429,7 +451,7 @@ void UCharacterInventoryPanel::OpenItemMenu(int32 ItemIndex, FVector2D Position)
 {
     const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
     if (!Controller || Controller->IsShopPurchasePending()
-        || !VisibleItemIndices.Contains(ItemIndex) || !DisplayedMember.Items.IsValidIndex(ItemIndex)) return;
+        || !GetVisibleItemIndices().Contains(ItemIndex) || !DisplayedMember.Items.IsValidIndex(ItemIndex)) return;
     SelectItem(ItemIndex);
     if (!bCanChangeBagItems && !bCanSellItems) return;
     if (!ItemMenu)
@@ -455,7 +477,7 @@ void UCharacterInventoryPanel::SubmitBagChange(FGuid RecipientId)
     AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
     if (!Controller || Controller->IsShopPurchasePending()
         || !bCanChangeBagItems || (SelectedItem.GenerationVersion != 0 && !SelectedItem.ItemInstanceId.IsValid())
-        || !VisibleItemIndices.Contains(SelectedItemIndex) || !DisplayedMember.Items.IsValidIndex(SelectedItemIndex)
+        || !GetVisibleItemIndices().Contains(SelectedItemIndex) || !DisplayedMember.Items.IsValidIndex(SelectedItemIndex)
         || DisplayedMember.Items[SelectedItemIndex].ItemInstanceId != SelectedItem.ItemInstanceId) return;
     FRunBagItemCommand Command;
     Command.CharacterId = DisplayedMember.CharacterId;
@@ -468,8 +490,8 @@ void UCharacterInventoryPanel::SubmitBagChange(FGuid RecipientId)
 
 void UCharacterInventoryPanel::RefreshSelectedItem()
 {
-    for (int32 Index = 0; Index < ItemRows.Num(); ++Index) ItemRows[Index]->SetSelected(VisibleItemIndices[Index] == SelectedItemIndex);
-    const bool bHasItem = DisplayedMember.Items.IsValidIndex(SelectedItemIndex) && VisibleItemIndices.Contains(SelectedItemIndex);
+    for (int32 Index = 0; Index < ItemRows.Num(); ++Index) ItemRows[Index]->SetSelected(GetVisibleItemIndices()[Index] == SelectedItemIndex);
+    const bool bHasItem = DisplayedMember.Items.IsValidIndex(SelectedItemIndex) && GetVisibleItemIndices().Contains(SelectedItemIndex);
     DetailsPanel->SetVisibility(bHasItem ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     SelectedItem = bHasItem ? DisplayedMember.Items[SelectedItemIndex] : FRunItemDefinition();
     DetailsSkills->ClearChildren();
@@ -513,18 +535,25 @@ void UCharacterInventoryPanel::RefreshSelectedItem()
 void UCharacterInventoryPanel::RefreshSaleControls()
 {
     if (!SaleControls) return;
-    const bool bHasItem = DisplayedMember.Items.IsValidIndex(SelectedItemIndex) && VisibleItemIndices.Contains(SelectedItemIndex);
+    const bool bHasItem = DisplayedMember.Items.IsValidIndex(SelectedItemIndex) && GetVisibleItemIndices().Contains(SelectedItemIndex);
     SaleControls->SetVisibility(bHasItem && bCanSellItems ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
     const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
     const bool bPending = Controller && Controller->IsShopPurchasePending();
     const int32 Price = bHasItem ? RunItemSaleRules::GetPrice(SelectedItem) : 0;
-    const bool bCanSell = bHasItem && bCanSellItems && !bPending && Price > 0 && !RunEquipmentRules::IsItemEquipped(DisplayedMember, SelectedItemIndex);
+    const bool bStartingOutfit = bHasItem && RunEquipmentRules::IsStartingOutfit(SelectedItem);
+    const bool bCanSell = bHasItem
+        && bCanSellItems
+        && !bStartingOutfit
+        && !bPending
+        && Price > 0
+        && !RunEquipmentRules::IsItemEquipped(DisplayedMember, SelectedItemIndex);
     const FText Name = bHasItem ? RunItemPresentation::Name(SelectedItem, DisplayedRarities) : FText::GetEmpty();
     SaleSummary->SetText(bConfirmingSale ? FText::Format(NSLOCTEXT("InventorySale", "ConfirmSummary", "{0} · 판매가 {1}G"), Name, FText::AsNumber(Price)) : FText::Format(NSLOCTEXT("InventorySale", "Price", "판매가격 {0}G"), FText::AsNumber(Price)));
     SaleSummary->SetToolTipText(SaleSummary->GetText());
     FText Hint;
     if (bPending) Hint = FText::FromString(TEXT("처리 중인 거래가 끝날 때까지 기다려 주세요."));
     else if (bConfirmingSale) Hint = FText::FromString(TEXT("판매하면 되돌릴 수 없습니다."));
+    else if (bStartingOutfit) Hint = FText::FromString(TEXT("시작 의상은 판매할 수 없습니다."));
     else if (Price <= 0) Hint = FText::FromString(TEXT("가격이 없는 아이템은 판매할 수 없습니다."));
     else if (!bCanSell) Hint = FText::FromString(TEXT("이 아이템은 지금 판매할 수 없습니다."));
     SaleHint->SetVisibility(Hint.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
@@ -540,8 +569,7 @@ void UCharacterInventoryPanel::HandleSaleAction(FName ActionId)
 {
     if (ActionId == TEXT("Cancel"))
     {
-        bConfirmingSale = false;
-        SaleCommand = FRunItemSaleCommand();
+        ResetItemActions();
         RefreshSaleControls();
         return;
     }
@@ -549,7 +577,8 @@ void UCharacterInventoryPanel::HandleSaleAction(FName ActionId)
     const bool bConfirmedInMenu = ActionId == TEXT("MenuSale");
     if ((ActionId != TEXT("Sell") && !bConfirmedInMenu)
         || !Controller || !bCanSellItems || Controller->IsShopPurchasePending()
-        || !VisibleItemIndices.Contains(SelectedItemIndex) || !DisplayedMember.Items.IsValidIndex(SelectedItemIndex)
+        || !GetVisibleItemIndices().Contains(SelectedItemIndex) || !DisplayedMember.Items.IsValidIndex(SelectedItemIndex)
+        || RunEquipmentRules::IsStartingOutfit(SelectedItem)
         || RunItemSaleRules::GetPrice(SelectedItem) <= 0 || RunEquipmentRules::IsItemEquipped(DisplayedMember, SelectedItemIndex)) return;
     if (!bConfirmingSale)
     {
@@ -570,8 +599,7 @@ void UCharacterInventoryPanel::HandleSaleAction(FName ActionId)
     const FRunItemSaleCommand Command = SaleCommand;
     // Clear the selected copy before a synchronous result or replicated list can reuse its former index.
     // 동기 결과나 복제 목록이 이전 인덱스를 재사용하기 전에 선택한 사본을 비웁니다.
-    bConfirmingSale = false;
-    SaleCommand = FRunItemSaleCommand();
+    ResetItemActions();
     bSuppressAutomaticSelection = true;
     SelectedItemIndex = INDEX_NONE;
     RefreshSelectedItem();

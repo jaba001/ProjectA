@@ -127,26 +127,45 @@ bool RunRecoveryRules::ValidateStacks(const TArray<FRunConsumableStack>& Stacks,
 
 bool RunRecoveryRules::ValidateState(const FRunRecoveryState& State, FText& OutError)
 {
+    OutError = FText::FromString(TEXT("저장된 물약·회복 규칙이 올바르지 않습니다."));
+    if (State.Revision < 0
+        || State.RecoveryPrice <= 0
+        || State.RevivalPrice <= 0
+        || !FMath::IsFinite(State.RecoveryHP)
+        || State.RecoveryHP <= 0.f
+        || State.RecoveryHP > UnitDataRules::MaxStatValue
+        || !FMath::IsFinite(State.RevivalFraction)
+        || State.RevivalFraction <= 0.f
+        || State.RevivalFraction > 1.f) return false;
     if (State.SchemaVersion == PotionSchemaVersion)
     {
-        // Potion Runs keep the spring service but own no combat consumable.
-        // 물약 Run은 샘물 서비스를 유지하되 전투용 소모품을 갖지 않습니다.
-        OutError = NSLOCTEXT("RunRecoveryTypesText", "InvalidPotionRules", "저장된 물약·회복 규칙이 올바르지 않습니다.");
-        if (State.Revision < 0 || State.ConsumableTag.IsValid() || State.HealingSkill.IsValid() || State.StartingQuantity != 0 || State.RecoveryPrice <= 0 || !FMath::IsFinite(State.RecoveryHP) || State.RecoveryHP <= 0.f || State.RecoveryHP > UnitDataRules::MaxStatValue) return false;
-        if (State.Potions.IsEmpty() || State.Potions.Num() > MaximumPotionTypes) return false;
+        if (State.ConsumableTag.IsValid()
+            || State.HealingSkill.IsValid()
+            || State.StartingQuantity != 0
+            || State.Potions.IsEmpty()
+            || State.Potions.Num() > MaximumPotionTypes) return false;
         TSet<FName> Ids;
+        Ids.Reserve(State.Potions.Num());
         for (const FRunPotionDefinition& Potion : State.Potions)
         {
             if (!IsValidPotion(Potion) || Ids.Contains(Potion.PotionId)) return false;
             Ids.Add(Potion.PotionId);
         }
-        return true;
     }
-    if (State.SchemaVersion != 1 || !State.Potions.IsEmpty() || State.Revision < 0 || State.StartingQuantity < 0 || State.StartingQuantity > MaximumQuantity || State.ConsumablePrice <= 0 || State.RecoveryPrice <= 0 || State.RevivalPrice <= 0 || !FMath::IsFinite(State.RecoveryHP) || State.RecoveryHP <= 0.f || State.RecoveryHP > UnitDataRules::MaxStatValue || !FMath::IsFinite(State.RevivalFraction) || State.RevivalFraction <= 0.f || State.RevivalFraction > 1.f) return false;
-    FRunConsumableStack Stack;
-    Stack.ItemTag = State.ConsumableTag;
-    Stack.Skill = State.HealingSkill;
-    Stack.Quantity = State.StartingQuantity;
-    FCombatRoundSkill Skill;
-    return ResolveStack(Stack, Skill, OutError);
+    else
+    {
+        if (State.SchemaVersion != 1
+            || !State.Potions.IsEmpty()
+            || State.StartingQuantity < 0
+            || State.StartingQuantity > MaximumQuantity
+            || State.ConsumablePrice <= 0) return false;
+        FRunConsumableStack Stack;
+        Stack.ItemTag = State.ConsumableTag;
+        Stack.Skill = State.HealingSkill;
+        Stack.Quantity = State.StartingQuantity;
+        FCombatRoundSkill Skill;
+        if (!ResolveStack(Stack, Skill, OutError)) return false;
+    }
+    OutError = FText::GetEmpty();
+    return true;
 }

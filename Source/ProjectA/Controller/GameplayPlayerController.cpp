@@ -601,7 +601,7 @@ void AGameplayPlayerController::ExecutePotionUse(FGuid CharacterId, FName Potion
     }
     const URunStateSubsystem* CurrentRun = GetGameInstance() ? GetGameInstance()->GetSubsystem<URunStateSubsystem>() : nullptr;
     const FRunPotionDefinition* Potion = CurrentRun ? RunRecoveryRules::FindPotion(CurrentRun->GetRecoveryState(), PotionId) : nullptr;
-    if (bSucceeded) Error = FText::Format(NSLOCTEXT("RunPotion", "Used", "{0}을(를) 사용했습니다."), Potion ? Potion->DisplayName : FText::FromName(PotionId));
+    if (bSucceeded) Error = Potion ? FText::Format(FText::FromString(TEXT("물약 사용 완료 · {0}")), Potion->DisplayName) : FText::FromString(TEXT("물약을 사용했습니다."));
     ClientReceivePotionResult(bSucceeded, Error, bSucceeded && CurrentRun ? CurrentRun->GetRecoveryState().Revision : INDEX_NONE);
 }
 

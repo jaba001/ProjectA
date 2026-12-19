@@ -1,12 +1,18 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "Blueprint/WidgetTree.h"
 #include "Combat/Round/CombatPlanValidator.h"
+#include "Components/HorizontalBox.h"
+#include "Components/TextBlock.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "DataAsset/TargetRunDefinitionDataAsset.h"
 #include "Unit/UnitDataRules.h"
+#include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Run/RunCheckpointStorage.h"
 #include "Game/Run/RunEquipmentRules.h"
@@ -14,6 +20,7 @@
 #include "Game/Run/RunStateSubsystem.h"
 #include "Game/Run/RunTownLayout.h"
 #include "Kismet/GameplayStatics.h"
+#include "UI/Gameplay/CharacterInventoryPanel.h"
 #include "UObject/StrongObjectPtr.h"
 
 namespace
@@ -136,6 +143,16 @@ bool FRunRecoveryLegacyCompatibilityTest::RunTest(const FString& Parameters)
     USkillDefinitionDataAsset* Consumable = Cast<USkillDefinitionDataAsset>(RunRecoveryRules::GetHealingSkillPath().TryLoad());
     TestFalse(TEXT("The stock-only ability cannot be equipped or acquired as a normal skill"), UnitDataRules::ValidateSkills({Consumable}, true, Target.Error));
     TestTrue(TEXT("Potion rules and spring values are frozen without a combat consumable"), Rules.SchemaVersion == RunRecoveryRules::PotionSchemaVersion && Rules.StartingQuantity == 0 && !Rules.HealingSkill.IsValid() && Rules.RecoveryHP == 25.f && Rules.RecoveryPrice == 1 && Rules.Potions.Num() == 8);
+    FRunRecoveryState Invalid = Rules;
+    Invalid.RevivalPrice = -1;
+    TestFalse(TEXT("부활 비용이 음수인 저장을 거부한다"), RunRecoveryRules::ValidateState(Invalid, Target.Error));
+    Invalid.RevivalPrice = Rules.RevivalPrice;
+    Invalid.RevivalFraction = 2.f;
+    TestFalse(TEXT("최대 HP를 넘는 부활 비율을 거부한다"), RunRecoveryRules::ValidateState(Invalid, Target.Error));
+    Invalid.RevivalFraction = 0.f;
+    TestFalse(TEXT("부활해도 HP가 0인 비율을 거부한다"), RunRecoveryRules::ValidateState(Invalid, Target.Error));
+    Invalid.RevivalFraction = 1.f;
+    TestTrue(TEXT("전량 회복은 유효하며 이전 오류가 남지 않는다"), RunRecoveryRules::ValidateState(Invalid, Target.Error) && Target.Error.IsEmpty());
     const FRunPotionDefinition* FullMana = RunRecoveryRules::FindPotion(Rules, TEXT("Potion_Mana_Orange"));
     TestTrue(TEXT("POTIONS.csv values are frozen as data"), FullMana && FullMana->bRestoreFull && FullMana->Price == 15 && FullMana->ItemTag == RunRecoveryRules::GetManaPotionTag());
     const TArray<FRunPartyMember> Before = Target.Run->GetPartyMembers();
@@ -176,6 +193,7 @@ bool FRunRecoveryTransactionTest::RunTest(const FString& Parameters)
         TestFalse(TEXT("The owner cannot purchase for an AI companion"), Fixture.Run->PurchaseShopOffer(Buyer.OwnerAccountId, Before[1].CharacterId, OfferId, Fixture.Error, Revision));
         TestFalse(TEXT("A stale revision cannot execute a service"), Fixture.Run->PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, OfferId, Fixture.Error, Revision - 1));
         TestFalse(TEXT("A content tag from another service cannot replace the selected offer"), Fixture.Run->PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, TEXT("Encounter.Service.Unknown"), Fixture.Error, Revision));
+        TestTrue(TEXT("알 수 없는 상품은 상점에서 판매하지 않는다고 안내한다"), Fixture.Error.ToString().Contains(TEXT("판매하지 않는 상품")));
         int32 Publications = 0;
         Fixture.Run->OnRunStateChanged.AddLambda([&Publications]() { ++Publications; });
         FRunCheckpointStorage::FailNextWriteForTesting();
@@ -214,6 +232,58 @@ bool FRunRecoveryTransactionTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInventoryPotionTabTest, "ProjectA.Standalone.InventoryPotionTab", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FInventoryPotionTabTest::RunTest(const FString& Parameters)
+{
+    APlayerController* Owner = nullptr;
+    for (const FWorldContext& Context : GEngine->GetWorldContexts())
+    {
+        if (Context.WorldType == EWorldType::Game && Context.World()) Owner = Context.World()->GetFirstPlayerController();
+    }
+    if (!TestTrue(TEXT("로컬 플레이어로 가방을 연다"), Owner && Owner->IsLocalController())) return false;
+    UCharacterInventoryPanel* Panel = CreateWidget<UCharacterInventoryPanel>(Owner);
+    UHorizontalBox* Tabs = Panel ? Cast<UHorizontalBox>(Panel->GetWidgetFromName(TEXT("InventoryCategoryTabs"))) : nullptr;
+    if (!TestTrue(TEXT("가방에 장비와 물약 탭이 있다"), Tabs && Tabs->GetChildrenCount() == 6)) return false;
+    UButton* All = Cast<UButton>(Tabs->GetChildAt(0));
+    UButton* Potions = Cast<UButton>(Tabs->GetChildAt(5));
+    if (!TestTrue(TEXT("가방 탭 버튼을 찾는다"), All && Potions)) return false;
+
+    FGameplayViewState View;
+    View.RecoveryState.SchemaVersion = RunRecoveryRules::PotionSchemaVersion;
+    FText Error;
+    if (!TestTrue(TEXT("물약 목록을 불러온다"), RunRecoveryRules::LoadPotionCatalog(View.RecoveryState.Potions, Error))) return false;
+    FRunPartyMember& Member = View.PartyMembers.AddDefaulted_GetRef();
+    Member.bCreated = true;
+    Member.CharacterId = FGuid::NewGuid();
+    Member.CurrentHP = 50.f;
+    FRunPotionStack& Stack = Member.Potions.AddDefaulted_GetRef();
+    Stack.PotionId = View.RecoveryState.Potions[0].PotionId;
+    Stack.Quantity = 3;
+    const auto HasText = [Panel](const FString& Value)
+    {
+        TArray<UWidget*> Widgets;
+        Panel->WidgetTree->GetAllWidgets(Widgets);
+        return Widgets.ContainsByPredicate([&Value](const UWidget* Widget)
+        {
+            const UTextBlock* Label = Cast<UTextBlock>(Widget);
+            return Label && Label->GetText().ToString().Contains(Value);
+        });
+    };
+    Panel->RefreshInventory(View, Member.CharacterId);
+    TestTrue(TEXT("처음에는 가방 장비 수량을 표시한다"), HasText(TEXT("가방에 보관 중인 장비 0개")));
+    Potions->OnClicked.Broadcast();
+    TestTrue(TEXT("물약 탭은 묶음의 실제 수량을 표시한다"), HasText(TEXT("보유 물약 3개")));
+    TestFalse(TEXT("물약 탭에 장비 변경 안내가 남지 않는다"), HasText(TEXT("장비 변경은 마을에서")));
+    Member.Potions.Reset();
+    Panel->RefreshInventory(View, Member.CharacterId);
+    TestTrue(TEXT("마지막 물약이 사라지면 수량과 빈 목록을 갱신한다"), HasText(TEXT("보유 물약 0개")) && HasText(TEXT("보유한 물약이 없습니다")));
+    All->OnClicked.Broadcast();
+    TestTrue(TEXT("장비 탭으로 돌아오면 안내와 수량을 복원한다"), HasText(TEXT("장비 변경은 마을에서")) && HasText(TEXT("가방에 보관 중인 장비 0개")));
+    TestFalse(TEXT("장비 탭에는 물약 사용 안내가 남지 않는다"), HasText(TEXT("물약은 전투 밖에서만")));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunPotionUseTest, "ProjectA.Run.Recovery.PotionUseOutsideCombat", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FRunPotionUseTest::RunTest(const FString& Parameters)
@@ -243,8 +313,10 @@ bool FRunPotionUseTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Potions are usable at the encounter choice outside combat"), Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Fixture.Run->CanUsePotions());
     int32 Revision = Fixture.Run->GetRecoveryState().Revision;
     TestFalse(TEXT("The owner cannot drink an AI companion's potion"), Fixture.Run->UsePotion(Buyer.OwnerAccountId, Fixture.Run->GetPartyMembers()[1].CharacterId, TEXT("Potion_Health_White"), Fixture.Error, Revision));
+    TestTrue(TEXT("동료의 물약 사용을 거절한 이유를 알린다"), Fixture.Error.ToString().Contains(TEXT("직접 조작")));
     TestFalse(TEXT("A stale revision cannot use a potion"), Fixture.Run->UsePotion(Buyer.OwnerAccountId, Buyer.CharacterId, TEXT("Potion_Health_White"), Fixture.Error, Revision + 1));
     TestFalse(TEXT("An unowned potion cannot be used"), Fixture.Run->UsePotion(Buyer.OwnerAccountId, Buyer.CharacterId, TEXT("Potion_Health_Blue"), Fixture.Error, Revision));
+    TestTrue(TEXT("가방에 없는 물약임을 안내한다"), Fixture.Error.ToString().Contains(TEXT("가방에 해당 물약이 없습니다")));
     if (!TestTrue(TEXT("A health potion restores its fixed amount"), Fixture.Run->UsePotion(Buyer.OwnerAccountId, Buyer.CharacterId, TEXT("Potion_Health_White"), Fixture.Error, Revision))) return false;
     FRunPartyMember After = Fixture.Run->GetPartyMembers()[0];
     TestTrue(TEXT("The last health potion is removed and HP rises by 25"), After.CurrentHP == 55.f && After.Potions.Num() == 1 && After.Potions[0].PotionId == TEXT("Potion_Mana_Orange") && After.Gold == Buyer.Gold);

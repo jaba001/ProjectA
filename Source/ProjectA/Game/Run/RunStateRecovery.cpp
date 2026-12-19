@@ -74,34 +74,60 @@ const FRunPartyMember* URunStateSubsystem::ResolveRecoveryActor(const FRunAccoun
     // Only the owner's directly controlled character may buy services or drink potions.
     // 본인이 직접 조작하는 캐릭터만 서비스를 구매하거나 물약을 마실 수 있습니다.
     const FRunPartyMember* Member = PartyMembers.FindByPredicate([CharacterId](const FRunPartyMember& Candidate) { return Candidate.bCreated && Candidate.CharacterId == CharacterId; });
-    if (!Member || !URunIdentityLibrary::IsCharacterOwner(RunIdentity, PartyMembers, CharacterId, AccountId) || !FMath::IsFinite(Member->CurrentHP) || Member->CurrentHP < 0.f) return nullptr;
+    const FText Denied = FText::FromString(TEXT("본인이 직접 조작하는 캐릭터만 이용할 수 있습니다."));
+    if (!Member
+        || !URunIdentityLibrary::IsCharacterOwner(RunIdentity, PartyMembers, CharacterId, AccountId)
+        || !FMath::IsFinite(Member->CurrentHP)
+        || Member->CurrentHP < 0.f)
+    {
+        OutError = Denied;
+        return nullptr;
+    }
     if (bManagedRun)
     {
         EPartyControlMode Mode = EPartyControlMode::ServerAI;
-        if (!URunParticipationLibrary::ResolveControlMode(Participation, RunIdentity, PartyMembers, CharacterId, Mode, OutError) || Mode != EPartyControlMode::Human) return nullptr;
+        if (!URunParticipationLibrary::ResolveControlMode(Participation, RunIdentity, PartyMembers, CharacterId, Mode, OutError)) return nullptr;
+        if (Mode == EPartyControlMode::Human) return Member;
     }
     else
     {
         int32 PlayerSlot = INDEX_NONE;
-        if (!URunParticipationLibrary::ResolveStandalonePlayerSlot(PartyMembers, PlayerSlot, OutError) || Member->SlotIndex != PlayerSlot) return nullptr;
+        if (!URunParticipationLibrary::ResolveStandalonePlayerSlot(PartyMembers, PlayerSlot, OutError)) return nullptr;
+        if (Member->SlotIndex == PlayerSlot) return Member;
     }
-    return Member;
+    OutError = Denied;
+    return nullptr;
 }
 
 bool URunStateSubsystem::PurchaseRecoveryOffer(const FRunAccountId& BuyerAccountId, FGuid CharacterId, FName OfferId, FText& OutError, int32 ExpectedRevision)
 {
     OutError = NSLOCTEXT("RunStateRecoveryText", "M_19AFF7F8", "현재 회복 서비스를 구매할 수 없습니다.");
-    if ((GetWorld() && GetWorld()->GetNetMode() == NM_Client) || !CanMutateManagedRun() || bManagedResumePending || !IsTargetRun() || Phase != ERunPhase::Shop || EncounterProgress.bCompleted) return false;
+    if ((GetWorld() && GetWorld()->GetNetMode() == NM_Client)
+        || !CanMutateManagedRun()
+        || bManagedResumePending
+        || !IsTargetRun()
+        || Phase != ERunPhase::Shop
+        || EncounterProgress.bCompleted) return false;
     const FRunEncounterOffer* Selected = EncounterProgress.FindSelectedOffer();
     const FRunRecoveryState& Rules = TargetRun.Recovery;
-    if (!Selected || !Selected->IsService() || Rules.Revision <= 0 || Rules.Revision == MAX_int32 || ExpectedRevision != Rules.Revision || !RunRecoveryRules::ValidateState(Rules, OutError)) return false;
+    if (!Selected
+        || !Selected->IsService()
+        || Rules.Revision <= 0
+        || Rules.Revision == MAX_int32
+        || ExpectedRevision != Rules.Revision
+        || !RunRecoveryRules::ValidateState(Rules, OutError)) return false;
     const FGameplayTag Service = Selected->GetResolvedTag();
     const bool bConsumable = Service.MatchesTag(FRunEncounterOffer::GetConsumableShopTag());
     const bool bRevival = Service.MatchesTag(FRunEncounterOffer::GetRevivalTag());
     const bool bRecovery = Service.MatchesTag(FRunEncounterOffer::GetRecoveryTag());
     const bool bPotionShop = bConsumable && Rules.SchemaVersion == RunRecoveryRules::PotionSchemaVersion;
     const FRunPotionDefinition* Potion = bPotionShop ? RunRecoveryRules::FindPotion(Rules, OfferId) : nullptr;
-    if ((!bConsumable && !bRevival && !bRecovery) || (bPotionShop ? !Potion : OfferId != Service.GetTagName())) return false;
+    if ((!bConsumable && !bRevival && !bRecovery)
+        || (bPotionShop ? !Potion : OfferId != Service.GetTagName()))
+    {
+        OutError = FText::FromString(TEXT("현재 상점에서 판매하지 않는 상품입니다."));
+        return false;
+    }
     const FRunPartyMember* Member = ResolveRecoveryActor(BuyerAccountId, CharacterId, OutError);
     if (!Member) return false;
     FProfessionDefinition Profession;
@@ -166,28 +192,46 @@ bool URunStateSubsystem::CanUsePotions() const
 bool URunStateSubsystem::UsePotion(const FRunAccountId& AccountId, FGuid CharacterId, FName PotionId, FText& OutError, int32 ExpectedRevision)
 {
     OutError = NSLOCTEXT("RunStateRecoveryText", "PotionUnavailable", "지금은 물약을 사용할 수 없습니다.");
-    if ((GetWorld() && GetWorld()->GetNetMode() == NM_Client) || !CanMutateManagedRun() || bManagedResumePending || !CanUsePotions()) return false;
+    if ((GetWorld() && GetWorld()->GetNetMode() == NM_Client)
+        || !CanMutateManagedRun()
+        || bManagedResumePending
+        || !CanUsePotions()) return false;
     const FRunRecoveryState& Rules = TargetRun.Recovery;
     const FRunPotionDefinition* Potion = RunRecoveryRules::FindPotion(Rules, PotionId);
-    if (!Potion || Rules.Revision == MAX_int32 || ExpectedRevision != Rules.Revision || !RunRecoveryRules::ValidateState(Rules, OutError)) return false;
+    if (!Potion
+        || Rules.Revision == MAX_int32
+        || ExpectedRevision != Rules.Revision
+        || !RunRecoveryRules::ValidateState(Rules, OutError)) return false;
     const FRunPartyMember* Member = ResolveRecoveryActor(AccountId, CharacterId, OutError);
     if (!Member) return false;
     const FRunPotionStack* Owned = Member->Potions.FindByPredicate([PotionId](const FRunPotionStack& Stack) { return Stack.PotionId == PotionId; });
-    FProfessionDefinition Profession;
-    if (!Owned || Owned->Quantity <= 0 || !ResolveMemberProfession(*Member, Profession, OutError)) return false;
-    const bool bMana = Potion->ItemTag == RunRecoveryRules::GetManaPotionTag();
-    const float MaxMP = static_cast<float>(Profession.MaxMP);
-    OutError = bMana ? NSLOCTEXT("RunStateRecoveryText", "FullMP", "MP가 가득 차 있습니다.") : NSLOCTEXT("RunStateRecoveryText", "FullHP", "HP가 가득 차 있습니다.");
+    if (!Owned || Owned->Quantity <= 0)
+    {
+        OutError = FText::FromString(TEXT("가방에 해당 물약이 없습니다."));
+        return false;
+    }
     if (Member->CurrentHP <= 0.f)
     {
         OutError = NSLOCTEXT("RunStateRecoveryText", "DeadPotion", "사망한 캐릭터는 물약을 사용할 수 없습니다.");
         return false;
     }
-    if (bMana ? Member->CurrentMP < 0.f || Member->CurrentMP >= MaxMP : Member->CurrentHP >= Profession.MaxHP) return false;
+    FProfessionDefinition Profession;
+    if (!ResolveMemberProfession(*Member, Profession, OutError)) return false;
+    const bool bMana = Potion->ItemTag == RunRecoveryRules::GetManaPotionTag();
+    const float MaxMP = static_cast<float>(Profession.MaxMP);
+    if (bMana ? Member->CurrentMP < 0.f || Member->CurrentMP >= MaxMP : Member->CurrentHP >= Profession.MaxHP)
+    {
+        OutError = FText::FromString(bMana ? TEXT("MP가 가득 차 있습니다.") : TEXT("HP가 가득 차 있습니다."));
+        return false;
+    }
     TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
     FRunPartyMember* User = Save->Party.FindByPredicate([CharacterId](const FRunPartyMember& Candidate) { return Candidate.CharacterId == CharacterId; });
     FRunPotionStack* Stack = User ? User->Potions.FindByPredicate([PotionId](const FRunPotionStack& Candidate) { return Candidate.PotionId == PotionId; }) : nullptr;
-    if (!Stack) return false;
+    if (!Stack)
+    {
+        OutError = FText::FromString(TEXT("물약 보유 수량을 확인할 수 없습니다."));
+        return false;
+    }
     if (bMana) User->CurrentMP = RunRecoveryRules::ApplyPotion(*Potion, User->CurrentMP, MaxMP);
     else User->CurrentHP = RunRecoveryRules::ApplyPotion(*Potion, User->CurrentHP, Profession.MaxHP);
     if (--Stack->Quantity == 0) User->Potions.RemoveAll([PotionId](const FRunPotionStack& Candidate) { return Candidate.PotionId == PotionId; });
