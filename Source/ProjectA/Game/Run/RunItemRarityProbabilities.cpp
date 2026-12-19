@@ -54,6 +54,12 @@ namespace
         return true;
     }
 
+    bool MatchesShopProfile(const FRunItemDefinition& Item, const FGameplayTagContainer& Tags, const FGameplayTagQuery& Query, bool bRequireEquipment)
+    {
+        if (!Query.IsEmpty() && !Query.Matches(Tags)) return false;
+        return !bRequireEquipment || URunEquipmentCatalog::Get().ResolveProfile(Item) != nullptr;
+    }
+
     // Share eligibility between selection, specialized stock size and frozen-stock validation.
     // 추첨·전문 상점 상품 수·저장된 진열 검증에서 같은 적격 조건을 사용합니다.
     bool GatherEligible(const TArray<FRunItemDefinition>& Catalog, const FRunItemRarityProbabilityState& State, const FGameplayTagQuery& Query,
@@ -80,8 +86,7 @@ namespace
             FGameplayTagWeightedCandidate Candidate;
             Candidate.Tags = Item.Tags;
             if (Grade != INDEX_NONE) Candidate.Tags.AddTag(Item.CatalogRarityTag);
-            if (!Query.IsEmpty() && !Query.Matches(Candidate.Tags)) continue;
-            if (bRequireEquipment && !URunEquipmentCatalog::Get().ResolveProfile(Item)) continue;
+            if (!MatchesShopProfile(Item, Candidate.Tags, Query, bRequireEquipment)) continue;
             if (WeaponSkillRules && WeaponSkillRules->SchemaVersion == 1
                 && !RunWeaponSkillRules::CanGenerate(Item, *WeaponSkillRules)) continue;
             Add(Index, Grade, MoveTemp(Candidate));
@@ -153,17 +158,21 @@ bool RunItemRarityProbabilities::Validate(const FRunItemRarityProbabilityState& 
     return true;
 }
 
-bool RunItemRarityProbabilities::GetEligibleShopTags(const FRunItemShopState& Shop, TArray<FGameplayTagContainer>& OutTags, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules)
+bool RunItemRarityProbabilities::GetEligibleShopTags(const FRunItemShopState& Shop, TArray<FGameplayTagContainer>& OutTags, FText& OutError,
+    const FRunWeaponSkillRulesState* WeaponSkillRules, TArray<int32>* OutActiveIndices)
 {
     // Keep one entry per eligible item, including equal tag sets, to preserve stock capacity.
     // 같은 태그 조합의 상품도 진열 가능 수량에 각각 포함되도록 상품 단위로 유지합니다.
     TArray<FGameplayTagContainer> Tags;
     Tags.Reserve(Shop.Catalog.Num());
-    const auto Add = [&Tags](int32, int32, FGameplayTagWeightedCandidate&& Candidate)
+    TArray<int32> ActiveIndices;
+    const auto Add = [&](int32 Index, int32, FGameplayTagWeightedCandidate&& Candidate)
     {
-        Tags.Add(MoveTemp(Candidate.Tags));
+        const FGameplayTagContainer& ItemTags = Tags.Add_GetRef(MoveTemp(Candidate.Tags));
+        if (OutActiveIndices && MatchesShopProfile(Shop.Catalog[Index], ItemTags, Shop.ActiveItemQuery, Shop.EquipmentSelectionVersion == 1)) ActiveIndices.Add(Index);
     };
     if (!GatherEligible(Shop.Catalog, Shop.RarityProbabilities, FGameplayTagQuery(), OutError, WeaponSkillRules, false, Add)) return false;
+    if (OutActiveIndices) *OutActiveIndices = MoveTemp(ActiveIndices);
     OutTags = MoveTemp(Tags);
     return true;
 }

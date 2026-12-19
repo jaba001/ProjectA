@@ -513,6 +513,14 @@ bool FRunItemShopProfileEligibilityTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The exact available assets determine specialized capacity"), Eligible == TArray<int32>{1, 2});
     TArray<FGameplayTagContainer> ShopTags;
     if (!TestTrue(TEXT("상점 공통 후보를 한 번에 계산한다"), RunItemRarityProbabilities::GetEligibleShopTags(Shop, ShopTags, Error, &Fixture.Rules))) return false;
+    TArray<FGameplayTagContainer> SavedTags;
+    if (!TestTrue(TEXT("첫 진열 전에도 저장 검증에서 후보를 수집한다"), RunItemShopCatalog::Validate(Shop, Error, &Fixture.Rules, &SavedTags))) return false;
+    TestTrue(TEXT("전체 저장 검증과 단독 후보 계산이 같다"), SavedTags == ShopTags);
+    FRunWeaponSkillRulesState BrokenRules = Fixture.Rules;
+    BrokenRules.WeaponQuery = FGameplayTagQuery();
+    TestFalse(TEXT("직전 검증과 달리 무기 조건이 사라지면 저장을 거부한다"), RunItemShopCatalog::Validate(Shop, Error, &BrokenRules, &SavedTags));
+    TestFalse(TEXT("단독 상점 검사도 무기 조건 누락을 거부한다"), RunItemShopCatalog::Validate(Shop, Error, &BrokenRules));
+    TestTrue(TEXT("규칙이 잘못되면 기존 후보를 바꾸지 않는다"), SavedTags == ShopTags);
     if (!TestEqual(TEXT("같은 태그를 가진 상품도 각각 진열할 수 있다"), ShopTags.Num(), Eligible.Num())) return false;
     for (int32 Index = 0; Index < Eligible.Num(); ++Index)
     {
@@ -549,7 +557,14 @@ bool FRunItemShopProfileEligibilityTest::RunTest(const FString& Parameters)
     };
     FRunItemShopState EmptySpecialty = Shop;
     if (!TestTrue(TEXT("A frozen specialty without supported candidates opens with empty stock"), RunItemShopCatalog::BeginVisit(EmptySpecialty, TEXT("Missing"), Missing, 1, Error, &Fixture.Rules) && EmptySpecialty.Offers.IsEmpty() && EmptySpecialty.EquipmentSelectionVersion == 1)) return false;
-    TestTrue(TEXT("An empty specialized display remains a valid saved visit"), RunItemShopCatalog::Validate(EmptySpecialty, Error, &Fixture.Rules));
+    SavedTags.Reset();
+    TestTrue(TEXT("빈 전문 상점도 정상 방문으로 검증한다"), RunItemShopCatalog::Validate(EmptySpecialty, Error, &Fixture.Rules, &SavedTags));
+    TestTrue(TEXT("현재 상점에 맞는 상품이 없어도 전체 후보를 보존한다"), SavedTags == ShopTags);
+    FRunItemShopState BrokenStock = Shop;
+    BrokenStock.ActiveItemQuery = Missing;
+    SavedTags.Reset();
+    TestFalse(TEXT("진열과 상점 조건이 다르면 저장을 거부한다"), RunItemShopCatalog::Validate(BrokenStock, Error, &Fixture.Rules, &SavedTags));
+    TestTrue(TEXT("진열 검증 실패 시 중간 후보 목록을 반환하지 않는다"), SavedTags.IsEmpty());
     const FRunItemShopState BeforeEmptyReroll = EmptySpecialty;
     TestFalse(TEXT("An empty specialty cannot offer a paid reroll"), RunItemShopCatalog::CanReroll(EmptySpecialty, &Fixture.Rules));
     TestFalse(TEXT("The public reroll rejects an empty specialty"), RunItemShopCatalog::Reroll(EmptySpecialty, Error, &Fixture.Rules));

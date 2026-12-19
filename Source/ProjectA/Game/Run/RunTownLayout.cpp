@@ -1,5 +1,6 @@
 #include "Game/Run/RunTownLayout.h"
 
+#include "Algo/Compare.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "NativeGameplayTags.h"
@@ -118,14 +119,18 @@ namespace
         return Progress.TownId == Town.TownId && Progress.TownName.EqualTo(Town.TownName) && Progress.TownTag == Town.TownTag;
     }
 
-    // Draw one pool encounter per slot of the given town; the town is passed directly so validation needs no state copy.
-    // 주어진 마을의 슬롯마다 풀 인카운터를 하나씩 뽑으며 마을을 직접 받아 검증 시 상태를 복사하지 않습니다.
-    bool SelectTownOffers(const FRunTownDefinition& Town, const FRunTargetState& State, int32 CombatIndex, TArray<FRunEncounterOffer>& OutOffers)
+    bool SameSlotTags(const FRunTownSlot& A, const FRunTownSlot& B)
     {
-        if (Town.Slots.Num() != RunTownLayout::SlotCount && Town.Slots.Num() != RunTownLayout::LegacySlotCount) return false;
+        return A.EncounterTags.GetGameplayTagArray() == B.EncounterTags.GetGameplayTagArray();
+    }
+
+    bool SelectTownOffers(TConstArrayView<FRunTownSlot> Slots, const FRunTargetState& State, int32 CombatIndex, TArray<FRunEncounterOffer>& OutOffers)
+    {
+        if (Slots.Num() != RunTownLayout::SlotCount && Slots.Num() != RunTownLayout::LegacySlotCount) return false;
         FRandomStream Random = MakeStream(State.EncounterSeed, CombatIndex, 0x7f4a7c15u);
         TArray<FRunEncounterOffer> Offers;
-        for (const FRunTownSlot& Slot : Town.Slots)
+        Offers.Reserve(Slots.Num());
+        for (const FRunTownSlot& Slot : Slots)
         {
             TArray<FGameplayTag> Groups;
             TArray<FGameplayTagWeightedCandidate> GroupCandidates;
@@ -261,6 +266,7 @@ bool RunTownLayout::Validate(const FRunTargetState& State, FText& OutError)
     }
     TSet<FName> Ids;
     TSet<FGameplayTag> Themes;
+    TArray<TConstArrayView<FRunTownSlot>, TInlineAllocator<4>> ValidatedLayouts;
     for (const FRunTownDefinition& Town : State.Towns)
     {
         if (Town.TownId.IsNone() || Ids.Contains(Town.TownId) || Town.TownName.IsEmpty()
@@ -271,10 +277,12 @@ bool RunTownLayout::Validate(const FRunTargetState& State, FText& OutError)
         Ids.Add(Town.TownId);
         Themes.Add(Town.TownTag);
         for (const FRunTownSlot& Slot : Town.Slots) if (Slot.EncounterTags.IsEmpty()) return false;
-        // Every town must fill all of its slots without repeating an encounter.
-        // 모든 마을은 인카운터를 반복하지 않고 슬롯을 전부 채울 수 있어야 합니다.
+        // The pool, seed and combat index are fixed for this check. Only the ordered slot tags can change the draw.
+        // 이번 검증에서는 후보·시드·전투 번호가 고정되므로 슬롯별 태그와 순서가 같으면 추첨 결과도 같습니다.
+        if (ValidatedLayouts.ContainsByPredicate([&Town](TConstArrayView<FRunTownSlot> Slots) { return Algo::Compare(Slots, Town.Slots, SameSlotTags); })) continue;
         TArray<FRunEncounterOffer> Offers;
-        if (!SelectTownOffers(Town, State, 0, Offers)) return false;
+        if (!SelectTownOffers(Town.Slots, State, 0, Offers)) return false;
+        ValidatedLayouts.Emplace(Town.Slots);
     }
     OutError = FText::GetEmpty();
     return true;
@@ -324,7 +332,7 @@ bool RunTownLayout::SelectOffers(const FRunTargetState& State, int32 CombatIndex
 {
     OutError = NSLOCTEXT("RunTown", "InvalidSelection", "마을 건물에 배치할 인카운터 후보가 부족합니다.");
     const FRunTownDefinition* Town = SelectTown(State, CombatIndex);
-    if (!Town || !SelectTownOffers(*Town, State, GetTownIndex(CombatIndex), OutOffers)) return false;
+    if (!Town || !SelectTownOffers(Town->Slots, State, GetTownIndex(CombatIndex), OutOffers)) return false;
     OutError = FText::GetEmpty();
     return true;
 }

@@ -20,7 +20,7 @@ namespace RunItemShopCatalog
         const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr, FGameplayTag TownTag = FGameplayTag());
     PROJECTA_API bool Reroll(FRunItemShopState& State, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr);
     PROJECTA_API bool CanReroll(const FRunItemShopState& State, const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr);
-    PROJECTA_API bool Validate(const FRunItemShopState& State, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr);
+    PROJECTA_API bool Validate(const FRunItemShopState& State, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr, TArray<FGameplayTagContainer>* OutEligibleTags = nullptr);
     PROJECTA_API bool ValidateItem(const FRunItemDefinition& Item);
     // True when the item is a catalog base definition without any per-copy generation result.
     // 아이템이 복사본 생성 결과가 전혀 없는 카탈로그 기본 정의인지 확인합니다.

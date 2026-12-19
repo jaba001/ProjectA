@@ -10,7 +10,6 @@
 #include "Game/Run/RunProgressRules.h"
 #include "Game/Run/RunSaveFormat.h"
 #include "Game/Run/RunItemShopCatalog.h"
-#include "Game/Run/RunItemRarityProbabilities.h"
 #include "Game/Run/RunCombatRewards.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunPvpMatch.h"
@@ -344,8 +343,8 @@ namespace
     bool ValidateSaveItemShop(const URunSaveGame* Save, const FRunRouteDefinition& Route, FText& OutError)
     {
         FText ShopError;
-        const FRunWeaponSkillRulesState* FrozenWeaponRules = Save->WeaponSkillRules.SchemaVersion == 1 ? &Save->WeaponSkillRules : nullptr;
-        if (!RunItemShopCatalog::Validate(Save->ItemShopState, ShopError, FrozenWeaponRules) || !RunCombatRewards::ValidateHuntRules(Save->ItemShopState, ShopError))
+        TArray<FGameplayTagContainer> EligibleTags;
+        if (!RunItemShopCatalog::Validate(Save->ItemShopState, ShopError, &Save->WeaponSkillRules, &EligibleTags) || !RunCombatRewards::ValidateHuntRules(Save->ItemShopState, ShopError))
         {
             OutError = ShopError;
             return false;
@@ -357,7 +356,6 @@ namespace
             if (Save->WeaponSkillAcquisitionVersion != 1 || Save->ItemShopState.RarityProbabilities.SchemaVersion != 1) return false;
             // Resolve the frozen catalog once for all selectable shops in this save.
             // 저장 검증 한 번에 선택 가능한 모든 상점이 같은 고정 카탈로그 판정 결과를 공유합니다.
-            TOptional<TArray<FGameplayTagContainer>> EligibleTags;
             for (const FRunEncounterOffer& Shop : Save->TargetRun.EncounterPool)
             {
                 if (!Shop.IsItemShop()
@@ -366,10 +364,9 @@ namespace
                 FGameplayTagContainer ShopTags(Shop.GetResolvedTag());
                 ShopTags.AddTag(Shop.SelectionGroupTag);
                 if (!Save->TargetRun.EncounterQuery.IsEmpty() && !Save->TargetRun.EncounterQuery.Matches(ShopTags)) continue;
-                if (!EligibleTags && !RunItemRarityProbabilities::GetEligibleShopTags(Save->ItemShopState, EligibleTags.Emplace(), OutError, FrozenWeaponRules)) return false;
                 const int32 Minimum = Shop.ItemStockPolicyVersion == 1 ? 1 : 5;
                 int32 Matched = 0;
-                for (const FGameplayTagContainer& Tags : *EligibleTags)
+                for (const FGameplayTagContainer& Tags : EligibleTags)
                 {
                     if (!Shop.ItemQuery.IsEmpty() && !Shop.ItemQuery.Matches(Tags)) continue;
                     if (++Matched == Minimum) break;
@@ -622,7 +619,8 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
     if (!UTargetRunDefinitionDataAsset::Validate(Save->TargetRun, Progress, Save->EncounterProgress, OutError)) return false;
     if (!RunTownServices::Validate(*Save, OutError)) return false;
     if (Save->WeaponSkillAcquisitionVersion < 0 || Save->WeaponSkillAcquisitionVersion > 1 || (Save->WeaponSkillAcquisitionVersion == 1 && Save->TargetRun.SchemaVersion != 1)) return false;
-    if (!RunWeaponSkillRules::Validate(Save->WeaponSkillRules, OutError) || Save->WeaponSkillRules.SchemaVersion != Save->WeaponSkillAcquisitionVersion) return false;
+    if (Save->WeaponSkillRules.SchemaVersion != Save->WeaponSkillAcquisitionVersion) return false;
+    if (!ValidateSaveItemShop(Save, Route, OutError)) return false;
     if (Save->WeaponSkillAcquisitionVersion == 1 && (Save->SkillShopState.SchemaVersion != 0 || Save->TargetRun.EncounterPool.ContainsByPredicate([](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag().MatchesTag(FRunEncounterOffer::GetSkillShopTag()); }))) return false;
     if (!ValidateRecoverySave(Save, OutError)) return false;
     if (Save->TargetRun.SchemaVersion == 1
@@ -639,7 +637,6 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
         OutError = ShopError;
         return false;
     }
-    if (!ValidateSaveItemShop(Save, Route, OutError)) return false;
     // Legacy saves remain offline; missing or damaged ownership must never downgrade a new save.
     // 기존 저장은 오프라인으로 유지하며 새 저장의 누락·손상된 소유권을 구버전으로 우회하지 않습니다.
     if (Format.bLegacyOffline != (Save->Identity.Origin == ERunIdentityOrigin::LegacyOffline))

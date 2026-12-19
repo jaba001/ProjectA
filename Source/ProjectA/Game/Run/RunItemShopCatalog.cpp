@@ -390,11 +390,9 @@ bool RunItemShopCatalog::LoadFromString(FString CsvText, TArray<FRunItemDefiniti
     return true;
 }
 
-bool RunItemShopCatalog::Validate(const FRunItemShopState& State, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules)
+bool RunItemShopCatalog::Validate(const FRunItemShopState& State, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules, TArray<FGameplayTagContainer>* OutEligibleTags)
 {
     OutError = FText::GetEmpty();
-    if (WeaponSkillRules && !RunWeaponSkillRules::Validate(*WeaponSkillRules, OutError)) return false;
-    if (!RunItemRarityProbabilities::Validate(State.RarityProbabilities, OutError)) return false;
     const auto Fail = [&OutError]()
     {
         OutError = NSLOCTEXT("RunItemShop", "InvalidShopState", "아이템 상점의 저장된 상품·가격·갱신 상태가 올바르지 않습니다.");
@@ -407,22 +405,48 @@ bool RunItemShopCatalog::Validate(const FRunItemShopState& State, FText& OutErro
     if (State.ActiveTownTag.IsValid() && !State.ActiveTownTag.MatchesTag(FGameplayTag::RequestGameplayTag(TEXT("Town.Theme")))) return Fail();
     if (State.EquipmentSelectionVersion < 0 || State.EquipmentSelectionVersion > 1 || (State.Revision == 0 && State.EquipmentSelectionVersion != 0)) return Fail();
     if (State.SelectionVersion < 0 || State.SelectionVersion > 1 || (State.SelectionVersion == 0 && !bEmptyProfile)) return Fail();
-    if (State.SchemaVersion == 0 && State.Catalog.IsEmpty() && State.Offers.IsEmpty() && State.Revision == 0 && State.RerollPrice == 1 && State.RarityProbabilities.SchemaVersion == 0 && State.SelectionVersion == 0) return true;
-    if (State.SchemaVersion != 1 || !ValidateCatalog(State.Catalog) || State.Revision < 0 || State.RerollPrice <= 0) return Fail();
-    if (State.RarityProbabilities.SchemaVersion == 1)
+    if (State.Revision == 0 && (!State.Offers.IsEmpty() || !bEmptyProfile)) return Fail();
+    TArray<int32> EligibleIndices;
+    TArray<FGameplayTagContainer> EligibleTags;
+    if (State.SelectionVersion == 1)
     {
-        for (const FRunItemDefinition& Item : State.Catalog)
+        if (State.SchemaVersion != 1 || State.Catalog.Num() < OfferCount
+            || State.Catalog.Num() > MaximumCatalogSize || State.Revision < 0 || State.RerollPrice <= 0) return Fail();
+        // The eligibility pass validates every base item, rarity and weapon rule before publishing either result.
+        // 후보를 모을 때 모든 원본 상품·등급·무기 규칙을 검사하고 성공한 결과만 반환합니다.
+        if (OutEligibleTags)
         {
-            if (!State.RarityProbabilities.Entries.ContainsByPredicate([&Item](const FRunItemRarityProbability& Entry) { return Entry.RarityTag == Item.CatalogRarityTag; })) return Fail();
+            if (!RunItemRarityProbabilities::GetEligibleShopTags(State, EligibleTags, OutError, WeaponSkillRules, State.Revision > 0 ? &EligibleIndices : nullptr)) return false;
+        }
+        else if (!RunItemRarityProbabilities::GetEligibleIndices(State.Catalog, State.RarityProbabilities, State.ActiveItemQuery, EligibleIndices, OutError,
+            WeaponSkillRules, State.EquipmentSelectionVersion == 1)) return false;
+    }
+    else
+    {
+        if (WeaponSkillRules && !RunWeaponSkillRules::Validate(*WeaponSkillRules, OutError)) return false;
+        if (!RunItemRarityProbabilities::Validate(State.RarityProbabilities, OutError)) return false;
+        const bool bEmptyShop = State.SchemaVersion == 0 && State.Catalog.IsEmpty()
+            && State.Offers.IsEmpty() && State.Revision == 0
+            && State.RerollPrice == 1 && State.RarityProbabilities.SchemaVersion == 0;
+        if (!bEmptyShop && (State.SchemaVersion != 1 || !ValidateCatalog(State.Catalog)
+            || State.Revision < 0 || State.RerollPrice <= 0)) return Fail();
+        if (State.RarityProbabilities.SchemaVersion == 1)
+        {
+            for (const FRunItemDefinition& Item : State.Catalog)
+            {
+                if (!State.RarityProbabilities.Entries.ContainsByPredicate([&Item](const FRunItemRarityProbability& Entry) { return Entry.RarityTag == Item.CatalogRarityTag; })) return Fail();
+            }
         }
     }
-    if (State.Revision == 0) return State.Offers.IsEmpty() && bEmptyProfile ? true : Fail();
-    TArray<int32> EligibleIndices;
+    if (State.Revision == 0)
+    {
+        if (OutEligibleTags) *OutEligibleTags = MoveTemp(EligibleTags);
+        return true;
+    }
     int32 ExpectedCount = OfferCount;
     if (State.SelectionVersion == 1)
     {
         if (State.ActiveEncounterId.IsNone() || State.ActiveStockPolicyVersion < 0 || State.ActiveStockPolicyVersion > 1) return Fail();
-        if (!RunItemRarityProbabilities::GetEligibleIndices(State.Catalog, State.RarityProbabilities, State.ActiveItemQuery, EligibleIndices, OutError, WeaponSkillRules, State.EquipmentSelectionVersion == 1)) return false;
         if (State.ActiveStockPolicyVersion == 1) ExpectedCount = FMath::Min(OfferCount, EligibleIndices.Num());
         if ((ExpectedCount == 0 && State.EquipmentSelectionVersion == 0) || EligibleIndices.Num() < ExpectedCount) return Fail();
     }
@@ -461,6 +485,7 @@ bool RunItemShopCatalog::Validate(const FRunItemShopState& State, FText& OutErro
         OfferIds.Add(Offer.OfferId);
         OfferedItems.Add(GetCatalogItemKey(Offer.Item));
     }
+    if (OutEligibleTags) *OutEligibleTags = MoveTemp(EligibleTags);
     return true;
 }
 
