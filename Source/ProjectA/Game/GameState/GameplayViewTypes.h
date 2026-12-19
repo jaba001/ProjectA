@@ -214,6 +214,11 @@ struct PROJECTA_API FGameplayViewState
     // 대상 선택과 동기화에 필요한 공개 명단과 버전만 유지하고 개인 가방 내용은 제외합니다.
     void HideInventories();
 
+    const FRunPartyPortraitView* FindPartyPortrait(FGuid CharacterId) const
+    {
+        return SnapshotPartyPortraits.FindByPredicate([CharacterId](const FRunPartyPortraitView& Entry) { return Entry.CharacterId == CharacterId; });
+    }
+
     // Find a created party member by id; returns null for an invalid id or an uncreated slot.
     // id로 생성된 파티원을 찾으며 잘못된 id나 생성되지 않은 슬롯이면 null을 반환합니다.
     const FRunPartyMember* FindCreatedMember(FGuid CharacterId) const

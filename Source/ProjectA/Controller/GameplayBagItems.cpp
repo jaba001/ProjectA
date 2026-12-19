@@ -22,8 +22,7 @@ void AGameplayPlayerController::PublishPrivateInventory(const FGameplayViewState
         if (Member)
         {
             PrivateInventory = *Member;
-            const FRunPartyPortraitView* Profile = View.SnapshotPartyPortraits.FindByPredicate([Member](const FRunPartyPortraitView& Entry) { return Entry.CharacterId == Member->CharacterId; });
-            if (Profile) PrivatePortrait = *Profile;
+            if (const FRunPartyPortraitView* Profile = View.FindPartyPortrait(Member->CharacterId)) PrivatePortrait = *Profile;
         }
     }
     ForceNetUpdate();

@@ -37,6 +37,8 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Profession/ProfessionBase.h"
+#include "UI/Gameplay/InventoryWidget.h"
+#include "UI/Gameplay/RunEncounterWidget.h"
 #include "UI/Gameplay/RunMapWidget.h"
 #include "UI/Gameplay/SnapshotPreviewWidget.h"
 #include "UI/MainMenu/CharacterCreationWidget.h"
@@ -374,6 +376,7 @@ namespace StandaloneEntry
 {
     enum class EScenario : uint8
     {
+        TownInterface,
         PveEntry,
         PvePortraits,
         PvpPortraits
@@ -442,6 +445,7 @@ namespace StandaloneEntry
                 const AGameplayGameModeBase* Mode = World->GetAuthGameMode<AGameplayGameModeBase>();
                 if (!Mode || !Mode->GetEncounterManager()) return false;
                 if (State->GetPhase() != ERunPhase::EncounterChoice || !State->IsPveQuestAvailable()) return End(TEXT("첫 마을의 PvE 퀘스트를 찾을 수 없습니다."));
+                if (Scenario == EScenario::TownInterface) return CheckTownInterface(World);
                 if (Scenario == EScenario::PvpPortraits)
                 {
                     Controller->RequestSkipPveQuest();
@@ -519,6 +523,57 @@ namespace StandaloneEntry
             }
             Button->OnClicked.Broadcast();
             return true;
+        }
+
+        bool CheckTownInterface(UWorld* World)
+        {
+            URunEncounterWidget* Town = ActiveScreen<URunEncounterWidget>(World);
+            if (!Town) return false;
+            UInventoryWidget* Inventory = ActiveScreen<UInventoryWidget>(World);
+            if (!Inventory)
+            {
+                Controller->RequestToggleInventory();
+                return false;
+            }
+            FGameplayViewState View = Controller->GetCurrentViewState();
+            const FGuid CharacterId = Controller->GetInventoryCharacterId(View);
+            if (!View.FindCreatedMember(CharacterId) || !View.FindPartyPortrait(CharacterId)) return End(TEXT("첫 마을의 캐릭터 정보를 찾지 못했습니다."));
+            UButton* Basic = Cast<UButton>(Inventory->GetWidgetFromName(TEXT("Button_BasicTab")));
+            UButton* Skills = Cast<UButton>(Inventory->GetWidgetFromName(TEXT("Button_SkillsTab")));
+            UWidget* BasicPage = Inventory->GetWidgetFromName(TEXT("BasicPage"));
+            UWidget* SkillsPage = Inventory->GetWidgetFromName(TEXT("SkillsPage"));
+            if (!Basic || !Skills
+                || !BasicPage || !SkillsPage) return End(TEXT("가방의 기본·스킬 탭 연결이 필요합니다."));
+            const FButtonStyle Primary = Basic->GetStyle();
+            auto IsPrimary = [&Primary](const UButton* Button)
+            {
+                return FButtonStyle::StaticStruct()->CompareScriptStruct(&Primary, &Button->GetStyle(), 0);
+            };
+            if (!Click(Inventory, TEXT("Button_SkillsTab"))) return End();
+            Test->TestTrue(TEXT("스킬을 선택하면 페이지와 강조가 함께 바뀐다"), SkillsPage->IsVisible() && IsPrimary(Skills));
+            TArray<FRunPartyPortraitView> Portraits = MoveTemp(View.SnapshotPartyPortraits);
+            Inventory->RefreshInventory(View, CharacterId);
+            Test->TestTrue(TEXT("프로필이 없으면 기본 탭만 강조한다"), BasicPage->IsVisible() && IsPrimary(Basic)
+                && !IsPrimary(Skills) && !Skills->GetIsEnabled());
+            View.SnapshotPartyPortraits = MoveTemp(Portraits);
+            Inventory->RefreshInventory(View, CharacterId);
+            Test->TestTrue(TEXT("프로필이 돌아오면 선택했던 스킬 탭을 복원한다"), SkillsPage->IsVisible() && IsPrimary(Skills)
+                && !IsPrimary(Basic) && Skills->GetIsEnabled());
+            Controller->RequestToggleInventory();
+
+            URunEncounterWidget* Panel = CreateWidget<URunEncounterWidget>(Controller.Get(), Town->GetClass());
+            if (!Panel) return End(TEXT("마을 대체 패널을 만들지 못했습니다."));
+            const TSharedRef<SWidget> SlatePanel = Panel->TakeWidget();
+            Panel->RefreshEncounter(View, true, false);
+            const UButton* Leave = Cast<UButton>(Panel->GetWidgetFromName(TEXT("Button_LeaveShop")));
+            const UTextBlock* Label = Leave ? Cast<UTextBlock>(Leave->GetContent()) : nullptr;
+            if (!Label || !Leave->IsVisible()) return End(TEXT("마을 대체 패널에 진행 버튼이 없습니다."));
+            Test->TestEqual(TEXT("토벌을 받을 수 있을 때 게시판을 안내한다"), Label->GetText().ToString(), FString(TEXT("퀘스트 게시판")));
+            View.bPveQuestAvailable = false;
+            Panel->RefreshEncounter(View, false, false);
+            Test->TestEqual(TEXT("퀘스트를 마친 뒤 출발을 안내한다"), Label->GetText().ToString(), FString(TEXT("출발")));
+            Test->TestFalse(TEXT("진행 권한이 없으면 출발할 수 없다"), Leave->GetIsEnabled());
+            return End();
         }
 
         bool CreateParty(UWorld* World, URunStateSubsystem* State)
@@ -964,6 +1019,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStandalonePveEntryTest, "ProjectA.Standalone.P
 bool FStandalonePveEntryTest::RunTest(const FString& Parameters)
 {
     return StandaloneEntry::Start(*this, StandaloneEntry::EScenario::PveEntry);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStandaloneTownInterfaceTest, "ProjectA.Standalone.TownInterface", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FStandaloneTownInterfaceTest::RunTest(const FString& Parameters)
+{
+    return StandaloneEntry::Start(*this, StandaloneEntry::EScenario::TownInterface);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStandalonePvePortraitsTest, "ProjectA.Standalone.PvePortraits", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)

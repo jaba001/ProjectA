@@ -133,7 +133,7 @@ void USnapshotPreviewWidget::RefreshTeams(const FGameplayViewState& View)
         if (Allies.IsValidIndex(SlotIndex))
         {
             const FRunPartyMember& Member = *Allies[SlotIndex];
-            const FRunPartyPortraitView* Portrait = View.SnapshotPartyPortraits.FindByPredicate([&Member](const FRunPartyPortraitView& Entry) { return Entry.CharacterId == Member.CharacterId; });
+            const FRunPartyPortraitView* Portrait = View.FindPartyPortrait(Member.CharacterId);
             Ally.CharacterId = Member.CharacterId;
             Ally.ModelClass = Portrait ? Portrait->CombatClass.Get() : nullptr;
             Ally.ClassId = Member.ClassId;

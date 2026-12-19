@@ -73,7 +73,7 @@ void UInventoryWidget::NativeOnInitialized()
     Button_BasicTab->OnClicked.AddUniqueDynamic(this, &UInventoryWidget::ShowBasic);
     Button_DetailsTab->OnClicked.AddUniqueDynamic(this, &UInventoryWidget::ShowDetails);
     Button_SkillsTab->OnClicked.AddUniqueDynamic(this, &UInventoryWidget::ShowSkills);
-    Theme.StyleButton(Button_BasicTab, true);
+    DisplayTab(ECharacterTab::Basic);
     bCharacterPanelReady = true;
 }
 
@@ -83,8 +83,10 @@ void UInventoryWidget::RefreshInventory(const FGameplayViewState& View, FGuid Ch
     if (!Controller || CharacterId != Controller->GetInventoryCharacterId(View)) CharacterId.Invalidate();
     if (bCharacterPanelReady)
     {
-        RefreshCharacter(View, CharacterId);
-        RefreshTab(View, CharacterId);
+        const FRunPartyMember* Member = View.FindCreatedMember(CharacterId);
+        const FRunPartyPortraitView* Profile = Member ? View.FindPartyPortrait(CharacterId) : nullptr;
+        RefreshCharacter(View, Member, Profile);
+        RefreshTab(View, Member, Profile);
     }
     if (EquipmentPanel) EquipmentPanel->RefreshEquipment(View, CharacterId);
     if (InventoryPanel) InventoryPanel->RefreshInventory(View, CharacterId);
@@ -107,51 +109,63 @@ void UInventoryWidget::ShowSkills()
 
 void UInventoryWidget::SelectTab(ECharacterTab Tab)
 {
-    if (ActiveTab == Tab || !bCharacterPanelReady) return;
-    ActiveTab = Tab;
+    if (SelectedTab == Tab || !bCharacterPanelReady) return;
+    SelectedTab = Tab;
+    if (Tab == ECharacterTab::Basic)
+    {
+        InventorySkills->ClearChildren();
+        DisplayTab(Tab);
+        return;
+    }
+    if (Tab == ECharacterTab::Skills) SkillsScroll->ScrollToStart();
+    const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
+    const FGameplayViewState View = Controller ? Controller->GetCurrentViewState() : FGameplayViewState();
+    const FGuid CharacterId = Controller ? Controller->GetInventoryCharacterId(View) : FGuid();
+    const FRunPartyMember* Member = View.FindCreatedMember(CharacterId);
+    RefreshTab(View, Member, Member ? View.FindPartyPortrait(CharacterId) : nullptr);
+}
+
+void UInventoryWidget::DisplayTab(ECharacterTab Tab)
+{
+    if (DisplayedTab.IsSet() && DisplayedTab.GetValue() == Tab) return;
+    DisplayedTab = Tab;
     const UDemonicUITheme& Theme = UDemonicUITheme::Get();
     Theme.StyleButton(Button_BasicTab, Tab == ECharacterTab::Basic);
     Theme.StyleButton(Button_DetailsTab, Tab == ECharacterTab::Details);
     Theme.StyleButton(Button_SkillsTab, Tab == ECharacterTab::Skills);
-    if (Tab == ECharacterTab::Skills) SkillsScroll->ScrollToStart();
-    const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
-    const FGameplayViewState View = Controller ? Controller->GetCurrentViewState() : FGameplayViewState();
-    RefreshTab(View, Controller ? Controller->GetInventoryCharacterId(View) : FGuid());
+    BasicPage->SetVisibility(Tab == ECharacterTab::Basic ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    DetailsPage->SetVisibility(Tab == ECharacterTab::Details ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    SkillsPage->SetVisibility(Tab == ECharacterTab::Skills ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 }
 
-void UInventoryWidget::RefreshTab(const FGameplayViewState& View, FGuid CharacterId)
+void UInventoryWidget::RefreshTab(const FGameplayViewState& View, const FRunPartyMember* Member, const FRunPartyPortraitView* Profile)
 {
-    const FRunPartyMember* Member = View.FindCreatedMember(CharacterId);
-    const auto* Profile = View.SnapshotPartyPortraits.FindByPredicate([CharacterId](const FRunPartyPortraitView& Entry) { return Entry.CharacterId == CharacterId; });
     const bool bReady = Member && Profile;
     Button_DetailsTab->SetIsEnabled(bReady);
     Button_SkillsTab->SetIsEnabled(bReady);
-    const bool bDetails = bReady && ActiveTab == ECharacterTab::Details;
-    const bool bSkills = bReady && ActiveTab == ECharacterTab::Skills;
-    BasicPage->SetVisibility(bDetails || bSkills ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
-    DetailsPage->SetVisibility(bDetails ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-    SkillsPage->SetVisibility(bSkills ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
     InventorySkills->ClearChildren();
-    if (!bDetails && !bSkills) return;
+    if (!bReady || SelectedTab == ECharacterTab::Basic)
+    {
+        DisplayTab(ECharacterTab::Basic);
+        return;
+    }
     TArray<FRunEquipmentVisual> Equipment;
     FText Error;
     if (Member->Equipment.bHasLoadout && !RunEquipmentRules::BuildVisuals(*Member, Equipment, Error, false))
     {
         UE_LOG(LogProjectA, Warning, TEXT("인벤토리 장비 정보 확인 실패 %s"), *Error.ToString());
-        DetailsPage->SetVisibility(ESlateVisibility::Collapsed);
-        SkillsPage->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+        DisplayTab(ECharacterTab::Skills);
         SkillStatusText->SetText(Error);
         return;
     }
-    if (bDetails) RefreshDetails(*Member, *Profile, Equipment);
+    DisplayTab(SelectedTab);
+    if (SelectedTab == ECharacterTab::Details) RefreshDetails(*Member, *Profile, Equipment);
     else RefreshSkills(View, *Member, Equipment);
 }
 
-void UInventoryWidget::RefreshCharacter(const FGameplayViewState& View, FGuid CharacterId)
+void UInventoryWidget::RefreshCharacter(const FGameplayViewState& View, const FRunPartyMember* Member, const FRunPartyPortraitView* Profile)
 {
-    const FRunPartyMember* Member = View.FindCreatedMember(CharacterId);
-    const FRunPartyPortraitView* Profile = View.SnapshotPartyPortraits.FindByPredicate([CharacterId](const FRunPartyPortraitView& Entry) { return Entry.CharacterId == CharacterId; });
-    const FRunShopBuyerView* Resources = View.ResourceViews.FindByPredicate([CharacterId](const FRunShopBuyerView& Entry) { return Entry.CharacterId == CharacterId; });
+    const FRunShopBuyerView* Resources = Member ? View.ResourceViews.FindByPredicate([Member](const FRunShopBuyerView& Entry) { return Entry.CharacterId == Member->CharacterId; }) : nullptr;
     const UProfessionBase* Profession = Member ? UProfessionBase::FindProfession(Member->ClassId) : nullptr;
     const FText ClassName = Profession ? Profession->DisplayName : FText::FromName(Member ? Member->ClassId : NAME_None);
     const bool bHasName = Member && !Member->CharacterName.IsEmpty()

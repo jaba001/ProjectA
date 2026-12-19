@@ -287,10 +287,14 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
         RefreshShopButtons(View, Controller, Buyer, BuyerView, SelectedOffer, bItemShop, bService, bPotionShop);
     }
     RefreshChoiceButtons(View, bAllowRunCommands, bDungeonChoice);
-    // In a town the panel button returns to the overview from a building, or departs from the overview fallback.
-    // 마을에서는 패널 버튼이 건물에서 전경으로 돌아가거나 전경 대체 화면에서 출발합니다.
-    const bool bLeaveVisible = View.Phase == ERunPhase::Shop || (bTown && !bDungeonChoice && View.Phase == ERunPhase::EncounterChoice);
-    LeaveButton->Configure(TEXT("Leave"), !bTown ? NSLOCTEXT("RunEncounter", "Leave", "나가기") : View.Phase == ERunPhase::Shop ? NSLOCTEXT("RunEncounter", "BackToTown", "마을로 돌아가기") : NSLOCTEXT("RunEncounter", "TownDepartShort", "출발"));
+    // The fallback panel opens the quest board when a hunt is available. Only the town gate skips the quest.
+    // 토벌을 받을 수 있을 때 대체 패널은 퀘스트 게시판을 열고, 성문으로 출발할 때만 퀘스트를 건너뜁니다.
+    const bool bTownPanel = bTown && !bWorldPresentation
+        && View.Phase == ERunPhase::EncounterChoice;
+    const bool bLeaveVisible = bInShop || bTownPanel;
+    const TCHAR* LeaveLabel = bTown ? TEXT("마을로 돌아가기") : TEXT("나가기");
+    if (bTownPanel) LeaveLabel = View.bPveQuestAvailable ? TEXT("퀘스트 게시판") : TEXT("출발");
+    LeaveButton->Configure(TEXT("Leave"), FText::FromString(LeaveLabel));
     LeaveButton->SetVisibility(bLeaveVisible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     LeaveButton->SetIsEnabled(bLeaveVisible && bAllowRunCommands);
     Button_TownDepart->SetIsEnabled(bTownOverview && bAllowRunCommands);

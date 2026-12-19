@@ -59,10 +59,11 @@ private:
     void ShowSkills();
 
     void SelectTab(ECharacterTab Tab);
-    void RefreshTab(const FGameplayViewState& View, FGuid CharacterId);
+    void DisplayTab(ECharacterTab Tab);
+    void RefreshTab(const FGameplayViewState& View, const FRunPartyMember* Member, const FRunPartyPortraitView* Profile);
     void RefreshDetails(const FRunPartyMember& Member, const FRunPartyPortraitView& Profile, const TArray<FRunEquipmentVisual>& Equipment);
     void RefreshSkills(const FGameplayViewState& View, const FRunPartyMember& Member, const TArray<FRunEquipmentVisual>& Equipment);
-    void RefreshCharacter(const FGameplayViewState& View, FGuid CharacterId);
+    void RefreshCharacter(const FGameplayViewState& View, const FRunPartyMember* Member, const FRunPartyPortraitView* Profile);
     void RefreshPortrait(const FRunPartyMember& Member, const FRunPartyPortraitView& Profile);
     void FinishPortrait();
     void ClearPortrait();
@@ -103,7 +104,8 @@ private:
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UTextBlock> CharacterIntelligence;
 
-    ECharacterTab ActiveTab = ECharacterTab::Basic;
+    ECharacterTab SelectedTab = ECharacterTab::Basic;
+    TOptional<ECharacterTab> DisplayedTab;
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UButton> Button_BasicTab;
