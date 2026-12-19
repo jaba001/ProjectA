@@ -29,6 +29,11 @@ bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
         AddError(Error.ToString());
         return false;
     }
+    const TSet<FName> BasicSkills =
+    {
+        TEXT("Skill.Active.Strike"), TEXT("Skill.Active.Twin"), TEXT("Skill.Active.Brand"), TEXT("Skill.Active.GuardHit"),
+        TEXT("Skill.Active.Shot"), TEXT("Skill.Active.BowBash"), TEXT("Skill.Active.Bolt"), TEXT("Skill.Active.StaffStrike")
+    };
     TSet<FName> Seen;
     TSet<FName> AreaSkills;
     int32 Count = 0;
@@ -89,6 +94,13 @@ bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
             for (const FCombatRoundSkill& Skill : Skills)
             {
                 Seen.Add(Skill.SkillId);
+                const FString Label = Id + TEXT(" · ") + Skill.Name.ToString();
+                TestEqual(Label + TEXT(" 기본기만 MP 소모 없음"), Skill.MPCost == 0, BasicSkills.Contains(Skill.SkillId));
+                const auto* Detail = Preview.FindByPredicate([&Skill](const RunWeaponActives::FPreview& Row) { return Row.Tag.GetTagName() == Skill.SkillId; });
+                if (!TestNotNull(Label, Detail)) continue;
+                const FString Values = Detail->Values.ToString();
+                if (Skill.MPCost > 0) TestTrue(Label + TEXT(" MP 비용 표시"), Values.Contains(FString::Printf(TEXT("MP %d"), Skill.MPCost)));
+                else TestFalse(Label + TEXT(" 무료 기본기 비용 생략"), Values.Contains(TEXT("MP ")));
                 if (Skill.Kind == ECombatRoundSkillKind::Projectile && Skill.AmmoCost > 0)
                 {
                     TestEqual(Id + TEXT(" 화살 기본 속도"), Skill.ProjectileSpeed, 1050.f);

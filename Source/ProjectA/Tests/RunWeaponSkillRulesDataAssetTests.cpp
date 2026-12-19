@@ -7,6 +7,7 @@
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunItemShopTypes.h"
 #include "Game/Run/RunSaveGame.h"
+#include "Game/Run/RunSkillBalance.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "GAS/CombatGameplayTags.h"
 #include "Kismet/GameplayStatics.h"
@@ -26,11 +27,16 @@ bool FRunWeaponDefaultRuleDataTest::RunTest(const FString& Parameters)
     TArray<FRunItemDefinition> Catalog;
     if (!TestTrue(TEXT("The source item catalog supplies authored grades"), RunItemShopCatalog::Load(Catalog, Error))) return false;
     for (const FRunItemDefinition& Item : Catalog) TestTrue(TEXT("Every source item has a fixed grade supported by its unchanged weapon skill rules"), Item.CatalogRarityTag.IsValid() && RunWeaponSkillRules::CanGenerate(Item, State));
+    const TSet<FString> BasicAttacks = {TEXT("DA_MeleeAttack"), TEXT("DA_CrossbowAttack"), TEXT("DA_DrGame_ProjectileHitVFX_Arrow")};
     for (const FRunWeaponSkillCandidate& Candidate : State.Candidates)
     {
         const USkillDefinitionDataAsset* Skill = Cast<USkillDefinitionDataAsset>(Candidate.Skill.TryLoad());
         FCombatRoundSkill Definition;
         if (!TestTrue(TEXT("Every candidate retains its source GAS execution tags"), Skill && Skill->ResolveRoundSkill(Definition, Error) && Candidate.Tags == Definition.EffectTags)) return false;
+        const FString Name = Candidate.Skill.GetAssetName();
+        TestEqual(Name + TEXT(" 기본 공격만 MP 소모 없음"), Candidate.Balance.MPCost == 0, BasicAttacks.Contains(Name));
+        if (!TestTrue(Name + TEXT(" 디버그 전투 비용 로드"), RunSkillBalance::ApplyCurrentMPCost(Skill->GetPrimaryAssetId(), Definition, Error))) return false;
+        TestEqual(Name + TEXT(" 새 여정과 디버그의 MP 비용 일치"), Definition.MPCost, Candidate.Balance.MPCost);
     }
     const FGameplayTag WeaponTag = FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon"));
     const FGameplayTag BowTag = FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Bow"));

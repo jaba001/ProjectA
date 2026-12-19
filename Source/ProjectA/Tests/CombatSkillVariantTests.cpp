@@ -23,6 +23,7 @@ bool FCombatSlashVariantTest::RunTest(const FString& Parameters)
     const FSoftObjectPath Asset(TEXT("/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/SlashHitVFX/DA_DrGame_SlashHitVFX_Slash_CurvedSword.DA_DrGame_SlashHitVFX_Slash_CurvedSword"));
     FCombatRoundSkill Source;
     Source.SkillId = TEXT("Sweep");
+    Source.MPCost = 3;
     Source.CooldownSeconds = 3.f;
     const auto Resolve = [this, &Asset, &Source](std::initializer_list<const TCHAR*> Names)
     {
@@ -30,6 +31,7 @@ bool FCombatSlashVariantTest::RunTest(const FString& Parameters)
         Gear.Append(Equipment({TEXT("Item.Active.Sweep")}));
         FCombatRoundSkill Skill = Source;
         TestTrue(TEXT("장검의 원본 액션 매핑"), CombatSkillVariants::Resolve(Skill, Asset, Gear, 2));
+        TestEqual(TEXT("참격 변형 후에도 원본의 MP 비용 유지"), Skill.MPCost, Source.MPCost);
         TestTrue(TEXT("원본과 실행 식별자 유지"), Skill.SkillId == Source.SkillId && CombatRoundRules::IsValidSkill(Skill));
         TestFalse(TEXT("같은 옵션 중복 적용 방지"), CombatSkillVariants::Resolve(Skill, Asset, Gear, 2));
         return Skill;

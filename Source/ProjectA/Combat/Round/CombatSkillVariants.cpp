@@ -90,7 +90,6 @@ namespace
         Skill.EffectTags.AddTag(ProjectACombatTags::Skill_Effect_Damage);
         Skill.bUseEquippedWeaponDamage = true;
         if (Action == Strike) return;
-        Skill.MPCost = 0;
         Skill.StatusApplications.Reset();
         if (Action == BloodSweep || Action == BloodEdge)
         {

@@ -539,11 +539,20 @@ bool FCombatAutoTacticsTest::RunTest(const FString& Parameters)
     Fixture.Enemy->SetActorLocation(EnemyStart);
 
     if (!TestTrue(TEXT("연사와 기본기를 활 목록에서 로드"), Equip(TEXT("Weapon_Bow_Blue")))) return false;
+    const FCombatRoundSkill* Barrage = Coordinator->FindSkill(TEXT("Skill.Active.Barrage"), Hero.UnitId);
+    if (!TestNotNull(TEXT("연사 비용 확인"), Barrage) || !TestTrue(TEXT("연사 MP 비용 설정"), Barrage->MPCost > 0)) return false;
+    if (!TestTrue(TEXT("연사 한 번에 필요한 MP 보유"), Fixture.First->SetCurrentMP(Barrage->MPCost))) return false;
     Hero.Ammo = 2;
     DecideAt(3.0);
     TestTrue(TEXT("연사 탄약이 충분하면 단발 사격 대신 연사 충전을 기다림"), Hero.Command.SkillId.IsNone());
+    TestEqual(TEXT("충전 중 연사 비용 보존"), Fixture.First->GetCurrentMP(), Barrage->MPCost);
     DecideAt(3.4);
     TestEqual(TEXT("두 발이 있으면 연사 선택"), Hero.Command.SkillId, FName(TEXT("Skill.Active.Barrage")));
+    TestEqual(TEXT("두 발의 연사 비용은 시전 시 한 번 지불"), Fixture.First->GetCurrentMP(), 0);
+    Finish();
+    Hero.Ammo = 2;
+    DecideAt(6.4);
+    TestEqual(TEXT("탄약이 충분해도 MP가 없으면 즉시 사격"), Hero.Command.SkillId, FName(TEXT("Skill.Active.Shot")));
     Finish();
 
     // A blocked one-shot retreat must not delay the attack or fire later when the ally moves away.
@@ -553,15 +562,17 @@ bool FCombatAutoTacticsTest::RunTest(const FString& Parameters)
     Fixture.Second->SetActorLocation(Start + FVector(0.f, -150.f, 0.f));
     Coordinator->Passives[0].Tags.AddTag(RunItemAiTags::MoveRetreat);
     SetHP(0, 30.f);
+    if (!TestTrue(TEXT("탄약만 부족한 연사 조건"), Fixture.First->SetCurrentMP(Barrage->MPCost))) return false;
     Hero.Ammo = 1;
-    DecideAt(6.4);
+    DecideAt(9.4);
     TestFalse(TEXT("동료가 막은 방향으로 후퇴하지 않음"), Coordinator->Passives[0].bMoving);
     TestTrue(TEXT("막힌 후퇴 기회도 소진"), Coordinator->Passives[0].bRetreated);
     TestEqual(TEXT("한 발이면 연사를 기다리지 않고 즉시 사격"), Hero.Command.SkillId, FName(TEXT("Skill.Active.Shot")));
+    TestEqual(TEXT("기본 사격은 MP 보존"), Fixture.First->GetCurrentMP(), Barrage->MPCost);
     Finish();
     Fixture.Second->SetActorLocation(AllyStart);
     Hero.Ammo = 0;
-    DecideAt(9.4);
+    DecideAt(12.4);
     TestFalse(TEXT("길이 열려도 지난 후퇴를 재시도하지 않음"), Coordinator->Passives[0].bMoving);
     TestEqual(TEXT("탄약 소진 시 활몸 치기로 전환"), Hero.Command.SkillId, FName(TEXT("Skill.Active.BowBash")));
     Finish();
