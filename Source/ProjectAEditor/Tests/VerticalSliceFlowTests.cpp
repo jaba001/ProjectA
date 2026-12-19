@@ -718,8 +718,8 @@ private:
         return bStored;
     }
 
-    // A modular preview hides the animation leader and renders the selected face, hair and starting clothes through pose followers.
-    // 모듈형 프리뷰는 애니메이션 리더를 숨기고 선택한 얼굴과 헤어, 시작 의상을 포즈 추종 메시로 표시합니다.
+    // Preview the same base layers as an unarmored character.
+    // 방어구를 입지 않은 캐릭터와 같은 기본 복장을 미리 봅니다.
     bool CheckVisiblePreview(AActor* Actor, USkeletalMeshComponent* Leader)
     {
         if (!Actor || Actor->IsHidden() ||
@@ -754,22 +754,21 @@ private:
             if (!Visible.Contains(Part.Mesh.ToSoftObjectPath())) return false;
         }
         const UCharacterEquipmentComponent* Equipment = Actor->FindComponentByClass<UCharacterEquipmentComponent>();
-        if (!Equipment || !Equipment->HasEquipmentLoadout()) return false;
-        bool bHasClothes = false;
-        for (const FRunEquipmentVisual& Garment : Equipment->GetEquipment())
+        if (Equipment && Equipment->HasEquipmentLoadout()) return false;
+        if (!Appearance->Selection.OutfitId.IsNone() || Body->BaseLayers.IsEmpty()) return false;
+        for (const FCharacterStyleMesh& Layer : Body->BaseLayers)
         {
-            if (!Garment.bFollowBodyPose) continue;
-            if (!Visible.Contains(Garment.Asset)) return false;
-            bHasClothes = true;
+            if (!Visible.Contains(Layer.Mesh.ToSoftObjectPath())) return false;
         }
-        return bHasClothes;
+        return true;
     }
 
-    bool CheckStartingItems(UCharacterCreationWidget* Creation, FName ClassId, FName OutfitId = NAME_None)
+    bool CheckStartingItems(UCharacterCreationWidget* Creation, FName ClassId)
     {
         const UTextBlock* Details = Cast<UTextBlock>(Creation->GetWidgetFromName(TEXT("ProfessionDetailText")));
         const UHorizontalBox* Row = Cast<UHorizontalBox>(Creation->GetWidgetFromName(TEXT("StartingItemRow")));
-        const TArray<FRunItemDefinition> Items = RunEquipmentRules::GetStartingItemPreviews(ClassId, OutfitId);
+        const TArray<FRunItemDefinition> Items = RunEquipmentRules::GetStartingItemPreviews(ClassId);
+        if (!Require(!Creation->GetWidgetFromName(TEXT("AppearanceOutfitControls")), TEXT("캐릭터 설정에 시작 의상 선택 줄이 없다."))) return false;
         if (!Require(Details && Details->GetText().EqualTo(Creation->PartyDefinition->GetProfessionSummary(ClassId)), TEXT("직업과 능력치는 아이콘 위에 표시한다."))) return false;
         if (!Require(Row && !Items.IsEmpty() &&
             Row->GetChildrenCount() >= Items.Num(), TEXT("모든 시작 아이템의 아이콘 칸이 있다."))) return false;
@@ -783,13 +782,13 @@ private:
                 continue;
             }
             const FRunItemDefinition& Item = Items[Index];
-            const FName IconId = RunEquipmentRules::IsStartingOutfit(Item) ? RunEquipmentRules::GetStartingOutfitIcon(Item.ItemId) : Item.ItemId;
+            if (!Require(!RunEquipmentRules::IsStartingOutfit(Item), TEXT("기본 복장은 시작 아이템에 포함되지 않는다."))) return false;
             UImage* Icon = Cast<UImage>(Cell->GetContent());
             UShopItemTooltipWidget* Tooltip = Cast<UShopItemTooltipWidget>(Cell->GetToolTip());
             if (!Require(Icon && Tooltip &&
                 Cell->GetVisibility() == ESlateVisibility::Visible, TEXT("시작 아이템마다 커서 입력을 받는 칸과 툴팁이 있다."))) return false;
             const UObject* Texture = Icon->GetBrush().GetResourceObject();
-            if (!Require(Texture && Texture->GetName() == TEXT("T_Item_") + IconId.ToString(), TEXT("선택한 직업과 의상에 맞는 아이콘을 표시한다."))) return false;
+            if (!Require(Texture && Texture->GetName() == TEXT("T_Item_") + Item.ItemId.ToString(), TEXT("선택한 직업의 시작 장비 아이콘을 표시한다."))) return false;
             TArray<FString> Lines;
             Tooltip->WidgetTree->ForEachWidget([&Lines](UWidget* Child)
             {
@@ -800,8 +799,6 @@ private:
             if (!Require(bHasName, *FString::Printf(TEXT("시작 아이템 툴팁에 %s 이름이 있다."), *Name))) return false;
             const bool bHasPrice = Lines.ContainsByPredicate([](const FString& Line) { return Line.StartsWith(TEXT("가격 ")) && Line.EndsWith(TEXT("G")); });
             if (!Require(!bHasPrice, TEXT("시작 아이템 툴팁에 구매 가격은 없다."))) return false;
-            const bool bUnsellable = Lines.ContainsByPredicate([](const FString& Line) { return Line.Contains(TEXT("판매 불가")); });
-            if (RunEquipmentRules::IsStartingOutfit(Item) && !Require(bUnsellable, TEXT("시작 의상에는 판매 제한을 표시한다."))) return false;
         }
         return true;
     }
@@ -853,7 +850,7 @@ private:
             Name->GetText().ToString() == Body->DisplayName.ToString();
         const bool bUI = Panel &&
             (bDetailOpen ? Panel->IsVisible() && bLabel : Panel->GetVisibility() == ESlateVisibility::Collapsed);
-        if (bDetailOpen && !CheckStartingItems(Creation, BodyOriginalMember.ClassId, Expected.OutfitId))
+        if (bDetailOpen && !CheckStartingItems(Creation, BodyOriginalMember.ClassId))
         {
             bBodyReviewFailed = true;
             return false;
@@ -887,19 +884,17 @@ private:
                 return Require(Expected.HairId == TEXT("Shaved") && Options.IsEmpty()
                     && Row && Row->GetVisibility() == ESlateVisibility::Collapsed, TEXT("삭발한 얼굴에는 머리색 선택을 표시하지 않는다."));
             }
-            const bool bOutfit = FCString::Strcmp(Field, TEXT("Outfit")) == 0;
-            const FName CurrentId = bOutfit && Id.IsNone() ? BodyOriginalMember.ClassId : Id;
-            const int32 Current = CurrentId.IsNone() ? 0 : Options.IndexOfByPredicate([CurrentId](const FCharacterStyleOption& Option) { return CurrentId == Option.Id; });
+            const int32 Current = Id.IsNone() ? 0 : Options.IndexOfByPredicate([Id](const FCharacterStyleOption& Option) { return Id == Option.Id; });
             if (!Require(Button && Button->GetIsEnabled() && Label &&
                 Options.Num() >= 2 && Options.IsValidIndex(Current), TEXT("The style row has a bound arrow and at least two valid choices."))) return false;
             const FCharacterStyleOption& Target = Options[(Current + (bForward ? 1 : -1) + Options.Num()) % Options.Num()];
             Button->OnClicked.Broadcast();
-            Id = bOutfit && Target.Id == BodyOriginalMember.ClassId ? NAME_None : Target.Id;
+            Id = Target.Id;
             return Require(Label->GetText().ToString() == Target.DisplayName.ToString(), TEXT("The style label follows the selected option.")) && CheckPreviewBody(Creation, Menu, Expected, true);
         };
         return Cycle(TEXT("Face"), Expected.FaceId) && Cycle(TEXT("Hair"), Expected.HairId)
             && Cycle(TEXT("SkinTone"), Expected.SkinToneId) && Cycle(TEXT("HairColor"), Expected.HairColorId)
-            && Cycle(TEXT("Outfit"), Expected.OutfitId) && Cycle(TEXT("Helmet"), Expected.HelmetId);
+            && Cycle(TEXT("Helmet"), Expected.HelmetId);
     }
 
     bool CheckPortrait(AMainMenuPlayerController* Menu, const TCHAR* FileName)

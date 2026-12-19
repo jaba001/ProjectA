@@ -327,12 +327,50 @@ bool FRunItemSaleRewardReceiptTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunFirstArmorPurchaseTest, "ProjectA.Run.Equipment.FirstArmorPurchase", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunFirstArmorPurchaseTest::RunTest(const FString& Parameters)
+{
+    FItemSaleFixture Fixture;
+    if (!Fixture.ReachPrototypeItemShop()) return false;
+    TStrongObjectPtr<URunSaveGame> Saved(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
+    if (!Saved || Saved->Party.IsEmpty()) return false;
+    const FGameplayTag Body = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Body"));
+    const FGameplayTagQuery Armor = FGameplayTagQuery::MakeQuery_MatchTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Armor.Body")));
+    // Use an armor-only stock and the exact purchase price to isolate the first equipment transaction.
+    // 처음 방어구를 사서 장착하는 동작을 검증하도록 갑옷만 진열하고 구매가만큼 골드를 준비합니다.
+    if (!RunItemShopCatalog::Roll(Saved->ItemShopState, false, Armor, Fixture.Error) || Saved->ItemShopState.Offers.IsEmpty()) return false;
+    const FRunItemShopOffer& Offer = Saved->ItemShopState.Offers[0];
+    Saved->Party[0].Gold = Offer.Item.Price;
+    if (!FRunCheckpointStorage::Save(Saved.Get(), Fixture.Slot, Fixture.Error) || !Fixture.Reload()) return false;
+    const FRunPartyMember Before = Fixture.Run->GetPartyMembers()[0];
+    TestEqual(TEXT("첫 갑옷을 사기 전에는 몸통 슬롯이 비어 있다"), RunEquipmentRules::FindItemIndexAtSlot(Before, Body), INDEX_NONE);
+    if (!Fixture.Run->PurchaseShopOffer(Before.OwnerAccountId, Before.CharacterId, Offer.OfferId, Fixture.Error, Saved->ItemShopState.Revision)) return false;
+    const FRunPartyMember& Purchased = Fixture.Run->GetPartyMembers()[0];
+    if (!TestTrue(TEXT("구매한 갑옷 한 벌을 가방에 추가한다"), Purchased.Gold == 0 && Purchased.Items.Num() == Before.Items.Num() + 1
+        && RunItemShopCatalog::IsSameDefinition(Purchased.Items.Last(), Offer.Item) && RunEquipmentRules::FindItemIndexAtSlot(Purchased, Body) == INDEX_NONE)) return false;
+    FRunEquipmentCommand Equip;
+    Equip.CharacterId = Before.CharacterId;
+    Equip.TargetSlot = Body;
+    Equip.ItemIndex = Purchased.Items.Num() - 1;
+    Equip.ExpectedRevision = Purchased.Equipment.Revision;
+    if (!Fixture.Run->ChangeEquipment(Before.OwnerAccountId, Equip, Fixture.Error) || !Fixture.Reload()) return false;
+    const FRunPartyMember& Restored = Fixture.Run->GetPartyMembers()[0];
+    TestEqual(TEXT("이어하기 후에도 처음 산 갑옷이 장착되어 있다"), RunEquipmentRules::FindItemIndexAtSlot(Restored, Body), Equip.ItemIndex);
+    TestFalse(TEXT("장비 변경과 이어하기는 회색 시작 의상을 추가하지 않는다"), Restored.Items.ContainsByPredicate(RunEquipmentRules::IsStartingOutfit));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunStartingOutfitSaleTest, "ProjectA.Run.ItemSale.StartingOutfitOwnership", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FRunStartingOutfitSaleTest::RunTest(const FString& Parameters)
 {
     FItemSaleFixture Fixture;
     if (!Fixture.ReachPrototypeItemShop()) return false;
+    TStrongObjectPtr<URunSaveGame> Legacy(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
+    if (!Legacy || Legacy->Party.IsEmpty()) return false;
+    if (!TestTrue(TEXT("회색 의상을 보유한 기존 저장을 복원한다"), RunEquipmentRules::EquipStartingOutfit(Legacy->Party[0], Fixture.Error)
+        && FRunCheckpointStorage::Save(Legacy.Get(), Fixture.Slot, Fixture.Error) && Fixture.Reload())) return false;
     const FRunPartyMember Before = Fixture.Run->GetPartyMembers()[0];
     const FGameplayTag Slot = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Hands"));
     FRunEquipmentCommand Change;

@@ -12,7 +12,6 @@
 #include "SceneViewExtension.h"
 #include "Unit/CharacterAppearanceComponent.h"
 #include "Unit/CharacterEquipmentComponent.h"
-#include "Game/Run/RunEquipmentRules.h"
 #include "DataAsset/CharacterAppearanceCatalog.h"
 #include "UI/MainMenu/CharacterPartyDraft.h"
 
@@ -229,7 +228,7 @@ void AMainMenuPreviewStage::ClearAllPreviewActors()
     }
 }
 
-bool AMainMenuPreviewStage::SetPreviewAppearance(int32 SlotIndex, UCharacterAppearanceCatalog* Catalog, const FCharacterAppearanceSelection& Selection, FName ClassId)
+bool AMainMenuPreviewStage::SetPreviewAppearance(int32 SlotIndex, UCharacterAppearanceCatalog* Catalog, const FCharacterAppearanceSelection& Selection)
 {
     AActor* PreviewActor = GetPreviewActorForSlot(SlotIndex);
     if (!PreviewActor) return false;
@@ -243,25 +242,10 @@ bool AMainMenuPreviewStage::SetPreviewAppearance(int32 SlotIndex, UCharacterAppe
         PreviewActor->AddInstanceComponent(Appearance);
         Appearance->RegisterComponent();
     }
-    const FCharacterAppearanceBodyVariant* Body = Catalog ? Catalog->FindBodyVariant(Selection.BodyId) : nullptr;
-    UCharacterEquipmentComponent* Equipment = PreviewActor->FindComponentByClass<UCharacterEquipmentComponent>();
-    const bool bShowOutfit = Body && !Body->Faces.IsEmpty();
-    TArray<FRunEquipmentVisual> Outfit;
-    FText Error;
-    const FName OutfitId = Selection.OutfitId.IsNone() ? ClassId : Selection.OutfitId;
-    if (bShowOutfit && !RunEquipmentRules::BuildStartingOutfitVisuals(OutfitId, Body->BodyId, Outfit, Error))
-    {
-        UE_LOG(LogProjectA, Warning, TEXT("Cannot preview %s outfit: %s"), *ClassId.ToString(), *Error.ToString());
-        return false;
-    }
     bool bApplied = Appearance ? Appearance->SetAppearance(Catalog, Selection) : !Catalog && Selection.IsEmpty();
-    if (bApplied && bShowOutfit && !Equipment)
-    {
-        Equipment = NewObject<UCharacterEquipmentComponent>(PreviewActor);
-        PreviewActor->AddInstanceComponent(Equipment);
-        Equipment->RegisterComponent();
-    }
-    if (bApplied && Equipment) bApplied = Equipment->SetEquipment(bShowOutfit, Outfit);
+    UCharacterEquipmentComponent* Equipment = PreviewActor->FindComponentByClass<UCharacterEquipmentComponent>();
+    if (bApplied && Equipment
+        && Equipment->HasEquipmentLoadout()) bApplied = Equipment->SetEquipment(false, {});
     if (bApplied && PreviewActor->GetRootComponent()) PreviewBaseRotations[SlotIndex] = PreviewActor->GetRootComponent()->GetRelativeTransform().GetRotation();
     if (bApplied) InvalidateOverviewCameraFit();
     if (FocusedSlot == SlotIndex)

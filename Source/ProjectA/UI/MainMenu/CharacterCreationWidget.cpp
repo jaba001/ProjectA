@@ -48,7 +48,6 @@ struct FAppearanceField
 
 constexpr FAppearanceField AppearanceFields[] =
 {
-    { TEXT("Outfit"), &FCharacterAppearanceSelection::OutfitId },
     { TEXT("Body"), &FCharacterAppearanceSelection::BodyId },
     { TEXT("Face"), &FCharacterAppearanceSelection::FaceId },
     { TEXT("Hair"), &FCharacterAppearanceSelection::HairId },
@@ -58,7 +57,7 @@ constexpr FAppearanceField AppearanceFields[] =
 };
 
 int32 GetAppearanceChoices(const UCharacterAppearanceCatalog& Catalog, const FCharacterAppearanceSelection& Selection,
-    const FAppearanceField& Field, FName ClassId, TArray<FCharacterStyleOption>& Options)
+    const FAppearanceField& Field, TArray<FCharacterStyleOption>& Options)
 {
     FName CurrentId = Selection.*Field.Id;
     if (Field.Id == &FCharacterAppearanceSelection::BodyId)
@@ -74,7 +73,6 @@ int32 GetAppearanceChoices(const UCharacterAppearanceCatalog& Catalog, const FCh
     else
     {
         Catalog.GetStyleOptions(Selection, Field.Key, Options);
-        if (Field.Id == &FCharacterAppearanceSelection::OutfitId && CurrentId.IsNone()) CurrentId = ClassId;
     }
 
     if (Options.IsEmpty()) return INDEX_NONE;
@@ -489,7 +487,7 @@ void UCharacterCreationWidget::UpdatePreviewStageSlot(int32 SlotIndex, FName Cla
     {
         PreviewStage->SetPreviewActorForSlot(SlotIndex, ClassId);
         const FRunPartyMember* Member = PartyDraft.GetSlot(SlotIndex);
-        if (Member) PreviewStage->SetPreviewAppearance(SlotIndex, GetAppearanceCatalog(ClassId), Member->Appearance, ClassId);
+        if (Member) PreviewStage->SetPreviewAppearance(SlotIndex, GetAppearanceCatalog(ClassId), Member->Appearance);
     }
 }
 
@@ -866,7 +864,7 @@ UCharacterAppearanceCatalog* UCharacterCreationWidget::GetAppearanceCatalog(FNam
 void UCharacterCreationWidget::RefreshStartingItems()
 {
     ProfessionDetailText->SetText(PartyDefinition ? PartyDefinition->GetProfessionSummary(PendingClassId) : FText::GetEmpty());
-    TArray<FRunItemDefinition> Items = RunEquipmentRules::GetStartingItemPreviews(PendingClassId, PendingAppearance.OutfitId);
+    TArray<FRunItemDefinition> Items = RunEquipmentRules::GetStartingItemPreviews(PendingClassId);
     const FRunWeaponSkillRulesState& Rules = URunWeaponSkillRulesDataAsset::ResolveForParty(PartyDefinition)->Rules;
     const int32 Capacity = StartingItemRow->GetChildrenCount();
     if (Items.Num() > Capacity) UE_LOG(LogProjectA, Warning, TEXT("캐릭터 생성창의 시작 아이템 칸이 부족합니다. 필요 %d개, 현재 %d개"), Items.Num(), Capacity);
@@ -889,12 +887,9 @@ void UCharacterCreationWidget::RefreshStartingItems()
         // Preview authored grades and skills without rolling items or allocating inventory IDs.
         // 아이템을 추첨하거나 가방 ID를 만들지 않고 기획된 등급과 스킬을 미리 보여 줍니다.
         FRunItemDefinition& Item = Items[Index];
-        if (!RunEquipmentRules::IsStartingOutfit(Item))
-        {
-            Item.GenerationVersion = Rules.SchemaVersion;
-            Item.RarityTag = Item.CatalogRarityTag;
-            Item.GrantedSkills = Item.FixedSkills;
-        }
+        Item.GenerationVersion = Rules.SchemaVersion;
+        Item.RarityTag = Item.CatalogRarityTag;
+        Item.GrantedSkills = Item.FixedSkills;
         RunItemPresentation::SetItemIcon(Icon, Item, RunItemPresentation::FindRarity(Item, Rules.Rarities));
         // The icon ignores hits, so its designer cell owns the tooltip.
         // 아이콘이 입력을 통과시키므로 디자이너의 바깥 칸에 툴팁을 연결합니다.
@@ -918,7 +913,7 @@ void UCharacterCreationWidget::RefreshAppearanceSelectors()
     {
         const FAppearanceSelectorWidgets& Row = AppearanceSelectors[Index];
         TArray<FCharacterStyleOption> Options;
-        const int32 Current = Catalog ? GetAppearanceChoices(*Catalog, PendingAppearance, AppearanceFields[Index], PendingClassId, Options) : INDEX_NONE;
+        const int32 Current = Catalog ? GetAppearanceChoices(*Catalog, PendingAppearance, AppearanceFields[Index], Options) : INDEX_NONE;
         Row.Controls->SetVisibility(Options.Num() > 1 ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
         if (Options.Num() < 2) continue;
 
@@ -941,13 +936,12 @@ void UCharacterCreationWidget::ChangeAppearanceOption(int32 FieldIndex, int32 Di
     if (!Catalog) return;
     const FAppearanceField& Field = AppearanceFields[FieldIndex];
     TArray<FCharacterStyleOption> Options;
-    const int32 Current = GetAppearanceChoices(*Catalog, PendingAppearance, Field, PendingClassId, Options);
+    const int32 Current = GetAppearanceChoices(*Catalog, PendingAppearance, Field, Options);
     if (Options.Num() < 2) return;
 
     const int32 Next = Current == INDEX_NONE ? 0 : (Current + Direction + Options.Num()) % Options.Num();
     FCharacterAppearanceSelection Selection = PendingAppearance;
     Selection.*Field.Id = Options[Next].Id;
-    if (Field.Id == &FCharacterAppearanceSelection::OutfitId && Selection.OutfitId == PendingClassId) Selection.OutfitId = NAME_None;
     // Body and face changes invalidate only their dependent mesh choices.
     // 체형과 얼굴을 바꿀 때는 해당 메시와 호환되어야 하는 하위 선택만 초기화합니다.
     if (Field.Id == &FCharacterAppearanceSelection::BodyId)
@@ -978,10 +972,8 @@ void UCharacterCreationWidget::PreviewSelection(FCharacterAppearanceSelection Se
         ProfessionDetailError->SetText(Error);
         return;
     }
-    const bool bOutfitChanged = PendingAppearance.OutfitId != Selection.OutfitId;
     PendingAppearance = MoveTemp(Selection);
     ProfessionDetailError->SetText(FText::GetEmpty());
-    if (bOutfitChanged) RefreshStartingItems();
     RefreshAppearanceSelectors();
     RefreshDetailPreview(false);
 }
@@ -1003,7 +995,7 @@ void UCharacterCreationWidget::RefreshDetailPreview(bool bReplaceActor)
     AMainMenuPreviewStage* Stage = GetPreviewStage();
     if (!Stage) return;
     if (bReplaceActor) Stage->SetPreviewActorForSlot(DetailSlot, PendingClassId);
-    if (!Stage->SetPreviewAppearance(DetailSlot, GetAppearanceCatalog(PendingClassId), PendingAppearance, PendingClassId))
+    if (!Stage->SetPreviewAppearance(DetailSlot, GetAppearanceCatalog(PendingClassId), PendingAppearance))
     {
         ProfessionDetailError->SetText(FText::FromString(TEXT("몸체를 표시할 수 없습니다. 선택을 다시 확인해 주세요.")));
     }

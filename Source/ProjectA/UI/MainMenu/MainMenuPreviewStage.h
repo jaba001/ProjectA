@@ -36,7 +36,7 @@ public:
     UFUNCTION(BlueprintPure, Category = "MainMenu|Preview")
     AActor* GetPreviewActorForSlot(int32 SlotIndex) const;
 
-    bool SetPreviewAppearance(int32 SlotIndex, UCharacterAppearanceCatalog* Catalog, const FCharacterAppearanceSelection& Selection, FName ClassId);
+    bool SetPreviewAppearance(int32 SlotIndex, UCharacterAppearanceCatalog* Catalog, const FCharacterAppearanceSelection& Selection);
     void SetFocusedPreviewSlot(int32 SlotIndex);
     void SetFaceZoom(bool bEnabled);
     void RotateFocusedPreview(float DeltaYaw);

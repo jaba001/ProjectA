@@ -105,8 +105,7 @@ void UCharacterAppearanceCatalog::GetStyleOptions(const FCharacterAppearanceSele
     {
         for (const FCharacterStyleOption& Entry : Entries) OutOptions.Add(Entry);
     };
-    if (Field == TEXT("Outfit")) RunEquipmentRules::GetStartingOutfitOptions(OutOptions);
-    else if (Field == TEXT("Helmet") && !Body->Helmets.IsEmpty())
+    if (Field == TEXT("Helmet") && !Body->Helmets.IsEmpty())
     {
         OutOptions.AddDefaulted_GetRef().DisplayName = FText::FromString(TEXT("착용 안 함"));
         Append(Body->Helmets);

@@ -48,7 +48,7 @@
 | ___LinkChainVFX | 147 | 5 | 4 | |
 | SlashHitVFX | 154 | 4 | 6 | |
 | Kobo_Nature | 631 | 4 | 1 | |
-| Assassin | 1057 | 20 | 9 | [Dary Palasky · Assassin](https://www.fab.com/listings/c12ff2cb-2548-4b5a-bca6-7f52f7a85ce6) · 도적 기본 의상과 골목 암살자 |
+| Assassin | 1057 | 20 | 9 | [Dary Palasky · Assassin](https://www.fab.com/listings/c12ff2cb-2548-4b5a-bca6-7f52f7a85ce6) · 검은 그림자 의상과 골목 암살자 |
 | BossyEnemy | 32 | 2 | 1 | |
 | Fantastic_Dungeon_Pack | 817 | 2 | 3 | |
 | stylized_dark_witch_fbx__extracted | 179 | 2 | 1 | 외부 FBX 추출본(3절 파일 추적) |

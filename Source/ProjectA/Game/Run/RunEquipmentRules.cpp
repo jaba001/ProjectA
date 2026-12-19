@@ -564,6 +564,7 @@ void RunEquipmentRules::CollectBodyVariants(TArray<FSoftObjectPath>& OutAssets)
     }
 }
 
+#if WITH_DEV_AUTOMATION_TESTS
 void RunEquipmentRules::GetStartingOutfitOptions(TArray<FCharacterStyleOption>& OutOptions)
 {
     OutOptions.Reset();
@@ -576,8 +577,9 @@ void RunEquipmentRules::GetStartingOutfitOptions(TArray<FCharacterStyleOption>& 
         Option.DisplayName = Piece.Item.DisplayName;
     }
 }
+#endif
 
-TArray<FRunItemDefinition> RunEquipmentRules::GetStartingItemPreviews(FName ClassId, FName OutfitId)
+TArray<FRunItemDefinition> RunEquipmentRules::GetStartingItemPreviews(FName ClassId)
 {
     const UProfessionBase* Profession = UProfessionBase::FindProfession(ClassId);
     if (!Profession) return {};
@@ -592,16 +594,6 @@ TArray<FRunItemDefinition> RunEquipmentRules::GetStartingItemPreviews(FName Clas
             return {};
         }
         Items.Add(*Item);
-    }
-    if (OutfitId.IsNone()) OutfitId = ClassId;
-    for (const FStartingOutfitPiece& Piece : GetStartingOutfits())
-    {
-        if (Piece.OutfitId == OutfitId) Items.Add(Piece.Item);
-    }
-    if (Items.Num() == Profession->StartingEquipment.Num())
-    {
-        UE_LOG(LogRunEquipment, Warning, TEXT("시작 의상 표시 정보를 찾을 수 없습니다. 의상 %s"), *OutfitId.ToString());
-        return {};
     }
     return Items;
 }
@@ -649,14 +641,15 @@ bool RunEquipmentRules::ValidateStartingOutfit(const FRunPartyMember& Member, FT
         if (!RunItemShopCatalog::IsSameDefinition(Expected, Item)) return false;
         Seen.Add(Item.ItemId);
     }
-    // Older parties have no outfit. Unequipped pieces remain in the owner's bag.
-    // 이전 파티에는 시작 의상이 없으며, 해제한 의상은 소유자의 가방에 남습니다.
+    // Only saves containing a complete outfit may carry its selection ID.
+    // 의상 세트를 모두 보유한 저장만 해당 의상 식별자를 가질 수 있습니다.
     if (Seen.IsEmpty() && !Member.Appearance.OutfitId.IsNone()) return false;
     if (!Seen.IsEmpty() && (!Member.Equipment.bHasLoadout || Seen.Num() != 3)) return false;
     OutError = FText::GetEmpty();
     return true;
 }
 
+#if WITH_DEV_AUTOMATION_TESTS
 bool RunEquipmentRules::EquipStartingOutfit(FRunPartyMember& Member, FText& OutError)
 {
     OutError = FText::FromString(TEXT("시작 의상을 장착할 수 없습니다. STARTING_OUTFITS.csv의 직업과 장비 태그를 확인하세요."));
@@ -689,6 +682,7 @@ bool RunEquipmentRules::BuildStartingOutfitVisuals(FName OutfitId, FName BodyId,
     Preview.Equipment.bHasLoadout = true;
     return EquipStartingOutfit(Preview, OutError) && BuildVisuals(Preview, OutVisuals, OutError);
 }
+#endif
 
 void RunEquipmentRules::InitializeStartingEquipment(FRunPartyMember& Member, const TArray<FRunItemDefinition>& Items)
 {

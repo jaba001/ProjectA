@@ -1103,10 +1103,12 @@ URunSaveGame* URunStateSubsystem::CreateInitialSaveData(const TArray<FRunPartyMe
         {
             TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills;
             if (!Catalog->ValidateMemberAppearance(Member, OutError)) return nullptr;
+            // A new run starts in the body's base layers. Owned gear is restored separately when a save is loaded.
+            // 새 여정은 체형의 기본 복장으로 시작하고, 저장된 보유 장비는 불러오기 경로에서 복원합니다.
+            Member.Appearance.OutfitId = NAME_None;
             if (!Catalog->ResolveStartingSkills(Member.ClassId, Skills, OutError)) return nullptr;
             for (USkillDefinitionDataAsset* Skill : Skills) Member.Skills.Add(FSoftObjectPath(Skill));
             RunEquipmentRules::InitializeStartingEquipment(Member, Save->ItemShopState.Catalog);
-            if (!RunEquipmentRules::EquipStartingOutfit(Member, OutError)) return nullptr;
             const bool bSinglePlayer = Identity.Origin == ERunIdentityOrigin::LocalDevelopment && Identity.OriginalParticipants.Num() == 1;
             if (!bSinglePlayer || Member.bPlayerControlled) Member.Gold = Pool->StartingGold;
         }

@@ -244,10 +244,10 @@ FText UPartyDefinitionDataAsset::GetProfessionSummary(FName ClassId) const
         FText::AsNumber(Definition.Strength), FText::AsNumber(Definition.Speed), FText::AsNumber(Definition.Intelligence));
 }
 
-FText UPartyDefinitionDataAsset::GetProfessionDetails(FName ClassId, FName OutfitId) const
+FText UPartyDefinitionDataAsset::GetProfessionDetails(FName ClassId) const
 {
     const FText Summary = GetProfessionSummary(ClassId);
-    const TArray<FRunItemDefinition> Items = RunEquipmentRules::GetStartingItemPreviews(ClassId, OutfitId);
+    const TArray<FRunItemDefinition> Items = RunEquipmentRules::GetStartingItemPreviews(ClassId);
     if (Items.IsEmpty()) return Summary;
     // The encyclopedia lists quantities while character creation shows each equipped item separately.
     // 도감에서는 수량을 합치고 캐릭터 생성창에서는 착용할 아이템을 각각 표시합니다.

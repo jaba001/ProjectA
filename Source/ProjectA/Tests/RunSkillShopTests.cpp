@@ -854,13 +854,18 @@ bool FRunStartingEquipmentTest::RunTest(const FString& Parameters)
     {
         const FRunPartyMember& Member = Fixture.Member(Index);
         TestTrue(TEXT("Human and AI starting equipment is valid and explicit"), Member.Equipment.bHasLoadout && RunEquipmentRules::Validate(Member, Fixture.Error));
-        if (!TestEqual(TEXT("Every profession owns its starting weapons and three pieces of clothing"), Member.Items.Num(), Index == 2 ? 4 : 5)) return false;
+        if (!TestEqual(TEXT("직업별 시작 무기와 보조 장비만 지급한다"), Member.Items.Num(), Index == 2 ? 1 : 2)) return false;
+        TestTrue(TEXT("새 캐릭터는 시작 의상 선택과 지급 내역이 없다"), Member.Appearance.OutfitId.IsNone() && !Member.Items.ContainsByPredicate(RunEquipmentRules::IsStartingOutfit));
+        const TArray<FRunItemDefinition> Preview = RunEquipmentRules::GetStartingItemPreviews(Member.ClassId);
+        if (!TestEqual(TEXT("직업별 시작 아이콘 수와 지급 수가 같다"), Preview.Num(), Member.Items.Num())) return false;
         TestEqual(TEXT("Every starting item is equipped exactly once"), Member.Equipment.Slots.Num(), Member.Items.Num());
         TestEqual(TEXT("Equipment does not add starting combat skills"), Member.Skills.Num(), 1);
         const FString Details = Fixture.Run->PartyDefinition->GetProfessionDetails(Member.ClassId).ToString();
         TestTrue(TEXT("직업 정보는 시작 아이템을 안내한다"), Details.Contains(TEXT("시작 아이템")) && !Details.Contains(TEXT("시작 스킬")));
-        for (const FRunItemDefinition& Item : Member.Items)
+        for (int32 ItemIndex = 0; ItemIndex < Member.Items.Num(); ++ItemIndex)
         {
+            const FRunItemDefinition& Item = Member.Items[ItemIndex];
+            TestTrue(TEXT("시작 아이콘은 지급 순서와 중복 수량을 유지한다"), RunItemShopCatalog::IsSameCatalogItem(Preview[ItemIndex], Item));
             TestTrue(TEXT("직업 정보에 실제 지급한 장비 이름이 있다"), Details.Contains(Item.DisplayName.ToString()));
         }
     }
@@ -909,6 +914,9 @@ bool FRunStartingOutfitsTest::RunTest(const FString& Parameters)
     TSet<FName> Outfits;
     for (FRunPartyMember Member : Fixture.Run->GetPartyMembers())
     {
+        TestTrue(TEXT("의상이 없는 새 캐릭터도 저장할 수 있다"), RunEquipmentRules::ValidateStartingOutfit(Member, Fixture.Error));
+        for (FGameplayTag Slot : {Body, Hands, Feet}) TestEqual(TEXT("새 캐릭터의 방어구 슬롯은 비어 있다"), RunEquipmentRules::FindItemIndexAtSlot(Member, Slot), INDEX_NONE);
+        if (!TestTrue(TEXT("기존 저장의 직업별 회색 의상을 재현한다"), RunEquipmentRules::EquipStartingOutfit(Member, Fixture.Error))) return false;
         TestFalse(TEXT("시작 의상을 중복 지급하지 않는다"), RunEquipmentRules::EquipStartingOutfit(Member, Fixture.Error));
         TestEqual(TEXT("시작 시 얼굴을 가리지 않는다"), RunEquipmentRules::FindItemIndexAtSlot(Member, Head), INDEX_NONE);
         for (FGameplayTag Slot : {Body, Hands, Feet})
@@ -939,7 +947,7 @@ bool FRunStartingOutfitsTest::RunTest(const FString& Parameters)
             Member.Appearance.BodyId = BodyId;
             TArray<FRunEquipmentVisual> Preview;
             TArray<FRunEquipmentVisual> Worn;
-            if (!TestTrue(TEXT("생성과 실제 착용 메시를 모두 불러온다"), RunEquipmentRules::BuildStartingOutfitVisuals(Member.ClassId, BodyId, Preview, Fixture.Error)
+            if (!TestTrue(TEXT("기존 의상과 실제 착용 메시를 모두 불러온다"), RunEquipmentRules::BuildStartingOutfitVisuals(Member.ClassId, BodyId, Preview, Fixture.Error)
                 && RunEquipmentRules::BuildVisuals(Member, Worn, Fixture.Error))) return false;
             TestTrue(TEXT("상의에 바지를 함께 장착한다"), Preview.Num() >= 4);
             for (const FRunEquipmentVisual& Part : Preview)
@@ -952,10 +960,10 @@ bool FRunStartingOutfitsTest::RunTest(const FString& Parameters)
             }
         }
     }
-    TestEqual(TEXT("네 직업에 고유한 세 부위씩 지급한다"), Outfits.Num(), 12);
+    TestEqual(TEXT("저장된 네 직업의 회색 의상은 고유한 세 부위씩이다"), Outfits.Num(), 12);
     TArray<FCharacterStyleOption> Choices;
     RunEquipmentRules::GetStartingOutfitOptions(Choices);
-    TestEqual(TEXT("기본 의상과 수습 의상을 직업에 관계없이 선택한다"), Choices.Num(), 8);
+    TestEqual(TEXT("저장된 기본 의상과 수습 의상 여덟 벌을 지원한다"), Choices.Num(), 8);
     for (const FCharacterStyleOption& Choice : Choices)
     {
         FRunPartyMember Custom;
@@ -964,10 +972,10 @@ bool FRunStartingOutfitsTest::RunTest(const FString& Parameters)
         Custom.Appearance.OutfitId = Choice.Id;
         if (!TestTrue(TEXT("선택한 세 부위를 지급하고 저장 검증을 통과한다"), RunEquipmentRules::EquipStartingOutfit(Custom, Fixture.Error)
             && RunEquipmentRules::ValidateStartingOutfit(Custom, Fixture.Error))) return false;
-        const FString Details = Fixture.Run->PartyDefinition->GetProfessionDetails(Custom.ClassId, Choice.Id).ToString();
+        const FString Details = Fixture.Run->PartyDefinition->GetProfessionDetails(Custom.ClassId).ToString();
         for (const FRunItemDefinition& Item : Custom.Items)
         {
-            TestTrue(TEXT("선택 의상 세 부위를 직업 정보에 반영한다"), Details.Contains(Item.DisplayName.ToString()));
+            TestFalse(TEXT("이전 의상은 직업 정보의 시작 아이템에서 제외한다"), Details.Contains(Item.DisplayName.ToString()));
         }
         for (FName BodyId : {FName(TEXT("Male")), FName(TEXT("Female"))})
         {
@@ -983,6 +991,7 @@ bool FRunStartingOutfitsTest::RunTest(const FString& Parameters)
         TestFalse(TEXT("지급 의상과 다른 선택 거부"), RunEquipmentRules::ValidateStartingOutfit(Custom, Fixture.Error));
     }
     FRunPartyMember Owner = Fixture.Member(0);
+    if (!RunEquipmentRules::EquipStartingOutfit(Owner, Fixture.Error)) return false;
     const int32 BodyIndex = RunEquipmentRules::FindItemIndexAtSlot(Owner, Body);
     const FRunItemDefinition* Armor = Catalog.FindByPredicate([](const FRunItemDefinition& Item) { return Item.Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Armor.Body"))); });
     if (!Armor || !Owner.Items.IsValidIndex(BodyIndex)) return false;
@@ -1079,7 +1088,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunEquipmentSwapTest, "ProjectA.Run.Equipment.
 bool FRunEquipmentSwapTest::RunTest(const FString& Parameters)
 {
     FSkillShopFixture Fixture;
-    if (!Fixture.Initialize() || Fixture.Member(0).Items.Num() != 5
+    if (!Fixture.Initialize() || Fixture.Member(0).Items.Num() != 2
         || Fixture.Member(1).Items.IsEmpty()
         || Fixture.Member(3).Items.IsEmpty()) return false;
     FRunPartyMember Member = Fixture.Member(0);
@@ -1103,9 +1112,9 @@ bool FRunEquipmentSwapTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("Compatible equipped single-hand copies swap"), Change(0, Off))) return false;
     TestTrue(TEXT("The dagger and sword exchange hands without duplication"), RunEquipmentRules::FindItemIndexAtSlot(Member, Main) == Dagger
         && RunEquipmentRules::FindItemIndexAtSlot(Member, Off) == 0
-        && Member.Equipment.Slots.Num() == 5);
+        && Member.Equipment.Slots.Num() == 2);
     if (!TestTrue(TEXT("A two-handed bow replaces both held items"), Change(Bow, Main))) return false;
-    TestTrue(TEXT("Both occupied hands resolve to one physical bow copy"), Member.Equipment.Slots.Num() == 4
+    TestTrue(TEXT("Both occupied hands resolve to one physical bow copy"), Member.Equipment.Slots.Num() == 1
         && RunEquipmentRules::FindItemIndexAtSlot(Member, Main) == Bow
         && RunEquipmentRules::FindItemIndexAtSlot(Member, Off) == Bow
         && !RunEquipmentRules::IsItemEquipped(Member, Dagger)
@@ -1116,9 +1125,9 @@ bool FRunEquipmentSwapTest::RunTest(const FString& Parameters)
     OverlappingSword.ItemIndex = 0;
     TestFalse(TEXT("A malformed two-handed overlap is rejected"), RunEquipmentRules::Validate(Overlap, Fixture.Error));
     if (!TestTrue(TEXT("Dropping equipment into the bag unequips it"), Change(Bow, FGameplayTag()))) return false;
-    TestTrue(TEXT("Unequip clears both hands and keeps the outfit on"), Member.Equipment.Slots.Num() == 3
+    TestTrue(TEXT("활을 해제하면 장비 슬롯이 모두 비고 소지품은 그대로 남는다"), Member.Equipment.Slots.IsEmpty()
         && !RunEquipmentRules::IsItemEquipped(Member, Bow)
-        && Member.Items.Num() == 7);
+        && Member.Items.Num() == 4);
     Member.Equipment = FRunEquipmentState();
     TestTrue(TEXT("A saved legacy inventory supports its first explicit equipment command"), Change(0, Main) && Member.Equipment.bHasLoadout);
     return true;
@@ -1129,7 +1138,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunEquipmentGrantedSkillRightsTest, "ProjectA.
 bool FRunEquipmentGrantedSkillRightsTest::RunTest(const FString& Parameters)
 {
     FSkillShopFixture Fixture;
-    if (!Fixture.Initialize() || Fixture.Member(0).Items.Num() != 5
+    if (!Fixture.Initialize() || Fixture.Member(0).Items.Num() != 2
         || Fixture.Member(1).Items.IsEmpty()
         || Fixture.Member(3).Items.IsEmpty()) return false;
     FRunPartyMember Member = Fixture.Member(0);
@@ -1183,7 +1192,7 @@ bool FRunEquipmentGrantedSkillRightsTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("A two-handed bow replaces both equipped weapon sources"), Change(Bow, Main))) return false;
     Expected.Reset();
     Expected.Add(BowPath);
-    TestTrue(TEXT("Both occupied hands provide one bow source and one bow skill"), Member.Equipment.Slots.Num() == 4
+    TestTrue(TEXT("Both occupied hands provide one bow source and one bow skill"), Member.Equipment.Slots.Num() == 1
         && RunEquipmentRules::FindItemIndexAtSlot(Member, Main) == Bow
         && RunEquipmentRules::FindItemIndexAtSlot(Member, Off) == Bow
         && Member.Skills == Expected);

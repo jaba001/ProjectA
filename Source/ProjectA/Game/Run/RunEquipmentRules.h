@@ -19,11 +19,15 @@ namespace RunEquipmentRules
     // 결과만 확인하거나 경로를 스트리밍에 넘길 때는 bLoadMeshes를 false로 넘기며, 에셋 레지스트리가 확인해 주면 메시를 로드하지 않습니다.
     PROJECTA_API bool BuildVisuals(const FRunPartyMember& Member, TArray<FRunEquipmentVisual>& OutVisuals, FText& OutError, bool bLoadMeshes = true);
     PROJECTA_API void InitializeStartingEquipment(FRunPartyMember& Member, const TArray<FRunItemDefinition>& Items);
+#if WITH_DEV_AUTOMATION_TESTS
+    // Build complete outfit fixtures for saved equipment validation.
+    // 저장된 장비 검증에 사용할 온전한 의상 세트를 구성합니다.
     PROJECTA_API bool EquipStartingOutfit(FRunPartyMember& Member, FText& OutError);
     PROJECTA_API void GetStartingOutfitOptions(TArray<FCharacterStyleOption>& OutOptions);
-    PROJECTA_API TArray<FRunItemDefinition> GetStartingItemPreviews(FName ClassId, FName OutfitId);
-    PROJECTA_API bool IsStartingOutfitId(FName OutfitId);
     PROJECTA_API bool BuildStartingOutfitVisuals(FName OutfitId, FName BodyId, TArray<FRunEquipmentVisual>& OutVisuals, FText& OutError);
+#endif
+    PROJECTA_API TArray<FRunItemDefinition> GetStartingItemPreviews(FName ClassId);
+    PROJECTA_API bool IsStartingOutfitId(FName OutfitId);
     PROJECTA_API bool IsStartingOutfit(const FRunItemDefinition& Item);
     PROJECTA_API bool ValidateStartingOutfit(const FRunPartyMember& Member, FText& OutError);
     PROJECTA_API FName GetStartingOutfitIcon(FName ItemId);
