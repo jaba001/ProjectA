@@ -12,9 +12,7 @@
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunPvpMatch.h"
 #include "Game/Run/RunWeaponSkillRules.h"
-#include "Game/Run/RunRecoveryTypes.h"
 #include "Game/Run/RunTownLayout.h"
-#include "Unit/UnitDataRules.h"
 
 bool URunStateSubsystem::GetCurrentCombatArenaId(FName& OutArenaId, FText& OutError) const
 {
@@ -121,24 +119,7 @@ bool URunStateSubsystem::ResolveProfessionAt(const UPartyDefinitionDataAsset& Ca
 {
     if (!Catalog.ResolveProfession(Member.ClassId, OutProfession, OutError)) return false;
     if (Target.SchemaVersion == 1) UTargetRunDefinitionDataAsset::ApplyGrowth(Target, CompletedCombats, OutProfession);
-    // Growth may raise Intelligence, so the MP pool always follows the final value.
-    // 성장으로 지능이 오를 수 있으므로 MP 최대치는 항상 최종 지능을 따릅니다.
-    OutProfession.MaxMP = RunRecoveryRules::GetMaxMPValue(OutProfession.Intelligence);
-    // Equipped item bonuses apply after growth; percent HP scales the flat total and stats never drop below zero.
-    // 장착 아이템 보너스는 성장 뒤에 적용하며 HP 백분율은 고정 합계에 곱하고 능력치는 0 아래로 내려가지 않습니다.
-    if (Member.Equipment.bHasLoadout)
-    {
-        const FRunItemStatBonus Total = RunEquipmentRules::StatBonuses(Member);
-        if (!Total.IsZero())
-        {
-            OutProfession.MaxHP = FMath::Max(1.f, FMath::RoundToFloat((OutProfession.MaxHP + Total.MaxHP) * FMath::Max(0.1f, 1.f + Total.MaxHPPercent / 100.f)));
-            OutProfession.Strength = FMath::Max(0.f, OutProfession.Strength + Total.Strength);
-            OutProfession.Speed = FMath::Max(1.f, OutProfession.Speed + Total.Agility);
-            OutProfession.Intelligence = FMath::Max(0.f, OutProfession.Intelligence + Total.Intelligence);
-            OutProfession.MaxMP = FMath::Clamp(RunRecoveryRules::GetMaxMPValue(OutProfession.Intelligence) + Total.MaxMP, 0, UnitDataRules::MaxMPValue);
-        }
-    }
-    if (!UnitDataRules::IsValidMaxHP(OutProfession.MaxHP) || !UnitDataRules::IsValidSpeed(OutProfession.Speed))
+    if (!RunEquipmentRules::ApplyStatBonuses(Member, OutProfession))
     {
         OutError = NSLOCTEXT("TargetRun", "GrowthLimits", "성장 적용 후 캐릭터 능력치가 허용 범위를 벗어났습니다.");
         return false;

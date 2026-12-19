@@ -55,6 +55,8 @@ protected:
     virtual void OnUnregister() override;
 
 private:
+    bool ApplyAppearance(bool bSelectionValidated);
+
     UFUNCTION()
     void OnRep_Appearance();
 

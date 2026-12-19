@@ -5,6 +5,8 @@
 #include "Engine/StaticMesh.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "DataAsset/CharacterAppearanceCatalog.h"
+#include "DataAsset/PartyDefinitionDataAsset.h"
+#include "Game/Run/RunRecoveryTypes.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunItemCatalog.h"
@@ -285,6 +287,22 @@ FRunItemStatBonus RunEquipmentRules::StatBonuses(const FRunPartyMember& Member)
         Total.MaxMP += Bonus.MaxMP;
     }
     return Total;
+}
+
+bool RunEquipmentRules::ApplyStatBonuses(const FRunPartyMember& Member, FProfessionDefinition& Profession)
+{
+    // Apply flat and percentage bonuses after growth, then derive MP from final intelligence.
+    // 성장 후 고정 수치와 백분율 보너스를 순서대로 적용하고 최종 지능으로 MP를 계산합니다.
+    const FRunItemStatBonus Total = StatBonuses(Member);
+    if (!Total.IsZero())
+    {
+        Profession.MaxHP = FMath::Max(1.f, FMath::RoundToFloat((Profession.MaxHP + Total.MaxHP) * FMath::Max(0.1f, 1.f + Total.MaxHPPercent / 100.f)));
+        Profession.Strength = FMath::Max(0.f, Profession.Strength + Total.Strength);
+        Profession.Speed = FMath::Max(1.f, Profession.Speed + Total.Agility);
+        Profession.Intelligence = FMath::Max(0.f, Profession.Intelligence + Total.Intelligence);
+    }
+    Profession.MaxMP = FMath::Clamp(RunRecoveryRules::GetMaxMPValue(Profession.Intelligence) + Total.MaxMP, 0, UnitDataRules::MaxMPValue);
+    return UnitDataRules::IsValidMaxHP(Profession.MaxHP) && UnitDataRules::IsValidSpeed(Profession.Speed);
 }
 
 bool RunEquipmentRules::RemoveBagItem(FRunPartyMember& Member, int32 ItemIndex, FText& OutError)

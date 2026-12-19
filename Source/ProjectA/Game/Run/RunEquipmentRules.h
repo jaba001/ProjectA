@@ -4,6 +4,7 @@
 #include "Game/Run/RunTypes.h"
 
 struct FCharacterStyleOption;
+struct FProfessionDefinition;
 
 namespace RunEquipmentRules
 {
@@ -12,6 +13,7 @@ namespace RunEquipmentRules
     PROJECTA_API int32 FindItemIndexAtSlot(const FRunPartyMember& Member, FGameplayTag Slot);
     PROJECTA_API bool IsItemEquipped(const FRunPartyMember& Member, int32 ItemIndex);
     PROJECTA_API FRunItemStatBonus StatBonuses(const FRunPartyMember& Member);
+    PROJECTA_API bool ApplyStatBonuses(const FRunPartyMember& Member, FProfessionDefinition& Profession);
     PROJECTA_API bool RemoveBagItem(FRunPartyMember& Member, int32 ItemIndex, FText& OutError);
     PROJECTA_API bool CanDrop(const FRunPartyMember& Member, int32 ItemIndex, FGameplayTag TargetSlot, FText& OutError);
     PROJECTA_API bool Apply(FRunPartyMember& Member, const FRunEquipmentCommand& Command, FText& OutError);

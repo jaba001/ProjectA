@@ -401,13 +401,12 @@ namespace
 
     // A checkpoint accepts both the grown base HP and the equipped cap. Trying on a penalty must not cost permanent health.
     // 저장은 성장 후 기본 체력과 장착 상한을 모두 허용합니다. 체력 감소 장비를 입어 보는 것만으로 체력을 잃지 않습니다.
-    float GetCheckpointHealthLimit(const URunSaveGame& Save, const UPartyDefinitionDataAsset& Catalog, const FRunPartyMember& Member, FProfessionDefinition Base)
+    float GetCheckpointHealthLimit(const URunSaveGame& Save, const FRunPartyMember& Member, FProfessionDefinition Base)
     {
         UTargetRunDefinitionDataAsset::ApplyGrowth(Save.TargetRun, Save.CompletedNodes.Num(), Base);
-        FProfessionDefinition Equipped;
-        FText Error;
-        if (!URunStateSubsystem::ResolveProfessionAt(Catalog, Save.TargetRun, Save.CompletedNodes.Num(), Member, Equipped, Error)) return Base.MaxHP;
-        return FMath::Max(Base.MaxHP, Equipped.MaxHP);
+        const float BaseMaxHP = Base.MaxHP;
+        if (!RunEquipmentRules::ApplyStatBonuses(Member, Base)) return BaseMaxHP;
+        return FMath::Max(BaseMaxHP, Base.MaxHP);
     }
 
     // Per-member party checks count created and living members for the phase check.
@@ -473,17 +472,17 @@ namespace
                 }
                 if (Save->TargetRun.LevelDesign.SchemaVersion == 1)
                 {
-                    const float MaxHP = GetCheckpointHealthLimit(*Save, Catalog, Member, Definition);
+                    const float MaxHP = GetCheckpointHealthLimit(*Save, Member, Definition);
                     if (!UnitDataRules::IsValidHealth(MaxHP, Member.CurrentHP)) return false;
                 }
-                if (!Catalog.ValidateMemberAppearance(Member, MemberError))
+                if (!Definition.ValidateAppearance(Member.Appearance, MemberError))
                 {
                     if (!MemberError.IsEmpty()) OutError = MemberError;
                     return false;
                 }
                 TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills;
                 FText SkillsError;
-                if (!Catalog.ResolveMemberSkills(Member, Skills, SkillsError))
+                if (!Definition.ResolveMemberSkills(Member, Skills, SkillsError))
                 {
                     OutError = SkillsError;
                     return false;
@@ -1632,7 +1631,7 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
                 return false;
             }
             if (!Catalog->ResolveProfession(Member.ClassId, Profession, SaveError)) return false;
-            const float CurrentMaxHP = GetCheckpointHealthLimit(*Save, *Catalog, Member, Profession);
+            const float CurrentMaxHP = GetCheckpointHealthLimit(*Save, Member, Profession);
             if (!UnitDataRules::IsValidHealth(CurrentMaxHP, Previous->CurrentHP) || !UnitDataRules::IsValidHealth(CurrentMaxHP, Member.CurrentHP))
             {
                 SaveError = NSLOCTEXT("RunLevelDesign", "RestInvalidHP", "휴식 회복 전 체력이 현재 최대 체력을 벗어났습니다. 기존 파티와 저장을 유지합니다.");
@@ -2038,7 +2037,7 @@ bool URunStateSubsystem::ChangeEquipment(const FRunAccountId& AccountId, const F
         const UPartyDefinitionDataAsset* Catalog = GetPartyCatalog();
         FProfessionDefinition Base;
         if (!Catalog || !Catalog->ResolveProfession(Member->ClassId, Base, OutError)) return false;
-        Member->CurrentHP = FMath::Min(Member->CurrentHP, GetCheckpointHealthLimit(*Save, *Catalog, *Member, Base));
+        Member->CurrentHP = FMath::Min(Member->CurrentHP, GetCheckpointHealthLimit(*Save, *Member, Base));
     }
     TArray<FRunEquipmentVisual> Visuals;
     if (!RunEquipmentRules::BuildVisuals(*Member, Visuals, OutError)) return false;
@@ -2064,7 +2063,7 @@ bool URunStateSubsystem::ChangeBagItem(const FRunAccountId& AccountId, const FRu
             const UPartyDefinitionDataAsset* Catalog = GetPartyCatalog();
             FProfessionDefinition Base;
             if (!Catalog || !Catalog->ResolveProfession(Member->ClassId, Base, OutError)) return false;
-            Member->CurrentHP = FMath::Min(Member->CurrentHP, GetCheckpointHealthLimit(*Save, *Catalog, *Member, Base));
+            Member->CurrentHP = FMath::Min(Member->CurrentHP, GetCheckpointHealthLimit(*Save, *Member, Base));
         }
         TArray<FRunEquipmentVisual> Visuals;
         if (!RunEquipmentRules::BuildVisuals(*Member, Visuals, OutError, false)) return false;

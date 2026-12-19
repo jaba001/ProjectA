@@ -587,6 +587,11 @@ bool FHelmetCustomizationTest::RunTest(const FString& Parameters)
             const FSoftObjectPath Style = Helmet.Part.Mesh.ToSoftObjectPath();
             if (!TestTrue(TEXT("선택한 투구 적용"), Unit->CharacterAppearance->SetAppearance(Catalog, Selection))) return false;
             TestEqual(TEXT("외형 투구 한 개만 표시"), VisibleCount(Style), 1);
+            FCharacterAppearanceSelection Invalid = Selection;
+            Invalid.HelmetId = TEXT("UnknownHelmet");
+            TestFalse(TEXT("저장할 수 없는 투구는 적용하지 않는다"), Unit->CharacterAppearance->SetAppearance(Catalog, Invalid));
+            TestTrue(TEXT("투구 적용 실패 후 기존 외형 선택을 보존한다"), Unit->CharacterAppearance->Selection == Selection);
+            TestEqual(TEXT("이전 투구는 중복 없이 남는다"), VisibleCount(Style), 1);
             TestTrue(TEXT("외형 선택은 장비를 지급하지 않는다"), Unit->CharacterEquipment->GetEquipment().IsEmpty());
             const TInlineComponentArray<UGroomComponent*> Grooms(Unit);
             for (const FCharacterGroomPart& Groom : Hair->Grooms)

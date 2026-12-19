@@ -128,9 +128,15 @@ bool UPartyDefinitionDataAsset::ValidateMemberAppearance(const FRunPartyMember& 
     OutError = FText::GetEmpty();
     if (Member.Appearance.IsEmpty()) return true;
     FProfessionDefinition Definition;
-    if (!ResolveProfession(Member.ClassId, Definition, OutError)) return false;
-    if (Definition.AppearanceCatalog) return Definition.AppearanceCatalog->ValidateSelection(Member.Appearance, OutError);
-    OutError = NSLOCTEXT("PartyDefinition", "UnsupportedAppearance", "이 직업에서 사용할 수 없는 외형 선택입니다.");
+    return ResolveProfession(Member.ClassId, Definition, OutError) && Definition.ValidateAppearance(Member.Appearance, OutError);
+}
+
+bool FProfessionDefinition::ValidateAppearance(const FCharacterAppearanceSelection& Appearance, FText& OutError) const
+{
+    OutError = FText::GetEmpty();
+    if (Appearance.IsEmpty()) return true;
+    if (AppearanceCatalog) return AppearanceCatalog->ValidateSelection(Appearance, OutError);
+    OutError = FText::FromString(TEXT("이 직업에서 사용할 수 없는 외형입니다."));
     return false;
 }
 
@@ -157,9 +163,19 @@ bool UPartyDefinitionDataAsset::ResolveStartingSkills(FName ClassId, TArray<TObj
 
 bool UPartyDefinitionDataAsset::ResolveMemberSkills(const FRunPartyMember& Member, TArray<TObjectPtr<USkillDefinitionDataAsset>>& OutSkills, FText& OutError) const
 {
-    OutSkills.Reset();
     FProfessionDefinition Profession;
-    if (!ResolveProfession(Member.ClassId, Profession, OutError)) return false;
+    if (!ResolveProfession(Member.ClassId, Profession, OutError))
+    {
+        OutSkills.Reset();
+        return false;
+    }
+    return Profession.ResolveMemberSkills(Member, OutSkills, OutError);
+}
+
+bool FProfessionDefinition::ResolveMemberSkills(const FRunPartyMember& Member, TArray<TObjectPtr<USkillDefinitionDataAsset>>& OutSkills, FText& OutError) const
+{
+    OutError = FText::GetEmpty();
+    OutSkills.Reset();
     if (!Member.bHasSkillLoadout)
     {
         if (!Member.Skills.IsEmpty())
@@ -167,7 +183,7 @@ bool UPartyDefinitionDataAsset::ResolveMemberSkills(const FRunPartyMember& Membe
             OutError = NSLOCTEXT("PartyDefinition", "UnversionedMemberSkills", "이전 저장 형식에 명시되지 않은 스킬 장착 데이터가 있습니다.");
             return false;
         }
-        OutSkills = MoveTemp(Profession.StartingSkills);
+        OutSkills = StartingSkills;
         return true;
     }
     if (!UnitDataRules::IsValidSkillCount(Member.Skills.Num(), true))
@@ -176,6 +192,7 @@ bool UPartyDefinitionDataAsset::ResolveMemberSkills(const FRunPartyMember& Membe
         return false;
     }
     TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills;
+    Skills.Reserve(Member.Skills.Num());
     for (const FSoftObjectPath& Path : Member.Skills)
     {
         USkillDefinitionDataAsset* Skill = Cast<USkillDefinitionDataAsset>(Path.TryLoad());

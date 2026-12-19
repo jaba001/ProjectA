@@ -183,7 +183,7 @@ bool UCharacterAppearanceComponent::SetAppearance(UCharacterAppearanceCatalog* I
     const FCharacterAppearanceSelection PreviousSelection = Selection;
     AppearanceCatalog = InCatalog;
     Selection = InSelection;
-    if (!RefreshAppearance())
+    if (!ApplyAppearance(true))
     {
         AppearanceCatalog = PreviousCatalog;
         Selection = PreviousSelection;
@@ -209,6 +209,11 @@ void UCharacterAppearanceComponent::ApplyHeadFit(USkeletalMeshComponent& Part, F
 }
 
 bool UCharacterAppearanceComponent::RefreshAppearance()
+{
+    return ApplyAppearance(false);
+}
+
+bool UCharacterAppearanceComponent::ApplyAppearance(bool bSelectionValidated)
 {
     AActor* Owner = GetOwner();
     // Runtime previews are game-world actors; leave saved editor actors and templates untouched.
@@ -237,7 +242,7 @@ bool UCharacterAppearanceComponent::RefreshAppearance()
     if (bAppearanceApplied && Leader == PoseLeader && AppliedCatalog == AppearanceCatalog && AppliedSelection == Selection && Leader->GetSkeletalMeshAsset() == AppliedBodyMesh) return true;
 
     FText Error;
-    if (!AppearanceCatalog->ValidateSelection(Selection, Error)) return Fail(Error.ToString());
+    if (!bSelectionValidated && !AppearanceCatalog->ValidateSelection(Selection, Error)) return Fail(Error.ToString());
     const FCharacterAppearanceBodyVariant* Body = AppearanceCatalog->FindBodyVariant(Selection.BodyId);
     const bool bCharacterBody = Cast<ACharacter>(Owner) != nullptr;
     USkeletalMesh* BodyMesh = Body ? Body->Mesh.LoadSynchronous() : OriginalBodyLeader == Leader && bBodyVariantApplied ? OriginalBodyMesh.Get() : Leader->GetSkeletalMeshAsset();

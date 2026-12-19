@@ -12,6 +12,7 @@ class UTargetRunDefinitionDataAsset;
 class URunWeaponSkillRulesDataAsset;
 class UProfessionBase;
 class UCharacterAppearanceCatalog;
+struct FCharacterAppearanceSelection;
 struct FRunPartyMember;
 
 USTRUCT(BlueprintType)
@@ -51,6 +52,9 @@ struct PROJECTA_API FProfessionDefinition
     int32 MaxMP = 0;
     UPROPERTY(EditAnywhere, BlueprintReadOnly)
     TArray<TObjectPtr<USkillDefinitionDataAsset>> StartingSkills;
+
+    bool ValidateAppearance(const FCharacterAppearanceSelection& Appearance, FText& OutError) const;
+    bool ResolveMemberSkills(const FRunPartyMember& Member, TArray<TObjectPtr<USkillDefinitionDataAsset>>& OutSkills, FText& OutError) const;
 };
 
 UCLASS(BlueprintType)

@@ -724,7 +724,7 @@ void UCharacterCreationWidget::RequestStartGame()
         }
         // Use the same appearance rule as Run creation so the start gate cannot accept what InitializeRun rejects.
         // Run 생성과 같은 외형 규칙을 사용해 InitializeRun이 거부하는 파티를 시작 화면에서 통과시키지 않습니다.
-        if (!PartyDefinition->ValidateMemberAppearance(Member, Error))
+        if (!Definition.ValidateAppearance(Member.Appearance, Error))
         {
             if (Text_StartGameStatus) Text_StartGameStatus->SetText(Error);
             return;

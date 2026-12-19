@@ -988,13 +988,15 @@ bool AEncounterManager::SpawnPartyMember(const FRunPartyMember& Member, const FA
         return RejectEncounterSpawn(FString::Printf(TEXT("party slot %d is outside the arena's %d player coordinates"), Member.SlotIndex, Arena->PlayerCoords.Num()));
     }
     FProfessionDefinition Profession;
+    if (!RunState->ResolveMemberProfession(Member, Profession, FlowMessage)) return false;
+    // Custom encounters can provide a different loadout catalog from the Run's stat catalog.
+    // 별도 전투는 진행 능력치와 다른 목록에서 스킬과 외형을 가져올 수 있습니다.
+    const bool bUseRunCatalog = PartyDefinition == RunState->PartyDefinition;
+    FProfessionDefinition EncounterProfession;
+    if (!bUseRunCatalog && !PartyDefinition->ResolveProfession(Member.ClassId, EncounterProfession, FlowMessage)) return false;
+    const FProfessionDefinition& Loadout = bUseRunCatalog ? Profession : EncounterProfession;
     TArray<TObjectPtr<USkillDefinitionDataAsset>> MemberSkills;
-    if (!RunState->ResolveMemberProfession(Member, Profession, FlowMessage)
-        || !PartyDefinition->ResolveMemberSkills(Member, MemberSkills, FlowMessage)
-        || !PartyDefinition->ValidateMemberAppearance(Member, FlowMessage))
-    {
-        return false;
-    }
+    if (!Loadout.ResolveMemberSkills(Member, MemberSkills, FlowMessage) || !Loadout.ValidateAppearance(Member.Appearance, FlowMessage)) return false;
     // Innate unarmed attacks must not pull an equipped archer or mage into the front row.
     // 기본 맨손 공격 때문에 원거리 무기를 장착한 궁수·마법사가 1열로 배치되지 않게 합니다.
     TArray<TObjectPtr<USkillDefinitionDataAsset>> FormationSkills;
