@@ -33,7 +33,7 @@ public:
     void StyleInset(UBorder* Panel) const;
     void StyleSlot(UBorder* Panel, bool bOccupied = false) const;
     void StyleSectionHeader(UBorder* Panel) const;
-    void StyleBackdrop(UBorder* Background) const;
+    void StyleBackdrop(UBorder* Matte, UImage* Illustration) const;
     void StyleBackgroundImage(UImage* Background) const;
     // Fills a full-screen border with the menu illustration at the main menu's aspect-preserving framing.
     // 전체 화면 Border를 메인 메뉴와 같은 비율 유지 배치의 메뉴 일러스트로 채웁니다.

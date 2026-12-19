@@ -71,6 +71,9 @@ private:
     TObjectPtr<UBorder> Backdrop;
 
     UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UImage> BackdropImage;
+
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UScaleBox> ContentFit;
 
     UPROPERTY(EditDefaultsOnly, Category = "Town")

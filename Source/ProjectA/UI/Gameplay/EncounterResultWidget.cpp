@@ -66,7 +66,7 @@ void UEncounterResultWidget::NativeOnInitialized()
 
     if (Root && Background && Background->GetParent() == Root)
     {
-        Theme.StyleBackdrop(Background);
+        Theme.StyleBackdrop(Background, BackdropImage);
         UOverlaySlot* BackgroundSlot = CastChecked<UOverlaySlot>(Background->Slot);
         BackgroundSlot->SetHorizontalAlignment(HAlign_Fill);
         BackgroundSlot->SetVerticalAlignment(VAlign_Fill);

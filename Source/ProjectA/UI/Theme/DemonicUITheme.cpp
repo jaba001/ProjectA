@@ -252,11 +252,17 @@ void UDemonicUITheme::StyleNameplate(UBorder* Panel, UTextBlock* Text, bool bFoc
     if (bFocused) Text->SetShadowOffset(FVector2D::ZeroVector);
 }
 
-void UDemonicUITheme::StyleBackdrop(UBorder* Panel) const
+void UDemonicUITheme::StyleBackdrop(UBorder* Matte, UImage* Illustration) const
 {
-    if (!Panel || !Palette) return;
-    Panel->SetBrush(Palette->Backdrop);
-    Panel->SetBrushColor(FLinearColor::White);
+    if (!Matte) return;
+    Matte->SetBrushColor(FLinearColor(0.002f, 0.01f, 0.012f));
+    if (!Illustration)
+    {
+        UE_LOG(LogProjectA, Warning, TEXT("%s에 배경 일러스트 위젯이 없습니다."), *Matte->GetPathName());
+        return;
+    }
+    StyleBackgroundImage(Illustration);
+    Illustration->SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 
 void UDemonicUITheme::StyleBackgroundImage(UImage* Background) const
@@ -272,7 +278,6 @@ void UDemonicUITheme::StyleMenuBackdrop(UWidgetTree* Tree, UBorder* Matte) const
         || !Palette) return;
     // The main menu frames this illustration as a 1680x945 page scaled to fit, so its sub-screens must not stretch it to the viewport.
     // 메인 메뉴가 이 일러스트를 1680x945 페이지로 비율을 유지해 맞추므로 하위 화면도 뷰포트에 늘려 그리지 않습니다.
-    Matte->SetBrushColor(FLinearColor(0.002f, 0.01f, 0.012f));
     Matte->SetPadding(FMargin(0.0f));
     Matte->SetHorizontalAlignment(HAlign_Fill);
     Matte->SetVerticalAlignment(VAlign_Fill);
@@ -280,8 +285,7 @@ void UDemonicUITheme::StyleMenuBackdrop(UWidgetTree* Tree, UBorder* Matte) const
     Page->SetWidthOverride(1680.0f);
     Page->SetHeightOverride(945.0f);
     UImage* Illustration = Tree->ConstructWidget<UImage>();
-    StyleBackgroundImage(Illustration);
-    Illustration->SetVisibility(ESlateVisibility::HitTestInvisible);
+    StyleBackdrop(Matte, Illustration);
     Page->SetContent(Illustration);
     UScaleBox* Fit = Tree->ConstructWidget<UScaleBox>();
     Fit->SetStretch(EStretch::ScaleToFit);

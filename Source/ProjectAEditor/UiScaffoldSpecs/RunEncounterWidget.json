@@ -9,6 +9,9 @@
 	"widgets": [
 		{ "name": "EncounterRoot", "type": "Overlay", "parent": "" },
 		{ "name": "Backdrop", "type": "Border", "parent": "EncounterRoot", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true },
+		{ "name": "BackdropFit", "type": "ScaleBox", "parent": "Backdrop", "padding": [0, 0, 0, 0] },
+		{ "name": "BackdropPage", "type": "SizeBox", "parent": "BackdropFit", "widthOverride": 1680, "heightOverride": 945 },
+		{ "name": "BackdropImage", "type": "Image", "parent": "BackdropPage", "bind": true, "horizontalAlignment": "Fill", "verticalAlignment": "Fill" },
 		{ "name": "TownClickCatcher", "type": "Border", "parent": "EncounterRoot", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true, "color": [0, 0, 0, 0] },
 		{ "name": "TownLabelCanvas", "type": "CanvasPanel", "parent": "EncounterRoot", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true },
 		{ "name": "TownHeading", "type": "Border", "parent": "EncounterRoot", "verticalAlignment": "Top", "padding": [0, 16, 0, 0], "bind": true, "collapsed": true },

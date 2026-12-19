@@ -25,6 +25,9 @@
 			"horizontalAlignment": "Fill",
 			"verticalAlignment": "Fill"
 		},
+		{ "name": "BackdropFit", "type": "ScaleBox", "parent": "Background", "padding": [0, 0, 0, 0] },
+		{ "name": "BackdropPage", "type": "SizeBox", "parent": "BackdropFit", "widthOverride": 1680, "heightOverride": 945 },
+		{ "name": "BackdropImage", "type": "Image", "parent": "BackdropPage", "bind": true, "horizontalAlignment": "Fill", "verticalAlignment": "Fill" },
 		{
 			"name": "ContentBox",
 			"type": "VerticalBox",

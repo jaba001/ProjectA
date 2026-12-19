@@ -83,7 +83,7 @@ void URunEncounterWidget::NativeOnInitialized()
     const UDemonicUITheme& Theme = UDemonicUITheme::Get();
     UOverlay* Root = CastChecked<UOverlay>(WidgetTree->RootWidget);
     Root->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-    Theme.StyleBackdrop(Backdrop);
+    Theme.StyleBackdrop(Backdrop, BackdropImage);
     TownClickCatcher->SetVisibility(ESlateVisibility::Collapsed);
     TownLabelCanvas->SetVisibility(ESlateVisibility::Collapsed);
     UClass* PlateClass = LoadClass<UTownNameplate>(nullptr, TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_TownNameplate.WBP_TownNameplate_C"));

@@ -6,6 +6,7 @@
 #include "RunMapWidget.generated.h"
 
 class UHorizontalBox;
+class UImage;
 class UTextBlock;
 class UVerticalBox;
 class UBorder;
@@ -45,6 +46,9 @@ public:
 
 protected:
     virtual void NativeOnInitialized() override;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UImage> BackdropImage;
 
     UPROPERTY(meta = (BindWidgetOptional))
     TObjectPtr<UTextBlock> Text_Progress;

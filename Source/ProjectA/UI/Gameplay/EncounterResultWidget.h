@@ -44,6 +44,9 @@ protected:
     virtual FReply NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 
     UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UImage> BackdropImage;
+
+    UPROPERTY(meta = (BindWidgetOptional))
     TObjectPtr<UTextBlock> Text_Result;
 
     UPROPERTY(meta = (BindWidgetOptional))
