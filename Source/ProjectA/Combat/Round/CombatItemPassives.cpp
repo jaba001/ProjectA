@@ -24,6 +24,34 @@ namespace CombatItemPassives
         }
     }
 
+    bool FState::CanFreeze(double Now) const
+    {
+        return Now >= FreezeReady && Now >= ControlReady;
+    }
+
+    bool FState::TryApplyControl(FGameplayTag Status, bool bEquipment, double Now, float StunSeconds, float PulseSeconds)
+    {
+        const bool bFreeze = Status == Status_Frozen;
+        const bool bStun = Status == Status_Stunned;
+        const bool bConfuse = Status == Status_Confused;
+        if (bEquipment)
+        {
+            if (bFreeze && !CanFreeze(Now)) return false;
+            if (bStun && Now < ControlReady) return false;
+            if (bConfuse && Now < ConfuseReady) return false;
+        }
+        if ((bStun || bConfuse)
+            && Use("ControlGuard", Now)) return false;
+        if (bConfuse) ConfuseReady = Now + ConfusionIntervalSeconds;
+        if (bFreeze) FreezeReady = Now + FreezeIntervalSeconds;
+        if (bFreeze || bStun)
+        {
+            ControlHitUntil = Now + 4.0;
+            ControlReady = Now + (bStun ? StunSeconds : PulseSeconds) + ControlRecoverySeconds;
+        }
+        return true;
+    }
+
     bool FState::ConfirmEvade(int32 CasterId, bool bProjectile, double Now)
     {
         if (CasterId == INDEX_NONE || Now < CounterReady) return false;

@@ -1,7 +1,8 @@
+#include "Tests/ProjectATestWorld.h"
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
-#include "Tests/ProjectATestWorld.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FProjectATestWorldLifetimeTest, "ProjectA.Tests.WorldContextLifetime", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

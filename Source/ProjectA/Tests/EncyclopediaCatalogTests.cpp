@@ -76,6 +76,11 @@ bool FEncyclopediaAutoBattleTextTest::RunTest(const FString& Parameters)
     // 발동 중에 다시 부여된 빙결·혼란은 대상을 풀어 주지 않고 펄스 1회만큼 이어집니다.
     TestTrue(TEXT("A freeze applied again while frozen extends by one pulse"), FindBody(EEncyclopediaCategory::Statuses, TEXT("빙결")).Contains(TEXT("5초 더 이어집니다")));
     TestTrue(TEXT("A confusion applied again while confused extends by one pulse"), FindBody(EEncyclopediaCategory::Statuses, TEXT("혼란")).Contains(TEXT("5초 더 이어집니다")));
+    const FString Freeze = FindBody(EEncyclopediaCategory::Statuses, TEXT("빙결"));
+    const FString Stun = FindBody(EEncyclopediaCategory::Statuses, TEXT("스턴"));
+    TestTrue(TEXT("장비 전투의 빙결 간격을 표시한다"), Freeze.Contains(TEXT("최소 9초")));
+    TestTrue(TEXT("빙결과 스턴에 설정값을 반영한 공통 제한을 표시한다"), Freeze.Contains(TEXT("빙결이 적중한 뒤 8초")) && Stun.Contains(TEXT("스턴이 적중한 뒤 5초")));
+    TestTrue(TEXT("장비 전투의 혼란 간격을 표시한다"), FindBody(EEncyclopediaCategory::Statuses, TEXT("혼란")).Contains(TEXT("혼란 적중 후 6초")));
     TestTrue(TEXT("Chill lasts its pulse count from the next pulse"), FindBody(EEncyclopediaCategory::Statuses, TEXT("냉각")).Contains(TEXT("펄스 4회(20초)")));
     // A duration of N boundaries is removed by the (N + 1)th pulse after the hit.
     // 지속시간 N은 부여 후 (N + 1)번째 펄스에 제거됩니다.

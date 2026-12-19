@@ -8,6 +8,10 @@ namespace CombatItemPassives
 {
     using RunItemPassives::FRule;
 
+    inline constexpr double FreezeIntervalSeconds = 9.0;
+    inline constexpr double ConfusionIntervalSeconds = 6.0;
+    inline constexpr double ControlRecoverySeconds = 3.0;
+
     struct FActivation
     {
         int32 Count = 0;
@@ -129,6 +133,8 @@ namespace CombatItemPassives
         bool bProjectileThreat = false;
 
         void Equip(const FGameplayTagContainer& ItemTags);
+        bool CanFreeze(double Now) const;
+        bool TryApplyControl(FGameplayTag Status, bool bEquipment, double Now, float StunSeconds, float PulseSeconds);
         bool ConfirmEvade(int32 CasterId, bool bProjectile, double Now);
         bool Has(FName Effect) const;
         float Amount(FName Effect) const;

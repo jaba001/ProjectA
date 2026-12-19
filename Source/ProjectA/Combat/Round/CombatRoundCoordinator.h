@@ -101,6 +101,7 @@ private:
     friend class FCombatEquipmentMovementTest;
     friend class FCombatAutoTacticsTest;
     friend class FCombatLethalEquipmentTest;
+    friend class FCombatStatusDamageOrderTest;
     friend class FCombatEquippedCatalogTest;
 #endif
     struct FActionRuntime

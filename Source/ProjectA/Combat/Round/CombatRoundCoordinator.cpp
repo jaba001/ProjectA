@@ -1999,8 +1999,7 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         ApplyStatusesFromHit(Index, HitSkill, SourceIndex);
         if (bEquipment
             && Passives[SourceIndex].Has("Freeze")
-            && Passives[Index].FreezeReady <= SimulationTime
-            && Passives[Index].ControlReady <= SimulationTime
+            && Passives[Index].CanFreeze(SimulationTime)
             && HitSkill.StatusApplications.ContainsByPredicate([](const auto& App) { return App.Status == ProjectACombatTags::Status_Chilled; }))
         {
             const int32 Cold = CombatStatusRules::GetValue(Entry.Statuses, ProjectACombatTags::Status_Chilled);
@@ -2044,25 +2043,11 @@ void ACombatRoundCoordinator::ApplyStatusesFromHit(int32 Index, const FCombatRou
         if (bAutoBattle && Passives.IsValidIndex(Index))
         {
             auto& D = Passives[Index];
-            const bool bFreeze = Status == ProjectACombatTags::Status_Frozen;
-            const bool bStun = Status == ProjectACombatTags::Status_Stunned;
-            const bool bConfuse = Status == ProjectACombatTags::Status_Confused;
             const bool bGear = Skill.Variant.UnitId != INDEX_NONE
                 || !D.Tags.IsEmpty()
                 || (Passives.IsValidIndex(SourceIndex)
                     && !Passives[SourceIndex].Tags.IsEmpty());
-            if (bGear
-                && (bFreeze
-                    || bStun)
-                && SimulationTime < D.ControlReady) continue;
-            if (bGear
-                && ((bFreeze
-                        && SimulationTime < D.FreezeReady)
-                    || (bConfuse
-                        && SimulationTime < D.ConfuseReady))) continue;
-            if ((bStun
-                    || bConfuse)
-                && D.Use("ControlGuard", SimulationTime)) continue;
+            if (!D.TryApplyControl(Status, bGear, SimulationTime, StunSeconds, StatusPulseSeconds)) continue;
             if (Passives.IsValidIndex(SourceIndex))
             {
                 const int32 InstigatorId = View.Units[SourceIndex].UnitId;
@@ -2071,10 +2056,6 @@ void ACombatRoundCoordinator::ApplyStatusesFromHit(int32 Index, const FCombatRou
                 if (Status == ProjectACombatTags::Status_Poisoned && !CombatStatusRules::Has(Entry.Statuses, Status)) D.bKeepPoison = false;
                 if (Status == ProjectACombatTags::Status_Poisoned && Passives[SourceIndex].UseOnTarget("PoisonHold", Entry.UnitId, SimulationTime)) D.bKeepPoison = true;
             }
-            if (bFreeze || bStun) D.ControlHitUntil = SimulationTime + 4.0;
-            if (bFreeze) D.FreezeReady = SimulationTime + 9.0;
-            if (bConfuse) D.ConfuseReady = SimulationTime + 6.0;
-            if (bStun || bFreeze) D.ControlReady = SimulationTime + (bStun ? StunSeconds : StatusPulseSeconds) + 3.0;
         }
         if (Status == ProjectACombatTags::Status_Stunned)
         {
@@ -2193,8 +2174,11 @@ void ACombatRoundCoordinator::ApplyRoundEndStatuses()
                 CombatStatusRules::AddValueStatus(Entry.Statuses, Tick.Status, 1, StatusTuning);
             }
             ApplyStatusDamage(Index, nullptr, Tick.Status, static_cast<float>(Tick.Amount));
+            // Death clears all statuses. A later tick in the same pulse must not restore poison on this unit.
+            // 사망으로 상태를 정리한 뒤 같은 펄스의 다음 피해에서 중독 유지 효과가 다시 적용되지 않게 합니다.
+            if (!IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive()) break;
         }
-        if (View.Units[Index].Unit && View.Units[Index].Unit->IsUnitAlive()) CombatStatusRules::SyncOwnedTags(Entry.Unit, Entry.Statuses);
+        if (IsValid(Entry.Unit) && Entry.Unit->IsUnitAlive()) CombatStatusRules::SyncOwnedTags(Entry.Unit, Entry.Statuses);
     }
 }
 

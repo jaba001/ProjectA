@@ -4,6 +4,7 @@
 #include "AbilitySystemComponent.h"
 #include "Combat/Library/CombatEffectLibrary.h"
 #include "Combat/Round/CombatRoundCoordinator.h"
+#include "Combat/Round/CombatStatusRules.h"
 #include "Tests/ProjectATestWorld.h"
 #include "GAS/Attribute/AS_Unit.h"
 #include "GAS/CombatGameplayTags.h"
@@ -74,6 +75,43 @@ bool FCombatLethalEquipmentTest::RunTest(const FString& Parameters)
         Coordinator->CleanupUnits();
         TestFalse(TEXT("전투 종료 시 생존 판정 연결 해제"), Attributes->OnLethalDamage.IsBound());
     }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatStatusDamageOrderTest, "ProjectA.Combat.Effects.LethalBurnBeforePoison", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatStatusDamageOrderTest::RunTest(const FString& Parameters)
+{
+    CombatSupportEffectTests::FScopedWorld Scope;
+    if (!Scope.World) return false;
+    ACombatRoundCoordinator* Coordinator = Scope.World->SpawnActor<ACombatRoundCoordinator>();
+    if (!TestNotNull(TEXT("전투 조정자"), Coordinator)) return false;
+    Coordinator->bAutoBattle = true;
+    Coordinator->View.Phase = ECombatRoundPhase::Resolving;
+    for (const int32 Burn : {200, 10})
+    {
+        APlayerUnit* Target = Scope.SpawnUnit();
+        if (!TestNotNull(TEXT("화상과 중독에 걸릴 대상"), Target)) return false;
+        FCombatRoundUnitView& Entry = Coordinator->View.Units.AddDefaulted_GetRef();
+        Entry.Unit = Target;
+        Entry.UnitId = Coordinator->View.Units.Num();
+        Entry.HP = 100.f;
+        CombatStatusRules::AddValueStatus(Entry.Statuses, ProjectACombatTags::Status_Burning, Burn, Coordinator->StatusTuning);
+        CombatStatusRules::AddValueStatus(Entry.Statuses, ProjectACombatTags::Status_Poisoned, 1, Coordinator->StatusTuning);
+        CombatStatusRules::SyncOwnedTags(Target, Entry.Statuses);
+    }
+    Coordinator->ResetAutoBattleRuntime();
+    for (CombatItemPassives::FState& Defense : Coordinator->Passives) Defense.bKeepPoison = true;
+    Coordinator->ApplyRoundEndStatuses();
+    const FCombatRoundUnitView& Dead = Coordinator->View.Units[0];
+    const FCombatRoundUnitView& Survivor = Coordinator->View.Units[1];
+    TestFalse(TEXT("첫 대상은 화상으로 사망한다"), Dead.Unit->IsUnitAlive());
+    TestTrue(TEXT("사망 후 같은 펄스의 중독 유지 효과가 상태를 되살리지 않는다"), Dead.Statuses.IsEmpty());
+    TestFalse(TEXT("사망한 대상의 중독 태그도 해제한다"), Dead.Unit->GetAbilitySystemComponent()->HasMatchingGameplayTag(ProjectACombatTags::Status_Poisoned));
+    TestEqual(TEXT("다음 대상은 화상과 중독 피해를 차례로 받는다"), Survivor.HP, 89.f);
+    TestEqual(TEXT("생존한 대상에게만 중독이 유지된다"), CombatStatusRules::GetValue(Survivor.Statuses, ProjectACombatTags::Status_Poisoned), 1);
+    TestTrue(TEXT("생존한 대상의 중독 태그도 유지한다"), Survivor.Unit->GetAbilitySystemComponent()->HasMatchingGameplayTag(ProjectACombatTags::Status_Poisoned));
+    Coordinator->CleanupUnits();
     return true;
 }
 

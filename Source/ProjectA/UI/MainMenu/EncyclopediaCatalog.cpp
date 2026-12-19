@@ -2,6 +2,7 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Combat/Round/CombatAIPlanning.h"
+#include "Combat/Round/CombatItemPassives.h"
 #include "Combat/Round/CombatRoundTypes.h"
 #include "Combat/Round/CombatStatusRules.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
@@ -161,9 +162,10 @@ namespace
         const FText BurnFormula = FText::AsCultureInvariant(Tuning.BurnDecay == ECombatBurnDecay::HalfFloor ? TEXT("floor(B / 2)") : TEXT("max(0, floor(B / 2) - 1)"));
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "StatusRules", "상태이상의 공통 규칙"), Join({
             FText::Format(NSLOCTEXT("Encyclopedia", "StatusRulesPulse", "상태이상은 전투가 시작된 뒤 {0}초마다 오는 상태 펄스에서 처리합니다. 펄스마다 화상·중독 피해를 주고, 지속시간을 줄이고, 예약된 빙결·혼란을 시작하고, 냉각을 속도에 반영합니다. 펄스는 전투 시간에 맞춰 일정하게 오므로 상태를 부여한 직후에 올 수도 있습니다. 스턴만 펄스를 기다리지 않고 적중 즉시 적용됩니다."), Pulse),
-            NSLOCTEXT("Encyclopedia", "StatusRulesStack", "화상·중독·출혈·냉각·감전은 다시 적중하면 수치를 더합니다. 출혈·냉각·감전은 남은 지속시간도 갱신합니다. 빙결·혼란은 발동 전에 겹쳐 맞아도 펄스 1회 분량만 예약됩니다. 발동 중에 다시 맞으면 풀리지 않고 펄스 1회 분량 더 이어집니다."),
+            FText::FromString(TEXT("화상·중독·출혈·냉각·감전은 다시 적중하면 수치를 더합니다. 출혈·냉각·감전은 남은 지속시간도 갱신합니다. 빙결·혼란은 다음 펄스에 한 번만 예약됩니다. ")
+                TEXT("장비 스킬이나 장비 효과가 관여하면 빙결·스턴·혼란을 다시 걸 수 있는 시점에 제한이 있습니다.")),
             NSLOCTEXT("Encyclopedia", "StatusRulesDamage", "상태 피해는 장비의 물리 피해 감소를 받지 않으며 보호막을 먼저 소모합니다. 사망하거나 전투가 끝나면 상태를 제거합니다. 현재 별도의 정화 행동은 없습니다."),
-            NSLOCTEXT("Encyclopedia", "StatusRulesSource", "상태이상은 스킬에 실제로 설정된 부여 정보가 있어야 발생합니다. 각 스킬 항목에서 부여 여부와 수치를 확인하세요.")}));
+            FText::FromString(TEXT("상태이상은 스킬과 장비 효과로 부여할 수 있습니다. 각 스킬과 장비의 설명에서 조건과 수치를 확인하세요."))}));
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Burn", "화상"), FText::Format(NSLOCTEXT("Encyclopedia", "BurnBody", "상태 펄스마다 현재 화상 B만큼 피해를 줍니다. 이후 B를 감소시키고, 0이면 제거합니다. 같은 펄스에서는 화상을 먼저 처리하고 중독을 처리합니다.\n\n피해 = B\n다음 화상 = {0}\n\n예: 화상 10은 첫 펄스에 10의 피해를 주고, 다음 수치는 {1}입니다."), BurnFormula, FText::AsNumber(CombatStatusRules::NextBurn(10, Tuning.BurnDecay))));
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Poison", "중독"), NSLOCTEXT("Encyclopedia", "PoisonBody", "상태 펄스마다 화상 다음에 현재 중독 P만큼 피해를 줍니다. 이후 수치를 1 줄이고, 0이면 제거합니다.\n\n피해 = P\n다음 중독 = max(0, P - 1)\n\n예: 중독 3은 추가 부여가 없으면 펄스마다 3 → 2 → 1의 피해를 줍니다."));
         // A duration of N boundaries survives N pulses and is removed by the next one, the (N + 1)th after the hit.
@@ -177,9 +179,21 @@ namespace
         TArray<FCombatStatusEntry> ChillExample;
         ChillExample.Add({ProjectACombatTags::Status_Chilled, 3, 0});
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Chill", "냉각"), FText::Format(NSLOCTEXT("Encyclopedia", "ChillBody", "다음 상태 펄스부터 펄스 {0}회({1}초) 동안 속도를 낮춥니다. 전투에서 속도는 근접 스킬의 접근 이동에만 쓰이므로, 냉각된 대상은 근접 공격이 늦게 닿아 다음 행동도 늦어집니다. 스킬 충전 시간은 바뀌지 않습니다.\n\n적용 속도 = min(기본 속도, max({2}, 기본 속도 - 냉각 수치 × {3}))\n기본 속도가 최소값보다 낮아도 속도를 올리지는 않습니다.\n예: 기본 속도 10, 냉각 3이면 속도는 {4}입니다."), FText::AsNumber(Tuning.ChillRounds), FText::AsNumber(Tuning.ChillRounds * PulseSeconds), FText::AsNumber(Tuning.MinimumChilledSpeed), FText::AsNumber(Tuning.ChillSpeedPerPoint), FText::AsNumber(CombatStatusRules::ChilledSpeed(10.f, ChillExample, Tuning))));
-        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Freeze", "빙결"), FText::Format(NSLOCTEXT("Encyclopedia", "FreezeBody", "적중하면 다음 상태 펄스부터 그다음 펄스까지 {0}초 동안 새 행동을 시작하지 못합니다. 이미 접근·시전 중인 행동은 끝까지 진행하며 스킬 충전도 계속됩니다. 적중한 순간 막 시작하려던 행동이 있으면 예약하는 대신 그 행동을 취소합니다. 발동 전에 겹쳐 맞아도 봉쇄는 펄스 1회 분량만 예약됩니다. 빙결 중에 다시 맞으면 풀리지 않고, 다음 상태 펄스에서 끝나는 대신 그다음 펄스까지 {0}초 더 이어집니다. 다음 펄스가 오기 전에 여러 번 맞아도 연장은 1회뿐이며, 연장된 동안 또 맞으면 같은 방식으로 다시 이어집니다."), Pulse));
-        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Stun", "스턴"), FText::Format(NSLOCTEXT("Encyclopedia", "StunBody", "적중한 순간부터 {0}초 동안 새 행동을 시작하지 못합니다. 이미 접근·시전 중인 행동은 끝까지 진행하며 스킬 충전도 계속됩니다. 적중한 순간 막 시작하려던 행동은 취소합니다. 스턴 중에 다시 맞으면 그 시점부터 {0}초로 갱신하며 시간을 더하지는 않습니다."), FText::AsNumber(AutoBattle->GetStunSeconds())));
-        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Confusion", "혼란"), FText::Format(NSLOCTEXT("Encyclopedia", "ConfusionBody", "적중하면 다음 상태 펄스부터 그다음 펄스까지 {0}초 동안 혼란에 빠집니다. 혼란 중에 시작하는 행동은 충전이 끝난 사용 가능한 스킬과 그 스킬의 유효 대상을 무작위로 고릅니다. 고를 수 있는 스킬이나 대상이 없으면 기다립니다. 빙결과 겹치면 행동하지 못한 채 혼란도 함께 지나갑니다. 발동 전에 겹쳐 맞아도 펄스 1회 분량만 예약됩니다. 혼란 중에 다시 맞으면 풀리지 않고, 다음 상태 펄스에서 끝나는 대신 그다음 펄스까지 {0}초 더 이어집니다. 다음 펄스가 오기 전에 여러 번 맞아도 연장은 1회뿐이며, 연장된 동안 또 맞으면 같은 방식으로 다시 이어집니다."), Pulse));
+        const FText SharedControl = FText::Format(FText::FromString(TEXT("장비 스킬이나 장비 효과가 관여하면 빙결과 스턴에 공통 제한이 생깁니다. ")
+            TEXT("빙결이 적중한 뒤 {0}초, 스턴이 적중한 뒤 {1}초 동안 두 상태를 모두 다시 걸 수 없습니다.")),
+            FText::AsNumber(PulseSeconds + CombatItemPassives::ControlRecoverySeconds), FText::AsNumber(AutoBattle->GetStunSeconds() + CombatItemPassives::ControlRecoverySeconds));
+        const FText Extension = FText::Format(FText::FromString(TEXT("발동 전에 여러 번 걸려도 한 번만 예약됩니다. 발동 중에 다시 적용되면 {0}초 더 이어집니다. 펄스마다 한 번만 연장됩니다.")), Pulse);
+        Add(Entries, Category, FText::FromString(TEXT("빙결")), Join({
+            FText::Format(FText::FromString(TEXT("다음 상태 펄스부터 {0}초 동안 새 행동을 시작할 수 없습니다. 막 시작하려던 행동이 있으면 그 행동을 취소하고 빙결을 소모합니다. 이미 시작한 접근·시전과 스킬 충전은 계속됩니다.")), Pulse),
+            Extension, SharedControl,
+            FText::Format(FText::FromString(TEXT("장비 전투에서는 공통 제한이 끝나도 빙결 적중 후 최소 {0}초가 지나야 다시 빙결시킬 수 있습니다.")), FText::AsNumber(CombatItemPassives::FreezeIntervalSeconds))}));
+        Add(Entries, Category, FText::FromString(TEXT("스턴")), Join({
+            FText::Format(FText::FromString(TEXT("적중 즉시 막 시작하려던 행동을 취소하고 {0}초 동안 새 행동을 막습니다. 이미 시작한 접근·시전과 스킬 충전은 계속됩니다. ")
+                TEXT("스턴이 다시 적용되면 그때부터 {0}초로 갱신합니다.")), FText::AsNumber(AutoBattle->GetStunSeconds())), SharedControl}));
+        Add(Entries, Category, FText::FromString(TEXT("혼란")), Join({
+            FText::Format(FText::FromString(TEXT("다음 상태 펄스부터 {0}초 동안 충전이 끝난 스킬과 유효한 대상을 무작위로 고릅니다. 사용할 스킬이나 대상이 없으면 기다립니다. 빙결과 겹치면 행동하지 못한 채 혼란도 함께 지나갑니다.")), Pulse),
+            Extension,
+            FText::Format(FText::FromString(TEXT("장비 스킬이나 장비 효과가 관여하면 혼란 적중 후 {0}초가 지나야 다시 혼란을 걸 수 있습니다.")), FText::AsNumber(CombatItemPassives::ConfusionIntervalSeconds))}));
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Shock", "감전"), FText::Format(
             NSLOCTEXT("Encyclopedia", "ShockBody", "{0}번째 상태 펄스 전에 직접 피해를 받으면 감전이 소모됩니다. 피격 순간 대상과 그 중심에서 수평 반경 {1}m 이내인 같은 팀 유닛에게 감전 수치만큼 번개 피해를 한 번씩 줍니다. 회복·보호막·감전 피해로는 발동하지 않습니다."),
             FText::AsNumber(Tuning.ShockRounds + 1), FText::AsNumber(CombatStatusRules::ShockRadiusCm / 100.0)));
