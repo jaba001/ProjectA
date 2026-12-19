@@ -448,6 +448,29 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("직격 방어 보호막"), Hero->GetAttributeSet()->GetShield(), 25.f);
     TestTrue(TEXT("후속 GAS 피해 적용"), UCombatEffectLibrary::ApplyDamageToUnit(Enemy, Hero, UGE_Damage::StaticClass(), 275.f));
     TestFalse(TEXT("직격과 부가 피해에 서로 다른 생존 장비를 중복 발동하지 않음"), Hero->IsUnitAlive());
+
+    AUnitBase* Victim = Fixture.Spawn();
+    AUnitBase* Neighbor = Fixture.Spawn();
+    if (!TestNotNull(TEXT("직격 대상"), Victim) || !TestNotNull(TEXT("방전 대상"), Neighbor)) return false;
+    Neighbor->UnitIndex = 3;
+    if (!TestTrue(TEXT("화상 전파 장비와 대상 준비"), Fixture.Wear(Enemy, {TEXT("Common_Acc_Cinder")}) && Fixture.Wear(Victim, {TEXT("Weapon_Dagger_White")})
+        && Begin(Victim, Neighbor))) return false;
+    FCombatRoundSkill Debuffs;
+    Add(Debuffs, Status_Bleeding, 2);
+    Add(Debuffs, Status_Burning, 3);
+    Add(Debuffs, Status_Shocked, 4);
+    Round->ApplyStatusesFromHit(0, Debuffs, 1);
+    UAbilitySystemComponent* VictimASC = Victim->GetAbilitySystemComponent();
+    if (!TestTrue(TEXT("피격 전 출혈 태그"), VictimASC->HasMatchingGameplayTag(Status_Bleeding))) return false;
+    TestTrue(TEXT("상태 보유 중 치명적 직격"), Impact(1, 0, Lethal, 1.0));
+    TestFalse(TEXT("직격으로 사망"), Victim->IsUnitAlive());
+    TestEqual(TEXT("주변 아군에 한 번만 방전"), Neighbor->GetAttributeSet()->GetHP(), 246.f);
+    TestEqual(TEXT("사망 직전의 화상 전파"), CombatStatusRules::GetValue(Round->View.Units[2].Statuses, Status_Burning), 6);
+    TestTrue(TEXT("직격 사망 직후 상태 목록 정리"), Round->View.Units[0].Statuses.IsEmpty());
+    for (const FGameplayTag Status : {Status_Bleeding.GetTag(), Status_Burning.GetTag(), Status_Shocked.GetTag()})
+    {
+        TestFalse(Status.ToString(), VictimASC->HasMatchingGameplayTag(Status));
+    }
     Round->CleanupUnits();
     return true;
 }

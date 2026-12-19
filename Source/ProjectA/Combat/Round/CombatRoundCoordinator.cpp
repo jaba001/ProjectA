@@ -1981,6 +1981,9 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
             }
         }
     }
+    // Resolve burn spread and shock discharge before removing the dead unit's remaining statuses and GAS tags.
+    // 화상 전파와 감전 방전을 마친 뒤 사망한 유닛의 남은 상태와 GAS 태그를 정리합니다.
+    else if (!Entry.Statuses.IsEmpty()) ClearStatuses(Index);
 }
 
 bool ACombatRoundCoordinator::IsPlanLocked(int32 Index) const
