@@ -26,7 +26,7 @@ bool UOpponentSnapshotCatalogDataAsset::ResolveSkills(const FPartySnapshotMember
     TSet<FPrimaryAssetId> AssetIds;
     if (!UnitDataRules::IsValidSkillCount(Member.SkillIds.Num(), true))
     {
-        OutError = NSLOCTEXT("Snapshot", "SkillCount", "Snapshot requires at least one ordered skill. / Snapshot에 순서가 있는 스킬이 한 개 이상 필요합니다.");
+        OutError = FText::FromString(TEXT("상대 파티원에게 스킬이 하나 이상 필요합니다."));
         return false;
     }
     for (FName SkillId : Member.SkillIds)
@@ -39,7 +39,7 @@ bool UOpponentSnapshotCatalogDataAsset::ResolveSkills(const FPartySnapshotMember
         USkillDefinitionDataAsset* Skill = Skills.FindRef(SkillId);
         if (!IsValid(Skill))
         {
-            OutError = FText::Format(NSLOCTEXT("Snapshot", "UnknownSkill", "Unsupported or duplicate skill: {0}. / 미지원 또는 중복 스킬: {0}."), FText::FromName(SkillId));
+            OutError = FText::Format(FText::FromString(TEXT("지원하지 않거나 중복된 상대 스킬입니다. ({0})")), FText::FromName(SkillId));
             return false;
         }
         FCombatRoundSkill RoundSkill;
@@ -48,13 +48,13 @@ bool UOpponentSnapshotCatalogDataAsset::ResolveSkills(const FPartySnapshotMember
         // Snapshot 스킬 슬롯에는 소모품 재고와 차감 계약이 없습니다.
         if (RunRecoveryRules::IsConsumable(RoundSkill))
         {
-            OutError = NSLOCTEXT("Snapshot", "UnsupportedConsumable", "소모품은 재고가 없는 상대 Snapshot의 일반 스킬로 사용할 수 없습니다.");
+            OutError = FText::FromString(TEXT("상대 파티는 소모품을 일반 스킬로 사용할 수 없습니다."));
             return false;
         }
         const FPrimaryAssetId AssetId = Skill->GetPrimaryAssetId();
         if (AssetIds.Contains(AssetId))
         {
-            OutError = FText::Format(NSLOCTEXT("Snapshot", "DuplicateSkillAsset", "Catalog identifiers resolve to the same skill asset: {0}. / 카탈로그 식별자가 동일한 스킬 에셋을 가리킵니다: {0}."), FText::FromName(SkillId));
+            OutError = FText::Format(FText::FromString(TEXT("상대 파티원에게 같은 스킬이 두 번 지정되었습니다. ({0})")), FText::FromName(SkillId));
             return false;
         }
         // Snapshot aliases cannot duplicate one skill, while distinct round data may share a legacy ability class.
@@ -79,7 +79,7 @@ bool UOpponentSnapshotCatalogDataAsset::ValidateForEncounter(const FPartySnapsho
     FSnapshotItemCatalog* SharedCatalog = ItemCatalog ? ItemCatalog : &OwnCatalog;
     if (ContentVersion <= 0 || Snapshot.ContentVersion != ContentVersion)
     {
-        OutError = NSLOCTEXT("Snapshot", "ContentVersion", "Snapshot content version is incompatible. / Snapshot 콘텐츠 버전이 호환되지 않습니다.");
+        OutError = FText::FromString(TEXT("저장된 상대 파티와 현재 게임의 콘텐츠 버전이 다릅니다."));
         return false;
     }
     for (const FPartySnapshotMember& Member : Snapshot.Members)
@@ -87,7 +87,7 @@ bool UOpponentSnapshotCatalogDataAsset::ValidateForEncounter(const FPartySnapsho
         const TSubclassOf<AEnemyUnit> EnemyClass = EnemyClasses.FindRef(Member.ClassId);
         if (!UnitDataRules::IsUsableClass(EnemyClass.Get()))
         {
-            OutError = FText::Format(NSLOCTEXT("Snapshot", "UnknownClass", "Unknown opponent class: {0}. / 알 수 없는 상대 직업: {0}."), FText::FromName(Member.ClassId));
+            OutError = FText::Format(FText::FromString(TEXT("알 수 없는 상대 직업입니다. ({0})")), FText::FromName(Member.ClassId));
             return false;
         }
         const AEnemyUnit* Defaults = EnemyClass->GetDefaultObject<AEnemyUnit>();
@@ -105,12 +105,17 @@ bool UOpponentSnapshotCatalogDataAsset::ValidateForEncounter(const FPartySnapsho
         // 후속 사용자 전술을 조용히 무시해 다른 상대 빌드가 생성되지 않도록 합니다.
         if (!Member.TacticsId.IsNone())
         {
-            OutError = NSLOCTEXT("Snapshot", "UnsupportedBuild", "Custom tactics are not supported yet. / 사용자 전술은 아직 지원하지 않습니다.");
+            OutError = FText::FromString(TEXT("사용자 지정 전술은 아직 지원하지 않습니다."));
             return false;
         }
-        if (Member.Stats.CurrentHP <= 0.0f || Member.FormationSlot < 0 || Member.FormationSlot >= FormationSlotCount)
+        if (Member.Stats.CurrentHP <= 0.0f)
         {
-            OutError = NSLOCTEXT("Snapshot", "InvalidPlacement", "Opponent requires positive HP and a valid arena formation slot. / 상대에게 양수 HP와 유효한 아레나 배치 슬롯이 필요합니다.");
+            OutError = FText::FromString(TEXT("상대 파티에 체력이 남아 있지 않은 파티원이 있습니다."));
+            return false;
+        }
+        if (Member.FormationSlot < 0 || Member.FormationSlot >= FormationSlotCount)
+        {
+            OutError = FText::FromString(TEXT("상대 파티원의 배치 위치가 전장 범위를 벗어났습니다."));
             return false;
         }
         FSnapshotResolvedBuild Build;

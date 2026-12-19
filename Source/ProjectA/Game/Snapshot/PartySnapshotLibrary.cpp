@@ -73,12 +73,12 @@ bool UPartySnapshotLibrary::ValidateSnapshot(const FPartySnapshot& Snapshot, FTe
     OutError = FText::GetEmpty();
     if (Snapshot.SchemaVersion != 1)
     {
-        OutError = NSLOCTEXT("PartySnapshot", "SchemaVersion", "지원하지 않는 Snapshot 저장 버전입니다. v1 데이터가 필요합니다.");
+        OutError = FText::FromString(TEXT("지원하지 않는 상대 파티 저장 버전입니다. 버전 1이 필요합니다."));
         return false;
     }
     if (Snapshot.ContentVersion < 1 || !IsStableIdentifier(Snapshot.SnapshotId) || Snapshot.Members.Num() < 1 || Snapshot.Members.Num() > 4)
     {
-        OutError = NSLOCTEXT("PartySnapshot", "Header", "Snapshot 식별자, 콘텐츠 버전 또는 파티 인원수가 올바르지 않습니다.");
+        OutError = FText::FromString(TEXT("상대 파티의 식별자, 콘텐츠 버전 또는 인원수가 올바르지 않습니다."));
         return false;
     }
 
@@ -127,7 +127,7 @@ bool UPartySnapshotLibrary::ValidateSnapshot(const FPartySnapshot& Snapshot, FTe
         }
         if (Member.SkillIds.ContainsByPredicate([](FName SkillId) { return RunContentMigration::IsRemovedSkillId(SkillId); }))
         {
-            OutError = NSLOCTEXT("PartySnapshot", "RemovedSkill", "삭제된 스킬을 새 Snapshot에 포함할 수 없습니다.");
+            OutError = FText::FromString(TEXT("삭제된 스킬은 상대 파티에 저장할 수 없습니다."));
             return false;
         }
         // A mirror can wear two copies of one dagger. Their slot tags must still be distinct.
@@ -225,7 +225,7 @@ bool UPartySnapshotLibrary::SaveSnapshot(FName SlotId, const FPartySnapshot& Sna
     const FString SlotName = GetSaveSlotName(SlotId);
     if (SlotName.IsEmpty())
     {
-        OutError = NSLOCTEXT("PartySnapshot", "Slot", "Snapshot 슬롯은 영문, 숫자, 밑줄로 이루어진 1~64자 식별자가 필요합니다.");
+        OutError = FText::FromString(TEXT("상대 파티 저장 슬롯 이름은 영문, 숫자, 밑줄로 1~64자까지 지정할 수 있습니다."));
         return false;
     }
     if (!ValidateSnapshot(Snapshot, OutError))
@@ -242,7 +242,7 @@ bool UPartySnapshotLibrary::SaveSnapshot(FName SlotId, const FPartySnapshot& Sna
             return true;
         }
     }
-    OutError = NSLOCTEXT("PartySnapshot", "Write", "상대 파티 Snapshot을 저장하지 못했습니다.");
+    OutError = FText::FromString(TEXT("상대 파티를 저장하지 못했습니다."));
     return false;
 }
 
@@ -252,19 +252,19 @@ bool UPartySnapshotLibrary::LoadSnapshot(FName SlotId, FPartySnapshot& OutSnapsh
     const FString SlotName = GetSaveSlotName(SlotId);
     if (SlotName.IsEmpty())
     {
-        OutError = NSLOCTEXT("PartySnapshot", "Slot", "Snapshot 슬롯은 영문, 숫자, 밑줄로 이루어진 1~64자 식별자가 필요합니다.");
+        OutError = FText::FromString(TEXT("상대 파티 저장 슬롯 이름은 영문, 숫자, 밑줄로 1~64자까지 지정할 수 있습니다."));
         return false;
     }
     if (!UGameplayStatics::DoesSaveGameExist(SlotName, 0))
     {
-        OutError = NSLOCTEXT("PartySnapshot", "Missing", "저장된 상대 파티 Snapshot이 없습니다.");
+        OutError = FText::FromString(TEXT("저장된 상대 파티가 없습니다."));
         return false;
     }
 
     const UPartySnapshotSaveGame* Save = Cast<UPartySnapshotSaveGame>(UGameplayStatics::LoadGameFromSlot(SlotName, 0));
     if (!Save)
     {
-        OutError = NSLOCTEXT("PartySnapshot", "Read", "상대 파티 Snapshot을 불러오지 못했거나 저장 형식이 올바르지 않습니다.");
+        OutError = FText::FromString(TEXT("상대 파티를 불러오지 못했거나 저장 형식이 올바르지 않습니다."));
         return false;
     }
     // Remove retired identifiers from a candidate without rewriting the original opponent save.

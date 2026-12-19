@@ -112,13 +112,13 @@ bool ACombatArena::ApplyEnvironmentVisuals(FName ArenaId, FText& OutError)
     }
     const FCombatArenaEnvironmentProfile* Profile = CombatArenaEnvironment::Find(ArenaId);
     UWorld* World = GetWorld();
-    OutError = NSLOCTEXT("CombatArenaEnvironment", "MissingRegion", "통합 Gameplay에서 선택한 지역 장식과 중앙 전장을 찾을 수 없습니다.");
+    OutError = FText::FromString(TEXT("선택한 지역의 전장을 찾을 수 없습니다."));
     if (!Profile || !World) return false;
     const TSoftClassPtr<AActor>* Template = EnvironmentTemplates.Find(ArenaId);
     UClass* VisualClass = Template ? Template->LoadSynchronous() : nullptr;
     if (!VisualClass)
     {
-        OutError = NSLOCTEXT("CombatArenaEnvironment", "MissingBakedEnvironment", "구운 전투장 Blueprint가 없습니다. Arena의 EnvironmentTemplates와 에디터 굽기 결과를 확인하세요.");
+        OutError = FText::FromString(TEXT("선택한 지역의 전장 정보가 없습니다."));
         UE_LOG(LogProjectA, Warning, TEXT("[CombatArena] Missing baked environment %s / 구운 전투장 누락"), *ArenaId.ToString());
         return false;
     }
@@ -158,7 +158,7 @@ bool ACombatArena::PrepareArena(FText& OutError)
 {
     if (!IsValid(Grid))
     {
-        OutError = NSLOCTEXT("CombatArenaText", "M_8D9368AD", "Arena Grid is not configured. / 아레나 Grid를 지정하세요.");
+        OutError = FText::FromString(TEXT("전장에 유닛을 배치할 격자가 없습니다."));
         return false;
     }
     if (Grid->TileMap.IsEmpty())
@@ -167,7 +167,8 @@ bool ACombatArena::PrepareArena(FText& OutError)
     }
     if (Grid->TileMap.IsEmpty())
     {
-        OutError = NSLOCTEXT("CombatArenaText", "M_E2B12843", "Grid generation failed. Check TileClass. / TileClass를 확인하세요.");
+        UE_LOG(LogProjectA, Display, TEXT("[CombatArena] Grid generation failed. Check TileClass on %s."), *GetNameSafe(Grid));
+        OutError = FText::FromString(TEXT("전장에 유닛을 배치할 칸을 만들지 못했습니다."));
         return false;
     }
     Grid->ClearOccupancy();

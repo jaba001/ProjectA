@@ -104,10 +104,12 @@ bool FOpponentSnapshotCatalogValidationTest::RunTest(const FString& Parameters)
     Candidate.Members[0].Stats.CurrentHP = 0.0f;
     TestTrue(TEXT("Storage can preserve a defeated party member"), UPartySnapshotLibrary::ValidateSnapshot(Candidate, Error));
     TestFalse(TEXT("Zero HP cannot spawn a living opponent"), Fixture.Catalog->ValidateForEncounter(Candidate, 4, Error));
+    TestTrue(TEXT("쓰러진 상대의 출전 거절 사유로 체력을 안내한다"), Error.ToString().Contains(TEXT("체력")));
     Candidate = Fixture.Snapshot;
     Candidate.Members[0].FormationSlot = -1;
     TestFalse(TEXT("Negative formation cannot execute"), Fixture.Catalog->ValidateForEncounter(Candidate, 4, Error));
     TestFalse(TEXT("A formation index equal to arena slot count cannot execute"), Fixture.Catalog->ValidateForEncounter(Fixture.Snapshot, 2, Error));
+    TestTrue(TEXT("전장 범위를 벗어난 경우 배치 오류를 안내한다"), Error.ToString().Contains(TEXT("배치 위치")));
     TestFalse(TEXT("An arena with no slots cannot execute"), Fixture.Catalog->ValidateForEncounter(Fixture.Snapshot, 0, Error));
     Candidate = Fixture.Snapshot;
     Candidate.Members[0].FormationSlot = 3;

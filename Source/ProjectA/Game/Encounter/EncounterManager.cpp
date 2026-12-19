@@ -210,9 +210,11 @@ bool AEncounterManager::CompletePreparation(bool bBackground)
         || !RunState
         || RunState->GetPhase() != ERunPhase::Preparing) return false;
     if (!ValidateManagedExecution(FlowMessage)) return FailPreparation(FlowMessage);
-    if (!Arena || !CombatManager || !PartyDefinition)
+    if (!Arena || !CombatManager
+        || !PartyDefinition)
     {
-        return FailPreparation(NSLOCTEXT("EncounterManagerText", "M_A2B4F756", "Gameplay setup is incomplete. Check Arena and PartyDefinition. / Gameplay 설정을 확인하세요."));
+        UE_LOG(LogProjectA, Display, TEXT("[EncounterSetup] Arena=%s CombatManager=%s PartyDefinition=%s"), *GetNameSafe(Arena), *GetNameSafe(CombatManager), *GetNameSafe(PartyDefinition));
+        return FailPreparation(FText::FromString(TEXT("전장 또는 파티 정보가 없어 전투를 준비할 수 없습니다.")));
     }
     TRACE_CPUPROFILER_EVENT_SCOPE(ProjectA_EncounterEntry);
     const double EntryStarted = FPlatformTime::Seconds();
@@ -233,7 +235,7 @@ bool AEncounterManager::CompletePreparation(bool bBackground)
         // Tiers added by a lost PvP repeat the last group.
         // 진 PvP로 늘어난 구간은 마지막 묶음을 반복합니다.
         const int32 GroupIndex = Target.GetGroupIndex(CombatIndex);
-        if (!Target.Groups.IsValidIndex(GroupIndex)) return FailPreparation(NSLOCTEXT("TargetRun", "MissingGroup", "목표 Run의 전투 묶음이 없습니다."));
+        if (!Target.Groups.IsValidIndex(GroupIndex)) return FailPreparation(FText::FromString(TEXT("현재 구간의 전투 정보가 없습니다.")));
         Definition = NewObject<UEncounterDefinitionDataAsset>(this);
         if (CombatIndex % 2 != 0) Definition->SnapshotCatalog = Cast<UOpponentSnapshotCatalogDataAsset>(Target.OpponentCatalog.TryLoad());
         else if (Target.LevelDesign.QuestVersion == 0)
@@ -261,7 +263,7 @@ bool AEncounterManager::CompletePreparation(bool bBackground)
 
 bool AEncounterManager::FailSpawn()
 {
-    return FailPreparation(FlowMessage.IsEmpty() ? FText::FromString(TEXT("전투 유닛을 생성하지 못했습니다. 유닛 클래스와 시작 위치를 확인하세요.")) : FlowMessage);
+    return FailPreparation(FlowMessage.IsEmpty() ? FText::FromString(TEXT("전장에 유닛을 배치하지 못했습니다. 선택 화면에서 다시 시도하세요.")) : FlowMessage);
 }
 
 void AEncounterManager::SchedulePreparationStep(double ArenaMs, double SpawnMs)
@@ -293,7 +295,7 @@ bool AEncounterManager::StartPreparedCombat(double ArenaMs, double SpawnMs)
     Arena->ActivateArena(PresentationController && PresentationController->IsEncounterPresentationTransitioning() ? nullptr : EntryController);
     if (!RunState->MarkCombatStarted())
     {
-        return FailPreparation(NSLOCTEXT("EncounterManagerText", "M_A7F11564", "Run 전투 상태를 활성화하지 못했습니다."));
+        return FailPreparation(FText::FromString(TEXT("전투 단계로 전환하지 못했습니다.")));
     }
     bPreparing = false;
     CombatManager->StartCombat_Internal();
@@ -303,7 +305,7 @@ bool AEncounterManager::StartPreparedCombat(double ArenaMs, double SpawnMs)
         {
             return true;
         }
-        return FailPreparation(NSLOCTEXT("EncounterManagerText", "M_D98D426B", "Combat could not start. / 전투를 시작할 수 없습니다."));
+        return FailPreparation(FText::FromString(TEXT("전투를 시작할 수 없습니다.")));
     }
     SetPlayerCombatInput(CombatManager->IsCombatActive());
     UE_LOG(LogProjectA, Log, TEXT("[Encounter] Started Node=%s Units=%d"), *RunState->GetCurrentNodeId().ToString(), SpawnedUnits.Num());
@@ -423,7 +425,7 @@ void AEncounterManager::StartBackgroundPreparation(uint32 Generation)
         // Retain the handle through spawning so synchronous consumers reuse the asynchronously loaded assets.
         // 스폰까지 핸들을 보존하여 동기 소비 경로가 비동기로 읽은 에셋을 재사용하도록 합니다.
         PreparationLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(Assets, FStreamableDelegate::CreateUObject(this, &AEncounterManager::FinishBackgroundPreparation, Generation));
-        if (!PreparationLoad) FailPreparation(NSLOCTEXT("EncounterPreparation", "LoadRequestFailed", "전투 에셋 준비 요청을 시작하지 못했습니다."));
+        if (!PreparationLoad) FailPreparation(FText::FromString(TEXT("전투에 필요한 데이터를 요청하지 못했습니다.")));
     }
 }
 
@@ -436,7 +438,7 @@ void AEncounterManager::FinishBackgroundPreparation(uint32 Generation)
         PreparationLoad->GetLoadedAssets(Loaded);
         if (Loaded.Contains(nullptr))
         {
-            FailPreparation(NSLOCTEXT("EncounterPreparation", "MissingAssets", "전투에 필요한 에셋을 불러오지 못했습니다. 선택 화면에서 다시 시도하세요."));
+            FailPreparation(FText::FromString(TEXT("전투에 필요한 데이터를 불러오지 못했습니다. 선택 화면에서 다시 시도하세요.")));
             return;
         }
         // Skill effects are soft references inside the loaded skills; stream them before the combat session prepares them synchronously.
@@ -838,7 +840,7 @@ bool AEncounterManager::PrepareSpawnPlan(UEncounterDefinitionDataAsset* Definiti
         // 인카운터 유닛을 생성하기 전에 저장된 파티 전체를 검증합니다.
         if (!IsValid(Definition->SnapshotCatalog))
         {
-            FlowMessage = NSLOCTEXT("EncounterManagerText", "M_8A0D62F2", "Opponent Snapshot catalog is missing. / 상대 스냅샷 카탈로그가 없습니다.");
+            FlowMessage = FText::FromString(TEXT("상대 파티의 직업과 스킬 목록을 찾을 수 없습니다."));
             return false;
         }
         if (bTargetSnapshot)
@@ -848,7 +850,7 @@ bool AEncounterManager::PrepareSpawnPlan(UEncounterDefinitionDataAsset* Definiti
             const FPartySnapshot* Opponent = RunState->GetTargetRunState().FindPvpOpponent(RunState->GetCompletedNodes().Num());
             if (!Opponent)
             {
-                FlowMessage = NSLOCTEXT("EncounterManagerText", "MissingPvpOpponent", "이 PvP의 상대가 Run에 기록되어 있지 않아 전투를 시작할 수 없습니다.");
+                FlowMessage = FText::FromString(TEXT("이번 대결의 상대 정보가 저장되어 있지 않아 전투를 시작할 수 없습니다."));
                 return false;
             }
             Snapshot = *Opponent;
@@ -866,13 +868,13 @@ bool AEncounterManager::PrepareSpawnPlan(UEncounterDefinitionDataAsset* Definiti
         {
             if (!Arena->EnemyCoords.IsValidIndex(Member.FormationSlot))
             {
-                FlowMessage = NSLOCTEXT("EncounterManagerText", "M_453A9B0F", "Opponent Snapshot formation is outside this arena. / 상대 스냅샷 배치가 아레나 범위를 벗어났습니다.");
+                FlowMessage = FText::FromString(TEXT("상대 파티의 배치 위치가 전장 범위를 벗어났습니다."));
                 return false;
             }
             ACombatGridTile* Tile = Arena->Grid->GetTileAtCoord(Arena->EnemyCoords[Member.FormationSlot]);
             if (!Tile || Tile->GetOccupyingUnit() || Tile->GetTerritory() != ETileTerritory::Enemy || FormationTiles.Contains(Tile))
             {
-                FlowMessage = NSLOCTEXT("EncounterManagerText", "M_4DB3A522", "Opponent Snapshot formation requires distinct empty enemy tiles. / 상대 스냅샷 배치에는 중복되지 않는 빈 적 타일이 필요합니다.");
+                FlowMessage = FText::FromString(TEXT("상대 파티원마다 비어 있는 칸이 하나씩 필요합니다."));
                 return false;
             }
             FormationTiles.Add(Tile);
@@ -941,8 +943,8 @@ bool AEncounterManager::PrepareSpawnPlan(UEncounterDefinitionDataAsset* Definiti
         PositionOrder.Append(BackLine);
         if (!Arena->BuildPveSpawnPositions(PositionOrder.Num(), Radius, SpawnPositions))
         {
-            FlowMessage = FText::FromString(TEXT("적 무리를 배치할 수 없습니다. 전장의 PvE 시작 영역과 적 크기를 확인하세요."));
-            return false;
+            FlowMessage = FText::FromString(TEXT("이 전장에 적 무리를 배치할 수 없습니다."));
+            return RejectEncounterSpawn(FString::Printf(TEXT("invalid PvE formation in %s, count %d, radius %.2f"), *GetNameSafe(Arena), PositionOrder.Num(), Radius));
         }
         if (SpawnPositions.Num() != PositionOrder.Num()) return RejectEncounterSpawn(TEXT("invalid PvE spawn position count"));
         Plan.EnemyPositions.SetNumUninitialized(PositionOrder.Num());
@@ -1090,7 +1092,7 @@ bool AEncounterManager::SpawnEnemy(const FSpawnPlan& Plan, int32 Index, const FA
         if (!Unit->ConfigureProfession(Build.Stats.MaxHP, MaxMP, Build.Skills, Build.Stats.Speed, Build.Stats.Strength, Build.Stats.Intelligence)
             || !Unit->CharacterEquipment || !Unit->CharacterEquipment->SetEquipment(Build.bHasLoadout, Build.Visuals))
         {
-            FlowMessage = NSLOCTEXT("EncounterManagerText", "M_4BEA5910", "Opponent Snapshot unit configuration failed. / 상대 스냅샷 유닛 설정에 실패했습니다.");
+            FlowMessage = FText::FromString(TEXT("상대 파티원의 전투 정보를 적용하지 못했습니다."));
             return false;
         }
         Unit->RuntimeCharacterName = FText::FromString(Member->CharacterName);
