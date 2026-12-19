@@ -151,6 +151,7 @@ namespace WheatShopPIE
                 UCharacterCreationWidget* Party = MenuScreen<UCharacterCreationWidget>(World);
                 if (!Party) return false;
                 for (int32 Index = 0; Index < 4; ++Index) if (!Click(Party, FName(*FString::Printf(TEXT("Button_Slot%d_Create"), Index)))) return End();
+                for (int32 Index = 1; Index < 4; ++Index) Party->SetSlotCharacterName(Index, FText::FromString(TEXT("동료")));
                 if (!Click(Party, TEXT("Button_Slot0_PlayerControl"))) return End();
                 return Advance(EStep::EnterWeapons, Click(Party, TEXT("Button_StartGame")));
             }
@@ -162,6 +163,8 @@ namespace WheatShopPIE
             if (Step == EStep::OpenInventory)
             {
                 if (!Ready(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
+                Controller->SetFocusedTownBuilding(ExpectedShop.Get());
+                if (!Test->TestNotNull(TEXT("가방을 열기 전에 상점을 선택할 수 있다"), Controller->GetFocusedTownBuilding())) return End();
                 Controller->RequestToggleInventory();
                 return Advance(EStep::InspectBag);
             }
@@ -601,6 +604,9 @@ namespace WheatShopPIE
                 && Gear)) return End();
             if (Step == EStep::InspectBag)
             {
+                Test->TestNull(TEXT("가방을 열면 기존 건물 강조를 해제한다"), Controller->GetFocusedTownBuilding());
+                Controller->SetFocusedTownBuilding(ExpectedShop.Get());
+                Test->TestNull(TEXT("가방을 보는 동안 뒤쪽 상점을 선택할 수 없다"), Controller->GetFocusedTownBuilding());
                 if (!CheckBagTabs(Bag) || !CheckTab(Inventory, TEXT("BasicPage"))) return End();
                 UImage* Image = Cast<UImage>(Inventory->GetWidgetFromName(TEXT("CharacterPortrait")));
                 if (!Test->TestTrue(TEXT("전신 렌더 타깃이 연결된다"), Image && Image->GetBrush().GetResourceObject())) return End();
@@ -680,6 +686,8 @@ namespace WheatShopPIE
                     if (!Test->TestNotNull(TEXT("반환 알림이 도착한다"), VisibleWidget<UInventoryNoticeWidget>(World))) return End();
                     if (!Capture(World, TEXT("11_Returned"))) return End();
                 }
+                Controller->SetFocusedTownBuilding(ExpectedShop.Get());
+                if (!Test->TestFalse(TEXT("가방 뒤쪽의 상점에 들어갈 수 없다"), Controller->ActivateFocusedTownBuilding())) return End();
                 Controller->RequestToggleInventory();
                 return Advance(EStep::EnterInn);
             }
@@ -692,7 +700,32 @@ namespace WheatShopPIE
                 return Advance(EStep::Recipients, Click(Menu, TEXT("MenuAction3")));
             }
             if (!Capture(World, TEXT("10_Recipients"), Window)) return End();
-            return Advance(EStep::Sent, Click(Menu, TEXT("MenuAction1")));
+            FGuid ExpectedRecipient;
+            int32 ActionIndex = 0;
+            for (const FRunPartyMember& Ally : View.PartyMembers)
+            {
+                if (Ally.CharacterId == Buyer->CharacterId) continue;
+                const FName Key(*FString::Printf(TEXT("MenuAction%d"), ++ActionIndex));
+                const UButton* Button = Cast<UButton>(Menu->GetWidgetFromName(Key));
+                const UTextBlock* Label = Button ? Cast<UTextBlock>(Button->GetContent()) : nullptr;
+                if (!Test->TestNotNull(TEXT("전달 대상 이름표"), Label)) return End();
+                const FString Expected = FString::Printf(TEXT("[%d] %s"), Ally.SlotIndex + 1, *Ally.CharacterName.ToString());
+                Test->TestEqual(TEXT("동명이인은 원래 파티 칸 번호로 구별한다"), Label->GetText().ToString(), Expected);
+                Test->TestEqual(TEXT("전달 대상의 툴팁에도 같은 번호와 이름을 표시한다"), Button->GetToolTipText().ToString(), Expected);
+                if (ActionIndex == 1) ExpectedRecipient = Ally.CharacterId;
+            }
+            if (!Test->TestEqual(TEXT("전달 대상 세 명을 표시한다"), ActionIndex, 3)) return End();
+            FGuid Selected;
+            const FBagItemRecipientDelegate Submit = Menu->OnBagChange;
+            Menu->OnBagChange.BindLambda([&Selected, Submit](FGuid Id)
+            {
+                Selected = Id;
+                Submit.ExecuteIfBound(Id);
+            });
+            const bool bClicked = Click(Menu, TEXT("MenuAction1"));
+            Menu->OnBagChange = Submit;
+            Test->TestEqual(TEXT("선택한 칸의 캐릭터 식별자를 전달한다"), Selected, ExpectedRecipient);
+            return Advance(EStep::Sent, bClicked);
         }
 
         UEquipmentItemSlotWidget* PurchasedCell(UCharacterInventoryPanel* Bag) const

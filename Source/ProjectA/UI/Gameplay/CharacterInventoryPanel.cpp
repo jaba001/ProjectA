@@ -311,7 +311,8 @@ void UCharacterInventoryPanel::RefreshInventory(const FGameplayViewState& View, 
             if (!Ally.bCreated || !Ally.bHasSkillLoadout
                 || !Ally.CharacterId.IsValid() || Ally.CharacterId == CharacterId
                 || Ally.CurrentHP <= 0.f) continue;
-            Recipients.Add(FInventoryRecipient{Ally.CharacterId, Ally.CharacterName});
+            const FText Label = FText::Format(FText::FromString(TEXT("[{0}] {1}")), FText::AsNumber(Ally.SlotIndex + 1), Ally.CharacterName);
+            Recipients.Add(FInventoryRecipient{Ally.CharacterId, Label});
         }
     }
     GoldText->SetVisibility(Member && View.Phase != ERunPhase::Shop ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);

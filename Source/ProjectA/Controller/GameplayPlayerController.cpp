@@ -914,7 +914,8 @@ bool AGameplayPlayerController::CanInteractInTown(const FGameplayViewState& View
 
 bool AGameplayPlayerController::CanEnterTownBuilding(const FGameplayViewState& View, const ATownBuilding* Building) const
 {
-    if (!CanInteractInTown(View) || IsVisitingTownInn()) return false;
+    if (!CanInteractInTown(View) || IsVisitingTownInn()
+        || (GameplayRootWidget && GameplayRootWidget->IsUtilityMenuOpen())) return false;
     if (!Building || !Building->BelongsToTown(View.EncounterProgress.TownTag)) return false;
     if (Building->IsInn() || Building->IsVillageChief()) return CanChangeEquipment(View, GetInventoryCharacterId(View));
     if (!CanIssueRunCommands()) return false;
@@ -967,7 +968,7 @@ bool AGameplayPlayerController::ActivateFocusedTownBuilding()
         SetFocusedTownBuilding(nullptr);
         if (Building->IsInn())
         {
-            if (!GameplayRootWidget || GameplayRootWidget->IsUtilityMenuOpen()) return false;
+            if (!GameplayRootWidget) return false;
             VisitedInn = Building;
             RefreshGameplayFlow();
             return true;

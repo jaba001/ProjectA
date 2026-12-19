@@ -79,6 +79,10 @@ bool UGameplayRootWidget::IsUtilityMenuOpen() const
 void UGameplayRootWidget::HandleUtilityWidgetChanged(UCommonActivatableWidget* ActiveWidget)
 {
     const bool bOpen = ActiveWidget != nullptr;
+    if (bOpen)
+    {
+        if (AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>()) Controller->SetFocusedTownBuilding(nullptr);
+    }
     UtilityLayer->SetVisibility(bOpen ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
     for (UWidget* Layer : { static_cast<UWidget*>(RunLayer.Get()), static_cast<UWidget*>(CombatLayer.Get()), static_cast<UWidget*>(ModalLayer.Get()), static_cast<UWidget*>(DevelopmentLayer.Get()), static_cast<UWidget*>(DevelopmentBar.Get()), static_cast<UWidget*>(CheckpointNotice.Get()) })
     {
