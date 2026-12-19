@@ -151,6 +151,7 @@ bool FRunEncounterPersistenceTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("A map save cannot bypass an unfinished shop"), Run->LoadCheckpoint(Error));
     Legacy->EncounterProgress = FRunEncounterProgress();
     Legacy->Nodes = RunProgressRules::GetLegacyPrototypeRoute().Nodes;
+    Legacy->Nodes[0].DisplayName = FText::FromString(TEXT("저장 당시의 전투명"));
     Legacy->ItemShopState = FRunItemShopState();
     for (FRunPartyMember& Member : Legacy->Party)
     {
@@ -159,7 +160,8 @@ bool FRunEncounterPersistenceTest::RunTest(const FString& Parameters)
     }
     Legacy->GoldRewardState = FRunGoldRewardState();
     if (!TestTrue(TEXT("Pre-feature defaults remain loadable"), FRunCheckpointStorage::Save(Legacy.Get(), Slot.Name, Error) && Run->LoadStandaloneCheckpoint(Error))) return false;
-    TestEqual(TEXT("The historical checkpoint keeps its original two combat nodes"), Run->GetNodes().Num(), 2);
+    if (!TestEqual(TEXT("저장한 두 전투 유지"), Run->GetNodes().Num(), 2)) return false;
+    TestEqual(TEXT("진행 복원 시 기존 표시명 보존"), Run->GetNodes()[0].DisplayName.ToString(), Legacy->Nodes[0].DisplayName.ToString());
     TestTrue(TEXT("An old Run preserves its original route without new encounters"), WinFirstBattle(Run.Get()) && Run->ContinueRun() && Run->CanStartNode(TEXT("Combat_02")));
     TestTrue(TEXT("An old Run completes after its saved second combat"), Run->BeginEncounter(TEXT("Combat_02")) && Run->MarkCombatStarted() && Run->CompleteEncounter(ECombatResult::Victory) && RunRewardTests::CollectPendingGoldRewards(Run.Get()) && Run->ContinueRun() && Run->GetPhase() == ERunPhase::Complete);
     TestFalse(TEXT("A completed historical Run cannot silently gain a third combat"), Run->BeginEncounter(TEXT("Combat_03")));

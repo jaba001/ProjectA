@@ -100,6 +100,7 @@ void URunStateSubsystem::ExtendTargetRoute(URunSaveGame& Save)
 {
     const FRunTargetState& Target = Save.TargetRun;
     const TArray<FRunNodeDefinition>& Route = RunProgressRules::GetTargetRoute(Target.GetExtraTiers()).Nodes;
+    Save.Nodes.Reserve(Route.Num());
     for (int32 Index = Save.Nodes.Num(); Index < Route.Num(); ++Index)
     {
         FRunNodeDefinition& Node = Save.Nodes.Add_GetRef(Route[Index]);
@@ -108,10 +109,7 @@ void URunStateSubsystem::ExtendTargetRoute(URunSaveGame& Save)
         // An extra tier repeats the last tier, so it carries that tier's name with its own extra number.
         // 추가 구간은 마지막 구간을 반복하므로 그 구간의 이름에 추가 구간 번호를 붙입니다.
         const FText& TierName = Target.LevelDesign.Rules[GroupIndex].Name;
-        const FText Kind = Index % 2 == 0 ? NSLOCTEXT("RunStateTargetText", "M_EC2E9CCD", "PvE") : NSLOCTEXT("RunStateTargetText", "M_E8E82B63", "로컬 Snapshot");
-        const int32 ExtraTier = Index / 2 + 1 - FRunTargetState::PvpWinGoal;
-        if (ExtraTier > 0) Node.DisplayName = FText::Format(NSLOCTEXT("RunLevelDesign", "ExtraNodeName", "{0} · 추가 {1} · {2}"), TierName, FText::AsNumber(ExtraTier), Kind);
-        else Node.DisplayName = FText::Format(NSLOCTEXT("RunLevelDesign", "NodeName", "{0} · {1}/10 · {2}"), TierName, FText::AsNumber(Index / 2 + 1), Kind);
+        Node.DisplayName = FText::FromString(TierName.ToString() + TEXT(" · ") + Node.DisplayName.ToString());
     }
 }
 

@@ -25,7 +25,19 @@ bool FRunRouteRulesTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Historical saves retain the original two-node definition"), Legacy.Nodes.Num(), 2);
     TestTrue(TEXT("New and historical saved routes resolve by their preserved lengths"), RunProgressRules::GetRouteForNodes(Prototype.Nodes) == &Prototype && RunProgressRules::GetRouteForNodes(Legacy.Nodes) == &Legacy);
     TestTrue(TEXT("Only the new route repeats shops between victories"), Prototype.bRepeatEncounters && !Legacy.bRepeatEncounters);
-    TestTrue(TEXT("The prototype keeps the existing node and encounter identifiers"), Prototype.Nodes[0].NodeId == TEXT("Combat_01") && Prototype.Nodes[1].NodeId == TEXT("Combat_02") && Prototype.Nodes[0].EncounterId == TEXT("DefaultEncounter") && Prototype.Nodes[1].EncounterId == TEXT("DefaultEncounter"));
+    for (const FRunRouteDefinition* Route : {&Legacy, &Prototype})
+    {
+        TestEqual(TEXT("첫 승리 뒤 조우"), Route->EncounterAfterCompletedNodes, 1);
+        TestEqual(TEXT("조우 후보 수 유지"), Route->EncounterOfferCount, 3);
+        for (int32 Index = 0; Index < Route->Nodes.Num(); ++Index)
+        {
+            const FRunNodeDefinition& Node = Route->Nodes[Index];
+            TestEqual(TEXT("저장한 전투 식별자 유지"), Node.NodeId.ToString(), FString::Printf(TEXT("Combat_%02d"), Index + 1));
+            TestEqual(TEXT("전투 순서 표시"), Node.DisplayName.ToString(), FString::Printf(TEXT("전투 %d"), Index + 1));
+            TestEqual(TEXT("기본 조우 유지"), Node.EncounterId, FName(TEXT("DefaultEncounter")));
+            TestEqual(TEXT("전투 노드 유지"), Node.NodeType, ERunNodeType::Combat);
+        }
+    }
     FRunRouteDefinition Alternate = Legacy;
     FRunNodeDefinition Extra;
     Extra.NodeId = TEXT("Fixture_Final");
@@ -78,6 +90,8 @@ bool FRunRouteRulesTest::RunTest(const FString& Parameters)
     const FRunRouteDefinition& Target = RunProgressRules::GetTargetRoute();
     const FRunRouteDefinition& Extended = RunProgressRules::GetTargetRoute(2);
     if (!TestTrue(TEXT("The target route starts with one tier per PvP win and adds whole tiers"), Target.Nodes.Num() == FRunTargetState::PvpWinGoal * 2 && Extended.Nodes.Num() == Target.Nodes.Num() + 4 && Extended.bTargetRun)) return false;
+    TestEqual(TEXT("기본 구간에 목표 승수 표시"), Target.Nodes[0].DisplayName.ToString(), FString::Printf(TEXT("1/%d · PvE"), FRunTargetState::PvpWinGoal));
+    TestEqual(TEXT("마지막 추가 구간의 상대 표시"), Extended.Nodes.Last().DisplayName.ToString(), FString(TEXT("추가 2 · 로컬 스냅샷")));
     TestTrue(TEXT("Added tiers continue the PvE and Snapshot order and identifiers"), Extended.Nodes[20].NodeId == TEXT("TargetCombat_21") && Extended.Nodes[20].EncounterId == TEXT("TargetPvE") && Extended.Nodes[23].NodeId == TEXT("TargetCombat_24") && Extended.Nodes[23].EncounterId == TEXT("TargetSnapshot"));
     TestTrue(TEXT("Saved target routes resolve by their extended lengths"), RunProgressRules::GetRouteForNodes(Target.Nodes) == &Target && RunProgressRules::GetRouteForNodes(Extended.Nodes) == &Extended);
     TArray<FRunNodeDefinition> HalfTier = Target.Nodes;

@@ -23,42 +23,34 @@ namespace
         const bool bLater = Completed > 0 && Progress.CurrentNode == Progress.Nodes[Completed - 1].NodeId && Progress.Result == ECombatResult::Victory;
         return bInitial || bLater;
     }
-}
 
-const FRunRouteDefinition& RunProgressRules::GetLegacyPrototypeRoute()
-{
-    static const FRunRouteDefinition Route = []()
+    FRunRouteDefinition MakePrototypeRoute(int32 NodeCount, bool bRepeatEncounters)
     {
         FRunRouteDefinition Definition;
         Definition.EncounterAfterCompletedNodes = 1;
         Definition.EncounterOfferCount = 3;
-        for (int32 Index = 0; Index < 2; ++Index)
+        Definition.bRepeatEncounters = bRepeatEncounters;
+        Definition.Nodes.Reserve(NodeCount);
+        for (int32 Number = 1; Number <= NodeCount; ++Number)
         {
             FRunNodeDefinition& Node = Definition.Nodes.AddDefaulted_GetRef();
-            Node.NodeId = FName(*FString::Printf(TEXT("Combat_%02d"), Index + 1));
-            Node.DisplayName = FText::FromString(FString::Printf(TEXT("Combat %d / 전투 %d"), Index + 1, Index + 1));
+            Node.NodeId = FName(*FString::Printf(TEXT("Combat_%02d"), Number));
+            Node.DisplayName = FText::FromString(FString::Printf(TEXT("전투 %d"), Number));
             Node.EncounterId = TEXT("DefaultEncounter");
         }
         return Definition;
-    }();
+    }
+}
+
+const FRunRouteDefinition& RunProgressRules::GetLegacyPrototypeRoute()
+{
+    static const FRunRouteDefinition Route = MakePrototypeRoute(2, false);
     return Route;
 }
 
 const FRunRouteDefinition& RunProgressRules::GetPrototypeRoute()
 {
-    static const FRunRouteDefinition Route = []()
-    {
-        FRunRouteDefinition Definition = GetLegacyPrototypeRoute();
-        Definition.bRepeatEncounters = true;
-        for (int32 Index = Definition.Nodes.Num(); Index < 10; ++Index)
-        {
-            FRunNodeDefinition& Node = Definition.Nodes.AddDefaulted_GetRef();
-            Node.NodeId = FName(*FString::Printf(TEXT("Combat_%02d"), Index + 1));
-            Node.DisplayName = FText::FromString(FString::Printf(TEXT("Combat %d / 전투 %d"), Index + 1, Index + 1));
-            Node.EncounterId = TEXT("DefaultEncounter");
-        }
-        return Definition;
-    }();
+    static const FRunRouteDefinition Route = MakePrototypeRoute(10, true);
     return Route;
 }
 
@@ -76,17 +68,18 @@ const FRunRouteDefinition& RunProgressRules::GetTargetRoute(int32 ExtraTiers)
     Definition->bRepeatEncounters = true;
     Definition->EncounterAfterCompletedNodes = 0;
     Definition->EncounterOfferCount = 3;
+    Definition->Nodes.Reserve(Tiers * 2);
     for (int32 Index = 0; Index < Tiers * 2; ++Index)
     {
         FRunNodeDefinition& Node = Definition->Nodes.AddDefaulted_GetRef();
         const int32 Tier = Index / 2 + 1;
         const int32 ExtraTier = Tier - FRunTargetState::PvpWinGoal;
-        const TCHAR* Kind = Index % 2 == 0 ? TEXT("PvE") : TEXT("로컬 Snapshot");
+        const TCHAR* Kind = Index % 2 == 0 ? TEXT("PvE") : TEXT("로컬 스냅샷");
         Node.NodeId = FName(*FString::Printf(TEXT("TargetCombat_%02d"), Index + 1));
         Node.EncounterId = Index % 2 == 0 ? TEXT("TargetPvE") : TEXT("TargetSnapshot");
         // Tiers past the win goal exist only because a PvP was lost, so they are numbered as extras.
         // 목표 승수를 넘는 구간은 PvP를 졌을 때만 생기므로 추가 구간으로 번호를 매깁니다.
-        Node.DisplayName = FText::FromString(ExtraTier > 0 ? FString::Printf(TEXT("추가 %d · %s"), ExtraTier, Kind) : FString::Printf(TEXT("%d / 10 · %s"), Tier, Kind));
+        Node.DisplayName = FText::FromString(ExtraTier > 0 ? FString::Printf(TEXT("추가 %d · %s"), ExtraTier, Kind) : FString::Printf(TEXT("%d/%d · %s"), Tier, FRunTargetState::PvpWinGoal, Kind));
     }
     return *Routes.Add(Tiers, MoveTemp(Definition));
 }
