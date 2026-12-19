@@ -12,7 +12,7 @@
 #include "DataAsset/CharacterAppearanceCatalog.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
-#include "Engine/World.h"
+#include "Tests/ProjectATestWorld.h"
 #include "GAS/Ability/GA_DefaultAttack.h"
 #include "GAS/Ability/GA_AreaAttack.h"
 #include "GAS/Effect/GE_Damage.h"
@@ -45,18 +45,7 @@ namespace UnitActionLifecycleTests
 {
     struct FScopedWorld
     {
-        UWorld* World = nullptr;
-
-        FScopedWorld()
-        {
-            const UWorld::InitializationValues Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true).CreateNavigation(false).CreateAISystem(true).ShouldSimulatePhysics(false);
-            World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
-        }
-
-        ~FScopedWorld()
-        {
-            World->DestroyWorld(false);
-        }
+        ProjectATests::FTestWorld World = ProjectATests::CreateWorld(ProjectATests::EWorldAI::Enabled);
 
         template <typename T>
         T* SpawnUnit(const FVector& Location)

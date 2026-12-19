@@ -10,7 +10,7 @@
 #include "Combat/Round/CombatSkillExecutor.h"
 #include "Controller/PartyPlayerController.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
-#include "Engine/World.h"
+#include "Tests/ProjectATestWorld.h"
 #include "GAS/Ability/GA_DefaultAttack.h"
 #include "GAS/Attribute/AS_Unit.h"
 #include "Game/Encounter/CombatArena.h"
@@ -22,13 +22,12 @@
 #include "Grid/Combat/CombatGridManager.h"
 #include "Grid/Combat/CombatGridTile.h"
 #include "Unit/PlayerUnit.h"
-#include "UObject/StrongObjectPtr.h"
 
 namespace PartyAITests
 {
     struct FFixture
     {
-        TStrongObjectPtr<UWorld> World;
+        ProjectATests::FTestWorld World;
         ACombatManager* Combat = nullptr;
         ACombatGridManager* Grid = nullptr;
         APlayerUnit* First = nullptr;
@@ -47,8 +46,7 @@ namespace PartyAITests
 
         FFixture()
         {
-            const UWorld::InitializationValues Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true).CreateNavigation(false).CreateAISystem(true).ShouldSimulatePhysics(false);
-            World.Reset(UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values));
+            World = ProjectATests::CreateWorld(ProjectATests::EWorldAI::Enabled);
             Combat = World->SpawnActor<ACombatManager>();
             Grid = World->SpawnActor<ACombatGridManager>();
             Combat->SetCombatGrid(Grid);
@@ -57,7 +55,6 @@ namespace PartyAITests
         ~FFixture()
         {
             Combat->ResetCombat();
-            World->DestroyWorld(false);
         }
 
         ACombatGridTile* AddTile(FIntPoint Coord, ETileTerritory Territory)

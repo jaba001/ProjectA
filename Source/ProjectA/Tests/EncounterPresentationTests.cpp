@@ -8,7 +8,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Controller/GameplayPlayerController.h"
-#include "Engine/World.h"
+#include "Tests/ProjectATestWorld.h"
 #include "Game/Encounter/EncounterPrototypeStage.h"
 #include "Game/Run/RunEncounterPool.h"
 #include "Misc/PackageName.h"
@@ -215,9 +215,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEncounterShieldGripTest, "ProjectA.Run.Encount
 
 bool FEncounterShieldGripTest::RunTest(const FString& Parameters)
 {
-    const UWorld::InitializationValues Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false);
-    TStrongObjectPtr<UWorld> World(UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values));
+    ProjectATests::FTestWorld World = ProjectATests::CreateWorld();
     if (!TestNotNull(TEXT("An isolated world can construct the authored merchant."), World.Get())) return false;
     AEncounterPrototypeStage* Stage = World->SpawnActor<AEncounterPrototypeStage>();
     FRunEncounterOffer Offer;
@@ -256,7 +254,6 @@ bool FEncounterShieldGripTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("The rear grip follows the actual hand throughout 241 samples of the complete authored idle"), bGripAttached);
         }
     }
-    World->DestroyWorld(false);
     return true;
 }
 

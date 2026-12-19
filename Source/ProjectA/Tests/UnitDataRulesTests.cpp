@@ -6,7 +6,7 @@
 #include "DataAsset/OpponentSnapshotCatalogDataAsset.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
-#include "Engine/World.h"
+#include "Tests/ProjectATestWorld.h"
 #include "Game/Snapshot/PartySnapshotLibrary.h"
 #include "Game/Run/RunTypes.h"
 #include "GAS/Effect/GE_Damage.h"
@@ -18,18 +18,7 @@ namespace UnitDataRulesTests
 {
     struct FScopedWorld
     {
-        UWorld* World = nullptr;
-
-        FScopedWorld()
-        {
-            const UWorld::InitializationValues Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true).CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false);
-            World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
-        }
-
-        ~FScopedWorld()
-        {
-            if (World) World->DestroyWorld(false);
-        }
+        ProjectATests::FTestWorld World = ProjectATests::CreateWorld();
 
         APlayerUnit* SpawnUnit()
         {

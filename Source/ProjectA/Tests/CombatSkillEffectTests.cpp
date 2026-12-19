@@ -20,7 +20,7 @@
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
-#include "Engine/World.h"
+#include "Tests/ProjectATestWorld.h"
 #include "EngineUtils.h"
 #include "GameplayEffect.h"
 #include "Particles/ParticleSystemComponent.h"
@@ -51,14 +51,8 @@ namespace CombatSkillEffectTests
 
     struct FFixture
     {
-        TStrongObjectPtr<UWorld> World;
+        ProjectATests::FTestWorld World = ProjectATests::CreateWorld(ProjectATests::EWorldAI::Enabled);
         TArray<FCombatRoundUnitView> Roster;
-
-        FFixture()
-        {
-            const UWorld::InitializationValues Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true).CreateNavigation(false).CreateAISystem(true).ShouldSimulatePhysics(false);
-            World.Reset(UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values));
-        }
 
         ~FFixture()
         {
@@ -68,7 +62,6 @@ namespace CombatSkillEffectTests
                 It->OnImpact.Clear();
                 It->OnResolved.Clear();
             }
-            World->DestroyWorld(false);
         }
 
         AUnitBase* AddUnit(FVector Location, ETeam Team, bool bRegister = true)

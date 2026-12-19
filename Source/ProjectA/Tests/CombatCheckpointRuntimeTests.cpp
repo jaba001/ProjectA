@@ -2,7 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "Combat/CombatManager.h"
-#include "Engine/World.h"
+#include "Tests/ProjectATestWorld.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Kismet/GameplayStatics.h"
 #include "UObject/StrongObjectPtr.h"
@@ -34,13 +34,13 @@ bool FCombatRetiredCheckpointTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Run identity survives serialization"), Loaded->Identity.RunId, Save->Identity.RunId);
     TestEqual(TEXT("Run progression survives serialization"), Loaded->CurrentNode, Save->CurrentNode);
     TestTrue(TEXT("Legacy checkpoint payload remains readable"), FCombatCheckpointData::StaticStruct()->CompareScriptStruct(&Before, &Loaded->CombatCheckpoint, 0));
-    const UWorld::InitializationValues Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true).CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false);
-    TStrongObjectPtr<UWorld> World(UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values));
+    ProjectATests::FTestWorld World = ProjectATests::CreateWorld();
+    if (!TestNotNull(TEXT("전투 복구 검증 월드"), World.Get())) return false;
     ACombatManager* Combat = World->SpawnActor<ACombatManager>();
+    if (!TestNotNull(TEXT("전투 복구 검증 관리자"), Combat)) return false;
     TestFalse(TEXT("Rejected restore cannot activate combat"), Combat->IsCombatActive());
     TestTrue(TEXT("Rejected restore leaves retained save bytes represented identically"), FCombatCheckpointData::StaticStruct()->CompareScriptStruct(&Before, &Loaded->CombatCheckpoint, 0));
     Combat->ResetCombat();
-    World->DestroyWorld(false);
     return true;
 }
 

@@ -7,7 +7,7 @@
 #include "Combat/Round/CombatSkillVariants.h"
 #include "Combat/Round/CombatStatusRules.h"
 #include "Components/CapsuleComponent.h"
-#include "Engine/World.h"
+#include "Tests/ProjectATestWorld.h"
 #include "GAS/Attribute/AS_Unit.h"
 #include "GAS/CombatGameplayTags.h"
 #include "Game/Run/RunEquipmentCatalog.h"
@@ -15,7 +15,6 @@
 #include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunWeaponActives.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "Unit/UnitBase.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunWeaponActiveCatalogTest, "ProjectA.Run.WeaponActives.Catalog", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -167,13 +166,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunWeaponActiveHitTest, "ProjectA.Run.WeaponAc
 
 bool FRunWeaponActiveHitTest::RunTest(const FString& Parameters)
 {
-    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true).CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
-    if (!TestNotNull(TEXT("액티브 판정 월드"), World)) return false;
-    ON_SCOPE_EXIT
-    {
-        World->DestroyWorld(false);
-    };
+    ProjectATests::FTestWorld World = ProjectATests::CreateWorld();
+    if (!TestNotNull(TEXT("액티브 판정 월드"), World.Get())) return false;
     FCombatRoundView View;
     View.Units.SetNum(2);
     for (int32 Index = 0; Index < 2; ++Index)

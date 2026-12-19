@@ -4,7 +4,7 @@
 #include "AbilitySystemComponent.h"
 #include "Combat/Library/CombatEffectLibrary.h"
 #include "Combat/Round/CombatRoundCoordinator.h"
-#include "Engine/World.h"
+#include "Tests/ProjectATestWorld.h"
 #include "GAS/Attribute/AS_Unit.h"
 #include "GAS/CombatGameplayTags.h"
 #include "GAS/Effect/GE_Damage.h"
@@ -18,18 +18,7 @@ namespace CombatSupportEffectTests
 {
     struct FScopedWorld
     {
-        UWorld* World = nullptr;
-
-        FScopedWorld()
-        {
-            const UWorld::InitializationValues Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true).CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false);
-            World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
-        }
-
-        ~FScopedWorld()
-        {
-            if (World) World->DestroyWorld(false);
-        }
+        ProjectATests::FTestWorld World = ProjectATests::CreateWorld();
 
         APlayerUnit* SpawnUnit()
         {

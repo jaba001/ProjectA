@@ -3,13 +3,12 @@
 #include "Misc/AutomationTest.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
-#include "Engine/World.h"
+#include "Tests/ProjectATestWorld.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentTypes.h"
 #include "Materials/MaterialInterface.h"
 #include "Unit/CharacterEquipmentComponent.h"
 #include "Unit/UnitBase.h"
-#include "UObject/StrongObjectPtr.h"
 
 namespace EquipmentBodyVisualReviewTests
 {
@@ -17,20 +16,14 @@ namespace EquipmentBodyVisualReviewTests
     // 기존 ROG 여성 몸체를 입힌 네이티브 유닛이 있는 일회용 월드입니다.
     struct FFixture
     {
-        TStrongObjectPtr<UWorld> World;
+        ProjectATests::FTestWorld World;
         AUnitBase* Unit = nullptr;
         USkeletalMesh* Body = nullptr;
         UMaterialInterface* Original = nullptr;
 
         bool Initialize()
         {
-            const UWorld::InitializationValues Values = UWorld::InitializationValues()
-                .AllowAudioPlayback(false)
-                .CreatePhysicsScene(true)
-                .CreateNavigation(false)
-                .CreateAISystem(false)
-                .ShouldSimulatePhysics(false);
-            World.Reset(UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values));
+            World = ProjectATests::CreateWorld();
             if (!World) return false;
             Body = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/ROG_Modular_Armor/Characters/UE5_Mannequins/Quinn/SK_Quinn.SK_Quinn"));
             Unit = World->SpawnActor<AUnitBase>();
@@ -40,11 +33,6 @@ namespace EquipmentBodyVisualReviewTests
             Unit->GetMesh()->SetSkeletalMeshAsset(Body);
             Original = Unit->GetMesh()->GetMaterial(0);
             return true;
-        }
-
-        ~FFixture()
-        {
-            if (World) World->DestroyWorld(false);
         }
     };
 }

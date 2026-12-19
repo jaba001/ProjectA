@@ -27,7 +27,7 @@
 #include "DataAsset/TargetRunDefinitionDataAsset.h"
 #include "Game/Run/RunLevelDesign.h"
 #include "Engine/GameInstance.h"
-#include "Engine/World.h"
+#include "Tests/ProjectATestWorld.h"
 #include "EngineUtils.h"
 #include "Game/Encounter/CombatArena.h"
 #include "Game/GameModes/CombatDebugGameMode.h"
@@ -55,7 +55,7 @@ namespace CombatRoundTests
     struct FFixture
     {
         TStrongObjectPtr<UGameInstance> GameInstance;
-        TStrongObjectPtr<UWorld> World;
+        ProjectATests::FTestWorld World;
         ACombatManager* Combat = nullptr;
         ACombatGridManager* Grid = nullptr;
         ACombatArena* Arena = nullptr;
@@ -82,8 +82,7 @@ namespace CombatRoundTests
         {
             bSavedAutoBattle = GetDefault<UProjectAAutoBattleSettings>()->bEnableAutoBattle;
             UseAutoBattle(false);
-            const UWorld::InitializationValues Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true).CreateNavigation(false).CreateAISystem(true).ShouldSimulatePhysics(false);
-            World.Reset(UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values));
+            World = ProjectATests::CreateWorld(ProjectATests::EWorldAI::Enabled);
             if (!World.IsValid()) return;
             Combat = World->SpawnActor<ACombatManager>();
             Grid = World->SpawnActor<ACombatGridManager>();
@@ -117,7 +116,6 @@ namespace CombatRoundTests
                 It->OnResolved.Clear();
             }
             if (IsValid(Combat)) Combat->ResetCombat();
-            World->DestroyWorld(false);
         }
 
         // Install the native debug mode without starting gameplay, loading a map or initializing persistent subsystems.
@@ -469,7 +467,6 @@ namespace CombatRoundTests
             const FCombatRoundView& View = Round->GetView();
             return Round->SetParticipantReady(Controllers[ControllerIndex], View.CombatId, View.RoundNumber, View.PlanRevision, true, Error);
         }
-
 
         bool AdvanceUntilNextRound(int32 InitialRound)
         {

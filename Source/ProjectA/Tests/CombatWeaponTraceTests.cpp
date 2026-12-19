@@ -8,7 +8,7 @@
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Engine/World.h"
+#include "Tests/ProjectATestWorld.h"
 #include "Unit/UnitBase.h"
 #include "UObject/StrongObjectPtr.h"
 #include <limits>
@@ -19,19 +19,8 @@ namespace CombatWeaponTraceTests
     // 제작 맵 로드나 게임 시작 없이 실제 쿼리 충돌체를 검증합니다.
     struct FFixture
     {
-        TStrongObjectPtr<UWorld> World;
+        ProjectATests::FTestWorld World = ProjectATests::CreateWorld();
         TArray<FCombatRoundUnitView> Units;
-
-        FFixture()
-        {
-            const UWorld::InitializationValues Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true).CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false);
-            World.Reset(UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values));
-        }
-
-        ~FFixture()
-        {
-            if (World.IsValid()) World->DestroyWorld(false);
-        }
 
         AUnitBase* AddUnit(int32 UnitId, FVector Location, bool bEnemy)
         {

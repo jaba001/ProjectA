@@ -7,7 +7,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
-#include "Engine/World.h"
+#include "Tests/ProjectATestWorld.h"
 #include "Game/Encounter/CombatArena.h"
 #include "Game/Encounter/EncounterManager.h"
 #include "Game/GameState/GameplayViewTypes.h"
@@ -28,17 +28,15 @@ namespace EncounterPreparationTests
     {
         TStrongObjectPtr<UGameInstance> Instance{NewObject<UGameInstance>()};
         TStrongObjectPtr<URunStateSubsystem> Run{NewObject<URunStateSubsystem>(Instance.Get())};
-        TStrongObjectPtr<UWorld> World;
+        ProjectATests::FTestWorld World;
         FString Slot = TEXT("PreparationRetry_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
         AEncounterManager* Encounter = nullptr;
         ACombatManager* Combat = nullptr;
 
         FFixture()
         {
-            const UWorld::InitializationValues Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true).CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false);
-            World.Reset(UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values));
+            World = ProjectATests::CreateWorld();
             if (!World.IsValid()) return;
-            GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World.Get());
             Encounter = World->SpawnActor<AEncounterManager>();
             Combat = World->SpawnActor<ACombatManager>();
             Run->PartyDefinition = LoadObject<UPartyDefinitionDataAsset>(nullptr, TEXT("/Game/User_JeHoon/Blueprint/DataAsset/Parties/DA_VerticalSliceParty.DA_VerticalSliceParty"));
@@ -49,11 +47,7 @@ namespace EncounterPreparationTests
         {
             Run->OnRunStateChanged.Clear();
             if (Encounter) Encounter->ShutdownGameplay();
-            if (World.IsValid())
-            {
-                GEngine->DestroyWorldContext(World.Get());
-                World->DestroyWorld(false);
-            }
+            World.Reset();
             UGameplayStatics::DeleteGameInSlot(Slot, 0);
         }
 

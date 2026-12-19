@@ -6,9 +6,8 @@
 #include "Combat/Round/CombatSkillVariants.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DataAsset/RunWeaponSkillRulesDataAsset.h"
-#include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
-#include "Engine/World.h"
+#include "Tests/ProjectATestWorld.h"
 #include "GAS/Attribute/AS_Unit.h"
 #include "GAS/CombatGameplayTags.h"
 #include "GAS/Effect/GE_Damage.h"
@@ -24,19 +23,12 @@ namespace EquippedCombatTests
 {
     struct FFixture
     {
-        UWorld* World = nullptr;
+        ProjectATests::FTestWorld World;
         USkeletalMesh* Body = nullptr;
         FRunWeaponSkillRulesState Rules;
         FRandomStream Random{817};
         TArray<FRunItemDefinition> Catalog;
         FText Error;
-
-        ~FFixture()
-        {
-            if (!World) return;
-            GEngine->DestroyWorldContext(World);
-            World->DestroyWorld(false);
-        }
 
         bool Initialize(FAutomationTestBase& Test)
         {
@@ -45,11 +37,8 @@ namespace EquippedCombatTests
                 Test.AddError(Error.ToString());
                 return false;
             }
-            const UWorld::InitializationValues Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true)
-                .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false);
-            World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
-            if (!Test.TestNotNull(TEXT("장비 전투 검증 월드"), World)) return false;
-            GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+            World = ProjectATests::CreateWorld();
+            if (!Test.TestNotNull(TEXT("장비 전투 검증 월드"), World.Get())) return false;
             Body = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/ROG_Modular_Armor/Characters/UE5_Mannequins/Quinn/SK_Quinn.SK_Quinn"));
             return Test.TestNotNull(TEXT("착용자 메시"), Body);
         }

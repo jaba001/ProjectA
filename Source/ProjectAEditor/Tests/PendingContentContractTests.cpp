@@ -6,14 +6,13 @@
 #include "Combat/Round/CombatRoundProjectile.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
-#include "Engine/World.h"
+#include "Tests/ProjectATestWorld.h"
 #include "GAS/Attribute/AS_Unit.h"
 #include "Game/Run/RunContentMigration.h"
 #include "Game/Run/RunLevelDesign.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/FileHelper.h"
-#include "Misc/ScopeExit.h"
 #include "Unit/PlayerUnit.h"
 #include "Unit/EnemyUnit.h"
 #include "UObject/StrongObjectPtr.h"
@@ -25,14 +24,8 @@ bool FPendingProfessionAndProjectileReview::RunTest(const FString& Parameters)
 {
     UPartyDefinitionDataAsset* Catalog = LoadObject<UPartyDefinitionDataAsset>(nullptr, TEXT("/Game/User_JeHoon/Blueprint/DataAsset/Parties/DA_VerticalSliceParty.DA_VerticalSliceParty"));
     if (!TestNotNull(TEXT("The actual authored profession catalog resolves."), Catalog)) return false;
-    const UWorld::InitializationValues Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true)
-        .CreateNavigation(false).CreateAISystem(true).ShouldSimulatePhysics(false);
-    TStrongObjectPtr<UWorld> World(UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values));
+    ProjectATests::FTestWorld World = ProjectATests::CreateWorld(ProjectATests::EWorldAI::Enabled);
     if (!TestNotNull(TEXT("An isolated runtime world supports native GAS and projectile checks."), World.Get())) return false;
-    ON_SCOPE_EXIT
-    {
-        World->DestroyWorld(false);
-    };
     const FName Ids[] = {TEXT("Warrior"), TEXT("Mage"), TEXT("Archer"), TEXT("Rogue")};
     const float Strength[] = {10.f, 1.f, 5.f, 5.f};
     const float Speed[] = {5.f, 5.f, 7.f, 10.f};

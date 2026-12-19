@@ -5,14 +5,13 @@
 #include "Combat/Round/CombatRoundCoordinator.h"
 #include "Combat/Round/CombatRoundProjectile.h"
 #include "Combat/Round/CombatSkillEffectActor.h"
-#include "Engine/World.h"
+#include "Tests/ProjectATestWorld.h"
 #include "GAS/Attribute/AS_Unit.h"
 #include "GAS/CombatGameplayTags.h"
 #include "Game/Encounter/CombatArena.h"
 #include "Game/Run/RunItemAiRules.h"
 #include "Game/Run/RunItemCatalog.h"
 #include "Grid/Combat/CombatGridManager.h"
-#include "Misc/ScopeExit.h"
 #include "Unit/UnitBase.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatEquipmentMovementTest, "ProjectA.Combat.Equipment.MotionAndThreats", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -26,11 +25,8 @@ bool FCombatEquipmentMovementTest::RunTest(const FString& Parameters)
         AddError(Error.ToString());
         return false;
     }
-    const UWorld::InitializationValues Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false);
-    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
-    if (!TestNotNull(TEXT("이동 판정용 월드"), World)) return false;
-    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    ProjectATests::FTestWorld World = ProjectATests::CreateWorld();
+    if (!TestNotNull(TEXT("이동 판정용 월드"), World.Get())) return false;
     ACombatRoundCoordinator* Coordinator = World->SpawnActor<ACombatRoundCoordinator>();
     if (!TestNotNull(TEXT("서버 조정자"), Coordinator)) return false;
     const FVector Origin(0.f, 0.f, 100.f);

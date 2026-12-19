@@ -1,12 +1,11 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
-#include "Engine/World.h"
+#include "Tests/ProjectATestWorld.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentRules.h"
@@ -22,7 +21,6 @@
 #include "DataAsset/CharacterAppearanceCatalog.h"
 #include "Animation/AnimSequence.h"
 #include "Unit/UnitBase.h"
-#include "UObject/StrongObjectPtr.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunEquipmentAssetGripTest, "ProjectA.Run.Equipment.AssetGrips", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -60,14 +58,8 @@ bool FRunWeaponVisualTest::RunTest(const FString& Parameters)
     TArray<FRunItemDefinition> Items;
     FText Error;
     if (!TestTrue(TEXT("기획 카탈로그 로드"), RunItemShopCatalog::Load(Items, Error))) return false;
-    const UWorld::InitializationValues Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true)
-        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false);
-    TStrongObjectPtr<UWorld> TestWorld(UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values));
+    ProjectATests::FTestWorld TestWorld = ProjectATests::CreateWorld();
     if (!TestNotNull(TEXT("장착 검사용 월드"), TestWorld.Get())) return false;
-    ON_SCOPE_EXIT
-    {
-        TestWorld->DestroyWorld(false);
-    };
     USkeletalMesh* Body = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/ROG_Modular_Armor/Characters/UE5_Mannequins/Quinn/SK_Quinn.SK_Quinn"));
     AUnitBase* Unit = TestWorld->SpawnActor<AUnitBase>();
     if (!TestNotNull(TEXT("퀸 메시"), Body) || !TestNotNull(TEXT("장착 유닛"), Unit)) return false;
