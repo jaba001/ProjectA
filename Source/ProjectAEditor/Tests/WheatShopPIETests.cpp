@@ -70,6 +70,9 @@ namespace WheatShopPIE
         InspectDetails,
         InspectBoots,
         InspectSkills,
+        InspectScatter,
+        InspectDaggers,
+        RestoreGear,
         EquippedSkills,
         Equipped,
         UnequippedDetails,
@@ -580,23 +583,27 @@ namespace WheatShopPIE
             return Test->TestEqual(TEXT("이동속도에 상시 보너스만 반영하고 단위 없이 표시한다"), Speed->GetText().ToString(), Expected);
         }
 
-        bool PreviewBoots(UInventoryWidget* Inventory, FGameplayViewState Preview, FGuid Id, const URunStateSubsystem* Run)
+        bool PreviewGear(UInventoryWidget* Inventory, FGameplayViewState Preview, FGuid Id, const URunStateSubsystem* Run, const TArray<TPair<FName, FGameplayTag>>& Gear)
         {
-            // Equip the catalog boots only in a copy of the inventory view.
-            // 소지품 화면 데이터 사본에만 카탈로그의 장화를 장착합니다.
+            // Exercise the real equipment rules in an isolated view without changing the Run.
+            // 여정을 변경하지 않고 화면 데이터 사본에 실제 장비 규칙을 적용합니다.
             FRunPartyMember* Member = Preview.PartyMembers.FindByPredicate([Id](const FRunPartyMember& Entry) { return Entry.CharacterId == Id; });
-            const auto* Boots = Run->GetItemShopState().Catalog.FindByPredicate([](const FRunItemDefinition& Item) { return Item.ItemId == TEXT("Common_Feet_Rush"); });
-            if (!Test->TestNotNull(TEXT("장비 시험 캐릭터"), Member) || !Test->TestNotNull(TEXT("출정 장화"), Boots)) return false;
-            FRunEquipmentCommand Equip;
-            Equip.CharacterId = Id;
-            Equip.ExpectedRevision = Member->Equipment.Revision;
-            Equip.TargetSlot = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Feet"));
-            Equip.ItemIndex = Member->Items.Add(*Boots);
-            Member->Items[Equip.ItemIndex].ItemInstanceId = FGuid::NewGuid();
-            FText Error;
-            if (!Test->TestTrue(TEXT("출정 장화 장착"), RunEquipmentRules::Apply(*Member, Equip, Error))) return false;
+            if (!Test->TestNotNull(TEXT("장비 시험 캐릭터"), Member)) return false;
+            for (const auto& Piece : Gear)
+            {
+                const auto* Item = Run->GetItemShopState().Catalog.FindByPredicate([&Piece](const FRunItemDefinition& Entry) { return Entry.ItemId == Piece.Key; });
+                if (!Test->TestNotNull(Piece.Key.ToString(), Item)) return false;
+                FRunEquipmentCommand Equip;
+                Equip.CharacterId = Id;
+                Equip.ExpectedRevision = Member->Equipment.Revision;
+                Equip.TargetSlot = Piece.Value;
+                Equip.ItemIndex = Member->Items.Add(*Item);
+                Member->Items[Equip.ItemIndex].ItemInstanceId = FGuid::NewGuid();
+                FText Error;
+                if (!Test->TestTrue(Piece.Key.ToString(), RunEquipmentRules::Apply(*Member, Equip, Error))) return false;
+            }
             Inventory->RefreshInventory(Preview, Id);
-            return true;
+            return Step == EStep::InspectDetails || CheckSkills(Inventory, *Member);
         }
 
         bool CheckSkills(UInventoryWidget* Inventory, const FRunPartyMember& Member)
@@ -611,7 +618,7 @@ namespace WheatShopPIE
             FCombatRoundUnitView Entry;
             Entry.UnitId = 0;
             if (!RunEquipmentRules::BuildVisuals(Member, Visuals, Error, false) || !RunWeaponActives::Append(Visuals, Entry, Actions, Replaced, Error)) return false;
-            TSet<FString> Names;
+            TMap<FString, FString> StatsByName;
             for (int32 Index = 0; Index < List->GetChildrenCount(); ++Index)
             {
                 const UUserWidget* Row = Cast<UUserWidget>(List->GetChildAt(Index));
@@ -619,11 +626,14 @@ namespace WheatShopPIE
                 const auto* Stats = Row ? Cast<UTextBlock>(Row->GetWidgetFromName(TEXT("SkillValues"))) : nullptr;
                 if (!Test->TestTrue(TEXT("각 스킬의 이름과 수치를 표시한다"), Label && !Label->GetText().IsEmpty()
                     && Stats && !Stats->GetText().IsEmpty())) return false;
-                Names.Add(Label->GetText().ToString());
+                StatsByName.Add(Label->GetText().ToString(), Stats->GetText().ToString());
             }
             for (const FCombatRoundSkill& Action : Actions)
             {
-                if (!Test->TestTrue(TEXT("현재 무기 조합의 전투 스킬을 표시한다"), Names.Contains(Action.Name.ToString()))) return false;
+                const FString* Actual = StatsByName.Find(Action.Name.ToString());
+                if (!Test->TestNotNull(TEXT("현재 무기 조합의 전투 스킬을 표시한다"), Actual)) return false;
+                const auto Preview = RunWeaponActives::PreviewEquipped(Action);
+                if (!Test->TestEqual(Action.Name.ToString(), *Actual, Preview.Values.ToString())) return false;
             }
             return true;
         }
@@ -663,7 +673,8 @@ namespace WheatShopPIE
             {
                 if (!CheckDetails(Inventory, *Buyer) || !CheckMoveSpeed(Inventory, View, Buyer->CharacterId, 0)) return End();
                 if (!Capture(World, TEXT("08a_Details"))) return End();
-                return Advance(EStep::InspectBoots, PreviewBoots(Inventory, View, Buyer->CharacterId, Run));
+                const FGameplayTag Feet = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Feet"));
+                return Advance(EStep::InspectBoots, PreviewGear(Inventory, View, Buyer->CharacterId, Run, {{TEXT("Common_Feet_Rush"), Feet}}));
             }
             if (Step == EStep::InspectBoots)
             {
@@ -675,6 +686,23 @@ namespace WheatShopPIE
             if (Step == EStep::InspectSkills)
             {
                 if (!CheckSkills(Inventory, *Buyer) || !Capture(World, TEXT("08b_Skills"))) return End();
+                return Advance(EStep::InspectScatter, PreviewGear(Inventory, View, Buyer->CharacterId, Run, {{TEXT("Common_Bow_Spread"), URunEquipmentCatalog::GetWeaponSlot(0)}}));
+            }
+            if (Step == EStep::InspectScatter)
+            {
+                if (!Capture(World, TEXT("08b_Scatter"))) return End();
+                const TPair<FName, FGameplayTag> Main(TEXT("Weapon_Dagger_Purple"), URunEquipmentCatalog::GetWeaponSlot(0));
+                const TPair<FName, FGameplayTag> Off(TEXT("Weapon_Dagger_White"), URunEquipmentCatalog::GetWeaponSlot(1));
+                return Advance(EStep::InspectDaggers, PreviewGear(Inventory, View, Buyer->CharacterId, Run, {Main, Off}));
+            }
+            if (Step == EStep::InspectDaggers)
+            {
+                if (!Capture(World, TEXT("08b_Daggers"))) return End();
+                Inventory->RefreshInventory(View, Buyer->CharacterId);
+                return Advance(EStep::RestoreGear, CheckSkills(Inventory, *Buyer));
+            }
+            if (Step == EStep::RestoreGear)
+            {
                 UWidget* SlotWidget = HandCell(Gear);
                 return Advance(EStep::EquippedSkills, Drag(PurchasedCell(Bag), SlotWidget, SlotWidget));
             }

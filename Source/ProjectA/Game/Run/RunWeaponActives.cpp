@@ -214,6 +214,61 @@ namespace RunWeaponActivesInternal
         return Definition && Definition->ResolveRoundSkill(Art, Error) ? Art.WindupSeconds : 0.f;
     }
 
+    RunWeaponActives::FPreview BuildPreview(const FAction& Action, const FCombatRoundSkill* Equipped = nullptr)
+    {
+        RunWeaponActives::FPreview Detail;
+        Detail.Tag = Action.Tag;
+        Detail.EffectTags = Action.Tags;
+        Detail.Asset = Action.Asset;
+        Detail.Name = Action.Name;
+        Detail.Condition = Action.Condition;
+        const bool bPerHand = Equipped && Equipped->MeleeStrikes.Num() == 2;
+        TArray<FString> Values = {bPerHand ? TEXT("손마다 ") + PreviewPower(Action) : PreviewPower(Action)};
+        TArray<FString> Lines;
+        const auto FinishLine = [&Values, &Lines]()
+        {
+            if (!Values.IsEmpty()) Lines.Add(FString::Join(Values, TEXT(" · ")));
+            Values.Reset();
+        };
+        if (Equipped)
+        {
+            for (const FCombatStatusApplication& Status : Equipped->StatusApplications) Values.Add(PreviewStatus(Status));
+            if (!Equipped->StatusApplications.IsEmpty()) FinishLine();
+        }
+        else if (Action.Status.Status.IsValid()) Values.Add(PreviewStatus(Action.Status));
+        if (Action.Angle > 0.f) Values.Add(FString::Printf(TEXT("전방 %gm %g°"), Action.Radius, Action.Angle));
+        else if (Action.Width > 0.f) Values.Add(FString::Printf(TEXT("길이 %gm 폭 %gm"), Action.Radius, Action.Width));
+        else
+        {
+            if (Action.Range > 0.f && !Action.Tags.HasTag(ResolveTag(TEXT("Skill.Origin.Caster")))) Values.Add(FString::Printf(TEXT("사거리 %gm"), Action.Range));
+            if (Equipped && Equipped->Variant.InnerRadiusCm > 0.f) Values.Add(FString::Printf(TEXT("고리 %g~%gm"), Equipped->Variant.InnerRadiusCm * 0.01f, Action.Radius));
+            else if (Action.Radius > 0.f) Values.Add(FString::Printf(TEXT("반경 %gm"), Action.Radius));
+        }
+        if (Equipped && Equipped->Variant.MinimumTargets != Action.Minimum) Values.Add(FString::Printf(TEXT("최소 %d명"), Equipped->Variant.MinimumTargets));
+        // Keep shot counts and ammo together on the narrow equipped skill card.
+        // 폭이 좁은 장착 스킬 카드에서 발사 수와 소모 탄약을 한 줄로 묶습니다.
+        const bool bShowShots = Action.Count > 1 || Action.Pierce > 0
+            || Action.Chain > 0;
+        const bool bGroupAmmo = Equipped && Action.Ammo > 0
+            && (bShowShots || Action.MP > 0);
+        if (Equipped && bShowShots) FinishLine();
+        if (Action.Count > 1) Values.Add(FString::Printf(TEXT("투사체 %d발"), Action.Count));
+        if (bGroupAmmo) Values.Add(FString::Printf(TEXT("탄약 %d발"), Action.Ammo));
+        if (Equipped && Values.Num() > 1
+            && Action.Pierce > 0 && Action.Chain > 0) FinishLine();
+        if (Action.Pierce > 0) Values.Add(FString::Printf(TEXT("관통 %d회"), Action.Pierce));
+        if (Action.Chain > 0) Values.Add(FString::Printf(TEXT("연쇄 %d회"), Action.Chain));
+        FinishLine();
+        const float Windup = Equipped ? Equipped->WindupSeconds : PreviewWindup(Action);
+        if (Windup > 0.f) Values.Add(FString::Printf(TEXT("선딜 %g초"), Windup));
+        Values.Add(FString::Printf(TEXT("충전 %g초"), Action.Charge));
+        if (Action.MP > 0) Values.Add(FString::Printf(TEXT("MP %d"), Action.MP));
+        if (Action.Ammo > 0 && !bGroupAmmo) Values.Add(FString::Printf(TEXT("탄약 %d발"), Action.Ammo));
+        FinishLine();
+        Detail.Values = FText::FromString(FString::Join(Lines, TEXT("\n")));
+        return Detail;
+    }
+
     void SetGeometry(const FAction& Action, FCombatRoundSkill& Skill)
     {
         FCombatSkillVariant& Variant = Skill.Variant;
@@ -389,34 +444,50 @@ TArray<RunWeaponActives::FPreview> RunWeaponActives::Preview(const FGameplayTagC
     TArray<FPreview> Result;
     for (const FGameplayTag& Tag : Tags)
     {
-        const FAction* Action = GetCatalog().Actions.Find(Tag);
-        if (!Action) continue;
-        FPreview& Detail = Result.AddDefaulted_GetRef();
-        Detail.Tag = Action->Tag;
-        Detail.EffectTags = Action->Tags;
-        Detail.Asset = Action->Asset;
-        Detail.Name = Action->Name;
-        Detail.Condition = Action->Condition;
-        TArray<FString> Values = {PreviewPower(*Action)};
-        if (Action->Status.Status.IsValid()) Values.Add(PreviewStatus(Action->Status));
-        if (Action->Angle > 0.f) Values.Add(FString::Printf(TEXT("전방 %gm %g°"), Action->Radius, Action->Angle));
-        else if (Action->Width > 0.f) Values.Add(FString::Printf(TEXT("길이 %gm 폭 %gm"), Action->Radius, Action->Width));
-        else
-        {
-            if (Action->Range > 0.f && !Action->Tags.HasTag(ResolveTag(TEXT("Skill.Origin.Caster")))) Values.Add(FString::Printf(TEXT("사거리 %gm"), Action->Range));
-            if (Action->Radius > 0.f) Values.Add(FString::Printf(TEXT("반경 %gm"), Action->Radius));
-        }
-        if (Action->Count > 1) Values.Add(FString::Printf(TEXT("투사체 %d발"), Action->Count));
-        if (Action->Pierce > 0) Values.Add(FString::Printf(TEXT("관통 %d회"), Action->Pierce));
-        if (Action->Chain > 0) Values.Add(FString::Printf(TEXT("연쇄 %d회"), Action->Chain));
-        const float Windup = PreviewWindup(*Action);
-        if (Windup > 0.f) Values.Add(FString::Printf(TEXT("선딜 %g초"), Windup));
-        Values.Add(FString::Printf(TEXT("충전 %g초"), Action->Charge));
-        if (Action->MP > 0) Values.Add(FString::Printf(TEXT("MP %d"), Action->MP));
-        if (Action->Ammo > 0) Values.Add(FString::Printf(TEXT("탄약 %d발"), Action->Ammo));
-        Detail.Values = FText::FromString(FString::Join(Values, TEXT(" · ")));
+        if (const FAction* Action = GetCatalog().Actions.Find(Tag)) Result.Add(BuildPreview(*Action));
     }
     return Result;
+}
+
+RunWeaponActives::FPreview RunWeaponActives::PreviewEquipped(const FCombatRoundSkill& Skill)
+{
+    using namespace RunWeaponActivesInternal;
+    const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(Skill.SkillId, false);
+    const FAction* Base = GetCatalog().Actions.Find(Tag);
+    if (!Base || !Skill.Variant.OriginalTags.HasTagExact(Tag)) return {};
+
+    // Read the resolved combat values without applying the equipment a second time.
+    // 장비 보정을 다시 계산하지 않고 실제 전투에 쓰는 수치를 읽습니다.
+    FAction Action = *Base;
+    const FCombatSkillVariant& Variant = Skill.Variant;
+    Action.Tags = Skill.EffectTags;
+    Action.Scale = Variant.PowerScale * 100.f;
+    if (Action.Tags.HasTag(ResolveTag(TEXT("Skill.Power.Shield"))) && Tag != ResolveTag(TEXT("Skill.Active.Bell"))) Action.Fixed = Skill.Power * Variant.PowerScale;
+    Action.Range = Skill.HitRange > 1.f ? Skill.HitRange * 0.01f : 0.f;
+    Action.Count = Variant.ProjectileCount + static_cast<int32>(Variant.bRepeatShot);
+    Action.Pierce = Variant.PierceCount;
+    Action.Chain = Variant.ChainCount;
+    Action.Charge = Skill.CooldownSeconds;
+    Action.MP = Skill.MPCost;
+    Action.Ammo = Skill.AmmoCost;
+    const FCombatSkillFootprint Footprint = FCombatSkillFootprint::FromSkill(Skill);
+    const bool bArea = Footprint.IsValid();
+    Action.Angle = Footprint.AngleDegrees < 360.f ? Footprint.AngleDegrees : 0.f;
+    Action.Radius = bArea ? Variant.LengthCm * 0.01f : 0.f;
+    Action.Width = bArea && Footprint.AngleDegrees == 0.f ? Variant.WidthCm * 0.01f : 0.f;
+    if (Action.Radius > 0.f && Skill.Kind == ECombatRoundSkillKind::Melee) Action.Range = 0.f;
+    if (Variant.bReturnOnly) Action.Range = Variant.LengthCm * 0.01f;
+
+    const bool bPerHand = Skill.MeleeStrikes.Num() == 2;
+    if (Tag == ResolveTag(TEXT("Skill.Active.Venom"))) Action.Condition = FText::FromString(bPerHand ? TEXT("양손으로 한 번씩 찔러 중독 부여") : TEXT("한 번 찔러 중독 부여"));
+    else if (Variant.MinimumTargets != Base->Minimum || Action.Angle != Base->Angle
+        || Action.Count != Base->Count || bArea != Base->Tags.HasTag(ProjectACombatTags::Skill_Shape_Area)
+        || (Skill.Kind == ECombatRoundSkillKind::Projectile) != Base->Tags.HasTag(ProjectACombatTags::Skill_Shape_Projectile)
+        || (!bPerHand && Base->Tags.HasTag(ResolveTag(TEXT("Skill.Attack.DualStrike")))))
+    {
+        Action.Condition = FText::Format(FText::FromString(TEXT("기본 효과 · {0}")), Base->Condition);
+    }
+    return BuildPreview(Action, &Skill);
 }
 
 bool RunWeaponActives::Append(const TArray<FRunEquipmentVisual>& Equipment, FCombatRoundUnitView& Entry, TArray<FCombatRoundSkill>& Skills, TSet<FSoftObjectPath>& Replaced, FText& Error)

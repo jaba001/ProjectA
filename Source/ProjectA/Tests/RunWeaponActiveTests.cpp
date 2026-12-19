@@ -54,7 +54,7 @@ bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
             const FString Values = Detail.Values.ToString();
             const FString Description = Detail.Condition.ToString();
             TestFalse(*Label, Description.IsEmpty());
-            TestTrue(*Label, Values.Contains(TEXT("선딜")) && Values.Contains(TEXT("충전")));
+            TestTrue(*Label, Values.Contains(TEXT("\n선딜 ")) && Values.Contains(TEXT(" · 충전 ")));
             const FName SkillId = Detail.Tag.GetTagName();
             if (SkillId == TEXT("Skill.Active.Cleave")) TestTrue(*Label, Description.Contains(TEXT("140%")) && Description.Contains(TEXT("폭 +30%")));
             if (SkillId == TEXT("Skill.Active.BloodEdge")) TestTrue(*Label, Values.Contains(TEXT("출혈 2")) && Description.Contains(TEXT("+20%")));
@@ -98,6 +98,10 @@ bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
                 const auto* Detail = Preview.FindByPredicate([&Skill](const RunWeaponActives::FPreview& Row) { return Row.Tag.GetTagName() == Skill.SkillId; });
                 if (!TestNotNull(Label, Detail)) continue;
                 const FString Values = Detail->Values.ToString();
+                const auto Equipped = RunWeaponActives::PreviewEquipped(Skill);
+                TestTrue(Label + TEXT(" 장착한 액티브 식별"), Equipped.Tag == Detail->Tag && Equipped.Asset == Detail->Asset);
+                const FString Stats = Equipped.Values.ToString();
+                TestTrue(Label + TEXT(" 장착 선딜과 충전"), Stats.Contains(FString::Printf(TEXT("\n선딜 %g초 · 충전 %g초"), Skill.WindupSeconds, Skill.CooldownSeconds)));
                 if (Skill.MPCost > 0) TestTrue(Label + TEXT(" MP 비용 표시"), Values.Contains(FString::Printf(TEXT("MP %d"), Skill.MPCost)));
                 else TestFalse(Label + TEXT(" 무료 기본기 비용 생략"), Values.Contains(TEXT("MP ")));
                 if (Skill.Kind == ECombatRoundSkillKind::Projectile && Skill.AmmoCost > 0)
@@ -105,6 +109,7 @@ bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
                     TestEqual(Id + TEXT(" 화살 기본 속도"), Skill.ProjectileSpeed, 1050.f);
                     TestTrue(Id + TEXT(" 화살 사거리 유지"), FMath::IsNearlyEqual(Skill.ProjectileSpeed * Skill.ProjectileLifetime, Skill.HitRange, 0.01f));
                 }
+                if (Skill.SkillId == TEXT("Skill.Active.Scatter")) TestTrue(TEXT("산개 사격의 발사 수와 탄약을 한 줄에 표시"), Stats.Contains(TEXT("\n투사체 3발 · 탄약 2발\n")));
                 if (Skill.SkillId == TEXT("Skill.Active.Bolt")) TestEqual(TEXT("마력탄 기본 속도 유지"), Skill.ProjectileSpeed, 700.f);
                 if (Skill.SkillId == TEXT("Skill.Active.GuardHit"))
                 {
@@ -140,6 +145,10 @@ bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
                 }
                 if (Skill.SkillId == TEXT("Skill.Active.Venom"))
                 {
+                    const FString Expected = TestIndex == 0 ? TEXT("물리 위력 100% · 중독 3") : TEXT("손마다 물리 위력 60% · 중독 2");
+                    TestTrue(TEXT("맹독 찌르기 장착 수치"), Stats.StartsWith(Expected));
+                    TestEqual(TEXT("쌍수에만 양손 타격 설명"), Equipped.Condition.ToString().Contains(TEXT("양손")), TestIndex == 1);
+                    TestTrue(TEXT("장비 원본에는 한 손 기준 유지"), Values.StartsWith(TEXT("물리 위력 100% · 중독 3")));
                     TestEqual(TEXT("맹독 찌르기 단검 수에 따른 손별 타격"), Skill.MeleeStrikes.Num(), TestIndex == 0 ? 0 : 2);
                     TestEqual(TEXT("손별 계수"), Skill.Variant.PowerScale, TestIndex == 0 ? 1.f : 0.6f);
                     if (TestEqual(TEXT("맹독 기본 부여"), Skill.StatusApplications.Num(), 1)) TestEqual(TEXT("한 손 중독 3, 쌍수 중독 2씩"), Skill.StatusApplications[0].Value, TestIndex == 0 ? 3 : 2);
@@ -159,6 +168,39 @@ bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Every weapon other than quivers grants an action"), Count, 86);
     TestEqual(TEXT("Every authored active has a valid weapon loadout"), Seen.Num(), 63);
     TestEqual(TEXT("원형 8종, 부채꼴 4종, 직사각형 2종"), AreaSkills.Num(), 14);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEquippedActivePreviewTest, "ProjectA.Run.WeaponActives.EquippedPreview", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FEquippedActivePreviewTest::RunTest(const FString& Parameters)
+{
+    const auto Resolve = [this](FName ItemId, FName Modifier, FName SkillId)
+    {
+        FRunEquipmentVisual Main;
+        Main.SlotTag = URunEquipmentCatalog::GetWeaponSlot(0);
+        Main.PhysicalReduction = 0.1f;
+        Main.ItemTags.AddTag(FGameplayTag::RequestGameplayTag(Modifier));
+        if (!TestTrue(TEXT("무기 태그 확인"), RunWeaponActives::AppendTags(ItemId, Main.ItemTags))) return FString();
+        FCombatRoundUnitView Unit;
+        Unit.UnitId = 1;
+        TArray<FCombatRoundSkill> Skills;
+        TSet<FSoftObjectPath> Replaced;
+        FText Error;
+        if (!TestTrue(TEXT("장비 변형 적용"), RunWeaponActives::Append({Main}, Unit, Skills, Replaced, Error))) return FString();
+        const FCombatRoundSkill* Skill = CombatSkillVariants::Find(Skills, SkillId, Unit.UnitId);
+        return TestNotNull(TEXT("장착 스킬"), Skill) ? RunWeaponActives::PreviewEquipped(*Skill).Values.ToString() : FString();
+    };
+    const FString Sweep = Resolve(TEXT("Weapon_Sword_Blue"), TEXT("Item.Slash.Furrow"), TEXT("Skill.Active.Sweep"));
+    TestTrue(TEXT("직선 휩쓸기 위력과 범위"), Sweep.Contains(TEXT("위력 88%")) && Sweep.Contains(TEXT("길이 5m 폭 1.6m")));
+    TestFalse(TEXT("기본 부채꼴 각도 제외"), Sweep.Contains(TEXT("100°")));
+    const FString Shot = Resolve(TEXT("Weapon_Bow_White"), TEXT("Item.Variant.Pair"), TEXT("Skill.Active.Shot"));
+    TestTrue(TEXT("추가 화살 위력과 발수"), Shot.Contains(TEXT("위력 85%")) && Shot.Contains(TEXT("투사체 2발")));
+    TestTrue(TEXT("추가 화살은 탄약 소모량을 늘리지 않음"), Shot.Contains(TEXT("탄약 1발")));
+    const FString Guard = Resolve(TEXT("Shield_White"), TEXT("Item.Variant.Edge"), TEXT("Skill.Active.GuardHit"));
+    TestTrue(TEXT("방패 감소율과 단일 근접 보정 적용"), Guard.Contains(TEXT("물리 위력 4.6")) && Guard.Contains(TEXT("사거리 2.1m")));
+    const FString Thorn = Resolve(TEXT("Shield_Thorns"), TEXT("Item.Slash.Furrow"), TEXT("Skill.Active.Thorn"));
+    TestTrue(TEXT("고정 위력에도 직선 변형 적용"), Thorn.Contains(TEXT("물리 위력 13.2")) && Thorn.Contains(TEXT("길이 5m 폭 1.6m")));
     return true;
 }
 

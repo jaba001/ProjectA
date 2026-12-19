@@ -131,15 +131,14 @@ void UInventoryWidget::RefreshSkills(const FGameplayViewState& View, const FRunP
         }
         for (const FCombatRoundSkill& Action : Actions)
         {
-            const auto Previews = RunWeaponActives::Preview(Action.Variant.OriginalTags);
-            const auto* Preview = Previews.FindByPredicate([&Action](const RunWeaponActives::FPreview& Candidate) { return Candidate.Tag.GetTagName() == Action.SkillId; });
-            if (!Preview) continue;
+            const RunWeaponActives::FPreview Preview = RunWeaponActives::PreviewEquipped(Action);
+            if (!Preview.Tag.IsValid()) continue;
             FDetail Detail;
-            Detail.SkillAsset = Preview->Asset;
-            Detail.Name = Preview->Name;
-            Detail.Stats = Preview->Values;
-            Detail.Description = Preview->Condition;
-            AddSkill(Detail, Preview->Tag);
+            Detail.SkillAsset = Preview.Asset;
+            Detail.Name = Preview.Name;
+            Detail.Stats = Preview.Values;
+            Detail.Description = Preview.Condition;
+            AddSkill(Detail, Preview.Tag);
         }
         if (!Actions.IsEmpty()) Replaced.Add(GetDefault<UPartyDefinitionDataAsset>()->UnarmedStartingSkill.ToSoftObjectPath());
         for (const FSoftObjectPath& Path : Member.Skills)
