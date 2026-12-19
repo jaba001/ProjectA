@@ -89,7 +89,8 @@ namespace CombatItemPassives
         int32 EvadePoints = 2;
         int32 AttackCount = 0;
         int32 SpellCount = 0;
-        int32 PreviousTarget = INDEX_NONE;
+        int32 LastAttackTarget = INDEX_NONE;
+        bool bChangedAttackTarget = false;
         int32 LastTarget = INDEX_NONE;
         int32 LastHit = INDEX_NONE;
         int32 LastMelee = INDEX_NONE;

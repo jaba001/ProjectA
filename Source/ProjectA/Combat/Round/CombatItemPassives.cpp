@@ -245,20 +245,27 @@ namespace CombatItemPassives
     {
         State.Contacts.Reset();
         State.bMoved = State.bKilled = State.bAfterShot = State.bAfterSupport = State.bAfterMelee = false;
-        State.PreviousTarget = State.LastTarget;
         State.LastTarget = Unit.Command.TargetUnitId;
+        // Support and untargeted casts must not replace the last primary attack target.
+        // 지원이나 대상 없는 시전은 직전 공격의 주 대상을 바꾸지 않습니다.
+        const bool bAttack = IsAttack(Skill);
+        State.bChangedAttackTarget = false;
+        if (bAttack && State.LastTarget != INDEX_NONE
+            && State.LastTarget != Unit.UnitId)
+        {
+            State.bChangedAttackTarget = State.LastAttackTarget != INDEX_NONE && State.LastAttackTarget != State.LastTarget;
+            State.LastAttackTarget = State.LastTarget;
+        }
         State.ChargeCredit = 0.f;
         State.CounterTarget = INDEX_NONE;
-        if (IsAttack(Skill) && State.EvadedUntil > Now)
+        if (bAttack && State.EvadedUntil > Now)
         {
             State.CounterTarget = State.EvadedCasterId;
             State.bCounterShot = State.bEvadedProjectile;
             State.EvadedUntil = 0;
         }
         if (State.Use("Petal", Now)) Grant(Unit, 8.f);
-        if (State.PreviousTarget != INDEX_NONE
-            && State.PreviousTarget != State.LastTarget
-            && State.Use("ChangeTarget", Now))
+        if (State.bChangedAttackTarget && State.Use("ChangeTarget", Now))
         {
             Grant(Unit, 5.f);
             State.BoostUntil = Now + 3.0;
@@ -268,7 +275,7 @@ namespace CombatItemPassives
             ++State.SpellCount;
             if (State.SpellCount % 2 == 0 && State.Use("SpellRecharge", Now)) State.ChargeCredit = 0.25f;
         }
-        if (!IsAttack(Skill)) return;
+        if (!bAttack) return;
         ++State.AttackCount;
         if (State.Use("Odd", Now))
         {

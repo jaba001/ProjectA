@@ -211,47 +211,56 @@ namespace CombatItemPassives
             if (bShot
                 && Now - A.StillSince >= 3.0
                 && A.Use("Aim", Now)) Damage += 8.f;
-            if (bMelee)
+        }
+        const bool bFirstMelee = bFirst && bMelee;
+        if (bFirstMelee)
+        {
+            const bool bHeavy = Skill.EffectTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Duel")))
+                || Skill.EffectTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Cleave")));
+            if (bHeavy && A.Has("Heavy")) Damage *= 1.2f;
+            Damage += A.MeleeBonus;
+            A.MeleeBonus = 0.f;
+        }
+        // A cleave can hit other enemies before its primary target. Only the first contact with that target qualifies.
+        // 범위 공격이 다른 적에게 먼저 닿더라도 교대한 주 대상의 첫 적중에만 적용합니다.
+        if (bMelee && Contact == 1
+            && A.bChangedAttackTarget
+            && A.LastTarget == Defender.UnitId
+            && A.Has("NewTarget")) Damage += 8.f;
+        if (bFirstMelee)
+        {
+            if (A.Walked >= 200.f && A.Has("RunningBlow")) Damage += 6.f;
+            if (A.Walked >= 300.f && A.Use("RunStrike", Now)) Damage += 6.f;
+            if (const FRule* Comet = A.FindEquippedRule("Comet"); Comet && !A.Approached.Contains(Defender.UnitId))
             {
-                const bool bHeavy = Skill.EffectTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Duel")))
-                    || Skill.EffectTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Cleave")));
-                if (bHeavy && A.Has("Heavy")) Damage *= 1.2f;
-                Damage += A.MeleeBonus;
-                A.MeleeBonus = 0.f;
-                if (A.Has("NewTarget") && A.PreviousTarget != Defender.UnitId) Damage += 8.f;
-                if (A.Walked >= 200.f && A.Has("RunningBlow")) Damage += 6.f;
-                if (A.Walked >= 300.f && A.Use("RunStrike", Now)) Damage += 6.f;
-                if (const FRule* Comet = A.FindEquippedRule("Comet"); Comet && !A.Approached.Contains(Defender.UnitId))
-                {
-                    Damage += FMath::Min(Comet->Amount, 6.f * FMath::FloorToFloat(A.Walked / 100.f));
-                }
-                if (A.Distance >= 300.f && A.Use("FireWalk", Now))
-                {
-                    A.Distance -= 300.f;
-                    Add(Skill, Status_Burning, Fire ? 3 : 5);
-                    if (Fire) Damage += 6.f;
-                }
-                if (A.Use("RedBlade", Now))
-                {
-                    Add(Skill, Status_Bleeding, 1);
-                    if (Bleed) Damage += 8.f;
-                }
-                if (!Skill.EffectTags.HasTag(Skill_Shape_Area) && A.Has("Duel")) Damage *= 1.18f;
-                if (A.LastMelee == Defender.UnitId
-                    && !A.Staggered.Contains(Defender.UnitId)
-                    && A.Has("Stagger"))
-                {
-                    A.Staggered.Add(Defender.UnitId);
-                    Add(Skill, Status_Stunned, 1);
-                }
-                A.LastMelee = Defender.UnitId;
-                UAS_Unit* Stats = Attacker.Unit->GetAttributeSet();
-                if (Stats->GetShield() > 0.f && A.Use("SpendShield", Now))
-                {
-                    const float Spent = FMath::Min(15.f, Stats->GetShield());
-                    Stats->SetShield(Stats->GetShield() - Spent);
-                    Damage += Spent * 2.f;
-                }
+                Damage += FMath::Min(Comet->Amount, 6.f * FMath::FloorToFloat(A.Walked / 100.f));
+            }
+            if (A.Distance >= 300.f && A.Use("FireWalk", Now))
+            {
+                A.Distance -= 300.f;
+                Add(Skill, Status_Burning, Fire ? 3 : 5);
+                if (Fire) Damage += 6.f;
+            }
+            if (A.Use("RedBlade", Now))
+            {
+                Add(Skill, Status_Bleeding, 1);
+                if (Bleed) Damage += 8.f;
+            }
+            if (!Skill.EffectTags.HasTag(Skill_Shape_Area) && A.Has("Duel")) Damage *= 1.18f;
+            if (A.LastMelee == Defender.UnitId
+                && !A.Staggered.Contains(Defender.UnitId)
+                && A.Has("Stagger"))
+            {
+                A.Staggered.Add(Defender.UnitId);
+                Add(Skill, Status_Stunned, 1);
+            }
+            A.LastMelee = Defender.UnitId;
+            UAS_Unit* Stats = Attacker.Unit->GetAttributeSet();
+            if (Stats->GetShield() > 0.f && A.Use("SpendShield", Now))
+            {
+                const float Spent = FMath::Min(15.f, Stats->GetShield());
+                Stats->SetShield(Stats->GetShield() - Spent);
+                Damage += Spent * 2.f;
             }
         }
         if (Contact == 1)

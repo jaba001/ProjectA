@@ -201,6 +201,68 @@ bool FEquipmentImpactBoundaryTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEquipmentAttackTargetTest, "ProjectA.Combat.Equipment.AttackTarget", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FEquipmentAttackTargetTest::RunTest(const FString& Parameters)
+{
+    EquippedCombatTests::FFixture Fixture;
+    if (!Fixture.Initialize(*this)) return false;
+    FCombatRoundUnitView Hero;
+    FCombatRoundUnitView First;
+    FCombatRoundUnitView Second;
+    Hero.Unit = Fixture.Spawn();
+    First.Unit = Fixture.Spawn(true);
+    Second.Unit = Fixture.Spawn(true);
+    if (!TestNotNull(TEXT("장비 착용자"), Hero.Unit.Get())
+        || !TestNotNull(TEXT("첫 번째 적"), First.Unit.Get())
+        || !TestNotNull(TEXT("두 번째 적"), Second.Unit.Get())) return false;
+    Hero.UnitId = 1;
+    First.UnitId = 2;
+    Second.UnitId = 3;
+    Second.Unit->UnitIndex = Second.UnitId;
+    First.bEnemy = Second.bEnemy = true;
+    Hero.HP = First.HP = Second.HP = 1000.f;
+    if (!TestTrue(TEXT("소매치기의 장갑과 긴 추적화 장착"), Fixture.Wear(Hero.Unit, {TEXT("Armor_Hands_Blue_AgiStr"), TEXT("Common_Feet_Trail")}))) return false;
+    CombatItemPassives::FState Gear;
+    CombatItemPassives::FState Defense;
+    CombatItemPassives::Start(Gear, Hero);
+    FCombatRoundSkill Melee;
+    Melee.EffectTags.AddTag(ProjectACombatTags::Skill_Attack_Melee);
+    Melee.Power = 10.f;
+    const auto CastAt = [&](int32 Target, const FCombatRoundSkill& Skill, double Time)
+    {
+        Hero.Command.TargetUnitId = Target;
+        CombatItemPassives::BeginCast(Gear, Hero, Skill, Time);
+    };
+    const auto Strike = [&](FCombatRoundUnitView& Target, double Time)
+    {
+        FCombatRoundSkill Hit = Melee;
+        CombatItemPassives::AdjustHit(Gear, Defense, Hero, Target, Hit, Time, true);
+        return Hit.Power;
+    };
+    CastAt(First.UnitId, Melee, 0.0);
+    TestEqual(TEXT("최초 지정은 대상 전환에서 제외"), Strike(First, 0.0), 10.f);
+    CastAt(First.UnitId, Melee, 1.0);
+    TestEqual(TEXT("다른 적이 먼저 맞아도 주 대상은 그대로"), Strike(Second, 1.0), 10.f);
+    TestEqual(TEXT("동일 대상을 다시 공격"), Strike(First, 1.0), 10.f);
+    FCombatRoundSkill Heal;
+    Heal.EffectTags.AddTag(ProjectACombatTags::Skill_Effect_Heal);
+    CastAt(Hero.UnitId, Heal, 2.0);
+    TestEqual(TEXT("회복은 추적화 보호막을 발동하지 않음"), Hero.Unit->GetAttributeSet()->GetShield(), 0.f);
+    CastAt(First.UnitId, Melee, 3.0);
+    TestEqual(TEXT("회복 전후 같은 공격 대상"), Strike(First, 3.0), 10.f);
+    CastAt(Second.UnitId, Melee, 4.0);
+    TestEqual(TEXT("전환 순간부터 추적화 가속"), Gear.BoostUntil, 7.0);
+    TestEqual(TEXT("첫 전환에 추적화 보호막 획득"), Hero.Unit->GetAttributeSet()->GetShield(), 5.f);
+    TestEqual(TEXT("부 대상이 먼저 맞아도 전환 보너스 없음"), Strike(First, 4.0), 10.f);
+    TestEqual(TEXT("전환한 주 대상의 첫 타만 강화"), Strike(Second, 4.0), 18.f);
+    TestEqual(TEXT("주 대상 연속 타격에는 추가 피해 없음"), Strike(Second, 4.0), 10.f);
+    CastAt(First.UnitId, Melee, 5.0);
+    TestEqual(TEXT("반대로 전환해도 첫 타 강화"), Strike(First, 5.0), 18.f);
+    TestEqual(TEXT("추적화 재사용 대기 중에는 보호막 유지"), Hero.Unit->GetAttributeSet()->GetShield(), 5.f);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatPassiveCapTest, "ProjectA.Combat.Equipment.PassiveCaps", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FCombatPassiveCapTest::RunTest(const FString& Parameters)
