@@ -50,6 +50,7 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Run")
     bool InitializeRun(const TArray<FRunPartyMember>& Members, FText& OutError);
     bool InitializeTargetRun(const TArray<FRunPartyMember>& Members, FText& OutError);
+    bool StartSavedStandaloneRun(const TArray<FRunPartyMember>& Members, bool bTarget, FText& OutError);
     bool IsTargetRun() const { return TargetRun.SchemaVersion == 1; }
     const FRunTargetState& GetTargetRunState() const { return TargetRun; }
     // The local candidate pool is never saved. An empty draw mirrors the departing party.
@@ -244,8 +245,8 @@ private:
     bool CanMutateManagedRun() const;
     void ClearManagedMenuTravel();
     void HandleManagedTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& ErrorString);
-    bool InitializeStandaloneRun(const TArray<FRunPartyMember>& Members, bool bTarget, FText& OutError);
-    bool InitializeIdentifiedRun(const TArray<FRunPartyMember>& Members, const FRunIdentityData& Identity, bool bTarget, FText& OutError);
+    bool InitializeStandaloneRun(const TArray<FRunPartyMember>& Members, bool bTarget, FText& OutError, bool bRequirePersistence = false);
+    bool InitializeIdentifiedRun(const TArray<FRunPartyMember>& Members, const FRunIdentityData& Identity, bool bTarget, FText& OutError, bool bRequirePersistence = false);
     bool ConfigureTargetRun(URunSaveGame* Save, FText& OutError) const;
     // Append the route nodes the Run still lacks: its starting tiers, then one repeated tier per passed PvP loss.
     // Run에 아직 없는 경로 노드를 덧붙입니다. 시작 구간들, 그 뒤로는 넘긴 PvP 패배마다 반복 구간 하나입니다.

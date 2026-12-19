@@ -1469,6 +1469,22 @@ bool FTargetRunRatingSettlementTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("The profile holds the new rating"), Profile.Rating, Rules.ClampRating(static_cast<int64>(Start) + LostDelta));
     TestTrue(TEXT("The profile remembers the Run"), Profile.SettledRuns.Contains(LostRunId));
 
+    const TArray<uint8> BeforeReplacement = Lost.ReadBytes();
+    if (!TestFalse(TEXT("기존 진행 파일이 비어 있지 않다"), BeforeReplacement.IsEmpty())) return false;
+    FRunPartyMember Replacement;
+    Replacement.SlotIndex = 0;
+    Replacement.CharacterName = FText::FromString(TEXT("새 파티원"));
+    Replacement.ClassId = TEXT("Archer");
+    Replacement.bCreated = true;
+    Replacement.bPlayerControlled = true;
+    FRunCheckpointStorage::FailNextWriteForTesting();
+    if (!TestFalse(TEXT("새 게임의 첫 저장 실패를 메뉴에 알린다"), Lost.Run->StartSavedStandaloneRun({Replacement}, true, Error))) return false;
+    TestTrue(TEXT("이전 진행 파일과 식별자를 유지한다"), BeforeReplacement == Lost.ReadBytes() && Lost.Run->GetRunIdentity().RunId == LostRunId);
+    TestTrue(TEXT("이전 패배 결과와 자동 저장 설정을 유지한다"), Lost.Run->GetPhase() == ERunPhase::Defeat && Lost.Run->IsCheckpointSavingEnabled());
+    const FRunRatingView Preserved = Lost.Run->GetRunRatingView();
+    TestTrue(TEXT("기존 평점 정산을 계속 표시한다"), Preserved.bSettled && Preserved.Before == Rating.Before
+        && Preserved.Delta == Rating.Delta);
+
     // The next Run starts from the settled rating and is applied at the result of its tenth win, not again when it is continued.
     // 다음 Run은 정산한 평점에서 시작하며 10번째 승리 결과에서 반영하고 계속하기에서 다시 반영하지 않습니다.
     FTargetRunTransactionFixture Won;

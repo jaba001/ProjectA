@@ -130,36 +130,22 @@ bool AMainMenuPlayerController::StartNewGameFromParty(const TArray<FRunPartyMemb
 {
     if (!HasRunLevel(OutError)) return false;
 
-    UGameInstance* GameInstance = GetGameInstance();
-    URunStateSubsystem* RunState = nullptr;
-
-    if (GameInstance)
-    {
-        RunState = GameInstance->GetSubsystem<URunStateSubsystem>();
-    }
-
+    URunStateSubsystem* RunState = GetGameInstance() ? GetGameInstance()->GetSubsystem<URunStateSubsystem>() : nullptr;
     if (!RunState)
     {
-        OutError = NSLOCTEXT("MainMenuPlayerControllerText", "M_50FDE898", "Run state is unavailable. / 진행 상태를 사용할 수 없습니다.");
+        OutError = FText::FromString(TEXT("게임 진행 정보를 불러올 수 없습니다."));
         return false;
     }
 
-    RunState->UseLocalRatingProfile();
     bool bPrototype = false;
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
     bPrototype = FParse::Param(FCommandLine::Get(), TEXT("ProjectAPrototypeRun"));
 #endif
-    if (!(bPrototype ? RunState->InitializeRun(PartyMembers, OutError) : RunState->InitializeTargetRun(PartyMembers, OutError)))
+    if (!RunState->StartSavedStandaloneRun(PartyMembers, !bPrototype, OutError))
     {
-        UE_LOG(LogProjectA, Warning, TEXT("[MainMenuPlayerController] Party validation failed: %s"), *OutError.ToString());
+        UE_LOG(LogProjectA, Warning, TEXT("[MainMenuPlayerController] 새 게임을 시작하지 못했습니다. %s"), *OutError.ToString());
         return false;
     }
-
-    if (!RunState->SaveCheckpoint(OutError))
-    {
-        return false;
-    }
-    RunState->EnableCheckpointSaving();
     OpenRunLevel(*RunState);
     return true;
 }

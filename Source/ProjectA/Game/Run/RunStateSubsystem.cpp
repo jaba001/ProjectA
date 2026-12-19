@@ -807,18 +807,20 @@ bool URunStateSubsystem::CommitSaveCandidate(URunSaveGame* Save, FText& OutError
     // Memory-only Runs preserve the difficulty selection boundary.
     // 메모리 전용 Run도 난이도 선택 경계를 유지합니다.
     const FRunProgressView Progress{Save->Nodes, Save->CompletedNodes, Save->CurrentNode, Save->CurrentEncounter, Save->Phase, Save->Result};
-    if (!bCheckpointSaving && !bRequirePersistence && !RunPveDifficulty::Validate(Save->TargetRun, Progress, OutError))
+    const bool bWriteCheckpoint = bCheckpointSaving || bRequirePersistence;
+    if (!bWriteCheckpoint && !RunPveDifficulty::Validate(Save->TargetRun, Progress, OutError))
     {
         SaveError = OutError;
         return false;
     }
     // Preserve memory-only runs while publishing persistent mutations only after validation and writing succeed.
     // 메모리 전용 Run의 동작을 유지하며 영속 변경은 검증과 저장이 성공한 뒤에만 공개합니다.
-    if ((bCheckpointSaving || bRequirePersistence) && !WriteSaveData(Save, OutError))
+    if (bWriteCheckpoint && !WriteSaveData(Save, OutError))
     {
         SaveError = OutError;
         return false;
     }
+    bCheckpointSaving = bWriteCheckpoint;
     ApplySaveData(Save, Save->Phase != ERunPhase::Combat);
     SettleRunRating();
     PublishChoiceHistory(*Save, RunChoiceLog::ResolveOutcome(*Save));
@@ -1360,16 +1362,30 @@ bool URunStateSubsystem::InitializeRun(const TArray<FRunPartyMember>& Members, F
 
 bool URunStateSubsystem::InitializeTargetRun(const TArray<FRunPartyMember>& Members, FText& OutError)
 {
-    if (GetWorld() && GetWorld()->GetNetMode() != NM_Standalone)
-    {
-        OutError = NSLOCTEXT("TargetRun", "Standalone", "목표 Run의 Snapshot 전투는 현재 로컬 싱글플레이에서만 사용할 수 있습니다.");
-        return false;
-    }
     return InitializeStandaloneRun(Members, true, OutError);
 }
 
-bool URunStateSubsystem::InitializeStandaloneRun(const TArray<FRunPartyMember>& Members, bool bTarget, FText& OutError)
+bool URunStateSubsystem::StartSavedStandaloneRun(const TArray<FRunPartyMember>& Members, bool bTarget, FText& OutError)
 {
+    // The menu must not replace the last rating result when the new checkpoint fails.
+    // 새 게임의 첫 저장이 실패하면 메뉴에서 이전 평점 결과를 유지합니다.
+    const FString PreviousSlot = RatingSlot;
+    const FPlayerRatingProfile PreviousProfile = SettledRatingProfile;
+    UseLocalRatingProfile();
+    if (InitializeStandaloneRun(Members, bTarget, OutError, true)) return true;
+    RatingSlot = PreviousSlot;
+    SettledRatingProfile = PreviousProfile;
+    return false;
+}
+
+bool URunStateSubsystem::InitializeStandaloneRun(const TArray<FRunPartyMember>& Members, bool bTarget, FText& OutError, bool bRequirePersistence)
+{
+    if (bTarget && GetWorld()
+        && GetWorld()->GetNetMode() != NM_Standalone)
+    {
+        OutError = FText::FromString(TEXT("상대 파티와의 대결은 현재 싱글플레이에서만 시작할 수 있습니다."));
+        return false;
+    }
     int32 PlayerSlot = INDEX_NONE;
     if (!URunParticipationLibrary::ResolveStandalonePlayerSlot(Members, PlayerSlot, OutError)) return false;
     // Standalone runs use a per-run development identity until an authenticated provider is integrated.
@@ -1391,7 +1407,7 @@ bool URunStateSubsystem::InitializeStandaloneRun(const TArray<FRunPartyMember>& 
         Member.CharacterId = Member.bCreated ? ProjectARandom::NewRunGuid() : FGuid();
         Member.OwnerAccountId = Member.bCreated ? Participant.AccountId : FRunAccountId();
     }
-    return InitializeIdentifiedRun(OwnedMembers, Identity, bTarget, OutError);
+    return InitializeIdentifiedRun(OwnedMembers, Identity, bTarget, OutError, bRequirePersistence);
 }
 
 bool URunStateSubsystem::InitializeRunWithIdentity(const TArray<FRunPartyMember>& Members, const FRunIdentityData& Identity, FText& OutError)
@@ -1399,7 +1415,7 @@ bool URunStateSubsystem::InitializeRunWithIdentity(const TArray<FRunPartyMember>
     return InitializeIdentifiedRun(Members, Identity, false, OutError);
 }
 
-bool URunStateSubsystem::InitializeIdentifiedRun(const TArray<FRunPartyMember>& Members, const FRunIdentityData& Identity, bool bTarget, FText& OutError)
+bool URunStateSubsystem::InitializeIdentifiedRun(const TArray<FRunPartyMember>& Members, const FRunIdentityData& Identity, bool bTarget, FText& OutError, bool bRequirePersistence)
 {
     OutError = FText::GetEmpty();
     if (bManagedRun || ManagedLease)
@@ -1412,15 +1428,16 @@ bool URunStateSubsystem::InitializeIdentifiedRun(const TArray<FRunPartyMember>& 
 
     if (Members.Num() > 4)
     {
-        OutError = NSLOCTEXT("RunStateSubsystemText", "M_48662D16", "A party supports up to four slots. / 파티는 최대 4개 슬롯입니다.");
+        OutError = FText::FromString(TEXT("파티는 최대 4명까지 구성할 수 있습니다."));
         return false;
     }
 
     for (const FRunPartyMember& Member : Members)
     {
-        if (Member.SlotIndex < 0 || Member.SlotIndex >= 4 || UsedSlots.Contains(Member.SlotIndex))
+        if (Member.SlotIndex < 0 || Member.SlotIndex >= 4
+            || UsedSlots.Contains(Member.SlotIndex))
         {
-            OutError = NSLOCTEXT("RunStateSubsystemText", "M_B9B637F2", "Party slot indices must be unique and between 0 and 3. / 파티 슬롯 번호는 0~3이며 중복될 수 없습니다.");
+            OutError = FText::FromString(TEXT("파티원마다 0~3번 중 서로 다른 칸을 지정해 주세요."));
             return false;
         }
 
@@ -1430,7 +1447,7 @@ bool URunStateSubsystem::InitializeIdentifiedRun(const TArray<FRunPartyMember>& 
         {
             if (Member.ClassId.IsNone() || Member.CharacterName.ToString().TrimStartAndEnd().IsEmpty())
             {
-                OutError = NSLOCTEXT("RunStateSubsystemText", "M_27A9A82A", "Created characters need a name and class. / 생성한 캐릭터의 이름과 직업이 필요합니다.");
+                OutError = FText::FromString(TEXT("생성한 캐릭터의 이름과 직업을 확인해 주세요."));
                 return false;
             }
 
@@ -1440,7 +1457,7 @@ bool URunStateSubsystem::InitializeIdentifiedRun(const TArray<FRunPartyMember>& 
 
     if (CreatedCount == 0)
     {
-        OutError = NSLOCTEXT("RunStateSubsystemText", "M_1183F616", "Create at least one character to start. / 캐릭터를 1명 이상 생성해 주세요.");
+        OutError = FText::FromString(TEXT("캐릭터를 한 명 이상 생성해 주세요."));
         return false;
     }
 
@@ -1463,12 +1480,16 @@ bool URunStateSubsystem::InitializeIdentifiedRun(const TArray<FRunPartyMember>& 
     if (!Save) return false;
     if (bTarget)
     {
-        if (!ConfigureTargetRun(Save.Get(), OutError) || !ValidateSave(Save.Get(), OutError)) return false;
+        if (!ConfigureTargetRun(Save.Get(), OutError)) return false;
+        // Persistent starts validate the entire candidate in WriteSaveData, including the initial choices.
+        // 영속 저장은 초기 선택 기록까지 완성한 뒤 WriteSaveData에서 전체를 검증합니다.
+        if (!bCheckpointSaving && !bRequirePersistence
+            && !ValidateSave(Save.Get(), OutError)) return false;
     }
     // Start the log after the Run froze its catalogs and generated the starting items.
     // Run이 카탈로그를 고정하고 시작 아이템을 생성한 뒤에 기록을 시작합니다.
     RunChoiceLog::Begin(*Save);
-    return CommitSaveCandidate(Save.Get(), OutError);
+    return CommitSaveCandidate(Save.Get(), OutError, bRequirePersistence);
 }
 
 bool URunStateSubsystem::CanStartNode(FName NodeId) const

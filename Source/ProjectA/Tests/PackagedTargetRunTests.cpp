@@ -37,6 +37,7 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopedCVar.h"
+#include "Misc/ScopeExit.h"
 #include "Profession/ProfessionBase.h"
 #include "UI/Gameplay/InventoryWidget.h"
 #include "UI/Gameplay/RunEncounterWidget.h"
@@ -377,6 +378,7 @@ namespace StandaloneEntry
 {
     enum class EScenario : uint8
     {
+        NewGameSaveRetry,
         TownInterface,
         PveCancelSpawn,
         PveEntry,
@@ -447,6 +449,7 @@ namespace StandaloneEntry
                 const AGameplayGameModeBase* Mode = World->GetAuthGameMode<AGameplayGameModeBase>();
                 if (!Mode || !Mode->GetEncounterManager()) return false;
                 if (State->GetPhase() != ERunPhase::EncounterChoice || !State->IsPveQuestAvailable()) return End(TEXT("첫 마을의 PvE 퀘스트를 찾을 수 없습니다."));
+                if (Scenario == EScenario::NewGameSaveRetry) return End();
                 if (Scenario == EScenario::TownInterface) return CheckTownInterface(World);
                 if (Scenario == EScenario::PvpPortraits)
                 {
@@ -579,6 +582,35 @@ namespace StandaloneEntry
             return End();
         }
 
+        bool CheckNewGameRetry(UCharacterCreationWidget* Creation, URunStateSubsystem* State)
+        {
+            int32 Published = 0;
+            const FDelegateHandle Handle = State->OnRunStateChanged.AddLambda([this, State, &Published]()
+            {
+                ++Published;
+                Test->TestTrue(TEXT("진행 변경 알림보다 첫 저장이 먼저 끝난다"), State->IsCheckpointSavingEnabled() && SlotExists(Slot));
+            });
+            ON_SCOPE_EXIT
+            {
+                State->OnRunStateChanged.Remove(Handle);
+            };
+            FRunCheckpointStorage::FailNextWriteForTesting();
+            if (!Click(Creation, TEXT("Button_StartGame"))) return false;
+            const UTextBlock* Status = Cast<UTextBlock>(Creation->GetWidgetFromName(TEXT("Text_StartGameStatus")));
+            Test->TestTrue(TEXT("캐릭터 생성 화면에서 첫 저장 실패를 안내한다"), Status && !State->GetSaveError().IsEmpty()
+                && Status->GetText().EqualTo(State->GetSaveError()));
+            Test->TestEqual(TEXT("저장 실패 시 진행 변경을 알리지 않는다"), Published, 0);
+            Test->TestFalse(TEXT("저장 실패 시 자동 저장이 켜지지 않는다"), State->IsCheckpointSavingEnabled());
+            Test->TestTrue(TEXT("저장 실패 시 파티와 선택 기록이 비어 있다"), State->GetPartyMembers().IsEmpty() && State->GetChoiceLog().Records.IsEmpty());
+            if (!Test->TestTrue(TEXT("첫 저장 실패 후 시작 전 상태를 유지한다"), State->GetPhase() == ERunPhase::None
+                && !State->GetRunIdentity().RunId.IsValid()
+                && !SlotExists(Slot))) return false;
+            if (!Click(Creation, TEXT("Button_StartGame"))) return false;
+            Test->TestEqual(TEXT("같은 파티로 재시도하면 한 번만 진행 변경을 알린다"), Published, 1);
+            Test->TestTrue(TEXT("재시도 성공 후 저장 오류를 해제한다"), State->GetSaveError().IsEmpty());
+            return true;
+        }
+
         bool CreateParty(UWorld* World, URunStateSubsystem* State)
         {
             if (State->GetPhase() != ERunPhase::None || State->IsCheckpointSavingEnabled()) return End(TEXT("진행 중인 게임이 있어 중단합니다."));
@@ -613,7 +645,11 @@ namespace StandaloneEntry
             });
             if (!bCreated) return End(TEXT("파티 생성 또는 첫 캐릭터 선택에 실패했습니다."));
             if (State->HasCheckpointFile() || SlotExists(Slot)) return End(TEXT("캐릭터 생성 중 슬롯이 생겨 저장을 중단합니다."));
-            if (!Click(Creation, TEXT("Button_StartGame"))) return End();
+            if (Scenario == EScenario::NewGameSaveRetry)
+            {
+                if (!CheckNewGameRetry(Creation, State)) return End();
+            }
+            else if (!Click(Creation, TEXT("Button_StartGame"))) return End();
             Run = State;
             RunId = State->GetRunIdentity().RunId;
             if (!RunId.IsValid() || !State->IsTargetRun()
@@ -1085,6 +1121,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStandalonePveCancelSpawnTest, "ProjectA.Standa
 bool FStandalonePveCancelSpawnTest::RunTest(const FString& Parameters)
 {
     return StandaloneEntry::Start(*this, StandaloneEntry::EScenario::PveCancelSpawn);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStandaloneNewGameSaveRetryTest, "ProjectA.Standalone.NewGameSaveRetry", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FStandaloneNewGameSaveRetryTest::RunTest(const FString& Parameters)
+{
+    return StandaloneEntry::Start(*this, StandaloneEntry::EScenario::NewGameSaveRetry);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStandaloneTownInterfaceTest, "ProjectA.Standalone.TownInterface", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
