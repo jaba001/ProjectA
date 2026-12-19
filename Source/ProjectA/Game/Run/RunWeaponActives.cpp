@@ -62,32 +62,35 @@ namespace RunWeaponActivesInternal
         Action.Name = FText::FromString(Row[1]);
         const FString Package = Row[2];
         const FString Path = Package + TEXT(".") + FPackageName::GetShortName(Package);
-        if (!Action.Tag.MatchesTag(ResolveTag(TEXT("Skill.Active"))) || Action.Name.IsEmpty()
+        if (!Action.Tag.MatchesTag(ResolveTag(TEXT("Skill.Active")))
+            || Action.Name.IsEmpty()
             || !FPackageName::IsValidObjectPath(Path)
             || !ParseTags(Row[3], Action.Tags)) return false;
         Action.Asset = FSoftObjectPath(Path);
         Action.Condition = FText::FromString(Row[20]);
-        if (!LexTryParseString(Action.Scale, Row[4]) || !LexTryParseString(Action.Fixed, Row[5])
-            || !LexTryParseString(Action.Range, Row[6])
-            || !LexTryParseString(Action.Radius, Row[7])
-            || !LexTryParseString(Action.Width, Row[8])
-            || !LexTryParseString(Action.Angle, Row[9])
-            || !LexTryParseString(Action.Minimum, Row[10])
-            || !LexTryParseString(Action.Count, Row[11])
-            || !LexTryParseString(Action.Pierce, Row[12])
-            || !LexTryParseString(Action.Chain, Row[13])
-            || !LexTryParseString(Action.Windup, Row[14])
-            || !LexTryParseString(Action.Charge, Row[15])
-            || !LexTryParseString(Action.MP, Row[16])
-            || !LexTryParseString(Action.Ammo, Row[17])
-            || !LexTryParseString(Action.Status.Value, Row[19])) return false;
+        if (!ProjectACsv::ParseDecimalFloat(Row[4], Action.Scale)
+            || !ProjectACsv::ParseDecimalFloat(Row[5], Action.Fixed)
+            || !ProjectACsv::ParseDecimalFloat(Row[6], Action.Range)
+            || !ProjectACsv::ParseDecimalFloat(Row[7], Action.Radius)
+            || !ProjectACsv::ParseDecimalFloat(Row[8], Action.Width)
+            || !ProjectACsv::ParseDecimalFloat(Row[9], Action.Angle)
+            || !ProjectACsv::ParseUnsignedInt(Row[10], Action.Minimum)
+            || !ProjectACsv::ParseUnsignedInt(Row[11], Action.Count)
+            || !ProjectACsv::ParseUnsignedInt(Row[12], Action.Pierce)
+            || !ProjectACsv::ParseUnsignedInt(Row[13], Action.Chain)
+            || !ProjectACsv::ParseDecimalFloat(Row[14], Action.Windup)
+            || !ProjectACsv::ParseDecimalFloat(Row[15], Action.Charge)
+            || !ProjectACsv::ParseUnsignedInt(Row[16], Action.MP)
+            || !ProjectACsv::ParseUnsignedInt(Row[17], Action.Ammo)
+            || !ProjectACsv::ParseUnsignedInt(Row[19], Action.Status.Value)) return false;
         if (*Row[18])
         {
             Action.Status.Status = ResolveTag(Row[18]);
             if (!CombatStatusRules::IsSupportedStatus(Action.Status.Status) || Action.Status.Value < 1) return false;
         }
         else if (Action.Status.Value != 0) return false;
-        return Action.Scale > 0.f && Action.Scale <= 1000.f
+        return Action.Scale > 0.f
+            && Action.Scale <= 1000.f
             && Action.Fixed >= 0.f
             && Action.Fixed <= 10000.f
             && Action.Range >= 0.f

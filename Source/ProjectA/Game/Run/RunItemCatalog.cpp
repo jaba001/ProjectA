@@ -110,13 +110,14 @@ namespace
 
     bool ParseNumber(const FString& Text, float& OutValue)
     {
-        FString Value = Text.TrimStartAndEnd().Replace(TEXT("%"), TEXT("")).Replace(TEXT("−"), TEXT("-"));
+        FString Value = Text.TrimStartAndEnd().Replace(TEXT("−"), TEXT("-"));
         if (Value.IsEmpty())
         {
             OutValue = 0.f;
             return true;
         }
-        return Value.IsNumeric() && LexTryParseString(OutValue, *Value) && FMath::IsFinite(OutValue) && FMath::Abs(OutValue) <= 100000.f;
+        Value.RemoveFromEnd(TEXT("%"));
+        return ProjectACsv::ParseDecimalFloat(Value, OutValue) && FMath::Abs(OutValue) <= 100000.f;
     }
 
     FSoftObjectPath ToObjectPath(const FString& PackagePath)
@@ -209,8 +210,15 @@ bool RunItemCatalog::LoadFromString(FString CsvText, TArray<FRunItemDefinition>&
         Entry.Note = Row[ItemDesignColumn::Note];
         if (Entry.ItemId.IsNone() || Ids.Contains(Entry.ItemId) || Entry.DisplayName.IsEmpty()) return Fail(TEXT("아이템 ID 또는 이름이 비었거나 중복됩니다."));
         float HP = 0.f, HPPercent = 0.f, Strength = 0.f, Agility = 0.f, Intelligence = 0.f, MP = 0.f, ReductionPercent = 0.f;
-        if (!ParseNumber(Row[ItemDesignColumn::Physical], Entry.PhysicalDamage) || !ParseNumber(Row[ItemDesignColumn::Magic], Entry.MagicDamage) || !ParseNumber(Row[ItemDesignColumn::Reduction], ReductionPercent)
-            || !ParseNumber(Row[ItemDesignColumn::StatHP], HP) || !ParseNumber(Row[ItemDesignColumn::StatHPPercent], HPPercent) || !ParseNumber(Row[ItemDesignColumn::StatStrength], Strength) || !ParseNumber(Row[ItemDesignColumn::StatAgility], Agility) || !ParseNumber(Row[ItemDesignColumn::StatIntelligence], Intelligence) || !ParseNumber(Row[ItemDesignColumn::StatMP], MP))
+        if (!ParseNumber(Row[ItemDesignColumn::Physical], Entry.PhysicalDamage)
+            || !ParseNumber(Row[ItemDesignColumn::Magic], Entry.MagicDamage)
+            || !ParseNumber(Row[ItemDesignColumn::Reduction], ReductionPercent)
+            || !ParseNumber(Row[ItemDesignColumn::StatHP], HP)
+            || !ParseNumber(Row[ItemDesignColumn::StatHPPercent], HPPercent)
+            || !ParseNumber(Row[ItemDesignColumn::StatStrength], Strength)
+            || !ParseNumber(Row[ItemDesignColumn::StatAgility], Agility)
+            || !ParseNumber(Row[ItemDesignColumn::StatIntelligence], Intelligence)
+            || !ParseNumber(Row[ItemDesignColumn::StatMP], MP))
         {
             return Fail(TEXT("수치 열을 해석할 수 없습니다."));
         }

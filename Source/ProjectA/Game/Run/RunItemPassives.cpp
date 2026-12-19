@@ -21,10 +21,20 @@ namespace
             }
             const FCsvParser Parser(MoveTemp(Text));
             const auto& Rows = Parser.GetRows();
+            const TCHAR* Headers[] =
+            {
+                TEXT("아이템 ID"), TEXT("효과 태그"), TEXT("내부 쿨타임(초)"), TEXT("전투당 횟수"), TEXT("이동 속도 증가"), TEXT("조건 충족 시 속도 증가"),
+                TEXT("동작 거리(m)"), TEXT("동작 시간(초)"), TEXT("회피 비용"), TEXT("효과량"), TEXT("설명")
+            };
+            if (Rows.Num() < 2 || !ProjectACsv::HasExactHeader(Rows, Headers))
+            {
+                UE_LOG(LogProjectA, Error, TEXT("ITEM_PASSIVES.csv의 열 이름과 순서 또는 데이터 행을 확인하세요."));
+                return;
+            }
             for (int32 Index = 1; Index < Rows.Num(); ++Index)
             {
                 const auto& Row = Rows[Index];
-                if (Row.Num() != 11)
+                if (Row.Num() != static_cast<int32>(UE_ARRAY_COUNT(Headers)))
                 {
                     UE_LOG(LogProjectA, Error, TEXT("장비 패시브 %d행의 열 수 오류"), Index + 1);
                     continue;
@@ -32,10 +42,10 @@ namespace
                 const FName Item(Row[0]);
                 RunItemPassives::FRule Rule;
                 Rule.Tag = FGameplayTag::RequestGameplayTag(FName(Row[1]), false);
-                const bool bTiming = LexTryParseString(Rule.Interval, Row[2]) && LexTryParseString(Rule.Limit, Row[3]);
-                const bool bSpeed = LexTryParseString(Rule.Speed, Row[4]) && LexTryParseString(Rule.Boost, Row[5]);
-                const bool bMotion = LexTryParseString(Rule.RangeCm, Row[6]) && LexTryParseString(Rule.Seconds, Row[7]);
-                const bool bEffect = LexTryParseString(Rule.Cost, Row[8]) && LexTryParseString(Rule.Amount, Row[9]);
+                const bool bTiming = ProjectACsv::ParseDecimalFloat(Row[2], Rule.Interval) && ProjectACsv::ParseUnsignedInt(Row[3], Rule.Limit);
+                const bool bSpeed = ProjectACsv::ParseDecimalFloat(Row[4], Rule.Speed) && ProjectACsv::ParseDecimalFloat(Row[5], Rule.Boost);
+                const bool bMotion = ProjectACsv::ParseDecimalFloat(Row[6], Rule.RangeCm) && ProjectACsv::ParseDecimalFloat(Row[7], Rule.Seconds);
+                const bool bEffect = ProjectACsv::ParseUnsignedInt(Row[8], Rule.Cost) && ProjectACsv::ParseDecimalFloat(Row[9], Rule.Amount);
                 if (!Rule.Tag.IsValid()
                     || Item.IsNone()
                     || Items.Contains(Item)
@@ -44,12 +54,11 @@ namespace
                     || !bSpeed
                     || !bMotion
                     || !bEffect
-                    || Rule.Cost < 0
                     || Rule.Cost > 2
                     || Rule.Interval < 0
-                    || Rule.Limit < 0
                     || Rule.Seconds < 0
-                    || Rule.RangeCm < 0)
+                    || Rule.RangeCm < 0
+                    || Rule.RangeCm > MAX_flt / 100.f)
                 {
                     UE_LOG(LogProjectA, Error, TEXT("장비 패시브 %d행을 확인하세요. %s"), Index + 1, Row[1]);
                     continue;

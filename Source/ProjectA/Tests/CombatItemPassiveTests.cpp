@@ -4,6 +4,34 @@
 #include "Game/Run/RunItemCatalog.h"
 #include "GAS/CombatGameplayTags.h"
 #include "Misc/AutomationTest.h"
+#include "Types/ProjectACsv.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FItemStatColumnTest, "ProjectA.Run.Shop.ItemStatColumns", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FItemStatColumnTest::RunTest(const FString& Parameters)
+{
+    FString Csv;
+    if (!TestTrue(TEXT("아이템 수치 열 읽기"), ProjectACsv::LoadDataCatalog(TEXT("ITEM_DESIGN_DRAFT.csv"), Csv))) return false;
+    const FCsvParser Parser(MoveTemp(Csv));
+    const auto& Rows = Parser.GetRows();
+    if (!TestTrue(TEXT("첫 상품이 헤더와 같은 열 수를 가짐"), Rows.Num() > 1 && Rows[1].Num() == Rows[0].Num())) return false;
+    const int32 Column = Rows[0].IndexOfByPredicate([](const TCHAR* Name) { return FCString::Strcmp(Name, TEXT("물리 피해 감소")) == 0; });
+    if (!TestTrue(TEXT("물리 피해 감소 열 확인"), Column != INDEX_NONE)) return false;
+    const auto MakeRow = [](const TArray<const TCHAR*>& Fields)
+    {
+        return FString::JoinBy(Fields, TEXT(","), [](const TCHAR* Field)
+        {
+            return TEXT("\"") + FString(Field).Replace(TEXT("\""), TEXT("\"\"")) + TEXT("\"");
+        });
+    };
+    TArray<const TCHAR*> Row = Rows[1];
+    TArray<FRunItemDefinition> Items;
+    FText Error;
+    Row[Column] = TEXT("1%2");
+    TestFalse(TEXT("중간에 들어간 백분율 기호를 제거해 12로 해석하지 않음"), RunItemCatalog::LoadFromString(MakeRow(Rows[0]) + TEXT("\n") + MakeRow(Row), Items, nullptr, Error));
+    TestTrue(TEXT("수치 형식 오류를 알림"), Error.ToString().Contains(TEXT("수치 열")));
+    return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FItemPassiveBudgetTest, "ProjectA.Combat.Round.Equipment.PassiveBudget", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

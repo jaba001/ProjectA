@@ -1,5 +1,6 @@
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Types/ProjectARandom.h"
+#include "Types/ProjectACsv.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunItemCatalog.h"
@@ -366,9 +367,11 @@ bool RunItemShopCatalog::LoadFromString(FString CsvText, TArray<FRunItemDefiniti
         Item.Tags.AddTag(TAG_ItemWeapon);
         if (CategoryTag.IsValid()) Item.Tags.AddTag(CategoryTag);
         if (bHasWeaponDamage
-            && (!FString(Row[7]).IsNumeric() || !LexTryParseString(Item.WeaponDamage, Row[7]) || !FMath::IsFinite(Item.WeaponDamage) || Item.WeaponDamage < 0.f || Item.WeaponDamage > 1000000.f))
+            && (!ProjectACsv::ParseDecimalFloat(Row[7], Item.WeaponDamage)
+                || Item.WeaponDamage < 0.f
+                || Item.WeaponDamage > 1000000.f))
         {
-            OutError = FText::Format(NSLOCTEXT("RunItemShop", "InvalidWeaponDamage", "무기 에셋 CSV의 {0}행 피해량이 올바르지 않습니다."), FText::AsNumber(RowIndex + 1));
+            OutError = FText::Format(FText::FromString(TEXT("무기 에셋 CSV의 {0}행 피해량이 올바르지 않습니다.")), FText::AsNumber(RowIndex + 1));
             return false;
         }
         if ((bHasRarity && !Item.CatalogRarityTag.IsValid()) || (bHasRationale && !ProjectATextValidation::IsPrintableText(Row[6], MaximumDisplayNameLength)))

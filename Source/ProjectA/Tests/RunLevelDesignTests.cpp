@@ -255,6 +255,15 @@ bool FRunLevelDesignNumberGrammarTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Rejected integers leave the output untouched"), Integer, MAX_int32);
     float Float = -1.f;
     TestTrue(TEXT("Floats narrow a valid decimal"), ProjectACsv::ParseUnsignedFloat(TEXT("0.25"), Float) && Float == 0.25f);
+    TestTrue(TEXT("무기 선딜의 소수점 앞 0 생략"), ProjectACsv::ParseDecimalFloat(TEXT(".3"), Float) && Float == 0.3f);
+    TestTrue(TEXT("양수 보정치"), ProjectACsv::ParseDecimalFloat(TEXT("+4.25"), Float) && Float == 4.25f);
+    TestTrue(TEXT("음수 보정치"), ProjectACsv::ParseDecimalFloat(TEXT("-.5"), Float) && Float == -0.5f);
+    TestFalse(TEXT("무부호 열에는 짧은 소수를 허용하지 않는다"), ProjectACsv::ParseUnsignedFloat(TEXT(".3"), Float));
+    for (const TCHAR* Invalid : {TEXT(""), TEXT("+"), TEXT("-."), TEXT("..2"), TEXT("+-.2"), TEXT("1."), TEXT("1.2.3"), TEXT("2.5%"), TEXT("3초"), TEXT("nan"), TEXT("inf"), TEXT("1e3")})
+    {
+        TestFalse(FString::Printf(TEXT("잘못된 소수 거절 %s"), Invalid), ProjectACsv::ParseDecimalFloat(Invalid, Float));
+        TestEqual(TEXT("실패 시 마지막 성공값 유지"), Float, -0.5f);
+    }
     return true;
 }
 

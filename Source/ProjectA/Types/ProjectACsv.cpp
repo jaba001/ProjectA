@@ -63,6 +63,23 @@ bool ProjectACsv::ParseUnsignedFloat(FStringView Text, float& OutValue)
     return true;
 }
 
+bool ProjectACsv::ParseDecimalFloat(FStringView Text, float& OutValue)
+{
+    if (Text.IsEmpty() || Text.Len() > 64) return false;
+    const bool bNegative = Text[0] == TEXT('-');
+    if (bNegative || Text[0] == TEXT('+')) Text = Text.RightChop(1);
+    // Preserve the short fractions used for weapon windups without relaxing unsigned columns.
+    // 무기 선딜에 사용 중인 소수 표기를 허용하고 무부호 열의 문법은 유지합니다.
+    float Magnitude = 0.f;
+    if (!Text.IsEmpty() && Text[0] == TEXT('.'))
+    {
+        if (!ParseUnsignedFloat(TEXT("0") + FString(Text), Magnitude)) return false;
+    }
+    else if (!ParseUnsignedFloat(Text, Magnitude)) return false;
+    OutValue = bNegative ? -Magnitude : Magnitude;
+    return true;
+}
+
 bool ProjectACsv::ParseUnsignedInt(FStringView Text, int32& OutValue)
 {
     double Value = 0.0;

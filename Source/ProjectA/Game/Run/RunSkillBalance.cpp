@@ -30,8 +30,7 @@ namespace RunSkillBalanceInternal
 
     bool Number(const TCHAR* Text, float& OutValue)
     {
-        const FString Value(Text);
-        return !Value.IsEmpty() && Value.IsNumeric() && LexTryParseString(OutValue, Text) && FMath::IsFinite(OutValue) && OutValue >= 0.f && OutValue <= 10000.f;
+        return ProjectACsv::ParseDecimalFloat(Text, OutValue) && FMath::IsWithinInclusive(OutValue, 0.f, 10000.f);
     }
 
     bool Integer(const TCHAR* Text, int32& OutValue)

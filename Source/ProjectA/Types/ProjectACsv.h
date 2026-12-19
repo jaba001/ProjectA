@@ -27,6 +27,10 @@ namespace ProjectACsv
     // 무부호 십진수 문법을 유한한 float로 좁힙니다.
     PROJECTA_API bool ParseUnsignedFloat(FStringView Text, float& OutValue);
 
+    // Decimal columns may use a leading sign or omit the zero before the decimal point.
+    // 일반 소수 열은 부호를 붙이거나 소수점 앞의 0을 생략할 수 있습니다.
+    PROJECTA_API bool ParseDecimalFloat(FStringView Text, float& OutValue);
+
     // The unsigned integer grammar, at most MAX_int32.
     // 무부호 정수 문법이며 MAX_int32 이하입니다.
     PROJECTA_API bool ParseUnsignedInt(FStringView Text, int32& OutValue);
