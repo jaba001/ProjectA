@@ -261,6 +261,8 @@ private:
     static void ExtendTargetRoute(URunSaveGame& Save);
     bool ConfigureRecoveryRun(URunSaveGame* Save, FText& OutError) const;
     bool ValidateRecoverySave(const URunSaveGame* Save, FText& OutError) const;
+    const FRunPartyMember* ResolveInventoryActor(const FRunAccountId& AccountId, FGuid CharacterId, FText& InOutError) const;
+    bool ValidateEquipmentChange(const URunSaveGame& Save, FRunPartyMember& Member, bool bLoadMeshes, FText& OutError) const;
     const FRunPartyMember* ResolveRecoveryActor(const FRunAccountId& AccountId, FGuid CharacterId, FText& OutError) const;
     FString SaveSlot = TEXT("ProjectA_Run");
     bool bCheckpointSaving = false;

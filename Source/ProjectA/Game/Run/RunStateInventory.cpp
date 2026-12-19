@@ -1,0 +1,324 @@
+#include "Game/Run/RunStateSubsystem.h"
+#include "Game/Run/RunStateValidation.h"
+#include "Game/Run/RunSaveGame.h"
+#include "Game/Run/RunIdentityLibrary.h"
+#include "Game/Run/RunChoiceLog.h"
+#include "Game/Run/RunParticipationLibrary.h"
+#include "Game/Run/RunItemShopCatalog.h"
+#include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunItemSaleRules.h"
+#include "Game/Run/RunBagItemRules.h"
+#include "Game/Run/RunEquipmentCatalog.h"
+#include "DataAsset/PartyDefinitionDataAsset.h"
+#include "DataAsset/RunEncounterPoolDataAsset.h"
+#include "DataAsset/SkillDefinitionDataAsset.h"
+#include "Engine/World.h"
+#include "UObject/StrongObjectPtr.h"
+
+bool URunStateSubsystem::CanShowItemShopReroll() const
+{
+    if (Phase != ERunPhase::Shop || !EncounterProgress.IsItemShop()) return false;
+    // Cache only the button state for this published stock. The server checks every actual reroll separately.
+    // 확정된 진열의 버튼 상태만 재사용하고 실제 갱신은 서버에서 요청마다 다시 검증합니다.
+    if (!CachedItemShopReroll.IsSet())
+    {
+        const FRunWeaponSkillRulesState* Rules = WeaponSkillRules.SchemaVersion == 1 ? &WeaponSkillRules : nullptr;
+        CachedItemShopReroll = RunItemShopCatalog::CanReroll(ItemShopState, Rules);
+    }
+    return CachedItemShopReroll.GetValue();
+}
+
+void URunStateSubsystem::StashTownShopStock(URunSaveGame& Save)
+{
+    FRunEncounterProgress& Progress = Save.EncounterProgress;
+    const FRunEncounterOffer* Selected = Progress.FindSelectedOffer();
+    if (!Selected || !Selected->IsItemShop()
+        || Save.ItemShopState.ActiveEncounterId != Selected->EncounterId
+        || Save.ItemShopState.Revision <= 0) return;
+    const FName EncounterId = Selected->EncounterId;
+    FRunTownShopStock* Stock = Progress.TownStocks.FindByPredicate([EncounterId](const FRunTownShopStock& Entry) { return Entry.EncounterId == EncounterId; });
+    if (!Stock)
+    {
+        Stock = &Progress.TownStocks.AddDefaulted_GetRef();
+        Stock->EncounterId = EncounterId;
+    }
+    Stock->Offers = Save.ItemShopState.Offers;
+    Stock->RerollPrice = Save.ItemShopState.RerollPrice;
+}
+
+bool URunStateSubsystem::OpenTownShopStock(URunSaveGame& Save, const FRunEncounterOffer& Offer, FText& OutError)
+{
+    FRunItemShopState& Shop = Save.ItemShopState;
+    if (Shop.Revision == MAX_int32)
+    {
+        OutError = NSLOCTEXT("RunItemShop", "ShopRevisionOverflow", "상점 갱신 횟수가 한도에 도달해 상점을 열 수 없습니다.");
+        return false;
+    }
+    if (const FRunTownShopStock* Stock = Save.EncounterProgress.FindTownStock(Offer.EncounterId))
+    {
+        // Reopen the stock this visit already showed; a fresh revision rejects requests aimed at another building.
+        // 이번 방문에서 보여준 진열을 다시 열며 새 revision으로 다른 건물을 향한 요청을 거절합니다.
+        Shop.Offers = Stock->Offers;
+        Shop.RerollPrice = Stock->RerollPrice;
+        Shop.ActiveEncounterId = Offer.EncounterId;
+        Shop.ActiveTownTag = Save.EncounterProgress.TownTag;
+        Shop.ActiveItemQuery = Offer.ItemQuery;
+        Shop.ActiveStockPolicyVersion = Offer.ItemStockPolicyVersion;
+        Shop.Revision = FMath::Max(Shop.Revision, 0) + 1;
+        return true;
+    }
+    const FRunWeaponSkillRulesState* FrozenWeaponRules = Save.WeaponSkillRules.SchemaVersion == 1 ? &Save.WeaponSkillRules : nullptr;
+    return RunItemShopCatalog::BeginVisit(Shop, Offer.EncounterId, Offer.ItemQuery, Offer.ItemStockPolicyVersion, OutError, FrozenWeaponRules, Save.EncounterProgress.TownTag);
+}
+
+const FRunPartyMember* URunStateSubsystem::ResolveInventoryActor(const FRunAccountId& AccountId, FGuid CharacterId, FText& InOutError) const
+{
+    const FRunPartyMember* Member = PartyMembers.FindByPredicate([CharacterId](const FRunPartyMember& Entry) { return Entry.bCreated && Entry.CharacterId == CharacterId; });
+    if (!Member || !Member->bHasSkillLoadout
+        || !FMath::IsFinite(Member->CurrentHP)
+        || Member->CurrentHP <= 0.f
+        || !URunIdentityLibrary::IsCharacterOwner(RunIdentity, PartyMembers, CharacterId, AccountId)) return nullptr;
+    if (!bManagedRun) return RunIdentity.HasSingleLocalParticipant() && !Member->bPlayerControlled ? nullptr : Member;
+
+    // A valid AI mode is still a denial. Preserve the action-specific message when validation succeeds.
+    // AI 전환 상태도 유효한 조작 모드이므로 검증 성공 시 요청별 거절 문구를 유지합니다.
+    EPartyControlMode Mode = EPartyControlMode::ServerAI;
+    FText ControlError;
+    if (!URunParticipationLibrary::ResolveControlMode(Participation, RunIdentity, PartyMembers, CharacterId, Mode, ControlError))
+    {
+        InOutError = ControlError;
+        return nullptr;
+    }
+    return Mode == EPartyControlMode::Human ? Member : nullptr;
+}
+
+bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, FGuid CharacterId, FName OfferId, FText& OutError, int32 ExpectedShopRevision)
+{
+    OutError = NSLOCTEXT("RunSkillShop", "Unavailable", "현재 상점에서 구매할 수 없습니다.");
+    if ((GetWorld() && GetWorld()->GetNetMode() == NM_Client)
+        || !CanMutateManagedRun()
+        || bManagedResumePending
+        || Phase != ERunPhase::Shop
+        || EncounterProgress.bCompleted
+        || EncounterProgress.SelectedEncounterId.IsNone()) return false;
+    const bool bItemShop = EncounterProgress.IsItemShop();
+    const FRunEncounterOffer* Selected = EncounterProgress.FindSelectedOffer();
+    if (Selected && Selected->IsService()) return PurchaseRecoveryOffer(BuyerAccountId, CharacterId, OfferId, OutError, ExpectedShopRevision);
+    const bool bItemReroll = bItemShop && OfferId == FRunItemShopState::GetRerollOfferId();
+    const bool bSkillReroll = !bItemShop && OfferId == FRunSkillShopState::GetRerollOfferId();
+    const bool bRecovery = !bItemShop && OfferId == FRunSkillShopState::GetRecoveryOfferId();
+    int32 Price = 0;
+    int32 ItemIndex = INDEX_NONE;
+    const FRunSkillShopOffer* Offer = nullptr;
+    if (bItemShop)
+    {
+        OutError = NSLOCTEXT("RunItemShop", "ChangedStock", "상점 상품이 변경되었거나 구매할 수 없습니다. 최신 목록에서 다시 선택하세요.");
+        if (ItemShopState.SchemaVersion != 1 || ItemShopState.Revision <= 0
+            || ItemShopState.Revision == MAX_int32
+            || ExpectedShopRevision != ItemShopState.Revision) return false;
+        if (bItemReroll) Price = ItemShopState.RerollPrice;
+        else
+        {
+            ItemIndex = ItemShopState.Offers.IndexOfByPredicate([OfferId](const FRunItemShopOffer& Candidate) { return Candidate.OfferId == OfferId; });
+            if (ItemIndex == INDEX_NONE || ItemShopState.Offers[ItemIndex].bSold) return false;
+            const FRunItemDefinition& Item = ItemShopState.Offers[ItemIndex].Item;
+            if (!URunEquipmentCatalog::Get().ResolveProfile(Item))
+            {
+                OutError = NSLOCTEXT("RunItemShop", "UnsupportedPurchase", "장착할 수 없는 상품은 더 이상 판매하지 않습니다. 리롤하거나 상점을 나가세요.");
+                return false;
+            }
+            Price = Item.Price;
+        }
+    }
+    else
+    {
+        if (UsesWeaponSkills() || SkillShopState.SchemaVersion != 1) return false;
+        if (SkillShopState.Revision > 0)
+        {
+            OutError = NSLOCTEXT("RunSkillShop", "ChangedStock", "스킬 상점이 변경되었습니다. 최신 목록에서 다시 선택하세요.");
+            if (SkillShopState.Revision == MAX_int32 || ExpectedShopRevision != SkillShopState.Revision) return false;
+        }
+        if (bSkillReroll)
+        {
+            if (URunEncounterPoolDataAsset::GetSkillShopOfferCount(SkillShopState) <= 0
+                || SkillShopState.Revision <= 0
+                || SkillShopState.RerollPrice == MAX_int32) return false;
+            Price = SkillShopState.RerollPrice;
+        }
+        else if (bRecovery) Price = SkillShopState.Recovery.Price;
+        else
+        {
+            Offer = SkillShopState.Offers.FindByPredicate([OfferId](const FRunSkillShopOffer& Candidate) { return Candidate.OfferId == OfferId; });
+            if (!Offer) return false;
+            Price = Offer->Price;
+        }
+    }
+    if (Price <= 0) return false;
+    OutError = NSLOCTEXT("RunSkillShop", "OwnCharacterOnly", "본인이 직접 조작하는 생존 캐릭터만 구매할 수 있습니다.");
+    const FRunPartyMember* Member = ResolveInventoryActor(BuyerAccountId, CharacterId, OutError);
+    if (!Member) return false;
+    float RecoveredHP = Member->CurrentHP;
+    if (bRecovery)
+    {
+        FProfessionDefinition Profession;
+        if (!ResolveMemberProfession(*Member, Profession, OutError)) return false;
+        if (Member->CurrentHP >= Profession.MaxHP)
+        {
+            OutError = NSLOCTEXT("RunSkillShop", "AlreadyFullHP", "HP가 이미 가득 차 있습니다.");
+            return false;
+        }
+        RecoveredHP = Profession.MaxHP;
+    }
+    else if (Offer)
+    {
+        const USkillDefinitionDataAsset* Skill = Cast<USkillDefinitionDataAsset>(Offer->Skill.TryLoad());
+        FCombatRoundSkill Definition;
+        OutError = NSLOCTEXT("RunSkillShop", "InvalidSkill", "구매할 스킬 데이터가 유효하지 않습니다.");
+        if (!IsValid(Skill) || !Skill->ResolveRoundSkill(Definition, OutError)) return false;
+        for (const FSoftObjectPath& OwnedPath : Member->Skills)
+        {
+            const USkillDefinitionDataAsset* Owned = Cast<USkillDefinitionDataAsset>(OwnedPath.TryLoad());
+            FCombatRoundSkill OwnedDefinition;
+            if (!IsValid(Owned) || !Owned->ResolveRoundSkill(OwnedDefinition, OutError)) return false;
+            if (OwnedDefinition.SkillId == Definition.SkillId)
+            {
+                OutError = NSLOCTEXT("RunSkillShop", "AlreadyOwned", "이미 습득한 스킬입니다.");
+                return false;
+            }
+        }
+    }
+    if (Member->Gold < Price)
+    {
+        OutError = NSLOCTEXT("RunSkillShop", "InsufficientGold", "골드가 부족합니다.");
+        return false;
+    }
+    // Commit the balance and purchase effect together before publishing either change.
+    // 잔액과 구매 효과를 함께 저장한 뒤 두 변경을 공개합니다.
+    TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
+    FRunPartyMember* PurchasedMember = Save->Party.FindByPredicate([CharacterId](const FRunPartyMember& Candidate) { return Candidate.CharacterId == CharacterId; });
+    if (!PurchasedMember) return false;
+    PurchasedMember->Gold -= Price;
+    // Log new stock for rerolls and the stock before a sale for purchases.
+    // 리롤은 새 진열을 제시하며 구매는 그 시점에 아직 팔던 상품과 견줍니다.
+    const FName ShopId = EncounterProgress.SelectedEncounterId;
+    if (bItemReroll)
+    {
+        const FRunWeaponSkillRulesState* FrozenWeaponRules = Save->WeaponSkillRules.SchemaVersion == 1 ? &Save->WeaponSkillRules : nullptr;
+        if (!RunItemShopCatalog::Reroll(Save->ItemShopState, OutError, FrozenWeaponRules)) return false;
+        RunChoiceLog::Add(*Save, ERunChoiceKind::Reroll, ShopId, CharacterId, NAME_None, RunChoiceLog::ItemStock(Save->ItemShopState.Offers), -Price);
+    }
+    else if (bSkillReroll)
+    {
+        if (!URunEncounterPoolDataAsset::RollSkillShop(Save->SkillShopState, false, OutError)) return false;
+        RunChoiceLog::Add(*Save, ERunChoiceKind::Reroll, ShopId, CharacterId, NAME_None, RunChoiceLog::SkillStock(Save->SkillShopState.Offers), -Price);
+    }
+    else if (bItemShop)
+    {
+        FRunItemShopOffer& PurchasedOffer = Save->ItemShopState.Offers[ItemIndex];
+        PurchasedMember->Items.Add(PurchasedOffer.Item);
+        PurchasedOffer.bSold = true;
+        ++Save->ItemShopState.Revision;
+        RunChoiceLog::Add(*Save, ERunChoiceKind::Purchase, ShopId, CharacterId, RunChoiceLog::ItemKey(PurchasedOffer.Item), RunChoiceLog::ItemStock(ItemShopState.Offers), -Price);
+    }
+    else
+    {
+        if (Save->SkillShopState.Revision > 0) ++Save->SkillShopState.Revision;
+        if (bRecovery)
+        {
+            PurchasedMember->CurrentHP = RecoveredHP;
+            RunChoiceLog::Add(*Save, ERunChoiceKind::Service, ShopId, CharacterId, OfferId, {}, -Price);
+        }
+        else
+        {
+            PurchasedMember->Skills.Add(Offer->Skill);
+            RunChoiceLog::Add(*Save, ERunChoiceKind::Purchase, ShopId, CharacterId, RunChoiceLog::SkillKey(Offer->Skill), RunChoiceLog::SkillStock(SkillShopState.Offers), -Price);
+        }
+    }
+    return CommitSaveCandidate(Save.Get(), OutError);
+}
+
+bool URunStateSubsystem::CanChangeEquipment(const FRunAccountId& AccountId, FGuid CharacterId, FText& OutError) const
+{
+    OutError = FText::FromString(TEXT("장비는 마을이나 상점 선택 화면에서 변경할 수 있습니다."));
+    const bool bInventoryPhase = Phase == ERunPhase::Shop || Phase == ERunPhase::EncounterChoice;
+    if ((GetWorld() && GetWorld()->GetNetMode() == NM_Client)
+        || !CanMutateManagedRun()
+        || bManagedResumePending
+        || !bInventoryPhase
+        || EncounterProgress.bCompleted) return false;
+    OutError = NSLOCTEXT("RunEquipment", "OwnerOnly", "본인이 직접 조작하는 생존 캐릭터의 장비만 변경할 수 있습니다.");
+    if (!ResolveInventoryActor(AccountId, CharacterId, OutError)) return false;
+    OutError = FText::GetEmpty();
+    return true;
+}
+
+bool URunStateSubsystem::ValidateEquipmentChange(const URunSaveGame& Save, FRunPartyMember& Member, bool bLoadMeshes, FText& OutError) const
+{
+    if (Save.TargetRun.LevelDesign.SchemaVersion == 1)
+    {
+        const UPartyDefinitionDataAsset* Catalog = GetPartyCatalog();
+        FProfessionDefinition Base;
+        if (!Catalog || !Catalog->ResolveProfession(Member.ClassId, Base, OutError)) return false;
+        Member.CurrentHP = FMath::Min(Member.CurrentHP, RunStateValidation::GetCheckpointHealthLimit(Save, Member, Base));
+    }
+    TArray<FRunEquipmentVisual> Visuals;
+    return RunEquipmentRules::BuildVisuals(Member, Visuals, OutError, bLoadMeshes);
+}
+
+bool URunStateSubsystem::ChangeEquipment(const FRunAccountId& AccountId, const FRunEquipmentCommand& Command, FText& OutError)
+{
+    if (!CanChangeEquipment(AccountId, Command.CharacterId, OutError)) return false;
+    TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
+    FRunPartyMember* Member = Save->Party.FindByPredicate([&Command](const FRunPartyMember& Entry) { return Entry.CharacterId == Command.CharacterId; });
+    if (!Member || !RunEquipmentRules::Apply(*Member, Command, OutError)) return false;
+    if (!ValidateEquipmentChange(*Save, *Member, true, OutError)) return false;
+    // Commit the complete loadout before publishing the new equipment to UI or future combat actors.
+    // UI 또는 다음 전투 액터에 공개하기 전에 전체 장착 구성을 먼저 저장합니다.
+    return CommitSaveCandidate(Save.Get(), OutError);
+}
+
+bool URunStateSubsystem::ChangeBagItem(const FRunAccountId& AccountId, const FRunBagItemCommand& Command, TArray<FRunBagItemNotice>& OutNotices, FText& OutError)
+{
+    OutNotices.Reset();
+    if (!CanChangeEquipment(AccountId, Command.CharacterId, OutError)) return false;
+    const TArray<FGuid> Humans = GetHumanLoadoutCharacterIds();
+    TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
+    TArray<FRunBagItemNotice> Pending;
+    if (!RunBagItemRules::Apply(*Save, Command, Humans, Pending, OutError)) return false;
+    if (Command.RecipientId.IsValid() && !Humans.Contains(Command.RecipientId))
+    {
+        FRunPartyMember* Member = Save->Party.FindByPredicate([&Command](const FRunPartyMember& Entry) { return Entry.CharacterId == Command.RecipientId; });
+        if (!Member || !ValidateEquipmentChange(*Save, *Member, false, OutError)) return false;
+    }
+    if (!CommitSaveCandidate(Save.Get(), OutError)) return false;
+    OutNotices = MoveTemp(Pending);
+    return true;
+}
+
+bool URunStateSubsystem::CanSellItem(const FRunAccountId& AccountId, const FRunItemSaleCommand& Command, FText& OutError) const
+{
+    OutError = NSLOCTEXT("RunItemSale", "Unavailable", "현재 아이템을 판매할 수 없습니다.");
+    if ((GetWorld() && GetWorld()->GetNetMode() == NM_Client)
+        || !CanMutateManagedRun()
+        || bManagedResumePending
+        || Phase != ERunPhase::Shop) return false;
+    OutError = NSLOCTEXT("RunItemSale", "LivingOwnerOnly", "본인이 직접 조작하는 생존 캐릭터의 보유품만 판매할 수 있습니다.");
+    const FRunPartyMember* Member = ResolveInventoryActor(AccountId, Command.CharacterId, OutError);
+    if (!Member) return false;
+    return RunItemSaleRules::Validate(*Member, ItemShopState, EncounterProgress, Command, OutError);
+}
+
+bool URunStateSubsystem::SellItem(const FRunAccountId& AccountId, const FRunItemSaleCommand& Command, FText& OutError)
+{
+    if (!CanSellItem(AccountId, Command, OutError)) return false;
+    TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
+    FRunPartyMember* Member = Save->Party.FindByPredicate([&Command](const FRunPartyMember& Entry) { return Entry.CharacterId == Command.CharacterId; });
+    const FName SoldKey = Member && Member->Items.IsValidIndex(Command.ItemIndex) ? RunChoiceLog::ItemKey(Member->Items[Command.ItemIndex]) : NAME_None;
+    const int32 GoldBeforeSale = Member ? Member->Gold : 0;
+    if (!Member || !RunItemSaleRules::Apply(*Member, Save->ItemShopState, Save->EncounterProgress, Command, OutError)) return false;
+    RunChoiceLog::Add(*Save, ERunChoiceKind::Sale, Command.EncounterId, Command.CharacterId, SoldKey, {}, Member->Gold - GoldBeforeSale);
+    if (FRunGoldRewardClaim* Claim = Save->GoldRewardState.FindItemClaim(Command.ItemInstanceId)) Claim->bItemSold = true;
+    // Publish inventory, shifted equipment indices and gold only after their single durable write succeeds.
+    // 인벤토리·이동한 장비 인덱스·골드를 한 번에 저장한 뒤 성공한 경우에만 공개합니다.
+    return CommitSaveCandidate(Save.Get(), OutError);
+}

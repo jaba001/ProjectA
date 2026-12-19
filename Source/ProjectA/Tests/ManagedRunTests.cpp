@@ -626,6 +626,11 @@ bool FManagedRunSkillShopTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Purchasing waits for successful gameplay restoration"), NextHost->PurchaseShopOffer(Fixture.Account(2), SecondId, SecondOffer.OfferId, Fixture.Error, NextHost->GetSkillShopState().Revision));
     if (!TestTrue(TEXT("Shop restoration confirms the new Host's session"), NextHost->ConfirmManagedResumeStarted(Fixture.Error))) return false;
     const TArray<uint8> ResumedBytes = Fixture.FileBytes();
+    TestFalse(TEXT("AI로 전환된 원소유자의 장비 변경 거절"), NextHost->CanChangeEquipment(Fixture.Account(1), FirstId, Fixture.Error));
+    TestFalse(TEXT("장비 변경을 거절한 이유가 남는다"), Fixture.Error.IsEmpty());
+    TestFalse(TEXT("승계한 호스트도 다른 캐릭터의 장비를 바꿀 수 없다"), NextHost->CanChangeEquipment(Fixture.Account(2), FirstId, Fixture.Error));
+    TestTrue(TEXT("승계한 호스트가 자신의 장비를 변경할 수 있다"), NextHost->CanChangeEquipment(Fixture.Account(2), SecondId, Fixture.Error));
+    TestTrue(TEXT("본인 장비 확인 후 오류 해제"), Fixture.Error.IsEmpty());
     TestFalse(TEXT("An absent original owner now controlled by AI cannot purchase"), NextHost->PurchaseShopOffer(Fixture.Account(1), FirstId, SecondOffer.OfferId, Fixture.Error, NextHost->GetSkillShopState().Revision));
     TestFalse(TEXT("AI purchase rejection retains a visible explanation after control-mode validation"), Fixture.Error.IsEmpty());
     TestFalse(TEXT("The new Host cannot buy for the absent owner's character"), NextHost->PurchaseShopOffer(Fixture.Account(2), FirstId, SecondOffer.OfferId, Fixture.Error, NextHost->GetSkillShopState().Revision));
