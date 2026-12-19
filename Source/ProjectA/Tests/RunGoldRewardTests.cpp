@@ -5,6 +5,7 @@
 #include "DataAsset/RunEncounterPoolDataAsset.h"
 #include "Engine/GameInstance.h"
 #include "Game/Run/RunCheckpointStorage.h"
+#include "Tests/RunCheckpointTestHelpers.h"
 #include "Game/Run/RunProgressRules.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunStateSubsystem.h"
@@ -293,7 +294,9 @@ bool FRunGoldRewardMalformedSaveTest::RunTest(const FString& Parameters)
     if (!Valid) return false;
     const FRunGoldRewardState Before = Fixture.Run->GetGoldRewardState();
     const FRunPartyMember Player = Fixture.Run->GetPartyMembers()[1];
-    for (int32 Case = 0; Case < 8; ++Case)
+    constexpr int32 CaseCount = 8;
+    RunCheckpointTests::ExpectRejections(*this, CaseCount);
+    for (int32 Case = 0; Case < CaseCount; ++Case)
     {
         TStrongObjectPtr<URunSaveGame> Invalid(DuplicateObject<URunSaveGame>(Valid.Get(), GetTransientPackage()));
         FRunGoldRewardClaim Claim;
@@ -331,11 +334,10 @@ bool FRunGoldRewardMalformedSaveTest::RunTest(const FString& Parameters)
             break;
         }
         if (!FRunCheckpointStorage::Save(Invalid.Get(), Fixture.Slot, Fixture.Error)) return false;
-        const TArray<uint8> InvalidBytes = Fixture.ReadBytes();
-        TestFalse(TEXT("Continue eligibility rejects malformed reward metadata"), Fixture.Run->CanContinueStandaloneSavedRun(Fixture.Error));
-        TestFalse(TEXT("Malformed reward loading is rejected"), Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error));
-        TestFalse(TEXT("Malformed rewards have a visible explanation"), Fixture.Error.IsEmpty());
-        TestTrue(TEXT("Rejected loading preserves active choices balance phase and original file"), SameRewards(Before, Fixture.Run->GetGoldRewardState()) && Fixture.Run->GetPartyMembers()[1].Gold == Player.Gold && Fixture.Run->GetPhase() == ERunPhase::Result && InvalidBytes == Fixture.ReadBytes());
+        if (!RunCheckpointTests::CheckRejectedCheckpoint(*this, Fixture, FString::Printf(TEXT("골드 보상 저장 %d"), Case + 1))) return false;
+        TestTrue(TEXT("거절한 저장이 보상·잔액·결과 단계를 바꾸지 않음"), SameRewards(Before, Fixture.Run->GetGoldRewardState())
+            && Fixture.Run->GetPartyMembers()[1].Gold == Player.Gold
+            && Fixture.Run->GetPhase() == ERunPhase::Result);
     }
     return true;
 }

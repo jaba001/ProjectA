@@ -8,6 +8,7 @@
 #include "Engine/GameInstance.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunCheckpointStorage.h"
+#include "Tests/RunCheckpointTestHelpers.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunLevelDesign.h"
@@ -1223,6 +1224,7 @@ bool FTargetRunPvpMatchSaveTest::RunTest(const FString& Parameters)
         TEXT("the policy version is unknown"),
         TEXT("a round is recorded while the party is still in town")
     };
+    RunCheckpointTests::ExpectRejections(*this, UE_ARRAY_COUNT(Cases) + 1);
     for (int32 Case = 0; Case < UE_ARRAY_COUNT(Cases); ++Case)
     {
         TStrongObjectPtr<URunSaveGame> Invalid(DuplicateObject<URunSaveGame>(Case == 7 ? Town.Get() : Valid.Get(), GetTransientPackage()));
@@ -1236,9 +1238,8 @@ bool FTargetRunPvpMatchSaveTest::RunTest(const FString& Parameters)
         else if (Case == 6) Match.SchemaVersion = 2;
         else Match.Rounds = Valid->TargetRun.PvpMatch.Rounds;
         if (!TestTrue(TEXT("A malformed disposable match fixture can be serialized for the loader"), FRunCheckpointStorage::Save(Invalid.Get(), Fixture.Slot, Fixture.Error))) return false;
-        const TArray<uint8> InvalidBytes = Fixture.ReadBytes();
-        TestFalse(FString::Printf(TEXT("Loading rejects a save where %s"), Cases[Case]), Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error));
-        TestTrue(TEXT("Rejected loading preserves the active Run and the supplied file"), SameTargetTransactionState(*Valid.Get(), *Fixture.Run.Get()) && InvalidBytes == Fixture.ReadBytes());
+        if (!RunCheckpointTests::CheckRejectedCheckpoint(*this, Fixture, Cases[Case])) return false;
+        TestTrue(TEXT("잘못된 상대 기록을 거절한 뒤 현재 여정 보존"), SameTargetTransactionState(*Valid.Get(), *Fixture.Run.Get()));
     }
     if (!TestTrue(TEXT("Restoring the valid save allows a fresh reload"), FRunCheckpointStorage::Save(Valid.Get(), Fixture.Slot, Fixture.Error) && Fixture.ReloadBoundary(*this))) return false;
 
@@ -1250,7 +1251,7 @@ bool FTargetRunPvpMatchSaveTest::RunTest(const FString& Parameters)
     TStrongObjectPtr<URunSaveGame> Emptied(DuplicateObject<URunSaveGame>(Fought.Get(), GetTransientPackage()));
     Emptied->TargetRun.PvpMatch.Rounds[0].Snapshot.Members.Reset();
     if (!TestTrue(TEXT("A fought round without its party can be serialized for the loader"), FRunCheckpointStorage::Save(Emptied.Get(), Fixture.Slot, Fixture.Error))) return false;
-    TestFalse(TEXT("Loading rejects a fought round without its party"), Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error));
+    if (!RunCheckpointTests::CheckRejectedCheckpoint(*this, Fixture, TEXT("파티가 비어 있는 종료 회차"))) return false;
     TestTrue(TEXT("The rejected record preserves the active Run"), SameTargetTransactionState(*Fought.Get(), *Fixture.Run.Get()));
 
     // Reload a pending generated opponent and a Run that predates per-round matching.
@@ -1967,7 +1968,9 @@ bool FTargetRunItemRewardCompatibilityTest::RunTest(const FString& Parameters)
     TStrongObjectPtr<URunSaveGame> Valid(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
     if (!TestTrue(TEXT("The new valid PvE save contains three frozen item copies"), Valid.IsValid() && Valid->GoldRewardState.ItemChoices.Num() == 3)) return false;
     const TArray<int32>& Range = Valid->TargetRun.Groups[1].GoldChoices;
-    for (int32 Case = 0; Case < 5; ++Case)
+    constexpr int32 CaseCount = 5;
+    RunCheckpointTests::ExpectRejections(*this, CaseCount);
+    for (int32 Case = 0; Case < CaseCount; ++Case)
     {
         TStrongObjectPtr<URunSaveGame> Invalid(DuplicateObject<URunSaveGame>(Valid.Get(), GetTransientPackage()));
         FRunGoldRewardState& Rewards = Invalid->GoldRewardState;
@@ -1982,9 +1985,8 @@ bool FTargetRunItemRewardCompatibilityTest::RunTest(const FString& Parameters)
             Claim.ChoiceIndex = 0;
         }
         if (!TestTrue(TEXT("A malformed disposable reward fixture can be serialized for the loader"), FRunCheckpointStorage::Save(Invalid.Get(), Fixture.Slot, Fixture.Error))) return false;
-        const TArray<uint8> InvalidBytes = Fixture.ReadBytes();
-        TestFalse(TEXT("Loading rejects out-of-range gold duplicate copies unknown skills and a receipt without its item"), Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error));
-        TestTrue(TEXT("Rejected loading preserves public progression inventory gold offers and the original file"), SameTargetTransactionState(*Valid.Get(), *Fixture.Run.Get()) && InvalidBytes == Fixture.ReadBytes());
+        if (!RunCheckpointTests::CheckRejectedCheckpoint(*this, Fixture, FString::Printf(TEXT("아이템 보상 저장 %d"), Case + 1))) return false;
+        TestTrue(TEXT("보상 로드 거절 후 진행·소지품·잔액·진열 보존"), SameTargetTransactionState(*Valid.Get(), *Fixture.Run.Get()));
     }
     return TestTrue(TEXT("Restoring the valid frozen reward fixture allows a fresh reload"), FRunCheckpointStorage::Save(Valid.Get(), Fixture.Slot, Fixture.Error) && Fixture.ReloadBoundary(*this));
 }

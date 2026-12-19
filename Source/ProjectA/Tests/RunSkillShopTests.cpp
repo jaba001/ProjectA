@@ -9,6 +9,7 @@
 #include "Engine/GameInstance.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunCheckpointStorage.h"
+#include "Tests/RunCheckpointTestHelpers.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunItemSaleRules.h"
@@ -465,7 +466,9 @@ bool FRunSkillShopMalformedSaveTest::RunTest(const FString& Parameters)
     const FRunSkillShopState BeforeShop = Fixture.Run->GetSkillShopState();
     int32 Events = 0;
     Fixture.Run->OnRunStateChanged.AddLambda([&Events]() { ++Events; });
-    for (int32 Case = 0; Case < 11; ++Case)
+    constexpr int32 CaseCount = 11;
+    RunCheckpointTests::ExpectRejections(*this, CaseCount);
+    for (int32 Case = 0; Case < CaseCount; ++Case)
     {
         TStrongObjectPtr<URunSaveGame> Invalid(DuplicateObject<URunSaveGame>(Valid.Get(), GetTransientPackage()));
         switch (Case)
@@ -507,15 +510,12 @@ bool FRunSkillShopMalformedSaveTest::RunTest(const FString& Parameters)
             break;
         }
         if (!TestTrue(TEXT("Each malformed fixture is written only to its isolated test slot"), FRunCheckpointStorage::Save(Invalid.Get(), Fixture.Slot, Fixture.Error))) return false;
-        const TArray<uint8> InvalidBytes = Fixture.ReadBytes();
-        Fixture.Error = FText::GetEmpty();
-        TestFalse(TEXT("Continue eligibility rejects malformed party shop or phase"), Fixture.Run->CanContinueStandaloneSavedRun(Fixture.Error));
-        TestFalse(TEXT("Eligibility rejection always supplies a visible reason"), Fixture.Error.IsEmpty());
-        Fixture.Error = FText::GetEmpty();
-        TestFalse(TEXT("Actual loading also rejects the same malformed checkpoint"), Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error));
-        TestFalse(TEXT("Successful helper validation never clears the later rejection reason"), Fixture.Error.IsEmpty());
-        TestTrue(TEXT("Rejected load preserves the active party identity shop and phase"), SameShopParty(BeforeParty, Fixture.Run->GetPartyMembers()) && FRunIdentityData::StaticStruct()->CompareScriptStruct(&BeforeIdentity, &Fixture.Run->GetRunIdentity(), 0) && FRunSkillShopState::StaticStruct()->CompareScriptStruct(&BeforeShop, &Fixture.Run->GetSkillShopState(), 0) && Fixture.Run->GetPhase() == ERunPhase::Map && Fixture.Run->GetCompletedNodes().IsEmpty());
-        TestTrue(TEXT("Rejected loading never repairs or overwrites the user's original file"), InvalidBytes == Fixture.ReadBytes());
+        if (!RunCheckpointTests::CheckRejectedCheckpoint(*this, Fixture, FString::Printf(TEXT("상점 저장 %d"), Case + 1))) return false;
+        TestTrue(TEXT("거절한 저장이 진행 중인 파티와 상점 상태를 바꾸지 않음"), SameShopParty(BeforeParty, Fixture.Run->GetPartyMembers())
+            && FRunIdentityData::StaticStruct()->CompareScriptStruct(&BeforeIdentity, &Fixture.Run->GetRunIdentity(), 0)
+            && FRunSkillShopState::StaticStruct()->CompareScriptStruct(&BeforeShop, &Fixture.Run->GetSkillShopState(), 0)
+            && Fixture.Run->GetPhase() == ERunPhase::Map
+            && Fixture.Run->GetCompletedNodes().IsEmpty());
     }
     TestEqual(TEXT("All malformed checkpoint rejections emit no state changes"), Events, 0);
     Fixture.Run->OnRunStateChanged.Clear();
