@@ -948,10 +948,22 @@ ATownBuilding* AGameplayPlayerController::FindTownBuildingAtScreen(const FVector
     return CanEnterTownBuilding(View, Nearest) ? Nearest : nullptr;
 }
 
+void AGameplayPlayerController::FocusTownBuildingAtScreen(const FVector2D& ScreenPosition)
+{
+    // The hit test already checks entry permissions. Activation checks again against the latest state.
+    // 화면 위치 검사에서 입장 조건을 확인하고 실제 입장 시 최신 상태로 다시 검증합니다.
+    ApplyTownBuildingFocus(IsLocalController() ? FindTownBuildingAtScreen(ScreenPosition) : nullptr);
+}
+
 void AGameplayPlayerController::SetFocusedTownBuilding(ATownBuilding* Building)
 {
     if (Building
         && (!IsLocalController() || !CanEnterTownBuilding(GetCurrentViewState(), Building))) Building = nullptr;
+    ApplyTownBuildingFocus(Building);
+}
+
+void AGameplayPlayerController::ApplyTownBuildingFocus(ATownBuilding* Building)
+{
     if (FocusedTownBuilding.Get() == Building) return;
     if (ATownBuilding* Previous = FocusedTownBuilding.Get()) Previous->SetFocused(false);
     FocusedTownBuilding = Building;
@@ -1003,9 +1015,10 @@ bool AGameplayPlayerController::SelectTownBuildingAtScreen(const FVector2D& Scre
 {
     // A click focuses first so the building shows the same highlight as hover or pad focus while the request runs.
     // 클릭도 먼저 포커스를 옮겨 요청 처리 중에도 호버·패드 포커스와 같은 강조를 보입니다.
+    if (!IsLocalController()) return false;
     ATownBuilding* Building = FindTownBuildingAtScreen(ScreenPosition);
     if (!Building) return false;
-    SetFocusedTownBuilding(Building);
+    ApplyTownBuildingFocus(Building);
     return ActivateFocusedTownBuilding();
 }
 

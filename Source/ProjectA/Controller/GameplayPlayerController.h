@@ -58,8 +58,9 @@ public:
     // Enterable town building under a viewport position in the overview, or null.
     // 전경에서 뷰포트 위치 아래에 있는 들어갈 수 있는 마을 건물이며 없으면 null입니다.
     ATownBuilding* FindTownBuildingAtScreen(const FVector2D& ScreenPosition) const;
-    // The single entry for the selected town building: mouse hover drives it now, pad or keyboard focus later; null clears it.
-    // 선택된 마을 건물의 단일 진입점이며 지금은 마우스 호버가, 이후 패드·키보드 포커스가 호출하고 null이면 해제합니다.
+    void FocusTownBuildingAtScreen(const FVector2D& ScreenPosition);
+    // Validate explicit focus requests from keyboard or gamepad. Null clears the current focus.
+    // 키보드나 패드의 직접 포커스 요청을 검증하고 null이면 현재 포커스를 해제합니다.
     void SetFocusedTownBuilding(ATownBuilding* Building);
     ATownBuilding* GetFocusedTownBuilding() const { return FocusedTownBuilding.Get(); }
     // Enter the focused building the same way a click does; false when nothing enterable is focused.
@@ -142,6 +143,7 @@ private:
     // A shop needs an offer in its slot and the quest NPC needs an available quest; the exit is always enterable.
     // 상점은 해당 슬롯에 제안이, 퀘스트 NPC는 받을 수 있는 퀘스트가 있어야 하며 출구는 항상 들어갈 수 있습니다.
     bool CanEnterTownBuilding(const FGameplayViewState& View, const ATownBuilding* Building) const;
+    void ApplyTownBuildingFocus(ATownBuilding* Building);
     void ExecuteShopPurchase(FGuid CharacterId, FName OfferId, int32 ExpectedShopRevision);
     void ExecuteItemSale(FGuid RequestId, const FRunItemSaleCommand& Command);
     void ReconcileBagRequest();

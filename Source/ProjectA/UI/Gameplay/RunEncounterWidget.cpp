@@ -612,15 +612,15 @@ void URunEncounterWidget::UpdateTownHover(const FVector2D& ScreenSpacePosition)
 {
     AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
     if (!Controller) return;
-    ATownBuilding* Building = nullptr;
     if (TownClickCatcher->GetVisibility() == ESlateVisibility::Visible && TownClickCatcher->IsHovered())
     {
         FVector2D PixelPosition;
         FVector2D ViewportPosition;
         USlateBlueprintLibrary::AbsoluteToViewport(this, ScreenSpacePosition, PixelPosition, ViewportPosition);
-        Building = Controller->FindTownBuildingAtScreen(PixelPosition);
+        Controller->FocusTownBuildingAtScreen(PixelPosition);
+        return;
     }
-    Controller->SetFocusedTownBuilding(Building);
+    Controller->SetFocusedTownBuilding(nullptr);
 }
 
 FReply URunEncounterWidget::NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)

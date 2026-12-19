@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Blueprint/WidgetTree.h"
+#include "Components/BoxComponent.h"
 #include "Components/HorizontalBox.h"
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
@@ -312,8 +313,13 @@ namespace WheatShopPIE
             if (!Test->TestNotNull(TEXT("The tagged shop has an actual building."), Building)) return End();
             ExpectedShop = Building;
             const FName Expected = Progress.Offers[Index].EncounterId;
-            Controller->SetFocusedTownBuilding(Building);
-            if (!Test->TestTrue(TEXT("Focus opens the actual building."), Controller->ActivateFocusedTownBuilding())) return End();
+            const UBoxComponent* Box = Building->FindComponentByClass<UBoxComponent>();
+            FVector2D Pixel;
+            if (!Test->TestTrue(TEXT("상점 클릭 범위의 중심을 화면에 투영"), Box && Controller->ProjectWorldLocationToScreen(Box->Bounds.Origin, Pixel))) return End();
+            Controller->FocusTownBuildingAtScreen(Pixel);
+            if (!Test->TestTrue(TEXT("상점에 마우스를 올리면 해당 건물만 강조"), Controller->GetFocusedTownBuilding() == Building && Building->IsFocused())) return End();
+            const bool bOpened = bHelmet ? Controller->ActivateFocusedTownBuilding() : Controller->SelectTownBuildingAtScreen(Pixel);
+            if (!Test->TestTrue(TEXT("포커스 활성화 또는 화면 클릭으로 실제 건물에 입장"), bOpened)) return End();
             if (!Test->TestEqual(TEXT("The server opens the focused offer."), Run->GetEncounterProgress().SelectedEncounterId, Expected)) return End();
             return Advance(bHelmet ? EStep::Helmets : Step == EStep::Reenter ? EStep::Restored : EStep::Buy);
         }
