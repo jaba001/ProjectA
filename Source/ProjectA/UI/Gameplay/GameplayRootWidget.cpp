@@ -189,9 +189,11 @@ void UGameplayRootWidget::ToggleSettings()
         Options->RequestBack();
         return;
     }
+    UClass* Screen = UOptionsWidget::LoadScreenClass();
+    if (!Screen) return;
     UtilityLayer->ClearWidgets();
     UtilityLayer->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-    UtilityLayer->AddWidget<UOptionsWidget>(UOptionsWidget::StaticClass());
+    UtilityLayer->AddWidget<UOptionsWidget>(Screen);
 }
 
 void UGameplayRootWidget::HandleLeaveDevelopmentCoop()

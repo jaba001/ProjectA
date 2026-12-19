@@ -22,6 +22,7 @@
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
+#include "Components/WidgetSwitcher.h"
 #include "Controller/GameplayPlayerController.h"
 #include "Controller/MainMenuPlayerController.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
@@ -599,7 +600,7 @@ private:
     bool CheckOptions(AMainMenuPlayerController* Menu)
     {
         UGameUserSettings* Settings = UGameUserSettings::GetGameUserSettings();
-        UOptionsWidget* Options = CreateWidget<UOptionsWidget>(Menu, UOptionsWidget::StaticClass());
+        UOptionsWidget* Options = CreateWidget<UOptionsWidget>(Menu, UOptionsWidget::LoadScreenClass());
         if (!Require(Settings && Options, TEXT("The options screen and engine settings are available.")))
         {
             return false;
@@ -633,6 +634,18 @@ private:
         Test->TestTrue(TEXT("The current screen has a selectable resolution."), Resolution->GetSelectedIndex() != INDEX_NONE);
         const FString SavedResolutionOption = Resolution->GetSelectedOption();
         const int32 SavedQualityIndex = Quality->GetSelectedIndex();
+        UWidgetSwitcher* SyncState = Cast<UWidgetSwitcher>(Options->GetWidgetFromName(TEXT("VSyncState")));
+        UTextBlock* Close = Cast<UTextBlock>(Options->GetWidgetFromName(TEXT("CloseCaption")));
+        if (!Require(SyncState && Close, TEXT("수직 동기화 상태와 닫기 문구가 연결됨"))) return false;
+        Test->TestEqual(TEXT("저장된 동기화 상태 표시"), SyncState->GetActiveWidgetIndex(), bPreviousVSync ? 1 : 0);
+        const FText Back = Close->GetText();
+        VSync->SetIsChecked(!bPreviousVSync);
+        VSync->OnCheckStateChanged.Broadcast(!bPreviousVSync);
+        Test->TestEqual(TEXT("동기화 변경 즉시 표시"), SyncState->GetActiveWidgetIndex(), bPreviousVSync ? 0 : 1);
+        Test->TestFalse(TEXT("미저장 변경 취소 문구 표시"), Close->GetText().EqualTo(Back));
+        VSync->SetIsChecked(bPreviousVSync);
+        VSync->OnCheckStateChanged.Broadcast(bPreviousVSync);
+        Test->TestTrue(TEXT("원래 값으로 되돌리면 뒤로가기 표시"), Close->GetText().EqualTo(Back));
         WindowMode->SetSelectedIndex(static_cast<int32>(EWindowMode::WindowedFullscreen));
         Test->TestFalse(TEXT("Borderless mode disables independent resolution selection."), Resolution->GetIsEnabled());
         WindowMode->SetSelectedIndex(static_cast<int32>(EWindowMode::Windowed));

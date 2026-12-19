@@ -31,6 +31,7 @@
 #include "Misc/CommandLine.h"
 #include "Kismet/GameplayStatics.h"
 #include "Components/ComboBoxString.h"
+#include "Components/ProgressBar.h"
 #include "Engine/GameViewportClient.h"
 #include "GameFramework/GameUserSettings.h"
 #include "UI/MainMenu/OptionsWidget.h"
@@ -180,7 +181,8 @@ public:
             OriginalQuality = Settings->ScalabilityQuality;
             bOriginalVSync = Settings->IsVSyncEnabled();
             bCaptured = true;
-            Options.Reset(CreateWidget<UOptionsWidget>(World->GetFirstPlayerController(), UOptionsWidget::StaticClass()));
+            Options.Reset(CreateWidget<UOptionsWidget>(World->GetFirstPlayerController(), UOptionsWidget::LoadScreenClass()));
+            if (!Test->TestNotNull(TEXT("공용 설정 화면"), Options.Get())) return true;
             Options->AddToViewport(100);
             Settings->SetFullscreenMode(EWindowMode::Windowed);
             Settings->SetScreenResolution(FIntPoint(1280, 720));
@@ -208,7 +210,14 @@ public:
         {
             if (World->GetGameViewport()->Viewport->GetSizeXY() != Settings->GetScreenResolution()) return false;
             if (!Test->TestTrue(TEXT("Changing the real window exposes confirmation."), Confirmation && Confirmation->GetVisibility() == ESlateVisibility::Visible && Settings->GetScreenResolution() != PreviousResolution)) return true;
-            Options->RevertOptions();
+            const UTextBlock* Summary = Cast<UTextBlock>(Options->GetWidgetFromName(TEXT("VideoSummary")));
+            const UProgressBar* Timer = Cast<UProgressBar>(Options->GetWidgetFromName(TEXT("ConfirmationTime")));
+            const FIntPoint Size = Settings->GetScreenResolution();
+            const FString Expected = FString::Printf(TEXT("%d × %d"), Size.X, Size.Y);
+            Test->TestTrue(TEXT("확인창에 시험 적용한 해상도 표시"), Summary && Summary->GetText().ToString().Contains(Expected));
+            Test->TestTrue(TEXT("자동 복구까지 남은 시간 표시"), Timer && Timer->GetPercent() > 0.f
+                && Timer->GetPercent() <= 1.f);
+            Options->RequestBack();
             Stage = 3;
             return false;
         }
@@ -225,6 +234,14 @@ public:
         }
         if (Stage == 4)
         {
+            if (!bCheckedCountdown && FPlatformTime::Seconds() - Started > 2.0)
+            {
+                const UProgressBar* Timer = Cast<UProgressBar>(Options->GetWidgetFromName(TEXT("ConfirmationTime")));
+                Test->TestTrue(TEXT("복구까지 남은 시간에 맞춰 막대가 줄어듦"), Timer && Timer->GetPercent() > 0.f
+                    && Timer->GetPercent() < 1.f);
+                if (FParse::Param(FCommandLine::Get(), TEXT("ProjectAOptionsReview"))) FScreenshotRequest::RequestScreenshot(TEXT("OptionsConfirmation"), true, true);
+                bCheckedCountdown = true;
+            }
             if (!Confirmation || Confirmation->GetVisibility() != ESlateVisibility::Collapsed) return false;
             if (World->GetGameViewport()->Viewport->GetSizeXY() != PreviousResolution) return false;
             Test->TestEqual(TEXT("Unconfirmed video change times out and restores the actual viewport."), Settings->GetScreenResolution(), PreviousResolution);
@@ -244,6 +261,7 @@ public:
 private:
     FAutomationTestBase* Test;
     TStrongObjectPtr<UOptionsWidget> Options;
+    bool bCheckedCountdown = false;
     int32 Stage = 0;
     double Started = 0;
     bool bCaptured = false;

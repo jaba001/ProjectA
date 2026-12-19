@@ -8,20 +8,22 @@
 
 class UComboBoxString;
 class UCheckBox;
-class UBorder;
 class UButton;
+class UProgressBar;
 class UTextBlock;
-class UVerticalBox;
+class UWidgetSwitcher;
+class UGameUserSettings;
 class UGameViewportClient;
 class FViewport;
 
-UCLASS()
+UCLASS(Abstract)
 class PROJECTA_API UOptionsWidget : public UCommonActivatableWidget
 {
     GENERATED_BODY()
 
 public:
     UOptionsWidget();
+    static UClass* LoadScreenClass();
     virtual TOptional<FUIInputConfig> GetDesiredInputConfig() const override;
     void RequestBack();
 
@@ -43,12 +45,10 @@ protected:
     virtual UWidget* NativeGetDesiredFocusTarget() const override;
 
 private:
-    UTextBlock* AddText(UVerticalBox* Parent, const FText& Text, int32 FontSize, float BottomPadding);
-    UButton* CreateButton(const FName Name, const FText& Text);
-    UComboBoxString* AddSelector(UVerticalBox* Parent, const FName Name, const FText& Label);
-    void RefreshLocalizedSelectors();
     void RefreshOptions();
     void RefreshResolutions(FIntPoint PreferredResolution);
+    bool HasVideoChange(const UGameUserSettings& Settings) const;
+    void RefreshFeedback();
     FIntPoint GetSelectedResolution() const;
     FIntPoint GetDesktopResolution() const;
     void HandleViewportClosed(FViewport* Viewport);
@@ -60,29 +60,47 @@ private:
 
     UFUNCTION()
     void HandleWindowModeChanged(FString SelectedItem, ESelectInfo::Type SelectionType);
+    UFUNCTION()
+    void HandleSelectionChanged(FString SelectedItem, ESelectInfo::Type SelectionType);
+    UFUNCTION()
+    void HandleVSyncChanged(bool bChecked);
 
-    UPROPERTY(Transient)
-    TObjectPtr<UComboBoxString> Resolution;
-    UPROPERTY(Transient)
-    TObjectPtr<UComboBoxString> WindowMode;
-    UPROPERTY(Transient)
-    TObjectPtr<UComboBoxString> Quality;
-    UPROPERTY(Transient)
-    TObjectPtr<UCheckBox> VSync;
-    UPROPERTY(Transient)
-    TObjectPtr<UBorder> SettingsPanel;
-    UPROPERTY(Transient)
-    TObjectPtr<UBorder> ConfirmationPanel;
-    UPROPERTY(Transient)
-    TObjectPtr<UButton> ApplyButton;
-    UPROPERTY(Transient)
-    TObjectPtr<UButton> RevertButton;
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UComboBoxString> ResolutionSelect;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UComboBoxString> WindowModeSelect;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UComboBoxString> QualitySelect;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UCheckBox> VSyncCheck;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UWidgetSwitcher> VSyncState;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UWidget> SettingsPanel;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UWidget> VideoConfirmationPanel;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> ApplyOptionsButton;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> CloseOptionsButton;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> ConfirmOptionsButton;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> RevertOptionsButton;
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UTextBlock> ResolutionHint;
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> QualityHint;
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UTextBlock> Status;
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> CloseCaption;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> VideoSummary;
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UTextBlock> ConfirmationText;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UProgressBar> ConfirmationTime;
 
     TArray<FIntPoint> AvailableResolutions;
     FIntPoint PreviousResolution = FIntPoint::ZeroValue;

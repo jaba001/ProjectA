@@ -3,6 +3,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Blueprint/WidgetTree.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Components/CheckBox.h"
 #include "Components/EditableTextBox.h"
 #include "Components/Image.h"
 #include "Components/ListView.h"
@@ -68,6 +70,7 @@ namespace MainMenuPIE
         Surrender,
         Cancelled,
         RestoredTown,
+        TownOptions,
         Teardown
     };
 
@@ -95,6 +98,21 @@ namespace MainMenuPIE
             }
             UWorld* World = GEditor->PlayWorld;
             if (!World || !World->GetFirstPlayerController()) return false;
+            if (Step == EStep::TownOptions)
+            {
+                if (!Warm()) return false;
+                TArray<UUserWidget*> Screens;
+                UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Screens, UOptionsWidget::StaticClass(), false);
+                for (UUserWidget* Screen : Screens)
+                {
+                    if (!CastChecked<UOptionsWidget>(Screen)->IsActivated()) continue;
+                    if (!Capture(World, TEXT("08_TownOptions"))) return End();
+                    Click(Screen, TEXT("CloseOptionsButton"));
+                    return End();
+                }
+                Test->AddError(TEXT("마을에서 O 키로 설정 화면을 열 수 없습니다."));
+                return End();
+            }
             if (Step == EStep::FirstTown || Step == EStep::RestoredTown) return CheckTown(World);
             AMainMenuPlayerController* Controller = Cast<AMainMenuPlayerController>(World->GetFirstPlayerController());
             UMainMenuRootWidget* Root = Controller ? Controller->GetMainMenuRootWidget() : nullptr;
@@ -258,6 +276,13 @@ namespace MainMenuPIE
             if (Step == EStep::Options && Screen->IsA<UOptionsWidget>())
             {
                 if (!Capture(World, TEXT("03_Options"))) return End();
+                UCheckBox* Sync = Cast<UCheckBox>(Screen->GetWidgetFromName(TEXT("VSyncCheck")));
+                if (!Test->TestNotNull(TEXT("수직 동기화 스위치"), Sync)) return End();
+                const bool bBefore = Sync->IsChecked();
+                const FKeyEvent Enter(EKeys::Enter, FModifierKeysState(), 0, false, 0, 0);
+                Sync->TakeWidget()->OnKeyDown(Sync->GetCachedGeometry(), Enter);
+                Sync->TakeWidget()->OnKeyUp(Sync->GetCachedGeometry(), Enter);
+                Test->TestTrue(TEXT("키보드로 수직 동기화 변경"), Sync->IsChecked() != bBefore);
                 return Advance(EStep::BackFromOptions, Click(Screen, TEXT("CloseOptionsButton")));
             }
             if (Step == EStep::Encyclopedia && Screen->IsA<UEncyclopediaWidget>())
@@ -378,7 +403,15 @@ namespace MainMenuPIE
             URunStateSubsystem* Run = World->GetGameInstance()->GetSubsystem<URunStateSubsystem>();
             if (!Test->TestEqual(TEXT("Town uses the same run identity."), Run->GetRunIdentity().RunId, RunId)) return End();
             if (!Test->TestTrue(TEXT("The town overview is ready."), Run->GetPhase() == ERunPhase::EncounterChoice && Run->GetEncounterProgress().IsTownVisit())) return End();
-            if (Step == EStep::RestoredTown) return End();
+            if (Step == EStep::RestoredTown)
+            {
+                FSlateApplication& Slate = FSlateApplication::Get();
+                Slate.SetAllUserFocusToGameViewport(EFocusCause::SetDirectly);
+                const FKeyEvent Key(EKeys::O, FModifierKeysState(), 0, false, 0, 0);
+                Slate.ProcessKeyDownEvent(Key);
+                Slate.ProcessKeyUpEvent(Key);
+                return Advance(EStep::TownOptions);
+            }
             FText Error;
             TStrongObjectPtr<URunSaveGame> Saved(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Slot, Error, &SavedToken)));
             if (!Test->TestTrue(TEXT("The isolated save belongs to the new run."), Saved.IsValid() && Saved->Identity.RunId == RunId)) return End();

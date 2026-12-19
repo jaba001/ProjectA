@@ -282,7 +282,7 @@ void UMainMenuScreenWidget::HandleOptionsClicked()
 {
     if (AMainMenuPlayerController* Controller = Cast<AMainMenuPlayerController>(GetOwningPlayer()))
     {
-        Controller->GetMainMenuRootWidget()->PushMenuScreen(UOptionsWidget::StaticClass());
+        if (UClass* Screen = UOptionsWidget::LoadScreenClass()) Controller->GetMainMenuRootWidget()->PushMenuScreen(Screen);
     }
 }
 

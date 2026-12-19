@@ -1,22 +1,11 @@
 #include "UI/MainMenu/OptionsWidget.h"
-#include "UI/Theme/ProjectATextBlock.h"
-
-#include "Blueprint/WidgetTree.h"
 #include "CommonInputModeTypes.h"
-#include "Components/Border.h"
 #include "Components/Button.h"
-#include "Components/ButtonSlot.h"
 #include "Components/CheckBox.h"
 #include "Components/ComboBoxString.h"
-#include "Components/HorizontalBox.h"
-#include "Components/HorizontalBoxSlot.h"
-#include "Components/Overlay.h"
-#include "Components/OverlaySlot.h"
-#include "Components/ScaleBox.h"
-#include "Components/SizeBox.h"
+#include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
-#include "Components/VerticalBox.h"
-#include "Components/VerticalBoxSlot.h"
+#include "Components/WidgetSwitcher.h"
 #include "Controller/MainMenuPlayerController.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
@@ -25,15 +14,14 @@
 #include "GameFramework/InputSettings.h"
 #include "HAL/PlatformTime.h"
 #include "Kismet/KismetSystemLibrary.h"
-#include "Misc/ConfigCacheIni.h"
+#include "ProjectA.h"
 #include "UI/MainMenu/MainMenuRootWidget.h"
-#include "UI/Theme/DemonicUITheme.h"
 #include "Widgets/SWindow.h"
 
 namespace
 {
 constexpr int32 CustomQualityIndex = 5;
-constexpr double ConfirmationSeconds = 15.0;
+constexpr int32 ConfirmationSeconds = 15;
 
 bool IsValidResolution(FIntPoint Value)
 {
@@ -48,11 +36,6 @@ int32 GetQualityPreset(const Scalability::FQualityLevels& Quality)
     Preset.SetFromSingleQualityLevel(Level);
     return Quality == Preset ? Level : CustomQualityIndex;
 }
-
-FText GetSavedStatusText()
-{
-    return NSLOCTEXT("Options", "Saved", "설정을 적용하고 저장했습니다.");
-}
 }
 
 UOptionsWidget::UOptionsWidget()
@@ -66,151 +49,32 @@ TOptional<FUIInputConfig> UOptionsWidget::GetDesiredInputConfig() const
     return FUIInputConfig(ECommonInputMode::Menu, EMouseCaptureMode::NoCapture, false);
 }
 
-UTextBlock* UOptionsWidget::AddText(UVerticalBox* Parent, const FText& Text, int32 FontSize, float BottomPadding)
+UClass* UOptionsWidget::LoadScreenClass()
 {
-    UTextBlock* Label = WidgetTree->ConstructWidget<UProjectATextBlock>();
-    Label->SetText(Text);
-    Label->SetAutoWrapText(true);
-    Label->SetWrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping);
-    FSlateFontInfo Font = Label->GetFont();
-    Font.Size = FontSize;
-    Label->SetFont(Font);
-    UDemonicUITheme::Get().StyleText(Label, FontSize >= 22);
-    Parent->AddChildToVerticalBox(Label)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, BottomPadding));
-    return Label;
-}
-
-UButton* UOptionsWidget::CreateButton(const FName Name, const FText& Text)
-{
-    UButton* Button = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), Name);
-    UTextBlock* Label = WidgetTree->ConstructWidget<UProjectATextBlock>();
-    Label->SetText(Text);
-    Label->SetJustification(ETextJustify::Center);
-    Label->SetAutoWrapText(true);
-    Label->SetWrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping);
-    FSlateFontInfo Font = Label->GetFont();
-    Font.Size = 18;
-    Label->SetFont(Font);
-    CastChecked<UButtonSlot>(Button->AddChild(Label))->SetPadding(FMargin(20.0f, 12.0f));
-    return Button;
-}
-
-UComboBoxString* UOptionsWidget::AddSelector(UVerticalBox* Parent, const FName Name, const FText& Label)
-{
-    UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
-    Parent->AddChildToVerticalBox(Row)->SetPadding(FMargin(0.0f, 6.0f));
-    USizeBox* LabelSize = WidgetTree->ConstructWidget<USizeBox>();
-    LabelSize->SetWidthOverride(180.0f);
-    UTextBlock* LabelWidget = WidgetTree->ConstructWidget<UProjectATextBlock>();
-    LabelWidget->SetText(Label);
-    FSlateFontInfo Font = LabelWidget->GetFont();
-    Font.Size = 18;
-    LabelWidget->SetFont(Font);
-    LabelSize->SetContent(LabelWidget);
-    Row->AddChildToHorizontalBox(LabelSize)->SetVerticalAlignment(VAlign_Center);
-    UComboBoxString* Selector = WidgetTree->ConstructWidget<UDemonicComboBoxString>(UDemonicComboBoxString::StaticClass(), Name);
-    Selector->SetContentPadding(FMargin(14.0f, 10.0f));
-    Selector->SetMaxListHeight(260.0f);
-    Row->AddChildToHorizontalBox(Selector)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-    return Selector;
+    UClass* Screen = LoadClass<UOptionsWidget>(nullptr, TEXT("/Game/User_JeHoon/UI/Shared/WBP_OptionsWidget.WBP_OptionsWidget_C"));
+    if (!Screen) UE_LOG(LogProjectA, Warning, TEXT("설정 화면을 불러오지 못했습니다. WBP_OptionsWidget을 확인해 주세요."));
+    return Screen;
 }
 
 void UOptionsWidget::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
-    UOverlay* Root = WidgetTree->ConstructWidget<UOverlay>();
-    WidgetTree->RootWidget = Root;
-    UBorder* Background = WidgetTree->ConstructWidget<UBorder>();
-    UDemonicUITheme::Get().StyleMenuBackdrop(WidgetTree, Background);
-    UOverlaySlot* BackgroundSlot = Root->AddChildToOverlay(Background);
-    BackgroundSlot->SetHorizontalAlignment(HAlign_Fill);
-    BackgroundSlot->SetVerticalAlignment(VAlign_Fill);
-    USizeBox* Size = WidgetTree->ConstructWidget<USizeBox>();
-    Size->SetWidthOverride(760.0f);
-    UScaleBox* Fit = WidgetTree->ConstructWidget<UScaleBox>();
-    Fit->SetStretch(EStretch::ScaleToFit);
-    Fit->SetStretchDirection(EStretchDirection::DownOnly);
-    Fit->SetContent(Size);
-    UOverlaySlot* ContentSlot = Root->AddChildToOverlay(Fit);
-    ContentSlot->SetHorizontalAlignment(HAlign_Fill);
-    ContentSlot->SetVerticalAlignment(VAlign_Fill);
-    ContentSlot->SetPadding(FMargin(24.0f));
-    SettingsPanel = WidgetTree->ConstructWidget<UBorder>();
-    UDemonicUITheme::Get().StylePanel(SettingsPanel);
-    SettingsPanel->SetPadding(FMargin(32.0f));
-    Size->SetContent(SettingsPanel);
-    UVerticalBox* Content = WidgetTree->ConstructWidget<UVerticalBox>();
-    SettingsPanel->SetContent(Content);
-    AddText(Content, NSLOCTEXT("Options", "Title", "설정"), 32, 8.0f);
-    AddText(Content, NSLOCTEXT("Options", "Subtitle", "화면·그래픽을 조정합니다. 변경한 값은 적용 후 저장됩니다."), 16, 24.0f);
-    UDemonicUITheme::Get().AddDivider(WidgetTree, Content);
-    AddText(Content, NSLOCTEXT("Options", "DisplaySection", "화면"), 22, 6.0f);
-    WindowMode = AddSelector(Content, TEXT("WindowModeSelect"), NSLOCTEXT("Options", "WindowMode", "화면 모드"));
-    WindowMode->OnSelectionChanged.AddUniqueDynamic(this, &UOptionsWidget::HandleWindowModeChanged);
-    Resolution = AddSelector(Content, TEXT("ResolutionSelect"), NSLOCTEXT("Options", "Resolution", "해상도"));
-    ResolutionHint = AddText(Content, FText::GetEmpty(), 14, 24.0f);
-    AddText(Content, NSLOCTEXT("Options", "GraphicsSection", "그래픽"), 22, 6.0f);
-    Quality = AddSelector(Content, TEXT("QualitySelect"), NSLOCTEXT("Options", "Quality", "그래픽 품질"));
-    RefreshLocalizedSelectors();
-    AddText(Content, NSLOCTEXT("Options", "QualityHint", "품질이 높을수록 성능 부담이 커집니다. 사용자 지정은 현재 세부 품질을 유지합니다."), 14, 12.0f);
-    VSync = WidgetTree->ConstructWidget<UCheckBox>(UCheckBox::StaticClass(), TEXT("VSyncCheck"));
-    UTextBlock* VSyncLabel = WidgetTree->ConstructWidget<UProjectATextBlock>();
-    VSyncLabel->SetText(NSLOCTEXT("Options", "VSync", "수직 동기화"));
-    VSync->AddChild(VSyncLabel);
-    VSync->SetToolTipText(NSLOCTEXT("Options", "VSyncHint", "화면 찢어짐을 줄이도록 화면 갱신에 맞춥니다. 환경에 따라 입력 반응이 느려질 수 있습니다."));
-    Content->AddChildToVerticalBox(VSync)->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 16.0f));
-    Status = AddText(Content, FText::GetEmpty(), 16, 16.0f);
-    UHorizontalBox* Actions = WidgetTree->ConstructWidget<UHorizontalBox>();
-    Content->AddChildToVerticalBox(Actions);
-    ApplyButton = CreateButton(TEXT("ApplyOptionsButton"), FText::FromString(TEXT("적용·저장")));
-    ApplyButton->OnClicked.AddUniqueDynamic(this, &UOptionsWidget::ApplyOptions);
-    UHorizontalBoxSlot* ApplySlot = Actions->AddChildToHorizontalBox(ApplyButton);
-    ApplySlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-    ApplySlot->SetPadding(FMargin(0.0f, 0.0f, 12.0f, 0.0f));
-    UButton* Close = CreateButton(TEXT("CloseOptionsButton"), NSLOCTEXT("Options", "Close", "뒤로 / 적용 전 취소"));
-    Close->OnClicked.AddUniqueDynamic(this, &UOptionsWidget::CloseOptions);
-    Actions->AddChildToHorizontalBox(Close)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-
-    ConfirmationPanel = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("VideoConfirmationPanel"));
-    ConfirmationPanel->SetBrushColor(FLinearColor(0.01f, 0.015f, 0.025f, 0.96f));
-    ConfirmationPanel->SetPadding(FMargin(24.0f));
-    UOverlaySlot* ConfirmationSlot = Root->AddChildToOverlay(ConfirmationPanel);
-    ConfirmationSlot->SetHorizontalAlignment(HAlign_Fill);
-    ConfirmationSlot->SetVerticalAlignment(VAlign_Fill);
-    USizeBox* ConfirmationSize = WidgetTree->ConstructWidget<USizeBox>();
-    ConfirmationSize->SetWidthOverride(620.0f);
-    UScaleBox* ConfirmationFit = WidgetTree->ConstructWidget<UScaleBox>();
-    ConfirmationFit->SetStretch(EStretch::ScaleToFit);
-    ConfirmationFit->SetStretchDirection(EStretchDirection::DownOnly);
-    ConfirmationFit->SetContent(ConfirmationSize);
-    ConfirmationPanel->SetHorizontalAlignment(HAlign_Fill);
-    ConfirmationPanel->SetVerticalAlignment(VAlign_Fill);
-    ConfirmationPanel->SetContent(ConfirmationFit);
-    UVerticalBox* ConfirmationContent = WidgetTree->ConstructWidget<UVerticalBox>();
-    UBorder* ConfirmationFrame = WidgetTree->ConstructWidget<UBorder>();
-    UDemonicUITheme::Get().StylePanel(ConfirmationFrame);
-    ConfirmationFrame->SetPadding(FMargin(32.0f));
-    ConfirmationSize->SetContent(ConfirmationFrame);
-    ConfirmationFrame->SetContent(ConfirmationContent);
-    AddText(ConfirmationContent, NSLOCTEXT("Options", "ConfirmTitle", "변경한 화면 설정을 유지할까요?"), 26, 20.0f);
-    ConfirmationText = AddText(ConfirmationContent, FText::GetEmpty(), 18, 24.0f);
-    UButton* Confirm = CreateButton(TEXT("ConfirmOptionsButton"), NSLOCTEXT("Options", "Keep", "유지 및 저장"));
-    Confirm->OnClicked.AddUniqueDynamic(this, &UOptionsWidget::ConfirmOptions);
-    ConfirmationContent->AddChildToVerticalBox(Confirm)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 12.0f));
-    RevertButton = CreateButton(TEXT("RevertOptionsButton"), NSLOCTEXT("Options", "Revert", "이전 설정으로 복구"));
-    RevertButton->OnClicked.AddUniqueDynamic(this, &UOptionsWidget::RevertOptions);
-    ConfirmationContent->AddChildToVerticalBox(RevertButton);
-    UDemonicUITheme::Get().ApplyControls(WidgetTree);
-    UDemonicUITheme::Get().StyleButton(ApplyButton, true);
-    UDemonicUITheme::Get().StyleButton(Confirm, true);
+    for (const TCHAR* Mode : {TEXT("전체 화면"), TEXT("테두리 없는 전체 화면"), TEXT("창 모드")}) WindowModeSelect->AddOption(Mode);
+    for (const TCHAR* Level : {TEXT("낮음"), TEXT("중간"), TEXT("높음"), TEXT("최고"), TEXT("시네마틱"), TEXT("사용자 지정")}) QualitySelect->AddOption(Level);
+    WindowModeSelect->OnSelectionChanged.AddUniqueDynamic(this, &UOptionsWidget::HandleWindowModeChanged);
+    ResolutionSelect->OnSelectionChanged.AddUniqueDynamic(this, &UOptionsWidget::HandleSelectionChanged);
+    QualitySelect->OnSelectionChanged.AddUniqueDynamic(this, &UOptionsWidget::HandleSelectionChanged);
+    VSyncCheck->OnCheckStateChanged.AddUniqueDynamic(this, &UOptionsWidget::HandleVSyncChanged);
+    ApplyOptionsButton->OnClicked.AddUniqueDynamic(this, &UOptionsWidget::ApplyOptions);
+    CloseOptionsButton->OnClicked.AddUniqueDynamic(this, &UOptionsWidget::CloseOptions);
+    ConfirmOptionsButton->OnClicked.AddUniqueDynamic(this, &UOptionsWidget::ConfirmOptions);
+    RevertOptionsButton->OnClicked.AddUniqueDynamic(this, &UOptionsWidget::RevertOptions);
     SetConfirmationVisible(false);
 }
 
 void UOptionsWidget::NativeOnActivated()
 {
     Super::NativeOnActivated();
-    RefreshLocalizedSelectors();
-    Status->SetText(NSLOCTEXT("Options", "Ready", "화면 모드나 해상도를 바꾸면 15초 동안 확인 후 저장합니다."));
     RefreshOptions();
     if (GetWorld() && GetWorld()->GetGameViewport())
     {
@@ -223,34 +87,15 @@ void UOptionsWidget::NativeOnActivated()
 void UOptionsWidget::RefreshOptions()
 {
     UGameUserSettings* Settings = UGameUserSettings::GetGameUserSettings();
-    ApplyButton->SetIsEnabled(Settings != nullptr);
-    if (!Settings)
+    if (Settings)
     {
-        Status->SetText(NSLOCTEXT("Options", "Unavailable", "설정을 불러올 수 없습니다. 메뉴로 돌아간 뒤 다시 시도해 주세요."));
-        return;
+        TGuardValue<bool> Guard(bRefreshing, true);
+        WindowModeSelect->SetSelectedIndex(static_cast<int32>(Settings->GetFullscreenMode()));
+        QualitySelect->SetSelectedIndex(GetQualityPreset(Settings->ScalabilityQuality));
+        VSyncCheck->SetIsChecked(Settings->IsVSyncEnabled());
+        RefreshResolutions(Settings->GetScreenResolution());
     }
-    bRefreshing = true;
-    WindowMode->SetSelectedIndex(static_cast<int32>(Settings->GetFullscreenMode()));
-    Quality->SetSelectedIndex(GetQualityPreset(Settings->ScalabilityQuality));
-    VSync->SetIsChecked(Settings->IsVSyncEnabled());
-    RefreshResolutions(Settings->GetScreenResolution());
-    bRefreshing = false;
-}
-
-void UOptionsWidget::RefreshLocalizedSelectors()
-{
-    if (!WindowMode || !Quality) return;
-    // Combo boxes store strings, so rebuild their labels while keeping the current selection.
-    // 콤보박스는 문자열을 저장하므로 현재 선택을 유지한 채 표시 문구를 다시 구성합니다.
-    TGuardValue<bool> RefreshGuard(bRefreshing, true);
-    const int32 WindowModeIndex = WindowMode->GetSelectedIndex();
-    const int32 QualityIndex = Quality->GetSelectedIndex();
-    WindowMode->ClearOptions();
-    for (const FText& Label : { NSLOCTEXT("Options", "ModeFullscreen", "전체화면"), NSLOCTEXT("Options", "ModeBorderless", "테두리 없는 전체화면"), NSLOCTEXT("Options", "ModeWindowed", "창 모드") }) WindowMode->AddOption(Label.ToString());
-    WindowMode->SetSelectedIndex(WindowModeIndex);
-    Quality->ClearOptions();
-    for (const FText& Label : { NSLOCTEXT("Options", "QualityLow", "낮음"), NSLOCTEXT("Options", "QualityMedium", "중간"), NSLOCTEXT("Options", "QualityHigh", "높음"), NSLOCTEXT("Options", "QualityEpic", "최고"), NSLOCTEXT("Options", "QualityCinematic", "시네마틱"), NSLOCTEXT("Options", "QualityCustom", "사용자 지정 (현재 값 유지)") }) Quality->AddOption(Label.ToString());
-    Quality->SetSelectedIndex(QualityIndex);
+    RefreshFeedback();
 }
 
 void UOptionsWidget::RefreshResolutions(FIntPoint PreferredResolution)
@@ -258,8 +103,8 @@ void UOptionsWidget::RefreshResolutions(FIntPoint PreferredResolution)
     UGameUserSettings* Settings = UGameUserSettings::GetGameUserSettings();
     if (!Settings) return;
     AvailableResolutions.Reset();
-    Resolution->ClearOptions();
-    const EWindowMode::Type Mode = static_cast<EWindowMode::Type>(WindowMode->GetSelectedIndex());
+    ResolutionSelect->ClearOptions();
+    const EWindowMode::Type Mode = static_cast<EWindowMode::Type>(WindowModeSelect->GetSelectedIndex());
     const FIntPoint Desktop = GetDesktopResolution();
     const FIntPoint Current = Settings->GetScreenResolution();
     const bool bBorderless = Mode == EWindowMode::WindowedFullscreen;
@@ -289,19 +134,19 @@ void UOptionsWidget::RefreshResolutions(FIntPoint PreferredResolution)
     {
         if (AvailableResolutions[Index] == AvailableResolutions[Index - 1]) AvailableResolutions.RemoveAt(Index);
     }
-    for (FIntPoint Value : AvailableResolutions) Resolution->AddOption(FString::Printf(TEXT("%d × %d"), Value.X, Value.Y));
+    for (FIntPoint Value : AvailableResolutions) ResolutionSelect->AddOption(FString::Printf(TEXT("%d × %d"), Value.X, Value.Y));
     int32 SelectedIndex = AvailableResolutions.IndexOfByKey(PreferredResolution);
     if (SelectedIndex == INDEX_NONE) SelectedIndex = AvailableResolutions.IndexOfByKey(Desktop);
     if (SelectedIndex == INDEX_NONE && !AvailableResolutions.IsEmpty()) SelectedIndex = AvailableResolutions.Num() - 1;
-    Resolution->SetSelectedIndex(SelectedIndex);
-    Resolution->SetIsEnabled(!bBorderless && !AvailableResolutions.IsEmpty());
-    ResolutionHint->SetText(bBorderless ? NSLOCTEXT("Options", "BorderlessHint", "테두리 없는 전체화면은 데스크톱 해상도를 사용합니다.") : NSLOCTEXT("Options", "ResolutionHint", "모니터가 지원하는 해상도 또는 창 크기를 선택합니다."));
-    ApplyButton->SetIsEnabled(!AvailableResolutions.IsEmpty());
+    ResolutionSelect->SetSelectedIndex(SelectedIndex);
+    ResolutionSelect->SetIsEnabled(!bBorderless && !AvailableResolutions.IsEmpty());
+    const TCHAR* Hint = Mode == EWindowMode::Windowed ? TEXT("게임 창 크기") : TEXT("모니터 지원 해상도");
+    ResolutionHint->SetText(FText::FromString(bBorderless ? TEXT("바탕 화면 해상도 고정") : Hint));
 }
 
 FIntPoint UOptionsWidget::GetSelectedResolution() const
 {
-    const int32 Index = Resolution->GetSelectedIndex();
+    const int32 Index = ResolutionSelect->GetSelectedIndex();
     return AvailableResolutions.IsValidIndex(Index) ? AvailableResolutions[Index] : FIntPoint::ZeroValue;
 }
 
@@ -327,7 +172,47 @@ FIntPoint UOptionsWidget::GetDesktopResolution() const
 
 void UOptionsWidget::HandleWindowModeChanged(FString SelectedItem, ESelectInfo::Type SelectionType)
 {
-    if (!bRefreshing && !bAwaitingConfirmation) RefreshResolutions(GetSelectedResolution());
+    if (bRefreshing || bAwaitingConfirmation) return;
+    TGuardValue<bool> Guard(bRefreshing, true);
+    RefreshResolutions(GetSelectedResolution());
+    RefreshFeedback();
+}
+
+void UOptionsWidget::HandleSelectionChanged(FString SelectedItem, ESelectInfo::Type SelectionType)
+{
+    if (!bRefreshing && !bAwaitingConfirmation) RefreshFeedback();
+}
+
+void UOptionsWidget::HandleVSyncChanged(bool bChecked)
+{
+    if (!bRefreshing && !bAwaitingConfirmation) RefreshFeedback();
+}
+
+bool UOptionsWidget::HasVideoChange(const UGameUserSettings& Settings) const
+{
+    const EWindowMode::Type Mode = static_cast<EWindowMode::Type>(WindowModeSelect->GetSelectedIndex());
+    return Mode != Settings.GetFullscreenMode()
+        || (Mode != EWindowMode::WindowedFullscreen && GetSelectedResolution() != Settings.GetScreenResolution());
+}
+
+void UOptionsWidget::RefreshFeedback()
+{
+    VSyncState->SetActiveWidgetIndex(VSyncCheck->IsChecked() ? 1 : 0);
+    const int32 Preset = QualitySelect->GetSelectedIndex();
+    QualityHint->SetText(FText::FromString(Preset == CustomQualityIndex ? TEXT("현재 세부 설정 유지") : TEXT("높을수록 성능 부담 증가")));
+    const UGameUserSettings* Settings = UGameUserSettings::GetGameUserSettings();
+    const bool bValid = Settings && IsValidResolution(GetSelectedResolution());
+    ApplyOptionsButton->SetIsEnabled(bValid);
+    const bool bVideo = bValid && HasVideoChange(*Settings);
+    const bool bQuality = Settings && Preset != CustomQualityIndex
+        && Preset != GetQualityPreset(Settings->ScalabilityQuality);
+    const bool bChanged = bVideo || bQuality
+        || (Settings && VSyncCheck->IsChecked() != Settings->IsVSyncEnabled());
+    CloseCaption->SetText(FText::FromString(bChanged ? TEXT("변경 취소") : TEXT("뒤로가기")));
+    if (!bValid) Status->SetText(FText::FromString(TEXT("화면 설정을 불러올 수 없습니다.")));
+    else if (bVideo) Status->SetText(FText::FromString(FString::Printf(TEXT("적용 후 %d초 안에 화면을 확인하면 저장됩니다."), ConfirmationSeconds)));
+    else if (bChanged) Status->SetText(FText::FromString(TEXT("적용하면 변경한 그래픽 설정이 저장됩니다.")));
+    else Status->SetText(FText::FromString(TEXT("화면 모드와 해상도는 저장 전에 미리 볼 수 있습니다.")));
 }
 
 void UOptionsWidget::ApplyOptions()
@@ -336,15 +221,17 @@ void UOptionsWidget::ApplyOptions()
     UGameUserSettings* Settings = UGameUserSettings::GetGameUserSettings();
     if (!Settings) return;
     const FIntPoint SelectedResolution = GetSelectedResolution();
-    const int32 ModeIndex = WindowMode->GetSelectedIndex();
-    const int32 QualityIndex = Quality->GetSelectedIndex();
-    if (!IsValidResolution(SelectedResolution) || ModeIndex < 0 || ModeIndex > 2 || QualityIndex < 0 || QualityIndex > CustomQualityIndex) return;
+    const int32 ModeIndex = WindowModeSelect->GetSelectedIndex();
+    const int32 QualityIndex = QualitySelect->GetSelectedIndex();
+    if (!IsValidResolution(SelectedResolution) || ModeIndex < 0
+        || ModeIndex > 2 || QualityIndex < 0
+        || QualityIndex > CustomQualityIndex) return;
     const EWindowMode::Type SelectedMode = static_cast<EWindowMode::Type>(ModeIndex);
     PreviousResolution = Settings->GetScreenResolution();
     PreviousWindowMode = Settings->GetFullscreenMode();
     PreviousQuality = Settings->ScalabilityQuality;
     bPreviousVSync = Settings->IsVSyncEnabled();
-    const bool bVideoChanged = SelectedMode != PreviousWindowMode || (SelectedMode != EWindowMode::WindowedFullscreen && SelectedResolution != PreviousResolution);
+    const bool bVideoChanged = HasVideoChange(*Settings);
     if (bVideoChanged)
     {
         Settings->SetFullscreenMode(SelectedMode);
@@ -354,13 +241,13 @@ void UOptionsWidget::ApplyOptions()
     // 화면 설정 함수가 렌더링 비율을 조정하므로 새 프리셋을 선택하지 않으면 모든 기존 품질 값을 유지합니다.
     Settings->ScalabilityQuality = PreviousQuality;
     if (QualityIndex < CustomQualityIndex && QualityIndex != GetQualityPreset(PreviousQuality)) Settings->SetOverallScalabilityLevel(QualityIndex);
-    Settings->SetVSyncEnabled(VSync->IsChecked());
+    Settings->SetVSyncEnabled(VSyncCheck->IsChecked());
     if (!bVideoChanged)
     {
         Settings->ApplyNonResolutionSettings();
         Settings->SaveSettings();
         RefreshOptions();
-        Status->SetText(GetSavedStatusText());
+        Status->SetText(FText::FromString(TEXT("설정을 적용하고 저장했습니다.")));
         return;
     }
     // ApplySettings saves immediately; preview without writing the unconfirmed video mode to disk.
@@ -373,9 +260,10 @@ void UOptionsWidget::ApplyOptions()
     Settings->ApplyNonResolutionSettings();
     ConfirmationDeadline = FPlatformTime::Seconds() + ConfirmationSeconds;
     ConfirmationTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UOptionsWidget::TickConfirmation), 0.1f);
+    VideoSummary->SetText(FText::FromString(WindowModeSelect->GetSelectedOption() + TEXT("   ·   ") + ResolutionSelect->GetSelectedOption()));
     UpdateConfirmationText();
     SetConfirmationVisible(true);
-    RevertButton->SetFocus();
+    RevertOptionsButton->SetFocus();
 }
 
 void UOptionsWidget::ConfirmOptions()
@@ -397,8 +285,8 @@ void UOptionsWidget::ConfirmOptions()
     SetFullscreenShortcutsBlocked(false);
     SetConfirmationVisible(false);
     RefreshOptions();
-    Status->SetText(GetSavedStatusText());
-    ApplyButton->SetFocus();
+    Status->SetText(FText::FromString(TEXT("설정을 적용하고 저장했습니다.")));
+    ApplyOptionsButton->SetFocus();
 }
 
 void UOptionsWidget::RevertOptions()
@@ -422,14 +310,14 @@ void UOptionsWidget::RevertOptions()
     }
     SetConfirmationVisible(false);
     RefreshOptions();
-    Status->SetText(NSLOCTEXT("Options", "Restored", "변경을 취소했습니다. 화면·그래픽 설정을 복구했습니다."));
-    if (IsActivated()) ApplyButton->SetFocus();
+    Status->SetText(FText::FromString(TEXT("이전 화면과 그래픽 설정으로 되돌렸습니다.")));
+    if (IsActivated()) ApplyOptionsButton->SetFocus();
 }
 
 void UOptionsWidget::SetConfirmationVisible(bool bVisible)
 {
-    SettingsPanel->SetIsEnabled(!bVisible);
-    ConfirmationPanel->SetVisibility(bVisible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    SettingsPanel->SetVisibility(bVisible ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+    VideoConfirmationPanel->SetVisibility(bVisible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 }
 
 void UOptionsWidget::StopConfirmationTicker()
@@ -468,8 +356,9 @@ bool UOptionsWidget::TickConfirmation(float DeltaTime)
 
 void UOptionsWidget::UpdateConfirmationText()
 {
-    const int32 SecondsLeft = FMath::Max(0, FMath::CeilToInt(ConfirmationDeadline - FPlatformTime::Seconds()));
-    ConfirmationText->SetText(FText::Format(NSLOCTEXT("Options", "Countdown", "{0}초 안에 확인하지 않으면 이전 설정으로 복구합니다.\n화면이 정상적으로 보일 때만 유지 및 저장을 선택하세요."), FText::AsNumber(SecondsLeft)));
+    const double Remaining = FMath::Max(0.0, ConfirmationDeadline - FPlatformTime::Seconds());
+    ConfirmationTime->SetPercent(Remaining / ConfirmationSeconds);
+    ConfirmationText->SetText(FText::FromString(FString::Printf(TEXT("%d초 후 이전 설정으로 돌아갑니다."), FMath::CeilToInt32(Remaining))));
 }
 
 bool UOptionsWidget::NativeOnHandleBackAction()
@@ -492,7 +381,7 @@ void UOptionsWidget::RequestBack()
 
 UWidget* UOptionsWidget::NativeGetDesiredFocusTarget() const
 {
-    return bAwaitingConfirmation ? static_cast<UWidget*>(RevertButton) : static_cast<UWidget*>(WindowMode);
+    return bAwaitingConfirmation ? static_cast<UWidget*>(RevertOptionsButton) : static_cast<UWidget*>(WindowModeSelect);
 }
 
 void UOptionsWidget::NativeOnDeactivated()
