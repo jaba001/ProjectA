@@ -251,7 +251,7 @@ private:
     // Resolve server-only AI idling separately from the equipped skill catalogue.
     // 서버 전용 AI 대기는 장착 스킬 목록과 분리하여 해석합니다.
     const FCombatRoundSkill* FindCommandSkill(const FCombatRoundCommand& Command) const;
-    CombatPlanValidation::FState BuildPlanningState(bool bBorrowSkills = false) const;
+    CombatPlanValidation::FState BuildPlanningState(bool bCopySkills = false) const;
     void BeginActionResolution();
     void CleanupUnits();
     void BeginPlanning();

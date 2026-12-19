@@ -154,6 +154,7 @@ namespace
         int32 Index = INDEX_NONE;
         FCombatRoundCommand Command;
         int32 ExpectedHits = 1;
+        int32 AllyAttackers = 0;
     };
 
     bool IsTelegraphing(const FCombatRoundUnitView& Entry)
@@ -223,7 +224,7 @@ namespace
         const FCombatAutoChoiceContext& Context, TFunctionRef<bool(const FCombatRoundCommand&)> IsLegal, FCombatRoundCommand& OutCommand, float& OutTargetRatio, int32& OutHits)
     {
         const FCombatRoundUnitView& Entry = View.Units[UnitIndex];
-        TArray<FTargetCandidate> Candidates;
+        TArray<FTargetCandidate, TInlineAllocator<CombatRoundRules::MaxPveUnits>> Candidates;
         for (int32 Index = 0; Index < View.Units.Num(); ++Index)
         {
             if (!IsLiving(View.Units[Index]) || !CombatSkillExecution::IsValidEffectTarget(Entry.Unit, View.Units[Index].Unit, Skill)) continue;
@@ -237,12 +238,14 @@ namespace
         // 조건을 통과한 후보가 있을 때만 좁히므로 맞는 대상이 없으면 다음 줄로 넘어갑니다.
         const auto Narrow = [&Candidates](TFunctionRef<bool(const FTargetCandidate&)> Keep)
         {
-            TArray<FTargetCandidate> Kept;
-            for (const FTargetCandidate& Candidate : Candidates)
+            int32 Kept = 0;
+            for (int32 Index = 0; Index < Candidates.Num(); ++Index)
             {
-                if (Keep(Candidate)) Kept.Add(Candidate);
+                if (!Keep(Candidates[Index])) continue;
+                if (Index != Kept) Candidates[Kept] = MoveTemp(Candidates[Index]);
+                ++Kept;
             }
-            if (!Kept.IsEmpty()) Candidates = MoveTemp(Kept);
+            if (Kept > 0) Candidates.SetNum(Kept, EAllowShrinking::No);
         };
         TFunction<double(const FTargetCandidate&)> Score = Distance;
         const auto Unit = [&View](const FTargetCandidate& Candidate) { return View.Units[Candidate.Index].Unit.Get(); };
@@ -325,18 +328,19 @@ namespace
             {
                 // Join the target the most allies are already attacking.
                 // 가장 많은 아군이 이미 공격 중인 대상에 합류합니다.
-                const auto Attackers = [&](const FTargetCandidate& Candidate)
+                int32 MostAttackers = 0;
+                for (FTargetCandidate& Candidate : Candidates)
                 {
-                    int32 Count = 0;
                     for (int32 Ally = 0; Ally < View.Units.Num(); ++Ally)
                     {
-                        if (Ally != UnitIndex && View.Units[Ally].bEnemy == Entry.bEnemy && IsLiving(View.Units[Ally]) && IsAttacking(View, Context, Ally, Candidate.Index)) ++Count;
+                        if (Ally != UnitIndex
+                            && View.Units[Ally].bEnemy == Entry.bEnemy
+                            && IsLiving(View.Units[Ally])
+                            && IsAttacking(View, Context, Ally, Candidate.Index)) ++Candidate.AllyAttackers;
                     }
-                    return Count;
-                };
-                int32 MostAttackers = 0;
-                for (const FTargetCandidate& Candidate : Candidates) MostAttackers = FMath::Max(MostAttackers, Attackers(Candidate));
-                if (MostAttackers > 0) Narrow([&](const FTargetCandidate& Candidate) { return Attackers(Candidate) == MostAttackers; });
+                    MostAttackers = FMath::Max(MostAttackers, Candidate.AllyAttackers);
+                }
+                if (MostAttackers > 0) Narrow([MostAttackers](const FTargetCandidate& Candidate) { return Candidate.AllyAttackers == MostAttackers; });
             }
             if (Context.Rules.Contains(SortLowestHealth)) Score = [&](const FTargetCandidate& Candidate) { return static_cast<double>(Attribute(Unit(Candidate), &UAS_Unit::GetHP)); };
             else if (Context.Rules.Contains(SortHighestHealth)) Score = [&](const FTargetCandidate& Candidate) { return -static_cast<double>(Attribute(Unit(Candidate), &UAS_Unit::GetHP)); };

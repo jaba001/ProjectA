@@ -369,6 +369,15 @@ bool FPartyAIChargeChoiceTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Without a last attacker the nearest enemy remains"), Choose().TargetUnitId, 3);
     Context.Rules = {RunItemAiTags::FilterHealer, RunItemAiTags::SortFarthest};
     TestEqual(TEXT("An unmatched filter is skipped and the sort picks the farthest enemy"), Choose().TargetUnitId, 4);
+    Context.Rules = {RunItemAiTags::PartyShareTarget};
+    View.Units[1].Command.SkillId = TEXT("Quick");
+    View.Units[1].Command.TargetUnitId = 4;
+    View.Units[1].ActionPhase = ECombatRoundActionPhase::Casting;
+    TestEqual(TEXT("공격을 집중할 때 먼 적이라도 아군이 시전 중인 대상을 고른다"), Choose().TargetUnitId, 4);
+    View.Units[1].ActionPhase = ECombatRoundActionPhase::Complete;
+    TestEqual(TEXT("아군의 시전이 끝나면 가장 가까운 적으로 돌아간다"), Choose().TargetUnitId, 3);
+    View.Units[1].Command = CombatRoundRules::MakeIdleCommand(View.Units[1]);
+    View.Units[1].ActionPhase = ECombatRoundActionPhase::Planned;
     Fixture.Enemy->GetAttributeSet()->InitHP(30.f);
     Context.Rules = {RunItemAiTags::SortLowestHealth};
     TestEqual(TEXT("LowestHealth targets the enemy with the least HP"), Choose().TargetUnitId, 3);

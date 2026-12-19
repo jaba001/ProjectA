@@ -480,9 +480,10 @@ void ACombatRoundCoordinator::PublishState(bool bNotifyUnchanged)
 
 int32 ACombatRoundCoordinator::FindNearestEnemy(int32 SourceIndex, FName SkillId) const
 {
-    return CombatAIPlanning::FindNearestEnemy(View, SourceIndex, [this, SourceIndex, SkillId](const FCombatRoundUnitView& Candidate)
+    const CombatPlanValidation::FState State = BuildPlanningState();
+    return CombatAIPlanning::FindNearestEnemy(View, SourceIndex, [this, &State, SourceIndex, SkillId](const FCombatRoundUnitView& Candidate)
     {
-        return SkillId.IsNone() || IsValidUnitTarget(View.Units[SourceIndex].UnitId, SkillId, Candidate.UnitId);
+        return SkillId.IsNone() || IsValidUnitTarget(State, View.Units[SourceIndex].UnitId, SkillId, Candidate.UnitId);
     });
 }
 
@@ -737,11 +738,13 @@ bool ACombatRoundCoordinator::IsValidUnitTarget(const CombatPlanValidation::FSta
     return CombatSkillVariants::MeetsTargetRule(View, SourceIndex, TargetIndex, *Skill);
 }
 
-CombatPlanValidation::FState ACombatRoundCoordinator::BuildPlanningState(bool bBorrowSkills) const
+CombatPlanValidation::FState ACombatRoundCoordinator::BuildPlanningState(bool bCopySkills) const
 {
     CombatPlanValidation::FState State;
-    if (bBorrowSkills) State.LiveSkills = &Skills;
-    else State.Skills = Skills;
+    // Synchronous queries share the coordinator's skills. Cost adjustments require a private copy.
+    // 동기 조회는 조정자의 스킬을 공유하고 비용을 보정할 때만 별도 사본을 만듭니다.
+    if (bCopySkills) State.Skills = Skills;
+    else State.LiveSkills = &Skills;
     State.Units.Reserve(View.Units.Num());
     for (const FCombatRoundUnitView& Entry : View.Units)
     {
@@ -1120,7 +1123,7 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
     // Build the planning state once so every candidate in this selection sees the same snapshot.
     // 이번 선택의 모든 후보가 같은 스냅샷을 보도록 계획 상태를 한 번만 만듭니다.
     const bool bDiscount = Passives.IsValidIndex(Index) && Passives[Index].Extra.NextSpellDiscount > 0;
-    CombatPlanValidation::FState State = BuildPlanningState(!bDiscount);
+    CombatPlanValidation::FState State = BuildPlanningState(bDiscount);
     if (bDiscount)
     {
         for (FCombatRoundSkill& Option : State.Skills) Option.MPCost = Passives[Index].SpellCost(Option);

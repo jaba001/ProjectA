@@ -255,10 +255,11 @@ bool ACombatRoundCoordinator::AddDebugUnit(APlayerController* Controller, AUnitB
         if (bEnemy && !bFinished)
         {
             FCombatRoundUnitView& Entry = View.Units[AddedIndex];
-            Entry.Command = CombatAIPlanning::ChooseCommand(View, BuildPlanningState(), AddedIndex, [this](const FCombatRoundCommand& Command)
+            const CombatPlanValidation::FState State = BuildPlanningState();
+            Entry.Command = CombatAIPlanning::ChooseCommand(View, State, AddedIndex, [this, &State](const FCombatRoundCommand& Command)
             {
                 FText Error;
-                return ValidateCommand(Command, Error);
+                return ValidateCommand(State, Command, Error);
             });
             Entry.bReady = true;
             Entry.Status = NSLOCTEXT("CombatRoundDebugText", "M_F4A32AA7", "AI 계획 고정");
