@@ -287,15 +287,8 @@ bool ACombatRoundCoordinator::InitializeFromCombat(ACombatManager* InManager, FT
     if (!CombatSkillPresentation::Prepare(GetWorld(), Skills, PreparedSkillVisualAssets, OutError)) return false;
     CombatReport = FCombatReport();
     CombatReport.bAutoBattle = bAutoBattle;
-    for (const FCombatRoundUnitView& Entry : View.Units)
-    {
-        const int32 Index = CombatReport.Units.AddDefaulted();
-        FCombatReportUnit& Unit = CombatReport.Units[Index];
-        Unit.bEnemy = Entry.bEnemy;
-        Unit.Name = Entry.Unit->RuntimeCharacterName.ToString();
-        if (Unit.Name.IsEmpty()) Unit.Name = FString::Printf(TEXT("%s %d"), Entry.bEnemy ? TEXT("적") : TEXT("아군"), Entry.UnitId);
-        Entry.Unit->GetAttributeSet()->OnCombatEffectResolved.BindUObject(this, &ACombatRoundCoordinator::RecordCombatEffect, Index);
-    }
+    CombatReport.Units.Reserve(View.Units.Num());
+    for (int32 Index = 0; Index < View.Units.Num(); ++Index) RegisterReportUnit(Index);
     Actions.SetNum(View.Units.Num());
     for (int32 Index = 0; Index < Participants.Num(); ++Index)
     {
@@ -2085,6 +2078,17 @@ void ACombatRoundCoordinator::ApplyStatusesFromHit(int32 Index, const FCombatRou
         UE_LOG(LogProjectA, Log, TEXT("[RoundStatus] Round=%d Time=%.2f Target=%d Status=%s Value=%d / 상태 부여"), View.RoundNumber, SimulationTime, Entry.UnitId, *Status.ToString(), Application.Value);
     }
     CombatStatusRules::SyncOwnedTags(Entry.Unit, Entry.Statuses);
+}
+
+void ACombatRoundCoordinator::RegisterReportUnit(int32 Index)
+{
+    check(CombatReport.Units.Num() == Index);
+    const FCombatRoundUnitView& Entry = View.Units[Index];
+    FCombatReportUnit& Unit = CombatReport.Units.AddDefaulted_GetRef();
+    Unit.bEnemy = Entry.bEnemy;
+    Unit.Name = Entry.Unit->RuntimeCharacterName.ToString();
+    if (Unit.Name.IsEmpty()) Unit.Name = FString::Printf(TEXT("%s %d"), Entry.bEnemy ? TEXT("적") : TEXT("아군"), Entry.UnitId);
+    Entry.Unit->GetAttributeSet()->OnCombatEffectResolved.BindUObject(this, &ACombatRoundCoordinator::RecordCombatEffect, Index);
 }
 
 void ACombatRoundCoordinator::RecordCombatEffect(int32 SourceId, const FText& Action, ECombatReportKind Kind, const FCombatReportEvent& Effect, int32 TargetIndex)

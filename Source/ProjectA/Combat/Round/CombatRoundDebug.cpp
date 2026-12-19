@@ -221,6 +221,7 @@ bool ACombatRoundCoordinator::AddDebugUnit(APlayerController* Controller, AUnitB
     Added.Command.UnitId = NewUnitId;
     Added.Status = NSLOCTEXT("CombatRoundDebugText", "M_508EC38A", "스킬 미선택 · 턴 넘기기");
     const int32 AddedIndex = View.Units.Add(MoveTemp(Added));
+    RegisterReportUnit(AddedIndex);
     Actions.AddDefaulted();
     Actions[AddedIndex].OriginalLocation = Unit->GetActorLocation();
     Skills = MoveTemp(NewSkills);

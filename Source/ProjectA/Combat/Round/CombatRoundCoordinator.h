@@ -155,6 +155,7 @@ private:
     float IntroSeconds = 2.5f;
     void ScheduleAutoBattleIntro();
     FCombatReport CombatReport;
+    void RegisterReportUnit(int32 Index);
     void RecordCombatEffect(int32 SourceId, const FText& Action, ECombatReportKind Kind, const FCombatReportEvent& Effect, int32 TargetIndex);
 
     // Auto battle runtime: when each unit's skills began charging, stun end, the last enemy that hit each unit and the next status pulse.

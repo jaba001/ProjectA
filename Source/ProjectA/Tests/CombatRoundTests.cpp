@@ -2757,6 +2757,12 @@ bool FCombatRoundDebugAddFinishedTest::RunTest(const FString& Parameters)
         if (!TestTrue(TEXT("The resumed roster accepts a normal equipped attack"), Fixture.Submit(0, Fixture.Command(Attacker, TEXT("Arrow"), Target)) && Fixture.Ready(0))) return false;
         if (!TestTrue(TEXT("The resumed roster completes a normal round"), Fixture.AdvanceUntilNextRound(ResumedRound))) return false;
         TestTrue(TEXT("Normal combat execution can damage the newly added or surviving enemy"), Target->GetAttributeSet()->GetHP() < TargetHP);
+        const FCombatReport& Report = Round->GetCombatReport();
+        if (!TestEqual(TEXT("추가한 유닛을 포함해 전투 결과와 참가 명단이 일치"), Report.Units.Num(), Round->GetView().Units.Num())) continue;
+        TestEqual(TEXT("추가한 유닛의 소속 유지"), Report.Units.Last().bEnemy, !bDefeat);
+        const FCombatReportTotals AddedTotals = Report.Totals().Last();
+        const float Damage = TargetHP - Target->GetAttributeSet()->GetHP();
+        TestEqual(TEXT("추가 아군이 가한 피해 또는 추가 적이 받은 피해 집계"), bDefeat ? AddedTotals.Dealt : AddedTotals.Taken, Damage);
     }
     return true;
 }

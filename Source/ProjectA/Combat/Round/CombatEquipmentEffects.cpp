@@ -202,7 +202,7 @@ void ACombatRoundCoordinator::HandleEquipmentImpact(int32 Index, int32 SourceInd
                 Debuff = Tag;
             }
             if (Debuff.IsValid()) CombatItemPassives::Remove(Target, Debuff);
-            else Grant(Target, 12.f);
+            else Grant(Target, 12.f, false, Source.Unit);
         }
         return;
     }

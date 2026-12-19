@@ -171,14 +171,15 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     if (!TestNotNull(TEXT("전투 조정자"), Round) || !TestNotNull(TEXT("피격 상대"), Enemy)) return false;
     Round->bAutoBattle = true;
     Round->View.Phase = ECombatRoundPhase::Resolving;
-    const auto Begin = [&](AUnitBase* Wearer)
+    const auto Begin = [&](AUnitBase* Wearer, AUnitBase* Ally = nullptr)
     {
         Round->CleanupUnits();
         Round->Skills.Reset();
         Round->SimulationTime = 0.0;
         Round->View.ElapsedSeconds = 0.f;
-        for (AUnitBase* Unit : {Wearer, Enemy})
+        for (AUnitBase* Unit : {Wearer, Enemy, Ally})
         {
+            if (!Unit) continue;
             FCombatRoundUnitView& Entry = Round->View.Units.AddDefaulted_GetRef();
             Entry.UnitId = Unit->UnitIndex;
             Entry.Unit = Unit;
@@ -342,6 +343,23 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("재사용 전 중첩 차단"), Hero->GetAttributeSet()->GetShield(), 8.f);
     TestTrue(TEXT("지원 신발 6초 경계 회복"), Impact(0, 0, Heal, 14.0));
     TestEqual(TEXT("재사용 후 보호막 중첩"), Hero->GetAttributeSet()->GetShield(), 16.f);
+
+    AUnitBase* Ally = Fixture.Spawn();
+    if (!TestNotNull(TEXT("정화 장갑의 지원 대상"), Ally)) return false;
+    Ally->UnitIndex = 3;
+    if (!TestTrue(TEXT("정화 장갑을 장착하고 아군을 지원"), Fixture.Wear(Hero, {TEXT("Common_Hands_Cure")}) && Begin(Hero, Ally))) return false;
+    int32 ShieldSource = INDEX_NONE;
+    float ShieldAmount = 0.f;
+    Ally->GetAttributeSet()->OnCombatEffectResolved.BindLambda([&](int32 SourceId, const FText&, ECombatReportKind Kind, const FCombatReportEvent& Event)
+    {
+        if (Kind != ECombatReportKind::Shield) return;
+        ShieldSource = SourceId;
+        ShieldAmount += Event.Amount;
+    });
+    TestTrue(TEXT("해로운 상태가 없는 아군에게 지원 적중"), Impact(0, 2, Heal, 1.0));
+    Ally->GetAttributeSet()->OnCombatEffectResolved.Unbind();
+    TestEqual(TEXT("정화 대신 부여한 보호막 수치"), ShieldAmount, 12.f);
+    TestEqual(TEXT("정화 보호막의 제공자는 장갑 착용자"), ShieldSource, Hero->UnitIndex);
 
     if (!TestTrue(TEXT("골렘의 핵과 불사조 갑옷 동시 장착"), Fixture.Wear(Hero, {TEXT("Drop_Golem_Accessory"), TEXT("Armor_Chest_Orange_Phoenix")}) && Begin(Hero))) return false;
     FCombatRoundSkill Lethal = Strike;
