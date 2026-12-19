@@ -9,15 +9,26 @@
 class UButton;
 class UBorder;
 class UDemonicComboBoxString;
+class UHorizontalBox;
+class UOverlay;
+class USpacer;
 class UScaleBox;
 class UScrollBox;
 class UImage;
 class USizeBox;
 class UTextBlock;
 class UVerticalBox;
+class UWidgetSwitcher;
 class UGameplayActionButton;
 class UShopItemTooltipWidget;
 struct FGameplayViewState;
+
+struct FRunRatingSummary
+{
+    FText Record;
+    FText Previous;
+    FText Change;
+};
 
 // Reward content can be added here without changing encounter cleanup or map progression.
 // 인카운터 정리와 지도 진행을 변경하지 않고 이 화면에 보상 콘텐츠를 추가할 수 있습니다.
@@ -31,15 +42,15 @@ public:
     // 결과 화면에서 메뉴 입력을 복원하여 종료한 전투에 플레이어 행동을 전달하지 않습니다.
     virtual TOptional<FUIInputConfig> GetDesiredInputConfig() const override;
 
-    void ShowResult(ECombatResult Result, const FText& Message = FText::GetEmpty());
     void RefreshResult(const FGameplayViewState& View);
     // Show the PvP record and rating only after settlement.
     // 정산이 끝난 뒤에만 PvP 전적과 평점을 표시합니다.
-    static FText MakeRatingLine(const FGameplayViewState& View);
+    static FRunRatingSummary MakeRatingSummary(const FGameplayViewState& View);
     void SetContinueEnabled(bool bEnabled);
 
 protected:
     virtual void NativeOnInitialized() override;
+    virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
     virtual void NativeOnDeactivated() override;
     virtual FReply NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 
@@ -58,6 +69,62 @@ protected:
     TObjectPtr<UButton> Button_MainMenu;
 
 private:
+    void ShowResult(ECombatResult Result, const FText& Message, bool bSettled);
+    bool RefreshRating(const FGameplayViewState& View);
+    void UpdateRatingAnimation(float RatingElapsed);
+
+    int32 RatingStart = 0;
+    int32 RatingDelta = 0;
+    int32 DisplayedRating = INDEX_NONE;
+    int32 DisplayedRankFloor = INDEX_NONE;
+    double RatingStartedAt = -1.0;
+    float RankPulseTime = 0.f;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UVerticalBox> RatingPanel;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UTextBlock> RatingRecord;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UWidgetSwitcher> RatingEmblem;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UHorizontalBox> RatingStars;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UOverlay> RatingGlimmer;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UTextBlock> RatingRank;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UTextBlock> RatingPromotion;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UTextBlock> RatingScore;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UTextBlock> RatingChange;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UOverlay> RatingFill;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UImage> RatingInk;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UImage> RatingMarker;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<USpacer> RatingRemaining;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UTextBlock> RatingPrevious;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UTextBlock> RatingGoal;
+
     enum class ELogPage : uint8
     {
         Units,

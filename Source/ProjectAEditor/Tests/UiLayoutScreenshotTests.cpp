@@ -6,13 +6,18 @@
 #include "Combat/Round/CombatRoundCoordinator.h"
 #include "Components/Button.h"
 #include "Components/ComboBoxString.h"
+#include "Components/HorizontalBox.h"
+#include "Components/Image.h"
 #include "Components/ScrollBox.h"
+#include "Components/TextBlock.h"
+#include "Components/WidgetSwitcher.h"
 #include "Controller/GameplayPlayerController.h"
 #include "Controller/MainMenuPlayerController.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Game/Encounter/CombatArena.h"
+#include "Game/GameState/GameplayViewTypes.h"
 #include "Grid/Combat/CombatGridManager.h"
 #include "Grid/Combat/CombatGridTile.h"
 #include "Game/Run/RunPveDifficulty.h"
@@ -104,6 +109,16 @@ namespace UiLayoutScreenshots
             {
                 UMainMenuScreenWidget* Menu = Screen<UMainMenuScreenWidget>(World);
                 if (!Menu || !PrepareViewport(World) || !Warm(World, 30, 1.f)) return false;
+                if (FParse::Param(FCommandLine::Get(), TEXT("ProjectARatingReview")))
+                {
+                    UClass* Class = LoadClass<UEncounterResultWidget>(nullptr, TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_EncounterResultWidget.WBP_EncounterResultWidget_C"));
+                    UEncounterResultWidget* Result = Class ? CreateWidget<UEncounterResultWidget>(World->GetFirstPlayerController(), Class) : nullptr;
+                    if (!Check(Result != nullptr, TEXT("정산 결과 위젯을 불러온다"))) return End();
+                    Result->AddToViewport(1000);
+                    Result->ActivateWidget();
+                    Advance(10);
+                    return false;
+                }
                 if (!Capture(World, TEXT("01_MainMenu")) || !Click(Menu, TEXT("Button_Options"))) return End();
                 Advance(2);
                 return false;
@@ -167,6 +182,7 @@ namespace UiLayoutScreenshots
                 Advance(8);
                 return false;
             }
+            if (Stage >= 10) return ReviewRating(World);
             Controller = Cast<AGameplayPlayerController>(World->GetFirstPlayerController());
             URunStateSubsystem* Run = World->GetGameInstance()->GetSubsystem<URunStateSubsystem>();
             if (!Controller.IsValid() || !Run || Run->GetPhase() == ERunPhase::None) return false;
@@ -182,6 +198,111 @@ namespace UiLayoutScreenshots
         }
 
     private:
+        // Exercise the real result screen without changing a profile or playing twenty fights per capture.
+        // 프로필을 바꾸거나 캡처마다 스무 번 싸우지 않고 실제 결과 화면을 검증합니다.
+        bool ReviewRating(UWorld* World)
+        {
+            struct FCase
+            {
+                int32 Before;
+                int32 Delta;
+                int32 Wins;
+                int32 Losses;
+                const TCHAR* Shot;
+            };
+            static const FCase Cases[] =
+            {
+                {1388, 160, 10, 0, TEXT("Promotion")},
+                {1512, -32, 0, 2, TEXT("Demotion")},
+                {1000, 0, 0, 2, TEXT("Floor")},
+                {1040, 32, 3, 1, TEXT("GainAfterWipe")},
+                {2100, 160, 10, 0, TEXT("Silver")},
+                {2450, 160, 10, 0, TEXT("Gold")},
+                {3188, 160, 10, 0, TEXT("Platinum")},
+                {3599, 160, 10, 0, TEXT("Diamond")},
+                {3960, 160, 10, 0, TEXT("Legend")}
+            };
+            UEncounterResultWidget* Result = Screen<UEncounterResultWidget>(World);
+            if (!Check(Result != nullptr, TEXT("결과창이 활성화되어 있다"))) return End();
+            const FCase& Example = Cases[Stage - 10];
+            FGameplayViewState View;
+            const bool bWon = Example.Wins == FRunTargetState::PvpWinGoal;
+            View.Phase = bWon ? ERunPhase::Result : ERunPhase::Defeat;
+            View.LastResult = bWon ? ECombatResult::Victory : ECombatResult::Defeat;
+            View.PvpWins = Example.Wins;
+            View.CombatReport.Units.AddDefaulted();
+            View.Rating.bRated = View.Rating.bSettled = true;
+            View.Rating.Before = Example.Before;
+            View.Rating.Delta = Example.Delta;
+            View.Rating.PvpLosses = Example.Losses;
+            UTextBlock* Score = Cast<UTextBlock>(Result->GetWidgetFromName(TEXT("RatingScore")));
+            UTextBlock* Rank = Cast<UTextBlock>(Result->GetWidgetFromName(TEXT("RatingRank")));
+            if (!Check(Score && Rank, TEXT("평점과 계급 표시가 있다"))) return End();
+            if (WarmFrames == 0)
+            {
+                Result->RefreshResult(View);
+                Check(Score->GetText().EqualTo(FText::AsNumber(Example.Before)), TEXT("정산 전 평점에서 시작한다"));
+            }
+            if (Stage <= 11 && WarmFrames % 2 == 1
+                && FParse::Param(FCommandLine::Get(), TEXT("ProjectARatingFrames")))
+            {
+                if (!Capture(World, FString::Printf(TEXT("%s_%03d"), Example.Shot, WarmFrames / 2))) return End();
+            }
+            if (!Warm(World, 3, 0.7f)) return false;
+            const int32 After = Example.Before + Example.Delta;
+            if (!bCapturedCount && Stage == 10)
+            {
+                const FText Middle = Score->GetText();
+                Check(!Middle.EqualTo(FText::AsNumber(Example.Before)) && !Middle.EqualTo(FText::AsNumber(After)), TEXT("중간 평점을 표시한다"));
+                Result->RefreshResult(View);
+                Check(Score->GetText().EqualTo(Middle), TEXT("갱신해도 연출이 다시 시작하지 않는다"));
+                if (!Capture(World, TEXT("Counting"))) return End();
+                bCapturedCount = true;
+            }
+            if (!Warm(World, 8, 2.6f)) return false;
+            const FPlayerRatingRules& Rules = GetDefault<UProjectAPlayerRatingSettings>()->Rules;
+            Check(Score->GetText().EqualTo(FText::AsNumber(After)), TEXT("실제 정산 점수에 멈춘다"));
+            Check(Rank->GetText().EqualTo(Rules.GetRankText(After)), TEXT("정산 후 등급이 일치한다"));
+            const UTextBlock* Change = Cast<UTextBlock>(Result->GetWidgetFromName(TEXT("RatingChange")));
+            const UTextBlock* Promotion = Cast<UTextBlock>(Result->GetWidgetFromName(TEXT("RatingPromotion")));
+            const UTextBlock* Goal = Cast<UTextBlock>(Result->GetWidgetFromName(TEXT("RatingGoal")));
+            if (!Check(Change && Promotion && Goal, TEXT("변동량과 승급 안내가 있다"))) return End();
+            const FString Expected = Example.Delta == 0 ? TEXT("±0") : FString::Printf(TEXT("%+d"), Example.Delta);
+            Check(Change->GetText().ToString() == Expected, TEXT("전투 승패와 무관하게 정산 증감량을 표시한다"));
+            const FPlayerRank FinalRank = Rules.GetRank(After);
+            const UWidgetSwitcher* Emblem = Cast<UWidgetSwitcher>(Result->GetWidgetFromName(TEXT("RatingEmblem")));
+            const UHorizontalBox* Stars = Cast<UHorizontalBox>(Result->GetWidgetFromName(TEXT("RatingStars")));
+            if (!Check(Emblem && Stars, TEXT("계급 문장과 등급 별이 있다"))) return End();
+            Check(Emblem->GetActiveWidgetIndex() == FinalRank.TierIndex, TEXT("정산 후 계급에 맞는 문장을 선택한다"));
+            const UImage* Shield = Cast<UImage>(Emblem->GetActiveWidget());
+            if (!Check(Shield && Shield->GetBrush().GetResourceObject(), TEXT("선택한 문장에 텍스처가 있다"))) return End();
+            const FBox2f Region = Shield->GetBrush().GetUVRegion();
+            const FVector2f Center((FinalRank.TierIndex % 4 + 0.5f) / 4.f, (FinalRank.TierIndex / 4 + 0.5f) / 2.f);
+            Check(Region.bIsValid && Region.IsInside(Center), TEXT("계급 아틀라스에서 해당 칸을 사용한다"));
+            Check(RunEncounterPIE::IsWidgetVisible(Stars) == (FinalRank.Division > 0), TEXT("세부 등급이 있는 계급에만 별을 표시한다"));
+            if (FinalRank.Division > 0)
+            {
+                int32 Lit = 0;
+                for (const UWidget* Star : Stars->GetAllChildren()) if (Star->GetRenderOpacity() > 0.5f) ++Lit;
+                Check(Lit == Rules.DivisionCount - FinalRank.Division + 1, TEXT("등급에 맞는 수의 별을 밝힌다"));
+            }
+            const bool bRankChanged = FinalRank.MinRating != Rules.GetRank(Example.Before).MinRating;
+            Check(RunEncounterPIE::IsWidgetVisible(Promotion) == bRankChanged, TEXT("등급 변경 시에만 승급 또는 강등을 표시한다"));
+            if (bRankChanged) Check(Promotion->GetText().ToString() == (Example.Delta > 0 ? TEXT("승급") : TEXT("강등")), TEXT("등급 변경 방향이 일치한다"));
+            if (FinalRank.NextRating == INDEX_NONE) Check(Goal->GetText().ToString() == TEXT("최고 계급"), TEXT("최고 계급에서 추가 승급 목표가 없다"));
+            Check(RunEncounterPIE::IsWidgetVisible(Result->GetWidgetFromName(bWon ? TEXT("Button_Continue") : TEXT("Button_MainMenu"))), TEXT("결과에 맞는 진행 버튼을 표시한다"));
+            if (!Capture(World, Example.Shot)) return End();
+            if (!Click(Result, TEXT("Button_ShowCombatLog")) || !Click(Result, TEXT("Button_CloseCombatLog"))) return End();
+            Result->RefreshResult(View);
+            Check(Score->GetText().EqualTo(FText::AsNumber(After)), TEXT("전투 기록을 닫아도 정산 점수가 유지된다"));
+            View.Rating.bSettled = false;
+            Result->RefreshResult(View);
+            Check(!RunEncounterPIE::IsWidgetVisible(Score), TEXT("정산 전 화면에 이전 점수가 남지 않는다"));
+            if (Stage - 10 + 1 == UE_ARRAY_COUNT(Cases)) return End();
+            Advance(Stage + 1);
+            return false;
+        }
+
         bool AdvanceRun(UWorld* World, URunStateSubsystem* Run)
         {
             const ERunPhase Phase = Run->GetPhase();
@@ -486,6 +607,7 @@ namespace UiLayoutScreenshots
         bool bCapturedCombat = false;
         bool bCapturedAutoBattle = false;
         bool bResultVisible = false;
+        bool bCapturedCount = false;
         int32 LogPage = 0;
     };
 }

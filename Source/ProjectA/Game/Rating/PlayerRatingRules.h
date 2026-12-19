@@ -24,6 +24,11 @@ struct FPlayerRank
 {
     int32 TierIndex = INDEX_NONE;
     int32 Division = 0;
+
+    // Integer limits of this division. The highest tier has no next threshold.
+    // 현재 등급의 정수 점수 경계입니다. 최고 계급에는 다음 기준점이 없습니다.
+    int32 MinRating = 0;
+    int32 NextRating = INDEX_NONE;
 };
 
 // One finished PvP of a Run as the rating formula sees it.

@@ -102,6 +102,8 @@ void UEncounterResultWidget::InitializeCombatLog()
 
 void UEncounterResultWidget::NativeOnDeactivated()
 {
+    RatingStartedAt = -1.0;
+    DisplayedRating = INDEX_NONE;
     if (CombatLogFit && CombatLogFit->IsVisible()) CloseCombatLog();
     Super::NativeOnDeactivated();
 }

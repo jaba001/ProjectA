@@ -56,11 +56,16 @@ FPlayerRank FPlayerRatingRules::GetRank(int32 Rating) const
     {
         if (Rating >= Tiers[Index].MinRating) Rank.TierIndex = Index;
     }
+    Rank.MinRating = Tiers[Rank.TierIndex].MinRating;
     if (!Tiers.IsValidIndex(Rank.TierIndex + 1) || DivisionCount < 1) return Rank;
-    const int64 Floor = Tiers[Rank.TierIndex].MinRating;
+    const int64 Floor = Rank.MinRating;
     const int64 Span = FMath::Max<int64>(1, Tiers[Rank.TierIndex + 1].MinRating - Floor);
     const int64 Step = FMath::Clamp<int64>((Rating - Floor) * DivisionCount / Span, 0, DivisionCount - 1);
     Rank.Division = DivisionCount - static_cast<int32>(Step);
+    // Invert the floored step with a ceiling so uneven divisions meet at the exact promotion score.
+    // 등급 계산의 내림을 올림으로 역산해 구간이 균등하지 않아도 승급 점수와 일치시킵니다.
+    Rank.MinRating = static_cast<int32>(Floor + FMath::DivideAndRoundUp<int64>(Step * Span, DivisionCount));
+    Rank.NextRating = static_cast<int32>(Floor + FMath::DivideAndRoundUp<int64>((Step + 1) * Span, DivisionCount));
     return Rank;
 }
 

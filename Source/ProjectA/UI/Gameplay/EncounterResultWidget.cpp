@@ -91,7 +91,6 @@ void UEncounterResultWidget::NativeOnInitialized()
         Panel->SetContent(ResultContentSize);
         ResultContentSize->SetContent(Content);
         Text_Result->SetJustification(ETextJustify::Center);
-        Text_Result->SetAutoWrapText(true);
         Text_Result->SetWrapTextAt(540.0f);
     }
 
@@ -237,7 +236,7 @@ void UEncounterResultWidget::NativeOnInitialized()
     Button_MainMenu->OnClicked.AddUniqueDynamic(this, &UEncounterResultWidget::HandleMainMenuClicked);
 }
 
-void UEncounterResultWidget::ShowResult(ECombatResult Result, const FText& Message)
+void UEncounterResultWidget::ShowResult(ECombatResult Result, const FText& Message, bool bSettled)
 {
     DisplayedResult = Result;
     bRewardsComplete = true;
@@ -245,45 +244,27 @@ void UEncounterResultWidget::ShowResult(ECombatResult Result, const FText& Messa
     RewardsContainer->SetVisibility(ESlateVisibility::Collapsed);
     if (ResultContentSize)
     {
+        Text_Result->SetAutoWrapText(!bSettled);
         ResultContentSize->SetMinDesiredWidth(540.f);
         ResultContentSize->SetMaxDesiredWidth(640.f);
     }
     const bool bVictory = Result == ECombatResult::Victory;
     Button_Continue->SetIsEnabled(bVictory && bContinueAllowed);
-    Button_Continue->SetVisibility(ESlateVisibility::Collapsed);
+    Button_Continue->SetVisibility(bVictory ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     if (Button_MainMenu) Button_MainMenu->SetVisibility(Result == ECombatResult::Defeat ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-    Text_Result->SetText(FText::FromString(TEXT("전투 패배\n여정이 끝났습니다.")));
-
-    if (bVictory)
-    {
-        Button_Continue->SetVisibility(ESlateVisibility::Visible);
-        Text_Result->SetText(FText::FromString(TEXT("전투 승리")));
-    }
+    const TCHAR* Victory = bSettled ? TEXT("여정 완주") : TEXT("전투 승리");
+    const TCHAR* Defeat = bSettled ? TEXT("파티 전멸") : TEXT("전투 패배\n여정이 끝났습니다.");
+    Text_Result->SetText(FText::FromString(bVictory ? Victory : Defeat));
     if (!Message.IsEmpty())
     {
         Text_Result->SetText(FText::Format(NSLOCTEXT("CombatGoldReward", "MessageWithContinue", "{0}\n{1}"), Text_Result->GetText(), Message));
     }
 }
 
-FText UEncounterResultWidget::MakeRatingLine(const FGameplayViewState& View)
-{
-    const FRunRatingView& Rating = View.Rating;
-    if (!Rating.bRated || !Rating.bSettled) return FText::GetEmpty();
-    const FPlayerRatingRules& Rules = GetDefault<UProjectAPlayerRatingSettings>()->Rules;
-    FNumberFormattingOptions Signed;
-    Signed.AlwaysSign = true;
-    const FText Delta = Rating.Delta == 0 ? FText::FromString(TEXT("±0")) : FText::AsNumber(Rating.Delta, &Signed);
-    const int32 After = Rating.Before + Rating.Delta;
-    const FText BeforeRank = Rules.GetRankText(Rating.Before);
-    const FText AfterRank = Rules.GetRankText(After);
-    const FText Rank = BeforeRank.EqualTo(AfterRank) ? AfterRank : FText::Format(FText::FromString(TEXT("{0} → {1}")), BeforeRank, AfterRank);
-    const FText Record = FText::Format(FText::FromString(TEXT("PvP {0}승 {1}패")), FText::AsNumber(View.PvpWins), FText::AsNumber(Rating.PvpLosses));
-    return FText::Format(FText::FromString(TEXT("{0}\nMMR {1} → {2} ({3})\n{4}")), Record, FText::AsNumber(Rating.Before), FText::AsNumber(After), Delta, Rank);
-}
-
 void UEncounterResultWidget::RefreshResult(const FGameplayViewState& View)
 {
-    ShowResult(View.LastResult, View.FlowMessage);
+    const bool bShowRating = RefreshRating(View);
+    ShowResult(View.LastResult, View.FlowMessage, bShowRating);
     if (Button_ShowCombatLog && ReportRowClass)
     {
         Report = View.CombatReport;
@@ -296,8 +277,6 @@ void UEncounterResultWidget::RefreshResult(const FGameplayViewState& View)
         const FText Outcome = View.CompletedNodes.Num() % 2 == 0 ? NSLOCTEXT("RunLives", "RevivedExtraTier", "PvP 승수는 오르지 않고 추가 구간이 생깁니다.") : NSLOCTEXT("RunLives", "RevivedNoReward", "이 전투의 보상은 없습니다.");
         Text_Result->SetText(FText::Format(NSLOCTEXT("RunLives", "Revived", "전멸 · 목숨 1개를 잃고 전원 부활했습니다.\n남은 목숨 {0} · {1}"), FText::AsNumber(View.LivesRemaining), Outcome));
     }
-    const FText RatingLine = MakeRatingLine(View);
-    if (!RatingLine.IsEmpty()) Text_Result->SetText(FText::Format(NSLOCTEXT("PlayerRating", "ResultWithRating", "{0}\n{1}"), Text_Result->GetText(), RatingLine));
     if (View.VictoryRestHP > 0.0f) Text_Result->SetText(FText::Format(NSLOCTEXT("CombatItemReward", "PartyRestComplete", "{0}\n휴식 완료 · 생존 파티 HP 최대 +{1}"), Text_Result->GetText(), FText::AsNumber(View.VictoryRestHP)));
     const FRunGoldRewardState& Rewards = View.GoldRewardState;
     const bool bItemRewards = Rewards.SchemaVersion == 2;

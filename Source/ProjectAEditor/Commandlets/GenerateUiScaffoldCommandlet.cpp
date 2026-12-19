@@ -29,7 +29,9 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Components/Viewport.h"
+#include "Components/WidgetSwitcher.h"
 #include "Components/WrapBox.h"
+#include "Engine/Texture2D.h"
 #include "FileHelpers.h"
 #include "IAssetTools.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -60,6 +62,9 @@ struct FUiScaffoldWidgetSpec
 	FString Parent;
 	FString Text;
 	FString EntryWidgetClass;
+	FString Texture;
+	FVector2D BrushSize = FVector2D::ZeroVector;
+	FBox2f UVRegion = FBox2f(ForceInit);
 	int32 FontSize = 0;
 	FString HorizontalAlignment = TEXT("Center");
 	FString VerticalAlignment = TEXT("Center");
@@ -231,6 +236,7 @@ const FScaffoldWidgetType ScaffoldWidgetTypes[] =
 {
 	{ TEXT("CanvasPanel"), TEXT("UCanvasPanel"), &UCanvasPanel::StaticClass, true, false },
 	{ TEXT("Overlay"), TEXT("UOverlay"), &UOverlay::StaticClass, true, false },
+	{ TEXT("WidgetSwitcher"), TEXT("UWidgetSwitcher"), &UWidgetSwitcher::StaticClass, true, false },
 	{ TEXT("Button"), TEXT("UButton"), &UButton::StaticClass, true, true },
 	{ TEXT("GameplayActionButton"), TEXT("UGameplayActionButton"), &UGameplayActionButton::StaticClass, true, true },
 	{ TEXT("ProjectATextBlock"), TEXT("UProjectATextBlock"), &UProjectATextBlock::StaticClass, false, false },
@@ -355,6 +361,18 @@ bool ParseSpecFile(const FString& SpecFullPath, FUiScaffoldSpec& OutSpec)
 		WidgetObject->TryGetBoolField(TEXT("autoWrapText"), WidgetSpec.bAutoWrapText);
 		WidgetObject->TryGetStringField(TEXT("text"), WidgetSpec.Text);
 		WidgetObject->TryGetStringField(TEXT("entryWidgetClass"), WidgetSpec.EntryWidgetClass);
+		if (WidgetSpec.Type == TEXT("Image"))
+		{
+			WidgetObject->TryGetStringField(TEXT("texture"), WidgetSpec.Texture);
+			TArray<double> Size;
+			bool bHasSize = false;
+			bWidgetValid &= TryReadNumberArray(WidgetObject, TEXT("brushSize"), 2, Size, bHasSize);
+			if (bHasSize && Size.Num() == 2) WidgetSpec.BrushSize = FVector2D(Size[0], Size[1]);
+			TArray<double> UV;
+			bool bHasUV = false;
+			bWidgetValid &= TryReadNumberArray(WidgetObject, TEXT("uv"), 4, UV, bHasUV);
+			if (bHasUV && UV.Num() == 4) WidgetSpec.UVRegion = FBox2f(FVector2f(UV[0], UV[1]), FVector2f(UV[2], UV[3]));
+		}
 		WidgetObject->TryGetNumberField(TEXT("fontSize"), WidgetSpec.FontSize);
 		WidgetObject->TryGetStringField(TEXT("horizontalAlignment"), WidgetSpec.HorizontalAlignment);
 		WidgetObject->TryGetStringField(TEXT("verticalAlignment"), WidgetSpec.VerticalAlignment);
@@ -834,6 +852,8 @@ void RegisterDesignerWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, 
 
 bool AddChildWidget(UWidget* Parent, UWidget* Child, const FUiScaffoldWidgetSpec& ChildSpec)
 {
+	if (UWidgetSwitcher* Switcher = Cast<UWidgetSwitcher>(Parent)) return Switcher->AddChild(Child) != nullptr;
+
 	if (UCanvasPanel* CanvasPanel = Cast<UCanvasPanel>(Parent))
 	{
 		UCanvasPanelSlot* CanvasSlot = CanvasPanel->AddChildToCanvas(Child);
@@ -1013,15 +1033,23 @@ bool ApplyWidgetProperties(const FUiScaffoldWidgetSpec& WidgetSpec, UWidget* Wid
 		}
 	}
 
-	if (WidgetSpec.bHasColor && WidgetSpec.Type == TEXT("Image"))
+	if (UImage* Image = Cast<UImage>(Widget))
 	{
-		UImage* Image = Cast<UImage>(Widget);
-		if (!Image)
+		FSlateBrush Brush = Image->GetBrush();
+		if (!WidgetSpec.Texture.IsEmpty())
 		{
-			return false;
+			UTexture2D* Texture = LoadObject<UTexture2D>(nullptr, *WidgetSpec.Texture);
+			if (!Texture)
+			{
+				UE_LOG(LogTemp, Error, TEXT("위젯 %s의 텍스처를 찾을 수 없습니다. %s"), *WidgetSpec.Name, *WidgetSpec.Texture);
+				return false;
+			}
+			Brush.SetResourceObject(Texture);
 		}
-
-		Image->SetColorAndOpacity(WidgetSpec.Color);
+		if (WidgetSpec.BrushSize.X > 0 && WidgetSpec.BrushSize.Y > 0) Brush.SetImageSize(WidgetSpec.BrushSize);
+		if (WidgetSpec.UVRegion.bIsValid) Brush.SetUVRegion(WidgetSpec.UVRegion);
+		Image->SetBrush(Brush);
+		if (WidgetSpec.bHasColor) Image->SetColorAndOpacity(WidgetSpec.Color);
 	}
 
 	if (WidgetSpec.bHasColor && WidgetSpec.Type == TEXT("Border"))

@@ -110,6 +110,7 @@ void UGameplayRootWidget::RefreshGold()
     const FRunPartyMember* Member = CurrentView.FindCreatedMember(CharacterId);
     const bool bVisible = Member && !bFlowTransition
         && !(UtilityLayer && UtilityLayer->GetActiveWidget())
+        && !(ResultWidget && CurrentView.Rating.bSettled)
         && !CurrentView.bSnapshotPreview
         && CurrentView.Phase != ERunPhase::None && !(DevelopmentWidget && DevelopmentWidget->IsActivated());
     GoldPanel->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
