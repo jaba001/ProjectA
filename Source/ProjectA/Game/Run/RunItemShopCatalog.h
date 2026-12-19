@@ -7,6 +7,8 @@ struct FRunWeaponSkillRulesState;
 
 namespace RunItemShopCatalog
 {
+    class FCatalogIndex;
+
     PROJECTA_API FGameplayTag GetWeaponTag();
     PROJECTA_API FGameplayTag ResolveRarityTag(const FString& Name);
     PROJECTA_API bool IsSupportedRarityTag(FGameplayTag Tag);
@@ -20,7 +22,8 @@ namespace RunItemShopCatalog
         const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr, FGameplayTag TownTag = FGameplayTag());
     PROJECTA_API bool Reroll(FRunItemShopState& State, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr);
     PROJECTA_API bool CanReroll(const FRunItemShopState& State, const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr);
-    PROJECTA_API bool Validate(const FRunItemShopState& State, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr, TArray<FGameplayTagContainer>* OutEligibleTags = nullptr);
+    PROJECTA_API bool Validate(const FRunItemShopState& State, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr,
+        TArray<FGameplayTagContainer>* OutEligibleTags = nullptr, FCatalogIndex* OutIndex = nullptr);
     PROJECTA_API bool ValidateItem(const FRunItemDefinition& Item);
     // True when the item is a catalog base definition without any per-copy generation result.
     // 아이템이 복사본 생성 결과가 전혀 없는 카탈로그 기본 정의인지 확인합니다.
@@ -35,4 +38,31 @@ namespace RunItemShopCatalog
     using FCatalogItemKey = TPair<FName, FSoftObjectPath>;
     inline FCatalogItemKey GetCatalogItemKey(const FRunItemDefinition& Item) { return FCatalogItemKey(Item.ItemId, Item.Asset); }
     inline bool IsSameCatalogItem(const FRunItemDefinition& Left, const FRunItemDefinition& Right) { return Left.ItemId == Right.ItemId && Left.Asset == Right.Asset; }
+
+    // Built in catalog order before filtering, including drops, specialties and unavailable grades.
+    // 추첨 조건을 적용하기 전에 드롭·특산품·미판매 등급까지 카탈로그 순서로 등록합니다.
+    class FCatalogIndex
+    {
+    public:
+        explicit FCatalogIndex(int32 Capacity = 0)
+        {
+            if (Capacity > 0) Indices.Reserve(Capacity);
+        }
+
+        bool Add(const FRunItemDefinition& Item, int32 Index)
+        {
+            const int32 PreviousCount = Indices.Num();
+            Indices.Add(GetCatalogItemKey(Item), Index);
+            return Indices.Num() > PreviousCount;
+        }
+
+        int32 Find(const FRunItemDefinition& Item) const
+        {
+            const int32* Index = Indices.Find(GetCatalogItemKey(Item));
+            return Index ? *Index : INDEX_NONE;
+        }
+
+    private:
+        TMap<FCatalogItemKey, int32> Indices;
+    };
 }

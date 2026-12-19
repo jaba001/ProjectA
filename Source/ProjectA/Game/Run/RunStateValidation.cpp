@@ -172,11 +172,11 @@ namespace
 
     // Item-shop stock, catalog and displayed-offer checks of a saved Run.
     // 저장된 Run의 아이템 상점 진열·카탈로그·표시 상품을 검사합니다.
-    bool ValidateSaveItemShop(const URunSaveGame* Save, const FRunRouteDefinition& Route, FText& OutError)
+    bool ValidateSaveItemShop(const URunSaveGame* Save, const FRunRouteDefinition& Route, RunItemShopCatalog::FCatalogIndex& OutIndex, FText& OutError)
     {
         FText ShopError;
         TArray<FGameplayTagContainer> EligibleTags;
-        if (!RunItemShopCatalog::Validate(Save->ItemShopState, ShopError, &Save->WeaponSkillRules, &EligibleTags) || !RunCombatRewards::ValidateHuntRules(Save->ItemShopState, ShopError))
+        if (!RunItemShopCatalog::Validate(Save->ItemShopState, ShopError, &Save->WeaponSkillRules, &EligibleTags, &OutIndex) || !RunCombatRewards::ValidateHuntRules(Save->ItemShopState, ShopError))
         {
             OutError = ShopError;
             return false;
@@ -230,6 +230,9 @@ namespace
                     && Save->ItemShopState.Revision <= 0)
                 || (!Route.bRepeatEncounters
                     && (Save->ItemShopState.Revision > 0) != bItemShopSelected))) return false;
+        // Current stock already enforces uniqueness. Legacy rolls may repeat outside save validation.
+        // 현행 진열은 중복 확인을 마쳤습니다. 이전 추첨 방식은 저장할 때만 중복을 제한합니다.
+        if (Save->ItemShopState.SelectionVersion == 1) return true;
         TSet<RunItemShopCatalog::FCatalogItemKey> DisplayedItems;
         for (const FRunItemShopOffer& Offer : Save->ItemShopState.Offers)
         {
@@ -242,7 +245,8 @@ namespace
 
     // Per-member party checks count created and living members for the phase check.
     // 파티원별 검사를 수행하고 단계 검사에 쓸 생성·생존 인원을 셉니다.
-    bool ValidateSaveParty(const URunSaveGame* Save, const UPartyDefinitionDataAsset& Catalog, int32& OutCreated, int32& OutLiving, FText& OutError)
+    bool ValidateSaveParty(const URunSaveGame* Save, const UPartyDefinitionDataAsset& Catalog, const RunItemShopCatalog::FCatalogIndex& ItemIndex,
+        int32& OutCreated, int32& OutLiving, FText& OutError)
     {
         const FRunWeaponSkillRulesState* FrozenWeaponRules = Save->WeaponSkillRules.SchemaVersion == 1 ? &Save->WeaponSkillRules : nullptr;
         bool OccupiedSlots[4] = {};
@@ -283,12 +287,11 @@ namespace
                 const bool bStarter = RunEquipmentRules::IsStartingOutfit(Item);
                 if (!bStarter)
                 {
-                    const FRunItemDefinition* CatalogItem = Save->ItemShopState.Catalog.FindByPredicate([&Item](const FRunItemDefinition& Candidate)
-                    {
-                        return RunItemShopCatalog::IsSameCatalogItem(Candidate, Item);
-                    });
-                    if (!CatalogItem || !RunItemShopCatalog::IsSameBaseDefinition(*CatalogItem, Item)) return false;
-                    if (FrozenWeaponRules ? !RunWeaponSkillRules::ValidateGeneratedCopy(Item, *FrozenWeaponRules, OutError) : !RunItemShopCatalog::IsSameDefinition(*CatalogItem, Item)) return false;
+                    const int32 Index = ItemIndex.Find(Item);
+                    if (!Save->ItemShopState.Catalog.IsValidIndex(Index)) return false;
+                    const FRunItemDefinition& CatalogItem = Save->ItemShopState.Catalog[Index];
+                    if (!RunItemShopCatalog::IsSameBaseDefinition(CatalogItem, Item)) return false;
+                    if (FrozenWeaponRules ? !RunWeaponSkillRules::ValidateGeneratedCopy(Item, *FrozenWeaponRules, OutError) : !RunItemShopCatalog::IsSameDefinition(CatalogItem, Item)) return false;
                 }
                 if (bStarter || FrozenWeaponRules)
                 {
@@ -490,7 +493,8 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
         || (Save->WeaponSkillAcquisitionVersion == 1
             && Save->TargetRun.SchemaVersion != 1)) return false;
     if (Save->WeaponSkillRules.SchemaVersion != Save->WeaponSkillAcquisitionVersion) return false;
-    if (!ValidateSaveItemShop(Save, Route, OutError)) return false;
+    RunItemShopCatalog::FCatalogIndex ItemIndex;
+    if (!ValidateSaveItemShop(Save, Route, ItemIndex, OutError)) return false;
     if (Save->WeaponSkillAcquisitionVersion == 1
         && (Save->SkillShopState.SchemaVersion != 0
             || Save->TargetRun.EncounterPool.ContainsByPredicate([](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag().MatchesTag(FRunEncounterOffer::GetSkillShopTag()); }))) return false;
@@ -571,7 +575,7 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
     }
     int32 Created = 0;
     int32 Living = 0;
-    if (!ValidateSaveParty(Save, *Catalog, Created, Living, OutError)) return false;
+    if (!ValidateSaveParty(Save, *Catalog, ItemIndex, Created, Living, OutError)) return false;
     if (Save->TargetRun.SchemaVersion == 1 && !RunPvpMatch::Validate(Save->TargetRun, Progress, Save->Party, OutError)) return false;
     if (Save->TargetRun.LevelDesign.SchemaVersion == 1 && Save->TargetRun.LevelDesign.PartySize != Created) return false;
     const bool bCombat = Save->Phase == ERunPhase::Combat;

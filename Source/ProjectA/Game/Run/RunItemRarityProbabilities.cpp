@@ -63,20 +63,18 @@ namespace
     // Share eligibility between selection, specialized stock size and frozen-stock validation.
     // 추첨·전문 상점 상품 수·저장된 진열 검증에서 같은 적격 조건을 사용합니다.
     bool GatherEligible(const TArray<FRunItemDefinition>& Catalog, const FRunItemRarityProbabilityState& State, const FGameplayTagQuery& Query,
-        FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules, bool bRequireEquipment, TFunctionRef<void(int32, int32, FGameplayTagWeightedCandidate&&)> Add)
+        FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules, bool bRequireEquipment,
+        TFunctionRef<void(int32, int32, FGameplayTagWeightedCandidate&&)> Add, RunItemShopCatalog::FCatalogIndex* OutIndex = nullptr)
     {
         if (!RunItemRarityProbabilities::Validate(State, OutError) || (WeaponSkillRules && !RunWeaponSkillRules::Validate(*WeaponSkillRules, OutError))) return false;
         OutError = NSLOCTEXT("ItemRarityProbabilities", "InvalidCatalog", "등급별 추첨에는 유효한 원본 아이템 카탈로그와 양수 선택 개수가 필요합니다.");
         if (Catalog.IsEmpty()) return false;
-        TSet<RunItemShopCatalog::FCatalogItemKey> Keys;
-        Keys.Reserve(Catalog.Num());
+        RunItemShopCatalog::FCatalogIndex ItemIndex(Catalog.Num());
         for (int32 Index = 0; Index < Catalog.Num(); ++Index)
         {
             const FRunItemDefinition& Item = Catalog[Index];
             if (!RunItemShopCatalog::ValidateItem(Item) || Item.GenerationVersion != 0) return false;
-            bool bDuplicate = false;
-            Keys.Add(RunItemShopCatalog::GetCatalogItemKey(Item), &bDuplicate);
-            if (bDuplicate) return false;
+            if (!ItemIndex.Add(Item, Index)) return false;
             const int32 Grade = State.Entries.IndexOfByPredicate([&Item](const FRunItemRarityProbability& Entry) { return Entry.RarityTag == Item.CatalogRarityTag; });
             if (State.SchemaVersion == 1 && Grade == INDEX_NONE) return false;
             if (Grade != INDEX_NONE && State.Entries[Grade].ProbabilityBasisPoints == 0) continue;
@@ -91,6 +89,7 @@ namespace
                 && !RunWeaponSkillRules::CanGenerate(Item, *WeaponSkillRules)) continue;
             Add(Index, Grade, MoveTemp(Candidate));
         }
+        if (OutIndex) *OutIndex = MoveTemp(ItemIndex);
         OutError = FText::GetEmpty();
         return true;
     }
@@ -159,7 +158,7 @@ bool RunItemRarityProbabilities::Validate(const FRunItemRarityProbabilityState& 
 }
 
 bool RunItemRarityProbabilities::GetEligibleShopTags(const FRunItemShopState& Shop, TArray<FGameplayTagContainer>& OutTags, FText& OutError,
-    const FRunWeaponSkillRulesState* WeaponSkillRules, TArray<int32>* OutActiveIndices)
+    const FRunWeaponSkillRulesState* WeaponSkillRules, TArray<int32>* OutActiveIndices, RunItemShopCatalog::FCatalogIndex* OutIndex)
 {
     // Keep one entry per eligible item, including equal tag sets, to preserve stock capacity.
     // 같은 태그 조합의 상품도 진열 가능 수량에 각각 포함되도록 상품 단위로 유지합니다.
@@ -171,14 +170,14 @@ bool RunItemRarityProbabilities::GetEligibleShopTags(const FRunItemShopState& Sh
         const FGameplayTagContainer& ItemTags = Tags.Add_GetRef(MoveTemp(Candidate.Tags));
         if (OutActiveIndices && MatchesShopProfile(Shop.Catalog[Index], ItemTags, Shop.ActiveItemQuery, Shop.EquipmentSelectionVersion == 1)) ActiveIndices.Add(Index);
     };
-    if (!GatherEligible(Shop.Catalog, Shop.RarityProbabilities, FGameplayTagQuery(), OutError, WeaponSkillRules, false, Add)) return false;
+    if (!GatherEligible(Shop.Catalog, Shop.RarityProbabilities, FGameplayTagQuery(), OutError, WeaponSkillRules, false, Add, OutIndex)) return false;
     if (OutActiveIndices) *OutActiveIndices = MoveTemp(ActiveIndices);
     OutTags = MoveTemp(Tags);
     return true;
 }
 
 bool RunItemRarityProbabilities::GetEligibleIndices(const TArray<FRunItemDefinition>& Catalog, const FRunItemRarityProbabilityState& State, const FGameplayTagQuery& Query,
-    TArray<int32>& OutIndices, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules, bool bRequireEquipment)
+    TArray<int32>& OutIndices, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules, bool bRequireEquipment, RunItemShopCatalog::FCatalogIndex* OutIndex)
 {
     TArray<int32> EligibleIndices;
     EligibleIndices.Reserve(Catalog.Num());
@@ -186,7 +185,7 @@ bool RunItemRarityProbabilities::GetEligibleIndices(const TArray<FRunItemDefinit
     {
         EligibleIndices.Add(Index);
     };
-    if (!GatherEligible(Catalog, State, Query, OutError, WeaponSkillRules, bRequireEquipment, Add)) return false;
+    if (!GatherEligible(Catalog, State, Query, OutError, WeaponSkillRules, bRequireEquipment, Add, OutIndex)) return false;
     OutIndices = MoveTemp(EligibleIndices);
     return true;
 }

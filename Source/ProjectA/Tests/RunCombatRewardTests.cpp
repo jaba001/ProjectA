@@ -179,6 +179,13 @@ bool FRunItemOriginTest::RunTest(const FString& Parameters)
     const FGameplayTag Volcano = FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.Volcano"));
     if (!RunItemShopCatalog::BeginVisit(Shop, TEXT("Shop_Item_Basic"), Weapons, 0, Error, &Fixture.Rules, Volcano)) return false;
     if (!TestEqual(TEXT("일반 5종과 특산 무기 1종"), Shop.Offers.Num(), 6)) return false;
+    RunItemShopCatalog::FCatalogIndex SavedIndex;
+    TArray<FGameplayTagContainer> EligibleTags;
+    if (!TestTrue(TEXT("진열과 보유품 검증이 동일한 카탈로그를 사용한다"), RunItemShopCatalog::Validate(Shop, Error, &Fixture.Rules, &EligibleTags, &SavedIndex))) return false;
+    for (int32 Index = 0; Index < Shop.Catalog.Num(); ++Index)
+    {
+        if (!TestEqual(TEXT("특산품과 몬스터 전리품까지 원래 위치를 찾는다"), SavedIndex.Find(Shop.Catalog[Index]), Index)) return false;
+    }
     Shop.Offers.Last().bSold = true;
     const FRunItemShopOffer Specialty = Shop.Offers.Last();
     TestTrue(TEXT("용암 마을 특산 무기"), Specialty.Item.Tags.HasTagExact(Volcano) && Specialty.Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag()));

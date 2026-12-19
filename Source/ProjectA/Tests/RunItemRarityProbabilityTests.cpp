@@ -514,7 +514,13 @@ bool FRunItemShopProfileEligibilityTest::RunTest(const FString& Parameters)
     TArray<FGameplayTagContainer> ShopTags;
     if (!TestTrue(TEXT("상점 공통 후보를 한 번에 계산한다"), RunItemRarityProbabilities::GetEligibleShopTags(Shop, ShopTags, Error, &Fixture.Rules))) return false;
     TArray<FGameplayTagContainer> SavedTags;
-    if (!TestTrue(TEXT("첫 진열 전에도 저장 검증에서 후보를 수집한다"), RunItemShopCatalog::Validate(Shop, Error, &Fixture.Rules, &SavedTags))) return false;
+    RunItemShopCatalog::FCatalogIndex SavedIndex;
+    if (!TestTrue(TEXT("첫 진열 전에도 저장 검증에서 후보를 수집한다"), RunItemShopCatalog::Validate(Shop, Error, &Fixture.Rules, &SavedTags, &SavedIndex))) return false;
+    TestEqual(TEXT("스킬 조건을 만족하지 못한 원본도 보유품 검사용으로 찾는다"), SavedIndex.Find(Shop.Catalog[0]), 0);
+    TestEqual(TEXT("등급 확률이 0인 상품도 보유품 검사용으로 찾는다"), SavedIndex.Find(Shop.Catalog.Last()), Shop.Catalog.Num() - 1);
+    FRunItemDefinition Unknown = Shop.Catalog[1];
+    Unknown.ItemId = TEXT("OtherItem");
+    TestEqual(TEXT("대표 에셋이 같아도 식별자가 다르면 일치하지 않는다"), SavedIndex.Find(Unknown), INDEX_NONE);
     TestTrue(TEXT("전체 저장 검증과 단독 후보 계산이 같다"), SavedTags == ShopTags);
     FRunWeaponSkillRulesState BrokenRules = Fixture.Rules;
     BrokenRules.WeaponQuery = FGameplayTagQuery();
@@ -563,7 +569,11 @@ bool FRunItemShopProfileEligibilityTest::RunTest(const FString& Parameters)
     FRunItemShopState BrokenStock = Shop;
     BrokenStock.ActiveItemQuery = Missing;
     SavedTags.Reset();
-    TestFalse(TEXT("진열과 상점 조건이 다르면 저장을 거부한다"), RunItemShopCatalog::Validate(BrokenStock, Error, &Fixture.Rules, &SavedTags));
+    RunItemShopCatalog::FCatalogIndex Preserved;
+    Preserved.Add(Unknown, 0);
+    TestFalse(TEXT("진열과 상점 조건이 다르면 저장을 거부한다"), RunItemShopCatalog::Validate(BrokenStock, Error, &Fixture.Rules, &SavedTags, &Preserved));
+    TestEqual(TEXT("진열 검증 실패 시 이전 색인을 유지한다"), Preserved.Find(Unknown), 0);
+    TestEqual(TEXT("실패한 카탈로그의 상품을 반환하지 않는다"), Preserved.Find(Shop.Catalog[0]), INDEX_NONE);
     TestTrue(TEXT("진열 검증 실패 시 중간 후보 목록을 반환하지 않는다"), SavedTags.IsEmpty());
     const FRunItemShopState BeforeEmptyReroll = EmptySpecialty;
     TestFalse(TEXT("An empty specialty cannot offer a paid reroll"), RunItemShopCatalog::CanReroll(EmptySpecialty, &Fixture.Rules));
