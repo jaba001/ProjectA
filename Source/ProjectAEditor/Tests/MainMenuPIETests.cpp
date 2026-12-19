@@ -24,6 +24,7 @@
 #include "ImageUtils.h"
 #include "InputCoreTypes.h"
 #include "Misc/App.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/FileHelper.h"
 #include "PlayInEditorDataTypes.h"
 #include "RenderingThread.h"
@@ -355,7 +356,25 @@ namespace MainMenuPIE
                     return CastChecked<UEncyclopediaListItem>(Object)->Entry.Title.ToString() == TEXT("철테 방패");
                 });
                 if (!Test->TestNotNull(TEXT("The shield is listed in the equipment tab."), Shield)) return End();
+                // Change selection in one frame so late icon requests must yield to the final item.
+                // 같은 프레임에 여러 항목을 골라도 늦게 도착한 아이콘이 마지막 선택을 덮지 않아야 합니다.
+                int32 SyncIcons = 0;
+                const FDelegateHandle Handle = FCoreDelegates::OnSyncLoadPackage.AddLambda([&SyncIcons](const FString& PackageName)
+                {
+                    if (PackageName.Contains(TEXT("/ItemIcons/T_Item_"))) ++SyncIcons;
+                });
+                const auto& Objects = List->GetListItems();
+                int32 Selected = 0;
+                for (int32 Index = Objects.Num() - 1; Index >= 0 && Selected < 4; --Index)
+                {
+                    if (CastChecked<UEncyclopediaListItem>(Objects[Index])->Entry.ItemIcon.IsNone()) continue;
+                    List->SetSelectedItem(Objects[Index]);
+                    ++Selected;
+                }
                 List->SetSelectedItem(*Shield);
+                FCoreDelegates::OnSyncLoadPackage.Remove(Handle);
+                Test->TestEqual(TEXT("목록 끝에서 장비 네 개를 차례로 선택"), Selected, 4);
+                Test->TestEqual(TEXT("백과사전에서 장비를 연달아 선택해도 아이콘을 동기로 읽지 않음"), SyncIcons, 0);
                 return Advance(EStep::EquipmentDescription);
             }
             if (Step == EStep::EquipmentDescription && Screen->IsA<UEncyclopediaWidget>())

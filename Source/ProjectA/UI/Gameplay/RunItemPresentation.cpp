@@ -22,6 +22,26 @@
 
 namespace RunItemPresentationInternal
 {
+    void WarnMissingIllustration(FName ItemId, const FString& Path)
+    {
+        static TSet<FName> Warned;
+        bool bAlreadyWarned = false;
+        Warned.Add(ItemId, &bAlreadyWarned);
+        if (!bAlreadyWarned) UE_LOG(LogProjectA, Warning, TEXT("아이템 아이콘이 없어 분류 아이콘을 표시합니다. %s"), *Path);
+    }
+
+    FSoftObjectPath IllustrationPath(FName ItemId)
+    {
+        const FString Id = ItemId.ToString();
+        const FString Package = TEXT("/Game/User_JeHoon/UI/Shared/ItemIcons/T_Item_") + Id;
+        const FString Path = Package + TEXT(".T_Item_") + Id;
+        if (!ItemId.IsNone()
+            && FPackageName::IsValidObjectPath(Path)
+            && FPackageName::DoesPackageExist(Package)) return FSoftObjectPath(Path);
+        WarnMissingIllustration(ItemId, Path);
+        return FSoftObjectPath();
+    }
+
     FLinearColor SkillColor(FGameplayTag Rarity)
     {
         const FLinearColor Colors[] = {FLinearColor::White, FLinearColor(0.15f, 0.85f, 0.25f), FLinearColor(0.15f, 0.45f, 1.0f), FLinearColor(0.7f, 0.25f, 1.0f), FLinearColor(1.0f, 0.5f, 0.1f)};
@@ -68,6 +88,18 @@ namespace RunItemPresentationInternal
     }
 }
 
+void RunItemPresentation::StreamCatalogIcon(UImage* Image, FName ItemId, const FGameplayTagContainer& Tags)
+{
+    if (!Image) return;
+    UDemonicUITheme::Get().SetItemIcon(Image, Tags);
+    const FSoftObjectPath Path = RunItemPresentationInternal::IllustrationPath(ItemId);
+    if (!Path.IsValid()) return;
+    FSlateBrush Placeholder = Image->GetBrush();
+    Placeholder.SetImageSize(FVector2D(IconSize));
+    Image->SetBrush(Placeholder);
+    Image->SetBrushFromSoftTexture(TSoftObjectPtr<UTexture2D>(Path));
+}
+
 bool RunItemPresentation::TrySetIllustration(UImage* Image, FName ItemId, const FRunWeaponRarityRule* Rarity)
 {
     if (!Image) return false;
@@ -77,22 +109,12 @@ bool RunItemPresentation::TrySetIllustration(UImage* Image, FName ItemId, const 
     TWeakObjectPtr<UTexture2D>& Icon = Icons.FindOrAdd(ItemId);
     if (!Icon.IsValid())
     {
-        const FString Id = ItemId.ToString();
-        const FString Package = TEXT("/Game/User_JeHoon/UI/Shared/ItemIcons/T_Item_") + Id;
-        const FString Path = Package + TEXT(".T_Item_") + Id;
-        if (!ItemId.IsNone() && FPackageName::IsValidObjectPath(Path)
-            && FPackageName::DoesPackageExist(Package))
-        {
-            Icon = LoadObject<UTexture2D>(nullptr, *Path);
-        }
+        const FSoftObjectPath Path = RunItemPresentationInternal::IllustrationPath(ItemId);
+        if (!Path.IsValid()) return false;
+        Icon = LoadObject<UTexture2D>(nullptr, *Path.ToString());
         if (!Icon.IsValid())
         {
-            static TSet<FName> Warned;
-            if (!Warned.Contains(ItemId))
-            {
-                Warned.Add(ItemId);
-                UE_LOG(LogProjectA, Warning, TEXT("아이템 아이콘이 없어 분류 아이콘을 표시합니다. %s"), *Path);
-            }
+            RunItemPresentationInternal::WarnMissingIllustration(ItemId, Path.ToString());
             return false;
         }
     }

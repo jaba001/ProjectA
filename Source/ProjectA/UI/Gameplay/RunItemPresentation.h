@@ -20,6 +20,7 @@ namespace RunItemPresentation
     };
 
     inline constexpr float IconSize = 44.f;
+    void StreamCatalogIcon(UImage* Image, FName ItemId, const FGameplayTagContainer& Tags);
     bool TrySetIllustration(UImage* Image, FName ItemId, const FRunWeaponRarityRule* Rarity);
     void SetItemIcon(UImage* Image, const FRunItemDefinition& Item, const FRunWeaponRarityRule* Rarity = nullptr);
     FText SlotName(FGameplayTag Slot);

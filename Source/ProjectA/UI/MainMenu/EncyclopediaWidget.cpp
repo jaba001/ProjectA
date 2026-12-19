@@ -33,6 +33,9 @@ namespace
 {
     void ShowIcon(USizeBox* Box, UImage* Icon, const FEncyclopediaEntry* Entry)
     {
+        // SetBrush alone does not cancel UImage streaming when a recycled row switches to an atlas or no icon.
+        // 재사용 행이 시트나 빈 아이콘으로 바뀌면 브러시 교체만으로는 이전 이미지 요청이 취소되지 않습니다.
+        Icon->SetBrushFromTexture(nullptr);
         Icon->SetBrush(FSlateBrush());
         Box->SetVisibility(ESlateVisibility::Collapsed);
         if (!Entry) return;
@@ -59,7 +62,7 @@ namespace
         }
         else if (!Entry->ItemIcon.IsNone())
         {
-            if (!RunItemPresentation::TrySetIllustration(Icon, Entry->ItemIcon, nullptr)) Theme.SetItemIcon(Icon, Entry->Tags);
+            RunItemPresentation::StreamCatalogIcon(Icon, Entry->ItemIcon, Entry->Tags);
         }
         else if (!Entry->MonsterId.IsNone())
         {
@@ -366,7 +369,7 @@ void UEncyclopediaWidget::RefreshEntries()
     SkillBar->SetVisibility(ESlateVisibility::Collapsed);
     LinkTitle->SetVisibility(ESlateVisibility::Collapsed);
     Play->SetVisibility(ESlateVisibility::Collapsed);
-    DetailIconBox->SetVisibility(ESlateVisibility::Collapsed);
+    ShowIcon(DetailIconBox, DetailIcon, nullptr);
     DetailSummary->SetVisibility(ESlateVisibility::Collapsed);
     DetailTitle->SetText(FText::FromString(bLoading ? TEXT("잠시 기다려 주세요") : TEXT("검색 결과가 없습니다")));
     DetailBody->SetText(bLoading ? FText::GetEmpty() : FText::FromString(TEXT("검색어를 줄이거나 다른 분류를 선택해 주세요.")));
