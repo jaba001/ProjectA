@@ -215,6 +215,9 @@ void URunEncounterWidget::NativeOnInitialized()
 void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool bAllowRunCommands, bool bWorldPresentation)
 {
     if (!Actions) return;
+#if WITH_DEV_AUTOMATION_TESTS
+    ++RefreshCount;
+#endif
     bRunCommandsAllowed = bAllowRunCommands;
     AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
     BuyerCharacterId = Controller ? Controller->GetShopBuyerCharacterId(View) : FGuid();

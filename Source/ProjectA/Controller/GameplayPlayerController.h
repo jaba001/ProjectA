@@ -129,6 +129,7 @@ private:
     friend class FEncounterPreparationRetryTest;
 #endif
 
+    void DispatchRunRequest(TFunctionRef<void()> Execute, TFunctionRef<void()> Send);
     void RefreshGameplayFlow();
     // Clears or unlocks pending shop, equipment, sale and reward requests from the current phase and confirmed revisions.
     // 현재 단계와 확정 리비전에 따라 대기 중인 상점·장비·판매·보상 요청을 해제하거나 잠금을 풉니다.
@@ -265,6 +266,7 @@ private:
     bool bWorldEncounterPresentation = false;
     bool bEncounterPresentationTransition = false;
     bool bPresentationEnding = false;
+    bool bDeferringGameplayRefresh = false;
 
     UPROPERTY(Transient)
     TObjectPtr<AGameplayGameState> GameplayState;

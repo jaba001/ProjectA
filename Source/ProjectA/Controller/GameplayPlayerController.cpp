@@ -322,6 +322,26 @@ bool AGameplayPlayerController::IsRoundInputEnabled() const
     return !bEncounterPresentationTransition && Super::IsRoundInputEnabled() && (!GameplayRootWidget || !GameplayRootWidget->IsUtilityMenuOpen());
 }
 
+void AGameplayPlayerController::DispatchRunRequest(TFunctionRef<void()> Execute, TFunctionRef<void()> Send)
+{
+    const bool bAuthority = HasAuthority();
+    if (!bAuthority || GetNetMode() != NM_Standalone)
+    {
+        RefreshGameplayFlow();
+        if (bAuthority) Execute();
+        else Send();
+        return;
+    }
+
+    // Standalone requests finish synchronously. Show the confirmed state once after all local notifications.
+    // 싱글플레이 요청은 즉시 끝나므로 모든 로컬 알림이 지난 뒤 확정 상태를 한 번만 표시합니다.
+    {
+        TGuardValue<bool> Guard(bDeferringGameplayRefresh, true);
+        Execute();
+    }
+    RefreshGameplayFlow();
+}
+
 void AGameplayPlayerController::RequestPurchaseShopOffer(FGuid CharacterId, FName OfferId, int32 ExpectedShopRevision)
 {
     if (!IsLocalController() || IsShopPurchasePending() || bEncounterPresentationTransition || !CharacterId.IsValid() || OfferId.IsNone()) return;
@@ -336,9 +356,7 @@ void AGameplayPlayerController::RequestPurchaseShopOffer(FGuid CharacterId, FNam
             : nullptr;
     bPendingService = Selected && Selected->IsService();
     PendingShopRevision = INDEX_NONE;
-    RefreshGameplayFlow();
-    if (HasAuthority()) ExecuteShopPurchase(CharacterId, OfferId, ExpectedShopRevision);
-    else ServerPurchaseShopOffer(CharacterId, OfferId, ExpectedShopRevision);
+    DispatchRunRequest([&]() { ExecuteShopPurchase(CharacterId, OfferId, ExpectedShopRevision); }, [&]() { ServerPurchaseShopOffer(CharacterId, OfferId, ExpectedShopRevision); });
 }
 
 void AGameplayPlayerController::ServerPurchaseShopOffer_Implementation(FGuid CharacterId, FName OfferId, int32 ExpectedShopRevision)
@@ -459,9 +477,7 @@ void AGameplayPlayerController::RequestChangeEquipment(const FRunEquipmentComman
     PendingEquipmentCharacterId = Command.CharacterId;
     PendingEquipmentRevision = INDEX_NONE;
     bEquipmentChangePending = true;
-    RefreshGameplayFlow();
-    if (HasAuthority()) ExecuteEquipmentChange(Command);
-    else ServerChangeEquipment(Command);
+    DispatchRunRequest([&]() { ExecuteEquipmentChange(Command); }, [&]() { ServerChangeEquipment(Command); });
 }
 
 void AGameplayPlayerController::ServerChangeEquipment_Implementation(const FRunEquipmentCommand& Command)
@@ -573,9 +589,7 @@ void AGameplayPlayerController::RequestUsePotion(FGuid CharacterId, FName Potion
     bPotionPending = true;
     PendingPotionRevision = INDEX_NONE;
     const int32 ExpectedRevision = View.RecoveryState.Revision;
-    RefreshGameplayFlow();
-    if (HasAuthority()) ExecutePotionUse(CharacterId, PotionId, ExpectedRevision);
-    else ServerUsePotion(CharacterId, PotionId, ExpectedRevision);
+    DispatchRunRequest([&]() { ExecutePotionUse(CharacterId, PotionId, ExpectedRevision); }, [&]() { ServerUsePotion(CharacterId, PotionId, ExpectedRevision); });
 }
 
 void AGameplayPlayerController::ServerUsePotion_Implementation(FGuid CharacterId, FName PotionId, int32 ExpectedRevision)
@@ -636,9 +650,7 @@ void AGameplayPlayerController::RequestSellInventoryItem(const FRunItemSaleComma
     PendingItemSaleShopRevision = INDEX_NONE;
     bItemSalePending = true;
     const FGuid RequestId = PendingItemSaleRequestId;
-    RefreshGameplayFlow();
-    if (HasAuthority()) ExecuteItemSale(RequestId, Command);
-    else ServerSellInventoryItem(RequestId, Command);
+    DispatchRunRequest([&]() { ExecuteItemSale(RequestId, Command); }, [&]() { ServerSellInventoryItem(RequestId, Command); });
 }
 
 void AGameplayPlayerController::ServerSellInventoryItem_Implementation(FGuid RequestId, const FRunItemSaleCommand& Command)
@@ -695,9 +707,7 @@ void AGameplayPlayerController::RequestSelectGoldReward(FGuid CharacterId, FName
     PendingRewardNodeId = ExpectedNodeId;
     bRewardSelectionPending = true;
     bAwaitingRewardReplication = false;
-    RefreshGameplayFlow();
-    if (HasAuthority()) ExecuteGoldRewardSelection(CharacterId, ExpectedNodeId, ChoiceIndex);
-    else ServerSelectGoldReward(CharacterId, ExpectedNodeId, ChoiceIndex);
+    DispatchRunRequest([&]() { ExecuteGoldRewardSelection(CharacterId, ExpectedNodeId, ChoiceIndex); }, [&]() { ServerSelectGoldReward(CharacterId, ExpectedNodeId, ChoiceIndex); });
 }
 
 void AGameplayPlayerController::ServerSelectGoldReward_Implementation(FGuid CharacterId, FName ExpectedNodeId, int32 ChoiceIndex)
@@ -1158,7 +1168,7 @@ void AGameplayPlayerController::ReconcilePendingRequests()
 
 void AGameplayPlayerController::RefreshGameplayFlow()
 {
-    if (bPresentationEnding) return;
+    if (bPresentationEnding || bDeferringGameplayRefresh) return;
     ReconcilePendingRequests();
     if (IsLocalController() && GameplayRootWidget && GameplayState)
     {

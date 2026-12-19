@@ -34,6 +34,9 @@ public:
     virtual TOptional<FUIInputConfig> GetDesiredInputConfig() const override;
     void RefreshEncounter(const FGameplayViewState& View, bool bAllowRunCommands, bool bWorldPresentation = false);
     void FocusInventory();
+#if WITH_DEV_AUTOMATION_TESTS
+    int32 GetRefreshCountForTesting() const { return RefreshCount; }
+#endif
 
 protected:
     virtual void NativeOnInitialized() override;
@@ -43,6 +46,9 @@ protected:
     virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 private:
+#if WITH_DEV_AUTOMATION_TESTS
+    int32 RefreshCount = 0;
+#endif
     void RefreshTownHeading(const FGameplayViewState& View, bool bVisible);
     void RefreshTownLabels(const FGameplayViewState& View, bool bVisible);
     // Follow each labeled building on screen while the overview camera moves, and emphasize the focused one.

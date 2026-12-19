@@ -429,7 +429,9 @@ namespace WheatShopPIE
                 Tooltip->ConfigureItem(Purchase.Item, View.ItemRarities, FText::GetEmpty());
                 UGameplayActionButton* Buy = FindChild<UGameplayActionButton>(Row);
                 if (!Test->TestTrue(TEXT("The card has a visible purchase button."), RunEncounterPIE::IsWidgetVisible(Buy) && Buy->GetIsEnabled())) return End();
+                const int32 BeforePurchase = Shop->GetRefreshCountForTesting();
                 Buy->OnClicked.Broadcast();
+                Test->TestEqual(TEXT("구매 시 상점 화면 갱신은 한 번만 실행"), Shop->GetRefreshCountForTesting() - BeforePurchase, 1);
                 return Advance(EStep::Purchased);
             }
             if (!Test->TestEqual(TEXT("The exact confirmed price was charged."), Buyer->Gold, ExpectedGold)) return End();
@@ -472,7 +474,10 @@ namespace WheatShopPIE
                 if (!Capture(World, TEXT("03_Inventory"))) return End();
                 ExpectedGold -= Stock.RerollPrice;
                 ++ExpectedRevision;
-                return Advance(EStep::Rerolled, Click(Shop, TEXT("Button_ShopReroll")));
+                const int32 BeforeReroll = Shop->GetRefreshCountForTesting();
+                const bool bClicked = Click(Shop, TEXT("Button_ShopReroll"));
+                Test->TestEqual(TEXT("리롤 시 상점 화면 갱신은 한 번만 실행"), Shop->GetRefreshCountForTesting() - BeforeReroll, 1);
+                return Advance(EStep::Rerolled, bClicked);
             }
             RerolledIds = OfferIds(Stock);
             if (!Test->TestTrue(TEXT("Reroll replaces the purchased offer."), !RerolledIds.IsEmpty() && !RerolledIds.Contains(Purchase.OfferId))) return End();
