@@ -18,7 +18,8 @@
 - 디버그 전투: `Development/DebugCombat`(`BP_CombatDebugGameMode`). Run과 무관하게 전사 1 vs 기본 적 1로 시작하며, 디버그 패널에서 유닛 추가·장비/스킬 변경·자동 전투 전환을 한다. 기본은 라운드 계획 흐름이다.
 - PvE는 마을 퀘스트 NPC에게 받는다. 받지 않고 성문으로 떠나면 그 PvE를 건너뛰고(전투·보상·성장 없음) 바로 Snapshot 전투로 간다.
 - 퀘스트 PvE와 그 뒤 Snapshot 전투는 같은 마을(같은 건물 구성)을 쓴다. PvE를 마치면 떠났던 마을로 돌아온다. 마을과 상점 진열(상품·판매 표시·리롤 가격)은 Snapshot 전투 뒤(승패 무관)에 바뀌며, 퀘스트 전후에는 그대로 유지한다.
-- 퀘스트 게시판에 난이도·편성·총 마릿수와 종별 초상화·이름·마릿수를 표시한다. 능력치는 공개하지 않는다. 퀘스트를 고르기 전 "마을로 돌아가기"로 같은 마을·같은 상점 진열로 돌아간다. 초상화는 `UI/MonsterPortraits/T_MonsterPortrait_<몬스터 ID>`(`BakeMonsterPortraits.py`)이며 없으면 경고 후 이름만 보인다.
+- 퀘스트 게시판에 난이도·편성·총 마릿수와 종별 초상화·이름·마릿수를 표시한다. 능력치는 공개하지 않는다. 퀘스트를 고르기 전 "마을로 돌아가기"로 같은 마을·같은 상점 진열로 돌아간다. 초상화는 `UI/MonsterPortraits/T_MonsterPortrait_<몬스터 ID>`이며 없으면 경고 후 이름만 보인다.
+- [초상화 도구](../Source/ProjectAEditor/Scripts/BakeMonsterPortraits.py)는 `-MonsterPortraitOnly=Orc,Troll`로 대상을 제한하고 `-MonsterPortraitOverwrite`로 교체한다. `-DryRun`은 촬영과 임포트 없이 대상 수를 표시한다.
 - [몬스터 47종](MONSTER_ASSETS.csv) 중 지역·역할 태그에 맞는 종을 뽑고 서로 다른 카드에는 같은 종이 나오지 않는다. 5구간은 강적 선봉, 10구간은 바위·빙정·용암 골렘이 한 장에 한 종씩 선봉을 맡는다.
 - 추첨 가중치는 [기본값](../DataCatalogs/MONSTER_SPAWN_PROBABILITIES.csv) × [구간 배율](../DataCatalogs/MONSTER_QUEST_WEIGHTS.csv) × 선호 마을 배율(해당 시 3배)이다. 0은 제외한다. 필수 선봉을 먼저 뽑고 세 카드 중 적어도 한 곳에 마을 대표종을 넣는다. 새 Run에 규칙과 시드를 저장하며 게시판 재입장·이어하기·실제 전투는 같은 편성이다.
 - 첫 구간에는 농장 동물, 초반(2~4구간)에는 소라게·달팽이, 중반(5~7구간)에는 기사·검투사·암살자, 후반(8~10구간)에는 광전사와 마을 전용 강적 등이 등장한다. 종별 출현 구간과 선호 마을은 구간 배율표에서 조정한다.
@@ -125,7 +126,7 @@
 - [장비 405종](../DataCatalogs/ITEM_DESIGN_DRAFT.csv)은 무기·보조 102종, 투구 70종, 갑옷 53종, 장갑 56종, 신발 60종, 액세서리 64종이다. 공통 323종·특산품 58종·몬스터 유니크 24종으로 구분한다. 공통 등급 가중치는 흰·초록·파랑·보라·주황 순으로 50/30/15/4/1이다.
 - 40개 마을마다 파란 특산 1종과 보라 공유 특산 1종을 서로 다른 부위 상점에 추가한다. 일반 진열 5칸을 리롤해도 특산품과 판매 상태는 유지한다.
 - 전용 장비를 가진 몬스터는 12종이며 각각 후보가 2개다. [드롭 표](../DataCatalogs/MONSTER_DROPS.csv)는 새 Run에서 PvE 번호·목표·아이템·만분율을 고정한다. 실제 편성에 있는 목표의 당첨품만 공통 무기 1개를 대신한다. 현재 확률은 미지정으로 공통 무기 3종을 제시한다.
-- 상점·가방·장착·전리품은 `/Game/User_JeHoon/UI/Shared/ItemIcons/T_Item_<아이템 ID>`의 일러스트를 공유한다. 기본 크기는 44×44이며 등급은 UI에서 표시한다. [임포트 도구](../Source/ProjectAEditor/Scripts/BakeItemIcons.py)는 `Saved/ArmoryIcons/Tiles`의 같은 이름 PNG를 읽는다. 덮어쓰기는 `-ItemIconOverwrite`로만 한다.
+- 상점·가방·장착·전리품은 `/Game/User_JeHoon/UI/Shared/ItemIcons/T_Item_<아이템 ID>`의 일러스트를 공유한다. 기본 크기는 44×44이며 등급은 UI에서 표시한다. [임포트 도구](../Source/ProjectAEditor/Scripts/BakeItemIcons.py)는 `Saved/ArmoryIcons/Tiles`의 같은 이름 PNG를 읽는다. 덮어쓰기는 `-ItemIconOverwrite`로 지정하고 `-DryRun`으로 임포트 수와 원본 누락을 확인한다.
 - 상점·가방·장착·전리품 툴팁과 사전은 장비 수치, 투구 AI, 패시브 발동 조건·한도, 스킬 변형, 액티브별 조건·기본 수치를 함께 표시한다. 사전은 새 여정의 장비를, 툴팁은 해당 여정에 저장된 장비를 기준으로 한다.
 - 백과사전에서 장비·물약을 분류와 이름·설명으로 찾고, 장비와 무기 액티브 또는 몬스터와 사용 스킬 사이를 이동할 수 있다. 스킬의 **이펙트 보기**는 별도 시각 효과가 있는 항목만 모은다. 미리보기는 전투 판정 없이 발동·피격 연출을 재생한다.
 - 백과사전의 스킬 목록·상세·바로가기는 `/Game/User_JeHoon/UI/Shared/SkillIcons/DA_SkillIcons`에서 전용 아이콘을 읽는다. 무기 액티브는 액티브 태그로, 그 외 스킬은 스킬 정의 에셋으로 연결한다.

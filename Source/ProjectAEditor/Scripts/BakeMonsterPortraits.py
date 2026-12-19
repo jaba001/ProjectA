@@ -1,10 +1,13 @@
 import csv
 import json
 import math
+import sys
 from pathlib import Path
 
 import unreal
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import UiTextureBake as bake
 
 # Bake one portrait texture per monster of DataCatalogs/MONSTER_STATS.csv by rendering its unit Blueprint on an empty stage.
 # Existing portraits are kept (designer edits survive) unless -MonsterPortraitOverwrite is given; runtime only loads them by monster ID.
@@ -15,10 +18,8 @@ import unreal
 ROOT = Path(unreal.Paths.project_dir()).resolve()
 PORTRAIT_DIR = "/Game/User_JeHoon/UI/MonsterPortraits"
 SPECS = json.loads(Path(__file__).with_name("MonsterContentSpecs.json").read_text(encoding="utf-8-sig"))["units"]
-COMMAND_LINE = unreal.SystemLibrary.get_command_line()
-OVERWRITE = "-MonsterPortraitOverwrite" in COMMAND_LINE
-ONLY = next((token.split("=", 1)[1].split(",") for token in COMMAND_LINE.split() if token.startswith("-MonsterPortraitOnly=")), None)
-ASSETS = unreal.EditorAssetLibrary
+_, SWITCHES, OPTIONS = unreal.SystemLibrary.parse_command_line(unreal.SystemLibrary.get_command_line())
+OVERWRITE = "MonsterPortraitOverwrite" in SWITCHES
 ACTORS = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 SIZE = 256
 FOV = 30.0
@@ -37,7 +38,9 @@ def vec(x, y, z):
 def read_monsters():
     with open(ROOT / "DataCatalogs" / "MONSTER_STATS.csv", encoding="utf-8-sig", newline="") as handle:
         rows = list(csv.reader(handle))
-    return [(row[0], row[2]) for row in rows[1:] if len(row) > 2 and row[0]]
+    if any(row and (len(row) < 3 or not row[2]) for row in rows[1:]):
+        raise ValueError("몬스터 카탈로그의 유닛 경로를 확인하세요.")
+    return [(row[0], row[2]) for row in rows[1:] if row]
 
 
 def find_idle(mesh):
@@ -68,7 +71,8 @@ def find_idle(mesh):
 
 
 def build_stage():
-    unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
+    if not unreal.EditorLoadingAndSavingUtils.new_blank_map(False):
+        raise RuntimeError("초상화 촬영용 레벨을 열지 못했습니다.")
     for command in ("Editor.AsyncTextureCompilation 0", "r.TextureStreaming 0"):
         unreal.SystemLibrary.execute_console_command(None, command)
     key = ACTORS.spawn_actor_from_class(unreal.DirectionalLight, vec(0, 0, 500), unreal.Rotator(0.0, -40.0, -130.0))
@@ -110,52 +114,30 @@ def capture(actor, eye, rotation, png):
     world = unreal.EditorLevelLibrary.get_editor_world()
     target = unreal.RenderingLibrary.create_render_target2d(world, SIZE, SIZE, unreal.TextureRenderTargetFormat.RTF_RGBA8, BACKGROUND)
     camera = ACTORS.spawn_actor_from_class(unreal.SceneCapture2D, eye, rotation)
-    component = camera.get_editor_property("capture_component2d")
-    component.set_editor_property("texture_target", target)
-    component.set_editor_property("capture_source", unreal.SceneCaptureSource.SCS_FINAL_COLOR_LDR)
-    component.set_editor_property("fov_angle", FOV)
-    component.set_editor_property("primitive_render_mode", unreal.SceneCapturePrimitiveRenderMode.PRM_USE_SHOW_ONLY_LIST)
-    component.show_only_actor_components(actor, True)
-    settings = component.get_editor_property("post_process_settings")
-    settings.set_editor_property("override_auto_exposure_method", True)
-    settings.set_editor_property("auto_exposure_method", unreal.AutoExposureMethod.AEM_MANUAL)
-    settings.set_editor_property("override_auto_exposure_bias", True)
-    settings.set_editor_property("auto_exposure_bias", 10.0)
-    component.set_editor_property("post_process_settings", settings)
-    component.set_editor_property("post_process_blend_weight", 1.0)
-    component.capture_scene()
-    png.parent.mkdir(parents=True, exist_ok=True)
-    unreal.RenderingLibrary.export_render_target(world, target, str(png.parent), png.name)
-    ACTORS.destroy_actor(camera)
+    try:
+        component = camera.get_editor_property("capture_component2d")
+        component.set_editor_property("texture_target", target)
+        component.set_editor_property("capture_source", unreal.SceneCaptureSource.SCS_FINAL_COLOR_LDR)
+        component.set_editor_property("fov_angle", FOV)
+        component.set_editor_property("primitive_render_mode", unreal.SceneCapturePrimitiveRenderMode.PRM_USE_SHOW_ONLY_LIST)
+        component.show_only_actor_components(actor, True)
+        settings = component.get_editor_property("post_process_settings")
+        settings.set_editor_property("override_auto_exposure_method", True)
+        settings.set_editor_property("auto_exposure_method", unreal.AutoExposureMethod.AEM_MANUAL)
+        settings.set_editor_property("override_auto_exposure_bias", True)
+        settings.set_editor_property("auto_exposure_bias", 10.0)
+        component.set_editor_property("post_process_settings", settings)
+        component.set_editor_property("post_process_blend_weight", 1.0)
+        component.capture_scene()
+        png.parent.mkdir(parents=True, exist_ok=True)
+        unreal.RenderingLibrary.export_render_target(world, target, str(png.parent), png.name)
+    finally:
+        ACTORS.destroy_actor(camera)
 
 
-def import_texture(png, name):
-    task = unreal.AssetImportTask()
-    task.set_editor_property("filename", str(png))
-    task.set_editor_property("destination_path", PORTRAIT_DIR)
-    task.set_editor_property("destination_name", name)
-    task.set_editor_property("replace_existing", True)
-    task.set_editor_property("automated", True)
-    task.set_editor_property("save", False)
-    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
-    texture = unreal.load_asset(PORTRAIT_DIR + "/" + name)
-    if not texture:
-        raise RuntimeError("Could not import " + str(png))
-    texture.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_UI)
-    texture.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_EDITOR_ICON)
-    texture.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
-    texture.set_editor_property("never_stream", True)
-    if not ASSETS.save_loaded_asset(texture):
-        raise RuntimeError("Could not save " + name)
-
-
-def place(index, monster_id, class_path, report):
-    # Each monster stands apart on the stage; the capture shows only its own actor.
+def place(index, monster_id, class_path, package, report):
+    # Each monster stands apart on the stage. The capture shows only its own actor.
     # 몬스터마다 무대에 떨어져 서며 캡처는 자기 액터만 보입니다.
-    name = "T_MonsterPortrait_" + monster_id
-    if ASSETS.does_asset_exist(PORTRAIT_DIR + "/" + name) and not OVERWRITE:
-        report[monster_id] = {"result": "kept existing"}
-        return None
     unit_class = unreal.load_class(None, class_path)
     if not unit_class:
         report[monster_id] = {"result": "missing class " + class_path}
@@ -170,34 +152,69 @@ def place(index, monster_id, class_path, report):
     idle = find_idle(mesh)
     if idle:
         component.override_animation_data(unreal.load_asset(idle), True, False, 0.3, 0.0)
-    report[monster_id] = {"result": "baked", "idle": idle}
-    return monster_id, name, actor, component, mesh
+    report[monster_id] = {"result": "pending", "idle": idle}
+    return monster_id, package, actor, component, mesh
 
 
 def finish(pending, report):
-    for monster_id, name, actor, component, mesh in pending:
-        eye, rotation = frame(component, mesh, monster_id)
-        png = ROOT / "Saved/Automation/MonsterPortraits" / (monster_id + ".png")
-        capture(actor, eye, rotation, png)
-        ACTORS.destroy_actor(actor)
-        import_texture(png, name)
-        report[monster_id]["capture"] = str(png)
+    try:
+        # A texture may appear or be edited during the shader wait. Recheck before writing any of them.
+        # 셰이더 대기 중 텍스처가 생기거나 수정될 수 있어 첫 임포트 전에 다시 검사합니다.
+        dirty = bake.dirty_packages()
+        jobs = {package for _, package, *_ in pending if bake.needs_import(package, OVERWRITE, dirty)}
+        for monster_id, package, actor, component, mesh in pending:
+            if package not in jobs:
+                report[monster_id] = {"result": "kept existing"}
+                continue
+            eye, rotation = frame(component, mesh, monster_id)
+            png = ROOT / "Saved/Automation/MonsterPortraits" / (monster_id + ".png")
+            capture(actor, eye, rotation, png)
+            task = bake.make_task(png, package, OVERWRITE)
+            unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+            bake.save_import(task, package)
+            report[monster_id].update(result="baked", capture=str(png))
+    finally:
+        for _, _, actor, *_ in pending:
+            ACTORS.destroy_actor(actor)
     path = ROOT / "Saved/Automation/MonsterPortraits.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     unreal.log("MONSTER_PORTRAITS_DONE " + str(path))
-    if "-MonsterPortraitQuit" in COMMAND_LINE:
+    if "MonsterPortraitQuit" in SWITCHES:
         unreal.SystemLibrary.quit_editor()
 
 
 def main():
-    build_stage()
+    monsters = read_monsters()
+    ids = [monster_id for monster_id, _ in monsters]
+    bake.validate_ids(ids)
+    if "MonsterPortraitOnly" in SWITCHES:
+        raise ValueError("-MonsterPortraitOnly에 몬스터 ID가 필요합니다.")
+    only = {key.strip() for key in OPTIONS["MonsterPortraitOnly"].split(",")} if "MonsterPortraitOnly" in OPTIONS else set(ids)
+    if not only.issubset(ids):
+        raise ValueError(f"알 수 없는 몬스터 ID {sorted(only.difference(ids))}")
     report = {}
-    pending = []
-    for monster_id, class_path in read_monsters():
-        if ONLY and monster_id not in ONLY:
+    jobs = []
+    dirty = bake.dirty_packages()
+    for monster_id, class_path in monsters:
+        if monster_id not in only:
             continue
-        placed = place(len(pending), monster_id, class_path, report)
+        package = f"{PORTRAIT_DIR}/T_MonsterPortrait_{monster_id}"
+        if bake.needs_import(package, OVERWRITE, dirty):
+            jobs.append((monster_id, class_path, package))
+        else:
+            report[monster_id] = {"result": "kept existing"}
+    if "DryRun" in SWITCHES:
+        unreal.log(f"MonsterPortraitBake 미리보기 대상 {len(only)}건 임포트 예정 {len(jobs)}건 유지 {len(report)}건")
+        return
+    if not jobs:
+        return finish([], report)
+    if unreal.EditorLoadingAndSavingUtils.get_dirty_map_packages():
+        raise RuntimeError("저장하지 않은 레벨 변경이 있어 촬영을 중단합니다.")
+    build_stage()
+    pending = []
+    for monster_id, class_path, package in jobs:
+        placed = place(len(pending), monster_id, class_path, package, report)
         if placed:
             pending.append(placed)
     # Let the editor tick until material shaders finish compiling, otherwise fresh meshes render with placeholder materials.
