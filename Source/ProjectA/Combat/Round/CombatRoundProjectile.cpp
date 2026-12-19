@@ -31,6 +31,19 @@ namespace
         FVector Location = FVector::ZeroVector;
         float Time = 0.0f;
     };
+
+    double ArrowHeadZ(const AUnitBase& Target)
+    {
+        const double Center = Target.GetActorLocation().Z;
+        const double HalfHeight = Target.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+        const USkeletalMeshComponent* Mesh = Target.GetMesh();
+        if (Mesh && Mesh->DoesSocketExist(TEXT("head")))
+        {
+            const double Head = Mesh->GetSocketLocation(TEXT("head")).Z;
+            if (FMath::IsFinite(Head) && Head > Center) return FMath::Min(Head, Center + HalfHeight);
+        }
+        return Center + HalfHeight * 0.75;
+    }
 }
 
 ACombatRoundProjectile::ACombatRoundProjectile()
@@ -131,6 +144,20 @@ void ACombatRoundProjectile::InitializeProjectile(AUnitBase* Source, AUnitBase* 
         ResolveProjectile();
         return;
     }
+    const FVector Origin = GetActorLocation();
+    const bool bFromCaster = Source->GetActorLocation().Equals(Origin, 1.f);
+    if (Definition.AmmoCost > 0
+        && !bHoming
+        && TargetUnit.IsValid())
+    {
+        // Extend the shot through the head height at the target's distance, even when piercing or spreading out to full range.
+        // 관통·산개로 사거리 끝까지 쏠 때도 대상과의 거리에서 머리 높이를 지나도록 궤적을 연장합니다.
+        if (bFromCaster) SetActorLocation(Source->GetPawnViewLocation());
+        const double HeadZ = ArrowHeadZ(*TargetUnit.Get());
+        const double TargetDistance = FVector::Dist2D(Origin, TargetUnit->GetActorLocation());
+        const double FlightDistance = FVector::Dist2D(Origin, AimPoint);
+        AimPoint.Z = TargetDistance > UE_SMALL_NUMBER ? FMath::Lerp(GetActorLocation().Z, HeadZ, FlightDistance / TargetDistance) : HeadZ;
+    }
     TargetPoint = AimPoint;
     const FVector Direction = TargetPoint - GetActorLocation();
     if (!Direction.IsNearlyZero()) SetActorRotation(Direction.Rotation());
@@ -153,7 +180,7 @@ void ACombatRoundProjectile::InitializeProjectile(AUnitBase* Source, AUnitBase* 
     if (VisualSourcePosition.ContainsNaN()) VisualSourcePosition = Source->GetActorLocation();
     CollisionLaunchPosition = GetActorLocation();
     if (bTerminalBranch || bReturning
-        || !Source->GetActorLocation().Equals(CollisionLaunchPosition, 1.f)) VisualSourcePosition = CollisionLaunchPosition;
+        || !bFromCaster) VisualSourcePosition = CollisionLaunchPosition;
     VisualLaunchOffset = VisualSourcePosition - CollisionLaunchPosition;
     VisualTargetPosition = AimPoint;
     // Straight-flight parameters describe actual travel; homing systems retain their authored behavior.
@@ -497,7 +524,9 @@ void ACombatRoundProjectile::PropagateHit(AUnitBase* Unit)
     }
     if (!Nearest) return;
     --SharedCast->RemainingChains;
-    SpawnBranch(Nearest->GetActorLocation(), 0.7f, false, false);
+    FVector Aim = Nearest->GetActorLocation();
+    if (Definition.AmmoCost > 0) Aim.Z = ArrowHeadZ(*Nearest);
+    SpawnBranch(Aim, 0.7f, false, false);
 }
 
 void ACombatRoundProjectile::ResolveProjectile(AUnitBase* HitUnit, bool bDestroyActor)

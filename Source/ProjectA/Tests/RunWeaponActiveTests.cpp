@@ -89,6 +89,12 @@ bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
             for (const FCombatRoundSkill& Skill : Skills)
             {
                 Seen.Add(Skill.SkillId);
+                if (Skill.Kind == ECombatRoundSkillKind::Projectile && Skill.AmmoCost > 0)
+                {
+                    TestEqual(Id + TEXT(" 화살 기본 속도"), Skill.ProjectileSpeed, 1050.f);
+                    TestTrue(Id + TEXT(" 화살 사거리 유지"), FMath::IsNearlyEqual(Skill.ProjectileSpeed * Skill.ProjectileLifetime, Skill.HitRange, 0.01f));
+                }
+                if (Skill.SkillId == TEXT("Skill.Active.Bolt")) TestEqual(TEXT("마력탄 기본 속도 유지"), Skill.ProjectileSpeed, 700.f);
                 if (Skill.SkillId == TEXT("Skill.Active.GuardHit"))
                 {
                     TestTrue(*Id, Skill.CastMontage && Skill.CastMontage->GetFName() == TEXT("AM_ShieldBash"));

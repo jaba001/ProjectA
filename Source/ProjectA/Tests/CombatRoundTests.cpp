@@ -11,6 +11,7 @@
 #include "Combat/Round/CombatSkillVariants.h"
 #include "Combat/Round/CombatSkillEffectActor.h"
 #include "Game/Run/RunEquipmentTypes.h"
+#include "Game/Run/RunWeaponActives.h"
 #include "Combat/Round/CombatChainEffectActor.h"
 #include "Combat/Round/CombatPlanValidator.h"
 #include "Combat/Round/CombatAIPlanning.h"
@@ -2156,6 +2157,73 @@ bool FCombatRoundProjectileCollisionTest::RunTest(const FString& Parameters)
     Expiring->AdvanceProjectile(1.0f);
     TestEqual(TEXT("Missed projectile has a bounded lifetime"), Expired, 1);
     TestEqual(TEXT("Expiration never fabricates a hit"), UnexpectedHits, 0);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatArrowFlightTest, "ProjectA.Combat.Round.ProjectileArrowFlight", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatArrowFlightTest::RunTest(const FString& Parameters)
+{
+    CombatRoundTests::FFixture Fixture;
+    UClass* Mage = LoadClass<AUnitBase>(nullptr, TEXT("/Game/User_JeHoon/Blueprint/Unit/BP_MageUnit.BP_MageUnit_C"));
+    if (!TestNotNull(TEXT("머리 본이 있는 대상"), Mage)) return false;
+    AUnitBase* Source = Fixture.AddUnit(FIntPoint(0, 0), ETeam::Player);
+    AUnitBase* First = Fixture.AddUnit(FIntPoint(0, 2), ETeam::Enemy);
+    AUnitBase* Second = Fixture.AddUnit(FIntPoint(0, 3), ETeam::Enemy, Mage);
+    if (!Source || !First
+        || !Second) return false;
+    First->GetCapsuleComponent()->SetCapsuleHalfHeight(96.f);
+    USkeletalMeshComponent* Mesh = Second->GetMesh();
+    if (!TestTrue(TEXT("머리 본 확인"), Mesh && Mesh->DoesSocketExist(TEXT("head")))) return false;
+    const double HeadZ = Mesh->GetSocketLocation(TEXT("head")).Z;
+    FCombatRoundView View;
+    for (AUnitBase* Unit : {Source, First, Second})
+    {
+        FCombatRoundUnitView& Entry = View.Units.AddDefaulted_GetRef();
+        Entry.Unit = Unit;
+        Entry.UnitId = Unit->UnitIndex = View.Units.Num();
+        Entry.bEnemy = Unit != Source;
+    }
+    for (const FName SkillId : {FName(TEXT("Skill.Active.Shot")), FName(TEXT("Skill.Active.Aim")), FName(TEXT("Skill.Active.Bolt"))})
+    {
+        const bool bPierce = SkillId == TEXT("Skill.Active.Aim");
+        const bool bMagic = SkillId == TEXT("Skill.Active.Bolt");
+        FRunEquipmentVisual Weapon;
+        Weapon.ItemTags.AddTag(FGameplayTag::RequestGameplayTag(bMagic ? TEXT("Item.Weapon.StaffWand") : TEXT("Item.Weapon.Bow")));
+        if (!TestTrue(TEXT("무기 태그"), RunWeaponActives::AppendTags(bMagic ? TEXT("Weapon_Staff_White") : TEXT("Common_Bow_Hold"), Weapon.ItemTags))) return false;
+        TArray<FCombatRoundSkill> Skills;
+        TSet<FSoftObjectPath> Replaced;
+        FCombatRoundUnitView Caster = View.Units[0];
+        if (!TestTrue(TEXT("무기 액티브 준비"), RunWeaponActives::Append({Weapon}, Caster, Skills, Replaced, Fixture.Error))) return false;
+        const FCombatRoundSkill* Skill = CombatSkillVariants::Find(Skills, SkillId, Source->UnitIndex);
+        if (!TestNotNull(SkillId.ToString(), Skill)) return false;
+        CombatSkillExecution::FReleaseContext Context;
+        Context.Owner = Fixture.Combat;
+        Context.Source = Source;
+        Context.Target = bPierce ? First : Second;
+        Context.AimLocation = Context.Target->GetActorLocation();
+        ACombatRoundProjectile* Shot = nullptr;
+        TArray<AUnitBase*> Hits;
+        CombatSkillExecution::Release(Context, View.Units, *Skill, [](AUnitBase*) {}, [&](ACombatRoundProjectile* Projectile)
+        {
+            Shot = Projectile;
+            Projectile->OnImpact.AddLambda([&Hits](AUnitBase*, AUnitBase* Hit, float) { Hits.Add(Hit); });
+        });
+        if (!TestNotNull(TEXT("투사체 발사"), Shot)) return false;
+        const FVector Start = Shot->GetActorLocation();
+        Shot->AdvanceProjectile(0.1f);
+        const FVector Travel = Shot->GetActorLocation() - Start;
+        const double Speed = (bMagic ? 700.0 : 1050.0) * CombatSkillExecution::GetProjectileSpeedScale();
+        TestTrue(TEXT("발사 속도에 공통 배율을 한 번만 적용"), FMath::IsNearlyEqual(Travel.Size(), Speed * 0.1, 0.01));
+        if (!TestTrue(TEXT("목표를 향해 이동"), Travel.Size2D() > UE_SMALL_NUMBER)) return false;
+        const double AimZ = Start.Z + Travel.Z * FVector::Dist2D(Start, Context.AimLocation) / Travel.Size2D();
+        if (bMagic) TestTrue(TEXT("마력탄은 중앙 조준 유지"), FMath::IsNearlyEqual(AimZ, Context.AimLocation.Z, 0.1));
+        else if (bPierce) TestTrue(TEXT("관통 화살은 첫 대상의 캡슐 상단을 조준"), FMath::IsNearlyEqual(AimZ, First->GetActorLocation().Z + 72.0, 0.1));
+        else TestTrue(TEXT("실제 머리 높이를 조준"), FMath::IsNearlyEqual(AimZ, HeadZ, 0.1));
+        Shot->AdvanceProjectile(10.f);
+        TestEqual(TEXT("사격 한 명, 관통 두 명 적중"), Hits.Num(), bPierce ? 2 : 1);
+        TestTrue(TEXT("뒤쪽 적까지 도달"), Hits.Contains(Second));
+    }
     return true;
 }
 

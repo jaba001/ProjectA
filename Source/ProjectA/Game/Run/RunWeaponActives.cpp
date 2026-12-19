@@ -329,6 +329,7 @@ namespace RunWeaponActivesInternal
             }
             Skill.Power = FMath::Max(1.f, Reduction * Multiplier);
         }
+        if (Action.Tags.HasTag(ProjectACombatTags::Skill_Shape_Projectile) && Weapon.ItemTags.HasTag(ResolveTag(TEXT("Item.Weapon.Bow")))) Skill.ProjectileSpeed = 1050.f;
         SetGeometry(Action, Skill);
         if (Skill.Approach != ECombatRoundApproach::None && Art.ApproachAnimation)
         {
