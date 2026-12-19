@@ -298,7 +298,9 @@ private:
     int32 FindUnitIndex(int32 UnitId) const;
     int32 FindNearestEnemy(int32 SourceIndex, FName SkillId = NAME_None) const;
     bool MoveUnitToward(int32 Index, FVector Destination, float Speed, float StepSeconds);
+    struct FShockDischarge;
     void ApplyHit(AUnitBase* Source, AUnitBase* Target, const FCombatRoundSkill& Skill);
+    void DischargeShock(int32 Index, int32 SourceIndex, AUnitBase* Source, AUnitBase* Target, bool bEquipment, FShockDischarge& Shock);
     void RegisterRoundProjectile(ACombatRoundProjectile* Projectile, int32 Index, const FCombatRoundSkill& Skill);
     void HandleProjectileResolved(ACombatRoundProjectile* Projectile);
     void HandleEffectResolved(ACombatSkillEffectActor* Effect);

@@ -135,9 +135,9 @@ int32 CombatStatusRules::NextBurn(int32 Burn, ECombatBurnDecay Decay)
     return Decay == ECombatBurnDecay::HalfFloor ? Half : FMath::Max(0, Half - 1);
 }
 
-TArray<CombatStatusRules::FRoundEndDamage> CombatStatusRules::TickRoundEnd(TArray<FCombatStatusEntry>& Entries, const FTuning& Tuning)
+CombatStatusRules::FRoundEndDamageList CombatStatusRules::TickRoundEnd(TArray<FCombatStatusEntry>& Entries, const FTuning& Tuning)
 {
-    TArray<FRoundEndDamage> Damage;
+    FRoundEndDamageList Damage;
     if (FCombatStatusEntry* Burn = Find(Entries, Status_Burning); Burn && Burn->Value > 0)
     {
         Damage.Add({Status_Burning, Burn->Value});
