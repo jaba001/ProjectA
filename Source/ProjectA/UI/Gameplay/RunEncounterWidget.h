@@ -17,6 +17,7 @@ class UShopItemTooltipWidget;
 class UScaleBox;
 class UCanvasPanel;
 class ATownBuilding;
+class UTownNameplate;
 struct FGameplayViewState;
 class AGameplayPlayerController;
 struct FRunPartyMember;
@@ -121,10 +122,7 @@ private:
     TObjectPtr<UCanvasPanel> TownLabelCanvas;
 
     UPROPERTY(Transient)
-    TArray<TObjectPtr<UBorder>> TownLabels;
-
-    UPROPERTY(Transient)
-    TArray<TObjectPtr<UTextBlock>> TownLabelTexts;
+    TArray<TObjectPtr<UTownNameplate>> TownLabels;
 
     TArray<TWeakObjectPtr<ATownBuilding>> TownLabelBuildings;
 

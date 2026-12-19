@@ -598,6 +598,7 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
     const FRunProgressView Progress{Save->Nodes, Save->CompletedNodes, Save->CurrentNode, Save->CurrentEncounter, Save->Phase, Save->Result};
     if (!RunProgressRules::ValidateNodes(Route, Progress) || !RunProgressRules::ValidateEncounterProgress(Route, Progress, Save->EncounterProgress)) return false;
     if (!UTargetRunDefinitionDataAsset::Validate(Save->TargetRun, Progress, Save->EncounterProgress, OutError)) return false;
+    if (!RunTownServices::Validate(*Save, OutError)) return false;
     if (Save->WeaponSkillAcquisitionVersion < 0 || Save->WeaponSkillAcquisitionVersion > 1 || (Save->WeaponSkillAcquisitionVersion == 1 && Save->TargetRun.SchemaVersion != 1)) return false;
     if (!RunWeaponSkillRules::Validate(Save->WeaponSkillRules, OutError) || Save->WeaponSkillRules.SchemaVersion != Save->WeaponSkillAcquisitionVersion) return false;
     if (Save->WeaponSkillAcquisitionVersion == 1 && (Save->SkillShopState.SchemaVersion != 0 || Save->TargetRun.EncounterPool.ContainsByPredicate([](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag().MatchesTag(FRunEncounterOffer::GetSkillShopTag()); }))) return false;

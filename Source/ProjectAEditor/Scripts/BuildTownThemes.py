@@ -8,6 +8,7 @@ import unreal
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import TownDistricts as districts
 import TownResidents as residents
+import TownServices as services
 import TownThemeLib as L
 from TownThemeLib import ACTORS, ASSETS, BIOMS, DUNGEON, FOREST, ICE, require, vec
 
@@ -550,6 +551,7 @@ class District:
             self.landscape()
         if not self.battle:
             self.market()
+            services.install(self, apply=True)
             self.t.finish()
         else:
             for actor in ACTORS.get_all_level_actors():

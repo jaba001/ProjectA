@@ -24,6 +24,7 @@
 #include "UI/Gameplay/RunEncounterWidget.h"
 #include "ProjectA.h"
 #include "UI/Gameplay/InventoryWidget.h"
+#include "UI/Gameplay/TownInnWidget.h"
 #include "UI/MainMenu/OptionsWidget.h"
 #include "Widgets/CommonActivatableWidgetContainer.h"
 #include "Game/Development/DevelopmentCoopLobby.h"
@@ -84,11 +85,18 @@ void UGameplayRootWidget::HandleUtilityWidgetChanged(UCommonActivatableWidget* A
         if (Layer) Layer->SetIsEnabled(!bOpen);
     }
     RefreshGold();
-    RefreshInventory();
+    RefreshUtility();
 }
 
-void UGameplayRootWidget::RefreshInventory()
+void UGameplayRootWidget::RefreshUtility()
 {
+    if (UTownInnWidget* Inn = UtilityLayer ? Cast<UTownInnWidget>(UtilityLayer->GetActiveWidget()) : nullptr)
+    {
+        if (bFlowTransition || CurrentView.Phase != ERunPhase::EncounterChoice
+            || !CurrentView.EncounterProgress.IsTownVisit()) Inn->DeactivateWidget();
+        else Inn->RefreshInn(CurrentView);
+        return;
+    }
     UInventoryWidget* Inventory = UtilityLayer ? Cast<UInventoryWidget>(UtilityLayer->GetActiveWidget()) : nullptr;
     const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
     if (Inventory) Inventory->RefreshInventory(CurrentView, Controller ? Controller->GetInventoryCharacterId(CurrentView) : FGuid());
@@ -120,11 +128,28 @@ void UGameplayRootWidget::RefreshGold()
     GoldText->SetText(GoldLine);
 }
 
+bool UGameplayRootWidget::OpenTownInn()
+{
+    if (!UtilityLayer || UtilityLayer->GetActiveWidget()
+        || bFlowTransition || CurrentView.Phase != ERunPhase::EncounterChoice
+        || !CurrentView.EncounterProgress.IsTownVisit()) return false;
+    UClass* InnClass = LoadClass<UTownInnWidget>(nullptr, TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_TownInnWidget.WBP_TownInnWidget_C"));
+    if (!InnClass)
+    {
+        UE_LOG(LogProjectA, Warning, TEXT("여관 화면을 불러오지 못했습니다."));
+        return false;
+    }
+    UtilityLayer->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+    UTownInnWidget* Inn = UtilityLayer->AddWidget<UTownInnWidget>(InnClass);
+    if (Inn) Inn->RefreshInn(CurrentView);
+    return Inn != nullptr;
+}
+
 void UGameplayRootWidget::ToggleInventory()
 {
     if (!UtilityLayer || bFlowTransition || !bHasDisplayedPhase || DisplayedPhase == ERunPhase::None || (DevelopmentWidget && DevelopmentWidget->IsActivated())) return;
     UCommonActivatableWidget* Active = UtilityLayer->GetActiveWidget();
-    if (Cast<UOptionsWidget>(Active)) return;
+    if (Cast<UOptionsWidget>(Active) || Cast<UTownInnWidget>(Active)) return;
     if (DisplayedPhase == ERunPhase::Shop && RunEncounterWidget)
     {
         if (UInventoryWidget* Inventory = Cast<UInventoryWidget>(Active)) Inventory->DeactivateWidget();
@@ -144,12 +169,17 @@ void UGameplayRootWidget::ToggleInventory()
     }
     UtilityLayer->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
     UtilityLayer->AddWidget<UInventoryWidget>(InventoryClass);
-    RefreshInventory();
+    RefreshUtility();
 }
 
 void UGameplayRootWidget::ToggleSettings()
 {
     if (!UtilityLayer) return;
+    if (UTownInnWidget* Inn = Cast<UTownInnWidget>(UtilityLayer->GetActiveWidget()))
+    {
+        Inn->DeactivateWidget();
+        return;
+    }
     if (UOptionsWidget* Options = Cast<UOptionsWidget>(UtilityLayer->GetActiveWidget()))
     {
         Options->RequestBack();
@@ -407,6 +437,6 @@ void UGameplayRootWidget::RefreshFlowView(const FGameplayViewState& View, bool b
         ResultWidget->SetContinueEnabled(bAllowRunCommands);
         ResultWidget->RefreshResult(View);
     }
-    RefreshInventory();
+    RefreshUtility();
     RefreshGold();
 }

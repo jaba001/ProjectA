@@ -1,4 +1,6 @@
 #include "UI/Gameplay/RunEncounterWidget.h"
+#include "UI/Gameplay/TownNameplate.h"
+#include "ProjectA.h"
 #include "UI/Theme/ProjectATextBlock.h"
 #include "UI/ProjectALocalization.h"
 #include "Blueprint/SlateBlueprintLibrary.h"
@@ -35,6 +37,11 @@
 
 namespace
 {
+    constexpr int32 DepartureIndex = RunTownLayout::SlotCount;
+    constexpr int32 QuestIndex = DepartureIndex + 1;
+    constexpr int32 InnIndex = QuestIndex + 1;
+    constexpr int32 ChiefIndex = InnIndex + 1;
+
     FText ShopActionStatus(bool bAvailable, bool bHasBuyer, bool bAffordable, bool bPending, const FText& Unavailable)
     {
         if (!bAvailable) return Unavailable;
@@ -79,23 +86,25 @@ void URunEncounterWidget::NativeOnInitialized()
     Theme.StyleBackdrop(Backdrop);
     TownClickCatcher->SetVisibility(ESlateVisibility::Collapsed);
     TownLabelCanvas->SetVisibility(ESlateVisibility::Collapsed);
-    // One label per shop slot, then the town exit and the quest NPC.
-    // 상점 슬롯마다 이름표 하나를 두고 마을 출구와 퀘스트 NPC용 이름표를 뒤에 둡니다.
-    for (int32 Index = 0; Index <= RunTownLayout::SlotCount + 1; ++Index)
+    UClass* PlateClass = LoadClass<UTownNameplate>(nullptr, TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_TownNameplate.WBP_TownNameplate_C"));
+    if (!PlateClass) UE_LOG(LogProjectA, Warning, TEXT("마을 이름표 위젯을 찾지 못했습니다."));
+    for (int32 Index = 0; PlateClass && Index <= ChiefIndex; ++Index)
     {
-        UBorder* Label = WidgetTree->ConstructWidget<UBorder>();
-        UTextBlock* LabelText = WidgetTree->ConstructWidget<UProjectATextBlock>();
-        LabelText->SetJustification(ETextJustify::Center);
-        Label->SetContent(LabelText);
+        UTownNameplate* Label = CreateWidget<UTownNameplate>(this, PlateClass);
+        if (!Label || !Label->NameplateBorder
+            || !Label->NameplateText)
+        {
+            UE_LOG(LogProjectA, Warning, TEXT("마을 이름표의 배경과 글자 연결을 확인하세요."));
+            break;
+        }
         UCanvasPanelSlot* CanvasSlot = TownLabelCanvas->AddChildToCanvas(Label);
         CanvasSlot->SetAutoSize(true);
         CanvasSlot->SetAlignment(FVector2D(0.5f, 1.0f));
         Label->SetVisibility(ESlateVisibility::Collapsed);
         TownLabels.Add(Label);
-        TownLabelTexts.Add(LabelText);
         StyleTownLabel(Index, false);
     }
-    TownLabelBuildings.SetNum(RunTownLayout::SlotCount + 2);
+    TownLabelBuildings.SetNum(ChiefIndex + 1);
     ContentFit->SetStretchDirection(EStretchDirection::DownOnly);
     InventorySize->SetClipping(EWidgetClipping::ClipToBounds);
     MerchantSize->SetClipping(EWidgetClipping::ClipToBounds);
@@ -287,7 +296,10 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
     Button_TownDepart->SetIsEnabled(bTownOverview && bAllowRunCommands);
     Button_TownDepart->Configure(TEXT("Depart"), FText::FromString(View.bPveQuestAvailable ? TEXT("출발\n퀘스트 없이 PvP로") : TEXT("출발\n다음 전투로")));
     Button_TownQuest->SetIsEnabled(bTownOverview && bAllowRunCommands);
-    TownClickCatcher->SetVisibility(bTownOverview && bAllowRunCommands ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    const bool bPersonalService = bTownOverview && Controller
+        && Controller->CanChangeEquipment(View, Controller->GetInventoryCharacterId(View));
+    const bool bAcceptClicks = bTownOverview && (bAllowRunCommands || bPersonalService);
+    TownClickCatcher->SetVisibility(bAcceptClicks ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     RefreshTownLabels(View, bTownOverview);
     FText DisplayMessage = View.FlowMessage;
     if (bInShop && Controller && !Controller->GetShopPurchaseMessage().IsEmpty()) DisplayMessage = DisplayMessage.IsEmpty() ? Controller->GetShopPurchaseMessage() : FText::Format(NSLOCTEXT("RunSkillShop", "FlowAndPurchaseMessage", "{0}\n{1}"), DisplayMessage, Controller->GetShopPurchaseMessage());
@@ -544,19 +556,25 @@ void URunEncounterWidget::RefreshTownHeading(const FGameplayViewState& View, boo
 void URunEncounterWidget::RefreshTownLabels(const FGameplayViewState& View, bool bVisible)
 {
     const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
-    const int32 DepartureIndex = RunTownLayout::SlotCount;
-    const int32 QuestIndex = RunTownLayout::SlotCount + 1;
     for (int32 Index = 0; Index < TownLabels.Num(); ++Index)
     {
         ATownBuilding* Building = nullptr;
-        if (bVisible && Controller && Index == DepartureIndex) Building = Controller->FindTownDeparture(View.EncounterProgress.TownTag);
-        else if (bVisible && Controller && Index == QuestIndex) Building = View.bPveQuestAvailable ? Controller->FindTownQuestGiver(View.EncounterProgress.TownTag) : nullptr;
-        else if (bVisible && Controller && View.EncounterProgress.Offers.IsValidIndex(Index)) Building = Controller->FindTownBuilding(View.EncounterProgress.TownTag, Index);
+        if (bVisible && Controller)
+        {
+            const FGameplayTag Tag = View.EncounterProgress.TownTag;
+            if (Index == DepartureIndex) Building = Controller->FindTownDeparture(Tag);
+            else if (Index == QuestIndex) Building = View.bPveQuestAvailable ? Controller->FindTownQuestGiver(Tag) : nullptr;
+            else if (Index == InnIndex || Index == ChiefIndex) Building = Controller->FindTownService(Tag, Index == InnIndex);
+            else if (View.EncounterProgress.Offers.IsValidIndex(Index)) Building = Controller->FindTownBuilding(Tag, Index);
+        }
         TownLabelBuildings[Index] = Building;
+        UTextBlock* Name = TownLabels[Index]->NameplateText;
         if (!Building) TownLabels[Index]->SetVisibility(ESlateVisibility::Collapsed);
-        else if (Index == DepartureIndex) TownLabelTexts[Index]->SetText(View.bPveQuestAvailable ? NSLOCTEXT("RunEncounter", "TownExitSkipQuestLabel", "출발 · 퀘스트 없이 PvP") : NSLOCTEXT("RunEncounter", "TownExitLabel", "출발 · 다음 전투"));
-        else if (Index == QuestIndex) TownLabelTexts[Index]->SetText(NSLOCTEXT("RunEncounter", "TownQuestLabel", "퀘스트 · 몬스터 토벌"));
-        else TownLabelTexts[Index]->SetText(EncounterName(View.EncounterProgress.Offers[Index]));
+        else if (Index == DepartureIndex) Name->SetText(FText::FromString(View.bPveQuestAvailable ? TEXT("출발 · 퀘스트 없이 PvP") : TEXT("출발 · 다음 전투")));
+        else if (Index == QuestIndex) Name->SetText(FText::FromString(TEXT("퀘스트 · 몬스터 토벌")));
+        else if (Index == InnIndex) Name->SetText(FText::FromString(TEXT("여관")));
+        else if (Index == ChiefIndex) Name->SetText(FText::FromString(TEXT("촌장")));
+        else Name->SetText(EncounterName(View.EncounterProgress.Offers[Index]));
     }
     // Keep the fallback buttons only when the corresponding world actors are missing.
     // 마을에 해당 액터가 없을 때만 대체 버튼을 표시합니다.
@@ -579,10 +597,9 @@ void URunEncounterWidget::StyleTownLabel(int32 Index, bool bFocused)
     // Lift the focused nameplate above its neighbours.
     // 포커스가 있는 이름표를 이웃 이름표 위로 올립니다.
     const UDemonicUITheme& Theme = UDemonicUITheme::Get();
-    UBorder* Label = TownLabels[Index];
-    UTextBlock* LabelText = TownLabelTexts[Index];
-    Theme.StyleNameplate(Label, LabelText, bFocused);
-    Label->SetPadding(bFocused ? FMargin(22.0f, 9.0f) : FMargin(14.0f, 6.0f));
+    UTownNameplate* Label = TownLabels[Index];
+    Theme.StyleNameplate(Label->NameplateBorder, Label->NameplateText, bFocused);
+    Label->NameplateBorder->SetPadding(bFocused ? FMargin(22.0f, 9.0f) : FMargin(14.0f, 6.0f));
     Label->SetRenderTranslation(FVector2D(0.0f, bFocused ? -10.0f : 0.0f));
     if (UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(Label->Slot)) CanvasSlot->SetZOrder(bFocused ? 1 : 0);
 }
@@ -592,7 +609,7 @@ void URunEncounterWidget::UpdateTownHover(const FVector2D& ScreenSpacePosition)
     AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
     if (!Controller) return;
     ATownBuilding* Building = nullptr;
-    if (bRunCommandsAllowed && TownClickCatcher->GetVisibility() == ESlateVisibility::Visible && TownClickCatcher->IsHovered())
+    if (TownClickCatcher->GetVisibility() == ESlateVisibility::Visible && TownClickCatcher->IsHovered())
     {
         FVector2D PixelPosition;
         FVector2D ViewportPosition;
@@ -659,7 +676,8 @@ FReply URunEncounterWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry,
     // Only the transparent town layer lets clicks bubble here; buttons consume their own clicks first.
     // 투명한 마을 레이어의 클릭만 이곳까지 전달되며 버튼은 자기 클릭을 먼저 처리합니다.
     AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
-    if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && bRunCommandsAllowed && Controller && TownClickCatcher->GetVisibility() == ESlateVisibility::Visible)
+    if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton
+        && Controller && TownClickCatcher->GetVisibility() == ESlateVisibility::Visible)
     {
         FVector2D PixelPosition;
         FVector2D ViewportPosition;

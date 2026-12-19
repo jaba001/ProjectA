@@ -887,6 +887,28 @@ def merchant_sign(slot, color):
         stroke([(-16, 12), (2, 12)], 3, "gold")
 
 
+def inn_sign():
+    # A freestanding sign keeps the luminous bed and crescent visible beside the tent entrance.
+    # 천막 입구 옆에 독립형 간판을 세우고 침대와 초승달 문양을 밝게 새긴다.
+    lathe("slate", 0, 0, [(0, 31), (10, 31), (17, 24), (34, 20)], 8)
+    lathe("oak", 0, 0, [(23, 11), (86, 9), (213, 9)], 8)
+    for h in (30, 72, 211):
+        lathe("brass", 0, 0, [(h, 13), (h + 8, 13), (h + 11, 10)], 8)
+    lathe("gold", 0, 0, [(220, 7), (233, 13), (251, 1)], 6)
+    for depth, radius, mat in [(8, 70, "beam"), (13, 66, "brass"), (16, 61, "wine"), (19, 54, "indigo")]:
+        rod(mat, (-8, 0, 147), (depth, 0, 147), radius, n=16)
+    wheel("gold", 19, 0, 147, 54, 3, 16)
+    for y, height in [(-33, 47), (33, 30)]:
+        block("light", 22, y, 116, 7, 7, height, 1)
+    block("gold", 22, 0, 125, 7, 65, 7, 1)
+    block("light", 22, 10, 132, 7, 41, 15, 2)
+    block("light", 22, -20, 132, 7, 16, 9, 2)
+    rod("amber", (18, 2, 174), (23, 2, 174), 16, n=20)
+    rod("indigo", (22, 9, 180), (24, 9, 180), 14, n=20)
+    for y, z in [(-21, 175), (24, 161)]:
+        rod("light", (18, y, z), (23, y, z), 5, n=4)
+
+
 def generate():
     WORK.mkdir(exist_ok=True, parents=True)
     R.seed(7301)
@@ -932,6 +954,8 @@ def generate():
         models.append(save(name))
     merchant_desk()
     models.append(save("Counter"))
+    inn_sign()
+    models.append(save("SignInn"))
     for slot, color in [("Weapon", "wine"), ("Helmet", "indigo"), ("Accessory", "sea"), ("Armor", "copper"), ("Potion", "moss"), ("Gloves", "ruby"), ("Boots", "indigo")]:
         merchant_sign(slot, color)
         models.append(save("Sign" + slot))

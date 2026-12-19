@@ -1,0 +1,13 @@
+{
+    "nativeClass": "UTownNameplate",
+    "nativeHeaderPath": "Source/ProjectA/UI/Gameplay/TownNameplate.h",
+    "nativeSourcePath": "Source/ProjectA/UI/Gameplay/RunEncounterWidget.cpp",
+    "blueprintName": "WBP_TownNameplate",
+    "assetPath": "/Game/User_JeHoon/UI/Gameplay",
+    "parentClass": "UUserWidget",
+    "generateNativeSource": false,
+    "widgets": [
+        { "name": "NameplateBorder", "type": "Border", "parent": "", "bind": true },
+        { "name": "NameplateText", "type": "ProjectATextBlock", "parent": "NameplateBorder", "horizontalAlignment": "Center", "fontSize": 18, "text": "여관", "bind": true }
+    ]
+}

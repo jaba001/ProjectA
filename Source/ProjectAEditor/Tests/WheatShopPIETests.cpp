@@ -7,6 +7,7 @@
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
+#include "DataAsset/PartyDefinitionDataAsset.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture.h"
@@ -41,6 +42,7 @@
 #include "UI/Gameplay/RunEncounterWidget.h"
 #include "UI/Gameplay/RunItemPresentation.h"
 #include "UI/Gameplay/ShopItemTooltipWidget.h"
+#include "UI/Gameplay/TownInnWidget.h"
 #include "UI/MainMenu/CharacterCreationWidget.h"
 #include "UI/MainMenu/GameModeSelectionWidget.h"
 #include "UI/MainMenu/MainMenuScreenWidget.h"
@@ -80,6 +82,14 @@ namespace WheatShopPIE
         Helmets,
         Reenter,
         Restored,
+        EnterInn,
+        InspectInn,
+        PayInn,
+        PaidInn,
+        ClaimKit,
+        ClaimedKit,
+        RepeatClaim,
+        RejectedClaim,
         Depart,
         Arrive,
         Teardown
@@ -155,6 +165,7 @@ namespace WheatShopPIE
                 return Advance(EStep::InspectBag);
             }
             if (Step >= EStep::InspectBag && Step <= EStep::Sent) return InspectBag(Controller, Run);
+            if (Step >= EStep::EnterInn && Step <= EStep::RejectedClaim) return VisitServices(Controller, Run);
             if (Step == EStep::Depart)
             {
                 if (!RunEncounterPIE::PresentationReady(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
@@ -667,7 +678,7 @@ namespace WheatShopPIE
                     if (!Capture(World, TEXT("11_Returned"))) return End();
                 }
                 Controller->RequestToggleInventory();
-                return FParse::Param(FCommandLine::Get(), TEXT("ProjectATownLoadingReview")) ? Advance(EStep::Depart) : End();
+                return Advance(EStep::EnterInn);
             }
             UInventoryItemMenu* Menu = VisibleWidget<UInventoryItemMenu>(World);
             if (!Test->TestNotNull(TEXT("아이템 우클릭 창"), Menu)) return End();
@@ -723,6 +734,149 @@ namespace WheatShopPIE
             const FReply DropReply = Target->TakeWidget()->OnDrop(Target->GetCachedGeometry(), FDragDropEvent(Release, Operation));
             Operation->OnDrop(DropReply.IsEventHandled(), Release);
             return Test->TestTrue(TEXT("The gear panel handled the drop."), DropReply.IsEventHandled());
+        }
+
+        bool ActivateService(AGameplayPlayerController* Controller, FGameplayTag TownTag, bool bInn)
+        {
+            ATownBuilding* Building = Controller->FindTownService(TownTag, bInn);
+            const FString Name = bInn ? TEXT("여관") : TEXT("촌장");
+            if (!Test->TestNotNull(Name + TEXT("을 찾는다"), Building)) return false;
+            Controller->SetFocusedTownBuilding(Building);
+            return Test->TestTrue(Name + TEXT("에 포커스하고 상호작용한다"), Controller->GetFocusedTownBuilding() == Building && Controller->ActivateFocusedTownBuilding());
+        }
+
+        bool CheckInn(AGameplayPlayerController* Controller, const URunStateSubsystem* Run, UTownInnWidget* Inn)
+        {
+            const FGameplayViewState View = FGameplayViewState::FromRun(Run, FText::GetEmpty());
+            const FGuid Id = Controller->GetInventoryCharacterId(View);
+            const FRunPartyMember* Member = View.FindCreatedMember(Id);
+            const FRunShopBuyerView* Resources = View.ResourceViews.FindByPredicate([Id](const FRunShopBuyerView& Entry) { return Entry.CharacterId == Id; });
+            if (!Test->TestTrue(TEXT("여관에서 본인의 체력과 마나를 확인한다"), Member && Resources)) return false;
+            const bool bFullHP = Member->CurrentHP < 0.f || Member->CurrentHP >= Resources->MaxHP;
+            const bool bFullMP = Member->CurrentMP < 0.f || Member->CurrentMP >= Resources->MaxMP;
+            for (const TCHAR* Name : {TEXT("Button_Rest"), TEXT("Button_Meditation"), TEXT("Button_Treatment")})
+            {
+                const UButton* Button = Cast<UButton>(Inn->GetWidgetFromName(Name));
+                if (!Test->TestTrue(FString(Name) + TEXT(" 버튼이 보인다"), RunEncounterPIE::IsWidgetVisible(Button))) return false;
+                if (bFullHP && bFullMP
+                    && !Test->TestFalse(FString(Name) + TEXT(" 체력과 마나가 모두 차면 비활성화된다"), Button->GetIsEnabled())) return false;
+            }
+            return true;
+        }
+
+        bool CheckStarterItems(const TArray<FRunPartyMember>& Party, bool bFirstClaim)
+        {
+            const FGameplayTag White = FGameplayTag::RequestGameplayTag(TEXT("Item.Rarity.White"));
+            if (!Test->TestEqual(TEXT("파티 전원의 아이템을 확인한다"), Party.Num(), BeforeKit.Num())) return false;
+            for (const FRunPartyMember& Member : Party)
+            {
+                const int32* Before = BeforeKit.Find(Member.CharacterId);
+                const FString Name = Member.CharacterName.ToString();
+                if (!Test->TestNotNull(Name + TEXT("의 수령 전 소지품 수"), Before)) return false;
+                if (!Test->TestEqual(Name + TEXT("의 소지품은 최초 수령 전보다 3개 많다"), Member.Items.Num(), *Before + 3)) return false;
+                for (int32 Index = *Before; Index < Member.Items.Num(); ++Index)
+                {
+                    const FRunItemDefinition& Item = Member.Items[Index];
+                    if (!Test->TestEqual(Name + TEXT("의 지원 장비는 흰색이다"), Item.RarityTag, White)) return false;
+                    if (bFirstClaim)
+                    {
+                        if (!Test->TestTrue(TEXT("지원 장비마다 고유한 식별자가 있다"), Item.ItemInstanceId.IsValid() && !KitOwners.Contains(Item.ItemInstanceId))) return false;
+                        KitOwners.Add(Item.ItemInstanceId, Member.CharacterId);
+                    }
+                    else if (!Test->TestEqual(TEXT("수령한 장비와 소유자가 유지된다"), KitOwners.FindRef(Item.ItemInstanceId), Member.CharacterId)) return false;
+                }
+            }
+            return true;
+        }
+
+        bool PrepareInnGuest(AGameplayPlayerController* Controller, URunStateSubsystem* Run)
+        {
+            // Injure only the human guest in the disposable PIE checkpoint before testing a real purchase.
+            // 실제 결제를 시험하기 위해 일회용 PIE 저장에서만 직접 조작하는 투숙객의 생명력과 마나를 줄입니다.
+            FText Error;
+            TStrongObjectPtr<URunSaveGame> Saved(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Slot, Error)));
+            if (!Test->TestTrue(TEXT("검증 전용 파티 저장"), Saved.IsValid() && Saved->Identity.RunId == RunId)) return false;
+            const FGuid Id = Controller->GetInventoryCharacterId(Controller->GetCurrentViewState());
+            auto* Guest = Saved->Party.FindByPredicate([Id](const FRunPartyMember& Entry) { return Entry.CharacterId == Id; });
+            if (!Test->TestNotNull(TEXT("직접 조작하는 투숙객"), Guest)) return false;
+            FProfessionDefinition Stats;
+            if (!Test->TestTrue(TEXT("여관 회복 상한"), Run->ResolveMemberProfession(*Guest, Stats, Error))) return false;
+            Guest->CurrentHP = Stats.MaxHP * 0.5f;
+            Guest->CurrentMP = 0.f;
+            InnBalance = Guest->Gold;
+            return Test->TestTrue(TEXT("부상한 캐릭터로 이어하기"), FRunCheckpointStorage::Save(Saved.Get(), Slot, Error) && Run->LoadStandaloneCheckpoint(Error));
+        }
+
+        bool VisitServices(AGameplayPlayerController* Controller, URunStateSubsystem* Run)
+        {
+            UWorld* World = Controller->GetWorld();
+            const FGameplayTag TownTag = Run->GetEncounterProgress().TownTag;
+            if (!Test->TestTrue(TEXT("황금밀밭 마을 방문을 유지한다"), Run->GetPhase() == ERunPhase::EncounterChoice && TownTag == RunTownLayout::GetBasicTownTag())) return End();
+            if (Step >= EStep::InspectInn && Step <= EStep::PaidInn)
+            {
+                UTownInnWidget* Inn = RunEncounterPIE::FindActiveScreen<UTownInnWidget>(Controller);
+                if (!Ready(Controller, Inn)) return false;
+                if (Step == EStep::InspectInn)
+                {
+                    if (!CheckInn(Controller, Run, Inn) || !Capture(World, TEXT("13a_Full"))) return End();
+                    return Advance(EStep::PayInn, PrepareInnGuest(Controller, Run));
+                }
+                const auto* Rest = CastChecked<UButton>(Inn->GetWidgetFromName(TEXT("Button_Rest")));
+                if (Step == EStep::PayInn)
+                {
+                    if (!Test->TestTrue(TEXT("부상 후 휴식 가능"), Rest->GetIsEnabled()) || !Capture(World, TEXT("13_Inn"))) return End();
+                    return Advance(EStep::PaidInn, Click(Inn, TEXT("Button_Rest")));
+                }
+                if (Controller->IsTownServicePending() || VisibleWidget<UInventoryNoticeWidget>(World)) return false;
+                const FGameplayViewState View = Controller->GetCurrentViewState();
+                const FGuid Id = Controller->GetInventoryCharacterId(View);
+                const FRunPartyMember* Guest = View.FindCreatedMember(Id);
+                const auto* Stats = View.ResourceViews.FindByPredicate([Id](const FRunShopBuyerView& Entry) { return Entry.CharacterId == Id; });
+                if (!Capture(World, TEXT("13b_Paid"))) return End();
+                if (!Test->TestTrue(TEXT("본인 여관 이용 기록"), Guest && Stats
+                    && Stats->bInnUsed)) return End();
+                Test->TestEqual(TEXT("본인 골드 1 차감"), Guest->Gold, InnBalance - 1);
+                Test->TestEqual(TEXT("휴식 후 생명력 60%"), Guest->CurrentHP, Stats->MaxHP * 6.f / 10.f, UE_KINDA_SMALL_NUMBER);
+                Test->TestEqual(TEXT("휴식 후 마나 10%"), Guest->CurrentMP, Stats->MaxMP / 10.f, UE_KINDA_SMALL_NUMBER);
+                Test->TestFalse(TEXT("재결제 차단"), Rest->GetIsEnabled());
+                return Advance(EStep::ClaimKit, Click(Inn, TEXT("Button_Leave")));
+            }
+            if (!Ready(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
+            UInventoryNoticeWidget* Notice = VisibleWidget<UInventoryNoticeWidget>(World);
+            if (Step == EStep::EnterInn)
+            {
+                if (Notice || RunEncounterPIE::FindActiveScreen<UInventoryWidget>(Controller)) return false;
+                if (!Capture(World, TEXT("12_WheatTown"))) return End();
+                return Advance(EStep::InspectInn, ActivateService(Controller, TownTag, true));
+            }
+            if (Step == EStep::ClaimKit)
+            {
+                if (!Test->TestNull(TEXT("나가기를 누르면 여관 창이 닫힌다"), RunEncounterPIE::FindActiveScreen<UTownInnWidget>(Controller))) return End();
+                if (!Test->TestFalse(TEXT("첫 수령 전에는 지원 세트를 받지 않았다"), Run->GetTargetRunState().bStarterKitClaimed)) return End();
+                for (const FRunPartyMember& Member : Run->GetPartyMembers()) if (Member.bCreated) BeforeKit.Add(Member.CharacterId, Member.Items.Num());
+                if (!Test->TestEqual(TEXT("플레이어와 AI 동료 세 명이 함께 있다"), BeforeKit.Num(), 4)) return End();
+                return Advance(EStep::ClaimedKit, ActivateService(Controller, TownTag, false));
+            }
+            if (Step == EStep::RepeatClaim)
+            {
+                if (Notice) return false;
+                return Advance(EStep::RejectedClaim, ActivateService(Controller, TownTag, false));
+            }
+            const bool bFirstClaim = Step == EStep::ClaimedKit;
+            const UTextBlock* Message = Notice ? Cast<UTextBlock>(Notice->GetWidgetFromName(TEXT("NoticeText"))) : nullptr;
+            const FString Expected = bFirstClaim ? TEXT("초보자 지원 세트") : TEXT("이미 받았습니다");
+            const bool bNotified = RunEncounterPIE::IsWidgetVisible(Message) && Message->GetText().ToString().Contains(Expected);
+            if (!bNotified && FPlatformTime::Seconds() - StepStart < 6.0) return false;
+            Test->TestTrue(TEXT("촌장 알림을 표시한다. ") + Expected, bNotified);
+            if (!Test->TestTrue(TEXT("이번 런의 지원 세트 수령을 기록한다"), Run->GetTargetRunState().bStarterKitClaimed)) return End();
+            if (!CheckStarterItems(Run->GetPartyMembers(), bFirstClaim)) return End();
+            if (bFirstClaim) return Advance(EStep::RepeatClaim, Capture(World, TEXT("14_StarterKit")));
+            FText Error;
+            TStrongObjectPtr<URunSaveGame> Saved(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Slot, Error)));
+            if (!Test->TestTrue(TEXT("테스트 런의 저장에 지원 세트 수령을 기록한다"), Saved.IsValid() && Saved->Identity.RunId == RunId
+                && Saved->TargetRun.bStarterKitClaimed)) return End();
+            if (!CheckStarterItems(Saved->Party, false)) return End();
+            return FParse::Param(FCommandLine::Get(), TEXT("ProjectATownLoadingReview")) ? Advance(EStep::Depart) : End();
         }
 
         bool Click(UUserWidget* Widget, FName Name)
@@ -876,6 +1030,7 @@ namespace WheatShopPIE
         }
 
         FAutomationTestBase* Test;
+        int32 InnBalance = 0;
         FString Slot;
         FString Output;
         TStrongObjectPtr<ULevelEditorPlaySettings> Settings;
@@ -889,6 +1044,8 @@ namespace WheatShopPIE
         bool bCapturedArrival = false;
         bool bCapturedNext = false;
         FRunItemShopOffer Purchase;
+        TMap<FGuid, int32> BeforeKit;
+        TMap<FGuid, FGuid> KitOwners;
         TArray<FName> RerolledIds;
         int32 ExpectedGold = 0;
         int32 ExpectedItems = 0;

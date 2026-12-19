@@ -1208,6 +1208,18 @@ bool AEncounterManager::UsePotion(const FRunAccountId& AccountId, FGuid Characte
     return bSucceeded;
 }
 
+bool AEncounterManager::UseTownService(const FRunAccountId& AccountId, const FRunTownServiceCommand& Command, FText& OutError)
+{
+    OutError = FText::FromString(TEXT("지금은 마을 시설을 이용할 수 없습니다."));
+    if (!HasAuthority() || bShuttingDown
+        || bPreparing || bPreparationAbortPending
+        || PendingResult != ECombatResult::None || !RunState
+        || !ValidateManagedExecution(OutError)) return false;
+    if (!RunState->UseTownService(AccountId, Command, OutError)) return false;
+    OnFlowChanged.Broadcast();
+    return true;
+}
+
 bool AEncounterManager::ChangeBagItem(const FRunAccountId& AccountId, const FRunBagItemCommand& Command, TArray<FRunBagItemNotice>& OutNotices, FText& OutError)
 {
     OutError = FText::FromString(TEXT("지금은 가방의 아이템을 변경할 수 없습니다."));

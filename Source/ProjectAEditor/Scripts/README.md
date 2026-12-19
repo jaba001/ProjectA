@@ -212,6 +212,7 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 | `RestoreSwordTraceMesh.py` | 유닛 BP 6종의 판정 전용 `Sword` 컴포넌트에 `SM_Sword`(BladeBase/BladeTip 소켓) 복구 | 결과 `Saved/RestoreSwordTraceMesh.json`. |
 | `ImportTownArchitecture.py` | 건축·문장·복식을 `Saved/Atelier`에 GLB로 작성. `Town/Architecture`와 `Town/Wardrobe`에 없는 메시만 임포트하고 `MI_TownAlloy` 연결 | `-DistrictsOnly`는 `TownCraft.py`·`TownRegalia.py`의 11종 테마만 선택. 복식만 선택하려면 `-WardrobeOnly`, 개별 선택은 `-ArchitectureOnly=SM_Palace,SM_HatRegent`, 갱신은 `-ArchitectureOverwrite` |
 | `BuildTownThemes.py` | `DISTRICTS`에서 테마를 골라 마을·전투장을 작성하고 두 레벨을 연결할 테마 에셋이 없으면 생성. 기존 레벨은 기본 보존 | `-TownOnly=WheatField,Lava`, `-TownOverwrite`로 `Generated`만 교체. 검사 결과 `Saved/Automation/TownThemes/<이름>/Square.json`·`Court.json`, PIE 검사는 `ProjectA.Town.ThemeLevels` |
+| `BakeTownServices.py` | 활성 마을의 여관과 황금밀밭 촌장 추가 전 역할·표지·클릭 범위 검사. 기본 실행은 검사만 수행 | `-TownServicesApply`로 없는 간판 메시와 역할만 추가 저장. `-TownOnly=WheatField,Lava`로 선택. 결과 `Saved/Automation/TownThemes/<이름>/Services.json` |
 | `ImportTownLoading.py` | `UI/Loading/Towns/T_Loading_<이름>.png`를 UI 텍스처로 임포트하고 마을 테마의 빈 `LoadingIllustration`에 연결 | 기존 텍스처와 그림 지정은 유지. `ProjectA.Run.Towns.LoadingIllustrations`로 활성 마을의 배경 확인 |
 | `TownDistricts.py` | 시간의 마을부터 마탑까지 11종의 포장·출구·배경·조명 배치 | 시간의 마을 톱니와 서커스 회전목마의 회전 속도는 레벨의 `RotatingMovementComponent`에서 수정 |
 | `ReportTownProbabilities.py` | `TOWNS.csv`의 구간·가중치가 같은 마을을 묶어 중복 없이 10곳을 방문할 확률 계산 | 일반 Python으로 실행하면 [확률표](../../../Docs/TOWN_PROBABILITY_ASSETS.csv)와 비교한다. `--write`로 갱신 |

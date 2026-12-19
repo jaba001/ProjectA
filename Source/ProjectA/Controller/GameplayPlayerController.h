@@ -4,6 +4,7 @@
 #include "Controller/PartyPlayerController.h"
 #include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Run/RunBagItemTypes.h"
+#include "Game/Run/RunTownServices.h"
 #include "Game/Run/RunEquipmentTypes.h"
 #include "Game/Run/RunItemSaleTypes.h"
 #include "Game/Run/RunTypes.h"
@@ -107,6 +108,9 @@ public:
     ATownBuilding* FindTownBuilding(FGameplayTag TownTag, int32 SlotIndex) const;
     ATownBuilding* FindTownDeparture(FGameplayTag TownTag) const;
     ATownBuilding* FindTownQuestGiver(FGameplayTag TownTag) const;
+    ATownBuilding* FindTownService(FGameplayTag TownTag, bool bInn) const;
+    void RequestTownService(ETownService Service);
+    bool IsTownServicePending() const { return bTownServicePending; }
 
 protected:
     virtual void BeginPlay() override;
@@ -168,6 +172,14 @@ private:
 
     UFUNCTION(Server, Reliable)
     void ServerSellInventoryItem(FGuid RequestId, const FRunItemSaleCommand& Command);
+
+    bool bTownServicePending = false;
+
+    UFUNCTION(Server, Reliable)
+    void ServerUseTownService(const FRunTownServiceCommand& Command);
+
+    UFUNCTION(Client, Reliable)
+    void ClientTownServiceResult(const FText& Message, bool bRequested);
 
     UFUNCTION(Server, Reliable)
     void ServerChangeBagItem(FGuid RequestId, const FRunBagItemCommand& Command);

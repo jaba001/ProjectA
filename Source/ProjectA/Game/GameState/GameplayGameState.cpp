@@ -62,6 +62,7 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
         View.TargetCompletedSteps = Run->GetCompletedNodes().Num() + Run->GetTargetRunState().CompletedEncounterChoices.Num();
         View.GoldRewardState = Run->GetGoldRewardState();
         View.bPveQuestAvailable = Run->IsPveQuestAvailable();
+        View.bStarterKitClaimed = Run->GetTargetRunState().bStarterKitClaimed;
         View.bCanReturnToTown = Run->CanReturnToTown();
         View.LivesRemaining = Run->IsTargetRun() ? Run->GetTargetRunState().GetLivesRemaining() : -1;
         View.MaxLives = Run->IsTargetRun() ? Run->GetTargetRunState().GetMaxLives() : -1;
@@ -105,6 +106,7 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
                 Resource.CharacterId = Member.CharacterId;
                 Resource.MaxHP = Profession.MaxHP;
                 Resource.MaxMP = static_cast<float>(Profession.MaxMP);
+                Resource.bInnUsed = Run->GetTargetRunState().HasUsedInn(Member.CharacterId, RunTownServices::VisitNumber(View.CompletedNodes.Num()));
                 FRunPartyPortraitView& Portrait = View.SnapshotPartyPortraits.AddDefaulted_GetRef();
                 Portrait.CharacterId = Member.CharacterId;
                 Portrait.CombatClass = Profession.CombatClass;

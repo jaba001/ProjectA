@@ -665,7 +665,7 @@ class Town:
         light.set_editor_property("attenuation_radius", max(half.x, half.y, half.z) * 2.0 + 800.0)
 
     # ---------- readability check ----------
-    def check_screen(self, width=1920, height=1080):
+    def check_screen(self, width=1920, height=1080, planned=()):
         # Project every label point and click volume through the overview camera: labels must stay on screen and apart,
         # and the volumes must not hide each other's labels. Development thresholds.
         # 전경 카메라로 이름표 지점과 클릭 범위를 투영해 이름표가 화면 안에서 떨어져 있고 서로 가리지 않는지 검사합니다. 개발 기준값입니다.
@@ -684,19 +684,43 @@ class Town:
             sy = height / 2.0 - local.z / local.x / tan * (width / 2.0)
             return (sx, sy)
 
-        entries = []
+        # Test the centre click against each oriented box, including additions planned for an unsaved level.
+        # 저장 전 배치 예정인 상자까지 포함해 각 중심 클릭이 회전된 상자 중 무엇에 먼저 닿는지 검사한다.
+        def hit_time(target, box_transform, half):
+            start = box_transform.inverse_transform_location(camera.get_actor_location())
+            delta = box_transform.inverse_transform_location(target) - start
+            near, far = 0.0, 1.0
+            for origin, step, radius in zip(start.to_tuple(), delta.to_tuple(), half.to_tuple()):
+                if abs(step) < 0.0001:
+                    if abs(origin) > radius:
+                        return math.inf
+                    continue
+                first, last = sorted(((-radius - origin) / step, (radius - origin) / step))
+                near, far = max(near, first), min(far, last)
+                if near > far:
+                    return math.inf
+            return near
+
+        boxes = list(planned)
         for actor in ACTORS.get_all_level_actors():
             if not isinstance(actor, unreal.TownBuilding):
                 continue
             box = actor.get_component_by_class(unreal.BoxComponent)
-            box_transform = box.get_world_transform()
-            half = box.get_unscaled_box_extent()
+            boxes.append((actor.get_actor_label(), box.get_world_transform(), box.get_unscaled_box_extent()))
+        entries, problems = [], []
+        for name, box_transform, half in boxes:
+            target = box_transform.transform_location(vec(0, 0))
+            point = project(target)
+            if not point or not (0 < point[0] < width and 0 < point[1] < height):
+                problems.append(name + " click off screen")
+            nearest = min(boxes, key=lambda other: hit_time(target, other[1], other[2]))
+            if nearest[0] != name:
+                problems.append(name + " click hidden by " + nearest[0])
             label = project(box_transform.transform_location(vec(0.0, 0.0, half.z)))
             corners = [project(box_transform.transform_location(vec(sx * half.x, sy * half.y, sz * half.z))) for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]
             corners = [c for c in corners if c]
             rect = (min(c[0] for c in corners), min(c[1] for c in corners), max(c[0] for c in corners), max(c[1] for c in corners)) if corners else None
-            entries.append({"name": actor.get_actor_label(), "label": [round(v) for v in label] if label else None, "rect": [round(v) for v in rect] if rect else None})
-        problems = []
+            entries.append({"name": name, "label": [round(v) for v in label] if label else None, "rect": [round(v) for v in rect] if rect else None})
         for entry in entries:
             label = entry["label"]
             if not label or not (110 < label[0] < width - 110 and 40 < label[1] < height - 160):

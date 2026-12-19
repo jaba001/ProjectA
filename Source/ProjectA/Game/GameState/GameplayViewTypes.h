@@ -50,6 +50,9 @@ struct PROJECTA_API FRunShopBuyerView
 
     UPROPERTY()
     float MaxMP = 0.f;
+
+    UPROPERTY()
+    bool bInnUsed = false;
 };
 
 // Read-only presentation values; clients never restore this projection into an authoritative Run.
@@ -94,6 +97,9 @@ struct PROJECTA_API FGameplayViewState
     // 마을 퀘스트 NPC가 다음 PvE를 제안하며 성문은 그것을 건너뜁니다.
     UPROPERTY()
     bool bPveQuestAvailable = false;
+
+    UPROPERTY()
+    bool bStarterKitClaimed = false;
 
     // The quest board may return to its town before a monster is chosen.
     // 퀘스트 게시판은 몬스터를 고르기 전 마을로 돌아갈 수 있습니다.

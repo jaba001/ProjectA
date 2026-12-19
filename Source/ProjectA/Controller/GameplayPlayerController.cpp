@@ -796,7 +796,8 @@ ATownBuilding* AGameplayPlayerController::FindTownBuilding(FGameplayTag TownTag,
     ATownBuilding* Found = nullptr;
     for (TActorIterator<ATownBuilding> It(GetWorld()); It; ++It)
     {
-        if (!It->IsDeparture() && !It->IsQuestGiver() && It->GetSlotIndex() == SlotIndex && It->BelongsToTown(TownTag) && (!Found || It->GetPathName() < Found->GetPathName())) Found = *It;
+        if (It->IsShop() && It->GetSlotIndex() == SlotIndex
+            && It->BelongsToTown(TownTag) && (!Found || It->GetPathName() < Found->GetPathName())) Found = *It;
     }
     return Found;
 }
@@ -904,6 +905,8 @@ bool AGameplayPlayerController::CanPickTownBuildings(const FGameplayViewState& V
 bool AGameplayPlayerController::CanEnterTownBuilding(const FGameplayViewState& View, const ATownBuilding* Building) const
 {
     if (!Building || !Building->BelongsToTown(View.EncounterProgress.TownTag)) return false;
+    if (Building->IsInn() || Building->IsVillageChief()) return CanChangeEquipment(View, GetInventoryCharacterId(View));
+    if (!CanIssueRunCommands()) return false;
     if (Building->IsDeparture()) return true;
     if (Building->IsQuestGiver()) return View.bPveQuestAvailable;
     return View.EncounterProgress.Offers.IsValidIndex(Building->GetSlotIndex());
@@ -947,6 +950,13 @@ bool AGameplayPlayerController::ActivateFocusedTownBuilding()
     const FGameplayViewState View = GetCurrentViewState();
     const ATownBuilding* Building = FocusedTownBuilding.Get();
     if (!CanPickTownBuildings(View) || !CanEnterTownBuilding(View, Building)) return false;
+    if (Building->IsInn() || Building->IsVillageChief())
+    {
+        SetFocusedTownBuilding(nullptr);
+        if (Building->IsInn()) return GameplayRootWidget && GameplayRootWidget->OpenTownInn();
+        RequestTownService(ETownService::StarterKit);
+        return true;
+    }
     if (Building->IsDeparture())
     {
         RequestTownDeparture();

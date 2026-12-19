@@ -151,6 +151,19 @@ struct PROJECTA_API FRunTargetState
     UPROPERTY(BlueprintReadOnly, SaveGame)
     int32 TownSelectionVersion = 0;
 
+    UPROPERTY(BlueprintReadOnly, SaveGame)
+    bool bStarterKitClaimed = false;
+
+    // Keep the last paid visit across quests, including repeat visits to a late town.
+    // 퀘스트 복귀와 후반 마을 재방문을 구분하도록 마지막 결제 구간을 보관합니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame)
+    int32 InnVisit = 0;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame)
+    TArray<FGuid> InnGuests;
+
+    bool HasUsedInn(FGuid Id, int32 Visit) const { return InnVisit == Visit && InnGuests.Contains(Id); }
+
     // Route indices of combats the party wiped in; each wipe spends one life and revives the party to pass on without reward.
     // 파티가 전멸한 전투의 경로 인덱스이며 전멸마다 목숨 하나를 쓰고 파티를 부활시켜 보상 없이 넘어갑니다.
     UPROPERTY(BlueprintReadOnly, SaveGame)

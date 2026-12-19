@@ -2,9 +2,15 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Blueprint/WidgetLayoutLibrary.h"
 #include "Camera/CameraActor.h"
+#include "Components/Border.h"
 #include "Components/BoxComponent.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/TextBlock.h"
+#include "Controller/GameplayPlayerController.h"
 #include "Editor.h"
 #include "Engine/Brush.h"
 #include "Engine/Engine.h"
@@ -13,6 +19,8 @@
 #include "Engine/LevelStreaming.h"
 #include "EngineUtils.h"
 #include "Game/Encounter/CombatArena.h"
+#include "Game/GameState/GameplayViewTypes.h"
+#include "Game/Run/RunTownLayout.h"
 #include "Game/Town/TownBuilding.h"
 #include "Game/Town/TownLevelSubsystem.h"
 #include "Game/Town/TownThemeDataAsset.h"
@@ -22,6 +30,7 @@
 #include "PlayInEditorDataTypes.h"
 #include "Settings/LevelEditorPlaySettings.h"
 #include "Tests/AutomationEditorCommon.h"
+#include "UI/Gameplay/RunEncounterWidget.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 #include "UnrealClient.h"
@@ -29,9 +38,9 @@
 namespace ProjectATownThemeTests
 {
 // Streams every registered town theme into a real PIE Core/Town and checks what the overview camera shows.
-// Each theme needs seven shop slots, a quest NPC and an exit whose click volumes win the click at their own screen point and whose labels stay apart.
+// Seven shops, the quest NPC, exit, inn and first town's chief must each receive clicks and have separate labels.
 // 등록된 모든 마을 테마를 실제 PIE Core/Town에 스트리밍하고 전경 카메라가 보여 주는 내용을 검사합니다.
-// 테마마다 상점 슬롯 7개·퀘스트 NPC·출구가 있어야 하며 각 클릭 범위가 자기 화면 지점에서 클릭을 받고 이름표가 서로 떨어져 있어야 합니다.
+// 상점 7개·퀘스트 NPC·출구·여관과 첫 마을의 촌장이 각자 클릭을 받고 이름표가 서로 떨어져 있어야 합니다.
 class FTownThemeLevelsPIE : public IAutomationLatentCommand
 {
 public:
@@ -42,11 +51,24 @@ public:
         const double Now = FPlatformTime::Seconds();
         if (Stage == 0)
         {
+            TSet<FGameplayTag> Registered;
             for (const TSoftObjectPtr<UTownThemeDataAsset>& Entry : GetDefault<UProjectATownSettings>()->Themes)
             {
-                if (UTownThemeDataAsset* Theme = Entry.LoadSynchronous()) Themes.Add(Theme);
+                UTownThemeDataAsset* Theme = Entry.LoadSynchronous();
+                if (!Check(Theme && Theme->TownTag.IsValid(), Entry.ToString() + TEXT(" 테마와 마을 태그를 읽는다."))) continue;
+                if (!Check(!Registered.Contains(Theme->TownTag), Theme->TownTag.ToString() + TEXT(" 테마가 한 번만 등록된다."))) continue;
+                Registered.Add(Theme->TownTag);
+                Themes.Emplace(Theme);
             }
             if (!Check(!Themes.IsEmpty(), TEXT("ProjectA Towns settings register at least one theme."))) return true;
+            TArray<FRunTownDefinition> ActiveTowns;
+            FText Error;
+            if (!RunTownLayout::LoadDefinitions(ActiveTowns, Error))
+            {
+                Test->AddError(Error.ToString());
+                return true;
+            }
+            for (const FRunTownDefinition& Town : ActiveTowns) Check(Registered.Contains(Town.TownTag), Town.TownName.ToString() + TEXT(" 활성 마을의 테마가 등록되어 있다."));
             Settings.Reset(NewObject<ULevelEditorPlaySettings>());
             Settings->SetPlayNumberOfClients(1);
             Settings->SetPlayNetMode(EPlayNetMode::PIE_Standalone);
@@ -61,12 +83,12 @@ public:
             Stage = 1;
             return false;
         }
+        if (Stage == 9) return GEditor->PlayWorld == nullptr;
         if (Now - Started > 900.0)
         {
             Check(false, FString::Printf(TEXT("Town theme review timed out at theme %d stage %d."), ThemeIndex, Stage));
             return End();
         }
-        if (Stage == 9) return GEditor->PlayWorld == nullptr;
         UWorld* World = GEditor->PlayWorld;
         APlayerController* Controller = World ? World->GetFirstPlayerController() : nullptr;
         UTownLevelSubsystem* Towns = World ? World->GetSubsystem<UTownLevelSubsystem>() : nullptr;
@@ -155,25 +177,39 @@ private:
         Controller->GetViewportSize(SizeX, SizeY);
         if (!Check(SizeX > 0 && SizeY > 0, Name + TEXT(" has a PIE viewport to project into."))) return;
         TArray<ATownBuilding*> Buildings;
+        const AActor* Overview = Controller->GetViewTarget();
         for (TActorIterator<ATownBuilding> It(World); It; ++It)
         {
             if (It->BelongsToTown(Theme.TownTag)) Buildings.Add(*It);
+            else if (Overview && It->GetLevel() == Overview->GetLevel()) Check(false, Name + TEXT(" 전경 레벨에 다른 마을의 건물이 있다. ") + It->GetActorNameOrLabel());
         }
         TSet<int32> Slots;
         int32 Quests = 0;
         int32 Exits = 0;
+        int32 Inns = 0;
+        int32 Chiefs = 0;
+        const int32 ExpectedChiefs = Theme.TownTag == RunTownLayout::GetBasicTownTag() ? 1 : 0;
+        AGameplayPlayerController* Gameplay = Cast<AGameplayPlayerController>(Controller);
+        Check(Gameplay != nullptr, Name + TEXT(" 마을 컨트롤러를 사용한다."));
         const FArrayProperty* HighlightProperty = FindFProperty<FArrayProperty>(ATownBuilding::StaticClass(), TEXT("HighlightActors"));
         TArray<TPair<FString, FVector2D>> Labels;
         for (ATownBuilding* Building : Buildings)
         {
             const FString Label = Name + TEXT(" ") + Building->GetActorNameOrLabel();
-            if (Building->IsDeparture()) ++Exits;
-            else if (Building->IsQuestGiver()) ++Quests;
-            else
+            const int32 Roles = Building->IsDeparture() + Building->IsQuestGiver() + Building->IsInn() + Building->IsVillageChief();
+            Check(Roles <= 1, Label + TEXT(" 한 액터에 여러 역할을 겹치지 않는다."));
+            Exits += Building->IsDeparture();
+            Quests += Building->IsQuestGiver();
+            Inns += Building->IsInn();
+            Chiefs += Building->IsVillageChief();
+            if (Roles == 0)
             {
+                const int32 Slot = Building->GetSlotIndex();
                 bool bAlreadyUsed = false;
-                Slots.Add(Building->GetSlotIndex(), &bAlreadyUsed);
+                Slots.Add(Slot, &bAlreadyUsed);
+                Check(Slot >= 0 && Slot < RunTownLayout::SlotCount, Label + TEXT(" 상점 슬롯이 유효하다."));
                 Check(!bAlreadyUsed, Label + TEXT(" owns a unique shop slot."));
+                if (Gameplay) Check(Gameplay->FindTownBuilding(Theme.TownTag, Slot) == Building, Label + TEXT(" 상점 검색이 해당 슬롯의 상점을 반환한다."));
             }
             const bool bHighlighted = HighlightProperty && FScriptArrayHelper(HighlightProperty, HighlightProperty->ContainerPtrToValuePtr<void>(Building)).Num() > 0;
             Check(bHighlighted, Label + TEXT(" has baked HighlightActors for the focus outline."));
@@ -188,7 +224,9 @@ private:
             if (!Check(Box && Controller->ProjectWorldLocationToScreen(Box->Bounds.Origin, ClickScreen), Label + TEXT(" click volume projects to the screen."))) continue;
             FVector Origin;
             FVector Direction;
-            Controller->DeprojectScreenPositionToWorld(ClickScreen.X, ClickScreen.Y, Origin, Direction);
+            if (!Check(ClickScreen.X >= 0 && ClickScreen.X < SizeX
+                && ClickScreen.Y >= 0 && ClickScreen.Y < SizeY, Label + TEXT(" 클릭 지점이 화면 안에 있다."))) continue;
+            if (!Check(Controller->DeprojectScreenPositionToWorld(ClickScreen.X, ClickScreen.Y, Origin, Direction), Label + TEXT(" 클릭 지점을 월드에 역투영한다."))) continue;
             const FVector End = Origin + Direction * 200000.f;
             ATownBuilding* Nearest = nullptr;
             float NearestDistance = TNumericLimits<float>::Max();
@@ -203,7 +241,13 @@ private:
             }
             Check(Nearest == Building, Label + TEXT(" wins the click at its own screen point (no other volume in front)."));
         }
-        Check(Slots.Num() == 7 && Quests == 1 && Exits == 1, FString::Printf(TEXT("%s has 7 shop slots, 1 quest NPC and 1 exit (found %d, %d, %d)."), *Name, Slots.Num(), Quests, Exits));
+        Test->TestEqual(Name + TEXT(" 상점 슬롯 수"), Slots.Num(), 7);
+        Test->TestEqual(Name + TEXT(" 퀘스트 NPC 수"), Quests, 1);
+        Test->TestEqual(Name + TEXT(" 출구 수"), Exits, 1);
+        Test->TestEqual(Name + TEXT(" 여관 수"), Inns, 1);
+        Test->TestEqual(Name + TEXT(" 촌장 수"), Chiefs, ExpectedChiefs);
+        Test->TestEqual(Name + TEXT(" 독립 클릭 대상 수"), Buildings.Num(), RunTownLayout::SlotCount + 3 + ExpectedChiefs);
+        if (Gameplay) ReviewNameplates(Gameplay, Theme.TownTag, Buildings.Num(), ExpectedChiefs);
         // Name plates are roughly 200x40 px at 1080p; scale the separation with the viewport.
         // 이름표는 1080p에서 약 200x40픽셀이라 뷰포트 크기에 맞춰 간격을 비교합니다.
         const double Scale = SizeY / 1080.0;
@@ -216,6 +260,61 @@ private:
             }
         }
         Test->AddInfo(FString::Printf(TEXT("%s reviewed %d town actors in a %dx%d viewport."), *Name, Buildings.Num(), SizeX, SizeY));
+    }
+
+    // Bind the real overview to a detached widget so the camera captures remain free of test data.
+    // 실제 전경 위젯에 테스트 방문을 연결하되 화면에는 추가하지 않아 카메라 캡처에 테스트 데이터가 남지 않습니다.
+    void ReviewNameplates(AGameplayPlayerController* Controller, FGameplayTag TownTag, int32 BuildingCount, int32 ExpectedChiefs)
+    {
+        const FString Name = TownTag.ToString();
+        UClass* WidgetClass = LoadClass<URunEncounterWidget>(nullptr, TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_RunEncounterWidget.WBP_RunEncounterWidget_C"));
+        URunEncounterWidget* Screen = WidgetClass ? CreateWidget<URunEncounterWidget>(Controller, WidgetClass) : nullptr;
+        if (!Check(Screen != nullptr, Name + TEXT(" 마을 전경 위젯을 생성한다."))) return;
+        const TSharedRef<SWidget> Slate = Screen->TakeWidget();
+        FGameplayViewState View;
+        View.Phase = ERunPhase::EncounterChoice;
+        View.bPveQuestAvailable = true;
+        View.EncounterProgress.SchemaVersion = FRunEncounterProgress::TownSchemaVersion;
+        View.EncounterProgress.TownTag = TownTag;
+        for (int32 Index = 0; Index < RunTownLayout::SlotCount; ++Index)
+        {
+            FRunEncounterOffer& Offer = View.EncounterProgress.Offers.AddDefaulted_GetRef();
+            Offer.EncounterId = FName(*FString::Printf(TEXT("TestShop_%d"), Index));
+            Offer.DisplayName = FText::FromString(FString::Printf(TEXT("상점 %d"), Index + 1));
+        }
+        Screen->RefreshEncounter(View, true, true);
+        const UCanvasPanel* Canvas = Cast<UCanvasPanel>(Screen->GetWidgetFromName(TEXT("TownLabelCanvas")));
+        if (!Check(Canvas && Canvas->IsVisible(), Name + TEXT(" 마을 이름표를 표시한다."))) return;
+        int32 Visible = 0;
+        int32 Inns = 0;
+        int32 Chiefs = 0;
+        for (UWidget* Child : Canvas->GetAllChildren())
+        {
+            if (!Child || !Child->IsVisible()) continue;
+            ++Visible;
+            const UUserWidget* Plate = Cast<UUserWidget>(Child);
+            const UTextBlock* Text = Plate ? Cast<UTextBlock>(Plate->GetWidgetFromName(TEXT("NameplateText"))) : nullptr;
+            if (!Text) continue;
+            const FString Title = Text->GetText().ToString();
+            const bool bInn = Title == TEXT("여관");
+            if (!bInn && Title != TEXT("촌장")) continue;
+            if (bInn) ++Inns;
+            else ++Chiefs;
+            const FString Label = Name + TEXT(" ") + Title;
+            const UBorder* Border = Cast<UBorder>(Plate->GetWidgetFromName(TEXT("NameplateBorder")));
+            Check(Border && Border->IsVisible()
+                && Text->IsVisible(), Label + TEXT(" 이름표와 글자가 보인다."));
+            const ATownBuilding* Building = Controller->FindTownService(TownTag, bInn);
+            if (!Check(Building && Building->BelongsToTown(TownTag)
+                && (bInn ? Building->IsInn() : Building->IsVillageChief()), Label + TEXT(" 현재 마을에서 역할에 맞는 건물을 찾는다."))) continue;
+            const UCanvasPanelSlot* Slot = Cast<UCanvasPanelSlot>(Child->Slot);
+            FVector2D Position;
+            Check(Slot && UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(Controller, Building->GetLabelLocation(), Position, false)
+                && Slot->GetPosition().Equals(Position, 1.0), Label + TEXT(" 이름표가 해당 건물 위에 있다."));
+        }
+        Test->TestEqual(Name + TEXT(" 화면에 표시된 이름표 수"), Visible, BuildingCount);
+        Test->TestEqual(Name + TEXT(" 여관 이름표 수"), Inns, 1);
+        Test->TestEqual(Name + TEXT(" 촌장 이름표 수"), Chiefs, ExpectedChiefs);
     }
 
     void ReviewArena(UWorld* World, const UTownThemeDataAsset& Theme, bool bShown)
@@ -277,7 +376,7 @@ private:
     }
 
     FAutomationTestBase* Test;
-    TArray<TWeakObjectPtr<UTownThemeDataAsset>> Themes;
+    TArray<TStrongObjectPtr<UTownThemeDataAsset>> Themes;
     TStrongObjectPtr<ULevelEditorPlaySettings> Settings;
     int32 Stage = 0;
     int32 ThemeIndex = 0;
