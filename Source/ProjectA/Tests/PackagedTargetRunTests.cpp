@@ -27,6 +27,7 @@
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "GenericPlatform/GenericApplication.h"
+#include "GroomComponent.h"
 #include "HAL/FileManager.h"
 #include "ImageUtils.h"
 #include "Input/CommonUIActionRouterBase.h"
@@ -41,9 +42,11 @@
 #include "Misc/ScopeExit.h"
 #include "Profession/ProfessionBase.h"
 #include "ShaderPipelineCache.h"
+#include "TextureResource.h"
 #include "UI/Gameplay/InventoryWidget.h"
 #include "UI/Gameplay/RunEncounterWidget.h"
 #include "UI/Gameplay/RunMapWidget.h"
+#include "UI/Gameplay/SnapshotPortraitSession.h"
 #include "UI/Gameplay/SnapshotPreviewWidget.h"
 #include "UI/MainMenu/CharacterCreationWidget.h"
 #include "UI/MainMenu/GameModeSelectionWidget.h"
@@ -844,6 +847,41 @@ namespace StandaloneEntry
             return End();
         }
 
+        // Compare the first opponent's actual card with the same pose captured with and without its grooms.
+        // 첫 상대 카드의 실제 사진을 같은 자세에서 머리카락과 수염을 보이거나 숨긴 사진과 비교합니다.
+        bool CheckPortraitHair(UClass* ModelClass, const FRunPartyMember& Source, UTextureRenderTarget2D& Portrait)
+        {
+            const TSharedPtr<FSnapshotPortraitSession> Studio = FSnapshotPortraitSession::Create(1);
+            FText Error;
+            AUnitBase* Model = Studio ? Studio->PoseMember(ModelClass, Source, Error) : nullptr;
+            if (!Model) return false;
+            UTextureRenderTarget2D* Reference = Studio->AddModel(0, *Model, FIntPoint(Portrait.SizeX, Portrait.SizeY));
+            FTextureRenderTargetResource* Card = Portrait.GameThread_GetRenderTargetResource();
+            FTextureRenderTargetResource* Target = Reference ? Reference->GameThread_GetRenderTargetResource() : nullptr;
+            TArray<FColor> Actual, Visible, Hidden;
+            if (!Card || !Target
+                || !Card->ReadPixels(Actual) || !Target->ReadPixels(Visible)) return false;
+            for (UGroomComponent* Groom : TInlineComponentArray<UGroomComponent*>(Model)) Groom->SetVisibility(false);
+            if (!Studio->Photograph(0, Reference) || !Target->ReadPixels(Hidden)
+                || Actual.Num() != Visible.Num() || Actual.Num() != Hidden.Num()) return false;
+
+            // Ignore minor shading noise and require the card to match most of the pixels affected by hair.
+            // 미세한 명암 차이는 제외하고 헤어로 달라지는 픽셀의 과반이 실제 카드와 일치하는지 확인합니다.
+            int32 Changed = 0;
+            int32 Matched = 0;
+            for (int32 Pixel = 0; Pixel < Actual.Num(); ++Pixel)
+            {
+                const FLinearColor WithHair = Visible[Pixel].ReinterpretAsLinear();
+                const FLinearColor WithoutHair = Hidden[Pixel].ReinterpretAsLinear();
+                if (WithHair.Equals(WithoutHair, 0.1f)) continue;
+                ++Changed;
+                const FLinearColor Shown = Actual[Pixel].ReinterpretAsLinear();
+                if (FLinearColor::Dist(Shown, WithHair) < FLinearColor::Dist(Shown, WithoutHair)) ++Matched;
+            }
+            Test->AddInfo(FString::Printf(TEXT("첫 상대 헤어 비교 픽셀 %d개 중 일치 %d개"), Changed, Matched));
+            return Changed > Actual.Num() / 100 && Matched * 2 > Changed;
+        }
+
         bool CheckPvpPreview(UWorld* World)
         {
             if (Run->GetPhase() != ERunPhase::Map) return End(TEXT("시작 버튼을 누르기 전에 PvP 미리보기를 벗어났습니다."));
@@ -911,7 +949,7 @@ namespace StandaloneEntry
                     const UTextBlock* Profession = Cast<UTextBlock>(Preview->GetWidgetFromName(FName(*(Key + TEXT("Class")))));
                     if (!Fits(Portrait, Bounds) || !Fits(Name, Bounds)
                         || !Fits(Profession, Bounds)) return End(Key + TEXT(" 카드 안의 초상화·이름·직업이 보이지 않거나 잘렸습니다."));
-                    const UTextureRenderTarget2D* Target = Cast<UTextureRenderTarget2D>(Portrait->GetBrush().GetResourceObject());
+                    UTextureRenderTarget2D* Target = Cast<UTextureRenderTarget2D>(Portrait->GetBrush().GetResourceObject());
                     if (!IsValid(Target) || Images.FindKey(Target)
                         || Target->SizeX <= 0 || Target->SizeY <= 0) return End(Key + TEXT("에 독립 렌더 타깃이 없습니다."));
                     Images.Add(Portrait, Target);
@@ -930,7 +968,9 @@ namespace StandaloneEntry
                             || Opponent.ClassId != Source.ClassId
                             || Opponent.CharacterName != ExpectedName
                             || Opponent.Appearance != Source.Appearance) return End(Key + TEXT("의 편성이 아군 생성 순서를 반복하지 않습니다."));
-                        OpponentPreviews.Add({ExpectedName, Run->GetTargetRunState().SnapshotClasses.FindRef(Source.ClassId), Source.Appearance});
+                        const FSoftClassPath CombatClass = Run->GetTargetRunState().SnapshotClasses.FindRef(Source.ClassId);
+                        if (Index == 0 && !CheckPortraitHair(CombatClass.ResolveClass(), Source, *Target)) return End(TEXT("첫 상대 초상화에 머리카락과 수염이 반영되지 않았습니다."));
+                        OpponentPreviews.Add({ExpectedName, CombatClass, Source.Appearance});
                     }
                     else
                     {

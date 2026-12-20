@@ -8,6 +8,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "Game/Run/RunEquipmentRules.h"
+#include "GroomComponent.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/App.h"
 #include "Unit/CharacterAppearanceComponent.h"
@@ -97,6 +98,12 @@ bool FSnapshotPortraitSession::Photograph(int32 Index, UTextureRenderTarget2D* T
     AUnitBase* Model = Models[Index].Get();
     if (!Model || !Target
         || !Camera.IsValid()) return false;
+    // The preview world does not tick. Sync visible grooms to the posed face before capture.
+    // 미리보기 월드는 틱이 없어 촬영 전에 보이는 머리카락과 수염을 얼굴 위치에 맞춥니다.
+    for (UGroomComponent* Groom : TInlineComponentArray<UGroomComponent*>(Model))
+    {
+        if (Groom->IsRegistered() && Groom->IsVisible()) Groom->TickComponent(0.f, LEVELTICK_All, nullptr);
+    }
     Camera->ShowOnlyActorComponents(Model, true);
     Camera->TextureTarget = Target;
     Camera->CaptureScene();
