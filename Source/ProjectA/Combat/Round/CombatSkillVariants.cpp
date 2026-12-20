@@ -90,6 +90,7 @@ namespace
         Skill.EffectTags.AddTag(ProjectACombatTags::Skill_Effect_Damage);
         Skill.bUseEquippedWeaponDamage = true;
         if (Action == Strike) return;
+        Skill.CooldownSeconds = RunWeaponActives::GetChargeSeconds(Action, Skill.CooldownSeconds);
         Skill.StatusApplications.Reset();
         if (Action == BloodSweep || Action == BloodEdge)
         {
@@ -100,7 +101,6 @@ namespace
         if (Action == BloodEdge)
         {
             Skill.Name = FText::FromString(TEXT("선혈 베기"));
-            Skill.CooldownSeconds = 3.f;
             Skill.bTargetOnly = true;
             Skill.EffectTags.RemoveTag(ProjectACombatTags::Skill_Shape_Slash);
             Skill.EffectTags.RemoveTag(ProjectACombatTags::Skill_Shape_Area);
@@ -112,7 +112,6 @@ namespace
         if (Action == Cleave)
         {
             Skill.Name = FText::FromString(TEXT("바위 가르기"));
-            Skill.CooldownSeconds = 4.f;
             Skill.WindupSeconds = 0.8f;
             Variant.Shape = Rectangle;
             Variant.LengthCm = 500.f;
@@ -122,7 +121,6 @@ namespace
         else
         {
             Skill.Name = FText::FromString(Action == BloodSweep ? TEXT("핏빛 휩쓸기") : TEXT("휩쓸기"));
-            Skill.CooldownSeconds = Action == BloodSweep ? 3.6f : 3.5f;
             Variant.Shape = Fan;
             Variant.LengthCm = 250.f;
             Variant.AngleDegrees = 100.f;

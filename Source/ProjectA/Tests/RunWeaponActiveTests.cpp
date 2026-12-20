@@ -110,6 +110,7 @@ bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
                     TestTrue(Id + TEXT(" 화살 사거리 유지"), FMath::IsNearlyEqual(Skill.ProjectileSpeed * Skill.ProjectileLifetime, Skill.HitRange, 0.01f));
                 }
                 if (Skill.SkillId == TEXT("Skill.Active.Scatter")) TestTrue(TEXT("산개 사격의 발사 수와 탄약을 한 줄에 표시"), Stats.Contains(TEXT("\n투사체 3발 · 탄약 2발\n")));
+                if (Skill.SkillId == TEXT("Skill.Active.Strike")) TestEqual(TEXT("타격 기본 충전"), Skill.CooldownSeconds, 1.f);
                 if (Skill.SkillId == TEXT("Skill.Active.Bolt")) TestEqual(TEXT("마력탄 기본 속도 유지"), Skill.ProjectileSpeed, 700.f);
                 if (Skill.SkillId == TEXT("Skill.Active.GuardHit"))
                 {
@@ -147,7 +148,7 @@ bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
                 {
                     TestTrue(TEXT("뒤바뀐 길은 추가 상태 없이 마법 피해만 준다"), Skill.StatusApplications.IsEmpty() && Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Magic));
                     TestEqual(TEXT("뒤바뀐 길 MP 비용 유지"), Skill.MPCost, 3);
-                    TestEqual(TEXT("뒤바뀐 길 충전 시간 유지"), Skill.CooldownSeconds, 4.f);
+                    TestEqual(TEXT("뒤바뀐 길 충전 시간"), Skill.CooldownSeconds, 1.33f);
                 }
                 if (Skill.SkillId == TEXT("Skill.Active.Venom"))
                 {
@@ -250,7 +251,7 @@ bool FRunWeaponActiveHitTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("단검 한 자루로는 이중타격 불가"), Caster.SkillIds.Contains(TEXT("Skill.Active.Twin")));
     const FCombatRoundSkill* Extract = CombatSkillVariants::Find(Skills, TEXT("Skill.Active.Extract"), Caster.UnitId);
     if (!TestNotNull(TEXT("독 뽑기"), Extract)) return false;
-    TestEqual(TEXT("독 뽑기 충전"), Extract->CooldownSeconds, 3.3f);
+    TestEqual(TEXT("독 뽑기 충전"), Extract->CooldownSeconds, 1.1f);
     TestFalse(TEXT("중독 필요"), RunWeaponActives::MeetsTargetRule(View, 0, 1, *Extract));
     CombatStatusRules::AddValueStatus(Target.Statuses, ProjectACombatTags::Status_Poisoned, 3, CombatStatusRules::FTuning());
     TestTrue(TEXT("중독 조건 성립"), RunWeaponActives::MeetsTargetRule(View, 0, 1, *Extract));

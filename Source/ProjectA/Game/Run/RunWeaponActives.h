@@ -19,6 +19,7 @@ namespace RunWeaponActives
 
     PROJECTA_API void CollectPresentationAssets(const FGameplayTagContainer& Tags, TArray<FSoftObjectPath>& Assets);
     PROJECTA_API bool AppendTags(FName ItemId, FGameplayTagContainer& Tags);
+    PROJECTA_API float GetChargeSeconds(FGameplayTag Tag, float DefaultSeconds);
     PROJECTA_API TArray<FPreview> Preview(const FGameplayTagContainer& Tags);
     PROJECTA_API FPreview PreviewEquipped(const FCombatRoundSkill& Skill);
     PROJECTA_API void PrepareCast(FCombatRoundView& View, int32 SourceIndex, FCombatRoundSkill& Skill, int32 TargetId, const FVector& Aim);

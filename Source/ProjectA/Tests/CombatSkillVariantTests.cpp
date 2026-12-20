@@ -24,7 +24,7 @@ bool FCombatSlashVariantTest::RunTest(const FString& Parameters)
     FCombatRoundSkill Source;
     Source.SkillId = TEXT("Sweep");
     Source.MPCost = 3;
-    Source.CooldownSeconds = 3.f;
+    Source.CooldownSeconds = 1.f;
     const auto Resolve = [this, &Asset, &Source](std::initializer_list<const TCHAR*> Names)
     {
         TArray<FRunEquipmentVisual> Gear = Equipment(Names);
@@ -46,16 +46,16 @@ bool FCombatSlashVariantTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("최소 적 수"), Skill.Variant.MinimumTargets, Minimum);
     };
     const FCombatRoundSkill Basic = Resolve({});
-    Check(Basic, 250.f, 100.f, 0.f, 0.8f, 3.5f, 2);
-    Check(Resolve({TEXT("Item.Slash.WideBlade"), TEXT("Item.Slash.Reach")}), 220.f, 175.f, 0.f, 0.6336f, 3.5f, 2);
-    Check(Resolve({TEXT("Item.Slash.LongBlade"), TEXT("Item.Slash.FangSeal")}), 350.f, 39.f, 0.f, 1.12f, 3.5f, 1);
-    Check(Resolve({TEXT("Item.Slash.LongBlade"), TEXT("Item.Slash.Counterweight")}), 420.f, 65.f, 0.f, 0.96f, 4.3f, 2);
+    Check(Basic, 250.f, 100.f, 0.f, 0.8f, 1.17f, 2);
+    Check(Resolve({TEXT("Item.Slash.WideBlade"), TEXT("Item.Slash.Reach")}), 220.f, 175.f, 0.f, 0.6336f, 1.17f, 2);
+    Check(Resolve({TEXT("Item.Slash.LongBlade"), TEXT("Item.Slash.FangSeal")}), 350.f, 39.f, 0.f, 1.12f, 1.17f, 1);
+    Check(Resolve({TEXT("Item.Slash.LongBlade"), TEXT("Item.Slash.Counterweight")}), 420.f, 65.f, 0.f, 0.96f, 1.97f, 2);
     const FCombatRoundSkill Circle = Resolve({TEXT("Item.Slash.Mill"), TEXT("Item.Slash.Counterweight"), TEXT("Item.Slash.Reach")});
-    Check(Circle, 300.f, 360.f, 0.f, 0.6336f, 4.3f, 2);
+    Check(Circle, 300.f, 360.f, 0.f, 0.6336f, 1.97f, 2);
     const FCombatRoundSkill Line = Resolve({TEXT("Item.Slash.Furrow"), TEXT("Item.Slash.Reach")});
-    Check(Line, 500.f, 0.f, 160.f, 0.88f, 3.5f, 2);
+    Check(Line, 500.f, 0.f, 160.f, 0.88f, 1.17f, 2);
     const FCombatRoundSkill Wind = Resolve({TEXT("Item.Slash.WindEdge"), TEXT("Item.Slash.Counterweight"), TEXT("Item.Slash.FangSeal")});
-    Check(Wind, 500.f, 0.f, 24.f, 0.64f, 3.5f, 2);
+    Check(Wind, 500.f, 0.f, 24.f, 0.64f, 1.17f, 2);
     TestTrue(TEXT("검기는 원본 힘 산식 사용"), Wind.Variant.OriginalTags.HasTag(ProjectACombatTags::Skill_Attack_Melee));
     TestFalse(TEXT("검기는 근접 반격에서 제외"), Wind.EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Melee));
     TestEqual(TEXT("검기 관통"), Wind.Variant.PierceCount, 1);

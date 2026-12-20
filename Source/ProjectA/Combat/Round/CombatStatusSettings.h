@@ -68,7 +68,7 @@ public:
     // Used when a skill has no SKILL_COOLDOWNS row.
     // SKILL_COOLDOWNS에 행이 없는 스킬에 사용합니다.
     UPROPERTY(Config, EditAnywhere, Category = "Auto Battle", meta = (ClampMin = "0.1", ClampMax = "60.0"))
-    float DefaultSkillCooldownSeconds = 3.f;
+    float DefaultSkillCooldownSeconds = 1.f;
 
     // One status pulse replaces the former round boundary for burn, poison and durations.
     // 상태 펄스 1회가 화상·중독·지속시간의 기존 라운드 경계를 대신합니다.

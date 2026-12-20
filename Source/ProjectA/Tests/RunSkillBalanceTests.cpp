@@ -1,6 +1,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "Combat/Round/CombatRoundTypes.h"
+#include "Combat/Round/CombatStatusSettings.h"
 #include "DataAsset/RunWeaponSkillRulesDataAsset.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunSaveGame.h"
@@ -10,6 +12,21 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "UObject/StrongObjectPtr.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunSkillCooldownTest, "ProjectA.Run.SkillBalance.StrikeAndDefaultCooldown", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunSkillCooldownTest::RunTest(const FString& Parameters)
+{
+    FText Error;
+    FCombatRoundSkill Skill;
+    const float DefaultSeconds = GetDefault<UProjectAAutoBattleSettings>()->DefaultSkillCooldownSeconds;
+    const FPrimaryAssetId Strike(TEXT("SkillDefinitionDataAsset"), TEXT("DA_MeleeAttack"));
+    if (!TestTrue(TEXT("타격의 쿨타임 표 적용"), RunSkillBalance::ApplyCurrentCooldown(Strike, 2.f, Skill, Error))) return false;
+    TestEqual(TEXT("개별 타격 쿨타임"), Skill.CooldownSeconds, 1.f);
+    if (!TestTrue(TEXT("미등록 스킬의 기본 쿨타임 적용"), RunSkillBalance::ApplyCurrentCooldown(FPrimaryAssetId(), DefaultSeconds, Skill, Error))) return false;
+    TestEqual(TEXT("기본 쿨타임"), Skill.CooldownSeconds, 1.f);
+    return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunSkillBalanceCsvTest, "ProjectA.Run.SkillBalance.CsvAtomicityAndFrozenSave", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

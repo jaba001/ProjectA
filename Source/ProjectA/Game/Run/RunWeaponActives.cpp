@@ -430,6 +430,13 @@ bool RunWeaponActives::AppendTags(FName ItemId, FGameplayTagContainer& Tags)
     return true;
 }
 
+float RunWeaponActives::GetChargeSeconds(FGameplayTag Tag, float DefaultSeconds)
+{
+    const auto& Catalog = RunWeaponActivesInternal::GetCatalog();
+    const auto* Action = Catalog.bLoaded ? Catalog.Actions.Find(Tag) : nullptr;
+    return Action ? Action->Charge : DefaultSeconds;
+}
+
 void RunWeaponActives::CollectPresentationAssets(const FGameplayTagContainer& Tags, TArray<FSoftObjectPath>& Assets)
 {
     using namespace RunWeaponActivesInternal;
