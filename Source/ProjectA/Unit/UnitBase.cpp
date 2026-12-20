@@ -27,6 +27,7 @@
 #include "Controller/UnitAIController.h"
 #include "AbilitySystemComponent.h"
 #include "Net/UnrealNetwork.h"
+#include "TimerManager.h"
 
 AUnitBase::AUnitBase(const FObjectInitializer& ObjectInitializer)
     : Super(ObjectInitializer.SetDefaultSubobjectClass<UUnitCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
@@ -92,6 +93,7 @@ void AUnitBase::BeginPlay()
 
 void AUnitBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    GetWorldTimerManager().ClearTimer(DeathRagdollTimer);
     StopRoundCastMontage();
     if (HasAuthority())
     {
@@ -476,11 +478,8 @@ bool AUnitBase::ReviveForDebug(ACombatGridTile* Tile)
     // Stop ragdoll simulation before reconnecting the original mesh and restoring its animation state.
     // 기존 메시를 다시 연결하고 애니메이션 상태를 복원하기 전에 래그돌 시뮬레이션을 중지합니다.
     StopRoundCastMontage(0.f);
-    UnitMesh->SetAllPhysicsLinearVelocity(FVector::ZeroVector);
-    UnitMesh->SetAllPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
-    UnitMesh->SetAllBodiesSimulatePhysics(false);
-    UnitMesh->SetSimulatePhysics(false);
-    UnitMesh->SetAllBodiesPhysicsBlendWeight(0.f);
+    GetWorldTimerManager().ClearTimer(DeathRagdollTimer);
+    if (UnitMesh->IsAnySimulatingPhysics()) StopDeathRagdoll();
     SetActorLocationAndRotation(Location, DefaultBattleRotation, false, nullptr, ETeleportType::TeleportPhysics);
     UnitMesh->AttachToComponent(Capsule, FAttachmentTransformRules::KeepRelativeTransform);
     UnitMesh->SetRelativeTransform(DebugAliveMeshTransform, false, nullptr, ETeleportType::TeleportPhysics);
@@ -505,6 +504,8 @@ bool AUnitBase::ReviveForDebug(ACombatGridTile* Tile)
     AbilitySystem->SetNumericAttributeBase(UAS_Unit::GetShieldAttribute(), 0.f);
     RestoreFullMP();
     SetCurrentTile(Tile);
+    UnitMesh->bPauseAnims = bDebugAliveAnimsPaused;
+    UnitMesh->SetComponentTickEnabled(bDebugAliveMeshTickEnabled);
     UnitMesh->InitAnim(true);
     RefreshSkillPresentation();
     ForceNetUpdate();
@@ -533,6 +534,8 @@ void AUnitBase::ApplyDeathPresentation()
         DebugAliveMeshObjectType = GetMesh()->GetCollisionObjectType();
         DebugAliveMeshCollisionResponses = GetMesh()->GetCollisionResponseToChannels();
         DebugAliveMeshCollisionEnabled = GetMesh()->GetCollisionEnabled();
+        bDebugAliveMeshTickEnabled = GetMesh()->IsComponentTickEnabled();
+        bDebugAliveAnimsPaused = GetMesh()->bPauseAnims;
         DebugAliveCapsuleCollisionProfile = GetCapsuleComponent()->GetCollisionProfileName();
         DebugAliveCapsuleObjectType = GetCapsuleComponent()->GetCollisionObjectType();
         DebugAliveCapsuleCollisionResponses = GetCapsuleComponent()->GetCollisionResponseToChannels();
@@ -544,12 +547,38 @@ void AUnitBase::ApplyDeathPresentation()
     GetCharacterMovement()->DisableMovement();
     SetRoundMovementVelocity(FVector::ZeroVector);
     GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    GetMesh()->bPauseAnims = true;
     GetMesh()->SetCollisionProfileName(TEXT("Ragdoll"));
+    // Keep floor and wall contacts without letting overlapping physics bodies push the corpse.
+    // 바닥과 벽 충돌은 유지하고 겹친 물리 바디가 시체를 밀지 못하게 합니다.
+    GetMesh()->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
     GetMesh()->SetAllBodiesSimulatePhysics(true);
     // Add the launch velocity to every body so limbs move with the pelvis instead of being dragged.
     // 팔다리가 골반에 끌려가지 않도록 모든 바디에 같은 발사 속도를 더합니다.
     GetMesh()->WakeAllRigidBodies();
     GetMesh()->SetAllPhysicsLinearVelocity(DeathImpulse, true);
+
+    // Allow the launch arc and one second of settling even if the solver never puts every body to sleep.
+    // 모든 바디가 수면 상태에 들지 않아도 발사 궤적과 착지 후 1초의 여유를 두고 멈춥니다.
+    const float Gravity = -GetWorld()->GetGravityZ();
+    const float FlightSeconds = Gravity > UE_KINDA_SMALL_NUMBER ? 2.f * FMath::Max(0.f, static_cast<float>(DeathImpulse.Z)) / Gravity : 0.f;
+    GetWorldTimerManager().SetTimer(DeathRagdollTimer, this, &AUnitBase::StopDeathRagdoll, FlightSeconds + 1.f, false);
+}
+
+void AUnitBase::StopDeathRagdoll()
+{
+    USkeletalMeshComponent* UnitMesh = GetMesh();
+    if (!bIsDead || !IsValid(UnitMesh)) return;
+
+    // Keep the last post-physics pose instead of evaluating the living animation again.
+    // 생전 애니메이션을 다시 평가하지 않도록 마지막 물리 계산이 반영된 자세를 고정합니다.
+    UnitMesh->SetComponentTickEnabled(false);
+    UnitMesh->SetAllPhysicsLinearVelocity(FVector::ZeroVector);
+    UnitMesh->SetAllPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+    UnitMesh->SetAllBodiesSimulatePhysics(false);
+    UnitMesh->SetSimulatePhysics(false);
+    UnitMesh->SetAllBodiesPhysicsBlendWeight(0.f);
+    UnitMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 }
 
 void AUnitBase::CancelCurrentAction()

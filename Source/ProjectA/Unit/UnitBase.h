@@ -181,6 +181,8 @@ protected:
     void OnRep_Death();
 
     void ApplyDeathPresentation();
+    void StopDeathRagdoll();
+    FTimerHandle DeathRagdollTimer;
     bool bDeathPresentationApplied = false;
 
     // Keep the pre-ragdoll presentation only for reviving this actor in the standalone debug arena.
@@ -194,6 +196,8 @@ protected:
     ECollisionChannel DebugAliveCapsuleObjectType = ECC_Pawn;
     ECollisionEnabled::Type DebugAliveMeshCollisionEnabled = ECollisionEnabled::NoCollision;
     ECollisionEnabled::Type DebugAliveCapsuleCollisionEnabled = ECollisionEnabled::NoCollision;
+    bool bDebugAliveMeshTickEnabled = false;
+    bool bDebugAliveAnimsPaused = false;
     bool bHasDebugAlivePresentation = false;
 
     // Spawn rotation captured in BeginPlay and restored when a debug ally is revived.

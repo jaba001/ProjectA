@@ -5,6 +5,7 @@
 #include "RunEncounterPIEHelpers.h"
 #include "TodoReviewWindowPlacement.h"
 #include "Algo/AllOf.h"
+#include "Algo/Compare.h"
 #include "Animation/AnimMontage.h"
 #include "AbilitySystemComponent.h"
 #include "Combat/CombatManager.h"
@@ -20,6 +21,7 @@
 #include "Grid/Combat/CombatGridManager.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Game/GameModes/CombatDebugGameMode.h"
 #include "Game/GameModes/GameplayGameModeBase.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentRules.h"
@@ -804,6 +806,81 @@ bool FRunRoundSwordActiveTest::RunTest(const FString& Parameters)
 {
     ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/User_JeHoon/LEVEL/Core/Town")));
     FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<ProjectARunRoundTests::FRunRoundPIE>(this, 1, ProjectARunRoundTests::FRunRoundPIE::EGoal::SwordHit));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatDeathRagdollPIETest, "ProjectA.Combat.DeathRagdollPIE", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatDeathRagdollPIETest::RunTest(const FString& Parameters)
+{
+    if (!TestFalse(TEXT("기존 PIE 세션이 없어야 한다"), GEditor->IsPlaySessionInProgress())) return false;
+    TStrongObjectPtr<ULevelEditorPlaySettings> Settings(NewObject<ULevelEditorPlaySettings>());
+    Settings->SetPlayNetMode(PIE_Standalone);
+    Settings->SetPlayNumberOfClients(1);
+    Settings->SetRunUnderOneProcess(true);
+    Settings->bLaunchSeparateServer = false;
+    if (!TodoReviewWindowPlacement::Configure(this, Settings.Get())) return false;
+    FRequestPlaySessionParams Params;
+    Params.EditorPlaySettings = Settings.Get();
+    Params.SessionDestination = EPlaySessionDestinationType::InProcess;
+    Params.WorldType = EPlaySessionWorldType::PlayInEditor;
+    Params.bAllowOnlineSubsystem = false;
+    Params.GlobalMapOverride = TEXT("/Game/User_JeHoon/LEVEL/Development/DebugCombat");
+    GEditor->RequestPlaySession(Params);
+
+    // Sample the actual ragdoll in game time, including another second after it settles.
+    // 게임 시간 기준으로 실제 래그돌이 멈춘 뒤 1초 더 지나도 자세를 유지하는지 확인합니다.
+    auto CheckDeath = [this, Settings, DeathTime = -1.0, Start = FVector::ZeroVector, Pose = TArray<FTransform>(), Fallen = FTransform::Identity]() mutable
+    {
+        UWorld* World = GEditor->PlayWorld;
+        ACombatDebugGameMode* Mode = World ? World->GetAuthGameMode<ACombatDebugGameMode>() : nullptr;
+        ACombatManager* Combat = Mode ? Mode->GetCombatManager() : nullptr;
+        if (!Combat
+            || !Combat->GetRoundCoordinator()
+            || Combat->GetRegisteredUnits().Num() != 2
+            || World->GetTimeSeconds() < 0.75) return false;
+        AUnitBase* Ally = Combat->GetRegisteredUnits()[0];
+        AUnitBase* Enemy = Combat->GetRegisteredUnits()[1];
+        if (Ally->GetTeam() == ETeam::Enemy) Swap(Ally, Enemy);
+        USkeletalMeshComponent* Mesh = Ally->GetMesh();
+        const FVector Pelvis = Mesh->GetSocketLocation(TEXT("pelvis"));
+        if (DeathTime < 0.0)
+        {
+            if (!TestTrue(TEXT("전사 골반을 추적할 수 있다"), Mesh->DoesSocketExist(TEXT("pelvis")))) return true;
+            DeathTime = World->GetTimeSeconds();
+            Start = Pelvis;
+            Ally->Die(Enemy);
+            TestTrue(TEXT("사망 시 래그돌 물리가 시작된다"), Mesh->IsAnySimulatingPhysics());
+            TestTrue(TEXT("래그돌끼리 서로 밀지 않는다"), Mesh->GetCollisionResponseToChannel(ECC_PhysicsBody) == ECR_Ignore);
+            TestTrue(TEXT("처치자의 반대 방향으로 튕긴다"), FVector::DotProduct(Ally->DeathImpulse, Ally->GetActorLocation() - Enemy->GetActorLocation()) > 0.0);
+            return false;
+        }
+        const double Age = World->GetTimeSeconds() - DeathTime;
+        if (Age < 2.5) return false;
+        if (Pose.IsEmpty())
+        {
+            Fallen = Mesh->GetComponentTransform();
+            Pose = Mesh->GetComponentSpaceTransforms();
+            AddInfo(FString::Printf(TEXT("골반 위치 %s → %s"), *Start.ToString(), *Pelvis.ToString()));
+            TestTrue(TEXT("충격으로 밀려나 바닥에 쓰러진다"), FVector::Dist2D(Start, Pelvis) > 30.0 && FMath::IsWithin(Pelvis.Z, 0.0, Start.Z - 30.0));
+            TestFalse(TEXT("쓰러진 뒤 물리 시뮬레이션이 끝난다"), Mesh->IsAnySimulatingPhysics());
+            TestTrue(TEXT("시체와 추가 충돌이 없다"), Mesh->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+            return false;
+        }
+        if (Age < 3.5) return false;
+        TestTrue(TEXT("시체의 위치와 회전이 고정된다"), Fallen.Equals(Mesh->GetComponentTransform()));
+        const auto SameBone = [](const FTransform& A, const FTransform& B) { return A.Equals(B); };
+        TestTrue(TEXT("마지막 자세에서 모든 본이 멈춘다"), Algo::Compare(Pose, Mesh->GetComponentSpaceTransforms(), SameBone));
+        FText Error;
+        const bool bRevived = Combat->GetRoundCoordinator()->ReviveDebugUnit(World->GetFirstPlayerController(), Ally->UnitIndex, Error);
+        if (!TestTrue(TEXT("디버그 부활 성공 ") + Error.ToString(), bRevived)) return true;
+        TestTrue(TEXT("부활하면 애니메이션이 다시 동작한다"), Mesh->IsComponentTickEnabled()
+            && Mesh->GetAnimInstance()
+            && !Mesh->bPauseAnims);
+        return true;
+    };
+    ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand(MoveTemp(CheckDeath), [this]() { AddError(TEXT("사망 물리 PIE 시간 초과")); return true; }, 45.f));
+    ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
     return true;
 }
 
