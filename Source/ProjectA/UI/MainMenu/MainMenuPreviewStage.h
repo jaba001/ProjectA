@@ -19,6 +19,7 @@ class PROJECTA_API AMainMenuPreviewStage : public AActor
 public:
     AMainMenuPreviewStage();
     virtual void Tick(float DeltaSeconds) override;
+    virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
 
     // Replaces the preview actor assigned to one slot using the configured class map.
     // 설정된 클래스 맵을 사용해 한 슬롯의 프리뷰 액터를 교체합니다.
@@ -60,6 +61,14 @@ protected:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "MainMenu|Preview|Camera", meta = (ClampMin = "0.1", UIMin = "0.5", UIMax = "2.0"))
     float FocusedCameraDistanceScale = 1.15f;
 
+    // Keep the face in focus at portrait distance and soften the wheat behind the full body.
+    // 얼굴을 확대할 때는 이목구비에 초점을 유지하고 전신에서는 뒤쪽 밀밭을 부드럽게 흐립니다.
+    UPROPERTY(EditAnywhere, Category = "MainMenu|Preview|Camera", meta = (ClampMin = "1.0", ClampMax = "32.0"))
+    float BodyFStop = 1.25f;
+
+    UPROPERTY(EditAnywhere, Category = "MainMenu|Preview|Camera", meta = (ClampMin = "1.0", ClampMax = "32.0"))
+    float PortraitFStop = 2.2f;
+
     // Preview actor spawn anchors for party slots zero through three.
     // 파티 슬롯 0부터 3까지의 프리뷰 액터 스폰 앵커입니다.
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "MainMenu|Preview")
@@ -95,6 +104,7 @@ private:
     bool bOverviewCameraFitInvalidated = true;
 
     int32 FocusedSlot = INDEX_NONE;
+    float SubjectDistance = 0.0f;
     bool bFaceZoom = false;
     FTransform UnfocusedCameraTransform;
     float UnfocusedFieldOfView = 90.0f;

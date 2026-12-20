@@ -308,7 +308,7 @@ public:
                     }
                     if (PreviewCaptureStage == 1)
                     {
-                        if (!bFlowOnly && !ReviewPreviewRatios(Menu, World)) return bPreviewGeometryFailed || ViewportPreparation.HasFailed();
+                        if (!bFlowOnly && !ReviewPreviewRatios(Creation, Menu, World)) return bPreviewGeometryFailed || ViewportPreparation.HasFailed();
                         PreviewWorldStart = World->GetTimeSeconds();
                         const float ScreenBottom = Creation->GetCachedGeometry().LocalToAbsolute(Creation->GetCachedGeometry().GetLocalSize()).Y;
                         for (int32 Index = 0; Index < 4; ++Index)
@@ -910,11 +910,40 @@ private:
             && Cycle(TEXT("Helmet"), Expected.HelmetId);
     }
 
+    bool CheckPreviewFocus(AMainMenuPlayerController* Menu, const FVector& Subject)
+    {
+        const FMinimalViewInfo& View = Menu->PlayerCameraManager->GetCameraCacheView();
+        const FPostProcessSettings& Settings = View.PostProcessSettings;
+        const double Depth = FVector::DotProduct(Subject - View.Location, View.Rotation.Vector());
+        // Allow the idle animation to move slightly after the camera settles.
+        // 카메라가 자리 잡은 뒤 대기 애니메이션으로 생기는 작은 움직임을 허용합니다.
+        return Require(View.PostProcessBlendWeight > 0.f && Settings.bOverride_DepthOfFieldFocalDistance && Settings.bOverride_DepthOfFieldFstop &&
+            FMath::IsNearlyEqual(Depth, static_cast<double>(Settings.DepthOfFieldFocalDistance), 5.0), TEXT("편집 카메라 초점이 선택한 캐릭터의 깊이에 맞는다."));
+    }
+
+    bool CheckFullBody(AMainMenuPlayerController* Menu)
+    {
+        AActor* Actor = Menu->GetPreviewStage()->GetPreviewActorForSlot(0);
+        const USkeletalMeshComponent* Mesh = Actor ? Actor->FindComponentByClass<USkeletalMeshComponent>() : nullptr;
+        if (!Require(Mesh != nullptr, TEXT("전신 보기에서 선택한 몸체가 있다."))) return false;
+        const FVector Center = Mesh->Bounds.Origin;
+        const FVector Extent = FVector::UpVector * Mesh->Bounds.BoxExtent.Z;
+        FVector2D Top = FVector2D::ZeroVector;
+        FVector2D Bottom = FVector2D::ZeroVector;
+        int32 Width = 0;
+        int32 Height = 0;
+        Menu->GetViewportSize(Width, Height);
+        const bool bProjected = Menu->ProjectWorldLocationToScreen(Center + Extent, Top, true) && Menu->ProjectWorldLocationToScreen(Center - Extent, Bottom, true);
+        return CheckPreviewFocus(Menu, Center) && Require(bProjected && Top.Y >= 0 && Bottom.Y <= Height &&
+            Top.X > 0 && Top.X < Width * 0.5, TEXT("편집 패널 왼쪽에 머리부터 발까지 전신이 들어온다."));
+    }
+
     bool CheckPortrait(AMainMenuPlayerController* Menu, const TCHAR* FileName)
     {
         if (bFlowOnly) return true;
         USkeletalMeshComponent* Leader = Menu->GetPreviewStage()->GetPreviewActorForSlot(0)->FindComponentByClass<USkeletalMeshComponent>();
         const FVector Head = Leader->GetSocketLocation(TEXT("head"));
+        if (!CheckPreviewFocus(Menu, Head)) return false;
         FVector2D Screen;
         int32 Width = 0;
         int32 Height = 0;
@@ -1049,6 +1078,7 @@ private:
                 if (!bFlowOnly)
                 {
                     FullBodyCameraLocation = Menu->PlayerCameraManager->GetCameraLocation();
+                    if (!CheckFullBody(Menu)) return Fail();
                     if (BodyReviewStage == 1 && !Capture(TEXT("00-BodyFemaleDraft.png"))) return Fail();
                 }
                 Zoom->OnClicked.Broadcast();
@@ -1162,13 +1192,22 @@ private:
         return bMatchesComponent && PreviewCameraStableFrames >= 5 && World->GetTimeSeconds() - PreviewCameraStableWorldStart >= 0.15f;
     }
 
-    bool ReviewPreviewRatios(AMainMenuPlayerController* Menu, UWorld* World)
+    bool ReviewPreviewRatios(UCharacterCreationWidget* Creation, AMainMenuPlayerController* Menu, UWorld* World)
     {
         const FIntPoint Sizes[] = {FIntPoint(1280, 720), FIntPoint(1680, 720), FIntPoint(1024, 768), FIntPoint(1280, 720)};
         const TCHAR* Filenames[] = {TEXT("00-FourPreviews.png"), TEXT("00-FourPreviews-21x9.png"), TEXT("00-FourPreviews-4x3.png"), TEXT("00-FourPreviews-Restored16x9.png")};
         if (PreviewRatioIndex >= UE_ARRAY_COUNT(Sizes)) return true;
         const FIntPoint Size = Sizes[PreviewRatioIndex];
         if (!ViewportPreparation.Update(Test, World, Size) || !WaitForPreviewCamera(Menu, World)) return false;
+        if (bReviewingFullBody)
+        {
+            bPreviewGeometryFailed = !CheckFullBody(Menu);
+            Creation->CloseSlotDetails();
+            bReviewingFullBody = false;
+            ++PreviewRatioIndex;
+            ResetPreviewCameraObservation();
+            return false;
+        }
         if (!ReviewPartyBounds(Menu, World, Size, TEXT("ratio")))
         {
             bPreviewGeometryFailed = true;
@@ -1180,13 +1219,22 @@ private:
             bPreviewGeometryFailed = true;
             return false;
         }
-        ++PreviewRatioIndex;
+        // Check the editor at each aspect ratio and finish on the restored party overview.
+        // 각 화면 비율에서 편집 구도를 검사하고 마지막에는 복원된 파티 전경으로 마칩니다.
+        if (PreviewRatioIndex + 1 < UE_ARRAY_COUNT(Sizes))
+        {
+            Creation->ShowSlotDetails(0, true);
+            bReviewingFullBody = true;
+        }
+        else ++PreviewRatioIndex;
         ResetPreviewCameraObservation();
         return false;
     }
 
     bool ReviewPartyBounds(AMainMenuPlayerController* Menu, UWorld* World, FIntPoint Size, const TCHAR* Phase)
     {
+        const FPostProcessSettings& Settings = Menu->PlayerCameraManager->GetCameraCacheView().PostProcessSettings;
+        if (!Require(!Settings.bOverride_DepthOfFieldFocalDistance && !Settings.bOverride_DepthOfFieldFstop, TEXT("파티 전경에 편집용 초점과 조리개 설정이 남지 않는다."))) return false;
         for (int32 Index = 0; Index < 4; ++Index)
         {
             AActor* Actor = Menu->GetPreviewStage()->GetPreviewActorForSlot(Index);
@@ -1273,6 +1321,7 @@ private:
     int32 PreviewAnimationWraps[4] = {};
     float PreviewWorldStart = 0.f;
     int32 PreviewRatioIndex = 0;
+    bool bReviewingFullBody = false;
     bool bPreviewGeometryFailed = false;
     bool bPreviewCameraObserved = false;
     int32 PreviewCameraStableFrames = 0;

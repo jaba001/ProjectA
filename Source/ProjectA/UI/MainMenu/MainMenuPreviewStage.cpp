@@ -126,6 +126,21 @@ void AMainMenuPreviewStage::Tick(float DeltaSeconds)
     PreviewCamera->SetWorldLocation(Center + (OverviewCameraTransform.GetLocation() - Center) * OverviewCameraDistanceScale);
 }
 
+void AMainMenuPreviewStage::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
+{
+    Super::CalcCamera(DeltaTime, OutResult);
+    if (!GetPreviewActorForSlot(FocusedSlot) || SubjectDistance <= 0.0f) return;
+
+    // Override only the current view so the party overview retains the camera's authored settings.
+    // 현재 시점에만 적용해 파티 편성으로 돌아가면 카메라의 원래 설정을 사용합니다.
+    OutResult.AspectRatioAxisConstraint = AspectRatio_MaintainYFOV;
+    FPostProcessSettings& Settings = OutResult.PostProcessSettings;
+    Settings.bOverride_DepthOfFieldFocalDistance = true;
+    Settings.DepthOfFieldFocalDistance = SubjectDistance;
+    Settings.bOverride_DepthOfFieldFstop = true;
+    Settings.DepthOfFieldFstop = bFaceZoom ? PortraitFStop : BodyFStop;
+}
+
 void AMainMenuPreviewStage::InvalidateOverviewCameraFit()
 {
     bOverviewCameraFitInvalidated = true;
@@ -278,10 +293,11 @@ void AMainMenuPreviewStage::RefreshPreviewFocus()
     const FVector Forward = Rotation.Vector();
     const FVector Right = FRotationMatrix(Rotation).GetUnitAxis(EAxis::Y);
     const float HorizontalTangent = FMath::Tan(FMath::DegreesToRadians(MainMenuPreviewStageConstants::FocusedFieldOfView * 0.5f));
-    const float Distance = HalfHeight * FMath::Max(0.1f, FocusedCameraDistanceScale) * Aspect / HorizontalTangent;
-    // Leave the right side of the view available for the character editor panel.
-    // 화면 오른쪽은 캐릭터 편집 패널을 위해 비워 둡니다.
-    PreviewCamera->SetWorldLocationAndRotation(Center - Forward * Distance + Right * Distance * HorizontalTangent * 0.38f, Rotation);
+    // Maintain vertical framing at the authored lens aspect. Only the panel offset depends on viewport width.
+    // 카메라에 설정된 비율로 세로 구도를 유지하고 패널용 가로 여백만 화면 너비에 맞춥니다.
+    const float FrameHalfHeight = HalfHeight * FMath::Max(0.1f, FocusedCameraDistanceScale);
+    SubjectDistance = FrameHalfHeight * PreviewCamera->AspectRatio / HorizontalTangent;
+    PreviewCamera->SetWorldLocationAndRotation(Center - Forward * SubjectDistance + Right * FrameHalfHeight * Aspect * 0.38f, Rotation);
     PreviewCamera->SetFieldOfView(MainMenuPreviewStageConstants::FocusedFieldOfView);
 }
 
