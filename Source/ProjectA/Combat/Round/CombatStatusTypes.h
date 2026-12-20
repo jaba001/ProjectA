@@ -14,8 +14,8 @@ struct PROJECTA_API FCombatStatusApplication
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Status", meta = (Categories = "Status"))
     FGameplayTag Status;
 
-    // Burn, poison, bleeding, chill and shock use the value; freeze, stun and confusion ignore it.
-    // 화상·중독·출혈·냉각·감전은 수치를 사용하며 빙결·스턴·혼란은 무시합니다.
+    // Burn, poison, bleeding, chill and shock use the value; freeze and stun ignore it.
+    // 화상·중독·출혈·냉각·감전은 수치를 사용하며 빙결·스턴은 무시합니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Status", meta = (ClampMin = "1", ClampMax = "9999"))
     int32 Value = 1;
 };
@@ -30,8 +30,8 @@ struct PROJECTA_API FCombatStatusEntry
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame, Category = "Status")
     FGameplayTag Status;
 
-    // Strength of burn, poison, bleeding, chill and shock. Freeze and confusion keep 1, or 2 while an active entry also covers the next boundary.
-    // 화상·중독·출혈·냉각·감전의 세기입니다. 빙결·혼란은 1이며, 발동 중인 항목이 다음 경계까지 이어질 때만 2입니다.
+    // Strength of burn, poison, bleeding, chill and shock. Freeze keeps 1, or 2 while an active entry also covers the next boundary.
+    // 화상·중독·출혈·냉각·감전의 세기입니다. 빙결은 1이며, 발동 중인 항목이 다음 경계까지 이어질 때만 2입니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame, Category = "Status")
     int32 Value = 0;
 

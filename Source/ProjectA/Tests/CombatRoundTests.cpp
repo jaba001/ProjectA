@@ -2731,30 +2731,27 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundDebugStatusReadyTest, "ProjectA.Com
 bool FCombatRoundDebugStatusReadyTest::RunTest(const FString& Parameters)
 {
     using namespace CombatRoundTests;
-    for (const FGameplayTag& Status : {ProjectACombatTags::Status_Frozen.GetTag(), ProjectACombatTags::Status_Confused.GetTag()})
-    {
-        FFixture Fixture;
-        FCombatRoundSkill Attack;
-        Attack.Kind = ECombatRoundSkillKind::GroundAttack;
-        Attack.Approach = ECombatRoundApproach::None;
-        Attack.HitRange = 1000.f;
-        Attack.Power = 1.f;
-        Attack.StatusApplications.AddDefaulted_GetRef().Status = Status;
-        if (!TestTrue(TEXT("상태 이상 공격을 하는 디버그 전투 시작"), Fixture.EnableDebugWorld() && Fixture.InitializeUnconfiguredCombat(&Attack))) return false;
-        const FCombatRoundView& View = Fixture.Round->GetView();
-        const int32 InitialRound = View.RoundNumber;
-        if (!TestTrue(TEXT("적의 공격 후 다음 계획 단계 진입"), Fixture.Ready(0) && Fixture.AdvanceUntilNextRound(InitialRound))) return false;
-        const FCombatRoundUnitView Locked = View.Units[0];
-        if (!TestTrue(TEXT("빙결 또는 혼란으로 첫 아군의 계획 고정"), Locked.bReady && CombatStatusRules::IsActiveThisRound(Locked.Statuses, Status))) return false;
-        ACombatGridTile* Tile = Fixture.Round->FindDebugSpawnTile(false);
-        if (!TestNotNull(TEXT("아군의 빈 배치 위치"), Tile)) return false;
-        AUnitBase* Ally = Fixture.AddUnit(Tile->GridCoord, ETeam::Player, APlayerUnit::StaticClass());
-        if (!TestTrue(TEXT("새 아군에 스킬 부여"), Ally && Fixture.GiveFixtureSkills(Ally))) return false;
-        if (!TestTrue(TEXT("계획 도중 아군 추가"), Fixture.Round->AddDebugUnit(Fixture.Controllers[0], Ally, Fixture.Error))) return false;
-        TestTrue(TEXT("고정 명령과 준비 상태 유지"), View.Units[0].bReady && SameCommand(View.Units[0].Command, Locked.Command));
-        TestFalse(TEXT("새 아군은 준비 대기"), View.Units.Last().bReady);
-        TestTrue(TEXT("새 아군의 준비로 전투 실행"), Fixture.Ready(0) && View.Phase == ECombatRoundPhase::Resolving);
-    }
+    FFixture Fixture;
+    FCombatRoundSkill Attack;
+    Attack.Kind = ECombatRoundSkillKind::GroundAttack;
+    Attack.Approach = ECombatRoundApproach::None;
+    Attack.HitRange = 1000.f;
+    Attack.Power = 1.f;
+    Attack.StatusApplications.AddDefaulted_GetRef().Status = ProjectACombatTags::Status_Frozen;
+    if (!TestTrue(TEXT("상태 이상 공격을 하는 디버그 전투 시작"), Fixture.EnableDebugWorld() && Fixture.InitializeUnconfiguredCombat(&Attack))) return false;
+    const FCombatRoundView& View = Fixture.Round->GetView();
+    const int32 InitialRound = View.RoundNumber;
+    if (!TestTrue(TEXT("적의 공격 후 다음 계획 단계 진입"), Fixture.Ready(0) && Fixture.AdvanceUntilNextRound(InitialRound))) return false;
+    const FCombatRoundUnitView Locked = View.Units[0];
+    if (!TestTrue(TEXT("빙결로 첫 아군의 계획 고정"), Locked.bReady && CombatStatusRules::IsFrozen(Locked.Statuses))) return false;
+    ACombatGridTile* Tile = Fixture.Round->FindDebugSpawnTile(false);
+    if (!TestNotNull(TEXT("아군의 빈 배치 위치"), Tile)) return false;
+    AUnitBase* Ally = Fixture.AddUnit(Tile->GridCoord, ETeam::Player, APlayerUnit::StaticClass());
+    if (!TestTrue(TEXT("새 아군에 스킬 부여"), Ally && Fixture.GiveFixtureSkills(Ally))) return false;
+    if (!TestTrue(TEXT("계획 도중 아군 추가"), Fixture.Round->AddDebugUnit(Fixture.Controllers[0], Ally, Fixture.Error))) return false;
+    TestTrue(TEXT("고정 명령과 준비 상태 유지"), View.Units[0].bReady && SameCommand(View.Units[0].Command, Locked.Command));
+    TestFalse(TEXT("새 아군은 준비 대기"), View.Units.Last().bReady);
+    TestTrue(TEXT("새 아군의 준비로 전투 실행"), Fixture.Ready(0) && View.Phase == ECombatRoundPhase::Resolving);
     return true;
 }
 
@@ -3573,7 +3570,7 @@ bool FCombatRoundAutoBattleRefreezeTest::RunTest(const FString& Parameters)
         const FCombatRoundUnitView& Entry = View.Units[TargetIndex];
         const int32 Window = View.RoundNumber - FirstRound;
         const bool bHasFreeze = CombatStatusRules::Has(Entry.Statuses, ProjectACombatTags::Status_Frozen);
-        const bool bFrozen = CombatStatusRules::IsActiveThisRound(Entry.Statuses, ProjectACombatTags::Status_Frozen);
+        const bool bFrozen = CombatStatusRules::IsFrozen(Entry.Statuses);
         const bool bReserved = bHasFreeze && !bFrozen;
         const bool bInFrozenWindows = Window == 1 || Window == 2;
         const float HP = Target->GetAttributeSet()->GetHP();

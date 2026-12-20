@@ -28,7 +28,6 @@
 "SkillDefinitionDataAsset:DA_DrGame_LinkChainVFX_Link_Fire","화염 연결","Status.Burning","5","잠정값"
 "SkillDefinitionDataAsset:DA_DrGame_LinkChainVFX_Link_Magic","마력 연결","Status.Poisoned","6","잠정값"
 "SkillDefinitionDataAsset:DA_DrGame_ProjectileHitVFX_AerolithCurved","유성 편린","Status.Burning","4","잠정값"
-"SkillDefinitionDataAsset:DA_DrGame_ProjectileHitVFX_Comet","혜성탄","Status.Confused","1","잠정값"
 "SkillDefinitionDataAsset:DA_DrGame_ProjectileHitVFX_FireBall","불덩이","Status.Burning","2","잠정값"
 "SkillDefinitionDataAsset:DA_DrGame_ProjectileHitVFX_IceCrystal","얼음 결정탄","Status.Chilled","1","잠정값"
 "SkillDefinitionDataAsset:DA_DrGame_ProjectileHitVFX_Iceicle3D","고드름 탄환","Status.Chilled","1","잠정값"

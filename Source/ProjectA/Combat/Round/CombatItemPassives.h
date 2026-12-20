@@ -11,7 +11,6 @@ namespace CombatItemPassives
     using RunItemPassives::FRule;
 
     inline constexpr double FreezeIntervalSeconds = 9.0;
-    inline constexpr double ConfusionIntervalSeconds = 6.0;
     inline constexpr double ControlRecoverySeconds = 3.0;
 
     struct FActivation
@@ -137,7 +136,6 @@ namespace CombatItemPassives
         double WardAt = -1.0;
         double HurtSince = -1.0;
         double FreezeReady = 0.0;
-        double ConfuseReady = 0.0;
         double ControlReady = 0.0;
         double ProtectedUntil = 0.0;
         double MoveEnd = 0.0;

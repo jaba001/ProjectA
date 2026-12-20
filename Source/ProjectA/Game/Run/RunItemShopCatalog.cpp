@@ -426,7 +426,7 @@ bool RunItemShopCatalog::Validate(const FRunItemShopState& State, FText& OutErro
             if (!RunItemRarityProbabilities::GetEligibleShopTags(State, EligibleTags, OutError, WeaponSkillRules, State.Revision > 0 ? &EligibleIndices : nullptr, &ItemIndex)) return false;
         }
         else if (!RunItemRarityProbabilities::GetEligibleIndices(State.Catalog, State.RarityProbabilities, State.ActiveItemQuery, EligibleIndices, OutError,
-            WeaponSkillRules, State.EquipmentSelectionVersion == 1, &ItemIndex)) return false;
+            WeaponSkillRules, State.EquipmentSelectionVersion == 1, &ItemIndex, State.Offers)) return false;
     }
     else
     {

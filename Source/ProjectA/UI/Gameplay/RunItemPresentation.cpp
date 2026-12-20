@@ -373,6 +373,7 @@ FText RunItemPresentation::EquipmentDetails(const FRunItemDefinition& Item)
         const FText Modifier = CombatSkillVariants::ModifierDescription(Tag);
         if (!Modifier.IsEmpty()) Lines.Add(FText::Format(FText::FromString(TEXT("스킬 변형 · {0}")), Modifier));
     }
+    if (Lines.Num() == 1 && Item.Tags.HasTagExact(RunItemCatalog::GetDrawSuspendedTag())) Lines.Add(FText::FromString(TEXT("전투 효과 없음")));
     const bool bTown = Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag());
     const bool bMonster = Item.Tags.HasTag(RunItemCatalog::GetMonsterUniqueTag());
     if (bTown || bMonster)

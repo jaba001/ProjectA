@@ -106,14 +106,19 @@ bool FItemControlWindowTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("빙결 후 공통 제한 중에는 스턴을 막는다"), Apply(Status_Stunned, 7.99));
     TestFalse(TEXT("공통 제한이 끝나도 빙결 자체의 제한을 지킨다"), State.CanFreeze(8.0));
     TestTrue(TEXT("빙결 후 9초 경계에서 다시 적용된다"), Apply(Status_Frozen, 9.0));
-    TestTrue(TEXT("혼란은 빙결과 별도로 적용된다"), Apply(Status_Confused, 9.0));
-    TestFalse(TEXT("혼란을 6초 안에 다시 적용하지 않는다"), Apply(Status_Confused, 14.99));
-    TestTrue(TEXT("혼란을 6초 경계에서 다시 적용한다"), Apply(Status_Confused, 15.0));
     TestTrue(TEXT("빙결 후 공통 제한이 끝나면 스턴을 허용한다"), Apply(Status_Stunned, 17.0));
     TestFalse(TEXT("스턴 후 공통 제한은 냉각으로 인한 빙결도 막는다"), State.CanFreeze(21.99));
     TestTrue(TEXT("스턴 지속시간에 3초를 더한 경계에서 빙결이 가능하다"), State.CanFreeze(22.0));
     TestTrue(TEXT("공통 제한은 화상을 막지 않는다"), Apply(Status_Burning, 21.99));
     TestTrue(TEXT("장비 조건이 없는 스턴의 갱신을 유지한다"), Apply(Status_Stunned, 21.99, false));
+
+    CombatItemPassives::FState Guard;
+    FGameplayTagContainer Tags;
+    RunItemPassives::AppendTags("Armor_Head_Purple_Steadfast", Tags);
+    Guard.Equip(Tags);
+    TestTrue(TEXT("철가면은 빙결을 막지 않는다"), Guard.TryApplyControl(Status_Frozen, true, 0.0, 2.f, 5.f));
+    TestFalse(TEXT("철가면은 처음 허용된 스턴을 차단한다"), Guard.TryApplyControl(Status_Stunned, true, 9.0, 2.f, 5.f));
+    TestTrue(TEXT("두 번째 스턴은 적용된다"), Guard.TryApplyControl(Status_Stunned, true, 10.0, 2.f, 5.f));
     return true;
 }
 

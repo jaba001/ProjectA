@@ -101,11 +101,7 @@ void ACombatRoundCoordinator::ApplyStatusesFromHit(int32 Index, const FCombatRou
         {
             // A blocked current action consumes the freeze; otherwise it reserves the next round.
             // 현재 행동을 막으면 빙결이 소모되고 막을 행동이 없으면 다음 라운드를 예약합니다.
-            if (!TryBlockWaitingAction(Index, FText::FromString(TEXT("빙결: 이번 행동 차단")))) CombatStatusRules::ReserveNextRound(Entry.Statuses, Status);
-        }
-        else if (Status == ProjectACombatTags::Status_Confused)
-        {
-            CombatStatusRules::ReserveNextRound(Entry.Statuses, Status);
+            if (!TryBlockWaitingAction(Index, FText::FromString(TEXT("빙결: 이번 행동 차단")))) CombatStatusRules::ReserveFreeze(Entry.Statuses);
         }
         else
         {
@@ -202,23 +198,13 @@ void ACombatRoundCoordinator::ApplyRoundEndStatuses()
 
 void ACombatRoundCoordinator::PrepareStatusesForPlanning()
 {
-    for (int32 Index = 0; Index < View.Units.Num(); ++Index)
+    for (FCombatRoundUnitView& Entry : View.Units)
     {
-        FCombatRoundUnitView& Entry = View.Units[Index];
-        if (!IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive()) continue;
-        // Freeze wins over confusion in the same round, and that blocked round consumes both.
-        // 같은 라운드에서는 빙결이 혼란보다 우선하며 차단된 라운드가 둘을 함께 소모합니다.
-        if (CombatStatusRules::IsActiveThisRound(Entry.Statuses, ProjectACombatTags::Status_Frozen))
-        {
-            Entry.bReady = true;
-            Entry.Status = FText::FromString(TEXT("빙결: 이번 라운드 행동 불가"));
-        }
-        else if (CombatStatusRules::IsActiveThisRound(Entry.Statuses, ProjectACombatTags::Status_Confused))
-        {
-            Entry.Command = ChooseConfusedCommand(Index);
-            Entry.bReady = true;
-            Entry.Status = FText::FromString(TEXT("혼란: 무작위 행동 고정"));
-        }
+        if (!IsValid(Entry.Unit)
+            || !Entry.Unit->IsUnitAlive()
+            || !CombatStatusRules::IsFrozen(Entry.Statuses)) continue;
+        Entry.bReady = true;
+        Entry.Status = FText::FromString(TEXT("빙결: 이번 라운드 행동 불가"));
     }
 }
 

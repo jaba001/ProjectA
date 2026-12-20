@@ -188,7 +188,7 @@ bool CombatRoundRules::IsValidSkill(const FCombatRoundSkill& Skill)
     if (static_cast<uint8>(Skill.Kind) == 3) return false;
     if (Skill.TargetRule > ESkillTargetRule::AnyLocation) return false;
     if (!IsValidChainSettings(Skill.Chain)) return false;
-    if (Skill.StatusApplications.Num() > 8) return false;
+    if (Skill.StatusApplications.Num() > CombatStatusRules::SupportedStatuses().Num()) return false;
     for (const FCombatStatusApplication& Application : Skill.StatusApplications)
     {
         if (!CombatStatusRules::IsSupportedStatus(Application.Status) || Application.Value < 1 || Application.Value > 9999) return false;

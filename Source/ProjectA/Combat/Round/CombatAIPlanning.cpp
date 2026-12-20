@@ -612,21 +612,3 @@ FCombatRoundCommand CombatAIPlanning::ChooseAutoCommand(const FCombatRoundView& 
     }
     return Chosen->Command;
 }
-
-TArray<FCombatRoundCommand> CombatAIPlanning::CollectCommands(const FCombatRoundView& View, const CombatPlanValidation::FState& State, int32 UnitIndex, TFunctionRef<bool(const FCombatRoundCommand&)> IsAllowed)
-{
-    TArray<FCombatRoundCommand> Commands;
-    const FCombatRoundUnitView& Entry = View.Units[UnitIndex];
-    for (FName SkillId : Entry.SkillIds)
-    {
-        const FCombatRoundSkill* Skill = CombatPlanValidation::FindSkill(State, SkillId, Entry.UnitId);
-        if (!IsPlannableSkill(Skill)) continue;
-        for (int32 CandidateIndex = 0; CandidateIndex < View.Units.Num(); ++CandidateIndex)
-        {
-            if (!CombatSkillExecution::IsValidEffectTarget(Entry.Unit, View.Units[CandidateIndex].Unit, *Skill)) continue;
-            const FCombatRoundCommand Candidate = BuildCommand(Entry, SkillId, View.Units[CandidateIndex]);
-            if (IsAllowed(Candidate)) Commands.Add(Candidate);
-        }
-    }
-    return Commands;
-}

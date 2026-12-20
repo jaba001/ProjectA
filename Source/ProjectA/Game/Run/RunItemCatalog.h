@@ -39,6 +39,7 @@ namespace RunItemCatalog
     PROJECTA_API FGameplayTag GetHeadTag();
     PROJECTA_API FGameplayTag GetFeetTag();
     PROJECTA_API FGameplayTag GetCommonTag();
+    PROJECTA_API FGameplayTag GetDrawSuspendedTag();
     PROJECTA_API FGameplayTag GetTownSpecialtyTag();
     PROJECTA_API FGameplayTag GetMonsterUniqueTag();
 

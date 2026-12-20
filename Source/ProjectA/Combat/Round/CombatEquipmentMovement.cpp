@@ -86,7 +86,7 @@ void ACombatRoundCoordinator::UpdateEquipment(int32 Index, float StepSeconds)
             Goal = State.ArcCenter + Radius.RotateAngleAxis(State.ArcSpeed * StepSeconds, FVector::UpVector);
         }
         const bool bDisabled = ActionBlockedUntil.IsValidIndex(Index) && SimulationTime < ActionBlockedUntil[Index];
-        const bool bFrozen = CombatStatusRules::IsActiveThisRound(Entry.Statuses, ProjectACombatTags::Status_Frozen);
+        const bool bFrozen = CombatStatusRules::IsFrozen(Entry.Statuses);
         const bool bReached = !bDisabled
             && !bFrozen
             && MoveUnitToward(Index, Goal, State.MotionSpeed, StepSeconds);

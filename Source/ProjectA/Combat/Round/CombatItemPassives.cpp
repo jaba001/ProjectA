@@ -33,16 +33,12 @@ namespace CombatItemPassives
     {
         const bool bFreeze = Status == Status_Frozen;
         const bool bStun = Status == Status_Stunned;
-        const bool bConfuse = Status == Status_Confused;
         if (bEquipment)
         {
             if (bFreeze && !CanFreeze(Now)) return false;
             if (bStun && Now < ControlReady) return false;
-            if (bConfuse && Now < ConfuseReady) return false;
         }
-        if ((bStun || bConfuse)
-            && Use("ControlGuard", Now)) return false;
-        if (bConfuse) ConfuseReady = Now + ConfusionIntervalSeconds;
+        if (bStun && Use("ControlGuard", Now)) return false;
         if (bFreeze) FreezeReady = Now + FreezeIntervalSeconds;
         if (bFreeze || bStun)
         {

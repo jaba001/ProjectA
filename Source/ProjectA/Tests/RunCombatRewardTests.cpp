@@ -172,8 +172,29 @@ bool FRunItemOriginTest::RunTest(const FString& Parameters)
     for (const auto& Pair : MonsterCounts) TestEqual(Pair.Key.ToString(), Pair.Value, 2);
     TArray<int32> Common;
     if (!RunItemRarityProbabilities::GetEligibleIndices(Shop.Catalog, Shop.RarityProbabilities, FGameplayTagQuery(), Common, Error, &Fixture.Rules, true)) return false;
-    TestEqual(TEXT("공통 풀의 장착 가능 후보"), Common.Num(), 323);
+    TestEqual(TEXT("보류 장비를 제외한 공통 풀의 장착 가능 후보"), Common.Num(), 322);
     for (int32 Index : Common) TestTrue(TEXT("특산품·유니크 제외"), Shop.Catalog[Index].Tags.HasTag(RunItemCatalog::GetCommonTag()));
+
+    // A small shop retains sold slots from its saved stock, then leaves suspended items out on reroll.
+    // 후보가 적은 상점도 저장된 판매 완료 칸을 유지하고 리롤부터 보류 상품을 제외합니다.
+    FRunItemShopState SmallShop = Shop;
+    SmallShop.Catalog.SetNum(5);
+    const FGameplayTagQuery AllItems;
+    if (!TestTrue(TEXT("다섯 칸 진열 생성"), RunItemShopCatalog::BeginVisit(SmallShop, TEXT("SmallShop"), AllItems, 1, Error, &Fixture.Rules))) return false;
+    if (!TestEqual(TEXT("보류 전 상품 수"), SmallShop.Offers.Num(), 5)) return false;
+    FRunItemShopOffer& Sold = SmallShop.Offers[0];
+    Sold.bSold = true;
+    Sold.Item.Tags.AddTag(RunItemCatalog::GetDrawSuspendedTag());
+    for (FRunItemDefinition& Base : SmallShop.Catalog)
+    {
+        if (RunItemShopCatalog::IsSameCatalogItem(Base, Sold.Item)) Base.Tags.AddTag(RunItemCatalog::GetDrawSuspendedTag());
+    }
+    TArray<FGameplayTagContainer> StockTags;
+    TestTrue(TEXT("판매 완료된 보류 상품의 진열 유지"), RunItemShopCatalog::Validate(SmallShop, Error, &Fixture.Rules, &StockTags));
+    if (!TestTrue(TEXT("보류 상품이 있는 상점 리롤"), RunItemShopCatalog::Reroll(SmallShop, Error, &Fixture.Rules))) return false;
+    TestEqual(TEXT("리롤은 남은 네 종만 진열"), SmallShop.Offers.Num(), 4);
+    TestTrue(TEXT("리롤 후 진열 검증"), RunItemShopCatalog::Validate(SmallShop, Error, &Fixture.Rules, &StockTags));
+    TestTrue(TEXT("리롤 후 단독 상점 검증"), RunItemShopCatalog::Validate(SmallShop, Error, &Fixture.Rules));
 
     const FGameplayTagQuery Weapons = FGameplayTagQuery::MakeQuery_MatchTag(RunItemShopCatalog::GetWeaponTag());
     const FGameplayTag Volcano = FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.Volcano"));

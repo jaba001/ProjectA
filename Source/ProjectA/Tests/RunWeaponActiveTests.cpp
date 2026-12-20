@@ -143,6 +143,12 @@ bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
                     if (Footprint.AngleDegrees == 360.f) TestEqual(*Id, Scale.X, Scale.Y);
                     if (Footprint.AngleDegrees == 0.f) TestTrue(*Id, FMath::IsNearlyEqual(Radius * Scale.Y, Skill.Variant.WidthCm * 0.5, 0.01));
                 }
+                if (Skill.SkillId == TEXT("Skill.Active.Hex"))
+                {
+                    TestTrue(TEXT("뒤바뀐 길은 추가 상태 없이 마법 피해만 준다"), Skill.StatusApplications.IsEmpty() && Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Magic));
+                    TestEqual(TEXT("뒤바뀐 길 MP 비용 유지"), Skill.MPCost, 3);
+                    TestEqual(TEXT("뒤바뀐 길 충전 시간 유지"), Skill.CooldownSeconds, 4.f);
+                }
                 if (Skill.SkillId == TEXT("Skill.Active.Venom"))
                 {
                     const FString Expected = TestIndex == 0 ? TEXT("물리 위력 100% · 중독 3") : TEXT("손마다 물리 위력 60% · 중독 2");

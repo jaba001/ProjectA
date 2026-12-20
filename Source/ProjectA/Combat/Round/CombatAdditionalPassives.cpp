@@ -59,9 +59,7 @@ bool ACombatRoundCoordinator::TriggerCastPassives(int32 Index, const FCombatRoun
     CombatItemPassives::FAdditionalState& Extra = Passives[Index].Extra;
     Extra.Healing = 0.f;
     Extra.HeavyTarget = INDEX_NONE;
-    const bool bBleeding = CombatStatusRules::Has(Caster.Statuses, Status_Bleeding);
-    const bool bConfused = CombatStatusRules::IsActiveThisRound(Caster.Statuses, Status_Confused);
-    if (!bBleeding && !bConfused) return false;
+    if (!CombatStatusRules::Has(Caster.Statuses, Status_Bleeding) || !CombatItemPassives::IsAttack(Skill)) return false;
     bool bKeepBleed = false;
     for (int32 Other = 0; Other < Passives.Num(); ++Other)
     {
@@ -70,20 +68,10 @@ bool ACombatRoundCoordinator::TriggerCastPassives(int32 Index, const FCombatRoun
             || !IsValid(Enemy.Unit)
             || !Enemy.Unit->IsUnitAlive()) continue;
         CombatItemPassives::FState& State = Passives[Other];
-        if (bBleeding && CombatItemPassives::IsAttack(Skill)
-            && State.Extra.BleedingEnemies.Contains(Caster.UnitId)
-            && State.UseOnTarget("SustainBleed", Caster.UnitId, SimulationTime))
+        if (State.Extra.BleedingEnemies.Contains(Caster.UnitId) && State.UseOnTarget("SustainBleed", Caster.UnitId, SimulationTime))
         {
             bKeepBleed = true;
             CombatItemPassives::Grant(Enemy, State.Amount("SustainBleed"), true);
-        }
-        if (bConfused && State.UseOnTarget("Dream", Caster.UnitId, SimulationTime))
-        {
-            FCombatRoundSkill Affliction;
-            const int32 Amount = FMath::RoundToInt(State.Amount("Dream"));
-            CombatItemPassives::Add(Affliction, Status_Poisoned, Amount);
-            CombatItemPassives::Add(Affliction, Status_Burning, Amount);
-            ApplyStatusesFromHit(Index, Affliction);
         }
     }
     return bKeepBleed;

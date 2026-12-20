@@ -286,7 +286,7 @@ bool RunSkillBalance::ParseStatusEffects(FString StatusCsv, TMap<FString, TArray
         Application.Status = FGameplayTag::RequestGameplayTag(FName(Row[2]), false);
         if (!RunSkillBalanceInternal::Integer(Row[3], Application.Value) || Application.Value < 1 || Application.Value > 9999 || !CombatStatusRules::IsSupportedStatus(Application.Status)) return false;
         TArray<FCombatStatusApplication>& Applications = OutStatuses.FindOrAdd(Row[0]);
-        if (Applications.ContainsByPredicate([&Application](const FCombatStatusApplication& Entry) { return Entry.Status == Application.Status; }) || Applications.Num() >= 8) return false;
+        if (Applications.ContainsByPredicate([&Application](const FCombatStatusApplication& Entry) { return Entry.Status == Application.Status; })) return false;
         Applications.Add(Application);
     }
     OutError = FText::GetEmpty();

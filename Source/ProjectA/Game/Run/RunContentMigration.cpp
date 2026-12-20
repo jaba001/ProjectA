@@ -1,5 +1,6 @@
 #include "Game/Run/RunContentMigration.h"
 #include "Game/Run/RunSaveGame.h"
+#include "Combat/Round/CombatStatusRules.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "DataAsset/RunEncounterPoolDataAsset.h"
 #include "Game/Run/RunEquipmentRules.h"
@@ -9,6 +10,65 @@
 namespace
 {
     #include "Game/Run/RetiredSkillContent.inl"
+
+    // A redirect to None drops container tags but leaves the original name in standalone tag fields.
+    // 빈 태그로 리디렉션하면 컨테이너에서는 사라지지만 단일 태그 필드에는 기존 이름이 남습니다.
+    const FName RetiredStatusName(TEXT("Status.Confused"));
+
+    void RemoveRetiredStatus(FRunSkillBalance& Balance)
+    {
+        Balance.StatusApplications.RemoveAll([](const FCombatStatusApplication& Effect) { return Effect.Status.GetTagName() == RetiredStatusName; });
+    }
+
+    void RemoveRetiredSkillEffects(URunSaveGame& Save)
+    {
+        // Saved weapon copies must match the candidate's balance after migration.
+        // 변환 후에도 저장된 무기 사본과 후보의 스킬 수치가 일치해야 합니다.
+        const auto CleanItem = [](FRunItemDefinition& Item)
+        {
+            for (FRunSkillBalance& Balance : Item.GrantedSkillBalances) RemoveRetiredStatus(Balance);
+        };
+        for (FRunWeaponSkillCandidate& Candidate : Save.WeaponSkillRules.Candidates) RemoveRetiredStatus(Candidate.Balance);
+        for (FRunItemDefinition& Item : Save.ItemShopState.Catalog) CleanItem(Item);
+        for (FRunItemShopOffer& Offer : Save.ItemShopState.Offers) CleanItem(Offer.Item);
+        for (FRunTownShopStock& Stock : Save.EncounterProgress.TownStocks)
+        {
+            for (FRunItemShopOffer& Offer : Stock.Offers) CleanItem(Offer.Item);
+        }
+        for (FRunPartyMember& Member : Save.Party)
+        {
+            for (FRunItemDefinition& Item : Member.Items) CleanItem(Item);
+        }
+        for (FRunItemDefinition& Item : Save.GoldRewardState.ItemChoices) CleanItem(Item);
+    }
+
+    bool RemoveRetiredControl(FCombatCheckpointUnit& Unit, TArray<FCombatCheckpointRoundPlan>& Plans)
+    {
+        bool bActive = false;
+        const int32 Removed = Unit.Statuses.RemoveAll([&bActive](const FCombatStatusEntry& Entry)
+        {
+            if (Entry.Status.GetTagName() != RetiredStatusName) return false;
+            bActive |= Entry.RemainingRounds == 0;
+            return true;
+        });
+        // Release only the forced human plan. Pending effects and frozen units retain their saved orders.
+        // 강제로 정해진 인간의 계획만 해제합니다. 발동 전이거나 빙결 중인 유닛의 저장 명령은 유지합니다.
+        if (bActive
+            && !Unit.bDead
+            && Unit.Team == ETeam::Player
+            && Unit.PartyControlMode == EPartyControlMode::Human
+            && !CombatStatusRules::IsFrozen(Unit.Statuses))
+        {
+            for (FCombatCheckpointRoundPlan& Plan : Plans)
+            {
+                if (Plan.UnitId != Unit.RoundUnitId) continue;
+                Plan.Command = FCombatRoundCommand();
+                Plan.Command.UnitId = Plan.UnitId;
+                Plan.bReady = false;
+            }
+        }
+        return Removed > 0;
+    }
 
     bool RestoreUnarmedFallback(TArray<FSoftObjectPath>& Skills, FText& OutError)
     {
@@ -132,6 +192,7 @@ bool RunContentMigration::RestoreBowLoadouts(URunSaveGame& Save, FText& OutError
 
 bool RunContentMigration::RemoveDeletedSkills(URunSaveGame& Save, FText& OutError)
 {
+    RemoveRetiredSkillEffects(Save);
     for (FRunPartyMember& Member : Save.Party)
     {
         const int32 Removed = Member.Skills.RemoveAll([](const FSoftObjectPath& Path) { return IsRemovedSkill(Path); });
@@ -141,6 +202,7 @@ bool RunContentMigration::RemoveDeletedSkills(URunSaveGame& Save, FText& OutErro
     bool bCheckpointChanged = false;
     for (FCombatCheckpointUnit& Unit : Checkpoint.Units)
     {
+        bCheckpointChanged |= RemoveRetiredControl(Unit, Checkpoint.RoundPlans);
         if (Unit.Skills.RemoveAll([](const FSoftObjectPath& Path) { return IsRemovedSkill(Path); }) == 0) continue;
         if (!RestoreUnarmedFallback(Unit.Skills, OutError)) return false;
         bCheckpointChanged = true;
@@ -163,7 +225,7 @@ bool RunContentMigration::RemoveDeletedSkills(URunSaveGame& Save, FText& OutErro
     }
     if (bCheckpointChanged && Checkpoint.SchemaVersion == 3)
     {
-        OutError = NSLOCTEXT("RunContentMigration", "PlanRevision", "삭제된 스킬 제거 후 저장된 준비 계획을 갱신할 수 없습니다. 원본 저장을 유지합니다.");
+        OutError = NSLOCTEXT("RunContentMigration", "PlanRevision", "저장된 전투 준비 계획을 갱신할 수 없습니다. 원본 저장을 유지합니다.");
         if (Checkpoint.PlanRevision < 1 || Checkpoint.PlanRevision >= MAX_int32 - 1) return false;
         ++Checkpoint.PlanRevision;
     }

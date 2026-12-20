@@ -1,11 +1,16 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "Combat/Round/CombatStatusRules.h"
+#include "GAS/CombatGameplayTags.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 #include "NativeGameplayTags.h"
 #include "DataAsset/RunEncounterPoolDataAsset.h"
 #include "Engine/GameInstance.h"
 #include "Game/Run/RunCheckpointStorage.h"
 #include "Game/Run/RunContentMigration.h"
+#include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "Kismet/GameplayStatics.h"
@@ -78,6 +83,91 @@ namespace
     {
         return FRunSkillShopState::StaticStruct()->CompareScriptStruct(&Left, &Right, 0);
     }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunRetiredStatusTest, "ProjectA.Run.ContentMigration.RetiredStatus", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunRetiredStatusTest::RunTest(const FString& Parameters)
+{
+    // Recreate names from a prior save without registering them as live gameplay tags.
+    // 과거 저장의 태그 이름을 현재 게임 태그로 등록하지 않고 재현합니다.
+    const auto SavedTag = [](FName Name)
+    {
+        TArray<uint8> Bytes;
+        FMemoryWriter Writer(Bytes);
+        Writer << Name;
+        FMemoryReader Reader(Bytes);
+        FGameplayTag Tag;
+        Reader << Tag;
+        return Tag;
+    };
+    const FGameplayTag Retired = SavedTag(TEXT("Status.Confused"));
+    TestFalse(TEXT("폐기된 상태는 전투에서 허용하지 않는다"), CombatStatusRules::IsSupportedStatus(Retired));
+    TStrongObjectPtr<URunSaveGame> Original(NewObject<URunSaveGame>());
+    FRunSkillBalance& Balance = Original->WeaponSkillRules.Candidates.AddDefaulted_GetRef().Balance;
+    Balance.Power = 48.f;
+    Balance.StatusApplications.AddDefaulted_GetRef().Status = Retired;
+    Balance.StatusApplications.AddDefaulted_GetRef().Status = ProjectACombatTags::Status_Poisoned;
+    FRunItemDefinition Item;
+    Item.GrantedSkillBalances.Add(Balance);
+    Item.ItemInstanceId = FGuid::NewGuid();
+    Item.Tags.AddTag(SavedTag(TEXT("Item.Passive.Confuse")));
+    Original->ItemShopState.Catalog.Add(Item);
+    Original->ItemShopState.Offers.AddDefaulted_GetRef().Item = Item;
+    Original->EncounterProgress.TownStocks.AddDefaulted_GetRef().Offers = Original->ItemShopState.Offers;
+    Original->Party.AddDefaulted_GetRef().Items.Add(Item);
+    Original->GoldRewardState.ItemChoices.Add(Item);
+    Original->Party[0].Items.AddDefaulted_GetRef().Tags.AddTag(SavedTag(TEXT("Item.Passive.Dream")));
+    FCombatCheckpointData& Checkpoint = Original->CombatCheckpoint;
+    Checkpoint.SchemaVersion = 3;
+    Checkpoint.PlanRevision = 2;
+    for (int32 Index = 0; Index < 3; ++Index)
+    {
+        FCombatCheckpointUnit& Unit = Checkpoint.Units.AddDefaulted_GetRef();
+        Unit.RoundUnitId = Index + 1;
+        FCombatStatusEntry& Entry = Unit.Statuses.AddDefaulted_GetRef();
+        Entry.Status = Retired;
+        Entry.RemainingRounds = Index == 1 ? 1 : 0;
+        if (Index == 2) Unit.Statuses.AddDefaulted_GetRef().Status = ProjectACombatTags::Status_Frozen;
+        FCombatCheckpointRoundPlan& Plan = Checkpoint.RoundPlans.AddDefaulted_GetRef();
+        Plan.UnitId = Unit.RoundUnitId;
+        Plan.Command.UnitId = Unit.RoundUnitId;
+        Plan.Command.SkillId = TEXT("DefaultAttack");
+        Plan.bReady = true;
+    }
+
+    TArray<uint8> Bytes;
+    if (!TestTrue(TEXT("기존 형식 직렬화"), UGameplayStatics::SaveGameToMemory(Original.Get(), Bytes))) return false;
+    TStrongObjectPtr<URunSaveGame> Save(Cast<URunSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes)));
+    FText Error;
+    if (!TestTrue(TEXT("저장 데이터 변환"), Save && RunContentMigration::RemoveDeletedSkills(*Save, Error))) return false;
+    const FRunSkillBalance& Clean = Save->WeaponSkillRules.Candidates[0].Balance;
+    TestTrue(TEXT("기존 위력과 중독 유지"), Clean.Power == 48.f
+        && Clean.StatusApplications.Num() == 1
+        && Clean.StatusApplications[0].Status == ProjectACombatTags::Status_Poisoned);
+    const FRunItemDefinition* Copies[] =
+    {
+        &Save->ItemShopState.Catalog[0], &Save->ItemShopState.Offers[0].Item, &Save->EncounterProgress.TownStocks[0].Offers[0].Item,
+        &Save->Party[0].Items[0], &Save->GoldRewardState.ItemChoices[0]
+    };
+    for (const FRunItemDefinition* Copy : Copies)
+    {
+        TestTrue(TEXT("폐기된 패시브만 제거하고 장비 식별자 유지"), Copy->Tags.IsEmpty() && Copy->ItemInstanceId == Item.ItemInstanceId);
+        TestTrue(TEXT("카탈로그와 사본의 스킬 수치 일치"), FRunSkillBalance::StaticStruct()->CompareScriptStruct(&Clean, &Copy->GrantedSkillBalances[0], 0));
+    }
+    TestTrue(TEXT("소지 중인 망토에 신규 추첨 보류 태그 적용"), Save->Party[0].Items[1].Tags.HasTagExact(RunItemCatalog::GetDrawSuspendedTag()));
+    const FCombatCheckpointData& Loaded = Save->CombatCheckpoint;
+    TestTrue(TEXT("발동했던 강제 행동을 해제한다"), Loaded.Units[0].Statuses.IsEmpty()
+        && Loaded.RoundPlans[0].Command.SkillId.IsNone()
+        && !Loaded.RoundPlans[0].bReady);
+    TestTrue(TEXT("예약만 된 경우에는 기존 명령 유지"), Loaded.Units[1].Statuses.IsEmpty()
+        && Loaded.RoundPlans[1].bReady
+        && Loaded.RoundPlans[1].Command.SkillId == TEXT("DefaultAttack"));
+    TestTrue(TEXT("동시에 적용된 빙결 유지"), Loaded.Units[2].Statuses.Num() == 1
+        && CombatStatusRules::IsFrozen(Loaded.Units[2].Statuses)
+        && Loaded.RoundPlans[2].bReady);
+    TestTrue(TEXT("재변환해도 계획 번호는 한 번만 변경"), RunContentMigration::RemoveDeletedSkills(*Save, Error) && Loaded.PlanRevision == 3);
+    return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunRemovedSkillIdentityTest, "ProjectA.Run.ContentMigration.ExactRemovedIdentities", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

@@ -649,7 +649,7 @@ bool ACombatRoundCoordinator::CanPlanCommand(const FCombatRoundCommand& Command,
     }
     if (IsPlanLocked(FindUnitIndex(Command.UnitId)))
     {
-        OutError = NSLOCTEXT("CombatRoundCoordinatorText", "StatusPlanLocked", "빙결 또는 혼란 상태라 이번 라운드 계획을 바꿀 수 없습니다.");
+        OutError = NSLOCTEXT("CombatRoundCoordinatorText", "StatusPlanLocked", "빙결 상태라 이번 라운드 계획을 바꿀 수 없습니다.");
         return false;
     }
     return ValidateCommand(Command, OutError);
@@ -660,7 +660,8 @@ bool ACombatRoundCoordinator::CanChangeReady(const FCombatRoundUnitView& Entry)
     // A fixed plan is already ready and its owner cannot submit it again.
     // 상태로 고정된 계획은 이미 준비됐고 소유자가 다시 제출할 수 없습니다.
     return Entry.OwnerSlot > 0 && IsValid(Entry.Unit)
-        && Entry.Unit->IsUnitAlive() && !CombatStatusRules::LocksPlan(Entry.Statuses);
+        && Entry.Unit->IsUnitAlive()
+        && !CombatStatusRules::IsFrozen(Entry.Statuses);
 }
 
 bool ACombatRoundCoordinator::HasOwnerReady(int32 OwnerSlot) const
@@ -1071,7 +1072,7 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
     const bool bOpponentAlive = View.Units.ContainsByPredicate([&Entry](const FCombatRoundUnitView& Other) { return Other.bEnemy != Entry.bEnemy && IsValid(Other.Unit) && Other.Unit->IsUnitAlive(); });
     if (!bOpponentAlive) return;
     if (ActionBlockedUntil.IsValidIndex(Index) && SimulationTime < ActionBlockedUntil[Index]) return;
-    if (CombatStatusRules::IsActiveThisRound(Entry.Statuses, ProjectACombatTags::Status_Frozen))
+    if (CombatStatusRules::IsFrozen(Entry.Statuses))
     {
         Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "AutoFrozen", "빙결: 행동 불가");
         return;
@@ -1099,69 +1100,49 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
             && !RunRecoveryRules::IsConsumable(*Skill)
             && ValidateCommand(State, Command, Error, SupportStep);
     };
-    FCombatRoundCommand Command = Idle;
-    bool bWaiting = false;
-    if (CombatStatusRules::IsActiveThisRound(Entry.Statuses, ProjectACombatTags::Status_Confused))
+    FCombatAutoChoiceContext Context;
+    if (Passives.IsValidIndex(Index) && Passives[Index].EvadedUntil > SimulationTime)
     {
-        // A confused unit fires a random charged skill at a random legal target.
-        // 혼란 상태 유닛은 충전된 스킬 중 하나를 무작위 유효 대상에게 씁니다.
-        const TArray<FCombatRoundCommand> Candidates = CombatAIPlanning::CollectCommands(View, State, Index, [this, Index, &IsLegal](const FCombatRoundCommand& Candidate)
-        {
-            const FCombatRoundSkill* Skill = FindSkill(Candidate.SkillId, Candidate.UnitId);
-            return Skill && GetRemainingCharge(Index, *Skill) <= 0.0 && IsLegal(Candidate);
-        });
-        // Seed from the combat, simulation time and unit so the server choice is reproducible.
-        // 전투·시뮬레이션 시각·유닛으로 시드를 만들어 서버 선택을 재현할 수 있게 합니다.
-        const uint32 Seed = HashCombine(HashCombine(GetTypeHash(View.CombatId), GetTypeHash(FMath::FloorToInt64(SimulationTime * 100.0))), GetTypeHash(Entry.UnitId));
-        FRandomStream Stream(static_cast<int32>(Seed));
-        if (!Candidates.IsEmpty()) Command = Candidates[Stream.RandRange(0, Candidates.Num() - 1)];
-        else bWaiting = true;
+        Context.EvadedCasterId = Passives[Index].EvadedCasterId;
+        Context.bEvadedProjectile = Passives[Index].bEvadedProjectile;
     }
-    else
+    if (AutoChoiceMemory.IsValidIndex(Index)) Context.Memory = AutoChoiceMemory[Index];
+    if (Entry.Unit->CharacterEquipment && Entry.Unit->CharacterEquipment->HasEquipmentLoadout())
     {
-        FCombatAutoChoiceContext Context;
-        if (Passives.IsValidIndex(Index) && Passives[Index].EvadedUntil > SimulationTime)
+        for (const FRunEquipmentVisual& Item : Entry.Unit->CharacterEquipment->GetEquipment()) Context.Rules.Append(Item.AiRules);
+    }
+    Context.RemainingCharge = [this, Index](FName SkillId)
+    {
+        const FCombatRoundSkill* Skill = FindSkill(SkillId, View.Units[Index].UnitId);
+        return Skill ? GetRemainingCharge(Index, *Skill) : 0.0;
+    };
+    Context.LastAttacker = [this](int32 ViewIndex) { return LastAttackerUnitId.IsValidIndex(ViewIndex) ? LastAttackerUnitId[ViewIndex] : INDEX_NONE; };
+    Context.IsDisabled = [this](int32 ViewIndex)
+    {
+        const FCombatRoundUnitView& Other = View.Units[ViewIndex];
+        return CombatStatusRules::IsFrozen(Other.Statuses)
+            || (ActionBlockedUntil.IsValidIndex(ViewIndex)
+                && SimulationTime < ActionBlockedUntil[ViewIndex]);
+    };
+    // Preview an ally reachable in one assist step. Only an ordinary in-range choice may start a cast.
+    // 왕진 한 번으로 닿는 아군도 후보에 넣되 실제 시전은 원래 사거리에서만 허용합니다.
+    if (Passives.IsValidIndex(Index))
+    {
+        const CombatItemPassives::FState& Passive = Passives[Index];
+        if (!Passive.bMoved
+            && Passive.Has("Assist")
+            && !Passive.Tags.HasTag(RunItemAiTags::MoveHoldPosition)
+            && Passive.Ready(Passive.Motion, SimulationTime)) SupportStep = RunItemPassives::Find(Passive.Motion)->RangeCm;
+    }
+    bool bWaiting = false;
+    FCombatRoundCommand Command = CombatAIPlanning::ChooseAutoCommand(View, State, Index, Context, IsLegal, bWaiting);
+    if (SupportStep > 0.f && !Command.SkillId.IsNone())
+    {
+        SupportStep = 0.f;
+        if (!IsLegal(Command))
         {
-            Context.EvadedCasterId = Passives[Index].EvadedCasterId;
-            Context.bEvadedProjectile = Passives[Index].bEvadedProjectile;
-        }
-        if (AutoChoiceMemory.IsValidIndex(Index)) Context.Memory = AutoChoiceMemory[Index];
-        if (Entry.Unit->CharacterEquipment && Entry.Unit->CharacterEquipment->HasEquipmentLoadout())
-        {
-            for (const FRunEquipmentVisual& Item : Entry.Unit->CharacterEquipment->GetEquipment()) Context.Rules.Append(Item.AiRules);
-        }
-        Context.RemainingCharge = [this, Index](FName SkillId)
-        {
-            const FCombatRoundSkill* Skill = FindSkill(SkillId, View.Units[Index].UnitId);
-            return Skill ? GetRemainingCharge(Index, *Skill) : 0.0;
-        };
-        Context.LastAttacker = [this](int32 ViewIndex) { return LastAttackerUnitId.IsValidIndex(ViewIndex) ? LastAttackerUnitId[ViewIndex] : INDEX_NONE; };
-        Context.IsDisabled = [this](int32 ViewIndex)
-        {
-            const FCombatRoundUnitView& Other = View.Units[ViewIndex];
-            return CombatStatusRules::IsActiveThisRound(Other.Statuses, ProjectACombatTags::Status_Frozen)
-                || CombatStatusRules::IsActiveThisRound(Other.Statuses, ProjectACombatTags::Status_Stunned)
-                || (ActionBlockedUntil.IsValidIndex(ViewIndex) && SimulationTime < ActionBlockedUntil[ViewIndex]);
-        };
-        // Preview an ally reachable in one assist step. Only an ordinary in-range choice may start a cast.
-        // 왕진 한 번으로 닿는 아군도 후보에 넣되 실제 시전은 원래 사거리에서만 허용합니다.
-        if (Passives.IsValidIndex(Index))
-        {
-            const CombatItemPassives::FState& Passive = Passives[Index];
-            if (!Passive.bMoved
-                && Passive.Has("Assist")
-                && !Passive.Tags.HasTag(RunItemAiTags::MoveHoldPosition)
-                && Passive.Ready(Passive.Motion, SimulationTime)) SupportStep = RunItemPassives::Find(Passive.Motion)->RangeCm;
-        }
-        Command = CombatAIPlanning::ChooseAutoCommand(View, State, Index, Context, IsLegal, bWaiting);
-        if (SupportStep > 0.f && !Command.SkillId.IsNone())
-        {
-            SupportStep = 0.f;
-            if (!IsLegal(Command))
-            {
-                if (TryEquipmentMove(Index, &Command)) return;
-                Command = CombatAIPlanning::ChooseAutoCommand(View, State, Index, Context, IsLegal, bWaiting);
-            }
+            if (TryEquipmentMove(Index, &Command)) return;
+            Command = CombatAIPlanning::ChooseAutoCommand(View, State, Index, Context, IsLegal, bWaiting);
         }
     }
     const FCombatRoundSkill* Skill = Command.SkillId.IsNone() ? nullptr : FindSkill(Command.SkillId, Command.UnitId);
@@ -1745,7 +1726,7 @@ void ACombatRoundCoordinator::ReleaseSkill(int32 Index, const FCombatRoundSkill&
 
 bool ACombatRoundCoordinator::IsPlanLocked(int32 Index) const
 {
-    return View.Units.IsValidIndex(Index) && CombatStatusRules::LocksPlan(View.Units[Index].Statuses);
+    return View.Units.IsValidIndex(Index) && CombatStatusRules::IsFrozen(View.Units[Index].Statuses);
 }
 
 void ACombatRoundCoordinator::RegisterReportUnit(int32 Index)
@@ -1767,28 +1748,6 @@ void ACombatRoundCoordinator::RecordCombatEffect(int32 SourceId, const FText& Ac
     Event.Round = View.RoundNumber;
     const TCHAR* Fallback = Kind == ECombatReportKind::Damage ? TEXT("공격") : Kind == ECombatReportKind::Heal ? TEXT("회복") : TEXT("보호막");
     CombatReport.Record(FindUnitIndex(SourceId), TargetIndex, Action.IsEmpty() ? FString(Fallback) : Action.ToString(), Kind, Event);
-}
-
-FCombatRoundCommand ACombatRoundCoordinator::ChooseConfusedCommand(int32 Index) const
-{
-    const FCombatRoundCommand Idle = CombatRoundRules::MakeIdleCommand(View.Units[Index]);
-    // Build the planning state once so every candidate in this selection sees the same snapshot.
-    // 이번 선택의 모든 후보가 같은 스냅샷을 보도록 계획 상태를 한 번만 만듭니다.
-    const CombatPlanValidation::FState State = BuildPlanningState();
-    const TArray<FCombatRoundCommand> Candidates = CombatAIPlanning::CollectCommands(View, State, Index, [this, &State](const FCombatRoundCommand& Command)
-    {
-        // Confusion never spends items; existing validation keeps targets on the skill's own side rules.
-        // 혼란은 아이템을 쓰지 않으며 기존 검증이 스킬의 대상 진영 규칙을 유지합니다.
-        const FCombatRoundSkill* Skill = FindSkill(Command.SkillId, Command.UnitId);
-        FText Error;
-        return Skill && !RunRecoveryRules::IsConsumable(*Skill) && ValidateCommand(State, Command, Error);
-    });
-    if (Candidates.IsEmpty()) return Idle;
-    // Seed from the combat, round and unit so the server choice is reproducible.
-    // 전투·라운드·유닛으로 시드를 만들어 서버 선택을 재현할 수 있게 합니다.
-    const uint32 Seed = HashCombine(HashCombine(GetTypeHash(View.CombatId), GetTypeHash(View.RoundNumber)), GetTypeHash(View.Units[Index].UnitId));
-    FRandomStream Stream(static_cast<int32>(Seed));
-    return Candidates[Stream.RandRange(0, Candidates.Num() - 1)];
 }
 
 void ACombatRoundCoordinator::RegisterRoundProjectile(ACombatRoundProjectile* Projectile, int32 Index, const FCombatRoundSkill& Skill)

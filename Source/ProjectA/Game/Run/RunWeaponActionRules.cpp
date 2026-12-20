@@ -200,7 +200,6 @@ bool RunWeaponActives::MeetsTargetRule(const FCombatRoundView& View, int32 Sourc
     if (Has(Skill, TEXT("Skill.Trigger.LowChill"))) return Stacks(Status_Chilled) < 3;
     if (Has(Skill, TEXT("Skill.Trigger.Frozen"))) return Stacks(Status_Chilled) >= 3 || Stacks(Status_Frozen) > 0;
     if (Has(Skill, TEXT("Skill.Trigger.FreshShock"))) return Stacks(Status_Shocked) == 0;
-    if (Has(Skill, TEXT("Skill.Trigger.Clear"))) return Stacks(Status_Confused) == 0;
     if (Has(Skill, TEXT("Skill.Trigger.Close"))) return Range <= 400.0 && Target.ActionPhase == ECombatRoundActionPhase::Approaching;
 
     double Nearest = TNumericLimits<double>::Max();
@@ -228,7 +227,7 @@ bool RunWeaponActives::MeetsTargetRule(const FCombatRoundView& View, int32 Sourc
     if (Has(Skill, TEXT("Skill.Trigger.BurnCluster"))) return Nearest <= 300.0 && Stacks(Status_Burning) > 0;
     if (Has(Skill, TEXT("Skill.Trigger.FreshFire"))) return Nearest <= 150.0 || Stacks(Status_Burning) == 0;
     if (Has(Skill, TEXT("Skill.Trigger.Conduit"))) return Stacks(Status_Shocked) > 0 || Nearest <= 400.0;
-    if (Has(Skill, TEXT("Skill.Trigger.Cluster"))) return Nearest <= Skill.Variant.LengthCm || CombatStatusRules::LocksPlan(Target.Statuses);
+    if (Has(Skill, TEXT("Skill.Trigger.Cluster"))) return Nearest <= Skill.Variant.LengthCm || CombatStatusRules::IsFrozen(Target.Statuses);
     if (Has(Skill, TEXT("Skill.Active.Echo"))) return Range >= 200.0;
     return true;
 }

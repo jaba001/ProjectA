@@ -41,6 +41,7 @@ namespace RunItemRarityProbabilities
     PROJECTA_API bool GetEligibleShopTags(const FRunItemShopState& Shop, TArray<FGameplayTagContainer>& OutTags, FText& OutError,
         const FRunWeaponSkillRulesState* WeaponSkillRules, TArray<int32>* OutActiveIndices = nullptr, RunItemShopCatalog::FCatalogIndex* OutIndex = nullptr);
     PROJECTA_API bool GetEligibleIndices(const TArray<FRunItemDefinition>& Catalog, const FRunItemRarityProbabilityState& State, const FGameplayTagQuery& Query,
-        TArray<int32>& OutIndices, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr, bool bRequireEquipment = false, RunItemShopCatalog::FCatalogIndex* OutIndex = nullptr);
+        TArray<int32>& OutIndices, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr, bool bRequireEquipment = false,
+        RunItemShopCatalog::FCatalogIndex* OutIndex = nullptr, TConstArrayView<FRunItemShopOffer> SavedOffers = {});
     PROJECTA_API bool Select(const TArray<FRunItemDefinition>& Catalog, const FRunItemRarityProbabilityState& State, const FGameplayTagQuery& Query, int32 Count, bool bAllowDuplicates, FRandomStream& Random, TArray<int32>& OutIndices, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr, bool bRequireEquipment = false);
 }

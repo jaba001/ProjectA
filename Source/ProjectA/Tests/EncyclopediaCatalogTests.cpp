@@ -68,19 +68,15 @@ bool FEncyclopediaAutoBattleTextTest::RunTest(const FString& Parameters)
         const FEncyclopediaEntry* Found = Entries.FindByPredicate([Category, Title](const FEncyclopediaEntry& Entry) { return Entry.Category == Category && Entry.Title.ToString() == Title; });
         return Found ? Found->Body.ToString() : FString();
     };
-    TestTrue(TEXT("The common status rules state the status pulse interval"), FindBody(EEncyclopediaCategory::Statuses, TEXT("상태이상의 공통 규칙")).Contains(TEXT("5초마다")));
-    TestTrue(TEXT("Stun blocks new actions for the stun seconds"), FindBody(EEncyclopediaCategory::Statuses, TEXT("스턴")).Contains(TEXT("2초 동안")));
-    TestTrue(TEXT("Freeze blocks new actions for one pulse"), FindBody(EEncyclopediaCategory::Statuses, TEXT("빙결")).Contains(TEXT("5초 동안")));
-    TestTrue(TEXT("Confusion lasts one pulse"), FindBody(EEncyclopediaCategory::Statuses, TEXT("혼란")).Contains(TEXT("5초 동안")));
-    // Applied again while active, freeze and confusion extend by one pulse instead of releasing the target.
-    // 발동 중에 다시 부여된 빙결·혼란은 대상을 풀어 주지 않고 펄스 1회만큼 이어집니다.
-    TestTrue(TEXT("A freeze applied again while frozen extends by one pulse"), FindBody(EEncyclopediaCategory::Statuses, TEXT("빙결")).Contains(TEXT("5초 더 이어집니다")));
-    TestTrue(TEXT("A confusion applied again while confused extends by one pulse"), FindBody(EEncyclopediaCategory::Statuses, TEXT("혼란")).Contains(TEXT("5초 더 이어집니다")));
+    const FString Rules = FindBody(EEncyclopediaCategory::Statuses, TEXT("상태이상의 공통 규칙"));
+    TestTrue(TEXT("공통 규칙에 상태 펄스 간격을 표시한다"), Rules.Contains(TEXT("5초마다")));
+    TestTrue(TEXT("공통 규칙에 빙결 예약과 빙결·스턴 재적용 제한을 표시한다"), Rules.Contains(TEXT("빙결은 다음 펄스에 한 번만 예약")) && Rules.Contains(TEXT("빙결과 스턴을 다시 걸 수 있는 시점")));
     const FString Freeze = FindBody(EEncyclopediaCategory::Statuses, TEXT("빙결"));
     const FString Stun = FindBody(EEncyclopediaCategory::Statuses, TEXT("스턴"));
+    TestTrue(TEXT("스턴의 행동 제한 시간을 표시한다"), Stun.Contains(TEXT("2초 동안")));
+    TestTrue(TEXT("빙결의 지속시간과 재적용 시 연장 시간은 각각 한 펄스다"), Freeze.Contains(TEXT("5초 동안")) && Freeze.Contains(TEXT("5초 더 이어집니다")));
     TestTrue(TEXT("장비 전투의 빙결 간격을 표시한다"), Freeze.Contains(TEXT("최소 9초")));
     TestTrue(TEXT("빙결과 스턴에 설정값을 반영한 공통 제한을 표시한다"), Freeze.Contains(TEXT("빙결이 적중한 뒤 8초")) && Stun.Contains(TEXT("스턴이 적중한 뒤 5초")));
-    TestTrue(TEXT("장비 전투의 혼란 간격을 표시한다"), FindBody(EEncyclopediaCategory::Statuses, TEXT("혼란")).Contains(TEXT("혼란 적중 후 6초")));
     TestTrue(TEXT("Chill lasts its pulse count from the next pulse"), FindBody(EEncyclopediaCategory::Statuses, TEXT("냉각")).Contains(TEXT("펄스 4회(20초)")));
     // A duration of N boundaries is removed by the (N + 1)th pulse after the hit.
     // 지속시간 N은 부여 후 (N + 1)번째 펄스에 제거됩니다.
@@ -100,16 +96,21 @@ bool FEncyclopediaAutoBattleTextTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Max MP follows the Run recovery rule"), FindBody(EEncyclopediaCategory::Formulas, TEXT("HP · 속도 · MP")).Contains(FString::Printf(TEXT("지능 × %d"), FMath::RoundToInt(RunRecoveryRules::MPPerIntelligence))));
     // Both tabs describe the cooldown auto battle, so no entry may keep planning-round wording or an unfilled placeholder.
     // 두 탭은 쿨타임 자동 전투를 설명하므로 계획 라운드 표현이나 채워지지 않은 자리표시자가 남으면 안 됩니다.
-    int32 Checked = 0;
+    TSet<FString> MissingStatusPages = {TEXT("상태이상의 공통 규칙"), TEXT("화상"), TEXT("중독"), TEXT("출혈"), TEXT("냉각"), TEXT("빙결"), TEXT("스턴"), TEXT("감전")};
     for (const FEncyclopediaEntry& Entry : Entries)
     {
         if (Entry.Category != EEncyclopediaCategory::Statuses && Entry.Category != EEncyclopediaCategory::Formulas) continue;
-        ++Checked;
+        const FString Title = Entry.Title.ToString();
         const FString Body = Entry.Body.ToString();
-        TestFalse(FString::Printf(TEXT("Entry %d keeps no planning-round wording"), Checked), Body.Contains(TEXT("라운드")) || Body.Contains(TEXT("계획 단계")));
-        TestFalse(FString::Printf(TEXT("Entry %d leaves no format placeholder unfilled"), Checked), Body.Contains(TEXT("{")));
+        if (Entry.Category == EEncyclopediaCategory::Statuses)
+        {
+            TestEqual(Title + TEXT(" · 상태이상 탭에 필요한 항목이 한 번만 나온다"), MissingStatusPages.Remove(Title), 1);
+            TestTrue(Title + TEXT(" · 상태이상 설명이 있다"), !Body.IsEmpty());
+        }
+        TestFalse(Title + TEXT(" · 계획 라운드 관련 표현이 없다"), Body.Contains(TEXT("라운드")) || Body.Contains(TEXT("계획 단계")));
+        TestFalse(Title + TEXT(" · 채워지지 않은 자리표시자가 없다"), Body.Contains(TEXT("{")) || Body.Contains(TEXT("}")));
     }
-    TestTrue(TEXT("The status and formula tabs were checked"), Checked > 0);
+    for (const FString& Missing : MissingStatusPages) AddError(Missing + TEXT(" · 상태이상 탭에서 누락된 항목입니다."));
     return true;
 }
 
@@ -167,6 +168,8 @@ bool FEncyclopediaEquipmentTest::RunTest(const FString& Parameters)
     Check(TEXT("처형인의 가면"), TEXT("현재 HP가 가장 낮은 적"));
     Check(TEXT("거인 사냥꾼의 뿔"), TEXT("현재 HP가 가장 높은 적"));
     Check(TEXT("철테 방패"), TEXT("방패 가격"));
+    Check(TEXT("몽유병자의 망토"), TEXT("전투 효과 없음"));
+    Check(TEXT("부동의 철가면"), TEXT("첫 스턴 무효화"));
     Check(TEXT("결투장의 대검"), TEXT("일기토"));
     Check(TEXT("벌새의 깍지"), TEXT("투사체 +1"));
     Check(TEXT("벌새의 깍지"), TEXT("-15%"));

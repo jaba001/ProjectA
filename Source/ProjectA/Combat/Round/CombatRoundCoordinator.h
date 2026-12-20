@@ -251,7 +251,6 @@ private:
     void ApplyRoundEndStatuses();
     void PrepareStatusesForPlanning();
     void ClearStatuses(int32 Index);
-    FCombatRoundCommand ChooseConfusedCommand(int32 Index) const;
 
     // Resolve server-only AI idling separately from the equipped skill catalogue.
     // 서버 전용 AI 대기는 장착 스킬 목록과 분리하여 해석합니다.

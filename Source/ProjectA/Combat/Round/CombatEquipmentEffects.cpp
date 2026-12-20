@@ -75,7 +75,7 @@ void ACombatRoundCoordinator::UpdateEquipmentAuras(int32 Index)
     auto& Entry = View.Units[Index];
     if (State.Has("Release"))
     {
-        const bool bLocked = CombatStatusRules::IsActiveThisRound(Entry.Statuses, Status_Frozen)
+        const bool bLocked = CombatStatusRules::IsFrozen(Entry.Statuses)
             || (ActionBlockedUntil.IsValidIndex(Index)
                 && ActionBlockedUntil[Index] > SimulationTime);
         if (State.bWasControlled
@@ -98,7 +98,7 @@ void ACombatRoundCoordinator::UpdateEquipmentAuras(int32 Index)
         if (!IsValid(Unit.Unit) || !Unit.Unit->IsUnitAlive()) continue;
         if (Unit.bEnemy != Entry.bEnemy)
         {
-            if (bIce && CombatStatusRules::IsActiveThisRound(Unit.Statuses, Status_Frozen)) State.BoostUntil = SimulationTime + 2.0;
+            if (bIce && CombatStatusRules::IsFrozen(Unit.Statuses)) State.BoostUntil = SimulationTime + 2.0;
             continue;
         }
         if (bHold && FVector::DistSquared2D(Entry.Unit->GetActorLocation(), Unit.Unit->GetActorLocation()) <= 90000.0) Grant(Unit, 20.f, false, Entry.Unit);

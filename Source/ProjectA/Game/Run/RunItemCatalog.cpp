@@ -16,6 +16,7 @@
 
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemEquipment, "Item.Equipment");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemCommonSource, "Item.Source.Common");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemDrawSuspended, "Item.Generation.Suspended");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemTownSpecialty, "Item.Source.Town");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemMonsterUnique, "Item.Source.Monster");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_ItemTwoHanded, "Item.Equip.TwoHanded");
@@ -156,6 +157,7 @@ FGameplayTag RunItemCatalog::GetTwoHandedTag() { return TAG_ItemTwoHanded; }
 FGameplayTag RunItemCatalog::GetHeadTag() { return TAG_ItemArmorHead; }
 FGameplayTag RunItemCatalog::GetFeetTag() { return TAG_ItemArmorFeet; }
 FGameplayTag RunItemCatalog::GetCommonTag() { return TAG_ItemCommonSource; }
+FGameplayTag RunItemCatalog::GetDrawSuspendedTag() { return TAG_ItemDrawSuspended; }
 FGameplayTag RunItemCatalog::GetTownSpecialtyTag() { return TAG_ItemTownSpecialty; }
 FGameplayTag RunItemCatalog::GetMonsterUniqueTag() { return TAG_ItemMonsterUnique; }
 

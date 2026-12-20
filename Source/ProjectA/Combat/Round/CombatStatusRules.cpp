@@ -7,15 +7,12 @@ namespace
 {
     using namespace ProjectACombatTags;
 
-    const TArray<FGameplayTag>& SupportedStatuses()
-    {
-        static const TArray<FGameplayTag> Tags = {Status_Burning, Status_Poisoned, Status_Bleeding, Status_Chilled, Status_Frozen, Status_Stunned, Status_Confused, Status_Shocked};
-        return Tags;
-    }
-
     bool UsesDuration(const FGameplayTag& Status)
     {
-        return Status == Status_Bleeding || Status == Status_Chilled || Status == Status_Shocked || Status == Status_Frozen || Status == Status_Confused;
+        return Status == Status_Bleeding
+            || Status == Status_Chilled
+            || Status == Status_Shocked
+            || Status == Status_Frozen;
     }
 
     FCombatStatusEntry* Find(TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status)
@@ -33,13 +30,16 @@ namespace
         return static_cast<int32>(FMath::Clamp<int64>(static_cast<int64>(A) + B, 0, MAX_int32));
     }
 
-    // Freeze and confusion are active while their reservation counter is zero.
-    // 빙결·혼란은 예약 카운터가 0인 동안 발동 중입니다.
-    bool IsActiveControl(const FCombatStatusEntry& Entry)
+    bool IsActiveFreeze(const FCombatStatusEntry& Entry)
     {
-        const bool bControl = Entry.Status == Status_Frozen || Entry.Status == Status_Confused;
-        return bControl && Entry.RemainingRounds == 0;
+        return Entry.Status == Status_Frozen && Entry.RemainingRounds == 0;
     }
+}
+
+TConstArrayView<FGameplayTag> CombatStatusRules::SupportedStatuses()
+{
+    static const FGameplayTag Tags[] = {Status_Burning, Status_Poisoned, Status_Bleeding, Status_Chilled, Status_Frozen, Status_Stunned, Status_Shocked};
+    return Tags;
 }
 
 CombatStatusRules::FTuning CombatStatusRules::FTuning::FromSettings()
@@ -92,7 +92,10 @@ void CombatStatusRules::Remove(TArray<FCombatStatusEntry>& Entries, const FGamep
 
 void CombatStatusRules::AddValueStatus(TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status, int32 Value, const FTuning& Tuning)
 {
-    if (Value <= 0 || !IsSupportedStatus(Status) || Status == Status_Stunned || Status == Status_Frozen || Status == Status_Confused) return;
+    if (Value <= 0
+        || !IsSupportedStatus(Status)
+        || Status == Status_Stunned
+        || Status == Status_Frozen) return;
     FCombatStatusEntry* Entry = Find(Entries, Status);
     if (!Entry)
     {
@@ -107,13 +110,12 @@ void CombatStatusRules::AddValueStatus(TArray<FCombatStatusEntry>& Entries, cons
     else if (Status == Status_Shocked) Entry->RemainingRounds = Tuning.ShockRounds;
 }
 
-void CombatStatusRules::ReserveNextRound(TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status)
+void CombatStatusRules::ReserveFreeze(TArray<FCombatStatusEntry>& Entries)
 {
-    if (Status != Status_Frozen && Status != Status_Confused) return;
-    FCombatStatusEntry* Entry = Find(Entries, Status);
+    FCombatStatusEntry* Entry = Find(Entries, Status_Frozen);
     // An active entry stays active and also covers the single next round; Value 2 marks that until the boundary.
     // 발동 중인 항목은 풀리지 않고 다음 한 라운드까지 이어지며, 경계가 올 때까지 Value 2로 표시합니다.
-    if (Entry && IsActiveControl(*Entry))
+    if (Entry && IsActiveFreeze(*Entry))
     {
         Entry->Value = 2;
         return;
@@ -121,7 +123,7 @@ void CombatStatusRules::ReserveNextRound(TArray<FCombatStatusEntry>& Entries, co
     if (!Entry)
     {
         Entry = &Entries.AddDefaulted_GetRef();
-        Entry->Status = Status;
+        Entry->Status = Status_Frozen;
     }
     // Repeated application reserves the single next round; it never stacks into extra rounds.
     // 반복 부여는 다음 한 라운드만 예약하며 추가 라운드로 누적되지 않습니다.
@@ -154,11 +156,11 @@ CombatStatusRules::FRoundEndDamageList CombatStatusRules::TickRoundEnd(TArray<FC
 
 void CombatStatusRules::AdvancePlanningBoundary(TArray<FCombatStatusEntry>& Entries)
 {
-    // An active freeze or confusion that was applied again is reserved once more, so the decrement below keeps it active for one more round.
-    // 발동 중에 다시 부여된 빙결·혼란은 한 번 더 예약해, 아래 감소 뒤에도 한 라운드 더 발동 상태로 남깁니다.
+    // An active freeze that was applied again is reserved once more, so the decrement below keeps it active for one more round.
+    // 발동 중에 다시 부여된 빙결은 한 번 더 예약해, 아래 감소 뒤에도 한 라운드 더 발동 상태로 남깁니다.
     for (FCombatStatusEntry& Entry : Entries)
     {
-        if (!IsActiveControl(Entry) || Entry.Value <= 1) continue;
+        if (!IsActiveFreeze(Entry) || Entry.Value <= 1) continue;
         Entry.Value = 1;
         Entry.RemainingRounds = 1;
     }
@@ -169,15 +171,9 @@ void CombatStatusRules::AdvancePlanningBoundary(TArray<FCombatStatusEntry>& Entr
     }
 }
 
-bool CombatStatusRules::IsActiveThisRound(const TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status)
+bool CombatStatusRules::IsFrozen(const TArray<FCombatStatusEntry>& Entries)
 {
-    const FCombatStatusEntry* Entry = Find(Entries, Status);
-    return Entry && IsActiveControl(*Entry);
-}
-
-bool CombatStatusRules::LocksPlan(const TArray<FCombatStatusEntry>& Entries)
-{
-    return IsActiveThisRound(Entries, Status_Frozen) || IsActiveThisRound(Entries, Status_Confused);
+    return Entries.ContainsByPredicate(IsActiveFreeze);
 }
 
 float CombatStatusRules::ChilledSpeed(float BaseSpeed, const TArray<FCombatStatusEntry>& Entries, const FTuning& Tuning)
@@ -211,11 +207,6 @@ FText CombatStatusRules::Summary(const TArray<FCombatStatusEntry>& Entries)
         else if (Entry.Status == Status_Frozen)
         {
             Name = Entry.RemainingRounds == 0 ? NSLOCTEXT("CombatStatus", "FrozenNow", "빙결(행동 불가)") : NSLOCTEXT("CombatStatus", "FrozenNext", "빙결 예정");
-            bShowValue = false;
-        }
-        else if (Entry.Status == Status_Confused)
-        {
-            Name = Entry.RemainingRounds == 0 ? NSLOCTEXT("CombatStatus", "ConfusedNow", "혼란(무작위 행동)") : NSLOCTEXT("CombatStatus", "ConfusedNext", "혼란 예정");
             bShowValue = false;
         }
         else continue;

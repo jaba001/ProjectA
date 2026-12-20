@@ -187,7 +187,6 @@ namespace CombatItemPassives
                 A.KillBonusUntil = 0.0;
             }
             if (Poison > 0 && A.Use("PoisonFirst", Now)) Damage += 8.f;
-            if (A.Use("Confuse", Now)) Add(Skill, Status_Confused, 1);
             if (A.Use("FirstBurn", Now)) Add(Skill, Status_Burning, A.Amount("FirstBurn"));
             if (A.Use("ShockOpening", Now)) Add(Skill, Status_Shocked, 8);
             if (A.Use("Permafrost", Now)) Add(Skill, Cold ? Status_Frozen : Status_Chilled, Cold ? 1 : 2);
