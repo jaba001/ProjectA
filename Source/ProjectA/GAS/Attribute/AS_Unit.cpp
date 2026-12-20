@@ -126,7 +126,10 @@ void UAS_Unit::PostGameplayEffectExecute(const FGameplayEffectModCallbackData& D
                 // 래그돌 방향에는 시전자보다 이펙트 원인(투사체 등)을 우선 사용합니다.
                 const FGameplayEffectContextHandle& Context = Data.EffectSpec.GetContext();
                 AActor* Killer = Context.GetEffectCauser() ? Context.GetEffectCauser() : Context.GetInstigator();
-                OwnerUnit->Die(Killer);
+                // The additive modifier excludes shield absorption but still includes damage beyond the remaining HP.
+                // 보호막이 흡수한 양은 빠지고 남은 체력을 넘긴 피해는 포함된 가산 수치를 사용합니다.
+                const float KillingDamage = Data.EvaluatedData.ModifierOp == EGameplayModOp::Additive ? FMath::Max(0.f, -Data.EvaluatedData.Magnitude) : 0.f;
+                OwnerUnit->Die(Killer, KillingDamage);
             }
         }
     }

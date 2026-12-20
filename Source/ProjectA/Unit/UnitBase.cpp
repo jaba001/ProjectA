@@ -415,13 +415,14 @@ bool AUnitBase::IsBusy() const
     return false;
 }
 
-void AUnitBase::Die(AActor* Killer)
+void AUnitBase::Die(AActor* Killer, float KillingDamage)
 {
     if (!HasAuthority() || bIsDead)
     {
         return;
     }
 
+    const float MaxHP = AttributeSet ? AttributeSet->GetMaxHP() : 0.f;
     bIsDead = true;
 
     CancelCurrentAction();
@@ -447,7 +448,17 @@ void AUnitBase::Die(AActor* Killer)
             const float Angle = FMath::FRandRange(0.f, 2.f * PI);
             Away = FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.f);
         }
-        DeathImpulse = Away * DeathLaunchHorizontalSpeed + FVector::UpVector * DeathLaunchUpSpeed;
+        // Half of max HP gives the base speed. Larger hits approach twice that speed without extending airtime.
+        // 최대 체력의 절반이면 기본 속도이며 더 큰 피해는 체공 시간을 늘리지 않고 수평 속도만 두 배에 가깝게 높입니다.
+        double HorizontalSpeed = DeathLaunchHorizontalSpeed;
+        if (KillingDamage > 0.f
+            && FMath::IsFinite(KillingDamage)
+            && UnitDataRules::IsValidMaxHP(MaxHP))
+        {
+            const double Ratio = static_cast<double>(KillingDamage) / MaxHP;
+            HorizontalSpeed *= 2.0 * Ratio / (0.5 + Ratio);
+        }
+        DeathImpulse = Away * HorizontalSpeed + FVector::UpVector * DeathLaunchUpSpeed;
     }
     ApplyDeathPresentation();
     ForceNetUpdate();

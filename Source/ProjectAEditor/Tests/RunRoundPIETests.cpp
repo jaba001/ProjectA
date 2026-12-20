@@ -9,6 +9,7 @@
 #include "Animation/AnimMontage.h"
 #include "AbilitySystemComponent.h"
 #include "Combat/CombatManager.h"
+#include "Combat/Library/CombatEffectLibrary.h"
 #include "Combat/Round/CombatRoundCoordinator.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
@@ -30,6 +31,7 @@
 #include "Game/Run/RunWeaponActives.h"
 #include "GAS/Attribute/AS_Unit.h"
 #include "GAS/CombatGameplayTags.h"
+#include "GAS/Effect/GE_Damage.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/App.h"
@@ -828,41 +830,48 @@ bool FCombatDeathRagdollPIETest::RunTest(const FString& Parameters)
     Params.GlobalMapOverride = TEXT("/Game/User_JeHoon/LEVEL/Development/DebugCombat");
     GEditor->RequestPlaySession(Params);
 
-    // Sample the actual ragdoll in game time, including another second after it settles.
-    // 게임 시간 기준으로 실제 래그돌이 멈춘 뒤 1초 더 지나도 자세를 유지하는지 확인합니다.
-    auto CheckDeath = [this, Settings, DeathTime = -1.0, Start = FVector::ZeroVector, Pose = TArray<FTransform>(), Fallen = FTransform::Identity]() mutable
+    // Compare consecutive hits on the same warrior and recheck the settled pose one second later.
+    // 같은 전사에게 마지막 피해를 달리해 거리를 비교하고 멈춘 자세를 1초 뒤 다시 검사합니다.
+    auto CheckDeath = [this, Settings, Hit = 0, LastChange = 0.0, LastDistance = 0.0, Start = FVector::ZeroVector, Pose = TArray<FTransform>(), Fallen = FTransform::Identity]() mutable
     {
+        constexpr float Damage[] = {10.f, 50.f, 100.f};
         UWorld* World = GEditor->PlayWorld;
         ACombatDebugGameMode* Mode = World ? World->GetAuthGameMode<ACombatDebugGameMode>() : nullptr;
         ACombatManager* Combat = Mode ? Mode->GetCombatManager() : nullptr;
         if (!Combat
             || !Combat->GetRoundCoordinator()
             || Combat->GetRegisteredUnits().Num() != 2
-            || World->GetTimeSeconds() < 0.75) return false;
+            || World->GetTimeSeconds() - LastChange < 0.75) return false;
         AUnitBase* Ally = Combat->GetRegisteredUnits()[0];
         AUnitBase* Enemy = Combat->GetRegisteredUnits()[1];
         if (Ally->GetTeam() == ETeam::Enemy) Swap(Ally, Enemy);
         USkeletalMeshComponent* Mesh = Ally->GetMesh();
         const FVector Pelvis = Mesh->GetSocketLocation(TEXT("pelvis"));
-        if (DeathTime < 0.0)
+        FText Error;
+        if (Ally->IsUnitAlive())
         {
             if (!TestTrue(TEXT("전사 골반을 추적할 수 있다"), Mesh->DoesSocketExist(TEXT("pelvis")))) return true;
-            DeathTime = World->GetTimeSeconds();
+            const bool bReady = Combat->GetRoundCoordinator()->SetDebugUnitHealth(World->GetFirstPlayerController(), Ally->UnitIndex, 100.f, 1.f, Error);
+            if (!TestTrue(TEXT("최대 체력 100, 남은 체력 1로 설정 ") + Error.ToString(), bReady)) return true;
+            LastChange = World->GetTimeSeconds();
             Start = Pelvis;
-            Ally->Die(Enemy);
+            if (!TestTrue(TEXT("GAS 피해로 전사 처치"), UCombatEffectLibrary::ApplyDamageToUnit(Enemy, Ally, UGE_Damage::StaticClass(), Damage[Hit]) && !Ally->IsUnitAlive())) return true;
             TestTrue(TEXT("사망 시 래그돌 물리가 시작된다"), Mesh->IsAnySimulatingPhysics());
             TestTrue(TEXT("래그돌끼리 서로 밀지 않는다"), Mesh->GetCollisionResponseToChannel(ECC_PhysicsBody) == ECR_Ignore);
             TestTrue(TEXT("처치자의 반대 방향으로 튕긴다"), FVector::DotProduct(Ally->DeathImpulse, Ally->GetActorLocation() - Enemy->GetActorLocation()) > 0.0);
             return false;
         }
-        const double Age = World->GetTimeSeconds() - DeathTime;
+        const double Age = World->GetTimeSeconds() - LastChange;
         if (Age < 2.5) return false;
         if (Pose.IsEmpty())
         {
             Fallen = Mesh->GetComponentTransform();
             Pose = Mesh->GetComponentSpaceTransforms();
-            AddInfo(FString::Printf(TEXT("골반 위치 %s → %s"), *Start.ToString(), *Pelvis.ToString()));
-            TestTrue(TEXT("충격으로 밀려나 바닥에 쓰러진다"), FVector::Dist2D(Start, Pelvis) > 30.0 && FMath::IsWithin(Pelvis.Z, 0.0, Start.Z - 30.0));
+            const double Distance = FVector::Dist2D(Start, Pelvis);
+            AddInfo(FString::Printf(TEXT("마지막 피해 %.0f%%, 수평 이동 %.1fcm, 골반 위치 %s → %s"), Damage[Hit], Distance, *Start.ToString(), *Pelvis.ToString()));
+            TestTrue(TEXT("마지막 피해가 클수록 멀리 밀려난다"), Distance > LastDistance);
+            LastDistance = Distance;
+            TestTrue(TEXT("바닥에 쓰러진다"), FMath::IsWithin(Pelvis.Z, 0.0, Start.Z - 30.0));
             TestFalse(TEXT("쓰러진 뒤 물리 시뮬레이션이 끝난다"), Mesh->IsAnySimulatingPhysics());
             TestTrue(TEXT("시체와 추가 충돌이 없다"), Mesh->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
             return false;
@@ -871,13 +880,14 @@ bool FCombatDeathRagdollPIETest::RunTest(const FString& Parameters)
         TestTrue(TEXT("시체의 위치와 회전이 고정된다"), Fallen.Equals(Mesh->GetComponentTransform()));
         const auto SameBone = [](const FTransform& A, const FTransform& B) { return A.Equals(B); };
         TestTrue(TEXT("마지막 자세에서 모든 본이 멈춘다"), Algo::Compare(Pose, Mesh->GetComponentSpaceTransforms(), SameBone));
-        FText Error;
         const bool bRevived = Combat->GetRoundCoordinator()->ReviveDebugUnit(World->GetFirstPlayerController(), Ally->UnitIndex, Error);
         if (!TestTrue(TEXT("디버그 부활 성공 ") + Error.ToString(), bRevived)) return true;
         TestTrue(TEXT("부활하면 애니메이션이 다시 동작한다"), Mesh->IsComponentTickEnabled()
             && Mesh->GetAnimInstance()
             && !Mesh->bPauseAnims);
-        return true;
+        Pose.Reset();
+        LastChange = World->GetTimeSeconds();
+        return ++Hit == UE_ARRAY_COUNT(Damage);
     };
     ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand(MoveTemp(CheckDeath), [this]() { AddError(TEXT("사망 물리 PIE 시간 초과")); return true; }, 45.f));
     ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());

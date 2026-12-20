@@ -37,6 +37,44 @@ namespace CombatSupportEffectTests
     };
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatKillingHitLaunchTest, "ProjectA.Combat.Effects.KillingHitLaunch", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatKillingHitLaunchTest::RunTest(const FString& Parameters)
+{
+    CombatSupportEffectTests::FScopedWorld Scope;
+    APlayerUnit* Source = Scope.SpawnUnit();
+    if (!TestNotNull(TEXT("공격자"), Source)) return false;
+    Source->SetActorLocation(FVector(-200.f, 0.f, 0.f));
+
+    // Every victim has one HP left. The killing hit, including overkill, must determine the launch.
+    // 모든 대상의 남은 체력은 1로 같으며 초과 피해를 포함한 마지막 타격으로 발사 속도가 달라져야 합니다.
+    struct FHit
+    {
+        float MaxHP;
+        float Damage;
+        float Shield;
+        double ExpectedScale;
+    };
+    const FHit Hits[] = {{100.f, 10.f, 0.f, 1.0 / 3.0}, {100.f, 50.f, 0.f, 1.0}, {200.f, 50.f, 0.f, 2.0 / 3.0}, {200.f, 120.f, 20.f, 1.0}, {100.f, 200.f, 0.f, 1.6}};
+    for (const FHit& Hit : Hits)
+    {
+        APlayerUnit* Target = Scope.SpawnUnit();
+        if (!TestNotNull(TEXT("피격자"), Target)) return false;
+        Target->GetAttributeSet()->SetMaxHP(Hit.MaxHP);
+        Target->GetAttributeSet()->SetHP(1.f);
+        Target->GetAttributeSet()->SetShield(Hit.Shield);
+        if (!TestTrue(TEXT("마지막 피해 적용"), UCombatEffectLibrary::ApplyDamageToUnit(Source, Target, UGE_Damage::StaticClass(), Hit.Damage))) return false;
+        TestFalse(TEXT("사망 확정"), Target->IsUnitAlive());
+        const FVector Expected(Target->DeathLaunchHorizontalSpeed * Hit.ExpectedScale, 0.f, Target->DeathLaunchUpSpeed);
+        TestTrue(FString::Printf(TEXT("최대 체력 %.0f, 피해 %.0f, 보호막 %.0f의 사망 속도"), Hit.MaxHP, Hit.Damage, Hit.Shield), Target->DeathImpulse.Equals(Expected, 0.001));
+    }
+    APlayerUnit* Restored = Scope.SpawnUnit();
+    if (!TestNotNull(TEXT("저장 복구 대상"), Restored)) return false;
+    Restored->Die(Source);
+    TestTrue(TEXT("피해 정보가 없으면 기본 발사 속도 유지"), Restored->DeathImpulse.Equals(FVector(Restored->DeathLaunchHorizontalSpeed, 0.f, Restored->DeathLaunchUpSpeed)));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatLethalEquipmentTest, "ProjectA.Combat.Effects.LethalSecondaryDamage", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FCombatLethalEquipmentTest::RunTest(const FString& Parameters)

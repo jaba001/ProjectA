@@ -234,10 +234,10 @@ public:
     UFUNCTION(BlueprintCallable, Category = "UnitBase|Death")
     virtual bool IsUnitAlive() const;
 
-    // Handle unit death; the killer only sets the ragdoll launch direction.
-    // 유닛 사망을 처리하며 처치자는 래그돌이 날아갈 방향에만 사용합니다.
+    // The killer sets the direction. Death without a damage event uses the base launch speed.
+    // 처치자는 발사 방향을 정하며 피해 정보가 없는 사망은 기본 발사 속도를 사용합니다.
     UFUNCTION(BlueprintCallable, Category = "UnitBase|Death")
-    virtual void Die(AActor* Killer = nullptr);
+    virtual void Die(AActor* Killer = nullptr, float KillingDamage = 0.f);
 
     // Restore a dead ally without replacing its actor, skills or equipment; debug worlds only.
     // 액터·스킬·장비를 교체하지 않고 죽은 아군을 복원하며 디버그 월드에서만 허용합니다.
@@ -248,8 +248,8 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Replicated, Category = "UnitBase|Death")
     FVector DeathImpulse;
 
-    // Horizontal launch speed away from the killer (cm/s).
-    // 처치자 반대 방향 수평 발사 속도(cm/s)입니다.
+    // Horizontal launch speed (cm/s) for a killing hit worth half of the victim's maximum HP.
+    // 마지막 피해가 사망 유닛 최대 체력의 절반일 때의 수평 발사 속도(cm/s)입니다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UnitBase|Death", meta = (ClampMin = "0"))
     float DeathLaunchHorizontalSpeed = 350.f;
 
