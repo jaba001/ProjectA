@@ -8,7 +8,13 @@ from TownThemeLib import require, vec
 def frame(building, keeper, body, apply):
     point = building.get_actor_transform().inverse_transform_location(keeper.get_actor_location())
     scale = keeper.get_actor_scale3d().z
-    if building.get_editor_property("inn"):
+    if building.get_editor_property("inn") and building.get_editor_property("town_tag").export_text() == L.make_tag("Town.Theme.Snow").export_text():
+        # Look past the attendant toward the water, leaving the left side for the bath menu.
+        # 안내인 너머로 탕을 내려다보고 왼쪽은 입욕 메뉴를 위해 비운다.
+        eye = point + vec(252, 98, 214)
+        target = point + vec(0, 56, 141)
+        fov, exposure = 54, -0.35
+    elif building.get_editor_property("inn"):
         # Leave the left half of the frame for the service menu.
         # 왼쪽 절반을 여관 메뉴에 내주고 오른쪽에 주인을 배치한다.
         lift = {"troll": 28, "dwarf": 11, "orc": 9}.get(body, 0)

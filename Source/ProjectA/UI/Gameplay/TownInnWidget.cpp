@@ -106,7 +106,7 @@ void UTownInnWidget::SetBathLabel(FName Name, const FText& Text)
     UTextBlock* Label = Cast<UTextBlock>(GetWidgetFromName(Name));
     if (!Label)
     {
-        UE_LOG(LogProjectA, Warning, TEXT("온천 여관의 문구를 찾을 수 없습니다. %s"), *Name.ToString());
+        UE_LOG(LogProjectA, Warning, TEXT("온천의 문구를 찾을 수 없습니다. %s"), *Name.ToString());
         return;
     }
     InnLabels.FindOrAdd(Name, Label->GetText());
@@ -117,7 +117,7 @@ void UTownInnWidget::RefreshBath(const FRunPartyMember& Guest, const FRunShopBuy
 {
     if (DisplayedBathCount == INDEX_NONE)
     {
-        SetBathLabel(TEXT("InnTitle"), FText::FromString(TEXT("온천 여관")));
+        SetBathLabel(TEXT("InnTitle"), FText::FromString(TEXT("온천")));
         SetBathLabel(TEXT("InnRule"), FText::Format(FText::FromString(TEXT("재입욕할 때마다 최대 HP의 10%를 잃습니다.\n다음 전투에서만 직접 적중할 때마다 중첩당 화염 피해 +{0}")), RunTownServices::FireDamagePerStack));
         SetBathLabel(TEXT("RestTitle"), FText::FromString(TEXT("무료")));
         for (UButton* Button : {Button_Meditation.Get(), Button_Treatment.Get()}) Button->SetIsEnabled(false);

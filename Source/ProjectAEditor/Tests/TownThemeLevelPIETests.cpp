@@ -286,6 +286,7 @@ private:
         const UCanvasPanel* Canvas = Cast<UCanvasPanel>(Screen->GetWidgetFromName(TEXT("TownLabelCanvas")));
         if (!Check(Canvas && Canvas->IsVisible(), Name + TEXT(" 마을 이름표를 표시한다."))) return;
         int32 Visible = 0;
+        const FString ServiceName = TownTag == RunTownLayout::GetHotSpringTownTag() ? TEXT("온천") : TEXT("여관");
         int32 Inns = 0;
         int32 Chiefs = 0;
         for (UWidget* Child : Canvas->GetAllChildren())
@@ -296,7 +297,7 @@ private:
             const UTextBlock* Text = Plate ? Cast<UTextBlock>(Plate->GetWidgetFromName(TEXT("NameplateText"))) : nullptr;
             if (!Text) continue;
             const FString Title = Text->GetText().ToString();
-            const bool bInn = Title == TEXT("여관");
+            const bool bInn = Title == ServiceName;
             if (!bInn && Title != TEXT("촌장")) continue;
             if (bInn) ++Inns;
             else ++Chiefs;
@@ -313,7 +314,7 @@ private:
                 && Slot->GetPosition().Equals(Position, 1.0), Label + TEXT(" 이름표가 해당 건물 위에 있다."));
         }
         Test->TestEqual(Name + TEXT(" 화면에 표시된 이름표 수"), Visible, BuildingCount);
-        Test->TestEqual(Name + TEXT(" 여관 이름표 수"), Inns, 1);
+        Test->TestEqual(Name + TEXT(" ") + ServiceName + TEXT(" 이름표 수"), Inns, 1);
         Test->TestEqual(Name + TEXT(" 촌장 이름표 수"), Chiefs, ExpectedChiefs);
     }
 

@@ -497,7 +497,7 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
         FText::FromString(TEXT("마을에서 I 키로 가방을 열고 장비를 슬롯에 끌어 놓으세요. 가방의 장비를 우클릭하면 버리거나 생존한 파티원에게 전달할 수 있습니다. 판매는 장비 상점에서만 가능합니다."))}));
     Add(OutEntries, EEncyclopediaCategory::Run, FText::FromString(TEXT("여관·물약·부활")), Join({
         FText::FromString(TEXT("일반 여관에서 휴식은 HP와 MP 일부를, 명상은 MP 전부를, 치료는 HP 전부를 회복합니다. 직접 조작하는 캐릭터마다 한 마을에서 한 번만 이용할 수 있습니다. 퀘스트 복귀 후에도 이용 기록이 유지됩니다.")),
-        FText::Format(FText::FromString(TEXT("온천 여관은 무료입니다. 캐릭터마다 첫 입욕으로 HP와 MP를 모두 회복합니다. 재입욕할 때마다 최대 HP의 10%를 잃고 다음 전투에서 직접 적중할 때마다 주는 화염 피해가 {0}씩 증가합니다.")), RunTownServices::FireDamagePerStack),
+        FText::Format(FText::FromString(TEXT("온천은 무료입니다. 캐릭터마다 첫 입욕으로 HP와 MP를 모두 회복합니다. 재입욕할 때마다 최대 HP의 10%를 잃고 다음 전투에서 직접 적중할 때마다 주는 화염 피해가 {0}씩 증가합니다.")), RunTownServices::FireDamagePerStack),
         FText::FromString(TEXT("물약 상점에서 구입한 물약은 전투 밖에서 가방의 물약 탭을 열어 사용하세요. 살아 있는 자신의 캐릭터만 마실 수 있습니다.")),
         FText::FromString(TEXT("파티에 생존자가 있으면 마을에 도착할 때 사망한 파티원이 HP 1로 부활합니다. 목숨은 줄지 않고 MP는 그대로입니다."))}));
     FRunItemRarityProbabilityState ItemProbabilities;

@@ -9,11 +9,15 @@
 #include "Components/BoxComponent.h"
 #include "Components/HorizontalBox.h"
 #include "Components/Image.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
+#include "Engine/Level.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/Texture.h"
 #include "Game/Run/RunCheckpointStorage.h"
 #include "Game/Run/RunEquipmentCatalog.h"
@@ -1021,9 +1025,9 @@ namespace WheatShopPIE
                 {
                     auto* Plate = Cast<UTownNameplate>(Widget);
                     if (Plate && RunEncounterPIE::IsWidgetVisible(Plate)
-                        && Plate->NameplateText->GetText().ToString() == TEXT("온천 여관")) ++Labels;
+                        && Plate->NameplateText->GetText().ToString() == TEXT("온천")) ++Labels;
                 });
-                if (!Test->TestEqual(TEXT("온천 여관 이름표 하나"), Labels, 1)) return End();
+                if (!Test->TestEqual(TEXT("온천 이름표 하나"), Labels, 1)) return End();
                 if (Step == EStep::ReturnFromBath)
                 {
                     Test->TestFalse(TEXT("입욕 후 전경으로 복귀"), Controller->IsVisitingTownInn());
@@ -1032,9 +1036,23 @@ namespace WheatShopPIE
                 }
                 if (!Capture(World, TEXT("01_Town")) || !PrepareInnGuest(Controller, Run)) return End();
                 ATownBuilding* Building = Controller->FindTownService(Tag, true);
-                const UBoxComponent* Box = Building ? Building->FindComponentByClass<UBoxComponent>() : nullptr;
+                if (!Test->TestNotNull(TEXT("온천 서비스"), Building)) return End();
+                const AStaticMeshActor* Bath = nullptr;
+                for (const AActor* Actor : Building->GetLevel()->Actors)
+                {
+                    const AStaticMeshActor* Prop = Cast<AStaticMeshActor>(Actor);
+                    if (!Prop) continue;
+                    const FName Mesh = GetFNameSafe(Prop->GetStaticMeshComponent()->GetStaticMesh());
+                    if (!Test->TestTrue(TEXT("온천에 여관 건물과 간판 없음"), Mesh != TEXT("SM_Lodge") && Mesh != TEXT("SM_SignInn"))) return End();
+                    if (Mesh != TEXT("SM_Bath")) continue;
+                    if (!Test->TestNull(TEXT("탕은 하나만 배치"), Bath)) return End();
+                    Bath = Prop;
+                }
+                if (!Test->TestNotNull(TEXT("노천탕 배치"), Bath)) return End();
                 FVector2D Pixel;
-                if (!Test->TestTrue(TEXT("온천 클릭 범위를 화면에 투영"), Box && Controller->ProjectWorldLocationToScreen(Box->Bounds.Origin, Pixel))) return End();
+                const FBox Bounds = Bath->GetComponentsBoundingBox(true);
+                const FVector Water(Bounds.GetCenter().X, Bounds.GetCenter().Y, Bounds.Max.Z);
+                if (!Test->TestTrue(TEXT("탕 수면을 화면에 투영"), Controller->ProjectWorldLocationToScreen(Water, Pixel))) return End();
                 Controller->FocusTownBuildingAtScreen(Pixel);
                 if (!Test->TestTrue(TEXT("온천 강조"), Controller->GetFocusedTownBuilding() == Building && Building->IsFocused())) return End();
                 return Advance(EStep::Bathe, Test->TestTrue(TEXT("화면 클릭으로 온천에 입장"), Controller->SelectTownBuildingAtScreen(Pixel)));
@@ -1062,7 +1080,7 @@ namespace WheatShopPIE
                 const UTextBlock* Text = Cast<UTextBlock>(Inn->GetWidgetFromName(Name));
                 return Text ? Text->GetText().ToString() : FString();
             };
-            Test->TestEqual(TEXT("온천 여관 제목"), Label(TEXT("InnTitle")), FString(TEXT("온천 여관")));
+            Test->TestEqual(TEXT("온천 제목"), Label(TEXT("InnTitle")), FString(TEXT("온천")));
             Test->TestEqual(TEXT("입욕 동작 안내"), Label(TEXT("RestPrice")), FString(Baths ? TEXT("재입욕") : TEXT("입욕")));
             Test->TestTrue(TEXT("중첩 수 표시"), Label(TEXT("InnStatus")).Contains(FString::Printf(TEXT("%d중첩"), Stacks)));
             for (FName Name : {FName(TEXT("Button_Meditation")), FName(TEXT("Button_Treatment"))})
