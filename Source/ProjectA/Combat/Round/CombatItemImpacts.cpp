@@ -295,7 +295,7 @@ namespace CombatItemPassives
         if (const FRule* Afflictions = A.FindEquippedRule("Afflictions")) Damage *= 1.f + 0.12f * FMath::Min(Afflictions->Amount, static_cast<float>(Defender.Statuses.Num()));
         if (Contact == 2 && A.Has("Double")) Damage *= 1.6f;
         if (Fire && A.Has("FirstBurn")) Damage *= 1.25f;
-        if (A.Has("Fourth") && A.AttackCount % 4 == 0) Damage *= 1.35f;
+        if (A.AttackCount > 0 && A.AttackCount % 4 == 0) Damage *= 1.f + A.Amount("Fourth");
         if (A.Has("Tide")
             && Now >= 6.0
             && Now < 12.0) Damage *= 1.25f;

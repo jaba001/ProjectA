@@ -11,6 +11,7 @@
 #include "Game/Run/RunStateSubsystem.h"
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunTownServices.h"
+#include "Game/Run/RunWeaponSkillRules.h"
 #include "Kismet/GameplayStatics.h"
 #include "Tests/RunRewardTestHelpers.h"
 #include "UObject/StrongObjectPtr.h"
@@ -179,26 +180,58 @@ bool FRunTownSpecialtyTest::RunTest(const FString& Parameters)
     URunStateSubsystem& Run = *Fixture.Run.Get();
     const FRunPartyMember Buyer = Run.GetPartyMembers()[0];
     const TArray<FRunEncounterOffer> Shops = Run.GetEncounterProgress().Offers;
-    const auto IsCommonStock = [&Run]()
+    const FGameplayTag White = RunItemShopCatalog::ResolveRarityTag(TEXT("흰색"));
+    const FGameplayTag Green = RunItemShopCatalog::ResolveRarityTag(TEXT("초록색"));
+    const auto IsStartingStock = [&Run, White, Green]()
     {
-        const TArray<FRunItemShopOffer>& Stock = Run.GetItemShopState().Offers;
-        return Stock.Num() == 5 && !Stock.ContainsByPredicate([](const FRunItemShopOffer& Offer) { return !Offer.Item.Tags.HasTag(RunItemCatalog::GetCommonTag()); });
+        const FRunItemShopState& Shop = Run.GetItemShopState();
+        if (Shop.Offers.Num() != 5 || Shop.ActiveVisitTag != RunTownLayout::GetVisitTag(1)) return false;
+        for (const FRunItemShopOffer& Offer : Shop.Offers)
+        {
+            if (Offer.Item.RarityTag != White && Offer.Item.RarityTag != Green) return false;
+            if (!RunItemShopCatalog::MatchesStockSource(Offer.Item, RunTownLayout::GetBasicTownTag())) return false;
+        }
+        return true;
     };
     int32 EquipmentShops = 0;
     for (const FRunEncounterOffer& Shop : Shops)
     {
         if (!Shop.IsItemShop()) continue;
         ++EquipmentShops;
-        if (!TestTrue(TEXT("황금밀밭 첫 진열은 공통 장비 5개"), Run.SelectRunEncounter(Shop.EncounterId) && IsCommonStock())) return false;
+        if (!TestTrue(TEXT("황금밀밭 첫 진열은 흰색·초록 장비 5개"), Run.SelectRunEncounter(Shop.EncounterId) && IsStartingStock())) return false;
         const int32 Revision = Run.GetItemShopState().Revision;
         if (!TestTrue(TEXT("유료 리롤"), Run.PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, FRunItemShopState::GetRerollOfferId(), Fixture.Error, Revision))) return false;
-        TestTrue(TEXT("리롤에도 특산품 제외"), IsCommonStock());
+        TestTrue(TEXT("리롤에도 첫 마을 등급 제한"), IsStartingStock());
         if (!TestTrue(TEXT("상점에서 마을 복귀"), Run.LeaveRunEncounter())) return false;
-        if (!TestTrue(TEXT("재방문에도 공통 장비만 유지"), Run.SelectRunEncounter(Shop.EncounterId) && IsCommonStock())) return false;
+        if (!TestTrue(TEXT("재방문에도 같은 등급 제한"), Run.SelectRunEncounter(Shop.EncounterId) && IsStartingStock())) return false;
         if (!Run.LeaveRunEncounter()) return false;
     }
     TestEqual(TEXT("물약 상점을 제외한 모든 장비 상점 방문"), EquipmentShops, 6);
-    return true;
+
+    // Put the local gloves in the last slot to catch any trimming of a regular specialty on load.
+    // 정상 진열된 특산품이 로드 중 사라지지 않는지 확인하도록 마지막 칸에 장갑을 배치합니다.
+    const FName ShopId(TEXT("Shop_Item_Hands"));
+    if (!Run.SelectRunEncounter(ShopId)) return false;
+    TStrongObjectPtr<URunSaveGame> Save(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
+    if (!Save) return false;
+    FRunItemShopState& Items = Save->ItemShopState;
+    const FRunItemDefinition* Gloves = Items.Catalog.FindByPredicate([](const FRunItemDefinition& Item) { return Item.ItemId == TEXT("Local_Basic"); });
+    if (!Gloves || Gloves->Price != 1
+        || Gloves->CatalogRarityTag != White) return false;
+    const int32 Existing = Items.Offers.IndexOfByPredicate([Gloves](const FRunItemShopOffer& Offer) { return Offer.Item.ItemId == Gloves->ItemId; });
+    if (Existing != INDEX_NONE) Items.Offers.Swap(Existing, Items.Offers.Num() - 1);
+    FRandomStream Random(37);
+    FRunItemShopOffer& Last = Items.Offers.Last();
+    if (!RunWeaponSkillRules::Generate(*Gloves, Save->WeaponSkillRules, Random, Last.Item, Fixture.Error)) return false;
+    for (FRunTownShopStock& Stock : Save->EncounterProgress.TownStocks) if (Stock.EncounterId == ShopId) Stock.Offers = Items.Offers;
+    if (!FRunCheckpointStorage::Save(Save.Get(), Fixture.Slot, Fixture.Error) || !Run.LoadStandaloneCheckpoint(Fixture.Error)) return false;
+    const int32 Gold = Run.GetPartyMembers()[0].Gold;
+    if (!TestTrue(TEXT("마지막 칸 특산품 구매"), Run.PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, Last.OfferId, Fixture.Error, Items.Revision))) return false;
+    TestEqual(TEXT("흰색 장갑 가격"), Run.GetPartyMembers()[0].Gold, Gold - 1);
+    if (!Run.LeaveRunEncounter() || !Run.LoadStandaloneCheckpoint(Fixture.Error)
+        || !Run.SelectRunEncounter(ShopId)) return false;
+    const FRunItemShopOffer& Sold = Run.GetItemShopState().Offers.Last();
+    return TestTrue(TEXT("재입장 후에도 판매 완료된 특산 장갑 유지"), Sold.bSold && Sold.Item.ItemInstanceId == Last.Item.ItemInstanceId);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunTownInnTest, "ProjectA.Run.TownServices.Inn", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

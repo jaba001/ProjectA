@@ -173,6 +173,18 @@ struct PROJECTA_API FRunItemRarityProbabilityState
     TArray<FRunItemRarityProbability> Entries;
 };
 
+USTRUCT(BlueprintType)
+struct PROJECTA_API FRunTownShopRarity
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Shop|Rarity")
+    FGameplayTag VisitTag;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Shop|Rarity")
+    FRunItemRarityProbabilityState Probabilities;
+};
+
 // One target per PvE encounter, with a separate probability for each eligible unique.
 // PvE 전투별 사냥 목표는 하나이며 대상별 유니크마다 확률을 따로 저장합니다.
 USTRUCT(BlueprintType)
@@ -219,6 +231,14 @@ struct PROJECTA_API FRunItemShopState
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Shop|Rarity")
     FRunItemRarityProbabilityState RarityProbabilities;
 
+    // Town shops freeze their own weights. Rewards and earlier runs keep the base table.
+    // 마을 상점은 구간별 확률을 따로 고정하고 전투 보상과 이전 여정은 기본 표를 사용합니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Shop|Rarity")
+    TArray<FRunTownShopRarity> TownRarities;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Shop|Rarity")
+    FGameplayTag ActiveVisitTag;
+
     // Version zero preserves the original five-slot shop; new Runs freeze the visited shop profile.
     // 버전 0은 기존 5칸 상점을 보존하며 새 Run은 방문한 상점의 상품 조건을 고정합니다.
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Shop|Selection")
@@ -243,6 +263,7 @@ struct PROJECTA_API FRunItemShopState
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Shop|Selection")
     int32 ActiveStockPolicyVersion = 0;
 
+    FGameplayTag GetSpecialtyTown() const { return ActiveVisitTag.IsValid() ? ActiveTownTag : FGameplayTag(); }
     static FName GetEncounterId() { return TEXT("Shop_02"); }
     static FName GetRerollOfferId() { return TEXT("ItemShopReroll"); }
 };

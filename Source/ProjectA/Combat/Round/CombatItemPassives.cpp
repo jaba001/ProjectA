@@ -309,6 +309,6 @@ namespace CombatItemPassives
         ResolveMomentum(State, Unit, Now);
         if (Hits > 0
             && ++State.SuccessfulCasts % 3 == 0
-            && State.Use("ThirdHeal", Now)) Grant(Unit, 9.f, true);
+            && State.Use("ThirdHeal", Now)) Grant(Unit, State.Amount("ThirdHeal"), true);
     }
 }

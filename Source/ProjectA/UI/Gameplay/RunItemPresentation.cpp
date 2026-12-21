@@ -380,7 +380,7 @@ FText RunItemPresentation::EquipmentDetails(const FRunItemDefinition& Item)
     {
         const FRunItemDesignEntry* Design = RunItemCatalog::FindEntry(Item.ItemId);
         if (Design) Lines.Add(FText::FromString((bTown ? TEXT("특산품 원산지 · ") : TEXT("몬스터 유니크 · ")) + Design->Acquisition));
-        if (bTown) Lines.Add(FText::FromString(TEXT("마을 상점에서는 구매할 수 없습니다.")));
+        if (bTown) Lines.Add(FText::FromString(TEXT("해당 등급이 열리면 원산지의 장비 상점에 등장합니다.")));
     }
     return FText::Join(FText::FromString(TEXT("\n")), Lines);
 }

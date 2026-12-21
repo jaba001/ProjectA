@@ -36,6 +36,8 @@ namespace
         View.Revision = Source.Revision;
         View.RerollPrice = Source.RerollPrice;
         View.RarityProbabilities = Source.RarityProbabilities;
+        View.TownRarities = Source.TownRarities;
+        View.ActiveVisitTag = Source.ActiveVisitTag;
         View.SelectionVersion = Source.SelectionVersion;
         View.EquipmentSelectionVersion = Source.EquipmentSelectionVersion;
         View.ActiveEncounterId = Source.ActiveEncounterId;

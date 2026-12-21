@@ -25,23 +25,11 @@ namespace
     constexpr int32 MiddleDraws = FirstLateVisit - FirstMiddleVisit;
     constexpr int32 LateDraws = FRunTargetState::PvpWinGoal - FirstLateVisit + 1;
 
-    const FGameplayTagQuery& VisitQuery(int32 Visit)
-    {
-        static const FGameplayTagQuery Start = FGameplayTagQuery::MakeQuery_MatchTag(TAG_TownVisitStart);
-        static const FGameplayTagQuery Early = FGameplayTagQuery::MakeQuery_MatchTag(TAG_TownVisitEarly);
-        static const FGameplayTagQuery Middle = FGameplayTagQuery::MakeQuery_MatchTag(TAG_TownVisitMiddle);
-        static const FGameplayTagQuery Late = FGameplayTagQuery::MakeQuery_MatchTag(TAG_TownVisitLate);
-        if (Visit == 1) return Start;
-        if (Visit < FirstMiddleVisit) return Early;
-        if (Visit < FirstLateVisit) return Middle;
-        return Late;
-    }
-
     // Reserve enough distinct towns even if every earlier draw takes a shared candidate.
     // 앞 구간에서 공통 후보를 최대한 뽑아도 기본 경로를 중복 없이 채울 수 있어야 합니다.
     bool HasVisitCoverage(const TArray<FRunTownDefinition>& Towns)
     {
-        static const FGameplayTagContainer Allowed = FGameplayTagContainer::CreateFromArray(TArray<FGameplayTag>{TAG_TownVisitStart, TAG_TownVisitEarly, TAG_TownVisitMiddle, TAG_TownVisitLate});
+        const FGameplayTagContainer& Allowed = RunTownLayout::GetVisitTags();
         int32 Starts = 0;
         int32 Early = 0;
         int32 Middle = 0;
@@ -172,6 +160,21 @@ namespace
 FGameplayTag RunTownLayout::GetBasicTownTag()
 {
     return TAG_TownThemeBasic;
+}
+
+FGameplayTag RunTownLayout::GetVisitTag(int32 Visit)
+{
+    if (Visit < 1) return FGameplayTag();
+    if (Visit == 1) return TAG_TownVisitStart;
+    if (Visit < FirstMiddleVisit) return TAG_TownVisitEarly;
+    if (Visit < FirstLateVisit) return TAG_TownVisitMiddle;
+    return TAG_TownVisitLate;
+}
+
+const FGameplayTagContainer& RunTownLayout::GetVisitTags()
+{
+    static const FGameplayTagContainer Tags = FGameplayTagContainer::CreateFromArray(TArray<FGameplayTag>{TAG_TownVisitStart, TAG_TownVisitEarly, TAG_TownVisitMiddle, TAG_TownVisitLate});
+    return Tags;
 }
 
 static bool ReadTownCsv(FString& CsvText, FText& OutError)
@@ -306,12 +309,17 @@ const FRunTownDefinition* RunTownLayout::SelectTown(const FRunTargetState& State
     // 퀘스트·미리보기·저장 검증이 별도 추첨 이력 없이 일치하도록 시드로 앞 구간부터 재현합니다.
     const int32 TargetVisit = GetTownIndex(CombatIndex) / 2 + 1;
     const bool bPhased = State.TownSelectionVersion == 1;
-    const FGameplayTagQuery Unrestricted;
+    FGameplayTag LastPhase;
+    FGameplayTagQuery Query;
     TArray<int32> Selected;
     for (int32 Visit = bPhased ? 1 : TargetVisit; Visit <= TargetVisit; ++Visit)
     {
         FRandomStream Random = MakeStream(State.EncounterSeed, (Visit - 1) * 2, 0x51ed270bu);
-        const FGameplayTagQuery& Query = bPhased ? VisitQuery(Visit) : Unrestricted;
+        if (bPhased && LastPhase != GetVisitTag(Visit))
+        {
+            LastPhase = GetVisitTag(Visit);
+            Query = FGameplayTagQuery::MakeQuery_MatchTag(LastPhase);
+        }
         if (!GameplayTagCandidateSelection::Select(Candidates, Query, 1, false, Random, Selected))
         {
             // Extra visits can exhaust the late towns. Refill that phase only.

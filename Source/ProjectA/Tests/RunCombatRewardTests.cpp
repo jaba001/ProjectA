@@ -7,6 +7,7 @@
 #include "Game/Run/RunItemRarityProbabilities.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunSaveGame.h"
+#include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "GAS/CombatGameplayTags.h"
 #include "Kismet/GameplayStatics.h"
@@ -199,7 +200,7 @@ bool FRunItemOriginTest::RunTest(const FString& Parameters)
     const FGameplayTagQuery Weapons = FGameplayTagQuery::MakeQuery_MatchTag(RunItemShopCatalog::GetWeaponTag());
     const FGameplayTag Volcano = FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.Volcano"));
     if (!RunItemShopCatalog::BeginVisit(Shop, TEXT("Shop_Item_Basic"), Weapons, 0, Error, &Fixture.Rules, Volcano)) return false;
-    if (!TestEqual(TEXT("용암 마을도 공통 무기만 진열"), Shop.Offers.Num(), 5)) return false;
+    if (!TestEqual(TEXT("구간별 확률이 없는 저장은 공통 무기만 진열"), Shop.Offers.Num(), 5)) return false;
     RunItemShopCatalog::FCatalogIndex SavedIndex;
     TArray<FGameplayTagContainer> EligibleTags;
     if (!TestTrue(TEXT("진열과 보유품 검증이 동일한 카탈로그를 사용한다"), RunItemShopCatalog::Validate(Shop, Error, &Fixture.Rules, &EligibleTags, &SavedIndex))) return false;
@@ -232,6 +233,25 @@ bool FRunItemOriginTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("공통 상품이 없으면 유료 갱신 비활성"), RunItemShopCatalog::CanReroll(SpecialtyOnly, &Fixture.Rules));
     TestFalse(TEXT("공통 상품이 없으면 갱신 요청 거절"), RunItemShopCatalog::Reroll(SpecialtyOnly, Error, &Fixture.Rules));
     TestTrue(TEXT("거절 후 진열 상태 보존"), FRunItemShopState::StaticStruct()->CompareScriptStruct(&SpecialtyOnly, &BeforeReroll, 0));
+
+    FRunItemShopState Phased;
+    Phased.SchemaVersion = Phased.SelectionVersion = 1;
+    Phased.Catalog = Shop.Catalog;
+    Phased.RarityProbabilities = Shop.RarityProbabilities;
+    if (!RunItemRarityProbabilities::LoadTownRarities(Phased.TownRarities, Error)) return false;
+    const FGameplayTag Middle = RunTownLayout::GetVisitTag(5);
+    if (!RunItemShopCatalog::BeginVisit(Phased, TEXT("Local"), OnlyVolcano, 1, Error, &Fixture.Rules, Volcano, Middle)) return false;
+    if (!TestEqual(TEXT("중반 용암 마을의 파랑·보라 특산품만 추첨"), Phased.Offers.Num(), 2)) return false;
+    TestTrue(TEXT("특산품도 정상 리롤 가능"), RunItemShopCatalog::CanReroll(Phased, &Fixture.Rules) && RunItemShopCatalog::Reroll(Phased, Error, &Fixture.Rules));
+    FRunItemShopState Tampered = Phased;
+    Tampered.ActiveTownTag = RunTownLayout::GetBasicTownTag();
+    TestFalse(TEXT("다른 원산지 특산품 거절"), RunItemShopCatalog::Validate(Tampered, Error, &Fixture.Rules));
+    Tampered = Phased;
+    Tampered.ActiveVisitTag = RunTownLayout::GetVisitTag(1);
+    TestFalse(TEXT("구간에 없는 등급 거절"), RunItemShopCatalog::Validate(Tampered, Error, &Fixture.Rules));
+    Tampered = Phased;
+    Tampered.TownRarities[0].Probabilities = Shop.RarityProbabilities;
+    TestFalse(TEXT("주황색을 허용한 마을 확률표 거절"), RunItemShopCatalog::Validate(Tampered, Error, &Fixture.Rules));
 
     TArray<FRunMonsterDefinition> Roster;
     Roster.AddDefaulted_GetRef().MonsterId = TEXT("Wolf");

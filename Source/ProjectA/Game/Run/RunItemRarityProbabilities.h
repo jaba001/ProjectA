@@ -19,7 +19,7 @@ namespace RunItemRarityProbabilities
     {
     public:
         bool Prepare(const TArray<FRunItemDefinition>& Catalog, const FRunItemRarityProbabilityState& State, const FGameplayTagQuery& Query,
-            FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules, bool bRequireEquipment);
+            FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules, bool bRequireEquipment, FGameplayTag TownTag = FGameplayTag());
         int32 Num() const { return EligibleCount; }
         bool Draw(int32 Count, bool bAllowDuplicates, FRandomStream& Random, TArray<int32>& OutIndices, FText& OutError) &&;
 
@@ -38,10 +38,14 @@ namespace RunItemRarityProbabilities
     PROJECTA_API bool Load(FRunItemRarityProbabilityState& OutState, FText& OutError);
     PROJECTA_API bool LoadFromString(FString CsvText, FRunItemRarityProbabilityState& OutState, FText& OutError);
     PROJECTA_API bool Validate(const FRunItemRarityProbabilityState& State, FText& OutError);
+    PROJECTA_API bool LoadTownRarities(TArray<FRunTownShopRarity>& OutRarities, FText& OutError);
+    PROJECTA_API bool ValidateTownRarities(const TArray<FRunTownShopRarity>& Rarities, FText& OutError);
+    PROJECTA_API const FRunItemRarityProbabilityState* FindStockProbabilities(const FRunItemShopState& Shop, FGameplayTag VisitTag);
+    PROJECTA_API bool AllowsRarity(const FRunItemRarityProbabilityState& State, FGameplayTag RarityTag);
     PROJECTA_API bool GetEligibleShopTags(const FRunItemShopState& Shop, TArray<FGameplayTagContainer>& OutTags, FText& OutError,
         const FRunWeaponSkillRulesState* WeaponSkillRules, TArray<int32>* OutActiveIndices = nullptr, RunItemShopCatalog::FCatalogIndex* OutIndex = nullptr);
     PROJECTA_API bool GetEligibleIndices(const TArray<FRunItemDefinition>& Catalog, const FRunItemRarityProbabilityState& State, const FGameplayTagQuery& Query,
         TArray<int32>& OutIndices, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr, bool bRequireEquipment = false,
-        RunItemShopCatalog::FCatalogIndex* OutIndex = nullptr, TConstArrayView<FRunItemShopOffer> SavedOffers = {});
+        RunItemShopCatalog::FCatalogIndex* OutIndex = nullptr, TConstArrayView<FRunItemShopOffer> SavedOffers = {}, FGameplayTag TownTag = FGameplayTag());
     PROJECTA_API bool Select(const TArray<FRunItemDefinition>& Catalog, const FRunItemRarityProbabilityState& State, const FGameplayTagQuery& Query, int32 Count, bool bAllowDuplicates, FRandomStream& Random, TArray<int32>& OutIndices, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr, bool bRequireEquipment = false);
 }

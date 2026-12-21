@@ -117,6 +117,7 @@ bool RunContentMigration::RemoveDeletedSkillIds(TArray<FName>& SkillIds)
 
 void RunContentMigration::RemoveTownSpecialtyOffers(URunSaveGame& Save)
 {
+    if (!Save.ItemShopState.TownRarities.IsEmpty()) return;
     // Only trim the extra slots appended for this town. The last active shop may belong to an earlier town.
     // 해당 마을에서 끝에 추가한 진열만 뺍니다. 마지막으로 연 상점은 이전 마을에 속할 수 있습니다.
     const auto TrimStock = [](TArray<FRunItemShopOffer>& Offers, FGameplayTag Town)

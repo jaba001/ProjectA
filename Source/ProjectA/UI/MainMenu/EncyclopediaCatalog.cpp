@@ -13,6 +13,7 @@
 #include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunItemRarityProbabilities.h"
+#include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunLevelDesign.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunRecoveryTypes.h"
@@ -491,23 +492,41 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
             TEXT("목숨이 없을 때 전멸하면 여정이 끝납니다.")), FText::AsNumber(FRunTargetState::BaseLives)),
         FText::FromString(TEXT("이어하기는 저장된 진행을 복원합니다. 전투 도중 종료하면 그 전투를 처음부터 다시 합니다."))}));
     Add(OutEntries, EEncyclopediaCategory::Run, FText::FromString(TEXT("장비 상점과 가방")), Join({
-        FText::FromString(TEXT("마을 장비 상점에서는 공통 장비만 최대 5개 진열합니다. 골드를 써서 상품을 다시 뽑을 수 있습니다.")),
+        FText::FromString(TEXT("마을 장비 상점은 공통 장비와 이 마을 특산품 중 최대 5개를 진열합니다. 골드로 다시 뽑을 때도 같은 등급 확률을 적용합니다. 주황색 장비는 마을에서 팔지 않습니다.")),
         FText::FromString(TEXT("마을에서 I 키로 가방을 열고 장비를 슬롯에 끌어 놓으세요. 가방의 장비를 우클릭하면 버리거나 생존한 파티원에게 전달할 수 있습니다. 판매는 장비 상점에서만 가능합니다."))}));
     Add(OutEntries, EEncyclopediaCategory::Run, FText::FromString(TEXT("여관·물약·부활")), Join({
         FText::FromString(TEXT("여관에서 휴식은 HP와 MP 일부를, 명상은 MP 전부를, 치료는 HP 전부를 회복합니다. 직접 조작하는 캐릭터는 마을을 방문할 때 한 번만 이용할 수 있습니다. 퀘스트 복귀 후에도 이용 기록이 유지됩니다.")),
         FText::FromString(TEXT("물약 상점에서 구입한 물약은 전투 밖에서 가방의 물약 탭을 열어 사용하세요. 살아 있는 자신의 캐릭터만 마실 수 있습니다.")),
         FText::FromString(TEXT("파티에 생존자가 있으면 마을에 도착할 때 사망한 파티원이 HP 1로 부활합니다. 목숨은 줄지 않고 MP는 그대로입니다."))}));
     FRunItemRarityProbabilityState ItemProbabilities;
-    if (RunItemRarityProbabilities::Load(ItemProbabilities, ErrorText))
+    TArray<FRunTownShopRarity> TownRarities;
+    if (RunItemRarityProbabilities::Load(ItemProbabilities, ErrorText) && RunItemRarityProbabilities::LoadTownRarities(TownRarities, ErrorText))
     {
-        TArray<FText> Probabilities;
-        for (const FRunItemRarityProbability& Probability : ItemProbabilities.Entries)
+        const auto FormatChances = [&Rules](const FRunItemRarityProbabilityState& Chances)
         {
-            const FRunWeaponRarityRule* Rarity = Rules.Rarities.FindByPredicate([&Probability](const FRunWeaponRarityRule& Entry) { return Entry.RarityTag == Probability.RarityTag; });
-            const FText Name = Rarity ? RunItemPresentation::RarityName(*Rarity) : FText::FromName(Probability.RarityTag.GetTagName());
-            Probabilities.Add(FText::Format(NSLOCTEXT("Encyclopedia", "GradeProbability", "{0}: {1}%"), Name, FText::AsNumber(Probability.ProbabilityBasisPoints / 100.f)));
+            TArray<FString> Parts;
+            for (const FRunItemRarityProbability& Entry : Chances.Entries)
+            {
+                if (Entry.ProbabilityBasisPoints == 0) continue;
+                const FRunWeaponRarityRule* Rarity = Rules.Rarities.FindByPredicate([&Entry](const FRunWeaponRarityRule& Rule) { return Rule.RarityTag == Entry.RarityTag; });
+                const FString Name = Rarity ? RunItemPresentation::RarityName(*Rarity).ToString() : Entry.RarityTag.ToString();
+                Parts.Add(FString::Printf(TEXT("%s %g%%"), *Name, Entry.ProbabilityBasisPoints / 100.f));
+            }
+            return FString::Join(Parts, TEXT(" · "));
+        };
+        TArray<FString> Lines;
+        for (const FRunTownShopRarity& Phase : TownRarities)
+        {
+            FString Range;
+            if (Phase.VisitTag == RunTownLayout::GetVisitTag(1)) Range = TEXT("첫 마을");
+            else if (Phase.VisitTag == RunTownLayout::GetVisitTag(2)) Range = TEXT("2~4번째 마을");
+            else if (Phase.VisitTag == RunTownLayout::GetVisitTag(5)) Range = TEXT("5~7번째 마을");
+            else Range = TEXT("8번째 마을부터");
+            Lines.Add(Range + TEXT("  ·  ") + FormatChances(Phase.Probabilities));
         }
-        Add(OutEntries, EEncyclopediaCategory::Run, NSLOCTEXT("Encyclopedia", "ItemProbabilities", "아이템 등급 확률"), Join({FText::Join(FText::AsCultureInvariant(TEXT("\n")), Probabilities), NSLOCTEXT("Encyclopedia", "ItemProbabilitiesBody", "먼저 등급을 뽑고 해당 등급의 적격 아이템을 균등하게 뽑습니다. 해당 방문에서 후보가 없는 등급은 제외하고 남은 등급의 가중치 비율을 사용합니다. 중복을 허용하지 않는 진열에서는 이미 뽑은 아이템을 다음 추첨에서 제외합니다.\n\n실제 등급 확률 = 해당 등급의 기본 확률 / 후보가 남은 등급의 기본 확률 합") }));
+        Lines.Add(TEXT("일반 전투 보상  ·  ") + FormatChances(ItemProbabilities));
+        const FText DrawRule = FText::FromString(TEXT("칸마다 등급을 먼저 뽑고 같은 등급의 후보 중 하나를 균등하게 뽑습니다. 이미 뽑은 장비는 같은 진열에서 제외합니다. 후보가 없는 등급은 빼고 남은 확률의 비율로 추첨합니다."));
+        Add(OutEntries, EEncyclopediaCategory::Run, FText::FromString(TEXT("아이템 등급 확률")), Join({FText::FromString(FString::Join(Lines, TEXT("\n"))), DrawRule}));
     }
     else AddError(OutEntries, EEncyclopediaCategory::Run, ErrorText);
     if (bRulesLoaded && Rules.BalanceVersion == 1)

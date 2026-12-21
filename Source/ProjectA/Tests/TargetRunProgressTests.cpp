@@ -11,6 +11,7 @@
 #include "Tests/RunCheckpointTestHelpers.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunItemCatalog.h"
+#include "Game/Run/RunItemRarityProbabilities.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunLevelDesign.h"
 #include "Game/Run/RunProgressRules.h"
@@ -1696,40 +1697,55 @@ bool FTargetRunAbortedQuestReturnTest::RunTest(const FString& Parameters)
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetTownCommonStockTest, "ProjectA.Run.Target.TownStockCommonOnly", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetTownRarityTest, "ProjectA.Run.Target.TownStockVisitRarities", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FTargetTownCommonStockTest::RunTest(const FString& Parameters)
+bool FTargetTownRarityTest::RunTest(const FString& Parameters)
 {
     FTargetRunTransactionFixture Fixture;
     if (!TestTrue(TEXT("실제 마을과 상점 조건으로 시작"), Fixture.InitializeEveryProfession(1))) return false;
     const FRunTargetState& Target = Fixture.Run->GetTargetRunState();
     const FRunWeaponSkillRulesState* Rules = &Fixture.Run->GetWeaponSkillRules();
     FRunItemShopState Shop = Fixture.Run->GetItemShopState();
-    const auto IsCommonStock = [&Shop]()
-    {
-        if (Shop.Offers.Num() != 5) return false;
-        for (const FRunItemShopOffer& Offer : Shop.Offers)
-        {
-            if (!Offer.Item.Tags.HasTag(RunItemCatalog::GetCommonTag())) return false;
-        }
-        return true;
-    };
+    const FGameplayTag Orange = RunItemShopCatalog::ResolveRarityTag(TEXT("주황색"));
+    const FGameplayTag Purple = RunItemShopCatalog::ResolveRarityTag(TEXT("보라색"));
+    const FGameplayTag Blue = RunItemShopCatalog::ResolveRarityTag(TEXT("파란색"));
+    TestTrue(TEXT("전투 보상은 주황색 유지"), RunItemRarityProbabilities::AllowsRarity(Shop.RarityProbabilities, Orange));
+    TSet<FName> AvailableSpecialties;
     TestEqual(TEXT("활성 마을 수"), Target.Towns.Num(), 40);
-    for (const FRunTownDefinition& Town : Target.Towns)
+    for (const FRunTownShopRarity& Phase : Fixture.Run->GetItemShopState().TownRarities)
     {
-        int32 ShopCount = 0;
-        for (const FRunEncounterOffer& Profile : Target.EncounterPool)
+        TestFalse(TEXT("마을 주황색 제외"), RunItemRarityProbabilities::AllowsRarity(Phase.Probabilities, Orange));
+        TestEqual(TEXT("두 번째 마을부터 파랑"), RunItemRarityProbabilities::AllowsRarity(Phase.Probabilities, Blue), Phase.VisitTag != RunTownLayout::GetVisitTag(1));
+        const bool bPurple = Phase.VisitTag == RunTownLayout::GetVisitTag(5) || Phase.VisitTag == RunTownLayout::GetVisitTag(8);
+        TestEqual(TEXT("다섯 번째 마을부터 보라"), RunItemRarityProbabilities::AllowsRarity(Phase.Probabilities, Purple), bPurple);
+        for (const FRunTownDefinition& Town : Target.Towns)
         {
-            if (!Profile.IsItemShop()) continue;
-            const FString Label = Town.TownName.ToString() + TEXT(" · ") + Profile.DisplayName.ToString();
-            const bool bOpened = RunItemShopCatalog::BeginVisit(Shop, Profile.EncounterId, Profile.ItemQuery, Profile.ItemStockPolicyVersion, Fixture.Error, Rules, Town.TownTag);
-            if (!TestTrue(Label + TEXT(" 첫 진열은 공통 장비 5개"), bOpened && IsCommonStock())) return false;
-            if (!TestTrue(Label + TEXT(" 리롤도 공통 장비 5개"), RunItemShopCatalog::Reroll(Shop, Fixture.Error, Rules) && IsCommonStock())) return false;
-            ++ShopCount;
+            if (!Town.VisitTags.HasTagExact(Phase.VisitTag)) continue;
+            int32 ShopCount = 0;
+            for (const FRunEncounterOffer& Profile : Target.EncounterPool)
+            {
+                if (!Profile.IsItemShop()) continue;
+                const FString Label = Town.TownName.ToString() + TEXT(" · ") + Profile.DisplayName.ToString();
+                const bool bOpened = RunItemShopCatalog::BeginVisit(Shop, Profile.EncounterId, Profile.ItemQuery, Profile.ItemStockPolicyVersion, Fixture.Error, Rules, Town.TownTag, Phase.VisitTag);
+                if (!TestTrue(Label + TEXT(" 첫 진열 5개"), bOpened && Shop.Offers.Num() == 5)) return false;
+                TArray<int32> Candidates;
+                TArray<FGameplayTagContainer> Tags;
+                if (!RunItemRarityProbabilities::GetEligibleShopTags(Shop, Tags, Fixture.Error, Rules, &Candidates)) return false;
+                for (int32 Index : Candidates)
+                {
+                    const FRunItemDefinition& Item = Shop.Catalog[Index];
+                    if (!TestTrue(Label, RunItemRarityProbabilities::AllowsRarity(Phase.Probabilities, Item.CatalogRarityTag))) return false;
+                    if (Item.Tags.HasTag(RunItemCatalog::GetCommonTag())) continue;
+                    if (!TestTrue(Label, Item.Tags.HasTagExact(Town.TownTag) && Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag()))) return false;
+                    AvailableSpecialties.Add(Item.ItemId);
+                }
+                if (!TestTrue(Label + TEXT(" 리롤 5개"), RunItemShopCatalog::Reroll(Shop, Fixture.Error, Rules) && Shop.Offers.Num() == 5)) return false;
+                ++ShopCount;
+            }
+            TestEqual(Town.TownName.ToString(), ShopCount, 6);
         }
-        TestEqual(Town.TownName.ToString(), ShopCount, 6);
     }
-    return true;
+    return TestEqual(TEXT("모든 특산품을 적어도 한 원산지에서 구매 가능"), AvailableSpecialties.Num(), 58);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetTownSpecialtySaveTest, "ProjectA.Run.Target.TownStockSpecialtySave", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -1738,6 +1754,10 @@ bool FTargetTownSpecialtySaveTest::RunTest(const FString& Parameters)
 {
     FTargetRunTransactionFixture Fixture;
     if (!Fixture.InitializeEveryProfession(1)) return false;
+    TStrongObjectPtr<URunSaveGame> Legacy(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
+    if (!Legacy) return false;
+    Legacy->ItemShopState.TownRarities.Reset();
+    if (!FRunCheckpointStorage::Save(Legacy.Get(), Fixture.Slot, Fixture.Error) || !Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error)) return false;
     const FName ShopId(TEXT("Shop_Item_Hands"));
     if (!Fixture.Run->SelectRunEncounter(ShopId) || !Fixture.Run->LeaveRunEncounter()) return false;
     TStrongObjectPtr<URunSaveGame> Save(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));

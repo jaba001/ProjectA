@@ -137,7 +137,8 @@ namespace
     {
         if (!CanAdvanceStock(State, OutError)) return false;
         RunItemRarityProbabilities::FSelectionPool Pool;
-        if (!Pool.Prepare(State.Catalog, State.RarityProbabilities, State.ActiveItemQuery, OutError, WeaponSkillRules, true)) return false;
+        const FRunItemRarityProbabilityState* Probabilities = RunItemRarityProbabilities::FindStockProbabilities(State, State.ActiveVisitTag);
+        if (!Probabilities || !Pool.Prepare(State.Catalog, *Probabilities, State.ActiveItemQuery, OutError, WeaponSkillRules, true, State.GetSpecialtyTown())) return false;
         if (bReroll && Pool.Num() < MinimumRerollCount(State))
         {
             OutError = FText::FromString(TEXT("이 상점에 다시 진열할 수 있는 장착 가능한 상품이 없습니다."));
@@ -205,11 +206,12 @@ bool RunItemShopCatalog::IsTopLevelGameObjectPath(const FSoftObjectPath& Path)
     return Path.IsValid() && Path.GetSubPathUtf8String().IsEmpty() && Text.StartsWith(TEXT("/Game/")) && FPackageName::IsValidObjectPath(Text);
 }
 
-// Older catalogs have no source tag. Specialties and monster drops stay in the catalog for their own acquisition paths.
-// 이전 카탈로그에는 출처 태그가 없습니다. 특산품과 몬스터 전리품은 별도 획득 경로를 위해 카탈로그에 남깁니다.
-bool RunItemShopCatalog::IsRegularStockSource(const FRunItemDefinition& Item)
+// An empty town keeps common rewards and older catalogs free of specialties.
+// 마을이 지정되지 않은 공통 보상과 이전 카탈로그의 진열에서는 특산품을 제외합니다.
+bool RunItemShopCatalog::MatchesStockSource(const FRunItemDefinition& Item, FGameplayTag TownTag)
 {
-    return !Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag()) && !Item.Tags.HasTag(RunItemCatalog::GetMonsterUniqueTag());
+    if (Item.Tags.HasTag(RunItemCatalog::GetMonsterUniqueTag())) return false;
+    return !Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag()) || Item.Tags.HasTagExact(TownTag);
 }
 
 bool RunItemShopCatalog::ValidateItem(const FRunItemDefinition& Item)
@@ -386,6 +388,16 @@ bool RunItemShopCatalog::Validate(const FRunItemShopState& State, FText& OutErro
         && State.ActiveStockPolicyVersion == 0
         && !State.ActiveTownTag.IsValid();
     if (State.ActiveTownTag.IsValid() && !State.ActiveTownTag.MatchesTag(FGameplayTag::RequestGameplayTag(TEXT("Town.Theme")))) return Fail();
+    if (!State.TownRarities.IsEmpty())
+    {
+        if (State.SelectionVersion != 1 || State.RarityProbabilities.SchemaVersion != 1
+            || State.ActiveTownTag.IsValid() != (State.Revision > 0)
+            || State.ActiveVisitTag.IsValid() != State.ActiveTownTag.IsValid()) return Fail();
+        if (!RunItemRarityProbabilities::ValidateTownRarities(State.TownRarities, OutError)) return false;
+        if (!RunItemRarityProbabilities::Validate(State.RarityProbabilities, OutError)) return false;
+    }
+    const FRunItemRarityProbabilityState* Probabilities = RunItemRarityProbabilities::FindStockProbabilities(State, State.ActiveVisitTag);
+    if (!Probabilities) return Fail();
     if (State.EquipmentSelectionVersion < 0 || State.EquipmentSelectionVersion > 1 || (State.Revision == 0 && State.EquipmentSelectionVersion != 0)) return Fail();
     if (State.SelectionVersion < 0 || State.SelectionVersion > 1 || (State.SelectionVersion == 0 && !bEmptyProfile)) return Fail();
     if (State.Revision == 0 && (!State.Offers.IsEmpty() || !bEmptyProfile)) return Fail();
@@ -402,8 +414,8 @@ bool RunItemShopCatalog::Validate(const FRunItemShopState& State, FText& OutErro
         {
             if (!RunItemRarityProbabilities::GetEligibleShopTags(State, EligibleTags, OutError, WeaponSkillRules, State.Revision > 0 ? &EligibleIndices : nullptr, &ItemIndex)) return false;
         }
-        else if (!RunItemRarityProbabilities::GetEligibleIndices(State.Catalog, State.RarityProbabilities, State.ActiveItemQuery, EligibleIndices, OutError,
-            WeaponSkillRules, State.EquipmentSelectionVersion == 1, &ItemIndex, State.Offers)) return false;
+        else if (!RunItemRarityProbabilities::GetEligibleIndices(State.Catalog, *Probabilities, State.ActiveItemQuery, EligibleIndices, OutError,
+            WeaponSkillRules, State.EquipmentSelectionVersion == 1, &ItemIndex, State.Offers, State.GetSpecialtyTown())) return false;
     }
     else
     {
@@ -449,7 +461,7 @@ bool RunItemShopCatalog::Validate(const FRunItemShopState& State, FText& OutErro
         if (Offer.OfferId.IsNone()
             || Offer.OfferId == FRunItemShopState::GetRerollOfferId()
             || OfferIds.Contains(Offer.OfferId)
-            || !IsRegularStockSource(Offer.Item)
+            || !MatchesStockSource(Offer.Item, State.GetSpecialtyTown())
             || !ValidateItem(Offer.Item)) return Fail();
         if (State.EquipmentSelectionVersion == 1 && !URunEquipmentCatalog::Get().ResolveProfile(Offer.Item)) return Fail();
         const int32 CatalogIndex = ItemIndex.Find(Offer.Item);
@@ -460,10 +472,7 @@ bool RunItemShopCatalog::Validate(const FRunItemShopState& State, FText& OutErro
             OfferedItems.Add(GetCatalogItemKey(Offer.Item), &bDuplicate);
             if (bDuplicate || !EligibleIndices.Contains(CatalogIndex)) return Fail();
         }
-        if (State.RarityProbabilities.SchemaVersion == 1 && !State.RarityProbabilities.Entries.ContainsByPredicate([&Offer](const FRunItemRarityProbability& Entry)
-        {
-            return Entry.RarityTag == Offer.Item.CatalogRarityTag && Entry.ProbabilityBasisPoints > 0;
-        })) return Fail();
+        if (!RunItemRarityProbabilities::AllowsRarity(*Probabilities, Offer.Item.CatalogRarityTag)) return Fail();
         if (bGenerated)
         {
             if (!RunWeaponSkillRules::ValidateGeneratedCopy(Offer.Item, *WeaponSkillRules, OutError) || ItemInstanceIds.Contains(Offer.Item.ItemInstanceId)) return Fail();
@@ -493,7 +502,7 @@ bool RunItemShopCatalog::Roll(FRunItemShopState& State, bool bAllowDuplicates, c
 }
 
 bool RunItemShopCatalog::BeginVisit(FRunItemShopState& State, FName EncounterId, const FGameplayTagQuery& Query, int32 StockPolicyVersion, FText& OutError,
-    const FRunWeaponSkillRulesState* WeaponSkillRules, FGameplayTag TownTag)
+    const FRunWeaponSkillRulesState* WeaponSkillRules, FGameplayTag TownTag, FGameplayTag VisitTag)
 {
     if (!Validate(State, OutError, WeaponSkillRules)) return false;
     if (State.SchemaVersion != 1 || State.SelectionVersion != 1 || EncounterId.IsNone() || StockPolicyVersion < 0 || StockPolicyVersion > 1)
@@ -506,6 +515,7 @@ bool RunItemShopCatalog::BeginVisit(FRunItemShopState& State, FName EncounterId,
     FRunItemShopState Candidate = State;
     Candidate.Offers.Reset();
     Candidate.ActiveTownTag = TownTag;
+    Candidate.ActiveVisitTag = VisitTag;
     Candidate.ActiveEncounterId = EncounterId;
     Candidate.ActiveItemQuery = Query;
     Candidate.ActiveStockPolicyVersion = StockPolicyVersion;
@@ -535,6 +545,8 @@ bool RunItemShopCatalog::CanReroll(const FRunItemShopState& State, const FRunWea
     if (State.Revision <= 0 || !CanAdvanceStock(State, Error)) return false;
     TArray<int32> EligibleIndices;
     const FGameplayTagQuery Query = State.SelectionVersion == 1 ? State.ActiveItemQuery : FGameplayTagQuery::MakeQuery_MatchTag(GetWeaponTag());
-    if (!RunItemRarityProbabilities::GetEligibleIndices(State.Catalog, State.RarityProbabilities, Query, EligibleIndices, Error, WeaponSkillRules, true)) return false;
+    const FRunItemRarityProbabilityState* Probabilities = RunItemRarityProbabilities::FindStockProbabilities(State, State.ActiveVisitTag);
+    if (!Probabilities) return false;
+    if (!RunItemRarityProbabilities::GetEligibleIndices(State.Catalog, *Probabilities, Query, EligibleIndices, Error, WeaponSkillRules, true, nullptr, {}, State.GetSpecialtyTown())) return false;
     return EligibleIndices.Num() >= MinimumRerollCount(State);
 }

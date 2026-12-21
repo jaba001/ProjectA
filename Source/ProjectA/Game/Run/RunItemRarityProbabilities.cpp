@@ -3,6 +3,7 @@
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunEquipmentCatalog.h"
+#include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -64,7 +65,8 @@ namespace
     // 추첨·전문 상점 상품 수·저장된 진열 검증에서 같은 적격 조건을 사용합니다.
     bool GatherEligible(const TArray<FRunItemDefinition>& Catalog, const FRunItemRarityProbabilityState& State, const FGameplayTagQuery& Query,
         FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules, bool bRequireEquipment,
-        TFunctionRef<void(int32, int32, FGameplayTagWeightedCandidate&&)> Add, RunItemShopCatalog::FCatalogIndex* OutIndex = nullptr, TConstArrayView<FRunItemShopOffer> SavedOffers = {})
+        TFunctionRef<void(int32, int32, FGameplayTagWeightedCandidate&&)> Add, FGameplayTag TownTag,
+        RunItemShopCatalog::FCatalogIndex* OutIndex = nullptr, TConstArrayView<FRunItemShopOffer> SavedOffers = {})
     {
         if (!RunItemRarityProbabilities::Validate(State, OutError) || (WeaponSkillRules && !RunWeaponSkillRules::Validate(*WeaponSkillRules, OutError))) return false;
         OutError = NSLOCTEXT("ItemRarityProbabilities", "InvalidCatalog", "등급별 추첨에는 유효한 원본 아이템 카탈로그와 양수 선택 개수가 필요합니다.");
@@ -78,7 +80,7 @@ namespace
             const int32 Grade = State.Entries.IndexOfByPredicate([&Item](const FRunItemRarityProbability& Entry) { return Entry.RarityTag == Item.CatalogRarityTag; });
             if (State.SchemaVersion == 1 && Grade == INDEX_NONE) return false;
             if (Grade != INDEX_NONE && State.Entries[Grade].ProbabilityBasisPoints == 0) continue;
-            if (!RunItemShopCatalog::IsRegularStockSource(Item)) continue;
+            if (!RunItemShopCatalog::MatchesStockSource(Item, TownTag)) continue;
             // Only an existing offer can count a suspended item towards the saved shop's size.
             // 추첨 보류 장비는 판매 여부와 무관하게 저장된 진열에 있을 때만 해당 상점의 수량에 포함합니다.
             if (Item.Tags.HasTagExact(RunItemCatalog::GetDrawSuspendedTag())
@@ -159,20 +161,85 @@ bool RunItemRarityProbabilities::Validate(const FRunItemRarityProbabilityState& 
     return true;
 }
 
+bool RunItemRarityProbabilities::LoadTownRarities(TArray<FRunTownShopRarity>& OutRarities, FText& OutError)
+{
+    OutError = FText::FromString(TEXT("마을 상점의 방문 구간과 등급별 확률표를 확인하세요."));
+    FString CsvText;
+    if (!ProjectACsv::LoadDataCatalog(TEXT("TOWN_SHOP_RARITIES.csv"), CsvText)) return false;
+    const FCsvParser Parser(MoveTemp(CsvText));
+    const FCsvParser::FRows& Rows = Parser.GetRows();
+    if (Rows.IsEmpty() || Rows[0].Num() != SupportedRarityCount + 1
+        || FString(Rows[0][0]) != TEXT("등장 구간 태그")) return false;
+    TArray<FRunTownShopRarity> Rarities;
+    for (int32 Index = 1; Index < Rows.Num(); ++Index)
+    {
+        const TArray<const TCHAR*>& Row = Rows[Index];
+        if (Row.Num() != Rows[0].Num()) return false;
+        FRunTownShopRarity& Phase = Rarities.AddDefaulted_GetRef();
+        Phase.VisitTag = FGameplayTag::RequestGameplayTag(FName(Row[0]), false);
+        Phase.Probabilities.SchemaVersion = 1;
+        for (int32 Column = 1; Column < Row.Num(); ++Column)
+        {
+            FRunItemRarityProbability& Entry = Phase.Probabilities.Entries.AddDefaulted_GetRef();
+            Entry.RarityTag = FGameplayTag::RequestGameplayTag(FName(Rows[0][Column]), false);
+            if (!ParseProbability(Row[Column], Entry.ProbabilityBasisPoints)) return false;
+        }
+    }
+    if (!ValidateTownRarities(Rarities, OutError)) return false;
+    OutRarities = MoveTemp(Rarities);
+    return true;
+}
+
+bool RunItemRarityProbabilities::ValidateTownRarities(const TArray<FRunTownShopRarity>& Rarities, FText& OutError)
+{
+    OutError = FText::FromString(TEXT("마을 상점의 방문 구간이 누락되거나 중복되었거나 판매 등급이 잘못되었습니다."));
+    FGameplayTagContainer Remaining = RunTownLayout::GetVisitTags();
+    const FGameplayTag Orange = RunItemShopCatalog::ResolveRarityTag(TEXT("주황색"));
+    for (const FRunTownShopRarity& Phase : Rarities)
+    {
+        if (!Remaining.RemoveTag(Phase.VisitTag) || Phase.Probabilities.SchemaVersion != 1) return false;
+        FText Error;
+        if (!Validate(Phase.Probabilities, Error) || AllowsRarity(Phase.Probabilities, Orange)) return false;
+    }
+    if (!Remaining.IsEmpty()) return false;
+    OutError = FText::GetEmpty();
+    return true;
+}
+
+const FRunItemRarityProbabilityState* RunItemRarityProbabilities::FindStockProbabilities(const FRunItemShopState& Shop, FGameplayTag VisitTag)
+{
+    if (!VisitTag.IsValid()) return &Shop.RarityProbabilities;
+    const FRunTownShopRarity* Phase = Shop.TownRarities.FindByPredicate([VisitTag](const FRunTownShopRarity& Row) { return Row.VisitTag == VisitTag; });
+    return Phase ? &Phase->Probabilities : nullptr;
+}
+
+bool RunItemRarityProbabilities::AllowsRarity(const FRunItemRarityProbabilityState& State, FGameplayTag RarityTag)
+{
+    return State.SchemaVersion == 0 || State.Entries.ContainsByPredicate([RarityTag](const FRunItemRarityProbability& Entry)
+    {
+        return Entry.RarityTag == RarityTag && Entry.ProbabilityBasisPoints > 0;
+    });
+}
+
 bool RunItemRarityProbabilities::GetEligibleShopTags(const FRunItemShopState& Shop, TArray<FGameplayTagContainer>& OutTags, FText& OutError,
     const FRunWeaponSkillRulesState* WeaponSkillRules, TArray<int32>* OutActiveIndices, RunItemShopCatalog::FCatalogIndex* OutIndex)
 {
     // Keep one entry per eligible item, including equal tag sets, to preserve stock capacity.
     // 같은 태그 조합의 상품도 진열 가능 수량에 각각 포함되도록 상품 단위로 유지합니다.
+    const FRunItemRarityProbabilityState* Probabilities = FindStockProbabilities(Shop, Shop.ActiveVisitTag);
+    if (!Probabilities) return false;
     TArray<FGameplayTagContainer> Tags;
     Tags.Reserve(Shop.Catalog.Num());
     TArray<int32> ActiveIndices;
     const auto Add = [&](int32 Index, int32, FGameplayTagWeightedCandidate&& Candidate)
     {
-        const FGameplayTagContainer& ItemTags = Tags.Add_GetRef(MoveTemp(Candidate.Tags));
-        if (OutActiveIndices && MatchesShopProfile(Shop.Catalog[Index], ItemTags, Shop.ActiveItemQuery, Shop.EquipmentSelectionVersion == 1)) ActiveIndices.Add(Index);
+        const FRunItemDefinition& Item = Shop.Catalog[Index];
+        if (OutActiveIndices && MatchesShopProfile(Item, Candidate.Tags, Shop.ActiveItemQuery, Shop.EquipmentSelectionVersion == 1)) ActiveIndices.Add(Index);
+        // Other shops must be viable without relying on this town's specialties.
+        // 다른 상점의 최소 진열 수는 이 마을의 특산품 없이도 충족해야 합니다.
+        if (RunItemShopCatalog::MatchesStockSource(Item)) Tags.Add(MoveTemp(Candidate.Tags));
     };
-    if (!GatherEligible(Shop.Catalog, Shop.RarityProbabilities, FGameplayTagQuery(), OutError, WeaponSkillRules, false, Add, OutIndex, Shop.Offers)) return false;
+    if (!GatherEligible(Shop.Catalog, *Probabilities, FGameplayTagQuery(), OutError, WeaponSkillRules, false, Add, Shop.GetSpecialtyTown(), OutIndex, Shop.Offers)) return false;
     if (OutActiveIndices) *OutActiveIndices = MoveTemp(ActiveIndices);
     OutTags = MoveTemp(Tags);
     return true;
@@ -180,7 +247,7 @@ bool RunItemRarityProbabilities::GetEligibleShopTags(const FRunItemShopState& Sh
 
 bool RunItemRarityProbabilities::GetEligibleIndices(const TArray<FRunItemDefinition>& Catalog, const FRunItemRarityProbabilityState& State, const FGameplayTagQuery& Query,
     TArray<int32>& OutIndices, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules, bool bRequireEquipment,
-    RunItemShopCatalog::FCatalogIndex* OutIndex, TConstArrayView<FRunItemShopOffer> SavedOffers)
+    RunItemShopCatalog::FCatalogIndex* OutIndex, TConstArrayView<FRunItemShopOffer> SavedOffers, FGameplayTag TownTag)
 {
     TArray<int32> EligibleIndices;
     EligibleIndices.Reserve(Catalog.Num());
@@ -188,13 +255,13 @@ bool RunItemRarityProbabilities::GetEligibleIndices(const TArray<FRunItemDefinit
     {
         EligibleIndices.Add(Index);
     };
-    if (!GatherEligible(Catalog, State, Query, OutError, WeaponSkillRules, bRequireEquipment, Add, OutIndex, SavedOffers)) return false;
+    if (!GatherEligible(Catalog, State, Query, OutError, WeaponSkillRules, bRequireEquipment, Add, TownTag, OutIndex, SavedOffers)) return false;
     OutIndices = MoveTemp(EligibleIndices);
     return true;
 }
 
 bool RunItemRarityProbabilities::FSelectionPool::Prepare(const TArray<FRunItemDefinition>& Catalog, const FRunItemRarityProbabilityState& State, const FGameplayTagQuery& Query,
-    FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules, bool bRequireEquipment)
+    FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules, bool bRequireEquipment, FGameplayTag TownTag)
 {
     EligibleCount = 0;
     Rarities.Reset();
@@ -207,7 +274,7 @@ bool RunItemRarityProbabilities::FSelectionPool::Prepare(const TArray<FRunItemDe
         Group.Items.Add(MoveTemp(Candidate));
         ++EligibleCount;
     };
-    if (!GatherEligible(Catalog, State, Query, OutError, WeaponSkillRules, bRequireEquipment, Add))
+    if (!GatherEligible(Catalog, State, Query, OutError, WeaponSkillRules, bRequireEquipment, Add, TownTag))
     {
         EligibleCount = 0;
         return false;

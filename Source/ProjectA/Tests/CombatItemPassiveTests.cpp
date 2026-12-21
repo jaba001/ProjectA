@@ -1,10 +1,14 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AbilitySystemComponent.h"
 #include "Combat/Round/CombatItemPassives.h"
 #include "Game/Run/RunItemCatalog.h"
+#include "GAS/Attribute/AS_Unit.h"
 #include "GAS/CombatGameplayTags.h"
 #include "Misc/AutomationTest.h"
+#include "Tests/ProjectATestWorld.h"
 #include "Types/ProjectACsv.h"
+#include "Unit/UnitBase.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FItemStatColumnTest, "ProjectA.Run.Shop.ItemStatColumns", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -146,6 +150,48 @@ bool FItemPassiveContactTest::RunTest(const FString& Parameters)
     Add(Skill, Status_Burning, 1);
     TestEqual(TEXT("같은 태그 한 번 적용"), Skill.StatusApplications.Num(), 1);
     TestEqual(TEXT("화상 합계"), Skill.StatusApplications[0].Value, 4);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWheatFieldSpecialtyTest, "ProjectA.Combat.Round.Equipment.WheatFieldSpecialties", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FWheatFieldSpecialtyTest::RunTest(const FString& Parameters)
+{
+    using namespace CombatItemPassives;
+    ProjectATests::FTestWorld World = ProjectATests::CreateWorld();
+    if (!TestNotNull(TEXT("황금밀밭 특산품 검증 월드"), World.Get())) return false;
+    FCombatRoundUnitView Hero, Target;
+    Hero.Unit = World->SpawnActor<AUnitBase>();
+    Target.Unit = World->SpawnActor<AUnitBase>(FVector(200.f, 0.f, 0.f), FRotator::ZeroRotator);
+    if (!TestNotNull(TEXT("착용자"), Hero.Unit.Get()) || !TestNotNull(TEXT("공격 대상"), Target.Unit.Get())) return false;
+    Hero.UnitId = 1;
+    Hero.Command.TargetUnitId = Target.UnitId = 2;
+    Hero.HP = 50.f;
+    UAbilitySystemComponent* ASC = Hero.Unit->GetAbilitySystemComponent();
+    ASC->InitAbilityActorInfo(Hero.Unit, Hero.Unit);
+    ASC->AddAttributeSetSubobject(Hero.Unit->GetAttributeSet());
+    Hero.Unit->GetAttributeSet()->InitMaxHP(100.f);
+    Hero.Unit->GetAttributeSet()->InitHP(Hero.HP);
+    FGameplayTagContainer Tags;
+    RunItemPassives::AppendTags("Local_Basic", Tags);
+    RunItemPassives::AppendTags("Trade_Basic", Tags);
+    FState Offense, Defense;
+    Offense.Equip(Tags);
+
+    // The first cast misses. The ring counts casts, the gloves count successful casts only.
+    // 첫 공격은 빗나갑니다. 반지는 시전 횟수를, 장갑은 적중한 공격 횟수만 셉니다.
+    for (int32 CastIndex = 1; CastIndex <= 10; ++CastIndex)
+    {
+        FCombatRoundSkill Hit;
+        Hit.Power = 10.f;
+        Hit.EffectTags.AddTag(ProjectACombatTags::Skill_Attack_Melee);
+        BeginCast(Offense, Hero, Hit, CastIndex);
+        if (CastIndex > 1) AdjustHit(Offense, Defense, Hero, Target, Hit, CastIndex, true);
+        FinishCast(Offense, Hero, Hit, CastIndex);
+        ResolveAttackHits(Offense, Hero, CastIndex);
+        TestEqual(FString::Printf(TEXT("%d번째 공격의 반지 피해 보정"), CastIndex), Hit.Power, CastIndex == 4 || CastIndex == 8 ? 12.f : 10.f);
+        TestEqual(FString::Printf(TEXT("%d번째 공격 후 장갑 회복과 횟수 제한"), CastIndex), Hero.HP, CastIndex < 4 ? 50.f : CastIndex < 7 ? 55.f : 60.f);
+    }
     return true;
 }
 

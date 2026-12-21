@@ -139,7 +139,7 @@ bool RunProgressRules::ValidateEncounterProgress(const FRunRouteDefinition& Rout
                     || Stock.RerollPrice <= 0) return false;
                 for (const FRunItemShopOffer& Offer : Stock.Offers)
                 {
-                    if (!RunItemShopCatalog::IsRegularStockSource(Offer.Item)) return false;
+                    if (!RunItemShopCatalog::MatchesStockSource(Offer.Item, Encounter.TownTag)) return false;
                 }
                 StockIds.Add(Stock.EncounterId);
             }

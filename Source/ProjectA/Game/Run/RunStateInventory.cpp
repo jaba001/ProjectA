@@ -5,6 +5,9 @@
 #include "Game/Run/RunChoiceLog.h"
 #include "Game/Run/RunParticipationLibrary.h"
 #include "Game/Run/RunItemShopCatalog.h"
+#include "Game/Run/RunItemRarityProbabilities.h"
+#include "Game/Run/RunTownLayout.h"
+#include "Game/Run/RunTownServices.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunItemSaleRules.h"
 #include "Game/Run/RunBagItemRules.h"
@@ -54,6 +57,8 @@ bool URunStateSubsystem::OpenTownShopStock(URunSaveGame& Save, const FRunEncount
         OutError = NSLOCTEXT("RunItemShop", "ShopRevisionOverflow", "상점 갱신 횟수가 한도에 도달해 상점을 열 수 없습니다.");
         return false;
     }
+    const int32 Visit = RunTownServices::VisitNumber(Save.EncounterProgress.AfterCompletedNodeCount);
+    const FGameplayTag VisitTag = Shop.TownRarities.IsEmpty() ? FGameplayTag() : RunTownLayout::GetVisitTag(Visit);
     if (const FRunTownShopStock* Stock = Save.EncounterProgress.FindTownStock(Offer.EncounterId))
     {
         // Reopen the stock this visit already showed; a fresh revision rejects requests aimed at another building.
@@ -62,13 +67,14 @@ bool URunStateSubsystem::OpenTownShopStock(URunSaveGame& Save, const FRunEncount
         Shop.RerollPrice = Stock->RerollPrice;
         Shop.ActiveEncounterId = Offer.EncounterId;
         Shop.ActiveTownTag = Save.EncounterProgress.TownTag;
+        Shop.ActiveVisitTag = VisitTag;
         Shop.ActiveItemQuery = Offer.ItemQuery;
         Shop.ActiveStockPolicyVersion = Offer.ItemStockPolicyVersion;
         Shop.Revision = FMath::Max(Shop.Revision, 0) + 1;
         return true;
     }
     const FRunWeaponSkillRulesState* FrozenWeaponRules = Save.WeaponSkillRules.SchemaVersion == 1 ? &Save.WeaponSkillRules : nullptr;
-    return RunItemShopCatalog::BeginVisit(Shop, Offer.EncounterId, Offer.ItemQuery, Offer.ItemStockPolicyVersion, OutError, FrozenWeaponRules, Save.EncounterProgress.TownTag);
+    return RunItemShopCatalog::BeginVisit(Shop, Offer.EncounterId, Offer.ItemQuery, Offer.ItemStockPolicyVersion, OutError, FrozenWeaponRules, Save.EncounterProgress.TownTag, VisitTag);
 }
 
 const FRunPartyMember* URunStateSubsystem::ResolveInventoryActor(const FRunAccountId& AccountId, FGuid CharacterId, FText& InOutError) const
@@ -122,7 +128,9 @@ bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, 
             ItemIndex = ItemShopState.Offers.IndexOfByPredicate([OfferId](const FRunItemShopOffer& Candidate) { return Candidate.OfferId == OfferId; });
             if (ItemIndex == INDEX_NONE || ItemShopState.Offers[ItemIndex].bSold) return false;
             const FRunItemDefinition& Item = ItemShopState.Offers[ItemIndex].Item;
-            if (!RunItemShopCatalog::IsRegularStockSource(Item)) return false;
+            const FRunItemRarityProbabilityState* Probabilities = RunItemRarityProbabilities::FindStockProbabilities(ItemShopState, ItemShopState.ActiveVisitTag);
+            if (!Probabilities || !RunItemRarityProbabilities::AllowsRarity(*Probabilities, Item.CatalogRarityTag)
+                || !RunItemShopCatalog::MatchesStockSource(Item, ItemShopState.GetSpecialtyTown())) return false;
             if (!URunEquipmentCatalog::Get().ResolveProfile(Item))
             {
                 OutError = NSLOCTEXT("RunItemShop", "UnsupportedPurchase", "장착할 수 없는 상품은 더 이상 판매하지 않습니다. 리롤하거나 상점을 나가세요.");

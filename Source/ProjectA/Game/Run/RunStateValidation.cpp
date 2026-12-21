@@ -7,6 +7,8 @@
 #include "Game/Run/RunProgressRules.h"
 #include "Game/Run/RunSaveFormat.h"
 #include "Game/Run/RunItemShopCatalog.h"
+#include "Game/Run/RunItemRarityProbabilities.h"
+#include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunCombatRewards.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunPvpMatch.h"
@@ -182,6 +184,22 @@ namespace
             return false;
         }
         const bool bItemShopSelected = Save->EncounterProgress.IsItemShop();
+        const FRunItemShopState& Items = Save->ItemShopState;
+        if (!Items.TownRarities.IsEmpty())
+        {
+            const FRunEncounterProgress& Progress = Save->EncounterProgress;
+            const FGameplayTag VisitTag = RunTownLayout::GetVisitTag(RunTownServices::VisitNumber(Progress.AfterCompletedNodeCount));
+            const FRunItemRarityProbabilityState* Probabilities = RunItemRarityProbabilities::FindStockProbabilities(Items, VisitTag);
+            if (!Progress.IsTownVisit() || !Probabilities) return false;
+            if (bItemShopSelected && Items.ActiveVisitTag != VisitTag) return false;
+            for (const FRunTownShopStock& Stock : Progress.TownStocks)
+            {
+                for (const FRunItemShopOffer& Offer : Stock.Offers)
+                {
+                    if (!RunItemRarityProbabilities::AllowsRarity(*Probabilities, Offer.Item.CatalogRarityTag)) return false;
+                }
+            }
+        }
         if (Save->ItemShopState.SelectionVersion != Save->TargetRun.EncounterSelectionVersion) return false;
         if (Save->ItemShopState.SelectionVersion == 1)
         {
