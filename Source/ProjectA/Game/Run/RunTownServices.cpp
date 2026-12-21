@@ -1,6 +1,7 @@
 #include "Game/Run/RunTownServices.h"
 
 #include "DataAsset/PartyDefinitionDataAsset.h"
+#include "Game/Run/RunChoiceLog.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunItemRarityProbabilities.h"
@@ -12,6 +13,36 @@
 
 namespace
 {
+    bool TakeBath(URunSaveGame& Save, int32 Index, const FProfessionDefinition& Profession, const FRunTownServiceCommand& Command, FText& OutError)
+    {
+        FRunTargetState& State = Save.TargetRun;
+        FRunPartyMember& Member = Save.Party[Index];
+        const int32 Count = State.BathCount(Member.CharacterId, Command.Visit);
+        OutError = FText::FromString(TEXT("입욕 기록이 바뀌었습니다. 다시 확인해 주세요."));
+        if (Count != Command.ExpectedBathCount || Count == MAX_int32) return false;
+        if (Count == 0)
+        {
+            // A full guest still needs the first bath to unlock paid-in-health repeats.
+            // 이미 회복된 손님도 첫 입욕을 거쳐야 체력을 쓰는 재입욕을 할 수 있습니다.
+            Member.CurrentHP = Profession.MaxHP;
+            Member.CurrentMP = Profession.MaxMP;
+        }
+        else
+        {
+            OutError = FText::FromString(TEXT("입욕 후 생존할 수 있는 HP가 필요합니다."));
+            if (!RunTownServices::CanBathe(Member.CurrentHP, Profession.MaxHP)) return false;
+            Member.CurrentHP -= RunTownServices::BathDamage(Profession.MaxHP);
+        }
+        if (State.InnVisit != Command.Visit) State.InnGuests.Reset();
+        State.InnVisit = Command.Visit;
+        FRunHotSpringGuest& Guest = State.HotSpringGuests.FindOrAdd(Member.CharacterId);
+        ++Guest.Count;
+        if (Count > 0) ++Guest.FireStacks;
+        RunChoiceLog::Add(Save, ERunChoiceKind::Service, Command.TownTag.GetTagName(), Member.CharacterId, Count == 0 ? TEXT("HotSpring.Restore") : TEXT("HotSpring.Fire"));
+        OutError = FText::GetEmpty();
+        return true;
+    }
+
     bool GrantStarterKits(URunSaveGame& Save, FText& OutError)
     {
         FGameplayTagContainer Required;
@@ -46,6 +77,20 @@ namespace
     }
 }
 
+bool RunTownServices::IsHotSpring(FGameplayTag TownTag)
+{
+    return TownTag == RunTownLayout::GetHotSpringTownTag();
+}
+
+bool RunTownServices::CanBathe(float CurrentHP, float MaxHP)
+{
+    // Do not allow a tenth bath on a rounding residue left by repeated fractional HP costs.
+    // 소수점 체력 차감 오차로 체력이 미세하게 남아 재입욕을 한 번 더 하지 못하게 합니다.
+    return MaxHP > 0.f
+        && FMath::IsFinite(CurrentHP)
+        && CurrentHP - BathDamage(MaxHP) > MaxHP * UE_SMALL_NUMBER * 32.f;
+}
+
 int32 RunTownServices::Price(ETownService Service, int32 Visit)
 {
     if (Visit < 1 || Visit > FRunTargetState::MaxRouteNodeCount / 2) return 0;
@@ -74,13 +119,30 @@ RunTownServices::FRecovery RunTownServices::Recovery(ETownService Service, const
 bool RunTownServices::Validate(const URunSaveGame& Save, FText& OutError)
 {
     const FRunTargetState& State = Save.TargetRun;
-    if (!State.bStarterKitClaimed && State.InnVisit == 0
-        && State.InnGuests.IsEmpty()) return true;
+    if (!State.bStarterKitClaimed
+        && State.InnVisit == 0
+        && State.InnGuests.IsEmpty()
+        && State.HotSpringGuests.IsEmpty()) return true;
     OutError = FText::FromString(TEXT("저장한 마을 시설 이용 기록이 올바르지 않습니다."));
     if (!State.IsTownRun() || State.InnVisit < 0
         || State.InnVisit > VisitNumber(Save.CompletedNodes.Num())
-        || (State.InnVisit == 0) != State.InnGuests.IsEmpty()
-        || State.InnGuests.Num() > Save.Party.Num()) return false;
+        || (State.InnVisit == 0) != (State.InnGuests.IsEmpty() && State.HotSpringGuests.IsEmpty())
+        || State.InnGuests.Num() > Save.Party.Num()
+        || State.HotSpringGuests.Num() > Save.Party.Num()) return false;
+    if (!State.HotSpringGuests.IsEmpty())
+    {
+        const int32 Completed = Save.CompletedNodes.Num();
+        const FRunTownDefinition* Town = RunTownLayout::SelectTown(State, Completed);
+        if (!Town || !IsHotSpring(Town->TownTag)
+            || State.InnVisit != VisitNumber(Completed)) return false;
+        for (const auto& [Id, Guest] : State.HotSpringGuests)
+        {
+            if (!Id.IsValid() || Guest.Count < 1
+                || Guest.FireStacks < 0
+                || Guest.FireStacks >= Guest.Count
+                || !Save.Party.ContainsByPredicate([Id](const FRunPartyMember& Member) { return Member.bCreated && Member.CharacterId == Id; })) return false;
+        }
+    }
     TSet<FGuid> Seen;
     for (const FGuid& Id : State.InnGuests)
     {
@@ -112,16 +174,25 @@ bool URunStateSubsystem::UseTownService(const FRunAccountId& AccountId, const FR
         return CommitSaveCandidate(Save.Get(), OutError);
     }
 
+    const bool bHotSpring = RunTownServices::IsHotSpring(Command.TownTag);
+    OutError = FText::FromString(TEXT("이 마을에서 이용할 수 없는 서비스입니다."));
+    if (bHotSpring != (Command.Service == ETownService::HotSpring)) return false;
     OutError = FText::FromString(TEXT("이 마을에서는 이미 여관을 이용했습니다."));
-    if (TargetRun.HasUsedInn(Command.CharacterId, Visit)) return false;
-    const int32 Cost = RunTownServices::Price(Command.Service, Visit);
+    if (!bHotSpring && TargetRun.HasUsedInn(Command.CharacterId, Visit)) return false;
     const int32 Index = PartyMembers.IndexOfByPredicate([&Command](const FRunPartyMember& Member) { return Member.CharacterId == Command.CharacterId; });
     OutError = FText::FromString(TEXT("여관을 이용할 수 없습니다."));
-    if (Cost <= 0 || Index == INDEX_NONE) return false;
+    if (Index == INDEX_NONE) return false;
     const FRunPartyMember& Guest = PartyMembers[Index];
     if (!FMath::IsFinite(Guest.CurrentMP) || Guest.CurrentMP < 0.f) return false;
     FProfessionDefinition Profession;
     if (!ResolveMemberProfession(Guest, Profession, OutError)) return false;
+    if (bHotSpring)
+    {
+        TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
+        return TakeBath(*Save, Index, Profession, Command, OutError) && CommitSaveCandidate(Save.Get(), OutError);
+    }
+    const int32 Cost = RunTownServices::Price(Command.Service, Visit);
+    if (Cost <= 0) return false;
     const auto Amount = RunTownServices::Recovery(Command.Service, Guest, Profession.MaxHP, Profession.MaxMP);
     OutError = FText::FromString(TEXT("회복할 수 있는 생명력이나 마나가 없습니다."));
     if (!Amount.HasEffect()) return false;

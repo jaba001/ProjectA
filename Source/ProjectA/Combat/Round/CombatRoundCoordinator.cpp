@@ -1,4 +1,5 @@
 #include "Combat/Round/CombatRoundCoordinator.h"
+#include "AbilitySystemComponent.h"
 #include "Combat/Round/CombatSkillVariants.h"
 #include "ProjectA.h"
 #include "Combat/Round/CombatSkillEffectActor.h"
@@ -224,6 +225,10 @@ bool ACombatRoundCoordinator::InitializeFromCombat(ACombatManager* InManager, FT
             return false;
         }
         CombatStatusRules::SyncOwnedTags(Unit, {});
+        // Both fresh and restored combat use the owner's saved stacks, never the opposing snapshot's loadout.
+        // 새 전투와 이어하기 모두 소유자의 저장된 중첩만 사용하며 상대 스냅샷에는 부여하지 않습니다.
+        const int32 FireStacks = Run && !bEnemy ? Run->GetTargetRunState().HotSpringStacks(InManager->GetCharacterId(Unit)) : 0;
+        Unit->GetAbilitySystemComponent()->SetLooseGameplayTagCount(ProjectACombatTags::Buff_HotSpring, FireStacks);
         Unit->GetCharacterMovement()->StopMovementImmediately();
         Unit->GetCharacterMovement()->DisableMovement();
         Unit->GetCharacterMovement()->SetComponentTickEnabled(false);
@@ -399,6 +404,7 @@ void ACombatRoundCoordinator::CleanupUnits()
         CombatStatusRules::SyncOwnedTags(Entry.Unit, {});
         if (IsValid(Entry.Unit))
         {
+            Entry.Unit->GetAbilitySystemComponent()->SetLooseGameplayTagCount(ProjectACombatTags::Buff_HotSpring, 0);
             UAS_Unit* Attributes = Entry.Unit->GetAttributeSet();
             if (Attributes && Attributes->OnLethalDamage.IsBoundToObject(this)) Attributes->OnLethalDamage.Unbind();
             if (Attributes && Attributes->OnCombatEffectResolved.IsBoundToObject(this)) Attributes->OnCombatEffectResolved.Unbind();

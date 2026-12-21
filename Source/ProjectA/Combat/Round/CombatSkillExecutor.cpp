@@ -6,6 +6,7 @@
 #include "Combat/Library/CombatEffectLibrary.h"
 #include "Combat/Library/CombatWeaponTraceLibrary.h"
 #include "Game/Run/EquipmentCombatRules.h"
+#include "Game/Run/RunTownServices.h"
 #include "Unit/CharacterEquipmentComponent.h"
 #include "Combat/Round/CombatRoundProjectile.h"
 #include "Combat/Round/CombatChainEffectActor.h"
@@ -279,6 +280,20 @@ bool CombatSkillExecution::MatchesOwnedTags(const AUnitBase* Unit, const FGamepl
     FGameplayTagContainer Tags;
     ASC->GetOwnedGameplayTags(Tags);
     return Tags.HasAll(Required) && !Tags.HasAny(Blocked) && (Query.IsEmpty() || Query.Matches(Tags));
+}
+
+void CombatSkillExecution::ApplyHotSpringDamage(AUnitBase* Source, AUnitBase* Target)
+{
+    using namespace ProjectACombatTags;
+    const int32 Stacks = Source->GetAbilitySystemComponent()->GetTagCount(Buff_HotSpring);
+    if (Stacks <= 0
+        || !Target->IsUnitAlive()
+        || Source->GetTeam() == Target->GetTeam()) return;
+    // A separate fire effect preserves the weapon's element and cannot trigger another direct hit or burning.
+    // 별도 화염 효과로 무기의 기존 속성을 보존하고 직격이나 화상을 다시 발동하지 않습니다.
+    static const FGameplayTagContainer Tags = FGameplayTagContainer::CreateFromArray(TArray<FGameplayTag>{Skill_Effect_Damage, Skill_Element_Fire, Buff_HotSpring});
+    const float Damage = static_cast<float>(Stacks) * RunTownServices::FireDamagePerStack;
+    UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source, Target, UGE_Damage::StaticClass(), Damage, Tags, FText::FromString(TEXT("온천의 열기")));
 }
 
 bool CombatSkillExecution::ApplyEffect(AUnitBase* Source, AUnitBase* Target, const FCombatRoundSkill& Skill)

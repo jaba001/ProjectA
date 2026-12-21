@@ -98,6 +98,20 @@ struct PROJECTA_API FRunTownDefinition
     TArray<FRunTownSlot> Slots;
 };
 
+// The first bath lasts for the visit. Only the bonus expires when combat concludes.
+// 첫 입욕 기록은 방문 내내 유지하고 화염 중첩만 전투 종료 시 소모합니다.
+USTRUCT()
+struct PROJECTA_API FRunHotSpringGuest
+{
+    GENERATED_BODY()
+
+    UPROPERTY(SaveGame)
+    int32 Count = 0;
+
+    UPROPERTY(SaveGame)
+    int32 FireStacks = 0;
+};
+
 // Freeze the trial table and chosen encounters in the Run, independent of external sample saves.
 // 외부 샘플 저장과 분리하여 시험 수치와 선택한 인카운터를 Run에 고정합니다.
 USTRUCT(BlueprintType)
@@ -154,15 +168,30 @@ struct PROJECTA_API FRunTargetState
     UPROPERTY(BlueprintReadOnly, SaveGame)
     bool bStarterKitClaimed = false;
 
-    // Keep the last paid visit across quests, including repeat visits to a late town.
-    // 퀘스트 복귀와 후반 마을 재방문을 구분하도록 마지막 결제 구간을 보관합니다.
+    // Keep the last service visit across quests, including repeat visits to a late town.
+    // 퀘스트 복귀와 후반 마을 재방문을 구분하도록 마지막 시설 이용 구간을 보관합니다.
     UPROPERTY(BlueprintReadOnly, SaveGame)
     int32 InnVisit = 0;
 
     UPROPERTY(BlueprintReadOnly, SaveGame)
     TArray<FGuid> InnGuests;
 
-    bool HasUsedInn(FGuid Id, int32 Visit) const { return InnVisit == Visit && InnGuests.Contains(Id); }
+    UPROPERTY(SaveGame)
+    TMap<FGuid, FRunHotSpringGuest> HotSpringGuests;
+
+    bool HasUsedInn(FGuid Id, int32 Visit) const { return InnVisit == Visit && (InnGuests.Contains(Id) || HotSpringGuests.Contains(Id)); }
+
+    int32 BathCount(FGuid Id, int32 Visit) const
+    {
+        const FRunHotSpringGuest* Guest = InnVisit == Visit ? HotSpringGuests.Find(Id) : nullptr;
+        return Guest ? Guest->Count : 0;
+    }
+
+    int32 HotSpringStacks(FGuid Id) const
+    {
+        const FRunHotSpringGuest* Guest = HotSpringGuests.Find(Id);
+        return Guest ? Guest->FireStacks : 0;
+    }
 
     // Route indices of combats the party wiped in; each wipe spends one life and revives the party to pass on without reward.
     // 파티가 전멸한 전투의 경로 인덱스이며 전멸마다 목숨 하나를 쓰고 파티를 부활시켜 보상 없이 넘어갑니다.

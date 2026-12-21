@@ -15,7 +15,7 @@ ATownBuilding* AGameplayPlayerController::FindTownService(FGameplayTag TownTag, 
     return nullptr;
 }
 
-void AGameplayPlayerController::RequestTownService(ETownService Service)
+void AGameplayPlayerController::RequestTownService(ETownService Service, int32 ExpectedBathCount)
 {
     const FGameplayViewState View = GetCurrentViewState();
     const FGuid Id = GetInventoryCharacterId(View);
@@ -26,6 +26,7 @@ void AGameplayPlayerController::RequestTownService(ETownService Service)
     Command.TownTag = View.EncounterProgress.TownTag;
     Command.Visit = RunTownServices::VisitNumber(View.CompletedNodes.Num());
     Command.Service = Service;
+    Command.ExpectedBathCount = ExpectedBathCount;
     bTownServicePending = true;
     RefreshGameplayFlow();
     ServerUseTownService(Command);
@@ -42,6 +43,13 @@ void AGameplayPlayerController::ServerUseTownService_Implementation(const FRunTo
         || !Manager->UseTownService(Account, Command, Error))
     {
         ClientTownServiceResult(Error, true);
+        return;
+    }
+    if (Command.Service == ETownService::HotSpring)
+    {
+        // The open panel displays each bath result without queueing a series of identical notifications.
+        // 입욕 결과는 열린 화면에서 바로 갱신하고 연속 입욕 알림은 쌓지 않습니다.
+        ClientTownServiceResult(FText::GetEmpty(), true);
         return;
     }
     if (Command.Service != ETownService::StarterKit)
@@ -64,6 +72,6 @@ void AGameplayPlayerController::ServerUseTownService_Implementation(const FRunTo
 void AGameplayPlayerController::ClientTownServiceResult_Implementation(const FText& Message, bool bRequested)
 {
     if (bRequested) bTownServicePending = false;
-    ShowBagMessage(Message);
+    if (!Message.IsEmpty()) ShowBagMessage(Message);
     RefreshGameplayFlow();
 }

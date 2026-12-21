@@ -8,6 +8,7 @@
 #include "Controller/GameplayPlayerController.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Game/Run/RunTownServices.h"
+#include "ProjectA.h"
 #include "UI/Theme/DemonicUITheme.h"
 
 UTownInnWidget::UTownInnWidget()
@@ -37,6 +38,7 @@ void UTownInnWidget::NativeOnInitialized()
 
 void UTownInnWidget::NativeOnDeactivated()
 {
+    RestoreInn();
     Super::NativeOnDeactivated();
     if (auto* Controller = GetOwningPlayer<AGameplayPlayerController>()) Controller->CloseTownInn();
 }
@@ -66,8 +68,15 @@ void UTownInnWidget::RefreshInn(const FGameplayViewState& View)
     Health->SetText(FText::Format(FText::FromString(TEXT("HP  {0} / {1}")), FText::AsNumber(Guest->CurrentHP), FText::AsNumber(Resources->MaxHP)));
     Mana->SetText(FText::Format(FText::FromString(TEXT("MP  {0} / {1}")), FText::AsNumber(Guest->CurrentMP), FText::AsNumber(Resources->MaxMP)));
     const bool bWaiting = Controller->IsTownServicePending();
-    const bool bAvailable = !bWaiting && !Resources->bInnUsed
-        && Controller->CanChangeEquipment(View, Id);
+    const bool bCanUse = Controller->CanChangeEquipment(View, Id);
+    if (RunTownServices::IsHotSpring(View.EncounterProgress.TownTag))
+    {
+        RefreshBath(*Guest, *Resources, bWaiting, bCanUse);
+        return;
+    }
+    RestoreInn();
+    const bool bAvailable = bCanUse && !bWaiting
+        && !Resources->bInnUsed;
     bool bNeedsRecovery = false;
     bool bCanPay = false;
     auto ShowPrice = [&](ETownService Service, UButton* Button, UTextBlock* Label)
@@ -92,9 +101,81 @@ void UTownInnWidget::RefreshInn(const FGameplayViewState& View)
     InnStatus->SetText(FText::FromString(Status));
 }
 
+void UTownInnWidget::SetBathLabel(FName Name, const FText& Text)
+{
+    UTextBlock* Label = Cast<UTextBlock>(GetWidgetFromName(Name));
+    if (!Label)
+    {
+        UE_LOG(LogProjectA, Warning, TEXT("온천 여관의 문구를 찾을 수 없습니다. %s"), *Name.ToString());
+        return;
+    }
+    InnLabels.FindOrAdd(Name, Label->GetText());
+    Label->SetText(Text);
+}
+
+void UTownInnWidget::RefreshBath(const FRunPartyMember& Guest, const FRunShopBuyerView& Resources, bool bWaiting, bool bCanUse)
+{
+    if (DisplayedBathCount == INDEX_NONE)
+    {
+        SetBathLabel(TEXT("InnTitle"), FText::FromString(TEXT("온천 여관")));
+        SetBathLabel(TEXT("InnRule"), FText::Format(FText::FromString(TEXT("재입욕할 때마다 최대 HP의 10%를 잃습니다.\n다음 전투에서만 직접 적중할 때마다 중첩당 화염 피해 +{0}")), RunTownServices::FireDamagePerStack));
+        SetBathLabel(TEXT("RestTitle"), FText::FromString(TEXT("무료")));
+        for (UButton* Button : {Button_Meditation.Get(), Button_Treatment.Get()}) Button->SetIsEnabled(false);
+        for (FName Name : {FName(TEXT("MeditationRibbon")), FName(TEXT("TreatmentRibbon"))})
+        {
+            if (UWidget* Ribbon = GetWidgetFromName(Name)) Ribbon->SetVisibility(ESlateVisibility::Collapsed);
+        }
+    }
+    DisplayedBathCount = Resources.BathCount;
+    const bool bFirst = DisplayedBathCount == 0;
+    const bool bEnoughHP = bFirst || RunTownServices::CanBathe(Guest.CurrentHP, Resources.MaxHP);
+    const float Damage = RunTownServices::BathDamage(Resources.MaxHP);
+    FText Description = FText::FromString(TEXT("첫 입욕  ·  HP와 MP 전부 회복"));
+    if (!bFirst)
+    {
+        if (bEnoughHP) Description = FText::Format(FText::FromString(TEXT("HP {0} 소모  ·  입욕 후 HP {1}")), Damage, Guest.CurrentHP - Damage);
+        else Description = FText::Format(FText::FromString(TEXT("HP {0} 소모")), Damage);
+    }
+    SetBathLabel(TEXT("RestDescription"), Description);
+    RestPrice->SetText(FText::FromString(bFirst ? TEXT("입욕") : TEXT("재입욕")));
+
+    const int64 Stacks = Resources.HotSpringStacks;
+    const int64 Fire = Stacks * RunTownServices::FireDamagePerStack;
+    const TCHAR* Reason = nullptr;
+    if (bWaiting) Reason = TEXT("입욕 중입니다.");
+    else if (!bCanUse) Reason = TEXT("지금은 입욕할 수 없습니다.");
+    else if (!bEnoughHP) Reason = TEXT("입욕 후 HP가 남아야 합니다.");
+    else if (DisplayedBathCount == MAX_int32 || Stacks == MAX_int32) Reason = TEXT("입욕 횟수 한도에 도달했습니다.");
+    Button_Rest->SetIsEnabled(!Reason);
+    FText Status = FText::Format(FText::FromString(TEXT("현재 {0}중첩  ·  화염 피해 +{1}")), Stacks, Fire);
+    if (Reason) Status = FText::Format(FText::FromString(TEXT("{0}\n{1}")), Status, FText::FromString(Reason));
+    else if (!bFirst) Status = FText::Format(FText::FromString(TEXT("{0}   →   재입욕 후 +{1}")), Status, Fire + RunTownServices::FireDamagePerStack);
+    InnStatus->SetText(Status);
+}
+
+void UTownInnWidget::RestoreInn()
+{
+    if (DisplayedBathCount == INDEX_NONE) return;
+    // CommonUI can reuse the same widget when the next town opens its ordinary inn.
+    // 다음 마을의 일반 여관이 같은 위젯을 재사용할 수 있어 원래 문구와 서비스 행을 복원합니다.
+    for (const auto& Label : InnLabels)
+    {
+        if (UTextBlock* Text = Cast<UTextBlock>(GetWidgetFromName(Label.Key))) Text->SetText(Label.Value);
+    }
+    InnLabels.Reset();
+    for (FName Name : {FName(TEXT("MeditationRibbon")), FName(TEXT("TreatmentRibbon"))})
+    {
+        if (UWidget* Ribbon = GetWidgetFromName(Name)) Ribbon->SetVisibility(ESlateVisibility::Visible);
+    }
+    DisplayedBathCount = INDEX_NONE;
+}
+
 void UTownInnWidget::Rest()
 {
-    if (auto* Controller = GetOwningPlayer<AGameplayPlayerController>()) Controller->RequestTownService(ETownService::Rest);
+    auto* Controller = GetOwningPlayer<AGameplayPlayerController>();
+    if (!Controller || !Button_Rest->GetIsEnabled()) return;
+    if (DisplayedBathCount == INDEX_NONE) Controller->RequestTownService(ETownService::Rest);
+    else Controller->RequestTownService(ETownService::HotSpring, DisplayedBathCount);
 }
 
 void UTownInnWidget::Meditation()

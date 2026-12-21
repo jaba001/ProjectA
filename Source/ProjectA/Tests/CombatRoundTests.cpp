@@ -1706,6 +1706,44 @@ bool FCombatRoundMeleeCollisionTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatHotSpringTest, "ProjectA.Combat.Round.HotSpring", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatHotSpringTest::RunTest(const FString& Parameters)
+{
+    using namespace CombatRoundTests;
+    for (const bool bVolley : {false, true})
+    {
+        FCombatRoundSkill Skill;
+        Skill.Approach = ECombatRoundApproach::None;
+        Skill.Power = 17.f;
+        Skill.WindupSeconds = 0.05f;
+        Skill.bUseMeleeAreaCollision = !bVolley;
+        if (bVolley)
+        {
+            Skill.Kind = ECombatRoundSkillKind::Projectile;
+            Skill.TargetLoss = ECombatRoundTargetLoss::KeepLocation;
+            Skill.bTargetOnly = false;
+            Skill.Variant.bRepeatShot = true;
+        }
+        FFixture Fixture;
+        if (!TestTrue(TEXT("온천 효과 전투 시작"), Fixture.Initialize(1, 10.f, nullptr, FIntPoint(0, 3), 3, &Skill))) return false;
+        AUnitBase* Source = Fixture.Humans[0];
+        Source->GetAbilitySystemComponent()->SetLooseGameplayTagCount(ProjectACombatTags::Buff_HotSpring, 2);
+        Fixture.Enemies[0]->SetActorLocation(FVector(0, bVolley ? 500 : 100, 100));
+        Fixture.Enemies[1]->SetActorLocation(FVector(200, 100, 100));
+        Fixture.Enemies[2]->SetActorLocation(FVector(600, 100, 100));
+        if (!Fixture.Submit(0, Fixture.Command(Source, Fixture.HumanSkillId, Fixture.Enemies[0])) || !Fixture.Ready(0)) return false;
+        if (!TestTrue(TEXT("온천 효과 적용 후 다음 라운드 진입"), Fixture.AdvanceUntilNextRound(1))) return false;
+        TestEqual(TEXT("직접 적중마다 두 중첩의 고정 화염 피해 6 추가"), Fixture.Enemies[0]->GetAttributeSet()->GetHP(), bVolley ? 54.f : 77.f);
+        TestEqual(TEXT("범위 안의 다른 적에도 화염 피해 적용"), Fixture.Enemies[1]->GetAttributeSet()->GetHP(), bVolley ? 100.f : 77.f);
+        TestEqual(TEXT("빗나간 대상은 피해 없음"), Fixture.Enemies[2]->GetAttributeSet()->GetHP(), 100.f);
+        TestEqual(TEXT("라운드가 바뀌어도 중첩 유지"), Source->GetAbilitySystemComponent()->GetTagCount(ProjectACombatTags::Buff_HotSpring), 2);
+        Fixture.Round->StopRound();
+        TestEqual(TEXT("전투 종료 시 온천 태그 제거"), Source->GetAbilitySystemComponent()->GetTagCount(ProjectACombatTags::Buff_HotSpring), 0);
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundMeleeAreaCollisionTest, "ProjectA.Combat.Round.MeleeAreaPhysicalContacts", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FCombatRoundMeleeAreaCollisionTest::RunTest(const FString& Parameters)

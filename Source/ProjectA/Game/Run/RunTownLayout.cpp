@@ -162,6 +162,11 @@ FGameplayTag RunTownLayout::GetBasicTownTag()
     return TAG_TownThemeBasic;
 }
 
+FGameplayTag RunTownLayout::GetHotSpringTownTag()
+{
+    return TAG_TownThemeSnow;
+}
+
 FGameplayTag RunTownLayout::GetVisitTag(int32 Visit)
 {
     if (Visit < 1) return FGameplayTag();

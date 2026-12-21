@@ -2,7 +2,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AbilitySystemComponent.h"
 #include "Blueprint/WidgetTree.h"
+#include "Combat/CombatManager.h"
+#include "Combat/Round/CombatRoundCoordinator.h"
 #include "Components/BoxComponent.h"
 #include "Components/HorizontalBox.h"
 #include "Components/Image.h"
@@ -15,12 +18,15 @@
 #include "Game/Run/RunCheckpointStorage.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunTownLayout.h"
+#include "Game/Run/RunTownServices.h"
 #include "Game/Run/RunWeaponActives.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Game/Town/TownLevelSubsystem.h"
 #include "Game/Town/TownBuilding.h"
+#include "GAS/CombatGameplayTags.h"
 #include "HAL/FileManager.h"
 #include "ImageUtils.h"
 #include "Input/DragAndDrop.h"
@@ -44,12 +50,15 @@
 #include "UI/Gameplay/InventoryNoticeWidget.h"
 #include "UI/Gameplay/RunEncounterWidget.h"
 #include "UI/Gameplay/RunItemPresentation.h"
+#include "UI/Gameplay/RunMapWidget.h"
 #include "UI/Gameplay/ShopItemTooltipWidget.h"
 #include "UI/Gameplay/TownInnWidget.h"
+#include "UI/Gameplay/TownNameplate.h"
 #include "UI/MainMenu/CharacterCreationWidget.h"
 #include "UI/MainMenu/GameModeSelectionWidget.h"
 #include "UI/MainMenu/MainMenuScreenWidget.h"
 #include "UiTextLayoutAudit.h"
+#include "Unit/UnitBase.h"
 #include "UnrealClient.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Widgets/IToolTip.h"
@@ -99,6 +108,10 @@ namespace WheatShopPIE
         RejectedClaim,
         Depart,
         Arrive,
+        Bathe,
+        ReturnFromBath,
+        QuestBoard,
+        BathCombat,
         Teardown
     };
 
@@ -122,7 +135,7 @@ namespace WheatShopPIE
     class FReview final : public IAutomationLatentCommand
     {
     public:
-        FReview(FAutomationTestBase* InTest, FString InSlot, FString InOutput) : Test(InTest), Slot(MoveTemp(InSlot)), Output(MoveTemp(InOutput)) {}
+        FReview(FAutomationTestBase* InTest, FString InSlot, FString InOutput, bool bInHotSpring) : Test(InTest), Slot(MoveTemp(InSlot)), Output(MoveTemp(InOutput)), bHotSpring(bInHotSpring) {}
 
         virtual bool Update() override
         {
@@ -159,7 +172,7 @@ namespace WheatShopPIE
                 for (int32 Index = 0; Index < 4; ++Index) if (!Click(Party, FName(*FString::Printf(TEXT("Button_Slot%d_Create"), Index)))) return End();
                 for (int32 Index = 1; Index < 4; ++Index) Party->SetSlotCharacterName(Index, FText::FromString(TEXT("동료")));
                 if (!Click(Party, TEXT("Button_Slot0_PlayerControl"))) return End();
-                return Advance(EStep::EnterWeapons, Click(Party, TEXT("Button_StartGame")));
+                return Advance(bHotSpring ? EStep::Depart : EStep::EnterWeapons, Click(Party, TEXT("Button_StartGame")));
             }
             AGameplayPlayerController* Controller = Cast<AGameplayPlayerController>(World->GetFirstPlayerController());
             URunStateSubsystem* Run = World->GetGameInstance()->GetSubsystem<URunStateSubsystem>();
@@ -182,8 +195,10 @@ namespace WheatShopPIE
             if (Step == EStep::Depart)
             {
                 if (!RunEncounterPIE::PresentationReady(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
+                if (bHotSpring && !ChooseHotSpring(Run)) return End();
                 return Advance(EStep::Arrive, AdvanceToNextTown(Run));
             }
+            if (bHotSpring) return VisitHotSpring(Controller, Run);
             if (Step == EStep::Arrive)
             {
                 if (Controller->IsEncounterPresentationTransitioning())
@@ -947,6 +962,130 @@ namespace WheatShopPIE
             return Test->TestTrue(TEXT("부상한 캐릭터로 이어하기"), FRunCheckpointStorage::Save(Saved.Get(), Slot, Error) && Run->LoadStandaloneCheckpoint(Error));
         }
 
+        bool ChooseHotSpring(URunStateSubsystem* Run)
+        {
+            // Only change the encounter seed in this test's new checkpoint, then follow the normal town selection.
+            // 이번 테스트에서 생성한 저장의 인카운터 시드만 변경하고 일반 마을 선택 절차를 따릅니다.
+            FText Error;
+            TStrongObjectPtr<URunSaveGame> Saved(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Slot, Error)));
+            if (!Test->TestTrue(TEXT("온천 검증 전용 저장 확인"), Saved.IsValid() && Saved->Identity.RunId == RunId)) return false;
+            for (int32 Seed = 1; Seed <= 4096; ++Seed)
+            {
+                Saved->TargetRun.EncounterSeed = Seed;
+                const FRunTownDefinition* Town = RunTownLayout::SelectTown(Saved->TargetRun, 2);
+                if (!Town || !RunTownServices::IsHotSpring(Town->TownTag)) continue;
+                return Test->TestTrue(TEXT("다음 마을이 온천인 저장을 불러온다"), FRunCheckpointStorage::Save(Saved.Get(), Slot, Error) && Run->LoadStandaloneCheckpoint(Error));
+            }
+            Test->AddError(TEXT("2구간에 온천 마을이 나오는 시드를 찾지 못했습니다."));
+            return false;
+        }
+
+        bool VisitHotSpring(AGameplayPlayerController* Controller, URunStateSubsystem* Run)
+        {
+            UWorld* World = Controller->GetWorld();
+            if (Step == EStep::QuestBoard)
+            {
+                if (!Ready(Controller, RunEncounterPIE::FindActiveScreen<URunMapWidget>(Controller))) return false;
+                if (!Capture(World, TEXT("03_Quests"))) return End();
+                const auto* Next = Run->GetNodes().FindByPredicate([Run](const FRunNodeDefinition& Node) { return Run->CanStartNode(Node.NodeId); });
+                if (!Test->TestNotNull(TEXT("온천 퀘스트 전투를 시작할 수 있다"), Next)) return End();
+                Controller->RequestStartNode(Next->NodeId, RunPveDifficulty::GetMediumTag());
+                return Advance(EStep::BathCombat);
+            }
+            if (Step == EStep::BathCombat)
+            {
+                ACombatRoundCoordinator* Round = Controller->GetRoundCoordinator();
+                ACombatManager* Manager = Controller->GetCombatManager();
+                if (!Round || !Manager
+                    || Round->GetView().Units.IsEmpty()) return false;
+                int32 Guests = 0;
+                for (const FCombatRoundUnitView& Entry : Round->GetView().Units)
+                {
+                    if (!Test->TestNotNull(TEXT("온천 전투 유닛 생성"), Entry.Unit.Get())) return End();
+                    const bool bGuest = !Entry.bEnemy && Manager->GetCharacterId(Entry.Unit) == BathGuest;
+                    if (bGuest) ++Guests;
+                    const int32 Actual = Entry.Unit->GetAbilitySystemComponent()->GetTagCount(ProjectACombatTags::Buff_HotSpring);
+                    Test->TestEqual(TEXT("입욕한 캐릭터에게만 화염 중첩 부여"), Actual, bGuest ? Baths - 1 : 0);
+                }
+                Test->TestEqual(TEXT("온천을 이용한 플레이어가 전투에 출전한다"), Guests, 1);
+                return End();
+            }
+            const FGameplayTag Tag = Run->GetEncounterProgress().TownTag;
+            if (!Test->TestTrue(TEXT("온천 마을 도착"), RunTownServices::IsHotSpring(Tag))) return End();
+            if (Step != EStep::Bathe)
+            {
+                URunEncounterWidget* Town = RunEncounterPIE::FindScreen(Controller);
+                if (!Ready(Controller, Town)) return false;
+                int32 Labels = 0;
+                Town->WidgetTree->ForEachWidget([&Labels](UWidget* Widget)
+                {
+                    auto* Plate = Cast<UTownNameplate>(Widget);
+                    if (Plate && RunEncounterPIE::IsWidgetVisible(Plate)
+                        && Plate->NameplateText->GetText().ToString() == TEXT("온천 여관")) ++Labels;
+                });
+                if (!Test->TestEqual(TEXT("온천 여관 이름표 하나"), Labels, 1)) return End();
+                if (Step == EStep::ReturnFromBath)
+                {
+                    Test->TestFalse(TEXT("입욕 후 전경으로 복귀"), Controller->IsVisitingTownInn());
+                    Controller->RequestLeaveRunEncounter();
+                    return Advance(EStep::QuestBoard);
+                }
+                if (!Capture(World, TEXT("01_Town")) || !PrepareInnGuest(Controller, Run)) return End();
+                ATownBuilding* Building = Controller->FindTownService(Tag, true);
+                const UBoxComponent* Box = Building ? Building->FindComponentByClass<UBoxComponent>() : nullptr;
+                FVector2D Pixel;
+                if (!Test->TestTrue(TEXT("온천 클릭 범위를 화면에 투영"), Box && Controller->ProjectWorldLocationToScreen(Box->Bounds.Origin, Pixel))) return End();
+                Controller->FocusTownBuildingAtScreen(Pixel);
+                if (!Test->TestTrue(TEXT("온천 강조"), Controller->GetFocusedTownBuilding() == Building && Building->IsFocused())) return End();
+                return Advance(EStep::Bathe, Test->TestTrue(TEXT("화면 클릭으로 온천에 입장"), Controller->SelectTownBuildingAtScreen(Pixel)));
+            }
+
+            UTownInnWidget* Inn = RunEncounterPIE::FindActiveScreen<UTownInnWidget>(Controller);
+            if (Controller->IsTownServicePending() || !Ready(Controller, Inn)) return false;
+            const FGameplayViewState View = Controller->GetCurrentViewState();
+            const FGuid Id = Controller->GetInventoryCharacterId(View);
+            const FRunPartyMember* Guest = View.FindCreatedMember(Id);
+            const auto* Stats = View.ResourceViews.FindByPredicate([Id](const FRunShopBuyerView& Entry) { return Entry.CharacterId == Id; });
+            if (!Test->TestTrue(TEXT("직접 조작하는 입욕객"), Stats && Guest)) return End();
+            if (!Test->TestEqual(TEXT("버튼 클릭당 입욕 한 번"), Stats->BathCount, Baths)) return End();
+            const int32 Stacks = FMath::Max(0, Baths - 1);
+            Test->TestEqual(TEXT("첫 입욕을 제외한 화염 중첩"), Stats->HotSpringStacks, Stacks);
+            Test->TestEqual(TEXT("입욕은 매번 무료"), Guest->Gold, InnBalance);
+            if (Baths > 0)
+            {
+                const float ExpectedHP = Stats->MaxHP - Stacks * RunTownServices::BathDamage(Stats->MaxHP);
+                Test->TestTrue(TEXT("첫 입욕 후 재입욕마다 최대 HP의 10% 소모"), FMath::IsNearlyEqual(Guest->CurrentHP, ExpectedHP, 0.001f));
+                Test->TestEqual(TEXT("MP 전부 회복"), Guest->CurrentMP, Stats->MaxMP);
+            }
+            const auto Label = [Inn](FName Name)
+            {
+                const UTextBlock* Text = Cast<UTextBlock>(Inn->GetWidgetFromName(Name));
+                return Text ? Text->GetText().ToString() : FString();
+            };
+            Test->TestEqual(TEXT("온천 여관 제목"), Label(TEXT("InnTitle")), FString(TEXT("온천 여관")));
+            Test->TestEqual(TEXT("입욕 동작 안내"), Label(TEXT("RestPrice")), FString(Baths ? TEXT("재입욕") : TEXT("입욕")));
+            Test->TestTrue(TEXT("중첩 수 표시"), Label(TEXT("InnStatus")).Contains(FString::Printf(TEXT("%d중첩"), Stacks)));
+            for (FName Name : {FName(TEXT("Button_Meditation")), FName(TEXT("Button_Treatment"))})
+            {
+                Test->TestFalse(TEXT("일반 여관 서비스 숨김"), RunEncounterPIE::IsWidgetVisible(Inn->GetWidgetFromName(Name)));
+            }
+            if (Baths == 0 || Baths == 3
+                || Baths == 10)
+            {
+                if (!Capture(World, FString::Printf(TEXT("02_Bath_%02d"), Baths))) return End();
+            }
+            if (Baths == 10)
+            {
+                BathGuest = Id;
+                const UWidget* Bath = Inn->GetWidgetFromName(TEXT("Button_Rest"));
+                Test->TestTrue(TEXT("치명적인 재입욕 비활성화"), Bath && !Bath->GetIsEnabled());
+                Test->TestTrue(TEXT("입욕 불가 이유 표시"), Label(TEXT("InnStatus")).Contains(TEXT("HP")));
+                return Advance(EStep::ReturnFromBath, Click(Inn, TEXT("Button_Leave")));
+            }
+            ++Baths;
+            return Advance(EStep::Bathe, Click(Inn, TEXT("Button_Rest")));
+        }
+
         bool VisitServices(AGameplayPlayerController* Controller, URunStateSubsystem* Run)
         {
             UWorld* World = Controller->GetWorld();
@@ -1214,6 +1353,9 @@ namespace WheatShopPIE
         int32 InnBalance = 0;
         FString Slot;
         FString Output;
+        bool bHotSpring;
+        int32 Baths = 0;
+        FGuid BathGuest;
         TStrongObjectPtr<ULevelEditorPlaySettings> Settings;
         TSharedPtr<ISlateViewport> RetainedViewport;
         EStep Step = EStep::Start;
@@ -1245,28 +1387,47 @@ void FWheatShopPIETest::GetTests(TArray<FString>& Names, TArray<FString>& Comman
     Commands.Add(FString());
 }
 
-bool FWheatShopPIETest::RunTest(const FString& Parameters)
+static bool QueueTownShopReview(FAutomationTestBase* Test, bool bHotSpring)
 {
     const TCHAR* Args = FCommandLine::Get();
-    const bool bReview = FParse::Param(Args, TEXT("ProjectAWheatShopReview")) && FParse::Param(Args, TEXT("ProjectAReviewLeftMonitor"));
-    if (!TestTrue(TEXT("The wheat shop test needs explicit left-monitor rendering."), bReview)) return false;
-    if (!TestTrue(TEXT("A separate editor with no active PIE is required."), GEditor && GEngine
+    const bool bReview = FParse::Param(Args, bHotSpring ? TEXT("ProjectAHotSpringReview") : TEXT("ProjectAWheatShopReview")) && FParse::Param(Args, TEXT("ProjectAReviewLeftMonitor"));
+    if (!Test->TestTrue(TEXT("마을 검증은 왼쪽 모니터에서 실행합니다."), bReview)) return false;
+    if (!Test->TestTrue(TEXT("A separate editor with no active PIE is required."), GEditor && GEngine
         && !WheatShopPIE::HasPIE())) return false;
-    if (!TestTrue(TEXT("A rendered Slate viewport is required."), FApp::CanEverRender() && FSlateApplication::IsInitialized()
+    if (!Test->TestTrue(TEXT("A rendered Slate viewport is required."), FApp::CanEverRender() && FSlateApplication::IsInitialized()
         && !FParse::Param(Args, TEXT("nullrhi")))) return false;
     const FString Slot = URunStateSubsystem::ResolveCheckpointSlot(Args);
-    const FString Prefix = TEXT("ProjectA_Automation_WheatShop_");
+    const FString Prefix = bHotSpring ? TEXT("ProjectA_Automation_HotSpring_") : TEXT("ProjectA_Automation_WheatShop_");
     FGuid Id;
     const bool bOwned = Slot.StartsWith(Prefix) && Slot.Len() == Prefix.Len() + 32
         && FGuid::ParseExact(Slot.Right(32), EGuidFormats::Digits, Id) && Id.IsValid();
-    if (!TestTrue(TEXT("An absent ProjectA_Automation_WheatShop_<32 hex> checkpoint is required."), bOwned && !IFileManager::Get().FileExists(*FRunCheckpointStorage::GetSlotPath(Slot)))) return false;
+    if (!Test->TestTrue(Prefix + TEXT(" 뒤에 새 GUID 32자리를 붙인 빈 저장 슬롯이 필요합니다."), bOwned && !IFileManager::Get().FileExists(*FRunCheckpointStorage::GetSlotPath(Slot)))) return false;
     FString Root;
-    if (!TodoReviewWindowPlacement::OutputRoot(this, Root)) return false;
-    const FString Output = Root / TEXT("WheatShop") / Slot;
-    if (!TestTrue(TEXT("The review folder is writable."), IFileManager::Get().MakeDirectory(*Output, true))) return false;
+    if (!TodoReviewWindowPlacement::OutputRoot(Test, Root)) return false;
+    const FString Output = Root / (bHotSpring ? TEXT("HotSpring") : TEXT("WheatShop")) / Slot;
+    if (!Test->TestTrue(TEXT("The review folder is writable."), IFileManager::Get().MakeDirectory(*Output, true))) return false;
     ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/User_JeHoon/LEVEL/Core/MainMenu")));
-    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<WheatShopPIE::FReview>(this, Slot, Output));
+    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<WheatShopPIE::FReview>(Test, Slot, Output, bHotSpring));
     return true;
+}
+
+bool FWheatShopPIETest::RunTest(const FString& Parameters)
+{
+    return QueueTownShopReview(this, false);
+}
+
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(FHotSpringPIETest, "ProjectA.Town.HotSpringPIE", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+void FHotSpringPIETest::GetTests(TArray<FString>& Names, TArray<FString>& Commands) const
+{
+    if (!FParse::Param(FCommandLine::Get(), TEXT("ProjectAHotSpringReview"))) return;
+    Names.Add(GetBeautifiedTestName());
+    Commands.Add(FString());
+}
+
+bool FHotSpringPIETest::RunTest(const FString& Parameters)
+{
+    return QueueTownShopReview(this, true);
 }
 
 #endif

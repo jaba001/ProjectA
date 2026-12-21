@@ -11,6 +11,7 @@ namespace ProjectACombatTags
     UE_DEFINE_GAMEPLAY_TAG(Data_Shield, "Data.Shield");
     UE_DEFINE_GAMEPLAY_TAG(Skill_Element_Physical, "Skill.Element.Physical");
     UE_DEFINE_GAMEPLAY_TAG(Skill_Element_Fire, "Skill.Element.Fire");
+    UE_DEFINE_GAMEPLAY_TAG(Buff_HotSpring, "Buff.Town.HotSpring");
     UE_DEFINE_GAMEPLAY_TAG(Skill_Element_Cold, "Skill.Element.Cold");
     UE_DEFINE_GAMEPLAY_TAG(Skill_Element_Lightning, "Skill.Element.Lightning");
     UE_DEFINE_GAMEPLAY_TAG(Skill_Element_Chaos, "Skill.Element.Chaos");

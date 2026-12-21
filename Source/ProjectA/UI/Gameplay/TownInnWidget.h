@@ -8,6 +8,8 @@ class UBorder;
 class UButton;
 class UTextBlock;
 struct FGameplayViewState;
+struct FRunPartyMember;
+struct FRunShopBuyerView;
 
 UCLASS()
 class PROJECTA_API UTownInnWidget : public UCommonActivatableWidget
@@ -25,6 +27,13 @@ protected:
     virtual UWidget* NativeGetDesiredFocusTarget() const override;
 
 private:
+    void RefreshBath(const FRunPartyMember& Guest, const FRunShopBuyerView& Resources, bool bWaiting, bool bCanUse);
+    void SetBathLabel(FName Name, const FText& Text);
+    void RestoreInn();
+
+    int32 DisplayedBathCount = INDEX_NONE;
+    TMap<FName, FText> InnLabels;
+
     UFUNCTION()
     void Rest();
 

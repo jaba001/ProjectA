@@ -191,7 +191,7 @@ namespace RunPveDifficultyInternal
         return true;
     }
 
-    bool ResolveCard(const FRunTargetState& State, int32 CombatIndex, int32 Card, const FTargetRunGroup& Group, FRunPveDifficultyOffer& Offer, TArray<int32>& Gold)
+    bool ResolveCard(const FRunTargetState& State, int32 CombatIndex, int32 Card, const FTargetRunGroup& Group, bool bLeader, FRunPveDifficultyOffer& Offer, TArray<int32>& Gold)
     {
         const int32 Stage = State.GetGroupIndex(CombatIndex);
         const FRunPveDifficultyRule& Rule = State.PveDifficulty.Rules[Card];
@@ -201,7 +201,6 @@ namespace RunPveDifficultyInternal
         for (const FRunMonsterDefinition& Monster : Roster) Offer.TotalEnemyHP += Monster.MaxHP;
         if (Offer.Formation == ERunPveFormation::Standard) return true;
         if (!State.LevelDesign.Rules.IsValidIndex(Stage)) return false;
-        const bool bLeader = !State.LevelDesign.Rules[Stage].LeaderQuery.IsEmpty();
         if (Offer.Formation == ERunPveFormation::Elite)
         {
             // Prioritize required leaders and reserved town champions before comparing health.
@@ -227,7 +226,10 @@ namespace RunPveDifficultyInternal
         const int32 Kinds = Roster.Num() - First;
         if (Kinds <= 0) return false;
         const int32 FixedCount = RunLevelDesign::OpeningCount(State.LevelDesign, CombatIndex, Card);
-        const int32 Count = FixedCount > 0 ? FixedCount : FMath::Clamp(2 + State.LevelDesign.GetBalanceSize() + Roster.Num(), 5, CombatRoundRules::MaxPveEnemies);
+        // A smaller town pool limits species diversity without reducing the stage's swarm size.
+        // 마을 후보 수가 적어도 구간의 무리 마릿수는 유지하고 종류만 줄입니다.
+        const int32 BaseCount = State.Groups[Stage].EnemyRoster.Num();
+        const int32 Count = FixedCount > 0 ? FixedCount : FMath::Clamp(2 + State.LevelDesign.GetBalanceSize() + BaseCount, 5, CombatRoundRules::MaxPveEnemies);
         TArray<FRunMonsterDefinition> Swarm;
         Swarm.Reserve(Count);
         if (bLeader) Swarm.Add(Roster[0]);
@@ -471,10 +473,11 @@ bool RunPveDifficulty::Resolve(const FRunTargetState& State, int32 CombatIndex, 
         const int32 Card = State.PveDifficulty.Rules.IndexOfByPredicate([Selected](const FRunPveDifficultyRule& Entry) { return Entry.DifficultyTag == Selected; });
         TArray<FTargetRunGroup> Quests;
         if (Card == INDEX_NONE) return false;
-        if (State.LevelDesign.QuestVersion != 0 && !RunLevelDesign::BuildQuestGroups(State, CombatIndex, Quests)) return false;
+        bool bLeader = false;
+        if (State.LevelDesign.QuestVersion != 0 && !RunLevelDesign::BuildQuestGroups(State, CombatIndex, Quests, &bLeader)) return false;
         const FTargetRunGroup& SelectedGroup = Quests.IsEmpty() ? Group : Quests[Card];
         FRunPveDifficultyOffer Offer;
-        if (!RunPveDifficultyInternal::ResolveCard(State, CombatIndex, Card, SelectedGroup, Offer, OutGoldChoices)) return false;
+        if (!RunPveDifficultyInternal::ResolveCard(State, CombatIndex, Card, SelectedGroup, bLeader, Offer, OutGoldChoices)) return false;
         OutRoster = MoveTemp(Offer.EnemyRoster);
     }
     OutError = FText::GetEmpty();
@@ -515,13 +518,14 @@ bool RunPveDifficulty::BuildOffers(const FRunTargetState& State, int32 CombatInd
     TArray<FRunPveDifficultyOffer> Offers;
     const int32 GroupIndex = State.GetGroupIndex(CombatIndex);
     TArray<FTargetRunGroup> Quests;
-    if (State.LevelDesign.QuestVersion != 0 && !RunLevelDesign::BuildQuestGroups(State, CombatIndex, Quests)) return false;
+    bool bLeader = false;
+    if (State.LevelDesign.QuestVersion != 0 && !RunLevelDesign::BuildQuestGroups(State, CombatIndex, Quests, &bLeader)) return false;
     for (const FRunPveDifficultyRule& Rule : State.PveDifficulty.Rules)
     {
         const FTargetRunGroup& Group = Quests.IsEmpty() ? State.Groups[GroupIndex] : Quests[Offers.Num()];
         TArray<int32> Gold;
         FRunPveDifficultyOffer Offer;
-        if (!RunPveDifficultyInternal::ResolveCard(State, CombatIndex, Offers.Num(), Group, Offer, Gold)) return false;
+        if (!RunPveDifficultyInternal::ResolveCard(State, CombatIndex, Offers.Num(), Group, bLeader, Offer, Gold)) return false;
         Offer.DifficultyTag = Rule.DifficultyTag;
         Offer.DisplayName = Rule.DisplayName;
         Offer.ArenaId = Rule.ArenaId;

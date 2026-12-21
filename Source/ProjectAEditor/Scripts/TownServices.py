@@ -100,6 +100,47 @@ def place(district, service):
     t._focus_light(building)
 
 
+def connect_bath(district, apply):
+    # Keep the pool, steam and pool lights in place. Move only the original generated inn group.
+    # 탕과 증기·수면 조명은 그대로 두고 기존 자동 배치 여관 구성만 함께 옮긴다.
+    actors = L.ACTORS.get_all_level_actors()
+    building = next(actor for actor in actors if isinstance(actor, unreal.TownBuilding) and actor.get_editor_property("inn"))
+    parts = list(building.get_editor_property("highlight_actors"))
+    mesh = require(unreal.load_asset(KIT + "Bath"), "온천탕 메시 누락")
+    baths = [actor for actor in actors if isinstance(actor, unreal.StaticMeshActor) and actor.static_mesh_component.static_mesh == mesh]
+    require(len(baths) == 1, "온천 마을 탕은 하나여야 합니다.")
+    bath = baths[0]
+    label = building.get_actor_label()
+    deck_name = label + "_Deck"
+    deck = district.t.existing(deck_name)
+    if bath in parts:
+        require(deck and deck in parts, "온천탕과 여관 사이 마루 누락")
+        return False
+    require(not deck and str(bath.get_folder_path()) == L.GENERATED + "/Spring", "온천탕 또는 마루 수동 배치 확인 필요")
+    require(building.get_actor_location() == vec(-325, -478) and bath.get_actor_location() == vec(-1258, 61, -17), "온천탕 또는 여관 수동 이동 확인 필요")
+    light = require(district.t.existing(label + "_KeyLight"), "온천 여관 조명 누락")
+    require(all(str(actor.get_folder_path()) == L.GENERATED + "/Services/Inn" for actor in [*parts, light]), "온천 여관의 추가 구성 확인 필요")
+    if not apply:
+        return True
+    before = building.get_actor_transform()
+    origin = vec(-647, -494, 26)
+    yaw = 138
+    turn = yaw - building.get_actor_rotation().yaw
+    building.set_actor_location_and_rotation(origin, unreal.Rotator(0, 0, yaw), False, False)
+    after = building.get_actor_transform()
+    for actor in [*parts, light]:
+        point = after.transform_location(before.inverse_transform_location(actor.get_actor_location()))
+        rotation = actor.get_actor_rotation()
+        rotation.yaw += turn
+        actor.set_actor_location_and_rotation(point, rotation, False, False)
+    deck = fronts.Piece("Pier", 128, height=16, scale=(0.56, 0.61, 1.04)).place(district, (origin.x, origin.y, yaw), "Services/Inn", deck_name)
+    building.set_editor_property("highlight_actors", [*parts, deck, bath])
+    box = building.get_component_by_class(unreal.BoxComponent)
+    box.set_box_extent(vec(800, 452, 284), False)
+    box.set_relative_location(vec(481, 0, 284), False, False)
+    return True
+
+
 def install(district, apply):
     # Never infer a role from a label. Keep authored locations, props and highlights for existing services.
     # 이름으로 역할을 추정하지 않고 기존 서비스의 위치·소품·강조 설정은 그대로 보존한다.
@@ -135,8 +176,12 @@ def install(district, apply):
     if apply and missing:
         for service in missing:
             place(district, service)
+    changed = bool(missing)
+    if district.key == "HotSpring" and (apply or "inn" in found):
+        changed |= connect_bath(district, apply)
+    if apply and changed:
         screen = t.check_screen()
         require(not screen["problems"], t.level + " " + str(screen["problems"]))
     t.report["screen"] = screen
     t.report["services"] = [service.label for service in missing]
-    return bool(missing)
+    return changed

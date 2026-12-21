@@ -19,7 +19,7 @@ namespace RunLevelDesign
     PROJECTA_API ERunPveFormation FormationForCard(const FRunLevelDesignState& Policy, int32 CombatIndex, int32 Card);
     PROJECTA_API bool IsTownExclusive(const FRunMonsterDefinition& Monster);
     PROJECTA_API bool LoadQuestWeights(FRunTargetState& State, FText& OutError);
-    PROJECTA_API bool BuildQuestGroups(const FRunTargetState& State, int32 CombatIndex, TArray<FTargetRunGroup>& OutGroups);
+    PROJECTA_API bool BuildQuestGroups(const FRunTargetState& State, int32 CombatIndex, TArray<FTargetRunGroup>& OutGroups, bool* bOutHasLeader = nullptr);
 
     // Build and validate frozen values without reading CSV files or loading assets.
     // CSV 파일을 읽거나 에셋을 로드하지 않고 고정 값을 구성하고 검증합니다.

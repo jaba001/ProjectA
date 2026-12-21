@@ -130,7 +130,10 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
                 Resource.CharacterId = Member.CharacterId;
                 Resource.MaxHP = Profession.MaxHP;
                 Resource.MaxMP = static_cast<float>(Profession.MaxMP);
-                Resource.bInnUsed = Run->GetTargetRunState().HasUsedInn(Member.CharacterId, RunTownServices::VisitNumber(View.CompletedNodes.Num()));
+                const int32 Visit = RunTownServices::VisitNumber(View.CompletedNodes.Num());
+                Resource.bInnUsed = Run->GetTargetRunState().HasUsedInn(Member.CharacterId, Visit);
+                Resource.BathCount = Run->GetTargetRunState().BathCount(Member.CharacterId, Visit);
+                Resource.HotSpringStacks = Run->GetTargetRunState().HotSpringStacks(Member.CharacterId);
                 FRunPartyPortraitView& Portrait = View.SnapshotPartyPortraits.AddDefaulted_GetRef();
                 Portrait.CharacterId = Member.CharacterId;
                 Portrait.CombatClass = Profession.CombatClass;

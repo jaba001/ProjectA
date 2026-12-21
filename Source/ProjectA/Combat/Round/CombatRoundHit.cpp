@@ -114,6 +114,7 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
     }
     if (bDirectDamage) PreventFatal(Index, HitSkill.Power);
     if (!CombatSkillExecution::ApplyEffect(Source, Target, HitSkill)) return;
+    if (bDirectDamage) CombatSkillExecution::ApplyHotSpringDamage(Source, Target);
     RunWeaponActives::AfterHit(View, Source, Entry, HitSkill);
     if (Entry.bInterruptRequested)
     {

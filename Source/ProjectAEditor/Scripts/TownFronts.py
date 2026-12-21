@@ -122,6 +122,10 @@ def fit_box(town, building, half, apply):
 
 
 def update_inn(town, building, actors, apply):
+    # The bathhouse has a raised deck and a combined click box maintained by TownServices.
+    # 온천은 TownServices에서 높인 마루와 탕을 아우르는 클릭 범위를 함께 관리한다.
+    if town.key == "HotSpring":
+        return False
     label = building.get_actor_label()
     group = {actor.get_actor_label().removeprefix(label + "_"): actor for actor in building.get_editor_property("highlight_actors")}
     if "Tent" in group:

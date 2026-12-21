@@ -93,22 +93,28 @@ namespace
 
     constexpr int32 QuestCardCount = 3;
     constexpr int32 FixedOpeningVersion = 4;
+    constexpr int32 HotSpringPoolVersion = 5;
+    constexpr int32 HotSpringMaxKinds = 3;
+    constexpr int32 HotSpringEliteKinds = 2;
+    constexpr int32 HotSpringPoolSize = (QuestCardCount - 1) * HotSpringMaxKinds + HotSpringEliteKinds;
 
     bool UsesFixedOpening(const FRunLevelDesignState& Policy, int32 CombatIndex)
     {
-        return Policy.QuestVersion == FixedOpeningVersion && CombatIndex == 0;
+        return Policy.QuestVersion >= FixedOpeningVersion && CombatIndex == 0;
     }
 
     bool ValidQuestWeights(const FRunTargetState& State)
     {
         const FRunLevelDesignState& Policy = State.LevelDesign;
         if (Policy.QuestVersion == 0) return Policy.QuestWeights.IsEmpty();
-        if (!FMath::IsWithinInclusive(Policy.QuestVersion, 1, FixedOpeningVersion)
+        if (!FMath::IsWithinInclusive(Policy.QuestVersion, 1, HotSpringPoolVersion)
             || Policy.QuestWeights.Num() != Policy.Catalog.Num()
             || Policy.Rules.Num() != GroupCount
             || !State.IsTownRun()
             || State.PveDifficulty.Rules.Num() != QuestCardCount) return false;
         const FGameplayTag Theme = FGameplayTag::RequestGameplayTag(TEXT("Town.Theme"));
+        const FGameplayTag HotSpring = RunTownLayout::GetHotSpringTownTag();
+        int32 HotSpringCandidates = 0;
         FGameplayTagContainer OpeningCards;
         for (int32 Index = 0; Index < Policy.Catalog.Num(); ++Index)
         {
@@ -127,6 +133,12 @@ namespace
                 const float Maximum = Weight * Entry.TownScale * Policy.Catalog[Index].Weight;
                 if (!FMath::IsFinite(Maximum) || Weight < 0.f) return false;
             }
+            if (Policy.QuestVersion >= HotSpringPoolVersion && Entry.PreferredTowns.HasTagExact(HotSpring))
+            {
+                const float Weight = Entry.TownScale * Policy.Catalog[Index].Weight;
+                if (!FMath::IsFinite(Weight) || Weight <= 0.f) return false;
+                ++HotSpringCandidates;
+            }
             if (Policy.QuestVersion < FixedOpeningVersion) continue;
             if (Entry.StageWeights[0] == 0.f)
             {
@@ -142,7 +154,8 @@ namespace
                 || (Entry.OpeningCount != 1 && !FMath::IsWithinInclusive(Entry.OpeningCount, 5, CombatRoundRules::MaxPveEnemies))) return false;
             OpeningCards.AddTag(Entry.OpeningDifficulty);
         }
-        if (Policy.QuestVersion == FixedOpeningVersion)
+        if (Policy.QuestVersion >= HotSpringPoolVersion && HotSpringCandidates != HotSpringPoolSize) return false;
+        if (Policy.QuestVersion >= FixedOpeningVersion)
         {
             if (OpeningCards.Num() != QuestCardCount || !Policy.Rules[0].LeaderQuery.IsEmpty()) return false;
             for (const FRunPveDifficultyRule& Rule : State.PveDifficulty.Rules)
@@ -198,7 +211,7 @@ namespace
                 return false;
             }
         }
-        Policy.QuestVersion = FixedOpeningVersion;
+        Policy.QuestVersion = HotSpringPoolVersion;
         return true;
     }
 
@@ -242,12 +255,17 @@ namespace
             for (int32 Slot = 0; Slot < Policy.Catalog.Num(); ++Slot)
             {
                 const FRunMonsterDefinition& Monster = Policy.Catalog[Slot];
-                if (Monster.Weight == 0.0f || (!Rule.EnemyQuery.IsEmpty() && !Rule.EnemyQuery.Matches(Monster.Tags))) continue;
+                if (Monster.Weight == 0.0f) continue;
+                const bool bRegion = Rule.EnemyQuery.IsEmpty() || Rule.EnemyQuery.Matches(Monster.Tags);
+                const bool bHotSpring = Policy.QuestVersion >= HotSpringPoolVersion
+                    && Index > 0
+                    && Policy.QuestWeights[Slot].PreferredTowns.HasTagExact(RunTownLayout::GetHotSpringTownTag());
+                if (!bRegion && !bHotSpring) continue;
                 FRunMonsterDefinition Scaled;
                 if (!ScaleMonster(Monster, Rule, Policy, Scaled)) return false;
                 // Shared stage rosters must still fit when no town-exclusive species is available.
                 // 마을 전용종을 빼도 공통 구간 편성과 세 퀘스트를 채울 수 있어야 합니다.
-                if (RunLevelDesign::IsTownExclusive(Monster)) continue;
+                if (!bRegion || RunLevelDesign::IsTownExclusive(Monster)) continue;
                 ++Eligible;
                 const bool bLeader = Rule.LeaderQuery.IsEmpty() || Rule.LeaderQuery.Matches(Monster.Tags);
                 if (bLeader) ++Leaders;
@@ -554,11 +572,11 @@ bool RunLevelDesign::IsTownExclusive(const FRunMonsterDefinition& Monster)
     return Monster.Tags.HasTag(TAG_TownMonster);
 }
 
-bool RunLevelDesign::BuildQuestGroups(const FRunTargetState& State, int32 CombatIndex, TArray<FTargetRunGroup>& OutGroups)
+bool RunLevelDesign::BuildQuestGroups(const FRunTargetState& State, int32 CombatIndex, TArray<FTargetRunGroup>& OutGroups, bool* bOutHasLeader)
 {
     const FRunLevelDesignState& Policy = State.LevelDesign;
     const int32 Index = State.GetGroupIndex(CombatIndex);
-    if (!FMath::IsWithinInclusive(Policy.QuestVersion, 1, FixedOpeningVersion)
+    if (!FMath::IsWithinInclusive(Policy.QuestVersion, 1, HotSpringPoolVersion)
         || CombatIndex % 2 != 0
         || !State.Groups.IsValidIndex(Index)
         || !Policy.Rules.IsValidIndex(Index)
@@ -585,10 +603,16 @@ bool RunLevelDesign::BuildQuestGroups(const FRunTargetState& State, int32 Combat
             Group.GoldChoices = State.Groups[Index].GoldChoices;
         }
         OutGroups = MoveTemp(Opening);
+        if (bOutHasLeader) *bOutHasLeader = false;
         return true;
     }
-    const int32 Count = State.Groups[Index].EnemyRoster.Num();
-    if (Count < 1 || Count > 4) return false;
+    // Hot springs draw only from the town's preferred tags, even on stages with regional leaders.
+    // 온천은 지역 선봉이 있는 구간에서도 마을 선호 태그에 해당하는 종만 뽑습니다.
+    const bool bHotSpring = Policy.QuestVersion >= HotSpringPoolVersion && Town->TownTag == RunTownLayout::GetHotSpringTownTag();
+    const bool bHasLeader = !bHotSpring && !Rule.LeaderQuery.IsEmpty();
+    const int32 BaseCount = State.Groups[Index].EnemyRoster.Num();
+    if (!FMath::IsWithinInclusive(BaseCount, bHotSpring ? HotSpringEliteKinds : 1, 4)) return false;
+    const int32 Count = bHotSpring ? FMath::Min(BaseCount, HotSpringMaxKinds) : BaseCount;
     TArray<FGameplayTagWeightedCandidate> Candidates;
     Candidates.Reserve(Policy.Catalog.Num());
     for (int32 Slot = 0; Slot < Policy.Catalog.Num(); ++Slot)
@@ -598,17 +622,22 @@ bool RunLevelDesign::BuildQuestGroups(const FRunTargetState& State, int32 Combat
         FGameplayTagWeightedCandidate& Candidate = Candidates.AddDefaulted_GetRef();
         Candidate.Tags = Monster.Tags;
         const bool bPreferred = Entry.PreferredTowns.HasTagExact(Town->TownTag);
+        if (bPreferred) Candidate.Tags.AddTag(Town->TownTag);
+        if (bHotSpring)
+        {
+            Candidate.BaseWeight = bPreferred ? Entry.TownScale * Monster.Weight : 0.f;
+            continue;
+        }
         const bool bRegion = Rule.EnemyQuery.IsEmpty() || Rule.EnemyQuery.Matches(Monster.Tags);
         const bool bAllowedInTown = bPreferred || !IsTownExclusive(Monster);
         Candidate.BaseWeight = bRegion && bAllowedInTown ? Entry.StageWeights[Index] * (bPreferred ? Entry.TownScale : 1.f) * Monster.Weight : 0.f;
-        if (bPreferred) Candidate.Tags.AddTag(Town->TownTag);
     }
 
     // Reserve every mandatory leader first. One draw without replacement keeps all cards disjoint.
     // 필수 선봉을 세 장 모두 먼저 확보합니다. 전체를 비복원 추첨해 카드 사이에도 중복을 막습니다.
     FRandomStream Random(static_cast<int32>(static_cast<uint32>(Policy.Seed) ^ (0x9e3779b9u * (1u + static_cast<uint32>(CombatIndex / 2)))));
     TArray<int32> Picks;
-    if (!Rule.LeaderQuery.IsEmpty())
+    if (bHasLeader)
     {
         if (!GameplayTagCandidateSelection::Select(Candidates, Rule.LeaderQuery, QuestCardCount, false, Random, Picks)) return false;
         for (int32 Leader : Picks) Candidates[Leader].BaseWeight = 0.f;
@@ -617,7 +646,7 @@ bool RunLevelDesign::BuildQuestGroups(const FRunTargetState& State, int32 Combat
     // 선봉을 먼저 뽑고 마을 대표종의 출전 자리를 확보합니다. 전용종을 공통 선호종보다 우선합니다.
     int32 TownSlot = INDEX_NONE;
     int32 TownCard = INDEX_NONE;
-    if (Policy.QuestVersion >= 3)
+    if (!bHotSpring && Policy.QuestVersion >= 3)
     {
         const bool bExclusive = Candidates.ContainsByPredicate([](const FGameplayTagWeightedCandidate& Candidate)
         {
@@ -636,9 +665,10 @@ bool RunLevelDesign::BuildQuestGroups(const FRunTargetState& State, int32 Combat
             if (FormationForCard(Policy, CombatIndex, Card) == Target) TownCard = Card;
         }
     }
-    const int32 Remaining = Count * QuestCardCount - Picks.Num();
+    const int32 Remaining = bHotSpring ? (QuestCardCount - 1) * Count + HotSpringEliteKinds : Count * QuestCardCount - Picks.Num();
+    const FGameplayTagQuery& DrawQuery = bHotSpring ? FGameplayTagQuery::MakeQuery_MatchTag(Town->TownTag) : Rule.EnemyQuery;
     TArray<int32> Others;
-    if (Remaining > 0 && !GameplayTagCandidateSelection::Select(Candidates, Rule.EnemyQuery, Remaining, false, Random, Others)) return false;
+    if (Remaining > 0 && !GameplayTagCandidateSelection::Select(Candidates, DrawQuery, Remaining, false, Random, Others)) return false;
     Picks.Append(Others);
 
     // Shuffle which difficulty receives the first weighted pick, then deal one slot per card.
@@ -647,6 +677,7 @@ bool RunLevelDesign::BuildQuestGroups(const FRunTargetState& State, int32 Combat
     Groups.SetNum(QuestCardCount);
     for (FTargetRunGroup& Group : Groups) Group.GoldChoices = State.Groups[Index].GoldChoices;
     int32 Order[QuestCardCount] = {0, 1, 2};
+    int32 Pick = 0;
     for (int32 Slot = 0; Slot < Count; ++Slot)
     {
         for (int32 End = QuestCardCount - 1; End > 0; --End) Swap(Order[End], Order[Random.RandRange(0, End)]);
@@ -659,13 +690,17 @@ bool RunLevelDesign::BuildQuestGroups(const FRunTargetState& State, int32 Combat
         }
         for (int32 Card = 0; Card < QuestCardCount; ++Card)
         {
+            if (bHotSpring
+                && Slot >= HotSpringEliteKinds
+                && FormationForCard(Policy, CombatIndex, Order[Card]) == ERunPveFormation::Elite) continue;
             FTargetRunGroup& Group = Groups[Order[Card]];
             FRunMonsterDefinition& Monster = Group.EnemyRoster.AddDefaulted_GetRef();
-            if (!ScaleMonster(Policy.Catalog[Picks[Slot * QuestCardCount + Card]], Rule, Policy, Monster)) return false;
+            if (!ScaleMonster(Policy.Catalog[Picks[Pick++]], Rule, Policy, Monster)) return false;
             Group.EnemyClasses.Add(Monster.UnitClass);
         }
     }
     OutGroups = MoveTemp(Groups);
+    if (bOutHasLeader) *bOutHasLeader = bHasLeader;
     return true;
 }
 

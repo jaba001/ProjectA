@@ -112,7 +112,7 @@ public:
     ATownBuilding* FindTownService(FGameplayTag TownTag, bool bInn) const;
     bool IsVisitingTownInn() const { return VisitedInn.IsValid(); }
     void CloseTownInn();
-    void RequestTownService(ETownService Service);
+    void RequestTownService(ETownService Service, int32 ExpectedBathCount = 0);
     bool IsTownServicePending() const { return bTownServicePending; }
 
 protected:

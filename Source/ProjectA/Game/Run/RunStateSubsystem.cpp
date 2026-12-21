@@ -1274,6 +1274,20 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
     const FName PickedDifficulty = bChoseDifficulty ? Difficulty.SelectedTags.Last().GetTagName() : NAME_None;
     const TArray<FName> OfferedDifficulties = bChoseDifficulty ? RunChoiceLog::DifficultyChoices(Difficulty, Save->TargetRun.IsTownRun()) : TArray<FName>();
     RunChoiceLog::Add(*Save, ERunChoiceKind::Combat, CurrentEncounterId, FGuid(), PickedDifficulty, OfferedDifficulties, 0, CombatOutcome);
+    // Consume the bonus only with a committed combat result. A skipped quest keeps it for the snapshot battle.
+    // 전투 결과를 저장할 때만 중첩을 소모합니다. 퀘스트를 건너뛰면 다음 스냅샷 전투까지 유지합니다.
+    if (!Save->TargetRun.HotSpringGuests.IsEmpty())
+    {
+        if (CompletedNodes.Num() % 2 == 0 && (Result == ECombatResult::Victory || bRevive))
+        {
+            for (auto& Guest : Save->TargetRun.HotSpringGuests) Guest.Value.FireStacks = 0;
+        }
+        else
+        {
+            Save->TargetRun.HotSpringGuests.Reset();
+            if (Save->TargetRun.InnGuests.IsEmpty()) Save->TargetRun.InnVisit = 0;
+        }
+    }
     if (Result == ECombatResult::Victory || bRevive)
     {
         Save->CompletedNodes.AddUnique(CurrentNodeId);

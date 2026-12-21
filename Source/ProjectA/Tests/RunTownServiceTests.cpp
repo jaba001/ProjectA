@@ -2,6 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
+#include "DataAsset/TargetRunDefinitionDataAsset.h"
 #include "Engine/GameInstance.h"
 #include "Game/Run/RunCheckpointStorage.h"
 #include "Game/Run/RunItemCatalog.h"
@@ -49,6 +50,22 @@ namespace
             return Run->InitializeTargetRun(Party, Error) && Run->GetEncounterProgress().TownTag == RunTownLayout::GetBasicTownTag();
         }
 
+        bool ChooseSecondTown(bool bHotSpring)
+        {
+            TStrongObjectPtr<URunSaveGame> Save(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Slot, Error)));
+            if (!Save) return false;
+            for (int32 Seed = 1; Seed <= 10000; ++Seed)
+            {
+                Save->TargetRun.EncounterSeed = Seed;
+                const FRunTownDefinition* Town = RunTownLayout::SelectTown(Save->TargetRun, 2);
+                if (!Town || RunTownServices::IsHotSpring(Town->TownTag) != bHotSpring) continue;
+                if (!UTargetRunDefinitionDataAsset::BuildOffers(Save->TargetRun, 0, 0, Save->EncounterProgress.Offers)
+                    || !RunTownLayout::ApplyVisit(Save->TargetRun, 0, Save->EncounterProgress)) return false;
+                return FRunCheckpointStorage::Save(Save.Get(), Slot, Error) && Run->LoadStandaloneCheckpoint(Error);
+            }
+            return false;
+        }
+
         // Injure companions too, so a party-wide heal cannot pass as a personal purchase.
         // 동료도 다치게 해 파티 전체 회복이 개인 결제로 잘못 통과하지 않도록 합니다.
         bool PrepareGuests(float HP, float MP, int32 Gold)
@@ -71,6 +88,7 @@ namespace
             Result.CharacterId = Run->GetPartyMembers()[Index].CharacterId;
             Result.TownTag = Run->GetEncounterProgress().TownTag;
             Result.Visit = Run->GetCompletedNodes().Num() / 2 + 1;
+            if (Service == ETownService::HotSpring) Result.ExpectedBathCount = Run->GetTargetRunState().BathCount(Result.CharacterId, Result.Visit);
             return Result;
         }
 
@@ -340,7 +358,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunTownServiceVisitTest, "ProjectA.Run.TownSer
 bool FRunTownServiceVisitTest::RunTest(const FString& Parameters)
 {
     FTownServiceFixture Fixture;
-    if (!TestTrue(TEXT("마을 방문 시작"), Fixture.Initialize())) return false;
+    if (!TestTrue(TEXT("일반 여관이 있는 마을 방문 준비"), Fixture.Initialize() && Fixture.ChooseSecondTown(false))) return false;
     URunStateSubsystem& Run = *Fixture.Run.Get();
     const FRunPartyMember Buyer = Run.GetPartyMembers()[0];
     FProfessionDefinition Stats;
@@ -375,6 +393,88 @@ bool FRunTownServiceVisitTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("이용자가 중복된 저장 구성"), FRunCheckpointStorage::Save(Invalid.Get(), Fixture.Slot, Fixture.Error))) return false;
     TestFalse(TEXT("중복 이용자 기록 복원 거절"), Run.LoadStandaloneCheckpoint(Fixture.Error));
     TestEqual(TEXT("잘못된 기록을 적용하지 않음"), Run.GetTargetRunState().InnGuests.Num(), 1);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunHotSpringTest, "ProjectA.Run.TownServices.HotSpring", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunHotSpringTest::RunTest(const FString& Parameters)
+{
+    constexpr ETownService Bath = ETownService::HotSpring;
+    FTownServiceFixture Fixture;
+    if (!TestTrue(TEXT("온천 마을 경로 준비"), Fixture.Initialize() && Fixture.ChooseSecondTown(true))) return false;
+    URunStateSubsystem& Run = *Fixture.Run.Get();
+    TestFalse(TEXT("황금밀밭에서는 입욕 불가"), Fixture.Use(Bath));
+    if (!TestTrue(TEXT("온천 마을 도착"), Fixture.WinNextCombat() && Fixture.WinNextCombat()
+        && RunTownServices::IsHotSpring(Run.GetEncounterProgress().TownTag))) return false;
+    if (!TestTrue(TEXT("체력과 마나를 소모한 손님"), Fixture.PrepareGuests(1.f, 0.f, 0))) return false;
+    const FRunPartyMember Buyer = Run.GetPartyMembers()[0];
+    FProfessionDefinition Stats;
+    if (!Run.ResolveMemberProfession(Buyer, Stats, Fixture.Error)) return false;
+    const FRunTargetState& State = Run.GetTargetRunState();
+    for (ETownService Other : {ETownService::Rest, ETownService::Meditation, ETownService::Treatment})
+    {
+        TestFalse(TEXT("일반 여관 명령 거절"), Fixture.Use(Other));
+    }
+    TestFalse(TEXT("AI는 입욕 불가"), Run.UseTownService(Buyer.OwnerAccountId, Fixture.Command(Bath, 1), Fixture.Error));
+    const FRunTownServiceCommand First = Fixture.Command(Bath);
+    if (!TestTrue(TEXT("첫 입욕"), Fixture.Use(Bath))) return false;
+    TestEqual(TEXT("최대 체력 회복"), Run.GetPartyMembers()[0].CurrentHP, Stats.MaxHP);
+    TestEqual(TEXT("최대 마나 회복"), Run.GetPartyMembers()[0].CurrentMP, static_cast<float>(Stats.MaxMP));
+    TestEqual(TEXT("다른 파티원 HP 보존"), Run.GetPartyMembers()[1].CurrentHP, 1.f);
+    TestEqual(TEXT("첫 이용은 중첩 없음"), State.HotSpringStacks(Buyer.CharacterId), 0);
+    TestFalse(TEXT("중복 요청으로 HP를 잃지 않음"), Run.UseTownService(Buyer.OwnerAccountId, First, Fixture.Error));
+    const TArray<uint8> Before = Fixture.Bytes();
+    FRunCheckpointStorage::FailNextWriteForTesting();
+    TestFalse(TEXT("재입욕 저장 실패"), Fixture.Use(Bath));
+    TestTrue(TEXT("실패 시 체력과 입욕 기록 유지"), Before == Fixture.Bytes()
+        && Run.GetPartyMembers()[0].CurrentHP == Stats.MaxHP
+        && State.BathCount(Buyer.CharacterId, 2) == 1);
+    for (int32 Repeat = 1; Repeat <= 9; ++Repeat)
+    {
+        if (!TestTrue(TEXT("생존 가능한 동안 재입욕"), Fixture.Use(Bath))) return false;
+        TestTrue(TEXT("최대 HP 기준으로 매번 10% 차감"), FMath::IsNearlyEqual(Run.GetPartyMembers()[0].CurrentHP, Stats.MaxHP * (10 - Repeat) / 10.f, 0.001f));
+        TestEqual(TEXT("재입욕마다 중첩 한 개"), State.HotSpringStacks(Buyer.CharacterId), Repeat);
+    }
+    TestFalse(TEXT("치명적인 재입욕 거절"), Fixture.Use(Bath));
+    TestEqual(TEXT("골드 없이 이용"), Run.GetPartyMembers()[0].Gold, 0);
+    if (!TestTrue(TEXT("온천에서 이어하기"), Run.LoadStandaloneCheckpoint(Fixture.Error))) return false;
+    TestEqual(TEXT("중첩 복원"), State.HotSpringStacks(Buyer.CharacterId), 9);
+    if (!TestTrue(TEXT("회복 후 열 번째 중첩 허용"), Fixture.PrepareGuests(Stats.MaxHP, 1.f, 0) && Fixture.Use(Bath))) return false;
+    TestEqual(TEXT("중첩 상한 없음"), State.HotSpringStacks(Buyer.CharacterId), 10);
+    if (!TestTrue(TEXT("퀘스트 전투 후 복귀"), Fixture.WinNextCombat() && Run.LoadStandaloneCheckpoint(Fixture.Error))) return false;
+    TestEqual(TEXT("전투 종료로 중첩 소모"), State.HotSpringStacks(Buyer.CharacterId), 0);
+    TestEqual(TEXT("같은 방문의 입욕 기록 유지"), State.BathCount(Buyer.CharacterId, 2), 11);
+    if (!TestTrue(TEXT("복귀 후에는 재입욕"), Fixture.Use(Bath))) return false;
+    TestEqual(TEXT("다음 전투 중첩은 처음부터"), State.HotSpringStacks(Buyer.CharacterId), 1);
+    if (!TestTrue(TEXT("스냅샷 전투 후 다음 마을로 이동"), Fixture.WinNextCombat())) return false;
+    TestTrue(TEXT("이전 마을의 중첩과 입욕 기록 정리"), State.HotSpringGuests.IsEmpty());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunHotSpringSkipTest, "ProjectA.Run.TownServices.HotSpringSkip", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunHotSpringSkipTest::RunTest(const FString& Parameters)
+{
+    FTownServiceFixture Fixture;
+    if (!TestTrue(TEXT("온천 마을로 이동"), Fixture.Initialize() && Fixture.ChooseSecondTown(true)
+        && Fixture.WinNextCombat() && Fixture.WinNextCombat())) return false;
+    URunStateSubsystem& Run = *Fixture.Run.Get();
+    const FGuid Id = Run.GetPartyMembers()[0].CharacterId;
+    FProfessionDefinition Stats;
+    if (!Run.ResolveMemberProfession(Run.GetPartyMembers()[0], Stats, Fixture.Error)) return false;
+    if (!TestTrue(TEXT("체력과 마나가 가득 차도 입욕과 재입욕 가능"), Fixture.PrepareGuests(Stats.MaxHP, Stats.MaxMP, 0)
+        && Fixture.Use(ETownService::HotSpring)
+        && Fixture.Use(ETownService::HotSpring))) return false;
+    if (!TestTrue(TEXT("퀘스트 건너뛰기"), Run.SkipPveQuest() && Run.LoadStandaloneCheckpoint(Fixture.Error))) return false;
+    TestEqual(TEXT("다음 실제 전투까지 중첩 유지"), Run.GetTargetRunState().HotSpringStacks(Id), 1);
+    const FName Node = Run.GetNodes()[Run.GetCompletedNodes().Num()].NodeId;
+    if (!Run.BeginEncounter(Node) || !Run.MarkCombatStarted()) return false;
+    FRunCheckpointStorage::FailNextWriteForTesting();
+    TestFalse(TEXT("전투 결과 저장 실패"), Run.CompleteEncounter(ECombatResult::Defeat));
+    TestEqual(TEXT("실패한 결과는 중첩 보존"), Run.GetTargetRunState().HotSpringStacks(Id), 1);
+    if (!TestTrue(TEXT("패배 결과 재시도"), Run.CompleteEncounter(ECombatResult::Defeat))) return false;
+    TestEqual(TEXT("패배하더라도 다음 전투로 이월하지 않음"), Run.GetTargetRunState().HotSpringStacks(Id), 0);
     return true;
 }
 

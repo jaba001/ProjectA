@@ -53,6 +53,12 @@ struct PROJECTA_API FRunShopBuyerView
 
     UPROPERTY()
     bool bInnUsed = false;
+
+    UPROPERTY()
+    int32 BathCount = 0;
+
+    UPROPERTY()
+    int32 HotSpringStacks = 0;
 };
 
 // Read-only presentation values; clients never restore this projection into an authoritative Run.
