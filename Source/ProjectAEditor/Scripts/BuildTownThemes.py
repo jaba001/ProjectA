@@ -8,6 +8,7 @@ import unreal
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import TownDistricts as districts
 import TownFronts as fronts
+import TownMarketGrid as grid
 import TownPortraits as portraits
 import TownResidents as residents
 import TownServices as services
@@ -114,7 +115,8 @@ class District:
         self.battle = battle
         self.rng = random.Random(key + ("Court" if battle else "Town"))
         self.stone, self.crest, self.halls, self.wood, self.sky, self.plan, self.hero = DISTRICTS[key]
-        self.stalls = PLANS[self.plan].copy()
+        self.grid = not battle and key in grid.TOWNS
+        self.stalls = (grid.STALLS if self.grid else PLANS[self.plan]).copy()
         if key in ("TurtleShell", "Circus", "PopupBook"):
             x, y, yaw = self.stalls[0]
             self.stalls[0] = (x, y - 150, yaw)
@@ -238,15 +240,21 @@ class District:
                     self.place("Parapet", -1765, sign * (556 + i * 604), 90, z=-12, folder="Masonry")
         if self.key in ("HotSpring", "DesertOasis", "Moonlight", "Witch", "SaltLake"):
             px, py = (1290, -791) if self.battle else (-1258, 61)
+            if self.grid:
+                px, py = grid.BATH
             self.place("Bath", px, py, 0, 0.84 if self.battle else 1.16, -17, "Spring")
             self.light(px, py, 114, 33, 691, (64, 218, 222))
             if self.key in ("Witch", "HotSpring"):
                 self.t.fx(SMOKE, *self.point(px, py), 70, 0.8)
-        self.place("Court" + self.crest, 0, 0, 0, 1 if self.battle else 0.82, folder="Inlay")
-        self.place("Seal" + self.key, 0, 0, 0, 1.12 if self.battle else 0.94, 2.1, "Inlay")
+        if self.grid:
+            grid.square(self)
+        else:
+            self.place("Court" + self.crest, 0, 0, 0, 1 if self.battle else 0.82, folder="Inlay")
+            self.place("Seal" + self.key, 0, 0, 0, 1.12 if self.battle else 0.94, 2.1, "Inlay")
         if not self.battle:
+            stalls = [(-360, 2550)] if self.grid else [(748, 549), (-227, 1246)]
             for sign in (-1, 1):
-                for x, y in ((748, 549), (-227, 1246)):
+                for x, y in stalls:
                     if self.plan in (1, 3) and x == 748:
                         continue
                     self.place(BARREL, x, y * sign, 87, height=102, z=-10, folder="Market")
@@ -278,7 +286,7 @@ class District:
         def offset(d, s):
             return self.t.offset(x, y, yaw, d, s)
 
-        actors.extend(self.t.stall(slot, *offset(501, 0), yaw, counter=KIT + "Counter", banner=None, cloth=None, counter_size=258, z=-9, goods_scale=0.9))
+        actors.extend(self.t.stall(slot, *offset(fronts.COUNTER_OFFSET, 0), yaw, counter=KIT + "Counter", banner=None, cloth=None, counter_size=258, z=-9, goods_scale=0.9))
         person, costume = residents.spawn(self.t, slot + 1, *offset(371, 0), yaw)
         actors.extend([person, *costume])
         self.light(*offset(548, 62), 196, 37, 412)
@@ -305,11 +313,13 @@ class District:
         else:
             gate = self.place(self.gate, 2070 if self.key == "DragonBones" else 1775, 0, 180, 1.05, -10, "Waygate")
         self.t.exit(1775, 0, 180, (215, 389, 418), [gate])
-        position = (-206, -376 if self.plan != 2 else 376, 184)
+        position = grid.QUEST if self.grid else (-206, -376 if self.plan != 2 else 376, 184)
         person, costume = residents.spawn(self.t, 0, *position)
         quest = self.t.quest(*position, npc=person, costume=costume)
         residents.focus_quest(quest, self.t)
-        if self.key in districts.DISTRICTS:
+        if self.grid:
+            self.t.overview(*grid.OVERVIEW)
+        elif self.key in districts.DISTRICTS:
             self.t.overview((-4780, 0, 4380), (151, 0, 321), 59 if self.key in ("TurtleShell", "WorldTree", "Circus", "PopupBook") else 55)
         else:
             self.t.overview((-4780, 0, 4380), (143, 0, 273), 54)
@@ -349,16 +359,14 @@ class District:
             if abs(y) > 1500 and self.key not in ("SkyIsland", "SaltLake", "PirateHarbor", "Lava"):
                 self.place(HALLS[rng.choice(self.halls)], x - 890, y, 180 + rng.randint(-30, 30), rng.uniform(1.1, 1.67), -48, "Skyline")
         self.landmark()
-        for i in range(8):
-            a = math.radians(22.5 + 45 * i)
-            if not self.battle and i not in (0, 3, 5, 6):
-                continue
-            r = 1025 if self.battle else 848
-            x, y = r * math.cos(a), r * math.sin(a)
+        lamps = grid.LAMPS if self.grid else self.ring_lamps()
+        for x, y in lamps:
             self.place("Beacon", x, y, 0, 0.74 if self.battle else 1, -10, "Lights")
             self.light(x, y, 174 if self.battle else 217, 22)
         for s in (-1, 1):
             locations = [(498, 1330), (-559, 1352), (1260, 599)] if self.battle else [(-1720, 956), (-1630, 2013), (920, 2445), (1830, 1488)]
+            if self.grid:
+                locations = [(-1490, 475), (-1630, 2650), (920, 2680), (1810, 1510)]
             for x, y in locations:
                 for j in range(4):
                     path = rng.choice([CRATE, BARREL, BARREL, CART] if j == 0 else [FOREST + "/SM_Fern", FOREST + "/SM_Bush", FOREST + "/SM_Rock_2"])
@@ -368,7 +376,13 @@ class District:
                         path = GRAVE if self.wood == "dead" else DUNGEON + "/environment/SM_PROP_orevein_copper_dungeon"
                     self.place(path, x + rng.randint(-124, 124), s * (y + rng.randint(-125, 125)), rng.randrange(360), size=(228 if not j else rng.randint(86, 201)), z=-15, folder="Street")
         if not self.battle:
-            self.place(CART, -1595, -611, 211, size=315, z=-10, folder="Street")
+            self.place(CART, -1170 if self.grid else -1595, -482 if self.grid else -611, 211, size=315, z=-10, folder="Street")
+
+    def ring_lamps(self):
+        radius = 1025 if self.battle else 848
+        for index in range(8) if self.battle else (0, 3, 5, 6):
+            angle = math.radians(22.5 + 45 * index)
+            yield radius * math.cos(angle), radius * math.sin(angle)
 
     def decor(self):
         rng = self.rng
@@ -378,6 +392,8 @@ class District:
         flowers = self.wood in ("grove", "pine", "cherry", "bamboo", "sand")
         for s in (-1, 1):
             beds = [(-246, 1230), (1208, 605), (846, 971)] if self.battle else [(-1590, 805), (-1213, 2071), (442, 2340), (1550, 1720), (-1655, 1720)]
+            if self.grid:
+                beds = [(-1590, 755), (-1213, 2670), (454, 2660), (1550, 1680), (-1690, 1810)]
             for x, y in beds:
                 if flowers:
                     for j in range(3):
@@ -385,11 +401,14 @@ class District:
                 if self.wood == "snow":
                     self.place(ICE + "/Env_Ice_Deco2/StaticMesh/SM_Env_Ice_Deco2_snowRocks", x, s * y, rng.randint(0, 360), size=352, z=-36, folder="Drifts")
             if not self.battle:
-                self.place(rng.choice(TREES[self.wood]), -1720, s * 2250, 13, height=1038, z=-143, folder="Foreground")
+                x, y, height = (-1420, 2785, 890) if self.grid else (-1720, 2250, 1038)
+                self.place(rng.choice(TREES[self.wood]), x, s * y, 13, height=height, z=-143, folder="Foreground")
             if key == "WheatField":
                 for j in range(5):
                     for k in range(3):
                         x, y = (1150 + k * 174, 334 + 156 * j) if self.battle else (-1770 + k * 114, 1233 + 186 * j)
+                        if self.grid:
+                            y = (1040, 1210, 1360, 1790, 1960)[j]
                         self.place("Wheat", x, s * y, j * 91 + k * 74, 1.22, -23, "Fields")
                         if not self.battle:
                             self.place("Wheat", 1680 + j * 193, s * (2000 + k * 167), j * 78, 1.56, -73, "Fields")
@@ -456,6 +475,12 @@ class District:
         # Keep the entrance sightline low. Each foreground tells a small story before the first shop opens.
         # 입구는 시야를 가리지 않는 높이로 두고 상점에 들어가기 전 마을의 생활상을 보여 준다.
         key = self.key
+        if self.grid and key == "HotSpring":
+            for side in (-1, 1):
+                x, y = grid.BATH
+                self.place("Azure", x - 344, y + side * 441, 32 * side, 0.56, -44, "Geodes")
+                self.light(x - 288, y + side * 397, 130, 35, 501, (90, 185, 250))
+            return
         for s in (-1, 1):
             x, y = -1300, s * 467
             if key in ("Caravan", "Festival", "GoblinJunk"):

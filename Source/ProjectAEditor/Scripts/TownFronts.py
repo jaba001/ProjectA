@@ -11,6 +11,7 @@ from TownThemeLib import require, vec
 
 KIT = "/Game/User_JeHoon/Town/Architecture/SM_"
 SHOP_ORIGIN = 118
+COUNTER_OFFSET = 501
 INN_HALF = (278, 327, 281)
 INN_NPC = 233
 INN_LIGHT = (342, -52, 194)
@@ -41,6 +42,15 @@ INN_PARTS = {
 
 
 def shop(district, slot, style, fabric):
+    parts, half = shop_parts(district, slot, style, fabric)
+    if district.grid:
+        # Include the front of the counter in the steeper overhead view without moving the label or the portrait camera.
+        # 높은 전경 시점에서도 이름표와 인물 카메라를 옮기지 않고 진열대 앞끝까지 선택할 수 있게 한다.
+        half = (COUNTER_OFFSET + 54 - SHOP_ORIGIN, *half[1:])
+    return parts, half
+
+
+def shop_parts(district, slot, style, fabric):
     # The counter, goods and merchant keep their original scale.
     # 계산대와 진열 상품, 상인의 크기는 유지한다.
     sign = Piece("Sign" + L.SLOT_NAMES[slot], 66, height=32, scale=(0.86, 0.86, 0.86))

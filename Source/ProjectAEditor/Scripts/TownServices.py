@@ -3,6 +3,7 @@ from typing import NamedTuple
 import unreal
 
 import TownFronts as fronts
+import TownMarketGrid as grid
 import TownPortraits as portraits
 import TownResidents as residents
 import TownThemeLib as L
@@ -40,14 +41,17 @@ def layout(district, actors):
         baths = [actor for actor in actors if isinstance(actor, unreal.StaticMeshActor) and actor.static_mesh_component.static_mesh == mesh]
         require(len(baths) == 1, "온천 마을 탕은 하나여야 합니다.")
         center = baths[0].get_actor_location()
-        return [Service("inn", district.key + "_Inn", center.x + 70, center.y, (525, 455, 168), residents.resident(district.key, 8), -30, baths[0])]
+        return [Service("inn", district.key + "_Inn", center.x + grid.BATH_OFFSET, center.y, (525, 455, 168), residents.resident(district.key, 8), -30, baths[0])]
     # Leave the pools untouched and put the inn opposite the quest giver in those squares.
     # 광장 앞 연못을 그대로 두고 그런 광장에서는 퀘스트 담당자 반대편에 여관을 배치한다.
-    pool = any(str(actor.get_folder_path()) == L.GENERATED + "/Spring" for actor in actors)
-    x, y = (-325, -478 if district.plan == 2 else 478) if pool else (-1120, 0)
+    if district.grid:
+        x, y = grid.LODGE
+    else:
+        pool = any(str(actor.get_folder_path()) == L.GENERATED + "/Spring" for actor in actors)
+        x, y = (-325, -478 if district.plan == 2 else 478) if pool else (-1120, 0)
     result = [Service("inn", district.key + "_Inn", x, y, fronts.INN_HALF, residents.resident(district.key, 8))]
     if district.tag == "Town.Theme.Basic":
-        result.append(Service("village_chief", district.key + "_VillageChief", -206, 440, (163, 176, 222), residents.resident(district.key, 9)))
+        result.append(Service("village_chief", district.key + "_VillageChief", *grid.CHIEF, (163, 176, 222), residents.resident(district.key, 9)))
     return result
 
 
