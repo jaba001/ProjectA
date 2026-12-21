@@ -103,7 +103,7 @@ void UWheatShopWidget::RefreshShop(const FGameplayViewState& View, bool bAllowRu
     RerollButton->SetIsEnabled(View.bCanRerollItemShop && BuyerId.IsValid()
         && Shop.SchemaVersion == 1 && Shop.RerollPrice > 0
         && Balance >= Shop.RerollPrice && !bPending);
-    RerollButton->SetToolTipText(FText::FromString(TEXT("골드를 사용해 상품을 다시 뽑습니다. 같은 상품이 다시 나올 수 있습니다.")));
+    RerollButton->SetToolTipText(FText::FromString(TEXT("골드를 사용해 상품을 다시 뽑습니다. 같은 상품이 나올 수 있습니다.\n리롤할 때마다 이 상점의 리롤 비용만 1G씩 오릅니다.")));
 
     // Keep the frozen offer IDs and revision, even when an unsupported item is hidden.
     // 장착 불가 상품을 숨겨도 저장된 상품 식별자와 상점 리비전을 유지합니다.

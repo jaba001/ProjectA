@@ -228,6 +228,11 @@ namespace WheatShopPIE
             if (!Test->TestNull(TEXT("The bag stays inside the shop."), RunEncounterPIE::FindActiveScreen<UInventoryWidget>(Controller))) return End();
             if (!CheckPanelOrder(Shop, TEXT("MerchantSize"), TEXT("InventorySize"))) return End();
             if (!Test->TestNull(TEXT("상점에는 착용 장비 칸이 없다"), Shop->GetWidgetFromName(TEXT("EquipmentPanel")))) return End();
+            const UGameplayActionButton* RerollButton = Cast<UGameplayActionButton>(Shop->GetWidgetFromName(TEXT("Button_ShopReroll")));
+            const UTextBlock* RerollLabel = RerollButton ? Cast<UTextBlock>(RerollButton->GetContent()) : nullptr;
+            if (!Test->TestNotNull(TEXT("장비 상점 리롤 가격 표시"), RerollLabel)) return End();
+            const bool bRerolledWeapons = Step == EStep::Rerolled || Step == EStep::Restored;
+            if (!Test->TestTrue(TEXT("리롤 직후와 재입장한 무기 상점만 2G 표시"), RerollLabel->GetText().ToString().StartsWith(bRerolledWeapons ? TEXT("리롤 · 2G") : TEXT("리롤 · 1G")))) return End();
             if (Step == EStep::Helmets)
             {
                 if (!Capture(World, TEXT("05_Helmets"))) return End();

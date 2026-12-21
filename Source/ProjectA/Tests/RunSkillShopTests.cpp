@@ -808,10 +808,12 @@ bool FRunItemShopPersistenceTest::RunTest(const FString& Parameters)
     const TArray<uint8> PurchasedBytes = Fixture.ReadBytes();
     FRunCheckpointStorage::FailNextWriteForTesting();
     TestFalse(TEXT("A failed reroll write is rejected"), Fixture.Run->PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, FRunItemShopState::GetRerollOfferId(), Fixture.Error, PurchasedRevision));
+    TestEqual(TEXT("상품 구매·오래된 요청·저장 실패 시 리롤 비용 유지"), Fixture.Run->GetItemShopState().RerollPrice, RerollPrice);
     TestTrue(TEXT("Failed reroll preserves purchased stock balance and disk"), Fixture.Run->GetItemShopState().Revision == PurchasedRevision && Fixture.Run->GetItemShopState().Offers[Cheapest].bSold && Fixture.Member(3).Gold == Buyer.Gold - ItemPrice && Fixture.ReadBytes() == PurchasedBytes);
     const bool bRerolled = Fixture.Run->PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, FRunItemShopState::GetRerollOfferId(), Fixture.Error, PurchasedRevision);
     if (!TestTrue(FString::Printf(TEXT("The reroll retry succeeds: %s"), *Fixture.Error.ToString()), bRerolled)) return false;
     TestEqual(TEXT("One purchase and one reroll charge the item and reroll prices"), Fixture.Member(3).Gold, Buyer.Gold - ItemPrice - RerollPrice);
+    TestEqual(TEXT("재시도 성공 시 리롤 비용 한 번만 인상"), Fixture.Run->GetItemShopState().RerollPrice, RerollPrice + 1);
     TestFalse(TEXT("The previous slot identity cannot buy replacement stock"), Fixture.Run->PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, OfferId, Fixture.Error, Fixture.Run->GetItemShopState().Revision));
     TStrongObjectPtr<URunStateSubsystem> Restored(NewObject<URunStateSubsystem>(Fixture.Instance.Get()));
     Restored->EnableCheckpointSaving(Fixture.Slot);

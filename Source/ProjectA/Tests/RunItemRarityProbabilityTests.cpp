@@ -591,6 +591,12 @@ bool FRunItemShopProfileEligibilityTest::RunTest(const FString& Parameters)
     const FRunItemShopState BeforeOverflow = Overflow;
     TestFalse(TEXT("A reroll cannot wrap the revision"), RunItemShopCatalog::Reroll(Overflow, Error, &Fixture.Rules));
     TestTrue(TEXT("A failed reroll preserves the entire saved profile"), FRunItemShopState::StaticStruct()->CompareScriptStruct(&Overflow, &BeforeOverflow, 0));
+    Overflow = Shop;
+    Overflow.RerollPrice = MAX_int32;
+    TestFalse(TEXT("비용이 정수 한도에 이르면 리롤 비활성화"), RunItemShopCatalog::CanReroll(Overflow, &Fixture.Rules));
+    TestFalse(TEXT("비용이 넘치는 리롤 거절"), RunItemShopCatalog::Reroll(Overflow, Error, &Fixture.Rules));
+    TestEqual(TEXT("비용 한도에서 진열 유지"), Overflow.Revision, Shop.Revision);
+    TestEqual(TEXT("비용 한도에서 가격 유지"), Overflow.RerollPrice, MAX_int32);
     return true;
 }
 

@@ -78,7 +78,7 @@ namespace
         if (bItemShop)
         {
             if (!bAvailable) return FText::FromString(TEXT("현재 진열은 리롤할 수 없습니다. 남은 상품을 구매하거나 상점을 나갈 수 있습니다."));
-            return FText::FromString(TEXT("내 골드로 같은 조건의 상품을 최대 5개 다시 뽑습니다. 같은 상품이 나올 수 있습니다."));
+            return FText::FromString(TEXT("내 골드로 상품을 최대 5개 다시 뽑습니다. 같은 상품이 나올 수 있습니다.\n리롤할 때마다 이 상점의 리롤 비용만 1G씩 오릅니다."));
         }
         if (!bAvailable) return FText::FromString(TEXT("현재 진열은 리롤할 수 없습니다. 남은 상품과 회복 서비스를 이용할 수 있습니다."));
         return FText::FromString(TEXT("내 골드로 스킬을 최대 5개까지 중복 없이 다시 뽑습니다. 이전 스킬이 다시 나올 수 있습니다."));

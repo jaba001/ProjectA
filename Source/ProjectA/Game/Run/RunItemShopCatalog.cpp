@@ -498,7 +498,9 @@ bool RunItemShopCatalog::Roll(FRunItemShopState& State, bool bAllowDuplicates, c
     FRandomStream Random(ProjectARandom::NewSeed());
     TArray<int32> SelectedIndices;
     if (!RunItemRarityProbabilities::Select(State.Catalog, State.RarityProbabilities, Query, OfferCount, bAllowDuplicates, Random, SelectedIndices, OutError, WeaponSkillRules, true)) return false;
-    return PublishStock(State, SelectedIndices, Random, OutError, WeaponSkillRules);
+    if (!PublishStock(State, SelectedIndices, Random, OutError, WeaponSkillRules)) return false;
+    State.RerollPrice = 1;
+    return true;
 }
 
 bool RunItemShopCatalog::BeginVisit(FRunItemShopState& State, FName EncounterId, const FGameplayTagQuery& Query, int32 StockPolicyVersion, FText& OutError,
@@ -514,6 +516,7 @@ bool RunItemShopCatalog::BeginVisit(FRunItemShopState& State, FName EncounterId,
     // 조건 전환 전에 기존 진열을 검증하고 새 조건과 상품을 함께 확정합니다.
     FRunItemShopState Candidate = State;
     Candidate.Offers.Reset();
+    Candidate.RerollPrice = 1;
     Candidate.ActiveTownTag = TownTag;
     Candidate.ActiveVisitTag = VisitTag;
     Candidate.ActiveEncounterId = EncounterId;
@@ -526,15 +529,27 @@ bool RunItemShopCatalog::BeginVisit(FRunItemShopState& State, FName EncounterId,
 
 bool RunItemShopCatalog::Reroll(FRunItemShopState& State, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules)
 {
-    if (State.SelectionVersion == 0) return Roll(State, false, FGameplayTagQuery::MakeQuery_MatchTag(GetWeaponTag()), OutError, WeaponSkillRules);
-    if (!Validate(State, OutError, WeaponSkillRules)) return false;
-    if (State.Revision <= 0)
+    if (State.RerollPrice == MAX_int32)
     {
-        OutError = NSLOCTEXT("RunItemShop", "UnvisitedProfile", "아직 방문하지 않은 아이템 상점은 갱신할 수 없습니다.");
+        OutError = FText::FromString(TEXT("리롤 비용이 한도에 도달했습니다."));
         return false;
     }
     FRunItemShopState Candidate = State;
-    if (!GenerateProfileStock(Candidate, true, OutError, WeaponSkillRules)) return false;
+    if (State.SelectionVersion == 0)
+    {
+        if (!Roll(Candidate, false, FGameplayTagQuery::MakeQuery_MatchTag(GetWeaponTag()), OutError, WeaponSkillRules)) return false;
+    }
+    else
+    {
+        if (!Validate(State, OutError, WeaponSkillRules)) return false;
+        if (State.Revision <= 0)
+        {
+            OutError = NSLOCTEXT("RunItemShop", "UnvisitedProfile", "아직 방문하지 않은 아이템 상점은 갱신할 수 없습니다.");
+            return false;
+        }
+        if (!GenerateProfileStock(Candidate, true, OutError, WeaponSkillRules)) return false;
+    }
+    Candidate.RerollPrice = State.RerollPrice + 1;
     State = MoveTemp(Candidate);
     return true;
 }
@@ -542,7 +557,8 @@ bool RunItemShopCatalog::Reroll(FRunItemShopState& State, FText& OutError, const
 bool RunItemShopCatalog::CanReroll(const FRunItemShopState& State, const FRunWeaponSkillRulesState* WeaponSkillRules)
 {
     FText Error;
-    if (State.Revision <= 0 || !CanAdvanceStock(State, Error)) return false;
+    if (State.Revision <= 0 || State.RerollPrice == MAX_int32
+        || !CanAdvanceStock(State, Error)) return false;
     TArray<int32> EligibleIndices;
     const FGameplayTagQuery Query = State.SelectionVersion == 1 ? State.ActiveItemQuery : FGameplayTagQuery::MakeQuery_MatchTag(GetWeaponTag());
     const FRunItemRarityProbabilityState* Probabilities = RunItemRarityProbabilities::FindStockProbabilities(State, State.ActiveVisitTag);

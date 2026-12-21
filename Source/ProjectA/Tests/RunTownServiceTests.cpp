@@ -199,11 +199,13 @@ bool FRunTownSpecialtyTest::RunTest(const FString& Parameters)
         if (!Shop.IsItemShop()) continue;
         ++EquipmentShops;
         if (!TestTrue(TEXT("황금밀밭 첫 진열은 흰색·초록 장비 5개"), Run.SelectRunEncounter(Shop.EncounterId) && IsStartingStock())) return false;
+        TestEqual(TEXT("각 장비 상점의 첫 리롤은 1G"), Run.GetItemShopState().RerollPrice, 1);
         const int32 Revision = Run.GetItemShopState().Revision;
         if (!TestTrue(TEXT("유료 리롤"), Run.PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, FRunItemShopState::GetRerollOfferId(), Fixture.Error, Revision))) return false;
         TestTrue(TEXT("리롤에도 첫 마을 등급 제한"), IsStartingStock());
         if (!TestTrue(TEXT("상점에서 마을 복귀"), Run.LeaveRunEncounter())) return false;
         if (!TestTrue(TEXT("재방문에도 같은 등급 제한"), Run.SelectRunEncounter(Shop.EncounterId) && IsStartingStock())) return false;
+        TestEqual(TEXT("재방문 시 다음 리롤은 2G"), Run.GetItemShopState().RerollPrice, 2);
         if (!Run.LeaveRunEncounter()) return false;
     }
     TestEqual(TEXT("물약 상점을 제외한 모든 장비 상점 방문"), EquipmentShops, 6);
@@ -288,6 +290,48 @@ bool FRunTownInnTest::RunTest(const FString& Parameters)
         TestFalse(TEXT("같은 구간에서 다른 서비스로 재결제 거절"), Fixture.Use(Service == ETownService::Treatment ? ETownService::Meditation : ETownService::Treatment));
         TestTrue(TEXT("중복 거절 후 잔액과 자원 유지"), Fixture.MatchesParty(After));
     }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunTownRerollPriceTest, "ProjectA.Run.TownServices.RerollPrice", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunTownRerollPriceTest::RunTest(const FString& Parameters)
+{
+    FTownServiceFixture Fixture;
+    if (!TestTrue(TEXT("10G로 첫 마을 시작"), Fixture.Initialize() && Fixture.PrepareGuests(10.f, 0.f, 10))) return false;
+    URunStateSubsystem& Run = *Fixture.Run.Get();
+    const FRunPartyMember Buyer = Run.GetPartyMembers()[0];
+    const FName Weapons(TEXT("Shop_Item_Basic"));
+    const FName Helmets(TEXT("Shop_Item_Head"));
+    const auto Reroll = [&Run, &Buyer, &Fixture]()
+    {
+        return Run.PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, FRunItemShopState::GetRerollOfferId(), Fixture.Error, Run.GetItemShopState().Revision);
+    };
+    if (!TestTrue(TEXT("무기 상점에서 첫 리롤"), Run.SelectRunEncounter(Weapons) && Reroll())) return false;
+    TestEqual(TEXT("첫 리롤에 1G 차감"), Run.GetPartyMembers()[0].Gold, 9);
+    if (!TestTrue(TEXT("무기 상점에서 두 번째 리롤"), Reroll())) return false;
+    TestEqual(TEXT("두 번째 리롤에 2G 차감"), Run.GetPartyMembers()[0].Gold, 7);
+    TestEqual(TEXT("무기 상점의 다음 리롤은 3G"), Run.GetItemShopState().RerollPrice, 3);
+    if (!TestTrue(TEXT("투구 상점으로 이동"), Run.LeaveRunEncounter() && Run.SelectRunEncounter(Helmets))) return false;
+    if (!TestTrue(TEXT("투구 상점에서 첫 리롤"), Reroll())) return false;
+    TestEqual(TEXT("투구 상점은 별도로 1G 차감"), Run.GetPartyMembers()[0].Gold, 6);
+    if (!TestTrue(TEXT("무기 상점 재입장"), Run.LeaveRunEncounter() && Run.SelectRunEncounter(Weapons))) return false;
+    if (!TestTrue(TEXT("상점에서 이어하기"), Run.LoadStandaloneCheckpoint(Fixture.Error))) return false;
+    TestEqual(TEXT("무기 상점은 3G 유지"), Run.GetItemShopState().RerollPrice, 3);
+    if (!TestTrue(TEXT("무기 상점에서 세 번째 리롤"), Reroll())) return false;
+    const TArray<uint8> Before = Fixture.Bytes();
+    TestFalse(TEXT("잔액 3G로 4G 리롤 거절"), Reroll());
+    TestEqual(TEXT("거절 시 잔액 유지"), Run.GetPartyMembers()[0].Gold, 3);
+    TestEqual(TEXT("거절 시 리롤 비용 유지"), Run.GetItemShopState().RerollPrice, 4);
+    TestTrue(TEXT("거절 시 저장 유지"), !Before.IsEmpty() && Before == Fixture.Bytes());
+    if (!TestTrue(TEXT("퀘스트 완료 후 같은 마을로 복귀"), Run.LeaveRunEncounter() && Fixture.WinNextCombat())) return false;
+    if (!TestTrue(TEXT("투구 상점 재입장"), Run.SelectRunEncounter(Helmets))) return false;
+    TestEqual(TEXT("퀘스트 후 투구 상점은 2G 유지"), Run.GetItemShopState().RerollPrice, 2);
+    if (!TestTrue(TEXT("퀘스트 후 무기 상점 재입장"), Run.LeaveRunEncounter() && Run.SelectRunEncounter(Weapons))) return false;
+    TestEqual(TEXT("퀘스트 후 무기 상점은 4G 유지"), Run.GetItemShopState().RerollPrice, 4);
+    if (!TestTrue(TEXT("PvP 후 다음 마을로 이동"), Run.LeaveRunEncounter() && Fixture.WinNextCombat())) return false;
+    if (!TestTrue(TEXT("다음 마을의 무기 상점 입장"), Run.SelectRunEncounter(Weapons))) return false;
+    TestEqual(TEXT("새 마을의 첫 리롤은 1G"), Run.GetItemShopState().RerollPrice, 1);
     return true;
 }
 
