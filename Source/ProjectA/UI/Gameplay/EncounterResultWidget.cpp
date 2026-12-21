@@ -1,4 +1,5 @@
 #include "UI/Gameplay/EncounterResultWidget.h"
+#include "UI/Gameplay/GoldInterestTooltipWidget.h"
 #include "UI/Theme/ProjectATextBlock.h"
 
 #include "Blueprint/WidgetTree.h"
@@ -355,6 +356,7 @@ void UEncounterResultWidget::RefreshResult(const FGameplayViewState& View)
         Theme.StyleButton(RewardButtons[Index], bSelected);
     }
     RewardBalance->SetText(Member ? FText::Format(NSLOCTEXT("CombatGoldReward", "PersonalBalance", "{0} · 보유 골드 {1}G"), Member->CharacterName, FText::AsNumber(Member->Gold)) : FText::GetEmpty());
+    UGoldInterestTooltipWidget::Refresh(RewardBalance, View, Member);
     FText Message;
     if (bPending)
     {

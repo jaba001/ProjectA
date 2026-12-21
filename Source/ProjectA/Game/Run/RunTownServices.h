@@ -45,6 +45,13 @@ namespace RunTownServices
 
     constexpr int32 StarterItemCount = 3;
     constexpr int32 VisitNumber(int32 CompletedCombats) { return CompletedCombats / 2 + 1; }
+    constexpr int32 GoldPerInterest = 10;
+    constexpr int32 MaxInterest = 5;
+    constexpr int32 GoldInterest(int32 Gold)
+    {
+        return Gold > 0 ? FMath::Min3(Gold / GoldPerInterest, MaxInterest, MAX_int32 - Gold) : 0;
+    }
+
     PROJECTA_API int32 Price(ETownService Service, int32 Visit);
     PROJECTA_API FRecovery Recovery(ETownService Service, const FRunPartyMember& Member, float MaxHP, float MaxMP);
     PROJECTA_API bool Validate(const URunSaveGame& Save, FText& OutError);

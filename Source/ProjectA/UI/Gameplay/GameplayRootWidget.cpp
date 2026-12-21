@@ -20,6 +20,7 @@
 #include "UI/Combat/CombatHUDWidget.h"
 #include "UI/Combat/CombatRoundPlanningWidget.h"
 #include "UI/Gameplay/EncounterResultWidget.h"
+#include "UI/Gameplay/GoldInterestTooltipWidget.h"
 #include "UI/Gameplay/RunMapWidget.h"
 #include "UI/Gameplay/RunEncounterWidget.h"
 #include "ProjectA.h"
@@ -108,7 +109,8 @@ void UGameplayRootWidget::RefreshUtility()
 
 void UGameplayRootWidget::RefreshGold()
 {
-    if (!GoldPanel || !GoldText) return;
+    if (!GoldPanel || !GoldText
+        || !RunProgressText) return;
     const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
     const FGuid CharacterId = Controller ? Controller->GetInventoryCharacterId(CurrentView) : FGuid();
     const FRunPartyMember* Member = CurrentView.FindCreatedMember(CharacterId);
@@ -117,20 +119,26 @@ void UGameplayRootWidget::RefreshGold()
         && !(ResultWidget && CurrentView.Rating.bSettled)
         && !CurrentView.bSnapshotPreview
         && CurrentView.Phase != ERunPhase::None && !(DevelopmentWidget && DevelopmentWidget->IsActivated());
-    GoldPanel->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-    // Display only the confirmed personal balance shared with inventory and replicated Run views.
-    // 인벤토리 및 복제 Run 뷰와 같은 확정 개인 잔액만 표시합니다.
-    FText GoldLine = bVisible ? FText::Format(NSLOCTEXT("GameplayHUD", "PersonalGold", "보유 골드  {0}G"), FText::AsNumber(Member->Gold)) : FText::GetEmpty();
-    if (bVisible && CurrentView.LivesRemaining >= 0)
+    GoldPanel->SetVisibility(bVisible ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+    if (!bVisible) return;
+    const bool bShowProgress = CurrentView.LivesRemaining >= 0;
+    const bool bShowGold = CurrentView.Phase != ERunPhase::Shop || !bShowProgress;
+    GoldText->SetVisibility(bShowGold ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    if (bShowGold)
+    {
+        GoldText->SetText(FText::Format(FText::FromString(TEXT("보유 골드  {0}G")), Member->Gold));
+        UGoldInterestTooltipWidget::Refresh(GoldText, CurrentView, Member);
+    }
+    RunProgressText->SetVisibility(bShowProgress ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    if (bShowProgress)
     {
         // Filled hearts for lives left, empty ones for lives spent.
         // 남은 목숨은 채운 하트, 쓴 목숨은 빈 하트로 표시합니다.
         const int32 Spent = FMath::Max(0, CurrentView.MaxLives - CurrentView.LivesRemaining);
         const FText Lives = FText::FromString(FString::ChrN(CurrentView.LivesRemaining, TEXT('♥')) + FString::ChrN(Spent, TEXT('♡')));
         const FText Progress = FText::Format(FText::FromString(TEXT("목숨  {0}     PvP 승리  {1} / {2}")), Lives, FText::AsNumber(CurrentView.PvpWins), FText::AsNumber(CurrentView.PvpWinsTarget));
-        GoldLine = CurrentView.Phase == ERunPhase::Shop ? Progress : FText::Format(FText::FromString(TEXT("{0}\n{1}")), GoldLine, Progress);
+        RunProgressText->SetText(Progress);
     }
-    GoldText->SetText(GoldLine);
 }
 
 bool UGameplayRootWidget::OpenTownInn()
@@ -272,24 +280,15 @@ void UGameplayRootWidget::NativeOnInitialized()
     UOverlaySlot* ContentSlot = NoticeRoot->AddChildToOverlay(ExistingRoot);
     ContentSlot->SetHorizontalAlignment(HAlign_Fill);
     ContentSlot->SetVerticalAlignment(VAlign_Fill);
-    GoldPanel = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("PersonalGoldPanel"));
-    UDemonicUITheme::Get().StyleHud(GoldPanel);
-    GoldPanel->SetPadding(FMargin(16.f, 10.f));
-    GoldPanel->SetVisibility(ESlateVisibility::Collapsed);
-    UOverlaySlot* GoldSlot = NoticeRoot->AddChildToOverlay(GoldPanel);
-    GoldSlot->SetHorizontalAlignment(HAlign_Left);
-    GoldSlot->SetVerticalAlignment(VAlign_Top);
-    GoldSlot->SetPadding(FMargin(24.f, 16.f));
-    GoldText = WidgetTree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass(), TEXT("Text_PersonalGold"));
-    UDemonicUITheme::Get().StyleText(GoldText, true, 20);
-    GoldText->SetColorAndOpacity(FLinearColor(0.95f, 0.76f, 0.34f));
-    UVerticalBox* GoldContent = WidgetTree->ConstructWidget<UVerticalBox>();
-    GoldPanel->SetContent(GoldContent);
-    GoldContent->AddChildToVerticalBox(GoldText);
-    UTextBlock* Shortcuts = WidgetTree->ConstructWidget<UProjectATextBlock>();
-    Shortcuts->SetText(NSLOCTEXT("GameplayHUD", "ShortcutHint", "I  인벤토리    Esc / O  설정"));
-    UDemonicUITheme::Get().StyleText(Shortcuts, false, 13);
-    GoldContent->AddChildToVerticalBox(Shortcuts)->SetPadding(FMargin(0.f, 4.f, 0.f, 0.f));
+    if (GoldPanel && GoldText
+        && RunProgressText && ShortcutHint)
+    {
+        UDemonicUITheme::Get().StyleHud(GoldPanel);
+        GoldPanel->SetVisibility(ESlateVisibility::Collapsed);
+        GoldText->GetParent()->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+        ShortcutHint->SetVisibility(ESlateVisibility::HitTestInvisible);
+    }
+    else UE_LOG(LogProjectA, Warning, TEXT("WBP_GameplayRootWidget의 골드 패널 연결을 확인하세요."));
     PreparationNotice = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("PreparationNotice"));
     PreparationNotice->SetPadding(FMargin(16.f, 10.f));
     PreparationNotice->SetVisibility(ESlateVisibility::Collapsed);

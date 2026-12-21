@@ -1,4 +1,5 @@
 #include "UI/Gameplay/TownInnWidget.h"
+#include "UI/Gameplay/GoldInterestTooltipWidget.h"
 
 #include "CommonInputModeTypes.h"
 #include "Components/Border.h"
@@ -60,6 +61,7 @@ void UTownInnWidget::RefreshInn(const FGameplayViewState& View)
     const int32 Visit = RunTownServices::VisitNumber(View.CompletedNodes.Num());
     TownTitle->SetText(FText::Format(FText::FromString(TEXT("{0}  ·  {1}구간")), View.EncounterProgress.TownName, FText::AsNumber(Visit)));
     Balance->SetText(FText::Format(FText::FromString(TEXT("보유 골드  {0}G")), FText::AsNumber(Guest->Gold)));
+    UGoldInterestTooltipWidget::Refresh(Balance, View, Guest);
     GuestName->SetText(Guest->CharacterName);
     Health->SetText(FText::Format(FText::FromString(TEXT("HP  {0} / {1}")), FText::AsNumber(Guest->CurrentHP), FText::AsNumber(Resources->MaxHP)));
     Mana->SetText(FText::Format(FText::FromString(TEXT("MP  {0} / {1}")), FText::AsNumber(Guest->CurrentMP), FText::AsNumber(Resources->MaxMP)));

@@ -62,11 +62,17 @@ private:
     void RefreshGold();
     void HandleUtilityWidgetChanged(UCommonActivatableWidget* ActiveWidget);
 
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidgetOptional))
     TObjectPtr<UBorder> GoldPanel;
 
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidgetOptional))
     TObjectPtr<UTextBlock> GoldText;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UTextBlock> RunProgressText;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UTextBlock> ShortcutHint;
 
     UPROPERTY(Transient)
     TObjectPtr<UBorder> PreparationNotice;

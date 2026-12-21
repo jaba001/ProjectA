@@ -19,6 +19,7 @@
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "Game/Run/RunTownLayout.h"
+#include "Game/Run/RunTownServices.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Snapshot/PartySnapshotMatchRules.h"
@@ -457,8 +458,10 @@ bool FTargetRunDurableSyntheticResultsTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("Snapshot results have no reward state or recipients and may Continue immediately"), FRunGoldRewardState::StaticStruct()->CompareScriptStruct(&Empty, &Fixture.Run->GetGoldRewardState(), 0) && Fixture.Run->GetGoldRewardRecipientIds().IsEmpty() && Fixture.Run->CanContinueAfterRewards());
             TestFalse(TEXT("Snapshot results reject a fabricated gold reward request"), Fixture.Run->SelectGoldReward(BuyerAccount, BuyerId, Node, 0, Fixture.Error));
         }
-        TestEqual(TEXT("Only one selected PvE reward changes the human balance"), Fixture.Run->GetPartyMembers()[0].Gold, ExpectedGold);
+        TestEqual(TEXT("다음 마을로 이동하기 전에는 선택한 퀘스트 보상만 지급한다"), Fixture.Run->GetPartyMembers()[0].Gold, ExpectedGold);
         if (!TestTrue(TEXT("Public Continue commits the next target boundary"), Fixture.Run->CanContinueAfterRewards() && Fixture.Run->ContinueRun())) return false;
+        if (!bPve && CombatIndex < 19) ExpectedGold += FMath::Min(ExpectedGold / 10, 5);
+        TestEqual(TEXT("PvP 후 다음 마을에서만 이자를 지급하고 최종 종료 시 지급하지 않는다"), Fixture.Run->GetPartyMembers()[0].Gold, ExpectedGold);
         TestTrue(TEXT("Every Continue retains the frozen generation rules"), FRunWeaponSkillRulesState::StaticStruct()->CompareScriptStruct(&FrozenWeaponRules, &Fixture.Run->GetWeaponSkillRules(), 0));
         if (CombatIndex < 19 && !Fixture.ReloadBoundary(*this)) return false;
     }
@@ -1783,6 +1786,35 @@ bool FTargetTownSpecialtySaveTest::RunTest(const FString& Parameters)
     return Fixture.ReloadBoundary(*this);
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunGoldInterestTest, "ProjectA.Run.Target.GoldInterest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTargetRunGoldInterestTest::RunTest(const FString& Parameters)
+{
+    TestEqual(TEXT("0G 이자"), RunTownServices::GoldInterest(0), 0);
+    TestEqual(TEXT("10G 이자"), RunTownServices::GoldInterest(10), 1);
+    TestEqual(TEXT("49G 이자"), RunTownServices::GoldInterest(49), 4);
+    TestEqual(TEXT("50G 이자"), RunTownServices::GoldInterest(50), 5);
+    TestEqual(TEXT("보유 한도에서 넘치지 않는다"), RunTownServices::GoldInterest(MAX_int32), 0);
+    FTargetRunTransactionFixture Fixture;
+    if (!TestTrue(TEXT("네 캐릭터가 첫 마을에 도착한다"), Fixture.InitializeEveryProfession())) return false;
+    TStrongObjectPtr<URunSaveGame> Save(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
+    if (!TestTrue(TEXT("개인 잔액을 설정할 저장을 읽는다"), Save.IsValid() && Save->Party.Num() == 4)) return false;
+    const int32 Before[] = {27, 9, 63, MAX_int32 - 2};
+    const int32 After[] = {29, 9, 68, MAX_int32};
+    for (int32 Index = 0; Index < Save->Party.Num(); ++Index) Save->Party[Index].Gold = Before[Index];
+    if (!TestTrue(TEXT("각자 다른 잔액으로 이어한다"), FRunCheckpointStorage::Save(Save.Get(), Fixture.Slot, Fixture.Error) && Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error))) return false;
+    if (!TestTrue(TEXT("퀘스트를 건너뛰고 PvP에서 승리한다"), Fixture.Run->SkipPveQuest() && Fixture.Fight(true))) return false;
+    const TArray<uint8> BeforeWrite = Fixture.ReadBytes();
+    FRunCheckpointStorage::FailNextWriteForTesting();
+    TestFalse(TEXT("다음 마을 저장 실패 시 이동을 취소한다"), Fixture.Run->ContinueRun());
+    TestTrue(TEXT("다시 시도하기 전에는 저장 파일도 바뀌지 않는다"), BeforeWrite == Fixture.ReadBytes());
+    for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers()) TestEqual(TEXT("저장 실패 시 잔액 유지"), Member.Gold, Before[Member.SlotIndex]);
+    if (!TestTrue(TEXT("다음 마을로 다시 이동하고 이어한다"), Fixture.Run->ContinueRun() && Fixture.ReloadBoundary(*this))) return false;
+    TestFalse(TEXT("마을 도착 후 계속하기 중복 요청을 거부한다"), Fixture.Run->ContinueRun());
+    for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers()) TestEqual(TEXT("각자 잔액에 따른 이자 한 번 지급"), Member.Gold, After[Member.SlotIndex]);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunTownStockTest, "ProjectA.Run.Target.TownStockKeptUntilNextTown", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FTargetRunTownStockTest::RunTest(const FString& Parameters)
@@ -1803,6 +1835,7 @@ bool FTargetRunTownStockTest::RunTest(const FString& Parameters)
         FTargetRunTransactionFixture Fixture;
         if (!TestTrue(TEXT("The first town offers the PvE quest"), Fixture.InitializeEveryProfession() && Fixture.Run->IsPveQuestAvailable())) return false;
         const FName TownId = Fixture.Run->GetEncounterProgress().TownId;
+        int32 ExpectedGold = Fixture.Run->GetPartyMembers()[0].Gold;
         // Enter the town's first item shop through the public commands and report what it displays.
         // 공개 명령으로 마을의 첫 아이템 상점에 들어가 진열을 확인하고 나옵니다.
         const auto VisitShop = [&Fixture](TArray<FRunItemShopOffer>& OutStock)
@@ -1832,6 +1865,7 @@ bool FTargetRunTownStockTest::RunTest(const FString& Parameters)
             if (!TestTrue(TEXT("The quest PvE is won with the stock still saved"), Fixture.BeginNextSyntheticCombat() && Fixture.Run->CompleteEncounter(ECombatResult::Victory, FinalHP, FinalConsumables) && Fixture.ReloadBoundary(*this))) return false;
             const FRunPartyMember Buyer = Fixture.Run->GetPartyMembers()[0];
             const FName RewardNode = Fixture.Run->GetGoldRewardState().NodeId;
+            ExpectedGold += Fixture.Run->GetGoldRewardState().BonusGold;
             if (!TestTrue(TEXT("The reward is claimed and the Run continues"), Fixture.Run->SelectGoldReward(Buyer.OwnerAccountId, Buyer.CharacterId, RewardNode, 0, Fixture.Error) && Fixture.Run->ContinueRun())) return false;
             const FRunEncounterProgress& Returned = Fixture.Run->GetEncounterProgress();
             if (!TestTrue(TEXT("The party is back in the quest town before PvP"), Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Returned.TownId == TownId && Returned.AfterCompletedNodeCount == 1 && !Returned.bCompleted)) return false;
@@ -1839,6 +1873,7 @@ bool FTargetRunTownStockTest::RunTest(const FString& Parameters)
             if (!TestTrue(TEXT("The returned town reloads and reopens its shop"), Fixture.ReloadBoundary(*this) && VisitShop(AfterQuest))) return false;
             TestTrue(TEXT("Clearing the quest does not restock the town"), SameStock(Stock, AfterQuest));
         }
+        TestEqual(TEXT("퀘스트 복귀와 건너뛰기에는 이자가 없다"), Fixture.Run->GetPartyMembers()[0].Gold, ExpectedGold);
         // The PvP ends the stay whether it is won or lost with a life left, and only a win is counted.
         // PvP는 이기든 목숨이 남은 채 지든 머무름을 끝내며 승리만 승수로 셉니다.
         for (TPair<int32, float>& Entry : FinalHP) Entry.Value = bLosePvp ? 0.f : 40.f;
@@ -1848,6 +1883,7 @@ bool FTargetRunTownStockTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("The next town starts without kept stock and offers the next quest"), Fixture.Run->GetEncounterProgress().TownStocks.IsEmpty() && Fixture.Run->IsPveQuestAvailable());
         TArray<FRunItemShopOffer> NextTown;
         if (!TestTrue(TEXT("The next town opens a shop"), Fixture.ReloadBoundary(*this) && VisitShop(NextTown))) return false;
+        TestEqual(TEXT("승패와 관계없이 다음 마을에 한 번만 이자를 지급한다"), Fixture.Run->GetPartyMembers()[0].Gold, ExpectedGold + FMath::Min(ExpectedGold / 10, 5));
         TestFalse(TEXT("The next town draws new stock"), SameStock(Stock, NextTown));
     }
     return true;

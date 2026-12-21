@@ -17,6 +17,7 @@
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Game/Run/RunTownLayout.h"
+#include "Game/Run/RunTownServices.h"
 #include "Combat/Checkpoint/CombatCheckpointLibrary.h"
 #include "Game/Snapshot/PartySnapshotLibrary.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
@@ -1387,9 +1388,18 @@ bool URunStateSubsystem::ContinueRun()
         Save->EncounterProgress.AfterCompletedNodeCount = Save->CompletedNodes.Num();
     }
     Save->Phase = RunProgressRules::GetContinuationPhase(*Route, Save->CompletedNodes.Num(), Save->EncounterProgress);
+    const bool bEnteringTown = Save->Phase == ERunPhase::EncounterChoice && Save->EncounterProgress.IsTownVisit();
+    // Settle interest with the next town checkpoint, including a PvP loss survived with a life.
+    // 목숨을 써서 넘긴 PvP 패배도 다음 마을 도착 저장과 함께 이자를 정산합니다.
+    if (bEnteringTown && Save->CompletedNodes.Num() % 2 == 0)
+    {
+        for (FRunPartyMember& Member : Save->Party)
+        {
+            if (Member.bCreated) Member.Gold += RunTownServices::GoldInterest(Member.Gold);
+        }
+    }
     // Revive fallen members on town arrival, after survivors have received their combat rest.
     // 생존자의 전투 휴식 회복이 끝난 뒤 마을에 도착할 때 사망한 파티원을 부활시킵니다.
-    const bool bEnteringTown = Save->Phase == ERunPhase::EncounterChoice && Save->EncounterProgress.IsTownVisit();
     if (bEnteringTown && Save->Party.ContainsByPredicate([](const FRunPartyMember& Member) { return Member.bCreated && Member.CurrentHP > 0.f; }))
     {
         for (FRunPartyMember& Member : Save->Party)

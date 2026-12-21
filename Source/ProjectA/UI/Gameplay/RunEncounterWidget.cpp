@@ -1,4 +1,5 @@
 #include "UI/Gameplay/RunEncounterWidget.h"
+#include "UI/Gameplay/GoldInterestTooltipWidget.h"
 #include "UI/Gameplay/TownNameplate.h"
 #include "ProjectA.h"
 #include "UI/Theme/ProjectATextBlock.h"
@@ -287,6 +288,7 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
             if (Buyer->CurrentMP >= 0.f) Balance = FText::Format(FText::FromString(TEXT("{0} · MP {1}/{2}")), Balance, FText::AsNumber(Buyer->CurrentMP), FText::AsNumber(BuyerView->MaxMP));
         }
         ShopBalance->SetText(Balance);
+        UGoldInterestTooltipWidget::Refresh(ShopBalance, View, Buyer);
         if (bItemShop)
         {
             int32 Remaining = 0;

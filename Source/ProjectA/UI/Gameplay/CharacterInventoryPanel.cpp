@@ -1,4 +1,5 @@
 #include "UI/Gameplay/CharacterInventoryPanel.h"
+#include "UI/Gameplay/GoldInterestTooltipWidget.h"
 #include "UI/Theme/ProjectATextBlock.h"
 
 #include "Blueprint/WidgetTree.h"
@@ -319,6 +320,7 @@ void UCharacterInventoryPanel::RefreshInventory(const FGameplayViewState& View, 
     ItemCountText->SetVisibility(Member ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     StatusText->SetVisibility(ESlateVisibility::Visible);
     GoldText->SetText(Member ? FText::Format(NSLOCTEXT("Inventory", "Gold", "보유 골드 {0}G"), FText::AsNumber(Member->Gold)) : FText::GetEmpty());
+    if (View.Phase != ERunPhase::Shop) UGoldInterestTooltipWidget::Refresh(GoldText, View, Member);
     const FRunShopBuyerView* Resource = Member ? View.ResourceViews.FindByPredicate([CharacterId](const FRunShopBuyerView& Entry) { return Entry.CharacterId == CharacterId; }) : nullptr;
     DisplayedMaxHP = Resource ? Resource->MaxHP : 0.0f;
     DisplayedMaxMP = Resource ? Resource->MaxMP : 0.0f;

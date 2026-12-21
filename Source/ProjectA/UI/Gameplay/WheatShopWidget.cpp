@@ -1,4 +1,5 @@
 #include "UI/Gameplay/WheatShopWidget.h"
+#include "UI/Gameplay/GoldInterestTooltipWidget.h"
 
 #include "CommonInputModeTypes.h"
 #include "Components/Border.h"
@@ -91,6 +92,8 @@ void UWheatShopWidget::RefreshShop(const FGameplayViewState& View, bool bAllowRu
     const FRunPartyMember* Member = View.FindCreatedMember(BuyerId.IsValid() ? BuyerId : InventoryId);
     Balance = Member ? Member->Gold : 0;
     GoldAmount->SetText(FText::AsNumber(Balance));
+    GoldAmount->SetVisibility(ESlateVisibility::Visible);
+    UGoldInterestTooltipWidget::Refresh(GoldAmount, View, Member);
     ProgressText->SetText(FText::Format(FText::FromString(TEXT("목숨 {0}     ·     대전 승리 {1} / {2}")), View.LivesRemaining, View.PvpWins, View.PvpWinsTarget));
     ProgressText->SetVisibility(View.LivesRemaining >= 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
     ShopRevision = Shop.Revision;

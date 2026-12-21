@@ -35,6 +35,20 @@
 			"bind": true,
 			"horizontalAlignment": "Fill",
 			"verticalAlignment": "Fill"
+		},
+		{"name": "GoldPanel", "type": "Border", "parent": "RootOverlay", "bind": true, "horizontalAlignment": "Left", "verticalAlignment": "Top", "padding": [24,16,24,16]},
+		{"name": "GoldColumn", "type": "VerticalBox", "parent": "GoldPanel", "padding": [16,10,16,10]},
+		{
+			"name": "GoldText", "type": "ProjectATextBlock", "parent": "GoldColumn", "bind": true, "horizontalAlignment": "Left",
+			"text": "보유 골드  10G", "fontSize": 20, "color": [0.95,0.76,0.34,1]
+		},
+		{
+			"name": "RunProgressText", "type": "ProjectATextBlock", "parent": "GoldColumn", "bind": true, "horizontalAlignment": "Left",
+			"text": "목숨  ♥     PvP 승리  0 / 10", "fontSize": 20, "color": [0.95,0.76,0.34,1]
+		},
+		{
+			"name": "ShortcutHint", "type": "ProjectATextBlock", "parent": "GoldColumn", "bind": true, "horizontalAlignment": "Left",
+			"text": "I  인벤토리    Esc / O  설정", "fontSize": 13, "padding": [0,4,0,0]
 		}
 	]
 }

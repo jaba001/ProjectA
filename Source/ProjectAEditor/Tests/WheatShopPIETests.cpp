@@ -37,6 +37,8 @@
 #include "UI/Gameplay/CharacterInventoryPanel.h"
 #include "UI/Gameplay/EquipmentItemSlotWidget.h"
 #include "UI/Gameplay/GameplayActionButton.h"
+#include "UI/Gameplay/GameplayRootWidget.h"
+#include "UI/Gameplay/GoldInterestTooltipWidget.h"
 #include "UI/Gameplay/InventoryWidget.h"
 #include "UI/Gameplay/InventoryItemMenu.h"
 #include "UI/Gameplay/InventoryNoticeWidget.h"
@@ -213,6 +215,7 @@ namespace WheatShopPIE
                 if (Step == EStep::EnterWeapons)
                 {
                     if (!Capture(World, TEXT("00_FirstTown")) || !CheckTownEmblems(Town, Run)) return End();
+                    if (!CheckGoldTooltip(VisibleWidget<UGameplayRootWidget>(World), Run, TEXT("00_GoldInterest"))) return End();
                 }
                 return Enter(Controller, Run);
             }
@@ -338,6 +341,22 @@ namespace WheatShopPIE
             if (!Test->TestNotNull(TEXT("상점 상태 검사 화면"), Preview)) return;
             UVerticalBox* List = Cast<UVerticalBox>(Preview->GetWidgetFromName(TEXT("ShopActions")));
             if (!Test->TestNotNull(TEXT("검사용 상점의 상품 목록"), List)) return;
+            const FGuid BuyerId = Controller->GetShopBuyerCharacterId(View);
+            FRunPartyMember* Buyer = View.PartyMembers.FindByPredicate([BuyerId](const FRunPartyMember& Member) { return Member.CharacterId == BuyerId; });
+            if (!Test->TestNotNull(TEXT("툴팁 검사용 구매자"), Buyer)) return;
+            Buyer->Gold = 27;
+            Preview->RefreshEncounter(View, true);
+            UWidget* Balance = Preview->GetWidgetFromName(TEXT("Text_ShopBalance"));
+            auto* Tooltip = Balance ? Cast<UGoldInterestTooltipWidget>(Balance->GetToolTip()) : nullptr;
+            if (!Test->TestNotNull(TEXT("상점의 보유 골드 툴팁"), Tooltip)) return;
+            auto* Spending = CastChecked<UTextBlock>(Tooltip->GetWidgetFromName(TEXT("SpendingText")));
+            auto* Next = CastChecked<UTextBlock>(Tooltip->GetWidgetFromName(TEXT("NextInterestText")));
+            Test->TestTrue(TEXT("27G 중 7G 사용 가능"), Spending->GetText().ToString().StartsWith(TEXT("7G")));
+            Test->TestTrue(TEXT("3G를 더 모으면 이자가 3G로 오른다"), Next->GetText().ToString().StartsWith(TEXT("3G 더 모으면 이자가 3G")));
+            Buyer->Gold = 67;
+            Preview->RefreshEncounter(View, true);
+            Test->TestTrue(TEXT("최대 이자 기준을 넘은 17G 사용 가능"), Spending->GetText().ToString().StartsWith(TEXT("17G")));
+            Test->TestTrue(TEXT("최대 이자에서 다음 단계 안내를 없앤다"), Next->GetText().ToString().Contains(TEXT("최대 이자")));
             View.ItemShopState.Revision = MAX_int32;
             Preview->RefreshEncounter(View, true);
             UGameplayActionButton* Button = FindChild<UGameplayActionButton>(List->GetChildAt(Index));
@@ -346,6 +365,7 @@ namespace WheatShopPIE
             View.ItemShopState.Revision = 1;
             View.ShopBuyerCharacterIds.Reset();
             Preview->RefreshEncounter(View, true);
+            Test->TestNull(TEXT("구매자가 없으면 툴팁을 지운다"), Balance->GetToolTip());
             Test->TestFalse(TEXT("구매 대상이 없으면 상품을 구매할 수 없다"), Button->GetIsEnabled());
             const FName Selected = View.EncounterProgress.SelectedEncounterId;
             FRunEncounterOffer* Offer = View.EncounterProgress.Offers.FindByPredicate([Selected](const FRunEncounterOffer& Entry) { return Entry.EncounterId == Selected; });
@@ -382,6 +402,7 @@ namespace WheatShopPIE
                 const int32 Members = View.PartyMembers.FilterByPredicate([](const FRunPartyMember& Member) { return Member.bCreated; }).Num();
                 if (!Test->TestEqual(TEXT("All four party members were created."), Members, 4)) return End();
                 if (!Capture(World, TEXT("01_Weapons"))) return End();
+                if (!CheckGoldTooltip(Shop, Run, TEXT("01_GoldInterest"))) return End();
                 // Prefer a real bow offer to exercise the starting shield being returned to the inventory.
                 // 시작 방패가 가방으로 돌아가는 경로를 검증하도록 실제 진열에서 활을 우선 구매합니다.
                 const FGameplayTag Bow = FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Bow.Common"));
@@ -445,6 +466,7 @@ namespace WheatShopPIE
             if (!Test->TestEqual(TEXT("Each stock action advances its revision exactly once."), Stock.Revision, ExpectedRevision)) return End();
             if (Step == EStep::Purchased)
             {
+                if (!CheckGoldTooltip(Shop, Run, TEXT("02_GoldInterest"))) return End();
                 const int32 Sold = Stock.Offers.IndexOfByPredicate([this](const FRunItemShopOffer& Offer) { return Offer.OfferId == Purchase.OfferId; });
                 if (!Test->TestTrue(TEXT("선택한 상품이 판매됨"), Sold != INDEX_NONE && Stock.Offers[Sold].bSold)) return End();
                 UGameplayActionButton* Button = FindChild<UGameplayActionButton>(List->GetChildAt(Sold));
@@ -666,6 +688,7 @@ namespace WheatShopPIE
                 Controller->SetFocusedTownBuilding(ExpectedShop.Get());
                 Test->TestNull(TEXT("가방을 보는 동안 뒤쪽 상점을 선택할 수 없다"), Controller->GetFocusedTownBuilding());
                 if (!CheckBagTabs(Bag) || !CheckTab(Inventory, TEXT("BasicPage"))) return End();
+                if (!CheckGoldTooltip(Bag, Run, TEXT("03_GoldInterest"))) return End();
                 UImage* Image = Cast<UImage>(Inventory->GetWidgetFromName(TEXT("CharacterPortrait")));
                 if (!Test->TestTrue(TEXT("전신 렌더 타깃이 연결된다"), Image && Image->GetBrush().GetResourceObject())) return End();
                 for (const TCHAR* Name : {TEXT("CharacterName"), TEXT("CharacterHP"), TEXT("CharacterMP"), TEXT("CharacterStrength"), TEXT("CharacterAgility"), TEXT("CharacterIntelligence")})
@@ -934,6 +957,7 @@ namespace WheatShopPIE
                 if (!Test->TestNull(TEXT("여관 안에서는 다른 건물을 선택할 수 없다"), Controller->GetFocusedTownBuilding())) return End();
                 if (Step == EStep::InspectInn)
                 {
+                    if (!CheckGoldTooltip(Inn, Run, TEXT("13_GoldInterest"))) return End();
                     if (!CheckInn(Controller, Run, Inn) || !Capture(World, TEXT("13a_Full"))) return End();
                     return Advance(EStep::PayInn, PrepareInnGuest(Controller, Run));
                 }
@@ -1042,6 +1066,28 @@ namespace WheatShopPIE
             return Test->TestTrue(TEXT("The next visit changes the destination."), Next.IsValid() && Next != Previous);
         }
 
+        bool CheckGoldTooltip(UUserWidget* Screen, const URunStateSubsystem* Run, const FString& Name)
+        {
+            if (!Test->TestNotNull(TEXT("골드 표시 화면"), Screen)) return false;
+            UWidget* Balance = nullptr;
+            Screen->WidgetTree->ForEachWidget([&Balance](UWidget* Widget)
+            {
+                if (Cast<UGoldInterestTooltipWidget>(Widget->GetToolTip()) && RunEncounterPIE::IsWidgetVisible(Widget)) Balance = Widget;
+            });
+            if (!Test->TestNotNull(TEXT("보유 골드에 이자 툴팁이 연결된다"), Balance)) return false;
+            const FVector2D Center = Balance->GetCachedGeometry().GetAbsolutePositionAtCoordinates(FVector2D(0.5, 0.5));
+            FSlateApplication& Slate = FSlateApplication::Get();
+            const FWidgetPath Path = Slate.LocateWindowUnderMouse(Center, Slate.GetInteractiveTopLevelWindows());
+            if (!Test->TestTrue(TEXT("보유 골드 중앙에서 마우스 호버를 받는다"), Path.ContainsWidget(&Balance->TakeWidget().Get()))) return false;
+            auto* Tooltip = CastChecked<UGoldInterestTooltipWidget>(Balance->GetToolTip());
+            const auto* Interest = CastChecked<UTextBlock>(Tooltip->GetWidgetFromName(TEXT("InterestText")));
+            const auto* Member = Run->GetPartyMembers().FindByPredicate([](const FRunPartyMember& Entry) { return Entry.bPlayerControlled; });
+            if (!Test->TestNotNull(TEXT("직접 조작 캐릭터"), Member)) return false;
+            const FString Expected = FString::Printf(TEXT("+%dG"), FMath::Min(Member->Gold / 10, 5));
+            if (!Test->TestTrue(TEXT("실제 잔액을 기준으로 예상 이자를 표시한다"), Interest->GetText().ToString().EndsWith(Expected))) return false;
+            return CaptureSlateTooltip(Screen->GetWorld(), Balance, Name);
+        }
+
         bool CaptureTooltip(UWorld* World, UWidget* Cell, const FString& Name)
         {
             UShopItemTooltipWidget* Details = Cast<UShopItemTooltipWidget>(Cell->GetToolTip());
@@ -1056,10 +1102,15 @@ namespace WheatShopPIE
                     || Line.Contains(TEXT("가방에 보관"));
             });
             if (!Test->TestFalse(TEXT("아이템 설명에는 상점 조작이나 보관 안내가 없다"), bHasGuide)) return false;
+            return CaptureSlateTooltip(World, Cell, Name);
+        }
+
+        bool CaptureSlateTooltip(UWorld* World, UWidget* Cell, const FString& Name)
+        {
             // Exercise the real Slate tooltip without moving the desktop cursor.
             // 데스크톱 커서를 움직이지 않고 실제 슬롯에 연결된 Slate 툴팁을 엽니다.
             const TSharedPtr<IToolTip> Tooltip = Cell->TakeWidget()->GetToolTip();
-            if (!Test->TestTrue(TEXT("Slate exposes the item tooltip."), Tooltip.IsValid() && !Tooltip->IsEmpty())) return false;
+            if (!Test->TestTrue(TEXT("Slate에 툴팁이 연결된다"), Tooltip.IsValid() && !Tooltip->IsEmpty())) return false;
             FSlateApplication& Slate = FSlateApplication::Get();
             Slate.SpawnToolTip(Tooltip.ToSharedRef(), Cell->GetCachedGeometry().GetAbsolutePositionAtCoordinates(FVector2D(0.5, 0.5)));
             // Allow the auto-sized tooltip window to finish its first layout before reading back pixels.
