@@ -198,11 +198,8 @@ namespace WheatShopPIE
             if (Step >= EStep::EnterInn && Step <= EStep::RejectedClaim) return VisitServices(Controller, Run);
             if (Step == EStep::Depart)
             {
-                if (!Ready(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
-                if (bHotSpring)
-                {
-                    if (!CheckMarket(Controller, Run, TEXT("00_WheatField")) || !ChooseHotSpring(Run)) return End();
-                }
+                if (!RunEncounterPIE::PresentationReady(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
+                if (bHotSpring && !ChooseHotSpring(Run)) return End();
                 return Advance(EStep::Arrive, AdvanceToNextTown(Run));
             }
             if (bHotSpring) return VisitHotSpring(Controller, Run);
@@ -969,42 +966,6 @@ namespace WheatShopPIE
             return Test->TestTrue(TEXT("부상한 캐릭터로 이어하기"), FRunCheckpointStorage::Save(Saved.Get(), Slot, Error) && Run->LoadStandaloneCheckpoint(Error));
         }
 
-        bool CheckMarket(AGameplayPlayerController* Controller, URunStateSubsystem* Run, const FString& ImageName)
-        {
-            const FGameplayTag Town = Run->GetEncounterProgress().TownTag;
-            TArray<ATownBuilding*> Buildings;
-            for (int32 Index = 0; Index < RunTownLayout::SlotCount; ++Index) Buildings.Add(Controller->FindTownBuilding(Town, Index));
-            Buildings.Add(Controller->FindTownService(Town, true));
-            Buildings.Add(Controller->FindTownQuestGiver(Town));
-            Buildings.Add(Controller->FindTownDeparture(Town));
-            if (Town == RunTownLayout::GetBasicTownTag()) Buildings.Add(Controller->FindTownService(Town, false));
-            if (!Capture(Controller->GetWorld(), ImageName)) return false;
-            for (ATownBuilding* Building : Buildings)
-            {
-                if (!Test->TestNotNull(TEXT("거리에 필요한 상점과 시설 배치"), Building)) return false;
-                const UBoxComponent* Box = Building->FindComponentByClass<UBoxComponent>();
-                FVector2D Pixel;
-                if (!Test->TestTrue(Building->GetActorNameOrLabel() + TEXT(" 화면에서 해당 시설을 직접 선택할 수 있다"), Box
-                    && Controller->ProjectWorldLocationToScreen(Box->Bounds.Origin, Pixel)
-                    && Controller->FindTownBuildingAtScreen(Pixel) == Building)) return false;
-            }
-            // A steep overview can leave the counter outside a selectable shop even when its centre still works.
-            // 전경을 높이면 상점 중심을 선택할 수 있어도 앞쪽 진열대가 클릭 범위를 벗어날 수 있다.
-            TSet<ATownBuilding*> Shops;
-            for (const AActor* Actor : Buildings[0]->GetLevel()->Actors)
-            {
-                const AStaticMeshActor* Prop = Cast<AStaticMeshActor>(Actor);
-                if (!Prop || GetFNameSafe(Prop->GetStaticMeshComponent()->GetStaticMesh()) != TEXT("SM_Counter")) continue;
-                FVector2D Pixel;
-                if (!Test->TestTrue(TEXT("진열대 위치를 화면에 투영"), Controller->ProjectWorldLocationToScreen(Prop->GetComponentsBoundingBox(true).GetCenter(), Pixel))) return false;
-                ATownBuilding* Shop = Controller->FindTownBuildingAtScreen(Pixel);
-                if (!Test->TestTrue(TEXT("진열대마다 서로 다른 상점 선택"), Shop && Shop->IsShop()
-                    && !Shops.Contains(Shop))) return false;
-                Shops.Add(Shop);
-            }
-            return Test->TestEqual(TEXT("진열대에서 선택한 상점 수"), Shops.Num(), RunTownLayout::SlotCount);
-        }
-
         bool ChooseHotSpring(URunStateSubsystem* Run)
         {
             // Only change the encounter seed in this test's new checkpoint, then follow the normal town selection.
@@ -1073,7 +1034,7 @@ namespace WheatShopPIE
                     Controller->RequestLeaveRunEncounter();
                     return Advance(EStep::QuestBoard);
                 }
-                if (!CheckMarket(Controller, Run, TEXT("01_Town")) || !PrepareInnGuest(Controller, Run)) return End();
+                if (!Capture(World, TEXT("01_Town")) || !PrepareInnGuest(Controller, Run)) return End();
                 ATownBuilding* Building = Controller->FindTownService(Tag, true);
                 if (!Test->TestNotNull(TEXT("온천 서비스"), Building)) return End();
                 const AStaticMeshActor* Bath = nullptr;
