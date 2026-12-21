@@ -3277,6 +3277,60 @@ bool FCombatRoundFreeMovementTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatCowChargeTest, "ProjectA.Combat.Round.CowChargeThrough", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatCowChargeTest::RunTest(const FString& Parameters)
+{
+    using namespace CombatRoundTests;
+    USkillDefinitionDataAsset* Asset = LoadObject<USkillDefinitionDataAsset>(nullptr, TEXT("/Game/User_JeHoon/Blueprint/DataAsset/Skills/Monsters/DA_Monster_Cow.DA_Monster_Cow"));
+    FCombatRoundSkill Skill;
+    FText Error;
+    if (!TestNotNull(TEXT("황소 스킬 에셋"), Asset) || !TestTrue(TEXT("황소 스킬 해석"), Asset->ResolveRoundSkill(Skill, Error))) return false;
+    if (!TestTrue(TEXT("실제 스킬의 돌진 태그"), CombatSkillExecution::IsChargeThrough(Skill))) return false;
+    TGuardValue<float> Intro(GetMutableDefault<UProjectAAutoBattleSettings>()->IntroSeconds, 0.f);
+    for (int32 Case = 0; Case < 3; ++Case)
+    {
+        FFixture Fixture;
+        Fixture.UseAutoBattle();
+        Fixture.bFreeAuthoredSkills = true;
+        const FCombatRoundSkill Wait = Fixture.WaitDefinition();
+        if (!TestTrue(TEXT("황소와 대기 중인 캐릭터로 자동 전투 시작"), Fixture.Initialize(1, 10.f, &Skill, FIntPoint(0, 3), 1, &Wait, 20.f, false))) return false;
+        AUnitBase* Cow = Fixture.Enemies[0];
+        AUnitBase* Target = Fixture.Humans[0];
+        Cow->SetActorLocation(FVector(0, 0, 100));
+        Target->SetActorLocation(FVector(0, 500, 100));
+        Cow->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+        if (Case == 2 && !Fixture.AddObstacle(FVector(0, 300, 100), FVector(120, 5, 120))) return false;
+        const float Radius = Cow->GetCapsuleComponent()->GetScaledCapsuleRadius() + Target->GetCapsuleComponent()->GetScaledCapsuleRadius();
+        double Contact = -1.0;
+        bool bMoved = false;
+        for (int32 Frame = 0; Frame < 1000; ++Frame)
+        {
+            const double Previous = Cow->GetActorLocation().Y;
+            Fixture.Round->Tick(0.01f);
+            const double Current = Cow->GetActorLocation().Y;
+            if (Current > 0.0) bMoved = true;
+            if (Case == 1 && Current > 100.0) Target->SetActorLocation(FVector(350, 500, 100));
+            if (Contact < 0.0 && Target->GetAttributeSet()->GetHP() < 100.f) Contact = Current;
+            if (bMoved && FMath::IsNearlyEqual(Current, Previous)) break;
+        }
+        TestTrue(TEXT("실제 돌진 이동"), bMoved);
+        const double End = Cow->GetActorLocation().Y;
+        if (Case == 0)
+        {
+            TestTrue(TEXT("캡슐이 닿는 스텝에 적중"), FMath::Abs(Contact - (500.0 - Radius)) <= Skill.MoveSpeed * 0.01 + 1.0);
+            TestTrue(TEXT("캐릭터 반대편에서 몸통이 겹치지 않게 정지"), FMath::IsNearlyEqual(End, 500.0 + Radius, 1.0));
+            TestEqual(TEXT("통과 중 추가 타격 없음"), Target->GetAttributeSet()->GetHP(), 100.f - Skill.Power);
+        }
+        else
+        {
+            TestEqual(TEXT("옆으로 피하거나 벽에 가려지면 피해 없음"), Target->GetAttributeSet()->GetHP(), 100.f);
+            TestTrue(TEXT("목표를 재추적하지 않고 벽을 통과하지 않음"), Case == 1 ? End > 500.0 : End < 300.0);
+        }
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatPlayerDeploymentGridTest, "ProjectA.Combat.Round.PlayerOnlyDeploymentGrid", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FCombatPlayerDeploymentGridTest::RunTest(const FString& Parameters)

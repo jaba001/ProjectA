@@ -170,6 +170,60 @@ bool FRunTownStarterKitTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunTownSpecialtyTest, "ProjectA.Run.TownServices.StartingTownSpecialties", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunTownSpecialtyTest::RunTest(const FString& Parameters)
+{
+    FTownServiceFixture Fixture;
+    if (!TestTrue(TEXT("황금밀밭에서 새 Run 저장 후 복원"), Fixture.Initialize() && Fixture.PrepareGuests(10.f, 0.f, 100))) return false;
+    URunStateSubsystem& Run = *Fixture.Run.Get();
+    const FRunPartyMember Buyer = Run.GetPartyMembers()[0];
+    const FGameplayTag Basic = RunTownLayout::GetBasicTownTag();
+    const FGameplayTag WorldTree = FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.WorldTree"));
+    const TArray<FRunEncounterOffer> Shops = Run.GetEncounterProgress().Offers;
+    FRunItemShopState Legacy = Run.GetItemShopState();
+    Legacy.TownsWithoutSpecialties.Reset();
+    TSet<FName> LegacySpecialties;
+    const auto IsCommonStock = [&Run]()
+    {
+        const TArray<FRunItemShopOffer>& Stock = Run.GetItemShopState().Offers;
+        return Stock.Num() == 5 && !Stock.ContainsByPredicate([](const FRunItemShopOffer& Offer) { return !Offer.Item.Tags.HasTag(RunItemCatalog::GetCommonTag()); });
+    };
+    int32 EquipmentShops = 0;
+    for (const FRunEncounterOffer& Shop : Shops)
+    {
+        if (!Shop.IsItemShop()) continue;
+        ++EquipmentShops;
+        if (!TestTrue(TEXT("황금밀밭 첫 진열은 공통 장비 5개"), Run.SelectRunEncounter(Shop.EncounterId) && IsCommonStock())) return false;
+        const int32 Revision = Run.GetItemShopState().Revision;
+        if (!TestTrue(TEXT("유료 리롤"), Run.PurchaseShopOffer(Buyer.OwnerAccountId, Buyer.CharacterId, FRunItemShopState::GetRerollOfferId(), Fixture.Error, Revision))) return false;
+        TestTrue(TEXT("리롤에도 특산품 제외"), IsCommonStock());
+        if (!TestTrue(TEXT("상점에서 마을 복귀"), Run.LeaveRunEncounter())) return false;
+
+        // Reuse the same shop filters to compare previously frozen stock rules with the new town policy.
+        // 같은 상점 조건으로 기존 저장의 진열 규칙과 새 마을 정책을 비교합니다.
+        const FRunWeaponSkillRulesState* Rules = &Run.GetWeaponSkillRules();
+        if (!RunItemShopCatalog::BeginVisit(Legacy, Shop.EncounterId, Shop.ItemQuery, Shop.ItemStockPolicyVersion, Fixture.Error, Rules, Basic)) return false;
+        for (const FRunItemShopOffer& Offer : Legacy.Offers)
+        {
+            if (Offer.Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag())) LegacySpecialties.Add(Offer.Item.ItemId);
+        }
+        if (Shop.GetResolvedTag() == FRunEncounterOffer::GetGeneralItemShopTag())
+        {
+            FRunItemShopState Shared = Run.GetItemShopState();
+            if (!RunItemShopCatalog::BeginVisit(Shared, Shop.EncounterId, Shop.ItemQuery, Shop.ItemStockPolicyVersion, Fixture.Error, Rules, WorldTree)) return false;
+            if (!TestEqual(TEXT("세계수 마을 액세서리 상점은 공유 특산품 유지"), Shared.Offers.Num(), 6)) return false;
+            TestEqual(TEXT("사계의 나이테 반지 진열"), Shared.Offers.Last().Item.ItemId, FName(TEXT("Trade_Basic")));
+        }
+    }
+    TestEqual(TEXT("물약 상점을 제외한 모든 장비 상점 방문"), EquipmentShops, 6);
+    TestEqual(TEXT("기존 저장의 특산품 수"), LegacySpecialties.Num(), 2);
+    TestTrue(TEXT("기존 저장의 이삭줍이 장갑과 사계의 나이테 반지 유지"), LegacySpecialties.Contains(TEXT("Local_Basic")) && LegacySpecialties.Contains(TEXT("Trade_Basic")));
+    Legacy.TownsWithoutSpecialties.AddTag(RunItemCatalog::GetTownSpecialtyTag());
+    TestFalse(TEXT("마을 태그가 아닌 특산품 제외 조건 거절"), RunItemShopCatalog::Validate(Legacy, Fixture.Error, &Run.GetWeaponSkillRules()));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunTownInnTest, "ProjectA.Run.TownServices.Inn", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FRunTownInnTest::RunTest(const FString& Parameters)

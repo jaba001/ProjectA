@@ -1766,7 +1766,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunPveDifficultyTransactionTest,"Project
 
 bool FTargetRunPveDifficultyTransactionTest::RunTest(const FString& Parameters)
 {
-    for (FGameplayTag SelectedTag : {RunPveDifficulty::GetLowTag(), RunPveDifficulty::GetHighTag()})
+    for (FGameplayTag SelectedTag : {RunPveDifficulty::GetLowTag(), RunPveDifficulty::GetMediumTag(), RunPveDifficulty::GetHighTag()})
     {
         FTargetRunTransactionFixture Fixture;
         if (!TestTrue(TEXT("새 파티의 체력·피해 곡선을 저장한다"), Fixture.InitializeEveryProfession()
@@ -1812,37 +1812,33 @@ bool FTargetRunPveDifficultyTransactionTest::RunTest(const FString& Parameters)
         const FName SelectedArena = Rule->ArenaId;
         TestTrue(TEXT("Reselection resolves only the newly selected card's saved arena"), Fixture.Run->GetCurrentCombatArenaId(RetainedArena, Fixture.Error) && RetainedArena == (bGridArena ? NAME_None : SelectedArena));
         if (!TestEqual(TEXT("The selected saved curve retains all ten group references"), Rule->ReferenceHPByGroup.Num(), 10)) return false;
-        const bool bLow = SelectedTag == RunPveDifficulty::GetLowTag();
-        const float FirstReferenceHP = bLow ? 45.f : 150.f;
-        TestEqual(TEXT("The first battle freezes the requested low or high health endpoint"), Rule->ReferenceHPByGroup[0], FirstReferenceHP);
-        float MaximumBaseHP = 0.f;
         TArray<FTargetRunGroup> Choices;
         if (!TestTrue(TEXT("취소 전 저장으로 원래 세 편성 복원"), RunLevelDesign::BuildQuestGroups(BeforeMap->TargetRun, 0, Choices) && Choices.Num() == 3)) return false;
         const int32 Card = Target.PveDifficulty.Rules.IndexOfByPredicate([SelectedTag](const FRunPveDifficultyRule& Entry) { return Entry.DifficultyTag == SelectedTag; });
+        constexpr float FirstReferenceHP[] = {45.f, 88.f, 150.f};
+        constexpr int32 ExpectedCounts[] = {5, 1, 10};
         TArray<FRunPveDifficultyOffer> Preview;
-        if (!TestTrue(TEXT("다시 고른 카드의 몬스터 수 유지"), RunPveDifficulty::BuildOffers(BeforeMap->TargetRun, 0, Preview, Fixture.Error)
+        if (!TestTrue(TEXT("다시 고른 황금밀밭 카드 한 종의 마릿수를 유지한다"), RunPveDifficulty::BuildOffers(BeforeMap->TargetRun, 0, Preview, Fixture.Error)
             && Preview.IsValidIndex(Card)
             && Choices.IsValidIndex(Card)
+            && Choices[Card].EnemyRoster.Num() == 1
+            && Roster.Num() == ExpectedCounts[Card]
             && Preview[Card].EnemyCount == Roster.Num())) return false;
-        for (const FRunMonsterDefinition& Monster : Choices[Card].EnemyRoster) MaximumBaseHP = FMath::Max(MaximumBaseHP, Monster.MaxHP);
-        float ExpectedTotal = FMath::RoundToFloat(FirstReferenceHP * 2.f);
-        if (!bLow)
-        {
-            ExpectedTotal = 0.f;
-            for (const FRunMonsterDefinition& Base : Choices[Card].EnemyRoster) ExpectedTotal += FMath::CeilToFloat(static_cast<double>(FirstReferenceHP) * Base.MaxHP / MaximumBaseHP);
-        }
+        TestEqual(TEXT("첫 전투에 선택한 난이도의 기준 체력을 저장한다"), Rule->ReferenceHPByGroup[0], FirstReferenceHP[Card]);
+        const float ExpectedTotal = FirstReferenceHP[Card] * (SelectedTag == RunPveDifficulty::GetHighTag() ? 1.f : 2.f);
+        const FRunMonsterDefinition& Base = Choices[Card].EnemyRoster[0];
+        const float ExpectedSpeed = static_cast<float>(static_cast<double>(Base.Speed) * Rule->SpeedScale);
         float ActualTotal = 0.f;
         for (int32 Index = 0; Index < Roster.Num(); ++Index)
         {
             const FRunMonsterDefinition& Actual = Roster[Index];
-            const auto* Base = Choices[Card].EnemyRoster.FindByPredicate([&Actual](const FRunMonsterDefinition& Source) { return Source.MonsterId == Actual.MonsterId; });
-            if (!TestNotNull(TEXT("선택한 카드의 종만 출전"), Base)) return false;
-            const float ExpectedSpeed = static_cast<float>(static_cast<double>(Base->Speed) * Rule->SpeedScale);
+            TestEqual(TEXT("선택한 카드의 종만 출전한다"), Actual.MonsterId, Base.MonsterId);
+            TestEqual(TEXT("첫 편성의 체력을 마릿수에 맞춰 나눈다"), Actual.MaxHP, ExpectedTotal / ExpectedCounts[Card]);
             TestEqual(TEXT("선택한 난이도의 속도 배율을 적용"), Actual.Speed, ExpectedSpeed);
             TestTrue(TEXT("표시한 개체별 능력치와 일치"), FRunMonsterDefinition::StaticStruct()->CompareScriptStruct(&Actual, &Preview[Card].EnemyRoster[Index], 0));
-            TestTrue(TEXT("선택한 종의 클래스·최대 MP·스킬을 유지"), Actual.UnitClass == Base->UnitClass
-                && Actual.MaxMP == Base->MaxMP
-                && Actual.Skill == Base->Skill);
+            TestTrue(TEXT("선택한 종의 클래스·최대 MP·스킬을 유지"), Actual.UnitClass == Base.UnitClass
+                && Actual.MaxMP == Base.MaxMP
+                && Actual.Skill == Base.Skill);
             ActualTotal += Actual.MaxHP;
         }
         TestEqual(TEXT("편성 방식과 관계없이 난이도별 총 체력을 유지"), ActualTotal, ExpectedTotal);
@@ -1859,6 +1855,10 @@ bool FTargetRunPveDifficultyTransactionTest::RunTest(const FString& Parameters)
         // 합성 승리는 거래와 보상 정책만 검사하며 생성된 전투나 플레이 품질을 검증했다고 취급하지 않습니다.
         if (!TestTrue(TEXT("The public result path persists the chosen difficulty and bounded common gold"), Fixture.Run->CompleteEncounter(ECombatResult::Victory) && Fixture.Run->GetGoldRewardState().BonusGold >= MinimumGold && Fixture.Run->GetGoldRewardState().BonusGold <= MaximumGold && Fixture.ReloadBoundary(*this))) return false;
         TestTrue(TEXT("Continue data retains exactly the chosen PvE difficulty"), Fixture.Run->GetTargetRunState().PveDifficulty.SelectedTags == TArray<FGameplayTag>{SelectedTag});
+        TArray<FRunPveDifficultyOffer> Restored;
+        if (!TestTrue(TEXT("이어하기에서도 선택한 황금밀밭 카드와 전투 정보가 같다"), RunPveDifficulty::BuildOffers(Fixture.Run->GetTargetRunState(), 0, Restored, Fixture.Error)
+            && Restored.IsValidIndex(Card)
+            && FRunPveDifficultyOffer::StaticStruct()->CompareScriptStruct(&Preview[Card], &Restored[Card], 0))) return false;
         TestTrue(TEXT("A saved result retains the chosen arena without consulting new creation defaults"), RunPveDifficulty::ResolveArena(Fixture.Run->GetTargetRunState(), 0, RetainedArena, Fixture.Error) && RetainedArena == SelectedArena);
         TStrongObjectPtr<URunSaveGame> Valid(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
         TStrongObjectPtr<URunSaveGame> Forged(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));

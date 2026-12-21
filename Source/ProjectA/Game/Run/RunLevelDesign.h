@@ -15,6 +15,7 @@ namespace RunLevelDesign
 
     // One deterministic draw covers the three difficulty cards, including visits beyond the original route.
     // 연장 구간을 포함해 한 번의 시드 추첨으로 난이도 카드 세 장을 재현합니다.
+    PROJECTA_API int32 OpeningCount(const FRunLevelDesignState& Policy, int32 CombatIndex, int32 Card);
     PROJECTA_API ERunPveFormation FormationForCard(const FRunLevelDesignState& Policy, int32 CombatIndex, int32 Card);
     PROJECTA_API bool IsTownExclusive(const FRunMonsterDefinition& Monster);
     PROJECTA_API bool LoadQuestWeights(FRunTargetState& State, FText& OutError);

@@ -29,20 +29,9 @@ namespace
     // 연속된 칼날 스윕 샘플 사이의 몽타주 시간 간격(초)이며, RunRoundPIETests와 에디터 검 궤적 스크립트가 같은 값을 사용한다.
     constexpr double WeaponTraceSampleSeconds = 0.005;
 
-    AUnitBase* FindMeleeCollision(UWorld* World, AUnitBase* Source, const TArray<FCombatRoundUnitView>& Units, const FCombatRoundSkill& Skill)
+    AUnitBase* FirstEnemyContact(AUnitBase* Source, const TArray<FCombatRoundUnitView>& Units, FVector Start, FVector End, const FCollisionShape& Shape, bool bHitWall, float WallTime)
     {
-        const float Radius = FMath::Min(Skill.MeleeRadius, Skill.HitRange * 0.5f);
-        const FVector Origin = Source->GetCapsuleComponent()->GetComponentLocation();
-        const FVector Forward = Source->GetActorForwardVector();
-        const FVector Start = Origin + Forward * Radius;
-        const FVector End = Origin + Forward * (Skill.HitRange - Radius);
-        const FCollisionShape Shape = FCollisionShape::MakeSphere(Radius);
-        const FCollisionQueryParams Params = CombatCollisionPolicy::WorldQuery(World, Source);
-        const FCollisionResponseParams Responses = CombatCollisionPolicy::WorldResponses();
-        if (World->OverlapBlockingTestByChannel(Start, FQuat::Identity, ECC_WorldDynamic, Shape, Params, Responses)) return nullptr;
-        FHitResult WallHit;
-        const bool bHitWall = World->SweepSingleByChannel(WallHit, Start, End, FQuat::Identity, ECC_WorldDynamic, Shape, Params, Responses);
-        const float WallTime = WallHit.bStartPenetrating ? 0.f : WallHit.Time;
+        UWorld* World = Source->GetWorld();
         AUnitBase* FirstUnit = nullptr;
         int32 FirstUnitId = MAX_int32;
         float FirstTime = 1.f;
@@ -66,6 +55,22 @@ namespace
             }
         }
         return FirstUnit;
+    }
+
+    AUnitBase* FindMeleeCollision(UWorld* World, AUnitBase* Source, const TArray<FCombatRoundUnitView>& Units, const FCombatRoundSkill& Skill)
+    {
+        const float Radius = FMath::Min(Skill.MeleeRadius, Skill.HitRange * 0.5f);
+        const FVector Origin = Source->GetCapsuleComponent()->GetComponentLocation();
+        const FVector Forward = Source->GetActorForwardVector();
+        const FVector Start = Origin + Forward * Radius;
+        const FVector End = Origin + Forward * (Skill.HitRange - Radius);
+        const FCollisionShape Shape = FCollisionShape::MakeSphere(Radius);
+        const FCollisionQueryParams Params = CombatCollisionPolicy::WorldQuery(World, Source);
+        const FCollisionResponseParams Responses = CombatCollisionPolicy::WorldResponses();
+        if (World->OverlapBlockingTestByChannel(Start, FQuat::Identity, ECC_WorldDynamic, Shape, Params, Responses)) return nullptr;
+        FHitResult WallHit;
+        const bool bHitWall = World->SweepSingleByChannel(WallHit, Start, End, FQuat::Identity, ECC_WorldDynamic, Shape, Params, Responses);
+        return FirstEnemyContact(Source, Units, Start, End, Shape, bHitWall, WallHit.bStartPenetrating ? 0.f : WallHit.Time);
     }
 
     TArray<AUnitBase*> FindMeleeAreaCollisions(UWorld* World, AUnitBase* Source, const TArray<FCombatRoundUnitView>& Units, const FCombatRoundSkill& Skill)
@@ -141,6 +146,49 @@ namespace
         }
         return Hits;
     }
+}
+
+bool CombatSkillExecution::IsChargeThrough(const FCombatRoundSkill& Skill)
+{
+    static const FGameplayTag Charge = FGameplayTag::RequestGameplayTag(TEXT("Skill.Attack.ChargeThrough"));
+    return Skill.Kind == ECombatRoundSkillKind::Melee && Skill.EffectTags.HasTagExact(Charge);
+}
+
+CombatSkillExecution::FChargeState CombatSkillExecution::BeginCharge(const AUnitBase* Source, FVector Aim, float Reach)
+{
+    const FVector Offset = Aim - Source->GetActorLocation();
+    FChargeState State;
+    State.Direction = Offset.GetSafeNormal2D();
+    if (State.Direction.IsNearlyZero()) State.Direction = Source->GetActorForwardVector().GetSafeNormal2D();
+    State.Remaining = Offset.Size2D() + Reach;
+    return State;
+}
+
+AUnitBase* CombatSkillExecution::AdvanceCharge(AUnitBase* Source, const TArray<FCombatRoundUnitView>& Units, FChargeState& Charge, float Speed, float StepSeconds)
+{
+    const FVector Start = Source->GetActorLocation();
+    const double Step = FMath::Min(Charge.Remaining, static_cast<double>(Speed) * StepSeconds);
+    const FVector End = Start + Charge.Direction * Step;
+    FHitResult Wall;
+    Source->SetActorLocation(End, true, &Wall);
+    Source->SetRoundMovementVelocity((Source->GetActorLocation() - Start) / StepSeconds);
+    Charge.Remaining = Wall.bBlockingHit ? 0.0 : Charge.Remaining - Step;
+    if (Charge.bContact) return nullptr;
+
+    // Pawns pass through each other. Sweep the whole body once per step and stop testing after the first impact.
+    // 폰끼리는 이동을 막지 않으므로 매 스텝 몸통 전체를 쓸어 검사하고 첫 충돌 이후에는 타격을 검사하지 않습니다.
+    const UCapsuleComponent* Body = Source->GetCapsuleComponent();
+    AUnitBase* Target = FirstEnemyContact(Source, Units, Start, End, Body->GetCollisionShape(), Wall.bBlockingHit, Wall.bStartPenetrating ? 0.f : Wall.Time);
+    if (!Target) return nullptr;
+    Charge.bContact = true;
+    if (!Wall.bBlockingHit)
+    {
+        // Clear the struck capsule along the locked direction even if the target moves or dies.
+        // 대상이 이동하거나 사망해도 충돌 시점의 캡슐을 벗어날 때까지 같은 방향으로 진행합니다.
+        const float Clearance = Body->GetScaledCapsuleRadius() + Target->GetCapsuleComponent()->GetScaledCapsuleRadius();
+        Charge.Remaining = FMath::Max(0.0, FVector::DotProduct(Target->GetActorLocation() - End, Charge.Direction) + Clearance);
+    }
+    return Target;
 }
 
 float CombatSkillExecution::GetProjectileSpeedScale()

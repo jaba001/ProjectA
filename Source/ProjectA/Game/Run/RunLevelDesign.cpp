@@ -2,6 +2,8 @@
 #include "Types/ProjectARandom.h"
 
 #include "DataAsset/SkillDefinitionDataAsset.h"
+#include "Combat/Round/CombatRoundTypes.h"
+#include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/TargetRunTypes.h"
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunPveDifficultyTypes.h"
@@ -90,16 +92,24 @@ namespace
     }
 
     constexpr int32 QuestCardCount = 3;
+    constexpr int32 FixedOpeningVersion = 4;
+
+    bool UsesFixedOpening(const FRunLevelDesignState& Policy, int32 CombatIndex)
+    {
+        return Policy.QuestVersion == FixedOpeningVersion && CombatIndex == 0;
+    }
 
     bool ValidQuestWeights(const FRunTargetState& State)
     {
         const FRunLevelDesignState& Policy = State.LevelDesign;
         if (Policy.QuestVersion == 0) return Policy.QuestWeights.IsEmpty();
-        if (!FMath::IsWithinInclusive(Policy.QuestVersion, 1, 3)
+        if (!FMath::IsWithinInclusive(Policy.QuestVersion, 1, FixedOpeningVersion)
             || Policy.QuestWeights.Num() != Policy.Catalog.Num()
+            || Policy.Rules.Num() != GroupCount
             || !State.IsTownRun()
             || State.PveDifficulty.Rules.Num() != QuestCardCount) return false;
         const FGameplayTag Theme = FGameplayTag::RequestGameplayTag(TEXT("Town.Theme"));
+        FGameplayTagContainer OpeningCards;
         for (int32 Index = 0; Index < Policy.Catalog.Num(); ++Index)
         {
             const FRunQuestMonsterWeight& Entry = Policy.QuestWeights[Index];
@@ -117,6 +127,28 @@ namespace
                 const float Maximum = Weight * Entry.TownScale * Policy.Catalog[Index].Weight;
                 if (!FMath::IsFinite(Maximum) || Weight < 0.f) return false;
             }
+            if (Policy.QuestVersion < FixedOpeningVersion) continue;
+            if (Entry.StageWeights[0] == 0.f)
+            {
+                if (Entry.OpeningDifficulty.IsValid() || Entry.OpeningCount != 0) return false;
+                continue;
+            }
+            const FRunMonsterDefinition& Monster = Policy.Catalog[Index];
+            if (!Entry.OpeningDifficulty.IsValid()
+                || OpeningCards.HasTagExact(Entry.OpeningDifficulty)
+                || !Entry.PreferredTowns.HasTagExact(RunTownLayout::GetBasicTownTag())
+                || Monster.Weight <= 0.f
+                || !Policy.Rules[0].EnemyQuery.Matches(Monster.Tags)
+                || (Entry.OpeningCount != 1 && !FMath::IsWithinInclusive(Entry.OpeningCount, 5, CombatRoundRules::MaxPveEnemies))) return false;
+            OpeningCards.AddTag(Entry.OpeningDifficulty);
+        }
+        if (Policy.QuestVersion == FixedOpeningVersion)
+        {
+            if (OpeningCards.Num() != QuestCardCount || !Policy.Rules[0].LeaderQuery.IsEmpty()) return false;
+            for (const FRunPveDifficultyRule& Rule : State.PveDifficulty.Rules)
+            {
+                if (!OpeningCards.HasTagExact(Rule.DifficultyTag)) return false;
+            }
         }
         return true;
     }
@@ -128,7 +160,7 @@ namespace
         const TCHAR* Headers[] =
         {
             TEXT("몬스터 ID"), TEXT("1구간"), TEXT("2구간"), TEXT("3구간"), TEXT("4구간"), TEXT("5구간"), TEXT("6구간"), TEXT("7구간"),
-            TEXT("8구간"), TEXT("9구간"), TEXT("10구간"), TEXT("선호 마을 태그"), TEXT("마을 배율")
+            TEXT("8구간"), TEXT("9구간"), TEXT("10구간"), TEXT("선호 마을 태그"), TEXT("마을 배율"), TEXT("첫 마을 난이도 태그"), TEXT("첫 마을 마릿수")
         };
         if (Rows.Num() != Policy.Catalog.Num() + 1 || !ProjectACsv::HasExactHeader(Rows, Headers)) return false;
         Policy.QuestWeights.SetNum(Policy.Catalog.Num());
@@ -155,8 +187,18 @@ namespace
                 OutError = ProjectACsv::MakeNumberError(MonsterQuestWeightsFile, Rows, Index, GroupCount + 2);
                 return false;
             }
+            if (*Row[GroupCount + 3])
+            {
+                Entry.OpeningDifficulty = FGameplayTag::RequestGameplayTag(FName(Row[GroupCount + 3]), false);
+                if (!Entry.OpeningDifficulty.IsValid()) return false;
+            }
+            if (!ParseInt(Row[GroupCount + 4], Entry.OpeningCount))
+            {
+                OutError = ProjectACsv::MakeNumberError(MonsterQuestWeightsFile, Rows, Index, GroupCount + 4);
+                return false;
+            }
         }
-        Policy.QuestVersion = 3;
+        Policy.QuestVersion = FixedOpeningVersion;
         return true;
     }
 
@@ -217,6 +259,7 @@ namespace
             }
             const int32 Count = FMath::Max(Policy.MinimumEnemyCount, EncounterCount(Rule.EnemyCount, Policy));
             if (Eligible < Count || Leaders == 0) return false;
+            if (UsesFixedOpening(Policy, Index * 2)) continue;
             if (Policy.QuestVersion != 0
                 && (QuestCandidates < Count * QuestCardCount || QuestLeaders < QuestCardCount)) return false;
         }
@@ -482,9 +525,22 @@ bool RunLevelDesign::LoadQuestWeights(FRunTargetState& State, FText& OutError)
     return true;
 }
 
+int32 RunLevelDesign::OpeningCount(const FRunLevelDesignState& Policy, int32 CombatIndex, int32 Card)
+{
+    if (!UsesFixedOpening(Policy, CombatIndex) || !FMath::IsWithinInclusive(Card, 0, QuestCardCount - 1)) return 0;
+    const FGameplayTag Tags[] = {RunPveDifficulty::GetLowTag(), RunPveDifficulty::GetMediumTag(), RunPveDifficulty::GetHighTag()};
+    for (const FRunQuestMonsterWeight& Entry : Policy.QuestWeights)
+    {
+        if (Entry.OpeningDifficulty == Tags[Card]) return Entry.OpeningCount;
+    }
+    return 0;
+}
+
 ERunPveFormation RunLevelDesign::FormationForCard(const FRunLevelDesignState& Policy, int32 CombatIndex, int32 Card)
 {
     if (Policy.QuestVersion < 2 || !FMath::IsWithinInclusive(Card, 0, QuestCardCount - 1)) return ERunPveFormation::Standard;
+    const int32 FixedCount = OpeningCount(Policy, CombatIndex, Card);
+    if (FixedCount > 0) return FixedCount == 1 ? ERunPveFormation::Elite : ERunPveFormation::Swarm;
     // Shuffle only the three layouts. Leave the weighted species draw and other Run streams untouched.
     // 세 편성의 순서만 섞어 종별 가중치 추첨과 다른 Run 난수 흐름을 보존합니다.
     ERunPveFormation Forms[] = {ERunPveFormation::Standard, ERunPveFormation::Swarm, ERunPveFormation::Elite};
@@ -502,7 +558,7 @@ bool RunLevelDesign::BuildQuestGroups(const FRunTargetState& State, int32 Combat
 {
     const FRunLevelDesignState& Policy = State.LevelDesign;
     const int32 Index = State.GetGroupIndex(CombatIndex);
-    if (!FMath::IsWithinInclusive(Policy.QuestVersion, 1, 3)
+    if (!FMath::IsWithinInclusive(Policy.QuestVersion, 1, FixedOpeningVersion)
         || CombatIndex % 2 != 0
         || !State.Groups.IsValidIndex(Index)
         || !Policy.Rules.IsValidIndex(Index)
@@ -511,6 +567,26 @@ bool RunLevelDesign::BuildQuestGroups(const FRunTargetState& State, int32 Combat
     const FRunTownDefinition* Town = RunTownLayout::SelectTown(State, CombatIndex);
     if (!Town) return false;
     const FRunLevelRule& Rule = Policy.Rules[Index];
+    // Scale one species per card before distributing its health across the authored swarm.
+    // 카드마다 한 종의 능력치를 먼저 보정하고 지정한 무리에 총 체력을 나눕니다.
+    if (UsesFixedOpening(Policy, CombatIndex))
+    {
+        if (Town->TownTag != RunTownLayout::GetBasicTownTag()) return false;
+        TArray<FTargetRunGroup> Opening;
+        for (const FRunPveDifficultyRule& Difficulty : State.PveDifficulty.Rules)
+        {
+            const int32 Slot = Policy.QuestWeights.IndexOfByPredicate([&Difficulty](const FRunQuestMonsterWeight& Entry)
+            {
+                return Entry.OpeningDifficulty == Difficulty.DifficultyTag;
+            });
+            FTargetRunGroup& Group = Opening.AddDefaulted_GetRef();
+            if (Slot == INDEX_NONE || !ScaleMonster(Policy.Catalog[Slot], Rule, Policy, Group.EnemyRoster.AddDefaulted_GetRef())) return false;
+            Group.EnemyClasses.Add(Group.EnemyRoster[0].UnitClass);
+            Group.GoldChoices = State.Groups[Index].GoldChoices;
+        }
+        OutGroups = MoveTemp(Opening);
+        return true;
+    }
     const int32 Count = State.Groups[Index].EnemyRoster.Num();
     if (Count < 1 || Count > 4) return false;
     TArray<FGameplayTagWeightedCandidate> Candidates;

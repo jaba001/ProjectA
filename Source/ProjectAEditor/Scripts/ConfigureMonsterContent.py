@@ -1,5 +1,6 @@
 import json
 import math
+import re
 import sys
 from pathlib import Path
 
@@ -192,12 +193,23 @@ def skill_for(spec, montage, base):
     if spec.get("skill_template"):
         base = load(spec["skill_template"])
     reference = HELPER.get_resolved_monster_skill(base)
+    if spec.get("extra_effect_tags"):
+        # Extend the template tags and reject unknown tags before saving the skill.
+        # 원본 태그에 명세의 태그를 더하고 미등록 태그는 스킬 저장 전에 거부합니다.
+        tag_pattern = r'TagName="?([A-Za-z0-9_.]+)"?'
+        original = re.findall(tag_pattern, reference.get_editor_property("effect_tags").export_text())
+        names = list(dict.fromkeys(original + spec["extra_effect_tags"]))
+        tags = unreal.GameplayTagContainer()
+        require(tags.import_text("(GameplayTags=(" + ",".join('(TagName="' + name + '")' for name in names) + "))"), "Effect tag import failed")
+        require(sorted(re.findall(tag_pattern, tags.export_text())) == sorted(names), "Unregistered monster effect tag: " + spec["id"])
+        reference.set_editor_property("effect_tags", tags)
     power = spec.get("power", reference.get_editor_property("power"))
     factory = unreal.DataAssetFactory()
     factory.set_editor_property("data_asset_class", unreal.SkillDefinitionDataAsset)
     asset, writable = obtain(ROOT + "/Blueprint/DataAsset/Skills/Monsters/DA_Monster_" + spec["id"], unreal.SkillDefinitionDataAsset, factory)
     if writable:
         profile = HELPER.get_resolved_monster_skill(base)
+        profile.set_editor_property("effect_tags", reference.get_editor_property("effect_tags"))
         profile.set_editor_property("cast_montage", montage)
         profile.set_editor_property("windup_seconds", spec["windup"])
         profile.set_editor_property("power", power)
@@ -211,6 +223,9 @@ def skill_for(spec, montage, base):
         asset.set_editor_property("round_definition", profile)
         save(asset)
     require(HELPER.validate_monster_skill(asset), "Invalid GAS skill contract")
+    for field in ("skill_name", "skill_description"):
+        if field in spec:
+            require(str(asset.get_editor_property(field)) == spec[field], "Monster skill text mismatch: " + field)
     profile = HELPER.get_resolved_monster_skill(asset)
     require(near(profile.get_editor_property("power"), power), "Attack power mismatch")
     for field in ["required_equipment", "target_only", "homing", "projectile_speed", "projectile_radius", "projectile_lifetime", "mp_cost", "ammo_cost", "cooldown_seconds",

@@ -22,7 +22,7 @@ namespace RunMonsterQuestTests
 
     // Feed the production catalogs explicit seeds without consuming the game's random stream.
     // 실제 운영 목록에 시드를 직접 전달해 게임의 난수 흐름을 소비하지 않습니다.
-    bool Load(FAutomationTestBase& Test, FRunTargetState& State, int32 PartySize, int32 Seed, int32 QuestVersion = 3)
+    bool Load(FAutomationTestBase& Test, FRunTargetState& State, int32 PartySize, int32 Seed, int32 QuestVersion = 4)
     {
         FString Stats;
         FString Weights;
@@ -44,9 +44,24 @@ namespace RunMonsterQuestTests
             && RunTownLayout::Load(State, Error)
             && (QuestVersion == 0 || RunLevelDesign::LoadQuestWeights(State, Error));
         if (!Test.TestTrue(TEXT("퀘스트에 필요한 구간과 마을 규칙을 읽는다. ") + Error.ToString(), bLoaded)) return false;
-        // Both older policies use the same weighted draw before version two changes the formation.
-        // 버전 1과 2는 같은 방식으로 종을 뽑고 버전 2에서만 편성을 바꿉니다.
-        if (QuestVersion == 1 || QuestVersion == 2) State.LevelDesign.QuestVersion = QuestVersion;
+        // Restore the eight weights frozen by earlier saves before the opening cards were fixed.
+        // 첫 마을의 편성을 고정하기 전 저장에 담긴 여덟 종의 가중치를 복원합니다.
+        if (QuestVersion > 0 && QuestVersion < 4)
+        {
+            const TMap<FName, float> WeightsById =
+            {
+                {TEXT("Wolf"), 1.5f}, {TEXT("Boar"), 1.5f}, {TEXT("Goat"), 1.4f}, {TEXT("Wasp"), 1.2f},
+                {TEXT("Chicken"), 1.6f}, {TEXT("Cow"), 1.2f}, {TEXT("Sheep"), 1.5f}, {TEXT("Pig"), 1.4f}
+            };
+            State.LevelDesign.QuestVersion = QuestVersion;
+            for (FRunQuestMonsterWeight& Entry : State.LevelDesign.QuestWeights)
+            {
+                Entry.StageWeights[0] = WeightsById.FindRef(Entry.MonsterId);
+                Entry.OpeningDifficulty = FGameplayTag();
+                Entry.OpeningCount = 0;
+                if (Entry.StageWeights[0] > 0.f) Entry.PreferredTowns.AddTag(RunTownLayout::GetBasicTownTag());
+            }
+        }
         if (!Test.TestEqual(TEXT("퀘스트 편성 규칙 버전 확인"), State.LevelDesign.QuestVersion, QuestVersion)) return false;
         const bool bValid = RunLevelDesign::Validate(State, Error);
         return Test.TestTrue(TEXT("저장할 편성 규칙이 유효하다. ") + Error.ToString(), bValid);
@@ -121,6 +136,21 @@ namespace RunMonsterQuestTests
         }
     }
 
+    bool IsWheatFieldCard(const FRunPveDifficultyOffer& Card, int32 Index)
+    {
+        static const FName Species[] = {TEXT("Wasp"), TEXT("Wolf"), TEXT("Cow")};
+        constexpr int32 Counts[] = {5, 1, 10};
+        constexpr ERunPveFormation Forms[] = {ERunPveFormation::Swarm, ERunPveFormation::Elite, ERunPveFormation::Swarm};
+        if (Card.Formation != Forms[Index]
+            || Card.EnemyCount != Counts[Index]
+            || Card.EnemyRoster.Num() != Counts[Index]) return false;
+        for (const FRunMonsterDefinition& Monster : Card.EnemyRoster)
+        {
+            if (Monster.MonsterId != Species[Index]) return false;
+        }
+        return true;
+    }
+
     bool CheckTownSpecies(FAutomationTestBase& Test, const FRunLevelDesignState& Policy, int32 Stage, FGameplayTag Town, const TSet<FName>& Board)
     {
         static const FGameplayTag TownOrigin = FGameplayTag::RequestGameplayTag(TEXT("Monster.Origin.Town"));
@@ -155,6 +185,7 @@ namespace RunMonsterQuestTests
         const FRunLevelRule& Rule = State.LevelDesign.Rules[Group];
         const FGameplayTag Tags[] = {RunPveDifficulty::GetLowTag(), RunPveDifficulty::GetMediumTag(), RunPveDifficulty::GetHighTag()};
         const int32 StandardCount = State.Groups[Group].EnemyRoster.Num();
+        const bool bFixedOpening = State.LevelDesign.QuestVersion >= 4 && Group == 0;
         TSet<ERunPveFormation> Formations;
         TSet<FName> Seen;
         for (int32 Index = 0; Index < Cards.Num(); ++Index)
@@ -163,7 +194,7 @@ namespace RunMonsterQuestTests
             const FString Context = FString::Printf(TEXT("%d인 %d구간 %s"), State.LevelDesign.PartySize, CombatIndex / 2 + 1, *Card.DisplayName.ToString());
             const bool bValidCard = Card.DifficultyTag == Tags[Index]
                 && Card.EnemyCount == Card.EnemyRoster.Num()
-                && ValidCount(Card, StandardCount);
+                && (bFixedOpening ? IsWheatFieldCard(Card, Index) : ValidCount(Card, StandardCount));
             if (!Test.TestTrue(Context + TEXT("의 난이도 순서와 편성 유형별 인원 확인"), bValidCard)) return false;
             if (State.LevelDesign.QuestVersion == 1 && !Test.TestTrue(Context + TEXT("의 기존 편성 인원 유지"), Card.Formation == ERunPveFormation::Standard)) return false;
             Formations.Add(Card.Formation);
@@ -193,6 +224,10 @@ namespace RunMonsterQuestTests
                 const float Budget = FMath::RoundToFloat(ReferenceHP * 2.f);
                 if (!Test.TestEqual(Context + TEXT("의 하·중 총 체력은 항상 4인 기준이다"), TotalHP, Budget)) return false;
             }
+            else if (bFixedOpening)
+            {
+                if (!Test.TestEqual(Context + TEXT("의 황소 무리는 상급 기준 체력을 나눠 갖는다"), TotalHP, ReferenceHP)) return false;
+            }
             else if (Card.Formation == ERunPveFormation::Standard && !Test.TestEqual(Context + TEXT("의 상급 최고 체력은 난이도 곡선을 따른다"), MaxHP, ReferenceHP)) return false;
             State.PveDifficulty.SelectedTags.Add(Card.DifficultyTag);
             if (!Test.TestTrue(Context + TEXT("의 선택과 전투 편성·능력치·스킬·보상이 일치한다"), MatchesBattle(State, CombatIndex, Card))) return false;
@@ -200,7 +235,9 @@ namespace RunMonsterQuestTests
             FCards Reopened;
             if (!ReadCards(Test, State, CombatIndex, Reopened) || !Test.TestTrue(Context + TEXT("의 선택 취소 후 카드가 유지된다"), SameCards(Cards, Reopened))) return false;
         }
-        if (State.LevelDesign.QuestVersion >= 2 && !Test.TestEqual(TEXT("일반·무리·강적 편성을 한 장씩 제시한다"), Formations.Num(), 3)) return false;
+        if (State.LevelDesign.QuestVersion >= 2
+            && !bFixedOpening
+            && !Test.TestEqual(TEXT("일반·무리·강적 편성을 한 장씩 제시한다"), Formations.Num(), 3)) return false;
         if (State.LevelDesign.QuestVersion >= 3)
         {
             const FRunTownDefinition* Town = RunTownLayout::SelectTown(State, CombatIndex);
@@ -270,7 +307,10 @@ bool FRunMonsterQuestSeedTest::RunTest(const FString& Parameters)
     using namespace RunMonsterQuestTests;
     FRunTargetState State;
     FRunTargetState Replay;
-    if (!Load(*this, State, 4, 9173) || !Load(*this, Replay, 4, 9173)) return false;
+    FRunTargetState Legacy;
+    if (!Load(*this, State, 4, 9173)
+        || !Load(*this, Replay, 4, 9173)
+        || !Load(*this, Legacy, 4, 9173, 3)) return false;
     FRunTargetState Other = State;
     Other.LevelDesign.Seed = 29431;
     FText Error;
@@ -279,12 +319,13 @@ bool FRunMonsterQuestSeedTest::RunTest(const FString& Parameters)
     State.LostCombats.Add(BaseNodes - 1);
     Replay.LostCombats.Add(BaseNodes - 1);
     Other.LostCombats.Add(BaseNodes - 1);
+    Legacy.LostCombats.Add(BaseNodes - 1);
     bool bDifferentSeed = false;
     bool bDifferentTown = false;
     bool bExtensionRedrawn = false;
     bool bSeedChangesFormation = false;
     bool bStageChangesFormation = false;
-    FCards Opening;
+    FCards FirstRandomTier;
     for (int32 CombatIndex = 0; CombatIndex < State.GetRouteNodeCount(); CombatIndex += 2)
     {
         FCards Original;
@@ -293,10 +334,19 @@ bool FRunMonsterQuestSeedTest::RunTest(const FString& Parameters)
         if (!ReadCards(*this, State, CombatIndex, Original) || !ReadCards(*this, Replay, CombatIndex, Repeated)
             || !ReadCards(*this, Other, CombatIndex, Changed)) return false;
         if (!TestTrue(TEXT("같은 시드로 새로 구성한 세 카드가 모두 같다"), SameCards(Original, Repeated))) return false;
-        if (CombatIndex == 0) Opening = Original;
-        bStageChangesFormation |= !SameFormations(Opening, Original);
-        bSeedChangesFormation |= !SameFormations(Original, Changed);
-        bDifferentSeed |= DifferentMonsters(Original, Changed);
+        if (CombatIndex == 0)
+        {
+            if (!TestTrue(TEXT("황금밀밭은 몬스터 시드를 바꿔도 세 카드가 같다"), SameCards(Original, Changed))) return false;
+        }
+        else
+        {
+            FCards Previous;
+            if (!ReadCards(*this, Legacy, CombatIndex, Previous) || !TestTrue(TEXT("2구간 이후에는 버전 3과 같은 편성과 보상을 뽑는다"), SameCards(Original, Previous))) return false;
+            if (CombatIndex == 2) FirstRandomTier = Original;
+            bStageChangesFormation |= !SameFormations(FirstRandomTier, Original);
+            bSeedChangesFormation |= !SameFormations(Original, Changed);
+            bDifferentSeed |= DifferentMonsters(Original, Changed);
+        }
         // Change only the town draw, keeping the monster seed and route index fixed.
         // 몬스터 시드와 전투 순번을 고정하고 마을 추첨만 바꿉니다.
         FRunTargetState Visit = State;
@@ -334,14 +384,21 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunMonsterQuestSaveTest, "ProjectA.Run.Monster
 bool FRunMonsterQuestSaveTest::RunTest(const FString& Parameters)
 {
     using namespace RunMonsterQuestTests;
-    for (int32 QuestVersion : {0, 1, 2, 3})
+    struct FSaveCase
+    {
+        int32 QuestVersion;
+        bool bOpening;
+    };
+    const FSaveCase Cases[] = {{3, true}, {4, true}, {0, false}, {1, false}, {2, false}, {3, false}, {4, false}};
+    for (const auto& [QuestVersion, bOpening] : Cases)
     {
         TStrongObjectPtr<URunSaveGame> Save(NewObject<URunSaveGame>());
         FRunTargetState& State = Save->TargetRun;
         if (!Load(*this, State, 3, 8219, QuestVersion)) return false;
-        State.LostCombats.Add(State.GetRouteNodeCount() - 1);
+        if (!bOpening) State.LostCombats.Add(State.GetRouteNodeCount() - 1);
         Save->Nodes = RunProgressRules::GetTargetRoute(State.GetExtraTiers()).Nodes;
-        const int32 CombatIndex = Save->Nodes.Num() - 2;
+        const int32 CombatIndex = bOpening ? 0 : Save->Nodes.Num() - 2;
+        if (bOpening && !CheckTier(*this, State, CombatIndex)) return false;
         for (int32 Index = 0; Index < CombatIndex; ++Index) Save->CompletedNodes.Add(Save->Nodes[Index].NodeId);
         State.PveDifficulty.SelectedTags.Init(RunPveDifficulty::GetMediumTag(), CombatIndex / 2);
         FCards Before;
@@ -373,7 +430,9 @@ bool FRunMonsterQuestSaveTest::RunTest(const FString& Parameters)
             if (!TestTrue(TEXT("선택한 난이도를 복원한다"), Restored.PveDifficulty.SelectedTags == State.PveDifficulty.SelectedTags)) return false;
             const auto OriginalAttack = RunPveDifficulty::GetAttackTuning(State, CombatIndex, Selected.EnemyCount);
             const auto LoadedAttack = RunPveDifficulty::GetAttackTuning(Restored, CombatIndex, Selected.EnemyCount);
-            TestEqual(TEXT("연장 구간에도 저장한 피해 배율을 적용한다"), LoadedAttack.DamageScale, OriginalAttack.DamageScale);
+            TestEqual(TEXT("저장한 피해 배율을 적용한다"), LoadedAttack.DamageScale, OriginalAttack.DamageScale);
+            TestEqual(TEXT("저장한 충전 배율을 적용한다"), LoadedAttack.ChargeScale, OriginalAttack.ChargeScale);
+            TestEqual(TEXT("저장한 첫 공격 간격을 적용한다"), LoadedAttack.OpeningStep, OriginalAttack.OpeningStep);
             if (!TestTrue(TEXT("저장한 편성 목록과 가중치가 그대로 복원된다"), FRunLevelDesignState::StaticStruct()->CompareScriptStruct(&Restored.LevelDesign, &State.LevelDesign, 0))) return false;
             const FRunProgressView Progress{Copy->Nodes, Copy->CompletedNodes, Copy->CurrentNode, Copy->CurrentEncounter, Copy->Phase, Copy->Result};
             FText Error;
@@ -430,8 +489,20 @@ bool FRunMonsterQuestInvalidWeightsTest::RunTest(const FString& Parameters)
     Reject(TEXT("전용종의 마을이 누락된 저장을 거부한다"));
     Weights[Exclusive].PreferredTowns.AddTag(RunTownLayout::GetBasicTownTag());
     Reject(TEXT("전용종에 여러 마을이 지정된 저장을 거부한다"));
+    const int32 Wasp = Weights.IndexOfByPredicate([](const FRunQuestMonsterWeight& Entry) { return Entry.MonsterId == TEXT("Wasp"); });
+    if (!TestTrue(TEXT("첫 구간 하급 퀘스트의 말벌이 저장된다"), Weights.IsValidIndex(Wasp) && Weights[Wasp].OpeningDifficulty == RunPveDifficulty::GetLowTag())) return false;
+    Weights[Wasp].OpeningDifficulty = FGameplayTag();
+    Reject(TEXT("첫 구간 난이도가 누락된 저장을 거부한다"));
+    Weights[Wasp].OpeningDifficulty = RunPveDifficulty::GetMediumTag();
+    Reject(TEXT("첫 구간 난이도가 중복된 저장을 거부한다"));
+    Weights[Wasp].OpeningCount = 0;
+    Reject(TEXT("첫 구간에 적이 없는 편성을 거부한다"));
+    Weights[Wasp].OpeningCount = 11;
+    Reject(TEXT("첫 구간에 적이 10마리를 넘는 편성을 거부한다"));
+    Weights[Wasp].StageWeights[0] = 0.f;
+    Reject(TEXT("첫 구간 지정 종의 가중치가 없는 저장을 거부한다"));
     RunMonsterQuestTests::FCards Cards;
-    if (!RunMonsterQuestTests::ReadCards(*this, State, 0, Cards)) return false;
+    if (!RunMonsterQuestTests::ReadCards(*this, State, 2, Cards)) return false;
     TSet<FName> TwoCards;
     for (int32 Index = 0; Index < 2; ++Index)
     {
@@ -439,12 +510,12 @@ bool FRunMonsterQuestInvalidWeightsTest::RunTest(const FString& Parameters)
     }
     for (FRunQuestMonsterWeight& Entry : Weights)
     {
-        if (!TwoCards.Contains(Entry.MonsterId)) Entry.StageWeights[0] = 0.f;
+        if (!TwoCards.Contains(Entry.MonsterId)) Entry.StageWeights[1] = 0.f;
     }
     Reject(TEXT("두 카드만 채울 수 있는 불충분한 후보 목록을 거부한다"));
     State.LevelDesign.QuestVersion = 0;
     Reject(TEXT("종전 퀘스트에 새 가중치가 섞인 저장을 거부한다"));
-    State.LevelDesign.QuestVersion = 4;
+    State.LevelDesign.QuestVersion = 5;
     Reject(TEXT("지원하지 않는 편성 버전의 저장을 거부한다"));
     return true;
 }
@@ -592,8 +663,14 @@ bool FRunMonsterQuestDistributionTest::RunTest(const FString& Parameters)
             Towns.Add(Town->TownTag);
             if (bExport) Report += FString::Printf(TEXT("%d,%d,%s"), Sample, Stage + 1, *Town->TownTag.ToString());
             TSet<FName> Board;
-            for (const FRunPveDifficultyOffer& Offer : Offers)
+            for (int32 Index = 0; Index < Offers.Num(); ++Index)
             {
+                const FRunPveDifficultyOffer& Offer = Offers[Index];
+                if (Stage == 0 && !RunMonsterQuestTests::IsWheatFieldCard(Offer, Index))
+                {
+                    AddError(FString::Printf(TEXT("표본 %d의 황금밀밭 %s 편성이 고정 규칙과 다릅니다."), Sample, *Offer.DisplayName.ToString()));
+                    return false;
+                }
                 TArray<FString> Names;
                 TSet<FName> Kinds;
                 for (const FRunMonsterDefinition& Monster : Offer.EnemyRoster)

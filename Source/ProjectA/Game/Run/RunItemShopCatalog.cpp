@@ -106,7 +106,7 @@ namespace
     TArray<int32> GetTownSpecialties(const FRunItemShopState& State)
     {
         TArray<int32> Indices;
-        if (!State.ActiveTownTag.IsValid()) return Indices;
+        if (!State.ActiveTownTag.IsValid() || State.TownsWithoutSpecialties.HasTagExact(State.ActiveTownTag)) return Indices;
         for (int32 Index = 0; Index < State.Catalog.Num(); ++Index)
         {
             const FRunItemDefinition& Item = State.Catalog[Index];
@@ -408,7 +408,14 @@ bool RunItemShopCatalog::Validate(const FRunItemShopState& State, FText& OutErro
         && State.ActiveItemQuery.IsEmpty()
         && State.ActiveStockPolicyVersion == 0
         && !State.ActiveTownTag.IsValid();
-    if (State.ActiveTownTag.IsValid() && !State.ActiveTownTag.MatchesTag(FGameplayTag::RequestGameplayTag(TEXT("Town.Theme")))) return Fail();
+    const FGameplayTag TownTheme = FGameplayTag::RequestGameplayTag(TEXT("Town.Theme"));
+    if (State.ActiveTownTag.IsValid() && !State.ActiveTownTag.MatchesTag(TownTheme)) return Fail();
+    for (const FGameplayTag& Town : State.TownsWithoutSpecialties)
+    {
+        if (State.SelectionVersion != 1
+            || !Town.MatchesTag(TownTheme)
+            || Town == TownTheme) return Fail();
+    }
     if (State.EquipmentSelectionVersion < 0 || State.EquipmentSelectionVersion > 1 || (State.Revision == 0 && State.EquipmentSelectionVersion != 0)) return Fail();
     if (State.SelectionVersion < 0 || State.SelectionVersion > 1 || (State.SelectionVersion == 0 && !bEmptyProfile)) return Fail();
     if (State.Revision == 0 && (!State.Offers.IsEmpty() || !bEmptyProfile)) return Fail();

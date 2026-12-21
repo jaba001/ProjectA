@@ -112,6 +112,7 @@ private:
         double MontageStartedAt = 0.0;
         double MontageRecoverySeconds = 0.0;
         CombatSkillExecution::FWeaponTraceState WeaponTrace;
+        TOptional<CombatSkillExecution::FChargeState> Charge;
         TOptional<FCombatRoundSkill> PreparedVariant;
         int32 NextMeleeStrike = 0;
         bool bMeleeSequenceHit = false;
@@ -278,6 +279,7 @@ private:
     bool ResolveDebugSessionSkill(USkillDefinitionDataAsset* Definition, FCombatRoundSkill& OutSkill, FText& OutError) const;
     void AdvanceSimulation(float StepSeconds);
     void AdvanceAction(int32 Index, float StepSeconds);
+    void AdvanceCharge(int32 Index, const FCombatRoundSkill& Skill, float StepSeconds);
     void ReleaseSkill(int32 Index, const FCombatRoundSkill& Skill);
     void AdvanceWeaponTrace(int32 Index, const FCombatRoundSkill& Skill);
     void AdvanceMeleeSequence(int32 Index, const FCombatRoundSkill& Skill);

@@ -226,7 +226,8 @@ namespace RunPveDifficultyInternal
         const int32 First = bLeader ? 1 : 0;
         const int32 Kinds = Roster.Num() - First;
         if (Kinds <= 0) return false;
-        const int32 Count = FMath::Clamp(2 + State.LevelDesign.GetBalanceSize() + Roster.Num(), 5, CombatRoundRules::MaxPveEnemies);
+        const int32 FixedCount = RunLevelDesign::OpeningCount(State.LevelDesign, CombatIndex, Card);
+        const int32 Count = FixedCount > 0 ? FixedCount : FMath::Clamp(2 + State.LevelDesign.GetBalanceSize() + Roster.Num(), 5, CombatRoundRules::MaxPveEnemies);
         TArray<FRunMonsterDefinition> Swarm;
         Swarm.Reserve(Count);
         if (bLeader) Swarm.Add(Roster[0]);

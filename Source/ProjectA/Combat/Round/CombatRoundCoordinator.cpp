@@ -1379,6 +1379,42 @@ void ACombatRoundCoordinator::AdvanceVariants(int32 Index)
     });
 }
 
+void ACombatRoundCoordinator::AdvanceCharge(int32 Index, const FCombatRoundSkill& Skill, float StepSeconds)
+{
+    FCombatRoundUnitView& Entry = View.Units[Index];
+    FActionRuntime& Action = Actions[Index];
+    if (SimulationTime - Action.PhaseStarted > MovementTimeout || !CombatSkillExecution::CanUseSkill(Entry.Unit, Skill))
+    {
+        FinishAction(Index, true, FText::FromString(TEXT("돌진 중단")));
+        return;
+    }
+    if (!Action.Charge.IsSet())
+    {
+        const FVector Facing = (Action.AimLocation - Entry.Unit->GetActorLocation()).GetSafeNormal2D();
+        if (!Facing.IsNearlyZero()) Entry.Unit->SetActorRotation(Facing.Rotation());
+        if (SimulationTime - Action.PhaseStarted + 0.00001 < Skill.WindupSeconds)
+        {
+            Entry.Status = FText::FromString(TEXT("돌진 준비"));
+            return;
+        }
+        Action.Charge = CombatSkillExecution::BeginCharge(Entry.Unit, Action.AimLocation, Skill.HitRange);
+        Entry.Status = FText::FromString(TEXT("돌진 중"));
+    }
+    const FVector Before = Entry.Unit->GetActorLocation();
+    AUnitBase* Target = CombatSkillExecution::AdvanceCharge(Entry.Unit, View.Units, *Action.Charge, Skill.MoveSpeed, StepSeconds);
+    if (Before != Entry.Unit->GetActorLocation()) Entry.LastMovementSeconds = static_cast<float>(SimulationTime);
+    if (Target && CombatSkillExecution::IsValidEffectTarget(Entry.Unit, Target, Skill))
+    {
+        Action.bReleased = true;
+        ApplyHit(Entry.Unit, Target, Skill);
+        if (CombatRoundRules::IsTerminal(Entry.ActionPhase) || !Entry.Unit->IsUnitAlive()) return;
+    }
+    if (Action.Charge->Remaining <= UE_KINDA_SMALL_NUMBER)
+    {
+        FinishAction(Index, !Action.bReleased, FText::FromString(Action.bReleased ? TEXT("돌진 적중") : TEXT("돌진 빗나감")));
+    }
+}
+
 void ACombatRoundCoordinator::AdvanceAction(int32 Index, float StepSeconds)
 {
     FCombatRoundUnitView& Entry = View.Units[Index];
@@ -1418,6 +1454,13 @@ void ACombatRoundCoordinator::AdvanceAction(int32 Index, float StepSeconds)
     }
     if (Entry.ActionPhase == ECombatRoundActionPhase::Approaching || Entry.ActionPhase == ECombatRoundActionPhase::Casting)
     {
+        // A launched charge keeps its heading even when the original target dies or sidesteps.
+        // 출발한 돌진은 원래 목표가 죽거나 옆으로 피해도 방향을 유지합니다.
+        if (Action.Charge.IsSet())
+        {
+            AdvanceCharge(Index, *Skill, StepSeconds);
+            return;
+        }
         int32 TargetIndex = FindUnitIndex(Action.EffectiveTargetUnitId);
         const bool bFixedPoint = Skill->Kind == ECombatRoundSkillKind::GroundAttack && Skill->Variant.Shape.IsValid();
         const bool bLocked = bFixedPoint
@@ -1464,6 +1507,11 @@ void ACombatRoundCoordinator::AdvanceAction(int32 Index, float StepSeconds)
         }
         if (Entry.ActionPhase == ECombatRoundActionPhase::Approaching)
         {
+            if (CombatSkillExecution::IsChargeThrough(*Skill))
+            {
+                AdvanceCharge(Index, *Skill, StepSeconds);
+                return;
+            }
             const FVector FromTarget = Entry.Unit->GetActorLocation() - Action.AimLocation;
             // Ground strikes test 3D reach at release. Approach the fixed aim horizontally.
             // 지면 공격은 발동 시 3차원 거리를 검사하므로 고정 조준점까지 수평으로 접근합니다.

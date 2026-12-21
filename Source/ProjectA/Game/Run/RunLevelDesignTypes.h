@@ -81,6 +81,10 @@ struct PROJECTA_API FRunQuestMonsterWeight
     FGameplayTagContainer PreferredTowns;
     UPROPERTY(SaveGame)
     float TownScale = 1.f;
+    UPROPERTY(SaveGame)
+    FGameplayTag OpeningDifficulty;
+    UPROPERTY(SaveGame)
+    int32 OpeningCount = 0;
 };
 
 USTRUCT(BlueprintType)

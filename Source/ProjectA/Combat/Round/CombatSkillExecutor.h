@@ -35,6 +35,17 @@ namespace CombatSkillExecution
         FVector PreviousTip = FVector::ZeroVector;
     };
 
+    struct FChargeState
+    {
+        FVector Direction = FVector::ZeroVector;
+        double Remaining = 0.0;
+        bool bContact = false;
+    };
+
+    bool IsChargeThrough(const FCombatRoundSkill& Skill);
+    FChargeState BeginCharge(const AUnitBase* Source, FVector Aim, float Reach);
+    AUnitBase* AdvanceCharge(AUnitBase* Source, const TArray<FCombatRoundUnitView>& Units, FChargeState& Charge, float Speed, float StepSeconds);
+
     enum class ETraceResult : uint8
     {
         Pending,
