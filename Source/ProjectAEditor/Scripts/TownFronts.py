@@ -11,6 +11,7 @@ from TownThemeLib import require, vec
 
 KIT = "/Game/User_JeHoon/Town/Architecture/SM_"
 SHOP_ORIGIN = 118
+COUNTER_OFFSET = 501
 INN_HALF = (278, 327, 281)
 INN_NPC = 233
 INN_LIGHT = (342, -52, 194)
@@ -58,7 +59,10 @@ def shop(district, slot, style, fabric):
     body = Piece(style, 241 * (1 - width), scale=(width, width, height))
     awning = Piece("Awning" + fabric, scale=(1, 0.81, 1))
     top = height * (bounds.max.z - bounds.min.z)
-    return (body, awning, sign), (342, 293, round(max(530, top + 77) / 2))
+    # Cover the front lip of the three counters nearest the wheat field camera.
+    # 황금밀밭 앞줄의 세 상점은 진열대 앞끝까지 클릭할 수 있게 한다.
+    depth = COUNTER_OFFSET + 54 - SHOP_ORIGIN if district.key == "WheatField" and slot in (1, 5, 6) else 342
+    return (body, awning, sign), (depth, 293, round(max(530, top + 77) / 2))
 
 
 def shop_light(slot):

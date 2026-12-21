@@ -49,7 +49,7 @@ TREES = {
 # 포장·문장·건축 조합·수목·채광·배치·중심 실루엣.
 DISTRICTS = {
     **districts.DISTRICTS,
-    "WheatField": ("Stone", "Crown", "HIMGGHI", "grove", "gold", 0, "Windmill"),
+    "WheatField": ("Stone", "Crown", "HIMGGHI", "grove", "gold", 4, "Windmill"),
     "HotSpring": ("Ash", "Lotus", "IMGIGMH", "snow", "ice", 2, "Inn"),
     "Lava": ("Slate", "Kiln", "VAVBVBA", "ash", "ember", 1, "Vault"),
     "KnightFortress": ("Ash", "Keep", "BMBGBMB", "pine", "clear", 3, "Bastion"),
@@ -100,6 +100,7 @@ PLANS = [
     [(1340, -1640, 157), (1310, -698, 174), (105, -1910, 121), (-1050, -1620, 131), (1310, 937, 195), (440, 1920, 242), (-780, 1690, 235)],
     [(1480, -930, 153), (620, -1960, 130), (-650, -1730, 140), (1460, 890, 191), (970, 1920, 223), (-188, 2000, 242), (-1200, 1390, 237)],
     [(1420, -1690, 154), (1390, -719, 163), (-70, -1920, 124), (-1160, -1420, 128), (1390, 820, 192), (825, 1870, 216), (-540, 1870, 233)],
+    [(1270, -940, 180), (1200, -1895, 170), (-490, -1980, 155), (-812, -1085, 174), (1270, 940, 180), (1200, 1895, 190), (-490, 1710, 202)],
 ]
 SHOP_EYE = 945
 SHOP_ORIGIN = fronts.SHOP_ORIGIN
@@ -278,7 +279,7 @@ class District:
         def offset(d, s):
             return self.t.offset(x, y, yaw, d, s)
 
-        actors.extend(self.t.stall(slot, *offset(501, 0), yaw, counter=KIT + "Counter", banner=None, cloth=None, counter_size=258, z=-9, goods_scale=0.9))
+        actors.extend(self.t.stall(slot, *offset(fronts.COUNTER_OFFSET, 0), yaw, counter=KIT + "Counter", banner=None, cloth=None, counter_size=258, z=-9, goods_scale=0.9))
         person, costume = residents.spawn(self.t, slot + 1, *offset(371, 0), yaw)
         actors.extend([person, *costume])
         self.light(*offset(548, 62), 196, 37, 412)
