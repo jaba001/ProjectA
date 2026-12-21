@@ -196,7 +196,7 @@ namespace
                 FGameplayTagContainer ShopTags(Shop.GetResolvedTag());
                 ShopTags.AddTag(Shop.SelectionGroupTag);
                 if (!Save->TargetRun.EncounterQuery.IsEmpty() && !Save->TargetRun.EncounterQuery.Matches(ShopTags)) continue;
-                const int32 Minimum = Shop.ItemStockPolicyVersion == 1 ? 1 : 5;
+                const int32 Minimum = Shop.ItemStockPolicyVersion == 1 ? 1 : RunItemShopCatalog::OfferCount;
                 int32 Matched = 0;
                 for (const FGameplayTagContainer& Tags : EligibleTags)
                 {

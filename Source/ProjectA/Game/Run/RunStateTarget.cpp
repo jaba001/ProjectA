@@ -64,7 +64,6 @@ bool URunStateSubsystem::ConfigureTargetRun(URunSaveGame* Save, FText& OutError)
     if (!RunTownLayout::Load(Save->TargetRun, OutError)) return false;
     if (Save->TargetRun.LevelDesign.SchemaVersion == 1 && !RunLevelDesign::LoadQuestWeights(Save->TargetRun, OutError)) return false;
     Save->ItemShopState.SelectionVersion = 1;
-    if (Save->TargetRun.IsTownRun()) Save->ItemShopState.TownsWithoutSpecialties.AddTag(RunTownLayout::GetBasicTownTag());
     Save->SkillShopState = FRunSkillShopState();
     Save->TargetRun.EncounterPool.RemoveAll([](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag().MatchesTag(FRunEncounterOffer::GetSkillShopTag()); });
     Save->Nodes.Reset();

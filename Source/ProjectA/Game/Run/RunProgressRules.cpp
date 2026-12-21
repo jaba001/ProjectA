@@ -1,4 +1,5 @@
 #include "Game/Run/RunProgressRules.h"
+#include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/TargetRunTypes.h"
 
 namespace
@@ -134,8 +135,12 @@ bool RunProgressRules::ValidateEncounterProgress(const FRunRouteDefinition& Rout
                 const FRunEncounterOffer* Shop = Encounter.Offers.FindByPredicate([&Stock](const FRunEncounterOffer& Offer) { return Offer.EncounterId == Stock.EncounterId; });
                 if (!Shop || !Shop->IsItemShop()
                     || StockIds.Contains(Stock.EncounterId)
-                    || Stock.Offers.Num() > 6
+                    || Stock.Offers.Num() > RunItemShopCatalog::OfferCount
                     || Stock.RerollPrice <= 0) return false;
+                for (const FRunItemShopOffer& Offer : Stock.Offers)
+                {
+                    if (!RunItemShopCatalog::IsRegularStockSource(Offer.Item)) return false;
+                }
                 StockIds.Add(Stock.EncounterId);
             }
             const bool bTownSelected = !Encounter.SelectedEncounterId.IsNone();

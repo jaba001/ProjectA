@@ -733,6 +733,7 @@ bool URunStateSubsystem::ReadManagedSave(FGuid RunId, FRunAuthorityRecordData& O
     TStrongObjectPtr<URunSaveGame> Save(Cast<URunSaveGame>(UGameplayStatics::LoadGameFromMemory(Record.Payload)));
     if (Save && !RunContentMigration::RemoveDeletedSkills(*Save, OutError)) return false;
     if (Save && !RunContentMigration::RestoreBowLoadouts(*Save, OutError)) return false;
+    if (Save) RunContentMigration::RemoveTownSpecialtyOffers(*Save);
     if (!Save || Save->GetClass() != URunSaveGame::StaticClass() || !FRunSaveFormat::IsManaged(Save->Version) || !ValidateSave(Save.Get(), OutError))
     {
         OutError = NSLOCTEXT("ManagedRun", "InvalidPayload", "기준 저장소 본문이 유효한 개발용 v4 관리 Run이 아닙니다.");

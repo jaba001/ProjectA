@@ -26,7 +26,6 @@
 #include "Engine/Texture2D.h"
 #include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Run/RunEquipmentCatalog.h"
-#include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Town/TownBuilding.h"
 #include "UI/Gameplay/GameplayActionButton.h"
@@ -88,8 +87,8 @@ namespace
     {
         const FGameplayTag Tag = Offer.GetResolvedTag();
         if (Tag.MatchesTag(FRunEncounterOffer::GetRarityItemShopTag())) return NSLOCTEXT("RunShop", "RarityStock", "선택한 등급의 상품을 최대 5개 진열합니다. 해당 등급의 가용 상품이 적으면 진열 수도 줄어듭니다.");
-        if (Tag.MatchesTag(FRunEncounterOffer::GetTagItemShopTag())) return FText::FromString(TEXT("선택한 종류의 장비를 최대 5개 진열합니다. 이 마을의 해당 부위 특산 장비도 함께 판매합니다."));
-        if (Tag.MatchesTag(FRunEncounterOffer::GetItemShopTag())) return FText::FromString(TEXT("일반 장비는 최대 5개까지 판매합니다. 이 마을의 특산 장비가 있으면 추가로 진열합니다."));
+        if (Tag.MatchesTag(FRunEncounterOffer::GetTagItemShopTag())) return FText::FromString(TEXT("선택한 종류의 공통 장비를 최대 5개 진열합니다."));
+        if (Tag.MatchesTag(FRunEncounterOffer::GetItemShopTag())) return FText::FromString(TEXT("공통 장비를 최대 5개 진열합니다."));
         if (Tag.MatchesTag(FRunEncounterOffer::GetRecoveryTag())) return NSLOCTEXT("RunShop", "RecoveryChoice", "샘물을 마셔 생존한 본인 캐릭터의 HP를 회복합니다. 최대 HP이면 이용할 수 없습니다.");
         if (Tag.MatchesTag(FRunEncounterOffer::GetRevivalTag())) return NSLOCTEXT("RunShop", "RevivalChoice", "사망한 본인 직접 조작 캐릭터를 부활시킵니다. AI 동료는 대상이 아닙니다.");
         if (Tag.MatchesTag(FRunEncounterOffer::GetConsumableShopTag())) return NSLOCTEXT("RunShop", "ConsumableChoice", "전투에서 사용할 회복 소모품을 구매합니다. 본인 생존 캐릭터만 구매할 수 있습니다.");
@@ -470,9 +469,7 @@ void URunEncounterWidget::RefreshItemCard(int32 Index, int32 OfferIndex, const F
     else if (View.ItemShopState.SchemaVersion != 1 || !HasShopRevision(View.ItemShopState.Revision)) Blocked = TEXT("이용 불가");
     const FShopAction Action = ResolveShopAction(Controller, Buyer, Offer.Item.Price, Blocked);
     Button->Configure(Offer.OfferId, Action.Label);
-    const FText Name = RunItemPresentation::Name(Offer.Item, View.ItemRarities);
-    const bool bSpecialty = Offer.Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag());
-    ShopNames[Index]->SetText(bSpecialty ? FText::Format(FText::FromString(TEXT("마을 특산 · {0}")), Name) : Name);
+    ShopNames[Index]->SetText(RunItemPresentation::Name(Offer.Item, View.ItemRarities));
     if (const FRunWeaponRarityRule* Rarity = RunItemPresentation::FindRarity(Offer.Item, View.ItemRarities)) ShopNames[Index]->SetColorAndOpacity(Rarity->Color);
     const FText Price = FText::Format(FText::FromString(TEXT("{0}G")), FText::AsNumber(Offer.Item.Price));
     // Keep every price on one line. The card tooltip lists all skills and their effects.

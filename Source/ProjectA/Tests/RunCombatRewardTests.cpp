@@ -166,7 +166,7 @@ bool FRunItemOriginTest::RunTest(const FString& Parameters)
     }
     TestEqual(TEXT("특산품 수"), Specialties, 58);
     TestEqual(TEXT("유니크 수"), Uniques, 24);
-    TestEqual(TEXT("특산품 보유 마을 수"), TownCounts.Num(), 40);
+    TestEqual(TEXT("특산품 원산지 수"), TownCounts.Num(), 40);
     TestEqual(TEXT("전리품 보유 몬스터 수"), MonsterCounts.Num(), 12);
     for (const auto& Pair : TownCounts) TestEqual(Pair.Key.ToString(), Pair.Value, 2);
     for (const auto& Pair : MonsterCounts) TestEqual(Pair.Key.ToString(), Pair.Value, 2);
@@ -199,7 +199,7 @@ bool FRunItemOriginTest::RunTest(const FString& Parameters)
     const FGameplayTagQuery Weapons = FGameplayTagQuery::MakeQuery_MatchTag(RunItemShopCatalog::GetWeaponTag());
     const FGameplayTag Volcano = FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.Volcano"));
     if (!RunItemShopCatalog::BeginVisit(Shop, TEXT("Shop_Item_Basic"), Weapons, 0, Error, &Fixture.Rules, Volcano)) return false;
-    if (!TestEqual(TEXT("일반 5종과 특산 무기 1종"), Shop.Offers.Num(), 6)) return false;
+    if (!TestEqual(TEXT("용암 마을도 공통 무기만 진열"), Shop.Offers.Num(), 5)) return false;
     RunItemShopCatalog::FCatalogIndex SavedIndex;
     TArray<FGameplayTagContainer> EligibleTags;
     if (!TestTrue(TEXT("진열과 보유품 검증이 동일한 카탈로그를 사용한다"), RunItemShopCatalog::Validate(Shop, Error, &Fixture.Rules, &EligibleTags, &SavedIndex))) return false;
@@ -207,24 +207,31 @@ bool FRunItemOriginTest::RunTest(const FString& Parameters)
     {
         if (!TestEqual(TEXT("특산품과 몬스터 전리품까지 원래 위치를 찾는다"), SavedIndex.Find(Shop.Catalog[Index]), Index)) return false;
     }
-    Shop.Offers.Last().bSold = true;
-    const FRunItemShopOffer Specialty = Shop.Offers.Last();
-    TestTrue(TEXT("용암 마을 특산 무기"), Specialty.Item.Tags.HasTagExact(Volcano) && Specialty.Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag()));
-    if (!RunItemShopCatalog::Reroll(Shop, Error, &Fixture.Rules)) return false;
-    TestTrue(TEXT("리롤 후에도 판매 여부와 사본 ID 보존"), Shop.Offers.Last().bSold && Shop.Offers.Last().Item.ItemInstanceId == Specialty.Item.ItemInstanceId);
-    TestEqual(TEXT("특산품의 판매 식별자 보존"), Shop.Offers.Last().OfferId, Specialty.OfferId);
+    const FRunItemDefinition* Specialty = Shop.Catalog.FindByPredicate([&Weapons, Volcano](const FRunItemDefinition& Item)
+    {
+        return Item.Tags.HasTagExact(Volcano)
+            && Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag())
+            && Weapons.Matches(Item.Tags);
+    });
+    if (!TestNotNull(TEXT("용암 마을 특산 무기 정의 유지"), Specialty)) return false;
+    FRunItemShopState InvalidStock = Shop;
+    FRunItemShopOffer Extra;
+    Extra.OfferId = TEXT("Specialty");
+    FRandomStream ItemRandom(72);
+    if (!RunWeaponSkillRules::Generate(*Specialty, Fixture.Rules, ItemRandom, Extra.Item, Error)) return false;
+    InvalidStock.Offers.Add(Extra);
+    TestFalse(TEXT("추가 특산품 진열 거절"), RunItemShopCatalog::Validate(InvalidStock, Error, &Fixture.Rules));
+    InvalidStock.Offers.Pop();
+    InvalidStock.Offers[0] = Extra;
+    TestFalse(TEXT("공통 상품 칸의 특산품도 거절"), RunItemShopCatalog::Validate(InvalidStock, Error, &Fixture.Rules));
     FRunItemShopState SpecialtyOnly = Shop;
     const FGameplayTagQuery OnlyVolcano = FGameplayTagQuery::MakeQuery_MatchTag(Volcano);
-    if (!TestTrue(TEXT("일반 상품이 없어도 특산품 상점 방문 가능"), RunItemShopCatalog::BeginVisit(SpecialtyOnly, TEXT("Shop_Item_Basic"), OnlyVolcano, 1, Error, &Fixture.Rules, Volcano))) return false;
-    if (!TestEqual(TEXT("해당 마을의 특산품만 진열"), SpecialtyOnly.Offers.Num(), 2)) return false;
-    SpecialtyOnly.Offers[0].bSold = true;
+    if (!RunItemShopCatalog::BeginVisit(SpecialtyOnly, TEXT("Shop_Item_Basic"), OnlyVolcano, 1, Error, &Fixture.Rules, Volcano)) return false;
+    TestTrue(TEXT("원산지 태그만 일치하면 빈 진열"), SpecialtyOnly.Offers.IsEmpty());
     const FRunItemShopState BeforeReroll = SpecialtyOnly;
-    TestFalse(TEXT("특산품만 진열하는 상점은 유료 갱신 비활성"), RunItemShopCatalog::CanReroll(SpecialtyOnly, &Fixture.Rules));
-    TestFalse(TEXT("특산품만 진열하는 상점은 갱신 요청 거절"), RunItemShopCatalog::Reroll(SpecialtyOnly, Error, &Fixture.Rules));
-    TestTrue(TEXT("거절 후 버전과 판매 식별자 및 판매 상태 보존"), FRunItemShopState::StaticStruct()->CompareScriptStruct(&SpecialtyOnly, &BeforeReroll, 0));
-    Shop.ActiveTownTag = FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.Basic"));
-    TestFalse(TEXT("다른 마을 특산 진열 거절"), RunItemShopCatalog::Validate(Shop, Error, &Fixture.Rules));
-    Shop.ActiveTownTag = Volcano;
+    TestFalse(TEXT("공통 상품이 없으면 유료 갱신 비활성"), RunItemShopCatalog::CanReroll(SpecialtyOnly, &Fixture.Rules));
+    TestFalse(TEXT("공통 상품이 없으면 갱신 요청 거절"), RunItemShopCatalog::Reroll(SpecialtyOnly, Error, &Fixture.Rules));
+    TestTrue(TEXT("거절 후 진열 상태 보존"), FRunItemShopState::StaticStruct()->CompareScriptStruct(&SpecialtyOnly, &BeforeReroll, 0));
 
     TArray<FRunMonsterDefinition> Roster;
     Roster.AddDefaulted_GetRef().MonsterId = TEXT("Wolf");

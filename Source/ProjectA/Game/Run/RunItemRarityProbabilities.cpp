@@ -78,9 +78,7 @@ namespace
             const int32 Grade = State.Entries.IndexOfByPredicate([&Item](const FRunItemRarityProbability& Entry) { return Entry.RarityTag == Item.CatalogRarityTag; });
             if (State.SchemaVersion == 1 && Grade == INDEX_NONE) return false;
             if (Grade != INDEX_NONE && State.Entries[Grade].ProbabilityBasisPoints == 0) continue;
-            // Keep older untagged catalogs eligible while reserving specialties and drops for their own sources.
-            // 이전의 획득 태그 없는 카탈로그는 유지하고 특산품과 전리품은 전용 경로로 분리합니다.
-            if (Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag()) || Item.Tags.HasTag(RunItemCatalog::GetMonsterUniqueTag())) continue;
+            if (!RunItemShopCatalog::IsRegularStockSource(Item)) continue;
             // Only an existing offer can count a suspended item towards the saved shop's size.
             // 추첨 보류 장비는 판매 여부와 무관하게 저장된 진열에 있을 때만 해당 상점의 수량에 포함합니다.
             if (Item.Tags.HasTagExact(RunItemCatalog::GetDrawSuspendedTag())

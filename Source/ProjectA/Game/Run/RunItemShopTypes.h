@@ -224,11 +224,6 @@ struct PROJECTA_API FRunItemShopState
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Shop|Selection")
     int32 SelectionVersion = 0;
 
-    // Freeze town exclusions separately from item origins. Older runs keep an empty exclusion list.
-    // 아이템 출처와 별개로 특산품을 진열하지 않는 마을을 고정하며 기존 Run은 제외 목록이 비어 있습니다.
-    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Shop|Selection")
-    FGameplayTagContainer TownsWithoutSpecialties;
-
     // Version zero preserves saved stock; newly generated stock requires an equipment profile.
     // 버전 0은 저장된 진열을 보존하며 새로 생성한 진열은 장착 프로필을 요구합니다.
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Shop|Selection")

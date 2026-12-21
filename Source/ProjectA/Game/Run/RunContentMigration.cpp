@@ -4,6 +4,7 @@
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "DataAsset/RunEncounterPoolDataAsset.h"
 #include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunWeaponActives.h"
 #include "Types/GameplayTagCandidateSelection.h"
 
@@ -112,6 +113,29 @@ bool RunContentMigration::RemoveDeletedSkillIds(TArray<FName>& SkillIds)
     // 폐기된 스킬만 가진 Snapshot 구성원은 기존 카탈로그의 비무장 공격 별칭으로 유지합니다.
     if (SkillIds.IsEmpty()) SkillIds.Add(TEXT("DefaultAttack"));
     return true;
+}
+
+void RunContentMigration::RemoveTownSpecialtyOffers(URunSaveGame& Save)
+{
+    // Only trim the extra slots appended for this town. The last active shop may belong to an earlier town.
+    // 해당 마을에서 끝에 추가한 진열만 뺍니다. 마지막으로 연 상점은 이전 마을에 속할 수 있습니다.
+    const auto TrimStock = [](TArray<FRunItemShopOffer>& Offers, FGameplayTag Town)
+    {
+        while (!Offers.IsEmpty())
+        {
+            const FGameplayTagContainer& Tags = Offers.Last().Item.Tags;
+            if (!Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag()) || !Tags.HasTagExact(Town)) break;
+            Offers.Pop(EAllowShrinking::No);
+        }
+    };
+    FRunItemShopState& Shop = Save.ItemShopState;
+    if (Shop.Revision > 0 && Shop.ActiveTownTag.IsValid())
+    {
+        const int32 PreviousCount = Shop.Offers.Num();
+        TrimStock(Shop.Offers, Shop.ActiveTownTag);
+        if (Shop.Offers.Num() != PreviousCount && Shop.Revision < MAX_int32) ++Shop.Revision;
+    }
+    for (FRunTownShopStock& Stock : Save.EncounterProgress.TownStocks) TrimStock(Stock.Offers, Save.EncounterProgress.TownTag);
 }
 
 void RunContentMigration::DropUnarmedBesideWeapons(URunSaveGame& Save)

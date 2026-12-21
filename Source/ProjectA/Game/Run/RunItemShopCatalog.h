@@ -7,6 +7,7 @@ struct FRunWeaponSkillRulesState;
 
 namespace RunItemShopCatalog
 {
+    constexpr int32 OfferCount = 5;
     class FCatalogIndex;
 
     PROJECTA_API FGameplayTag GetWeaponTag();
@@ -25,6 +26,7 @@ namespace RunItemShopCatalog
     PROJECTA_API bool Validate(const FRunItemShopState& State, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr,
         TArray<FGameplayTagContainer>* OutEligibleTags = nullptr, FCatalogIndex* OutIndex = nullptr);
     PROJECTA_API bool ValidateItem(const FRunItemDefinition& Item);
+    PROJECTA_API bool IsRegularStockSource(const FRunItemDefinition& Item);
     // True when the item is a catalog base definition without any per-copy generation result.
     // 아이템이 복사본 생성 결과가 전혀 없는 카탈로그 기본 정의인지 확인합니다.
     PROJECTA_API bool IsUngeneratedBase(const FRunItemDefinition& Item);

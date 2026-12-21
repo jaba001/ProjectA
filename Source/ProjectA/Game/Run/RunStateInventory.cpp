@@ -122,6 +122,7 @@ bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, 
             ItemIndex = ItemShopState.Offers.IndexOfByPredicate([OfferId](const FRunItemShopOffer& Candidate) { return Candidate.OfferId == OfferId; });
             if (ItemIndex == INDEX_NONE || ItemShopState.Offers[ItemIndex].bSold) return false;
             const FRunItemDefinition& Item = ItemShopState.Offers[ItemIndex].Item;
+            if (!RunItemShopCatalog::IsRegularStockSource(Item)) return false;
             if (!URunEquipmentCatalog::Get().ResolveProfile(Item))
             {
                 OutError = NSLOCTEXT("RunItemShop", "UnsupportedPurchase", "장착할 수 없는 상품은 더 이상 판매하지 않습니다. 리롤하거나 상점을 나가세요.");

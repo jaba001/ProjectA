@@ -491,7 +491,7 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
             TEXT("목숨이 없을 때 전멸하면 여정이 끝납니다.")), FText::AsNumber(FRunTargetState::BaseLives)),
         FText::FromString(TEXT("이어하기는 저장된 진행을 복원합니다. 전투 도중 종료하면 그 전투를 처음부터 다시 합니다."))}));
     Add(OutEntries, EEncyclopediaCategory::Run, FText::FromString(TEXT("장비 상점과 가방")), Join({
-        FText::FromString(TEXT("장비 상점에서는 일반 상품을 최대 5개 진열합니다. 상품을 다시 뽑아도 마을 특산품과 특산품의 판매 상태는 유지됩니다.")),
+        FText::FromString(TEXT("마을 장비 상점에서는 공통 장비만 최대 5개 진열합니다. 골드를 써서 상품을 다시 뽑을 수 있습니다.")),
         FText::FromString(TEXT("마을에서 I 키로 가방을 열고 장비를 슬롯에 끌어 놓으세요. 가방의 장비를 우클릭하면 버리거나 생존한 파티원에게 전달할 수 있습니다. 판매는 장비 상점에서만 가능합니다."))}));
     Add(OutEntries, EEncyclopediaCategory::Run, FText::FromString(TEXT("여관·물약·부활")), Join({
         FText::FromString(TEXT("여관에서 휴식은 HP와 MP 일부를, 명상은 MP 전부를, 치료는 HP 전부를 회복합니다. 직접 조작하는 캐릭터는 마을을 방문할 때 한 번만 이용할 수 있습니다. 퀘스트 복귀 후에도 이용 기록이 유지됩니다.")),

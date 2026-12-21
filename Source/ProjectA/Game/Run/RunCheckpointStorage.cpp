@@ -195,6 +195,7 @@ USaveGame* FRunCheckpointStorage::Load(const FString& Slot, FText& OutError, FSt
     {
         if (!RunContentMigration::RemoveDeletedSkills(*RunSave, OutError)) return nullptr;
         if (!RunContentMigration::RestoreBowLoadouts(*RunSave, OutError)) return nullptr;
+        RunContentMigration::RemoveTownSpecialtyOffers(*RunSave);
         RunContentMigration::DropUnarmedBesideWeapons(*RunSave);
     }
     if (Save)
