@@ -60,19 +60,38 @@ namespace CombatItemPassives
         FVector HeavyDirection = FVector::ZeroVector;
     };
 
+    // One equipped item's data-defined hit effects. Cast records reset with each cast; the rest last for this combat.
+    // 장비 하나의 데이터 정의 적중 효과 기록입니다. 시전 기록은 시전마다 지우고 나머지는 이번 전투 동안 유지합니다.
+    struct FHitRuleState
+    {
+        FGameplayTag Tag;
+        FGameplayTag Slot;
+        TSet<int32> Seen;
+        TSet<int32> CastTargets;
+        int32 Casts = 0;
+        int32 CastHits = 0;
+    };
+
     struct FState
     {
         FGameplayTagContainer Tags;
         FAdditionalState Extra;
         TMap<FGameplayTag, FActivation> Cooldowns;
         TMap<int32, int32> Contacts;
+        TArray<FHitRuleState> HitRules;
         TSet<int32> Poisoned;
         TSet<int32> Guarded;
         TSet<int32> Staggered;
         int32 ShockSource = INDEX_NONE;
         int32 ChillSource = INDEX_NONE;
+        int32 BurnSource = INDEX_NONE;
         int32 SuccessfulCasts = 0;
-        bool bKeepPoison = false;
+        int32 LivingFoes = 0;
+        int32 CastReach = 0;
+        bool bCountsReach = false;
+        bool bBurnFloor = false;
+        double KeepPoisonUntil = 0.0;
+        float GainedIntelligence = 0.f;
         double ControlHitUntil = 0.0;
         TSet<int32> Overtaken;
         TSet<int32> Retaliated;
@@ -145,6 +164,7 @@ namespace CombatItemPassives
         bool bProjectileThreat = false;
 
         void Equip(const FGameplayTagContainer& ItemTags);
+        void EquipHitRules(const FGameplayTagContainer& ItemTags, FGameplayTag Slot);
         bool TryApplyControl(FGameplayTag Status, bool bEquipment, double Now, float StunSeconds);
         bool ConfirmEvade(int32 CasterId, bool bProjectile, double Now);
         bool Has(FName Effect) const;
@@ -166,8 +186,15 @@ namespace CombatItemPassives
     float Life(const FCombatRoundUnitView& Entry);
     float Fraction(const FCombatRoundUnitView& Entry);
     void Grant(FCombatRoundUnitView& Target, float Value, bool bHeal = false, AUnitBase* Source = nullptr);
+    void Add(TArray<FCombatStatusApplication>& Statuses, FGameplayTag Status, int32 Value);
     void Add(FCombatRoundSkill& Skill, FGameplayTag Status, int32 Value);
     void Remove(FCombatRoundUnitView& Target, FGameplayTag Status);
+    // Apply the applier's status bonuses and the receiver's status protection to every status the skill carries.
+    // 스킬에 담긴 모든 상태에 부여자의 추가량과 받는 쪽의 상태 방어를 적용합니다.
+    void LimitStatuses(FState& Owner, FState& Target, FCombatRoundUnitView& Defender, TArray<FCombatStatusApplication>& Statuses, double Now);
+    // Collect the statuses and damage that the attacker's data-defined item effects add to this hit.
+    // 공격자의 데이터 정의 장비 효과가 이번 적중에 더하는 상태와 피해를 모읍니다.
+    void ApplyHitRules(FState& Owner, FCombatRoundUnitView& Defender, const FCombatRoundSkill& Hit, TArray<FCombatStatusApplication>& Riders, float& Damage);
     void AdjustHit(FState& Offense, FState& Defense, FCombatRoundUnitView& Attacker, FCombatRoundUnitView& Defender, FCombatRoundSkill& Skill, double Now, bool bPhysical);
     float AdjustHealing(const FState& Source, const FState& Target, const FCombatRoundUnitView& Recipient, float Power, double Now);
     float MitigatePhysicalHit(TConstArrayView<FRunEquipmentVisual> Equipment, const FState* Defense, const FCombatRoundUnitView& Defender, FCombatRoundSkill& Hit, double Now);

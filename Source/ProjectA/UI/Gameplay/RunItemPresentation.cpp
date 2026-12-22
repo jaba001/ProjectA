@@ -10,6 +10,7 @@
 #include "Combat/Round/CombatSkillVariants.h"
 #include "Game/Run/RunItemAiRules.h"
 #include "Game/Run/RunItemCatalog.h"
+#include "Game/Run/RunItemHitRules.h"
 #include "Game/Run/RunItemPassives.h"
 #include "Game/Run/RunWeaponActives.h"
 #include "Game/Run/RunRecoveryTypes.h"
@@ -369,6 +370,11 @@ FText RunItemPresentation::EquipmentDetails(const FRunItemDefinition& Item)
         {
             const FText Effect = RunItemPassives::Description(*Passive);
             if (!Effect.IsEmpty()) Lines.Add(FText::Format(FText::FromString(TEXT("패시브 · {0}")), Effect));
+        }
+        for (const RunItemHitRules::FRule& Rule : RunItemHitRules::Find(Tag))
+        {
+            const FText Effect = RunItemHitRules::Description(Rule);
+            if (!Effect.IsEmpty()) Lines.Add(FText::Format(FText::FromString(TEXT("적중 효과 · {0}")), Effect));
         }
         const FText Modifier = CombatSkillVariants::ModifierDescription(Tag);
         if (!Modifier.IsEmpty()) Lines.Add(FText::Format(FText::FromString(TEXT("스킬 변형 · {0}")), Modifier));

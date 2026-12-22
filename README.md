@@ -62,6 +62,7 @@ C++ 파일 추가·삭제 후 프로젝트 파일 재생성:
 |---|---|
 | `ITEM_DESIGN_DRAFT`* | 장비 405종과 획득처·AI·옵션 태그 |
 | `ITEM_PASSIVES` | 패시브 효과·내부 쿨타임·기동 비용 |
+| `ITEM_HIT_RULES` | 무기·화살통이 직접 적중에 더하는 상태·피해 보정과 발동 조건 |
 | `STARTING_OUTFITS` | 보유 중인 회색 의상 8벌의 외형·아이콘과 장비 검증 정보 |
 | `MONSTER_DROPS`* | PvE별 사냥 목표와 유니크 드롭 만분율. 비어 있으면 공통 무기 3종 |
 | `WEAPON_LOADOUTS` · `WEAPON_ACTIVES` | 무기별 액티브 연결과 63종의 판정·충전·자원 |

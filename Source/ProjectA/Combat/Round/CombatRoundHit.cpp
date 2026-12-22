@@ -67,6 +67,7 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         const FGameplayTagContainer& StatTags = Skill.Variant.UnitId == INDEX_NONE ? Skill.EffectTags : Skill.Variant.OriginalTags;
         float StatBonus = Source->GetAttackStatBonus(StatTags);
         if (bEquipment && StatTags.HasTag(Passives[SourceIndex].Extra.BonusStat)) StatBonus += Passives[SourceIndex].Extra.StatBonus;
+        if (bEquipment && StatTags.HasTag(ProjectACombatTags::Skill_Attack_Magic)) StatBonus += Passives[SourceIndex].GainedIntelligence;
         HitSkill.Power = (HitSkill.Power + StatBonus) * CombatSkillVariants::DamageScale(Skill, Entry);
         if (View.Units.IsValidIndex(SourceIndex) && View.Units[SourceIndex].bEnemy) HitSkill.Power *= EnemyAttack.DamageScale;
         RunWeaponActives::PrepareHit(View, Source, Entry, HitSkill);
@@ -80,6 +81,23 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         CombatItemPassives::FState& D = Passives[Index];
         if (bDirectDamage)
         {
+            if (!A.HitRules.IsEmpty())
+            {
+                // Data-defined item effects read how many foes are left and how many this cast reaches.
+                // 데이터 정의 장비 효과는 남은 적 수와 이번 시전의 범위 안 적 수를 조건으로 씁니다.
+                A.LivingFoes = 0;
+                for (const FCombatRoundUnitView& Foe : View.Units)
+                {
+                    if (Foe.bEnemy == Entry.bEnemy
+                        && IsValid(Foe.Unit)
+                        && Foe.Unit->IsUnitAlive()) ++A.LivingFoes;
+                }
+                if (A.bCountsReach && A.Contacts.IsEmpty())
+                {
+                    const int32 Primary = FindUnitIndex(View.Units[SourceIndex].Command.TargetUnitId);
+                    CombatSkillVariants::MeetsTargetRule(View, SourceIndex, View.Units.IsValidIndex(Primary) ? Primary : Index, Skill, &A.CastReach);
+                }
+            }
             ModifyEquipmentHit(SourceIndex, Index, HitSkill, bPhysical);
             CombatItemPassives::AdjustHit(A, D, View.Units[SourceIndex], Entry, HitSkill, SimulationTime, bPhysical);
         }
@@ -115,7 +133,17 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
     if (bDirectDamage) PreventFatal(Index, HitSkill.Power);
     if (!CombatSkillExecution::ApplyEffect(Source, Target, HitSkill)) return;
     if (bDirectDamage) CombatSkillExecution::ApplyHotSpringDamage(Source, Target);
-    RunWeaponActives::AfterHit(View, Source, Entry, HitSkill);
+    TArray<RunWeaponActives::FSpreadStatus> Spread;
+    RunWeaponActives::AfterHit(View, Source, Entry, HitSkill, bEquipment ? &Spread : nullptr);
+    for (const RunWeaponActives::FSpreadStatus& Nearby : Spread)
+    {
+        // Statuses spread to nearby units pass the same gear bonuses, protection and source records as a direct hit.
+        // 주변으로 퍼뜨리는 상태도 직접 적중과 같은 장비 추가량·방어·부여자 기록을 거칩니다.
+        FCombatRoundSkill Carrier;
+        Carrier.StatusApplications.Add(Nearby.Status);
+        CombatItemPassives::LimitStatuses(Passives[SourceIndex], Passives[Nearby.UnitIndex], View.Units[Nearby.UnitIndex], Carrier.StatusApplications, SimulationTime);
+        ApplyStatusesFromHit(Nearby.UnitIndex, Carrier, SourceIndex);
+    }
     if (Entry.bInterruptRequested)
     {
         Entry.bInterruptRequested = false;
@@ -176,15 +204,20 @@ void ACombatRoundCoordinator::DischargeShock(int32 Index, int32 SourceIndex, AUn
     CombatStatusRules::Remove(Entry.Statuses, ProjectACombatTags::Status_Shocked);
     CombatStatusRules::SyncOwnedTags(Target, Entry.Statuses);
     float Damage = static_cast<float>(Shock.Power);
+    // The unit that applied this shock owns the effects worded as "my shock".
+    // ‘내가 건 감전’으로 적힌 효과는 이 감전을 건 유닛의 것입니다.
+    const int32 EffectOwnerIndex = bEquipment ? FindUnitIndex(Passives[Index].ShockSource) : INDEX_NONE;
+    const CombatItemPassives::FState* Applier = Passives.IsValidIndex(EffectOwnerIndex) ? &Passives[EffectOwnerIndex] : nullptr;
     if (bEquipment)
     {
         CombatItemPassives::FState& A = Passives[SourceIndex];
+        if (Applier && Applier->Has("ShockResist")) Damage *= 1.2f;
         if (A.Has("FocusedShock") || Shock.bFocused)
         {
             Shock.Targets.SetNum(1);
             Damage *= 1.75f;
         }
-        else if (A.Has("Conduct"))
+        else if (Applier && Applier->Has("Conduct"))
         {
             int32 Extra = INDEX_NONE;
             double Best = 150.0;
@@ -208,12 +241,18 @@ void ACombatRoundCoordinator::DischargeShock(int32 Index, int32 SourceIndex, AUn
             A.BoostUntil = SimulationTime + 4.0;
         }
     }
-    const int32 EffectOwnerIndex = bEquipment ? FindUnitIndex(Passives[Index].ShockSource) : INDEX_NONE;
     const bool bEcho = Passives.IsValidIndex(EffectOwnerIndex) && Passives[EffectOwnerIndex].UseOnTarget("EchoShock", Entry.UnitId, SimulationTime);
     if (bEquipment) Passives[Index].ShockSource = INDEX_NONE;
+    int32 Struck = 0;
     for (const int32 ShockIndex : Shock.Targets)
     {
+        if (IsValid(View.Units[ShockIndex].Unit) && View.Units[ShockIndex].Unit->IsUnitAlive()) ++Struck;
         ApplyStatusDamage(ShockIndex, Source, ProjectACombatTags::Status_Shocked, Damage);
         if (bEcho) ApplyStatusDamage(ShockIndex, View.Units[EffectOwnerIndex].Unit, ProjectACombatTags::Status_Shocked, Damage * 0.6f, TEXT("감전 메아리"));
     }
+    // A discharge that struck two or more units charges the discharger's next attack once; charges do not stack.
+    // 방전이 둘 이상을 맞히면 터뜨린 유닛의 다음 공격을 한 번 강화하며 중복 충전하지 않습니다.
+    if (bEquipment
+        && Struck >= 2
+        && Passives[SourceIndex].Has("ShockOpening")) Passives[SourceIndex].NextMultiplier = FMath::Max(Passives[SourceIndex].NextMultiplier, 1.3f);
 }

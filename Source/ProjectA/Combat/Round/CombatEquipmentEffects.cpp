@@ -130,6 +130,7 @@ void ACombatRoundCoordinator::SpreadBurnOnDeath(int32 Index)
         {
             FCombatRoundSkill Spread;
             CombatItemPassives::Add(Spread, Status_Burning, 6);
+            CombatItemPassives::LimitStatuses(Passives[EffectOwnerIndex], Passives[Other], View.Units[Other], Spread.StatusApplications, SimulationTime);
             ApplyStatusesFromHit(Other, Spread, EffectOwnerIndex);
         }
     }
@@ -213,18 +214,31 @@ void ACombatRoundCoordinator::HandleEquipmentImpact(int32 Index, int32 SourceInd
         if (Defense.Use("ChillCounter", SimulationTime)) Add(Counter, Status_Chilled, 3);
         if (Defense.Use("FrostCounter", SimulationTime)) Add(Counter, Status_Chilled, 2);
     }
-    if (Target.HP < Health && Defense.Use("PoisonCounter", SimulationTime)) Add(Counter, Status_Poisoned, 3);
-    if (Offense.Use("SelfIgnite", SimulationTime))
-    {
-        Add(HitSkill, Status_Burning, 2);
-        Add(Counter, Status_Burning, 1);
-    }
+    if (Target.HP < Health && Defense.Use("PoisonCounter", SimulationTime)) Add(Counter, Status_Poisoned, Defense.Amount("PoisonCounter"));
+    const bool bSelfIgnite = Offense.Use("SelfIgnite", SimulationTime);
+    if (bSelfIgnite) Add(HitSkill, Status_Burning, 2);
     if (!HitSkill.StatusApplications.IsEmpty() && Defense.Use("Mirror", SimulationTime))
     {
         Counter.StatusApplications.Add(HitSkill.StatusApplications[0]);
         HitSkill.StatusApplications.RemoveAt(0);
     }
-    if (Source.Unit->IsUnitAlive() && !Counter.StatusApplications.IsEmpty()) ApplyStatusesFromHit(SourceIndex, Counter, Index);
+    if (Source.Unit->IsUnitAlive())
+    {
+        // Counter statuses pass the wearer's status bonuses and the attacker's status protection like any other application.
+        // 반격으로 거는 상태도 다른 부여와 같이 착용자의 추가량과 공격자의 상태 방어를 거칩니다.
+        LimitStatuses(Defense, Offense, Source, Counter.StatusApplications, SimulationTime);
+        if (bSelfIgnite)
+        {
+            // The self-burn is a cost, so only the wearer's own status protection changes it.
+            // 자기 화상은 대가이므로 착용자 자신의 상태 방어만 적용하고 추가량은 더하지 않습니다.
+            FState Unequipped;
+            TArray<FCombatStatusApplication> SelfBurn;
+            Add(SelfBurn, Status_Burning, 1);
+            LimitStatuses(Unequipped, Offense, Source, SelfBurn, SimulationTime);
+            for (const FCombatStatusApplication& Burn : SelfBurn) Add(Counter, Burn.Status, Burn.Value);
+        }
+        if (!Counter.StatusApplications.IsEmpty()) ApplyStatusesFromHit(SourceIndex, Counter, Index);
+    }
     if (!Target.Unit->IsUnitAlive()) return;
     if (CombatStatusRules::Has(Target.Statuses, Status_Poisoned) && Offense.Use("Spore", SimulationTime))
     {
@@ -242,11 +256,12 @@ void ACombatRoundCoordinator::HandleEquipmentImpact(int32 Index, int32 SourceInd
             Closest = Distance;
             Best = Other;
         }
-        if (Best == INDEX_NONE) Add(HitSkill, Status_Poisoned, 2);
+        if (Best == INDEX_NONE) Add(HitSkill, Status_Poisoned, 1);
         else
         {
             FCombatRoundSkill Spread;
-            Add(Spread, Status_Poisoned, 4);
+            Add(Spread, Status_Poisoned, Offense.Amount("Spore"));
+            LimitStatuses(Offense, Passives[Best], View.Units[Best], Spread.StatusApplications, SimulationTime);
             ApplyStatusesFromHit(Best, Spread, SourceIndex);
         }
     }

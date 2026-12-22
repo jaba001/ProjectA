@@ -3,6 +3,7 @@
 #include "Combat/Round/CombatRoundTypes.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunItemAiRules.h"
+#include "Game/Run/RunItemHitRules.h"
 #include "Game/Run/RunItemPassives.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunWeaponActives.h"
@@ -83,6 +84,7 @@ namespace
             Item.Tags.AddTag(Tag);
         }
         RunItemPassives::AppendTags(Item.ItemId, Item.Tags);
+        RunItemHitRules::AppendTags(Item.ItemId, Item.Tags);
         if (Item.Tags.HasTag(RunItemShopCatalog::GetWeaponTag()) && !RunWeaponActives::AppendTags(Item.ItemId, Item.Tags)) return false;
         return true;
     }

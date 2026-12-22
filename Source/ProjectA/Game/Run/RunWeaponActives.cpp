@@ -413,7 +413,9 @@ namespace RunWeaponActivesInternal
         {
             Skill.EffectTags.AddTag(ResolveTag(TEXT("Skill.Attack.DualStrike")));
             Skill.Variant.PowerScale = 0.6f;
-            if (!Skill.StatusApplications.IsEmpty()) Skill.StatusApplications[0].Value = 2;
+            // Each hand applies half of the single-dagger venom, rounded up.
+            // 손마다 단검 한 자루 기준 중독의 절반(올림)을 겁니다.
+            if (!Skill.StatusApplications.IsEmpty()) Skill.StatusApplications[0].Value = FMath::DivideAndRoundUp(Skill.StatusApplications[0].Value, 2);
         }
         if (Skill.EffectTags.HasTag(ResolveTag(TEXT("Skill.Attack.DualStrike"))))
         {

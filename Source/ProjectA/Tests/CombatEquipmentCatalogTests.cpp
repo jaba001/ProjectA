@@ -501,7 +501,7 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("장착부터 사망까지 확인한 장비"), Items.Num(), 405);
     TestEqual(TEXT("실제 장착 시 액티브를 제공하는 장비"), WeaponCount, 86);
     TestEqual(TEXT("쌍수 전용을 포함해 적중한 무기 액티브"), Actives.Num(), 63);
-    TestEqual(TEXT("발동 제한을 확인한 패시브"), Passives.Num(), 197);
+    TestEqual(TEXT("발동 제한을 확인한 패시브"), Passives.Num(), 198);
 
     AUnitBase* Hero = Fixture.Spawn();
     if (!TestNotNull(TEXT("조합 검사 착용자"), Hero)) return false;

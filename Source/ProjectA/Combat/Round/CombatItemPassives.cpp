@@ -152,6 +152,7 @@ namespace CombatItemPassives
         for (const FRunEquipmentVisual& Item : Unit.Unit->CharacterEquipment->GetEquipment())
         {
             State.Equip(Item.ItemTags);
+            State.EquipHitRules(Item.ItemTags, Item.SlotTag);
             for (const FGameplayTag& Tag : Item.AiRules) State.Tags.AddTag(Tag);
         }
         State.ChargeCredit = State.Amount("FirstCharge");
@@ -226,6 +227,12 @@ namespace CombatItemPassives
     void BeginCast(FState& State, FCombatRoundUnitView& Unit, const FCombatRoundSkill& Skill, double Now)
     {
         State.Contacts.Reset();
+        State.CastReach = 0;
+        for (FHitRuleState& Rule : State.HitRules)
+        {
+            Rule.CastTargets.Reset();
+            Rule.CastHits = 0;
+        }
         State.bMoved = State.bKilled = State.bAfterShot = State.bAfterSupport = State.bAfterMelee = false;
         State.LastTarget = Unit.Command.TargetUnitId;
         // Support and untargeted casts must not replace the last primary attack target.

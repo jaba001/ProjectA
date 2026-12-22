@@ -57,12 +57,12 @@ bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
             TestTrue(*Label, Values.Contains(TEXT("\n선딜 ")) && Values.Contains(TEXT(" · 충전 ")));
             const FName SkillId = Detail.Tag.GetTagName();
             if (SkillId == TEXT("Skill.Active.Cleave")) TestTrue(*Label, Description.Contains(TEXT("140%")) && Description.Contains(TEXT("폭 +30%")));
-            if (SkillId == TEXT("Skill.Active.BloodEdge")) TestTrue(*Label, Values.Contains(TEXT("출혈 2")) && Description.Contains(TEXT("+20%")));
+            if (SkillId == TEXT("Skill.Active.BloodEdge")) TestTrue(*Label, Values.Contains(TEXT("출혈 3")) && Description.Contains(TEXT("+20%")));
             if (SkillId == TEXT("Skill.Active.Fire")) TestTrue(*Label, Values.Contains(TEXT("화상 4")) && Description.Contains(TEXT("35%")));
             if (SkillId == TEXT("Skill.Active.GuardHit")) TestTrue(*Label, Values.Contains(TEXT("1%당 위력 0.5")));
             if (SkillId == TEXT("Skill.Active.Ward")) TestTrue(*Label, Values.Contains(TEXT("보호막 12")));
             if (SkillId == TEXT("Skill.Active.Heal")) TestTrue(*Label, Values.Contains(TEXT("HP 회복 18")));
-            if (SkillId == TEXT("Skill.Active.Venom")) TestTrue(*Label, Values.Contains(TEXT("중독 3")) && Description.Contains(TEXT("중독 2")));
+            if (SkillId == TEXT("Skill.Active.Venom")) TestTrue(*Label, Values.Contains(TEXT("중독 2")) && Description.Contains(TEXT("중독 1")));
         }
         FRunEquipmentVisual Main;
         Main.SlotTag = URunEquipmentCatalog::GetWeaponSlot(0);
@@ -152,13 +152,13 @@ bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
                 }
                 if (Skill.SkillId == TEXT("Skill.Active.Venom"))
                 {
-                    const FString Expected = TestIndex == 0 ? TEXT("물리 위력 100% · 중독 3") : TEXT("손마다 물리 위력 60% · 중독 2");
+                    const FString Expected = TestIndex == 0 ? TEXT("물리 위력 100% · 중독 2") : TEXT("손마다 물리 위력 60% · 중독 1");
                     TestTrue(TEXT("맹독 찌르기 장착 수치"), Stats.StartsWith(Expected));
                     TestEqual(TEXT("쌍수에만 양손 타격 설명"), Equipped.Condition.ToString().Contains(TEXT("양손")), TestIndex == 1);
-                    TestTrue(TEXT("장비 원본에는 한 손 기준 유지"), Values.StartsWith(TEXT("물리 위력 100% · 중독 3")));
+                    TestTrue(TEXT("장비 원본에는 한 손 기준 유지"), Values.StartsWith(TEXT("물리 위력 100% · 중독 2")));
                     TestEqual(TEXT("맹독 찌르기 단검 수에 따른 손별 타격"), Skill.MeleeStrikes.Num(), TestIndex == 0 ? 0 : 2);
                     TestEqual(TEXT("손별 계수"), Skill.Variant.PowerScale, TestIndex == 0 ? 1.f : 0.6f);
-                    if (TestEqual(TEXT("맹독 기본 부여"), Skill.StatusApplications.Num(), 1)) TestEqual(TEXT("한 손 중독 3, 쌍수 중독 2씩"), Skill.StatusApplications[0].Value, TestIndex == 0 ? 3 : 2);
+                    if (TestEqual(TEXT("맹독 기본 부여"), Skill.StatusApplications.Num(), 1)) TestEqual(TEXT("한 손 중독 2, 쌍수는 절반을 올림한 1씩"), Skill.StatusApplications[0].Value, TestIndex == 0 ? 2 : 1);
                 }
                 if (Skill.SkillId == TEXT("Skill.Active.Echo"))
                 {

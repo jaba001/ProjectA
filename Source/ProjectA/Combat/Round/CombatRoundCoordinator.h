@@ -103,6 +103,7 @@ private:
     friend class FCombatAutoTacticsTest;
     friend class FCombatLethalEquipmentTest;
     friend class FCombatStatusDamageOrderTest;
+    friend class FCombatGearStatusTickTest;
     friend class FCombatEquippedCatalogTest;
     friend class FCombatSkillHasteChargeTest;
     friend class FCombatSkillHasteCastTest;

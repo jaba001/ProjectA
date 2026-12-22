@@ -92,7 +92,7 @@ namespace RunWeaponActionRules
         if (UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source, Target.Unit, Class, Power, FGameplayTagContainer(Effect), Skill.Name)) Target.HP = Target.Unit->GetAttributeSet()->GetHP();
     }
 
-    void ApplyNearby(FCombatRoundView& View, FCombatRoundUnitView& Source, const FCombatRoundUnitView& Center, const FCombatRoundSkill& Skill)
+    void ApplyNearby(FCombatRoundView& View, FCombatRoundUnitView& Source, const FCombatRoundUnitView& Center, const FCombatRoundSkill& Skill, TArray<RunWeaponActives::FSpreadStatus>* Spread)
     {
         using namespace ProjectACombatTags;
         const bool bNet = Has(Skill, TEXT("Skill.Active.Net"));
@@ -129,8 +129,15 @@ namespace RunWeaponActionRules
             FCombatRoundUnitView& Other = View.Units[Nearby[Index]];
             if (bStorm) Secondary(Skill, Source.Unit, Other, Skill_Effect_Damage, 12.f);
             if (!IsLiving(Other)) continue;
-            const FGameplayTag Status = bStorm ? Status_Shocked : bNet ? Status_Chilled : Status_Burning;
-            CombatStatusRules::AddValueStatus(Other.Statuses, Status, bStorm ? 6 : bNet ? 2 : 3, Tuning);
+            FCombatStatusApplication Added;
+            Added.Status = bStorm ? Status_Shocked : bNet ? Status_Chilled : Status_Burning;
+            Added.Value = bStorm ? 6 : bNet ? 2 : 3;
+            if (Spread)
+            {
+                Spread->Add({Nearby[Index], Added});
+                continue;
+            }
+            CombatStatusRules::AddValueStatus(Other.Statuses, Added.Status, Added.Value, Tuning);
             CombatStatusRules::SyncOwnedTags(Other.Unit, Other.Statuses);
         }
     }
@@ -293,7 +300,7 @@ void RunWeaponActives::PrepareHit(const FCombatRoundView& View, AUnitBase* Sourc
     if (Target.BraceUntil >= View.ElapsedSeconds && FVector::DotProduct(Direction, Target.Unit->GetActorForwardVector()) > 0.0) Skill.Power *= 0.8f;
 }
 
-void RunWeaponActives::AfterHit(FCombatRoundView& View, AUnitBase* Source, FCombatRoundUnitView& Target, const FCombatRoundSkill& Skill)
+void RunWeaponActives::AfterHit(FCombatRoundView& View, AUnitBase* Source, FCombatRoundUnitView& Target, const FCombatRoundSkill& Skill, TArray<FSpreadStatus>* Spread)
 {
     using namespace RunWeaponActionRules;
     using namespace ProjectACombatTags;
@@ -333,7 +340,7 @@ void RunWeaponActives::AfterHit(FCombatRoundView& View, AUnitBase* Source, FComb
         Target.ArmorWeakenedUntil += 2.f;
         Target.bArmorWeaknessExtended = true;
     }
-    if (Caster->WeaponHitCount == 1) ApplyNearby(View, *Caster, Target, Skill);
+    if (Caster->WeaponHitCount == 1) ApplyNearby(View, *Caster, Target, Skill, Spread);
     if (Has(Skill, TEXT("Skill.Trigger.Interrupt"))) Target.bInterruptRequested = Target.ActionPhase == ECombatRoundActionPhase::Casting && !Target.bSkillImpactSettled;
     if (Has(Skill, TEXT("Skill.Active.Slip"))) Caster->IncomingMeleeUntil = Caster->SlipUntil = View.ElapsedSeconds + 2.f;
     if (Has(Skill, TEXT("Skill.Active.Finish")) && !Target.Unit->IsUnitAlive()) Caster->NextApproachUntil = View.ElapsedSeconds + 3.f;

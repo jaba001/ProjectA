@@ -139,7 +139,7 @@ bool FCombatStatusDamageOrderTest::RunTest(const FString& Parameters)
         CombatStatusRules::SyncOwnedTags(Target, Entry.Statuses);
     }
     Coordinator->ResetAutoBattleRuntime();
-    for (CombatItemPassives::FState& Defense : Coordinator->Passives) Defense.bKeepPoison = true;
+    for (CombatItemPassives::FState& Defense : Coordinator->Passives) Defense.KeepPoisonUntil = 1000.0;
     Coordinator->ApplyRoundEndStatuses();
     const FCombatRoundUnitView& Dead = Coordinator->View.Units[0];
     const FCombatRoundUnitView& Survivor = Coordinator->View.Units[1];

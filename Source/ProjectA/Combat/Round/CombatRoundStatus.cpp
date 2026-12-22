@@ -86,8 +86,15 @@ void ACombatRoundCoordinator::ApplyStatusesFromHit(int32 Index, const FCombatRou
                 const int32 InstigatorId = View.Units[SourceIndex].UnitId;
                 if (Status == ProjectACombatTags::Status_Shocked) D.ShockSource = InstigatorId;
                 if (Status == ProjectACombatTags::Status_Chilled) D.ChillSource = InstigatorId;
-                if (Status == ProjectACombatTags::Status_Poisoned && !CombatStatusRules::Has(Entry.Statuses, Status)) D.bKeepPoison = false;
-                if (Status == ProjectACombatTags::Status_Poisoned && Passives[SourceIndex].UseOnTarget("PoisonHold", Entry.UnitId, SimulationTime)) D.bKeepPoison = true;
+                if (Status == ProjectACombatTags::Status_Burning)
+                {
+                    D.BurnSource = InstigatorId;
+                    D.bBurnFloor = Passives[SourceIndex].Has("Kindle");
+                }
+                if (Status == ProjectACombatTags::Status_Poisoned && !CombatStatusRules::Has(Entry.Statuses, Status)) D.KeepPoisonUntil = 0.0;
+                // Poison ticks every second, so the hold lasts for the catalog's seconds instead of one tick.
+                // 중독은 매초 줄어들므로 감소 유예는 한 번이 아니라 표에 적힌 초 동안 이어집니다.
+                if (Status == ProjectACombatTags::Status_Poisoned && Passives[SourceIndex].UseOnTarget("PoisonHold", Entry.UnitId, SimulationTime)) D.KeepPoisonUntil = SimulationTime + Passives[SourceIndex].Amount("PoisonHold");
             }
         }
         if (Status == ProjectACombatTags::Status_Stunned)
@@ -177,15 +184,25 @@ void ACombatRoundCoordinator::ApplyRoundEndStatuses()
         }
         for (const CombatStatusRules::FRoundEndDamage& Tick : CombatStatusRules::TickRoundEnd(Entry.Statuses, StatusTuning))
         {
-            if (bAutoBattle
-                && Passives.IsValidIndex(Index)
-                && Tick.Status == ProjectACombatTags::Status_Poisoned
-                && Passives[Index].bKeepPoison)
+            float Amount = static_cast<float>(Tick.Amount);
+            if (bAutoBattle && Passives.IsValidIndex(Index))
             {
-                Passives[Index].bKeepPoison = false;
-                CombatStatusRules::AddValueStatus(Entry.Statuses, Tick.Status, 1, StatusTuning);
+                CombatItemPassives::FState& D = Passives[Index];
+                if (Tick.Status == ProjectACombatTags::Status_Poisoned && SimulationTime < D.KeepPoisonUntil) CombatStatusRules::AddValueStatus(Entry.Statuses, Tick.Status, 1, StatusTuning);
+                if (Tick.Status == ProjectACombatTags::Status_Burning)
+                {
+                    // The unit that lit this burn strengthens its damage. Its first tick leaves at least 3 when the burn was 4 or more.
+                    // 이 화상을 건 유닛이 피해를 키우며, 건 뒤 첫 피해 때 화상이 4 이상이었다면 최소 3을 남깁니다.
+                    const int32 Igniter = FindUnitIndex(D.BurnSource);
+                    if (Passives.IsValidIndex(Igniter)) Amount *= 1.f + Passives[Igniter].Amount("Kindle");
+                    const int32 Left = CombatStatusRules::GetValue(Entry.Statuses, Tick.Status);
+                    if (D.bBurnFloor
+                        && Tick.Amount >= 4
+                        && Left < 3) CombatStatusRules::AddValueStatus(Entry.Statuses, Tick.Status, 3 - Left, StatusTuning);
+                    D.bBurnFloor = false;
+                }
             }
-            ApplyStatusDamage(Index, nullptr, Tick.Status, static_cast<float>(Tick.Amount));
+            ApplyStatusDamage(Index, nullptr, Tick.Status, Amount);
             // Death clears all statuses. A later tick in the same pulse must not restore poison on this unit.
             // 사망으로 상태를 정리한 뒤 같은 펄스의 다음 피해에서 중독 유지 효과가 다시 적용되지 않게 합니다.
             if (!IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive()) break;

@@ -8,18 +8,23 @@ namespace CombatItemPassives
 {
     using namespace ProjectACombatTags;
 
-    void Add(FCombatRoundSkill& Skill, FGameplayTag Status, int32 Value)
+    void Add(TArray<FCombatStatusApplication>& Statuses, FGameplayTag Status, int32 Value)
     {
         if (Value <= 0) return;
-        for (FCombatStatusApplication& Application : Skill.StatusApplications)
+        for (FCombatStatusApplication& Application : Statuses)
         {
             if (Application.Status != Status) continue;
             Application.Value += Value;
             return;
         }
-        FCombatStatusApplication& Added = Skill.StatusApplications.AddDefaulted_GetRef();
+        FCombatStatusApplication& Added = Statuses.AddDefaulted_GetRef();
         Added.Status = Status;
         Added.Value = Value;
+    }
+
+    void Add(FCombatRoundSkill& Skill, FGameplayTag Status, int32 Value)
+    {
+        Add(Skill.StatusApplications, Status, Value);
     }
 
     static void Convert(FState& Owner, FCombatRoundSkill& Skill)
@@ -29,20 +34,22 @@ namespace CombatItemPassives
         {
             int32 Value = Original.Value;
             FGameplayTag Status = Original.Status;
+            // Each conversion's cap is the passive's catalog amount.
+            // 전환별 최대치는 패시브 표의 효과량을 씁니다.
             if (Status == Status_Bleeding && Owner.Has("BleedToPoison"))
             {
                 Status = Status_Poisoned;
-                Value = FMath::Min(3, Value);
+                Value = FMath::Min(static_cast<int32>(Owner.Amount("BleedToPoison")), Value);
             }
             else if (Status == Status_Poisoned && Owner.Has("PoisonToBurn"))
             {
                 Status = Status_Burning;
-                Value = FMath::Min(6, Value * 2);
+                Value = FMath::Min(static_cast<int32>(Owner.Amount("PoisonToBurn")), Value * 2);
             }
             else if (Status == Status_Burning && Owner.Has("BurnToChill"))
             {
                 Status = Status_Chilled;
-                Value = FMath::Min(3, Value / 2);
+                Value = FMath::Min(static_cast<int32>(Owner.Amount("BurnToChill")), Value / 2);
             }
             if (Value < 1) continue;
             if (Owner.Has("Infuse")
@@ -54,9 +61,9 @@ namespace CombatItemPassives
         }
     }
 
-    static void ApplyLimits(FState& Owner, FState& Target, FCombatRoundUnitView& Defender, FCombatRoundSkill& Skill, double Now)
+    void LimitStatuses(FState& Owner, FState& Target, FCombatRoundUnitView& Defender, TArray<FCombatStatusApplication>& Statuses, double Now)
     {
-        for (FCombatStatusApplication& Application : Skill.StatusApplications)
+        for (FCombatStatusApplication& Application : Statuses)
         {
             const FGameplayTag Status = Application.Status;
             int32& Value = Application.Value;
@@ -94,9 +101,19 @@ namespace CombatItemPassives
                 }
             }
             else if (Status == Status_Bleeding) Value += Owner.Amount("BleedAmount");
-            else if (Status == Status_Shocked) Value = Target.Use("ShockGuard", Now) ? 0 : Value + static_cast<int32>(Owner.Amount("ShockAmount"));
+            else if (Status == Status_Shocked)
+            {
+                if (Target.Use("ShockGuard", Now))
+                {
+                    // The blocked shock turns into Intelligence for the rest of this combat.
+                    // 막아 낸 감전은 이번 전투가 끝날 때까지 지능으로 바뀝니다.
+                    Value = 0;
+                    Target.GainedIntelligence += Target.Amount("ShockGuard");
+                }
+                else Value += static_cast<int32>(Owner.Amount("ShockAmount"));
+            }
         }
-        Skill.StatusApplications.RemoveAll([](const FCombatStatusApplication& Item) { return Item.Value <= 0; });
+        Statuses.RemoveAll([](const FCombatStatusApplication& Item) { return Item.Value <= 0; });
     }
 
     float AdjustHealing(const FState& Source, const FState& Target, const FCombatRoundUnitView& Recipient, float Power, double Now)
@@ -154,8 +171,10 @@ namespace CombatItemPassives
             // Both blades apply their own base venom. Equipment bonuses apply only on the first contact.
             // 쌍수는 각 손의 기본 중독만 별도로 적용하며 장비 추가량은 첫 적중에만 더합니다.
             const bool bVenom = Contact == 2 && Skill.EffectTags.HasTagExact(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Venom")));
+            const FCombatStatusApplication* Venom = Skill.StatusApplications.FindByPredicate([](const FCombatStatusApplication& Item) { return Item.Status == Status_Poisoned; });
+            const int32 HandVenom = bVenom && Venom ? Venom->Value : 0;
             Skill.StatusApplications.Reset();
-            if (bVenom) Add(Skill, Status_Poisoned, 2);
+            Add(Skill, Status_Poisoned, HandVenom);
         }
         else Convert(A, Skill);
         if (bFirst)
@@ -259,7 +278,7 @@ namespace CombatItemPassives
             if (A.Has("FirstPoison") && !A.Poisoned.Contains(Defender.UnitId))
             {
                 A.Poisoned.Add(Defender.UnitId);
-                Add(Skill, Status_Poisoned, 3);
+                Add(Skill, Status_Poisoned, A.Amount("FirstPoison"));
             }
             if (Now < D.ControlHitUntil && A.UseOnTarget("ControlHit", Defender.UnitId, Now)) Damage += 20.f;
             if (Poison && A.UseOnTarget("ColdPoison", Defender.UnitId, Now))
@@ -272,10 +291,19 @@ namespace CombatItemPassives
                 && A.Use("Catalyst", Now))
             {
                 if (Fire && Poison) Damage += Fire + Poison;
-                else Add(Skill, Fire ? Status_Poisoned : Status_Burning, 4);
+                else Add(Skill, Fire ? Status_Poisoned : Status_Burning, Fire ? 2 : 4);
             }
-            ApplyLimits(A, D, Defender, Skill, Now);
         }
+        // Data-defined item effects join the first contact's statuses. On a later contact only they receive gear bonuses and protection.
+        // 데이터 정의 장비 효과는 첫 적중의 상태와 합쳐 처리하고, 이후 적중에서는 이 효과에만 장비 추가량과 방어를 적용합니다.
+        if (!A.HitRules.IsEmpty())
+        {
+            TArray<FCombatStatusApplication> Riders;
+            ApplyHitRules(A, Defender, Skill, Riders, Damage);
+            if (Contact > 1) LimitStatuses(A, D, Defender, Riders, Now);
+            for (const FCombatStatusApplication& Rider : Riders) Add(Skill, Rider.Status, Rider.Value);
+        }
+        if (Contact == 1) LimitStatuses(A, D, Defender, Skill.StatusApplications, Now);
         if (A.Has("Frost")
             && D.ChillSource == Attacker.UnitId
             && Cold >= 2
@@ -330,6 +358,7 @@ namespace CombatItemPassives
         if (D.Has("FarGuard")) Damage *= Distance >= 400.f ? 0.7f : (Distance <= 200.f ? 1.15f : 1.f);
         if (D.Has("Desperate") && Fraction(Defender) <= 0.4f) Damage *= 1.1f;
         if (D.Has("ShockResist") && CombatStatusRules::Has(Attacker.Statuses, Status_Shocked)) Damage *= 0.85f;
+        if (D.Has("Kindle") && CombatStatusRules::Has(Defender.Statuses, Status_Chilled)) Damage *= 1.2f;
         if (bMelee
             && D.Has("FrostCounter")
             && CombatStatusRules::Has(Attacker.Statuses, Status_Chilled)) Damage -= 12.f;
