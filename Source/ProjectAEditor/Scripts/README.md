@@ -111,6 +111,7 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 
 - 20번 지면 명세 키: `color_low`·`color_high`(색상 범위), `macro_texture`·`macro_uv_scale`, `detail_weight`(색상 범위 모드), `macro_strength`(원본 RGB 모드), `normal_strength`. 생략하면 이전 그래프를 유지한다. 기본 보고서 `Saved/Automation/Environments/`.
 - 21번은 [MonsterContentSpecs.json](MonsterContentSpecs.json)의 신규 에셋만 생성한다. `-MonsterOnly=Tiger,Goat`로 대상을 한정하고 `-MonsterUpdateCatalog`로 전체 목록에 추가한다. `-MonsterOverwrite`는 도구가 소유한 기존 에셋의 설정을 갱신한다.
+- 전용 스킬의 `SkillId`는 기본 공격 `Monster_<몬스터 ID>Attack`, 추가 마법 `Monster_<몬스터 ID>Magic`이다. 전투와 저장에는 `PrimaryAssetId`를 사용하고 도감에는 한국어 표시명을 쓴다.
 - Infinity Blade와 Paragon의 전투 동작은 Git에서 복원한다. 누락된 동작을 다시 만들 때는 21번 실행 전에 [BakeAdversaryMotion.py](BakeAdversaryMotion.py) 또는 [BakeParagonMonsterMotion.py](BakeParagonMonsterMotion.py)를 실행한다. 두 도구는 기존 결과를 검증하고 없는 동작만 생성한다.
 - 합금 추격병과 리벳 포병의 무장 동작 7개는 [BakeRobotMonsterMotion.py](BakeRobotMonsterMotion.py)로 검증한다. 누락된 동작을 복원하려면 21번 실행 전에 `-RobotBakeMissing`을 지정한다.
 - 마법을 사용하는 몬스터는 [MonsterContentSpecs.json](MonsterContentSpecs.json)의 `magic`에 기본 공격과 다른 `sequence`, 발동 시각 `windup`, 소모량 `mp_cost`를 지정한다. 골격이 맞으면 원본을 직접 사용한다. 이식이 필요하면 `retarget_from`에 원본 경로, `retarget_range`에 초 단위 시작·끝·결과 길이를 기록한다. [BakeMonsterMagicMotion.py](BakeMonsterMagicMotion.py)는 설정 단계에서 누락된 시퀀스만 생성한다. `-MonsterVerifyOnly`를 쓰면 저장 없이 검증한다.

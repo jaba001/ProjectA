@@ -26,12 +26,17 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
+#include "NativeGameplayTags.h"
 #include "ProjectA.h"
 #include "UI/Gameplay/RunItemPresentation.h"
 #include "UI/ProjectALocalization.h"
 
 namespace
 {
+    // Classify linked skills in the encyclopedia without changing their combat tags.
+    // 전투 태그는 그대로 두고 도감에서 몬스터와 연결된 스킬만 분류합니다.
+    UE_DEFINE_GAMEPLAY_TAG_STATIC(EncyclopediaMonsterSkill, "Encyclopedia.Skill.Monster");
+
     FText Join(const TArray<FText>& Parts)
     {
         return FText::Join(FText::AsCultureInvariant(TEXT("\n\n")), Parts);
@@ -350,6 +355,7 @@ void EncyclopediaCatalog::GetSubcategories(EEncyclopediaCategory Category, const
     {
         OutSubcategories.Add({FText::FromString(TEXT("이펙트 보기")), {}, true});
         AddGroup(FText::FromString(TEXT("무기 액티브")), {FGameplayTag::RequestGameplayTag(TEXT("Skill.Active"), false)});
+        AddGroup(FText::FromString(TEXT("몬스터 스킬")), {EncyclopediaMonsterSkill});
         AddGroup(FText::FromString(TEXT("근접·참격")), {ProjectACombatTags::Skill_Attack_Melee, ProjectACombatTags::Skill_Shape_Slash, FGameplayTag::RequestGameplayTag(TEXT("Attack.Close"), false)});
         AddGroup(NSLOCTEXT("Encyclopedia", "ProjectileType", "투사체"), {ProjectACombatTags::Skill_Shape_Projectile});
         AddGroup(NSLOCTEXT("Encyclopedia", "AreaType", "범위"), {ProjectACombatTags::Skill_Shape_Area});
@@ -611,6 +617,7 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
                 const int32* SkillIndex = DefinitionIndices.Find(SkillPath);
                 if (!SkillIndex) continue;
                 FEncyclopediaEntry& Attack = OutEntries[*SkillIndex];
+                Attack.Tags.AddTag(EncyclopediaMonsterSkill);
                 Attack.Summary = FText::FromString(TEXT("몬스터 스킬"));
                 Attack.MonsterId = Monster.MonsterId;
                 Connect(OutEntries, MonsterIndex, *SkillIndex);

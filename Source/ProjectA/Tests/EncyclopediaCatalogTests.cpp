@@ -2,10 +2,12 @@
 #include "Combat/Round/CombatAIPlanning.h"
 #include "Combat/Round/CombatRoundTypes.h"
 #include "Combat/Round/CombatStatusSettings.h"
+#include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/Texture2D.h"
 #include "Game/Run/RunItemCatalog.h"
+#include "Game/Run/RunLevelDesign.h"
 #include "Game/Run/RunRecoveryTypes.h"
 #include "Game/Run/RunWeaponActives.h"
 #include "UI/Gameplay/RunItemPresentation.h"
@@ -244,6 +246,52 @@ bool FEncyclopediaEquipmentTest::RunTest(const FString& Parameters)
     Check(TEXT("불새의 화살통"), TEXT("탄약 30"));
     Check(TEXT("거인의 술통 고리"), TEXT("소수점 버림, 최대 30"));
     Check(TEXT("혜성의 궤적"), TEXT("첫 타 피해 +6, 최대 +30"));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEncyclopediaMonsterSkillsTest, "ProjectA.UI.Encyclopedia.MonsterSkills", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FEncyclopediaMonsterSkillsTest::RunTest(const FString& Parameters)
+{
+    TArray<FRunMonsterDefinition> Monsters;
+    if (!TestTrue(TEXT("몬스터 목록 로드"), RunLevelDesign::LoadMonsterCatalog(Monsters))) return false;
+    TSet<FSoftObjectPath> Expected;
+    for (const FRunMonsterDefinition& Monster : Monsters)
+    {
+        if (Monster.Weight <= 0.f) continue;
+        for (const FSoftObjectPath& Path : Monster.SkillPaths()) Expected.Add(Path);
+    }
+    TArray<FSoftObjectPath> Paths;
+    EncyclopediaCatalog::GetSkillPaths(Paths);
+    const TSharedPtr<FStreamableHandle> Definitions = UAssetManager::GetStreamableManager().RequestSyncLoad(Paths);
+    if (!TestTrue(TEXT("스킬 정의 로드"), Definitions.IsValid())) return false;
+    TArray<FEncyclopediaEntry> Entries;
+    EncyclopediaCatalog::Build(nullptr, Paths, Entries);
+    TArray<FEncyclopediaSubcategory> Filters;
+    EncyclopediaCatalog::GetSubcategories(EEncyclopediaCategory::Skills, Entries, Filters);
+    const auto* Filter = Filters.FindByPredicate([](const FEncyclopediaSubcategory& Item) { return Item.Label.ToString() == TEXT("몬스터 스킬"); });
+    if (!TestNotNull(TEXT("몬스터 스킬 필터"), Filter)) return false;
+    int32 Count = 0;
+    for (int32 Index = 0; Index < Entries.Num(); ++Index)
+    {
+        const FEncyclopediaEntry& Page = Entries[Index];
+        if (Page.Category != EEncyclopediaCategory::Skills || !Filter->Query.Matches(Page.Tags)) continue;
+        ++Count;
+        TestEqual(TEXT("출전 몬스터 스킬만 한 번씩 노출"), Expected.Remove(Page.SkillAsset), 1);
+        const auto* Skill = Cast<USkillDefinitionDataAsset>(Page.SkillAsset.ResolveObject());
+        if (!TestNotNull(TEXT("몬스터 스킬 에셋"), Skill)) continue;
+        TestTrue(TEXT("몬스터 스킬 ID 접두어"), Skill->SkillId.ToString().StartsWith(TEXT("Monster_"), ESearchCase::CaseSensitive));
+        TestTrue(TEXT("도감에 원래 표시명 유지"), !Skill->SkillName.IsEmpty() && Page.Title.EqualTo(Skill->SkillName));
+        TestTrue(TEXT("몬스터와 스킬 간 양방향 링크"), Page.Related.ContainsByPredicate([&](int32 Other)
+        {
+            return Entries.IsValidIndex(Other)
+                && Entries[Other].Category == EEncyclopediaCategory::Monsters
+                && Entries[Other].MonsterId == Page.MonsterId
+                && Entries[Other].Related.Contains(Index);
+        }));
+    }
+    TestTrue(TEXT("출전 몬스터의 기본 공격과 추가 마법 모두 분류"), Count > 0 && Expected.IsEmpty());
+    AddInfo(FString::Printf(TEXT("몬스터 스킬 %d개"), Count));
     return true;
 }
 

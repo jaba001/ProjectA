@@ -62,6 +62,7 @@ namespace MainMenuPIE
         Preview,
         Impact,
         ReturnToItem,
+        MonsterSkills,
         SkillFilter,
         SampleEffect,
         BackFromEncyclopedia,
@@ -401,7 +402,7 @@ namespace MainMenuPIE
                     if (!Click(Screen, TEXT("ClearQuery"))) return End();
                     UListView* List = CastChecked<UListView>(Screen->GetWidgetFromName(TEXT("List")));
                     if (!Test->TestTrue(TEXT("지우기 후 전체 목록 복원"), List->GetNumItems() > 1)) return End();
-                    return Advance(EStep::SkillFilter, ClickChoice(Screen, TEXT("TabBar"), TEXT("스킬")));
+                    return Advance(EStep::MonsterSkills, ClickChoice(Screen, TEXT("TabBar"), TEXT("스킬")));
                 }
                 if (!Capture(World, TEXT("04c_Staff"))) return End();
                 return Advance(EStep::Fireball, ClickChoice(Screen, TEXT("SkillLinks"), TEXT("불덩이")));
@@ -435,10 +436,18 @@ namespace MainMenuPIE
                 if (!Click(Screen, TEXT("Play"))) return End();
                 return Advance(EStep::ReturnToItem, Click(Screen, TEXT("Previous")));
             }
+            if (Step == EStep::MonsterSkills) return Advance(EStep::SkillFilter, ClickChoice(Screen, TEXT("SubcategoryBar"), TEXT("몬스터 스킬")));
             if (Step == EStep::SkillFilter)
             {
-                if (!ClickChoice(Screen, TEXT("SubcategoryBar"), TEXT("이펙트 보기"))) return End();
                 UListView* List = CastChecked<UListView>(Screen->GetWidgetFromName(TEXT("List")));
+                if (!Test->TestTrue(TEXT("몬스터 스킬 목록 표시"), List->GetNumItems() > 0)) return End();
+                for (UObject* Object : List->GetListItems())
+                {
+                    const FEncyclopediaEntry& Skill = CastChecked<UEncyclopediaListItem>(Object)->Entry;
+                    if (!Test->TestFalse(TEXT("사용 몬스터와 표시명 확인"), Skill.MonsterId.IsNone() || Skill.Title.ToString().StartsWith(TEXT("Monster_")))) return End();
+                }
+                if (!Capture(World, TEXT("04e_MonsterSkills"))) return End();
+                if (!ClickChoice(Screen, TEXT("SubcategoryBar"), TEXT("이펙트 보기"))) return End();
                 for (UObject* Object : List->GetListItems())
                 {
                     if (!Test->TestTrue(TEXT("이펙트 필터"), CastChecked<UEncyclopediaListItem>(Object)->Entry.bHasVisual)) return End();

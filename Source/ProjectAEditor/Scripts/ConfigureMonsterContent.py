@@ -286,6 +286,7 @@ def skill_for(spec, montage, base, magic=False):
     factory.set_editor_property("data_asset_class", unreal.SkillDefinitionDataAsset)
     prefix = "DA_MonsterMagic_" if magic else "DA_Monster_"
     asset, writable = obtain(ROOT + "/Blueprint/DataAsset/Skills/Monsters/" + prefix + spec["id"], unreal.SkillDefinitionDataAsset, factory)
+    skill_id = "Monster_" + spec["id"] + ("Magic" if magic else "Attack")
     if writable:
         profile = HELPER.get_resolved_monster_skill(base)
         profile.set_editor_property("effect_tags", reference.get_editor_property("effect_tags"))
@@ -293,7 +294,7 @@ def skill_for(spec, montage, base, magic=False):
         profile.set_editor_property("windup_seconds", spec["windup"])
         profile.set_editor_property("power", power)
         profile.set_editor_property("mp_cost", reference.get_editor_property("mp_cost"))
-        asset.set_editor_property("skill_id", "Monster" + spec["id"] + ("Magic" if magic else "Attack"))
+        asset.set_editor_property("skill_id", skill_id)
         asset.set_editor_property("skill_name", spec.get("skill_name", spec["name"] + " 공격"))
         asset.set_editor_property("skill_description", spec.get("skill_description", "기본 근접 공격"))
         asset.set_editor_property("skill_icon", base.get_editor_property("skill_icon"))
@@ -302,6 +303,7 @@ def skill_for(spec, montage, base, magic=False):
         asset.set_editor_property("use_round_definition", True)
         asset.set_editor_property("round_definition", profile)
         save(asset)
+    require(str(asset.get_editor_property("skill_id")) == skill_id, "몬스터 스킬 ID 불일치 " + skill_id)
     require(HELPER.validate_monster_skill(asset), "Invalid GAS skill contract")
     for field in ("skill_name", "skill_description"):
         if field in spec:
