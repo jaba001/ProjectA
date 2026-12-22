@@ -23,6 +23,7 @@
 #include "Grid/Combat/CombatGridTile.h"
 #include "GroomBindingAsset.h"
 #include "GroomComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Profession/ProfessionBase.h"
 #include "Profession/WarriorProfession.h"
@@ -637,10 +638,18 @@ bool FClothesCustomizationTest::RunTest(const FString& Parameters)
         }
         return Count;
     };
+    // A tone away from the material default proves exposed skin follows the selection.
+    // 재질 기본값과 다른 피부색으로 드러난 피부가 선택을 따르는지 확인합니다.
+    const FMaterialParameterInfo AtlasInfo(TEXT("AtlasSelector"));
+    const FCharacterStyleColor* Tone = Catalog->SkinTones.FindByPredicate([&AtlasInfo](const FCharacterStyleColor& Candidate) { return Candidate.ScalarParameters.FindRef(AtlasInfo.Name) > 0.f; });
+    if (!TestNotNull(TEXT("피부색 선택지"), Tone)) return false;
+    const float SelectedAtlas = Tone->ScalarParameters.FindRef(AtlasInfo.Name);
+    bool bBareArms = false;
     for (const FCharacterAppearanceBodyVariant& Body : Catalog->BodyVariants)
     {
         FCharacterAppearanceSelection Selection;
         Selection.BodyId = Body.BodyId;
+        Selection.SkinToneId = Tone->Id;
         TArray<FCharacterStyleOption> Choices;
         Catalog->GetStyleOptions(Selection, TEXT("Clothes"), Choices);
         if (!TestTrue(TEXT("기본값은 체형의 기본 복장"), Choices.Num() == Body.Clothes.Num() + 1
@@ -664,11 +673,20 @@ bool FClothesCustomizationTest::RunTest(const FString& Parameters)
                 const FSoftObjectPath Asset = Layer.Mesh.ToSoftObjectPath();
                 TestEqual(TEXT("복장 레이어를 한 개씩 표시"), VisibleCount(Asset), 1);
                 if (!Layer.bMaterialOnAllSlots) continue;
+                const UMaterialInterface* Base = Layer.Material.Get();
                 for (const USkeletalMeshComponent* Part : TInlineComponentArray<USkeletalMeshComponent*>(Unit))
                 {
                     for (int32 Slot = 0; FSoftObjectPath(Part->GetSkeletalMeshAsset()) == Asset && Slot < Part->GetNumMaterials(); ++Slot)
                     {
-                        TestTrue(TEXT("언더레이어의 모든 슬롯에 지정한 재질 적용"), Part->GetMaterial(Slot) == Layer.Material.Get());
+                        const UMaterialInterface* Material = Part->GetMaterial(Slot);
+                        const UMaterialInstanceDynamic* Dynamic = Cast<UMaterialInstanceDynamic>(Material);
+                        TestTrue(TEXT("언더레이어의 모든 슬롯에 지정한 재질 적용"), Base && (Dynamic ? Dynamic->Parent.Get() : Material) == Base);
+                        if (!Layer.bUseSkinTone || !Base) continue;
+                        float Atlas = -1.f;
+                        float DefaultAtlas = -1.f;
+                        TestTrue(TEXT("드러난 팔에 선택한 피부색 적용"), Material->GetScalarParameterValue(AtlasInfo, Atlas) && Atlas == SelectedAtlas
+                            && Base->GetScalarParameterValue(AtlasInfo, DefaultAtlas) && DefaultAtlas != SelectedAtlas);
+                        bBareArms = true;
                     }
                 }
             }
@@ -685,7 +703,7 @@ bool FClothesCustomizationTest::RunTest(const FString& Parameters)
             TestEqual(TEXT("몸통 장비만 표시한다"), VisibleCount(Equipped.Asset), 1);
             for (const FCharacterStyleMesh& Layer : Clothes.Layers)
             {
-                if (Layer.Mesh.ToSoftObjectPath() != Equipped.Asset) TestEqual(TEXT("몸통 장비가 상의와 언더레이어를 가린다"), VisibleCount(Layer.Mesh.ToSoftObjectPath()), Layer.HiddenBySlot == BodySlot ? 0 : 1);
+                if (Layer.Mesh.ToSoftObjectPath() != Equipped.Asset) TestEqual(TEXT("몸통 장비가 상의와 맨팔 피부를 가린다"), VisibleCount(Layer.Mesh.ToSoftObjectPath()), Layer.HiddenBySlot == BodySlot ? 0 : 1);
             }
             if (!Unit->CharacterEquipment->SetEquipment(true, {})) return false;
             for (const FCharacterStyleMesh& Layer : Clothes.Layers) TestEqual(TEXT("장비를 벗으면 선택한 복장 복원"), VisibleCount(Layer.Mesh.ToSoftObjectPath()), 1);
@@ -694,6 +712,7 @@ bool FClothesCustomizationTest::RunTest(const FString& Parameters)
         if (!Unit->CharacterAppearance->SetAppearance(Catalog, Selection)) return false;
         for (const FCharacterStyleMesh& Layer : Body.BaseLayers) TestEqual(TEXT("선택을 비우면 기본 복장 복원"), VisibleCount(Layer.Mesh.ToSoftObjectPath()), 1);
     }
+    TestTrue(TEXT("반소매 복장은 피부색 맨팔을 표시한다"), bBareArms);
     return true;
 }
 

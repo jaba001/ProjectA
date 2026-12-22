@@ -58,6 +58,11 @@ struct PROJECTA_API FCharacterStyleMesh
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
     bool bMaterialOnAllSlots = false;
 
+    // Skin exposed by clothes follows the selected skin tone, as the face does.
+    // 옷 밖으로 드러나는 피부는 얼굴처럼 선택한 피부색을 따릅니다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+    bool bUseSkinTone = false;
+
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
     FGameplayTag HiddenBySlot;
 

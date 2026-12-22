@@ -267,6 +267,7 @@ bool UCharacterAppearanceComponent::ApplyAppearance(bool bSelectionValidated)
         bool bStyleLayer = false;
         bool bHeadPart = false;
         bool bMaterialOnAllSlots = false;
+        bool bUseSkinTone = false;
         FTransform HeadFit = FTransform::Identity;
     };
     FGameplayTagContainer HiddenParts;
@@ -281,6 +282,7 @@ bool UCharacterAppearanceComponent::ApplyAppearance(bool bSelectionValidated)
         Plan.MeshReference = Part.Mesh;
         if (!Part.Material.IsNull()) Plan.MaterialReferences.Add(Part.Material);
         Plan.bMaterialOnAllSlots = Part.bMaterialOnAllSlots && !Part.Material.IsNull();
+        Plan.bUseSkinTone = Part.bUseSkinTone;
         Plan.Color = Color;
         Plan.HiddenBySlot = Part.HiddenBySlot;
         Plan.HeadFit = Part.HeadFit;
@@ -414,7 +416,10 @@ bool UCharacterAppearanceComponent::ApplyAppearance(bool bSelectionValidated)
         {
             Follower->SetMaterial(MaterialIndex, Plan.Materials[Plan.bMaterialOnAllSlots ? 0 : MaterialIndex]);
         }
-        if (Plan.Color) Plan.Color->ApplyTo(*Follower);
+        // Skin shown under clothes shares the face's tone without becoming a head part.
+        // 옷 아래로 보이는 피부는 머리 파츠로 취급하지 않고 얼굴과 같은 피부색만 적용합니다.
+        const FCharacterStyleColor* Tone = Plan.Color ? Plan.Color : (Plan.bUseSkinTone ? Skin : nullptr);
+        if (Tone) Tone->ApplyTo(*Follower);
         if (Plan.bStyleLayer) StyleLayers.Add(Follower, Plan.HiddenBySlot);
         Follower->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Follower->SetGenerateOverlapEvents(false);
