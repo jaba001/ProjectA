@@ -92,22 +92,18 @@ private:
     TSharedPtr<class ISceneViewExtension, ESPMode::ThreadSafe> PreviewViewExtension;
 
     USceneComponent* GetSlotAnchor(int32 SlotIndex) const;
-    void InvalidateOverviewCameraFit();
+    void RefreshOverviewCamera();
     void RefreshPreviewFocus();
 
     // Retain the authored level camera as the basis for each overview refit.
     // 전체 보기 재조정의 기준으로 레벨에서 작성한 원래 카메라를 유지합니다.
     FTransform OverviewCameraTransform;
     float OverviewFieldOfView = 90.0f;
-    double OverviewCameraDistanceScale = 1.0;
     FIntPoint PreviewViewportSize = FIntPoint::ZeroValue;
-    bool bOverviewCameraFitInvalidated = true;
 
     int32 FocusedSlot = INDEX_NONE;
     float SubjectDistance = 0.0f;
     bool bFaceZoom = false;
-    FTransform UnfocusedCameraTransform;
-    float UnfocusedFieldOfView = 90.0f;
     float FocusedYawOffset = 0.0f;
     TArray<FQuat> PreviewBaseRotations;
 

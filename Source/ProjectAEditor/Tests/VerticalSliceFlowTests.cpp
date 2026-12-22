@@ -293,10 +293,27 @@ public:
                 {
                     if (PreviewCaptureStage == 0)
                     {
-                        for (int32 Index = 0; Index < 4; ++Index)
+                        if (!bFlowOnly)
                         {
+                            if (!WaitForPreviewCamera(Menu, World)) return false;
+                            if (NextPreviewSlot == 0)
+                            {
+                                EmptyPartyCamera = FTransform(PreviousPreviewCameraRotation, PreviousPreviewCameraLocation);
+                                EmptyPartyFOV = PreviousPreviewCameraFOV;
+                                if (!Capture(TEXT("00-EmptyParty.png"))) return true;
+                            }
+                            else if (!CheckPartyFraming()) return true;
+                        }
+                        while (NextPreviewSlot < FCharacterPartyDraft::Capacity)
+                        {
+                            const int32 Index = NextPreviewSlot++;
                             Cast<UButton>(Creation->GetWidgetFromName(FName(*FString::Printf(TEXT("Button_Slot%d_Create"), Index))))->OnClicked.Broadcast();
                             if (!VerifyCreatedSlot(Test, Creation, Index)) return true;
+                            if (!bFlowOnly)
+                            {
+                                ResetPreviewCameraObservation();
+                                return false;
+                            }
                         }
                         PreviewCaptureStage = 1;
                         ProfessionPanelTime = FPlatformTime::Seconds();
@@ -368,9 +385,15 @@ public:
                         Test->TestNull(TEXT("Deleting the slot removes its animated preview actor."), Menu->GetPreviewStage()->GetPreviewActorForSlot(Index));
                     }
                     PreviewCaptureStage = 3;
+                    ResetPreviewCameraObservation();
                 }
                 if (!bBodyDraftPrepared)
                 {
+                    if (!bFlowOnly)
+                    {
+                        if (!WaitForPreviewCamera(Menu, World)) return false;
+                        if (!CheckPartyFraming()) return true;
+                    }
                     CreateButton->OnClicked.Broadcast();
                     if (!VerifyCreatedSlot(Test, Creation, 0)) return true;
                     bBodyDraftPrepared = true;
@@ -444,7 +467,7 @@ public:
             if (!bFlowOnly)
             {
                 UCameraComponent* Camera = Menu->GetPreviewStage()->FindComponentByClass<UCameraComponent>();
-                if (!Require(Camera && Menu->PlayerCameraManager->GetCameraLocation().Equals(Camera->GetComponentLocation(), 0.1f) && Menu->PlayerCameraManager->GetCameraRotation().Equals(Camera->GetComponentRotation(), 0.05f) && FMath::IsNearlyEqual(Menu->PlayerCameraManager->GetFOVAngle(), Camera->FieldOfView, 0.01f) && FMath::IsNearlyEqual(Camera->FieldOfView, PartyFOVBeforeDetails, 0.01f) && FMath::IsNearlyEqual(Camera->FieldOfView, 90.f, 0.01f), TEXT("The actual player camera cache converges to the current native overview camera and its original 90-degree overview field of view after detail closure and bounds refitting."))) return true;
+                if (!Require(Camera && Menu->PlayerCameraManager->GetCameraLocation().Equals(Camera->GetComponentLocation(), 0.1f) && Menu->PlayerCameraManager->GetCameraRotation().Equals(Camera->GetComponentRotation(), 0.05f) && FMath::IsNearlyEqual(Menu->PlayerCameraManager->GetFOVAngle(), Camera->FieldOfView, 0.01f) && FMath::IsNearlyEqual(Camera->FieldOfView, PartyFOVBeforeDetails, 0.01f) && FMath::IsNearlyEqual(Camera->FieldOfView, 90.f, 0.01f), TEXT("The actual player camera cache converges to the current native overview camera and its original 90-degree overview field of view after detail closure."))) return true;
                 Test->AddInfo(FString::Printf(TEXT("Detail close camera convergence: original=%s current=%s actual=%s originalFOV=%.3f currentFOV=%.3f actualFOV=%.3f stableFrames=%d stableWorldSeconds=%.3f."), *PartyCameraBeforeDetails.GetLocation().ToString(), *Camera->GetComponentLocation().ToString(), *Menu->PlayerCameraManager->GetCameraLocation().ToString(), PartyFOVBeforeDetails, Camera->FieldOfView, Menu->PlayerCameraManager->GetFOVAngle(), PreviewCameraStableFrames, World->GetTimeSeconds() - PreviewCameraStableWorldStart));
                 if (!ReviewPartyBounds(Menu, World, FIntPoint(1280, 720), TEXT("details-closed")) || !Capture(TEXT("00-PartyAfterDetails.png"))) return true;
             }
@@ -1159,6 +1182,13 @@ private:
         return false;
     }
 
+    bool CheckPartyFraming()
+    {
+        const FTransform Current(PreviousPreviewCameraRotation, PreviousPreviewCameraLocation);
+        const bool bUnchanged = Current.Equals(EmptyPartyCamera, 0.1) && FMath::IsNearlyEqual(PreviousPreviewCameraFOV, EmptyPartyFOV, 0.01f);
+        return Require(bUnchanged, TEXT("Creating or deleting party members preserves the empty party camera and field of view."));
+    }
+
     void ResetPreviewCameraObservation()
     {
         bPreviewCameraObserved = false;
@@ -1293,6 +1323,9 @@ private:
     bool bFlowOnly = false;
     bool bProfessionPanelTested = false;
     int32 PreviewCaptureStage = 0;
+    int32 NextPreviewSlot = 0;
+    FTransform EmptyPartyCamera;
+    float EmptyPartyFOV = 0.f;
     bool bProfessionCaptured = false;
     bool bProfessionDetailsClosed = false;
     bool bBodyDraftPrepared = false;

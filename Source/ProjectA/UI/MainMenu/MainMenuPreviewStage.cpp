@@ -6,7 +6,6 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
-#include "Camera/PlayerCameraManager.h"
 #include "Unit/CharacterPreviewViewExtension.h"
 #include "Unit/CharacterAppearanceComponent.h"
 #include "Unit/CharacterEquipmentComponent.h"
@@ -68,82 +67,57 @@ void AMainMenuPreviewStage::BeginPlay()
     PreviewViewExtension = FSceneViewExtensions::NewExtension<FCharacterPreviewViewExtension>(*this);
     OverviewCameraTransform = PreviewCamera->GetComponentTransform();
     OverviewFieldOfView = PreviewCamera->FieldOfView;
-    UnfocusedCameraTransform = OverviewCameraTransform;
-    UnfocusedFieldOfView = OverviewFieldOfView;
-    InvalidateOverviewCameraFit();
+    RefreshOverviewCamera();
 }
 
 void AMainMenuPreviewStage::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    APlayerController* Controller = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
-    if (!Controller || Controller->GetViewTarget() != this || !Controller->PlayerCameraManager) return;
-    int32 Width = 0;
-    int32 Height = 0;
-    Controller->GetViewportSize(Width, Height);
-    if (Width <= 0 || Height <= 0) return;
-    const FIntPoint ViewportSize(Width, Height);
-    const bool bViewportChanged = PreviewViewportSize != ViewportSize;
-    if (bViewportChanged)
+    APlayerController* Controller = GetWorld()->GetFirstPlayerController();
+    if (!Controller || Controller->GetViewTarget() != this) return;
+    FIntPoint Size;
+    Controller->GetViewportSize(Size.X, Size.Y);
+    if (Size.X <= 0 || Size.Y <= 0 || Size == PreviewViewportSize) return;
+    PreviewViewportSize = Size;
+    if (FocusedSlot == INDEX_NONE) RefreshOverviewCamera();
+    else RefreshPreviewFocus();
+}
+
+void AMainMenuPreviewStage::RefreshOverviewCamera()
+{
+    // Reserve the same space for every slot, even before any characters are created.
+    // 캐릭터를 생성하기 전부터 모든 슬롯에 같은 공간을 확보합니다.
+    constexpr double SlotHalfWidth = 100.0;
+    constexpr double FrameWidthFraction = 0.8;
+    const double Aspect = PreviewViewportSize.Y > 0 ? static_cast<double>(PreviewViewportSize.X) / PreviewViewportSize.Y : PreviewCamera->AspectRatio;
+    const double HalfWidthPerDepth = FMath::Tan(FMath::DegreesToRadians(OverviewFieldOfView * 0.5)) * Aspect / PreviewCamera->AspectRatio;
+    double Pullback = 0.0;
+    for (int32 Index = 0; Index < MainMenuPreviewStageConstants::SlotCount; ++Index)
     {
-        PreviewViewportSize = ViewportSize;
-        InvalidateOverviewCameraFit();
+        const FVector SlotCenter = GetSlotAnchor(Index)->GetComponentLocation() + GetActorUpVector() * 90.0;
+        const FVector Local = OverviewCameraTransform.InverseTransformPositionNoScale(SlotCenter);
+        const double RequiredDepth = (FMath::Abs(Local.Y) + SlotHalfWidth) / (FrameWidthFraction * HalfWidthPerDepth);
+        Pullback = FMath::Max(Pullback, RequiredDepth - Local.X);
     }
-    if (FocusedSlot != INDEX_NONE)
-    {
-        if (bViewportChanged) RefreshPreviewFocus();
-        return;
-    }
-    if (bOverviewCameraFitInvalidated)
-    {
-        // Start a refit from the authored camera and wait for its actual cached view before projecting bounds.
-        // 작성된 카메라에서 재조정을 시작하고 실제 캐시 시점이 반영된 뒤 몸체 경계를 투영합니다.
-        PreviewCamera->SetWorldTransform(OverviewCameraTransform);
-        PreviewCamera->SetFieldOfView(OverviewFieldOfView);
-        OverviewCameraDistanceScale = 1.0;
-        bOverviewCameraFitInvalidated = false;
-        return;
-    }
-    if (!Controller->PlayerCameraManager->GetCameraLocation().Equals(PreviewCamera->GetComponentLocation(), 0.1f) || !Controller->PlayerCameraManager->GetCameraRotation().Equals(PreviewCamera->GetComponentRotation(), 0.1f) || !FMath::IsNearlyEqual(Controller->PlayerCameraManager->GetFOVAngle(), PreviewCamera->FieldOfView, 0.1f)) return;
-    double RequiredScale = 1.0;
-    for (AActor* Actor : SpawnedPreviewActors)
-    {
-        const USkeletalMeshComponent* Mesh = IsValid(Actor) ? Actor->FindComponentByClass<USkeletalMeshComponent>() : nullptr;
-        if (!Mesh || Mesh->Bounds.BoxExtent.IsNearlyZero()) continue;
-        for (int32 Corner = 0; Corner < 8; ++Corner)
-        {
-            const FVector Point = Mesh->Bounds.Origin + Mesh->Bounds.BoxExtent * FVector((Corner & 1) ? 1.0 : -1.0, (Corner & 2) ? 1.0 : -1.0, (Corner & 4) ? 1.0 : -1.0);
-            FVector2D Screen;
-            if (!Controller->ProjectWorldLocationToScreen(Point, Screen, true)) continue;
-            RequiredScale = FMath::Max(RequiredScale, FMath::Abs(Screen.X - Width * 0.5) / (Width * 0.4));
-        }
-    }
-    if (RequiredScale <= 1.005) return;
-    // Fit all four bodies inside the party cards' horizontal margins using the actual viewport projection.
-    // 실제 뷰포트 투영을 사용하여 네 몸체가 파티 카드의 수평 여백 안에 들어오도록 맞춥니다.
-    const FVector Center = (Slot0Anchor->GetComponentLocation() + Slot3Anchor->GetComponentLocation()) * 0.5 + GetActorUpVector() * 90.0;
-    OverviewCameraDistanceScale *= RequiredScale;
-    PreviewCamera->SetWorldLocation(Center + (OverviewCameraTransform.GetLocation() - Center) * OverviewCameraDistanceScale);
+    FTransform Camera = OverviewCameraTransform;
+    Camera.AddToTranslation(-Camera.GetUnitAxis(EAxis::X) * Pullback);
+    PreviewCamera->SetWorldTransform(Camera);
+    PreviewCamera->SetFieldOfView(OverviewFieldOfView);
 }
 
 void AMainMenuPreviewStage::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 {
     Super::CalcCamera(DeltaTime, OutResult);
+    OutResult.AspectRatioAxisConstraint = AspectRatio_MaintainYFOV;
     if (!GetPreviewActorForSlot(FocusedSlot) || SubjectDistance <= 0.0f) return;
 
     // Override only the current view so the party overview retains the camera's authored settings.
     // 현재 시점에만 적용해 파티 편성으로 돌아가면 카메라의 원래 설정을 사용합니다.
-    OutResult.AspectRatioAxisConstraint = AspectRatio_MaintainYFOV;
     FPostProcessSettings& Settings = OutResult.PostProcessSettings;
     Settings.bOverride_DepthOfFieldFocalDistance = true;
     Settings.DepthOfFieldFocalDistance = SubjectDistance;
     Settings.bOverride_DepthOfFieldFstop = true;
     Settings.DepthOfFieldFstop = bFaceZoom ? PortraitFStop : BodyFStop;
-}
-
-void AMainMenuPreviewStage::InvalidateOverviewCameraFit()
-{
-    bOverviewCameraFitInvalidated = true;
 }
 
 void AMainMenuPreviewStage::SetPreviewActorForSlot(int32 SlotIndex, FName ClassId)
@@ -185,7 +159,6 @@ void AMainMenuPreviewStage::SetPreviewActorForSlot(int32 SlotIndex, FName ClassI
     PreviewActor->AttachToComponent(SlotAnchor, FAttachmentTransformRules::KeepWorldTransform);
     SpawnedPreviewActors[SlotIndex] = PreviewActor;
     if (const USceneComponent* PreviewRoot = PreviewActor->GetRootComponent()) PreviewBaseRotations[SlotIndex] = PreviewRoot->GetRelativeTransform().GetRotation();
-    InvalidateOverviewCameraFit();
     RefreshPreviewFocus();
     UE_LOG(LogProjectA, Log, TEXT("[MainMenuPreviewStage] Preview actor updated. SlotIndex: %d, ClassId: %s"), SlotIndex, *ClassId.ToString());
 }
@@ -204,7 +177,6 @@ void AMainMenuPreviewStage::ClearPreviewActorForSlot(int32 SlotIndex)
     }
     SpawnedPreviewActors[SlotIndex] = nullptr;
     PreviewBaseRotations[SlotIndex] = FQuat::Identity;
-    InvalidateOverviewCameraFit();
 }
 
 void AMainMenuPreviewStage::ClearAllPreviewActors()
@@ -235,7 +207,6 @@ bool AMainMenuPreviewStage::SetPreviewAppearance(int32 SlotIndex, UCharacterAppe
     if (bApplied && Equipment
         && Equipment->HasEquipmentLoadout()) bApplied = Equipment->SetEquipment(false, {});
     if (bApplied && PreviewActor->GetRootComponent()) PreviewBaseRotations[SlotIndex] = PreviewActor->GetRootComponent()->GetRelativeTransform().GetRotation();
-    if (bApplied) InvalidateOverviewCameraFit();
     if (FocusedSlot == SlotIndex)
     {
         if (bFaceZoom) PreviewActor->PrestreamTextures(3.f, true);
@@ -247,11 +218,6 @@ bool AMainMenuPreviewStage::SetPreviewAppearance(int32 SlotIndex, UCharacterAppe
 void AMainMenuPreviewStage::SetFocusedPreviewSlot(int32 SlotIndex)
 {
     if (!GetPreviewActorForSlot(SlotIndex)) return;
-    if (FocusedSlot == INDEX_NONE)
-    {
-        UnfocusedCameraTransform = PreviewCamera->GetComponentTransform();
-        UnfocusedFieldOfView = PreviewCamera->FieldOfView;
-    }
     if (FocusedSlot != SlotIndex) bFaceZoom = false;
     FocusedSlot = SlotIndex;
     FocusedYawOffset = 0.0f;
@@ -289,7 +255,7 @@ void AMainMenuPreviewStage::RefreshPreviewFocus()
     int32 Height = 1080;
     if (APlayerController* Controller = GetWorld()->GetFirstPlayerController()) Controller->GetViewportSize(Width, Height);
     const float Aspect = Height > 0 && Width > 0 ? static_cast<float>(Width) / Height : 16.0f / 9.0f;
-    const FRotator Rotation(0.0f, UnfocusedCameraTransform.Rotator().Yaw, 0.0f);
+    const FRotator Rotation(0.0f, OverviewCameraTransform.Rotator().Yaw, 0.0f);
     const FVector Forward = Rotation.Vector();
     const FVector Right = FRotationMatrix(Rotation).GetUnitAxis(EAxis::Y);
     const float HorizontalTangent = FMath::Tan(FMath::DegreesToRadians(MainMenuPreviewStageConstants::FocusedFieldOfView * 0.5f));
@@ -319,8 +285,7 @@ void AMainMenuPreviewStage::ClearPreviewFocus()
             Actor->SetActorRelativeRotation(PreviewBaseRotations[Index]);
         }
     }
-    PreviewCamera->SetWorldTransform(UnfocusedCameraTransform);
-    PreviewCamera->SetFieldOfView(UnfocusedFieldOfView);
+    RefreshOverviewCamera();
     bFaceZoom = false;
     FocusedSlot = INDEX_NONE;
     FocusedYawOffset = 0.0f;
