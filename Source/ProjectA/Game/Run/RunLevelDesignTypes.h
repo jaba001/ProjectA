@@ -35,6 +35,12 @@ struct PROJECTA_API FRunMonsterDefinition
     // 이전 저장에는 기본 공격만 있습니다. 고정 편성마다 장착 순서를 유지합니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame)
     FSoftObjectPath ExtraSkill;
+    // Older encounters had no direct damage bonus. Keep that value when loading a frozen roster.
+    // 이전 전투에는 직접 피해 보너스가 없었으므로 저장된 편성을 불러올 때 0을 유지합니다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame)
+    float Strength = 0.f;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame)
+    float Intelligence = 0.f;
 
     TArray<FSoftObjectPath> SkillPaths() const;
     bool ResolveSkills(TArray<TObjectPtr<USkillDefinitionDataAsset>>& OutSkills, FText& OutError) const;
@@ -111,6 +117,10 @@ struct PROJECTA_API FRunLevelDesignState
     // 소유권 검증에는 실제 인원을 유지합니다. 이전 저장 검증과 진행 중인 전투 복구에만 기존 편성이 필요합니다.
     UPROPERTY(SaveGame)
     bool bFixedPartyBalance = false;
+    // Old runs freeze explicit MP independently of Intelligence.
+    // 이전 런의 최대 MP는 지능과 무관하게 저장된 값을 유지합니다.
+    UPROPERTY(SaveGame)
+    bool bUsesMonsterIntelligenceMP = false;
 
     static constexpr int32 FullPartySize = 4;
     int32 GetBalanceSize() const { return bFixedPartyBalance ? FullPartySize : PartySize; }

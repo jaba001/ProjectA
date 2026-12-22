@@ -145,7 +145,9 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
         {
             return false;
         }
-        if (!UnitDataRules::IsValidSpeed(Unit.Speed))
+        if (!UnitDataRules::IsValidSpeed(Unit.Speed)
+            || !UnitDataRules::IsValidAttribute(Unit.Strength)
+            || !UnitDataRules::IsValidAttribute(Unit.Intelligence))
         {
             return false;
         }

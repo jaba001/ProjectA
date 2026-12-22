@@ -1661,7 +1661,6 @@ void ACombatRoundCoordinator::FinishAction(int32 Index, bool bFailed, const FTex
     Entry.ActionPhase = ECombatRoundActionPhase::Cancelled;
     if (!IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive()) return;
     const FCombatRoundSkill* Skill = Action.PreparedVariant.IsSet() ? &*Action.PreparedVariant : FindCommandSkill(Entry.Command);
-    if (Action.bReleased && Entry.bEnemy) Entry.LastReleasedSkillId = Entry.Command.SkillId;
     if (bFailed && !Action.bReleased) Entry.Unit->SetRoundCastMontage(nullptr);
     Entry.Unit->SetRoundMovementVelocity(FVector::ZeroVector);
     Entry.Unit->ForceNetUpdate();

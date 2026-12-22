@@ -5,6 +5,33 @@
 #include "Game/Run/RunEquipmentTypes.h"
 #include "Game/Run/RunWeaponActives.h"
 
+bool UCombatCheckpointLibrary::IsLegacyMonsterSpell(const FCombatCheckpointData& Checkpoint, const FCombatCheckpointUnit& Unit, const FCombatCheckpointRoundPlan& Plan, int32 MPCost)
+{
+    // Only old manual PvE plans could save an armed, zero-MP monster's free spell before resolution.
+    // 소모 MP 도입 전 수동 PvE의 준비 완료 계획에만 최대 MP 0인 몬스터의 무료 주문이 저장될 수 있습니다.
+    if (Checkpoint.SchemaVersion != CurrentSchemaVersion
+        || Checkpoint.Report.bAutoBattle
+        || Checkpoint.bHasOpponentSnapshot
+        || Unit.Team != ETeam::Enemy
+        || Unit.bDead
+        || Unit.MaxMP != 0
+        || Unit.MP != 0
+        || Unit.Skills.Num() != 2
+        || !Plan.bReady
+        || Plan.Command.bHasTargetLocation
+        || Plan.Command.TargetUnitId == INDEX_NONE
+        || MPCost != 1) return false;
+    FString Id = Plan.Command.SkillId.ToString();
+    if (!Id.RemoveFromStart(TEXT("SkillDefinitionDataAsset:DA_MonsterMagic_")) || Id.IsEmpty()) return false;
+    if (Unit.UnitClass.GetAssetName() != TEXT("BP_Monster_") + Id + TEXT("_C")) return false;
+    const auto Equipped = [&Unit, &Id](const TCHAR* Prefix)
+    {
+        const FString Name = Prefix + Id;
+        return Unit.Skills.Contains(FSoftObjectPath(TEXT("/Game/User_JeHoon/Blueprint/DataAsset/Skills/Monsters/") + Name + TEXT(".") + Name));
+    };
+    return Equipped(TEXT("DA_Monster_")) && Equipped(TEXT("DA_MonsterMagic_"));
+}
+
 bool CombatPlanValidation::ValidateCheckpointPlans(const FCombatCheckpointData& Checkpoint, FText& OutError, const FRunWeaponSkillRulesState* WeaponSkillRules,
     const TMap<int32, TArray<FRunEquipmentVisual>>* ActiveEquipment)
 {
@@ -51,6 +78,9 @@ bool CombatPlanValidation::ValidateCheckpointPlans(const FCombatCheckpointData& 
                 if (!SkillError.IsEmpty()) OutError = SkillError;
                 return false;
             }
+            // Cover only the new cost in this validation copy. The original command must still pass all other checks.
+            // 검증용 사본에만 새 비용을 반영하고 원래 명령의 대상과 소유권 등 나머지 조건은 그대로 검사합니다.
+            if (Skill.SkillId == Unit.Command.SkillId && UCombatCheckpointLibrary::IsLegacyMonsterSpell(Checkpoint, *Saved, Plan, Skill.MPCost)) Unit.MP = Skill.MPCost;
             Unit.SkillIds.Add(Skill.SkillId);
             if (!FindSkill(State, Skill.SkillId)) State.Skills.Add(MoveTemp(Skill));
         }

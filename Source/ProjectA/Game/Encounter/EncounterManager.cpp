@@ -1111,7 +1111,7 @@ bool AEncounterManager::SpawnEnemy(const FSpawnPlan& Plan, int32 Index, const FA
         const FRunMonsterDefinition& Monster = Plan.Roster[Index];
         TArray<TObjectPtr<USkillDefinitionDataAsset>> EnemySkills;
         for (const auto& Skill : Plan.MonsterSkills[Index]) EnemySkills.Add(Skill.Get());
-        if (!Unit->ConfigureProfession(Monster.MaxHP, Monster.MaxMP, EnemySkills, Monster.Speed))
+        if (!Unit->ConfigureProfession(Monster.MaxHP, Monster.MaxMP, EnemySkills, Monster.Speed, Monster.Strength, Monster.Intelligence))
         {
             FlowMessage = NSLOCTEXT("RunLevelDesign", "MonsterConfiguration", "저장된 몬스터 능력치와 원본 스킬을 적용하지 못했습니다.");
             return false;

@@ -278,6 +278,9 @@ def skill_for(spec, montage, base, magic=False):
         require(tags.import_text("(GameplayTags=(" + ",".join('(TagName="' + name + '")' for name in names) + "))"), "Effect tag import failed")
         require(sorted(re.findall(tag_pattern, tags.export_text())) == sorted(names), "Unregistered monster effect tag: " + spec["id"])
         reference.set_editor_property("effect_tags", tags)
+    if magic:
+        require(spec["mp_cost"] > 0, "주문 MP 소모량이 없습니다. " + spec["id"])
+        reference.set_editor_property("mp_cost", spec["mp_cost"])
     power = spec.get("power", reference.get_editor_property("power"))
     factory = unreal.DataAssetFactory()
     factory.set_editor_property("data_asset_class", unreal.SkillDefinitionDataAsset)
@@ -289,6 +292,7 @@ def skill_for(spec, montage, base, magic=False):
         profile.set_editor_property("cast_montage", montage)
         profile.set_editor_property("windup_seconds", spec["windup"])
         profile.set_editor_property("power", power)
+        profile.set_editor_property("mp_cost", reference.get_editor_property("mp_cost"))
         asset.set_editor_property("skill_id", "Monster" + spec["id"] + ("Magic" if magic else "Attack"))
         asset.set_editor_property("skill_name", spec.get("skill_name", spec["name"] + " 공격"))
         asset.set_editor_property("skill_description", spec.get("skill_description", "기본 근접 공격"))
@@ -317,12 +321,15 @@ def skill_for(spec, montage, base, magic=False):
 def magic_for(spec, mesh, primary):
     magic = dict(spec["magic"], id=spec["id"], name=spec["name"])
     require(magic.get("skill_template"), "주문 템플릿이 없습니다. " + spec["id"])
-    montage = primary
+    if magic.get("retarget_from"):
+        from BakeMonsterMagicMotion import bake
+        bake(spec, VERIFY)
     if "sequence" in magic:
         # A separate cast must retain the same skeleton and stay in place. 별도 시전 모션도 본체의 골격을 사용하고 제자리에서 재생합니다.
         source = in_place(magic, load(magic["sequence"]))
         skeleton = mesh.get_editor_property("skeleton")
         check_sequence(source, skeleton)
+        require(source not in unreal.WarriorAssetLibrary.get_montage_animations(primary), "기본 공격 동작 중복 " + spec["id"])
         factory = unreal.AnimMontageFactory()
         factory.set_editor_property("target_skeleton", skeleton)
         factory.set_editor_property("source_animation", source)
@@ -335,6 +342,9 @@ def magic_for(spec, mesh, primary):
         require(HELPER.validate_monster_montage(montage, source), "잘못된 전용 시전 몽타주 " + spec["id"])
         if writable:
             save(montage)
+    else:
+        raise RuntimeError("전용 주문 동작이 없습니다. " + spec["id"])
+    require(montage != primary, "기본 공격과 동일한 시전 동작 " + spec["id"])
     require(0.0 < magic["windup"] < montage.get_play_length(), "시전 선딜을 확인하세요 " + spec["id"])
     return skill_for(magic, montage, None, magic=True)
 

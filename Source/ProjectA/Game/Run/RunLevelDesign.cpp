@@ -255,8 +255,15 @@ namespace
                 || !UnitDataRules::IsValidMaxHP(Monster.MaxHP)
                 || !UnitDataRules::IsValidMP(Monster.MaxMP, 0)
                 || !UnitDataRules::IsValidSpeed(Monster.Speed)
+                || !UnitDataRules::IsValidAttribute(Monster.Strength)
+                || !UnitDataRules::IsValidAttribute(Monster.Intelligence)
                 || !FMath::IsFinite(Monster.Weight)
                 || Monster.Weight < 0.0f) return false;
+            if (Policy.bUsesMonsterIntelligenceMP)
+            {
+                if (Monster.MaxMP != RunRecoveryRules::GetMaxMPValue(Monster.Intelligence)) return false;
+            }
+            else if (Monster.Strength != 0.f || Monster.Intelligence != 0.f) return false;
             for (const FGameplayTag Tag : Monster.Tags) if (!Tag.IsValid()) return false;
             Ids.Add(Monster.MonsterId);
             Classes.Add(Monster.UnitClass);
@@ -359,12 +366,17 @@ namespace
         return true;
     }
 
-    bool ParseStats(FString Text, TArray<FRunMonsterDefinition>& OutCatalog, FText& OutError)
+    bool ParseStats(FString Text, TArray<FRunMonsterDefinition>& OutCatalog, FText& OutError, bool* bOutUsesIntelligenceMP = nullptr)
     {
         const FCsvParser Parser(MoveTemp(Text));
         const FCsvParser::FRows& Rows = Parser.GetRows();
-        const TConstArrayView<const TCHAR*> Headers = RunLevelDesign::GetMonsterStatsHeaders();
-        if (Rows.Num() < 2 || Rows.Num() > MaximumLevelDesignCatalogSize + 1 || !ProjectACsv::HasExactHeader(Rows, Headers)) return false;
+        if (Rows.Num() < 2 || Rows.Num() > MaximumLevelDesignCatalogSize + 1) return false;
+        // Accept only the complete extended header or the original table ending at the note column.
+        // 확장된 전체 헤더와 비고 열로 끝나는 기존 표만 허용합니다.
+        const TConstArrayView<const TCHAR*> CurrentHeaders = RunLevelDesign::GetMonsterStatsHeaders();
+        const bool bHasAttributes = Rows[0].Num() == CurrentHeaders.Num();
+        const auto Headers = bHasAttributes ? CurrentHeaders : CurrentHeaders.Left(RunLevelDesign::MonsterStatsColumn::Note + 1);
+        if (!ProjectACsv::HasExactHeader(Rows, Headers)) return false;
         for (int32 RowIndex = 1; RowIndex < Rows.Num(); ++RowIndex)
         {
             const TArray<const TCHAR*>& Row = Rows[RowIndex];
@@ -389,12 +401,29 @@ namespace
             if (!ParseFloat(Row[RunLevelDesign::MonsterStatsColumn::MaxHP], Monster.MaxHP)) return RejectNumber(RunLevelDesign::MonsterStatsColumn::MaxHP);
             if (!ParseInt(Row[RunLevelDesign::MonsterStatsColumn::MaxMP], Monster.MaxMP)) return RejectNumber(RunLevelDesign::MonsterStatsColumn::MaxMP);
             if (!ParseFloat(Row[RunLevelDesign::MonsterStatsColumn::Speed], Monster.Speed)) return RejectNumber(RunLevelDesign::MonsterStatsColumn::Speed);
+            if (bHasAttributes)
+            {
+                const auto ParseAttribute = [&Row](int32 Column, float& Value)
+                {
+                    return ParseFloat(Row[Column], Value) && UnitDataRules::IsValidAttribute(Value);
+                };
+                if (!ParseAttribute(RunLevelDesign::MonsterStatsColumn::Strength, Monster.Strength)) return RejectNumber(RunLevelDesign::MonsterStatsColumn::Strength);
+                if (!ParseAttribute(RunLevelDesign::MonsterStatsColumn::Intelligence, Monster.Intelligence)) return RejectNumber(RunLevelDesign::MonsterStatsColumn::Intelligence);
+                const int32 ExpectedMP = RunRecoveryRules::GetMaxMPValue(Monster.Intelligence);
+                if (Monster.MaxMP != ExpectedMP)
+                {
+                    OutError = FText::Format(NSLOCTEXT("RunLevelDesign", "MonsterManaMismatch", "MONSTER_STATS.csv {0}행 '최대 MP'는 지능에 따라 {1}이어야 합니다."),
+                        FText::AsNumber(RowIndex + 1), FText::AsNumber(ExpectedMP));
+                    return false;
+                }
+            }
             if (!ParseFloat(Row[RunLevelDesign::MonsterStatsColumn::ReferenceDamage], ReferenceDamage)
                 || !UnitDataRules::IsValidAttribute(ReferenceDamage)) return RejectNumber(RunLevelDesign::MonsterStatsColumn::ReferenceDamage);
             if (!ParseFloat(Row[RunLevelDesign::MonsterStatsColumn::ReferenceWindup], ReferenceWindup)
                 || !UnitDataRules::IsValidAttribute(ReferenceWindup)) return RejectNumber(RunLevelDesign::MonsterStatsColumn::ReferenceWindup);
             OutCatalog.Add(MoveTemp(Monster));
         }
+        if (bOutUsesIntelligenceMP) *bOutUsesIntelligenceMP = bHasAttributes;
         return true;
     }
 
@@ -511,7 +540,7 @@ TConstArrayView<const TCHAR*> RunLevelDesign::GetMonsterStatsHeaders()
     static const TCHAR* const Headers[] =
     {
         TEXT("몬스터 ID"), TEXT("몬스터 이름"), TEXT("Blueprint 클래스 경로"), TEXT("분류 태그"), TEXT("최대 HP"), TEXT("최대 MP"), TEXT("속도"),
-        TEXT("스킬 경로"), TEXT("공격 피해(참고)"), TEXT("공격 선딜(초·참고)"), TEXT("비고")
+        TEXT("스킬 경로"), TEXT("공격 피해(참고)"), TEXT("공격 선딜(초·참고)"), TEXT("비고"), TEXT("힘"), TEXT("지능")
     };
     static_assert(UE_ARRAY_COUNT(Headers) == static_cast<SIZE_T>(RunLevelDesign::MonsterStatsColumn::Count), "MONSTER_STATS header count must match MonsterStatsColumn");
     return Headers;
@@ -568,7 +597,7 @@ bool RunLevelDesign::LoadFromStrings(FString Stats, FString Weights, FString Lev
     Candidate.LevelDesign.bFixedPartyBalance = true;
     Candidate.LevelDesign.MinimumEnemyCount = 2;
     Candidate.LevelDesign.SnapshotMirrorVersion = 2;
-    if (!ParseStats(MoveTemp(Stats), Candidate.LevelDesign.Catalog, OutError)
+    if (!ParseStats(MoveTemp(Stats), Candidate.LevelDesign.Catalog, OutError, &Candidate.LevelDesign.bUsesMonsterIntelligenceMP)
         || !ParseWeights(MoveTemp(Weights), Candidate.LevelDesign.Catalog, OutError)
         || !ParseLevels(MoveTemp(Levels), Candidate.LevelDesign.Rules, OutError)
         || !Build(Candidate, OutError)) return false;

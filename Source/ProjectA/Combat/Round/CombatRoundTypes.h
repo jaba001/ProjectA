@@ -609,11 +609,6 @@ struct PROJECTA_API FCombatRoundUnitView
     UPROPERTY(NotReplicated)
     float ActionTimeScale = 1.f;
 
-    // Keep the last release across planning resets and charge waits on the server.
-    // 서버에서 계획 초기화와 충전 대기를 거쳐도 마지막으로 발동한 스킬을 기억합니다.
-    UPROPERTY(NotReplicated)
-    FName LastReleasedSkillId = NAME_None;
-
     // Server diagnostics only; clients derive their display from phases and commands, so the text is not replicated.
     // 서버 진단 전용이며 클라이언트는 단계와 명령으로 표시를 만들므로 이 문구는 복제하지 않습니다.
     UPROPERTY(BlueprintReadOnly, NotReplicated)

@@ -35,6 +35,7 @@ bool FMonsterAttackMontageSkeletonTest::RunTest(const FString& Parameters)
         const USkeleton* Skeleton = Mesh && Mesh->GetSkeletalMeshAsset() ? Mesh->GetSkeletalMeshAsset()->GetSkeleton() : nullptr;
         if (!TestNotNull(*FString::Printf(TEXT("%s has a skeleton"), *Class->GetName()), Skeleton)) continue;
         TArray<FSoftObjectPath> Equipped;
+        const UAnimMontage* BasicAttack = nullptr;
         for (const USkillDefinitionDataAsset* SkillAsset : Unit->GetEquippedSkillDataAssets())
         {
             // Only dedicated monster attacks own a monster montage; shared player skills use per-unit overrides instead.
@@ -51,6 +52,8 @@ bool FMonsterAttackMontageSkeletonTest::RunTest(const FString& Parameters)
                 TestFalse(SkillAsset->GetName() + TEXT(" 힘 중복 보정 방지"), Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Melee));
             }
             const UAnimMontage* Montage = Unit->ResolveRoundCastMontage(Skill.CastMontage);
+            if (Equipped.Num() == 1) BasicAttack = Montage;
+            else TestTrue(SkillAsset->GetName() + TEXT(" 전용 시전 동작"), Montage != BasicAttack);
             if (!TestNotNull(*FString::Printf(TEXT("%s has an attack montage"), *SkillAsset->GetName()), Montage)) continue;
             TestEqual(*FString::Printf(TEXT("%s montage %s uses the unit skeleton"), *SkillAsset->GetName(), *Montage->GetName()), static_cast<const USkeleton*>(Montage->GetSkeleton()), Skeleton);
             TestTrue(*FString::Printf(TEXT("%s releases before its montage ends"), *SkillAsset->GetName()), Skill.WindupSeconds < Montage->GetPlayLength());

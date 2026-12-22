@@ -24,7 +24,13 @@ namespace
 
         virtual bool ShouldSkipProperty(const FProperty* Property) const override
         {
-            if (bSkipMinimumProperty && (Property->GetFName() == TEXT("MinimumEnemyCount") || Property->GetFName() == TEXT("ExtraSkill"))) return true;
+            if (bSkipMinimumProperty)
+            {
+                const FName Name = Property->GetFName();
+                if (Name == TEXT("MinimumEnemyCount") || Name == TEXT("bUsesMonsterIntelligenceMP")) return true;
+                if (Property->GetOwnerStruct() == FRunMonsterDefinition::StaticStruct()
+                    && (Name == TEXT("ExtraSkill") || Name == TEXT("Strength") || Name == TEXT("Intelligence"))) return true;
+            }
             return FObjectAndNameAsStringProxyArchive::ShouldSkipProperty(Property);
         }
 
@@ -330,6 +336,64 @@ bool FRunLevelDesignSelectionTest::RunTest(const FString& Parameters)
         for (int32 GroupIndex = 0; GroupIndex < DifferentSeed.Groups.Num(); ++GroupIndex) bSeedChangesRoster |= DifferentSeed.Groups[GroupIndex].EnemyClasses != SeedBaseline.Groups[GroupIndex].EnemyClasses;
     }
     TestTrue(TEXT("Distinct fixed seeds affect selection rather than being stored as unused metadata"), bSeedChangesRoster);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunMonsterCombatStatsTest, "ProjectA.Run.LevelDesign.MonsterCombatStats", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunMonsterCombatStatsTest::RunTest(const FString& Parameters)
+{
+    FLevelDesignCsvFixture Fixture;
+    FText Error;
+    FRunTargetState Previous = Fixture.EmptyTarget();
+    if (!TestTrue(TEXT("기존 11열 표를 읽는다"), Fixture.Load(Previous, 4, 821, Error))) return false;
+    for (const FRunMonsterDefinition& Monster : Previous.LevelDesign.Catalog)
+    {
+        TestTrue(TEXT("이전 몬스터의 직접 피해 보너스는 0이다"), Monster.Strength == 0.f && Monster.Intelligence == 0.f);
+    }
+    Fixture.Stats.ReplaceInline(TEXT(",비고\n"), TEXT(",비고,힘,지능\n"));
+    Fixture.Stats.ReplaceInline(TEXT(",90,2,5,"), TEXT(",90,120,5,"));
+    Fixture.Stats.ReplaceInline(TEXT(",fixture\n"), TEXT(",fixture,7.5,12\n"));
+    TStrongObjectPtr<URunSaveGame> Save(NewObject<URunSaveGame>());
+    Save->TargetRun = Fixture.EmptyTarget();
+    if (!TestTrue(TEXT("두 기본 능력치를 읽는다"), Fixture.Load(Save->TargetRun, 4, 821, Error))) return false;
+    TArray<uint8> Bytes;
+    if (!TestTrue(TEXT("새 몬스터 능력치를 저장한다"), UGameplayStatics::SaveGameToMemory(Save.Get(), Bytes))) return false;
+    TStrongObjectPtr<URunSaveGame> Restored(Cast<URunSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes)));
+    if (!TestTrue(TEXT("기본 능력치를 표 없이 복원한다"), Restored.IsValid() && RunLevelDesign::Validate(Restored->TargetRun, Error))) return false;
+    for (int32 Index = 0; Index < Previous.Groups.Num(); ++Index)
+    {
+        const FTargetRunGroup& Group = Restored->TargetRun.Groups[Index];
+        TestTrue(TEXT("기본 능력치가 시드별 추첨에 영향을 주지 않는다"), Group.EnemyClasses == Previous.Groups[Index].EnemyClasses);
+        for (const FRunMonsterDefinition& Monster : Group.EnemyRoster)
+        {
+            TestEqual(TEXT("힘에 HP와 속도 배율을 적용하지 않는다"), Monster.Strength, 7.5f);
+            TestEqual(TEXT("지능을 유지한다"), Monster.Intelligence, 12.f);
+            TestEqual(TEXT("지능 12인 몬스터의 최대 MP는 120이다"), Monster.MaxMP, 120);
+        }
+    }
+    Restored->TargetRun.Groups[0].EnemyRoster[0].Strength += 1.f;
+    TestFalse(TEXT("고정 편성에서만 힘이 달라진 저장은 거부한다"), RunLevelDesign::Validate(Restored->TargetRun, Error));
+    Save->TargetRun.LevelDesign.Catalog[0].MaxMP = 119;
+    TestFalse(TEXT("지능에 맞지 않는 최대 MP로 다시 추첨할 수 없다"), RunLevelDesign::Build(Save->TargetRun, Error));
+    Save->TargetRun.LevelDesign.Catalog[0].MaxMP = 120;
+    Save->TargetRun.LevelDesign.Catalog[0].Intelligence = std::numeric_limits<float>::infinity();
+    TestFalse(TEXT("유한하지 않은 지능으로 다시 추첨할 수 없다"), RunLevelDesign::Build(Save->TargetRun, Error));
+    const auto RejectStats = [this, &Fixture, &Error](const TCHAR* Values, const TCHAR* Column)
+    {
+        FLevelDesignCsvFixture Invalid = Fixture;
+        Invalid.Stats.ReplaceInline(TEXT(",fixture,7.5,12\n"), Values);
+        FRunTargetState Candidate = Fixture.EmptyTarget();
+        const FRunTargetState Before = Candidate;
+        TestFalse(TEXT("잘못된 몬스터 능력치를 거부한다"), Invalid.Load(Candidate, 4, 821, Error));
+        TestTrue(TEXT("능력치 오류가 원래 상태를 바꾸지 않는다"), SameLevelDesignTarget(Before, Candidate));
+        if (Column) TestTrue(TEXT("능력치 오류에서 열을 찾을 수 있다"), Error.ToString().Contains(Column));
+    };
+    RejectStats(TEXT(",fixture,-1,12\n"), TEXT("MONSTER_STATS.csv 2행 '힘'"));
+    RejectStats(TEXT(",fixture,7.5,1000001\n"), TEXT("MONSTER_STATS.csv 2행 '지능'"));
+    RejectStats(TEXT(",fixture,7.5,nan\n"), TEXT("MONSTER_STATS.csv 2행 '지능'"));
+    RejectStats(TEXT(",fixture,7.5,13\n"), TEXT("MONSTER_STATS.csv 2행 '최대 MP'"));
+    RejectStats(TEXT(",fixture,7.5\n"), nullptr);
     return true;
 }
 

@@ -817,6 +817,44 @@ bool FCombatLegacyRoundCheckpointTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLegacyMonsterSpellCheckpointTest, "ProjectA.Checkpoint.LegacyMonsterSpell", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FLegacyMonsterSpellCheckpointTest::RunTest(const FString& Parameters)
+{
+    FCheckpointStorageFixture Fixture;
+    FText Error;
+    if (!TestTrue(TEXT("전투 저장 검증 준비"), Fixture.Initialize(Error))) return false;
+    FCombatCheckpointData Saved = Fixture.MakeRoundCheckpoint();
+    FCombatCheckpointUnit& Monster = Saved.Units[1];
+    Monster.UnitClass = FSoftObjectPath(TEXT("/Game/User_JeHoon/Assets/InfinityBladeAdversaries/Enemy/Enemy_Gruntling/Blueprints/BP_Monster_HexGrunt.BP_Monster_HexGrunt_C"));
+    Monster.Skills.Reset();
+    Monster.Skills.Add(FSoftObjectPath(TEXT("/Game/User_JeHoon/Blueprint/DataAsset/Skills/Monsters/DA_Monster_HexGrunt.DA_Monster_HexGrunt")));
+    Monster.Skills.Add(FSoftObjectPath(TEXT("/Game/User_JeHoon/Blueprint/DataAsset/Skills/Monsters/DA_MonsterMagic_HexGrunt.DA_MonsterMagic_HexGrunt")));
+    Monster.MaxMP = 0;
+    Monster.MP = 0;
+    FCombatCheckpointRoundPlan& Plan = Saved.RoundPlans[1];
+    Plan.Command.SkillId = TEXT("SkillDefinitionDataAsset:DA_MonsterMagic_HexGrunt");
+    Plan.Command.TargetUnitId = Saved.Units[0].RoundUnitId;
+    const auto Valid = [&]() { return UCombatCheckpointLibrary::Validate(Saved, Fixture.Run->GetPartyMembers(), Error); };
+    TestTrue(TEXT("과거 최대 MP 0인 몬스터의 수동 주문 계획 허용"), Valid());
+    TestTrue(TEXT("검증 후에도 저장된 MP와 주문 계획 유지"), Monster.MP == 0 && !Plan.Command.SkillId.IsNone());
+    Monster.MaxMP = 10;
+    TestFalse(TEXT("현재 전투에서 MP를 소진한 주문은 거부"), Valid());
+    Monster.MP = 1;
+    TestTrue(TEXT("비용을 지불할 수 있는 주문은 정상 검증"), Valid());
+    Monster.MaxMP = 0;
+    Monster.MP = 0;
+    Saved.Report.bAutoBattle = true;
+    TestFalse(TEXT("자동 전투의 잘못된 주문 계획은 거부"), Valid());
+    Saved.Report.bAutoBattle = false;
+    Plan.Command.TargetUnitId = Monster.RoundUnitId;
+    TestFalse(TEXT("과거 주문도 잘못된 대상은 거부"), Valid());
+    Plan.Command.TargetUnitId = Saved.Units[0].RoundUnitId;
+    Monster.Skills.RemoveAt(0);
+    TestFalse(TEXT("기본 공격이 누락된 장착 정보는 예외에서 제외"), Valid());
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundCheckpointValidationTest, "ProjectA.Checkpoint.RoundPlanValidation", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 
 bool FCombatRoundCheckpointValidationTest::RunTest(const FString& Parameters)

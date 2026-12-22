@@ -168,9 +168,12 @@ bool ACombatRoundCoordinator::RestorePlanningCheckpoint(const FCombatCheckpointD
         Entry.Speed = CombatStatusRules::ChilledSpeed(Unit->GetCombatSpeed(), Entry.Statuses, StatusTuning);
         Entry.Command = Plan->Command;
         Entry.Command.SkillId = UCombatCheckpointLibrary::ResolveSavedSkillId(Entry.Command.SkillId);
-        // An explicit conversion to AI cancels the owner's saved consumable request without consuming stock.
-        // 명시적인 AI 전환은 재고를 소모하지 않고 소유자의 저장된 소모품 요청을 취소합니다.
-        if (const FCombatRoundSkill* SavedSkill = FindCommandSkill(Entry.Command); SavedSkill && Entry.OwnerSlot == 0 && RunRecoveryRules::IsConsumable(*SavedSkill))
+        // After validation, skip an obsolete free spell or an AI owner's consumable without granting MP or spending stock.
+        // 검증 후 과거의 무료 주문이나 AI 전환 시의 소모품 요청은 MP 지급이나 재고 차감 없이 대기로 복원합니다.
+        const FCombatRoundSkill* SavedSkill = FindCommandSkill(Entry.Command);
+        if (SavedSkill
+            && Entry.OwnerSlot == 0
+            && (RunRecoveryRules::IsConsumable(*SavedSkill) || UCombatCheckpointLibrary::IsLegacyMonsterSpell(Checkpoint, Saved, *Plan, SavedSkill->MPCost)))
         {
             Entry.Command = FCombatRoundCommand();
             Entry.Command.UnitId = Entry.UnitId;

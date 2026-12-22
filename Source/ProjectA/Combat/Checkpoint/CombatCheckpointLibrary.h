@@ -21,6 +21,7 @@ public:
     // Resolve persisted command identifiers through the engine's configured primary asset redirects.
     // 엔진에 설정한 기본 에셋 리다이렉트로 저장된 명령 식별자를 해석합니다.
     static FName ResolveSavedSkillId(FName SkillId);
+    static bool IsLegacyMonsterSpell(const FCombatCheckpointData& Checkpoint, const FCombatCheckpointUnit& Unit, const FCombatCheckpointRoundPlan& Plan, int32 MPCost);
     static bool Validate(const FCombatCheckpointData& Checkpoint, const TArray<FRunPartyMember>& Party, FText& OutError,
         const FRunWeaponSkillRulesState* WeaponSkillRules = nullptr, TMap<int32, TArray<FRunEquipmentVisual>>* OutOpponentEquipment = nullptr);
 };
