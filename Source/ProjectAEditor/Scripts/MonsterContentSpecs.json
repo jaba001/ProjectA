@@ -1482,6 +1482,7 @@
         "skill_name": "세계수의 가시",
         "skill_description": "전방 직선 범위 안 적들에게 각각 25 피해를 줍니다.",
         "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_BrambleTusk",
+        "blend_out": 0.32,
         "windup": 0.58,
         "sequence": "/Game/PackOfTreeEnts/TreeEntOak/Animations/UE5/Anim_CastToTargetRelease",
         "mp_cost": 1
@@ -1620,6 +1621,7 @@
         "skill_name": "얽히는 가지",
         "skill_description": "선택한 적부터 최근접 미타격 적 순서로 첫 대상을 포함해 최대 4명에게 연쇄합니다. 점프 거리 600cm, 간격 0.4초. 첫 피해 25, 점프마다 피해 20% 감소.",
         "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/___LinkChainVFX/DA_DrGame_LinkChainVFX_Link_Bramble",
+        "blend_out": 0.32,
         "windup": 0.58,
         "sequence": "/Game/PackOfTreeEnts/TreeEntAsh/Animations/UE5/Anim_CastToTargetRelease",
         "mp_cost": 1
@@ -1651,6 +1653,7 @@
         "skill_name": "서릿빛 꽃망울",
         "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
         "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_CrystalFlower",
+        "blend_out": 0.32,
         "windup": 0.58,
         "sequence": "/Game/PackOfTreeEnts/TreeEntBirch/Animations/UE5/Anim_CastToTargetRelease",
         "mp_cost": 1
@@ -1682,6 +1685,7 @@
         "skill_name": "수풀의 덫",
         "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
         "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_PoisonCannibalPlant",
+        "blend_out": 0.32,
         "windup": 0.58,
         "sequence": "/Game/PackOfTreeEnts/TreeEntSpruce/Animations/Anim_CastToTargetRelease",
         "mp_cost": 1
@@ -2164,6 +2168,7 @@
         "skill_name": "독무의 저주",
         "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
         "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_PoisonCarousel",
+        "blend_out": 0.22,
         "windup": 0.67,
         "sequence": "/Game/User_JeHoon/Assets/InfinityBladeAdversaries/Enemy/Enemy_Gruntling/Enemy_Gruntling_Animation/AS_MonsterMagic_HexGrunt",
         "retarget_from": "/Game/InfinityBladeAdversaries/Enemy/Enemy_Master_Grunt/Enemy_Master_Grunt_Animation/ExoGame_MasterGrunt_Cast_Summon",
@@ -2213,6 +2218,7 @@
         "skill_name": "눈사태의 우박",
         "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
         "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_Hail",
+        "blend_out": 0.22,
         "windup": 0.87,
         "sequence": "/Game/User_JeHoon/Assets/InfinityBladeAdversaries/Enemy/Enemy_Gruntling_Avalanche/Enemy_Gruntling_Avalanche_Animation/AS_MonsterMagic_AvalancheGrunt",
         "retarget_from": "/Game/InfinityBladeAdversaries/Enemy/Enemy_Master_Grunt/Enemy_Master_Grunt_Animation/ExoGame_MasterGrunt_Cast_Summon",
@@ -2263,6 +2269,7 @@
         "skill_name": "빙하의 관통",
         "skill_description": "전방 직선 범위 안 적들에게 각각 25 피해를 줍니다.",
         "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_IceSpike",
+        "blend_out": 0.22,
         "windup": 0.32,
         "sequence": "/Game/User_JeHoon/Assets/InfinityBladeAdversaries/Enemy/Enemy_Gruntling_Glacer/Enemy_Gruntling_Glacer_Animation/AS_MonsterMagic_GlacierGrunt",
         "retarget_from": "/Game/User_JeHoon/Assets/ParagonAnimationsRetargetedToManny/gideonManny/Attack/Primary_Attack_A_Medium",
@@ -2313,6 +2320,7 @@
         "skill_name": "서리꽃 결계",
         "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
         "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_CrystalFlower",
+        "blend_out": 0.22,
         "windup": 0.56,
         "sequence": "/Game/User_JeHoon/Assets/InfinityBladeAdversaries/Enemy/Enemy_Gruntling_Guardian/Enemy_Gruntling_Guardian_Animation/AS_MonsterMagic_WardGrunt",
         "retarget_from": "/Game/User_JeHoon/Assets/ParagonAnimationsRetargetedToManny/MurielManny/ConsecratedGround_Cast",
@@ -2363,6 +2371,7 @@
         "skill_name": "돌풍과 뇌전",
         "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
         "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_LightningHoop",
+        "blend_out": 0.22,
         "windup": 0.73,
         "sequence": "/Game/InfinityBladeAdversaries/Enemy/Enemy_Gruntling_Scud/Enemy_Gruntling_Scud_Animation/ExoGame_Gruntling_Aggro_A",
         "mp_cost": 1
@@ -5109,6 +5118,7 @@
         "skill_name": "영혼의 사슬",
         "skill_description": "선택한 적부터 최근접 미타격 적 순서로 첫 대상을 포함해 최대 4명에게 연쇄합니다. 점프 거리 600cm, 간격 0.4초. 첫 피해 25, 점프마다 피해 20% 감소.",
         "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/___LinkChainVFX/DA_DrGame_LinkChainVFX_Link_Magic",
+        "blend_out": 0.36,
         "windup": 0.62,
         "sequence": "/Game/ParagonSevarog/Characters/Heroes/Sevarog/Animations/Cast",
         "mp_cost": 1

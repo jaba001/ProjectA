@@ -337,10 +337,15 @@ def magic_for(spec, mesh, primary):
         factory.set_editor_property("source_animation", source)
         montage, writable = obtain(spec["animation_output"] + "/AM_MonsterMagic_" + spec["id"], unreal.AnimMontage, factory)
         require(list(unreal.WarriorAssetLibrary.get_montage_animations(montage)) == [source], "시전 원본 불일치 " + spec["id"])
+        # Give extended casting poses time to return to idle without changing the release or the montage duration.
+        # 팔을 크게 뻗는 시전 자세는 발동 시점과 몽타주 길이를 유지하면서 대기 자세로 부드럽게 복귀합니다.
+        blend_out = magic.get("blend_out", 0.1)
+        require(0 < blend_out < montage.get_play_length() - magic["windup"], "잘못된 시전 복귀 시간 " + spec["id"])
         if writable:
             blend = montage.get_editor_property("blend_out")
-            blend.set_editor_property("blend_time", 0.1)
+            blend.set_editor_property("blend_time", blend_out)
             montage.set_editor_property("blend_out", blend)
+        require(near(montage.get_editor_property("blend_out").get_editor_property("blend_time"), blend_out), "시전 복귀 시간 불일치 " + spec["id"])
         require(HELPER.validate_monster_montage(montage, source), "잘못된 전용 시전 몽타주 " + spec["id"])
         if writable:
             save(montage)

@@ -11,6 +11,9 @@ import BakeAdversaryMotion as rig
 import BakeParagonMonsterMotion as anim
 
 
+WARD_CASTERS = {"FrostGolem", "WardGrunt"}
+
+
 def arm_chains(bones):
     if "b_MF_UpperArm_L" in bones:
         return [tuple("b_MF_" + name + "_" + side for name in ("UpperArm", "Forearm", "Hand")) for side in ("L", "R")]
@@ -24,6 +27,21 @@ def read_joint(pose, bone):
 def mix(start, end, alpha):
     aligned = end if rig.dot(start, end) >= 0 else rig.mul(end, -1)
     return rig.unit(rig.blend(start, aligned, alpha))
+
+
+def shape_ward(target, chains, phase, release, amount):
+    # Bend the long forearms towards the target, then open the ward as the spell releases.
+    # 긴 아래팔을 표적 쪽으로 굽힌 뒤 주문이 발동할 때 양팔을 벌려 결계를 펼칩니다.
+    lift = rig.chord(phase, (0, 0), (release * .62, 1), (release, .48), (.72, .08), (1, 0))
+    spread = rig.chord(phase, (0, 0), (release * .62, .12), (release, 1), (.7, .54), (1, 0))
+    for side, (_, (arm, elbow, hand)) in zip((1, -1), chains):
+        upper = (side * (.52 + .32 * spread), .46, -.62 + .68 * lift)
+        lower = (side * (-.25 + .53 * spread), 1., -.25 + 1.6 * lift)
+        for joint, child, direction in ((arm, elbow, upper), (elbow, hand, lower)):
+            start = target.pos(joint)
+            current = rig.unit(rig.sub(target.pos(child), start))
+            goal = rig.blend(current, rig.unit(direction), amount * .85)
+            target.point(joint, child, rig.add(start, goal))
 
 
 def transfer(spec, source, target):
@@ -81,6 +99,8 @@ def transfer(spec, source, target):
                 prior[name] = goal
                 weight = amount * (.75 if spec["id"] == "ForgeKing" else 1)
                 target.set_rotation(name, rig.unit(rig.blend(base, goal, weight)))
+        if spec["id"] in WARD_CASTERS:
+            shape_ward(target, chains, t, magic["windup"] / duration, amount)
         # Keep the lantern vertical, and carry the forge hammer with its grip instead of inheriting wrist roll.
         # 등불은 수직으로 유지하고 대장장이의 망치는 손목 비틀림 없이 손잡이와 함께 움직입니다.
         for bone in ("b_MF_Lantern_Ring", "ForgeKing_Weapon_Grip"):
@@ -119,7 +139,10 @@ def bake(spec, verify):
     path = magic["sequence"]
     if path != spec["animation_output"] + "/AS_MonsterMagic_" + spec["id"] or not path.startswith("/Game/User_JeHoon/Assets/"):
         raise RuntimeError(path)
-    metadata = json.dumps([magic["retarget_from"], magic["retarget_range"], spec["mesh"]])
+    inputs = [magic["retarget_from"], magic["retarget_range"], spec["mesh"]]
+    if spec["id"] in WARD_CASTERS:
+        inputs.extend(["WardCast.v1", magic["windup"]])
+    metadata = json.dumps(inputs)
     mesh = anim.asset(spec["mesh"])
     if anim.ASSETS.does_asset_exist(path):
         output = anim.asset(path)
