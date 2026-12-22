@@ -281,7 +281,7 @@ void RunWeaponActives::PrepareHit(const FCombatRoundView& View, AUnitBase* Sourc
     {
         Skill.Power += FMath::Min(20.f, (Target.Unit->GetAttributeSet()->GetMaxHP() - Target.HP) * 0.1f);
     }
-    if (Has(Skill, TEXT("Skill.Active.HemArrow"))) Skill.Power += FMath::Min(16, 4 * CombatStatusRules::GetValue(Target.Statuses, Status_Bleeding));
+    if (Has(Skill, TEXT("Skill.Active.HemArrow"))) Skill.Power += 4 * FMath::Min(4, CombatStatusRules::GetValue(Target.Statuses, Status_Bleeding));
     if (Has(Skill, TEXT("Skill.Active.Needle")) && Caster->WeaponHitCount > 0) Skill.Power *= 0.65f / 1.1f;
     if (Has(Skill, TEXT("Skill.Active.Conduit")) && Caster->WeaponHitCount > 0) Skill.Power *= 0.65f / 0.9f;
     if (Has(Skill, TEXT("Skill.Active.StarArrow")) || Has(Skill, TEXT("Skill.Active.StaffStrike"))) Skill.Power += Source->GetAttackStatBonus(FGameplayTagContainer(Skill_Attack_Magic));

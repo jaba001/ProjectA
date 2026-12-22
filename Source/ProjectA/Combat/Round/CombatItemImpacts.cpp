@@ -64,7 +64,6 @@ namespace CombatItemPassives
         for (FCombatStatusApplication& Application : Skill.StatusApplications)
         {
             const FGameplayTag Status = Application.Status;
-            const int32 Held = CombatStatusRules::GetValue(Defender.Statuses, Status);
             int32& Value = Application.Value;
             if ((Status == Status_Burning
                     || Status == Status_Poisoned)
@@ -99,7 +98,7 @@ namespace CombatItemPassives
                     Target.BoostUntil = Now + 4.0;
                 }
             }
-            else if (Status == Status_Bleeding) Value = FMath::Min(Value + static_cast<int32>(Owner.Amount("BleedAmount")), 5 - Held);
+            else if (Status == Status_Bleeding) Value += Owner.Amount("BleedAmount");
             else if (Status == Status_Shocked) Value = Target.Use("ShockGuard", Now) ? 0 : Value + static_cast<int32>(Owner.Amount("ShockAmount"));
         }
         Skill.StatusApplications.RemoveAll([](const FCombatStatusApplication& Item) { return Item.Value <= 0; });

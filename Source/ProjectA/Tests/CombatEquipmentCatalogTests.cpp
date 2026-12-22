@@ -511,29 +511,32 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     Arrow.EffectTags.AddTag(Skill_Element_Physical);
     Add(Arrow, Status_Burning, 4);
     Add(Arrow, Status_Poisoned, 1);
+    Add(Arrow, Status_Bleeding, 2);
     CombatSkillVariants::ApplyModifiers(Arrow, Hero->CharacterEquipment->GetEquipment(), Hero->UnitIndex);
-    const auto CheckStacks = [&](double Time, int32 Fire, int32 Poison)
+    const auto CheckStacks = [&](double Time, int32 Fire, int32 Poison, int32 Bleed)
     {
         const FString Label = FString::Printf(TEXT("%.2f초 연속 적중"), Time);
         TestTrue(Label, Impact(0, 1, Arrow, Time, 2));
         TestEqual(Label + TEXT(" 단일 시전 2연타"), Round->Passives[0].Contacts.FindRef(Enemy->UnitIndex), 2);
         TestEqual(Label + TEXT(" 화상 중첩"), CombatStatusRules::GetValue(Round->View.Units[1].Statuses, Status_Burning), Fire);
         TestEqual(Label + TEXT(" 중독 중첩"), CombatStatusRules::GetValue(Round->View.Units[1].Statuses, Status_Poisoned), Poison);
+        TestEqual(Label + TEXT(" 출혈 중첩"), CombatStatusRules::GetValue(Round->View.Units[1].Statuses, Status_Bleeding), Bleed);
     };
     // No status pulse between casts. Each contact pair applies the base stacks once, plus bonuses on independent timers.
     // 시전 사이 상태 갱신 없이 각 연타의 기본 중첩은 한 번만 주고 장비 보너스는 각 재사용 시각에 더합니다.
-    CheckStacks(1.0, 7, 3);
-    CheckStacks(3.99, 11, 4);
-    CheckStacks(4.0, 15, 7);
-    CheckStacks(7.0, 22, 10);
-    // Burn and poison have no per-cast or held limit.
-    // 화상과 중독은 시전당·보유 상한이 없습니다.
+    CheckStacks(1.0, 7, 3, 2);
+    CheckStacks(3.99, 11, 4, 4);
+    CheckStacks(4.0, 15, 7, 6);
+    CheckStacks(7.0, 22, 10, 8);
+    // Burn, poison and bleed have no per-cast or held limit.
+    // 화상·중독·출혈은 시전당·보유 상한이 없습니다.
     for (FCombatStatusApplication& Application : Arrow.StatusApplications)
     {
         if (Application.Status == Status_Burning) Application.Value = 20;
         if (Application.Status == Status_Poisoned) Application.Value = 9;
+        if (Application.Status == Status_Bleeding) Application.Value = 10;
     }
-    CheckStacks(7.5, 42, 19);
+    CheckStacks(7.5, 42, 19, 18);
     TestTrue(TEXT("지원 신발 첫 발동"), Impact(0, 0, Heal, 8.0));
     TestEqual(TEXT("지원 시 보호막 획득"), Hero->GetAttributeSet()->GetShield(), 8.f);
     TestTrue(TEXT("지원 신발 재사용 전 회복"), Impact(0, 0, Heal, 13.99));
