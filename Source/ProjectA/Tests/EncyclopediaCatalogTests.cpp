@@ -11,8 +11,58 @@
 #include "Game/Run/TargetRunTypes.h"
 #include "UI/MainMenu/EncyclopediaCatalog.h"
 #include "UI/Theme/SkillIconSet.h"
+#include "UI/Theme/ProjectATextBlock.h"
+#include "Widgets/IToolTip.h"
+#include "Widgets/SWidget.h"
+#include "Layout/Children.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStatusInlineIconsTest, "ProjectA.UI.Encyclopedia.InlineStatusIcons", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FStatusInlineIconsTest::RunTest(const FString& Parameters)
+{
+    UProjectATextBlock* Text = NewObject<UProjectATextBlock>();
+    Text->EnableStatusIcons();
+    const FString Original = TEXT("적중 시 화상 5·중독 3, 출혈과 냉각을 부여.\n스턴 & 감전 < 10, 잡화상점");
+    Text->SetText(FText::FromString(Original));
+    const auto Widget = Text->TakeWidget();
+    Widget->SlatePrepass(1.f);
+    TestEqual(TEXT("검색용 원문 보존"), Text->GetText().ToString(), Original);
+    FChildren* Children = Widget->GetChildren();
+    if (!TestEqual(TEXT("문장에 상태이상 아이콘 여섯 개 표시"), Children->Num(), 6)) return false;
+    TArray<FBox2D> Regions;
+    for (const FString Name : {TEXT("화상"), TEXT("중독"), TEXT("출혈"), TEXT("냉각"), TEXT("스턴"), TEXT("감전")})
+    {
+        const auto Child = Children->GetChildAt(Regions.Num());
+        const auto Tooltip = Child->GetToolTip();
+        TestTrue(Name + TEXT(" 아이콘 호버 가능"), Child->GetVisibility().IsHitTestVisible()
+            && Tooltip.IsValid()
+            && !Tooltip->IsEmpty());
+        TestTrue(Name + TEXT(" 백과사전 설명 연결"), EncyclopediaCatalog::StatusDescription(Name).ToString().StartsWith(Name + TEXT("\n")));
+        FSlateBrush Brush;
+        if (!TestTrue(Name + TEXT(" 텍스처 로드"), UProjectATextBlock::MakeStatusBrush(Name, 24.f, Brush))) return false;
+        TestFalse(Name + TEXT(" 고유 아이콘 영역"), Regions.Contains(Brush.GetUVRegion()));
+        Regions.Add(Brush.GetUVRegion());
+    }
+    Text->SetText(FText::FromString(TEXT("일반 공격")));
+    Widget->SlatePrepass(1.f);
+    TestEqual(TEXT("설명 교체 시 이전 아이콘 제거"), Widget->GetChildren()->Num(), 0);
+
+    UTextBlock* Help = NewObject<UTextBlock>();
+    UProjectATextBlock* Item = NewObject<UProjectATextBlock>();
+    Item->EnableStatusIcons(Help);
+    Item->SetText(FText::FromString(TEXT("피격 시 냉각 2")));
+    const auto Panel = Item->TakeWidget();
+    Panel->SlatePrepass(1.f);
+    if (!TestEqual(TEXT("아이템 설명의 냉각 아이콘"), Panel->GetChildren()->Num(), 1)) return false;
+    const auto Icon = Panel->GetChildren()->GetChildAt(0);
+    Icon->OnMouseEnter(FGeometry(), FPointerEvent());
+    TestTrue(TEXT("아이콘 진입 시 패널에서 냉각 효과 표시"), Help->GetText().ToString().StartsWith(TEXT("냉각\n")));
+    Icon->OnMouseLeave(FPointerEvent());
+    TestTrue(TEXT("아이콘을 벗어나면 패널 설명 제거"), Help->GetText().IsEmpty());
+    return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEncyclopediaRunFlowTest, "ProjectA.UI.Encyclopedia.RunFlowFollowsRunRules", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -74,13 +124,10 @@ bool FEncyclopediaAutoBattleTextTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("공통 규칙에 화상과 중독 피해 주기를 표시한다"), Rules.Contains(TEXT("4초마다 화상과 중독")));
     TestTrue(TEXT("화상에 별도 피해 주기를 표시한다"), FindBody(EEncyclopediaCategory::Statuses, TEXT("화상")).Contains(TEXT("4초마다")));
     TestTrue(TEXT("중독에 별도 피해 주기를 표시한다"), FindBody(EEncyclopediaCategory::Statuses, TEXT("중독")).Contains(TEXT("4초마다")));
-    TestTrue(TEXT("공통 규칙에 빙결 예약과 빙결·스턴 재적용 제한을 표시한다"), Rules.Contains(TEXT("빙결은 다음 펄스에 한 번만 예약")) && Rules.Contains(TEXT("빙결과 스턴을 다시 걸 수 있는 시점")));
-    const FString Freeze = FindBody(EEncyclopediaCategory::Statuses, TEXT("빙결"));
+    TestTrue(TEXT("공통 규칙에 스턴 적용 시점을 표시한다"), Rules.Contains(TEXT("스턴은 적중 즉시 적용")));
     const FString Stun = FindBody(EEncyclopediaCategory::Statuses, TEXT("스턴"));
     TestTrue(TEXT("스턴의 행동 제한 시간을 표시한다"), Stun.Contains(TEXT("2초 동안")));
-    TestTrue(TEXT("빙결의 지속시간과 재적용 시 연장 시간은 각각 한 펄스다"), Freeze.Contains(TEXT("5초 동안")) && Freeze.Contains(TEXT("5초 더 이어집니다")));
-    TestTrue(TEXT("장비 전투의 빙결 간격을 표시한다"), Freeze.Contains(TEXT("최소 9초")));
-    TestTrue(TEXT("빙결과 스턴에 설정값을 반영한 공통 제한을 표시한다"), Freeze.Contains(TEXT("빙결이 적중한 뒤 8초")) && Stun.Contains(TEXT("스턴이 적중한 뒤 5초")));
+    TestTrue(TEXT("장비 전투의 스턴 보호 시간을 표시한다"), Stun.Contains(TEXT("스턴이 적중한 뒤 5초")));
     TestTrue(TEXT("Chill lasts its pulse count from the next pulse"), FindBody(EEncyclopediaCategory::Statuses, TEXT("냉각")).Contains(TEXT("펄스 4회(20초)")));
     // A duration of N boundaries is removed by the (N + 1)th pulse after the hit.
     // 지속시간 N은 부여 후 (N + 1)번째 펄스에 제거됩니다.
@@ -100,7 +147,7 @@ bool FEncyclopediaAutoBattleTextTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Max MP follows the Run recovery rule"), FindBody(EEncyclopediaCategory::Formulas, TEXT("HP · 속도 · MP")).Contains(FString::Printf(TEXT("지능 × %d"), FMath::RoundToInt(RunRecoveryRules::MPPerIntelligence))));
     // Both tabs describe the cooldown auto battle, so no entry may keep planning-round wording or an unfilled placeholder.
     // 두 탭은 쿨타임 자동 전투를 설명하므로 계획 라운드 표현이나 채워지지 않은 자리표시자가 남으면 안 됩니다.
-    TSet<FString> MissingStatusPages = {TEXT("상태이상의 공통 규칙"), TEXT("화상"), TEXT("중독"), TEXT("출혈"), TEXT("냉각"), TEXT("빙결"), TEXT("스턴"), TEXT("감전")};
+    TSet<FString> MissingStatusPages = {TEXT("상태이상의 공통 규칙"), TEXT("화상"), TEXT("중독"), TEXT("출혈"), TEXT("냉각"), TEXT("스턴"), TEXT("감전")};
     for (const FEncyclopediaEntry& Entry : Entries)
     {
         if (Entry.Category != EEncyclopediaCategory::Statuses && Entry.Category != EEncyclopediaCategory::Formulas) continue;

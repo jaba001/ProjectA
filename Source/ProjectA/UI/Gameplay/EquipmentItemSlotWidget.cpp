@@ -151,7 +151,7 @@ void UEquipmentItemSlotWidget::RefreshSlot(FGuid InCharacterId, int32 InRevision
     if (GetToolTip() != ItemTooltip)
     {
         SetToolTipText(FText::GetEmpty());
-        SetToolTip(ItemTooltip);
+        ItemTooltip->AttachToItem(this);
     }
 }
 

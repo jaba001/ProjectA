@@ -335,7 +335,7 @@ void UEncounterResultWidget::RefreshResult(const FGameplayViewState& View)
                 if (RewardCardSizes[Index]->GetToolTip() != RewardTooltips[Index])
                 {
                     RewardCardSizes[Index]->SetToolTipText(FText::GetEmpty());
-                    RewardCardSizes[Index]->SetToolTip(RewardTooltips[Index]);
+                    RewardTooltips[Index]->AttachToItem(RewardCardSizes[Index]);
                 }
             }
             else RewardCardSizes[Index]->SetToolTipText(RunItemPresentation::Tooltip(Item, View.ItemRarities));

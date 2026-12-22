@@ -1,7 +1,6 @@
 ﻿"스킬 ID","스킬 이름","상태 태그","수치","비고"
 "SkillDefinitionDataAsset:DA_DrGame_AoeVFX_AOE_BlazeBlast","화염 폭풍","Status.Burning","5","잠정값"
 "SkillDefinitionDataAsset:DA_DrGame_AoeVFX_AOE_Blizzard","눈보라 영역","Status.Chilled","2","잠정값"
-"SkillDefinitionDataAsset:DA_DrGame_AoeVFX_AOE_Blizzard","눈보라 영역","Status.Frozen","1","잠정값"
 "SkillDefinitionDataAsset:DA_DrGame_AoeVFX_AOE_CrystalFlower","수정 꽃","Status.Chilled","2","잠정값"
 "SkillDefinitionDataAsset:DA_DrGame_AoeVFX_AOE_FireArrow","화염 화살비","Status.Burning","4","잠정값"
 "SkillDefinitionDataAsset:DA_DrGame_AoeVFX_AOE_Hail","우박 폭격","Status.Chilled","2","잠정값"

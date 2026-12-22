@@ -17,6 +17,7 @@ class PROJECTA_API UShopItemTooltipWidget : public UUserWidget
     GENERATED_BODY()
 
 public:
+    void AttachToItem(UWidget* Anchor);
     void ConfigureItem(const FRunItemDefinition& Item, const TArray<FRunWeaponRarityRule>& Rarities, const FText& Status);
     void ConfigureDetails(const FRunItemDefinition& Item, const TArray<FRunWeaponRarityRule>& Rarities, const FText& Summary);
 
@@ -42,6 +43,12 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UTextBlock> EquipmentText;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> StatusHelp;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> StatusHint;
 
     UPROPERTY(Transient)
     TObjectPtr<UVerticalBox> SkillList;

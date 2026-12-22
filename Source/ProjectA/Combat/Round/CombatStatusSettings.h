@@ -75,8 +75,8 @@ public:
     UPROPERTY(Config, EditAnywhere, Category = "Auto Battle", meta = (ClampMin = "0.5", ClampMax = "60.0"))
     float StatusDamageIntervalSeconds = 1.f;
 
-    // Duration changes, freeze activation and chill speed follow the status pulse.
-    // 지속시간 갱신과 빙결 발동, 냉각 속도 반영은 상태 펄스를 따릅니다.
+    // Duration changes and chill speed follow the status pulse.
+    // 지속시간 갱신과 냉각 속도 반영은 상태 펄스를 따릅니다.
     UPROPERTY(Config, EditAnywhere, Category = "Auto Battle", meta = (ClampMin = "0.5", ClampMax = "60.0"))
     float StatusPulseSeconds = 3.f;
 

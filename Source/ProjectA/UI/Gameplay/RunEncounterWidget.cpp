@@ -492,7 +492,7 @@ void URunEncounterWidget::RefreshItemCard(int32 Index, int32 OfferIndex, const F
     if (ShopCards[Index]->GetToolTip() != ShopTooltips[Index])
     {
         ShopCards[Index]->SetToolTipText(FText::GetEmpty());
-        ShopCards[Index]->SetToolTip(ShopTooltips[Index]);
+        ShopTooltips[Index]->AttachToItem(ShopCards[Index]);
     }
     Button->SetIsEnabled(Action.bEnabled);
 }

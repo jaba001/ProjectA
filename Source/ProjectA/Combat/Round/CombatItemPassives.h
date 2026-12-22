@@ -10,7 +10,6 @@ namespace CombatItemPassives
 {
     using RunItemPassives::FRule;
 
-    inline constexpr double FreezeIntervalSeconds = 9.0;
     inline constexpr double ControlRecoverySeconds = 3.0;
 
     struct FActivation
@@ -135,7 +134,6 @@ namespace CombatItemPassives
         bool bCounterShot = false;
         double WardAt = -1.0;
         double HurtSince = -1.0;
-        double FreezeReady = 0.0;
         double ControlReady = 0.0;
         double ProtectedUntil = 0.0;
         double MoveEnd = 0.0;
@@ -147,8 +145,7 @@ namespace CombatItemPassives
         bool bProjectileThreat = false;
 
         void Equip(const FGameplayTagContainer& ItemTags);
-        bool CanFreeze(double Now) const;
-        bool TryApplyControl(FGameplayTag Status, bool bEquipment, double Now, float StunSeconds, float PulseSeconds);
+        bool TryApplyControl(FGameplayTag Status, bool bEquipment, double Now, float StunSeconds);
         bool ConfirmEvade(int32 CasterId, bool bProjectile, double Now);
         bool Has(FName Effect) const;
         const FRule* FindEquippedRule(FName Effect) const;

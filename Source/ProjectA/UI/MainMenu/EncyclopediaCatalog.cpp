@@ -116,18 +116,15 @@ namespace
         if (CombatRoundRules::UsesChain(Skill)) Parts.Add(FText::Format(NSLOCTEXT("Encyclopedia", "ChainStats", "연쇄 최대 {0}대상 · 도약 거리 {1} cm · 도약 간격 {2}초 · 도약마다 피해 ×{3}"), FText::AsNumber(Skill.Chain.MaxTargets), FText::AsNumber(Skill.Chain.JumpDistance), FText::AsNumber(Skill.Chain.JumpIntervalSeconds), FText::AsNumber(Skill.Chain.DamageMultiplierPerJump)));
         TArray<FCombatStatusEntry> Statuses;
         bool bHasStun = false;
-        bool bHasFreeze = false;
         for (const FCombatStatusApplication& Application : Skill.StatusApplications)
         {
             if (Application.Status == ProjectACombatTags::Status_Stunned) bHasStun = true;
-            else if (Application.Status == ProjectACombatTags::Status_Frozen) bHasFreeze = true;
             else Statuses.Add({Application.Status, Application.Value, 0});
         }
         TArray<FText> StatusNames;
         const FText Persistent = CombatStatusRules::Summary(Statuses);
         if (!Persistent.IsEmpty()) StatusNames.Add(Persistent);
         if (bHasStun) StatusNames.Add(NSLOCTEXT("Encyclopedia", "Stun", "스턴"));
-        if (bHasFreeze) StatusNames.Add(NSLOCTEXT("Encyclopedia", "Freeze", "빙결"));
         Parts.Add(StatusNames.IsEmpty() ? NSLOCTEXT("Encyclopedia", "NoStatus", "부여 상태이상: 없음. 스킬의 이름이나 연출만으로 상태이상이 생기지는 않습니다.") : FText::Format(NSLOCTEXT("Encyclopedia", "SkillStatuses", "적중 시 부여 상태이상: {0}\n자세한 처리 방식은 상태이상 탭을 확인하세요."), FText::Join(FText::AsCultureInvariant(TEXT(" · ")), StatusNames)));
         return Join(Parts);
     }
@@ -162,8 +159,8 @@ namespace
         const FText BurnFormula = FText::AsCultureInvariant(Tuning.BurnDecay == ECombatBurnDecay::HalfFloor ? TEXT("floor(B / 2)") : TEXT("max(0, floor(B / 2) - 1)"));
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "StatusRules", "상태이상의 공통 규칙"), Join({
             FText::Format(FText::FromString(TEXT("전투 시작부터 {0}초마다 화상과 중독 피해를 차례로 주고 수치를 줄입니다. 피해 시점은 전투 시간을 따르므로 상태를 부여한 직후에 피해를 줄 수도 있습니다.")), DamageInterval),
-            FText::Format(FText::FromString(TEXT("{0}초마다 상태 펄스가 발생해 지속시간을 줄입니다. 이때 예약된 빙결이 시작되고 냉각이 속도에 반영됩니다. 스턴은 적중 즉시 적용됩니다.")), Pulse),
-            FText::FromString(TEXT("화상·중독·출혈·냉각·감전은 다시 적중하면 수치를 더합니다. 출혈·냉각·감전은 남은 지속시간도 갱신합니다. 빙결은 다음 펄스에 한 번만 예약됩니다. 장비 스킬이나 장비 효과가 관여하면 빙결과 스턴을 다시 걸 수 있는 시점에 제한이 있습니다.")),
+            FText::Format(FText::FromString(TEXT("{0}초마다 상태 펄스가 발생해 지속시간을 줄입니다. 이때 냉각이 속도에 반영됩니다. 스턴은 적중 즉시 적용됩니다.")), Pulse),
+            FText::FromString(TEXT("화상·중독·출혈·냉각·감전은 다시 적중하면 수치를 더합니다. 출혈·냉각·감전은 남은 지속시간도 갱신합니다. 장비 스킬이나 장비 효과가 관여하면 스턴을 다시 걸 수 있는 시점에 제한이 있습니다.")),
             NSLOCTEXT("Encyclopedia", "StatusRulesDamage", "상태 피해는 장비의 물리 피해 감소를 받지 않으며 보호막을 먼저 소모합니다. 사망하거나 전투가 끝나면 상태를 제거합니다. 현재 별도의 정화 행동은 없습니다."),
             FText::FromString(TEXT("상태이상은 스킬과 장비 효과로 부여할 수 있습니다. 각 스킬과 장비의 설명에서 조건과 수치를 확인하세요."))}));
         const FText BurnBody = FText::Format(FText::FromString(TEXT("{0}초마다 현재 화상 B만큼 피해를 준 뒤 수치를 줄입니다. 0이 되면 사라집니다.\n\n피해 = B\n다음 화상 = {1}\n\n")
@@ -183,17 +180,11 @@ namespace
         TArray<FCombatStatusEntry> ChillExample;
         ChillExample.Add({ProjectACombatTags::Status_Chilled, 3, 0});
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Chill", "냉각"), FText::Format(NSLOCTEXT("Encyclopedia", "ChillBody", "다음 상태 펄스부터 펄스 {0}회({1}초) 동안 속도를 낮춥니다. 전투에서 속도는 근접 스킬의 접근 이동에만 쓰이므로, 냉각된 대상은 근접 공격이 늦게 닿아 다음 행동도 늦어집니다. 스킬 충전 시간은 바뀌지 않습니다.\n\n적용 속도 = min(기본 속도, max({2}, 기본 속도 - 냉각 수치 × {3}))\n기본 속도가 최소값보다 낮아도 속도를 올리지는 않습니다.\n예: 기본 속도 10, 냉각 3이면 속도는 {4}입니다."), FText::AsNumber(Tuning.ChillRounds), FText::AsNumber(Tuning.ChillRounds * PulseSeconds), FText::AsNumber(Tuning.MinimumChilledSpeed), FText::AsNumber(Tuning.ChillSpeedPerPoint), FText::AsNumber(CombatStatusRules::ChilledSpeed(10.f, ChillExample, Tuning))));
-        const FText SharedControl = FText::Format(FText::FromString(TEXT("장비 스킬이나 장비 효과가 관여하면 빙결과 스턴에 공통 제한이 생깁니다. ")
-            TEXT("빙결이 적중한 뒤 {0}초, 스턴이 적중한 뒤 {1}초 동안 두 상태를 모두 다시 걸 수 없습니다.")),
-            FText::AsNumber(PulseSeconds + CombatItemPassives::ControlRecoverySeconds), FText::AsNumber(AutoBattle->GetStunSeconds() + CombatItemPassives::ControlRecoverySeconds));
-        Add(Entries, Category, FText::FromString(TEXT("빙결")), Join({
-            FText::Format(FText::FromString(TEXT("다음 상태 펄스부터 {0}초 동안 새 행동을 시작할 수 없습니다. 막 시작하려던 행동이 있으면 그 행동을 취소하고 빙결을 소모합니다. 이미 시작한 접근·시전과 스킬 충전은 계속됩니다.")), Pulse),
-            FText::Format(FText::FromString(TEXT("발동 전에 여러 번 걸려도 한 번만 예약됩니다. 발동 중에 다시 적용되면 {0}초 더 이어집니다. 펄스마다 한 번만 연장됩니다.")), Pulse),
-            SharedControl,
-            FText::Format(FText::FromString(TEXT("장비 전투에서는 공통 제한이 끝나도 빙결 적중 후 최소 {0}초가 지나야 다시 빙결시킬 수 있습니다.")), FText::AsNumber(CombatItemPassives::FreezeIntervalSeconds))}));
+        const FText StunProtection = FText::Format(FText::FromString(TEXT("장비 스킬이나 장비 효과가 관여하면 스턴이 적중한 뒤 {0}초 동안 다시 스턴을 걸 수 없습니다.")),
+            FText::AsNumber(AutoBattle->GetStunSeconds() + CombatItemPassives::ControlRecoverySeconds));
         Add(Entries, Category, FText::FromString(TEXT("스턴")), Join({
             FText::Format(FText::FromString(TEXT("적중 즉시 막 시작하려던 행동을 취소하고 {0}초 동안 새 행동을 막습니다. 이미 시작한 접근·시전과 스킬 충전은 계속됩니다. ")
-                TEXT("스턴이 다시 적용되면 그때부터 {0}초로 갱신합니다.")), FText::AsNumber(AutoBattle->GetStunSeconds())), SharedControl}));
+                TEXT("스턴이 다시 적용되면 그때부터 {0}초로 갱신합니다.")), FText::AsNumber(AutoBattle->GetStunSeconds())), StunProtection}));
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Shock", "감전"), FText::Format(
             NSLOCTEXT("Encyclopedia", "ShockBody", "{0}번째 상태 펄스 전에 직접 피해를 받으면 감전이 소모됩니다. 피격 순간 대상과 그 중심에서 수평 반경 {1}m 이내인 같은 팀 유닛에게 감전 수치만큼 번개 피해를 한 번씩 줍니다. 회복·보호막·감전 피해로는 발동하지 않습니다."),
             FText::AsNumber(Tuning.ShockRounds + 1), FText::AsNumber(CombatStatusRules::ShockRadiusCm / 100.0)));
@@ -257,6 +248,14 @@ void EncyclopediaCatalog::GetSkillPaths(TArray<FSoftObjectPath>& OutPaths)
         if (!RunContentMigration::IsRemovedSkill(Path)) OutPaths.AddUnique(Path);
     }
     OutPaths.Sort([](const FSoftObjectPath& Left, const FSoftObjectPath& Right) { return Left.ToString() < Right.ToString(); });
+}
+
+FText EncyclopediaCatalog::StatusDescription(const FString& Name)
+{
+    TArray<FEncyclopediaEntry> Entries;
+    AddStatuses(Entries);
+    const auto* Match = Entries.FindByPredicate([&Name](const FEncyclopediaEntry& Entry) { return Entry.Title.ToString() == Name; });
+    return Match ? FText::FromString(Name + TEXT("\n") + Match->Body.ToString()) : FText::GetEmpty();
 }
 
 FText EncyclopediaCatalog::CategoryName(EEncyclopediaCategory Category)

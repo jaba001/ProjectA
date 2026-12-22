@@ -1,6 +1,5 @@
 #include "Game/Run/RunContentMigration.h"
 #include "Game/Run/RunSaveGame.h"
-#include "Combat/Round/CombatStatusRules.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "DataAsset/RunEncounterPoolDataAsset.h"
 #include "Game/Run/RunEquipmentRules.h"
@@ -14,11 +13,16 @@ namespace
 
     // A redirect to None drops container tags but leaves the original name in standalone tag fields.
     // 빈 태그로 리디렉션하면 컨테이너에서는 사라지지만 단일 태그 필드에는 기존 이름이 남습니다.
-    const FName RetiredStatusName(TEXT("Status.Confused"));
+    bool IsRetiredStatus(FGameplayTag Status)
+    {
+        static const FName Confused(TEXT("Status.Confused"));
+        static const FName Frozen(TEXT("Status.Frozen"));
+        return Status.GetTagName() == Confused || Status.GetTagName() == Frozen;
+    }
 
     void RemoveRetiredStatus(FRunSkillBalance& Balance)
     {
-        Balance.StatusApplications.RemoveAll([](const FCombatStatusApplication& Effect) { return Effect.Status.GetTagName() == RetiredStatusName; });
+        Balance.StatusApplications.RemoveAll([](const FCombatStatusApplication& Effect) { return IsRetiredStatus(Effect.Status); });
     }
 
     void RemoveRetiredSkillEffects(URunSaveGame& Save)
@@ -48,17 +52,16 @@ namespace
         bool bActive = false;
         const int32 Removed = Unit.Statuses.RemoveAll([&bActive](const FCombatStatusEntry& Entry)
         {
-            if (Entry.Status.GetTagName() != RetiredStatusName) return false;
+            if (!IsRetiredStatus(Entry.Status)) return false;
             bActive |= Entry.RemainingRounds == 0;
             return true;
         });
-        // Release only the forced human plan. Pending effects and frozen units retain their saved orders.
-        // 강제로 정해진 인간의 계획만 해제합니다. 발동 전이거나 빙결 중인 유닛의 저장 명령은 유지합니다.
+        // Release only the forced human plan. Pending effects retain their saved orders.
+        // 강제로 정해진 인간의 계획만 해제합니다. 발동 전인 유닛의 저장 명령은 유지합니다.
         if (bActive
             && !Unit.bDead
             && Unit.Team == ETeam::Player
-            && Unit.PartyControlMode == EPartyControlMode::Human
-            && !CombatStatusRules::IsFrozen(Unit.Statuses))
+            && Unit.PartyControlMode == EPartyControlMode::Human)
         {
             for (FCombatCheckpointRoundPlan& Plan : Plans)
             {

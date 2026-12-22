@@ -47,6 +47,7 @@ namespace EncyclopediaCatalog
 {
     FSoftObjectPath DefaultPartyPath();
     void GetSkillPaths(TArray<FSoftObjectPath>& OutPaths);
+    FText StatusDescription(const FString& Name);
     FText CategoryName(EEncyclopediaCategory Category);
     void GetSubcategories(EEncyclopediaCategory Category, const TArray<FEncyclopediaEntry>& Entries, TArray<FEncyclopediaSubcategory>& OutSubcategories);
     void Build(const UPartyDefinitionDataAsset* Party, const TArray<FSoftObjectPath>& SkillPaths, TArray<FEncyclopediaEntry>& OutEntries);

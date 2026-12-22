@@ -54,7 +54,7 @@ void UWheatOfferRow::RefreshOffer(const FRunItemShopOffer& Offer, const FGamepla
     SetRenderOpacity(Offer.bSold ? 0.55f : 1.f);
     if (!Details) Details = CreateWidget<UShopItemTooltipWidget>(GetOwningPlayer());
     Details->ConfigureItem(Offer.Item, View.ItemRarities, Offer.bSold ? FText::FromString(TEXT("판매 완료")) : FText::FromString(TEXT("선택하여 장비 비교")));
-    SetToolTip(Details);
+    Details->AttachToItem(this);
 }
 
 TOptional<FUIInputConfig> UWheatShopWidget::GetDesiredInputConfig() const

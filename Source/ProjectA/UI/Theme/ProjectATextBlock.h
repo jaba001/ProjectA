@@ -11,7 +11,22 @@ class PROJECTA_API UProjectATextBlock : public UTextBlock
 {
     GENERATED_BODY()
 
+public:
+    void EnableStatusIcons(UTextBlock* InHelp = nullptr);
+    static bool ContainsStatus(const FText& Text);
+    static bool MakeStatusBrush(const FString& Name, float Size, FSlateBrush& Brush);
+    virtual void ReleaseSlateResources(bool bReleaseChildren) override;
+
 protected:
+    virtual void OnTextChanged() override;
+    virtual void OnFontChanged() override;
     virtual TSharedRef<SWidget> RebuildWidget() override;
     virtual void SynchronizeProperties() override;
+
+private:
+    TWeakObjectPtr<UTextBlock> Help;
+    UPROPERTY(Transient)
+    TObjectPtr<UTexture2D> StatusSheet;
+
+    TSharedPtr<class SRichTextBlock> RichText;
 };

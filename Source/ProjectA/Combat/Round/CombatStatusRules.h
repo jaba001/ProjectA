@@ -44,10 +44,6 @@ namespace CombatStatusRules
 
     PROJECTA_API void AddValueStatus(TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status, int32 Value, const FTuning& Tuning);
 
-    // Reserve one round of freeze without releasing a unit that is already frozen.
-    // 진행 중인 빙결은 유지하고 다음 한 라운드만 예약합니다.
-    PROJECTA_API void ReserveFreeze(TArray<FCombatStatusEntry>& Entries);
-
     PROJECTA_API int32 NextBurn(int32 Burn, ECombatBurnDecay Decay);
 
     // Burn then poison: damage the current value first, then decay; zero values never damage.
@@ -58,10 +54,6 @@ namespace CombatStatusRules
     // Expire finished durations and activate next-round reservations at a status boundary (auto-battle status pulse or DebugCombat planning boundary).
     // 상태 경계(자동 전투 상태 펄스 또는 DebugCombat 계획 경계)에서 끝난 지속시간을 만료하고 다음 라운드 예약을 활성화합니다.
     PROJECTA_API void AdvancePlanningBoundary(TArray<FCombatStatusEntry>& Entries);
-
-    // A pending freeze only blocks actions once the next status boundary is reached.
-    // 예약된 빙결은 다음 상태 경계부터 행동을 막습니다.
-    PROJECTA_API bool IsFrozen(const TArray<FCombatStatusEntry>& Entries);
 
     PROJECTA_API float ChilledSpeed(float BaseSpeed, const TArray<FCombatStatusEntry>& Entries, const FTuning& Tuning);
 

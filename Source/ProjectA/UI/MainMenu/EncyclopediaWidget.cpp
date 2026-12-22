@@ -12,6 +12,7 @@
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
+#include "UI/Theme/ProjectATextBlock.h"
 #include "Components/WrapBox.h"
 #include "Controller/MainMenuPlayerController.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
@@ -40,7 +41,13 @@ namespace
         Box->SetVisibility(ESlateVisibility::Collapsed);
         if (!Entry) return;
         const UDemonicUITheme& Theme = UDemonicUITheme::Get();
-        if (Entry->SkillAsset.IsValid())
+        if (Entry->Category == EEncyclopediaCategory::Statuses)
+        {
+            FSlateBrush Brush;
+            if (!UProjectATextBlock::MakeStatusBrush(Entry->Title.ToString(), RunItemPresentation::IconSize, Brush)) return;
+            Icon->SetBrush(Brush);
+        }
+        else if (Entry->SkillAsset.IsValid())
         {
             const USkillIconSet* Icons = Cast<USkillIconSet>(USkillIconSet::DefaultPath().ResolveObject());
             const FSkillIconTile* Tile = Icons ? Icons->Find(Entry->ActiveTag, Entry->SkillAsset) : nullptr;
@@ -160,6 +167,8 @@ void UEncyclopediaWidget::NativeOnInitialized()
     Theme.StyleText(Heading, true);
     Theme.StyleText(DetailTitle, true);
     Theme.StyleText(LinkTitle, true);
+    CastChecked<UProjectATextBlock>(DetailBody)->EnableStatusIcons();
+    CastChecked<UProjectATextBlock>(DetailSummary)->EnableStatusIcons();
     DetailBody->SetLineHeightPercentage(1.25f);
     Search->SetHintText(FText::FromString(TEXT("이름 또는 설명 검색")));
     Back->OnClicked.AddUniqueDynamic(this, &UEncyclopediaWidget::HandleBack);
@@ -386,7 +395,7 @@ void UEncyclopediaWidget::SelectEntry(UObject* Object)
     ShowIcon(DetailIconBox, DetailIcon, &Entry);
     DetailTitle->SetText(Entry.Title);
     DetailSummary->SetText(Entry.Summary);
-    DetailSummary->SetVisibility(Entry.Summary.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+    DetailSummary->SetVisibility(Entry.Summary.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
     DetailBody->SetText(Entry.Body);
     Play->SetVisibility(Entry.bHasVisual ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     Links->ClearChildren();

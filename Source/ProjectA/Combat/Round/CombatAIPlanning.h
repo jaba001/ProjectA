@@ -30,8 +30,8 @@ struct FCombatAutoChoiceContext
     // Unit id of the last enemy that damaged each view unit, or INDEX_NONE.
     // View 유닛마다 마지막으로 피해를 준 적의 유닛 ID이며 없으면 INDEX_NONE입니다.
     TFunction<int32(int32 ViewIndex)> LastAttacker;
-    // Whether a view unit cannot act now (frozen or stunned).
-    // View 유닛이 지금 행동할 수 없는지(빙결·스턴) 여부입니다.
+    // Whether a view unit cannot act now (stunned).
+    // View 유닛이 지금 행동할 수 없는지(스턴) 여부입니다.
     TFunction<bool(int32 ViewIndex)> IsDisabled;
     FCombatAutoChoiceMemory Memory;
     int32 EvadedCasterId = INDEX_NONE;

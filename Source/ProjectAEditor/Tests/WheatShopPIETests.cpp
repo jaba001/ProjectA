@@ -11,6 +11,8 @@
 #include "Components/Image.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextBlock.h"
+#include "Layout/Children.h"
+#include "UI/Theme/ProjectATextBlock.h"
 #include "Components/VerticalBox.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "Editor.h"
@@ -451,7 +453,7 @@ namespace WheatShopPIE
                 const TArray<FRunItemDefinition>& Catalog = Run->GetItemShopState().Catalog;
                 UShopItemTooltipWidget* Tooltip = CastChecked<UShopItemTooltipWidget>(Row->GetToolTip());
                 FRandomStream Random(17);
-                for (const FName Id : {FName(TEXT("Common_Bow_Orbit")), FName(TEXT("Common_Feet_Roll")), FName(TEXT("Armor_Head_Green_Executioner"))})
+                for (const FName Id : {FName(TEXT("Common_Bow_Snare")), FName(TEXT("Common_Bow_Orbit")), FName(TEXT("Common_Feet_Roll")), FName(TEXT("Armor_Head_Green_Executioner"))})
                 {
                     const FRunItemDefinition* Sample = Catalog.FindByPredicate([Id](const FRunItemDefinition& Item) { return Item.ItemId == Id; });
                     if (!Test->TestNotNull(*Id.ToString(), Sample)) return End();
@@ -470,6 +472,7 @@ namespace WheatShopPIE
                     if (!Test->TestEqual(TEXT("The reward tooltip has one item icon."), Icons.Num(), 1)) return End();
                     FTextureCompilingManager::Get().FinishCompilation(Icons);
                     if (!CaptureTooltip(World, Row, TEXT("01c_") + Id.ToString())) return End();
+                    if (Id == TEXT("Common_Bow_Snare") && !CheckChillHover(World, Row, Tooltip)) return End();
                 }
                 Tooltip->ConfigureItem(Purchase.Item, View.ItemRarities, FText::GetEmpty());
                 UGameplayActionButton* Buy = FindChild<UGameplayActionButton>(Row);
@@ -1265,6 +1268,33 @@ namespace WheatShopPIE
             });
             if (!Test->TestFalse(TEXT("아이템 설명에는 상점 조작이나 보관 안내가 없다"), bHasGuide)) return false;
             return CaptureSlateTooltip(World, Cell, Name);
+        }
+
+        bool CheckChillHover(UWorld* World, UWidget* Row, UShopItemTooltipWidget* Tooltip)
+        {
+            TSharedPtr<SWidget> Icon;
+            Tooltip->WidgetTree->ForEachWidget([&Icon](UWidget* Child)
+            {
+                const UProjectATextBlock* Text = Cast<UProjectATextBlock>(Child);
+                if (!Text || !Text->GetText().ToString().Contains(TEXT("냉각"))) return;
+                const auto Block = Text->GetCachedWidget();
+                if (Block && Block->GetChildren()->Num()) Icon = Block->GetChildren()->GetChildAt(0);
+            });
+            if (!Test->TestTrue(TEXT("올가미 활 툴팁의 냉각 아이콘"), Icon.IsValid())) return false;
+            const auto HasHelp = [Tooltip]()
+            {
+                bool bFound = false;
+                Tooltip->WidgetTree->ForEachWidget([&bFound](UWidget* Child)
+                {
+                    const UTextBlock* Text = Cast<UTextBlock>(Child);
+                    if (Text && Text->GetText().ToString().StartsWith(TEXT("냉각\n"))) bFound = true;
+                });
+                return bFound;
+            };
+            Icon->OnMouseEnter(FGeometry(), FPointerEvent());
+            const bool bShown = Test->TestTrue(TEXT("냉각 아이콘 진입 시 도움말 표시"), HasHelp()) && CaptureTooltip(World, Row, TEXT("01d_ChillHover"));
+            Icon->OnMouseLeave(FPointerEvent());
+            return Test->TestFalse(TEXT("냉각 아이콘 이탈 시 도움말 제거"), HasHelp()) && bShown;
         }
 
         bool CaptureSlateTooltip(UWorld* World, UWidget* Cell, const FString& Name)

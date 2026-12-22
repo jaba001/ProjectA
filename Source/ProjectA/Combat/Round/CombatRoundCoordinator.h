@@ -242,7 +242,6 @@ private:
 
     // Status rules connect only at hit, tactical movement, round end, planning boundaries and the auto-battle status pulse.
     // 상태 규칙은 피격·전술 이동·라운드 종료·계획 경계·자동 전투 상태 펄스에서만 연결됩니다.
-    bool IsPlanLocked(int32 Index) const;
     bool TryBlockWaitingAction(int32 Index, const FText& Status);
     void ApplyStatusesFromHit(int32 Index, const FCombatRoundSkill& Skill, int32 SourceIndex = INDEX_NONE);
     int32 FindAdjacentUnit(int32 Index, float Range) const;
@@ -252,7 +251,6 @@ private:
     void ApplyStatusDamage(int32 Index, AUnitBase* Source, const FGameplayTag& Status, float Amount, const TCHAR* Action = nullptr, TArray<int32>* DeferredDeaths = nullptr);
     void ResolveStatusDeath(int32 Index);
     void ApplyRoundEndStatuses();
-    void PrepareStatusesForPlanning();
     void ClearStatuses(int32 Index);
 
     // Resolve server-only AI idling separately from the equipped skill catalogue.

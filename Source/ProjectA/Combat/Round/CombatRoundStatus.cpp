@@ -80,7 +80,7 @@ void ACombatRoundCoordinator::ApplyStatusesFromHit(int32 Index, const FCombatRou
                 || !D.Tags.IsEmpty()
                 || (Passives.IsValidIndex(SourceIndex)
                     && !Passives[SourceIndex].Tags.IsEmpty());
-            if (!D.TryApplyControl(Status, bGear, SimulationTime, StunSeconds, StatusPulseSeconds)) continue;
+            if (!D.TryApplyControl(Status, bGear, SimulationTime, StunSeconds)) continue;
             if (Passives.IsValidIndex(SourceIndex))
             {
                 const int32 InstigatorId = View.Units[SourceIndex].UnitId;
@@ -100,12 +100,6 @@ void ACombatRoundCoordinator::ApplyStatusesFromHit(int32 Index, const FCombatRou
                 ActionBlockedUntil[Index] = FMath::Max(ActionBlockedUntil[Index], SimulationTime + StunSeconds);
                 Entry.Status = FText::FromString(TEXT("스턴: 행동 지연"));
             }
-        }
-        else if (Status == ProjectACombatTags::Status_Frozen)
-        {
-            // A blocked current action consumes the freeze; otherwise it reserves the next round.
-            // 현재 행동을 막으면 빙결이 소모되고 막을 행동이 없으면 다음 라운드를 예약합니다.
-            if (!TryBlockWaitingAction(Index, FText::FromString(TEXT("빙결: 이번 행동 차단")))) CombatStatusRules::ReserveFreeze(Entry.Statuses);
         }
         else
         {
@@ -197,18 +191,6 @@ void ACombatRoundCoordinator::ApplyRoundEndStatuses()
             if (!IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive()) break;
         }
         if (IsValid(Entry.Unit) && Entry.Unit->IsUnitAlive()) CombatStatusRules::SyncOwnedTags(Entry.Unit, Entry.Statuses);
-    }
-}
-
-void ACombatRoundCoordinator::PrepareStatusesForPlanning()
-{
-    for (FCombatRoundUnitView& Entry : View.Units)
-    {
-        if (!IsValid(Entry.Unit)
-            || !Entry.Unit->IsUnitAlive()
-            || !CombatStatusRules::IsFrozen(Entry.Statuses)) continue;
-        Entry.bReady = true;
-        Entry.Status = FText::FromString(TEXT("빙결: 이번 라운드 행동 불가"));
     }
 }
 

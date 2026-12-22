@@ -70,63 +70,12 @@ bool FCombatStatusRulesTest::RunTest(const FString& Parameters)
     CombatStatusRules::AdvancePlanningBoundary(Chill);
     TestFalse(TEXT("Chill expires on the third boundary."), CombatStatusRules::Has(Chill, Status_Chilled));
 
-    // Freeze reserves and locks only the next planning round.
-    // 빙결은 다음 한 라운드만 예약하고 그 계획 라운드만 잠급니다.
-    TArray<FCombatStatusEntry> Control;
-    CombatStatusRules::ReserveFreeze(Control);
-    CombatStatusRules::ReserveFreeze(Control);
-    TestFalse(TEXT("A reservation does not lock the current round."), CombatStatusRules::IsFrozen(Control));
-    CombatStatusRules::AdvancePlanningBoundary(Control);
-    TestTrue(TEXT("The reserved round is locked."), CombatStatusRules::IsFrozen(Control));
-    CombatStatusRules::AdvancePlanningBoundary(Control);
-    TestFalse(TEXT("Repeated freeze does not extend to a second round."), CombatStatusRules::IsFrozen(Control));
-
-    // Reapplying an active freeze never releases it; it only adds the single next boundary window.
-    // 발동 중인 빙결을 다시 부여해도 풀리지 않으며 다음 경계 구간 하나만 더합니다.
-    TArray<FCombatStatusEntry> Active;
-    CombatStatusRules::ReserveFreeze(Active);
-    CombatStatusRules::AdvancePlanningBoundary(Active);
-    CombatStatusRules::ReserveFreeze(Active);
-    CombatStatusRules::ReserveFreeze(Active);
-    TestTrue(TEXT("Reapplying an active control status keeps it active."), CombatStatusRules::IsFrozen(Active));
-    TestTrue(TEXT("The extended entry stays valid for checkpoints."), Active.Num() == 1 && CombatStatusRules::IsValidEntry(Active[0]));
-    CombatStatusRules::AdvancePlanningBoundary(Active);
-    TestTrue(TEXT("The reapplied control status covers the next window."), CombatStatusRules::IsFrozen(Active));
-    CombatStatusRules::AdvancePlanningBoundary(Active);
-    TestFalse(TEXT("Repeated reapplication adds only one window."), CombatStatusRules::Has(Active, Status_Frozen));
-
-    // One hit in every window keeps the status going, one window at a time.
-    // 구간마다 한 번씩 맞으면 한 구간씩 이어집니다.
-    TArray<FCombatStatusEntry> Chained;
-    CombatStatusRules::ReserveFreeze(Chained);
-    for (int32 Window = 0; Window < 3; ++Window)
-    {
-        CombatStatusRules::AdvancePlanningBoundary(Chained);
-        TestTrue(TEXT("A hit in every window keeps the control status active."), CombatStatusRules::IsFrozen(Chained));
-        CombatStatusRules::ReserveFreeze(Chained);
-    }
-    CombatStatusRules::AdvancePlanningBoundary(Chained);
-    TestTrue(TEXT("The last hit still covers the window after it."), CombatStatusRules::IsFrozen(Chained));
-    CombatStatusRules::AdvancePlanningBoundary(Chained);
-    TestFalse(TEXT("The chain ends one window after the last hit."), CombatStatusRules::Has(Chained, Status_Frozen));
-
-    // A stored value above the extension marker still adds one window only.
-    // 저장된 수치가 연장 표시보다 커도 한 구간만 더합니다.
-    TArray<FCombatStatusEntry> Stored;
-    FCombatStatusEntry& Oversized = Stored.AddDefaulted_GetRef();
-    Oversized.Status = Status_Frozen;
-    Oversized.Value = 99;
-    CombatStatusRules::AdvancePlanningBoundary(Stored);
-    TestTrue(TEXT("An oversized stored value keeps one more window."), CombatStatusRules::IsFrozen(Stored));
-    CombatStatusRules::AdvancePlanningBoundary(Stored);
-    TestFalse(TEXT("An oversized stored value never extends past one window."), CombatStatusRules::Has(Stored, Status_Frozen));
-
     FCombatStatusEntry Stun;
     Stun.Status = Status_Stunned;
     Stun.Value = 1;
     TestFalse(TEXT("Stun never persists as an entry."), CombatStatusRules::IsValidEntry(Stun));
-    TestEqual(TEXT("지원하는 상태이상 수"), CombatStatusRules::SupportedStatuses().Num(), 7);
-    const FGameplayTag Expected[] = {Status_Burning, Status_Poisoned, Status_Bleeding, Status_Chilled, Status_Frozen, Status_Stunned, Status_Shocked};
+    TestEqual(TEXT("지원하는 상태이상 수"), CombatStatusRules::SupportedStatuses().Num(), 6);
+    const FGameplayTag Expected[] = {Status_Burning, Status_Poisoned, Status_Bleeding, Status_Chilled, Status_Stunned, Status_Shocked};
     for (const FGameplayTag& Status : Expected) TestTrue(*Status.ToString(), CombatStatusRules::IsSupportedStatus(Status));
     return true;
 }

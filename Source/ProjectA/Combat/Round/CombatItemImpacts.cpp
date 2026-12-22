@@ -44,11 +44,6 @@ namespace CombatItemPassives
                 Status = Status_Chilled;
                 Value = FMath::Min(3, Value / 2);
             }
-            if (Status == Status_Frozen && Owner.Has("Frost"))
-            {
-                Status = Status_Chilled;
-                Value = 2;
-            }
             if (Value < 1) continue;
             if (Owner.Has("Infuse")
                 && (Status == Status_Burning
@@ -186,7 +181,7 @@ namespace CombatItemPassives
             if (Poison > 0 && A.Use("PoisonFirst", Now)) Damage += 8.f;
             if (A.Use("FirstBurn", Now)) Add(Skill, Status_Burning, A.Amount("FirstBurn"));
             if (A.Use("ShockOpening", Now)) Add(Skill, Status_Shocked, 8);
-            if (A.Use("Permafrost", Now)) Add(Skill, Cold ? Status_Frozen : Status_Chilled, Cold ? 1 : 2);
+            if (A.Use("Permafrost", Now)) Add(Skill, Status_Chilled, 2);
             if (bPhysical && A.Use("BurnHit", Now)) Add(Skill, Status_Burning, A.Amount("BurnHit"));
             if (bPhysical && A.Use("BloodVenom", Now))
             {
@@ -297,7 +292,6 @@ namespace CombatItemPassives
             && Now >= 6.0
             && Now < 12.0) Damage *= 1.25f;
         if (A.Has("Desperate") && Fraction(Attacker) <= 0.4f) Damage *= 1.35f;
-        if (A.Has("Freeze") && !Skill.EffectTags.HasTag(Skill_Element_Cold)) Damage *= 0.8f;
         if (bMelee
             && (Bleed
                 || Fraction(Defender) <= 0.5f)

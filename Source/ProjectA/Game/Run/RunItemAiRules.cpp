@@ -88,7 +88,7 @@ namespace
         {&FilterHealer, TEXT("회복 스킬을 가진 적 우선")},
         {&FilterLastAttacker, TEXT("마지막으로 자신에게 피해를 준 적 우선")},
         {&FilterNoStatus, TEXT("상태이상이 없는 적 우선")},
-        {&FilterDisabled, TEXT("빙결·스턴 상태인 적 우선")},
+        {&FilterDisabled, TEXT("스턴 상태인 적 우선")},
         {&FilterAllyAttacker, TEXT("HP 비율이 가장 낮은 아군을 공격하는 적 우선")},
         {&FilterGuardedAllyAttacker, TEXT("가장 가까운 아군을 공격하는 적 우선")},
         {&FilterPoisoned, TEXT("중독된 적 우선")},

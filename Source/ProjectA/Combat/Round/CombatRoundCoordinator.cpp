@@ -526,7 +526,6 @@ void ACombatRoundCoordinator::BeginPlanning()
         }
         Actions[Index].OriginalLocation = Entry.Unit->GetActorLocation();
     }
-    PrepareStatusesForPlanning();
     if (bAutoBattle)
     {
         ApplyAutoPlanningBoundary();
@@ -543,7 +542,9 @@ void ACombatRoundCoordinator::BeginPlanning()
     for (int32 Index = 0; Index < View.Units.Num(); ++Index)
     {
         FCombatRoundUnitView& Entry = View.Units[Index];
-        if (Entry.OwnerSlot != 0 || !IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive() || IsPlanLocked(Index)) continue;
+        if (Entry.OwnerSlot != 0
+            || !IsValid(Entry.Unit)
+            || !Entry.Unit->IsUnitAlive()) continue;
 
         // AI commands are fixed before any human draft can be submitted.
         // 인간 초안이 제출되기 전에 AI 명령을 고정합니다.
@@ -654,21 +655,14 @@ bool ACombatRoundCoordinator::CanPlanCommand(const FCombatRoundCommand& Command,
         OutError = NSLOCTEXT("CombatRoundCoordinatorText", "M_A5EFB2B8", "계획 단계에서만 행동을 선택할 수 있습니다.");
         return false;
     }
-    if (IsPlanLocked(FindUnitIndex(Command.UnitId)))
-    {
-        OutError = NSLOCTEXT("CombatRoundCoordinatorText", "StatusPlanLocked", "빙결 상태라 이번 라운드 계획을 바꿀 수 없습니다.");
-        return false;
-    }
     return ValidateCommand(Command, OutError);
 }
 
 bool ACombatRoundCoordinator::CanChangeReady(const FCombatRoundUnitView& Entry)
 {
-    // A fixed plan is already ready and its owner cannot submit it again.
-    // 상태로 고정된 계획은 이미 준비됐고 소유자가 다시 제출할 수 없습니다.
-    return Entry.OwnerSlot > 0 && IsValid(Entry.Unit)
-        && Entry.Unit->IsUnitAlive()
-        && !CombatStatusRules::IsFrozen(Entry.Statuses);
+    return Entry.OwnerSlot > 0
+        && IsValid(Entry.Unit)
+        && Entry.Unit->IsUnitAlive();
 }
 
 bool ACombatRoundCoordinator::HasOwnerReady(int32 OwnerSlot) const
@@ -1080,11 +1074,6 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
     const bool bOpponentAlive = View.Units.ContainsByPredicate([&Entry](const FCombatRoundUnitView& Other) { return Other.bEnemy != Entry.bEnemy && IsValid(Other.Unit) && Other.Unit->IsUnitAlive(); });
     if (!bOpponentAlive) return;
     if (ActionBlockedUntil.IsValidIndex(Index) && SimulationTime < ActionBlockedUntil[Index]) return;
-    if (CombatStatusRules::IsFrozen(Entry.Statuses))
-    {
-        Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "AutoFrozen", "빙결: 행동 불가");
-        return;
-    }
     if (TryEquipmentMove(Index, nullptr)) return;
     const FCombatRoundCommand Idle = CombatRoundRules::MakeIdleCommand(Entry);
     Entry.Command = Idle;
@@ -1127,10 +1116,7 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
     Context.LastAttacker = [this](int32 ViewIndex) { return LastAttackerUnitId.IsValidIndex(ViewIndex) ? LastAttackerUnitId[ViewIndex] : INDEX_NONE; };
     Context.IsDisabled = [this](int32 ViewIndex)
     {
-        const FCombatRoundUnitView& Other = View.Units[ViewIndex];
-        return CombatStatusRules::IsFrozen(Other.Statuses)
-            || (ActionBlockedUntil.IsValidIndex(ViewIndex)
-                && SimulationTime < ActionBlockedUntil[ViewIndex]);
+        return ActionBlockedUntil.IsValidIndex(ViewIndex) && SimulationTime < ActionBlockedUntil[ViewIndex];
     };
     // Preview an ally reachable in one assist step. Only an ordinary in-range choice may start a cast.
     // 왕진 한 번으로 닿는 아군도 후보에 넣되 실제 시전은 원래 사거리에서만 허용합니다.
@@ -1778,11 +1764,6 @@ void ACombatRoundCoordinator::ReleaseSkill(int32 Index, const FCombatRoundSkill&
     });
     if (Result.bSucceeded) Action.PendingAmmoCost = Skill.AmmoCost;
     StartRecovery(Index, !Result.bSucceeded, Result.Status);
-}
-
-bool ACombatRoundCoordinator::IsPlanLocked(int32 Index) const
-{
-    return View.Units.IsValidIndex(Index) && CombatStatusRules::IsFrozen(View.Units[Index].Statuses);
 }
 
 void ACombatRoundCoordinator::RegisterReportUnit(int32 Index)

@@ -197,7 +197,6 @@ namespace RunWeaponActivesInternal
     FString PreviewStatus(const FCombatStatusApplication& Application)
     {
         using namespace ProjectACombatTags;
-        if (Application.Status == Status_Frozen) return TEXT("빙결");
         if (Application.Status == Status_Stunned) return TEXT("스턴");
         FCombatStatusEntry Entry;
         Entry.Status = Application.Status;

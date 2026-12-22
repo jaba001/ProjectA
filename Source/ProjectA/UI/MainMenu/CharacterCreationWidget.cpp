@@ -921,7 +921,7 @@ void UCharacterCreationWidget::RefreshStartingItems()
         if (!Tooltip)
         {
             Tooltip = CreateWidget<UShopItemTooltipWidget>(this);
-            Cell->SetToolTip(Tooltip);
+            if (Tooltip) Tooltip->AttachToItem(Cell);
         }
         if (Tooltip) Tooltip->ConfigureDetails(Item, Rules.Rarities, FText::GetEmpty());
         else Cell->SetToolTipText(RunItemPresentation::Tooltip(Item, Rules.Rarities));

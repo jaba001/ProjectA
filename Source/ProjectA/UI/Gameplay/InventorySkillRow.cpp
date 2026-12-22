@@ -4,6 +4,7 @@
 #include "Components/Image.h"
 #include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
+#include "UI/Theme/ProjectATextBlock.h"
 #include "Components/VerticalBox.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
@@ -58,9 +59,11 @@ void UInventorySkillRow::ShowSkill(const FDetail& Detail, FGameplayTag ActiveTag
     if (Detail.Color != FLinearColor::White) SkillName->SetColorAndOpacity(Detail.Color);
     SkillSource->SetText(Source);
     SkillSource->SetVisibility(Source.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+    CastChecked<UProjectATextBlock>(SkillValues)->EnableStatusIcons();
+    CastChecked<UProjectATextBlock>(SkillCondition)->EnableStatusIcons();
     SkillValues->SetText(Detail.Stats);
     SkillCondition->SetText(Detail.Description);
-    SkillCondition->SetVisibility(Detail.Description.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+    SkillCondition->SetVisibility(Detail.Description.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
     for (UTextBlock* Text : {SkillName.Get(), SkillSource.Get(), SkillValues.Get(), SkillCondition.Get()}) Text->SetWrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping);
     const FSkillIconTile* Tile = Icons ? Icons->Find(ActiveTag, Detail.SkillAsset) : nullptr;
     if (Tile && Tile->Texture)

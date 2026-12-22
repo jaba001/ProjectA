@@ -55,7 +55,8 @@ void UInventoryCategoryButton::HandleClicked()
 
 UTextBlock* UCharacterInventoryPanel::AddText(UVerticalBox* Parent, const FText& Text, int32 FontSize, float BottomPadding)
 {
-    UTextBlock* Label = WidgetTree->ConstructWidget<UProjectATextBlock>();
+    UProjectATextBlock* Label = WidgetTree->ConstructWidget<UProjectATextBlock>();
+    if (Parent == DetailsSkills) Label->EnableStatusIcons();
     Label->SetText(Text);
     Label->SetAutoWrapText(true);
     UDemonicUITheme::Get().StyleText(Label, FontSize >= 22, FontSize);
@@ -193,6 +194,7 @@ void UCharacterInventoryPanel::NativeOnInitialized()
     DetailsName = AddText(Description, FText::GetEmpty(), 20, 6.0f);
     DetailsSummary = AddText(Description, FText::GetEmpty(), 14, 6.0f);
     DetailsHint = AddText(DetailsContent, FText::GetEmpty(), 14, 0.0f);
+    CastChecked<UProjectATextBlock>(DetailsHint)->EnableStatusIcons();
     DetailsSkills = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("InventoryItemSkillDetails"));
     DetailsContent->AddChildToVerticalBox(DetailsSkills)->SetPadding(FMargin(0.0f, 10.0f, 0.0f, 0.0f));
     // Keep confirmation controls visible while long skill descriptions scroll above them.

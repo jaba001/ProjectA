@@ -16,7 +16,7 @@
 		{ "name": "SkillHeading", "type": "VerticalBox", "parent": "SkillHeader", "horizontalAlignment": "Fill", "sizeRule": "Fill", "verticalAlignment": "Center" },
 		{ "name": "SkillName", "type": "TextBlock", "parent": "SkillHeading", "horizontalAlignment": "Fill", "autoWrapText": true, "fontSize": 19, "bind": true },
 		{ "name": "SkillSource", "type": "TextBlock", "parent": "SkillHeading", "horizontalAlignment": "Fill", "autoWrapText": true, "fontSize": 14, "color": [0.61,0.8,0.75,1], "bind": true, "padding": [0,2,0,0] },
-		{ "name": "SkillValues", "type": "TextBlock", "parent": "SkillContent", "horizontalAlignment": "Fill", "autoWrapText": true, "fontSize": 16, "color": [1,0.87,0.6,1], "bind": true },
-		{ "name": "SkillCondition", "type": "TextBlock", "parent": "SkillContent", "horizontalAlignment": "Fill", "autoWrapText": true, "fontSize": 15, "bind": true, "padding": [0,6,0,0] }
+		{ "name": "SkillValues", "type": "ProjectATextBlock", "parent": "SkillContent", "horizontalAlignment": "Fill", "autoWrapText": true, "fontSize": 16, "color": [1,0.87,0.6,1], "bind": true },
+		{ "name": "SkillCondition", "type": "ProjectATextBlock", "parent": "SkillContent", "horizontalAlignment": "Fill", "autoWrapText": true, "fontSize": 15, "bind": true, "padding": [0,6,0,0] }
 	]
 }

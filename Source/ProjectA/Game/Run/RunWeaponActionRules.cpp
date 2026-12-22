@@ -198,7 +198,7 @@ bool RunWeaponActives::MeetsTargetRule(const FCombatRoundView& View, int32 Sourc
     if (Has(Skill, TEXT("Skill.Trigger.Poisoned5"))) return Stacks(Status_Poisoned) >= 5;
     if (Has(Skill, TEXT("Skill.Trigger.Chilled"))) return Stacks(Status_Chilled) > 0;
     if (Has(Skill, TEXT("Skill.Trigger.LowChill"))) return Stacks(Status_Chilled) < 3;
-    if (Has(Skill, TEXT("Skill.Trigger.Frozen"))) return Stacks(Status_Chilled) >= 3 || Stacks(Status_Frozen) > 0;
+    if (Has(Skill, TEXT("Skill.Trigger.Chilled3"))) return Stacks(Status_Chilled) >= 3;
     if (Has(Skill, TEXT("Skill.Trigger.FreshShock"))) return Stacks(Status_Shocked) == 0;
     if (Has(Skill, TEXT("Skill.Trigger.Close"))) return Range <= 400.0 && Target.ActionPhase == ECombatRoundActionPhase::Approaching;
 
@@ -227,7 +227,7 @@ bool RunWeaponActives::MeetsTargetRule(const FCombatRoundView& View, int32 Sourc
     if (Has(Skill, TEXT("Skill.Trigger.BurnCluster"))) return Nearest <= 300.0 && Stacks(Status_Burning) > 0;
     if (Has(Skill, TEXT("Skill.Trigger.FreshFire"))) return Nearest <= 150.0 || Stacks(Status_Burning) == 0;
     if (Has(Skill, TEXT("Skill.Trigger.Conduit"))) return Stacks(Status_Shocked) > 0 || Nearest <= 400.0;
-    if (Has(Skill, TEXT("Skill.Trigger.Cluster"))) return Nearest <= Skill.Variant.LengthCm || CombatStatusRules::IsFrozen(Target.Statuses);
+    if (Has(Skill, TEXT("Skill.Trigger.Cluster"))) return Nearest <= Skill.Variant.LengthCm;
     if (Has(Skill, TEXT("Skill.Active.Echo"))) return Range >= 200.0;
     return true;
 }
@@ -285,8 +285,7 @@ void RunWeaponActives::PrepareHit(const FCombatRoundView& View, AUnitBase* Sourc
     if (Has(Skill, TEXT("Skill.Active.Needle")) && Caster->WeaponHitCount > 0) Skill.Power *= 0.65f / 1.1f;
     if (Has(Skill, TEXT("Skill.Active.Conduit")) && Caster->WeaponHitCount > 0) Skill.Power *= 0.65f / 0.9f;
     if (Has(Skill, TEXT("Skill.Active.StarArrow")) || Has(Skill, TEXT("Skill.Active.StaffStrike"))) Skill.Power += Source->GetAttackStatBonus(FGameplayTagContainer(Skill_Attack_Magic));
-    if (Has(Skill, TEXT("Skill.Active.Shatter")) && CombatStatusRules::GetValue(Target.Statuses, Status_Chilled) < 3
-        && !CombatStatusRules::Has(Target.Statuses, Status_Frozen)) Skill.Power *= 0.75f / 1.35f;
+    if (Has(Skill, TEXT("Skill.Active.Shatter")) && CombatStatusRules::GetValue(Target.Statuses, Status_Chilled) < 3) Skill.Power *= 0.75f / 1.35f;
     const bool bMelee = Skill.EffectTags.HasTag(Skill_Attack_Melee);
     if (bMelee && Target.IncomingMeleeUntil >= View.ElapsedSeconds) Skill.Power *= 0.8f;
     if (!Caster->bPenaltyMeleeOnly || bMelee) Skill.Power *= 1.f - Caster->NextAttackPenalty;

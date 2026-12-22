@@ -11,8 +11,7 @@ namespace
     {
         return Status == Status_Bleeding
             || Status == Status_Chilled
-            || Status == Status_Shocked
-            || Status == Status_Frozen;
+            || Status == Status_Shocked;
     }
 
     FCombatStatusEntry* Find(TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status)
@@ -29,16 +28,11 @@ namespace
     {
         return static_cast<int32>(FMath::Clamp<int64>(static_cast<int64>(A) + B, 0, MAX_int32));
     }
-
-    bool IsActiveFreeze(const FCombatStatusEntry& Entry)
-    {
-        return Entry.Status == Status_Frozen && Entry.RemainingRounds == 0;
-    }
 }
 
 TConstArrayView<FGameplayTag> CombatStatusRules::SupportedStatuses()
 {
-    static const FGameplayTag Tags[] = {Status_Burning, Status_Poisoned, Status_Bleeding, Status_Chilled, Status_Frozen, Status_Stunned, Status_Shocked};
+    static const FGameplayTag Tags[] = {Status_Burning, Status_Poisoned, Status_Bleeding, Status_Chilled, Status_Stunned, Status_Shocked};
     return Tags;
 }
 
@@ -94,8 +88,7 @@ void CombatStatusRules::AddValueStatus(TArray<FCombatStatusEntry>& Entries, cons
 {
     if (Value <= 0
         || !IsSupportedStatus(Status)
-        || Status == Status_Stunned
-        || Status == Status_Frozen) return;
+        || Status == Status_Stunned) return;
     FCombatStatusEntry* Entry = Find(Entries, Status);
     if (!Entry)
     {
@@ -108,27 +101,6 @@ void CombatStatusRules::AddValueStatus(TArray<FCombatStatusEntry>& Entries, cons
     if (Status == Status_Bleeding) Entry->RemainingRounds = Tuning.BleedingRounds;
     else if (Status == Status_Chilled) Entry->RemainingRounds = Tuning.ChillRounds;
     else if (Status == Status_Shocked) Entry->RemainingRounds = Tuning.ShockRounds;
-}
-
-void CombatStatusRules::ReserveFreeze(TArray<FCombatStatusEntry>& Entries)
-{
-    FCombatStatusEntry* Entry = Find(Entries, Status_Frozen);
-    // An active entry stays active and also covers the single next round; Value 2 marks that until the boundary.
-    // 발동 중인 항목은 풀리지 않고 다음 한 라운드까지 이어지며, 경계가 올 때까지 Value 2로 표시합니다.
-    if (Entry && IsActiveFreeze(*Entry))
-    {
-        Entry->Value = 2;
-        return;
-    }
-    if (!Entry)
-    {
-        Entry = &Entries.AddDefaulted_GetRef();
-        Entry->Status = Status_Frozen;
-    }
-    // Repeated application reserves the single next round; it never stacks into extra rounds.
-    // 반복 부여는 다음 한 라운드만 예약하며 추가 라운드로 누적되지 않습니다.
-    Entry->Value = 1;
-    Entry->RemainingRounds = 1;
 }
 
 int32 CombatStatusRules::NextBurn(int32 Burn, ECombatBurnDecay Decay)
@@ -156,24 +128,11 @@ CombatStatusRules::FRoundEndDamageList CombatStatusRules::TickRoundEnd(TArray<FC
 
 void CombatStatusRules::AdvancePlanningBoundary(TArray<FCombatStatusEntry>& Entries)
 {
-    // An active freeze that was applied again is reserved once more, so the decrement below keeps it active for one more round.
-    // 발동 중에 다시 부여된 빙결은 한 번 더 예약해, 아래 감소 뒤에도 한 라운드 더 발동 상태로 남깁니다.
-    for (FCombatStatusEntry& Entry : Entries)
-    {
-        if (!IsActiveFreeze(Entry) || Entry.Value <= 1) continue;
-        Entry.Value = 1;
-        Entry.RemainingRounds = 1;
-    }
     Entries.RemoveAll([](const FCombatStatusEntry& Entry) { return UsesDuration(Entry.Status) && Entry.RemainingRounds <= 0; });
     for (FCombatStatusEntry& Entry : Entries)
     {
         if (UsesDuration(Entry.Status)) --Entry.RemainingRounds;
     }
-}
-
-bool CombatStatusRules::IsFrozen(const TArray<FCombatStatusEntry>& Entries)
-{
-    return Entries.ContainsByPredicate(IsActiveFreeze);
 }
 
 float CombatStatusRules::ChilledSpeed(float BaseSpeed, const TArray<FCombatStatusEntry>& Entries, const FTuning& Tuning)
@@ -198,19 +157,13 @@ FText CombatStatusRules::Summary(const TArray<FCombatStatusEntry>& Entries)
     for (const FCombatStatusEntry& Entry : Entries)
     {
         FText Name;
-        bool bShowValue = true;
         if (Entry.Status == Status_Burning) Name = NSLOCTEXT("CombatStatus", "Burning", "화상");
         else if (Entry.Status == Status_Poisoned) Name = NSLOCTEXT("CombatStatus", "Poisoned", "중독");
         else if (Entry.Status == Status_Bleeding) Name = NSLOCTEXT("CombatStatus", "Bleeding", "출혈");
         else if (Entry.Status == Status_Chilled) Name = NSLOCTEXT("CombatStatus", "Chilled", "냉각");
         else if (Entry.Status == Status_Shocked) Name = NSLOCTEXT("CombatStatus", "Shocked", "감전");
-        else if (Entry.Status == Status_Frozen)
-        {
-            Name = Entry.RemainingRounds == 0 ? NSLOCTEXT("CombatStatus", "FrozenNow", "빙결(행동 불가)") : NSLOCTEXT("CombatStatus", "FrozenNext", "빙결 예정");
-            bShowValue = false;
-        }
         else continue;
-        Parts.Add(bShowValue ? FText::Format(NSLOCTEXT("CombatStatus", "ValueFormat", "{0} {1}"), Name, FText::AsNumber(Entry.Value)) : Name);
+        Parts.Add(FText::Format(NSLOCTEXT("CombatStatus", "ValueFormat", "{0} {1}"), Name, FText::AsNumber(Entry.Value)));
     }
     return FText::Join(NSLOCTEXT("CombatStatus", "Separator", " · "), Parts);
 }

@@ -128,7 +128,7 @@ bool FRunRetiredStatusTest::RunTest(const FString& Parameters)
         FCombatStatusEntry& Entry = Unit.Statuses.AddDefaulted_GetRef();
         Entry.Status = Retired;
         Entry.RemainingRounds = Index == 1 ? 1 : 0;
-        if (Index == 2) Unit.Statuses.AddDefaulted_GetRef().Status = ProjectACombatTags::Status_Frozen;
+        if (Index == 2) Unit.Statuses.AddDefaulted_GetRef().Status = SavedTag(TEXT("Status.Frozen"));
         FCombatCheckpointRoundPlan& Plan = Checkpoint.RoundPlans.AddDefaulted_GetRef();
         Plan.UnitId = Unit.RoundUnitId;
         Plan.Command.UnitId = Unit.RoundUnitId;
@@ -163,9 +163,9 @@ bool FRunRetiredStatusTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("예약만 된 경우에는 기존 명령 유지"), Loaded.Units[1].Statuses.IsEmpty()
         && Loaded.RoundPlans[1].bReady
         && Loaded.RoundPlans[1].Command.SkillId == TEXT("DefaultAttack"));
-    TestTrue(TEXT("동시에 적용된 빙결 유지"), Loaded.Units[2].Statuses.Num() == 1
-        && CombatStatusRules::IsFrozen(Loaded.Units[2].Statuses)
-        && Loaded.RoundPlans[2].bReady);
+    TestTrue(TEXT("폐기한 두 상태를 모두 제거하고 강제 계획을 해제한다"), Loaded.Units[2].Statuses.IsEmpty()
+        && !Loaded.RoundPlans[2].bReady
+        && Loaded.RoundPlans[2].Command.SkillId.IsNone());
     TestTrue(TEXT("재변환해도 계획 번호는 한 번만 변경"), RunContentMigration::RemoveDeletedSkills(*Save, Error) && Loaded.PlanRevision == 3);
     return true;
 }

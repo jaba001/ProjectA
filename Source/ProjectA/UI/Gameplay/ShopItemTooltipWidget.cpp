@@ -13,6 +13,8 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "TimerManager.h"
+#include "Widgets/SToolTip.h"
 #include "UI/Gameplay/RunItemPresentation.h"
 #include "UI/Theme/DemonicUITheme.h"
 
@@ -35,6 +37,31 @@ UTextBlock* UShopItemTooltipWidget::AddText(UVerticalBox* Parent, int32 FontSize
     return Text;
 }
 
+void UShopItemTooltipWidget::AttachToItem(UWidget* Anchor)
+{
+    Anchor->SetToolTip(this);
+    const auto Install = [this, WeakAnchor = TWeakObjectPtr<UWidget>(Anchor)]()
+    {
+        if (!WeakAnchor.IsValid() || WeakAnchor->GetToolTip() != this) return;
+        const auto Widget = WeakAnchor->GetCachedWidget();
+        if (!Widget) return;
+        Widget->SetToolTip(SNew(SToolTip)
+            .TextMargin(FMargin(0))
+            .BorderImage(nullptr)
+            .IsInteractive_Lambda([Hint = TWeakObjectPtr<UTextBlock>(StatusHint)]()
+            {
+                return Hint.IsValid()
+                    && Hint->GetVisibility() != ESlateVisibility::Collapsed
+                    && FSlateApplication::Get().GetModifierKeys().IsControlDown();
+            })
+            [TakeWidget()]);
+    };
+    // Newly populated rows are attached to their panel after their item is assigned.
+    // 새 상품 행은 아이템을 지정한 뒤 패널에 부착됩니다.
+    if (Anchor->GetCachedWidget()) Install();
+    else if (GetWorld()) GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, Install));
+}
+
 void UShopItemTooltipWidget::UpdateMaximumHeight()
 {
     if (!TooltipBounds) return;
@@ -55,7 +82,7 @@ void UShopItemTooltipWidget::UpdateMaximumHeight()
 void UShopItemTooltipWidget::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
-    SetVisibility(ESlateVisibility::HitTestInvisible);
+    SetVisibility(ESlateVisibility::SelfHitTestInvisible);
     SetIsFocusable(false);
     const UDemonicUITheme& Theme = UDemonicUITheme::Get();
     TooltipBounds = WidgetTree->ConstructWidget<USizeBox>();
@@ -97,6 +124,10 @@ void UShopItemTooltipWidget::NativeOnInitialized()
     Content->AddChildToVerticalBox(SkillList);
     Theme.AddDivider(WidgetTree, SkillList);
     AddText(SkillList, 18, ContentWidth, true)->SetText(FText::FromString(TEXT("액티브")));
+    StatusHint = AddText(Content, 14, ContentWidth);
+    StatusHint->SetText(FText::FromString(TEXT("Ctrl을 누른 채 아이콘에 마우스를 올리면 상태이상 설명이 표시됩니다.")));
+    StatusHelp = AddText(Content, 15, ContentWidth);
+    CastChecked<UProjectATextBlock>(EquipmentText)->EnableStatusIcons(StatusHelp);
 }
 
 void UShopItemTooltipWidget::AddSkillRow()
@@ -107,6 +138,8 @@ void UShopItemTooltipWidget::AddSkillRow()
     SkillNames.Add(AddText(Row, 17, ContentWidth, true));
     SkillDescriptions.Add(AddText(Row, 16, ContentWidth));
     SkillStats.Add(AddText(Row, 16, ContentWidth));
+    CastChecked<UProjectATextBlock>(SkillDescriptions.Last())->EnableStatusIcons(StatusHelp);
+    CastChecked<UProjectATextBlock>(SkillStats.Last())->EnableStatusIcons(StatusHelp);
 }
 
 void UShopItemTooltipWidget::ConfigureItem(const FRunItemDefinition& Item, const TArray<FRunWeaponRarityRule>& Rarities, const FText& Status)
@@ -128,23 +161,30 @@ void UShopItemTooltipWidget::ConfigureDetails(const FRunItemDefinition& Item, co
     PriceStatus->SetVisibility(Summary.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
     const FText Equipment = RunItemPresentation::EquipmentDetails(Item);
     EquipmentText->SetText(Equipment);
-    EquipmentText->SetVisibility(Equipment.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+    EquipmentText->SetVisibility(Equipment.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
     // Store resolved display values in widgets and reuse rows; no references to the changing Run view are retained.
     // 해석한 표시값만 위젯에 저장하고 행을 재사용하며 변경되는 Run 뷰의 참조는 보관하지 않습니다.
     const TArray<RunItemPresentation::FItemSkillDetails> Skills = RunItemPresentation::SkillDetails(Item);
+    StatusHelp->SetText(FText::GetEmpty());
+    const bool bShowHint = UProjectATextBlock::ContainsStatus(Equipment) || Skills.ContainsByPredicate([](const auto& Skill)
+    {
+        return UProjectATextBlock::ContainsStatus(Skill.Description) || UProjectATextBlock::ContainsStatus(Skill.Stats);
+    });
+    StatusHint->SetVisibility(bShowHint ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    StatusHelp->SetVisibility(bShowHint ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
     while (SkillRows.Num() < Skills.Num()) AddSkillRow();
-    SkillList->SetVisibility(Skills.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+    SkillList->SetVisibility(Skills.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
     for (int32 Index = 0; Index < SkillRows.Num(); ++Index)
     {
         const bool bVisible = Skills.IsValidIndex(Index);
-        SkillRows[Index]->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+        SkillRows[Index]->SetVisibility(bVisible ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
         if (!bVisible) continue;
         const RunItemPresentation::FItemSkillDetails& Skill = Skills[Index];
         SkillNames[Index]->SetText(Skill.Name);
         SkillNames[Index]->SetColorAndOpacity(Skill.Color);
         SkillDescriptions[Index]->SetText(Skill.Description);
-        SkillDescriptions[Index]->SetVisibility(Skill.Description.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+        SkillDescriptions[Index]->SetVisibility(Skill.Description.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
         SkillStats[Index]->SetText(Skill.Stats);
-        SkillStats[Index]->SetVisibility(Skill.Stats.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+        SkillStats[Index]->SetVisibility(Skill.Stats.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
     }
 }

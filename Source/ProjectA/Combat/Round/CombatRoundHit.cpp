@@ -157,25 +157,7 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
     }
     UE_LOG(LogProjectA, Log, TEXT("[Round] Round=%d Time=%.2f Source=%d Target=%d Damage=%.1f / 서버 피격"), View.RoundNumber, SimulationTime, Source->UnitIndex, Target->UnitIndex, HitSkill.Power);
     if (Shock.Power > 0) DischargeShock(Index, SourceIndex, Source, Target, bEquipment, Shock);
-    if (Target->IsUnitAlive())
-    {
-        ApplyStatusesFromHit(Index, HitSkill, SourceIndex);
-        if (bEquipment
-            && Passives[SourceIndex].Has("Freeze")
-            && Passives[Index].CanFreeze(SimulationTime)
-            && HitSkill.StatusApplications.ContainsByPredicate([](const auto& App) { return App.Status == ProjectACombatTags::Status_Chilled; }))
-        {
-            const int32 Cold = CombatStatusRules::GetValue(Entry.Statuses, ProjectACombatTags::Status_Chilled);
-            if (Cold >= 3)
-            {
-                CombatStatusRules::Remove(Entry.Statuses, ProjectACombatTags::Status_Chilled);
-                CombatStatusRules::AddValueStatus(Entry.Statuses, ProjectACombatTags::Status_Chilled, Cold - 3, StatusTuning);
-                FCombatRoundSkill Freeze;
-                CombatItemPassives::Add(Freeze, ProjectACombatTags::Status_Frozen, 1);
-                ApplyStatusesFromHit(Index, Freeze, SourceIndex);
-            }
-        }
-    }
+    if (Target->IsUnitAlive()) ApplyStatusesFromHit(Index, HitSkill, SourceIndex);
     // Resolve burn spread and shock discharge before removing the dead unit's remaining statuses and GAS tags.
     // 화상 전파와 감전 방전을 마친 뒤 사망한 유닛의 남은 상태와 GAS 태그를 정리합니다.
     else if (!Entry.Statuses.IsEmpty()) ClearStatuses(Index);
