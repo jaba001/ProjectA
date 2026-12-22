@@ -4,6 +4,7 @@
 #include "Types/SkillTypes.h"
 #include "Combat/Round/CombatStatusTypes.h"
 #include "GameplayTagContainer.h"
+#include "Templates/SubclassOf.h"
 #include "CombatRoundTypes.generated.h"
 
 class AUnitBase;
@@ -357,6 +358,11 @@ struct PROJECTA_API FCombatRoundSkill
     // 성공한 모든 피격은 효과 적용 뒤 이 상태를 부여하며 빈 목록은 기존 콘텐츠를 유지합니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Status")
     TArray<FCombatStatusApplication> StatusApplications;
+
+    // A direct hit also applies the wearer's summed equipment status amount times the power scale; an entry here replaces that scale's ratio for one status.
+    // 직접 적중은 착용 장비의 상태 수치 합계에 위력 배율을 곱해 함께 부여하며, 여기에 적은 상태는 그 배율의 비율을 대신 씁니다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Effect")
+    TArray<FCombatStatusScale> EquipmentStatusScales;
 
     // A surviving target of a direct hit slides this far away from the attacker; walls stop the slide and 0 disables it.
     // 직접 피해를 받고 생존한 대상이 공격자 반대편으로 이 거리만큼 밀려나며 벽에 닿으면 멈추고 0이면 밀려나지 않습니다.

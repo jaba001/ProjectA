@@ -13,8 +13,10 @@
 #include "GAS/Attribute/AS_Unit.h"
 #include "GAS/CombatGameplayTags.h"
 #include "GAS/Effect/GE_Damage.h"
+#include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Misc/AutomationTest.h"
@@ -592,6 +594,89 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     {
         TestFalse(Status.ToString(), VictimASC->HasMatchingGameplayTag(Status));
     }
+    Round->CleanupUnits();
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEquipmentStatusPowerHitTest, "ProjectA.Combat.Equipment.StatusPowerHit", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FEquipmentStatusPowerHitTest::RunTest(const FString& Parameters)
+{
+    using namespace ProjectACombatTags;
+    EquippedCombatTests::FFixture Fixture;
+    if (!Fixture.Initialize(*this)) return false;
+    ACombatRoundCoordinator* Round = Fixture.World->SpawnActor<ACombatRoundCoordinator>();
+    AUnitBase* Hero = Fixture.Spawn();
+    AUnitBase* Foe = Fixture.Spawn(true);
+    if (!TestTrue(TEXT("조정자와 전투 유닛"), Round && Hero && Foe)) return false;
+    if (!TestTrue(TEXT("보병 장검과 누비 갑옷 장착"), Fixture.Wear(Hero, {TEXT("Weapon_Sword_White"), TEXT("Armor_Chest_White")}))) return false;
+
+    // The shipped rows carry no status amounts yet, so author them on the worn copies: burn 50 on the sword, burn 10 and physical 4 on the armor.
+    // 실제 표에는 아직 상태 수치가 없으므로 착용 사본에 직접 넣습니다. 검에 화상 50, 갑옷에 화상 10과 물리 4입니다.
+    TArray<FRunEquipmentVisual> Gear = Hero->CharacterEquipment->GetEquipment();
+    FGameplayTag Hand;
+    float Sword = 0.f;
+    for (FRunEquipmentVisual& Item : Gear)
+    {
+        if (EquipmentCombatRules::IsDamageWeapon(Item.ItemTags))
+        {
+            Hand = Item.SlotTag;
+            Sword = Item.WeaponDamage;
+            Item.StatusPower = {{Status_Burning, 50.f}};
+        }
+        else if (Item.ItemTags.HasTag(RunItemCatalog::GetEquipmentTag()))
+        {
+            Item.WeaponDamage = 4.f;
+            Item.StatusPower = {{Status_Burning, 10.f}};
+        }
+    }
+    if (!TestTrue(TEXT("수치를 넣은 장비 적용"), Sword > 0.f && Hero->CharacterEquipment->SetEquipment(true, Gear))) return false;
+    Round->bAutoBattle = true;
+    Round->View.Phase = ECombatRoundPhase::Resolving;
+    for (AUnitBase* Unit : {Hero, Foe})
+    {
+        FCombatRoundUnitView& Entry = Round->View.Units.AddDefaulted_GetRef();
+        Entry.UnitId = Round->View.Units.Num();
+        Entry.Unit = Unit;
+        Entry.HP = 1000.f;
+        Entry.bEnemy = Unit == Foe;
+        Unit->UnitIndex = Entry.UnitId;
+        Round->Actions.AddDefaulted_GetRef().OriginalLocation = Unit->GetActorLocation();
+    }
+    Round->ResetAutoBattleRuntime();
+
+    // Physical (sword + 4) and burn (50 + 10) both take the 80% power scale; the skill's own burn 5 is added as authored.
+    // 물리(검 + 4)와 화상(50 + 10)은 모두 위력 80%를 곱하고, 스킬 고정 화상 5는 작성한 값 그대로 더합니다.
+    FCombatRoundSkill Hit;
+    Hit.Power = 1.f;
+    Hit.bUseEquippedWeaponDamage = true;
+    Hit.DamageWeaponSlot = Hand;
+    Hit.EffectTags.AddTag(Skill_Effect_Damage);
+    Hit.EffectTags.AddTag(Skill_Element_Physical);
+    Hit.EffectTags.AddTag(Skill_Attack_Melee);
+    Hit.Variant.PowerScale = 0.8f;
+    Hit.StatusApplications.Add({Status_Burning, 5});
+    const float Bonus = Hero->GetAttackStatBonus(Hit.EffectTags);
+    Round->SimulationTime = 1.0;
+    Round->ApplyHit(Hero, Foe, Hit);
+    TestEqual(TEXT("물리 피해: 무기와 갑옷 합산에 위력 80%"), 1000.f - Foe->GetAttributeSet()->GetHP(), (Sword + 4.f + Bonus) * 0.8f, 0.6f);
+    TestEqual(TEXT("화상: 스킬 고정 5 + 장비 60의 80%"), CombatStatusRules::GetValue(Round->View.Units[1].Statuses, Status_Burning), 53);
+    Round->ApplyHit(Hero, Foe, Hit);
+    TestEqual(TEXT("같은 시전이 같은 대상을 다시 맞혀도 상태는 첫 적중에만 부여"), CombatStatusRules::GetValue(Round->View.Units[1].Statuses, Status_Burning), 53);
+
+    // A status scale on the skill replaces the power scale for that status only.
+    // 스킬의 상태 배율은 그 상태에서만 위력 배율을 대신합니다.
+    FCombatStatusScale Scale;
+    Scale.Status = Status_Burning;
+    Scale.Scale = 0.f;
+    Hit.EquipmentStatusScales = {Scale};
+    Round->View.Units[1].Statuses.Reset();
+    Round->SimulationTime = 2.0;
+    // A repeated contact within one cast drops its statuses, so the second hit starts a new cast.
+    // 같은 시전의 반복 접촉은 상태를 걸지 않으므로 두 번째 적중은 새 시전으로 시작합니다.
+    CombatItemPassives::BeginCast(Round->Passives[0], Round->View.Units[0], Hit, Round->SimulationTime);
+    Round->ApplyHit(Hero, Foe, Hit);
+    TestEqual(TEXT("화상 0% 스킬은 고정 수치만 부여"), CombatStatusRules::GetValue(Round->View.Units[1].Statuses, Status_Burning), 5);
     Round->CleanupUnits();
     return true;
 }

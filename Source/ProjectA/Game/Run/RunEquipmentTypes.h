@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameplayTagContainer.h"
+#include "Game/Run/RunItemShopTypes.h"
 #include "RunEquipmentTypes.generated.h"
 
 // Inventory indices identify owned copies; selling a copy shifts later indices in the same transaction.
@@ -86,6 +87,9 @@ struct PROJECTA_API FRunEquipmentVisual
 
     UPROPERTY(BlueprintReadOnly, Category = "Equipment")
     float MagicDamage = 0.f;
+
+    UPROPERTY(BlueprintReadOnly, Category = "Equipment")
+    TArray<FRunItemStatusPower> StatusPower;
 
     UPROPERTY(BlueprintReadOnly, Category = "Equipment")
     float PhysicalReduction = 0.f;

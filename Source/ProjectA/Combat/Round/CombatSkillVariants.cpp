@@ -695,7 +695,7 @@ namespace
             if (Skill.bUseEquippedWeaponDamage) EquipmentCombatRules::ResolveDamage(Gear, Skill.DamageWeaponSlot, Power);
             if (Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Magic))
             {
-                for (const FRunEquipmentVisual& Item : Gear) Power = FMath::Max(Power, Item.MagicDamage);
+                Power = FMath::Max(Power, EquipmentCombatRules::ChannelPower(Gear, Skill.DamageWeaponSlot, ProjectACombatTags::Skill_Attack_Magic));
             }
         }
         Skill.Power = FMath::Min(24.f, (Power + Source.Unit->GetAttackStatBonus(Skill.Variant.OriginalTags)) * Skill.Variant.PowerScale * 0.6f);

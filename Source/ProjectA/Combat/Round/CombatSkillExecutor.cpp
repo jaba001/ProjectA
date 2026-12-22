@@ -227,8 +227,7 @@ bool CombatSkillExecution::ResolveEquippedPower(const TArray<FRunEquipmentVisual
     }
     if (Hit.EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Magic))
     {
-        float MagicDamage = 0.f;
-        for (const FRunEquipmentVisual& Item : Equipment) MagicDamage = FMath::Max(MagicDamage, Item.MagicDamage);
+        const float MagicDamage = EquipmentCombatRules::ChannelPower(Equipment, Hit.DamageWeaponSlot, ProjectACombatTags::Skill_Attack_Magic);
         if (MagicDamage > 0.f) Hit.Power = MagicDamage;
     }
     return true;

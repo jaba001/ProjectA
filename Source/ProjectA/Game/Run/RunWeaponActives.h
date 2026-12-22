@@ -21,7 +21,15 @@ namespace RunWeaponActives
     PROJECTA_API bool AppendTags(FName ItemId, FGameplayTagContainer& Tags);
     PROJECTA_API float GetChargeSeconds(FGameplayTag Tag, float DefaultSeconds);
     PROJECTA_API TArray<FPreview> Preview(const FGameplayTagContainer& Tags);
-    PROJECTA_API FPreview PreviewEquipped(const FCombatRoundSkill& Skill);
+    // With Equipment, the card shows the status amounts a hit applies after adding that loadout's equipment status totals.
+    // Equipment를 넘기면 그 장비의 상태 수치 합계를 더해 적중 한 번이 부여하는 상태량을 카드에 보여 줍니다.
+    PROJECTA_API FPreview PreviewEquipped(const FCombatRoundSkill& Skill, const TArray<FRunEquipmentVisual>* Equipment = nullptr);
+
+    // Read "Status.Burning=200;Status.Shocked=0": the percent of the equipment status total a hit applies, replacing the power percent for that status.
+    // Each scale is stored relative to PowerPercent so later power modifiers still carry over. Poison and bleeding accept only 0 or 50 to 150.
+    // "Status.Burning=200;Status.Shocked=0" 형식으로, 그 상태에서 위력(%) 대신 장비 상태 수치 합계에 곱할 퍼센트를 읽습니다.
+    // 이후 위력 보정이 그대로 반영되도록 PowerPercent에 대한 비율로 저장합니다. 중독·출혈은 0 또는 50~150만 허용합니다.
+    PROJECTA_API bool ParseStatusScales(const TCHAR* Input, float PowerPercent, TArray<FCombatStatusScale>& Scales);
     PROJECTA_API void PrepareCast(FCombatRoundView& View, int32 SourceIndex, FCombatRoundSkill& Skill, int32 TargetId, const FVector& Aim);
     PROJECTA_API bool Append(const TArray<FRunEquipmentVisual>& Equipment, FCombatRoundUnitView& Entry, TArray<FCombatRoundSkill>& Skills, TSet<FSoftObjectPath>& Replaced, FText& Error);
     PROJECTA_API bool MeetsTargetRule(const FCombatRoundView& View, int32 SourceIndex, int32 TargetIndex, const FCombatRoundSkill& Skill);

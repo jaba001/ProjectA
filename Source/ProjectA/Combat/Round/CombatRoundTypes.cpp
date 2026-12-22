@@ -205,6 +205,18 @@ bool CombatRoundRules::IsValidSkill(const FCombatRoundSkill& Skill)
     {
         if (!CombatStatusRules::IsSupportedStatus(Application.Status) || Application.Value < 1 || Application.Value > 9999) return false;
     }
+    for (int32 Index = 0; Index < Skill.EquipmentStatusScales.Num(); ++Index)
+    {
+        const FCombatStatusScale& Entry = Skill.EquipmentStatusScales[Index];
+        if (!CombatStatusRules::EquipmentStatuses().Contains(Entry.Status)
+            || !FMath::IsFinite(Entry.Scale)
+            || Entry.Scale < 0.f
+            || Entry.Scale > 100.f) return false;
+        for (int32 Other = 0; Other < Index; ++Other)
+        {
+            if (Skill.EquipmentStatusScales[Other].Status == Entry.Status) return false;
+        }
+    }
     if (Skill.Chain.MaxTargets > 1)
     {
         // Tags select chain execution; the fixed kind only restricts supported collision geometry.

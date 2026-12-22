@@ -8,6 +8,7 @@
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Combat/Round/CombatRoundTypes.h"
 #include "Combat/Round/CombatSkillVariants.h"
+#include "Combat/Round/CombatStatusRules.h"
 #include "Game/Run/RunItemAiRules.h"
 #include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunItemHitRules.h"
@@ -252,9 +253,19 @@ FText RunItemPresentation::DesignStats(const FRunItemDefinition& Item)
 {
     const auto Signed = [](float Value) { return FText::FromString(FString::Printf(TEXT("%+g"), Value)); };
     TArray<FText> Combat;
-    const bool bWeapon = EquipmentCombatRules::IsDamageWeapon(Item.Tags);
-    if (bWeapon && Item.WeaponDamage > 0.f) Combat.Add(FText::Format(NSLOCTEXT("RunItem", "PhysicalDamage", "물리 피해 {0}"), FText::AsNumber(Item.WeaponDamage)));
+    // Design armor and accessories add their physical value to the wearer's hits; older entries only carry an unused default.
+    // 기획 방어구·액세서리의 물리 수치는 착용자의 적중에 더해지며, 이전 항목은 쓰지 않는 기본값만 가집니다.
+    const bool bPhysical = EquipmentCombatRules::IsDamageWeapon(Item.Tags) || Item.Tags.HasTag(RunItemCatalog::GetEquipmentTag());
+    if (bPhysical && Item.WeaponDamage > 0.f) Combat.Add(FText::Format(NSLOCTEXT("RunItem", "PhysicalDamage", "물리 피해 {0}"), FText::AsNumber(Item.WeaponDamage)));
     if (Item.MagicDamage > 0.f) Combat.Add(FText::Format(NSLOCTEXT("RunItem", "MagicDamage", "마법 피해 {0}"), FText::AsNumber(Item.MagicDamage)));
+    TArray<FCombatStatusEntry> Statuses;
+    for (const FRunItemStatusPower& Power : Item.StatusPower)
+    {
+        FCombatStatusEntry& Entry = Statuses.AddDefaulted_GetRef();
+        Entry.Status = Power.Status;
+        Entry.Value = FMath::RoundToInt32(Power.Value);
+    }
+    if (!Statuses.IsEmpty()) Combat.Add(CombatStatusRules::Summary(Statuses));
     if (Item.PhysicalReduction != 0.f) Combat.Add(FText::Format(NSLOCTEXT("RunItem", "PhysicalReduction", "물리 피해 감소 {0}%"), FText::AsNumber(FMath::RoundToInt(Item.PhysicalReduction * 100.f))));
     if (Item.AmmoCapacity > 0) Combat.Add(Item.AmmoCapacity >= CombatRoundRules::MaximumAmmo ? NSLOCTEXT("RunItem", "UnlimitedAmmo", "탄약 제한 없음") : FText::Format(NSLOCTEXT("RunItem", "AmmoCapacity", "탄약 {0}"), FText::AsNumber(Item.AmmoCapacity)));
     TArray<FText> Stats;

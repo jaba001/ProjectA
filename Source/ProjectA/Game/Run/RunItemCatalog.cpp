@@ -1,6 +1,7 @@
 #include "Game/Run/RunItemCatalog.h"
 
 #include "Combat/Round/CombatRoundTypes.h"
+#include "Combat/Round/CombatStatusRules.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunItemAiRules.h"
 #include "Game/Run/RunItemHitRules.h"
@@ -33,14 +34,14 @@ namespace
     const TCHAR* ItemDesignHeaders[] =
     {
         TEXT("아이템 ID"), TEXT("게임 내 이름"), TEXT("분류"), TEXT("장비 종류"), TEXT("슬롯"), TEXT("손"), TEXT("등급"), TEXT("속성"), TEXT("상태이상"), TEXT("스킬 단계"), TEXT("스킬"),
-        TEXT("물리 피해"), TEXT("마법 피해"), TEXT("물리 피해 감소"), TEXT("효과"), TEXT("단점"), TEXT("빌드 축"), TEXT("가격(G)"), TEXT("획득 경로"), TEXT("외형 에셋"), TEXT("연동 에셋"), TEXT("상태"), TEXT("비고"),
+        TEXT("물리 피해"), TEXT("마법 피해"), TEXT("화상"), TEXT("중독"), TEXT("출혈"), TEXT("감전"), TEXT("물리 피해 감소"), TEXT("효과"), TEXT("단점"), TEXT("빌드 축"), TEXT("가격(G)"), TEXT("획득 경로"), TEXT("외형 에셋"), TEXT("연동 에셋"), TEXT("상태"), TEXT("비고"),
         TEXT("최대 HP"), TEXT("최대 HP(%)"), TEXT("힘"), TEXT("민첩"), TEXT("지능"), TEXT("최대 MP"), TEXT("AI 줄"), TEXT("획득 구분"), TEXT("획득 조건"), TEXT("옵션 태그")
     };
     namespace ItemDesignColumn
     {
         enum Type
         {
-            Id, Name, Category, EquipmentType, Slot, Hands, Rarity, Element, Status, SkillStage, Skills, Physical, Magic, Reduction,
+            Id, Name, Category, EquipmentType, Slot, Hands, Rarity, Element, Status, SkillStage, Skills, Physical, Magic, Burn, Poison, Bleed, Shock, Reduction,
             Effect, Drawback, BuildAxis, Price, Acquisition, Visual, Linked, State,
             Note, StatHP, StatHPPercent, StatStrength, StatAgility, StatIntelligence, StatMP, AiRules, Source, SourceCondition, OptionTags
         };
@@ -254,6 +255,18 @@ bool RunItemCatalog::LoadFromString(FString CsvText, TArray<FRunItemDefinition>&
         if (!ParseItemTags(Row, Item)) return Fail(TEXT("획득 구분·획득 조건 또는 옵션 태그가 올바르지 않습니다."));
         Item.WeaponDamage = Entry.PhysicalDamage;
         Item.MagicDamage = Entry.MagicDamage;
+        // The four status columns follow the order of CombatStatusRules::EquipmentStatuses.
+        // 상태 수치 네 열은 CombatStatusRules::EquipmentStatuses의 순서를 따릅니다.
+        const TConstArrayView<FGameplayTag> Statuses = CombatStatusRules::EquipmentStatuses();
+        for (int32 Index = 0; Index < Statuses.Num(); ++Index)
+        {
+            float Value = 0.f;
+            if (!ParseNumber(Row[ItemDesignColumn::Burn + Index], Value)
+                || Value < 0.f
+                || Value > 9999.f
+                || Value != FMath::RoundToFloat(Value)) return Fail(TEXT("화상·중독·출혈·감전 수치는 0 이상의 정수여야 합니다."));
+            if (Value > 0.f) Item.StatusPower.Add({Statuses[Index], Value});
+        }
         Item.PhysicalReduction = Entry.PhysicalReduction;
         Item.Stats = Entry.Stats;
         if (TypeTag == EquipmentCombatRules::QuiverTag && !ParseAmmo(Entry.Effect, Item.AmmoCapacity)) return Fail(TEXT("화살통 효과에 `탄약 N` 또는 `탄약 제한 없음`이 없습니다."));

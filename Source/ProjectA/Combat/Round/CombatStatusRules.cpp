@@ -36,6 +36,12 @@ TConstArrayView<FGameplayTag> CombatStatusRules::SupportedStatuses()
     return Tags;
 }
 
+TConstArrayView<FGameplayTag> CombatStatusRules::EquipmentStatuses()
+{
+    static const FGameplayTag Tags[] = {Status_Burning, Status_Poisoned, Status_Bleeding, Status_Shocked};
+    return Tags;
+}
+
 CombatStatusRules::FTuning CombatStatusRules::FTuning::FromSettings()
 {
     FTuning Tuning;

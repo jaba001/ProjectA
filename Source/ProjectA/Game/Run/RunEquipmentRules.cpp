@@ -535,6 +535,7 @@ bool RunEquipmentRules::BuildVisuals(const FRunPartyMember& Member, TArray<FRunE
         Visual.WeaponDamage = Item.WeaponDamage;
         Visual.AmmoCapacity = Item.AmmoCapacity > 0 ? Item.AmmoCapacity : Profile->AmmoCapacity;
         Visual.MagicDamage = Item.MagicDamage;
+        Visual.StatusPower = Item.StatusPower;
         Visual.PhysicalReduction = Item.PhysicalReduction;
         Visual.AiRules = Item.AiRules;
         Visual.Asset = VisualAsset;

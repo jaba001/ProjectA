@@ -20,6 +20,20 @@ struct PROJECTA_API FCombatStatusApplication
     int32 Value = 1;
 };
 
+// A skill scales the status amount its wearer's equipment supplies; the scale is relative to the skill's own power scale.
+// 스킬은 착용 장비가 주는 상태 수치에 배율을 곱하며, 이 배율은 스킬 위력 배율에 대한 비율입니다.
+USTRUCT(BlueprintType)
+struct PROJECTA_API FCombatStatusScale
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Status", meta = (Categories = "Status"))
+    FGameplayTag Status;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Status", meta = (ClampMin = "0.0", ClampMax = "100.0"))
+    float Scale = 1.f;
+};
+
 // Serializable per-unit status state shared by replication and the ready-boundary checkpoint.
 // 복제와 준비 경계 체크포인트가 함께 사용하는 직렬화 가능한 유닛별 상태입니다.
 USTRUCT(BlueprintType)

@@ -3,6 +3,7 @@
 #include "Combat/Library/CombatEffectLibrary.h"
 #include "GAS/Effect/GE_Damage.h"
 #include "GAS/CombatGameplayTags.h"
+#include "Game/Run/EquipmentCombatRules.h"
 #include "Unit/CharacterEquipmentComponent.h"
 #include "Combat/Round/CombatSkillExecutor.h"
 #include "Combat/Round/CombatSkillPresentation.h"
@@ -469,7 +470,7 @@ void ACombatRoundProjectile::FinalBlast()
     float BasePower = Definition.Power;
     if (Source->CharacterEquipment)
     {
-        for (const FRunEquipmentVisual& Item : Source->CharacterEquipment->GetEquipment()) BasePower = FMath::Max(BasePower, Item.MagicDamage);
+        BasePower = FMath::Max(BasePower, EquipmentCombatRules::ChannelPower(Source->CharacterEquipment->GetEquipment(), FGameplayTag(), ProjectACombatTags::Skill_Attack_Magic));
     }
     const float Power = (BasePower + Source->GetAttackStatBonus(Definition.Variant.OriginalTags)) * Definition.Variant.PowerScale * 0.35f / 0.9f;
     const auto Params = CombatCollisionPolicy::WorldQuery(GetWorld(), this);

@@ -36,6 +36,7 @@ namespace RunWeaponActivesInternal
         int32 MP = 0;
         int32 Ammo = 0;
         float Knockback = 0.f;
+        TArray<FCombatStatusScale> StatusScales;
     };
 
     FGameplayTag ResolveTag(const TCHAR* Name)
@@ -58,7 +59,7 @@ namespace RunWeaponActivesInternal
 
     bool ParseAction(const TArray<const TCHAR*>& Row, FAction& Action)
     {
-        if (Row.Num() != 22) return false;
+        if (Row.Num() != 23) return false;
         Action.Tag = ResolveTag(Row[0]);
         Action.Name = FText::FromString(Row[1]);
         const FString Package = Row[2];
@@ -68,7 +69,7 @@ namespace RunWeaponActivesInternal
             || !FPackageName::IsValidObjectPath(Path)
             || !ParseTags(Row[3], Action.Tags)) return false;
         Action.Asset = FSoftObjectPath(Path);
-        Action.Condition = FText::FromString(Row[21]);
+        Action.Condition = FText::FromString(Row[22]);
         if (!ProjectACsv::ParseDecimalFloat(Row[4], Action.Scale)
             || !ProjectACsv::ParseDecimalFloat(Row[5], Action.Fixed)
             || !ProjectACsv::ParseDecimalFloat(Row[6], Action.Range)
@@ -84,7 +85,11 @@ namespace RunWeaponActivesInternal
             || !ProjectACsv::ParseUnsignedInt(Row[16], Action.MP)
             || !ProjectACsv::ParseUnsignedInt(Row[17], Action.Ammo)
             || !ProjectACsv::ParseUnsignedInt(Row[19], Action.Status.Value)
-            || !ProjectACsv::ParseDecimalFloat(Row[20], Action.Knockback)) return false;
+            || !ProjectACsv::ParseDecimalFloat(Row[21], Action.Knockback)) return false;
+        // Only damage actions scale equipment statuses, so any other row must leave the column empty.
+        // 장비 상태 수치는 피해 액티브만 곱하므로 다른 행은 이 열을 비워야 합니다.
+        if (!RunWeaponActives::ParseStatusScales(Row[20], Action.Scale, Action.StatusScales)
+            || (!Action.StatusScales.IsEmpty() && !Action.Tags.HasTag(ProjectACombatTags::Skill_Effect_Damage))) return false;
         if (*Row[18])
         {
             Action.Status.Status = ResolveTag(Row[18]);
@@ -139,7 +144,7 @@ namespace RunWeaponActivesInternal
             const TCHAR* Headers[] =
             {
                 TEXT("액티브 태그"), TEXT("이름"), TEXT("연출 에셋"), TEXT("효과 태그"), TEXT("위력(%)"), TEXT("고정 위력"), TEXT("거리(m)"), TEXT("반경·길이(m)"), TEXT("너비(m)"), TEXT("각도"),
-                TEXT("최소 대상"), TEXT("투사체 수"), TEXT("관통"), TEXT("연쇄"), TEXT("선딜(초)"), TEXT("충전(초)"), TEXT("MP"), TEXT("탄약"), TEXT("상태 태그"), TEXT("상태 수치"), TEXT("넉백(m)"), TEXT("선택 조건")
+                TEXT("최소 대상"), TEXT("투사체 수"), TEXT("관통"), TEXT("연쇄"), TEXT("선딜(초)"), TEXT("충전(초)"), TEXT("MP"), TEXT("탄약"), TEXT("상태 태그"), TEXT("상태 수치"), TEXT("상태 배율(%)"), TEXT("넉백(m)"), TEXT("선택 조건")
             };
             if (Rows.Num() < 2 || !ProjectACsv::HasExactHeader(Rows, Headers)) return false;
             for (int32 Index = 1; Index < Rows.Num(); ++Index)
@@ -242,6 +247,18 @@ namespace RunWeaponActivesInternal
             if (!Equipped->StatusApplications.IsEmpty()) FinishLine();
         }
         else if (Action.Status.Status.IsValid()) Values.Add(PreviewStatus(Action.Status));
+        // The equipped card already shows the resulting amounts; the catalog preview names only the scales that differ from the power.
+        // 장착 카드는 결과 수치를 이미 보여 주므로, 목록 미리보기에서만 위력과 다른 배율을 적습니다.
+        if (!Equipped)
+        {
+            for (const FCombatStatusScale& Scale : Action.StatusScales)
+            {
+                FCombatStatusEntry Entry;
+                Entry.Status = Scale.Status;
+                Entry.Value = FMath::RoundToInt32(Scale.Scale * Action.Scale);
+                Values.Add(FString::Printf(TEXT("장비 %s%%"), *CombatStatusRules::Summary({Entry}).ToString()));
+            }
+        }
         if (Action.Knockback > 0.f) Values.Add(FString::Printf(TEXT("넉백 %gm"), Action.Knockback));
         if (Action.Angle > 0.f) Values.Add(FString::Printf(TEXT("전방 %gm %g°"), Action.Radius, Action.Angle));
         else if (Action.Width > 0.f) Values.Add(FString::Printf(TEXT("길이 %gm 폭 %gm"), Action.Radius, Action.Width));
@@ -376,6 +393,7 @@ namespace RunWeaponActivesInternal
         Skill.EffectTags = Action.Tags;
         Skill.EffectTags.AddTag(Action.Tag);
         if (Action.Status.Status.IsValid()) Skill.StatusApplications.Add(Action.Status);
+        Skill.EquipmentStatusScales = Action.StatusScales;
         Skill.KnockbackCm = Action.Knockback * 100.f;
         Skill.bUseEquippedWeaponDamage = Action.Tags.HasTag(ProjectACombatTags::Skill_Element_Physical) && !Action.Tags.HasTag(ResolveTag(TEXT("Skill.Power.Shield")));
         if (Skill.bUseEquippedWeaponDamage) Skill.DamageWeaponSlot = Weapon.SlotTag;
@@ -466,7 +484,34 @@ TArray<RunWeaponActives::FPreview> RunWeaponActives::Preview(const FGameplayTagC
     return Result;
 }
 
-RunWeaponActives::FPreview RunWeaponActives::PreviewEquipped(const FCombatRoundSkill& Skill)
+bool RunWeaponActives::ParseStatusScales(const TCHAR* Input, float PowerPercent, TArray<FCombatStatusScale>& Scales)
+{
+    using namespace ProjectACombatTags;
+    if (!Input || !*Input) return true;
+    if (PowerPercent <= 0.f) return false;
+    TArray<FString> Parts;
+    FString(Input).ParseIntoArray(Parts, TEXT(";"), false);
+    for (const FString& Part : Parts)
+    {
+        FString Name, Number;
+        float Percent = 0.f;
+        if (!Part.Split(TEXT("="), &Name, &Number) || !ProjectACsv::ParseDecimalFloat(Number.TrimStartAndEnd(), Percent)) return false;
+        FCombatStatusScale Scale;
+        Scale.Status = RunWeaponActivesInternal::ResolveTag(*Name.TrimStartAndEnd());
+        Scale.Scale = Percent / PowerPercent;
+        const bool bNarrow = Scale.Status == Status_Poisoned || Scale.Status == Status_Bleeding;
+        if (!CombatStatusRules::EquipmentStatuses().Contains(Scale.Status)
+            || Scales.ContainsByPredicate([&Scale](const FCombatStatusScale& Other) { return Other.Status == Scale.Status; })
+            || Percent < 0.f
+            || Percent > 1000.f
+            || Scale.Scale > 100.f
+            || (bNarrow && Percent != 0.f && (Percent < 50.f || Percent > 150.f))) return false;
+        Scales.Add(Scale);
+    }
+    return true;
+}
+
+RunWeaponActives::FPreview RunWeaponActives::PreviewEquipped(const FCombatRoundSkill& Skill, const TArray<FRunEquipmentVisual>* Equipment)
 {
     using namespace RunWeaponActivesInternal;
     const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(Skill.SkillId, false);
@@ -505,7 +550,14 @@ RunWeaponActives::FPreview RunWeaponActives::PreviewEquipped(const FCombatRoundS
     {
         Action.Condition = FText::Format(FText::FromString(TEXT("기본 효과 · {0}")), Base->Condition);
     }
-    return BuildPreview(Action, &Skill);
+    if (!Equipment || Action.Tags.HasTag(ProjectACombatTags::Skill_Effect_Heal) || Action.Tags.HasTag(ProjectACombatTags::Skill_Effect_Shield)) return BuildPreview(Action, &Skill);
+
+    // Combat adds these on a target's first contact in a cast, so a dual strike shows the amounts of its first blade.
+    // 전투는 한 시전에서 대상을 처음 맞힐 때 이 수치를 더하므로, 쌍수 타격은 첫 칼날의 수치를 보여 줍니다.
+    FCombatRoundSkill Shown = Skill;
+    if (bPerHand) Shown.DamageWeaponSlot = Skill.MeleeStrikes[0].WeaponSlot;
+    EquipmentCombatRules::AddStatusPower(*Equipment, Shown);
+    return BuildPreview(Action, &Shown);
 }
 
 bool RunWeaponActives::Append(const TArray<FRunEquipmentVisual>& Equipment, FCombatRoundUnitView& Entry, TArray<FCombatRoundSkill>& Skills, TSet<FSoftObjectPath>& Replaced, FText& Error)

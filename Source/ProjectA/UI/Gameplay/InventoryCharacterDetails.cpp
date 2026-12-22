@@ -2,6 +2,7 @@
 
 #include "Combat/Round/CombatItemPassives.h"
 #include "Components/TextBlock.h"
+#include "GAS/CombatGameplayTags.h"
 #include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunEquipmentCatalog.h"
@@ -25,13 +26,12 @@ namespace
 
 void UInventoryWidget::RefreshDetails(const FRunPartyMember& Member, const FRunPartyPortraitView& Profile, const TArray<FRunEquipmentVisual>& Equipment)
 {
-    float MagicDamage = 0.f;
+    const float MagicDamage = EquipmentCombatRules::ChannelPower(Equipment, FGameplayTag(), ProjectACombatTags::Skill_Attack_Magic);
     float Reduction = 0.f;
     int32 Ammo = 0;
     CombatItemPassives::FState Passives;
     for (const FRunEquipmentVisual& Item : Equipment)
     {
-        MagicDamage = FMath::Max(MagicDamage, Item.MagicDamage);
         Reduction += Item.PhysicalReduction;
         Passives.Equip(Item.ItemTags);
         if (Item.SlotTag == URunEquipmentCatalog::GetWeaponSlot(1)) Ammo = FMath::Clamp(Item.AmmoCapacity, 0, CombatRoundRules::MaximumAmmo);

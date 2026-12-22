@@ -7,6 +7,7 @@
 #include "EquipmentCombatRules.generated.h"
 
 struct FCombatEquipmentRequirement;
+struct FCombatRoundSkill;
 struct FRunEquipmentVisual;
 
 // Grant an intrinsic skill from item tags while its execution requirements remain on the skill.
@@ -54,5 +55,17 @@ namespace EquipmentCombatRules
 
     PROJECTA_API TArray<FSoftObjectPath> GetIntrinsicSkills(const FGameplayTagContainer& ItemTags);
     PROJECTA_API bool Matches(const TArray<FRunEquipmentVisual>& Equipment, const TArray<FCombatEquipmentRequirement>& Requirements);
+    // Total of one damage channel over the whole loadout. The channel is Skill.Element.Physical, Skill.Attack.Magic or an equipment status tag.
+    // A damage weapon in a hand counts only for the slot the skill uses, both hands are averaged when it names none, and every other item is added.
+    // 착용 장비 전체에서 한 피해 채널을 합산합니다. 채널은 Skill.Element.Physical, Skill.Attack.Magic 또는 장비 상태 태그입니다.
+    // 손에 든 피해 무기는 스킬이 쓰는 슬롯의 것만 세고 슬롯을 지정하지 않으면 양손을 평균하며, 나머지 장비는 모두 더합니다.
+    PROJECTA_API float ChannelPower(const TArray<FRunEquipmentVisual>& Equipment, FGameplayTag Slot, FGameplayTag Channel);
+
+    // Physical channel total for a skill that needs a damage weapon; false when the slot holds none.
+    // 피해 무기가 필요한 스킬의 물리 채널 합계이며 해당 슬롯에 피해 무기가 없으면 false입니다.
     PROJECTA_API bool ResolveDamage(const TArray<FRunEquipmentVisual>& Equipment, FGameplayTag Slot, float& OutDamage);
+
+    // Add each equipment status total times the hit's power scale to the statuses the hit applies, rounded and at least 1.
+    // 장비 상태 수치 합계에 적중의 위력 배율을 곱해 적중이 부여하는 상태에 더합니다. 반올림하며 0보다 크면 최소 1입니다.
+    PROJECTA_API void AddStatusPower(const TArray<FRunEquipmentVisual>& Equipment, FCombatRoundSkill& Hit);
 }

@@ -134,7 +134,7 @@ void UInventoryWidget::RefreshSkills(const FGameplayViewState& View, const FRunP
         }
         for (const FCombatRoundSkill& Action : Actions)
         {
-            const RunWeaponActives::FPreview Preview = RunWeaponActives::PreviewEquipped(Action);
+            const RunWeaponActives::FPreview Preview = RunWeaponActives::PreviewEquipped(Action, &Equipment);
             if (!Preview.Tag.IsValid()) continue;
             FDetail Detail;
             Detail.SkillAsset = Preview.Asset;

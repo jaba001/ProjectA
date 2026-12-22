@@ -37,6 +37,20 @@ struct PROJECTA_API FRunItemStatBonus
     bool IsZero() const { return MaxHP == 0.f && MaxHPPercent == 0.f && Strength == 0.f && Agility == 0.f && Intelligence == 0.f && MaxMP == 0; }
 };
 
+// Status amount an equipped item adds to its wearer's direct hits before the skill's multiplier.
+// 장착 아이템이 착용자의 직접 적중에 더하는 상태 수치이며 스킬 배율을 곱하기 전 값입니다.
+USTRUCT(BlueprintType)
+struct PROJECTA_API FRunItemStatusPower
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Combat")
+    FGameplayTag Status;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Combat")
+    float Value = 0.f;
+};
+
 // Keep catalog entries and purchases serializable without loading their source assets.
 // 원본 에셋을 로드하지 않고 카탈로그와 구매 내역을 직렬화 가능한 값으로 보관합니다.
 USTRUCT(BlueprintType)
@@ -61,6 +75,11 @@ struct PROJECTA_API FRunItemDefinition
 
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Combat")
     float MagicDamage = 0.f;
+
+    // Burn, poison, bleeding and shock amounts; every equipped item's amounts are summed before a skill scales them.
+    // 화상·중독·출혈·감전 수치이며 장착한 모든 아이템의 수치를 합산한 뒤 스킬이 배율을 곱합니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Combat")
+    TArray<FRunItemStatusPower> StatusPower;
 
     // Fraction of physical damage removed while equipped; negative values add damage.
     // 장착 중 줄이는 물리 피해 비율이며 음수면 피해가 늘어납니다.

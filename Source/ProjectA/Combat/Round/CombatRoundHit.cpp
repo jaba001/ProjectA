@@ -3,6 +3,7 @@
 #include "Combat/Round/CombatSkillExecutor.h"
 #include "Combat/Round/CombatSkillVariants.h"
 #include "GAS/CombatGameplayTags.h"
+#include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunWeaponActives.h"
 #include "Unit/CharacterEquipmentComponent.h"
 #include "Unit/UnitBase.h"
@@ -61,9 +62,14 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
     // 힘·지능은 근접·마법 태그 스킬의 직접 피해에만 맞은 대상마다 고정값으로 더합니다.
     if (bDirectDamage)
     {
-        if (Source->CharacterEquipment
-            && Source->CharacterEquipment->HasEquipmentLoadout()
-            && !CombatSkillExecution::ResolveEquippedPower(Source->CharacterEquipment->GetEquipment(), HitSkill)) return;
+        if (Source->CharacterEquipment && Source->CharacterEquipment->HasEquipmentLoadout())
+        {
+            const TArray<FRunEquipmentVisual>& Gear = Source->CharacterEquipment->GetEquipment();
+            if (!CombatSkillExecution::ResolveEquippedPower(Gear, HitSkill)) return;
+            // Equipment status amounts join the skill's own statuses here, so conversions, amplifiers and per-cast limits treat them as the base amount.
+            // 장비 상태 수치를 여기서 스킬 기본 상태에 합쳐 전환·증폭·시전당 제한이 기본량으로 함께 다루게 합니다.
+            EquipmentCombatRules::AddStatusPower(Gear, HitSkill);
+        }
         const FGameplayTagContainer& StatTags = Skill.Variant.UnitId == INDEX_NONE ? Skill.EffectTags : Skill.Variant.OriginalTags;
         float StatBonus = Source->GetAttackStatBonus(StatTags);
         if (bEquipment && StatTags.HasTag(Passives[SourceIndex].Extra.BonusStat)) StatBonus += Passives[SourceIndex].Extra.StatBonus;

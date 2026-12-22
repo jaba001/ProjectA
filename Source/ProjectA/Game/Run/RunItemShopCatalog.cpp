@@ -1,6 +1,7 @@
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Types/ProjectARandom.h"
 #include "Types/ProjectACsv.h"
+#include "Combat/Round/CombatStatusRules.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunItemCatalog.h"
@@ -237,6 +238,13 @@ bool RunItemShopCatalog::ValidateItem(const FRunItemDefinition& Item)
     // 저장된 표시 문구는 현재 CSV와 독립적으로 검증하여 기존 Run의 확정된 이름을 보존합니다.
     if (!IsTopLevelGameObjectPath(Item.Asset) || !ProjectATextValidation::IsPrintableText(Item.DisplayName.ToString(), MaximumDisplayNameLength) || !bSellable || Item.Price <= 0) return false;
     if (!FMath::IsFinite(Item.MagicDamage) || Item.MagicDamage < 0.f || !FMath::IsFinite(Item.PhysicalReduction) || Item.PhysicalReduction < -1.f || Item.PhysicalReduction > 0.9f || Item.AmmoCapacity < 0 || Item.AmmoCapacity > 100) return false;
+    for (const FRunItemStatusPower& Status : Item.StatusPower)
+    {
+        if (!CombatStatusRules::EquipmentStatuses().Contains(Status.Status)
+            || !FMath::IsFinite(Status.Value)
+            || Status.Value <= 0.f
+            || Status.Value > 9999.f) return false;
+    }
     if (Item.GenerationVersion == 0) return IsUngeneratedBase(Item);
     if (Item.GenerationVersion != 1 || !Item.ItemInstanceId.IsValid() || !Item.RarityTag.IsValid()) return false;
     if (Item.CatalogRarityTag.IsValid() && Item.CatalogRarityTag != Item.RarityTag) return false;

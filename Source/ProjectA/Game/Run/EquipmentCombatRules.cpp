@@ -1,7 +1,10 @@
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Combat/Round/CombatRoundTypes.h"
+#include "Combat/Round/CombatStatusRules.h"
+#include "GAS/CombatGameplayTags.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentTypes.h"
+#include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunItemShopCatalog.h"
 
 namespace EquipmentCombatRules
@@ -50,24 +53,78 @@ bool EquipmentCombatRules::IsDamageWeapon(const FGameplayTagContainer& ItemTags)
     return ItemTags.HasTag(RunItemShopCatalog::GetWeaponTag()) && !ItemTags.HasTag(ShieldTag) && !ItemTags.HasTag(QuiverTag);
 }
 
-bool EquipmentCombatRules::ResolveDamage(const TArray<FRunEquipmentVisual>& Equipment, FGameplayTag Slot, float& OutDamage)
+namespace EquipmentCombatRules
 {
-    OutDamage = 0.f;
+    static bool IsHandWeapon(const FRunEquipmentVisual& Item)
+    {
+        return (Item.SlotTag == URunEquipmentCatalog::GetWeaponSlot(0) || Item.SlotTag == URunEquipmentCatalog::GetWeaponSlot(1)) && IsDamageWeapon(Item.ItemTags);
+    }
+}
+
+float EquipmentCombatRules::ChannelPower(const TArray<FRunEquipmentVisual>& Equipment, FGameplayTag Slot, FGameplayTag Channel)
+{
+    float Weapons = 0.f;
+    float Others = 0.f;
     int32 Count = 0;
     for (const FRunEquipmentVisual& Item : Equipment)
     {
-        if (Item.SlotTag != URunEquipmentCatalog::GetWeaponSlot(0) && Item.SlotTag != URunEquipmentCatalog::GetWeaponSlot(1)) continue;
-        if ((Slot.IsValid() && Item.SlotTag != Slot) || !IsDamageWeapon(Item.ItemTags)) continue;
+        const bool bWeapon = IsHandWeapon(Item);
+        float Value = 0.f;
+        if (Channel == ProjectACombatTags::Skill_Element_Physical)
+        {
+            // Only design items author a physical value outside the hands; legacy and layer entries keep a default that is not a bonus.
+            // 손 밖의 물리 수치는 기획 아이템만 작성하며, 기존 저장·추가 메시 항목의 기본값은 보너스가 아닙니다.
+            if (bWeapon || Item.ItemTags.HasTag(RunItemCatalog::GetEquipmentTag())) Value = Item.WeaponDamage;
+        }
+        else if (Channel == ProjectACombatTags::Skill_Attack_Magic) Value = Item.MagicDamage;
+        else if (const FRunItemStatusPower* Status = Item.StatusPower.FindByPredicate([Channel](const FRunItemStatusPower& Entry) { return Entry.Status == Channel; })) Value = Status->Value;
+        if (!bWeapon)
+        {
+            Others += Value;
+            continue;
+        }
+        if (Slot.IsValid() && Item.SlotTag != Slot) continue;
+        Weapons += Value;
+        ++Count;
+    }
+    return (Count > 0 ? Weapons / Count : 0.f) + Others;
+}
+
+bool EquipmentCombatRules::ResolveDamage(const TArray<FRunEquipmentVisual>& Equipment, FGameplayTag Slot, float& OutDamage)
+{
+    OutDamage = 0.f;
+    bool bFound = false;
+    for (const FRunEquipmentVisual& Item : Equipment)
+    {
+        if (!IsHandWeapon(Item) || (Slot.IsValid() && Item.SlotTag != Slot)) continue;
         if (!FMath::IsFinite(Item.WeaponDamage)
             || Item.WeaponDamage < 0.f
             || Item.WeaponDamage > 1000000.f)
         {
             return false;
         }
-        OutDamage += Item.WeaponDamage;
-        ++Count;
+        bFound = true;
     }
-    if (Count == 0) return false;
-    OutDamage /= Count;
+    if (!bFound) return false;
+    OutDamage = ChannelPower(Equipment, Slot, ProjectACombatTags::Skill_Element_Physical);
     return true;
+}
+
+void EquipmentCombatRules::AddStatusPower(const TArray<FRunEquipmentVisual>& Equipment, FCombatRoundSkill& Hit)
+{
+    for (const FGameplayTag& Status : CombatStatusRules::EquipmentStatuses())
+    {
+        const FCombatStatusScale* Scale = Hit.EquipmentStatusScales.FindByPredicate([&Status](const FCombatStatusScale& Entry) { return Entry.Status == Status; });
+        const float Amount = ChannelPower(Equipment, Hit.DamageWeaponSlot, Status) * Hit.Variant.PowerScale * (Scale ? Scale->Scale : 1.f);
+        if (!FMath::IsFinite(Amount) || Amount <= 0.f) continue;
+        const int32 Value = FMath::Clamp(FMath::RoundToInt32(Amount), 1, 9999);
+        FCombatStatusApplication* Existing = Hit.StatusApplications.FindByPredicate([&Status](const FCombatStatusApplication& Entry) { return Entry.Status == Status; });
+        if (!Existing)
+        {
+            Existing = &Hit.StatusApplications.AddDefaulted_GetRef();
+            Existing->Status = Status;
+            Existing->Value = 0;
+        }
+        Existing->Value = FMath::Min(9999, Existing->Value + Value);
+    }
 }
