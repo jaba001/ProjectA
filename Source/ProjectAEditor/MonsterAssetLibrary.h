@@ -21,7 +21,12 @@ class PROJECTAEDITOR_API UMonsterAssetLibrary : public UBlueprintFunctionLibrary
 
 public:
     UFUNCTION(BlueprintCallable, Category = "ProjectA|Monster Authoring")
-    static bool EnsureMonsterPart(UBlueprint* Blueprint, UObject* Part, FName Name, FName Socket, const FTransform& Offset, bool bCreate);
+    static bool EnsureMonsterPart(UBlueprint* Blueprint, UObject* Part, FName Name, FName Socket, const FTransform& Offset, bool bCreate, UAnimSequence* Loop = nullptr);
+
+    // Keep the authored pose without moving the visual away from the server capsule.
+    // 원본 자세를 유지하면서 메시가 서버 캡슐에서 벗어나는 이동만 제거합니다.
+    UFUNCTION(BlueprintCallable, Category = "ProjectA|Monster Authoring")
+    static bool BakeMonsterInPlace(UAnimSequence* Source, UAnimSequence* Target, FName Bone, bool bKeepX, bool bCreate);
 
     // Read the runtime-resolved profile so derived monster skills retain GAS tags, effects and values.
     // 실제 실행 프로필을 읽어 파생 몬스터 스킬의 GAS 태그, 효과와 수치를 보존합니다.

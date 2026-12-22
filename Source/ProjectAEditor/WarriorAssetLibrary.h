@@ -9,6 +9,7 @@ class UAnimMontage;
 class UAnimSequence;
 class UAnimSequenceBase;
 class UBlueprint;
+class UPhysicsAsset;
 class USkeleton;
 class USkeletalMesh;
 class UIKRetargeter;
@@ -34,7 +35,7 @@ public:
     static bool ConnectPostProcessInput(UAnimBlueprint* Blueprint);
 
     UFUNCTION(BlueprintPure, Category = "ProjectA|Asset Authoring")
-    static bool ValidateCharacterPhysics(USkeletalMesh* Mesh);
+    static bool ValidateCharacterPhysics(USkeletalMesh* Mesh, UPhysicsAsset* PhysicsOverride = nullptr);
 
     UFUNCTION(BlueprintCallable, Category = "ProjectA|Asset Authoring")
     static UObject* LoadSavedAssetReference(const FSoftObjectPath& Path);

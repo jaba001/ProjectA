@@ -214,10 +214,11 @@ namespace
     }
 }
 
-bool UWarriorAssetLibrary::ValidateCharacterPhysics(USkeletalMesh* Mesh)
+bool UWarriorAssetLibrary::ValidateCharacterPhysics(USkeletalMesh* Mesh, UPhysicsAsset* PhysicsOverride)
 {
-    if (!IsValid(Mesh) || !IsValid(Mesh->GetPhysicsAsset())) return Fail(TEXT("Character mesh or physics asset is missing / 캐릭터 메시 또는 물리 에셋이 없습니다"));
-    const UPhysicsAsset* Physics = Mesh->GetPhysicsAsset();
+    if (!IsValid(Mesh)) return false;
+    const UPhysicsAsset* Physics = PhysicsOverride ? PhysicsOverride : Mesh->GetPhysicsAsset();
+    if (!IsValid(Physics)) return Fail(TEXT("Character physics asset is missing / 캐릭터 물리 에셋이 없습니다"));
     TSet<FName> Bones;
     for (const USkeletalBodySetup* Body : Physics->SkeletalBodySetups)
     {

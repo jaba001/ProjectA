@@ -38,6 +38,7 @@ bool FMonsterAttackMontageSkeletonTest::RunTest(const FString& Parameters)
             // Only dedicated monster attacks own a monster montage; shared player skills use per-unit overrides instead.
             // 몬스터 전용 공격만 몬스터 몽타주를 가지며 공유 플레이어 스킬은 유닛별 대체를 사용합니다.
             if (!SkillAsset || !SkillAsset->GetPathName().Contains(TEXT("/Skills/Monsters/"))) continue;
+            TestNotNull(*FString::Printf(TEXT("%s 전투용 물리 에셋"), *Class->GetName()), Mesh->GetPhysicsAsset());
             FCombatRoundSkill Skill;
             FText Error;
             if (!TestTrue(*FString::Printf(TEXT("%s resolves: %s"), *SkillAsset->GetName(), *Error.ToString()), SkillAsset->ResolveRoundSkill(Skill, Error))) continue;

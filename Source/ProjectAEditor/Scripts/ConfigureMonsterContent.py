@@ -128,6 +128,51 @@ def attack_for(spec, mesh):
     return target
 
 
+def in_place(spec, source):
+    bone = spec.get("in_place", {}).get(source.get_name())
+    if not bone:
+        return source
+    path = mirrored_path(source.get_path_name(), "_MonsterInPlace")
+    create = not ASSETS.does_asset_exist(path)
+    if create:
+        require(not VERIFY, "제자리 동작이 없습니다. " + path)
+        directory, name = path.rsplit("/", 1)
+        target = require(TOOLS.duplicate_asset(name, directory, source), "제자리 동작 생성 실패 " + path)
+        ASSETS.set_metadata_tag(target, OWNER_KEY, OWNER)
+    else:
+        target = load(path)
+        require(ASSETS.get_metadata_tag(target, OWNER_KEY) == OWNER, "외부 동작을 보존합니다. " + path)
+    # Remove forward travel but preserve lateral hip sway and vertical motion.
+    # 전진 이동을 제거하되 골반의 좌우 흔들림과 상하 움직임을 보존합니다.
+    require(HELPER.bake_monster_in_place(source, target, bone, bone.lower() in ("pelvis", "hips"), create), "제자리 보정 검증 실패 " + path)
+    if create:
+        save(target)
+    return target
+
+
+def physics_for(spec, mesh):
+    if not spec.get("generate_physics"):
+        return None
+    path = mirrored_path(mesh.get_path_name(), "_MonsterPhysics")
+    if ASSETS.does_asset_exist(path):
+        physics = load(path)
+        require(ASSETS.get_metadata_tag(physics, OWNER_KEY) == OWNER, "수동 제작 물리 에셋을 보존합니다. " + path)
+        return physics
+    require(not VERIFY, "전투용 물리 에셋이 없습니다. " + path)
+    # Generate only the missing ragdoll on the unit component. The pack mesh remains untouched.
+    # 원본 팩 메시는 그대로 두고 유닛 컴포넌트에 필요한 래그돌만 생성합니다.
+    unreal.load_module("PhysicsAssetEditor")
+    editor = unreal.get_editor_subsystem(unreal.PhysicsAssetEditorSubsystem)
+    physics = require(editor.create_physics_asset(path, mesh), "물리 에셋 생성 실패 " + path)
+    options = unreal.PhysicsAssetCreateBodyOptions()
+    options.set_editor_property("min_bone_size", spec.get("min_bone_size", 8.0))
+    require(editor.create_all_bodies(physics, mesh, options), "물리 바디 생성 실패 " + path)
+    require(unreal.WarriorAssetLibrary.validate_character_physics(mesh, physics), "래그돌 연결 오류 " + path)
+    ASSETS.set_metadata_tag(physics, OWNER_KEY, OWNER)
+    save(physics)
+    return physics
+
+
 def animations_for(spec, mesh):
     skeleton = mesh.get_editor_property("skeleton")
     if spec.get("share_animation"):
@@ -144,8 +189,8 @@ def animations_for(spec, mesh):
         require(blend.get_editor_property("skeleton") == skeleton and montage.get_editor_property("skeleton") == skeleton, "Shared skeleton mismatch: " + spec["id"])
         require(spec["windup"] < montage.get_play_length(), "Attack release exceeds shared montage: " + spec["id"])
         return blueprint, montage
-    idle, walk, run = [load(path) for path in spec["locomotion"]]
-    attack = attack_for(spec, mesh)
+    idle, walk, run = [in_place(spec, load(path)) for path in spec["locomotion"]]
+    attack = in_place(spec, attack_for(spec, mesh))
     for sequence in [idle, walk, run, attack]:
         check_sequence(sequence, skeleton)
     # Armed variants share a locomotion graph even when their attack montages differ.
@@ -238,7 +283,7 @@ def skill_for(spec, montage, base):
     return asset
 
 
-def unit_for(spec, mesh, animation, skill):
+def unit_for(spec, mesh, animation, skill, physics):
     factory = unreal.BlueprintFactory()
     factory.set_editor_property("parent_class", unreal.EnemyUnit)
     blueprint, writable = obtain(spec["output"] + "/BP_Monster_" + spec["id"], unreal.Blueprint, factory)
@@ -247,23 +292,33 @@ def unit_for(spec, mesh, animation, skill):
     capsule = defaults.get_editor_property("capsule_component")
     bounds = mesh.get_bounds()
     scale = spec.get("scale", spec.get("height_cm", 180.0) / (bounds.box_extent.z * 2.0))
-    require(0.1 <= scale <= 2.0, "Invalid monster scale")
+    # Giant source meshes can exceed forty metres before normalization.
+    # 키가 40미터를 넘는 원본 거수도 전투 크기에 맞춰 축소합니다.
+    require(0.01 <= scale <= 2.0, "Invalid monster scale")
     hover = spec.get("hover_cm", 0.0)
     require(math.isfinite(hover) and hover >= 0.0, "Invalid hover height: " + spec["id"])
-    ground = -spec["capsule_half_height"] - (bounds.origin.z - bounds.box_extent.z) * scale + hover
+    # Some reference poses extend below the floor even though the walking animation uses the origin.
+    # 기준 자세가 지면 아래까지 내려가는 메시에는 보행 동작의 원점을 사용합니다.
+    bottom = 0.0 if spec.get("ground_at_origin") else bounds.origin.z - bounds.box_extent.z
+    ground = -spec["capsule_half_height"] - bottom * scale + hover
     material = load(spec["material"]) if spec["material"] else None
-    parts = [(path, "None", unreal.Transform()) for path in spec.get("parts", [])]
+    yaw = spec.get("yaw", -90.0)
+    parts = [(path, "None", unreal.Transform(), None) for path in spec.get("parts", [])]
     for part in spec.get("attachments", []):
         part_scale = part.get("scale", 1.0)
         rotation = unreal.Rotator(*part.get("rotation", [0, 0, 0]))
         offset = unreal.Transform(location=unreal.Vector(*part.get("location", [0, 0, 0])), rotation=rotation, scale=unreal.Vector(part_scale, part_scale, part_scale))
-        parts.append((part["mesh"], part["socket"], offset))
+        loop = load(part["loop"]) if "loop" in part else None
+        if loop:
+            check_sequence(loop, load(part["mesh"]).get_editor_property("skeleton"))
+        parts.append((part["mesh"], part["socket"], offset, loop))
     if writable:
         component.set_editor_property("skeletal_mesh_asset", mesh)
+        component.set_editor_property("physics_asset_override", physics)
         component.set_editor_property("anim_class", animation.generated_class())
         component.set_editor_property("animation_mode", unreal.AnimationMode.ANIMATION_BLUEPRINT)
         component.set_editor_property("relative_location", unreal.Vector(0, 0, ground))
-        component.set_editor_property("relative_rotation", unreal.Rotator(pitch=0.0, yaw=-90.0, roll=0.0))
+        component.set_editor_property("relative_rotation", unreal.Rotator(pitch=0.0, yaw=yaw, roll=0.0))
         component.set_editor_property("relative_scale3d", unreal.Vector(scale, scale, scale))
         component.set_editor_property("can_ever_affect_navigation", False)
         component.set_editor_property("enable_update_rate_optimizations", True)
@@ -276,13 +331,13 @@ def unit_for(spec, mesh, animation, skill):
         defaults.set_editor_property("round_montage_overrides", {})
         defaults.set_editor_property("weapon_presentation_skills", [])
         unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
-        for index, (part, socket, offset) in enumerate(parts):
-            require(HELPER.ensure_monster_part(blueprint, load(part), "MonsterPart" + str(index), socket, offset, True), "Cannot attach monster part: " + part)
+        for index, (part, socket, offset, loop) in enumerate(parts):
+            require(HELPER.ensure_monster_part(blueprint, load(part), "MonsterPart" + str(index), socket, offset, True, loop), "Cannot attach monster part: " + part)
         if parts:
             unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
         save(blueprint)
-    for index, (part, socket, offset) in enumerate(parts):
-        require(HELPER.ensure_monster_part(blueprint, load(part), "MonsterPart" + str(index), socket, offset, False), "Monster part mismatch: " + part)
+    for index, (part, socket, offset, loop) in enumerate(parts):
+        require(HELPER.ensure_monster_part(blueprint, load(part), "MonsterPart" + str(index), socket, offset, False, loop), "Monster part mismatch: " + part)
     defaults = unreal.get_default_object(blueprint.generated_class())
     component = defaults.get_editor_property("mesh")
     capsule = defaults.get_editor_property("capsule_component")
@@ -296,17 +351,18 @@ def unit_for(spec, mesh, animation, skill):
     require(all(near(axis, scale) for axis in [component.get_editor_property("relative_scale3d").y, component.get_editor_property("relative_scale3d").z]), "Nonuniform monster scale")
     rotation = component.get_editor_property("relative_rotation")
     location = component.get_editor_property("relative_location")
-    require(near(rotation.pitch, 0.0) and near(rotation.yaw, -90.0) and near(rotation.roll, 0.0)
+    require(near(rotation.pitch, 0.0) and near(rotation.yaw, yaw) and near(rotation.roll, 0.0)
             and near(location.x, 0.0) and near(location.y, 0.0), "Monster mesh orientation changed: " + rotation.export_text() + " " + location.export_text())
     require(component.get_editor_property("animation_mode") == unreal.AnimationMode.ANIMATION_BLUEPRINT
             and not component.get_editor_property("can_ever_affect_navigation")
             and component.get_editor_property("enable_update_rate_optimizations"), "Monster component policy changed")
     require(near(defaults.get_editor_property("init_max_hp"), 150.0), "Existing enemy balance changed")
     require(not defaults.get_editor_property("character_appearance").get_editor_property("appearance_catalog"), "Unexpected player appearance catalog")
-    require(unreal.WarriorAssetLibrary.validate_character_physics(mesh), "Invalid source ragdoll")
+    require(component.get_editor_property("physics_asset_override") == physics, "물리 에셋 연결 오류 " + spec["id"])
+    ragdoll = physics or mesh.get_editor_property("physics_asset")
     require(not material or component.get_material(0) == material, "Original material override changed")
     REPORT["units"].append({"id": spec["id"], "name": spec["name"], "blueprint": blueprint.get_path_name(), "mesh": mesh.get_path_name(),
-                            "skeleton": mesh.get_editor_property("skeleton").get_path_name(), "physics": mesh.get_editor_property("physics_asset").get_path_name(),
+                            "skeleton": mesh.get_editor_property("skeleton").get_path_name(), "physics": ragdoll.get_path_name(),
                             "animation": animation.get_path_name(), "skill": skill.get_path_name(), "scale": scale, "mesh_ground_offset": ground, "hover_cm": hover,
                             "material": material.get_path_name() if material else None, "hp": defaults.get_editor_property("init_max_hp"), "source_copies": 0})
 
@@ -343,9 +399,11 @@ def main():
     for spec in sorted(units, key=lambda unit: 2 if unit.get("share_animation") else int(bool(unit.get("share_locomotion")))):
         unreal.log("MONSTER_AUTHORING " + spec["id"])
         mesh = load(spec["mesh"])
+        physics = physics_for(spec, mesh)
+        require(unreal.WarriorAssetLibrary.validate_character_physics(mesh, physics), "래그돌 검증 실패 " + spec["id"])
         animation, montage = animations_for(spec, mesh)
         skill = skill_for(spec, montage, base)
-        unit_for(spec, mesh, animation, skill)
+        unit_for(spec, mesh, animation, skill, physics)
     if (UPDATE_CATALOG
             or (VERIFY and selected is None)):
         configure_encounter()

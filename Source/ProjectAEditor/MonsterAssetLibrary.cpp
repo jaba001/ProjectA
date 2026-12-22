@@ -1,6 +1,8 @@
 #include "MonsterAssetLibrary.h"
 #include "Animation/AnimBlueprint.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/AnimData/IAnimationDataController.h"
+#include "Animation/AnimData/IAnimationDataModel.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/BlendSpace1D.h"
 #include "Animation/Skeleton.h"
@@ -183,7 +185,47 @@ bool UMonsterAssetLibrary::ValidateMonsterSkill(USkillDefinitionDataAsset* Skill
     return IsValid(SkillAsset) && SkillAsset->ResolveRoundSkill(Resolved, Error);
 }
 
-bool UMonsterAssetLibrary::EnsureMonsterPart(UBlueprint* Blueprint, UObject* Part, FName Name, FName Socket, const FTransform& Offset, bool bCreate)
+bool UMonsterAssetLibrary::BakeMonsterInPlace(UAnimSequence* Source, UAnimSequence* Target, FName Bone, bool bKeepX, bool bCreate)
+{
+    if (!IsValid(Source)
+        || !IsProjectAsset(Target)
+        || Target == Source
+        || Target->GetSkeleton() != Source->GetSkeleton()
+        || !Target->GetName().EndsWith(TEXT("_MonsterInPlace"))
+        || !FMath::IsNearlyEqual(Target->GetPlayLength(), Source->GetPlayLength())) return false;
+    const IAnimationDataModel* Model = Source->GetDataModel();
+    const IAnimationDataModel* Result = Target->GetDataModel();
+    if (!Model || !Result
+        || !Model->IsValidBoneTrackName(Bone)
+        || !Result->IsValidBoneTrackName(Bone)
+        || Model->GetNumberOfKeys() != Result->GetNumberOfKeys()) return false;
+    TArray<FTransform> Keys;
+    Model->GetBoneTrackTransforms(Bone, Keys);
+    if (Keys.IsEmpty()) return false;
+    TArray<FVector> Positions;
+    TArray<FQuat> Rotations;
+    TArray<FVector> Scales;
+    for (FTransform& Key : Keys)
+    {
+        const FVector P = Key.GetTranslation();
+        Key.SetTranslation(FVector(bKeepX ? P.X : 0.0, 0.0, P.Z));
+        if (!bCreate) continue;
+        Positions.Add(Key.GetTranslation());
+        Rotations.Add(Key.GetRotation());
+        Scales.Add(Key.GetScale3D());
+    }
+    if (bCreate && !Target->GetController().SetBoneTrackKeys(Bone, Positions, Rotations, Scales, false)) return false;
+    TArray<FTransform> Baked;
+    Result->GetBoneTrackTransforms(Bone, Baked);
+    if (Baked.Num() != Keys.Num()) return false;
+    for (int32 Index = 0; Index < Keys.Num(); ++Index)
+    {
+        if (!Keys[Index].Equals(Baked[Index], 0.001)) return false;
+    }
+    return true;
+}
+
+bool UMonsterAssetLibrary::EnsureMonsterPart(UBlueprint* Blueprint, UObject* Part, FName Name, FName Socket, const FTransform& Offset, bool bCreate, UAnimSequence* Loop)
 {
     if (!IsProjectAsset(Blueprint)
         || !Blueprint->SimpleConstructionScript
@@ -198,6 +240,9 @@ bool UMonsterAssetLibrary::EnsureMonsterPart(UBlueprint* Blueprint, UObject* Par
     // Shells share the body pose. Weapons use a socket or bone and keep their own skeleton.
     // 등껍질은 몸의 자세를 공유하고 무기는 독립된 골격을 유지하면서 소켓이나 본을 따라갑니다.
     if (!Skin && !Prop) return false;
+    if (Loop && (!Skin
+        || Socket.IsNone()
+        || Loop->GetSkeleton() != Skin->GetSkeleton())) return false;
     if (!Offset.IsValid() || Offset.GetScale3D().GetMin() <= 0.f) return false;
     if (Socket.IsNone())
     {
@@ -220,7 +265,12 @@ bool UMonsterAssetLibrary::EnsureMonsterPart(UBlueprint* Blueprint, UObject* Par
         Node->Modify();
         Piece->Modify();
         Piece->SetRelativeTransform(Offset);
-        if (Skin) CastChecked<USkeletalMeshComponent>(Piece)->SetSkeletalMeshAsset(Skin);
+        if (Skin)
+        {
+            USkeletalMeshComponent* Component = CastChecked<USkeletalMeshComponent>(Piece);
+            Component->SetSkeletalMeshAsset(Skin);
+            if (Loop) Component->OverrideAnimationData(Loop, true, true, 0.f, 1.f);
+        }
         else CastChecked<UStaticMeshComponent>(Piece)->SetStaticMesh(Prop);
         Node->AttachToName = Socket;
         Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -242,7 +292,11 @@ bool UMonsterAssetLibrary::EnsureMonsterPart(UBlueprint* Blueprint, UObject* Par
     if (Skin)
     {
         const USkeletalMeshComponent* Component = Cast<USkeletalMeshComponent>(Piece);
-        return Component && Component->GetSkeletalMeshAsset() == Skin;
+        if (!Component || Component->GetSkeletalMeshAsset() != Skin) return false;
+        return !Loop || (Component->GetAnimationMode() == EAnimationMode::AnimationSingleNode
+            && Component->AnimationData.AnimToPlay == Loop
+            && Component->AnimationData.bSavedLooping
+            && Component->AnimationData.bSavedPlaying);
     }
     const UStaticMeshComponent* Component = Cast<UStaticMeshComponent>(Piece);
     return Component && Component->GetStaticMesh() == Prop;

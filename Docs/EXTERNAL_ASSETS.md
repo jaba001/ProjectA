@@ -13,26 +13,21 @@
 
 ## 2 외부 팩
 
-마을 전용 몬스터는 아래 Fab 팩도 프로젝트에 추가한다. 메시와 애니메이션은 원본 폴더를 직접 참조한다.
-
-| 원본 폴더 | Fab 팩 | 몬스터 |
-| --- | --- | --- |
-| `PackOfTreeEnts` | [Pack of Tree Ents](https://www.fab.com/listings/51547bf5-5b85-4c71-8b1c-0dd20a19c3f8) | 세계수의 수호목 |
-| `FourEvilDragonsHP` | [Four Evil Dragons HP](https://www.fab.com/listings/d156922e-0e05-4251-baa7-ad0deb74fe12) | 악몽의 용 |
-| `Vampyr` | [Vampire](https://www.fab.com/listings/e0b436c8-b80a-4d44-b2a9-c67323681a96) | 흡혈귀 군주 |
-| `StoneGolem` | [Armored Stone Golem](https://www.fab.com/listings/e40713f0-ebea-4f4d-ad9b-b577db4432d5) | 철갑 석상 수호자 |
+- 몬스터별 원본 메시와 프로젝트용 Blueprint 경로는 [몬스터 에셋 목록](MONSTER_ASSETS.csv)을 참고한다.
+- `Goblin`과 함께 제공되는 `Demo`는 고블린의 Epic 스켈레톤 메시가 참조한다.
+- `Orc`는 Fab에서 별도 프로젝트로 만든다. 에디터의 이주(Migrate)로 `/Game/Orc/Mesh/SK_Orc_red`와 `/Game/Orc/Animations`의 `axe_IDLE1_1`·`axe_walk1`·`axe_run`·`axe_crit1` 및 의존 에셋을 ProjectA의 `Content/`로 가져온다.
 
 ### 외부 팩 사용 현황
 
 - 수치는 마지막 측정 값이다. 팩을 바꾼 뒤에는 [4절](#4-다시-측정하기)대로 다시 측정한다.
 - 참조: `User_JeHoon`의 uasset/umap 중 해당 팩 경로를 포함한 파일 수.
 - 코드: Source·Config·DataCatalogs에서 해당 경로를 언급한 파일 수.
-- 0/0인 팩은 현재 미사용으로 보이며 정리 여부는 사용자가 판단한다.
+- 0/0은 직접 참조를 찾지 못한 경우다. 다른 팩의 의존 에셋은 별도로 확인한다.
 
 | 폴더 | 크기(MB) | 참조 | 코드 | 구입처·버전 |
 | --- | ---: | ---: | ---: | --- |
-| Characters | 125 | 50 | 15 | UE 템플릿(Manny) |
-| Skeleton_Guard | 318 | 45 | 7 | |
+| Characters | 125 | 73 | 16 | UE 템플릿(Manny) |
+| Skeleton_Guard | 318 | 18 | 6 | [Skeleton Guard (Modular)](https://www.fab.com/listings/e6d40511-9e66-4fd9-be1c-7032099c0d75) |
 | Orasot_Bundle | 989 | 44 | 2 | |
 | GKnight | 196 | 33 | 4 | |
 | StylizedCreaturesBundle | 661 | 26 | 2 | |
@@ -52,7 +47,7 @@
 | BossyEnemy | 32 | 2 | 1 | |
 | Fantastic_Dungeon_Pack | 817 | 2 | 3 | |
 | stylized_dark_witch_fbx__extracted | 179 | 2 | 1 | 외부 FBX 추출본(3절 파일 추적) |
-| Weapon_Pack | 1175 | 1 | 8 | |
+| Weapon_Pack | 1175 | 45 | 7 | |
 | ROG_Modular_Armor | 6190 | 57 | 12 | 플레이어 의상과 애니메이션용 몸체 |
 | CitySampleCrowd | 6204 | 1 | 3 | Epic Games · City Sample Crowds · 얼굴·헤어·수염·손 |
 | DemonicUI | 297 | 0 | 2 | 코드에서 직접 참조(공통 UI 테마) |
@@ -67,6 +62,35 @@
 | CraftResourcesIcons | 56 | 0 | 0 | |
 | ParagonAnimationsRetargetedToManny | 10149 | 0 | 0 | 재임포트할 때만 필요 |
 | Environment | 550 | 1 | 1 | Epic 무료 Cropout 5.3 샘플의 `Content/Environment`(마을 건물·나무). `Blueprint/Core/Extras/RT_GrassMove`도 함께 복사 |
+| AfricanAnimalsPack | 615 | 26 | 1 | [AFRICAN ANIMALS PACK](https://www.fab.com/listings/9d73ed2e-7917-4afe-9f89-e68420e6b1b7) |
+| Ancient_Golem | 187 | 5 | 1 | [Ancient Golem](https://www.fab.com/listings/211cded8-631a-4d3f-ad1f-e94e09cfa8e6) |
+| AnimalVarietyPack | 494 | 8 | 1 | [ANIMAL VARIETY PACK](https://www.fab.com/listings/2dd7964c-a601-4264-a53d-465dcae1644c) |
+| CityofBrass_Enemies | 309 | 28 | 1 | [City of Brass: Enemies](https://www.fab.com/listings/396e34fb-2ac1-45f9-858b-836fdd3e3892) |
+| Demo | 53 | 0 | 0 | `Goblin` 팩의 공용 스켈레톤과 예제 |
+| ForestAnimalsPack | 520 | 28 | 1 | [FOREST ANIMALS PACK](https://www.fab.com/listings/7097a489-67e6-47f7-a85d-55ad2674277a) |
+| FourEvilDragonsHP | 150 | 16 | 1 | [Four Evil Dragons HP](https://www.fab.com/listings/d156922e-0e05-4251-baa7-ad0deb74fe12) |
+| Goblin | 690 | 6 | 1 | [Goblin warrior. Modular](https://www.fab.com/listings/0c7313ce-2bf8-4987-848b-6b38dbc38ee5) |
+| InfinityBladeAdversaries | 479 | 66 | 1 | [Infinity Blade: Adversaries](https://www.fab.com/listings/dbe6441f-a676-4948-a784-6393c2230271) |
+| Kraken | 343 | 4 | 1 | [Kraken](https://www.fab.com/listings/6c03486a-a6fe-4c81-b699-f0c533ebf87d) |
+| LittleDragons | 346 | 4 | 1 | [Little Dragons Tiger](https://www.fab.com/listings/a41b614a-f2b7-44e7-b3a5-c18b2eb3776e) |
+| Lizardman_Berserker | 522 | 5 | 1 | [Lizardman Berserker](https://www.fab.com/listings/19b4b76a-d473-4e0c-82b4-0ca67dcb56f5) |
+| Megaspikan | 425 | 8 | 1 | [SCI FI: MEGASPIKAN](https://www.fab.com/listings/a4e97f05-2d19-4f2a-b839-40e5af3c0bc7) |
+| Monster | 330 | 6 | 1 | [Monster](https://www.fab.com/listings/6fc1668f-c5d9-4146-8da1-ee3d7f958026) |
+| Orc | 142 | 6 | 1 | [Orc warrior axe and shield.](https://www.fab.com/listings/b02e780e-1078-4766-ad1f-cbd1c556800c) |
+| PackOfTreeEnts | 1106 | 16 | 1 | [Pack of Tree Ents](https://www.fab.com/listings/51547bf5-5b85-4c71-8b1c-0dd20a19c3f8) |
+| QuadrapedCreatures | 566 | 16 | 1 | [Quadruped Fantasy Creatures](https://www.fab.com/listings/52d686b6-1180-4f26-901f-ce3c69a14767) |
+| Reptile | 71 | 5 | 1 | [Reptile](https://www.fab.com/listings/c9e334bc-3453-425a-a556-a9de07f5d4cf) |
+| Sabertooth | 648 | 4 | 1 | [Steampunk Mechanical Creature](https://www.fab.com/listings/3413113f-147a-4fc9-bd9f-7c543934969a) |
+| SciFi_Beast06 | 396 | 4 | 1 | [SciFi Beast06 Bull](https://www.fab.com/listings/126120a3-996e-4dc3-94f1-6550f0adac03) |
+| SciFi_Dog | 226 | 4 | 1 | [Sci-Fi Dog](https://www.fab.com/listings/377bc711-2e99-4889-a3df-5d6ad82cd62f) |
+| SKnight_modular | 1080 | 15 | 2 | [Skeleton Knight Modular](https://www.fab.com/listings/fc3a309a-a3eb-46de-bebe-dcb40dc31e48) |
+| Stone_Golem | 141 | 5 | 1 | [Stone Golem](https://www.fab.com/listings/89b16c3a-47ea-486e-ac09-bc2237af93f9) |
+| StoneGolem | 899 | 4 | 1 | [Armored Stone Golem - Dark Fantasy Boss](https://www.fab.com/listings/e40713f0-ebea-4f4d-ad9b-b577db4432d5) |
+| UndeadPack | 321 | 24 | 1 | [Undead Pack](https://www.fab.com/listings/c25845ff-9f3f-49f8-a846-583ac91ca534) |
+| Vampyr | 497 | 4 | 1 | [Vampire](https://www.fab.com/listings/e0b436c8-b80a-4d44-b2a9-c67323681a96) |
+| Werewolf | 427 | 4 | 1 | ["Werewolf" - Mythical Creature](https://www.fab.com/listings/94218420-4a38-41a6-8e4f-f6eefa1defa1) |
+| Whisper | 100 | 4 | 1 | [Whisper](https://www.fab.com/listings/bdddda7a-e1c0-41ff-b9ac-329648e68a69) |
+| Wood_Monster | 572 | 6 | 1 | [Wood Monster](https://www.fab.com/listings/c123025e-bf13-4f87-8fc9-40cf1eafedab) |
 
 ## 3 Git이 추적하는 덮어쓰기 파일
 
