@@ -613,6 +613,90 @@ bool FHelmetCustomizationTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FClothesCustomizationTest, "ProjectA.Party.ClothesCustomization", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FClothesCustomizationTest::RunTest(const FString& Parameters)
+{
+    const UPartyDefinitionDataAsset* Party = LoadObject<UPartyDefinitionDataAsset>(nullptr, TEXT("/Game/User_JeHoon/Blueprint/DataAsset/Parties/DA_VerticalSliceParty.DA_VerticalSliceParty"));
+    UnitActionLifecycleTests::FScopedWorld Scope;
+    FProfessionDefinition Profession;
+    FText Error;
+    if (!Party || !Party->ResolveProfession(TEXT("Rogue"), Profession, Error)) return false;
+    UCharacterAppearanceCatalog* Catalog = Profession.AppearanceCatalog;
+    if (!TestNotNull(TEXT("도적 외형 카탈로그"), Catalog)) return false;
+    APlayerUnit* Unit = Scope.World->SpawnActor<APlayerUnit>(Profession.CombatClass);
+    if (!TestNotNull(TEXT("복장을 입을 전투 캐릭터"), Unit)) return false;
+    const FGameplayTag BodySlot = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Body"));
+    const auto VisibleCount = [Unit](const FSoftObjectPath& Asset)
+    {
+        int32 Count = 0;
+        for (const USkeletalMeshComponent* Part : TInlineComponentArray<USkeletalMeshComponent*>(Unit))
+        {
+            if (Part->IsVisible() && Part->LeaderPoseComponent.Get() == Unit->GetMesh()
+                && FSoftObjectPath(Part->GetSkeletalMeshAsset()) == Asset) ++Count;
+        }
+        return Count;
+    };
+    for (const FCharacterAppearanceBodyVariant& Body : Catalog->BodyVariants)
+    {
+        FCharacterAppearanceSelection Selection;
+        Selection.BodyId = Body.BodyId;
+        TArray<FCharacterStyleOption> Choices;
+        Catalog->GetStyleOptions(Selection, TEXT("Clothes"), Choices);
+        if (!TestTrue(TEXT("기본값은 체형의 기본 복장"), Choices.Num() == Body.Clothes.Num() + 1
+            && Choices.Num() > 1 && Choices[0].Id.IsNone())) return false;
+        Selection.ClothesId = TEXT("UnknownClothes");
+        TestFalse(TEXT("카탈로그에 없는 복장 거부"), Catalog->ValidateSelection(Selection, Error));
+        const FCharacterStyleMesh* BaseChest = Body.BaseLayers.FindByPredicate([BodySlot](const FCharacterStyleMesh& Layer) { return Layer.HiddenBySlot == BodySlot; });
+        if (!TestNotNull(TEXT("몸통 장비에 가려지는 기본 상의"), BaseChest)) return false;
+        FRunEquipmentVisual Equipped;
+        Equipped.Asset = BaseChest->Mesh.ToSoftObjectPath();
+        Equipped.SlotTag = BodySlot;
+        Equipped.bFollowBodyPose = true;
+        for (const FCharacterClothesStyle& Clothes : Body.Clothes)
+        {
+            Selection.ClothesId = Clothes.Id;
+            if (!TestTrue(*FString::Printf(TEXT("%s %s 복장 적용"), *Body.BodyId.ToString(), *Clothes.Id.ToString()), Unit->CharacterAppearance->SetAppearance(Catalog, Selection))) return false;
+            const auto Wears = [&Clothes](const FCharacterStyleMesh& Layer) { return Clothes.Layers.ContainsByPredicate([&Layer](const FCharacterStyleMesh& Other) { return Other.Mesh == Layer.Mesh; }); };
+            TestTrue(TEXT("몸통 장비에 가려지는 상의를 포함한다"), Clothes.Layers.ContainsByPredicate([BodySlot](const FCharacterStyleMesh& Layer) { return Layer.HiddenBySlot == BodySlot; }));
+            for (const FCharacterStyleMesh& Layer : Clothes.Layers)
+            {
+                const FSoftObjectPath Asset = Layer.Mesh.ToSoftObjectPath();
+                TestEqual(TEXT("복장 레이어를 한 개씩 표시"), VisibleCount(Asset), 1);
+                if (!Layer.bMaterialOnAllSlots) continue;
+                for (const USkeletalMeshComponent* Part : TInlineComponentArray<USkeletalMeshComponent*>(Unit))
+                {
+                    for (int32 Slot = 0; FSoftObjectPath(Part->GetSkeletalMeshAsset()) == Asset && Slot < Part->GetNumMaterials(); ++Slot)
+                    {
+                        TestTrue(TEXT("언더레이어의 모든 슬롯에 지정한 재질 적용"), Part->GetMaterial(Slot) == Layer.Material.Get());
+                    }
+                }
+            }
+            for (const FCharacterStyleMesh& Layer : Body.BaseLayers)
+            {
+                if (!Wears(Layer)) TestEqual(TEXT("바꾼 기본 복장을 남기지 않는다"), VisibleCount(Layer.Mesh.ToSoftObjectPath()), 0);
+            }
+            FCharacterAppearanceSelection Invalid = Selection;
+            Invalid.ClothesId = TEXT("UnknownClothes");
+            TestFalse(TEXT("저장할 수 없는 복장은 적용하지 않는다"), Unit->CharacterAppearance->SetAppearance(Catalog, Invalid));
+            TestTrue(TEXT("복장 적용 실패 후 기존 외형 선택을 보존한다"), Unit->CharacterAppearance->Selection == Selection);
+            TestTrue(TEXT("외형 선택은 장비를 지급하지 않는다"), Unit->CharacterEquipment->GetEquipment().IsEmpty());
+            if (!Unit->CharacterEquipment->SetEquipment(true, {Equipped})) return false;
+            TestEqual(TEXT("몸통 장비만 표시한다"), VisibleCount(Equipped.Asset), 1);
+            for (const FCharacterStyleMesh& Layer : Clothes.Layers)
+            {
+                if (Layer.Mesh.ToSoftObjectPath() != Equipped.Asset) TestEqual(TEXT("몸통 장비가 상의와 언더레이어를 가린다"), VisibleCount(Layer.Mesh.ToSoftObjectPath()), Layer.HiddenBySlot == BodySlot ? 0 : 1);
+            }
+            if (!Unit->CharacterEquipment->SetEquipment(true, {})) return false;
+            for (const FCharacterStyleMesh& Layer : Clothes.Layers) TestEqual(TEXT("장비를 벗으면 선택한 복장 복원"), VisibleCount(Layer.Mesh.ToSoftObjectPath()), 1);
+        }
+        Selection.ClothesId = NAME_None;
+        if (!Unit->CharacterAppearance->SetAppearance(Catalog, Selection)) return false;
+        for (const FCharacterStyleMesh& Layer : Body.BaseLayers) TestEqual(TEXT("선택을 비우면 기본 복장 복원"), VisibleCount(Layer.Mesh.ToSoftObjectPath()), 1);
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShopSwordPresentationTest, "ProjectA.Party.ShopSwordPresentation", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FShopSwordPresentationTest::RunTest(const FString& Parameters)

@@ -70,6 +70,17 @@ const FCharacterHelmetStyle* FCharacterAppearanceBodyVariant::FindHelmet(FName I
     return Id.IsNone() ? nullptr : ResolveOption(Helmets, Id);
 }
 
+const FCharacterClothesStyle* FCharacterAppearanceBodyVariant::FindClothes(FName Id) const
+{
+    return Id.IsNone() ? nullptr : ResolveOption(Clothes, Id);
+}
+
+const TArray<FCharacterStyleMesh>& FCharacterAppearanceBodyVariant::GetClothesLayers(FName Id) const
+{
+    const FCharacterClothesStyle* Style = FindClothes(Id);
+    return Style ? Style->Layers : BaseLayers;
+}
+
 const FCharacterHairStyle* UCharacterAppearanceCatalog::FindHair(const FCharacterAppearanceSelection& Selection) const
 {
     const FCharacterAppearanceBodyVariant* Body = FindBodyVariant(Selection.BodyId);
@@ -110,6 +121,11 @@ void UCharacterAppearanceCatalog::GetStyleOptions(const FCharacterAppearanceSele
         OutOptions.AddDefaulted_GetRef().DisplayName = FText::FromString(TEXT("착용 안 함"));
         Append(Body->Helmets);
     }
+    else if (Field == TEXT("Clothes") && !Body->Clothes.IsEmpty())
+    {
+        OutOptions.AddDefaulted_GetRef().DisplayName = FText::FromString(TEXT("기본 복장"));
+        Append(Body->Clothes);
+    }
     else if (Field == TEXT("Face")) Append(Body->Faces);
     else if (Field == TEXT("SkinTone")) Append(SkinTones);
     else if (Field == TEXT("HairColor"))
@@ -143,7 +159,7 @@ void UCharacterAppearanceCatalog::ForEachStyleMesh(const FCharacterAppearanceSel
     {
         if (!Helmet || !Helmet->CoversHair(Part.HiddenBySlot)) Visit(Part, Color);
     }
-    for (const FCharacterStyleMesh& Part : Body->BaseLayers) Visit(Part, nullptr);
+    for (const FCharacterStyleMesh& Part : Body->GetClothesLayers(Selection.ClothesId)) Visit(Part, nullptr);
 }
 
 const FCharacterAppearanceItem* UCharacterAppearanceCatalog::FindItem(FName ItemId) const
@@ -206,6 +222,16 @@ bool UCharacterAppearanceCatalog::ValidateSelection(const FCharacterAppearanceSe
             return Fail(FText::FromString(TEXT("이 체형에 맞는 투구를 선택하세요.")));
         }
     }
+    const auto MissingLayer = [](const FCharacterStyleMesh& Layer) { return Layer.Mesh.IsNull() || (Layer.bMaterialOnAllSlots && Layer.Material.IsNull()); };
+    if (!InSelection.ClothesId.IsNone())
+    {
+        const FCharacterClothesStyle* Clothes = SelectedBody ? SelectedBody->FindClothes(InSelection.ClothesId) : nullptr;
+        if (!Clothes || SelectedBody->Faces.IsEmpty() || !ValidOptions(SelectedBody->Clothes)
+            || Clothes->Layers.IsEmpty() || Clothes->Layers.Num() > MaxMeshesPerItem || Clothes->Layers.ContainsByPredicate(MissingLayer))
+        {
+            return Fail(FText::FromString(TEXT("이 체형에 맞는 복장을 선택하세요.")));
+        }
+    }
     if (SelectedBody && !SelectedBody->Faces.IsEmpty())
     {
         const FCharacterFaceStyle* Face = ResolveOption(SelectedBody->Faces, InSelection.FaceId);
@@ -219,7 +245,7 @@ bool UCharacterAppearanceCatalog::ValidateSelection(const FCharacterAppearanceSe
         const FCharacterHairStyle* Hair = Face->ResolveHair(InSelection.HairId);
         if (!Hair || Hair->Parts.Num() + Hair->Grooms.Num() > MaxMeshesPerItem || Hair->Parts.ContainsByPredicate(InvalidPart)
             || Hair->Grooms.ContainsByPredicate([](const FCharacterGroomPart& Part) { return Part.Binding.IsNull(); })
-            || SelectedBody->BaseLayers.Num() > MaxMeshesPerItem || SelectedBody->BaseLayers.ContainsByPredicate([](const FCharacterStyleMesh& Layer) { return Layer.Mesh.IsNull(); }))
+            || SelectedBody->BaseLayers.Num() > MaxMeshesPerItem || SelectedBody->BaseLayers.ContainsByPredicate(MissingLayer))
         {
             return Fail(FText::FromString(TEXT("선택한 머리 모양이나 기본 복장을 사용할 수 없습니다.")));
         }

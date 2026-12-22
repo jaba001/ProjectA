@@ -28,6 +28,11 @@ struct PROJECTA_API FCharacterAppearanceSelection
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Appearance")
     FName HelmetId;
 
+    // Cosmetic base clothes of the selected body. None keeps the body's default layers.
+    // 선택한 체형의 외형 전용 기본 복장입니다. 비어 있으면 체형의 기본 레이어를 씁니다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Appearance")
+    FName ClothesId;
+
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Appearance")
     FName OutfitId;
 
@@ -40,7 +45,7 @@ struct PROJECTA_API FCharacterAppearanceSelection
     {
         return BodyId == Other.BodyId && FaceId == Other.FaceId && HairId == Other.HairId
             && SkinToneId == Other.SkinToneId && HairColorId == Other.HairColorId
-            && HelmetId == Other.HelmetId && OutfitId == Other.OutfitId && ItemIds == Other.ItemIds;
+            && HelmetId == Other.HelmetId && ClothesId == Other.ClothesId && OutfitId == Other.OutfitId && ItemIds == Other.ItemIds;
     }
     bool operator!=(const FCharacterAppearanceSelection& Other) const { return !(*this == Other); }
 };

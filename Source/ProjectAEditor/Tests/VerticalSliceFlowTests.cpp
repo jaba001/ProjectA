@@ -791,8 +791,9 @@ private:
         }
         const UCharacterEquipmentComponent* Equipment = Actor->FindComponentByClass<UCharacterEquipmentComponent>();
         if (Equipment && Equipment->HasEquipmentLoadout()) return false;
-        if (!Appearance->Selection.OutfitId.IsNone() || Body->BaseLayers.IsEmpty()) return false;
-        for (const FCharacterStyleMesh& Layer : Body->BaseLayers)
+        const TArray<FCharacterStyleMesh>& Clothes = Body->GetClothesLayers(Appearance->Selection.ClothesId);
+        if (!Appearance->Selection.OutfitId.IsNone() || Clothes.IsEmpty()) return false;
+        for (const FCharacterStyleMesh& Layer : Clothes)
         {
             if (!Visible.Contains(Layer.Mesh.ToSoftObjectPath())) return false;
         }
@@ -930,7 +931,7 @@ private:
         };
         return Cycle(TEXT("Face"), Expected.FaceId) && Cycle(TEXT("Hair"), Expected.HairId)
             && Cycle(TEXT("SkinTone"), Expected.SkinToneId) && Cycle(TEXT("HairColor"), Expected.HairColorId)
-            && Cycle(TEXT("Helmet"), Expected.HelmetId);
+            && Cycle(TEXT("Helmet"), Expected.HelmetId) && Cycle(TEXT("Clothes"), Expected.ClothesId);
     }
 
     bool CheckPreviewFocus(AMainMenuPlayerController* Menu, const FVector& Subject)

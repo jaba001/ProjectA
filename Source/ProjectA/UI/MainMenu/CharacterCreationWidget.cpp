@@ -53,7 +53,8 @@ constexpr FAppearanceField AppearanceFields[] =
     { TEXT("Hair"), &FCharacterAppearanceSelection::HairId },
     { TEXT("SkinTone"), &FCharacterAppearanceSelection::SkinToneId },
     { TEXT("HairColor"), &FCharacterAppearanceSelection::HairColorId },
-    { TEXT("Helmet"), &FCharacterAppearanceSelection::HelmetId }
+    { TEXT("Helmet"), &FCharacterAppearanceSelection::HelmetId },
+    { TEXT("Clothes"), &FCharacterAppearanceSelection::ClothesId }
 };
 
 int32 GetAppearanceChoices(const UCharacterAppearanceCatalog& Catalog, const FCharacterAppearanceSelection& Selection,
@@ -811,6 +812,10 @@ bool UCharacterCreationWidget::InitializeDetailPanel()
         {
             Row.Controls->SetToolTipText(FText::FromString(TEXT("외형 전용 투구입니다. 마을에서 머리 장비를 착용하면 장비가 보이고, 벗으면 이 외형으로 돌아옵니다.")));
         }
+        if (AppearanceFields[Index].Id == &FCharacterAppearanceSelection::ClothesId)
+        {
+            Row.Controls->SetToolTipText(FText::FromString(TEXT("외형 전용 복장입니다. 마을에서 몸통 장비를 착용하면 장비가 보이고, 벗으면 이 복장으로 돌아옵니다.")));
+        }
         Previous->BindAction(FSimpleDelegate::CreateUObject(this, &UCharacterCreationWidget::ChangeAppearanceOption, Index, -1));
         Next->BindAction(FSimpleDelegate::CreateUObject(this, &UCharacterCreationWidget::ChangeAppearanceOption, Index, 1));
     }
@@ -972,6 +977,7 @@ void UCharacterCreationWidget::ChangeAppearanceOption(int32 FieldIndex, int32 Di
         Selection.FaceId = NAME_None;
         const FCharacterAppearanceBodyVariant* Body = Catalog->FindBodyVariant(Selection.BodyId);
         if (!Body || !Body->FindHelmet(Selection.HelmetId)) Selection.HelmetId = NAME_None;
+        if (!Body || !Body->FindClothes(Selection.ClothesId)) Selection.ClothesId = NAME_None;
     }
     if (Field.Id == &FCharacterAppearanceSelection::BodyId || Field.Id == &FCharacterAppearanceSelection::FaceId) Selection.HairId = NAME_None;
     PreviewSelection(MoveTemp(Selection));

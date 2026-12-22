@@ -266,6 +266,7 @@ bool UCharacterAppearanceComponent::ApplyAppearance(bool bSelectionValidated)
         FGameplayTag HiddenBySlot;
         bool bStyleLayer = false;
         bool bHeadPart = false;
+        bool bMaterialOnAllSlots = false;
         FTransform HeadFit = FTransform::Identity;
     };
     FGameplayTagContainer HiddenParts;
@@ -279,6 +280,7 @@ bool UCharacterAppearanceComponent::ApplyAppearance(bool bSelectionValidated)
         FAppearanceMeshPlan& Plan = MeshPlans.AddDefaulted_GetRef();
         Plan.MeshReference = Part.Mesh;
         if (!Part.Material.IsNull()) Plan.MaterialReferences.Add(Part.Material);
+        Plan.bMaterialOnAllSlots = Part.bMaterialOnAllSlots && !Part.Material.IsNull();
         Plan.Color = Color;
         Plan.HiddenBySlot = Part.HiddenBySlot;
         Plan.HeadFit = Part.HeadFit;
@@ -405,9 +407,12 @@ bool UCharacterAppearanceComponent::ApplyAppearance(bool bSelectionValidated)
         Follower->SetupAttachment(Leader);
         Follower->SetSkeletalMeshAsset(Plan.Mesh);
         if (Plan.bHeadPart && !Plan.HeadFit.Equals(FTransform::Identity)) ApplyHeadFit(*Follower, Plan.HeadFit);
-        for (int32 MaterialIndex = 0; MaterialIndex < Plan.Materials.Num(); ++MaterialIndex)
+        // An underlayer repeats its single material on every slot; other parts follow slot order.
+        // 언더레이어는 하나의 재질을 모든 슬롯에 반복하고, 그 밖의 파츠는 슬롯 순서대로 적용합니다.
+        const int32 MaterialSlots = Plan.bMaterialOnAllSlots ? Follower->GetNumMaterials() : Plan.Materials.Num();
+        for (int32 MaterialIndex = 0; MaterialIndex < MaterialSlots; ++MaterialIndex)
         {
-            Follower->SetMaterial(MaterialIndex, Plan.Materials[MaterialIndex]);
+            Follower->SetMaterial(MaterialIndex, Plan.Materials[Plan.bMaterialOnAllSlots ? 0 : MaterialIndex]);
         }
         if (Plan.Color) Plan.Color->ApplyTo(*Follower);
         if (Plan.bStyleLayer) StyleLayers.Add(Follower, Plan.HiddenBySlot);

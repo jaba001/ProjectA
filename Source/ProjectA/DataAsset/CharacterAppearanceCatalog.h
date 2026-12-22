@@ -53,6 +53,11 @@ struct PROJECTA_API FCharacterStyleMesh
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
     TSoftObjectPtr<UMaterialInterface> Material;
 
+    // Body-part underlayers use one material on every slot; other parts replace only the first slot.
+    // 신체 파츠 언더레이어는 모든 슬롯에 같은 재질을 쓰고, 그 밖의 파츠는 첫 슬롯만 교체합니다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+    bool bMaterialOnAllSlots = false;
+
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
     FGameplayTag HiddenBySlot;
 
@@ -74,6 +79,17 @@ struct PROJECTA_API FCharacterHelmetStyle : public FCharacterStyleOption
     bool bHideFacialHair = false;
 
     bool CoversHair(FGameplayTag HiddenBySlot) const { return bHideFacialHair || Part.HiddenBySlot == HiddenBySlot; }
+};
+
+// Cosmetic clothes carry no item or combat values and replace every base layer of their body.
+// 외형 전용 복장은 아이템·전투 수치가 없으며 해당 체형의 기본 레이어 전체를 대신합니다.
+USTRUCT(BlueprintType)
+struct PROJECTA_API FCharacterClothesStyle : public FCharacterStyleOption
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+    TArray<FCharacterStyleMesh> Layers;
 };
 
 USTRUCT(BlueprintType)
@@ -157,6 +173,14 @@ struct PROJECTA_API FCharacterAppearanceBodyVariant
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
     TArray<FCharacterStyleMesh> BaseLayers;
+
+    // Selectable alternatives to the base layers. An empty identifier keeps the base layers.
+    // 기본 레이어 대신 고를 수 있는 복장입니다. 식별자가 비어 있으면 기본 레이어를 유지합니다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+    TArray<FCharacterClothesStyle> Clothes;
+
+    const FCharacterClothesStyle* FindClothes(FName Id) const;
+    const TArray<FCharacterStyleMesh>& GetClothesLayers(FName Id) const;
 };
 
 USTRUCT(BlueprintType)
