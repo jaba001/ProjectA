@@ -81,7 +81,6 @@ namespace CombatItemPassives
                     Value -= 5;
                     Grant(Defender, 10.f);
                 }
-                Value = FMath::Min3(Value, 8, 16 - Held);
             }
             else if (Status == Status_Poisoned)
             {

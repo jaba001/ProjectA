@@ -525,7 +525,14 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     CheckStacks(1.0, 7, 3);
     CheckStacks(3.99, 11, 4);
     CheckStacks(4.0, 15, 7);
-    CheckStacks(7.0, 16, 10);
+    CheckStacks(7.0, 22, 10);
+    // Burn has no per-cast or held limit, while poison stays at its held limit.
+    // 화상은 시전당·보유 상한이 없고 중독은 보유 상한에 머뭅니다.
+    for (FCombatStatusApplication& Application : Arrow.StatusApplications)
+    {
+        if (Application.Status == Status_Burning) Application.Value = 20;
+    }
+    CheckStacks(7.5, 42, 10);
     TestTrue(TEXT("지원 신발 첫 발동"), Impact(0, 0, Heal, 8.0));
     TestEqual(TEXT("지원 시 보호막 획득"), Hero->GetAttributeSet()->GetShield(), 8.f);
     TestTrue(TEXT("지원 신발 재사용 전 회복"), Impact(0, 0, Heal, 13.99));
