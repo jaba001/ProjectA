@@ -1,0 +1,225 @@
+import sys
+from pathlib import Path
+
+import unreal
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import BakeFormFrameEquipment as importer
+import TownDistricts as districts
+import TownPortraits as portraits
+import TownResidents as residents
+import TownServices as services
+import TownThemeLib as L
+import WhiteOrbitArchitecture as architecture
+from TownThemeLib import ASSETS, require, vec
+
+
+KEY = "WhiteOrbit"
+TAG = "Town.Theme." + KEY
+LEVEL = "Town_" + KEY
+KIT = services.KIT + "Orbit"
+LAB = "/Game/SciFiWorld/Meshes/SM_"
+MODULE = "/Game/SciFiWorld/Modules/Meshes/SM_"
+FURNITURE = "/Game/Modular_Sci_Fi/Meshes/Furniture/SM_"
+HOVER = "/Game/Modular_Sci_Fi/Meshes/Hover_RZ_V6/SK_Hover_RZ_V6"
+FLOOR = -9
+AXIS = 180
+
+# Origin of the shell, outward angle, upper suite scale and rooftop equipment, in shop order followed by the inn.
+# 상점 슬롯과 여관 순으로 외장 원점, 출입 방향, 위층 크기와 옥상 설비를 지정한다.
+LOTS = (
+    (1350, -1200, 174, 0, "05"),
+    (-675, -2350, 169, 0, "02_1"),
+    (1380, 1200, 187, 0, "01"),
+    (1550, -2450, 165, 0.93, ""),
+    (-720, 1140, 186, 0, "10"),
+    (-720, -1140, 174, 0, "02_2"),
+    (-675, 2350, 191, 0, "05"),
+    (1550, 2450, 195, 1.03, ""),
+)
+
+
+def import_kit(replace):
+    folder = KIT.rsplit("/", 1)[0]
+    surface = require(unreal.load_asset(services.SURFACE), services.SURFACE)
+    for name in architecture.generate():
+        if replace or not ASSETS.does_asset_exist(folder + "/" + name):
+            importer.import_mesh(name[3:], surface, replace, folder, architecture.kit.WORK)
+
+
+class Station:
+    key = KEY
+    tag = TAG
+
+    def __init__(self):
+        self.t = L.Town(KEY, TAG, LEVEL)
+
+    def part(self, name, x, y, z, yaw=180, scale=1, folder="Plaza", label=None, stretch=None):
+        return self.t.mesh(KIT + name, x, y, yaw=yaw, z=z, scale=scale, stretch=stretch, ground=False, folder=folder, label=label)
+
+    def light(self):
+        self.t.lighting(-50, 39, 5.1, (255, 245, 227), sky_intensity=1.2, sky_lower=(0.15, 0.19, 0.23), fog_density=0.092, fog_color=(0.41, 0.68, 0.88),
+                        fog_start=7180, exposure=0.25, saturation=0.95, contrast=1.025, bloom=0.32, vignette=0.32, clouds=False)
+        for yaw, lux in ((-49, 1.62), (159, 1.24)):
+            fill = L.ACTORS.spawn_actor_from_class(unreal.DirectionalLight, vec(0, 0, 1500), unreal.Rotator(0, -43, yaw))
+            fill.light_component.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
+            fill.light_component.set_editor_property("cast_shadows", False)
+            fill.light_component.set_editor_property("atmosphere_sun_light", False)
+            fill.light_component.set_editor_property("intensity", lux)
+            fill.light_component.set_editor_property("light_color", unreal.Color(r=168, g=204, b=255, a=255))
+            fill.set_actor_label(KEY + "_Fill_" + str(yaw))
+            fill.set_folder_path(L.GENERATED + "/Lighting")
+
+    def deck(self):
+        for sign in (-1, 1):
+            for j in range(11):
+                distance = 875 + 700 * j
+                self.part("Road", AXIS + sign * distance, 0, -20, folder="Transit/Spine")
+                self.part("Road", AXIS, sign * distance, -20, sign * 90, folder="Transit/Spine")
+                if j >= 4:
+                    for side in (-1, 1):
+                        self.part("Rail", AXIS + sign * distance, side * 485, -14, folder="Transit/Bridge")
+                        self.part("Rail", AXIS + side * 485, sign * distance, -14, 90, folder="Transit/Bridge")
+            for i in range(-4, 5):
+                for j in range(4):
+                    path = "MFloor02-700x350-1" if j == 0 else "MFloor01-700x350-1"
+                    self.t.mesh(MODULE + path, AXIS + i * 700, sign * (875 + 700 * j), stretch=(2, 1, 1), z=-33, folder="Transit/Tiles", center=True)
+            for j in range(4):
+                self.part("Rail", 3280, sign * (875 + j * 700), -33, 90, folder="Transit/Bridge")
+            for x, y in ((AXIS + sign * 8650, 0), (AXIS, sign * 8650)):
+                self.part("Tower", x, y, -3290, scale=1.34, folder="Skyline")
+        self.t.mesh(MODULE + "MFloor01-350x350-1", AXIS, 0, stretch=(3, 3, 1), z=-33, folder="Transit/Tiles")
+        self.part("Plaza", AXIS, 0, -14)
+        self.t.mesh(LAB + "LabHoloProjector01_Base", AXIS, 0, scale=1.27, z=132, folder="Plaza")
+        globe = self.part("Globe", AXIS, 0, 414, scale=1.22, label=KEY + "_Orrery")
+        districts.spin(globe, yaw=14)
+        self.t.light(AXIS, 0, 225, (38, 205, 255), 85, 660, "Plaza")
+        gate = self.part("Gate", 2040, 0, 409, scale=1.05, folder="Transit/Lock")
+        rotor = self.part("Track", 1965, 0, 409, scale=1.05, folder="Transit/Lock")
+        districts.spin(rotor, roll=-19)
+        self.t.exit(2000, 0, 180, (243, 550, 458), [gate, rotor])
+        for side in (-1, 1):
+            self.t.light(1920, side * 275, 260, (87, 213, 255), 80, 700, "Transit/Lock")
+
+    def shop(self, slot, lot):
+        x, y, yaw, suite, pod = lot
+        inn = slot == 7
+        role = "Inn" if inn else L.SLOT_NAMES[slot]
+        label = KEY + "_Inn" if inn else f"{KEY}_Slot{slot}_{role}Shop"
+        folder = "Services/Inn" if inn else "Shops/" + role
+
+        def at(forward, side=0):
+            return self.t.offset(x, y, yaw, forward, side)
+
+        self.part("Dock", *at(85), FLOOR - 29, yaw, folder=folder)
+        parts = [self.part("Kiosk", x, y, FLOOR, yaw, folder=folder, label=label + "_Shell")]
+        parts.append(self.part("Console", *at(344), 52, yaw, folder=folder))
+        parts.append(self.part("Sign" + role, *at(394), 459, yaw, 1.18, folder, label + "_Sign"))
+        if suite:
+            parts.append(self.part("Suite", *at(-43), 480, yaw, suite, folder))
+        else:
+            # The glass and housing share the same pivot, including the offset of the supporting feet.
+            # 유리와 본체가 받침대 오프셋을 포함한 같은 피벗을 쓴다.
+            scale = 0.42 if slot in (0, 5) else 0.71
+            side = 123 if slot in (0, 2, 5) else -166
+            for suffix in ("Capsule", "Glass"):
+                parts.append(self.t.mesh(LAB + "LabCapsule" + pod + "_" + suffix, *at(-69, side), yaw=yaw, scale=scale, z=480, ground=False, folder=folder))
+            if slot in (0, 5):
+                parts.append(self.part("Arm", *at(-69, -143), 480, yaw + 90, 0.96, folder))
+            elif slot in (1, 6):
+                parts.append(self.part("Solar", *at(-37, 126), 480, yaw, 1.05, folder))
+            elif slot == 4:
+                for lateral in (102, 198):
+                    parts.append(self.t.mesh(LAB + "LabBarrels01_1", *at(-106, lateral), yaw=yaw, scale=1.52, z=480, folder=folder))
+            else:
+                parts.append(self.t.mesh(LAB + "LabHoloProjector01_Base", *at(-53, -160), yaw=yaw, scale=1.55, z=480, folder=folder))
+        parts.append(self.t.mesh(LAB + "ControlPanel01", *at(414, 297 if slot == 3 else -297), yaw=yaw + 168, scale=1.1, z=FLOOR, folder=folder))
+        body = residents.resident(KEY, slot + 1)
+        if inn:
+            person = self.t.skeletal(residents.source(body)[0], *at(397), yaw, z=FLOOR, folder=folder, label=label + "_Npc")
+            costume = residents.dress(person, KEY, 8)
+            parts.append(self.t.mesh(FURNITURE + "Table", *at(516), yaw=yaw, z=FLOOR, folder=folder, center=True))
+        else:
+            person, costume = residents.spawn(self.t, slot + 1, *at(397), yaw)
+            parts.extend(self.t.stall(slot, *at(516), yaw, counter=KIT + "Counter", counter_size=259, cloth=None, banner=None, z=FLOOR, goods_scale=0.81, side_props=False))
+        parts.extend([person, *costume])
+        self.t.light(*at(560, 95), 231, (255, 226, 196), 14, 435, folder)
+        self.t.light(*at(455, -192), 304, (109, 226, 255), 13, 399, folder)
+        height = 433 if suite else 321
+        building = self.t._building(label, *at(108), yaw, (461, 492, height), height + FLOOR)
+        building.set_editor_property("inn", inn)
+        if not inn:
+            building.set_editor_property("slot_index", slot)
+            self.t.shops[slot] = {"building": building, "actors": parts, "keeper": person}
+        else:
+            building.set_editor_property("highlight_actors", parts)
+            self.t._focus_light(building)
+        portraits.frame(building, person, body, True)
+
+    def garden(self, x, y, index, size=1):
+        self.part("Garden", x, y, -36, scale=size, folder="Gardens")
+        species = ("Poplar_Tree", "Birch_Tree", "Poplar_Tree_2", "Birch_Tree_2")
+        soil = -36 + 86 * size
+        self.t.mesh(L.FOREST + "/SM_" + species[index % 4], x, y, yaw=index * 83, height=size * (598 if index % 2 else 741), z=soil, folder="Gardens", center=True)
+        for j, (dx, dy) in enumerate(((66, 61), (0, -79), (-79, 45))):
+            self.t.mesh(L.FOREST + "/SM_Bush", x + dx * size, y + dy * size, yaw=j * 119, size=166 * size, z=soil - 4, folder="Gardens", center=True)
+
+    def district(self):
+        # The edge of the platform opens onto rows of lower residential towers and shuttle docks.
+        # 승강장 가장자리 너머로 낮은 주거 타워와 셔틀 계류장이 이어진다.
+        for s in (-1, 1):
+            for i, (x, y, scale, top) in enumerate(((3790, 1390, 1.03, 336), (4050, 2830, 1.35, 1154), (2990, 4310, 1.12, 875), (1550, 4240, 1.19, 987), (-1240, 3990, 1.1, 540))):
+                self.part("Tower", x, s * y, top - 3180 * scale + s * 129, 24 * i, scale, "Skyline")
+            for i in range(6):
+                self.part("Tower", 5900 + 460 * (i % 2), s * (1320 + i * 1450), -2310 + ((i * 418 + s * 320) % 1457), 17 * i, 1.17, "Skyline")
+            for j, (x, y, size) in enumerate(((2220, 1820, 1.25), (1990, 798, 0.88), (447, 3060, 1.07), (-1455, 1670, 0.74), (-1930, 742, 0.82), (2365, 3060, 1.15))):
+                self.garden(x, s * y, j + s, size)
+            for x, y in ((710, 1770), (-1220, 589), (1960, 2910)):
+                self.t.mesh(FURNITURE + "Lamp_Post", x, y * s, yaw=-90 * s, scale=0.63, z=-33, folder="Promenade")
+            self.t.mesh(FURNITURE + "Bench_02", -1595, 1130 * s, yaw=90, scale=0.83, z=-32, folder="Promenade", center=True)
+            for j in range(6):
+                self.t.mesh(FURNITURE + "Fence_4m", -1790 + 730 * j, s * 3280, yaw=-90 * s, stretch=(1, 2, 1), z=-36, folder="Promenade")
+            self.part("Dock", -1790, s * 2220, -43, scale=0.8, folder="Transit/Shuttles")
+            self.t.skeletal(HOVER, -1780, s * 2220, -90 * s + 19, 0.86, z=31, folder="Transit/Shuttles")
+        self.t.skeletal("/Game/SciFi_Dog/Mesh/SK_SciFi_Dog_Skin1", -776, 197, 204, 2.08, "/Game/SciFi_Dog/Animations/Anim_SciFi_Dog_Idle1", z=-20, folder="Quest")
+        point = (-589, -80, 171)
+        person, costume = residents.spawn(self.t, 0, *point)
+        person.set_actor_location(vec(*point[:2], -20), False, False)
+        quest = self.t.quest(*point, npc=person, costume=costume, props=False)
+        residents.focus_quest(quest, self.t)
+        terminal = self.t.mesh(LAB + "ControlPanel01", -618, -231, yaw=10, scale=1.21, z=-20, folder="Quest")
+        self.t.quest_highlights.append(terminal)
+
+    def bake(self, overwrite=False, replace_meshes=False):
+        if ASSETS.does_asset_exist(self.t.level) and not overwrite:
+            unreal.log(self.t.level + " 유지. 생성 액터를 교체하려면 -TownOverwrite를 지정하세요.")
+            return False
+        require(not L.LEVELS.is_in_play_in_editor(), "PIE를 종료한 뒤 실행하세요.")
+        require(not unreal.EditorLoadingAndSavingUtils.get_dirty_map_packages(), "현재 레벨에 저장하지 않은 변경이 있습니다.")
+        dirty = unreal.EditorLoadingAndSavingUtils.get_dirty_content_packages()
+        require(not any(package.get_path_name().startswith(KIT) for package in dirty), "저장하지 않은 백야 정거장 메시가 있습니다.")
+        L.make_tag(TAG)
+        import_kit(replace_meshes)
+        self.t.open()
+        self.light()
+        self.deck()
+        self.district()
+        for slot, lot in enumerate(LOTS):
+            self.shop(slot, lot)
+        # This standalone map has no run controller. Opening it in PIE selects the intended view.
+        # 런 컨트롤러가 없는 독립 맵이므로 PIE로 열면 지정한 전경을 보여 준다.
+        camera = self.t.overview((-5610, 0, 4580), (66, 0, 200), 54)
+        camera.set_editor_property("auto_activate_for_player", unreal.AutoReceiveInput.PLAYER0)
+        camera.get_editor_property("camera_component").set_editor_property("constrain_aspect_ratio", True)
+        start = L.ACTORS.spawn_actor_from_class(unreal.PlayerStart, vec(-2650, 0, 100))
+        start.set_folder_path(L.GENERATED + "/Cameras")
+        unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).set_level_viewport_camera_info(camera.get_actor_location(), camera.get_actor_rotation())
+        require(not services.install(self, apply=False), "여관이 누락됐습니다.")
+        self.t.finish()
+        L.write_report(KEY + "/Square.json", self.t.report)
+        return True
+
+
+if __name__ == "__main__":
+    _, switches, _ = unreal.SystemLibrary.parse_command_line(unreal.SystemLibrary.get_command_line())
+    Station().bake("TownOverwrite" in switches, "ArchitectureOverwrite" in switches)

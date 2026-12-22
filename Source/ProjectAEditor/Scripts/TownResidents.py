@@ -53,6 +53,7 @@ ROSTERS = {
     "Sanctuary": ("Abbot", "Smith", "Helmer", "Pearl", "Armorer", "Frost", "Sewing", "Tanner", "TeaHouse"),
     "MageTower": ("Magus", "night", "Helmer", "Amethyst", "golem", "Elixir", "Weaver", "raven", "MoonInn"),
     "Cyberpunk": ("Mechanic", "night", "Quartermaster", "Amethyst", "Armorer", "Frost", "Velvet", "Tracker", "MoonInn"),
+    "WhiteOrbit": ("Luna", "Mechanic", "Quartermaster", "Pearl", "Armorer", "Frost", "Coral", "Tracker", "Hearth"),
 }
 
 
