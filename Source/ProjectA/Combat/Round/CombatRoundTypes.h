@@ -604,8 +604,8 @@ struct PROJECTA_API FCombatRoundUnitView
     UPROPERTY(BlueprintReadOnly)
     float StartDelay = 0.f;
 
-    // Skill haste time scale of the current action, fixed when the action starts; 1 outside auto battle. Server only.
-    // 현재 행동의 스킬 가속 시간 배율이며 행동 시작 시 고정합니다. 오토배틀이 아니면 1이고 서버에서만 씁니다.
+    // Skill time scale of the current action, fixed when the action starts; 1 outside auto battle. Server only.
+    // 현재 행동의 스킬 시간 배율이며 행동 시작 시 고정합니다. 오토배틀이 아니면 1이고 서버에서만 씁니다.
     UPROPERTY(NotReplicated)
     float ActionTimeScale = 1.f;
 
@@ -721,12 +721,20 @@ namespace CombatRoundRules
     inline constexpr int32 MaxPveUnits = 4 + MaxPveEnemies;
     PROJECTA_API float StartDelay(float HighestSpeed, float UnitSpeed);
     PROJECTA_API float AttackMoveSpeed(const FCombatRoundSkill& Skill, float RoundSpeed);
-    // Skill haste from the current combat speed (agility minus chill); zero or negative speed gives none.
-    // 현재 전투 속도(민첩 − 냉각)에서 얻는 스킬 가속이며 속도가 0 이하면 가속은 0입니다.
-    PROJECTA_API float SkillHaste(float CombatSpeed);
-    // Charge and cast time multiplier 100 / (100 + haste) with no cap. Auto battle only; manual rounds stay at 1.
-    // 충전·시전 시간 배율 100 / (100 + 가속)이며 상한이 없습니다. 오토배틀에만 쓰고 수동 라운드는 1을 유지합니다.
-    PROJECTA_API float SkillHasteScale(float CombatSpeed);
+    // Auto battle skill charge: every unit gains charge once per tick, and a skill needs its cooldown seconds × this gauge.
+    // 오토배틀 스킬 충전: 유닛은 틱마다 한 번 충전을 얻고 스킬은 쿨타임(초) × 이 게이지만큼 필요합니다.
+    inline constexpr float ChargeTickSeconds = 0.1f;
+    inline constexpr float ChargeGaugePerSecond = 100.f;
+    inline constexpr float MinimumChargePerTick = 1.f;
+    // Charge gained per tick from the current combat speed (agility minus chill); never below the minimum, so a unit cannot stall.
+    // 현재 전투 속도(민첩 − 냉각)로 틱마다 얻는 충전량이며 유닛이 멈추지 않도록 최소값 아래로 내려가지 않습니다.
+    PROJECTA_API float ChargePerTick(float CombatSpeed);
+    // Charge left after a skill use: the skill's gauge is spent and at most one tick of the surplus carries over.
+    // 스킬 사용 뒤 남는 충전이며 스킬 게이지를 소모하고 남은 충전은 최대 한 틱분만 이월합니다.
+    PROJECTA_API float ChargeAfterUse(float Charge, float Gauge, float PerTick);
+    // Cast time multiplier matching the charge rate: 1 when a tick charges exactly one tick of gauge (speed 10). Auto battle only; manual rounds stay at 1.
+    // 충전 속도와 같은 비율의 시전 시간 배율이며 한 틱에 게이지 한 틱분을 충전할 때(속도 10) 1입니다. 오토배틀에만 쓰고 수동 라운드는 1을 유지합니다.
+    PROJECTA_API float SkillTimeScale(float CombatSpeed);
     PROJECTA_API bool IsTerminal(ECombatRoundActionPhase Phase);
     PROJECTA_API FCombatRoundCommand MakeIdleCommand(const FCombatRoundUnitView& Entry);
     PROJECTA_API bool IsOwnTerritory(bool bEnemy, FIntPoint Coord);

@@ -70,10 +70,10 @@ public:
     UPROPERTY(Config, EditAnywhere, Category = "Auto Battle", meta = (ClampMin = "0.1", ClampMax = "60.0"))
     float DefaultSkillCooldownSeconds = 1.f;
 
-    // Skill haste per point of combat speed (agility minus chill). Charge and cast times multiply by 100 / (100 + haste).
-    // 전투 속도(민첩 − 냉각) 1당 스킬 가속이며 충전·시전 시간에 100 / (100 + 가속)을 곱합니다.
+    // Skill charge gained every charge tick per point of combat speed (agility minus chill).
+    // 전투 속도(민첩 − 냉각) 1당 충전 틱마다 얻는 스킬 충전량입니다.
     UPROPERTY(Config, EditAnywhere, Category = "Auto Battle", meta = (ClampMin = "0.0", ClampMax = "100.0"))
-    float SkillHastePerAgility = 1.f;
+    float ChargePerAgility = 1.f;
 
     // Burn and poison deal damage and decay on the same combat clock.
     // 화상과 중독은 전투 시작을 기준으로 함께 피해를 주고 감소합니다.
@@ -108,5 +108,5 @@ public:
     float GetStatusDamageIntervalSeconds() const { return FMath::Clamp(StatusDamageIntervalSeconds, 0.5f, 60.f); }
     float GetStatusPulseSeconds() const { return FMath::Clamp(StatusPulseSeconds, 0.5f, 60.f); }
     float GetStunSeconds() const { return FMath::Clamp(StunSeconds, 0.f, 10.f); }
-    float GetSkillHastePerAgility() const { return FMath::IsFinite(SkillHastePerAgility) ? FMath::Clamp(SkillHastePerAgility, 0.f, 100.f) : 0.f; }
+    float GetChargePerAgility() const { return FMath::IsFinite(ChargePerAgility) ? FMath::Clamp(ChargePerAgility, 0.f, 100.f) : 0.f; }
 };

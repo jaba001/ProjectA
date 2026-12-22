@@ -103,15 +103,20 @@ float CombatRoundRules::AttackMoveSpeed(const FCombatRoundSkill& Skill, float Ro
     return static_cast<float>(FMath::Min(static_cast<double>(Skill.MoveSpeed) * (0.25 + Speed / 40.0), 100000.0));
 }
 
-float CombatRoundRules::SkillHaste(float CombatSpeed)
+float CombatRoundRules::ChargePerTick(float CombatSpeed)
 {
-    if (!FMath::IsFinite(CombatSpeed)) return 0.f;
-    return FMath::Max(0.f, CombatSpeed) * GetDefault<UProjectAAutoBattleSettings>()->GetSkillHastePerAgility();
+    const float Speed = FMath::IsFinite(CombatSpeed) ? CombatSpeed : 0.f;
+    return FMath::Max(MinimumChargePerTick, Speed * GetDefault<UProjectAAutoBattleSettings>()->GetChargePerAgility());
 }
 
-float CombatRoundRules::SkillHasteScale(float CombatSpeed)
+float CombatRoundRules::ChargeAfterUse(float Charge, float Gauge, float PerTick)
 {
-    return 100.f / (100.f + SkillHaste(CombatSpeed));
+    return FMath::Clamp(Charge - Gauge, 0.f, FMath::Max(0.f, PerTick));
+}
+
+float CombatRoundRules::SkillTimeScale(float CombatSpeed)
+{
+    return ChargeGaugePerSecond * ChargeTickSeconds / ChargePerTick(CombatSpeed);
 }
 
 bool CombatRoundRules::IsTerminal(ECombatRoundActionPhase Phase)

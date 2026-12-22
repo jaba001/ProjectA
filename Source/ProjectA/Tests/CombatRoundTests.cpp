@@ -3641,11 +3641,20 @@ bool FCombatRoundAutoBattleSharedCooldownTest::RunTest(const FString& Parameters
     TestTrue(TEXT("One use puts every skill on the shared cooldown"), bSawSharedCooldown);
     // The view shows each skill's opening cooldown from the first step, and the first use waits it out.
     // 첫 단계부터 스킬별 시작 쿨타임을 표시하며 첫 사용은 그 시간이 지난 뒤입니다.
-    TestTrue(FString::Printf(TEXT("The opening use waits out the skill's own cooldown (shown %.3f, started %.3f)"), OpeningCooldown, Starts[0]), OpeningCooldown > 0.5f && Starts[0] >= OpeningCooldown - 0.02 && Starts[0] < OpeningCooldown + 0.1);
-    // Skill haste from the unit's speed 20 shortens the shared 1-second cooldown.
-    // 유닛 속도 20의 스킬 가속이 공유 쿨타임 1초를 줄입니다.
-    const double SharedCooldown = CombatRoundRules::SkillHasteScale(20.f);
-    for (int32 Index = 1; Index < Starts.Num(); ++Index) TestTrue(TEXT("No skill starts before the shared cooldown ends"), Starts[Index] - Starts[Index - 1] >= SharedCooldown - 0.02);
+    TestTrue(FString::Printf(TEXT("The opening use waits out the skill's own cooldown (shown %.3f, started %.3f)"), OpeningCooldown, Starts[0]), OpeningCooldown > 0.3f && Starts[0] >= OpeningCooldown - 0.02 && Starts[0] < OpeningCooldown + 0.1);
+    // The unit's speed 20 charges 20 per tick, so the shared 1-second cooldown (gauge 100) fills in five ticks.
+    // 유닛 속도 20은 틱마다 20을 충전하므로 공유 쿨타임 1초(게이지 100)를 다섯 틱에 채웁니다.
+    const double SharedCooldown = CombatRoundRules::SkillTimeScale(20.f);
+    // Charge arrives on the unit's fixed 0.1-second ticks and a late use carries one tick of charge, so the next interval can be up to two ticks shorter.
+    // 충전은 유닛의 고정된 0.1초 틱에 들어오고 늦게 쓴 스킬은 한 틱분의 충전을 이월하므로 다음 간격은 최대 두 틱까지 짧아질 수 있습니다.
+    for (int32 Index = 1; Index < Starts.Num(); ++Index)
+    {
+        const double Interval = Starts[Index] - Starts[Index - 1];
+        TestTrue(FString::Printf(TEXT("No skill starts more than two ticks before the shared cooldown ends (interval %.3f)"), Interval), Interval >= SharedCooldown - 2 * CombatRoundRules::ChargeTickSeconds - 0.02);
+    }
+    // Uses can never outrun the charge: every use spends a full gauge, so the tick offset does not add up over several uses.
+    // 사용은 충전을 앞지를 수 없습니다. 사용마다 게이지 전체를 소모하므로 틱 오차는 여러 번 써도 누적되지 않습니다.
+    TestTrue(FString::Printf(TEXT("All uses together take at least the charge they spend (%.3f over %d uses)"), Starts.Last() - Starts[0], Starts.Num()), Starts.Last() - Starts[0] >= (Starts.Num() - 1) * SharedCooldown - CombatRoundRules::ChargeTickSeconds - 0.02);
     return true;
 }
 
@@ -3697,13 +3706,13 @@ bool FCombatRoundSkillHasteTimingTest::RunTest(const FString& Parameters)
     using namespace CombatRoundTests;
     UProjectAAutoBattleSettings* Settings = GetMutableDefault<UProjectAAutoBattleSettings>();
     TGuardValue<float> Intro(Settings->IntroSeconds, 0.f);
-    TGuardValue<float> PerAgility(Settings->SkillHastePerAgility, 1.f);
+    TGuardValue<float> PerAgility(Settings->ChargePerAgility, 1.f);
     UAnimMontage* AuthoredMontage = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/User_JeHoon/Blueprint/Unit/Animation/Montage/MM_Attack_01_Montage.MM_Attack_01_Montage"));
     if (!TestNotNull(TEXT("실제 몽타주가 시전 메타데이터를 제공"), AuthoredMontage)) return false;
     TStrongObjectPtr<UAnimMontage> Montage(DuplicateObject<UAnimMontage>(AuthoredMontage, GetTransientPackage()));
     if (!TestTrue(TEXT("임시 몽타주의 길이가 유효"), Montage.IsValid() && FMath::IsFinite(Montage->GetPlayLength()) && Montage->GetPlayLength() > 0.f)) return false;
-    // Normalize a transient copy to one second; with the 0.1s blend-out and 0.25s grace an unhasted action lasts 1.35 seconds.
-    // 임시 복사본을 1초 재생으로 맞추며 블렌드 아웃 0.1초와 여유 0.25초를 더해 가속 없는 행동은 1.35초입니다.
+    // Normalize a transient copy to one second; with the 0.1s blend-out and 0.25s grace an action at time scale 1 lasts 1.35 seconds.
+    // 임시 복사본을 1초 재생으로 맞추며 블렌드 아웃 0.1초와 여유 0.25초를 더해 시간 배율 1인 행동은 1.35초입니다.
     Montage->RateScale = Montage->GetPlayLength();
     Montage->BlendOut.SetBlendTime(0.1f);
     Montage->bEnableAutoBlendOut = true;
@@ -3715,13 +3724,13 @@ bool FCombatRoundSkillHasteTimingTest::RunTest(const FString& Parameters)
     Skill.Power = 5.f;
     Skill.WindupSeconds = 0.5f;
     Skill.CastMontage = Montage.Get();
-    // Agility 0 and 25 give scales 1 and 0.8. A 1-second charge is shorter than the montage and a 2-second charge is longer.
-    // 민첩 0과 25는 배율 1과 0.8입니다. 충전 1초는 몽타주보다 짧고 충전 2초는 몽타주보다 깁니다.
-    for (const float Agility : {0.f, 25.f})
+    // Agility 10 and 20 charge 10 and 20 per tick, giving scales 1 and 0.5. A 1-second charge is shorter than the montage and a 2-second charge is longer.
+    // 민첩 10과 20은 틱마다 10과 20을 충전해 배율이 1과 0.5입니다. 충전 1초는 몽타주보다 짧고 충전 2초는 몽타주보다 깁니다.
+    for (const float Agility : {10.f, 20.f})
     {
         for (const float Cooldown : {1.f, 2.f})
         {
-            const float Scale = 100.f / (100.f + Agility);
+            const float Scale = CombatRoundRules::SkillTimeScale(Agility);
             const FString Case = FString::Printf(TEXT("민첩 %g 충전 %g초: "), Agility, Cooldown);
             // A skill outside the balance table charges for the default cooldown setting.
             // 밸런스 표에 없는 스킬은 기본 쿨타임 설정만큼 충전합니다.
@@ -3755,7 +3764,7 @@ bool FCombatRoundSkillHasteTimingTest::RunTest(const FString& Parameters)
             }
             if (!TestTrue(Case + TEXT("두 번째 행동까지 시작하고 첫 공격 적중"), Starts.Num() == 2 && Hit >= 0.0)) return false;
             TestEqual(Case + TEXT("행동 시작 시 고정한 시간 배율"), StartedScale, Scale, 0.0001f);
-            TestEqual(Case + TEXT("첫 행동은 가속된 충전 뒤 시작"), Starts[0], static_cast<double>(Cooldown * Scale), 0.02);
+            TestEqual(Case + TEXT("첫 행동은 게이지가 찬 틱에 시작"), Starts[0], static_cast<double>(Cooldown * Scale), 0.02);
             // The cast phase begins one simulation step after the action starts.
             // 시전 단계는 행동 시작 한 시뮬레이션 단계 뒤에 시작합니다.
             TestEqual(Case + TEXT("선딜 0.5초 × 배율 뒤 적중"), Hit - Starts[0], 0.01 + 0.5 * Scale, 0.025);

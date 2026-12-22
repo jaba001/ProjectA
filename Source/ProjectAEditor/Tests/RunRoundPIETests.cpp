@@ -184,14 +184,18 @@ public:
                 if (!Round->GetView().CombatId.IsValid() || Round->GetView().CombatId == CombatId) return false;
                 if (!Check(Round->IsAutoBattle() && Round->GetView().Phase == ECombatRoundPhase::Planning, TEXT("Every authored Run combat opens in the auto battle intro before any unit acts."))) return End();
                 // Isolate survival and one-hit enemy health through live GAS attributes without modifying authored balance.
+                // Until the sword's hit is seen the enemies cannot die: agility sets the charge rate, so faster allies would clear one-hit enemies before the slow sword owner strikes.
                 // 작성된 밸런스를 바꾸지 않고 실제 GAS 속성으로 생존과 적 1회 타격 체력을 고정합니다.
+                // 검의 적중을 보기 전에는 적이 죽지 않게 합니다. 민첩이 충전 속도를 정하므로 빠른 아군이 느린 검 소유자보다 먼저 1회 타격 체력의 적을 모두 처치하기 때문입니다.
+                bSturdyEnemies = !bSawSwordHit;
                 for (const auto& Unit : Round->GetView().Units)
                 {
                     if (!IsValid(Unit.Unit) || Unit.HP <= 0.0f) continue;
                     UAbilitySystemComponent* AbilitySystem = Unit.Unit->GetAbilitySystemComponent();
                     if (!Check(IsValid(AbilitySystem), TEXT("Every living fixture unit retains its GAS attributes."))) return End();
-                    if (!Unit.bEnemy) AbilitySystem->SetNumericAttributeBase(UAS_Unit::GetMaxHPAttribute(), FixtureMaxHP);
-                    AbilitySystem->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), Unit.bEnemy ? FMath::Min(Unit.HP, FixtureEnemyHP) : FixtureMaxHP);
+                    const bool bOneHit = Unit.bEnemy && !bSturdyEnemies;
+                    if (!bOneHit) AbilitySystem->SetNumericAttributeBase(UAS_Unit::GetMaxHPAttribute(), FixtureMaxHP);
+                    AbilitySystem->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), bOneHit ? FMath::Min(Unit.HP, FixtureEnemyHP) : FixtureMaxHP);
                 }
                 FCombatCheckpointData FixtureCheckpoint;
                 FText Error;
@@ -300,6 +304,17 @@ public:
             if (Round && Round->GetView().CombatId == CombatId)
             {
                 ObserveSwordActive(Round);
+                if (bSturdyEnemies && bSawSwordHit)
+                {
+                    // The sword's hit is recorded, so the living enemies drop to one-hit health and the encounter can end.
+                    // 검의 적중을 기록했으므로 살아 있는 적을 1회 타격 체력으로 낮춰 인카운터를 끝낼 수 있게 합니다.
+                    bSturdyEnemies = false;
+                    for (const auto& Unit : Round->GetView().Units)
+                    {
+                        if (!Unit.bEnemy || !IsValid(Unit.Unit) || !Unit.Unit->IsUnitAlive()) continue;
+                        Unit.Unit->GetAbilitySystemComponent()->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), FixtureEnemyHP);
+                    }
+                }
                 for (const auto& Unit : Round->GetView().Units)
                 {
                     if (IsValid(Unit.Unit) && !Unit.bEnemy && Unit.ActionPhase == ECombatRoundActionPhase::Casting && Unit.Command.SkillId == UnarmedSkillId) bSawUnarmedCast = true;
@@ -755,6 +770,7 @@ private:
     bool bSawResolvingSync = false;
     bool bSawMPSpent = false;
     bool bPreparedCombatHP = false;
+    bool bSturdyEnemies = false;
     static constexpr float FixtureMaxHP = 10000.0f;
     float FixtureEnemyHP = 0.0f;
     FName SwordSkillId;

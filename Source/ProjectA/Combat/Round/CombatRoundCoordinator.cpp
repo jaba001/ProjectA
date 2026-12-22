@@ -437,7 +437,7 @@ void ACombatRoundCoordinator::PublishState(bool bNotifyUnchanged)
         Entry.bSkillImpactSettled = false;
         Entry.bAwaitingSkillImpact = false;
         Entry.SkillCooldowns.Reset();
-        if (bAutoBattle && ChargeStartedAt.IsValidIndex(Index))
+        if (bAutoBattle && Charges.IsValidIndex(Index))
         {
             // Seconds each skill still needs to charge.
             // 스킬마다 충전에 남은 초입니다.
@@ -938,9 +938,9 @@ void ACombatRoundCoordinator::PrepareActionRuntime(int32 Index)
     const FCombatRoundSkill& Skill = *FindCommandSkill(Entry.Command);
     FActionRuntime& Action = Actions[Index];
     Action = FActionRuntime();
-    // Fix this action's skill haste at its start; a later speed change applies from the next action. Manual rounds keep 1.
-    // 이 행동의 스킬 가속을 시작 시점에 고정하며 이후 속도 변화는 다음 행동부터 반영합니다. 수동 라운드는 1을 유지합니다.
-    Entry.ActionTimeScale = bAutoBattle ? CombatRoundRules::SkillHasteScale(Entry.Speed) : 1.f;
+    // Fix this action's time scale at its start; a later speed change applies from the next action. Manual rounds keep 1.
+    // 이 행동의 시간 배율을 시작 시점에 고정하며 이후 속도 변화는 다음 행동부터 반영합니다. 수동 라운드는 1을 유지합니다.
+    Entry.ActionTimeScale = bAutoBattle ? CombatRoundRules::SkillTimeScale(Entry.Speed) : 1.f;
     Action.OriginalLocation = Entry.Unit->GetActorLocation();
     Action.EffectiveTargetUnitId = Entry.Command.TargetUnitId;
     const int32 TargetIndex = FindUnitIndex(Entry.Command.TargetUnitId);
@@ -965,14 +965,15 @@ void ACombatRoundCoordinator::ResetAutoBattleRuntime()
     // 무리의 첫 충전만 시차를 두고 복구할 때도 같은 유닛 순서를 따릅니다.
     VariantStates.Reset();
     Knockbacks.Reset();
-    ChargeStartedAt.Reset();
-    ChargeStartedAt.SetNumZeroed(View.Units.Num());
+    Charges.Reset();
+    Charges.SetNum(View.Units.Num());
     Passives.Reset();
     Passives.SetNum(View.Units.Num());
     int32 EnemyOrder = 0;
     for (int32 Index = 0; Index < View.Units.Num(); ++Index)
     {
-        if (View.Units[Index].bEnemy) ChargeStartedAt[Index] = EnemyAttack.OpeningStep * EnemyOrder++;
+        const double Opening = View.Units[Index].bEnemy ? EnemyAttack.OpeningStep * EnemyOrder++ : 0.f;
+        Charges[Index].NextTick = Opening + CombatRoundRules::ChargeTickSeconds;
         CombatItemPassives::Start(Passives[Index], View.Units[Index]);
         AUnitBase* Unit = View.Units[Index].Unit;
         if (IsValid(Unit) && Unit->GetAttributeSet()) Unit->GetAttributeSet()->OnLethalDamage.BindUObject(this, &ACombatRoundCoordinator::HandleLethalDamage, Index);
@@ -1054,29 +1055,54 @@ void ACombatRoundCoordinator::ScheduleAutoBattleIntro()
     ForceNetUpdate();
 }
 
-double ACombatRoundCoordinator::GetRemainingCharge(int32 Index, const FCombatRoundSkill& Skill) const
+float ACombatRoundCoordinator::GetChargeGauge(int32 Index, const FCombatRoundSkill& Skill) const
 {
-    // A skill is charged once its charge time has passed since the unit's last skill use (or the battle start).
-    // 스킬은 유닛이 마지막으로 스킬을 쓴 뒤(또는 전투 시작 뒤) 자기 충전 시간이 지나면 충전됩니다.
-    if (!ChargeStartedAt.IsValidIndex(Index)) return 0.0;
     const CombatItemPassives::FState* Passive = Passives.IsValidIndex(Index) ? &Passives[Index] : nullptr;
-    const float Credit = Passive ? Passive->ChargeCredit : 0.f;
-    float Delta = 0.f;
+    // Enemies scale the cooldown first; the clock then shifts it in seconds and the equipment credit cuts a share of the result.
+    // 적은 쿨타임에 배율을 먼저 적용하고 시계가 초 단위로 더하거나 뺀 뒤 장비 충전 보정이 그 결과의 일부를 줄입니다.
+    float Seconds = View.Units[Index].bEnemy ? Skill.CooldownSeconds * EnemyAttack.ChargeScale : Skill.CooldownSeconds;
     if (Passive
         && Passive->AttackCount > 0
-        && Passive->Has("Clock")) Delta = Passive->AttackCount % 2 == 1 ? -1.f : 0.5f;
-    // Skill haste follows the unit's current speed, so chill lengthens the charge of ranged and spell users too. Item passive cooldowns are not hasted.
-    // 스킬 가속은 유닛의 현재 속도를 따르므로 냉각은 원거리·마법 유닛의 충전도 늘립니다. 아이템 패시브의 내부 쿨타임에는 적용하지 않습니다.
-    const float BaseCharge = View.Units[Index].bEnemy ? Skill.CooldownSeconds * EnemyAttack.ChargeScale : Skill.CooldownSeconds;
-    const float Charge = BaseCharge * CombatRoundRules::SkillHasteScale(View.Units[Index].Speed);
-    return ChargeStartedAt[Index] + FMath::Max(0.1f, Charge + Delta) * (1.f - Credit) - SimulationTime - 0.00001;
+        && Passive->Has("Clock")) Seconds += Passive->AttackCount % 2 == 1 ? -1.f : 0.5f;
+    return FMath::Max(0.1f, Seconds) * (1.f - (Passive ? Passive->ChargeCredit : 0.f)) * CombatRoundRules::ChargeGaugePerSecond;
+}
+
+double ACombatRoundCoordinator::GetRemainingCharge(int32 Index, const FCombatRoundSkill& Skill) const
+{
+    if (!Charges.IsValidIndex(Index)) return 0.0;
+    const FSkillCharge& Charge = Charges[Index];
+    // The tick charge follows the unit's current speed, so chill lengthens the charge of ranged and spell users too. Item passive cooldowns do not use it.
+    // 틱 충전은 유닛의 현재 속도를 따르므로 냉각은 원거리·마법 유닛의 충전도 늘립니다. 아이템 패시브의 내부 쿨타임에는 쓰지 않습니다.
+    const float PerTick = CombatRoundRules::ChargePerTick(View.Units[Index].Speed);
+    // The small margin keeps float error in seconds × gauge from costing a whole tick.
+    // 작은 여유값으로 초 × 게이지의 부동소수 오차가 한 틱을 더 기다리게 하지 않습니다.
+    const float Missing = GetChargeGauge(Index, Skill) - Charge.Value - 0.001f;
+    // A filled skill reports how long ago it filled, so the skill that was ready first still sorts first.
+    // 이미 찬 스킬은 찬 뒤 지난 시간을 음수로 돌려주어 먼저 준비된 스킬이 앞서도록 합니다.
+    if (Missing <= 0.f) return Missing / PerTick * CombatRoundRules::ChargeTickSeconds;
+    return Charge.NextTick + (FMath::CeilToInt32(Missing / PerTick) - 1) * CombatRoundRules::ChargeTickSeconds - SimulationTime;
+}
+
+void ACombatRoundCoordinator::AdvanceSkillCharges()
+{
+    for (int32 Index = 0; Index < Charges.Num(); ++Index)
+    {
+        FSkillCharge& Charge = Charges[Index];
+        // Each tick adds the charge of the unit's speed at that moment, so a speed change never rewrites charge already gathered.
+        // 틱마다 그 시점 속도의 충전량을 더하므로 속도가 바뀌어도 이미 모은 충전은 달라지지 않습니다.
+        while (SimulationTime + 0.00001 >= Charge.NextTick)
+        {
+            Charge.NextTick += CombatRoundRules::ChargeTickSeconds;
+            Charge.Value += CombatRoundRules::ChargePerTick(View.Units[Index].Speed);
+        }
+    }
 }
 
 double ACombatRoundCoordinator::GetCastElapsed(int32 Index) const
 {
-    // Windup, weapon trace and strike delays are authored at time scale 1; a hasted cast runs this clock faster instead of rewriting the shared skill.
+    // Windup, weapon trace and strike delays are authored at time scale 1; a scaled cast runs this clock faster or slower instead of rewriting the shared skill.
     // Clip simulation catch-up to presentation time so a slow frame cannot release before the visible montage.
-    // 선딜·무기 판정·타격 간격은 배율 1 기준으로 작성되어 있어 공유 스킬을 고치는 대신 가속된 시전의 시계를 빠르게 돌립니다.
+    // 선딜·무기 판정·타격 간격은 배율 1 기준으로 작성되어 있어 공유 스킬을 고치는 대신 배율이 걸린 시전의 시계를 빠르거나 느리게 돌립니다.
     // 느린 프레임 뒤에도 보이는 몽타주보다 먼저 발동하지 않도록 누적 시뮬레이션을 표현 시간으로 제한합니다.
     const FActionRuntime& Action = Actions[Index];
     return FMath::Min(SimulationTime - Action.PhaseStarted, MontageClock - Action.MontageStartedAt) / FMath::Max(View.Units[Index].ActionTimeScale, UE_KINDA_SMALL_NUMBER);
@@ -1165,6 +1191,9 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
     }
     if (TryEquipmentMove(Index, &Command)) return;
     Entry.Command = Command;
+    // Read the gauge this use spends before the cast passives change the next charge.
+    // 시전 패시브가 다음 충전을 바꾸기 전에 이번 사용이 소모하는 게이지를 읽습니다.
+    const float SpentGauge = GetChargeGauge(Index, *Skill);
     if (Passives.IsValidIndex(Index))
     {
         const bool bSustainBleed = TriggerCastPassives(Index, *Skill);
@@ -1206,9 +1235,9 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
         if (Cost < Skill->MPCost) Passives[Index].Extra.NextSpellDiscount = 0;
         if (Cost > 0) Entry.Unit->ConsumeMP(Cost);
     }
-    // Using any skill empties every charge of this unit.
-    // 어떤 스킬이든 쓰면 이 유닛의 모든 충전이 0이 됩니다.
-    ChargeStartedAt[Index] = SimulationTime;
+    // Using any skill spends its gauge from the unit's shared charge, so every skill charges again; at most one tick of the surplus carries over.
+    // 어떤 스킬이든 쓰면 유닛이 공유하는 충전에서 그 게이지를 소모해 모든 스킬이 다시 충전하며 남은 충전은 최대 한 틱분만 이월합니다.
+    Charges[Index].Value = CombatRoundRules::ChargeAfterUse(Charges[Index].Value, SpentGauge, CombatRoundRules::ChargePerTick(Entry.Speed));
     Entry.StartDelay = static_cast<float>(SimulationTime);
     PrepareActionRuntime(Index);
 }
@@ -1307,11 +1336,12 @@ void ACombatRoundCoordinator::AdvanceSimulation(float StepSeconds)
             Action.PendingAmmoCost = 0;
         }
     }
-    if (bAutoBattle && ChargeStartedAt.Num() == View.Units.Num())
+    if (bAutoBattle && Charges.Num() == View.Units.Num())
     {
         AdvanceAutoStatusPulse();
         AdvanceExhaustion();
         for (int32 Index = 0; Index < View.Units.Num(); ++Index) UpdateEquipment(Index, StepSeconds);
+        AdvanceSkillCharges();
         for (int32 Index = 0; Index < View.Units.Num(); ++Index) TryStartAutoAction(Index);
     }
     FinishRoundIfSettled();
@@ -1565,8 +1595,8 @@ void ACombatRoundCoordinator::AdvanceAction(int32 Index, float StepSeconds)
                 UAnimMontage* Montage = RunRecoveryRules::IsConsumable(*Skill) ? Skill->CastMontage.Get() : Entry.Unit->ResolveRoundCastMontage(Skill->CastMontage);
                 Action.bMontageStarted = true;
                 Action.MontageStartedAt = MontageClock;
-                // Skill haste shortens the montage and its recovery wait by the same scale as the windup.
-                // 스킬 가속은 선딜과 같은 배율로 몽타주와 후딜 대기도 줄입니다.
+                // The action's time scale applies to the montage and its recovery wait just as it does to the windup.
+                // 행동의 시간 배율은 선딜과 똑같이 몽타주와 후딜 대기에도 적용합니다.
                 Action.MontageRecoverySeconds = MontageRecoveryBudget(Montage) * Entry.ActionTimeScale;
                 Entry.Unit->SetRoundMovementVelocity(FVector::ZeroVector);
                 const bool bTimedStrikes = Skill->bUseWeaponTrace || !Skill->MeleeStrikes.IsEmpty();
@@ -1663,8 +1693,8 @@ void ACombatRoundCoordinator::AdvanceWeaponTrace(int32 Index, const FCombatRound
     FCombatRoundUnitView& Entry = View.Units[Index];
     FActionRuntime& Action = Actions[Index];
     if (Action.bReleased || !HasExecutionAuthority() || !IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive()) return;
-    // The executor owns neither clock: it receives cast time already clipped to presentation and scaled by skill haste.
-    // 실행기는 두 시계를 소유하지 않으며 표현 시간으로 제한하고 스킬 가속을 반영한 시전 시간을 받습니다.
+    // The executor owns neither clock: it receives cast time already clipped to presentation and scaled by the action's time scale.
+    // 실행기는 두 시계를 소유하지 않으며 표현 시간으로 제한하고 행동의 시간 배율을 반영한 시전 시간을 받습니다.
     const double Elapsed = GetCastElapsed(Index);
     AUnitBase* Hit = nullptr;
     FText Status;

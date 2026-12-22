@@ -41,21 +41,29 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatSkillHasteChargeTest, "ProjectA.Combat.S
 
 bool FCombatSkillHasteChargeTest::RunTest(const FString& Parameters)
 {
-    // Pin the per-agility haste so a tuned config cannot move the expected numbers.
-    // 설정값을 조정해도 기대 수치가 변하지 않도록 민첩 1당 가속을 1로 고정합니다.
+    // Pin the per-agility charge so a tuned config cannot move the expected numbers.
+    // 설정값을 조정해도 기대 수치가 변하지 않도록 민첩 1당 틱 충전을 1로 고정합니다.
     UProjectAAutoBattleSettings* Settings = GetMutableDefault<UProjectAAutoBattleSettings>();
-    TGuardValue<float> PerAgility(Settings->SkillHastePerAgility, 1.f);
-    TestEqual(TEXT("민첩 5의 배율"), CombatRoundRules::SkillHasteScale(5.f), 0.952f, 0.0005f);
-    TestEqual(TEXT("민첩 7의 배율"), CombatRoundRules::SkillHasteScale(7.f), 0.935f, 0.0005f);
-    TestEqual(TEXT("민첩 10의 배율"), CombatRoundRules::SkillHasteScale(10.f), 0.909f, 0.0005f);
-    TestEqual(TEXT("가속에는 상한이 없음"), CombatRoundRules::SkillHasteScale(900.f), 0.1f, 0.0001f);
-    TestEqual(TEXT("속도 0은 가속 0"), CombatRoundRules::SkillHasteScale(0.f), 1.f);
-    TestEqual(TEXT("음수 속도는 가속 0"), CombatRoundRules::SkillHasteScale(-8.f), 1.f);
-    TestEqual(TEXT("유한하지 않은 속도는 가속 0"), CombatRoundRules::SkillHasteScale(std::numeric_limits<float>::quiet_NaN()), 1.f);
-    Settings->SkillHastePerAgility = 2.f;
-    TestEqual(TEXT("민첩 1당 가속은 설정값을 따름"), CombatRoundRules::SkillHaste(10.f), 20.f);
-    TestEqual(TEXT("설정값이 바뀌면 배율도 바뀜"), CombatRoundRules::SkillHasteScale(10.f), 100.f / 120.f, 0.0001f);
-    Settings->SkillHastePerAgility = 1.f;
+    TGuardValue<float> PerAgility(Settings->ChargePerAgility, 1.f);
+    TestEqual(TEXT("민첩 5의 틱 충전"), CombatRoundRules::ChargePerTick(5.f), 5.f);
+    TestEqual(TEXT("민첩 10의 틱 충전"), CombatRoundRules::ChargePerTick(10.f), 10.f);
+    TestEqual(TEXT("틱 충전에는 상한이 없음"), CombatRoundRules::ChargePerTick(900.f), 900.f);
+    TestEqual(TEXT("속도 0은 최소 틱 충전"), CombatRoundRules::ChargePerTick(0.f), 1.f);
+    TestEqual(TEXT("음수 속도는 최소 틱 충전"), CombatRoundRules::ChargePerTick(-8.f), 1.f);
+    TestEqual(TEXT("유한하지 않은 속도는 최소 틱 충전"), CombatRoundRules::ChargePerTick(std::numeric_limits<float>::quiet_NaN()), 1.f);
+    TestEqual(TEXT("민첩 5의 시간 배율"), CombatRoundRules::SkillTimeScale(5.f), 2.f, 0.0001f);
+    TestEqual(TEXT("민첩 7의 시간 배율"), CombatRoundRules::SkillTimeScale(7.f), 1.428571f, 0.0001f);
+    TestEqual(TEXT("민첩 10의 시간 배율"), CombatRoundRules::SkillTimeScale(10.f), 1.f, 0.0001f);
+    TestEqual(TEXT("민첩 20의 시간 배율"), CombatRoundRules::SkillTimeScale(20.f), 0.5f, 0.0001f);
+    Settings->ChargePerAgility = 2.f;
+    TestEqual(TEXT("민첩 1당 틱 충전은 설정값을 따름"), CombatRoundRules::ChargePerTick(10.f), 20.f);
+    TestEqual(TEXT("설정값이 바뀌면 배율도 바뀜"), CombatRoundRules::SkillTimeScale(10.f), 0.5f, 0.0001f);
+    Settings->ChargePerAgility = 1.f;
+    // A use spends the gauge and carries at most one tick of the surplus.
+    // 사용하면 게이지를 소모하고 남은 충전은 최대 한 틱분만 이월합니다.
+    TestEqual(TEXT("게이지 100에 105가 쌓였으면 5 이월"), CombatRoundRules::ChargeAfterUse(105.f, 100.f, 7.f), 5.f);
+    TestEqual(TEXT("오래 기다려도 이월은 한 틱분까지"), CombatRoundRules::ChargeAfterUse(300.f, 100.f, 7.f), 7.f);
+    TestEqual(TEXT("게이지보다 적은 충전은 0으로"), CombatRoundRules::ChargeAfterUse(90.f, 100.f, 7.f), 0.f);
 
     ProjectATests::FTestWorld World = ProjectATests::CreateWorld();
     if (!TestNotNull(TEXT("충전 판정용 월드"), World.Get())) return false;
@@ -73,63 +81,84 @@ bool FCombatSkillHasteChargeTest::RunTest(const FString& Parameters)
         Entry.Speed = Unit->GetCombatSpeed();
         Coordinator->Actions.AddDefaulted();
         Coordinator->Passives.AddDefaulted();
-        Coordinator->ChargeStartedAt.Add(0.0);
+        Coordinator->Charges.AddDefaulted_GetRef().NextTick = CombatRoundRules::ChargeTickSeconds;
     }
     Coordinator->StatusTuning = CombatStatusRules::FTuning();
     FCombatRoundUnitView& Hero = Coordinator->View.Units[0];
-    FCombatRoundUnitView& Foe = Coordinator->View.Units[1];
     FCombatRoundSkill Skill;
     Skill.CooldownSeconds = 1.2f;
-    const auto Charge = [&](int32 Index) { return static_cast<float>(Coordinator->GetRemainingCharge(Index, Skill)); };
+    const auto Gauge = [&](int32 Index) { return Coordinator->GetChargeGauge(Index, Skill); };
+    const auto Remaining = [&](int32 Index) { return static_cast<float>(Coordinator->GetRemainingCharge(Index, Skill)); };
+    const auto Gathered = [&]() { return Coordinator->Charges[0].Value; };
+    // Run the charge clock in simulation steps up to the given time.
+    // 충전 시계를 시뮬레이션 단계로 주어진 시각까지 진행합니다.
+    const auto AdvanceTo = [&](double Seconds)
+    {
+        while (Coordinator->SimulationTime + 0.000001 < Seconds)
+        {
+            Coordinator->SimulationTime += 0.01;
+            Coordinator->AdvanceSkillCharges();
+        }
+    };
 
-    // Charge 1.2 seconds at each agility.
-    // 민첩별 1.2초 충전입니다.
-    const TPair<float, float> Expected[] = {{0.f, 1.2f}, {5.f, 1.142857f}, {7.f, 1.121495f}, {10.f, 1.090909f}};
+    // A 1.2-second skill needs gauge 120; the wait is the number of whole ticks at each agility.
+    // 1.2초 스킬은 게이지 120이 필요하며 대기 시간은 민첩별 틱 수를 올림한 값입니다.
+    TestEqual(TEXT("1.2초 스킬의 게이지"), Gauge(0), 120.f, 0.001f);
+    const TPair<float, float> Expected[] = {{0.f, 12.f}, {5.f, 2.4f}, {7.f, 1.8f}, {10.f, 1.2f}, {25.f, 0.5f}};
     for (const TPair<float, float>& Case : Expected)
     {
         Hero.Speed = Case.Key;
-        TestEqual(FString::Printf(TEXT("민첩 %g의 충전"), Case.Key), Charge(0), Case.Value, 0.0001f);
+        TestEqual(FString::Printf(TEXT("민첩 %g의 남은 충전 시간"), Case.Key), Remaining(0), Case.Value, 0.0001f);
     }
 
-    // Chill reaches the speed only at a status boundary, and the charge follows the lowered speed.
-    // 냉각은 상태 경계에서만 속도에 반영되며 충전은 낮아진 속도를 따릅니다.
+    // Every tick adds the speed of that moment; chill reaches the speed only at a status boundary and never rewrites gathered charge.
+    // 틱마다 그 시점의 속도만큼 충전하며 냉각은 상태 경계에서만 속도에 반영되고 이미 모은 충전을 바꾸지 않습니다.
     Coordinator->AdvanceUnitStatusBoundary(Hero);
     TestEqual(TEXT("냉각이 없으면 속도는 민첩 그대로"), Hero.Speed, 10.f);
-    const float Unchilled = Charge(0);
+    AdvanceTo(0.5);
+    TestEqual(TEXT("민첩 10은 다섯 틱에 50 충전"), Gathered(), 50.f);
+    TestEqual(TEXT("남은 70은 일곱 틱"), Remaining(0), 0.7f, 0.0001f);
     CombatStatusRules::AddValueStatus(Hero.Statuses, ProjectACombatTags::Status_Chilled, 4, Coordinator->StatusTuning);
-    TestEqual(TEXT("상태 펄스 전에는 냉각이 충전을 바꾸지 않음"), Charge(0), Unchilled, 0.0001f);
+    TestEqual(TEXT("상태 펄스 전에는 냉각이 충전을 바꾸지 않음"), Remaining(0), 0.7f, 0.0001f);
     Coordinator->AdvanceUnitStatusBoundary(Hero);
     TestEqual(TEXT("상태 펄스에서 냉각 4가 속도를 6으로 낮춤"), Hero.Speed, 6.f);
-    TestEqual(TEXT("속도가 내려가면 충전이 늘어남"), Charge(0), 1.132075f, 0.0001f);
-    TestTrue(TEXT("냉각된 충전은 원래 충전보다 김"), Charge(0) > Unchilled);
+    TestEqual(TEXT("속도가 내려가도 이미 모은 충전은 그대로"), Gathered(), 50.f);
+    TestEqual(TEXT("남은 70을 틱 충전 6으로 채우면 열두 틱"), Remaining(0), 1.2f, 0.0001f);
+    AdvanceTo(1.0);
+    TestEqual(TEXT("냉각 중 다섯 틱은 30 충전"), Gathered(), 80.f);
     CombatStatusRules::AddValueStatus(Hero.Statuses, ProjectACombatTags::Status_Chilled, 20, Coordinator->StatusTuning);
     Coordinator->AdvanceUnitStatusBoundary(Hero);
     TestEqual(TEXT("냉각이 민첩을 넘어도 속도는 최소값 1"), Hero.Speed, 1.f);
-    TestEqual(TEXT("최소 속도의 충전"), Charge(0), 1.188119f, 0.0001f);
+    TestEqual(TEXT("최소 속도는 남은 40에 마흔 틱"), Remaining(0), 4.f, 0.0001f);
+    AdvanceTo(1.5);
+    TestEqual(TEXT("최소 속도의 다섯 틱은 5 충전"), Gathered(), 85.f);
     Coordinator->AdvanceUnitStatusBoundary(Hero);
     Coordinator->AdvanceUnitStatusBoundary(Hero);
-    TestTrue(TEXT("냉각이 끝나면 속도와 충전이 돌아옴"), Hero.Statuses.IsEmpty() && Hero.Speed == 10.f && FMath::IsNearlyEqual(Charge(0), Unchilled, 0.0001f));
+    TestTrue(TEXT("냉각이 끝나면 속도가 돌아옴"), Hero.Statuses.IsEmpty() && Hero.Speed == 10.f);
+    TestEqual(TEXT("돌아온 속도로 남은 35는 네 틱"), Remaining(0), 0.4f, 0.0001f);
+    AdvanceTo(1.8);
+    TestTrue(TEXT("게이지가 차기 전에는 남은 시간이 양수"), Gathered() == 115.f && Remaining(0) > 0.f);
+    AdvanceTo(1.9);
+    TestTrue(TEXT("게이지가 찬 틱부터 남은 시간은 0 이하"), Gathered() == 125.f && Remaining(0) <= 0.f);
 
-    // Enemies scale the base charge first; equipment credit and the clock keep their existing order after haste.
-    // 적은 기본 충전에 배율을 먼저 적용하며 장비 충전 보정과 시계는 가속 뒤에 기존 순서대로 적용합니다.
+    // Enemies scale the cooldown first; the clock shifts it in seconds and the equipment credit cuts a share of the result.
+    // 적은 쿨타임에 배율을 먼저 적용하며 시계는 초 단위로 더하거나 빼고 장비 충전 보정은 그 결과의 일부를 줄입니다.
     Coordinator->EnemyAttack.ChargeScale = 1.5f;
-    TestEqual(TEXT("적은 ChargeScale을 적용한 충전에 가속 배율을 곱함"), Charge(1), 1.636364f, 0.0001f);
-    TestEqual(TEXT("아군 충전은 적 ChargeScale과 무관"), Charge(0), Unchilled, 0.0001f);
+    TestEqual(TEXT("적은 ChargeScale을 적용한 게이지"), Gauge(1), 180.f, 0.001f);
+    TestEqual(TEXT("아군 게이지는 적 ChargeScale과 무관"), Gauge(0), 120.f, 0.001f);
     Coordinator->Passives[1].ChargeCredit = 0.25f;
-    TestEqual(TEXT("ChargeCredit은 가속을 반영한 충전에서 차감"), Charge(1), 1.227273f, 0.0001f);
-    Foe.Speed = 0.f;
-    TestEqual(TEXT("속도 0인 적은 기존 충전 그대로"), Charge(1), 1.35f, 0.0001f);
+    TestEqual(TEXT("ChargeCredit은 게이지에서 비율로 차감"), Gauge(1), 135.f, 0.001f);
     FGameplayTagContainer Clock;
     RunItemPassives::AppendTags(TEXT("Trade_GoblinJunk"), Clock);
     CombatItemPassives::FState& Gear = Coordinator->Passives[0];
     Gear.Equip(Clock);
     if (!TestTrue(TEXT("시계 패시브 실데이터 로드"), Gear.Has(TEXT("Clock")))) return false;
     Gear.AttackCount = 2;
-    TestEqual(TEXT("시계의 +0.5초는 가속을 반영한 충전에 더함"), Charge(0), 1.590909f, 0.0001f);
+    TestEqual(TEXT("시계의 +0.5초는 게이지 50"), Gauge(0), 170.f, 0.001f);
     Gear.AttackCount = 1;
-    TestEqual(TEXT("시계의 −1초 뒤에도 최소 0.1초"), Charge(0), 0.1f, 0.0001f);
-    Coordinator->SimulationTime = 0.05;
-    TestEqual(TEXT("남은 충전은 경과 시간만큼 줄어듦"), Charge(0), 0.05f, 0.0001f);
+    TestEqual(TEXT("시계의 −1초는 게이지 −100"), Gauge(0), 20.f, 0.001f);
+    Skill.CooldownSeconds = 1.f;
+    TestEqual(TEXT("시계의 −1초 뒤에도 최소 게이지 10"), Gauge(0), 10.f, 0.001f);
     return true;
 }
 
@@ -138,17 +167,17 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatSkillHasteCastTest, "ProjectA.Combat.Ski
 bool FCombatSkillHasteCastTest::RunTest(const FString& Parameters)
 {
     UProjectAAutoBattleSettings* Settings = GetMutableDefault<UProjectAAutoBattleSettings>();
-    TGuardValue<float> PerAgility(Settings->SkillHastePerAgility, 1.f);
+    TGuardValue<float> PerAgility(Settings->ChargePerAgility, 1.f);
     ProjectATests::FTestWorld World = ProjectATests::CreateWorld();
     if (!TestNotNull(TEXT("시전 시계용 월드"), World.Get())) return false;
     ACombatRoundCoordinator* Coordinator = World->SpawnActor<ACombatRoundCoordinator>();
-    AUnitBase* Unit = CombatSkillHasteTests::SpawnUnit(World.Get(), false, 25.f, FVector(0.f, 0.f, 100.f));
+    AUnitBase* Unit = CombatSkillHasteTests::SpawnUnit(World.Get(), false, 12.5f, FVector(0.f, 0.f, 100.f));
     if (!TestTrue(TEXT("서버 조정자와 유닛"), Coordinator && Unit)) return false;
     FCombatRoundUnitView& Entry = Coordinator->View.Units.AddDefaulted_GetRef();
     Entry.UnitId = 1;
     Entry.Unit = Unit;
     Entry.HP = 100.f;
-    Entry.Speed = 25.f;
+    Entry.Speed = 12.5f;
     Entry.Command.UnitId = Entry.UnitId;
     Coordinator->Actions.AddDefaulted();
     Coordinator->Passives.AddDefaulted();
@@ -157,7 +186,7 @@ bool FCombatSkillHasteCastTest::RunTest(const FString& Parameters)
     // 행동은 시작할 때 시간 배율을 고정하며 유닛 속도가 바뀌어도 유지합니다.
     Coordinator->bAutoBattle = true;
     Coordinator->PrepareActionRuntime(0);
-    TestEqual(TEXT("민첩 25의 행동 시간 배율"), Entry.ActionTimeScale, 0.8f, 0.0001f);
+    TestEqual(TEXT("민첩 12.5의 행동 시간 배율"), Entry.ActionTimeScale, 0.8f, 0.0001f);
     Entry.Speed = 5.f;
     TestEqual(TEXT("행동 중 속도가 바뀌어도 진행 중인 배율 유지"), Entry.ActionTimeScale, 0.8f, 0.0001f);
 
@@ -179,7 +208,7 @@ bool FCombatSkillHasteCastTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("누적 시뮬레이션은 보이는 몽타주 시간까지만 반영"), Coordinator->GetCastElapsed(0), 0.25, 0.0001);
 
     Coordinator->PrepareActionRuntime(0);
-    TestEqual(TEXT("다음 행동은 바뀐 속도의 배율로 시작"), Entry.ActionTimeScale, 100.f / 105.f, 0.0001f);
+    TestEqual(TEXT("다음 행동은 바뀐 속도 5의 배율 2로 시작"), Entry.ActionTimeScale, 2.f, 0.0001f);
     Coordinator->bAutoBattle = false;
     Entry.Speed = 25.f;
     Coordinator->PrepareActionRuntime(0);

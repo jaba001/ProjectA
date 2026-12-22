@@ -461,6 +461,9 @@ bool FCombatAutoTacticsTest::RunTest(const FString& Parameters)
         Entry.bEnemy = Unit->GetTeam() == ETeam::Enemy;
         Entry.HP = Unit->GetAttributeSet()->GetHP();
         Entry.HomeCoord = Unit->GetCurrentTile()->GridCoord;
+        // Speed 10 charges one tick of gauge per tick, so a skill charges for its authored seconds rounded up to the next tick.
+        // 속도 10은 틱마다 게이지 한 틱분을 충전하므로 스킬은 작성된 초를 다음 틱으로 올림한 시간 동안 충전합니다.
+        Entry.Speed = 10.f;
         Entry.Command = CombatRoundRules::MakeIdleCommand(Entry);
         Entry.ActionPhase = ECombatRoundActionPhase::Complete;
     }
@@ -492,14 +495,22 @@ bool FCombatAutoTacticsTest::RunTest(const FString& Parameters)
     {
         Coordinator->SimulationTime = Seconds;
         Coordinator->View.ElapsedSeconds = static_cast<float>(Seconds);
+        Coordinator->AdvanceSkillCharges();
         Coordinator->TryStartAutoAction(0);
     };
     const auto Finish = [Coordinator]() { Coordinator->FinishAction(0, false, FText::GetEmpty()); };
+    // Seconds from the battle start to the tick that fills a skill's gauge; call it right after equipping, before any charge is gathered.
+    // 전투 시작부터 스킬 게이지가 차는 틱까지의 초이며 충전이 쌓이기 전인 장착 직후에 호출합니다.
+    const auto ChargeTime = [Coordinator](const FCombatRoundSkill& Skill)
+    {
+        Coordinator->SimulationTime = 0.0;
+        return Coordinator->GetRemainingCharge(0, Skill);
+    };
     if (!TestTrue(TEXT("치유와 마력탄을 지팡이 목록에서 로드"), Equip(TEXT("Common_Staff_Hymn")))) return false;
     constexpr double BasicCharge = 1.0;
     const FCombatRoundSkill* Heal = Coordinator->FindSkill(TEXT("Skill.Active.Heal"), Hero.UnitId);
     if (!TestNotNull(TEXT("치유 충전 확인"), Heal)) return false;
-    const double HealCharge = Heal->CooldownSeconds;
+    const double HealCharge = ChargeTime(*Heal);
     TestTrue(TEXT("마력탄이 치유보다 먼저 충전됨"), BasicCharge < HealCharge);
     SetHP(1, 40.f);
     DecideAt(HealCharge - 0.01);
@@ -555,7 +566,7 @@ bool FCombatAutoTacticsTest::RunTest(const FString& Parameters)
     const FCombatRoundSkill* Barrage = Coordinator->FindSkill(TEXT("Skill.Active.Barrage"), Hero.UnitId);
     if (!TestNotNull(TEXT("연사 비용 확인"), Barrage) || !TestTrue(TEXT("연사 MP 비용 설정"), Barrage->MPCost > 0)) return false;
     if (!TestTrue(TEXT("연사 한 번에 필요한 MP 보유"), Fixture.First->SetCurrentMP(Barrage->MPCost))) return false;
-    const double BarrageCharge = Barrage->CooldownSeconds;
+    const double BarrageCharge = ChargeTime(*Barrage);
     Hero.Ammo = 2;
     DecideAt(BasicCharge);
     TestTrue(TEXT("연사 탄약이 충분하면 단발 사격 대신 연사 충전을 기다림"), Hero.Command.SkillId.IsNone());

@@ -155,7 +155,7 @@ bool FCombatSkillHastePIETest::RunTest(const FString& Parameters)
                 Real.Add(Track.Starts[Index].WorldSeconds - Track.Starts[Index - 1].WorldSeconds);
                 bSameAction &= Track.Starts[Index].SkillId == Last.SkillId && Track.Starts[Index].Scale == Last.Scale;
             }
-            for (const FStart& Start : Track.Starts) TestEqual(Track.Name + TEXT(": 행동 시작 시 배율 = 100 / (100 + 속도)"), Start.Scale, CombatRoundRules::SkillHasteScale(Start.Speed), 0.0001f);
+            for (const FStart& Start : Track.Starts) TestEqual(Track.Name + TEXT(": 행동 시작 시 배율 = 10 ÷ 틱 충전"), Start.Scale, CombatRoundRules::SkillTimeScale(Start.Speed), 0.0001f);
             const FCombatRoundSkill* Skill = Round->FindSkill(Last.SkillId, Pair.Key);
             if (!TestNotNull(Track.Name + TEXT(": 사용한 스킬 확인"), Skill)) continue;
             const double Interval = Median(Sim);
@@ -164,9 +164,9 @@ bool FCombatSkillHastePIETest::RunTest(const FString& Parameters)
                 Track.Montage.IsEmpty() ? TEXT("-") : *Track.Montage, Track.PlayRate));
             if (!Track.Montage.IsEmpty()) TestTrue(Track.Name + TEXT(": 몽타주 재생 속도 = 1 / 배율"), Track.PlayRateError <= 0.001f);
             if (Track.bEnemy) continue;
-            // An ally charges for the authored charge × its scale, so no action may start earlier than that.
-            // 아군은 작성된 충전 × 배율만큼 충전하므로 그보다 일찍 행동을 시작할 수 없습니다.
-            for (const double Value : Sim) TestTrue(Track.Name + TEXT(": 가속된 충전보다 빨리 행동하지 않음"), Value >= Skill->CooldownSeconds * Last.Scale - 0.02);
+            // An ally fills the authored charge × its scale on average; the fixed tick phase and one carried tick can shorten one interval by up to two ticks.
+            // 아군은 평균적으로 작성된 충전 × 배율만큼 충전하며 고정된 틱 위상과 이월된 한 틱이 한 간격을 최대 두 틱까지 줄일 수 있습니다.
+            for (const double Value : Sim) TestTrue(Track.Name + TEXT(": 충전 시간보다 두 틱 넘게 빨리 행동하지 않음"), Value >= Skill->CooldownSeconds * Last.Scale - 2 * CombatRoundRules::ChargeTickSeconds - 0.02);
             if (bSameAction) Cycles.FindOrAdd(Last.SkillId).Add({Track.Name, Last.Scale, Interval});
         }
         bool bCompared = false;
@@ -181,8 +181,11 @@ bool FCombatSkillHastePIETest::RunTest(const FString& Parameters)
             TestTrue(FString::Printf(TEXT("%s: 민첩이 높은 %s(%.3f초)가 %s(%.3f초)보다 자주 행동"), *Pair.Key.ToString(), *Fast.Name, Fast.Interval, *Slow.Name, Slow.Interval), Fast.Interval < Slow.Interval);
             for (const FCycle& Cycle : Group)
             {
-                TestTrue(FString::Printf(TEXT("%s: %s의 간격 ÷ 배율(%.3f초)이 %s(%.3f초)와 5%% 이내"), *Pair.Key.ToString(), *Cycle.Name, Cycle.Interval / Cycle.Scale, *Slow.Name, Slow.Interval / Slow.Scale),
-                    FMath::IsNearlyEqual(Cycle.Interval / Cycle.Scale, Slow.Interval / Slow.Scale, 0.05 * Slow.Interval / Slow.Scale));
+                // Charge fills on whole ticks, so each unit's interval can sit a tick away from the authored cycle.
+                // 충전은 틱 단위로 차므로 유닛마다 간격이 작성된 주기에서 한 틱만큼 벗어날 수 있습니다.
+                const double TickSlack = CombatRoundRules::ChargeTickSeconds / Cycle.Scale + CombatRoundRules::ChargeTickSeconds / Slow.Scale;
+                TestTrue(FString::Printf(TEXT("%s: %s의 간격 ÷ 배율(%.3f초)이 %s(%.3f초)와 5%% + 유닛별 한 틱 이내"), *Pair.Key.ToString(), *Cycle.Name, Cycle.Interval / Cycle.Scale, *Slow.Name, Slow.Interval / Slow.Scale),
+                    FMath::IsNearlyEqual(Cycle.Interval / Cycle.Scale, Slow.Interval / Slow.Scale, 0.05 * Slow.Interval / Slow.Scale + TickSlack));
             }
         }
         TestTrue(TEXT("민첩이 다른 유닛이 같은 스킬로 행동 간격을 비교"), bCompared);

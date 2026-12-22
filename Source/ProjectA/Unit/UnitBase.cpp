@@ -195,8 +195,8 @@ void AUnitBase::MulticastSetRoundCastMontage_Implementation(UAnimMontage* Montag
 {
     StopRoundCastMontage(bImmediateStop ? 0.f : 0.1f);
     if (!Montage || bIsDead) return;
-    // Skill haste shortens only this cast: the whole montage plays in length × scale without touching the shared asset.
-    // 스킬 가속은 이번 시전만 줄이며 공유 에셋을 건드리지 않고 몽타주 전체를 길이 × 배율 동안 재생합니다.
+    // The time scale applies only to this cast: the whole montage plays in length × scale without touching the shared asset.
+    // 시간 배율은 이번 시전에만 적용하며 공유 에셋을 건드리지 않고 몽타주 전체를 길이 × 배율 동안 재생합니다.
     RoundMontageTimeScale = FMath::IsFinite(TimeScale) && TimeScale > UE_KINDA_SMALL_NUMBER ? TimeScale : 1.f;
     if (!FMath::IsFinite(Montage->GetPlayLength()) || Montage->GetPlayLength() <= 0.f || !FMath::IsFinite(Montage->RateScale) || Montage->RateScale <= 0.f)
     {

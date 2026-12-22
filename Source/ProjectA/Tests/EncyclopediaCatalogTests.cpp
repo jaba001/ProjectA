@@ -138,16 +138,16 @@ bool FEncyclopediaAutoBattleTextTest::RunTest(const FString& Parameters)
     const FString Timing = FindBody(EEncyclopediaCategory::Formulas, TEXT("행동 시각 공식"));
     const FString Threshold = FText::AsNumber(CombatAIPlanning::AllyDangerRatio * 100.f).ToString() + TEXT("%");
     TestTrue(TEXT("자동 전투에서 지원 스킬을 우선하는 체력 기준을 표시한다"), Timing.Contains(Threshold));
-    // The skill haste examples come from the combat rule, and chill is described as lowering it.
-    // 스킬 가속 예시는 전투 규칙에서 계산하며 냉각은 가속을 줄인다고 설명합니다.
+    // The skill charge examples come from the combat rule, and chill is described as lowering the tick charge.
+    // 스킬 충전 예시는 전투 규칙에서 계산하며 냉각은 틱 충전을 줄인다고 설명합니다.
     FNumberFormattingOptions ScaleFormat;
     ScaleFormat.MinimumFractionalDigits = 3;
     ScaleFormat.MaximumFractionalDigits = 3;
-    const auto ScaleText = [&ScaleFormat](float Speed) { return FText::AsNumber(CombatRoundRules::SkillHasteScale(Speed), &ScaleFormat).ToString(); };
-    TestTrue(TEXT("행동 시각 공식에 스킬 가속 식과 민첩별 배율을 표시한다"), Timing.Contains(TEXT("100 ÷ (100 + 스킬 가속)")) && Timing.Contains(ScaleText(5.f)) && Timing.Contains(ScaleText(7.f)) && Timing.Contains(ScaleText(10.f)));
-    TestTrue(TEXT("속도 설명이 스킬 가속을 안내한다"), FindBody(EEncyclopediaCategory::Formulas, TEXT("HP · 속도 · MP")).Contains(TEXT("스킬 가속")));
+    const auto ScaleText = [&ScaleFormat](float Speed) { return FText::AsNumber(CombatRoundRules::SkillTimeScale(Speed), &ScaleFormat).ToString(); };
+    TestTrue(TEXT("행동 시각 공식에 틱 충전 식과 민첩별 배율을 표시한다"), Timing.Contains(TEXT("스킬 게이지 = 충전(초) × 100")) && Timing.Contains(TEXT("10 ÷ 틱 충전")) && Timing.Contains(ScaleText(5.f)) && Timing.Contains(ScaleText(7.f)) && Timing.Contains(ScaleText(10.f)));
+    TestTrue(TEXT("속도 설명이 스킬 충전을 안내한다"), FindBody(EEncyclopediaCategory::Formulas, TEXT("HP · 속도 · MP")).Contains(TEXT("스킬 충전")));
     const FString Chill = FindBody(EEncyclopediaCategory::Statuses, TEXT("냉각"));
-    TestTrue(TEXT("냉각이 스킬 가속을 줄여 충전과 시전이 길어진다고 표시한다"), Chill.Contains(TEXT("스킬 가속")) && Chill.Contains(ScaleText(10.f)));
+    TestTrue(TEXT("냉각이 틱 충전을 줄여 충전과 시전이 길어진다고 표시한다"), Chill.Contains(TEXT("스킬 충전")) && Chill.Contains(ScaleText(10.f)));
     const FString ShockBody = FindBody(EEncyclopediaCategory::Statuses, TEXT("감전"));
     TestTrue(TEXT("Shock can discharge until the pulse after its duration"), ShockBody.Contains(TEXT("6번째 상태 펄스")));
     TestTrue(TEXT("Shock uses the current position at impact"), ShockBody.Contains(TEXT("피격 순간")) && ShockBody.Contains(TEXT("반경 1m")));

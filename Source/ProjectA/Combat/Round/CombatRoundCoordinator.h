@@ -164,9 +164,17 @@ private:
     void RegisterReportUnit(int32 Index);
     void RecordCombatEffect(int32 SourceId, const FText& Action, ECombatReportKind Kind, const FCombatReportEvent& Effect, int32 TargetIndex);
 
-    // Auto battle runtime: when each unit's skills began charging, stun end, the last enemy that hit each unit and the next status pulse.
-    // 자동 전투 런타임: 유닛 스킬 충전 시작 시각, 스턴 종료 시각, 유닛을 마지막으로 때린 적, 다음 상태 펄스입니다.
-    TArray<double> ChargeStartedAt;
+    // One unit's skill charge: every skill of the unit reads the same gathered value against its own gauge.
+    // 유닛 하나의 스킬 충전이며 유닛의 모든 스킬이 같은 누적값을 자기 게이지와 비교합니다.
+    struct FSkillCharge
+    {
+        float Value = 0.f;
+        double NextTick = 0.0;
+    };
+
+    // Auto battle runtime: each unit's skill charge, stun end, the last enemy that hit each unit and the next status pulse.
+    // 자동 전투 런타임: 유닛별 스킬 충전, 스턴 종료 시각, 유닛을 마지막으로 때린 적, 다음 상태 펄스입니다.
+    TArray<FSkillCharge> Charges;
     RunPveDifficulty::FAttackTuning EnemyAttack;
     TArray<CombatItemPassives::FState> Passives;
     void UpdateEquipment(int32 Index, float StepSeconds);
@@ -193,9 +201,15 @@ private:
     void PrepareActionRuntime(int32 Index);
     void ResetAutoBattleRuntime();
     void ApplyAutoPlanningBoundary();
+    // Charge this unit needs to use the skill: cooldown seconds × gauge after the enemy charge scale and equipment adjustments.
+    // 이 유닛이 스킬을 쓰는 데 필요한 충전이며 적 충전 배율과 장비 보정을 적용한 쿨타임(초) × 게이지입니다.
+    float GetChargeGauge(int32 Index, const FCombatRoundSkill& Skill) const;
+    // Seconds until the tick that fills the skill's gauge at the unit's current speed; zero or less once it is filled.
+    // 유닛의 현재 속도로 스킬 게이지가 차는 틱까지 남은 초이며 이미 찼으면 0 이하입니다.
     double GetRemainingCharge(int32 Index, const FCombatRoundSkill& Skill) const;
-    // Cast time since the phase began, measured in authored skill seconds; skill haste makes it run faster than real time.
-    // 시전 단계 시작 후 지난 시간을 스킬 작성 기준 초로 돌려주며 스킬 가속이 있으면 실제 시간보다 빠르게 흐릅니다.
+    void AdvanceSkillCharges();
+    // Cast time since the phase began, measured in authored skill seconds; the action's time scale makes it run faster or slower than real time.
+    // 시전 단계 시작 후 지난 시간을 스킬 작성 기준 초로 돌려주며 행동의 시간 배율에 따라 실제 시간보다 빠르거나 느리게 흐릅니다.
     double GetCastElapsed(int32 Index) const;
     void AdvanceAutoStatusPulse();
     void AdvanceExhaustion();
