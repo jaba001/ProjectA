@@ -70,8 +70,13 @@ public:
     UPROPERTY(Config, EditAnywhere, Category = "Auto Battle", meta = (ClampMin = "0.1", ClampMax = "60.0"))
     float DefaultSkillCooldownSeconds = 1.f;
 
-    // One status pulse replaces the former round boundary for burn, poison and durations.
-    // 상태 펄스 1회가 화상·중독·지속시간의 기존 라운드 경계를 대신합니다.
+    // Burn and poison deal damage and decay on the same combat clock.
+    // 화상과 중독은 전투 시작을 기준으로 함께 피해를 주고 감소합니다.
+    UPROPERTY(Config, EditAnywhere, Category = "Auto Battle", meta = (ClampMin = "0.5", ClampMax = "60.0"))
+    float StatusDamageIntervalSeconds = 1.f;
+
+    // Duration changes, freeze activation and chill speed follow the status pulse.
+    // 지속시간 갱신과 빙결 발동, 냉각 속도 반영은 상태 펄스를 따릅니다.
     UPROPERTY(Config, EditAnywhere, Category = "Auto Battle", meta = (ClampMin = "0.5", ClampMax = "60.0"))
     float StatusPulseSeconds = 3.f;
 
@@ -95,6 +100,7 @@ public:
 
     // Clamped seconds that combat and the encyclopedia both read, so the shown values match the battle.
     // 전투와 사전이 함께 읽는 보정된 초 값이므로 표시되는 수치가 실제 전투와 같습니다.
+    float GetStatusDamageIntervalSeconds() const { return FMath::Clamp(StatusDamageIntervalSeconds, 0.5f, 60.f); }
     float GetStatusPulseSeconds() const { return FMath::Clamp(StatusPulseSeconds, 0.5f, 60.f); }
     float GetStunSeconds() const { return FMath::Clamp(StunSeconds, 0.f, 10.f); }
 };

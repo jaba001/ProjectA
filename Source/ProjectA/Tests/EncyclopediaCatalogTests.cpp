@@ -56,6 +56,7 @@ bool FEncyclopediaAutoBattleTextTest::RunTest(const FString& Parameters)
     // 기본값이 아닌 시간으로 만들어 문구가 적어 둔 숫자가 아니라 전투가 읽는 설정에서 나오는지 확인합니다.
     UProjectAAutoBattleSettings* AutoBattle = GetMutableDefault<UProjectAAutoBattleSettings>();
     UProjectAStatusEffectSettings* StatusEffects = GetMutableDefault<UProjectAStatusEffectSettings>();
+    TGuardValue<float> DamageGuard(AutoBattle->StatusDamageIntervalSeconds, 4.f);
     TGuardValue<float> PulseGuard(AutoBattle->StatusPulseSeconds, 5.f);
     TGuardValue<float> StunGuard(AutoBattle->StunSeconds, 2.f);
     TGuardValue<int32> BleedGuard(StatusEffects->BleedingRounds, 3);
@@ -70,6 +71,9 @@ bool FEncyclopediaAutoBattleTextTest::RunTest(const FString& Parameters)
     };
     const FString Rules = FindBody(EEncyclopediaCategory::Statuses, TEXT("상태이상의 공통 규칙"));
     TestTrue(TEXT("공통 규칙에 상태 펄스 간격을 표시한다"), Rules.Contains(TEXT("5초마다")));
+    TestTrue(TEXT("공통 규칙에 화상과 중독 피해 주기를 표시한다"), Rules.Contains(TEXT("4초마다 화상과 중독")));
+    TestTrue(TEXT("화상에 별도 피해 주기를 표시한다"), FindBody(EEncyclopediaCategory::Statuses, TEXT("화상")).Contains(TEXT("4초마다")));
+    TestTrue(TEXT("중독에 별도 피해 주기를 표시한다"), FindBody(EEncyclopediaCategory::Statuses, TEXT("중독")).Contains(TEXT("4초마다")));
     TestTrue(TEXT("공통 규칙에 빙결 예약과 빙결·스턴 재적용 제한을 표시한다"), Rules.Contains(TEXT("빙결은 다음 펄스에 한 번만 예약")) && Rules.Contains(TEXT("빙결과 스턴을 다시 걸 수 있는 시점")));
     const FString Freeze = FindBody(EEncyclopediaCategory::Statuses, TEXT("빙결"));
     const FString Stun = FindBody(EEncyclopediaCategory::Statuses, TEXT("스턴"));

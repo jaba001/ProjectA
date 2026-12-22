@@ -3180,6 +3180,50 @@ bool FCurrentAttackStatBonusReviewTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatStatusDamageTimingTest, "ProjectA.Combat.Round.AutoBattleStatusDamageTiming", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatStatusDamageTimingTest::RunTest(const FString& Parameters)
+{
+    UProjectAAutoBattleSettings* Settings = GetMutableDefault<UProjectAAutoBattleSettings>();
+    TGuardValue<float> Intro(Settings->IntroSeconds, 0.f);
+    TGuardValue<float> Charge(Settings->DefaultSkillCooldownSeconds, 0.3f);
+    CombatRoundTests::FFixture Fixture;
+    Fixture.UseAutoBattle();
+    // Spend all MP on one early hit to isolate the two clocks.
+    // 첫 타격에 MP를 모두 써서 피해 주기와 상태 펄스를 재부여 없이 확인합니다.
+    FCombatRoundSkill Skill;
+    Skill.Kind = ECombatRoundSkillKind::GroundAttack;
+    Skill.Approach = ECombatRoundApproach::None;
+    Skill.HitRange = 1000.f;
+    Skill.Power = 1.f;
+    Skill.WindupSeconds = 0.05f;
+    Skill.MPCost = 2;
+    Skill.StatusApplications = {{ProjectACombatTags::Status_Burning, 10}, {ProjectACombatTags::Status_Poisoned, 3}, {ProjectACombatTags::Status_Frozen, 1}};
+    if (!TestTrue(TEXT("화상·중독과 빙결을 함께 거는 자동 전투 시작"), Fixture.Initialize(1, 10.f, nullptr, FIntPoint(0, 3), 1, &Skill, 20.f, false))) return false;
+    ACombatRoundCoordinator* Round = Fixture.Round;
+    Round->Tick(0.f);
+    const FCombatRoundView& View = Round->GetView();
+    const int32 FirstRound = View.RoundNumber;
+    const int32 Target = View.Units.IndexOfByPredicate([&Fixture](const FCombatRoundUnitView& Unit) { return Unit.Unit == Fixture.Enemies[0]; });
+    if (!TestTrue(TEXT("피격 대상 확인"), View.Units.IsValidIndex(Target))) return false;
+    Round->Tick(0.5f);
+    Round->Tick(0.49f);
+    TestEqual(TEXT("0.99초에는 직격 피해만 적용"), View.Units[Target].HP, 99.f);
+    Round->Tick(0.01f);
+    TestEqual(TEXT("1초에 화상 10과 중독 3 적용"), View.Units[Target].HP, 86.f);
+    Round->Tick(0.5f);
+    Round->Tick(0.5f);
+    TestEqual(TEXT("2초에 화상 4와 중독 2 적용"), View.Units[Target].HP, 80.f);
+    TestEqual(TEXT("피해만으로 라운드가 진행되지 않음"), View.RoundNumber, FirstRound);
+    TestFalse(TEXT("2초에는 빙결 미발동"), CombatStatusRules::IsFrozen(View.Units[Target].Statuses));
+    Round->Tick(0.5f);
+    Round->Tick(0.5f);
+    TestEqual(TEXT("3초에 화상 1과 중독 1을 한 번만 적용"), View.Units[Target].HP, 78.f);
+    TestEqual(TEXT("3초에 첫 상태 펄스 처리"), View.RoundNumber, FirstRound + 1);
+    TestTrue(TEXT("3초에 예약한 빙결 발동"), CombatStatusRules::IsFrozen(View.Units[Target].Statuses));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundExhaustionTest, "ProjectA.Combat.Round.AutoBattleExhaustionTimingAndReport", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FCombatRoundExhaustionTest::RunTest(const FString& Parameters)

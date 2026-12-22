@@ -16,11 +16,15 @@ void ACombatRoundCoordinator::AdvanceUnitStatusBoundary(FCombatRoundUnitView& En
 
 void ACombatRoundCoordinator::AdvanceAutoStatusPulse()
 {
+    // Resolve burn and poison first when damage and duration updates coincide.
+    // 피해와 지속시간 갱신이 겹치면 화상과 중독을 먼저 처리합니다.
+    if (SimulationTime + 0.00001 >= NextStatusDamageTime)
+    {
+        NextStatusDamageTime += StatusDamageIntervalSeconds;
+        ApplyRoundEndStatuses();
+    }
     if (SimulationTime + 0.00001 < NextStatusPulse) return;
     NextStatusPulse += StatusPulseSeconds;
-    // A pulse is the former round end and planning boundary: status damage, durations and chill speed.
-    // 펄스는 기존 라운드 종료·계획 경계로 상태 피해·지속시간·냉각 속도를 처리합니다.
-    ApplyRoundEndStatuses();
     ++View.RoundNumber;
     for (FCombatRoundUnitView& Entry : View.Units)
     {

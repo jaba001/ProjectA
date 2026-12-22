@@ -153,20 +153,25 @@ namespace
     {
         const EEncyclopediaCategory Category = EEncyclopediaCategory::Statuses;
         const CombatStatusRules::FTuning Tuning = CombatStatusRules::FTuning::FromSettings();
-        // Pulse and stun seconds come from the auto-battle settings combat reads, so the text cannot drift from the battle.
-        // 펄스와 스턴 시간은 전투가 읽는 자동 전투 설정에서 가져오므로 문구가 실제 전투와 어긋나지 않습니다.
+        // Use the same timing settings as combat.
+        // 전투에서 사용하는 시간 설정을 그대로 표시합니다.
         const UProjectAAutoBattleSettings* AutoBattle = GetDefault<UProjectAAutoBattleSettings>();
+        const FText DamageInterval = FText::AsNumber(AutoBattle->GetStatusDamageIntervalSeconds());
         const float PulseSeconds = AutoBattle->GetStatusPulseSeconds();
         const FText Pulse = FText::AsNumber(PulseSeconds);
         const FText BurnFormula = FText::AsCultureInvariant(Tuning.BurnDecay == ECombatBurnDecay::HalfFloor ? TEXT("floor(B / 2)") : TEXT("max(0, floor(B / 2) - 1)"));
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "StatusRules", "상태이상의 공통 규칙"), Join({
-            FText::Format(FText::FromString(TEXT("전투가 시작되면 {0}초마다 상태 펄스가 발생합니다. 펄스마다 화상·중독 피해를 주고 지속시간을 줄입니다. 예약된 빙결이 시작되고 냉각이 속도에 반영됩니다. ")
-                TEXT("펄스는 전투 시간에 맞춰 발생하므로 상태를 부여한 직후에 올 수도 있습니다. 스턴은 펄스를 기다리지 않고 적중 즉시 적용됩니다.")), Pulse),
+            FText::Format(FText::FromString(TEXT("전투 시작부터 {0}초마다 화상과 중독 피해를 차례로 주고 수치를 줄입니다. 피해 시점은 전투 시간을 따르므로 상태를 부여한 직후에 피해를 줄 수도 있습니다.")), DamageInterval),
+            FText::Format(FText::FromString(TEXT("{0}초마다 상태 펄스가 발생해 지속시간을 줄입니다. 이때 예약된 빙결이 시작되고 냉각이 속도에 반영됩니다. 스턴은 적중 즉시 적용됩니다.")), Pulse),
             FText::FromString(TEXT("화상·중독·출혈·냉각·감전은 다시 적중하면 수치를 더합니다. 출혈·냉각·감전은 남은 지속시간도 갱신합니다. 빙결은 다음 펄스에 한 번만 예약됩니다. 장비 스킬이나 장비 효과가 관여하면 빙결과 스턴을 다시 걸 수 있는 시점에 제한이 있습니다.")),
             NSLOCTEXT("Encyclopedia", "StatusRulesDamage", "상태 피해는 장비의 물리 피해 감소를 받지 않으며 보호막을 먼저 소모합니다. 사망하거나 전투가 끝나면 상태를 제거합니다. 현재 별도의 정화 행동은 없습니다."),
             FText::FromString(TEXT("상태이상은 스킬과 장비 효과로 부여할 수 있습니다. 각 스킬과 장비의 설명에서 조건과 수치를 확인하세요."))}));
-        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Burn", "화상"), FText::Format(NSLOCTEXT("Encyclopedia", "BurnBody", "상태 펄스마다 현재 화상 B만큼 피해를 줍니다. 이후 B를 감소시키고, 0이면 제거합니다. 같은 펄스에서는 화상을 먼저 처리하고 중독을 처리합니다.\n\n피해 = B\n다음 화상 = {0}\n\n예: 화상 10은 첫 펄스에 10의 피해를 주고, 다음 수치는 {1}입니다."), BurnFormula, FText::AsNumber(CombatStatusRules::NextBurn(10, Tuning.BurnDecay))));
-        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Poison", "중독"), NSLOCTEXT("Encyclopedia", "PoisonBody", "상태 펄스마다 화상 다음에 현재 중독 P만큼 피해를 줍니다. 이후 수치를 1 줄이고, 0이면 제거합니다.\n\n피해 = P\n다음 중독 = max(0, P - 1)\n\n예: 중독 3은 추가 부여가 없으면 펄스마다 3 → 2 → 1의 피해를 줍니다."));
+        const FText BurnBody = FText::Format(FText::FromString(TEXT("{0}초마다 현재 화상 B만큼 피해를 준 뒤 수치를 줄입니다. 0이 되면 사라집니다.\n\n피해 = B\n다음 화상 = {1}\n\n")
+            TEXT("화상 10은 처음에 피해를 10 주고 {2}가 남습니다.")), DamageInterval, BurnFormula, FText::AsNumber(CombatStatusRules::NextBurn(10, Tuning.BurnDecay)));
+        Add(Entries, Category, FText::FromString(TEXT("화상")), BurnBody);
+        const FText PoisonBody = FText::Format(FText::FromString(TEXT("{0}초마다 화상 다음에 현재 중독 P만큼 피해를 준 뒤 수치를 1 줄입니다. 0이 되면 사라집니다.\n\n")
+            TEXT("피해 = P\n다음 중독 = max(0, P - 1)\n\n중독 3은 추가 부여가 없으면 3 → 2 → 1의 피해를 줍니다.")), DamageInterval);
+        Add(Entries, Category, FText::FromString(TEXT("중독")), PoisonBody);
         // A duration of N boundaries survives N pulses and is removed by the next one, the (N + 1)th after the hit.
         // 지속시간 N은 펄스 N회를 넘기고 그다음, 곧 부여 후 (N + 1)번째 펄스에 제거됩니다.
         const FText BleedBody = FText::Format(FText::FromString(TEXT("출혈 상태에서 공격 스킬을 시작할 때마다 현재 출혈 수치만큼 피해를 받습니다. 회복이나 보호막을 쓸 때는 출혈 피해를 받지 않습니다.\n\n")

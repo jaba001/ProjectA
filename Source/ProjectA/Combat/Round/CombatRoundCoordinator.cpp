@@ -186,6 +186,7 @@ bool ACombatRoundCoordinator::InitializeFromCombat(ACombatManager* InManager, FT
     const UProjectAAutoBattleSettings* AutoSettings = GetDefault<UProjectAAutoBattleSettings>();
     bAutoBattle = AutoSettings->bEnableAutoBattle && !ACombatDebugGameMode::IsDebugWorld(GetWorld());
     bDebugAutoStopRequested = false;
+    StatusDamageIntervalSeconds = AutoSettings->GetStatusDamageIntervalSeconds();
     StatusPulseSeconds = AutoSettings->GetStatusPulseSeconds();
     StunSeconds = AutoSettings->GetStunSeconds();
     IntroSeconds = FMath::Clamp(AutoSettings->IntroSeconds, 0.f, 10.f);
@@ -983,6 +984,7 @@ void ACombatRoundCoordinator::ResetAutoBattleRuntime()
     ApplyOpeningPassives();
     LastAttackerUnitId.Init(INDEX_NONE, View.Units.Num());
     AutoChoiceMemory.Init(FCombatAutoChoiceMemory(), View.Units.Num());
+    NextStatusDamageTime = StatusDamageIntervalSeconds;
     NextStatusPulse = StatusPulseSeconds;
     const UProjectAAutoBattleSettings* Settings = GetDefault<UProjectAAutoBattleSettings>();
     NextExhaustionSecond = FMath::Max(1, Settings->ExhaustionStartSecond);
@@ -1885,8 +1887,8 @@ void ACombatRoundCoordinator::FinishRoundIfSettled()
     {
         if (!CombatRoundRules::IsTerminal(Entry.ActionPhase)) return;
     }
-    // Burn and poison resolve once after every action and projectile settles, before the result check; auto battle uses status pulses instead.
-    // 화상과 중독은 모든 행동과 투사체가 정리된 뒤 결과 판정 전에 한 번 처리하며 자동 전투는 상태 펄스를 대신 사용합니다.
+    // Manual combat resolves burn and poison once after all actions and projectiles settle. Auto battle uses a separate damage interval.
+    // 화상과 중독은 수동 전투에서 행동과 투사체가 정리된 뒤 한 번 처리하며 자동 전투에서는 별도 피해 주기를 따릅니다.
     if (!bAutoBattle) ApplyRoundEndStatuses();
     const ECombatResult Result = GetSurvivalResult();
     if (Result == ECombatResult::None)

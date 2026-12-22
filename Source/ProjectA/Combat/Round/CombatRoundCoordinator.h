@@ -178,9 +178,11 @@ private:
     TArray<double> ActionBlockedUntil;
     TArray<int32> LastAttackerUnitId;
     TArray<FCombatAutoChoiceMemory> AutoChoiceMemory;
+    double NextStatusDamageTime = 0.0;
     double NextStatusPulse = 0.0;
     int32 NextExhaustionSecond = 0;
     int32 ExhaustionRampSecond = 0;
+    float StatusDamageIntervalSeconds = 1.f;
     float StatusPulseSeconds = 3.f;
     float StunSeconds = 1.f;
     void PrepareActionRuntime(int32 Index);
