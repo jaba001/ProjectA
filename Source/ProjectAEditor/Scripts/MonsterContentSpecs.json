@@ -1623,7 +1623,7 @@
       "height_cm": 186,
       "capsule_radius": 42,
       "capsule_half_height": 93,
-      "windup": 0.8,
+      "windup": 0.7,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Whisper/Animations",
       "skill_name": "망령의 손아귀",
@@ -1715,7 +1715,7 @@
       "height_cm": 166,
       "capsule_radius": 42,
       "capsule_half_height": 83,
-      "windup": 1.05,
+      "windup": 0.9,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Kraken/Animations",
       "skill_name": "촉수 내려치기",
@@ -1739,7 +1739,7 @@
       "height_cm": 183,
       "capsule_radius": 42,
       "capsule_half_height": 92,
-      "windup": 0.23,
+      "windup": 0.26,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Skeleton_Guard/Demoscene_UE4/Animations",
       "skill_name": "근위병의 검격",
@@ -1763,14 +1763,14 @@
           "mesh": "/Game/Weapon_Pack/Mesh/Weapons/Weapons_Kit/SM_Shield",
           "socket": "hand_l",
           "location": [
-            -14.3051,
-            0.554,
-            4.67
+            0.7,
+            9.52,
+            0.67
           ],
           "rotation": [
-            -125.752,
-            0.2817,
-            -168.8377
+            -165,
+            -5,
+            137
           ],
           "scale": 0.9
         }
@@ -1793,7 +1793,7 @@
       "height_cm": 150,
       "capsule_radius": 42,
       "capsule_half_height": 70,
-      "windup": 1.16,
+      "windup": 1.17,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/InfinityBladeAdversaries/Enemy/Enemy_Bear/Enemy_Bear_Animations",
       "skill_name": "바위 앞발",
@@ -1895,7 +1895,7 @@
       "height_cm": 195,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.94,
+      "windup": 0.92,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/InfinityBladeAdversaries/Enemy/Enemy_Master_Grunt/Enemy_Master_Grunt_Animation",
       "skill_name": "용광로 칼날",
@@ -1965,7 +1965,7 @@
       "height_cm": 128,
       "capsule_radius": 42,
       "capsule_half_height": 70,
-      "windup": 0.6,
+      "windup": 0.57,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/InfinityBladeAdversaries/Enemy/Enemy_Gruntling/Enemy_Gruntling_Animation",
       "skill_name": "꼬마의 마력탄",
@@ -1975,7 +1975,13 @@
       "in_place": {
         "ExoGame_Gruntling_Walk": "b_MF_Root",
         "ExoGame_Gruntling_Run": "b_MF_Root"
-      }
+      },
+      "projectile_socket": "b_MF_Weapon_R",
+      "projectile_offset": [
+        -9.71,
+        -16.9,
+        -20.54
+      ]
     },
     {
       "id": "AvalancheGrunt",
@@ -1994,7 +2000,7 @@
       "height_cm": 156,
       "capsule_radius": 42,
       "capsule_half_height": 70,
-      "windup": 0.6,
+      "windup": 0.57,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/InfinityBladeAdversaries/Enemy/Enemy_Gruntling_Avalanche/Enemy_Gruntling_Avalanche_Animation",
       "skill_name": "눈사태의 마력탄",
@@ -2005,7 +2011,13 @@
       "in_place": {
         "ExoGame_Gruntling_Walk": "b_MF_Root",
         "ExoGame_Gruntling_Run": "b_MF_Root"
-      }
+      },
+      "projectile_socket": "b_MF_Weapon_R",
+      "projectile_offset": [
+        -9.71,
+        -16.9,
+        -20.54
+      ]
     },
     {
       "id": "GlacierGrunt",
@@ -2024,7 +2036,7 @@
       "height_cm": 152,
       "capsule_radius": 42,
       "capsule_half_height": 70,
-      "windup": 0.6,
+      "windup": 0.57,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/InfinityBladeAdversaries/Enemy/Enemy_Gruntling_Glacer/Enemy_Gruntling_Glacer_Animation",
       "skill_name": "빙하의 마력탄",
@@ -2035,7 +2047,13 @@
       "in_place": {
         "ExoGame_Gruntling_Walk": "b_MF_Root",
         "ExoGame_Gruntling_Run": "b_MF_Root"
-      }
+      },
+      "projectile_socket": "b_MF_Weapon_R",
+      "projectile_offset": [
+        -9.71,
+        -16.9,
+        -20.54
+      ]
     },
     {
       "id": "WardGrunt",
@@ -2054,7 +2072,7 @@
       "height_cm": 145,
       "capsule_radius": 42,
       "capsule_half_height": 70,
-      "windup": 0.6,
+      "windup": 0.57,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/InfinityBladeAdversaries/Enemy/Enemy_Gruntling_Guardian/Enemy_Gruntling_Guardian_Animation",
       "skill_name": "수호자의 마력탄",
@@ -2065,7 +2083,13 @@
       "in_place": {
         "ExoGame_Gruntling_Walk": "b_MF_Root",
         "ExoGame_Gruntling_Run": "b_MF_Root"
-      }
+      },
+      "projectile_socket": "b_MF_Weapon_R",
+      "projectile_offset": [
+        -9.71,
+        -16.9,
+        -20.54
+      ]
     },
     {
       "id": "ScudGrunt",
@@ -2084,7 +2108,7 @@
       "height_cm": 143,
       "capsule_radius": 42,
       "capsule_half_height": 70,
-      "windup": 0.6,
+      "windup": 0.57,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/InfinityBladeAdversaries/Enemy/Enemy_Gruntling_Scud/Enemy_Gruntling_Scud_Animation",
       "skill_name": "질풍의 마력탄",
@@ -2095,7 +2119,13 @@
       "in_place": {
         "ExoGame_Gruntling_Walk": "b_MF_Root",
         "ExoGame_Gruntling_Run": "b_MF_Root"
-      }
+      },
+      "projectile_socket": "b_MF_Weapon_R",
+      "projectile_offset": [
+        -9.71,
+        -16.9,
+        -20.54
+      ]
     },
     {
       "id": "VaultBeast",
@@ -2114,7 +2144,7 @@
       "height_cm": 202,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.3,
+      "windup": 0.4,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Monster/Demo/Animations",
       "skill_name": "괴수의 강타",
@@ -2138,7 +2168,7 @@
       "height_cm": 173,
       "capsule_radius": 42,
       "capsule_half_height": 86,
-      "windup": 0.3,
+      "windup": 0.4,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Reptile/Demo",
       "skill_name": "늪비늘 일격",
@@ -2161,7 +2191,7 @@
       "height_cm": 210,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.3,
+      "windup": 0.4,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Wood_Monster/DemoContent/Mannequins/Animations/Manny",
       "skill_name": "나무 거인의 주먹",
@@ -2187,7 +2217,7 @@
       "height_cm": 218,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.3,
+      "windup": 0.4,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Stone_Golem/demo/animations",
       "skill_name": "돌주먹",
@@ -2210,7 +2240,7 @@
       "height_cm": 190,
       "capsule_radius": 42,
       "capsule_half_height": 95,
-      "windup": 0.3,
+      "windup": 0.4,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Lizardman_Berserker/Demo/TestAnimations",
       "skill_name": "가시 갑주 강타",
@@ -2233,7 +2263,7 @@
       "height_cm": 155,
       "capsule_radius": 42,
       "capsule_half_height": 78,
-      "windup": 0.3,
+      "windup": 0.4,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Ancient_Golem/Demo",
       "skill_name": "태엽 주먹",
@@ -2317,7 +2347,7 @@
       "height_cm": 207,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.34,
+      "windup": 0.36,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/QuadrapedCreatures/Centaur/Animations",
       "skill_name": "반인마의 일격",
@@ -2348,7 +2378,7 @@
       "height_cm": 192,
       "capsule_radius": 42,
       "capsule_half_height": 84,
-      "windup": 0.5,
+      "windup": 0.46,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/QuadrapedCreatures/Griffon/Animations",
       "skill_name": "갈고리 발톱",
@@ -2394,7 +2424,7 @@
       "height_cm": 143,
       "capsule_radius": 42,
       "capsule_half_height": 71,
-      "windup": 0.57,
+      "windup": 0.52,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/ForestAnimalsPack/Bear/Animations",
       "skill_name": "불곰의 앞발",
@@ -2584,7 +2614,7 @@
       "height_cm": 174,
       "capsule_radius": 42,
       "capsule_half_height": 88,
-      "windup": 0.5,
+      "windup": 0.47,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/AfricanAnimalsPack/Elephant/Animations",
       "skill_name": "상아 밀어치기",
@@ -2776,7 +2806,7 @@
       "height_cm": 125,
       "capsule_radius": 42,
       "capsule_half_height": 66,
-      "windup": 0.6,
+      "windup": 0.56,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/UndeadPack/EnemyGoblin/Animations",
       "skill_name": "고블린 주먹",
@@ -2828,7 +2858,13 @@
       "skill_name": "망자의 마력탄",
       "skill_description": "두 손을 앞으로 뻗어 적에게 혼돈의 마력탄을 날립니다.",
       "hover_cm": 12,
-      "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_MagicLanceShuriken"
+      "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_MagicLanceShuriken",
+      "projectile_socket": "MiddleFinger1_R",
+      "projectile_offset": [
+        -14.71,
+        -11.25,
+        -19.46
+      ]
     },
     {
       "id": "GraveSwordsman",
@@ -2847,7 +2883,7 @@
       "height_cm": 170,
       "capsule_radius": 42,
       "capsule_half_height": 85,
-      "windup": 0.53,
+      "windup": 0.52,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/UndeadPack/SkeletonEnemy/Animations",
       "skill_name": "묘지의 칼날",
@@ -2883,7 +2919,7 @@
       "height_cm": 170,
       "capsule_radius": 42,
       "capsule_half_height": 85,
-      "windup": 0.6,
+      "windup": 0.55,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/UndeadPack/SkeletonEnemy/Animations",
       "skill_name": "무덤의 화살",
@@ -2898,8 +2934,15 @@
       "attachments": [
         {
           "mesh": "/Game/UndeadPack/SkeletonEnemy/Mesh/Weapon/Bow/SK_Bow",
-          "socket": "SKT_Bow"
+          "socket": "SKT_Bow",
+          "cast": "/Game/UndeadPack/SkeletonEnemy/Animations/Anim_Bow_Attack"
         }
+      ],
+      "projectile_socket": "SKT_Bow",
+      "projectile_offset": [
+        0,
+        0,
+        -6
       ]
     },
     {
@@ -2942,7 +2985,7 @@
       "height_cm": 205,
       "capsule_radius": 42,
       "capsule_half_height": 94,
-      "windup": 0.66,
+      "windup": 0.67,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/CityofBrass_Enemies/Meshes/Enemy/Corpse/animation",
       "skill_name": "환영 화살",
@@ -2959,6 +3002,12 @@
             3
           ]
         }
+      ],
+      "projectile_socket": "BowSocket",
+      "projectile_offset": [
+        4.48,
+        4.56,
+        -5.69
       ]
     },
     {
@@ -3186,7 +3235,13 @@
           ]
         }
       ],
-      "share_locomotion": "BrassArcher"
+      "share_locomotion": "BrassArcher",
+      "projectile_socket": "Bip001-R-Finger2",
+      "projectile_offset": [
+        0,
+        0,
+        0
+      ]
     },
     {
       "id": "SandExecutioner",
@@ -3216,11 +3271,16 @@
           "mesh": "/Game/Weapon_Pack/Mesh/Weapons/Weapons_Kit/SM_GreatAxe",
           "socket": "SwordSocket",
           "rotation": [
-            0,
             -90,
-            0
+            -23,
+            90
           ],
-          "scale": 1.05
+          "scale": 1.05,
+          "location": [
+            0,
+            10,
+            -4
+          ]
         }
       ],
       "share_locomotion": "BrassArcher"
@@ -3242,7 +3302,7 @@
       "height_cm": 203,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.5,
+      "windup": 0.44,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/CityofBrass_Enemies/Meshes/Enemy/Corpse/animation",
       "skill_name": "강철 손아귀",
@@ -3323,7 +3383,7 @@
       "height_cm": 211,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.67,
+      "windup": 0.65,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/CityofBrass_Enemies/Meshes/Enemy/Corpse/animation",
       "skill_name": "묵직한 곡검",
@@ -3333,7 +3393,12 @@
         {
           "mesh": "/Game/CityofBrass_Enemies/Meshes/Enemy/Sword/enemy_Sword_Mesh",
           "socket": "SwordSocket",
-          "scale": 1.35
+          "scale": 1.35,
+          "location": [
+            0,
+            8,
+            -3.5
+          ]
         }
       ],
       "share_locomotion": "BrassArcher"
@@ -3380,6 +3445,7 @@
       "height_cm": 175,
       "capsule_radius": 42,
       "capsule_half_height": 94,
+      "blend_out": 0.12,
       "windup": 0.47,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/CityofBrass_Enemies/Meshes/Enemy/Corpse/animation",
@@ -3388,7 +3454,13 @@
       "yaw": 0,
       "hover_cm": 11,
       "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_MagicLanceShuriken",
-      "share_animation": "TombBrawler"
+      "projectile_socket": "Bip001-R-Finger2",
+      "projectile_offset": [
+        6.64,
+        -12.46,
+        12.73
+      ],
+      "share_locomotion": "BrassArcher"
     },
     {
       "id": "GoblinWarrior",
@@ -3467,7 +3539,7 @@
       "scale": 1,
       "capsule_radius": 42,
       "capsule_half_height": 70,
-      "windup": 1.03,
+      "windup": 0.95,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Goblin/Animation",
       "skill_name": "고블린 불덩이",
@@ -3497,6 +3569,12 @@
             117.3963
           ]
         }
+      ],
+      "projectile_socket": "Base-HumanRPalm",
+      "projectile_offset": [
+        19,
+        -10,
+        -59
       ]
     },
     {
@@ -3516,7 +3594,7 @@
       "height_cm": 188,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.23,
+      "windup": 0.26,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/SKnight_modular/Skeleton_Knight_03/demo/animations",
       "skill_name": "장창 휘두르기",
@@ -3569,7 +3647,7 @@
       "height_cm": 194,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.23,
+      "windup": 0.26,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/SKnight_modular/Skeleton_Knight_04/demo/animations",
       "skill_name": "도끼 기사의 일격",
@@ -3622,7 +3700,7 @@
       "height_cm": 181,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.2,
+      "windup": 0.25,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/SKnight_modular/Skeleton_Knight_07/demo/animations",
       "skill_name": "성벽의 쇠뇌",
@@ -3641,25 +3719,32 @@
             -1.4364
           ],
           "rotation": [
-            -77.5044,
-            37.3029,
-            7.649
+            -3.93,
+            57.77,
+            48.36
           ]
         },
         {
           "mesh": "/Game/SKnight_modular/Skeleton_Knight_07/mesh/weapon/SK_Arrow",
-          "socket": "hand_l",
+          "socket": "hand_r",
           "location": [
-            9.2976,
-            -5.7864,
-            -1.175
+            -37.77,
+            25.8,
+            2.55
           ],
           "rotation": [
-            102.7477,
-            4.2916,
-            28.9394
-          ]
+            -3.93,
+            57.77,
+            48.36
+          ],
+          "ammo": true
         }
+      ],
+      "projectile_socket": "hand_r",
+      "projectile_offset": [
+        -51.89,
+        36.94,
+        3.21
       ]
     },
     {
@@ -3679,7 +3764,7 @@
       "height_cm": 186,
       "capsule_radius": 42,
       "capsule_half_height": 93,
-      "windup": 1.0,
+      "windup": 1.06,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Orc/Animations",
       "skill_name": "오크의 도끼질",
@@ -3706,7 +3791,7 @@
       "height_cm": 83,
       "capsule_radius": 42,
       "capsule_half_height": 56,
-      "windup": 0.35,
+      "windup": 0.26,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Megaspikan/MegaspikanLarvae/Animations",
       "skill_name": "뛰어 물기",
@@ -3730,7 +3815,7 @@
       "height_cm": 205,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 1.25,
+      "windup": 1.54,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Megaspikan/Animations",
       "skill_name": "갑각 분쇄",
@@ -3768,7 +3853,7 @@
       "height_cm": 94,
       "capsule_radius": 42,
       "capsule_half_height": 56,
-      "windup": 0.54,
+      "windup": 1.1,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/SciFi_Dog/Animations",
       "skill_name": "강철 이빨",
@@ -3791,7 +3876,8 @@
       "height_cm": 190,
       "capsule_radius": 42,
       "capsule_half_height": 95,
-      "windup": 0.36,
+      "blend_out": 0.1,
+      "windup": 0.46,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/SciFi_Beast06/Animations",
       "skill_name": "기계 황소의 칼날",

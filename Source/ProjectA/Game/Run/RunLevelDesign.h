@@ -10,6 +10,7 @@ struct FTargetRunGroup;
 
 namespace RunLevelDesign
 {
+    PROJECTA_API bool LoadMonsterCatalog(TArray<FRunMonsterDefinition>& OutCatalog);
     PROJECTA_API bool Load(FRunTargetState& State, int32 PartySize, FText& OutError);
     PROJECTA_API bool LoadFromStrings(FString Stats, FString Weights, FString Levels, int32 Seed, int32 PartySize, FRunTargetState& State, FText& OutError);
 

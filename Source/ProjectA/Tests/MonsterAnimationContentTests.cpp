@@ -59,7 +59,7 @@ bool FMonsterAttackMontageSkeletonTest::RunTest(const FString& Parameters)
     }
     for (const FRunMonsterDefinition& Entry : State.LevelDesign.Catalog)
     {
-        if (Entry.Weight > 0.f) TestTrue(Entry.DisplayName.ToString() + TEXT("의 공격·골격·초상화 검사 완료"), Checked.Contains(Entry.UnitClass));
+        TestEqual(Entry.DisplayName.ToString() + TEXT("의 전투 후보와 전용 공격 등록 일치"), Checked.Contains(Entry.UnitClass), Entry.Weight > 0.f);
     }
     return true;
 }

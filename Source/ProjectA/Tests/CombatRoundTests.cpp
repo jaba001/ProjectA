@@ -553,6 +553,77 @@ bool FMonsterWeaponAttackTest::RunTest(const FString& Parameters)
     return TestEqual(TEXT("무장한 아홉 종 모두 출전"), Checked, Armed.Num());
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMonsterProjectileReleaseTest, "ProjectA.Combat.Round.MonsterProjectileRelease", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMonsterProjectileReleaseTest::RunTest(const FString& Parameters)
+{
+    TArray<FRunMonsterDefinition> Monsters;
+    if (!TestTrue(TEXT("몬스터 전투 목록"), RunLevelDesign::LoadMonsterCatalog(Monsters))) return false;
+    int32 Checked = 0;
+    for (const FRunMonsterDefinition& Monster : Monsters)
+    {
+        if (Monster.Weight <= 0.f) continue;
+        const FString Name = Monster.DisplayName.ToString();
+        const USkillDefinitionDataAsset* Skill = Cast<USkillDefinitionDataAsset>(Monster.Skill.TryLoad());
+        FCombatRoundSkill Attack;
+        FText Error;
+        if (!TestTrue(Name + TEXT(" 공격 해석"), Skill && Skill->ResolveRoundSkill(Attack, Error))) return false;
+        if (Attack.Kind != ECombatRoundSkillKind::Projectile || !Attack.CastMontage) continue;
+        const int32 Section = Attack.CastMontage->GetSectionIndex(AUnitBase::SpellReleaseSection);
+        if (Section == INDEX_NONE) continue;
+        TestEqual(Name + TEXT(" 선딜과 발사 구간 일치"), Attack.CastMontage->CompositeSections[Section].GetTime(), Attack.WindupSeconds, 0.001f);
+        CombatRoundTests::FFixture Fixture;
+        Fixture.EnemyClass = Monster.UnitClass.TryLoadClass<AUnitBase>();
+        if (!TestTrue(Name + TEXT(" 원거리 전투 시작"), Fixture.Initialize(1, 20.f, nullptr, FIntPoint(0, 3), 1, nullptr, 10.f, true, true))) return false;
+        Fixture.World->InitializeActorsForPlay(FURL(), false);
+        AUnitBase* Enemy = Fixture.Enemies[0];
+        AUnitBase* Target = Fixture.Humans[0];
+        USkeletalMeshComponent* Body = Enemy->GetMesh();
+        if (!TestNotNull(Name + TEXT(" 애니메이션 인스턴스"), Body->GetAnimInstance())) return false;
+        if (!TestTrue(Name + TEXT(" 전용 발사 소켓"), Body->DoesSocketExist(Enemy->ProjectileVisualSocket))) return false;
+        Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+        if (!Fixture.Submit(0, Fixture.Command(Target, TEXT("Wait"))) || !Fixture.Ready(0))
+        {
+            AddError(Name + Fixture.Error.ToString());
+            return false;
+        }
+        int32 Steps = 0;
+        while (Steps < 500 && !Fixture.Round->GetView().PendingProjectiles)
+        {
+            Body->TickAnimation(0.01f, false);
+            if (Steps * 0.01f < Attack.WindupSeconds - 0.08f) Body->RefreshBoneTransforms();
+            Fixture.Round->Tick(0.01f);
+            ++Steps;
+        }
+        TActorIterator<ACombatRoundProjectile> Shot(Fixture.World.Get());
+        if (!TestTrue(Name + TEXT(" 투사체 한 발 발사"), !!Shot && Fixture.Round->GetView().PendingProjectiles == 1)) return false;
+        TestEqual(Name + TEXT(" 발사 시각"), Steps * 0.01f, Attack.WindupSeconds, 0.011f);
+        TestEqual(Name + TEXT(" 발사 자세"), Body->GetAnimInstance()->Montage_GetPosition(Attack.CastMontage), Attack.WindupSeconds, 0.001f);
+        const FVector Origin = Body->GetSocketTransform(Enemy->ProjectileVisualSocket).TransformPosition(Enemy->ProjectileVisualSocketOffset);
+        const USceneComponent* Visual = Cast<USceneComponent>(Shot->GetDefaultSubobjectByName(TEXT("VisualOrigin")));
+        TestTrue(Name + TEXT(" 투사체가 발동 자세의 소켓에서 출발"), Visual && Visual->GetComponentLocation().Equals(Origin, 0.1f));
+        TestTrue(Name + TEXT(" 발사점이 시전자 앞에 위치"), Enemy->GetActorTransform().InverseTransformPosition(Origin).X > 0.f);
+        for (USceneComponent* Part : Body->GetAttachChildren())
+        {
+            if (Part->ComponentHasTag(TEXT("MonsterAmmo"))) TestFalse(Name + TEXT(" 장전 화살 숨김"), Part->IsVisible());
+            if (!Part->ComponentHasTag(TEXT("MonsterCast"))) continue;
+            const USkeletalMeshComponent* Bow = Cast<USkeletalMeshComponent>(Part);
+            TestTrue(Name + TEXT(" 활시위 동기화"), Bow && FMath::IsNearlyEqual(Bow->GetPosition(), Attack.WindupSeconds, 0.001f));
+        }
+        TestEqual(Name + TEXT(" 비행 전 피해 없음"), Target->GetAttributeSet()->GetHP(), 100.f);
+        for (int32 Frame = 0; Frame < 1000 && Fixture.Round->GetView().RoundNumber == 1; ++Frame)
+        {
+            Body->TickAnimation(0.01f, false);
+            Body->RefreshBoneTransforms();
+            Fixture.Round->Tick(0.01f);
+        }
+        TestEqual(Name + TEXT(" 비행과 충돌 후 라운드 종료"), Fixture.Round->GetView().RoundNumber, 2);
+        TestEqual(Name + TEXT(" 명중 피해 한 번 적용"), Target->GetAttributeSet()->GetHP(), 100.f - Attack.Power);
+        ++Checked;
+    }
+    return TestTrue(TEXT("발사 구간이 있는 몬스터를 검사했다"), Checked > 0);
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMonsterVampireProjectileTest, "ProjectA.Combat.Round.VampireProjectile", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FMonsterVampireProjectileTest::RunTest(const FString& Parameters)

@@ -22,3 +22,40 @@ void AEnemyUnit::OnConstruction(const FTransform& Transform)
             && Part->ComponentHasTag(TEXT("MonsterPart"))) Part->SetLeaderPoseComponent(GetMesh());
     }
 }
+
+void AEnemyUnit::MulticastSetRoundCastMontage_Implementation(UAnimMontage* Montage, bool bImmediateStop, float WindupSeconds, float TimeScale)
+{
+    Super::MulticastSetRoundCastMontage_Implementation(Montage, bImmediateStop, WindupSeconds, TimeScale);
+    if (GetNetMode() == NM_DedicatedServer) return;
+    // The string follows the cast and the bolt stays on its rail until the authoritative release.
+    // 시전 속도에 맞춰 활시위를 당기고 서버 발동 전까지 쇠뇌에 화살을 장전합니다.
+    const bool bCasting = RoundSpellReleaseTime > 0.f && HasRoundCastMontageInstance();
+    for (USceneComponent* Part : GetMesh()->GetAttachChildren())
+    {
+        if (Part->ComponentHasTag(TEXT("MonsterAmmo"))) Part->SetVisibility(bCasting);
+        if (!Part->ComponentHasTag(TEXT("MonsterCast"))) continue;
+        USkeletalMeshComponent* Weapon = Cast<USkeletalMeshComponent>(Part);
+        if (!Weapon) continue;
+        Weapon->Stop();
+        Weapon->SetPosition(0.f, false);
+        if (!bCasting) continue;
+        Weapon->SetPlayRate(WindupSeconds > UE_KINDA_SMALL_NUMBER ? RoundSpellReleaseTime / WindupSeconds : 1.f / RoundMontageTimeScale);
+        Weapon->Play(false);
+    }
+}
+
+void AEnemyUnit::MulticastBeginRoundSpellRecovery_Implementation(float ElapsedSeconds)
+{
+    Super::MulticastBeginRoundSpellRecovery_Implementation(ElapsedSeconds);
+    if (GetNetMode() == NM_DedicatedServer) return;
+    for (USceneComponent* Part : GetMesh()->GetAttachChildren())
+    {
+        if (Part->ComponentHasTag(TEXT("MonsterAmmo"))) Part->SetVisibility(false);
+        if (!Part->ComponentHasTag(TEXT("MonsterCast"))) continue;
+        if (USkeletalMeshComponent* Weapon = Cast<USkeletalMeshComponent>(Part))
+        {
+            Weapon->SetPosition(RoundSpellReleaseTime, false);
+            Weapon->SetPlayRate(1.f / RoundMontageTimeScale);
+        }
+    }
+}

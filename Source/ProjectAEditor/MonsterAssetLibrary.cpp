@@ -225,7 +225,8 @@ bool UMonsterAssetLibrary::BakeMonsterInPlace(UAnimSequence* Source, UAnimSequen
     return true;
 }
 
-bool UMonsterAssetLibrary::EnsureMonsterPart(UBlueprint* Blueprint, UObject* Part, FName Name, FName Socket, const FTransform& Offset, bool bCreate, UAnimSequence* Loop)
+bool UMonsterAssetLibrary::EnsureMonsterPart(UBlueprint* Blueprint, UObject* Part, FName Name, FName Socket, const FTransform& Offset, bool bCreate,
+    UAnimSequence* Animation, bool bCast, bool bAmmo)
 {
     if (!IsProjectAsset(Blueprint)
         || !Blueprint->SimpleConstructionScript
@@ -240,9 +241,11 @@ bool UMonsterAssetLibrary::EnsureMonsterPart(UBlueprint* Blueprint, UObject* Par
     // Shells share the body pose. Weapons use a socket or bone and keep their own skeleton.
     // 등껍질은 몸의 자세를 공유하고 무기는 독립된 골격을 유지하면서 소켓이나 본을 따라갑니다.
     if (!Skin && !Prop) return false;
-    if (Loop && (!Skin
+    if (bCast && !Animation) return false;
+    if (bAmmo && Socket.IsNone()) return false;
+    if (Animation && (!Skin
         || Socket.IsNone()
-        || Loop->GetSkeleton() != Skin->GetSkeleton())) return false;
+        || Animation->GetSkeleton() != Skin->GetSkeleton())) return false;
     if (!Offset.IsValid() || Offset.GetScale3D().GetMin() <= 0.f) return false;
     if (Socket.IsNone())
     {
@@ -269,13 +272,18 @@ bool UMonsterAssetLibrary::EnsureMonsterPart(UBlueprint* Blueprint, UObject* Par
         {
             USkeletalMeshComponent* Component = CastChecked<USkeletalMeshComponent>(Piece);
             Component->SetSkeletalMeshAsset(Skin);
-            if (Loop) Component->OverrideAnimationData(Loop, true, true, 0.f, 1.f);
+            if (Animation) Component->OverrideAnimationData(Animation, !bCast, !bCast, 0.f, 1.f);
         }
         else CastChecked<UStaticMeshComponent>(Piece)->SetStaticMesh(Prop);
         Node->AttachToName = Socket;
         Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Piece->SetCanEverAffectNavigation(false);
         Piece->ComponentTags.AddUnique(TEXT("MonsterPart"));
+        Piece->ComponentTags.Remove(TEXT("MonsterCast"));
+        Piece->ComponentTags.Remove(TEXT("MonsterAmmo"));
+        if (bCast) Piece->ComponentTags.Add(TEXT("MonsterCast"));
+        if (bAmmo) Piece->ComponentTags.Add(TEXT("MonsterAmmo"));
+        Piece->SetVisibility(!bAmmo);
         if (bNew) Script->AddNode(Node);
         Node->SetParent(Body);
         FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
@@ -288,15 +296,17 @@ bool UMonsterAssetLibrary::EnsureMonsterPart(UBlueprint* Blueprint, UObject* Par
         || Node->AttachToName != Socket
         || !Piece->GetRelativeTransform().Equals(Offset, 0.001f)
         || !Piece->ComponentHasTag(TEXT("MonsterPart"))
+        || Piece->ComponentHasTag(TEXT("MonsterCast")) != bCast
+        || Piece->ComponentHasTag(TEXT("MonsterAmmo")) != bAmmo
         || Piece->GetCollisionEnabled() != ECollisionEnabled::NoCollision) return false;
     if (Skin)
     {
         const USkeletalMeshComponent* Component = Cast<USkeletalMeshComponent>(Piece);
         if (!Component || Component->GetSkeletalMeshAsset() != Skin) return false;
-        return !Loop || (Component->GetAnimationMode() == EAnimationMode::AnimationSingleNode
-            && Component->AnimationData.AnimToPlay == Loop
-            && Component->AnimationData.bSavedLooping
-            && Component->AnimationData.bSavedPlaying);
+        return !Animation || (Component->GetAnimationMode() == EAnimationMode::AnimationSingleNode
+            && Component->AnimationData.AnimToPlay == Animation
+            && Component->AnimationData.bSavedLooping == !bCast
+            && Component->AnimationData.bSavedPlaying == !bCast);
     }
     const UStaticMeshComponent* Component = Cast<UStaticMeshComponent>(Piece);
     return Component && Component->GetStaticMesh() == Prop;

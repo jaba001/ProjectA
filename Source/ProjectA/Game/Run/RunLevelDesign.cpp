@@ -479,6 +479,18 @@ TConstArrayView<const TCHAR*> RunLevelDesign::GetMonsterStatsHeaders()
     return Headers;
 }
 
+bool RunLevelDesign::LoadMonsterCatalog(TArray<FRunMonsterDefinition>& OutCatalog)
+{
+    FString Stats;
+    FString Weights;
+    FText Error;
+    OutCatalog.Reset();
+    return ProjectACsv::LoadDataCatalog(MonsterStatsFile, Stats)
+        && ProjectACsv::LoadDataCatalog(MonsterWeightsFile, Weights)
+        && ParseStats(MoveTemp(Stats), OutCatalog, Error)
+        && ParseWeights(MoveTemp(Weights), OutCatalog, Error);
+}
+
 bool RunLevelDesign::Load(FRunTargetState& State, int32 PartySize, FText& OutError)
 {
     FString Stats;
@@ -490,6 +502,7 @@ bool RunLevelDesign::Load(FRunTargetState& State, int32 PartySize, FText& OutErr
     if (!LoadFromStrings(MoveTemp(Stats), MoveTemp(Weights), MoveTemp(Levels), 0, PartySize, Candidate, OutError)) return false;
     for (const FRunMonsterDefinition& Monster : Candidate.LevelDesign.Catalog)
     {
+        if (Monster.Weight <= 0.f) continue;
         UClass* Class = Monster.UnitClass.TryLoadClass<AEnemyUnit>();
         USkillDefinitionDataAsset* Skill = Cast<USkillDefinitionDataAsset>(Monster.Skill.TryLoad());
         OutError = NSLOCTEXT("RunLevelDesign", "MissingContent", "몬스터 클래스 또는 원본 공격 스킬을 불러올 수 없습니다.");

@@ -16,6 +16,7 @@
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunTownServices.h"
 #include "Game/Run/RunLevelDesign.h"
+#include "Game/Run/RunLevelDesignTypes.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunRecoveryTypes.h"
 #include "Game/Run/RunSkillBalance.h"
@@ -26,8 +27,6 @@
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "ProjectA.h"
-#include "Serialization/Csv/CsvParser.h"
-#include "Types/ProjectACsv.h"
 #include "UI/Gameplay/RunItemPresentation.h"
 #include "UI/ProjectALocalization.h"
 
@@ -127,23 +126,6 @@ namespace
         if (bHasStun) StatusNames.Add(NSLOCTEXT("Encyclopedia", "Stun", "스턴"));
         Parts.Add(StatusNames.IsEmpty() ? NSLOCTEXT("Encyclopedia", "NoStatus", "부여 상태이상: 없음. 스킬의 이름이나 연출만으로 상태이상이 생기지는 않습니다.") : FText::Format(NSLOCTEXT("Encyclopedia", "SkillStatuses", "적중 시 부여 상태이상: {0}\n자세한 처리 방식은 상태이상 탭을 확인하세요."), FText::Join(FText::AsCultureInvariant(TEXT(" · ")), StatusNames)));
         return Join(Parts);
-    }
-
-    bool ReadMonsterRows(TArray<TArray<FString>>& OutRows)
-    {
-        FString Csv;
-        if (!ProjectACsv::LoadDataCatalog(TEXT("MONSTER_STATS.csv"), Csv)) return false;
-        const FCsvParser Parser(MoveTemp(Csv));
-        const FCsvParser::FRows& Rows = Parser.GetRows();
-        const TConstArrayView<const TCHAR*> Headers = RunLevelDesign::GetMonsterStatsHeaders();
-        if (!ProjectACsv::HasExactHeader(Rows, Headers)) return false;
-        for (int32 Index = 1; Index < Rows.Num(); ++Index)
-        {
-            if (Rows[Index].Num() != Headers.Num()) return false;
-            TArray<FString>& Copy = OutRows.AddDefaulted_GetRef();
-            for (const TCHAR* Cell : Rows[Index]) Copy.Add(Cell);
-        }
-        return true;
     }
 
     // Format the skill haste multiplier with the combat rule so the examples cannot drift from combat.
@@ -250,6 +232,19 @@ FSoftObjectPath EncyclopediaCatalog::DefaultPartyPath()
 void EncyclopediaCatalog::GetSkillPaths(TArray<FSoftObjectPath>& OutPaths)
 {
     OutPaths.Reset();
+    TSet<FSoftObjectPath> Hidden;
+    TArray<FRunMonsterDefinition> Monsters;
+    if (RunLevelDesign::LoadMonsterCatalog(Monsters))
+    {
+        for (const FRunMonsterDefinition& Entry : Monsters)
+        {
+            if (Entry.Weight <= 0.f && Entry.Skill.GetLongPackageName().Contains(TEXT("/Skills/Monsters/"))) Hidden.Add(Entry.Skill);
+        }
+        for (const FRunMonsterDefinition& Entry : Monsters)
+        {
+            if (Entry.Weight > 0.f) Hidden.Remove(Entry.Skill);
+        }
+    }
     FARFilter Filter;
     Filter.ClassPaths.Add(USkillDefinitionDataAsset::StaticClass()->GetClassPathName());
     Filter.PackagePaths.Add(TEXT("/Game/User_JeHoon/Blueprint/DataAsset/Skills"));
@@ -260,7 +255,7 @@ void EncyclopediaCatalog::GetSkillPaths(TArray<FSoftObjectPath>& OutPaths)
     for (const FAssetData& Asset : Assets)
     {
         const FSoftObjectPath Path = Asset.GetSoftObjectPath();
-        if (!RunContentMigration::IsRemovedSkill(Path)) OutPaths.AddUnique(Path);
+        if (!Hidden.Contains(Path) && !RunContentMigration::IsRemovedSkill(Path)) OutPaths.AddUnique(Path);
     }
     OutPaths.Sort([](const FSoftObjectPath& Left, const FSoftObjectPath& Right) { return Left.ToString() < Right.ToString(); });
 }
@@ -584,21 +579,21 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
         }
     }
     else AddError(OutEntries, EEncyclopediaCategory::Run, ErrorText);
-    TArray<TArray<FString>> Monsters;
-    if (ReadMonsterRows(Monsters))
+    TArray<FRunMonsterDefinition> Monsters;
+    if (RunLevelDesign::LoadMonsterCatalog(Monsters))
     {
-        for (const TArray<FString>& Row : Monsters)
+        for (const FRunMonsterDefinition& Entry : Monsters)
         {
-            const FSoftObjectPath SkillPath(Row[RunLevelDesign::MonsterStatsColumn::Skill]);
-            const FSoftObjectPath MonsterPath(Row[RunLevelDesign::MonsterStatsColumn::UnitClass]);
-            const FText Name = ProjectALocalization::AssetName(MonsterPath, FText::FromString(Row[RunLevelDesign::MonsterStatsColumn::Name]));
+            if (Entry.Weight <= 0.f) continue;
+            const FSoftObjectPath& SkillPath = Entry.Skill;
+            const FText Name = ProjectALocalization::AssetName(Entry.UnitClass, Entry.DisplayName);
             const FText Stats = FText::Format(NSLOCTEXT("Encyclopedia", "MonsterStatsMP", "기본 HP {0} · 속도 {1} · 최대 MP {2}\n실제 PvE HP·속도는 묶음과 선택한 난이도에 따라 달라집니다."),
-                FText::AsCultureInvariant(Row[RunLevelDesign::MonsterStatsColumn::MaxHP]),
-                FText::AsCultureInvariant(Row[RunLevelDesign::MonsterStatsColumn::Speed]),
-                FText::AsCultureInvariant(Row[RunLevelDesign::MonsterStatsColumn::MaxMP]));
+                FText::AsNumber(Entry.MaxHP),
+                FText::AsNumber(Entry.Speed),
+                FText::AsNumber(Entry.MaxMP));
             const int32 MonsterIndex = OutEntries.Num();
             FEncyclopediaEntry& Monster = Add(OutEntries, EEncyclopediaCategory::Monsters, Name, Join({Stats, SkillDetails(SkillPath, Rules, bRulesLoaded)}));
-            Monster.MonsterId = FName(*Row[RunLevelDesign::MonsterStatsColumn::Id]);
+            Monster.MonsterId = Entry.MonsterId;
             if (const int32* SkillIndex = DefinitionIndices.Find(SkillPath))
             {
                 FEncyclopediaEntry& Attack = OutEntries[*SkillIndex];

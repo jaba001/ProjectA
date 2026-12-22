@@ -60,6 +60,10 @@ namespace RunMonsterQuestTests
                 {TEXT("Wolf"), 1.5f}, {TEXT("Boar"), 1.5f}, {TEXT("Goat"), 1.4f}, {TEXT("Wasp"), 1.2f},
                 {TEXT("Chicken"), 1.6f}, {TEXT("Cow"), 1.2f}, {TEXT("Sheep"), 1.5f}, {TEXT("Pig"), 1.4f}
             };
+            for (FRunMonsterDefinition& Monster : State.LevelDesign.Catalog)
+            {
+                if (WeightsById.Contains(Monster.MonsterId) && Monster.Weight <= 0.f) Monster.Weight = 12.f;
+            }
             for (FRunQuestMonsterWeight& Entry : State.LevelDesign.QuestWeights)
             {
                 Entry.StageWeights[0] = WeightsById.FindRef(Entry.MonsterId);
@@ -67,6 +71,7 @@ namespace RunMonsterQuestTests
                 Entry.OpeningCount = 0;
                 if (Entry.StageWeights[0] > 0.f) Entry.PreferredTowns.AddTag(RunTownLayout::GetBasicTownTag());
             }
+            if (!Test.TestTrue(TEXT("기존 저장의 출현 후보로 편성을 복원한다"), RunLevelDesign::Build(State, Error))) return false;
         }
         if (!Test.TestEqual(TEXT("퀘스트 편성 규칙 버전 확인"), State.LevelDesign.QuestVersion, QuestVersion)) return false;
         const bool bValid = RunLevelDesign::Validate(State, Error);

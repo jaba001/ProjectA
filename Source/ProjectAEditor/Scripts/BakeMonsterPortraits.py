@@ -43,11 +43,11 @@ def read_monsters():
     return [(row[0], row[2]) for row in rows[1:] if row]
 
 
-def find_idle(mesh):
+def find_idle(mesh, monster_id):
     # Use the exact authored idle including hovering and coiled poses before looking for a skeleton-wide fallback.
     # 공중 대기와 몸을 감은 자세를 포함해 제작 명세의 대기 모션을 우선하며 없을 때만 골격에서 찾습니다.
     for spec in SPECS:
-        if spec["mesh"] == mesh.get_path_name().split(".")[0]:
+        if spec["id"] == monster_id and spec["mesh"] == mesh.get_path_name().split(".")[0]:
             return spec["locomotion"][0]
     # Use an authored idle of the same skeleton, preferring the creature's own folder over shared poses such as swimming.
     # 같은 스켈레톤의 제작된 대기 애니메이션을 쓰며 수영 같은 공용 포즈보다 생물 자신의 폴더를 우선합니다.
@@ -149,7 +149,7 @@ def place(index, monster_id, class_path, package, report):
         ACTORS.destroy_actor(actor)
         report[monster_id] = {"result": "no skeletal mesh"}
         return None
-    idle = find_idle(mesh)
+    idle = find_idle(mesh, monster_id)
     if idle:
         component.override_animation_data(unreal.load_asset(idle), True, False, 0.3, 0.0)
     report[monster_id] = {"result": "pending", "idle": idle}

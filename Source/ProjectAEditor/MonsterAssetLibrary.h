@@ -21,7 +21,8 @@ class PROJECTAEDITOR_API UMonsterAssetLibrary : public UBlueprintFunctionLibrary
 
 public:
     UFUNCTION(BlueprintCallable, Category = "ProjectA|Monster Authoring")
-    static bool EnsureMonsterPart(UBlueprint* Blueprint, UObject* Part, FName Name, FName Socket, const FTransform& Offset, bool bCreate, UAnimSequence* Loop = nullptr);
+    static bool EnsureMonsterPart(UBlueprint* Blueprint, UObject* Part, FName Name, FName Socket, const FTransform& Offset, bool bCreate,
+        UAnimSequence* Animation = nullptr, bool bCast = false, bool bAmmo = false);
 
     // Keep the authored pose without moving the visual away from the server capsule.
     // 원본 자세를 유지하면서 메시가 서버 캡슐에서 벗어나는 이동만 제거합니다.

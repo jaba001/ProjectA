@@ -1,3 +1,4 @@
+import csv
 import json
 import math
 import re
@@ -223,7 +224,18 @@ def animations_for(spec, mesh):
     factory.set_editor_property("source_animation", attack)
     montage, write_montage = obtain(spec["animation_output"] + "/AM_Monster_" + spec["id"], unreal.AnimMontage, factory)
     require(list(unreal.WarriorAssetLibrary.get_montage_animations(montage)) == [attack], "Attack montage source changed")
-    require(HELPER.validate_monster_montage(montage, attack), "Attack montage must use one non-looping DefaultSlot segment")
+    if "blend_out" in spec:
+        # Let a short attack reach the hit pose before easing back to locomotion.
+        # 짧은 공격이 타격 자세에 도달한 다음 이동 자세로 돌아가게 합니다.
+        blend_out = montage.get_editor_property("blend_out")
+        if write_montage:
+            blend_out.set_editor_property("blend_time", spec["blend_out"])
+            montage.set_editor_property("blend_out", blend_out)
+        require(near(montage.get_editor_property("blend_out").get_editor_property("blend_time"), spec["blend_out"]), "Attack blend changed: " + spec["id"])
+    if spec.get("projectile_socket"):
+        require(unreal.WarriorAssetLibrary.ensure_spell_release_section(montage, attack, spec["windup"], write_montage), "Invalid release marker: " + spec["id"])
+    else:
+        require(HELPER.validate_monster_montage(montage, attack), "Attack montage must use one non-looping DefaultSlot segment")
     require(near(montage.get_play_length(), attack.get_play_length()), "Attack montage length changed")
     require(spec["windup"] < montage.get_play_length(), "Attack release exceeds montage")
     for asset, writable in ((blend, write_blend), (blueprint, write_blueprint), (montage, write_montage)):
@@ -303,15 +315,18 @@ def unit_for(spec, mesh, animation, skill, physics):
     ground = -spec["capsule_half_height"] - bottom * scale + hover
     material = load(spec["material"]) if spec["material"] else None
     yaw = spec.get("yaw", -90.0)
-    parts = [(path, "None", unreal.Transform(), None) for path in spec.get("parts", [])]
+    launch = spec.get("projectile_socket")
+    launch_offset = unreal.Vector(*spec.get("projectile_offset", [0, 0, 0]))
+    parts = [(path, "None", unreal.Transform(), None, False, False) for path in spec.get("parts", [])]
     for part in spec.get("attachments", []):
         part_scale = part.get("scale", 1.0)
         rotation = unreal.Rotator(*part.get("rotation", [0, 0, 0]))
         offset = unreal.Transform(location=unreal.Vector(*part.get("location", [0, 0, 0])), rotation=rotation, scale=unreal.Vector(part_scale, part_scale, part_scale))
-        loop = load(part["loop"]) if "loop" in part else None
-        if loop:
-            check_sequence(loop, load(part["mesh"]).get_editor_property("skeleton"))
-        parts.append((part["mesh"], part["socket"], offset, loop))
+        sequence = part.get("cast") or part.get("loop")
+        motion = load(sequence) if sequence else None
+        if motion:
+            check_sequence(motion, load(part["mesh"]).get_editor_property("skeleton"))
+        parts.append((part["mesh"], part["socket"], offset, motion, "cast" in part, part.get("ammo", False)))
     if writable:
         component.set_editor_property("skeletal_mesh_asset", mesh)
         component.set_editor_property("physics_asset_override", physics)
@@ -325,22 +340,29 @@ def unit_for(spec, mesh, animation, skill, physics):
         component.set_editor_property("visibility_based_anim_tick_option", unreal.VisibilityBasedAnimTickOption.ONLY_TICK_MONTAGES_WHEN_NOT_RENDERED)
         component.set_editor_property("override_materials", [material] if material else [])
         capsule.set_capsule_size(spec["capsule_radius"], spec["capsule_half_height"])
+        if launch:
+            defaults.set_editor_property("projectile_visual_socket", launch)
+            defaults.set_editor_property("projectile_visual_socket_offset", launch_offset)
         defaults.set_editor_property("runtime_character_name", spec["name"])
         defaults.set_editor_property("equipped_skill_data_assets", [skill])
         defaults.set_editor_property("default_attack_ability_class", None)
         defaults.set_editor_property("round_montage_overrides", {})
         defaults.set_editor_property("weapon_presentation_skills", [])
         unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
-        for index, (part, socket, offset, loop) in enumerate(parts):
-            require(HELPER.ensure_monster_part(blueprint, load(part), "MonsterPart" + str(index), socket, offset, True, loop), "Cannot attach monster part: " + part)
+        for index, (part, socket, offset, motion, cast, ammo) in enumerate(parts):
+            require(HELPER.ensure_monster_part(blueprint, load(part), "MonsterPart" + str(index), socket, offset, True, motion, cast, ammo), "Cannot attach monster part: " + part)
         if parts:
             unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
         save(blueprint)
-    for index, (part, socket, offset, loop) in enumerate(parts):
-        require(HELPER.ensure_monster_part(blueprint, load(part), "MonsterPart" + str(index), socket, offset, False, loop), "Monster part mismatch: " + part)
+    for index, (part, socket, offset, motion, cast, ammo) in enumerate(parts):
+        require(HELPER.ensure_monster_part(blueprint, load(part), "MonsterPart" + str(index), socket, offset, False, motion, cast, ammo), "Monster part mismatch: " + part)
     defaults = unreal.get_default_object(blueprint.generated_class())
     component = defaults.get_editor_property("mesh")
     capsule = defaults.get_editor_property("capsule_component")
+    if launch:
+        require(str(defaults.get_editor_property("projectile_visual_socket")) == launch and component.does_socket_exist(launch), "Missing projectile socket: " + spec["id"])
+        stored = defaults.get_editor_property("projectile_visual_socket_offset")
+        require(all(near(getattr(stored, axis), getattr(launch_offset, axis)) for axis in ("x", "y", "z")), "Projectile offset mismatch: " + spec["id"])
     require(isinstance(defaults, unreal.EnemyUnit), "Monster must remain an EnemyUnit")
     require(component.get_editor_property("skeletal_mesh_asset") == mesh, "Original mesh reference changed")
     require(component.get_editor_property("anim_class") == animation.generated_class(), "Monster animation class changed")
@@ -371,16 +393,22 @@ def configure_encounter():
     classes = {spec["id"]: load(spec["output"] + "/BP_Monster_" + spec["id"]).generated_class() for spec in SPEC["units"]}
     encounter = load(ENCOUNTER)
     legacy = load(LEGACY_ENEMY).generated_class()
-    catalog = list(classes.values()) + [legacy]
+    weights = Path(unreal.Paths.project_dir()) / "DataCatalogs/MONSTER_SPAWN_PROBABILITIES.csv"
+    with weights.open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    require({row["몬스터 ID"] for row in rows} == set(classes) | {"BP_EnemyUnit"}, "Monster catalog IDs differ")
+    active = {row["몬스터 ID"] for row in rows if row["활성 여부"] == "1" and float(row["출현 가중치"]) > 0}
+    catalog = [unit for key, unit in classes.items() if key in active] + [legacy]
     formation = [classes[key] for key in SPEC["default_formation"]]
     require(str(encounter.get_editor_property("opponent_snapshot_slot")) == "None", "Do not replace Snapshot encounters")
     require(len(formation) == 4 and list(encounter.get_editor_property("enemy_unit_classes")) == formation, "User-authored formation differs; preserving it")
     existing = list(encounter.get_editor_property("enemy_catalog_classes"))
     if (UPDATE_CATALOG and not VERIFY
             and existing != catalog):
-        # Only insert missing classes. Never discard or reorder a user entry, or rewrite the starting formation.
-        # 누락된 클래스만 추가하며 사용자 항목을 지우거나 순서와 기본 편성을 바꾸지 않습니다.
-        require(existing == [entry for entry in catalog if entry in existing], "Catalog contains custom classes or ordering; preserving it")
+        # Only authored entries may be retired. Keep custom classes, ordering and the starting formation intact.
+        # 제작 명세에 있는 항목만 제외하며 사용자 클래스와 순서, 초기 편성을 보존합니다.
+        authored = list(classes.values()) + [legacy]
+        require(existing == [entry for entry in authored if entry in existing], "Catalog contains custom classes or ordering; preserving it")
         require_clean(ENCOUNTER)
         encounter.set_editor_property("enemy_catalog_classes", catalog)
         save(encounter)

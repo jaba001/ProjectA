@@ -14,4 +14,8 @@ class PROJECTA_API AEnemyUnit : public AUnitBase
 public:
     AEnemyUnit();
     virtual void OnConstruction(const FTransform& Transform) override;
+
+protected:
+    virtual void MulticastSetRoundCastMontage_Implementation(UAnimMontage* Montage, bool bImmediateStop, float WindupSeconds, float TimeScale) override;
+    virtual void MulticastBeginRoundSpellRecovery_Implementation(float ElapsedSeconds) override;
 };
