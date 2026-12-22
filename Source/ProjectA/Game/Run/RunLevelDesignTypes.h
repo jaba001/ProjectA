@@ -4,6 +4,8 @@
 #include "GameplayTagContainer.h"
 #include "RunLevelDesignTypes.generated.h"
 
+class USkillDefinitionDataAsset;
+
 // Freeze monster identity, authored tags and combat stats without owning live actors.
 // 실행 액터를 소유하지 않고 몬스터 식별자·제작 태그·전투 능력치를 고정합니다.
 USTRUCT(BlueprintType)
@@ -29,6 +31,13 @@ struct PROJECTA_API FRunMonsterDefinition
     FSoftObjectPath Skill;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame)
     float Weight = 0.0f;
+    // Old saves have only the primary attack. Preserve slot order in every frozen roster.
+    // 이전 저장에는 기본 공격만 있습니다. 고정 편성마다 장착 순서를 유지합니다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame)
+    FSoftObjectPath ExtraSkill;
+
+    TArray<FSoftObjectPath> SkillPaths() const;
+    bool ResolveSkills(TArray<TObjectPtr<USkillDefinitionDataAsset>>& OutSkills, FText& OutError) const;
 };
 
 USTRUCT(BlueprintType)

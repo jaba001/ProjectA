@@ -245,6 +245,64 @@ bool FPartyAISkillFallbackTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMonsterMagicRotationTest, "ProjectA.Combat.AI.MonsterMagicRotation", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMonsterMagicRotationTest::RunTest(const FString& Parameters)
+{
+    PartyAITests::FFixture Fixture;
+    if (!TestTrue(TEXT("몬스터 전투 준비"), Fixture.Initialize())) return false;
+    const FName Basic(TEXT("SkillDefinitionDataAsset:DA_Monster_TestMage"));
+    const FName Magic(TEXT("SkillDefinitionDataAsset:DA_MonsterMagic_TestMage"));
+    FCombatRoundView View;
+    View.Units.SetNum(2);
+    FCombatRoundUnitView& Monster = View.Units[0];
+    Monster.Unit = Fixture.Enemy;
+    Monster.UnitId = 1;
+    Monster.bEnemy = true;
+    Monster.SkillIds = {Magic, Basic};
+    View.Units[1].Unit = Fixture.First;
+    View.Units[1].UnitId = 2;
+    CombatPlanValidation::FState State;
+    for (FName Id : Monster.SkillIds)
+    {
+        FCombatRoundSkill& Skill = State.Skills.AddDefaulted_GetRef();
+        Skill.SkillId = Id;
+        Skill.CooldownSeconds = Id == Magic ? 3.f : 1.f;
+    }
+    double MagicCharge = 0.0;
+    bool bAllowMagic = true;
+    bool bWaiting = false;
+    FCombatAutoChoiceContext Context;
+    Context.RemainingCharge = [&](FName Id) { return Id == Magic ? MagicCharge : 0.0; };
+    const auto Allowed = [&](const FCombatRoundCommand& Command) { return bAllowMagic || Command.SkillId != Magic; };
+    const auto Manual = [&]() { return CombatAIPlanning::ChooseCommand(View, State, 0, Allowed).SkillId; };
+    const auto Auto = [&]() { return CombatAIPlanning::ChooseAutoCommand(View, State, 0, Context, Allowed, bWaiting).SkillId; };
+    TestEqual(TEXT("수동 전투에서 장착 순서와 무관하게 기본 공격부터 선택"), Manual(), Basic);
+    TestEqual(TEXT("자동 전투에서 기본 공격부터 선택"), Auto(), Basic);
+    Monster.LastReleasedSkillId = Basic;
+    MagicCharge = 1.0;
+    TestTrue(TEXT("충전 중 기본 공격으로 마법 차례를 소모하지 않음"), Auto().IsNone() && bWaiting);
+    MagicCharge = 0.0;
+    TestEqual(TEXT("수동 전투의 두 번째 행동은 마법"), Manual(), Magic);
+    TestEqual(TEXT("자동 전투에서 충전 완료 후 마법 사용"), Auto(), Magic);
+    bAllowMagic = false;
+    TestEqual(TEXT("수동 전투에서 사용할 수 없는 마법은 기본 공격으로 대체"), Manual(), Basic);
+    TestEqual(TEXT("자동 전투에서 사용할 수 없는 마법은 기본 공격으로 대체"), Auto(), Basic);
+    bAllowMagic = true;
+    Monster.LastReleasedSkillId = Magic;
+    TestEqual(TEXT("수동 전투에서 마법 발동 후 기본 공격으로 복귀"), Manual(), Basic);
+    TestEqual(TEXT("자동 전투에서 마법 발동 후 기본 공격으로 복귀"), Auto(), Basic);
+    Monster.OwnerSlot = 1;
+    TestEqual(TEXT("플레이어 소유 유닛의 작성 순서 유지"), Manual(), Magic);
+    TestEqual(TEXT("플레이어 소유 유닛의 긴 충전 우선순위 유지"), Auto(), Magic);
+    Monster.OwnerSlot = 0;
+    State.Skills[1].SkillId = TEXT("SkillDefinitionDataAsset:DA_Monster_Other");
+    Monster.SkillIds[1] = State.Skills[1].SkillId;
+    TestEqual(TEXT("다른 몬스터의 기본 공격과 마법은 작성 순서 유지"), Manual(), Magic);
+    TestEqual(TEXT("다른 몬스터의 기본 공격과 마법은 교대하지 않음"), Auto(), Magic);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPartyAIChargeChoiceTest, "ProjectA.Combat.AI.ChargeWaitsForStrongestAndProtectsAllies", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FPartyAIChargeChoiceTest::RunTest(const FString& Parameters)

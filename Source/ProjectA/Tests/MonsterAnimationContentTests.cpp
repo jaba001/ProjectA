@@ -8,6 +8,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
 #include "Game/Run/RunLevelDesign.h"
+#include "GAS/CombatGameplayTags.h"
 #include "DataAsset/TargetRunDefinitionDataAsset.h"
 #include "Unit/EnemyUnit.h"
 
@@ -33,29 +34,37 @@ bool FMonsterAttackMontageSkeletonTest::RunTest(const FString& Parameters)
         const USkeletalMeshComponent* Mesh = Unit->GetMesh();
         const USkeleton* Skeleton = Mesh && Mesh->GetSkeletalMeshAsset() ? Mesh->GetSkeletalMeshAsset()->GetSkeleton() : nullptr;
         if (!TestNotNull(*FString::Printf(TEXT("%s has a skeleton"), *Class->GetName()), Skeleton)) continue;
+        TArray<FSoftObjectPath> Equipped;
         for (const USkillDefinitionDataAsset* SkillAsset : Unit->GetEquippedSkillDataAssets())
         {
             // Only dedicated monster attacks own a monster montage; shared player skills use per-unit overrides instead.
             // 몬스터 전용 공격만 몬스터 몽타주를 가지며 공유 플레이어 스킬은 유닛별 대체를 사용합니다.
             if (!SkillAsset || !SkillAsset->GetPathName().Contains(TEXT("/Skills/Monsters/"))) continue;
+            Equipped.Add(FSoftObjectPath(SkillAsset));
             TestNotNull(*FString::Printf(TEXT("%s 전투용 물리 에셋"), *Class->GetName()), Mesh->GetPhysicsAsset());
             FCombatRoundSkill Skill;
             FText Error;
             if (!TestTrue(*FString::Printf(TEXT("%s resolves: %s"), *SkillAsset->GetName(), *Error.ToString()), SkillAsset->ResolveRoundSkill(Skill, Error))) continue;
+            if (SkillAsset->GetName().StartsWith(TEXT("DA_MonsterMagic_")))
+            {
+                TestTrue(SkillAsset->GetName() + TEXT(" 지능 보정"), Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Magic));
+                TestFalse(SkillAsset->GetName() + TEXT(" 힘 중복 보정 방지"), Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Melee));
+            }
             const UAnimMontage* Montage = Unit->ResolveRoundCastMontage(Skill.CastMontage);
             if (!TestNotNull(*FString::Printf(TEXT("%s has an attack montage"), *SkillAsset->GetName()), Montage)) continue;
             TestEqual(*FString::Printf(TEXT("%s montage %s uses the unit skeleton"), *SkillAsset->GetName(), *Montage->GetName()), static_cast<const USkeleton*>(Montage->GetSkeleton()), Skeleton);
             TestTrue(*FString::Printf(TEXT("%s releases before its montage ends"), *SkillAsset->GetName()), Skill.WindupSeconds < Montage->GetPlayLength());
-            const FSoftClassPath Path(Class);
-            TestFalse(TEXT("전용 공격이 중복 등록되지 않음"), Checked.Contains(Path));
-            Checked.Add(Path);
-            const FRunMonsterDefinition* Definition = State.LevelDesign.Catalog.FindByPredicate([&Path](const FRunMonsterDefinition& Entry) { return Entry.UnitClass == Path; });
-            if (!TestNotNull(TEXT("전용 몬스터 등록"), Definition)) return false;
-            TestTrue(TEXT("실제 전투에서 같은 스킬 사용"), Definition->Skill == FSoftObjectPath(SkillAsset));
-            const FString Name = TEXT("T_MonsterPortrait_") + Definition->MonsterId.ToString();
-            const FString Portrait = FString::Printf(TEXT("/Game/User_JeHoon/UI/MonsterPortraits/%s.%s"), *Name, *Name);
-            TestNotNull(TEXT("퀘스트 카드의 몬스터 초상화"), LoadObject<UTexture2D>(nullptr, *Portrait));
         }
+        if (Equipped.IsEmpty()) continue;
+        const FSoftClassPath Path(Class);
+        TestFalse(TEXT("전용 공격이 중복 등록되지 않음"), Checked.Contains(Path));
+        Checked.Add(Path);
+        const FRunMonsterDefinition* Definition = State.LevelDesign.Catalog.FindByPredicate([&Path](const FRunMonsterDefinition& Entry) { return Entry.UnitClass == Path; });
+        if (!TestNotNull(TEXT("전용 몬스터 등록"), Definition)) return false;
+        TestTrue(TEXT("실제 전투에서 같은 스킬 사용"), Definition->SkillPaths() == Equipped);
+        const FString Name = TEXT("T_MonsterPortrait_") + Definition->MonsterId.ToString();
+        const FString Portrait = FString::Printf(TEXT("/Game/User_JeHoon/UI/MonsterPortraits/%s.%s"), *Name, *Name);
+        TestNotNull(TEXT("퀘스트 카드의 몬스터 초상화"), LoadObject<UTexture2D>(nullptr, *Portrait));
     }
     for (const FRunMonsterDefinition& Entry : State.LevelDesign.Catalog)
     {

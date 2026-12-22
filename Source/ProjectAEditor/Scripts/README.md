@@ -113,6 +113,7 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 - 21번은 [MonsterContentSpecs.json](MonsterContentSpecs.json)의 신규 에셋만 생성한다. `-MonsterOnly=Tiger,Goat`로 대상을 한정하고 `-MonsterUpdateCatalog`로 전체 목록에 추가한다. `-MonsterOverwrite`는 도구가 소유한 기존 에셋의 설정을 갱신한다.
 - Infinity Blade와 Paragon의 전투 동작은 Git에서 복원한다. 누락된 동작을 다시 만들 때는 21번 실행 전에 [BakeAdversaryMotion.py](BakeAdversaryMotion.py) 또는 [BakeParagonMonsterMotion.py](BakeParagonMonsterMotion.py)를 실행한다. 두 도구는 기존 결과를 검증하고 없는 동작만 생성한다.
 - 합금 추격병과 리벳 포병의 무장 동작 7개는 [BakeRobotMonsterMotion.py](BakeRobotMonsterMotion.py)로 검증한다. 누락된 동작을 복원하려면 21번 실행 전에 `-RobotBakeMissing`을 지정한다.
+- 마법을 쓰는 몬스터는 [MonsterContentSpecs.json](MonsterContentSpecs.json)의 `magic`에 기술명·설명·템플릿·선딜을 지정한다. `sequence`가 있으면 별도 시전 몽타주를 만들고, 없으면 기본 공격 동작을 쓴다. [MONSTER_STATS.csv](../../../DataCatalogs/MONSTER_STATS.csv)의 스킬 경로는 `기본 공격|마법` 순서로 기록하고 `DA_SkillIcons`에도 각 마법을 연결한다.
 - 심연의 추적자는 ASC Teuthisan의 대기·포복·기립 시퀀스에서 구운 `AS_AbyssStalker_*` 3개를 Git에서 복원한다. 전투에는 샘플 맵이나 Control Rig가 필요하지 않다.
 - 골렘 재질은 `ConfigureGolemMaterials.py`를 `-AllowCommandletRendering -RenderOffscreen`으로 먼저 실행한다. 검증은 `-GolemMaterialsVerifyOnly`, 명시적 재작성은 `-GolemMaterialsOverwrite`를 사용한다.
 - 22번: 검토한 `Saved/Automation/AssetCleanup/DeletionPlan.json`만 처리한다(`schema_version=1`, `base_commit`, `retained_roots`, 대상별 `package`·`asset_class`·`file`·`bytes`·`sha256`). 계획을 자동 생성하지 않으며 `/Game/User_JeHoon/`의 AnimSequence·몽타주·AnimBlueprint·BlendSpace만 허용한다. 계획과 HEAD가 일치해야 하므로 검증은 커밋 전에 실행한다.

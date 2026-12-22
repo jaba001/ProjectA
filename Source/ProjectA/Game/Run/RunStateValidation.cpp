@@ -400,8 +400,7 @@ namespace
                         || Unit.MaxHP != Monster.MaxHP
                         || Unit.MaxMP != Monster.MaxMP
                         || Unit.Speed != Monster.Speed
-                        || Unit.Skills.Num() != 1
-                        || Unit.Skills[0] != Monster.Skill) return false;
+                        || Unit.Skills != Monster.SkillPaths()) return false;
                 }
                 if (EnemyIndex != Roster.Num()) return false;
             }

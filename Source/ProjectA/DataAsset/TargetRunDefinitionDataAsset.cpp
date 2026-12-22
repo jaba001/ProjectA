@@ -175,8 +175,8 @@ bool UTargetRunDefinitionDataAsset::Validate(const FRunTargetState& State, const
         }
         for (const FRunMonsterDefinition& Monster : Group.EnemyRoster)
         {
-            const TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills = {Cast<USkillDefinitionDataAsset>(Monster.Skill.TryLoad())};
-            if (!UnitDataRules::ValidateSkills(Skills, true, NestedError))
+            TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills;
+            if (!Monster.ResolveSkills(Skills, NestedError))
             {
                 OutError = NestedError;
                 return false;

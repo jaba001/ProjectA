@@ -109,7 +109,7 @@ struct AEncounterManager::FSpawnPlan
     FPartySnapshot Snapshot;
     TArray<FSnapshotResolvedBuild> SnapshotBuilds;
     TArray<FRunMonsterDefinition> Roster;
-    TArray<TStrongObjectPtr<USkillDefinitionDataAsset>> MonsterSkills;
+    TArray<TArray<TStrongObjectPtr<USkillDefinitionDataAsset>>> MonsterSkills;
     TArray<FVector> EnemyPositions;
     int32 NextParty = 0;
     int32 NextEnemy = 0;
@@ -397,7 +397,7 @@ void AEncounterManager::StartBackgroundPreparation(uint32 Generation)
                 for (const FRunMonsterDefinition& Monster : Roster)
                 {
                     Add(Monster.UnitClass);
-                    Add(Monster.Skill);
+                    for (const FSoftObjectPath& Path : Monster.SkillPaths()) Add(Path);
                 }
             }
             else for (const FSoftClassPath& Class : Target.Groups[GroupIndex].EnemyClasses) Add(Class);
@@ -925,14 +925,14 @@ bool AEncounterManager::PrepareSpawnPlan(UEncounterDefinitionDataAsset* Definiti
             TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills;
             if (!ResolvedRoster.IsEmpty())
             {
-                USkillDefinitionDataAsset* Skill = Cast<USkillDefinitionDataAsset>(ResolvedRoster[Index].Skill.TryLoad());
-                if (!IsValid(Skill))
+                if (!ResolvedRoster[Index].ResolveSkills(Skills, FlowMessage))
                 {
-                    FlowMessage = FText::FromString(TEXT("상대 몬스터의 스킬을 불러올 수 없습니다."));
-                    return RejectEncounterSpawn(FString::Printf(TEXT("monster %d has an invalid skill %s"), Index, *ResolvedRoster[Index].Skill.ToString()));
+                    return RejectEncounterSpawn(FString::Printf(TEXT("monster %d has invalid skills: %s"), Index, *FlowMessage.ToString()));
                 }
-                Plan.MonsterSkills.Emplace(Skill);
-                Skills.Add(Skill);
+                // Pin the entire ordered loadout across frames while spawning the encounter.
+                // 여러 프레임에 걸쳐 전투를 준비하는 동안 모든 장착 스킬을 순서대로 유지합니다.
+                auto& PinnedSkills = Plan.MonsterSkills.AddDefaulted_GetRef();
+                for (USkillDefinitionDataAsset* Skill : Skills) PinnedSkills.Emplace(Skill);
             }
             else Skills = Defaults->GetEquippedSkillDataAssets();
             if (PrefersFront(Skills, true)) PositionOrder.Add(Index);
@@ -1106,10 +1106,11 @@ bool AEncounterManager::SpawnEnemy(const FSpawnPlan& Plan, int32 Index, const FA
     }
     else if (!Plan.Roster.IsEmpty())
     {
-        // Spawn only the frozen stats and original skill asset, without rereading CSV or rerolling the monster.
-        // CSV 재조회나 몬스터 재추첨 없이 고정 능력치와 원본 스킬 에셋만 생성에 적용합니다.
+        // Spawn only the frozen stats and skill loadout, without rereading CSV or rerolling the monster.
+        // CSV 재조회나 몬스터 재추첨 없이 고정 능력치와 장착 스킬 목록만 생성에 적용합니다.
         const FRunMonsterDefinition& Monster = Plan.Roster[Index];
-        const TArray<TObjectPtr<USkillDefinitionDataAsset>> EnemySkills{Plan.MonsterSkills[Index].Get()};
+        TArray<TObjectPtr<USkillDefinitionDataAsset>> EnemySkills;
+        for (const auto& Skill : Plan.MonsterSkills[Index]) EnemySkills.Add(Skill.Get());
         if (!Unit->ConfigureProfession(Monster.MaxHP, Monster.MaxMP, EnemySkills, Monster.Speed))
         {
             FlowMessage = NSLOCTEXT("RunLevelDesign", "MonsterConfiguration", "저장된 몬스터 능력치와 원본 스킬을 적용하지 못했습니다.");

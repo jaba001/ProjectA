@@ -37,6 +37,25 @@ namespace
         return Skill && Skill->Kind != ECombatRoundSkillKind::Wait;
     }
 
+    // Match the basic and magic assets of the same monster, regardless of their equipped order.
+    // 장착 순서와 무관하게 같은 몬스터의 기본 공격과 마법이 한 쌍일 때만 교대합니다.
+    FName NextMonsterAttack(const FCombatRoundUnitView& Entry)
+    {
+        if (!Entry.bEnemy
+            || Entry.OwnerSlot != 0
+            || Entry.SkillIds.Num() != 2) return NAME_None;
+        for (int32 Index = 0; Index < 2; ++Index)
+        {
+            const FName Basic = Entry.SkillIds[Index];
+            FString MonsterId = Basic.ToString();
+            if (!MonsterId.RemoveFromStart(TEXT("SkillDefinitionDataAsset:DA_Monster_")) || MonsterId.IsEmpty()) continue;
+            const FName Magic = Entry.SkillIds[1 - Index];
+            if (Magic.ToString() != TEXT("SkillDefinitionDataAsset:DA_MonsterMagic_") + MonsterId) return NAME_None;
+            return Entry.LastReleasedSkillId == Basic ? Magic : Basic;
+        }
+        return NAME_None;
+    }
+
     FCombatRoundCommand BuildCommand(const FCombatRoundUnitView& Source, FName SkillId, const FCombatRoundUnitView& Target)
     {
         FCombatRoundCommand Command;
@@ -51,6 +70,7 @@ FCombatRoundCommand CombatAIPlanning::ChooseCommand(const FCombatRoundView& View
 {
     const FCombatRoundUnitView& Entry = View.Units[UnitIndex];
     FCombatRoundCommand Command = CombatRoundRules::MakeIdleCommand(Entry);
+    const FName PreferredAttack = NextMonsterAttack(Entry);
     // Try ordinary skills in authored order; retain the first legal fallback until all ordinary skills fail.
     // 일반 스킬을 작성 순서대로 검토하며 모두 사용할 수 없을 때를 위해 첫 유효 대체 행동을 보관합니다.
     for (FName SkillId : Entry.SkillIds)
@@ -77,7 +97,8 @@ FCombatRoundCommand CombatAIPlanning::ChooseCommand(const FCombatRoundView& View
             }
         }
         if (!View.Units.IsValidIndex(TargetIndex)) continue;
-        if (!Skill->EffectTags.HasTag(ProjectACombatTags::Skill_AI_Fallback)) return BestCommand;
+        if (SkillId == PreferredAttack) return BestCommand;
+        if (PreferredAttack.IsNone() && !Skill->EffectTags.HasTag(ProjectACombatTags::Skill_AI_Fallback)) return BestCommand;
         if (Command.SkillId.IsNone()) Command = BestCommand;
     }
     return Command;
@@ -543,6 +564,7 @@ FCombatRoundCommand CombatAIPlanning::ChooseAutoCommand(const FCombatRoundView& 
         }
         return Idle;
     }
+    const FName PreferredAttack = NextMonsterAttack(Entry);
     TArray<FAutoOption> Support;
     TArray<FAutoOption> Attack;
     TArray<FAutoOption> Fallback;
@@ -553,6 +575,13 @@ FCombatRoundCommand CombatAIPlanning::ChooseAutoCommand(const FCombatRoundView& 
         if (!IsPlannableSkill(Option.Skill) || IsHeldReaction(*Option.Skill)) continue;
         if (!ChooseTarget(View, State, UnitIndex, SkillId, *Option.Skill, Context, IsLegal, Option.Command, Option.TargetRatio, Option.Hits)) continue;
         Option.Remaining = Context.RemainingCharge ? Context.RemainingCharge(SkillId) : 0.0;
+        // Wait for the preferred legal attack, since using the other one spends the shared charge.
+        // 다른 기술을 쓰면 공용 충전량이 소모되므로 이번 공격이 유효하면 충전을 기다립니다.
+        if (SkillId == PreferredAttack)
+        {
+            bOutWaiting = Option.Remaining > 0.0;
+            return bOutWaiting ? Idle : Option.Command;
+        }
         if (Option.Skill->EffectTags.HasTag(ProjectACombatTags::Skill_AI_Fallback)) Fallback.Add(MoveTemp(Option));
         else if (IsSupportSkill(*Option.Skill)) Support.Add(MoveTemp(Option));
         else Attack.Add(MoveTemp(Option));

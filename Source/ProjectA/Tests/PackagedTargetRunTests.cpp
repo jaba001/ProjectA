@@ -1040,7 +1040,8 @@ namespace StandaloneEntry
             {
                 for (const FRunMonsterDefinition& Monster : Group.EnemyRoster)
                 {
-                    if (!IsReady(Monster.UnitClass) || !IsReady(Monster.Skill)) return false;
+                    if (!IsReady(Monster.UnitClass)) return false;
+                    for (const FSoftObjectPath& Skill : Monster.SkillPaths()) if (!IsReady(Skill)) return false;
                 }
             }
             for (const FRunWeaponSkillCandidate& Candidate : State.GetWeaponSkillRules().Candidates) if (!IsReady(Candidate.Skill)) return false;

@@ -241,11 +241,15 @@ void EncyclopediaCatalog::GetSkillPaths(TArray<FSoftObjectPath>& OutPaths)
     {
         for (const FRunMonsterDefinition& Entry : Monsters)
         {
-            if (Entry.Weight <= 0.f && Entry.Skill.GetLongPackageName().Contains(TEXT("/Skills/Monsters/"))) Hidden.Add(Entry.Skill);
+            if (Entry.Weight > 0.f) continue;
+            for (const FSoftObjectPath& Skill : Entry.SkillPaths())
+            {
+                if (Skill.GetLongPackageName().Contains(TEXT("/Skills/Monsters/"))) Hidden.Add(Skill);
+            }
         }
         for (const FRunMonsterDefinition& Entry : Monsters)
         {
-            if (Entry.Weight > 0.f) Hidden.Remove(Entry.Skill);
+            if (Entry.Weight > 0.f) for (const FSoftObjectPath& Skill : Entry.SkillPaths()) Hidden.Remove(Skill);
         }
     }
     FARFilter Filter;
@@ -588,17 +592,21 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
         for (const FRunMonsterDefinition& Entry : Monsters)
         {
             if (Entry.Weight <= 0.f) continue;
-            const FSoftObjectPath& SkillPath = Entry.Skill;
+            const TArray<FSoftObjectPath> Skills = Entry.SkillPaths();
             const FText Name = ProjectALocalization::AssetName(Entry.UnitClass, Entry.DisplayName);
             const FText Stats = FText::Format(NSLOCTEXT("Encyclopedia", "MonsterStatsMP", "기본 HP {0} · 속도 {1} · 최대 MP {2}\n실제 PvE HP·속도는 묶음과 선택한 난이도에 따라 달라집니다."),
                 FText::AsNumber(Entry.MaxHP),
                 FText::AsNumber(Entry.Speed),
                 FText::AsNumber(Entry.MaxMP));
             const int32 MonsterIndex = OutEntries.Num();
-            FEncyclopediaEntry& Monster = Add(OutEntries, EEncyclopediaCategory::Monsters, Name, Join({Stats, SkillDetails(SkillPath, Rules, bRulesLoaded)}));
+            TArray<FText> Details{Stats};
+            for (const FSoftObjectPath& Skill : Skills) Details.Add(SkillDetails(Skill, Rules, bRulesLoaded));
+            FEncyclopediaEntry& Monster = Add(OutEntries, EEncyclopediaCategory::Monsters, Name, Join(Details));
             Monster.MonsterId = Entry.MonsterId;
-            if (const int32* SkillIndex = DefinitionIndices.Find(SkillPath))
+            for (const FSoftObjectPath& SkillPath : Skills)
             {
+                const int32* SkillIndex = DefinitionIndices.Find(SkillPath);
+                if (!SkillIndex) continue;
                 FEncyclopediaEntry& Attack = OutEntries[*SkillIndex];
                 Attack.Summary = FText::FromString(TEXT("몬스터 스킬"));
                 Attack.MonsterId = Monster.MonsterId;

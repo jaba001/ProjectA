@@ -495,6 +495,88 @@ namespace CombatRoundTests
     }
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMonsterRosterBattleTest, "ProjectA.Combat.Round.MonsterRosterAttacks", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMonsterRosterBattleTest::RunTest(const FString& Parameters)
+{
+    TArray<FRunMonsterDefinition> Catalog;
+    if (!TestTrue(TEXT("몬스터 전투 목록"), RunLevelDesign::LoadMonsterCatalog(Catalog))) return false;
+    TGuardValue<float> Intro(GetMutableDefault<UProjectAAutoBattleSettings>()->IntroSeconds, 0.f);
+    int32 Tested = 0;
+    for (const FRunMonsterDefinition& Monster : Catalog)
+    {
+        if (Monster.Weight <= 0.f) continue;
+        const FString Name = Monster.MonsterId.ToString();
+        TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills;
+        FText Error;
+        if (!TestTrue(Name + TEXT(" 스킬 해석"), Monster.ResolveSkills(Skills, Error))) continue;
+        CombatRoundTests::FFixture Fixture;
+        Fixture.UseAutoBattle();
+        Fixture.EnemyClass = Monster.UnitClass.TryLoadClass<AUnitBase>();
+        if (!TestNotNull(Name, Fixture.EnemyClass.Get())) continue;
+        FCombatRoundSkill Wait = Fixture.WaitDefinition();
+        if (!TestTrue(Name + TEXT(" 전투 시작"), Fixture.Initialize(1, Monster.Speed, nullptr, FIntPoint(0, 3), 1, &Wait, 10.f, false, true))) continue;
+        Fixture.World->InitializeActorsForPlay(FURL(), false);
+        AUnitBase* Enemy = Fixture.Enemies[0];
+        AUnitBase* Target = Fixture.Humans[0];
+        if (!TestTrue(Name + TEXT(" 원본 장착 순서"), Enemy->GetEquippedSkillDataAssets() == Skills)) continue;
+        USkeletalMeshComponent* Body = Enemy->GetMesh();
+        if (!TestNotNull(Name + TEXT(" 애니메이션 인스턴스"), Body->GetAnimInstance())) continue;
+        Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+        Target->GetAttributeSet()->SetMaxHP(500.f);
+        Target->GetAttributeSet()->SetHP(500.f);
+        const FVector Start = Enemy->GetActorLocation();
+        const FCombatReport& Report = Fixture.Round->GetCombatReport();
+        int32 Frame = 0;
+        // Count only direct damage attributed to the chosen skill before exhaustion can affect the target.
+        // 탈진이 발생하기 전에 선택한 스킬이 적에게 직접 준 피해만 셉니다.
+        for (int32 Turn = 0; Turn < 2; ++Turn)
+        {
+            FCombatRoundSkill Attack;
+            if (!TestTrue(Name + TEXT(" 전투 스킬"), Skills[Turn % Skills.Num()]->ResolveRoundSkill(Attack, Error))) break;
+            const FString Action = Attack.Name.ToString();
+            const auto CountHits = [&Report, &Action]()
+            {
+                int32 Hits = 0;
+                for (const FCombatReportLine& Line : Report.Lines)
+                {
+                    if (Line.Source != 1 || Line.Target != 0) continue;
+                    if (Line.Kind != ECombatReportKind::Damage || Line.Amount <= 0.f) continue;
+                    if (Line.Action == Action) Hits += Line.Count;
+                }
+                return Hits;
+            };
+            const int32 Before = CountHits();
+            const float HP = Target->GetAttributeSet()->GetHP();
+            bool bAnimated = false;
+            bool bShot = false;
+            while (Frame < 1499 && Fixture.Round->IsRoundSessionActive())
+            {
+                ++Frame;
+                Body->TickAnimation(0.01f, false);
+                Body->RefreshBoneTransforms();
+                Fixture.Round->Tick(0.01f);
+                bAnimated |= Body->GetAnimInstance()->Montage_GetPosition(Attack.CastMontage) > 0.f;
+                bShot |= Fixture.Round->GetView().PendingProjectiles > 0;
+                if (CountHits() > Before) break;
+            }
+            const float Damage = HP - Target->GetAttributeSet()->GetHP();
+            const bool bCharge = CombatSkillExecution::IsChargeThrough(Attack);
+            const bool bMoved = FVector::Dist2D(Enemy->GetActorLocation(), Start) > 1.f;
+            const FString Label = Name + TEXT(" ") + Action;
+            TestTrue(Label + TEXT(" 공격 동작"), bCharge ? bMoved : bAnimated);
+            if (Attack.Kind == ECombatRoundSkillKind::Projectile) TestTrue(Label + TEXT(" 발사"), bShot);
+            TestTrue(Label + TEXT(" 피해 확인"), Damage > 0.f && CountHits() > Before);
+            AddInfo(FString::Printf(TEXT("MONSTER_HIT|%s|%d|%s|%.2f|%.2f|%d|%d"), *Name, Turn + 1, *Action, Frame * 0.01f, Damage, bAnimated, bShot));
+            if (CountHits() == Before) break;
+        }
+        ++Tested;
+    }
+    return TestTrue(TEXT("출전 몬스터 전원 검사"), Tested > 0 && Tested == Catalog.FilterByPredicate([](const FRunMonsterDefinition& Monster) { return Monster.Weight > 0.f; }).Num());
+}
+
+
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMonsterWeaponAttackTest, "ProjectA.Combat.Round.MonsterWeaponAttacks", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FMonsterWeaponAttackTest::RunTest(const FString& Parameters)
@@ -639,7 +721,7 @@ bool FMonsterVampireProjectileTest::RunTest(const FString& Parameters)
     const FVector Start = Enemy->GetActorLocation();
     const auto& Loadout = Enemy->GetEquippedSkillDataAssets();
     FCombatRoundSkill Spell;
-    if (!TestTrue(TEXT("흡혈귀 전용 주문을 해석한다"), Loadout.Num() == 1
+    if (!TestTrue(TEXT("흡혈귀 전용 주문을 해석한다"), Loadout.Num() == 2
         && Loadout[0]
         && Loadout[0]->ResolveRoundSkill(Spell, Fixture.Error))) return false;
     TestTrue(TEXT("장비나 MP 없이 쓰는 원거리 마법"), Spell.Kind == ECombatRoundSkillKind::Projectile

@@ -24,7 +24,8 @@ namespace
 
         virtual bool ShouldSkipProperty(const FProperty* Property) const override
         {
-            return (bSkipMinimumProperty && Property->GetFName() == TEXT("MinimumEnemyCount")) || FObjectAndNameAsStringProxyArchive::ShouldSkipProperty(Property);
+            if (bSkipMinimumProperty && (Property->GetFName() == TEXT("MinimumEnemyCount") || Property->GetFName() == TEXT("ExtraSkill"))) return true;
+            return FObjectAndNameAsStringProxyArchive::ShouldSkipProperty(Property);
         }
 
     private:
@@ -330,6 +331,46 @@ bool FRunLevelDesignSelectionTest::RunTest(const FString& Parameters)
     }
     TestTrue(TEXT("Distinct fixed seeds affect selection rather than being stored as unused metadata"), bSeedChangesRoster);
     return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunMonsterSkillSlotsTest, "ProjectA.Run.LevelDesign.MonsterSkillSlots", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunMonsterSkillSlotsTest::RunTest(const FString& Parameters)
+{
+    FLevelDesignCsvFixture Fixture;
+    FText Error;
+    const FString Attack = TEXT("/Game/User_JeHoon/Validation/T12/DA_Attack.DA_Attack");
+    const FString Spell = TEXT("/Game/User_JeHoon/Validation/T12/DA_Spell.DA_Spell");
+    const FString Pair = Attack + TEXT("|") + Spell;
+    FRunTargetState Single = Fixture.EmptyTarget();
+    if (!TestTrue(TEXT("기본 공격만 있는 기존 표를 읽는다"), Fixture.Load(Single, 4, 92, Error))) return false;
+    TestEqual(TEXT("기존 편성에는 기본 공격만 있다"), Single.Groups[0].EnemyRoster[0].SkillPaths().Num(), 1);
+    const TArray<FString> InvalidCells{Attack + TEXT("|"), TEXT("|") + Spell, Pair + TEXT("|") + Spell, Attack + TEXT("|") + Attack, Attack + TEXT("|None")};
+    for (const FString& Cell : InvalidCells)
+    {
+        FLevelDesignCsvFixture Invalid = Fixture;
+        Invalid.Stats.ReplaceInline(*Attack, *Cell);
+        FRunTargetState Candidate = Fixture.EmptyTarget();
+        TestFalse(TEXT("빈칸, 중복, 세 번째 스킬과 잘못된 경로를 거부한다"), Invalid.Load(Candidate, 4, 92, Error));
+        TestTrue(TEXT("잘못된 스킬은 부분 반영하지 않는다"), SameLevelDesignTarget(Candidate, Fixture.EmptyTarget()));
+    }
+    Fixture.Stats.ReplaceInline(*Attack, *Pair);
+    TStrongObjectPtr<URunSaveGame> Save(NewObject<URunSaveGame>());
+    Save->TargetRun = Fixture.EmptyTarget();
+    if (!TestTrue(TEXT("기본 공격과 주문을 함께 고정한다"), Fixture.Load(Save->TargetRun, 4, 92, Error))) return false;
+    TArray<uint8> Bytes;
+    if (!TestTrue(TEXT("스킬 두 개를 저장한다"), UGameplayStatics::SaveGameToMemory(Save.Get(), Bytes))) return false;
+    TStrongObjectPtr<URunSaveGame> Restored(Cast<URunSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes)));
+    if (!TestTrue(TEXT("스킬 두 개를 원본 표 없이 복원한다"), Restored.IsValid() && RunLevelDesign::Validate(Restored->TargetRun, Error))) return false;
+    const TArray<FSoftObjectPath> Expected{FSoftObjectPath(Attack), FSoftObjectPath(Spell)};
+    for (int32 Index = 0; Index < Single.Groups.Num(); ++Index)
+    {
+        const FTargetRunGroup& Group = Restored->TargetRun.Groups[Index];
+        TestTrue(TEXT("스킬 추가로 시드별 편성이 바뀌지 않는다"), Group.EnemyClasses == Single.Groups[Index].EnemyClasses);
+        for (const FRunMonsterDefinition& Monster : Group.EnemyRoster) TestTrue(TEXT("기본 공격 다음에 주문을 유지한다"), Monster.SkillPaths() == Expected);
+    }
+    Restored->TargetRun.Groups[0].EnemyRoster[0].ExtraSkill.Reset();
+    return TestFalse(TEXT("고정된 주문이 사라진 편성은 거부한다"), RunLevelDesign::Validate(Restored->TargetRun, Error));
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunLevelDesignSavedStateTest, "ProjectA.Run.LevelDesign.FrozenSerializationLegacyAndTampering", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

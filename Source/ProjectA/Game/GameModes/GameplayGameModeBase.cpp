@@ -54,17 +54,21 @@ namespace
             }
         }
         const FRunTargetState& Target = Run.GetTargetRunState();
+        const auto CollectMonsterSkills = [&Skills](const TArray<FRunMonsterDefinition>& Roster)
+        {
+            for (const FRunMonsterDefinition& Monster : Roster)
+            {
+                for (const FSoftObjectPath& Path : Monster.SkillPaths()) Skills.AddUnique(Path);
+            }
+        };
         if (Target.LevelDesign.QuestVersion != 0)
         {
             TArray<FRunPveDifficultyOffer> Offers;
             FText OfferError;
             if (!RunPveDifficulty::BuildOffers(Target, 0, Offers, OfferError)) return nullptr;
-            for (const FRunPveDifficultyOffer& Offer : Offers)
-            {
-                for (const FRunMonsterDefinition& Monster : Offer.EnemyRoster) Skills.AddUnique(Monster.Skill);
-            }
+            for (const FRunPveDifficultyOffer& Offer : Offers) CollectMonsterSkills(Offer.EnemyRoster);
         }
-        else for (const FRunMonsterDefinition& Monster : Target.Groups[0].EnemyRoster) Skills.AddUnique(Monster.Skill);
+        else CollectMonsterSkills(Target.Groups[0].EnemyRoster);
         TArray<FSoftObjectPath> Effects;
         for (const FSoftObjectPath& Path : Skills)
         {

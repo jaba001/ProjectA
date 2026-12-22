@@ -67,6 +67,22 @@ namespace
         return ProjectATextValidation::IsPrintableText(Value, 1024, true) && GameplayTagCandidateSelection::ParseTagList(Value, OutTags);
     }
 
+    bool ParseMonsterSkills(const FString& Value, FRunMonsterDefinition& Monster)
+    {
+        TArray<FString> Paths;
+        Value.ParseIntoArray(Paths, TEXT("|"), false);
+        if (Paths.IsEmpty() || Paths.Num() > 2) return false;
+        for (const FString& Path : Paths)
+        {
+            if (!Path.StartsWith(TEXT("/Game/")) || !FPackageName::IsValidObjectPath(Path)) return false;
+            const FSoftObjectPath SkillPath(Path);
+            if (!ValidPath(SkillPath, false)) return false;
+            if (Monster.Skill.IsNull()) Monster.Skill = SkillPath;
+            else Monster.ExtraSkill = SkillPath;
+        }
+        return Monster.Skill != Monster.ExtraSkill;
+    }
+
     bool ValidQuery(const FGameplayTagQuery& Query)
     {
         for (const FGameplayTag Tag : Query.GetGameplayTagArray()) if (!Tag.IsValid()) return false;
@@ -233,6 +249,8 @@ namespace
                 || !ProjectATextValidation::IsPrintableText(Monster.DisplayName.ToString(), 128)
                 || !ValidPath(Monster.UnitClass, true)
                 || !ValidPath(Monster.Skill, false)
+                || (!Monster.ExtraSkill.IsNull() && !ValidPath(Monster.ExtraSkill, false))
+                || Monster.Skill == Monster.ExtraSkill
                 || !Monster.Tags.HasTag(TAG_LevelMonster)
                 || !UnitDataRules::IsValidMaxHP(Monster.MaxHP)
                 || !UnitDataRules::IsValidMP(Monster.MaxMP, 0)
@@ -355,7 +373,11 @@ namespace
             Monster.MonsterId = FName(Row[RunLevelDesign::MonsterStatsColumn::Id]);
             Monster.DisplayName = FText::FromString(Row[RunLevelDesign::MonsterStatsColumn::Name]);
             Monster.UnitClass = FSoftClassPath(Row[RunLevelDesign::MonsterStatsColumn::UnitClass]);
-            Monster.Skill = FSoftObjectPath(Row[RunLevelDesign::MonsterStatsColumn::Skill]);
+            if (!ParseMonsterSkills(Row[RunLevelDesign::MonsterStatsColumn::Skill], Monster))
+            {
+                OutError = FText::Format(NSLOCTEXT("RunLevelDesign", "InvalidSkillPaths", "몬스터 {0}의 기본 공격과 선택 스킬 경로를 확인하세요."), Monster.DisplayName);
+                return false;
+            }
             if (!ParseTags(Row[RunLevelDesign::MonsterStatsColumn::Tags], Monster.Tags)) return false;
             const auto RejectNumber = [&](int32 Column)
             {
@@ -468,6 +490,22 @@ namespace
     }
 }
 
+TArray<FSoftObjectPath> FRunMonsterDefinition::SkillPaths() const
+{
+    TArray<FSoftObjectPath> Paths{Skill};
+    if (!ExtraSkill.IsNull()) Paths.Add(ExtraSkill);
+    return Paths;
+}
+
+bool FRunMonsterDefinition::ResolveSkills(TArray<TObjectPtr<USkillDefinitionDataAsset>>& OutSkills, FText& OutError) const
+{
+    TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills;
+    for (const FSoftObjectPath& Path : SkillPaths()) Skills.Add(Cast<USkillDefinitionDataAsset>(Path.TryLoad()));
+    if (!UnitDataRules::ValidateSkills(Skills, true, OutError)) return false;
+    OutSkills = MoveTemp(Skills);
+    return true;
+}
+
 TConstArrayView<const TCHAR*> RunLevelDesign::GetMonsterStatsHeaders()
 {
     static const TCHAR* const Headers[] =
@@ -504,11 +542,10 @@ bool RunLevelDesign::Load(FRunTargetState& State, int32 PartySize, FText& OutErr
     {
         if (Monster.Weight <= 0.f) continue;
         UClass* Class = Monster.UnitClass.TryLoadClass<AEnemyUnit>();
-        USkillDefinitionDataAsset* Skill = Cast<USkillDefinitionDataAsset>(Monster.Skill.TryLoad());
         OutError = NSLOCTEXT("RunLevelDesign", "MissingContent", "몬스터 클래스 또는 원본 공격 스킬을 불러올 수 없습니다.");
-        if (!Class || Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists) || !Skill) return false;
-        const TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills = {Skill};
-        if (!UnitDataRules::ValidateSkills(Skills, true, OutError)) return false;
+        if (!Class || Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists)) return false;
+        TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills;
+        if (!Monster.ResolveSkills(Skills, OutError)) return false;
     }
     // Draw the seed only after every input and possible scaled candidate has passed validation.
     // 모든 입력과 선택 가능한 배율 적용 후보를 검증한 뒤에만 최초 시드를 추첨합니다.

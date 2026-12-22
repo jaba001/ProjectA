@@ -149,6 +149,8 @@ namespace RunPveDifficultyInternal
                 || !Monster.UnitClass.IsValid()
                 || Monster.UnitClass != Group.EnemyClasses[Index]
                 || !Monster.Skill.IsValid()
+                || (!Monster.ExtraSkill.IsNull() && !Monster.ExtraSkill.IsValid())
+                || Monster.Skill == Monster.ExtraSkill
                 || !UnitDataRules::IsValidMaxHP(Monster.MaxHP)
                 || !UnitDataRules::IsValidSpeed(Monster.Speed)
                 || !UnitDataRules::IsValidMP(Monster.MaxMP, 0)) return false;

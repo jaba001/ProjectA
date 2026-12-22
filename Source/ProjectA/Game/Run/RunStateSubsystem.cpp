@@ -594,7 +594,10 @@ void URunStateSubsystem::RetainValidationAssets()
     for (const FTargetRunGroup& Group : TargetRun.Groups)
     {
         for (const FSoftClassPath& Class : Group.EnemyClasses) Retain(Class);
-        for (const FRunMonsterDefinition& Monster : Group.EnemyRoster) Retain(Monster.Skill);
+        for (const FRunMonsterDefinition& Monster : Group.EnemyRoster)
+        {
+            for (const FSoftObjectPath& Path : Monster.SkillPaths()) Retain(Path);
+        }
     }
     for (const FRunWeaponSkillCandidate& Candidate : WeaponSkillRules.Candidates) Retain(Candidate.Skill);
     // Equipped skills granted by item tags can fall outside the weapon roll pool.

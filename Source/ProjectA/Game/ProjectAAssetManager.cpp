@@ -140,7 +140,8 @@ void UProjectAAssetManager::ModifyCook(TConstArrayView<const ITargetPlatform*> T
     }
     for (const FRunMonsterDefinition& Monster : Monsters.LevelDesign.Catalog)
     {
-        const FName Packages[] = {Monster.UnitClass.GetLongPackageFName(), Monster.Skill.GetLongPackageFName()};
+        TArray<FName> Packages{Monster.UnitClass.GetLongPackageFName()};
+        for (const FSoftObjectPath& Path : Monster.SkillPaths()) Packages.Add(Path.GetLongPackageFName());
         for (const FName Package : Packages)
         {
             if (PackagesToNeverCook.Contains(Package) || !FPackageName::DoesPackageExist(Package.ToString()))

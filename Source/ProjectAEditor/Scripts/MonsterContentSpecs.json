@@ -349,6 +349,12 @@
     },
     {
       "id": "Golem",
+      "magic": {
+        "skill_name": "대지 융기",
+        "skill_description": "전방 직선 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+        "windup": 0.3
+      },
       "name": "바위 골렘",
       "source_pack": "Fantasy Characters (Pack)",
       "mesh": "/Game/Fantasy_Pack/Characters/Golem/Mesh/SK_Golem",
@@ -916,6 +922,12 @@
     },
     {
       "id": "FrostGolem",
+      "magic": {
+        "skill_name": "빙정 폭풍",
+        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_Blizzard",
+        "windup": 0.3
+      },
       "name": "빙정 골렘",
       "source_pack": "Fantasy Characters (Pack)",
       "mesh": "/Game/Fantasy_Pack/Characters/Golem/Mesh/SK_Golem",
@@ -942,6 +954,12 @@
     },
     {
       "id": "MagmaGolem",
+      "magic": {
+        "skill_name": "화산 분출",
+        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_LavaBurst",
+        "windup": 0.3
+      },
       "name": "용암 골렘",
       "source_pack": "Fantasy Characters (Pack)",
       "mesh": "/Game/Fantasy_Pack/Characters/Golem/Mesh/SK_Golem",
@@ -1436,6 +1454,13 @@
     },
     {
       "id": "TreeEnt",
+      "magic": {
+        "skill_name": "세계수의 가시",
+        "skill_description": "전방 직선 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_BrambleTusk",
+        "windup": 0.58,
+        "sequence": "/Game/PackOfTreeEnts/TreeEntOak/Animations/UE5/Anim_CastToTargetRelease"
+      },
       "portrait": {
         "zoom": 1.0,
         "center_x": 0.49,
@@ -1461,6 +1486,13 @@
     },
     {
       "id": "Dragon",
+      "magic": {
+        "skill_name": "악몽의 안개",
+        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_PoisonCarousel",
+        "windup": 1.4,
+        "sequence": "/Game/FourEvilDragonsHP/Animations/DragonTheNightmare/ScreamAnim"
+      },
       "portrait": {
         "zoom": 1.1,
         "center_x": 0.55,
@@ -1486,6 +1518,12 @@
     },
     {
       "id": "Vampire",
+      "magic": {
+        "skill_name": "핏빛 송곳니",
+        "skill_description": "전방 직선 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_FeudFang",
+        "windup": 0.67
+      },
       "portrait": {
         "zoom": 0.83,
         "center_x": 0.45,
@@ -1550,6 +1588,13 @@
     },
     {
       "id": "AshEnt",
+      "magic": {
+        "skill_name": "얽히는 가지",
+        "skill_description": "선택한 적부터 최근접 미타격 적 순서로 첫 대상을 포함해 최대 4명에게 연쇄합니다. 점프 거리 600cm, 간격 0.4초. 첫 피해 25, 점프마다 피해 20% 감소.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/___LinkChainVFX/DA_DrGame_LinkChainVFX_Link_Bramble",
+        "windup": 0.58,
+        "sequence": "/Game/PackOfTreeEnts/TreeEntAsh/Animations/UE5/Anim_CastToTargetRelease"
+      },
       "portrait": {"zoom": 1.0, "center_x": 0.49, "center_y": 0.53},
       "name": "물푸레나무 정령",
       "source_pack": "Pack of Tree Ents",
@@ -1573,6 +1618,13 @@
     },
     {
       "id": "BirchEnt",
+      "magic": {
+        "skill_name": "서릿빛 꽃망울",
+        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_CrystalFlower",
+        "windup": 0.58,
+        "sequence": "/Game/PackOfTreeEnts/TreeEntBirch/Animations/UE5/Anim_CastToTargetRelease"
+      },
       "portrait": {"zoom": 1.0, "center_x": 0.49, "center_y": 0.53},
       "name": "자작나무 정령",
       "source_pack": "Pack of Tree Ents",
@@ -1596,6 +1648,13 @@
     },
     {
       "id": "SpruceEnt",
+      "magic": {
+        "skill_name": "수풀의 덫",
+        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_PoisonCannibalPlant",
+        "windup": 0.58,
+        "sequence": "/Game/PackOfTreeEnts/TreeEntSpruce/Animations/Anim_CastToTargetRelease"
+      },
       "portrait": {"zoom": 1.0, "center_x": 0.49, "center_y": 0.53},
       "name": "가문비나무 정령",
       "source_pack": "Pack of Tree Ents",
@@ -1619,6 +1678,13 @@
     },
     {
       "id": "TerrorDragon",
+      "magic": {
+        "skill_name": "공포의 화염 숨결",
+        "skill_description": "전방 직선 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_Line_Lava",
+        "windup": 1.28,
+        "sequence": "/Game/FourEvilDragonsHP/Animations/DragonTheTerrorBringer/AttackFlameAnim"
+      },
       "portrait": {"zoom": 0.76, "center_x": 0.52, "center_y": 0.66},
       "name": "공포의 용",
       "source_pack": "Four Evil Dragons HP",
@@ -1642,6 +1708,13 @@
     },
     {
       "id": "UsurperDragon",
+      "magic": {
+        "skill_name": "찬탈자의 연쇄 화염",
+        "skill_description": "선택한 적부터 최근접 미타격 적 순서로 첫 대상을 포함해 최대 4명에게 연쇄합니다. 점프 거리 600cm, 간격 0.4초. 첫 피해 25, 점프마다 피해 20% 감소.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/___LinkChainVFX/DA_DrGame_LinkChainVFX_Link_Fire",
+        "windup": 1.33,
+        "sequence": "/Game/FourEvilDragonsHP/Animations/DragonTheUsurper/AttackFlameAnim"
+      },
       "portrait": {"zoom": 0.98, "center_x": 0.47, "center_y": 0.6},
       "name": "찬탈의 용",
       "source_pack": "Four Evil Dragons HP",
@@ -1665,6 +1738,13 @@
     },
     {
       "id": "SoulEaterDragon",
+      "magic": {
+        "skill_name": "영혼을 삼키는 불길",
+        "skill_description": "선택한 적부터 최근접 미타격 적 순서로 첫 대상을 포함해 최대 4명에게 연쇄합니다. 점프 거리 600cm, 간격 0.4초. 첫 피해 25, 점프마다 피해 20% 감소.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/___LinkChainVFX/DA_DrGame_LinkChainVFX_Link_Magic",
+        "windup": 0.57,
+        "sequence": "/Game/FourEvilDragonsHP/Animations/DragonTheSoulEater/AttackFireBallAnim"
+      },
       "portrait": {"zoom": 1.02, "center_x": 0.52, "center_y": 0.64},
       "name": "혼을 삼키는 용",
       "source_pack": "Four Evil Dragons HP",
@@ -1688,6 +1768,12 @@
     },
     {
       "id": "Whisper",
+      "magic": {
+        "skill_name": "망령의 속삭임",
+        "skill_description": "선택한 적부터 최근접 미타격 적 순서로 첫 대상을 포함해 최대 4명에게 연쇄합니다. 점프 거리 600cm, 간격 0.4초. 첫 피해 25, 점프마다 피해 20% 감소.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/___LinkChainVFX/DA_DrGame_LinkChainVFX_Link_Magic",
+        "windup": 0.7
+      },
       "portrait": {"zoom": 0.89, "center_x": 0.49, "center_y": 0.52},
       "name": "속삭이는 망령",
       "source_pack": "Whisper",
@@ -1909,6 +1995,12 @@
     },
     {
       "id": "EmberGolem",
+      "magic": {
+        "skill_name": "불씨 개화",
+        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_LavaLotus",
+        "windup": 1.1
+      },
       "portrait": {"zoom": 0.86, "center_x": 0.5, "center_y": 0.52},
       "name": "불씨 골렘",
       "source_pack": "Infinity Blade: Adversaries",
@@ -2030,6 +2122,12 @@
     },
     {
       "id": "HexGrunt",
+      "magic": {
+        "skill_name": "독무의 저주",
+        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_PoisonCarousel",
+        "windup": 0.57
+      },
       "portrait": {"zoom": 1.13, "center_x": 0.5, "center_y": 0.71},
       "name": "꼬마 주술사",
       "source_pack": "Infinity Blade: Adversaries",
@@ -2065,6 +2163,12 @@
     },
     {
       "id": "AvalancheGrunt",
+      "magic": {
+        "skill_name": "눈사태의 우박",
+        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_Hail",
+        "windup": 0.57
+      },
       "portrait": {"zoom": 1.05, "center_x": 0.5, "center_y": 0.7},
       "name": "눈사태 주술사",
       "source_pack": "Infinity Blade: Adversaries",
@@ -2101,6 +2205,12 @@
     },
     {
       "id": "GlacierGrunt",
+      "magic": {
+        "skill_name": "빙하의 관통",
+        "skill_description": "전방 직선 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_IceSpike",
+        "windup": 0.57
+      },
       "portrait": {"zoom": 1.05, "center_x": 0.5, "center_y": 0.7},
       "name": "빙하 주술사",
       "source_pack": "Infinity Blade: Adversaries",
@@ -2137,6 +2247,12 @@
     },
     {
       "id": "WardGrunt",
+      "magic": {
+        "skill_name": "서리꽃 결계",
+        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_CrystalFlower",
+        "windup": 0.57
+      },
       "portrait": {"zoom": 1.05, "center_x": 0.5, "center_y": 0.7},
       "name": "수호 주술사",
       "source_pack": "Infinity Blade: Adversaries",
@@ -2173,6 +2289,12 @@
     },
     {
       "id": "ScudGrunt",
+      "magic": {
+        "skill_name": "돌풍과 뇌전",
+        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_LightningHoop",
+        "windup": 0.57
+      },
       "portrait": {"zoom": 0.96, "center_x": 0.51, "center_y": 0.75},
       "name": "질풍 주술사",
       "source_pack": "Infinity Blade: Adversaries",
@@ -2256,6 +2378,12 @@
     },
     {
       "id": "BarkGiant",
+      "magic": {
+        "skill_name": "가시뿌리 쇄도",
+        "skill_description": "전방 직선 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_BrambleTusk",
+        "windup": 0.4
+      },
       "portrait": {"zoom": 0.92, "center_x": 0.5, "center_y": 0.52},
       "name": "가시껍질 나무 거인",
       "source_pack": "Wood Monster",
@@ -2282,6 +2410,12 @@
     },
     {
       "id": "CragGolem",
+      "magic": {
+        "skill_name": "바위 가시",
+        "skill_description": "전방 직선 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+        "windup": 0.4
+      },
       "portrait": {"zoom": 0.87, "center_x": 0.5, "center_y": 0.51},
       "name": "균열 바위 거인",
       "source_pack": "Stone Golem",
@@ -2466,6 +2600,13 @@
     },
     {
       "id": "MountainDragon",
+      "magic": {
+        "skill_name": "산맥의 불벼락",
+        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_Meteoroid_lite",
+        "windup": 0.53,
+        "sequence": "/Game/QuadrapedCreatures/MountainDragon/Animations/ANIM_MOUNTAIN_DRAGON_spitFireBall"
+      },
       "portrait": {"zoom": 1.46, "center_x": 0.58, "center_y": 0.638},
       "name": "산맥의 비룡",
       "source_pack": "Quadruped Fantasy Creatures",
@@ -2917,6 +3058,13 @@
     },
     {
       "id": "Lich",
+      "magic": {
+        "skill_name": "망자 연쇄",
+        "skill_description": "선택한 적부터 최근접 미타격 적 순서로 첫 대상을 포함해 최대 4명에게 연쇄합니다. 점프 거리 600cm, 간격 0.4초. 첫 피해 25, 점프마다 피해 20% 감소.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/___LinkChainVFX/DA_DrGame_LinkChainVFX_Link_Magic",
+        "windup": 1,
+        "sequence": "/Game/UndeadPack/Lich/Animations/Anim_Call"
+      },
       "portrait": {"zoom": 0.84, "center_x": 0.5, "center_y": 0.53},
       "name": "고대 리치",
       "source_pack": "Undead Pack",
@@ -3510,6 +3658,12 @@
     },
     {
       "id": "BrassSorceress",
+      "magic": {
+        "skill_name": "장막의 번개",
+        "skill_description": "선택한 적부터 최근접 미타격 적 순서로 첫 대상을 포함해 최대 4명에게 연쇄합니다. 점프 거리 600cm, 간격 0.4초. 첫 피해 25, 점프마다 피해 20% 감소.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/___LinkChainVFX/DA_DrGame_LinkChainVFX_Link_Energy",
+        "windup": 0.47
+      },
       "portrait": {"zoom": 0.78, "center_x": 0.48, "center_y": 0.59},
       "name": "푸른 장막의 마녀",
       "source_pack": "City of Brass: Enemies",
@@ -3604,6 +3758,13 @@
     },
     {
       "id": "GoblinWizard",
+      "magic": {
+        "skill_name": "식인 덩굴 소환",
+        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_PoisonCannibalPlant",
+        "windup": 1.63,
+        "sequence": "/Game/Goblin/Animation/Anim_Goblin_Wizard_attack_01"
+      },
       "portrait": {"zoom": 0.445, "center_x": 0.51, "center_y": 0.1},
       "name": "고블린 마법사",
       "source_pack": "Goblin warrior. Modular",
@@ -3965,6 +4126,13 @@
     },
     {
       "id": "IceCommander",
+      "magic": {
+        "skill_name": "빙벽 파열",
+        "skill_description": "전방 직선 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_IceSpike",
+        "windup": 1.9,
+        "sequence": "/Game/InfinityBladeAdversaries/Enemy/Enemy_Frost_Giant/Enemy_Frost_Giant_All_Animation/ExoGame_FrostGiant_Trap_Magic"
+      },
       "portrait": {"zoom": 0.902, "center_x": 0.532, "center_y": 0.558},
       "name": "서리거인 대장",
       "source_pack": "Infinity Blade: Adversaries",
@@ -3992,6 +4160,12 @@
     },
     {
       "id": "IceOracle",
+      "magic": {
+        "skill_name": "서리거인의 눈보라",
+        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_Blizzard",
+        "windup": 0.96
+      },
       "portrait": {"zoom": 0.87, "center_x": 0.54, "center_y": 0.582},
       "name": "서리거인 주술사",
       "source_pack": "Infinity Blade: Adversaries",
@@ -4022,6 +4196,12 @@
     },
     {
       "id": "IceArtillery",
+      "magic": {
+        "skill_name": "빙하 폭격",
+        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_Hail",
+        "windup": 0.83
+      },
       "portrait": {"zoom": 0.917, "center_x": 0.524, "center_y": 0.562},
       "name": "서리거인 포격수",
       "source_pack": "Infinity Blade: Adversaries",
@@ -4162,6 +4342,12 @@
     },
     {
       "id": "ElementalTitan",
+      "magic": {
+        "skill_name": "빙갑의 소용돌이",
+        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_IceSpiral",
+        "windup": 0.73
+      },
       "portrait": {"zoom": 0.869, "center_x": 0.504, "center_y": 0.51, "exposure": 10.85},
       "name": "정령 기갑대장",
       "source_pack": "Infinity Blade: Adversaries",
@@ -4186,6 +4372,12 @@
     },
     {
       "id": "ElementalSentry",
+      "magic": {
+        "skill_name": "불꽃 정령의 분출",
+        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_LavaBurst",
+        "windup": 0.67
+      },
       "portrait": {"zoom": 1.219, "center_x": 0.57, "center_y": 0.506, "exposure": 10.85},
       "name": "정령 기갑병",
       "source_pack": "Infinity Blade: Adversaries",
@@ -4243,6 +4435,12 @@
     },
     {
       "id": "ForgeKing",
+      "magic": {
+        "skill_name": "용광로의 운석",
+        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_Meteoroid_lite",
+        "windup": 1.04
+      },
       "portrait": {"zoom": 0.862, "center_x": 0.528, "center_y": 0.419, "exposure": 10.85},
       "name": "대장간의 왕",
       "source_pack": "Infinity Blade: Adversaries",
@@ -4315,6 +4513,12 @@
     },
     {
       "id": "Taskmaster",
+      "magic": {
+        "skill_name": "옮겨붙는 등불",
+        "skill_description": "선택한 적부터 최근접 미타격 적 순서로 첫 대상을 포함해 최대 4명에게 연쇄합니다. 점프 거리 600cm, 간격 0.4초. 첫 피해 25, 점프마다 피해 20% 감소.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/___LinkChainVFX/DA_DrGame_LinkChainVFX_Link_Fire",
+        "windup": 0.83
+      },
       "portrait": {"zoom": 0.931, "center_x": 0.492, "center_y": 0.482, "exposure": 10.85},
       "name": "등불 감독관",
       "source_pack": "Infinity Blade: Adversaries",
@@ -4470,6 +4674,12 @@
     },
     {
       "id": "SkySpark",
+      "magic": {
+        "skill_name": "푸른 불꽃의 서리",
+        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_IceSprout",
+        "windup": 0.26
+      },
       "name": "푸른 날개불",
       "source_pack": "Paragon: Minions",
       "mesh": "/Game/ParagonMinions/Characters/Buff/Buff_Blue/Meshes/Buff_Blue",
@@ -4498,6 +4708,12 @@
     },
     {
       "id": "MagmaFist",
+      "magic": {
+        "skill_name": "화염 지대",
+        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_BlazeBlast",
+        "windup": 0.47
+      },
       "name": "용암 주먹",
       "source_pack": "Paragon: Minions",
       "mesh": "/Game/ParagonMinions/Characters/Buff/Buff_Red/Meshes/Buff_Red",
@@ -4546,6 +4762,13 @@
     },
     {
       "id": "RiftWarden",
+      "magic": {
+        "skill_name": "균열의 첨탑",
+        "skill_description": "전방 직선 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_AberrateObelisk",
+        "windup": 0.63,
+        "sequence": "/Game/ParagonMinions/Characters/Minions/Prime_Helix/Animations/Attack_Special_1"
+      },
       "name": "균열 수호신",
       "source_pack": "Paragon: Minions",
       "mesh": "/Game/ParagonMinions/Characters/Minions/Prime_Helix/Meshes/Prime_Helix",
@@ -4571,6 +4794,13 @@
     },
     {
       "id": "SkyStaff",
+      "magic": {
+        "skill_name": "뇌운 부르기",
+        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_LightningHoop",
+        "windup": 0.45,
+        "sequence": "/Game/ParagonSunWukong/Characters/Heroes/Wukong/Animations/Cast"
+      },
       "name": "구름봉 원숭이왕",
       "source_pack": "Paragon: Wukong",
       "mesh": "/Game/ParagonSunWukong/Characters/Heroes/Wukong/Meshes/Wukong",
@@ -4721,6 +4951,13 @@
     },
     {
       "id": "SoulMaul",
+      "magic": {
+        "skill_name": "영혼의 사슬",
+        "skill_description": "선택한 적부터 최근접 미타격 적 순서로 첫 대상을 포함해 최대 4명에게 연쇄합니다. 점프 거리 600cm, 간격 0.4초. 첫 피해 25, 점프마다 피해 20% 감소.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/___LinkChainVFX/DA_DrGame_LinkChainVFX_Link_Magic",
+        "windup": 0.62,
+        "sequence": "/Game/ParagonSevarog/Characters/Heroes/Sevarog/Animations/Cast"
+      },
       "name": "영혼의 망치지기",
       "source_pack": "Paragon: Sevarog",
       "mesh": "/Game/ParagonSevarog/Characters/Heroes/Sevarog/Meshes/Sevarog",
@@ -4769,6 +5006,13 @@
     },
     {
       "id": "OnyxDragon",
+      "magic": {
+        "skill_name": "흑요석 폭발",
+        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_LavaLotus",
+        "windup": 1.33,
+        "sequence": "/Game/FourEvilDragonsPBR/Animations/DragonTheUsurper/AttackFlameAnim"
+      },
       "portrait": {"zoom": 1.005, "center_x": 0.48, "center_y": 0.593},
       "name": "흑요석의 용",
       "source_pack": "Dragon for Boss Monster : PBR",
@@ -4795,6 +5039,13 @@
     },
     {
       "id": "BronzeDragon",
+      "magic": {
+        "skill_name": "녹청룡의 용암 숨결",
+        "skill_description": "전방 직선 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_DashMagma",
+        "windup": 1.28,
+        "sequence": "/Game/FourEvilDragonsPBR/Animations/DragonTheTerrorBringer/AttackFlameAnim"
+      },
       "portrait": {"zoom": 0.748, "center_x": 0.52, "center_y": 0.651},
       "name": "녹청빛 비룡",
       "source_pack": "Dragon for Boss Monster : PBR",
@@ -4818,6 +5069,13 @@
     },
     {
       "id": "IvoryDragon",
+      "magic": {
+        "skill_name": "상아뿔의 서리 결정",
+        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_FreezeCrystal_Ice",
+        "windup": 1.4,
+        "sequence": "/Game/FourEvilDragonsPBR/Animations/DragonTheNightmare/ScreamAnim"
+      },
       "portrait": {"zoom": 1.138, "center_x": 0.574, "center_y": 0.574},
       "name": "상아뿔 지룡",
       "source_pack": "Dragon for Boss Monster : PBR",
@@ -4841,6 +5099,13 @@
     },
     {
       "id": "CinderDragon",
+      "magic": {
+        "skill_name": "잿불 폭풍",
+        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_BlazeBlast",
+        "windup": 0.57,
+        "sequence": "/Game/FourEvilDragonsPBR/Animations/DragonTheSoulEater/AttackFireBallAnim"
+      },
       "portrait": {"zoom": 1.111, "center_x": 0.552, "center_y": 0.667},
       "name": "잿불의 용",
       "source_pack": "Dragon for Boss Monster : PBR",

@@ -260,18 +260,20 @@ def animations_for(spec, mesh):
     return blueprint, montage
 
 
-def skill_for(spec, montage, base):
+def skill_for(spec, montage, base, magic=False):
     # Resolve the template before overriding presentation so its GAS tags and projectile behaviour stay intact.
     # 원본의 GAS 태그와 투사체 동작이 유지되도록 템플릿을 해석한 다음 연출을 지정합니다.
     if spec.get("skill_template"):
         base = load(spec["skill_template"])
     reference = HELPER.get_resolved_monster_skill(base)
-    if spec.get("extra_effect_tags"):
-        # Extend the template tags and reject unknown tags before saving the skill.
-        # 원본 태그에 명세의 태그를 더하고 미등록 태그는 스킬 저장 전에 거부합니다.
+    if magic or spec.get("extra_effect_tags"):
+        # Retain shape and element tags but let monster spells scale only with Intelligence.
+        # 범위와 속성 태그는 보존하되 몬스터 주문에는 지능 보정만 적용합니다.
         tag_pattern = r'TagName="?([A-Za-z0-9_.]+)"?'
         original = re.findall(tag_pattern, reference.get_editor_property("effect_tags").export_text())
-        names = list(dict.fromkeys(original + spec["extra_effect_tags"]))
+        names = list(dict.fromkeys(original + spec.get("extra_effect_tags", [])))
+        if magic:
+            names = [tag for tag in names if not tag.startswith("Skill.Attack.")] + ["Skill.Attack.Magic"]
         tags = unreal.GameplayTagContainer()
         require(tags.import_text("(GameplayTags=(" + ",".join('(TagName="' + name + '")' for name in names) + "))"), "Effect tag import failed")
         require(sorted(re.findall(tag_pattern, tags.export_text())) == sorted(names), "Unregistered monster effect tag: " + spec["id"])
@@ -279,14 +281,15 @@ def skill_for(spec, montage, base):
     power = spec.get("power", reference.get_editor_property("power"))
     factory = unreal.DataAssetFactory()
     factory.set_editor_property("data_asset_class", unreal.SkillDefinitionDataAsset)
-    asset, writable = obtain(ROOT + "/Blueprint/DataAsset/Skills/Monsters/DA_Monster_" + spec["id"], unreal.SkillDefinitionDataAsset, factory)
+    prefix = "DA_MonsterMagic_" if magic else "DA_Monster_"
+    asset, writable = obtain(ROOT + "/Blueprint/DataAsset/Skills/Monsters/" + prefix + spec["id"], unreal.SkillDefinitionDataAsset, factory)
     if writable:
         profile = HELPER.get_resolved_monster_skill(base)
         profile.set_editor_property("effect_tags", reference.get_editor_property("effect_tags"))
         profile.set_editor_property("cast_montage", montage)
         profile.set_editor_property("windup_seconds", spec["windup"])
         profile.set_editor_property("power", power)
-        asset.set_editor_property("skill_id", "Monster" + spec["id"] + "Attack")
+        asset.set_editor_property("skill_id", "Monster" + spec["id"] + ("Magic" if magic else "Attack"))
         asset.set_editor_property("skill_name", spec.get("skill_name", spec["name"] + " 공격"))
         asset.set_editor_property("skill_description", spec.get("skill_description", "기본 근접 공격"))
         asset.set_editor_property("skill_icon", base.get_editor_property("skill_icon"))
@@ -311,7 +314,35 @@ def skill_for(spec, montage, base):
     return asset
 
 
+def magic_for(spec, mesh, primary):
+    magic = dict(spec["magic"], id=spec["id"], name=spec["name"])
+    require(magic.get("skill_template"), "주문 템플릿이 없습니다. " + spec["id"])
+    montage = primary
+    if "sequence" in magic:
+        # A separate cast must retain the same skeleton and stay in place. 별도 시전 모션도 본체의 골격을 사용하고 제자리에서 재생합니다.
+        source = in_place(magic, load(magic["sequence"]))
+        skeleton = mesh.get_editor_property("skeleton")
+        check_sequence(source, skeleton)
+        factory = unreal.AnimMontageFactory()
+        factory.set_editor_property("target_skeleton", skeleton)
+        factory.set_editor_property("source_animation", source)
+        montage, writable = obtain(spec["animation_output"] + "/AM_MonsterMagic_" + spec["id"], unreal.AnimMontage, factory)
+        require(list(unreal.WarriorAssetLibrary.get_montage_animations(montage)) == [source], "시전 원본 불일치 " + spec["id"])
+        if writable:
+            blend = montage.get_editor_property("blend_out")
+            blend.set_editor_property("blend_time", 0.1)
+            montage.set_editor_property("blend_out", blend)
+        require(HELPER.validate_monster_montage(montage, source), "잘못된 전용 시전 몽타주 " + spec["id"])
+        if writable:
+            save(montage)
+    require(0.0 < magic["windup"] < montage.get_play_length(), "시전 선딜을 확인하세요 " + spec["id"])
+    return skill_for(magic, montage, None, magic=True)
+
+
 def unit_for(spec, mesh, animation, skill, physics):
+    skills = [skill]
+    if spec.get("magic"):
+        skills.append(magic_for(spec, mesh, HELPER.get_resolved_monster_skill(skill).get_editor_property("cast_montage")))
     factory = unreal.BlueprintFactory()
     factory.set_editor_property("parent_class", unreal.EnemyUnit)
     blueprint, writable = obtain(spec["output"] + "/BP_Monster_" + spec["id"], unreal.Blueprint, factory)
@@ -363,7 +394,7 @@ def unit_for(spec, mesh, animation, skill, physics):
             # Hide unused weapon extensions while preserving the normal attack. 기본 공격은 유지하고 사용하지 않는 연장 무기만 숨깁니다.
             defaults.get_editor_property("character_appearance").set_editor_property("hidden_mesh_bones", spec["hidden_bones"])
         defaults.set_editor_property("runtime_character_name", spec["name"])
-        defaults.set_editor_property("equipped_skill_data_assets", [skill])
+        defaults.set_editor_property("equipped_skill_data_assets", skills)
         defaults.set_editor_property("default_attack_ability_class", None)
         defaults.set_editor_property("round_montage_overrides", {})
         defaults.set_editor_property("weapon_presentation_skills", [])
@@ -388,7 +419,7 @@ def unit_for(spec, mesh, animation, skill, physics):
     require(isinstance(defaults, unreal.EnemyUnit), "Monster must remain an EnemyUnit")
     require(component.get_editor_property("skeletal_mesh_asset") == mesh, "Original mesh reference changed")
     require(component.get_editor_property("anim_class") == animation.generated_class(), "Monster animation class changed")
-    require(list(defaults.get_editor_property("equipped_skill_data_assets")) == [skill], "Monster skill connection changed")
+    require(list(defaults.get_editor_property("equipped_skill_data_assets")) == skills, "Monster skill connection changed")
     require(str(defaults.get_editor_property("runtime_character_name")) == spec["name"], "Monster name changed")
     require(near(capsule.get_unscaled_capsule_radius(), spec["capsule_radius"]) and near(capsule.get_unscaled_capsule_half_height(), spec["capsule_half_height"]), "Monster capsule changed")
     require(near(component.get_editor_property("relative_scale3d").x, scale) and near(component.get_editor_property("relative_location").z, ground), "Monster scale/ground placement changed")
@@ -407,7 +438,7 @@ def unit_for(spec, mesh, animation, skill, physics):
     require(not material or component.get_material(0) == material, "Original material override changed")
     REPORT["units"].append({"id": spec["id"], "name": spec["name"], "blueprint": blueprint.get_path_name(), "mesh": mesh.get_path_name(),
                             "skeleton": mesh.get_editor_property("skeleton").get_path_name(), "physics": ragdoll.get_path_name(),
-                            "animation": animation.get_path_name(), "skill": skill.get_path_name(), "scale": scale, "mesh_ground_offset": ground, "hover_cm": hover,
+                            "animation": animation.get_path_name(), "skill": skill.get_path_name(), "skills": [item.get_path_name() for item in skills], "scale": scale, "mesh_ground_offset": ground, "hover_cm": hover,
                             "material": material.get_path_name() if material else None, "hp": defaults.get_editor_property("init_max_hp"), "source_copies": 0})
 
 
