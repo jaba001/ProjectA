@@ -259,7 +259,9 @@ bool ACombatRoundCoordinator::TryEquipmentMove(int32 Index, const FCombatRoundCo
             if (!Attack || Attack->Kind != ECombatRoundSkillKind::Melee
                 || !CombatSkillVariants::LocksDirection(*Attack)
                 || Attack->Variant.AngleDegrees <= 0.f) continue;
-            HitTime = Actions[OtherIndex].PhaseStarted + Attack->WindupSeconds - SimulationTime;
+            // Predict the hit with the attacker's hasted windup, the same time its release uses.
+            // 공격자의 발동과 같은 시각을 보도록 스킬 가속이 반영된 선딜로 피격 시각을 예측합니다.
+            HitTime = Actions[OtherIndex].PhaseStarted + Attack->WindupSeconds * Other.ActionTimeScale - SimulationTime;
             if (HitTime < 0.f || HitTime > 0.4f) continue;
             const FVector Away = Start - Location(&Other);
             const FQuat Facing = Other.Unit->GetActorQuat();

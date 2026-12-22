@@ -593,6 +593,11 @@ struct PROJECTA_API FCombatRoundUnitView
     UPROPERTY(BlueprintReadOnly)
     float StartDelay = 0.f;
 
+    // Skill haste time scale of the current action, fixed when the action starts; 1 outside auto battle. Server only.
+    // 현재 행동의 스킬 가속 시간 배율이며 행동 시작 시 고정합니다. 오토배틀이 아니면 1이고 서버에서만 씁니다.
+    UPROPERTY(NotReplicated)
+    float ActionTimeScale = 1.f;
+
     // Server diagnostics only; clients derive their display from phases and commands, so the text is not replicated.
     // 서버 진단 전용이며 클라이언트는 단계와 명령으로 표시를 만들므로 이 문구는 복제하지 않습니다.
     UPROPERTY(BlueprintReadOnly, NotReplicated)
@@ -705,6 +710,12 @@ namespace CombatRoundRules
     inline constexpr int32 MaxPveUnits = 4 + MaxPveEnemies;
     PROJECTA_API float StartDelay(float HighestSpeed, float UnitSpeed);
     PROJECTA_API float AttackMoveSpeed(const FCombatRoundSkill& Skill, float RoundSpeed);
+    // Skill haste from the current combat speed (agility minus chill); zero or negative speed gives none.
+    // 현재 전투 속도(민첩 − 냉각)에서 얻는 스킬 가속이며 속도가 0 이하면 가속은 0입니다.
+    PROJECTA_API float SkillHaste(float CombatSpeed);
+    // Charge and cast time multiplier 100 / (100 + haste) with no cap. Auto battle only; manual rounds stay at 1.
+    // 충전·시전 시간 배율 100 / (100 + 가속)이며 상한이 없습니다. 오토배틀에만 쓰고 수동 라운드는 1을 유지합니다.
+    PROJECTA_API float SkillHasteScale(float CombatSpeed);
     PROJECTA_API bool IsTerminal(ECombatRoundActionPhase Phase);
     PROJECTA_API FCombatRoundCommand MakeIdleCommand(const FCombatRoundUnitView& Entry);
     PROJECTA_API bool IsOwnTerritory(bool bEnemy, FIntPoint Coord);

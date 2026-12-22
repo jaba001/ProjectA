@@ -443,7 +443,10 @@ namespace
         if (!Cast) return false;
         const double Distance = FVector::Dist2D(Entry.Unit->GetActorLocation(), Target->Unit->GetActorLocation());
         const double Travel = FMath::Max(0.0, Distance - Option.Skill->HitRange) / FMath::Max(1.f, Option.Skill->MoveSpeed);
-        return View.ElapsedSeconds + FMath::Max(0.0, Option.Remaining) + Option.Skill->WindupSeconds + Travel <= Target->StartDelay + Cast->WindupSeconds;
+        // Compare real times: the target's cast keeps the skill haste it started with and this unit would start at its current speed.
+        // 실제 시각으로 비교합니다. 대상의 시전은 시작할 때 고정한 스킬 가속을, 이 유닛은 현재 속도의 스킬 가속을 씁니다.
+        const double OwnWindup = Option.Skill->WindupSeconds * CombatRoundRules::SkillHasteScale(Entry.Speed);
+        return View.ElapsedSeconds + FMath::Max(0.0, Option.Remaining) + OwnWindup + Travel <= Target->StartDelay + Cast->WindupSeconds * Target->ActionTimeScale;
     }
 
     // Only a matching tactical line promotes a basic attack over the normal active pool.

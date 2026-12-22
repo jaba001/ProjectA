@@ -3571,7 +3571,10 @@ bool FCombatRoundAutoBattleSharedCooldownTest::RunTest(const FString& Parameters
     // The view shows each skill's opening cooldown from the first step, and the first use waits it out.
     // 첫 단계부터 스킬별 시작 쿨타임을 표시하며 첫 사용은 그 시간이 지난 뒤입니다.
     TestTrue(FString::Printf(TEXT("The opening use waits out the skill's own cooldown (shown %.3f, started %.3f)"), OpeningCooldown, Starts[0]), OpeningCooldown > 0.5f && Starts[0] >= OpeningCooldown - 0.02 && Starts[0] < OpeningCooldown + 0.1);
-    for (int32 Index = 1; Index < Starts.Num(); ++Index) TestTrue(TEXT("No skill starts before the shared cooldown ends"), Starts[Index] - Starts[Index - 1] >= 1.0 - 0.02);
+    // Skill haste from the unit's speed 20 shortens the shared 1-second cooldown.
+    // 유닛 속도 20의 스킬 가속이 공유 쿨타임 1초를 줄입니다.
+    const double SharedCooldown = CombatRoundRules::SkillHasteScale(20.f);
+    for (int32 Index = 1; Index < Starts.Num(); ++Index) TestTrue(TEXT("No skill starts before the shared cooldown ends"), Starts[Index] - Starts[Index - 1] >= SharedCooldown - 0.02);
     return true;
 }
 
@@ -3613,6 +3616,92 @@ bool FCombatRoundShockImpactTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("An ally exactly one horizontal metre away takes one discharge despite elevation"), DistantStart->GetAttributeSet()->GetHP(), 93.f);
     TestEqual(TEXT("An ally now 101 cm away takes no damage"), AdjacentStart->GetAttributeSet()->GetHP(), 100.f);
     TestEqual(TEXT("The nearby opposing caster takes no damage"), Source->GetAttributeSet()->GetHP(), 100.f);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatRoundSkillHasteTimingTest, "ProjectA.Combat.Round.AutoBattleSkillHasteTiming", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatRoundSkillHasteTimingTest::RunTest(const FString& Parameters)
+{
+    using namespace CombatRoundTests;
+    UProjectAAutoBattleSettings* Settings = GetMutableDefault<UProjectAAutoBattleSettings>();
+    TGuardValue<float> Intro(Settings->IntroSeconds, 0.f);
+    TGuardValue<float> PerAgility(Settings->SkillHastePerAgility, 1.f);
+    UAnimMontage* AuthoredMontage = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/User_JeHoon/Blueprint/Unit/Animation/Montage/MM_Attack_01_Montage.MM_Attack_01_Montage"));
+    if (!TestNotNull(TEXT("실제 몽타주가 시전 메타데이터를 제공"), AuthoredMontage)) return false;
+    TStrongObjectPtr<UAnimMontage> Montage(DuplicateObject<UAnimMontage>(AuthoredMontage, GetTransientPackage()));
+    if (!TestTrue(TEXT("임시 몽타주의 길이가 유효"), Montage.IsValid() && FMath::IsFinite(Montage->GetPlayLength()) && Montage->GetPlayLength() > 0.f)) return false;
+    // Normalize a transient copy to one second; with the 0.1s blend-out and 0.25s grace an unhasted action lasts 1.35 seconds.
+    // 임시 복사본을 1초 재생으로 맞추며 블렌드 아웃 0.1초와 여유 0.25초를 더해 가속 없는 행동은 1.35초입니다.
+    Montage->RateScale = Montage->GetPlayLength();
+    Montage->BlendOut.SetBlendTime(0.1f);
+    Montage->bEnableAutoBlendOut = true;
+    for (FCompositeSection& Section : Montage->CompositeSections) Section.NextSectionName = NAME_None;
+    FCombatRoundSkill Skill;
+    Skill.Kind = ECombatRoundSkillKind::GroundAttack;
+    Skill.Approach = ECombatRoundApproach::None;
+    Skill.HitRange = 1000.f;
+    Skill.Power = 5.f;
+    Skill.WindupSeconds = 0.5f;
+    Skill.CastMontage = Montage.Get();
+    // Agility 0 and 25 give scales 1 and 0.8. A 1-second charge is shorter than the montage and a 2-second charge is longer.
+    // 민첩 0과 25는 배율 1과 0.8입니다. 충전 1초는 몽타주보다 짧고 충전 2초는 몽타주보다 깁니다.
+    for (const float Agility : {0.f, 25.f})
+    {
+        for (const float Cooldown : {1.f, 2.f})
+        {
+            const float Scale = 100.f / (100.f + Agility);
+            const FString Case = FString::Printf(TEXT("민첩 %g 충전 %g초: "), Agility, Cooldown);
+            // A skill outside the balance table charges for the default cooldown setting.
+            // 밸런스 표에 없는 스킬은 기본 쿨타임 설정만큼 충전합니다.
+            TGuardValue<float> Charge(Settings->DefaultSkillCooldownSeconds, Cooldown);
+            FFixture Fixture;
+            Fixture.UseAutoBattle(true);
+            Fixture.bFreeAuthoredSkills = true;
+            if (!TestTrue(Case + TEXT("자동 전투 시작"), Fixture.Initialize(1, 0.f, nullptr, FIntPoint(0, 3), 1, &Skill, Agility, false))) return false;
+            ACombatRoundCoordinator* Round = Fixture.Round;
+            AUnitBase* Target = Fixture.Enemies[0];
+            TArray<double> Starts;
+            double Hit = -1.0;
+            float StartedScale = 0.f;
+            float LastStart = -1.f;
+            float LastHP = Target->GetAttributeSet()->GetHP();
+            for (int32 Step = 0; Step < 800 && Round->IsRoundSessionActive() && Starts.Num() < 2; ++Step)
+            {
+                Round->Tick(0.01f);
+                const FCombatRoundView& View = Round->GetView();
+                const FCombatRoundUnitView& Entry = View.Units[0];
+                if (Entry.Unit != Fixture.Humans[0]) return TestTrue(Case + TEXT("첫 유닛은 시험 아군"), false);
+                if (!Entry.Command.SkillId.IsNone() && Entry.StartDelay != LastStart)
+                {
+                    LastStart = Entry.StartDelay;
+                    Starts.Add(Entry.StartDelay);
+                    if (Starts.Num() == 1) StartedScale = Entry.ActionTimeScale;
+                }
+                const float HP = Target->GetAttributeSet()->GetHP();
+                if (Hit < 0.0 && HP < LastHP) Hit = View.ElapsedSeconds;
+                LastHP = HP;
+            }
+            if (!TestTrue(Case + TEXT("두 번째 행동까지 시작하고 첫 공격 적중"), Starts.Num() == 2 && Hit >= 0.0)) return false;
+            TestEqual(Case + TEXT("행동 시작 시 고정한 시간 배율"), StartedScale, Scale, 0.0001f);
+            TestEqual(Case + TEXT("첫 행동은 가속된 충전 뒤 시작"), Starts[0], static_cast<double>(Cooldown * Scale), 0.02);
+            // The cast phase begins one simulation step after the action starts.
+            // 시전 단계는 행동 시작 한 시뮬레이션 단계 뒤에 시작합니다.
+            TestEqual(Case + TEXT("선딜 0.5초 × 배율 뒤 적중"), Hit - Starts[0], 0.01 + 0.5 * Scale, 0.025);
+            TestEqual(Case + TEXT("행동 주기 = max(충전, 몽타주 대기) × 배율"), Starts[1] - Starts[0], static_cast<double>(FMath::Max(Cooldown, 1.36f) * Scale), 0.03);
+        }
+    }
+
+    // The manual round flow keeps authored times at any agility.
+    // 수동 라운드 흐름은 민첩과 무관하게 작성된 시간을 그대로 씁니다.
+    FFixture Manual;
+    if (!TestTrue(TEXT("수동 라운드 시작"), Manual.Initialize(1, 0.f, nullptr, FIntPoint(0, 3), 1, &Skill, 25.f))) return false;
+    AUnitBase* ManualTarget = Manual.Enemies[0];
+    if (!TestTrue(TEXT("수동 계획 제출과 잠금"), Manual.Submit(0, Manual.Command(Manual.Humans[0], Manual.HumanSkillId, ManualTarget)) && Manual.Ready(0))) return false;
+    int32 ManualSteps = 0;
+    for (; ManualSteps < 200 && ManualTarget->GetAttributeSet()->GetHP() == 100.f; ++ManualSteps) Manual.Round->Tick(0.01f);
+    TestEqual(TEXT("수동 라운드의 시간 배율은 1"), Manual.Round->GetView().Units[0].ActionTimeScale, 1.f);
+    TestEqual(TEXT("수동 라운드는 민첩 25에서도 선딜 0.5초 뒤 적중"), ManualSteps * 0.01f, 0.5f, 0.025f);
     return true;
 }
 

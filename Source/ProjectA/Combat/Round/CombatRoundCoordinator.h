@@ -103,6 +103,8 @@ private:
     friend class FCombatLethalEquipmentTest;
     friend class FCombatStatusDamageOrderTest;
     friend class FCombatEquippedCatalogTest;
+    friend class FCombatSkillHasteChargeTest;
+    friend class FCombatSkillHasteCastTest;
 #endif
     struct FActionRuntime
     {
@@ -189,6 +191,9 @@ private:
     void ResetAutoBattleRuntime();
     void ApplyAutoPlanningBoundary();
     double GetRemainingCharge(int32 Index, const FCombatRoundSkill& Skill) const;
+    // Cast time since the phase began, measured in authored skill seconds; skill haste makes it run faster than real time.
+    // 시전 단계 시작 후 지난 시간을 스킬 작성 기준 초로 돌려주며 스킬 가속이 있으면 실제 시간보다 빠르게 흐릅니다.
+    double GetCastElapsed(int32 Index) const;
     void AdvanceAutoStatusPulse();
     void AdvanceExhaustion();
     void AdvanceUnitStatusBoundary(FCombatRoundUnitView& Entry);

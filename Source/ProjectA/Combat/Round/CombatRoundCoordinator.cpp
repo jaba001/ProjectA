@@ -937,6 +937,9 @@ void ACombatRoundCoordinator::PrepareActionRuntime(int32 Index)
     const FCombatRoundSkill& Skill = *FindCommandSkill(Entry.Command);
     FActionRuntime& Action = Actions[Index];
     Action = FActionRuntime();
+    // Fix this action's skill haste at its start; a later speed change applies from the next action. Manual rounds keep 1.
+    // 이 행동의 스킬 가속을 시작 시점에 고정하며 이후 속도 변화는 다음 행동부터 반영합니다. 수동 라운드는 1을 유지합니다.
+    Entry.ActionTimeScale = bAutoBattle ? CombatRoundRules::SkillHasteScale(Entry.Speed) : 1.f;
     Action.OriginalLocation = Entry.Unit->GetActorLocation();
     Action.EffectiveTargetUnitId = Entry.Command.TargetUnitId;
     const int32 TargetIndex = FindUnitIndex(Entry.Command.TargetUnitId);
@@ -1060,8 +1063,21 @@ double ACombatRoundCoordinator::GetRemainingCharge(int32 Index, const FCombatRou
     if (Passive
         && Passive->AttackCount > 0
         && Passive->Has("Clock")) Delta = Passive->AttackCount % 2 == 1 ? -1.f : 0.5f;
-    const float Charge = View.Units[Index].bEnemy ? Skill.CooldownSeconds * EnemyAttack.ChargeScale : Skill.CooldownSeconds;
+    // Skill haste follows the unit's current speed, so chill lengthens the charge of ranged and spell users too. Item passive cooldowns are not hasted.
+    // 스킬 가속은 유닛의 현재 속도를 따르므로 냉각은 원거리·마법 유닛의 충전도 늘립니다. 아이템 패시브의 내부 쿨타임에는 적용하지 않습니다.
+    const float BaseCharge = View.Units[Index].bEnemy ? Skill.CooldownSeconds * EnemyAttack.ChargeScale : Skill.CooldownSeconds;
+    const float Charge = BaseCharge * CombatRoundRules::SkillHasteScale(View.Units[Index].Speed);
     return ChargeStartedAt[Index] + FMath::Max(0.1f, Charge + Delta) * (1.f - Credit) - SimulationTime - 0.00001;
+}
+
+double ACombatRoundCoordinator::GetCastElapsed(int32 Index) const
+{
+    // Windup, weapon trace and strike delays are authored at time scale 1; a hasted cast runs this clock faster instead of rewriting the shared skill.
+    // Clip simulation catch-up to presentation time so a slow frame cannot release before the visible montage.
+    // 선딜·무기 판정·타격 간격은 배율 1 기준으로 작성되어 있어 공유 스킬을 고치는 대신 가속된 시전의 시계를 빠르게 돌립니다.
+    // 느린 프레임 뒤에도 보이는 몽타주보다 먼저 발동하지 않도록 누적 시뮬레이션을 표현 시간으로 제한합니다.
+    const FActionRuntime& Action = Actions[Index];
+    return FMath::Min(SimulationTime - Action.PhaseStarted, MontageClock - Action.MontageStartedAt) / FMath::Max(View.Units[Index].ActionTimeScale, UE_KINDA_SMALL_NUMBER);
 }
 
 void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
@@ -1386,7 +1402,7 @@ void ACombatRoundCoordinator::AdvanceCharge(int32 Index, const FCombatRoundSkill
     {
         const FVector Facing = (Action.AimLocation - Entry.Unit->GetActorLocation()).GetSafeNormal2D();
         if (!Facing.IsNearlyZero()) Entry.Unit->SetActorRotation(Facing.Rotation());
-        if (SimulationTime - Action.PhaseStarted + 0.00001 < Skill.WindupSeconds)
+        if (SimulationTime - Action.PhaseStarted + 0.00001 < Skill.WindupSeconds * Entry.ActionTimeScale)
         {
             Entry.Status = FText::FromString(TEXT("돌진 준비"));
             return;
@@ -1543,10 +1559,12 @@ void ACombatRoundCoordinator::AdvanceAction(int32 Index, float StepSeconds)
                 UAnimMontage* Montage = RunRecoveryRules::IsConsumable(*Skill) ? Skill->CastMontage.Get() : Entry.Unit->ResolveRoundCastMontage(Skill->CastMontage);
                 Action.bMontageStarted = true;
                 Action.MontageStartedAt = MontageClock;
-                Action.MontageRecoverySeconds = MontageRecoveryBudget(Montage);
+                // Skill haste shortens the montage and its recovery wait by the same scale as the windup.
+                // 스킬 가속은 선딜과 같은 배율로 몽타주와 후딜 대기도 줄입니다.
+                Action.MontageRecoverySeconds = MontageRecoveryBudget(Montage) * Entry.ActionTimeScale;
                 Entry.Unit->SetRoundMovementVelocity(FVector::ZeroVector);
                 const bool bTimedStrikes = Skill->bUseWeaponTrace || !Skill->MeleeStrikes.IsEmpty();
-                Entry.Unit->SetRoundCastMontage(Montage, false, bTimedStrikes ? -1.f : Skill->WindupSeconds);
+                Entry.Unit->SetRoundCastMontage(Montage, false, bTimedStrikes ? -1.f : Skill->WindupSeconds * Entry.ActionTimeScale, Entry.ActionTimeScale);
                 Action.bTrackMontageCompletion = Entry.Unit->HasRoundCastMontageInstance();
             }
             if (Skill->bUseWeaponTrace)
@@ -1561,8 +1579,7 @@ void ACombatRoundCoordinator::AdvanceAction(int32 Index, float StepSeconds)
             }
             // Match release to visible montage time even while fixed simulation steps catch up after a slow frame.
             // 느린 프레임 뒤 고정 시뮬레이션이 누적 시간을 처리해도 보이는 몽타주 시간에 맞춰 발동합니다.
-            const double CastElapsed = FMath::Min(SimulationTime - Action.PhaseStarted, MontageClock - Action.MontageStartedAt);
-            if (CastElapsed + 0.00001 < Skill->WindupSeconds) return;
+            if (GetCastElapsed(Index) + 0.00001 < Skill->WindupSeconds) return;
             ReleaseSkill(Index, *Skill);
             return;
         }
@@ -1640,9 +1657,9 @@ void ACombatRoundCoordinator::AdvanceWeaponTrace(int32 Index, const FCombatRound
     FCombatRoundUnitView& Entry = View.Units[Index];
     FActionRuntime& Action = Actions[Index];
     if (Action.bReleased || !HasExecutionAuthority() || !IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive()) return;
-    // Clip simulation catch-up to presentation time without letting the executor own either clock.
-    // 실행기가 두 시계를 소유하지 않도록 누적 시뮬레이션을 표현 시간으로 제한합니다.
-    const double Elapsed = FMath::Min(SimulationTime - Action.PhaseStarted, MontageClock - Action.MontageStartedAt);
+    // The executor owns neither clock: it receives cast time already clipped to presentation and scaled by skill haste.
+    // 실행기는 두 시계를 소유하지 않으며 표현 시간으로 제한하고 스킬 가속을 반영한 시전 시간을 받습니다.
+    const double Elapsed = GetCastElapsed(Index);
     AUnitBase* Hit = nullptr;
     FText Status;
     const CombatSkillExecution::ETraceResult Result = CombatSkillExecution::AdvanceWeaponTrace(Entry.Unit, View.Units, Skill, Elapsed, Action.WeaponTrace, Hit, Status);
@@ -1663,7 +1680,7 @@ void ACombatRoundCoordinator::AdvanceMeleeSequence(int32 Index, const FCombatRou
     {
         return;
     }
-    const double Elapsed = FMath::Min(SimulationTime - Action.PhaseStarted, MontageClock - Action.MontageStartedAt);
+    const double Elapsed = GetCastElapsed(Index);
     while (Skill.MeleeStrikes.IsValidIndex(Action.NextMeleeStrike))
     {
         const FCombatMeleeStrike& Strike = Skill.MeleeStrikes[Action.NextMeleeStrike];

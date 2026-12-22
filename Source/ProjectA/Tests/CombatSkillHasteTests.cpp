@@ -1,0 +1,240 @@
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Misc/AutomationTest.h"
+#include "AbilitySystemComponent.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Combat/Round/CombatRoundCoordinator.h"
+#include "Combat/Round/CombatStatusRules.h"
+#include "Combat/Round/CombatStatusSettings.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "DataAsset/SkillDefinitionDataAsset.h"
+#include "GAS/Attribute/AS_Unit.h"
+#include "GAS/CombatGameplayTags.h"
+#include "Game/Run/RunItemPassives.h"
+#include "Tests/ProjectATestWorld.h"
+#include "Unit/UnitBase.h"
+#include <limits>
+
+namespace CombatSkillHasteTests
+{
+    // A coordinator row without a running combat: enough for the charge and cast clocks, which only read the view and runtime arrays.
+    // 전투를 시작하지 않은 조정자 행이며 뷰와 런타임 배열만 읽는 충전·시전 시계를 확인하기에 충분합니다.
+    AUnitBase* SpawnUnit(UWorld* World, bool bEnemy, float Agility, FVector Location)
+    {
+        FActorSpawnParameters Args;
+        Args.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        AUnitBase* Unit = World->SpawnActor<AUnitBase>(Location, FRotator::ZeroRotator, Args);
+        if (!Unit) return nullptr;
+        Unit->SetTeam(bEnemy ? ETeam::Enemy : ETeam::Player);
+        UAbilitySystemComponent* ASC = Unit->GetAbilitySystemComponent();
+        ASC->InitAbilityActorInfo(Unit, Unit);
+        ASC->AddAttributeSetSubobject(Unit->GetAttributeSet());
+        Unit->GetAttributeSet()->InitMaxHP(100.f);
+        Unit->GetAttributeSet()->InitHP(100.f);
+        ASC->SetNumericAttributeBase(UAS_Unit::GetSpeedAttribute(), Agility);
+        return Unit;
+    }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatSkillHasteChargeTest, "ProjectA.Combat.SkillHaste.ChargeFollowsCombatSpeed", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatSkillHasteChargeTest::RunTest(const FString& Parameters)
+{
+    // Pin the per-agility haste so a tuned config cannot move the expected numbers.
+    // 설정값을 조정해도 기대 수치가 변하지 않도록 민첩 1당 가속을 1로 고정합니다.
+    UProjectAAutoBattleSettings* Settings = GetMutableDefault<UProjectAAutoBattleSettings>();
+    TGuardValue<float> PerAgility(Settings->SkillHastePerAgility, 1.f);
+    TestEqual(TEXT("민첩 5의 배율"), CombatRoundRules::SkillHasteScale(5.f), 0.952f, 0.0005f);
+    TestEqual(TEXT("민첩 7의 배율"), CombatRoundRules::SkillHasteScale(7.f), 0.935f, 0.0005f);
+    TestEqual(TEXT("민첩 10의 배율"), CombatRoundRules::SkillHasteScale(10.f), 0.909f, 0.0005f);
+    TestEqual(TEXT("가속에는 상한이 없음"), CombatRoundRules::SkillHasteScale(900.f), 0.1f, 0.0001f);
+    TestEqual(TEXT("속도 0은 가속 0"), CombatRoundRules::SkillHasteScale(0.f), 1.f);
+    TestEqual(TEXT("음수 속도는 가속 0"), CombatRoundRules::SkillHasteScale(-8.f), 1.f);
+    TestEqual(TEXT("유한하지 않은 속도는 가속 0"), CombatRoundRules::SkillHasteScale(std::numeric_limits<float>::quiet_NaN()), 1.f);
+    Settings->SkillHastePerAgility = 2.f;
+    TestEqual(TEXT("민첩 1당 가속은 설정값을 따름"), CombatRoundRules::SkillHaste(10.f), 20.f);
+    TestEqual(TEXT("설정값이 바뀌면 배율도 바뀜"), CombatRoundRules::SkillHasteScale(10.f), 100.f / 120.f, 0.0001f);
+    Settings->SkillHastePerAgility = 1.f;
+
+    ProjectATests::FTestWorld World = ProjectATests::CreateWorld();
+    if (!TestNotNull(TEXT("충전 판정용 월드"), World.Get())) return false;
+    ACombatRoundCoordinator* Coordinator = World->SpawnActor<ACombatRoundCoordinator>();
+    if (!TestNotNull(TEXT("서버 조정자"), Coordinator)) return false;
+    for (const bool bEnemy : {false, true})
+    {
+        AUnitBase* Unit = CombatSkillHasteTests::SpawnUnit(World.Get(), bEnemy, 10.f, FVector(bEnemy ? 600.f : 0.f, 0.f, 100.f));
+        if (!TestNotNull(TEXT("충전 판정용 유닛"), Unit)) return false;
+        FCombatRoundUnitView& Entry = Coordinator->View.Units.AddDefaulted_GetRef();
+        Entry.UnitId = Coordinator->View.Units.Num();
+        Entry.Unit = Unit;
+        Entry.HP = 100.f;
+        Entry.bEnemy = bEnemy;
+        Entry.Speed = Unit->GetCombatSpeed();
+        Coordinator->Actions.AddDefaulted();
+        Coordinator->Passives.AddDefaulted();
+        Coordinator->ChargeStartedAt.Add(0.0);
+    }
+    Coordinator->StatusTuning = CombatStatusRules::FTuning();
+    FCombatRoundUnitView& Hero = Coordinator->View.Units[0];
+    FCombatRoundUnitView& Foe = Coordinator->View.Units[1];
+    FCombatRoundSkill Skill;
+    Skill.CooldownSeconds = 1.2f;
+    const auto Charge = [&](int32 Index) { return static_cast<float>(Coordinator->GetRemainingCharge(Index, Skill)); };
+
+    // Charge 1.2 seconds at each agility.
+    // 민첩별 1.2초 충전입니다.
+    const TPair<float, float> Expected[] = {{0.f, 1.2f}, {5.f, 1.142857f}, {7.f, 1.121495f}, {10.f, 1.090909f}};
+    for (const TPair<float, float>& Case : Expected)
+    {
+        Hero.Speed = Case.Key;
+        TestEqual(FString::Printf(TEXT("민첩 %g의 충전"), Case.Key), Charge(0), Case.Value, 0.0001f);
+    }
+
+    // Chill reaches the speed only at a status boundary, and the charge follows the lowered speed.
+    // 냉각은 상태 경계에서만 속도에 반영되며 충전은 낮아진 속도를 따릅니다.
+    Coordinator->AdvanceUnitStatusBoundary(Hero);
+    TestEqual(TEXT("냉각이 없으면 속도는 민첩 그대로"), Hero.Speed, 10.f);
+    const float Unchilled = Charge(0);
+    CombatStatusRules::AddValueStatus(Hero.Statuses, ProjectACombatTags::Status_Chilled, 4, Coordinator->StatusTuning);
+    TestEqual(TEXT("상태 펄스 전에는 냉각이 충전을 바꾸지 않음"), Charge(0), Unchilled, 0.0001f);
+    Coordinator->AdvanceUnitStatusBoundary(Hero);
+    TestEqual(TEXT("상태 펄스에서 냉각 4가 속도를 6으로 낮춤"), Hero.Speed, 6.f);
+    TestEqual(TEXT("속도가 내려가면 충전이 늘어남"), Charge(0), 1.132075f, 0.0001f);
+    TestTrue(TEXT("냉각된 충전은 원래 충전보다 김"), Charge(0) > Unchilled);
+    CombatStatusRules::AddValueStatus(Hero.Statuses, ProjectACombatTags::Status_Chilled, 20, Coordinator->StatusTuning);
+    Coordinator->AdvanceUnitStatusBoundary(Hero);
+    TestEqual(TEXT("냉각이 민첩을 넘어도 속도는 최소값 1"), Hero.Speed, 1.f);
+    TestEqual(TEXT("최소 속도의 충전"), Charge(0), 1.188119f, 0.0001f);
+    Coordinator->AdvanceUnitStatusBoundary(Hero);
+    Coordinator->AdvanceUnitStatusBoundary(Hero);
+    TestTrue(TEXT("냉각이 끝나면 속도와 충전이 돌아옴"), Hero.Statuses.IsEmpty() && Hero.Speed == 10.f && FMath::IsNearlyEqual(Charge(0), Unchilled, 0.0001f));
+
+    // Enemies scale the base charge first; equipment credit and the clock keep their existing order after haste.
+    // 적은 기본 충전에 배율을 먼저 적용하며 장비 충전 보정과 시계는 가속 뒤에 기존 순서대로 적용합니다.
+    Coordinator->EnemyAttack.ChargeScale = 1.5f;
+    TestEqual(TEXT("적은 ChargeScale을 적용한 충전에 가속 배율을 곱함"), Charge(1), 1.636364f, 0.0001f);
+    TestEqual(TEXT("아군 충전은 적 ChargeScale과 무관"), Charge(0), Unchilled, 0.0001f);
+    Coordinator->Passives[1].ChargeCredit = 0.25f;
+    TestEqual(TEXT("ChargeCredit은 가속을 반영한 충전에서 차감"), Charge(1), 1.227273f, 0.0001f);
+    Foe.Speed = 0.f;
+    TestEqual(TEXT("속도 0인 적은 기존 충전 그대로"), Charge(1), 1.35f, 0.0001f);
+    FGameplayTagContainer Clock;
+    RunItemPassives::AppendTags(TEXT("Trade_GoblinJunk"), Clock);
+    CombatItemPassives::FState& Gear = Coordinator->Passives[0];
+    Gear.Equip(Clock);
+    if (!TestTrue(TEXT("시계 패시브 실데이터 로드"), Gear.Has(TEXT("Clock")))) return false;
+    Gear.AttackCount = 2;
+    TestEqual(TEXT("시계의 +0.5초는 가속을 반영한 충전에 더함"), Charge(0), 1.590909f, 0.0001f);
+    Gear.AttackCount = 1;
+    TestEqual(TEXT("시계의 −1초 뒤에도 최소 0.1초"), Charge(0), 0.1f, 0.0001f);
+    Coordinator->SimulationTime = 0.05;
+    TestEqual(TEXT("남은 충전은 경과 시간만큼 줄어듦"), Charge(0), 0.05f, 0.0001f);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatSkillHasteCastTest, "ProjectA.Combat.SkillHaste.CastClockAndMontage", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatSkillHasteCastTest::RunTest(const FString& Parameters)
+{
+    UProjectAAutoBattleSettings* Settings = GetMutableDefault<UProjectAAutoBattleSettings>();
+    TGuardValue<float> PerAgility(Settings->SkillHastePerAgility, 1.f);
+    ProjectATests::FTestWorld World = ProjectATests::CreateWorld();
+    if (!TestNotNull(TEXT("시전 시계용 월드"), World.Get())) return false;
+    ACombatRoundCoordinator* Coordinator = World->SpawnActor<ACombatRoundCoordinator>();
+    AUnitBase* Unit = CombatSkillHasteTests::SpawnUnit(World.Get(), false, 25.f, FVector(0.f, 0.f, 100.f));
+    if (!TestTrue(TEXT("서버 조정자와 유닛"), Coordinator && Unit)) return false;
+    FCombatRoundUnitView& Entry = Coordinator->View.Units.AddDefaulted_GetRef();
+    Entry.UnitId = 1;
+    Entry.Unit = Unit;
+    Entry.HP = 100.f;
+    Entry.Speed = 25.f;
+    Entry.Command.UnitId = Entry.UnitId;
+    Coordinator->Actions.AddDefaulted();
+    Coordinator->Passives.AddDefaulted();
+
+    // The action fixes its time scale when it starts and keeps it while the unit's speed changes.
+    // 행동은 시작할 때 시간 배율을 고정하며 유닛 속도가 바뀌어도 유지합니다.
+    Coordinator->bAutoBattle = true;
+    Coordinator->PrepareActionRuntime(0);
+    TestEqual(TEXT("민첩 25의 행동 시간 배율"), Entry.ActionTimeScale, 0.8f, 0.0001f);
+    Entry.Speed = 5.f;
+    TestEqual(TEXT("행동 중 속도가 바뀌어도 진행 중인 배율 유지"), Entry.ActionTimeScale, 0.8f, 0.0001f);
+
+    // Authored 0.5s windup, a strike 0.25s later and a 0.2s weapon trace window are reached at real 0.4s, 0.6s and 0.56s.
+    // 작성값 선딜 0.5초, 0.25초 뒤 타격, 0.2초 무기 판정 구간은 실제 0.4초, 0.6초, 0.56초에 도달합니다.
+    Coordinator->Actions[0].PhaseStarted = 1.0;
+    Coordinator->Actions[0].MontageStartedAt = 1.0;
+    const auto CastElapsedAt = [&](double RealSeconds)
+    {
+        Coordinator->SimulationTime = 1.0 + RealSeconds;
+        Coordinator->MontageClock = 1.0 + RealSeconds;
+        return Coordinator->GetCastElapsed(0);
+    };
+    TestEqual(TEXT("실제 0.4초에 선딜 0.5초 도달"), CastElapsedAt(0.4), 0.5, 0.0001);
+    TestEqual(TEXT("실제 0.6초에 선딜 + 타격 간격 0.75초 도달"), CastElapsedAt(0.6), 0.75, 0.0001);
+    TestEqual(TEXT("실제 0.56초에 무기 판정 구간 끝 0.7초 도달"), CastElapsedAt(0.56), 0.7, 0.0001);
+    Coordinator->SimulationTime = 3.0;
+    Coordinator->MontageClock = 1.2;
+    TestEqual(TEXT("누적 시뮬레이션은 보이는 몽타주 시간까지만 반영"), Coordinator->GetCastElapsed(0), 0.25, 0.0001);
+
+    Coordinator->PrepareActionRuntime(0);
+    TestEqual(TEXT("다음 행동은 바뀐 속도의 배율로 시작"), Entry.ActionTimeScale, 100.f / 105.f, 0.0001f);
+    Coordinator->bAutoBattle = false;
+    Entry.Speed = 25.f;
+    Coordinator->PrepareActionRuntime(0);
+    TestEqual(TEXT("수동 라운드는 배율 1"), Entry.ActionTimeScale, 1.f);
+    Coordinator->Actions[0].PhaseStarted = 1.0;
+    Coordinator->Actions[0].MontageStartedAt = 1.0;
+    TestEqual(TEXT("수동 라운드의 시전 시간은 실제 시간"), CastElapsedAt(0.4), 0.4, 0.0001);
+
+    // The montage of one cast plays in length × scale: synced spells keep the release pose on the hasted windup.
+    // 한 번의 시전 몽타주는 길이 × 배율 동안 재생하며 발동 자세를 맞추는 주문은 가속된 선딜에 발동 자세를 유지합니다.
+    UClass* Mage = LoadClass<AUnitBase>(nullptr, TEXT("/Game/User_JeHoon/Blueprint/Unit/BP_MageUnit.BP_MageUnit_C"));
+    const USkillDefinitionDataAsset* Asset = LoadObject<USkillDefinitionDataAsset>(nullptr, TEXT("/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_MagicLanceShuriken"));
+    FCombatRoundSkill Spell;
+    FText Error;
+    if (!TestTrue(TEXT("마법사와 투사체 주문 에셋"), Mage && Asset && Asset->ResolveRoundSkill(Spell, Error) && Spell.CastMontage)) return false;
+    UAnimMontage* Montage = Spell.CastMontage;
+    const int32 Section = Montage->GetSectionIndex(AUnitBase::SpellReleaseSection);
+    if (!TestTrue(TEXT("주문 몽타주의 발동 섹션"), Section > 0)) return false;
+    const float Release = Montage->CompositeSections[Section].GetTime();
+    const float Length = Montage->GetPlayLength();
+    const float SavedRate = Montage->RateScale;
+    const float Scale = 0.8f;
+    const float Windup = 0.5f * Scale;
+    for (const bool bSync : {true, false})
+    {
+        FActorSpawnParameters Args;
+        Args.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        AUnitBase* Caster = World->SpawnActor<AUnitBase>(Mage, FVector(bSync ? 400.f : 800.f, 0.f, 100.f), FRotator::ZeroRotator, Args);
+        if (!TestNotNull(TEXT("마법사 유닛"), Caster)) return false;
+        // Actor initialization enables the multicast that plays the montage in this isolated world.
+        // 격리 월드에서 액터를 초기화해야 몽타주 재생 멀티캐스트가 실행됩니다.
+        if (bSync) World->InitializeActorsForPlay(FURL(), false);
+        Caster->SetRoundCastMontage(Montage, true, bSync ? Windup : -1.f, Scale);
+        USkeletalMeshComponent* Body = Caster->GetMesh();
+        UAnimInstance* Anim = Body ? Body->GetAnimInstance() : nullptr;
+        FAnimMontageInstance* Instance = Anim ? Anim->GetActiveInstanceForMontage(Montage) : nullptr;
+        if (!TestNotNull(TEXT("가속된 시전 몽타주 시작"), Instance)) return false;
+        const float ExpectedRate = bSync ? Release / (Windup * SavedRate) : 1.f / Scale;
+        TestEqual(bSync ? TEXT("주문은 가속된 선딜에 발동 자세를 맞춤") : TEXT("판정 시각을 따로 가진 공격은 재생 속도 1/배율"), Instance->GetPlayRate(), ExpectedRate, 0.001f);
+        const int32 WindupSteps = FMath::RoundToInt(Windup * 100.f);
+        int32 Steps = 0;
+        while (Caster->HasRoundCastMontageInstance() && Steps < 400)
+        {
+            ++Steps;
+            Body->TickAnimation(0.01f, false);
+            if (!bSync || Steps != WindupSteps) continue;
+            Instance = Anim->GetActiveInstanceForMontage(Montage);
+            if (!TestNotNull(TEXT("발동 시각에 몽타주 재생 중"), Instance)) return false;
+            TestEqual(TEXT("가속된 선딜에 발동 자세 도달"), Instance->GetPosition(), Release, 0.002f);
+            Caster->BeginRoundSpellRecovery(Windup);
+        }
+        TestEqual(bSync ? TEXT("주문 몽타주 전체가 길이 × 배율 동안 재생") : TEXT("공격 몽타주 전체가 길이 × 배율 동안 재생"), Steps * 0.01f, Length * Scale / SavedRate, 0.03f);
+        TestEqual(TEXT("공유 몽타주 에셋의 재생 속도는 그대로"), Montage->RateScale, SavedRate);
+    }
+    return true;
+}
+
+#endif

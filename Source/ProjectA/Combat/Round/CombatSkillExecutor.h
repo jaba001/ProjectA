@@ -64,6 +64,8 @@ namespace CombatSkillExecution
     PROJECTA_API bool ApplyEffect(AUnitBase* Source, AUnitBase* Target, const FCombatRoundSkill& Skill);
     void ApplyHotSpringDamage(AUnitBase* Source, AUnitBase* Target);
     PROJECTA_API FReleaseResult Release(const FReleaseContext& Context, const TArray<FCombatRoundUnitView>& Units, const FCombatRoundSkill& Skill, TFunctionRef<void(AUnitBase*)> OnHit, TFunctionRef<void(ACombatRoundProjectile*)> RegisterProjectile, TFunction<void(ACombatSkillEffectActor*)> RegisterEffect = {});
+    // Elapsed is cast time in authored skill seconds: the caller already applied skill haste, so the windup and trace window stay as authored here.
+    // Elapsed는 스킬 작성 기준 시전 시간입니다. 호출자가 스킬 가속을 이미 반영하므로 선딜과 판정 구간은 여기서 작성값 그대로 씁니다.
     PROJECTA_API ETraceResult AdvanceWeaponTrace(AUnitBase* Source, const TArray<FCombatRoundUnitView>& Units, const FCombatRoundSkill& Skill, double Elapsed, FWeaponTraceState& State, AUnitBase*& OutHit, FText& OutStatus);
     // Effective projectile flight speed scale from projecta.Combat.ProjectileSpeedScale (clamped 0.1-2.0, 0.5 when non-finite).
     // projecta.Combat.ProjectileSpeedScale 기반 실제 투사체 비행 속도 배율(0.1~2.0 범위, 유한하지 않으면 0.5).

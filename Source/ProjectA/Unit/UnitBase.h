@@ -91,8 +91,10 @@ public:
     void SetRoundMovementVelocity(const FVector& InVelocity);
 
     // The server starts cosmetic round montages; null stops only the previous round montage.
+    // WindupSeconds is the real windup of this cast and TimeScale its skill haste scale: the whole montage plays in length × TimeScale.
     // 서버가 라운드 표현용 몽타주를 시작하며 null은 이전 라운드 몽타주만 중지합니다.
-    void SetRoundCastMontage(UAnimMontage* Montage, bool bImmediateStop = false, float WindupSeconds = -1.f);
+    // WindupSeconds는 이번 시전의 실제 선딜, TimeScale은 스킬 가속 배율이며 몽타주 전체를 길이 × TimeScale 동안 재생합니다.
+    void SetRoundCastMontage(UAnimMontage* Montage, bool bImmediateStop = false, float WindupSeconds = -1.f, float TimeScale = 1.f);
 
     // Only montages with this section opt into aligning the release pose with the server windup.
     // 이 섹션이 있는 몽타주만 발동 자세를 서버 선딜에 맞춥니다.
@@ -121,7 +123,7 @@ protected:
     friend class UCharacterEquipmentComponent;
 
     UFUNCTION(NetMulticast, Reliable)
-    void MulticastSetRoundCastMontage(UAnimMontage* Montage, bool bImmediateStop, float WindupSeconds);
+    void MulticastSetRoundCastMontage(UAnimMontage* Montage, bool bImmediateStop, float WindupSeconds, float TimeScale);
 
     UFUNCTION(NetMulticast, Reliable)
     void MulticastBeginRoundSpellRecovery(float ElapsedSeconds);
@@ -134,6 +136,7 @@ protected:
     TWeakObjectPtr<UAnimInstance> RoundMontageAnimInstance;
     int32 RoundMontageInstanceId = INDEX_NONE;
     float RoundSpellReleaseTime = 0.f;
+    float RoundMontageTimeScale = 1.f;
     TWeakObjectPtr<UAnimInstance> RoundApproachAnimInstance;
     int32 RoundApproachInstanceId = INDEX_NONE;
 

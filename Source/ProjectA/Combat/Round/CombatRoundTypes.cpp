@@ -2,6 +2,7 @@
 #include "Animation/AnimMontage.h"
 #include "GAS/CombatGameplayTags.h"
 #include "Combat/Round/CombatStatusRules.h"
+#include "Combat/Round/CombatStatusSettings.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunRecoveryTypes.h"
 #include "GameplayEffect.h"
@@ -100,6 +101,17 @@ float CombatRoundRules::AttackMoveSpeed(const FCombatRoundSkill& Skill, float Ro
     // 초기 조정값은 속도 10에서 기본 이동을 절반으로 낮추고 속도 0에서도 이동을 유지합니다.
     const double Speed = FMath::IsFinite(RoundSpeed) ? FMath::Max(0.0, static_cast<double>(RoundSpeed)) : 0.0;
     return static_cast<float>(FMath::Min(static_cast<double>(Skill.MoveSpeed) * (0.25 + Speed / 40.0), 100000.0));
+}
+
+float CombatRoundRules::SkillHaste(float CombatSpeed)
+{
+    if (!FMath::IsFinite(CombatSpeed)) return 0.f;
+    return FMath::Max(0.f, CombatSpeed) * GetDefault<UProjectAAutoBattleSettings>()->GetSkillHastePerAgility();
+}
+
+float CombatRoundRules::SkillHasteScale(float CombatSpeed)
+{
+    return 100.f / (100.f + SkillHaste(CombatSpeed));
 }
 
 bool CombatRoundRules::IsTerminal(ECombatRoundActionPhase Phase)

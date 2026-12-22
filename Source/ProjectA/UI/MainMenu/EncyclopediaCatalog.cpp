@@ -146,6 +146,16 @@ namespace
         return true;
     }
 
+    // Format the skill haste multiplier with the combat rule so the examples cannot drift from combat.
+    // 스킬 가속 배율 예시를 전투 규칙으로 계산해 실제 전투와 어긋나지 않게 합니다.
+    FText SkillTimeScaleText(float Speed)
+    {
+        FNumberFormattingOptions Options;
+        Options.MinimumFractionalDigits = 3;
+        Options.MaximumFractionalDigits = 3;
+        return FText::AsNumber(CombatRoundRules::SkillHasteScale(Speed), &Options);
+    }
+
     void AddStatuses(TArray<FEncyclopediaEntry>& Entries)
     {
         const EEncyclopediaCategory Category = EEncyclopediaCategory::Statuses;
@@ -179,7 +189,7 @@ namespace
         // 냉각 예시는 전투 규칙으로 계산해 실제 전투와 어긋나지 않게 합니다.
         TArray<FCombatStatusEntry> ChillExample;
         ChillExample.Add({ProjectACombatTags::Status_Chilled, 3, 0});
-        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Chill", "냉각"), FText::Format(NSLOCTEXT("Encyclopedia", "ChillBody", "다음 상태 펄스부터 펄스 {0}회({1}초) 동안 속도를 낮춥니다. 전투에서 속도는 근접 스킬의 접근 이동에만 쓰이므로, 냉각된 대상은 근접 공격이 늦게 닿아 다음 행동도 늦어집니다. 스킬 충전 시간은 바뀌지 않습니다.\n\n적용 속도 = min(기본 속도, max({2}, 기본 속도 - 냉각 수치 × {3}))\n기본 속도가 최소값보다 낮아도 속도를 올리지는 않습니다.\n예: 기본 속도 10, 냉각 3이면 속도는 {4}입니다."), FText::AsNumber(Tuning.ChillRounds), FText::AsNumber(Tuning.ChillRounds * PulseSeconds), FText::AsNumber(Tuning.MinimumChilledSpeed), FText::AsNumber(Tuning.ChillSpeedPerPoint), FText::AsNumber(CombatStatusRules::ChilledSpeed(10.f, ChillExample, Tuning))));
+        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Chill", "냉각"), FText::Format(NSLOCTEXT("Encyclopedia", "ChillBody", "다음 상태 펄스부터 펄스 {0}회({1}초) 동안 속도를 낮춥니다. 속도가 낮아지면 근접 스킬의 접근 이동이 느려지고 스킬 가속이 줄어, 근접·원거리·마법 스킬 모두 충전과 시전이 길어집니다. 이미 시작한 행동의 시전 시간은 바뀌지 않습니다.\n\n적용 속도 = min(기본 속도, max({2}, 기본 속도 - 냉각 수치 × {3}))\n기본 속도가 최소값보다 낮아도 속도를 올리지는 않습니다.\n예: 기본 속도 10, 냉각 3이면 속도는 {4}이고 스킬 시간 배율은 {5}에서 {6}이 됩니다. 배율은 행동 시각 공식 항목에서 설명합니다."), FText::AsNumber(Tuning.ChillRounds), FText::AsNumber(Tuning.ChillRounds * PulseSeconds), FText::AsNumber(Tuning.MinimumChilledSpeed), FText::AsNumber(Tuning.ChillSpeedPerPoint), FText::AsNumber(CombatStatusRules::ChilledSpeed(10.f, ChillExample, Tuning)), SkillTimeScaleText(10.f), SkillTimeScaleText(CombatStatusRules::ChilledSpeed(10.f, ChillExample, Tuning))));
         const FText StunProtection = FText::Format(FText::FromString(TEXT("장비 스킬이나 장비 효과가 관여하면 스턴이 적중한 뒤 {0}초 동안 다시 스턴을 걸 수 없습니다.")),
             FText::AsNumber(AutoBattle->GetStunSeconds() + CombatItemPassives::ControlRecoverySeconds));
         Add(Entries, Category, FText::FromString(TEXT("스턴")), Join({
@@ -200,7 +210,7 @@ namespace
         const auto MovePercent = [&MeleeExample](float Speed) { return FText::AsNumber(FMath::RoundToInt(100.f * CombatRoundRules::AttackMoveSpeed(MeleeExample, Speed) / MeleeExample.MoveSpeed)); };
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "StatsMP", "HP · 속도 · MP"), Join({
             NSLOCTEXT("Encyclopedia", "StatsHealth", "HP가 0이 되면 사망합니다. 최대 HP는 회복의 상한입니다."),
-            FText::Format(NSLOCTEXT("Encyclopedia", "StatsSpeed", "속도는 민첩 능력치입니다. 전투는 자동으로 진행되어 속도로 행동 순서를 정하지 않으며, 속도는 근접 스킬의 접근 이동만 빠르게 합니다. 근접 스킬은 속도 10이면 스킬에 정해진 이동 속도의 {0}%, 속도 20이면 {1}%, 속도 30이면 {2}%로 움직입니다. 행동 간격은 스킬의 충전 시간이 정하며 행동 시각 공식 항목에서 설명합니다."), MovePercent(10.f), MovePercent(20.f), MovePercent(30.f)),
+            FText::Format(NSLOCTEXT("Encyclopedia", "StatsSpeed", "속도는 민첩 능력치입니다. 전투는 자동으로 진행되어 속도로 행동 순서를 정하지 않습니다. 속도는 근접 스킬의 접근 이동을 빠르게 하고, 스킬 가속으로 모든 스킬의 충전과 시전을 줄입니다. 근접 스킬은 속도 10이면 스킬에 정해진 이동 속도의 {0}%, 속도 20이면 {1}%, 속도 30이면 {2}%로 움직입니다. 스킬 가속은 행동 시각 공식 항목에서 설명합니다."), MovePercent(10.f), MovePercent(20.f), MovePercent(30.f)),
             FText::Format(NSLOCTEXT("Encyclopedia", "StatsMana", "MP는 스킬을 쓰기 시작할 때 그 스킬의 MP 비용만큼 줄어들고 전투 중에는 회복되지 않습니다. MP가 모자란 스킬은 쓸 수 없어 AI가 다른 스킬이나 기본 타격을 씁니다. 캐릭터의 최대 MP는 지능 × {0}에 장비의 최대 MP 보너스를 더한 값이며, 남은 MP는 다음 전투로 이어집니다. 스킬별 MP 비용은 스킬 탭에서 확인하세요."), FText::AsNumber(RunRecoveryRules::MPPerIntelligence))}));
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Damage", "피해와 보호막 공식"), Join({
             NSLOCTEXT("Encyclopedia", "DamagePower", "직접 피해 D는 스킬의 위력에서 시작합니다. 무기 피해를 쓰는 스킬(무기의 기본 타격 등)은 위력 대신 장착 무기의 물리 피해를 쓰고, 마법 스킬은 장착한 장비에 마법 피해가 있으면 위력 대신 그중 가장 높은 값을 씁니다. 여기에 근접 스킬은 힘을, 마법 스킬은 지능을 1점당 1씩 더합니다."),
@@ -212,7 +222,12 @@ namespace
         const FText Timing = FText::Format(FText::FromString(TEXT("스킬은 동시에 충전됩니다. 하나를 쓰면 그 캐릭터의 모든 스킬이 다시 충전을 시작합니다.\n\n")
             TEXT("기본적으로 아군의 HP가 {0}% 이하면 회복이나 보호막을 우선합니다. 동료 보호 성향은 아군이 조금이라도 다치면 지원을 우선합니다. ")
             TEXT("지원할 필요가 없으면 보통 충전 시간이 가장 긴 공격을 기다립니다. 투구의 전술에 따라 우선순위가 달라질 수 있습니다.\n\n")
-            TEXT("발동 시각 = 행동 시작 + 접근 시간 + 선딜\n\n민첩이 높을수록 근접 공격을 위해 빠르게 접근합니다. 투사체는 발동 후 대상에 닿을 때 적중합니다.")), SupportThreshold);
+            TEXT("스킬 가속 = 속도(민첩 - 냉각) × {1}\n스킬 시간 배율 = 100 ÷ (100 + 스킬 가속)\n실제 충전 = 충전 × 배율\n발동 시각 = 행동 시작 + 접근 시간 + 선딜 × 배율\n\n")
+            TEXT("속도 5는 배율 {2}, 7은 {3}, 10은 {4}입니다. 속도가 0 이하면 가속이 없고 가속에는 상한이 없습니다. 아군과 적 모두 적용합니다. ")
+            TEXT("배율은 행동을 시작할 때의 속도로 정해지며 시전 동작, 근접 판정 시각, 후딜에도 함께 적용합니다.\n\n")
+            TEXT("장비 패시브의 내부 쿨타임, 이동·투사체 속도, 발동 후 효과의 지연과 지속, 스턴 시간, MP·탄약 비용은 바뀌지 않습니다. ")
+            TEXT("민첩이 높을수록 근접 공격을 위해 빠르게 접근합니다. 투사체는 발동 후 대상에 닿을 때 적중합니다.")),
+            SupportThreshold, FText::AsNumber(GetDefault<UProjectAAutoBattleSettings>()->GetSkillHastePerAgility()), SkillTimeScaleText(5.f), SkillTimeScaleText(7.f), SkillTimeScaleText(10.f));
         Add(Entries, Category, FText::FromString(TEXT("행동 시각 공식")), Timing);
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "ChainFormula", "연쇄 피해와 투사체"), NSLOCTEXT("Encyclopedia", "ChainFormulaBody", "연쇄 최대 대상 수에는 처음 맞은 대상도 포함합니다. 각 도약의 피해 배율은 누적 적용합니다. 거리와 도약 간격은 스킬별 정보를 확인하세요.\n\n도약 k의 피해 = 기본 위력 × 도약 배율^k (첫 대상 k = 0)\n예: 위력 40, 배율 0.5이면 40 → 20 → 10입니다.\n\n고정 속도의 투사체 예상 이동 시간 = 이동 거리 / 투사체 속도\n이 값은 예상치이며 실제 이동·충돌·대상 위치에 따라 적중 시점이 달라집니다."));
         Add(Entries, Category, FText::FromString(TEXT("장비 부여 스킬의 선택 확률")), FText::FromString(
