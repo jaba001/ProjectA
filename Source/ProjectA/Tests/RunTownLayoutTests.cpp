@@ -83,7 +83,7 @@ bool FRunTownPhaseTest::RunTest(const FString& Parameters)
     const FGameplayTag Middle = FGameplayTag::RequestGameplayTag(TEXT("Town.Visit.Middle"));
     const FGameplayTag Late = FGameplayTag::RequestGameplayTag(TEXT("Town.Visit.Late"));
     const FGameplayTag Expected[] = {Start, Early, Early, Early, Middle, Middle, Middle, Late, Late, Late};
-    const TSet<FName> Rare = {TEXT("Town_TurtleShell"), TEXT("Town_PopupBook"), TEXT("Town_SkyIsland"), TEXT("Town_TreasureChest")};
+    const TSet<FName> Rare = {TEXT("Town_PopupBook"), TEXT("Town_SkyIsland"), TEXT("Town_TreasureChest")};
     TMap<FName, int32> Hits;
     constexpr int32 SeedCount = 4096;
     int32 RareRuns = 0;

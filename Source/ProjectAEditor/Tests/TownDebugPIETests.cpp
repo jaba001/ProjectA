@@ -123,6 +123,8 @@ namespace TownDebugPIE
         {
             {TEXT("DebugTown Lava"), TEXT("Town.Theme.Volcano")},
             {TEXT("DebugTown NoSuchTown"), TEXT("Town.Theme.Volcano"), true},
+            {TEXT("DebugTown Town_Cat"), TEXT("Town.Theme.Volcano"), true},
+            {TEXT("DebugTown Town.Theme.TurtleShell"), TEXT("Town.Theme.Volcano"), true},
             {TEXT("DebugTown list"), TEXT("Town.Theme.Volcano"), true},
             {TEXT("DebugTown 온천 마을"), TEXT("Town.Theme.Snow")},
             {TEXT("DebugTown Town_Volcano"), TEXT("Town.Theme.Volcano")},
