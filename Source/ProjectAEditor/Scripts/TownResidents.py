@@ -52,6 +52,7 @@ ROSTERS = {
     "Circus": ("Ringmaster", "Smith", "Helmer", "Jade", "orc", "Morel", "Sewing", "Tracker", "Hearth"),
     "Sanctuary": ("Abbot", "Smith", "Helmer", "Pearl", "Armorer", "Frost", "Sewing", "Tanner", "TeaHouse"),
     "MageTower": ("Magus", "night", "Helmer", "Amethyst", "golem", "Elixir", "Weaver", "raven", "MoonInn"),
+    "Cyberpunk": ("Mechanic", "night", "Quartermaster", "Amethyst", "Armorer", "Frost", "Velvet", "Tracker", "MoonInn"),
 }
 
 

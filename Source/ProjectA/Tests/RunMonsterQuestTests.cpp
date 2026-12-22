@@ -611,7 +611,7 @@ bool FRunMonsterQuestTownTest::RunTest(const FString& Parameters)
         }
         for (const FGameplayTag Tag : Missing) AddError(FString::Printf(TEXT("%d구간에 %s 방문 누락"), Stage + 1, *Tag.ToString()));
     }
-    return TestEqual(TEXT("활성 마을과 방문 구간의 모든 조합을 검사한다"), Checked, 184);
+    return TestEqual(TEXT("활성 마을과 방문 구간의 모든 조합을 검사한다"), Checked, 187);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunMonsterQuestHotSpringTest, "ProjectA.Run.MonsterQuests.HotSpring", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

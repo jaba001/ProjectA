@@ -5,6 +5,7 @@ import unreal
 
 import TownDistricts as districts
 import TownPortraits as portraits
+import NeonArchitecture
 import TownResidents as residents
 import TownThemeLib as L
 from TownThemeLib import require, vec
@@ -41,10 +42,19 @@ INN_PARTS = {
 }
 
 
+def inn_parts(key):
+    if key == "Cyberpunk":
+        return {**INN_PARTS, "House": Piece("NeonHotel"), "Beacon": Piece("NeonBeacon", 236, -235, scale=(0.71, 0.71, 0.71))}
+    return INN_PARTS
+
+
 def shop(district, slot, style, fabric):
     # The counter, goods and merchant keep their original scale.
     # 계산대와 진열 상품, 상인의 크기는 유지한다.
     sign = Piece("Sign" + L.SLOT_NAMES[slot], 66, height=32, scale=(0.86, 0.86, 0.86))
+    if district.key == "Cyberpunk":
+        body = Piece("Neon" + NeonArchitecture.SHOPS[slot])
+        return (body, Piece("NeonCanopy"), sign), (COUNTER_OFFSET + 54 - SHOP_ORIGIN, 310, (355, 314, 330, 285, 294, 309, 295)[slot])
     if slot == 0:
         return (Piece("Smithy"), Piece("SmithyPorch"), sign), (359, 325, 363)
     if slot == 4:
@@ -139,7 +149,7 @@ def update_inn(town, building, actors, apply):
     origin = building.get_actor_location()
     location = (origin.x, origin.y, building.get_actor_rotation().yaw)
     changed = fit_box(town, building, INN_HALF, apply)
-    for name, part in INN_PARTS.items():
+    for name, part in inn_parts(town.key).items():
         changed |= update_mesh(town, group[name], part, location, apply)
     if apply and changed:
         group["House"].set_actor_label(label + "_House")

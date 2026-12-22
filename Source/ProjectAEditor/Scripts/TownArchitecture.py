@@ -34,6 +34,8 @@ PALETTE = {
     "light": ("ffe2a2", 0, 0.3, 1),
     "aether": ("55b6ca", 0.19, 0.31, 0.6),
     "lilac": ("ad79cf", 0.23, 0.3, 0.45),
+    "circuit": ("45ecf8", 0.12, 0.28, 0.72),
+    "optic": ("ff398b", 0.08, 0.23, 0.85),
     "bone": ("ceba97", 0, 0.74),
     "sienna": ("ae663f", 0, 0.78),
     "reed": ("d9a451", 0, 0.75),
@@ -684,6 +686,7 @@ def extra(models):
         "DragonBones",
         "OrcTribe",
         "GoblinJunk",
+        "Cyberpunk",
     ]:
         engrave(key, sys.modules[__name__])
         models.append(save("Seal" + key))

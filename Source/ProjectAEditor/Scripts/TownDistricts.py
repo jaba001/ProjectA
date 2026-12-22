@@ -17,12 +17,14 @@ DISTRICTS = {
     "Circus": ("Stone", "Circus", "XSXSXXX", "pine", "carnival", 1, "Midway"),
     "Sanctuary": ("Cream", "Sanctuary", "XAXTXAX", "grove", "spring", 0, "Cathedral"),
     "MageTower": ("Slate", "MageTower", "XTXTXXX", "ash", "cosmos", 2, "Orrery"),
+    "Cyberpunk": ("Slate", "Cyberpunk", "XXXXXXX", "ash", "neon", 4, "NeonGate"),
 }
 SKIES = {
     "thieves": (2.05, (167, 165, 230), (0.16, 0.12, 0.23), -46, 35),
     "rift": (2.79, (186, 119, 252), (0.1, 0.04, 0.21), -40, 63),
     "carnival": (3.19, (167, 152, 251), (0.12, 0.08, 0.28), -48, 31),
     "cosmos": (3.1, (161, 162, 255), (0.11, 0.14, 0.31), -55, -67),
+    "neon": (2.8, (167, 179, 255), (0.10, 0.09, 0.24), -49, -46),
 }
 AWNINGS = {
     "Clockwork": ("Copper", "Sea"), "TurtleShell": ("Sea", "Indigo"), "WorldTree": ("Moss", "Sea"), "PopupBook": ("Ruby", "Indigo"),
@@ -213,7 +215,53 @@ def gateway(d):
     return d.place(d.hero, 1681 if d.battle else 1775, 0, 180, 0.98 if d.key in ("Sanctuary", "Capital") else 1.03, -11, "Waygate")
 
 
+def neon_city(d):
+    # Leave a gap in the parapet behind the departure gate, with the metro crossing the backdrop.
+    # 출구 뒤의 난간은 비워 두고 그 너머에 고가철도를 놓는다.
+    width = 1 if d.battle else 2
+    edge = 1200 * width + 545
+    for i in range(-1, 2):
+        for j in range(-width, width + 1):
+            d.place("NeonDeck", i * 1200, j * 1200, 0, z=-10, folder="Masonry")
+    d.place("NeonDeck", 2400, 0, 0, z=-10, folder="Masonry")
+    d.place("NeonPad", 0, 0, 0, 1 if d.battle else 0.86, folder="Inlay")
+    d.place("SealCyberpunk", 0, 0, 0, 1.12 if d.battle else 1, 2.11, "Inlay")
+    d.place("NeonMetro", 3220, 0, 180, 1.5, -197, "Transit")
+    if d.battle:
+        gateway(d)
+    else:
+        d.light(-379, -357, 214, 48, 409, (255, 191, 108))
+    for s, color in [(-1, (41, 178, 255)), (1, (249, 43, 164))]:
+        for i in range(-3, 3):
+            d.place("NeonRail", i * 600 + 300, s * edge, 90, 1, -10, "Parapet")
+        for i in range(2 * width + 1):
+            y = s * (300 + i * 600)
+            d.place("NeonRail", -1750, y, 0, 1, -10, "Parapet")
+            d.place("NeonRail", 1750 if i else 2960, y, 0, 1, -10, "Parapet")
+        for x in (2100, 2700):
+            d.place("NeonRail", x, 575 * s, 90, 1, -10, "Parapet")
+        posts = [(-420, 1050), (420, 1050), (1152, 476)] if d.battle else [(-1418, 575), (895, 423), (353, 2350)]
+        for x, y in posts:
+            d.place("NeonBeacon", x, s * y, 0, 0.83, -10, "Lights")
+            d.light(x, s * y, 148, 41, 502, color)
+        d.light(1530, s * 264, 329, 84, 743, color)
+        if d.battle:
+            for i, shop in enumerate(("Armory", "Lab", "Vault")):
+                d.place("Neon" + shop, 1350 - i * 920, s * 1410, 180 + s * (35 + 36 * i), 0.89, -10, "Street")
+        for i in range(5):
+            d.place("NeonTower" + str(i % 3), -755 + i * 740, s * (edge + 545), s * 90, 1, d.rng.randint(-2640, -1930), "Skyline")
+        for i in range(3):
+            d.place("NeonTower" + str(i), 1540 + i * 800, s * (edge + 1190), s * 90, 1.1, -1850 + 344 * i, "Skyline")
+        for rank in range(2):
+            for i in range(6):
+                height = d.rng.randint(450, 1500) + rank * 690
+                d.place("NeonTower" + str(d.rng.randrange(3)), 3740 + 810 * rank, s * (390 + 740 * i - 202 * rank), 180, 1, height - 2780, "Skyline")
+
+
 def compose(d):
+    if d.key == "Cyberpunk":
+        neon_city(d)
+        return
     ground(d)
     key = d.key
     if d.battle:

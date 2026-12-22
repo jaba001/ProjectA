@@ -35,7 +35,8 @@ def bake():
     defaults = unreal.get_default_object(blueprint.generated_class())
     switches = unreal.SystemLibrary.parse_command_line(unreal.SystemLibrary.get_command_line())[1]
     replace = "ReplaceTownEmblems" in switches
-    assigned = defaults.get_editor_property("town_emblem_atlas") or defaults.get_editor_property("town_emblem_regions")
+    saved_regions = defaults.get_editor_property("town_emblem_regions")
+    assigned = defaults.get_editor_property("town_emblem_atlas") or saved_regions
     existing = assigned or ASSETS.does_asset_exist(UI + "/" + ATLAS)
     if existing and not replace:
         unreal.log("기존 마을 문장을 유지합니다.")
@@ -43,14 +44,18 @@ def bake():
 
     pigments()
     folder = "/Game/User_JeHoon/Town/Themes"
-    themes = sorted(path for path in ASSETS.list_assets(folder, recursive=False) if path.startswith(folder + "/DA_TownTheme_"))
+    paths = sorted(path for path in ASSETS.list_assets(folder, recursive=False) if path.startswith(folder + "/DA_TownTheme_"))
+    themes = [unreal.load_asset(path) for path in paths]
     if not themes:
         raise RuntimeError("마을 테마를 찾지 못했습니다.")
+    # Keep the original tile order and append new tags before normalizing UVs to the expanded sheet.
+    # 기존 칸 순서 뒤에 새 태그를 추가하고 늘어난 아틀라스 크기에 맞춰 UV를 계산한다.
+    order = {tag.export_text(): (box.min.y, box.min.x) for tag, box in saved_regions.items()}
+    themes.sort(key=lambda theme: order.get(theme.get_editor_property("town_tag").export_text(), (1, 1)))
     rows = (len(themes) + COLUMNS - 1) // COLUMNS
     sheet = Image.new("RGBA", (COLUMNS * TILE, rows * TILE))
     regions = {}
-    for index, path in enumerate(themes):
-        theme = unreal.load_asset(path)
+    for index, theme in enumerate(themes):
         key = theme.get_name().removeprefix("DA_TownTheme_")
         tag = theme.get_editor_property("town_tag")
         if tag in regions:

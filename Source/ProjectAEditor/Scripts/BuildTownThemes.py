@@ -167,6 +167,10 @@ class District:
 
     def lighting(self):
         lux, sun, air, pitch, angle = SKIES[self.sky]
+        if self.sky == "neon":
+            self.t.lighting(pitch, angle + self.turn, lux, sun, sky_intensity=0.78, sky_lower=(0.09, 0.10, 0.22), fog_density=0.051, fog_color=air,
+                            fog_start=2350 if self.battle else 6350, exposure=0.36, saturation=1.02, contrast=1.025, bloom=0.74, vignette=0.43, clouds=False, sky_tint=(0.16, 0.13, 0.46))
+            return
         self.t.lighting(
             pitch,
             angle + self.turn,

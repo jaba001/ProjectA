@@ -211,10 +211,11 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 |---|---|---|
 | `RestoreSwordTraceMesh.py` | 유닛 BP 6종의 판정 전용 `Sword` 컴포넌트에 `SM_Sword`(BladeBase/BladeTip 소켓) 복구 | 결과 `Saved/RestoreSwordTraceMesh.json`. |
 | `ImportTownArchitecture.py` | 건축·문장을 `Saved/Atelier`에 GLB로 작성. `Town/Architecture`에 없는 메시만 임포트하고 `MI_TownAlloy` 연결 | `-DistrictsOnly`는 11종 테마, `-WorkshopsOnly`는 목조 여관·대장간·연금술 공방. 개별 선택은 `-ArchitectureOnly=SM_Palace`, 갱신은 `-ArchitectureOverwrite` |
-| `BuildTownThemes.py` | `DISTRICTS`에서 테마를 골라 마을·전투장을 작성하고 두 레벨을 연결할 테마 에셋이 없으면 생성. 기존 레벨은 기본 보존 | `-TownOnly=WheatField,Lava`, `-TownOverwrite`로 `Generated`만 교체. 검사 결과 `Saved/Automation/TownThemes/<이름>/Square.json`·`Court.json`, PIE 검사는 `ProjectA.Town.ThemeLevels` |
+| `BuildTownThemes.py` | `DISTRICTS`에서 테마를 골라 마을·전투장을 작성하고 두 레벨을 연결할 테마 에셋이 없으면 생성. 기존 레벨은 기본 보존 | `-TownOnly=WheatField,Lava`, `-TownOverwrite`로 `Generated`만 교체. 검사 결과 `Saved/Automation/TownThemes/<이름>/Square.json`·`Court.json`. PIE 검사 `ProjectA.Town.ThemeLevels`는 `-ProjectATownTheme=Town.Theme.Cyberpunk`로 한 곳만 선택 가능 |
 | `BakeTownServices.py` | 활성 마을의 여관·촌장 역할과 클릭 범위 검사. `-TownShopfronts`는 외관·조명·클릭 범위, `-TownPortraits`는 상인 7명과 여관 주인의 카메라 구도도 비교. `-TownResidents`는 주민과 카메라를 함께 검사 | 기본은 검사만 수행. `-TownServicesApply`를 함께 지정하면 없는 간판과 역할을 추가하고 선택한 항목을 레벨에 저장. `-TownOnly=WheatField,Lava`로 선택. 결과 `Saved/Automation/TownThemes/<이름>/Services.json` |
 | `ImportTownLoading.py` | `UI/Loading/Towns/T_Loading_<이름>.png`를 UI 텍스처로 임포트하고 마을 테마의 빈 `LoadingIllustration`에 연결 | 기존 텍스처와 그림 지정은 유지. `ProjectA.Run.Towns.LoadingIllustrations`로 활성 마을의 배경 확인 |
-| `TownDistricts.py` | 시간의 마을부터 마탑까지 11종의 포장·출구·배경·조명 배치 | 시간의 마을 톱니와 서커스 회전목마의 회전 속도는 레벨의 `RotatingMovementComponent`에서 수정 |
+| `TownDistricts.py` | 시간의 마을부터 네온 시티까지 12종의 포장·출구·배경·조명 배치 | 시간의 마을 톱니와 서커스 회전목마의 회전 속도는 레벨의 `RotatingMovementComponent`에서 수정 |
+| `NeonArchitecture.py` | 네온 시티의 상점·여관·고가철도·성문·타워·광장 메시 제작 | `ImportTownArchitecture.py`에서 실행. `BuildTownThemes.py -TownOnly=Cyberpunk`로 배치 |
 | `ReportTownProbabilities.py` | `TOWNS.csv`의 구간·가중치가 같은 마을을 묶어 중복 없이 10곳을 방문할 확률 계산 | 일반 Python으로 실행하면 [확률표](../../../Docs/TOWN_PROBABILITY_ASSETS.csv)와 비교한다. `--write`로 갱신 |
 | `TownResidents.py` | `ROSTERS`는 퀘스트 담당자, 상인 7명, 여관 주인 순서. 촌장은 황금밀밭의 `Elder` | 종족별 주민의 원본 캐릭터와 대기 동작은 팩에서 직접 참조 |
 | `TownHumanResidents.py` | `PEOPLE`에서 인간 주민의 ROG 복장과 플레이어 외형 카탈로그의 얼굴·머리·색을 조합 | `-TownResidents`로 검사. `-TownServicesApply`를 함께 지정하면 해당 레벨의 주민 액터에 부위별 컴포넌트를 저장 |

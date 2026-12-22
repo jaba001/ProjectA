@@ -1711,7 +1711,7 @@ bool FTargetTownRarityTest::RunTest(const FString& Parameters)
     const FGameplayTag Blue = RunItemShopCatalog::ResolveRarityTag(TEXT("파란색"));
     TestTrue(TEXT("전투 보상은 주황색 유지"), RunItemRarityProbabilities::AllowsRarity(Shop.RarityProbabilities, Orange));
     TSet<FName> AvailableSpecialties;
-    TestEqual(TEXT("활성 마을 수"), Target.Towns.Num(), 40);
+    TestEqual(TEXT("활성 마을 수"), Target.Towns.Num(), 41);
     for (const FRunTownShopRarity& Phase : Fixture.Run->GetItemShopState().TownRarities)
     {
         TestFalse(TEXT("마을 주황색 제외"), RunItemRarityProbabilities::AllowsRarity(Phase.Probabilities, Orange));

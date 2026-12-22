@@ -26,6 +26,8 @@
 #include "Game/Town/TownThemeDataAsset.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/FileManager.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "PlayInEditorDataTypes.h"
 #include "Settings/LevelEditorPlaySettings.h"
@@ -52,15 +54,17 @@ public:
         if (Stage == 0)
         {
             TSet<FGameplayTag> Registered;
+            FString SelectedTheme;
+            FParse::Value(FCommandLine::Get(), TEXT("ProjectATownTheme="), SelectedTheme);
             for (const TSoftObjectPtr<UTownThemeDataAsset>& Entry : GetDefault<UProjectATownSettings>()->Themes)
             {
                 UTownThemeDataAsset* Theme = Entry.LoadSynchronous();
                 if (!Check(Theme && Theme->TownTag.IsValid(), Entry.ToString() + TEXT(" 테마와 마을 태그를 읽는다."))) continue;
                 if (!Check(!Registered.Contains(Theme->TownTag), Theme->TownTag.ToString() + TEXT(" 테마가 한 번만 등록된다."))) continue;
                 Registered.Add(Theme->TownTag);
-                Themes.Emplace(Theme);
+                if (SelectedTheme.IsEmpty() || Theme->TownTag.ToString() == SelectedTheme) Themes.Emplace(Theme);
             }
-            if (!Check(!Themes.IsEmpty(), TEXT("ProjectA Towns settings register at least one theme."))) return true;
+            if (!Check(!Themes.IsEmpty(), TEXT("검사할 마을 테마가 등록되어 있어야 합니다. ") + SelectedTheme)) return true;
             TArray<FRunTownDefinition> ActiveTowns;
             FText Error;
             if (!RunTownLayout::LoadDefinitions(ActiveTowns, Error))

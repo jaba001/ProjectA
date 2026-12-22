@@ -263,5 +263,19 @@ def engrave(key, mesh):
             path([(s * 47, -14), (s * 25, 13), (s * 37, 59)], 7)
         path([(-48, 62), (48, 62)])
         path([(-41, -10), (41, -10)])
+    elif key == "Cyberpunk":
+        for s in (-1, 1):
+            path([(0, 48 * s), (0, 80 * s)], 4, "circuit")
+            disk(0, 80 * s, 9, "circuit", 8)
+            path([(49 * s, 0), (81 * s, 0)], 4, "circuit")
+            disk(81 * s, 0, 9, "circuit", 8)
+            for t in (-1, 1):
+                path([(36 * s, 25 * t), (54 * s, 25 * t), (70 * s, 41 * t)], 4, "circuit")
+                disk(70 * s, 41 * t, 9, "circuit", 8)
+        disk(0, 0, 58, "circuit", 8)
+        disk(0, 0, 46, dark, 8)
+        disk(0, 0, 32, "optic")
+        disk(0, 0, 15, "coal")
+        disk(11, 12, 8, "snow")
     else:
         raise KeyError(key)

@@ -51,13 +51,14 @@ def layout(district, actors):
     return result
 
 
-def check_assets(service):
+def check_assets(service, key):
     residents.assets(service.body)
     if service.bath:
         return
     paths = []
     if service.role == "inn":
-        paths.extend([KIT + "Lodge", KIT + "Beacon", BARREL])
+        parts = fronts.inn_parts(key)
+        paths.extend([KIT + parts["House"].name, KIT + parts["Beacon"].name, BARREL])
         if L.ASSETS.does_asset_exist(SIGN):
             paths.append(SIGN)
         else:
@@ -92,7 +93,7 @@ def place(district, service):
         light = t.light(*t.offset(x, y, service.yaw, 109, -52), 194, (255, 189, 121), 25, 385, folder)
     elif inn:
         ensure_sign()
-        parts.extend(part.place(district, (x, y, 180), folder, name + "_" + suffix) for suffix, part in fronts.INN_PARTS.items())
+        parts.extend(part.place(district, (x, y, 180), folder, name + "_" + suffix) for suffix, part in fronts.inn_parts(district.key).items())
         dx, dy = fronts.INN_BARREL
         parts.append(district.place(BARREL, x - dx, y - dy, yaw=206, height=87, z=-10, folder=folder, label=name + "_Barrel"))
         dx, dy, z = fronts.INN_LIGHT
@@ -155,7 +156,7 @@ def install(district, apply):
             require(not district.in_shop_view(*t.offset(service.x, service.y, service.yaw, BATH_ATTENDANT, 0), 65), "온천 안내인 상점 시야 충돌")
         else:
             require(not district.in_shop_view(service.x, service.y, service.half[0]), service.label + " 상점 시야 충돌")
-        check_assets(service)
+        check_assets(service, district.key)
     screen = t.check_screen(planned=[service.volume() for service in missing])
     require(not screen["problems"], t.level + " " + str(screen["problems"]))
     if apply and missing:
