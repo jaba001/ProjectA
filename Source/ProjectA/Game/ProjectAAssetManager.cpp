@@ -115,6 +115,7 @@ void UProjectAAssetManager::ModifyCook(TConstArrayView<const ITargetPlatform*> T
     {
         ItemAssets.AddUnique(Layer.MeshAsset);
         if (!Layer.Material.IsNull()) ItemAssets.AddUnique(Layer.Material);
+        for (const TPair<FName, FSoftObjectPath>& BodyMaterial : Layer.MaterialByBody) ItemAssets.AddUnique(BodyMaterial.Value);
     }
     RunEquipmentRules::CollectBodyVariants(ItemAssets);
     for (const FSoftObjectPath& Asset : ItemAssets)

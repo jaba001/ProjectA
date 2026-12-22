@@ -20,7 +20,7 @@ bool FSnapshotArmorTest::RunTest(const FString& Parameters)
     for (const FName BodyId : {FName(), FName(TEXT("Male")), FName(TEXT("Female"))})
     {
         const bool bFemale = BodyId == TEXT("Female");
-        const auto Check = [&](FName ItemId, FGameplayTag Slot, FName LayerName)
+        const auto Check = [&](FName ItemId, FGameplayTag Slot, FName LayerName, FName SkinMaterial = NAME_None)
         {
             const auto* Item = Catalog->FindByPredicate([ItemId](const FRunItemDefinition& Entry) { return Entry.ItemId == ItemId; });
             if (!TestNotNull(ItemId.ToString(), Item)) return false;
@@ -50,13 +50,16 @@ bool FSnapshotArmorTest::RunTest(const FString& Parameters)
             }
             if (LayerName.IsNone()) return true;
             const FRunEquipmentVisual& Layer = Parts.Last();
+            // Bare arms use the skin material of the worn body and follow the selected tone.
+            // 맨팔은 착용한 체형의 피부 재질을 쓰고 선택한 피부색을 따릅니다.
+            if (!SkinMaterial.IsNone() && (!Layer.bUseSkinTone || Layer.MeshMaterial.GetAssetFName() != SkinMaterial)) return false;
             return Layer.Asset.GetAssetFName() == LayerName && Layer.bFollowBodyPose
                 && Layer.ItemTags.IsEmpty() && Layer.WeaponDamage == 0.f
                 && (LayerName == TEXT("SK_Chest3_Light_T7_1") || (Layer.bUseSkinTone && Layer.MeshMaterial.IsNull()) || Layer.MeshMaterial.TryLoad() != nullptr);
         };
         for (const TCHAR* Id : {TEXT("Armor_Chest_White"), TEXT("Armor_Chest_Blue_Agi"), TEXT("Armor_Chest_Purple_Steel")})
         {
-            TestTrue(Id, Check(Id, Body, bFemale ? TEXT("SK_Quinn_Arms") : TEXT("SK_Manny_Arms")));
+            TestTrue(Id, Check(Id, Body, bFemale ? TEXT("SK_Quinn_Arms") : TEXT("SK_Manny_Arms"), bFemale ? TEXT("MI_BareArmSkin_Female") : TEXT("MI_BareArmSkin_Male")));
         }
         for (const TCHAR* Id : {TEXT("Armor_Hands_Blue_AgiHP"), TEXT("Armor_Hands_Blue_IntHP"), TEXT("Armor_Hands_Purple_Bleed"), TEXT("Armor_Hands_Orange_Chaos")})
         {

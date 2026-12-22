@@ -60,6 +60,11 @@ struct PROJECTA_API FRunEquipmentUnderlayer
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
     FSoftObjectPath Material;
 
+    // Skin differs between bodies, so a body can replace the shared material.
+    // 피부는 체형마다 다르므로 체형별로 공용 재질을 대신할 재질을 지정합니다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
+    TMap<FName, FSoftObjectPath> MaterialByBody;
+
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Equipment")
     bool bUseSkinTone = false;
 };

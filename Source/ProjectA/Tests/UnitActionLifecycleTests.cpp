@@ -18,6 +18,7 @@
 #include "GAS/Effect/GE_Damage.h"
 #include "Game/Run/RunTypes.h"
 #include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunItemShopCatalog.h"
 #include "Unit/CharacterEquipmentComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Grid/Combat/CombatGridTile.h"
@@ -644,7 +645,33 @@ bool FClothesCustomizationTest::RunTest(const FString& Parameters)
     const FCharacterStyleColor* Tone = Catalog->SkinTones.FindByPredicate([&AtlasInfo](const FCharacterStyleColor& Candidate) { return Candidate.ScalarParameters.FindRef(AtlasInfo.Name) > 0.f; });
     if (!TestNotNull(TEXT("피부색 선택지"), Tone)) return false;
     const float SelectedAtlas = Tone->ScalarParameters.FindRef(AtlasInfo.Name);
-    bool bBareArms = false;
+    int32 BareSlots = 0;
+    // Every slot of an underlayer keeps its authored material, and exposed skin carries the selected tone.
+    // 언더레이어의 모든 슬롯은 지정한 재질을 유지하고, 드러난 피부는 선택한 피부색을 반영합니다.
+    const auto CheckUnderlayer = [&](const FSoftObjectPath& Asset, const UMaterialInterface* Base, bool bSkinTone)
+    {
+        int32 TonedSlots = 0;
+        for (const USkeletalMeshComponent* Part : TInlineComponentArray<USkeletalMeshComponent*>(Unit))
+        {
+            for (int32 Slot = 0; FSoftObjectPath(Part->GetSkeletalMeshAsset()) == Asset && Slot < Part->GetNumMaterials(); ++Slot)
+            {
+                const UMaterialInterface* Material = Part->GetMaterial(Slot);
+                const UMaterialInstanceDynamic* Dynamic = Cast<UMaterialInstanceDynamic>(Material);
+                TestTrue(TEXT("언더레이어의 모든 슬롯에 지정한 재질 적용"), Base && (Dynamic ? Dynamic->Parent.Get() : Material) == Base);
+                if (!bSkinTone || !Base) continue;
+                float Atlas = -1.f;
+                float DefaultAtlas = -1.f;
+                TestTrue(TEXT("드러난 팔에 선택한 피부색 적용"), Material->GetScalarParameterValue(AtlasInfo, Atlas) && Atlas == SelectedAtlas
+                    && Base->GetScalarParameterValue(AtlasInfo, DefaultAtlas) && DefaultAtlas != SelectedAtlas);
+                ++TonedSlots;
+            }
+        }
+        return TonedSlots;
+    };
+    TArray<FRunItemDefinition> Items;
+    if (!TestTrue(TEXT("상점 장비 목록"), RunItemShopCatalog::Load(Items, Error))) return false;
+    const FRunItemDefinition* Tunic = Items.FindByPredicate([](const FRunItemDefinition& Item) { return Item.ItemId == TEXT("Armor_Chest_White"); });
+    if (!TestNotNull(TEXT("상점의 반소매 갑옷"), Tunic)) return false;
     for (const FCharacterAppearanceBodyVariant& Body : Catalog->BodyVariants)
     {
         FCharacterAppearanceSelection Selection;
@@ -672,23 +699,7 @@ bool FClothesCustomizationTest::RunTest(const FString& Parameters)
             {
                 const FSoftObjectPath Asset = Layer.Mesh.ToSoftObjectPath();
                 TestEqual(TEXT("복장 레이어를 한 개씩 표시"), VisibleCount(Asset), 1);
-                if (!Layer.bMaterialOnAllSlots) continue;
-                const UMaterialInterface* Base = Layer.Material.Get();
-                for (const USkeletalMeshComponent* Part : TInlineComponentArray<USkeletalMeshComponent*>(Unit))
-                {
-                    for (int32 Slot = 0; FSoftObjectPath(Part->GetSkeletalMeshAsset()) == Asset && Slot < Part->GetNumMaterials(); ++Slot)
-                    {
-                        const UMaterialInterface* Material = Part->GetMaterial(Slot);
-                        const UMaterialInstanceDynamic* Dynamic = Cast<UMaterialInstanceDynamic>(Material);
-                        TestTrue(TEXT("언더레이어의 모든 슬롯에 지정한 재질 적용"), Base && (Dynamic ? Dynamic->Parent.Get() : Material) == Base);
-                        if (!Layer.bUseSkinTone || !Base) continue;
-                        float Atlas = -1.f;
-                        float DefaultAtlas = -1.f;
-                        TestTrue(TEXT("드러난 팔에 선택한 피부색 적용"), Material->GetScalarParameterValue(AtlasInfo, Atlas) && Atlas == SelectedAtlas
-                            && Base->GetScalarParameterValue(AtlasInfo, DefaultAtlas) && DefaultAtlas != SelectedAtlas);
-                        bBareArms = true;
-                    }
-                }
+                if (Layer.bMaterialOnAllSlots) BareSlots += CheckUnderlayer(Asset, Layer.Material.Get(), Layer.bUseSkinTone);
             }
             for (const FCharacterStyleMesh& Layer : Body.BaseLayers)
             {
@@ -708,11 +719,31 @@ bool FClothesCustomizationTest::RunTest(const FString& Parameters)
             if (!Unit->CharacterEquipment->SetEquipment(true, {})) return false;
             for (const FCharacterStyleMesh& Layer : Clothes.Layers) TestEqual(TEXT("장비를 벗으면 선택한 복장 복원"), VisibleCount(Layer.Mesh.ToSoftObjectPath()), 1);
         }
+        // Short-sleeve armor brings its own bare arms, so the selected clothes' arms stay hidden while the tone carries over.
+        // 반소매 갑옷은 자체 맨팔을 함께 표시하므로 선택한 복장의 팔은 숨기고 피부색은 그대로 이어집니다.
+        FRunPartyMember Wearer;
+        Wearer.CharacterId = FGuid::NewGuid();
+        Wearer.ClassId = TEXT("Rogue");
+        Wearer.bCreated = Wearer.bHasSkillLoadout = Wearer.Equipment.bHasLoadout = true;
+        Wearer.Appearance = Selection;
+        FRunEquipmentCommand Wear;
+        Wear.CharacterId = Wearer.CharacterId;
+        Wear.ItemIndex = Wearer.Items.Add(*Tunic);
+        Wear.TargetSlot = BodySlot;
+        Wear.ExpectedRevision = Wearer.Equipment.Revision;
+        TArray<FRunEquipmentVisual> Worn;
+        if (!TestTrue(TEXT("반소매 갑옷 착용"), RunEquipmentRules::Apply(Wearer, Wear, Error) && RunEquipmentRules::BuildVisuals(Wearer, Worn, Error)
+            && Unit->CharacterEquipment->SetEquipment(true, Worn))) return false;
+        const FRunEquipmentVisual* Arms = Worn.FindByPredicate([](const FRunEquipmentVisual& Part) { return Part.bUseSkinTone; });
+        if (!TestNotNull(TEXT("반소매 갑옷의 맨팔"), Arms)) return false;
+        TestEqual(TEXT("갑옷의 맨팔을 한 벌만 표시한다"), VisibleCount(Arms->Asset), 1);
+        TestTrue(TEXT("갑옷의 맨팔도 체형의 피부 재질과 선택한 피부색을 쓴다"), CheckUnderlayer(Arms->Asset, Cast<UMaterialInterface>(Arms->MeshMaterial.ResolveObject()), true) > 0);
+        if (!Unit->CharacterEquipment->SetEquipment(true, {})) return false;
         Selection.ClothesId = NAME_None;
         if (!Unit->CharacterAppearance->SetAppearance(Catalog, Selection)) return false;
         for (const FCharacterStyleMesh& Layer : Body.BaseLayers) TestEqual(TEXT("선택을 비우면 기본 복장 복원"), VisibleCount(Layer.Mesh.ToSoftObjectPath()), 1);
     }
-    TestTrue(TEXT("반소매 복장은 피부색 맨팔을 표시한다"), bBareArms);
+    TestTrue(TEXT("반소매 복장은 피부색 맨팔을 표시한다"), BareSlots > 0);
     return true;
 }
 

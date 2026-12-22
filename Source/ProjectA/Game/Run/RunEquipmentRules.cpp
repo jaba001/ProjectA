@@ -592,7 +592,8 @@ bool RunEquipmentRules::BuildVisuals(const FRunPartyMember& Member, TArray<FRunE
             Layer.Asset = ExtraAsset;
             if (Underlayer)
             {
-                Layer.MeshMaterial = Underlayer->Material;
+                const FSoftObjectPath* BodyMaterial = Underlayer->MaterialByBody.Find(Member.Appearance.BodyId);
+                Layer.MeshMaterial = BodyMaterial ? *BodyMaterial : Underlayer->Material;
                 Layer.bUseSkinTone = Underlayer->bUseSkinTone;
             }
             Layer.BodyMaterials = Catalog.ResolveBodyMaterials(Extra, Member.Appearance.BodyId);

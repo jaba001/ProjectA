@@ -54,7 +54,7 @@
 | Fantastic_Dungeon_Pack | 817 | 77 | 8 | |
 | stylized_dark_witch_fbx__extracted | 179 | 2 | 1 | 외부 FBX 추출본(3절 파일 추적) |
 | Weapon_Pack | 1175 | 47 | 7 | |
-| ROG_Modular_Armor | 6190 | 59 | 14 | 플레이어 의상과 애니메이션용 몸체 |
+| ROG_Modular_Armor | 6190 | 58 | 14 | 플레이어 의상과 애니메이션용 몸체 |
 | CitySampleCrowd | 6204 | 43 | 3 | Epic Games · City Sample Crowds · 얼굴·헤어·수염·손·맨팔 피부 재질 |
 | DemonicUI | 297 | 0 | 2 | 코드에서 직접 참조(공통 UI 테마) |
 | MageStaff_FreeWeapons | 1 | 0 | 8 | 사용 파일 전체를 Git이 추적 |
