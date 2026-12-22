@@ -95,6 +95,25 @@ bool FCombatProjectileVariantTest::RunTest(const FString& Parameters)
     const auto Converted = MakeShot({TEXT("Item.Variant.Pierce"), TEXT("Item.Variant.Reed"), TEXT("Item.Variant.Branch")});
     TestEqual(TEXT("전환 후 관통 제거"), Converted.Variant.PierceCount, 0);
     TestEqual(TEXT("전환 후 연쇄 2회"), Converted.Variant.ChainCount, 2);
+    // The thrown-blade option reaches only physical projectiles that spend no ammunition.
+    // 던지는 칼날 옵션은 탄약을 쓰지 않는 물리 투사체에만 적용됩니다.
+    const auto MakeThrow = [](FGameplayTag Kind, int32 Ammo)
+    {
+        FCombatRoundSkill Skill;
+        Skill.Kind = ECombatRoundSkillKind::Projectile;
+        Skill.Approach = ECombatRoundApproach::None;
+        Skill.EffectTags.AddTag(ProjectACombatTags::Skill_Shape_Projectile);
+        Skill.EffectTags.AddTag(ProjectACombatTags::Skill_Effect_Damage);
+        Skill.EffectTags.AddTag(Kind);
+        Skill.AmmoCost = Ammo;
+        CombatSkillVariants::ApplyModifiers(Skill, CombatSkillVariantTests::Equipment({TEXT("Item.Variant.Silk")}), 2);
+        return Skill;
+    };
+    const FCombatRoundSkill Blade = MakeThrow(ProjectACombatTags::Skill_Element_Physical, 0);
+    TestEqual(TEXT("던지는 칼날 관통 +1"), Blade.Variant.PierceCount, 1);
+    TestFalse(TEXT("관통하는 칼날은 주 대상만 맞히지 않음"), Blade.bTargetOnly);
+    TestEqual(TEXT("화살은 칼날 관통 제외"), MakeThrow(ProjectACombatTags::Skill_Element_Physical, 1).Variant.PierceCount, 0);
+    TestEqual(TEXT("마법 투사체는 칼날 관통 제외"), MakeThrow(ProjectACombatTags::Skill_Attack_Magic, 0).Variant.PierceCount, 0);
     const auto Area = MakeShot({TEXT("Item.Variant.VolleyArc"), TEXT("Item.Variant.Pair"), TEXT("Item.Variant.Monsoon"), TEXT("Item.Slash.Reach")});
     TestTrue(TEXT("탄약 지점 공격 유효"), CombatRoundRules::IsValidSkill(Area));
     TestTrue(TEXT("지대 전환 후 최종 범위"), Area.Variant.bPersistentArea && FMath::IsNearlyEqual(Area.Variant.LengthCm, 225.f));

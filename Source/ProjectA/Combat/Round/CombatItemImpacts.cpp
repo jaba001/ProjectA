@@ -374,6 +374,20 @@ namespace CombatItemPassives
         }
     }
 
+    float ResolveBoltBurst(FState& Owner, const FCombatRoundSkill& Hit)
+    {
+        const FRule* Rule = Owner.FindEquippedRule("Starfall");
+        if (!Rule) return 0.f;
+        if (Hit.EffectTags.HasTagExact(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Meteor"))))
+        {
+            if (Owner.Contacts.Num() >= 2) Owner.bBoltBurst = true;
+            return 0.f;
+        }
+        if (!Owner.bBoltBurst || !Hit.EffectTags.HasTagExact(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Bolt")))) return 0.f;
+        Owner.bBoltBurst = false;
+        return Hit.Power * Rule->Amount;
+    }
+
     void AfterHit(FState& A, FState& D, FCombatRoundUnitView& Attacker, FCombatRoundUnitView& Defender, FCombatRoundSkill& Skill, double Now, float Health, float Shield)
     {
         const float Lost = FMath::Max(0.f, Health - Defender.HP);

@@ -11,6 +11,7 @@ namespace CombatItemPassives
     using RunItemPassives::FRule;
 
     inline constexpr double ControlRecoverySeconds = 3.0;
+    inline constexpr double BoltBurstRadiusCm = 200.0;
 
     struct FActivation
     {
@@ -90,6 +91,7 @@ namespace CombatItemPassives
         int32 CastReach = 0;
         bool bCountsReach = false;
         bool bBurnFloor = false;
+        bool bBoltBurst = false;
         double KeepPoisonUntil = 0.0;
         float GainedIntelligence = 0.f;
         double ControlHitUntil = 0.0;
@@ -196,6 +198,9 @@ namespace CombatItemPassives
     // 공격자의 데이터 정의 장비 효과가 이번 적중에 더하는 상태와 피해를 모읍니다.
     void ApplyHitRules(FState& Owner, FCombatRoundUnitView& Defender, const FCombatRoundSkill& Hit, TArray<FCombatStatusApplication>& Riders, float& Damage);
     void AdjustHit(FState& Offense, FState& Defense, FCombatRoundUnitView& Attacker, FCombatRoundUnitView& Defender, FCombatRoundSkill& Skill, double Now, bool bPhysical);
+    // Charge one bolt when a meteor reaches its second enemy, and spend the charge on the next bolt's first hit. Returns the damage that hit also deals around its target.
+    // 운석이 두 번째 적을 맞히면 마력탄 한 번분을 충전하고 다음 마력탄의 첫 적중에 씁니다. 그 적중이 대상 주변에도 줄 피해를 돌려줍니다.
+    float ResolveBoltBurst(FState& Owner, const FCombatRoundSkill& Hit);
     float AdjustHealing(const FState& Source, const FState& Target, const FCombatRoundUnitView& Recipient, float Power, double Now);
     float MitigatePhysicalHit(TConstArrayView<FRunEquipmentVisual> Equipment, const FState* Defense, const FCombatRoundUnitView& Defender, FCombatRoundSkill& Hit, double Now);
     void AfterHit(FState& Offense, FState& Defense, FCombatRoundUnitView& Attacker, FCombatRoundUnitView& Defender, FCombatRoundSkill& Skill, double Now, float Health, float Shield);

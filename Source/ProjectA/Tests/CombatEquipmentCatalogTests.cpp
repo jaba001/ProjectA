@@ -503,7 +503,7 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("장착부터 사망까지 확인한 장비"), Items.Num(), 405);
     TestEqual(TEXT("실제 장착 시 액티브를 제공하는 장비"), WeaponCount, 86);
     TestEqual(TEXT("쌍수 전용을 포함해 적중한 무기 액티브"), Actives.Num(), 63);
-    TestEqual(TEXT("발동 제한을 확인한 패시브"), Passives.Num(), 198);
+    TestEqual(TEXT("발동 제한을 확인한 패시브"), Passives.Num(), 199);
 
     AUnitBase* Hero = Fixture.Spawn();
     if (!TestNotNull(TEXT("조합 검사 착용자"), Hero)) return false;
@@ -594,6 +594,68 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     {
         TestFalse(Status.ToString(), VictimASC->HasMatchingGameplayTag(Status));
     }
+
+    // The star scepter: a meteor that reaches two enemies charges one bolt, which bursts around its first target.
+    // 별을 떨구는 홀: 운석이 적 둘을 맞히면 마력탄 한 번분이 충전되어 첫 대상 주변에서 터집니다.
+    AUnitBase* Mage = Fixture.Spawn();
+    AUnitBase* Close = Fixture.Spawn(true);
+    AUnitBase* Distant = Fixture.Spawn(true);
+    if (!TestNotNull(TEXT("운석 시전자"), Mage) || !TestNotNull(TEXT("폭발 범위 안의 적"), Close) || !TestNotNull(TEXT("폭발 범위 밖의 적"), Distant)) return false;
+    Close->UnitIndex = 4;
+    Distant->UnitIndex = 5;
+    Close->SetActorLocation(Enemy->GetActorLocation() + FVector(150.f, 0.f, 0.f));
+    Distant->SetActorLocation(Enemy->GetActorLocation() + FVector(0.f, 350.f, 0.f));
+    if (!TestTrue(TEXT("별을 떨구는 홀 장착"), Fixture.Wear(Mage, {TEXT("Weapon_Staff_Orange")}) && Begin(Mage))) return false;
+    for (AUnitBase* Foe : {Close, Distant})
+    {
+        FCombatRoundUnitView& Entry = Round->View.Units.AddDefaulted_GetRef();
+        Entry.UnitId = Foe->UnitIndex;
+        Entry.Unit = Foe;
+        Entry.bEnemy = true;
+        Entry.HP = 1000.f;
+        Round->Actions.AddDefaulted_GetRef().OriginalLocation = Foe->GetActorLocation();
+    }
+    Round->ResetAutoBattleRuntime();
+    const FCombatRoundSkill* Meteor = Round->FindSkill(TEXT("Skill.Active.Meteor"), Mage->UnitIndex);
+    const FCombatRoundSkill* Bolt = Round->FindSkill(TEXT("Skill.Active.Bolt"), Mage->UnitIndex);
+    if (!TestNotNull(TEXT("홀의 낙하 운석"), Meteor) || !TestNotNull(TEXT("홀의 마력탄"), Bolt)) return false;
+    const auto HealthOf = [&](int32 Index) { return Round->View.Units[Index].Unit->GetAttributeSet()->GetHP(); };
+    // Returns how much HP the first target, the close enemy and the distant enemy lost to one cast.
+    // 한 번의 시전으로 첫 대상, 가까운 적, 먼 적이 잃은 HP를 돌려줍니다.
+    const auto CastAt = [&](const FCombatRoundSkill& Skill, std::initializer_list<int32> Targets, double Time)
+    {
+        const FVector Before(HealthOf(1), HealthOf(2), HealthOf(3));
+        Round->SimulationTime = Time;
+        Round->View.ElapsedSeconds = static_cast<float>(Time);
+        FCombatRoundUnitView& Caster = Round->View.Units[0];
+        Caster.Command.UnitId = Caster.UnitId;
+        Caster.Command.TargetUnitId = Round->View.Units[*Targets.begin()].UnitId;
+        Caster.Command.SkillId = Skill.SkillId;
+        BeginCast(Round->Passives[0], Caster, Skill, Time);
+        for (const int32 Target : Targets) Round->ApplyHit(Caster.Unit, Round->View.Units[Target].Unit, Skill);
+        FinishCast(Round->Passives[0], Caster, Skill, Time);
+        return Before - FVector(HealthOf(1), HealthOf(2), HealthOf(3));
+    };
+    FVector Lost = CastAt(*Bolt, {1}, 1.0);
+    TestTrue(TEXT("충전 없는 마력탄은 주 대상만 피해"), Lost.X > 0.0 && Lost.Y == 0.0 && Lost.Z == 0.0);
+    CastAt(*Meteor, {1}, 2.0);
+    TestFalse(TEXT("적 하나만 맞힌 운석은 충전하지 않음"), Round->Passives[0].bBoltBurst);
+    CastAt(*Meteor, {1, 2}, 3.0);
+    TestTrue(TEXT("적 둘을 맞힌 운석은 마력탄을 충전"), Round->Passives[0].bBoltBurst);
+    Lost = CastAt(*Bolt, {1}, 4.0);
+    TestTrue(TEXT("충전된 마력탄은 2m 안의 다른 적에게 절반 피해"), Lost.X > 0.0 && FMath::IsNearlyEqual(Lost.Y, Lost.X * 0.5, 0.01));
+    TestEqual(TEXT("2m 밖의 적은 폭발 피해 없음"), Lost.Z, 0.0);
+    TestFalse(TEXT("충전은 한 번만 사용"), Round->Passives[0].bBoltBurst);
+    Lost = CastAt(*Bolt, {1}, 5.0);
+    TestTrue(TEXT("다음 마력탄은 다시 주 대상만 피해"), Lost.X > 0.0 && Lost.Y == 0.0);
+
+    // A thousand nights: the dagger's own option reaches the fan of knives it grants.
+    // 천 갈래의 밤: 단검에 붙은 옵션이 그 단검이 주는 부채칼 던지기에 적용됩니다.
+    AUnitBase* Rogue = Fixture.Spawn();
+    if (!TestNotNull(TEXT("부채칼 시전자"), Rogue)) return false;
+    if (!TestTrue(TEXT("천 갈래의 밤 장착"), Fixture.Wear(Rogue, {TEXT("Common_Dagger_Silk")}) && Begin(Rogue))) return false;
+    const FCombatRoundSkill* Knives = Round->FindSkill(TEXT("Skill.Active.Fan"), Rogue->UnitIndex);
+    if (TestNotNull(TEXT("천 갈래의 밤의 부채칼 던지기"), Knives)) TestEqual(TEXT("부채칼 관통 1회"), Knives->Variant.PierceCount, 1);
     Round->CleanupUnits();
     return true;
 }

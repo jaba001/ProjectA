@@ -138,6 +138,7 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
     }
     if (bDirectDamage) PreventFatal(Index, HitSkill.Power);
     if (!CombatSkillExecution::ApplyEffect(Source, Target, HitSkill)) return;
+    const float Burst = bEquipment && bDirectDamage ? CombatItemPassives::ResolveBoltBurst(Passives[SourceIndex], HitSkill) : 0.f;
     if (bDirectDamage) CombatSkillExecution::ApplyHotSpringDamage(Source, Target);
     TArray<RunWeaponActives::FSpreadStatus> Spread;
     RunWeaponActives::AfterHit(View, Source, Entry, HitSkill, bEquipment ? &Spread : nullptr);
@@ -172,6 +173,18 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
     }
     if (Reflected > 0.f && Passives[Index].Use("Reflect", SimulationTime)) ApplyStatusDamage(SourceIndex, Target, ProjectACombatTags::Skill_Element_Physical, Reflected, TEXT("피해 반사"));
     if (SplashPower > 0.f) ApplyStatusDamage(Splash, Source, ProjectACombatTags::Skill_Attack_Magic, SplashPower, TEXT("마법 파편"));
+    // A charged bolt bursts on its first target and damages every other living unit of that team within the burst radius.
+    // 충전된 마력탄은 첫 대상에서 터져 폭발 반경 안에 있는 같은 편의 다른 생존 유닛에게도 피해를 줍니다.
+    for (int32 Other = 0; Burst > 0.f && Other < View.Units.Num(); ++Other)
+    {
+        const FCombatRoundUnitView& Near = View.Units[Other];
+        if (Other == Index
+            || Near.bEnemy != Entry.bEnemy
+            || !IsValid(Near.Unit)
+            || !Near.Unit->IsUnitAlive()) continue;
+        const double Range = FVector::Dist2D(Target->GetActorLocation(), Near.Unit->GetActorLocation());
+        if (Range <= CombatItemPassives::BoltBurstRadiusCm) ApplyStatusDamage(Other, Source, ProjectACombatTags::Skill_Attack_Magic, Burst, TEXT("마력탄 폭발"));
+    }
     if (bEquipment && !Target->IsUnitAlive()) SpreadBurnOnDeath(Index);
     if (!Target->IsUnitAlive())
     {

@@ -58,6 +58,7 @@ namespace
     UE_DEFINE_GAMEPLAY_TAG_STATIC(EquipIncense, "Item.Variant.Incense");
     UE_DEFINE_GAMEPLAY_TAG_STATIC(EquipEdge, "Item.Variant.Edge");
     UE_DEFINE_GAMEPLAY_TAG_STATIC(EquipRhythm, "Item.Variant.Rhythm");
+    UE_DEFINE_GAMEPLAY_TAG_STATIC(EquipSilk, "Item.Variant.Silk");
     UE_DEFINE_GAMEPLAY_TAG_STATIC(GroundCircle, "Skill.Shape.Area.Circle");
     UE_DEFINE_GAMEPLAY_TAG_STATIC(GroundRectangle, "Skill.Shape.Area.Rectangle");
     UE_DEFINE_GAMEPLAY_TAG_STATIC(Returning, "Skill.Shape.Returning");
@@ -254,6 +255,7 @@ FText CombatSkillVariants::ModifierDescription(FGameplayTag Tag)
         {EquipFan, TEXT("직사 투사체 +2개. 투사체 위력 -25%.")},
         {EquipBranch, TEXT("직사 투사체의 관통을 같은 횟수의 연쇄로 바꿉니다. 총 연쇄는 최대 2회입니다.")},
         {EquipBrooch, TEXT("직사 투사체 관통 +1회. 투사체 속도 -15%.")},
+        {EquipSilk, TEXT("탄약을 쓰지 않는 물리 직사 투사체 관통 +1회.")},
         {EquipLens, TEXT("직사 투사체 속도 +35%. 4m 이상 떨어진 적에게 주는 직사 피해 +12%.")},
         {EquipVolleyArc, TEXT("단발 직사 공격을 0.6초 뒤 조준점을 때리는 반경 1.8m의 원형 공격으로 바꿉니다. 위력 75%, 관통과 연쇄는 사라집니다.")},
         {EquipMonsoon, TEXT("원형 지점 공격의 범위가 3초간 남습니다. 위력은 75%이며 같은 적은 한 번만 맞습니다.")},
@@ -477,6 +479,10 @@ void CombatSkillVariants::ApplyModifiers(FCombatRoundSkill& Skill, const TArray<
         ++Variant.PierceCount;
         Skill.ProjectileSpeed *= 0.85f;
     }
+    // A thrown blade is a physical straight projectile that spends no ammunition.
+    // 던지는 칼날은 탄약을 쓰지 않는 물리 직사 투사체입니다.
+    if (!bArrow && Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Element_Physical)
+        && Tags.HasTag(EquipSilk)) ++Variant.PierceCount;
     if (Tags.HasTag(EquipChain))
     {
         ++Variant.ChainCount;
