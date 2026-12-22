@@ -168,6 +168,22 @@ def physics_for(spec, mesh):
     options = unreal.PhysicsAssetCreateBodyOptions()
     options.set_editor_property("min_bone_size", spec.get("min_bone_size", 8.0))
     require(editor.create_all_bodies(physics, mesh, options), "물리 바디 생성 실패 " + path)
+    for bone in spec.get("hidden_bones", []):
+        # Remove collision from the unused branch. 사용하지 않는 본과 하위 본의 충돌도 제외합니다.
+        for index in sorted(editor.get_body_indices_below(physics, mesh, bone, True), reverse=True):
+            require(editor.delete_body(physics, index), "숨김 본 물리 바디 제거 실패 " + path)
+    if "physics_link" in spec:
+        # Join independent skeleton branches at their idle offset. 독립된 두 골격을 대기 자세의 간격으로 연결합니다.
+        child, parent = spec["physics_link"]
+        sequence = load(spec["locomotion"][0])
+        poses = unreal.AnimPoseExtensions
+        pose = poses.get_anim_pose_at_time(sequence, 0.3, unreal.AnimPoseEvaluationOptions())
+        child_pose = poses.get_bone_pose(pose, child, unreal.AnimPoseSpaces.WORLD)
+        parent_pose = poses.get_bone_pose(pose, parent, unreal.AnimPoseSpaces.WORLD)
+        index = editor.create_constraint(physics, child, parent)
+        require(index >= 0, "물리 골격 연결 실패 " + path)
+        editor.set_constraint_ref_frame(physics, index, unreal.ConstraintFrame.FRAME1, unreal.Transform())
+        editor.set_constraint_ref_frame(physics, index, unreal.ConstraintFrame.FRAME2, unreal.MathLibrary.make_relative_transform(child_pose, parent_pose))
     require(unreal.WarriorAssetLibrary.validate_character_physics(mesh, physics), "래그돌 연결 오류 " + path)
     ASSETS.set_metadata_tag(physics, OWNER_KEY, OWNER)
     save(physics)
@@ -343,6 +359,9 @@ def unit_for(spec, mesh, animation, skill, physics):
         if launch:
             defaults.set_editor_property("projectile_visual_socket", launch)
             defaults.set_editor_property("projectile_visual_socket_offset", launch_offset)
+        if "hidden_bones" in spec:
+            # Hide unused weapon extensions while preserving the normal attack. 기본 공격은 유지하고 사용하지 않는 연장 무기만 숨깁니다.
+            defaults.get_editor_property("character_appearance").set_editor_property("hidden_mesh_bones", spec["hidden_bones"])
         defaults.set_editor_property("runtime_character_name", spec["name"])
         defaults.set_editor_property("equipped_skill_data_assets", [skill])
         defaults.set_editor_property("default_attack_ability_class", None)
@@ -363,6 +382,9 @@ def unit_for(spec, mesh, animation, skill, physics):
         require(str(defaults.get_editor_property("projectile_visual_socket")) == launch and component.does_socket_exist(launch), "Missing projectile socket: " + spec["id"])
         stored = defaults.get_editor_property("projectile_visual_socket_offset")
         require(all(near(getattr(stored, axis), getattr(launch_offset, axis)) for axis in ("x", "y", "z")), "Projectile offset mismatch: " + spec["id"])
+    if "hidden_bones" in spec:
+        hidden = defaults.get_editor_property("character_appearance").get_editor_property("hidden_mesh_bones")
+        require(list(map(str, hidden)) == spec["hidden_bones"] and all(component.get_bone_index(bone) >= 0 for bone in hidden), "숨김 본 불일치 " + spec["id"])
     require(isinstance(defaults, unreal.EnemyUnit), "Monster must remain an EnemyUnit")
     require(component.get_editor_property("skeletal_mesh_asset") == mesh, "Original mesh reference changed")
     require(component.get_editor_property("anim_class") == animation.generated_class(), "Monster animation class changed")

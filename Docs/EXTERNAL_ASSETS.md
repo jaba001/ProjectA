@@ -9,13 +9,15 @@
 2. `git clone` 또는 `git pull`을 실행해 3절의 덮어쓰기 파일을 팩 원본 위에 복원한다.
 3. [README](../README.md#빌드)의 빌드 명령으로 컴파일한 뒤 에디터를 연다. 참조 오류가 나면 2절의 "참조"가 0이 아닌 팩부터 확인한다.
 
-- Paragon 애니메이션은 따로 받지 않는다. 임포트 결과는 Git이 추적하는 `Content/User_JeHoon/Assets/ParagonAnimationsRetargetedToManny`에 있다. 원본 FBX 폴더(`Content/ParagonAnimationsRetargetedToManny`, 약 10GB)는 재임포트할 때만 필요하다.
+- Manny용 Paragon 애니메이션은 Git에서 `Content/User_JeHoon/Assets/ParagonAnimationsRetargetedToManny`로 복원한다. 원본 FBX 폴더(`Content/ParagonAnimationsRetargetedToManny`, 약 10GB)는 재임포트할 때만 필요하다.
+- 몬스터는 2절 표의 Paragon 원본 팩 12개에서 메시와 애니메이션을 직접 참조한다. Minions와 캐릭터 팩 11개를 모두 설치한다.
 
 ## 2 외부 팩
 
 - 몬스터별 원본 메시와 프로젝트용 Blueprint 경로는 [몬스터 에셋 목록](MONSTER_ASSETS.csv)을 참고한다.
 - `Goblin`과 함께 제공되는 `Demo`는 고블린의 Epic 스켈레톤 메시가 참조한다.
 - `Orc`는 Fab에서 별도 프로젝트로 만든다. 에디터의 이주(Migrate)로 `/Game/Orc/Mesh/SK_Orc_red`와 `/Game/Orc/Animations`의 `axe_IDLE1_1`·`axe_walk1`·`axe_run`·`axe_crit1` 및 의존 에셋을 ProjectA의 `Content/`로 가져온다.
+- `ASC Teuthisan`은 Fab에서 별도 프로젝트로 만든다. 에디터의 이주(Migrate)로 `/Game/Characters/Teuthisan/Rig/SKM_Teuthisan_rig_v001`과 의존 에셋을 ProjectA의 `Content/`로 가져온다. 표에서 `Characters/Teuthisan`은 UE 템플릿 `Characters`와 따로 집계한다.
 - 네온 시티의 건물과 호버 차량은 `/Game/Modular_Sci_Fi`, 연구소 설비는 `/Game/SciFiWorld`, 자기부상열차와 환기구는 `/Game/TokyoStylizedEnvironment`에서 불러온다.
 - 네온 시티의 기계 사냥개와 쌍날 기계 황소는 각각 `/Game/SciFi_Dog`와 `/Game/SciFi_Beast06`의 원본 메시와 대기 애니메이션을 사용한다.
 - 백야 정거장(`Town_WhiteOrbit`)은 `/Game/Modular_Sci_Fi`의 호버 차량·가로 시설, `/Game/SciFiWorld`의 바닥·연구 설비, `/Game/SciFi_Dog`의 기계견, `/Game/Orasot_Bundle`의 식생을 사용한다.
@@ -30,6 +32,7 @@
 | 폴더 | 크기(MB) | 참조 | 코드 | 구입처·버전 |
 | --- | ---: | ---: | ---: | --- |
 | Characters | 125 | 75 | 16 | UE 템플릿(Manny) |
+| Characters/Teuthisan | 785 | 7 | 1 | [ASC Teuthisan](https://www.fab.com/listings/932b69b8-cc42-4586-be9b-d327d8195736) |
 | Skeleton_Guard | 318 | 18 | 6 | [Skeleton Guard (Modular)](https://www.fab.com/listings/e6d40511-9e66-4fd9-be1c-7032099c0d75) |
 | Orasot_Bundle | 989 | 108 | 2 | |
 | GKnight | 196 | 33 | 4 | |
@@ -75,8 +78,9 @@
 | Demo | 53 | 0 | 0 | `Goblin` 팩의 공용 스켈레톤과 예제 |
 | ForestAnimalsPack | 520 | 28 | 1 | [FOREST ANIMALS PACK](https://www.fab.com/listings/7097a489-67e6-47f7-a85d-55ad2674277a) |
 | FourEvilDragonsHP | 150 | 16 | 1 | [Four Evil Dragons HP](https://www.fab.com/listings/d156922e-0e05-4251-baa7-ad0deb74fe12) |
+| FourEvilDragonsPBR | 313 | 17 | 1 | [Dragon for Boss Monster : PBR](https://www.fab.com/listings/6c4bd321-0263-44fe-a3d9-82599eeee12c) |
 | Goblin | 690 | 6 | 1 | [Goblin warrior. Modular](https://www.fab.com/listings/0c7313ce-2bf8-4987-848b-6b38dbc38ee5) |
-| InfinityBladeAdversaries | 479 | 66 | 1 | [Infinity Blade: Adversaries](https://www.fab.com/listings/dbe6441f-a676-4948-a784-6393c2230271) |
+| InfinityBladeAdversaries | 479 | 171 | 2 | [Infinity Blade: Adversaries](https://www.fab.com/listings/dbe6441f-a676-4948-a784-6393c2230271) |
 | Kraken | 343 | 4 | 1 | [Kraken](https://www.fab.com/listings/6c03486a-a6fe-4c81-b699-f0c533ebf87d) |
 | LittleDragons | 346 | 4 | 1 | [Little Dragons Tiger](https://www.fab.com/listings/a41b614a-f2b7-44e7-b3a5-c18b2eb3776e) |
 | Lizardman_Berserker | 522 | 5 | 1 | [Lizardman Berserker](https://www.fab.com/listings/19b4b76a-d473-4e0c-82b4-0ca67dcb56f5) |
@@ -84,8 +88,22 @@
 | Monster | 330 | 6 | 1 | [Monster](https://www.fab.com/listings/6fc1668f-c5d9-4146-8da1-ee3d7f958026) |
 | Orc | 142 | 6 | 1 | [Orc warrior axe and shield.](https://www.fab.com/listings/b02e780e-1078-4766-ad1f-cbd1c556800c) |
 | PackOfTreeEnts | 1106 | 16 | 1 | [Pack of Tree Ents](https://www.fab.com/listings/51547bf5-5b85-4c71-8b1c-0dd20a19c3f8) |
+| ParagonBoris | 1331 | 4 | 1 | [Paragon: Boris](https://www.fab.com/listings/2e32cbb8-b415-4c39-962f-a687c64263bd) |
+| ParagonCrunch | 2041 | 4 | 1 | [Paragon: Crunch](https://www.fab.com/listings/c23ee3a7-4a73-4a83-9061-30b682d269f8) |
+| ParagonGRIMexe | 2078 | 5 | 1 | [Paragon: GRIM.exe](https://www.fab.com/listings/75578197-6f11-4839-8b9f-88009839e1eb) |
+| ParagonGrux | 2967 | 5 | 1 | [Paragon: Grux](https://www.fab.com/listings/8c4bac2c-f7f7-4632-a644-47f4e104f5d8) |
+| ParagonHowitzer | 1997 | 6 | 2 | [Paragon: Howitzer](https://www.fab.com/listings/7397dd8d-2e47-4e68-9e9d-a10c6fa0a9c7) |
+| ParagonIggyScorch | 3357 | 5 | 1 | [Paragon: Iggy & Scorch](https://www.fab.com/listings/67570f6d-3290-4482-819d-b18853bd8307) |
+| ParagonMinions | 4869 | 47 | 2 | [Paragon: Minions](https://www.fab.com/listings/039ea035-9360-4e76-ad06-5d3a92da6f65) |
+| ParagonRampage | 3324 | 5 | 2 | [Paragon: Rampage](https://www.fab.com/listings/0807cf74-08fd-4a33-8c8d-f33c9439fb1f) |
+| ParagonRevenant | 1677 | 4 | 1 | [Paragon: Revenant](https://www.fab.com/listings/a5f05f30-d6bd-48b4-9b41-5f3012c7e95d) |
+| ParagonRiktor | 1472 | 5 | 1 | [Paragon: Riktor](https://www.fab.com/listings/edaa6546-f31e-4894-9ee9-0600829e0fff) |
+| ParagonSevarog | 1382 | 5 | 1 | [Paragon: Sevarog](https://www.fab.com/listings/a4882b5e-cfad-4830-a3dd-46a6c31a79b2) |
+| ParagonSunWukong | 2274 | 4 | 1 | [Paragon: Wukong](https://www.fab.com/listings/27054d0c-c26e-4fe3-b6f9-fa778dfcb8b6) |
 | QuadrapedCreatures | 566 | 16 | 1 | [Quadruped Fantasy Creatures](https://www.fab.com/listings/52d686b6-1180-4f26-901f-ce3c69a14767) |
+| RadicalMike | 111 | 7 | 2 | [Radical Robots - Mike the Customizable Robot](https://www.fab.com/listings/c366c6f1-a0af-4083-8d16-0a08ead490c7) |
 | Reptile | 71 | 5 | 1 | [Reptile](https://www.fab.com/listings/c9e334bc-3453-425a-a556-a9de07f5d4cf) |
+| Robot3 | 135 | 8 | 2 | [Robot 3](https://www.fab.com/listings/82a8b003-9073-48e5-8749-fe9879c5a5b0) |
 | Sabertooth | 648 | 4 | 1 | [Steampunk Mechanical Creature](https://www.fab.com/listings/3413113f-147a-4fc9-bd9f-7c543934969a) |
 | SciFi_Beast06 | 396 | 5 | 2 | [SciFi Beast06 Bull](https://www.fab.com/listings/126120a3-996e-4dc3-94f1-6550f0adac03) |
 | SciFi_Dog | 226 | 6 | 3 | [Sci-Fi Dog](https://www.fab.com/listings/377bc711-2e99-4889-a3df-5d6ad82cd62f) |

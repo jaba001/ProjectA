@@ -110,7 +110,7 @@ def frame(component, mesh, monster_id):
     return eye, rotation
 
 
-def capture(actor, eye, rotation, png):
+def capture(actor, eye, rotation, png, exposure=10.0):
     world = unreal.EditorLevelLibrary.get_editor_world()
     target = unreal.RenderingLibrary.create_render_target2d(world, SIZE, SIZE, unreal.TextureRenderTargetFormat.RTF_RGBA8, BACKGROUND)
     camera = ACTORS.spawn_actor_from_class(unreal.SceneCapture2D, eye, rotation)
@@ -125,7 +125,7 @@ def capture(actor, eye, rotation, png):
         settings.set_editor_property("override_auto_exposure_method", True)
         settings.set_editor_property("auto_exposure_method", unreal.AutoExposureMethod.AEM_MANUAL)
         settings.set_editor_property("override_auto_exposure_bias", True)
-        settings.set_editor_property("auto_exposure_bias", 10.0)
+        settings.set_editor_property("auto_exposure_bias", exposure)
         component.set_editor_property("post_process_settings", settings)
         component.set_editor_property("post_process_blend_weight", 1.0)
         component.capture_scene()
@@ -153,6 +153,11 @@ def place(index, monster_id, class_path, package, report):
     if idle:
         component.override_animation_data(unreal.load_asset(idle), True, False, 0.3, 0.0)
     report[monster_id] = {"result": "pending", "idle": idle}
+    # Editor actors skip the in-game appearance pass. 에디터 액터에는 게임의 숨김 본 설정을 직접 적용합니다.
+    appearance = actor.get_component_by_class(unreal.CharacterAppearanceComponent)
+    if appearance:
+        for bone in appearance.get_editor_property("hidden_mesh_bones"):
+            component.hide_bone_by_name(bone, unreal.PhysBodyOp.PBO_NONE)
     return monster_id, package, actor, component, mesh
 
 
@@ -168,7 +173,8 @@ def finish(pending, report):
                 continue
             eye, rotation = frame(component, mesh, monster_id)
             png = ROOT / "Saved/Automation/MonsterPortraits" / (monster_id + ".png")
-            capture(actor, eye, rotation, png)
+            exposure = next((spec.get("portrait", {}).get("exposure", 10.0) for spec in SPECS if spec["id"] == monster_id), 10.0)
+            capture(actor, eye, rotation, png, exposure)
             task = bake.make_task(png, package, OVERWRITE)
             unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
             bake.save_import(task, package)

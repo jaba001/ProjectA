@@ -111,6 +111,9 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 
 - 20번 지면 명세 키: `color_low`·`color_high`(색상 범위), `macro_texture`·`macro_uv_scale`, `detail_weight`(색상 범위 모드), `macro_strength`(원본 RGB 모드), `normal_strength`. 생략하면 이전 그래프를 유지한다. 기본 보고서 `Saved/Automation/Environments/`.
 - 21번은 [MonsterContentSpecs.json](MonsterContentSpecs.json)의 신규 에셋만 생성한다. `-MonsterOnly=Tiger,Goat`로 대상을 한정하고 `-MonsterUpdateCatalog`로 전체 목록에 추가한다. `-MonsterOverwrite`는 도구가 소유한 기존 에셋의 설정을 갱신한다.
+- Infinity Blade와 Paragon의 전투 동작은 Git에서 복원한다. 누락된 동작을 다시 만들 때는 21번 실행 전에 [BakeAdversaryMotion.py](BakeAdversaryMotion.py) 또는 [BakeParagonMonsterMotion.py](BakeParagonMonsterMotion.py)를 실행한다. 두 도구는 기존 결과를 검증하고 없는 동작만 생성한다.
+- 합금 추격병과 리벳 포병의 무장 동작 7개는 [BakeRobotMonsterMotion.py](BakeRobotMonsterMotion.py)로 검증한다. 누락된 동작을 복원하려면 21번 실행 전에 `-RobotBakeMissing`을 지정한다.
+- 심연의 추적자는 ASC Teuthisan의 대기·포복·기립 시퀀스에서 구운 `AS_AbyssStalker_*` 3개를 Git에서 복원한다. 전투에는 샘플 맵이나 Control Rig가 필요하지 않다.
 - 골렘 재질은 `ConfigureGolemMaterials.py`를 `-AllowCommandletRendering -RenderOffscreen`으로 먼저 실행한다. 검증은 `-GolemMaterialsVerifyOnly`, 명시적 재작성은 `-GolemMaterialsOverwrite`를 사용한다.
 - 22번: 검토한 `Saved/Automation/AssetCleanup/DeletionPlan.json`만 처리한다(`schema_version=1`, `base_commit`, `retained_roots`, 대상별 `package`·`asset_class`·`file`·`bytes`·`sha256`). 계획을 자동 생성하지 않으며 `/Game/User_JeHoon/`의 AnimSequence·몽타주·AnimBlueprint·BlendSpace만 허용한다. 계획과 HEAD가 일치해야 하므로 검증은 커밋 전에 실행한다.
 
@@ -223,7 +226,7 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 | `TownHumanResidents.py` | `PEOPLE`에서 인간 주민의 ROG 복장과 플레이어 외형 카탈로그의 얼굴·머리·색을 조합 | `-TownResidents`로 검사. `-TownServicesApply`를 함께 지정하면 해당 레벨의 주민 액터에 부위별 컴포넌트를 저장 |
 | `ConfigureTownOutline.py` | 포커스 테두리를 상점 전체 바깥 둘레에만 그리도록 `M_Town_Outline` 노드 갱신(FocusClosing 픽셀 안에서 둘러싸인 틈은 안쪽 취급), 모든 마을 `HighlightActors`에서 잎(마스크드 양면 식생) 제거 | `-TownOutlineOverwrite`(노드·FocusClosing 다시 씀), `-TownOutlineVerifyOnly`, `-TownOutlineCapture=<Key>`(렌더링 에디터, `Saved/Automation/TownOutline/<Key>`), `-TownOutlineQuit`. 결과 `Saved/Automation/TownOutline.json` |
 | `BakeTownCombatArenas.py` | 전투장만 작성. 전투 카메라와 파티 뒤 시점 캡처는 렌더링 에디터에서 `-ExecCmds="py <스크립트 절대 경로>"` 사용 | `-TownArenaOnly=A,B`, `-TownArenaOverwrite`, `-TownArenaCapture`, `-TownArenaQuit`. 출력 `Saved/Automation/TownArenas` |
-| `BakeMonsterPortraits.py` | `MONSTER_STATS.csv` 몬스터마다 유닛 Blueprint를 빈 무대에서 대기 포즈로 렌더링해 `UI/MonsterPortraits/T_MonsterPortrait_<ID>` 텍스처로 굽기(기존 보존). 전체 에디터 `"-ExecCmds=py <스크립트>" -RenderOffscreen`로 실행(셰이더 대기) | `-MonsterPortraitOverwrite`, `-MonsterPortraitOnly=A,B`, `-MonsterPortraitQuit`. 명세의 `portrait`에서 화면 중심과 확대율 지정. 결과 `Saved/Automation/MonsterPortraits.json`, PNG `Saved/Automation/MonsterPortraits` |
+| `BakeMonsterPortraits.py` | `MONSTER_STATS.csv` 몬스터마다 유닛 Blueprint를 빈 무대에서 대기 포즈로 렌더링해 `UI/MonsterPortraits/T_MonsterPortrait_<ID>` 텍스처로 굽기(기존 보존). 전체 에디터 `"-ExecCmds=py <스크립트>" -RenderOffscreen`로 실행(셰이더 대기) | `-MonsterPortraitOverwrite`, `-MonsterPortraitOnly=A,B`, `-MonsterPortraitQuit`. 명세의 `portrait`에서 화면 중심·확대율·노출 보정(`exposure`, 기본 10) 지정. 결과 `Saved/Automation/MonsterPortraits.json`, PNG `Saved/Automation/MonsterPortraits` |
 | `BakeCombatArenaEnvironments.py` | `Blueprint/Environment/`에 전투장 환경 Blueprint 3종(MeadowBloom·DungeonStone·IceCitadel) 작성(기존 보존) | `-ArenaEnvironmentOverwrite`, `-ArenaEnvironmentVerifyOnly`. |
 | `BakeEncounterStageVisuals.py` | `DA_EncounterStageVisuals` 작성(기존 보존) | `-EncounterVisualsOverwrite`(Warden 손 부착 변환 갱신) |
 | `ConfigureSnapshotContent.py` | 로컬 Snapshot 검증용 콘텐츠·샘플 슬롯 작성 | [실행 명령](../../../Docs/MULTIPLAYER.md#11-개발-실행-참조) |
