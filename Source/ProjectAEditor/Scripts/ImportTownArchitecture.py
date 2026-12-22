@@ -6,6 +6,7 @@ import unreal
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import BakeFormFrameEquipment as importer
 import NeonArchitecture
+import NeonShopSigns
 import TownArchitecture as kit
 import TownCraft
 import TownThemeLib as lib
@@ -22,7 +23,7 @@ def run():
     surface = lib.tint_instance("MI_TownAlloy", importer.FOLDER + "/M_Armory", scalar_values={"보석 발광": 2.3})
     batches = [TownCraft.generate]
     if "DistrictsOnly" not in switches:
-        batches.extend([kit.generate, TownWorkshops.generate, NeonArchitecture.generate])
+        batches.extend([kit.generate, TownWorkshops.generate, NeonArchitecture.generate, NeonShopSigns.generate])
     if "WorkshopsOnly" in switches:
         batches = [TownWorkshops.generate]
     for generate in batches:

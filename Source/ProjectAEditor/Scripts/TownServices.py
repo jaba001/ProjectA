@@ -2,6 +2,7 @@ from typing import NamedTuple
 
 import unreal
 
+import NeonMarket as neon
 import TownFronts as fronts
 import TownPortraits as portraits
 import TownResidents as residents
@@ -45,7 +46,8 @@ def layout(district, actors):
     # 광장 앞 연못을 그대로 두고 그런 광장에서는 퀘스트 담당자 반대편에 여관을 배치한다.
     pool = any(str(actor.get_folder_path()) == L.GENERATED + "/Spring" for actor in actors)
     x, y = (-325, -478 if district.plan == 2 else 478) if pool else (-1120, 0)
-    result = [Service("inn", district.key + "_Inn", x, y, fronts.INN_HALF, residents.resident(district.key, 8))]
+    half = neon.INN_HALF if district.key == "Cyberpunk" else fronts.INN_HALF
+    result = [Service("inn", district.key + "_Inn", x, y, half, residents.resident(district.key, 8))]
     if district.tag == "Town.Theme.Basic":
         result.append(Service("village_chief", district.key + "_VillageChief", -206, 440, (163, 176, 222), residents.resident(district.key, 9)))
     return result
@@ -56,8 +58,10 @@ def check_assets(service, key):
     if service.bath:
         return
     paths = []
-    if service.role == "inn":
-        parts = fronts.inn_parts(key)
+    if service.role == "inn" and key == "Cyberpunk":
+        paths.append(neon.SIGN + "7")
+    elif service.role == "inn":
+        parts = fronts.INN_PARTS
         paths.extend([KIT + parts["House"].name, KIT + parts["Beacon"].name, BARREL])
         if L.ASSETS.does_asset_exist(SIGN):
             paths.append(SIGN)
@@ -91,9 +95,13 @@ def place(district, service):
         parts.append(service.bath)
         x, y = t.offset(x, y, service.yaw, BATH_ATTENDANT, 0)
         light = t.light(*t.offset(x, y, service.yaw, 109, -52), 194, (255, 189, 121), 25, 385, folder)
+    elif inn and district.key == "Cyberpunk":
+        parts.extend(neon.facade(district, 7, (x, y, 180), folder))
+        light = t.light(x - 342, y + 52, 194, (255, 189, 121), 25, 385, folder)
+        x -= fronts.INN_NPC
     elif inn:
         ensure_sign()
-        parts.extend(part.place(district, (x, y, 180), folder, name + "_" + suffix) for suffix, part in fronts.inn_parts(district.key).items())
+        parts.extend(part.place(district, (x, y, 180), folder, name + "_" + suffix) for suffix, part in fronts.INN_PARTS.items())
         dx, dy = fronts.INN_BARREL
         parts.append(district.place(BARREL, x - dx, y - dy, yaw=206, height=87, z=-10, folder=folder, label=name + "_Barrel"))
         dx, dy, z = fronts.INN_LIGHT

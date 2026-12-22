@@ -422,11 +422,12 @@ class Town:
         origin, extent = actor.get_actor_bounds(False)
         return origin.z + extent.z
 
-    def stall(self, slot, x, y, facing, counter=DUNGEON + "/furniture/SM_PROP_table_dungeon_01", counter_size=260.0, cloth=DUNGEON + "/fabrics/SM_PROP_rug_table_01", banner=DUNGEON + "/fabrics/SM_PROP_flag_dungeon_02", banner_height=380.0, z=0.0, goods_scale=1.0):
+    def stall(self, slot, x, y, facing, counter=DUNGEON + "/furniture/SM_PROP_table_dungeon_01", counter_size=260.0, cloth=DUNGEON + "/fabrics/SM_PROP_rug_table_01",
+              banner=DUNGEON + "/fabrics/SM_PROP_flag_dungeon_02", banner_height=380.0, z=0.0, goods_scale=1.0, counter_turn=90.0, side_props=True):
         # Counter facing the plaza (facing yaw) with the slot's goods on and beside it, framed by two banners behind.
         # 광장(facing 방향)을 보는 계산대에 슬롯 상품을 올리고 옆에 세우며 뒤쪽 양옆에 깃발을 세웁니다.
         folder = "Shops/Slot%d" % slot
-        actors = [self.mesh(counter, x, y, yaw=facing + 90.0, size=counter_size, z=z, folder=folder, center=True)]
+        actors = [self.mesh(counter, x, y, yaw=facing + counter_turn, size=counter_size, z=z, folder=folder, center=True)]
         top = self.top(actors[0])
         if cloth:
             actors.append(self.mesh(cloth, x, y, yaw=facing + 90.0, size=counter_size * 0.9, z=top - 2.0, folder=folder, center=True))
@@ -444,7 +445,7 @@ class Town:
                 actors.append(self.mesh(path, px, py, yaw=facing + 90.0 + index * 25, scale=scale, z=top, folder=folder, center=True))
         side_index = 0
         for kind, path, size in GOODS[slot]:
-            if kind == "side":
+            if kind == "side" and side_props:
                 px, py = self.offset(x, y, facing, -40.0, (counter_size * 0.5 + 110.0) * (1 if side_index % 2 == 0 else -1))
                 actors.append(self.mesh(path, px, py, yaw=facing + 90.0, height=size * goods_scale, z=z, folder=folder, center=True))
                 side_index += 1

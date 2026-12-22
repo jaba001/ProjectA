@@ -6,6 +6,7 @@ from pathlib import Path
 import unreal
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import NeonMarket as neon
 import TownDistricts as districts
 import TownFronts as fronts
 import TownPortraits as portraits
@@ -115,7 +116,7 @@ class District:
         self.battle = battle
         self.rng = random.Random(key + ("Court" if battle else "Town"))
         self.stone, self.crest, self.halls, self.wood, self.sky, self.plan, self.hero = DISTRICTS[key]
-        self.stalls = PLANS[self.plan].copy()
+        self.stalls = (neon.STORES if key == "Cyberpunk" else PLANS[self.plan]).copy()
         if key in ("TurtleShell", "Circus", "PopupBook"):
             x, y, yaw = self.stalls[0]
             self.stalls[0] = (x, y - 150, yaw)
@@ -277,24 +278,34 @@ class District:
     def merchant(self, slot, location):
         x, y, yaw = location
         group = f"Shops/{L.SLOT_NAMES[slot]}"
-        parts, half = fronts.shop(self, slot, *self.shop_style(slot))
-        actors = [part.place(self, location, group) for part in parts]
 
         def offset(d, s):
             return self.t.offset(x, y, yaw, d, s)
 
-        actors.extend(self.t.stall(slot, *offset(fronts.COUNTER_OFFSET, 0), yaw, counter=KIT + "Counter", banner=None, cloth=None, counter_size=258, z=-9, goods_scale=0.9))
+        if self.key == "Cyberpunk":
+            actors = neon.facade(self, slot, location, group)
+            half = neon.shop_half(slot)
+            actors.extend(self.t.stall(slot, *offset(fronts.COUNTER_OFFSET, 0), yaw, counter=neon.DESK, banner=None, cloth=None,
+                                       counter_size=253, z=-8, goods_scale=0.9, counter_turn=0, side_props=False))
+        else:
+            parts, half = fronts.shop(self, slot, *self.shop_style(slot))
+            actors = [part.place(self, location, group) for part in parts]
+            actors.extend(self.t.stall(slot, *offset(fronts.COUNTER_OFFSET, 0), yaw, counter=KIT + "Counter", banner=None, cloth=None, counter_size=258, z=-9, goods_scale=0.9))
         person, costume = residents.spawn(self.t, slot + 1, *offset(371, 0), yaw)
         actors.extend([person, *costume])
-        self.light(*offset(548, 62), 196, 37, 412)
+        if self.key == "Cyberpunk":
+            self.light(*offset(548, 62), 216, 31, 412, (255, 228, 208))
+        else:
+            self.light(*offset(548, 62), 196, 37, 412)
         if residents.ROSTERS[self.key][slot + 1] in residents.CLOAKS and self.key in districts.DISTRICTS:
             self.light(*offset(523, -85), 143, 19, 265, (188, 202, 255))
         if slot == 3:
             self.light(*offset(603, -175), 194, 27, 361, (254, 211, 158))
-        for s in (-1, 1):
-            actors.append(self.place(self.rng.choice([BARREL, CRATE]), *offset(321, s * 314), yaw + 12, height=self.rng.randint(79, 131), z=-10, folder=group))
         label = f"{self.key}_Slot{slot}_{L.SLOT_NAMES[slot]}Shop"
-        fronts.workshop_effects(self, slot, location, label, {}, True)
+        if self.key != "Cyberpunk":
+            for s in (-1, 1):
+                actors.append(self.place(self.rng.choice([BARREL, CRATE]), *offset(321, s * 314), yaw + 12, height=self.rng.randint(79, 131), z=-10, folder=group))
+            fronts.workshop_effects(self, slot, location, label, {}, True)
         building = self.t._building(label, *offset(SHOP_ORIGIN, 0), yaw, half, half[2] - 5)
         building.set_editor_property("slot_index", slot)
         portraits.frame(building, person, residents.ROSTERS[self.key][slot + 1], True)
@@ -312,7 +323,7 @@ class District:
         self.t.exit(1775, 0, 180, (215, 389, 418), [gate])
         position = (-206, -376 if self.plan != 2 else 376, 184)
         person, costume = residents.spawn(self.t, 0, *position)
-        quest = self.t.quest(*position, npc=person, costume=costume)
+        quest = self.t.quest(*position, props=self.key != "Cyberpunk", npc=person, costume=costume)
         residents.focus_quest(quest, self.t)
         if self.key in districts.DISTRICTS:
             self.t.overview((-4780, 0, 4380), (151, 0, 321), 59 if self.key in ("TurtleShell", "WorldTree", "Circus", "PopupBook") else 55)

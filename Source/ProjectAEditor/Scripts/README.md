@@ -215,7 +215,8 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 | `BakeTownServices.py` | 활성 마을의 여관·촌장 역할과 클릭 범위 검사. `-TownShopfronts`는 외관·조명·클릭 범위, `-TownPortraits`는 상인 7명과 여관 주인의 카메라 구도도 비교. `-TownResidents`는 주민과 카메라를 함께 검사 | 기본은 검사만 수행. `-TownServicesApply`를 함께 지정하면 없는 간판과 역할을 추가하고 선택한 항목을 레벨에 저장. `-TownOnly=WheatField,Lava`로 선택. 결과 `Saved/Automation/TownThemes/<이름>/Services.json` |
 | `ImportTownLoading.py` | `UI/Loading/Towns/T_Loading_<이름>.png`를 UI 텍스처로 임포트하고 마을 테마의 빈 `LoadingIllustration`에 연결 | 기존 텍스처와 그림 지정은 유지. `ProjectA.Run.Towns.LoadingIllustrations`로 활성 마을의 배경 확인 |
 | `TownDistricts.py` | 시간의 마을부터 네온 시티까지 12종의 포장·출구·배경·조명 배치 | 시간의 마을 톱니와 서커스 회전목마의 회전 속도는 레벨의 `RotatingMovementComponent`에서 수정 |
-| `NeonArchitecture.py` | 네온 시티의 상점·여관·고가철도·성문·타워·광장 메시 제작 | `ImportTownArchitecture.py`에서 실행. `BuildTownThemes.py -TownOnly=Cyberpunk`로 배치 |
+| `NeonArchitecture.py`·`NeonShopSigns.py` | 네온 시티의 한글 간판 8종·세로 광고탑·황소 표식·충전 구역·성문·광장·외곽 건물 메시 제작 | `ImportTownArchitecture.py`에서 실행 |
+| `NeonMarket.py` | 원본 SF 팩의 상점 모듈·정비 설비·차량과 기계 야수를 마을에 배치하고 전투장 중앙은 비워 둠 | `BuildTownThemes.py -TownOnly=Cyberpunk`에서 호출. [외부 팩 복원](../../../Docs/EXTERNAL_ASSETS.md) |
 | `ReportTownProbabilities.py` | `TOWNS.csv`의 구간·가중치가 같은 마을을 묶어 중복 없이 10곳을 방문할 확률 계산 | 일반 Python으로 실행하면 [확률표](../../../Docs/TOWN_PROBABILITY_ASSETS.csv)와 비교한다. `--write`로 갱신 |
 | `TownResidents.py` | `ROSTERS`는 퀘스트 담당자, 상인 7명, 여관 주인 순서. 촌장은 황금밀밭의 `Elder` | 종족별 주민의 원본 캐릭터와 대기 동작은 팩에서 직접 참조 |
 | `TownHumanResidents.py` | `PEOPLE`에서 인간 주민의 ROG 복장과 플레이어 외형 카탈로그의 얼굴·머리·색을 조합 | `-TownResidents`로 검사. `-TownServicesApply`를 함께 지정하면 해당 레벨의 주민 액터에 부위별 컴포넌트를 저장 |

@@ -5,7 +5,7 @@ import unreal
 
 import TownDistricts as districts
 import TownPortraits as portraits
-import NeonArchitecture
+import NeonMarket as neon
 import TownResidents as residents
 import TownThemeLib as L
 from TownThemeLib import require, vec
@@ -42,19 +42,10 @@ INN_PARTS = {
 }
 
 
-def inn_parts(key):
-    if key == "Cyberpunk":
-        return {**INN_PARTS, "House": Piece("NeonHotel"), "Beacon": Piece("NeonBeacon", 236, -235, scale=(0.71, 0.71, 0.71))}
-    return INN_PARTS
-
-
 def shop(district, slot, style, fabric):
     # The counter, goods and merchant keep their original scale.
     # 계산대와 진열 상품, 상인의 크기는 유지한다.
     sign = Piece("Sign" + L.SLOT_NAMES[slot], 66, height=32, scale=(0.86, 0.86, 0.86))
-    if district.key == "Cyberpunk":
-        body = Piece("Neon" + NeonArchitecture.SHOPS[slot])
-        return (body, Piece("NeonCanopy"), sign), (COUNTER_OFFSET + 54 - SHOP_ORIGIN, 310, (355, 314, 330, 285, 294, 309, 295)[slot])
     if slot == 0:
         return (Piece("Smithy"), Piece("SmithyPorch"), sign), (359, 325, 363)
     if slot == 4:
@@ -138,6 +129,9 @@ def fit_box(town, building, half, apply):
 def update_inn(town, building, actors, apply):
     # TownServices binds the open-air bath and its attendant without an inn facade.
     # 노천탕과 안내인은 TownServices에서 연결하므로 여관 외관을 적용하지 않는다.
+    if town.key == "Cyberpunk":
+        neon.check_sign(building, 7)
+        return fit_box(town, building, neon.INN_HALF, apply)
     if town.key == "HotSpring":
         return False
     label = building.get_actor_label()
@@ -149,7 +143,7 @@ def update_inn(town, building, actors, apply):
     origin = building.get_actor_location()
     location = (origin.x, origin.y, building.get_actor_rotation().yaw)
     changed = fit_box(town, building, INN_HALF, apply)
-    for name, part in inn_parts(town.key).items():
+    for name, part in INN_PARTS.items():
         changed |= update_mesh(town, group[name], part, location, apply)
     if apply and changed:
         group["House"].set_actor_label(label + "_House")
@@ -167,6 +161,9 @@ def update_shop(district, building, actors, apply):
     slot = building.get_editor_property("slot_index")
     label = building.get_actor_label()
     town = district.t
+    if town.key == "Cyberpunk":
+        neon.check_sign(building, slot)
+        return fit_box(town, building, neon.shop_half(slot), apply)
     pivot = building.get_actor_location()
     yaw = building.get_actor_rotation().yaw
     location = (*town.offset(pivot.x, pivot.y, yaw, -SHOP_ORIGIN, 0), yaw)

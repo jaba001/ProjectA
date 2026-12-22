@@ -16,6 +16,8 @@
 - 몬스터별 원본 메시와 프로젝트용 Blueprint 경로는 [몬스터 에셋 목록](MONSTER_ASSETS.csv)을 참고한다.
 - `Goblin`과 함께 제공되는 `Demo`는 고블린의 Epic 스켈레톤 메시가 참조한다.
 - `Orc`는 Fab에서 별도 프로젝트로 만든다. 에디터의 이주(Migrate)로 `/Game/Orc/Mesh/SK_Orc_red`와 `/Game/Orc/Animations`의 `axe_IDLE1_1`·`axe_walk1`·`axe_run`·`axe_crit1` 및 의존 에셋을 ProjectA의 `Content/`로 가져온다.
+- 네온 시티의 건물과 호버 차량은 `/Game/Modular_Sci_Fi`, 연구소 설비는 `/Game/SciFiWorld`, 자기부상열차와 환기구는 `/Game/TokyoStylizedEnvironment`에서 불러온다.
+- 네온 시티의 기계 사냥개와 쌍날 기계 황소는 각각 `/Game/SciFi_Dog`와 `/Game/SciFi_Beast06`의 원본 메시와 대기 애니메이션을 사용한다.
 
 ### 외부 팩 사용 현황
 
@@ -61,6 +63,9 @@
 | InfinityBladeWeapons | 215 | 0 | 0 | Epic 무료 |
 | CraftResourcesIcons | 56 | 0 | 0 | |
 | ParagonAnimationsRetargetedToManny | 10149 | 0 | 0 | 재임포트할 때만 필요 |
+| Modular_Sci_Fi | 5036 | 1 | 1 | [Modular Sci-Fi Village](https://www.fab.com/listings/19a89859-a7aa-4b53-a62c-a1d95c3b6e3b) |
+| SciFiWorld | 914 | 2 | 1 | [Sci-Fi Creatures Research Lab](https://www.fab.com/listings/c2494db5-55d2-4e35-9c57-540d0f2cf455) |
+| TokyoStylizedEnvironment | 607 | 2 | 1 | 자기부상열차·환기구 |
 | Environment | 550 | 1 | 1 | Epic 무료 Cropout 5.3 샘플의 `Content/Environment`(마을 건물·나무). `Blueprint/Core/Extras/RT_GrassMove`도 함께 복사 |
 | AfricanAnimalsPack | 615 | 26 | 1 | [AFRICAN ANIMALS PACK](https://www.fab.com/listings/9d73ed2e-7917-4afe-9f89-e68420e6b1b7) |
 | Ancient_Golem | 187 | 5 | 1 | [Ancient Golem](https://www.fab.com/listings/211cded8-631a-4d3f-ad1f-e94e09cfa8e6) |
@@ -81,8 +86,8 @@
 | QuadrapedCreatures | 566 | 16 | 1 | [Quadruped Fantasy Creatures](https://www.fab.com/listings/52d686b6-1180-4f26-901f-ce3c69a14767) |
 | Reptile | 71 | 5 | 1 | [Reptile](https://www.fab.com/listings/c9e334bc-3453-425a-a556-a9de07f5d4cf) |
 | Sabertooth | 648 | 4 | 1 | [Steampunk Mechanical Creature](https://www.fab.com/listings/3413113f-147a-4fc9-bd9f-7c543934969a) |
-| SciFi_Beast06 | 396 | 4 | 1 | [SciFi Beast06 Bull](https://www.fab.com/listings/126120a3-996e-4dc3-94f1-6550f0adac03) |
-| SciFi_Dog | 226 | 4 | 1 | [Sci-Fi Dog](https://www.fab.com/listings/377bc711-2e99-4889-a3df-5d6ad82cd62f) |
+| SciFi_Beast06 | 396 | 5 | 2 | [SciFi Beast06 Bull](https://www.fab.com/listings/126120a3-996e-4dc3-94f1-6550f0adac03) |
+| SciFi_Dog | 226 | 5 | 2 | [Sci-Fi Dog](https://www.fab.com/listings/377bc711-2e99-4889-a3df-5d6ad82cd62f) |
 | SKnight_modular | 1080 | 15 | 2 | [Skeleton Knight Modular](https://www.fab.com/listings/fc3a309a-a3eb-46de-bebe-dcb40dc31e48) |
 | Stone_Golem | 141 | 5 | 1 | [Stone Golem](https://www.fab.com/listings/89b16c3a-47ea-486e-ac09-bc2237af93f9) |
 | StoneGolem | 899 | 4 | 1 | [Armored Stone Golem - Dark Fantasy Boss](https://www.fab.com/listings/e40713f0-ebea-4f4d-ad9b-b577db4432d5) |
