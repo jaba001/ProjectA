@@ -59,6 +59,9 @@ namespace
     UE_DEFINE_GAMEPLAY_TAG_STATIC(EquipEdge, "Item.Variant.Edge");
     UE_DEFINE_GAMEPLAY_TAG_STATIC(EquipRhythm, "Item.Variant.Rhythm");
     UE_DEFINE_GAMEPLAY_TAG_STATIC(EquipSilk, "Item.Variant.Silk");
+    UE_DEFINE_GAMEPLAY_TAG_STATIC(EquipSleeve, "Item.Variant.Sleeve");
+    UE_DEFINE_GAMEPLAY_TAG_STATIC(EquipKestrel, "Item.Variant.Kestrel");
+    UE_DEFINE_GAMEPLAY_TAG_STATIC(EquipWheel, "Item.Variant.Wheel");
     UE_DEFINE_GAMEPLAY_TAG_STATIC(GroundCircle, "Skill.Shape.Area.Circle");
     UE_DEFINE_GAMEPLAY_TAG_STATIC(GroundRectangle, "Skill.Shape.Area.Rectangle");
     UE_DEFINE_GAMEPLAY_TAG_STATIC(Returning, "Skill.Shape.Returning");
@@ -256,6 +259,9 @@ FText CombatSkillVariants::ModifierDescription(FGameplayTag Tag)
         {EquipBranch, TEXT("직사 투사체의 관통을 같은 횟수의 연쇄로 바꿉니다. 총 연쇄는 최대 2회입니다.")},
         {EquipBrooch, TEXT("직사 투사체 관통 +1회. 투사체 속도 -15%.")},
         {EquipSilk, TEXT("탄약을 쓰지 않는 물리 직사 투사체 관통 +1회.")},
+        {EquipSleeve, TEXT("탄약을 쓰지 않는 물리 직사 투사체 속도 +25%.")},
+        {EquipKestrel, TEXT("산개 사격의 펼침각 +15도.")},
+        {EquipWheel, TEXT("방패 투사체 연쇄 +1회.")},
         {EquipLens, TEXT("직사 투사체 속도 +35%. 4m 이상 떨어진 적에게 주는 직사 피해 +12%.")},
         {EquipVolleyArc, TEXT("단발 직사 공격을 0.6초 뒤 조준점을 때리는 반경 1.8m의 원형 공격으로 바꿉니다. 위력 75%, 관통과 연쇄는 사라집니다.")},
         {EquipMonsoon, TEXT("원형 지점 공격의 범위가 3초간 남습니다. 위력은 75%이며 같은 적은 한 번만 맞습니다.")},
@@ -460,6 +466,7 @@ void CombatSkillVariants::ApplyModifiers(FCombatRoundSkill& Skill, const TArray<
     if (bPair) Variant.PowerScale *= 0.85f;
     if (bGlove) Variant.PowerScale *= 0.85f;
     if (bFan) Variant.PowerScale *= 0.75f;
+    if (Tags.HasTag(EquipKestrel) && Skill.EffectTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Scatter"), false))) Variant.SpreadDegrees += 15.f;
     if (Tags.HasTag(EquipHunter)) Variant.SpreadDegrees *= 0.75f;
     if (Tags.HasTag(EquipLens)) Skill.ProjectileSpeed *= 1.35f;
     if (bArrow && Tags.HasTag(EquipShot)) Skill.ProjectileSpeed *= 1.15f;
@@ -481,8 +488,12 @@ void CombatSkillVariants::ApplyModifiers(FCombatRoundSkill& Skill, const TArray<
     }
     // A thrown blade is a physical straight projectile that spends no ammunition.
     // 던지는 칼날은 탄약을 쓰지 않는 물리 직사 투사체입니다.
-    if (!bArrow && Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Element_Physical)
-        && Tags.HasTag(EquipSilk)) ++Variant.PierceCount;
+    const bool bThrown = !bArrow && Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Element_Physical);
+    if (bThrown && Tags.HasTag(EquipSilk)) ++Variant.PierceCount;
+    if (bThrown && Tags.HasTag(EquipSleeve)) Skill.ProjectileSpeed *= 1.25f;
+    // A shield projectile is the thrown skill that takes its power from the shield.
+    // 방패 투사체는 방패에서 위력을 얻는 투척 스킬입니다.
+    if (Tags.HasTag(EquipWheel) && Skill.EffectTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Power.Shield"), false))) ++Variant.ChainCount;
     if (Tags.HasTag(EquipChain))
     {
         ++Variant.ChainCount;

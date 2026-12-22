@@ -1,5 +1,6 @@
 #include "Combat/Round/CombatRoundCoordinator.h"
 #include "ProjectA.h"
+#include "Combat/Round/CombatRoundProjectile.h"
 #include "Combat/Round/CombatSkillExecutor.h"
 #include "Combat/Round/CombatSkillVariants.h"
 #include "GAS/CombatGameplayTags.h"
@@ -119,7 +120,8 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         && Target->CharacterEquipment->HasEquipmentLoadout())
     {
         const CombatItemPassives::FState* Defense = bEquipment ? &Passives[Index] : nullptr;
-        Reflected = CombatItemPassives::MitigatePhysicalHit(Target->CharacterEquipment->GetEquipment(), Defense, Entry, HitSkill, SimulationTime);
+        const float Ignored = bEquipment ? Passives[SourceIndex].ArmorIgnore : 0.f;
+        Reflected = CombatItemPassives::MitigatePhysicalHit(Target->CharacterEquipment->GetEquipment(), Defense, Entry, HitSkill, SimulationTime, Ignored);
     }
     if (bAutoBattle) CombatSkillVariants::BeforeHit(VariantStates, View, Source->UnitIndex, Index, HitSkill, SimulationTime);
     int32 Splash = INDEX_NONE;
@@ -141,7 +143,9 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
     const float Burst = bEquipment && bDirectDamage ? CombatItemPassives::ResolveBoltBurst(Passives[SourceIndex], HitSkill) : 0.f;
     if (bDirectDamage) CombatSkillExecution::ApplyHotSpringDamage(Source, Target);
     TArray<RunWeaponActives::FSpreadStatus> Spread;
-    RunWeaponActives::AfterHit(View, Source, Entry, HitSkill, bEquipment ? &Spread : nullptr);
+    int32 Relayed = INDEX_NONE;
+    RunWeaponActives::AfterHit(View, Source, Entry, HitSkill, bEquipment ? &Spread : nullptr, &Relayed);
+    if (bEquipment && View.Units.IsValidIndex(Relayed)) CombatItemPassives::Grant(View.Units[Relayed], Passives[SourceIndex].Amount("SpringShare"), false, Source);
     for (const RunWeaponActives::FSpreadStatus& Nearby : Spread)
     {
         // Statuses spread to nearby units pass the same gear bonuses, protection and source records as a direct hit.
@@ -156,7 +160,11 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         Entry.bInterruptRequested = false;
         if (Entry.ActionPhase == ECombatRoundActionPhase::Casting
             && Actions.IsValidIndex(Index)
-            && !Actions[Index].bReleased) FinishAction(Index, true, FText::FromString(TEXT("시전 차단")));
+            && !Actions[Index].bReleased)
+        {
+            FinishAction(Index, true, FText::FromString(TEXT("시전 차단")));
+            if (bEquipment) CombatItemPassives::ResolveInterrupt(Passives[SourceIndex], View.Units[SourceIndex]);
+        }
     }
     if (Actions.IsValidIndex(SourceIndex)) Actions[SourceIndex].bHasSkillImpact = true;
     // Remember the last enemy that damaged the target for the helmet attacker lines.
@@ -184,6 +192,11 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
             || !Near.Unit->IsUnitAlive()) continue;
         const double Range = FVector::Dist2D(Target->GetActorLocation(), Near.Unit->GetActorLocation());
         if (Range <= CombatItemPassives::BoltBurstRadiusCm) ApplyStatusDamage(Other, Source, ProjectACombatTags::Skill_Attack_Magic, Burst, TEXT("마력탄 폭발"));
+    }
+    if (bEquipment && bDirectDamage)
+    {
+        if (HitSkill.AmmoCost > 0) ResolveQuiverHit(Index, SourceIndex, Source, HitSkill.Power);
+        if (ACombatRoundProjectile::IsReportingReturnHit()) CombatItemPassives::SlowOnReturn(Passives[SourceIndex], Passives[Index], SimulationTime);
     }
     if (bEquipment && !Target->IsUnitAlive()) SpreadBurnOnDeath(Index);
     if (!Target->IsUnitAlive())

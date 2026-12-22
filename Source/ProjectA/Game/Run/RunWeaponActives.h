@@ -44,5 +44,7 @@ namespace RunWeaponActives
 
     // With Spread, nearby statuses are returned so the caller can apply gear bonuses, protection and source records first.
     // Spread를 넘기면 주변 상태를 직접 걸지 않고 돌려주며, 호출자가 장비 추가량·방어·부여자 기록을 먼저 적용합니다.
-    PROJECTA_API void AfterHit(FCombatRoundView& View, AUnitBase* Source, FCombatRoundUnitView& Target, const FCombatRoundSkill& Skill, TArray<FSpreadStatus>* Spread = nullptr);
+    // Relayed receives the index of the second ally a relay heal reached.
+    // Relayed에는 이어지는 치유가 닿은 두 번째 아군의 인덱스를 돌려줍니다.
+    PROJECTA_API void AfterHit(FCombatRoundView& View, AUnitBase* Source, FCombatRoundUnitView& Target, const FCombatRoundSkill& Skill, TArray<FSpreadStatus>* Spread = nullptr, int32* Relayed = nullptr);
 }

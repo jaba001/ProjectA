@@ -6,12 +6,28 @@
 
 struct FRunEquipmentVisual;
 
+namespace RunItemHitRules
+{
+    struct FRule;
+}
+
 namespace CombatItemPassives
 {
     using RunItemPassives::FRule;
 
     inline constexpr double ControlRecoverySeconds = 3.0;
     inline constexpr double BoltBurstRadiusCm = 200.0;
+    // Fixed parts of weapon effects whose main amount comes from the passive table.
+    // 주 수치를 패시브 표에서 읽는 무기 효과의 고정 수치입니다.
+    inline constexpr float BleedingLeechShare = 0.35f;
+    inline constexpr float CastLeechLifeShare = 0.15f;
+    inline constexpr float SipLimit = 8.f;
+    inline constexpr float HymnHealBonus = 6.f;
+    inline constexpr float PaperBirdRangeCm = 400.f;
+    inline constexpr float PaperBirdSoloDamage = 8.f;
+    inline constexpr double ReturnSlowSeconds = 3.0;
+    inline constexpr int32 ScrapCost = 3;
+    inline constexpr int32 ScrapAmmo = 2;
 
     struct FActivation
     {
@@ -71,6 +87,13 @@ namespace CombatItemPassives
         TSet<int32> CastTargets;
         int32 Casts = 0;
         int32 CastHits = 0;
+        // Consecutive casts and hits on one enemy, and the last time a standing-still row triggered.
+        // 같은 적에게 이어진 시전·적중 횟수와 정지 조건 행이 마지막으로 발동한 시각입니다.
+        int32 CastTarget = INDEX_NONE;
+        int32 CastStreak = 0;
+        int32 HitTarget = INDEX_NONE;
+        int32 HitStreak = 0;
+        double StillUsedAt = -1.0;
     };
 
     struct FState
@@ -92,6 +115,26 @@ namespace CombatItemPassives
         bool bCountsReach = false;
         bool bBurnFloor = false;
         bool bBoltBurst = false;
+        // Weapon effects: which hands hold each passive, what already triggered this cast, and stored one-time bonuses.
+        // 무기 효과: 패시브를 든 손, 이번 시전에 이미 발동한 효과, 한 번분만 보관하는 강화입니다.
+        TMap<FGameplayTag, FGameplayTagContainer> Hands;
+        FGameplayTagContainer CastEffects;
+        TSet<const RunItemHitRules::FRule*> CastRules;
+        float ArmorIgnore = 0.f;
+        float CastLeech = 0.f;
+        float InterruptBonus = 0.f;
+        float ThrowBonus = 0.f;
+        float BoltBonus = 0.f;
+        int32 ArrowsSpent = 0;
+        int32 ArrowCasts = 0;
+        int32 Scrap = 0;
+        int32 SkillsTaken = 0;
+        int32 WardSource = INDEX_NONE;
+        bool bArrowPrimed = false;
+        bool bArrowBonus = false;
+        bool bExtraArrow = false;
+        bool bPhysicalGuard = false;
+        bool bMagicGuard = false;
         double KeepPoisonUntil = 0.0;
         float GainedIntelligence = 0.f;
         double ControlHitUntil = 0.0;
@@ -167,6 +210,13 @@ namespace CombatItemPassives
 
         void Equip(const FGameplayTagContainer& ItemTags);
         void EquipHitRules(const FGameplayTagContainer& ItemTags, FGameplayTag Slot);
+        // Remember the hand of each passive so effects worded as "this weapon" can match the hitting hand.
+        // ‘이 무기’로 적힌 효과가 적중한 손과 맞는지 보도록 패시브마다 든 손을 기억합니다.
+        void EquipHands(const FGameplayTagContainer& ItemTags, FGameplayTag Slot);
+        bool Wields(FName Effect, const FCombatRoundSkill& Hit) const;
+        // True the first time this cast asks for an equipped effect.
+        // 착용한 효과를 이번 시전에서 처음 요청할 때만 참입니다.
+        bool UseInCast(FName Effect);
         bool TryApplyControl(FGameplayTag Status, bool bEquipment, double Now, float StunSeconds);
         bool ConfirmEvade(int32 CasterId, bool bProjectile, double Now);
         bool Has(FName Effect) const;
@@ -196,13 +246,19 @@ namespace CombatItemPassives
     void LimitStatuses(FState& Owner, FState& Target, FCombatRoundUnitView& Defender, TArray<FCombatStatusApplication>& Statuses, double Now);
     // Collect the statuses and damage that the attacker's data-defined item effects add to this hit.
     // 공격자의 데이터 정의 장비 효과가 이번 적중에 더하는 상태와 피해를 모읍니다.
-    void ApplyHitRules(FState& Owner, FCombatRoundUnitView& Defender, const FCombatRoundSkill& Hit, TArray<FCombatStatusApplication>& Riders, float& Damage);
+    void ApplyHitRules(FState& Owner, const FCombatRoundUnitView& Attacker, FCombatRoundUnitView& Defender, const FCombatRoundSkill& Hit, TArray<FCombatStatusApplication>& Riders, float& Damage, double Now);
     void AdjustHit(FState& Offense, FState& Defense, FCombatRoundUnitView& Attacker, FCombatRoundUnitView& Defender, FCombatRoundSkill& Skill, double Now, bool bPhysical);
     // Charge one bolt when a meteor reaches its second enemy, and spend the charge on the next bolt's first hit. Returns the damage that hit also deals around its target.
     // 운석이 두 번째 적을 맞히면 마력탄 한 번분을 충전하고 다음 마력탄의 첫 적중에 씁니다. 그 적중이 대상 주변에도 줄 피해를 돌려줍니다.
     float ResolveBoltBurst(FState& Owner, const FCombatRoundSkill& Hit);
     float AdjustHealing(const FState& Source, const FState& Target, const FCombatRoundUnitView& Recipient, float Power, double Now);
-    float MitigatePhysicalHit(TConstArrayView<FRunEquipmentVisual> Equipment, const FState* Defense, const FCombatRoundUnitView& Defender, FCombatRoundSkill& Hit, double Now);
+    float MitigatePhysicalHit(TConstArrayView<FRunEquipmentVisual> Equipment, const FState* Defense, const FCombatRoundUnitView& Defender, FCombatRoundSkill& Hit, double Now, float Ignored = 0.f);
+    // A successful interrupt rewards the interrupter's equipped weapon effects.
+    // 시전 차단에 성공하면 차단한 유닛의 무기 효과를 적용합니다.
+    void ResolveInterrupt(FState& State, FCombatRoundUnitView& Unit);
+    // Slow an enemy that only the returning leg of the wearer's projectile reached.
+    // 착용자의 투사체가 돌아오는 길에만 맞힌 적을 느리게 합니다.
+    void SlowOnReturn(const FState& Owner, FState& Target, double Now);
     void AfterHit(FState& Offense, FState& Defense, FCombatRoundUnitView& Attacker, FCombatRoundUnitView& Defender, FCombatRoundSkill& Skill, double Now, float Health, float Shield);
     void Start(FState& State, FCombatRoundUnitView& Unit);
     void Tick(FState& State, FCombatRoundUnitView& Unit, double Now);

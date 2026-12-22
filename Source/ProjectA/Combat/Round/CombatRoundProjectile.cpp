@@ -395,11 +395,16 @@ void ACombatRoundProjectile::AdvanceProjectile(float DeltaSeconds, double Presen
     }
 }
 
+bool ACombatRoundProjectile::bReportingReturnHit = false;
+
 void ACombatRoundProjectile::RecordHit(AUnitBase* Unit)
 {
     if (bPrimary) FinalContact = Unit->GetActorLocation();
     if ((!bResolved || !HasFinalBlast()) && CombatSkillPresentation::HasAny(ImpactVisual)) MulticastImpact(ImpactVisual, FTransform(GetActorQuat(), GetActorLocation()));
     float Scale = bHasPierced ? Definition.Variant.PiercedHitScale : 1.f;
+    // A unit the outgoing leg already hit does not count as hit only on the return.
+    // 나가는 구간에서 이미 맞은 유닛은 귀환 중에만 맞은 것으로 보지 않습니다.
+    const bool bReturnOnly = bReturning && SharedCast && !SharedCast->Hits.Contains(Unit);
     if (SharedCast)
     {
         const FGameplayTagContainer& Gear = Definition.Variant.Modifiers;
@@ -417,6 +422,7 @@ void ACombatRoundProjectile::RecordHit(AUnitBase* Unit)
             && Gear.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Variant.Lens")))) Scale *= 1.12f;
         SharedCast->Hits.Add(Unit);
     }
+    const TGuardValue<bool> ReturnHit(bReportingReturnHit, bReturnOnly);
     OnImpact.Broadcast(SourceUnit.Get(), Unit, DamageAmount * Scale);
 }
 

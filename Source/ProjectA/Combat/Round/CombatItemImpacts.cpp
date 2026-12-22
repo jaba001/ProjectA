@@ -2,6 +2,7 @@
 #include "Combat/Round/CombatStatusRules.h"
 #include "GAS/CombatGameplayTags.h"
 #include "Game/Run/RunEquipmentTypes.h"
+#include "Unit/CharacterEquipmentComponent.h"
 #include "Unit/UnitBase.h"
 
 namespace CombatItemPassives
@@ -119,12 +120,13 @@ namespace CombatItemPassives
     float AdjustHealing(const FState& Source, const FState& Target, const FCombatRoundUnitView& Recipient, float Power, double Now)
     {
         if (Source.Has("HealBonus")) Power += 4.f;
+        if (Source.Has("Hymn")) Power += HymnHealBonus;
         if (Now < Target.WoundUntil) Power *= 0.6f;
         if (Target.Has("Berserk") && Fraction(Recipient) <= 0.5f) Power *= 0.75f;
         return Power;
     }
 
-    float MitigatePhysicalHit(TConstArrayView<FRunEquipmentVisual> Equipment, const FState* Defense, const FCombatRoundUnitView& Defender, FCombatRoundSkill& Hit, double Now)
+    float MitigatePhysicalHit(TConstArrayView<FRunEquipmentVisual> Equipment, const FState* Defense, const FCombatRoundUnitView& Defender, FCombatRoundSkill& Hit, double Now, float Ignored)
     {
         float Reduction = 0.f;
         for (const FRunEquipmentVisual& Item : Equipment) Reduction += Item.PhysicalReduction;
@@ -142,6 +144,12 @@ namespace CombatItemPassives
                 Reduction += FMath::Min(static_cast<float>(Harden->Limit), Stacks) * Harden->Amount;
             }
             if (Defender.ArmorWeakenedUntil > Now && Reduction > 0.f) Reduction = FMath::Max(0.f, Reduction - 0.15f);
+        }
+        // The attacker's armor ignore removes part of the remaining reduction and never turns it into extra damage.
+        // 공격자의 방어 무시는 남은 감소율 일부만 지우며 추가 피해로 바뀌지 않습니다.
+        if (Ignored > 0.f && Reduction > 0.f) Reduction = FMath::Max(0.f, Reduction - Ignored);
+        if (Defense)
+        {
             // Compute reflection from the incoming hit. Only a successful effect can spend the activation.
             // 반사량은 감소 전 피해로 계산하고 실제 효과 적용에 성공한 뒤에만 발동 횟수를 차감합니다.
             if (const FRule* Reflect = Defense->FindEquippedRule("Reflect"); Reflect && Hit.EffectTags.HasTag(Skill_Attack_Melee))
@@ -166,6 +174,7 @@ namespace CombatItemPassives
         const int32 Bleed = CombatStatusRules::GetValue(Defender.Statuses, Status_Bleeding);
         const int32 Cold = CombatStatusRules::GetValue(Defender.Statuses, Status_Chilled);
         float& Damage = Skill.Power;
+        A.ArmorIgnore = 0.f;
         if (Contact > 1)
         {
             // Both blades apply their own base venom. Equipment bonuses apply only on the first contact.
@@ -221,6 +230,25 @@ namespace CombatItemPassives
             if (bShot
                 && Now - A.StillSince >= 3.0
                 && A.Use("Aim", Now)) Damage += 8.f;
+            // Stored weapon bonuses hold one use each and leave with the first hit of the cast they belong to.
+            // 보관한 무기 강화는 각각 한 번분이며 해당하는 시전의 첫 적중에 소모합니다.
+            Damage += A.InterruptBonus;
+            A.InterruptBonus = 0.f;
+            if (Skill.EffectTags.HasTagExact(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Bolt"))))
+            {
+                Damage += A.BoltBonus;
+                A.BoltBonus = 0.f;
+            }
+            if (Skill.EffectTags.HasTagExact(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Throw"))))
+            {
+                Damage += A.ThrowBonus;
+                A.ThrowBonus = 0.f;
+            }
+            if (A.bArrowBonus && Skill.AmmoCost > 0)
+            {
+                Damage *= 1.f + A.Amount("TripleKnot");
+                A.bArrowBonus = false;
+            }
         }
         const bool bFirstMelee = bFirst && bMelee;
         if (bFirstMelee)
@@ -299,7 +327,7 @@ namespace CombatItemPassives
         if (!A.HitRules.IsEmpty())
         {
             TArray<FCombatStatusApplication> Riders;
-            ApplyHitRules(A, Defender, Skill, Riders, Damage);
+            ApplyHitRules(A, Attacker, Defender, Skill, Riders, Damage, Now);
             if (Contact > 1) LimitStatuses(A, D, Defender, Riders, Now);
             for (const FCombatStatusApplication& Rider : Riders) Add(Skill, Rider.Status, Rider.Value);
         }
@@ -341,6 +369,20 @@ namespace CombatItemPassives
             Damage -= 15.f;
         }
         if (bShot && D.Use("FirstArrowGuard", Now)) Damage -= D.Amount("FirstArrowGuard");
+        if (bMagic && D.Use("Lining", Now)) Damage -= D.Amount("Lining");
+        if (const FRule* Statues = D.FindEquippedRule("TwinStatues"); Statues && (bPhysical || bMagic))
+        {
+            // The first physical hit and the first magic hit are blocked once each.
+            // 처음 받는 물리 피해와 처음 받는 마법 피해를 각각 한 번씩 줄입니다.
+            bool& bSpent = bPhysical ? D.bPhysicalGuard : D.bMagicGuard;
+            if (!bSpent) Damage -= Statues->Amount;
+            bSpent = true;
+        }
+        // Only an attacker's first contact of a cast counts toward every third skill taken.
+        // 공격자의 한 시전에서는 첫 타격만 세어 세 번째로 받는 스킬마다 막습니다.
+        if (Contact == 1
+            && D.Has("Winch")
+            && ++D.SkillsTaken % 3 == 0) Damage -= D.Amount("Winch");
         if (bMagic && D.Has("MagicResist")) Damage *= 1.f - D.Amount("MagicResist");
         if (bMagic && D.Has("StoreMagic"))
         {
@@ -388,9 +430,62 @@ namespace CombatItemPassives
         return Hit.Power * Rule->Amount;
     }
 
+    void ResolveInterrupt(FState& State, FCombatRoundUnitView& Unit)
+    {
+        Grant(Unit, State.Amount("Gong"));
+        if (const FRule* Edict = State.FindEquippedRule("Edict")) State.InterruptBonus = Edict->Amount;
+    }
+
+    void SlowOnReturn(const FState& Owner, FState& Target, double Now)
+    {
+        const FRule* Rule = Owner.FindEquippedRule("Homecoming");
+        // A stronger slow that is still running is kept.
+        // 아직 남아 있는 더 강한 감속은 그대로 둡니다.
+        if (!Rule || (Target.Extra.SlowedUntil > Now && Target.Extra.SlowFraction > Rule->Amount)) return;
+        Target.Extra.SlowedUntil = Now + ReturnSlowSeconds;
+        Target.Extra.SlowFraction = Rule->Amount;
+    }
+
+    // Healing and supplies the wearer takes from a hit that landed. They also apply to a killing blow.
+    // 적중한 공격에서 착용자가 얻는 회복과 보급입니다. 처치한 공격에도 적용합니다.
+    static void ResolveWeaponGains(FState& A, FCombatRoundUnitView& Attacker, const FCombatRoundUnitView& Defender, const FCombatRoundSkill& Skill, double Now, float Lost)
+    {
+        const auto Uses = [&Skill](const TCHAR* Name) { return Skill.EffectTags.HasTagExact(FGameplayTag::RequestGameplayTag(Name)); };
+        const FRule* Drink = A.FindEquippedRule("BloodDrink");
+        if (Drink && Lost > 0.f
+            && Skill.EffectTags.HasTag(Skill_Attack_Melee)
+            && A.Wields("BloodDrink", Skill))
+        {
+            const float Share = CombatStatusRules::Has(Defender.Statuses, Status_Bleeding) ? BleedingLeechShare : Drink->Amount;
+            const float Healed = FMath::Clamp(Lost * Share, 0.f, Life(Attacker) * CastLeechLifeShare - A.CastLeech);
+            A.CastLeech += Healed;
+            Grant(Attacker, Healed, true);
+        }
+        const FRule* Sip = A.FindEquippedRule("Sip");
+        if (Sip && Lost > 0.f
+            && (Uses(TEXT("Skill.Active.Strike"))
+                || Uses(TEXT("Skill.Active.Twin")))
+            && A.Wields("Sip", Skill)
+            && A.UseInCast("Sip")) Grant(Attacker, FMath::Min(SipLimit, FMath::FloorToFloat(Lost * Sip->Amount)), true);
+        if (Uses(TEXT("Skill.Active.Twin"))
+            && A.Contacts.FindRef(Defender.UnitId) == 2
+            && A.UseInCast("CrossGuard")) Grant(Attacker, A.Amount("CrossGuard"));
+        if (Skill.AmmoCost < 1 || !A.UseInCast("Scrap")) return;
+        if (++A.Scrap < ScrapCost || !A.Use("Scrap", Now)) return;
+        A.Scrap -= ScrapCost;
+        int32 Capacity = 0;
+        if (Attacker.Unit->CharacterEquipment)
+        {
+            for (const FRunEquipmentVisual& Item : Attacker.Unit->CharacterEquipment->GetEquipment()) Capacity = FMath::Max(Capacity, Item.AmmoCapacity);
+        }
+        Attacker.Ammo = FMath::Max(Attacker.Ammo, FMath::Min(Capacity, Attacker.Ammo + ScrapAmmo));
+        Grant(Attacker, A.Amount("Scrap"));
+    }
+
     void AfterHit(FState& A, FState& D, FCombatRoundUnitView& Attacker, FCombatRoundUnitView& Defender, FCombatRoundSkill& Skill, double Now, float Health, float Shield)
     {
         const float Lost = FMath::Max(0.f, Health - Defender.HP);
+        ResolveWeaponGains(A, Attacker, Defender, Skill, Now, Lost);
         if (Lost > 0.f
             && Attacker.HP < Life(Attacker)
             && A.Use("Drain", Now)) Grant(Attacker, 10.f, true);

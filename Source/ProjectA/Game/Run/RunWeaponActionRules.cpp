@@ -17,6 +17,11 @@
 
 namespace RunWeaponActionRules
 {
+    // The bell stores at most this much lost HP, and the star arrow adds at most this much Intelligence.
+    // 종은 잃은 HP를 이만큼까지만 저장하고, 별자리 사격은 지능을 이만큼까지만 더합니다.
+    constexpr float StoredLossLimit = 30.f;
+    constexpr float StarArrowLimit = 15.f;
+
     bool Has(const FCombatRoundSkill& Skill, const TCHAR* Name)
     {
         return Skill.EffectTags.HasTag(FGameplayTag::RequestGameplayTag(FName(Name)));
@@ -291,7 +296,11 @@ void RunWeaponActives::PrepareHit(const FCombatRoundView& View, AUnitBase* Sourc
     if (Has(Skill, TEXT("Skill.Active.HemArrow"))) Skill.Power += 4 * FMath::Min(4, CombatStatusRules::GetValue(Target.Statuses, Status_Bleeding));
     if (Has(Skill, TEXT("Skill.Active.Needle")) && Caster->WeaponHitCount > 0) Skill.Power *= 0.65f / 1.1f;
     if (Has(Skill, TEXT("Skill.Active.Conduit")) && Caster->WeaponHitCount > 0) Skill.Power *= 0.65f / 0.9f;
-    if (Has(Skill, TEXT("Skill.Active.StarArrow")) || Has(Skill, TEXT("Skill.Active.StaffStrike"))) Skill.Power += Source->GetAttackStatBonus(FGameplayTagContainer(Skill_Attack_Magic));
+    // The star arrow adds Intelligence up to its limit; the staff strike adds all of it.
+    // 별자리 사격은 지능을 상한까지만 더하고 지팡이 타격은 전부 더합니다.
+    const float Intelligence = Source->GetAttackStatBonus(FGameplayTagContainer(Skill_Attack_Magic));
+    if (Has(Skill, TEXT("Skill.Active.StarArrow"))) Skill.Power += FMath::Min(StarArrowLimit, Intelligence);
+    if (Has(Skill, TEXT("Skill.Active.StaffStrike"))) Skill.Power += Intelligence;
     if (Has(Skill, TEXT("Skill.Active.Shatter")) && CombatStatusRules::GetValue(Target.Statuses, Status_Chilled) < 3) Skill.Power *= 0.75f / 1.35f;
     const bool bMelee = Skill.EffectTags.HasTag(Skill_Attack_Melee);
     if (bMelee && Target.IncomingMeleeUntil >= View.ElapsedSeconds) Skill.Power *= 0.8f;
@@ -300,7 +309,7 @@ void RunWeaponActives::PrepareHit(const FCombatRoundView& View, AUnitBase* Sourc
     if (Target.BraceUntil >= View.ElapsedSeconds && FVector::DotProduct(Direction, Target.Unit->GetActorForwardVector()) > 0.0) Skill.Power *= 0.8f;
 }
 
-void RunWeaponActives::AfterHit(FCombatRoundView& View, AUnitBase* Source, FCombatRoundUnitView& Target, const FCombatRoundSkill& Skill, TArray<FSpreadStatus>* Spread)
+void RunWeaponActives::AfterHit(FCombatRoundView& View, AUnitBase* Source, FCombatRoundUnitView& Target, const FCombatRoundSkill& Skill, TArray<FSpreadStatus>* Spread, int32* Relayed)
 {
     using namespace RunWeaponActionRules;
     using namespace ProjectACombatTags;
@@ -312,7 +321,7 @@ void RunWeaponActives::AfterHit(FCombatRoundView& View, AUnitBase* Source, FComb
         const bool bMelee = Skill.EffectTags.HasTag(Skill_Attack_Melee);
         Target.LastAttackerId = Caster->UnitId;
         Target.LastDirectHitSeconds = View.ElapsedSeconds;
-        Target.StoredDirectLoss += FMath::Max(0.f, Target.HP - Target.Unit->GetAttributeSet()->GetHP());
+        Target.StoredDirectLoss = FMath::Min(StoredLossLimit, Target.StoredDirectLoss + FMath::Max(0.f, Target.HP - Target.Unit->GetAttributeSet()->GetHP()));
         if (bMelee)
         {
             Target.LastMeleeHitSeconds = View.ElapsedSeconds;
@@ -391,5 +400,7 @@ void RunWeaponActives::AfterHit(FCombatRoundView& View, AUnitBase* Source, FComb
         if (!bDrain && Distance(Ally, Target) > 400.0) continue;
         if (!Lowest || HPFraction(Ally) < HPFraction(*Lowest)) Lowest = &Ally;
     }
-    if (Lowest) Secondary(Skill, Source, *Lowest, Skill_Effect_Heal, bDrain ? 14.f : 10.f);
+    if (!Lowest) return;
+    Secondary(Skill, Source, *Lowest, Skill_Effect_Heal, bDrain ? 14.f : 10.f);
+    if (Relayed && !bDrain) *Relayed = static_cast<int32>(Lowest - View.Units.GetData());
 }

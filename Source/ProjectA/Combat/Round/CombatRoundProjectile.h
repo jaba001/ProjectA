@@ -56,6 +56,9 @@ public:
 
     void DelayRepeat(float DelaySeconds);
     void MarkPrimary() { bPrimary = true; }
+    // True only while a returning projectile reports a unit its cast had not hit before.
+    // 돌아오는 투사체가 그 시전에서 아직 맞지 않은 유닛의 적중을 알리는 동안에만 참입니다.
+    static bool IsReportingReturnHit() { return bReportingReturnHit; }
     TSharedPtr<FCombatProjectileCast> SharedCast;
     FOnCombatRoundProjectileResolved OnBranch;
     FOnCombatRoundProjectileImpact OnImpact;
@@ -142,6 +145,7 @@ private:
     bool bTerminalBranch = false;
     bool bReturning = false;
     bool bNativeReturn = false;
+    static bool bReportingReturnHit;
     bool bPrimary = false;
     TOptional<FVector> FinalContact;
     bool bHasPierced = false;

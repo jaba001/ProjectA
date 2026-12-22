@@ -503,7 +503,7 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("장착부터 사망까지 확인한 장비"), Items.Num(), 405);
     TestEqual(TEXT("실제 장착 시 액티브를 제공하는 장비"), WeaponCount, 86);
     TestEqual(TEXT("쌍수 전용을 포함해 적중한 무기 액티브"), Actives.Num(), 63);
-    TestEqual(TEXT("발동 제한을 확인한 패시브"), Passives.Num(), 199);
+    TestEqual(TEXT("발동 제한을 확인한 패시브"), Passives.Num(), 222);
 
     AUnitBase* Hero = Fixture.Spawn();
     if (!TestNotNull(TEXT("조합 검사 착용자"), Hero)) return false;
@@ -656,6 +656,268 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("천 갈래의 밤 장착"), Fixture.Wear(Rogue, {TEXT("Common_Dagger_Silk")}) && Begin(Rogue))) return false;
     const FCombatRoundSkill* Knives = Round->FindSkill(TEXT("Skill.Active.Fan"), Rogue->UnitIndex);
     if (TestNotNull(TEXT("천 갈래의 밤의 부채칼 던지기"), Knives)) TestEqual(TEXT("부채칼 관통 1회"), Knives->Variant.PierceCount, 1);
+
+    // Weapon effects: each wearer uses its own actives through the server hit path.
+    // 무기 고유 효과: 착용자가 자기 액티브를 서버 적중 경로로 사용합니다.
+    AUnitBase* Friend = Fixture.Spawn();
+    if (!TestNotNull(TEXT("무기 효과의 지원 대상"), Friend)) return false;
+    Friend->UnitIndex = 6;
+    if (!TestTrue(TEXT("이전 검사의 상대 장비 해제"), Fixture.Wear(Enemy, {}))) return false;
+    const auto Arm = [&](std::initializer_list<FName> Ids, AUnitBase* Partner = nullptr) -> AUnitBase*
+    {
+        AUnitBase* Unit = Fixture.Spawn();
+        if (Unit && Fixture.Wear(Unit, Ids) && Begin(Unit, Partner)) return Unit;
+        AddError(Ids.begin()->ToString() + TEXT(" 장착 및 전투 초기화 실패 ") + Fixture.Error.ToString());
+        return nullptr;
+    };
+    const auto Find = [&](const TCHAR* Name)
+    {
+        const FCombatRoundSkill* Found = Round->FindSkill(Name, Round->View.Units[0].UnitId);
+        TestNotNull(Name, Found);
+        return Found;
+    };
+    const auto LifeOf = [](AUnitBase* Unit) { return Unit->GetAttributeSet()->GetHP(); };
+    const auto WardOf = [](AUnitBase* Unit) { return Unit->GetAttributeSet()->GetShield(); };
+    // Returns the HP and shield the target lost to one cast.
+    // 한 번의 시전으로 대상이 잃은 HP와 보호막의 합을 돌려줍니다.
+    const auto Dealt = [&](int32 Source, int32 Target, const FCombatRoundSkill& Skill, double Time, int32 Hits = 1)
+    {
+        AUnitBase* Unit = Round->View.Units[Target].Unit;
+        const float Before = LifeOf(Unit) + WardOf(Unit);
+        Impact(Source, Target, Skill, Time, Hits);
+        return Before - LifeOf(Unit) - WardOf(Unit);
+    };
+
+    AUnitBase* Guard = Arm({TEXT("Shield_Thorns")});
+    if (!Guard) return false;
+    float Mark = LifeOf(Enemy);
+    Impact(1, 0, Strike, 1.0);
+    TestEqual(TEXT("고슴도치 방패: 근접 공격자에게 10 반사"), Mark - LifeOf(Enemy), 10.f);
+    Impact(1, 0, Strike, 4.99);
+    TestEqual(TEXT("고슴도치 방패: 같은 공격자는 4초에 한 번"), Mark - LifeOf(Enemy), 10.f);
+    Impact(1, 0, Strike, 5.0);
+    TestEqual(TEXT("고슴도치 방패: 4초 뒤 다시 반사"), Mark - LifeOf(Enemy), 20.f);
+
+    if (!Arm({TEXT("Common_Shield_Ward")})) return false;
+    float Opening = Dealt(1, 0, Shot, 1.0);
+    float Usual = Dealt(1, 0, Shot, 2.0);
+    TestEqual(TEXT("안감 댄 방패: 처음 받는 마법 피해 18 감소"), Usual - Opening, 18.f, 0.01f);
+
+    if (!Arm({TEXT("Local_KnightFortress")})) return false;
+    Opening = Dealt(1, 0, Strike, 1.0);
+    Usual = Dealt(1, 0, Strike, 2.0);
+    TestEqual(TEXT("쌍둥이 석상: 처음 받는 물리 피해 14 감소 후 방패 감소율 적용"), Usual - Opening, 12.6f, 0.01f);
+    Opening = Dealt(1, 0, Shot, 3.0);
+    Usual = Dealt(1, 0, Shot, 4.0);
+    TestEqual(TEXT("쌍둥이 석상: 처음 받는 마법 피해 14 감소"), Usual - Opening, 14.f, 0.01f);
+
+    if (!Arm({TEXT("Local_DwarfMine")})) return false;
+    Usual = Dealt(1, 0, Strike, 1.0);
+    TestEqual(TEXT("권양기 방패: 두 번째 스킬은 그대로"), Dealt(1, 0, Strike, 2.0), Usual, 0.01f);
+    TestEqual(TEXT("권양기 방패: 세 번째 스킬 18 차단"), Usual - Dealt(1, 0, Strike, 3.0), 15.84f, 0.01f);
+    TestEqual(TEXT("권양기 방패: 네 번째 스킬은 그대로"), Dealt(1, 0, Strike, 4.0), Usual, 0.01f);
+
+    Guard = Arm({TEXT("Drop_Boar_Weapon")});
+    if (!Guard) return false;
+    Impact(1, 0, Strike, 1.0);
+    TestEqual(TEXT("멧돼지 방패: 첫 근접 피격에 보호막 15"), WardOf(Guard), 15.f);
+    // A stun is not stored as a status value; it records the control window on the stunned unit.
+    // 스턴은 상태 수치로 남지 않고 스턴에 걸린 유닛의 제어 시간으로 기록됩니다.
+    TestEqual(TEXT("멧돼지 방패: 공격자 기절"), Round->Passives[1].ControlHitUntil, 5.0);
+    TestFalse(TEXT("멧돼지 방패: 전투당 한 번"), Round->Passives[0].Use("Tusk", 2.0));
+
+    Guard = Arm({TEXT("Common_Shield_Bell")});
+    if (!Guard) return false;
+    Impact(1, 0, Strike, 1.0);
+    Impact(1, 0, Strike, 2.0);
+    TestTrue(TEXT("성문의 종: 30 넘게 잃음"), 250.f - LifeOf(Guard) > 30.f);
+    TestEqual(TEXT("성문의 종: 잃은 HP는 30까지만 저장"), Round->View.Units[0].StoredDirectLoss, 30.f);
+
+    AUnitBase* Blade = Arm({TEXT("Weapon_Sword_Orange")});
+    const FCombatRoundSkill* Cut = Blade ? Find(TEXT("Skill.Active.Strike")) : nullptr;
+    if (!Cut) return false;
+    Mark = LifeOf(Blade);
+    Usual = Dealt(0, 1, *Cut, 1.0);
+    TestEqual(TEXT("피를 마시는 검: 준 피해의 20% 회복"), LifeOf(Blade) - Mark, Usual * 0.2f, 0.01f);
+    FCombatRoundSkill Wound;
+    Add(Wound, Status_Bleeding, 3);
+    Round->ApplyStatusesFromHit(1, Wound, 0);
+    Mark = LifeOf(Blade);
+    Usual = Dealt(0, 1, *Cut, 2.0);
+    TestEqual(TEXT("피를 마시는 검: 출혈 중인 적에게는 35%"), LifeOf(Blade) - Mark, Usual * 0.35f, 0.01f);
+
+    Blade = Arm({TEXT("Local_Vampire")});
+    Cut = Blade ? Find(TEXT("Skill.Active.Strike")) : nullptr;
+    if (!Cut) return false;
+    Mark = LifeOf(Blade);
+    Usual = Dealt(0, 1, *Cut, 1.0);
+    TestEqual(TEXT("포도주빛 송곳니: 잃은 HP의 20%를 버림해 최대 8 회복"), LifeOf(Blade) - Mark, FMath::Min(8.f, FMath::FloorToFloat(Usual * 0.2f)));
+
+    Blade = Arm({TEXT("Common_Dagger_Link"), TEXT("Common_Dagger_Link")});
+    Cut = Blade ? Find(TEXT("Skill.Active.Twin")) : nullptr;
+    if (!Cut) return false;
+    Impact(0, 1, *Cut, 1.0, 2);
+    TestEqual(TEXT("엇갈린 쌍날: 두 타격이 같은 적에게 맞으면 보호막 8"), WardOf(Blade), 8.f);
+    Impact(0, 1, *Cut, 2.0);
+    TestEqual(TEXT("엇갈린 쌍날: 한 번만 맞으면 없음"), WardOf(Blade), 8.f);
+
+    Blade = Arm({TEXT("Common_Sword_Edict")});
+    Cut = Blade ? Find(TEXT("Skill.Active.Strike")) : nullptr;
+    const FCombatRoundSkill* Silence = Blade ? Find(TEXT("Skill.Active.Silence")) : nullptr;
+    if (!Cut || !Silence) return false;
+    Usual = Dealt(0, 1, *Cut, 1.0);
+    Round->View.Units[1].ActionPhase = ECombatRoundActionPhase::Casting;
+    Impact(0, 1, *Silence, 2.0);
+    TestTrue(TEXT("마지막 발언권: 칼등 치기가 시전을 차단"), Round->View.Units[1].ActionPhase == ECombatRoundActionPhase::Cancelled);
+    TestEqual(TEXT("마지막 발언권: 차단 뒤 다음 공격 +20"), Dealt(0, 1, *Cut, 3.0), Usual + 20.f, 0.01f);
+    TestEqual(TEXT("마지막 발언권: 한 번분만 보관"), Dealt(0, 1, *Cut, 4.0), Usual, 0.01f);
+
+    Guard = Arm({TEXT("Common_Shield_Gong")});
+    const FCombatRoundSkill* Bash = Guard ? Find(TEXT("Skill.Active.Bash")) : nullptr;
+    if (!Bash) return false;
+    Impact(0, 1, *Bash, 1.0);
+    TestEqual(TEXT("경종의 방패: 차단하지 못하면 보호막 없음"), WardOf(Guard), 0.f);
+    Round->View.Units[1].ActionPhase = ECombatRoundActionPhase::Casting;
+    Impact(0, 1, *Bash, 2.0);
+    TestEqual(TEXT("경종의 방패: 차단 성공 시 보호막 12"), WardOf(Guard), 12.f);
+
+    Guard = Arm({TEXT("Common_Shield_Wheel")});
+    const FCombatRoundSkill* Throw = Guard ? Find(TEXT("Skill.Active.Throw")) : nullptr;
+    const FCombatRoundSkill* Charge = Guard ? Find(TEXT("Skill.Active.Charge")) : nullptr;
+    if (!Throw || !Charge) return false;
+    TestEqual(TEXT("태양의 수레바퀴: 방패 투사체 연쇄 2회"), Throw->Variant.ChainCount, 2);
+    Usual = Dealt(0, 1, *Throw, 1.0);
+    Impact(0, 1, *Charge, 2.0);
+    TestEqual(TEXT("태양의 수레바퀴: 돌진 뒤 투척 +12"), Dealt(0, 1, *Throw, 3.0), Usual + 12.f, 0.01f);
+    TestEqual(TEXT("태양의 수레바퀴: 한 번분만 보관"), Dealt(0, 1, *Throw, 4.0), Usual, 0.01f);
+    Guard = Arm({TEXT("Common_Shield_Disc")});
+    Throw = Guard ? Find(TEXT("Skill.Active.Throw")) : nullptr;
+    if (!Throw) return false;
+    TestEqual(TEXT("돌팔매 원반: 기본 연쇄 1회"), Throw->Variant.ChainCount, 1);
+
+    AUnitBase* Sage = Arm({TEXT("Common_Staff_Mend")});
+    const FCombatRoundSkill* Spell = Sage ? Find(TEXT("Skill.Active.Bolt")) : nullptr;
+    if (!Spell) return false;
+    Mark = LifeOf(Sage);
+    Impact(0, 1, *Spell, 1.0);
+    TestEqual(TEXT("약초꾼의 지팡이: 마력탄 적중 시 HP 5 회복"), LifeOf(Sage) - Mark, 5.f);
+
+    Sage = Arm({TEXT("Common_Staff_Hymn")});
+    Spell = Sage ? Find(TEXT("Skill.Active.Bolt")) : nullptr;
+    const FCombatRoundSkill* Prayer = Sage ? Find(TEXT("Skill.Active.Heal")) : nullptr;
+    if (!Spell || !Prayer) return false;
+    Usual = Dealt(0, 1, *Spell, 1.0);
+    Mark = LifeOf(Sage);
+    Impact(0, 0, *Prayer, 2.0);
+    TestEqual(TEXT("새벽 성가대: 치유 24"), LifeOf(Sage) - Mark, 24.f);
+    TestEqual(TEXT("새벽 성가대: 치유 뒤 마력탄 +18"), Dealt(0, 1, *Spell, 3.0), Usual + 18.f, 0.01f);
+    TestEqual(TEXT("새벽 성가대: 한 번분만 보관"), Dealt(0, 1, *Spell, 4.0), Usual, 0.01f);
+
+    Sage = Arm({TEXT("Common_Staff_Verdure")});
+    Spell = Sage ? Find(TEXT("Skill.Active.Toxin")) : nullptr;
+    if (!Spell) return false;
+    TestEqual(TEXT("약초원의 등잔: 독침 MP 비용 1 감소"), Round->Passives[0].SpellCost(*Spell), Spell->MPCost - 1);
+
+    Guard = Arm({TEXT("Common_Shield_Bridge")}, Friend);
+    const FCombatRoundSkill* Cover = Guard ? Find(TEXT("Skill.Active.Cover")) : nullptr;
+    if (!Cover) return false;
+    Mark = LifeOf(Guard) + LifeOf(Friend);
+    Impact(0, 2, *Cover, 1.0);
+    TestEqual(TEXT("두 사람의 성문: 둘 다 HP 5 회복"), LifeOf(Guard) + LifeOf(Friend) - Mark, 10.f);
+    TestTrue(TEXT("두 사람의 성문: 둘 다 보호막"), WardOf(Guard) > 0.f && WardOf(Friend) > 0.f);
+
+    Guard = Arm({TEXT("Shield_Orange")}, Friend);
+    const FCombatRoundSkill* Aegis = Guard ? Find(TEXT("Skill.Active.Aegis")) : nullptr;
+    if (!Aegis) return false;
+    Friend->GetAttributeSet()->SetShield(0.f);
+    Impact(0, 2, *Aegis, 1.0);
+    TestEqual(TEXT("최후의 보루: 결계 보호막 25"), WardOf(Friend), 25.f);
+    Mark = LifeOf(Friend);
+    Impact(1, 2, Strike, 2.0);
+    Opening = Mark - LifeOf(Friend);
+    Impact(0, 2, *Aegis, 3.0);
+    Mark = LifeOf(Friend);
+    Impact(1, 2, Strike, 4.0);
+    TestEqual(TEXT("최후의 보루: 결계가 깨지면 대상별 한 번 HP 10 회복"), Mark - LifeOf(Friend) - Opening, 10.f, 0.01f);
+
+    Blade = Arm({TEXT("Local_Capital")});
+    Cut = Blade ? Find(TEXT("Skill.Active.Strike")) : nullptr;
+    if (!Cut) return false;
+    TestEqual(TEXT("왕실 의장검: 보호막 8로 시작"), WardOf(Blade), 8.f);
+    Opening = Dealt(0, 1, *Cut, 1.0);
+    Blade->GetAttributeSet()->SetShield(0.f);
+    Usual = Dealt(0, 1, *Cut, 2.0);
+    TestEqual(TEXT("왕실 의장검: 보호막이 남아 있으면 타격 20% 증가"), Opening, Usual * 1.2f, 0.01f);
+
+    AUnitBase* Archer = Arm({TEXT("Weapon_Bow_White"), TEXT("Quiver_Blue")});
+    const FCombatRoundSkill* Arrows = Archer ? Find(TEXT("Skill.Active.Shot")) : nullptr;
+    if (!Arrows) return false;
+    Usual = Dealt(0, 1, *Arrows, 1.0);
+    Dealt(0, 1, *Arrows, 2.0);
+    TestEqual(TEXT("세 줄 매듭: 세 발째는 그대로"), Dealt(0, 1, *Arrows, 3.0), Usual, 0.01f);
+    TestEqual(TEXT("세 줄 매듭: 세 발을 쓴 다음 사격 15% 증가"), Dealt(0, 1, *Arrows, 4.0), Usual * 1.15f, 0.01f);
+    TestEqual(TEXT("세 줄 매듭: 강화는 한 번"), Dealt(0, 1, *Arrows, 5.0), Usual, 0.01f);
+
+    Archer = Arm({TEXT("Weapon_Bow_White"), TEXT("Quiver_Orange")});
+    Arrows = Archer ? Find(TEXT("Skill.Active.Shot")) : nullptr;
+    if (!Arrows) return false;
+    Usual = Dealt(0, 1, *Arrows, 1.0);
+    TestEqual(TEXT("끝없는 화살통: 두 번째 시전은 그대로"), Dealt(0, 1, *Arrows, 2.0), Usual, 0.01f);
+    TestEqual(TEXT("끝없는 화살통: 세 번째 시전은 보조 화살 50%"), Dealt(0, 1, *Arrows, 3.0), Usual * 1.5f, 0.01f);
+    TestEqual(TEXT("끝없는 화살통: 네 번째 시전은 그대로"), Dealt(0, 1, *Arrows, 4.0), Usual, 0.01f);
+
+    Archer = Arm({TEXT("Weapon_Bow_White"), TEXT("Local_PopupBook")});
+    Arrows = Archer ? Find(TEXT("Skill.Active.Shot")) : nullptr;
+    if (!Arrows) return false;
+    Opening = Dealt(0, 1, *Arrows, 1.0);
+    Usual = Dealt(0, 1, *Arrows, 2.0);
+    TestEqual(TEXT("접어 둔 종이새: 다른 적이 없으면 같은 적에게 8"), Opening - Usual, 8.f, 0.01f);
+
+    Archer = Arm({TEXT("Weapon_Bow_White"), TEXT("Local_GoblinJunk")});
+    Arrows = Archer ? Find(TEXT("Skill.Active.Shot")) : nullptr;
+    if (!Arrows) return false;
+    Round->View.Units[0].Ammo = 10;
+    Impact(0, 1, *Arrows, 1.0);
+    Impact(0, 1, *Arrows, 2.0);
+    TestTrue(TEXT("고철 회수통: 고철 둘로는 교환 없음"), Round->View.Units[0].Ammo == 10 && WardOf(Archer) == 0.f);
+    Impact(0, 1, *Arrows, 3.0);
+    TestEqual(TEXT("고철 회수통: 고철 셋으로 탄약 2발"), Round->View.Units[0].Ammo, 12);
+    TestEqual(TEXT("고철 회수통: 보호막 8"), WardOf(Archer), 8.f);
+    Round->View.Units[0].Ammo = 29;
+    for (const double Time : {4.0, 5.0, 6.0}) Impact(0, 1, *Arrows, Time);
+    TestEqual(TEXT("고철 회수통: 탄약은 화살통 용량까지"), Round->View.Units[0].Ammo, 30);
+
+    Archer = Arm({TEXT("Common_Bow_Orbit")});
+    if (!Archer) return false;
+    SlowOnReturn(Round->Passives[1], Round->Passives[0], 5.0);
+    TestEqual(TEXT("돌아오는 계절: 착용하지 않은 쪽은 감속을 걸지 않음"), Round->Passives[0].Extra.SlowedUntil, 0.0);
+    SlowOnReturn(Round->Passives[0], Round->Passives[1], 5.0);
+    TestEqual(TEXT("돌아오는 계절: 3초 감속"), Round->Passives[1].Extra.SlowedUntil, 8.0);
+    TestEqual(TEXT("돌아오는 계절: 이동 속도 25% 감소"), Round->Passives[1].Extra.SlowFraction, 0.25f);
+
+    // Options that reshape the weapon's own projectile are compared with a weapon that grants the same skill.
+    // 무기 자신의 투사체를 바꾸는 옵션은 같은 스킬을 주는 다른 무기와 비교합니다.
+    const auto Shape = [&](FName Item, const TCHAR* Name, TFunctionRef<float(const FCombatRoundSkill&)> Read)
+    {
+        const FCombatRoundSkill* Found = Arm({Item}) ? Find(Name) : nullptr;
+        return Found ? Read(*Found) : -1.f;
+    };
+    const auto Speed = [](const FCombatRoundSkill& Skill) { return Skill.ProjectileSpeed; };
+    const auto Spread = [](const FCombatRoundSkill& Skill) { return Skill.Variant.SpreadDegrees; };
+    const float PlainKnife = Shape(TEXT("Trade_Cat"), TEXT("Skill.Active.Fan"), Speed);
+    TestEqual(TEXT("소매 속 칼날: 던진 칼날 속도 25% 증가"), Shape(TEXT("Common_Dagger_KnifeRain"), TEXT("Skill.Active.Fan"), Speed), PlainKnife * 1.25f, 0.01f);
+    const float PlainSpread = Shape(TEXT("Common_Bow_Spark"), TEXT("Skill.Active.Scatter"), Spread);
+    TestEqual(TEXT("솔개 단궁: 산개 사격 펼침각 15도 증가"), Shape(TEXT("Common_Bow_Spread"), TEXT("Skill.Active.Scatter"), Spread), PlainSpread + 15.f, 0.01f);
+
+    // The crocodile jaw ignores part of the armor on every second consecutive strike.
+    // 늪악어 턱검은 이어진 타격의 짝수 번째마다 방어 일부를 무시합니다.
+    if (!TestTrue(TEXT("상대에게 물리 피해 감소 30% 방패 장착"), Fixture.Wear(Enemy, {TEXT("Common_Shield_Bell")}))) return false;
+    Blade = Arm({TEXT("Drop_Crocodile_Weapon")});
+    Cut = Blade ? Find(TEXT("Skill.Active.Strike")) : nullptr;
+    if (!Cut) return false;
+    Opening = Dealt(0, 1, *Cut, 1.0);
+    TestEqual(TEXT("늪악어 턱검: 두 번째 타격은 방어 25%p 무시"), Dealt(0, 1, *Cut, 2.0), Opening * 0.95f / 0.7f, 0.01f);
+    TestEqual(TEXT("늪악어 턱검: 세 번째 타격은 그대로"), Dealt(0, 1, *Cut, 3.0), Opening, 0.01f);
     Round->CleanupUnits();
     return true;
 }

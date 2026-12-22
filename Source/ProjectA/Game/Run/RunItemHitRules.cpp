@@ -15,6 +15,8 @@ namespace
         else if (Text == TEXT("적마다 한 번")) Timing = ETiming::OncePerEnemy;
         else if (Text == TEXT("두 번째부터")) Timing = ETiming::Repeat;
         else if (Text == TEXT("모든 적중")) Timing = ETiming::EveryHit;
+        else if (Text == TEXT("시전당 한 번")) Timing = ETiming::OncePerCast;
+        else if (Text == TEXT("이미 맞힌 적")) Timing = ETiming::Known;
         else return false;
         return true;
     }
@@ -25,6 +27,15 @@ namespace
         else if (Text == TEXT("단독 적")) Condition = ECondition::LoneEnemy;
         else if (Text == TEXT("다중 적중")) Condition = ECondition::MultiHit;
         else if (Text == TEXT("단일 적중")) Condition = ECondition::SingleHit;
+        else if (Text == TEXT("첫 시전")) Condition = ECondition::FirstCast;
+        else if (Text == TEXT("마지막 공격자")) Condition = ECondition::LastAttacker;
+        else if (Text == TEXT("착용자 보호막")) Condition = ECondition::OwnerShield;
+        else if (Text == TEXT("대상 HP 이하")) Condition = ECondition::TargetLife;
+        else if (Text == TEXT("거리 이상")) Condition = ECondition::Far;
+        else if (Text == TEXT("거리 미만")) Condition = ECondition::Near;
+        else if (Text == TEXT("정지")) Condition = ECondition::Still;
+        else if (Text == TEXT("연속 시전")) Condition = ECondition::CastStreak;
+        else if (Text == TEXT("연속 적중")) Condition = ECondition::HitStreak;
         else return false;
         return true;
     }
@@ -67,7 +78,7 @@ namespace
             const TCHAR* Headers[] =
             {
                 TEXT("아이템 ID"), TEXT("효과 태그"), TEXT("스킬 태그"), TEXT("탄약 스킬"), TEXT("이 무기"), TEXT("발동"), TEXT("시전 주기"), TEXT("시전 순번"), TEXT("조건"),
-                TEXT("조건 상태"), TEXT("조건 수치"), TEXT("소모"), TEXT("부여 상태"), TEXT("수치"), TEXT("추가 피해"), TEXT("피해 배율(%)"), TEXT("설명")
+                TEXT("조건 상태"), TEXT("조건 수치"), TEXT("소모"), TEXT("부여 상태"), TEXT("수치"), TEXT("추가 피해"), TEXT("피해 배율(%)"), TEXT("방어 무시(%)"), TEXT("설명")
             };
             if (Rows.Num() < 2 || !ProjectACsv::HasExactHeader(Rows, Headers)) return false;
             const FGameplayTag Root = FGameplayTag::RequestGameplayTag(TEXT("Item.Hit"), false);
@@ -96,6 +107,7 @@ namespace
                     Rule.Skills.AddTag(Tag);
                 }
                 float Percent = 0.f;
+                float Ignored = 0.f;
                 if (!ParseFlag(Row[3], Rule.bAmmo)
                     || !ParseFlag(Row[4], Rule.bOwnWeapon)
                     || !ParseTiming(Row[5], Rule.Timing)
@@ -108,21 +120,30 @@ namespace
                     || !ParseStatus(Row[12], Rule.Status)
                     || !ProjectACsv::ParseUnsignedInt(Row[13], Rule.Value)
                     || !ProjectACsv::ParseDecimalFloat(Row[14], Rule.Damage)
-                    || !ProjectACsv::ParseDecimalFloat(Row[15], Percent)) return Fail(Index);
+                    || !ProjectACsv::ParseDecimalFloat(Row[15], Percent)
+                    || !ProjectACsv::ParseDecimalFloat(Row[16], Ignored)) return Fail(Index);
                 Rule.Scale = Percent / 100.f;
+                Rule.ArmorIgnore = Ignored / 100.f;
                 const bool bRequires = Rule.RequiredStatus.IsValid();
+                const bool bNumber = UsesNumber(Rule.Condition);
                 const bool bGrants = Rule.Status.IsValid();
+                // The condition number belongs either to a required status or to a numeric condition, never to both.
+                // 조건 수치는 조건 상태나 수치 조건 중 하나에만 쓰며 둘을 함께 쓰지 않습니다.
                 if (Rule.Period < 1
                     || Rule.Phase >= Rule.Period
-                    || bRequires != (Rule.RequiredValue > 0)
-                    || Rule.Consume > Rule.RequiredValue
+                    || (bRequires && bNumber)
+                    || (bRequires || bNumber) != (Rule.RequiredValue > 0)
+                    || Rule.Consume > (bRequires ? Rule.RequiredValue : 0)
                     || bGrants != (Rule.Value > 0)
                     || Rule.Damage < 0.f
                     || Rule.Scale <= 0.f
+                    || Rule.ArmorIgnore < 0.f
+                    || Rule.ArmorIgnore > 1.f
                     || (!bGrants
                         && Rule.Damage <= 0.f
-                        && Rule.Scale == 1.f)) return Fail(Index);
-                Rule.DescriptionTemplate = Row[16];
+                        && Rule.Scale == 1.f
+                        && Rule.ArmorIgnore <= 0.f)) return Fail(Index);
+                Rule.DescriptionTemplate = Row[17];
                 Rules.FindOrAdd(Rule.Tag).Add(MoveTemp(Rule));
             }
             return true;
@@ -140,6 +161,16 @@ namespace
         static const FHitRuleTable Table;
         return Table;
     }
+}
+
+bool RunItemHitRules::UsesNumber(ECondition Condition)
+{
+    return Condition == ECondition::TargetLife
+        || Condition == ECondition::Far
+        || Condition == ECondition::Near
+        || Condition == ECondition::Still
+        || Condition == ECondition::CastStreak
+        || Condition == ECondition::HitStreak;
 }
 
 bool RunItemHitRules::IsLoaded()
@@ -174,5 +205,6 @@ FText RunItemHitRules::Description(const FRule& Rule)
     Text.ReplaceInline(TEXT("{배율}"), *FString::Printf(TEXT("%g%%"), FMath::Abs(Rule.Scale - 1.f) * 100.f));
     Text.ReplaceInline(TEXT("{조건 수치}"), *FString::FromInt(Rule.RequiredValue));
     Text.ReplaceInline(TEXT("{소모}"), *FString::FromInt(Rule.Consume));
+    Text.ReplaceInline(TEXT("{방어 무시}"), *FString::Printf(TEXT("%g%%"), Rule.ArmorIgnore * 100.f));
     return FText::FromString(MoveTemp(Text));
 }

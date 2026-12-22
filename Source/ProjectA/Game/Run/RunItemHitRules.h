@@ -13,7 +13,9 @@ namespace RunItemHitRules
         FirstHit,
         OncePerEnemy,
         Repeat,
-        EveryHit
+        EveryHit,
+        OncePerCast,
+        Known
     };
 
     enum class ECondition : uint8
@@ -21,7 +23,16 @@ namespace RunItemHitRules
         None,
         LoneEnemy,
         MultiHit,
-        SingleHit
+        SingleHit,
+        FirstCast,
+        LastAttacker,
+        OwnerShield,
+        TargetLife,
+        Far,
+        Near,
+        Still,
+        CastStreak,
+        HitStreak
     };
 
     struct FRule
@@ -41,9 +52,13 @@ namespace RunItemHitRules
         int32 Value = 0;
         float Damage = 0.f;
         float Scale = 1.f;
+        float ArmorIgnore = 0.f;
         FString DescriptionTemplate;
     };
 
+    // Conditions that read the condition number instead of a status on the target.
+    // 대상의 상태 대신 조건 수치를 읽는 조건입니다.
+    PROJECTA_API bool UsesNumber(ECondition Condition);
     PROJECTA_API bool IsLoaded();
     PROJECTA_API void AppendTags(FName ItemId, FGameplayTagContainer& Tags);
     PROJECTA_API TConstArrayView<FRule> Find(FGameplayTag Tag);

@@ -24,6 +24,29 @@ namespace CombatItemPassives
         }
     }
 
+    void FState::EquipHands(const FGameplayTagContainer& ItemTags, FGameplayTag Slot)
+    {
+        for (const FGameplayTag& Tag : ItemTags)
+        {
+            if (RunItemPassives::Find(Tag)) Hands.FindOrAdd(Tag).AddTag(Slot);
+        }
+    }
+
+    bool FState::Wields(FName Effect, const FCombatRoundSkill& Hit) const
+    {
+        const FGameplayTagContainer* Slots = Hands.Find(RunItemPassives::Effect(Effect));
+        return Slots && Hit.DamageWeaponSlot.IsValid()
+            && Slots->HasTagExact(Hit.DamageWeaponSlot);
+    }
+
+    bool FState::UseInCast(FName Effect)
+    {
+        const FGameplayTag Tag = RunItemPassives::Effect(Effect);
+        if (!Tags.HasTagExact(Tag) || CastEffects.HasTagExact(Tag)) return false;
+        CastEffects.AddTag(Tag);
+        return true;
+    }
+
     bool FState::TryApplyControl(FGameplayTag Status, bool bEquipment, double Now, float StunSeconds)
     {
         if (Status != Status_Stunned) return true;
@@ -153,10 +176,11 @@ namespace CombatItemPassives
         {
             State.Equip(Item.ItemTags);
             State.EquipHitRules(Item.ItemTags, Item.SlotTag);
+            State.EquipHands(Item.ItemTags, Item.SlotTag);
             for (const FGameplayTag& Tag : Item.AiRules) State.Tags.AddTag(Tag);
         }
         State.ChargeCredit = State.Amount("FirstCharge");
-        const float Ward = State.Amount("StartWard") + State.Amount("StartBulwark") + State.Amount("Regenerate") + State.Amount("BreakPower") + State.Amount("SpendShield");
+        const float Ward = State.Amount("StartWard") + State.Amount("StartBulwark") + State.Amount("Regenerate") + State.Amount("BreakPower") + State.Amount("SpendShield") + State.Amount("Regalia");
         const float LifeWardLimit = State.Amount("LifeShield");
         const float LifeWard = LifeWardLimit > 0.f ? FMath::Min(LifeWardLimit, FMath::FloorToFloat(Life(Unit) * 0.15f)) : 0.f;
         Grant(Unit, Ward + LifeWard);
@@ -233,6 +257,24 @@ namespace CombatItemPassives
             Rule.CastTargets.Reset();
             Rule.CastHits = 0;
         }
+        State.CastEffects.Reset();
+        State.CastRules.Reset();
+        State.CastLeech = 0.f;
+        // Arrow skills spend the stored knot bonus, then count their own arrows toward the next one.
+        // 화살 스킬은 보관한 매듭 강화를 먼저 쓰고, 자신이 쓰는 화살을 다음 강화에 셉니다.
+        State.bArrowBonus = State.bExtraArrow = false;
+        if (Skill.AmmoCost > 0)
+        {
+            State.bArrowBonus = State.bArrowPrimed;
+            State.bArrowPrimed = false;
+            State.ArrowsSpent += Skill.AmmoCost;
+            if (State.ArrowsSpent >= 3 && State.Has("TripleKnot"))
+            {
+                State.ArrowsSpent -= 3;
+                State.bArrowPrimed = true;
+            }
+            State.bExtraArrow = ++State.ArrowCasts % 3 == 0 && State.Has("Endless");
+        }
         State.bMoved = State.bKilled = State.bAfterShot = State.bAfterSupport = State.bAfterMelee = false;
         State.LastTarget = Unit.Command.TargetUnitId;
         // Support and untargeted casts must not replace the last primary attack target.
@@ -291,6 +333,8 @@ namespace CombatItemPassives
         if (State.bAfterMelee) State.Approached.Add(State.LastTarget);
         State.Walked = 0.f;
         if (State.bAfterSupport && State.Use("AidShield", Now)) Grant(Unit, 8.f);
+        const FRule* Wheel = State.FindEquippedRule("SunWheel");
+        if (Wheel && Skill.EffectTags.HasTagExact(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Charge")))) State.ThrowBonus = Wheel->Amount;
     }
 
     void ResolveAttackHits(FState& State, FCombatRoundUnitView& Unit, double Now)

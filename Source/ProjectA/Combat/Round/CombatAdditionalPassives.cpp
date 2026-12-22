@@ -24,7 +24,8 @@ namespace CombatItemPassives
     int32 FState::SpellCost(const FCombatRoundSkill& Skill) const
     {
         if (Skill.MPCost <= 0 || !Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Magic)) return Skill.MPCost;
-        return FMath::Max(0, Skill.MPCost - Extra.NextSpellDiscount);
+        const bool bToxin = Skill.EffectTags.HasTagExact(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Toxin")));
+        return FMath::Max(0, Skill.MPCost - Extra.NextSpellDiscount - (bToxin ? FMath::RoundToInt(Amount("Verdure")) : 0));
     }
 }
 

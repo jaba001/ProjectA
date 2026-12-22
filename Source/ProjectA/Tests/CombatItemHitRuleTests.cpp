@@ -50,7 +50,7 @@ namespace CombatItemHitRuleTests
         {
             TArray<FCombatStatusApplication> Riders;
             float Damage = Skill.Power;
-            ApplyHitRules(State, Target, Skill, Riders, Damage);
+            ApplyHitRules(State, Unit, Target, Skill, Riders, Damage, Now);
             Added = 0;
             for (const FCombatStatusApplication& Rider : Riders)
             {
@@ -73,7 +73,7 @@ bool FItemHitRuleCatalogTest::RunTest(const FString& Parameters)
         AddError(Error.ToString());
         return false;
     }
-    TestEqual(TEXT("적중 효과를 가진 장비 수"), RunItemHitRules::Items().Num(), 28);
+    TestEqual(TEXT("적중 효과를 가진 장비 수"), RunItemHitRules::Items().Num(), 41);
     for (const TPair<FName, FGameplayTag>& Entry : RunItemHitRules::Items())
     {
         const FRunItemDefinition* Item = Items.FindByPredicate([&Entry](const FRunItemDefinition& Candidate) { return Candidate.ItemId == Entry.Key; });
@@ -193,6 +193,105 @@ bool FItemHitRuleTimingTest::RunTest(const FString& Parameters)
     Storm.Hit(First, Status_Shocked, Added);
     TestEqual(TEXT("폭풍 시위: 적이 하나면 감전"), Added, 6);
 
+    // The pin quiver strengthens the first arrow that reaches each enemy.
+    // 깃표 화살통은 적마다 처음 닿는 화살만 강화합니다.
+    FWearer Pin("Common_Quiver_Pin", TEXT("Skill.Active.Shot"), 1, FGameplayTag());
+    Pin.Cast();
+    TestEqual(TEXT("깃표: 처음 맞힌 적"), Pin.Hit(First, Status_Poisoned, Added), 16.f);
+    TestEqual(TEXT("깃표: 같은 적은 다시 강화하지 않음"), Pin.Hit(First, Status_Poisoned, Added), 10.f);
+    Pin.Cast();
+    TestEqual(TEXT("깃표: 다음 시전에도 같은 적은 그대로"), Pin.Hit(First, Status_Poisoned, Added), 10.f);
+    TestEqual(TEXT("깃표: 다른 적은 처음"), Pin.Hit(Second, Status_Poisoned, Added), 16.f);
+
+    // The silver whisker surprises each enemy once, and every later hit on that enemy is weaker.
+    // 은수염은 적마다 한 번 기습하고 그 적에게 가는 이후 타격은 모두 약해집니다.
+    FWearer Cat("Trade_Cat", TEXT("Skill.Active.Twin"), 0, Main);
+    Cat.Cast();
+    TestEqual(TEXT("은수염: 처음 맞힌 적"), Cat.Hit(First, Status_Poisoned, Added), 15.f);
+    TestEqual(TEXT("은수염: 같은 시전의 다음 타격부터 감소"), Cat.Hit(First, Status_Poisoned, Added), 9.f);
+    Cat.Cast();
+    TestEqual(TEXT("은수염: 이후 시전도 감소"), Cat.Hit(First, Status_Poisoned, Added), 9.f);
+    TestEqual(TEXT("은수염: 새로 맞힌 적"), Cat.Hit(Second, Status_Poisoned, Added), 15.f);
+
+    // The hunt bow strengthens only the first shot cast that lands.
+    // 사냥 단궁은 처음 적중한 사격 시전만 강화합니다.
+    FWearer Scout("Common_Bow_Scout", TEXT("Skill.Active.Shot"), 1, FGameplayTag());
+    Scout.Cast();
+    TestEqual(TEXT("사냥 단궁: 첫 사격"), Scout.Hit(First, Status_Poisoned, Added), 18.f);
+    Scout.Cast();
+    TestEqual(TEXT("사냥 단궁: 두 번째 사격"), Scout.Hit(First, Status_Poisoned, Added), 10.f);
+
+    // The duel rapier rewards a second cast on the same enemy and starts over on another.
+    // 결투용 세검은 같은 적을 이어서 공격한 두 번째 시전부터 강해지고 대상이 바뀌면 다시 셉니다.
+    FWearer Rapier("Common_Sword_Point", TEXT("Skill.Attack.Melee"), 0, Main);
+    Rapier.Cast();
+    TestEqual(TEXT("세검: 첫 시전"), Rapier.Hit(First, Status_Poisoned, Added), 10.f);
+    Rapier.Cast();
+    TestEqual(TEXT("세검: 같은 적의 두 번째 시전"), Rapier.Hit(First, Status_Poisoned, Added), 15.f);
+    TestEqual(TEXT("세검: 첫 타격에만 적용"), Rapier.Hit(First, Status_Poisoned, Added), 10.f);
+    Rapier.Cast();
+    TestEqual(TEXT("세검: 대상이 바뀌면 초기화"), Rapier.Hit(Second, Status_Poisoned, Added), 10.f);
+    Rapier.Cast();
+    TestEqual(TEXT("세검: 바뀐 적의 두 번째 시전"), Rapier.Hit(Second, Status_Poisoned, Added), 15.f);
+
+    // The crescent claw counts its own consecutive hits on one enemy across casts.
+    // 초승달 발톱은 한 적에게 이어진 자신의 적중을 시전을 넘어 셉니다.
+    FWearer Claw("Drop_Werewolf_Weapon", TEXT("Skill.Active.Twin"), 0, Main);
+    Claw.Cast();
+    TestEqual(TEXT("발톱: 첫 적중"), Claw.Hit(First, Status_Poisoned, Added), 10.f);
+    Claw.Skill.DamageWeaponSlot = Off;
+    TestEqual(TEXT("발톱: 다른 손의 타격은 세지 않음"), Claw.Hit(First, Status_Poisoned, Added), 10.f);
+    Claw.Skill.DamageWeaponSlot = Main;
+    TestEqual(TEXT("발톱: 두 번째 적중"), Claw.Hit(First, Status_Poisoned, Added), 10.f);
+    Claw.Cast();
+    TestEqual(TEXT("발톱: 세 번째 적중"), Claw.Hit(First, Status_Poisoned, Added), 34.f);
+    TestEqual(TEXT("발톱: 네 번째 적중"), Claw.Hit(First, Status_Poisoned, Added), 10.f);
+    TestEqual(TEXT("발톱: 다른 적을 맞히면 초기화"), Claw.Hit(Second, Status_Poisoned, Added), 10.f);
+    Claw.Hit(Second, Status_Poisoned, Added);
+    TestEqual(TEXT("발톱: 새 적의 세 번째 적중"), Claw.Hit(Second, Status_Poisoned, Added), 34.f);
+
+    // The crocodile jaw ignores armor on every second consecutive strike.
+    // 늪악어 턱검은 이어진 타격의 짝수 번째마다 방어를 무시합니다.
+    FWearer Jaw("Drop_Crocodile_Weapon", TEXT("Skill.Active.Strike"), 0, Main);
+    Jaw.Cast();
+    TestEqual(TEXT("턱검: 피해는 그대로"), Jaw.Hit(First, Status_Poisoned, Added), 10.f);
+    TestEqual(TEXT("턱검: 첫 타격은 방어 무시 없음"), Jaw.State.ArmorIgnore, 0.f);
+    Jaw.Cast();
+    Jaw.Hit(First, Status_Poisoned, Added);
+    TestEqual(TEXT("턱검: 두 번째 타격은 방어 25%p 무시"), Jaw.State.ArmorIgnore, 0.25f);
+    Jaw.State.ArmorIgnore = 0.f;
+    Jaw.Cast();
+    Jaw.Hit(Second, Status_Poisoned, Added);
+    TestEqual(TEXT("턱검: 대상이 바뀌면 첫 번째부터"), Jaw.State.ArmorIgnore, 0.f);
+
+    // The challenger's awl answers the enemy that hit its wearer last, once per cast.
+    // 도전자의 송곳은 착용자를 마지막으로 때린 적에게 시전당 한 번 강해집니다.
+    FWearer Awl("Local_Colosseum", TEXT("Skill.Active.Twin"), 0, Main);
+    Awl.Cast();
+    TestEqual(TEXT("송곳: 맞은 적이 없으면 그대로"), Awl.Hit(First, Status_Poisoned, Added), 10.f);
+    Awl.Unit.LastAttackerId = First.UnitId;
+    Awl.Cast();
+    TestEqual(TEXT("송곳: 마지막 공격자"), Awl.Hit(First, Status_Poisoned, Added), 18.f);
+    TestEqual(TEXT("송곳: 시전당 한 번"), Awl.Hit(First, Status_Poisoned, Added), 10.f);
+    Awl.Cast();
+    TestEqual(TEXT("송곳: 다른 적"), Awl.Hit(Second, Status_Poisoned, Added), 10.f);
+
+    // The sentry bow needs two still seconds, and waits again after it triggers or the wearer moves.
+    // 보초의 장궁은 2초 정지가 필요하며 발동하거나 움직이면 다시 기다립니다.
+    FWearer Sentry("Common_Bow_Hold", TEXT("Skill.Active.Shot"), 1, FGameplayTag());
+    Sentry.Cast();
+    TestEqual(TEXT("장궁: 1초 정지"), Sentry.Hit(First, Status_Poisoned, Added), 10.f);
+    Sentry.Cast();
+    TestEqual(TEXT("장궁: 2초 정지"), Sentry.Hit(First, Status_Poisoned, Added), 15.f);
+    Sentry.Cast();
+    TestEqual(TEXT("장궁: 발동 1초 뒤"), Sentry.Hit(First, Status_Poisoned, Added), 10.f);
+    Sentry.Cast();
+    TestEqual(TEXT("장궁: 발동 2초 뒤"), Sentry.Hit(First, Status_Poisoned, Added), 15.f);
+    Sentry.State.StillSince = 5.5;
+    Sentry.Cast();
+    Sentry.Cast();
+    TestEqual(TEXT("장궁: 이동하면 대기 초기화"), Sentry.Hit(First, Status_Poisoned, Added), 10.f);
+
     // A blocked shock becomes Intelligence for the insulated wearer, once per combat.
     // 절연 장비가 막은 감전은 전투당 한 번 착용자의 지능이 됩니다.
     FState Attacker, Insulated;
@@ -209,6 +308,69 @@ bool FItemHitRuleTimingTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("절연: 첫 감전만 막음"), Shock.Num(), Expected);
         TestEqual(TEXT("절연: 막은 감전은 지능 3"), Insulated.GainedIntelligence, 3.f);
     }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FItemHitRuleConditionTest, "ProjectA.Combat.Round.Equipment.HitRuleConditions", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FItemHitRuleConditionTest::RunTest(const FString& Parameters)
+{
+    using namespace CombatItemHitRuleTests;
+    using namespace ProjectACombatTags;
+    if (!TestTrue(TEXT("장비 적중 효과 표를 읽음"), RunItemHitRules::IsLoaded())) return false;
+    ProjectATests::FTestWorld World = ProjectATests::CreateWorld();
+    if (!TestNotNull(TEXT("조건 검증 월드"), World.Get())) return false;
+    const auto Spawn = [&World](const FVector& Location) -> APlayerUnit*
+    {
+        FActorSpawnParameters Params;
+        Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        APlayerUnit* Unit = World->SpawnActor<APlayerUnit>(Location, FRotator::ZeroRotator, Params);
+        if (!Unit) return nullptr;
+        Unit->GetAbilitySystemComponent()->InitAbilityActorInfo(Unit, Unit);
+        Unit->GetAbilitySystemComponent()->AddAttributeSetSubobject(Unit->GetAttributeSet());
+        Unit->GetAttributeSet()->InitMaxHP(100.f);
+        Unit->GetAttributeSet()->InitHP(100.f);
+        return Unit;
+    };
+    APlayerUnit* Hero = Spawn(FVector::ZeroVector);
+    APlayerUnit* Foe = Spawn(FVector(400.f, 0.f, 0.f));
+    if (!TestNotNull(TEXT("착용자"), Hero) || !TestNotNull(TEXT("공격 대상"), Foe)) return false;
+    const FGameplayTag Main = URunEquipmentCatalog::GetWeaponSlot(0);
+    FCombatRoundUnitView Target;
+    Target.UnitId = 2;
+    Target.Unit = Foe;
+    Target.HP = 100.f;
+    int32 Added = 0;
+
+    // The sail bow measures the distance when the shot lands.
+    // 순풍의 돛활은 사격이 맞는 순간의 거리를 잽니다.
+    FWearer Sail("Trade_PirateHarbor", TEXT("Skill.Active.Shot"), 1, FGameplayTag());
+    Sail.Unit.Unit = Hero;
+    Sail.Cast();
+    TestEqual(TEXT("돛활: 4m 경계부터 증가"), Sail.Hit(Target, Status_Poisoned, Added), 13.5f);
+    Foe->SetActorLocation(FVector(399.f, 0.f, 0.f));
+    Sail.Cast();
+    TestEqual(TEXT("돛활: 4m 미만은 감소"), Sail.Hit(Target, Status_Poisoned, Added), 8.5f);
+
+    // The last fang reads the target's HP share at the moment of the hit.
+    // 마지막 이빨은 적중 순간 대상의 HP 비율을 봅니다.
+    FWearer Fang("Common_Dagger_End", TEXT("Skill.Active.Strike"), 0, Main);
+    Fang.Unit.Unit = Hero;
+    Fang.Cast();
+    Target.HP = 51.f;
+    TestEqual(TEXT("마지막 이빨: 절반 초과"), Fang.Hit(Target, Status_Poisoned, Added), 10.f);
+    Target.HP = 50.f;
+    TestEqual(TEXT("마지막 이빨: 절반 이하"), Fang.Hit(Target, Status_Poisoned, Added), 15.f);
+
+    // The royal blade is stronger only while its wearer still holds a shield.
+    // 왕실 의장검은 착용자에게 보호막이 남아 있는 동안에만 강해집니다.
+    FWearer Royal("Local_Capital", TEXT("Skill.Active.Strike"), 0, Main);
+    Royal.Unit.Unit = Hero;
+    Royal.Cast();
+    TestEqual(TEXT("의장검: 보호막 없음"), Royal.Hit(Target, Status_Poisoned, Added), 10.f);
+    Hero->GetAttributeSet()->SetShield(8.f);
+    Royal.Cast();
+    TestEqual(TEXT("의장검: 보호막 보유"), Royal.Hit(Target, Status_Poisoned, Added), 12.f);
     return true;
 }
 

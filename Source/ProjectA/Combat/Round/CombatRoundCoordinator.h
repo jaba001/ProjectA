@@ -270,6 +270,9 @@ private:
     void ApplyOpeningPassives();
     void UpdateEquipmentAuras(int32 Index);
     void SpreadBurnOnDeath(int32 Index);
+    // Quiver effects add one non-triggering hit to the first arrow contact of a cast.
+    // 화살통 효과는 시전의 첫 화살 적중에 추가 효과를 일으키지 않는 피해를 한 번 더합니다.
+    void ResolveQuiverHit(int32 Index, int32 SourceIndex, AUnitBase* Source, float Power);
     void ApplyStatusDamage(int32 Index, AUnitBase* Source, const FGameplayTag& Status, float Amount, const TCHAR* Action = nullptr, TArray<int32>* DeferredDeaths = nullptr);
     void ResolveStatusDeath(int32 Index);
     void ApplyRoundEndStatuses();

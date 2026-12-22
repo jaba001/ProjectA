@@ -136,6 +136,26 @@ void ACombatRoundCoordinator::SpreadBurnOnDeath(int32 Index)
     }
 }
 
+void ACombatRoundCoordinator::ResolveQuiverHit(int32 Index, int32 SourceIndex, AUnitBase* Source, float Power)
+{
+    using namespace ProjectACombatTags;
+    auto& Quiver = Passives[SourceIndex];
+    if (Quiver.bExtraArrow)
+    {
+        // The auxiliary arrow takes the nearest other enemy, or the same enemy when none is left.
+        // 보조 화살은 가장 가까운 다른 적을, 없으면 같은 적을 맞힙니다.
+        Quiver.bExtraArrow = false;
+        const int32 Other = FindAdjacentUnit(Index, MAX_flt);
+        ApplyStatusDamage(Other == INDEX_NONE ? Index : Other, Source, Skill_Element_Physical, Power * Quiver.Amount("Endless"), TEXT("보조 화살"));
+    }
+    if (Quiver.Use("PaperBird", SimulationTime))
+    {
+        const int32 Other = FindAdjacentUnit(Index, CombatItemPassives::PaperBirdRangeCm);
+        const float Damage = Other == INDEX_NONE ? CombatItemPassives::PaperBirdSoloDamage : Quiver.Amount("PaperBird");
+        ApplyStatusDamage(Other == INDEX_NONE ? Index : Other, Source, Skill_Attack_Magic, Damage, TEXT("종이새"));
+    }
+}
+
 // Secondary explosions and delayed hits reach GAS outside the direct hit path. Both paths spend the same single protection.
 // 부가 폭발과 지연 타격은 직격 처리 밖에서 GAS에 도달하며 양쪽 모두 같은 일회성 생존 효과를 소모합니다.
 void ACombatRoundCoordinator::HandleLethalDamage(const UAS_Unit* Attributes, float& Damage, int32 Index)
@@ -175,6 +195,7 @@ void ACombatRoundCoordinator::HandleEquipmentImpact(int32 Index, int32 SourceInd
     auto& Defense = Passives[Index];
     auto& Target = View.Units[Index];
     auto& Source = View.Units[SourceIndex];
+    const auto Uses = [&HitSkill](const TCHAR* Name) { return HitSkill.EffectTags.HasTagExact(FGameplayTag::RequestGameplayTag(Name)); };
     if (!bDirectDamage)
     {
         const float Healed = FMath::Max(0.f, Target.HP - Health);
@@ -203,16 +224,57 @@ void ACombatRoundCoordinator::HandleEquipmentImpact(int32 Index, int32 SourceInd
             if (Debuff.IsValid()) CombatItemPassives::Remove(Target, Debuff);
             else Grant(Target, 12.f, false, Source.Unit);
         }
+        // Support skills of a weapon carry that weapon's own effect to the caster or the ally.
+        // 무기의 지원 스킬은 그 무기의 고유 효과를 시전자나 대상 아군에게 더합니다.
+        if (Uses(TEXT("Skill.Active.Heal")) && Offense.Has("Hymn")) Offense.BoltBonus = Offense.Amount("Hymn");
+        if (Uses(TEXT("Skill.Active.Aegis")) && Offense.Has("Bastion")) Defense.WardSource = Source.UnitId;
+        if (Uses(TEXT("Skill.Active.Cover")) && Index != SourceIndex)
+        {
+            Grant(Target, Offense.Amount("Gate"), true, Source.Unit);
+            Grant(Source, Offense.Amount("Gate"), true);
+        }
         return;
     }
     if (Defense.ThreatCaster == Source.UnitId) Defense.ThreatCaster = INDEX_NONE;
     AfterHit(Offense, Defense, Source, Target, HitSkill, SimulationTime, Health, Shield);
+    const bool bMelee = HitSkill.EffectTags.HasTag(Skill_Attack_Melee);
+    // A guardian ward that direct damage wore out heals its carrier once per ally.
+    // 직접 피해로 모두 깎인 수호 결계는 아군마다 한 번 그 대상을 회복시킵니다.
+    if (Defense.WardSource != INDEX_NONE && Shield > 0.f
+        && Target.Unit->IsUnitAlive()
+        && Target.Unit->GetAttributeSet()->GetShield() <= 0.f)
+    {
+        const int32 Giver = FindUnitIndex(Defense.WardSource);
+        Defense.WardSource = INDEX_NONE;
+        if (Passives.IsValidIndex(Giver) && Passives[Giver].UseOnTarget("Bastion", Target.UnitId, SimulationTime)) Grant(Target, Passives[Giver].Amount("Bastion"), true, View.Units[Giver].Unit);
+    }
+    if (Target.HP < Health && Uses(TEXT("Skill.Active.Bolt"))
+        && Offense.UseInCast("MendBolt"))
+    {
+        int32 Lowest = SourceIndex;
+        for (int32 Other = 0; Other < View.Units.Num(); ++Other)
+        {
+            const auto& Ally = View.Units[Other];
+            if (Ally.bEnemy == Source.bEnemy && IsValid(Ally.Unit)
+                && Ally.Unit->IsUnitAlive()
+                && Fraction(Ally) < Fraction(View.Units[Lowest])) Lowest = Other;
+        }
+        Grant(View.Units[Lowest], Offense.Amount("MendBolt"), true, Source.Unit);
+    }
     FCombatRoundSkill Counter;
-    if (HitSkill.EffectTags.HasTag(Skill_Attack_Melee))
+    if (bMelee)
     {
         if (Defense.Use("BurnCounter", SimulationTime)) Add(Counter, Status_Burning, 5);
         if (Defense.Use("ChillCounter", SimulationTime)) Add(Counter, Status_Chilled, 3);
         if (Defense.Use("FrostCounter", SimulationTime)) Add(Counter, Status_Chilled, 2);
+        if (Target.Unit->IsUnitAlive() && Defense.Use("Tusk", SimulationTime))
+        {
+            Add(Counter, Status_Stunned, 1);
+            Grant(Target, Defense.Amount("Tusk"));
+        }
+        // Quills answer each attacker on that attacker's own cooldown and trigger nothing further.
+        // 가시는 공격자마다 따로 재사용 시간을 두고 반사하며 다른 효과를 일으키지 않습니다.
+        if (Defense.UseOnTarget("Quills", Source.UnitId, SimulationTime)) ApplyStatusDamage(SourceIndex, Target.Unit, Skill_Element_Physical, Defense.Amount("Quills"), TEXT("가시 반사"));
     }
     if (Target.HP < Health && Defense.Use("PoisonCounter", SimulationTime)) Add(Counter, Status_Poisoned, Defense.Amount("PoisonCounter"));
     const bool bSelfIgnite = Offense.Use("SelfIgnite", SimulationTime);
