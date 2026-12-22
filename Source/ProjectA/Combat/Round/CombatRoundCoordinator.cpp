@@ -417,6 +417,7 @@ void ACombatRoundCoordinator::CleanupUnits()
     ClearProjectiles();
     View.Units.Reset();
     Actions.Reset();
+    Knockbacks.Reset();
     PreparedSkillVisualAssets.Reset();
 }
 
@@ -963,6 +964,7 @@ void ACombatRoundCoordinator::ResetAutoBattleRuntime()
     // Stagger only the first swarm charge, in the same unit order on restore.
     // 무리의 첫 충전만 시차를 두고 복구할 때도 같은 유닛 순서를 따릅니다.
     VariantStates.Reset();
+    Knockbacks.Reset();
     ChargeStartedAt.Reset();
     ChargeStartedAt.SetNumZeroed(View.Units.Num());
     Passives.Reset();
@@ -1271,6 +1273,7 @@ void ACombatRoundCoordinator::AdvanceSimulation(float StepSeconds)
         SuspendRound();
         return;
     }
+    AdvanceKnockbacks(StepSeconds);
     for (int32 Index = 0; Index < View.Units.Num(); ++Index)
     {
         if (bAutoBattle) AdvanceVariants(Index);
@@ -1316,6 +1319,9 @@ void ACombatRoundCoordinator::AdvanceSimulation(float StepSeconds)
 
 bool ACombatRoundCoordinator::MoveUnitToward(int32 Index, FVector Destination, float Speed, float StepSeconds)
 {
+    // A unit being pushed back cannot walk until its slide ends.
+    // 밀려나는 유닛은 미끄러짐이 끝날 때까지 걷지 못합니다.
+    if (Knockbacks.Contains(View.Units[Index].UnitId)) return false;
     AUnitBase* Unit = View.Units[Index].Unit;
     const FVector Current = Unit->GetActorLocation();
     Destination.Z = Actions[Index].OriginalLocation.Z;

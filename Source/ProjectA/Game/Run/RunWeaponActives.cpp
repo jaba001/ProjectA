@@ -35,6 +35,7 @@ namespace RunWeaponActivesInternal
         float Charge = 0.f;
         int32 MP = 0;
         int32 Ammo = 0;
+        float Knockback = 0.f;
     };
 
     FGameplayTag ResolveTag(const TCHAR* Name)
@@ -57,7 +58,7 @@ namespace RunWeaponActivesInternal
 
     bool ParseAction(const TArray<const TCHAR*>& Row, FAction& Action)
     {
-        if (Row.Num() != 21) return false;
+        if (Row.Num() != 22) return false;
         Action.Tag = ResolveTag(Row[0]);
         Action.Name = FText::FromString(Row[1]);
         const FString Package = Row[2];
@@ -67,7 +68,7 @@ namespace RunWeaponActivesInternal
             || !FPackageName::IsValidObjectPath(Path)
             || !ParseTags(Row[3], Action.Tags)) return false;
         Action.Asset = FSoftObjectPath(Path);
-        Action.Condition = FText::FromString(Row[20]);
+        Action.Condition = FText::FromString(Row[21]);
         if (!ProjectACsv::ParseDecimalFloat(Row[4], Action.Scale)
             || !ProjectACsv::ParseDecimalFloat(Row[5], Action.Fixed)
             || !ProjectACsv::ParseDecimalFloat(Row[6], Action.Range)
@@ -82,7 +83,8 @@ namespace RunWeaponActivesInternal
             || !ProjectACsv::ParseDecimalFloat(Row[15], Action.Charge)
             || !ProjectACsv::ParseUnsignedInt(Row[16], Action.MP)
             || !ProjectACsv::ParseUnsignedInt(Row[17], Action.Ammo)
-            || !ProjectACsv::ParseUnsignedInt(Row[19], Action.Status.Value)) return false;
+            || !ProjectACsv::ParseUnsignedInt(Row[19], Action.Status.Value)
+            || !ProjectACsv::ParseDecimalFloat(Row[20], Action.Knockback)) return false;
         if (*Row[18])
         {
             Action.Status.Status = ResolveTag(Row[18]);
@@ -110,7 +112,10 @@ namespace RunWeaponActivesInternal
             && Action.Charge > 0.f
             && Action.Charge <= 60.f
             && FMath::IsWithinInclusive(Action.MP, 0, 100)
-            && FMath::IsWithinInclusive(Action.Ammo, 0, CombatRoundRules::MaximumAmmo);
+            && FMath::IsWithinInclusive(Action.Ammo, 0, CombatRoundRules::MaximumAmmo)
+            && Action.Knockback >= 0.f
+            && Action.Knockback <= 10.f
+            && (Action.Knockback == 0.f || Action.Tags.HasTag(ProjectACombatTags::Skill_Effect_Damage));
     }
 
     struct FCatalog
@@ -134,7 +139,7 @@ namespace RunWeaponActivesInternal
             const TCHAR* Headers[] =
             {
                 TEXT("액티브 태그"), TEXT("이름"), TEXT("연출 에셋"), TEXT("효과 태그"), TEXT("위력(%)"), TEXT("고정 위력"), TEXT("거리(m)"), TEXT("반경·길이(m)"), TEXT("너비(m)"), TEXT("각도"),
-                TEXT("최소 대상"), TEXT("투사체 수"), TEXT("관통"), TEXT("연쇄"), TEXT("선딜(초)"), TEXT("충전(초)"), TEXT("MP"), TEXT("탄약"), TEXT("상태 태그"), TEXT("상태 수치"), TEXT("선택 조건")
+                TEXT("최소 대상"), TEXT("투사체 수"), TEXT("관통"), TEXT("연쇄"), TEXT("선딜(초)"), TEXT("충전(초)"), TEXT("MP"), TEXT("탄약"), TEXT("상태 태그"), TEXT("상태 수치"), TEXT("넉백(m)"), TEXT("선택 조건")
             };
             if (Rows.Num() < 2 || !ProjectACsv::HasExactHeader(Rows, Headers)) return false;
             for (int32 Index = 1; Index < Rows.Num(); ++Index)
@@ -237,6 +242,7 @@ namespace RunWeaponActivesInternal
             if (!Equipped->StatusApplications.IsEmpty()) FinishLine();
         }
         else if (Action.Status.Status.IsValid()) Values.Add(PreviewStatus(Action.Status));
+        if (Action.Knockback > 0.f) Values.Add(FString::Printf(TEXT("넉백 %gm"), Action.Knockback));
         if (Action.Angle > 0.f) Values.Add(FString::Printf(TEXT("전방 %gm %g°"), Action.Radius, Action.Angle));
         else if (Action.Width > 0.f) Values.Add(FString::Printf(TEXT("길이 %gm 폭 %gm"), Action.Radius, Action.Width));
         else
@@ -370,6 +376,7 @@ namespace RunWeaponActivesInternal
         Skill.EffectTags = Action.Tags;
         Skill.EffectTags.AddTag(Action.Tag);
         if (Action.Status.Status.IsValid()) Skill.StatusApplications.Add(Action.Status);
+        Skill.KnockbackCm = Action.Knockback * 100.f;
         Skill.bUseEquippedWeaponDamage = Action.Tags.HasTag(ProjectACombatTags::Skill_Element_Physical) && !Action.Tags.HasTag(ResolveTag(TEXT("Skill.Power.Shield")));
         if (Skill.bUseEquippedWeaponDamage) Skill.DamageWeaponSlot = Weapon.SlotTag;
         Skill.Power = FMath::Max(1.f, Action.Fixed);
@@ -478,6 +485,7 @@ RunWeaponActives::FPreview RunWeaponActives::PreviewEquipped(const FCombatRoundS
     Action.Charge = Skill.CooldownSeconds;
     Action.MP = Skill.MPCost;
     Action.Ammo = Skill.AmmoCost;
+    Action.Knockback = Skill.KnockbackCm * 0.01f;
     const FCombatSkillFootprint Footprint = FCombatSkillFootprint::FromSkill(Skill);
     const bool bArea = Footprint.IsValid();
     Action.Angle = Footprint.AngleDegrees < 360.f ? Footprint.AngleDegrees : 0.f;

@@ -98,6 +98,7 @@ public:
 
 private:
 #if WITH_DEV_AUTOMATION_TESTS
+    friend class FCombatKnockbackTest;
     friend class FCombatEquipmentMovementTest;
     friend class FCombatAutoTacticsTest;
     friend class FCombatLethalEquipmentTest;
@@ -304,6 +305,18 @@ private:
     int32 FindUnitIndex(int32 UnitId) const;
     int32 FindNearestEnemy(int32 SourceIndex, FName SkillId = NAME_None) const;
     bool MoveUnitToward(int32 Index, FVector Destination, float Speed, float StepSeconds);
+    // A hit can push its surviving target away: the fixed step slides the unit by unit id and walking waits until it stops.
+    // 피격은 생존한 대상을 밀어낼 수 있으며 고정 스텝이 유닛 ID별로 미끄러뜨리고 멈출 때까지 보행을 미룹니다.
+    struct FKnockback
+    {
+        FVector Direction = FVector::ZeroVector;
+        float Distance = 0.f;
+        float Moved = 0.f;
+        float Elapsed = 0.f;
+    };
+    TMap<int32, FKnockback> Knockbacks;
+    void StartKnockback(int32 Index, const AUnitBase* Source, float DistanceCm);
+    void AdvanceKnockbacks(float StepSeconds);
     struct FShockDischarge;
     void ApplyHit(AUnitBase* Source, AUnitBase* Target, const FCombatRoundSkill& Skill);
     void DischargeShock(int32 Index, int32 SourceIndex, AUnitBase* Source, AUnitBase* Target, bool bEquipment, FShockDischarge& Shock);

@@ -161,6 +161,11 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
     // Resolve burn spread and shock discharge before removing the dead unit's remaining statuses and GAS tags.
     // 화상 전파와 감전 방전을 마친 뒤 사망한 유닛의 남은 상태와 GAS 태그를 정리합니다.
     else if (!Entry.Statuses.IsEmpty()) ClearStatuses(Index);
+    // Push a surviving target only after damage, statuses and interrupts resolved at the impact position.
+    // 피해·상태·시전 차단을 피격 위치에서 모두 처리한 뒤 생존한 대상만 밀어냅니다.
+    if (bDirectDamage
+        && HitSkill.KnockbackCm > 0.f
+        && Target->IsUnitAlive()) StartKnockback(Index, Source, HitSkill.KnockbackCm);
 }
 
 void ACombatRoundCoordinator::DischargeShock(int32 Index, int32 SourceIndex, AUnitBase* Source, AUnitBase* Target, bool bEquipment, FShockDischarge& Shock)

@@ -358,6 +358,11 @@ struct PROJECTA_API FCombatRoundSkill
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Status")
     TArray<FCombatStatusApplication> StatusApplications;
 
+    // A surviving target of a direct hit slides this far away from the attacker; walls stop the slide and 0 disables it.
+    // 직접 피해를 받고 생존한 대상이 공격자 반대편으로 이 거리만큼 밀려나며 벽에 닿으면 멈추고 0이면 밀려나지 않습니다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Effect", meta = (ClampMin = "0.0", ClampMax = "1000.0"))
+    float KnockbackCm = 0.f;
+
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Effect")
     FGameplayTagQuery SourceTagQuery;
 
