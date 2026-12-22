@@ -16,6 +16,7 @@ BARREL = L.DUNGEON + "/container/SM_PROP_barrel_dungeon_02"
 CHEST = L.DUNGEON + "/container/SM_PROP_chest_dungeon_02"
 ROLES = ("departure", "quest_giver", "inn", "village_chief")
 BATH_ATTENDANT = 460
+BATH_OFFSET = 70
 
 
 class Service(NamedTuple):
@@ -41,11 +42,8 @@ def layout(district, actors):
         baths = [actor for actor in actors if isinstance(actor, unreal.StaticMeshActor) and actor.static_mesh_component.static_mesh == mesh]
         require(len(baths) == 1, "온천 마을 탕은 하나여야 합니다.")
         center = baths[0].get_actor_location()
-        return [Service("inn", district.key + "_Inn", center.x + 70, center.y, (525, 455, 168), residents.resident(district.key, 8), -30, baths[0])]
-    # Leave the pools untouched and put the inn opposite the quest giver in those squares.
-    # 광장 앞 연못을 그대로 두고 그런 광장에서는 퀘스트 담당자 반대편에 여관을 배치한다.
-    pool = any(str(actor.get_folder_path()) == L.GENERATED + "/Spring" for actor in actors)
-    x, y = (-325, -478 if district.plan == 2 else 478) if pool else (-1120, 0)
+        return [Service("inn", district.key + "_Inn", center.x + BATH_OFFSET, center.y, (525, 455, 168), residents.resident(district.key, 8), -30, baths[0])]
+    x, y = district.inn_position
     half = neon.INN_HALF if district.key == "Cyberpunk" else fronts.INN_HALF
     result = [Service("inn", district.key + "_Inn", x, y, half, residents.resident(district.key, 8))]
     if district.tag == "Town.Theme.Basic":

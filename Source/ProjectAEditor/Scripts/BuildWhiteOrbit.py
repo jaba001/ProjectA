@@ -24,18 +24,22 @@ FURNITURE = "/Game/Modular_Sci_Fi/Meshes/Furniture/SM_"
 HOVER = "/Game/Modular_Sci_Fi/Meshes/Hover_RZ_V6/SK_Hover_RZ_V6"
 FLOOR = -9
 AXIS = 180
+FRONT_X = -780
+BACK_X = 1310
+INNER_Y = 1175
+OUTER_Y = 2375
 
-# Origin of the shell, outward angle, upper suite scale and rooftop equipment, in shop order followed by the inn.
-# 상점 슬롯과 여관 순으로 외장 원점, 출입 방향, 위층 크기와 옥상 설비를 지정한다.
+# Both rows share the same columns. Shop slots precede the inn.
+# 두 줄 모두 같은 열에 맞추고 상점 슬롯 다음에 여관을 배치한다.
 LOTS = (
-    (1350, -1200, 174, 0, "05"),
-    (-675, -2350, 169, 0, "02_1"),
-    (1380, 1200, 187, 0, "01"),
-    (1550, -2450, 165, 0.93, ""),
-    (-720, 1140, 186, 0, "10"),
-    (-720, -1140, 174, 0, "02_2"),
-    (-675, 2350, 191, 0, "05"),
-    (1550, 2450, 195, 1.03, ""),
+    (BACK_X, -INNER_Y, 0, "05"),
+    (FRONT_X, -OUTER_Y, 0, "02_1"),
+    (BACK_X, INNER_Y, 0, "01"),
+    (BACK_X, -OUTER_Y, 0.93, ""),
+    (FRONT_X, INNER_Y, 0, "10"),
+    (FRONT_X, -INNER_Y, 0, "02_2"),
+    (FRONT_X, OUTER_Y, 0, "05"),
+    (BACK_X, OUTER_Y, 1.03, ""),
 )
 
 
@@ -50,6 +54,7 @@ def import_kit(replace):
 class Station:
     key = KEY
     tag = TAG
+    inn_position = (BACK_X - 108, OUTER_Y)
 
     def __init__(self):
         self.t = L.Town(KEY, TAG, LEVEL)
@@ -102,7 +107,8 @@ class Station:
             self.t.light(1920, side * 275, 260, (87, 213, 255), 80, 700, "Transit/Lock")
 
     def shop(self, slot, lot):
-        x, y, yaw, suite, pod = lot
+        x, y, suite, pod = lot
+        yaw = 180
         inn = slot == 7
         role = "Inn" if inn else L.SLOT_NAMES[slot]
         label = KEY + "_Inn" if inn else f"{KEY}_Slot{slot}_{role}Shop"
@@ -145,7 +151,9 @@ class Station:
         parts.extend([person, *costume])
         self.t.light(*at(560, 95), 231, (255, 226, 196), 14, 435, folder)
         self.t.light(*at(455, -192), 304, (109, 226, 255), 13, 399, folder)
-        height = 433 if suite else 321
+        # Align the tops of the click boxes with the upper roof or the storefront sign.
+        # 클릭 영역의 윗면을 2층 지붕이나 1층 간판의 높이에 맞춘다.
+        height = 458 if suite else 290
         building = self.t._building(label, *at(108), yaw, (461, 492, height), height + FLOOR)
         building.set_editor_property("inn", inn)
         if not inn:
@@ -172,17 +180,17 @@ class Station:
                 self.part("Tower", x, s * y, top - 3180 * scale + s * 129, 24 * i, scale, "Skyline")
             for i in range(6):
                 self.part("Tower", 5900 + 460 * (i % 2), s * (1320 + i * 1450), -2310 + ((i * 418 + s * 320) % 1457), 17 * i, 1.17, "Skyline")
-            for j, (x, y, size) in enumerate(((2220, 1820, 1.25), (1990, 798, 0.88), (447, 3060, 1.07), (-1455, 1670, 0.74), (-1930, 742, 0.82), (2365, 3060, 1.15))):
+            for j, (x, y, size) in enumerate(((2220, 1820, 1.25), (1990, 798, 0.88), (447, 3060, 1.07), (-1515, 1610, 0.74), (-1930, 742, 0.82), (2365, 3060, 1.15))):
                 self.garden(x, s * y, j + s, size)
             for x, y in ((710, 1770), (-1220, 589), (1960, 2910)):
                 self.t.mesh(FURNITURE + "Lamp_Post", x, y * s, yaw=-90 * s, scale=0.63, z=-33, folder="Promenade")
-            self.t.mesh(FURNITURE + "Bench_02", -1595, 1130 * s, yaw=90, scale=0.83, z=-32, folder="Promenade", center=True)
+            self.t.mesh(FURNITURE + "Bench_02", -1595, INNER_Y * s, yaw=90, scale=0.83, z=-32, folder="Promenade", center=True)
             for j in range(6):
                 self.t.mesh(FURNITURE + "Fence_4m", -1790 + 730 * j, s * 3280, yaw=-90 * s, stretch=(1, 2, 1), z=-36, folder="Promenade")
             self.part("Dock", -1790, s * 2220, -43, scale=0.8, folder="Transit/Shuttles")
             self.t.skeletal(HOVER, -1780, s * 2220, -90 * s + 19, 0.86, z=31, folder="Transit/Shuttles")
         self.t.skeletal("/Game/SciFi_Dog/Mesh/SK_SciFi_Dog_Skin1", -776, 197, 204, 2.08, "/Game/SciFi_Dog/Animations/Anim_SciFi_Dog_Idle1", z=-20, folder="Quest")
-        point = (-589, -80, 171)
+        point = (-589, 0, 171)
         person, costume = residents.spawn(self.t, 0, *point)
         person.set_actor_location(vec(*point[:2], -20), False, False)
         quest = self.t.quest(*point, npc=person, costume=costume, props=False)

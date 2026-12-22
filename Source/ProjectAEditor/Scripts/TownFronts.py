@@ -60,9 +60,9 @@ def shop(district, slot, style, fabric):
     body = Piece(style, 241 * (1 - width), scale=(width, width, height))
     awning = Piece("Awning" + fabric, scale=(1, 0.81, 1))
     top = height * (bounds.max.z - bounds.min.z)
-    # Cover the front lip of the three counters nearest the wheat field camera.
-    # 황금밀밭 앞줄의 세 상점은 진열대 앞끝까지 클릭할 수 있게 한다.
-    depth = COUNTER_OFFSET + 54 - SHOP_ORIGIN if district.key == "WheatField" and slot in (1, 5, 6) else 342
+    # The front row needs a deeper click box to reach the near edge of the counter.
+    # 앞줄 상점은 진열대 앞끝까지 클릭할 수 있도록 선택 영역을 늘린다.
+    depth = COUNTER_OFFSET + 54 - SHOP_ORIGIN if slot in (1, 5, 6) else 342
     return (body, awning, sign), (depth, 293, round(max(530, top + 77) / 2))
 
 

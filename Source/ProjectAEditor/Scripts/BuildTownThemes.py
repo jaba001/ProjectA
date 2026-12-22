@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import NeonMarket as neon
 import TownDistricts as districts
 import TownFronts as fronts
+import TownMarketRows as market
 import TownPortraits as portraits
 import TownResidents as residents
 import TownServices as services
@@ -96,13 +97,6 @@ SKIES = {
     "ember": (3.4, (255, 163, 126), (0.39, 0.12, 0.07), -47, 73),
     "dusk": (3.6, (223, 196, 255), (0.27, 0.22, 0.39), -38, -61),
 }
-PLANS = [
-    [(1290, -870, 154), (740, -1900, 135), (-289, -2020, 133), (-1200, -1250, 123), (1300, 913, 202), (645, 1960, 228), (-730, 1820, 228)],
-    [(1340, -1640, 157), (1310, -698, 174), (105, -1910, 121), (-1050, -1620, 131), (1310, 937, 195), (440, 1920, 242), (-780, 1690, 235)],
-    [(1480, -930, 153), (620, -1960, 130), (-650, -1730, 140), (1460, 890, 191), (970, 1920, 223), (-188, 2000, 242), (-1200, 1390, 237)],
-    [(1420, -1690, 154), (1390, -719, 163), (-70, -1920, 124), (-1160, -1420, 128), (1390, 820, 192), (825, 1870, 216), (-540, 1870, 233)],
-    [(1270, -940, 180), (1200, -1895, 170), (-490, -1980, 155), (-812, -1085, 174), (1270, 940, 180), (1200, 1895, 190), (-490, 1710, 202)],
-]
 SHOP_EYE = 945
 SHOP_ORIGIN = fronts.SHOP_ORIGIN
 LOOSE_SCENERY = {
@@ -116,10 +110,7 @@ class District:
         self.battle = battle
         self.rng = random.Random(key + ("Court" if battle else "Town"))
         self.stone, self.crest, self.halls, self.wood, self.sky, self.plan, self.hero = DISTRICTS[key]
-        self.stalls = (neon.STORES if key == "Cyberpunk" else PLANS[self.plan]).copy()
-        if key in ("TurtleShell", "Circus", "PopupBook"):
-            x, y, yaw = self.stalls[0]
-            self.stalls[0] = (x, y - 150, yaw)
+        self.stalls, self.inn_position = market.layout(key)
         self.tag = "Town.Theme." + {"WheatField": "Basic", "HotSpring": "Snow", "Lava": "Volcano"}.get(key, key)
         self.t = L.Town(key, self.tag, "Town_" + key)
         if battle:
@@ -244,6 +235,8 @@ class District:
                     self.place("Parapet", -1765, sign * (556 + i * 604), 90, z=-12, folder="Masonry")
         if self.key in ("HotSpring", "DesertOasis", "Moonlight", "Witch", "SaltLake"):
             px, py = (1290, -791) if self.battle else (-1258, 61)
+            if not self.battle and self.key == "HotSpring":
+                px, py = self.inn_position[0] - services.BATH_OFFSET, self.inn_position[1]
             self.place("Bath", px, py, 0, 0.84 if self.battle else 1.16, -17, "Spring")
             self.light(px, py, 114, 33, 691, (64, 218, 222))
             if self.key in ("Witch", "HotSpring"):
@@ -314,6 +307,7 @@ class District:
         self.t.shops[slot] = {"building": building, "actors": actors, "keeper": person}
 
     def market(self):
+        market.clear_storefronts(self.key, ACTORS.get_all_level_actors())
         for i, location in enumerate(self.stalls):
             self.merchant((0, 3, 1, 5, 4, 2, 6)[i], location)
         if self.key in districts.DISTRICTS:
