@@ -1,7 +1,9 @@
 #include "Game/Town/TownLevelSubsystem.h"
 
 #include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "Components/AudioComponent.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/Level.h"
 #include "Engine/LevelStreamingDynamic.h"
 #include "Engine/World.h"
@@ -11,9 +13,11 @@
 #include "Kismet/GameplayStatics.h"
 #include "ProjectA.h"
 #include "Streaming/LevelStreamingDelegates.h"
+#include "UnrealClient.h"
 
 void UTownLevelSubsystem::Deinitialize()
 {
+    ReleaseOverview();
     FLevelStreamingDelegates::OnLevelStreamingStateChanged.RemoveAll(this);
     StopAudio();
     if (StreamingLevel) StreamingLevel->OnLevelShown.RemoveAll(this);
@@ -111,6 +115,13 @@ void UTownLevelSubsystem::HandleLevelShown()
     if (!StreamingLevel || !StreamingLevel->IsLevelVisible() || !StreamingLevel->ShouldBeVisible() || ShownTag == LoadedTag) return;
     ShownTag = LoadedTag;
     FLevelStreamingDelegates::OnLevelStreamingStateChanged.RemoveAll(this);
+    if (ACameraActor* Overview = Cast<ACameraActor>(FindTownOverview(ShownTag)))
+    {
+        OverviewCamera = Overview->GetCameraComponent();
+        OriginalAspectRatio = OverviewCamera->AspectRatio;
+        FViewport::ViewportResizedEvent.AddUObject(this, &UTownLevelSubsystem::FitOverviewToViewport);
+        if (UGameViewportClient* Client = GetWorld()->GetGameViewport()) FitOverviewToViewport(Client->Viewport, 0);
+    }
     UpdatePersistentVisibility();
     if (ActiveTheme) StartAudio(*ActiveTheme);
     // Load the battle scenery while the player shops so the next combat does not wait for streaming.
@@ -119,8 +130,30 @@ void UTownLevelSubsystem::HandleLevelShown()
     OnTownPresentationChanged.Broadcast();
 }
 
+void UTownLevelSubsystem::FitOverviewToViewport(FViewport* Viewport, uint32)
+{
+    const UGameViewportClient* Client = GetWorld()->GetGameViewport();
+    if (!Client || !Viewport
+        || Client->Viewport != Viewport) return;
+    UCameraComponent* Camera = OverviewCamera.Get();
+    if (!Camera || Camera->bConstrainAspectRatio) return;
+    const FIntPoint Size = Viewport->GetSizeXY();
+    if (Size.X <= 0 || Size.Y <= 0) return;
+    // With vertical FOV preserved, fit the authored width in narrow windows and keep the original height in wide ones.
+    // 세로 화각 유지 투영에서 좁은 창은 제작한 가로 범위를 담고 넓은 창은 원래 높이를 유지합니다.
+    Camera->SetAspectRatio(FMath::Min(OriginalAspectRatio, static_cast<float>(Size.X) / Size.Y));
+}
+
+void UTownLevelSubsystem::ReleaseOverview()
+{
+    FViewport::ViewportResizedEvent.RemoveAll(this);
+    if (UCameraComponent* Camera = OverviewCamera.Get()) Camera->SetAspectRatio(OriginalAspectRatio);
+    OverviewCamera.Reset();
+}
+
 void UTownLevelSubsystem::HideTown()
 {
+    ReleaseOverview();
     if (StreamingLevel) StreamingLevel->SetShouldBeVisible(false);
     StopAudio();
     ShownTag = FGameplayTag();

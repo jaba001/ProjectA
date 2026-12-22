@@ -14,6 +14,7 @@
 #include "Editor.h"
 #include "Engine/Brush.h"
 #include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/Level.h"
 #include "GameFramework/Volume.h"
 #include "Engine/LevelStreaming.h"
@@ -31,6 +32,7 @@
 #include "Misc/Paths.h"
 #include "PlayInEditorDataTypes.h"
 #include "Settings/LevelEditorPlaySettings.h"
+#include "Slate/SceneViewport.h"
 #include "Tests/AutomationEditorCommon.h"
 #include "UI/Gameplay/RunEncounterWidget.h"
 #include "UObject/StrongObjectPtr.h"
@@ -46,7 +48,7 @@ namespace ProjectATownThemeTests
 class FTownThemeLevelsPIE : public IAutomationLatentCommand
 {
 public:
-    explicit FTownThemeLevelsPIE(FAutomationTestBase* InTest) : Test(InTest) {}
+    explicit FTownThemeLevelsPIE(FAutomationTestBase* InTest, FIntPoint InOverviewSize = FIntPoint::ZeroValue) : Test(InTest), OverviewSize(InOverviewSize) {}
 
     virtual bool Update() override
     {
@@ -76,6 +78,12 @@ public:
             Settings.Reset(NewObject<ULevelEditorPlaySettings>());
             Settings->SetPlayNumberOfClients(1);
             Settings->SetPlayNetMode(EPlayNetMode::PIE_Standalone);
+            if (OverviewSize != FIntPoint::ZeroValue)
+            {
+                Settings->NewWindowWidth = OverviewSize.X;
+                Settings->NewWindowHeight = OverviewSize.Y;
+                Settings->SetClientWindowSize(OverviewSize);
+            }
             FRequestPlaySessionParams Params;
             Params.EditorPlaySettings = Settings.Get();
             Params.SessionDestination = EPlaySessionDestinationType::InProcess;
@@ -106,6 +114,15 @@ public:
         if (Stage == 1)
         {
             if (!Towns->ShowTown(Theme->TownTag)) return false;
+            // PIE can reuse the previous window geometry. Resize the live viewport after the first town has bound its camera.
+            // PIE가 이전 창 크기를 재사용할 수 있어 첫 마을 카메라 연결 후 실제 뷰포트 크기를 지정합니다.
+            if (ThemeIndex == 0 && OverviewSize != FIntPoint::ZeroValue)
+            {
+                UGameViewportClient* Client = World->GetGameViewport();
+                FSceneViewport* Viewport = Client ? Client->GetGameViewport() : nullptr;
+                if (!Check(Viewport != nullptr, TEXT("마을 검사 뷰포트를 찾는다."))) return End();
+                Viewport->SetFixedViewportSize(OverviewSize.X, OverviewSize.Y);
+            }
             ACameraActor* Overview = nullptr;
             for (TActorIterator<ACameraActor> It(World); It; ++It)
             {
@@ -121,8 +138,10 @@ public:
         // 투영과 캡처 전에 텍스처 스트리밍과 카메라가 자리 잡을 시간을 줍니다.
         if (Stage == 2)
         {
-            if (Now - Shown < 4.0) return false;
+            const bool bOverviewOnly = OverviewSize != FIntPoint::ZeroValue;
+            if (Now - Shown < (bOverviewOnly ? 0.25 : 4.0)) return false;
             Review(World, Controller, *Theme);
+            if (bOverviewOnly) return Advance();
             const FString Key = FPaths::GetBaseFilename(Theme->GetPathName()).Replace(TEXT("DA_TownTheme_"), TEXT(""));
             const FString Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Automation/TownThemes") / Key / TEXT("Game.png"));
             IFileManager::Get().Delete(*Path, false, true, true);
@@ -180,6 +199,7 @@ private:
         int32 SizeY = 0;
         Controller->GetViewportSize(SizeX, SizeY);
         if (!Check(SizeX > 0 && SizeY > 0, Name + TEXT(" has a PIE viewport to project into."))) return;
+        if (OverviewSize != FIntPoint::ZeroValue) Check(FIntPoint(SizeX, SizeY) == OverviewSize, Name + TEXT(" 요청한 해상도에서 검사한다."));
         TArray<ATownBuilding*> Buildings;
         const AActor* Overview = Controller->GetViewTarget();
         for (TActorIterator<ATownBuilding> It(World); It; ++It)
@@ -252,9 +272,9 @@ private:
         Test->TestEqual(Name + TEXT(" 촌장 수"), Chiefs, ExpectedChiefs);
         Test->TestEqual(Name + TEXT(" 독립 클릭 대상 수"), Buildings.Num(), RunTownLayout::SlotCount + 3 + ExpectedChiefs);
         if (Gameplay) ReviewNameplates(Gameplay, Theme.TownTag, Buildings.Num(), ExpectedChiefs);
-        // Name plates are roughly 200x40 px at 1080p; scale the separation with the viewport.
-        // 이름표는 1080p에서 약 200x40픽셀이라 뷰포트 크기에 맞춰 간격을 비교합니다.
-        const double Scale = SizeY / 1080.0;
+        // Use the widget DPI scale for the design-space clearance, including width-limited windows.
+        // 가로가 좁은 창에서도 위젯 DPI 배율로 디자인 기준 간격을 검사합니다.
+        const double Scale = UWidgetLayoutLibrary::GetViewportScale(Controller);
         for (int32 A = 0; A < Labels.Num(); ++A)
         {
             for (int32 B = A + 1; B < Labels.Num(); ++B)
@@ -280,13 +300,17 @@ private:
         View.bPveQuestAvailable = true;
         View.EncounterProgress.SchemaVersion = FRunEncounterProgress::TownSchemaVersion;
         View.EncounterProgress.TownTag = TownTag;
+        const TCHAR* ShopNames[] = { TEXT("무기상점"), TEXT("투구상점"), TEXT("액세서리상점"), TEXT("갑옷상점"), TEXT("물약 상점"), TEXT("장갑상점"), TEXT("신발상점") };
+        static_assert(UE_ARRAY_COUNT(ShopNames) == RunTownLayout::SlotCount);
         for (int32 Index = 0; Index < RunTownLayout::SlotCount; ++Index)
         {
             FRunEncounterOffer& Offer = View.EncounterProgress.Offers.AddDefaulted_GetRef();
             Offer.EncounterId = FName(*FString::Printf(TEXT("TestShop_%d"), Index));
-            Offer.DisplayName = FText::FromString(FString::Printf(TEXT("상점 %d"), Index + 1));
+            Offer.DisplayName = FText::FromString(ShopNames[Index]);
         }
         Screen->RefreshEncounter(View, true, true);
+        Screen->ForceLayoutPrepass();
+        const FVector2D ViewSize = UWidgetLayoutLibrary::GetViewportSize(Controller) / UWidgetLayoutLibrary::GetViewportScale(Controller);
         const UCanvasPanel* Canvas = Cast<UCanvasPanel>(Screen->GetWidgetFromName(TEXT("TownLabelCanvas")));
         if (!Check(Canvas && Canvas->IsVisible(), Name + TEXT(" 마을 이름표를 표시한다."))) return;
         int32 Visible = 0;
@@ -299,8 +323,15 @@ private:
             ++Visible;
             const UUserWidget* Plate = Cast<UUserWidget>(Child);
             const UTextBlock* Text = Plate ? Cast<UTextBlock>(Plate->GetWidgetFromName(TEXT("NameplateText"))) : nullptr;
-            if (!Text) continue;
+            if (!Check(Text && Text->IsVisible(), Name + TEXT(" 이름표 글자가 보인다."))) continue;
             const FString Title = Text->GetText().ToString();
+            const UCanvasPanelSlot* Slot = Cast<UCanvasPanelSlot>(Child->Slot);
+            if (!Check(Slot != nullptr, Name + TEXT(" 이름표 캔버스 슬롯을 찾는다."))) continue;
+            const FVector2D Size = Child->GetDesiredSize();
+            const FVector2D Corner = Slot->GetPosition() - Size * Slot->GetAlignment();
+            Check(Size.X > 0 && Size.Y > 0
+                && Corner.X >= 0 && Corner.Y >= 0
+                && Corner.X + Size.X <= ViewSize.X && Corner.Y + Size.Y <= ViewSize.Y, Name + TEXT(" ") + Title + TEXT(" 이름표 전체가 화면 안에 있다."));
             const bool bInn = Title == ServiceName;
             if (!bInn && Title != TEXT("촌장")) continue;
             if (bInn) ++Inns;
@@ -312,9 +343,8 @@ private:
             const ATownBuilding* Building = Controller->FindTownService(TownTag, bInn);
             if (!Check(Building && Building->BelongsToTown(TownTag)
                 && (bInn ? Building->IsInn() : Building->IsVillageChief()), Label + TEXT(" 현재 마을에서 역할에 맞는 건물을 찾는다."))) continue;
-            const UCanvasPanelSlot* Slot = Cast<UCanvasPanelSlot>(Child->Slot);
             FVector2D Position;
-            Check(Slot && UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(Controller, Building->GetLabelLocation(), Position, false)
+            Check(UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(Controller, Building->GetLabelLocation(), Position, false)
                 && Slot->GetPosition().Equals(Position, 1.0), Label + TEXT(" 이름표가 해당 건물 위에 있다."));
         }
         Test->TestEqual(Name + TEXT(" 화면에 표시된 이름표 수"), Visible, BuildingCount);
@@ -381,6 +411,7 @@ private:
     }
 
     FAutomationTestBase* Test;
+    FIntPoint OverviewSize;
     TArray<TStrongObjectPtr<UTownThemeDataAsset>> Themes;
     TStrongObjectPtr<ULevelEditorPlaySettings> Settings;
     int32 Stage = 0;
@@ -396,6 +427,24 @@ bool FTownThemeLevelsPIETest::RunTest(const FString& Parameters)
 {
     ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/User_JeHoon/LEVEL/Core/Town")));
     FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<ProjectATownThemeTests::FTownThemeLevelsPIE>(this));
+    return true;
+}
+
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(FTownNameplatePIETest, "ProjectA.Town.Nameplates", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+void FTownNameplatePIETest::GetTests(TArray<FString>& Names, TArray<FString>& Commands) const
+{
+    Names.Add(TEXT("Narrow"));
+    Commands.Add(TEXT("Narrow"));
+    Names.Add(TEXT("Wide"));
+    Commands.Add(TEXT("Wide"));
+}
+
+bool FTownNameplatePIETest::RunTest(const FString& Parameters)
+{
+    const FIntPoint Size = Parameters == TEXT("Narrow") ? FIntPoint(800, 742) : FIntPoint(1280, 720);
+    ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/User_JeHoon/LEVEL/Core/Town")));
+    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<ProjectATownThemeTests::FTownThemeLevelsPIE>(this, Size));
     return true;
 }
 

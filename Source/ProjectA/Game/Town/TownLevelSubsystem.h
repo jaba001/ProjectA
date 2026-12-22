@@ -6,6 +6,8 @@
 #include "TownLevelSubsystem.generated.h"
 
 class UAudioComponent;
+class UCameraComponent;
+class FViewport;
 class ULevelStreamingDynamic;
 class UTownThemeDataAsset;
 class USceneComponent;
@@ -66,6 +68,8 @@ private:
     // Hide persistent lighting while a town or combat level lights the scene, and the plain floor while a combat level covers it.
     // 마을·전투 레벨이 장면을 비추는 동안 퍼시스턴트 조명을, 전투 레벨이 덮는 동안 기본 바닥을 숨깁니다.
     void UpdatePersistentVisibility();
+    void FitOverviewToViewport(FViewport* Viewport, uint32);
+    void ReleaseOverview();
     void StartAudio(const UTownThemeDataAsset& Theme);
     void StopAudio();
 
@@ -98,6 +102,8 @@ private:
 
     FHiddenGroup HiddenLighting;
     FHiddenGroup HiddenFloor;
+    TWeakObjectPtr<UCameraComponent> OverviewCamera;
+    float OriginalAspectRatio = 0.f;
     FGameplayTag LoadedTag;
     ETownView LoadedView = ETownView::Visit;
     FGameplayTag ShownTag;
