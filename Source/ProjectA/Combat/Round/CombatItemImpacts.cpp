@@ -86,7 +86,6 @@ namespace CombatItemPassives
             {
                 Value += Owner.Amount("PoisonAmount");
                 if (Target.Has("PoisonGuard")) Value -= 2;
-                Value = FMath::Min3(Value, 6, 10 - Held);
             }
             else if (Status == Status_Chilled)
             {
@@ -162,7 +161,7 @@ namespace CombatItemPassives
             // 쌍수는 각 손의 기본 중독만 별도로 적용하며 장비 추가량은 첫 적중에만 더합니다.
             const bool bVenom = Contact == 2 && Skill.EffectTags.HasTagExact(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Venom")));
             Skill.StatusApplications.Reset();
-            if (bVenom) Add(Skill, Status_Poisoned, FMath::Min(2, 10 - Poison));
+            if (bVenom) Add(Skill, Status_Poisoned, 2);
         }
         else Convert(A, Skill);
         if (bFirst)
