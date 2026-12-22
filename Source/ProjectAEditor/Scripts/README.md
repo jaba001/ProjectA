@@ -223,7 +223,7 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 | `TownDistricts.py` | 시간의 마을부터 네온 시티까지 12종의 포장·출구·배경·조명 배치 | 시간의 마을 톱니와 서커스 회전목마의 회전 속도는 레벨의 `RotatingMovementComponent`에서 수정 |
 | `NeonArchitecture.py`·`NeonShopSigns.py` | 네온 시티의 영문 간판 8종·NEON CITY 세로 광고탑·황소 표식·충전 구역·성문·광장·외곽 건물 메시 제작 | `ImportTownArchitecture.py`에서 실행 |
 | `NeonMarket.py` | 원본 SF 팩의 상점 모듈·정비 설비·차량과 기계 야수를 마을에 배치하고 전투장 중앙은 비워 둠 | `BuildTownThemes.py -TownOnly=Cyberpunk`에서 호출. [외부 팩 복원](../../../Docs/EXTERNAL_ASSETS.md) |
-| `BuildWhiteOrbit.py` | 독립 레벨 `LEVEL/Towns/Town_WhiteOrbit`에 백야 정거장과 전경 카메라 배치. 런 추첨과 `DebugTown`에는 미등록 | 레벨을 직접 열어 PIE로 확인. `-TownOverwrite`는 `Generated`만 교체하고 `-ArchitectureOverwrite`를 함께 쓰면 `WhiteOrbitArchitecture.py`의 전용 메시도 갱신 |
+| `BuildWhiteOrbit.py` | 백야 정거장의 광장·전투장·테마 에셋 생성. `DebugTown 42`로 전경 확인 | 기존 에셋은 기본 보존. `-TownOverwrite`와 `-ArenaOverwrite`는 각각 해당 레벨의 `Generated`만 교체한다. 광장에 `-ArchitectureOverwrite`를 함께 쓰면 전용 메시도 갱신 |
 | `ReportTownProbabilities.py` | `TOWNS.csv`의 구간·가중치가 같은 마을을 묶어 중복 없이 10곳을 방문할 확률 계산 | 일반 Python으로 실행하면 [확률표](../../../Docs/TOWN_PROBABILITY_ASSETS.csv)와 비교한다. `--write`로 갱신 |
 | `TownResidents.py` | `ROSTERS`는 퀘스트 담당자, 상인 7명, 여관 주인 순서. 촌장은 황금밀밭의 `Elder` | 종족별 주민의 원본 캐릭터와 대기 동작은 팩에서 직접 참조 |
 | `TownHumanResidents.py` | `PEOPLE`에서 인간 주민의 ROG 복장과 플레이어 외형 카탈로그의 얼굴·머리·색을 조합 | `-TownResidents`로 검사. `-TownServicesApply`를 함께 지정하면 해당 레벨의 주민 액터에 부위별 컴포넌트를 저장 |

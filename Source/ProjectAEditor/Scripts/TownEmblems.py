@@ -277,5 +277,12 @@ def engrave(key, mesh):
         disk(0, 0, 32, "optic")
         disk(0, 0, 15, "coal")
         disk(11, 12, 8, "snow")
+    elif key == "WhiteOrbit":
+        disk(0, 0, 48, line)
+        disk(0, 0, 41, "optic")
+        disk(-13, 15, 11, "snow")
+        path([(79 * cos(a) - 12 * sin(a), 35 * cos(a) + 29 * sin(a)) for a in (tau * i / 40 for i in range(41))], 5)
+        diamond(41, 63, 10, 19, line)
+        disk(-73, -43, 10, line)
     else:
         raise KeyError(key)

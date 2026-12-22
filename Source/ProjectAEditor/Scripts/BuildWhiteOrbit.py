@@ -17,6 +17,7 @@ from TownThemeLib import ASSETS, require, vec
 KEY = "WhiteOrbit"
 TAG = "Town.Theme." + KEY
 LEVEL = "Town_" + KEY
+ARENA = "/Game/User_JeHoon/LEVEL/Arenas/Arena_" + KEY
 KIT = services.KIT + "Orbit"
 LAB = "/Game/SciFiWorld/Meshes/SM_"
 MODULE = "/Game/SciFiWorld/Modules/Meshes/SM_"
@@ -214,20 +215,62 @@ class Station:
         self.district()
         for slot, lot in enumerate(LOTS):
             self.shop(slot, lot)
-        # This standalone map has no run controller. Opening it in PIE selects the intended view.
-        # 런 컨트롤러가 없는 독립 맵이므로 PIE로 열면 지정한 전경을 보여 준다.
+        # Let the visit controller select the overview after streaming.
+        # 스트리밍이 끝나면 방문 컨트롤러가 전경 카메라를 선택한다.
         camera = self.t.overview((-5610, 0, 4580), (66, 0, 200), 54)
-        camera.set_editor_property("auto_activate_for_player", unreal.AutoReceiveInput.PLAYER0)
-        camera.get_editor_property("camera_component").set_editor_property("constrain_aspect_ratio", True)
-        start = L.ACTORS.spawn_actor_from_class(unreal.PlayerStart, vec(-2650, 0, 100))
-        start.set_folder_path(L.GENERATED + "/Cameras")
         unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).set_level_viewport_camera_info(camera.get_actor_location(), camera.get_actor_rotation())
         require(not services.install(self, apply=False), "여관이 누락됐습니다.")
         self.t.finish()
         L.write_report(KEY + "/Square.json", self.t.report)
         return True
 
+    def bake_arena(self, overwrite=False):
+        if ASSETS.does_asset_exist(ARENA) and not overwrite:
+            return
+        require(not L.LEVELS.is_in_play_in_editor() and not unreal.EditorLoadingAndSavingUtils.get_dirty_map_packages(), "전투장 생성 전에 PIE를 종료하고 레벨을 저장하세요.")
+        self.t.level = ARENA
+        self.t.open()
+        self.light()
+        # Lay the concourse just below the combat grid and keep the camera approach clear.
+        # 전투 격자 바로 아래에 갑판을 깔고 카메라가 접근하는 쪽을 비워 둔다.
+        cx, cy = -300, 400
+        for i in range(-4, 4):
+            for j in range(-3, 3):
+                tile = "MFloor02-700x350-1" if i in (-4, 3) else "MFloor01-700x350-1"
+                floor = self.t.mesh(MODULE + tile, cx + 350 * i + 175, cy + 700 * j + 350, center=True, folder="Deck")
+                origin, extent = floor.get_actor_bounds(False)
+                floor.set_actor_location(floor.get_actor_location() - vec(0, 0, origin.z + extent.z + 8), False, False)
+        for j in range(-3, 3):
+            self.part("Road", cx, cy + 700 * j + 350, -2, 90 if j < 0 else -90, stretch=(1, 1.55, 0.2), folder="Runway")
+        self.part("Gate", cx, cy + 1800, 385, -90, 0.92, "Lock")
+        districts.spin(self.part("Track", cx, cy + 1730, 385, -90, 0.92, "Lock"), roll=-19)
+        for side in (-1, 1):
+            x = cx + side * 1225
+            for j in range(-3, 3):
+                self.part("Rail", cx + side * 1370, cy + 700 * j + 350, -15, 90, folder="Edge")
+            for y in (-560, 560):
+                self.part("Console", x, cy + y, 0, 90 - side * 90, 0.72, "Edge")
+            self.garden(x, cy + 1280, side, 0.66)
+            self.part("Solar", x, cy - 1380, 0, 90, 0.8, "Edge")
+            for j in range(5):
+                self.part("Tower", cx + side * (2010 + 260 * (j % 2)), cy + j * 940 - 1810, -3460 + j * 167, scale=0.95, folder="Skyline")
+            self.part("Tower", cx + side * 857, cy + 2690, -2410, scale=1.1, folder="Skyline")
+        for actor in L.ACTORS.get_all_level_actors():
+            if str(actor.get_folder_path()).split("/")[0] != L.GENERATED:
+                continue
+            for component in actor.get_components_by_class(unreal.PrimitiveComponent):
+                component.set_collision_profile_name("NoCollision")
+                component.set_editor_property("can_ever_affect_navigation", False)
+            if isinstance(actor, unreal.PostProcessVolume):
+                settings = actor.get_editor_property("settings")
+                settings.set_editor_property("weighted_blendables", unreal.WeightedBlendables())
+                actor.set_editor_property("settings", settings)
+        self.t.save()
+
 
 if __name__ == "__main__":
     _, switches, _ = unreal.SystemLibrary.parse_command_line(unreal.SystemLibrary.get_command_line())
     Station().bake("TownOverwrite" in switches, "ArchitectureOverwrite" in switches)
+    Station().bake_arena("ArenaOverwrite" in switches)
+    if not ASSETS.does_asset_exist(L.THEME_DIR + "/DA_TownTheme_" + KEY):
+        L.theme_asset(KEY, TAG, L.LEVEL_DIR + "/" + LEVEL, combat=ARENA)
