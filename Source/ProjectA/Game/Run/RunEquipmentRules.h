@@ -11,6 +11,9 @@ namespace RunEquipmentRules
     PROJECTA_API bool Validate(const FRunPartyMember& Member, FText& OutError);
     PROJECTA_API bool RestoreBowLoadout(const FRunPartyMember& Member, TOptional<FRunPartyMember>& OutRestored, FText& OutError);
     PROJECTA_API int32 FindItemIndexAtSlot(const FRunPartyMember& Member, FGameplayTag Slot);
+    PROJECTA_API int32 GetQuiverCapacity(const FRunItemDefinition& Item);
+    PROJECTA_API bool SetEquippedAmmo(FRunPartyMember& Member, int32 Remaining);
+    PROJECTA_API void RefillQuivers(FRunPartyMember& Member);
     PROJECTA_API bool IsItemEquipped(const FRunPartyMember& Member, int32 ItemIndex);
     PROJECTA_API FRunItemStatBonus StatBonuses(const FRunPartyMember& Member);
     PROJECTA_API bool ApplyStatBonuses(const FRunPartyMember& Member, FProfessionDefinition& Profession);

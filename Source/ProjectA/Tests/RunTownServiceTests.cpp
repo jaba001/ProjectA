@@ -1,10 +1,13 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "Combat/Round/CombatRoundTypes.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "DataAsset/TargetRunDefinitionDataAsset.h"
 #include "Engine/GameInstance.h"
 #include "Game/Run/RunCheckpointStorage.h"
+#include "Game/Run/RunEquipmentCatalog.h"
+#include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunPveDifficulty.h"
@@ -15,6 +18,7 @@
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Kismet/GameplayStatics.h"
 #include "Tests/RunRewardTestHelpers.h"
+#include "UI/Gameplay/RunItemPresentation.h"
 #include "UObject/StrongObjectPtr.h"
 
 namespace
@@ -128,6 +132,101 @@ namespace
             return Run->ContinueRun();
         }
     };
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunQuiverCapacityTest, "ProjectA.Run.Equipment.QuiverCapacity", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunQuiverCapacityTest::RunTest(const FString& Parameters)
+{
+    FText Error;
+    TArray<FRunItemDefinition> Catalog;
+    if (!RunItemShopCatalog::Load(Catalog, Error)) return false;
+    FRunPartyMember Member;
+    FRunEquipmentSlot& Slot = Member.Equipment.Slots.AddDefaulted_GetRef();
+    Slot.SlotTag = URunEquipmentCatalog::GetWeaponSlot(1);
+    TestFalse(TEXT("화살통이 없으면 잔탄을 기록하지 않는다"), RunEquipmentRules::SetEquippedAmmo(Member, 1));
+    for (const FRunItemDefinition& Item : Catalog)
+    {
+        if (Item.AmmoCapacity == 0) continue;
+        Slot.ItemIndex = Member.Items.Add(Item);
+        TestEqual(Item.ItemId.ToString(), RunEquipmentRules::GetQuiverCapacity(Item), Item.AmmoCapacity);
+        if (!TestTrue(TEXT("장착한 화살통의 소모량만 기록"), RunEquipmentRules::SetEquippedAmmo(Member, 0))) return false;
+        TestEqual(Item.ItemId.ToString(), Member.Items.Last().AmmoSpent, Item.AmmoCapacity == CombatRoundRules::MaximumAmmo ? 0 : Item.AmmoCapacity);
+    }
+    if (!TestFalse(TEXT("화살통 목록 확인"), Member.Items.IsEmpty())) return false;
+    Member.Items[0].AmmoCapacity = 0;
+    TestEqual(TEXT("용량이 지정되지 않은 화살통은 기본 프로필 적용"), RunEquipmentRules::GetQuiverCapacity(Member.Items[0]), 30);
+    RunEquipmentRules::RefillQuivers(Member);
+    for (const FRunItemDefinition& Item : Member.Items) TestEqual(Item.ItemId.ToString(), Item.AmmoSpent, 0);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunTownQuiverTest, "ProjectA.Run.TownServices.QuiverRefill", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunTownQuiverTest::RunTest(const FString& Parameters)
+{
+    FTownServiceFixture Fixture;
+    if (!TestTrue(TEXT("궁수가 포함된 파티로 마을에서 시작"), Fixture.Initialize())) return false;
+    URunStateSubsystem& Run = *Fixture.Run.Get();
+    TStrongObjectPtr<URunSaveGame> Save(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
+    if (!Save) return false;
+    const FGameplayTag OffHand = URunEquipmentCatalog::GetWeaponSlot(1);
+    const int32 Equipped = RunEquipmentRules::FindItemIndexAtSlot(Save->Party[1], OffHand);
+    if (!TestTrue(TEXT("궁수의 기본 화살통 장착"), Save->Party[1].Items.IsValidIndex(Equipped))) return false;
+    const auto Arrows = [&Run, Equipped]()
+    {
+        const FRunItemDefinition& Item = Run.GetPartyMembers()[1].Items[Equipped];
+        return RunEquipmentRules::GetQuiverCapacity(Item) - Item.AmmoSpent;
+    };
+    TestEqual(TEXT("첫 마을의 기본 화살통은 가득 차 있다"), Arrows(), 30);
+
+    // Seed a different party member's bag with a partially used, larger quiver.
+    // 다른 파티원의 가방에 일부 사용한 대용량 화살통을 넣습니다.
+    const FRunItemDefinition* Blue = Save->ItemShopState.Catalog.FindByPredicate([](const FRunItemDefinition& Item) { return Item.ItemId == TEXT("Quiver_Blue"); });
+    FRandomStream Random(51);
+    const int32 Spare = Save->Party[0].Items.AddDefaulted();
+    FRunItemDefinition& Bag = Save->Party[0].Items[Spare];
+    if (!Blue || !RunWeaponSkillRules::Generate(*Blue, Save->WeaponSkillRules, Random, Bag, Fixture.Error)) return false;
+    Bag.AmmoSpent = 51;
+    if (!FRunCheckpointStorage::Save(Save.Get(), Fixture.Slot, Fixture.Error)) return false;
+    TestFalse(TEXT("용량을 초과한 소모량은 거절"), Run.LoadStandaloneCheckpoint(Fixture.Error));
+    Bag.AmmoSpent = 11;
+    if (!FRunCheckpointStorage::Save(Save.Get(), Fixture.Slot, Fixture.Error) || !Run.LoadStandaloneCheckpoint(Fixture.Error)) return false;
+    TestEqual(TEXT("이어하기만으로 예비 화살통을 채우지 않는다"), Run.GetPartyMembers()[0].Items[Spare].AmmoSpent, 11);
+    if (!Run.LeaveRunEncounter() || !Run.BeginEncounter(Run.GetNodes()[0].NodeId, RunPveDifficulty::GetMediumTag())) return false;
+    if (!Run.MarkCombatStarted()) return false;
+    TMap<int32, int32> Ammo;
+    Ammo.Add(1, 31);
+    TestFalse(TEXT("잘못된 최종 잔탄으로 전투를 끝낼 수 없다"), Run.CompleteEncounter(ECombatResult::Victory, {}, {}, nullptr, nullptr, Ammo));
+    Ammo[1] = 0;
+    if (!TestTrue(TEXT("빈 화살통으로 퀘스트 완료"), Run.CompleteEncounter(ECombatResult::Victory, {}, {}, nullptr, nullptr, Ammo))) return false;
+    if (!Run.LoadStandaloneCheckpoint(Fixture.Error) || !RunRewardTests::CollectPendingGoldRewards(&Run)) return false;
+    TestEqual(TEXT("결과 화면을 다시 열어도 잔탄 유지"), Arrows(), 0);
+    TArray<FRunEquipmentVisual> Visuals;
+    if (!RunEquipmentRules::BuildVisuals(Run.GetPartyMembers()[1], Visuals, Fixture.Error, false)) return false;
+    const FRunEquipmentVisual* Quiver = Visuals.FindByPredicate([OffHand](const FRunEquipmentVisual& Item) { return Item.SlotTag == OffHand; });
+    if (!TestNotNull(TEXT("장착된 화살통"), Quiver)) return false;
+    TestEqual(TEXT("전투 장비 잔탄 유지"), Quiver->GetRemainingAmmo(), 0);
+    TestEqual(TEXT("전투 중 보충 한도 유지"), Quiver->AmmoCapacity, 30);
+    const FString Details = RunItemPresentation::EquipmentDetails(Bag).ToString();
+    TestTrue(TEXT("예비 화살통의 잔탄과 보충 시점 안내"), Details.Contains(TEXT("39/50발")) && Details.Contains(TEXT("마을에 도착")));
+    FRunCheckpointStorage::FailNextWriteForTesting();
+    TestFalse(TEXT("마을 도착 저장 실패"), Run.ContinueRun());
+    TestEqual(TEXT("저장 실패 시 빈 화살통 유지"), Arrows(), 0);
+    if (!TestTrue(TEXT("같은 마을에 복귀하고 이어하기"), Run.ContinueRun() && Run.LoadStandaloneCheckpoint(Fixture.Error))) return false;
+    TestEqual(TEXT("궁수가 장착한 화살통 보충"), Arrows(), 30);
+    const FRunItemDefinition& Refilled = Run.GetPartyMembers()[0].Items[Spare];
+    TestTrue(TEXT("다른 파티원의 예비 화살통 유지"), Refilled.ItemInstanceId == Bag.ItemInstanceId);
+    TestTrue(TEXT("예비 화살통도 원래 용량으로 보충"), Refilled.AmmoSpent == 0 && Refilled.AmmoCapacity == 50);
+
+    if (!Run.LeaveRunEncounter() || !Run.BeginEncounter(Run.GetNodes()[1].NodeId)) return false;
+    if (!Run.MarkCombatStarted()) return false;
+    Ammo[1] = 7;
+    if (!TestTrue(TEXT("스냅샷 전투 종료"), Run.CompleteEncounter(ECombatResult::Victory, {}, {}, nullptr, nullptr, Ammo))) return false;
+    TestEqual(TEXT("전투 결과에 일부 남은 화살 저장"), Arrows(), 7);
+    if (!TestTrue(TEXT("다음 마을에 도착"), Run.ContinueRun())) return false;
+    TestEqual(TEXT("마을이 바뀌어도 최대치까지 보충"), Arrows(), 30);
+    return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunTownStarterKitTest, "ProjectA.Run.TownServices.StarterKit", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

@@ -267,7 +267,8 @@ FText RunItemPresentation::DesignStats(const FRunItemDefinition& Item)
     }
     if (!Statuses.IsEmpty()) Combat.Add(CombatStatusRules::Summary(Statuses));
     if (Item.PhysicalReduction != 0.f) Combat.Add(FText::Format(NSLOCTEXT("RunItem", "PhysicalReduction", "물리 피해 감소 {0}%"), FText::AsNumber(FMath::RoundToInt(Item.PhysicalReduction * 100.f))));
-    if (Item.AmmoCapacity > 0) Combat.Add(Item.AmmoCapacity >= CombatRoundRules::MaximumAmmo ? NSLOCTEXT("RunItem", "UnlimitedAmmo", "탄약 제한 없음") : FText::Format(NSLOCTEXT("RunItem", "AmmoCapacity", "탄약 {0}"), FText::AsNumber(Item.AmmoCapacity)));
+    if (Item.AmmoCapacity >= CombatRoundRules::MaximumAmmo) Combat.Add(FText::FromString(TEXT("탄약 제한 없음")));
+    else if (Item.AmmoCapacity > 0) Combat.Add(FText::FromString(FString::Printf(TEXT("탄약 %d/%d발"), Item.AmmoCapacity - Item.AmmoSpent, Item.AmmoCapacity)));
     TArray<FText> Stats;
     const FRunItemStatBonus& Bonus = Item.Stats;
     if (Bonus.MaxHP != 0.f) Stats.Add(FText::Format(NSLOCTEXT("RunItem", "StatHP", "최대 HP {0}"), Signed(Bonus.MaxHP)));
@@ -340,7 +341,7 @@ namespace
         }
         else if (OutProfile->AmmoCapacity > 0 && Item.AmmoCapacity == 0)
         {
-            OutText = FText::Format(FText::FromString(TEXT("{0}\n탄약 {1}발 · 새 전투 시작 시 보충")), Attachment, FText::AsNumber(OutProfile->AmmoCapacity));
+            OutText = FText::Format(FText::FromString(TEXT("{0}\n탄약 {1}/{2}발 · 마을 도착 시 모두 보충")), Attachment, OutProfile->AmmoCapacity - Item.AmmoSpent, OutProfile->AmmoCapacity);
         }
         return true;
     }
@@ -369,7 +370,7 @@ FText RunItemPresentation::EquipmentDetails(const FRunItemDefinition& Item)
     if (RunEquipmentRules::IsStartingOutfit(Item)) Lines.Add(FText::FromString(TEXT("시작 의상 · 능력치와 효과 없음 · 판매 불가")));
     const FText Stats = DesignStats(Item);
     if (!Stats.IsEmpty()) Lines.Add(Stats);
-    if (Item.AmmoCapacity > 0 && Item.AmmoCapacity < CombatRoundRules::MaximumAmmo) Lines.Add(FText::FromString(TEXT("활 스킬에 사용하며 전투마다 보충됩니다.")));
+    if (Item.AmmoCapacity > 0 && Item.AmmoCapacity < CombatRoundRules::MaximumAmmo) Lines.Add(FText::FromString(TEXT("활 스킬에 사용하며 마을에 도착하면 최대치까지 보충됩니다.")));
 
     // Use the actual saved rules and tags for effects. The catalog also contains unimplemented design notes.
     // 효과는 저장된 규칙과 태그를 따릅니다. 카탈로그 원문에는 아직 적용되지 않은 기획 내용도 있습니다.

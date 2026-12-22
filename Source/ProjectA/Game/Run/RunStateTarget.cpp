@@ -92,6 +92,7 @@ bool URunStateSubsystem::ConfigureTargetRun(URunSaveGame* Save, FText& OutError)
             if (!RunWeaponSkillRules::Generate(Item, Save->WeaponSkillRules, ItemRandom, Generated, OutError)) return false;
             Item = MoveTemp(Generated);
         }
+        if (Save->TargetRun.IsTownRun()) RunEquipmentRules::RefillQuivers(Member);
         if (!RunEquipmentRules::BuildEquippedSkills(Member, Member.Skills, OutError)) return false;
     }
     return ConfigureRecoveryRun(Save, OutError);

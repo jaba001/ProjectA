@@ -86,6 +86,11 @@ struct PROJECTA_API FRunEquipmentVisual
     int32 AmmoCapacity = 0;
 
     UPROPERTY(BlueprintReadOnly, Category = "Equipment")
+    int32 AmmoSpent = 0;
+
+    int32 GetRemainingAmmo() const { return AmmoCapacity - AmmoSpent; }
+
+    UPROPERTY(BlueprintReadOnly, Category = "Equipment")
     float MagicDamage = 0.f;
 
     UPROPERTY(BlueprintReadOnly, Category = "Equipment")

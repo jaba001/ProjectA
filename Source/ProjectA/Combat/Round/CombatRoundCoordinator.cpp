@@ -246,7 +246,9 @@ bool ACombatRoundCoordinator::InitializeFromCombat(ACombatManager* InManager, FT
         {
             const FGameplayTag OffHand = URunEquipmentCatalog::GetWeaponSlot(1);
             const FRunEquipmentVisual* Item = Unit->CharacterEquipment->GetEquipment().FindByPredicate([OffHand](const FRunEquipmentVisual& Visual) { return Visual.SlotTag == OffHand; });
-            if (Item) Entry.Ammo = FMath::Clamp(Item->AmmoCapacity, 0, CombatRoundRules::MaximumAmmo);
+            // A checkpoint supplies its own count, which may include arrows recovered during combat.
+            // 전투 중 회수한 화살까지 포함한 체크포인트 잔탄은 화살통 용량을 기준으로 검증합니다.
+            if (Item) Entry.Ammo = FMath::Clamp(bRestoring ? Item->AmmoCapacity : Item->GetRemainingAmmo(), 0, CombatRoundRules::MaximumAmmo);
         }
         if (!AppendUnitSkills(Unit, Run, UnarmedSkillPath, DefaultCooldown, Entry, OutError)) return false;
         Unit->UnitIndex = Entry.UnitId;

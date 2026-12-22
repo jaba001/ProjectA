@@ -1,6 +1,7 @@
 #include "Game/Run/RunEquipmentRules.h"
 
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Combat/Round/CombatRoundTypes.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
@@ -264,6 +265,33 @@ int32 RunEquipmentRules::FindItemIndexAtSlot(const FRunPartyMember& Member, FGam
         if (Profile && Catalog.GetOccupiedSlots(*Profile, Entry.SlotTag).HasTagExact(Slot)) return Entry.ItemIndex;
     }
     return INDEX_NONE;
+}
+
+int32 RunEquipmentRules::GetQuiverCapacity(const FRunItemDefinition& Item)
+{
+    if (!Item.Tags.HasTag(EquipmentCombatRules::QuiverTag)) return 0;
+    if (Item.AmmoCapacity > 0) return Item.AmmoCapacity;
+    const FRunEquipmentProfile* Profile = URunEquipmentCatalog::Get().ResolveProfile(Item);
+    return Profile ? Profile->AmmoCapacity : 0;
+}
+
+bool RunEquipmentRules::SetEquippedAmmo(FRunPartyMember& Member, int32 Remaining)
+{
+    const int32 Index = FindItemIndexAtSlot(Member, URunEquipmentCatalog::GetWeaponSlot(1));
+    if (!Member.Items.IsValidIndex(Index)) return Remaining == 0;
+    FRunItemDefinition& Item = Member.Items[Index];
+    const int32 Capacity = GetQuiverCapacity(Item);
+    if (!FMath::IsWithinInclusive(Remaining, 0, Capacity)) return false;
+    if (Capacity > 0 && Capacity < CombatRoundRules::MaximumAmmo) Item.AmmoSpent = Capacity - Remaining;
+    return true;
+}
+
+void RunEquipmentRules::RefillQuivers(FRunPartyMember& Member)
+{
+    for (FRunItemDefinition& Item : Member.Items)
+    {
+        if (Item.Tags.HasTag(EquipmentCombatRules::QuiverTag)) Item.AmmoSpent = 0;
+    }
 }
 
 bool RunEquipmentRules::IsItemEquipped(const FRunPartyMember& Member, int32 ItemIndex)
@@ -533,7 +561,8 @@ bool RunEquipmentRules::BuildVisuals(const FRunPartyMember& Member, TArray<FRunE
         Visual.ItemTags = Item.Tags;
         Visual.WeaponSkillAssets = Item.GrantedSkills;
         Visual.WeaponDamage = Item.WeaponDamage;
-        Visual.AmmoCapacity = Item.AmmoCapacity > 0 ? Item.AmmoCapacity : Profile->AmmoCapacity;
+        Visual.AmmoCapacity = GetQuiverCapacity(Item);
+        Visual.AmmoSpent = Item.AmmoSpent;
         Visual.MagicDamage = Item.MagicDamage;
         Visual.StatusPower = Item.StatusPower;
         Visual.PhysicalReduction = Item.PhysicalReduction;

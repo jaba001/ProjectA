@@ -1120,7 +1120,7 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
 }
 
 bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int32, float>& FinalPartyHP, const TMap<int32, TArray<FRunConsumableStack>>& FinalConsumables,
-    const TMap<int32, float>* FinalPartyMP, const FCombatReport* Report)
+    const TMap<int32, float>* FinalPartyMP, const FCombatReport* Report, const TMap<int32, int32>& FinalPartyAmmo)
 {
     if ((GetWorld() && GetWorld()->GetNetMode() == NM_Client) || !CanMutateManagedRun() || Phase != ERunPhase::Combat || (Result != ECombatResult::Victory && Result != ECombatResult::Defeat))
     {
@@ -1151,6 +1151,18 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
                 return false;
             }
             if (Member->CurrentMP >= 0.0f) Member->CurrentMP = Entry.Value;
+        }
+    }
+    if (Save->TargetRun.IsTownRun())
+    {
+        for (const TPair<int32, int32>& Entry : FinalPartyAmmo)
+        {
+            FRunPartyMember* Member = Save->Party.FindByPredicate([&Entry](const FRunPartyMember& Candidate) { return Candidate.bCreated && Candidate.SlotIndex == Entry.Key; });
+            if (!Member || !RunEquipmentRules::SetEquippedAmmo(*Member, Entry.Value))
+            {
+                SaveError = FText::FromString(TEXT("전투 결과의 캐릭터 슬롯 또는 화살통 잔탄이 유효하지 않습니다. 기존 파티와 저장을 유지합니다."));
+                return false;
+            }
         }
     }
     for (const TPair<int32, TArray<FRunConsumableStack>>& Entry : FinalConsumables)
@@ -1406,22 +1418,17 @@ bool URunStateSubsystem::ContinueRun()
     }
     Save->Phase = RunProgressRules::GetContinuationPhase(*Route, Save->CompletedNodes.Num(), Save->EncounterProgress);
     const bool bEnteringTown = Save->Phase == ERunPhase::EncounterChoice && Save->EncounterProgress.IsTownVisit();
-    // Settle interest with the next town checkpoint, including a PvP loss survived with a life.
-    // 목숨을 써서 넘긴 PvP 패배도 다음 마을 도착 저장과 함께 이자를 정산합니다.
-    if (bEnteringTown && Save->CompletedNodes.Num() % 2 == 0)
+    if (bEnteringTown)
     {
+        const bool bHasSurvivor = Save->Party.ContainsByPredicate([](const FRunPartyMember& Member) { return Member.bCreated && Member.CurrentHP > 0.f; });
         for (FRunPartyMember& Member : Save->Party)
         {
-            if (Member.bCreated) Member.Gold += RunTownServices::GoldInterest(Member.Gold);
-        }
-    }
-    // Revive fallen members on town arrival, after survivors have received their combat rest.
-    // 생존자의 전투 휴식 회복이 끝난 뒤 마을에 도착할 때 사망한 파티원을 부활시킵니다.
-    if (bEnteringTown && Save->Party.ContainsByPredicate([](const FRunPartyMember& Member) { return Member.bCreated && Member.CurrentHP > 0.f; }))
-    {
-        for (FRunPartyMember& Member : Save->Party)
-        {
-            if (Member.bCreated && Member.CurrentHP == 0.f) Member.CurrentHP = 1.f;
+            if (!Member.bCreated) continue;
+            // Refill on every arrival, including a return to the same town after a quest. Only a new town pays interest.
+            // 퀘스트 후 같은 마을에 돌아올 때도 모든 화살통을 보충하고, 이자는 다음 마을에서만 지급합니다.
+            RunEquipmentRules::RefillQuivers(Member);
+            if (Save->CompletedNodes.Num() % 2 == 0) Member.Gold += RunTownServices::GoldInterest(Member.Gold);
+            if (bHasSurvivor && Member.CurrentHP == 0.f) Member.CurrentHP = 1.f;
         }
     }
     return CommitSaveCandidate(Save.Get(), SaveError);

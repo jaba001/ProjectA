@@ -91,6 +91,11 @@ struct PROJECTA_API FRunItemDefinition
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Combat")
     int32 AmmoCapacity = 0;
 
+    // A fresh or refilled copy has no missing arrows, including copies from older saves.
+    // 새로 얻거나 보충한 화살통과 이전 저장의 화살통은 소모량이 0입니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Combat")
+    int32 AmmoSpent = 0;
+
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Stats")
     FRunItemStatBonus Stats;
 

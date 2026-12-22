@@ -1149,7 +1149,9 @@ void AEncounterManager::FinishEncounter()
     }
     TMap<int32, float> FinalPartyHP;
     TMap<int32, float> FinalPartyMP;
+    TMap<int32, int32> FinalPartyAmmo;
     TMap<int32, TArray<FRunConsumableStack>> FinalConsumables;
+    const ACombatRoundCoordinator* Round = CombatManager ? CombatManager->GetRoundCoordinator() : nullptr;
     for (const TPair<int32, TObjectPtr<AUnitBase>>& Entry : PartyActors)
     {
         if (IsValid(Entry.Value) && Entry.Value->GetAttributeSet())
@@ -1162,14 +1164,18 @@ void AEncounterManager::FinishEncounter()
             FinalPartyHP.Add(Entry.Key, HP);
             if (Entry.Value->GetMaxMP() > 0) FinalPartyMP.Add(Entry.Key, static_cast<float>(Entry.Value->GetCurrentMP()));
             FinalConsumables.Add(Entry.Key, Entry.Value->Consumables);
+            if (IsValid(Round) && RunState->GetTargetRunState().IsTownRun())
+            {
+                const FCombatRoundUnitView* Unit = Round->GetView().Units.FindByPredicate([&Entry](const FCombatRoundUnitView& Candidate) { return Candidate.Unit == Entry.Value; });
+                if (Unit) FinalPartyAmmo.Add(Entry.Key, Unit->Ammo);
+            }
         }
     }
     // Publish the result only after its durable record succeeds; retry keeps the same pending result.
     // 결과 기록이 저장된 뒤 결과를 표시하며 재시도 동안 같은 대기 결과를 유지합니다.
     const ECombatResult Result = PendingResult;
-    const ACombatRoundCoordinator* Round = CombatManager ? CombatManager->GetRoundCoordinator() : nullptr;
     const FCombatReport* Report = IsValid(Round) ? &Round->GetCombatReport() : nullptr;
-    if (!RunState->CompleteEncounter(Result, FinalPartyHP, FinalConsumables, &FinalPartyMP, Report))
+    if (!RunState->CompleteEncounter(Result, FinalPartyHP, FinalConsumables, &FinalPartyMP, Report, FinalPartyAmmo))
     {
         FlowMessage = RunState->GetSaveError();
         OnFlowChanged.Broadcast();

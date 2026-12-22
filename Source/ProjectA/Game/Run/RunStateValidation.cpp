@@ -16,6 +16,7 @@
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Game/Run/RunTownServices.h"
 #include "Combat/Checkpoint/CombatCheckpointLibrary.h"
+#include "Combat/Round/CombatRoundTypes.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "DataAsset/RunEncounterPoolDataAsset.h"
 #include "DataAsset/TargetRunDefinitionDataAsset.h"
@@ -308,8 +309,24 @@ namespace
                     const int32 Index = ItemIndex.Find(Item);
                     if (!Save->ItemShopState.Catalog.IsValidIndex(Index)) return false;
                     const FRunItemDefinition& CatalogItem = Save->ItemShopState.Catalog[Index];
-                    if (!RunItemShopCatalog::IsSameBaseDefinition(CatalogItem, Item)) return false;
-                    if (FrozenWeaponRules ? !RunWeaponSkillRules::ValidateGeneratedCopy(Item, *FrozenWeaponRules, OutError) : !RunItemShopCatalog::IsSameDefinition(CatalogItem, Item)) return false;
+                    // Only owned quivers can differ from their frozen definition by a valid number of spent arrows.
+                    // 보유한 화살통만 용량 이내의 소모량을 확인한 뒤 고정된 원본과 비교합니다.
+                    TOptional<FRunItemDefinition> Refilled;
+                    if (Item.AmmoSpent != 0)
+                    {
+                        const int32 Capacity = RunEquipmentRules::GetQuiverCapacity(Item);
+                        if (!Save->TargetRun.IsTownRun()
+                            || Capacity >= CombatRoundRules::MaximumAmmo
+                            || !FMath::IsWithinInclusive(Item.AmmoSpent, 1, Capacity)) return false;
+                        Refilled.Emplace(Item).AmmoSpent = 0;
+                    }
+                    const FRunItemDefinition& Original = Refilled.IsSet() ? Refilled.GetValue() : Item;
+                    if (!RunItemShopCatalog::IsSameBaseDefinition(CatalogItem, Original)) return false;
+                    if (FrozenWeaponRules)
+                    {
+                        if (!RunWeaponSkillRules::ValidateGeneratedCopy(Item, *FrozenWeaponRules, OutError)) return false;
+                    }
+                    else if (!RunItemShopCatalog::IsSameDefinition(CatalogItem, Original)) return false;
                 }
                 if (bStarter || FrozenWeaponRules)
                 {

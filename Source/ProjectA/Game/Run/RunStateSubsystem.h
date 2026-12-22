@@ -145,7 +145,7 @@ public:
     // 전투 결과와 같은 저장 트랜잭션에서 파티의 최종 HP를 공개합니다.
     bool CompleteEncounter(ECombatResult Result, const TMap<int32, float>& FinalPartyHP);
     bool CompleteEncounter(ECombatResult Result, const TMap<int32, float>& FinalPartyHP, const TMap<int32, TArray<FRunConsumableStack>>& FinalConsumables,
-        const TMap<int32, float>* FinalPartyMP = nullptr, const FCombatReport* Report = nullptr);
+        const TMap<int32, float>* FinalPartyMP = nullptr, const FCombatReport* Report = nullptr, const TMap<int32, int32>& FinalPartyAmmo = {});
     bool AbortEncounter();
     bool ContinueRun();
     bool CanContinueAfterRewards() const;

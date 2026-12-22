@@ -198,7 +198,13 @@ bool RunItemShopCatalog::IsSupportedRarityTag(FGameplayTag Tag)
 
 bool RunItemShopCatalog::IsUngeneratedBase(const FRunItemDefinition& Item)
 {
-    return Item.GenerationVersion == 0 && !Item.ItemInstanceId.IsValid() && !Item.RarityTag.IsValid() && Item.GrantedSkills.IsEmpty() && Item.SkillBalanceVersion == 0 && Item.GrantedSkillBalances.IsEmpty();
+    return Item.GenerationVersion == 0
+        && Item.AmmoSpent == 0
+        && !Item.ItemInstanceId.IsValid()
+        && !Item.RarityTag.IsValid()
+        && Item.GrantedSkills.IsEmpty()
+        && Item.SkillBalanceVersion == 0
+        && Item.GrantedSkillBalances.IsEmpty();
 }
 
 bool RunItemShopCatalog::IsTopLevelGameObjectPath(const FSoftObjectPath& Path)

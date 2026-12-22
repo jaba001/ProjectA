@@ -34,7 +34,7 @@ void UInventoryWidget::RefreshDetails(const FRunPartyMember& Member, const FRunP
     {
         Reduction += Item.PhysicalReduction;
         Passives.Equip(Item.ItemTags);
-        if (Item.SlotTag == URunEquipmentCatalog::GetWeaponSlot(1)) Ammo = FMath::Clamp(Item.AmmoCapacity, 0, CombatRoundRules::MaximumAmmo);
+        if (Item.SlotTag == URunEquipmentCatalog::GetWeaponSlot(1)) Ammo = FMath::Clamp(Item.GetRemainingAmmo(), 0, CombatRoundRules::MaximumAmmo);
     }
     DetailMainDamage->SetText(HandDamage(Equipment, 0));
     DetailOffDamage->SetText(HandDamage(Equipment, 1));
