@@ -10,7 +10,7 @@
 3. [README](../README.md#빌드)의 빌드 명령으로 컴파일한 뒤 에디터를 연다. 참조 오류가 나면 2절의 "참조"가 0이 아닌 팩부터 확인한다.
 
 - Manny용 Paragon 애니메이션은 Git에서 `Content/User_JeHoon/Assets/ParagonAnimationsRetargetedToManny`로 복원한다. 원본 FBX 폴더(`Content/ParagonAnimationsRetargetedToManny`, 약 10GB)는 재임포트할 때만 필요하다.
-- 몬스터는 2절 표의 Paragon 원본 팩 14개에서 메시와 애니메이션을 직접 참조한다. Minions와 캐릭터 팩 13개를 모두 설치한다.
+- 몬스터는 2절 표의 Paragon 원본 팩 19개에서 메시와 애니메이션을 직접 참조한다. Minions와 캐릭터 팩 18개를 모두 설치한다.
 
 ## 2 외부 팩
 
@@ -76,6 +76,8 @@
 | AnimalVarietyPack | 494 | 8 | 1 | [ANIMAL VARIETY PACK](https://www.fab.com/listings/2dd7964c-a601-4264-a53d-465dcae1644c) |
 | CityofBrass_Enemies | 309 | 28 | 1 | [City of Brass: Enemies](https://www.fab.com/listings/396e34fb-2ac1-45f9-858b-836fdd3e3892) |
 | Demo | 53 | 0 | 0 | `Goblin` 팩의 공용 스켈레톤과 예제 |
+| Dark_Knight | 480 | 14 | 1 | |
+| FuturisticWarrior | 462 | 4 | 1 | |
 | ForestAnimalsPack | 520 | 28 | 1 | [FOREST ANIMALS PACK](https://www.fab.com/listings/7097a489-67e6-47f7-a85d-55ad2674277a) |
 | FourEvilDragonsHP | 150 | 16 | 1 | [Four Evil Dragons HP](https://www.fab.com/listings/d156922e-0e05-4251-baa7-ad0deb74fe12) |
 | FourEvilDragonsPBR | 313 | 17 | 1 | [Dragon for Boss Monster : PBR](https://www.fab.com/listings/6c4bd321-0263-44fe-a3d9-82599eeee12c) |
@@ -90,7 +92,9 @@
 | PackOfTreeEnts | 1106 | 16 | 1 | [Pack of Tree Ents](https://www.fab.com/listings/51547bf5-5b85-4c71-8b1c-0dd20a19c3f8) |
 | ParagonBoris | 1331 | 4 | 1 | [Paragon: Boris](https://www.fab.com/listings/2e32cbb8-b415-4c39-962f-a687c64263bd) |
 | ParagonCrunch | 2041 | 4 | 1 | [Paragon: Crunch](https://www.fab.com/listings/c23ee3a7-4a73-4a83-9061-30b682d269f8) |
+| ParagonFengMao | 2750 | 11 | 1 | Paragon: Feng Mao |
 | ParagonGRIMexe | 2078 | 5 | 1 | [Paragon: GRIM.exe](https://www.fab.com/listings/75578197-6f11-4839-8b9f-88009839e1eb) |
+| ParagonGreystone | 2161 | 13 | 1 | Paragon: Greystone |
 | ParagonGrux | 2967 | 5 | 1 | [Paragon: Grux](https://www.fab.com/listings/8c4bac2c-f7f7-4632-a644-47f4e104f5d8) |
 | ParagonHowitzer | 1997 | 6 | 2 | [Paragon: Howitzer](https://www.fab.com/listings/7397dd8d-2e47-4e68-9e9d-a10c6fa0a9c7) |
 | ParagonIggyScorch | 3357 | 5 | 1 | [Paragon: Iggy & Scorch](https://www.fab.com/listings/67570f6d-3290-4482-819d-b18853bd8307) |
@@ -101,7 +105,10 @@
 | ParagonRevenant | 1677 | 4 | 1 | [Paragon: Revenant](https://www.fab.com/listings/a5f05f30-d6bd-48b4-9b41-5f3012c7e95d) |
 | ParagonRiktor | 1472 | 5 | 1 | [Paragon: Riktor](https://www.fab.com/listings/edaa6546-f31e-4894-9ee9-0600829e0fff) |
 | ParagonSevarog | 1382 | 5 | 1 | [Paragon: Sevarog](https://www.fab.com/listings/a4882b5e-cfad-4830-a3dd-46a6c31a79b2) |
+| ParagonShinbi | 915 | 5 | 1 | Paragon: Shinbi |
+| ParagonSteel | 2171 | 15 | 1 | Paragon: Steel |
 | ParagonSunWukong | 2274 | 4 | 1 | [Paragon: Wukong](https://www.fab.com/listings/27054d0c-c26e-4fe3-b6f9-fa778dfcb8b6) |
+| ParagonTerra | 1979 | 9 | 1 | Paragon: Terra |
 | QuadrapedCreatures | 566 | 16 | 1 | [Quadruped Fantasy Creatures](https://www.fab.com/listings/52d686b6-1180-4f26-901f-ce3c69a14767) |
 | RadicalMike | 111 | 7 | 2 | [Radical Robots - Mike the Customizable Robot](https://www.fab.com/listings/c366c6f1-a0af-4083-8d16-0a08ead490c7) |
 | Reptile | 71 | 5 | 1 | [Reptile](https://www.fab.com/listings/c9e334bc-3453-425a-a556-a9de07f5d4cf) |

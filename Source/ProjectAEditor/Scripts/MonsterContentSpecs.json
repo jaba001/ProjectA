@@ -7491,6 +7491,685 @@
       "capsule_radius": 85,
       "capsule_half_height": 140,
       "material": null
+    },
+    {
+      "id": "SwordShielder",
+      "name": "검방패 그레이스톤",
+      "source_pack": "Paragon: Greystone",
+      "mesh": "/Game/ParagonGreystone/Characters/Heroes/Greystone/Meshes/Greystone",
+      "output": "/Game/User_JeHoon/Assets/ParagonGreystone/Characters/Heroes/Greystone/Blueprints",
+      "locomotion": [
+        "/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Idle",
+        "/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Jog_Fwd",
+        "/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Jog_Fwd"
+      ],
+      "attack": "/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Attack_PrimaryA",
+      "retarget": false,
+      "capsule_radius": 42,
+      "capsule_half_height": 98,
+      "windup": 0.42,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonGreystone/Characters/Heroes/Greystone/Animations",
+      "skill_name": "대검 내려 베기",
+      "skill_description": "대검을 머리 위로 들어 올렸다가 앞으로 내디디며 적을 벱니다.",
+      "portrait": {
+        "zoom": 1.0,
+        "center_x": 0.39,
+        "center_y": 0.47
+      },
+      "generate_physics": true,
+      "min_bone_size": 12.0,
+      "height_cm": 205
+    },
+    {
+      "id": "SwordShielderDragon",
+      "name": "용군주 그레이스톤",
+      "source_pack": "Paragon: Greystone",
+      "mesh": "/Game/ParagonGreystone/Characters/Heroes/Greystone/Skins/Dragonlord/Meshes/Greystone_Dragonlord",
+      "output": "/Game/User_JeHoon/Assets/ParagonGreystone/Characters/Heroes/Greystone/Blueprints",
+      "locomotion": [
+        "/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Idle",
+        "/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Jog_Fwd",
+        "/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Jog_Fwd"
+      ],
+      "attack": "/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Attack_PrimaryA",
+      "retarget": false,
+      "capsule_radius": 42,
+      "capsule_half_height": 98,
+      "windup": 0.42,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonGreystone/Characters/Heroes/Greystone/Animations",
+      "skill_name": "대검 내려 베기",
+      "skill_description": "대검을 머리 위로 들어 올렸다가 앞으로 내디디며 적을 벱니다.",
+      "portrait": {
+        "zoom": 1.0,
+        "center_x": 0.39,
+        "center_y": 0.47
+      },
+      "generate_physics": true,
+      "min_bone_size": 12.0,
+      "height_cm": 205,
+      "share_animation": "SwordShielder",
+      "scale": 0.9951
+    },
+    {
+      "id": "SwordShielderNova",
+      "name": "노바본 그레이스톤",
+      "source_pack": "Paragon: Greystone",
+      "mesh": "/Game/ParagonGreystone/Characters/Heroes/Greystone/Skins/Novaborn/Meshes/Greystone_Novaborn",
+      "output": "/Game/User_JeHoon/Assets/ParagonGreystone/Characters/Heroes/Greystone/Blueprints",
+      "locomotion": [
+        "/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Idle",
+        "/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Jog_Fwd",
+        "/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Jog_Fwd"
+      ],
+      "attack": "/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Attack_PrimaryA",
+      "retarget": false,
+      "capsule_radius": 42,
+      "capsule_half_height": 98,
+      "windup": 0.42,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonGreystone/Characters/Heroes/Greystone/Animations",
+      "skill_name": "대검 내려 베기",
+      "skill_description": "대검을 머리 위로 들어 올렸다가 앞으로 내디디며 적을 벱니다.",
+      "portrait": {
+        "zoom": 1.0,
+        "center_x": 0.39,
+        "center_y": 0.47,
+        "exposure": 10.6
+      },
+      "generate_physics": true,
+      "min_bone_size": 12.0,
+      "height_cm": 205,
+      "share_animation": "SwordShielder",
+      "scale": 0.9951
+    },
+    {
+      "id": "SwordShielderTough",
+      "name": "역전의 그레이스톤",
+      "source_pack": "Paragon: Greystone",
+      "mesh": "/Game/ParagonGreystone/Characters/Heroes/Greystone/Skins/Tough/Meshes/Greystone_Tough",
+      "output": "/Game/User_JeHoon/Assets/ParagonGreystone/Characters/Heroes/Greystone/Blueprints",
+      "locomotion": [
+        "/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Idle",
+        "/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Jog_Fwd",
+        "/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Jog_Fwd"
+      ],
+      "attack": "/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Attack_PrimaryA",
+      "retarget": false,
+      "capsule_radius": 42,
+      "capsule_half_height": 98,
+      "windup": 0.42,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonGreystone/Characters/Heroes/Greystone/Animations",
+      "skill_name": "대검 내려 베기",
+      "skill_description": "대검을 머리 위로 들어 올렸다가 앞으로 내디디며 적을 벱니다.",
+      "portrait": {
+        "zoom": 1.0,
+        "center_x": 0.39,
+        "center_y": 0.47
+      },
+      "generate_physics": true,
+      "min_bone_size": 12.0,
+      "height_cm": 205,
+      "share_animation": "SwordShielder",
+      "scale": 0.9951
+    },
+    {
+      "id": "SwordShielderTiger",
+      "name": "백호 그레이스톤",
+      "source_pack": "Paragon: Greystone",
+      "mesh": "/Game/ParagonGreystone/Characters/Heroes/Greystone/Skins/WhiteTiger/Meshes/Greystone_WhiteTiger",
+      "output": "/Game/User_JeHoon/Assets/ParagonGreystone/Characters/Heroes/Greystone/Blueprints",
+      "locomotion": [
+        "/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Idle",
+        "/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Jog_Fwd",
+        "/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Jog_Fwd"
+      ],
+      "attack": "/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Attack_PrimaryA",
+      "retarget": false,
+      "capsule_radius": 42,
+      "capsule_half_height": 98,
+      "windup": 0.42,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonGreystone/Characters/Heroes/Greystone/Animations",
+      "skill_name": "대검 내려 베기",
+      "skill_description": "대검을 머리 위로 들어 올렸다가 앞으로 내디디며 적을 벱니다.",
+      "portrait": {
+        "zoom": 1.0,
+        "center_x": 0.39,
+        "center_y": 0.47
+      },
+      "generate_physics": true,
+      "min_bone_size": 12.0,
+      "height_cm": 205,
+      "share_animation": "SwordShielder",
+      "scale": 0.9951
+    },
+    {
+      "id": "IronTackler",
+      "name": "강철 돌격수 스틸",
+      "source_pack": "Paragon: Steel",
+      "mesh": "/Game/ParagonSteel/Characters/Heroes/Steel/Meshes/Steel",
+      "output": "/Game/User_JeHoon/Assets/ParagonSteel/Characters/Heroes/Steel/Blueprints",
+      "locomotion": [
+        "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Idle",
+        "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Sprint_TravelMode_60fps",
+        "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Sprint_TravelMode_60fps"
+      ],
+      "attack": "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Attack_GuardBreak_A",
+      "retarget": false,
+      "capsule_radius": 55,
+      "capsule_half_height": 105,
+      "windup": 0.52,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonSteel/Characters/Heroes/Steel/Animations",
+      "skill_name": "방어 부수기",
+      "skill_description": "두 팔을 치켜들며 몸을 띄운 뒤 묵직한 발차기로 적을 밀어 찹니다.",
+      "portrait": {
+        "zoom": 1.4,
+        "center_x": 0.556,
+        "center_y": 0.7
+      },
+      "generate_physics": true,
+      "min_bone_size": 12.0,
+      "height_cm": 320
+    },
+    {
+      "id": "IronTacklerAegis",
+      "name": "이지스 스틸",
+      "source_pack": "Paragon: Steel",
+      "mesh": "/Game/ParagonSteel/Characters/Heroes/Steel/Skins/Aegis/Meshes/Steel_Aegis",
+      "output": "/Game/User_JeHoon/Assets/ParagonSteel/Characters/Heroes/Steel/Blueprints",
+      "locomotion": [
+        "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Idle",
+        "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Sprint_TravelMode_60fps",
+        "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Sprint_TravelMode_60fps"
+      ],
+      "attack": "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Attack_GuardBreak_A",
+      "retarget": false,
+      "capsule_radius": 55,
+      "capsule_half_height": 105,
+      "windup": 0.52,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonSteel/Characters/Heroes/Steel/Animations",
+      "skill_name": "방어 부수기",
+      "skill_description": "두 팔을 치켜들며 몸을 띄운 뒤 묵직한 발차기로 적을 밀어 찹니다.",
+      "portrait": {
+        "zoom": 1.4,
+        "center_x": 0.556,
+        "center_y": 0.7
+      },
+      "generate_physics": true,
+      "min_bone_size": 12.0,
+      "height_cm": 320,
+      "share_animation": "IronTackler",
+      "scale": 0.9014
+    },
+    {
+      "id": "IronTacklerCarbon",
+      "name": "검은 탄소 스틸",
+      "source_pack": "Paragon: Steel",
+      "mesh": "/Game/ParagonSteel/Characters/Heroes/Steel/Skins/BlackCarbon/Meshes/Steel_BlackCarbon",
+      "output": "/Game/User_JeHoon/Assets/ParagonSteel/Characters/Heroes/Steel/Blueprints",
+      "locomotion": [
+        "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Idle",
+        "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Sprint_TravelMode_60fps",
+        "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Sprint_TravelMode_60fps"
+      ],
+      "attack": "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Attack_GuardBreak_A",
+      "retarget": false,
+      "capsule_radius": 55,
+      "capsule_half_height": 105,
+      "windup": 0.52,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonSteel/Characters/Heroes/Steel/Animations",
+      "skill_name": "방어 부수기",
+      "skill_description": "두 팔을 치켜들며 몸을 띄운 뒤 묵직한 발차기로 적을 밀어 찹니다.",
+      "portrait": {
+        "zoom": 1.4,
+        "center_x": 0.556,
+        "center_y": 0.7,
+        "exposure": 10.6
+      },
+      "generate_physics": true,
+      "min_bone_size": 12.0,
+      "height_cm": 320,
+      "share_animation": "IronTackler",
+      "scale": 0.9014
+    },
+    {
+      "id": "IronTacklerCobalt",
+      "name": "코발트 스틸",
+      "source_pack": "Paragon: Steel",
+      "mesh": "/Game/ParagonSteel/Characters/Heroes/Steel/Skins/Cobalt/Meshes/Steel_Cobalt",
+      "output": "/Game/User_JeHoon/Assets/ParagonSteel/Characters/Heroes/Steel/Blueprints",
+      "locomotion": [
+        "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Idle",
+        "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Sprint_TravelMode_60fps",
+        "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Sprint_TravelMode_60fps"
+      ],
+      "attack": "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Attack_GuardBreak_A",
+      "retarget": false,
+      "capsule_radius": 55,
+      "capsule_half_height": 105,
+      "windup": 0.52,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonSteel/Characters/Heroes/Steel/Animations",
+      "skill_name": "방어 부수기",
+      "skill_description": "두 팔을 치켜들며 몸을 띄운 뒤 묵직한 발차기로 적을 밀어 찹니다.",
+      "portrait": {
+        "zoom": 1.4,
+        "center_x": 0.556,
+        "center_y": 0.7
+      },
+      "generate_physics": true,
+      "min_bone_size": 12.0,
+      "height_cm": 320,
+      "share_animation": "IronTackler",
+      "scale": 0.9014
+    },
+    {
+      "id": "IronTacklerDiesel",
+      "name": "디젤 스틸",
+      "source_pack": "Paragon: Steel",
+      "mesh": "/Game/ParagonSteel/Characters/Heroes/Steel/Skins/Diesel/Meshes/Steel_Diesel",
+      "output": "/Game/User_JeHoon/Assets/ParagonSteel/Characters/Heroes/Steel/Blueprints",
+      "locomotion": [
+        "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Idle",
+        "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Sprint_TravelMode_60fps",
+        "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Sprint_TravelMode_60fps"
+      ],
+      "attack": "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Attack_GuardBreak_A",
+      "retarget": false,
+      "capsule_radius": 55,
+      "capsule_half_height": 105,
+      "windup": 0.52,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonSteel/Characters/Heroes/Steel/Animations",
+      "skill_name": "방어 부수기",
+      "skill_description": "두 팔을 치켜들며 몸을 띄운 뒤 묵직한 발차기로 적을 밀어 찹니다.",
+      "portrait": {
+        "zoom": 1.4,
+        "center_x": 0.556,
+        "center_y": 0.7,
+        "exposure": 10.6
+      },
+      "generate_physics": true,
+      "min_bone_size": 12.0,
+      "height_cm": 320,
+      "share_animation": "IronTackler",
+      "scale": 0.9014
+    },
+    {
+      "id": "IronTacklerDoom",
+      "name": "종말의 스틸",
+      "source_pack": "Paragon: Steel",
+      "mesh": "/Game/ParagonSteel/Characters/Heroes/Steel/Skins/Doomsday/Meshes/Steel_Doomsday",
+      "output": "/Game/User_JeHoon/Assets/ParagonSteel/Characters/Heroes/Steel/Blueprints",
+      "locomotion": [
+        "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Idle",
+        "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Sprint_TravelMode_60fps",
+        "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Sprint_TravelMode_60fps"
+      ],
+      "attack": "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Attack_GuardBreak_A",
+      "retarget": false,
+      "capsule_radius": 55,
+      "capsule_half_height": 105,
+      "windup": 0.52,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonSteel/Characters/Heroes/Steel/Animations",
+      "skill_name": "방어 부수기",
+      "skill_description": "두 팔을 치켜들며 몸을 띄운 뒤 묵직한 발차기로 적을 밀어 찹니다.",
+      "portrait": {
+        "zoom": 1.25,
+        "center_x": 0.556,
+        "center_y": 0.67
+      },
+      "generate_physics": true,
+      "min_bone_size": 12.0,
+      "height_cm": 320,
+      "share_animation": "IronTackler",
+      "scale": 0.9014
+    },
+    {
+      "id": "GlaiveMonk",
+      "name": "언월도 펭마오",
+      "source_pack": "Paragon: FengMao",
+      "mesh": "/Game/ParagonFengMao/Characters/Heroes/FengMao/Meshes/FengMao_GDC",
+      "output": "/Game/User_JeHoon/Assets/ParagonFengMao/Characters/Heroes/FengMao/Blueprints",
+      "locomotion": [
+        "/Game/ParagonFengMao/Characters/Heroes/FengMao/Animations/Idle",
+        "/Game/ParagonFengMao/Characters/Heroes/FengMao/Animations/Walk_Fwd",
+        "/Game/ParagonFengMao/Characters/Heroes/FengMao/Animations/Jog_Fwd"
+      ],
+      "attack": "/Game/ParagonFengMao/Characters/Heroes/FengMao/Animations/Melee_A",
+      "retarget": false,
+      "capsule_radius": 40,
+      "capsule_half_height": 98,
+      "windup": 0.37,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonFengMao/Characters/Heroes/FengMao/Animations",
+      "skill_name": "언월도 올려 베기",
+      "skill_description": "몸을 낮췄다가 긴 언월도를 크게 올려 적을 벱니다.",
+      "portrait": {
+        "zoom": 0.9,
+        "center_x": 0.36,
+        "center_y": 0.55
+      },
+      "generate_physics": true,
+      "min_bone_size": 12.0,
+      "height_cm": 205
+    },
+    {
+      "id": "GlaiveMonkFire",
+      "name": "내면의 불꽃 펭마오",
+      "source_pack": "Paragon: FengMao",
+      "mesh": "/Game/ParagonFengMao/Characters/Heroes/FengMao/Skins/Tier_1/InnerFire/Meshes/FengMaoInnerFire",
+      "output": "/Game/User_JeHoon/Assets/ParagonFengMao/Characters/Heroes/FengMao/Blueprints",
+      "locomotion": [
+        "/Game/ParagonFengMao/Characters/Heroes/FengMao/Animations/Idle",
+        "/Game/ParagonFengMao/Characters/Heroes/FengMao/Animations/Walk_Fwd",
+        "/Game/ParagonFengMao/Characters/Heroes/FengMao/Animations/Jog_Fwd"
+      ],
+      "attack": "/Game/ParagonFengMao/Characters/Heroes/FengMao/Animations/Melee_A",
+      "retarget": false,
+      "capsule_radius": 40,
+      "capsule_half_height": 98,
+      "windup": 0.37,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonFengMao/Characters/Heroes/FengMao/Animations",
+      "skill_name": "언월도 올려 베기",
+      "skill_description": "몸을 낮췄다가 긴 언월도를 크게 올려 적을 벱니다.",
+      "portrait": {
+        "zoom": 0.9,
+        "center_x": 0.36,
+        "center_y": 0.55
+      },
+      "generate_physics": true,
+      "min_bone_size": 12.0,
+      "height_cm": 205,
+      "share_animation": "GlaiveMonk",
+      "scale": 0.9535
+    },
+    {
+      "id": "GlaiveMonkWinter",
+      "name": "겨울 펭마오",
+      "source_pack": "Paragon: FengMao",
+      "mesh": "/Game/ParagonFengMao/Characters/Heroes/FengMao/Skins/Tier_1/Winter2016/Meshes/FengMaoWinter",
+      "output": "/Game/User_JeHoon/Assets/ParagonFengMao/Characters/Heroes/FengMao/Blueprints",
+      "locomotion": [
+        "/Game/ParagonFengMao/Characters/Heroes/FengMao/Animations/Idle",
+        "/Game/ParagonFengMao/Characters/Heroes/FengMao/Animations/Walk_Fwd",
+        "/Game/ParagonFengMao/Characters/Heroes/FengMao/Animations/Jog_Fwd"
+      ],
+      "attack": "/Game/ParagonFengMao/Characters/Heroes/FengMao/Animations/Melee_A",
+      "retarget": false,
+      "capsule_radius": 40,
+      "capsule_half_height": 98,
+      "windup": 0.37,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonFengMao/Characters/Heroes/FengMao/Animations",
+      "skill_name": "언월도 올려 베기",
+      "skill_description": "몸을 낮췄다가 긴 언월도를 크게 올려 적을 벱니다.",
+      "portrait": {
+        "zoom": 0.9,
+        "center_x": 0.36,
+        "center_y": 0.55
+      },
+      "generate_physics": true,
+      "min_bone_size": 12.0,
+      "height_cm": 205,
+      "share_animation": "GlaiveMonk",
+      "scale": 0.9535
+    },
+    {
+      "id": "GlaiveMonkGuard",
+      "name": "근위대 펭마오",
+      "source_pack": "Paragon: FengMao",
+      "mesh": "/Game/ParagonFengMao/Characters/Heroes/FengMao/Skins/Tier_2/RoyalGuard/Meshes/RoyalGuard",
+      "output": "/Game/User_JeHoon/Assets/ParagonFengMao/Characters/Heroes/FengMao/Blueprints",
+      "locomotion": [
+        "/Game/ParagonFengMao/Characters/Heroes/FengMao/Animations/Idle",
+        "/Game/ParagonFengMao/Characters/Heroes/FengMao/Animations/Walk_Fwd",
+        "/Game/ParagonFengMao/Characters/Heroes/FengMao/Animations/Jog_Fwd"
+      ],
+      "attack": "/Game/ParagonFengMao/Characters/Heroes/FengMao/Animations/Melee_A",
+      "retarget": false,
+      "capsule_radius": 40,
+      "capsule_half_height": 98,
+      "windup": 0.37,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonFengMao/Characters/Heroes/FengMao/Animations",
+      "skill_name": "언월도 올려 베기",
+      "skill_description": "몸을 낮췄다가 긴 언월도를 크게 올려 적을 벱니다.",
+      "portrait": {
+        "zoom": 0.9,
+        "center_x": 0.36,
+        "center_y": 0.55
+      },
+      "generate_physics": true,
+      "min_bone_size": 12.0,
+      "height_cm": 205,
+      "share_animation": "GlaiveMonk",
+      "scale": 0.9535
+    },
+    {
+      "id": "BulwarkAxe",
+      "name": "큰방패 테라",
+      "source_pack": "Paragon: Terra",
+      "mesh": "/Game/ParagonTerra/Characters/Heroes/Terra/Meshes/Terra",
+      "output": "/Game/User_JeHoon/Assets/ParagonTerra/Characters/Heroes/Terra/Blueprints",
+      "locomotion": [
+        "/Game/ParagonTerra/Characters/Heroes/Terra/Animations/Idle",
+        "/Game/ParagonTerra/Characters/Heroes/Terra/Animations/Jog_Fwd",
+        "/Game/ParagonTerra/Characters/Heroes/Terra/Animations/Jog_Fwd"
+      ],
+      "attack": "/Game/ParagonTerra/Characters/Heroes/Terra/Animations/Primary_Melee_A_slow",
+      "retarget": false,
+      "capsule_radius": 45,
+      "capsule_half_height": 103,
+      "windup": 0.5,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonTerra/Characters/Heroes/Terra/Animations",
+      "skill_name": "전투 도끼 휘두르기",
+      "skill_description": "큰 방패로 몸을 가린 채 전투 도끼를 옆으로 휘둘러 적을 벱니다.",
+      "portrait": {
+        "zoom": 1.1,
+        "center_x": 0.53,
+        "center_y": 0.58
+      },
+      "generate_physics": true,
+      "min_bone_size": 12.0,
+      "height_cm": 240
+    },
+    {
+      "id": "BulwarkAxeGryphon",
+      "name": "그리폰 기사 테라",
+      "source_pack": "Paragon: Terra",
+      "mesh": "/Game/ParagonTerra/Characters/Heroes/Terra/Skins/GryphonKnight/Meshes/Terra_GryphonKnight",
+      "output": "/Game/User_JeHoon/Assets/ParagonTerra/Characters/Heroes/Terra/Blueprints",
+      "locomotion": [
+        "/Game/ParagonTerra/Characters/Heroes/Terra/Animations/Idle",
+        "/Game/ParagonTerra/Characters/Heroes/Terra/Animations/Jog_Fwd",
+        "/Game/ParagonTerra/Characters/Heroes/Terra/Animations/Jog_Fwd"
+      ],
+      "attack": "/Game/ParagonTerra/Characters/Heroes/Terra/Animations/Primary_Melee_A_slow",
+      "retarget": false,
+      "capsule_radius": 45,
+      "capsule_half_height": 103,
+      "windup": 0.5,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonTerra/Characters/Heroes/Terra/Animations",
+      "skill_name": "전투 도끼 휘두르기",
+      "skill_description": "큰 방패로 몸을 가린 채 전투 도끼를 옆으로 휘둘러 적을 벱니다.",
+      "portrait": {
+        "zoom": 1.1,
+        "center_x": 0.53,
+        "center_y": 0.58
+      },
+      "generate_physics": true,
+      "min_bone_size": 12.0,
+      "height_cm": 240,
+      "share_animation": "BulwarkAxe",
+      "scale": 0.9639
+    },
+    {
+      "id": "BulwarkAxeForge",
+      "name": "산맥 대장간 테라",
+      "source_pack": "Paragon: Terra",
+      "mesh": "/Game/ParagonTerra/Characters/Heroes/Terra/Skins/MountainForge/Meshes/Terra_MountainForge",
+      "output": "/Game/User_JeHoon/Assets/ParagonTerra/Characters/Heroes/Terra/Blueprints",
+      "locomotion": [
+        "/Game/ParagonTerra/Characters/Heroes/Terra/Animations/Idle",
+        "/Game/ParagonTerra/Characters/Heroes/Terra/Animations/Jog_Fwd",
+        "/Game/ParagonTerra/Characters/Heroes/Terra/Animations/Jog_Fwd"
+      ],
+      "attack": "/Game/ParagonTerra/Characters/Heroes/Terra/Animations/Primary_Melee_A_slow",
+      "retarget": false,
+      "capsule_radius": 45,
+      "capsule_half_height": 103,
+      "windup": 0.5,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonTerra/Characters/Heroes/Terra/Animations",
+      "skill_name": "전투 도끼 휘두르기",
+      "skill_description": "큰 방패로 몸을 가린 채 전투 도끼를 옆으로 휘둘러 적을 벱니다.",
+      "portrait": {
+        "zoom": 1.1,
+        "center_x": 0.53,
+        "center_y": 0.58
+      },
+      "generate_physics": true,
+      "min_bone_size": 12.0,
+      "height_cm": 240,
+      "share_animation": "BulwarkAxe",
+      "scale": 0.9639
+    },
+    {
+      "id": "DarkKnightF",
+      "name": "암흑 여기사",
+      "source_pack": "Dark Knight",
+      "mesh": "/Game/Dark_Knight/Dark_Knight_Female/Meshes/SKM_DKF_Full_With_Sword",
+      "output": "/Game/User_JeHoon/Assets/Dark_Knight/Dark_Knight_Female/Blueprints",
+      "locomotion": [
+        "/Game/Dark_Knight/Dark_Knight_Female/Animations/Anim_DKF_Idle_Alert",
+        "/Game/Dark_Knight/Dark_Knight_Female/Animations/Anim_DKF_Walk_Alert_Fwd",
+        "/Game/Dark_Knight/Dark_Knight_Female/Animations/Anim_DKF_Run_Alert_Fwd"
+      ],
+      "attack": "/Game/Dark_Knight/Dark_Knight_Female/Animations/Anim_DKF_Attack_01",
+      "retarget": false,
+      "capsule_radius": 40,
+      "capsule_half_height": 95,
+      "windup": 0.64,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/Dark_Knight/Dark_Knight_Female/Animations",
+      "skill_name": "암흑검 베기",
+      "skill_description": "검을 어깨 위로 치켜든 뒤 크게 내디디며 적을 벱니다.",
+      "portrait": {
+        "zoom": 1.1,
+        "center_x": 0.42,
+        "center_y": 0.44,
+        "exposure": 11.5
+      },
+      "scale": 1.0,
+      "ground_at_origin": true,
+      "in_place": {
+        "Anim_DKF_Walk_Alert_Fwd": "root",
+        "Anim_DKF_Run_Alert_Fwd": "root",
+        "Anim_DKF_Attack_01": "root"
+      }
+    },
+    {
+      "id": "DarkKnightM",
+      "name": "암흑 기사",
+      "source_pack": "Dark Knight",
+      "mesh": "/Game/Dark_Knight/Dark_Knight_Male/Meshes/SKM_DKM_Full_With_Sword",
+      "output": "/Game/User_JeHoon/Assets/Dark_Knight/Dark_Knight_Male/Blueprints",
+      "locomotion": [
+        "/Game/Dark_Knight/Dark_Knight_Male/Animations/Anim_DKM_Idle_Alert",
+        "/Game/Dark_Knight/Dark_Knight_Male/Animations/Anim_DKM_Walk_Alert_Fwd",
+        "/Game/Dark_Knight/Dark_Knight_Male/Animations/Anim_DKM_Run_Alert_Fwd"
+      ],
+      "attack": "/Game/Dark_Knight/Dark_Knight_Male/Animations/Anim_DKM_Attack_01",
+      "retarget": false,
+      "capsule_radius": 40,
+      "capsule_half_height": 95,
+      "windup": 0.64,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/Dark_Knight/Dark_Knight_Male/Animations",
+      "skill_name": "암흑검 베기",
+      "skill_description": "검을 어깨 위로 치켜든 뒤 크게 내디디며 적을 벱니다.",
+      "portrait": {
+        "zoom": 1.1,
+        "center_x": 0.42,
+        "center_y": 0.44,
+        "exposure": 11.5
+      },
+      "scale": 1.0,
+      "ground_at_origin": true,
+      "in_place": {
+        "Anim_DKM_Walk_Alert_Fwd": "root",
+        "Anim_DKM_Run_Alert_Fwd": "root",
+        "Anim_DKM_Attack_01": "root"
+      }
+    },
+    {
+      "id": "GunArmCyborg",
+      "name": "포신팔 사이보그",
+      "source_pack": "Futuristic Warrior",
+      "mesh": "/Game/FuturisticWarrior/Mesh/SK_FuturisticWarrior",
+      "output": "/Game/User_JeHoon/Assets/FuturisticWarrior/Blueprints",
+      "locomotion": [
+        "/Game/FuturisticWarrior/Animation/Anim_FuturisticWarrior_Idle",
+        "/Game/FuturisticWarrior/Animation/Anim_FuturisticWarrior_walk",
+        "/Game/FuturisticWarrior/Animation/Anim_FuturisticWarrior_run"
+      ],
+      "attack": "/Game/FuturisticWarrior/Animation/Anim_FuturisticWarrior_punch1",
+      "retarget": false,
+      "capsule_radius": 45,
+      "capsule_half_height": 98,
+      "windup": 0.72,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/FuturisticWarrior/Animations",
+      "skill_name": "포신 주먹",
+      "skill_description": "몸을 틀어 힘을 모은 뒤 포신을 단 기계 팔로 적을 때립니다.",
+      "portrait": {
+        "zoom": 1.0,
+        "center_x": 0.51,
+        "center_y": 0.5
+      },
+      "height_cm": 205
+    },
+    {
+      "id": "SpiritWolf",
+      "name": "신비의 영혼 늑대",
+      "source_pack": "Paragon: Shinbi",
+      "mesh": "/Game/ParagonShinbi/Characters/Heroes/Shinbi/Shinbi_Wolf/Meshes/Shinbi_Wolf",
+      "output": "/Game/User_JeHoon/Assets/ParagonShinbi/Characters/Heroes/Shinbi/Shinbi_Wolf/Blueprints",
+      "locomotion": [
+        "/Game/ParagonShinbi/Characters/Heroes/Shinbi/Shinbi_Wolf/Animations/Idle",
+        "/Game/ParagonShinbi/Characters/Heroes/Shinbi/Shinbi_Wolf/Animations/Temp_Wolf_Run",
+        "/Game/ParagonShinbi/Characters/Heroes/Shinbi/Shinbi_Wolf/Animations/Temp_Wolf_Run"
+      ],
+      "attack": "/Game/ParagonShinbi/Characters/Heroes/Shinbi/Shinbi_Wolf/Animations/Temp_Wolf_Attack",
+      "retarget": false,
+      "capsule_radius": 40,
+      "capsule_half_height": 60,
+      "windup": 0.66,
+      "blend_out": 0.1,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonShinbi/Characters/Heroes/Shinbi/Shinbi_Wolf/Animations",
+      "skill_name": "영혼 물어뜯기",
+      "skill_description": "푸른 빛을 흘리며 내달리다가 뛰어올라 적을 물어뜯습니다.",
+      "portrait": {
+        "zoom": 1.2,
+        "center_x": 0.61,
+        "center_y": 0.67
+      },
+      "in_place": {
+        "Temp_Wolf_Attack": "j_root"
+      },
+      "height_cm": 118
     }
   ]
 }
