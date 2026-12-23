@@ -7460,6 +7460,37 @@
       ],
       "share_animation": "PeltHunter",
       "scale": 1.0
+    },
+    {
+      "id": "Ashscale",
+      "name": "잿불비늘",
+      "source_pack": "잿불비늘",
+      "mesh": "/Game/User_JeHoon/Assets/Ashscale/SK_Ashscale",
+      "output": "/Game/User_JeHoon/Assets/Ashscale/Blueprints",
+      "animation_output": "/Game/User_JeHoon/Assets/Ashscale/Animations",
+      "locomotion": [
+        "/Game/User_JeHoon/Assets/Ashscale/Animations/A_Ashscale_Idle",
+        "/Game/User_JeHoon/Assets/Ashscale/Animations/A_Ashscale_Walk",
+        "/Game/User_JeHoon/Assets/Ashscale/Animations/A_Ashscale_Run"
+      ],
+      "attack": "/Game/User_JeHoon/Assets/Ashscale/Animations/A_Ashscale_Bite",
+      "skill_name": "잿불 송곳니",
+      "skill_description": "목을 뒤로 젖혔다가 앞으로 뻗어 적을 물어뜯습니다.",
+      "windup": 0.73,
+      "magic": {
+        "skill_name": "잿불 숨결",
+        "skill_description": "숨을 들이마신 뒤 전방의 땅을 일직선으로 불태웁니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_Line_Lava",
+        "sequence": "/Game/User_JeHoon/Assets/Ashscale/Animations/A_Ashscale_Breath",
+        "windup": 1.05,
+        "mp_cost": 1
+      },
+      "retarget": false,
+      "scale": 0.65,
+      "yaw": 0.0,
+      "capsule_radius": 85,
+      "capsule_half_height": 140,
+      "material": null
     }
   ]
 }
