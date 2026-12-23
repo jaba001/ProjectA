@@ -626,6 +626,15 @@
         "zoom": 0.83,
         "center_x": 0.5352,
         "center_y": 0.5
+      },
+      "magic": {
+        "skill_name": "뿔 올려치기",
+        "skill_description": "고개를 치켜올려 뿔로 적을 들이받습니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/BPDA_DefaulatAttack",
+        "sequence": "/Game/StylizedCreaturesBundle/Animations/Goat/A_Goat_Combat_Unarmed_Attack_Special",
+        "windup": 0.28,
+        "motion_speed": 1,
+        "mp_cost": 1
       }
     },
     {
@@ -1064,7 +1073,16 @@
       "capsule_half_height": 70,
       "windup": 0.3,
       "material": "/Game/StylizedCreaturesBundle/Materials/Instances/Cow/MI_Cow_Br",
-      "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/Cow"
+      "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/Cow",
+      "magic": {
+        "skill_name": "황소 뿔치기",
+        "skill_description": "머리를 뒤로 젖힌 뒤 양 뿔로 적을 내리칩니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/BPDA_DefaulatAttack",
+        "sequence": "/Game/StylizedCreaturesBundle/Animations/Cow/A_Cow_Combat_Unarmed_AttackSpecial",
+        "windup": 0.74,
+        "motion_speed": 1.3,
+        "mp_cost": 1
+      }
     },
     {
       "id": "Sheep",
@@ -1979,7 +1997,19 @@
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/LittleDragons/Animations/Common",
       "skill_name": "아기용의 깨물기",
-      "skill_description": "고개를 틀어 적을 깨뭅니다."
+      "skill_description": "고개를 틀어 적을 깨뭅니다.",
+      "magic": {
+        "skill_name": "아기용의 불숨",
+        "skill_description": "입에서 불길을 뿜어 전방을 태웁니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_Line_Lava",
+        "sequence": "/Game/LittleDragons/Animations/Common/LD_C_FireBreath",
+        "windup": 0.22,
+        "motion_speed": 1,
+        "mp_cost": 1,
+        "cast_origin": "Jaw",
+        "vfx": "/Game/ParagonIggyScorch/FX/Particles/IggyScorch/Abilities/Turret/FX/P_IggyScorch_Turret_Flamethrower",
+        "vfx_scale": 0.65
+      }
     },
     {
       "id": "Kraken",
@@ -2086,7 +2116,18 @@
       "skill_name": "중갑 앞발",
       "skill_description": "몸을 일으켜 무거운 앞발로 한 번에 내리칩니다.",
       "generate_physics": true,
-      "motion_speed": 1
+      "motion_speed": 1,
+      "magic": {
+        "skill_name": "바위 투척",
+        "skill_description": "앞발을 뒤로 젖혔다가 바위를 던집니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_RockSling",
+        "sequence": "/Game/InfinityBladeAdversaries/Enemy/Enemy_Bear/Enemy_Bear_Animations/ExoGame_Bears_Throw",
+        "windup": 1.0,
+        "motion_speed": 1.69,
+        "mp_cost": 1,
+        "projectile_socket": "hand_rt",
+        "flight_scale": 2.4
+      }
     },
     {
       "id": "SkitterSpider",
@@ -2113,6 +2154,20 @@
       "generate_physics": true,
       "in_place": {
         "ExoGame_Spider_Attack_Melee": "b_SPR_Root"
+      },
+      "magic": {
+        "skill_name": "독실 뱉기",
+        "skill_description": "머리를 치켜들며 독이 묻은 거미실을 내뱉습니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_VenomDart",
+        "sequence": "/Game/InfinityBladeAdversaries/Enemy/Enemy_Creature_Spider/Enemy_CreatureSpider2_Animation/ExoGame_Spider_Spit_AttackV2",
+        "windup": 0.27,
+        "motion_speed": 0.42,
+        "mp_cost": 1,
+        "projectile_socket": "b_SPR_Head",
+        "in_place": {
+          "ExoGame_Spider_Spit_AttackV2": "b_SPR_Body"
+        },
+        "flight_scale": 2.4
       }
     },
     {
@@ -2177,7 +2232,16 @@
       "animation_output": "/Game/User_JeHoon/Assets/InfinityBladeAdversaries/Enemy/Enemy_Great_Spider/Enemy_SpiderGreater_Animation",
       "skill_name": "집게 휘두르기",
       "skill_description": "커다란 앞다리를 들어 적을 옆으로 후려칩니다.",
-      "generate_physics": true
+      "generate_physics": true,
+      "magic": {
+        "skill_name": "독거미 소환진",
+        "skill_description": "집게를 벌리고 목표 지점에 독을 퍼뜨리는 소환진을 엽니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_PoisonCarousel",
+        "sequence": "/Game/InfinityBladeAdversaries/Enemy/Enemy_Great_Spider/Enemy_SpiderGreater_Animation/ExoGame_Greater_Spider_Cast_Summon",
+        "windup": 0.72,
+        "motion_speed": 1.3,
+        "mp_cost": 1
+      }
     },
     {
       "id": "FurnaceGrunt",
@@ -2212,7 +2276,17 @@
           ]
         }
       ],
-      "generate_physics": true
+      "generate_physics": true,
+      "magic": {
+        "skill_name": "용광로 투척",
+        "skill_description": "팔을 뻗어 뜨거운 불덩이를 던집니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_FireBall",
+        "sequence": "/Game/InfinityBladeAdversaries/Enemy/Enemy_Master_Grunt/Enemy_Master_Grunt_Animation/ExoGame_MasterGrunt_Attack_Ranged",
+        "windup": 0.5,
+        "motion_speed": 1.52,
+        "mp_cost": 1,
+        "projectile_socket": "b_MF_Hand_R"
+      }
     },
     {
       "id": "VenomTroll",
@@ -2256,7 +2330,17 @@
           ]
         }
       ],
-      "generate_physics": true
+      "generate_physics": true,
+      "magic": {
+        "skill_name": "독액 분출",
+        "skill_description": "몸을 앞으로 숙여 입에서 독액을 뿜습니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_VenomDart",
+        "sequence": "/Game/InfinityBladeAdversaries/Enemy/Enemy_Troll/Enemy_Troll_Poison_Animation/ExoGame_Troll_Attack_Vomit",
+        "windup": 0.85,
+        "motion_speed": 2.67,
+        "mp_cost": 1,
+        "projectile_socket": "b_MF_Head"
+      }
     },
     {
       "id": "HexGrunt",
@@ -4392,7 +4476,20 @@
       "animation_output": "/Game/User_JeHoon/Assets/Megaspikan/MegaspikanLarvae/Animations",
       "skill_name": "뛰어 물기",
       "skill_description": "뛰어올라 집게턱으로 적을 뭅니다.",
-      "ground_at_origin": true
+      "ground_at_origin": true,
+      "magic": {
+        "skill_name": "독침 뱉기",
+        "skill_description": "머리를 앞으로 내밀며 독침을 쏩니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_VenomDart",
+        "sequence": "/Game/Megaspikan/MegaspikanLarvae/Animations/ANIM_MegaspikanLarvae_SpitAttack",
+        "windup": 0.45,
+        "motion_speed": 1.18,
+        "mp_cost": 1,
+        "projectile_socket": "MegaspikanLarvae_Head",
+        "flight_scale": 3.8,
+        "motion_split": 0.53,
+        "motion_end_speed": 0.65
+      }
     },
     {
       "id": "SpineTitan",
@@ -4435,7 +4532,17 @@
         "/Game/Megaspikan/Meshes/SK_Megaspikan_SpawnerRight_A",
         "/Game/Megaspikan/Meshes/SK_Megaspikan_SpawnerRight_B"
       ],
-      "motion_speed": 2.5
+      "motion_speed": 2.5,
+      "magic": {
+        "skill_name": "등딱지 독포",
+        "skill_description": "등딱지의 분사구를 열고 맹독을 쏘아냅니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_VenomDart",
+        "sequence": "/Game/Megaspikan/Animations/ANIM_Megaspikan_SmallSpittersAttack",
+        "windup": 0.87,
+        "motion_speed": 2.8,
+        "mp_cost": 1,
+        "projectile_socket": "Megaspikan_ShellSpitterRight_A"
+      }
     },
     {
       "id": "SteelHound",
@@ -4651,7 +4758,17 @@
       "skill_name": "분쇄 철퇴",
       "skill_description": "철퇴가 달린 오른팔로 적을 곧게 내지릅니다.",
       "generate_physics": true,
-      "motion_speed": 1
+      "motion_speed": 1,
+      "magic": {
+        "skill_name": "사출 철퇴",
+        "skill_description": "오른팔의 철퇴를 길게 사출해 전방을 강타합니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+        "sequence": "/Game/InfinityBladeAdversaries/Enemy/Enemy_Robo_Golem/Enemy_Robo_Golem_Melee_Animation/ExoGame_RoboGolem_Projectile_Fire",
+        "windup": 0.58,
+        "motion_speed": 1.55,
+        "mp_cost": 1,
+        "power": 25
+      }
     },
     {
       "id": "RocketGolem",
@@ -4683,7 +4800,17 @@
         48.8786,
         -34.5096
       ],
-      "blend_out": 0.2
+      "blend_out": 0.2,
+      "magic": {
+        "skill_name": "어깨 미사일",
+        "skill_description": "어깨 발사대에서 미사일을 쏘아냅니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_MeteoriteStraight",
+        "sequence": "/Game/InfinityBladeAdversaries/Enemy/Enemy_Robo_Golem/Enemy_Robo_Golem_Animation/ExoGame_RoboGolem_Missle_Fire_Idle_Shoot",
+        "windup": 0.27,
+        "motion_speed": 1,
+        "mp_cost": 1,
+        "projectile_socket": "b_MF_Spine_03"
+      }
     },
     {
       "id": "ArmoredWolf",
@@ -5173,7 +5300,20 @@
       "skill_name": "황금빛 아귀",
       "skill_description": "긴 목을 앞으로 뻗어 적을 물어뜯습니다.",
       "portrait": {"zoom": 0.839, "center_x": 0.555, "center_y": 0.55},
-      "generate_physics": true
+      "generate_physics": true,
+      "magic": {
+        "skill_name": "맹독 뱉기",
+        "skill_description": "입을 크게 벌려 독액을 발사합니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_VenomDart",
+        "sequence": "/Game/ParagonMinions/Characters/Buff/Buff_Black/Animations/Spit_Attack",
+        "windup": 0.47,
+        "motion_speed": 1.2,
+        "mp_cost": 1,
+        "vfx": "/Game/ParagonMinions/FX/Particles/Buffs/Buff_Blue/FX/P_Spit_Attack_Projectile",
+        "projectile_socket": "jaw",
+        "impact_vfx": "/Game/ParagonMinions/FX/Particles/Buffs/Buff_Black/Abilities/RangedAttack/FX/P_Spit_Attack_Impact",
+        "flight_scale": 2.4
+      }
     },
     {
       "id": "SkySpark",
@@ -5318,12 +5458,14 @@
     {
       "id": "SkyStaff",
       "magic": {
-        "skill_name": "뇌운 부르기",
-        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_name": "여의봉 강타",
+        "skill_description": "구름봉을 내려쳐 목표 지점에 충격파를 일으킵니다.",
         "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_LightningHoop",
-        "windup": 0.45,
-        "sequence": "/Game/ParagonSunWukong/Characters/Heroes/Wukong/Animations/Cast",
-        "mp_cost": 1
+        "sequence": "/Game/ParagonSunWukong/Characters/Heroes/Wukong/Animations/Q_Slam",
+        "windup": 0.39,
+        "motion_speed": 1.32,
+        "mp_cost": 1,
+        "vfx": "/Game/ParagonSunWukong/FX/Particles/Wukong/Abilities/Poke/FX/p_StaffExtend_Shockwave"
       },
       "name": "구름봉 오공",
       "source_pack": "Paragon: Wukong",
@@ -5368,7 +5510,17 @@
       "skill_name": "너울 주먹",
       "skill_description": "상체를 힘껏 비틀며 커다란 오른 주먹으로 적을 후려칩니다.",
       "portrait": {"zoom": 0.984, "center_x": 0.415, "center_y": 0.626},
-      "generate_physics": true
+      "generate_physics": true,
+      "magic": {
+        "skill_name": "바위손 강타",
+        "skill_description": "두 주먹으로 지면을 내리쳐 목표 지점에 충격파를 일으킵니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_BlazeBlast",
+        "sequence": "/Game/ParagonRampage/Characters/Heroes/Rampage/Animations/Ability_RMB_Smash",
+        "windup": 0.43,
+        "motion_speed": 1.18,
+        "mp_cost": 1,
+        "vfx": "/Game/ParagonRampage/FX/Particles/Abilities/Lunge/FX/P_Rampage_Lunge_ImpactNEW"
+      }
     },
     {
       "id": "TwinCrusher",
@@ -5399,7 +5551,17 @@
       "generate_physics": true,
       "motion_speed": 1,
       "strike_delay": 0.63,
-      "power": 25
+      "power": 25,
+      "magic": {
+        "skill_name": "쌍날 지진파",
+        "skill_description": "양손의 무기를 동시에 내리쳐 전방으로 충격파를 보냅니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+        "sequence": "/Game/ParagonGrux/Characters/Heroes/Grux/Animations/DoublePain",
+        "windup": 0.38,
+        "motion_speed": 1,
+        "mp_cost": 1,
+        "vfx": "/Game/ParagonGrux/FX/Particles/Abilities/RipplingSmash/FX/P_RipplingSmash_Aligned_Initial"
+      }
     },
     {
       "id": "AshGunner",
@@ -5433,7 +5595,19 @@
       "scale": 0.92,
       "ground_at_origin": true,
       "blend_out": 0.2,
-      "motion_speed": 1
+      "motion_speed": 1,
+      "magic": {
+        "skill_name": "절멸 탄환",
+        "skill_description": "팔을 뻗어 불타는 추적자의 탄환을 직선으로 발사합니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_FireBall",
+        "sequence": "/Game/ParagonRevenant/Characters/Heroes/Revenant/Animations/Q_Ability",
+        "windup": 0.62,
+        "motion_speed": 1.28,
+        "mp_cost": 1,
+        "vfx": "/Game/ParagonRevenant/FX/Particles/Revenant/Abilities/Obliterate/FX/P_Revenant_Obliterate_Trail",
+        "impact_vfx": "/Game/ParagonRevenant/FX/Particles/Revenant/Abilities/Obliterate/FX/P_Revenant_Obliterate_Hit",
+        "projectile_socket": "gun_real_barrel"
+      }
     },
     {
       "id": "IronBear",
@@ -5456,7 +5630,17 @@
       "animation_output": "/Game/User_JeHoon/Assets/ParagonBoris/Characters/Heroes/Boris/Animations",
       "skill_name": "강철 앞발",
       "skill_description": "철갑을 두른 앞발을 높이 들어 내리찍습니다.",
-      "portrait": {"zoom": 0.839, "center_x": 0.492, "center_y": 0.563, "exposure": 10.85}
+      "portrait": {"zoom": 0.839, "center_x": 0.492, "center_y": 0.563, "exposure": 10.85},
+      "magic": {
+        "skill_name": "강철 발톱",
+        "skill_description": "강화된 앞발을 휘둘러 전방을 할큅니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+        "sequence": "/Game/ParagonBoris/Characters/Heroes/Boris/Animations/RMB",
+        "windup": 0.28,
+        "motion_speed": 1.28,
+        "mp_cost": 1,
+        "vfx": "/Game/ParagonBoris/FX/Particles/Boris/Abilities/Swipe/FX/P_SwipeA"
+      }
     },
     {
       "id": "EmberRider",
@@ -5484,7 +5668,18 @@
       "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_FireBall",
       "projectile_socket": "Muzzle_01",
       "scale": 1.02,
-      "ground_at_origin": true
+      "ground_at_origin": true,
+      "magic": {
+        "skill_name": "작열의 숨결",
+        "skill_description": "입을 벌려 전방으로 불길을 뿜습니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_Line_Lava",
+        "sequence": "/Game/ParagonIggyScorch/Characters/Heroes/IggyScorch/Animations/R_Ability_Fire",
+        "windup": 0.32,
+        "motion_speed": 2.5,
+        "mp_cost": 1,
+        "vfx": "/Game/ParagonIggyScorch/FX/Particles/IggyScorch/Abilities/Ultimate/FX/P_IggyScorch_Ultimate_FlameBreath",
+        "cast_origin": "jaw"
+      }
     },
     {
       "id": "SoulMaul",
@@ -5738,7 +5933,17 @@
         "center_y": 0.586,
         "exposure": 10.08
       },
-      "motion_speed": 1
+      "motion_speed": 1,
+      "magic": {
+        "skill_name": "강철 어퍼컷",
+        "skill_description": "아래에서 위로 주먹을 쳐올려 전방에 충격을 가합니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+        "sequence": "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Ability_Uppercut",
+        "windup": 0.24,
+        "motion_speed": 1.32,
+        "mp_cost": 1,
+        "vfx": "/Game/ParagonCrunch/FX/Particles/Abilities/Uppercut/FX/P_Crunch_Uppercut_Impact"
+      }
     },
     {
       "id": "DroneGunner",
@@ -5772,7 +5977,21 @@
       "physics_link": [
         "goblin_pelvis",
         "head"
-      ]
+      ],
+      "magic": {
+        "skill_name": "섬멸 광탄",
+        "skill_description": "중화기를 전개하고 커다란 에너지탄을 발사합니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_MagicLanceShuriken",
+        "sequence": "/Game/ParagonGRIMexe/Characters/Heroes/GRIM/Animations/Ability_R_Fire",
+        "windup": 0.22,
+        "motion_speed": 1,
+        "mp_cost": 1,
+        "vfx": "/Game/ParagonGRIMexe/FX/Particles/Abilities/Ultimate/FX/P_GRIM_Ultimate_Projectile_New",
+        "vfx_scale": 0.65,
+        "impact_vfx": "/Game/ParagonGRIMexe/FX/Particles/Abilities/Ultimate/FX/P_GRIM_Ultimate_HitCharacter",
+        "projectile_socket": "Muzzle_01",
+        "flight_scale": 2.4
+      }
     },
     {
       "id": "CannonPilot",
@@ -5799,7 +6018,19 @@
       "generate_physics": true,
       "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_MeteoriteStraight",
       "projectile_socket": "Muzzle_01",
-      "blend_out": 0.08
+      "blend_out": 0.08,
+      "magic": {
+        "skill_name": "장거리 로켓",
+        "skill_description": "장거리 로켓을 발사해 맞은 적에게 폭발을 일으킵니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_MeteoriteStraight",
+        "sequence": "/Game/ParagonHowitzer/Characters/Heroes/Howitzer/Animations/LRM_Fire_V2",
+        "windup": 0.31,
+        "motion_speed": 1.05,
+        "mp_cost": 1,
+        "vfx": "/Game/ParagonHowitzer/FX/Particles/Abilities/LRM/FX/V2/P_H_LRM_BulletTrailV2",
+        "impact_vfx": "/Game/ParagonHowitzer/FX/Particles/Abilities/LRM/FX/V2/P_H_LRM_HitCharacterV2",
+        "projectile_socket": "Muzzle_01"
+      }
     },
     {
       "id": "ChainWarden",
@@ -5826,7 +6057,17 @@
       "generate_physics": true,
       "hidden_bones": [
         "arm_chain_long_r_01"
-      ]
+      ],
+      "magic": {
+        "skill_name": "전격 주먹",
+        "skill_description": "손에 전류를 모아 앞으로 내지릅니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+        "sequence": "/Game/ParagonRiktor/Characters/Heroes/Riktor/Animations/Ability_ShockingPunch_v3",
+        "windup": 0.37,
+        "motion_speed": 1,
+        "mp_cost": 1,
+        "vfx": "/Game/ParagonRiktor/FX/Particles/Abilities/ShockingPunch/FX/P_Chains_ShockPunch_Impact_Burst"
+      }
     },
     {
       "id": "AlloyHunter",
@@ -5915,7 +6156,16 @@
           "mesh": "/Game/RadicalMike/Mesh/SM_PowerPod",
           "socket": "PowerPod"
         }
-      ]
+      ],
+      "magic": {
+        "skill_name": "리벳 주먹",
+        "skill_description": "오른팔을 내질러 가까운 적을 가격합니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/BPDA_DefaulatAttack",
+        "sequence": "/Game/RadicalMike/Animations/Anim_ZMIKE_PunchR",
+        "windup": 0.25,
+        "motion_speed": 1,
+        "mp_cost": 1
+      }
     },
     {
       "id": "GearBoxerGold",
@@ -5945,7 +6195,8 @@
         "exposure": 10.08
       },
       "share_animation": "GearBoxer",
-      "scale": 0.8276
+      "scale": 0.8276,
+      "share_magic": "GearBoxer"
     },
     {
       "id": "GearBoxerMilitary",
@@ -5975,7 +6226,8 @@
         "exposure": 10.08
       },
       "share_animation": "GearBoxer",
-      "scale": 0.8276
+      "scale": 0.8276,
+      "share_magic": "GearBoxer"
     },
     {
       "id": "GearBoxerTitanium",
@@ -6005,7 +6257,8 @@
         "exposure": 10.08
       },
       "share_animation": "GearBoxer",
-      "scale": 0.8276
+      "scale": 0.8276,
+      "share_magic": "GearBoxer"
     },
     {
       "id": "GearBoxerValentine",
@@ -6035,7 +6288,8 @@
         "exposure": 10.08
       },
       "share_animation": "GearBoxer",
-      "scale": 0.8276
+      "scale": 0.8276,
+      "share_magic": "GearBoxer"
     },
     {
       "id": "GearBoxerBlackSite",
@@ -6065,7 +6319,8 @@
         "exposure": 10.08
       },
       "share_animation": "GearBoxer",
-      "scale": 0.8276
+      "scale": 0.8276,
+      "share_magic": "GearBoxer"
     },
     {
       "id": "GearBoxerCrashSite",
@@ -6095,7 +6350,8 @@
         "exposure": 10.08
       },
       "share_animation": "GearBoxer",
-      "scale": 0.8276
+      "scale": 0.8276,
+      "share_magic": "GearBoxer"
     },
     {
       "id": "DroneGunnerGreen",
@@ -6135,7 +6391,8 @@
         "goblin_pelvis",
         "head"
       ],
-      "share_animation": "DroneGunner"
+      "share_animation": "DroneGunner",
+      "share_magic": "DroneGunner"
     },
     {
       "id": "DroneGunnerRazor",
@@ -6175,7 +6432,8 @@
         "goblin_pelvis",
         "head"
       ],
-      "share_animation": "DroneGunner"
+      "share_animation": "DroneGunner",
+      "share_magic": "DroneGunner"
     },
     {
       "id": "DroneGunnerWasteland",
@@ -6215,7 +6473,8 @@
         "goblin_pelvis",
         "head"
       ],
-      "share_animation": "DroneGunner"
+      "share_animation": "DroneGunner",
+      "share_magic": "DroneGunner"
     },
     {
       "id": "TwinCrusherHalloween",
@@ -6247,7 +6506,8 @@
       "share_animation": "TwinCrusher",
       "scale": 0.9369,
       "strike_delay": 0.63,
-      "power": 25
+      "power": 25,
+      "share_magic": "TwinCrusher"
     },
     {
       "id": "TwinCrusherWarchief",
@@ -6279,7 +6539,8 @@
       "share_animation": "TwinCrusher",
       "scale": 0.9369,
       "strike_delay": 0.63,
-      "power": 25
+      "power": 25,
+      "share_magic": "TwinCrusher"
     },
     {
       "id": "TwinCrusherPlate",
@@ -6311,7 +6572,8 @@
       "share_animation": "TwinCrusher",
       "scale": 0.9369,
       "strike_delay": 0.63,
-      "power": 25
+      "power": 25,
+      "share_magic": "TwinCrusher"
     },
     {
       "id": "TwinCrusherMolten",
@@ -6343,7 +6605,8 @@
       "share_animation": "TwinCrusher",
       "scale": 0.9369,
       "strike_delay": 0.63,
-      "power": 25
+      "power": 25,
+      "share_magic": "TwinCrusher"
     },
     {
       "id": "TwinCrusherBeetle",
@@ -6375,7 +6638,8 @@
       "share_animation": "TwinCrusher",
       "scale": 0.9369,
       "strike_delay": 0.63,
-      "power": 25
+      "power": 25,
+      "share_magic": "TwinCrusher"
     },
     {
       "id": "TwinCrusherQilin",
@@ -6407,7 +6671,8 @@
       "share_animation": "TwinCrusher",
       "scale": 0.9369,
       "strike_delay": 0.63,
-      "power": 25
+      "power": 25,
+      "share_magic": "TwinCrusher"
     },
     {
       "id": "CannonPilotHotrod",
@@ -6441,7 +6706,8 @@
       "projectile_socket": "Muzzle_01",
       "blend_out": 0.08,
       "share_animation": "CannonPilot",
-      "scale": 0.8358
+      "scale": 0.8358,
+      "share_magic": "CannonPilot"
     },
     {
       "id": "CannonPilotWasteland",
@@ -6475,7 +6741,8 @@
       "projectile_socket": "Muzzle_01",
       "blend_out": 0.08,
       "share_animation": "CannonPilot",
-      "scale": 0.8358
+      "scale": 0.8358,
+      "share_magic": "CannonPilot"
     },
     {
       "id": "CannonPilotDomed",
@@ -6509,7 +6776,8 @@
       "projectile_socket": "Muzzle_01",
       "blend_out": 0.08,
       "share_animation": "CannonPilot",
-      "scale": 0.8358
+      "scale": 0.8358,
+      "share_magic": "CannonPilot"
     },
     {
       "id": "EmberRiderDemon",
@@ -6542,7 +6810,8 @@
       "projectile_socket": "Muzzle_01",
       "scale": 1.02,
       "ground_at_origin": true,
-      "share_animation": "EmberRider"
+      "share_animation": "EmberRider",
+      "share_magic": "EmberRider"
     },
     {
       "id": "EmberRiderFireball",
@@ -6575,7 +6844,8 @@
       "projectile_socket": "Muzzle_01",
       "scale": 1.02,
       "ground_at_origin": true,
-      "share_animation": "EmberRider"
+      "share_animation": "EmberRider",
+      "share_magic": "EmberRider"
     },
     {
       "id": "EmberRiderJingle",
@@ -6608,7 +6878,8 @@
       "projectile_socket": "Muzzle_01",
       "scale": 1.02,
       "ground_at_origin": true,
-      "share_animation": "EmberRider"
+      "share_animation": "EmberRider",
+      "share_magic": "EmberRider"
     },
     {
       "id": "EmberRiderMecha",
@@ -6641,7 +6912,8 @@
       "projectile_socket": "Muzzle_01",
       "scale": 1.02,
       "ground_at_origin": true,
-      "share_animation": "EmberRider"
+      "share_animation": "EmberRider",
+      "share_magic": "EmberRider"
     },
     {
       "id": "EmberRiderPhoenix",
@@ -6674,7 +6946,8 @@
       "projectile_socket": "Muzzle_01",
       "scale": 1.02,
       "ground_at_origin": true,
-      "share_animation": "EmberRider"
+      "share_animation": "EmberRider",
+      "share_magic": "EmberRider"
     },
     {
       "id": "ReefBruteElemental",
@@ -6704,7 +6977,8 @@
       },
       "generate_physics": true,
       "share_animation": "ReefBrute",
-      "scale": 1.0045
+      "scale": 1.0045,
+      "share_magic": "ReefBrute"
     },
     {
       "id": "ReefBruteRedneck",
@@ -6734,7 +7008,8 @@
       },
       "generate_physics": true,
       "share_animation": "ReefBrute",
-      "scale": 1.0045
+      "scale": 1.0045,
+      "share_magic": "ReefBrute"
     },
     {
       "id": "AshGunnerChrono",
@@ -6768,7 +7043,8 @@
       "scale": 0.92,
       "ground_at_origin": true,
       "blend_out": 0.2,
-      "share_animation": "AshGunner"
+      "share_animation": "AshGunner",
+      "share_magic": "AshGunner"
     },
     {
       "id": "AshGunnerFrost",
@@ -6802,7 +7078,8 @@
       "scale": 0.92,
       "ground_at_origin": true,
       "blend_out": 0.2,
-      "share_animation": "AshGunner"
+      "share_animation": "AshGunner",
+      "share_magic": "AshGunner"
     },
     {
       "id": "AshGunnerRaven",
@@ -6836,7 +7113,8 @@
       "scale": 0.92,
       "ground_at_origin": true,
       "blend_out": 0.2,
-      "share_animation": "AshGunner"
+      "share_animation": "AshGunner",
+      "share_magic": "AshGunner"
     },
     {
       "id": "ChainWardenBronze",
@@ -6870,7 +7148,8 @@
         "arm_chain_long_r_01"
       ],
       "share_animation": "ChainWarden",
-      "scale": 0.8108
+      "scale": 0.8108,
+      "share_magic": "ChainWarden"
     },
     {
       "id": "ChainWardenSanta",
@@ -6904,7 +7183,8 @@
         "arm_chain_long_r_01"
       ],
       "share_animation": "ChainWarden",
-      "scale": 0.8108
+      "scale": 0.8108,
+      "share_magic": "ChainWarden"
     },
     {
       "id": "SoulMaulChronos",
@@ -7053,12 +7333,14 @@
     {
       "id": "SkyStaffFury",
       "magic": {
-        "skill_name": "뇌운 부르기",
-        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_name": "여의봉 강타",
+        "skill_description": "구름봉을 내려쳐 목표 지점에 충격파를 일으킵니다.",
         "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_LightningHoop",
-        "windup": 0.45,
-        "sequence": "/Game/ParagonSunWukong/Characters/Heroes/Wukong/Animations/Cast",
-        "mp_cost": 1
+        "sequence": "/Game/ParagonSunWukong/Characters/Heroes/Wukong/Animations/Q_Slam",
+        "windup": 0.39,
+        "motion_speed": 1.32,
+        "mp_cost": 1,
+        "vfx": "/Game/ParagonSunWukong/FX/Particles/Wukong/Abilities/Poke/FX/p_StaffExtend_Shockwave"
       },
       "name": "분노한 오공",
       "source_pack": "Paragon: Wukong",
@@ -7090,12 +7372,14 @@
     {
       "id": "SkyStaffFuture",
       "magic": {
-        "skill_name": "뇌운 부르기",
-        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_name": "여의봉 강타",
+        "skill_description": "구름봉을 내려쳐 목표 지점에 충격파를 일으킵니다.",
         "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_LightningHoop",
-        "windup": 0.45,
-        "sequence": "/Game/ParagonSunWukong/Characters/Heroes/Wukong/Animations/Cast",
-        "mp_cost": 1
+        "sequence": "/Game/ParagonSunWukong/Characters/Heroes/Wukong/Animations/Q_Slam",
+        "windup": 0.39,
+        "motion_speed": 1.32,
+        "mp_cost": 1,
+        "vfx": "/Game/ParagonSunWukong/FX/Particles/Wukong/Abilities/Poke/FX/p_StaffExtend_Shockwave"
       },
       "name": "미래왕 오공",
       "source_pack": "Paragon: Wukong",
@@ -7127,12 +7411,14 @@
     {
       "id": "SkyStaffSage",
       "magic": {
-        "skill_name": "뇌운 부르기",
-        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_name": "여의봉 강타",
+        "skill_description": "구름봉을 내려쳐 목표 지점에 충격파를 일으킵니다.",
         "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_LightningHoop",
-        "windup": 0.45,
-        "sequence": "/Game/ParagonSunWukong/Characters/Heroes/Wukong/Animations/Cast",
-        "mp_cost": 1
+        "sequence": "/Game/ParagonSunWukong/Characters/Heroes/Wukong/Animations/Q_Slam",
+        "windup": 0.39,
+        "motion_speed": 1.32,
+        "mp_cost": 1,
+        "vfx": "/Game/ParagonSunWukong/FX/Particles/Wukong/Abilities/Poke/FX/p_StaffExtend_Shockwave"
       },
       "name": "제천대성 오공",
       "source_pack": "Paragon: Wukong",
@@ -7164,12 +7450,14 @@
     {
       "id": "SkyStaffInfernal",
       "magic": {
-        "skill_name": "뇌운 부르기",
-        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_name": "여의봉 강타",
+        "skill_description": "구름봉을 내려쳐 목표 지점에 충격파를 일으킵니다.",
         "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_LightningHoop",
-        "windup": 0.45,
-        "sequence": "/Game/ParagonSunWukong/Characters/Heroes/Wukong/Animations/Cast",
-        "mp_cost": 1
+        "sequence": "/Game/ParagonSunWukong/Characters/Heroes/Wukong/Animations/Q_Slam",
+        "windup": 0.39,
+        "motion_speed": 1.32,
+        "mp_cost": 1,
+        "vfx": "/Game/ParagonSunWukong/FX/Particles/Wukong/Abilities/Poke/FX/p_StaffExtend_Shockwave"
       },
       "name": "지옥불 오공",
       "source_pack": "Paragon: Wukong",
@@ -7201,12 +7489,14 @@
     {
       "id": "SkyStaffRoyal",
       "magic": {
-        "skill_name": "뇌운 부르기",
-        "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
+        "skill_name": "여의봉 강타",
+        "skill_description": "구름봉을 내려쳐 목표 지점에 충격파를 일으킵니다.",
         "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_LightningHoop",
-        "windup": 0.45,
-        "sequence": "/Game/ParagonSunWukong/Characters/Heroes/Wukong/Animations/Cast",
-        "mp_cost": 1
+        "sequence": "/Game/ParagonSunWukong/Characters/Heroes/Wukong/Animations/Q_Slam",
+        "windup": 0.39,
+        "motion_speed": 1.32,
+        "mp_cost": 1,
+        "vfx": "/Game/ParagonSunWukong/FX/Particles/Wukong/Abilities/Poke/FX/p_StaffExtend_Shockwave"
       },
       "name": "왕실의 오공",
       "source_pack": "Paragon: Wukong",
@@ -7613,7 +7903,19 @@
       "portrait": {
         "zoom": 0.72
       },
-      "generate_physics": true
+      "generate_physics": true,
+      "magic": {
+        "skill_name": "북채 투척",
+        "skill_description": "오른손에 든 북채를 적에게 던집니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_RockSling",
+        "sequence": "/Game/ParagonNarbash/Characters/Heroes/Narbash/Animations/RMB_Ability_Throw",
+        "windup": 0.31,
+        "motion_speed": 1,
+        "mp_cost": 1,
+        "vfx": "/Game/ParagonNarbash/FX/Particles/Abilities/Throw/FX/P_Narbash_ThrowTrail",
+        "impact_vfx": "/Game/ParagonNarbash/FX/Particles/Abilities/Throw/FX/P_Narbash_Throw_HitCharacter",
+        "projectile_socket": "weapon_head_r"
+      }
     },
     {
       "id": "WarDrummerPumpkin",
@@ -7641,7 +7943,8 @@
       },
       "generate_physics": true,
       "share_animation": "WarDrummer",
-      "scale": 1.0
+      "scale": 1.0,
+      "share_magic": "WarDrummer"
     },
     {
       "id": "WarDrummerGinger",
@@ -7669,7 +7972,8 @@
       },
       "generate_physics": true,
       "share_animation": "WarDrummer",
-      "scale": 1.0
+      "scale": 1.0,
+      "share_magic": "WarDrummer"
     },
     {
       "id": "WarDrummerTribal",
@@ -7697,7 +8001,8 @@
       },
       "generate_physics": true,
       "share_animation": "WarDrummer",
-      "scale": 1.0
+      "scale": 1.0,
+      "share_magic": "WarDrummer"
     },
     {
       "id": "PeltHunter",
@@ -7727,7 +8032,17 @@
       "min_bone_size": 16.0,
       "hidden_bones": [
         "GhostBeast_pelvis"
-      ]
+      ],
+      "magic": {
+        "skill_name": "포식자의 일격",
+        "skill_description": "두 도끼를 모아 내려쳐 목표 지점의 적을 공격합니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_BlazeBlast",
+        "sequence": "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/R_Ability",
+        "windup": 0.69,
+        "motion_speed": 1.34,
+        "mp_cost": 1,
+        "vfx": "/Game/ParagonKhaimera/FX/ParticleSystems/Abilities/Ultimate/FX/P_Khaimera_Ult_Blast"
+      }
     },
     {
       "id": "PeltHunterHalloween",
@@ -7759,7 +8074,8 @@
         "GhostBeast_pelvis"
       ],
       "share_animation": "PeltHunter",
-      "scale": 1.0
+      "scale": 1.0,
+      "share_magic": "PeltHunter"
     },
     {
       "id": "PeltHunterSnake",
@@ -7791,7 +8107,8 @@
         "GhostBeast_pelvis"
       ],
       "share_animation": "PeltHunter",
-      "scale": 1.0
+      "scale": 1.0,
+      "share_magic": "PeltHunter"
     },
     {
       "id": "PeltHunterBengal",
@@ -7823,7 +8140,8 @@
         "GhostBeast_pelvis"
       ],
       "share_animation": "PeltHunter",
-      "scale": 1.0
+      "scale": 1.0,
+      "share_magic": "PeltHunter"
     },
     {
       "id": "PeltHunterWhiteTiger",
@@ -7855,7 +8173,8 @@
         "GhostBeast_pelvis"
       ],
       "share_animation": "PeltHunter",
-      "scale": 1.0
+      "scale": 1.0,
+      "share_magic": "PeltHunter"
     },
     {
       "id": "PeltHunterGrux",
@@ -7887,7 +8206,8 @@
         "GhostBeast_pelvis"
       ],
       "share_animation": "PeltHunter",
-      "scale": 1.0
+      "scale": 1.0,
+      "share_magic": "PeltHunter"
     },
     {
       "id": "Ashscale",
@@ -7951,7 +8271,17 @@
       },
       "generate_physics": true,
       "min_bone_size": 12.0,
-      "height_cm": 205
+      "height_cm": 205,
+      "magic": {
+        "skill_name": "회전 검무",
+        "skill_description": "검을 회전시켜 전방을 베어냅니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+        "sequence": "/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Ability_Q",
+        "windup": 0.34,
+        "motion_speed": 1,
+        "mp_cost": 1,
+        "vfx": "/Game/ParagonGreystone/FX/Particles/Greystone/Abilities/ClearAPath/FX/P_Greystone_ClearAPath_Swipe"
+      }
     },
     {
       "id": "SwordShielderDragon",
@@ -7982,7 +8312,8 @@
       "min_bone_size": 12.0,
       "height_cm": 205,
       "share_animation": "SwordShielder",
-      "scale": 0.9951
+      "scale": 0.9951,
+      "share_magic": "SwordShielder"
     },
     {
       "id": "SwordShielderNova",
@@ -8014,7 +8345,8 @@
       "min_bone_size": 12.0,
       "height_cm": 205,
       "share_animation": "SwordShielder",
-      "scale": 0.9951
+      "scale": 0.9951,
+      "share_magic": "SwordShielder"
     },
     {
       "id": "SwordShielderTough",
@@ -8045,7 +8377,8 @@
       "min_bone_size": 12.0,
       "height_cm": 205,
       "share_animation": "SwordShielder",
-      "scale": 0.9951
+      "scale": 0.9951,
+      "share_magic": "SwordShielder"
     },
     {
       "id": "SwordShielderTiger",
@@ -8076,7 +8409,8 @@
       "min_bone_size": 12.0,
       "height_cm": 205,
       "share_animation": "SwordShielder",
-      "scale": 0.9951
+      "scale": 0.9951,
+      "share_magic": "SwordShielder"
     },
     {
       "id": "IronTackler",
@@ -8105,7 +8439,17 @@
       },
       "generate_physics": true,
       "min_bone_size": 12.0,
-      "height_cm": 320
+      "height_cm": 320,
+      "magic": {
+        "skill_name": "방패 가격",
+        "skill_description": "방패를 앞세워 전방으로 충격을 전달합니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+        "sequence": "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Ability_Bash",
+        "windup": 0.39,
+        "motion_speed": 1,
+        "mp_cost": 1,
+        "vfx": "/Game/ParagonSteel/FX/Particles/Steel/Abilities/Bash/FX/P_ShieldBashImpact"
+      }
     },
     {
       "id": "IronTacklerAegis",
@@ -8136,7 +8480,8 @@
       "min_bone_size": 12.0,
       "height_cm": 320,
       "share_animation": "IronTackler",
-      "scale": 0.9014
+      "scale": 0.9014,
+      "share_magic": "IronTackler"
     },
     {
       "id": "IronTacklerCarbon",
@@ -8168,7 +8513,8 @@
       "min_bone_size": 12.0,
       "height_cm": 320,
       "share_animation": "IronTackler",
-      "scale": 0.9014
+      "scale": 0.9014,
+      "share_magic": "IronTackler"
     },
     {
       "id": "IronTacklerCobalt",
@@ -8199,7 +8545,8 @@
       "min_bone_size": 12.0,
       "height_cm": 320,
       "share_animation": "IronTackler",
-      "scale": 0.9014
+      "scale": 0.9014,
+      "share_magic": "IronTackler"
     },
     {
       "id": "IronTacklerDiesel",
@@ -8231,7 +8578,8 @@
       "min_bone_size": 12.0,
       "height_cm": 320,
       "share_animation": "IronTackler",
-      "scale": 0.9014
+      "scale": 0.9014,
+      "share_magic": "IronTackler"
     },
     {
       "id": "IronTacklerDoom",
@@ -8262,7 +8610,8 @@
       "min_bone_size": 12.0,
       "height_cm": 320,
       "share_animation": "IronTackler",
-      "scale": 0.9014
+      "scale": 0.9014,
+      "share_magic": "IronTackler"
     },
     {
       "id": "GlaiveMonk",
@@ -8291,7 +8640,17 @@
       },
       "generate_physics": true,
       "min_bone_size": 12.0,
-      "height_cm": 205
+      "height_cm": 205,
+      "magic": {
+        "skill_name": "언월 참격",
+        "skill_description": "언월도를 크게 휘둘러 전방의 적을 가릅니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+        "sequence": "/Game/ParagonFengMao/Characters/Heroes/FengMao/Animations/Ultimate_V2",
+        "windup": 0.67,
+        "motion_speed": 1.2,
+        "mp_cost": 1,
+        "vfx": "/Game/ParagonFengMao/FX/Particles/Abilities/Ultimate/FX/P_FengMao_Ult_Impact_01"
+      }
     },
     {
       "id": "GlaiveMonkFire",
@@ -8322,7 +8681,8 @@
       "min_bone_size": 12.0,
       "height_cm": 205,
       "share_animation": "GlaiveMonk",
-      "scale": 0.9535
+      "scale": 0.9535,
+      "share_magic": "GlaiveMonk"
     },
     {
       "id": "GlaiveMonkWinter",
@@ -8353,7 +8713,8 @@
       "min_bone_size": 12.0,
       "height_cm": 205,
       "share_animation": "GlaiveMonk",
-      "scale": 0.9535
+      "scale": 0.9535,
+      "share_magic": "GlaiveMonk"
     },
     {
       "id": "GlaiveMonkGuard",
@@ -8384,7 +8745,8 @@
       "min_bone_size": 12.0,
       "height_cm": 205,
       "share_animation": "GlaiveMonk",
-      "scale": 0.9535
+      "scale": 0.9535,
+      "share_magic": "GlaiveMonk"
     },
     {
       "id": "BulwarkAxe",
@@ -8436,7 +8798,19 @@
             -29.058
           ]
         }
-      ]
+      ],
+      "magic": {
+        "skill_name": "방패와 도끼",
+        "skill_description": "방패를 내밀고 도끼를 크게 휘둘러 전방을 휩씁니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+        "sequence": "/Game/ParagonTerra/Characters/Heroes/Terra/Animations/Q_swing_B",
+        "windup": 0.61,
+        "motion_speed": 1.36,
+        "mp_cost": 1,
+        "vfx": "/Game/ParagonTerra/FX/Particles/Terra/Abilities/DoubleSweep/FX/P_Terra_DoubleSweep_Impact",
+        "motion_split": 1.46,
+        "motion_end_speed": 2.2
+      }
     },
     {
       "id": "BulwarkAxeGryphon",
@@ -8490,7 +8864,8 @@
             -29.058
           ]
         }
-      ]
+      ],
+      "share_magic": "BulwarkAxe"
     },
     {
       "id": "BulwarkAxeForge",
@@ -8521,7 +8896,8 @@
       "min_bone_size": 12.0,
       "height_cm": 240,
       "share_animation": "BulwarkAxe",
-      "scale": 0.9639
+      "scale": 0.9639,
+      "share_magic": "BulwarkAxe"
     },
     {
       "id": "DarkKnightF",
@@ -8616,7 +8992,17 @@
         "center_x": 0.51,
         "center_y": 0.5
       },
-      "height_cm": 205
+      "height_cm": 205,
+      "magic": {
+        "skill_name": "포신팔 사격",
+        "skill_description": "팔의 포신을 들어 에너지탄을 쏩니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_MagicLanceShuriken",
+        "sequence": "/Game/FuturisticWarrior/Animation/Anim_FuturisticWarrior_gun1",
+        "windup": 0.38,
+        "motion_speed": 1.32,
+        "mp_cost": 1,
+        "projectile_socket": "hand_l"
+      }
     },
     {
       "id": "SpiritWolf",
@@ -8647,7 +9033,19 @@
       "in_place": {
         "Temp_Wolf_Attack": "j_root"
       },
-      "height_cm": 118
+      "height_cm": 118,
+      "magic": {
+        "skill_name": "영혼 도약",
+        "skill_description": "적에게 뛰어올라 날카로운 이빨로 물어뜯습니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/BPDA_DefaulatAttack",
+        "sequence": "/Game/ParagonShinbi/Characters/Heroes/Shinbi/Shinbi_Wolf/Animations/Temp_Wolf_LeapAttack",
+        "windup": 0.36,
+        "motion_speed": 0.78,
+        "mp_cost": 1,
+        "in_place": {
+          "Temp_Wolf_LeapAttack": "j_root"
+        }
+      }
     }
   ]
 }

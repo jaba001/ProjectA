@@ -407,7 +407,20 @@ def magic_for(spec, mesh, primary):
 
 def unit_for(spec, mesh, animation, skill, physics):
     skills = [skill]
-    if spec.get("magic"):
+    magic = spec.get("magic", {})
+    if spec.get("share_magic"):
+        # AI pairs both slots by monster ID. Share the source and montage, retaining each skin's own skill ID.
+        # AI는 몬스터 ID로 두 슬롯을 짝지으므로 원본 명세와 몽타주만 공유하고 스킨별 스킬 ID는 유지합니다.
+        key = spec["share_magic"]
+        require(key == spec.get("share_animation") and not magic, "공유 특수기와 동작 소유자가 다릅니다. " + spec["id"])
+        owner = next((unit for unit in SPEC["units"] if unit["id"] == key), None)
+        require(owner and owner.get("magic"), "공유할 특수기가 없습니다. " + key)
+        magic = owner["magic"]
+        shared = load(ROOT + "/Blueprint/DataAsset/Skills/Monsters/DA_MonsterMagic_" + key)
+        montage = HELPER.get_resolved_monster_skill(shared).get_editor_property("cast_montage")
+        require(HELPER.validate_monster_skill(shared) and montage.get_editor_property("skeleton") == mesh.get_editor_property("skeleton"), "공유 특수기 검증 실패 " + spec["id"])
+        skills.append(skill_for(dict(magic, id=spec["id"], name=spec["name"]), montage, None, magic=True))
+    elif magic:
         skills.append(magic_for(spec, mesh, HELPER.get_resolved_monster_skill(skill).get_editor_property("cast_montage")))
     factory = unreal.BlueprintFactory()
     factory.set_editor_property("parent_class", unreal.EnemyUnit)
@@ -428,7 +441,7 @@ def unit_for(spec, mesh, animation, skill, physics):
     ground = -spec["capsule_half_height"] - bottom * scale + hover
     material = load(spec["material"]) if spec["material"] else None
     yaw = spec.get("yaw", -90.0)
-    launch = spec.get("projectile_socket") or spec.get("magic", {}).get("projectile_socket")
+    launch = spec.get("projectile_socket") or magic.get("projectile_socket")
     launch_offset = unreal.Vector(*spec.get("projectile_offset", [0, 0, 0]))
     parts = [(path, "None", unreal.Transform(), None, False, False) for path in spec.get("parts", [])]
     for part in spec.get("attachments", []):
@@ -478,7 +491,7 @@ def unit_for(spec, mesh, animation, skill, physics):
     capsule = defaults.get_editor_property("capsule_component")
     for slot, path in spec.get("slot_materials", {}).items():
         require(component.get_material(int(slot)) == load(path), "몬스터 재질 불일치 " + spec["id"])
-    for definition in (spec, spec.get("magic", {})):
+    for definition in (spec, magic):
         if definition.get("cast_origin"):
             require(component.does_socket_exist(definition["cast_origin"]), "스킬 발사 본 누락 " + spec["id"])
     if launch:

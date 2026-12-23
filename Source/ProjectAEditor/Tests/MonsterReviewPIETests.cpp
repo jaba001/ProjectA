@@ -144,12 +144,12 @@ namespace MonsterReviewPIE
             USkeletalMeshComponent* Mesh = Entries[Index].Unit->GetMesh();
             static const TCHAR* const Clips[] =
             {
-                TEXT("Sweep"), TEXT("ClawL"), TEXT("ClawR"), TEXT("TakeOff"), TEXT("Hover"), TEXT("Fly"), TEXT("Glide"), TEXT("AirFlame"), TEXT("Land")
+                TEXT("Sweep"), TEXT("ClawL"), TEXT("ClawR"), TEXT("AirFlame")
             };
             if (Step == UE_ARRAY_COUNT(Clips))
             {
                 Press(Controller, EKeys::M);
-                Test->TestEqual(TEXT("검수 표 뒤에 원본 동작 연결"), Entries[Index].MotionIndex, Step);
+                Test->TestEqual(TEXT("할퀴기와 공중 화염 뒤에 물기 연결"), Entries[Index].MotionIndex, Step);
                 Press(Controller, EKeys::J);
                 CheckMotion(Mesh, Clips[Step - 1]);
                 Press(Controller, EKeys::Zero);
@@ -210,11 +210,20 @@ namespace MonsterReviewPIE
             for (const FMonsterReviewEntry& Entry : Entries)
             {
                 if (Entry.bDevelopment && Entry.Motions.IsEmpty()) continue;
+                if (Entry.MonsterId == TEXT("Doe") || Entry.MonsterId == TEXT("Hare")
+                    || Entry.MonsterId == TEXT("Zebra"))
+                {
+                    Test->TestTrue(Entry.Name + TEXT(" 이동 동작 제외"), Entry.Motions.IsEmpty());
+                    continue;
+                }
                 if (!Test->TestFalse(Entry.Name + TEXT(" 동작 목록"), Entry.Motions.IsEmpty())) return false;
                 TSet<FSoftObjectPath> Paths;
                 TSet<FString> Labels;
                 for (const FMonsterReviewMotion& Motion : Entry.Motions)
                 {
+                    const FString Name = Motion.Animation.GetAssetName();
+                    Test->TestFalse(Entry.Name + TEXT(" 비공격 동작 제외 ") + Name, Name.EndsWith(TEXT("Idle")) || Name.Contains(TEXT("Death"))
+                        || Name.Contains(TEXT("GetHit")) || Name.Contains(TEXT("Recovery")) || Name.Contains(TEXT("Targeting")));
                     Paths.Add(Motion.Animation.ToSoftObjectPath());
                     Labels.Add(Motion.Label);
                 }
@@ -225,25 +234,32 @@ namespace MonsterReviewPIE
             }
             Test->AddInfo(FString::Printf(TEXT("몬스터 %d종, 동작 에셋 %d개"), Count, Assets.Num()));
             const int32 Index = Entries.IndexOfByPredicate([](const FMonsterReviewEntry& Entry) { return Entry.MonsterId == TEXT("Griffon"); });
-            if (!Test->TestTrue(TEXT("그리핀 원본 동작 포함"), Entries.IsValidIndex(Index) && Entries[Index].Motions.Num() >= 38)) return false;
+            if (!Test->TestTrue(TEXT("그리핀 공격만 표시"), Entries.IsValidIndex(Index) && Entries[Index].Motions.Num() == 6)) return false;
+            Test->TestTrue(TEXT("공중 할퀴기는 유지"), Entries[Index].Motions.ContainsByPredicate([](const FMonsterReviewMotion& Motion)
+            {
+                return Motion.Animation.GetAssetName() == TEXT("ANIM_Griffon_FlyStationaryClawsAttack");
+            }));
             const FMonsterReviewEntry& Entry = Entries[Index];
             Controller->FocusEntry(Index);
             Press(Controller, EKeys::J);
             Test->TestEqual(TEXT("역순 끝 동작"), Entry.MotionIndex, Entry.Motions.Num() - 1);
             Press(Controller, EKeys::M);
             Test->TestEqual(TEXT("첫 동작 순환"), Entry.MotionIndex, 0);
+            const int32 LongList = Entries.IndexOfByPredicate([](const FMonsterReviewEntry& Row) { return Row.Motions.Num() > 7; });
+            if (!Test->TestTrue(TEXT("두 페이지 이상의 공격 목록"), Entries.IsValidIndex(LongList))) return false;
+            Controller->FocusEntry(LongList);
             Press(Controller, EKeys::RightBracket);
-            Press(Controller, EKeys::Nine);
-            Test->TestEqual(TEXT("둘째 페이지 마지막 단축키"), Entry.MotionIndex, 13);
+            Press(Controller, EKeys::Three);
+            Test->TestEqual(TEXT("둘째 페이지 첫 단축키"), Entries[LongList].MotionIndex, 7);
             Press(Controller, EKeys::LeftBracket);
-            Test->TestEqual(TEXT("이전 페이지"), Entry.MotionIndex, 0);
+            Test->TestEqual(TEXT("이전 페이지"), Entries[LongList].MotionIndex, 0);
             AMonsterReviewGameMode* Mode = Controller->GetWorld()->GetAuthGameMode<AMonsterReviewGameMode>();
             Press(Controller, EKeys::K);
             Test->TestTrue(TEXT("동작 연속 재생"), Mode->IsCyclingMotions());
             const int32 Grux = Entries.IndexOfByPredicate([](const FMonsterReviewEntry& Row) { return Row.MonsterId == TEXT("TwinCrusher"); });
             if (!Test->TestTrue(TEXT("그럭스 배치"), Entries.IsValidIndex(Grux))) return false;
             Controller->FocusEntry(Grux);
-            Test->TestFalse(TEXT("다른 몬스터 선택 시 반복 해제"), Mode->IsCyclingMotions() || Entry.ActiveMotion());
+            Test->TestFalse(TEXT("다른 몬스터 선택 시 반복 해제"), Mode->IsCyclingMotions() || Entries[LongList].ActiveMotion());
             const int32 Combo = Entries[Grux].Motions.IndexOfByPredicate([](const FMonsterReviewMotion& Motion)
             {
                 return Motion.Animation.GetAssetName() == TEXT("PrimaryAttack_FourStrikes_Montage");

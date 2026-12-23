@@ -23,7 +23,6 @@ struct FMonsterReviewMotion
     float CameraDistance = 0.f;
     float Height = 0.f;
     float Yaw = 0.f;
-    int32 Priority = 0;
 };
 
 // One monster placed in the review level and the attack it is currently repeating.

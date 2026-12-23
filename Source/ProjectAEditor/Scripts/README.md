@@ -114,7 +114,8 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 - [BakeMonsterCombatMotion.py](BakeMonsterCombatMotion.py)는 쌍수·발톱·활·거대 무기·주문 전용 시퀀스를 굽는다. 기존 시퀀스는 `-MonsterMotionOverwrite`로만 교체한다. `motion_speed`는 몽타주 재생 배율이고 `motion_split`은 원본에서 `motion_end_speed`로 바꾸는 초다. `windup`과 `strike_delay`는 배율 적용 후의 발동 시각과 추가 타격 간격이다.
 - 전용 스킬의 `SkillId`는 기본 공격 `Monster_<몬스터 ID>Attack`, 추가 마법 `Monster_<몬스터 ID>Magic`이다. 전투와 저장에는 `PrimaryAssetId`를 사용하고 도감에는 한국어 표시명을 쓴다.
 - Infinity Blade와 Paragon의 전투 동작은 Git에서 복원한다. 누락된 동작을 다시 만들 때는 21번 실행 전에 [BakeAdversaryMotion.py](BakeAdversaryMotion.py) 또는 [BakeParagonMonsterMotion.py](BakeParagonMonsterMotion.py)를 실행한다. 두 도구는 기존 결과를 검증하고 없는 동작만 생성한다.
-- 같은 골격의 스킨 변형은 `share_animation`에 본체 ID를 적어 본체의 동작을 공유한다.
+- 같은 골격의 스킨 변형은 `share_animation`에 본체 ID를 적어 본체의 동작을 공유한다. `share_magic`에도 같은 ID를 적으면 특수기 명세와 몽타주를 공유한다. AI가 기본 공격과 짝지을 수 있게 스킬 에셋은 변형별 ID로 저장한다.
+- [MONSTER_REVIEW_MOTIONS.csv](../../../DataCatalogs/MONSTER_REVIEW_MOTIONS.csv)는 M/J로 볼 공격만 순서대로 담는다. 같은 동작을 쓰는 몬스터 ID는 `|`로 묶고 카메라 거리 0은 기본 구도를 쓴다.
 - 합금 추격병과 리벳포 로봇의 무장 동작 7개는 [BakeRobotMonsterMotion.py](BakeRobotMonsterMotion.py)로 검증한다. 누락된 동작을 복원하려면 21번 실행 전에 `-RobotBakeMissing`을 지정한다.
 - 마법을 사용하는 몬스터는 [MonsterContentSpecs.json](MonsterContentSpecs.json)의 `magic`에 기본 공격과 다른 `sequence`, 발동 시각 `windup`, 소모량 `mp_cost`를 지정한다. 골격이 맞으면 원본을 직접 사용한다. 이식이 필요하면 `retarget_from`에 원본 경로, `retarget_range`에 초 단위 시작·끝·결과 길이를 기록한다. [BakeMonsterMagicMotion.py](BakeMonsterMagicMotion.py)는 설정 단계에서 누락된 시퀀스만 생성한다. `-MonsterVerifyOnly`를 쓰면 저장 없이 검증한다.
 - [MONSTER_STATS.csv](../../../DataCatalogs/MONSTER_STATS.csv)에서 스킬 경로는 `기본 공격|마법` 순서로 기록하고 `DA_SkillIcons`에도 각 마법을 연결한다. 신규 표는 비고 뒤에 힘·지능 열을 두며 최대 MP는 지능 × 10과 일치해야 한다. 기존 11열 표는 저장된 MP를 유지한다.

@@ -1,11 +1,7 @@
 #include "Game/GameModes/MonsterReviewGameMode.h"
 
-#include "Animation/AnimComposite.h"
 #include "Animation/AnimMontage.h"
-#include "Animation/AnimSequence.h"
 #include "Animation/AnimSingleNodeInstance.h"
-#include "Animation/Skeleton.h"
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "Camera/PlayerCameraManager.h"
 #include "CanvasItem.h"
 #include "Combat/Round/CombatRoundProjectile.h"
@@ -29,7 +25,6 @@
 #include "GameFramework/SpectatorPawn.h"
 #include "GameFramework/SpectatorPawnMovement.h"
 #include "Kismet/GameplayStatics.h"
-#include "Misc/PackageName.h"
 #include "ProjectA.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
@@ -63,83 +58,28 @@ namespace
             float Height = 0.f;
             float Yaw = 0.f;
             if (Row.Num() != UE_ARRAY_COUNT(Headers) || !ProjectACsv::ParseUnsignedFloat(Row[3], Distance)
-                || Distance <= 0.f || !ProjectACsv::ParseUnsignedFloat(Row[4], Height) || !ProjectACsv::ParseDecimalFloat(Row[5], Yaw))
+                || !ProjectACsv::ParseUnsignedFloat(Row[4], Height) || !ProjectACsv::ParseDecimalFloat(Row[5], Yaw))
             {
                 UE_LOG(LogProjectA, Warning, TEXT("몬스터 동작 검수 표 %d행 오류"), Index + 1);
                 continue;
             }
-            Catalog.FindOrAdd(FName(Row[0])).Add(FMonsterReviewMotion{Row[1], TSoftObjectPtr<UAnimSequenceBase>(FSoftObjectPath(FString(Row[2]))), Distance, Height, Yaw});
+            // Only curated attacks belong here. Variants can share a row and zero distance uses the unit framing.
+            // 검수한 공격만 등록하고 같은 공격을 쓰는 변형은 한 행에 묶습니다. 거리가 0이면 몬스터 기본 구도를 씁니다.
+            const FSoftObjectPath Path{FString(Row[2])};
+            TArray<FString> Ids;
+            FString(Row[0]).ParseIntoArray(Ids, TEXT("|"), true);
+            if (Ids.IsEmpty() || !Path.IsValid()
+                || !*Row[1])
+            {
+                UE_LOG(LogProjectA, Warning, TEXT("몬스터 공격 동작 표 %d행 오류"), Index + 1);
+                continue;
+            }
+            for (const FString& Id : Ids)
+            {
+                Catalog.FindOrAdd(FName(*Id)).Add(FMonsterReviewMotion{Row[1], TSoftObjectPtr<UAnimSequenceBase>(Path), Distance, Height, Yaw});
+            }
         }
         return Catalog;
-    }
-
-    // Index the registry once. Only the selected animation is loaded for preview.
-    // 레지스트리를 한 번만 조회하고 미리보기에서 선택한 동작만 불러옵니다.
-    void AppendAssetMotions(TArray<FMonsterReviewEntry>& Entries)
-    {
-        TMap<FName, TArray<FMonsterReviewMotion>> BySkeleton;
-        IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-        if (Registry.IsLoadingAssets()) Registry.WaitForCompletion();
-        FARFilter Filter;
-        Filter.PackagePaths.Add(TEXT("/Game"));
-        Filter.bRecursivePaths = true;
-        Filter.ClassPaths.Add(UAnimSequence::StaticClass()->GetClassPathName());
-        Filter.ClassPaths.Add(UAnimComposite::StaticClass()->GetClassPathName());
-        Filter.ClassPaths.Add(UAnimMontage::StaticClass()->GetClassPathName());
-        TArray<FAssetData> Assets;
-        Registry.GetAssets(Filter, Assets);
-        for (const FAssetData& Asset : Assets)
-        {
-            FString Skeleton;
-            if (!Asset.GetTagValue(TEXT("Skeleton"), Skeleton)) continue;
-            const FName Key(*FPackageName::ExportTextPathToObjectPath(Skeleton));
-            const FSoftObjectPath Path = Asset.GetSoftObjectPath();
-            const bool bMontage = Asset.AssetClassPath == UAnimMontage::StaticClass()->GetClassPathName();
-            FString Additive;
-            const bool bAdditive = Asset.GetTagValue(TEXT("AdditiveAnimType"), Additive) && Additive != TEXT("AAT_None");
-            const FString Name = Asset.AssetName.ToString();
-            const bool bProject = Asset.PackageName.ToString().StartsWith(TEXT("/Game/User_JeHoon/"));
-            FString Label = bProject ? TEXT("[프로젝트] ") : TEXT("");
-            if (bMontage) Label += TEXT("[몽타주] ");
-            if (bAdditive) Label += TEXT("[가산] ");
-            // Sort likely actions first without filtering out any poses, movement or additive clips.
-            // 공격·시전 후보를 앞에 배치하되 자세·이동·가산 동작도 모두 표시합니다.
-            const bool bAction = Name.Contains(TEXT("Attack")) || Name.Contains(TEXT("Ability")) || Name.Contains(TEXT("Cast"))
-                || Name.Contains(TEXT("Skill")) || Name.Contains(TEXT("Spell")) || Name.Contains(TEXT("Breath")) || Name.Contains(TEXT("Ultimate"));
-            const int32 Priority = bProject ? 3 : (bAdditive ? 2 : (bMontage || bAction ? 0 : 1));
-            BySkeleton.FindOrAdd(Key).Add(FMonsterReviewMotion{Label + Name, TSoftObjectPtr<UAnimSequenceBase>(Path), 0.f, 0.f, 0.f, Priority});
-        }
-        for (auto& Pair : BySkeleton)
-        {
-            TMap<FString, int32> LabelCounts;
-            for (const FMonsterReviewMotion& Motion : Pair.Value) ++LabelCounts.FindOrAdd(Motion.Label);
-            for (FMonsterReviewMotion& Motion : Pair.Value)
-            {
-                if (LabelCounts.FindChecked(Motion.Label) == 1) continue;
-                const FString Folder = FPackageName::GetLongPackagePath(Motion.Animation.GetLongPackageName());
-                Motion.Label += TEXT(" · ") + FPackageName::GetShortName(Folder);
-            }
-            Pair.Value.Sort([](const FMonsterReviewMotion& A, const FMonsterReviewMotion& B)
-            {
-                if (A.Priority != B.Priority) return A.Priority < B.Priority;
-                return A.Animation.ToSoftObjectPath().LexicalLess(B.Animation.ToSoftObjectPath());
-            });
-        }
-        for (FMonsterReviewEntry& Entry : Entries)
-        {
-            const USkeletalMesh* Mesh = Entry.Unit->GetMesh()->GetSkeletalMeshAsset();
-            if (!Mesh || !Mesh->GetSkeleton()) continue;
-            const auto* List = BySkeleton.Find(FName(*Mesh->GetSkeleton()->GetPathName()));
-            if (!List) continue;
-            // Preserve the authored order, labels and framing of catalog clips.
-            // 검수 표에 등록된 동작은 기존 순서와 이름, 구도를 유지합니다.
-            TSet<FSoftObjectPath> Seen;
-            for (const FMonsterReviewMotion& Motion : Entry.Motions) Seen.Add(Motion.Animation.ToSoftObjectPath());
-            for (const FMonsterReviewMotion& Motion : *List)
-            {
-                if (!Seen.Contains(Motion.Animation.ToSoftObjectPath())) Entry.Motions.Add(Motion);
-            }
-        }
     }
 
     void RestoreAnimation(FMonsterReviewEntry& Entry)
@@ -278,7 +218,6 @@ void AMonsterReviewGameMode::CollectEntries()
         Entry.Radius = FMath::Max(40.f, static_cast<float>(Bounds.GetExtent().GetMax()));
         Entry.TopZ = Entry.Center.Z + Bounds.GetExtent().Z;
     }
-    AppendAssetMotions(Entries);
     // Follow the walking order of the authored layout so designers can rearrange the level freely.
     // 레벨 배치를 자유롭게 바꿀 수 있도록 실제로 놓인 줄 순서를 따릅니다.
     Entries.Sort([](const FMonsterReviewEntry& A, const FMonsterReviewEntry& B)
@@ -852,7 +791,7 @@ void AMonsterReviewHUD::DrawHUD()
         {
             const int32 Page = Entry.MotionIndex / MotionPageSize;
             const int32 Pages = FMath::DivideAndRoundUp(Entry.Motions.Num(), MotionPageSize);
-            Panel.Add({FString::Printf(TEXT("동작 %d / %d    [ ] 페이지 %d / %d    0 전투 스킬 복귀"), Entry.MotionIndex + 1, Entry.Motions.Num(), Page + 1, Pages), FLinearColor::White});
+            Panel.Add({FString::Printf(TEXT("공격 동작 %d / %d    [ ] 페이지 %d / %d    0 전투 스킬 복귀"), Entry.MotionIndex + 1, Entry.Motions.Num(), Page + 1, Pages), FLinearColor::White});
             for (int32 Row = 0; Row < MotionPageSize; ++Row)
             {
                 const int32 Index = Page * MotionPageSize + Row;
@@ -873,9 +812,9 @@ void AMonsterReviewHUD::DrawHUD()
         if (!Entry.Motions.IsEmpty())
         {
             const TCHAR* Cycle = Mode->IsCyclingMotions() ? TEXT("K 한 동작 반복") : TEXT("K 연속 재생");
-            Panel.Add({FString::Printf(TEXT("같은 골격의 동작 %d개    J 이전 · M 다음    3~9 선택    %s"), Entry.Motions.Num(), Cycle), FLinearColor::White, 13});
+            Panel.Add({FString::Printf(TEXT("공격 동작 %d개    J 이전 · M 다음    3~9 선택    %s"), Entry.Motions.Num(), Cycle), FLinearColor::White, 13});
         }
-        else Panel.Add({TEXT("추가 동작 없음"), Idle, 13});
+        else Panel.Add({TEXT("별도 공격 동작 없음"), Idle, 13});
         if (Entry.bMotionFailed) Panel.Add({TEXT("동작을 재생할 수 없습니다. J / M으로 다른 동작을 선택하세요."), Error, 13});
         if (!Entry.Issue.IsEmpty()) Panel.Add({Entry.Issue, Error, 13});
     }
@@ -894,7 +833,7 @@ void AMonsterReviewHUD::DrawHUD()
         Help.Add({TEXT("마우스 왼쪽  화면 가운데 몬스터 선택"), Idle, 12});
         Help.Add({TEXT("자유: WASD·E/Q 이동, 휠 이동 속도    고정: 휠 확대·축소"), Idle, 12});
         Help.Add({TEXT("1 기본 공격    2 마법    0 번갈아    - / =  느리게·빠르게"), Idle, 12});
-        Help.Add({TEXT("M / J  동작 목록    [ / ]  페이지    3~9  동작 선택    K  연속 재생"), Idle, 12});
+        Help.Add({TEXT("M / J  공격 동작    [ / ]  페이지    3~9  동작 선택    K  연속 재생"), Idle, 12});
     }
     int32 Remaining = 6;
     for (const FString& Notice : Mode->GetNotices())

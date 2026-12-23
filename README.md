@@ -12,7 +12,7 @@ Unreal Engine 5.9 파티 오토배틀 로그라이트. 게임 규칙·구조는 
 | 진입점 | 용도 |
 |---|---|
 | 로컬 PIE·에디터 독립 실행 중 `~` → `DebugTown list` | [마을 전경 미리보기](Docs/GAME.md#5-마을과-상점). `DebugTown Lava` 또는 `DebugTown 용암 마을`로 바로 이동 |
-| `/Game/User_JeHoon/LEVEL/Development/MonsterReview`를 열고 플레이 | `N`/`B` 몬스터 선택, `1`/`2` 전투 스킬·이펙트 검수. `M`/`J` 같은 골격의 전체 동작 보기, `[`/`]` 페이지, `3`~`9` 선택, `K` 연속 재생, `0` 전투 복귀. `F` 고정·`G` 자유 카메라 |
+| `/Game/User_JeHoon/LEVEL/Development/MonsterReview`를 열고 플레이 | `N`/`B` 몬스터 선택, `1`/`2` 전투 스킬·이펙트 검수. `M`/`J` 공격 동작만 보기, `[`/`]` 페이지, `3`~`9` 선택, `K` 연속 재생, `0` 전투 복귀. `F` 고정·`G` 자유 카메라 |
 | 독립 게임 창 2개 → 멀티플레이 | 개발 협동(두 번째 창이 `127.0.0.1:7777`로 참가). [MULTIPLAYER](Docs/MULTIPLAYER.md) |
 | `UnrealEditor-Cmd -run=BalanceSim -nullrhi` | 밸런스 측정 자동 Run. [Scripts README](Source/ProjectAEditor/Scripts/README.md) |
 | `-CustomConfig=SteamDev -ProjectASteamDev` | Steam 480 연결 확인(Win64 Development 게임) |
