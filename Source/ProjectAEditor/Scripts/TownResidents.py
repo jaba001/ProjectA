@@ -12,54 +12,110 @@ CLOAKS = {"sand": 1, "jade": 2, "raven": 3, "night": 4}
 # Quest giver, seven merchants in slot order, then the innkeeper. Original sets keep their own idle and materials.
 # 퀘스트 담당자, 슬롯 순서의 상인 일곱 명, 여관 주인 순이다. 원본 세트는 팩의 동작과 재질을 유지한다.
 ROSTERS = {
-    "WheatField": ("Harvest", "Smith", "Helmer", "Lapidary", "Armorer", "Elixir", "Sewing", "Tanner", "Hearth"),
-    "Mushroom": ("Briar", "Smith", "Helmer", "Jade", "Armorer", "Morel", "Velvet", "Tracker", "Honey"),
-    "WorldTree": ("Briar", "jade", "Helmer", "Jade", "golem", "Fern", "Sewing", "Tracker", "Honey"),
-    "CherryBlossom": ("Blossom", "Smith", "Helmer", "Jade", "Armorer", "Fern", "Velvet", "Tracker", "TeaHouse"),
-    "Bamboo": ("Sage", "Smith", "Helmer", "Jade", "jade", "Fern", "Sewing", "Tanner", "TeaHouse"),
-    "HotSpring": ("North", "Smith", "Helmer", "Pearl", "Armorer", "Frost", "Weaver", "Furrier", "SnowInn"),
-    "Lava": ("Mechanic", "Smith", "Helmer", "Goldsmith", "golem", "Cinder", "Quartermaster", "Tanner", "Tavern"),
-    "DesertOasis": ("Nomad", "sand", "Helmer", "Goldsmith", "Armorer", "Coral", "Weaver", "Tracker", "Quayside"),
-    "Glacier": ("Luna", "North", "Helmer", "Amethyst", "Armorer", "Frost", "Weaver", "wolf", "SnowInn"),
-    "SaltLake": ("Scholar", "Smith", "Helmer", "Pearl", "sand", "Coral", "Weaver", "Furrier", "Quayside"),
-    "DwarfMine": ("dwarf", "dwarf", "Mechanic", "dwarf", "dwarf", "Cinder", "dwarf", "dwarf", "dwarf"),
-    "GoblinJunk": ("Mechanic", "dwarf", "orc", "Goldsmith", "troll", "Cinder", "warrior", "Tanner", "Tavern"),
-    "OrcTribe": ("orc", "orc", "barbarian", "orc", "troll", "hooded", "orc", "barbarian", "orc"),
+    "WheatField": ("Stag/Barley", "Oak/Smith", "Rowan/Mill", "Hazel/Hay", "Ash/Brass", "Lily/Fern", "Rose/Cider", "Ember/Rider", "Laurel/Silk"),
+    "Mushroom": ("Poppy/Ribbon", "Oak/Moss", "Ash/Ranger", "Lily/Bloom", "Pine/Bark", "Ember/Fern", "Hazel/Silk", "Rowan/Fox", "Wren/Cider"),
+    "WorldTree": ("Dove/Leaf", "Rowan/Bark", "Elm/Ranger", "Mist/Moss", "Bear/Scale", "Wren/Venom", "Rose/Fern", "jade", "Dawn/Hay"),
+    "CherryBlossom": ("Lily/Bloom", "Flint/Rider", "Rowan/Guard", "Swan/Petal", "Ash/Lion", "Rosefinch/Silk", "Wren/Fern", "Finch/Moss", "Olive/Gold"),
+    "Bamboo": ("Pine/Leaf", "jade", "Flint/Ranger", "Wren/Moss", "Elm/Bark", "Olive/Fern", "Lily/Hay", "Rowan/Mill", "Rosefinch/Sail"),
+    "HotSpring": ("Oak/Fur", "Elm/Fox", "Ash/Winter", "Pearl/Mist", "Hawk/Scale", "Dove/Snow", "Wren/Hay", "Dawn/Moss", "Swan/Winter"),
+    "Lava": ("titan", "Bear/Coal", "Hawk/Ore", "Ember/Brass", "dwarf", "Fox/Ember", "Pine/Forge", "Ash/Iron", "Poppy/Blood"),
+    "DesertOasis": ("Olive/Dune", "Ram/Sand", "Hawk/Brass", "Lily/Sun", "Flint/Tide", "Kite/Pearl", "Dawn/Hay", "Elm/Mill", "sand"),
+    "Glacier": ("iceSeer", "viking", "Crow/Winter", "Frost/Mist", "iceGuard", "Pearl/Snow", "Elm/Fur", "Oak/Fox", "Mist/Ice"),
+    "SaltLake": ("Mist/Pearl", "Reed/Tide", "sand", "Dove/Glass", "Bear/Halo", "Hazel/Sun", "Poppy/Sail", "Stag/Dune", "Dawn/Petal"),
+    "DwarfMine": ("Oak/Forge", "knight", "dwarf", "Duke/Brass", "Elm/Coal", "Hawk/Ember", "Ash/Ore", "Ember/Smith", "Flint/Iron"),
+    "GoblinJunk": ("scrapChief", "scrapBlade", "scrapCap", "scrapJewel", "scrapPlate", "scrapBrew", "scrapGlove", "scrapBoot", "scrapInn"),
+    "OrcTribe": ("redOrc", "troll", "orc", "scrapJewel", "barbarian", "scrapBrew", "warrior", "hooded", "viking"),
+    "Skeleton": ("lich", "skull3", "skull5", "skull1", "skull7", "skull6", "skull4", "skull2", "bones"),
+    "Giant": ("iceGuard", "viking", "barbarian", "iceScout", "troll", "iceSeer", "orc", "hooded", "Pine/Fur"),
+    "Witch": ("Ivy/Venom", "raven", "Rose/Veil", "Pearl/Crow", "Elm/Coal", "Dove/Leaf", "Fox/Blood", "jade", "Wren/Ink"),
+    "Crystal": ("Pearl/Glass", "Crow/Steel", "Frost/Halo", "Mist/Quill", "titan", "Dove/Moon", "Wolf/Mist", "Swan/Pearl", "Rune/Chapel"),
+    "MagicSchool": ("Rune/Quill", "Rowan/Star", "Ash/Page", "Laurel/Glass", "Crow/Moon", "Mist/Leaf", "Rosefinch/Petal", "Finch/Ink", "Hazel/Bloom"),
+    "Clockwork": ("Duke/Brass", "dwarf", "Oak/Iron", "Ember/Gold", "titan", "Rose/Page", "Flint/Forge", "Reed/Mill", "Hawk/Ore"),
+    "Moonlight": ("Mist/Moon", "raven", "Wolf/Halo", "Pearl/Chapel", "Crow/Steel", "Swan/Mist", "Rosefinch/Glass", "Dove/Ink", "Frost/Pearl"),
+    "Vampire": ("Crow/Bat", "night", "skull5", "Ivy/Blood", "Elm/Coal", "Pearl/Crow", "Rose/Ink", "raven", "Wolf/Ember"),
+    "Spider": ("Pearl/Venom", "skull3", "raven", "Ivy/Ink", "skull4", "lich", "Wren/Crow", "night", "Swan/Veil"),
+    "Abyss": ("lich", "skull4", "raven", "Frost/Crow", "skull5", "Ivy/Moon", "bones", "Wolf/Veil", "Dove/Blood"),
+    "DragonBones": ("barbarian", "viking", "skull7", "dwarf", "knight", "hooded", "warrior", "Ash/Fang", "Oak/Scale"),
+    "PirateHarbor": ("Pine/Tide", "viking", "Hawk/Mill", "Dawn/Sail", "knight", "Olive/Dune", "Kite/Rider", "warrior", "Oak/Fur"),
+    "WaterCity": ("Dawn/Pearl", "Hawk/Tide", "Stag/Sand", "Mist/Sun", "Ash/Brass", "Pearl/Sail", "Laurel/Petal", "Wren/Hay", "Bear/Dune"),
+    "KnightFortress": ("knight", "Oak/Steel", "Rowan/Guard", "Duke/Crown", "Flint/Lion", "Swan/Chapel", "Ash/Forge", "warrior", "Stag/Ember"),
+    "Caravan": ("sand", "Bear/Smith", "Stag/Sand", "Hazel/Gold", "Hawk/Brass", "Wren/Sun", "Olive/Ribbon", "Dawn/Rider", "Ram/Dune"),
+    "ThiefAlley": ("night", "raven", "Ash/Veil", "Kite/Blood", "warrior", "Ivy/Venom", "jade", "Hawk/Fang", "Flint/Ink"),
+    "Festival": ("Hawk/Ribbon", "Oak/Rider", "Dawn/Silk", "Lily/Gold", "Fox/Lion", "Hazel/Bloom", "Poppy/Petal", "Reed/Barley", "Olive/Cider"),
+    "Capital": ("Duke/Crown", "knight", "Rowan/Guard", "Pearl/Gold", "Elm/Lion", "Dove/Chapel", "Crow/Steel", "Reed/Page", "Lily/Glass"),
+    "SkyIsland": ("Swan/Mist", "Wolf/Ice", "Dawn/Winter", "Dove/Pearl", "Mist/Halo", "Pearl/Snow", "Crow/Glass", "Finch/Fox", "Frost/Chapel"),
+    "TreasureChest": ("Lion/Crown", "dwarf", "Stag/Guard", "Dawn/Gold", "knight", "Poppy/Glass", "Hawk/Brass", "sand", "Flint/Lion"),
+    "PopupBook": ("Finch/Page", "Fox/Ribbon", "Wren/Ranger", "Hazel/Bloom", "Rowan/Lion", "Lily/Leaf", "Swan/Quill", "Dawn/Silk", "Duke/Barley"),
+    "Colosseum": ("barbarian", "warrior", "hooded", "Lion/Scale", "troll", "Ember/Fang", "knight", "orc", "Hawk/Rider"),
+    "Circus": ("Fox/Star", "hooded", "Lion/Ribbon", "Poppy/Gold", "dwarf", "Ivy/Crow", "Ember/Bloom", "Finch/Silk", "Hazel/Petal"),
+    "Sanctuary": ("Pearl/Halo", "knight", "Crow/Chapel", "Lily/Pearl", "Duke/Steel", "Dove/Chapel", "Rose/Hay", "Wolf/Mist", "Elm/Pearl"),
+    "MageTower": ("Crow/Moon", "Elm/Star", "Frost/Quill", "Ivy/Glass", "Wolf/Crown", "Rose/Venom", "Pearl/Ink", "night", "Duke/Quill"),
+    "Cyberpunk": ("runner", "duskBlade", "respirator", "shades", "duskShield", "chemist", "tech", "scout", "mechanic"),
+    "WhiteOrbit": ("android", "dawnBlade", "pilot", "dawnCore", "dawnShield", "medic", "titan", "respirator", "scout"),
     "Cat": ("tabby", "tuxedo", "silverCat", "tabby", "tabby", "silverCat", "blackCat", "tabby", "MoonInn"),
-    "Skeleton": ("skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton"),
-    "Giant": ("troll", "barbarian", "orc", "Goldsmith", "golem", "hooded", "warrior", "viking", "troll"),
-    "Witch": ("Fern", "jade", "hooded", "Amethyst", "night", "Hemlock", "Velvet", "raven", "MoonInn"),
-    "Crystal": ("Magus", "Smith", "Helmer", "Amethyst", "golem", "Frost", "Weaver", "sand", "SnowInn"),
-    "MagicSchool": ("Dean", "Smith", "Helmer", "Lapidary", "Armorer", "Elixir", "Sewing", "Tracker", "Hearth"),
-    "Clockwork": ("Mechanic", "Smith", "Quartermaster", "Lapidary", "Armorer", "Cinder", "Weaver", "Tanner", "Tavern"),
-    "Moonlight": ("Luna", "night", "Helmer", "Amethyst", "golem", "Frost", "Velvet", "raven", "MoonInn"),
-    "Vampire": ("Baron", "raven", "Helmer", "Amethyst", "night", "Hemlock", "skeleton", "wolf", "MoonInn"),
-    "Spider": ("Magus", "night", "skeleton", "Amethyst", "Armorer", "Hemlock", "raven", "wolf", "MoonInn"),
-    "Abyss": ("Baron", "skeleton", "night", "Amethyst", "golem", "Hemlock", "wolf", "raven", "MoonInn"),
-    "DragonBones": ("hooded", "Smith", "skeleton", "Goldsmith", "barbarian", "Cinder", "Tanner", "wolf", "Tavern"),
-    "PirateHarbor": ("Captain", "North", "Helmer", "Pearl", "Armorer", "Coral", "Weaver", "Tanner", "Quayside"),
-    "WaterCity": ("Captain", "Smith", "Helmer", "Pearl", "Armorer", "Coral", "Sewing", "Tracker", "Quayside"),
-    "KnightFortress": ("Guard", "Smith", "Helmer", "Goldsmith", "Armorer", "Cinder", "Quartermaster", "Tanner", "Tavern"),
-    "Caravan": ("Nomad", "Smith", "Helmer", "Goldsmith", "sand", "Fern", "Velvet", "Tanner", "Hearth"),
-    "Festival": ("Blossom", "Smith", "Helmer", "Jade", "Armorer", "Morel", "Quartermaster", "Tracker", "TeaHouse"),
-    "SkyIsland": ("Luna", "Smith", "Quartermaster", "Pearl", "golem", "Frost", "Sewing", "sand", "SnowInn"),
-    "TreasureChest": ("Regent", "Smith", "Mechanic", "Goldsmith", "Armorer", "Cinder", "Velvet", "Tracker", "Hearth"),
     "TurtleShell": ("reef", "Captain", "lagoon", "sunrise", "Armorer", "coral", "Weaver", "Tracker", "Quayside"),
-    "PopupBook": ("Scholar", "Smith", "Helmer", "Lapidary", "Armorer", "Morel", "Sewing", "Tanner", "Hearth"),
-    "ThiefAlley": ("raven", "night", "Helmer", "Goldsmith", "sand", "Hemlock", "Velvet", "jade", "Tavern"),
-    "Capital": ("Regent", "Smith", "Helmer", "Lapidary", "Armorer", "Elixir", "Velvet", "Tanner", "Hearth"),
-    "Colosseum": ("Guard", "barbarian", "orc", "Goldsmith", "Armorer", "Cinder", "Quartermaster", "Tanner", "Tavern"),
-    "Circus": ("Ringmaster", "Smith", "Helmer", "Jade", "orc", "Morel", "Sewing", "Tracker", "Hearth"),
-    "Sanctuary": ("Abbot", "Smith", "Helmer", "Pearl", "Armorer", "Frost", "Sewing", "Tanner", "TeaHouse"),
-    "MageTower": ("Magus", "night", "Helmer", "Amethyst", "golem", "Elixir", "Weaver", "raven", "MoonInn"),
-    "Cyberpunk": ("Mechanic", "night", "Quartermaster", "Amethyst", "Armorer", "Frost", "Velvet", "Tracker", "MoonInn"),
-    "WhiteOrbit": ("Luna", "Mechanic", "Quartermaster", "Pearl", "Armorer", "Frost", "Coral", "Tracker", "Hearth"),
 }
 
 
+# Full outfits use the idle authored for their skeleton. Scale keeps eyes above the counter.
+# 완성형 복장은 같은 스켈레톤의 대기 동작을 쓰고 진열대 위에 눈이 오도록 크기를 맞춘다.
+ADVENTURE = "/Game/Adventures_Pack/"
+MACHINES = "/Game/ParagonMinions/Characters/Minions/"
+GIANTS = "InfinityBladeAdversaries/Enemy/Enemy_Frost_Giant/"
+SENTINEL = "InfinityBladeAdversaries/Enemy/Elemental_Robot/"
+GOBLIN = "/Game/Goblin/Mesh/"
+CAST = {
+    "redOrc": ("/Game/Orc/Mesh/SK_Orc_red", "/Game/Orc/Animations/axe_IDLE1_1", 0.94),
+    "lich": ("/Game/UndeadPack/Lich/Mesh/SK_Lich", "/Game/UndeadPack/Lich/Animations/Anim_Idle", 0.87),
+    "bones": ("/Game/UndeadPack/SkeletonEnemy/Mesh/SK_Skeleton", "/Game/UndeadPack/SkeletonEnemy/Animations/Anim_Idle", 1.1),
+    "android": ("/Game/Robot3/Mesh_UE5/Full/SKM_Robot3_Full", "/Game/Robot3/Demo/Animations/Anim_MM_Idle", 1.04),
+    "titan": ("/Game/" + SENTINEL + "SK_Elemental_Robot", "/Game/User_JeHoon/Assets/" + SENTINEL + "Animations/AS_ElementalSentry_Idle", 0.94),
+}
+
+for name, variant, animation in [("iceGuard", "Captain", "Commander"), ("iceSeer", "Magic", "Oracle"), ("iceScout", "Ranged", "Artillery")]:
+    CAST[name] = ("/Game/" + GIANTS + "SK_Enemy_FrostGiant_" + variant, "/Game/User_JeHoon/Assets/" + GIANTS + "Animations/AS_Ice" + animation + "_Idle", 0.67)
+
+SKULLS = ["SK_SKnigh_01_full", "SK_SKnigh_02_full", "SK_SKnight_full_03", "SK_SKnight_full_04", "SK_SKnight_full_05", "SK_SKnight_full_06", "SK_SKnight_07_full"]
+for number, mesh in enumerate(SKULLS, 1):
+    pack = f"/Game/SKnight_modular/Skeleton_Knight_{number:02}/"
+    CAST[f"skull{number}"] = (pack + "mesh/" + mesh, pack + "demo/animations/ThirdPersonIdle", 1.03)
+
+CREW = {"runner": (3, 1), "respirator": (2, 1), "shades": (1, 1), "chemist": (4, 1), "tech": (5, 1), "scout": (3, 2), "mechanic": (2, 2), "pilot": (1, 2), "medic": (5, 2)}
+for name, (model, suit) in CREW.items():
+    mesh = ADVENTURE + f"Mesh/Adventure_{model:02}/Mesh_UE5/Full/SK_UE5_Adventure_{model:02}_Full_{suit:02}"
+    CAST[name] = (mesh, ADVENTURE + "Demoscene_UE5/Animations/MM_Idle", 1.02)
+
+DRONES = {"duskBlade": "Melee_Dusk", "duskShield": "Ranged_Core_Dusk", "dawnBlade": "Melee_Dawn", "dawnCore": "Ranged_Core_Dawn", "dawnShield": "Ranged_Dawn"}
+for name, frame in DRONES.items():
+    folder = "Down_Minions" if frame.endswith("Dawn") else "Dusk_Minions"
+    CAST[name] = (MACHINES + folder + "/Meshes/Minion_Lane_" + frame, MACHINES + "Down_Minions/Animations/Melee/NonCombat_Idle", 1.24)
+
+# These fitted meshes share the goblin's pose. Keep their original materials.
+# 고블린 전용 장비는 몸체의 자세를 공유하고 원래 재질을 유지한다.
+PLATE = "Goblin_armor/SK_Goblin_"
+HIDE = "Goblin_Light_Armor/SK_"
+WIZARD = "Goblin_Wizard/SK_Wizard_"
+GEAR = {
+    "scrapChief": ("_Red", [WIZARD + "Pants", WIZARD + "Cloak", WIZARD + "Hat", WIZARD + "Scroll"]),
+    "scrapBlade": ("_Red", [PLATE + "skirt", PLATE + "Body_Armor", PLATE + "Bracers"]),
+    "scrapCap": ("", [HIDE + "Fabric_Skirt", HIDE + "Body_belt", "Goblin_armor/SK_Head_Helmet"]),
+    "scrapJewel": ("_ice", [WIZARD + "Pants", WIZARD + "Cloak", WIZARD + "Bracers"]),
+    "scrapPlate": ("_ice", ["Goblin_armor_ice/SK_Goblin_skirt_ice", "Goblin_armor_ice/SK_Goblin_Body_Armor_ice", "Goblin_armor_ice/SK_Head_Helmet_ice"]),
+    "scrapBrew": ("", [WIZARD + "Pants", WIZARD + "Cloak", WIZARD + "Hat", WIZARD + "Bottle"]),
+    "scrapGlove": ("_Red", [HIDE + "Fabric_Skirt", HIDE + "Body_belt", HIDE + "Fabric_Bracers", HIDE + "Head_Hat"]),
+    "scrapBoot": ("", [PLATE + "skirt", PLATE + "Body_Armor", PLATE + "Leg_Armor"]),
+    "scrapInn": ("_ice", [HIDE + "Fabric_Skirt", HIDE + "Body_belt", HIDE + "Head_Hat"]),
+}
+for name, (skin, _) in GEAR.items():
+    CAST[name] = (GOBLIN + "Goblin_Base/SK_Goblin" + skin, "/Game/Goblin/Animation/Anim_Goblin_body_idle", 1.29)
+
+
 def source(body):
-    if body in humans.PEOPLE:
-        return humans.PEOPLE[body].leader()
+    style = humans.portrait(body)
+    if style:
+        return style.leader()
+    if body in CAST:
+        return CAST[body][:2]
     if body in TURTLES:
         return L.CREATURE_DIR + "/Meshes/Turtle/SK_Turtle_Body", L.CREATURE_DIR + "/Animations/Turtle/A_Turtle_idle"
     if body in CATS:
@@ -131,13 +187,18 @@ def assets(body):
     path, idle = source(body)
     mesh = require(unreal.load_asset(path), path)
     animation = require(unreal.load_asset(idle), idle)
-    if body not in humans.PEOPLE:
+    if not humans.portrait(body):
         require(mesh.get_editor_property("skeleton") == animation.get_editor_property("skeleton"), path + " " + idle)
     return mesh, animation
 
 
 def resident(key, index):
-    return "Elder" if index == 9 else ROSTERS[key][index]
+    return "Rune/Gold" if index == 9 else ROSTERS[key][index]
+
+
+def bake_outfit(person, body, apply):
+    layers = [GOBLIN + path for path in GEAR[body][1]] if body in GEAR else []
+    return humans.bake(person, body, apply, layers)
 
 
 def dress(person, key, index):
@@ -156,7 +217,11 @@ def dress(person, key, index):
         scale = 1.34
     elif key == "Giant" and body != "golem":
         scale *= 1.09
-    humans.bake(person, body, True)
+    if body in CAST:
+        scale = CAST[body][2]
+    elif key == "DwarfMine" and humans.portrait(body):
+        scale = 0.94
+    bake_outfit(person, body, True)
     parts = []
     if body in CATS:
         color = L.CREATURE_DIR + "/Materials/Instances/Cat/MI_Cat_" + CATS[body]
@@ -177,12 +242,18 @@ def dress(person, key, index):
     return parts
 
 
+def facing_offset(body):
+    # The axe idle has the orc turned toward the lead shoulder.
+    # 도끼 대기 동작에서 앞쪽 어깨로 돌아간 오크의 시선을 손님에게 맞춘다.
+    return -52 if body == "redOrc" else 0
+
+
 def spawn(town, index, x, y, facing):
     slot = index - 1
     label = town.key + (f"_Slot{slot}_Keeper" if index else "_QuestNpc")
     group = "Shops/" + L.SLOT_NAMES[slot] if index else "Quest"
     location = vec(x, y, -9 if index else 0)
-    person = ACTORS.spawn_actor_from_class(unreal.SkeletalMeshActor, location, unreal.Rotator(0, 0, facing - 90))
+    person = ACTORS.spawn_actor_from_class(unreal.SkeletalMeshActor, location, unreal.Rotator(0, 0, facing - 90 + facing_offset(resident(town.key, index))))
     person.set_actor_label(label)
     person.set_folder_path(L.GENERATED + "/" + group)
     parts = dress(person, town.key, index)
@@ -195,6 +266,9 @@ def update(district, apply):
     # 기존 주민 액터·강조 참조·진열품을 유지하고 외형만 바꾼다.
     key = district.key
     require(len(ROSTERS[key]) == 9, key + " 주민 수 오류")
+    looks = [resident(key, index) for index in range(10 if key == "WheatField" else 9)]
+    faces = [style.face for body in looks if (style := humans.portrait(body))]
+    require(len(faces) == len(set(faces)), key + " 주민 얼굴 중복")
     changed = []
     for building in ACTORS.get_all_level_actors():
         if not isinstance(building, unreal.TownBuilding) or building.get_editor_property("departure"):
@@ -216,11 +290,20 @@ def update(district, apply):
         body = resident(key, index)
         mesh, idle = assets(body)
         replace = component.get_skinned_asset() != mesh or component.get_editor_property("animation_data").get_editor_property("anim_to_play") != idle
-        if not replace and not humans.bake(person, body, False):
+        offset = facing_offset(body)
+        yaw = building.get_actor_rotation().yaw - 90 + offset
+        rotation = unreal.Rotator(yaw=yaw)
+        previous = component.get_skinned_asset()
+        was_turned = previous and previous.get_path_name().split(".")[0] == CAST["redOrc"][0]
+        turn = (offset or was_turned) and not person.get_actor_rotation().is_near_equal(rotation, 0.01)
+        if (not replace and not turn
+                and not bake_outfit(person, body, False)):
             continue
         require(body not in CATS and body not in TURTLES, label + " 동물 발판과 등껍질은 테마 도구로 배치하세요.")
         changed.append(label)
         if apply:
+            if turn:
+                person.set_actor_rotation(rotation, False)
             dress(person, key, index)
     district.t.report["residents"] = changed
     return bool(changed)

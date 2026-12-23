@@ -17,11 +17,11 @@ def frame(building, keeper, body, apply):
     elif building.get_editor_property("inn"):
         # Leave the left half of the frame for the service menu.
         # 왼쪽 절반을 여관 메뉴에 내주고 오른쪽에 주인을 배치한다.
-        lift = {"troll": 28, "dwarf": 11, "orc": 9}.get(body, 0)
+        lift = {"troll": 28, "dwarf": 11, "orc": 9, "scrapInn": -16, "bones": -9}.get(body, 0)
         eye = point + vec(217 + lift, 20, 163 + lift)
         target = point + vec(0, 43 + lift * 0.2, 149 + lift)
         fov, exposure = 54, -0.35
-    elif body in residents.humans.PEOPLE:
+    elif residents.humans.portrait(body):
         # Keep the face between the shop panels with space for shoulders and headgear.
         # 양쪽 상점 메뉴 사이에 얼굴을 두고 어깨와 투구의 여백을 남긴다.
         eye = point + vec(113, 3, 165 * scale)
@@ -32,7 +32,20 @@ def frame(building, keeper, body, apply):
         # 진열대 안쪽에서 촬영한다. 발판 위 동물은 사람보다 머리가 앞으로 나온다.
         height = {"orc": 155, "troll": 176, "dwarf": 174, "golem": 150, "wolf": 176}.get(body, 162)
         distance, side, drop, fov = 114, 3, 17, 92
-        if body in ("orc", "troll"):
+        if body in residents.CAST:
+            height = 162 / residents.CAST[body][2]
+            if body in residents.GEAR:
+                height, distance, fov = 137 if body == "scrapBrew" else 123, 137, 99
+            elif body in residents.DRONES:
+                height, distance, fov = 130, 128, 100
+            elif body in ("iceGuard", "iceSeer", "iceScout"):
+                height, distance, fov = 272, 175, 101
+            elif body == "titan":
+                height, distance, fov = 181, 142, 100
+            elif body in ("skull5", "lich"):
+                height, distance, fov = 183 / scale, 125, 95
+        elif body in ("orc", "troll"):
+            height += 22 if body == "orc" else 31
             side, drop, fov = 9, 24, 104
         elif body in ("dwarf", "golem", "wolf"):
             drop, fov = 26, 98

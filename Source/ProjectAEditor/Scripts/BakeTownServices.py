@@ -6,6 +6,7 @@ import unreal
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import BuildTownThemes as towns
+import BuildWhiteOrbit as orbit
 import TownFronts as fronts
 import TownPortraits as portraits
 import TownResidents as residents
@@ -13,10 +14,14 @@ import TownServices as services
 import TownThemeLib as L
 
 
+def district_for(key):
+    return orbit.Station() if key == orbit.KEY else towns.District(key, False)
+
+
 def selection(options):
     with (L.ROOT / "DataCatalogs/TOWNS.csv").open(encoding="utf-8-sig", newline="") as stream:
         tags = [row["마을 태그"] for row in csv.DictReader(stream) if row["활성 여부"] == "1"]
-    keys = {towns.District(key, False).tag: key for key in towns.DISTRICTS}
+    keys = {district_for(key).tag: key for key in [*towns.DISTRICTS, orbit.KEY]}
     L.require(tags and len(tags) == len(set(tags)), "활성 마을 태그가 없거나 중복됩니다.")
     L.require(set(tags).issubset(keys), "마을 레시피 누락 " + str(set(tags) - set(keys)))
     active = [keys[tag] for tag in tags]
@@ -25,7 +30,7 @@ def selection(options):
         L.require(set(chosen).issubset(active), "활성 마을이 아닙니다. " + str(set(chosen) - set(active)))
         active = [key for key in active if key in chosen]
     for key in active:
-        path = towns.District(key, False).t.level
+        path = district_for(key).t.level
         L.require(L.ASSETS.does_asset_exist(path), path + " 레벨 없음")
     return active
 
@@ -33,12 +38,14 @@ def selection(options):
 def process(key, apply, switches):
     # Open the existing map directly. Town.open and Town.finish rebuild generated actors and highlight lists.
     # 생성 액터와 강조 목록을 다시 쓰는 Town.open과 Town.finish를 거치지 않고 기존 맵을 직접 연다.
-    district = towns.District(key, False)
+    district = district_for(key)
     t = district.t
     L.require(not unreal.EditorLoadingAndSavingUtils.get_dirty_map_packages(), "저장하지 않은 레벨이 있습니다.")
     L.require(L.LEVELS.load_level(t.level), t.level + " 열기 실패")
     changed = services.install(district, apply)
-    if "TownShopfronts" in switches:
+    # The station's facade and collision volumes are authored together in BuildWhiteOrbit.
+    # 정거장의 외관과 클릭 범위는 BuildWhiteOrbit에서 함께 제작한다.
+    if "TownShopfronts" in switches and key != orbit.KEY:
         changed |= fronts.update(district, apply)
     if "TownResidents" in switches:
         changed |= residents.update(district, apply)

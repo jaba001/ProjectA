@@ -24,7 +24,7 @@ namespace
     bool MatchesResident(const TInlineComponentArray<UTownResidentPartComponent*>& Parts, const TArray<FResidentLayer>& Layers,
         const TArray<UGroomBindingAsset*>& Bindings, const FCharacterAppearanceSelection& Selection, USkeletalMeshComponent* Body, UCharacterAppearanceCatalog* Catalog)
     {
-        if (Parts.Num() != Layers.Num() || Body->IsVisible()) return false;
+        if (Parts.Num() != Layers.Num() || Body->IsVisible() != (Catalog == nullptr)) return false;
         for (const FResidentLayer& Layer : Layers)
         {
             auto* const* Found = Parts.FindByPredicate([&Layer](const UTownResidentPartComponent* Part)
@@ -35,7 +35,7 @@ namespace
             UTownResidentPartComponent* Part = *Found;
             if (Part->GetAttachParent() != Body || Part->LeaderPoseComponent.Get() != Body
                 || !Part->HeadFit.Equals(Layer.Fit) || (Layer.Material && Part->GetMaterial(0) != Layer.Material)) return false;
-            if (Layer.Mesh != Layers[0].Mesh) continue;
+            if (!Catalog || Layer.Mesh != Layers[0].Mesh) continue;
             if (Part->SkinToneId != Selection.SkinToneId || Part->HairColorId != Selection.HairColorId
                 || Part->Palette != Catalog) return false;
             TArray<UGroomBindingAsset*> Missing = Bindings;
@@ -72,7 +72,6 @@ int32 UCharacterAppearanceAssetLibrary::BakeTownResident(ASkeletalMeshActor* Act
     if (!Actor || !Actor->GetWorld() || Actor->GetWorld()->IsGameWorld()) return -1;
     USkeletalMeshComponent* Body = Actor->GetSkeletalMeshComponent();
     TInlineComponentArray<UTownResidentPartComponent*> Parts(Actor);
-    if (!Catalog && Parts.IsEmpty()) return 0;
     TArray<FResidentLayer> Layers;
     TArray<UGroomBindingAsset*> Bindings;
     if (Catalog)
@@ -118,8 +117,20 @@ int32 UCharacterAppearanceAssetLibrary::BakeTownResident(ASkeletalMeshActor* Act
             if (!Binding || !Binding->GetGroom() || Binding->GetTargetSkeletalMesh() != Layers[0].Mesh) return -1;
             Bindings.Add(Binding);
         }
-        if (MatchesResident(Parts, Layers, Bindings, Selection, Body, Catalog)) return 0;
     }
+    else if (!Clothes.IsEmpty())
+    {
+        // Keep the creature visible under its own modular gear.
+        // 종족별 방어구는 원래 몸체를 보이게 두고 같은 뼈대를 따라가게 한다.
+        USkeletalMesh* Base = Body->GetSkeletalMeshAsset();
+        if (!Base || !Base->GetSkeleton()) return -1;
+        for (USkeletalMesh* Mesh : Clothes)
+        {
+            if (!Mesh || Mesh->GetSkeleton() != Base->GetSkeleton()) return -1;
+            Layers.Add({Mesh});
+        }
+    }
+    if (MatchesResident(Parts, Layers, Bindings, Selection, Body, Catalog)) return 0;
     if (!bApply) return 1;
     Actor->Modify();
     Body->Modify();
@@ -141,7 +152,7 @@ int32 UCharacterAppearanceAssetLibrary::BakeTownResident(ASkeletalMeshActor* Act
         Part->HeadFit = Layer.Fit;
         if (Layer.Material) Part->SetMaterial(0, Layer.Material);
         Part->RegisterComponent();
-        if (Layer.Mesh != Layers[0].Mesh) continue;
+        if (!Catalog || Layer.Mesh != Layers[0].Mesh) continue;
         Part->Palette = Catalog;
         Part->SkinToneId = Selection.SkinToneId;
         Part->HairColorId = Selection.HairColorId;
