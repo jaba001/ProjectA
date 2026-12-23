@@ -7160,6 +7160,306 @@
       },
       "share_animation": "DuskVanguard",
       "scale": 0.8889
+    },
+    {
+      "id": "WarDrummer",
+      "name": "북치는 나르바시",
+      "source_pack": "Paragon: Narbash",
+      "mesh": "/Game/ParagonNarbash/Characters/Heroes/Narbash/Meshes/Narbash",
+      "output": "/Game/User_JeHoon/Assets/ParagonNarbash/Characters/Heroes/Narbash/Blueprints",
+      "locomotion": [
+        "/Game/ParagonNarbash/Characters/Heroes/Narbash/Animations/Idle",
+        "/Game/ParagonNarbash/Characters/Heroes/Narbash/Animations/Jog_Fwd",
+        "/Game/ParagonNarbash/Characters/Heroes/Narbash/Animations/Jog_Fwd"
+      ],
+      "attack": "/Game/ParagonNarbash/Characters/Heroes/Narbash/Animations/Primary_Swing1_Medium",
+      "retarget": false,
+      "height_cm": 220,
+      "capsule_radius": 45,
+      "capsule_half_height": 103,
+      "windup": 0.28,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonNarbash/Characters/Heroes/Narbash/Animations",
+      "skill_name": "북채 후려치기",
+      "skill_description": "배에 멘 북 너머로 묵직한 북채를 휘둘러 적을 후려칩니다.",
+      "portrait": {
+        "zoom": 0.72
+      },
+      "generate_physics": true
+    },
+    {
+      "id": "WarDrummerPumpkin",
+      "name": "호박등 나르바시",
+      "source_pack": "Paragon: Narbash",
+      "mesh": "/Game/ParagonNarbash/Characters/Heroes/Narbash/Skins/Bash-O-Lantern/Meshes/Narbash_BashOLantern",
+      "output": "/Game/User_JeHoon/Assets/ParagonNarbash/Characters/Heroes/Narbash/Blueprints",
+      "locomotion": [
+        "/Game/ParagonNarbash/Characters/Heroes/Narbash/Animations/Idle",
+        "/Game/ParagonNarbash/Characters/Heroes/Narbash/Animations/Jog_Fwd",
+        "/Game/ParagonNarbash/Characters/Heroes/Narbash/Animations/Jog_Fwd"
+      ],
+      "attack": "/Game/ParagonNarbash/Characters/Heroes/Narbash/Animations/Primary_Swing1_Medium",
+      "retarget": false,
+      "height_cm": 220,
+      "capsule_radius": 45,
+      "capsule_half_height": 103,
+      "windup": 0.28,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonNarbash/Characters/Heroes/Narbash/Animations",
+      "skill_name": "북채 후려치기",
+      "skill_description": "배에 멘 북 너머로 묵직한 북채를 휘둘러 적을 후려칩니다.",
+      "portrait": {
+        "zoom": 0.72
+      },
+      "generate_physics": true,
+      "share_animation": "WarDrummer",
+      "scale": 1.0
+    },
+    {
+      "id": "WarDrummerGinger",
+      "name": "진저잼 나르바시",
+      "source_pack": "Paragon: Narbash",
+      "mesh": "/Game/ParagonNarbash/Characters/Heroes/Narbash/Skins/GingerJamz/Meshes/Narbash_GingerJamz",
+      "output": "/Game/User_JeHoon/Assets/ParagonNarbash/Characters/Heroes/Narbash/Blueprints",
+      "locomotion": [
+        "/Game/ParagonNarbash/Characters/Heroes/Narbash/Animations/Idle",
+        "/Game/ParagonNarbash/Characters/Heroes/Narbash/Animations/Jog_Fwd",
+        "/Game/ParagonNarbash/Characters/Heroes/Narbash/Animations/Jog_Fwd"
+      ],
+      "attack": "/Game/ParagonNarbash/Characters/Heroes/Narbash/Animations/Primary_Swing1_Medium",
+      "retarget": false,
+      "height_cm": 220,
+      "capsule_radius": 45,
+      "capsule_half_height": 103,
+      "windup": 0.28,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonNarbash/Characters/Heroes/Narbash/Animations",
+      "skill_name": "북채 후려치기",
+      "skill_description": "배에 멘 북 너머로 묵직한 북채를 휘둘러 적을 후려칩니다.",
+      "portrait": {
+        "zoom": 0.72
+      },
+      "generate_physics": true,
+      "share_animation": "WarDrummer",
+      "scale": 1.0
+    },
+    {
+      "id": "WarDrummerTribal",
+      "name": "부족의 나르바시",
+      "source_pack": "Paragon: Narbash",
+      "mesh": "/Game/ParagonNarbash/Characters/Heroes/Narbash/Skins/TribalVibe/Meshes/Narbash_TribalVibe",
+      "output": "/Game/User_JeHoon/Assets/ParagonNarbash/Characters/Heroes/Narbash/Blueprints",
+      "locomotion": [
+        "/Game/ParagonNarbash/Characters/Heroes/Narbash/Animations/Idle",
+        "/Game/ParagonNarbash/Characters/Heroes/Narbash/Animations/Jog_Fwd",
+        "/Game/ParagonNarbash/Characters/Heroes/Narbash/Animations/Jog_Fwd"
+      ],
+      "attack": "/Game/ParagonNarbash/Characters/Heroes/Narbash/Animations/Primary_Swing1_Medium",
+      "retarget": false,
+      "height_cm": 220,
+      "capsule_radius": 45,
+      "capsule_half_height": 103,
+      "windup": 0.28,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonNarbash/Characters/Heroes/Narbash/Animations",
+      "skill_name": "북채 후려치기",
+      "skill_description": "배에 멘 북 너머로 묵직한 북채를 휘둘러 적을 후려칩니다.",
+      "portrait": {
+        "zoom": 0.72
+      },
+      "generate_physics": true,
+      "share_animation": "WarDrummer",
+      "scale": 1.0
+    },
+    {
+      "id": "PeltHunter",
+      "name": "사냥꾼 카이메라",
+      "source_pack": "Paragon: Khaimera",
+      "mesh": "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Meshes/Khaimera",
+      "output": "/Game/User_JeHoon/Assets/ParagonKhaimera/Characters/Heroes/Khaimera/Blueprints",
+      "locomotion": [
+        "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/Idle_NonAdditive",
+        "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/Jog_Fwd",
+        "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/Jog_Fwd"
+      ],
+      "attack": "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/Melee_A",
+      "retarget": false,
+      "height_cm": 210,
+      "capsule_radius": 43,
+      "capsule_half_height": 100,
+      "windup": 0.28,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonKhaimera/Characters/Heroes/Khaimera/Animations",
+      "skill_name": "사냥 도끼 베기",
+      "skill_description": "몸을 크게 돌리며 양손의 사냥 도끼로 적을 벱니다.",
+      "portrait": {
+        "zoom": 0.85
+      },
+      "generate_physics": true,
+      "min_bone_size": 16.0,
+      "hidden_bones": [
+        "GhostBeast_pelvis"
+      ]
+    },
+    {
+      "id": "PeltHunterHalloween",
+      "name": "할로윈 카이메라",
+      "source_pack": "Paragon: Khaimera",
+      "mesh": "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Skins/Tier1/CS_Halloween/Mesh/Khaimera_Halloween",
+      "output": "/Game/User_JeHoon/Assets/ParagonKhaimera/Characters/Heroes/Khaimera/Blueprints",
+      "locomotion": [
+        "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/Idle_NonAdditive",
+        "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/Jog_Fwd",
+        "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/Jog_Fwd"
+      ],
+      "attack": "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/Melee_A",
+      "retarget": false,
+      "height_cm": 210,
+      "capsule_radius": 43,
+      "capsule_half_height": 100,
+      "windup": 0.28,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonKhaimera/Characters/Heroes/Khaimera/Animations",
+      "skill_name": "사냥 도끼 베기",
+      "skill_description": "몸을 크게 돌리며 양손의 사냥 도끼로 적을 벱니다.",
+      "portrait": {
+        "zoom": 0.85
+      },
+      "generate_physics": true,
+      "min_bone_size": 16.0,
+      "hidden_bones": [
+        "GhostBeast_pelvis"
+      ],
+      "share_animation": "PeltHunter",
+      "scale": 1.0
+    },
+    {
+      "id": "PeltHunterSnake",
+      "name": "뱀사냥꾼 카이메라",
+      "source_pack": "Paragon: Khaimera",
+      "mesh": "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Skins/Tier1/CS_Snake/Mesh/Khaimera_Snakekiller",
+      "output": "/Game/User_JeHoon/Assets/ParagonKhaimera/Characters/Heroes/Khaimera/Blueprints",
+      "locomotion": [
+        "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/Idle_NonAdditive",
+        "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/Jog_Fwd",
+        "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/Jog_Fwd"
+      ],
+      "attack": "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/Melee_A",
+      "retarget": false,
+      "height_cm": 210,
+      "capsule_radius": 43,
+      "capsule_half_height": 100,
+      "windup": 0.28,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonKhaimera/Characters/Heroes/Khaimera/Animations",
+      "skill_name": "사냥 도끼 베기",
+      "skill_description": "몸을 크게 돌리며 양손의 사냥 도끼로 적을 벱니다.",
+      "portrait": {
+        "zoom": 0.85
+      },
+      "generate_physics": true,
+      "min_bone_size": 16.0,
+      "hidden_bones": [
+        "GhostBeast_pelvis"
+      ],
+      "share_animation": "PeltHunter",
+      "scale": 1.0
+    },
+    {
+      "id": "PeltHunterBengal",
+      "name": "벵골호랑이 카이메라",
+      "source_pack": "Paragon: Khaimera",
+      "mesh": "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Skins/Tier1/T1_Bengal/Mesh/Khaimera_Bengal",
+      "output": "/Game/User_JeHoon/Assets/ParagonKhaimera/Characters/Heroes/Khaimera/Blueprints",
+      "locomotion": [
+        "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/Idle_NonAdditive",
+        "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/Jog_Fwd",
+        "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/Jog_Fwd"
+      ],
+      "attack": "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/Melee_A",
+      "retarget": false,
+      "height_cm": 210,
+      "capsule_radius": 43,
+      "capsule_half_height": 100,
+      "windup": 0.28,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonKhaimera/Characters/Heroes/Khaimera/Animations",
+      "skill_name": "사냥 도끼 베기",
+      "skill_description": "몸을 크게 돌리며 양손의 사냥 도끼로 적을 벱니다.",
+      "portrait": {
+        "zoom": 0.85
+      },
+      "generate_physics": true,
+      "min_bone_size": 16.0,
+      "hidden_bones": [
+        "GhostBeast_pelvis"
+      ],
+      "share_animation": "PeltHunter",
+      "scale": 1.0
+    },
+    {
+      "id": "PeltHunterWhiteTiger",
+      "name": "백호 카이메라",
+      "source_pack": "Paragon: Khaimera",
+      "mesh": "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Skins/Tier1/WhiteTiger/Mesh/Khaimera_WhiteTiger",
+      "output": "/Game/User_JeHoon/Assets/ParagonKhaimera/Characters/Heroes/Khaimera/Blueprints",
+      "locomotion": [
+        "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/Idle_NonAdditive",
+        "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/Jog_Fwd",
+        "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/Jog_Fwd"
+      ],
+      "attack": "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/Melee_A",
+      "retarget": false,
+      "height_cm": 210,
+      "capsule_radius": 43,
+      "capsule_half_height": 100,
+      "windup": 0.28,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonKhaimera/Characters/Heroes/Khaimera/Animations",
+      "skill_name": "사냥 도끼 베기",
+      "skill_description": "몸을 크게 돌리며 양손의 사냥 도끼로 적을 벱니다.",
+      "portrait": {
+        "zoom": 0.85
+      },
+      "generate_physics": true,
+      "min_bone_size": 16.0,
+      "hidden_bones": [
+        "GhostBeast_pelvis"
+      ],
+      "share_animation": "PeltHunter",
+      "scale": 1.0
+    },
+    {
+      "id": "PeltHunterGrux",
+      "name": "그럭스 가죽 카이메라",
+      "source_pack": "Paragon: Khaimera",
+      "mesh": "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Skins/Tier2/GruxPelt/Meshes/Khaimera_GruxPelt",
+      "output": "/Game/User_JeHoon/Assets/ParagonKhaimera/Characters/Heroes/Khaimera/Blueprints",
+      "locomotion": [
+        "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/Idle_NonAdditive",
+        "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/Jog_Fwd",
+        "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/Jog_Fwd"
+      ],
+      "attack": "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/Melee_A",
+      "retarget": false,
+      "height_cm": 210,
+      "capsule_radius": 43,
+      "capsule_half_height": 100,
+      "windup": 0.28,
+      "material": null,
+      "animation_output": "/Game/User_JeHoon/Assets/ParagonKhaimera/Characters/Heroes/Khaimera/Animations",
+      "skill_name": "사냥 도끼 베기",
+      "skill_description": "몸을 크게 돌리며 양손의 사냥 도끼로 적을 벱니다.",
+      "portrait": {
+        "zoom": 0.85
+      },
+      "generate_physics": true,
+      "min_bone_size": 16.0,
+      "hidden_bones": [
+        "GhostBeast_pelvis"
+      ],
+      "share_animation": "PeltHunter",
+      "scale": 1.0
     }
   ]
 }

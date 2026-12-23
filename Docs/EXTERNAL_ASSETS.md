@@ -10,7 +10,7 @@
 3. [README](../README.md#빌드)의 빌드 명령으로 컴파일한 뒤 에디터를 연다. 참조 오류가 나면 2절의 "참조"가 0이 아닌 팩부터 확인한다.
 
 - Manny용 Paragon 애니메이션은 Git에서 `Content/User_JeHoon/Assets/ParagonAnimationsRetargetedToManny`로 복원한다. 원본 FBX 폴더(`Content/ParagonAnimationsRetargetedToManny`, 약 10GB)는 재임포트할 때만 필요하다.
-- 몬스터는 2절 표의 Paragon 원본 팩 12개에서 메시와 애니메이션을 직접 참조한다. Minions와 캐릭터 팩 11개를 모두 설치한다.
+- 몬스터는 2절 표의 Paragon 원본 팩 14개에서 메시와 애니메이션을 직접 참조한다. Minions와 캐릭터 팩 13개를 모두 설치한다.
 
 ## 2 외부 팩
 
@@ -94,7 +94,9 @@
 | ParagonGrux | 2967 | 5 | 1 | [Paragon: Grux](https://www.fab.com/listings/8c4bac2c-f7f7-4632-a644-47f4e104f5d8) |
 | ParagonHowitzer | 1997 | 6 | 2 | [Paragon: Howitzer](https://www.fab.com/listings/7397dd8d-2e47-4e68-9e9d-a10c6fa0a9c7) |
 | ParagonIggyScorch | 3357 | 5 | 1 | [Paragon: Iggy & Scorch](https://www.fab.com/listings/67570f6d-3290-4482-819d-b18853bd8307) |
+| ParagonKhaimera | 2126 | 15 | 1 | Paragon: Khaimera |
 | ParagonMinions | 4869 | 47 | 2 | [Paragon: Minions](https://www.fab.com/listings/039ea035-9360-4e76-ad06-5d3a92da6f65) |
+| ParagonNarbash | 2691 | 11 | 1 | Paragon: Narbash |
 | ParagonRampage | 3324 | 5 | 2 | [Paragon: Rampage](https://www.fab.com/listings/0807cf74-08fd-4a33-8c8d-f33c9439fb1f) |
 | ParagonRevenant | 1677 | 4 | 1 | [Paragon: Revenant](https://www.fab.com/listings/a5f05f30-d6bd-48b4-9b41-5f3012c7e95d) |
 | ParagonRiktor | 1472 | 5 | 1 | [Paragon: Riktor](https://www.fab.com/listings/edaa6546-f31e-4894-9ee9-0600829e0fff) |
