@@ -2424,9 +2424,12 @@ bool FCombatArrowFlightTest::RunTest(const FString& Parameters)
         });
         if (!TestNotNull(TEXT("투사체 발사"), Shot)) return false;
         const FVector Start = Shot->GetActorLocation();
+        Context.Target->SetActorLocation(Context.AimLocation + FVector(200.f, 0.f, 0.f));
         Shot->AdvanceProjectile(0.1f);
         const FVector Travel = Shot->GetActorLocation() - Start;
-        const double Speed = (bMagic ? 700.0 : 1050.0) * CombatSkillExecution::GetProjectileSpeedScale();
+        TestTrue(TEXT("발사 후 옆으로 이동한 대상을 추적하지 않음"), FMath::IsNearlyZero(Travel.X, 0.01));
+        Context.Target->SetActorLocation(Context.AimLocation);
+        const double Speed = (bMagic ? 700.0 : 2100.0) * CombatSkillExecution::GetProjectileSpeedScale();
         TestTrue(TEXT("발사 속도에 공통 배율을 한 번만 적용"), FMath::IsNearlyEqual(Travel.Size(), Speed * 0.1, 0.01));
         if (!TestTrue(TEXT("목표를 향해 이동"), Travel.Size2D() > UE_SMALL_NUMBER)) return false;
         const double AimZ = Start.Z + Travel.Z * FVector::Dist2D(Start, Context.AimLocation) / Travel.Size2D();

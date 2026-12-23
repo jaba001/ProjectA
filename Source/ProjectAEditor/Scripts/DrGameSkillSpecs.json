@@ -2203,6 +2203,8 @@
       "profile": "projectile",
       "destination": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_Arrow",
       "skill_id": "DrGame_ProjectileHitVFX_Arrow",
+      "projectile_speed": 1800.0,
+      "projectile_lifetime": 1.5,
       "theme": "Physical",
       "element_tags": [
         "Skill.Element.Physical"

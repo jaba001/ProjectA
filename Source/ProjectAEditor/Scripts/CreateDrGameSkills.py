@@ -288,7 +288,7 @@ def make_profile(entry, inspections):
     settings = SPEC["profiles"][entry["profile"]]
     profile = unreal.CombatRoundSkill()
     for name, value in SPEC["defaults"].items():
-        profile.set_editor_property(name, value)
+        profile.set_editor_property(name, entry.get(name, value))
     profile.set_editor_property("skill_id", entry["skill_id"])
     profile.set_editor_property("name", entry["name"])
     if entry.get("cast_montage"):
