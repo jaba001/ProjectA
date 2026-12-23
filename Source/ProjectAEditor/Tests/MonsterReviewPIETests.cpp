@@ -3,15 +3,19 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Editor.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "Game/GameModes/MonsterReviewGameMode.h"
 #include "HAL/PlatformTime.h"
+#include "ImageUtils.h"
 #include "InputKeyEventArgs.h"
+#include "Kismet/GameplayStatics.h"
 #include "Misc/Paths.h"
 #include "PlayInEditorDataTypes.h"
 #include "Settings/LevelEditorPlaySettings.h"
 #include "TodoReviewWindowPlacement.h"
 #include "UObject/StrongObjectPtr.h"
+#include "Unit/EnemyUnit.h"
 #include "UnrealClient.h"
 
 namespace MonsterReviewPIE
@@ -20,28 +24,31 @@ namespace MonsterReviewPIE
 
     // Watch every placed monster play each of its skills once, then exercise the review keys.
     // 배치한 모든 몬스터가 각 스킬을 한 번씩 재생하는지 확인한 뒤 검수 키를 눌러 봅니다.
+    // The effect pass instead selects each monster that owns a projectile or effect skill and checks that it reaches the target.
+    // 이펙트 검사에서는 투사체나 이펙트 스킬이 있는 몬스터를 하나씩 골라 표적에 닿는지 확인합니다.
     class FReview final : public IAutomationLatentCommand
     {
     public:
-        explicit FReview(FAutomationTestBase* InTest) : Test(InTest) {}
+        FReview(FAutomationTestBase* InTest, bool bInEffects) : Test(InTest), bEffects(bInEffects) {}
 
         virtual bool Update() override
         {
             if (!Settings.IsValid()) return Start();
             const double Elapsed = FPlatformTime::Seconds() - Started;
             if (bEnding) return !GEditor->IsPlaySessionInProgress() || Elapsed > 30.0;
-            if (Elapsed > 240.0)
+            if (Elapsed > (bEffects ? 420.0 : 240.0))
             {
                 Test->AddError(TEXT("몬스터 검수 레벨 시간 초과"));
                 return End();
             }
             UWorld* World = GEditor->PlayWorld;
             if (!World || !World->HasBegunPlay()) return false;
-            const AMonsterReviewGameMode* Mode = World->GetAuthGameMode<AMonsterReviewGameMode>();
+            AMonsterReviewGameMode* Mode = World->GetAuthGameMode<AMonsterReviewGameMode>();
             AMonsterReviewController* Controller = Cast<AMonsterReviewController>(World->GetFirstPlayerController());
             if (!Test->TestNotNull(TEXT("검수 게임 모드"), Mode) || !Test->TestNotNull(TEXT("검수 컨트롤러"), Controller)) return End();
             const TArray<FMonsterReviewEntry>& Entries = Mode->GetEntries();
             if (Entries.IsEmpty() || Elapsed < NextStepAt) return false;
+            if (bEffects) return UpdateEffects(World, Mode, Controller, Elapsed);
             if (Step == 0)
             {
                 if (!TodoReviewWindowPlacement::Ensure(Test, World)) return End();
@@ -83,6 +90,21 @@ namespace MonsterReviewPIE
                 Press(Controller, EKeys::PageUp);
                 Press(Controller, EKeys::B);
                 Test->TestEqual(TEXT("B로 처음에서 마지막으로 순환"), Controller->GetFocusedIndex(), Entries.Num() - 1);
+                Test->TestTrue(TEXT("선택하면 고정 카메라"), Controller->IsCameraFixed() && Controller->IsMoveInputIgnored() && Controller->IsLookInputIgnored());
+                Test->TestTrue(TEXT("선택하면 다른 몬스터 숨김"), Entries[0].Unit->IsHidden() && !Entries.Last().Unit->IsHidden());
+                const FVector Wide = Controller->GetPawn()->GetActorLocation();
+                Press(Controller, EKeys::MouseScrollUp);
+                Test->TestTrue(TEXT("고정 카메라에서 휠로 확대"), FVector::Dist(Controller->GetPawn()->GetActorLocation(), Entries.Last().Center) < FVector::Dist(Wide, Entries.Last().Center));
+                Press(Controller, EKeys::G);
+                Test->TestFalse(TEXT("G로 자유 카메라"), Controller->IsCameraFixed() || Controller->IsMoveInputIgnored() || Controller->IsLookInputIgnored());
+                Press(Controller, EKeys::N);
+                Test->TestFalse(TEXT("자유 카메라에서 넘겨도 자유 유지"), Controller->IsCameraFixed());
+                Controller->GetPawn()->SetActorLocation(FVector::ZeroVector);
+                Press(Controller, EKeys::F);
+                Test->TestTrue(TEXT("F로 고정 카메라 복귀"), Controller->IsCameraFixed() && !Controller->GetPawn()->GetActorLocation().IsNearlyZero());
+                Press(Controller, EKeys::T);
+                Test->TestFalse(TEXT("T로 다른 몬스터 표시"), Entries.Last().Unit->IsHidden());
+                Press(Controller, EKeys::T);
             }
             constexpr int32 Samples = 12;
             // These skeletons have stray or tightly clustered bones that are easy to measure wrongly.
@@ -105,6 +127,65 @@ namespace MonsterReviewPIE
         }
 
     private:
+        bool UpdateEffects(UWorld* World, AMonsterReviewGameMode* Mode, AMonsterReviewController* Controller, double Elapsed)
+        {
+            const TArray<FMonsterReviewEntry>& Entries = Mode->GetEntries();
+            if (Casts.IsEmpty())
+            {
+                if (!TodoReviewWindowPlacement::Ensure(Test, World)) return End();
+                for (int32 Index = 0; Index < Entries.Num(); ++Index)
+                {
+                    for (int32 Slot = 0; Slot < Entries[Index].Skills.Num(); ++Slot)
+                    {
+                        if (FMonsterReviewEntry::UsesEffects(Entries[Index].Skills[Slot])) Casts.Emplace(Index, Slot);
+                    }
+                }
+                if (!Test->TestFalse(TEXT("이펙트 스킬 존재"), Casts.IsEmpty())) return End();
+                UGameplayStatics::SetGlobalTimeDilation(World, 3.f);
+            }
+            if (!Casts.IsValidIndex(Step))
+            {
+                Test->AddInfo(FString::Printf(TEXT("투사체·이펙트 스킬 %d개 발동, %d개 표적 적중"), Casts.Num(), Hits));
+                return End();
+            }
+            const FMonsterReviewEntry& Entry = Entries[Casts[Step].Key];
+            const FString Name = Entry.MonsterId.ToString() + TEXT("_") + FString::FromInt(Casts[Step].Value + 1);
+            const double Now = World->GetTimeSeconds();
+            if (!bPlaced)
+            {
+                Controller->FocusEntry(Casts[Step].Key);
+                Mode->SetSkillFilter(Casts[Step].Value);
+                bPlaced = true;
+                Shots = 0;
+                ReleasedAt = -1.0;
+                PlacedAt = Now;
+                return false;
+            }
+            if (Entry.EffectCasts == 0)
+            {
+                if (Now - PlacedAt < 20.0) return false;
+                Test->AddError(Name + TEXT(" 이펙트가 발동하지 않음 ") + Entry.Issue);
+                bPlaced = false;
+                ++Step;
+                return false;
+            }
+            if (ReleasedAt < 0.0) ReleasedAt = Now;
+            const double Since = Now - ReleasedAt;
+            if (Shots < 2 && Since >= (Shots == 0 ? 0.4 : 1.1))
+            {
+                ++Shots;
+                Capture(FString::Printf(TEXT("Effects/%03d_%s_%d"), Step + 1, *Name, Shots));
+                return false;
+            }
+            if (Shots < 2 || (Mode->HasPendingEffects() && Since < 10.0)) return false;
+            if (!Entry.Issue.IsEmpty()) Test->AddError(Name + TEXT(" ") + Entry.Issue);
+            if (Entry.EffectHits > 0) ++Hits;
+            else Test->AddError(Name + TEXT(" 표적에 닿지 않음"));
+            bPlaced = false;
+            ++Step;
+            return false;
+        }
+
         void Press(APlayerController* Controller, const FKey& Key)
         {
             // The key bindings run on the next input tick, so process it here to check the result at once.
@@ -115,9 +196,22 @@ namespace MonsterReviewPIE
             Controller->PlayerTick(0.016f);
         }
 
+        // Read the game viewport itself; a screenshot request may be answered by an editor viewport instead.
+        // 스크린샷 요청은 에디터 뷰포트가 대신 처리할 수 있어 게임 화면을 직접 읽습니다.
+        void Capture(const FString& Name)
+        {
+            const UGameViewportClient* Client = GEditor->PlayWorld ? GEditor->PlayWorld->GetGameViewport() : nullptr;
+            TArray<FColor> Pixels;
+            if (!Test->TestTrue(TEXT("게임 화면 캡처"), Client && Client->Viewport && GetViewportScreenShot(Client->Viewport, Pixels))) return;
+            for (FColor& Pixel : Pixels) Pixel.A = 255;
+            const FIntPoint Size = Client->Viewport->GetSizeXY();
+            const FString Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Automation/MonsterReview") / Name + TEXT(".png"));
+            Test->TestTrue(TEXT("캡처 저장"), FImageUtils::SaveImageAutoFormat(*Path, FImageView(Pixels.GetData(), Size.X, Size.Y)));
+        }
+
         void Shoot(const FString& Name, double Elapsed)
         {
-            FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Automation/MonsterReview") / Name + TEXT(".png")), false, false);
+            Capture(Name);
             ++Step;
             NextStepAt = Elapsed + 0.4;
         }
@@ -160,6 +254,12 @@ namespace MonsterReviewPIE
         double NextStepAt = 0.0;
         bool bPlaced = false;
         bool bEnding = false;
+        bool bEffects = false;
+        int32 Shots = 0;
+        TArray<TPair<int32, int32>> Casts;
+        int32 Hits = 0;
+        double PlacedAt = 0.0;
+        double ReleasedAt = -1.0;
     };
 }
 
@@ -167,7 +267,15 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMonsterReviewLevelTest, "ProjectA.Content.Mons
 
 bool FMonsterReviewLevelTest::RunTest(const FString& Parameters)
 {
-    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<MonsterReviewPIE::FReview>(this));
+    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<MonsterReviewPIE::FReview>(this, false));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMonsterReviewEffectsTest, "ProjectA.Content.MonsterReviewEffects", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMonsterReviewEffectsTest::RunTest(const FString& Parameters)
+{
+    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<MonsterReviewPIE::FReview>(this, true));
     return true;
 }
 

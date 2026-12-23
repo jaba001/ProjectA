@@ -7,7 +7,10 @@
 #include "GameFramework/PlayerController.h"
 #include "MonsterReviewGameMode.generated.h"
 
+class ACombatRoundProjectile;
+class ACombatSkillEffectActor;
 class AEnemyUnit;
+class AUnitBase;
 class UFont;
 
 // One monster placed in the review level and the attack it is currently repeating.
@@ -37,10 +40,22 @@ struct FMonsterReviewEntry
     bool bCasting = false;
     bool bReleased = false;
     bool bDevelopment = false;
+    // Releases and target hits counted while this monster is selected.
+    // 이 몬스터를 선택한 동안의 이펙트 발동 횟수와 표적 적중 횟수입니다.
+    int32 EffectCasts = 0;
+    int32 EffectHits = 0;
+
+    bool UsesEffects() const { return Skills.ContainsByPredicate([](const FCombatRoundSkill& Skill) { return UsesEffects(Skill); }); }
+    static bool UsesEffects(const FCombatRoundSkill& Skill) { return Skill.bUseEffectCollision || Skill.Kind == ECombatRoundSkillKind::Projectile; }
+    // Distance from the monster to the target dummy, inside the reach of every monster skill.
+    // 몬스터와 표적 사이 거리이며 모든 몬스터 스킬이 닿는 범위 안입니다.
+    float TargetDistance() const { return FMath::Clamp(Radius + 200.f, 450.f, 600.f); }
 };
 
 // Repeat every placed monster's real attack montages without a Run, a grid or damage.
+// The selected monster also releases its projectiles and effects at the target placed in the level.
 // 런·전투 격자·피해 처리 없이 배치된 몬스터의 실제 공격 몽타주를 반복합니다.
+// 선택한 몬스터는 레벨에 놓인 표적을 향해 투사체와 이펙트도 발동합니다.
 UCLASS()
 class PROJECTA_API AMonsterReviewGameMode : public AGameModeBase
 {
@@ -59,6 +74,13 @@ public:
     // INDEX_NONE은 모든 스킬을 번갈아 쓰며, 그 외에는 몬스터가 가진 경우 해당 칸만 반복합니다.
     void SetSkillFilter(int32 Slot);
 
+    // Select the monster that shows its effects; the others are hidden unless bOthersVisible is set.
+    // 이펙트를 보여 줄 몬스터를 고르며 bOthersVisible이 아니면 나머지는 숨깁니다.
+    void SetFocus(int32 Index);
+    void SetOthersVisible(bool bVisible);
+    bool AreOthersVisible() const { return bOthersVisible; }
+    bool HasPendingEffects() const { return !Projectiles.IsEmpty() || !Effects.IsEmpty(); }
+
     // Imported mesh bounds can be many times larger than the creature, so measure the skinned bones in the idle pose.
     // 임포트한 메시 경계는 실제보다 훨씬 클 수 있어 대기 자세에서 스킨이 연결된 본의 위치로 크기를 잽니다.
     UFUNCTION(BlueprintCallable, Category = "ProjectA|Monster Review")
@@ -68,15 +90,37 @@ private:
     void CollectEntries();
     void StartCast(FMonsterReviewEntry& Entry);
     void AdvanceCast(FMonsterReviewEntry& Entry);
+    void PlaceTargets(const FMonsterReviewEntry& Entry);
+    void ReleaseEffects(FMonsterReviewEntry& Entry);
+    void RegisterProjectile(ACombatRoundProjectile* Projectile, int32 Index);
+    void AdvanceEffects(float DeltaSeconds);
+    void ClearEffects();
+    void RefreshVisibility();
+    bool IsFocused(const FMonsterReviewEntry& Entry) const { return Entries.IsValidIndex(FocusIndex) && &Entries[FocusIndex] == &Entry; }
 
     UPROPERTY()
     TArray<FMonsterReviewEntry> Entries;
+    // The second target stands beside the first only for chain skills.
+    // 두 번째 표적은 연쇄 스킬에서만 첫 표적 옆에 섭니다.
+    UPROPERTY()
+    TArray<TObjectPtr<AUnitBase>> Targets;
+    UPROPERTY()
+    TArray<TObjectPtr<ACombatRoundProjectile>> Projectiles;
+    UPROPERTY()
+    TArray<TObjectPtr<ACombatSkillEffectActor>> Effects;
+    // Resolved effects stay here until their visuals end.
+    // 판정이 끝난 이펙트도 연출이 끝날 때까지 남습니다.
+    TArray<TWeakObjectPtr<AActor>> EffectActors;
+    UPROPERTY()
+    TArray<TObjectPtr<UObject>> PreparedAssets;
     TArray<FString> Notices;
     int32 SkillFilter = INDEX_NONE;
+    int32 FocusIndex = INDEX_NONE;
+    bool bOthersVisible = false;
 };
 
-// Fly freely, or step the camera from monster to monster.
-// 자유롭게 날아다니거나 몬스터를 하나씩 넘겨 봅니다.
+// Fly freely, or lock the camera on one monster at a time.
+// 자유롭게 날아다니거나 몬스터를 하나씩 고정 화면으로 봅니다.
 UCLASS()
 class PROJECTA_API AMonsterReviewController : public APlayerController
 {
@@ -91,16 +135,22 @@ public:
     int32 GetFocusedIndex() const { return FocusedIndex; }
     float GetPlaybackSpeed() const { return PlaybackSpeed; }
     bool IsHelpVisible() const { return bHelpVisible; }
+    bool IsCameraFixed() const { return bFixedCamera && FocusedIndex != INDEX_NONE; }
 
 private:
     void Step(int32 Offset);
     void FocusUnderCrosshair();
     void ChangeSpeed(int32 Direction);
-    void ChangeFlySpeed(float Scale);
+    void OnWheel(bool bUp);
+    void SetCameraFixed(bool bFixed);
+    void ToggleOthers();
+    void PlaceCamera();
     void SetSkillFilter(int32 Slot);
 
     int32 FocusedIndex = INDEX_NONE;
     float PlaybackSpeed = 1.f;
+    float Zoom = 1.f;
+    bool bFixedCamera = true;
     bool bHelpVisible = true;
 };
 

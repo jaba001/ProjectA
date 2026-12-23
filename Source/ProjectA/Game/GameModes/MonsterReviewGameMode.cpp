@@ -3,6 +3,11 @@
 #include "Animation/AnimMontage.h"
 #include "Camera/PlayerCameraManager.h"
 #include "CanvasItem.h"
+#include "Combat/Round/CombatRoundProjectile.h"
+#include "Combat/Round/CombatSkillEffectActor.h"
+#include "Combat/Round/CombatSkillExecutor.h"
+#include "Combat/Round/CombatSkillPresentation.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/InputComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
@@ -30,6 +35,7 @@ namespace
     constexpr float LabelDistance = 5000.f;
     constexpr int32 PageStep = 10;
     constexpr float PlaybackSpeeds[] = {0.1f, 0.25f, 0.5f, 1.f};
+    const FName TargetTag(TEXT("MonsterReviewTarget"));
 
     bool UsesTimedStrikes(const FCombatRoundSkill& Skill)
     {
@@ -103,6 +109,14 @@ FBox AMonsterReviewGameMode::MeasureUnit(AEnemyUnit* Unit)
 
 void AMonsterReviewGameMode::CollectEntries()
 {
+    for (TActorIterator<AUnitBase> It(GetWorld()); It; ++It)
+    {
+        if (!It->ActorHasTag(TargetTag)) continue;
+        It->SetTeam(ETeam::Player);
+        It->SetActorHiddenInGame(true);
+        Targets.Add(*It);
+    }
+    if (Targets.Num() < 2) Notices.Add(TEXT("표적이 2개보다 적습니다. BuildMonsterReview.py -MonsterReviewOverwrite로 다시 배치하세요."));
     TArray<FRunMonsterDefinition> Catalog;
     if (!RunLevelDesign::LoadMonsterCatalog(Catalog))
     {
@@ -123,6 +137,7 @@ void AMonsterReviewGameMode::CollectEntries()
         Placed.Add(Definition->MonsterId);
         FMonsterReviewEntry& Entry = Entries.AddDefaulted_GetRef();
         Entry.Unit = Unit;
+        Unit->SetTeam(ETeam::Enemy);
         Entry.MonsterId = Definition->MonsterId;
         Entry.bDevelopment = Definition->Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Monster.Development"), false));
         Entry.Name = Definition->DisplayName.ToString() + (Definition->Weight <= 0.f ? TEXT(" (출전 제외)") : TEXT(""));
@@ -166,11 +181,14 @@ void AMonsterReviewGameMode::CollectEntries()
 void AMonsterReviewGameMode::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    AdvanceEffects(DeltaSeconds);
     for (FMonsterReviewEntry& Entry : Entries)
     {
         if (!IsValid(Entry.Unit) || Entry.Skills.IsEmpty()) continue;
         if (Entry.bCasting) AdvanceCast(Entry);
-        else if (GetWorld()->GetTimeSeconds() >= Entry.NextCastAt) StartCast(Entry);
+        // Show one effect at a time so its shape and end stay readable.
+        // 이펙트의 모양과 끝을 알아볼 수 있도록 하나가 끝난 뒤 다음 공격을 시작합니다.
+        else if (GetWorld()->GetTimeSeconds() >= Entry.NextCastAt && (!IsFocused(Entry) || EffectActors.IsEmpty())) StartCast(Entry);
     }
 }
 
@@ -182,6 +200,7 @@ void AMonsterReviewGameMode::StartCast(FMonsterReviewEntry& Entry)
     const double Now = GetWorld()->GetTimeSeconds();
     UAnimMontage* Montage = Entry.Unit->ResolveRoundCastMontage(Skill.CastMontage);
     ++Entry.CastCount;
+    if (IsFocused(Entry)) PlaceTargets(Entry);
     // Match the coordinator's call exactly so the reviewer sees the timing used in battle.
     // 검수 화면의 타이밍이 실제 전투와 같도록 조정자와 같은 인자로 호출합니다.
     Entry.Unit->SetRoundCastMontage(Montage, false, UsesTimedStrikes(Skill) ? -1.f : Skill.WindupSeconds * Entry.TimeScale, Entry.TimeScale);
@@ -206,6 +225,7 @@ void AMonsterReviewGameMode::AdvanceCast(FMonsterReviewEntry& Entry)
     {
         Entry.bReleased = true;
         Entry.Unit->BeginRoundSpellRecovery(static_cast<float>(Elapsed));
+        if (IsFocused(Entry)) ReleaseEffects(Entry);
     }
     const bool bFinished = !Entry.Unit->HasRoundCastMontageInstance();
     if (!bFinished && Elapsed < Entry.CastSeconds + 1.f) return;
@@ -217,6 +237,7 @@ void AMonsterReviewGameMode::AdvanceCast(FMonsterReviewEntry& Entry)
 void AMonsterReviewGameMode::SetSkillFilter(int32 Slot)
 {
     SkillFilter = Slot;
+    ClearEffects();
     for (FMonsterReviewEntry& Entry : Entries)
     {
         if (!IsValid(Entry.Unit)) continue;
@@ -224,6 +245,145 @@ void AMonsterReviewGameMode::SetSkillFilter(int32 Slot)
         Entry.bCasting = false;
         Entry.CastCount = 0;
         Entry.NextCastAt = GetWorld()->GetTimeSeconds() + 0.2;
+    }
+}
+
+void AMonsterReviewGameMode::SetFocus(int32 Index)
+{
+    if (!Entries.IsValidIndex(Index) || !IsValid(Entries[Index].Unit)) return;
+    ClearEffects();
+    FocusIndex = Index;
+    FMonsterReviewEntry& Entry = Entries[Index];
+    Entry.Unit->SetRoundCastMontage(nullptr);
+    Entry.bCasting = false;
+    Entry.CastCount = 0;
+    Entry.EffectCasts = 0;
+    Entry.EffectHits = 0;
+    Entry.NextCastAt = GetWorld()->GetTimeSeconds() + 0.2;
+    RefreshVisibility();
+    // Load like a battle does so the first cast is not missing its effect.
+    // 첫 공격부터 이펙트가 빠지지 않도록 전투와 같은 방식으로 미리 읽습니다.
+    FText Error;
+    if (!CombatSkillPresentation::Prepare(GetWorld(), Entry.Skills, PreparedAssets, Error)) Entry.Issue = Error.ToString();
+}
+
+void AMonsterReviewGameMode::SetOthersVisible(bool bVisible)
+{
+    bOthersVisible = bVisible;
+    RefreshVisibility();
+}
+
+void AMonsterReviewGameMode::RefreshVisibility()
+{
+    for (const FMonsterReviewEntry& Entry : Entries)
+    {
+        if (IsValid(Entry.Unit)) Entry.Unit->SetActorHiddenInGame(FocusIndex != INDEX_NONE && !bOthersVisible && !IsFocused(Entry));
+    }
+}
+
+void AMonsterReviewGameMode::PlaceTargets(const FMonsterReviewEntry& Entry)
+{
+    const FCombatRoundSkill& Skill = Entry.Skills[Entry.SkillIndex];
+    const FVector Forward = Entry.Unit->GetActorForwardVector().GetSafeNormal2D();
+    const FVector Side = FVector::CrossProduct(FVector::UpVector, Forward);
+    const FVector Origin = Entry.Unit->GetActorLocation();
+    const double Ground = Origin.Z - Entry.Unit->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+    for (int32 Index = 0; Index < Targets.Num(); ++Index)
+    {
+        AUnitBase* Target = Targets[Index];
+        if (!IsValid(Target)) continue;
+        FVector Location = Origin + Forward * Entry.TargetDistance();
+        if (Index > 0) Location -= Side * FMath::Min(200.f, Skill.Chain.JumpDistance * 0.7f);
+        Location.Z = Ground + Target->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+        Target->SetActorLocationAndRotation(Location, (-Forward).Rotation(), false, nullptr, ETeleportType::TeleportPhysics);
+        // Plain melee attacks have no effect to aim, and a dummy at arm's length would cover the monster.
+        // 이펙트가 없는 근접 공격은 표적이 몬스터를 가리므로 표시하지 않습니다.
+        const bool bUsed = FMonsterReviewEntry::UsesEffects(Skill) && (Index == 0 || Skill.Chain.MaxTargets > 1);
+        Target->SetActorHiddenInGame(!bUsed);
+        Target->SetActorEnableCollision(bUsed);
+    }
+}
+
+void AMonsterReviewGameMode::ReleaseEffects(FMonsterReviewEntry& Entry)
+{
+    const FCombatRoundSkill& Skill = Entry.Skills[Entry.SkillIndex];
+    if (!FMonsterReviewEntry::UsesEffects(Skill) || Targets.IsEmpty() || !IsValid(Targets[0])) return;
+    TArray<FCombatRoundUnitView> Units;
+    const auto AddUnit = [&Units](AUnitBase* Unit, bool bEnemy)
+    {
+        FCombatRoundUnitView& View = Units.AddDefaulted_GetRef();
+        View.UnitId = Units.Num();
+        View.Unit = Unit;
+        View.bEnemy = bEnemy;
+    };
+    AddUnit(Entry.Unit, true);
+    for (AUnitBase* Target : Targets)
+    {
+        if (IsValid(Target) && !Target->IsHidden()) AddUnit(Target, false);
+    }
+    CombatSkillExecution::FReleaseContext Context;
+    Context.Owner = this;
+    Context.Source = Entry.Unit;
+    Context.Target = Targets[0];
+    Context.AimLocation = Targets[0]->GetActorLocation();
+    Context.PresentationTime = GetWorld()->GetTimeSeconds();
+    // Reuse the battle's release; hits are only counted, so nobody loses HP.
+    // 실제 전투의 발동 함수를 그대로 쓰되 적중은 횟수만 세어 체력이 줄지 않습니다.
+    const int32 Index = FocusIndex;
+    const CombatSkillExecution::FReleaseResult Result = CombatSkillExecution::Release(Context, Units, Skill, [](AUnitBase*) {}, [this, Index](ACombatRoundProjectile* Projectile)
+    {
+        RegisterProjectile(Projectile, Index);
+    }, [this, Index](ACombatSkillEffectActor* Effect)
+    {
+        Effects.Add(Effect);
+        EffectActors.Add(Effect);
+        Effect->OnImpact.AddWeakLambda(this, [this, Index](AUnitBase*, AUnitBase*, float) { ++Entries[Index].EffectHits; });
+    });
+    ++Entry.EffectCasts;
+    if (Result.bSucceeded) return;
+    Entry.Issue = FString::Printf(TEXT("%s: %s"), *Skill.Name.ToString(), *Result.Status.ToString());
+    UE_LOG(LogProjectA, Warning, TEXT("[MonsterReview] %s %s"), *Entry.MonsterId.ToString(), *Entry.Issue);
+}
+
+void AMonsterReviewGameMode::RegisterProjectile(ACombatRoundProjectile* Projectile, int32 Index)
+{
+    Projectiles.Add(Projectile);
+    EffectActors.Add(Projectile);
+    Projectile->OnImpact.AddWeakLambda(this, [this, Index](AUnitBase*, AUnitBase*, float) { ++Entries[Index].EffectHits; });
+    Projectile->OnBranch.AddWeakLambda(this, [this, Index](ACombatRoundProjectile* Child) { RegisterProjectile(Child, Index); });
+}
+
+void AMonsterReviewGameMode::AdvanceEffects(float DeltaSeconds)
+{
+    const double Now = GetWorld()->GetTimeSeconds();
+    const TArray<TObjectPtr<ACombatRoundProjectile>> Flying = Projectiles;
+    for (ACombatRoundProjectile* Projectile : Flying)
+    {
+        if (IsValid(Projectile) && !Projectile->HasResolved()) Projectile->AdvanceProjectile(DeltaSeconds, Now);
+    }
+    const TArray<TObjectPtr<ACombatSkillEffectActor>> Active = Effects;
+    for (ACombatSkillEffectActor* Effect : Active)
+    {
+        if (IsValid(Effect) && !Effect->HasResolved()) Effect->AdvanceEffect(DeltaSeconds, Now);
+    }
+    Projectiles.RemoveAll([](const ACombatRoundProjectile* Projectile) { return !IsValid(Projectile) || Projectile->HasResolved(); });
+    Effects.RemoveAll([](const ACombatSkillEffectActor* Effect) { return !IsValid(Effect) || Effect->HasResolved(); });
+    EffectActors.RemoveAll([](const TWeakObjectPtr<AActor>& Actor) { return !Actor.IsValid(); });
+}
+
+void AMonsterReviewGameMode::ClearEffects()
+{
+    const TArray<TWeakObjectPtr<AActor>> Pending = MoveTemp(EffectActors);
+    EffectActors.Reset();
+    Projectiles.Reset();
+    Effects.Reset();
+    for (const TWeakObjectPtr<AActor>& Actor : Pending)
+    {
+        if (Actor.IsValid()) Actor->Destroy();
+    }
+    for (AUnitBase* Target : Targets)
+    {
+        if (IsValid(Target)) Target->SetActorHiddenInGame(true);
     }
 }
 
@@ -261,8 +421,11 @@ void AMonsterReviewController::SetupInputComponent()
     Bind(EKeys::Zero, [this] { SetSkillFilter(INDEX_NONE); });
     Bind(EKeys::Hyphen, [this] { ChangeSpeed(-1); });
     Bind(EKeys::Equals, [this] { ChangeSpeed(1); });
-    Bind(EKeys::MouseScrollUp, [this] { ChangeFlySpeed(1.25f); });
-    Bind(EKeys::MouseScrollDown, [this] { ChangeFlySpeed(0.8f); });
+    Bind(EKeys::MouseScrollUp, [this] { OnWheel(true); });
+    Bind(EKeys::MouseScrollDown, [this] { OnWheel(false); });
+    Bind(EKeys::F, [this] { SetCameraFixed(true); });
+    Bind(EKeys::G, [this] { SetCameraFixed(false); });
+    Bind(EKeys::T, [this] { ToggleOthers(); });
     Bind(EKeys::H, [this] { bHelpVisible = !bHelpVisible; });
 }
 
@@ -277,17 +440,62 @@ void AMonsterReviewController::Step(int32 Offset)
 
 void AMonsterReviewController::FocusEntry(int32 Index)
 {
-    const AMonsterReviewGameMode* Mode = GetWorld()->GetAuthGameMode<AMonsterReviewGameMode>();
-    if (!Mode || !Mode->GetEntries().IsValidIndex(Index) || !GetPawn()) return;
-    const FMonsterReviewEntry& Entry = Mode->GetEntries()[Index];
-    if (!IsValid(Entry.Unit)) return;
+    AMonsterReviewGameMode* Mode = GetWorld()->GetAuthGameMode<AMonsterReviewGameMode>();
+    if (!Mode || !Mode->GetEntries().IsValidIndex(Index) || !IsValid(Mode->GetEntries()[Index].Unit)) return;
     FocusedIndex = Index;
+    Zoom = 1.f;
+    Mode->SetFocus(Index);
+    PlaceCamera();
+    SetCameraFixed(bFixedCamera);
+}
+
+void AMonsterReviewController::PlaceCamera()
+{
+    const AMonsterReviewGameMode* Mode = GetWorld()->GetAuthGameMode<AMonsterReviewGameMode>();
+    if (!Mode || !Mode->GetEntries().IsValidIndex(FocusedIndex) || !GetPawn()) return;
+    const FMonsterReviewEntry& Entry = Mode->GetEntries()[FocusedIndex];
+    if (!IsValid(Entry.Unit)) return;
     // Look from the front quarter, slightly above, with room for the attack to reach out.
     // 공격 동작이 화면을 벗어나지 않도록 여유를 두고 앞쪽 비스듬한 위에서 봅니다.
-    const FVector Direction = (Entry.Unit->GetActorRotation() + FRotator(0.f, 30.f, 0.f)).Vector() + FVector(0.f, 0.f, 0.25f);
-    const FVector Eye = Entry.Center + Direction.GetSafeNormal() * (Entry.Radius * 2.2f + 110.f);
+    FVector LookAt = Entry.Center;
+    float Distance = Entry.Radius * 2.2f + 110.f;
+    float Yaw = 30.f;
+    if (Entry.UsesEffects())
+    {
+        // Stand to the side so the monster, the flight path and the target all fit; zooming in returns to the monster.
+        // 몬스터·날아가는 길·표적이 함께 보이도록 옆에서 보며 확대하면 몬스터 쪽으로 다가갑니다.
+        const float Half = Entry.TargetDistance() * 0.5f;
+        LookAt += Entry.Unit->GetActorForwardVector().GetSafeNormal2D() * Half * FMath::Min(Zoom, 1.f);
+        Distance = (Half + FMath::Max(Entry.Radius, 90.f)) + 40.f;
+        Yaw = 65.f;
+    }
+    const FVector Direction = (Entry.Unit->GetActorRotation() + FRotator(0.f, Yaw, 0.f)).Vector() + FVector(0.f, 0.f, 0.25f);
+    const FVector Eye = LookAt + Direction.GetSafeNormal() * Distance * Zoom;
     GetPawn()->SetActorLocation(Eye, false, nullptr, ETeleportType::TeleportPhysics);
-    SetControlRotation((Entry.Center - Eye).Rotation());
+    SetControlRotation((LookAt - Eye).Rotation());
+}
+
+void AMonsterReviewController::SetCameraFixed(bool bFixed)
+{
+    // Selecting the first monster gives the fixed camera something to hold.
+    // 선택한 몬스터가 없으면 첫 몬스터를 골라 고정합니다.
+    const bool bWasFixed = bFixedCamera;
+    bFixedCamera = bFixed;
+    if (bFixed && FocusedIndex == INDEX_NONE)
+    {
+        Step(1);
+        return;
+    }
+    if (bFixed && !bWasFixed) PlaceCamera();
+    ResetIgnoreInputFlags();
+    SetIgnoreMoveInput(bFixed);
+    SetIgnoreLookInput(bFixed);
+    if (bFixed && GetPawn() && GetPawn()->GetMovementComponent()) GetPawn()->GetMovementComponent()->StopMovementImmediately();
+}
+
+void AMonsterReviewController::ToggleOthers()
+{
+    if (AMonsterReviewGameMode* Mode = GetWorld()->GetAuthGameMode<AMonsterReviewGameMode>()) Mode->SetOthersVisible(!Mode->AreOthersVisible());
 }
 
 void AMonsterReviewController::FocusUnderCrosshair()
@@ -302,6 +510,7 @@ void AMonsterReviewController::FocusUnderCrosshair()
     for (int32 Index = 0; Index < Mode->GetEntries().Num(); ++Index)
     {
         const FMonsterReviewEntry& Entry = Mode->GetEntries()[Index];
+        if (!IsValid(Entry.Unit) || Entry.Unit->IsHidden()) continue;
         const double Along = (Entry.Center - Eye) | View.Vector();
         if (Along <= 0.0 || Along >= BestDistance) continue;
         if (FMath::PointDistToLine(Entry.Center, View.Vector(), Eye) > Entry.Radius) continue;
@@ -319,8 +528,15 @@ void AMonsterReviewController::ChangeSpeed(int32 Direction)
     UGameplayStatics::SetGlobalTimeDilation(this, PlaybackSpeed);
 }
 
-void AMonsterReviewController::ChangeFlySpeed(float Scale)
+void AMonsterReviewController::OnWheel(bool bUp)
 {
+    if (IsCameraFixed())
+    {
+        Zoom = FMath::Clamp(Zoom * (bUp ? 0.85f : 1.f / 0.85f), 0.3f, 2.5f);
+        PlaceCamera();
+        return;
+    }
+    const float Scale = bUp ? 1.25f : 0.8f;
     UFloatingPawnMovement* Movement = GetPawn() ? Cast<UFloatingPawnMovement>(GetPawn()->GetMovementComponent()) : nullptr;
     if (!Movement) return;
     Movement->MaxSpeed = FMath::Clamp(Movement->MaxSpeed * Scale, 200.f, 8000.f);
@@ -385,7 +601,7 @@ void AMonsterReviewHUD::DrawHUD()
     TArray<TPair<double, int32>> Visible;
     for (int32 Index = 0; Index < Entries.Num(); ++Index)
     {
-        if (!IsValid(Entries[Index].Unit)) continue;
+        if (!IsValid(Entries[Index].Unit) || Entries[Index].Unit->IsHidden()) continue;
         const FVector Offset = Entries[Index].Center - Eye;
         const bool bNear = Offset.Size() < LabelDistance + Entries[Index].Radius;
         if (bNear && (Offset | View.Vector()) > 0.0) Visible.Emplace(Offset.Size(), Index);
@@ -400,7 +616,8 @@ void AMonsterReviewHUD::DrawHUD()
         {
             const FCombatRoundSkill& Skill = Entry.Skills[Slot];
             const UAnimMontage* Montage = IsValid(Entry.Unit) ? Entry.Unit->ResolveRoundCastMontage(Skill.CastMontage) : nullptr;
-            const FString Text = FString::Printf(TEXT("%d. %s · %s · 선딜 %.2f초 · 전체 %.2f초"), Slot + 1, *Skill.Name.ToString(), Montage ? *Montage->GetName() : TEXT("몽타주 없음"),
+            const FString Text = FString::Printf(TEXT("%d. %s · %s · %s · 선딜 %.2f초 · 전체 %.2f초"), Slot + 1, *Skill.Name.ToString(), Montage ? *Montage->GetName() : TEXT("몽타주 없음"),
+                Skill.Kind == ECombatRoundSkillKind::Projectile ? TEXT("투사체") : (Skill.bUseEffectCollision ? TEXT("범위 이펙트") : TEXT("근접(이펙트 없음)")),
                 Skill.WindupSeconds * Entry.TimeScale, Montage ? Montage->GetPlayLength() * Entry.TimeScale / FMath::Max(Montage->RateScale, UE_KINDA_SMALL_NUMBER) : 0.f);
             Panel.Add({Text, Entry.bCasting && Slot == Entry.SkillIndex ? Active : Idle, 13});
         }
@@ -411,12 +628,13 @@ void AMonsterReviewHUD::DrawHUD()
 
     TArray<FLine> Help;
     const FString Filter = Mode->GetSkillFilter() == INDEX_NONE ? TEXT("번갈아") : (Mode->GetSkillFilter() == 0 ? TEXT("기본 공격만") : TEXT("마법만"));
-    Help.Add({FString::Printf(TEXT("재생 %.2g배 · 스킬 %s · H 도움말"), Controller->GetPlaybackSpeed(), *Filter), FLinearColor::White, 13});
+    Help.Add({FString::Printf(TEXT("%s · 재생 %.2g배 · 스킬 %s · H 도움말"), Controller->IsCameraFixed() ? TEXT("고정 카메라") : TEXT("자유 카메라"), Controller->GetPlaybackSpeed(), *Filter), FLinearColor::White, 13});
     if (Controller->IsHelpVisible())
     {
         Help.Add({TEXT("N / B  다음·이전 몬스터    PageDown / PageUp  10마리씩"), Idle, 12});
+        Help.Add({TEXT("F  고정 카메라    G  자유 카메라    T  다른 몬스터 보이기·숨기기"), Idle, 12});
         Help.Add({TEXT("마우스 왼쪽  화면 가운데 몬스터 선택"), Idle, 12});
-        Help.Add({TEXT("WASD·E/Q  이동·상승/하강    휠  이동 속도"), Idle, 12});
+        Help.Add({TEXT("자유: WASD·E/Q 이동, 휠 이동 속도    고정: 휠 확대·축소"), Idle, 12});
         Help.Add({TEXT("1 기본 공격    2 마법    0 번갈아    - / =  느리게·빠르게"), Idle, 12});
     }
     int32 Remaining = 6;

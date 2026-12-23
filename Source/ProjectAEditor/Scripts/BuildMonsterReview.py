@@ -11,6 +11,10 @@ import unreal
 ROOT = Path(unreal.Paths.project_dir()).resolve()
 LEVEL = "/Game/User_JeHoon/LEVEL/Development/MonsterReview"
 FLOOR = "/Game/User_JeHoon/LEVEL/Development/MI_MonsterReviewFloor"
+# Two party members serve as targets for projectiles and effects; the game mode moves them.
+# 파티원 둘을 투사체와 이펙트의 표적으로 놓으며 위치는 게임 모드가 옮깁니다.
+TARGET = "/Game/User_JeHoon/Blueprint/Unit/BP_WarriorUnit.BP_WarriorUnit_C"
+TARGET_TAG = "MonsterReviewTarget"
 GENERATED = "Generated"
 _, SWITCHES, _ = unreal.SystemLibrary.parse_command_line(unreal.SystemLibrary.get_command_line())
 OVERWRITE = "MonsterReviewOverwrite" in SWITCHES
@@ -97,6 +101,14 @@ def place_monsters(rows):
     return x
 
 
+def place_targets():
+    target_class = require(unreal.load_class(None, TARGET), "표적 클래스 없음 " + TARGET)
+    height = unreal.get_default_object(target_class).get_editor_property("capsule_component").get_editor_property("capsule_half_height")
+    for index in range(2):
+        target = spawn(target_class, vec(-600.0, 400.0 + index * 200.0, height), "Target{}".format(index + 1), "Targets")
+        target.set_editor_property("tags", [TARGET_TAG])
+
+
 def floor_material():
     # A neutral mid gray keeps both pale and black monsters readable.
     # 밝은 몬스터와 검은 몬스터가 모두 보이도록 중간 회색을 씁니다.
@@ -153,6 +165,7 @@ def main():
             measure(monster)
         rows = make_rows(monsters)
         build_stage(place_monsters(rows))
+        place_targets()
         world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
         world.get_world_settings().set_editor_property("default_game_mode", unreal.load_class(None, "/Script/ProjectA.MonsterReviewGameMode"))
         require(LEVELS.save_current_level(), "레벨을 저장하지 못했습니다.")
