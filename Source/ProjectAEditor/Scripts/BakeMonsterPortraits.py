@@ -22,13 +22,19 @@ _, SWITCHES, OPTIONS = unreal.SystemLibrary.parse_command_line(unreal.SystemLibr
 OVERWRITE = "MonsterPortraitOverwrite" in SWITCHES
 ACTORS = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 SIZE = 256
+# Render larger and halve down to SIZE because a scene capture has no temporal anti-aliasing.
+# 장면 캡처에는 시간축 안티앨리어싱이 없어 크게 찍은 뒤 SIZE까지 절반씩 줄입니다.
+CAPTURE_SIZE = 1024
 FOV = 30.0
 # A three-quarter view from slightly above reads better than a flat front view.
 # 정면보다 살짝 위에서 비스듬히 본 시점이 더 잘 읽힙니다.
 VIEW_YAW = 30.0
 VIEW_PITCH = 12.0
 BACKGROUND = unreal.LinearColor(0.06, 0.05, 0.05, 1.0)
-WAIT_SECONDS = 45.0
+# Capture in batches so full-resolution textures of every monster never sit in memory together.
+# 모든 몬스터의 최고 해상도 텍스처가 한꺼번에 메모리에 올라가지 않게 나눠 찍습니다.
+BATCH_SIZE = 40
+WAIT_SECONDS = 25.0
 
 
 def vec(x, y, z):
@@ -73,8 +79,9 @@ def find_idle(mesh, monster_id):
 def build_stage():
     if not unreal.EditorLoadingAndSavingUtils.new_blank_map(False):
         raise RuntimeError("초상화 촬영용 레벨을 열지 못했습니다.")
-    for command in ("Editor.AsyncTextureCompilation 0", "r.TextureStreaming 0"):
-        unreal.SystemLibrary.execute_console_command(None, command)
+    # Keep streaming on: turning it off mid-session also drops the full-mip requests of load_full_textures.
+    # 실행 중에 스트리밍을 끄면 load_full_textures의 최고 밉 요청도 처리되지 않아 켜 둡니다.
+    unreal.SystemLibrary.execute_console_command(None, "Editor.AsyncTextureCompilation 0")
     key = ACTORS.spawn_actor_from_class(unreal.DirectionalLight, vec(0, 0, 500), unreal.Rotator(0.0, -40.0, -130.0))
     key.light_component.set_intensity(12.0)
     fill = ACTORS.spawn_actor_from_class(unreal.DirectionalLight, vec(0, 0, 500), unreal.Rotator(0.0, -15.0, 160.0))
@@ -83,6 +90,25 @@ def build_stage():
     rim = ACTORS.spawn_actor_from_class(unreal.DirectionalLight, vec(0, 0, 500), unreal.Rotator(0.0, -20.0, 30.0))
     rim.light_component.set_intensity(6.0)
     rim.light_component.set_cast_shadows(False)
+
+
+def load_full_textures(component):
+    # Without this the capture can use low mips and blur the portrait. The request outlasts the batch wait.
+    # 이 요청이 없으면 낮은 밉으로 찍혀 초상화가 뭉개질 수 있으며 유지 시간은 묶음 대기보다 깁니다.
+    registry = unreal.AssetRegistryHelpers.get_asset_registry()
+    options = unreal.AssetRegistryDependencyOptions(include_soft_package_references=False, include_hard_package_references=True)
+    queue = [material.get_path_name().split(".")[0] for material in component.get_materials() if material]
+    seen = set()
+    while queue:
+        package = queue.pop()
+        if package in seen or not package.startswith("/Game/"):
+            continue
+        seen.add(package)
+        asset = unreal.load_asset(package)
+        if isinstance(asset, unreal.Texture2D):
+            asset.set_force_mip_levels_to_be_resident(WAIT_SECONDS * 10.0)
+        elif isinstance(asset, unreal.MaterialInterface):
+            queue.extend(str(name) for name in registry.get_dependencies(package, options) or [])
 
 
 def frame(component, mesh, monster_id):
@@ -110,9 +136,20 @@ def frame(component, mesh, monster_id):
     return eye, rotation
 
 
+def halve(world, source, size):
+    # Bilinear sampling at exactly half size averages each 2x2 block.
+    # 정확히 절반 크기의 이중 선형 샘플링은 2x2 픽셀의 평균과 같습니다.
+    target = unreal.RenderingLibrary.create_render_target2d(world, size, size, unreal.TextureRenderTargetFormat.RTF_RGBA8, BACKGROUND)
+    canvas, _, context = unreal.RenderingLibrary.begin_draw_canvas_to_render_target(world, target)
+    canvas.draw_texture(source, unreal.Vector2D(0, 0), unreal.Vector2D(size, size), unreal.Vector2D(0, 0), unreal.Vector2D(1, 1),
+                        unreal.LinearColor(1, 1, 1, 1), unreal.BlendMode.BLEND_OPAQUE, 0.0, unreal.Vector2D(0, 0))
+    unreal.RenderingLibrary.end_draw_canvas_to_render_target(world, context)
+    return target
+
+
 def capture(actor, eye, rotation, png, exposure=10.0):
     world = unreal.EditorLevelLibrary.get_editor_world()
-    target = unreal.RenderingLibrary.create_render_target2d(world, SIZE, SIZE, unreal.TextureRenderTargetFormat.RTF_RGBA8, BACKGROUND)
+    target = unreal.RenderingLibrary.create_render_target2d(world, CAPTURE_SIZE, CAPTURE_SIZE, unreal.TextureRenderTargetFormat.RTF_RGBA8, BACKGROUND)
     camera = ACTORS.spawn_actor_from_class(unreal.SceneCapture2D, eye, rotation)
     try:
         component = camera.get_editor_property("capture_component2d")
@@ -129,6 +166,10 @@ def capture(actor, eye, rotation, png, exposure=10.0):
         component.set_editor_property("post_process_settings", settings)
         component.set_editor_property("post_process_blend_weight", 1.0)
         component.capture_scene()
+        size = CAPTURE_SIZE
+        while size > SIZE:
+            size //= 2
+            target = halve(world, target, size)
         png.parent.mkdir(parents=True, exist_ok=True)
         unreal.RenderingLibrary.export_render_target(world, target, str(png.parent), png.name)
     finally:
@@ -158,10 +199,12 @@ def place(index, monster_id, class_path, package, report):
     if appearance:
         for bone in appearance.get_editor_property("hidden_mesh_bones"):
             component.hide_bone_by_name(bone, unreal.PhysBodyOp.PBO_NONE)
+    component.set_forced_lod(1)
+    load_full_textures(component)
     return monster_id, package, actor, component, mesh
 
 
-def finish(pending, report):
+def bake_batch(pending, report):
     try:
         # A texture may appear or be edited during the shader wait. Recheck before writing any of them.
         # 셰이더 대기 중 텍스처가 생기거나 수정될 수 있어 첫 임포트 전에 다시 검사합니다.
@@ -182,6 +225,9 @@ def finish(pending, report):
     finally:
         for _, _, actor, *_ in pending:
             ACTORS.destroy_actor(actor)
+
+
+def finish(report):
     path = ROOT / "Saved/Automation/MonsterPortraits.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -214,27 +260,38 @@ def main():
         unreal.log(f"MonsterPortraitBake 미리보기 대상 {len(only)}건 임포트 예정 {len(jobs)}건 유지 {len(report)}건")
         return
     if not jobs:
-        return finish([], report)
+        return finish(report)
     if unreal.EditorLoadingAndSavingUtils.get_dirty_map_packages():
         raise RuntimeError("저장하지 않은 레벨 변경이 있어 촬영을 중단합니다.")
     build_stage()
-    pending = []
-    for monster_id, class_path, package in jobs:
-        placed = place(len(pending), monster_id, class_path, package, report)
-        if placed:
-            pending.append(placed)
     # Let the editor tick until material shaders finish compiling, otherwise fresh meshes render with placeholder materials.
     # 머티리얼 셰이더 컴파일이 끝날 때까지 에디터를 진행시키며 그러지 않으면 새 메시가 임시 머티리얼로 렌더링됩니다.
-    state = {"elapsed": 0.0, "handle": None}
+    state = {"elapsed": 0.0, "handle": None, "pending": []}
+
+    def place_batch():
+        state["elapsed"] = 0.0
+        state["pending"] = []
+        while jobs and len(state["pending"]) < BATCH_SIZE:
+            monster_id, class_path, package = jobs.pop(0)
+            placed = place(len(state["pending"]), monster_id, class_path, package, report)
+            if placed:
+                state["pending"].append(placed)
+        state["handle"] = unreal.register_slate_post_tick_callback(tick)
 
     def tick(delta):
         state["elapsed"] += delta
         if state["elapsed"] < WAIT_SECONDS:
             return
         unreal.unregister_slate_post_tick_callback(state["handle"])
-        finish(pending, report)
+        bake_batch(state["pending"], report)
+        state["pending"] = []
+        if jobs:
+            unreal.SystemLibrary.collect_garbage()
+            place_batch()
+        else:
+            finish(report)
 
-    state["handle"] = unreal.register_slate_post_tick_callback(tick)
+    place_batch()
 
 
 if __name__ == "__main__":
