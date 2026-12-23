@@ -160,7 +160,8 @@ class District:
 
     def lighting(self):
         lux, sun, air, pitch, angle = SKIES[self.sky]
-        if self.key == "WorldTree" and not self.battle:
+        grove_market = self.key == "WorldTree" and not self.battle
+        if grove_market:
             lux, sun, air, pitch, angle = 6.6, (255, 225, 172), (0.38, 0.53, 0.49), -57, 39
         if self.sky == "neon":
             self.t.lighting(pitch, angle + self.turn, lux, sun, sky_intensity=0.78, sky_lower=(0.09, 0.10, 0.22), fog_density=0.051, fog_color=air,
@@ -173,10 +174,11 @@ class District:
             sun,
             sky_intensity=1.23,
             sky_lower=(0.13, 0.14, 0.17),
-            fog_density=0.032,
+            fog_density=0.31 if grove_market else 0.032,
+            fog_falloff=0.031 if grove_market else 0.2,
             fog_color=air,
-            fog_start=2350 if self.battle else 6100,
-            exposure=0.55 if self.key == "WorldTree" and not self.battle else (0.89 if lux > 4 else 1.08),
+            fog_start=9100 if grove_market else (2350 if self.battle else 6100),
+            exposure=0.55 if grove_market else (0.89 if lux > 4 else 1.08),
             saturation=0.81,
             contrast=1.035,
             bloom=0.32,
@@ -334,7 +336,7 @@ class District:
         quest = self.t.quest(*position, props=self.key != "Cyberpunk", npc=person, costume=costume)
         residents.focus_quest(quest, self.t)
         if self.key == "WorldTree":
-            self.t.overview((-5030, 0, 4420), (295, 0, 348), 59)
+            self.t.overview((-6180, 0, 2750), (0, 0, 1118), 55)
         elif self.key in districts.DISTRICTS:
             self.t.overview((-4780, 0, 4380), (151, 0, 321), 59 if self.key in ("TurtleShell", "Circus", "PopupBook") else 55)
         else:

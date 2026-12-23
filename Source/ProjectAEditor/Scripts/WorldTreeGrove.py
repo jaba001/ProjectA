@@ -196,6 +196,41 @@ def trunk():
             kit.connect(upper, lower, "oak")
 
 
+def limb(points, sign, phase):
+    # Sweep tapering, ridged sections along a Catmull-Rom curve, from the trunk out to the twigs.
+    # 줄기에서 잔가지까지 캣멀롬 곡선을 따라 골이 있는 단면을 점차 좁힌다.
+    control = [points[0], *points, points[-1]]
+    rings = []
+    for i in range(len(points) - 1):
+        for step in range(9):
+            t = step / 9
+            values = []
+            for a, b, c, e in zip(*control[i:i + 4]):
+                values.append(b + t * 0.5 * (c - a + t * (2 * a - 5 * b + 4 * c - e + t * (3 * (b - c) + e - a))))
+            x, y, z, radius = values
+            ring = []
+            for j in range(24):
+                angle = tau * j / 24
+                r = radius * (1 + 0.12 * sin(6 * angle + phase + i + t) + 0.05 * cos(9 * angle - i - t))
+                ring.append((x + r * sin(angle), sign * y, z + r * cos(angle)))
+            rings.append(ring)
+    for a, b in pairwise(rings[::sign]):
+        kit.connect(a, b, "oak")
+    kit.face(rings[-1][::sign], "oak")
+
+
+def boughs():
+    for s in (-1, 1):
+        # Each lower bough passes through the three lantern cord ends, then splits under the crown.
+        # 아래쪽 가지는 등줄 끝 세 곳을 지나 수관 아래에서 갈라진다.
+        base = [(-102, 158, 838, 273), (-473, 553, 1051 + 61 * s, 213), (-829, 871, 1160 + 47 * s, 169)]
+        hooks = [(-1136, 1222, 1220, 119), (-1244, 1458, 1392, 88), (-1352, 1714, 1568, 56)]
+        limb(base + hooks + [(-935, 1850, 1735 + 49 * s, 33), (-852, 1950, 1939, 3)], s, 1)
+        limb([base[1], (-513, 811, 1376, 154), (-532, 984, 1670 + 62 * s, 104), (-327, 1451, 1879, 62), (-80, 1716, 2192, 2)], s, 2)
+        limb([hooks[0], (-903, 1510, 1240 + 41 * s, 73), (-685, 1765, 1351, 42), (-570, 1910, 1675, 2)], s, 3)
+        limb([(-185, 30, 1210, 277), (-385, 303, 1537, 206), (-413, 489, 1709, 139), (-274, 748, 2018, 66), (-140, 978, 2225, 2)], s, 4)
+
+
 def garlands():
     craft.pigments()
     rng = random.Random(587)
@@ -260,7 +295,8 @@ def portal():
 def prepare():
     kit.WORK.mkdir(parents=True, exist_ok=True)
     alloy = unreal.load_asset(L.MATERIAL_DIR + "/MI_TownAlloy")
-    models = (("Clearing", clearing, soil_material()), ("Roots", trunk, unreal.load_asset(BARK)), ("Garlands", garlands, alloy), ("Gable", gable, alloy), ("Portal", portal, alloy))
+    bark = unreal.load_asset(BARK)
+    models = (("Clearing", clearing, soil_material()), ("Roots", trunk, bark), ("Boughs", boughs, bark), ("Garlands", garlands, alloy), ("Gable", gable, alloy), ("Portal", portal, alloy))
     for suffix, generate, material in models:
         name = "WorldTree" + suffix
         if not L.ASSETS.does_asset_exist(FOLDER + "/SM_" + name):
@@ -270,20 +306,61 @@ def prepare():
             importer.import_mesh(name, material, False, FOLDER, kit.WORK)
 
 
+def crown_materials():
+    # Only the sacred tree uses the golden palette. Keep each leaf atlas and wind mask from its parent.
+    # 세계수만 금빛으로 물들이고 잎별 원본 텍스처와 바람 마스크를 유지한다.
+    folder = "/Game/User_JeHoon/NaturePackage/Materials/flora"
+    result = {}
+    for index in (1, 2):
+        source = f"TreeBrunch{index}"
+        name = f"MI_WorldTreeCrown{index}"
+        path = folder + "/" + name
+        if not L.ASSETS.does_asset_exist(path):
+            parent = L.require(unreal.load_asset("/Game/NaturePackage/Materials/flora/" + source), source)
+            instance = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, folder, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+            instance.set_editor_property("parent", parent)
+            for key, value in (("diffuse color", (3.12, 1.76, 0.25)), ("SubColor", (0.48, 0.35, 0.12)), ("emissive", (0.16, 0.071, 0.008))):
+                L.require(L.MEL.set_material_instance_vector_parameter_value(instance, key, unreal.LinearColor(*value, 1)), key)
+            L.require(L.MEL.set_material_instance_scalar_parameter_value(instance, "desaturation", 0.31), source)
+            L.require(L.ASSETS.save_loaded_asset(instance), path)
+        result[source] = L.require(unreal.load_asset(path), path)
+    return result
+
+
+def sacred_tree(d):
+    swaps = crown_materials()
+
+    def crown(species, x, y, z, scale, yaw, roll=0):
+        d.t.mesh(FLORA + f"Tree0{species}", x, y, yaw=yaw, stretch=scale, z=z, ground=False, roll=roll, folder="SacredTree", swap=swaps)
+
+    d.place("WorldTreeRoots", 2910, 0, -15, folder="SacredTree")
+    d.place("WorldTreeBoughs", 2910, 0, 0, folder="SacredTree")
+    d.place("WorldTreeGarlands", 2400, 0, 0, z=24, folder="SacredTree")
+    crown(8, 2770, 0, 1015, (0.68, 0.99, 0.395), -25)
+    crown(2, 2440, 36, 1350, (1.34, 1.86, 0.92), 57)
+    crown(1, 2580, 786, 1470, (1.04, 1.44, 0.77), 221)
+    crown(2, 2580, -853, 1350, (0.90, 1.25, 0.82), 127)
+    d.light(1724, -280, 1350, 574, 1780, (255, 204, 122))
+    d.light(1511, 0, 311, 64, 514, (98, 255, 221))
+    for s in (-1, 1):
+        crown(6 if s == 1 else 5, 2990, s * 410, 1395, (0.89, 0.89, 0.55), s * 7, s * 66)
+        crown(2, 1680, s * 1390, 1380 + s * 67, (1.1, 1.39, 0.69), s * 9 + 17, s * 33)
+        crown(1, 2100, s * 497, 1530 + s * 67, (1.07, 1.35, 0.62), 17 - s * 32, s * 36)
+        crown(2, 2460, s * 808, 1570 + s * 67, (1.17, 1.48, 0.74), 17 - s * 20, s * 24)
+        crown(2, 1900, s * 1230, 1410 + s * 67, (1.07, 1.36, 0.78), 17 - s * 19, s * 39)
+        crown(1, 2240, s * 390, 1550 + s * 67, (1.27, 1.61, 0.83), 17 - s * 4, s * 2)
+        d.light(1890, s * 457, 529, 225, 1126, (255, 177, 71))
+        d.light(1910, s * 890, 1480, 154, 1282, (255, 192, 95))
+
+
 def compose(d):
     rng = d.rng
     d.t.ground(unreal.load_asset(L.MATERIAL_DIR + "/MI_Meadow"), 50000, -97)
     d.place("WorldTreeClearing", 0, 0, 0, folder="Ground")
     d.place("PlazaWorldTree", 0, 0, 0, 0.48, -7, "Inlay")
     d.place("SealWorldTree", 0, 0, 0, 1.18, -5.85, "Inlay")
-    d.place("WorldTreeRoots", 2910, 0, -15, folder="SacredTree")
-    d.place("WorldTreeGarlands", 2400, 0, 0, z=24, folder="SacredTree")
-    d.t.mesh(FLORA + "Tree08", 3258, 0, yaw=32, stretch=(1.18, 1.24, 0.97), z=301, ground=False, folder="SacredTree")
-    d.light(1511, 0, 311, 64, 514, (98, 255, 221))
+    sacred_tree(d)
     for s in (-1, 1):
-        d.t.mesh(FLORA + ("Tree06" if s == 1 else "Tree05"), 3128, s * 268, yaw=s * 54, stretch=(1.57, 1.69, 1), z=564, ground=False, roll=-s * 26, folder="SacredTree")
-        d.light(1890, s * 457, 529, 225, 1126, (255, 177, 71))
-        d.light(2132, s * 890, 997, 314, 1282, (142, 255, 174))
         for i in range(10):
             x = -1324 + i * 556 + rng.randint(-135, 135)
             y = s * rng.randint(2970, 3660)
@@ -292,7 +369,7 @@ def compose(d):
             d.place(FLORA + species, x, y + (s * 344 if species == "Tree07" else 0), rng.randrange(360), height=height, z=-95, folder="Canopy")
         for i in range(8):
             x, y = rng.randint(3800, 5600), s * rng.randint(251, 3970)
-            d.place(FLORA + rng.choice(("Tree04", "Tree05", "Tree06", "Conifer1")), x, y, rng.randrange(360), height=rng.randint(1920, 3640), z=-143, folder="Canopy")
+            d.place(FLORA + rng.choice(("Tree04", "Tree05", "Tree06", "Conifer1")), x, y, rng.randrange(360), height=rng.randint(1920, 3640) * 0.41, z=-143, folder="Canopy")
         for x, y in ((-1650, 304), (1252, 420)):
             d.place("Beacon", x, s * y, 0, 0.81, -14, "Lights")
             d.light(x, s * y, 163, 25, 379)
