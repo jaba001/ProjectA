@@ -1,0 +1,132 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Combat/Round/CombatRoundTypes.h"
+#include "GameFramework/GameModeBase.h"
+#include "GameFramework/HUD.h"
+#include "GameFramework/PlayerController.h"
+#include "MonsterReviewGameMode.generated.h"
+
+class AEnemyUnit;
+class UFont;
+
+// One monster placed in the review level and the attack it is currently repeating.
+// 검수 레벨에 배치한 몬스터 하나와 현재 반복 중인 공격입니다.
+USTRUCT()
+struct FMonsterReviewEntry
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    TObjectPtr<AEnemyUnit> Unit;
+    UPROPERTY()
+    TArray<FCombatRoundSkill> Skills;
+
+    FName MonsterId;
+    FString Name;
+    FString Issue;
+    FVector Center = FVector::ZeroVector;
+    float Radius = 100.f;
+    float TopZ = 0.f;
+    float TimeScale = 1.f;
+    int32 SkillIndex = 0;
+    int32 CastCount = 0;
+    double StartedAt = 0.0;
+    double NextCastAt = 0.0;
+    float CastSeconds = 0.f;
+    bool bCasting = false;
+    bool bReleased = false;
+    bool bDevelopment = false;
+};
+
+// Repeat every placed monster's real attack montages without a Run, a grid or damage.
+// 런·전투 격자·피해 처리 없이 배치된 몬스터의 실제 공격 몽타주를 반복합니다.
+UCLASS()
+class PROJECTA_API AMonsterReviewGameMode : public AGameModeBase
+{
+    GENERATED_BODY()
+
+public:
+    AMonsterReviewGameMode();
+    virtual void StartPlay() override;
+    virtual void Tick(float DeltaSeconds) override;
+
+    const TArray<FMonsterReviewEntry>& GetEntries() const { return Entries; }
+    const TArray<FString>& GetNotices() const { return Notices; }
+    int32 GetSkillFilter() const { return SkillFilter; }
+
+    // INDEX_NONE alternates every skill; otherwise only that slot repeats when the monster owns it.
+    // INDEX_NONE은 모든 스킬을 번갈아 쓰며, 그 외에는 몬스터가 가진 경우 해당 칸만 반복합니다.
+    void SetSkillFilter(int32 Slot);
+
+    // Imported mesh bounds can be many times larger than the creature, so measure the skinned bones in the idle pose.
+    // 임포트한 메시 경계는 실제보다 훨씬 클 수 있어 대기 자세에서 스킨이 연결된 본의 위치로 크기를 잽니다.
+    UFUNCTION(BlueprintCallable, Category = "ProjectA|Monster Review")
+    static FBox MeasureUnit(AEnemyUnit* Unit);
+
+private:
+    void CollectEntries();
+    void StartCast(FMonsterReviewEntry& Entry);
+    void AdvanceCast(FMonsterReviewEntry& Entry);
+
+    UPROPERTY()
+    TArray<FMonsterReviewEntry> Entries;
+    TArray<FString> Notices;
+    int32 SkillFilter = INDEX_NONE;
+};
+
+// Fly freely, or step the camera from monster to monster.
+// 자유롭게 날아다니거나 몬스터를 하나씩 넘겨 봅니다.
+UCLASS()
+class PROJECTA_API AMonsterReviewController : public APlayerController
+{
+    GENERATED_BODY()
+
+public:
+    virtual void BeginPlay() override;
+    virtual void OnPossess(APawn* InPawn) override;
+    virtual void SetupInputComponent() override;
+
+    void FocusEntry(int32 Index);
+    int32 GetFocusedIndex() const { return FocusedIndex; }
+    float GetPlaybackSpeed() const { return PlaybackSpeed; }
+    bool IsHelpVisible() const { return bHelpVisible; }
+
+private:
+    void Step(int32 Offset);
+    void FocusUnderCrosshair();
+    void ChangeSpeed(int32 Direction);
+    void ChangeFlySpeed(float Scale);
+    void SetSkillFilter(int32 Slot);
+
+    int32 FocusedIndex = INDEX_NONE;
+    float PlaybackSpeed = 1.f;
+    bool bHelpVisible = true;
+};
+
+// Draw monster and skill names over the units and the details of the selected one.
+// 몬스터 위에 이름과 스킬명을, 화면 아래에 선택한 몬스터의 상세 정보를 표시합니다.
+UCLASS()
+class PROJECTA_API AMonsterReviewHUD : public AHUD
+{
+    GENERATED_BODY()
+
+public:
+    AMonsterReviewHUD();
+    virtual void DrawHUD() override;
+
+private:
+    struct FLine
+    {
+        FString Text;
+        FLinearColor Color;
+        int32 Size = 14;
+    };
+
+    // Skips the label and returns false when it would cover one of the occupied boxes.
+    // 이미 차지한 영역을 가리는 이름표는 그리지 않고 false를 반환합니다.
+    bool DrawLabel(const TArray<FLine>& Lines, FVector2D Anchor, bool bCentered, TArray<FBox2D>& Occupied);
+
+    UPROPERTY()
+    TObjectPtr<UFont> LabelFont;
+};

@@ -225,5 +225,5 @@
 | `Source/ProjectAEditor` | 에디터 도구·자동화 테스트, `Scripts/` Python 도구 |
 | `DataCatalogs/*.csv` | 밸런스·콘텐츠 데이터(런타임 로드) |
 | `Docs/*_ASSETS.csv` | 에셋·제작 현황 참고 목록(게임은 읽지 않음) |
-| `Content/User_JeHoon` | 프로젝트 에셋. `LEVEL/Core`에 MainMenu·Town, `LEVEL/Towns`에 마을 테마 레벨, `LEVEL/Arenas`에 마을 전투 레벨, `LEVEL/Development`에 DebugCombat·DebugTown |
+| `Content/User_JeHoon` | 프로젝트 에셋. `LEVEL/Core`에 MainMenu·Town, `LEVEL/Towns`에 마을 테마 레벨, `LEVEL/Arenas`에 마을 전투 레벨, `LEVEL/Development`에 DebugCombat·DebugTown·MonsterReview |
 | `Config/DefaultGame.ini` | 오토배틀·상태이상 설정 |
