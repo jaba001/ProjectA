@@ -21,6 +21,9 @@
 - 네온 시티의 건물과 호버 차량은 `/Game/Modular_Sci_Fi`, 연구소 설비는 `/Game/SciFiWorld`, 자기부상열차와 환기구는 `/Game/TokyoStylizedEnvironment`에서 불러온다.
 - 네온 시티의 기계 사냥개와 쌍날 기계 황소는 각각 `/Game/SciFi_Dog`와 `/Game/SciFi_Beast06`의 원본 메시와 대기 애니메이션을 사용한다.
 - 백야 정거장(`Town_WhiteOrbit`)은 `/Game/Modular_Sci_Fi`의 호버 차량·가로 시설, `/Game/SciFiWorld`의 바닥·연구 설비, `/Game/SciFi_Dog`의 기계견, `/Game/Orasot_Bundle`의 식생을 사용한다.
+- 세계수 마을(`Town_WorldTree`)은 Natural Foliage를 `/Game/NaturePackage`에 설치한다. MedievalVillage 별도 프로젝트의 `/Game/MedievalVillage/Meshes`에서 아래 메시와 의존 에셋을 Unreal 이주(Migrate)로 ProjectA의 `Content/`에 가져온다.
+  - `Structure`의 `SM_Floor_2mx2m_001`, `Props`의 `SM_Decorative_Stone_001`~`003`
+  - `Structure_Components`의 `SM_wall_3mx3m_001`, `SM_Roof_M_001`, `SM_Chimney_Inclined_001`, `SM_Pole_001`, `SM_Window_003`, `SM_Door_Exterior_001_new`, `SM_Door_Exterior_Frame_001`, `SM_Fence_H_01`
 
 ### 외부 팩 사용 현황
 

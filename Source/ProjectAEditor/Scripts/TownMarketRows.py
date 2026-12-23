@@ -16,6 +16,8 @@ ROWS = {
 
 
 def layout(key):
+    if key == "WorldTree":
+        return [(1240, -992, 175), (1395, -2140, 166), (-581, -2012, 170), (-744, -1015, 184), (1258, 1012, 186), (1303, 2130, 195), (-674, 2060, 193)], (-785, 1030)
     back, front, inner, outer = ROWS.get(key, (1230, -700, 1020, 2000))
     # Keep the original slot order. The inn mirrors the glove shop across the central aisle.
     # 기존 슬롯 순서를 유지하고 앞줄 장갑 상점과 대칭인 자리에 여관을 둔다.
