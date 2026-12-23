@@ -450,6 +450,11 @@ def save_sequence(r, path, frames):
     if not seq or seq.get_editor_property("skeleton") != r.skeleton:
         raise RuntimeError(path)
     A.set_metadata_tag(seq, TAG, VER)
+    return write_frames(r, seq, frames)
+
+
+def write_frames(r, seq, frames, bone_scales=None):
+    path = seq.get_path_name()
     ctrl = seq.get_editor_property("controller")
     ctrl.open_bracket("몬스터 관절 동작 굽기", False)
     try:
@@ -470,7 +475,8 @@ def save_sequence(r, path, frames):
                 prior = q
                 points.append(u.Vector(*t))
                 quats.append(u.Quat(*q))
-            if not ctrl.add_bone_curve(name, False) or not ctrl.set_bone_track_keys(name, points, quats, scales, False):
+            track_scale = bone_scales.get(name, scales) if bone_scales else scales
+            if not ctrl.add_bone_curve(name, False) or not ctrl.set_bone_track_keys(name, points, quats, track_scale, False):
                 raise RuntimeError(name)
     finally:
         ctrl.close_bracket(False)

@@ -206,7 +206,7 @@ void ACombatChainEffectActor::BeginSegment(int32 PreviousUnitId, int32 TargetUni
     Segment.Sequence = Runtime.HopIndex;
     Segment.SourceUnitId = PreviousUnitId;
     Segment.TargetUnitId = TargetUnitId;
-    Segment.SourcePosition = SourcePosition;
+    Segment.SourcePosition = Runtime.HopIndex == 0 ? CombatSkillPresentation::CastOrigin(ResolveRegisteredUnit(Runtime.SourceUnitId), ChainDefinition, SourcePosition) : SourcePosition;
     Segment.TargetPosition = Capsule->GetComponentLocation();
     Segment.ServerStartedAt = GetServerTime();
     OnRep_ChainPresentation();

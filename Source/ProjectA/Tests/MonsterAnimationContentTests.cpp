@@ -57,6 +57,21 @@ bool FMonsterAttackMontageSkeletonTest::RunTest(const FString& Parameters)
             if (!TestNotNull(*FString::Printf(TEXT("%s has an attack montage"), *SkillAsset->GetName()), Montage)) continue;
             TestEqual(*FString::Printf(TEXT("%s montage %s uses the unit skeleton"), *SkillAsset->GetName(), *Montage->GetName()), static_cast<const USkeleton*>(Montage->GetSkeleton()), Skeleton);
             TestTrue(*FString::Printf(TEXT("%s releases before its montage ends"), *SkillAsset->GetName()), Skill.WindupSeconds < Montage->GetPlayLength());
+            for (const FCombatMeleeStrike& Strike : Skill.MeleeStrikes)
+            {
+                TestTrue(SkillAsset->GetName() + TEXT(" 연타가 동작 안에 끝남"), Skill.WindupSeconds + Strike.DelaySeconds < Montage->GetPlayLength());
+            }
+            if (!Skill.CastOriginSocket.IsNone())
+            {
+                TestTrue(SkillAsset->GetName() + TEXT(" 시전 위치의 본 또는 소켓"), Mesh->DoesSocketExist(Skill.CastOriginSocket));
+            }
+            if (!Skill.CastOriginSocket.IsNone() || (Equipped.Num() > 1 && Skill.Kind == ECombatRoundSkillKind::Projectile))
+            {
+                const int32 Release = Montage->GetSectionIndex(AUnitBase::SpellReleaseSection);
+                if (!TestTrue(SkillAsset->GetName() + TEXT(" 발동 구간 존재"), Release != INDEX_NONE)) continue;
+                TestEqual(SkillAsset->GetName() + TEXT(" 발동 구간과 선딜 일치"), Montage->CompositeSections[Release].GetTime(), Skill.WindupSeconds, 0.001f);
+                if (Skill.Kind == ECombatRoundSkillKind::Projectile) TestTrue(SkillAsset->GetName() + TEXT(" 투사체 발사 위치"), Mesh->DoesSocketExist(Unit->ProjectileVisualSocket));
+            }
         }
         if (Equipped.IsEmpty()) continue;
         const FSoftClassPath Path(Class);

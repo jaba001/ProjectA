@@ -100,7 +100,7 @@ def transfer(spec, source, target):
                 weight = amount * (.75 if spec["id"] == "ForgeKing" else 1)
                 target.set_rotation(name, rig.unit(rig.blend(base, goal, weight)))
         if spec["id"] in WARD_CASTERS:
-            shape_ward(target, chains, t, magic["windup"] / duration, amount)
+            shape_ward(target, chains, t, magic.get("source_release", magic["windup"]) / duration, amount)
         # Keep the lantern vertical, and carry the forge hammer with its grip instead of inheriting wrist roll.
         # 등불은 수직으로 유지하고 대장장이의 망치는 손목 비틀림 없이 손잡이와 함께 움직입니다.
         for bone in ("b_MF_Lantern_Ring", "ForgeKing_Weapon_Grip"):
@@ -141,7 +141,7 @@ def bake(spec, verify):
         raise RuntimeError(path)
     inputs = [magic["retarget_from"], magic["retarget_range"], spec["mesh"]]
     if spec["id"] in WARD_CASTERS:
-        inputs.extend(["WardCast.v1", magic["windup"]])
+        inputs.extend(["WardCast.v1", magic.get("source_release", magic["windup"])])
     metadata = json.dumps(inputs)
     mesh = anim.asset(spec["mesh"])
     if anim.ASSETS.does_asset_exist(path):

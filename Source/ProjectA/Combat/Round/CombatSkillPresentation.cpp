@@ -2,6 +2,8 @@
 #include "CascadeFunctionLibrary.h"
 #include "Combat/Round/CombatRoundTypes.h"
 #include "Components/AudioComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Unit/UnitBase.h"
 #include "Distributions/DistributionFloatParticleParameter.h"
 #include "Distributions/DistributionVectorParticleParameter.h"
 #include "Engine/StaticMesh.h"
@@ -294,6 +296,15 @@ void CombatSkillPresentation::CollectAssetPaths(const FCombatRoundSkill& Skill, 
         if (!Visual->Sound.IsNull()) OutPaths.AddUnique(Visual->Sound.ToSoftObjectPath());
     }
     if (!Skill.ProjectileMesh.IsNull()) OutPaths.AddUnique(Skill.ProjectileMesh.ToSoftObjectPath());
+}
+
+FVector CombatSkillPresentation::CastOrigin(const AUnitBase* Source, const FCombatRoundSkill& Skill, FVector Fallback)
+{
+    const USkeletalMeshComponent* Mesh = IsValid(Source) ? Source->GetMesh() : nullptr;
+    if (!Mesh || Skill.CastOriginSocket.IsNone()
+        || !Mesh->DoesSocketExist(Skill.CastOriginSocket)) return Fallback;
+    const FVector Origin = Mesh->GetSocketTransform(Skill.CastOriginSocket).TransformPosition(Skill.CastOriginOffset);
+    return Origin.ContainsNaN() ? Fallback : Origin;
 }
 
 void CombatSkillPresentation::Attach(AActor* Owner, const FCombatSkillVfx& Visual, TArray<TObjectPtr<UFXSystemComponent>>& Components, FAudioState& Audio,

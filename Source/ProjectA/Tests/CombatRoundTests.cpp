@@ -579,7 +579,7 @@ bool FMonsterRosterBattleTest::RunTest(const FString& Parameters)
                     Fixture.Round->Tick(0.01f);
                     bAnimated |= Body->GetAnimInstance()->Montage_GetPosition(Attack.CastMontage) > 0.f;
                     bShot |= Fixture.Round->GetView().PendingProjectiles > 0;
-                    if (CountHits() > Before) break;
+                    if (CountHits() - Before >= FMath::Max(1, Attack.MeleeStrikes.Num())) break;
                 }
                 const float Damage = HP - Target->GetAttributeSet()->GetHP();
                 const bool bCharge = CombatSkillExecution::IsChargeThrough(Attack);
@@ -588,6 +588,7 @@ bool FMonsterRosterBattleTest::RunTest(const FString& Parameters)
                 TestTrue(Label + TEXT(" 공격 동작"), bCharge ? bMoved : bAnimated);
                 if (Attack.Kind == ECombatRoundSkillKind::Projectile) TestTrue(Label + TEXT(" 발사"), bShot);
                 TestTrue(Label + TEXT(" 피해 확인"), Damage > 0.f && CountHits() > Before);
+                if (!Attack.MeleeStrikes.IsEmpty()) TestEqual(Label + TEXT(" 연속 타격 횟수"), CountHits() - Before, Attack.MeleeStrikes.Num());
                 TestEqual(Label + TEXT(" 잔여 MP"), Enemy->GetCurrentMP(), StartMP - (Turn + 1) * Attack.MPCost);
                 const int32 HitIndex = Trial == 0 ? Turn + 1 : 3;
                 AddInfo(FString::Printf(TEXT("MONSTER_HIT|%s|%d|%s|%.2f|%.2f|%d|%d|%d"), *Name, HitIndex, *Action, Frame * 0.01f, Damage, bAnimated, bShot, Enemy->GetCurrentMP()));
@@ -653,7 +654,8 @@ bool FMonsterWeaponAttackTest::RunTest(const FString& Parameters)
             return false;
         }
         if (!TestTrue(Name + TEXT(" 공격 후 라운드 종료"), Fixture.AdvanceUntilNextRound(1))) return false;
-        TestEqual(Name + TEXT(" 공격 한 번에 피해 한 번"), Target->GetAttributeSet()->GetHP(), 100.f - Attack.Power);
+        const int32 Hits = FMath::Max(1, Attack.MeleeStrikes.Num());
+        TestEqual(Name + TEXT(" 타격 횟수에 맞게 피해 적용"), Target->GetAttributeSet()->GetHP(), 100.f - Attack.Power * Hits);
         ++Checked;
     }
     return TestEqual(TEXT("무장한 아홉 종 모두 출전"), Checked, Armed.Num());

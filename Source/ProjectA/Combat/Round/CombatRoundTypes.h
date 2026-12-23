@@ -309,6 +309,17 @@ struct PROJECTA_API FCombatRoundSkill
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Presentation")
     FCombatSkillVfx ImpactVfx;
 
+    // The first beam or breath starts at this socket while collision remains in combat space.
+    // 첫 연결 광선과 브레스의 연출만 소켓에서 시작하며 충돌 판정은 전투 좌표를 유지합니다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Presentation")
+    FName CastOriginSocket;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Presentation")
+    FVector CastOriginOffset = FVector::ZeroVector;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Projectile")
+    bool bAimAtHead = false;
+
     // Projectile skills may fly a plain mesh, such as an arrow, instead of the temporary sphere; it is shown alongside any Vfx.
     // 투사체 스킬은 임시 구체 대신 화살 같은 일반 메시를 날릴 수 있으며 Vfx가 있으면 함께 표시됩니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Presentation")

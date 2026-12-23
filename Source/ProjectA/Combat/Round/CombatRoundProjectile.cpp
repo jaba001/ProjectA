@@ -147,7 +147,7 @@ void ACombatRoundProjectile::InitializeProjectile(AUnitBase* Source, AUnitBase* 
     }
     const FVector Origin = GetActorLocation();
     const bool bFromCaster = Source->GetActorLocation().Equals(Origin, 1.f);
-    if (Definition.AmmoCost > 0
+    if ((Definition.AmmoCost > 0 || Definition.bAimAtHead)
         && !bHoming
         && TargetUnit.IsValid())
     {
@@ -532,7 +532,7 @@ void ACombatRoundProjectile::PropagateHit(AUnitBase* Unit)
     if (!Nearest) return;
     --SharedCast->RemainingChains;
     FVector Aim = Nearest->GetActorLocation();
-    if (Definition.AmmoCost > 0) Aim.Z = ArrowHeadZ(*Nearest);
+    if (Definition.AmmoCost > 0 || Definition.bAimAtHead) Aim.Z = ArrowHeadZ(*Nearest);
     SpawnBranch(Aim, 0.7f, false, false);
 }
 

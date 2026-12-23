@@ -114,6 +114,13 @@ void ACombatSkillEffectActor::InitializeEffect(AUnitBase* Source, AUnitBase* Tar
         const float ActiveSeconds = Skill.Variant.Shape.IsValid() && !Skill.Variant.bPersistentArea ? 0.25f : Skill.EffectDuration;
         Source->MulticastSkillFootprint(Footprint, StartLocation, Rotation.Rotator().Yaw, Skill.EffectHitDelaySeconds + FMath::Max(ActiveSeconds, VisibleSeconds));
     }
+    if (!Skill.CastOriginSocket.IsNone())
+    {
+        VisualSourcePosition = CombatSkillPresentation::CastOrigin(Source, Skill, SourceLocation);
+        const FVector Forward = (AimPoint - VisualSourcePosition).GetSafeNormal();
+        const FQuat Facing = Forward.IsNearlyZero() ? Rotation : Forward.Rotation().Quaternion();
+        Visual.RelativeTransform *= FTransform(Facing, VisualSourcePosition).GetRelativeTransform(GetActorTransform());
+    }
     bPresentationReady = true;
     OnRep_Visual();
     if (IsValid(GetOwner())) GetOwner()->OnDestroyed.AddUniqueDynamic(this, &ACombatSkillEffectActor::HandleOwnerDestroyed);

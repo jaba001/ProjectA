@@ -322,13 +322,14 @@ bool CombatRoundRules::IsValidSkill(const FCombatRoundSkill& Skill)
         {
             return false;
         }
+        const bool bUnarmedSequence = RequiredSlots.IsEmpty() && !Skill.bUseEquippedWeaponDamage;
         float Previous = -1.f;
         for (const FCombatMeleeStrike& Strike : Skill.MeleeStrikes)
         {
             if (!FMath::IsFinite(Strike.DelaySeconds)
                 || Strike.DelaySeconds <= Previous
                 || Strike.DelaySeconds > 10.f
-                || !RequiredSlots.HasTagExact(Strike.WeaponSlot))
+                || (bUnarmedSequence ? Strike.WeaponSlot.IsValid() : !RequiredSlots.HasTagExact(Strike.WeaponSlot)))
             {
                 return false;
             }

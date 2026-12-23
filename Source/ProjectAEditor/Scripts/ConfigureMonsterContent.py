@@ -87,7 +87,8 @@ def normalized(value):
     if isinstance(value, unreal.Object):
         return value.get_path_name()
     if isinstance(value, unreal.StructBase):
-        return value.export_text()
+        # A serialized identity quaternion can change the sign of zero. 단위 회전 저장 시 0의 부호가 바뀔 수 있습니다.
+        return re.sub(r"(?<==)-0\.000000(?=[,)])", "0.000000", value.export_text())
     return value
 
 
@@ -190,6 +191,43 @@ def physics_for(spec, mesh):
     return physics
 
 
+def sync_motion(spec, montage, source, writable):
+    speed = spec["motion_speed"]
+    split = spec.get("motion_split", 0.0)
+    end_speed = spec.get("motion_end_speed", speed)
+    release = spec["windup"] if spec.get("projectile_socket") or spec.get("cast_origin") else 0.0
+    require(HELPER.ensure_monster_motion(montage, source, speed, split, end_speed, release, writable), "몬스터 동작과 발동 시점 불일치 " + montage.get_name())
+    require(spec["windup"] < montage.get_play_length(), "공격 시점이 몽타주를 벗어납니다. " + montage.get_name())
+
+
+def apply_profile(spec, profile):
+    if spec.get("strike_delay"):
+        profile.set_editor_property("melee_strikes", [unreal.CombatMeleeStrike(delay_seconds=delay) for delay in (0.0, spec["strike_delay"])])
+    if spec.get("cast_origin"):
+        profile.set_editor_property("cast_origin_socket", spec["cast_origin"])
+        profile.set_editor_property("cast_origin_offset", unreal.Vector(*spec.get("cast_offset", [0, 0, 0])))
+    if spec.get("aim_at_head"):
+        profile.set_editor_property("aim_at_head", True)
+    if spec.get("flight_scale"):
+        factor = spec["flight_scale"]
+        profile.set_editor_property("projectile_speed", profile.get_editor_property("projectile_speed") * factor)
+        profile.set_editor_property("projectile_lifetime", profile.get_editor_property("projectile_lifetime") / factor)
+    if spec.get("projectile_mesh"):
+        profile.set_editor_property("projectile_mesh", load(spec["projectile_mesh"]))
+        size = spec["mesh_scale"]
+        transform = unreal.Transform(rotation=unreal.Rotator(yaw=90), scale=unreal.Vector(size, size, size))
+        profile.set_editor_property("projectile_mesh_transform", transform)
+    for field in ("vfx", "impact_vfx"):
+        if field not in spec:
+            continue
+        visual = unreal.CombatSkillVfx()
+        if spec[field]:
+            visual.set_editor_property("cascade", load(spec[field]))
+            size = spec.get(field + "_scale", 1.0)
+            visual.set_editor_property("relative_transform", unreal.Transform(scale=unreal.Vector(size, size, size)))
+        profile.set_editor_property(field, visual)
+
+
 def animations_for(spec, mesh):
     skeleton = mesh.get_editor_property("skeleton")
     if spec.get("share_animation"):
@@ -227,7 +265,10 @@ def animations_for(spec, mesh):
         factory.set_editor_property("preview_skeletal_mesh", mesh)
         blend, write_blend = obtain(spec["animation_output"] + "/BS_Monster_" + spec["id"], unreal.BlendSpace1D, factory)
         operation = HELPER.configure_monster_blend_space if write_blend else HELPER.validate_monster_blend_space
-        require(operation(blend, idle, walk, run, 250.0, 700.0), "Invalid locomotion blend: " + spec["id"])
+        if write_blend and spec.get("replace_locomotion"):
+            require(operation(blend, idle, walk, run, 250.0, 700.0, OVERWRITE), "이동 동작 변경 실패 " + spec["id"])
+        else:
+            require(operation(blend, idle, walk, run, 250.0, 700.0), "Invalid locomotion blend: " + spec["id"])
         factory = unreal.AnimBlueprintFactory()
         factory.set_editor_property("parent_class", unreal.MonsterAnimInstance)
         factory.set_editor_property("target_skeleton", skeleton)
@@ -239,7 +280,10 @@ def animations_for(spec, mesh):
     factory.set_editor_property("target_skeleton", skeleton)
     factory.set_editor_property("source_animation", attack)
     montage, write_montage = obtain(spec["animation_output"] + "/AM_Monster_" + spec["id"], unreal.AnimMontage, factory)
-    require(list(unreal.WarriorAssetLibrary.get_montage_animations(montage)) == [attack], "Attack montage source changed")
+    if "motion_speed" in spec:
+        sync_motion(spec, montage, attack, write_montage)
+    else:
+        require(list(unreal.WarriorAssetLibrary.get_montage_animations(montage)) == [attack], "Attack montage source changed")
     if "blend_out" in spec:
         # Let a short attack reach the hit pose before easing back to locomotion.
         # 짧은 공격이 타격 자세에 도달한 다음 이동 자세로 돌아가게 합니다.
@@ -248,11 +292,12 @@ def animations_for(spec, mesh):
             blend_out.set_editor_property("blend_time", spec["blend_out"])
             montage.set_editor_property("blend_out", blend_out)
         require(near(montage.get_editor_property("blend_out").get_editor_property("blend_time"), spec["blend_out"]), "Attack blend changed: " + spec["id"])
-    if spec.get("projectile_socket"):
-        require(unreal.WarriorAssetLibrary.ensure_spell_release_section(montage, attack, spec["windup"], write_montage), "Invalid release marker: " + spec["id"])
-    else:
-        require(HELPER.validate_monster_montage(montage, attack), "Attack montage must use one non-looping DefaultSlot segment")
-    require(near(montage.get_play_length(), attack.get_play_length()), "Attack montage length changed")
+    if "motion_speed" not in spec:
+        if spec.get("projectile_socket"):
+            require(unreal.WarriorAssetLibrary.ensure_spell_release_section(montage, attack, spec["windup"], write_montage), "Invalid release marker: " + spec["id"])
+        else:
+            require(HELPER.validate_monster_montage(montage, attack), "Attack montage must use one non-looping DefaultSlot segment")
+        require(near(montage.get_play_length(), attack.get_play_length()), "Attack montage length changed")
     require(spec["windup"] < montage.get_play_length(), "Attack release exceeds montage")
     for asset, writable in ((blend, write_blend), (blueprint, write_blueprint), (montage, write_montage)):
         if writable:
@@ -281,6 +326,7 @@ def skill_for(spec, montage, base, magic=False):
     if magic:
         require(spec["mp_cost"] > 0, "주문 MP 소모량이 없습니다. " + spec["id"])
         reference.set_editor_property("mp_cost", spec["mp_cost"])
+    apply_profile(spec, reference)
     power = spec.get("power", reference.get_editor_property("power"))
     factory = unreal.DataAssetFactory()
     factory.set_editor_property("data_asset_class", unreal.SkillDefinitionDataAsset)
@@ -288,8 +334,7 @@ def skill_for(spec, montage, base, magic=False):
     asset, writable = obtain(ROOT + "/Blueprint/DataAsset/Skills/Monsters/" + prefix + spec["id"], unreal.SkillDefinitionDataAsset, factory)
     skill_id = "Monster_" + spec["id"] + ("Magic" if magic else "Attack")
     if writable:
-        profile = HELPER.get_resolved_monster_skill(base)
-        profile.set_editor_property("effect_tags", reference.get_editor_property("effect_tags"))
+        profile = reference.copy()
         profile.set_editor_property("cast_montage", montage)
         profile.set_editor_property("windup_seconds", spec["windup"])
         profile.set_editor_property("power", power)
@@ -313,7 +358,7 @@ def skill_for(spec, montage, base, magic=False):
     for field in ["required_equipment", "target_only", "homing", "projectile_speed", "projectile_radius", "projectile_lifetime", "mp_cost", "ammo_cost", "cooldown_seconds",
                   "effect_class", "effect_tags", "source_tag_query", "target_tag_query", "source_required_tags", "source_blocked_tags", "target_required_tags", "target_blocked_tags",
                   "hit_range", "melee_radius", "target_rule", "kind", "approach", "melee_area", "move_speed", "use_weapon_trace", "use_melee_area_collision", "use_effect_collision",
-                  "target_loss", "vfx", "impact_vfx"]:
+                  "target_loss", "vfx", "impact_vfx", "cast_origin_socket", "cast_origin_offset", "aim_at_head", "projectile_mesh", "projectile_mesh_transform", "melee_strikes"]:
         require(normalized(profile.get_editor_property(field)) == normalized(reference.get_editor_property(field)), "Basic attack contract changed: " + field)
     require(asset.get_editor_property("ability_class") == base.get_editor_property("ability_class") and asset.get_editor_property("use_round_definition"), "GAS ability contract source changed")
     require(profile.get_editor_property("cast_montage") == montage and near(profile.get_editor_property("windup_seconds"), spec["windup"]), "Attack presentation mismatch")
@@ -336,7 +381,10 @@ def magic_for(spec, mesh, primary):
         factory.set_editor_property("target_skeleton", skeleton)
         factory.set_editor_property("source_animation", source)
         montage, writable = obtain(spec["animation_output"] + "/AM_MonsterMagic_" + spec["id"], unreal.AnimMontage, factory)
-        require(list(unreal.WarriorAssetLibrary.get_montage_animations(montage)) == [source], "시전 원본 불일치 " + spec["id"])
+        if "motion_speed" in magic:
+            sync_motion(magic, montage, source, writable)
+        else:
+            require(list(unreal.WarriorAssetLibrary.get_montage_animations(montage)) == [source], "시전 원본 불일치 " + spec["id"])
         # Give extended casting poses time to return to idle without changing the release or the montage duration.
         # 팔을 크게 뻗는 시전 자세는 발동 시점과 몽타주 길이를 유지하면서 대기 자세로 부드럽게 복귀합니다.
         blend_out = magic.get("blend_out", 0.1)
@@ -346,7 +394,8 @@ def magic_for(spec, mesh, primary):
             blend.set_editor_property("blend_time", blend_out)
             montage.set_editor_property("blend_out", blend)
         require(near(montage.get_editor_property("blend_out").get_editor_property("blend_time"), blend_out), "시전 복귀 시간 불일치 " + spec["id"])
-        require(HELPER.validate_monster_montage(montage, source), "잘못된 전용 시전 몽타주 " + spec["id"])
+        if "motion_speed" not in magic:
+            require(HELPER.validate_monster_montage(montage, source), "잘못된 전용 시전 몽타주 " + spec["id"])
         if writable:
             save(montage)
     else:
@@ -379,7 +428,7 @@ def unit_for(spec, mesh, animation, skill, physics):
     ground = -spec["capsule_half_height"] - bottom * scale + hover
     material = load(spec["material"]) if spec["material"] else None
     yaw = spec.get("yaw", -90.0)
-    launch = spec.get("projectile_socket")
+    launch = spec.get("projectile_socket") or spec.get("magic", {}).get("projectile_socket")
     launch_offset = unreal.Vector(*spec.get("projectile_offset", [0, 0, 0]))
     parts = [(path, "None", unreal.Transform(), None, False, False) for path in spec.get("parts", [])]
     for part in spec.get("attachments", []):
@@ -403,10 +452,11 @@ def unit_for(spec, mesh, animation, skill, physics):
         component.set_editor_property("enable_update_rate_optimizations", True)
         component.set_editor_property("visibility_based_anim_tick_option", unreal.VisibilityBasedAnimTickOption.ONLY_TICK_MONTAGES_WHEN_NOT_RENDERED)
         component.set_editor_property("override_materials", [material] if material else [])
+        for slot, path in spec.get("slot_materials", {}).items():
+            component.set_material(int(slot), load(path))
         capsule.set_capsule_size(spec["capsule_radius"], spec["capsule_half_height"])
-        if launch:
-            defaults.set_editor_property("projectile_visual_socket", launch)
-            defaults.set_editor_property("projectile_visual_socket_offset", launch_offset)
+        defaults.set_editor_property("projectile_visual_socket", launch or "None")
+        defaults.set_editor_property("projectile_visual_socket_offset", launch_offset)
         if "hidden_bones" in spec:
             # Hide unused weapon extensions while preserving the normal attack. 기본 공격은 유지하고 사용하지 않는 연장 무기만 숨깁니다.
             defaults.get_editor_property("character_appearance").set_editor_property("hidden_mesh_bones", spec["hidden_bones"])
@@ -426,6 +476,11 @@ def unit_for(spec, mesh, animation, skill, physics):
     defaults = unreal.get_default_object(blueprint.generated_class())
     component = defaults.get_editor_property("mesh")
     capsule = defaults.get_editor_property("capsule_component")
+    for slot, path in spec.get("slot_materials", {}).items():
+        require(component.get_material(int(slot)) == load(path), "몬스터 재질 불일치 " + spec["id"])
+    for definition in (spec, spec.get("magic", {})):
+        if definition.get("cast_origin"):
+            require(component.does_socket_exist(definition["cast_origin"]), "스킬 발사 본 누락 " + spec["id"])
     if launch:
         require(str(defaults.get_editor_property("projectile_visual_socket")) == launch and component.does_socket_exist(launch), "Missing projectile socket: " + spec["id"])
         stored = defaults.get_editor_property("projectile_visual_socket_offset")

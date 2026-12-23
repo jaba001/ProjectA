@@ -37,6 +37,11 @@ public:
     UFUNCTION(BlueprintPure, Category = "ProjectA|Monster Authoring")
     static bool ValidateMonsterSkill(USkillDefinitionDataAsset* SkillAsset);
 
+    // Rebuild only the owned montage, with optional separate timing for the second part of the swing.
+    // 원본은 보존하고 프로젝트 몽타주에서만 공격 후반의 속도를 따로 지정할 수 있습니다.
+    UFUNCTION(BlueprintCallable, Category = "ProjectA|Monster Authoring")
+    static bool EnsureMonsterMotion(UAnimMontage* Montage, UAnimSequence* Source, float Speed, float Split, float EndSpeed, float Release, bool bWrite);
+
     // Inspect a single non-looping source attack without executing its animation or gameplay.
     // 애니메이션이나 게임을 실행하지 않고 반복 없는 단일 원본 공격을 검사합니다.
     UFUNCTION(BlueprintPure, Category = "ProjectA|Monster Authoring")
@@ -45,7 +50,7 @@ public:
     // Configure an empty project BlendSpace once; a matching owned result is reused without mutation.
     // 빈 프로젝트 BlendSpace를 한 번 구성하며 일치하는 소유 결과는 변경 없이 재사용합니다.
     UFUNCTION(BlueprintCallable, Category = "ProjectA|Monster Authoring")
-    static bool ConfigureMonsterBlendSpace(UBlendSpace1D* BlendSpace, UAnimSequence* Idle, UAnimSequence* Walk, UAnimSequence* Run, float WalkSpeed, float RunSpeed);
+    static bool ConfigureMonsterBlendSpace(UBlendSpace1D* BlendSpace, UAnimSequence* Idle, UAnimSequence* Walk, UAnimSequence* Run, float WalkSpeed, float RunSpeed, bool bReplaceSamples = false);
 
     UFUNCTION(BlueprintPure, Category = "ProjectA|Monster Authoring")
     static bool ValidateMonsterBlendSpace(UBlendSpace1D* BlendSpace, UAnimSequence* Idle, UAnimSequence* Walk, UAnimSequence* Run, float WalkSpeed, float RunSpeed);

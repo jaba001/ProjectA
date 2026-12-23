@@ -32,6 +32,76 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogMonsterAssetLibrary, Log, All);
 
+bool UMonsterAssetLibrary::EnsureMonsterMotion(UAnimMontage* Montage, UAnimSequence* Source, float Speed, float Split, float EndSpeed, float Release, bool bWrite)
+{
+    if (!IsValid(Montage) || !IsValid(Source)
+        || !Montage->GetOutermost()->GetName().StartsWith(TEXT("/Game/User_JeHoon/"))
+        || !Montage->GetName().StartsWith(TEXT("AM_Monster"))
+        || Montage->GetSkeleton() != Source->GetSkeleton()
+        || Montage->SlotAnimTracks.Num() != 1
+        || Montage->SlotAnimTracks[0].SlotName != FAnimSlotGroup::DefaultSlotName
+        || !Montage->Notifies.IsEmpty()
+        || !FMath::IsFinite(Speed) || Speed <= 0.f
+        || !FMath::IsFinite(EndSpeed) || EndSpeed <= 0.f
+        || !FMath::IsFinite(Split) || Split < 0.f
+        || Split >= Source->GetPlayLength()
+        || !FMath::IsFinite(Release) || Release < 0.f
+        || !FMath::IsNearlyEqual(Source->RateScale, 1.f)) return false;
+    const int32 Count = Split > 0.f ? 2 : 1;
+    const float End = Source->GetPlayLength();
+    const float Duration = Count == 1 ? End / Speed : Split / Speed + (End - Split) / EndSpeed;
+    if (Release >= Duration) return false;
+    TArray<FAnimSegment>& Segments = Montage->SlotAnimTracks[0].AnimTrack.AnimSegments;
+    if (bWrite)
+    {
+        Montage->Modify();
+        Segments.Reset();
+        for (int32 Index = 0; Index < Count; ++Index)
+        {
+            FAnimSegment& Segment = Segments.AddDefaulted_GetRef();
+            Segment.SetAnimReference(Source, true);
+            Segment.StartPos = Index == 0 ? 0.f : Split / Speed;
+            Segment.AnimStartTime = Index == 0 ? 0.f : Split;
+            Segment.AnimEndTime = Index + 1 == Count ? End : Split;
+            Segment.AnimPlayRate = Index == 0 ? Speed : EndSpeed;
+        }
+        Montage->CompositeSections.Reset();
+        FCompositeSection& Section = Montage->CompositeSections.AddDefaulted_GetRef();
+        Section.SectionName = TEXT("Default");
+        Section.SetTime(0.f);
+        Montage->RateScale = 1.f;
+        Montage->BlendIn.SetBlendTime(FMath::Min(0.08f, Duration * 0.12f));
+        Montage->BlendOut.SetBlendTime(FMath::Min(0.12f, Duration * 0.16f));
+        Montage->BlendOutTriggerTime = -1.f;
+        Montage->bEnableAutoBlendOut = true;
+        static_cast<UAnimCompositeBase*>(Montage)->UpdateCommonTargetFrameRate();
+        Montage->GetController().SetFrameRate(Montage->GetSamplingFrameRate());
+        Montage->SetCompositeLength(Montage->CalculateSequenceLength());
+        if (Release > 0.f && Montage->AddAnimCompositeSection(AUnitBase::SpellReleaseSection, Release) != 1) return false;
+        Montage->PostEditChange();
+        Montage->MarkPackageDirty();
+    }
+    if (Segments.Num() != Count || !Montage->bEnableAutoBlendOut
+        || Montage->RateScale != 1.f
+        || !FMath::IsNearlyEqual(Montage->GetPlayLength(), Duration, 0.035f)
+        || Montage->GetNumSections() != (Release > 0.f ? 2 : 1)
+        || Montage->GetSectionName(0) != TEXT("Default")
+        || Montage->CompositeSections[0].GetTime() != 0.f
+        || !Montage->CompositeSections.Last().NextSectionName.IsNone()) return false;
+    for (int32 Index = 0; Index < Count; ++Index)
+    {
+        const FAnimSegment& Segment = Segments[Index];
+        if (Segment.GetAnimReference() != Source || Segment.LoopingCount != 1
+            || !FMath::IsNearlyEqual(Segment.StartPos, Index == 0 ? 0.f : Split / Speed)
+            || !FMath::IsNearlyEqual(Segment.AnimStartTime, Index == 0 ? 0.f : Split)
+            || !FMath::IsNearlyEqual(Segment.AnimEndTime, Index + 1 == Count ? End : Split)
+            || !FMath::IsNearlyEqual(Segment.AnimPlayRate, Index == 0 ? Speed : EndSpeed)) return false;
+    }
+    return Release == 0.f || (Montage->GetSectionName(1) == AUnitBase::SpellReleaseSection
+        && Montage->CompositeSections[0].NextSectionName == AUnitBase::SpellReleaseSection
+        && FMath::IsNearlyEqual(Montage->CompositeSections[1].GetTime(), Release));
+}
+
 bool UMonsterAssetLibrary::ValidateMonsterMontage(UAnimMontage* Montage, UAnimSequence* Source)
 {
     if (!IsValid(Montage) || !IsValid(Source) || !Montage->GetOutermost()->GetName().StartsWith(TEXT("/Game/User_JeHoon/")) || Montage->GetSkeleton() != Source->GetSkeleton()) return false;
@@ -312,24 +382,31 @@ bool UMonsterAssetLibrary::EnsureMonsterPart(UBlueprint* Blueprint, UObject* Par
     return Component && Component->GetStaticMesh() == Prop;
 }
 
-bool UMonsterAssetLibrary::ConfigureMonsterBlendSpace(UBlendSpace1D* BlendSpace, UAnimSequence* Idle, UAnimSequence* Walk, UAnimSequence* Run, float WalkSpeed, float RunSpeed)
+bool UMonsterAssetLibrary::ConfigureMonsterBlendSpace(UBlendSpace1D* BlendSpace, UAnimSequence* Idle, UAnimSequence* Walk, UAnimSequence* Run, float WalkSpeed, float RunSpeed, bool bReplaceSamples)
 {
     if (!ValidBlendSpaceInputs(BlendSpace, Idle, Walk, Run, WalkSpeed, RunSpeed)) return ReportMonsterAssetFailure(TEXT("Monster BlendSpace requires a project destination, matching skeletons, nonadditive sequences and increasing finite speeds / 몬스터 BlendSpace에는 프로젝트 대상과 일치하는 스켈레톤, 일반 시퀀스, 증가하는 유한 속도가 필요합니다"));
-    if (HasOwner(BlendSpace, BlendSpaceOwner)) return CheckBlendSpace(BlendSpace, Idle, Walk, Run, WalkSpeed, RunSpeed) || ReportMonsterAssetFailure(TEXT("The saved monster BlendSpace differs; preserve it for explicit repair / 저장된 몬스터 BlendSpace가 달라 명시적 수정을 위해 보존합니다"));
-    if (BlendSpace->GetOutermost()->GetMetaData().HasValue(BlendSpace, AuthorKey) || !BlendSpace->GetBlendSamples().IsEmpty()) return ReportMonsterAssetFailure(TEXT("Only a new empty monster BlendSpace may be configured / 새로운 빈 몬스터 BlendSpace만 구성할 수 있습니다"));
+    const bool bOwned = HasOwner(BlendSpace, BlendSpaceOwner);
+    if (bOwned && CheckBlendSpace(BlendSpace, Idle, Walk, Run, WalkSpeed, RunSpeed)) return true;
+    if (bOwned && !bReplaceSamples) return ReportMonsterAssetFailure(TEXT("The saved monster BlendSpace differs / 기존 몬스터 이동 표본을 보존합니다"));
+    if (!bOwned && (BlendSpace->GetOutermost()->GetMetaData().HasValue(BlendSpace, AuthorKey)
+        || !BlendSpace->GetBlendSamples().IsEmpty())) return ReportMonsterAssetFailure(TEXT("Only a new empty monster BlendSpace may be configured / 새로운 빈 몬스터 BlendSpace만 구성할 수 있습니다"));
     UBlendSpaceController* Controller = UBlendSpaceScriptingLibrary::GetController(BlendSpace);
     const FBlendParameter PreviousAxis = BlendSpace->GetBlendParameter(0);
     if (!Controller || !PreviousAxis.IsValidAxis()) return ReportMonsterAssetFailure(TEXT("The monster BlendSpace requires an editable axis / 몬스터 BlendSpace에 편집 가능한 축이 필요합니다"));
     USkeleton* PreviousSkeleton = BlendSpace->GetSkeleton();
-    const auto RestoreEmptyAsset = [&]()
+    const TArray<FBlendSample> PreviousSamples = BlendSpace->GetBlendSamples();
+    const auto RestoreBlendSpace = [&]()
     {
         Controller->ClearSamples(false);
         Controller->SetAxisParameter(0, PreviousAxis, false);
         BlendSpace->SetSkeleton(PreviousSkeleton);
+        for (const FBlendSample& Sample : PreviousSamples) Controller->AddSample(Sample, false);
+        BlendSpace->ValidateSampleData();
         BlendSpace->PostEditChange();
         BlendSpace->ResampleData();
     };
     BlendSpace->Modify();
+    if (bOwned) Controller->ClearSamples(false);
     BlendSpace->SetSkeleton(Idle->GetSkeleton());
     FBlendParameter Axis;
     Axis.DisplayName = TEXT("GroundSpeed");
@@ -337,23 +414,23 @@ bool UMonsterAssetLibrary::ConfigureMonsterBlendSpace(UBlendSpace1D* BlendSpace,
     Axis.GridNum = 8;
     if (!Controller->SetAxisParameter(0, Axis, false))
     {
-        RestoreEmptyAsset();
+        RestoreBlendSpace();
         return ReportMonsterAssetFailure(TEXT("Could not set the monster BlendSpace axis / 몬스터 BlendSpace 축을 설정할 수 없습니다"));
     }
     if (Controller->AddAnimationSample(Idle, FVector::ZeroVector, false) == INDEX_NONE
         || Controller->AddAnimationSample(Walk, FVector(WalkSpeed, 0.f, 0.f), false) == INDEX_NONE
         || Controller->AddAnimationSample(Run, FVector(RunSpeed, 0.f, 0.f), false) == INDEX_NONE)
     {
-        RestoreEmptyAsset();
-        return ReportMonsterAssetFailure(TEXT("Could not add the monster locomotion samples; restored the empty asset / 몬스터 이동 표본 추가에 실패하여 빈 에셋을 복구했습니다"));
+        RestoreBlendSpace();
+        return ReportMonsterAssetFailure(TEXT("Could not add the monster locomotion samples; restored previous samples / 몬스터 이동 표본 추가에 실패하여 이전 표본을 복구했습니다"));
     }
     BlendSpace->ValidateSampleData();
     BlendSpace->PostEditChange();
     BlendSpace->ResampleData();
     if (!CheckBlendSpace(BlendSpace, Idle, Walk, Run, WalkSpeed, RunSpeed))
     {
-        RestoreEmptyAsset();
-        return ReportMonsterAssetFailure(TEXT("Authored monster BlendSpace validation failed; restored the empty asset / 작성된 몬스터 BlendSpace 검증에 실패하여 빈 에셋을 복구했습니다"));
+        RestoreBlendSpace();
+        return ReportMonsterAssetFailure(TEXT("Authored monster BlendSpace validation failed; restored previous samples / 작성된 몬스터 BlendSpace 검증에 실패하여 이전 표본을 복구했습니다"));
     }
     BlendSpace->GetOutermost()->GetMetaData().SetValue(BlendSpace, AuthorKey, BlendSpaceOwner);
     BlendSpace->MarkPackageDirty();
