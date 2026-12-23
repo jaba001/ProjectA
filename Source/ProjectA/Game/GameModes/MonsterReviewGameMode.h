@@ -11,7 +11,7 @@ class ACombatRoundProjectile;
 class ACombatSkillEffectActor;
 class AEnemyUnit;
 class AUnitBase;
-class UAnimSequence;
+class UAnimSequenceBase;
 class UFont;
 
 // Each review world owns its clips and camera settings independently of combat skills.
@@ -19,10 +19,11 @@ class UFont;
 struct FMonsterReviewMotion
 {
     FString Label;
-    TSoftObjectPtr<UAnimSequence> Sequence;
-    float CameraDistance;
-    float Height;
-    float Yaw;
+    TSoftObjectPtr<UAnimSequenceBase> Animation;
+    float CameraDistance = 0.f;
+    float Height = 0.f;
+    float Yaw = 0.f;
+    int32 Priority = 0;
 };
 
 // One monster placed in the review level and the attack it is currently repeating.
@@ -38,6 +39,9 @@ struct FMonsterReviewEntry
     TArray<FCombatRoundSkill> Skills;
 
     TArray<FMonsterReviewMotion> Motions;
+    int32 MotionIndex = INDEX_NONE;
+    bool bMotionFailed = false;
+    const FMonsterReviewMotion* ActiveMotion() const { return Motions.IsValidIndex(MotionIndex) ? &Motions[MotionIndex] : nullptr; }
     FName MonsterId;
     FString Name;
     FString Issue;
@@ -86,6 +90,9 @@ public:
     // INDEX_NONE alternates every skill; otherwise only that slot repeats when the monster owns it.
     // INDEX_NONE은 모든 스킬을 번갈아 쓰며, 그 외에는 몬스터가 가진 경우 해당 칸만 반복합니다.
     void SetSkillFilter(int32 Slot);
+    void PreviewMotion(int32 Index);
+    void ToggleMotionCycle();
+    bool IsCyclingMotions() const { return bCycleMotions; }
 
     // Select the monster that shows its effects; the others are hidden unless bOthersVisible is set.
     // 이펙트를 보여 줄 몬스터를 고르며 bOthersVisible이 아니면 나머지는 숨깁니다.
@@ -130,6 +137,7 @@ private:
     int32 SkillFilter = INDEX_NONE;
     int32 FocusIndex = INDEX_NONE;
     bool bOthersVisible = false;
+    bool bCycleMotions = false;
 };
 
 // Fly freely, or lock the camera on one monster at a time.
@@ -145,6 +153,7 @@ public:
     virtual void SetupInputComponent() override;
 
     void FocusEntry(int32 Index);
+    void PlaceCamera();
     int32 GetFocusedIndex() const { return FocusedIndex; }
     float GetPlaybackSpeed() const { return PlaybackSpeed; }
     bool IsHelpVisible() const { return bHelpVisible; }
@@ -152,13 +161,13 @@ public:
 
 private:
     void Step(int32 Offset);
-    void StepMotion(int32 Offset);
+    void StepMotion(int32 Offset, bool bPage = false);
+    void SelectMotion(int32 Row);
     void FocusUnderCrosshair();
     void ChangeSpeed(int32 Direction);
     void OnWheel(bool bUp);
     void SetCameraFixed(bool bFixed);
     void ToggleOthers();
-    void PlaceCamera();
     void SetSkillFilter(int32 Slot);
 
     int32 FocusedIndex = INDEX_NONE;

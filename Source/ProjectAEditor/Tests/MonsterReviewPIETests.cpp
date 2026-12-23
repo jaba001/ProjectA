@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Animation/AnimSequenceBase.h"
 #include "Animation/AnimSingleNodeInstance.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Editor.h"
@@ -148,7 +149,7 @@ namespace MonsterReviewPIE
             if (Step == UE_ARRAY_COUNT(Clips))
             {
                 Press(Controller, EKeys::M);
-                CheckMotion(Mesh, Clips[0]);
+                Test->TestEqual(TEXT("검수 표 뒤에 원본 동작 연결"), Entries[Index].MotionIndex, Step);
                 Press(Controller, EKeys::J);
                 CheckMotion(Mesh, Clips[Step - 1]);
                 Press(Controller, EKeys::Zero);
@@ -165,7 +166,29 @@ namespace MonsterReviewPIE
             }
             if (!bPlaced)
             {
-                if (Step == 0 && !TodoReviewWindowPlacement::Ensure(Test, Controller->GetWorld())) return End();
+                if (Step == 0)
+                {
+                    if (!TodoReviewWindowPlacement::Ensure(Test, Controller->GetWorld())) return End();
+                    if (!bLibraryChecked)
+                    {
+                        if (!CheckLibrary(Entries, Controller)) return End();
+                        bLibraryChecked = true;
+                        NextStepAt = Elapsed + 0.45;
+                        return false;
+                    }
+                    const FMonsterReviewEntry& Preview = Entries[Controller->GetFocusedIndex()];
+                    if (Preview.MotionIndex == ComboIndex)
+                    {
+                        if (!bCapturedCombo)
+                        {
+                            Capture(TEXT("Motions/GruxCombo"));
+                            bCapturedCombo = true;
+                        }
+                        if (Elapsed < NextStepAt + 15.0) return false;
+                    }
+                    Test->TestEqual(TEXT("연속 재생 다음 동작"), Preview.MotionIndex, ComboIndex + 1);
+                    Controller->FocusEntry(Index);
+                }
                 Press(Controller, EKeys::M);
                 if (!Test->TestEqual(TEXT("추가 동작이 있는 몬스터 선택"), Controller->GetFocusedIndex(), Index)) return End();
                 if (!CheckMotion(Mesh, Clips[Step])) return End();
@@ -178,6 +201,61 @@ namespace MonsterReviewPIE
             bPlaced = false;
             Shoot(FString::Printf(TEXT("Motions/%02d_%s"), Step + 1, Clips[Step]), Elapsed);
             return false;
+        }
+
+        bool CheckLibrary(const TArray<FMonsterReviewEntry>& Entries, AMonsterReviewController* Controller)
+        {
+            int32 Count = 0;
+            TSet<FSoftObjectPath> Assets;
+            for (const FMonsterReviewEntry& Entry : Entries)
+            {
+                if (Entry.bDevelopment && Entry.Motions.IsEmpty()) continue;
+                if (!Test->TestFalse(Entry.Name + TEXT(" 동작 목록"), Entry.Motions.IsEmpty())) return false;
+                TSet<FSoftObjectPath> Paths;
+                TSet<FString> Labels;
+                for (const FMonsterReviewMotion& Motion : Entry.Motions)
+                {
+                    Paths.Add(Motion.Animation.ToSoftObjectPath());
+                    Labels.Add(Motion.Label);
+                }
+                Test->TestEqual(Entry.Name + TEXT(" 동작 이름 구분"), Labels.Num(), Entry.Motions.Num());
+                Test->TestEqual(Entry.Name + TEXT(" 동작 중복 없음"), Paths.Num(), Entry.Motions.Num());
+                Assets.Append(Paths);
+                ++Count;
+            }
+            Test->AddInfo(FString::Printf(TEXT("몬스터 %d종, 동작 에셋 %d개"), Count, Assets.Num()));
+            const int32 Index = Entries.IndexOfByPredicate([](const FMonsterReviewEntry& Entry) { return Entry.MonsterId == TEXT("Griffon"); });
+            if (!Test->TestTrue(TEXT("그리핀 원본 동작 포함"), Entries.IsValidIndex(Index) && Entries[Index].Motions.Num() >= 38)) return false;
+            const FMonsterReviewEntry& Entry = Entries[Index];
+            Controller->FocusEntry(Index);
+            Press(Controller, EKeys::J);
+            Test->TestEqual(TEXT("역순 끝 동작"), Entry.MotionIndex, Entry.Motions.Num() - 1);
+            Press(Controller, EKeys::M);
+            Test->TestEqual(TEXT("첫 동작 순환"), Entry.MotionIndex, 0);
+            Press(Controller, EKeys::RightBracket);
+            Press(Controller, EKeys::Nine);
+            Test->TestEqual(TEXT("둘째 페이지 마지막 단축키"), Entry.MotionIndex, 13);
+            Press(Controller, EKeys::LeftBracket);
+            Test->TestEqual(TEXT("이전 페이지"), Entry.MotionIndex, 0);
+            AMonsterReviewGameMode* Mode = Controller->GetWorld()->GetAuthGameMode<AMonsterReviewGameMode>();
+            Press(Controller, EKeys::K);
+            Test->TestTrue(TEXT("동작 연속 재생"), Mode->IsCyclingMotions());
+            const int32 Grux = Entries.IndexOfByPredicate([](const FMonsterReviewEntry& Row) { return Row.MonsterId == TEXT("TwinCrusher"); });
+            if (!Test->TestTrue(TEXT("그럭스 배치"), Entries.IsValidIndex(Grux))) return false;
+            Controller->FocusEntry(Grux);
+            Test->TestFalse(TEXT("다른 몬스터 선택 시 반복 해제"), Mode->IsCyclingMotions() || Entry.ActiveMotion());
+            const int32 Combo = Entries[Grux].Motions.IndexOfByPredicate([](const FMonsterReviewMotion& Motion)
+            {
+                return Motion.Animation.GetAssetName() == TEXT("PrimaryAttack_FourStrikes_Montage");
+            });
+            if (!Test->TestTrue(TEXT("원본 연속 공격 몽타주"), Combo != INDEX_NONE)) return false;
+            ComboIndex = Combo;
+            Mode->PreviewMotion(Combo);
+            Press(Controller, EKeys::K);
+            UAnimSingleNodeInstance* Player = Entries[Grux].Unit->GetMesh()->GetSingleNodeInstance();
+            Test->TestTrue(TEXT("원본 몽타주 단독 재생"), Player && Player->GetCurrentAsset() == Entries[Grux].Motions[Combo].Animation.Get());
+            Test->TestFalse(TEXT("미리보기 중 전투 발동 없음"), Mode->HasPendingEffects() || Entries[Grux].bCasting);
+            return true;
         }
 
         bool CheckMotion(USkeletalMeshComponent* Mesh, const TCHAR* Clip)
@@ -313,6 +391,9 @@ namespace MonsterReviewPIE
         double Started = 0.0;
         double NextStepAt = 0.0;
         bool bPlaced = false;
+        bool bLibraryChecked = false;
+        bool bCapturedCombo = false;
+        int32 ComboIndex = INDEX_NONE;
         bool bEnding = false;
         EReviewPass Pass;
         int32 Shots = 0;
