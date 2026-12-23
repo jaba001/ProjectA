@@ -568,7 +568,7 @@
       "scale": 0.54,
       "capsule_radius": 42,
       "capsule_half_height": 70,
-      "windup": 0.3357,
+      "windup": 0.2474,
       "material": "/Game/StylizedCreaturesBundle/Materials/Instances/Tiger/MI_Tiger_Or",
       "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/Tiger",
       "portrait": {
@@ -576,7 +576,7 @@
         "center_x": 0.5508,
         "center_y": 0.5898
       },
-      "motion_speed": 1.4
+      "motion_speed": 1.9
     },
     {
       "id": "Raptor",
@@ -772,7 +772,7 @@
       "scale": 0.54,
       "capsule_radius": 42,
       "capsule_half_height": 70,
-      "windup": 0.3357,
+      "windup": 0.2474,
       "material": "/Game/StylizedCreaturesBundle/Materials/Instances/Tiger/MI_Tiger_Panther",
       "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/Tiger",
       "share_animation": "Tiger",
@@ -798,7 +798,7 @@
       "scale": 0.57,
       "capsule_radius": 42,
       "capsule_half_height": 70,
-      "windup": 0.3357,
+      "windup": 0.2474,
       "material": "/Game/StylizedCreaturesBundle/Materials/Instances/Tiger/MI_Tiger_Wh",
       "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/Tiger",
       "share_animation": "Tiger",
@@ -928,7 +928,7 @@
       "scale": 0.54,
       "capsule_radius": 42,
       "capsule_half_height": 70,
-      "windup": 0.3357,
+      "windup": 0.2474,
       "material": "/Game/StylizedCreaturesBundle/Materials/Instances/Tiger/MI_Tiger_Ye",
       "animation_output": "/Game/User_JeHoon/Assets/StylizedCreaturesBundle/Animations/Tiger",
       "share_animation": "Tiger",
@@ -1201,7 +1201,7 @@
       "height_cm": 145,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.4727,
+      "windup": 0.4949,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Fantasy_Pack/Animations/1With_Weapon",
       "attachments": [
@@ -1209,14 +1209,14 @@
           "mesh": "/Game/Fantasy_Pack/Characters/Dwarf/Mesh/SM_Dwarf_Axe",
           "socket": "hand_r",
           "location": [
-            -2.3,
-            -6.56,
-            -20.16
+            -2.782,
+            3.343,
+            -19.635
           ],
           "rotation": [
-            28.18,
-            -17.78,
-            65.71
+            23.5,
+            -2.55,
+            81.47
           ],
           "scale": 0.92
         }
@@ -1245,7 +1245,7 @@
       "height_cm": 190,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.4839,
+      "windup": 0.6065,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Fantasy_Pack/Animations/1With_Weapon",
       "attachments": [
@@ -1253,16 +1253,16 @@
           "mesh": "/Game/Fantasy_Pack/Characters/RPG_Knight/Mesh/SM_Knight_Axe",
           "socket": "hand_r",
           "location": [
-            0.56,
-            -10.52,
-            -27.72
+            -1.26,
+            2.953,
+            -23.226
           ],
           "rotation": [
-            32.93,
-            0.47,
-            35.3
+            23.13,
+            5.02,
+            64.03
           ],
-          "scale": 0.7
+          "scale": 0.66
         }
       ],
       "share_locomotion": "Warrior",
@@ -1289,7 +1289,7 @@
       "height_cm": 185,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.4727,
+      "windup": 0.4949,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Fantasy_Pack/Animations/1With_Weapon",
       "attachments": [
@@ -1297,15 +1297,16 @@
           "mesh": "/Game/Fantasy_Pack/Characters/Viking_Ulf/Mesh/SM_Viking_Axe",
           "socket": "hand_r",
           "location": [
-            -8,
-            0.5,
-            -15.64
+            -4.165,
+            3.697,
+            -16.374
           ],
           "rotation": [
-            23.12,
-            0.09,
-            75.04
-          ]
+            23.5,
+            -2.55,
+            81.47
+          ],
+          "scale": 1.1
         }
       ],
       "share_animation": "Dwarf"
@@ -1331,7 +1332,7 @@
       "height_cm": 180,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.6054,
+      "windup": 0.6631,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Fantasy_Pack/Animations/1With_Weapon",
       "attachments": [
@@ -1339,16 +1340,16 @@
           "mesh": "/Game/Fantasy_Pack/Characters/Warrior/Mesh/SM_Sword",
           "socket": "hand_r",
           "location": [
-            -5.2,
-            -2.6,
-            -12.6
+            -5.594,
+            4.064,
+            -13.002
           ],
           "rotation": [
-            22.98,
-            -24.26,
-            80.12
+            23.62,
+            -0.95,
+            77.8
           ],
-          "scale": 0.9
+          "scale": 0.87
         }
       ],
       "motion_speed": 1.85
@@ -1374,7 +1375,7 @@
       "height_cm": 195,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.6054,
+      "windup": 0.6631,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Fantasy_Pack/Animations/1With_Weapon",
       "attachments": [
@@ -1382,15 +1383,16 @@
           "mesh": "/Game/Fantasy_Pack/Characters/Barbarian/Mesh/SM_Axel",
           "socket": "hand_r",
           "location": [
-            -0.4,
-            -9.2,
-            -25.2
+            -1.039,
+            2.896,
+            -23.748
           ],
           "rotation": [
-            -28.94,
-            -16.45,
-            -171.1
-          ]
+            -1.04,
+            -23.61,
+            168.22
+          ],
+          "scale": 0.95
         }
       ],
       "share_animation": "Warrior"
@@ -1416,7 +1418,7 @@
       "height_cm": 190,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.6054,
+      "windup": 0.6631,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Fantasy_Pack/Animations/1With_Weapon",
       "attachments": [
@@ -1424,15 +1426,16 @@
           "mesh": "/Game/Fantasy_Pack/Characters/Fantasy_Barbarian/Mesh/SM_Fantasy_Barbarian_Weapon_01",
           "socket": "hand_r",
           "location": [
-            -5.2,
-            -2.6,
-            -12.6
+            -3.738,
+            3.588,
+            -17.381
           ],
           "rotation": [
-            22.98,
-            -24.26,
-            80.12
-          ]
+            23.62,
+            -0.95,
+            77.8
+          ],
+          "scale": 1.1
         }
       ],
       "share_animation": "Warrior"
@@ -1453,12 +1456,12 @@
         "/Game/Assassin/Animation/Anim_Assassin_walk1",
         "/Game/Assassin/Animation/Anim_Assassin_run"
       ],
-      "attack": "/Game/User_JeHoon/Assets/Assassin/Animation/AS_Assassin_Strike",
+      "attack": "/Game/Assassin/Animation/Anim_Assassin_attack1",
       "retarget": false,
       "height_cm": 176,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.24,
+      "windup": 0.3097,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Assassin/Animation",
       "attachments": [
@@ -1491,11 +1494,10 @@
           ]
         }
       ],
-      "motion_speed": 1,
-      "strike_delay": 0.4,
-      "power": 25,
+      "motion_speed": 1.55,
+      "power": 50,
       "skill_name": "쌍수 베기",
-      "skill_description": "양손의 단검으로 차례로 적을 벱니다."
+      "skill_description": "단검으로 빠르게 적을 베어 냅니다."
     },
     {
       "id": "TreeEnt",
@@ -1522,15 +1524,15 @@
         "/Game/PackOfTreeEnts/TreeEntOak/Animations/UE5/Anim_Walk",
         "/Game/PackOfTreeEnts/TreeEntOak/Animations/UE5/Anim_Run"
       ],
-      "attack": "/Game/PackOfTreeEnts/TreeEntOak/Animations/UE5/Anim_Attack3",
+      "attack": "/Game/PackOfTreeEnts/TreeEntOak/Animations/UE5/Anim_Attack1",
       "retarget": false,
       "height_cm": 220,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.3677,
+      "windup": 0.4727,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/PackOfTreeEnts/TreeEntOak/Animations/UE5",
-      "motion_speed": 1.55
+      "motion_speed": 1.65
     },
     {
       "id": "Dragon",
@@ -1594,7 +1596,7 @@
       "height_cm": 195,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.67,
+      "windup": 0.65,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Vampyr/Animations",
       "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_MagicLanceShuriken",
@@ -1602,11 +1604,11 @@
       "skill_description": "적을 향해 혼돈 마력탄을 발사합니다.",
       "power": 40,
       "motion_speed": 1.0,
-      "projectile_socket": "Character1_LeftHandMiddle1",
+      "projectile_socket": "Character1_LeftHand",
       "projectile_offset": [
-        0,
-        0,
-        0
+        14,
+        1,
+        4
       ]
     },
     {
@@ -1625,12 +1627,12 @@
         "/Game/StoneGolem/Animations/AS_StoneGolem_walkF",
         "/Game/StoneGolem/Animations/AS_StoneGolem_jogF"
       ],
-      "attack": "/Game/StoneGolem/Animations/AS_StoneGolem_attack4",
+      "attack": "/Game/StoneGolem/Animations/AS_StoneGolem_attack2",
       "retarget": false,
       "height_cm": 210,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.67,
+      "windup": 0.615,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/StoneGolem/Animations",
       "attachments": [
@@ -1643,10 +1645,7 @@
           "socket": "weapon_lSocket"
         }
       ],
-      "motion_speed": 2,
-      "in_place": {
-        "AS_StoneGolem_attack4": "root"
-      }
+      "motion_speed": 2
     },
     {
       "id": "AshEnt",
@@ -1950,13 +1949,13 @@
       "height_cm": 208,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.33,
+      "windup": 0.34,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Werewolf/Animations",
       "skill_name": "달빛 발톱",
       "skill_description": "좌우 발톱으로 빠르게 두 번 할큅니다.",
       "motion_speed": 1,
-      "strike_delay": 0.34,
+      "strike_delay": 0.32,
       "power": 25
     },
     {
@@ -2076,20 +2075,18 @@
         "/Game/InfinityBladeAdversaries/Enemy/Enemy_Bear/Enemy_Bear_Animations/ExoGame_Bears_Walk",
         "/Game/InfinityBladeAdversaries/Enemy/Enemy_Bear/Enemy_Bear_Animations/ExoGame_Bears_Walk"
       ],
-      "attack": "/Game/InfinityBladeAdversaries/Enemy/Enemy_Bear/Enemy_Bear_Animations/ExoGame_Bears_Attack_Melee",
+      "attack": "/Game/User_JeHoon/Assets/InfinityBladeAdversaries/Enemy/Enemy_Bear/Enemy_Bear_Animations/AS_StoneBear_Slam",
       "retarget": false,
       "height_cm": 150,
       "capsule_radius": 42,
       "capsule_half_height": 70,
-      "windup": 0.8955,
+      "windup": 0.7,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/InfinityBladeAdversaries/Enemy/Enemy_Bear/Enemy_Bear_Animations",
       "skill_name": "중갑 앞발",
-      "skill_description": "앞발을 높이 치켜들었다가 적을 향해 비스듬히 내리칩니다.",
+      "skill_description": "몸을 일으켜 무거운 앞발로 한 번에 내리칩니다.",
       "generate_physics": true,
-      "motion_speed": 1.1,
-      "motion_split": 0.8,
-      "motion_end_speed": 2.2
+      "motion_speed": 1
     },
     {
       "id": "SkitterSpider",
@@ -2246,16 +2243,16 @@
       "attachments": [
         {
           "mesh": "/Game/InfinityBladeAdversaries/Enemy/Enemy_Troll/Meshes/SM_Troll_hammer",
-          "socket": "b_MF_Weapon_R_Socket",
+          "socket": "b_MF_Hand_R",
           "rotation": [
-            0,
-            0,
-            0
+            59.73,
+            -5.99,
+            10.41
           ],
           "location": [
-            0,
-            7,
-            28
+            31.1,
+            -14.2,
+            18.0
           ]
         }
       ],
@@ -2570,7 +2567,7 @@
       "height_cm": 173,
       "capsule_radius": 42,
       "capsule_half_height": 86,
-      "windup": 0.43,
+      "windup": 0.46,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Reptile/Demo",
       "skill_name": "늪비늘 할퀴기",
@@ -3589,12 +3586,12 @@
         "/Game/CityofBrass_Enemies/Meshes/Enemy/Charger/Animation/Charger_Passive_Walk",
         "/Game/CityofBrass_Enemies/Meshes/Enemy/Corpse/animation/Corpse_Run_Forward"
       ],
-      "attack": "/Game/CityofBrass_Enemies/Meshes/Enemy/Corpse/animation/Corpse_Alert_Attack_Basic02",
+      "attack": "/Game/CityofBrass_Enemies/Meshes/Enemy/Corpse/animation/Corpse_Alert_Attack_Basic04",
       "retarget": false,
       "height_cm": 177,
       "capsule_radius": 42,
       "capsule_half_height": 88,
-      "windup": 0.4667,
+      "windup": 0.4,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/CityofBrass_Enemies/Meshes/Enemy/Corpse/animation",
       "skill_name": "사막의 곡검",
@@ -3617,7 +3614,7 @@
         }
       ],
       "share_locomotion": "BrassArcher",
-      "motion_speed": 1.5
+      "motion_speed": 1.4
     },
     {
       "id": "TombBrawler",
@@ -3703,12 +3700,12 @@
         "/Game/CityofBrass_Enemies/Meshes/Enemy/Charger/Animation/Charger_Passive_Walk",
         "/Game/CityofBrass_Enemies/Meshes/Enemy/Corpse/animation/Corpse_Run_Forward"
       ],
-      "attack": "/Game/CityofBrass_Enemies/Meshes/Enemy/Corpse_Spear/animation/Spear_Alert_Attack_Small",
+      "attack": "/Game/CityofBrass_Enemies/Meshes/Enemy/Corpse/animation/Corpse_Alert_Attack_Fast",
       "retarget": false,
       "height_cm": 182,
       "capsule_radius": 42,
       "capsule_half_height": 91,
-      "windup": 0.53,
+      "windup": 0.381,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/CityofBrass_Enemies/Meshes/Enemy/Corpse_Spear/animation",
       "skill_name": "왕릉의 창끝",
@@ -3728,14 +3725,20 @@
           "mesh": "/Game/Weapon_Pack/Mesh/Weapons/Weapons_Kit/SM_Spear",
           "socket": "SwordSocket",
           "rotation": [
-            180,
-            -90,
-            180
+            -85.26,
+            -5.67,
+            106.03
           ],
-          "scale": 0.86
+          "scale": 0.8,
+          "location": [
+            -19.1,
+            -5.7,
+            -1.6
+          ]
         }
       ],
-      "share_locomotion": "BrassArcher"
+      "share_locomotion": "BrassArcher",
+      "motion_speed": 1.05
     },
     {
       "id": "TombGrenadier",
@@ -3801,7 +3804,7 @@
       "height_cm": 206,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.5333,
+      "windup": 0.3902,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/CityofBrass_Enemies/Meshes/Enemy/Corpse/animation",
       "skill_name": "집행자의 도끼",
@@ -3825,7 +3828,7 @@
         }
       ],
       "share_locomotion": "BrassArcher",
-      "motion_speed": 1.5
+      "motion_speed": 2.05
     },
     {
       "id": "IronClawOgre",
@@ -3929,7 +3932,7 @@
       "height_cm": 211,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.4333,
+      "windup": 0.3186,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/CityofBrass_Enemies/Meshes/Enemy/Corpse/animation",
       "skill_name": "묵직한 곡검",
@@ -3948,7 +3951,7 @@
         }
       ],
       "share_locomotion": "BrassArcher",
-      "motion_speed": 1.5
+      "motion_speed": 2.04
     },
     {
       "id": "PowderRunner",
@@ -4044,7 +4047,7 @@
       "height_cm": 135,
       "capsule_radius": 42,
       "capsule_half_height": 70,
-      "windup": 0.5,
+      "windup": 0.435,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Goblin/Animation",
       "skill_name": "고블린 검격",
@@ -4085,7 +4088,11 @@
             -62.6037
           ]
         }
-      ]
+      ],
+      "motion_speed": 1.15,
+      "motion_split": 0.61,
+      "motion_end_speed": 4.5,
+      "blend_out": 0.14
     },
     {
       "id": "GoblinWizard",
@@ -4181,23 +4188,24 @@
           "mesh": "/Game/SKnight_modular/Skeleton_Knight_03/mesh/weapon/SK_weapon_03",
           "socket": "hand_r",
           "location": [
-            -8.7578,
-            4.6539,
-            0.0002
+            -3.79,
+            5.271,
+            -8.963
           ],
           "rotation": [
-            -5,
-            25,
-            0
-          ]
+            16.05,
+            26.66,
+            38.83
+          ],
+          "scale": 0.87
         },
         {
           "mesh": "/Game/SKnight_modular/Skeleton_Knight_03/mesh/weapon/SK_shield_03",
           "socket": "hand_l",
           "location": [
-            11.1913,
-            -5.4877,
-            -0.2484
+            10.1,
+            -4.9,
+            -0.5
           ],
           "rotation": [
             178.727,
@@ -4238,23 +4246,24 @@
           "mesh": "/Game/SKnight_modular/Skeleton_Knight_04/mesh/weapon/SK_weapon_04",
           "socket": "hand_r",
           "location": [
-            -8.6007,
-            4.3502,
-            0.0002
+            -14.358,
+            4.132,
+            8.857
           ],
           "rotation": [
-            20,
-            14,
-            38
-          ]
+            16.05,
+            26.66,
+            38.83
+          ],
+          "scale": 1.18
         },
         {
           "mesh": "/Game/SKnight_modular/Skeleton_Knight_04/mesh/weapon/SK_shield_04",
           "socket": "hand_l",
           "location": [
-            10.094,
-            -6.4793,
-            0.0002
+            10.1,
+            -4.9,
+            -0.5
           ],
           "rotation": [
             0.0001,
@@ -4299,37 +4308,37 @@
           "mesh": "/Game/SKnight_modular/Skeleton_Knight_07/mesh/weapon/SK_weapon",
           "socket": "hand_r",
           "location": [
-            -8.4872,
-            8.2244,
-            -1.4364
+            -10.0,
+            5.2,
+            0.0
           ],
           "rotation": [
-            -17.2,
-            57.77,
-            48.36
+            -22.37,
+            56.91,
+            43.95
           ]
         },
         {
           "mesh": "/Game/SKnight_modular/Skeleton_Knight_07/mesh/weapon/SK_Arrow",
           "socket": "hand_r",
           "location": [
-            -37.071,
-            27.381,
-            1.512
+            -38.9,
+            16.7,
+            8.4
           ],
           "rotation": [
-            -17.2,
-            57.77,
-            48.36
+            -22.37,
+            56.91,
+            43.95
           ],
           "ammo": true
         }
       ],
       "projectile_socket": "hand_r",
       "projectile_offset": [
-        -52.737,
-        35.351,
-        4.319
+        -56.3,
+        25.6,
+        12.5
       ]
     },
     {
@@ -4348,21 +4357,18 @@
         "/Game/Orc/Animations/axe_walk1",
         "/Game/Orc/Animations/axe_run"
       ],
-      "attack": "/Game/Orc/Animations/axe_crit1",
+      "attack": "/Game/User_JeHoon/Assets/Orc/Animations/AS_RedOrc_Cleave",
       "retarget": false,
       "height_cm": 186,
       "capsule_radius": 42,
       "capsule_half_height": 93,
-      "windup": 0.6625,
+      "windup": 0.46,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Orc/Animations",
       "skill_name": "오크의 도끼질",
-      "skill_description": "방패를 앞세우고 도끼로 적을 내려칩니다.",
+      "skill_description": "방패를 비켜 세우고 도끼로 넓게 가로벱니다.",
       "generate_physics": true,
-      "in_place": {
-        "axe_crit1": "Hips"
-      },
-      "motion_speed": 1.6
+      "motion_speed": 1
     },
     {
       "id": "SpineLarva",
@@ -4409,7 +4415,7 @@
       "height_cm": 205,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.8324,
+      "windup": 0.616,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Megaspikan/Animations",
       "skill_name": "갑각 분쇄",
@@ -4429,7 +4435,7 @@
         "/Game/Megaspikan/Meshes/SK_Megaspikan_SpawnerRight_A",
         "/Game/Megaspikan/Meshes/SK_Megaspikan_SpawnerRight_B"
       ],
-      "motion_speed": 1.85
+      "motion_speed": 2.5
     },
     {
       "id": "SteelHound",
@@ -4476,23 +4482,23 @@
       "capsule_radius": 42,
       "capsule_half_height": 95,
       "blend_out": 0.1,
-      "windup": 0.3067,
+      "windup": 0.23,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/SciFi_Beast06/Animations",
       "skill_name": "기계 황소의 칼날",
       "skill_description": "팔에 달린 칼날로 적을 벱니다.",
-      "motion_speed": 1.5
+      "motion_speed": 2.0
     },
     {
       "id": "IceCommander",
       "magic": {
-        "skill_name": "빙하의 눈보라",
-        "skill_description": "팔을 뻗어 지정한 위치에 매서운 눈보라를 일으킵니다.",
-        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_Blizzard",
-        "windup": 0.9771,
+        "skill_name": "빙하 쐐기",
+        "skill_description": "땅을 내리쳐 전방에 얼음 쐐기를 솟구치게 합니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_IceSpike",
+        "windup": 1.04,
         "sequence": "/Game/InfinityBladeAdversaries/Enemy/Enemy_Frost_Giant/Enemy_Frost_Giant_All_Animation/ExoGame_FrostGiant_Trap_Magic",
         "mp_cost": 1,
-        "motion_speed": 1.75
+        "motion_speed": 1.9
       },
       "portrait": {
         "zoom": 0.902,
@@ -4513,7 +4519,7 @@
       "height_cm": 244,
       "capsule_radius": 45,
       "capsule_half_height": 108,
-      "windup": 0.6378,
+      "windup": 0.4816,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/InfinityBladeAdversaries/Enemy/Enemy_Frost_Giant/Animations",
       "skill_name": "빙벽 강타",
@@ -4522,7 +4528,7 @@
       "in_place": {
         "ExoGame_FrostGiant_Attck_Melee_C": "b_MF_Root"
       },
-      "motion_speed": 1.85
+      "motion_speed": 2.45
     },
     {
       "id": "IceOracle",
@@ -4559,7 +4565,7 @@
       "height_cm": 224,
       "capsule_radius": 43,
       "capsule_half_height": 102,
-      "windup": 0.74,
+      "windup": 0.6,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/InfinityBladeAdversaries/Enemy/Enemy_Frost_Giant/Animations",
       "skill_name": "서리 결정",
@@ -4567,7 +4573,7 @@
       "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_IceCrystal",
       "projectile_socket": "b_MF_Hand_R",
       "projectile_offset": [
-        0,
+        39,
         0,
         0
       ],
@@ -4769,7 +4775,39 @@
       "animation_output": "/Game/User_JeHoon/Assets/InfinityBladeAdversaries/Enemy/Elemental_Robot/Animations",
       "skill_name": "빙갑 주먹",
       "skill_description": "어깨를 틀어 얼음 장갑을 두른 주먹을 내지릅니다.",
-      "generate_physics": true
+      "generate_physics": true,
+      "attachments": [
+        {
+          "mesh": "/Game/User_JeHoon/Assets/InfinityBladeAdversaries/Enemy/Elemental_Robot/Meshes/SM_ElementalTitan_Gauntlet",
+          "socket": "b_MF_Hand_R",
+          "location": [
+            -3,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": 1.12
+        },
+        {
+          "mesh": "/Game/User_JeHoon/Assets/InfinityBladeAdversaries/Enemy/Elemental_Robot/Meshes/SM_ElementalTitan_Gauntlet",
+          "socket": "b_MF_Hand_L",
+          "location": [
+            -3,
+            0,
+            0
+          ],
+          "rotation": [
+            180,
+            0,
+            0
+          ],
+          "scale": 1.12
+        }
+      ]
     },
     {
       "id": "ElementalSentry",
@@ -4777,7 +4815,7 @@
         "skill_name": "불꽃 정령의 분출",
         "skill_description": "선택한 지점의 범위 안 적들에게 각각 25 피해를 줍니다.",
         "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_LavaBurst",
-        "windup": 0.62,
+        "windup": 0.73,
         "sequence": "/Game/User_JeHoon/Assets/InfinityBladeAdversaries/Enemy/Elemental_Robot/Animations/AS_MonsterMagic_ElementalSentry",
         "mp_cost": 1,
         "motion_speed": 1
@@ -4905,19 +4943,24 @@
       "generate_physics": true,
       "magic": {
         "skill_name": "거미줄 발사",
-        "skill_description": "입에서 끈끈한 거미줄을 뿜어 맞은 적에게 피해를 줍니다.",
+        "skill_description": "집게를 벌리고 몸을 앞으로 숙여 입에서 커다란 거미줄을 발사합니다.",
         "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_Arrow",
         "sequence": "/Game/User_JeHoon/Assets/InfinityBladeAdversaries/Enemy/Enemy_Greater_Spider_Boss/Animations/AS_BroodMatron_Web",
         "mp_cost": 1,
-        "windup": 0.55,
+        "windup": 0.61,
         "projectile_socket": "head",
         "projectile_mesh": "/Game/User_JeHoon/Assets/InfinityBladeAdversaries/Enemy/Enemy_Greater_Spider_Boss/Meshes/SM_BroodMatron_Silk",
-        "mesh_scale": 0.91,
-        "flight_scale": 0.6,
+        "mesh_scale": 1.17,
+        "flight_scale": 0.48,
         "vfx": null,
         "impact_vfx": null,
         "motion_speed": 1.0
-      }
+      },
+      "projectile_offset": [
+        0,
+        58,
+        -3
+      ]
     },
     {
       "id": "Spiderling",
@@ -4949,11 +4992,16 @@
         "skill_name": "옮겨붙는 등불",
         "skill_description": "선택한 적부터 최근접 미타격 적 순서로 첫 대상을 포함해 최대 4명에게 연쇄합니다. 점프 거리 600cm, 간격 0.4초. 첫 피해 25, 점프마다 피해 20% 감소.",
         "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/___LinkChainVFX/DA_DrGame_LinkChainVFX_Link_Fire",
-        "windup": 0.68,
+        "windup": 0.61,
         "sequence": "/Game/User_JeHoon/Assets/InfinityBladeAdversaries/Enemy/Enemy_Task_Master/Animations/AS_MonsterMagic_Taskmaster",
         "mp_cost": 1,
         "cast_origin": "b_MF_Lantern_Body",
-        "motion_speed": 1
+        "motion_speed": 1,
+        "cast_offset": [
+          0,
+          0,
+          0
+        ]
       },
       "portrait": {
         "zoom": 0.931,
@@ -5064,7 +5112,7 @@
       "height_cm": 200,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.8444,
+      "windup": 0.92,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/ParagonMinions/Characters/Minions/Down_Minions/Animations/Siege",
       "skill_name": "불꽃 포격",
@@ -5228,14 +5276,14 @@
     {
       "id": "RiftWarden",
       "magic": {
-        "skill_name": "균열 충격파",
-        "skill_description": "지면에 균열의 충격파를 터뜨립니다.",
-        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_AberrateObelisk",
-        "windup": 0.5278,
+        "skill_name": "균열 분쇄",
+        "skill_description": "거대한 양팔을 땅에 내리쳐 전방으로 균열을 냅니다.",
+        "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+        "windup": 0.6,
         "sequence": "/Game/ParagonMinions/Characters/Minions/Prime_Helix/Animations/Attack_Special_3",
         "mp_cost": 1,
         "vfx": "/Game/ParagonMinions/FX/Particles/Minions/Prime_Helix/Abilities/SpecialAttack3/FX/P_Prime_SA03_Impact",
-        "motion_speed": 1.8
+        "motion_speed": 1.85
       },
       "name": "균열의 헬릭스",
       "source_pack": "Paragon: Minions",
@@ -5251,11 +5299,11 @@
       "height_cm": 269,
       "capsule_radius": 49,
       "capsule_half_height": 106,
-      "windup": 0.75,
+      "windup": 0.52,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/ParagonMinions/Characters/Minions/Prime_Helix/Animations",
-      "skill_name": "균열의 섬광",
-      "skill_description": "포구에서 균열의 에너지를 발사합니다.",
+      "skill_name": "균열 포격",
+      "skill_description": "머리의 포구에서 균열의 에너지를 쏩니다.",
       "portrait": {
         "zoom": 0.868,
         "center_x": 0.517,
@@ -5264,7 +5312,8 @@
       "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_MagicLanceShuriken",
       "projectile_socket": "Muzzle_Front",
       "vfx": "/Game/ParagonMinions/FX/Particles/Minions/Prime_Helix/Abilities/PrimaryAttack/FX/P_PrimeHelix_Attack",
-      "impact_vfx": "/Game/ParagonMinions/FX/Particles/Minions/Prime_Helix/Abilities/PrimaryAttack/FX/Helix_PrimaryImpact"
+      "impact_vfx": "/Game/ParagonMinions/FX/Particles/Minions/Prime_Helix/Abilities/PrimaryAttack/FX/Helix_PrimaryImpact",
+      "motion_speed": 1.55
     },
     {
       "id": "SkyStaff",
@@ -5337,11 +5386,11 @@
       "height_cm": 208,
       "capsule_radius": 44,
       "capsule_half_height": 98,
-      "windup": 0.21,
+      "windup": 0.26,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/ParagonGrux/Characters/Heroes/Grux/Animations",
       "skill_name": "쌍도끼 휩쓸기",
-      "skill_description": "왼손과 오른손의 도끼로 차례로 적을 휩씁니다.",
+      "skill_description": "오른쪽 도끼로 휩쓴 뒤 왼쪽 도끼로 이어 벱니다.",
       "portrait": {
         "zoom": 0.784,
         "center_x": 0.4,
@@ -5349,7 +5398,7 @@
       },
       "generate_physics": true,
       "motion_speed": 1,
-      "strike_delay": 0.37,
+      "strike_delay": 0.63,
       "power": 25
     },
     {
@@ -5368,7 +5417,7 @@
       "height_cm": 186,
       "capsule_radius": 42,
       "capsule_half_height": 93,
-      "windup": 0.16,
+      "windup": 0.3,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/ParagonRevenant/Characters/Heroes/Revenant/Animations",
       "skill_name": "잿불 탄환",
@@ -5444,11 +5493,16 @@
         "skill_description": "선택한 적부터 최근접 미타격 적 순서로 첫 대상을 포함해 최대 4명에게 연쇄합니다. 점프 거리 600cm, 간격 0.4초. 첫 피해 25, 점프마다 피해 20% 감소.",
         "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/___LinkChainVFX/DA_DrGame_LinkChainVFX_Link_Magic",
         "blend_out": 0.15,
-        "windup": 0.76,
+        "windup": 0.17,
         "sequence": "/Game/ParagonSevarog/Characters/Heroes/Sevarog/Animations/Cast",
         "mp_cost": 1,
         "cast_origin": "hand_l",
-        "motion_speed": 1
+        "motion_speed": 1,
+        "cast_offset": [
+          20,
+          4,
+          0
+        ]
       },
       "name": "영혼의 세바로그",
       "source_pack": "Paragon: Sevarog",
@@ -5504,7 +5558,7 @@
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Characters/Teuthisan/Animations",
       "skill_name": "심연의 발톱",
-      "skill_description": "몸을 낮추고 달려들어 앞발의 날카로운 발톱으로 적을 할큅니다.",
+      "skill_description": "몸을 비틀며 긴 발톱으로 전방을 할큅니다.",
       "motion_speed": 1
     },
     {
@@ -5668,12 +5722,12 @@
         "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Jog_Fwd",
         "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Sprint_Fwd"
       ],
-      "attack": "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Ability_Combo_01",
+      "attack": "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Ability_Combo_04",
       "retarget": false,
       "height_cm": 216,
       "capsule_radius": 48,
       "capsule_half_height": 104,
-      "windup": 0.22,
+      "windup": 0.226,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/ParagonCrunch/Characters/Heroes/Crunch/Animations",
       "skill_name": "강철 주먹",
@@ -5874,12 +5928,12 @@
         "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Jog_Fwd",
         "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Sprint_Fwd"
       ],
-      "attack": "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Ability_Combo_01",
+      "attack": "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Ability_Combo_04",
       "retarget": false,
       "height_cm": 216,
       "capsule_radius": 48,
       "capsule_half_height": 104,
-      "windup": 0.22,
+      "windup": 0.226,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/ParagonCrunch/Characters/Heroes/Crunch/Animations",
       "skill_name": "강철 주먹",
@@ -5904,12 +5958,12 @@
         "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Jog_Fwd",
         "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Sprint_Fwd"
       ],
-      "attack": "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Ability_Combo_01",
+      "attack": "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Ability_Combo_04",
       "retarget": false,
       "height_cm": 216,
       "capsule_radius": 48,
       "capsule_half_height": 104,
-      "windup": 0.22,
+      "windup": 0.226,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/ParagonCrunch/Characters/Heroes/Crunch/Animations",
       "skill_name": "강철 주먹",
@@ -5934,12 +5988,12 @@
         "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Jog_Fwd",
         "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Sprint_Fwd"
       ],
-      "attack": "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Ability_Combo_01",
+      "attack": "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Ability_Combo_04",
       "retarget": false,
       "height_cm": 216,
       "capsule_radius": 48,
       "capsule_half_height": 104,
-      "windup": 0.22,
+      "windup": 0.226,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/ParagonCrunch/Characters/Heroes/Crunch/Animations",
       "skill_name": "강철 주먹",
@@ -5964,12 +6018,12 @@
         "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Jog_Fwd",
         "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Sprint_Fwd"
       ],
-      "attack": "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Ability_Combo_01",
+      "attack": "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Ability_Combo_04",
       "retarget": false,
       "height_cm": 216,
       "capsule_radius": 48,
       "capsule_half_height": 104,
-      "windup": 0.22,
+      "windup": 0.226,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/ParagonCrunch/Characters/Heroes/Crunch/Animations",
       "skill_name": "강철 주먹",
@@ -5994,12 +6048,12 @@
         "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Jog_Fwd",
         "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Sprint_Fwd"
       ],
-      "attack": "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Ability_Combo_01",
+      "attack": "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Ability_Combo_04",
       "retarget": false,
       "height_cm": 216,
       "capsule_radius": 48,
       "capsule_half_height": 104,
-      "windup": 0.22,
+      "windup": 0.226,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/ParagonCrunch/Characters/Heroes/Crunch/Animations",
       "skill_name": "강철 주먹",
@@ -6024,12 +6078,12 @@
         "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Jog_Fwd",
         "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Sprint_Fwd"
       ],
-      "attack": "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Ability_Combo_01",
+      "attack": "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Ability_Combo_04",
       "retarget": false,
       "height_cm": 216,
       "capsule_radius": 48,
       "capsule_half_height": 104,
-      "windup": 0.22,
+      "windup": 0.226,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/ParagonCrunch/Characters/Heroes/Crunch/Animations",
       "skill_name": "강철 주먹",
@@ -6179,11 +6233,11 @@
       "height_cm": 208,
       "capsule_radius": 44,
       "capsule_half_height": 98,
-      "windup": 0.21,
+      "windup": 0.26,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/ParagonGrux/Characters/Heroes/Grux/Animations",
       "skill_name": "쌍도끼 휩쓸기",
-      "skill_description": "왼손과 오른손의 도끼로 차례로 적을 휩씁니다.",
+      "skill_description": "오른쪽 도끼로 휩쓴 뒤 왼쪽 도끼로 이어 벱니다.",
       "portrait": {
         "zoom": 0.784,
         "center_x": 0.4,
@@ -6192,7 +6246,7 @@
       "generate_physics": true,
       "share_animation": "TwinCrusher",
       "scale": 0.9369,
-      "strike_delay": 0.37,
+      "strike_delay": 0.63,
       "power": 25
     },
     {
@@ -6211,11 +6265,11 @@
       "height_cm": 208,
       "capsule_radius": 44,
       "capsule_half_height": 98,
-      "windup": 0.21,
+      "windup": 0.26,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/ParagonGrux/Characters/Heroes/Grux/Animations",
       "skill_name": "쌍도끼 휩쓸기",
-      "skill_description": "왼손과 오른손의 도끼로 차례로 적을 휩씁니다.",
+      "skill_description": "오른쪽 도끼로 휩쓴 뒤 왼쪽 도끼로 이어 벱니다.",
       "portrait": {
         "zoom": 0.784,
         "center_x": 0.4,
@@ -6224,7 +6278,7 @@
       "generate_physics": true,
       "share_animation": "TwinCrusher",
       "scale": 0.9369,
-      "strike_delay": 0.37,
+      "strike_delay": 0.63,
       "power": 25
     },
     {
@@ -6243,11 +6297,11 @@
       "height_cm": 208,
       "capsule_radius": 44,
       "capsule_half_height": 98,
-      "windup": 0.21,
+      "windup": 0.26,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/ParagonGrux/Characters/Heroes/Grux/Animations",
       "skill_name": "쌍도끼 휩쓸기",
-      "skill_description": "왼손과 오른손의 도끼로 차례로 적을 휩씁니다.",
+      "skill_description": "오른쪽 도끼로 휩쓴 뒤 왼쪽 도끼로 이어 벱니다.",
       "portrait": {
         "zoom": 0.784,
         "center_x": 0.4,
@@ -6256,7 +6310,7 @@
       "generate_physics": true,
       "share_animation": "TwinCrusher",
       "scale": 0.9369,
-      "strike_delay": 0.37,
+      "strike_delay": 0.63,
       "power": 25
     },
     {
@@ -6275,11 +6329,11 @@
       "height_cm": 208,
       "capsule_radius": 44,
       "capsule_half_height": 98,
-      "windup": 0.21,
+      "windup": 0.26,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/ParagonGrux/Characters/Heroes/Grux/Animations",
       "skill_name": "쌍무기 휩쓸기",
-      "skill_description": "왼손과 오른손의 무기로 차례로 적을 휩씁니다.",
+      "skill_description": "오른쪽 도끼로 휩쓴 뒤 왼쪽 도끼로 이어 벱니다.",
       "portrait": {
         "zoom": 0.784,
         "center_x": 0.4,
@@ -6288,7 +6342,7 @@
       "generate_physics": true,
       "share_animation": "TwinCrusher",
       "scale": 0.9369,
-      "strike_delay": 0.37,
+      "strike_delay": 0.63,
       "power": 25
     },
     {
@@ -6307,11 +6361,11 @@
       "height_cm": 208,
       "capsule_radius": 44,
       "capsule_half_height": 98,
-      "windup": 0.21,
+      "windup": 0.26,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/ParagonGrux/Characters/Heroes/Grux/Animations",
       "skill_name": "쌍무기 휩쓸기",
-      "skill_description": "왼손과 오른손의 무기로 차례로 적을 휩씁니다.",
+      "skill_description": "오른쪽 도끼로 휩쓴 뒤 왼쪽 도끼로 이어 벱니다.",
       "portrait": {
         "zoom": 0.784,
         "center_x": 0.4,
@@ -6320,7 +6374,7 @@
       "generate_physics": true,
       "share_animation": "TwinCrusher",
       "scale": 0.9369,
-      "strike_delay": 0.37,
+      "strike_delay": 0.63,
       "power": 25
     },
     {
@@ -6339,11 +6393,11 @@
       "height_cm": 208,
       "capsule_radius": 44,
       "capsule_half_height": 98,
-      "windup": 0.21,
+      "windup": 0.26,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/ParagonGrux/Characters/Heroes/Grux/Animations",
       "skill_name": "쌍철퇴 휩쓸기",
-      "skill_description": "왼손과 오른손의 철퇴로 차례로 적을 휩씁니다.",
+      "skill_description": "오른쪽 도끼로 휩쓴 뒤 왼쪽 도끼로 이어 벱니다.",
       "portrait": {
         "zoom": 0.784,
         "center_x": 0.4,
@@ -6352,7 +6406,7 @@
       "generate_physics": true,
       "share_animation": "TwinCrusher",
       "scale": 0.9369,
-      "strike_delay": 0.37,
+      "strike_delay": 0.63,
       "power": 25
     },
     {
@@ -6698,7 +6752,7 @@
       "height_cm": 186,
       "capsule_radius": 42,
       "capsule_half_height": 93,
-      "windup": 0.16,
+      "windup": 0.3,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/ParagonRevenant/Characters/Heroes/Revenant/Animations",
       "skill_name": "시간의 탄환",
@@ -6732,7 +6786,7 @@
       "height_cm": 186,
       "capsule_radius": 42,
       "capsule_half_height": 93,
-      "windup": 0.16,
+      "windup": 0.3,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/ParagonRevenant/Characters/Heroes/Revenant/Animations",
       "skill_name": "서리 탄환",
@@ -6766,7 +6820,7 @@
       "height_cm": 186,
       "capsule_radius": 42,
       "capsule_half_height": 93,
-      "windup": 0.16,
+      "windup": 0.3,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/ParagonRevenant/Characters/Heroes/Revenant/Animations",
       "skill_name": "깃털 탄환",
@@ -6859,11 +6913,16 @@
         "skill_description": "선택한 적부터 최근접 미타격 적 순서로 첫 대상을 포함해 최대 4명에게 연쇄합니다. 점프 거리 600cm, 간격 0.4초. 첫 피해 25, 점프마다 피해 20% 감소.",
         "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/___LinkChainVFX/DA_DrGame_LinkChainVFX_Link_Magic",
         "blend_out": 0.15,
-        "windup": 0.76,
+        "windup": 0.17,
         "sequence": "/Game/ParagonSevarog/Characters/Heroes/Sevarog/Animations/Cast",
         "mp_cost": 1,
         "cast_origin": "hand_l",
-        "motion_speed": 1
+        "motion_speed": 1,
+        "cast_offset": [
+          20,
+          4,
+          0
+        ]
       },
       "name": "시간의 세바로그",
       "source_pack": "Paragon: Sevarog",
@@ -6902,11 +6961,16 @@
         "skill_description": "선택한 적부터 최근접 미타격 적 순서로 첫 대상을 포함해 최대 4명에게 연쇄합니다. 점프 거리 600cm, 간격 0.4초. 첫 피해 25, 점프마다 피해 20% 감소.",
         "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/___LinkChainVFX/DA_DrGame_LinkChainVFX_Link_Magic",
         "blend_out": 0.15,
-        "windup": 0.76,
+        "windup": 0.17,
         "sequence": "/Game/ParagonSevarog/Characters/Heroes/Sevarog/Animations/Cast",
         "mp_cost": 1,
         "cast_origin": "hand_l",
-        "motion_speed": 1
+        "motion_speed": 1,
+        "cast_offset": [
+          20,
+          4,
+          0
+        ]
       },
       "name": "핏빛 세바로그",
       "source_pack": "Paragon: Sevarog",
@@ -6945,11 +7009,16 @@
         "skill_description": "선택한 적부터 최근접 미타격 적 순서로 첫 대상을 포함해 최대 4명에게 연쇄합니다. 점프 거리 600cm, 간격 0.4초. 첫 피해 25, 점프마다 피해 20% 감소.",
         "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/___LinkChainVFX/DA_DrGame_LinkChainVFX_Link_Magic",
         "blend_out": 0.15,
-        "windup": 0.76,
+        "windup": 0.17,
         "sequence": "/Game/ParagonSevarog/Characters/Heroes/Sevarog/Animations/Cast",
         "mp_cost": 1,
         "cast_origin": "hand_l",
-        "motion_speed": 1
+        "motion_speed": 1,
+        "cast_offset": [
+          20,
+          4,
+          0
+        ]
       },
       "name": "가면 사신 세바로그",
       "source_pack": "Paragon: Sevarog",
@@ -7248,7 +7317,7 @@
       "height_cm": 200,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.8444,
+      "windup": 0.92,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/ParagonMinions/Characters/Minions/Down_Minions/Animations/Siege",
       "skill_name": "불꽃 포격",
@@ -7377,7 +7446,7 @@
       "height_cm": 200,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.8444,
+      "windup": 0.92,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/ParagonMinions/Characters/Minions/Down_Minions/Animations/Siege",
       "skill_name": "불꽃 포격",
@@ -8353,14 +8422,19 @@
       ],
       "attachments": [
         {
-          "mesh": "/Game/Weapon_Pack/Mesh/Weapons/Weapons_Kit/SM_GreatAxe",
-          "socket": "weapon_r",
+          "mesh": "/Game/Fantasy_Pack/Characters/Dwarf/Mesh/SM_Dwarf_Axe",
+          "socket": "hand_r",
           "rotation": [
-            -90,
-            0,
-            0
+            26.14,
+            12.22,
+            70.85
           ],
-          "scale": 1.12
+          "scale": 1.38,
+          "location": [
+            6.55,
+            4.956,
+            -29.058
+          ]
         }
       ]
     },
@@ -8402,14 +8476,19 @@
       ],
       "attachments": [
         {
-          "mesh": "/Game/Weapon_Pack/Mesh/Weapons/Weapons_Kit/SM_GreatAxe",
-          "socket": "weapon_r",
+          "mesh": "/Game/Fantasy_Pack/Characters/Dwarf/Mesh/SM_Dwarf_Axe",
+          "socket": "hand_r",
           "rotation": [
-            -90,
-            0,
-            0
+            26.14,
+            12.22,
+            70.85
           ],
-          "scale": 1.12
+          "scale": 1.38,
+          "location": [
+            6.55,
+            4.956,
+            -29.058
+          ]
         }
       ]
     },
