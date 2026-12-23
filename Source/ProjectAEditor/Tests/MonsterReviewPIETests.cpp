@@ -2,6 +2,8 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Animation/AnimSingleNodeInstance.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Editor.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
@@ -21,6 +23,12 @@
 namespace MonsterReviewPIE
 {
     constexpr double ShotSeconds = 1.2;
+    enum class EReviewPass
+    {
+        Level,
+        Effects,
+        Motions
+    };
 
     // Watch every placed monster play each of its skills once, then exercise the review keys.
     // 배치한 모든 몬스터가 각 스킬을 한 번씩 재생하는지 확인한 뒤 검수 키를 눌러 봅니다.
@@ -29,14 +37,14 @@ namespace MonsterReviewPIE
     class FReview final : public IAutomationLatentCommand
     {
     public:
-        FReview(FAutomationTestBase* InTest, bool bInEffects) : Test(InTest), bEffects(bInEffects) {}
+        FReview(FAutomationTestBase* InTest, EReviewPass InPass) : Test(InTest), Pass(InPass) {}
 
         virtual bool Update() override
         {
             if (!Settings.IsValid()) return Start();
             const double Elapsed = FPlatformTime::Seconds() - Started;
             if (bEnding) return !GEditor->IsPlaySessionInProgress() || Elapsed > 30.0;
-            if (Elapsed > (bEffects ? 420.0 : 240.0))
+            if (Elapsed > (Pass == EReviewPass::Effects ? 420.0 : 240.0))
             {
                 Test->AddError(TEXT("몬스터 검수 레벨 시간 초과"));
                 return End();
@@ -48,7 +56,8 @@ namespace MonsterReviewPIE
             if (!Test->TestNotNull(TEXT("검수 게임 모드"), Mode) || !Test->TestNotNull(TEXT("검수 컨트롤러"), Controller)) return End();
             const TArray<FMonsterReviewEntry>& Entries = Mode->GetEntries();
             if (Entries.IsEmpty() || Elapsed < NextStepAt) return false;
-            if (bEffects) return UpdateEffects(World, Mode, Controller, Elapsed);
+            if (Pass == EReviewPass::Effects) return UpdateEffects(World, Mode, Controller, Elapsed);
+            if (Pass == EReviewPass::Motions) return UpdateMotions(Entries, Controller, Elapsed);
             if (Step == 0)
             {
                 if (!TodoReviewWindowPlacement::Ensure(Test, World)) return End();
@@ -127,6 +136,57 @@ namespace MonsterReviewPIE
         }
 
     private:
+        bool UpdateMotions(const TArray<FMonsterReviewEntry>& Entries, AMonsterReviewController* Controller, double Elapsed)
+        {
+            const int32 Index = Entries.IndexOfByPredicate([](const FMonsterReviewEntry& Entry) { return Entry.MonsterId == TEXT("Ashscale"); });
+            if (!Test->TestTrue(TEXT("잿불비늘 배치"), Entries.IsValidIndex(Index))) return End();
+            USkeletalMeshComponent* Mesh = Entries[Index].Unit->GetMesh();
+            static const TCHAR* const Clips[] =
+            {
+                TEXT("Sweep"), TEXT("ClawL"), TEXT("ClawR"), TEXT("TakeOff"), TEXT("Hover"), TEXT("Fly"), TEXT("Glide"), TEXT("AirFlame"), TEXT("Land")
+            };
+            if (Step == UE_ARRAY_COUNT(Clips))
+            {
+                Press(Controller, EKeys::M);
+                CheckMotion(Mesh, Clips[0]);
+                Press(Controller, EKeys::J);
+                CheckMotion(Mesh, Clips[Step - 1]);
+                Press(Controller, EKeys::Zero);
+                Test->TestTrue(TEXT("기존 애니메이션 복귀"), Mesh->GetAnimationMode() == EAnimationMode::AnimationBlueprint && Mesh->GetAnimInstance());
+                ++Step;
+                NextStepAt = Elapsed + 0.6;
+                return false;
+            }
+            if (Step > UE_ARRAY_COUNT(Clips))
+            {
+                if (!Entries[Index].Unit->HasRoundCastMontageInstance() && Elapsed < NextStepAt + 3.0) return false;
+                Test->TestTrue(TEXT("기존 공격 재생 재개"), Entries[Index].Unit->HasRoundCastMontageInstance());
+                return End();
+            }
+            if (!bPlaced)
+            {
+                if (Step == 0 && !TodoReviewWindowPlacement::Ensure(Test, Controller->GetWorld())) return End();
+                Press(Controller, EKeys::M);
+                if (!Test->TestEqual(TEXT("추가 동작이 있는 몬스터 선택"), Controller->GetFocusedIndex(), Index)) return End();
+                if (!CheckMotion(Mesh, Clips[Step])) return End();
+                bPlaced = true;
+                return false;
+            }
+            if (!CheckMotion(Mesh, Clips[Step])) return End();
+            UAnimSingleNodeInstance* Player = Mesh->GetSingleNodeInstance();
+            if (Player->GetCurrentTime() < Player->GetLength() * 0.48f) return false;
+            bPlaced = false;
+            Shoot(FString::Printf(TEXT("Motions/%02d_%s"), Step + 1, Clips[Step]), Elapsed);
+            return false;
+        }
+
+        bool CheckMotion(USkeletalMeshComponent* Mesh, const TCHAR* Clip)
+        {
+            UAnimSingleNodeInstance* Player = Mesh->GetSingleNodeInstance();
+            if (!Player || !Player->GetCurrentAsset()) return Test->TestTrue(TEXT("단독 동작 재생"), false);
+            return Test->TestEqual(TEXT("검수 동작"), Player->GetCurrentAsset()->GetName(), FString(TEXT("A_Ashscale_")) + Clip);
+        }
+
         bool UpdateEffects(UWorld* World, AMonsterReviewGameMode* Mode, AMonsterReviewController* Controller, double Elapsed)
         {
             const TArray<FMonsterReviewEntry>& Entries = Mode->GetEntries();
@@ -254,7 +314,7 @@ namespace MonsterReviewPIE
         double NextStepAt = 0.0;
         bool bPlaced = false;
         bool bEnding = false;
-        bool bEffects = false;
+        EReviewPass Pass;
         int32 Shots = 0;
         TArray<TPair<int32, int32>> Casts;
         int32 Hits = 0;
@@ -267,7 +327,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMonsterReviewLevelTest, "ProjectA.Content.Mons
 
 bool FMonsterReviewLevelTest::RunTest(const FString& Parameters)
 {
-    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<MonsterReviewPIE::FReview>(this, false));
+    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<MonsterReviewPIE::FReview>(this, MonsterReviewPIE::EReviewPass::Level));
     return true;
 }
 
@@ -275,7 +335,15 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMonsterReviewEffectsTest, "ProjectA.Content.Mo
 
 bool FMonsterReviewEffectsTest::RunTest(const FString& Parameters)
 {
-    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<MonsterReviewPIE::FReview>(this, true));
+    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<MonsterReviewPIE::FReview>(this, MonsterReviewPIE::EReviewPass::Effects));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMonsterReviewMotionsTest, "ProjectA.Content.MonsterReviewMotions", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMonsterReviewMotionsTest::RunTest(const FString& Parameters)
+{
+    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<MonsterReviewPIE::FReview>(this, MonsterReviewPIE::EReviewPass::Motions));
     return true;
 }
 

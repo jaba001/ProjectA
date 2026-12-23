@@ -11,7 +11,19 @@ class ACombatRoundProjectile;
 class ACombatSkillEffectActor;
 class AEnemyUnit;
 class AUnitBase;
+class UAnimSequence;
 class UFont;
+
+// Each review world owns its clips and camera settings independently of combat skills.
+// 검수 월드별로 동작과 카메라 설정을 전투 스킬과 분리해 보관합니다.
+struct FMonsterReviewMotion
+{
+    FString Label;
+    TSoftObjectPtr<UAnimSequence> Sequence;
+    float CameraDistance;
+    float Height;
+    float Yaw;
+};
 
 // One monster placed in the review level and the attack it is currently repeating.
 // 검수 레벨에 배치한 몬스터 하나와 현재 반복 중인 공격입니다.
@@ -25,6 +37,7 @@ struct FMonsterReviewEntry
     UPROPERTY()
     TArray<FCombatRoundSkill> Skills;
 
+    TArray<FMonsterReviewMotion> Motions;
     FName MonsterId;
     FString Name;
     FString Issue;
@@ -139,6 +152,7 @@ public:
 
 private:
     void Step(int32 Offset);
+    void StepMotion(int32 Offset);
     void FocusUnderCrosshair();
     void ChangeSpeed(int32 Direction);
     void OnWheel(bool bUp);

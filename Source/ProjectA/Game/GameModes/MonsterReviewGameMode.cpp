@@ -1,6 +1,8 @@
 #include "Game/GameModes/MonsterReviewGameMode.h"
 
 #include "Animation/AnimMontage.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/AnimSingleNodeInstance.h"
 #include "Camera/PlayerCameraManager.h"
 #include "CanvasItem.h"
 #include "Combat/Round/CombatRoundProjectile.h"
@@ -13,6 +15,7 @@
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Engine/Canvas.h"
 #include "Engine/Font.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Fonts/FontMeasure.h"
@@ -26,6 +29,7 @@
 #include "ProjectA.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "Types/ProjectACsv.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Unit/EnemyUnit.h"
 
@@ -36,6 +40,46 @@ namespace
     constexpr int32 PageStep = 10;
     constexpr float PlaybackSpeeds[] = {0.1f, 0.25f, 0.5f, 1.f};
     const FName TargetTag(TEXT("MonsterReviewTarget"));
+
+    using FMotionCatalog = TMap<FName, TArray<FMonsterReviewMotion>>;
+    FMotionCatalog LoadMotionCatalog()
+    {
+        FMotionCatalog Catalog;
+        FString Text;
+        constexpr const TCHAR* Headers[] = {TEXT("몬스터 ID"), TEXT("동작"), TEXT("애니메이션"), TEXT("카메라 거리"), TEXT("주시 높이"), TEXT("방위각")};
+        if (!ProjectACsv::LoadDataCatalog(TEXT("MONSTER_REVIEW_MOTIONS.csv"), Text)) return Catalog;
+        const FCsvParser Parser(MoveTemp(Text));
+        const auto& Rows = Parser.GetRows();
+        if (!ProjectACsv::HasExactHeader(Rows, Headers)) return Catalog;
+        for (int32 Index = 1; Index < Rows.Num(); ++Index)
+        {
+            const auto& Row = Rows[Index];
+            float Distance = 0.f;
+            float Height = 0.f;
+            float Yaw = 0.f;
+            if (Row.Num() != UE_ARRAY_COUNT(Headers) || !ProjectACsv::ParseUnsignedFloat(Row[3], Distance)
+                || Distance <= 0.f || !ProjectACsv::ParseUnsignedFloat(Row[4], Height) || !ProjectACsv::ParseDecimalFloat(Row[5], Yaw))
+            {
+                UE_LOG(LogProjectA, Warning, TEXT("몬스터 동작 검수 표 %d행 오류"), Index + 1);
+                continue;
+            }
+            Catalog.FindOrAdd(FName(Row[0])).Add(FMonsterReviewMotion{Row[1], TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(FString(Row[2]))), Distance, Height, Yaw});
+        }
+        return Catalog;
+    }
+
+    const FMonsterReviewMotion* ActiveMotion(const FMonsterReviewEntry& Entry)
+    {
+        if (Entry.Motions.IsEmpty() || !IsValid(Entry.Unit)) return nullptr;
+        UAnimSingleNodeInstance* Player = Entry.Unit->GetMesh()->GetSingleNodeInstance();
+        if (!Player || !Player->GetCurrentAsset()) return nullptr;
+        return Entry.Motions.FindByPredicate([Player](const FMonsterReviewMotion& Motion) { return Motion.Sequence.Get() == Player->GetCurrentAsset(); });
+    }
+
+    void RestoreAnimation(const FMonsterReviewEntry& Entry)
+    {
+        if (ActiveMotion(Entry)) Entry.Unit->GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+    }
 
     bool UsesTimedStrikes(const FCombatRoundSkill& Skill)
     {
@@ -109,6 +153,8 @@ FBox AMonsterReviewGameMode::MeasureUnit(AEnemyUnit* Unit)
 
 void AMonsterReviewGameMode::CollectEntries()
 {
+    const FMotionCatalog Motions = LoadMotionCatalog();
+    if (Motions.IsEmpty()) Notices.Add(TEXT("몬스터 검수 동작 표를 읽지 못했습니다."));
     for (TActorIterator<AUnitBase> It(GetWorld()); It; ++It)
     {
         if (!It->ActorHasTag(TargetTag)) continue;
@@ -139,6 +185,7 @@ void AMonsterReviewGameMode::CollectEntries()
         Entry.Unit = Unit;
         Unit->SetTeam(ETeam::Enemy);
         Entry.MonsterId = Definition->MonsterId;
+        if (const auto* List = Motions.Find(Entry.MonsterId)) Entry.Motions = *List;
         Entry.bDevelopment = Definition->Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Monster.Development"), false));
         Entry.Name = Definition->DisplayName.ToString() + (Definition->Weight <= 0.f ? TEXT(" (출전 제외)") : TEXT(""));
         Entry.TimeScale = CombatRoundRules::SkillTimeScale(Definition->Speed);
@@ -185,6 +232,7 @@ void AMonsterReviewGameMode::Tick(float DeltaSeconds)
     for (FMonsterReviewEntry& Entry : Entries)
     {
         if (!IsValid(Entry.Unit) || Entry.Skills.IsEmpty()) continue;
+        if (IsFocused(Entry) && ActiveMotion(Entry)) continue;
         if (Entry.bCasting) AdvanceCast(Entry);
         // Show one effect at a time so its shape and end stay readable.
         // 이펙트의 모양과 끝을 알아볼 수 있도록 하나가 끝난 뒤 다음 공격을 시작합니다.
@@ -236,6 +284,7 @@ void AMonsterReviewGameMode::AdvanceCast(FMonsterReviewEntry& Entry)
 
 void AMonsterReviewGameMode::SetSkillFilter(int32 Slot)
 {
+    if (Entries.IsValidIndex(FocusIndex)) RestoreAnimation(Entries[FocusIndex]);
     SkillFilter = Slot;
     ClearEffects();
     for (FMonsterReviewEntry& Entry : Entries)
@@ -251,6 +300,7 @@ void AMonsterReviewGameMode::SetSkillFilter(int32 Slot)
 void AMonsterReviewGameMode::SetFocus(int32 Index)
 {
     if (!Entries.IsValidIndex(Index) || !IsValid(Entries[Index].Unit)) return;
+    if (Entries.IsValidIndex(FocusIndex)) RestoreAnimation(Entries[FocusIndex]);
     ClearEffects();
     FocusIndex = Index;
     FMonsterReviewEntry& Entry = Entries[Index];
@@ -413,6 +463,8 @@ void AMonsterReviewController::SetupInputComponent()
     };
     Bind(EKeys::N, [this] { Step(1); });
     Bind(EKeys::B, [this] { Step(-1); });
+    Bind(EKeys::M, [this] { StepMotion(1); });
+    Bind(EKeys::J, [this] { StepMotion(-1); });
     Bind(EKeys::PageDown, [this] { Step(PageStep); });
     Bind(EKeys::PageUp, [this] { Step(-PageStep); });
     Bind(EKeys::LeftMouseButton, [this] { FocusUnderCrosshair(); });
@@ -438,6 +490,37 @@ void AMonsterReviewController::Step(int32 Offset)
     FocusEntry((Next % Count + Count) % Count);
 }
 
+void AMonsterReviewController::StepMotion(int32 Offset)
+{
+    AMonsterReviewGameMode* Mode = GetWorld()->GetAuthGameMode<AMonsterReviewGameMode>();
+    if (!Mode) return;
+    const auto& Entries = Mode->GetEntries();
+    int32 Index = FocusedIndex;
+    if (!Entries.IsValidIndex(Index) || Entries[Index].Motions.IsEmpty())
+    {
+        Index = Entries.IndexOfByPredicate([](const FMonsterReviewEntry& Candidate) { return !Candidate.Motions.IsEmpty(); });
+    }
+    if (!Entries.IsValidIndex(Index) || !IsValid(Entries[Index].Unit)) return;
+    const FMonsterReviewEntry& Entry = Entries[Index];
+    const auto& List = Entry.Motions;
+    const FMonsterReviewMotion* Current = ActiveMotion(Entry);
+    const int32 Previous = Current ? static_cast<int32>(Current - List.GetData()) : (Offset > 0 ? -1 : 0);
+    const FMonsterReviewMotion& Next = List[(Previous + Offset + List.Num()) % List.Num()];
+    UAnimSequence* Sequence = Next.Sequence.LoadSynchronous();
+    USkeletalMeshComponent* Mesh = Entry.Unit->GetMesh();
+    if (!Sequence || !Mesh->GetSkeletalMeshAsset()
+        || Sequence->GetSkeleton() != Mesh->GetSkeletalMeshAsset()->GetSkeleton())
+    {
+        UE_LOG(LogProjectA, Warning, TEXT("검수 동작 또는 골격 오류 %s"), *Next.Sequence.ToString());
+        return;
+    }
+    // Suspend the two skill slots only while this unit is showing a standalone sequence.
+    // 선택한 몬스터가 단독 동작을 재생하는 동안에만 스킬 두 칸의 자동 시전을 멈춥니다.
+    FocusEntry(Index);
+    Mesh->PlayAnimation(Sequence, true);
+    PlaceCamera();
+}
+
 void AMonsterReviewController::FocusEntry(int32 Index)
 {
     AMonsterReviewGameMode* Mode = GetWorld()->GetAuthGameMode<AMonsterReviewGameMode>();
@@ -460,7 +543,13 @@ void AMonsterReviewController::PlaceCamera()
     FVector LookAt = Entry.Center;
     float Distance = Entry.Radius * 2.2f + 110.f;
     float Yaw = 30.f;
-    if (Entry.UsesEffects())
+    if (const FMonsterReviewMotion* Motion = ActiveMotion(Entry))
+    {
+        LookAt = Entry.Unit->GetActorLocation() + FVector::UpVector * (Motion->Height - Entry.Unit->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+        Distance = Motion->CameraDistance;
+        Yaw = Motion->Yaw;
+    }
+    else if (Entry.UsesEffects())
     {
         // Stand to the side so the monster, the flight path and the target all fit; zooming in returns to the monster.
         // 몬스터·날아가는 길·표적이 함께 보이도록 옆에서 보며 확대하면 몬스터 쪽으로 다가갑니다.
@@ -546,7 +635,11 @@ void AMonsterReviewController::OnWheel(bool bUp)
 
 void AMonsterReviewController::SetSkillFilter(int32 Slot)
 {
-    if (AMonsterReviewGameMode* Mode = GetWorld()->GetAuthGameMode<AMonsterReviewGameMode>()) Mode->SetSkillFilter(Slot);
+    AMonsterReviewGameMode* Mode = GetWorld()->GetAuthGameMode<AMonsterReviewGameMode>();
+    if (!Mode) return;
+    const bool bPreview = Mode->GetEntries().IsValidIndex(FocusedIndex) && ActiveMotion(Mode->GetEntries()[FocusedIndex]);
+    Mode->SetSkillFilter(Slot);
+    if (bPreview && IsCameraFixed()) PlaceCamera();
 }
 
 AMonsterReviewHUD::AMonsterReviewHUD()
@@ -608,11 +701,18 @@ void AMonsterReviewHUD::DrawHUD()
     }
     TArray<FBox2D> Occupied;
     TArray<FLine> Panel;
+    const FMonsterReviewMotion* Motion = Entries.IsValidIndex(Controller->GetFocusedIndex()) ? ActiveMotion(Entries[Controller->GetFocusedIndex()]) : nullptr;
     if (Entries.IsValidIndex(Controller->GetFocusedIndex()))
     {
         const FMonsterReviewEntry& Entry = Entries[Controller->GetFocusedIndex()];
         Panel.Add({FString::Printf(TEXT("%d / %d  %s  (%s)"), Controller->GetFocusedIndex() + 1, Entries.Num(), *Entry.Name, *Entry.MonsterId.ToString()), FLinearColor::White, 16});
-        for (int32 Slot = 0; Slot < Entry.Skills.Num(); ++Slot)
+        if (Motion)
+        {
+            const auto& List = Entry.Motions;
+            const int32 Number = static_cast<int32>(Motion - List.GetData()) + 1;
+            Panel.Add({FString::Printf(TEXT("동작 %d / %d   %s    J 이전 · M 다음 · 0 공격 복귀"), Number, List.Num(), *Motion->Label), Active, 15});
+        }
+        for (int32 Slot = 0; !Motion && Slot < Entry.Skills.Num(); ++Slot)
         {
             const FCombatRoundSkill& Skill = Entry.Skills[Slot];
             const UAnimMontage* Montage = IsValid(Entry.Unit) ? Entry.Unit->ResolveRoundCastMontage(Skill.CastMontage) : nullptr;
@@ -627,8 +727,9 @@ void AMonsterReviewHUD::DrawHUD()
     DrawLabel(Panel, FVector2D(24.0, Canvas->ClipY - 32.0 - 26.0 * Panel.Num()), false, Occupied);
 
     TArray<FLine> Help;
-    const FString Filter = Mode->GetSkillFilter() == INDEX_NONE ? TEXT("번갈아") : (Mode->GetSkillFilter() == 0 ? TEXT("기본 공격만") : TEXT("마법만"));
-    Help.Add({FString::Printf(TEXT("%s · 재생 %.2g배 · 스킬 %s · H 도움말"), Controller->IsCameraFixed() ? TEXT("고정 카메라") : TEXT("자유 카메라"), Controller->GetPlaybackSpeed(), *Filter), FLinearColor::White, 13});
+    const FString Filter = Mode->GetSkillFilter() == INDEX_NONE ? TEXT("스킬 번갈아") : (Mode->GetSkillFilter() == 0 ? TEXT("기본 공격만") : TEXT("마법만"));
+    const TCHAR* Camera = Controller->IsCameraFixed() ? TEXT("고정 카메라") : TEXT("자유 카메라");
+    Help.Add({FString::Printf(TEXT("%s · 재생 %.2g배 · %s · H 도움말"), Camera, Controller->GetPlaybackSpeed(), Motion ? TEXT("동작 반복") : *Filter), FLinearColor::White, 13});
     if (Controller->IsHelpVisible())
     {
         Help.Add({TEXT("N / B  다음·이전 몬스터    PageDown / PageUp  10마리씩"), Idle, 12});
@@ -636,6 +737,10 @@ void AMonsterReviewHUD::DrawHUD()
         Help.Add({TEXT("마우스 왼쪽  화면 가운데 몬스터 선택"), Idle, 12});
         Help.Add({TEXT("자유: WASD·E/Q 이동, 휠 이동 속도    고정: 휠 확대·축소"), Idle, 12});
         Help.Add({TEXT("1 기본 공격    2 마법    0 번갈아    - / =  느리게·빠르게"), Idle, 12});
+        if (Entries.ContainsByPredicate([](const FMonsterReviewEntry& Row) { return !Row.Motions.IsEmpty(); }))
+        {
+            Help.Add({TEXT("M / J 추가 동작 검수 · 다음 / 이전"), Idle, 12});
+        }
     }
     int32 Remaining = 6;
     for (const FString& Notice : Mode->GetNotices())
@@ -650,6 +755,7 @@ void AMonsterReviewHUD::DrawHUD()
     Visible.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key < B.Key; });
     for (const TPair<double, int32>& Item : Visible)
     {
+        if (Motion && Item.Value == Controller->GetFocusedIndex()) continue;
         const FMonsterReviewEntry& Entry = Entries[Item.Value];
         const FVector Screen = Canvas->Project(FVector(Entry.Center.X, Entry.Center.Y, Entry.TopZ + 25.f));
         if (Screen.Z <= 0.f || Screen.X < 0.f || Screen.X > Canvas->ClipX || Screen.Y > Canvas->ClipY) continue;
