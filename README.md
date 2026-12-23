@@ -45,6 +45,7 @@ C++ 파일 추가·삭제 후 프로젝트 파일 재생성:
 |---|---|
 | [GAME](Docs/GAME.md) | 현재 게임 규칙·구조 |
 | [TODO](Docs/TODO.md) | 남은 작업·미결정 |
+| [MONSTERS](Docs/MONSTERS.md) | 몬스터 초상화·공격·능력치·등장 구간 목록 |
 | [MULTIPLAYER](Docs/MULTIPLAYER.md) | 멀티플레이 계약 |
 | [EXTERNAL_ASSETS](Docs/EXTERNAL_ASSETS.md) | 외부 에셋 팩 목록 |
 | [Scripts README](Source/ProjectAEditor/Scripts/README.md) | 에셋 도구 명령 |

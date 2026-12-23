@@ -2422,17 +2422,33 @@
         "/Game/Monster/Demo/Animations/AS_Walk_Monster",
         "/Game/Monster/Demo/Animations/AS_Run_Monster"
       ],
-      "attack": "/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_01",
+      "attack": "/Game/User_JeHoon/Assets/ParagonAnimationsRetargetedToManny/GreystoneManny/Attack/Attack_A_Med",
       "retarget": true,
       "height_cm": 202,
       "capsule_radius": 42,
       "capsule_half_height": 96,
-      "windup": 0.4,
+      "windup": 0.26,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Monster/Demo/Animations",
-      "skill_name": "괴수의 강타",
-      "skill_description": "주먹을 뻗어 적을 강하게 칩니다.",
-      "generate_physics": true
+      "skill_name": "괴수의 참격",
+      "skill_description": "톱니진 대검을 크게 휘둘러 적을 벱니다.",
+      "generate_physics": true,
+      "attachments": [
+        {
+          "mesh": "/Game/Monster/Mesh/SM_Monster_Sword",
+          "socket": "hand_r",
+          "location": [
+            -8.6,
+            4.5,
+            0
+          ],
+          "rotation": [
+            -90,
+            0,
+            77.6
+          ]
+        }
+      ]
     },
     {
       "id": "MarshReptile",
@@ -2546,16 +2562,32 @@
         "/Game/Lizardman_Berserker/Demo/TestAnimations/ThirdPersonWalk",
         "/Game/Lizardman_Berserker/Demo/TestAnimations/ThirdPersonRun"
       ],
-      "attack": "/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_01",
+      "attack": "/Game/User_JeHoon/Assets/ParagonAnimationsRetargetedToManny/GreystoneManny/Attack/Attack_A_Med",
       "retarget": true,
       "height_cm": 190,
       "capsule_radius": 42,
       "capsule_half_height": 95,
-      "windup": 0.4,
+      "windup": 0.26,
       "material": null,
       "animation_output": "/Game/User_JeHoon/Assets/Lizardman_Berserker/Demo/TestAnimations",
-      "skill_name": "가시 갑주 강타",
-      "skill_description": "가시 갑주를 두른 팔로 적을 후려칩니다."
+      "skill_name": "광전사의 도끼질",
+      "skill_description": "손도끼를 크게 휘둘러 적을 찍습니다.",
+      "attachments": [
+        {
+          "mesh": "/Game/Lizardman_Berserker/Mesh/SM_Axe",
+          "socket": "hand_r",
+          "location": [
+            -8.6,
+            4.5,
+            0
+          ],
+          "rotation": [
+            -90,
+            0,
+            77.6
+          ]
+        }
+      ]
     },
     {
       "id": "WheelGolem",
