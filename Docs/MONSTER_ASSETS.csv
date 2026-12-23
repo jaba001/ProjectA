@@ -93,7 +93,7 @@
 "Lioness","초원 암사자","기본형","","AFRICAN ANIMALS PACK","/Game/User_JeHoon/Assets/AfricanAnimalsPack/LionAndLioness/Blueprints/BP_Monster_Lioness","/Game/AfricanAnimalsPack/LionAndLioness/Meshes/SK_Lioness_LOD0","","암사자의 사냥"
 "Rhino","성난 코뿔소","기본형","","AFRICAN ANIMALS PACK","/Game/User_JeHoon/Assets/AfricanAnimalsPack/Rhinoceros/Blueprints/BP_Monster_Rhino","/Game/AfricanAnimalsPack/Rhinoceros/Meshes/SK_Rhinoceros","","코뿔소의 뿔"
 "Zebra","초원 얼룩말","출전 제외","","AFRICAN ANIMALS PACK","/Game/User_JeHoon/Assets/AfricanAnimalsPack/Zebra/Blueprints/BP_Monster_Zebra","/Game/AfricanAnimalsPack/Zebra/Meshes/SK_Zebra","","얼룩말 돌진"
-"Crow","묘지 까마귀","출전 제외","","ANIMAL VARIETY PACK","/Game/User_JeHoon/Assets/AnimalVarietyPack/Crow/Blueprints/BP_Monster_Crow","/Game/AnimalVarietyPack/Crow/Meshes/SK_Crow","","까마귀 급습"
+"Crow","묘지 까마귀","기본형","","ANIMAL VARIETY PACK","/Game/User_JeHoon/Assets/AnimalVarietyPack/Crow/Blueprints/BP_Monster_Crow","/Game/AnimalVarietyPack/Crow/Meshes/SK_Crow","","까마귀 급습"
 "FeralPig","울타리 밖 돼지","출전 제외","","ANIMAL VARIETY PACK","/Game/User_JeHoon/Assets/AnimalVarietyPack/Pig/Blueprints/BP_Monster_FeralPig","/Game/AnimalVarietyPack/Pig/Meshes/SK_Pig","","들이밀기"
 "Goblin","동굴 고블린","기본형","","Undead Pack","/Game/User_JeHoon/Assets/UndeadPack/EnemyGoblin/Blueprints/BP_Monster_Goblin","/Game/UndeadPack/EnemyGoblin/Mesh/SM_EnemyGoblin","","고블린 주먹"
 "Ghoul","무덤 구울","기본형","","Undead Pack","/Game/User_JeHoon/Assets/UndeadPack/Ghoul/Blueprints/BP_Monster_Ghoul","/Game/UndeadPack/Ghoul/Mesh/SK_Ghoul_Full","","구울의 손톱"
