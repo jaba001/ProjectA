@@ -49,8 +49,8 @@ struct PROJECTA_API FCombatStatusEntry
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame, Category = "Status")
     int32 Value = 0;
 
-    // Duration statuses count upcoming status boundaries (auto-battle status pulses, or planning rounds in DebugCombat); zero means active until the next boundary only.
-    // 지속형 상태는 남은 상태 경계(자동 전투 상태 펄스, DebugCombat에서는 계획 라운드) 수를 세며 0은 다음 경계까지만 유효함을 뜻합니다.
+    // Duration statuses count upcoming status boundaries (auto-battle status pulses, or planning rounds in DebugCombat); zero means active until the next boundary only. Auto-battle chill ignores this and expires by time.
+    // 지속형 상태는 남은 상태 경계(자동 전투 상태 펄스, DebugCombat에서는 계획 라운드) 수를 세며 0은 다음 경계까지만 유효함을 뜻합니다. 자동 전투의 냉각은 이 값 대신 시간으로 풀립니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame, Category = "Status")
     int32 RemainingRounds = 0;
 };

@@ -70,6 +70,36 @@ bool FCombatStatusRulesTest::RunTest(const FString& Parameters)
     CombatStatusRules::AdvancePlanningBoundary(Chill);
     TestFalse(TEXT("Chill expires on the third boundary."), CombatStatusRules::Has(Chill, Status_Chilled));
 
+    // Timed chill: every application expires on its own second, and consumed chill leaves the oldest stack first.
+    // 시간제 냉각은 건 만큼 각자 1초 뒤 풀리며 소모한 냉각은 오래된 것부터 빠집니다.
+    TArray<CombatStatusRules::FChillStack> Stacks;
+    const auto ChillAt = [&](double Now) { CombatStatusRules::AdvanceChill(Chill, Stacks, Now, 1.0); return CombatStatusRules::GetValue(Chill, Status_Chilled); };
+    TestFalse(TEXT("냉각이 없으면 바뀌지 않음"), CombatStatusRules::AdvanceChill(Chill, Stacks, 0.0, 1.0));
+    CombatStatusRules::AddValueStatus(Chill, Status_Chilled, 2, Tuning);
+    TestEqual(TEXT("첫 냉각 2"), ChillAt(0.0), 2);
+    CombatStatusRules::AdvancePlanningBoundary(Chill, true);
+    CombatStatusRules::AdvancePlanningBoundary(Chill, true);
+    CombatStatusRules::AdvancePlanningBoundary(Chill, true);
+    TestEqual(TEXT("시간제 냉각은 상태 경계로 풀리지 않음"), ChillAt(0.5), 2);
+    CombatStatusRules::AddValueStatus(Chill, Status_Chilled, 3, Tuning);
+    TestEqual(TEXT("다시 걸면 합산"), ChillAt(0.5), 5);
+    TestEqual(TEXT("첫 냉각은 1초 직전까지 유지"), ChillAt(0.99), 5);
+    TestEqual(TEXT("다시 걸어도 첫 냉각은 1초에 풀림"), ChillAt(1.0), 3);
+    TestEqual(TEXT("두 번째 냉각은 1.5초에 풀림"), ChillAt(1.5), 0);
+    TestTrue(TEXT("모두 풀리면 상태와 기록을 제거"), Chill.IsEmpty() && Stacks.IsEmpty());
+    CombatStatusRules::AddValueStatus(Chill, Status_Chilled, 2, Tuning);
+    ChillAt(2.0);
+    CombatStatusRules::AddValueStatus(Chill, Status_Chilled, 2, Tuning);
+    ChillAt(2.5);
+    Chill[0].Value -= 3;
+    TestEqual(TEXT("3을 소모하면 1이 남음"), ChillAt(2.6), 1);
+    TestEqual(TEXT("소모는 오래된 냉각부터이므로 남은 1은 유지"), ChillAt(3.0), 1);
+    TestEqual(TEXT("남은 냉각은 자기 시각에 풀림"), ChillAt(3.5), 0);
+    CombatStatusRules::AddValueStatus(Chill, Status_Chilled, 2, Tuning);
+    ChillAt(4.0);
+    CombatStatusRules::Remove(Chill, Status_Chilled);
+    TestTrue(TEXT("정화하면 기록도 비움"), CombatStatusRules::AdvanceChill(Chill, Stacks, 4.1, 1.0) && Stacks.IsEmpty());
+
     FCombatStatusEntry Stun;
     Stun.Status = Status_Stunned;
     Stun.Value = 1;

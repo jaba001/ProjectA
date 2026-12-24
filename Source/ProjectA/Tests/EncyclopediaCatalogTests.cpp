@@ -113,7 +113,7 @@ bool FEncyclopediaAutoBattleTextTest::RunTest(const FString& Parameters)
     TGuardValue<float> PulseGuard(AutoBattle->StatusPulseSeconds, 5.f);
     TGuardValue<float> StunGuard(AutoBattle->StunSeconds, 2.f);
     TGuardValue<int32> BleedGuard(StatusEffects->BleedingRounds, 3);
-    TGuardValue<int32> ChillGuard(StatusEffects->ChillRounds, 4);
+    TGuardValue<float> ChillGuard(StatusEffects->ChillSeconds, 2.5f);
     TGuardValue<int32> ShockGuard(StatusEffects->ShockRounds, 5);
     TArray<FEncyclopediaEntry> Entries;
     EncyclopediaCatalog::Build(nullptr, {}, Entries);
@@ -131,7 +131,7 @@ bool FEncyclopediaAutoBattleTextTest::RunTest(const FString& Parameters)
     const FString Stun = FindBody(EEncyclopediaCategory::Statuses, TEXT("스턴"));
     TestTrue(TEXT("스턴의 행동 제한 시간을 표시한다"), Stun.Contains(TEXT("2초 동안")));
     TestTrue(TEXT("장비 전투의 스턴 보호 시간을 표시한다"), Stun.Contains(TEXT("스턴이 적중한 뒤 5초")));
-    TestTrue(TEXT("Chill lasts its pulse count from the next pulse"), FindBody(EEncyclopediaCategory::Statuses, TEXT("냉각")).Contains(TEXT("펄스 4회(20초)")));
+    TestTrue(TEXT("냉각의 즉시 적용과 지속시간을 표시한다"), FindBody(EEncyclopediaCategory::Statuses, TEXT("냉각")).Contains(TEXT("적중 즉시 2.5초 동안")));
     // A duration of N boundaries is removed by the (N + 1)th pulse after the hit.
     // 지속시간 N은 부여 후 (N + 1)번째 펄스에 제거됩니다.
     const FString Bleeding = FindBody(EEncyclopediaCategory::Statuses, TEXT("출혈"));

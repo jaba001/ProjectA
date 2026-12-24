@@ -50,6 +50,7 @@ CombatStatusRules::FTuning CombatStatusRules::FTuning::FromSettings()
         Tuning.BurnDecay = Settings->BurnDecay;
         Tuning.BleedingRounds = FMath::Max(1, Settings->BleedingRounds);
         Tuning.ChillRounds = FMath::Max(1, Settings->ChillRounds);
+        Tuning.ChillSeconds = FMath::Clamp(Settings->ChillSeconds, 0.1f, 60.f);
         Tuning.ShockRounds = FMath::Max(1, Settings->ShockRounds);
         Tuning.ChillSpeedPerPoint = FMath::Max(0.f, Settings->ChillSpeedPerPoint);
         Tuning.MinimumChilledSpeed = FMath::Max(0.1f, Settings->MinimumChilledSpeed);
@@ -132,13 +133,44 @@ CombatStatusRules::FRoundEndDamageList CombatStatusRules::TickRoundEnd(TArray<FC
     return Damage;
 }
 
-void CombatStatusRules::AdvancePlanningBoundary(TArray<FCombatStatusEntry>& Entries)
+void CombatStatusRules::AdvancePlanningBoundary(TArray<FCombatStatusEntry>& Entries, bool bTimedChill)
 {
-    Entries.RemoveAll([](const FCombatStatusEntry& Entry) { return UsesDuration(Entry.Status) && Entry.RemainingRounds <= 0; });
+    const auto CountsRounds = [bTimedChill](const FCombatStatusEntry& Entry) { return UsesDuration(Entry.Status) && !(bTimedChill && Entry.Status == Status_Chilled); };
+    Entries.RemoveAll([&CountsRounds](const FCombatStatusEntry& Entry) { return CountsRounds(Entry) && Entry.RemainingRounds <= 0; });
     for (FCombatStatusEntry& Entry : Entries)
     {
-        if (UsesDuration(Entry.Status)) --Entry.RemainingRounds;
+        if (CountsRounds(Entry)) --Entry.RemainingRounds;
     }
+}
+
+bool CombatStatusRules::AdvanceChill(TArray<FCombatStatusEntry>& Entries, TArray<FChillStack>& Stacks, double Now, double Seconds)
+{
+    const int32 Value = GetValue(Entries, Status_Chilled);
+    int64 Tracked = 0;
+    for (const FChillStack& Stack : Stacks) Tracked += Stack.Value;
+    bool bChanged = Value != Tracked;
+    if (Value > Tracked) Stacks.Add({Now + Seconds, static_cast<int32>(Value - Tracked)});
+    int64 Consumed = FMath::Max<int64>(0, Tracked - Value);
+    while (Consumed > 0)
+    {
+        const int32 Taken = static_cast<int32>(FMath::Min<int64>(Consumed, Stacks[0].Value));
+        Stacks[0].Value -= Taken;
+        Consumed -= Taken;
+        if (Stacks[0].Value <= 0) Stacks.RemoveAt(0);
+    }
+    int32 Expired = 0;
+    while (!Stacks.IsEmpty() && Stacks[0].ExpireTime <= Now + 0.00001)
+    {
+        Expired += Stacks[0].Value;
+        Stacks.RemoveAt(0);
+    }
+    if (Expired <= 0) return bChanged;
+    if (FCombatStatusEntry* Chill = Find(Entries, Status_Chilled))
+    {
+        Chill->Value -= Expired;
+        if (Chill->Value <= 0) Remove(Entries, Status_Chilled);
+    }
+    return true;
 }
 
 float CombatStatusRules::ChilledSpeed(float BaseSpeed, const TArray<FCombatStatusEntry>& Entries, const FTuning& Tuning)

@@ -31,10 +31,15 @@ public:
     UPROPERTY(Config, EditAnywhere, Category = "Duration", meta = (ClampMin = "1", ClampMax = "20"))
     int32 BleedingRounds = 2;
 
-    // Durations count status boundaries: auto-battle status pulses (StatusPulseSeconds each) or DebugCombat planning rounds.
-    // 지속시간은 상태 경계 수로, 자동 전투 상태 펄스(각 StatusPulseSeconds) 또는 DebugCombat 계획 라운드를 셉니다.
+    // DebugCombat planning has no running clock, so chill counts planning rounds there; auto battle uses ChillSeconds.
+    // DebugCombat 계획에는 흐르는 시간이 없어 냉각을 계획 라운드로 세며 자동 전투는 ChillSeconds를 씁니다.
     UPROPERTY(Config, EditAnywhere, Category = "Duration", meta = (ClampMin = "1", ClampMax = "20"))
     int32 ChillRounds = 2;
+
+    // In auto battle each chill application slows at once and expires on its own after this many seconds.
+    // 자동 전투의 냉각은 걸리는 즉시 속도를 낮추고 건 냉각마다 이 시간이 지나면 따로 풀립니다.
+    UPROPERTY(Config, EditAnywhere, Category = "Duration", meta = (ClampMin = "0.1", ClampMax = "60.0"))
+    float ChillSeconds = 1.f;
 
     // Durations count status boundaries: auto-battle status pulses (StatusPulseSeconds each) or DebugCombat planning rounds.
     // 지속시간은 상태 경계 수로, 자동 전투 상태 펄스(각 StatusPulseSeconds) 또는 DebugCombat 계획 라운드를 셉니다.
@@ -80,8 +85,8 @@ public:
     UPROPERTY(Config, EditAnywhere, Category = "Auto Battle", meta = (ClampMin = "0.5", ClampMax = "60.0"))
     float StatusDamageIntervalSeconds = 1.f;
 
-    // Duration changes and chill speed follow the status pulse.
-    // 지속시간 갱신과 냉각 속도 반영은 상태 펄스를 따릅니다.
+    // Bleeding and shock durations follow the status pulse; chill keeps its own seconds.
+    // 출혈과 감전의 지속시간은 상태 펄스를 따르며 냉각은 별도의 초를 씁니다.
     UPROPERTY(Config, EditAnywhere, Category = "Auto Battle", meta = (ClampMin = "0.5", ClampMax = "60.0"))
     float StatusPulseSeconds = 3.f;
 

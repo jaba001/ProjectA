@@ -97,6 +97,7 @@ bool FCombatSkillHasteChargeTest::RunTest(const FString& Parameters)
         while (Coordinator->SimulationTime + 0.000001 < Seconds)
         {
             Coordinator->SimulationTime += 0.01;
+            Coordinator->UpdateChill(0);
             Coordinator->AdvanceSkillCharges();
         }
     };
@@ -111,35 +112,38 @@ bool FCombatSkillHasteChargeTest::RunTest(const FString& Parameters)
         TestEqual(FString::Printf(TEXT("민첩 %g의 남은 충전 시간"), Case.Key), Remaining(0), Case.Value, 0.0001f);
     }
 
-    // Every tick adds the speed of that moment; chill reaches the speed only at a status boundary and never rewrites gathered charge.
-    // 틱마다 그 시점의 속도만큼 충전하며 냉각은 상태 경계에서만 속도에 반영되고 이미 모은 충전을 바꾸지 않습니다.
+    // Every tick adds the speed of that moment; chill reaches the speed at once and never rewrites gathered charge.
+    // 틱마다 그 시점의 속도만큼 충전하며 냉각은 걸리는 즉시 속도에 반영되지만 이미 모은 충전은 바꾸지 않습니다.
     Coordinator->AdvanceUnitStatusBoundary(Hero);
+    Coordinator->bAutoBattle = true;
+    Coordinator->ChillStacks.SetNum(Coordinator->View.Units.Num());
     TestEqual(TEXT("냉각이 없으면 속도는 민첩 그대로"), Hero.Speed, 10.f);
     AdvanceTo(0.5);
     TestEqual(TEXT("민첩 10은 다섯 틱에 50 충전"), Gathered(), 50.f);
     TestEqual(TEXT("남은 70은 일곱 틱"), Remaining(0), 0.7f, 0.0001f);
     CombatStatusRules::AddValueStatus(Hero.Statuses, ProjectACombatTags::Status_Chilled, 4, Coordinator->StatusTuning);
-    TestEqual(TEXT("상태 펄스 전에는 냉각이 충전을 바꾸지 않음"), Remaining(0), 0.7f, 0.0001f);
-    Coordinator->AdvanceUnitStatusBoundary(Hero);
-    TestEqual(TEXT("상태 펄스에서 냉각 4가 속도를 6으로 낮춤"), Hero.Speed, 6.f);
+    Coordinator->UpdateChill(0);
+    TestEqual(TEXT("냉각 4가 즉시 속도를 6으로 낮춤"), Hero.Speed, 6.f);
     TestEqual(TEXT("속도가 내려가도 이미 모은 충전은 그대로"), Gathered(), 50.f);
     TestEqual(TEXT("남은 70을 틱 충전 6으로 채우면 열두 틱"), Remaining(0), 1.2f, 0.0001f);
     AdvanceTo(1.0);
     TestEqual(TEXT("냉각 중 다섯 틱은 30 충전"), Gathered(), 80.f);
     CombatStatusRules::AddValueStatus(Hero.Statuses, ProjectACombatTags::Status_Chilled, 20, Coordinator->StatusTuning);
-    Coordinator->AdvanceUnitStatusBoundary(Hero);
+    Coordinator->UpdateChill(0);
     TestEqual(TEXT("냉각이 민첩을 넘어도 속도는 최소값 1"), Hero.Speed, 1.f);
     TestEqual(TEXT("최소 속도는 남은 40에 마흔 틱"), Remaining(0), 4.f, 0.0001f);
     AdvanceTo(1.5);
     TestEqual(TEXT("최소 속도의 다섯 틱은 5 충전"), Gathered(), 85.f);
-    Coordinator->AdvanceUnitStatusBoundary(Hero);
-    Coordinator->AdvanceUnitStatusBoundary(Hero);
-    TestTrue(TEXT("냉각이 끝나면 속도가 돌아옴"), Hero.Statuses.IsEmpty() && Hero.Speed == 10.f);
-    TestEqual(TEXT("돌아온 속도로 남은 35는 네 틱"), Remaining(0), 0.4f, 0.0001f);
-    AdvanceTo(1.8);
-    TestTrue(TEXT("게이지가 차기 전에는 남은 시간이 양수"), Gathered() == 115.f && Remaining(0) > 0.f);
-    AdvanceTo(1.9);
-    TestTrue(TEXT("게이지가 찬 틱부터 남은 시간은 0 이하"), Gathered() == 125.f && Remaining(0) <= 0.f);
+    TestEqual(TEXT("먼저 건 냉각 4만 1초 뒤 풀림"), CombatStatusRules::GetValue(Hero.Statuses, ProjectACombatTags::Status_Chilled), 20);
+    AdvanceTo(2.0);
+    TestTrue(TEXT("냉각이 끝나면 속도가 바로 돌아옴"), Hero.Statuses.IsEmpty() && Hero.Speed == 10.f);
+    TestEqual(TEXT("최소 속도 네 틱과 돌아온 속도 한 틱"), Gathered(), 99.f);
+    TestEqual(TEXT("돌아온 속도로 남은 21은 세 틱"), Remaining(0), 0.3f, 0.0001f);
+    AdvanceTo(2.2);
+    TestTrue(TEXT("게이지가 차기 전에는 남은 시간이 양수"), Gathered() == 119.f && Remaining(0) > 0.f);
+    AdvanceTo(2.3);
+    TestTrue(TEXT("게이지가 찬 틱부터 남은 시간은 0 이하"), Gathered() == 129.f && Remaining(0) <= 0.f);
+    Coordinator->bAutoBattle = false;
 
     // Enemies scale the cooldown first; the clock shifts it in seconds and the equipment credit cuts a share of the result.
     // 적은 쿨타임에 배율을 먼저 적용하며 시계는 초 단위로 더하거나 빼고 장비 충전 보정은 그 결과의 일부를 줄입니다.

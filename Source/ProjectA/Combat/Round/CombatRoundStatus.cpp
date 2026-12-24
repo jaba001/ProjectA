@@ -9,13 +9,23 @@ void ACombatRoundCoordinator::AdvanceUnitStatusBoundary(FCombatRoundUnitView& En
 {
     // Expire durations and activate reservations before chill shapes the unit's speed.
     // 냉각이 유닛 속도에 반영되기 전에 지속시간을 만료하고 예약을 활성화합니다.
-    CombatStatusRules::AdvancePlanningBoundary(Entry.Statuses);
+    CombatStatusRules::AdvancePlanningBoundary(Entry.Statuses, bAutoBattle);
+    CombatStatusRules::SyncOwnedTags(Entry.Unit, Entry.Statuses);
+    Entry.Speed = CombatStatusRules::ChilledSpeed(Entry.Unit->GetCombatSpeed(), Entry.Statuses, StatusTuning);
+}
+
+void ACombatRoundCoordinator::UpdateChill(int32 Index)
+{
+    if (!bAutoBattle || !ChillStacks.IsValidIndex(Index) || !View.Units.IsValidIndex(Index)) return;
+    FCombatRoundUnitView& Entry = View.Units[Index];
+    if (!CombatStatusRules::AdvanceChill(Entry.Statuses, ChillStacks[Index], SimulationTime, StatusTuning.ChillSeconds) || !IsValid(Entry.Unit)) return;
     CombatStatusRules::SyncOwnedTags(Entry.Unit, Entry.Statuses);
     Entry.Speed = CombatStatusRules::ChilledSpeed(Entry.Unit->GetCombatSpeed(), Entry.Statuses, StatusTuning);
 }
 
 void ACombatRoundCoordinator::AdvanceAutoStatusPulse()
 {
+    for (int32 Index = 0; Index < View.Units.Num(); ++Index) UpdateChill(Index);
     // Resolve burn and poison first when damage and duration updates coincide.
     // 피해와 지속시간 갱신이 겹치면 화상과 중독을 먼저 처리합니다.
     if (SimulationTime + 0.00001 >= NextStatusDamageTime)
@@ -69,6 +79,9 @@ bool ACombatRoundCoordinator::TryBlockWaitingAction(int32 Index, const FText& St
 void ACombatRoundCoordinator::ApplyStatusesFromHit(int32 Index, const FCombatRoundSkill& Skill, int32 SourceIndex)
 {
     if (Skill.StatusApplications.IsEmpty()) return;
+    // Settle chill consumed by this hit before new chill joins, so each application keeps its own expiry.
+    // 이번 적중이 소모한 냉각을 먼저 정리해 새로 거는 냉각마다 자기 만료 시각을 갖게 합니다.
+    UpdateChill(Index);
     FCombatRoundUnitView& Entry = View.Units[Index];
     for (const FCombatStatusApplication& Application : Skill.StatusApplications)
     {
@@ -115,6 +128,7 @@ void ACombatRoundCoordinator::ApplyStatusesFromHit(int32 Index, const FCombatRou
         UE_LOG(LogProjectA, Log, TEXT("[RoundStatus] Round=%d Time=%.2f Target=%d Status=%s Value=%d / 상태 부여"), View.RoundNumber, SimulationTime, Entry.UnitId, *Status.ToString(), Application.Value);
     }
     CombatStatusRules::SyncOwnedTags(Entry.Unit, Entry.Statuses);
+    UpdateChill(Index);
 }
 
 void ACombatRoundCoordinator::ApplyStatusDamage(int32 Index, AUnitBase* Source, const FGameplayTag& Status, float Amount, const TCHAR* Action, TArray<int32>* DeferredDeaths)

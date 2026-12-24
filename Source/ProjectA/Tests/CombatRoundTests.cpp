@@ -3362,20 +3362,20 @@ bool FCombatStatusDamageTimingTest::RunTest(const FString& Parameters)
     Round->Tick(0.5f);
     Round->Tick(0.49f);
     TestEqual(TEXT("0.99초에는 직격 피해만 적용"), View.Units[Target].HP, 99.f);
+    const auto HasChill = [&View, Target]() { return CombatStatusRules::Has(View.Units[Target].Statuses, ProjectACombatTags::Status_Chilled); };
+    const float BaseSpeed = Fixture.Enemies[0]->GetCombatSpeed();
+    TestTrue(TEXT("냉각은 상태 펄스를 기다리지 않고 속도를 낮춤"), HasChill() && View.Units[Target].Speed == BaseSpeed - 1.f);
     Round->Tick(0.01f);
     TestEqual(TEXT("1초에 화상 10과 중독 3 적용"), View.Units[Target].HP, 86.f);
     Round->Tick(0.5f);
     Round->Tick(0.5f);
     TestEqual(TEXT("2초에 화상 4와 중독 2 적용"), View.Units[Target].HP, 80.f);
     TestEqual(TEXT("피해만으로 라운드가 진행되지 않음"), View.RoundNumber, FirstRound);
-    const auto FindChill = [&View, Target]() { return View.Units[Target].Statuses.FindByPredicate([](const auto& Entry) { return Entry.Status == ProjectACombatTags::Status_Chilled; }); };
-    if (!TestNotNull(TEXT("2초에 냉각 유지"), FindChill())) return false;
-    const int32 BeforePulse = FindChill()->RemainingRounds;
+    TestTrue(TEXT("냉각은 1초 뒤 풀리고 속도가 돌아옴"), !HasChill() && View.Units[Target].Speed == BaseSpeed);
     Round->Tick(0.5f);
     Round->Tick(0.5f);
     TestEqual(TEXT("3초에 화상 1과 중독 1을 한 번만 적용"), View.Units[Target].HP, 78.f);
     TestEqual(TEXT("3초에 첫 상태 펄스 처리"), View.RoundNumber, FirstRound + 1);
-    TestTrue(TEXT("3초에 냉각 지속시간을 한 번만 차감"), FindChill() && FindChill()->RemainingRounds == BeforePulse - 1);
     return true;
 }
 

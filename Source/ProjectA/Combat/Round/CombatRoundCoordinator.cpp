@@ -983,6 +983,8 @@ void ACombatRoundCoordinator::ResetAutoBattleRuntime()
     }
     ActionBlockedUntil.Reset();
     ActionBlockedUntil.SetNumZeroed(View.Units.Num());
+    ChillStacks.Reset();
+    ChillStacks.SetNum(View.Units.Num());
     ApplyOpeningPassives();
     LastAttackerUnitId.Init(INDEX_NONE, View.Units.Num());
     AutoChoiceMemory.Init(FCombatAutoChoiceMemory(), View.Units.Num());

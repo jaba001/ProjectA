@@ -151,13 +151,12 @@ namespace
         // 전투에서 사용하는 시간 설정을 그대로 표시합니다.
         const UProjectAAutoBattleSettings* AutoBattle = GetDefault<UProjectAAutoBattleSettings>();
         const FText DamageInterval = FText::AsNumber(AutoBattle->GetStatusDamageIntervalSeconds());
-        const float PulseSeconds = AutoBattle->GetStatusPulseSeconds();
-        const FText Pulse = FText::AsNumber(PulseSeconds);
+        const FText Pulse = FText::AsNumber(AutoBattle->GetStatusPulseSeconds());
         const FText BurnFormula = FText::AsCultureInvariant(Tuning.BurnDecay == ECombatBurnDecay::HalfFloor ? TEXT("floor(B / 2)") : TEXT("max(0, floor(B / 2) - 1)"));
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "StatusRules", "상태이상의 공통 규칙"), Join({
             FText::Format(FText::FromString(TEXT("전투 시작부터 {0}초마다 화상과 중독 피해를 차례로 주고 수치를 줄입니다. 피해 시점은 전투 시간을 따르므로 상태를 부여한 직후에 피해를 줄 수도 있습니다.")), DamageInterval),
-            FText::Format(FText::FromString(TEXT("{0}초마다 상태 펄스가 발생해 지속시간을 줄입니다. 이때 냉각이 속도에 반영됩니다. 스턴은 적중 즉시 적용됩니다.")), Pulse),
-            FText::FromString(TEXT("화상·중독·출혈·냉각·감전은 다시 적중하면 수치를 더합니다. 출혈·냉각·감전은 남은 지속시간도 갱신합니다. 장비 스킬이나 장비 효과가 관여하면 스턴을 다시 걸 수 있는 시점에 제한이 있습니다.")),
+            FText::Format(FText::FromString(TEXT("{0}초마다 상태 펄스가 발생해 출혈과 감전의 지속시간을 줄입니다. 냉각과 스턴은 적중 즉시 적용됩니다.")), Pulse),
+            FText::FromString(TEXT("화상·중독·출혈·냉각·감전은 다시 적중하면 수치를 더합니다. 출혈·감전은 남은 지속시간도 갱신하며, 냉각은 건 만큼 따로 풀립니다. 장비 스킬이나 장비 효과가 관여하면 스턴을 다시 걸 수 있는 시점에 제한이 있습니다.")),
             NSLOCTEXT("Encyclopedia", "StatusRulesDamage", "상태 피해는 장비의 물리 피해 감소를 받지 않으며 보호막을 먼저 소모합니다. 사망하거나 전투가 끝나면 상태를 제거합니다. 현재 별도의 정화 행동은 없습니다."),
             FText::FromString(TEXT("상태이상은 스킬과 장비 효과로 부여할 수 있습니다. 각 스킬과 장비의 설명에서 조건과 수치를 확인하세요."))}));
         const FText BurnBody = FText::Format(FText::FromString(TEXT("{0}초마다 현재 화상 B만큼 피해를 준 뒤 수치를 줄입니다. 0이 되면 사라집니다.\n\n피해 = B\n다음 화상 = {1}\n\n")
@@ -176,7 +175,7 @@ namespace
         // 냉각 예시는 전투 규칙으로 계산해 실제 전투와 어긋나지 않게 합니다.
         TArray<FCombatStatusEntry> ChillExample;
         ChillExample.Add({ProjectACombatTags::Status_Chilled, 3, 0});
-        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Chill", "냉각"), FText::Format(NSLOCTEXT("Encyclopedia", "ChillBody", "다음 상태 펄스부터 펄스 {0}회({1}초) 동안 속도를 낮춥니다. 속도가 낮아지면 근접 스킬의 접근 이동이 느려지고 틱마다 얻는 스킬 충전이 줄어, 근접·원거리·마법 스킬 모두 충전과 시전이 길어집니다. 이미 쌓인 충전과 이미 시작한 행동의 시전 시간은 바뀌지 않습니다.\n\n적용 속도 = min(기본 속도, max({2}, 기본 속도 - 냉각 수치 × {3}))\n기본 속도가 최소값보다 낮아도 속도를 올리지는 않습니다.\n예: 기본 속도 10, 냉각 3이면 속도는 {4}이고 스킬 시간 배율은 {5}에서 {6}이 됩니다. 배율은 행동 시각 공식 항목에서 설명합니다."), FText::AsNumber(Tuning.ChillRounds), FText::AsNumber(Tuning.ChillRounds * PulseSeconds), FText::AsNumber(Tuning.MinimumChilledSpeed), FText::AsNumber(Tuning.ChillSpeedPerPoint), FText::AsNumber(CombatStatusRules::ChilledSpeed(10.f, ChillExample, Tuning)), SkillTimeScaleText(10.f), SkillTimeScaleText(CombatStatusRules::ChilledSpeed(10.f, ChillExample, Tuning))));
+        Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Chill", "냉각"), FText::Format(FText::FromString(TEXT("적중 즉시 {0}초 동안 냉각 수치만큼 속도를 낮춥니다. 다시 걸리면 수치를 더하지만 먼저 걸린 냉각의 시간은 늘어나지 않고, 각각 {0}초 뒤에 풀립니다.\n\n속도가 낮아지면 근접 스킬의 접근 이동이 느려지고 틱마다 얻는 스킬 충전이 줄어, 근접·원거리·마법 스킬 모두 충전과 시전이 길어집니다. 이미 쌓인 충전과 이미 시작한 행동의 시전 시간은 바뀌지 않습니다.\n\n적용 속도 = min(기본 속도, max({1}, 기본 속도 - 냉각 수치 × {2}))\n기본 속도가 최소값보다 낮아도 속도를 올리지는 않습니다.\n예: 기본 속도 10, 냉각 3이면 속도는 {3}이고 스킬 시간 배율은 {4}에서 {5}가 됩니다. 배율은 행동 시각 공식 항목에서 설명합니다.")), FText::AsNumber(Tuning.ChillSeconds), FText::AsNumber(Tuning.MinimumChilledSpeed), FText::AsNumber(Tuning.ChillSpeedPerPoint), FText::AsNumber(CombatStatusRules::ChilledSpeed(10.f, ChillExample, Tuning)), SkillTimeScaleText(10.f), SkillTimeScaleText(CombatStatusRules::ChilledSpeed(10.f, ChillExample, Tuning))));
         const FText StunProtection = FText::Format(FText::FromString(TEXT("장비 스킬이나 장비 효과가 관여하면 스턴이 적중한 뒤 {0}초 동안 다시 스턴을 걸 수 없습니다.")),
             FText::AsNumber(AutoBattle->GetStunSeconds() + CombatItemPassives::ControlRecoverySeconds));
         Add(Entries, Category, FText::FromString(TEXT("스턴")), Join({

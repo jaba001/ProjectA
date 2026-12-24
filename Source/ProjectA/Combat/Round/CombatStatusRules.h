@@ -20,6 +20,7 @@ namespace CombatStatusRules
         ECombatBurnDecay BurnDecay = ECombatBurnDecay::HalfFloorMinusOne;
         int32 BleedingRounds = 2;
         int32 ChillRounds = 2;
+        float ChillSeconds = 1.f;
         int32 ShockRounds = 2;
         float ChillSpeedPerPoint = 1.f;
         float MinimumChilledSpeed = 1.f;
@@ -57,7 +58,21 @@ namespace CombatStatusRules
 
     // Expire finished durations and activate next-round reservations at a status boundary (auto-battle status pulse or DebugCombat planning boundary).
     // 상태 경계(자동 전투 상태 펄스 또는 DebugCombat 계획 경계)에서 끝난 지속시간을 만료하고 다음 라운드 예약을 활성화합니다.
-    PROJECTA_API void AdvancePlanningBoundary(TArray<FCombatStatusEntry>& Entries);
+    // Chill timed in seconds is skipped here because AdvanceChill expires it.
+    // 초 단위로 재는 냉각은 AdvanceChill이 만료하므로 여기서 건너뜁니다.
+    PROJECTA_API void AdvancePlanningBoundary(TArray<FCombatStatusEntry>& Entries, bool bTimedChill = false);
+
+    // One chill application waiting to expire, kept in application order.
+    // 만료를 기다리는 냉각 한 번분이며 건 순서대로 보관합니다.
+    struct PROJECTA_API FChillStack
+    {
+        double ExpireTime = 0.0;
+        int32 Value = 0;
+    };
+
+    // Record chill added since the last call, drop the oldest stacks for chill consumed elsewhere, then expire finished stacks. Returns true if chill changed.
+    // 지난 호출 이후 더해진 냉각을 기록하고 다른 곳에서 소모한 만큼 오래된 것부터 뺀 뒤 시간이 지난 냉각을 풉니다. 냉각이 바뀌면 true를 돌려줍니다.
+    PROJECTA_API bool AdvanceChill(TArray<FCombatStatusEntry>& Entries, TArray<FChillStack>& Stacks, double Now, double Seconds);
 
     PROJECTA_API float ChilledSpeed(float BaseSpeed, const TArray<FCombatStatusEntry>& Entries, const FTuning& Tuning);
 

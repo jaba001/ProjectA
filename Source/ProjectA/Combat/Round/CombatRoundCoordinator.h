@@ -189,6 +189,9 @@ private:
     bool PreventFatal(int32 Index, float& Amount);
     void HandleLethalDamage(const UAS_Unit* Attributes, float& Damage, int32 Index);
     TArray<double> ActionBlockedUntil;
+    // Auto-battle chill applications per unit, each with its own expiry.
+    // 자동 전투에서 유닛마다 걸린 냉각이며 각각 만료 시각을 가집니다.
+    TArray<TArray<CombatStatusRules::FChillStack>> ChillStacks;
     TArray<int32> LastAttackerUnitId;
     TArray<FCombatAutoChoiceMemory> AutoChoiceMemory;
     double NextStatusDamageTime = 0.0;
@@ -214,6 +217,9 @@ private:
     void AdvanceAutoStatusPulse();
     void AdvanceExhaustion();
     void AdvanceUnitStatusBoundary(FCombatRoundUnitView& Entry);
+    // Expire timed chill and apply the current chill to the unit's speed at once.
+    // 시간이 지난 냉각을 풀고 현재 냉각을 유닛 속도에 바로 반영합니다.
+    void UpdateChill(int32 Index);
     void TryStartAutoAction(int32 Index);
     // Initialization helpers for InitializeFromCombat; they run in the same order and keep the same early returns.
     // InitializeFromCombat의 초기화 보조 함수이며 같은 순서와 같은 조기 반환을 유지합니다.
