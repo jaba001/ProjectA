@@ -128,16 +128,16 @@ def fit_box(town, building, half, apply):
 
 
 def update_inn(town, building, actors, apply):
+    # TownServices binds the open-air bath and its attendant without an inn facade.
+    # 노천탕과 안내인은 TownServices에서 연결하므로 여관 외관을 적용하지 않는다.
+    if town.key == "HotSpring":
+        return False
     if town.key in kits.KITS:
         kits.KITS[town.key].check_facade(building, 7)
         return fit_box(town, building, kits.KITS[town.key].half(7), apply)
-    # TownServices binds the open-air bath and its attendant without an inn facade.
-    # 노천탕과 안내인은 TownServices에서 연결하므로 여관 외관을 적용하지 않는다.
     if town.key == "Cyberpunk":
         neon.check_sign(building, 7)
         return fit_box(town, building, neon.INN_HALF, apply)
-    if town.key == "HotSpring":
-        return False
     label = building.get_actor_label()
     group = {actor.get_actor_label().removeprefix(label + "_"): actor for actor in building.get_editor_property("highlight_actors")}
     if "Tent" in group:

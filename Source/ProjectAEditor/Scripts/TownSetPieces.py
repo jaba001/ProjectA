@@ -1,4 +1,4 @@
-from math import hypot
+from math import cos, hypot, radians, sin
 
 import unreal
 
@@ -183,6 +183,14 @@ class Builder:
         actor = self.d.place(path, *self.d.t.offset(x, y, yaw, forward, side), yaw + angle, stretch=stretch, z=z, folder=self.group, swap=self.swap, **values)
         self.actors.append(actor)
         return actor
+
+    def pivot(self, path, forward, side, z, stretch=(1, 1, 1), angle=0, **values):
+        # Place a modular piece by its own pivot, as its pack assembles it, instead of by its centre.
+        # 모듈 조각을 중심이 아닌 팩의 원래 피벗 기준으로 놓아 팩의 조립 규격을 그대로 쓴다.
+        box = L.require(unreal.load_asset(path), path).get_bounding_box()
+        x, y = (box.min.x + box.max.x) / 2 * stretch[0], (box.min.y + box.max.y) / 2 * stretch[1]
+        turn = radians(angle)
+        return self.part(path, forward + x * cos(turn) - y * sin(turn), side + x * sin(turn) + y * cos(turn), z + box.min.z * stretch[2], stretch, angle, **values)
 
     def around(self, path, forward, side, z, half_depth, half_width, length, height=1, thickness=1, inset=0, faces=(0, 1, 2, 3)):
         # Pack walls run along X with their outer face on +Y. Faces are front, right, back and left.
