@@ -113,6 +113,7 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
             HitSkill.Power = CombatItemPassives::AdjustHealing(A, D, Entry, HitSkill.Power, SimulationTime);
         }
     }
+    if (bDirectDamage) HitSkill.Power = ScaleTownDamage(SourceIndex, Index, HitSkill.Power);
     float Reflected = 0.f;
     if (bDirectDamage
         && bPhysical
@@ -176,6 +177,8 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
     Entry.HP = Target->GetAttributeSet() ? Target->GetAttributeSet()->GetHP() : 0.f;
     if (bEquipment)
     {
+        if (bDirectDamage && TownRules.IsValidIndex(SourceIndex)
+            && TownRules[SourceIndex].Leech > 0.f) CombatItemPassives::Grant(View.Units[SourceIndex], (HealthBefore - Entry.HP) * TownRules[SourceIndex].Leech, true);
         HandleEquipmentImpact(Index, SourceIndex, HitSkill, HealthBefore, ShieldBefore, bDirectDamage);
         RememberEquipmentHit(SourceIndex, Index, HitSkill, HealthBefore, bDirectDamage);
     }

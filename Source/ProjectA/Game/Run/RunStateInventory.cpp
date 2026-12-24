@@ -167,6 +167,7 @@ bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, 
     const FRunPartyMember* Member = ResolveInventoryActor(BuyerAccountId, CharacterId, OutError);
     if (!Member) return false;
     float RecoveredHP = Member->CurrentHP;
+    if (bItemReroll || bSkillReroll) Price = RunTownEffects::RerollPrice(Member, Price);
     if (bRecovery)
     {
         FProfessionDefinition Profession;

@@ -5,6 +5,7 @@
 #include "Game/Run/RunItemShopTypes.h"
 #include "Game/Run/RunEquipmentTypes.h"
 #include "Game/Run/RunRecoveryTypes.h"
+#include "Game/Run/RunTownEffects.h"
 #include "Unit/CharacterAppearanceTypes.h"
 #include "RunTypes.generated.h"
 
@@ -108,6 +109,11 @@ struct PROJECTA_API FRunPartyMember
 
     UPROPERTY(BlueprintReadOnly, Category = "Run|Consumables")
     TArray<FRunPotionStack> Potions;
+
+    // Lasting changes received from special town encounters.
+    // 마을 특수 인카운터에서 얻은 영구 변화입니다.
+    UPROPERTY(BlueprintReadOnly, Category = "Run|Town")
+    FRunTownGrowth TownGrowth;
 };
 
 USTRUCT(BlueprintType)

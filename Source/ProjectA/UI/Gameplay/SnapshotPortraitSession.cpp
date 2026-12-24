@@ -34,10 +34,10 @@ AUnitBase* FSnapshotPortraitSession::PoseMember(TSubclassOf<AUnitBase> Class, co
 {
     TArray<FRunEquipmentVisual> Visuals;
     if (!RunEquipmentRules::BuildVisuals(Member, Visuals, Error)) return nullptr;
-    return Pose(Class, Member.Appearance, Member.Equipment.bHasLoadout, Visuals);
+    return Pose(Class, Member.Appearance, Member.Equipment.bHasLoadout, Visuals, Member.TownGrowth.Effects);
 }
 
-AUnitBase* FSnapshotPortraitSession::Pose(TSubclassOf<AUnitBase> Class, const FCharacterAppearanceSelection& Appearance, bool bHasLoadout, const TArray<FRunEquipmentVisual>& Visuals) const
+AUnitBase* FSnapshotPortraitSession::Pose(TSubclassOf<AUnitBase> Class, const FCharacterAppearanceSelection& Appearance, bool bHasLoadout, const TArray<FRunEquipmentVisual>& Visuals, const FGameplayTagContainer& TownEffects) const
 {
     if (!Class || !Camera.IsValid()) return nullptr;
     FActorSpawnParameters Params;
@@ -49,6 +49,7 @@ AUnitBase* FSnapshotPortraitSession::Pose(TSubclassOf<AUnitBase> Class, const FC
         && Model->CharacterAppearance->SetAppearance(Model->CharacterAppearance->AppearanceCatalog, Appearance)
         && Model->CharacterEquipment->SetEquipment(bHasLoadout, Visuals))
     {
+        Model->SetTownEffects(TownEffects);
         USkeletalMeshComponent* Body = Model->GetMesh();
         Body->TickAnimation(0.f, false);
         Body->RefreshBoneTransforms();

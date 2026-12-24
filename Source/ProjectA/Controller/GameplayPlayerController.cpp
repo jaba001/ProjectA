@@ -922,12 +922,26 @@ bool AGameplayPlayerController::CanInteractInTown(const FGameplayViewState& View
         && !bEncounterPresentationTransition;
 }
 
+static bool HostsTownEncounter(const FGameplayViewState& View, const ATownBuilding& Building)
+{
+    if (Building.IsInn() || Building.IsVillageChief()
+        || Building.IsDeparture() || Building.IsQuestGiver()
+        || !View.EncounterProgress.Offers.IsValidIndex(Building.GetSlotIndex())) return false;
+    return RunTownEncounters::FindAt(View.EncounterProgress.TownTag, View.EncounterProgress.Offers[Building.GetSlotIndex()]) != nullptr;
+}
+
+bool AGameplayPlayerController::IsVisitingTownEncounter() const
+{
+    return VisitedInn.IsValid() && !VisitedInn->IsInn();
+}
+
 bool AGameplayPlayerController::CanEnterTownBuilding(const FGameplayViewState& View, const ATownBuilding* Building) const
 {
     if (!CanInteractInTown(View) || IsVisitingTownInn()
         || (GameplayRootWidget && GameplayRootWidget->IsUtilityMenuOpen())) return false;
     if (!Building || !Building->BelongsToTown(View.EncounterProgress.TownTag)) return false;
-    if (Building->IsInn() || Building->IsVillageChief()) return CanChangeEquipment(View, GetInventoryCharacterId(View));
+    if (Building->IsInn() || Building->IsVillageChief()
+        || HostsTownEncounter(View, *Building)) return CanChangeEquipment(View, GetInventoryCharacterId(View));
     if (!CanIssueRunCommands()) return false;
     if (Building->IsDeparture()) return true;
     if (Building->IsQuestGiver()) return View.bPveQuestAvailable;
@@ -985,10 +999,11 @@ bool AGameplayPlayerController::ActivateFocusedTownBuilding()
     const FGameplayViewState View = GetCurrentViewState();
     ATownBuilding* Building = FocusedTownBuilding.Get();
     if (!CanEnterTownBuilding(View, Building)) return false;
-    if (Building->IsInn() || Building->IsVillageChief())
+    if (Building->IsInn() || Building->IsVillageChief()
+        || HostsTownEncounter(View, *Building))
     {
         SetFocusedTownBuilding(nullptr);
-        if (Building->IsInn())
+        if (!Building->IsVillageChief())
         {
             if (!GameplayRootWidget) return false;
             VisitedInn = Building;

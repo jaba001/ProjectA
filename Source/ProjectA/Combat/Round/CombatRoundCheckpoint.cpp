@@ -77,6 +77,7 @@ bool ACombatRoundCoordinator::CapturePlanningCheckpoint(FCombatCheckpointData& O
         Saved.MP = Unit->GetCurrentMP();
         Saved.MaxMP = Unit->GetMaxMP();
         Saved.HealingItemCount = Unit->HealingItemCount;
+        Saved.TownEffects = Unit->GetTownEffects();
         Saved.HealingItemAmount = Unit->HealingItemAmount;
         Saved.Consumables = Unit->Consumables;
         Saved.Ammo = Entry.Ammo;

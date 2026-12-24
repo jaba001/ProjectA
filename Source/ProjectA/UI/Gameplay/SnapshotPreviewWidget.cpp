@@ -53,7 +53,7 @@ namespace SnapshotPreview
         return FString::Printf(TEXT("%s%s_%d"), Index >= Capacity ? TEXT("Ally") : TEXT(""), Name, Index % Capacity);
     }
 
-    void ShowMember(UUserWidget& Widget, int32 Index, const FText& Name, FName ClassId)
+    void ShowMember(UUserWidget& Widget, int32 Index, const FText& Name, FName ClassId, const FGameplayTagContainer& TownEffects)
     {
         const FString Key = FString::Printf(TEXT("%s_%d"), Index >= Capacity ? TEXT("Ally") : TEXT("Opponent"), Index % Capacity);
         UWidget* Tile = Widget.GetWidgetFromName(FName(*Key));
@@ -66,7 +66,10 @@ namespace SnapshotPreview
         if (ClassId.IsNone()) return;
         const UProfessionBase* Profession = UProfessionBase::FindProfession(ClassId);
         SetText(Widget, Key + TEXT("Name"), Name);
-        SetText(Widget, Key + TEXT("Class"), Profession ? Profession->DisplayName : FText::FromName(ClassId));
+        FText ClassText = Profession ? Profession->DisplayName : FText::FromName(ClassId);
+        const FText Transformations = RunTownEffects::DescribeTransformations(TownEffects);
+        if (!Transformations.IsEmpty()) ClassText = FText::Format(FText::FromString(TEXT("{0}  |  {1}")), ClassText, Transformations);
+        SetText(Widget, Key + TEXT("Class"), ClassText);
     }
 }
 
@@ -149,9 +152,10 @@ void USnapshotPreviewWidget::RefreshTeams(const FGameplayViewState& View)
             Enemy.Appearance = Member.Appearance;
             Enemy.EquipmentIds = Member.EquipmentIds;
             Enemy.EquipmentSlots = Member.EquipmentSlots;
+            Enemy.TownEffects = Member.TownEffects;
             EnemyName = Member.CharacterName.IsEmpty() ? FText::FromName(Member.MemberId) : FText::FromString(Member.CharacterName);
         }
-        ShowMember(*this, SlotIndex, EnemyName, Enemy.ClassId);
+        ShowMember(*this, SlotIndex, EnemyName, Enemy.ClassId, Enemy.TownEffects);
 
         FPortraitKey& Ally = Keys[Capacity + SlotIndex];
         FText AllyName;
@@ -164,9 +168,10 @@ void USnapshotPreviewWidget::RefreshTeams(const FGameplayViewState& View)
             Ally.ClassId = Member.ClassId;
             Ally.Appearance = Member.Appearance;
             Ally.EquipmentRevision = Member.Equipment.Revision;
+            Ally.TownEffects = Member.TownGrowth.Effects;
             AllyName = Member.CharacterName;
         }
-        ShowMember(*this, Capacity + SlotIndex, AllyName, Ally.ClassId);
+        ShowMember(*this, Capacity + SlotIndex, AllyName, Ally.ClassId, Ally.TownEffects);
     }
     if (PreviousCatalog == View.SnapshotOpponentCatalog && Keys == PreviousMembers) return;
     PreviousMembers = MoveTemp(Keys);
@@ -202,7 +207,7 @@ void USnapshotPreviewWidget::RefreshTeams(const FGameplayViewState& View)
         {
             FSnapshotResolvedBuild Build;
             const FPartySnapshotMember& Member = View.SnapshotOpponentMembers[Index];
-            if (Catalog->ResolveBuild(Member, Build, Error, &Items)) Model = Session->Pose(Catalog->EnemyClasses.FindRef(Member.ClassId), Member.Appearance, Build.bHasLoadout, Build.Visuals);
+            if (Catalog->ResolveBuild(Member, Build, Error, &Items)) Model = Session->Pose(Catalog->EnemyClasses.FindRef(Member.ClassId), Member.Appearance, Build.bHasLoadout, Build.Visuals, Member.TownEffects);
         }
         if (Model)
         {

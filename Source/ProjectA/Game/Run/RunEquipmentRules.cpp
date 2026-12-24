@@ -322,13 +322,18 @@ bool RunEquipmentRules::ApplyStatBonuses(const FRunPartyMember& Member, FProfess
     // Apply flat and percentage bonuses after growth, then derive MP from final intelligence.
     // 성장 후 고정 수치와 백분율 보너스를 순서대로 적용하고 최종 지능으로 MP를 계산합니다.
     const FRunItemStatBonus Total = StatBonuses(Member);
-    if (!Total.IsZero())
+    const FRunTownGrowth& Growth = Member.TownGrowth;
+    if (!Total.IsZero() || Growth.HasStats())
     {
-        Profession.MaxHP = FMath::Max(1.f, FMath::RoundToFloat((Profession.MaxHP + Total.MaxHP) * FMath::Max(0.1f, 1.f + Total.MaxHPPercent / 100.f)));
-        Profession.Strength = FMath::Max(0.f, Profession.Strength + Total.Strength);
-        Profession.Speed = FMath::Max(1.f, Profession.Speed + Total.Agility);
-        Profession.Intelligence = FMath::Max(0.f, Profession.Intelligence + Total.Intelligence);
+        Profession.MaxHP = FMath::Max(1.f, FMath::RoundToFloat((Profession.MaxHP + Total.MaxHP + Growth.MaxHP) * FMath::Max(0.1f, 1.f + Total.MaxHPPercent / 100.f)));
+        Profession.Strength = FMath::Max(0.f, Profession.Strength + Total.Strength + Growth.Strength);
+        Profession.Speed = FMath::Max(1.f, Profession.Speed + Total.Agility + Growth.Agility);
+        // A town penalty stops at one but never raises intelligence that was already lower.
+        // 마을에서 줄어든 지능은 1에서 멈추며 원래 더 낮았던 지능을 올리지는 않습니다.
+        const float Intelligence = FMath::Max(0.f, Profession.Intelligence + Total.Intelligence);
+        Profession.Intelligence = FMath::Max(Growth.Intelligence < 0 ? FMath::Min(1.f, Intelligence) : 0.f, Intelligence + Growth.Intelligence);
     }
+    RunTownEffects::ApplyFinalStats(Growth.Effects, Profession.MaxHP, Profession.Speed, Profession.Intelligence);
     Profession.MaxMP = FMath::Clamp(RunRecoveryRules::GetMaxMPValue(Profession.Intelligence) + Total.MaxMP, 0, UnitDataRules::MaxMPValue);
     return UnitDataRules::IsValidMaxHP(Profession.MaxHP) && UnitDataRules::IsValidSpeed(Profession.Speed);
 }

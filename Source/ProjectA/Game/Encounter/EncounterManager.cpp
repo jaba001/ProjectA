@@ -714,6 +714,7 @@ bool AEncounterManager::RestoreSavedCombat(const FRunAccountId& HostAccount, FTe
         Unit->Consumables = Saved.Consumables;
         Unit->UnitIndex = Saved.RoundUnitId;
         Unit->RuntimeCharacterName = Saved.CharacterName;
+        Unit->SetTownEffects(Saved.TownEffects);
         if (!Unit->CharacterAppearance || !Unit->CharacterAppearance->SetAppearance(Unit->CharacterAppearance->AppearanceCatalog, Saved.Appearance)) return FailRestore();
         if (Saved.Team == ETeam::Player)
         {
@@ -724,6 +725,7 @@ bool AEncounterManager::RestoreSavedCombat(const FRunAccountId& HostAccount, FTe
                 if (OutError.IsEmpty()) OutError = NSLOCTEXT("Encounter", "RestoreEquipment", "저장된 캐릭터 장비 메시를 복구하지 못했습니다.");
                 return FailRestore();
             }
+            Unit->OpeningPoison = Member->TownGrowth.OpeningPoison;
         }
         else if (const TArray<FRunEquipmentVisual>* Visuals = OpponentEquipment.Find(Saved.RoundUnitId))
         {
@@ -1039,6 +1041,8 @@ bool AEncounterManager::SpawnPartyMember(const FRunPartyMember& Member, const FA
         return false;
     }
     Unit->RuntimeCharacterName = Member.CharacterName;
+    Unit->OpeningPoison = Member.TownGrowth.OpeningPoison;
+    Unit->SetTownEffects(Member.TownGrowth.Effects);
     Unit->Consumables = Member.Consumables;
     Unit->SetTeam(ETeam::Player);
     Unit->SetCurrentTile(Tile);
@@ -1098,6 +1102,7 @@ bool AEncounterManager::SpawnEnemy(const FSpawnPlan& Plan, int32 Index, const FA
             return false;
         }
         Unit->RuntimeCharacterName = FText::FromString(Member->CharacterName);
+        Unit->SetTownEffects(Member->TownEffects);
         // Enemy item decisions are unsupported, so snapshot actors receive no implicit healing items.
         // 적 아이템 판단은 미지원이므로 스냅샷 액터에는 암묵적인 회복 아이템을 지급하지 않습니다.
         Unit->HealingItemCount = 0;
@@ -1318,6 +1323,18 @@ bool AEncounterManager::UseTownService(const FRunAccountId& AccountId, const FRu
         || PendingResult != ECombatResult::None || !RunState
         || !ValidateManagedExecution(OutError)) return false;
     if (!RunState->UseTownService(AccountId, Command, OutError)) return false;
+    OnFlowChanged.Broadcast();
+    return true;
+}
+
+bool AEncounterManager::UseTownEncounter(const FRunAccountId& AccountId, const FRunTownEncounterCommand& Command, FText& OutError)
+{
+    OutError = FText::FromString(TEXT("지금은 마을 시설을 이용할 수 없습니다."));
+    if (!HasAuthority() || bShuttingDown
+        || bPreparing || bPreparationAbortPending
+        || PendingResult != ECombatResult::None || !RunState
+        || !ValidateManagedExecution(OutError)) return false;
+    if (!RunState->UseTownEncounter(AccountId, Command, OutError)) return false;
     OnFlowChanged.Broadcast();
     return true;
 }

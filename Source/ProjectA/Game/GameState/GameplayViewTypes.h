@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Game/Run/RunTypes.h"
+#include "Game/Run/RunTownEncounters.h"
 #include "Game/Run/RunEncounterTypes.h"
 #include "Game/Run/RunSkillShopTypes.h"
 #include "Game/Run/RunWeaponSkillTypes.h"
@@ -59,6 +60,14 @@ struct PROJECTA_API FRunShopBuyerView
 
     UPROPERTY()
     int32 HotSpringStacks = 0;
+
+    // Special encounter uses this visit and this character's last result.
+    // 이번 방문의 특수 인카운터 이용 횟수와 이 캐릭터의 마지막 결과입니다.
+    UPROPERTY()
+    int32 EncounterUses = 0;
+
+    UPROPERTY()
+    FRunTownEncounterGuest Encounter;
 };
 
 // Read-only presentation values; clients never restore this projection into an authoritative Run.

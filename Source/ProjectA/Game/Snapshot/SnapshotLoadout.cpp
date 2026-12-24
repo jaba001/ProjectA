@@ -97,6 +97,7 @@ bool FSnapshotItemCatalog::ResolveMirror(const FPartySnapshotMember& Member, FSn
         || Member.MemberId != Member.GetMirrorId(Source->CharacterId)
         || Member.ClassId != Source->ClassId
         || !FCharacterAppearanceSelection::StaticStruct()->CompareScriptStruct(&Member.Appearance, &Source->Appearance, 0)
+        || Member.TownEffects != Source->TownGrowth.Effects
         || Member.EquipmentIds.Num() != Source->Equipment.Slots.Num()
         || Member.EquipmentSlots.Num() != Member.EquipmentIds.Num()
         || Member.SkillIds.Num() != Source->Skills.Num()) return false;
@@ -125,16 +126,31 @@ bool FSnapshotItemCatalog::ResolveMirror(const FPartySnapshotMember& Member, FSn
     return true;
 }
 
+static bool ApplyTownEffects(const FGameplayTagContainer& Effects, FPartySnapshotStats& Stats, FText& OutError)
+{
+    // Keep the health ratio and only take away the MP lost with intelligence.
+    // 체력 비율을 유지하고 지능과 함께 줄어든 MP만 뺍니다.
+    const float MaxHP = Stats.MaxHP;
+    const float Intelligence = Stats.Intelligence;
+    RunTownEffects::ApplyFinalStats(Effects, Stats.MaxHP, Stats.Speed, Stats.Intelligence);
+    if (Stats.MaxHP != MaxHP) Stats.CurrentHP = FMath::Clamp(FMath::RoundToFloat(Stats.CurrentHP * Stats.MaxHP / MaxHP), 1.f, Stats.MaxHP);
+    if (Stats.Intelligence != Intelligence) Stats.MaxMP = FMath::Clamp(Stats.MaxMP + RunRecoveryRules::GetMaxMPValue(Stats.Intelligence) - RunRecoveryRules::GetMaxMPValue(Intelligence), 0, UnitDataRules::MaxMPValue);
+    Stats.CurrentMP = FMath::Min(Stats.CurrentMP, Stats.MaxMP);
+    if (!UnitDataRules::IsValidMaxHP(Stats.MaxHP) || !UnitDataRules::IsValidSpeed(Stats.Speed))
+    {
+        OutError = NSLOCTEXT("SnapshotLoadout", "StatLimits", "상대 장비 적용 후 능력치가 허용 범위를 벗어났습니다.");
+        return false;
+    }
+    OutError = FText::GetEmpty();
+    return true;
+}
+
 bool SnapshotLoadout::Resolve(const FPartySnapshotMember& Member, const TArray<TObjectPtr<USkillDefinitionDataAsset>>& InnateSkills, FSnapshotResolvedBuild& OutBuild, FText& OutError, FSnapshotItemCatalog* SharedCatalog, bool bLoadMeshes)
 {
     OutBuild = FSnapshotResolvedBuild();
     OutBuild.Stats = Member.Stats;
     OutBuild.Skills = InnateSkills;
-    if (Member.EquipmentIds.IsEmpty())
-    {
-        OutError = FText::GetEmpty();
-        return true;
-    }
+    if (Member.EquipmentIds.IsEmpty()) return ApplyTownEffects(Member.TownEffects, OutBuild.Stats, OutError);
     FSnapshotItemCatalog OwnCatalog;
     const TArray<FRunItemDefinition>* Catalog = (SharedCatalog ? SharedCatalog : &OwnCatalog)->Get(OutError);
     if (!Catalog) return false;
@@ -179,11 +195,5 @@ bool SnapshotLoadout::Resolve(const FPartySnapshotMember& Member, const TArray<T
     Stats.Intelligence = FMath::Max(0.f, Member.Stats.Intelligence + Total.Intelligence);
     Stats.MaxMP = FMath::Clamp(RunRecoveryRules::GetMaxMPValue(Stats.Intelligence) + Total.MaxMP, 0, UnitDataRules::MaxMPValue);
     Stats.CurrentMP = Stats.MaxMP;
-    if (!UnitDataRules::IsValidMaxHP(Stats.MaxHP) || !UnitDataRules::IsValidSpeed(Stats.Speed))
-    {
-        OutError = NSLOCTEXT("SnapshotLoadout", "StatLimits", "상대 장비 적용 후 능력치가 허용 범위를 벗어났습니다.");
-        return false;
-    }
-    OutError = FText::GetEmpty();
-    return true;
+    return ApplyTownEffects(Member.TownEffects, Stats, OutError);
 }

@@ -986,6 +986,7 @@ void ACombatRoundCoordinator::ResetAutoBattleRuntime()
     ChillStacks.Reset();
     ChillStacks.SetNum(View.Units.Num());
     ApplyOpeningPassives();
+    StartTownEffects();
     LastAttackerUnitId.Init(INDEX_NONE, View.Units.Num());
     AutoChoiceMemory.Init(FCombatAutoChoiceMemory(), View.Units.Num());
     NextStatusDamageTime = StatusDamageIntervalSeconds;
@@ -1068,6 +1069,7 @@ float ACombatRoundCoordinator::GetChargeGauge(int32 Index, const FCombatRoundSki
     if (Passive
         && Passive->AttackCount > 0
         && Passive->Has("Clock")) Seconds += Passive->AttackCount % 2 == 1 ? -1.f : 0.5f;
+    if (TownRules.IsValidIndex(Index)) Seconds *= TownRules[Index].ChargeScale;
     return FMath::Max(0.1f, Seconds) * (1.f - (Passive ? Passive->ChargeCredit : 0.f)) * CombatRoundRules::ChargeGaugePerSecond;
 }
 
@@ -1137,9 +1139,21 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
     // so the AI falls back to the unarmed strike (Skill.AI.Fallback) instead.
     // 자동 전투는 가방 소모품을 쓰지 않습니다. MP·탄약이 부족한 스킬은 검증에서 빠지므로 AI는 대신 타격(Skill.AI.Fallback)을 씁니다.
     float SupportStep = 0.f;
-    const auto IsLegal = [this, &State, &SupportStep](const FCombatRoundCommand& Command)
+    int32 ForcedTarget = INDEX_NONE;
+    const bool bNoRepeat = TownRules.IsValidIndex(Index) && TownRules[Index].bNoRepeat;
+    const auto IsLegal = [this, &State, &SupportStep, &ForcedTarget, &Entry, Index, bNoRepeat](const FCombatRoundCommand& Command)
     {
         const FCombatRoundSkill* Skill = FindSkill(Command.SkillId, Command.UnitId);
+        // The basic attack stays repeatable, so a unit with one skill alternates with it.
+        // 기본 공격은 연속으로 쓸 수 있어 스킬이 하나뿐인 유닛은 기본 공격과 번갈아 씁니다.
+        if (Skill && bNoRepeat
+            && Command.SkillId == LastTownSkill[Index]
+            && !Skill->EffectTags.HasTag(ProjectACombatTags::Skill_AI_Fallback)) return false;
+        if (ForcedTarget != INDEX_NONE && Command.TargetUnitId != ForcedTarget)
+        {
+            const int32 Other = FindUnitIndex(Command.TargetUnitId);
+            if (Other != INDEX_NONE && View.Units[Other].bEnemy != Entry.bEnemy) return false;
+        }
         FText Error;
         return Skill
             && !RunRecoveryRules::IsConsumable(*Skill)
@@ -1177,14 +1191,15 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
             && Passive.Ready(Passive.Motion, SimulationTime)) SupportStep = RunItemPassives::Find(Passive.Motion)->RangeCm;
     }
     bool bWaiting = false;
-    FCombatRoundCommand Command = CombatAIPlanning::ChooseAutoCommand(View, State, Index, Context, IsLegal, bWaiting);
+    const auto Choose = [&]() { return CombatAIPlanning::ChooseAutoCommand(View, State, Index, Context, IsLegal, bWaiting); };
+    FCombatRoundCommand Command = ChooseTownCommand(Index, Choose, bWaiting, ForcedTarget);
     if (SupportStep > 0.f && !Command.SkillId.IsNone())
     {
         SupportStep = 0.f;
         if (!IsLegal(Command))
         {
             if (TryEquipmentMove(Index, &Command)) return;
-            Command = CombatAIPlanning::ChooseAutoCommand(View, State, Index, Context, IsLegal, bWaiting);
+            Command = Choose();
         }
     }
     const FCombatRoundSkill* Skill = Command.SkillId.IsNone() ? nullptr : FindSkill(Command.SkillId, Command.UnitId);
@@ -1195,6 +1210,7 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
     }
     if (TryEquipmentMove(Index, &Command)) return;
     Entry.Command = Command;
+    if (LastTownSkill.IsValidIndex(Index)) LastTownSkill[Index] = Command.SkillId;
     // Read the gauge this use spends before the cast passives change the next charge.
     // 시전 패시브가 다음 충전을 바꾸기 전에 이번 사용이 소모하는 게이지를 읽습니다.
     const float SpentGauge = GetChargeGauge(Index, *Skill);
@@ -1344,6 +1360,7 @@ void ACombatRoundCoordinator::AdvanceSimulation(float StepSeconds)
     {
         AdvanceAutoStatusPulse();
         AdvanceExhaustion();
+        AdvanceTownEffects();
         for (int32 Index = 0; Index < View.Units.Num(); ++Index) UpdateEquipment(Index, StepSeconds);
         AdvanceSkillCharges();
         for (int32 Index = 0; Index < View.Units.Num(); ++Index) TryStartAutoAction(Index);
@@ -1375,6 +1392,7 @@ bool ACombatRoundCoordinator::MoveUnitToward(int32 Index, FVector Destination, f
     {
         Speed *= Passive->SpeedScale(SimulationTime);
         if (Passive->Extra.SlowedUntil > SimulationTime) Speed *= 1.f - Passive->Extra.SlowFraction;
+        if (TownRules.IsValidIndex(Index)) Speed *= TownRules[Index].SpeedScale(SimulationTime);
     }
     // Sweep the last centimeters up to the exact equipment destination so an assist reaches the casting boundary.
     // 왕진이 시전 경계에 도달하도록 장비 이동의 마지막 잔여 거리도 목적지까지 충돌 검사하며 이동합니다.

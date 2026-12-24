@@ -26,6 +26,7 @@
 #include "ProjectA.h"
 #include "UI/Gameplay/InventoryWidget.h"
 #include "UI/Gameplay/TownInnWidget.h"
+#include "UI/Gameplay/TownEncounterWidget.h"
 #include "UI/MainMenu/OptionsWidget.h"
 #include "Widgets/CommonActivatableWidgetContainer.h"
 #include "Game/Development/DevelopmentCoopLobby.h"
@@ -95,11 +96,11 @@ void UGameplayRootWidget::HandleUtilityWidgetChanged(UCommonActivatableWidget* A
 
 void UGameplayRootWidget::RefreshUtility()
 {
-    if (UTownInnWidget* Inn = UtilityLayer ? Cast<UTownInnWidget>(UtilityLayer->GetActiveWidget()) : nullptr)
+    if (UTownServiceWidget* Service = UtilityLayer ? Cast<UTownServiceWidget>(UtilityLayer->GetActiveWidget()) : nullptr)
     {
         if (bFlowTransition || CurrentView.Phase != ERunPhase::EncounterChoice
-            || !CurrentView.EncounterProgress.IsTownVisit()) Inn->DeactivateWidget();
-        else Inn->RefreshInn(CurrentView);
+            || !CurrentView.EncounterProgress.IsTownVisit()) Service->DeactivateWidget();
+        else Service->RefreshService(CurrentView);
         return;
     }
     UInventoryWidget* Inventory = UtilityLayer ? Cast<UInventoryWidget>(UtilityLayer->GetActiveWidget()) : nullptr;
@@ -128,6 +129,9 @@ void UGameplayRootWidget::RefreshGold()
     {
         GoldText->SetText(FText::Format(FText::FromString(TEXT("보유 골드  {0}G")), Member->Gold));
         UGoldInterestTooltipWidget::Refresh(GoldText, CurrentView, Member);
+        // The golden blessing tints the panel, so its uncapped interest is visible at a glance.
+        // 황금의 축복을 받으면 한도 없는 이자를 바로 알아보도록 골드 패널을 금빛으로 표시합니다.
+        GoldPanel->SetBrushColor(RunTownEffects::Combine(Member->TownGrowth.Effects).bUncappedInterest ? FLinearColor(1.f, 0.72f, 0.2f) : FLinearColor::White);
     }
     RunProgressText->SetVisibility(bShowProgress ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
     if (bShowProgress)
@@ -141,27 +145,30 @@ void UGameplayRootWidget::RefreshGold()
     }
 }
 
-bool UGameplayRootWidget::OpenTownInn()
+bool UGameplayRootWidget::OpenTownService()
 {
     if (!UtilityLayer || UtilityLayer->GetActiveWidget()
         || bFlowTransition || CurrentView.Phase != ERunPhase::EncounterChoice
         || !CurrentView.EncounterProgress.IsTownVisit()) return false;
-    UClass* InnClass = LoadClass<UTownInnWidget>(nullptr, TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_TownInnWidget.WBP_TownInnWidget_C"));
-    if (!InnClass)
+    const auto* Controller = GetOwningPlayer<AGameplayPlayerController>();
+    const bool bEncounter = Controller && Controller->IsVisitingTownEncounter();
+    const TCHAR* Path = bEncounter ? TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_TownEncounterWidget.WBP_TownEncounterWidget_C") : TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_TownInnWidget.WBP_TownInnWidget_C");
+    UClass* ServiceClass = LoadClass<UTownServiceWidget>(nullptr, Path);
+    if (!ServiceClass)
     {
-        UE_LOG(LogProjectA, Warning, TEXT("여관 화면을 불러오지 못했습니다."));
+        UE_LOG(LogProjectA, Warning, TEXT("마을 시설 화면을 불러오지 못했습니다. %s"), Path);
         return false;
     }
     UtilityLayer->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-    UTownInnWidget* Inn = UtilityLayer->AddWidget<UTownInnWidget>(InnClass);
-    return Inn && Inn->IsActivated();
+    UTownServiceWidget* Service = UtilityLayer->AddWidget<UTownServiceWidget>(ServiceClass);
+    return Service && Service->IsActivated();
 }
 
 void UGameplayRootWidget::ToggleInventory()
 {
     if (!UtilityLayer || bFlowTransition || !bHasDisplayedPhase || DisplayedPhase == ERunPhase::None || (DevelopmentWidget && DevelopmentWidget->IsActivated())) return;
     UCommonActivatableWidget* Active = UtilityLayer->GetActiveWidget();
-    if (Cast<UOptionsWidget>(Active) || Cast<UTownInnWidget>(Active)) return;
+    if (Cast<UOptionsWidget>(Active) || Cast<UTownServiceWidget>(Active)) return;
     if (DisplayedPhase == ERunPhase::Shop && RunEncounterWidget)
     {
         if (UInventoryWidget* Inventory = Cast<UInventoryWidget>(Active)) Inventory->DeactivateWidget();
@@ -188,9 +195,9 @@ void UGameplayRootWidget::ToggleInventory()
 void UGameplayRootWidget::ToggleSettings()
 {
     if (!UtilityLayer) return;
-    if (UTownInnWidget* Inn = Cast<UTownInnWidget>(UtilityLayer->GetActiveWidget()))
+    if (UTownServiceWidget* Service = Cast<UTownServiceWidget>(UtilityLayer->GetActiveWidget()))
     {
-        Inn->DeactivateWidget();
+        Service->DeactivateWidget();
         return;
     }
     if (auto* Controller = GetOwningPlayer<AGameplayPlayerController>(); Controller && Controller->IsVisitingTownInn())
@@ -451,9 +458,9 @@ void UGameplayRootWidget::RefreshFlowView(const FGameplayViewState& View, bool b
         ResultWidget->RefreshResult(View);
     }
     const bool bShowInn = bAtInn && !bFlowTransition;
-    if (bShowInn && !Cast<UTownInnWidget>(UtilityLayer->GetActiveWidget()))
+    if (bShowInn && !Cast<UTownServiceWidget>(UtilityLayer->GetActiveWidget()))
     {
-        if (!OpenTownInn()) Controller->CloseTownInn();
+        if (!OpenTownService()) Controller->CloseTownInn();
     }
     else RefreshUtility();
     RefreshGold();

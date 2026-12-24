@@ -46,7 +46,7 @@ void UInventoryWidget::RefreshDetails(const FRunPartyMember& Member, const FRunP
 
     // Use standard melee movement and only the permanent equipment bonus between battles.
     // 기본 근접 이동속도에 장비의 상시 보너스만 반영합니다.
-    const float SpeedBonus = FMath::Clamp(Passives.BaseSpeed, 0.f, 0.5f);
+    const float SpeedBonus = (1.f + FMath::Clamp(Passives.BaseSpeed, 0.f, 0.5f)) * (1.f + RunTownEffects::Combine(Member.TownGrowth.Effects).MoveSpeed) - 1.f;
     const float Speed = CombatRoundRules::AttackMoveSpeed(FCombatRoundSkill{}, Profile.Agility) * (1.f + SpeedBonus);
     const FNumberFormattingOptions SpeedFormat = FNumberFormattingOptions().SetMaximumFractionalDigits(2);
     DetailMoveSpeed->SetText(FText::Format(FText::FromString(TEXT("{0} (+{1})")), FText::AsNumber(Speed, &SpeedFormat), FText::AsPercent(SpeedBonus)));

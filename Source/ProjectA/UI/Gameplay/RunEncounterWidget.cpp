@@ -543,8 +543,9 @@ void URunEncounterWidget::RefreshSkillRecovery(const FRunSkillShopState& Shop, c
 
 void URunEncounterWidget::RefreshReroll(const FGameplayViewState& View, const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer, bool bItemShop)
 {
-    const int32 Price = bItemShop ? View.ItemShopState.RerollPrice : View.SkillShopState.RerollPrice;
-    const bool bEligible = bItemShop ? View.bCanRerollItemShop : !View.SkillShopState.Offers.IsEmpty() && Price < MAX_int32;
+    const int32 BasePrice = bItemShop ? View.ItemShopState.RerollPrice : View.SkillShopState.RerollPrice;
+    const int32 Price = RunTownEffects::RerollPrice(Buyer, BasePrice);
+    const bool bEligible = bItemShop ? View.bCanRerollItemShop : !View.SkillShopState.Offers.IsEmpty() && BasePrice < MAX_int32;
     const bool bAvailable = bEligible && HasShopRevision(ShopRevision);
     const FShopAction Action = ResolveShopAction(Controller, Buyer, Price, bAvailable ? nullptr : TEXT("이용 불가"));
     const FName OfferId = bItemShop ? FRunItemShopState::GetRerollOfferId() : FRunSkillShopState::GetRerollOfferId();
@@ -661,7 +662,11 @@ void URunEncounterWidget::RefreshTownLabels(const FGameplayViewState& View, bool
         else if (Index == QuestIndex) Name->SetText(FText::FromString(TEXT("퀘스트 · 몬스터 토벌")));
         else if (Index == InnIndex) Name->SetText(FText::FromString(RunTownServices::IsHotSpring(View.EncounterProgress.TownTag) ? TEXT("온천") : TEXT("여관")));
         else if (Index == ChiefIndex) Name->SetText(FText::FromString(TEXT("촌장")));
-        else Name->SetText(EncounterName(View.EncounterProgress.Offers[Index]));
+        else
+        {
+            const RunTownEncounters::FEncounter* Encounter = RunTownEncounters::FindAt(View.EncounterProgress.TownTag, View.EncounterProgress.Offers[Index]);
+            Name->SetText(Encounter ? Encounter->Name : EncounterName(View.EncounterProgress.Offers[Index]));
+        }
     }
     // Keep the fallback buttons only when the corresponding world actors are missing.
     // 마을에 해당 액터가 없을 때만 대체 버튼을 표시합니다.

@@ -185,6 +185,7 @@ private:
         TWeakObjectPtr<UClass> ModelClass;
         FCharacterAppearanceSelection Appearance;
         int32 EquipmentRevision = 0;
+        FGameplayTagContainer TownEffects;
         bool operator==(const FPortraitKey&) const = default;
     };
     FPortraitKey DisplayedPortrait;

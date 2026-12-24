@@ -9,6 +9,7 @@ class UTexture2D;
 class UTextureRenderTarget2D;
 struct FCharacterAppearanceSelection;
 struct FRunEquipmentVisual;
+struct FGameplayTagContainer;
 struct FRunPartyMember;
 
 // Share the authored stage between the party inventory and the PvP lineup, without borrowing live combat actors.
@@ -16,7 +17,7 @@ struct FRunPartyMember;
 struct FSnapshotPortraitSession
 {
     static TSharedPtr<FSnapshotPortraitSession> Create(int32 Count);
-    AUnitBase* Pose(TSubclassOf<AUnitBase> Class, const FCharacterAppearanceSelection& Appearance, bool bHasLoadout, const TArray<FRunEquipmentVisual>& Visuals) const;
+    AUnitBase* Pose(TSubclassOf<AUnitBase> Class, const FCharacterAppearanceSelection& Appearance, bool bHasLoadout, const TArray<FRunEquipmentVisual>& Visuals, const FGameplayTagContainer& TownEffects) const;
     AUnitBase* PoseMember(TSubclassOf<AUnitBase> Class, const FRunPartyMember& Member, FText& Error) const;
     UTextureRenderTarget2D* AddModel(int32 Index, AUnitBase& Model, FIntPoint Size, bool bFullBody = false);
     bool Photograph(int32 Index, UTextureRenderTarget2D* Target) const;

@@ -28,14 +28,28 @@ void UGoldInterestTooltipWidget::Refresh(UWidget* Target, const FGameplayViewSta
         if (!Tooltip) return;
         Target->SetToolTip(Tooltip);
     }
-    Tooltip->ShowBalance(Member->Gold);
+    Tooltip->ShowBalance(*Member);
 }
 
-void UGoldInterestTooltipWidget::ShowBalance(int32 Gold)
+void UGoldInterestTooltipWidget::ShowBalance(const FRunPartyMember& Member)
 {
-    if (DisplayedGold == Gold) return;
+    const int32 Gold = Member.Gold;
+    const int32 Interest = RunTownEffects::GoldInterest(Member);
+    if (DisplayedGold == Gold && DisplayedInterest == Interest) return;
     DisplayedGold = Gold;
-    const int32 Interest = RunTownServices::GoldInterest(Gold);
+    DisplayedInterest = Interest;
+    const RunTownEffects::FRule Effect = RunTownEffects::Combine(Member.TownGrowth.Effects);
+    if (Effect.bUncappedInterest)
+    {
+        const int32 PerStep = FMath::RoundToInt32(Effect.InterestScale);
+        const int32 Missing = RunTownServices::GoldPerInterest - Gold % RunTownServices::GoldPerInterest;
+        BalanceText->SetText(FText::Format(FText::FromString(TEXT("보유 골드  {0}G")), Gold));
+        InterestText->SetText(FText::Format(FText::FromString(TEXT("다음 마을 예상 이자  +{0}G")), Interest));
+        RuleText->SetText(FText::Format(FText::FromString(TEXT("황금의 축복 · 다음 마을에 도착하면\n보유 골드 {0}G당 {1}G를 받습니다. (한도 없음)")), RunTownServices::GoldPerInterest, PerStep));
+        SpendingText->SetText(FText::Format(FText::FromString(TEXT("{0}G까지 써도 현재 이자가 유지됩니다.")), Gold % RunTownServices::GoldPerInterest));
+        NextInterestText->SetText(FText::Format(FText::FromString(TEXT("{0}G 더 모으면 이자가 {1}G로 늘어납니다.")), Missing, Interest + PerStep));
+        return;
+    }
     const int32 Step = RunTownServices::GoldPerInterest;
     const int32 Cap = RunTownServices::MaxInterest;
     const int32 Spendable = Gold - Interest * Step;

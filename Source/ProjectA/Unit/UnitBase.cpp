@@ -24,6 +24,7 @@
 #include "Grid/Combat/CombatGridTile.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "GAS/CombatGameplayTags.h"
+#include "Game/Run/RunTownEffects.h"
 #include "Controller/UnitAIController.h"
 #include "AbilitySystemComponent.h"
 #include "Net/UnrealNetwork.h"
@@ -116,6 +117,7 @@ void AUnitBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
     DOREPLIFETIME(AUnitBase, Team);
     DOREPLIFETIME(AUnitBase, UnitIndex);
     DOREPLIFETIME(AUnitBase, RuntimeCharacterName);
+    DOREPLIFETIME(AUnitBase, TownEffects);
     DOREPLIFETIME(AUnitBase, bIsDead);
     DOREPLIFETIME(AUnitBase, DeathImpulse);
     DOREPLIFETIME(AUnitBase, CurrentTile);
@@ -129,6 +131,24 @@ void AUnitBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
 void AUnitBase::SetRoundMovementVelocity(const FVector& InVelocity)
 {
     if (UUnitCharacterMovementComponent* Movement = Cast<UUnitCharacterMovementComponent>(GetCharacterMovement())) Movement->SetRoundMovementVelocity(IsUnitAlive() ? InVelocity : FVector::ZeroVector);
+}
+
+void AUnitBase::SetTownEffects(const FGameplayTagContainer& Effects)
+{
+    if (!HasAuthority()) return;
+    TownEffects = Effects;
+    // Keep the feet on the ground when the capsule changes size.
+    // 캡슐 크기가 바뀌어도 발이 지면에 닿도록 높이를 맞춥니다.
+    const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+    OnRep_TownEffects();
+    AddActorWorldOffset(FVector(0.0, 0.0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - HalfHeight));
+    ForceNetUpdate();
+}
+
+void AUnitBase::OnRep_TownEffects()
+{
+    const float Size = RunTownEffects::Combine(TownEffects).SizeScale;
+    if (Size != 1.f) SetActorScale3D(FVector(Size));
 }
 
 void AUnitBase::OnRep_EquippedSkills()

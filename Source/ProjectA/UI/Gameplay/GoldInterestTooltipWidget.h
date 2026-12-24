@@ -17,8 +17,9 @@ public:
     static void Refresh(UWidget* Target, const FGameplayViewState& View, const FRunPartyMember* Member);
 
 private:
-    void ShowBalance(int32 Gold);
+    void ShowBalance(const FRunPartyMember& Member);
     int32 DisplayedGold = INDEX_NONE;
+    int32 DisplayedInterest = INDEX_NONE;
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UTextBlock> BalanceText;

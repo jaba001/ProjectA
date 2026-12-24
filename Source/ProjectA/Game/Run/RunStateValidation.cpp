@@ -15,6 +15,7 @@
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Game/Run/RunTownServices.h"
+#include "Game/Run/RunTownEncounters.h"
 #include "Combat/Checkpoint/CombatCheckpointLibrary.h"
 #include "Combat/Round/CombatRoundTypes.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
@@ -523,7 +524,7 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
     const FRunProgressView Progress{Save->Nodes, Save->CompletedNodes, Save->CurrentNode, Save->CurrentEncounter, Save->Phase, Save->Result};
     if (!RunProgressRules::ValidateNodes(Route, Progress) || !RunProgressRules::ValidateEncounterProgress(Route, Progress, Save->EncounterProgress)) return false;
     if (!UTargetRunDefinitionDataAsset::Validate(Save->TargetRun, Progress, Save->EncounterProgress, OutError)) return false;
-    if (!RunTownServices::Validate(*Save, OutError)) return false;
+    if (!RunTownServices::Validate(*Save, OutError) || !RunTownEncounters::Validate(*Save, OutError)) return false;
     if (Save->WeaponSkillAcquisitionVersion < 0
         || Save->WeaponSkillAcquisitionVersion > 1
         || (Save->WeaponSkillAcquisitionVersion == 1

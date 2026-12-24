@@ -99,10 +99,11 @@ void UWheatShopWidget::RefreshShop(const FGameplayViewState& View, bool bAllowRu
     ShopRevision = Shop.Revision;
     LeaveButton->SetIsEnabled(bCanLeave);
     LeaveButton->SetToolTipText(bCanLeave ? FText::GetEmpty() : FText::FromString(TEXT("방장이 마을로 돌아갈 수 있습니다.")));
-    RerollPrice->SetText(FText::AsNumber(Shop.RerollPrice));
+    const int32 PersonalReroll = RunTownEffects::RerollPrice(Member, Shop.RerollPrice);
+    RerollPrice->SetText(FText::AsNumber(PersonalReroll));
     RerollButton->SetIsEnabled(View.bCanRerollItemShop && BuyerId.IsValid()
         && Shop.SchemaVersion == 1 && Shop.RerollPrice > 0
-        && Balance >= Shop.RerollPrice && !bPending);
+        && Balance >= PersonalReroll && !bPending);
     RerollButton->SetToolTipText(FText::FromString(TEXT("골드를 사용해 상품을 다시 뽑습니다. 같은 상품이 나올 수 있습니다.\n리롤할 때마다 이 상점의 리롤 비용만 1G씩 오릅니다.")));
 
     // Keep the frozen offer IDs and revision, even when an unsupported item is hidden.

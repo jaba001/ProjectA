@@ -1,26 +1,13 @@
 #include "UI/Gameplay/TownInnWidget.h"
 #include "UI/Gameplay/GoldInterestTooltipWidget.h"
 
-#include "CommonInputModeTypes.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
 #include "Controller/GameplayPlayerController.h"
-#include "Engine/EngineBaseTypes.h"
 #include "Game/Run/RunTownServices.h"
 #include "ProjectA.h"
 #include "UI/Theme/DemonicUITheme.h"
-
-UTownInnWidget::UTownInnWidget()
-{
-    bIsBackHandler = true;
-    bIsModal = true;
-}
-
-TOptional<FUIInputConfig> UTownInnWidget::GetDesiredInputConfig() const
-{
-    return FUIInputConfig(ECommonInputMode::Menu, EMouseCaptureMode::NoCapture, false);
-}
 
 void UTownInnWidget::NativeOnInitialized()
 {
@@ -40,7 +27,6 @@ void UTownInnWidget::NativeOnDeactivated()
 {
     RestoreInn();
     Super::NativeOnDeactivated();
-    if (auto* Controller = GetOwningPlayer<AGameplayPlayerController>()) Controller->CloseTownInn();
 }
 
 UWidget* UTownInnWidget::NativeGetDesiredFocusTarget() const
@@ -48,7 +34,7 @@ UWidget* UTownInnWidget::NativeGetDesiredFocusTarget() const
     return Button_Leave;
 }
 
-void UTownInnWidget::RefreshInn(const FGameplayViewState& View)
+void UTownInnWidget::RefreshService(const FGameplayViewState& View)
 {
     const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
     const FGuid Id = Controller ? Controller->GetInventoryCharacterId(View) : FGuid();

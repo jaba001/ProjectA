@@ -16,6 +16,7 @@ class URunStateSubsystem;
 struct FRunEquipmentCommand;
 struct FRunBagItemCommand;
 struct FRunTownServiceCommand;
+struct FRunTownEncounterCommand;
 struct FRunBagItemNotice;
 struct FRunItemSaleCommand;
 struct FRunPartyMember;
@@ -47,6 +48,7 @@ public:
     bool SellItem(const FRunAccountId& AccountId, const FRunItemSaleCommand& Command, FText& OutError);
     bool ChangeBagItem(const FRunAccountId& AccountId, const FRunBagItemCommand& Command, TArray<FRunBagItemNotice>& OutNotices, FText& OutError);
     bool UseTownService(const FRunAccountId& AccountId, const FRunTownServiceCommand& Command, FText& OutError);
+    bool UseTownEncounter(const FRunAccountId& AccountId, const FRunTownEncounterCommand& Command, FText& OutError);
     bool SelectGoldReward(const FRunAccountId& AccountId, FGuid CharacterId, FName ExpectedNodeId, int32 ChoiceIndex, FText& OutError);
 
     // Rebuild units and ownership from a durable round planning boundary.

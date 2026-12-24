@@ -98,6 +98,11 @@ struct PROJECTA_API FPartySnapshotMember
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Snapshot")
     TArray<FGameplayTag> EquipmentSlots;
 
+    // Town effects of the member; their numbers, look and names come from the current effect table.
+    // 파티원이 가진 마을 효과이며 수치·모습·이름은 현재 효과 표에서 읽습니다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")
+    FGameplayTagContainer TownEffects;
+
     // Cosmetics are independent of equipment effects and use trusted catalog identifiers.
     // 외형은 장비 효과와 별개이며 신뢰된 목록의 식별자를 사용합니다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")

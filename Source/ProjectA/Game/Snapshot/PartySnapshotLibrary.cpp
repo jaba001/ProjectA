@@ -2,6 +2,7 @@
 #include "Game/Snapshot/PartySnapshotSaveGame.h"
 #include "Game/Run/RunContentMigration.h"
 #include "Game/Run/RunRecoveryTypes.h"
+#include "Game/Run/RunTownEffects.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/Parse.h"
 #include "Unit/UnitDataRules.h"
@@ -100,6 +101,12 @@ bool UPartySnapshotLibrary::ValidateSnapshot(const FPartySnapshot& Snapshot, FTe
         if (Member.FormationSlot < 0 || Member.FormationSlot > 3 || FormationSlots.Contains(Member.FormationSlot))
         {
             OutError = NSLOCTEXT("PartySnapshot", "Formation", "파티 배치는 중복 없이 0~3번 슬롯을 사용해야 합니다.");
+            return false;
+        }
+
+        if (!RunTownEffects::ValidateTags(Member.TownEffects))
+        {
+            OutError = FText::FromString(TEXT("파티원의 마을 효과가 올바르지 않습니다."));
             return false;
         }
 

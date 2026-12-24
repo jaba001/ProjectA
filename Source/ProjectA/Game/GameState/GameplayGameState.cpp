@@ -134,6 +134,13 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
                 Resource.bInnUsed = Run->GetTargetRunState().HasUsedInn(Member.CharacterId, Visit);
                 Resource.BathCount = Run->GetTargetRunState().BathCount(Member.CharacterId, Visit);
                 Resource.HotSpringStacks = Run->GetTargetRunState().HotSpringStacks(Member.CharacterId);
+                if (const RunTownEncounters::FEncounter* Encounter = View.EncounterProgress.IsTownVisit() ? RunTownEncounters::Find(View.EncounterProgress.TownTag) : nullptr)
+                {
+                    const FRunTownEncounterState& State = Run->GetTargetRunState().TownEncounter;
+                    Resource.EncounterUses = RunTownEncounters::GetUses(State, *Encounter, Member.CharacterId, Visit);
+                    const FRunTownEncounterGuest* Guest = State.Visit == Visit ? State.Guests.Find(Member.CharacterId) : nullptr;
+                    if (Guest) Resource.Encounter = *Guest;
+                }
                 FRunPartyPortraitView& Portrait = View.SnapshotPartyPortraits.AddDefaulted_GetRef();
                 Portrait.CharacterId = Member.CharacterId;
                 Portrait.CombatClass = Profession.CombatClass;

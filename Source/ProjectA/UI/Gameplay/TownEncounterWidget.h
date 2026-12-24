@@ -1,0 +1,164 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameplayTagContainer.h"
+#include "UI/Gameplay/TownServiceWidget.h"
+#include "TownEncounterWidget.generated.h"
+
+class UBorder;
+class UButton;
+class UTextBlock;
+class UTownEncounterOption;
+class UVerticalBox;
+class UWidget;
+struct FRunPartyMember;
+struct FRunShopBuyerView;
+struct FRunTownEncounterGuest;
+
+namespace RunTownEncounters
+{
+    struct FEncounter;
+    struct FOption;
+}
+
+UCLASS()
+class PROJECTA_API UTownEncounterWidget : public UTownServiceWidget
+{
+    GENERATED_BODY()
+
+public:
+    UTownEncounterWidget();
+    virtual void RefreshService(const FGameplayViewState& View) override;
+
+protected:
+    virtual void NativeOnInitialized() override;
+    virtual void NativeOnActivated() override;
+    virtual UWidget* NativeGetDesiredFocusTarget() const override;
+
+    // Row widget created for each option and party member.
+    // 선택지와 파티원마다 만드는 항목 위젯입니다.
+    UPROPERTY(EditDefaultsOnly, Category = "Encounter")
+    TSoftClassPtr<UTownEncounterOption> OptionClass;
+
+private:
+    void Refresh();
+    UTownEncounterOption* GetRow(int32 Index);
+    void PickOption(FName Id);
+    void PickTarget(FGuid Id);
+    void SetWager(int32 Amount);
+    void RefreshStats(const FGameplayViewState& View, const FRunPartyMember& Target, const RunTownEncounters::FOption* Option);
+    FText DescribeResult(const RunTownEncounters::FEncounter& Encounter, const FRunTownEncounterGuest& Guest) const;
+
+    FGameplayTag TownTag;
+    FName SelectedOption;
+    FGuid SelectedTarget;
+    int32 Wager = 1;
+    int32 Balanced = 0;
+    int32 DisplayedUses = 0;
+    bool bConfirming = false;
+
+    UFUNCTION()
+    void Use();
+
+    UFUNCTION()
+    void Leave();
+
+    UFUNCTION()
+    void WagerLess();
+
+    UFUNCTION()
+    void WagerMore();
+
+    UFUNCTION()
+    void WagerMinimum();
+
+    UFUNCTION()
+    void WagerHalf();
+
+    UFUNCTION()
+    void WagerAll();
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UBorder> EncounterPanel;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UBorder> GuestPanel;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> EncounterTitle;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> EncounterGuide;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> Balance;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> UsesText;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> GuestName;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> StatHealth;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> StatMana;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> StatStrength;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> StatAgility;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> StatIntelligence;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> StatEffects;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UVerticalBox> OptionList;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UWidget> WagerPanel;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> WagerAmount;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> Button_WagerLess;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> Button_WagerMore;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> Button_WagerMinimum;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> Button_WagerHalf;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> Button_WagerAll;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UBorder> DicePanel;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> DiceFace;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> EncounterResult;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> EncounterStatus;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> Button_Use;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> UseLabel;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> Button_Leave;
+};

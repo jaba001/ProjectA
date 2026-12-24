@@ -11,6 +11,7 @@
 #include "Combat/Round/CombatItemPassives.h"
 #include "Game/Development/CombatDebugSkillTiming.h"
 #include "Game/Run/RunPveDifficulty.h"
+#include "Game/Run/RunTownEffects.h"
 #include "Types/CombatResult.h"
 #include "CombatRoundCoordinator.generated.h"
 
@@ -99,6 +100,7 @@ public:
 private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FCombatKnockbackTest;
+    friend class FCombatTownEffectsTest;
     friend class FEquipmentStatusPowerHitTest;
     friend class FCombatEquipmentMovementTest;
     friend class FCombatAutoTacticsTest;
@@ -216,6 +218,16 @@ private:
     double GetCastElapsed(int32 Index) const;
     void AdvanceAutoStatusPulse();
     void AdvanceExhaustion();
+    // Town effects of each unit combined for this combat, with the stream their random choices use.
+    // 이번 전투에서 유닛마다 합산한 마을 효과와 무작위 선택에 쓰는 난수열입니다.
+    TArray<RunTownEffects::FRule> TownRules;
+    TArray<FName> LastTownSkill;
+    FRandomStream TownRandom;
+    int32 NextTownDrainSecond = 1;
+    void StartTownEffects();
+    void AdvanceTownEffects();
+    float ScaleTownDamage(int32 SourceIndex, int32 Index, float Power);
+    FCombatRoundCommand ChooseTownCommand(int32 Index, TFunctionRef<FCombatRoundCommand()> Choose, const bool& bWaiting, int32& OutForcedTarget);
     void AdvanceUnitStatusBoundary(FCombatRoundUnitView& Entry);
     // Expire timed chill and apply the current chill to the unit's speed at once.
     // 시간이 지난 냉각을 풀고 현재 냉각을 유닛 속도에 바로 반영합니다.

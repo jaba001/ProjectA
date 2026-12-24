@@ -69,6 +69,33 @@ void AGameplayPlayerController::ServerUseTownService_Implementation(const FRunTo
     }
 }
 
+void AGameplayPlayerController::RequestTownEncounter(FRunTownEncounterCommand Command)
+{
+    const FGameplayViewState View = GetCurrentViewState();
+    Command.CharacterId = GetInventoryCharacterId(View);
+    if (bTownServicePending || !CanInteractInTown(View)
+        || !CanChangeEquipment(View, Command.CharacterId)) return;
+    Command.TownTag = View.EncounterProgress.TownTag;
+    Command.Visit = RunTownServices::VisitNumber(View.CompletedNodes.Num());
+    bTownServicePending = true;
+    RefreshGameplayFlow();
+    ServerUseTownEncounter(Command);
+}
+
+void AGameplayPlayerController::ServerUseTownEncounter_Implementation(const FRunTownEncounterCommand& Command)
+{
+    const AGameplayGameModeBase* Mode = GetWorld()->GetAuthGameMode<AGameplayGameModeBase>();
+    AEncounterManager* Manager = Mode ? Mode->GetEncounterManager() : nullptr;
+    FRunAccountId Account;
+    FText Error = FText::FromString(TEXT("지금은 마을 시설을 이용할 수 없습니다."));
+    // The open screen shows the result itself, so only a refusal needs a notice.
+    // 결과는 열린 화면에 표시하므로 거절된 경우에만 알림을 띄웁니다.
+    const bool bUsed = Manager && !IsDevelopmentLobbyBlockingRunCommands()
+        && Mode->ResolveRunParticipant(this, Account)
+        && Manager->UseTownEncounter(Account, Command, Error);
+    ClientTownServiceResult(bUsed ? FText::GetEmpty() : Error, true);
+}
+
 void AGameplayPlayerController::ClientTownServiceResult_Implementation(const FText& Message, bool bRequested)
 {
     if (bRequested) bTownServicePending = false;

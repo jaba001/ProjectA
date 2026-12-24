@@ -5,6 +5,7 @@
 #include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Run/RunBagItemTypes.h"
 #include "Game/Run/RunTownServices.h"
+#include "Game/Run/RunTownEncounters.h"
 #include "Game/Run/RunEquipmentTypes.h"
 #include "Game/Run/RunItemSaleTypes.h"
 #include "Game/Run/RunTypes.h"
@@ -111,8 +112,12 @@ public:
     ATownBuilding* FindTownQuestGiver(FGameplayTag TownTag) const;
     ATownBuilding* FindTownService(FGameplayTag TownTag, bool bInn) const;
     bool IsVisitingTownInn() const { return VisitedInn.IsValid(); }
+    bool IsVisitingTownEncounter() const;
     void CloseTownInn();
     void RequestTownService(ETownService Service, int32 ExpectedBathCount = 0);
+    // Fill in the visitor and the visit here; the widget only chooses the option, target and wager.
+    // 방문자와 방문 정보는 여기서 채우며 화면은 선택지·대상·거는 금액만 정합니다.
+    void RequestTownEncounter(FRunTownEncounterCommand Command);
     bool IsTownServicePending() const { return bTownServicePending; }
 
 protected:
@@ -182,6 +187,9 @@ private:
 
     UFUNCTION(Server, Reliable)
     void ServerUseTownService(const FRunTownServiceCommand& Command);
+
+    UFUNCTION(Server, Reliable)
+    void ServerUseTownEncounter(const FRunTownEncounterCommand& Command);
 
     UFUNCTION(Client, Reliable)
     void ClientTownServiceResult(const FText& Message, bool bRequested);

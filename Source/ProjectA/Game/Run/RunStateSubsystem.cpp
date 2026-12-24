@@ -19,6 +19,7 @@
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunTownServices.h"
+#include "Game/Run/RunTownEncounters.h"
 #include "Combat/Checkpoint/CombatCheckpointLibrary.h"
 #include "Game/Snapshot/PartySnapshotLibrary.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
@@ -1290,6 +1291,7 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
     const FName PickedDifficulty = bChoseDifficulty ? Difficulty.SelectedTags.Last().GetTagName() : NAME_None;
     const TArray<FName> OfferedDifficulties = bChoseDifficulty ? RunChoiceLog::DifficultyChoices(Difficulty, Save->TargetRun.IsTownRun()) : TArray<FName>();
     RunChoiceLog::Add(*Save, ERunChoiceKind::Combat, CurrentEncounterId, FGuid(), PickedDifficulty, OfferedDifficulties, 0, CombatOutcome);
+    for (FRunPartyMember& Member : Save->Party) Member.TownGrowth.OpeningPoison = 0;
     // Consume the bonus only with a committed combat result. A skipped quest keeps it for the snapshot battle.
     // 전투 결과를 저장할 때만 중첩을 소모합니다. 퀘스트를 건너뛰면 다음 스냅샷 전투까지 유지합니다.
     if (!Save->TargetRun.HotSpringGuests.IsEmpty())
@@ -1368,7 +1370,7 @@ bool URunStateSubsystem::SelectGoldReward(const FRunAccountId& AccountId, FGuid 
     OutError = NSLOCTEXT("RunGoldReward", "AlreadyClaimed", "이 캐릭터는 전투 보상을 이미 받았습니다.");
     if (GoldRewardState.Claims.ContainsByPredicate([CharacterId](const FRunGoldRewardClaim& Claim) { return Claim.CharacterId == CharacterId; })) return false;
     const FRunPartyMember* Member = PartyMembers.FindByPredicate([CharacterId](const FRunPartyMember& Candidate) { return Candidate.CharacterId == CharacterId; });
-    const int32 Amount = bItemReward ? GoldRewardState.BonusGold : GoldRewardState.GoldChoices[ChoiceIndex];
+    const int32 Amount = RunTownEffects::RewardGold(Member, bItemReward ? GoldRewardState.BonusGold : GoldRewardState.GoldChoices[ChoiceIndex]);
     OutError = NSLOCTEXT("RunGoldReward", "GoldOverflow", "보유 골드가 최대값을 초과하여 보상을 받을 수 없습니다.");
     if (!Member || Member->Gold < 0 || Amount <= 0 || Member->Gold > MAX_int32 - Amount) return false;
     // Persist the selected copy, common bonus and receipt together before exposing the completed choice.
@@ -1428,7 +1430,7 @@ bool URunStateSubsystem::ContinueRun()
             // Refill on every arrival, including a return to the same town after a quest. Only a new town pays interest.
             // 퀘스트 후 같은 마을에 돌아올 때도 모든 화살통을 보충하고, 이자는 다음 마을에서만 지급합니다.
             RunEquipmentRules::RefillQuivers(Member);
-            if (Save->CompletedNodes.Num() % 2 == 0) Member.Gold += RunTownServices::GoldInterest(Member.Gold);
+            if (Save->CompletedNodes.Num() % 2 == 0) Member.Gold += RunTownEffects::GoldInterest(Member);
             if (bHasSurvivor && Member.CurrentHP == 0.f) Member.CurrentHP = 1.f;
         }
     }
@@ -1440,6 +1442,9 @@ bool URunStateSubsystem::SelectRunEncounter(FName EncounterId)
     if (!CanMutateManagedRun() || bManagedResumePending || Phase != ERunPhase::EncounterChoice || EncounterProgress.bCompleted || !EncounterProgress.SelectedEncounterId.IsNone()) return false;
     const FRunEncounterOffer* Offer = EncounterProgress.Offers.FindByPredicate([EncounterId](const FRunEncounterOffer& Candidate) { return Candidate.EncounterId == EncounterId; });
     if (!Offer || !(IsTargetRun() ? Offer->IsSupportedEncounter() : Offer->IsSupportedShop())) return false;
+    // This building hosts the town's special encounter instead of the potion shop.
+    // 이 건물은 물약 상점 대신 마을의 특수 인카운터를 운영합니다.
+    if (EncounterProgress.IsTownVisit() && RunTownEncounters::FindAt(EncounterProgress.TownTag, *Offer)) return false;
     TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
     Save->EncounterProgress.SelectedEncounterId = EncounterId;
     Save->Phase = ERunPhase::Shop;

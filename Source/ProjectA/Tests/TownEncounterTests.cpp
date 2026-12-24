@@ -1,0 +1,426 @@
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Misc/AutomationTest.h"
+#include "Combat/Round/CombatRoundTypes.h"
+#include "DataAsset/PartyDefinitionDataAsset.h"
+#include "DataAsset/TargetRunDefinitionDataAsset.h"
+#include "Engine/GameInstance.h"
+#include "Game/Run/RunCheckpointStorage.h"
+#include "Game/Run/RunItemShopCatalog.h"
+#include "Game/Run/RunPveDifficulty.h"
+#include "Game/Run/RunRecoveryTypes.h"
+#include "Game/Run/RunSaveGame.h"
+#include "Game/Run/RunStateSubsystem.h"
+#include "Game/Run/RunTownEffects.h"
+#include "Game/Run/RunTownEncounters.h"
+#include "Game/Run/RunTownLayout.h"
+#include "Game/Run/RunTownServices.h"
+#include "Game/Snapshot/SnapshotLoadout.h"
+#include "Kismet/GameplayStatics.h"
+#include "Tests/RunRewardTestHelpers.h"
+#include "UObject/StrongObjectPtr.h"
+
+namespace
+{
+    struct FTownEncounterFixture
+    {
+        TStrongObjectPtr<UGameInstance> Instance{NewObject<UGameInstance>()};
+        TStrongObjectPtr<URunStateSubsystem> Run{NewObject<URunStateSubsystem>(Instance.Get())};
+        FString Slot = TEXT("TownEncounter_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+        FText Error;
+
+        ~FTownEncounterFixture()
+        {
+            UGameplayStatics::DeleteGameInSlot(Slot, 0);
+        }
+
+        bool Edit(TFunctionRef<bool(URunSaveGame&)> Change)
+        {
+            TStrongObjectPtr<URunSaveGame> Save(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Slot, Error)));
+            return Save && Change(*Save) && FRunCheckpointStorage::Save(Save.Get(), Slot, Error) && Run->LoadStandaloneCheckpoint(Error);
+        }
+
+        bool WinNextCombat()
+        {
+            const int32 Index = Run->GetCompletedNodes().Num();
+            const FGameplayTag Difficulty = Index % 2 == 0 ? RunPveDifficulty::GetMediumTag() : FGameplayTag();
+            if (!Run->LeaveRunEncounter() || !Run->GetNodes().IsValidIndex(Index)) return false;
+            if (!Run->BeginEncounter(Run->GetNodes()[Index].NodeId, Difficulty) || !Run->MarkCombatStarted()) return false;
+            if (!Run->CompleteEncounter(ECombatResult::Victory) || !RunRewardTests::CollectPendingGoldRewards(Run.Get())) return false;
+            return Run->ContinueRun();
+        }
+
+        // Play a real Run up to the visit whose seed leads to the requested town.
+        // 요청한 마을로 이어지는 시드를 찾아 그 방문까지 실제 Run을 진행합니다.
+        bool Visit(const TCHAR* Theme, int32 VisitNumber)
+        {
+            Run->PartyDefinition = LoadObject<UPartyDefinitionDataAsset>(nullptr, TEXT("/Game/User_JeHoon/Blueprint/DataAsset/Parties/DA_VerticalSliceParty.DA_VerticalSliceParty"));
+            if (!Run->PartyDefinition) return false;
+            Run->EnableCheckpointSaving(Slot);
+            TArray<FRunPartyMember> Party;
+            const FName Classes[] = {TEXT("Mage"), TEXT("Archer"), TEXT("Warrior"), TEXT("Rogue")};
+            for (int32 Index = 0; Index < UE_ARRAY_COUNT(Classes); ++Index)
+            {
+                FRunPartyMember& Member = Party.AddDefaulted_GetRef();
+                Member.SlotIndex = Index;
+                Member.ClassId = Classes[Index];
+                Member.CharacterName = FText::FromString(FString::Printf(TEXT("방문자 %d"), Index));
+                Member.bCreated = true;
+                Member.bPlayerControlled = Index == 0;
+            }
+            const FGameplayTag Town = FGameplayTag::RequestGameplayTag(FName(*(FString(TEXT("Town.Theme.")) + Theme)));
+            const int32 Combats = (VisitNumber - 1) * 2;
+            if (!Run->InitializeTargetRun(Party, Error)) return false;
+            const bool bSeeded = Edit([&](URunSaveGame& Save)
+            {
+                for (int32 Seed = 1; Seed <= 20000; ++Seed)
+                {
+                    Save.TargetRun.EncounterSeed = Seed;
+                    const FRunTownDefinition* Selected = RunTownLayout::SelectTown(Save.TargetRun, Combats);
+                    if (!Selected || Selected->TownTag != Town) continue;
+                    return UTargetRunDefinitionDataAsset::BuildOffers(Save.TargetRun, 0, 0, Save.EncounterProgress.Offers) && RunTownLayout::ApplyVisit(Save.TargetRun, 0, Save.EncounterProgress);
+                }
+                return false;
+            });
+            if (!bSeeded) return false;
+            while (Run->GetCompletedNodes().Num() < Combats) if (!WinNextCombat()) return false;
+            return Run->GetEncounterProgress().TownTag == Town;
+        }
+
+        const FRunPartyMember& Member(int32 Index = 0) const { return Run->GetPartyMembers()[Index]; }
+
+        FProfessionDefinition Stats(int32 Index = 0)
+        {
+            FProfessionDefinition Result;
+            Run->ResolveMemberProfession(Member(Index), Result, Error);
+            return Result;
+        }
+
+        FRunTownEncounterGuest Guest() const { return Run->GetTargetRunState().TownEncounter.Guests.FindRef(Member().CharacterId); }
+
+        FRunTownEncounterCommand Command(FName Option = NAME_None, int32 Wager = 0, int32 Target = 0) const
+        {
+            FRunTownEncounterCommand Result;
+            Result.CharacterId = Member().CharacterId;
+            Result.TargetId = Member(Target).CharacterId;
+            Result.TownTag = Run->GetEncounterProgress().TownTag;
+            Result.Visit = RunTownServices::VisitNumber(Run->GetCompletedNodes().Num());
+            Result.OptionId = Option;
+            Result.Wager = Wager;
+            Result.ExpectedUses = Guest().Uses;
+            return Result;
+        }
+
+        bool Use(FName Option = NAME_None, int32 Wager = 0, int32 Target = 0)
+        {
+            return Run->UseTownEncounter(Member().OwnerAccountId, Command(Option, Wager, Target), Error);
+        }
+
+        bool SetGuest(float HP, float MP, int32 Gold)
+        {
+            return Edit([=](URunSaveGame& Save)
+            {
+                Save.Party[0].CurrentHP = HP;
+                Save.Party[0].CurrentMP = MP;
+                Save.Party[0].Gold = Gold;
+                return true;
+            });
+        }
+    };
+
+    FGameplayTag Effect(const TCHAR* Leaf)
+    {
+        return FGameplayTag::RequestGameplayTag(FName(*(FString(TEXT("Town.Effect.")) + Leaf)));
+    }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownEffectRulesTest, "ProjectA.Run.TownEncounters.Rules", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownEffectRulesTest::RunTest(const FString& Parameters)
+{
+    FRunPartyMember Member;
+    Member.Gold = 60;
+    TestEqual(TEXT("효과가 없으면 이자는 최대 5G"), RunTownEffects::GoldInterest(Member), 5);
+    Member.TownGrowth.Effects.AddTag(Effect(TEXT("Blessing.Golden")));
+    TestEqual(TEXT("황금의 축복은 60G에 12G"), RunTownEffects::GoldInterest(Member), 12);
+    Member.Gold = 305;
+    TestEqual(TEXT("황금의 축복은 한도가 없다"), RunTownEffects::GoldInterest(Member), 60);
+    Member.Gold = MAX_int32;
+    TestEqual(TEXT("최대 골드를 넘지 않는다"), RunTownEffects::GoldInterest(Member), 0);
+
+    TestEqual(TEXT("효과가 없으면 전투 골드 유지"), RunTownEffects::RewardGold(&Member, 7), 7);
+    Member.TownGrowth.Effects.AddTag(Effect(TEXT("Constraint.Greed")));
+    TestEqual(TEXT("탐욕의 손은 전투 골드 2배"), RunTownEffects::RewardGold(&Member, 7), 14);
+    TestEqual(TEXT("탐욕의 손은 리롤 비용 3배"), RunTownEffects::RerollPrice(&Member, 2), 6);
+
+    float HP = 101.f;
+    float Agility = 12.f;
+    float Intelligence = 0.f;
+    RunTownEffects::ApplyFinalStats(FGameplayTagContainer(Effect(TEXT("Constraint.Giant"))), HP, Agility, Intelligence);
+    TestEqual(TEXT("거인화 최대 HP 1.5배"), HP, 152.f);
+    TestEqual(TEXT("거인화 민첩 -10"), Agility, 2.f);
+    TestEqual(TEXT("원래 0인 지능은 오르지 않는다"), Intelligence, 0.f);
+    Agility = 6.f;
+    Intelligence = 6.f;
+    RunTownEffects::ApplyFinalStats(FGameplayTagContainer(Effect(TEXT("Constraint.Giant"))), HP, Agility, Intelligence);
+    TestTrue(TEXT("민첩과 지능은 1에서 멈춘다"), Agility == 1.f && Intelligence == 1.f);
+
+    const RunTownEffects::FRule Dive = RunTownEffects::Combine(FGameplayTagContainer(Effect(TEXT("Blessing.Dive"))));
+    TestTrue(TEXT("급강하는 시작 5초만 이동 속도 +50%"), Dive.SpeedScale(4.99) == 1.5f && Dive.SpeedScale(5.0) == 1.f);
+    const RunTownEffects::FRule HighSky = RunTownEffects::Combine(FGameplayTagContainer(Effect(TEXT("Blessing.HighSky"))));
+    TestTrue(TEXT("높은 하늘은 4m부터 직접 피해 +8%"), HighSky.DamageScale(399.f) == 1.f && FMath::IsNearlyEqual(HighSky.DamageScale(400.f), 1.08f));
+    TestEqual(TEXT("제약만 이름표에 표시"), RunTownEffects::DescribeTransformations(Member.TownGrowth.Effects).ToString(), FString(TEXT("탐욕의 손")));
+
+    FText OutError;
+    TArray<FRunTownDefinition> Towns;
+    if (!TestTrue(TEXT("마을 목록"), RunTownLayout::LoadDefinitions(Towns, OutError))) return false;
+    int32 Count = 0;
+    for (const FRunTownDefinition& Town : Towns)
+    {
+        const RunTownEncounters::FEncounter* Encounter = RunTownEncounters::Find(Town.TownTag);
+        if (!Encounter) continue;
+        ++Count;
+        float Chance = 0.f;
+        for (const RunTownEncounters::FOption& Option : Encounter->Options) Chance += Encounter->GetChance(Option);
+        TestEqual(Encounter->Name.ToString() + TEXT(" 확률 합계"), Chance, 1.f, 0.0001f);
+    }
+    TestEqual(TEXT("모든 인카운터 행이 마을과 연결된다"), Count, 7);
+    const RunTownEncounters::FEncounter* Mushroom = RunTownEncounters::Find(FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.Mushroom")));
+    const RunTownEncounters::FOption* Extreme = Mushroom ? Mushroom->FindOption(TEXT("Mushroom_Extreme")) : nullptr;
+    TestTrue(TEXT("극한 5%와 중독 10"), Extreme && FMath::IsNearlyEqual(Mushroom->GetChance(*Extreme), 0.05f) && Extreme->Poison == 10);
+
+    FPartySnapshotMember Opponent;
+    Opponent.Stats.MaxHP = 200.f;
+    Opponent.Stats.CurrentHP = 100.f;
+    Opponent.Stats.Speed = 20.f;
+    Opponent.Stats.Intelligence = 15.f;
+    Opponent.Stats.MaxMP = RunRecoveryRules::GetMaxMPValue(15.f);
+    Opponent.Stats.CurrentMP = Opponent.Stats.MaxMP;
+    Opponent.TownEffects.AddTag(Effect(TEXT("Constraint.Giant")));
+    FSnapshotResolvedBuild Build;
+    if (!TestTrue(TEXT("거인 상대 능력치 계산"), SnapshotLoadout::Resolve(Opponent, {}, Build, OutError))) return false;
+    TestTrue(TEXT("PvP 상대도 거인화의 능력과 대가를 적용"), Build.Stats.MaxHP == 300.f && Build.Stats.CurrentHP == 150.f && Build.Stats.Speed == 10.f && Build.Stats.Intelligence == 5.f);
+    TestTrue(TEXT("줄어든 지능만큼 MP도 감소"), Build.Stats.MaxMP == RunRecoveryRules::GetMaxMPValue(5.f) && Build.Stats.CurrentMP == Build.Stats.MaxMP);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownMushroomTest, "ProjectA.Run.TownEncounters.Mushroom", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownMushroomTest::RunTest(const FString& Parameters)
+{
+    FTownEncounterFixture Fixture;
+    if (!TestTrue(TEXT("버섯 마을 방문"), Fixture.Visit(TEXT("Mushroom"), 2))) return false;
+    URunStateSubsystem& Run = *Fixture.Run;
+    const FRunEncounterOffer* Potion = Run.GetEncounterProgress().Offers.FindByPredicate([](const FRunEncounterOffer& Offer) { return Offer.IsService(); });
+    TestTrue(TEXT("물약 상점 건물은 인카운터로 바뀌어 상점으로 열리지 않는다"), Potion && !Run.SelectRunEncounter(Potion->EncounterId));
+
+    const FProfessionDefinition Before = Fixture.Stats();
+    const FRunPartyMember Original = Fixture.Member();
+    FRunAccountId Stranger = Original.OwnerAccountId;
+    Stranger.Subject += TEXT("-other");
+    TestFalse(TEXT("타인의 요청 거절"), Run.UseTownEncounter(Stranger, Fixture.Command(), Fixture.Error));
+    FRunCheckpointStorage::FailNextWriteForTesting();
+    TestFalse(TEXT("저장 실패"), Fixture.Use());
+    TestTrue(TEXT("저장 실패 시 그대로"), Fixture.Guest().Uses == 0 && !Fixture.Member().TownGrowth.HasStats());
+    if (!TestTrue(TEXT("버섯 시식"), Fixture.Use())) return false;
+    const FRunTownGrowth Growth = Fixture.Member().TownGrowth;
+    const FName Drawn = Fixture.Guest().LastOption;
+    const RunTownEncounters::FOption* Option = RunTownEncounters::Find(Run.GetEncounterProgress().TownTag)->FindOption(Drawn);
+    if (!TestNotNull(TEXT("뽑힌 강도 기록"), Option)) return false;
+    TestTrue(TEXT("표의 수치대로 성장"), Growth.Strength == Option->Strength && Growth.MaxHP == Option->MaxHP && Growth.Intelligence == Option->Intelligence && Growth.OpeningPoison == Option->Poison);
+    const FProfessionDefinition After = Fixture.Stats();
+    TestEqual(TEXT("힘 증가"), After.Strength, Before.Strength + Option->Strength);
+    TestTrue(TEXT("최대 HP와 현재 HP가 함께 증가"), After.MaxHP > Before.MaxHP && FMath::IsNearlyEqual(Fixture.Member().CurrentHP - Original.CurrentHP, After.MaxHP - Before.MaxHP, 0.01f));
+    TestTrue(TEXT("지능은 1 아래로 내려가지 않는다"), After.Intelligence >= FMath::Min(1.f, Before.Intelligence));
+    TestFalse(TEXT("한 방문에 한 번"), Fixture.Use());
+    if (!TestTrue(TEXT("이어하기"), Run.LoadStandaloneCheckpoint(Fixture.Error))) return false;
+    TestTrue(TEXT("결과와 중독 저장"), Fixture.Guest().LastOption == Drawn && Fixture.Member().TownGrowth.OpeningPoison == Option->Poison);
+    if (!TestTrue(TEXT("퀘스트 완료 후 같은 마을 복귀"), Fixture.WinNextCombat())) return false;
+    TestEqual(TEXT("중독은 전투 한 번에 소모"), Fixture.Member().TownGrowth.OpeningPoison, 0);
+    TestFalse(TEXT("퀘스트 후에도 같은 방문"), Fixture.Use());
+    if (!TestTrue(TEXT("능력치를 가진 채 PvP와 다음 마을로 진행"), Fixture.WinNextCombat())) return false;
+    TestEqual(TEXT("영구 힘 유지"), Fixture.Member().TownGrowth.Strength, Option->Strength);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownWitchTest, "ProjectA.Run.TownEncounters.Witch", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownWitchTest::RunTest(const FString& Parameters)
+{
+    FTownEncounterFixture Fixture;
+    if (!TestTrue(TEXT("마녀 마을 방문"), Fixture.Visit(TEXT("Witch"), 5))) return false;
+    TestFalse(TEXT("다른 마을의 선택지 거절"), Fixture.Use(TEXT("Giant_Barrel")));
+    TestFalse(TEXT("고르지 않은 요청 거절"), Fixture.Use());
+    const FProfessionDefinition Before = Fixture.Stats();
+    if (!TestTrue(TEXT("현자의 비약"), Fixture.Use(TEXT("Potion_Sage")))) return false;
+    TestTrue(TEXT("지능과 최대 MP 증가"), Fixture.Stats().Intelligence == Before.Intelligence + 3.f && Fixture.Stats().MaxMP > Before.MaxMP);
+    TestFalse(TEXT("비약과 선물을 통틀어 하나"), Fixture.Use(TEXT("Gift_Glass")));
+
+    const auto Reset = [&Fixture](FGameplayTag Owned)
+    {
+        return Fixture.Edit([Owned](URunSaveGame& Save)
+        {
+            Save.TargetRun.TownEncounter = FRunTownEncounterState();
+            if (Owned.IsValid()) Save.Party[0].TownGrowth.Effects.AddTag(Owned);
+            return true;
+        });
+    };
+    if (!Reset(Effect(TEXT("Constraint.Glass")))) return false;
+    TestFalse(TEXT("같은 선물 재획득 거절"), Fixture.Use(TEXT("Gift_Glass")));
+    if (!TestTrue(TEXT("탐욕의 손"), Fixture.Use(TEXT("Gift_Greed")))) return false;
+    TestTrue(TEXT("선물은 함께 유지"), Fixture.Member().TownGrowth.Effects.HasTagExact(Effect(TEXT("Constraint.Glass"))) && Fixture.Member().TownGrowth.Effects.HasTagExact(Effect(TEXT("Constraint.Greed"))));
+
+    if (!Fixture.SetGuest(Fixture.Member().CurrentHP, Fixture.Member().CurrentMP, 3)) return false;
+    URunStateSubsystem& Run = *Fixture.Run;
+    const FRunEncounterOffer* Shop = Run.GetEncounterProgress().Offers.FindByPredicate([](const FRunEncounterOffer& Offer) { return Offer.IsItemShop(); });
+    if (!Shop || !TestTrue(TEXT("장비 상점 입장"), Run.SelectRunEncounter(Shop->EncounterId))) return false;
+    const auto Reroll = [&]() { return Run.PurchaseShopOffer(Fixture.Member().OwnerAccountId, Fixture.Member().CharacterId, FRunItemShopState::GetRerollOfferId(), Fixture.Error, Run.GetItemShopState().Revision); };
+    TestTrue(TEXT("1G 리롤에 3G 지불"), Reroll() && Fixture.Member().Gold == 0);
+    TestFalse(TEXT("골드가 없으면 리롤 불가"), Reroll());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownFeatherTest, "ProjectA.Run.TownEncounters.SkyIsland", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownFeatherTest::RunTest(const FString& Parameters)
+{
+    FTownEncounterFixture Fixture;
+    if (!TestTrue(TEXT("공중섬 방문"), Fixture.Visit(TEXT("SkyIsland"), 5))) return false;
+    if (!TestTrue(TEXT("순풍의 깃털"), Fixture.Use(TEXT("Feather_Tailwind")))) return false;
+    TestTrue(TEXT("효과 태그 저장"), Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error) && Fixture.Member().TownGrowth.Effects.HasTagExact(Effect(TEXT("Blessing.Tailwind"))));
+    TestFalse(TEXT("방문당 하나"), Fixture.Use(TEXT("Feather_Dive")));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownGiantTest, "ProjectA.Run.TownEncounters.Giant", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownGiantTest::RunTest(const FString& Parameters)
+{
+    FTownEncounterFixture Fixture;
+    if (!TestTrue(TEXT("거인 마을 방문"), Fixture.Visit(TEXT("Giant"), 5))) return false;
+    constexpr int32 Companion = 2;
+    const FProfessionDefinition Before = Fixture.Stats(Companion);
+    if (!Fixture.Edit([&Before](URunSaveGame& Save)
+    {
+        Save.Party[Companion].CurrentHP = Before.MaxHP * 0.5f;
+        Save.Party[3].CurrentHP = 0.f;
+        return true;
+    })) return false;
+    TestFalse(TEXT("쓰러진 캐릭터 거절"), Fixture.Use(TEXT("Giant_Barrel"), 0, 3));
+    if (!TestTrue(TEXT("동료를 거인으로"), Fixture.Use(TEXT("Giant_Barrel"), 0, Companion))) return false;
+    const FProfessionDefinition After = Fixture.Stats(Companion);
+    TestEqual(TEXT("최대 HP 1.5배"), After.MaxHP, FMath::RoundToFloat(Before.MaxHP * 1.5f));
+    TestEqual(TEXT("현재 HP 비율 유지"), Fixture.Member(Companion).CurrentHP / After.MaxHP, 0.5f, 0.001f);
+    TestEqual(TEXT("민첩 -10"), After.Speed, FMath::Max(1.f, Before.Speed - 10.f));
+    TestTrue(TEXT("넘치는 MP 소멸"), Fixture.Member(Companion).CurrentMP <= After.MaxMP);
+    TestFalse(TEXT("방문당 파티 한 명"), Fixture.Use(TEXT("Giant_Barrel"), 0, 0));
+    // The next PvP mirrors this party, so its validation covers the giant's stats and tags.
+    // 다음 PvP는 이 파티를 복제하므로 거인의 능력치와 태그 검증도 함께 통과해야 합니다.
+    TestTrue(TEXT("거인이 있는 파티로 퀘스트와 PvP 진행"), Fixture.WinNextCombat() && Fixture.WinNextCombat());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownFishingTest, "ProjectA.Run.TownEncounters.Lagoon", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownFishingTest::RunTest(const FString& Parameters)
+{
+    FTownEncounterFixture Fixture;
+    if (!TestTrue(TEXT("석호 방문"), Fixture.Visit(TEXT("WaterCity"), 2))) return false;
+    const FGameplayTag Town = Fixture.Run->GetEncounterProgress().TownTag;
+    const int32 Combats = Fixture.Run->GetCompletedNodes().Num();
+    TSet<FName> Caught;
+    TSet<FName> Unneeded;
+    // Try other seeds that lead to the same towns until every catch was drawn, both hurt and at full health.
+    // 같은 마을로 이어지는 다른 시드로 다친 상태와 멀쩡한 상태에서 모든 결과가 나올 때까지 낚시합니다.
+    for (int32 Attempt = 0; Attempt < 400 && (Caught.Num() < 7 || Unneeded.Num() < 2); ++Attempt)
+    {
+        const bool bHurt = Attempt % 2 == 0;
+        const FProfessionDefinition Stats = Fixture.Stats();
+        const bool bReady = Fixture.Edit([&](URunSaveGame& Save)
+        {
+            const FGameplayTag First = RunTownLayout::SelectTown(Save.TargetRun, 0)->TownTag;
+            const FRunTownDefinition* Towns[2] = {};
+            do
+            {
+                ++Save.TargetRun.EncounterSeed;
+                Towns[0] = RunTownLayout::SelectTown(Save.TargetRun, 0);
+                Towns[1] = RunTownLayout::SelectTown(Save.TargetRun, Combats);
+            }
+            while (!Towns[0] || !Towns[1] || Towns[0]->TownTag != First || Towns[1]->TownTag != Town);
+            Save.TargetRun.TownEncounter = FRunTownEncounterState();
+            Save.Party[0].CurrentHP = bHurt ? 1.f : Stats.MaxHP;
+            Save.Party[0].CurrentMP = bHurt ? 0.f : Stats.MaxMP;
+            Save.Party[0].Gold = 0;
+            return RunTownLayout::ApplyVisit(Save.TargetRun, Combats, Save.EncounterProgress);
+        });
+        if (!TestTrue(TEXT("다른 시드의 같은 마을 ") + Fixture.Error.ToString(), bReady)) return false;
+        const FRunPartyMember Before = Fixture.Member();
+        if (!TestTrue(TEXT("낚시"), Fixture.Use())) return false;
+        const FRunPartyMember& After = Fixture.Member();
+        const FRunTownEncounterGuest Guest = Fixture.Guest();
+        const RunTownEncounters::FOption* Option = RunTownEncounters::Find(Town)->FindOption(Guest.LastOption);
+        if (!TestNotNull(TEXT("잡은 것 기록"), Option)) return false;
+        Caught.Add(Option->Id);
+        const bool bRecovery = Option->HealHP > 0 || Option->bRestoreMP;
+        if (bRecovery && !bHurt) Unneeded.Add(Option->Id);
+        TestEqual(TEXT("골드"), After.Gold, Option->Gold + (bRecovery && !bHurt ? RunTownEncounters::UnusedRecoveryGold : 0));
+        TestEqual(TEXT("장비"), After.Items.Num() - Before.Items.Num(), Option->Rarities.IsEmpty() ? 0 : 1);
+        if (!Option->Rarities.IsEmpty()) TestTrue(TEXT("정해진 등급의 장비"), Option->Rarities.Contains(After.Items.Last().CatalogRarityTag) && !Guest.LastItem.IsEmpty());
+        if (bHurt) TestEqual(TEXT("HP 회복"), After.CurrentHP, 1.f + Option->HealHP);
+        if (bHurt) TestEqual(TEXT("MP 회복"), After.CurrentMP, Option->bRestoreMP ? static_cast<float>(Stats.MaxMP) : 0.f);
+    }
+    TestEqual(TEXT("일곱 결과를 모두 확인"), Caught.Num(), 7);
+    TestEqual(TEXT("회복이 필요 없을 때의 대체 골드 확인"), Unneeded.Num(), 2);
+    if (!Fixture.Edit([](URunSaveGame& Save) { Save.TargetRun.TownEncounter = FRunTownEncounterState(); return true; })) return false;
+    for (int32 Cast = 0; Cast < 3; ++Cast) if (!TestTrue(TEXT("방문당 세 번"), Fixture.Use())) return false;
+    TestFalse(TEXT("네 번째는 거절"), Fixture.Use());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownTreasureTest, "ProjectA.Run.TownEncounters.TreasureChest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownTreasureTest::RunTest(const FString& Parameters)
+{
+    FTownEncounterFixture Fixture;
+    if (!TestTrue(TEXT("보물상자 마을 방문"), Fixture.Visit(TEXT("TreasureChest"), 2))) return false;
+    if (!TestTrue(TEXT("황금의 축복"), Fixture.Use(TEXT("Golden_Blessing")))) return false;
+    if (!TestTrue(TEXT("퀘스트 완료"), Fixture.WinNextCombat())) return false;
+    if (!Fixture.SetGuest(Fixture.Member().CurrentHP, Fixture.Member().CurrentMP, 200)) return false;
+    const int32 Companion = Fixture.Member(1).Gold;
+    if (!TestTrue(TEXT("다음 마을 도착"), Fixture.WinNextCombat())) return false;
+    // The PvP reward joins the balance before the interest is paid.
+    // PvP 보상을 더한 잔액을 기준으로 이자를 지급합니다.
+    const int32 Gold = Fixture.Member().Gold;
+    TestTrue(TEXT("한도 없는 두 배 이자"), Gold >= 240 && Gold > 200 + Fixture.Member(1).Gold - Companion);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownDiceTest, "ProjectA.Run.TownEncounters.Circus", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownDiceTest::RunTest(const FString& Parameters)
+{
+    FTownEncounterFixture Fixture;
+    if (!TestTrue(TEXT("서커스 방문"), Fixture.Visit(TEXT("Circus"), 5))) return false;
+    if (!Fixture.SetGuest(Fixture.Member().CurrentHP, Fixture.Member().CurrentMP, 100)) return false;
+    TestFalse(TEXT("0G는 걸 수 없다"), Fixture.Use(TEXT("Dice_Odd"), 0));
+    TestFalse(TEXT("가진 골드보다 많이 걸 수 없다"), Fixture.Use(TEXT("Dice_Odd"), 101));
+    TestTrue(TEXT("거절된 내기는 횟수를 쓰지 않는다"), Fixture.Guest().Uses == 0 && Fixture.Member().Gold == 100);
+    for (int32 Throw = 0; Throw < 5; ++Throw)
+    {
+        const int32 Before = Fixture.Member().Gold;
+        const bool bOdd = Throw % 2 == 0;
+        if (!TestTrue(TEXT("주사위 던지기"), Fixture.Use(bOdd ? TEXT("Dice_Odd") : TEXT("Dice_Even"), 7))) return false;
+        const FRunTownEncounterGuest Guest = Fixture.Guest();
+        const bool bWon = (Guest.LastRoll % 2 == 1) == bOdd;
+        TestTrue(TEXT("눈은 1부터 6"), FMath::IsWithinInclusive(Guest.LastRoll, 1, 6));
+        TestEqual(TEXT("맞히면 두 배, 틀리면 잃는다"), Fixture.Member().Gold - Before, bWon ? 7 : -7);
+        TestEqual(TEXT("변화량 기록"), Guest.LastGold, bWon ? 7 : -7);
+    }
+    TestFalse(TEXT("방문당 다섯 번"), Fixture.Use(TEXT("Dice_Odd"), 1));
+    FRunTownEncounterCommand Stale = Fixture.Command(TEXT("Dice_Odd"), 1);
+    Stale.ExpectedUses = 0;
+    TestFalse(TEXT("지난 요청 거절"), Fixture.Run->UseTownEncounter(Fixture.Member().OwnerAccountId, Stale, Fixture.Error));
+    return true;
+}
+
+#endif

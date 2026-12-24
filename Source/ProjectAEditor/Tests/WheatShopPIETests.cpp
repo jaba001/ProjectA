@@ -58,6 +58,9 @@
 #include "UI/Gameplay/RunItemPresentation.h"
 #include "UI/Gameplay/RunMapWidget.h"
 #include "UI/Gameplay/ShopItemTooltipWidget.h"
+#include "Game/Run/RunTownEncounters.h"
+#include "UI/Gameplay/TownEncounterOption.h"
+#include "UI/Gameplay/TownEncounterWidget.h"
 #include "UI/Gameplay/TownInnWidget.h"
 #include "UI/Gameplay/TownNameplate.h"
 #include "UI/MainMenu/CharacterCreationWidget.h"
@@ -118,6 +121,9 @@ namespace WheatShopPIE
         ReturnFromBath,
         QuestBoard,
         BathCombat,
+        Encounter,
+        EncounterBoard,
+        EncounterCombat,
         Teardown
     };
 
@@ -141,7 +147,7 @@ namespace WheatShopPIE
     class FReview final : public IAutomationLatentCommand
     {
     public:
-        FReview(FAutomationTestBase* InTest, FString InSlot, FString InOutput, bool bInHotSpring) : Test(InTest), Slot(MoveTemp(InSlot)), Output(MoveTemp(InOutput)), bHotSpring(bInHotSpring) {}
+        FReview(FAutomationTestBase* InTest, FString InSlot, FString InOutput, bool bInHotSpring, FGameplayTag InEncounterTown) : Test(InTest), Slot(MoveTemp(InSlot)), Output(MoveTemp(InOutput)), bHotSpring(bInHotSpring), EncounterTown(InEncounterTown) {}
 
         virtual bool Update() override
         {
@@ -178,7 +184,7 @@ namespace WheatShopPIE
                 for (int32 Index = 0; Index < 4; ++Index) if (!Click(Party, FName(*FString::Printf(TEXT("Button_Slot%d_Create"), Index)))) return End();
                 for (int32 Index = 1; Index < 4; ++Index) Party->SetSlotCharacterName(Index, FText::FromString(TEXT("동료")));
                 if (!Click(Party, TEXT("Button_Slot0_PlayerControl"))) return End();
-                return Advance(bHotSpring ? EStep::Depart : EStep::EnterWeapons, Click(Party, TEXT("Button_StartGame")));
+                return Advance(bHotSpring || EncounterTown.IsValid() ? EStep::Depart : EStep::EnterWeapons, Click(Party, TEXT("Button_StartGame")));
             }
             AGameplayPlayerController* Controller = Cast<AGameplayPlayerController>(World->GetFirstPlayerController());
             URunStateSubsystem* Run = World->GetGameInstance()->GetSubsystem<URunStateSubsystem>();
@@ -201,9 +207,11 @@ namespace WheatShopPIE
             if (Step == EStep::Depart)
             {
                 if (!RunEncounterPIE::PresentationReady(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
+                if (EncounterTown.IsValid()) return Advance(EStep::Encounter, ChooseEncounterTown(Run));
                 if (bHotSpring && !ChooseHotSpring(Run)) return End();
                 return Advance(EStep::Arrive, AdvanceToNextTown(Run));
             }
+            if (EncounterTown.IsValid()) return VisitEncounter(Controller, Run);
             if (bHotSpring) return VisitHotSpring(Controller, Run);
             if (Step == EStep::Arrive)
             {
@@ -987,6 +995,126 @@ namespace WheatShopPIE
             return false;
         }
 
+        bool ChooseEncounterTown(URunStateSubsystem* Run)
+        {
+            // Only change the encounter seed in this test's new checkpoint, then travel through the normal town order.
+            // 이번 테스트에서 생성한 저장의 인카운터 시드만 변경하고 일반 마을 순서대로 이동합니다.
+            FText Error;
+            TStrongObjectPtr<URunSaveGame> Saved(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Slot, Error)));
+            if (!Test->TestTrue(TEXT("인카운터 검증 전용 저장 확인"), Saved.IsValid() && Saved->Identity.RunId == RunId)) return false;
+            for (int32 Visit = 2; Visit <= 8; ++Visit)
+            {
+                for (int32 Seed = 1; Seed <= 4096; ++Seed)
+                {
+                    Saved->TargetRun.EncounterSeed = Seed;
+                    const FRunTownDefinition* Town = RunTownLayout::SelectTown(Saved->TargetRun, (Visit - 1) * 2);
+                    if (!Town || Town->TownTag != EncounterTown) continue;
+                    if (!Test->TestTrue(TEXT("목표 마을로 이어지는 저장을 불러온다"), FRunCheckpointStorage::Save(Saved.Get(), Slot, Error) && Run->LoadStandaloneCheckpoint(Error))) return false;
+                    for (int32 Travelled = 1; Travelled < Visit; ++Travelled) if (!AdvanceToNextTown(Run)) return false;
+                    return Test->TestTrue(TEXT("목표 마을 도착"), Run->GetEncounterProgress().TownTag == EncounterTown);
+                }
+            }
+            Test->AddError(TEXT("목표 마을이 나오는 시드를 찾지 못했습니다."));
+            return false;
+        }
+
+        bool PickEncounterRow(UTownEncounterWidget* Screen, int32 Index)
+        {
+            const UVerticalBox* List = Cast<UVerticalBox>(Screen->GetWidgetFromName(TEXT("OptionList")));
+            UTownEncounterOption* Row = List ? Cast<UTownEncounterOption>(List->GetChildAt(Index)) : nullptr;
+            return Click(Row, TEXT("Button_Option"));
+        }
+
+        bool VisitEncounter(AGameplayPlayerController* Controller, URunStateSubsystem* Run)
+        {
+            UWorld* World = Controller->GetWorld();
+            const RunTownEncounters::FEncounter* Encounter = RunTownEncounters::Find(EncounterTown);
+            if (!Test->TestNotNull(TEXT("마을의 인카운터"), Encounter)) return End();
+            if (Step == EStep::EncounterBoard)
+            {
+                if (!Ready(Controller, RunEncounterPIE::FindActiveScreen<URunMapWidget>(Controller))) return false;
+                const auto* Next = Run->GetNodes().FindByPredicate([Run](const FRunNodeDefinition& Node) { return Run->CanStartNode(Node.NodeId); });
+                if (!Test->TestNotNull(TEXT("다음 전투"), Next)) return End();
+                Controller->RequestStartNode(Next->NodeId, RunPveDifficulty::GetMediumTag());
+                return Advance(EStep::EncounterCombat);
+            }
+            if (Step == EStep::EncounterCombat)
+            {
+                const ACombatRoundCoordinator* Round = Controller->GetRoundCoordinator();
+                const ACombatManager* Manager = Controller->GetCombatManager();
+                if (!Round || !Manager
+                    || Round->GetView().Units.IsEmpty() || FPlatformTime::Seconds() - StepStart < 7.0) return false;
+                const FRunPartyMember* Hero = Run->GetPartyMembers().FindByPredicate([this](const FRunPartyMember& Member) { return Member.CharacterId == BathGuest; });
+                for (const FCombatRoundUnitView& Entry : Round->GetView().Units)
+                {
+                    if (!Entry.Unit || Entry.bEnemy
+                        || Manager->GetCharacterId(Entry.Unit) != BathGuest) continue;
+                    Test->TestTrue(TEXT("전투 유닛에 마을 효과 적용"), Hero && Entry.Unit->GetTownEffects() == Hero->TownGrowth.Effects);
+                    const float Size = Hero ? RunTownEffects::Combine(Hero->TownGrowth.Effects).SizeScale : 1.f;
+                    Test->TestEqual(TEXT("전투 유닛 크기"), static_cast<float>(Entry.Unit->GetActorScale3D().Z), Size, 0.001f);
+                }
+                Capture(World, TEXT("06_Combat"));
+                return End();
+            }
+            if (!Test->TestTrue(TEXT("인카운터 마을 유지"), Run->GetEncounterProgress().TownTag == EncounterTown)) return End();
+            const FGameplayViewState View = Controller->GetCurrentViewState();
+            const FGuid Id = Controller->GetInventoryCharacterId(View);
+            const FRunTownEncounterGuest Guest = Run->GetTargetRunState().TownEncounter.Guests.FindRef(Id);
+            UTownEncounterWidget* Screen = RunEncounterPIE::FindActiveScreen<UTownEncounterWidget>(Controller);
+            switch (EncounterPhase)
+            {
+            case 0:
+            {
+                if (!Ready(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
+                if (!Capture(World, TEXT("01_Town"))) return End();
+                const int32 Index = View.EncounterProgress.Offers.IndexOfByPredicate([this](const FRunEncounterOffer& Offer) { return RunTownEncounters::FindAt(EncounterTown, Offer) != nullptr; });
+                Controller->SetFocusedTownBuilding(Controller->FindTownBuilding(EncounterTown, Index));
+                if (!Test->TestTrue(TEXT("물약 상점 건물에서 인카운터 입장"), Controller->ActivateFocusedTownBuilding() && Controller->IsVisitingTownEncounter())) return End();
+                BathGuest = Id;
+                break;
+            }
+            case 1:
+            {
+                if (!Ready(Controller, Screen)) return false;
+                if (!Capture(World, TEXT("02_Open"))) return End();
+                const int32 Options = Encounter->Options.Num();
+                if (Encounter->Mode != RunTownEncounters::EMode::Draw && Options > 1 && !PickEncounterRow(Screen, Options - 1)) return End();
+                if (Encounter->bPartyTarget && !PickEncounterRow(Screen, Options)) return End();
+                if (Encounter->Mode == RunTownEncounters::EMode::Wager && !Click(Screen, TEXT("Button_WagerAll"))) return End();
+                break;
+            }
+            case 2:
+                if (!Ready(Controller, Screen)) return false;
+                if (!Capture(World, TEXT("03_Selected")) || !Click(Screen, TEXT("Button_Use"))) return End();
+                if (!Encounter->ConfirmLabel.IsEmpty())
+                {
+                    if (!Test->TestEqual(TEXT("되돌릴 수 없는 선택은 한 번 더 확인"), Run->GetTargetRunState().TownEncounter.Guests.Num(), 0)) return End();
+                    if (!Click(Screen, TEXT("Button_Use"))) return End();
+                }
+                break;
+            case 3:
+                if (Controller->IsTownServicePending() || !Ready(Controller, Screen)) return false;
+                if (!Test->TestEqual(TEXT("한 번 이용"), Guest.Uses, 1) || !Capture(World, TEXT("04_Result")) || !Click(Screen, TEXT("Button_Leave"))) return End();
+                break;
+            case 4:
+                if (!Ready(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
+                if (!Test->TestFalse(TEXT("전경으로 복귀"), Controller->IsVisitingTownInn())) return End();
+                Controller->RequestToggleInventory();
+                break;
+            case 5:
+                if (!Ready(Controller, RunEncounterPIE::FindActiveScreen<UInventoryWidget>(Controller))) return false;
+                if (!Capture(World, TEXT("05_Inventory"))) return End();
+                Controller->RequestToggleInventory();
+                break;
+            default:
+                if (!Ready(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
+                Controller->RequestLeaveRunEncounter();
+                return Advance(EStep::EncounterBoard);
+            }
+            ++EncounterPhase;
+            return Advance(EStep::Encounter);
+        }
+
         bool VisitHotSpring(AGameplayPlayerController* Controller, URunStateSubsystem* Run)
         {
             UWorld* World = Controller->GetWorld();
@@ -1216,7 +1344,7 @@ namespace WheatShopPIE
         bool AdvanceToNextTown(URunStateSubsystem* Run)
         {
             const FGameplayTag Previous = Run->GetEncounterProgress().TownTag;
-            if (!Test->TestTrue(TEXT("Skip the first quest."), Run->SkipPveQuest() && Run->GetNodes().IsValidIndex(1))) return false;
+            if (!Test->TestTrue(TEXT("Skip the first quest."), Run->SkipPveQuest() && Run->GetNodes().IsValidIndex(Run->GetCompletedNodes().Num()))) return false;
             TMap<int32, float> Health;
             TMap<int32, TArray<FRunConsumableStack>> Stock;
             for (const FRunPartyMember& Member : Run->GetPartyMembers())
@@ -1224,7 +1352,7 @@ namespace WheatShopPIE
                 Health.Add(Member.SlotIndex, Member.CurrentHP);
                 Stock.Add(Member.SlotIndex, Member.Consumables);
             }
-            if (!Test->TestTrue(TEXT("Begin the snapshot."), Run->BeginEncounter(Run->GetNodes()[1].NodeId) && Run->MarkCombatStarted())) return false;
+            if (!Test->TestTrue(TEXT("Begin the snapshot."), Run->BeginEncounter(Run->GetNodes()[Run->GetCompletedNodes().Num()].NodeId) && Run->MarkCombatStarted())) return false;
             if (!Test->TestTrue(TEXT("Commit a synthetic win and continue."), Run->CompleteEncounter(ECombatResult::Victory, Health, Stock) && Run->ContinueRun())) return false;
             const FGameplayTag Next = Run->GetEncounterProgress().TownTag;
             Test->AddInfo(Previous.ToString() + TEXT(" -> ") + Next.ToString());
@@ -1402,6 +1530,8 @@ namespace WheatShopPIE
         FString Slot;
         FString Output;
         bool bHotSpring;
+        FGameplayTag EncounterTown;
+        int32 EncounterPhase = 0;
         int32 Baths = 0;
         FGuid BathGuest;
         TStrongObjectPtr<ULevelEditorPlaySettings> Settings;
@@ -1435,27 +1565,27 @@ void FWheatShopPIETest::GetTests(TArray<FString>& Names, TArray<FString>& Comman
     Commands.Add(FString());
 }
 
-static bool QueueTownShopReview(FAutomationTestBase* Test, bool bHotSpring)
+static bool QueueTownShopReview(FAutomationTestBase* Test, bool bHotSpring, FGameplayTag EncounterTown = FGameplayTag())
 {
     const TCHAR* Args = FCommandLine::Get();
-    const bool bReview = FParse::Param(Args, bHotSpring ? TEXT("ProjectAHotSpringReview") : TEXT("ProjectAWheatShopReview")) && FParse::Param(Args, TEXT("ProjectAReviewLeftMonitor"));
+    const bool bReview = (EncounterTown.IsValid() || FParse::Param(Args, bHotSpring ? TEXT("ProjectAHotSpringReview") : TEXT("ProjectAWheatShopReview"))) && FParse::Param(Args, TEXT("ProjectAReviewLeftMonitor"));
     if (!Test->TestTrue(TEXT("마을 검증은 왼쪽 모니터에서 실행합니다."), bReview)) return false;
     if (!Test->TestTrue(TEXT("A separate editor with no active PIE is required."), GEditor && GEngine
         && !WheatShopPIE::HasPIE())) return false;
     if (!Test->TestTrue(TEXT("A rendered Slate viewport is required."), FApp::CanEverRender() && FSlateApplication::IsInitialized()
         && !FParse::Param(Args, TEXT("nullrhi")))) return false;
     const FString Slot = URunStateSubsystem::ResolveCheckpointSlot(Args);
-    const FString Prefix = bHotSpring ? TEXT("ProjectA_Automation_HotSpring_") : TEXT("ProjectA_Automation_WheatShop_");
+    const FString Prefix = EncounterTown.IsValid() ? TEXT("ProjectA_Automation_TownEncounter_") : bHotSpring ? TEXT("ProjectA_Automation_HotSpring_") : TEXT("ProjectA_Automation_WheatShop_");
     FGuid Id;
     const bool bOwned = Slot.StartsWith(Prefix) && Slot.Len() == Prefix.Len() + 32
         && FGuid::ParseExact(Slot.Right(32), EGuidFormats::Digits, Id) && Id.IsValid();
     if (!Test->TestTrue(Prefix + TEXT(" 뒤에 새 GUID 32자리를 붙인 빈 저장 슬롯이 필요합니다."), bOwned && !IFileManager::Get().FileExists(*FRunCheckpointStorage::GetSlotPath(Slot)))) return false;
     FString Root;
     if (!TodoReviewWindowPlacement::OutputRoot(Test, Root)) return false;
-    const FString Output = Root / (bHotSpring ? TEXT("HotSpring") : TEXT("WheatShop")) / Slot;
+    const FString Output = Root / (EncounterTown.IsValid() ? TEXT("TownEncounter") : bHotSpring ? TEXT("HotSpring") : TEXT("WheatShop")) / Slot;
     if (!Test->TestTrue(TEXT("The review folder is writable."), IFileManager::Get().MakeDirectory(*Output, true))) return false;
     ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/User_JeHoon/LEVEL/Core/MainMenu")));
-    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<WheatShopPIE::FReview>(Test, Slot, Output, bHotSpring));
+    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<WheatShopPIE::FReview>(Test, Slot, Output, bHotSpring, EncounterTown));
     return true;
 }
 
@@ -1476,6 +1606,22 @@ void FHotSpringPIETest::GetTests(TArray<FString>& Names, TArray<FString>& Comman
 bool FHotSpringPIETest::RunTest(const FString& Parameters)
 {
     return QueueTownShopReview(this, true);
+}
+
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(FTownEncounterPIETest, "ProjectA.Town.EncounterPIE", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+void FTownEncounterPIETest::GetTests(TArray<FString>& Names, TArray<FString>& Commands) const
+{
+    FString Theme;
+    if (!FParse::Value(FCommandLine::Get(), TEXT("ProjectATownEncounterReview="), Theme)) return;
+    Names.Add(Theme);
+    Commands.Add(TEXT("Town.Theme.") + Theme);
+}
+
+bool FTownEncounterPIETest::RunTest(const FString& Parameters)
+{
+    const FGameplayTag Town = FGameplayTag::RequestGameplayTag(FName(*Parameters), false);
+    return TestTrue(TEXT("인카운터가 있는 마을"), RunTownEncounters::Find(Town) != nullptr) && QueueTownShopReview(this, false, Town);
 }
 
 #endif

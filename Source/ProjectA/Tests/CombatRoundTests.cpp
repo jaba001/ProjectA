@@ -40,6 +40,7 @@
 #include "Grid/Combat/CombatGridTile.h"
 #include "Unit/UnitBase.h"
 #include "Unit/PlayerUnit.h"
+#include "Game/Run/RunTownEffects.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Tests/CombatChainTestHelpers.h"
 #include "Combat/Round/CombatConsumableRules.h"
@@ -3429,6 +3430,60 @@ bool FCombatRoundExhaustionTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("보호막을 제외한 체력 감소량"), Totals[1].Taken, 19.f);
     TestEqual(TEXT("최대 체력이 두 배인 적도 동일한 누적 피해"), Totals[2].Taken, 20.f);
     for (const FCombatReportTotals& Total : Totals) TestEqual(TEXT("탈진은 가한 피해에서 제외"), Total.Dealt, 0.f);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatTownEffectsTest, "ProjectA.Combat.Round.TownEffects", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatTownEffectsTest::RunTest(const FString& Parameters)
+{
+    TGuardValue<float> Intro(GetMutableDefault<UProjectAAutoBattleSettings>()->IntroSeconds, 0.f);
+    const auto Effect = [](const TCHAR* Leaf) { return FGameplayTag::RequestGameplayTag(FName(*(FString(TEXT("Town.Effect.")) + Leaf))); };
+    CombatRoundTests::FFixture Fixture;
+    Fixture.UseAutoBattle();
+    if (!TestTrue(TEXT("공격 없는 자동 전투 시작"), Fixture.Initialize(2, 10.f, nullptr, FIntPoint(0, 3), 2, nullptr, 20.f, false, true))) return false;
+    ACombatRoundCoordinator* Round = Fixture.Round;
+    AUnitBase* Hungry = Fixture.Humans[0];
+    AUnitBase* Glass = Fixture.Humans[1];
+    AUnitBase* Plain = Fixture.Enemies[0];
+    Hungry->SetTownEffects(FGameplayTagContainer(Effect(TEXT("Constraint.Hunger"))));
+    Glass->SetTownEffects(FGameplayTagContainer(Effect(TEXT("Constraint.Glass"))));
+    Plain->OpeningPoison = 5;
+    Round->Tick(0.f);
+    Round->Tick(0.5f);
+    Round->StartTownEffects();
+    TestTrue(TEXT("버섯 중독은 전투 시작에 걸린다"), Plain->GetAbilitySystemComponent()->HasMatchingGameplayTag(ProjectACombatTags::Status_Poisoned));
+
+    const float Start = Hungry->GetAttributeSet()->GetHP();
+    Round->Tick(0.5f);
+    TestEqual(TEXT("굶주린 심장은 매초 최대 HP 3% 감소"), Start - Hungry->GetAttributeSet()->GetHP(), Hungry->GetAttributeSet()->GetMaxHP() * 0.03f, 0.01f);
+
+    const int32 HungryIndex = Round->View.Units.IndexOfByPredicate([Hungry](const FCombatRoundUnitView& Entry) { return Entry.Unit == Hungry; });
+    const int32 GlassIndex = Round->View.Units.IndexOfByPredicate([Glass](const FCombatRoundUnitView& Entry) { return Entry.Unit == Glass; });
+    const int32 PlainIndex = Round->View.Units.IndexOfByPredicate([Plain](const FCombatRoundUnitView& Entry) { return Entry.Unit == Plain; });
+    TestEqual(TEXT("유리로 만든 몸은 주는 직접 피해 2배"), Round->ScaleTownDamage(GlassIndex, PlainIndex, 10.f), 20.f);
+    TestEqual(TEXT("유리로 만든 몸은 받는 피해 2배"), Round->ScaleTownDamage(PlainIndex, GlassIndex, 10.f), 20.f);
+    TestEqual(TEXT("효과가 없는 쪽은 그대로"), Round->ScaleTownDamage(HungryIndex, PlainIndex, 10.f), 10.f);
+
+    Glass->SetTownEffects(FGameplayTagContainer(Effect(TEXT("Constraint.Madness"))));
+    Hungry->SetTownEffects(FGameplayTagContainer(Effect(TEXT("Constraint.Oblivion"))));
+    Round->StartTownEffects();
+    TestEqual(TEXT("광인의 눈은 항상 치명타 1.5배"), Round->ScaleTownDamage(GlassIndex, PlainIndex, 10.f), 15.f);
+    TestEqual(TEXT("망각의 왕관은 충전 시간 배율 절반"), Round->TownRules[HungryIndex].ChargeScale, 0.5f);
+    TSet<int32> Chosen;
+    for (int32 Try = 0; Try < 64; ++Try)
+    {
+        int32 Forced = INDEX_NONE;
+        const bool bWaiting = true;
+        Round->ChooseTownCommand(GlassIndex, []() { return FCombatRoundCommand(); }, bWaiting, Forced);
+        Chosen.Add(Forced);
+    }
+    TestEqual(TEXT("광인의 눈은 두 적을 모두 고른다"), Chosen.Num(), 2);
+
+    const float Feet = Plain->GetActorLocation().Z - Plain->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+    Plain->SetTownEffects(FGameplayTagContainer(Effect(TEXT("Constraint.Giant"))));
+    TestEqual(TEXT("거인화 크기 1.5배"), static_cast<float>(Plain->GetActorScale3D().X), 1.5f);
+    TestEqual(TEXT("발은 지면에 그대로"), static_cast<float>(Plain->GetActorLocation().Z - Plain->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()), Feet, 0.1f);
     return true;
 }
 

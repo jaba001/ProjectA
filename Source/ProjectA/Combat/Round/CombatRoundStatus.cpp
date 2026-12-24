@@ -56,7 +56,7 @@ void ACombatRoundCoordinator::AdvanceExhaustion()
     TArray<int32> Deaths;
     for (int32 Index = 0; Index < View.Units.Num(); ++Index)
     {
-        ApplyStatusDamage(Index, nullptr, ProjectACombatTags::Skill_Effect_Damage_Exhaustion, Damage, TEXT("탈진"), &Deaths);
+        ApplyStatusDamage(Index, nullptr, ProjectACombatTags::Skill_Effect_Damage_Exhaustion, Damage * (TownRules.IsValidIndex(Index) ? 1.f + TownRules[Index].Taken : 1.f), TEXT("탈진"), &Deaths);
     }
     for (int32 Index : Deaths) ResolveStatusDeath(Index);
 }
@@ -140,6 +140,7 @@ void ACombatRoundCoordinator::ApplyStatusDamage(int32 Index, AUnitBase* Source, 
     if (bAutoBattle && Passives.IsValidIndex(Index))
     {
         const auto& D = Passives[Index];
+        if (TownRules.IsValidIndex(Index) && Status != ProjectACombatTags::Skill_Effect_Damage_Exhaustion) Amount *= 1.f + TownRules[Index].Taken;
         if (Status == ProjectACombatTags::Status_Burning
             && (D.Has("BurnCounter")
                 || D.Has("FireResist"))) Amount *= 0.5f;

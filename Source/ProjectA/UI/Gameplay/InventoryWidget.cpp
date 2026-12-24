@@ -174,7 +174,9 @@ void UInventoryWidget::RefreshCharacter(const FGameplayViewState& View, const FR
     const bool bHasName = Member && !Member->CharacterName.IsEmpty()
         && !Member->CharacterName.EqualTo(ClassName);
     CharacterName->SetText(!Member ? FText::FromString(TEXT("캐릭터")) : bHasName ? Member->CharacterName : ClassName);
-    CharacterProfession->SetText(bHasName ? ClassName : FText::GetEmpty());
+    const FText Transformations = Member ? RunTownEffects::DescribeTransformations(Member->TownGrowth.Effects) : FText::GetEmpty();
+    const FText Subtitle = bHasName ? ClassName : FText::GetEmpty();
+    CharacterProfession->SetText(Transformations.IsEmpty() ? Subtitle : Subtitle.IsEmpty() ? Transformations : FText::Format(FText::FromString(TEXT("{0}  |  {1}")), Subtitle, Transformations));
     const FText Unknown = FText::FromString(TEXT("—"));
     auto ResourceValue = [](float Current, float Maximum)
     {
@@ -196,7 +198,7 @@ void UInventoryWidget::RefreshCharacter(const FGameplayViewState& View, const FR
 
 void UInventoryWidget::RefreshPortrait(const FRunPartyMember& Member, const FRunPartyPortraitView& Profile)
 {
-    const FPortraitKey Key{Member.CharacterId, Profile.CombatClass.Get(), Member.Appearance, Member.Equipment.Revision};
+    const FPortraitKey Key{Member.CharacterId, Profile.CombatClass.Get(), Member.Appearance, Member.Equipment.Revision, Member.TownGrowth.Effects};
     if (Key == DisplayedPortrait) return;
     ClearPortrait();
     DisplayedPortrait = Key;

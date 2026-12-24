@@ -57,7 +57,7 @@ protected:
 private:
     void RegisterGameplayShortcuts();
     void ToggleSettings();
-    bool OpenTownInn();
+    bool OpenTownService();
     void RefreshUtility();
     void RefreshGold();
     void HandleUtilityWidgetChanged(UCommonActivatableWidget* ActiveWidget);

@@ -7,6 +7,7 @@
 #include "Game/Run/RunPveDifficultyTypes.h"
 #include "Game/Run/RunPvpMatchTypes.h"
 #include "Game/Run/RunRecoveryTypes.h"
+#include "Game/Run/RunTownEncounters.h"
 #include "Game/Snapshot/PartySnapshotTypes.h"
 #include "TargetRunTypes.generated.h"
 
@@ -178,6 +179,11 @@ struct PROJECTA_API FRunTargetState
 
     UPROPERTY(SaveGame)
     TMap<FGuid, FRunHotSpringGuest> HotSpringGuests;
+
+    // Special encounter uses in the current town visit.
+    // 현재 마을 방문의 특수 인카운터 이용 기록입니다.
+    UPROPERTY(SaveGame)
+    FRunTownEncounterState TownEncounter;
 
     bool HasUsedInn(FGuid Id, int32 Visit) const { return InnVisit == Visit && (InnGuests.Contains(Id) || HotSpringGuests.Contains(Id)); }
 

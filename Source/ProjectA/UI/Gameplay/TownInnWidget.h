@@ -1,25 +1,22 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "CommonActivatableWidget.h"
+#include "UI/Gameplay/TownServiceWidget.h"
 #include "TownInnWidget.generated.h"
 
 class UBorder;
 class UButton;
 class UTextBlock;
-struct FGameplayViewState;
 struct FRunPartyMember;
 struct FRunShopBuyerView;
 
 UCLASS()
-class PROJECTA_API UTownInnWidget : public UCommonActivatableWidget
+class PROJECTA_API UTownInnWidget : public UTownServiceWidget
 {
     GENERATED_BODY()
 
 public:
-    UTownInnWidget();
-    virtual TOptional<FUIInputConfig> GetDesiredInputConfig() const override;
-    void RefreshInn(const FGameplayViewState& View);
+    virtual void RefreshService(const FGameplayViewState& View) override;
 
 protected:
     virtual void NativeOnInitialized() override;
