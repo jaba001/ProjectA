@@ -24,6 +24,7 @@
 - 세계수 마을(`Town_WorldTree`)은 Natural Foliage를 `/Game/NaturePackage`에 설치한다. MedievalVillage 별도 프로젝트의 `/Game/MedievalVillage/Meshes`에서 아래 메시와 의존 에셋을 Unreal 이주(Migrate)로 ProjectA의 `Content/`에 가져온다.
   - `Structure`의 `SM_Floor_2mx2m_001`, `Props`의 `SM_Decorative_Stone_001`~`003`
   - `Structure_Components`의 `SM_wall_3mx3m_001`, `SM_Roof_M_001`, `SM_Chimney_Inclined_001`, `SM_Pole_001`, `SM_Window_003`, `SM_Door_Exterior_001_new`, `SM_Door_Exterior_Frame_001`, `SM_Fence_H_01`
+- 사막 오아시스(`Town_DesertOasis`)와 기사단 요새(`Town_KnightFortress`)의 광장은 각각 `/Game/Bazaar_Meshingun`과 `/Game/Medieval_Environment`의 원본 메시로 조립한다. 사막 오아시스의 바위·풀·물과 두 마을의 지형 텍스처도 `/Game/Medieval_Environment/Real_Landscape`를 쓴다.
 
 ### 외부 팩 사용 현황
 
@@ -73,6 +74,8 @@
 | Modular_Sci_Fi | 5036 | 2 | 2 | [Modular Sci-Fi Village](https://www.fab.com/listings/19a89859-a7aa-4b53-a62c-a1d95c3b6e3b) |
 | SciFiWorld | 914 | 3 | 2 | [Sci-Fi Creatures Research Lab](https://www.fab.com/listings/c2494db5-55d2-4e35-9c57-540d0f2cf455) |
 | TokyoStylizedEnvironment | 607 | 2 | 1 | 자기부상열차·환기구 |
+| Medieval_Environment | 3558 | 10 | 6 | Fab · Medieval Castle Modular Vol 1 |
+| Bazaar_Meshingun | 4972 | 5 | 2 | Fab · The Bazaar |
 | Environment | 550 | 1 | 1 | Epic 무료 Cropout 5.3 샘플의 `Content/Environment`(마을 건물·나무). `Blueprint/Core/Extras/RT_GrassMove`도 함께 복사 |
 | AfricanAnimalsPack | 615 | 26 | 1 | [AFRICAN ANIMALS PACK](https://www.fab.com/listings/9d73ed2e-7917-4afe-9f89-e68420e6b1b7) |
 | Ancient_Golem | 187 | 5 | 1 | [Ancient Golem](https://www.fab.com/listings/211cded8-631a-4d3f-ad1f-e94e09cfa8e6) |

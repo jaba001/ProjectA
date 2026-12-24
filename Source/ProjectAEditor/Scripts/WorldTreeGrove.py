@@ -5,6 +5,7 @@ from math import cos, hypot, sin, tau
 import BakeFormFrameEquipment as importer
 import TownArchitecture as kit
 import TownCraft as craft
+import TownDistricts as districts
 import TownThemeLib as L
 import unreal
 
@@ -19,6 +20,11 @@ WALL = PARTS + "wall_3mx3m_001"
 ROOF = PARTS + "Roof_M_001"
 EAVES = (395, 314, 365, 346, 391, 325, 303, 343)
 RIDGE = (212, 154, 213, 175, 248, 185, 156, 222)
+LOOK = {"sky": (6.6, (255, 225, 172), (0.38, 0.53, 0.49), -57, 39), "exposure": 0.55, "fog_density": 0.31, "fog_falloff": 0.031, "fog_start": 9100}
+OVERVIEW = ((-6180, 0, 2750), (0, 0, 1118), 55)
+COUNTER = ("/Game/User_JeHoon/Town/Architecture/SM_Counter", 258)
+CRATES = [L.DUNGEON + "/container/SM_PROP_barrel_dungeon_02", L.DUNGEON + "/container/SM_PROP_crate_dungeon_01"]
+SHOP_LIGHTS = ((554, 61, 190, 23, 475, (255, 228, 201)), (465, -162, 209, 13, 392, (174, 219, 247)))
 
 
 def half(slot):
@@ -290,6 +296,10 @@ def portal():
             kit.rod("light", (42, 0, 141 + 17 * i), (42, y, 126 + 14 * i), 6, 2)
         kit.rod("honey", (63, s * 198, 0), (63, s * 198, 303), 6)
     craft.jewel("light", 42, 0, 369, 18, 33)
+
+
+def gateway(d):
+    return [districts.gateway(d), d.place("WorldTreePortal", 1775, 0, 180, 1.03, -11, "Waygate")]
 
 
 def prepare():

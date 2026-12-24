@@ -4,11 +4,11 @@ from typing import NamedTuple
 import unreal
 
 import TownDistricts as districts
+import TownKits as kits
 import TownPortraits as portraits
 import NeonMarket as neon
 import TownResidents as residents
 import TownThemeLib as L
-import WorldTreeGrove as grove
 from TownThemeLib import require, vec
 
 KIT = "/Game/User_JeHoon/Town/Architecture/SM_"
@@ -128,9 +128,9 @@ def fit_box(town, building, half, apply):
 
 
 def update_inn(town, building, actors, apply):
-    if town.key == "WorldTree":
-        grove.check_facade(building, 7)
-        return fit_box(town, building, grove.half(7), apply)
+    if town.key in kits.KITS:
+        kits.KITS[town.key].check_facade(building, 7)
+        return fit_box(town, building, kits.KITS[town.key].half(7), apply)
     # TownServices binds the open-air bath and its attendant without an inn facade.
     # 노천탕과 안내인은 TownServices에서 연결하므로 여관 외관을 적용하지 않는다.
     if town.key == "Cyberpunk":
@@ -165,9 +165,9 @@ def update_shop(district, building, actors, apply):
     slot = building.get_editor_property("slot_index")
     label = building.get_actor_label()
     town = district.t
-    if town.key == "WorldTree":
-        grove.check_facade(building, slot)
-        return fit_box(town, building, grove.half(slot), apply)
+    if town.key in kits.KITS:
+        kits.KITS[town.key].check_facade(building, slot)
+        return fit_box(town, building, kits.KITS[town.key].half(slot), apply)
     if town.key == "Cyberpunk":
         neon.check_sign(building, slot)
         return fit_box(town, building, neon.shop_half(slot), apply)

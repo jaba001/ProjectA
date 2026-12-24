@@ -4,10 +4,10 @@ import unreal
 
 import NeonMarket as neon
 import TownFronts as fronts
+import TownKits as kits
 import TownPortraits as portraits
 import TownResidents as residents
 import TownThemeLib as L
-import WorldTreeGrove as grove
 from TownThemeLib import require, vec
 
 KIT = "/Game/User_JeHoon/Town/Architecture/SM_"
@@ -46,8 +46,8 @@ def layout(district, actors):
         return [Service("inn", district.key + "_Inn", center.x + BATH_OFFSET, center.y, (525, 455, 168), residents.resident(district.key, 8), -30, baths[0])]
     x, y = district.inn_position
     half = neon.INN_HALF if district.key == "Cyberpunk" else fronts.INN_HALF
-    if district.key == "WorldTree":
-        half = grove.half(7)
+    if district.key in kits.KITS:
+        half = kits.KITS[district.key].half(7)
     result = [Service("inn", district.key + "_Inn", x, y, half, residents.resident(district.key, 8))]
     if district.tag == "Town.Theme.Basic":
         result.append(Service("village_chief", district.key + "_VillageChief", -206, 440, (163, 176, 222), residents.resident(district.key, 9)))
@@ -102,8 +102,8 @@ def place(district, service):
         x -= fronts.INN_NPC
     elif inn:
         ensure_sign()
-        if district.key == "WorldTree":
-            parts.extend(grove.facade(district, 7, (x, y, 180), folder))
+        if district.key in kits.KITS:
+            parts.extend(kits.KITS[district.key].facade(district, 7, (x, y, 180), folder))
         else:
             parts.extend(part.place(district, (x, y, 180), folder, name + "_" + suffix) for suffix, part in fronts.INN_PARTS.items())
         dx, dy = fronts.INN_BARREL

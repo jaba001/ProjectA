@@ -9,12 +9,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import NeonMarket as neon
 import TownDistricts as districts
 import TownFronts as fronts
+import TownKits as kits
 import TownMarketRows as market
 import TownPortraits as portraits
 import TownResidents as residents
 import TownServices as services
 import TownThemeLib as L
-import WorldTreeGrove as grove
 from TownThemeLib import ACTORS, ASSETS, BIOMS, DUNGEON, FOREST, ICE, require, vec
 
 KIT = "/Game/User_JeHoon/Town/Architecture/SM_"
@@ -112,6 +112,7 @@ class District:
         self.rng = random.Random(key + ("Court" if battle else "Town"))
         self.stone, self.crest, self.halls, self.wood, self.sky, self.plan, self.hero = DISTRICTS[key]
         self.stalls, self.inn_position = market.layout(key)
+        self.pack = None if battle else kits.KITS.get(key)
         self.tag = "Town.Theme." + {"WheatField": "Basic", "HotSpring": "Snow", "Lava": "Volcano"}.get(key, key)
         self.t = L.Town(key, self.tag, "Town_" + key)
         if battle:
@@ -160,9 +161,8 @@ class District:
 
     def lighting(self):
         lux, sun, air, pitch, angle = SKIES[self.sky]
-        grove_market = self.key == "WorldTree" and not self.battle
-        if grove_market:
-            lux, sun, air, pitch, angle = 6.6, (255, 225, 172), (0.38, 0.53, 0.49), -57, 39
+        look = self.pack.LOOK if self.pack else {}
+        lux, sun, air, pitch, angle = look.get("sky", (lux, sun, air, pitch, angle))
         if self.sky == "neon":
             self.t.lighting(pitch, angle + self.turn, lux, sun, sky_intensity=0.78, sky_lower=(0.09, 0.10, 0.22), fog_density=0.051, fog_color=air,
                             fog_start=2350 if self.battle else 6350, exposure=0.36, saturation=1.02, contrast=1.025, bloom=0.74, vignette=0.43, clouds=False, sky_tint=(0.16, 0.13, 0.46))
@@ -174,12 +174,12 @@ class District:
             sun,
             sky_intensity=1.23,
             sky_lower=(0.13, 0.14, 0.17),
-            fog_density=0.31 if grove_market else 0.032,
-            fog_falloff=0.031 if grove_market else 0.2,
+            fog_density=look.get("fog_density", 0.032),
+            fog_falloff=look.get("fog_falloff", 0.2),
             fog_color=air,
-            fog_start=9100 if grove_market else (2350 if self.battle else 6100),
-            exposure=0.55 if grove_market else (0.89 if lux > 4 else 1.08),
-            saturation=0.81,
+            fog_start=look.get("fog_start", 2350 if self.battle else 6100),
+            exposure=look.get("exposure", 0.89 if lux > 4 else 1.08),
+            saturation=look.get("saturation", 0.81),
             contrast=1.035,
             bloom=0.32,
             vignette=0.43,
@@ -286,18 +286,19 @@ class District:
             actors.extend(self.t.stall(slot, *offset(fronts.COUNTER_OFFSET, 0), yaw, counter=neon.DESK, banner=None, cloth=None,
                                        counter_size=253, z=-8, goods_scale=0.9, counter_turn=0, side_props=False))
         else:
-            if self.key == "WorldTree":
-                actors = grove.facade(self, slot, location, group)
-                half = grove.half(slot)
+            counter, counter_size = self.pack.COUNTER if self.pack else (KIT + "Counter", 258)
+            if self.pack:
+                actors = self.pack.facade(self, slot, location, group)
+                half = self.pack.half(slot)
             else:
                 parts, half = fronts.shop(self, slot, *self.shop_style(slot))
                 actors = [part.place(self, location, group) for part in parts]
-            actors.extend(self.t.stall(slot, *offset(fronts.COUNTER_OFFSET, 0), yaw, counter=KIT + "Counter", banner=None, cloth=None, counter_size=258, z=-9, goods_scale=0.9))
+            actors.extend(self.t.stall(slot, *offset(fronts.COUNTER_OFFSET, 0), yaw, counter=counter, banner=None, cloth=None, counter_size=counter_size, z=-9, goods_scale=0.9))
         person, costume = residents.spawn(self.t, slot + 1, *offset(371, 0), yaw)
         actors.extend([person, *costume])
-        if self.key == "WorldTree":
-            self.light(*offset(554, 61), 190, 23, 475, (255, 228, 201))
-            self.light(*offset(465, -162), 209, 13, 392, (174, 219, 247))
+        if self.pack:
+            for forward, side, height, power, reach, hue in self.pack.SHOP_LIGHTS:
+                self.light(*offset(forward, side), height, power, reach, hue)
         elif self.key == "Cyberpunk":
             self.light(*offset(548, 62), 216, 31, 412, (255, 228, 208))
         else:
@@ -309,8 +310,8 @@ class District:
         label = f"{self.key}_Slot{slot}_{L.SLOT_NAMES[slot]}Shop"
         if self.key != "Cyberpunk":
             for s in (-1, 1):
-                actors.append(self.place(self.rng.choice([BARREL, CRATE]), *offset(321, s * 314), yaw + 12, height=self.rng.randint(79, 131), z=-10, folder=group))
-            if self.key != "WorldTree":
+                actors.append(self.place(self.rng.choice(self.pack.CRATES if self.pack else [BARREL, CRATE]), *offset(321, s * 314), yaw + 12, height=self.rng.randint(79, 131), z=-10, folder=group))
+            if not self.pack:
                 fronts.workshop_effects(self, slot, location, label, {}, True)
         building = self.t._building(label, *offset(SHOP_ORIGIN, 0), yaw, half, half[2] - 5)
         building.set_editor_property("slot_index", slot)
@@ -323,20 +324,19 @@ class District:
         market.clear_storefronts(self.key, ACTORS.get_all_level_actors())
         for i, location in enumerate(self.stalls):
             self.merchant((0, 3, 1, 5, 4, 2, 6)[i], location)
-        if self.key in districts.DISTRICTS:
-            gate = districts.gateway(self)
+        if self.pack:
+            exit_actors = self.pack.gateway(self)
+        elif self.key in districts.DISTRICTS:
+            exit_actors = [districts.gateway(self)]
         else:
-            gate = self.place(self.gate, 2070 if self.key == "DragonBones" else 1775, 0, 180, 1.05, -10, "Waygate")
-        exit_actors = [gate]
-        if self.key == "WorldTree":
-            exit_actors.append(self.place("WorldTreePortal", 1775, 0, 180, 1.03, -11, "Waygate"))
+            exit_actors = [self.place(self.gate, 2070 if self.key == "DragonBones" else 1775, 0, 180, 1.05, -10, "Waygate")]
         self.t.exit(1775, 0, 180, (215, 389, 418), exit_actors)
         position = (-206, -376 if self.plan != 2 else 376, 184)
         person, costume = residents.spawn(self.t, 0, *position)
         quest = self.t.quest(*position, props=self.key != "Cyberpunk", npc=person, costume=costume)
         residents.focus_quest(quest, self.t)
-        if self.key == "WorldTree":
-            self.t.overview((-6180, 0, 2750), (0, 0, 1118), 55)
+        if self.pack:
+            self.t.overview(*self.pack.OVERVIEW)
         elif self.key in districts.DISTRICTS:
             self.t.overview((-4780, 0, 4380), (151, 0, 321), 59 if self.key in ("TurtleShell", "Circus", "PopupBook") else 55)
         else:
@@ -573,13 +573,12 @@ class District:
     def bake(self, overwrite):
         if ASSETS.does_asset_exist(self.t.level) and not overwrite:
             return
-        grove_market = self.key == "WorldTree" and not self.battle
-        if grove_market:
-            grove.prepare()
+        if self.pack:
+            self.pack.prepare()
         self.t.open()
         self.lighting()
-        if grove_market:
-            grove.compose(self)
+        if self.pack:
+            self.pack.compose(self)
         elif self.key in districts.DISTRICTS:
             districts.compose(self)
         else:
