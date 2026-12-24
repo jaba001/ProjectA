@@ -715,7 +715,7 @@ bool AEncounterManager::RestoreSavedCombat(const FRunAccountId& HostAccount, FTe
         Unit->Consumables = Saved.Consumables;
         Unit->UnitIndex = Saved.RoundUnitId;
         Unit->RuntimeCharacterName = Saved.CharacterName;
-        Unit->SetTownEffects(Saved.TownEffects);
+        Unit->SetTownEffects(Saved.TownEffects, Saved.TownBond);
         if (!Unit->CharacterAppearance || !Unit->CharacterAppearance->SetAppearance(Unit->CharacterAppearance->AppearanceCatalog, Saved.Appearance)) return FailRestore();
         if (Saved.Team == ETeam::Player)
         {
@@ -1047,7 +1047,7 @@ bool AEncounterManager::SpawnPartyMember(const FRunPartyMember& Member, const FA
     }
     Unit->RuntimeCharacterName = Member.CharacterName;
     Unit->OpeningPoison = Member.TownGrowth.OpeningPoison;
-    Unit->SetTownEffects(Member.TownGrowth.Effects);
+    Unit->SetTownEffects(Member.TownGrowth.Effects, Member.TownGrowth.Bond);
     Unit->Consumables = Member.Consumables;
     Unit->SetTeam(ETeam::Player);
     Unit->SetCurrentTile(Tile);
@@ -1107,7 +1107,7 @@ bool AEncounterManager::SpawnEnemy(const FSpawnPlan& Plan, int32 Index, const FA
             return false;
         }
         Unit->RuntimeCharacterName = FText::FromString(Member->CharacterName);
-        Unit->SetTownEffects(Member->TownEffects);
+        Unit->SetTownEffects(Member->TownEffects, Member->TownBond);
         // Enemy item decisions are unsupported, so snapshot actors receive no implicit healing items.
         // 적 아이템 판단은 미지원이므로 스냅샷 액터에는 암묵적인 회복 아이템을 지급하지 않습니다.
         Unit->HealingItemCount = 0;

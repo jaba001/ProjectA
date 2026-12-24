@@ -102,6 +102,7 @@ private:
     friend class FCombatKnockbackTest;
     friend class FCombatTownEffectsTest;
     friend class FCombatTownClassesTest;
+    friend class FCombatTownConstraintsTest;
     friend class FEquipmentStatusPowerHitTest;
     friend class FCombatEquipmentMovementTest;
     friend class FCombatAutoTacticsTest;
@@ -231,6 +232,14 @@ private:
         bool bHidden = false;
         bool bAmbush = false;
         bool bTransformed = false;
+
+        // Constraint state: whether this unit was alive last step, who struck it last, mourning and the firework chain.
+        // 제약이 쓰는 상태로, 직전 단계의 생존 여부·쓰러뜨린 유닛·슬픔·연속 폭죽을 기록합니다.
+        bool bWasAlive = false;
+        int32 Killer = INDEX_NONE;
+        double GriefUntil = 0.0;
+        double LastFirework = -1.0;
+        int32 FireworkChain = 0;
     };
     TArray<FTownState> TownStates;
     TArray<FName> LastTownSkill;
@@ -239,6 +248,21 @@ private:
     void StartTownEffects();
     void AdvanceTownEffects();
     void UpdateTownForms();
+    // Handle every unit that fell since the last call: fireworks, mourning and the end of the festival.
+    // 지난 호출 뒤 쓰러진 유닛마다 폭죽·슬픔·축제의 끝을 처리합니다.
+    void ResolveTownDeaths();
+    void LaunchTownFirework(int32 Fallen);
+    void StunTownUnit(int32 Index, float Seconds, const FText& Reason);
+    void RecordTownKill(int32 Index, int32 KillerIndex);
+    int32 FindTownPartner(int32 Index) const;
+    float GetTownActionSpeed(int32 Index) const;
+    // Damage one use of the unit's strongest attack skill deals before the target's defenses.
+    // 대상의 방어를 적용하기 전, 이 유닛의 가장 강한 공격 스킬 한 번의 피해입니다.
+    float GetTownStrongestAttack(int32 Index) const;
+
+    UFUNCTION(NetMulticast, Unreliable)
+    void MulticastTownFirework(FVector_NetQuantize Location, float RadiusCm);
+
     bool IsTownHidden(int32 Index) const { return TownStates.IsValidIndex(Index) && TownStates[Index].bHidden; }
     bool IsTownSealed(int32 Index) const { return TownStates.IsValidIndex(Index) && SimulationTime < TownStates[Index].SealUntil; }
     void RevealTownUnit(int32 Index);

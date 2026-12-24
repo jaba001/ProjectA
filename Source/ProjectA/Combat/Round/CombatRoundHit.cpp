@@ -176,6 +176,7 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         && View.Units[SourceIndex].bEnemy != Entry.bEnemy
         && LastAttackerUnitId.IsValidIndex(Index)) LastAttackerUnitId[Index] = View.Units[SourceIndex].UnitId;
     Entry.HP = Target->GetAttributeSet() ? Target->GetAttributeSet()->GetHP() : 0.f;
+    if (!Target->IsUnitAlive()) RecordTownKill(Index, SourceIndex);
     if (bEquipment)
     {
         if (bDirectDamage && TownRules.IsValidIndex(SourceIndex)

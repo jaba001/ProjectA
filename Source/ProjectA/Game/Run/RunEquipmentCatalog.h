@@ -166,6 +166,17 @@ public:
     UPROPERTY(Config, EditAnywhere, Category = "Town", meta = (AllowedClasses = "/Script/Engine.MaterialInterface"))
     FSoftObjectPath CocoonMaterial;
 
+    // Looks of the constraints: the red thread between two lovers, the festival star's light and the firework burst.
+    // 제약의 연출로, 이어진 두 명 사이의 붉은 실·축제 주인공의 조명·폭죽 폭발입니다.
+    UPROPERTY(Config, EditAnywhere, Category = "Town", meta = (AllowedClasses = "/Script/Engine.MaterialInterface"))
+    FSoftObjectPath ThreadMaterial;
+
+    UPROPERTY(Config, EditAnywhere, Category = "Town", meta = (AllowedClasses = "/Script/Engine.MaterialInterface"))
+    FSoftClassPath StarVisual;
+
+    UPROPERTY(Config, EditAnywhere, Category = "Town", meta = (AllowedClasses = "/Script/Engine.MaterialInterface"))
+    FSoftObjectPath FireworkEffect;
+
     static const URunEquipmentCatalog& Get();
     static FGameplayTag GetWeaponSlot(int32 Index);
     static FTransform GetShieldHand(bool bLeft);

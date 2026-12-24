@@ -104,7 +104,7 @@ bool UPartySnapshotLibrary::ValidateSnapshot(const FPartySnapshot& Snapshot, FTe
             return false;
         }
 
-        if (Member.TownZone < 0 || !RunTownEffects::ValidateTags(Member.TownEffects))
+        if (Member.TownZone < 0 || Member.TownBond < 0 || !RunTownEffects::ValidateTags(Member.TownEffects))
         {
             OutError = FText::FromString(TEXT("파티원의 마을 효과가 올바르지 않습니다."));
             return false;

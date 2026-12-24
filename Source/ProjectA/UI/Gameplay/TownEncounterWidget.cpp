@@ -61,6 +61,7 @@ void UTownEncounterWidget::NativeOnActivated()
     TownTag = FGameplayTag();
     SelectedOption = NAME_None;
     SelectedTarget.Invalidate();
+    SelectedPartner.Invalidate();
     Wager = 1;
     bConfirming = false;
     Super::NativeOnActivated();
@@ -142,7 +143,7 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
             const bool bAlive = Member.CurrentHP > 0.f;
             const FText Note = bOwned ? FText::FromString(TEXT("보유 중")) : bAlive ? FText::GetEmpty() : FText::FromString(TEXT("쓰러짐"));
             const FText Health = FText::Format(FText::FromString(TEXT("HP {0} / {1}")), FText::AsNumber(FMath::RoundToInt32(Member.CurrentHP)), FText::AsNumber(FMath::RoundToInt32(Stats->MaxHP)));
-            Row->Show(Member.CharacterName, Health, Note, SelectedTarget == Member.CharacterId, bAlive && !bOwned && bCanUse);
+            Row->Show(Member.CharacterName, Health, Note, SelectedTarget == Member.CharacterId || SelectedPartner == Member.CharacterId, bAlive && !bOwned && bCanUse);
             Row->OnPicked.BindUObject(this, &UTownEncounterWidget::PickTarget, Member.CharacterId);
         }
     }
@@ -168,7 +169,11 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     else if (!bCanUse) Status = FText::FromString(TEXT("지금은 이용할 수 없습니다."));
     else if (bWager && Balanced < 1) Status = FText::FromString(TEXT("걸 골드가 없습니다."));
     else if (Encounter->Mode != EMode::Draw && !Option) Status = FText::FromString(bWager ? TEXT("홀이나 짝을 고르세요.") : TEXT("하나를 고르세요."));
+    else if (Encounter->bPairTarget && !SelectedPartner.IsValid()) Status = FText::FromString(TEXT("이을 두 명을 고르세요."));
     else if (!Target) Status = FText::FromString(TEXT("효과를 받을 캐릭터를 고르세요."));
+    else if (Option && Option->Effect.IsValid()
+        && RunTownEffects::Find(Option->Effect)->bOnePerParty
+        && View.PartyMembers.ContainsByPredicate([&](const FRunPartyMember& Member) { return Owns(Member, *Option); })) Status = FText::FromString(TEXT("파티에 이미 이 효과를 가진 캐릭터가 있습니다."));
     else if (Option && Owns(*Target, *Option)) Status = FText::FromString(TEXT("이미 가진 효과입니다."));
     const bool bReady = Status.IsEmpty();
     bConfirming &= bReady;
@@ -239,7 +244,15 @@ void UTownEncounterWidget::PickOption(FName Id)
 
 void UTownEncounterWidget::PickTarget(FGuid Id)
 {
-    SelectedTarget = Id;
+    const FEncounter* Encounter = Find(TownTag);
+    if (Encounter && Encounter->bPairTarget && SelectedTarget.IsValid())
+    {
+        // Picking a chosen character again drops it; the first pick stays when a third is chosen.
+        // 고른 캐릭터를 다시 누르면 빼고, 셋째를 누르면 첫 번째는 두고 두 번째만 바꿉니다.
+        if (Id == SelectedTarget) SelectedTarget = SelectedPartner;
+        SelectedPartner = Id == SelectedTarget || Id == SelectedPartner ? FGuid() : Id;
+    }
+    else SelectedTarget = Id;
     bConfirming = false;
     Refresh();
 }
@@ -295,6 +308,7 @@ void UTownEncounterWidget::Use()
     bConfirming = false;
     FRunTownEncounterCommand Command;
     Command.TargetId = SelectedTarget;
+    Command.PartnerId = SelectedPartner;
     Command.OptionId = Encounter->Mode == EMode::Draw ? NAME_None : SelectedOption;
     Command.Wager = bWager ? Wager : 0;
     Command.ExpectedUses = DisplayedUses;

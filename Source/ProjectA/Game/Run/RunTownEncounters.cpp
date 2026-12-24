@@ -70,14 +70,15 @@ namespace
                 if (!Mode || !Encounter.TownTag.IsValid()
                     || Towns.Contains(Encounter.TownTag)
                     || !ProjectACsv::ParseUnsignedInt(Row[3], Encounter.Uses) || Encounter.Uses < 1
-                    || (FCString::Strcmp(Row[4], TEXT("본인")) != 0 && FCString::Strcmp(Row[4], TEXT("파티")) != 0))
+                    || (FCString::Strcmp(Row[4], TEXT("본인")) != 0 && FCString::Strcmp(Row[4], TEXT("파티")) != 0 && FCString::Strcmp(Row[4], TEXT("두 명")) != 0))
                 {
                     UE_LOG(LogProjectA, Error, TEXT("%s %d행을 확인하세요."), EncountersFile, Index + 1);
                     continue;
                 }
                 Encounter.Name = FText::FromString(Row[1]);
                 Encounter.Mode = *Mode;
-                Encounter.bPartyTarget = FCString::Strcmp(Row[4], TEXT("파티")) == 0;
+                Encounter.bPairTarget = FCString::Strcmp(Row[4], TEXT("두 명")) == 0;
+                Encounter.bPartyTarget = Encounter.bPairTarget || FCString::Strcmp(Row[4], TEXT("파티")) == 0;
                 Encounter.ActionLabel = FText::FromString(Row[5]);
                 Encounter.ConfirmLabel = FText::FromString(Row[6]);
                 Encounter.Guide = FText::FromString(Row[7]);
@@ -152,6 +153,9 @@ namespace
                         Option.WinningFaces.Add(Face);
                     }
                     bValid &= (Encounter->Mode == EMode::Wager) != Option.WinningFaces.IsEmpty();
+                    // Only a tie that acts in combat may be offered to two characters.
+                    // 전투에서 이어지는 효과만 두 명에게 줄 수 있습니다.
+                    if (bValid) bValid = Encounter->bPairTarget == (Option.Effect.IsValid() && RunTownEffects::Find(Option.Effect)->BondSpeed > 0.f);
                 }
                 if (!bValid)
                 {
@@ -298,8 +302,11 @@ bool RunTownEncounters::Validate(const URunSaveGame& Save, FText& OutError)
     {
         if (!RunTownEffects::Validate(Member.TownGrowth)) return false;
         const FRunTownGrowth Empty;
-        const bool bEmpty = !Member.TownGrowth.HasStats() && Member.TownGrowth.OpeningPoison == 0 && Member.TownGrowth.Effects.IsEmpty();
+        const bool bEmpty = !Member.TownGrowth.HasStats() && Member.TownGrowth.OpeningPoison == 0 && Member.TownGrowth.Effects.IsEmpty() && Member.TownGrowth.Bond == 0;
         if (!bEmpty && (!Member.bCreated || !Save.TargetRun.IsTownRun())) return false;
+        int32 Tied = 0;
+        for (const FRunPartyMember& Other : Save.Party) Tied += Other.TownGrowth.Bond == Member.TownGrowth.Bond ? 1 : 0;
+        if (Member.TownGrowth.Bond != 0 && Tied != 2) return false;
     }
     if ((State.Visit == 0) != State.Guests.IsEmpty()) return false;
     if (State.Visit != 0
@@ -340,6 +347,16 @@ bool URunStateSubsystem::UseTownEncounter(const FRunAccountId& AccountId, const 
     OutError = FText::FromString(TEXT("본인의 생존 캐릭터만 고를 수 있습니다."));
     if (Index == INDEX_NONE || PartyMembers[Index].OwnerAccountId != AccountId || PartyMembers[Index].CurrentHP == 0.f) return false;
 
+    int32 PartnerIndex = INDEX_NONE;
+    if (Encounter->bPairTarget)
+    {
+        PartnerIndex = PartyMembers.IndexOfByPredicate([&Command](const FRunPartyMember& Member) { return Member.bCreated && Member.CharacterId == Command.PartnerId; });
+        OutError = FText::FromString(TEXT("살아 있는 본인 캐릭터 중 서로 다른 두 명을 골라야 합니다."));
+        if (PartnerIndex == INDEX_NONE || PartnerIndex == Index
+            || PartyMembers[PartnerIndex].OwnerAccountId != AccountId
+            || PartyMembers[PartnerIndex].CurrentHP == 0.f) return false;
+    }
+
     TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
     FRunPartyMember& Member = Save->Party[Index];
     FRandomStream Random = MakeUseStream(*Save, Command);
@@ -350,10 +367,24 @@ bool URunStateSubsystem::UseTownEncounter(const FRunAccountId& AccountId, const 
     if (Option->Effect.IsValid() && Member.TownGrowth.Effects.HasTagExact(Option->Effect)) return false;
     OutError = FText::FromString(TEXT("이미 가진 전직과 함께 가질 수 없습니다."));
     if (Option->Effect.IsValid() && !RunTownEffects::CanReceive(Member.TownGrowth.Effects, Option->Effect)) return false;
+    if (Option->Effect.IsValid() && RunTownEffects::Find(Option->Effect)->bOnePerParty)
+    {
+        OutError = FText::FromString(TEXT("파티에 이미 이 효과를 가진 캐릭터가 있습니다."));
+        if (Save->Party.ContainsByPredicate([Option](const FRunPartyMember& Other) { return Other.TownGrowth.Effects.HasTagExact(Option->Effect); })) return false;
+    }
 
     FRunTownEncounterState& State = Save->TargetRun.TownEncounter;
     if (State.Visit != Visit) State.Guests.Reset();
     State.Visit = Visit;
+    if (PartnerIndex != INDEX_NONE)
+    {
+        FRunPartyMember& Partner = Save->Party[PartnerIndex];
+        OutError = FText::FromString(TEXT("이미 다른 사람과 이어져 있습니다."));
+        if (!RunTownEffects::CanReceive(Partner.TownGrowth.Effects, Option->Effect)) return false;
+        Partner.TownGrowth.Effects.AddTag(Option->Effect);
+        Partner.TownGrowth.Zone = Visit;
+        Partner.TownGrowth.Bond = Member.TownGrowth.Bond = Visit;
+    }
     FRunTownEncounterGuest& Guest = State.Guests.FindOrAdd(Command.CharacterId);
     ++Guest.Uses;
     Guest.LastOption = Option->Id;

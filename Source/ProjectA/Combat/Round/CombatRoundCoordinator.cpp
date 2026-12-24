@@ -947,7 +947,7 @@ void ACombatRoundCoordinator::PrepareActionRuntime(int32 Index)
     Action = FActionRuntime();
     // Fix this action's time scale at its start; a later speed change applies from the next action. Manual rounds keep 1.
     // 이 행동의 시간 배율을 시작 시점에 고정하며 이후 속도 변화는 다음 행동부터 반영합니다. 수동 라운드는 1을 유지합니다.
-    Entry.ActionTimeScale = bAutoBattle ? CombatRoundRules::SkillTimeScale(Entry.Speed) / (TownRules.IsValidIndex(Index) ? TownRules[Index].ActionSpeed : 1.f) : 1.f;
+    Entry.ActionTimeScale = bAutoBattle ? CombatRoundRules::SkillTimeScale(Entry.Speed) / GetTownActionSpeed(Index) : 1.f;
     Action.OriginalLocation = Entry.Unit->GetActorLocation();
     Action.EffectiveTargetUnitId = Entry.Command.TargetUnitId;
     const int32 TargetIndex = FindUnitIndex(Entry.Command.TargetUnitId);
@@ -1074,7 +1074,7 @@ float ACombatRoundCoordinator::GetChargeGauge(int32 Index, const FCombatRoundSki
     if (Passive
         && Passive->AttackCount > 0
         && Passive->Has("Clock")) Seconds += Passive->AttackCount % 2 == 1 ? -1.f : 0.5f;
-    if (TownRules.IsValidIndex(Index)) Seconds *= TownRules[Index].ChargeScale / TownRules[Index].ActionSpeed;
+    if (TownRules.IsValidIndex(Index)) Seconds *= TownRules[Index].ChargeScale / GetTownActionSpeed(Index);
     return FMath::Max(0.1f, Seconds) * (1.f - (Passive ? Passive->ChargeCredit : 0.f)) * CombatRoundRules::ChargeGaugePerSecond;
 }
 

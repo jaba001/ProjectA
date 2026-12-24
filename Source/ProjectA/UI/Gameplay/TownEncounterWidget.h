@@ -52,6 +52,7 @@ private:
     FGameplayTag TownTag;
     FName SelectedOption;
     FGuid SelectedTarget;
+    FGuid SelectedPartner;
     int32 Wager = 1;
     int32 Balanced = 0;
     int32 DisplayedUses = 0;

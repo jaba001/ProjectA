@@ -174,6 +174,10 @@ void ACombatRoundCoordinator::ApplyStatusDamage(int32 Index, AUnitBase* Source, 
             && Passives[Index].Use("BurnShield", SimulationTime)) CombatItemPassives::Grant(Entry, 8.f);
         return;
     }
+    // A burn has no source actor, so its recorded igniter takes the kill.
+    // 화상 피해에는 원인 액터가 없으므로 기록해 둔 유닛의 처치로 셉니다.
+    const bool bBurned = bUnknown && Status == ProjectACombatTags::Status_Burning && Passives.IsValidIndex(Index);
+    RecordTownKill(Index, bBurned ? FindUnitIndex(Passives[Index].BurnSource) : View.Units.IndexOfByPredicate([Source](const FCombatRoundUnitView& Other) { return Source && Other.Unit == Source; }));
     if (DeferredDeaths) DeferredDeaths->Add(Index);
     else ResolveStatusDeath(Index);
 }

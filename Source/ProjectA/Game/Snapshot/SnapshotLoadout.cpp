@@ -101,6 +101,7 @@ bool FSnapshotItemCatalog::ResolveMirror(const FPartySnapshotMember& Member, FSn
         || !FCharacterAppearanceSelection::StaticStruct()->CompareScriptStruct(&Member.Appearance, &Source->Appearance, 0)
         || Member.TownEffects != Source->TownGrowth.Effects
         || Member.TownZone != Source->TownGrowth.Zone
+        || Member.TownBond != Source->TownGrowth.Bond
         || Member.EquipmentIds.Num() != Source->Equipment.Slots.Num()
         || Member.EquipmentSlots.Num() != Member.EquipmentIds.Num()
         || Member.SkillIds.Num() != Source->Skills.Num()) return false;

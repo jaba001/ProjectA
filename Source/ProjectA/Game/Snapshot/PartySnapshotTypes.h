@@ -108,6 +108,11 @@ struct PROJECTA_API FPartySnapshotMember
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot", meta = (ClampMin = 0))
     int32 TownZone = 0;
 
+    // Two members with the same nonzero number entered combat tied together.
+    // 0이 아닌 번호가 같은 두 파티원은 서로 이어진 채 전투에 나섭니다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot", meta = (ClampMin = 0))
+    int32 TownBond = 0;
+
     // Cosmetics are independent of equipment effects and use trusted catalog identifiers.
     // 외형은 장비 효과와 별개이며 신뢰된 목록의 식별자를 사용합니다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")

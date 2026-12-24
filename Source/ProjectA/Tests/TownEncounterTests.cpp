@@ -210,7 +210,7 @@ bool FTownEffectRulesTest::RunTest(const FString& Parameters)
         for (const RunTownEncounters::FOption& Option : Encounter->Options) Chance += Encounter->GetChance(Option);
         TestEqual(Encounter->Name.ToString() + TEXT(" 확률 합계"), Chance, 1.f, 0.0001f);
     }
-    TestEqual(TEXT("모든 인카운터 행이 마을과 연결된다"), Count, 17);
+    TestEqual(TEXT("모든 인카운터 행이 마을과 연결된다"), Count, 19);
     const RunTownEncounters::FEncounter* Mushroom = RunTownEncounters::Find(FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.Mushroom")));
     const RunTownEncounters::FOption* Extreme = Mushroom ? Mushroom->FindOption(TEXT("Mushroom_Extreme")) : nullptr;
     TestTrue(TEXT("극한 5%와 중독 10"), Extreme && FMath::IsNearlyEqual(Mushroom->GetChance(*Extreme), 0.05f) && Extreme->Poison == 10);
@@ -491,6 +491,36 @@ bool FTownDiceTest::RunTest(const FString& Parameters)
     FRunTownEncounterCommand Stale = Fixture.Command(TEXT("Dice_Odd"), 1);
     Stale.ExpectedUses = 0;
     TestFalse(TEXT("지난 요청 거절"), Fixture.Run->UseTownEncounter(Fixture.Member().OwnerAccountId, Stale, Fixture.Error));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownEncounterBondTest, "ProjectA.Run.TownEncounters.Bond", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownEncounterBondTest::RunTest(const FString& Parameters)
+{
+    FTownEncounterFixture Fixture;
+    if (!TestTrue(TEXT("벚꽃 마을 방문"), Fixture.Visit(TEXT("CherryBlossom"), 2))) return false;
+    const FRunAccountId Account = Fixture.Member().OwnerAccountId;
+    FRunTownEncounterCommand Command = Fixture.Command(TEXT("Constraint_Love"));
+    TestFalse(TEXT("상대 없이는 이을 수 없다"), Fixture.Run->UseTownEncounter(Account, Command, Fixture.Error));
+    Command.PartnerId = Command.TargetId;
+    TestFalse(TEXT("자기 자신과는 이을 수 없다"), Fixture.Run->UseTownEncounter(Account, Command, Fixture.Error));
+    Command.PartnerId = Fixture.Member(2).CharacterId;
+    if (!TestTrue(TEXT("두 명을 잇는다"), Fixture.Run->UseTownEncounter(Account, Command, Fixture.Error))) return false;
+    if (!TestTrue(TEXT("저장 후 이어하기"), Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error))) return false;
+    TestTrue(TEXT("두 명만 같은 인연과 효과를 가진다"), Fixture.Member(0).TownGrowth.Bond == 2 && Fixture.Member(2).TownGrowth.Bond == 2 && Fixture.Member(1).TownGrowth.Bond == 0
+        && Fixture.Member(0).TownGrowth.Effects.HasTagExact(Effect(TEXT("Constraint.Love"))) && Fixture.Member(2).TownGrowth.Effects.HasTagExact(Effect(TEXT("Constraint.Love"))));
+    Command = Fixture.Command(TEXT("Constraint_Love"), 0, 1);
+    Command.PartnerId = Fixture.Member(3).CharacterId;
+    TestFalse(TEXT("방문당 한 쌍"), Fixture.Run->UseTownEncounter(Account, Command, Fixture.Error));
+    TestFalse(TEXT("한쪽만 남은 인연은 저장할 수 없다"), Fixture.Edit([](URunSaveGame& Save) { Save.Party[2].TownGrowth.Bond = 0; return true; }));
+
+    FTownEncounterFixture Festival;
+    if (!TestTrue(TEXT("축제 마을 방문"), Festival.Visit(TEXT("Festival"), 2))) return false;
+    if (!TestTrue(TEXT("동료를 주인공으로 뽑는다"), Festival.Use(TEXT("Constraint_Star"), 0, 1))) return false;
+    TestTrue(TEXT("주인공 한 명"), Festival.Member(1).TownGrowth.Effects.HasTagExact(Effect(TEXT("Constraint.Star"))) && !Festival.Member(0).TownGrowth.Effects.HasTagExact(Effect(TEXT("Constraint.Star"))));
+    if (!TestTrue(TEXT("이용 횟수만 초기화"), Festival.Edit([](URunSaveGame& Save) { Save.TargetRun.TownEncounter = FRunTownEncounterState(); return true; }))) return false;
+    TestFalse(TEXT("파티에 주인공은 한 명"), Festival.Use(TEXT("Constraint_Star"), 0, 0));
     return true;
 }
 

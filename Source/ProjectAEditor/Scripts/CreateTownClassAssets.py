@@ -1,5 +1,5 @@
-# Author the skills and stealth materials that town classes use. Existing assets are kept unless -TownClassOverwrite is given.
-# 마을 전직이 쓰는 스킬과 은신 재질을 만듭니다. -TownClassOverwrite를 주지 않으면 이미 있는 에셋을 유지합니다.
+# Author the skills, materials and light that town classes and constraints use. Existing assets are kept unless -TownClassOverwrite is given.
+# 마을 전직과 제약이 쓰는 스킬·재질·조명을 만듭니다. -TownClassOverwrite를 주지 않으면 이미 있는 에셋을 유지합니다.
 import unreal
 
 
@@ -165,9 +165,100 @@ def cocoon():
     require(ASSETS.save_loaded_asset(silk, only_if_is_dirty=False), "고치 재질을 저장하지 못했습니다.")
 
 
+def unlit(name, blend, code, output, **inputs):
+    """Unlit two-sided material whose look comes from one HLSL node; a four-channel result also drives the opacity."""
+    material, write = make(MATERIALS, name, unreal.Material, unreal.MaterialFactoryNew())
+    if not write:
+        return material
+    EDIT.delete_all_material_expressions(material)
+    for key, value in {"blend_mode": blend, "shading_model": unreal.MaterialShadingModel.MSM_UNLIT, "two_sided": True, "used_with_instanced_static_meshes": True}.items():
+        material.set_editor_property(key, value)
+    custom = EDIT.create_material_expression(material, unreal.MaterialExpressionCustom, -400, 0)
+    custom.set_editor_property("code", code)
+    custom.set_editor_property("output_type", output)
+    pins = []
+    for key in inputs:
+        pin = unreal.CustomInput()
+        pin.set_editor_property("input_name", key)
+        pins.append(pin)
+    custom.set_editor_property("inputs", pins)
+    for row, (key, cls) in enumerate(inputs.items()):
+        EDIT.connect_material_expressions(EDIT.create_material_expression(material, cls, -700, row * 150), "", custom, key)
+    if output == unreal.CustomMaterialOutputType.CMOT_FLOAT4:
+        for row, (channels, target) in enumerate((("rgb", unreal.MaterialProperty.MP_EMISSIVE_COLOR), ("a", unreal.MaterialProperty.MP_OPACITY_MASK if blend == unreal.BlendMode.BLEND_MASKED else unreal.MaterialProperty.MP_OPACITY))):
+            mask = EDIT.create_material_expression(material, unreal.MaterialExpressionComponentMask, -150, row * 150)
+            for channel in "rgba":
+                mask.set_editor_property(channel, channel in channels)
+            EDIT.connect_material_expressions(custom, "", mask, "")
+            EDIT.connect_material_property(mask, "", target)
+    else:
+        EDIT.connect_material_property(custom, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    EDIT.recompile_material(material)
+    require(ASSETS.save_loaded_asset(material, only_if_is_dirty=False), "재질을 저장하지 못했습니다. " + name)
+    return material
+
+
+def constraints():
+    four = unreal.CustomMaterialOutputType.CMOT_FLOAT4
+    unlit("M_TownThread", unreal.BlendMode.BLEND_OPAQUE, "return float3(1.6, 0.02, 0.05) * (0.8 + 0.2 * sin(T * 3.0));", unreal.CustomMaterialOutputType.CMOT_FLOAT3, T=unreal.MaterialExpressionTime)
+    beam = unlit("M_TownStarBeam", unreal.BlendMode.BLEND_TRANSLUCENT, "float h = saturate(P.z / 100.0 + 0.5); return float4(float3(1.8, 1.45, 0.8), 0.015 + 0.1 * h * h * h);", four, P=unreal.MaterialExpressionLocalPosition)
+    # Each cell of the scrolling grid holds at most one flake with its own color and tumble.
+    # 흘러내리는 격자의 칸마다 색과 회전이 다른 색종이를 많아야 한 장씩 둡니다.
+    confetti = unlit("M_TownConfetti", unreal.BlendMode.BLEND_MASKED, """
+float2 grid = UV * float2(26.0, 9.0) + float2(sin(T * 0.7 + UV.y * 9.0) * 0.4, -T * 1.1);
+float2 cell = floor(grid);
+float2 local = frac(grid) - 0.5;
+float pick = frac(sin(dot(cell, float2(12.9898, 78.233))) * 43758.5453);
+float hue = frac(pick * 57.31);
+float spin = T * (2.0 + 3.0 * hue) + hue * 6.28;
+local = float2(local.x * cos(spin) - local.y * sin(spin), local.x * sin(spin) + local.y * cos(spin));
+float3 color = saturate(abs(frac(hue + float3(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0);
+float flake = step(0.86, pick) * step(abs(local.x), 0.26) * step(abs(local.y), 0.13) * step(abs(N.z), 0.5);
+return float4(color * 1.3 + 0.12, flake);
+""", four, UV=unreal.MaterialExpressionTextureCoordinate, T=unreal.MaterialExpressionTime, N=unreal.MaterialExpressionVertexNormalWS)
+
+    factory = unreal.BlueprintFactory()
+    factory.set_editor_property("parent_class", unreal.Actor)
+    path = MATERIALS + "/BP_TownStar"
+    # The Blueprint is the user's to adjust, so it is only ever created, never rebuilt.
+    # Blueprint는 사용자가 직접 고치는 에셋이므로 새로 만들기만 하고 다시 만들지 않습니다.
+    if ASSETS.does_asset_exist(path):
+        return
+    blueprint = require(TOOLS.create_asset("BP_TownStar", MATERIALS, unreal.Blueprint, factory), "축제 조명 Blueprint를 만들 수 없습니다.")
+    subsystem = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
+    library = unreal.SubobjectDataBlueprintFunctionLibrary
+    root = subsystem.k2_gather_subobject_data_for_blueprint(blueprint)[0]
+
+    def add(cls, name):
+        handle, reason = subsystem.add_new_subobject(unreal.AddNewSubobjectParams(parent_handle=root, new_class=cls, blueprint_context=blueprint))
+        require(library.is_handle_valid(handle), "구성 요소를 추가하지 못했습니다. " + str(reason))
+        subsystem.rename_subobject(handle, unreal.Text(name))
+        return library.get_object(library.get_data(handle))
+
+    for name, mesh, material, height, scale in (("Beam", "Cone", beam, 190.0, (1.7, 1.7, 3.8)), ("Confetti", "Cylinder", confetti, 130.0, (1.5, 1.5, 2.6))):
+        part = add(unreal.StaticMeshComponent, name)
+        part.set_editor_property("static_mesh", unreal.load_asset("/Engine/BasicShapes/" + mesh))
+        part.set_editor_property("override_materials", [material])
+        part.set_editor_property("relative_location", unreal.Vector(0.0, 0.0, height))
+        part.set_editor_property("relative_scale3d", unreal.Vector(*scale))
+        part.set_editor_property("cast_shadow", False)
+        part.set_collision_profile_name("NoCollision")
+    lamp = add(unreal.SpotLightComponent, "Lamp")
+    lamp.set_editor_property("relative_location", unreal.Vector(0.0, 0.0, 380.0))
+    lamp.set_editor_property("relative_rotation", unreal.Rotator(roll=0.0, pitch=-90.0, yaw=0.0))
+    lamp.set_editor_property("intensity", 6000.0)
+    lamp.set_editor_property("light_color", unreal.Color(r=255, g=226, b=170, a=255))
+    lamp.set_editor_property("attenuation_radius", 600.0)
+    lamp.set_editor_property("outer_cone_angle", 18.0)
+    lamp.set_editor_property("cast_shadows", False)
+    unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
+    require(ASSETS.save_loaded_asset(blueprint, only_if_is_dirty=False), "축제 조명 Blueprint를 저장하지 못했습니다.")
+
+
 skill("DA_TownFist", "TownFist", "주먹 연타", "두 주먹을 이어서 내지릅니다. 한 대마다 맨손 피해의 60%를 줍니다.", "Skill.Town.Fist", (0.0, 0.3))
 skill("DA_TownClaw", "TownClaw", "발톱", "늑대인간으로 변신한 동안 발톱으로 할큅니다. 장비의 물리 피해와 마법 피해 중 큰 값을 씁니다.", "Skill.Town.Claw", ())
 icons()
 stealth()
 cocoon()
+constraints()
 unreal.log("[TownClassAssets] 완료")

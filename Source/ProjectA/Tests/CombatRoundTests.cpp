@@ -3574,6 +3574,91 @@ bool FCombatTownClassesTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatTownConstraintsTest, "ProjectA.Combat.Round.TownConstraints", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatTownConstraintsTest::RunTest(const FString& Parameters)
+{
+    TGuardValue<float> Intro(GetMutableDefault<UProjectAAutoBattleSettings>()->IntroSeconds, 0.f);
+    const auto Constraint = [](const TCHAR* Leaf) { return FGameplayTagContainer(FGameplayTag::RequestGameplayTag(FName(*(FString(TEXT("Town.Effect.Constraint.")) + Leaf)))); };
+    const auto Fall = [](AUnitBase* Unit) { Unit->Die(); };
+    {
+        CombatRoundTests::FFixture Fixture;
+        Fixture.UseAutoBattle();
+        if (!TestTrue(TEXT("인연 전투 시작"), Fixture.Initialize(2, 10.f, nullptr, FIntPoint(0, 3), 2, nullptr, 20.f, false, true))) return false;
+        ACombatRoundCoordinator* Round = Fixture.Round;
+        AUnitBase* First = Fixture.Humans[0];
+        AUnitBase* Second = Fixture.Humans[1];
+        Round->Tick(0.f);
+        const auto IndexOf = [Round](const AUnitBase* Unit) { return Round->View.Units.IndexOfByPredicate([Unit](const FCombatRoundUnitView& Entry) { return Entry.Unit == Unit; }); };
+        const int32 FirstIndex = IndexOf(First);
+        const int32 SecondIndex = IndexOf(Second);
+        const int32 FoeIndex = IndexOf(Fixture.Enemies[0]);
+        First->SetTownEffects(Constraint(TEXT("Love")), 3);
+        Second->SetTownEffects(Constraint(TEXT("Love")), 4);
+        Round->StartTownEffects();
+        TestEqual(TEXT("번호가 다르면 이어지지 않는다"), Round->GetTownActionSpeed(FirstIndex), 1.f);
+        Second->SetTownEffects(Constraint(TEXT("Love")), 3);
+        Round->StartTownEffects();
+        TestTrue(TEXT("둘이 살아 있으면 공격 속도 +25%"), Round->GetTownActionSpeed(FirstIndex) == 1.25f && Round->GetTownActionSpeed(SecondIndex) == 1.25f);
+        Fall(Second);
+        Round->ResolveTownDeaths();
+        TestEqual(TEXT("혼자 남으면 속도 증가가 사라진다"), Round->GetTownActionSpeed(FirstIndex), 1.f);
+        TestEqual(TEXT("슬픔으로 3초 기절"), Round->ActionBlockedUntil[FirstIndex] - Round->SimulationTime, 3.0, 0.001);
+        TestEqual(TEXT("기절한 동안은 피해가 그대로"), Round->ScaleTownDamage(FirstIndex, FoeIndex, 10.f), 10.f);
+        Round->SimulationTime += 3.0;
+        TestEqual(TEXT("깨어나면 직접 피해 +50%"), Round->ScaleTownDamage(FirstIndex, FoeIndex, 10.f), 15.f);
+    }
+    FCombatRoundSkill Attack;
+    Attack.Power = 20.f;
+    CombatRoundTests::FFixture Fixture;
+    Fixture.UseAutoBattle();
+    if (!TestTrue(TEXT("축제 전투 시작"), Fixture.Initialize(2, 10.f, nullptr, FIntPoint(0, 3), 3, &Attack, 20.f, false, true))) return false;
+    ACombatRoundCoordinator* Round = Fixture.Round;
+    AUnitBase* Star = Fixture.Humans[0];
+    Round->Tick(0.f);
+    const auto IndexOf = [Round](const AUnitBase* Unit) { return Round->View.Units.IndexOfByPredicate([Unit](const FCombatRoundUnitView& Entry) { return Entry.Unit == Unit; }); };
+    const int32 StarIndex = IndexOf(Star);
+    const int32 A = IndexOf(Fixture.Enemies[0]);
+    const int32 B = IndexOf(Fixture.Enemies[1]);
+    const int32 C = IndexOf(Fixture.Enemies[2]);
+    Star->SetTownEffects(Constraint(TEXT("Star")));
+    Round->StartTownEffects();
+    int32 Forced = INDEX_NONE;
+    const bool bWaiting = true;
+    Round->ChooseTownCommand(A, []() { return FCombatRoundCommand(); }, bWaiting, Forced);
+    TestEqual(TEXT("적은 주인공을 먼저 노린다"), Forced, Round->View.Units[StarIndex].UnitId);
+    Round->TownStates[StarIndex].bHidden = true;
+    Round->ChooseTownCommand(A, []() { return FCombatRoundCommand(); }, bWaiting, Forced);
+    TestEqual(TEXT("숨은 주인공은 노리지 않는다"), Forced, static_cast<int32>(INDEX_NONE));
+    Round->TownStates[StarIndex].bHidden = false;
+
+    const float Strongest = Round->GetTownStrongestAttack(StarIndex);
+    TestTrue(TEXT("가장 강한 공격 피해"), Strongest > 0.f);
+    for (AUnitBase* Foe : Fixture.Enemies)
+    {
+        Foe->GetAttributeSet()->SetMaxHP(10000.f);
+        Foe->GetAttributeSet()->SetHP(10000.f);
+    }
+    const FVector Center = Fixture.Enemies[0]->GetActorLocation();
+    Fixture.Enemies[1]->SetActorLocation(Center + FVector(0.0, 290.0, 0.0));
+    Fixture.Enemies[2]->SetActorLocation(Center + FVector(0.0, 630.0, 0.0));
+    Fall(Fixture.Enemies[0]);
+    Round->RecordTownKill(A, StarIndex);
+    Round->ResolveTownDeaths();
+    TestEqual(TEXT("폭죽은 3m 안에 50% 피해"), 10000.f - Fixture.Enemies[1]->GetAttributeSet()->GetHP(), Strongest * 0.5f, 0.05f);
+    TestEqual(TEXT("3m 밖은 맞지 않는다"), Fixture.Enemies[2]->GetAttributeSet()->GetHP(), 10000.f);
+    Fall(Fixture.Enemies[1]);
+    Round->RecordTownKill(B, StarIndex);
+    Round->SimulationTime += 5.0;
+    Round->ResolveTownDeaths();
+    TestEqual(TEXT("5초 안의 연속 처치는 반경 3.5m와 75% 피해"), 10000.f - Fixture.Enemies[2]->GetAttributeSet()->GetHP(), Strongest * 0.75f, 0.05f);
+    Fall(Star);
+    Round->ResolveTownDeaths();
+    TestEqual(TEXT("주인공이 쓰러지면 적도 2초 기절"), Round->ActionBlockedUntil[C] - Round->SimulationTime, 2.0, 0.001);
+    TestEqual(TEXT("아군도 2초 기절"), Round->ActionBlockedUntil[IndexOf(Fixture.Humans[1])] - Round->SimulationTime, 2.0, 0.001);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatExhaustionHealingTest, "ProjectA.Combat.Round.AutoBattleExhaustionEndsHealingLoop", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FCombatExhaustionHealingTest::RunTest(const FString& Parameters)

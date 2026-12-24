@@ -122,6 +122,7 @@ void UProjectAAssetManager::ModifyCook(TConstArrayView<const ITargetPlatform*> T
     ItemAssets.AddUnique(Equipment.StealthAllyMaterial);
     ItemAssets.AddUnique(Equipment.StealthEnemyMaterial);
     ItemAssets.AddUnique(Equipment.CocoonMaterial);
+    for (const FSoftObjectPath& Path : {Equipment.ThreadMaterial, FSoftObjectPath(Equipment.StarVisual), Equipment.FireworkEffect}) ItemAssets.AddUnique(Path);
     RunEquipmentRules::CollectBodyVariants(ItemAssets);
     for (const FSoftObjectPath& Asset : ItemAssets)
     {

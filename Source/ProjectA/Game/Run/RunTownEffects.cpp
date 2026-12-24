@@ -118,6 +118,7 @@ namespace
                 Rules.Add(Rule.Tag, MoveTemp(Rule));
             }
             LoadClasses();
+            LoadConstraints();
         }
 
         void LoadClasses()
@@ -187,6 +188,51 @@ namespace
                         && (Rule->FormHP > 0.f) == !Rule->FormSkill.IsNull();
                 }
                 if (!bValid) UE_LOG(LogProjectA, Error, TEXT("TOWN_CLASSES.csv %d행을 확인하세요."), Index + 1);
+            }
+        }
+
+        void LoadConstraints()
+        {
+            FString Text;
+            if (!ProjectACsv::LoadDataCatalog(TEXT("TOWN_CONSTRAINTS.csv"), Text))
+            {
+                UE_LOG(LogProjectA, Error, TEXT("마을 제약 표를 읽을 수 없습니다."));
+                return;
+            }
+            const FCsvParser Parser(MoveTemp(Text));
+            const auto& Rows = Parser.GetRows();
+            const TCHAR* Headers[] =
+            {
+                TEXT("효과 태그"), TEXT("파티에 한 명"), TEXT("함께 행동 속도"), TEXT("남은 기절(초)"), TEXT("남은 직접 피해"), TEXT("시선 집중"),
+                TEXT("폭죽 위력"), TEXT("폭죽 반경(m)"), TEXT("연속 시간(초)"), TEXT("연속 위력"), TEXT("연속 반경(m)"), TEXT("모두 기절(초)")
+            };
+            if (Rows.Num() < 2 || !ProjectACsv::HasExactHeader(Rows, Headers))
+            {
+                UE_LOG(LogProjectA, Error, TEXT("TOWN_CONSTRAINTS.csv의 열 이름과 순서 또는 데이터 행을 확인하세요."));
+                return;
+            }
+            for (int32 Index = 1; Index < Rows.Num(); ++Index)
+            {
+                const auto& Row = Rows[Index];
+                RunTownEffects::FRule* Rule = Row.Num() == static_cast<int32>(UE_ARRAY_COUNT(Headers)) ? Rules.Find(FGameplayTag::RequestGameplayTag(FName(Row[0]), false)) : nullptr;
+                float OnePerParty = 0.f;
+                float Spotlight = 0.f;
+                bool bValid = Rule != nullptr;
+                if (bValid)
+                {
+                    float* Values[] =
+                    {
+                        &OnePerParty, &Rule->BondSpeed, &Rule->GriefStunSeconds, &Rule->GriefDealt, &Spotlight, &Rule->FireworkPower,
+                        &Rule->FireworkCm, &Rule->ChainSeconds, &Rule->ChainPower, &Rule->ChainCm, &Rule->FinaleStunSeconds
+                    };
+                    static_assert(UE_ARRAY_COUNT(Values) + 1 == UE_ARRAY_COUNT(Headers));
+                    for (int32 Column = 0; bValid && Column < static_cast<int32>(UE_ARRAY_COUNT(Values)); ++Column) bValid = ProjectACsv::ParseUnsignedFloat(Row[Column + 1], *Values[Column]);
+                    Rule->bOnePerParty = OnePerParty != 0.f;
+                    Rule->bSpotlight = Spotlight != 0.f;
+                    Rule->FireworkCm *= 100.f;
+                    Rule->ChainCm *= 100.f;
+                }
+                if (!bValid) UE_LOG(LogProjectA, Error, TEXT("TOWN_CONSTRAINTS.csv %d행을 확인하세요."), Index + 1);
             }
         }
     };
@@ -279,6 +325,17 @@ RunTownEffects::FRule RunTownEffects::Combine(const FGameplayTagContainer& Effec
             Total.FormStrength += Rule->FormStrength;
             Total.FormAgility += Rule->FormAgility;
         }
+        Total.bOnePerParty |= Rule->bOnePerParty;
+        Total.BondSpeed += Rule->BondSpeed;
+        Total.GriefStunSeconds = FMath::Max(Total.GriefStunSeconds, Rule->GriefStunSeconds);
+        Total.GriefDealt += Rule->GriefDealt;
+        Total.bSpotlight |= Rule->bSpotlight;
+        Total.FireworkPower += Rule->FireworkPower;
+        Total.FireworkCm = FMath::Max(Total.FireworkCm, Rule->FireworkCm);
+        Total.ChainSeconds = FMath::Max(Total.ChainSeconds, Rule->ChainSeconds);
+        Total.ChainPower += Rule->ChainPower;
+        Total.ChainCm = FMath::Max(Total.ChainCm, Rule->ChainCm);
+        Total.FinaleStunSeconds = FMath::Max(Total.FinaleStunSeconds, Rule->FinaleStunSeconds);
         Total.SkinValues.Append(Rule->SkinValues);
         Total.SkinColors.Append(Rule->SkinColors);
         if (Rule->Look != ELook::None && Rule->Look != ELook::Attached && Rule->LookPriority > Total.LookPriority)
@@ -378,6 +435,7 @@ bool RunTownEffects::Validate(const FRunTownGrowth& Growth)
         && InRange(Growth.MaxHP)
         && FMath::IsWithinInclusive(Growth.OpeningPoison, 0, MaximumGrowth)
         && FMath::IsWithinInclusive(Growth.Zone, 0, MaximumGrowth)
+        && FMath::IsWithinInclusive(Growth.Bond, 0, MaximumGrowth)
         && ValidateTags(Growth.Effects);
 }
 

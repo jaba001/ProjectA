@@ -1,6 +1,11 @@
 #include "Combat/Round/CombatRoundCoordinator.h"
 #include "AbilitySystemComponent.h"
+#include "Combat/Round/CombatSkillExecutor.h"
 #include "GAS/CombatGameplayTags.h"
+#include "Game/Run/RunEquipmentCatalog.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+#include "ProjectA.h"
 #include "Types/ProjectARandom.h"
 #include "Unit/CharacterEquipmentComponent.h"
 #include "Unit/UnitBase.h"
@@ -22,6 +27,7 @@ void ACombatRoundCoordinator::StartTownEffects()
         if (Entry.Unit->IsUnitAlive())
         {
             FTownState& State = TownStates[Index];
+            State.bWasAlive = true;
             const double SealEnd = SimulationTime + Rule.SealSeconds;
             // Stealth starts when the unit leaves its cocoon.
             // 은신은 고치에서 나온 때부터 셉니다.
@@ -113,8 +119,125 @@ bool ACombatRoundCoordinator::IsFreeTownSkill(int32 Index, const FCombatRoundSki
     });
 }
 
+int32 ACombatRoundCoordinator::FindTownPartner(int32 Index) const
+{
+    const AUnitBase* Unit = View.Units[Index].Unit;
+    if (!IsValid(Unit) || Unit->GetTownBond() == 0) return INDEX_NONE;
+    return View.Units.IndexOfByPredicate([&](const FCombatRoundUnitView& Other) { return Other.Unit != Unit && Other.bEnemy == View.Units[Index].bEnemy && IsValid(Other.Unit) && Other.Unit->GetTownBond() == Unit->GetTownBond(); });
+}
+
+float ACombatRoundCoordinator::GetTownActionSpeed(int32 Index) const
+{
+    if (!TownRules.IsValidIndex(Index)) return 1.f;
+    const RunTownEffects::FRule& Rule = TownRules[Index];
+    if (Rule.BondSpeed <= 0.f) return Rule.ActionSpeed;
+    const int32 Partner = FindTownPartner(Index);
+    return Rule.ActionSpeed * (Partner != INDEX_NONE && View.Units[Partner].Unit->IsUnitAlive() ? 1.f + Rule.BondSpeed : 1.f);
+}
+
+void ACombatRoundCoordinator::RecordTownKill(int32 Index, int32 KillerIndex)
+{
+    if (TownStates.IsValidIndex(Index)) TownStates[Index].Killer = KillerIndex;
+}
+
+void ACombatRoundCoordinator::StunTownUnit(int32 Index, float Seconds, const FText& Reason)
+{
+    FCombatRoundUnitView& Entry = View.Units[Index];
+    if (Seconds <= 0.f || !IsValid(Entry.Unit)
+        || !Entry.Unit->IsUnitAlive()) return;
+    if (ActionBlockedUntil.IsValidIndex(Index)) ActionBlockedUntil[Index] = FMath::Max(ActionBlockedUntil[Index], SimulationTime + Seconds);
+    // An attack that already left the unit still lands, like every other interrupt.
+    // 다른 시전 차단과 같이 이미 발동한 공격은 그대로 적중합니다.
+    if (Actions.IsValidIndex(Index) && !CombatRoundRules::IsTerminal(Entry.ActionPhase) && !Actions[Index].bReleased) FinishAction(Index, true, Reason);
+    Entry.Status = Reason;
+}
+
+float ACombatRoundCoordinator::GetTownStrongestAttack(int32 Index) const
+{
+    const FCombatRoundUnitView& Entry = View.Units[Index];
+    float Best = 0.f;
+    for (const FName SkillId : Entry.SkillIds)
+    {
+        const FCombatRoundSkill* Found = FindSkill(SkillId, Entry.UnitId);
+        if (!Found || !CombatSkillExecution::IsDirectDamage(*Found)) continue;
+        if (Found->EffectTags.HasTag(ProjectACombatTags::Skill_Town_Claw) != TownStates[Index].bTransformed) continue;
+        FCombatRoundSkill Skill = *Found;
+        const UCharacterEquipmentComponent* Gear = Entry.Unit->CharacterEquipment;
+        if (Gear && Gear->HasEquipmentLoadout() && !CombatSkillExecution::ResolveEquippedPower(Gear->GetEquipment(), Skill)) continue;
+        Best = FMath::Max(Best, (Skill.Power + Entry.Unit->GetAttackStatBonus(Skill.EffectTags)) * FMath::Max(1, Skill.MeleeStrikes.Num()));
+    }
+    return Entry.bEnemy ? Best * EnemyAttack.DamageScale : Best;
+}
+
+void ACombatRoundCoordinator::LaunchTownFirework(int32 Fallen)
+{
+    const int32 Star = TownStates[Fallen].Killer;
+    if (!TownRules.IsValidIndex(Star) || TownRules[Star].FireworkPower <= 0.f
+        || View.Units[Star].bEnemy == View.Units[Fallen].bEnemy
+        || !IsValid(View.Units[Star].Unit) || !View.Units[Star].Unit->IsUnitAlive()) return;
+    const RunTownEffects::FRule& Rule = TownRules[Star];
+    FTownState& State = TownStates[Star];
+    State.FireworkChain = State.LastFirework >= 0.0 && SimulationTime - State.LastFirework <= Rule.ChainSeconds ? State.FireworkChain + 1 : 0;
+    State.LastFirework = SimulationTime;
+    const float Radius = Rule.FireworkCm + Rule.ChainCm * State.FireworkChain;
+    const float Damage = GetTownStrongestAttack(Star) * (Rule.FireworkPower + Rule.ChainPower * State.FireworkChain);
+    const FVector Center = View.Units[Fallen].Unit->GetActorLocation();
+    UE_LOG(LogProjectA, Log, TEXT("[TownFirework] Time=%.2f Star=%d Fallen=%d Chain=%d Radius=%.0f Damage=%.1f / 폭죽"), SimulationTime, View.Units[Star].UnitId, View.Units[Fallen].UnitId, State.FireworkChain, Radius, Damage);
+    MulticastTownFirework(Center, Radius);
+    for (int32 Other = 0; Other < View.Units.Num(); ++Other)
+    {
+        const FCombatRoundUnitView& Near = View.Units[Other];
+        if (Near.bEnemy != View.Units[Fallen].bEnemy
+            || !IsValid(Near.Unit)
+            || !Near.Unit->IsUnitAlive()
+            || FVector::Dist2D(Center, Near.Unit->GetActorLocation()) > Radius) continue;
+        ApplyStatusDamage(Other, View.Units[Star].Unit, ProjectACombatTags::Skill_Attack_Magic, Damage, TEXT("폭죽"));
+    }
+}
+
+void ACombatRoundCoordinator::MulticastTownFirework_Implementation(FVector_NetQuantize Location, float RadiusCm)
+{
+    if (GetNetMode() == NM_DedicatedServer || !FApp::CanEverRender()) return;
+    const FSoftObjectPath& Path = GetDefault<URunEquipmentCatalog>()->FireworkEffect;
+    UNiagaraSystem* Effect = Cast<UNiagaraSystem>(Path.TryLoad());
+    if (Effect) UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Effect, Location, FRotator::ZeroRotator, FVector(RadiusCm / 300.f));
+    else UE_LOG(LogProjectA, Warning, TEXT("폭죽 이펙트를 불러오지 못했습니다. %s"), *Path.ToString());
+}
+
+void ACombatRoundCoordinator::ResolveTownDeaths()
+{
+    // A firework can fell more units, so repeat until a pass finds nobody new.
+    // 폭죽이 다른 유닛을 더 쓰러뜨릴 수 있으므로 새로 쓰러진 유닛이 없을 때까지 반복합니다.
+    for (;;)
+    {
+        TArray<int32> Fallen;
+        for (int32 Index = 0; Index < TownStates.Num(); ++Index)
+        {
+            const AUnitBase* Unit = View.Units[Index].Unit;
+            if (!TownStates[Index].bWasAlive || !IsValid(Unit)
+                || Unit->IsUnitAlive()) continue;
+            TownStates[Index].bWasAlive = false;
+            Fallen.Add(Index);
+        }
+        if (Fallen.IsEmpty()) return;
+        for (const int32 Index : Fallen)
+        {
+            LaunchTownFirework(Index);
+            const int32 Partner = FindTownPartner(Index);
+            if (Partner != INDEX_NONE && View.Units[Partner].Unit->IsUnitAlive())
+            {
+                TownStates[Partner].GriefUntil = SimulationTime + TownRules[Partner].GriefStunSeconds;
+                StunTownUnit(Partner, TownRules[Partner].GriefStunSeconds, FText::FromString(TEXT("슬픔: 기절")));
+            }
+            if (TownRules[Index].FinaleStunSeconds <= 0.f) continue;
+            for (int32 Other = 0; Other < TownStates.Num(); ++Other) StunTownUnit(Other, TownRules[Index].FinaleStunSeconds, FText::FromString(TEXT("축제의 끝: 기절")));
+        }
+    }
+}
+
 void ACombatRoundCoordinator::AdvanceTownEffects()
 {
+    ResolveTownDeaths();
     UpdateTownForms();
     if (SimulationTime + 0.00001 < NextTownDrainSecond) return;
     ++NextTownDrainSecond;
@@ -146,6 +269,7 @@ float ACombatRoundCoordinator::ScaleTownDamage(int32 SourceIndex, int32 Index, f
     Power *= Source.DamageScale(FVector::Dist2D(View.Units[SourceIndex].Unit->GetActorLocation(), View.Units[Index].Unit->GetActorLocation()));
     if (Skill && Skill->EffectTags.HasTag(ProjectACombatTags::Skill_Attack_Melee)) Power *= 1.f + Source.MeleeDealt;
     if (TownStates.IsValidIndex(SourceIndex) && TownStates[SourceIndex].bAmbush) Power *= Source.AmbushScale;
+    if (TownStates.IsValidIndex(SourceIndex) && TownStates[SourceIndex].GriefUntil > 0.0 && SimulationTime >= TownStates[SourceIndex].GriefUntil) Power *= 1.f + Source.GriefDealt;
     if (Source.CriticalChance >= 1.f || (Source.CriticalChance > 0.f && TownRandom.FRand() < Source.CriticalChance)) Power *= RunTownEffects::CriticalScale;
     return Power;
 }
@@ -153,7 +277,27 @@ float ACombatRoundCoordinator::ScaleTownDamage(int32 SourceIndex, int32 Index, f
 FCombatRoundCommand ACombatRoundCoordinator::ChooseTownCommand(int32 Index, TFunctionRef<FCombatRoundCommand()> Choose, const bool& bWaiting, int32& OutForcedTarget)
 {
     OutForcedTarget = INDEX_NONE;
-    if (!TownRules.IsValidIndex(Index) || !TownRules[Index].bRandomTarget) return Choose();
+    if (!TownRules.IsValidIndex(Index)) return Choose();
+    if (!TownRules[Index].bRandomTarget)
+    {
+        const int32 Star = View.Units.IndexOfByPredicate([&](const FCombatRoundUnitView& Other)
+        {
+            const int32 OtherIndex = FindUnitIndex(Other.UnitId);
+            return Other.bEnemy != View.Units[Index].bEnemy
+                && TownRules[OtherIndex].bSpotlight
+                && IsValid(Other.Unit)
+                && Other.Unit->IsUnitAlive()
+                && !IsTownHidden(OtherIndex);
+        });
+        if (Star == INDEX_NONE) return Choose();
+        // Everyone aims at the star of the festival and falls back to others only when no skill can reach them.
+        // 모두 축제의 주인공을 노리며 어떤 스킬로도 노릴 수 없을 때만 다른 대상을 고릅니다.
+        OutForcedTarget = View.Units[Star].UnitId;
+        const FCombatRoundCommand Aimed = Choose();
+        if (!Aimed.SkillId.IsNone() || bWaiting) return Aimed;
+        OutForcedTarget = INDEX_NONE;
+        return Choose();
+    }
     TArray<int32> Foes;
     for (const FCombatRoundUnitView& Other : View.Units)
     {

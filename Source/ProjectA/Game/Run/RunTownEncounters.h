@@ -62,6 +62,11 @@ struct PROJECTA_API FRunTownEncounterCommand
     UPROPERTY()
     FGuid TargetId;
 
+    // The second character of an encounter that ties two together.
+    // 두 명을 잇는 인카운터의 두 번째 캐릭터입니다.
+    UPROPERTY()
+    FGuid PartnerId;
+
     UPROPERTY()
     FGameplayTag TownTag;
 
@@ -117,6 +122,9 @@ namespace RunTownEncounters
         EMode Mode = EMode::Choose;
         int32 Uses = 1;
         bool bPartyTarget = false;
+        // Ties two characters; it also counts as a party target.
+        // 두 캐릭터를 잇는 인카운터이며 파티 대상으로도 취급합니다.
+        bool bPairTarget = false;
         FText ActionLabel;
         FText ConfirmLabel;
         FText Guide;

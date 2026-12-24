@@ -21,6 +21,7 @@ class UAnimMontage;
 class UAnimSequenceBase;
 class UCharacterAppearanceComponent;
 class UCharacterEquipmentComponent;
+class UTownConstraintVisualComponent;
 struct FCombatSkillFootprint;
 
 // Team affiliation used by combat units.
@@ -173,8 +174,11 @@ public:
 
     // Apply town effects and their body size on the server; the combat coordinator reads the tags for its rules.
     // 서버에서 마을 효과와 몸 크기를 적용하며 전투 조정자가 태그로 전투 규칙을 읽습니다.
-    void SetTownEffects(const FGameplayTagContainer& Effects);
+    void SetTownEffects(const FGameplayTagContainer& Effects, int32 Bond = 0);
     const FGameplayTagContainer& GetTownEffects() const { return TownEffects; }
+    // Two living units of one team with the same nonzero number are tied together.
+    // 같은 편에서 0이 아닌 번호가 같은 두 유닛은 서로 이어져 있습니다.
+    int32 GetTownBond() const { return TownBond; }
 
     // The combat coordinator switches forms and stealth on the server; every client changes only the meshes.
     // 전투 조정자가 서버에서 형태와 은신을 바꾸고 각 클라이언트는 메시만 교체합니다.
@@ -205,6 +209,12 @@ protected:
 
     UPROPERTY(ReplicatedUsing = OnRep_TownEffects)
     FGameplayTagContainer TownEffects;
+
+    UPROPERTY(ReplicatedUsing = OnRep_TownEffects)
+    int32 TownBond = 0;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTownConstraintVisualComponent> ConstraintVisual;
 
     UFUNCTION()
     void OnRep_TownEffects();

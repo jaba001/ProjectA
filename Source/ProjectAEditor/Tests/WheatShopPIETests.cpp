@@ -1042,8 +1042,11 @@ namespace WheatShopPIE
             {
                 const ACombatRoundCoordinator* Round = Controller->GetRoundCoordinator();
                 const ACombatManager* Manager = Controller->GetCombatManager();
-                if (!Round || !Manager
-                    || Round->GetView().Units.IsEmpty() || FPlatformTime::Seconds() - StepStart < 7.0) return false;
+                const bool bInCombat = Round && Manager && !Round->GetView().Units.IsEmpty();
+                // A short battle may end before the second look; the first one already checked the units.
+                // 짧은 전투는 두 번째 확인 전에 끝날 수 있으며 유닛 검사는 첫 번째 확인에서 이미 마쳤습니다.
+                if (!bInCombat && bEncounterCombatCaptured) return End();
+                if (!bInCombat || FPlatformTime::Seconds() - StepStart < 7.0) return false;
                 const FRunPartyMember* Hero = Run->GetPartyMembers().FindByPredicate([this](const FRunPartyMember& Member) { return Member.CharacterId == BathGuest; });
                 for (const FCombatRoundUnitView& Entry : Round->GetView().Units)
                 {
@@ -1058,7 +1061,23 @@ namespace WheatShopPIE
                 // Look again once the battle has begun, when cocoons, stealth and transformations show.
                 // 고치·은신·변신이 보이도록 전투가 시작된 뒤에 한 번 더 확인합니다.
                 if (FPlatformTime::Seconds() - StepStart < 13.0) return false;
-                Capture(World, TEXT("07_Battle"));
+                if (!bEncounterBattleCaptured) Capture(World, TEXT("07_Battle"));
+                bEncounterBattleCaptured = true;
+                if (!Hero || !RunTownEffects::Combine(Hero->TownGrowth.Effects).bSpotlight) return End();
+                // Kills by the star are not certain in a short battle, so show the firework over the first foe directly.
+                // 짧은 전투에서는 주인공의 처치가 확실하지 않으므로 첫 번째 적 위에 폭죽을 직접 띄워 확인합니다.
+                if (!bFireworkShown)
+                {
+                    const FCombatRoundUnitView* Foe = Round->GetView().Units.FindByPredicate([](const FCombatRoundUnitView& Entry) { return Entry.bEnemy && IsValid(Entry.Unit); });
+                    UFunction* Show = Round->FindFunction(TEXT("MulticastTownFirework"));
+                    if (!Test->TestTrue(TEXT("폭죽을 띄울 적과 함수"), Foe && Show)) return End();
+                    struct { FVector_NetQuantize Location; float RadiusCm; } Args{Foe->Unit->GetActorLocation(), 300.f};
+                    const_cast<ACombatRoundCoordinator*>(Round)->ProcessEvent(Show, &Args);
+                    bFireworkShown = true;
+                    FireworkStart = FPlatformTime::Seconds();
+                }
+                if (FPlatformTime::Seconds() - FireworkStart < 0.5) return false;
+                Capture(World, TEXT("08_Firework"));
                 return End();
             }
             if (!Test->TestTrue(TEXT("인카운터 마을 유지"), Run->GetEncounterProgress().TownTag == EncounterTown)) return End();
@@ -1085,6 +1104,7 @@ namespace WheatShopPIE
                 const int32 Options = Encounter->Options.Num();
                 if (Encounter->Mode != RunTownEncounters::EMode::Draw && Options > 1 && !PickEncounterRow(Screen, Options - 1)) return End();
                 if (Encounter->bPartyTarget && !PickEncounterRow(Screen, Options)) return End();
+                if (Encounter->bPairTarget && !PickEncounterRow(Screen, Options + 1)) return End();
                 if (Encounter->Mode == RunTownEncounters::EMode::Wager && !Click(Screen, TEXT("Button_WagerAll"))) return End();
                 break;
             }
@@ -1541,6 +1561,9 @@ namespace WheatShopPIE
         FGameplayTag EncounterTown;
         int32 EncounterPhase = 0;
         bool bEncounterCombatCaptured = false;
+        bool bEncounterBattleCaptured = false;
+        bool bFireworkShown = false;
+        double FireworkStart = 0.0;
         int32 Baths = 0;
         FGuid BathGuest;
         TStrongObjectPtr<ULevelEditorPlaySettings> Settings;

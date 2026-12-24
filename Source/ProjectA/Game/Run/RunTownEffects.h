@@ -38,6 +38,11 @@ struct PROJECTA_API FRunTownGrowth
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Run|Town")
     int32 Zone = 0;
 
+    // Two characters of one party with the same number share a fate; zero means no tie.
+    // 같은 파티에서 번호가 같은 두 캐릭터는 운명이 이어져 있으며 0이면 인연이 없습니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Run|Town")
+    int32 Bond = 0;
+
     bool HasStats() const { return Strength != 0 || Agility != 0 || Intelligence != 0 || MaxHP != 0; }
 };
 
@@ -130,6 +135,20 @@ namespace RunTownEffects
         // 캐릭터 본래의 피부와 눈에 덧입히는 재질 값입니다.
         TMap<FName, float> SkinValues;
         TMap<FName, FLinearColor> SkinColors;
+
+        // Columns of TOWN_CONSTRAINTS.csv, for constraints that involve more than their owner.
+        // 가진 사람 외의 유닛까지 영향을 주는 제약이 쓰는 TOWN_CONSTRAINTS.csv의 열입니다.
+        bool bOnePerParty = false;
+        float BondSpeed = 0.f;
+        float GriefStunSeconds = 0.f;
+        float GriefDealt = 0.f;
+        bool bSpotlight = false;
+        float FireworkPower = 0.f;
+        float FireworkCm = 0.f;
+        float ChainSeconds = 0.f;
+        float ChainPower = 0.f;
+        float ChainCm = 0.f;
+        float FinaleStunSeconds = 0.f;
 
         float SpeedScale(double Now) const { return 1.f + MoveSpeed + (Now < OpeningSeconds ? OpeningSpeed : 0.f); }
         float DamageScale(float DistanceCm) const { return 1.f + Dealt + (FarDamage > 0.f && DistanceCm >= FarCm ? FarDamage : 0.f); }

@@ -25,6 +25,7 @@
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "GAS/CombatGameplayTags.h"
 #include "Game/Run/RunTownEffects.h"
+#include "Unit/TownConstraintVisualComponent.h"
 #include "Controller/UnitAIController.h"
 #include "AbilitySystemComponent.h"
 #include "Net/UnrealNetwork.h"
@@ -118,6 +119,7 @@ void AUnitBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
     DOREPLIFETIME(AUnitBase, UnitIndex);
     DOREPLIFETIME(AUnitBase, RuntimeCharacterName);
     DOREPLIFETIME(AUnitBase, TownEffects);
+    DOREPLIFETIME(AUnitBase, TownBond);
     DOREPLIFETIME(AUnitBase, TownForm);
     DOREPLIFETIME(AUnitBase, bTownStealth);
     DOREPLIFETIME(AUnitBase, bIsDead);
@@ -135,10 +137,11 @@ void AUnitBase::SetRoundMovementVelocity(const FVector& InVelocity)
     if (UUnitCharacterMovementComponent* Movement = Cast<UUnitCharacterMovementComponent>(GetCharacterMovement())) Movement->SetRoundMovementVelocity(IsUnitAlive() ? InVelocity : FVector::ZeroVector);
 }
 
-void AUnitBase::SetTownEffects(const FGameplayTagContainer& Effects)
+void AUnitBase::SetTownEffects(const FGameplayTagContainer& Effects, int32 Bond)
 {
     if (!HasAuthority()) return;
     TownEffects = Effects;
+    TownBond = Bond;
     // Keep the feet on the ground when the capsule changes size.
     // 캡슐 크기가 바뀌어도 발이 지면에 닿도록 높이를 맞춥니다.
     const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
@@ -152,6 +155,9 @@ void AUnitBase::OnRep_TownEffects()
     const float Size = RunTownEffects::Combine(TownEffects).SizeScale;
     if (Size != 1.f) SetActorScale3D(FVector(Size));
     if (CharacterAppearance) CharacterAppearance->RefreshTownSkin();
+    if (ConstraintVisual || GetNetMode() == NM_DedicatedServer || !UTownConstraintVisualComponent::IsNeeded(*this)) return;
+    ConstraintVisual = NewObject<UTownConstraintVisualComponent>(this);
+    ConstraintVisual->RegisterComponent();
 }
 
 void AUnitBase::SetTownForm(ETownForm Form, bool bStealth)
