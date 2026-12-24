@@ -113,6 +113,7 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     const FOption* Option = Encounter->FindOption(SelectedOption);
     const auto Owns = [](const FRunPartyMember& Member, const FOption& Entry) { return Entry.Effect.IsValid() && Member.TownGrowth.Effects.HasTagExact(Entry.Effect); };
     int32 Rows = 0;
+    const bool bSingle = Encounter->Mode == EMode::Choose && Encounter->Options.Num() == 1;
     for (const FOption& Entry : Encounter->Options)
     {
         UTownEncounterOption* Row = GetRow(Rows++);
@@ -124,7 +125,9 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
         if (bOwned) Note = FText::FromString(TEXT("보유 중"));
         else if (bDraw) Note = FText::AsPercent(Encounter->GetChance(Entry), &Percent);
         const bool bSelected = bDraw ? Resources->Encounter.LastOption == Entry.Id : SelectedOption == Entry.Id;
-        Row->Show(Entry.Name, Entry.Description, Note, bSelected, !bDraw && !bOwned && bCanUse);
+        // A single choice shows its long text wrapped beside the stats instead of shrinking into the row.
+        // 선택지가 하나면 긴 설명을 줄에 욱여넣지 않고 능력치 옆에 여러 줄로 보여 줍니다.
+        Row->Show(Entry.Name, bSingle ? FText::GetEmpty() : Entry.Description, Note, bSelected, !bDraw && !bOwned && bCanUse);
         Row->OnPicked.BindUObject(this, &UTownEncounterWidget::PickOption, Entry.Id);
     }
     if (Encounter->bPartyTarget)
@@ -145,7 +148,7 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     }
     for (int32 Index = Rows; Index < OptionList->GetChildrenCount(); ++Index) OptionList->GetChildAt(Index)->SetVisibility(ESlateVisibility::Collapsed);
 
-    RefreshStats(View, Target ? *Target : *Guest, bUsesLeft && Target ? Option : nullptr);
+    RefreshStats(View, Target ? *Target : *Guest, bUsesLeft && Target ? Option : nullptr, bSingle ? Encounter->Options[0].Description : FText::GetEmpty());
     const bool bWager = Encounter->Mode == EMode::Wager;
     WagerPanel->SetVisibility(bWager ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
     WagerAmount->SetText(FText::Format(FText::FromString(TEXT("{0}G")), FText::AsNumber(Wager)));
@@ -193,11 +196,14 @@ UTownEncounterOption* UTownEncounterWidget::GetRow(int32 Index)
     return Row;
 }
 
-void UTownEncounterWidget::RefreshStats(const FGameplayViewState& View, const FRunPartyMember& Target, const FOption* Option)
+void UTownEncounterWidget::RefreshStats(const FGameplayViewState& View, const FRunPartyMember& Target, const FOption* Option, const FText& Detail)
 {
     GuestName->SetText(Target.CharacterName);
     const FText Effects = RunTownEffects::DescribeTransformations(Target.TownGrowth.Effects);
-    StatEffects->SetText(Effects.IsEmpty() ? FText::GetEmpty() : FText::Format(FText::FromString(TEXT("가진 제약  {0}")), Effects));
+    TArray<FText> Lines;
+    if (!Detail.IsEmpty()) Lines.Add(FText::FromString(Detail.ToString().Replace(TEXT(" / 대가: "), TEXT("\n대가: "))));
+    if (!Effects.IsEmpty()) Lines.Add(FText::Format(FText::FromString(TEXT("현재 변화  {0}")), Effects));
+    StatEffects->SetText(FText::Join(FText::FromString(TEXT("\n")), Lines));
     const FRunShopBuyerView* Resources = FindResources(View, Target.CharacterId);
     const FRunPartyPortraitView* Profile = View.FindPartyPortrait(Target.CharacterId);
     if (!Resources || !Profile) return;

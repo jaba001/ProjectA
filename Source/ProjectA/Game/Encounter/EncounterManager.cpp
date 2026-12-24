@@ -24,6 +24,7 @@
 #include "EngineUtils.h"
 #include "Game/Encounter/CombatArena.h"
 #include "Game/Run/RunStateSubsystem.h"
+#include "Game/Run/RunTownEffects.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunParticipationLibrary.h"
@@ -1002,9 +1003,13 @@ bool AEncounterManager::SpawnPartyMember(const FRunPartyMember& Member, const FA
     // Innate unarmed attacks must not pull an equipped archer or mage into the front row.
     // 기본 맨손 공격 때문에 원거리 무기를 장착한 궁수·마법사가 1열로 배치되지 않게 합니다.
     TArray<TObjectPtr<USkillDefinitionDataAsset>> FormationSkills;
+    const FSoftObjectPath FormSkill = RunTownEffects::Combine(Member.TownGrowth.Effects).FormSkill;
     for (USkillDefinitionDataAsset* Skill : MemberSkills)
     {
-        if (!Member.InnateSkills.Contains(FSoftObjectPath(Skill))) FormationSkills.Add(Skill);
+        // Claws work only after the transformation, so they do not decide the row either.
+        // 발톱은 변신한 뒤에만 쓰므로 배치 열을 정하는 데도 쓰지 않습니다.
+        const FSoftObjectPath Path(Skill);
+        if (!Member.InnateSkills.Contains(Path) && Path != FormSkill) FormationSkills.Add(Skill);
     }
     if (FormationSkills.IsEmpty()) FormationSkills = MemberSkills;
     ACombatGridTile* Tile = FindPlayerFormationTile(Arena->Grid, Arena->PlayerCoords[Member.SlotIndex], FormationSkills);

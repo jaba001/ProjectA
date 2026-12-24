@@ -64,6 +64,7 @@ namespace
             Member.CharacterName = Source.CharacterName.ToString();
             Member.Appearance = Source.Appearance;
             Member.TownEffects = Source.TownGrowth.Effects;
+            Member.TownZone = Source.TownGrowth.Zone;
             FPartySnapshotStats& Stats = Member.Stats;
             Stats.MaxHP = Profession.MaxHP;
             Stats.CurrentHP = Source.CurrentHP < 0.f ? Stats.MaxHP : FMath::Min(Source.CurrentHP, Stats.MaxHP);

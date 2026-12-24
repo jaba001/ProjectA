@@ -126,9 +126,9 @@ namespace CombatItemPassives
         return Power;
     }
 
-    float MitigatePhysicalHit(TConstArrayView<FRunEquipmentVisual> Equipment, const FState* Defense, const FCombatRoundUnitView& Defender, FCombatRoundSkill& Hit, double Now, float Ignored)
+    float MitigatePhysicalHit(TConstArrayView<FRunEquipmentVisual> Equipment, const FState* Defense, const FCombatRoundUnitView& Defender, FCombatRoundSkill& Hit, double Now, float Ignored, float Innate)
     {
-        float Reduction = 0.f;
+        float Reduction = Innate;
         for (const FRunEquipmentVisual& Item : Equipment) Reduction += Item.PhysicalReduction;
         float Reflected = 0.f;
         if (Defense)
@@ -459,14 +459,14 @@ namespace CombatItemPassives
             const float Share = CombatStatusRules::Has(Defender.Statuses, Status_Bleeding) ? BleedingLeechShare : Drink->Amount;
             const float Healed = FMath::Clamp(Lost * Share, 0.f, Life(Attacker) * CastLeechLifeShare - A.CastLeech);
             A.CastLeech += Healed;
-            Grant(Attacker, Healed, true);
+            Grant(Attacker, Healed, true, nullptr, true);
         }
         const FRule* Sip = A.FindEquippedRule("Sip");
         if (Sip && Lost > 0.f
             && (Uses(TEXT("Skill.Active.Strike"))
                 || Uses(TEXT("Skill.Active.Twin")))
             && A.Wields("Sip", Skill)
-            && A.UseInCast("Sip")) Grant(Attacker, FMath::Min(SipLimit, FMath::FloorToFloat(Lost * Sip->Amount)), true);
+            && A.UseInCast("Sip")) Grant(Attacker, FMath::Min(SipLimit, FMath::FloorToFloat(Lost * Sip->Amount)), true, nullptr, true);
         if (Uses(TEXT("Skill.Active.Twin"))
             && A.Contacts.FindRef(Defender.UnitId) == 2
             && A.UseInCast("CrossGuard")) Grant(Attacker, A.Amount("CrossGuard"));

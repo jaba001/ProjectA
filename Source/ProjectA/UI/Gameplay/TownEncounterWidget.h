@@ -46,7 +46,7 @@ private:
     void PickOption(FName Id);
     void PickTarget(FGuid Id);
     void SetWager(int32 Amount);
-    void RefreshStats(const FGameplayViewState& View, const FRunPartyMember& Target, const RunTownEncounters::FOption* Option);
+    void RefreshStats(const FGameplayViewState& View, const FRunPartyMember& Target, const RunTownEncounters::FOption* Option, const FText& Detail);
     FText DescribeResult(const RunTownEncounters::FEncounter& Encounter, const FRunTownEncounterGuest& Guest) const;
 
     FGameplayTag TownTag;

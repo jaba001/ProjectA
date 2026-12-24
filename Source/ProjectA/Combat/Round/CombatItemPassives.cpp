@@ -148,13 +148,13 @@ namespace CombatItemPassives
         return Entry.HP / FMath::Max(1.f, Life(Entry));
     }
 
-    void Grant(FCombatRoundUnitView& Target, float Value, bool bHeal, AUnitBase* Source)
+    void Grant(FCombatRoundUnitView& Target, float Value, bool bHeal, AUnitBase* Source, bool bLeech)
     {
         if (Value <= 0.f
             || !IsValid(Target.Unit)
             || !Target.Unit->IsUnitAlive()) return;
         FGameplayTagContainer Tags;
-        if (bHeal) Tags.AddTag(Skill_Effect_Heal);
+        if (bHeal) Tags.AddTag(bLeech ? Skill_Effect_Heal_Leech : Skill_Effect_Heal);
         else Tags.AddTag(Skill_Effect_Shield);
         UClass* Type = bHeal ? UGE_Heal::StaticClass() : UGE_Shield::StaticClass();
         UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source ? Source : Target.Unit.Get(), Target.Unit, Type, Value, Tags, FText::FromString(TEXT("장비 효과")));

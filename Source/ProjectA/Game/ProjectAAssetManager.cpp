@@ -4,6 +4,7 @@
 #include "DataAsset/EncounterStageVisualCatalog.h"
 #include "Game/Encounter/EncounterPrototypeStage.h"
 #include "Game/Run/EquipmentCombatRules.h"
+#include "Game/Run/RunTownEffects.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunItemShopCatalog.h"
@@ -117,6 +118,10 @@ void UProjectAAssetManager::ModifyCook(TConstArrayView<const ITargetPlatform*> T
         if (!Layer.Material.IsNull()) ItemAssets.AddUnique(Layer.Material);
         for (const TPair<FName, FSoftObjectPath>& BodyMaterial : Layer.MaterialByBody) ItemAssets.AddUnique(BodyMaterial.Value);
     }
+    RunTownEffects::CollectAssets(ItemAssets);
+    ItemAssets.AddUnique(Equipment.StealthAllyMaterial);
+    ItemAssets.AddUnique(Equipment.StealthEnemyMaterial);
+    ItemAssets.AddUnique(Equipment.CocoonMaterial);
     RunEquipmentRules::CollectBodyVariants(ItemAssets);
     for (const FSoftObjectPath& Asset : ItemAssets)
     {

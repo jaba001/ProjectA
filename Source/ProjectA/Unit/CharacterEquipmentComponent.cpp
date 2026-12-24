@@ -39,6 +39,16 @@ namespace
             return;
         }
     }
+
+    // Scale the skin around each joint; the leader pose keeps placing the joints themselves.
+    // 관절 위치는 본체 자세를 그대로 따르고 각 관절 주변의 두께만 조절합니다.
+    void ScaleBody(USkeletalMeshComponent& Mesh, float Scale)
+    {
+        TArray<FTransform> BindPose = Mesh.GetSkeletalMeshAsset()->GetRefSkeleton().GetRawRefBonePose();
+        for (int32 Index = 1; Index < BindPose.Num(); ++Index) BindPose[Index].ScaleTranslation(Scale);
+        BindPose[0].SetScale3D(BindPose[0].GetScale3D() / Scale);
+        Mesh.SetRefPoseOverride(BindPose);
+    }
 }
 
 UCharacterEquipmentComponent::UCharacterEquipmentComponent()
@@ -157,19 +167,102 @@ void UCharacterEquipmentComponent::UpdateShieldPose(USkeletalMeshComponent* Body
     Body->InitializeAnimScriptInstance(false);
 }
 
+ERunVisualRole UCharacterEquipmentComponent::GetWornRole() const
+{
+    const FRunEquipmentVisual* Body = Presentation.Visuals.FindByPredicate([](const FRunEquipmentVisual& Visual)
+    {
+        return Visual.Role == ERunVisualRole::FullBody || Visual.Role == ERunVisualRole::KeepFace || Visual.Role == ERunVisualRole::KeepGear;
+    });
+    return Body ? Body->Role : ERunVisualRole::Gear;
+}
+
+EBodyLook UCharacterEquipmentComponent::GetBodyLook() const
+{
+    const AUnitBase* Unit = Cast<AUnitBase>(GetOwner());
+    if (Unit && Unit->GetTownForm() != ETownForm::None) return EBodyLook::Hidden;
+    const ERunVisualRole Role = GetWornRole();
+    if (Role == ERunVisualRole::Gear) return EBodyLook::Normal;
+    return Role == ERunVisualRole::KeepFace ? EBodyLook::KeepFace : EBodyLook::Hidden;
+}
+
+void UCharacterEquipmentComponent::RestoreStealth()
+{
+    for (const FStealthMesh& Entry : StealthMeshes)
+    {
+        if (!IsValid(Entry.Mesh)) continue;
+        for (int32 Index = 0; Index < Entry.Materials.Num(); ++Index) Entry.Mesh->SetMaterial(Index, Entry.Materials[Index]);
+    }
+    StealthMeshes.Reset();
+}
+
+void UCharacterEquipmentComponent::RefreshForm()
+{
+    AActor* Owner = GetOwner();
+    if (!IsValid(Owner)) return;
+    RestoreStealth();
+    const AUnitBase* Unit = Cast<AUnitBase>(Owner);
+    const ETownForm Form = Unit ? Unit->GetTownForm() : ETownForm::None;
+    const ERunVisualRole Worn = GetWornRole();
+    static const FGameplayTag WeaponTag = FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon"));
+    for (int32 Index = 0; Index < EquipmentMeshes.Num() && Index < Presentation.Visuals.Num(); ++Index)
+    {
+        const FRunEquipmentVisual& Visual = Presentation.Visuals[Index];
+        const bool bWeapon = Visual.ItemTags.HasTag(WeaponTag)
+            || Visual.SlotTag == URunEquipmentCatalog::GetWeaponSlot(0)
+            || Visual.SlotTag == URunEquipmentCatalog::GetWeaponSlot(1);
+        bool bShow = true;
+        if (Visual.Role == ERunVisualRole::Cocoon) bShow = Form == ETownForm::Cocoon;
+        else if (Visual.Role == ERunVisualRole::Beast) bShow = Form == ETownForm::Beast;
+        else if (Form != ETownForm::None) bShow = false;
+        else if (Visual.Role == ERunVisualRole::Gear && Worn == ERunVisualRole::KeepGear) bShow = !Visual.bUseSkinTone;
+        else if (Visual.Role == ERunVisualRole::Gear && Worn != ERunVisualRole::Gear) bShow = bWeapon;
+        // Hidden-in-game is separate from visibility, which other presentation code already controls.
+        // 표시 여부는 다른 표현 코드가 이미 다루므로 게임 중 숨김 값만 따로 씁니다.
+        if (IsValid(EquipmentMeshes[Index])) EquipmentMeshes[Index]->SetHiddenInGame(!bShow);
+    }
+    if (UCharacterAppearanceComponent* Appearance = Owner->FindComponentByClass<UCharacterAppearanceComponent>()) Appearance->RefreshLayerVisibility();
+    if (!Unit || !Unit->IsTownStealthed()) return;
+    const URunEquipmentCatalog& Catalog = URunEquipmentCatalog::Get();
+    const FSoftObjectPath& Path = Unit->GetTeam() == ETeam::Player ? Catalog.StealthAllyMaterial : Catalog.StealthEnemyMaterial;
+    UMaterialInterface* Veil = Cast<UMaterialInterface>(Path.TryLoad());
+    if (!Veil)
+    {
+        UE_LOG(LogCharacterEquipment, Warning, TEXT("은신 재질을 불러올 수 없습니다. %s"), *Path.ToString());
+        return;
+    }
+    for (UMeshComponent* Mesh : TInlineComponentArray<UMeshComponent*>(Owner))
+    {
+        if (!Mesh->IsA<USkeletalMeshComponent>() && !Mesh->IsA<UStaticMeshComponent>())
+        {
+            // Hair cards cannot use the veil material, so they disappear until the stealth ends.
+            // 머리카락 카드는 은신 재질을 쓸 수 없어 은신이 끝날 때까지 숨깁니다.
+            if (Mesh->GetClass()->GetFName() == TEXT("GroomComponent")) Mesh->SetHiddenInGame(true);
+            continue;
+        }
+        FStealthMesh& Entry = StealthMeshes.AddDefaulted_GetRef();
+        Entry.Mesh = Mesh;
+        for (int32 Index = 0; Index < Mesh->GetNumMaterials(); ++Index)
+        {
+            Entry.Materials.Add(Mesh->GetMaterial(Index));
+            Mesh->SetMaterial(Index, Veil);
+        }
+    }
+}
+
 bool UCharacterEquipmentComponent::RefreshEquipment()
 {
     AActor* Owner = GetOwner();
     if (IsTemplate() || !IsValid(Owner) || Owner->IsTemplate()
         || !Owner->GetWorld() || !Owner->GetWorld()->IsGameWorld()) return false;
     AUnitBase* Unit = Cast<AUnitBase>(Owner);
-    const auto RefreshPresentation = [Owner, Unit]()
+    const auto RefreshPresentation = [this, Unit]()
     {
-        if (UCharacterAppearanceComponent* Appearance = Owner->FindComponentByClass<UCharacterAppearanceComponent>()) Appearance->RefreshLayerVisibility();
+        RefreshForm();
         if (Unit) Unit->RefreshSkillPresentation();
     };
     if (!Presentation.bHasLoadout)
     {
+        RestoreStealth();
         UpdateShieldPose(nullptr);
         RestoreBodyMaterials();
         RemoveEquipmentMeshes();
@@ -243,6 +336,7 @@ bool UCharacterEquipmentComponent::RefreshEquipment()
             USkeletalMeshComponent* SkeletalMesh = NewObject<USkeletalMeshComponent>(Owner, NAME_None, RF_Transient);
             SkeletalMesh->SetSkeletalMeshAsset(CastChecked<USkeletalMesh>(Assets[Index]));
             Mesh = SkeletalMesh;
+            if (Visual.BodyScale != 1.f) ScaleBody(*SkeletalMesh, Visual.BodyScale);
         }
         if (MeshMaterials[Index])
         {
@@ -254,6 +348,7 @@ bool UCharacterEquipmentComponent::RefreshEquipment()
             if (Look && Look->AppearanceCatalog)
             {
                 if (const FCharacterStyleColor* Skin = Look->AppearanceCatalog->FindSkinTone(Look->Selection.SkinToneId)) Skin->ApplyTo(*Mesh);
+                Look->PaintTownSkin(*Mesh);
             }
         }
         Owner->AddInstanceComponent(Mesh);
@@ -261,6 +356,18 @@ bool UCharacterEquipmentComponent::RefreshEquipment()
         Mesh->SetMobility(EComponentMobility::Movable);
         Mesh->SetupAttachment(Body, Visual.SocketName);
         Mesh->SetRelativeTransform(Visual.RelativeTransform);
+        if (!Visual.MirroredBone.IsNone())
+        {
+            // Left and right bones have opposite axes, so negating the bone space mirrors the mesh.
+            // 좌우 본은 축 방향이 서로 반대라 본 공간의 부호를 바꾸면 메시가 좌우로 뒤집힙니다.
+            const FReferenceSkeleton& Bones = CastChecked<USkeletalMesh>(Assets[Index])->GetRefSkeleton();
+            const int32 Bone = Bones.FindBoneIndex(Visual.MirroredBone);
+            if (Bone != INDEX_NONE)
+            {
+                const FTransform Local = Bones.GetBoneAbsoluteTransform(Bone).Inverse();
+                Mesh->SetRelativeTransform(FTransform(Local.GetRotation(), -Local.GetTranslation(), -Local.GetScale3D()));
+            }
+        }
         Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Mesh->SetGenerateOverlapEvents(false);
         Mesh->SetCanEverAffectNavigation(false);
@@ -273,7 +380,13 @@ bool UCharacterEquipmentComponent::RefreshEquipment()
         // Registration rebuilds the leader map, so apply the garment's joint mapping afterwards.
         // 컴포넌트 등록 시 본 연결이 초기화되므로 등록 후에 의상용 관절 대응을 적용합니다.
         if (Garment) ApplyEquipmentPoseMap(*Garment, *Body);
+        USkeletalMeshComponent* Skinned = Visual.HiddenMaterials.IsEmpty() ? nullptr : Cast<USkeletalMeshComponent>(Mesh);
+        for (int32 LOD = 0; Skinned && LOD < Skinned->GetNumLODs(); ++LOD)
+        {
+            for (const FName Slot : Visual.HiddenMaterials) if (Skinned->GetMaterialIndex(Slot) != INDEX_NONE) Skinned->ShowMaterialSection(Skinned->GetMaterialIndex(Slot), 0, false, LOD);
+        }
     }
+    RestoreStealth();
     RemoveEquipmentMeshes();
     EquipmentMeshes = MoveTemp(NewMeshes);
     UpdateShieldPose(Body);

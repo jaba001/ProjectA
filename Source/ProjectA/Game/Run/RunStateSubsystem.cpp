@@ -1215,7 +1215,7 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
             // Rest heals up to the grown equipped maximum and never lowers HP that is already above it.
             // 휴식은 성장 후 장착 최대치까지 회복하며 이미 그보다 높은 체력을 낮추지 않습니다.
             if (!ResolveProfessionAt(*Catalog, Save->TargetRun, Save->CompletedNodes.Num() + 1, Member, Profession, SaveError)) return false;
-            if (Member.CurrentHP > 0.0f) Member.CurrentHP = FMath::Max(Member.CurrentHP, FMath::Min(Profession.MaxHP, Member.CurrentHP + RestHP));
+            if (Member.CurrentHP > 0.0f && RunTownEffects::CanRestoreHP(Member)) Member.CurrentHP = FMath::Max(Member.CurrentHP, FMath::Min(Profession.MaxHP, Member.CurrentHP + RestHP));
         }
     }
     if (Result == ECombatResult::Victory && IsTargetRun())
@@ -1431,6 +1431,7 @@ bool URunStateSubsystem::ContinueRun()
             // 퀘스트 후 같은 마을에 돌아올 때도 모든 화살통을 보충하고, 이자는 다음 마을에서만 지급합니다.
             RunEquipmentRules::RefillQuivers(Member);
             if (Save->CompletedNodes.Num() % 2 == 0) Member.Gold += RunTownEffects::GoldInterest(Member);
+            if (!Member.TownGrowth.Effects.IsEmpty()) Member.TownGrowth.Zone = RunTownServices::VisitNumber(Save->CompletedNodes.Num());
             if (bHasSurvivor && Member.CurrentHP == 0.f) Member.CurrentHP = 1.f;
         }
     }

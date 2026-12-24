@@ -7,6 +7,7 @@
 #include "Combat/CombatManager.h"
 #include "Combat/Commands/CombatActionAuthority.h"
 #include "Combat/Library/CombatEffectLibrary.h"
+#include "Combat/Round/CombatItemPassives.h"
 #include "Combat/Round/CombatRoundCoordinator.h"
 #include "Combat/Round/CombatSkillVariants.h"
 #include "Combat/Round/CombatSkillEffectActor.h"
@@ -3484,6 +3485,92 @@ bool FCombatTownEffectsTest::RunTest(const FString& Parameters)
     Plain->SetTownEffects(FGameplayTagContainer(Effect(TEXT("Constraint.Giant"))));
     TestEqual(TEXT("거인화 크기 1.5배"), static_cast<float>(Plain->GetActorScale3D().X), 1.5f);
     TestEqual(TEXT("발은 지면에 그대로"), static_cast<float>(Plain->GetActorLocation().Z - Plain->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()), Feet, 0.1f);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatTownClassesTest, "ProjectA.Combat.Round.TownClasses", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatTownClassesTest::RunTest(const FString& Parameters)
+{
+    TGuardValue<float> Intro(GetMutableDefault<UProjectAAutoBattleSettings>()->IntroSeconds, 0.f);
+    const auto Class = [](const TCHAR* Leaf) { return FGameplayTagContainer(FGameplayTag::RequestGameplayTag(FName(*(FString(TEXT("Town.Effect.Class.")) + Leaf)))); };
+    CombatRoundTests::FFixture Fixture;
+    Fixture.UseAutoBattle();
+    if (!TestTrue(TEXT("공격 없는 자동 전투 시작"), Fixture.Initialize(2, 10.f, nullptr, FIntPoint(0, 3), 2, nullptr, 20.f, false, true))) return false;
+    ACombatRoundCoordinator* Round = Fixture.Round;
+    AUnitBase* First = Fixture.Humans[0];
+    AUnitBase* Second = Fixture.Humans[1];
+    AUnitBase* Foe = Fixture.Enemies[0];
+    Round->Tick(0.f);
+    const auto IndexOf = [Round](const AUnitBase* Unit) { return Round->View.Units.IndexOfByPredicate([Unit](const FCombatRoundUnitView& Entry) { return Entry.Unit == Unit; }); };
+    const int32 FirstIndex = IndexOf(First);
+    const int32 SecondIndex = IndexOf(Second);
+    const int32 FoeIndex = IndexOf(Foe);
+
+    First->SetTownEffects(Class(TEXT("Cocoon")));
+    First->OpeningPoison = 0;
+    Second->SetTownEffects(Class(TEXT("Undead")));
+    Second->OpeningPoison = 5;
+    Round->StartTownEffects();
+    TestTrue(TEXT("고치에 갇혀 시작"), Round->IsTownSealed(FirstIndex) && First->GetTownForm() == ETownForm::Cocoon && Round->TownStates[FirstIndex].SealUntil > 0.0);
+    TestFalse(TEXT("언데드는 시작 중독에 걸리지 않는다"), Second->GetAbilitySystemComponent()->HasMatchingGameplayTag(ProjectACombatTags::Status_Poisoned));
+    const double SealEnd = Round->TownStates[FirstIndex].SealUntil;
+    TestEqual(TEXT("봉인은 15초"), SealEnd - Round->SimulationTime, 15.0, 0.01);
+    for (int32 Step = 0; Step < 200 && Round->SimulationTime < SealEnd - 0.5; ++Step) Round->Tick(0.25f);
+    TestTrue(TEXT("끝나기 직전에는 아직 고치"), Round->IsTownSealed(FirstIndex) && First->GetTownForm() == ETownForm::Cocoon);
+    for (int32 Step = 0; Step < 5; ++Step) Round->Tick(0.25f);
+    TestTrue(TEXT("15초가 지나면 고치에서 나온다"), !Round->IsTownSealed(FirstIndex) && First->GetTownForm() == ETownForm::None);
+    Second->OpeningPoison = 0;
+
+    First->SetTownEffects(Class(TEXT("Assassin")));
+    Second->SetTownEffects(FGameplayTagContainer());
+    Round->StartTownEffects();
+    TestTrue(TEXT("암살자는 숨은 채 시작"), Round->IsTownHidden(FirstIndex) && First->IsTownStealthed());
+    Round->SetTownAmbush(FirstIndex, true);
+    TestTrue(TEXT("공격하면 은신이 풀린다"), !Round->IsTownHidden(FirstIndex) && !First->IsTownStealthed());
+    TestEqual(TEXT("숨은 채 쓴 첫 공격은 직접 피해 2배"), Round->ScaleTownDamage(FirstIndex, FoeIndex, 10.f), 20.f);
+    Round->SetTownAmbush(FirstIndex, true);
+    TestEqual(TEXT("다음 공격은 그대로"), Round->ScaleTownDamage(FirstIndex, FoeIndex, 10.f), 10.f);
+    Second->SetTownEffects(Class(TEXT("Assassin")));
+    Round->StartTownEffects();
+    TestFalse(TEXT("숨지 않은 아군이 없으면 은신이 풀린다"), Round->IsTownHidden(FirstIndex) || Round->IsTownHidden(SecondIndex));
+
+    First->SetTownEffects(Class(TEXT("Knight")));
+    Second->SetTownEffects(Class(TEXT("Treant")));
+    Round->StartTownEffects();
+    FCombatRoundSkill Fire;
+    Fire.EffectTags.AddTag(ProjectACombatTags::Skill_Element_Fire);
+    Fire.EffectTags.AddTag(ProjectACombatTags::Skill_Attack_Melee);
+    TestEqual(TEXT("기사의 근접 공격은 직접 피해 +20%"), Round->ScaleTownDamage(FirstIndex, FoeIndex, 10.f, &Fire), 12.f, 0.001f);
+    TestEqual(TEXT("나무정령은 화염 피해 2배"), Round->ScaleTownDamage(FoeIndex, SecondIndex, 10.f, &Fire), 20.f, 0.001f);
+    UAS_Unit* Wood = Second->GetAttributeSet();
+    Wood->SetHP(Wood->GetMaxHP() * 0.5f);
+    const float Wounded = Wood->GetHP();
+    Round->NextTownDrainSecond = 0;
+    Round->AdvanceTownEffects();
+    TestEqual(TEXT("나무정령은 매초 최대 HP 2% 회복"), Wood->GetHP() - Wounded, Wood->GetMaxHP() * 0.02f, 0.01f);
+
+    First->SetTownEffects(Class(TEXT("Werewolf")));
+    Second->SetTownEffects(Class(TEXT("Vampire")));
+    Round->StartTownEffects();
+    TestTrue(TEXT("HP가 많으면 변신하지 않는다"), First->GetTownForm() == ETownForm::None);
+    UAS_Unit* Wolf = First->GetAttributeSet();
+    const float Strength = Wolf->GetStrength();
+    const float Speed = Wolf->GetSpeed();
+    Wolf->SetHP(Wolf->GetMaxHP() * 0.5f);
+    Round->UpdateTownForms();
+    TestTrue(TEXT("HP 50%에서 변신"), First->GetTownForm() == ETownForm::Beast && Wolf->GetStrength() == Strength + 10.f && Wolf->GetSpeed() == Speed + 5.f);
+    Wolf->SetHP(Wolf->GetMaxHP());
+    Round->UpdateTownForms();
+    TestTrue(TEXT("회복해도 변신과 능력치를 유지하고 다시 더하지 않는다"), First->GetTownForm() == ETownForm::Beast && Wolf->GetStrength() == Strength + 10.f);
+
+    UAS_Unit* Blood = Second->GetAttributeSet();
+    Blood->SetHP(Blood->GetMaxHP() * 0.5f);
+    const float Thirsty = Blood->GetHP();
+    CombatItemPassives::Grant(Round->View.Units[SecondIndex], 1.f, true);
+    TestEqual(TEXT("뱀파이어는 일반 회복을 받지 못한다"), Blood->GetHP(), Thirsty);
+    CombatItemPassives::Grant(Round->View.Units[SecondIndex], 1.f, true, nullptr, true);
+    TestEqual(TEXT("뱀파이어는 흡혈로 회복한다"), Blood->GetHP(), Thirsty + 1.f, 0.001f);
     return true;
 }
 

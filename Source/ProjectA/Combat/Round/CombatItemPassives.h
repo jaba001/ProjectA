@@ -237,7 +237,7 @@ namespace CombatItemPassives
     bool IsShot(const FCombatRoundSkill& Skill);
     float Life(const FCombatRoundUnitView& Entry);
     float Fraction(const FCombatRoundUnitView& Entry);
-    void Grant(FCombatRoundUnitView& Target, float Value, bool bHeal = false, AUnitBase* Source = nullptr);
+    void Grant(FCombatRoundUnitView& Target, float Value, bool bHeal = false, AUnitBase* Source = nullptr, bool bLeech = false);
     void Add(TArray<FCombatStatusApplication>& Statuses, FGameplayTag Status, int32 Value);
     void Add(FCombatRoundSkill& Skill, FGameplayTag Status, int32 Value);
     void Remove(FCombatRoundUnitView& Target, FGameplayTag Status);
@@ -252,7 +252,7 @@ namespace CombatItemPassives
     // 운석이 두 번째 적을 맞히면 마력탄 한 번분을 충전하고 다음 마력탄의 첫 적중에 씁니다. 그 적중이 대상 주변에도 줄 피해를 돌려줍니다.
     float ResolveBoltBurst(FState& Owner, const FCombatRoundSkill& Hit);
     float AdjustHealing(const FState& Source, const FState& Target, const FCombatRoundUnitView& Recipient, float Power, double Now);
-    float MitigatePhysicalHit(TConstArrayView<FRunEquipmentVisual> Equipment, const FState* Defense, const FCombatRoundUnitView& Defender, FCombatRoundSkill& Hit, double Now, float Ignored = 0.f);
+    float MitigatePhysicalHit(TConstArrayView<FRunEquipmentVisual> Equipment, const FState* Defense, const FCombatRoundUnitView& Defender, FCombatRoundSkill& Hit, double Now, float Ignored = 0.f, float Innate = 0.f);
     // A successful interrupt rewards the interrupter's equipped weapon effects.
     // 시전 차단에 성공하면 차단한 유닛의 무기 효과를 적용합니다.
     void ResolveInterrupt(FState& State, FCombatRoundUnitView& Unit);

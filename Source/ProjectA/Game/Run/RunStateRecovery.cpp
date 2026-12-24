@@ -142,6 +142,12 @@ bool URunStateSubsystem::PurchaseRecoveryOffer(const FRunAccountId& BuyerAccount
         return false;
     }
     if ((bRevival ? Member->CurrentHP != 0.f : Member->CurrentHP <= 0.f) || (bRecovery && Member->CurrentHP >= Profession.MaxHP)) return false;
+    const bool bRestoresHP = bRecovery || (Potion && Potion->ItemTag != RunRecoveryRules::GetManaPotionTag());
+    if (bRestoresHP && !RunTownEffects::CanRestoreHP(*Member))
+    {
+        OutError = FText::FromString(TEXT("뱀파이어는 흡혈로만 HP를 회복합니다."));
+        return false;
+    }
     if (Potion)
     {
         const FRunPotionStack* Owned = Member->Potions.FindByPredicate([Potion](const FRunPotionStack& Stack) { return Stack.PotionId == Potion->PotionId; });
@@ -218,6 +224,11 @@ bool URunStateSubsystem::UsePotion(const FRunAccountId& AccountId, FGuid Charact
     FProfessionDefinition Profession;
     if (!ResolveMemberProfession(*Member, Profession, OutError)) return false;
     const bool bMana = Potion->ItemTag == RunRecoveryRules::GetManaPotionTag();
+    if (!bMana && !RunTownEffects::CanRestoreHP(*Member))
+    {
+        OutError = FText::FromString(TEXT("뱀파이어는 흡혈로만 HP를 회복합니다."));
+        return false;
+    }
     const float MaxMP = static_cast<float>(Profession.MaxMP);
     if (bMana ? Member->CurrentMP < 0.f || Member->CurrentMP >= MaxMP : Member->CurrentHP >= Profession.MaxHP)
     {

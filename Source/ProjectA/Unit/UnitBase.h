@@ -32,6 +32,16 @@ enum class ETeam : uint8
     Enemy
 };
 
+// Temporary body a town class takes on during combat.
+// 마을 전직이 전투 중에 잠시 취하는 형태입니다.
+UENUM()
+enum class ETownForm : uint8
+{
+    None,
+    Cocoon,
+    Beast
+};
+
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnUnitDied, AUnitBase*);
 
 // Base character class for all combat units.
@@ -166,6 +176,12 @@ public:
     void SetTownEffects(const FGameplayTagContainer& Effects);
     const FGameplayTagContainer& GetTownEffects() const { return TownEffects; }
 
+    // The combat coordinator switches forms and stealth on the server; every client changes only the meshes.
+    // 전투 조정자가 서버에서 형태와 은신을 바꾸고 각 클라이언트는 메시만 교체합니다.
+    void SetTownForm(ETownForm Form, bool bStealth);
+    ETownForm GetTownForm() const { return TownForm; }
+    bool IsTownStealthed() const { return bTownStealth; }
+
     // Team affiliation
     // 유닛의 팀 소속입니다.
     UPROPERTY(ReplicatedUsing = OnRep_Team)
@@ -192,6 +208,15 @@ protected:
 
     UFUNCTION()
     void OnRep_TownEffects();
+
+    UPROPERTY(ReplicatedUsing = OnRep_TownForm)
+    ETownForm TownForm = ETownForm::None;
+
+    UPROPERTY(ReplicatedUsing = OnRep_TownForm)
+    bool bTownStealth = false;
+
+    UFUNCTION()
+    void OnRep_TownForm();
 
     UFUNCTION()
     void OnRep_CurrentTile(ACombatGridTile* PreviousTile);

@@ -61,3 +61,5 @@
 "SkillDefinitionDataAsset:DA_DrGame_SlashHitVFX_Slash_Reaper","낫 참격","1","시험값"
 "SkillDefinitionDataAsset:DA_MeleeAttack","타격","1","시험값"
 "SkillDefinitionDataAsset:DA_CrossbowAttack","석궁 공격","1","시험값"
+"SkillDefinitionDataAsset:DA_TownFist","주먹 연타","0.8","시험값"
+"SkillDefinitionDataAsset:DA_TownClaw","발톱","1","시험값"

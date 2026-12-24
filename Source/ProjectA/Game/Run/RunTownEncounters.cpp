@@ -258,14 +258,35 @@ int32 RunTownEncounters::GetUses(const FRunTownEncounterState& State, const FEnc
 RunTownEncounters::FStats RunTownEncounters::Preview(const FRunPartyMember& Member, const FOption& Option, const FStats& Current)
 {
     FStats Result = Current;
-    const float Percent = FMath::Max(0.1f, 1.f + RunEquipmentRules::StatBonuses(Member).MaxHPPercent / 100.f);
-    Result.MaxHP = FMath::RoundToFloat(Current.MaxHP + Option.MaxHP * Percent * RunTownEffects::Combine(Member.TownGrowth.Effects).MaxHPScale);
-    Result.Strength = FMath::Max(0.f, Current.Strength + Option.Strength);
-    Result.Agility = FMath::Max(1.f, Current.Agility + Option.Agility);
+    const FRunItemStatBonus Worn = RunEquipmentRules::StatBonuses(Member);
+    const float Percent = FMath::Max(0.1f, 1.f + Worn.MaxHPPercent / 100.f);
+    float LostMP = 0.f;
+    if (Option.Effect.IsValid())
+    {
+        // Equipment the new class cannot wear takes its bonuses along to the bag.
+        // 새 전직이 착용할 수 없는 장비는 능력치 보너스와 함께 가방으로 옮겨집니다.
+        FRunPartyMember After = Member;
+        After.TownGrowth.Effects.AddTag(Option.Effect);
+        FText Error;
+        if (RunEquipmentRules::StowDisallowed(After, Error))
+        {
+            const FRunItemStatBonus Kept = RunEquipmentRules::StatBonuses(After);
+            const RunTownEffects::FRule Town = RunTownEffects::Combine(Member.TownGrowth.Effects);
+            const float KeptPercent = FMath::Max(0.1f, 1.f + Kept.MaxHPPercent / 100.f);
+            Result.MaxHP = (Current.MaxHP / Town.MaxHPScale / Percent - Worn.MaxHP + Kept.MaxHP) * KeptPercent * Town.MaxHPScale;
+            Result.Strength += (Kept.Strength - Worn.Strength) * Town.StatScale;
+            Result.Agility += (Kept.Agility - Worn.Agility) * Town.StatScale;
+            Result.Intelligence += (Kept.Intelligence - Worn.Intelligence) * Town.StatScale;
+            LostMP = Worn.MaxMP - Kept.MaxMP;
+        }
+    }
+    Result.MaxHP = FMath::RoundToFloat(Result.MaxHP + Option.MaxHP * Percent * RunTownEffects::Combine(Member.TownGrowth.Effects).MaxHPScale);
+    Result.Strength = FMath::Max(0.f, Result.Strength + Option.Strength);
+    Result.Agility = FMath::Max(1.f, Result.Agility + Option.Agility);
     if (Option.Intelligence != 0) Result.Intelligence = FMath::Max(FMath::Min(1.f, Current.Intelligence), Current.Intelligence + Option.Intelligence);
-    if (Option.Effect.IsValid() && !Member.TownGrowth.Effects.HasTagExact(Option.Effect)) RunTownEffects::ApplyFinalStats(FGameplayTagContainer(Option.Effect), Result.MaxHP, Result.Agility, Result.Intelligence);
+    if (Option.Effect.IsValid() && !Member.TownGrowth.Effects.HasTagExact(Option.Effect)) RunTownEffects::ApplyFinalStats(FGameplayTagContainer(Option.Effect), Result.MaxHP, Result.Strength, Result.Agility, Result.Intelligence);
     Result.HP = Current.MaxHP > 0.f && Option.MaxHP == 0 ? Current.HP * Result.MaxHP / Current.MaxHP : Current.HP + Result.MaxHP - Current.MaxHP;
-    Result.MaxMP = FMath::Max(0.f, Current.MaxMP + RunRecoveryRules::GetMaxMPValue(Result.Intelligence) - RunRecoveryRules::GetMaxMPValue(Current.Intelligence));
+    Result.MaxMP = FMath::Max(0.f, Current.MaxMP - LostMP + RunRecoveryRules::GetMaxMPValue(Result.Intelligence) - RunRecoveryRules::GetMaxMPValue(Current.Intelligence));
     return Result;
 }
 
@@ -327,6 +348,8 @@ bool URunStateSubsystem::UseTownEncounter(const FRunAccountId& AccountId, const 
     if (!Option) return false;
     OutError = FText::FromString(TEXT("이미 가진 효과는 다시 받을 수 없습니다."));
     if (Option->Effect.IsValid() && Member.TownGrowth.Effects.HasTagExact(Option->Effect)) return false;
+    OutError = FText::FromString(TEXT("이미 가진 전직과 함께 가질 수 없습니다."));
+    if (Option->Effect.IsValid() && !RunTownEffects::CanReceive(Member.TownGrowth.Effects, Option->Effect)) return false;
 
     FRunTownEncounterState& State = Save->TargetRun.TownEncounter;
     if (State.Visit != Visit) State.Guests.Reset();
@@ -356,7 +379,12 @@ bool URunStateSubsystem::UseTownEncounter(const FRunAccountId& AccountId, const 
     Growth.Intelligence += Option->Intelligence;
     Growth.MaxHP += Option->MaxHP;
     Growth.OpeningPoison += Option->Poison;
-    if (Option->Effect.IsValid()) Growth.Effects.AddTag(Option->Effect);
+    if (Option->Effect.IsValid())
+    {
+        Growth.Effects.AddTag(Option->Effect);
+        Growth.Zone = Visit;
+        if (!RunEquipmentRules::StowDisallowed(Member, OutError)) return false;
+    }
     FProfessionDefinition After;
     if (!RunTownEffects::Validate(Growth) || !ResolveMemberProfession(Member, After, OutError))
     {
@@ -375,7 +403,7 @@ bool URunStateSubsystem::UseTownEncounter(const FRunAccountId& AccountId, const 
     int32 Gold = Option->Gold;
     if (Option->HealHP > 0 || Option->bRestoreMP)
     {
-        const float HP = Option->HealHP > 0 ? FMath::Min<float>(Option->HealHP, After.MaxHP - Member.CurrentHP) : 0.f;
+        const float HP = Option->HealHP > 0 && RunTownEffects::CanRestoreHP(Member) ? FMath::Min<float>(Option->HealHP, After.MaxHP - Member.CurrentHP) : 0.f;
         const float MP = Option->bRestoreMP ? After.MaxMP - Member.CurrentMP : 0.f;
         if (HP <= 0.f && MP <= 0.f) Gold += UnusedRecoveryGold;
         if (HP > 0.f) Member.CurrentHP += HP;

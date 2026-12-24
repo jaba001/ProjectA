@@ -1,5 +1,6 @@
 #include "Game/Run/RunTownEffects.h"
 
+#include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunTownServices.h"
 #include "Game/Run/RunTypes.h"
 #include "NativeGameplayTags.h"
@@ -14,6 +15,47 @@ namespace
 {
     constexpr int32 MaximumEffects = 64;
     constexpr int32 MaximumGrowth = 1000000;
+
+    bool ParseTags(const TCHAR* Cell, FGameplayTagContainer& Out)
+    {
+        TArray<FString> Names;
+        FString(Cell).ParseIntoArray(Names, TEXT("|"));
+        for (const FString& Name : Names)
+        {
+            const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(FName(*Name), false);
+            if (!Tag.IsValid()) return false;
+            Out.AddTag(Tag);
+        }
+        return true;
+    }
+
+    template <typename T>
+    bool ParseName(const TCHAR* Cell, std::initializer_list<TPair<const TCHAR*, T>> Names, T& Out)
+    {
+        for (const TPair<const TCHAR*, T>& Entry : Names)
+        {
+            if (FCString::Strcmp(Cell, Entry.Key) != 0) continue;
+            Out = Entry.Value;
+            return true;
+        }
+        return false;
+    }
+
+    // "Name=0.5" sets a number and "Name=#RRGGBB" sets a color.
+    // "이름=0.5"는 숫자를, "이름=#RRGGBB"는 색을 지정합니다.
+    bool ParseSkin(const TCHAR* Cell, RunTownEffects::FRule& Rule)
+    {
+        TArray<FString> Entries;
+        FString(Cell).ParseIntoArray(Entries, TEXT("|"));
+        for (const FString& Entry : Entries)
+        {
+            FString Name, Value;
+            if (!Entry.Split(TEXT("="), &Name, &Value) || Name.IsEmpty()) return false;
+            if (Value.StartsWith(TEXT("#"))) Rule.SkinColors.Add(FName(*Name), FLinearColor(FColor::FromHex(Value)));
+            else if (!ProjectACsv::ParseDecimalFloat(*Value, Rule.SkinValues.Add(FName(*Name)))) return false;
+        }
+        return true;
+    }
 
     struct FEffectTable
     {
@@ -75,12 +117,89 @@ namespace
                 Rule.bNoRepeat = NoRepeat != 0.f;
                 Rules.Add(Rule.Tag, MoveTemp(Rule));
             }
+            LoadClasses();
+        }
+
+        void LoadClasses()
+        {
+            using namespace RunTownEffects;
+            FString Text;
+            if (!ProjectACsv::LoadDataCatalog(TEXT("TOWN_CLASSES.csv"), Text))
+            {
+                UE_LOG(LogProjectA, Error, TEXT("마을 전직 표를 읽을 수 없습니다."));
+                return;
+            }
+            const FCsvParser Parser(MoveTemp(Text));
+            const auto& Rows = Parser.GetRows();
+            const TCHAR* Headers[] =
+            {
+                TEXT("효과 태그"), TEXT("능력치 전환"), TEXT("면역 상태"), TEXT("허용 무기"), TEXT("금지 장비"), TEXT("MP 무료 무기"), TEXT("함께 불가"),
+                TEXT("부여 스킬"), TEXT("변신 스킬"), TEXT("외형 방식"), TEXT("외형 메시"), TEXT("변신 메시"), TEXT("숨길 재질"), TEXT("힘"), TEXT("능력치 배율"), TEXT("초당 HP 회복"),
+                TEXT("화염 피해 배율"), TEXT("흡혈로만 회복"), TEXT("시작 봉인(초)"), TEXT("근접 직접 피해"), TEXT("물리 피해 감소"), TEXT("행동 속도"), TEXT("은신(초)"),
+                TEXT("기습 배율"), TEXT("스킬 위력 배율"), TEXT("맨손 피해"), TEXT("맨손 구간 증가"), TEXT("변신 HP 비율"), TEXT("변신 힘"), TEXT("변신 민첩"),
+                TEXT("외형 우선순위"), TEXT("외형 크기"), TEXT("피부 재질 값")
+            };
+            if (Rows.Num() < 2 || !ProjectACsv::HasExactHeader(Rows, Headers))
+            {
+                UE_LOG(LogProjectA, Error, TEXT("TOWN_CLASSES.csv의 열 이름과 순서 또는 데이터 행을 확인하세요."));
+                return;
+            }
+            for (int32 Index = 1; Index < Rows.Num(); ++Index)
+            {
+                const auto& Row = Rows[Index];
+                const bool bComplete = Row.Num() == static_cast<int32>(UE_ARRAY_COUNT(Headers));
+                FRule* Rule = bComplete ? Rules.Find(FGameplayTag::RequestGameplayTag(FName(Row[0]), false)) : nullptr;
+                float LeechOnly = 0.f;
+                bool bValid = Rule != nullptr;
+                if (bValid)
+                {
+                    float* Values[] =
+                    {
+                        &Rule->Strength, &Rule->StatScale, &Rule->RegenPerSecond, &Rule->FireScale, &LeechOnly, &Rule->SealSeconds, &Rule->MeleeDealt,
+                        &Rule->PhysicalReduction, &Rule->ActionSpeed, &Rule->StealthSeconds, &Rule->AmbushScale, &Rule->SkillPower, &Rule->FistDamage,
+                        &Rule->FistGrowth, &Rule->FormHP, &Rule->FormStrength, &Rule->FormAgility, &Rule->LookPriority, &Rule->LookScale
+                    };
+                    static_assert(UE_ARRAY_COUNT(Values) + 14 == UE_ARRAY_COUNT(Headers));
+                    for (int32 Column = 0; bValid && Column < static_cast<int32>(UE_ARRAY_COUNT(Values)); ++Column) bValid = ProjectACsv::ParseDecimalFloat(Row[Column + 13], *Values[Column]);
+                    FGameplayTagContainer Free;
+                    bValid = bValid
+                        && ParseName<EStatShift>(Row[1], {{TEXT(""), EStatShift::None}, {TEXT("지능→힘"), EStatShift::ToStrength}, {TEXT("힘→지능"), EStatShift::ToIntelligence}}, Rule->Shift)
+                        && ParseName<ELook>(Row[9], {{TEXT(""), ELook::None}, {TEXT("전신"), ELook::FullBody}, {TEXT("얼굴 유지"), ELook::KeepFace}, {TEXT("장비 표시"), ELook::KeepGear}, {TEXT("덧붙임"), ELook::Attached}}, Rule->Look)
+                        && ParseTags(Row[2], Rule->Immunities)
+                        && ParseTags(Row[3], Rule->AllowedWeapons)
+                        && ParseTags(Row[4], Rule->BlockedItems)
+                        && ParseTags(Row[5], Free) && Free.Num() < 2
+                        && ParseTags(Row[6], Rule->Exclusive)
+                        && ParseSkin(Row[32], *Rule);
+                    if (!Free.IsEmpty()) Rule->FreeWeapon = Free.First();
+                    Rule->Skill = FSoftObjectPath(Row[7]);
+                    Rule->FormSkill = FSoftObjectPath(Row[8]);
+                    TArray<FString> Names;
+                    FString(Row[10]).ParseIntoArray(Names, TEXT("|"));
+                    for (const FString& Name : Names) Rule->LookMeshes.Add(FSoftObjectPath(Name));
+                    FString(Row[12]).ParseIntoArray(Names, TEXT("|"));
+                    for (const FString& Name : Names) Rule->HiddenMaterials.Add(FName(*Name));
+                    Rule->FormMesh = FSoftObjectPath(Row[11]);
+                    Rule->bLeechOnly = LeechOnly != 0.f;
+                    bValid = bValid && Rule->StatScale > 0.f && Rule->FireScale >= 0.f
+                        && Rule->ActionSpeed > 0.f && Rule->LookScale > 0.f
+                        && (Rule->Look == ELook::None) == Rule->LookMeshes.IsEmpty()
+                        && (Rule->FormHP > 0.f) == !Rule->FormSkill.IsNull();
+                }
+                if (!bValid) UE_LOG(LogProjectA, Error, TEXT("TOWN_CLASSES.csv %d행을 확인하세요."), Index + 1);
+            }
         }
     };
 
     int32 ScaleGold(int32 Amount, float Scale)
     {
         return static_cast<int32>(FMath::Min<int64>(MAX_int32, FMath::RoundToInt64(static_cast<double>(Amount) * Scale)));
+    }
+
+    const FEffectTable& GetTable()
+    {
+        static const FEffectTable Table;
+        return Table;
     }
 }
 
@@ -96,8 +215,7 @@ FGameplayTag RunTownEffects::GetConstraintTag()
 
 const RunTownEffects::FRule* RunTownEffects::Find(FGameplayTag Effect)
 {
-    static const FEffectTable Table;
-    return Table.Rules.Find(Effect);
+    return GetTable().Rules.Find(Effect);
 }
 
 RunTownEffects::FRule RunTownEffects::Combine(const FGameplayTagContainer& Effects)
@@ -132,11 +250,50 @@ RunTownEffects::FRule RunTownEffects::Combine(const FGameplayTagContainer& Effec
         Total.bUncappedInterest |= Rule->bUncappedInterest;
         Total.bRandomTarget |= Rule->bRandomTarget;
         Total.bNoRepeat |= Rule->bNoRepeat;
+        if (Rule->Shift != EStatShift::None) Total.Shift = Rule->Shift;
+        Total.Immunities.AppendTags(Rule->Immunities);
+        Total.AllowedWeapons.AppendTags(Rule->AllowedWeapons);
+        Total.BlockedItems.AppendTags(Rule->BlockedItems);
+        if (Rule->FreeWeapon.IsValid()) Total.FreeWeapon = Rule->FreeWeapon;
+        Total.Exclusive.AppendTags(Rule->Exclusive);
+        if (!Rule->Skill.IsNull()) Total.Skill = Rule->Skill;
+        Total.Strength += Rule->Strength;
+        Total.StatScale *= Rule->StatScale;
+        Total.RegenPerSecond += Rule->RegenPerSecond;
+        Total.FireScale *= Rule->FireScale;
+        Total.bLeechOnly |= Rule->bLeechOnly;
+        Total.SealSeconds = FMath::Max(Total.SealSeconds, Rule->SealSeconds);
+        Total.MeleeDealt += Rule->MeleeDealt;
+        Total.PhysicalReduction += Rule->PhysicalReduction;
+        Total.ActionSpeed *= Rule->ActionSpeed;
+        Total.StealthSeconds = FMath::Max(Total.StealthSeconds, Rule->StealthSeconds);
+        Total.AmbushScale *= Rule->AmbushScale;
+        Total.SkillPower *= Rule->SkillPower;
+        Total.FistDamage += Rule->FistDamage;
+        Total.FistGrowth += Rule->FistGrowth;
+        if (Rule->FormHP > 0.f)
+        {
+            Total.FormHP = Rule->FormHP;
+            Total.FormSkill = Rule->FormSkill;
+            Total.FormMesh = Rule->FormMesh;
+            Total.FormStrength += Rule->FormStrength;
+            Total.FormAgility += Rule->FormAgility;
+        }
+        Total.SkinValues.Append(Rule->SkinValues);
+        Total.SkinColors.Append(Rule->SkinColors);
+        if (Rule->Look != ELook::None && Rule->Look != ELook::Attached && Rule->LookPriority > Total.LookPriority)
+        {
+            Total.Look = Rule->Look;
+            Total.LookMeshes = Rule->LookMeshes;
+            Total.HiddenMaterials = Rule->HiddenMaterials;
+            Total.LookPriority = Rule->LookPriority;
+            Total.LookScale = Rule->LookScale;
+        }
     }
     return Total;
 }
 
-void RunTownEffects::ApplyFinalStats(const FGameplayTagContainer& Effects, float& MaxHP, float& Agility, float& Intelligence)
+void RunTownEffects::ApplyFinalStats(const FGameplayTagContainer& Effects, float& MaxHP, float& Strength, float& Agility, float& Intelligence)
 {
     if (Effects.IsEmpty()) return;
     const FRule Total = Combine(Effects);
@@ -145,6 +302,44 @@ void RunTownEffects::ApplyFinalStats(const FGameplayTagContainer& Effects, float
     // 감소 효과는 1에서 멈추며 원래 더 낮았던 능력치를 올리지는 않습니다.
     if (Total.Agility != 0.f) Agility = FMath::Max(FMath::Min(1.f, Agility), Agility + Total.Agility);
     if (Total.Intelligence != 0.f) Intelligence = FMath::Max(FMath::Min(1.f, Intelligence), Intelligence + Total.Intelligence);
+    Strength = FMath::Max(0.f, Strength + Total.Strength);
+    if (Total.Shift != EStatShift::None)
+    {
+        float& From = Total.Shift == EStatShift::ToStrength ? Intelligence : Strength;
+        float& To = Total.Shift == EStatShift::ToStrength ? Strength : Intelligence;
+        To += From;
+        From = 0.f;
+    }
+    // The scale comes last, so it also covers every change from other towns.
+    // 배율은 마지막에 곱해 다른 마을의 증감까지 모두 포함합니다.
+    for (float* Stat : {&Strength, &Agility, &Intelligence}) *Stat *= Total.StatScale;
+}
+
+bool RunTownEffects::FRule::AllowsItem(const FGameplayTagContainer& ItemTags) const
+{
+    if (ItemTags.HasAny(BlockedItems)) return false;
+    return AllowedWeapons.IsEmpty() || !ItemTags.HasTag(RunItemShopCatalog::GetWeaponTag()) || ItemTags.HasAny(AllowedWeapons);
+}
+
+bool RunTownEffects::CanReceive(const FGameplayTagContainer& Effects, FGameplayTag Effect)
+{
+    const FRule* Rule = Find(Effect);
+    return Rule && !Effects.HasTagExact(Effect) && !Effects.HasAnyExact(Rule->Exclusive) && !Combine(Effects).Exclusive.HasTagExact(Effect);
+}
+
+bool RunTownEffects::CanRestoreHP(const FRunPartyMember& Member)
+{
+    return !Combine(Member.TownGrowth.Effects).bLeechOnly;
+}
+
+void RunTownEffects::CollectAssets(TArray<FSoftObjectPath>& OutAssets)
+{
+    for (const auto& Entry : GetTable().Rules)
+    {
+        const FRule& Rule = Entry.Value;
+        for (const FSoftObjectPath& Mesh : Rule.LookMeshes) OutAssets.AddUnique(Mesh);
+        for (const FSoftObjectPath& Path : {Rule.Skill, Rule.FormSkill, Rule.FormMesh}) if (!Path.IsNull()) OutAssets.AddUnique(Path);
+    }
 }
 
 int32 RunTownEffects::GoldInterest(const FRunPartyMember& Member)
@@ -182,21 +377,26 @@ bool RunTownEffects::Validate(const FRunTownGrowth& Growth)
         && InRange(Growth.Intelligence)
         && InRange(Growth.MaxHP)
         && FMath::IsWithinInclusive(Growth.OpeningPoison, 0, MaximumGrowth)
+        && FMath::IsWithinInclusive(Growth.Zone, 0, MaximumGrowth)
         && ValidateTags(Growth.Effects);
 }
 
 FText RunTownEffects::DescribeTransformations(const FGameplayTagContainer& Effects)
 {
-    TArray<FText> Names;
-    // Class changes come first, then constraints.
-    // 전직을 먼저 적고 제약을 뒤에 적습니다.
-    for (const FGameplayTag& Kind : {FGameplayTag(TAG_TownEffectClass), FGameplayTag(TAG_TownEffectConstraint)})
+    const auto Names = [&Effects](FGameplayTag Kind)
     {
+        TArray<FText> Found;
         for (const FGameplayTag& Effect : Effects)
         {
             const FRule* Rule = Effect.MatchesTag(Kind) ? Find(Effect) : nullptr;
-            if (Rule) Names.Add(Rule->Name);
+            if (Rule) Found.Add(Rule->Name);
         }
-    }
-    return FText::Join(FText::FromString(TEXT(" · ")), Names);
+        return FText::Join(FText::FromString(TEXT(" · ")), Found);
+    };
+    // Class changes come first; constraints beside them carry their own label.
+    // 전직을 먼저 적고 함께 가진 제약은 이름을 붙여 구분합니다.
+    const FText Classes = Names(TAG_TownEffectClass);
+    const FText Constraints = Names(TAG_TownEffectConstraint);
+    if (Classes.IsEmpty()) return Constraints;
+    return Constraints.IsEmpty() ? Classes : FText::Format(FText::FromString(TEXT("{0}  |  제약 {1}")), Classes, Constraints);
 }

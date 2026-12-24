@@ -153,6 +153,19 @@ public:
     UPROPERTY(Config)
     TArray<FRunEquipmentPoseMap> PoseMaps;
 
+    // Materials that replace every mesh of a stealthed unit, for its own side and for the other side.
+    // 은신한 유닛의 모든 메시에 입히는 재질이며 같은 편과 상대편에게 다르게 보입니다.
+    UPROPERTY(Config)
+    FSoftObjectPath StealthAllyMaterial;
+
+    UPROPERTY(Config)
+    FSoftObjectPath StealthEnemyMaterial;
+
+    // Silk surface of the cocoon that a sealed character waits in.
+    // 봉인된 캐릭터가 갇혀 있는 고치의 거미줄 재질입니다.
+    UPROPERTY(Config, EditAnywhere, Category = "Town", meta = (AllowedClasses = "/Script/Engine.MaterialInterface"))
+    FSoftObjectPath CocoonMaterial;
+
     static const URunEquipmentCatalog& Get();
     static FGameplayTag GetWeaponSlot(int32 Index);
     static FTransform GetShieldHand(bool bLeft);

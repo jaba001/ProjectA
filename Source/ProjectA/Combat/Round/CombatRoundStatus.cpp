@@ -86,6 +86,7 @@ void ACombatRoundCoordinator::ApplyStatusesFromHit(int32 Index, const FCombatRou
     for (const FCombatStatusApplication& Application : Skill.StatusApplications)
     {
         const FGameplayTag& Status = Application.Status;
+        if (TownRules.IsValidIndex(Index) && TownRules[Index].Immunities.HasTagExact(Status)) continue;
         if (bAutoBattle && Passives.IsValidIndex(Index))
         {
             auto& D = Passives[Index];
@@ -141,6 +142,7 @@ void ACombatRoundCoordinator::ApplyStatusDamage(int32 Index, AUnitBase* Source, 
     {
         const auto& D = Passives[Index];
         if (TownRules.IsValidIndex(Index) && Status != ProjectACombatTags::Skill_Effect_Damage_Exhaustion) Amount *= 1.f + TownRules[Index].Taken;
+        if (TownRules.IsValidIndex(Index) && Status == ProjectACombatTags::Status_Burning) Amount *= TownRules[Index].FireScale;
         if (Status == ProjectACombatTags::Status_Burning
             && (D.Has("BurnCounter")
                 || D.Has("FireResist"))) Amount *= 0.5f;
@@ -163,6 +165,7 @@ void ACombatRoundCoordinator::ApplyStatusDamage(int32 Index, AUnitBase* Source, 
     const bool bUnknown = !IsValid(Source);
     if (!UCombatEffectLibrary::ApplyTaggedEffectToUnit(bUnknown ? Unit : Source, Unit, UGE_Damage::StaticClass(), Amount, StatusTags, FText::FromString(Action), bUnknown)) return;
     Entry.HP = Unit->GetAttributeSet() ? Unit->GetAttributeSet()->GetHP() : 0.f;
+    RevealTownUnit(Index);
     UE_LOG(LogProjectA, Log, TEXT("[RoundStatus] Round=%d Time=%.2f Target=%d Status=%s Damage=%.1f / %s"), View.RoundNumber, SimulationTime, Entry.UnitId, *Status.ToString(), Amount, Action);
     if (Unit->IsUnitAlive())
     {

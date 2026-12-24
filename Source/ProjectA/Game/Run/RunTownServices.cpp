@@ -24,7 +24,7 @@ namespace
         {
             // A full guest still needs the first bath to unlock paid-in-health repeats.
             // 이미 회복된 손님도 첫 입욕을 거쳐야 체력을 쓰는 재입욕을 할 수 있습니다.
-            Member.CurrentHP = Profession.MaxHP;
+            if (RunTownEffects::CanRestoreHP(Member)) Member.CurrentHP = Profession.MaxHP;
             Member.CurrentMP = Profession.MaxMP;
         }
         else
@@ -105,7 +105,7 @@ int32 RunTownServices::Price(ETownService Service, int32 Visit)
 
 RunTownServices::FRecovery RunTownServices::Recovery(ETownService Service, const FRunPartyMember& Member, float MaxHP, float MaxMP)
 {
-    const float MissingHP = FMath::Max(0.f, MaxHP - Member.CurrentHP);
+    const float MissingHP = RunTownEffects::CanRestoreHP(Member) ? FMath::Max(0.f, MaxHP - Member.CurrentHP) : 0.f;
     const float MissingMP = FMath::Max(0.f, MaxMP - Member.CurrentMP);
     switch (Service)
     {

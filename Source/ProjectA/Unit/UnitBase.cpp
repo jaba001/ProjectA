@@ -118,6 +118,8 @@ void AUnitBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
     DOREPLIFETIME(AUnitBase, UnitIndex);
     DOREPLIFETIME(AUnitBase, RuntimeCharacterName);
     DOREPLIFETIME(AUnitBase, TownEffects);
+    DOREPLIFETIME(AUnitBase, TownForm);
+    DOREPLIFETIME(AUnitBase, bTownStealth);
     DOREPLIFETIME(AUnitBase, bIsDead);
     DOREPLIFETIME(AUnitBase, DeathImpulse);
     DOREPLIFETIME(AUnitBase, CurrentTile);
@@ -149,6 +151,21 @@ void AUnitBase::OnRep_TownEffects()
 {
     const float Size = RunTownEffects::Combine(TownEffects).SizeScale;
     if (Size != 1.f) SetActorScale3D(FVector(Size));
+    if (CharacterAppearance) CharacterAppearance->RefreshTownSkin();
+}
+
+void AUnitBase::SetTownForm(ETownForm Form, bool bStealth)
+{
+    if (!HasAuthority() || (TownForm == Form && bTownStealth == bStealth)) return;
+    TownForm = Form;
+    bTownStealth = bStealth;
+    OnRep_TownForm();
+    ForceNetUpdate();
+}
+
+void AUnitBase::OnRep_TownForm()
+{
+    if (CharacterEquipment) CharacterEquipment->RefreshForm();
 }
 
 void AUnitBase::OnRep_EquippedSkills()

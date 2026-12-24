@@ -5,6 +5,10 @@ namespace ProjectACombatTags
     UE_DEFINE_GAMEPLAY_TAG(Skill_Effect_Damage, "Skill.Effect.Damage");
     UE_DEFINE_GAMEPLAY_TAG(Skill_Effect_Damage_Exhaustion, "Skill.Effect.Damage.Exhaustion");
     UE_DEFINE_GAMEPLAY_TAG(Skill_Effect_Heal, "Skill.Effect.Heal");
+    UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Effect_Heal_Leech, "Skill.Effect.Heal.Leech", "HP taken from dealt damage; the only healing vampires receive / 준 피해에서 얻는 회복이며 뱀파이어가 받을 수 있는 유일한 회복");
+    UE_DEFINE_GAMEPLAY_TAG(Skill_Town, "Skill.Town");
+    UE_DEFINE_GAMEPLAY_TAG(Skill_Town_Fist, "Skill.Town.Fist");
+    UE_DEFINE_GAMEPLAY_TAG(Skill_Town_Claw, "Skill.Town.Claw");
     UE_DEFINE_GAMEPLAY_TAG(Skill_Effect_Shield, "Skill.Effect.Shield");
     UE_DEFINE_GAMEPLAY_TAG(Data_Damage, "Data.Damage");
     UE_DEFINE_GAMEPLAY_TAG(Data_Heal, "Data.Heal");

@@ -25,6 +25,27 @@ struct FCharacterEquipmentPresentation
     TArray<FRunEquipmentVisual> Visuals;
 };
 
+// How much of the character's own body stays visible.
+// 캐릭터 본래의 몸을 어디까지 보여 줄지 나타냅니다.
+enum class EBodyLook : uint8
+{
+    Normal,
+    KeepFace,
+    Hidden
+};
+
+USTRUCT()
+struct FStealthMesh
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    TObjectPtr<UMeshComponent> Mesh;
+
+    UPROPERTY()
+    TArray<TObjectPtr<UMaterialInterface>> Materials;
+};
+
 // Equipment meshes are instance-only visuals; combat traces retain their authored components.
 // 장비 메시는 인스턴스 표시 전용이며 전투 판정은 기존 작성된 컴포넌트를 유지합니다.
 UCLASS(ClassGroup = (Equipment), meta = (BlueprintSpawnableComponent))
@@ -37,6 +58,10 @@ public:
 
     bool SetEquipment(bool bHasLoadout, const TArray<FRunEquipmentVisual>& Visuals);
     bool RefreshEquipment();
+    // Show the meshes of the current body and combat form without rebuilding them.
+    // 메시를 다시 만들지 않고 현재 몸과 전투 형태에 맞는 메시만 표시합니다.
+    void RefreshForm();
+    EBodyLook GetBodyLook() const;
     bool HasEquipmentLoadout() const { return Presentation.bHasLoadout; }
     const TArray<FRunEquipmentVisual>& GetEquipment() const { return Presentation.Visuals; }
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -65,6 +90,11 @@ private:
 
     void RemoveEquipmentMeshes();
     void RestoreBodyMaterials();
+    void RestoreStealth();
+    ERunVisualRole GetWornRole() const;
+
+    UPROPERTY(Transient)
+    TArray<FStealthMesh> StealthMeshes;
     void UpdateShieldPose(USkeletalMeshComponent* Body);
 
     TWeakObjectPtr<USkeletalMeshComponent> ShieldBody;

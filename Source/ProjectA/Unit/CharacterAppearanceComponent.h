@@ -44,6 +44,11 @@ public:
 
     void RefreshLayerVisibility();
 
+    // Repaint the character's own skin and eyes after a town change, or restore them when the change is gone.
+    // 마을에서 얻은 변화에 맞춰 피부와 눈의 색을 다시 칠하고, 변화가 없어지면 원래 색으로 되돌립니다.
+    void RefreshTownSkin();
+    void PaintTownSkin(UMeshComponent& Mesh) const;
+
     static void ApplyHeadFit(USkeletalMeshComponent& Part, FTransform Fit);
 
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -99,6 +104,7 @@ private:
     uint8 OriginalAnimationMode = 0;
     bool bBodyVariantApplied = false;
     bool bAppearanceApplied = false;
+    bool bTownSkinApplied = false;
     bool bLeaderVisibilitySaved = false;
     bool bLeaderWasVisible = true;
     uint8 LeaderPreviousTickOption = 0;

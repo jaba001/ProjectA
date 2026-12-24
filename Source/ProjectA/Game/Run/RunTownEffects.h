@@ -33,11 +33,36 @@ struct PROJECTA_API FRunTownGrowth
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Run|Town")
     FGameplayTagContainer Effects;
 
+    // Number of the last town reached, for effects that grow with the zone.
+    // 구간에 따라 강해지는 효과가 쓰는 마지막 도착 마을의 번호입니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Run|Town")
+    int32 Zone = 0;
+
     bool HasStats() const { return Strength != 0 || Agility != 0 || Intelligence != 0 || MaxHP != 0; }
 };
 
 namespace RunTownEffects
 {
+    enum class EStatShift : uint8
+    {
+        None,
+        ToStrength,
+        ToIntelligence
+    };
+
+    // Which parts of the character a class change replaces on screen.
+    // 전직이 화면에서 캐릭터의 어느 부분을 바꾸는지 나타냅니다.
+    enum class ELook : uint8
+    {
+        None,
+        FullBody,
+        KeepFace,
+        KeepGear,
+        // Small pieces worn on top of whatever the character already looks like.
+        // 현재 모습 위에 덧붙이는 작은 장식입니다.
+        Attached
+    };
+
     // One effect row, or every effect of one character combined.
     // 효과 한 행 또는 한 캐릭터가 가진 모든 효과의 합계입니다.
     struct FRule
@@ -68,8 +93,47 @@ namespace RunTownEffects
         bool bRandomTarget = false;
         bool bNoRepeat = false;
 
+        // Columns of TOWN_CLASSES.csv, which only class changes fill in.
+        // 전직만 작성하는 TOWN_CLASSES.csv의 열입니다.
+        EStatShift Shift = EStatShift::None;
+        FGameplayTagContainer Immunities;
+        FGameplayTagContainer AllowedWeapons;
+        FGameplayTagContainer BlockedItems;
+        FGameplayTag FreeWeapon;
+        FGameplayTagContainer Exclusive;
+        FSoftObjectPath Skill;
+        FSoftObjectPath FormSkill;
+        ELook Look = ELook::None;
+        TArray<FSoftObjectPath> LookMeshes;
+        TArray<FName> HiddenMaterials;
+        FSoftObjectPath FormMesh;
+        float Strength = 0.f;
+        float StatScale = 1.f;
+        float RegenPerSecond = 0.f;
+        float FireScale = 1.f;
+        bool bLeechOnly = false;
+        float SealSeconds = 0.f;
+        float MeleeDealt = 0.f;
+        float PhysicalReduction = 0.f;
+        float ActionSpeed = 1.f;
+        float StealthSeconds = 0.f;
+        float AmbushScale = 1.f;
+        float SkillPower = 1.f;
+        float FistDamage = 0.f;
+        float FistGrowth = 0.f;
+        float FormHP = 0.f;
+        float FormStrength = 0.f;
+        float FormAgility = 0.f;
+        float LookPriority = 0.f;
+        float LookScale = 1.f;
+        // Material values painted over the character's own skin and eyes.
+        // 캐릭터 본래의 피부와 눈에 덧입히는 재질 값입니다.
+        TMap<FName, float> SkinValues;
+        TMap<FName, FLinearColor> SkinColors;
+
         float SpeedScale(double Now) const { return 1.f + MoveSpeed + (Now < OpeningSeconds ? OpeningSpeed : 0.f); }
         float DamageScale(float DistanceCm) const { return 1.f + Dealt + (FarDamage > 0.f && DistanceCm >= FarCm ? FarDamage : 0.f); }
+        bool AllowsItem(const FGameplayTagContainer& ItemTags) const;
     };
 
     // Direct damage multiplier of a critical hit.
@@ -80,9 +144,18 @@ namespace RunTownEffects
     PROJECTA_API FGameplayTag GetConstraintTag();
     PROJECTA_API const FRule* Find(FGameplayTag Effect);
     PROJECTA_API FRule Combine(const FGameplayTagContainer& Effects);
+    // Some class changes can never be combined, such as two that allow different weapons.
+    // 쓸 수 있는 무기가 서로 다른 전직처럼 함께 가질 수 없는 효과가 있습니다.
+    PROJECTA_API bool CanReceive(const FGameplayTagContainer& Effects, FGameplayTag Effect);
+    // Vampires regain HP only by leeching, so rest, potions, inns and springs restore nothing.
+    // 뱀파이어는 흡혈로만 HP를 회복하므로 휴식·물약·여관·온천으로는 회복하지 않습니다.
+    PROJECTA_API bool CanRestoreHP(const FRunPartyMember& Member);
+    // Skills and meshes reached only through the table, for cooking.
+    // 표에서만 참조하는 스킬과 메시를 쿠킹 목록에 넣습니다.
+    PROJECTA_API void CollectAssets(TArray<FSoftObjectPath>& OutAssets);
     // Apply the effects that act on final stats, after growth, equipment and potions.
     // 성장·장비·비약을 모두 더한 최종 능력치에 작용하는 효과를 적용합니다.
-    PROJECTA_API void ApplyFinalStats(const FGameplayTagContainer& Effects, float& MaxHP, float& Agility, float& Intelligence);
+    PROJECTA_API void ApplyFinalStats(const FGameplayTagContainer& Effects, float& MaxHP, float& Strength, float& Agility, float& Intelligence);
     PROJECTA_API int32 GoldInterest(const FRunPartyMember& Member);
     PROJECTA_API int32 RewardGold(const FRunPartyMember* Member, int32 Amount);
     PROJECTA_API int32 RerollPrice(const FRunPartyMember* Member, int32 Price);

@@ -21,6 +21,7 @@
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "Game/Run/RunTownLayout.h"
+#include "Game/Run/RunTownEncounters.h"
 #include "Game/Run/RunTownServices.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Game/GameState/GameplayViewTypes.h"
@@ -394,8 +395,12 @@ bool FTargetRunDurableSyntheticResultsTest::RunTest(const FString& Parameters)
         TestFalse(TEXT("No town reintroduces the retired skill shop"), Town.Offers.ContainsByPredicate([](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag().MatchesTag(FRunEncounterOffer::GetSkillShopTag()); }));
         if (!TestTrue(TEXT("Every combat requires its next persisted five-building town"), Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Town.IsTownVisit() && Town.Offers.Num() == RunTownLayout::SlotCount && !Town.TownId.IsNone() && Fixture.Run->GetTargetRunState().CompletedEncounterChoices.Num() == CombatIndex && !Fixture.Run->CanStartNode(Node))) return false;
         const FName TownId = Town.TownId;
-        const FName Building = Town.Offers[CombatIndex % RunTownLayout::SlotCount].EncounterId;
-        if (!TestTrue(TEXT("Entering a town building is durable"), Fixture.Run->SelectRunEncounter(Building) && Fixture.Run->GetPhase() == ERunPhase::Shop && Fixture.ReloadBoundary(*this))) return false;
+        // The special encounter has its own command, so step past it to an ordinary shop or inn.
+        // 특수 인카운터는 전용 요청으로 이용하므로 다음 상점이나 여관을 고릅니다.
+        int32 Door = CombatIndex % RunTownLayout::SlotCount;
+        if (RunTownEncounters::FindAt(Town.TownTag, Town.Offers[Door])) Door = (Door + 1) % RunTownLayout::SlotCount;
+        const FName Building = Town.Offers[Door].EncounterId;
+        if (!TestTrue(TEXT("Entering a town building is durable: ") + TownId.ToString(), Fixture.Run->SelectRunEncounter(Building) && Fixture.Run->GetPhase() == ERunPhase::Shop && Fixture.ReloadBoundary(*this))) return false;
         if (!TestTrue(TEXT("Leaving a building returns to the same town overview without completing the visit"), Fixture.Run->LeaveRunEncounter() && Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Fixture.Run->GetTargetRunState().CompletedEncounterChoices.Num() == CombatIndex && Fixture.ReloadBoundary(*this))) return false;
         if (!TestTrue(TEXT("Departing from the overview is durable"), Fixture.Run->LeaveRunEncounter() && Fixture.ReloadBoundary(*this))) return false;
         if (!TestTrue(TEXT("Exactly the visited town is appended per departure"), Fixture.Run->GetTargetRunState().CompletedEncounterChoices.Num() == CombatIndex + 1 && Fixture.Run->GetTargetRunState().CompletedEncounterChoices.Last() == TownId)) return false;

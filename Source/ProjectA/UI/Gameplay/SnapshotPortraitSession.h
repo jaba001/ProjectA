@@ -28,6 +28,7 @@ private:
     bool RequestDetails();
     FPreviewScene Studio{FPreviewScene::ConstructionValues().SetEditor(false).SetTransactional(false).SetCreateDefaultLighting(false)};
     TSet<TWeakObjectPtr<UTexture2D>> Textures;
+    TSet<TWeakObjectPtr<UMaterialInterface>> Materials;
     double Started = 0.0;
     TWeakObjectPtr<USceneCaptureComponent2D> Camera;
     TArray<TWeakObjectPtr<AUnitBase>> Models;

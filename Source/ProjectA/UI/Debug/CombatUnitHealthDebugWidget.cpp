@@ -24,17 +24,19 @@ namespace
     TAutoConsoleVariable<int32> CVarDebugUnitHP(TEXT("projecta.Debug.UnitHP"), 1, TEXT("Show combat unit HP labels: 0=off, 1=on. / 전투 유닛 HP 표시: 0=끄기, 1=켜기."), ECVF_Cheat);
 }
 
-bool UCombatUnitHealthDebugWidget::FHealthLabel::Update(float HP, float MaxHP, float Shield)
+bool UCombatUnitHealthDebugWidget::FHealthLabel::Update(float HP, float MaxHP, float Shield, int32 Seal)
 {
     if (LastHP == HP && LastMaxHP == MaxHP
-        && LastShield == Shield) return false;
+        && LastShield == Shield && LastSeal == Seal) return false;
     LastHP = HP;
     LastMaxHP = MaxHP;
     LastShield = Shield;
+    LastSeal = Seal;
     FNumberFormattingOptions Numbers;
     Numbers.SetUseGrouping(false).SetMinimumFractionalDigits(0).SetMaximumFractionalDigits(1);
     Text = FString::Printf(TEXT("HP %s / %s"), *FText::AsNumber(HP, &Numbers).ToString(), *FText::AsNumber(MaxHP, &Numbers).ToString());
     if (Shield > 0.f) Text += FString::Printf(TEXT("  보호막 %s"), *FText::AsNumber(Shield, &Numbers).ToString());
+    if (Seal > 0) Text += FString::Printf(TEXT("  고치 %d초"), Seal);
     return true;
 }
 #endif
@@ -97,7 +99,7 @@ int32 UCombatUnitHealthDebugWidget::NativePaint(const FPaintArgs& Args, const FG
         const FVector2D Position = AllottedGeometry.AbsoluteToLocal(ViewportPaintGeometry.LocalToAbsolute(ViewportPosition));
         if (Position.ContainsNaN() || Position.X < 0.0 || Position.Y < 0.0 || Position.X > Bounds.X || Position.Y > Bounds.Y) continue;
         FHealthLabel& Label = Labels[Index];
-        if (Label.Update(HP, MaxHP, Attributes->GetShield())) Label.TextSize = FontMeasure->Measure(Label.Text, Font);
+        if (Label.Update(HP, MaxHP, Attributes->GetShield(), Entry.SealSeconds)) Label.TextSize = FontMeasure->Measure(Label.Text, Font);
         const FVector2D TextSize = Label.TextSize;
         const FVector2D PanelSize(FMath::Max(116.0, TextSize.X + 16.0), TextSize.Y + 19.0);
         const double Left = FMath::Clamp(Position.X - PanelSize.X * 0.5, 0.0, FMath::Max(0.0, Bounds.X - PanelSize.X));

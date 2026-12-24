@@ -78,6 +78,7 @@ UTextureRenderTarget2D* FSnapshotPortraitSession::AddModel(int32 Index, AUnitBas
     TInlineComponentArray<UMeshComponent*> Meshes(&Model);
     for (UMeshComponent* Mesh : Meshes)
     {
+        for (UMaterialInterface* Material : Mesh->GetMaterials()) if (Material) Materials.Add(Material);
         TArray<UTexture*> Assets;
         Mesh->GetUsedTextures(Assets, GetCurrentMaterialQualityLevelChecked());
         for (UTexture* Asset : Assets)
@@ -121,8 +122,14 @@ void FSnapshotPortraitSession::BeginStreaming()
 
 bool FSnapshotPortraitSession::IsStreaming()
 {
-    return Camera.IsValid() && !RequestDetails()
-        && FPlatformTime::Seconds() - Started < 1.1;
+    if (!Camera.IsValid()) return false;
+    // Only the editor compiles materials on demand; cooked materials are always ready.
+    // 재질을 그때그때 컴파일하는 것은 에디터뿐이며 쿠킹된 재질은 항상 준비되어 있습니다.
+    bool bCompiling = false;
+    for (const TWeakObjectPtr<UMaterialInterface>& Material : Materials) bCompiling |= Material.IsValid() && Material->IsCompiling();
+    const double Elapsed = FPlatformTime::Seconds() - Started;
+    if (bCompiling) return Elapsed < 30.0;
+    return !RequestDetails() && Elapsed < 1.1;
 }
 
 // Limit texture detail to the size needed for portraits to avoid exhausting the streaming pool.

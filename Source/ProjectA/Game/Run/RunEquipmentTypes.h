@@ -63,6 +63,19 @@ struct PROJECTA_API FRunEquipmentCommand
     int32 ExpectedRevision = INDEX_NONE;
 };
 
+// Which part of the character this mesh stands for once town classes change the body.
+// 마을 전직이 몸을 바꿨을 때 이 메시가 맡는 역할입니다.
+UENUM()
+enum class ERunVisualRole : uint8
+{
+    Gear,
+    FullBody,
+    KeepFace,
+    KeepGear,
+    Cocoon,
+    Beast
+};
+
 USTRUCT(BlueprintType)
 struct PROJECTA_API FRunEquipmentVisual
 {
@@ -126,6 +139,24 @@ struct PROJECTA_API FRunEquipmentVisual
     // 작성된 신체 가림 재질은 해당 의상을 착용하는 동안에만 적용합니다.
     UPROPERTY(BlueprintReadOnly, Category = "Equipment")
     TArray<FSoftObjectPath> BodyMaterials;
+
+    UPROPERTY()
+    ERunVisualRole Role = ERunVisualRole::Gear;
+
+    // Thickness of a body from another pack while its joints stay on this character.
+    // 관절은 이 캐릭터에 맞춘 채 다른 팩에서 온 몸의 굵기만 조절합니다.
+    UPROPERTY()
+    float BodyScale = 1.f;
+
+    // Material slots of parts built into the mesh that must stay hidden, such as its own weapon.
+    // 메시에 내장된 무기처럼 보이면 안 되는 부분의 재질 슬롯입니다.
+    UPROPERTY()
+    TArray<FName> HiddenMaterials;
+
+    // Bone the mesh was made for when it is mirrored onto the opposite socket.
+    // 반대쪽 소켓에 좌우를 뒤집어 붙일 때 원래 기준이 되는 본입니다.
+    UPROPERTY()
+    FName MirroredBone;
 
     void CollectMeshAssets(TArray<FSoftObjectPath>& Paths) const
     {

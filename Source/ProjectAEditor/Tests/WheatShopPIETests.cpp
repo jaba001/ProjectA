@@ -1053,7 +1053,12 @@ namespace WheatShopPIE
                     const float Size = Hero ? RunTownEffects::Combine(Hero->TownGrowth.Effects).SizeScale : 1.f;
                     Test->TestEqual(TEXT("전투 유닛 크기"), static_cast<float>(Entry.Unit->GetActorScale3D().Z), Size, 0.001f);
                 }
-                Capture(World, TEXT("06_Combat"));
+                if (!bEncounterCombatCaptured) Capture(World, TEXT("06_Combat"));
+                bEncounterCombatCaptured = true;
+                // Look again once the battle has begun, when cocoons, stealth and transformations show.
+                // 고치·은신·변신이 보이도록 전투가 시작된 뒤에 한 번 더 확인합니다.
+                if (FPlatformTime::Seconds() - StepStart < 13.0) return false;
+                Capture(World, TEXT("07_Battle"));
                 return End();
             }
             if (!Test->TestTrue(TEXT("인카운터 마을 유지"), Run->GetEncounterProgress().TownTag == EncounterTown)) return End();
@@ -1103,6 +1108,9 @@ namespace WheatShopPIE
                 break;
             case 5:
                 if (!Ready(Controller, RunEncounterPIE::FindActiveScreen<UInventoryWidget>(Controller))) return false;
+                // The editor may still be compiling the new body's materials when the bag opens.
+                // 가방을 열 때 에디터가 새 몸의 재질을 아직 컴파일하고 있을 수 있어 기다립니다.
+                if (FPlatformTime::Seconds() - StepStart < 8.0) return false;
                 if (!Capture(World, TEXT("05_Inventory"))) return End();
                 Controller->RequestToggleInventory();
                 break;
@@ -1532,6 +1540,7 @@ namespace WheatShopPIE
         bool bHotSpring;
         FGameplayTag EncounterTown;
         int32 EncounterPhase = 0;
+        bool bEncounterCombatCaptured = false;
         int32 Baths = 0;
         FGuid BathGuest;
         TStrongObjectPtr<ULevelEditorPlaySettings> Settings;

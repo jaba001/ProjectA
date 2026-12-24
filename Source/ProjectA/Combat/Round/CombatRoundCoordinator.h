@@ -101,6 +101,7 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FCombatKnockbackTest;
     friend class FCombatTownEffectsTest;
+    friend class FCombatTownClassesTest;
     friend class FEquipmentStatusPowerHitTest;
     friend class FCombatEquipmentMovementTest;
     friend class FCombatAutoTacticsTest;
@@ -221,12 +222,29 @@ private:
     // Town effects of each unit combined for this combat, with the stream their random choices use.
     // 이번 전투에서 유닛마다 합산한 마을 효과와 무작위 선택에 쓰는 난수열입니다.
     TArray<RunTownEffects::FRule> TownRules;
+    // Combat state of the class changes: cocoon seal, stealth, ambush and transformation.
+    // 전직이 전투 중에 쓰는 고치 봉인·은신·기습·변신 상태입니다.
+    struct FTownState
+    {
+        double SealUntil = 0.0;
+        double StealthUntil = 0.0;
+        bool bHidden = false;
+        bool bAmbush = false;
+        bool bTransformed = false;
+    };
+    TArray<FTownState> TownStates;
     TArray<FName> LastTownSkill;
     FRandomStream TownRandom;
     int32 NextTownDrainSecond = 1;
     void StartTownEffects();
     void AdvanceTownEffects();
-    float ScaleTownDamage(int32 SourceIndex, int32 Index, float Power);
+    void UpdateTownForms();
+    bool IsTownHidden(int32 Index) const { return TownStates.IsValidIndex(Index) && TownStates[Index].bHidden; }
+    bool IsTownSealed(int32 Index) const { return TownStates.IsValidIndex(Index) && SimulationTime < TownStates[Index].SealUntil; }
+    void RevealTownUnit(int32 Index);
+    void SetTownAmbush(int32 Index, bool bAttack);
+    bool IsFreeTownSkill(int32 Index, const FCombatRoundSkill& Skill) const;
+    float ScaleTownDamage(int32 SourceIndex, int32 Index, float Power, const FCombatRoundSkill* Skill = nullptr);
     FCombatRoundCommand ChooseTownCommand(int32 Index, TFunctionRef<FCombatRoundCommand()> Choose, const bool& bWaiting, int32& OutForcedTarget);
     void AdvanceUnitStatusBoundary(FCombatRoundUnitView& Entry);
     // Expire timed chill and apply the current chill to the unit's speed at once.

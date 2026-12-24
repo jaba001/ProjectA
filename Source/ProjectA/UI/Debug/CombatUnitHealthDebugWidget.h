@@ -20,12 +20,13 @@ protected:
 private:
     struct FHealthLabel
     {
-        bool Update(float HP, float MaxHP, float Shield);
+        bool Update(float HP, float MaxHP, float Shield, int32 Seal = 0);
         FString Text;
         FVector2D TextSize = FVector2D::ZeroVector;
         float LastHP = -1.f;
         float LastMaxHP = -1.f;
         float LastShield = -1.f;
+        int32 LastSeal = 0;
     };
 
     mutable TArray<FHealthLabel> Labels;

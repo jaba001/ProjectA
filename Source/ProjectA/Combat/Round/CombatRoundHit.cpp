@@ -113,7 +113,7 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
             HitSkill.Power = CombatItemPassives::AdjustHealing(A, D, Entry, HitSkill.Power, SimulationTime);
         }
     }
-    if (bDirectDamage) HitSkill.Power = ScaleTownDamage(SourceIndex, Index, HitSkill.Power);
+    if (bDirectDamage) HitSkill.Power = ScaleTownDamage(SourceIndex, Index, HitSkill.Power, &HitSkill);
     float Reflected = 0.f;
     if (bDirectDamage
         && bPhysical
@@ -122,7 +122,7 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
     {
         const CombatItemPassives::FState* Defense = bEquipment ? &Passives[Index] : nullptr;
         const float Ignored = bEquipment ? Passives[SourceIndex].ArmorIgnore : 0.f;
-        Reflected = CombatItemPassives::MitigatePhysicalHit(Target->CharacterEquipment->GetEquipment(), Defense, Entry, HitSkill, SimulationTime, Ignored);
+        Reflected = CombatItemPassives::MitigatePhysicalHit(Target->CharacterEquipment->GetEquipment(), Defense, Entry, HitSkill, SimulationTime, Ignored, TownRules.IsValidIndex(Index) ? TownRules[Index].PhysicalReduction : 0.f);
     }
     if (bAutoBattle) CombatSkillVariants::BeforeHit(VariantStates, View, Source->UnitIndex, Index, HitSkill, SimulationTime);
     int32 Splash = INDEX_NONE;
@@ -143,6 +143,7 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
     if (!CombatSkillExecution::ApplyEffect(Source, Target, HitSkill)) return;
     const float Burst = bEquipment && bDirectDamage ? CombatItemPassives::ResolveBoltBurst(Passives[SourceIndex], HitSkill) : 0.f;
     if (bDirectDamage) CombatSkillExecution::ApplyHotSpringDamage(Source, Target);
+    if (bDirectDamage) RevealTownUnit(Index);
     TArray<RunWeaponActives::FSpreadStatus> Spread;
     int32 Relayed = INDEX_NONE;
     RunWeaponActives::AfterHit(View, Source, Entry, HitSkill, bEquipment ? &Spread : nullptr, &Relayed);
@@ -178,7 +179,7 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
     if (bEquipment)
     {
         if (bDirectDamage && TownRules.IsValidIndex(SourceIndex)
-            && TownRules[SourceIndex].Leech > 0.f) CombatItemPassives::Grant(View.Units[SourceIndex], (HealthBefore - Entry.HP) * TownRules[SourceIndex].Leech, true);
+            && TownRules[SourceIndex].Leech > 0.f) CombatItemPassives::Grant(View.Units[SourceIndex], (HealthBefore - Entry.HP) * TownRules[SourceIndex].Leech, true, nullptr, true);
         HandleEquipmentImpact(Index, SourceIndex, HitSkill, HealthBefore, ShieldBefore, bDirectDamage);
         RememberEquipmentHit(SourceIndex, Index, HitSkill, HealthBefore, bDirectDamage);
     }

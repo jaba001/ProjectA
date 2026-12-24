@@ -21,6 +21,9 @@ namespace RunEquipmentRules
     PROJECTA_API bool CanDrop(const FRunPartyMember& Member, int32 ItemIndex, FGameplayTag TargetSlot, FText& OutError);
     PROJECTA_API bool Apply(FRunPartyMember& Member, const FRunEquipmentCommand& Command, FText& OutError);
     PROJECTA_API bool BuildEquippedSkills(const FRunPartyMember& Member, TArray<FSoftObjectPath>& OutSkills, FText& OutError);
+    // Move equipment the member's town classes forbid to the bag and rebuild the skills.
+    // 마을 전직으로 쓸 수 없게 된 장비를 가방으로 옮기고 스킬을 다시 구성합니다.
+    PROJECTA_API bool StowDisallowed(FRunPartyMember& Member, FText& OutError);
     PROJECTA_API bool AppendIntrinsicSkills(const FRunPartyMember& Member, TArray<FSoftObjectPath>& Skills, FText& OutError);
     // Pass bLoadMeshes false when only the result is checked or the paths are queued for streaming; the meshes are then not loaded if the asset registry confirms them.
     // 결과만 확인하거나 경로를 스트리밍에 넘길 때는 bLoadMeshes를 false로 넘기며, 에셋 레지스트리가 확인해 주면 메시를 로드하지 않습니다.

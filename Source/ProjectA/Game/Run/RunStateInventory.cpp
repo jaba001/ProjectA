@@ -177,6 +177,11 @@ bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, 
             OutError = NSLOCTEXT("RunSkillShop", "AlreadyFullHP", "HP가 이미 가득 차 있습니다.");
             return false;
         }
+        if (!RunTownEffects::CanRestoreHP(*Member))
+        {
+            OutError = FText::FromString(TEXT("뱀파이어는 흡혈로만 HP를 회복합니다."));
+            return false;
+        }
         RecoveredHP = Profession.MaxHP;
     }
     else if (Offer)

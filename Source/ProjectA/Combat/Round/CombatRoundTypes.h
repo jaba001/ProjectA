@@ -620,6 +620,11 @@ struct PROJECTA_API FCombatRoundUnitView
     UPROPERTY(NotReplicated)
     float ActionTimeScale = 1.f;
 
+    // Whole seconds until this unit breaks out of its cocoon; zero without one.
+    // 유닛이 고치에서 나올 때까지 남은 초이며 고치가 없으면 0입니다.
+    UPROPERTY(BlueprintReadOnly)
+    int32 SealSeconds = 0;
+
     // Server diagnostics only; clients derive their display from phases and commands, so the text is not replicated.
     // 서버 진단 전용이며 클라이언트는 단계와 명령으로 표시를 만들므로 이 문구는 복제하지 않습니다.
     UPROPERTY(BlueprintReadOnly, NotReplicated)

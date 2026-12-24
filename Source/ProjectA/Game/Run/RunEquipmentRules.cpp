@@ -8,6 +8,7 @@
 #include "DataAsset/CharacterAppearanceCatalog.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "Game/Run/RunRecoveryTypes.h"
+#include "GAS/CombatGameplayTags.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunItemCatalog.h"
@@ -230,9 +231,15 @@ static bool ValidateEquipmentSlots(const FRunPartyMember& Member, FText& OutErro
     const URunEquipmentCatalog& Catalog = URunEquipmentCatalog::Get();
     FGameplayTagContainer Occupied;
     TSet<int32> Copies;
+    const RunTownEffects::FRule Town = Member.TownGrowth.Effects.IsEmpty() ? RunTownEffects::FRule() : RunTownEffects::Combine(Member.TownGrowth.Effects);
     for (const FRunEquipmentSlot& Slot : State.Slots)
     {
         if (!Member.Items.IsValidIndex(Slot.ItemIndex) || Copies.Contains(Slot.ItemIndex)) return false;
+        if (!Town.AllowsItem(Member.Items[Slot.ItemIndex].Tags))
+        {
+            OutError = FText::Format(FText::FromString(TEXT("{0}은(는) 이 장비를 착용할 수 없습니다.")), RunTownEffects::DescribeTransformations(Member.TownGrowth.Effects));
+            return false;
+        }
         const FRunEquipmentProfile* Profile = Catalog.ResolveProfile(Member.Items[Slot.ItemIndex]);
         if (!Profile || !Profile->AllowedSlots.HasTagExact(Slot.SlotTag) || Catalog.ResolveSlot(*Profile, Slot.SlotTag) != Slot.SlotTag) return false;
         const FGameplayTagContainer Required = Catalog.GetOccupiedSlots(*Profile, Slot.SlotTag);
@@ -333,7 +340,7 @@ bool RunEquipmentRules::ApplyStatBonuses(const FRunPartyMember& Member, FProfess
         const float Intelligence = FMath::Max(0.f, Profession.Intelligence + Total.Intelligence);
         Profession.Intelligence = FMath::Max(Growth.Intelligence < 0 ? FMath::Min(1.f, Intelligence) : 0.f, Intelligence + Growth.Intelligence);
     }
-    RunTownEffects::ApplyFinalStats(Growth.Effects, Profession.MaxHP, Profession.Speed, Profession.Intelligence);
+    RunTownEffects::ApplyFinalStats(Growth.Effects, Profession.MaxHP, Profession.Strength, Profession.Speed, Profession.Intelligence);
     Profession.MaxMP = FMath::Clamp(RunRecoveryRules::GetMaxMPValue(Profession.Intelligence) + Total.MaxMP, 0, UnitDataRules::MaxMPValue);
     return UnitDataRules::IsValidMaxHP(Profession.MaxHP) && UnitDataRules::IsValidSpeed(Profession.Speed);
 }
@@ -393,11 +400,18 @@ static bool CollectEquipmentSkills(const FRunPartyMember& Member, TArray<FSoftOb
         }
         if (!AppendSource(Item.GrantedSkills)) return false;
     }
+    // The fists of a martial artist count as an equipped weapon and replace the innate unarmed attack.
+    // 권법가의 주먹은 장착한 무기처럼 다뤄 기본 비무장 공격을 대신합니다.
+    const RunTownEffects::FRule Town = Member.TownGrowth.Effects.IsEmpty() ? RunTownEffects::FRule() : RunTownEffects::Combine(Member.TownGrowth.Effects);
+    if (!Town.Skill.IsNull() && !AppendSource({Town.Skill})) return false;
     if (Member.Equipment.ConditionalSkillVersion == 1 && !AppendConditionalSkills(Member, Candidate, OutError)) return false;
     if (Member.Equipment.ConditionalSkillVersion == 2 && !RunEquipmentRules::AppendIntrinsicSkills(Member, Candidate, OutError)) return false;
     // Any equipment skill replaces the innate unarmed attack, which returns once no equipment skill remains.
     // 장비 스킬이 하나라도 있으면 기본 비무장 공격을 빼고, 장비 스킬이 모두 사라지면 다시 돌려줍니다.
     if (Candidate.Num() > InnateCount) Candidate.RemoveAt(0, InnateCount);
+    // A transformed attack is unusable until the transformation, so it never displaces the innate attack.
+    // 변신 공격은 변신하기 전에는 쓸 수 없으므로 기본 공격을 대신하지 않습니다.
+    if (!Town.FormSkill.IsNull() && !AppendSource({Town.FormSkill})) return false;
     OutSkills = MoveTemp(Candidate);
     OutError = FText::GetEmpty();
     return true;
@@ -406,6 +420,25 @@ static bool CollectEquipmentSkills(const FRunPartyMember& Member, TArray<FSoftOb
 bool RunEquipmentRules::BuildEquippedSkills(const FRunPartyMember& Member, TArray<FSoftObjectPath>& OutSkills, FText& OutError)
 {
     return Validate(Member, OutError) && CollectEquipmentSkills(Member, OutSkills, OutError);
+}
+
+bool RunEquipmentRules::StowDisallowed(FRunPartyMember& Member, FText& OutError)
+{
+    OutError = FText::GetEmpty();
+    if (!Member.Equipment.bHasLoadout) return true;
+    const RunTownEffects::FRule Town = RunTownEffects::Combine(Member.TownGrowth.Effects);
+    const int32 Removed = Member.Equipment.Slots.RemoveAll([&](const FRunEquipmentSlot& Slot) { return Member.Items.IsValidIndex(Slot.ItemIndex) && !Town.AllowsItem(Member.Items[Slot.ItemIndex].Tags); });
+    TArray<FSoftObjectPath> Skills = Member.Skills;
+    if (!Member.InnateSkills.IsEmpty() && !BuildEquippedSkills(Member, Skills, OutError)) return false;
+    if (Removed == 0 && Skills == Member.Skills) return true;
+    if (Member.Equipment.Revision == MAX_int32)
+    {
+        OutError = FText::FromString(TEXT("저장된 장비 변경 횟수가 한도에 도달했습니다."));
+        return false;
+    }
+    Member.Skills = MoveTemp(Skills);
+    ++Member.Equipment.Revision;
+    return true;
 }
 
 bool RunEquipmentRules::RestoreBowLoadout(const FRunPartyMember& Member, TOptional<FRunPartyMember>& OutRestored, FText& OutError)
@@ -543,6 +576,79 @@ bool RunEquipmentRules::CanDrop(const FRunPartyMember& Member, int32 ItemIndex, 
     return Apply(Candidate, Command, OutError);
 }
 
+// Append the bodies, wraps and combat forms that the member's town classes bring along.
+// 마을 전직에 따라 바뀌는 몸과 붕대, 전투 중 형태를 뒤에 덧붙입니다.
+static bool AppendTownVisuals(const FRunPartyMember& Member, const URunEquipmentCatalog& Catalog, TArray<FRunEquipmentVisual>& Visuals, bool bLoadMeshes)
+{
+    if (Member.TownGrowth.Effects.IsEmpty()) return true;
+    const auto Add = [&](const FSoftObjectPath& Path, ERunVisualRole Role) -> FRunEquipmentVisual*
+    {
+        const FSoftObjectPath Asset = Catalog.ResolveBodyMesh(Path, Member.Appearance.BodyId);
+        if (!IsMeshClass(ResolveMeshClass(Asset, bLoadMeshes))) return nullptr;
+        FRunEquipmentVisual& Visual = Visuals.AddDefaulted_GetRef();
+        Visual.Asset = Asset;
+        Visual.Role = Role;
+        Visual.WeaponDamage = 0.f;
+        Visual.bFollowBodyPose = true;
+        return &Visual;
+    };
+    const RunTownEffects::FRule Town = RunTownEffects::Combine(Member.TownGrowth.Effects);
+    if (Town.Look != RunTownEffects::ELook::None)
+    {
+        const bool bKeepFace = Town.Look == RunTownEffects::ELook::KeepFace;
+        const ERunVisualRole Role = bKeepFace ? ERunVisualRole::KeepFace : Town.Look == RunTownEffects::ELook::KeepGear ? ERunVisualRole::KeepGear : ERunVisualRole::FullBody;
+        // Skin masks belong to garments that the new body hides.
+        // 신체 가림 재질은 새 몸이 숨기는 의상에 속하므로 적용하지 않습니다.
+        for (FRunEquipmentVisual& Visual : Visuals) Visual.BodyMaterials.Reset();
+        for (const FSoftObjectPath& Path : Town.LookMeshes)
+        {
+            FRunEquipmentVisual* Visual = Add(Path, Role);
+            if (!Visual) return false;
+            Visual->BodyScale = Town.LookScale;
+            Visual->HiddenMaterials = Town.HiddenMaterials;
+            if (bKeepFace) Visual->SlotTag = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Body"));
+        }
+    }
+    for (const FGameplayTag& Effect : Member.TownGrowth.Effects)
+    {
+        const RunTownEffects::FRule* Rule = RunTownEffects::Find(Effect);
+        if (!Rule) return false;
+        for (int32 Index = 0; Rule->Look == RunTownEffects::ELook::Attached && Index < Rule->LookMeshes.Num(); ++Index)
+        {
+            // The pack models one hand only, so the other hand wears the mirrored mesh.
+            // 팩에 한쪽 손 메시만 있어 다른 손에는 좌우를 뒤집어 붙입니다.
+            for (const bool bMirrored : {false, true})
+            {
+                FRunEquipmentVisual* Visual = Add(Rule->LookMeshes[Index], ERunVisualRole::Gear);
+                if (!Visual) return false;
+                Visual->SlotTag = URunEquipmentCatalog::GetWeaponSlot(bMirrored ? 1 : 0);
+                if (bMirrored)
+                {
+                    Visual->bFollowBodyPose = false;
+                    Visual->SocketName = TEXT("hand_l");
+                    Visual->MirroredBone = TEXT("hand_r");
+                }
+                else if (Index == 0 && Rule->FistDamage > 0.f)
+                {
+                    Visual->ItemTags.AddTag(ProjectACombatTags::Skill_Town_Fist);
+                    Visual->WeaponDamage = Rule->FistDamage + Rule->FistGrowth * FMath::Max(0, Member.TownGrowth.Zone - 1);
+                }
+            }
+        }
+        if (Rule->FormMesh.IsNull()) continue;
+        FRunEquipmentVisual* Form = Add(Rule->FormMesh, Rule->SealSeconds > 0.f ? ERunVisualRole::Cocoon : ERunVisualRole::Beast);
+        if (!Form) return false;
+        if (Form->Role != ERunVisualRole::Cocoon) continue;
+        // Stretch the ball from the feet to above the head and cover it with silk.
+        // 둥근 메시를 발밑부터 머리 위까지 늘리고 거미줄 재질을 입혀 몸을 감쌉니다.
+        Form->bFollowBodyPose = false;
+        Form->SocketName = TEXT("root");
+        Form->RelativeTransform = FTransform(FRotator::ZeroRotator, FVector(0.0, 0.0, 98.0), FVector(0.95, 0.95, 2.05));
+        Form->MeshMaterial = Catalog.CocoonMaterial;
+    }
+    return true;
+}
+
 bool RunEquipmentRules::BuildVisuals(const FRunPartyMember& Member, TArray<FRunEquipmentVisual>& OutVisuals, FText& OutError, bool bLoadMeshes)
 {
     OutVisuals.Reset();
@@ -614,6 +720,8 @@ bool RunEquipmentRules::BuildVisuals(const FRunPartyMember& Member, TArray<FRunE
             if (Layer.ItemAssets.Contains(Source) && !AddLayer(Layer.MeshAsset, &Layer)) return false;
         }
     }
+    OutError = FText::FromString(TEXT("전직 모습의 메시를 불러올 수 없습니다."));
+    if (!AppendTownVisuals(Member, Catalog, OutVisuals, bLoadMeshes)) return false;
     OutError = FText::GetEmpty();
     return true;
 }

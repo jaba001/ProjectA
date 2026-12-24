@@ -18,6 +18,7 @@
 #include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunTownEffects.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "UI/Gameplay/EquipmentDragDropOperation.h"
 #include "UI/Gameplay/EquipmentItemSlotWidget.h"
@@ -142,7 +143,7 @@ void UCharacterEquipmentPanel::RefreshEquipment(const FGameplayViewState& View, 
 
     TSet<int32> EquippedItems;
     TArray<FText> Weapons;
-    float Reduction = 0.f;
+    float Reduction = RunTownEffects::Combine(Member->TownGrowth.Effects).PhysicalReduction;
     for (const FRunEquipmentSlot& EquippedSlot : Member->Equipment.Slots)
     {
         if (!Member->Items.IsValidIndex(EquippedSlot.ItemIndex) || EquippedItems.Contains(EquippedSlot.ItemIndex)) continue;

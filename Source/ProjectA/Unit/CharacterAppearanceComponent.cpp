@@ -7,6 +7,8 @@
 #include "Animation/Skeleton.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DataAsset/CharacterAppearanceCatalog.h"
+#include "Game/Run/RunTownEffects.h"
+#include "Unit/UnitBase.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -90,19 +92,52 @@ USkeletalMeshComponent* UCharacterAppearanceComponent::FindPoseLeader() const
 void UCharacterAppearanceComponent::RefreshLayerVisibility()
 {
     const UCharacterEquipmentComponent* Equipment = GetOwner()->FindComponentByClass<UCharacterEquipmentComponent>();
+    // A town class can replace the whole body; keep animating it as the pose leader.
+    // 마을 전직이 몸 전체를 바꿔도 원래 몸은 숨긴 채 자세의 기준으로 계속 움직입니다.
+    const EBodyLook Look = Equipment ? Equipment->GetBodyLook() : EBodyLook::Normal;
+    const bool bHidden = Look == EBodyLook::Hidden;
+    for (UMeshComponent* Mesh : ModularMeshes) if (IsValid(Mesh)) Mesh->SetHiddenInGame(bHidden);
+    if (IsValid(PoseLeader))
+    {
+        PoseLeader->SetHiddenInGame(bHidden);
+        if (bHidden) PoseLeader->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+    }
     for (const auto& Layer : StyleLayers)
     {
         UMeshComponent* Mesh = Layer.Key.Get();
         if (!IsValid(Mesh)) continue;
-        const bool bCovered = Equipment && Equipment->GetEquipment().ContainsByPredicate([Mesh, Slot = Layer.Value](const FRunEquipmentVisual& Visual)
+        const bool bCovered = Equipment && Equipment->GetEquipment().ContainsByPredicate([Mesh, Look, Slot = Layer.Value](const FRunEquipmentVisual& Visual)
         {
-            if (!Visual.bFollowBodyPose) return false;
+            if (!Visual.bFollowBodyPose || Visual.Role == ERunVisualRole::Beast) return false;
+            if (Look == EBodyLook::KeepFace && Visual.Role == ERunVisualRole::Gear) return false;
             if (Slot.IsValid() && Slot == Visual.SlotTag) return true;
             const USkeletalMeshComponent* Part = Cast<USkeletalMeshComponent>(Mesh);
             return Part && Visual.Asset.ResolveObject() == Part->GetSkeletalMeshAsset();
         });
         Mesh->SetVisibility(!bCovered, false);
     }
+}
+
+void UCharacterAppearanceComponent::PaintTownSkin(UMeshComponent& Mesh) const
+{
+    const AUnitBase* Unit = Cast<AUnitBase>(GetOwner());
+    if (!Unit || Unit->GetTownEffects().IsEmpty()) return;
+    const RunTownEffects::FRule Town = RunTownEffects::Combine(Unit->GetTownEffects());
+    for (const auto& Entry : Town.SkinValues) Mesh.SetScalarParameterValueOnMaterials(Entry.Key, Entry.Value);
+    for (const auto& Entry : Town.SkinColors) Mesh.SetVectorParameterValueOnMaterials(Entry.Key, FVector(Entry.Value));
+}
+
+void UCharacterAppearanceComponent::RefreshTownSkin()
+{
+    const AUnitBase* Unit = Cast<AUnitBase>(GetOwner());
+    const RunTownEffects::FRule Town = Unit ? RunTownEffects::Combine(Unit->GetTownEffects()) : RunTownEffects::FRule();
+    const bool bPaint = !Town.SkinValues.IsEmpty() || !Town.SkinColors.IsEmpty();
+    if (!bPaint && !bTownSkinApplied) return;
+    // Rebuilding the parts restores their authored materials before anything is painted again.
+    // 파츠를 다시 만들어 원래 재질로 되돌린 뒤 필요한 색만 다시 칠합니다.
+    bTownSkinApplied = bPaint;
+    bAppearanceApplied = false;
+    RefreshAppearance();
 }
 
 void UCharacterAppearanceComponent::RemoveModularMeshes()
@@ -420,6 +455,7 @@ bool UCharacterAppearanceComponent::ApplyAppearance(bool bSelectionValidated)
         // 옷 아래로 보이는 피부는 머리 파츠로 취급하지 않고 얼굴과 같은 피부색만 적용합니다.
         const FCharacterStyleColor* Tone = Plan.Color ? Plan.Color : (Plan.bUseSkinTone ? Skin : nullptr);
         if (Tone) Tone->ApplyTo(*Follower);
+        if (Tone) PaintTownSkin(*Follower);
         if (Plan.bStyleLayer) StyleLayers.Add(Follower, Plan.HiddenBySlot);
         Follower->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Follower->SetGenerateOverlapEvents(false);

@@ -332,6 +332,9 @@ bool ACombatRoundCoordinator::AppendUnitSkills(AUnitBase* Unit, URunStateSubsyst
         if (!IsValid(Definition) || Replaced.Contains(FSoftObjectPath(Definition))) continue;
         FCombatRoundSkill Skill;
         if (!ResolveSessionSkill(Definition, Run, DefaultCooldown, UnarmedSkillPath, Skill, OutError)) return false;
+        // Each punch of the sequence deals its own share of the bare-hand damage.
+        // 연타의 주먹마다 맨손 피해의 일정 비율씩 피해를 줍니다.
+        if (Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Town_Fist)) Skill.Variant.PowerScale = RunTownEffects::Combine(Unit->GetTownEffects()).SkillPower;
         if (!FindSkill(Skill.SkillId)) Skills.Add(Skill);
         if (!Entry.SkillIds.Contains(Skill.SkillId) && Unit->CharacterEquipment
             && CombatSkillVariants::Resolve(Skill, FSoftObjectPath(Definition), Unit->CharacterEquipment->GetEquipment(), Entry.UnitId)) Skills.Add(Skill);
@@ -439,6 +442,7 @@ void ACombatRoundCoordinator::PublishState(bool bNotifyUnchanged)
         Entry.bSkillImpactSettled = false;
         Entry.bAwaitingSkillImpact = false;
         Entry.SkillCooldowns.Reset();
+        Entry.SealSeconds = IsTownSealed(Index) ? FMath::CeilToInt32(TownStates[Index].SealUntil - SimulationTime) : 0;
         if (bAutoBattle && Charges.IsValidIndex(Index))
         {
             // Seconds each skill still needs to charge.
@@ -485,7 +489,7 @@ int32 ACombatRoundCoordinator::FindNearestEnemy(int32 SourceIndex, FName SkillId
     const CombatPlanValidation::FState State = BuildPlanningState();
     return CombatAIPlanning::FindNearestEnemy(View, SourceIndex, [this, &State, SourceIndex, SkillId](const FCombatRoundUnitView& Candidate)
     {
-        return SkillId.IsNone() || IsValidUnitTarget(State, View.Units[SourceIndex].UnitId, SkillId, Candidate.UnitId);
+        return !IsTownHidden(FindUnitIndex(Candidate.UnitId)) && (SkillId.IsNone() || IsValidUnitTarget(State, View.Units[SourceIndex].UnitId, SkillId, Candidate.UnitId));
     });
 }
 
@@ -746,6 +750,7 @@ bool ACombatRoundCoordinator::IsValidUnitTarget(const CombatPlanValidation::FSta
     const FCombatRoundUnitView& Target = View.Units[TargetIndex];
     if (!IsValid(Source.Unit) || !IsValid(Target.Unit) || !Source.Unit->IsUnitAlive() || !Target.Unit->IsUnitAlive()) return false;
     if (!(Source.HP > 0.f) || !(Target.HP > 0.f) || !Source.SkillIds.Contains(SkillId)) return false;
+    if (Source.bEnemy != Target.bEnemy && IsTownHidden(TargetIndex)) return false;
     if (RunRecoveryRules::IsConsumable(*Skill)) return CombatConsumableRules::CanUse(Source.Unit, Target.Unit, *Skill, Source.OwnerSlot > 0 && !Source.bEnemy);
     if (CombatPlanValidation::IsTargetProtectedByFront(State, SourceUnitId, *Skill, TargetUnitId)) return false;
     if (!CombatSkillExecution::IsValidEffectTarget(Source.Unit, Target.Unit, *Skill)) return false;
@@ -942,7 +947,7 @@ void ACombatRoundCoordinator::PrepareActionRuntime(int32 Index)
     Action = FActionRuntime();
     // Fix this action's time scale at its start; a later speed change applies from the next action. Manual rounds keep 1.
     // 이 행동의 시간 배율을 시작 시점에 고정하며 이후 속도 변화는 다음 행동부터 반영합니다. 수동 라운드는 1을 유지합니다.
-    Entry.ActionTimeScale = bAutoBattle ? CombatRoundRules::SkillTimeScale(Entry.Speed) : 1.f;
+    Entry.ActionTimeScale = bAutoBattle ? CombatRoundRules::SkillTimeScale(Entry.Speed) / (TownRules.IsValidIndex(Index) ? TownRules[Index].ActionSpeed : 1.f) : 1.f;
     Action.OriginalLocation = Entry.Unit->GetActorLocation();
     Action.EffectiveTargetUnitId = Entry.Command.TargetUnitId;
     const int32 TargetIndex = FindUnitIndex(Entry.Command.TargetUnitId);
@@ -1069,7 +1074,7 @@ float ACombatRoundCoordinator::GetChargeGauge(int32 Index, const FCombatRoundSki
     if (Passive
         && Passive->AttackCount > 0
         && Passive->Has("Clock")) Seconds += Passive->AttackCount % 2 == 1 ? -1.f : 0.5f;
-    if (TownRules.IsValidIndex(Index)) Seconds *= TownRules[Index].ChargeScale;
+    if (TownRules.IsValidIndex(Index)) Seconds *= TownRules[Index].ChargeScale / TownRules[Index].ActionSpeed;
     return FMath::Max(0.1f, Seconds) * (1.f - (Passive ? Passive->ChargeCredit : 0.f)) * CombatRoundRules::ChargeGaugePerSecond;
 }
 
@@ -1099,7 +1104,9 @@ void ACombatRoundCoordinator::AdvanceSkillCharges()
         while (SimulationTime + 0.00001 >= Charge.NextTick)
         {
             Charge.NextTick += CombatRoundRules::ChargeTickSeconds;
-            Charge.Value += CombatRoundRules::ChargePerTick(View.Units[Index].Speed);
+            // A sealed unit gathers no charge.
+            // 고치에 갇힌 유닛은 충전하지 않습니다.
+            if (!IsTownSealed(Index)) Charge.Value += CombatRoundRules::ChargePerTick(View.Units[Index].Speed);
         }
     }
 }
@@ -1130,10 +1137,12 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
     // Build the planning state once so every candidate in this selection sees the same snapshot.
     // 이번 선택의 모든 후보가 같은 스냅샷을 보도록 계획 상태를 한 번만 만듭니다.
     const bool bDiscount = Passives.IsValidIndex(Index) && Passives[Index].Extra.NextSpellDiscount > 0;
-    CombatPlanValidation::FState State = BuildPlanningState(bDiscount);
-    if (bDiscount)
+    const bool bFreeWeapon = TownRules.IsValidIndex(Index) && TownRules[Index].FreeWeapon.IsValid();
+    CombatPlanValidation::FState State = BuildPlanningState(bDiscount || bFreeWeapon);
+    for (FCombatRoundSkill& Option : State.Skills)
     {
-        for (FCombatRoundSkill& Option : State.Skills) Option.MPCost = Passives[Index].SpellCost(Option);
+        if (IsFreeTownSkill(Index, Option)) Option.MPCost = 0;
+        else if (bDiscount) Option.MPCost = Passives[Index].SpellCost(Option);
     }
     // Auto battle never spends inventory consumables. Skills short of MP or ammo fail validation,
     // so the AI falls back to the unarmed strike (Skill.AI.Fallback) instead.
@@ -1148,7 +1157,13 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
         // 기본 공격은 연속으로 쓸 수 있어 스킬이 하나뿐인 유닛은 기본 공격과 번갈아 씁니다.
         if (Skill && bNoRepeat
             && Command.SkillId == LastTownSkill[Index]
+            && !Skill->EffectTags.HasTag(ProjectACombatTags::Skill_Town)
             && !Skill->EffectTags.HasTag(ProjectACombatTags::Skill_AI_Fallback)) return false;
+        // A transformed unit has only its claws, and nobody else may use them.
+        // 변신한 유닛은 발톱만 쓰며 변신하기 전에는 발톱을 쓸 수 없습니다.
+        if (Skill && Skill->EffectTags.HasTag(ProjectACombatTags::Skill_Town_Claw) != (TownStates.IsValidIndex(Index) && TownStates[Index].bTransformed)) return false;
+        const int32 Aimed = FindUnitIndex(Command.TargetUnitId);
+        if (IsTownHidden(Aimed) && View.Units[Aimed].bEnemy != Entry.bEnemy) return false;
         if (ForcedTarget != INDEX_NONE && Command.TargetUnitId != ForcedTarget)
         {
             const int32 Other = FindUnitIndex(Command.TargetUnitId);
@@ -1249,7 +1264,7 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
         Memory.PursuitTargetId = bAttack && Memory.PursuitTargetId != Command.TargetUnitId ? Command.TargetUnitId : INDEX_NONE;
         if (bAttack) Memory.RevengeTargetId = INDEX_NONE;
     }
-    if (Skill->MPCost > 0 && !CombatSkillVariants::PayOffering(VariantStates.FindOrAdd(Entry.UnitId), *Skill, Entry))
+    if (Skill->MPCost > 0 && !IsFreeTownSkill(Index, *Skill) && !CombatSkillVariants::PayOffering(VariantStates.FindOrAdd(Entry.UnitId), *Skill, Entry))
     {
         const int32 Cost = Passives.IsValidIndex(Index) ? Passives[Index].SpellCost(*Skill) : Skill->MPCost;
         if (Cost < Skill->MPCost) Passives[Index].Extra.NextSpellDiscount = 0;
@@ -1259,6 +1274,7 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
     // 어떤 스킬이든 쓰면 유닛이 공유하는 충전에서 그 게이지를 소모해 모든 스킬이 다시 충전하며 남은 충전은 최대 한 틱분만 이월합니다.
     Charges[Index].Value = CombatRoundRules::ChargeAfterUse(Charges[Index].Value, SpentGauge, CombatRoundRules::ChargePerTick(Entry.Speed));
     Entry.StartDelay = static_cast<float>(SimulationTime);
+    SetTownAmbush(Index, CombatItemPassives::IsAttack(*Skill));
     PrepareActionRuntime(Index);
 }
 

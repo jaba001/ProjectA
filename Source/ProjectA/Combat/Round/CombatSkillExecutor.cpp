@@ -6,6 +6,7 @@
 #include "Combat/Library/CombatEffectLibrary.h"
 #include "Combat/Library/CombatWeaponTraceLibrary.h"
 #include "Game/Run/EquipmentCombatRules.h"
+#include "Game/Run/RunTownEffects.h"
 #include "Game/Run/RunTownServices.h"
 #include "Unit/CharacterEquipmentComponent.h"
 #include "Combat/Round/CombatRoundProjectile.h"
@@ -217,6 +218,24 @@ bool CombatSkillExecution::IsPhysical(const FGameplayTagContainer& EffectTags)
 
 bool CombatSkillExecution::ResolveEquippedPower(const TArray<FRunEquipmentVisual>& Equipment, FCombatRoundSkill& Hit)
 {
+    if (Hit.EffectTags.HasTag(ProjectACombatTags::Skill_Town_Claw))
+    {
+        // Claws use the stronger of the worn physical and magic damage, whatever weapon the character holds.
+        // 발톱은 들고 있는 무기와 관계없이 장비의 물리 피해와 마법 피해 중 큰 값을 씁니다.
+        float Physical = EquipmentCombatRules::ChannelPower(Equipment, FGameplayTag(), ProjectACombatTags::Skill_Element_Physical);
+        for (const FRunEquipmentVisual& Item : Equipment) if (Item.ItemTags.HasTagExact(ProjectACombatTags::Skill_Town_Fist)) Physical += Item.WeaponDamage;
+        const float Magic = EquipmentCombatRules::ChannelPower(Equipment, FGameplayTag(), ProjectACombatTags::Skill_Attack_Magic);
+        if (Physical > 0.f || Magic > 0.f) Hit.Power = FMath::Max(Physical, Magic);
+        return true;
+    }
+    if (Hit.EffectTags.HasTag(ProjectACombatTags::Skill_Town_Fist))
+    {
+        // The bandages carry the bare-hand damage of the current zone.
+        // 현재 구간의 맨손 피해는 손에 감은 붕대에 담겨 있습니다.
+        Hit.Power = EquipmentCombatRules::ChannelPower(Equipment, FGameplayTag(), ProjectACombatTags::Skill_Element_Physical);
+        for (const FRunEquipmentVisual& Item : Equipment) if (Item.ItemTags.HasTagExact(ProjectACombatTags::Skill_Town_Fist)) Hit.Power += Item.WeaponDamage;
+        return true;
+    }
     // A required weapon must be present even when a staff would override the base power.
     // 스태프의 마법 피해가 기본 위력을 대체하더라도 필수 무기는 먼저 확인합니다.
     if (Hit.bUseEquippedWeaponDamage)
@@ -256,6 +275,12 @@ bool CombatSkillExecution::IsValidEffectTarget(const AUnitBase* Source, const AU
     // Released projectiles may outlive the source; ally effects may explicitly target their caster.
     // 발사된 투사체는 시전자보다 오래 유지될 수 있으며 아군 효과는 시전자 자신을 대상으로 삼을 수 있습니다.
     if (!IsValid(Source) || !IsValid(Target) || Source->GetWorld() != Target->GetWorld() || !CanAffectTarget(Target, Skill)) return false;
+    // A heal without statuses does nothing for a unit that recovers only by leeching.
+    // 흡혈로만 회복하는 유닛에게 상태 효과 없는 회복 스킬은 아무 효과가 없습니다.
+    if (Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Heal)
+        && Skill.StatusApplications.IsEmpty()
+        && !Target->GetTownEffects().IsEmpty()
+        && RunTownEffects::Combine(Target->GetTownEffects()).bLeechOnly) return false;
     switch (Skill.TargetRule)
     {
     case ESkillTargetRule::EnemyUnit:
@@ -291,7 +316,7 @@ void CombatSkillExecution::ApplyHotSpringDamage(AUnitBase* Source, AUnitBase* Ta
     // A separate fire effect preserves the weapon's element and cannot trigger another direct hit or burning.
     // 별도 화염 효과로 무기의 기존 속성을 보존하고 직격이나 화상을 다시 발동하지 않습니다.
     static const FGameplayTagContainer Tags = FGameplayTagContainer::CreateFromArray(TArray<FGameplayTag>{Skill_Effect_Damage, Skill_Element_Fire, Buff_HotSpring});
-    const float Damage = static_cast<float>(Stacks) * RunTownServices::FireDamagePerStack;
+    const float Damage = static_cast<float>(Stacks) * RunTownServices::FireDamagePerStack * RunTownEffects::Combine(Target->GetTownEffects()).FireScale;
     UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source, Target, UGE_Damage::StaticClass(), Damage, Tags, FText::FromString(TEXT("온천의 열기")));
 }
 

@@ -11,9 +11,11 @@
 
 namespace
 {
-    FRunPartyMember MakeWearer(FName ClassId, const FCharacterAppearanceSelection& Appearance, const TArray<FSoftObjectPath>& InnateSkills)
+    FRunPartyMember MakeWearer(FName ClassId, const FCharacterAppearanceSelection& Appearance, const TArray<FSoftObjectPath>& InnateSkills, const FGameplayTagContainer& TownEffects, int32 TownZone)
     {
         FRunPartyMember Wearer;
+        Wearer.TownGrowth.Effects = TownEffects;
+        Wearer.TownGrowth.Zone = TownZone;
         Wearer.CharacterId = FGuid(0x5A, 0x4E, 0x41, 0x50);
         Wearer.bCreated = true;
         Wearer.bHasSkillLoadout = true;
@@ -56,7 +58,7 @@ namespace
 
 void SnapshotLoadout::BuildMember(const FPartySnapshotMember& Member, const TArray<FSoftObjectPath>& InnateSkills, const TArray<FRunItemDefinition>& Catalog, FRunPartyMember& OutMember)
 {
-    OutMember = MakeWearer(Member.ClassId, Member.Appearance, InnateSkills);
+    OutMember = MakeWearer(Member.ClassId, Member.Appearance, InnateSkills, Member.TownEffects, Member.TownZone);
     for (const FName ItemId : Member.EquipmentIds)
     {
         const FRunItemDefinition* Item = Catalog.FindByPredicate([ItemId](const FRunItemDefinition& Candidate) { return Candidate.ItemId == ItemId; });
@@ -98,6 +100,7 @@ bool FSnapshotItemCatalog::ResolveMirror(const FPartySnapshotMember& Member, FSn
         || Member.ClassId != Source->ClassId
         || !FCharacterAppearanceSelection::StaticStruct()->CompareScriptStruct(&Member.Appearance, &Source->Appearance, 0)
         || Member.TownEffects != Source->TownGrowth.Effects
+        || Member.TownZone != Source->TownGrowth.Zone
         || Member.EquipmentIds.Num() != Source->Equipment.Slots.Num()
         || Member.EquipmentSlots.Num() != Member.EquipmentIds.Num()
         || Member.SkillIds.Num() != Source->Skills.Num()) return false;
@@ -132,7 +135,7 @@ static bool ApplyTownEffects(const FGameplayTagContainer& Effects, FPartySnapsho
     // 체력 비율을 유지하고 지능과 함께 줄어든 MP만 뺍니다.
     const float MaxHP = Stats.MaxHP;
     const float Intelligence = Stats.Intelligence;
-    RunTownEffects::ApplyFinalStats(Effects, Stats.MaxHP, Stats.Speed, Stats.Intelligence);
+    RunTownEffects::ApplyFinalStats(Effects, Stats.MaxHP, Stats.Strength, Stats.Speed, Stats.Intelligence);
     if (Stats.MaxHP != MaxHP) Stats.CurrentHP = FMath::Clamp(FMath::RoundToFloat(Stats.CurrentHP * Stats.MaxHP / MaxHP), 1.f, Stats.MaxHP);
     if (Stats.Intelligence != Intelligence) Stats.MaxMP = FMath::Clamp(Stats.MaxMP + RunRecoveryRules::GetMaxMPValue(Stats.Intelligence) - RunRecoveryRules::GetMaxMPValue(Intelligence), 0, UnitDataRules::MaxMPValue);
     Stats.CurrentMP = FMath::Min(Stats.CurrentMP, Stats.MaxMP);
@@ -150,7 +153,9 @@ bool SnapshotLoadout::Resolve(const FPartySnapshotMember& Member, const TArray<T
     OutBuild = FSnapshotResolvedBuild();
     OutBuild.Stats = Member.Stats;
     OutBuild.Skills = InnateSkills;
-    if (Member.EquipmentIds.IsEmpty()) return ApplyTownEffects(Member.TownEffects, OutBuild.Stats, OutError);
+    const RunTownEffects::FRule Town = RunTownEffects::Combine(Member.TownEffects);
+    const bool bTownLoadout = Town.Look != RunTownEffects::ELook::None || !Town.Skill.IsNull() || !Town.FormSkill.IsNull();
+    if (Member.EquipmentIds.IsEmpty() && !bTownLoadout) return ApplyTownEffects(Member.TownEffects, OutBuild.Stats, OutError);
     FSnapshotItemCatalog OwnCatalog;
     const TArray<FRunItemDefinition>* Catalog = (SharedCatalog ? SharedCatalog : &OwnCatalog)->Get(OutError);
     if (!Catalog) return false;

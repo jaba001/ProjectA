@@ -4,6 +4,9 @@
 #include "Combat/Round/CombatRoundTypes.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "DataAsset/TargetRunDefinitionDataAsset.h"
+#include "DataAsset/SkillDefinitionDataAsset.h"
+#include "GAS/CombatGameplayTags.h"
+#include "Game/Run/RunEquipmentRules.h"
 #include "Engine/GameInstance.h"
 #include "Game/Run/RunCheckpointStorage.h"
 #include "Game/Run/RunItemShopCatalog.h"
@@ -154,15 +157,16 @@ bool FTownEffectRulesTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("탐욕의 손은 리롤 비용 3배"), RunTownEffects::RerollPrice(&Member, 2), 6);
 
     float HP = 101.f;
+    float Strength = 5.f;
     float Agility = 12.f;
     float Intelligence = 0.f;
-    RunTownEffects::ApplyFinalStats(FGameplayTagContainer(Effect(TEXT("Constraint.Giant"))), HP, Agility, Intelligence);
+    RunTownEffects::ApplyFinalStats(FGameplayTagContainer(Effect(TEXT("Constraint.Giant"))), HP, Strength, Agility, Intelligence);
     TestEqual(TEXT("거인화 최대 HP 1.5배"), HP, 152.f);
     TestEqual(TEXT("거인화 민첩 -10"), Agility, 2.f);
     TestEqual(TEXT("원래 0인 지능은 오르지 않는다"), Intelligence, 0.f);
     Agility = 6.f;
     Intelligence = 6.f;
-    RunTownEffects::ApplyFinalStats(FGameplayTagContainer(Effect(TEXT("Constraint.Giant"))), HP, Agility, Intelligence);
+    RunTownEffects::ApplyFinalStats(FGameplayTagContainer(Effect(TEXT("Constraint.Giant"))), HP, Strength, Agility, Intelligence);
     TestTrue(TEXT("민첩과 지능은 1에서 멈춘다"), Agility == 1.f && Intelligence == 1.f);
 
     const RunTownEffects::FRule Dive = RunTownEffects::Combine(FGameplayTagContainer(Effect(TEXT("Blessing.Dive"))));
@@ -170,6 +174,28 @@ bool FTownEffectRulesTest::RunTest(const FString& Parameters)
     const RunTownEffects::FRule HighSky = RunTownEffects::Combine(FGameplayTagContainer(Effect(TEXT("Blessing.HighSky"))));
     TestTrue(TEXT("높은 하늘은 4m부터 직접 피해 +8%"), HighSky.DamageScale(399.f) == 1.f && FMath::IsNearlyEqual(HighSky.DamageScale(400.f), 1.08f));
     TestEqual(TEXT("제약만 이름표에 표시"), RunTownEffects::DescribeTransformations(Member.TownGrowth.Effects).ToString(), FString(TEXT("탐욕의 손")));
+
+    HP = 100.f;
+    Strength = 5.f;
+    Agility = 6.f;
+    Intelligence = 8.f;
+    FGameplayTagContainer Knight(Effect(TEXT("Class.Knight")));
+    RunTownEffects::ApplyFinalStats(Knight, HP, Strength, Agility, Intelligence);
+    TestTrue(TEXT("기사는 지능을 모두 힘으로 바꾼다"), Strength == 13.f && Intelligence == 0.f && Agility == 6.f);
+    Strength = 5.f;
+    Intelligence = 8.f;
+    Knight.AddTag(Effect(TEXT("Class.Cocoon")));
+    RunTownEffects::ApplyFinalStats(Knight, HP, Strength, Agility, Intelligence);
+    TestTrue(TEXT("고치는 전환한 능력치까지 2배"), HP == 200.f && Strength == 26.f && Agility == 12.f && Intelligence == 0.f);
+    TestFalse(TEXT("기사와 암살자는 함께 가질 수 없다"), RunTownEffects::CanReceive(Knight, Effect(TEXT("Class.Assassin"))));
+    TestTrue(TEXT("기사는 언데드가 될 수 있다"), RunTownEffects::CanReceive(Knight, Effect(TEXT("Class.Undead"))));
+    TestFalse(TEXT("같은 전직은 다시 받을 수 없다"), RunTownEffects::CanReceive(Knight, Effect(TEXT("Class.Knight"))));
+    const RunTownEffects::FRule KnightRule = RunTownEffects::Combine(Knight);
+    const auto Item = [](const TCHAR* Tag) { return FGameplayTagContainer(FGameplayTag::RequestGameplayTag(Tag)); };
+    TestTrue(TEXT("기사는 검·방패와 방어구를 쓴다"), KnightRule.AllowsItem(Item(TEXT("Item.Weapon.Sword"))) && KnightRule.AllowsItem(Item(TEXT("Item.Weapon.Shield"))) && KnightRule.AllowsItem(Item(TEXT("Item.Armor.Hands"))));
+    TestFalse(TEXT("기사는 단검을 쓸 수 없다"), KnightRule.AllowsItem(Item(TEXT("Item.Weapon.Dagger"))));
+    const RunTownEffects::FRule Cyborg = RunTownEffects::Combine(FGameplayTagContainer(Effect(TEXT("Class.Cyborg"))));
+    TestTrue(TEXT("사이보그는 장갑만 막고 무기는 쓴다"), !Cyborg.AllowsItem(Item(TEXT("Item.Armor.Hands"))) && Cyborg.AllowsItem(Item(TEXT("Item.Weapon.Sword"))));
 
     FText OutError;
     TArray<FRunTownDefinition> Towns;
@@ -184,10 +210,22 @@ bool FTownEffectRulesTest::RunTest(const FString& Parameters)
         for (const RunTownEncounters::FOption& Option : Encounter->Options) Chance += Encounter->GetChance(Option);
         TestEqual(Encounter->Name.ToString() + TEXT(" 확률 합계"), Chance, 1.f, 0.0001f);
     }
-    TestEqual(TEXT("모든 인카운터 행이 마을과 연결된다"), Count, 7);
+    TestEqual(TEXT("모든 인카운터 행이 마을과 연결된다"), Count, 17);
     const RunTownEncounters::FEncounter* Mushroom = RunTownEncounters::Find(FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.Mushroom")));
     const RunTownEncounters::FOption* Extreme = Mushroom ? Mushroom->FindOption(TEXT("Mushroom_Extreme")) : nullptr;
     TestTrue(TEXT("극한 5%와 중독 10"), Extreme && FMath::IsNearlyEqual(Mushroom->GetChance(*Extreme), 0.05f) && Extreme->Poison == 10);
+
+    FPartySnapshotMember Wolf;
+    Wolf.Stats.MaxHP = 100.f;
+    Wolf.Stats.CurrentHP = 100.f;
+    Wolf.Stats.Speed = 20.f;
+    Wolf.TownEffects.AddTag(Effect(TEXT("Class.Werewolf")));
+    Wolf.TownEffects.AddTag(Effect(TEXT("Class.Undead")));
+    FSnapshotResolvedBuild Cursed;
+    if (!TestTrue(TEXT("전직한 상대 구성"), SnapshotLoadout::Resolve(Wolf, {}, Cursed, OutError))) return false;
+    TestTrue(TEXT("상대의 발톱 스킬"), Cursed.Skills.ContainsByPredicate([](const USkillDefinitionDataAsset* Skill) { return Skill->GetFName() == TEXT("DA_TownClaw"); }));
+    TestTrue(TEXT("상대의 해골 몸과 늑대 모습"), Cursed.bHasLoadout && Cursed.Visuals.ContainsByPredicate([](const FRunEquipmentVisual& Visual) { return Visual.Role == ERunVisualRole::KeepGear; }) && Cursed.Visuals.ContainsByPredicate([](const FRunEquipmentVisual& Visual) { return Visual.Role == ERunVisualRole::Beast; }));
+    TestEqual(TEXT("상대도 최대 HP 절반"), Cursed.Stats.MaxHP, 50.f);
 
     FPartySnapshotMember Opponent;
     Opponent.Stats.MaxHP = 200.f;
@@ -241,6 +279,39 @@ bool FTownMushroomTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("능력치를 가진 채 PvP와 다음 마을로 진행"), Fixture.WinNextCombat())) return false;
     TestEqual(TEXT("영구 힘 유지"), Fixture.Member().TownGrowth.Strength, Option->Strength);
     return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownClassChangeTest, "ProjectA.Run.TownEncounters.ClassChange", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownClassChangeTest::RunTest(const FString& Parameters)
+{
+    FTownEncounterFixture Fixture;
+    if (!TestTrue(TEXT("대나무 마을 방문"), Fixture.Visit(TEXT("Bamboo"), 3))) return false;
+    const auto HasWeapon = [&](int32 Index)
+    {
+        const FRunPartyMember& Member = Fixture.Member(Index);
+        return Member.Equipment.Slots.ContainsByPredicate([&Member](const FRunEquipmentSlot& Slot) { return Member.Items[Slot.ItemIndex].Tags.HasTag(RunItemShopCatalog::GetWeaponTag()); });
+    };
+    const int32 Warrior = 2;
+    if (!TestTrue(TEXT("무기를 든 전사"), HasWeapon(Warrior))) return false;
+    const RunTownEncounters::FEncounter* Dojo = RunTownEncounters::Find(Fixture.Run->GetEncounterProgress().TownTag);
+    if (!TestTrue(TEXT("권법가 인카운터"), Dojo && Dojo->Options.Num() == 1 && Dojo->bPartyTarget)) return false;
+    const FProfessionDefinition Before = Fixture.Stats(Warrior);
+    const int32 Items = Fixture.Member(Warrior).Items.Num();
+    if (!TestTrue(TEXT("전사가 권법가가 된다"), Fixture.Use(Dojo->Options[0].Id, 0, Warrior))) return false;
+    const FRunPartyMember& Monk = Fixture.Member(Warrior);
+    TestTrue(TEXT("무기는 가방으로 옮겨 보관"), !HasWeapon(Warrior) && Monk.Items.Num() == Items);
+    TestTrue(TEXT("기본 공격 대신 주먹 연타를 쓴다"), Monk.Skills.ContainsByPredicate([](const FSoftObjectPath& Path) { return Path.GetAssetName() == TEXT("DA_TownFist"); }));
+    TestEqual(TEXT("도착한 구간 저장"), Monk.TownGrowth.Zone, 3);
+    TArray<FRunEquipmentVisual> Visuals;
+    if (!TestTrue(TEXT("붕대 모습"), RunEquipmentRules::BuildVisuals(Monk, Visuals, Fixture.Error))) return false;
+    const FRunEquipmentVisual* Fist = Visuals.FindByPredicate([](const FRunEquipmentVisual& Visual) { return Visual.ItemTags.HasTagExact(ProjectACombatTags::Skill_Town_Fist); });
+    TestTrue(TEXT("3구간의 맨손 피해는 14"), Fist && Fist->WeaponDamage == 14.f);
+    TestTrue(TEXT("힘과 민첩 증가"), Fixture.Stats(Warrior).Strength > Before.Strength && Fixture.Stats(Warrior).Speed > Before.Speed);
+    TestFalse(TEXT("방문당 파티에서 한 명"), Fixture.Use(Dojo->Options[0].Id, 0, 3));
+    if (!TestTrue(TEXT("다음 전투 승리"), Fixture.WinNextCombat() && Fixture.WinNextCombat())) return false;
+    TestEqual(TEXT("다음 마을에서 구간 갱신"), Fixture.Member(Warrior).TownGrowth.Zone, 4);
+    return TestTrue(TEXT("이어하기 후 전직 유지"), Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error) && Fixture.Member(Warrior).TownGrowth.Effects.HasTagExact(Effect(TEXT("Class.Monk"))));
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownWitchTest, "ProjectA.Run.TownEncounters.Witch", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

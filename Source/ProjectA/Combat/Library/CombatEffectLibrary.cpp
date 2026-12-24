@@ -6,6 +6,7 @@
 #include "GameplayTagContainer.h"
 #include "GAS/Attribute/AS_Unit.h"
 #include "GAS/CombatGameplayTags.h"
+#include "Game/Run/RunTownEffects.h"
 #include "Unit/UnitBase.h"
 
 bool UCombatEffectLibrary::ApplyDamageToUnit(AUnitBase* SourceUnit, AUnitBase* TargetUnit, TSubclassOf<UGameplayEffect> DamageEffectClass, float DamageAmount)
@@ -70,6 +71,12 @@ bool UCombatEffectLibrary::ApplyTaggedEffectToUnit(AUnitBase* SourceUnit, AUnitB
         UE_LOG(LogProjectA, Warning, TEXT("[CombatEffectLibrary] ApplyTaggedEffectToUnit Failed | Support Target Has No HP | Target=%s"), *GetNameSafe(TargetUnit));
         return false;
     }
+
+    // Vampires accept only leeched HP; other healing is refused silently because it is a rule, not an error.
+    // 뱀파이어는 흡혈로 얻은 HP만 받으며, 다른 회복의 거절은 오류가 아닌 규칙이므로 경고하지 않습니다.
+    if (bHeal && !EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Heal_Leech)
+        && !TargetUnit->GetTownEffects().IsEmpty()
+        && RunTownEffects::Combine(TargetUnit->GetTownEffects()).bLeechOnly) return false;
 
     // Damage retains its negative contract; positive support power follows authored effect tags.
     // 피해의 음수 계약을 유지하고 양수 지원 강도는 제작된 효과 태그를 따릅니다.
