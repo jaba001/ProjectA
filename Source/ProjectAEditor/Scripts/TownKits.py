@@ -1,5 +1,7 @@
 import BazaarOasis
 import CastleKeep
+import FrostHold
+import HarvestVillage
 import WorldTreeGrove
 
 # Towns assembled from pack meshes. Each module supplies half, facade, check_facade, prepare, compose and gateway
@@ -10,4 +12,6 @@ KITS = {
     "WorldTree": WorldTreeGrove,
     "DesertOasis": BazaarOasis,
     "KnightFortress": CastleKeep,
+    "WheatField": HarvestVillage,
+    "Glacier": FrostHold,
 }

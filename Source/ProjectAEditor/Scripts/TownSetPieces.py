@@ -107,6 +107,42 @@ def structure(d, path, x, y, yaw=180, scale=1, z=0, folder="Skyline", swap=None)
     return actor
 
 
+def restyle(actor, path, tall, x, y, z):
+    mesh = L.require(unreal.load_asset(path), path)
+    box = mesh.get_bounding_box()
+    scale = tall / (box.max.z - box.min.z)
+    component = actor.static_mesh_component
+    component.set_editor_property("override_materials", [])
+    component.set_static_mesh(mesh)
+    actor.set_actor_scale3d(L.vec(scale, scale, scale))
+    actor.set_actor_location(L.vec(x, y, z - box.min.z * scale), False, False)
+
+
+def planted(d, path, spots, folder, shadow=False):
+    # Bake dense crops as one instanced component. Each spot is x, y, z, yaw and height.
+    # 빽빽한 작물은 인스턴스 컴포넌트 하나로 굽는다. 항목은 x, y, z, 방향, 높이 순서다.
+    mesh = L.require(unreal.load_asset(path), path)
+    box = mesh.get_bounding_box()
+    actor = L.ACTORS.spawn_actor_from_class(unreal.Actor, L.vec(0, 0))
+    subsystem = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
+    root = subsystem.k2_gather_subobject_data_for_instance(actor)[0]
+    _, reason = subsystem.add_new_subobject(unreal.AddNewSubobjectParams(parent_handle=root, new_class=unreal.HierarchicalInstancedStaticMeshComponent))
+    component = L.require(actor.get_component_by_class(unreal.HierarchicalInstancedStaticMeshComponent), str(reason))
+    component.set_static_mesh(mesh)
+    component.set_collision_profile_name("NoCollision")
+    component.set_editor_property("cast_shadow", shadow)
+    transforms = []
+    for x, y, z, yaw, tall in spots:
+        scale = tall / (box.max.z - box.min.z)
+        transforms.append(unreal.Transform(location=L.vec(x, y, z - box.min.z * scale), rotation=unreal.Rotator(0, 0, yaw), scale=L.vec(scale, scale, scale)))
+    component.add_instances(transforms, False, True)
+    L.require(component.get_instance_count() == len(spots), path)
+    d.t.count += 1
+    actor.set_actor_label(f"{d.key}_{path.rsplit('/', 1)[1]}_{d.t.count}")
+    actor.set_folder_path(L.GENERATED + "/" + folder)
+    return actor
+
+
 def restyle_horizon(d, trees, rocks, landmarks, height, clear):
     # Keep the authored horizon actors, labels and spacing. Replace only the painted meshes with pack ones.
     # 원경 액터의 이름과 간격은 유지하고 채색 메시만 팩의 실사 메시로 바꾼다.
@@ -129,14 +165,7 @@ def restyle_horizon(d, trees, rocks, landmarks, height, clear):
             path, tall = rocks[number % len(rocks)], 150 + number * 53 % 170
         else:
             path, tall = trees[number % len(trees)], 760 + number * 97 % 420
-        mesh = L.require(unreal.load_asset(path), path)
-        box = mesh.get_bounding_box()
-        scale = tall / (box.max.z - box.min.z)
-        component = actor.static_mesh_component
-        component.set_editor_property("override_materials", [])
-        component.set_static_mesh(mesh)
-        actor.set_actor_scale3d(L.vec(scale, scale, scale))
-        actor.set_actor_location(L.vec(x, y, height(x, y) - box.min.z * scale - 28), False, False)
+        restyle(actor, path, tall, x, y, height(x, y) - 28)
 
 
 class Builder:

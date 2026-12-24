@@ -226,7 +226,7 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 | `TownDistricts.py` | 시간의 마을부터 네온 시티까지 12종의 포장·출구·배경·조명 배치 | 시간의 마을 톱니와 서커스 회전목마의 회전 속도는 레벨의 `RotatingMovementComponent`에서 수정 |
 | `NeonArchitecture.py`·`NeonShopSigns.py` | 네온 시티의 영문 간판 8종·NEON CITY 세로 광고탑·황소 표식·충전 구역·성문·광장·외곽 건물 메시 제작 | `ImportTownArchitecture.py`에서 실행 |
 | `NeonMarket.py` | 원본 SF 팩의 상점 모듈·정비 설비·차량과 기계 야수를 마을에 배치하고 전투장 중앙은 비워 둠 | `BuildTownThemes.py -TownOnly=Cyberpunk`에서 호출. [외부 팩 복원](../../../Docs/EXTERNAL_ASSETS.md) |
-| `TownKits.py` | 팩 메시로 조립하는 마을 등록표. `WorldTreeGrove.py`(세계수)·`BazaarOasis.py`(사막 오아시스)·`CastleKeep.py`(기사단 요새)가 상점 외관·광장·원경·조명·전경 카메라를 정하고 `TownSetPieces.py`가 지형·벽 조립을 맡는다 | `BuildTownThemes.py`에서 호출. 전투장은 공용 키트를 쓴다. 지형 메시와 재질은 있으면 유지하므로 다시 만들려면 해당 에셋을 먼저 삭제한다. [외부 팩 복원](../../../Docs/EXTERNAL_ASSETS.md) |
+| `TownKits.py` | 팩 메시로 조립하는 마을 등록표. `WorldTreeGrove.py`(세계수)·`BazaarOasis.py`(사막 오아시스)·`CastleKeep.py`(기사단 요새)·`HarvestVillage.py`(황금밀밭)·`FrostHold.py`(빙하)가 상점 외관·광장·원경·조명·전경 카메라를 정하고 `TownSetPieces.py`가 지형·벽 조립을 맡는다 | `BuildTownThemes.py`에서 호출. 전투장은 공용 키트를 쓴다. 지형 메시와 재질은 있으면 유지하므로 다시 만들려면 해당 에셋을 먼저 삭제한다. [외부 팩 복원](../../../Docs/EXTERNAL_ASSETS.md) |
 | `BuildWhiteOrbit.py` | 백야 정거장의 광장·전투장·테마 에셋 생성. `DebugTown WhiteOrbit`로 전경 확인 | 기존 에셋은 기본 보존. `-TownOverwrite`와 `-ArenaOverwrite`는 각각 해당 레벨의 `Generated`만 교체한다. 광장에 `-ArchitectureOverwrite`를 함께 쓰면 전용 메시도 갱신 |
 | `ReportTownProbabilities.py` | `TOWNS.csv`의 구간·가중치가 같은 마을을 묶어 중복 없이 10곳을 방문할 확률 계산 | 일반 Python으로 실행하면 [확률표](../../../Docs/TOWN_PROBABILITY_ASSETS.csv)와 비교한다. `--write`로 갱신 |
 | `TownResidents.py` | `ROSTERS`는 퀘스트 담당자, 상인 7명, 여관 주인 순서. 황금밀밭 촌장은 `resident`에서 지정 | 원본 팩의 캐릭터와 호환 대기 동작을 연결한다. 고블린 장비는 같은 뼈대에 연결하고 백야 정거장 외관은 `BuildWhiteOrbit.py`에서 관리한다. |

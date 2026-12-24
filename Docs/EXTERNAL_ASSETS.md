@@ -25,6 +25,7 @@
   - `Structure`의 `SM_Floor_2mx2m_001`, `Props`의 `SM_Decorative_Stone_001`~`003`
   - `Structure_Components`의 `SM_wall_3mx3m_001`, `SM_Roof_M_001`, `SM_Chimney_Inclined_001`, `SM_Pole_001`, `SM_Window_003`, `SM_Door_Exterior_001_new`, `SM_Door_Exterior_Frame_001`, `SM_Fence_H_01`
 - 사막 오아시스(`Town_DesertOasis`)와 기사단 요새(`Town_KnightFortress`)의 광장은 각각 `/Game/Bazaar_Meshingun`과 `/Game/Medieval_Environment`의 원본 메시로 조립한다. 사막 오아시스의 바위·풀·물과 두 마을의 지형 텍스처도 `/Game/Medieval_Environment/Real_Landscape`를 쓴다.
+- 황금밀밭 마을(`Town_WheatField`)의 광장은 위 MedievalVillage 메시와 `/Game/Medieval_Environment`·`/Game/NaturePackage`(밀·꽃)·`/Game/Bazaar_Meshingun`(소품), 빙하 마을(`Town_Glacier`)의 광장은 `/Game/InfinityBladeIceLands`의 원본 메시로 조립한다. 두 마을의 지형 텍스처는 `/Game/Medieval_Environment/Real_Landscape`를 쓴다.
 
 ### 외부 팩 사용 현황
 
