@@ -5,6 +5,8 @@
 struct FRunTargetState;
 struct FRunLevelDesignState;
 struct FRunMonsterDefinition;
+struct FRunTownSquad;
+struct FRunSquadScale;
 enum class ERunPveFormation : uint8;
 struct FTargetRunGroup;
 
@@ -21,6 +23,14 @@ namespace RunLevelDesign
     PROJECTA_API bool IsTownExclusive(const FRunMonsterDefinition& Monster);
     PROJECTA_API bool LoadQuestWeights(FRunTargetState& State, FText& OutError);
     PROJECTA_API bool BuildQuestGroups(const FRunTargetState& State, int32 CombatIndex, TArray<FTargetRunGroup>& OutGroups, bool* bOutHasLeader = nullptr);
+
+    // New Runs freeze the authored squads of every active town.
+    // 새 Run은 활성 마을마다 정해 둔 스쿼드를 고정합니다.
+    PROJECTA_API bool LoadTownSquads(FRunTargetState& State, FText& OutError);
+    PROJECTA_API bool LoadTownSquadsFromStrings(FString SquadCsv, FString ScaleCsv, FRunTargetState& State, FText& OutError);
+    PROJECTA_API const FRunTownSquad* SelectSquad(const FRunTargetState& State, int32 CombatIndex, int32 Card);
+    PROJECTA_API bool BuildSquadRoster(const FRunTargetState& State, int32 CombatIndex, int32 Card, TArray<FRunMonsterDefinition>& OutRoster);
+    PROJECTA_API const FRunSquadScale* FindSquadScale(const FRunLevelDesignState& Policy, int32 Stage, int32 Card);
 
     // Build and validate frozen values without reading CSV files or loading assets.
     // CSV 파일을 읽거나 에셋을 로드하지 않고 고정 값을 구성하고 검증합니다.

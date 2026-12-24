@@ -63,7 +63,7 @@ bool URunStateSubsystem::ConfigureTargetRun(URunSaveGame* Save, FText& OutError)
     // 새 기본 Run은 전투 경계마다 마을 한 곳을 방문합니다.
     if (!RunTownLayout::Load(Save->TargetRun, OutError)) return false;
     if (Save->TargetRun.IsTownRun() && !RunItemRarityProbabilities::LoadTownRarities(Save->ItemShopState.TownRarities, OutError)) return false;
-    if (Save->TargetRun.LevelDesign.SchemaVersion == 1 && !RunLevelDesign::LoadQuestWeights(Save->TargetRun, OutError)) return false;
+    if (Save->TargetRun.LevelDesign.SchemaVersion == 1 && !RunLevelDesign::LoadTownSquads(Save->TargetRun, OutError)) return false;
     Save->ItemShopState.SelectionVersion = 1;
     Save->SkillShopState = FRunSkillShopState();
     Save->TargetRun.EncounterPool.RemoveAll([](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag().MatchesTag(FRunEncounterOffer::GetSkillShopTag()); });

@@ -87,6 +87,12 @@ namespace RunMonsterQuestTests
 
     bool VisitHotSpring(FAutomationTestBase& Test, FRunTargetState& State, int32 CombatIndex)
     {
+        // New runs visit through the middle phase only. Saves that froze the late phase must still build valid cards.
+        // 새 Run은 중반까지만 방문하지만 후반 방문이 고정된 기존 저장에서도 편성이 유효해야 합니다.
+        for (FRunTownDefinition& Town : State.Towns)
+        {
+            if (Town.TownTag == RunTownLayout::GetHotSpringTownTag()) Town.VisitTags.AddTag(RunTownLayout::GetVisitTag(CombatIndex / 2 + 1));
+        }
         for (int32 Seed = 0; Seed < 4096; ++Seed)
         {
             State.EncounterSeed = Seed;
@@ -598,10 +604,13 @@ bool FRunMonsterQuestTownTest::RunTest(const FString& Parameters)
     const FGameplayTag Late = FGameplayTag::RequestGameplayTag(TEXT("Town.Visit.Late"));
     const FGameplayTag Visits[] = {Start, Early, Early, Early, Middle, Middle, Middle, Late, Late, Late};
     int32 Checked = 0;
+    int32 Expected = 0;
     for (int32 Stage = 0; Stage < UE_ARRAY_COUNT(Visits); ++Stage)
     {
         TSet<FGameplayTag> Missing;
         for (const FRunTownDefinition& Town : State.Towns) if (Town.VisitTags.HasTagExact(Visits[Stage])) Missing.Add(Town.TownTag);
+        if (!TestFalse(TEXT("모든 구간에 방문할 활성 마을이 있다"), Missing.IsEmpty())) return false;
+        Expected += Missing.Num();
         // Reach each allowed pair with a real town seed and check the same cards the player can select.
         // 실제 마을 추첨 시드로 가능한 조합을 하나씩 찾아 플레이어가 고를 수 있는 카드를 검사합니다.
         for (int32 Seed = 0; Seed < 4096 && !Missing.IsEmpty(); ++Seed)
@@ -616,7 +625,7 @@ bool FRunMonsterQuestTownTest::RunTest(const FString& Parameters)
         }
         for (const FGameplayTag Tag : Missing) AddError(FString::Printf(TEXT("%d구간에 %s 방문 누락"), Stage + 1, *Tag.ToString()));
     }
-    return TestEqual(TEXT("활성 마을과 방문 구간의 모든 조합을 검사한다"), Checked, 181);
+    return TestEqual(TEXT("활성 마을과 방문 구간의 모든 조합을 검사한다"), Checked, Expected);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunMonsterQuestHotSpringTest, "ProjectA.Run.MonsterQuests.HotSpring", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -635,6 +644,7 @@ bool FRunMonsterQuestHotSpringTest::RunTest(const FString& Parameters)
     {
         if (!VisitHotSpring(*this, State, CombatIndex)) return false;
         Legacy.EncounterSeed = State.EncounterSeed;
+        Legacy.Towns = State.Towns;
         State.PveDifficulty.SelectedTags.Init(RunPveDifficulty::GetMediumTag(), CombatIndex / 2);
         Legacy.PveDifficulty.SelectedTags = State.PveDifficulty.SelectedTags;
         if (!CheckTier(*this, State, CombatIndex) || !CheckTier(*this, Legacy, CombatIndex)) return false;
@@ -783,9 +793,16 @@ bool FRunMonsterQuestDistributionTest::RunTest(const FString& Parameters)
         }
     }
     TestTrue(TEXT("무리 편성에 같은 종의 여러 개체가 실제로 등장한다"), bRepeatedInSwarm);
-    for (const FRunMonsterDefinition& Monster : State.LevelDesign.Catalog)
+    // Town-exclusive monsters cannot appear while every home town is disabled in TOWNS.csv.
+    // 마을 전용 몬스터는 TOWNS.csv에서 출신 마을이 모두 꺼져 있으면 나오지 않습니다.
+    const FGameplayTag Origin = FGameplayTag::RequestGameplayTag(TEXT("Monster.Origin.Town"));
+    FGameplayTagContainer ActiveTowns;
+    for (const FRunTownDefinition& Town : State.Towns) ActiveTowns.AddTag(Town.TownTag);
+    for (int32 Index = 0; Index < State.LevelDesign.Catalog.Num(); ++Index)
     {
-        TestEqual(Monster.DisplayName.ToString() + TEXT("의 활성 여부와 출현 여부 일치"), Seen.Contains(Monster.MonsterId), Monster.Weight > 0.f);
+        const FRunMonsterDefinition& Monster = State.LevelDesign.Catalog[Index];
+        const bool bReachable = !Monster.Tags.HasTagExact(Origin) || State.LevelDesign.QuestWeights[Index].PreferredTowns.HasAnyExact(ActiveTowns);
+        TestEqual(Monster.DisplayName.ToString() + TEXT("의 활성 여부와 출현 여부 일치"), Seen.Contains(Monster.MonsterId), Monster.Weight > 0.f && bReachable);
     }
     if (bExport)
     {

@@ -102,6 +102,53 @@ struct PROJECTA_API FRunQuestMonsterWeight
     int32 OpeningCount = 0;
 };
 
+USTRUCT()
+struct PROJECTA_API FRunSquadMember
+{
+    GENERATED_BODY()
+
+    UPROPERTY(SaveGame)
+    FName MonsterId;
+    UPROPERTY(SaveGame)
+    int32 Count = 0;
+};
+
+// One authored enemy group of a town with a fixed difficulty.
+// 난이도가 고정된 마을 몬스터 편성 하나입니다.
+USTRUCT()
+struct PROJECTA_API FRunTownSquad
+{
+    GENERATED_BODY()
+
+    UPROPERTY(SaveGame)
+    FGameplayTag TownTag;
+    UPROPERTY(SaveGame)
+    int32 Number = 0;
+    UPROPERTY(SaveGame)
+    FGameplayTag DifficultyTag;
+    UPROPERTY(SaveGame)
+    TArray<FRunSquadMember> Members;
+    UPROPERTY(SaveGame)
+    float Weight = 0.f;
+};
+
+// Total health and damage of a squad for one stage and difficulty.
+// 구간과 난이도 하나에 적용하는 스쿼드의 총 체력과 피해 기준입니다.
+USTRUCT()
+struct PROJECTA_API FRunSquadScale
+{
+    GENERATED_BODY()
+
+    UPROPERTY(SaveGame)
+    float TotalHP = 0.f;
+    UPROPERTY(SaveGame)
+    float DamageScale = 0.f;
+    // Baseline headcount behind the lone-champion and swarm corrections.
+    // 단독 강적과 무리의 보정에 쓰는 기준 마릿수입니다.
+    UPROPERTY(SaveGame)
+    float BaseCount = 0.f;
+};
+
 USTRUCT(BlueprintType)
 struct PROJECTA_API FRunLevelDesignState
 {
@@ -141,4 +188,17 @@ struct PROJECTA_API FRunLevelDesignState
     int32 QuestVersion = 0;
     UPROPERTY(SaveGame)
     TArray<FRunQuestMonsterWeight> QuestWeights;
+
+    // From this version each quest card is an authored town squad instead of a species draw.
+    // 이 버전부터 퀘스트 카드는 종 추첨 대신 마을마다 정해 둔 스쿼드입니다.
+    static constexpr int32 SquadVersion = 6;
+    bool UsesSquads() const { return QuestVersion == SquadVersion; }
+    bool UsesSpeciesDraw() const { return QuestVersion > 0 && QuestVersion < SquadVersion; }
+
+    UPROPERTY(SaveGame)
+    TArray<FRunTownSquad> Squads;
+    // Rows run low, medium, high within each stage.
+    // 구간마다 하·중·상 순서로 놓습니다.
+    UPROPERTY(SaveGame)
+    TArray<FRunSquadScale> SquadScales;
 };

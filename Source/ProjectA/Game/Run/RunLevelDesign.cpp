@@ -40,6 +40,8 @@ namespace
     constexpr const TCHAR* MonsterWeightsFile = TEXT("MONSTER_SPAWN_PROBABILITIES.csv");
     constexpr const TCHAR* MonsterEncountersFile = TEXT("MONSTER_ENCOUNTERS.csv");
     constexpr const TCHAR* MonsterQuestWeightsFile = TEXT("MONSTER_QUEST_WEIGHTS.csv");
+    constexpr const TCHAR* TownSquadsFile = TEXT("TOWN_SQUADS.csv");
+    constexpr const TCHAR* TownSquadScalingFile = TEXT("TOWN_SQUAD_SCALING.csv");
 
     // Number columns here take no surrounding spaces; the shared parser holds the grammar and range.
     // 이 표의 숫자 열은 앞뒤 공백을 허용하지 않으며 문법과 범위는 공통 파서가 맡습니다.
@@ -116,12 +118,144 @@ namespace
 
     bool UsesFixedOpening(const FRunLevelDesignState& Policy, int32 CombatIndex)
     {
-        return Policy.QuestVersion >= FixedOpeningVersion && CombatIndex == 0;
+        return Policy.UsesSpeciesDraw() && Policy.QuestVersion >= FixedOpeningVersion && CombatIndex == 0;
+    }
+
+    TArray<FGameplayTag> DifficultyTags()
+    {
+        return {RunPveDifficulty::GetLowTag(), RunPveDifficulty::GetMediumTag(), RunPveDifficulty::GetHighTag()};
+    }
+
+    bool ValidSquads(const FRunTargetState& State, FText* OutError = nullptr)
+    {
+        const FRunLevelDesignState& Policy = State.LevelDesign;
+        const auto Reject = [OutError](const FString& Reason)
+        {
+            if (OutError) *OutError = FText::FromString(Reason);
+            return false;
+        };
+        if (!Policy.QuestWeights.IsEmpty()
+            || !State.IsTownRun()
+            || Policy.Rules.Num() != GroupCount
+            || State.PveDifficulty.Rules.Num() != QuestCardCount
+            || Policy.SquadScales.Num() != GroupCount * QuestCardCount) return Reject(TEXT("마을 스쿼드의 구간 배율 또는 마을 정보가 올바르지 않습니다."));
+        for (const FRunSquadScale& Scale : Policy.SquadScales)
+        {
+            if (!UnitDataRules::IsValidMaxHP(Scale.TotalHP)
+                || FMath::TruncToFloat(Scale.TotalHP) != Scale.TotalHP
+                || Scale.TotalHP < CombatRoundRules::MaxPveEnemies
+                || !FMath::IsFinite(Scale.DamageScale)
+                || Scale.DamageScale <= 0.f
+                || Scale.DamageScale > 1.f
+                || !FMath::IsFinite(Scale.BaseCount)
+                || Scale.BaseCount < 2.f
+                || Scale.BaseCount > 4.f) return Reject(TEXT("마을 스쿼드의 구간 배율이 허용 범위를 벗어났습니다."));
+        }
+        const TArray<FGameplayTag> Difficulties = DifficultyTags();
+        TSet<TPair<FGameplayTag, int32>> Numbers;
+        TSet<TPair<FGameplayTag, FGameplayTag>> Covered;
+        TSet<FGameplayTag> Towns;
+        TSet<FName> Active;
+        for (const FRunTownDefinition& Town : State.Towns) Towns.Add(Town.TownTag);
+        for (const FRunMonsterDefinition& Monster : Policy.Catalog) if (Monster.Weight > 0.f) Active.Add(Monster.MonsterId);
+        for (const FRunTownSquad& Squad : Policy.Squads)
+        {
+            const FString Label = FString::Printf(TEXT("%s %d번 스쿼드"), *Squad.TownTag.ToString(), Squad.Number);
+            if (!Towns.Contains(Squad.TownTag)
+                || !Difficulties.Contains(Squad.DifficultyTag)
+                || Squad.Number < 1
+                || !FMath::IsFinite(Squad.Weight)
+                || Squad.Weight <= 0.f
+                || Squad.Members.IsEmpty()) return Reject(Label + TEXT("의 마을·난이도·번호·가중치가 올바르지 않습니다."));
+            const TPair<FGameplayTag, int32> Number(Squad.TownTag, Squad.Number);
+            if (Numbers.Contains(Number)) return Reject(Label + TEXT("의 번호가 중복됩니다."));
+            Numbers.Add(Number);
+            int32 Total = 0;
+            TSet<FName> Kinds;
+            for (const FRunSquadMember& Member : Squad.Members)
+            {
+                if (!Active.Contains(Member.MonsterId) || Kinds.Contains(Member.MonsterId)) return Reject(Label + TEXT("에 출전할 수 없거나 중복된 몬스터가 있습니다: ") + Member.MonsterId.ToString());
+                if (!FMath::IsWithinInclusive(Member.Count, 1, CombatRoundRules::MaxPveEnemies)) return Reject(Label + TEXT("의 마릿수가 올바르지 않습니다."));
+                Kinds.Add(Member.MonsterId);
+                Total += Member.Count;
+            }
+            if (Total > CombatRoundRules::MaxPveEnemies) return Reject(Label + TEXT("의 총 마릿수가 최대치를 넘습니다."));
+            Covered.Add(TPair<FGameplayTag, FGameplayTag>(Squad.TownTag, Squad.DifficultyTag));
+        }
+        if (Covered.Num() != State.Towns.Num() * QuestCardCount) return Reject(TEXT("활성 마을마다 하·중·상 스쿼드가 하나 이상 필요합니다."));
+        return true;
+    }
+
+    bool ParseSquadMembers(const FString& Value, TArray<FRunSquadMember>& OutMembers)
+    {
+        TArray<FString> Entries;
+        Value.ParseIntoArray(Entries, TEXT("|"), false);
+        for (const FString& Entry : Entries)
+        {
+            FString Id;
+            FString Count;
+            if (!Entry.Split(TEXT(":"), &Id, &Count) || !ProjectATextValidation::IsAsciiIdentifier(Id)) return false;
+            FRunSquadMember& Member = OutMembers.AddDefaulted_GetRef();
+            Member.MonsterId = FName(Id);
+            if (!ParseInt(*Count, Member.Count)) return false;
+        }
+        return !OutMembers.IsEmpty();
+    }
+
+    bool ParseSquads(FString Text, const TArray<FRunTownDefinition>& Towns, TArray<FRunTownSquad>& OutSquads, FText& OutError)
+    {
+        const FCsvParser Parser(MoveTemp(Text));
+        const FCsvParser::FRows& Rows = Parser.GetRows();
+        const TCHAR* Headers[] = {TEXT("마을 태그"), TEXT("번호"), TEXT("난이도 태그"), TEXT("몬스터 편성"), TEXT("가중치")};
+        if (Rows.Num() < 2 || Rows.Num() > MaximumLevelDesignCatalogSize || !ProjectACsv::HasExactHeader(Rows, Headers)) return false;
+        for (int32 Index = 1; Index < Rows.Num(); ++Index)
+        {
+            const TArray<const TCHAR*>& Row = Rows[Index];
+            OutError = FText::FromString(FString::Printf(TEXT("%s %d행의 스쿼드를 확인하세요."), TownSquadsFile, Index + 1));
+            FRunTownSquad Squad;
+            if (Row.Num() != UE_ARRAY_COUNT(Headers)
+                || !ParseInt(Row[1], Squad.Number)
+                || !ParseSquadMembers(Row[3], Squad.Members)
+                || !ParseFloat(Row[4], Squad.Weight)) return false;
+            Squad.TownTag = FGameplayTag::RequestGameplayTag(FName(Row[0]), false);
+            Squad.DifficultyTag = FGameplayTag::RequestGameplayTag(FName(Row[2]), false);
+            if (!Squad.TownTag.IsValid() || !Squad.DifficultyTag.IsValid()) return false;
+            // A zero weight keeps the row on file but out of play, as do rows of inactive towns.
+            // 가중치 0과 비활성 마을의 행은 표에만 남기고 게임에는 쓰지 않습니다.
+            if (Squad.Weight > 0.f && Towns.ContainsByPredicate([&Squad](const FRunTownDefinition& Town) { return Town.TownTag == Squad.TownTag; })) OutSquads.Add(MoveTemp(Squad));
+        }
+        return true;
+    }
+
+    bool ParseSquadScales(FString Text, TArray<FRunSquadScale>& OutScales, FText& OutError)
+    {
+        const FCsvParser Parser(MoveTemp(Text));
+        const FCsvParser::FRows& Rows = Parser.GetRows();
+        const TCHAR* Headers[] = {TEXT("묶음"), TEXT("난이도 태그"), TEXT("HP 합"), TEXT("피해 배율"), TEXT("편성 기준")};
+        const TArray<FGameplayTag> Difficulties = DifficultyTags();
+        if (Rows.Num() != GroupCount * QuestCardCount + 1 || !ProjectACsv::HasExactHeader(Rows, Headers)) return false;
+        for (int32 Index = 1; Index < Rows.Num(); ++Index)
+        {
+            const TArray<const TCHAR*>& Row = Rows[Index];
+            OutError = FText::FromString(FString::Printf(TEXT("%s %d행의 배율을 확인하세요."), TownSquadScalingFile, Index + 1));
+            FRunSquadScale& Scale = OutScales.AddDefaulted_GetRef();
+            int32 Stage = 0;
+            if (Row.Num() != UE_ARRAY_COUNT(Headers)
+                || !ParseInt(Row[0], Stage)
+                || Stage != (Index - 1) / QuestCardCount + 1
+                || Difficulties[(Index - 1) % QuestCardCount].ToString() != Row[1]
+                || !ParseFloat(Row[2], Scale.TotalHP)
+                || !ParseFloat(Row[3], Scale.DamageScale)
+                || !ParseFloat(Row[4], Scale.BaseCount)) return false;
+        }
+        return true;
     }
 
     bool ValidQuestWeights(const FRunTargetState& State)
     {
         const FRunLevelDesignState& Policy = State.LevelDesign;
+        if (Policy.UsesSquads()) return ValidSquads(State);
+        if (!Policy.Squads.IsEmpty() || !Policy.SquadScales.IsEmpty()) return false;
         if (Policy.QuestVersion == 0) return Policy.QuestWeights.IsEmpty();
         if (!FMath::IsWithinInclusive(Policy.QuestVersion, 1, HotSpringPoolVersion)
             || Policy.QuestWeights.Num() != Policy.Catalog.Num()
@@ -282,7 +416,8 @@ namespace
                 const FRunMonsterDefinition& Monster = Policy.Catalog[Slot];
                 if (Monster.Weight == 0.0f) continue;
                 const bool bRegion = Rule.EnemyQuery.IsEmpty() || Rule.EnemyQuery.Matches(Monster.Tags);
-                const bool bHotSpring = Policy.QuestVersion >= HotSpringPoolVersion
+                const bool bHotSpring = Policy.UsesSpeciesDraw()
+                    && Policy.QuestVersion >= HotSpringPoolVersion
                     && Index > 0
                     && Policy.QuestWeights[Slot].PreferredTowns.HasTagExact(RunTownLayout::GetHotSpringTownTag());
                 if (!bRegion && !bHotSpring) continue;
@@ -294,7 +429,7 @@ namespace
                 ++Eligible;
                 const bool bLeader = Rule.LeaderQuery.IsEmpty() || Rule.LeaderQuery.Matches(Monster.Tags);
                 if (bLeader) ++Leaders;
-                if (Policy.QuestVersion != 0 && Policy.QuestWeights[Slot].StageWeights[Index] > 0.f)
+                if (Policy.UsesSpeciesDraw() && Policy.QuestWeights[Slot].StageWeights[Index] > 0.f)
                 {
                     ++QuestCandidates;
                     if (bLeader) ++QuestLeaders;
@@ -303,7 +438,7 @@ namespace
             const int32 Count = FMath::Max(Policy.MinimumEnemyCount, EncounterCount(Rule.EnemyCount, Policy));
             if (Eligible < Count || Leaders == 0) return false;
             if (UsesFixedOpening(Policy, Index * 2)) continue;
-            if (Policy.QuestVersion != 0
+            if (Policy.UsesSpeciesDraw()
                 && (QuestCandidates < Count * QuestCardCount || QuestLeaders < QuestCardCount)) return false;
         }
         return true;
@@ -619,6 +754,105 @@ bool RunLevelDesign::LoadQuestWeights(FRunTargetState& State, FText& OutError)
     State.LevelDesign.QuestVersion = Candidate.LevelDesign.QuestVersion;
     State.LevelDesign.QuestWeights = MoveTemp(Candidate.LevelDesign.QuestWeights);
     OutError = FText::GetEmpty();
+    return true;
+}
+
+bool RunLevelDesign::LoadTownSquads(FRunTargetState& State, FText& OutError)
+{
+    FString SquadCsv;
+    FString ScaleCsv;
+    OutError = FText::FromString(TEXT("마을 스쿼드 또는 구간 배율 CSV를 읽을 수 없습니다."));
+    return ProjectACsv::LoadDataCatalog(TownSquadsFile, SquadCsv)
+        && ProjectACsv::LoadDataCatalog(TownSquadScalingFile, ScaleCsv)
+        && LoadTownSquadsFromStrings(MoveTemp(SquadCsv), MoveTemp(ScaleCsv), State, OutError);
+}
+
+bool RunLevelDesign::LoadTownSquadsFromStrings(FString SquadCsv, FString ScaleCsv, FRunTargetState& State, FText& OutError)
+{
+    OutError = FText::FromString(TEXT("마을 스쿼드 CSV의 열 또는 새 Run 상태가 올바르지 않습니다."));
+    if (State.LevelDesign.QuestVersion != 0
+        || !State.LevelDesign.QuestWeights.IsEmpty()
+        || !State.PveDifficulty.SelectedTags.IsEmpty()) return false;
+    FRunTargetState Candidate = State;
+    FRunLevelDesignState& Policy = Candidate.LevelDesign;
+    if (!ParseSquads(MoveTemp(SquadCsv), State.Towns, Policy.Squads, OutError)
+        || !ParseSquadScales(MoveTemp(ScaleCsv), Policy.SquadScales, OutError)) return false;
+    Policy.QuestVersion = FRunLevelDesignState::SquadVersion;
+    if (!ValidSquads(Candidate, &OutError)) return false;
+    OutError = FText::FromString(TEXT("마을 스쿼드를 적용할 구간 규칙이 올바르지 않습니다."));
+    if (!ValidPolicy(Candidate)) return false;
+    State.LevelDesign = MoveTemp(Policy);
+    OutError = FText::GetEmpty();
+    return true;
+}
+
+const FRunSquadScale* RunLevelDesign::FindSquadScale(const FRunLevelDesignState& Policy, int32 Stage, int32 Card)
+{
+    const int32 Index = Stage * QuestCardCount + Card;
+    return Policy.UsesSquads() && FMath::IsWithinInclusive(Card, 0, QuestCardCount - 1) && Policy.SquadScales.IsValidIndex(Index) ? &Policy.SquadScales[Index] : nullptr;
+}
+
+const FRunTownSquad* RunLevelDesign::SelectSquad(const FRunTargetState& State, int32 CombatIndex, int32 Card)
+{
+    const FRunLevelDesignState& Policy = State.LevelDesign;
+    if (!Policy.UsesSquads() || CombatIndex < 0 || CombatIndex % 2 != 0 || !FMath::IsWithinInclusive(Card, 0, QuestCardCount - 1)) return nullptr;
+    const FRunTownDefinition* Town = RunTownLayout::SelectTown(State, CombatIndex);
+    if (!Town) return nullptr;
+    TArray<FGameplayTagWeightedCandidate> Candidates;
+    Candidates.Reserve(Policy.Squads.Num());
+    for (const FRunTownSquad& Squad : Policy.Squads)
+    {
+        FGameplayTagWeightedCandidate& Candidate = Candidates.AddDefaulted_GetRef();
+        Candidate.Tags.AddTag(Squad.TownTag);
+        Candidate.Tags.AddTag(Squad.DifficultyTag);
+        Candidate.BaseWeight = Squad.Weight;
+    }
+    FGameplayTagContainer Required(Town->TownTag);
+    Required.AddTag(DifficultyTags()[Card]);
+
+    // Give each card its own stream so one difficulty's pool cannot shift another card.
+    // 카드마다 난수열을 나눠 한 난이도의 후보 수가 다른 카드에 영향을 주지 않게 합니다.
+    uint32 Hash = static_cast<uint32>(Policy.Seed) ^ (0x9e3779b9u * static_cast<uint32>(1 + CombatIndex / 2 * QuestCardCount + Card));
+    Hash = (Hash ^ (Hash >> 15)) * 0x2c1b3c6du;
+    FRandomStream Random(static_cast<int32>(Hash ^ (Hash >> 12)));
+    TArray<int32> Picks;
+    if (!GameplayTagCandidateSelection::Select(Candidates, FGameplayTagQuery::MakeQuery_MatchAllTags(Required), 1, false, Random, Picks)) return nullptr;
+    return &Policy.Squads[Picks[0]];
+}
+
+bool RunLevelDesign::BuildSquadRoster(const FRunTargetState& State, int32 CombatIndex, int32 Card, TArray<FRunMonsterDefinition>& OutRoster)
+{
+    const FRunLevelDesignState& Policy = State.LevelDesign;
+    const int32 Stage = State.GetGroupIndex(CombatIndex);
+    const FRunTownSquad* Squad = SelectSquad(State, CombatIndex, Card);
+    const FRunSquadScale* Scale = FindSquadScale(Policy, Stage, Card);
+    if (!Squad || !Scale || !Policy.Rules.IsValidIndex(Stage)) return false;
+    TArray<FRunMonsterDefinition> Roster;
+    double RemainingWeight = 0.0;
+    for (const FRunSquadMember& Member : Squad->Members)
+    {
+        const FRunMonsterDefinition* Source = Policy.Catalog.FindByPredicate([&Member](const FRunMonsterDefinition& Monster) { return Monster.MonsterId == Member.MonsterId; });
+        FRunMonsterDefinition Monster;
+        if (!Source || !ScaleMonster(*Source, Policy.Rules[Stage], Policy, Monster)) return false;
+        Monster.MaxHP = Source->MaxHP;
+        for (int32 Copy = 0; Copy < Member.Count; ++Copy) Roster.Add(Monster);
+        RemainingWeight += static_cast<double>(Source->MaxHP) * Member.Count;
+    }
+    if (Roster.IsEmpty() || Roster.Num() > CombatRoundRules::MaxPveEnemies || Scale->TotalHP < Roster.Num()) return false;
+
+    // Split the stage's total health by base health, passing rounding on to the next monster.
+    // 구간의 총 체력을 기본 체력 비율로 나누고 반올림 차이는 다음 몬스터로 넘깁니다.
+    float RemainingHP = Scale->TotalHP;
+    for (int32 Index = 0; Index < Roster.Num(); ++Index)
+    {
+        const int32 Others = Roster.Num() - Index - 1;
+        const float BaseHP = Roster[Index].MaxHP;
+        const float Share = Others == 0 ? RemainingHP : FMath::RoundToFloat(static_cast<float>(RemainingHP * BaseHP / RemainingWeight));
+        RemainingWeight -= BaseHP;
+        Roster[Index].MaxHP = FMath::Clamp(Share, 1.f, RemainingHP - Others);
+        RemainingHP -= Roster[Index].MaxHP;
+    }
+    OutRoster = MoveTemp(Roster);
     return true;
 }
 

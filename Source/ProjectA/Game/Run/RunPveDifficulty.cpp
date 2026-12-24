@@ -114,6 +114,47 @@ namespace RunPveDifficultyInternal
         return true;
     }
 
+    bool ScaleGold(const TArray<int32>& Choices, float Scale, TArray<int32>& OutGold)
+    {
+        TArray<int32> Gold;
+        for (int32 Original : Choices)
+        {
+            if (Original < 1 || Original > 1000) return false;
+            const double Scaled = static_cast<double>(Original) * Scale;
+            if (!FMath::IsFinite(Scaled) || Scaled <= 0.0 || Scaled >= 1000.5) return false;
+            const int32 Value = FMath::Max(1, FMath::RoundToInt(Scaled));
+            if (Value > 1000) return false;
+            Gold.Add(Value);
+        }
+        OutGold = MoveTemp(Gold);
+        return true;
+    }
+
+    // Name the headcount bands that also select the attack corrections.
+    // 공격 보정과 같은 마릿수 구간으로 편성 이름을 정합니다.
+    ERunPveFormation FormationForCount(int32 Count)
+    {
+        if (Count == 1) return ERunPveFormation::Elite;
+        return Count >= 5 ? ERunPveFormation::Swarm : ERunPveFormation::Standard;
+    }
+
+    bool ResolveSquad(const FRunTargetState& State, int32 CombatIndex, int32 Card, FRunPveDifficultyOffer& Offer, TArray<int32>& OutGold)
+    {
+        const FRunPveDifficultyRule& Rule = State.PveDifficulty.Rules[Card];
+        const TArray<int32>& Gold = State.Groups[State.GetGroupIndex(CombatIndex)].GoldChoices;
+        if (Gold.Num() != 3
+            || !ScaleGold(Gold, Rule.GoldScale, OutGold)
+            || !RunLevelDesign::BuildSquadRoster(State, CombatIndex, Card, Offer.EnemyRoster)) return false;
+        for (FRunMonsterDefinition& Monster : Offer.EnemyRoster)
+        {
+            Monster.Speed *= Rule.SpeedScale;
+            if (!UnitDataRules::IsValidSpeed(Monster.Speed)) return false;
+            Offer.TotalEnemyHP += Monster.MaxHP;
+        }
+        Offer.Formation = FormationForCount(Offer.EnemyRoster.Num());
+        return true;
+    }
+
     bool ScaleGroup(const FTargetRunGroup& Group, const FRunPveDifficultyRule& Rule, int32 GroupIndex, int32 BalanceSize,
         TArray<FRunMonsterDefinition>& OutRoster, TArray<int32>& OutGold, float* OutHPScale = nullptr)
     {
@@ -180,15 +221,7 @@ namespace RunPveDifficultyInternal
             Monster.Speed = static_cast<float>(Speed);
             if (!UnitDataRules::IsValidMaxHP(Monster.MaxHP) || !UnitDataRules::IsValidSpeed(Monster.Speed)) return false;
         }
-        for (int32 Original : Group.GoldChoices)
-        {
-            if (Original < 1 || Original > 1000) return false;
-            const double Scaled = static_cast<double>(Original) * Rule.GoldScale;
-            if (!FMath::IsFinite(Scaled) || Scaled <= 0.0 || Scaled >= 1000.5) return false;
-            const int32 Value = FMath::Max(1, FMath::RoundToInt(Scaled));
-            if (Value > 1000) return false;
-            Gold.Add(Value);
-        }
+        if (!ScaleGold(Group.GoldChoices, Rule.GoldScale, Gold)) return false;
         OutRoster = MoveTemp(Roster);
         OutGold = MoveTemp(Gold);
         if (OutHPScale) *OutHPScale = static_cast<float>(HPScale);
@@ -430,8 +463,21 @@ RunPveDifficulty::FAttackTuning RunPveDifficulty::GetAttackTuning(const FRunTarg
     const FGameplayTag Selected = State.PveDifficulty.SelectedTags[CombatIndex / 2];
     const int32 Card = State.PveDifficulty.Rules.IndexOfByPredicate([Selected](const FRunPveDifficultyRule& Rule) { return Rule.DifficultyTag == Selected; });
     if (Card == INDEX_NONE) return {};
-    const ERunPveFormation Formation = RunLevelDesign::FormationForCard(State.LevelDesign, CombatIndex, Card);
     const int32 Stage = State.GetGroupIndex(CombatIndex);
+    if (State.LevelDesign.UsesSquads())
+    {
+        const FRunSquadScale* Scale = RunLevelDesign::FindSquadScale(State.LevelDesign, Stage, Card);
+        if (!Scale || !FMath::IsWithinInclusive(EnemyCount, 1, CombatRoundRules::MaxPveEnemies)) return {};
+        const float Extra = Scale->BaseCount - 2.f;
+        const bool bHigh = Selected == TAG_PveDifficultyHigh;
+        switch (RunPveDifficultyInternal::FormationForCount(EnemyCount))
+        {
+        case ERunPveFormation::Elite: return {Scale->DamageScale * (1.2f + 0.15f * Extra), 0.75f - 0.1f * Extra, 0.f};
+        case ERunPveFormation::Swarm: return {Scale->DamageScale * 1.25f * Scale->BaseCount * (bHigh ? 1.f : FMath::Min(1.f, 8.f / EnemyCount)) / EnemyCount, 1.1f, 0.14f};
+        default: return {Scale->DamageScale * (bHigh ? 1.f : 2.f / EnemyCount), 1.f, 0.f};
+        }
+    }
+    const ERunPveFormation Formation = RunLevelDesign::FormationForCard(State.LevelDesign, CombatIndex, Card);
     const int32 BaseCount = State.Groups[Stage].EnemyRoster.Num();
     if (!FMath::IsWithinInclusive(BaseCount, 2, 4)) return {};
     const FRunPveDifficultyRule& Rule = State.PveDifficulty.Rules[Card];
@@ -478,10 +524,17 @@ bool RunPveDifficulty::Resolve(const FRunTargetState& State, int32 CombatIndex, 
         TArray<FTargetRunGroup> Quests;
         if (Card == INDEX_NONE) return false;
         bool bLeader = false;
-        if (State.LevelDesign.QuestVersion != 0 && !RunLevelDesign::BuildQuestGroups(State, CombatIndex, Quests, &bLeader)) return false;
-        const FTargetRunGroup& SelectedGroup = Quests.IsEmpty() ? Group : Quests[Card];
         FRunPveDifficultyOffer Offer;
-        if (!RunPveDifficultyInternal::ResolveCard(State, CombatIndex, Card, SelectedGroup, bLeader, Offer, OutGoldChoices)) return false;
+        if (State.LevelDesign.UsesSquads())
+        {
+            if (!RunPveDifficultyInternal::ResolveSquad(State, CombatIndex, Card, Offer, OutGoldChoices)) return false;
+        }
+        else
+        {
+            if (State.LevelDesign.QuestVersion != 0 && !RunLevelDesign::BuildQuestGroups(State, CombatIndex, Quests, &bLeader)) return false;
+            const FTargetRunGroup& SelectedGroup = Quests.IsEmpty() ? Group : Quests[Card];
+            if (!RunPveDifficultyInternal::ResolveCard(State, CombatIndex, Card, SelectedGroup, bLeader, Offer, OutGoldChoices)) return false;
+        }
         OutRoster = MoveTemp(Offer.EnemyRoster);
     }
     OutError = FText::GetEmpty();
@@ -523,13 +576,18 @@ bool RunPveDifficulty::BuildOffers(const FRunTargetState& State, int32 CombatInd
     const int32 GroupIndex = State.GetGroupIndex(CombatIndex);
     TArray<FTargetRunGroup> Quests;
     bool bLeader = false;
-    if (State.LevelDesign.QuestVersion != 0 && !RunLevelDesign::BuildQuestGroups(State, CombatIndex, Quests, &bLeader)) return false;
+    const bool bSquads = State.LevelDesign.UsesSquads();
+    if (State.LevelDesign.UsesSpeciesDraw() && !RunLevelDesign::BuildQuestGroups(State, CombatIndex, Quests, &bLeader)) return false;
     for (const FRunPveDifficultyRule& Rule : State.PveDifficulty.Rules)
     {
         const FTargetRunGroup& Group = Quests.IsEmpty() ? State.Groups[GroupIndex] : Quests[Offers.Num()];
         TArray<int32> Gold;
         FRunPveDifficultyOffer Offer;
-        if (!RunPveDifficultyInternal::ResolveCard(State, CombatIndex, Offers.Num(), Group, bLeader, Offer, Gold)) return false;
+        if (bSquads)
+        {
+            if (!RunPveDifficultyInternal::ResolveSquad(State, CombatIndex, Offers.Num(), Offer, Gold)) return false;
+        }
+        else if (!RunPveDifficultyInternal::ResolveCard(State, CombatIndex, Offers.Num(), Group, bLeader, Offer, Gold)) return false;
         Offer.DifficultyTag = Rule.DifficultyTag;
         Offer.DisplayName = Rule.DisplayName;
         Offer.ArenaId = Rule.ArenaId;

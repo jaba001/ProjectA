@@ -740,7 +740,9 @@ bool FTargetRunExtraTierTest::RunTest(const FString& Parameters)
         && !LastRoster.IsEmpty()
         && ExtraRoster.Num() == Preview.Num()
         && ExtraGold == LastGold)) return false;
-    TestTrue(TEXT("연장 구간의 골렘 선봉 유지"), LastRule.LeaderQuery.Matches(ExtraRoster[0].Tags));
+    float ExtraHP = 0.f;
+    for (const FRunMonsterDefinition& Monster : ExtraRoster) ExtraHP += Monster.MaxHP;
+    TestEqual(TEXT("연장 구간의 중급 스쿼드는 마지막 구간의 총 체력을 쓴다"), ExtraHP, 248.f);
     for (int32 Index = 0; Index < Preview.Num(); ++Index)
     {
         TestTrue(TEXT("연장 마을의 중급 카드와 출전 몬스터 일치"), FRunMonsterDefinition::StaticStruct()->CompareScriptStruct(&ExtraRoster[Index], &Preview[Index], 0));
@@ -1721,7 +1723,19 @@ bool FTargetTownRarityTest::RunTest(const FString& Parameters)
     const FGameplayTag Blue = RunItemShopCatalog::ResolveRarityTag(TEXT("파란색"));
     TestTrue(TEXT("전투 보상은 주황색 유지"), RunItemRarityProbabilities::AllowsRarity(Shop.RarityProbabilities, Orange));
     TSet<FName> AvailableSpecialties;
-    TestEqual(TEXT("활성 마을 수"), Target.Towns.Num(), 40);
+    // Towns can be switched off in TOWNS.csv, so expect only the specialties sold by an active town.
+    // TOWNS.csv에서 마을을 끌 수 있으므로 활성 마을에서 파는 특산품만 기대합니다.
+    TArray<FRunTownDefinition> ActiveTowns;
+    if (!TestTrue(TEXT("활성 마을 목록을 읽는다"), RunTownLayout::LoadDefinitions(ActiveTowns, Fixture.Error))) return false;
+    TestEqual(TEXT("활성 마을을 모두 런에 고정한다"), Target.Towns.Num(), ActiveTowns.Num());
+    FGameplayTagContainer ActiveTags;
+    for (const FRunTownDefinition& Town : ActiveTowns) ActiveTags.AddTag(Town.TownTag);
+    TSet<FName> ExpectedSpecialties;
+    for (const FRunItemDefinition& Item : Shop.Catalog)
+    {
+        if (Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag()) && Item.Tags.HasAnyExact(ActiveTags)) ExpectedSpecialties.Add(Item.ItemId);
+    }
+    TestFalse(TEXT("활성 마을의 특산품이 있다"), ExpectedSpecialties.IsEmpty());
     for (const FRunTownShopRarity& Phase : Fixture.Run->GetItemShopState().TownRarities)
     {
         TestFalse(TEXT("마을 주황색 제외"), RunItemRarityProbabilities::AllowsRarity(Phase.Probabilities, Orange));
@@ -1755,7 +1769,8 @@ bool FTargetTownRarityTest::RunTest(const FString& Parameters)
             TestEqual(Town.TownName.ToString(), ShopCount, 6);
         }
     }
-    return TestEqual(TEXT("모든 특산품을 적어도 한 원산지에서 구매 가능"), AvailableSpecialties.Num(), 58);
+    for (const FName Id : ExpectedSpecialties) TestTrue(Id.ToString() + TEXT(" 원산지에서 구매 가능"), AvailableSpecialties.Contains(Id));
+    return TestEqual(TEXT("활성 마을의 특산품만 구매 가능"), AvailableSpecialties.Num(), ExpectedSpecialties.Num());
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetTownSpecialtySaveTest, "ProjectA.Run.Target.TownStockSpecialtySave", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -1969,36 +1984,20 @@ bool FTargetRunPveDifficultyTransactionTest::RunTest(const FString& Parameters)
         const FName SelectedArena = Rule->ArenaId;
         TestTrue(TEXT("Reselection resolves only the newly selected card's saved arena"), Fixture.Run->GetCurrentCombatArenaId(RetainedArena, Fixture.Error) && RetainedArena == (bGridArena ? NAME_None : SelectedArena));
         if (!TestEqual(TEXT("The selected saved curve retains all ten group references"), Rule->ReferenceHPByGroup.Num(), 10)) return false;
-        TArray<FTargetRunGroup> Choices;
-        if (!TestTrue(TEXT("취소 전 저장으로 원래 세 편성 복원"), RunLevelDesign::BuildQuestGroups(BeforeMap->TargetRun, 0, Choices) && Choices.Num() == 3)) return false;
         const int32 Card = Target.PveDifficulty.Rules.IndexOfByPredicate([SelectedTag](const FRunPveDifficultyRule& Entry) { return Entry.DifficultyTag == SelectedTag; });
-        constexpr float FirstReferenceHP[] = {45.f, 88.f, 150.f};
-        constexpr int32 ExpectedCounts[] = {5, 1, 10};
+        constexpr float ExpectedTotals[] = {90.f, 176.f, 150.f};
         TArray<FRunPveDifficultyOffer> Preview;
-        if (!TestTrue(TEXT("다시 고른 황금밀밭 카드 한 종의 마릿수를 유지한다"), RunPveDifficulty::BuildOffers(BeforeMap->TargetRun, 0, Preview, Fixture.Error)
+        if (!TestTrue(TEXT("취소 전 저장으로 같은 황금밀밭 카드를 복원한다"), RunPveDifficulty::BuildOffers(BeforeMap->TargetRun, 0, Preview, Fixture.Error)
             && Preview.IsValidIndex(Card)
-            && Choices.IsValidIndex(Card)
-            && Choices[Card].EnemyRoster.Num() == 1
-            && Roster.Num() == ExpectedCounts[Card]
             && Preview[Card].EnemyCount == Roster.Num())) return false;
-        TestEqual(TEXT("첫 전투에 선택한 난이도의 기준 체력을 저장한다"), Rule->ReferenceHPByGroup[0], FirstReferenceHP[Card]);
-        const float ExpectedTotal = FirstReferenceHP[Card] * (SelectedTag == RunPveDifficulty::GetHighTag() ? 1.f : 2.f);
-        const FRunMonsterDefinition& Base = Choices[Card].EnemyRoster[0];
-        const float ExpectedSpeed = static_cast<float>(static_cast<double>(Base.Speed) * Rule->SpeedScale);
         float ActualTotal = 0.f;
         for (int32 Index = 0; Index < Roster.Num(); ++Index)
         {
             const FRunMonsterDefinition& Actual = Roster[Index];
-            TestEqual(TEXT("선택한 카드의 종만 출전한다"), Actual.MonsterId, Base.MonsterId);
-            TestEqual(TEXT("첫 편성의 체력을 마릿수에 맞춰 나눈다"), Actual.MaxHP, ExpectedTotal / ExpectedCounts[Card]);
-            TestEqual(TEXT("선택한 난이도의 속도 배율을 적용"), Actual.Speed, ExpectedSpeed);
             TestTrue(TEXT("표시한 개체별 능력치와 일치"), FRunMonsterDefinition::StaticStruct()->CompareScriptStruct(&Actual, &Preview[Card].EnemyRoster[Index], 0));
-            TestTrue(TEXT("선택한 종의 클래스·최대 MP·스킬을 유지"), Actual.UnitClass == Base.UnitClass
-                && Actual.MaxMP == Base.MaxMP
-                && Actual.Skill == Base.Skill);
             ActualTotal += Actual.MaxHP;
         }
-        TestEqual(TEXT("편성 방식과 관계없이 난이도별 총 체력을 유지"), ActualTotal, ExpectedTotal);
+        TestEqual(TEXT("스쿼드와 관계없이 난이도별 총 체력을 유지"), ActualTotal, ExpectedTotals[Card]);
         int32 MinimumGold = MAX_int32;
         int32 MaximumGold = 0;
         for (int32 Index = 0; Index < GoldChoices.Num(); ++Index)
