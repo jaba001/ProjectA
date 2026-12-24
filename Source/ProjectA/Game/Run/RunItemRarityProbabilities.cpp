@@ -4,6 +4,7 @@
 #include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunTownLayout.h"
+#include "Game/Run/RunTownShops.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -15,45 +16,6 @@ namespace
 {
     constexpr int32 SupportedRarityCount = 5;
     constexpr int32 TotalBasisPoints = 10000;
-
-    // Parse two decimal places as integer basis points, without floating-point rounding or exponent syntax.
-    // 부동소수점 반올림이나 지수 표기 없이 소수 둘째 자리까지 정수 기준점으로 해석합니다.
-    bool ParseProbability(const TCHAR* Text, int32& OutBasisPoints)
-    {
-        const FString Value = FString(Text).TrimStartAndEnd();
-        if (Value.IsEmpty()) return false;
-        int32 Whole = 0;
-        int32 Fraction = 0;
-        int32 FractionDigits = 0;
-        bool bDecimal = false;
-        for (int32 Index = 0; Index < Value.Len(); ++Index)
-        {
-            const TCHAR Character = Value[Index];
-            if (Character == TEXT('.'))
-            {
-                if (bDecimal || Index == 0 || Index == Value.Len() - 1) return false;
-                bDecimal = true;
-                continue;
-            }
-            if (Character < TEXT('0') || Character > TEXT('9')) return false;
-            const int32 Digit = Character - TEXT('0');
-            if (bDecimal)
-            {
-                if (++FractionDigits > 2) return false;
-                Fraction = Fraction * 10 + Digit;
-            }
-            else
-            {
-                if (Whole > 10 || (Whole == 10 && Digit > 0)) return false;
-                Whole = Whole * 10 + Digit;
-            }
-        }
-        if (FractionDigits == 1) Fraction *= 10;
-        const int32 ParsedBasisPoints = Whole * 100 + Fraction;
-        if (ParsedBasisPoints > TotalBasisPoints) return false;
-        OutBasisPoints = ParsedBasisPoints;
-        return true;
-    }
 
     bool MatchesShopProfile(const FRunItemDefinition& Item, const FGameplayTagContainer& Tags, const FGameplayTagQuery& Query, bool bRequireEquipment)
     {
@@ -97,6 +59,45 @@ namespace
         OutError = FText::GetEmpty();
         return true;
     }
+}
+
+// Parse two decimal places as integer basis points, without floating-point rounding or exponent syntax.
+// 부동소수점 반올림이나 지수 표기 없이 소수 둘째 자리까지 정수 기준점으로 해석합니다.
+bool RunItemRarityProbabilities::ParseProbability(const TCHAR* Text, int32& OutBasisPoints)
+{
+    const FString Value = FString(Text).TrimStartAndEnd();
+    if (Value.IsEmpty()) return false;
+    int32 Whole = 0;
+    int32 Fraction = 0;
+    int32 FractionDigits = 0;
+    bool bDecimal = false;
+    for (int32 Index = 0; Index < Value.Len(); ++Index)
+    {
+        const TCHAR Character = Value[Index];
+        if (Character == TEXT('.'))
+        {
+            if (bDecimal || Index == 0 || Index == Value.Len() - 1) return false;
+            bDecimal = true;
+            continue;
+        }
+        if (Character < TEXT('0') || Character > TEXT('9')) return false;
+        const int32 Digit = Character - TEXT('0');
+        if (bDecimal)
+        {
+            if (++FractionDigits > 2) return false;
+            Fraction = Fraction * 10 + Digit;
+        }
+        else
+        {
+            if (Whole > 10 || (Whole == 10 && Digit > 0)) return false;
+            Whole = Whole * 10 + Digit;
+        }
+    }
+    if (FractionDigits == 1) Fraction *= 10;
+    const int32 ParsedBasisPoints = Whole * 100 + Fraction;
+    if (ParsedBasisPoints > TotalBasisPoints) return false;
+    OutBasisPoints = ParsedBasisPoints;
+    return true;
 }
 
 bool RunItemRarityProbabilities::Load(FRunItemRarityProbabilityState& OutState, FText& OutError)
@@ -206,9 +207,13 @@ bool RunItemRarityProbabilities::ValidateTownRarities(const TArray<FRunTownShopR
     return true;
 }
 
-const FRunItemRarityProbabilityState* RunItemRarityProbabilities::FindStockProbabilities(const FRunItemShopState& Shop, FGameplayTag VisitTag)
+const FRunItemRarityProbabilityState* RunItemRarityProbabilities::FindStockProbabilities(const FRunItemShopState& Shop, FGameplayTag VisitTag, FGameplayTag TownTag)
 {
     if (!VisitTag.IsValid()) return &Shop.RarityProbabilities;
+    // A town with its own grades replaces the table of the visited zone.
+    // 자체 등급 확률이 있는 마을은 방문 구간의 표를 대신합니다.
+    const RunTownShops::FRule& Rule = RunTownShops::Find(TownTag);
+    if (Rule.Rarities.SchemaVersion == 1) return &Rule.Rarities;
     const FRunTownShopRarity* Phase = Shop.TownRarities.FindByPredicate([VisitTag](const FRunTownShopRarity& Row) { return Row.VisitTag == VisitTag; });
     return Phase ? &Phase->Probabilities : nullptr;
 }
@@ -226,7 +231,7 @@ bool RunItemRarityProbabilities::GetEligibleShopTags(const FRunItemShopState& Sh
 {
     // Keep one entry per eligible item, including equal tag sets, to preserve stock capacity.
     // 같은 태그 조합의 상품도 진열 가능 수량에 각각 포함되도록 상품 단위로 유지합니다.
-    const FRunItemRarityProbabilityState* Probabilities = FindStockProbabilities(Shop, Shop.ActiveVisitTag);
+    const FRunItemRarityProbabilityState* Probabilities = FindStockProbabilities(Shop, Shop.ActiveVisitTag, Shop.ActiveTownTag);
     if (!Probabilities) return false;
     TArray<FGameplayTagContainer> Tags;
     Tags.Reserve(Shop.Catalog.Num());

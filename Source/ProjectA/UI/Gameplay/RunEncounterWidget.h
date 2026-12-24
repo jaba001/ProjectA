@@ -50,6 +50,7 @@ private:
     int32 RefreshCount = 0;
 #endif
     void RefreshTownHeading(const FGameplayViewState& View, bool bVisible);
+    void SetEmblem(UImage* Image, const FBox2D& Region) const;
     void RefreshTownLabels(const FGameplayViewState& View, bool bVisible);
     // Follow each labeled building on screen while the overview camera moves, and emphasize the focused one.
     // 전경 카메라가 움직이는 동안 이름표가 각 건물의 화면 위치를 따라가고 포커스된 건물의 이름표를 강조합니다.

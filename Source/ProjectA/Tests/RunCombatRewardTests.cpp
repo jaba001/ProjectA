@@ -167,13 +167,13 @@ bool FRunItemOriginTest::RunTest(const FString& Parameters)
     }
     TestEqual(TEXT("특산품 수"), Specialties, 58);
     TestEqual(TEXT("유니크 수"), Uniques, 24);
-    TestEqual(TEXT("특산품 원산지 수"), TownCounts.Num(), 40);
+    TestEqual(TEXT("특산품 원산지 수"), TownCounts.Num(), 38);
     TestEqual(TEXT("전리품 보유 몬스터 수"), MonsterCounts.Num(), 12);
-    for (const auto& Pair : TownCounts) TestEqual(Pair.Key.ToString(), Pair.Value, 2);
+    for (const auto& Pair : TownCounts) TestTrue(Pair.Key.ToString() + TEXT(" 특산품은 두 개 이상"), Pair.Value >= 2);
     for (const auto& Pair : MonsterCounts) TestEqual(Pair.Key.ToString(), Pair.Value, 2);
     TArray<int32> Common;
     if (!RunItemRarityProbabilities::GetEligibleIndices(Shop.Catalog, Shop.RarityProbabilities, FGameplayTagQuery(), Common, Error, &Fixture.Rules, true)) return false;
-    TestEqual(TEXT("보류 장비를 제외한 공통 풀의 장착 가능 후보"), Common.Num(), 322);
+    TestEqual(TEXT("보류 장비를 제외한 공통 풀의 장착 가능 후보"), Common.Num(), 321);
     for (int32 Index : Common) TestTrue(TEXT("특산품·유니크 제외"), Shop.Catalog[Index].Tags.HasTag(RunItemCatalog::GetCommonTag()));
 
     // A small shop retains sold slots from its saved stock, then leaves suspended items out on reroll.

@@ -1025,11 +1025,30 @@ namespace WheatShopPIE
             return Click(Row, TEXT("Button_Option"));
         }
 
+        // Look at the town overview and one equipment shop of a town whose shops follow their own rules.
+        // 상점 규칙이 다른 마을의 전경과 장비 상점 한 곳을 확인합니다.
+        bool VisitTownShop(AGameplayPlayerController* Controller, URunStateSubsystem* Run)
+        {
+            UWorld* World = Controller->GetWorld();
+            if (!Ready(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
+            if (EncounterPhase > 0)
+            {
+                Capture(World, TEXT("02_Shop"));
+                return End();
+            }
+            if (!Capture(World, TEXT("01_Town"))) return End();
+            const int32 Index = Run->GetEncounterProgress().Offers.IndexOfByPredicate([](const FRunEncounterOffer& Offer) { return Offer.IsItemShop(); });
+            Controller->SetFocusedTownBuilding(Controller->FindTownBuilding(EncounterTown, Index));
+            if (!Test->TestTrue(TEXT("장비 상점 입장"), Controller->ActivateFocusedTownBuilding())) return End();
+            ++EncounterPhase;
+            return Advance(EStep::Encounter);
+        }
+
         bool VisitEncounter(AGameplayPlayerController* Controller, URunStateSubsystem* Run)
         {
             UWorld* World = Controller->GetWorld();
             const RunTownEncounters::FEncounter* Encounter = RunTownEncounters::Find(EncounterTown);
-            if (!Test->TestNotNull(TEXT("마을의 인카운터"), Encounter)) return End();
+            if (!Encounter || FParse::Param(FCommandLine::Get(), TEXT("ProjectATownShopReview"))) return VisitTownShop(Controller, Run);
             if (Step == EStep::EncounterBoard)
             {
                 if (!Ready(Controller, RunEncounterPIE::FindActiveScreen<URunMapWidget>(Controller))) return false;
@@ -1653,7 +1672,7 @@ void FTownEncounterPIETest::GetTests(TArray<FString>& Names, TArray<FString>& Co
 bool FTownEncounterPIETest::RunTest(const FString& Parameters)
 {
     const FGameplayTag Town = FGameplayTag::RequestGameplayTag(FName(*Parameters), false);
-    return TestTrue(TEXT("인카운터가 있는 마을"), RunTownEncounters::Find(Town) != nullptr) && QueueTownShopReview(this, false, Town);
+    return TestTrue(TEXT("마을 태그"), Town.IsValid()) && QueueTownShopReview(this, false, Town);
 }
 
 #endif

@@ -38,9 +38,10 @@ namespace RunItemRarityProbabilities
     PROJECTA_API bool Load(FRunItemRarityProbabilityState& OutState, FText& OutError);
     PROJECTA_API bool LoadFromString(FString CsvText, FRunItemRarityProbabilityState& OutState, FText& OutError);
     PROJECTA_API bool Validate(const FRunItemRarityProbabilityState& State, FText& OutError);
+    PROJECTA_API bool ParseProbability(const TCHAR* Text, int32& OutBasisPoints);
     PROJECTA_API bool LoadTownRarities(TArray<FRunTownShopRarity>& OutRarities, FText& OutError);
     PROJECTA_API bool ValidateTownRarities(const TArray<FRunTownShopRarity>& Rarities, FText& OutError);
-    PROJECTA_API const FRunItemRarityProbabilityState* FindStockProbabilities(const FRunItemShopState& Shop, FGameplayTag VisitTag);
+    PROJECTA_API const FRunItemRarityProbabilityState* FindStockProbabilities(const FRunItemShopState& Shop, FGameplayTag VisitTag, FGameplayTag TownTag);
     PROJECTA_API bool AllowsRarity(const FRunItemRarityProbabilityState& State, FGameplayTag RarityTag);
     PROJECTA_API bool GetEligibleShopTags(const FRunItemShopState& Shop, TArray<FGameplayTagContainer>& OutTags, FText& OutError,
         const FRunWeaponSkillRulesState* WeaponSkillRules, TArray<int32>* OutActiveIndices = nullptr, RunItemShopCatalog::FCatalogIndex* OutIndex = nullptr);

@@ -1763,7 +1763,7 @@ bool FTargetTownRarityTest::RunTest(const FString& Parameters)
                 for (int32 Index : Candidates)
                 {
                     const FRunItemDefinition& Item = Shop.Catalog[Index];
-                    if (!TestTrue(Label, RunItemRarityProbabilities::AllowsRarity(Phase.Probabilities, Item.CatalogRarityTag))) return false;
+                    if (!TestTrue(Label, RunItemRarityProbabilities::AllowsRarity(*RunItemRarityProbabilities::FindStockProbabilities(Shop, Phase.VisitTag, Town.TownTag), Item.CatalogRarityTag))) return false;
                     if (Item.Tags.HasTag(RunItemCatalog::GetCommonTag())) continue;
                     if (!TestTrue(Label, Item.Tags.HasTagExact(Town.TownTag) && Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag()))) return false;
                     AvailableSpecialties.Add(Item.ItemId);

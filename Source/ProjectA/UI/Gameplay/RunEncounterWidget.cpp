@@ -29,6 +29,7 @@
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunTownServices.h"
+#include "Game/Run/RunTownShops.h"
 #include "Game/Town/TownBuilding.h"
 #include "UI/Gameplay/GameplayActionButton.h"
 #include "UI/Gameplay/CharacterInventoryPanel.h"
@@ -51,13 +52,14 @@ namespace
 
     // One decision drives both the label and button. The server still validates each transaction.
     // 안내 문구와 버튼 활성 여부를 함께 정하고 거래마다 서버에서 다시 검증합니다.
-    FShopAction ResolveShopAction(const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer, int32 Price, const TCHAR* Blocked = nullptr)
+    FShopAction ResolveShopAction(const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer, int32 Price, const TCHAR* Blocked = nullptr, FGameplayTag TownTag = FGameplayTag())
     {
+        const RunTownShops::FCost Cost = RunTownShops::GetCost(TownTag, Price);
         if (Blocked) return {FText::FromString(Blocked)};
         if (!Buyer) return {FText::FromString(TEXT("대상 없음"))};
         if (!Controller || Price <= 0) return {FText::FromString(TEXT("이용 불가"))};
         if (Controller->IsShopPurchasePending()) return {FText::FromString(TEXT("처리 중"))};
-        if (Buyer->Gold < Price) return {FText::FromString(TEXT("골드 부족"))};
+        if (!RunTownShops::CanPay(*Buyer, Cost)) return {FText::FromString(Cost.HP > 0 ? TEXT("체력 부족") : TEXT("골드 부족"))};
         return {FText::FromString(TEXT("구매")), true};
     }
 
@@ -74,11 +76,12 @@ namespace
         return Shop.Revision == 0 || HasShopRevision(Shop.Revision);
     }
 
-    FText RerollDescription(bool bItemShop, bool bAvailable)
+    FText RerollDescription(bool bItemShop, bool bAvailable, bool bPaysHP)
     {
         if (bItemShop)
         {
             if (!bAvailable) return FText::FromString(TEXT("현재 진열은 리롤할 수 없습니다. 남은 상품을 구매하거나 상점을 나갈 수 있습니다."));
+            if (bPaysHP) return FText::FromString(TEXT("체력을 내고 상품을 최대 5개 다시 뽑습니다. 같은 상품이 나올 수 있습니다.\n리롤할 때마다 이 상점의 리롤 비용만 오릅니다."));
             return FText::FromString(TEXT("내 골드로 상품을 최대 5개 다시 뽑습니다. 같은 상품이 나올 수 있습니다.\n리롤할 때마다 이 상점의 리롤 비용만 1G씩 오릅니다."));
         }
         if (!bAvailable) return FText::FromString(TEXT("현재 진열은 리롤할 수 없습니다. 남은 상품과 회복 서비스를 이용할 수 있습니다."));
@@ -427,6 +430,7 @@ void URunEncounterWidget::EnsureShopCards(int32 OfferCount)
         ShopNames.Add(Name);
         UTextBlock* Price = WidgetTree->ConstructWidget<UProjectATextBlock>();
         Theme.StyleText(Price, false, 14);
+        Price->SetClipping(EWidgetClipping::ClipToBounds);
         Info->AddChildToVerticalBox(Price)->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
         ShopPrices.Add(Price);
         USizeBox* ButtonSize = WidgetTree->ConstructWidget<USizeBox>();
@@ -470,11 +474,13 @@ void URunEncounterWidget::RefreshItemCard(int32 Index, int32 OfferIndex, const F
     const TCHAR* Blocked = nullptr;
     if (Offer.bSold) Blocked = TEXT("품절");
     else if (View.ItemShopState.SchemaVersion != 1 || !HasShopRevision(View.ItemShopState.Revision)) Blocked = TEXT("이용 불가");
-    const FShopAction Action = ResolveShopAction(Controller, Buyer, Offer.Item.Price, Blocked);
+    const FGameplayTag Town = View.ItemShopState.ActiveTownTag;
+    const int32 TownPrice = RunTownShops::Price(Offer.Item, Town);
+    const FShopAction Action = ResolveShopAction(Controller, Buyer, TownPrice, Blocked, Town);
     Button->Configure(Offer.OfferId, Action.Label);
     ShopNames[Index]->SetText(RunItemPresentation::Name(Offer.Item, View.ItemRarities));
     if (const FRunWeaponRarityRule* Rarity = RunItemPresentation::FindRarity(Offer.Item, View.ItemRarities)) ShopNames[Index]->SetColorAndOpacity(Rarity->Color);
-    const FText Price = FText::Format(FText::FromString(TEXT("{0}G")), FText::AsNumber(Offer.Item.Price));
+    const FText Price = RunTownShops::DescribePrice(Offer.Item, Town, Buyer);
     // Keep every price on one line. The card tooltip lists all skills and their effects.
     // 모든 상품의 가격 줄을 한 줄로 맞추고 전체 스킬과 효과는 카드 툴팁에 표시합니다.
     TArray<FText> SkillNames;
@@ -485,7 +491,7 @@ void URunEncounterWidget::RefreshItemCard(int32 Index, int32 OfferIndex, const F
     ShopPrices[Index]->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
     RunItemPresentation::SetItemIcon(ShopIcons[Index], Offer.Item, RunItemPresentation::FindRarity(Offer.Item, View.ItemRarities));
     ShopCards[Index]->SetRenderOpacity(Offer.bSold ? 0.55f : 1.0f);
-    ShopTooltips[Index]->ConfigureItem(Offer.Item, View.ItemRarities, Action.Label);
+    ShopTooltips[Index]->ConfigureDetails(Offer.Item, View.ItemRarities, FText::Format(FText::FromString(TEXT("가격 {0} · {1}")), Price, Action.Label));
     // Let the entire card expose the same details, including disabled purchase buttons.
     // 비활성 구매 버튼을 포함한 카드 전체에서 같은 상세 설명을 표시합니다.
     Button->SetToolTipText(FText::GetEmpty());
@@ -543,16 +549,17 @@ void URunEncounterWidget::RefreshSkillRecovery(const FRunSkillShopState& Shop, c
 
 void URunEncounterWidget::RefreshReroll(const FGameplayViewState& View, const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer, bool bItemShop)
 {
+    const FGameplayTag Town = bItemShop ? View.ItemShopState.ActiveTownTag : FGameplayTag();
     const int32 BasePrice = bItemShop ? View.ItemShopState.RerollPrice : View.SkillShopState.RerollPrice;
     const int32 Price = RunTownEffects::RerollPrice(Buyer, BasePrice);
     const bool bEligible = bItemShop ? View.bCanRerollItemShop : !View.SkillShopState.Offers.IsEmpty() && BasePrice < MAX_int32;
     const bool bAvailable = bEligible && HasShopRevision(ShopRevision);
-    const FShopAction Action = ResolveShopAction(Controller, Buyer, Price, bAvailable ? nullptr : TEXT("이용 불가"));
+    const FShopAction Action = ResolveShopAction(Controller, Buyer, Price, bAvailable ? nullptr : TEXT("이용 불가"), Town);
     const FName OfferId = bItemShop ? FRunItemShopState::GetRerollOfferId() : FRunSkillShopState::GetRerollOfferId();
-    FText Label = FText::Format(FText::FromString(TEXT("리롤 · {0}G")), FText::AsNumber(Price));
+    FText Label = FText::Format(FText::FromString(TEXT("리롤 · {0}")), RunTownShops::CostText(RunTownShops::GetCost(Town, Price)));
     if (!Action.bEnabled) Label = FText::Format(FText::FromString(TEXT("{0} · {1}")), Label, Action.Label);
     RerollButton->Configure(OfferId, Label);
-    RerollButton->SetToolTipText(RerollDescription(bItemShop, bAvailable));
+    RerollButton->SetToolTipText(RerollDescription(bItemShop, bAvailable, RunTownShops::Find(Town).HPPerGold > 0));
     RerollButton->SetIsEnabled(Action.bEnabled);
 }
 
@@ -634,11 +641,16 @@ void URunEncounterWidget::RefreshTownHeading(const FGameplayViewState& View, boo
         TownEmblemSize->SetVisibility(ESlateVisibility::Collapsed);
         return;
     }
-    FSlateBrush Brush = TownEmblem->GetBrush();
-    Brush.SetResourceObject(TownEmblemAtlas);
-    Brush.SetUVRegion(*Region);
-    TownEmblem->SetBrush(Brush);
+    SetEmblem(TownEmblem, *Region);
     TownEmblemSize->SetVisibility(ESlateVisibility::HitTestInvisible);
+}
+
+void URunEncounterWidget::SetEmblem(UImage* Image, const FBox2D& Region) const
+{
+    FSlateBrush Brush = Image->GetBrush();
+    Brush.SetResourceObject(TownEmblemAtlas);
+    Brush.SetUVRegion(Region);
+    Image->SetBrush(Brush);
 }
 
 void URunEncounterWidget::RefreshTownLabels(const FGameplayViewState& View, bool bVisible)
@@ -656,6 +668,13 @@ void URunEncounterWidget::RefreshTownLabels(const FGameplayViewState& View, bool
             else if (View.EncounterProgress.Offers.IsValidIndex(Index)) Building = Controller->FindTownBuilding(Tag, Index);
         }
         TownLabelBuildings[Index] = Building;
+        if (UImage* Emblem = TownLabels[Index]->NameplateEmblem)
+        {
+            const bool bShop = View.EncounterProgress.Offers.IsValidIndex(Index) && View.EncounterProgress.Offers[Index].IsItemShop();
+            const FBox2D* Region = Building && bShop && RunTownShops::Find(View.EncounterProgress.TownTag).bNameplateEmblem ? TownEmblemRegions.Find(View.EncounterProgress.TownTag) : nullptr;
+            if (Region) SetEmblem(Emblem, *Region);
+            Emblem->SetVisibility(Region ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+        }
         UTextBlock* Name = TownLabels[Index]->NameplateText;
         if (!Building) TownLabels[Index]->SetVisibility(ESlateVisibility::Collapsed);
         else if (Index == DepartureIndex) Name->SetText(FText::FromString(View.bPveQuestAvailable ? TEXT("출발 · 퀘스트 없이 PvP") : TEXT("출발 · 다음 전투")));

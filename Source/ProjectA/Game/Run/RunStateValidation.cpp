@@ -191,7 +191,7 @@ namespace
         {
             const FRunEncounterProgress& Progress = Save->EncounterProgress;
             const FGameplayTag VisitTag = RunTownLayout::GetVisitTag(RunTownServices::VisitNumber(Progress.AfterCompletedNodeCount));
-            const FRunItemRarityProbabilityState* Probabilities = RunItemRarityProbabilities::FindStockProbabilities(Items, VisitTag);
+            const FRunItemRarityProbabilityState* Probabilities = RunItemRarityProbabilities::FindStockProbabilities(Items, VisitTag, Progress.TownTag);
             if (!Progress.IsTownVisit() || !Probabilities) return false;
             if (bItemShopSelected && Items.ActiveVisitTag != VisitTag) return false;
             for (const FRunTownShopStock& Stock : Progress.TownStocks)

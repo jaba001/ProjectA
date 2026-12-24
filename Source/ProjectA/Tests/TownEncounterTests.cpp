@@ -18,6 +18,7 @@
 #include "Game/Run/RunTownEncounters.h"
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunTownServices.h"
+#include "Game/Run/RunTownShops.h"
 #include "Game/Snapshot/SnapshotLoadout.h"
 #include "Kismet/GameplayStatics.h"
 #include "Tests/RunRewardTestHelpers.h"
@@ -521,6 +522,64 @@ bool FTownEncounterBondTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("주인공 한 명"), Festival.Member(1).TownGrowth.Effects.HasTagExact(Effect(TEXT("Constraint.Star"))) && !Festival.Member(0).TownGrowth.Effects.HasTagExact(Effect(TEXT("Constraint.Star"))));
     if (!TestTrue(TEXT("이용 횟수만 초기화"), Festival.Edit([](URunSaveGame& Save) { Save.TargetRun.TownEncounter = FRunTownEncounterState(); return true; }))) return false;
     TestFalse(TEXT("파티에 주인공은 한 명"), Festival.Use(TEXT("Constraint_Star"), 0, 0));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownShopRulesTest, "ProjectA.Run.TownEncounters.ShopRules", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownShopRulesTest::RunTest(const FString& Parameters)
+{
+    const FGameplayTag Capital = FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.Capital"));
+    const FGameplayTag Vampire = FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.Vampire"));
+    FRunItemDefinition Item;
+    const int32 Prices[] = {2, 3, 6, 15};
+    const int32 Royal[] = {3, 5, 9, 23};
+    for (int32 Index = 0; Index < UE_ARRAY_COUNT(Prices); ++Index)
+    {
+        Item.Price = Prices[Index];
+        TestEqual(TEXT("왕도 가격은 1.5배 올림"), RunTownShops::Price(Item, Capital), Royal[Index]);
+        TestEqual(TEXT("영지는 1G당 HP 5"), RunTownShops::GetCost(Vampire, RunTownShops::Price(Item, Vampire)).HP, Prices[Index] * 5);
+        TestEqual(TEXT("다른 마을은 그대로"), RunTownShops::Price(Item, FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.Snow"))), Prices[Index]);
+    }
+
+    const auto OpenShop = [this](FTownEncounterFixture& Fixture) -> const FRunItemShopState*
+    {
+        const FRunEncounterOffer* Shop = Fixture.Run->GetEncounterProgress().Offers.FindByPredicate([](const FRunEncounterOffer& Offer) { return Offer.IsItemShop(); });
+        const bool bOpened = Shop && Fixture.Run->SelectRunEncounter(Shop->EncounterId);
+        return TestTrue(TEXT("장비 상점 입장"), bOpened) ? &Fixture.Run->GetItemShopState() : nullptr;
+    };
+    const auto Buy = [](FTownEncounterFixture& Fixture, FName OfferId)
+    {
+        return Fixture.Run->PurchaseShopOffer(Fixture.Member().OwnerAccountId, Fixture.Member().CharacterId, OfferId, Fixture.Error, Fixture.Run->GetItemShopState().Revision);
+    };
+
+    FTownEncounterFixture Palace;
+    if (!TestTrue(TEXT("왕도 방문"), Palace.Visit(TEXT("Capital"), 8)) || !TestTrue(TEXT("골드 준비"), Palace.SetGuest(50.f, 0.f, 100))) return false;
+    const FRunItemShopState* Shop = OpenShop(Palace);
+    if (!Shop) return false;
+    TestEqual(TEXT("첫 리롤 2G"), Shop->RerollPrice, 2);
+    const FGameplayTag White = RunItemShopCatalog::ResolveRarityTag(TEXT("흰색"));
+    for (const FRunItemShopOffer& Offer : Shop->Offers) TestTrue(TEXT("왕도는 흰색을 팔지 않는다"), Offer.Item.CatalogRarityTag != White);
+    const int32 Cost = RunTownShops::Price(Shop->Offers[0].Item, Capital);
+    TestTrue(TEXT("왕도에서 구매"), Buy(Palace, Shop->Offers[0].OfferId));
+    TestEqual(TEXT("왕도 가격만큼 지불"), Palace.Member().Gold, 100 - Cost);
+    TestTrue(TEXT("왕도에서 리롤"), Buy(Palace, FRunItemShopState::GetRerollOfferId()));
+    TestTrue(TEXT("리롤은 2G를 내고 3G로 오른다"), Palace.Member().Gold == 98 - Cost && Palace.Run->GetItemShopState().RerollPrice == 3);
+    TestTrue(TEXT("왕도 진열 저장 후 이어하기"), Palace.Run->LoadStandaloneCheckpoint(Palace.Error));
+
+    FTownEncounterFixture Manor;
+    if (!TestTrue(TEXT("영지 방문"), Manor.Visit(TEXT("Vampire"), 6)) || !TestTrue(TEXT("골드 없이 체력만 준비"), Manor.SetGuest(50.f, 0.f, 0))) return false;
+    Shop = OpenShop(Manor);
+    if (!Shop) return false;
+    const FName First = Shop->Offers[0].OfferId;
+    const float HP = Shop->Offers[0].Item.Price * 5.f;
+    TestTrue(TEXT("체력으로 구매"), Buy(Manor, First));
+    TestTrue(TEXT("골드는 그대로이고 HP만 줄어든다"), Manor.Member().Gold == 0 && Manor.Member().CurrentHP == 50.f - HP);
+    TestTrue(TEXT("체력으로 리롤"), Buy(Manor, FRunItemShopState::GetRerollOfferId()));
+    TestEqual(TEXT("리롤은 HP 5"), Manor.Member().CurrentHP, 45.f - HP);
+    if (!TestTrue(TEXT("HP를 5만 남긴다"), Manor.Edit([](URunSaveGame& Save) { Save.Party[0].CurrentHP = 5.f; return true; }))) return false;
+    TestFalse(TEXT("HP가 1 이상 남지 않으면 살 수 없다"), Buy(Manor, Manor.Run->GetItemShopState().Offers[0].OfferId));
+    TestEqual(TEXT("거절되면 HP도 그대로"), Manor.Member().CurrentHP, 5.f);
     return true;
 }
 

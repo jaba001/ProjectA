@@ -1,4 +1,5 @@
 #include "Game/Run/RunItemShopCatalog.h"
+#include "Game/Run/RunTownShops.h"
 #include "Types/ProjectARandom.h"
 #include "Types/ProjectACsv.h"
 #include "Combat/Round/CombatStatusRules.h"
@@ -138,7 +139,7 @@ namespace
     {
         if (!CanAdvanceStock(State, OutError)) return false;
         RunItemRarityProbabilities::FSelectionPool Pool;
-        const FRunItemRarityProbabilityState* Probabilities = RunItemRarityProbabilities::FindStockProbabilities(State, State.ActiveVisitTag);
+        const FRunItemRarityProbabilityState* Probabilities = RunItemRarityProbabilities::FindStockProbabilities(State, State.ActiveVisitTag, State.ActiveTownTag);
         if (!Probabilities || !Pool.Prepare(State.Catalog, *Probabilities, State.ActiveItemQuery, OutError, WeaponSkillRules, true, State.GetSpecialtyTown())) return false;
         if (bReroll && Pool.Num() < MinimumRerollCount(State))
         {
@@ -410,7 +411,7 @@ bool RunItemShopCatalog::Validate(const FRunItemShopState& State, FText& OutErro
         if (!RunItemRarityProbabilities::ValidateTownRarities(State.TownRarities, OutError)) return false;
         if (!RunItemRarityProbabilities::Validate(State.RarityProbabilities, OutError)) return false;
     }
-    const FRunItemRarityProbabilityState* Probabilities = RunItemRarityProbabilities::FindStockProbabilities(State, State.ActiveVisitTag);
+    const FRunItemRarityProbabilityState* Probabilities = RunItemRarityProbabilities::FindStockProbabilities(State, State.ActiveVisitTag, State.ActiveTownTag);
     if (!Probabilities) return Fail();
     if (State.EquipmentSelectionVersion < 0 || State.EquipmentSelectionVersion > 1 || (State.Revision == 0 && State.EquipmentSelectionVersion != 0)) return Fail();
     if (State.SelectionVersion < 0 || State.SelectionVersion > 1 || (State.SelectionVersion == 0 && !bEmptyProfile)) return Fail();
@@ -530,7 +531,7 @@ bool RunItemShopCatalog::BeginVisit(FRunItemShopState& State, FName EncounterId,
     // 조건 전환 전에 기존 진열을 검증하고 새 조건과 상품을 함께 확정합니다.
     FRunItemShopState Candidate = State;
     Candidate.Offers.Reset();
-    Candidate.RerollPrice = 1;
+    Candidate.RerollPrice = RunTownShops::Find(TownTag).FirstReroll;
     Candidate.ActiveTownTag = TownTag;
     Candidate.ActiveVisitTag = VisitTag;
     Candidate.ActiveEncounterId = EncounterId;
@@ -575,7 +576,7 @@ bool RunItemShopCatalog::CanReroll(const FRunItemShopState& State, const FRunWea
         || !CanAdvanceStock(State, Error)) return false;
     TArray<int32> EligibleIndices;
     const FGameplayTagQuery Query = State.SelectionVersion == 1 ? State.ActiveItemQuery : FGameplayTagQuery::MakeQuery_MatchTag(GetWeaponTag());
-    const FRunItemRarityProbabilityState* Probabilities = RunItemRarityProbabilities::FindStockProbabilities(State, State.ActiveVisitTag);
+    const FRunItemRarityProbabilityState* Probabilities = RunItemRarityProbabilities::FindStockProbabilities(State, State.ActiveVisitTag, State.ActiveTownTag);
     if (!Probabilities) return false;
     if (!RunItemRarityProbabilities::GetEligibleIndices(State.Catalog, *Probabilities, Query, EligibleIndices, Error, WeaponSkillRules, true, nullptr, {}, State.GetSpecialtyTown())) return false;
     return EligibleIndices.Num() >= MinimumRerollCount(State);

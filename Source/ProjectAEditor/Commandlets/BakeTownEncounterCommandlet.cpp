@@ -6,12 +6,19 @@
 #include "Components/ButtonSlot.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
+#include "Components/Image.h"
 #include "Components/ScrollBox.h"
 #include "Components/VerticalBox.h"
+#include "FileHelpers.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "UI/Gameplay/TownEncounterOption.h"
 #include "UI/Gameplay/TownEncounterWidget.h"
 #include "UI/Theme/ProjectATextBlock.h"
 #include "WheatShopLayout.h"
+#include "WidgetBlueprint.h"
 
 namespace TownEncounterLayout
 {
@@ -110,6 +117,41 @@ namespace TownEncounterLayout
         Button(Stage, TEXT("Button_Use"), TEXT("UseLabel"), TEXT("실행"), 640, 766, 280, 60, 19);
         Button(Stage, TEXT("Button_Leave"), TEXT("LeaveLabel"), TEXT("나가기"), 936, 766, 196, 60, 18);
     }
+
+    // Put an emblem in front of the nameplate text once and leave the rest of the layout as authored.
+    // 이름표 글자 앞에 문장 자리를 한 번만 추가하고 나머지 배치는 그대로 둡니다.
+    bool AddNameplateEmblem(bool bCheckOnly)
+    {
+        UWidgetBlueprint* BP = LoadObject<UWidgetBlueprint>(nullptr, TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_TownNameplate.WBP_TownNameplate"));
+        UWidgetTree* Tree = BP ? BP->WidgetTree : nullptr;
+        UBorder* Border = Tree ? Cast<UBorder>(Tree->FindWidget(TEXT("NameplateBorder"))) : nullptr;
+        UWidget* Text = Tree ? Tree->FindWidget(TEXT("NameplateText")) : nullptr;
+        if (!Border || !Text)
+        {
+            UE_LOG(LogTemp, Error, TEXT("WBP_TownNameplate의 배경과 글자를 찾지 못했습니다."));
+            return false;
+        }
+        if (bCheckOnly || Tree->FindWidget(TEXT("NameplateEmblem"))) return true;
+        if (Border->GetContent() != Text)
+        {
+            UE_LOG(LogTemp, Error, TEXT("이름표 배치가 바뀌어 문장을 자동으로 넣지 않습니다. 디자이너에서 NameplateEmblem 이미지를 추가하세요."));
+            return false;
+        }
+        UHorizontalBox* Row = Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("NameplateRow"));
+        UImage* Emblem = Tree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("NameplateEmblem"));
+        Emblem->bIsVariable = true;
+        Emblem->SetDesiredSizeOverride(FVector2D(26.0, 26.0));
+        Emblem->SetVisibility(ESlateVisibility::Collapsed);
+        Border->SetContent(Row);
+        UHorizontalBoxSlot* EmblemSlot = Row->AddChildToHorizontalBox(Emblem);
+        EmblemSlot->SetVerticalAlignment(VAlign_Center);
+        EmblemSlot->SetPadding(FMargin(0.0f, 0.0f, 6.0f, 0.0f));
+        Row->AddChildToHorizontalBox(Text)->SetVerticalAlignment(VAlign_Center);
+        for (const UWidget* Added : TArray<UWidget*>{Row, Emblem}) BP->OnVariableAdded(Added->GetFName());
+        FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
+        FKismetEditorUtilities::CompileBlueprint(BP);
+        return BP->Status != BS_Error && UEditorLoadingAndSavingUtils::SavePackages({BP->GetOutermost()}, false);
+    }
 }
 
 int32 UBakeTownEncounterCommandlet::Main(const FString& Params)
@@ -120,6 +162,7 @@ int32 UBakeTownEncounterCommandlet::Main(const FString& Params)
         const UiBake::FOptions Options{bReplace, bCheckOnly};
         const FString Folder = TEXT("/Game/User_JeHoon/UI/Gameplay");
         return WheatLayout::BakeAt(Folder, UTownEncounterOption::StaticClass(), TEXT("WBP_TownEncounterOption"), Options, TownEncounterLayout::BuildOption)
-            && WheatLayout::BakeAt(Folder, UTownEncounterWidget::StaticClass(), TEXT("WBP_TownEncounterWidget"), Options, TownEncounterLayout::BuildScreen);
+            && WheatLayout::BakeAt(Folder, UTownEncounterWidget::StaticClass(), TEXT("WBP_TownEncounterWidget"), Options, TownEncounterLayout::BuildScreen)
+            && TownEncounterLayout::AddNameplateEmblem(bCheckOnly);
     });
 }

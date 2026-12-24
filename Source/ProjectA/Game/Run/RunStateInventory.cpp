@@ -8,6 +8,7 @@
 #include "Game/Run/RunItemRarityProbabilities.h"
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunTownServices.h"
+#include "Game/Run/RunTownShops.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunItemSaleRules.h"
 #include "Game/Run/RunBagItemRules.h"
@@ -128,7 +129,7 @@ bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, 
             ItemIndex = ItemShopState.Offers.IndexOfByPredicate([OfferId](const FRunItemShopOffer& Candidate) { return Candidate.OfferId == OfferId; });
             if (ItemIndex == INDEX_NONE || ItemShopState.Offers[ItemIndex].bSold) return false;
             const FRunItemDefinition& Item = ItemShopState.Offers[ItemIndex].Item;
-            const FRunItemRarityProbabilityState* Probabilities = RunItemRarityProbabilities::FindStockProbabilities(ItemShopState, ItemShopState.ActiveVisitTag);
+            const FRunItemRarityProbabilityState* Probabilities = RunItemRarityProbabilities::FindStockProbabilities(ItemShopState, ItemShopState.ActiveVisitTag, ItemShopState.ActiveTownTag);
             if (!Probabilities || !RunItemRarityProbabilities::AllowsRarity(*Probabilities, Item.CatalogRarityTag)
                 || !RunItemShopCatalog::MatchesStockSource(Item, ItemShopState.GetSpecialtyTown())) return false;
             if (!URunEquipmentCatalog::Get().ResolveProfile(Item))
@@ -136,7 +137,7 @@ bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, 
                 OutError = NSLOCTEXT("RunItemShop", "UnsupportedPurchase", "장착할 수 없는 상품은 더 이상 판매하지 않습니다. 리롤하거나 상점을 나가세요.");
                 return false;
             }
-            Price = Item.Price;
+            Price = RunTownShops::Price(Item, ItemShopState.ActiveTownTag);
         }
     }
     else
@@ -202,9 +203,10 @@ bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, 
             }
         }
     }
-    if (Member->Gold < Price)
+    const RunTownShops::FCost Cost = RunTownShops::GetCost(bItemShop ? ItemShopState.ActiveTownTag : FGameplayTag(), Price);
+    if (!RunTownShops::CanPay(*Member, Cost))
     {
-        OutError = NSLOCTEXT("RunSkillShop", "InsufficientGold", "골드가 부족합니다.");
+        OutError = FText::FromString(Cost.HP > 0 ? TEXT("체력이 부족합니다. 내고 나서 HP가 1 이상 남아야 합니다.") : TEXT("골드가 부족합니다."));
         return false;
     }
     // Commit the balance and purchase effect together before publishing either change.
@@ -212,7 +214,8 @@ bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, 
     TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
     FRunPartyMember* PurchasedMember = Save->Party.FindByPredicate([CharacterId](const FRunPartyMember& Candidate) { return Candidate.CharacterId == CharacterId; });
     if (!PurchasedMember) return false;
-    PurchasedMember->Gold -= Price;
+    RunTownShops::Pay(*PurchasedMember, Cost);
+    Price = Cost.Gold;
     // Log new stock for rerolls and the stock before a sale for purchases.
     // 리롤은 새 진열을 제시하며 구매는 그 시점에 아직 팔던 상품과 견줍니다.
     const FName ShopId = EncounterProgress.SelectedEncounterId;
