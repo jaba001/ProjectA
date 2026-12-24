@@ -170,9 +170,10 @@ bool SnapshotLoadout::Resolve(const FPartySnapshotMember& Member, const TArray<T
         Total.MaxMP += Bonus.MaxMP;
     }
     FPartySnapshotStats& Stats = OutBuild.Stats;
-    const bool bFullHP = Member.Stats.CurrentHP >= Member.Stats.MaxHP;
     Stats.MaxHP = FMath::Max(1.f, FMath::RoundToFloat((Member.Stats.MaxHP + Total.MaxHP) * FMath::Max(0.1f, 1.f + Total.MaxHPPercent / 100.f)));
-    Stats.CurrentHP = bFullHP ? Stats.MaxHP : FMath::Min(Member.Stats.CurrentHP, Stats.MaxHP);
+    // Keep the health ratio, or a barely wounded member would drop far below full once equipment raises the maximum.
+    // 체력 비율을 유지합니다. 그러지 않으면 조금 다친 파티원도 장비로 최대 HP가 늘 때 체력이 크게 부족해집니다.
+    Stats.CurrentHP = FMath::Clamp(FMath::RoundToFloat(Stats.MaxHP * Member.Stats.CurrentHP / Member.Stats.MaxHP), 1.f, Stats.MaxHP);
     Stats.Strength = FMath::Max(0.f, Member.Stats.Strength + Total.Strength);
     Stats.Speed = FMath::Max(1.f, Member.Stats.Speed + Total.Agility);
     Stats.Intelligence = FMath::Max(0.f, Member.Stats.Intelligence + Total.Intelligence);

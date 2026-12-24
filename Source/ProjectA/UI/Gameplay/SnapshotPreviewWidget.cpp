@@ -1,10 +1,15 @@
 #include "UI/Gameplay/SnapshotPreviewWidget.h"
 
+#include "Blueprint/WidgetBlueprintGeneratedClass.h"
+#include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
+#include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
 #include "DataAsset/OpponentSnapshotCatalogDataAsset.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Snapshot/SnapshotLoadout.h"
 #include "Misc/App.h"
@@ -21,6 +26,26 @@ namespace SnapshotPreview
     void SetText(UUserWidget& Widget, const FString& Id, const FText& Value)
     {
         if (UTextBlock* Text = Cast<UTextBlock>(Widget.GetWidgetFromName(FName(*Id)))) Text->SetText(Value);
+    }
+
+    // A long player name shrinks to the width the designer gave the heading.
+    // 긴 유저 이름은 에디터에서 정한 제목 폭에 맞게 글자를 줄입니다.
+    void ShowOwner(UUserWidget& Widget, const FString& OwnerName)
+    {
+        UTextBlock* Heading = Cast<UTextBlock>(Widget.GetWidgetFromName(TEXT("OpponentHeading")));
+        if (!Heading) return;
+        const FText Name = FText::FromString(OwnerName.IsEmpty() ? TEXT("상대 파티") : OwnerName);
+        const UWidgetBlueprintGeneratedClass* Layout = Cast<UWidgetBlueprintGeneratedClass>(Widget.GetClass());
+        const UTextBlock* Authored = Layout && Layout->GetWidgetTreeArchetype() ? Cast<UTextBlock>(Layout->GetWidgetTreeArchetype()->FindWidget(TEXT("OpponentHeading"))) : nullptr;
+        FSlateFontInfo Font = (Authored ? Authored : Heading)->GetFont();
+        const UCanvasPanelSlot* Slot = Cast<UCanvasPanelSlot>(Heading->Slot);
+        if (Slot && FSlateApplication::IsInitialized())
+        {
+            const float Width = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Name, Font).X;
+            if (Width > Slot->GetSize().X) Font.Size = FMath::Max(12.f, FMath::FloorToFloat(Font.Size * Slot->GetSize().X / Width));
+        }
+        Heading->SetFont(Font);
+        Heading->SetText(Name);
     }
 
     FString Element(const TCHAR* Name, int32 Index)
@@ -198,6 +223,7 @@ void USnapshotPreviewWidget::Refresh(const FGameplayViewState& View, bool bAllow
 {
     SetVisibility(ESlateVisibility::SelfHitTestInvisible);
     RefreshTeams(View);
+    SnapshotPreview::ShowOwner(*this, View.SnapshotOpponentName);
     const int32 Next = View.CompletedNodes.Num();
     PendingNode = View.Nodes.IsValidIndex(Next) ? View.Nodes[Next].NodeId : NAME_None;
     Button_StartSnapshotCombat->SetIsEnabled(bAllowCommands && View.AvailableNodes.Contains(PendingNode)

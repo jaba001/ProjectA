@@ -14,6 +14,7 @@
 #include "Game/Run/RunCombatRewards.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunPvpMatch.h"
+#include "Game/Run/RunPvpDummies.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Game/Run/RunTownLayout.h"
@@ -1505,7 +1506,19 @@ bool URunStateSubsystem::LeaveRunEncounter()
 
 bool URunStateSubsystem::AssignPvpOpponent(URunSaveGame& Save, FText& OutError) const
 {
-    return RunPvpMatch::Assign(Save.TargetRun, Save.CompletedNodes.Num(), LocalSnapshotCandidates, Save.Party, *GetPartyCatalog(), OutError);
+    const int32 CombatIndex = Save.CompletedNodes.Num();
+    TArray<FPartySnapshotCandidate> Candidates = LocalSnapshotCandidates;
+    const bool bDummies = bPvpDummies || RatingSlot == PlayerRatingProfile::DefaultSlot;
+    const bool bNewRound = CombatIndex % 2 != 0 && Save.TargetRun.PvpMatch.SchemaVersion == 1 && Save.TargetRun.PvpMatch.Rounds.Num() <= CombatIndex / 2;
+    if (bDummies && bNewRound && Candidates.IsEmpty())
+    {
+        FText DummyError;
+        if (!RunPvpDummies::BuildCandidates(Save.TargetRun, Save.TargetRun.GetPvpStage(CombatIndex), *GetPartyCatalog(), Candidates, DummyError))
+        {
+            UE_LOG(LogProjectA, Warning, TEXT("[RunStateSubsystem] 더미 유저를 불러오지 못해 내 파티를 복제합니다. %s"), *DummyError.ToString());
+        }
+    }
+    return RunPvpMatch::Assign(Save.TargetRun, CombatIndex, Candidates, Save.Party, *GetPartyCatalog(), OutError);
 }
 
 bool URunStateSubsystem::IsPveQuestAvailable() const

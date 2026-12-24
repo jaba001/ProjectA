@@ -122,7 +122,7 @@
 
 `UPartySnapshotSaveGame`에 `FPartySnapshot`을 담아 SaveGame API로 저장한다(동기 I/O). 실시간 상대 접속 없이 상대 빌드 하나로 Encounter를 만든다.
 
-- 필드: SnapshotId·MemberId·ClassId·이름·Stats·SkillIds·EquipmentIds·TacticsId·FormationSlot·버전.
+- 필드: SnapshotId·OwnerName(유저 이름)·MemberId·ClassId·이름·Stats·SkillIds·EquipmentIds·TacticsId·FormationSlot·버전.
 - 카탈로그가 고정 ID를 신뢰된 Enemy 클래스/스킬로 해석한다. 임의 클래스 경로는 실행하지 않는다.
 - 1~4명, FormationSlot 0~3, 스킬 1개 이상(상한 없음). ID·배치·스킬 중복과 별칭 중복을 거절한다.
 - `ResolveSkills`는 `RunRecoveryRules::IsConsumable`로 `Item.Consumable` 태그 스킬을 거절한다.
@@ -140,7 +140,10 @@
 - 적격 후보가 없으면 `RunPvpMatch::Assign`이 출발 시점의 생존 아군을 슬롯 순으로 반복 복제해 상대 4명을 채운다. 생존자가 A·B·C면 상대는 A·B·C·A다. 아군과 게시 상대의 인원은 그대로 유지한다.
 - 복제 상대는 직업·이름·외형·슬롯별 착용 장비와 효과·스킬·성장한 능력치·현재 HP와 MP를 반영하고 가방·소모품·소유권은 제외한다. 무작위 장비 지급과 평점·구간에 따른 추가 보정은 없다.
 - 출발과 함께 상대를 `PvpMatch.Rounds`에 저장한다. 미리보기·전투·체크포인트·이어하기는 같은 상대를 쓴다. 배정에 실패하면 출발을 거절한다.
-- `URunStateSubsystem::SetLocalSnapshotCandidates`로 넣은 로컬 후보 목록은 저장하지 않는다. 현재 일반 플레이에는 게시된 후보가 없어 매 회차 복제 상대 4명과 싸운다.
+- `URunStateSubsystem::SetLocalSnapshotCandidates`로 넣은 로컬 후보 목록은 저장하지 않는다.
+- 게시 상대가 생기기 전까지 일반 플레이의 후보는 [더미 유저 표](../DataCatalogs/PVP_DUMMIES.csv)다. 회차 1~10마다 20명씩 200명이며 파티는 4명이다. 11회차부터는 10회차 더미를 쓴다. 기본 저장 슬롯(`ProjectA_Run`)에서만 쓰고 분리한 저장 슬롯은 복제 상대와 싸운다.
+- 더미 평점은 Run 평점 + 표의 차이(±240, 최저 시작 평점)다. 능력치는 직업 기본값 + PvE 승리 수만큼의 성장 + 장비 보너스이며 현재 HP는 최대 HP의 비율이다.
+- 표를 읽지 못하면 경고를 남기고 복제 상대를 쓴다. 표는 `GeneratePvpDummies.py`로 만든다.
 - 회차 결과(`GetPvpRoundResult`: 미정·승·패)는 따로 저장하지 않고 진행 기록(넘긴 패배·Run 종료)에서 읽는다.
 - 저장 검증: 회차 수 = 끝난 PvP 수(출발했으면 +1), 회차 값 일치, 게시 Snapshot 중복 없음. 치를 회차는 카탈로그·Run이 고정한 콘텐츠로 생성 가능해야 하고 끝난 회차는 형태만 확인한다.
 

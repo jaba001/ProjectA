@@ -82,6 +82,12 @@ bool UPartySnapshotLibrary::ValidateSnapshot(const FPartySnapshot& Snapshot, FTe
         return false;
     }
 
+    if (!Snapshot.OwnerName.IsEmpty() && !IsReadableName(Snapshot.OwnerName))
+    {
+        OutError = FText::FromString(TEXT("상대 유저 이름이 올바르지 않습니다."));
+        return false;
+    }
+
     TSet<FName> MemberIds;
     TSet<int32> FormationSlots;
     for (const FPartySnapshotMember& Member : Snapshot.Members)

@@ -524,6 +524,9 @@ namespace StandaloneEntry
                 if (Scenario == EScenario::TownInterface) return CheckTownInterface(World);
                 if (Scenario == EScenario::PvpPortraits)
                 {
+                    // An isolated slot normally mirrors the party; -PvpDummyOpponent meets a dummy player instead.
+                    // 분리 슬롯은 보통 파티를 복제하며 -PvpDummyOpponent를 붙이면 더미 유저를 만납니다.
+                    if (UsesDummyOpponent()) State->EnablePvpDummies();
                     Controller->RequestSkipPveQuest();
                     if (State->GetPhase() != ERunPhase::Map || State->GetCompletedNodes().Num() != 1) return End(TEXT("퀘스트 건너뛰기 실패. ") + State->GetSaveError().ToString());
                     Stage = EStage::Preview;
@@ -882,6 +885,8 @@ namespace StandaloneEntry
             return Changed > Actual.Num() / 100 && Matched * 2 > Changed;
         }
 
+        static bool UsesDummyOpponent() { return FParse::Param(FCommandLine::Get(), TEXT("PvpDummyOpponent")); }
+
         bool CheckPvpPreview(UWorld* World)
         {
             if (Run->GetPhase() != ERunPhase::Map) return End(TEXT("시작 버튼을 누르기 전에 PvP 미리보기를 벗어났습니다."));
@@ -916,6 +921,10 @@ namespace StandaloneEntry
             for (const FRunPartyMember& Member : Run->GetPartyMembers()) if (Member.bCreated) Allies.Add(&Member);
             Allies.Sort([](const FRunPartyMember& A, const FRunPartyMember& B) { return A.SlotIndex < B.SlotIndex; });
             if (Opponents.Num() != PvpOpponentCount || Allies.Num() != PartySize) return End(FString::Printf(TEXT("미리보기에는 상대 4명과 아군 %d명이 필요합니다."), PartySize));
+            const UTextBlock* Owner = Cast<UTextBlock>(Preview->GetWidgetFromName(TEXT("OpponentHeading")));
+            const FString ExpectedOwner = UsesDummyOpponent() ? View.SnapshotOpponentName : FString(TEXT("상대 파티"));
+            if (!Owner || ExpectedOwner.IsEmpty() || Owner->GetText().ToString() != ExpectedOwner) return End(TEXT("상대 유저 이름이 대전 화면과 다릅니다."));
+            Test->AddInfo(TEXT("대전 상대 ") + ExpectedOwner);
             UButton* Button = Cast<UButton>(Preview->GetWidgetFromName(TEXT("Button_StartSnapshotCombat")));
             const FSlateRect Screen = World->GetGameViewport()->GetGameViewportWidget()->GetCachedGeometry().GetRenderBoundingRect();
             if (!Fits(Button, Screen)) return End(TEXT("PvP 전투 시작 버튼이 보이지 않거나 화면 밖으로 잘렸습니다."));
@@ -956,11 +965,18 @@ namespace StandaloneEntry
                     // The fixture creates allies in slot order. A three-member party must face A, B, C, A.
                     // 슬롯 순서대로 생성한 아군이 세 명이라면 상대는 첫째, 둘째, 셋째, 첫째 순입니다.
                     const FRunPartyMember& Source = *Allies[Index % PartySize];
-                    const UProfessionBase* ExpectedClass = UProfessionBase::FindProfession(Source.ClassId);
-                    const FString ExpectedName = Source.CharacterName.ToString();
+                    const bool bDummy = bEnemy && UsesDummyOpponent();
+                    const UProfessionBase* ExpectedClass = UProfessionBase::FindProfession(bDummy ? Opponents[Index].ClassId : Source.ClassId);
+                    const FString ExpectedName = bDummy ? Opponents[Index].CharacterName : Source.CharacterName.ToString();
                     if (!ExpectedClass || !Profession->GetText().EqualTo(ExpectedClass->DisplayName)
                         || Name->GetText().ToString() != ExpectedName) return End(Key + TEXT("에 표시된 이름 또는 직업 순서가 다릅니다."));
-                    if (bEnemy)
+                    if (bDummy)
+                    {
+                        const FPartySnapshotMember& Opponent = Opponents[Index];
+                        if (Opponent.bPartyMirror || Opponent.FormationSlot != Index) return End(Key + TEXT("가 더미 유저의 편성이 아닙니다."));
+                        OpponentPreviews.Add({ExpectedName, Run->GetTargetRunState().SnapshotClasses.FindRef(Opponent.ClassId), Opponent.Appearance});
+                    }
+                    else if (bEnemy)
                     {
                         const FPartySnapshotMember& Opponent = Opponents[Index];
                         if (!Opponent.bPartyMirror

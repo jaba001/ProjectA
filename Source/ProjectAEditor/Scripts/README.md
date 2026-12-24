@@ -274,3 +274,7 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 - `COMBAT_STATS.csv`: 전투 종류·난이도별 전투 수·승률.
 - 데이터 버전은 Run 생성 시점의 `DataCatalogs/*.csv` 해시 8자리다. 진행 중인 Run은 선택률에만 반영하고 완주율에서는 뺀다.
 - 다른 PC의 기록은 받은 JSON을 한 폴더에 모아 `--input`으로 지정한다. 같은 Run이 여러 번 있으면 기록이 많은 사본 하나만 센다.
+
+## 43 PvP 더미 유저
+
+`GeneratePvpDummies.py`는 일반 Python으로 실행한다. 가상 유저 200명이 실제 상점·골드·보상 표로 여정을 진행한 결과를 `DataCatalogs/PVP_DUMMIES.csv`에 쓴다. 기존 표는 유지하며 교체는 `--overwrite`, 통계만 보려면 `--dry-run`을 붙인다. 표를 직접 고쳐도 된다.

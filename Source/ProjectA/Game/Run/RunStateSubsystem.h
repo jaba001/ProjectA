@@ -56,6 +56,9 @@ public:
     // The local candidate pool is never saved. An empty draw mirrors the departing party.
     // 로컬 후보 목록은 저장하지 않습니다. 추첨 후보가 없으면 출전 파티를 복제합니다.
     void SetLocalSnapshotCandidates(TArray<FPartySnapshotCandidate> Candidates) { LocalSnapshotCandidates = MoveTemp(Candidates); }
+    // Dummy players join only real play on the default save slot; tests can opt in.
+    // 더미 유저는 기본 저장 슬롯의 실제 플레이에만 나오며 테스트에서는 따로 켤 수 있습니다.
+    void EnablePvpDummies() { bPvpDummies = true; }
     // How the Nth PvP of the current Run ended; the opponent it met is GetTargetRunState().PvpMatch.Rounds[N - 1].
     // 현재 Run의 N번째 PvP가 어떻게 끝났는지이며 그때 만난 상대는 GetTargetRunState().PvpMatch.Rounds[N - 1]입니다.
     ERunPvpRoundResult GetPvpRoundResult(int32 Round) const { return TargetRun.GetPvpRoundResult(Round, CompletedNodes.Num(), Phase == ERunPhase::Defeat); }
@@ -293,6 +296,7 @@ private:
 
     UPROPERTY(Transient)
     TArray<FPartySnapshotCandidate> LocalSnapshotCandidates;
+    bool bPvpDummies = false;
     FString RatingSlot;
     // The profile as last settled by this subsystem; its latest settlement tells whether the current Run is already applied.
     // 이 서브시스템이 마지막으로 정산한 프로필이며 최근 정산으로 현재 Run을 이미 반영했는지 알 수 있습니다.

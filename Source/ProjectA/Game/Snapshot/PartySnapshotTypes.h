@@ -137,6 +137,11 @@ struct PROJECTA_API FPartySnapshot
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")
     FName SnapshotId;
 
+    // Name of the player who owns the party; empty for a local mirror and older snapshots.
+    // 파티 주인의 유저 이름이며 로컬 복제 상대와 이전 스냅샷은 비어 있습니다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")
+    FString OwnerName;
+
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")
     TArray<FPartySnapshotMember> Members;
 };

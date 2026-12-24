@@ -145,6 +145,9 @@ struct PROJECTA_API FGameplayViewState
     UPROPERTY()
     TArray<FPartySnapshotMember> SnapshotOpponentMembers;
 
+    UPROPERTY()
+    FString SnapshotOpponentName;
+
     // Both the inventory and match preview use the party's current models and resolved attributes.
     // 인벤토리와 대전 미리보기에서 파티의 현재 외형과 최종 능력치를 함께 사용합니다.
     UPROPERTY()

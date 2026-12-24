@@ -171,6 +171,7 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
             {
                 View.SnapshotOpponentCatalog = Target.OpponentCatalog;
                 View.SnapshotOpponentMembers = Opponent->Members;
+                View.SnapshotOpponentName = Opponent->OwnerName;
             }
         }
         if (View.Phase == ERunPhase::Map
