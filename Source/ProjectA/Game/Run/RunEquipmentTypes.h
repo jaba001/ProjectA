@@ -5,6 +5,22 @@
 #include "Game/Run/RunItemShopTypes.h"
 #include "RunEquipmentTypes.generated.h"
 
+namespace RunArmorRules
+{
+    // Range one item or rule may hold.
+    // 장비나 규칙 하나가 가질 수 있는 범위입니다.
+    inline constexpr float Lowest = -1000.f;
+    inline constexpr float Highest = 1000.f;
+
+    // Share of normal damage that gets through; negative armor adds up to double damage.
+    // 방어도를 거쳐 들어오는 일반 피해의 비율이며 음수 방어도는 피해를 최대 두 배까지 늘립니다.
+    inline float DamageScale(float Armor) { return Armor >= 0.f ? 100.f / (100.f + Armor) : 2.f - 100.f / (100.f - Armor); }
+
+    // Share of normal damage that armor removes.
+    // 방어도가 줄이는 일반 피해의 비율입니다.
+    inline float Rate(float Armor) { return 1.f - DamageScale(Armor); }
+}
+
 // Inventory indices identify owned copies; selling a copy shifts later indices in the same transaction.
 // 인덱스로 보유 사본을 식별하며 판매 시 같은 트랜잭션에서 뒤의 인덱스를 이동합니다.
 USTRUCT(BlueprintType)
@@ -110,7 +126,7 @@ struct PROJECTA_API FRunEquipmentVisual
     TArray<FRunItemStatusPower> StatusPower;
 
     UPROPERTY(BlueprintReadOnly, Category = "Equipment")
-    float PhysicalReduction = 0.f;
+    float Armor = 0.f;
 
     // Helmet AI lines in authored order, read by the auto battle AI.
     // 자동 전투 AI가 읽는 투구 AI 줄이며 작성 순서를 유지합니다.

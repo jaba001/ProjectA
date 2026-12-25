@@ -68,7 +68,7 @@ bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
         Main.SlotTag = URunEquipmentCatalog::GetWeaponSlot(0);
         Main.WeaponSkillAssets = Item.FixedSkills;
         Main.ItemTags = Item.Tags;
-        Main.PhysicalReduction = Item.PhysicalReduction;
+        Main.Armor = Item.Armor;
         TArray<FRunEquipmentVisual> Equipment = {Main};
         const bool bDagger = Item.Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Dagger")));
         for (int32 TestIndex = 0; TestIndex < (bDagger ? 2 : 1); ++TestIndex)
@@ -152,10 +152,10 @@ bool FRunWeaponActiveCatalogTest::RunTest(const FString& Parameters)
                 }
                 if (Skill.SkillId == TEXT("Skill.Active.Venom"))
                 {
-                    const FString Expected = TestIndex == 0 ? TEXT("물리 위력 100% · 중독 2") : TEXT("손마다 물리 위력 60% · 중독 1");
+                    const FString Expected = TestIndex == 0 ? TEXT("일반 위력 100% · 중독 2") : TEXT("손마다 일반 위력 60% · 중독 1");
                     TestTrue(TEXT("맹독 찌르기 장착 수치"), Stats.StartsWith(Expected));
                     TestEqual(TEXT("쌍수에만 양손 타격 설명"), Equipped.Condition.ToString().Contains(TEXT("양손")), TestIndex == 1);
-                    TestTrue(TEXT("장비 원본에는 한 손 기준 유지"), Values.StartsWith(TEXT("물리 위력 100% · 중독 2")));
+                    TestTrue(TEXT("장비 원본에는 한 손 기준 유지"), Values.StartsWith(TEXT("일반 위력 100% · 중독 2")));
                     TestEqual(TEXT("맹독 찌르기 단검 수에 따른 손별 타격"), Skill.MeleeStrikes.Num(), TestIndex == 0 ? 0 : 2);
                     TestEqual(TEXT("손별 계수"), Skill.Variant.PowerScale, TestIndex == 0 ? 1.f : 0.6f);
                     if (TestEqual(TEXT("맹독 기본 부여"), Skill.StatusApplications.Num(), 1)) TestEqual(TEXT("한 손 중독 2, 쌍수는 절반을 올림한 1씩"), Skill.StatusApplications[0].Value, TestIndex == 0 ? 2 : 1);
@@ -186,7 +186,7 @@ bool FEquippedActivePreviewTest::RunTest(const FString& Parameters)
     {
         FRunEquipmentVisual Main;
         Main.SlotTag = URunEquipmentCatalog::GetWeaponSlot(0);
-        Main.PhysicalReduction = 0.1f;
+        Main.Armor = 100.f / 9.f;
         Main.ItemTags.AddTag(FGameplayTag::RequestGameplayTag(Modifier));
         if (!TestTrue(TEXT("무기 태그 확인"), RunWeaponActives::AppendTags(ItemId, Main.ItemTags))) return FString();
         FCombatRoundUnitView Unit;
@@ -205,9 +205,9 @@ bool FEquippedActivePreviewTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("추가 화살 위력과 발수"), Shot.Contains(TEXT("위력 85%")) && Shot.Contains(TEXT("투사체 2발")));
     TestTrue(TEXT("추가 화살은 탄약 소모량을 늘리지 않음"), Shot.Contains(TEXT("탄약 1발")));
     const FString Guard = Resolve(TEXT("Shield_White"), TEXT("Item.Variant.Edge"), TEXT("Skill.Active.GuardHit"));
-    TestTrue(TEXT("방패 감소율과 단일 근접 보정 적용"), Guard.Contains(TEXT("물리 위력 4.6")) && Guard.Contains(TEXT("사거리 2.1m")));
+    TestTrue(TEXT("방패 감소율과 단일 근접 보정 적용"), Guard.Contains(TEXT("일반 위력 4.6")) && Guard.Contains(TEXT("사거리 2.1m")));
     const FString Thorn = Resolve(TEXT("Shield_Thorns"), TEXT("Item.Slash.Furrow"), TEXT("Skill.Active.Thorn"));
-    TestTrue(TEXT("고정 위력에도 직선 변형 적용"), Thorn.Contains(TEXT("물리 위력 13.2")) && Thorn.Contains(TEXT("길이 5m 폭 1.6m")));
+    TestTrue(TEXT("고정 위력에도 직선 변형 적용"), Thorn.Contains(TEXT("일반 위력 13.2")) && Thorn.Contains(TEXT("길이 5m 폭 1.6m")));
     return true;
 }
 

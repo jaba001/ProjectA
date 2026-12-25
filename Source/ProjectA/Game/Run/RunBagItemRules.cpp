@@ -56,7 +56,7 @@ namespace
         };
         Compare(Gift.WeaponDamage, Old.WeaponDamage);
         Compare(Gift.MagicDamage, Old.MagicDamage);
-        Compare(Gift.PhysicalReduction, Old.PhysicalReduction);
+        Compare(Gift.Armor, Old.Armor);
         Compare(Gift.Stats.MaxHP, Old.Stats.MaxHP);
         Compare(Gift.Stats.MaxHPPercent, Old.Stats.MaxHPPercent);
         Compare(Gift.Stats.Agility, Old.Stats.Agility);

@@ -134,7 +134,7 @@ bool FEquipmentHitPowerTest::RunTest(const FString& Parameters)
     FCombatRoundSkill Hit;
     Hit.Power = 25.f;
     Hit.EffectTags.AddTag(Skill_Attack_Melee);
-    TestTrue(TEXT("근접 직격은 물리 피해"), CombatSkillExecution::IsDirectDamage(Hit) && CombatSkillExecution::IsPhysical(Hit.EffectTags));
+    TestTrue(TEXT("근접 직격은 일반 피해"), CombatSkillExecution::IsDirectDamage(Hit) && CombatSkillExecution::IsPhysical(Hit.EffectTags));
     for (const FGameplayTag Tag : {Skill_Effect_Heal.GetTag(), Skill_Effect_Shield.GetTag()})
     {
         Hit.EffectTags.AddTag(Tag);
@@ -144,7 +144,7 @@ bool FEquipmentHitPowerTest::RunTest(const FString& Parameters)
     for (const FGameplayTag Tag : {Skill_Attack_Magic.GetTag(), Skill_Element_Fire.GetTag(), Skill_Element_Cold.GetTag(), Skill_Element_Lightning.GetTag(), Skill_Element_Chaos.GetTag()})
     {
         Hit.EffectTags.AddTag(Tag);
-        TestFalse(TEXT("근접이라도 마법 또는 속성이 있으면 물리 피해 감소를 받지 않는다"), CombatSkillExecution::IsPhysical(Hit.EffectTags));
+        TestFalse(TEXT("근접이라도 마법 또는 속성이 있으면 방어도를 무시한다"), CombatSkillExecution::IsPhysical(Hit.EffectTags));
         Hit.EffectTags.RemoveTag(Tag);
     }
     TArray<FRunEquipmentVisual> Gear;
@@ -187,19 +187,24 @@ bool FEquipmentImpactBoundaryTest::RunTest(const FString& Parameters)
     Defense.Tags.AddTag(RunItemPassives::Effect("Reflect"));
     Defense.Tags.AddTag(RunItemPassives::Effect("Fortify"));
     TArray<FRunEquipmentVisual> Gear;
-    Gear.AddDefaulted_GetRef().PhysicalReduction = 0.25f;
+    Gear.AddDefaulted_GetRef().Armor = 25.f;
     FCombatRoundSkill Hit;
     Hit.EffectTags.AddTag(ProjectACombatTags::Skill_Attack_Melee);
-    Hit.Power = 30.f;
+    Hit.Power = 35.f;
     TestEqual(TEXT("감소 전 위력으로 계산한 반사량의 소수점 버림"), CombatItemPassives::MitigatePhysicalHit(Gear, &Defense, Recipient, Hit, 1.99), 3.f);
-    TestEqual(TEXT("정지 2초 전에는 장비 감소만 적용"), Hit.Power, 22.5f);
-    Hit.Power = 30.f;
-    TestEqual(TEXT("정지 2초 경계부터 추가 감소량도 반사"), CombatItemPassives::MitigatePhysicalHit(Gear, &Defense, Recipient, Hit, 2.0), 6.f);
+    TestEqual(TEXT("정지 2초 전에는 장비 방어도 25만 적용"), Hit.Power, 28.f, 0.001f);
+    Hit.Power = 35.f;
+    TestEqual(TEXT("정지 2초 경계부터 방어도 +25로 막은 양도 반사"), CombatItemPassives::MitigatePhysicalHit(Gear, &Defense, Recipient, Hit, 2.0), 5.f);
+    TestEqual(TEXT("방어도 50은 일반 피해를 3분의 2로 줄임"), Hit.Power, 35.f * 100.f / 150.f, 0.001f);
     TestTrue(TEXT("피해 적용 전에는 반사 횟수를 쓰지 않는다"), Defense.Cooldowns.IsEmpty());
-    Gear[0].PhysicalReduction = 1.f;
+    Gear[0].Armor = 875.f;
     Hit.Power = 100.f;
     TestEqual(TEXT("반사 피해 상한"), CombatItemPassives::MitigatePhysicalHit(Gear, &Defense, Recipient, Hit, 2.0), 10.f);
-    TestTrue(TEXT("물리 피해 감소 상한은 90퍼센트"), FMath::IsNearlyEqual(Hit.Power, 10.f, 0.001f));
+    TestTrue(TEXT("방어도 900은 일반 피해를 10분의 1로 줄임"), FMath::IsNearlyEqual(Hit.Power, 10.f, 0.001f));
+    Gear[0].Armor = -100.f;
+    Hit.Power = 100.f;
+    CombatItemPassives::MitigatePhysicalHit(Gear, nullptr, Recipient, Hit, 0.0);
+    TestEqual(TEXT("방어도 -100은 일반 피해를 1.5배로 늘림"), Hit.Power, 150.f, 0.001f);
     return true;
 }
 
@@ -275,7 +280,7 @@ bool FCombatPassiveCapTest::RunTest(const FString& Parameters)
     FCombatRoundUnitView Defender;
     Attacker.Unit = Fixture.Spawn();
     Defender.Unit = Fixture.Spawn(true);
-    if (!TestNotNull(TEXT("신발 착용자"), Attacker.Unit.Get()) || !TestNotNull(TEXT("물리 피해 대상"), Defender.Unit.Get())) return false;
+    if (!TestNotNull(TEXT("신발 착용자"), Attacker.Unit.Get()) || !TestNotNull(TEXT("일반 피해 대상"), Defender.Unit.Get())) return false;
     Attacker.UnitId = 1;
     Defender.UnitId = 2;
     Attacker.HP = Defender.HP = 1000.f;
@@ -307,9 +312,9 @@ bool FCombatPassiveCapTest::RunTest(const FString& Parameters)
         CombatItemPassives::MitigatePhysicalHit({}, &Armor, Defender, Hit, Now);
         return Hit.Power;
     };
-    TestEqual(TEXT("4초 전에는 물리 피해 감소 없음"), Taken(3.99), 100.f);
-    TestEqual(TEXT("4초에 물리 피해 감소 5% 적용"), Taken(4.0), 95.f);
-    TestEqual(TEXT("세 번 누적되면 더 이상 감소하지 않음"), Taken(20.0), 85.f);
+    TestEqual(TEXT("4초 전에는 방어도 없음"), Taken(3.99), 100.f);
+    TestEqual(TEXT("4초에 방어도 5 적용"), Taken(4.0), 100.f * RunArmorRules::DamageScale(5.f), 0.001f);
+    TestEqual(TEXT("세 번 누적되면 더 이상 늘지 않음"), Taken(20.0), 100.f * RunArmorRules::DamageScale(15.f), 0.001f);
     return true;
 }
 
@@ -706,7 +711,7 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     if (!Arm({TEXT("Local_KnightFortress")})) return false;
     Opening = Dealt(1, 0, Strike, 1.0);
     Usual = Dealt(1, 0, Strike, 2.0);
-    TestEqual(TEXT("쌍둥이 석상: 처음 받는 물리 피해 14 감소 후 방패 감소율 적용"), Usual - Opening, 12.6f, 0.01f);
+    TestEqual(TEXT("쌍둥이 석상: 처음 받는 일반 피해 14 감소 후 방패 방어도 11 적용"), Usual - Opening, 14.f * RunArmorRules::DamageScale(11.f), 0.01f);
     Opening = Dealt(1, 0, Shot, 3.0);
     Usual = Dealt(1, 0, Shot, 4.0);
     TestEqual(TEXT("쌍둥이 석상: 처음 받는 마법 피해 14 감소"), Usual - Opening, 14.f, 0.01f);
@@ -714,7 +719,7 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     if (!Arm({TEXT("Local_DwarfMine")})) return false;
     Usual = Dealt(1, 0, Strike, 1.0);
     TestEqual(TEXT("권양기 방패: 두 번째 스킬은 그대로"), Dealt(1, 0, Strike, 2.0), Usual, 0.01f);
-    TestEqual(TEXT("권양기 방패: 세 번째 스킬 18 차단"), Usual - Dealt(1, 0, Strike, 3.0), 15.84f, 0.01f);
+    TestEqual(TEXT("권양기 방패: 세 번째 스킬 18 차단"), Usual - Dealt(1, 0, Strike, 3.0), 18.f * RunArmorRules::DamageScale(14.f), 0.01f);
     TestEqual(TEXT("권양기 방패: 네 번째 스킬은 그대로"), Dealt(1, 0, Strike, 4.0), Usual, 0.01f);
 
     Guard = Arm({TEXT("Drop_Boar_Weapon")});
@@ -950,7 +955,7 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     Usual = Dealt(1, 0, Strike, 4.0);
     Guard = Arm({TEXT("Common_Body_Sharing")});
     if (!Guard) return false;
-    TestEqual(TEXT("수호대장의 판금: 혼자 남으면 물리 피해 감소 +15%p"), Dealt(1, 0, Strike, 4.0), Usual * 0.85f, 0.01f);
+    TestEqual(TEXT("수호대장의 판금: 혼자 남으면 방어도 +18"), Dealt(1, 0, Strike, 4.0), Usual * RunArmorRules::DamageScale(18.f), 0.01f);
 
     Guard = Arm({TEXT("Accessory_Purple_Banner")}, Friend);
     if (!Guard) return false;
@@ -960,7 +965,7 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
 
     Guard = Arm({TEXT("Trade_DwarfMine")});
     if (!Guard) return false;
-    TestEqual(TEXT("룬 각인 갑옷: 물리 피해 감소 15%로 힘 3"), Round->Passives[0].Extra.GainedStrength, 3.f);
+    TestEqual(TEXT("룬 각인 갑옷: 방어도 18이 줄이는 15%로 힘 3"), Round->Passives[0].Extra.GainedStrength, 3.f);
 
     // Options that reshape the weapon's own projectile are compared with a weapon that grants the same skill.
     // 무기 자신의 투사체를 바꾸는 옵션은 같은 스킬을 주는 다른 무기와 비교합니다.
@@ -978,12 +983,12 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
 
     // The crocodile jaw ignores part of the armor on every second consecutive strike.
     // 늪악어 턱검은 이어진 타격의 짝수 번째마다 방어 일부를 무시합니다.
-    if (!TestTrue(TEXT("상대에게 물리 피해 감소 30% 방패 장착"), Fixture.Wear(Enemy, {TEXT("Common_Shield_Bell")}))) return false;
+    if (!TestTrue(TEXT("상대에게 방어도 43 방패 장착"), Fixture.Wear(Enemy, {TEXT("Common_Shield_Bell")}))) return false;
     Blade = Arm({TEXT("Drop_Crocodile_Weapon")});
     Cut = Blade ? Find(TEXT("Skill.Active.Strike")) : nullptr;
     if (!Cut) return false;
     Opening = Dealt(0, 1, *Cut, 1.0);
-    TestEqual(TEXT("늪악어 턱검: 두 번째 타격은 방어 25%p 무시"), Dealt(0, 1, *Cut, 2.0), Opening * 0.95f / 0.7f, 0.01f);
+    TestEqual(TEXT("늪악어 턱검: 두 번째 타격은 방어도 33 무시"), Dealt(0, 1, *Cut, 2.0), Opening * RunArmorRules::DamageScale(10.f) / RunArmorRules::DamageScale(43.f), 0.01f);
     TestEqual(TEXT("늪악어 턱검: 세 번째 타격은 그대로"), Dealt(0, 1, *Cut, 3.0), Opening, 0.01f);
     Round->CleanupUnits();
     return true;
@@ -1050,7 +1055,7 @@ bool FEquipmentStatusPowerHitTest::RunTest(const FString& Parameters)
     const float Bonus = Hero->GetAttackStatBonus(Hit.EffectTags);
     Round->SimulationTime = 1.0;
     Round->ApplyHit(Hero, Foe, Hit);
-    TestEqual(TEXT("물리 피해: 무기와 갑옷 합산에 위력 80%"), 1000.f - Foe->GetAttributeSet()->GetHP(), (Sword + 4.f + Bonus) * 0.8f, 0.6f);
+    TestEqual(TEXT("일반 피해: 무기와 갑옷 합산에 위력 80%"), 1000.f - Foe->GetAttributeSet()->GetHP(), (Sword + 4.f + Bonus) * 0.8f, 0.6f);
     TestEqual(TEXT("화상: 스킬 고정 5 + 장비 60의 80%"), CombatStatusRules::GetValue(Round->View.Units[1].Statuses, Status_Burning), 53);
     Round->ApplyHit(Hero, Foe, Hit);
     TestEqual(TEXT("같은 시전이 같은 대상을 다시 맞혀도 상태는 첫 적중에만 부여"), CombatStatusRules::GetValue(Round->View.Units[1].Statuses, Status_Burning), 53);

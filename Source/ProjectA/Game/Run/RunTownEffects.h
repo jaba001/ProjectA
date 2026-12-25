@@ -119,7 +119,7 @@ namespace RunTownEffects
         bool bLeechOnly = false;
         float SealSeconds = 0.f;
         float MeleeDealt = 0.f;
-        float PhysicalReduction = 0.f;
+        float Armor = 0.f;
         float ActionSpeed = 1.f;
         float StealthSeconds = 0.f;
         float AmbushScale = 1.f;

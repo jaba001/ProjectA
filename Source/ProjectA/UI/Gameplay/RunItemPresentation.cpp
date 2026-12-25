@@ -256,7 +256,7 @@ FText RunItemPresentation::DesignStats(const FRunItemDefinition& Item)
     // Design armor and accessories add their physical value to the wearer's hits; older entries only carry an unused default.
     // 기획 방어구·액세서리의 물리 수치는 착용자의 적중에 더해지며, 이전 항목은 쓰지 않는 기본값만 가집니다.
     const bool bPhysical = EquipmentCombatRules::IsDamageWeapon(Item.Tags) || Item.Tags.HasTag(RunItemCatalog::GetEquipmentTag());
-    if (bPhysical && Item.WeaponDamage > 0.f) Combat.Add(FText::Format(NSLOCTEXT("RunItem", "PhysicalDamage", "물리 피해 {0}"), FText::AsNumber(Item.WeaponDamage)));
+    if (bPhysical && Item.WeaponDamage > 0.f) Combat.Add(FText::Format(NSLOCTEXT("RunItem", "PhysicalDamage", "일반 피해 {0}"), FText::AsNumber(Item.WeaponDamage)));
     if (Item.MagicDamage > 0.f) Combat.Add(FText::Format(NSLOCTEXT("RunItem", "MagicDamage", "마법 피해 {0}"), FText::AsNumber(Item.MagicDamage)));
     TArray<FCombatStatusEntry> Statuses;
     for (const FRunItemStatusPower& Power : Item.StatusPower)
@@ -266,7 +266,7 @@ FText RunItemPresentation::DesignStats(const FRunItemDefinition& Item)
         Entry.Value = FMath::RoundToInt32(Power.Value);
     }
     if (!Statuses.IsEmpty()) Combat.Add(CombatStatusRules::Summary(Statuses));
-    if (Item.PhysicalReduction != 0.f) Combat.Add(FText::Format(NSLOCTEXT("RunItem", "PhysicalReduction", "물리 피해 감소 {0}%"), FText::AsNumber(FMath::RoundToInt(Item.PhysicalReduction * 100.f))));
+    if (Item.Armor != 0.f) Combat.Add(FText::Format(NSLOCTEXT("RunItem", "Armor", "방어도 {0}"), FText::AsNumber(FMath::RoundToInt(Item.Armor))));
     if (Item.AmmoCapacity >= CombatRoundRules::MaximumAmmo) Combat.Add(FText::FromString(TEXT("탄약 제한 없음")));
     else if (Item.AmmoCapacity > 0) Combat.Add(FText::FromString(FString::Printf(TEXT("탄약 %d/%d발"), Item.AmmoCapacity - Item.AmmoSpent, Item.AmmoCapacity)));
     TArray<FText> Stats;

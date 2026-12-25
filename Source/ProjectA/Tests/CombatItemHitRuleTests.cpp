@@ -258,7 +258,7 @@ bool FItemHitRuleTimingTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("턱검: 첫 타격은 방어 무시 없음"), Jaw.State.ArmorIgnore, 0.f);
     Jaw.Cast();
     Jaw.Hit(First, Status_Poisoned, Added);
-    TestEqual(TEXT("턱검: 두 번째 타격은 방어 25%p 무시"), Jaw.State.ArmorIgnore, 0.25f);
+    TestEqual(TEXT("턱검: 두 번째 타격은 방어도 33 무시"), Jaw.State.ArmorIgnore, 33.f);
     Jaw.State.ArmorIgnore = 0.f;
     Jaw.Cast();
     Jaw.Hit(Second, Status_Poisoned, Added);

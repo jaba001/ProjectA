@@ -157,7 +157,7 @@ namespace
             FText::Format(FText::FromString(TEXT("전투 시작부터 {0}초마다 화상과 중독 피해를 차례로 주고 수치를 줄입니다. 피해 시점은 전투 시간을 따르므로 상태를 부여한 직후에 피해를 줄 수도 있습니다.")), DamageInterval),
             FText::Format(FText::FromString(TEXT("{0}초마다 상태 펄스가 발생해 출혈과 감전의 지속시간을 줄입니다. 냉각과 스턴은 적중 즉시 적용됩니다.")), Pulse),
             FText::FromString(TEXT("화상·중독·출혈·냉각·감전은 다시 적중하면 수치를 더합니다. 출혈·감전은 남은 지속시간도 갱신하며, 냉각은 건 만큼 따로 풀립니다. 장비 스킬이나 장비 효과가 관여하면 스턴을 다시 걸 수 있는 시점에 제한이 있습니다.")),
-            NSLOCTEXT("Encyclopedia", "StatusRulesDamage", "상태 피해는 장비의 물리 피해 감소를 받지 않으며 보호막을 먼저 소모합니다. 사망하거나 전투가 끝나면 상태를 제거합니다. 현재 별도의 정화 행동은 없습니다."),
+            NSLOCTEXT("Encyclopedia", "StatusRulesDamage", "상태 피해는 방어도를 무시하며 보호막을 먼저 소모합니다. 사망하거나 전투가 끝나면 상태를 제거합니다. 현재 별도의 정화 행동은 없습니다."),
             FText::FromString(TEXT("상태이상은 스킬과 장비 효과로 부여할 수 있습니다. 각 스킬과 장비의 설명에서 조건과 수치를 확인하세요."))}));
         const FText BurnBody = FText::Format(FText::FromString(TEXT("{0}초마다 현재 화상 B만큼 피해를 준 뒤 수치를 줄입니다. 0이 되면 사라집니다.\n\n피해 = B\n다음 화상 = {1}\n\n")
             TEXT("화상 10은 처음에 피해를 10 주고 {2}가 남습니다.")), DamageInterval, BurnFormula, FText::AsNumber(CombatStatusRules::NextBurn(10, Tuning.BurnDecay)));
@@ -199,9 +199,9 @@ namespace
             FText::Format(NSLOCTEXT("Encyclopedia", "StatsSpeed", "속도는 민첩 능력치입니다. 전투는 자동으로 진행되어 속도로 행동 순서를 정하지 않습니다. 속도는 근접 스킬의 접근 이동을 빠르게 하고, 틱마다 얻는 스킬 충전을 늘려 모든 스킬의 충전과 시전을 줄입니다. 근접 스킬은 속도 10이면 스킬에 정해진 이동 속도의 {0}%, 속도 20이면 {1}%, 속도 30이면 {2}%로 움직입니다. 스킬 충전은 행동 시각 공식 항목에서 설명합니다."), MovePercent(10.f), MovePercent(20.f), MovePercent(30.f)),
             FText::Format(NSLOCTEXT("Encyclopedia", "StatsMana", "MP는 스킬을 쓰기 시작할 때 그 스킬의 MP 비용만큼 줄어들고 전투 중에는 회복되지 않습니다. MP가 모자란 스킬은 쓸 수 없어 AI가 다른 스킬이나 기본 타격을 씁니다. 캐릭터의 최대 MP는 지능 × {0}에 장비의 최대 MP 보너스를 더한 값이며, 남은 MP는 다음 전투로 이어집니다. 스킬별 MP 비용은 스킬 탭에서 확인하세요."), FText::AsNumber(RunRecoveryRules::MPPerIntelligence))}));
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Damage", "피해와 보호막 공식"), Join({
-            NSLOCTEXT("Encyclopedia", "DamagePower", "직접 피해 D는 스킬의 위력에서 시작합니다. 무기 피해를 쓰는 스킬(무기의 기본 타격 등)은 위력 대신 그 스킬이 쓰는 손의 무기와 나머지 장비의 물리 피해 합계를 쓰고, 마법 스킬은 장착한 장비에 마법 피해가 있으면 위력 대신 그 합계를 씁니다. 여기에 근접 스킬은 힘을, 마법 스킬은 지능을 1점당 1씩 더한 뒤 무기 액티브의 위력 배율을 곱합니다. 장비의 화상·중독·출혈·감전 수치도 같은 방식으로 합산하며, 직접 적중에 위력 배율을 곱한 만큼(반올림, 최소 1) 스킬의 상태 부여량에 더합니다. 한 번의 시전이 같은 대상을 여러 번 맞히면 상태는 첫 적중에만 겁니다."),
-            NSLOCTEXT("Encyclopedia", "DamageReduction", "마법·속성 피해가 아닌 물리 피해는 대상이 장착한 장비의 물리 피해 감소 합계(최대 90%)만큼 줄어듭니다. 치명타와 확률 명중식은 없으며 실제로 적중한 대상에게만 적용합니다."),
-            NSLOCTEXT("Encyclopedia", "DamageFormula", "D = (위력 또는 장비 피해 합계 + 힘·지능 보너스) × 위력 배율 × (1 - 물리 피해 감소)\n부여 상태량 = 스킬 고정 수치 + 장비 상태 수치 합계 × 위력 배율\n물리 피해 감소는 물리 피해에만 곱합니다.\n\n보호막 흡수 = min(현재 보호막, D)\n남은 보호막 = max(0, 현재 보호막 - D)\n남은 HP = max(0, 현재 HP - max(0, D - 현재 보호막))"),
+            NSLOCTEXT("Encyclopedia", "DamagePower", "직접 피해 D는 스킬의 위력에서 시작합니다. 무기 피해를 쓰는 스킬(무기의 기본 타격 등)은 위력 대신 그 스킬이 쓰는 손의 무기와 나머지 장비의 일반 피해 합계를 쓰고, 마법 스킬은 장착한 장비에 마법 피해가 있으면 위력 대신 그 합계를 씁니다. 여기에 근접 스킬은 힘을, 마법 스킬은 지능을 1점당 1씩 더한 뒤 무기 액티브의 위력 배율을 곱합니다. 장비의 화상·중독·출혈·감전 수치도 같은 방식으로 합산하며, 직접 적중에 위력 배율을 곱한 만큼(반올림, 최소 1) 스킬의 상태 부여량에 더합니다. 한 번의 시전이 같은 대상을 여러 번 맞히면 상태는 첫 적중에만 겁니다."),
+            NSLOCTEXT("Encyclopedia", "DamageReduction", "직접 피해는 일반 피해와 마법 피해로 나뉩니다. 속성 없는 근접·사격·방패 공격은 일반 피해이며 대상의 방어도 합계만큼 줄어듭니다. 마법·속성 피해는 방어도를 무시합니다. 방어도에는 상한이 없습니다. 치명타와 확률 명중식은 없으며 실제로 적중한 대상에게만 적용합니다."),
+            NSLOCTEXT("Encyclopedia", "DamageFormula", "D = (위력 또는 장비 피해 합계 + 힘·지능 보너스) × 위력 배율 × 방어도 배율\n방어도 배율 = 100 ÷ (100 + 방어도). 방어도가 음수면 2 - 100 ÷ (100 - 방어도)\n부여 상태량 = 스킬 고정 수치 + 장비 상태 수치 합계 × 위력 배율\n방어도 배율은 일반 피해에만 곱합니다.\n\n보호막 흡수 = min(현재 보호막, D)\n남은 보호막 = max(0, 현재 보호막 - D)\n남은 HP = max(0, 현재 HP - max(0, D - 현재 보호막))"),
             NSLOCTEXT("Encyclopedia", "DamageShield", "예: HP 100, 보호막 15에서 피해 25를 받으면 보호막 0, HP 90입니다. 보호막은 다시 받으면 더해지며, 모두 소모되거나 전투가 끝날 때까지 유지됩니다.")}));
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Healing", "회복 공식"), NSLOCTEXT("Encyclopedia", "HealingBody", "회복 스킬은 살아 있는 대상에 위력만큼 HP를 더하고 최대 HP에서 제한합니다. 사망자를 회복 스킬로 살릴 수는 없습니다.\n\n회복 후 HP = min(최대 HP, 현재 HP + 회복 위력)\n실제 회복량 = min(회복 위력, 최대 HP - 현재 HP)\n\n예: 최대 HP 100, 현재 HP 90, 회복 25이면 HP 100이며 실제 회복량은 10입니다."));
         const FText SupportThreshold = FText::AsNumber(CombatAIPlanning::AllyDangerRatio * 100.f);
@@ -381,7 +381,7 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
         AddError(OutEntries, EEncyclopediaCategory::Skills, ErrorText);
         AddError(OutEntries, EEncyclopediaCategory::Equipment, ErrorText);
     }
-    const FText EquipmentGuide = FText::FromString(TEXT("장비를 선택하면 장착 위치와 능력치, 장착했을 때의 효과를 볼 수 있습니다. 양손 장비는 주 무기와 보조 무기 칸을 함께 씁니다. 물리 피해 감소의 상한은 90%입니다.\n\n")
+    const FText EquipmentGuide = FText::FromString(TEXT("장비를 선택하면 장착 위치와 능력치, 장착했을 때의 효과를 볼 수 있습니다. 양손 장비는 주 무기와 보조 무기 칸을 함께 씁니다. 방어도는 일반 피해만 줄입니다.\n\n")
         TEXT("액티브는 전투 AI가 조건에 맞춰 사용하는 무기 스킬입니다. 수치는 다른 장비의 보정을 받기 전 기준입니다.\n\n")
         TEXT("패시브는 조건이 맞으면 자동으로 적용되며 무기 충전과 별도로 재사용 시간을 계산합니다. 투구는 전투 AI의 우선순위를, 스킬 변형 옵션은 공격이나 지원 방식을 바꿉니다."));
     Add(OutEntries, EEncyclopediaCategory::Run, FText::FromString(TEXT("장비 종류와 장착")), EquipmentGuide);

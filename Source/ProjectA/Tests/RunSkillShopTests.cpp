@@ -936,7 +936,7 @@ bool FRunStartingOutfitsTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("시작 의상은 전투 수치·스킬·판매 가치가 없다"), Item.Stats.IsZero()
                 && Item.WeaponDamage == 0.f
                 && Item.MagicDamage == 0.f
-                && Item.PhysicalReduction == 0.f
+                && Item.Armor == 0.f
                 && Item.AmmoCapacity == 0
                 && Item.FixedSkills.IsEmpty()
                 && Item.GrantedSkills.IsEmpty()

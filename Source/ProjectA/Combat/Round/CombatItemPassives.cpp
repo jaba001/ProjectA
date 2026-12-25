@@ -226,7 +226,7 @@ namespace CombatItemPassives
         if (!IsValid(Unit.Unit) || !Unit.Unit->GetAttributeSet()) return;
         State.LastPosition = Unit.Unit->GetActorLocation();
         if (!Unit.Unit->CharacterEquipment) return;
-        float Reduction = 0.f;
+        float Armor = 0.f;
         for (const FRunEquipmentVisual& Item : Unit.Unit->CharacterEquipment->GetEquipment())
         {
             State.Equip(Item.ItemTags);
@@ -234,11 +234,11 @@ namespace CombatItemPassives
             State.EquipHands(Item.ItemTags, Item.SlotTag);
             State.EquipActives(Item.ItemTags);
             for (const FGameplayTag& Tag : Item.AiRules) State.Tags.AddTag(Tag);
-            Reduction += Item.PhysicalReduction;
+            Armor += Item.Armor;
         }
-        // Rune armor turns the worn physical reduction into Strength once, for this combat.
-        // 룬 각인 갑옷은 착용한 물리 피해 감소를 이번 전투의 힘으로 한 번 바꿉니다.
-        if (const FRule* Rune = State.FindEquippedRule("RuneArmor")) State.Extra.GainedStrength = FMath::Min(Rune->Amount, FMath::FloorToFloat(Reduction / ReductionPerStrength + UE_KINDA_SMALL_NUMBER));
+        // Rune armor turns the share of normal damage its wearer's armor removes into Strength once, for this combat.
+        // 룬 각인 갑옷은 착용한 방어도가 줄이는 일반 피해 비율을 이번 전투의 힘으로 한 번 바꿉니다.
+        if (const FRule* Rune = State.FindEquippedRule("RuneArmor")) State.Extra.GainedStrength = FMath::Min(Rune->Amount, FMath::FloorToFloat(FMath::Max(0.f, RunArmorRules::Rate(Armor)) / ReductionPerStrength + 0.01f));
         State.ChargeCredit = State.Amount("FirstCharge");
         const float Ward = State.Amount("StartWard") + State.Amount("StartBulwark") + State.Amount("Regenerate") + State.Amount("BreakPower") + State.Amount("SpendShield") + State.Amount("Regalia");
         const float LifeWardLimit = State.Amount("LifeShield");

@@ -33,10 +33,15 @@ namespace CombatItemPassives
     inline constexpr float WalkShotCm = 200.f;
     inline constexpr float PincerRangeCm = 200.f;
     inline constexpr float ShareLimit = 40.f;
-    inline constexpr float SoloReduction = 0.15f;
-    inline constexpr float GripReduction = 0.05f;
     inline constexpr float DuskLimit = 24.f;
     inline constexpr double DuskSeconds = 5.0;
+    // Armor that conditional effects add or remove, and the share of normal damage rune armor trades for one Strength.
+    // 조건부 효과가 더하거나 깎는 방어도와 룬 각인 갑옷이 힘 1로 바꾸는 일반 피해 감소율입니다.
+    inline constexpr float LastGuardArmor = 18.f;
+    inline constexpr float GripArmor = 5.f;
+    inline constexpr float FortifyArmor = 25.f;
+    inline constexpr float PavingArmor = 11.f;
+    inline constexpr float WeakenedArmor = 18.f;
     inline constexpr float ReductionPerStrength = 0.05f;
 
     struct FActivation

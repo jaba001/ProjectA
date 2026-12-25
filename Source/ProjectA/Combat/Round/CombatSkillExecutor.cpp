@@ -221,7 +221,7 @@ bool CombatSkillExecution::ResolveEquippedPower(const TArray<FRunEquipmentVisual
     if (Hit.EffectTags.HasTag(ProjectACombatTags::Skill_Town_Claw))
     {
         // Claws use the stronger of the worn physical and magic damage, whatever weapon the character holds.
-        // 발톱은 들고 있는 무기와 관계없이 장비의 물리 피해와 마법 피해 중 큰 값을 씁니다.
+        // 발톱은 들고 있는 무기와 관계없이 장비의 일반 피해와 마법 피해 중 큰 값을 씁니다.
         float Physical = EquipmentCombatRules::ChannelPower(Equipment, FGameplayTag(), ProjectACombatTags::Skill_Element_Physical);
         for (const FRunEquipmentVisual& Item : Equipment) if (Item.ItemTags.HasTagExact(ProjectACombatTags::Skill_Town_Fist)) Physical += Item.WeaponDamage;
         const float Magic = EquipmentCombatRules::ChannelPower(Equipment, FGameplayTag(), ProjectACombatTags::Skill_Attack_Magic);

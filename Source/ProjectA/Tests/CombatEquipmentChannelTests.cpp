@@ -165,7 +165,7 @@ bool FItemStatusColumnTest::RunTest(const FString& Parameters)
     const auto& Rows = Parser.GetRows();
     const auto Column = [&Rows](const TCHAR* Header) { return Rows[0].IndexOfByPredicate([Header](const TCHAR* Name) { return FCString::Strcmp(Name, Header) == 0; }); };
     const int32 Source = Rows.IndexOfByPredicate([](const TArray<const TCHAR*>& Row) { return FCString::Strcmp(Row[0], TEXT("Armor_Chest_White")) == 0; });
-    const int32 Physical = Column(TEXT("물리 피해"));
+    const int32 Physical = Column(TEXT("일반 피해"));
     const int32 Burn = Column(TEXT("화상"));
     const int32 Poison = Column(TEXT("중독"));
     const int32 Shock = Column(TEXT("감전"));
@@ -194,7 +194,7 @@ bool FItemStatusColumnTest::RunTest(const FString& Parameters)
         && Item.StatusPower[1].Status == Status_Shocked && Item.StatusPower[1].Value == 12.f);
     TestTrue(TEXT("수치를 가진 아이템은 판매 검증 통과"), Item.WeaponDamage == 4.f && RunItemShopCatalog::ValidateItem(Item));
     const FString Stats = RunItemPresentation::DesignStats(Item).ToString();
-    TestTrue(TEXT("툴팁에 방어구의 물리 피해와 상태 수치 표시"), Stats.Contains(TEXT("물리 피해 4")) && Stats.Contains(TEXT("화상 6")) && Stats.Contains(TEXT("감전 12")));
+    TestTrue(TEXT("툴팁에 방어구의 물리 피해와 상태 수치 표시"), Stats.Contains(TEXT("일반 피해 4")) && Stats.Contains(TEXT("화상 6")) && Stats.Contains(TEXT("감전 12")));
     FRunItemDefinition Chilled = Item;
     Chilled.StatusPower.Add({Status_Chilled, 3.f});
     TestFalse(TEXT("냉각 수치를 가진 저장 아이템은 거부"), RunItemShopCatalog::ValidateItem(Chilled));

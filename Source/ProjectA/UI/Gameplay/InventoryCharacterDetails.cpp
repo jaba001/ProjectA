@@ -28,12 +28,12 @@ void UInventoryWidget::RefreshDetails(const FRunPartyMember& Member, const FRunP
 {
     const float MagicDamage = EquipmentCombatRules::ChannelPower(Equipment, FGameplayTag(), ProjectACombatTags::Skill_Attack_Magic);
     const RunTownEffects::FRule Town = RunTownEffects::Combine(Member.TownGrowth.Effects);
-    float Reduction = Town.PhysicalReduction;
+    float Reduction = Town.Armor;
     int32 Ammo = 0;
     CombatItemPassives::FState Passives;
     for (const FRunEquipmentVisual& Item : Equipment)
     {
-        Reduction += Item.PhysicalReduction;
+        Reduction += Item.Armor;
         Passives.Equip(Item.ItemTags);
         if (Item.SlotTag == URunEquipmentCatalog::GetWeaponSlot(1)) Ammo = FMath::Clamp(Item.GetRemainingAmmo(), 0, CombatRoundRules::MaximumAmmo);
     }
@@ -45,7 +45,10 @@ void UInventoryWidget::RefreshDetails(const FRunPartyMember& Member, const FRunP
     DetailMeleeBonus->SetText(SignedBonus(Profile.Strength));
     DetailMagicBonus->SetText(SignedBonus(Profile.Intelligence));
     DetailAmmo->SetText(Ammo == CombatRoundRules::MaximumAmmo ? FText::FromString(TEXT("제한 없음")) : FText::AsNumber(Ammo));
-    DetailReduction->SetText(FText::AsPercent(FMath::Clamp(Reduction, -1.f, 0.9f)));
+    DetailReduction->SetText(FText::AsNumber(FMath::RoundToInt(Reduction)));
+    // The saved layout still carries the old label; show the current stat name over it.
+    // 저장된 배치에 예전 이름이 남아 있어 현재 능력치 이름으로 덮어씁니다.
+    if (UTextBlock* Label = Cast<UTextBlock>(GetWidgetFromName(TEXT("ReductionLabel")))) Label->SetText(FText::FromString(TEXT("방어도")));
 
     // Use standard melee movement and only the permanent equipment bonus between battles.
     // 기본 근접 이동속도에 장비의 상시 보너스만 반영합니다.

@@ -1,5 +1,6 @@
 #include "Game/Run/RunItemHitRules.h"
 #include "Combat/Round/CombatStatusRules.h"
+#include "Game/Run/RunEquipmentTypes.h"
 #include "ProjectA.h"
 #include "Serialization/Csv/CsvParser.h"
 #include "Types/ProjectACsv.h"
@@ -78,7 +79,7 @@ namespace
             const TCHAR* Headers[] =
             {
                 TEXT("아이템 ID"), TEXT("효과 태그"), TEXT("스킬 태그"), TEXT("탄약 스킬"), TEXT("이 무기"), TEXT("발동"), TEXT("시전 주기"), TEXT("시전 순번"), TEXT("조건"),
-                TEXT("조건 상태"), TEXT("조건 수치"), TEXT("소모"), TEXT("부여 상태"), TEXT("수치"), TEXT("추가 피해"), TEXT("피해 배율(%)"), TEXT("방어 무시(%)"), TEXT("설명")
+                TEXT("조건 상태"), TEXT("조건 수치"), TEXT("소모"), TEXT("부여 상태"), TEXT("수치"), TEXT("추가 피해"), TEXT("피해 배율(%)"), TEXT("방어 무시"), TEXT("설명")
             };
             if (Rows.Num() < 2 || !ProjectACsv::HasExactHeader(Rows, Headers)) return false;
             const FGameplayTag Root = FGameplayTag::RequestGameplayTag(TEXT("Item.Hit"), false);
@@ -107,7 +108,6 @@ namespace
                     Rule.Skills.AddTag(Tag);
                 }
                 float Percent = 0.f;
-                float Ignored = 0.f;
                 if (!ParseFlag(Row[3], Rule.bAmmo)
                     || !ParseFlag(Row[4], Rule.bOwnWeapon)
                     || !ParseTiming(Row[5], Rule.Timing)
@@ -121,9 +121,8 @@ namespace
                     || !ProjectACsv::ParseUnsignedInt(Row[13], Rule.Value)
                     || !ProjectACsv::ParseDecimalFloat(Row[14], Rule.Damage)
                     || !ProjectACsv::ParseDecimalFloat(Row[15], Percent)
-                    || !ProjectACsv::ParseDecimalFloat(Row[16], Ignored)) return Fail(Index);
+                    || !ProjectACsv::ParseDecimalFloat(Row[16], Rule.ArmorIgnore)) return Fail(Index);
                 Rule.Scale = Percent / 100.f;
-                Rule.ArmorIgnore = Ignored / 100.f;
                 const bool bRequires = Rule.RequiredStatus.IsValid();
                 const bool bNumber = UsesNumber(Rule.Condition);
                 const bool bGrants = Rule.Status.IsValid();
@@ -138,7 +137,7 @@ namespace
                     || Rule.Damage < 0.f
                     || Rule.Scale <= 0.f
                     || Rule.ArmorIgnore < 0.f
-                    || Rule.ArmorIgnore > 1.f
+                    || Rule.ArmorIgnore > RunArmorRules::Highest
                     || (!bGrants
                         && Rule.Damage <= 0.f
                         && Rule.Scale == 1.f
@@ -205,6 +204,6 @@ FText RunItemHitRules::Description(const FRule& Rule)
     Text.ReplaceInline(TEXT("{배율}"), *FString::Printf(TEXT("%g%%"), FMath::Abs(Rule.Scale - 1.f) * 100.f));
     Text.ReplaceInline(TEXT("{조건 수치}"), *FString::FromInt(Rule.RequiredValue));
     Text.ReplaceInline(TEXT("{소모}"), *FString::FromInt(Rule.Consume));
-    Text.ReplaceInline(TEXT("{방어 무시}"), *FString::Printf(TEXT("%g%%"), Rule.ArmorIgnore * 100.f));
+    Text.ReplaceInline(TEXT("{방어 무시}"), *FString::Printf(TEXT("%g"), Rule.ArmorIgnore));
     return FText::FromString(MoveTemp(Text));
 }

@@ -20,8 +20,8 @@ bool FItemStatColumnTest::RunTest(const FString& Parameters)
     const FCsvParser Parser(MoveTemp(Csv));
     const auto& Rows = Parser.GetRows();
     if (!TestTrue(TEXT("첫 상품이 헤더와 같은 열 수를 가짐"), Rows.Num() > 1 && Rows[1].Num() == Rows[0].Num())) return false;
-    const int32 Column = Rows[0].IndexOfByPredicate([](const TCHAR* Name) { return FCString::Strcmp(Name, TEXT("물리 피해 감소")) == 0; });
-    if (!TestTrue(TEXT("물리 피해 감소 열 확인"), Column != INDEX_NONE)) return false;
+    const int32 Column = Rows[0].IndexOfByPredicate([](const TCHAR* Name) { return FCString::Strcmp(Name, TEXT("방어도")) == 0; });
+    if (!TestTrue(TEXT("방어도 열 확인"), Column != INDEX_NONE)) return false;
     const auto MakeRow = [](const TArray<const TCHAR*>& Fields)
     {
         return FString::JoinBy(Fields, TEXT(","), [](const TCHAR* Field)
@@ -345,7 +345,7 @@ bool FArmorGloveEffectTest::RunTest(const FString& Parameters)
     Shield.AddTag(Active(TEXT("Skill.Active.Brace")));
     Grip.EquipActives(Shield);
     MitigatePhysicalHit(NoGear, &Grip, Hero, Blow, 0.0);
-    TestEqual(TEXT("방패 장착 시 물리 피해 감소 +5%p"), Blow.Power, 95.f);
+    TestEqual(TEXT("방패 장착 시 방어도 +5"), Blow.Power, 100.f * RunArmorRules::DamageScale(5.f), 0.001f);
     TestEqual(TEXT("방패 지원 액티브로 자신에게 주는 보호막 +6"), SupportBonus(Grip, Brace, true), 6.f);
     TestEqual(TEXT("동료에게 주는 보호막에는 보너스 없음"), SupportBonus(Grip, Brace, false), 0.f);
 

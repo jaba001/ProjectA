@@ -155,7 +155,7 @@ bool FEncyclopediaAutoBattleTextTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Shock uses the current position at impact"), ShockBody.Contains(TEXT("피격 순간")) && ShockBody.Contains(TEXT("반경 1m")));
     const FString Damage = FindBody(EEncyclopediaCategory::Formulas, TEXT("피해와 보호막 공식"));
     TestTrue(TEXT("Damage covers the Strength and Intelligence bonuses"), Damage.Contains(TEXT("힘")) && Damage.Contains(TEXT("지능")));
-    TestTrue(TEXT("Damage covers the physical reduction of equipment"), Damage.Contains(TEXT("물리 피해 감소")));
+    TestTrue(TEXT("Damage covers the physical reduction of equipment"), Damage.Contains(TEXT("방어도")));
     TestTrue(TEXT("Shields last until the battle ends"), Damage.Contains(TEXT("전투가 끝날 때까지")));
     TestTrue(TEXT("Max MP follows the Run recovery rule"), FindBody(EEncyclopediaCategory::Formulas, TEXT("HP · 속도 · MP")).Contains(FString::Printf(TEXT("지능 × %d"), FMath::RoundToInt(RunRecoveryRules::MPPerIntelligence))));
     // Both tabs describe the cooldown auto battle, so no entry may keep planning-round wording or an unfilled placeholder.

@@ -2,6 +2,7 @@
 
 #include "Combat/Round/CombatRoundTypes.h"
 #include "Combat/Round/CombatStatusRules.h"
+#include "Game/Run/RunEquipmentTypes.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunItemAiRules.h"
 #include "Game/Run/RunItemHitRules.h"
@@ -34,7 +35,7 @@ namespace
     const TCHAR* ItemDesignHeaders[] =
     {
         TEXT("아이템 ID"), TEXT("게임 내 이름"), TEXT("분류"), TEXT("장비 종류"), TEXT("슬롯"), TEXT("손"), TEXT("등급"), TEXT("속성"), TEXT("상태이상"), TEXT("스킬 단계"), TEXT("스킬"),
-        TEXT("물리 피해"), TEXT("마법 피해"), TEXT("화상"), TEXT("중독"), TEXT("출혈"), TEXT("감전"), TEXT("물리 피해 감소"), TEXT("효과"), TEXT("단점"), TEXT("빌드 축"), TEXT("가격(G)"), TEXT("획득 경로"), TEXT("외형 에셋"), TEXT("연동 에셋"), TEXT("상태"), TEXT("비고"),
+        TEXT("일반 피해"), TEXT("마법 피해"), TEXT("화상"), TEXT("중독"), TEXT("출혈"), TEXT("감전"), TEXT("방어도"), TEXT("효과"), TEXT("단점"), TEXT("빌드 축"), TEXT("가격(G)"), TEXT("획득 경로"), TEXT("외형 에셋"), TEXT("연동 에셋"), TEXT("상태"), TEXT("비고"),
         TEXT("최대 HP"), TEXT("최대 HP(%)"), TEXT("힘"), TEXT("민첩"), TEXT("지능"), TEXT("최대 MP"), TEXT("AI 줄"), TEXT("획득 구분"), TEXT("획득 조건"), TEXT("옵션 태그")
     };
     namespace ItemDesignColumn
@@ -214,10 +215,10 @@ bool RunItemCatalog::LoadFromString(FString CsvText, TArray<FRunItemDefinition>&
         Entry.Acquisition = Row[ItemDesignColumn::Acquisition];
         Entry.Note = Row[ItemDesignColumn::Note];
         if (Entry.ItemId.IsNone() || Ids.Contains(Entry.ItemId) || Entry.DisplayName.IsEmpty()) return Fail(TEXT("아이템 ID 또는 이름이 비었거나 중복됩니다."));
-        float HP = 0.f, HPPercent = 0.f, Strength = 0.f, Agility = 0.f, Intelligence = 0.f, MP = 0.f, ReductionPercent = 0.f;
+        float HP = 0.f, HPPercent = 0.f, Strength = 0.f, Agility = 0.f, Intelligence = 0.f, MP = 0.f, ArmorValue = 0.f;
         if (!ParseNumber(Row[ItemDesignColumn::Physical], Entry.PhysicalDamage)
             || !ParseNumber(Row[ItemDesignColumn::Magic], Entry.MagicDamage)
-            || !ParseNumber(Row[ItemDesignColumn::Reduction], ReductionPercent)
+            || !ParseNumber(Row[ItemDesignColumn::Reduction], ArmorValue)
             || !ParseNumber(Row[ItemDesignColumn::StatHP], HP)
             || !ParseNumber(Row[ItemDesignColumn::StatHPPercent], HPPercent)
             || !ParseNumber(Row[ItemDesignColumn::StatStrength], Strength)
@@ -227,7 +228,7 @@ bool RunItemCatalog::LoadFromString(FString CsvText, TArray<FRunItemDefinition>&
         {
             return Fail(TEXT("수치 열을 해석할 수 없습니다."));
         }
-        Entry.PhysicalReduction = FMath::Clamp(ReductionPercent / 100.f, -1.f, 0.9f);
+        Entry.Armor = FMath::Clamp(ArmorValue, RunArmorRules::Lowest, RunArmorRules::Highest);
         Entry.Stats.MaxHP = HP;
         Entry.Stats.MaxHPPercent = HPPercent;
         Entry.Stats.Strength = Strength;
@@ -267,7 +268,7 @@ bool RunItemCatalog::LoadFromString(FString CsvText, TArray<FRunItemDefinition>&
                 || Value != FMath::RoundToFloat(Value)) return Fail(TEXT("화상·중독·출혈·감전 수치는 0 이상의 정수여야 합니다."));
             if (Value > 0.f) Item.StatusPower.Add({Statuses[Index], Value});
         }
-        Item.PhysicalReduction = Entry.PhysicalReduction;
+        Item.Armor = Entry.Armor;
         Item.Stats = Entry.Stats;
         if (TypeTag == EquipmentCombatRules::QuiverTag && !ParseAmmo(Entry.Effect, Item.AmmoCapacity)) return Fail(TEXT("화살통 효과에 `탄약 N` 또는 `탄약 제한 없음`이 없습니다."));
         FString AiError;

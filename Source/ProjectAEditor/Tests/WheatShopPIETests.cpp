@@ -631,8 +631,8 @@ namespace WheatShopPIE
             if (!CheckTab(Inventory, TEXT("DetailsPage"))) return false;
             const auto* Reduction = Cast<UTextBlock>(Inventory->GetWidgetFromName(TEXT("DetailReduction")));
             float Total = 0.f;
-            for (const FRunEquipmentSlot& Equipped : Member.Equipment.Slots) Total += Member.Items[Equipped.ItemIndex].PhysicalReduction;
-            if (!Test->TestTrue(TEXT("물리 피해 감소가 착용 장비를 반영한다"), Reduction && Reduction->GetText().EqualTo(FText::AsPercent(FMath::Clamp(Total, -1.f, 0.9f))))) return false;
+            for (const FRunEquipmentSlot& Equipped : Member.Equipment.Slots) Total += Member.Items[Equipped.ItemIndex].Armor;
+            if (!Test->TestTrue(TEXT("방어도가 착용 장비를 반영한다"), Reduction && Reduction->GetText().EqualTo(FText::AsNumber(FMath::RoundToInt(Total))))) return false;
             const auto* Last = Inventory->GetWidgetFromName(TEXT("DetailsNote"));
             const auto* Page = Inventory->GetWidgetFromName(TEXT("DetailsPage"));
             return Test->TestTrue(TEXT("상세 수치가 캐릭터 영역 안에 표시된다"), Last && Last->GetCachedGeometry().GetLayoutBoundingRect().Bottom <= Page->GetCachedGeometry().GetLayoutBoundingRect().Bottom + 1.f);

@@ -189,13 +189,13 @@ namespace RunWeaponActivesInternal
         if (Action.Tags.HasTag(Skill_Effect_Shield)) return FString::Printf(TEXT("보호막 %g"), Action.Fixed);
         if (Action.Fixed == 0.f && Action.Tags.HasTag(ResolveTag(TEXT("Skill.Power.Shield"))))
         {
-            if (Action.Tag == ResolveTag(TEXT("Skill.Active.Bell"))) return TEXT("물리 위력 = 저장한 HP");
-            if (Action.Tag == ResolveTag(TEXT("Skill.Active.Charge"))) return TEXT("장비 물리 피해 감소율 1%당 위력 1(최소 1, 최대 60)");
-            if (Action.Tag == ResolveTag(TEXT("Skill.Active.GuardHit"))) return TEXT("방패 물리 피해 감소율 1%당 위력 0.5(최소 1)");
-            return TEXT("방패 물리 피해 감소율 1%당 위력 1(최소 1)");
+            if (Action.Tag == ResolveTag(TEXT("Skill.Active.Bell"))) return TEXT("일반 위력 = 저장한 HP");
+            if (Action.Tag == ResolveTag(TEXT("Skill.Active.Charge"))) return TEXT("장비 방어도가 줄이는 일반 피해 1%당 위력 1(최소 1, 최대 60)");
+            if (Action.Tag == ResolveTag(TEXT("Skill.Active.GuardHit"))) return TEXT("방패 방어도가 줄이는 일반 피해 1%당 위력 0.5(최소 1)");
+            return TEXT("방패 방어도가 줄이는 일반 피해 1%당 위력 1(최소 1)");
         }
         const TCHAR* Element = TEXT("마법");
-        if (Action.Tags.HasTag(Skill_Element_Physical)) Element = TEXT("물리");
+        if (Action.Tags.HasTag(Skill_Element_Physical)) Element = TEXT("일반");
         else if (Action.Tags.HasTag(Skill_Element_Fire)) Element = TEXT("화염");
         else if (Action.Tags.HasTag(Skill_Element_Cold)) Element = TEXT("냉기");
         else if (Action.Tags.HasTag(Skill_Element_Lightning)) Element = TEXT("번개");
@@ -401,14 +401,17 @@ namespace RunWeaponActivesInternal
         if (Action.Tags.HasTag(ResolveTag(TEXT("Skill.Power.Shield"))) && Action.Fixed == 0.f)
         {
             const float Multiplier = Action.Tag == ResolveTag(TEXT("Skill.Active.GuardHit")) ? 50.f : 100.f;
-            float Reduction = Weapon.PhysicalReduction;
-            if (Action.Tag == ResolveTag(TEXT("Skill.Active.Charge")))
+            float Armor = Weapon.Armor;
+            const bool bCharge = Action.Tag == ResolveTag(TEXT("Skill.Active.Charge"));
+            if (bCharge)
             {
-                Reduction = 0.f;
-                for (const FRunEquipmentVisual& Item : Equipment) Reduction += Item.PhysicalReduction;
-                Reduction = FMath::Min(0.6f, Reduction);
+                Armor = 0.f;
+                for (const FRunEquipmentVisual& Item : Equipment) Armor += Item.Armor;
             }
-            Skill.Power = FMath::Max(1.f, Reduction * Multiplier);
+            // Shield attacks hit for the share of normal damage that the counted armor removes.
+            // 방패 공격은 집계한 방어도가 줄이는 일반 피해 비율만큼의 위력을 냅니다.
+            const float Rate = FMath::Min(bCharge ? 0.6f : 1.f, RunArmorRules::Rate(Armor));
+            Skill.Power = FMath::Max(1.f, Rate * Multiplier);
         }
         if (Action.Tags.HasTag(ProjectACombatTags::Skill_Shape_Projectile) && Weapon.ItemTags.HasTag(ResolveTag(TEXT("Item.Weapon.Bow")))) Skill.ProjectileSpeed = 2100.f;
         SetGeometry(Action, Skill);

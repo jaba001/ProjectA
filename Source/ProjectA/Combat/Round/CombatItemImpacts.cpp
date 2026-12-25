@@ -128,37 +128,37 @@ namespace CombatItemPassives
 
     float MitigatePhysicalHit(TConstArrayView<FRunEquipmentVisual> Equipment, const FState* Defense, const FCombatRoundUnitView& Defender, FCombatRoundSkill& Hit, double Now, float Ignored, float Innate)
     {
-        float Reduction = Innate;
-        for (const FRunEquipmentVisual& Item : Equipment) Reduction += Item.PhysicalReduction;
+        float Armor = Innate;
+        for (const FRunEquipmentVisual& Item : Equipment) Armor += Item.Armor;
         float Reflected = 0.f;
         if (Defense)
         {
             if (Now - Defense->StillSince >= 2.0)
             {
-                if (Defense->Has("Fortify")) Reduction += 0.2f;
-                if (Defense->Has("Paving")) Reduction += 0.1f;
+                if (Defense->Has("Fortify")) Armor += FortifyArmor;
+                if (Defense->Has("Paving")) Armor += PavingArmor;
             }
             if (const FRule* Harden = Defense->FindEquippedRule("Harden"); Harden && Harden->Interval > 0.f)
             {
                 const float Stacks = FMath::FloorToFloat(Now / Harden->Interval);
-                Reduction += FMath::Min(static_cast<float>(Harden->Limit), Stacks) * Harden->Amount;
+                Armor += FMath::Min(static_cast<float>(Harden->Limit), Stacks) * Harden->Amount;
             }
-            if (Defense->Extra.bShield && Defense->Has("Grip")) Reduction += GripReduction;
-            if (Defender.ArmorWeakenedUntil > Now && Reduction > 0.f) Reduction = FMath::Max(0.f, Reduction - 0.15f);
+            if (Defense->Extra.bShield && Defense->Has("Grip")) Armor += GripArmor;
+            if (Defender.ArmorWeakenedUntil > Now && Armor > 0.f) Armor = FMath::Max(0.f, Armor - WeakenedArmor);
         }
-        // The attacker's armor ignore removes part of the remaining reduction and never turns it into extra damage.
-        // 공격자의 방어 무시는 남은 감소율 일부만 지우며 추가 피해로 바뀌지 않습니다.
-        if (Ignored > 0.f && Reduction > 0.f) Reduction = FMath::Max(0.f, Reduction - Ignored);
+        // The attacker's armor ignore removes part of the remaining armor and never turns it into extra damage.
+        // 공격자의 방어 무시는 남은 방어도 일부만 지우며 추가 피해로 바뀌지 않습니다.
+        if (Ignored > 0.f && Armor > 0.f) Armor = FMath::Max(0.f, Armor - Ignored);
         if (Defense)
         {
             // Compute reflection from the incoming hit. Only a successful effect can spend the activation.
             // 반사량은 감소 전 피해로 계산하고 실제 효과 적용에 성공한 뒤에만 발동 횟수를 차감합니다.
             if (const FRule* Reflect = Defense->FindEquippedRule("Reflect"); Reflect && Hit.EffectTags.HasTag(Skill_Attack_Melee))
             {
-                Reflected = FMath::Min(Reflect->Amount, FMath::FloorToFloat(Hit.Power * FMath::Clamp(Reduction, 0.f, 0.9f) * 0.5f));
+                Reflected = FMath::Min(Reflect->Amount, FMath::FloorToFloat(Hit.Power * FMath::Max(0.f, RunArmorRules::Rate(Armor)) * 0.5f));
             }
         }
-        Hit.Power = FMath::Max(0.f, Hit.Power * (1.f - FMath::Clamp(Reduction, -1.f, 0.9f)));
+        Hit.Power = FMath::Max(0.f, Hit.Power * RunArmorRules::DamageScale(Armor));
         return Reflected;
     }
 
@@ -389,7 +389,7 @@ namespace CombatItemPassives
         if (const FRule* Statues = D.FindEquippedRule("TwinStatues"); Statues && (bPhysical || bMagic))
         {
             // The first physical hit and the first magic hit are blocked once each.
-            // 처음 받는 물리 피해와 처음 받는 마법 피해를 각각 한 번씩 줄입니다.
+            // 처음 받는 일반 피해와 처음 받는 마법 피해를 각각 한 번씩 줄입니다.
             bool& bSpent = bPhysical ? D.bPhysicalGuard : D.bMagicGuard;
             if (!bSpent) Damage -= Statues->Amount;
             bSpent = true;

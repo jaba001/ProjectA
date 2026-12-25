@@ -136,7 +136,7 @@ namespace
             {
                 TEXT("효과 태그"), TEXT("능력치 전환"), TEXT("면역 상태"), TEXT("허용 무기"), TEXT("금지 장비"), TEXT("MP 무료 무기"), TEXT("함께 불가"),
                 TEXT("부여 스킬"), TEXT("변신 스킬"), TEXT("외형 방식"), TEXT("외형 메시"), TEXT("변신 메시"), TEXT("숨길 재질"), TEXT("힘"), TEXT("능력치 배율"), TEXT("초당 HP 회복"),
-                TEXT("화염 피해 배율"), TEXT("흡혈로만 회복"), TEXT("시작 봉인(초)"), TEXT("근접 직접 피해"), TEXT("물리 피해 감소"), TEXT("행동 속도"), TEXT("은신(초)"),
+                TEXT("화염 피해 배율"), TEXT("흡혈로만 회복"), TEXT("시작 봉인(초)"), TEXT("근접 직접 피해"), TEXT("방어도"), TEXT("행동 속도"), TEXT("은신(초)"),
                 TEXT("기습 배율"), TEXT("스킬 위력 배율"), TEXT("맨손 피해"), TEXT("맨손 구간 증가"), TEXT("변신 HP 비율"), TEXT("변신 힘"), TEXT("변신 민첩"),
                 TEXT("외형 우선순위"), TEXT("외형 크기"), TEXT("피부 재질 값")
             };
@@ -157,7 +157,7 @@ namespace
                     float* Values[] =
                     {
                         &Rule->Strength, &Rule->StatScale, &Rule->RegenPerSecond, &Rule->FireScale, &LeechOnly, &Rule->SealSeconds, &Rule->MeleeDealt,
-                        &Rule->PhysicalReduction, &Rule->ActionSpeed, &Rule->StealthSeconds, &Rule->AmbushScale, &Rule->SkillPower, &Rule->FistDamage,
+                        &Rule->Armor, &Rule->ActionSpeed, &Rule->StealthSeconds, &Rule->AmbushScale, &Rule->SkillPower, &Rule->FistDamage,
                         &Rule->FistGrowth, &Rule->FormHP, &Rule->FormStrength, &Rule->FormAgility, &Rule->LookPriority, &Rule->LookScale
                     };
                     static_assert(UE_ARRAY_COUNT(Values) + 14 == UE_ARRAY_COUNT(Headers));
@@ -310,7 +310,7 @@ RunTownEffects::FRule RunTownEffects::Combine(const FGameplayTagContainer& Effec
         Total.bLeechOnly |= Rule->bLeechOnly;
         Total.SealSeconds = FMath::Max(Total.SealSeconds, Rule->SealSeconds);
         Total.MeleeDealt += Rule->MeleeDealt;
-        Total.PhysicalReduction += Rule->PhysicalReduction;
+        Total.Armor += Rule->Armor;
         Total.ActionSpeed *= Rule->ActionSpeed;
         Total.StealthSeconds = FMath::Max(Total.StealthSeconds, Rule->StealthSeconds);
         Total.AmbushScale *= Rule->AmbushScale;

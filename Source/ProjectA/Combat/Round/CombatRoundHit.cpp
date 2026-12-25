@@ -127,7 +127,7 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         // A guard captain with no living ally left to protect hardens instead.
         // 지킬 아군이 남지 않은 수호대장은 대신 자신의 방어를 높입니다.
         const bool bLastGuard = Defense && Defense->Has("Sharing") && FindAdjacentUnit(Index, MAX_flt) == INDEX_NONE;
-        const float Innate = (TownRules.IsValidIndex(Index) ? TownRules[Index].PhysicalReduction : 0.f) + (bLastGuard ? CombatItemPassives::SoloReduction : 0.f);
+        const float Innate = (TownRules.IsValidIndex(Index) ? TownRules[Index].Armor : 0.f) + (bLastGuard ? CombatItemPassives::LastGuardArmor : 0.f);
         Reflected = CombatItemPassives::MitigatePhysicalHit(Target->CharacterEquipment->GetEquipment(), Defense, Entry, HitSkill, SimulationTime, Ignored, Innate);
     }
     if (bAutoBattle) CombatSkillVariants::BeforeHit(VariantStates, View, Source->UnitIndex, Index, HitSkill, SimulationTime);

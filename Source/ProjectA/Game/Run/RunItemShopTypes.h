@@ -81,10 +81,10 @@ struct PROJECTA_API FRunItemDefinition
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Combat")
     TArray<FRunItemStatusPower> StatusPower;
 
-    // Fraction of physical damage removed while equipped; negative values add damage.
-    // 장착 중 줄이는 물리 피해 비율이며 음수면 피해가 늘어납니다.
+    // Armor against normal damage while equipped; negative values add damage.
+    // 장착 중 일반 피해를 줄이는 방어도이며 음수면 피해가 늘어납니다.
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Combat")
-    float PhysicalReduction = 0.f;
+    float Armor = 0.f;
 
     // Zero uses the equipment profile's ammo capacity.
     // 0이면 장비 프로필의 탄약 수를 사용합니다.

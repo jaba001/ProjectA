@@ -706,7 +706,7 @@ bool RunEquipmentRules::BuildVisuals(const FRunPartyMember& Member, TArray<FRunE
         Visual.AmmoSpent = Item.AmmoSpent;
         Visual.MagicDamage = Item.MagicDamage;
         Visual.StatusPower = Item.StatusPower;
-        Visual.PhysicalReduction = Item.PhysicalReduction;
+        Visual.Armor = Item.Armor;
         Visual.AiRules = Item.AiRules;
         Visual.Asset = VisualAsset;
         Visual.BodyMaterials = Catalog.ResolveBodyMaterials(Source, Member.Appearance.BodyId);

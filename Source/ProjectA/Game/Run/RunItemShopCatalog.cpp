@@ -3,6 +3,7 @@
 #include "Types/ProjectARandom.h"
 #include "Types/ProjectACsv.h"
 #include "Combat/Round/CombatStatusRules.h"
+#include "Game/Run/RunEquipmentTypes.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunItemCatalog.h"
@@ -244,7 +245,7 @@ bool RunItemShopCatalog::ValidateItem(const FRunItemDefinition& Item)
     // Validate saved display text independently of the current CSV so frozen runs keep their original names.
     // 저장된 표시 문구는 현재 CSV와 독립적으로 검증하여 기존 Run의 확정된 이름을 보존합니다.
     if (!IsTopLevelGameObjectPath(Item.Asset) || !ProjectATextValidation::IsPrintableText(Item.DisplayName.ToString(), MaximumDisplayNameLength) || !bSellable || Item.Price <= 0) return false;
-    if (!FMath::IsFinite(Item.MagicDamage) || Item.MagicDamage < 0.f || !FMath::IsFinite(Item.PhysicalReduction) || Item.PhysicalReduction < -1.f || Item.PhysicalReduction > 0.9f || Item.AmmoCapacity < 0 || Item.AmmoCapacity > 100) return false;
+    if (!FMath::IsFinite(Item.MagicDamage) || Item.MagicDamage < 0.f || !FMath::IsFinite(Item.Armor) || Item.Armor < RunArmorRules::Lowest || Item.Armor > RunArmorRules::Highest || Item.AmmoCapacity < 0 || Item.AmmoCapacity > 100) return false;
     for (const FRunItemStatusPower& Status : Item.StatusPower)
     {
         if (!CombatStatusRules::EquipmentStatuses().Contains(Status.Status)

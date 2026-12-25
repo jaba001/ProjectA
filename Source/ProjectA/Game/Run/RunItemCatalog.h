@@ -25,7 +25,7 @@ struct PROJECTA_API FRunItemDesignEntry
     FString Note;
     float PhysicalDamage = 0.f;
     float MagicDamage = 0.f;
-    float PhysicalReduction = 0.f;
+    float Armor = 0.f;
     FRunItemStatBonus Stats;
     int32 Price = 0;
 };

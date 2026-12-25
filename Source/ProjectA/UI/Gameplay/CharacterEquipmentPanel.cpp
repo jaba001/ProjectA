@@ -143,23 +143,23 @@ void UCharacterEquipmentPanel::RefreshEquipment(const FGameplayViewState& View, 
 
     TSet<int32> EquippedItems;
     TArray<FText> Weapons;
-    float Reduction = RunTownEffects::Combine(Member->TownGrowth.Effects).PhysicalReduction;
+    float Reduction = RunTownEffects::Combine(Member->TownGrowth.Effects).Armor;
     for (const FRunEquipmentSlot& EquippedSlot : Member->Equipment.Slots)
     {
         if (!Member->Items.IsValidIndex(EquippedSlot.ItemIndex) || EquippedItems.Contains(EquippedSlot.ItemIndex)) continue;
         EquippedItems.Add(EquippedSlot.ItemIndex);
         const FRunItemDefinition& Item = Member->Items[EquippedSlot.ItemIndex];
-        Reduction += Item.PhysicalReduction;
+        Reduction += Item.Armor;
         if (!EquipmentCombatRules::IsDamageWeapon(Item.Tags)) continue;
-        if (Item.WeaponDamage > 0.f) Weapons.Add(FText::Format(FText::FromString(TEXT("물리 {0}")), FText::AsNumber(Item.WeaponDamage)));
+        if (Item.WeaponDamage > 0.f) Weapons.Add(FText::Format(FText::FromString(TEXT("일반 {0}")), FText::AsNumber(Item.WeaponDamage)));
         if (Item.MagicDamage > 0.f) Weapons.Add(FText::Format(FText::FromString(TEXT("마법 {0}")), FText::AsNumber(Item.MagicDamage)));
     }
     const FText Damage = Weapons.IsEmpty() ? FText::FromString(TEXT("없음")) : FText::Join(FText::FromString(TEXT(" / ")), Weapons);
     CharacterText->SetText(FText::Format(FText::FromString(TEXT("무기 피해  {0}")), Damage));
-    const FText Armor = FText::AsNumber(FMath::RoundToInt(FMath::Clamp(Reduction, 0.f, 0.9f) * 100.f));
+    const FText Armor = FText::AsNumber(FMath::RoundToInt(Reduction));
     if (!Member->Equipment.bHasLoadout) StatusText->SetText(FText::FromString(TEXT("장비 정보 없음")));
     else if (Member->CurrentHP == 0.f) StatusText->SetText(FText::FromString(TEXT("사망 · 보관 정보 보기")));
-    else StatusText->SetText(FText::Format(FText::FromString(TEXT("물리 피해 감소 {0}%   ·   착용 장비 {1}개")), Armor, FText::AsNumber(EquippedItems.Num())));
+    else StatusText->SetText(FText::Format(FText::FromString(TEXT("방어도 {0}   ·   착용 장비 {1}개")), Armor, FText::AsNumber(EquippedItems.Num())));
 }
 
 bool UCharacterEquipmentPanel::CanAcceptDrop(const UEquipmentDragDropOperation* Operation, FGameplayTag TargetSlot) const

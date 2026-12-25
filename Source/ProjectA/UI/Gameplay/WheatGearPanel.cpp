@@ -31,8 +31,8 @@ namespace
         // Fit both equipped hands on one line. Each item's hover still exposes its complete action list.
         // 양손의 수치를 한 줄에 맞추고 전체 액티브 목록은 아이템 툴팁에서 보여 줍니다.
         FString Stats = RunItemPresentation::DesignStats(Item).ToString().Replace(TEXT("\n"), TEXT(" · "));
-        Stats.ReplaceInline(TEXT("물리 피해 감소"), TEXT("방어"));
-        Stats.ReplaceInline(TEXT("물리 피해"), TEXT("물리"));
+        Stats.ReplaceInline(TEXT("방어도"), TEXT("방어"));
+        Stats.ReplaceInline(TEXT("일반 피해"), TEXT("일반"));
         Stats.ReplaceInline(TEXT("마법 피해"), TEXT("마법"));
         if (bShowActions)
         {
