@@ -256,7 +256,7 @@ return float4(color * 1.3 + 0.12, flake);
 
 
 skill("DA_TownFist", "TownFist", "주먹 연타", "두 주먹을 이어서 내지릅니다. 한 대마다 맨손 피해의 60%를 줍니다.", "Skill.Town.Fist", (0.0, 0.3))
-skill("DA_TownClaw", "TownClaw", "발톱", "늑대인간으로 변신한 동안 발톱으로 할큅니다. 장비의 물리 피해와 마법 피해 중 큰 값을 씁니다.", "Skill.Town.Claw", ())
+skill("DA_TownClaw", "TownClaw", "발톱", "늑대인간으로 변신한 동안 발톱으로 할큅니다. 장비의 일반 피해와 마법 피해 중 큰 값을 씁니다.", "Skill.Town.Claw", ())
 icons()
 stealth()
 cocoon()

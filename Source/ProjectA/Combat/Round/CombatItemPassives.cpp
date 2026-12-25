@@ -236,9 +236,9 @@ namespace CombatItemPassives
             for (const FGameplayTag& Tag : Item.AiRules) State.Tags.AddTag(Tag);
             Armor += Item.Armor;
         }
-        // Rune armor turns the share of normal damage its wearer's armor removes into Strength once, for this combat.
-        // 룬 각인 갑옷은 착용한 방어도가 줄이는 일반 피해 비율을 이번 전투의 힘으로 한 번 바꿉니다.
-        if (const FRule* Rune = State.FindEquippedRule("RuneArmor")) State.Extra.GainedStrength = FMath::Min(Rune->Amount, FMath::FloorToFloat(FMath::Max(0.f, RunArmorRules::Rate(Armor)) / ReductionPerStrength + 0.01f));
+        // Rune armor turns the armor its wearer has equipped into Strength once, for this combat.
+        // 룬 각인 갑옷은 착용한 장비 방어도를 이번 전투의 힘으로 한 번 바꿉니다.
+        if (const FRule* Rune = State.FindEquippedRule("RuneArmor")) State.Extra.GainedStrength = FMath::Min(Rune->Amount, FMath::FloorToFloat(FMath::Max(0.f, Armor) / ArmorPerStrength));
         State.ChargeCredit = State.Amount("FirstCharge");
         const float Ward = State.Amount("StartWard") + State.Amount("StartBulwark") + State.Amount("Regenerate") + State.Amount("BreakPower") + State.Amount("SpendShield") + State.Amount("Regalia");
         const float LifeWardLimit = State.Amount("LifeShield");

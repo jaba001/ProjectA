@@ -116,21 +116,7 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         }
     }
     if (bDirectDamage) HitSkill.Power = ScaleTownDamage(SourceIndex, Index, HitSkill.Power, &HitSkill);
-    float Reflected = 0.f;
-    if (bDirectDamage
-        && bPhysical
-        && Target->CharacterEquipment
-        && Target->CharacterEquipment->HasEquipmentLoadout())
-    {
-        const CombatItemPassives::FState* Defense = bEquipment ? &Passives[Index] : nullptr;
-        const float Ignored = bEquipment ? Passives[SourceIndex].ArmorIgnore : 0.f;
-        // A guard captain or an escort with no living ally left to protect hardens instead.
-        // 지킬 아군이 남지 않은 수호대장과 호위는 대신 자신의 방어를 높입니다.
-        const bool bAlone = Defense && FindAdjacentUnit(Index, MAX_flt) == INDEX_NONE;
-        const float Solo = bAlone ? Defense->Amount("Lone") + (Defense->Has("Sharing") ? CombatItemPassives::LastGuardArmor : 0.f) : 0.f;
-        const float Innate = (TownRules.IsValidIndex(Index) ? TownRules[Index].Armor : 0.f) + Solo;
-        Reflected = CombatItemPassives::MitigatePhysicalHit(Target->CharacterEquipment->GetEquipment(), Defense, Entry, HitSkill, SimulationTime, Ignored, Innate);
-    }
+    const float Reflected = bDirectDamage && bPhysical ? MitigateNormalHit(Index, HitSkill, bEquipment ? Passives[SourceIndex].ArmorIgnore : 0.f) : 0.f;
     if (bAutoBattle) CombatSkillVariants::BeforeHit(VariantStates, View, Source->UnitIndex, Index, HitSkill, SimulationTime);
     int32 Splash = INDEX_NONE;
     float SplashPower = 0.f;
@@ -192,7 +178,7 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         HandleEquipmentImpact(Index, SourceIndex, HitSkill, HealthBefore, ShieldBefore, bDirectDamage);
         RememberEquipmentHit(SourceIndex, Index, HitSkill, HealthBefore, bDirectDamage);
     }
-    if (Reflected > 0.f && Passives[Index].Use("Reflect", SimulationTime)) ApplyStatusDamage(SourceIndex, Target, ProjectACombatTags::Skill_Element_Physical, Reflected, TEXT("피해 반사"));
+    if (Reflected > 0.f && Passives[Index].Use("Reflect", SimulationTime)) ApplyStatusDamage(SourceIndex, Target, ProjectACombatTags::Skill_Element_Physical, ScaleNormalDamage(SourceIndex, Reflected), TEXT("피해 반사"));
     if (SplashPower > 0.f) ApplyStatusDamage(Splash, Source, ProjectACombatTags::Skill_Attack_Magic, SplashPower, TEXT("마법 파편"));
     // A charged bolt bursts on its first target and damages every other living unit of that team within the burst radius.
     // 충전된 마력탄은 첫 대상에서 터져 폭발 반경 안에 있는 같은 편의 다른 생존 유닛에게도 피해를 줍니다.
@@ -300,4 +286,29 @@ void ACombatRoundCoordinator::DischargeShock(int32 Index, int32 SourceIndex, AUn
     if (bEquipment
         && Struck >= 2
         && Passives[SourceIndex].Has("ShockOpening")) Passives[SourceIndex].NextMultiplier = FMath::Max(Passives[SourceIndex].NextMultiplier, 1.3f);
+}
+
+float ACombatRoundCoordinator::MitigateNormalHit(int32 Index, FCombatRoundSkill& Hit, float Ignored)
+{
+    const FCombatRoundUnitView& Entry = View.Units[Index];
+    const AUnitBase* Target = Entry.Unit;
+    if (!IsValid(Target) || !Target->CharacterEquipment || !Target->CharacterEquipment->HasEquipmentLoadout()) return 0.f;
+    const CombatItemPassives::FState* Defense = bAutoBattle && Passives.IsValidIndex(Index) ? &Passives[Index] : nullptr;
+    // A guard captain or an escort with no living ally left to protect hardens instead.
+    // 지킬 아군이 남지 않은 수호대장과 호위는 대신 자신의 방어를 높입니다.
+    const bool bAlone = Defense && FindAdjacentUnit(Index, MAX_flt) == INDEX_NONE;
+    const float Solo = bAlone ? Defense->Amount("Lone") + (Defense->Has("Sharing") ? CombatItemPassives::LastGuardArmor : 0.f) : 0.f;
+    const float Innate = (TownRules.IsValidIndex(Index) ? TownRules[Index].Armor : 0.f) + Solo;
+    return CombatItemPassives::MitigatePhysicalHit(Target->CharacterEquipment->GetEquipment(), Defense, Entry, Hit, SimulationTime, Ignored, Innate);
+}
+
+float ACombatRoundCoordinator::ScaleNormalDamage(int32 Index, float Power)
+{
+    if (!View.Units.IsValidIndex(Index)) return Power;
+    // Indirect normal damage carries no skill tags, so it never reflects again or ignores armor.
+    // 간접 일반 피해는 스킬 태그가 없어 다시 반사되지 않고 방어도를 무시하지도 않습니다.
+    FCombatRoundSkill Carrier;
+    Carrier.Power = Power;
+    MitigateNormalHit(Index, Carrier, 0.f);
+    return Carrier.Power;
 }

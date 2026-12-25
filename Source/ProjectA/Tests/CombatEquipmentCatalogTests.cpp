@@ -968,7 +968,7 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
 
     Guard = Arm({TEXT("Trade_DwarfMine")});
     if (!Guard) return false;
-    TestEqual(TEXT("룬 각인 갑옷: 방어도 18이 줄이는 15%로 힘 3"), Round->Passives[0].Extra.GainedStrength, 3.f);
+    TestEqual(TEXT("룬 각인 갑옷: 방어도 6마다 힘 1이라 18이면 힘 3"), Round->Passives[0].Extra.GainedStrength, 3.f);
 
     // Options that reshape the weapon's own projectile are compared with a weapon that grants the same skill.
     // 무기 자신의 투사체를 바꾸는 옵션은 같은 스킬을 주는 다른 무기와 비교합니다.
@@ -993,6 +993,13 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     Opening = Dealt(0, 1, *Cut, 1.0);
     TestEqual(TEXT("늪악어 턱검: 두 번째 타격은 방어도 33 무시"), Dealt(0, 1, *Cut, 2.0), Opening * RunArmorRules::DamageScale(10.f) / RunArmorRules::DamageScale(43.f), 0.01f);
     TestEqual(TEXT("늪악어 턱검: 세 번째 타격은 그대로"), Dealt(0, 1, *Cut, 3.0), Opening, 0.01f);
+    TestEqual(TEXT("반사·충격파: 받는 쪽의 방어도 43 적용"), Round->ScaleNormalDamage(1, 100.f), 100.f * RunArmorRules::DamageScale(43.f), 0.01f);
+    Guard = Arm({TEXT("Accessory_Blue_EmberCape")});
+    if (!Guard) return false;
+    FCombatRoundSkill Ember;
+    Ember.StatusApplications.Add({Status_Burning, 5});
+    Round->ApplyStatusesFromHit(0, Ember, 1);
+    TestEqual(TEXT("화로지기의 망토: 받는 화상 5는 올림한 절반 3"), CombatStatusRules::GetValue(Round->View.Units[0].Statuses, Status_Burning), 3);
     Round->CleanupUnits();
     return true;
 }

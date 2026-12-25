@@ -42,7 +42,7 @@ namespace CombatItemPassives
     inline constexpr float FortifyArmor = 25.f;
     inline constexpr float PavingArmor = 11.f;
     inline constexpr float WeakenedArmor = 18.f;
-    inline constexpr float ReductionPerStrength = 0.05f;
+    inline constexpr float ArmorPerStrength = 6.f;
 
     struct FActivation
     {

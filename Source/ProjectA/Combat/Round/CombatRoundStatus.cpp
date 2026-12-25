@@ -89,6 +89,11 @@ void ACombatRoundCoordinator::ApplyStatusesFromHit(int32 Index, const FCombatRou
     {
         const FGameplayTag& Status = Application.Status;
         if (TownRules.IsValidIndex(Index) && TownRules[Index].Immunities.HasTagExact(Status)) continue;
+        int32 Value = Application.Value;
+        // Burn-warding gear takes half of each burn amount, rounded up.
+        // 화상을 막는 장비는 받는 화상 수치를 올림한 절반만 받습니다.
+        const bool bWard = Status == ProjectACombatTags::Status_Burning && bAutoBattle && Passives.IsValidIndex(Index);
+        if (bWard && (Passives[Index].Has("BurnCounter") || Passives[Index].Has("FireResist"))) Value = FMath::DivideAndRoundUp(Value, 2);
         if (bAutoBattle && Passives.IsValidIndex(Index))
         {
             auto& D = Passives[Index];
@@ -126,9 +131,9 @@ void ACombatRoundCoordinator::ApplyStatusesFromHit(int32 Index, const FCombatRou
         }
         else
         {
-            CombatStatusRules::AddValueStatus(Entry.Statuses, Status, Application.Value, StatusTuning);
+            CombatStatusRules::AddValueStatus(Entry.Statuses, Status, Value, StatusTuning);
         }
-        UE_LOG(LogProjectA, Log, TEXT("[RoundStatus] Round=%d Time=%.2f Target=%d Status=%s Value=%d / 상태 부여"), View.RoundNumber, SimulationTime, Entry.UnitId, *Status.ToString(), Application.Value);
+        UE_LOG(LogProjectA, Log, TEXT("[RoundStatus] Round=%d Time=%.2f Target=%d Status=%s Value=%d / 상태 부여"), View.RoundNumber, SimulationTime, Entry.UnitId, *Status.ToString(), Value);
     }
     CombatStatusRules::SyncOwnedTags(Entry.Unit, Entry.Statuses);
     UpdateChill(Index);
@@ -145,9 +150,6 @@ void ACombatRoundCoordinator::ApplyStatusDamage(int32 Index, AUnitBase* Source, 
         const auto& D = Passives[Index];
         if (TownRules.IsValidIndex(Index) && Status != ProjectACombatTags::Skill_Effect_Damage_Exhaustion) Amount *= 1.f + TownRules[Index].Taken;
         if (TownRules.IsValidIndex(Index) && Status == ProjectACombatTags::Status_Burning) Amount *= TownRules[Index].FireScale;
-        if (Status == ProjectACombatTags::Status_Burning
-            && (D.Has("BurnCounter")
-                || D.Has("FireResist"))) Amount *= 0.5f;
         if (PreventFatal(Index, Amount) && Amount <= 0.f) return;
     }
     FGameplayTagContainer StatusTags;

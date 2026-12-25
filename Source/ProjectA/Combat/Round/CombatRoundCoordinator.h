@@ -337,6 +337,10 @@ private:
     // Quiver effects add one non-triggering hit to the first arrow contact of a cast.
     // 화살통 효과는 시전의 첫 화살 적중에 추가 효과를 일으키지 않는 피해를 한 번 더합니다.
     void ResolveQuiverHit(int32 Index, int32 SourceIndex, AUnitBase* Source, float Power);
+    // Armor applies to direct normal hits and to indirect normal damage such as reflection and shockwaves.
+    // 방어도는 일반 직접 적중과 반사·충격파 같은 간접 일반 피해에 적용합니다.
+    float MitigateNormalHit(int32 Index, FCombatRoundSkill& Hit, float Ignored);
+    float ScaleNormalDamage(int32 Index, float Power);
     void ApplyStatusDamage(int32 Index, AUnitBase* Source, const FGameplayTag& Status, float Amount, const TCHAR* Action = nullptr, TArray<int32>* DeferredDeaths = nullptr);
     void ResolveStatusDeath(int32 Index);
     void ApplyRoundEndStatuses();
