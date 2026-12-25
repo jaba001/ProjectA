@@ -44,12 +44,16 @@ void ACombatRoundCoordinator::AdvanceKnockbacks(float StepSeconds)
         const float Alpha = FMath::Min(1.f, Push.Elapsed / KnockbackSeconds);
         const float Reached = Push.Distance * (1.f - FMath::Square(1.f - Alpha));
         const FVector Before = Unit->GetActorLocation();
+        // Another unit in the way stops the slide like a wall does.
+        // 밀려나는 길에 다른 유닛이 있으면 벽과 마찬가지로 미끄러짐이 멈춥니다.
+        const FVector Requested = Push.Direction * (Reached - Push.Moved);
+        const FVector Allowed = Actions.IsValidIndex(Index) ? LimitStepToBodies(Index, Requested) : Requested;
         FHitResult Hit;
-        Unit->SetActorLocation(Before + Push.Direction * (Reached - Push.Moved), true, &Hit);
+        Unit->SetActorLocation(Before + Allowed, true, &Hit);
         Push.Moved = Reached;
         // Being pushed breaks a standing stance but never counts as walking distance.
         // 밀려남은 정지 자세를 깨지만 도보 거리로는 세지 않습니다.
         if (!Before.Equals(Unit->GetActorLocation())) View.Units[Index].LastMovementSeconds = static_cast<float>(SimulationTime);
-        if (Hit.bBlockingHit || Alpha >= 1.f) It.RemoveCurrent();
+        if (Hit.bBlockingHit || !Allowed.Equals(Requested) || Alpha >= 1.f) It.RemoveCurrent();
     }
 }

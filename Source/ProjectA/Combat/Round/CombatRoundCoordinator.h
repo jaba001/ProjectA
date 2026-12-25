@@ -9,6 +9,7 @@
 #include "Combat/Round/CombatSkillVariants.h"
 #include "Combat/Round/CombatStatusRules.h"
 #include "Combat/Round/CombatItemPassives.h"
+#include "Combat/Library/CombatBodySpacing.h"
 #include "Game/Development/CombatDebugSkillTiming.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunTownEffects.h"
@@ -104,6 +105,7 @@ public:
 private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FCombatKnockbackTest;
+    friend class FCombatSurroundTest;
     friend class FCombatTownEffectsTest;
     friend class FCombatTownClassesTest;
     friend class FCombatTownConstraintsTest;
@@ -142,6 +144,18 @@ private:
         bool bFailed = false;
         int32 EffectiveTargetUnitId = INDEX_NONE;
         TArray<FIntPoint> MovePath;
+        // Walking around other bodies: the kept turn direction, the place picked around the target, the progress toward it and whether the unit waits for a place.
+        // 다른 몸을 돌아 걷는 상태로, 유지 중인 회전 방향과 대상 둘레에서 고른 자리, 그 자리까지의 진척, 자리를 기다리는지를 담습니다.
+        int32 SteerSide = 0;
+        double SteerUntil = 0.0;
+        int32 StandTarget = INDEX_NONE;
+        TOptional<float> StandAngle;
+        FVector2D StandClaim = FVector2D::ZeroVector;
+        double StandClaimedAt = -1.0;
+        FVector2D StandGoal = FVector2D::ZeroVector;
+        double StandDistance = -1.0;
+        double StandProgressAt = 0.0;
+        bool bHolding = false;
     };
 
     UPROPERTY(Replicated)
@@ -409,7 +423,29 @@ private:
     bool IsValidUnitTarget(const CombatPlanValidation::FState& State, int32 SourceUnitId, FName SkillId, int32 TargetUnitId, float SupportStep = 0.f) const;
     int32 FindUnitIndex(int32 UnitId) const;
     int32 FindNearestEnemy(int32 SourceIndex, FName SkillId = NAME_None) const;
-    bool MoveUnitToward(int32 Index, FVector Destination, float Speed, float StepSeconds);
+    // Living units are solid to each other: a step stops at another body, and an approach walks around it when steering.
+    // 살아 있는 유닛은 서로 단단하여 걸음은 다른 몸 앞에서 멈추고, 접근 이동은 steer일 때 그 몸을 돌아갑니다.
+    bool MoveUnitToward(int32 Index, FVector Destination, float Speed, float StepSeconds, bool bSteer = false);
+    using FBodyList = TArray<CombatBodySpacing::FBody, TInlineAllocator<16>>;
+    enum class EStandChoice : uint8
+    {
+        Stand,
+        Walk,
+        Wait
+    };
+    // Collect the other living bodies; settled-only skips units still walking to their own place.
+    // 다른 생존 유닛의 몸을 모으며 settled-only는 아직 자기 자리로 걷는 유닛을 제외합니다.
+    void GatherBodies(int32 Index, int32 IgnoredIndex, bool bSettledOnly, FBodyList& OutBodies) const;
+    FVector LimitStepToBodies(int32 Index, const FVector& Step, const FVector* SteerGoal = nullptr);
+    // Pick where a melee attacker stands around its target so attackers of one target spread around it instead of stacking.
+    // 같은 대상을 노리는 근접 공격자가 한 점에 겹치지 않고 둘러서도록 대상 둘레에서 설 자리를 고릅니다.
+    EStandChoice FindStandPoint(int32 Index, int32 TargetIndex, const FCombatRoundSkill& Skill, double ApproachRange, FVector& OutPoint);
+    bool WalkToStandPoint(int32 Index, const FVector& StandPoint, float Speed, float StepSeconds);
+    void FaceStandTarget(int32 Index);
+    void HoldForStandPoint(int32 Index);
+    // Slide apart bodies left overlapping by a charge, a teleport or a spawn.
+    // 돌진·순간이동·소환으로 겹친 채 남은 몸을 서로 밀어 떼어 놓습니다.
+    void SeparateBodies(float StepSeconds);
     // A hit can push its surviving target away: the fixed step slides the unit by unit id and walking waits until it stops.
     // 피격은 생존한 대상을 밀어낼 수 있으며 고정 스텝이 유닛 ID별로 미끄러뜨리고 멈출 때까지 보행을 미룹니다.
     struct FKnockback

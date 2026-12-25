@@ -1279,7 +1279,9 @@ bool FCombatRoundDeadTargetRetargetTest::RunTest(const FString& Parameters)
         {
             Fixture.Round->Tick(0.05f);
         }
-        Friend->SetActorLocation(Source->GetActorLocation() + FVector(15.f, 0.f, 0.f), false);
+        // The ally stands behind the source: a body ahead would make the first step go around it instead of straight on.
+        // 아군은 시전자 뒤에 둡니다. 앞에 몸이 있으면 첫 걸음이 직진하지 않고 그 몸을 돌아가기 때문입니다.
+        Friend->SetActorLocation(Source->GetActorLocation() - FVector(15.f, 0.f, 0.f), false);
         OtherCombat->SetActorLocation(Source->GetActorLocation() + FVector(10.f, 0.f, 0.f), false);
         Original->Die();
         const float OriginalHP = Original->GetAttributeSet()->GetHP();

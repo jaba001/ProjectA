@@ -1406,13 +1406,14 @@ void ACombatRoundCoordinator::AdvanceSimulation(float StepSeconds)
         AdvanceExhaustion();
         AdvanceTownEffects();
         for (int32 Index = 0; Index < View.Units.Num(); ++Index) UpdateEquipment(Index, StepSeconds);
+        SeparateBodies(StepSeconds);
         AdvanceSkillCharges();
         for (int32 Index = 0; Index < View.Units.Num(); ++Index) TryStartAutoAction(Index);
     }
     FinishRoundIfSettled();
 }
 
-bool ACombatRoundCoordinator::MoveUnitToward(int32 Index, FVector Destination, float Speed, float StepSeconds)
+bool ACombatRoundCoordinator::MoveUnitToward(int32 Index, FVector Destination, float Speed, float StepSeconds, bool bSteer)
 {
     // A unit being pushed back cannot walk until its slide ends.
     // 밀려나는 유닛은 미끄러짐이 끝날 때까지 걷지 못합니다.
@@ -1423,7 +1424,9 @@ bool ACombatRoundCoordinator::MoveUnitToward(int32 Index, FVector Destination, f
     const FVector Difference = Destination - Current;
     if (Difference.SizeSquared2D() <= 4.f)
     {
-        Unit->SetActorLocation(Destination, false);
+        // The last centimeters of an approach still stop at a body that reached the place first.
+        // 접근 이동의 마지막 몇 cm도 그 자리에 먼저 닿은 몸 앞에서 멈춥니다.
+        Unit->SetActorLocation(bSteer ? Current + LimitStepToBodies(Index, Difference) : Destination, false);
         Unit->SetRoundMovementVelocity(FVector::ZeroVector);
         return true;
     }
@@ -1444,7 +1447,7 @@ bool ACombatRoundCoordinator::MoveUnitToward(int32 Index, FVector Destination, f
     const bool bFinishMove = Passive
         && Passive->bMoving
         && Difference.SizeSquared2D() <= FMath::Square(MaxStep + 2.f);
-    const FVector Delta = bFinishMove ? Difference : Difference.GetClampedToMaxSize(MaxStep);
+    const FVector Delta = LimitStepToBodies(Index, bFinishMove ? Difference : Difference.GetClampedToMaxSize(MaxStep), bSteer ? &Destination : nullptr);
     FHitResult Hit;
     Unit->SetActorLocation(Current + Delta, true, &Hit);
     if (Passive)
@@ -1464,8 +1467,18 @@ bool ACombatRoundCoordinator::MoveUnitToward(int32 Index, FVector Destination, f
             View.Units[Index].LastMovementSeconds = static_cast<float>(SimulationTime);
         }
     }
-    if (!Difference.IsNearlyZero()) Unit->SetActorRotation(Difference.Rotation());
-    if (StepSeconds > 0.f) Unit->SetRoundMovementVelocity((Unit->GetActorLocation() - Current) / StepSeconds);
+    const FVector Moved = Unit->GetActorLocation() - Current;
+    if (bSteer && SimulationTime <= Actions[Index].SteerUntil)
+    {
+        // While going around a body the unit turns toward where it actually moves instead of snapping between the detour and the goal.
+        // 다른 몸을 돌아가는 동안에는 우회 방향과 목적지 사이를 오가며 꺾이지 않도록 실제 이동 방향으로 부드럽게 돕니다.
+        const float Yaw = Unit->GetActorRotation().Yaw;
+        const float MaxTurn = CombatBodySpacing::SteerTurnDegrees * StepSeconds;
+        const float Turn = FMath::FindDeltaAngleDegrees(Yaw, static_cast<float>((Moved.SizeSquared2D() > 0.01 ? Moved : Difference).Rotation().Yaw));
+        Unit->SetActorRotation(FRotator(0.f, Yaw + FMath::Clamp(Turn, -MaxTurn, MaxTurn), 0.f));
+    }
+    else if (!Difference.IsNearlyZero()) Unit->SetActorRotation(Difference.Rotation());
+    if (StepSeconds > 0.f) Unit->SetRoundMovementVelocity(Moved / StepSeconds);
     return FVector::DistSquared2D(Unit->GetActorLocation(), Destination) <= 4.f;
 }
 
@@ -1630,16 +1643,25 @@ void ACombatRoundCoordinator::AdvanceAction(int32 Index, float StepSeconds)
             const double ApproachRange = Skill->Kind == ECombatRoundSkillKind::GroundAttack
                 ? FMath::Sqrt(FMath::Max(0.0, FMath::Square(static_cast<double>(Skill->HitRange)) - FMath::Square(FromTarget.Z))) * 0.7
                 : FMath::Max(20.f, Skill->HitRange * 0.7f);
-            // A moving target entering reach ends approach; never retreat to align with a point behind the attacker.
-            // 이동 중인 목표가 접근 범위에 들어오면 접근을 끝내며 공격자 뒤쪽 지점에 맞추려고 후퇴하지 않습니다.
-            const bool bWithinApproachRange = FromTarget.SizeSquared2D() <= FMath::Square(ApproachRange);
-            const FVector Destination = Action.AimLocation + FromTarget.GetSafeNormal2D() * ApproachRange;
             if (SimulationTime - Action.PhaseStarted > MovementTimeout)
             {
                 FinishAction(Index, true, NSLOCTEXT("CombatRoundCoordinatorText", "M_5CC8DA49", "접근 시간 초과로 불발"));
                 return;
             }
-            if (!bWithinApproachRange && !MoveUnitToward(Index, Destination, CombatRoundRules::AttackMoveSpeed(*Skill, Entry.Speed), StepSeconds)) return;
+            // A moving target entering reach ends approach; never retreat to align with a point behind the attacker.
+            // 이동 중인 목표가 접근 범위에 들어오면 접근을 끝내며 공격자 뒤쪽 지점에 맞추려고 후퇴하지 않습니다.
+            FVector StandPoint = Entry.Unit->GetActorLocation();
+            const EStandChoice Choice = FindStandPoint(Index, bNeedsUnit ? TargetIndex : INDEX_NONE, *Skill, ApproachRange, StandPoint);
+            const float MoveSpeed = CombatRoundRules::AttackMoveSpeed(*Skill, Entry.Speed);
+            if (Choice == EStandChoice::Wait)
+            {
+                // With no room around the target the unit closes in behind the others and waits there.
+                // 대상 둘레에 자리가 없으면 다른 유닛 뒤까지 다가가 그 자리에서 기다립니다.
+                if (FVector::DistSquared2D(StandPoint, Entry.Unit->GetActorLocation()) <= 4.0 || WalkToStandPoint(Index, StandPoint, MoveSpeed, StepSeconds)) HoldForStandPoint(Index);
+                return;
+            }
+            if (Choice == EStandChoice::Walk && !WalkToStandPoint(Index, StandPoint, MoveSpeed, StepSeconds)) return;
+            Action.bHolding = false;
             Action.PhaseStarted = SimulationTime;
             Entry.ActionPhase = ECombatRoundActionPhase::Casting;
             Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "M_86A82DBF", "시전 중");
