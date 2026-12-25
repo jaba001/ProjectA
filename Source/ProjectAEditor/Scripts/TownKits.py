@@ -1,12 +1,20 @@
+import BambooHermitage
 import BazaarOasis
 import CastleKeep
+import CrimsonAbbey
 import DwarfHold
 import FjordHarbor
 import FrostHold
+import GoblinShanty
 import HarvestVillage
+import LagoonStilts
 import LavaForge
+import MoonTemple
 import MushroomHollow
+import OrcWarcamp
+import SaltSanctum
 import SnowOnsen
+import WitchFen
 import WorldTreeGrove
 
 # Towns assembled from pack meshes. Each module supplies half, facade, check_facade, prepare, compose and gateway
@@ -24,4 +32,12 @@ KITS = {
     "Lava": LavaForge,
     "Mushroom": MushroomHollow,
     "DwarfMine": DwarfHold,
+    "Witch": WitchFen,
+    "OrcTribe": OrcWarcamp,
+    "SaltLake": SaltSanctum,
+    "GoblinJunk": GoblinShanty,
+    "WaterCity": LagoonStilts,
+    "Bamboo": BambooHermitage,
+    "Vampire": CrimsonAbbey,
+    "Moonlight": MoonTemple,
 }

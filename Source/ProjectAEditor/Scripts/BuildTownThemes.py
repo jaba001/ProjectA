@@ -293,7 +293,7 @@ class District:
             else:
                 parts, half = fronts.shop(self, slot, *self.shop_style(slot))
                 actors = [part.place(self, location, group) for part in parts]
-            actors.extend(self.t.stall(slot, *offset(fronts.COUNTER_OFFSET, 0), yaw, counter=counter, banner=None, cloth=None, counter_size=counter_size, z=-9, goods_scale=0.9))
+            actors.extend(self.t.stall(slot, *offset(fronts.COUNTER_OFFSET, 0), yaw, counter=counter, banner=None, cloth=None, counter_size=counter_size, z=-9, goods_scale=getattr(self.pack, "GOODS_SCALE", 0.9)))
         person, costume = residents.spawn(self.t, slot + 1, *offset(371, 0), yaw)
         actors.extend([person, *costume])
         if self.pack:

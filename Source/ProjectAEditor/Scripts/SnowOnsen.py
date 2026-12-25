@@ -201,7 +201,7 @@ def prepare():
     pieces.heightfield("OnsenEaveSnow", eave, lambda x, y: 0, snow(), 27, 11, 260)
 
 
-def gateway(d):
+def gateway(d, snow=True):
     # A roofed timber gate stands over the mountain road.
     # 산길 위에 기와를 얹은 목조 문을 세운다.
     b = pieces.Builder(d, (1775, 0, 180), "Waygate")
@@ -212,7 +212,7 @@ def gateway(d):
         gate.put(gate.wood + "Log_Horizontal_Long", s * 62 - 13, 300, 300, (1.3, 1.25, 1.4))
         gate.put(gate.wood + "Log_Horizontal_Short", 110, s * 236 - 13, 262, (1.3, 0.61, 1.3), 90)
         gate.put(gate.wood + "Wall_Wooden_C", -8, s * 236 + (118 if s > 0 else 0), 0, (0.9, 0.98, 1.05))
-    gate.gable(398, 2, 640, 118, 262)
+    gate.gable(398, 2, 640, 118, 262, snow=snow)
     return b.actors
 
 

@@ -28,6 +28,7 @@
 - 황금밀밭 마을(`Town_WheatField`)의 광장은 위 MedievalVillage 메시와 `/Game/Medieval_Environment`·`/Game/NaturePackage`(밀·꽃)·`/Game/Bazaar_Meshingun`(소품), 빙하 마을(`Town_Glacier`)의 광장은 `/Game/InfinityBladeIceLands`의 원본 메시로 조립한다. 두 마을의 지형 텍스처는 `/Game/Medieval_Environment/Real_Landscape`를 쓴다.
 - 온천 마을(`Town_HotSpring`)의 광장은 `/Game/ModularJAP`(가옥·담장·석등)와 `/Game/InfinityBladeIceLands`(바위·소나무·절벽), 피오르 항구(`Town_PirateHarbor`)의 광장은 `/Game/PolyPixel/MedievalDocks`(가옥·부두·배·등대)와 `/Game/NaturePackage`(침엽수)의 원본 메시로 조립한다. 바닥돌·물·지형 텍스처는 `/Game/Medieval_Environment`, 항구의 차양 천과 등은 `/Game/Bazaar_Meshingun`을 쓴다.
 - 용암 마을(`Town_Lava`)의 광장은 `/Game/Medieval_Environment`(성벽·탑·가옥, 검은 자식 재질)와 `/Game/Nanite_Env_Bundle_1`(화산·용암), 드워프 광산(`Town_DwarfMine`)의 광장은 `/Game/Dwarven_city`(가옥·열주·석상·화로), 버섯 마을(`Town_Mushroom`)의 광장은 `/Game/DeepElderCaves`(거대 버섯·암벽·석등·자연 아치)의 원본 메시로 조립한다.
+- 마녀 마을(`Town_Witch`)과 석호 수상마을(`Town_WaterCity`)의 광장은 `/Game/LakeTown`(목조 가옥·차양·잔교, 눈을 끈 자식 재질), 오크 부족(`Town_OrcTribe`)의 광장은 `/Game/ModularLostRuinKit`(석벽·망루·말뚝 울타리), 소금호수(`Town_SaltLake`)의 광장은 `/Game/ModularTemplePlaza`(흰 벽·돔·원형 신전), 고블린 고물상(`Town_GoblinJunk`)의 광장은 `/Game/ShantyTown`(골함석·판자 가옥), 대나무 마을(`Town_Bamboo`)의 광장은 `/Game/ModularJAP`(가옥·담장)·`/Game/Kobo_Nature`(대나무, 녹색 자식 재질)·`/Game/Traditional_Chinese_Style_Park`(석상·향로), 뱀파이어 영지(`Town_Vampire`)의 광장은 `/Game/Abandoned_Cathedral`(성당 문·벽·묘비·종탑), 달빛 석상 유적(`Town_Moonlight`)의 광장은 `/Game/TemplesOfCambodia`(사원 문·탑·석상)의 원본 메시로 조립한다.
 
 ### 외부 팩 사용 현황
 
@@ -79,6 +80,13 @@
 | TokyoStylizedEnvironment | 607 | 2 | 1 | 자기부상열차·환기구 |
 | Medieval_Environment | 3558 | 10 | 6 | Fab · Medieval Castle Modular Vol 1 |
 | Bazaar_Meshingun | 4972 | 5 | 2 | Fab · The Bazaar |
+| LakeTown | 1628 | 9 | 2 | Fab · Lake Town |
+| ModularLostRuinKit | 1344 | 10 | 8 | Fab · Modular Lost Ruins Kit |
+| ModularTemplePlaza | 5288 | 1 | 1 | Fab · Modular Temple Plaza |
+| ShantyTown | 2375 | 3 | 3 | Fab · Shanty Town |
+| TemplesOfCambodia | 7852 | 1 | 1 | Fab · Temples of Cambodia |
+| Abandoned_Cathedral | 7228 | 2 | 1 | Fab · Abandoned Cathedral |
+| Traditional_Chinese_Style_Park | 21234 | 1 | 1 | Fab · Traditional Chinese Style Park |
 | DeepElderCaves | 3009 | 17 | 2 | Fab · Deep Elder Caves |
 | Dwarven_city | 1597 | 4 | 2 | Fab · Dwarven City |
 | Nanite_Env_Bundle_1 | 12416 | 2 | 1 | Fab · Nanite Environment(VolcanicEnvironment) |
