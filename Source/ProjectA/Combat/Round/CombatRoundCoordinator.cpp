@@ -1159,6 +1159,7 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
         if (Skill && bNoRepeat
             && Command.SkillId == LastTownSkill[Index]
             && !Skill->EffectTags.HasTag(ProjectACombatTags::Skill_Town)
+            && !Skill->EffectTags.HasTag(ProjectACombatTags::Skill_Repeatable)
             && !Skill->EffectTags.HasTag(ProjectACombatTags::Skill_AI_Fallback)) return false;
         // A transformed unit has only its claws, and nobody else may use them.
         // 변신한 유닛은 발톱만 쓰며 변신하기 전에는 발톱을 쓸 수 없습니다.
@@ -1181,6 +1182,8 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
         Context.EvadedCasterId = Passives[Index].EvadedCasterId;
         Context.bEvadedProjectile = Passives[Index].bEvadedProjectile;
     }
+    Context.SkillPriority = &Entry.Unit->GetSkillPriority();
+    if (LastTownSkill.IsValidIndex(Index)) Context.PreviousSkill = LastTownSkill[Index];
     if (AutoChoiceMemory.IsValidIndex(Index)) Context.Memory = AutoChoiceMemory[Index];
     if (Entry.Unit->CharacterEquipment && Entry.Unit->CharacterEquipment->HasEquipmentLoadout())
     {
@@ -1207,7 +1210,8 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
             && Passive.Ready(Passive.Motion, SimulationTime)) SupportStep = RunItemPassives::Find(Passive.Motion)->RangeCm;
     }
     bool bWaiting = false;
-    const auto Choose = [&]() { return CombatAIPlanning::ChooseAutoCommand(View, State, Index, Context, IsLegal, bWaiting); };
+    FName OrderedChoice;
+    const auto Choose = [&]() { return CombatAIPlanning::ChooseAutoCommand(View, State, Index, Context, IsLegal, bWaiting, &OrderedChoice); };
     FCombatRoundCommand Command = ChooseTownCommand(Index, Choose, bWaiting, ForcedTarget);
     if (SupportStep > 0.f && !Command.SkillId.IsNone())
     {
@@ -1261,6 +1265,7 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
     if (AutoChoiceMemory.IsValidIndex(Index))
     {
         FCombatAutoChoiceMemory& Memory = AutoChoiceMemory[Index];
+        if (OrderedChoice == Command.SkillId && !Skill->EffectTags.HasTag(ProjectACombatTags::Skill_Town_Claw)) Memory.LastPrioritySkill = OrderedChoice;
         const bool bAttack = !Skill->EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Heal) && !Skill->EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Shield);
         Memory.PursuitTargetId = bAttack && Memory.PursuitTargetId != Command.TargetUnitId ? Command.TargetUnitId : INDEX_NONE;
         if (bAttack) Memory.RevengeTargetId = INDEX_NONE;

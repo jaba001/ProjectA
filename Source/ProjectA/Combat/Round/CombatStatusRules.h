@@ -43,6 +43,10 @@ namespace CombatStatusRules
     // 장비가 수치를 주고 스킬이 배율을 곱할 수 있는 상태입니다. 냉각은 민첩에 묶이고 스턴은 수치가 없어 스킬 고정 효과로 둡니다.
     PROJECTA_API TConstArrayView<FGameplayTag> EquipmentStatuses();
     PROJECTA_API bool IsValidEntry(const FCombatStatusEntry& Entry);
+    PROJECTA_API int32 CountAilments(const TArray<FCombatStatusEntry>& Entries);
+    PROJECTA_API bool CanShatter(const TArray<FCombatStatusEntry>& Entries);
+    PROJECTA_API bool ConsumeShatter(TArray<FCombatStatusEntry>& Entries);
+    PROJECTA_API bool RestoreShatterMark(TArray<FCombatStatusEntry>& Entries);
     PROJECTA_API int32 GetValue(const TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status);
     PROJECTA_API bool Has(const TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status);
     PROJECTA_API void Remove(TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status);

@@ -17,6 +17,10 @@
 		{ "name": "SkillName", "type": "TextBlock", "parent": "SkillHeading", "horizontalAlignment": "Fill", "autoWrapText": true, "fontSize": 19, "bind": true },
 		{ "name": "SkillSource", "type": "TextBlock", "parent": "SkillHeading", "horizontalAlignment": "Fill", "autoWrapText": true, "fontSize": 14, "color": [0.61,0.8,0.75,1], "bind": true, "padding": [0,2,0,0] },
 		{ "name": "SkillValues", "type": "ProjectATextBlock", "parent": "SkillContent", "horizontalAlignment": "Fill", "autoWrapText": true, "fontSize": 16, "color": [1,0.87,0.6,1], "bind": true },
-		{ "name": "SkillCondition", "type": "ProjectATextBlock", "parent": "SkillContent", "horizontalAlignment": "Fill", "autoWrapText": true, "fontSize": 15, "bind": true, "padding": [0,6,0,0] }
+		{ "name": "SkillCondition", "type": "ProjectATextBlock", "parent": "SkillContent", "horizontalAlignment": "Fill", "autoWrapText": true, "fontSize": 15, "bind": true, "padding": [0,6,0,0] },
+		{ "name": "Button_SkillUp", "type": "Button", "parent": "SkillHeader", "horizontalAlignment": "Fill", "verticalAlignment": "Center", "sizeRule": "Auto", "padding": [4, 0, 0, 0], "bind": true },
+		{ "name": "SkillUpLabel", "type": "TextBlock", "parent": "Button_SkillUp", "fontSize": 15, "padding": [9, 7, 9, 7], "text": "위" },
+		{ "name": "Button_SkillDown", "type": "Button", "parent": "SkillHeader", "horizontalAlignment": "Fill", "verticalAlignment": "Center", "sizeRule": "Auto", "padding": [4, 0, 0, 0], "bind": true },
+		{ "name": "SkillDownLabel", "type": "TextBlock", "parent": "Button_SkillDown", "fontSize": 15, "padding": [9, 7, 9, 7], "text": "아래" }
 	]
 }

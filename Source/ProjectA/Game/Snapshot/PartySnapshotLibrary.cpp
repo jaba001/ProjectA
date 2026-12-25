@@ -133,6 +133,11 @@ bool UPartySnapshotLibrary::ValidateSnapshot(const FPartySnapshot& Snapshot, FTe
             OutError = NSLOCTEXT("PartySnapshot", "ActionStatsMP", "파티원의 MP가 허용 범위를 벗어났습니다.");
             return false;
         }
+        if (!Member.SkillPriority.IsValid())
+        {
+            OutError = FText::FromString(TEXT("파티원의 스킬 우선순위가 올바르지 않습니다."));
+            return false;
+        }
         if (!UnitDataRules::IsValidSkillCount(Member.SkillIds.Num(), true) || !HasUniqueIdentifiers(Member.SkillIds))
         {
             OutError = NSLOCTEXT("PartySnapshot", "Skills", "파티원은 중복 없는 스킬 식별자를 한 개 이상 가져야 합니다.");

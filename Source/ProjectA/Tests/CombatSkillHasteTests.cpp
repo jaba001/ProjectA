@@ -4,7 +4,11 @@
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Combat/Round/CombatAIPlanning.h"
+#include "Combat/Round/CombatItemPassives.h"
+#include "Combat/Round/CombatPlanValidator.h"
 #include "Combat/Round/CombatRoundCoordinator.h"
+#include "Combat/Round/CombatSkillVariants.h"
 #include "Combat/Round/CombatStatusRules.h"
 #include "Combat/Round/CombatStatusSettings.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -12,6 +16,9 @@
 #include "GAS/Attribute/AS_Unit.h"
 #include "GAS/CombatGameplayTags.h"
 #include "Game/Run/RunItemPassives.h"
+#include "Game/Run/RunEquipmentCatalog.h"
+#include "Game/Run/RunEquipmentTypes.h"
+#include "Game/Run/RunWeaponActives.h"
 #include "Tests/ProjectATestWorld.h"
 #include "Unit/UnitBase.h"
 #include <limits>
@@ -136,7 +143,8 @@ bool FCombatSkillHasteChargeTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("최소 속도의 다섯 틱은 5 충전"), Gathered(), 85.f);
     TestEqual(TEXT("먼저 건 냉각 4만 1초 뒤 풀림"), CombatStatusRules::GetValue(Hero.Statuses, ProjectACombatTags::Status_Chilled), 20);
     AdvanceTo(2.0);
-    TestTrue(TEXT("냉각이 끝나면 속도가 바로 돌아옴"), Hero.Statuses.IsEmpty() && Hero.Speed == 10.f);
+    TestTrue(TEXT("냉각이 끝나면 표식만 남고 속도가 바로 돌아옴"), CombatStatusRules::CountAilments(Hero.Statuses) == 0 && Hero.Speed == 10.f);
+    TestTrue(TEXT("파쇄 표식의 GAS 태그 유지"), Hero.Unit->GetAbilitySystemComponent()->HasMatchingGameplayTag(ProjectACombatTags::Mark_Shatter));
     TestEqual(TEXT("최소 속도 네 틱과 돌아온 속도 한 틱"), Gathered(), 99.f);
     TestEqual(TEXT("돌아온 속도로 남은 21은 세 틱"), Remaining(0), 0.3f, 0.0001f);
     AdvanceTo(2.2);
@@ -163,6 +171,137 @@ bool FCombatSkillHasteChargeTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("시계의 −1초는 게이지 −100"), Gauge(0), 20.f, 0.001f);
     Skill.CooldownSeconds = 1.f;
     TestEqual(TEXT("시계의 −1초 뒤에도 최소 게이지 10"), Gauge(0), 10.f, 0.001f);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatShatterImpactTest, "ProjectA.Combat.Shatter.Impact", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatShatterImpactTest::RunTest(const FString& Parameters)
+{
+    using namespace ProjectACombatTags;
+    ProjectATests::FTestWorld World = ProjectATests::CreateWorld();
+    if (!TestNotNull(TEXT("파쇄 판정용 월드"), World.Get())) return false;
+    FCombatRoundView View;
+    View.Units.SetNum(3);
+    for (int32 Index = 0; Index < View.Units.Num(); ++Index)
+    {
+        FCombatRoundUnitView& Entry = View.Units[Index];
+        Entry.UnitId = Index + 1;
+        Entry.HP = 100.f;
+        Entry.bEnemy = Index != 0;
+        Entry.Unit = CombatSkillHasteTests::SpawnUnit(World.Get(), Entry.bEnemy, 10.f, FVector(150.f * Index, 0.f, 100.f));
+        if (!TestNotNull(TEXT("파쇄 판정용 유닛"), Entry.Unit.Get())) return false;
+        Entry.Unit->UnitIndex = Entry.UnitId;
+    }
+    FCombatRoundUnitView& Caster = View.Units[0];
+    FCombatRoundUnitView& Primary = View.Units[1];
+    FCombatRoundUnitView& Nearby = View.Units[2];
+    FRunEquipmentVisual Staff;
+    TSet<FSoftObjectPath> Replaced;
+    TArray<FCombatRoundSkill> Skills;
+    FText Error;
+    if (!TestTrue(TEXT("유리 겨울 장비 태그"), RunWeaponActives::AppendTags(TEXT("Common_Staff_Rime"), Staff.ItemTags))) return false;
+    if (!TestTrue(TEXT("유리 겨울 액티브"), RunWeaponActives::Append({Staff}, Caster, Skills, Replaced, Error))) return false;
+    const FCombatRoundSkill* Skill = CombatSkillVariants::Find(Skills, TEXT("Skill.Active.Shatter"), Caster.UnitId);
+    if (!TestNotNull(TEXT("서리 파쇄"), Skill)) return false;
+    const CombatStatusRules::FTuning Tuning;
+    TArray<CombatStatusRules::FChillStack> Stacks;
+    CombatStatusRules::AddValueStatus(Primary.Statuses, Status_Chilled, 2, Tuning);
+    TestFalse(TEXT("냉각 2는 파쇄 불가"), RunWeaponActives::MeetsTargetRule(View, 0, 1, *Skill));
+    CombatStatusRules::AddValueStatus(Primary.Statuses, Status_Chilled, 1, Tuning);
+    CombatStatusRules::AddValueStatus(Primary.Statuses, Status_Chilled, 1, Tuning);
+    TestEqual(TEXT("여러 번 걸어도 냉각과 표식 한 개씩"), Primary.Statuses.Num(), 2);
+    CombatStatusRules::AdvanceChill(Primary.Statuses, Stacks, 0.0, 1.0);
+    CombatStatusRules::AdvanceChill(Primary.Statuses, Stacks, 1.0, 1.0);
+    CombatStatusRules::SyncOwnedTags(Primary.Unit, Primary.Statuses);
+    TestTrue(TEXT("감속이 풀린 표적으로 파쇄 시작 가능"), RunWeaponActives::MeetsTargetRule(View, 0, 1, *Skill));
+    CombatStatusRules::AddValueStatus(Nearby.Statuses, Status_Chilled, 3, Tuning);
+    CombatStatusRules::Remove(Nearby.Statuses, Status_Chilled);
+    CombatStatusRules::AddValueStatus(Nearby.Statuses, Status_Chilled, 2, Tuning);
+    const auto Impact = [&](FCombatRoundUnitView& Target)
+    {
+        FCombatRoundSkill Hit = *Skill;
+        Hit.Power = 100.f * Skill->Variant.PowerScale;
+        RunWeaponActives::PrepareHit(View, Caster.Unit, Target, Hit);
+        RunWeaponActives::AfterHit(View, Caster.Unit, Target, Hit);
+        return Hit.Power;
+    };
+    TestEqual(TEXT("먼저 적중한 파쇄는 강화 위력"), Impact(Primary), 135.f, 0.001f);
+    TestFalse(TEXT("소모한 표식은 GAS에서도 해제"), Primary.Unit->GetAbilitySystemComponent()->HasMatchingGameplayTag(Mark_Shatter));
+    TestFalse(TEXT("표식 소모 후 같은 대상 재선택 불가"), RunWeaponActives::MeetsTargetRule(View, 0, 1, *Skill));
+    TestEqual(TEXT("뒤늦게 적중한 파쇄는 기본 위력"), Impact(Primary), 75.f, 0.001f);
+    TestEqual(TEXT("주변 적은 자기 표식으로 별도 강화"), Impact(Nearby), 135.f, 0.001f);
+    TestTrue(TEXT("남은 냉각이 3 미만이어도 표식과 함께 소모"), Nearby.Statuses.IsEmpty());
+    CombatStatusRules::AddValueStatus(Nearby.Statuses, Status_Chilled, 2, Tuning);
+    TestEqual(TEXT("표식 없는 주변 적은 기본 위력"), Impact(Nearby), 75.f, 0.001f);
+    TestEqual(TEXT("표식이 없는 적의 냉각은 유지"), CombatStatusRules::GetValue(Nearby.Statuses, Status_Chilled), 2);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkillPriorityPoisonTest, "ProjectA.Combat.AI.PriorityPoison", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSkillPriorityPoisonTest::RunTest(const FString& Parameters)
+{
+    ProjectATests::FTestWorld World = ProjectATests::CreateWorld();
+    if (!TestNotNull(TEXT("쌍수 연계 월드"), World.Get())) return false;
+    FCombatRoundView View;
+    View.Units.SetNum(2);
+    CombatPlanValidation::FState State;
+    for (int32 Index = 0; Index < 2; ++Index)
+    {
+        FCombatRoundUnitView& Entry = View.Units[Index];
+        Entry.UnitId = Index + 1;
+        Entry.HP = 100.f;
+        Entry.bEnemy = Index != 0;
+        Entry.Unit = CombatSkillHasteTests::SpawnUnit(World.Get(), Entry.bEnemy, 10.f, FVector(120.f * Index, 0.f, 100.f));
+        if (!TestNotNull(TEXT("쌍수 연계 유닛"), Entry.Unit.Get())) return false;
+        Entry.Unit->UnitIndex = Entry.UnitId;
+        CombatPlanValidation::FUnit& Unit = State.Units.AddDefaulted_GetRef();
+        Unit.UnitId = Entry.UnitId;
+        Unit.bAlive = true;
+        Unit.bEnemy = Entry.bEnemy;
+        Unit.Location = Entry.Unit->GetActorLocation();
+    }
+    FRunEquipmentVisual Main, Off;
+    Main.SlotTag = URunEquipmentCatalog::GetWeaponSlot(0);
+    Off.SlotTag = URunEquipmentCatalog::GetWeaponSlot(1);
+    Main.ItemTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Dagger")));
+    Off.ItemTags = Main.ItemTags;
+    if (!RunWeaponActives::AppendTags(TEXT("Common_Dagger_Lancet"), Main.ItemTags) || !RunWeaponActives::AppendTags(TEXT("Common_Dagger_Open"), Off.ItemTags)) return false;
+    FCombatRoundUnitView& Source = View.Units[0];
+    FCombatRoundUnitView& Target = View.Units[1];
+    TSet<FSoftObjectPath> Replaced;
+    FText Error;
+    if (!TestTrue(TEXT("붉은 수술칼과 바늘날"), RunWeaponActives::Append({Main, Off}, Source, State.Skills, Replaced, Error))) return false;
+    State.Units[0].SkillIds = Source.SkillIds;
+    State.Units[0].MP = 5;
+    FRunSkillPriority Setting;
+    Setting.Mode = ERunSkillMode::Priority;
+    Setting.Order = {TEXT("Skill.Active.Extract"), TEXT("Skill.Active.Cut"), TEXT("Skill.Active.Twin")};
+    FCombatAutoChoiceContext Context;
+    Context.SkillPriority = &Setting;
+    const auto Legal = [&](const FCombatRoundCommand& Command)
+    {
+        const FCombatRoundSkill* Skill = CombatSkillVariants::Find(State.Skills, Command.SkillId, Source.UnitId);
+        return Skill && Command.TargetUnitId == Target.UnitId
+            && Skill->MPCost <= State.Units[0].MP
+            && RunWeaponActives::MeetsTargetRule(View, 0, 1, *Skill);
+    };
+    bool bWaiting = false;
+    const auto Choose = [&]() { return CombatAIPlanning::ChooseAutoCommand(View, State, 0, Context, Legal, bWaiting).SkillId; };
+    if (!TestEqual(TEXT("중독이 없으면 핏줄 긋기부터 선택"), Choose(), Setting.Order[1])) return false;
+    FCombatRoundSkill Hit = *CombatSkillVariants::Find(State.Skills, Setting.Order[1], Source.UnitId);
+    FGameplayTagContainer Gloves;
+    RunItemPassives::AppendTags(TEXT("Common_Hands_Miasma"), Gloves);
+    CombatItemPassives::FState Gear;
+    Gear.Equip(Gloves);
+    CombatItemPassives::ConvertBaseStatuses(Gear, Hit);
+    const CombatStatusRules::FTuning Tuning;
+    for (const auto& Status : Hit.StatusApplications) CombatStatusRules::AddValueStatus(Target.Statuses, Status.Status, Status.Value, Tuning);
+    TestEqual(TEXT("바늘장갑은 기본 출혈을 중독 2로 전환"), CombatStatusRules::GetValue(Target.Statuses, ProjectACombatTags::Status_Poisoned), 2);
+    TestEqual(TEXT("중독 2에서 독 뽑기 우선"), Choose(), Setting.Order[0]);
+    State.Units[0].MP = 0;
+    TestEqual(TEXT("MP가 없으면 이중타격"), Choose(), Setting.Order[2]);
     return true;
 }
 

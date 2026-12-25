@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Combat/Round/CombatRoundTypes.h"
+#include "Game/Run/RunSkillPriority.h"
 
 namespace CombatPlanValidation
 {
@@ -12,6 +13,7 @@ namespace CombatPlanValidation
 // 전투 중 판단 기록은 충전 대기에 유지하고 실제 시전에만 갱신합니다.
 struct FCombatAutoChoiceMemory
 {
+    FName LastPrioritySkill;
     int32 PursuitTargetId = INDEX_NONE;
     int32 RevengeTargetId = INDEX_NONE;
     bool bAllyLost = false;
@@ -34,6 +36,8 @@ struct FCombatAutoChoiceContext
     // View 유닛이 지금 행동할 수 없는지(스턴) 여부입니다.
     TFunction<bool(int32 ViewIndex)> IsDisabled;
     FCombatAutoChoiceMemory Memory;
+    const FRunSkillPriority* SkillPriority = nullptr;
+    FName PreviousSkill;
     int32 EvadedCasterId = INDEX_NONE;
     bool bEvadedProjectile = false;
 };
@@ -47,7 +51,8 @@ namespace CombatAIPlanning
     // Returns an idle command (SkillId none) while waiting; bOutWaiting tells a charge wait from having no usable skill.
     // 모든 스킬이 동시에 충전되고 사용하면 전부 0이 됩니다. 가장 강한 스킬을 기다리되 상황에 따라서만 끊습니다.
     // 기다리는 동안 SkillId가 없는 명령을 돌려주며 bOutWaiting으로 충전 대기와 사용할 스킬 없음을 구분합니다.
-    PROJECTA_API FCombatRoundCommand ChooseAutoCommand(const FCombatRoundView& View, const CombatPlanValidation::FState& State, int32 UnitIndex, const FCombatAutoChoiceContext& Context, TFunctionRef<bool(const FCombatRoundCommand&)> IsLegal, bool& bOutWaiting);
+    PROJECTA_API FCombatRoundCommand ChooseAutoCommand(const FCombatRoundView& View, const CombatPlanValidation::FState& State, int32 UnitIndex, const FCombatAutoChoiceContext& Context,
+        TFunctionRef<bool(const FCombatRoundCommand&)> IsLegal, bool& bOutWaiting, FName* OrderedChoice = nullptr);
     PROJECTA_API int32 FindNearestEnemy(const FCombatRoundView& View, int32 SourceIndex, TFunctionRef<bool(const FCombatRoundUnitView&)> IsAllowed);
     PROJECTA_API FCombatRoundCommand ChooseCommand(const FCombatRoundView& View, const CombatPlanValidation::FState& State, int32 UnitIndex, TFunctionRef<bool(const FCombatRoundCommand&)> IsAllowed);
 }

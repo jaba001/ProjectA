@@ -14,6 +14,7 @@ class UPartyDefinitionDataAsset;
 class UEncounterDefinitionDataAsset;
 class URunStateSubsystem;
 struct FRunEquipmentCommand;
+struct FRunSkillCommand;
 struct FRunBagItemCommand;
 struct FRunTownServiceCommand;
 struct FRunTownEncounterCommand;
@@ -44,6 +45,7 @@ public:
     bool ReturnToTown();
     bool PurchaseShopOffer(const FRunAccountId& BuyerAccountId, FGuid CharacterId, FName OfferId, FText& OutError, int32 ExpectedShopRevision = INDEX_NONE);
     bool ChangeEquipment(const FRunAccountId& AccountId, const FRunEquipmentCommand& Command, FText& OutError);
+    bool ChangeSkillPriority(const FRunAccountId& AccountId, const FRunSkillCommand& Command, FText& OutError);
     bool UsePotion(const FRunAccountId& AccountId, FGuid CharacterId, FName PotionId, FText& OutError, int32 ExpectedRevision);
     bool SellItem(const FRunAccountId& AccountId, const FRunItemSaleCommand& Command, FText& OutError);
     bool ChangeBagItem(const FRunAccountId& AccountId, const FRunBagItemCommand& Command, TArray<FRunBagItemNotice>& OutNotices, FText& OutError);

@@ -295,6 +295,15 @@ bool URunStateSubsystem::ChangeEquipment(const FRunAccountId& AccountId, const F
     return CommitSaveCandidate(Save.Get(), OutError);
 }
 
+bool URunStateSubsystem::ChangeSkillPriority(const FRunAccountId& AccountId, const FRunSkillCommand& Command, FText& OutError)
+{
+    if (!CanChangeEquipment(AccountId, Command.CharacterId, OutError)) return false;
+    TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
+    FRunPartyMember* Member = Save->Party.FindByPredicate([&Command](const FRunPartyMember& Entry) { return Entry.CharacterId == Command.CharacterId; });
+    if (!Member || !RunSkillPriority::Apply(*Member, Command, OutError)) return false;
+    return CommitSaveCandidate(Save.Get(), OutError);
+}
+
 bool URunStateSubsystem::ChangeBagItem(const FRunAccountId& AccountId, const FRunBagItemCommand& Command, TArray<FRunBagItemNotice>& OutNotices, FText& OutError)
 {
     OutNotices.Reset();

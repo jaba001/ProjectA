@@ -285,6 +285,9 @@ namespace CombatItemPassives
     void FocusBolt(const FState& State, FCombatRoundSkill& Skill);
     void Add(TArray<FCombatStatusApplication>& Statuses, FGameplayTag Status, int32 Value);
     void Add(FCombatRoundSkill& Skill, FGameplayTag Status, int32 Value);
+    // Preview the same single conversion as a first contact, before item hit effects are added.
+    // 장비 적중 효과를 더하기 전의 첫 적중과 같은 단일 전환을 미리 계산합니다.
+    void ConvertBaseStatuses(const FState& Owner, FCombatRoundSkill& Skill);
     void Remove(FCombatRoundUnitView& Target, FGameplayTag Status);
     // Apply the applier's status bonuses and the receiver's status protection to every status the skill carries.
     // 스킬에 담긴 모든 상태에 부여자의 추가량과 받는 쪽의 상태 방어를 적용합니다.

@@ -469,15 +469,29 @@ bool AGameplayPlayerController::CanChangeEquipment(const FGameplayViewState& Vie
     });
 }
 
-void AGameplayPlayerController::RequestChangeEquipment(const FRunEquipmentCommand& Command)
+void AGameplayPlayerController::RequestLoadoutChange(FGuid CharacterId, TFunctionRef<void()> Execute, TFunctionRef<void()> Send)
 {
-    if (!IsLocalController() || IsShopPurchasePending() || bEncounterPresentationTransition || !Command.CharacterId.IsValid() || Command.ItemIndex < 0) return;
+    if (!IsLocalController()
+        || IsShopPurchasePending()
+        || bEncounterPresentationTransition
+        || !CharacterId.IsValid()) return;
     EquipmentMessage = FText::GetEmpty();
     ItemSaleMessage = FText::GetEmpty();
-    PendingEquipmentCharacterId = Command.CharacterId;
+    PendingEquipmentCharacterId = CharacterId;
     PendingEquipmentRevision = INDEX_NONE;
     bEquipmentChangePending = true;
-    DispatchRunRequest([&]() { ExecuteEquipmentChange(Command); }, [&]() { ServerChangeEquipment(Command); });
+    DispatchRunRequest(Execute, Send);
+}
+
+void AGameplayPlayerController::RequestChangeEquipment(const FRunEquipmentCommand& Command)
+{
+    if (Command.ItemIndex < 0) return;
+    RequestLoadoutChange(Command.CharacterId, [&]() { ExecuteEquipmentChange(Command); }, [&]() { ServerChangeEquipment(Command); });
+}
+
+void AGameplayPlayerController::RequestSkillPriority(const FRunSkillCommand& Command)
+{
+    RequestLoadoutChange(Command.CharacterId, [&]() { ExecuteSkillPriority(Command); }, [&]() { ServerSkillPriority(Command); });
 }
 
 void AGameplayPlayerController::ServerChangeEquipment_Implementation(const FRunEquipmentCommand& Command)
@@ -485,26 +499,47 @@ void AGameplayPlayerController::ServerChangeEquipment_Implementation(const FRunE
     ExecuteEquipmentChange(Command);
 }
 
+void AGameplayPlayerController::ServerSkillPriority_Implementation(const FRunSkillCommand& Command)
+{
+    ExecuteSkillPriority(Command);
+}
+
 void AGameplayPlayerController::ExecuteEquipmentChange(const FRunEquipmentCommand& Command)
+{
+    ExecuteLoadoutChange(Command.CharacterId, FText::FromString(TEXT("장비 구성을 저장했습니다.")), [&Command](AEncounterManager& Manager, const FRunAccountId& Account, FText& Error)
+    {
+        return Manager.ChangeEquipment(Account, Command, Error);
+    });
+}
+
+void AGameplayPlayerController::ExecuteSkillPriority(const FRunSkillCommand& Command)
+{
+    ExecuteLoadoutChange(Command.CharacterId, FText::FromString(TEXT("스킬 우선순위를 저장했습니다.")), [&Command](AEncounterManager& Manager, const FRunAccountId& Account, FText& Error)
+    {
+        return Manager.ChangeSkillPriority(Account, Command, Error);
+    });
+}
+
+void AGameplayPlayerController::ExecuteLoadoutChange(FGuid CharacterId, const FText& Success, TFunctionRef<bool(AEncounterManager&, const FRunAccountId&, FText&)> Apply)
 {
     if (!HasAuthority()) return;
     if (IsDevelopmentLobbyBlockingRunCommands())
     {
-        ClientReceiveEquipmentResult(Command.CharacterId, false, NSLOCTEXT("RunEquipment", "Disconnected", "협동 참가자의 연결 상태를 확인해 주세요."), INDEX_NONE);
+        ClientReceiveEquipmentResult(CharacterId, false, NSLOCTEXT("RunEquipment", "Disconnected", "협동 참가자의 연결 상태를 확인해 주세요."), INDEX_NONE);
         return;
     }
-    FText Error = NSLOCTEXT("RunEquipment", "UnboundOwner", "현재 연결에 배정된 캐릭터의 장비만 변경할 수 있습니다.");
+    FText Error = NSLOCTEXT("RunEquipment", "UnboundOwner", "현재 연결에 배정된 캐릭터의 구성만 변경할 수 있습니다.");
     const AGameplayGameModeBase* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<AGameplayGameModeBase>() : nullptr;
     FRunAccountId AccountId;
     bool bSucceeded = false;
     if (Mode && Mode->ResolveRunParticipant(this, AccountId))
     {
-        if (AEncounterManager* Manager = Mode->GetEncounterManager()) bSucceeded = Manager->ChangeEquipment(AccountId, Command, Error);
+        if (AEncounterManager* Manager = Mode->GetEncounterManager()) bSucceeded = Apply(*Manager, AccountId, Error);
     }
     const URunStateSubsystem* CurrentRun = GetGameInstance() ? GetGameInstance()->GetSubsystem<URunStateSubsystem>() : nullptr;
-    const FRunPartyMember* Member = CurrentRun ? CurrentRun->GetPartyMembers().FindByPredicate([&Command](const FRunPartyMember& Entry) { return Entry.CharacterId == Command.CharacterId; }) : nullptr;
-    if (bSucceeded) Error = NSLOCTEXT("RunEquipment", "Changed", "장비 구성을 저장했습니다.");
-    ClientReceiveEquipmentResult(Command.CharacterId, bSucceeded, Error, bSucceeded && Member ? Member->Equipment.Revision : INDEX_NONE);
+    const FRunPartyMember* Member = CurrentRun ? CurrentRun->GetPartyMembers().FindByPredicate([CharacterId](const FRunPartyMember& Entry) { return Entry.CharacterId == CharacterId; }) : nullptr;
+    if (bSucceeded) Error = Success;
+    ClientReceiveEquipmentResult(CharacterId, bSucceeded, Error, bSucceeded && Member ? Member->Equipment.Revision : INDEX_NONE);
 }
 
 void AGameplayPlayerController::ClientReceiveEquipmentResult_Implementation(FGuid CharacterId, bool bSucceeded, const FText& Message, int32 ConfirmedRevision)
@@ -540,6 +575,7 @@ FGameplayViewState AGameplayPlayerController::GetCurrentViewState() const
     LocalMember->Items = PrivateInventory.Items;
     LocalMember->Skills = PrivateInventory.Skills;
     LocalMember->InnateSkills = PrivateInventory.InnateSkills;
+    LocalMember->SkillPriority = PrivateInventory.SkillPriority;
     LocalMember->Consumables = PrivateInventory.Consumables;
     LocalMember->Potions = PrivateInventory.Potions;
     if (PrivatePortrait.CharacterId == LocalMember->CharacterId) View.SnapshotPartyPortraits.Add(PrivatePortrait);

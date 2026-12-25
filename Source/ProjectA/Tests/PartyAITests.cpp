@@ -323,6 +323,29 @@ bool FMonsterMagicPriorityTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkillPriorityOrderTest, "ProjectA.Combat.AI.SkillPriorityOrder", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSkillPriorityOrderTest::RunTest(const FString& Parameters)
+{
+    FRunSkillPriority Setting;
+    FRunSkillCommand Command;
+    Command.Mode = ERunSkillMode::Priority;
+    const TArray<FName> First = {TEXT("Extract"), TEXT("Cut"), TEXT("Twin")};
+    TestTrue(TEXT("현재 순서를 기억한다"), Setting.Apply(Command, First));
+    const TArray<FName> Changed = {TEXT("Twin"), TEXT("Extract"), TEXT("Strike")};
+    const TArray<FName> Visible = {TEXT("Extract"), TEXT("Twin"), TEXT("Strike")};
+    TestTrue(TEXT("빠진 스킬은 숨기고 새 스킬은 아래에 붙인다"), Setting.Arrange(Changed) == Visible);
+    Command.Source = TEXT("Strike");
+    Command.Destination = TEXT("Extract");
+    TestTrue(TEXT("마지막 행을 처음으로 옮긴다"), Setting.Apply(Command, Changed));
+    const TArray<FName> Restored = {TEXT("Strike"), TEXT("Cut"), TEXT("Extract"), TEXT("Twin")};
+    TestTrue(TEXT("다시 장착하면 이전 위치를 복원한다"), Setting.Order == Restored);
+    Command.Source = TEXT("Cut");
+    TestFalse(TEXT("숨겨진 스킬은 이동할 수 없다"), Setting.Apply(Command, Changed));
+    TestTrue(TEXT("거절된 요청은 순서를 바꾸지 않는다"), Setting.Order == Restored);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPartyAIChargeChoiceTest, "ProjectA.Combat.AI.ChargeWaitsForStrongestAndProtectsAllies", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FPartyAIChargeChoiceTest::RunTest(const FString& Parameters)
@@ -379,6 +402,7 @@ bool FPartyAIChargeChoiceTest::RunTest(const FString& Parameters)
     Context.LastAttacker = [&LastAttacker](int32 ViewIndex) { return ViewIndex == 0 ? LastAttacker : INDEX_NONE; };
     Context.IsDisabled = [](int32) { return false; };
     bool bWaiting = false;
+    FName OrderedChoice;
     int32 LegalCalls = 0;
     const auto Choose = [&]()
     {
@@ -388,7 +412,7 @@ bool FPartyAIChargeChoiceTest::RunTest(const FString& Parameters)
             const FCombatRoundSkill* Skill = CombatPlanValidation::FindSkill(State, Command.SkillId);
             FText Error;
             return Skill && CombatSkillExecution::CanUseSkill(Fixture.First, *Skill) && CombatPlanValidation::ValidateCommand(State, Command, Error);
-        }, bWaiting);
+        }, bWaiting, &OrderedChoice);
     };
     FCombatRoundCommand Command = Choose();
     TestTrue(TEXT("A charged quick skill is held while the stronger skill charges"), Command.SkillId.IsNone() && bWaiting);
@@ -435,6 +459,41 @@ bool FPartyAIChargeChoiceTest::RunTest(const FString& Parameters)
     State.Skills[2].EffectTags.AddTag(ProjectACombatTags::Skill_Effect_Heal);
     Context.Rules = {RunItemAiTags::SkillHighestDamage};
     TestEqual(TEXT("HighestDamage prefers the highest power over the longest charge"), Choose().SkillId, FName(TEXT("Quick")));
+    State.Skills[0].EffectTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Cut")));
+    Context.PreviousSkill = TEXT("Quick");
+    TestEqual(TEXT("자동에서만 직전 전용기 다음에 다른 공격을 우선한다"), Choose().SkillId, FName(TEXT("Heavy")));
+    Context.PreviousSkill = NAME_None;
+    State.Skills[0].EffectTags.RemoveTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Cut")));
+    State.Skills[0].Variant.PowerScale = 0.1f;
+    TestEqual(TEXT("자동 최고 위력은 장비 스킬의 실제 배율을 반영한다"), Choose().SkillId, FName(TEXT("Heavy")));
+    State.Skills[0].Variant.PowerScale = 1.f;
+    FRunSkillPriority Setting;
+    Setting.Mode = ERunSkillMode::Priority;
+    Setting.Order = {TEXT("Missing"), TEXT("Heavy"), TEXT("Quick"), TEXT("Heal")};
+    Context.SkillPriority = &Setting;
+    Context.Rules.Add(RunItemAiTags::SortFarthest);
+    Command = Choose();
+    TestEqual(TEXT("지정 순서가 투구의 최고 위력 선호보다 우선한다"), Command.SkillId, FName(TEXT("Heavy")));
+    TestEqual(TEXT("투구의 먼 대상 선택은 유지한다"), Command.TargetUnitId, 4);
+    TestEqual(TEXT("실제 공격을 선택한 경우만 다음 순번 후보가 생긴다"), OrderedChoice, Command.SkillId);
+    Context.Memory.LastPrioritySkill = OrderedChoice;
+    TestEqual(TEXT("지정은 직전 스킬을 반복할 수 있다"), Choose().SkillId, FName(TEXT("Heavy")));
+    Setting.Mode = ERunSkillMode::Cycle;
+    TestEqual(TEXT("순환은 직전 공격 다음부터 찾는다"), Choose().SkillId, FName(TEXT("Quick")));
+    Context.Memory.LastPrioritySkill = TEXT("Quick");
+    Remaining[TEXT("Heavy")] = 1.0;
+    TestTrue(TEXT("순환 중 느린 전용기만 충전이 부족하면 기다린다"), Choose().SkillId.IsNone() && bWaiting && OrderedChoice.IsNone());
+    State.Skills[1].MPCost = 6;
+    TestEqual(TEXT("MP 부족 스킬을 건너뛰고 한 바퀴 안에서 선택한다"), Choose().SkillId, FName(TEXT("Quick")));
+    State.Skills[1].MPCost = 0;
+    Fixture.Second->GetAttributeSet()->InitHP(40.f);
+    TestTrue(TEXT("회복이 먼저 끼어들어도 공격 순번은 그대로다"), Choose().SkillId == TEXT("Heal") && OrderedChoice.IsNone());
+    Fixture.Second->GetAttributeSet()->InitHP(100.f);
+    Remaining[TEXT("Heavy")] = 0.0;
+    TestEqual(TEXT("위기 해소 뒤 기다리던 공격을 선택한다"), Choose().SkillId, FName(TEXT("Heavy")));
+    Context.Memory.LastPrioritySkill = NAME_None;
+    Context.SkillPriority = nullptr;
+
     // Target lines: the last attacker beats the nearest enemy, and a filter with no match falls through to the sort.
     // 대상 줄: 마지막 공격자가 가장 가까운 적보다 우선하며 맞는 적이 없는 조건은 정렬로 넘어갑니다.
     Context.Rules = {RunItemAiTags::FilterLastAttacker};

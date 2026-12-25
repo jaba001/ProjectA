@@ -14,6 +14,7 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Controller/GameplayPlayerController.h"
 #include "Game/Run/RunEquipmentCatalog.h"
+#include "Game/Run/RunSkillDependencies.h"
 #include "InputCoreTypes.h"
 #include "UI/Gameplay/EquipmentDragDropOperation.h"
 #include "UI/Gameplay/RunItemPresentation.h"
@@ -197,6 +198,36 @@ void UEquipmentItemSlotWidget::NativeOnMouseEnter(const FGeometry& Geometry, con
     Super::NativeOnMouseEnter(Geometry, MouseEvent);
     bListHovered = true;
     UpdateSlotHighlight();
+    // Preview only the hovered copy, including the separate choices for either hand.
+    // 마우스를 올린 사본만 평가하며 양쪽 손에 착용할 수 있을 때는 손별로 결과를 구분합니다.
+    const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
+    if (!Controller || !ItemTooltip
+        || !bCanDrag) return;
+    const FGameplayViewState View = Controller->GetCurrentViewState();
+    const FRunPartyMember* Member = View.FindCreatedMember(CharacterId);
+    if (!Member || Member->Equipment.Revision != Revision
+        || !Member->Items.IsValidIndex(ItemIndex)) return;
+    const FRunEquipmentProfile* Profile = URunEquipmentCatalog::Get().ResolveProfile(DisplayedItem);
+    if (!Profile) return;
+    TArray<FText> Lines;
+    if (TargetSlot.IsValid())
+    {
+        const FText Loss = RunSkillDependencies::PreviewChange(*Member, DisplayedItem, FGameplayTag(), ItemIndex);
+        if (!Loss.IsEmpty()) Lines.Add(FText::Format(FText::FromString(TEXT("해제 시 {0}")), Loss));
+    }
+    else
+    {
+        FGameplayTagContainer Seen;
+        for (const FGameplayTag AllowedSlot : Profile->AllowedSlots)
+        {
+            const FGameplayTag Anchor = URunEquipmentCatalog::ResolveSlot(*Profile, AllowedSlot);
+            if (!Anchor.IsValid() || Seen.HasTagExact(Anchor)) continue;
+            Seen.AddTag(Anchor);
+            const FText Loss = RunSkillDependencies::PreviewChange(*Member, DisplayedItem, Anchor, ItemIndex);
+            if (!Loss.IsEmpty()) Lines.Add(FText::Format(FText::FromString(TEXT("{0} 착용 시 {1}")), RunItemPresentation::SlotName(Anchor), Loss));
+        }
+    }
+    if (!Lines.IsEmpty()) ItemTooltip->ConfigureDetails(DisplayedItem, DisplayedRarities, FText::Join(FText::FromString(TEXT("\n")), Lines));
 }
 
 void UEquipmentItemSlotWidget::NativeOnMouseLeave(const FPointerEvent& MouseEvent)

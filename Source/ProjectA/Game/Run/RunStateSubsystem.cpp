@@ -673,6 +673,7 @@ URunSaveGame* URunStateSubsystem::CreateInitialSaveData(const TArray<FRunPartyMe
         Member.bHasSkillLoadout = Member.bCreated;
         Member.Skills.Reset();
         Member.InnateSkills.Reset();
+        Member.SkillPriority = {};
         Member.Items.Reset();
         Member.Equipment = FRunEquipmentState();
         Member.Consumables.Reset();

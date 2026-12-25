@@ -53,4 +53,9 @@ struct PROJECTA_API FCombatStatusEntry
     // 지속형 상태는 남은 상태 경계(자동 전투 상태 펄스, DebugCombat에서는 계획 라운드) 수를 세며 0은 다음 경계까지만 유효함을 뜻합니다. 자동 전투의 냉각은 이 값 대신 시간으로 풀립니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame, Category = "Status")
     int32 RemainingRounds = 0;
+
+    // Leftover chill cannot grant another mark until fresh chill is applied.
+    // 파쇄 후 남은 냉각은 새 냉각이 걸리기 전까지 표식을 다시 만들지 않습니다.
+    UPROPERTY(SaveGame)
+    bool bShatterSpent = false;
 };

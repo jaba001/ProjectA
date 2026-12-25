@@ -25,6 +25,7 @@
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunStateSubsystem.h"
+#include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "GameplayEffect.h"
 #include "GameplayEffectExtension.h"
@@ -36,6 +37,7 @@
 #include "Grid/Combat/CombatGridTile.h"
 #include "HAL/FileManager.h"
 #include "ImageUtils.h"
+#include "Input/DragAndDrop.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/FileHelper.h"
 #include "Misc/App.h"
@@ -49,6 +51,7 @@
 #include "TodoReviewGameplayPresentation.h"
 #include "UI/Combat/CombatRoundPlanningWidget.h"
 #include "UI/Gameplay/GameplayActionButton.h"
+#include "UI/Gameplay/InventoryWidget.h"
 #include "UI/Gameplay/RunEncounterWidget.h"
 #include "UI/MainMenu/CharacterCreationWidget.h"
 #include "UI/MainMenu/GameModeSelectionWidget.h"
@@ -149,15 +152,15 @@ namespace NormalTargetRunReview
                     if (!Check(Create && Create->GetIsEnabled(), TEXT("Each actual Create button supplies its normal default character."))) return End();
                     Create->OnClicked.Broadcast();
                 }
-                UButton* Control = Cast<UButton>(Creation->GetWidgetFromName(TEXT("Button_Slot0_PlayerControl")));
+                UButton* Control = Cast<UButton>(Creation->GetWidgetFromName(bSkillPriorityOnly ? TEXT("Button_Slot1_PlayerControl") : TEXT("Button_Slot0_PlayerControl")));
                 UButton* Start = Cast<UButton>(Creation->GetWidgetFromName(TEXT("Button_StartGame")));
-                if (!Check(Control && Start && Control->GetIsEnabled(), TEXT("The normal four-character party can select its first direct-control character."))) return End();
+                if (!Check(Control && Start && Control->GetIsEnabled(), TEXT("The normal four-character party can select its direct-control character."))) return End();
                 Control->OnClicked.Broadcast();
                 const TArray<FRunPartyMember> Members = Creation->GetPartyMembers();
                 if (!Check(Members.FilterByPredicate([](const FRunPartyMember& Member) { return Member.bCreated; }).Num() == 4 && Members.FilterByPredicate([](const FRunPartyMember& Member) { return Member.bCreated && Member.bPlayerControlled; }).Num() == 1 && Start->GetIsEnabled(), TEXT("The real creation UI retains four default characters, one direct and three companions."))) return End();
                 Start->OnClicked.Broadcast();
                 Stage = 4;
-                LastProgress = Now;
+                LastProgress = FPlatformTime::Seconds();
                 return false;
             }
             Controller = Cast<AGameplayPlayerController>(World->GetFirstPlayerController());
@@ -166,6 +169,7 @@ namespace NormalTargetRunReview
             if (!Run || Run->GetPhase() == ERunPhase::None) return false;
             RetainViewport(World);
             if (!Check(UWorld::RemovePIEPrefix(World->GetOutermost()->GetName()) == TEXT("/Game/User_JeHoon/LEVEL/Core/Town") && Run->IsTargetRun() && !Run->IsManagedRun() && Run->IsCheckpointSavingEnabled(), TEXT("Normal menu creation enters the real saved single-player target Run on Core/Town."))) return End();
+            if (bSkillPriorityOnly) return ReviewSkillPriority(World, Run, Now);
             if (!bInitialPartyRecorded)
             {
                 if (!Check(Run->GetPartyMembers().FilterByPredicate([](const FRunPartyMember& Member) { return Member.bCreated; }).Num() == 4 && Run->GetNodes().Num() == 20, TEXT("The target Run retains four original characters and its twenty authored combat nodes."))) return End();
@@ -366,6 +370,101 @@ namespace NormalTargetRunReview
             {
                 return !Entry.bEnemy && Entry.OwnerSlot == ParticipantSlot && Entry.Unit && Entry.Unit->IsUnitAlive() && Manager->GetCharacterId(Entry.Unit) == Member->CharacterId;
             });
+        }
+
+        // Route Slate drag and drop through the live row widgets without moving the desktop pointer.
+        // 실제 행 위젯에 Slate 드래그와 놓기 이벤트를 보내며 사용자 마우스는 움직이지 않습니다.
+        bool DragSkill(UWidget* Source, UWidget* Target)
+        {
+            if (!Visible(Source) || !Visible(Target)) return false;
+            const FVector2D Center(0.5, 0.5);
+            const FVector2D From = Source->GetCachedGeometry().GetAbsolutePositionAtCoordinates(Center);
+            const FVector2D To = Target->GetCachedGeometry().GetAbsolutePositionAtCoordinates(Center);
+            const TSet<FKey> Held = {EKeys::LeftMouseButton};
+            const TSet<FKey> Released;
+            const FPointerEvent Press(0, From, From, Held, EKeys::LeftMouseButton, 0.f, FModifierKeysState());
+            const FPointerEvent Release(0, To, From, Released, EKeys::LeftMouseButton, 0.f, FModifierKeysState());
+            const TSharedRef<SWidget> SlateSource = Source->TakeWidget();
+            if (!SlateSource->OnMouseButtonDown(Source->GetCachedGeometry(), Press).IsEventHandled()) return false;
+            const TSharedPtr<FDragDropOperation> Drag = SlateSource->OnDragDetected(Source->GetCachedGeometry(), Press).GetDragDropContent();
+            if (!Drag.IsValid()) return false;
+            const FReply Drop = Target->TakeWidget()->OnDrop(Target->GetCachedGeometry(), FDragDropEvent(Release, Drag));
+            Drag->OnDrop(Drop.IsEventHandled(), Release);
+            return Drop.IsEventHandled();
+        }
+
+        // Drive the inventory shortcut handler and the visible buttons, allowing CommonUI to refresh between actions.
+        // 인벤토리 단축키 처리와 표시된 버튼을 사용하고 각 동작 사이에 CommonUI 갱신을 기다립니다.
+        bool ReviewSkillPriority(UWorld* World, URunStateSubsystem* Run, double Now)
+        {
+            if (NextInventoryRequest == 0.0)
+            {
+                LastProgress = Now;
+                NextInventoryRequest = Now + 0.4;
+            }
+            if (Now - LastProgress < 0.4) return false;
+            if (!Check(Run->GetEncounterProgress().TownTag == RunTownLayout::GetBasicTownTag(), TEXT("The new party is in Golden Wheatfield."))) return End();
+            UInventoryWidget* Inventory = Screen<UInventoryWidget>(World);
+            if (!Inventory
+                && SkillStep == 0
+                && Now - LastProgress < 20.0)
+            {
+                if (Now >= NextInventoryRequest)
+                {
+                    Controller->RequestToggleInventory();
+                    NextInventoryRequest = Now + 1.0;
+                }
+                return false;
+            }
+            if (!Check(Inventory != nullptr, TEXT("The inventory shortcut opens its actual CommonUI screen."))) return End();
+            UPanelWidget* Rows = Cast<UPanelWidget>(Inventory->GetWidgetFromName(TEXT("InventorySkills")));
+            if (SkillStep > 0 && !Check(Visible(Rows) && Rows->GetChildrenCount() >= 2, TEXT("The skills tab displays the starting staff skills."))) return End();
+            if (SkillStep == 5 && !Capture(World, TEXT("SkillPriority"))) return End();
+            static const FName Actions[] =
+            {
+                TEXT("Button_SkillsTab"), TEXT("Button_SkillPriority"), TEXT("Button_SkillDown"), TEXT("Button_SkillUp"), TEXT("Button_SkillCycle"), TEXT("Button_SkillAuto"), TEXT("DragFirstSkill")
+            };
+            const FString ActionName = Actions[SkillStep].ToString();
+            const bool bMove = SkillStep == 2 || SkillStep == 3;
+            const bool bDrag = SkillStep == 6;
+            const FRunPartyMember* Member = DirectMember(Run);
+            if (!Check(Member != nullptr, TEXT("The directly controlled character owns the skill order."))) return End();
+            const int32 Revision = Member->Equipment.Revision;
+            TArray<FName> Expected = Member->SkillPriority.Order;
+            if (bMove || bDrag)
+            {
+                if (!Check(Expected.Num() >= 2, TEXT("Both visible skills have saved positions."))) return End();
+                Expected.Swap(0, 1);
+            }
+            if (bDrag)
+            {
+                if (!Check(DragSkill(Rows->GetChildAt(0), Rows->GetChildAt(1)), TEXT("The starting skill rows support a real Slate drag and drop."))) return End();
+            }
+            else
+            {
+                UUserWidget* Owner = bMove ? Cast<UUserWidget>(Rows->GetChildAt(SkillStep - 2)) : Inventory;
+                UButton* Button = Owner ? Cast<UButton>(Owner->GetWidgetFromName(Actions[SkillStep])) : nullptr;
+                if (!Check(Visible(Button) && Button->GetIsEnabled(), TEXT("Visible, enabled inventory button: ") + ActionName)) return End();
+                Button->OnClicked.Broadcast();
+            }
+            if (SkillStep > 0)
+            {
+                Member = DirectMember(Run);
+                const ERunSkillMode Mode = SkillStep == 5 ? ERunSkillMode::Auto : SkillStep == 4 ? ERunSkillMode::Cycle : ERunSkillMode::Priority;
+                const bool bUpdated = Member && Member->Equipment.Revision == Revision + 1
+                    && Member->SkillPriority.Mode == Mode
+                    && Member->SkillPriority.Order.Num() == Rows->GetChildrenCount()
+                    && (SkillStep == 1 || Member->SkillPriority.Order == Expected);
+                if (!Check(bUpdated, TEXT("Skill mode, order and revision match the inventory action: ") + ActionName)) return End();
+                if (!VerifySavedBoundary(Run, ActionName)) return End();
+                Event(Run, TEXT("skill_priority_saved"), ActionName);
+            }
+            LastProgress = Now;
+            if (++SkillStep < static_cast<int32>(UE_ARRAY_COUNT(Actions))) return false;
+            Outcome = TEXT("SkillPriority");
+            bBoundedReviewObserved = true;
+            Event(Run, Outcome);
+            return End();
         }
 
         bool SelectEncounter(URunStateSubsystem* Run)
@@ -1183,6 +1282,7 @@ namespace NormalTargetRunReview
             Report->SetStringField(TEXT("revival_ui_status"), RevivalUIPurchases > 0 ? TEXT("Observed through the offered original UI after natural death.") : TEXT("Unobserved: no eligible natural-death revival UI purchase was reached; no death or result was forced."));
             Report->SetStringField(TEXT("consumable_ui_status"), ConsumableUIUses > 0 ? TEXT("Actual UI plan/Ready, GAS healing, MP cost, quantity and saved boundary observed.") : TEXT("Unobserved: no successful natural consumable UI release was reached; no health or stock override was applied."));
             Report->SetStringField(TEXT("scope"), TEXT("Actual normal single-player menu creates four default characters with one direct and three production companions. Public encounter/shop/reward/node/plan/Ready requests only. Planning requires a positive participant slot and the original direct character identity; after its natural death, surviving companions remain production AI while the test only observes under the unchanged timeout. No HP, damage, MP, skill catalog, stock, gold, enemy roster, timing, physics or result overrides. Test-only strategy prioritizes legal critical healing or full-value self-healing before visible queued attack power crosses the danger boundary, then finishing a visible enemy, damage and support. Consumable plans use original world-selection/skill/Ready delegates and services use the actual recovery button; these are UI delegates, not physical mouse clicks. For equal legal healing utility, observe an owned consumable once. Observe actual self-heal GAS HP/MP/quantity and durable boundaries; natural death/revival may remain unobserved. Takes offered recovery and usable weapon upgrades through public purchase/equipment requests, reserves two gold for services, and selects offered item rewards by visible skill utility; legacy gold choices still choose the maximum. Actual first-victory menu restart when reached, separately followed or preceded by one actual menu restart at the next controllable planning boundary after successful consumable use. The latter compares the saved HP/MP/stock/progress/checkpoint and restored live units before new plans; it remains unobserved if no eligible boundary occurs. Stable boundaries also undergo checkpoint deserialization. A natural defeat ends observation honestly; one run does not establish overall balance, all strategies, online PvP or manual play quality."));
+            if (bSkillPriorityOnly) Report->SetStringField(TEXT("scope"), TEXT("Golden Wheatfield inventory and saves for Priority, down/up, Cycle, Auto and drag reordering."));
             Report->SetArrayField(TEXT("events"), Events);
             Report->SetObjectField(TEXT("first_planning_presentation"), PresentationReport);
             FString JSON;
@@ -1249,6 +1349,9 @@ namespace NormalTargetRunReview
         bool bConsumableContext = true;
         TodoReviewGameplayPresentation::FReadiness FirstPlanningPresentation;
         TSharedRef<FJsonObject> PresentationReport = MakeShared<FJsonObject>();
+        const bool bSkillPriorityOnly = FParse::Param(FCommandLine::Get(), TEXT("ProjectASkillPriorityOnly"));
+        int32 SkillStep = 0;
+        double NextInventoryRequest = 0.0;
         int32 Stage = 0;
         int32 CompletedCombats = 0;
         int32 CompletedChoices = 0;

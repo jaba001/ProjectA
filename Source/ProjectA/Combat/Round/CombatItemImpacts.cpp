@@ -28,7 +28,7 @@ namespace CombatItemPassives
         Add(Skill.StatusApplications, Status, Value);
     }
 
-    static void Convert(FState& Owner, FCombatRoundSkill& Skill)
+    void ConvertBaseStatuses(const FState& Owner, FCombatRoundSkill& Skill)
     {
         TArray<FCombatStatusApplication> Base = MoveTemp(Skill.StatusApplications);
         for (const FCombatStatusApplication& Original : Base)
@@ -186,7 +186,7 @@ namespace CombatItemPassives
             Skill.StatusApplications.Reset();
             Add(Skill, Status_Poisoned, HandVenom);
         }
-        else Convert(A, Skill);
+        else ConvertBaseStatuses(A, Skill);
         if (bFirst)
         {
             if (A.CounterTarget != INDEX_NONE)
@@ -353,7 +353,10 @@ namespace CombatItemPassives
             && A.ChillSource == Defender.UnitId
             && CombatStatusRules::GetValue(Attacker.Statuses, Status_Chilled) >= 2) Damage *= 0.9f;
         if (A.Has("Infuse")) Damage *= 0.75f;
-        if (const FRule* Afflictions = A.FindEquippedRule("Afflictions")) Damage *= 1.f + 0.12f * FMath::Min(Afflictions->Amount, static_cast<float>(Defender.Statuses.Num()));
+        if (const FRule* Afflictions = A.FindEquippedRule("Afflictions"))
+        {
+            Damage *= 1.f + 0.12f * FMath::Min(Afflictions->Amount, static_cast<float>(CombatStatusRules::CountAilments(Defender.Statuses)));
+        }
         if (Contact == 2 && A.Has("Double")) Damage *= 1.6f;
         if (Fire && A.Has("FirstBurn")) Damage *= 1.25f;
         if (A.AttackCount > 0 && A.AttackCount % 4 == 0) Damage *= 1.f + A.Amount("Fourth");

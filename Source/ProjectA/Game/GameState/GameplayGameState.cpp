@@ -237,6 +237,7 @@ void FGameplayViewState::HideInventories()
         Member.Equipment.Slots.Reset();
         Member.Skills.Reset();
         Member.InnateSkills.Reset();
+        Member.SkillPriority = {};
         Member.Consumables.Reset();
         Member.Potions.Reset();
     }

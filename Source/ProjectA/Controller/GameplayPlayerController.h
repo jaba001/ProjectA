@@ -89,6 +89,7 @@ public:
     bool CanSellInventoryItems(const FGameplayViewState& View, FGuid CharacterId) const;
     bool IsItemSalePending() const { return bItemSalePending; }
     const FText& GetItemSaleMessage() const { return ItemSaleMessage; }
+    void RequestSkillPriority(const FRunSkillCommand& Command);
     void RequestChangeEquipment(const FRunEquipmentCommand& Command);
     bool CanChangeEquipment(const FGameplayViewState& View, FGuid CharacterId) const;
     bool IsEquipmentChangePending() const { return bEquipmentChangePending; }
@@ -155,7 +156,10 @@ private:
     void ReconcileBagRequest();
     void RouteBagNotices(const TArray<FRunBagItemNotice>& Notices, const URunStateSubsystem& CurrentRun);
     void ShowBagMessage(const FText& Message);
+    void RequestLoadoutChange(FGuid CharacterId, TFunctionRef<void()> Execute, TFunctionRef<void()> Send);
+    void ExecuteLoadoutChange(FGuid CharacterId, const FText& Success, TFunctionRef<bool(AEncounterManager&, const FRunAccountId&, FText&)> Apply);
     void ExecuteEquipmentChange(const FRunEquipmentCommand& Command);
+    void ExecuteSkillPriority(const FRunSkillCommand& Command);
     void ExecuteGoldRewardSelection(FGuid CharacterId, FName ExpectedNodeId, int32 ChoiceIndex);
     void ExecutePotionUse(FGuid CharacterId, FName PotionId, int32 ExpectedRevision);
     bool IsDevelopmentLobbyBlockingRunCommands() const;
@@ -208,6 +212,9 @@ private:
 
     UFUNCTION(Server, Reliable)
     void ServerChangeEquipment(const FRunEquipmentCommand& Command);
+
+    UFUNCTION(Server, Reliable)
+    void ServerSkillPriority(const FRunSkillCommand& Command);
 
     UFUNCTION(Client, Reliable)
     void ClientReceiveEquipmentResult(FGuid CharacterId, bool bSucceeded, const FText& Message, int32 ConfirmedRevision);

@@ -7,6 +7,7 @@
 #include "GAS/Attribute/AS_Unit.h"
 #include "Types/UnitActionTypes.h"
 #include "Game/Run/RunRecoveryTypes.h"
+#include "Game/Run/RunSkillPriority.h"
 #include "GameplayTagContainer.h"
 #include "UnitBase.generated.h"
 
@@ -172,6 +173,9 @@ public:
     // 전투를 시작할 때 자신에게 걸리는 중독이며 서버만 읽습니다.
     int32 OpeningPoison = 0;
 
+    const FRunSkillPriority& GetSkillPriority() const { return SkillPriority; }
+    void SetSkillPriority(const FRunSkillPriority& Priority) { SkillPriority = Priority; }
+
     // Apply town effects and their body size on the server; the combat coordinator reads the tags for its rules.
     // 서버에서 마을 효과와 몸 크기를 적용하며 전투 조정자가 태그로 전투 규칙을 읽습니다.
     void SetTownEffects(const FGameplayTagContainer& Effects, int32 Bond = 0);
@@ -206,6 +210,9 @@ protected:
     // 복제는 서버 전투 콜백을 실행하지 않고 화면만 갱신합니다.
     UFUNCTION()
     void OnRep_Team();
+
+    UPROPERTY(Transient)
+    FRunSkillPriority SkillPriority;
 
     UPROPERTY(ReplicatedUsing = OnRep_TownEffects)
     FGameplayTagContainer TownEffects;

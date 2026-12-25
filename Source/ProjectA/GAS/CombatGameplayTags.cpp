@@ -26,12 +26,14 @@ namespace ProjectACombatTags
     UE_DEFINE_GAMEPLAY_TAG(Skill_Shape_Chain, "Skill.Shape.Chain");
     UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Attack_Melee, "Skill.Attack.Melee", "Direct damage adds the caster's Strength");
     UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Attack_Magic, "Skill.Attack.Magic", "Direct damage adds the caster's Intelligence");
+    UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_Repeatable, "Skill.Repeatable", "Basic action exempt from repeat restrictions / 연속 사용 금지에서 제외되는 기본기");
     UE_DEFINE_GAMEPLAY_TAG_COMMENT(Skill_AI_Fallback, "Skill.AI.Fallback", "AI uses this skill only when no other equipped skill has a legal command / 다른 장착 스킬의 유효한 행동이 없을 때만 AI가 사용");
     UE_DEFINE_GAMEPLAY_TAG(Event_Attack_Release, "Event.Attack.Release");
     UE_DEFINE_GAMEPLAY_TAG_COMMENT(Status_Burning, "Status.Burning", "Damage equal to the value at round end, then decays");
     UE_DEFINE_GAMEPLAY_TAG_COMMENT(Status_Poisoned, "Status.Poisoned", "Damage equal to the value at round end, then minus one");
     UE_DEFINE_GAMEPLAY_TAG_COMMENT(Status_Bleeding, "Status.Bleeding", "Stacking bleed value with a refreshed duration");
     UE_DEFINE_GAMEPLAY_TAG_COMMENT(Status_Chilled, "Status.Chilled", "Lowers combat speed until the chill expires");
+    UE_DEFINE_GAMEPLAY_TAG_COMMENT(Mark_Shatter, "Mark.Shatter", "One Shatter opportunity that survives chill expiry / 냉각이 풀려도 유지되는 파쇄 기회 1회");
     UE_DEFINE_GAMEPLAY_TAG_COMMENT(Status_Stunned, "Status.Stunned", "Cannot act");
     UE_DEFINE_GAMEPLAY_TAG_COMMENT(Status_Shocked, "Status.Shocked", "Discharges to the target and its allies within 1 m on the next direct hit");
 }

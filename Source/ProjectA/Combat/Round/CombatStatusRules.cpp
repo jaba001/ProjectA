@@ -6,6 +6,7 @@
 namespace
 {
     using namespace ProjectACombatTags;
+    constexpr int32 ShatterThreshold = 3;
 
     bool UsesDuration(const FGameplayTag& Status)
     {
@@ -70,9 +71,55 @@ bool CombatStatusRules::IsSupportedStatus(const FGameplayTag& Status)
 
 bool CombatStatusRules::IsValidEntry(const FCombatStatusEntry& Entry)
 {
+    if (Entry.bShatterSpent && Entry.Status != Status_Chilled) return false;
+    if (Entry.Status == Mark_Shatter) return Entry.Value == 1 && Entry.RemainingRounds == 0;
     // Stun is resolved instantly and never persists; other entries need non-negative bounded values.
     // 스턴은 즉시 처리되어 저장되지 않으며 나머지 항목은 음수가 아닌 제한된 값을 가져야 합니다.
-    return IsSupportedStatus(Entry.Status) && Entry.Status != Status_Stunned && Entry.Value >= 0 && Entry.RemainingRounds >= 0 && Entry.RemainingRounds <= 100;
+    return IsSupportedStatus(Entry.Status)
+        && Entry.Status != Status_Stunned
+        && Entry.Value >= 0
+        && Entry.RemainingRounds >= 0
+        && Entry.RemainingRounds <= 100;
+}
+
+int32 CombatStatusRules::CountAilments(const TArray<FCombatStatusEntry>& Entries)
+{
+    return Entries.Num() - (Has(Entries, Mark_Shatter) ? 1 : 0);
+}
+
+bool CombatStatusRules::CanShatter(const TArray<FCombatStatusEntry>& Entries)
+{
+    if (Has(Entries, Mark_Shatter)) return true;
+    const FCombatStatusEntry* Chill = Find(Entries, Status_Chilled);
+    return Chill
+        && !Chill->bShatterSpent
+        && Chill->Value >= ShatterThreshold;
+}
+
+bool CombatStatusRules::RestoreShatterMark(TArray<FCombatStatusEntry>& Entries)
+{
+    // Rebuild an earned mark on load, without rearming the remainder of a spent stack.
+    // 불러올 때 이미 얻은 표식을 복구하되 소모 후 남은 냉각으로 다시 만들지 않습니다.
+    const FCombatStatusEntry* Chill = Find(Entries, Status_Chilled);
+    if (Has(Entries, Mark_Shatter)) return !Chill || !Chill->bShatterSpent;
+    if (CanShatter(Entries)) Entries.Add({Mark_Shatter, 1, 0});
+    return true;
+}
+
+bool CombatStatusRules::ConsumeShatter(TArray<FCombatStatusEntry>& Entries)
+{
+    if (!CanShatter(Entries)) return false;
+    Remove(Entries, Mark_Shatter);
+    if (FCombatStatusEntry* Chill = Find(Entries, Status_Chilled))
+    {
+        if (Chill->Value <= ShatterThreshold) Remove(Entries, Status_Chilled);
+        else
+        {
+            Chill->Value -= ShatterThreshold;
+            Chill->bShatterSpent = true;
+        }
+    }
+    return true;
 }
 
 int32 CombatStatusRules::GetValue(const TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status)
@@ -106,7 +153,12 @@ void CombatStatusRules::AddValueStatus(TArray<FCombatStatusEntry>& Entries, cons
     // Reapplying a duration status adds its value and refreshes the duration.
     // 지속형 상태를 다시 부여하면 수치를 더하고 지속시간을 갱신합니다.
     if (Status == Status_Bleeding) Entry->RemainingRounds = Tuning.BleedingRounds;
-    else if (Status == Status_Chilled) Entry->RemainingRounds = Tuning.ChillRounds;
+    else if (Status == Status_Chilled)
+    {
+        Entry->RemainingRounds = Tuning.ChillRounds;
+        Entry->bShatterSpent = false;
+        if (Entry->Value >= ShatterThreshold && !Has(Entries, Mark_Shatter)) Entries.Add({Mark_Shatter, 1, 0});
+    }
     else if (Status == Status_Shocked) Entry->RemainingRounds = Tuning.ShockRounds;
 }
 
@@ -187,6 +239,7 @@ void CombatStatusRules::SyncOwnedTags(AUnitBase* Unit, const TArray<FCombatStatu
     UAbilitySystemComponent* ASC = IsValid(Unit) && Unit->HasAuthority() ? Unit->GetAbilitySystemComponent() : nullptr;
     if (!ASC) return;
     for (const FGameplayTag& Status : SupportedStatuses()) ASC->SetLooseGameplayTagCount(Status, Has(Entries, Status) ? 1 : 0);
+    ASC->SetLooseGameplayTagCount(Mark_Shatter, Has(Entries, Mark_Shatter) ? 1 : 0);
 }
 
 FText CombatStatusRules::Summary(const TArray<FCombatStatusEntry>& Entries)
@@ -194,6 +247,11 @@ FText CombatStatusRules::Summary(const TArray<FCombatStatusEntry>& Entries)
     TArray<FText> Parts;
     for (const FCombatStatusEntry& Entry : Entries)
     {
+        if (Entry.Status == Mark_Shatter)
+        {
+            Parts.Add(FText::FromString(TEXT("파쇄 표식")));
+            continue;
+        }
         FText Name;
         if (Entry.Status == Status_Burning) Name = NSLOCTEXT("CombatStatus", "Burning", "화상");
         else if (Entry.Status == Status_Poisoned) Name = NSLOCTEXT("CombatStatus", "Poisoned", "중독");

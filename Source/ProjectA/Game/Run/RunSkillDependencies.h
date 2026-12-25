@@ -1,0 +1,16 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameplayTagContainer.h"
+
+struct FCombatRoundSkill;
+struct FRunEquipmentVisual;
+struct FRunItemDefinition;
+struct FRunPartyMember;
+
+namespace RunSkillDependencies
+{
+    PROJECTA_API FText DescribeSupply(const FCombatRoundSkill& Skill, const TArray<FCombatRoundSkill>& Actions, const TArray<FRunEquipmentVisual>& Equipment);
+    PROJECTA_API FText DescribeLoss(const FRunPartyMember& Before, const FRunPartyMember& After);
+    PROJECTA_API FText PreviewChange(const FRunPartyMember& Member, const FRunItemDefinition& Item, FGameplayTag TargetSlot, int32 ItemIndex = INDEX_NONE);
+}

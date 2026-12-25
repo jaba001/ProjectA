@@ -10,6 +10,7 @@
 #include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunSkillDependencies.h"
 #include "Input/Events.h"
 #include "Profession/ProfessionBase.h"
 #include "ProjectA.h"
@@ -139,7 +140,9 @@ void UWheatGearPanel::PreviewItem(const FRunItemDefinition* SelectedItem)
     SetGearText(CurrentName, Names.IsEmpty() ? FText::FromString(Anchor.IsValid() ? TEXT("미장착") : TEXT("—")) : FText::Join(Separator, Names));
     SetGearText(CurrentStats, FText::Join(Separator, Stats));
     SetGearText(OfferName, SelectedItem ? RunItemPresentation::BaseName(*SelectedItem) : FText::FromString(TEXT("상품을 선택하세요")));
-    SetGearText(OfferStats, SelectedItem ? GearSummary(*SelectedItem, true) : FText::GetEmpty());
+    const FText Summary = SelectedItem ? GearSummary(*SelectedItem, true) : FText::GetEmpty();
+    const FText Warning = SelectedItem && Anchor.IsValid() ? RunSkillDependencies::PreviewChange(Member, *SelectedItem, Anchor) : FText::GetEmpty();
+    SetGearText(OfferStats, Warning.IsEmpty() ? Summary : FText::Format(FText::FromString(TEXT("{0} · {1}")), Warning, Summary));
 }
 
 void UWheatGearPanel::RefreshCell(UWheatGearCell* Cell, int32 ItemIndex, FGameplayTag SlotTag, FName EmptyIcon, const TArray<FRunWeaponRarityRule>& Rarities)

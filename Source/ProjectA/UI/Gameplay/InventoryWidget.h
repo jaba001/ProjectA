@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "CommonActivatableWidget.h"
+#include "Game/Run/RunSkillPriority.h"
 #include "Unit/CharacterAppearanceTypes.h"
 #include "InventoryWidget.generated.h"
 
@@ -60,6 +61,18 @@ private:
 
     UFUNCTION()
     void ShowSkills();
+
+    UFUNCTION()
+    void SelectAutomatic();
+
+    UFUNCTION()
+    void SelectPriority();
+
+    UFUNCTION()
+    void SelectCycle();
+
+    void SetSkillMode(ERunSkillMode Mode);
+    FRunSkillCommand SkillCommand;
 
     void SelectTab(ECharacterTab Tab);
     void DisplayTab(ECharacterTab Tab);
@@ -136,6 +149,15 @@ private:
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UTextBlock> SkillStatusText;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> Button_SkillAuto;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> Button_SkillPriority;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> Button_SkillCycle;
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UTextBlock> DetailMainDamage;

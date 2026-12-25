@@ -4,6 +4,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Game/Run/RunSaveGame.h"
+#include "Kismet/GameplayStatics.h"
+#include "UObject/StrongObjectPtr.h"
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatStatusRulesTest, "ProjectA.Combat.StatusRules", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FCombatStatusRulesTest::RunTest(const FString& Parameters)
@@ -69,6 +73,7 @@ bool FCombatStatusRulesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Chill is still active on the second boundary."), CombatStatusRules::Has(Chill, Status_Chilled));
     CombatStatusRules::AdvancePlanningBoundary(Chill);
     TestFalse(TEXT("Chill expires on the third boundary."), CombatStatusRules::Has(Chill, Status_Chilled));
+    TestTrue(TEXT("계획 경계에서 감속이 풀려도 파쇄 기회는 남음"), CombatStatusRules::ConsumeShatter(Chill) && Chill.IsEmpty());
 
     // Timed chill: every application expires on its own second, and consumed chill leaves the oldest stack first.
     // 시간제 냉각은 건 만큼 각자 1초 뒤 풀리며 소모한 냉각은 오래된 것부터 빠집니다.
@@ -86,12 +91,13 @@ bool FCombatStatusRulesTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("첫 냉각은 1초 직전까지 유지"), ChillAt(0.99), 5);
     TestEqual(TEXT("다시 걸어도 첫 냉각은 1초에 풀림"), ChillAt(1.0), 3);
     TestEqual(TEXT("두 번째 냉각은 1.5초에 풀림"), ChillAt(1.5), 0);
-    TestTrue(TEXT("모두 풀리면 상태와 기록을 제거"), Chill.IsEmpty() && Stacks.IsEmpty());
+    TestTrue(TEXT("모두 풀리면 냉각 기록이 사라지고 표식만 남음"), CombatStatusRules::Has(Chill, Mark_Shatter) && Stacks.IsEmpty());
+    TestTrue(TEXT("표식은 일반 상태이상 개수에서 제외"), CombatStatusRules::CountAilments(Chill) == 0 && CombatStatusRules::ConsumeShatter(Chill));
     CombatStatusRules::AddValueStatus(Chill, Status_Chilled, 2, Tuning);
     ChillAt(2.0);
     CombatStatusRules::AddValueStatus(Chill, Status_Chilled, 2, Tuning);
     ChillAt(2.5);
-    Chill[0].Value -= 3;
+    TestTrue(TEXT("겹친 냉각을 파쇄로 소모"), CombatStatusRules::ConsumeShatter(Chill));
     TestEqual(TEXT("3을 소모하면 1이 남음"), ChillAt(2.6), 1);
     TestEqual(TEXT("소모는 오래된 냉각부터이므로 남은 1은 유지"), ChillAt(3.0), 1);
     TestEqual(TEXT("남은 냉각은 자기 시각에 풀림"), ChillAt(3.5), 0);
@@ -107,6 +113,42 @@ bool FCombatStatusRulesTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("지원하는 상태이상 수"), CombatStatusRules::SupportedStatuses().Num(), 6);
     const FGameplayTag Expected[] = {Status_Burning, Status_Poisoned, Status_Bleeding, Status_Chilled, Status_Stunned, Status_Shocked};
     for (const FGameplayTag& Status : Expected) TestTrue(*Status.ToString(), CombatStatusRules::IsSupportedStatus(Status));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatShatterCheckpointTest, "ProjectA.Combat.Shatter.Checkpoint", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatShatterCheckpointTest::RunTest(const FString& Parameters)
+{
+    using namespace ProjectACombatTags;
+    using namespace CombatStatusRules;
+    TestFalse(TEXT("스킬이 파쇄 표식을 직접 부여할 수 없음"), IsSupportedStatus(Mark_Shatter));
+    TestFalse(TEXT("중첩된 표식 거부"), IsValidEntry({Mark_Shatter, 2, 0}));
+    TestFalse(TEXT("기간이 지정된 표식 거부"), IsValidEntry({Mark_Shatter, 1, 2}));
+    TStrongObjectPtr<URunSaveGame> Original(NewObject<URunSaveGame>());
+    auto& Units = Original->CombatCheckpoint.Units;
+    Units.SetNum(3);
+    const FTuning Tuning;
+    AddValueStatus(Units[0].Statuses, Status_Chilled, 3, Tuning);
+    Remove(Units[0].Statuses, Status_Chilled);
+    AddValueStatus(Units[1].Statuses, Status_Chilled, 7, Tuning);
+    TestTrue(TEXT("파쇄는 표식 하나와 냉각 최대 3을 소모"), ConsumeShatter(Units[1].Statuses) && GetValue(Units[1].Statuses, Status_Chilled) == 4);
+    Units[2].Statuses.Add({Status_Chilled, 3, 2});
+    TArray<uint8> Bytes;
+    if (!TestTrue(TEXT("파쇄 상태 저장"), UGameplayStatics::SaveGameToMemory(Original.Get(), Bytes))) return false;
+    TStrongObjectPtr<URunSaveGame> Loaded(Cast<URunSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes)));
+    if (!TestTrue(TEXT("파쇄 상태 불러오기"), Loaded && Loaded->CombatCheckpoint.Units.Num() == 3)) return false;
+    auto& Restored = Loaded->CombatCheckpoint.Units;
+    for (FCombatCheckpointUnit& Unit : Restored)
+    {
+        for (const FCombatStatusEntry& Entry : Unit.Statuses) TestTrue(TEXT("저장된 상태가 유효함"), IsValidEntry(Entry));
+        TestTrue(TEXT("표식 복구"), RestoreShatterMark(Unit.Statuses));
+    }
+    TestTrue(TEXT("냉각 없는 표식은 한 번만 소모"), ConsumeShatter(Restored[0].Statuses) && !ConsumeShatter(Restored[0].Statuses));
+    TestFalse(TEXT("남은 냉각으로는 파쇄를 반복하지 못함"), CanShatter(Restored[1].Statuses));
+    AddValueStatus(Restored[1].Statuses, Status_Chilled, 1, Tuning);
+    TestTrue(TEXT("새 냉각을 걸면 표식 재생성"), Has(Restored[1].Statuses, Mark_Shatter));
+    TestTrue(TEXT("표식 없이 저장한 냉각 3도 표식 복구"), Has(Restored[2].Statuses, Mark_Shatter));
     return true;
 }
 

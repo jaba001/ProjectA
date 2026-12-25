@@ -12,6 +12,7 @@
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunSaveGame.h"
+#include "Game/Run/RunSkillPriority.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunTownServices.h"
@@ -132,6 +133,61 @@ namespace
             return Run->ContinueRun();
         }
     };
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunSkillPriorityCommandTest, "ProjectA.Run.SkillPriority.OwnerAndPersistence", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunSkillPriorityCommandTest::RunTest(const FString& Parameters)
+{
+    FTownServiceFixture Fixture;
+    if (!TestTrue(TEXT("마법사가 이끄는 새 여정 시작"), Fixture.Initialize())) return false;
+    URunStateSubsystem& Run = *Fixture.Run.Get();
+    const FRunPartyMember Initial = Run.GetPartyMembers()[0];
+    const FRunAccountId Owner = Initial.OwnerAccountId;
+    FRunAccountId Stranger = Owner;
+    Stranger.Subject += TEXT("-other");
+    FRunSkillCommand Command;
+    Command.CharacterId = Initial.CharacterId;
+    Command.ExpectedRevision = Initial.Equipment.Revision;
+    Command.Mode = ERunSkillMode::Priority;
+    TestTrue(TEXT("기본 설정은 자동"), Initial.SkillPriority.Mode == ERunSkillMode::Auto);
+    TestFalse(TEXT("다른 계정으로 변경 거절"), Run.ChangeSkillPriority(Stranger, Command, Fixture.Error));
+    if (!TestTrue(TEXT("소유자의 우선순위 모드 전환"), Run.ChangeSkillPriority(Owner, Command, Fixture.Error))) return false;
+    const TArray<FRunPartyMember> Before = Run.GetPartyMembers();
+    const TArray<uint8> Saved = Fixture.Bytes();
+    if (!TestTrue(TEXT("기본 지팡이의 스킬 두 개 이상 등록"), Before[0].SkillPriority.Order.Num() >= 2)) return false;
+    TestTrue(TEXT("우선순위 모드 적용"), Before[0].SkillPriority.Mode == ERunSkillMode::Priority);
+    TestEqual(TEXT("전환 시 장비 변경 번호 증가"), Before[0].Equipment.Revision, Initial.Equipment.Revision + 1);
+    Command.Source = Before[0].SkillPriority.Order[1];
+    Command.Destination = Before[0].SkillPriority.Order[0];
+    TestFalse(TEXT("이전 장비 변경 번호로 순서 변경 거절"), Run.ChangeSkillPriority(Owner, Command, Fixture.Error));
+    Command.ExpectedRevision = Before[0].Equipment.Revision;
+    FRunSkillCommand Invalid = Command;
+    Invalid.Source = TEXT("Skill.Active.Unknown");
+    TestFalse(TEXT("목록에 없는 스킬 이동 거절"), Run.ChangeSkillPriority(Owner, Invalid, Fixture.Error));
+    Invalid = Command;
+    Invalid.Destination = TEXT("Skill.Active.Unknown");
+    TestFalse(TEXT("목록에 없는 위치로 이동 거절"), Run.ChangeSkillPriority(Owner, Invalid, Fixture.Error));
+    TestTrue(TEXT("거절 후 파티와 저장 유지"), Fixture.MatchesParty(Before) && Fixture.Bytes() == Saved);
+    FRunCheckpointStorage::FailNextWriteForTesting();
+    TestFalse(TEXT("저장 실패 시 순서 변경 거절"), Run.ChangeSkillPriority(Owner, Command, Fixture.Error));
+    TestTrue(TEXT("저장 실패 후 파티와 원본 파일 유지"), Fixture.MatchesParty(Before) && Fixture.Bytes() == Saved);
+    if (!TestTrue(TEXT("같은 명령을 재시도해 두 번째 스킬을 처음으로 이동"), Run.ChangeSkillPriority(Owner, Command, Fixture.Error))) return false;
+    TArray<FRunPartyMember> Expected = Before;
+    Expected[0].SkillPriority.Order.Swap(0, 1);
+    ++Expected[0].Equipment.Revision;
+    TestTrue(TEXT("해당 캐릭터의 순서와 변경 번호만 수정"), Fixture.MatchesParty(Expected));
+    Command.Source = Command.Destination = NAME_None;
+    Command.Mode = ERunSkillMode::Cycle;
+    Command.ExpectedRevision = Expected[0].Equipment.Revision;
+    if (!TestTrue(TEXT("순환 모드 전환"), Run.ChangeSkillPriority(Owner, Command, Fixture.Error))) return false;
+    Expected[0].SkillPriority.Mode = ERunSkillMode::Cycle;
+    ++Expected[0].Equipment.Revision;
+    if (!TestTrue(TEXT("이어하기로 순환 모드와 변경한 순서 복원"), Run.LoadStandaloneCheckpoint(Fixture.Error) && Fixture.MatchesParty(Expected))) return false;
+    if (!TestTrue(TEXT("전투 출발"), Run.LeaveRunEncounter())) return false;
+    Command.Mode = ERunSkillMode::Auto;
+    Command.ExpectedRevision = Expected[0].Equipment.Revision;
+    return TestFalse(TEXT("출발 후에는 우선순위 변경 거절"), Run.ChangeSkillPriority(Owner, Command, Fixture.Error));
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunQuiverCapacityTest, "ProjectA.Run.Equipment.QuiverCapacity", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

@@ -276,6 +276,7 @@ namespace
             if (Member.SlotIndex < 0
                 || Member.SlotIndex >= static_cast<int32>(UE_ARRAY_COUNT(OccupiedSlots))
                 || OccupiedSlots[Member.SlotIndex]
+                || !Member.SkillPriority.IsValid()
                 || !FMath::IsFinite(Member.CurrentHP)
                 || Member.CurrentHP < -1.0f
                 || Member.Gold < 0)

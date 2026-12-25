@@ -9,6 +9,7 @@
 #include "GAS/CombatGameplayTags.h"
 #include "Game/Run/RunItemAiRules.h"
 #include "Unit/UnitBase.h"
+#include "Unit/CharacterEquipmentComponent.h"
 
 int32 CombatAIPlanning::FindNearestEnemy(const FCombatRoundView& View, int32 SourceIndex, TFunctionRef<bool(const FCombatRoundUnitView&)> IsAllowed)
 {
@@ -300,7 +301,7 @@ namespace
                 if (Rule == FilterRangedWeapon) Narrow([&](const FTargetCandidate& Candidate) { return HasSkillMatching(State, View.Units[Candidate.Index], [](const FCombatRoundSkill& Other) { return Other.Kind == ECombatRoundSkillKind::Projectile; }); });
                 else if (Rule == FilterHealer) Narrow([&](const FTargetCandidate& Candidate) { return HasSkillMatching(State, View.Units[Candidate.Index], [](const FCombatRoundSkill& Other) { return Other.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Heal); }); });
                 else if (Rule == FilterLastAttacker && Context.LastAttacker) Narrow([&](const FTargetCandidate& Candidate) { return Context.LastAttacker(UnitIndex) == View.Units[Candidate.Index].UnitId; });
-                else if (Rule == FilterNoStatus) Narrow([&](const FTargetCandidate& Candidate) { return View.Units[Candidate.Index].Statuses.IsEmpty(); });
+                else if (Rule == FilterNoStatus) Narrow([&](const FTargetCandidate& Candidate) { return CombatStatusRules::CountAilments(View.Units[Candidate.Index].Statuses) == 0; });
                 else if (Rule == FilterPoisoned
                     || Rule == FilterShocked
                     || Rule == FilterChilled)
@@ -442,6 +443,18 @@ namespace
         int32 Hits = 1;
     };
 
+    float EquippedPower(const FCombatRoundUnitView& Entry, const FCombatRoundSkill& Action, const FCombatRoundUnitView* Target)
+    {
+        FCombatRoundSkill Hit = Action;
+        if (IsValid(Entry.Unit))
+        {
+            const UCharacterEquipmentComponent* Gear = Entry.Unit->CharacterEquipment;
+            if (Gear && Gear->HasEquipmentLoadout() && !CombatSkillExecution::ResolveEquippedPower(Gear->GetEquipment(), Hit)) return 0.f;
+            Hit.Power += Entry.Unit->GetAttackStatBonus(Hit.Variant.UnitId == INDEX_NONE ? Hit.EffectTags : Hit.Variant.OriginalTags);
+        }
+        return Hit.Power * (Target && IsValid(Target->Unit) ? CombatSkillVariants::DamageScale(Hit, *Target) : Hit.Variant.PowerScale);
+    }
+
     bool IsThreatened(const FCombatRoundView& View, const FCombatRoundUnitView& Entry)
     {
         for (const FCombatRoundUnitView& Other : View.Units)
@@ -534,8 +547,10 @@ namespace
     }
 }
 
-FCombatRoundCommand CombatAIPlanning::ChooseAutoCommand(const FCombatRoundView& View, const CombatPlanValidation::FState& State, int32 UnitIndex, const FCombatAutoChoiceContext& Context, TFunctionRef<bool(const FCombatRoundCommand&)> IsLegal, bool& bOutWaiting)
+FCombatRoundCommand CombatAIPlanning::ChooseAutoCommand(const FCombatRoundView& View, const CombatPlanValidation::FState& State, int32 UnitIndex, const FCombatAutoChoiceContext& Context,
+    TFunctionRef<bool(const FCombatRoundCommand&)> IsLegal, bool& bOutWaiting, FName* OrderedChoice)
 {
+    if (OrderedChoice) *OrderedChoice = NAME_None;
     bOutWaiting = false;
     const FCombatRoundUnitView& Entry = View.Units[UnitIndex];
     const FCombatRoundCommand Idle = CombatRoundRules::MakeIdleCommand(Entry);
@@ -591,6 +606,69 @@ FCombatRoundCommand CombatAIPlanning::ChooseAutoCommand(const FCombatRoundView& 
     // ProtectAlly는 피해를 조금만 입어도 반응하고 Defensive는 HP 절반 이하인 자신을 대상으로 잡아 반영합니다.
     const bool bProtectAlly = Context.Rules.Contains(SkillProtectAlly);
     TArray<FAutoOption> Urgent = Support.FilterByPredicate([bProtectAlly](const FAutoOption& Option) { return bProtectAlly ? Option.TargetRatio < 1.f : Option.TargetRatio <= AllyDangerRatio; });
+    // Rank legal targets before checking charge so fast basics cannot starve a slower choice.
+    // 빠른 기본기가 느린 선택을 계속 밀어내지 않도록 충전 확인 전에 유효한 대상을 정렬합니다.
+    const FRunSkillPriority* Setting = Context.SkillPriority;
+    if (Setting && Setting->Mode != ERunSkillMode::Auto)
+    {
+        const TArray<FName> Order = Setting->Arrange(Entry.SkillIds);
+        if (!Urgent.IsEmpty())
+        {
+            for (FName Id : Order)
+            {
+                const FAutoOption* Aid = Urgent.FindByPredicate([Id](const FAutoOption& Option) { return Option.Command.SkillId == Id; });
+                if (!Aid) continue;
+                bOutWaiting = Aid->Remaining > 0.0;
+                return bOutWaiting ? Idle : Aid->Command;
+            }
+        }
+        const int32 Start = Setting->Mode == ERunSkillMode::Cycle ? Order.IndexOfByKey(Context.Memory.LastPrioritySkill) + 1 : 0;
+        const FAutoOption* Selected = nullptr;
+        const bool bInterrupt = Context.Rules.Contains(SkillInterrupt);
+        for (int32 Offset = 0; Offset < Order.Num(); ++Offset)
+        {
+            const FName Id = Order[(Start + Offset) % Order.Num()];
+            const auto Match = [Id](const FAutoOption& Option) { return Option.Command.SkillId == Id; };
+            const FAutoOption* Candidate = Attack.FindByPredicate(Match);
+            if (!Candidate) Candidate = Fallback.FindByPredicate(Match);
+            if (!Candidate) continue;
+            if (bInterrupt && CanInterrupt(View, State, Entry, *Candidate))
+            {
+                bOutWaiting = Candidate->Remaining > 0.0;
+                return bOutWaiting ? Idle : Candidate->Command;
+            }
+            if (!Selected) Selected = Candidate;
+            if (!bInterrupt) break;
+        }
+        if (Selected)
+        {
+            bOutWaiting = Selected->Remaining > 0.0;
+            if (!bOutWaiting && OrderedChoice) *OrderedChoice = Selected->Command.SkillId;
+            return bOutWaiting ? Idle : Selected->Command;
+        }
+    }
+    // Only automatic selection alternates weapon specials. A lethal hit or a timely interrupt can repeat.
+    // 자동 선택만 무기 전용기를 교대하며 마무리와 제때 가능한 차단은 반복할 수 있습니다.
+    if (Urgent.IsEmpty()
+        && !Context.PreviousSkill.IsNone()
+        && Attack.Num() + Fallback.Num() > 1)
+    {
+        const int32 Repeat = Attack.IndexOfByPredicate([&](const FAutoOption& Option) { return Option.Command.SkillId == Context.PreviousSkill; });
+        if (Attack.IsValidIndex(Repeat))
+        {
+            const FAutoOption& Option = Attack[Repeat];
+            const FGameplayTagContainer& Tags = Option.Skill->EffectTags;
+            const FCombatRoundUnitView* Target = View.Units.FindByPredicate([&](const FCombatRoundUnitView& Unit) { return Unit.UnitId == Option.Command.TargetUnitId; });
+            if (Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active")))
+                && !Tags.HasTag(ProjectACombatTags::Skill_Repeatable)
+                && !CanInterrupt(View, State, Entry, Option)
+                && Target && IsValid(Target->Unit) && Target->Unit->GetAttributeSet())
+            {
+                const UAS_Unit* Stats = Target->Unit->GetAttributeSet();
+                if (Stats->GetHP() + Stats->GetShield() > EquippedPower(Entry, *Option.Skill, Target)) Attack.RemoveAt(Repeat);
+            }
+        }
+    }
     TArray<FAutoOption> Preferred;
     if (Urgent.IsEmpty() && !Context.Rules.IsEmpty())
     {
@@ -625,13 +703,20 @@ FCombatRoundCommand CombatAIPlanning::ChooseAutoCommand(const FCombatRoundView& 
             || (Context.Rules.Contains(SkillRevenge)
                 && Context.Memory.RevengeTargetId != INDEX_NONE);
         const bool bQuick = Context.Rules.Contains(SkillQuickResponse) && !Preferred.IsEmpty();
-        const auto Rank = [bQuick, bByDamage](const FAutoOption& Option)
+        const auto Rank = [bQuick, bByDamage, &Entry, &View](const FAutoOption& Option)
         {
-            return bQuick ? -Option.Skill->WindupSeconds : (bByDamage ? Option.Skill->Power : Option.Skill->CooldownSeconds);
+            if (bQuick) return -Option.Skill->WindupSeconds;
+            if (!bByDamage) return Option.Skill->CooldownSeconds;
+            const auto* Target = View.Units.FindByPredicate([&](const FCombatRoundUnitView& Unit) { return Unit.UnitId == Option.Command.TargetUnitId; });
+            return EquippedPower(Entry, *Option.Skill, Target);
         };
+        float BestRank = 0.f;
         for (const FAutoOption& Option : Pool)
         {
-            if (!Chosen || Rank(Option) > Rank(*Chosen) + KINDA_SMALL_NUMBER) Chosen = &Option;
+            const float Value = Rank(Option);
+            if (Chosen && Value <= BestRank + KINDA_SMALL_NUMBER) continue;
+            Chosen = &Option;
+            BestRank = Value;
         }
     }
     else if (&Pool == &Fallback) Chosen = ChooseFallback(View, Entry, Pool);

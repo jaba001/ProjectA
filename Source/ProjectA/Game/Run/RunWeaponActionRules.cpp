@@ -210,7 +210,7 @@ bool RunWeaponActives::MeetsTargetRule(const FCombatRoundView& View, int32 Sourc
     if (Has(Skill, TEXT("Skill.Trigger.Poisoned5"))) return Stacks(Status_Poisoned) >= 5;
     if (Has(Skill, TEXT("Skill.Trigger.Chilled"))) return Stacks(Status_Chilled) > 0;
     if (Has(Skill, TEXT("Skill.Trigger.LowChill"))) return Stacks(Status_Chilled) < 3;
-    if (Has(Skill, TEXT("Skill.Trigger.Chilled3"))) return Stacks(Status_Chilled) >= 3;
+    if (Has(Skill, TEXT("Skill.Trigger.Chilled3"))) return CombatStatusRules::CanShatter(Target.Statuses);
     if (Has(Skill, TEXT("Skill.Trigger.FreshShock"))) return Stacks(Status_Shocked) == 0;
     if (Has(Skill, TEXT("Skill.Trigger.Close"))) return Range <= 400.0 && Target.ActionPhase == ECombatRoundActionPhase::Approaching;
 
@@ -301,7 +301,7 @@ void RunWeaponActives::PrepareHit(const FCombatRoundView& View, AUnitBase* Sourc
     const float Intelligence = Source->GetAttackStatBonus(FGameplayTagContainer(Skill_Attack_Magic));
     if (Has(Skill, TEXT("Skill.Active.StarArrow"))) Skill.Power += FMath::Min(StarArrowLimit, Intelligence);
     if (Has(Skill, TEXT("Skill.Active.StaffStrike"))) Skill.Power += Intelligence;
-    if (Has(Skill, TEXT("Skill.Active.Shatter")) && CombatStatusRules::GetValue(Target.Statuses, Status_Chilled) < 3) Skill.Power *= 0.75f / 1.35f;
+    if (Has(Skill, TEXT("Skill.Active.Shatter")) && !CombatStatusRules::CanShatter(Target.Statuses)) Skill.Power *= 0.75f / 1.35f;
     const bool bMelee = Skill.EffectTags.HasTag(Skill_Attack_Melee);
     if (bMelee && Target.IncomingMeleeUntil >= View.ElapsedSeconds) Skill.Power *= 0.8f;
     if (!Caster->bPenaltyMeleeOnly || bMelee) Skill.Power *= 1.f - Caster->NextAttackPenalty;
@@ -367,7 +367,7 @@ void RunWeaponActives::AfterHit(FCombatRoundView& View, AUnitBase* Source, FComb
     }
     if (Has(Skill, TEXT("Skill.Active.Rend"))) Consume(Target, Status_Bleeding, 2, 2);
     if (Has(Skill, TEXT("Skill.Active.Lava")) && Caster->Command.TargetUnitId == Target.UnitId) Consume(Target, Status_Burning, 4);
-    if (Has(Skill, TEXT("Skill.Active.Shatter"))) Consume(Target, Status_Chilled, 3, 3);
+    if (Has(Skill, TEXT("Skill.Active.Shatter")) && CombatStatusRules::ConsumeShatter(Target.Statuses)) CombatStatusRules::SyncOwnedTags(Target.Unit, Target.Statuses);
     if (Has(Skill, TEXT("Skill.Active.Cover"))) Secondary(Skill, Source, *Caster, Skill_Effect_Shield, 12.f);
     if (Has(Skill, TEXT("Skill.Active.Extract")))
     {

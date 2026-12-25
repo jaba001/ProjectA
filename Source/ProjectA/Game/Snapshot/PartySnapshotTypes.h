@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Game/Run/RunSkillPriority.h"
 #include "GameplayTagContainer.h"
 #include "Serialization/Archive.h"
 #include "Unit/CharacterAppearanceTypes.h"
@@ -86,6 +87,9 @@ struct PROJECTA_API FPartySnapshotMember
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")
     TArray<FName> SkillIds;
+
+    UPROPERTY(SaveGame)
+    FRunSkillPriority SkillPriority;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Snapshot")
     TArray<FName> EquipmentIds;

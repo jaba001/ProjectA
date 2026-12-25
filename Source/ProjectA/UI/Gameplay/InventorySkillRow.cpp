@@ -1,6 +1,11 @@
 #include "UI/Gameplay/InventorySkillRow.h"
 
+#include "Blueprint/DragDropOperation.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Components/Border.h"
+#include "Components/Button.h"
+#include "Controller/GameplayPlayerController.h"
+#include "Game/Run/RunSkillDependencies.h"
 #include "Components/Image.h"
 #include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
@@ -80,6 +85,81 @@ void UInventorySkillRow::ShowSkill(const FDetail& Detail, FGameplayTag ActiveTag
     else Theme.SetItemIcon(SkillIcon, FGameplayTagContainer(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Spellbook"))));
 }
 
+void UInventorySkillRow::SetPriority(const FRunSkillCommand& Command, const TArray<FName>& Order, int32 Index, bool bEditable)
+{
+    Request = Command;
+    Request.Source = Order[Index];
+    if (Request.Mode == ERunSkillMode::Auto) Request.Mode = ERunSkillMode::Priority;
+    Previous = Index > 0 ? Order[Index - 1] : NAME_None;
+    Next = Order.IsValidIndex(Index + 1) ? Order[Index + 1] : NAME_None;
+    bMovable = bEditable && Order.Num() > 1;
+    SetVisibility(ESlateVisibility::Visible);
+    if (Command.Mode != ERunSkillMode::Auto) SkillName->SetText(FText::Format(FText::FromString(TEXT("{0}. {1}")), FText::AsNumber(Index + 1), SkillName->GetText()));
+    const UDemonicUITheme& Theme = UDemonicUITheme::Get();
+    Theme.StyleButton(Button_SkillUp);
+    Theme.StyleButton(Button_SkillDown);
+    Button_SkillUp->SetIsEnabled(bMovable && !Previous.IsNone());
+    Button_SkillDown->SetIsEnabled(bMovable && !Next.IsNone());
+    Button_SkillUp->OnClicked.AddUniqueDynamic(this, &UInventorySkillRow::MoveUp);
+    Button_SkillDown->OnClicked.AddUniqueDynamic(this, &UInventorySkillRow::MoveDown);
+}
+
+void UInventorySkillRow::MoveUp()
+{
+    MoveTo(Previous);
+}
+
+void UInventorySkillRow::MoveDown()
+{
+    MoveTo(Next);
+}
+
+void UInventorySkillRow::MoveTo(FName Destination)
+{
+    AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
+    if (!Controller || !bMovable
+        || Destination.IsNone()
+        || Destination == Request.Source) return;
+    FRunSkillCommand Change = Request;
+    Change.Destination = Destination;
+    Controller->RequestSkillPriority(Change);
+}
+
+FReply UInventorySkillRow::NativeOnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& MouseEvent)
+{
+    if (bMovable && MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton) return UWidgetBlueprintLibrary::DetectDragIfPressed(MouseEvent, this, EKeys::LeftMouseButton).NativeReply;
+    return Super::NativeOnMouseButtonDown(Geometry, MouseEvent);
+}
+
+void UInventorySkillRow::NativeOnDragDetected(const FGeometry& Geometry, const FPointerEvent& MouseEvent, UDragDropOperation*& OutOperation)
+{
+    if (!bMovable) return;
+    UInventorySkillRow* Preview = CreateWidget<UInventorySkillRow>(GetOwningPlayer(), GetClass());
+    if (!Preview) return;
+    Preview->SkillName->SetText(SkillName->GetText());
+    Preview->SkillIcon->SetBrush(SkillIcon->GetBrush());
+    Preview->SkillSource->SetText(FText::FromString(TEXT("원하는 순서로 이동")));
+    Preview->Button_SkillUp->SetVisibility(ESlateVisibility::Collapsed);
+    Preview->Button_SkillDown->SetVisibility(ESlateVisibility::Collapsed);
+    Preview->SetVisibility(ESlateVisibility::HitTestInvisible);
+    UDemonicUITheme::Get().StyleInset(Preview->SkillCard);
+    UDragDropOperation* Drag = NewObject<UDragDropOperation>(this);
+    Drag->Payload = this;
+    Drag->DefaultDragVisual = Preview;
+    Drag->Pivot = EDragPivot::CenterCenter;
+    OutOperation = Drag;
+}
+
+bool UInventorySkillRow::NativeOnDrop(const FGeometry& Geometry, const FDragDropEvent& Event, UDragDropOperation* Operation)
+{
+    UInventorySkillRow* From = Operation ? Cast<UInventorySkillRow>(Operation->Payload) : nullptr;
+    if (!From || !bMovable
+        || From->Request.CharacterId != Request.CharacterId
+        || From->Request.ExpectedRevision != Request.ExpectedRevision) return false;
+    From->MoveTo(Request.Source);
+    return true;
+}
+
 void UInventoryWidget::RefreshSkills(const FGameplayViewState& View, const FRunPartyMember& Member, const TArray<FRunEquipmentVisual>& Equipment)
 {
     UClass* RowClass = LoadClass<UInventorySkillRow>(nullptr, TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_InventorySkillRow.WBP_InventorySkillRow_C"));
@@ -90,7 +170,7 @@ void UInventoryWidget::RefreshSkills(const FGameplayViewState& View, const FRunP
         return;
     }
     const USkillIconSet* Icons = Cast<USkillIconSet>(USkillIconSet::DefaultPath().TryLoad());
-    const auto AddSkill = [&](FDetail Detail, FGameplayTag ActiveTag)
+    const auto AddSkill = [&](FDetail Detail, FGameplayTag ActiveTag, const FCombatRoundSkill* Timed)
     {
         TArray<FText> Sources;
         for (const FRunEquipmentSlot& Equipped : Member.Equipment.Slots)
@@ -112,6 +192,12 @@ void UInventoryWidget::RefreshSkills(const FGameplayViewState& View, const FRunP
             }
             Sources.Add(RunItemPresentation::Name(Item, View.ItemRarities));
         }
+        if (Timed)
+        {
+            Detail.Stats = FText::Format(FText::FromString(TEXT("기본 · {0}")), Detail.Stats);
+            const FString Timing = FString::Printf(TEXT("민첩 반영 · 충전 %g초 · 선딜 %.2f초"), Timed->CooldownSeconds, Timed->WindupSeconds);
+            Detail.Stats = FText::Join(FText::FromString(TEXT("\n")), Detail.Stats, FText::FromString(Timing));
+        }
         UInventorySkillRow* Row = CreateWidget<UInventorySkillRow>(GetOwningPlayer(), RowClass);
         if (!Row) return;
         Row->ShowSkill(Detail, ActiveTag, FText::Join(FText::FromString(TEXT(" · ")), Sources), Icons);
@@ -119,34 +205,64 @@ void UInventoryWidget::RefreshSkills(const FGameplayViewState& View, const FRunP
     };
 
     FText Error;
+    const AGameplayPlayerController* Owner = GetOwningPlayer<AGameplayPlayerController>();
+    const bool bEditable = Member.bHasSkillLoadout
+        && Member.Equipment.bHasLoadout
+        && Owner && Owner->CanChangeEquipment(View, Member.CharacterId);
+    SkillCommand = {};
+    SkillCommand.CharacterId = Member.CharacterId;
+    SkillCommand.ExpectedRevision = Member.Equipment.Revision;
+    SkillCommand.Mode = Member.SkillPriority.Mode;
+    const UDemonicUITheme& Theme = UDemonicUITheme::Get();
+    Theme.StyleButton(Button_SkillAuto, SkillCommand.Mode == ERunSkillMode::Auto);
+    Theme.StyleButton(Button_SkillPriority, SkillCommand.Mode == ERunSkillMode::Priority);
+    Theme.StyleButton(Button_SkillCycle, SkillCommand.Mode == ERunSkillMode::Cycle);
+    for (UButton* Button : {Button_SkillAuto.Get(), Button_SkillPriority.Get(), Button_SkillCycle.Get()}) Button->SetIsEnabled(bEditable);
+    TArray<FName> Order;
     if (Member.bHasSkillLoadout)
     {
-        // Share the dual-wield, shield and unarmed replacement rules with combat.
-        // 쌍수·방패·비무장 스킬의 교체 조건을 전투와 공유합니다.
-        FCombatRoundUnitView Entry;
-        Entry.UnitId = 0;
-        TSet<FSoftObjectPath> Replaced;
         TArray<FCombatRoundSkill> Actions;
-        if (!RunWeaponActives::Append(Equipment, Entry, Actions, Replaced, Error))
+        TMap<FName, FSoftObjectPath> Assets;
+        if (!RunSkillPriority::Collect(Member, Equipment, Actions, Assets, Error))
         {
             SkillStatusText->SetText(Error);
             return;
         }
-        for (const FCombatRoundSkill& Action : Actions)
+        TArray<FName> Active;
+        for (const FCombatRoundSkill& Action : Actions) Active.Add(Action.SkillId);
+        Order = Member.SkillPriority.Arrange(Active);
+        const FRunPartyPortraitView* Profile = View.FindPartyPortrait(Member.CharacterId);
+        const float Speed = Profile ? Profile->Agility : 10.f;
+        const RunTownEffects::FRule Town = RunTownEffects::Combine(Member.TownGrowth.Effects);
+        const float ActionSpeed = FMath::Max(0.01f, Town.ActionSpeed);
+        for (FName Id : Order)
         {
+            FCombatRoundSkill Action = *Actions.FindByPredicate([Id](const FCombatRoundSkill& Entry) { return Entry.SkillId == Id; });
+            const float Gauge = FMath::Max(0.1f, Action.CooldownSeconds * Town.ChargeScale / ActionSpeed) * CombatRoundRules::ChargeGaugePerSecond;
+            Action.CooldownSeconds = FMath::CeilToInt32((Gauge - 0.001f) / CombatRoundRules::ChargePerTick(Speed)) * CombatRoundRules::ChargeTickSeconds;
+            Action.WindupSeconds *= CombatRoundRules::SkillTimeScale(Speed) / ActionSpeed;
+            if (const FSoftObjectPath* Path = Assets.Find(Id))
+            {
+                FDetail Detail = DescribeSkill(Cast<USkillDefinitionDataAsset>(Path->TryLoad()), Equipment);
+                AddSkill(Detail, FGameplayTag(), &Action);
+                continue;
+            }
+            const bool bFree = Town.FreeWeapon.IsValid() && Equipment.ContainsByPredicate([&](const FRunEquipmentVisual& Item)
+            {
+                return Item.ItemTags.HasTag(Town.FreeWeapon)
+                    && ((Action.DamageWeaponSlot.IsValid() && Action.DamageWeaponSlot == Item.SlotTag) || Item.ItemTags.HasTagExact(FGameplayTag::RequestGameplayTag(Id, false)));
+            });
+            if (bFree) Action.MPCost = 0;
             const RunWeaponActives::FPreview Preview = RunWeaponActives::PreviewEquipped(Action, &Equipment);
-            if (!Preview.Tag.IsValid()) continue;
             FDetail Detail;
             Detail.SkillAsset = Preview.Asset;
             Detail.Name = Preview.Name;
             Detail.Stats = Preview.Values;
             Detail.Description = Preview.Condition;
-            AddSkill(Detail, Preview.Tag);
-        }
-        if (!Actions.IsEmpty()) Replaced.Add(GetDefault<UPartyDefinitionDataAsset>()->UnarmedStartingSkill.ToSoftObjectPath());
-        for (const FSoftObjectPath& Path : Member.Skills)
-        {
-            if (!Replaced.Contains(Path)) AddSkill(DescribeSkill(Cast<USkillDefinitionDataAsset>(Path.TryLoad()), Equipment), FGameplayTag());
+            const FText Supply = RunSkillDependencies::DescribeSupply(Action, Actions, Equipment);
+            if (!Supply.IsEmpty()) Detail.Description = FText::Join(FText::FromString(TEXT("\n")), Detail.Description, Supply);
+            if (bFree) Detail.Stats = FText::Join(FText::FromString(TEXT(" · ")), Detail.Stats, FText::FromString(TEXT("MP 무료")));
+            AddSkill(Detail, Preview.Tag, nullptr);
         }
     }
     else
@@ -163,8 +279,25 @@ void UInventoryWidget::RefreshSkills(const FGameplayViewState& View, const FRunP
             SkillStatusText->SetText(FText::FromString(TEXT("이전 저장의 장착 스킬 정보를 불러올 수 없습니다.")));
             return;
         }
-        for (const auto& Skill : Skills) AddSkill(DescribeSkill(Skill, Equipment), FGameplayTag());
+        for (const auto& Skill : Skills) AddSkill(DescribeSkill(Skill, Equipment), FGameplayTag(), nullptr);
     }
     const int32 Count = InventorySkills->GetChildrenCount();
-    SkillStatusText->SetText(Count > 0 ? FText::Format(FText::FromString(TEXT("현재 스킬 {0}개")), FText::AsNumber(Count)) : FText::FromString(TEXT("보유한 스킬이 없습니다.")));
+    if (Count == 0)
+    {
+        SkillStatusText->SetText(FText::FromString(TEXT("보유한 스킬이 없습니다.")));
+        return;
+    }
+    if (Count != Order.Num())
+    {
+        SkillStatusText->SetText(FText::FromString(TEXT("스킬 순서를 변경할 수 없습니다.")));
+        return;
+    }
+    for (int32 Index = 0; Index < Count; ++Index)
+    {
+        CastChecked<UInventorySkillRow>(InventorySkills->GetChildAt(Index))->SetPriority(SkillCommand, Order, Index, bEditable);
+    }
+    const TCHAR* Hint = TEXT("자동 · 드래그나 위·아래로 순서 지정");
+    if (SkillCommand.Mode == ERunSkillMode::Priority) Hint = TEXT("지정 · 매번 첫 순서부터 선택");
+    if (SkillCommand.Mode == ERunSkillMode::Cycle) Hint = TEXT("순환 · 직전 공격 다음부터 선택");
+    SkillStatusText->SetText(FText::FromString(FString::Printf(TEXT("%s\n위기 지원·차단 우선  /  민첩 반영"), Hint)));
 }

@@ -53,6 +53,7 @@ void UInventoryWidget::NativeOnInitialized()
         || !Button_BasicTab || !Button_DetailsTab || !Button_SkillsTab
         || !BasicPage || !DetailsPage || !SkillsPage
         || !SkillsScroll || !InventorySkills || !SkillStatusText
+        || !Button_SkillAuto || !Button_SkillPriority || !Button_SkillCycle
         || !DetailMainDamage || !DetailOffDamage || !DetailMagicDamage || !DetailMeleeBonus || !DetailMagicBonus || !DetailAmmo
         || !DetailReduction || !DetailMoveSpeed
         || !DetailHealthBonus || !DetailManaBonus || !DetailStrengthBonus || !DetailAgilityBonus || !DetailIntelligenceBonus
@@ -69,6 +70,12 @@ void UInventoryWidget::NativeOnInitialized()
     Theme.StyleText(CharacterAgility, true);
     Theme.StyleText(CharacterIntelligence, true);
     SkillStatusText->SetJustification(ETextJustify::Center);
+    Button_SkillAuto->OnClicked.AddUniqueDynamic(this, &UInventoryWidget::SelectAutomatic);
+    Button_SkillPriority->OnClicked.AddUniqueDynamic(this, &UInventoryWidget::SelectPriority);
+    Button_SkillCycle->OnClicked.AddUniqueDynamic(this, &UInventoryWidget::SelectCycle);
+    Button_SkillAuto->SetToolTipText(FText::FromString(TEXT("투구 전술과 기본 AI가 선택합니다. 지정한 순서는 기억합니다.")));
+    Button_SkillPriority->SetToolTipText(FText::FromString(TEXT("매번 맨 위부터 조건을 만족한 첫 스킬을 기다려 사용합니다.")));
+    Button_SkillCycle->SetToolTipText(FText::FromString(TEXT("직전 공격 다음 순서부터 한 바퀴 안에서 사용할 스킬을 찾습니다.")));
     CharacterPanel->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
     Button_BasicTab->OnClicked.AddUniqueDynamic(this, &UInventoryWidget::ShowBasic);
     Button_DetailsTab->OnClicked.AddUniqueDynamic(this, &UInventoryWidget::ShowDetails);
@@ -108,6 +115,30 @@ void UInventoryWidget::ShowDetails()
 void UInventoryWidget::ShowSkills()
 {
     SelectTab(ECharacterTab::Skills);
+}
+
+void UInventoryWidget::SelectAutomatic()
+{
+    SetSkillMode(ERunSkillMode::Auto);
+}
+
+void UInventoryWidget::SelectPriority()
+{
+    SetSkillMode(ERunSkillMode::Priority);
+}
+
+void UInventoryWidget::SelectCycle()
+{
+    SetSkillMode(ERunSkillMode::Cycle);
+}
+
+void UInventoryWidget::SetSkillMode(ERunSkillMode Mode)
+{
+    AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
+    if (!Controller || Mode == SkillCommand.Mode) return;
+    FRunSkillCommand Request = SkillCommand;
+    Request.Mode = Mode;
+    Controller->RequestSkillPriority(Request);
 }
 
 void UInventoryWidget::SelectTab(ECharacterTab Tab)

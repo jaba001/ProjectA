@@ -5,6 +5,7 @@
 #include "Combat/Round/CombatRoundTypes.h"
 #include "Combat/Round/CombatReport.h"
 #include "Game/Run/RunIdentityTypes.h"
+#include "Game/Run/RunSkillPriority.h"
 #include "Game/Snapshot/PartySnapshotTypes.h"
 #include "Unit/UnitBase.h"
 #include "CombatCheckpointTypes.generated.h"
@@ -99,6 +100,9 @@ struct PROJECTA_API FCombatCheckpointUnit
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Combat|Checkpoint")
     TArray<FSoftObjectPath> Skills;
+
+    UPROPERTY(SaveGame)
+    FRunSkillPriority SkillPriority;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Combat|Checkpoint")
     FSoftObjectPath DefaultAttackAbility;

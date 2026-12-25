@@ -35,11 +35,13 @@ namespace ProjectACombatTags
     // AI uses fallback skills only when no other equipped skill has a legal command.
     // AI는 다른 장착 스킬로 유효한 행동을 만들 수 없을 때만 대체 스킬을 사용합니다.
     PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Skill_AI_Fallback);
+    PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Skill_Repeatable);
     PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Attack_Release);
     PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Status_Burning);
     PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Status_Poisoned);
     PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Status_Bleeding);
     PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Status_Chilled);
+    PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mark_Shatter);
     PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Status_Stunned);
     PROJECTA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Status_Shocked);
 }

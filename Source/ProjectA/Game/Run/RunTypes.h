@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Game/Run/RunIdentityTypes.h"
+#include "Game/Run/RunSkillPriority.h"
 #include "Game/Run/RunItemShopTypes.h"
 #include "Game/Run/RunEquipmentTypes.h"
 #include "Game/Run/RunRecoveryTypes.h"
@@ -91,6 +92,9 @@ struct PROJECTA_API FRunPartyMember
 
     UPROPERTY(BlueprintReadOnly, Category = "Run|Skills")
     TArray<FSoftObjectPath> Skills;
+
+    UPROPERTY(SaveGame)
+    FRunSkillPriority SkillPriority;
 
     // Preserve innate skills while equipped item copies retain each grant's source in Items and ItemIndex.
     // 기본 스킬을 보존하며 장착 사본의 부여 출처는 Items와 ItemIndex에 유지합니다.

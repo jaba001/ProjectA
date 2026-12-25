@@ -318,10 +318,13 @@ bool FSnapshotEquipmentRestoreTest::RunTest(const FString& Parameters)
     Opponent.ClassId = TEXT("Archer");
     Opponent.CharacterName = TEXT("상대 궁수");
     Opponent.SkillIds.Add(TEXT("DefaultAttack"));
+    Opponent.SkillPriority.Mode = ERunSkillMode::Priority;
+    Opponent.SkillPriority.Order = {TEXT("Skill.Active.Shot"), TEXT("Skill.Active.Barrage")};
     Opponent.EquipmentIds = {TEXT("Weapon_Bow_White"), TEXT("Quiver_White"), TEXT("Armor_Chest_White"), TEXT("Armor_Hands_Blue_AgiHP")};
     FSnapshotResolvedBuild Build;
     if (!TestTrue(TEXT("신규 전투 장비 해석"), Catalog->ResolveBuild(Opponent, Build, Error))) return false;
     FCombatCheckpointUnit& Enemy = Checkpoint.Units[1];
+    Enemy.SkillPriority = Opponent.SkillPriority;
     Enemy.UnitClass = FSoftObjectPath(Catalog->EnemyClasses.FindRef(Opponent.ClassId).Get());
     Enemy.CharacterName = FText::FromString(Opponent.CharacterName);
     Enemy.MaxHP = Build.Stats.MaxHP;
@@ -343,6 +346,12 @@ bool FSnapshotEquipmentRestoreTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("장비 외형과 태그, 탄약이 새 전투와 일치한다"), FRunEquipmentVisual::StaticStruct()->CompareScriptStruct(&(*Worn)[Index], &Build.Visuals[Index], 0));
     }
     TestTrue(TEXT("화살통의 탄약이 남는다"), Worn->ContainsByPredicate([](const FRunEquipmentVisual& Part) { return Part.AmmoCapacity > 0; }));
+    Enemy.SkillPriority.Order.Swap(0, 1);
+    TestFalse(TEXT("상대의 스킬 순서가 출발 시점과 다르면 복구 거절"), UCombatCheckpointLibrary::Validate(Checkpoint, Fixture.Run->GetPartyMembers(), Error));
+    Enemy.SkillPriority = Opponent.SkillPriority;
+    Checkpoint.Units[0].SkillPriority = Opponent.SkillPriority;
+    TestFalse(TEXT("아군의 스킬 순서가 저장된 파티와 다르면 복구 거절"), UCombatCheckpointLibrary::Validate(Checkpoint, Fixture.Run->GetPartyMembers(), Error));
+    Checkpoint.Units[0].SkillPriority = Fixture.Run->GetPartyMembers()[0].SkillPriority;
     ++Enemy.MaxHP;
     TestFalse(TEXT("고정된 상대와 달라진 저장을 거부한다"), UCombatCheckpointLibrary::Validate(Checkpoint, Fixture.Run->GetPartyMembers(), Error, nullptr, &Restored));
     TestTrue(TEXT("검증 실패 시 복구할 장비를 남기지 않는다"), Restored.IsEmpty());

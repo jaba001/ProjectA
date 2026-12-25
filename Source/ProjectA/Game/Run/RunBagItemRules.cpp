@@ -7,6 +7,7 @@
 #include "Game/Run/RunItemSaleRules.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunSaveGame.h"
+#include "Game/Run/RunSkillDependencies.h"
 
 namespace
 {
@@ -111,6 +112,7 @@ namespace
                 }
             }
             if (!bImproves || ReplacedGrade >= LowestReplacedGrade) continue;
+            if (!RunSkillDependencies::DescribeLoss(Member, Trial).IsEmpty()) continue;
             LowestReplacedGrade = ReplacedGrade;
             Result = MoveTemp(Trial);
         }

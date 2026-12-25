@@ -716,6 +716,7 @@ bool AEncounterManager::RestoreSavedCombat(const FRunAccountId& HostAccount, FTe
         Unit->UnitIndex = Saved.RoundUnitId;
         Unit->RuntimeCharacterName = Saved.CharacterName;
         Unit->SetTownEffects(Saved.TownEffects, Saved.TownBond);
+        Unit->SetSkillPriority(Saved.SkillPriority);
         if (!Unit->CharacterAppearance || !Unit->CharacterAppearance->SetAppearance(Unit->CharacterAppearance->AppearanceCatalog, Saved.Appearance)) return FailRestore();
         if (Saved.Team == ETeam::Player)
         {
@@ -1048,6 +1049,7 @@ bool AEncounterManager::SpawnPartyMember(const FRunPartyMember& Member, const FA
     Unit->RuntimeCharacterName = Member.CharacterName;
     Unit->OpeningPoison = Member.TownGrowth.OpeningPoison;
     Unit->SetTownEffects(Member.TownGrowth.Effects, Member.TownGrowth.Bond);
+    Unit->SetSkillPriority(Member.SkillPriority);
     Unit->Consumables = Member.Consumables;
     Unit->SetTeam(ETeam::Player);
     Unit->SetCurrentTile(Tile);
@@ -1108,6 +1110,7 @@ bool AEncounterManager::SpawnEnemy(const FSpawnPlan& Plan, int32 Index, const FA
         }
         Unit->RuntimeCharacterName = FText::FromString(Member->CharacterName);
         Unit->SetTownEffects(Member->TownEffects, Member->TownBond);
+        Unit->SetSkillPriority(Member->SkillPriority);
         // Enemy item decisions are unsupported, so snapshot actors receive no implicit healing items.
         // 적 아이템 판단은 미지원이므로 스냅샷 액터에는 암묵적인 회복 아이템을 지급하지 않습니다.
         Unit->HealingItemCount = 0;
@@ -1306,6 +1309,21 @@ bool AEncounterManager::ChangeEquipment(const FRunAccountId& AccountId, const FR
         || !RunState) return false;
     if (!ValidateManagedExecution(OutError)) return false;
     const bool bSucceeded = RunState->ChangeEquipment(AccountId, Command, OutError);
+    OnFlowChanged.Broadcast();
+    return bSucceeded;
+}
+
+bool AEncounterManager::ChangeSkillPriority(const FRunAccountId& AccountId, const FRunSkillCommand& Command, FText& OutError)
+{
+    OutError = FText::FromString(TEXT("지금은 스킬 순서를 변경할 수 없습니다."));
+    if (!HasAuthority()
+        || bShuttingDown
+        || bPreparing
+        || bPreparationAbortPending
+        || PendingResult != ECombatResult::None
+        || !RunState) return false;
+    if (!ValidateManagedExecution(OutError)) return false;
+    const bool bSucceeded = RunState->ChangeSkillPriority(AccountId, Command, OutError);
     OnFlowChanged.Broadcast();
     return bSucceeded;
 }

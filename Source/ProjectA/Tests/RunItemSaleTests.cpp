@@ -4,6 +4,7 @@
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "DataAsset/TargetRunDefinitionDataAsset.h"
 #include "Engine/GameInstance.h"
+#include "Game/Run/RunBagItemRules.h"
 #include "Game/Run/RunCheckpointStorage.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentRules.h"
@@ -11,8 +12,10 @@
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunSaveGame.h"
+#include "Game/Run/RunSkillDependencies.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "Game/Run/RunTownLayout.h"
+#include "Game/Run/RunWeaponActives.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Kismet/GameplayStatics.h"
 #include "Tests/RunRewardTestHelpers.h"
@@ -501,6 +504,78 @@ bool FRunBagCompanionTest::RunTest(const FString& Parameters)
         && Notices[0].RecipientId == Sender.CharacterId
         && Notices[0].SenderId == Ally.CharacterId
         && RunItemShopCatalog::IsSameDefinition(Fixture.Run->GetPartyMembers()[0].Items.Last(), Gifts[0]));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunBagSkillDependenciesTest, "ProjectA.Run.BagItems.SkillDependencies", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunBagSkillDependenciesTest::RunTest(const FString& Parameters)
+{
+    FItemSaleFixture Fixture;
+    if (!Fixture.Initialize(true)) return false;
+    TStrongObjectPtr<URunSaveGame> Save(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
+    if (!Save || Save->Party.Num() < 2) return false;
+    FRunPartyMember& Sender = Save->Party[0];
+    FRunPartyMember& Archer = Save->Party[1];
+    const FGameplayTag Off = URunEquipmentCatalog::GetWeaponSlot(1);
+    const int32 Worn = RunEquipmentRules::FindItemIndexAtSlot(Archer, Off);
+    if (!Archer.Items.IsValidIndex(Worn)) return false;
+    const auto FindItem = [&Save](FName Id)
+    {
+        return Save->ItemShopState.Catalog.FindByPredicate([Id](const FRunItemDefinition& Item) { return Item.ItemId == Id; });
+    };
+    const FRunItemDefinition* Quiver = FindItem(TEXT("Quiver_Blue"));
+    FRandomStream Random(319);
+    FRunItemDefinition Gift;
+    if (!Quiver || !RunWeaponSkillRules::Generate(*Quiver, Save->WeaponSkillRules, Random, Gift, Fixture.Error)) return false;
+    TestTrue(TEXT("탄약이 충분한 상위 화살통은 교체 가능"), RunSkillDependencies::PreviewChange(Archer, Gift, Off).IsEmpty());
+    Gift.AmmoSpent = RunEquipmentRules::GetQuiverCapacity(Gift);
+    const FString Warning = RunSkillDependencies::PreviewChange(Archer, Gift, Off).ToString();
+    TestTrue(TEXT("빈 화살통 교체 시 막히는 사격과 이유를 알림"), Warning.Contains(TEXT("사격")) && Warning.Contains(TEXT("탄약 부족")));
+    const int32 Bow = RunEquipmentRules::FindItemIndexAtSlot(Archer, URunEquipmentCatalog::GetWeaponSlot(0));
+    if (!Archer.Items.IsValidIndex(Bow)) return false;
+    const FString RemoveBow = RunSkillDependencies::PreviewChange(Archer, Archer.Items[Bow], FGameplayTag(), Bow).ToString();
+    TestTrue(TEXT("활을 빼면 필수 무기와 함께 사격이 사라진다"), RemoveBow.Contains(TEXT("사격")) && RemoveBow.Contains(TEXT("필수 무기")));
+    FRunBagItemCommand Command;
+    Command.CharacterId = Sender.CharacterId;
+    Command.RecipientId = Archer.CharacterId;
+    Command.ItemIndex = Sender.Items.Add(Gift);
+    Command.ItemInstanceId = Gift.ItemInstanceId;
+    Command.ExpectedRevision = Sender.Equipment.Revision;
+    const TArray<FGuid> Humans = {Sender.CharacterId};
+    TArray<FRunBagItemNotice> Notices;
+    if (!TestTrue(TEXT("빈 화살통 전달 처리"), RunBagItemRules::Apply(*Save, Command, Humans, Notices, Fixture.Error))) return false;
+    TestTrue(TEXT("AI가 사격을 잃는 교체를 보류하고 원래 사본을 돌려줌"), Notices.Num() == 1
+        && Notices[0].bReturned
+        && RunEquipmentRules::FindItemIndexAtSlot(Archer, Off) == Worn
+        && Sender.Items.Last().ItemInstanceId == Gift.ItemInstanceId);
+
+    // Isolate conversion by first omitting the dagger's independent poison-on-hit rule.
+    // 우선 단검 자체의 별도 중독 적중 효과를 빼고 전환을 검증합니다.
+    const FRunItemDefinition* Gloves = FindItem(TEXT("Common_Hands_Miasma"));
+    if (!Gloves) return false;
+    FRunEquipmentVisual Weapon;
+    Weapon.SlotTag = URunEquipmentCatalog::GetWeaponSlot(0);
+    Weapon.ItemTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Dagger")));
+    Weapon.ItemTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Strike")));
+    Weapon.ItemTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Cut")));
+    Weapon.ItemTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Extract")));
+    FRunEquipmentVisual Hands;
+    Hands.ItemTags = Gloves->Tags;
+    FCombatRoundUnitView Entry;
+    Entry.UnitId = 0;
+    TArray<FCombatRoundSkill> Actions;
+    TSet<FSoftObjectPath> Replaced;
+    if (!RunWeaponActives::Append({Weapon, Hands}, Entry, Actions, Replaced, Fixture.Error)) return false;
+    const auto* Extract = Actions.FindByPredicate([](const FCombatRoundSkill& Skill) { return Skill.SkillId == TEXT("Skill.Active.Extract"); });
+    if (!Extract) return false;
+    TestTrue(TEXT("출혈을 중독으로 바꾸는 장갑이 공급 경로를 연다"), RunSkillDependencies::DescribeSupply(*Extract, Actions, {Weapon, Hands}).ToString().Contains(TEXT("핏줄 긋기")));
+    TestTrue(TEXT("마지막 전환 장비를 빼면 중독 공급이 끊긴다"), RunSkillDependencies::DescribeSupply(*Extract, Actions, {Weapon}).ToString().Contains(TEXT("부여 불가")));
+    const FRunItemDefinition* Needle = FindItem(TEXT("Common_Dagger_Open"));
+    if (!Needle) return false;
+    Weapon.ItemTags.AppendTags(Needle->Tags);
+    const FString Alternate = RunSkillDependencies::DescribeSupply(*Extract, Actions, {Weapon}).ToString();
+    TestTrue(TEXT("단검의 별도 적중 규칙이 남으면 장갑 없이도 공급 가능"), Alternate.Contains(TEXT("적중 효과")) && !Alternate.Contains(TEXT("부여 불가")));
     return true;
 }
 

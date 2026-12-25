@@ -158,6 +158,7 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
         {
             return false;
         }
+        if (!Unit.SkillPriority.IsValid()) return false;
         if (Unit.Ammo < 0 || Unit.Ammo > (bRound ? CombatRoundRules::MaximumAmmo : 0)) return false;
         const bool bWorldEnemy = Checkpoint.bWorldPveEnemies && Unit.Team == ETeam::Enemy;
         const bool bNeedsTile = !Unit.bDead && !bWorldEnemy;
@@ -185,6 +186,7 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
             if (!Member
                 || PartySlots.Contains(Unit.PartySlot)
                 || Member->CharacterId != Unit.CharacterId
+                || Member->SkillPriority != Unit.SkillPriority
                 || Member->OwnerAccountId != Unit.OwnerAccountId
                 || (!bLegacyOffline && !Unit.CharacterId.IsValid())
                 || (bLegacyOffline && Unit.PartyControlMode != EPartyControlMode::Human))
@@ -313,6 +315,7 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
             // Current HP, MP and formation can change in combat; the original build stays fixed.
             // 현재 HP, MP와 위치는 전투 중 바뀔 수 있지만 원래 빌드는 고정됩니다.
             const FPartySnapshotMember& Member = Checkpoint.OpponentSnapshot.Members[MemberIndex++];
+            if (Member.SkillPriority != Unit.SkillPriority) return false;
             if (!FCharacterAppearanceSelection::StaticStruct()->CompareScriptStruct(&Member.Appearance, &Unit.Appearance, 0)) return false;
             // Compare against the build after equipment, exactly as the encounter spawned it.
             // 전투 생성과 똑같이 장비를 적용한 뒤의 빌드와 비교합니다.

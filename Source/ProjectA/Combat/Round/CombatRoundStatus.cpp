@@ -80,10 +80,10 @@ bool ACombatRoundCoordinator::TryBlockWaitingAction(int32 Index, const FText& St
 
 void ACombatRoundCoordinator::ApplyStatusesFromHit(int32 Index, const FCombatRoundSkill& Skill, int32 SourceIndex)
 {
-    if (Skill.StatusApplications.IsEmpty()) return;
     // Settle chill consumed by this hit before new chill joins, so each application keeps its own expiry.
     // 이번 적중이 소모한 냉각을 먼저 정리해 새로 거는 냉각마다 자기 만료 시각을 갖게 합니다.
     UpdateChill(Index);
+    if (Skill.StatusApplications.IsEmpty()) return;
     FCombatRoundUnitView& Entry = View.Units[Index];
     for (const FCombatStatusApplication& Application : Skill.StatusApplications)
     {

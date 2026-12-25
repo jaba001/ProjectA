@@ -79,6 +79,7 @@ bool ACombatRoundCoordinator::CapturePlanningCheckpoint(FCombatCheckpointData& O
         Saved.HealingItemCount = Unit->HealingItemCount;
         Saved.TownEffects = Unit->GetTownEffects();
         Saved.TownBond = Unit->GetTownBond();
+        Saved.SkillPriority = Unit->GetSkillPriority();
         Saved.HealingItemAmount = Unit->HealingItemAmount;
         Saved.Consumables = Unit->Consumables;
         Saved.Ammo = Entry.Ammo;
@@ -145,7 +146,7 @@ bool ACombatRoundCoordinator::RestorePlanningCheckpoint(const FCombatCheckpointD
         if (!IsValid(Unit) || !Unit->GetAttributeSet() || !Plan || FSoftObjectPath(Unit->GetClass()) != Saved.UnitClass || Unit->GetTeam() != Saved.Team || Unit->IsUnitAlive() == Saved.bDead || !FMath::IsNearlyEqual(Unit->GetAttributeSet()->GetHP(), Saved.HP) || Unit->GetCurrentMP() != Saved.MP) return false;
         if (Saved.Team == ETeam::Player && (Authority->GetPartySlot(Unit) != Saved.PartySlot || Authority->GetCharacterId(Unit) != Saved.CharacterId || Authority->GetOwnerAccountId(Unit) != Saved.OwnerAccountId)) return false;
         if (!Unit->CharacterAppearance || !FCharacterAppearanceSelection::StaticStruct()->CompareScriptStruct(&Unit->CharacterAppearance->Selection, &Saved.Appearance, 0)) return false;
-        if (Unit->Consumables.Num() != Saved.Consumables.Num()) return false;
+        if (Unit->GetSkillPriority() != Saved.SkillPriority || Unit->Consumables.Num() != Saved.Consumables.Num()) return false;
         for (int32 StackIndex = 0; StackIndex < Saved.Consumables.Num(); ++StackIndex)
         {
             if (!FRunConsumableStack::StaticStruct()->CompareScriptStruct(&Unit->Consumables[StackIndex], &Saved.Consumables[StackIndex], 0)) return false;
@@ -162,6 +163,7 @@ bool ACombatRoundCoordinator::RestorePlanningCheckpoint(const FCombatCheckpointD
             if (Saved.bDead || bDuplicate || !CombatStatusRules::IsValidEntry(Status)) return false;
         }
         Entry.Statuses = Saved.Statuses;
+        if (!CombatStatusRules::RestoreShatterMark(Entry.Statuses)) return false;
         Entry.UnitId = Saved.RoundUnitId;
         Entry.HomeCoord = Saved.GridCoord;
         Entry.HP = Saved.HP;

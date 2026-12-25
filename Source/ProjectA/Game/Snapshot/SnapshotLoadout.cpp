@@ -59,6 +59,7 @@ namespace
 void SnapshotLoadout::BuildMember(const FPartySnapshotMember& Member, const TArray<FSoftObjectPath>& InnateSkills, const TArray<FRunItemDefinition>& Catalog, FRunPartyMember& OutMember)
 {
     OutMember = MakeWearer(Member.ClassId, Member.Appearance, InnateSkills, Member.TownEffects, Member.TownZone);
+    OutMember.SkillPriority = Member.SkillPriority;
     for (const FName ItemId : Member.EquipmentIds)
     {
         const FRunItemDefinition* Item = Catalog.FindByPredicate([ItemId](const FRunItemDefinition& Candidate) { return Candidate.ItemId == ItemId; });
@@ -102,6 +103,7 @@ bool FSnapshotItemCatalog::ResolveMirror(const FPartySnapshotMember& Member, FSn
         || Member.TownEffects != Source->TownGrowth.Effects
         || Member.TownZone != Source->TownGrowth.Zone
         || Member.TownBond != Source->TownGrowth.Bond
+        || Member.SkillPriority != Source->SkillPriority
         || Member.EquipmentIds.Num() != Source->Equipment.Slots.Num()
         || Member.EquipmentSlots.Num() != Member.EquipmentIds.Num()
         || Member.SkillIds.Num() != Source->Skills.Num()) return false;

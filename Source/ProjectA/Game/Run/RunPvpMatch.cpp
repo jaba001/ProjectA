@@ -63,6 +63,7 @@ namespace
             Member.ClassId = Source.ClassId;
             Member.CharacterName = Source.CharacterName.ToString();
             Member.Appearance = Source.Appearance;
+            Member.SkillPriority = Source.SkillPriority;
             Member.TownEffects = Source.TownGrowth.Effects;
             Member.TownZone = Source.TownGrowth.Zone;
         Member.TownBond = Source.TownGrowth.Bond;

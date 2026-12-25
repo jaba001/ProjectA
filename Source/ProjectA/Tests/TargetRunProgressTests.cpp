@@ -969,6 +969,41 @@ bool FTargetRunFourOpponentsTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunPvpSkillPriorityTest, "ProjectA.Run.Target.PvpMatch.SkillPriority", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTargetRunPvpSkillPriorityTest::RunTest(const FString& Parameters)
+{
+    FTargetRunTransactionFixture Fixture;
+    if (!TestTrue(TEXT("첫 마을에서 한 명으로 시작"), Fixture.InitializeEveryProfession(1))) return false;
+    TStrongObjectPtr<URunSaveGame> Town(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
+    if (!TestNotNull(TEXT("마을 저장"), Town.Get())) return false;
+    FRunSkillPriority& Priority = Town->Party[0].SkillPriority;
+    Priority.Mode = ERunSkillMode::Cycle;
+    Priority.Order = {TEXT("Skill.Active.Sweep"), TEXT("Skill.Active.Shot")};
+    if (!FRunCheckpointStorage::Save(Town.Get(), Fixture.Slot, Fixture.Error) || !Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error)) return false;
+    if (!Fixture.Fight(true) || !Fixture.Advance()
+        || !Fixture.Run->LeaveRunEncounter() || !Fixture.ReloadBoundary(*this)) return false;
+    TestTrue(TEXT("장착하지 않은 스킬도 우선순위에 유지"), Fixture.Run->GetPartyMembers()[0].SkillPriority == Priority);
+    const FPartySnapshot* Opponent = Fixture.Run->GetTargetRunState().FindPvpOpponent(1);
+    if (!TestTrue(TEXT("저장된 복제 상대 네 명"), Opponent && Opponent->Members.Num() == 4)) return false;
+    for (const FPartySnapshotMember& Member : Opponent->Members)
+    {
+        if (!TestTrue(TEXT("복제 상대마다 같은 순환 순서 유지"), Member.SkillPriority == Priority)) return false;
+    }
+
+    TStrongObjectPtr<URunSaveGame> Departed(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
+    if (!TestTrue(TEXT("출발 시점의 복제 상대 저장"), Departed.IsValid() && Departed->TargetRun.PvpMatch.Rounds.Num() == 1)) return false;
+    TArray<FPartySnapshotMember>& Mirrors = Departed->TargetRun.PvpMatch.Rounds[0].Snapshot.Members;
+    if (!TestEqual(TEXT("출발 저장의 상대 수"), Mirrors.Num(), 4)) return false;
+    RunCheckpointTests::ExpectRejections(*this, 2);
+    Mirrors.Last().SkillPriority.Order = {Priority.Order[1], Priority.Order[0]};
+    if (!FRunCheckpointStorage::Save(Departed.Get(), Fixture.Slot, Fixture.Error)) return false;
+    if (!RunCheckpointTests::CheckRejectedCheckpoint(*this, Fixture, TEXT("원본과 순서가 다른 복제 상대"))) return false;
+    Priority.Order[1] = Priority.Order[0];
+    if (!FRunCheckpointStorage::Save(Town.Get(), Fixture.Slot, Fixture.Error)) return false;
+    return RunCheckpointTests::CheckRejectedCheckpoint(*this, Fixture, TEXT("중복된 스킬 우선순위"));
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunPvpEquippedOnlyTest, "ProjectA.Run.Target.PvpMatch.EquippedCopiesOnly", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FTargetRunPvpEquippedOnlyTest::RunTest(const FString& Parameters)
