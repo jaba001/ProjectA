@@ -508,7 +508,7 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("장착부터 사망까지 확인한 장비"), Items.Num(), 405);
     TestEqual(TEXT("실제 장착 시 액티브를 제공하는 장비"), WeaponCount, 86);
     TestEqual(TEXT("쌍수 전용을 포함해 적중한 무기 액티브"), Actives.Num(), 63);
-    TestEqual(TEXT("발동 제한을 확인한 패시브"), Passives.Num(), 234);
+    TestEqual(TEXT("발동 제한을 확인한 패시브"), Passives.Num(), 235);
 
     AUnitBase* Hero = Fixture.Spawn();
     if (!TestNotNull(TEXT("조합 검사 착용자"), Hero)) return false;
@@ -956,6 +956,9 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     Guard = Arm({TEXT("Common_Body_Sharing")});
     if (!Guard) return false;
     TestEqual(TEXT("수호대장의 판금: 혼자 남으면 방어도 +18"), Dealt(1, 0, Strike, 4.0), Usual * RunArmorRules::DamageScale(18.f), 0.01f);
+    Guard = Arm({TEXT("Common_Head_Warden")});
+    if (!Guard) return false;
+    TestEqual(TEXT("곁지기의 철가면: 혼자면 방어도 +9"), Dealt(1, 0, Strike, 4.0), Usual * RunArmorRules::DamageScale(9.f), 0.01f);
 
     Guard = Arm({TEXT("Accessory_Purple_Banner")}, Friend);
     if (!Guard) return false;

@@ -233,3 +233,4 @@
 "Armor_Hands_Blue_IntHP","Item.Passive.RuneBolt","0","0","0","0","0","0","0","12","발사할 때 MP가 절반 미만이면 마력탄의 첫 직접 피해 +{효과량}. 그 마력탄은 추가 탄·관통·분열·연쇄를 잃는다"
 "Accessory_Purple_Banner","Item.Passive.Banner","0","0","0","0","0","0","0","1","아군 전체 민첩 +{효과량}. 중첩 없음"
 "Trade_DwarfMine","Item.Passive.RuneArmor","0","0","0","0","0","0","0","9","전투 시작 시 장비 방어도로 줄이는 일반 피해 5%마다 힘 1 획득. 최대 {효과량}"
+"Common_Head_Warden","Item.Passive.Lone","0","0","0","0","0","0","0","9","혼자 남으면 방어도 +{효과량}"
