@@ -6,6 +6,7 @@ from pathlib import Path
 import unreal
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import BakeTownArenas as courts
 import NeonMarket as neon
 import TownDistricts as districts
 import TownFronts as fronts
@@ -112,7 +113,7 @@ class District:
         self.rng = random.Random(key + ("Court" if battle else "Town"))
         self.stone, self.crest, self.halls, self.wood, self.sky, self.plan, self.hero = DISTRICTS[key]
         self.stalls, self.inn_position = market.layout(key)
-        self.pack = None if battle else kits.KITS.get(key)
+        self.pack = kits.KITS.get(key)
         self.tag = "Town.Theme." + {"WheatField": "Basic", "HotSpring": "Snow", "Lava": "Volcano"}.get(key, key)
         self.t = L.Town(key, self.tag, "Town_" + key)
         if battle:
@@ -571,6 +572,11 @@ class District:
         actor.set_actor_location(actor.get_actor_location() + change, False, False)
 
     def bake(self, overwrite):
+        if self.battle and self.pack:
+            # The battlefield of a finished town is cut from that town level.
+            # 완성된 마을의 전투장은 그 마을 레벨에서 잘라 만든다.
+            courts.bake(self.key, overwrite)
+            return
         if ASSETS.does_asset_exist(self.t.level) and not overwrite:
             return
         if self.pack:
