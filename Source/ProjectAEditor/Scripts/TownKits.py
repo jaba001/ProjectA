@@ -1,17 +1,23 @@
+import ArenaForum
 import BambooHermitage
 import BazaarOasis
+import CanalAlley
 import CastleKeep
 import CrimsonAbbey
+import DragonHollow
 import DwarfHold
 import FjordHarbor
 import FrostHold
+import GiantSanctum
 import GoblinShanty
+import GothicAcademy
 import HarvestVillage
 import LagoonStilts
 import LavaForge
 import MoonTemple
 import MushroomHollow
 import OrcWarcamp
+import SakuraTown
 import SaltSanctum
 import SnowOnsen
 import WitchFen
@@ -40,4 +46,10 @@ KITS = {
     "Bamboo": BambooHermitage,
     "Vampire": CrimsonAbbey,
     "Moonlight": MoonTemple,
+    "DragonBones": DragonHollow,
+    "MagicSchool": GothicAcademy,
+    "Giant": GiantSanctum,
+    "CherryBlossom": SakuraTown,
+    "ThiefAlley": CanalAlley,
+    "Colosseum": ArenaForum,
 }
