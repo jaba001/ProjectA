@@ -472,7 +472,7 @@ class Town:
     # ---------- environment ----------
     def lighting(self, sun_pitch, sun_yaw, sun_lux, sun_color, sky_intensity=1.0, sky_lower=(0.05, 0.05, 0.05), fog_density=0.02, fog_color=(0.45, 0.55, 0.7),
                  fog_falloff=0.2, fog_start=2000.0, exposure=0.0, saturation=1.0, contrast=1.0, gain=(1.0, 1.0, 1.0), temperature=6500.0, bloom=0.675,
-                 vignette=0.4, clouds=True, rayleigh=None, mie=None, sky_tint=None, ground_albedo=None, sun_disk=True):
+                 vignette=0.4, clouds=True, rayleigh=None, mie=None, sky_tint=None, ground_albedo=None, sun_disk=True, gamma=1.0):
         folder = GENERATED + "/Lighting"
         sun = ACTORS.spawn_actor_from_class(unreal.DirectionalLight, vec(0, 0, 1500), unreal.Rotator(roll=0.0, pitch=sun_pitch, yaw=sun_yaw))
         component = sun.light_component
@@ -525,7 +525,7 @@ class Town:
         for name, value in (("auto_exposure_method", unreal.AutoExposureMethod.AEM_MANUAL), ("auto_exposure_apply_physical_camera_exposure", False),
                             ("auto_exposure_bias", exposure), ("color_saturation", unreal.Vector4(saturation, saturation, saturation, 1.0)),
                             ("color_contrast", unreal.Vector4(contrast, contrast, contrast, 1.0)), ("color_gain", unreal.Vector4(gain[0], gain[1], gain[2], 1.0)),
-                            ("white_temp", temperature), ("bloom_intensity", bloom), ("vignette_intensity", vignette)):
+                            ("color_gamma", unreal.Vector4(gamma, gamma, gamma, 1.0)), ("white_temp", temperature), ("bloom_intensity", bloom), ("vignette_intensity", vignette)):
             settings.set_editor_property("override_" + name, True)
             settings.set_editor_property(name, value)
         blendables = unreal.WeightedBlendables()

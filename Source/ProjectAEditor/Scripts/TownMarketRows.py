@@ -83,9 +83,6 @@ def clearance(key, group, x, y):
             return -100, 285
     if group == "Underworld" and 1900 < x < 2150:
         return 310, 130
-    if (group == "Archives" and key == "MageTower"
-            and x < 1500):
-        return -90, -145
     if group == "Taxi":
         return -125, 167
     if key == "Cyberpunk" and group == "Lights":

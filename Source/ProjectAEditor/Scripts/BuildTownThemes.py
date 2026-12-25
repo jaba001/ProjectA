@@ -109,6 +109,7 @@ class District:
             fog_start=look.get("fog_start", 2350 if self.battle else 6100),
             exposure=look.get("exposure", 0.89 if lux > 4 else 1.08),
             saturation=look.get("saturation", 0.81),
+            gamma=look.get("gamma", 1.0),
             contrast=1.035,
             bloom=0.32,
             vignette=0.43,
