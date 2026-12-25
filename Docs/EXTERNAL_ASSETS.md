@@ -27,6 +27,7 @@
 - 사막 오아시스(`Town_DesertOasis`)와 기사단 요새(`Town_KnightFortress`)의 광장은 각각 `/Game/Bazaar_Meshingun`과 `/Game/Medieval_Environment`의 원본 메시로 조립한다. 사막 오아시스의 바위·풀·물과 두 마을의 지형 텍스처도 `/Game/Medieval_Environment/Real_Landscape`를 쓴다.
 - 황금밀밭 마을(`Town_WheatField`)의 광장은 위 MedievalVillage 메시와 `/Game/Medieval_Environment`·`/Game/NaturePackage`(밀·꽃)·`/Game/Bazaar_Meshingun`(소품), 빙하 마을(`Town_Glacier`)의 광장은 `/Game/InfinityBladeIceLands`의 원본 메시로 조립한다. 두 마을의 지형 텍스처는 `/Game/Medieval_Environment/Real_Landscape`를 쓴다.
 - 온천 마을(`Town_HotSpring`)의 광장은 `/Game/ModularJAP`(가옥·담장·석등)와 `/Game/InfinityBladeIceLands`(바위·소나무·절벽), 피오르 항구(`Town_PirateHarbor`)의 광장은 `/Game/PolyPixel/MedievalDocks`(가옥·부두·배·등대)와 `/Game/NaturePackage`(침엽수)의 원본 메시로 조립한다. 바닥돌·물·지형 텍스처는 `/Game/Medieval_Environment`, 항구의 차양 천과 등은 `/Game/Bazaar_Meshingun`을 쓴다.
+- 용암 마을(`Town_Lava`)의 광장은 `/Game/Medieval_Environment`(성벽·탑·가옥, 검은 자식 재질)와 `/Game/Nanite_Env_Bundle_1`(화산·용암), 드워프 광산(`Town_DwarfMine`)의 광장은 `/Game/Dwarven_city`(가옥·열주·석상·화로), 버섯 마을(`Town_Mushroom`)의 광장은 `/Game/DeepElderCaves`(거대 버섯·암벽·석등·자연 아치)의 원본 메시로 조립한다.
 
 ### 외부 팩 사용 현황
 
@@ -78,6 +79,9 @@
 | TokyoStylizedEnvironment | 607 | 2 | 1 | 자기부상열차·환기구 |
 | Medieval_Environment | 3558 | 10 | 6 | Fab · Medieval Castle Modular Vol 1 |
 | Bazaar_Meshingun | 4972 | 5 | 2 | Fab · The Bazaar |
+| DeepElderCaves | 3009 | 17 | 2 | Fab · Deep Elder Caves |
+| Dwarven_city | 1597 | 4 | 2 | Fab · Dwarven City |
+| Nanite_Env_Bundle_1 | 12416 | 2 | 1 | Fab · Nanite Environment(VolcanicEnvironment) |
 | ModularJAP | 1015 | 3 | 1 | Fab · Modular Japanese Architecture |
 | PolyPixel | 2400 | 2 | 1 | Fab · Medieval Docks |
 | Environment | 550 | 1 | 1 | Epic 무료 Cropout 5.3 샘플의 `Content/Environment`(마을 건물·나무). `Blueprint/Core/Extras/RT_GrassMove`도 함께 복사 |

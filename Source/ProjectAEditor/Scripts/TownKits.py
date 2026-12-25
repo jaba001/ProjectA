@@ -1,8 +1,11 @@
 import BazaarOasis
 import CastleKeep
+import DwarfHold
 import FjordHarbor
 import FrostHold
 import HarvestVillage
+import LavaForge
+import MushroomHollow
 import SnowOnsen
 import WorldTreeGrove
 
@@ -18,4 +21,7 @@ KITS = {
     "Glacier": FrostHold,
     "HotSpring": SnowOnsen,
     "PirateHarbor": FjordHarbor,
+    "Lava": LavaForge,
+    "Mushroom": MushroomHollow,
+    "DwarfMine": DwarfHold,
 }
