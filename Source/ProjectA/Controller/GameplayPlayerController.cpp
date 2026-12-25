@@ -399,12 +399,7 @@ void AGameplayPlayerController::ExecuteShopPurchase(FGuid CharacterId, FName Off
     {
         if (bService)
         {
-            const bool bPotion = CurrentRun && RunRecoveryRules::FindPotion(CurrentRun->GetRecoveryState(), OfferId) != nullptr;
-            if (bPotion)
-            {
-                Error = NSLOCTEXT("RunPotion", "Purchased", "물약을 구매해 가방에 보관했습니다. 전투 밖에서 인벤토리의 물약 탭으로 사용하세요.");
-            }
-            else if (ServiceTag.MatchesTag(FRunEncounterOffer::GetConsumableShopTag()))
+            if (ServiceTag.MatchesTag(FRunEncounterOffer::GetConsumableShopTag()))
             {
                 Error = NSLOCTEXT("RunRecovery", "ConsumablePurchased", "회복 소모품 1개를 구매하고 진행을 저장했습니다.");
             }
@@ -551,12 +546,6 @@ void AGameplayPlayerController::ClientReceiveEquipmentResult_Implementation(FGui
     RefreshGameplayFlow();
 }
 
-int32 AGameplayPlayerController::GetViewedRecoveryRevision() const
-{
-    if (HasAuthority() && RunState) return RunState->GetRecoveryState().Revision;
-    return GameplayState ? GameplayState->GetViewState().RecoveryState.Revision : INDEX_NONE;
-}
-
 FGameplayViewState AGameplayPlayerController::GetCurrentViewState() const
 {
     if (HasAuthority() && RunState) return FGameplayViewState::FromRun(RunState, FText::GetEmpty());
@@ -577,7 +566,6 @@ FGameplayViewState AGameplayPlayerController::GetCurrentViewState() const
     LocalMember->InnateSkills = PrivateInventory.InnateSkills;
     LocalMember->SkillPriority = PrivateInventory.SkillPriority;
     LocalMember->Consumables = PrivateInventory.Consumables;
-    LocalMember->Potions = PrivateInventory.Potions;
     if (PrivatePortrait.CharacterId == LocalMember->CharacterId) View.SnapshotPartyPortraits.Add(PrivatePortrait);
     return View;
 }
@@ -586,82 +574,6 @@ ERunPhase AGameplayPlayerController::GetViewedPhase() const
 {
     if (HasAuthority() && RunState) return RunState->GetPhase();
     return GameplayState ? GameplayState->GetViewState().Phase : ERunPhase::None;
-}
-
-bool AGameplayPlayerController::IsPotionUsePending() const
-{
-    // A confirmed use stays pending until the replicated recovery revision reaches it.
-    // 확정된 사용은 복제된 회복 revision이 따라올 때까지 대기 상태를 유지합니다.
-    return bPotionPending && (PendingPotionRevision == INDEX_NONE || GetViewedRecoveryRevision() < PendingPotionRevision);
-}
-
-bool AGameplayPlayerController::CanUsePotions(const FGameplayViewState& View, FGuid CharacterId) const
-{
-    const bool bPhase = View.Phase == ERunPhase::Map || View.Phase == ERunPhase::EncounterChoice || View.Phase == ERunPhase::Shop;
-    if (!IsLocalController()
-        || !bPhase
-        || !View.bTargetRun
-        || View.RecoveryState.SchemaVersion != RunRecoveryRules::PotionSchemaVersion
-        || RunParticipantAccount.IsEmpty()
-        || IsShopPurchasePending()
-        || bEncounterPresentationTransition)
-    {
-        return false;
-    }
-    return View.PartyMembers.ContainsByPredicate([this, CharacterId](const FRunPartyMember& Member)
-    {
-        return Member.bCreated
-            && Member.CharacterId == CharacterId
-            && Member.OwnerAccountId == RunParticipantAccount
-            && Member.CurrentHP > 0.f;
-    });
-}
-
-void AGameplayPlayerController::RequestUsePotion(FGuid CharacterId, FName PotionId)
-{
-    const FGameplayViewState View = GetCurrentViewState();
-    if (!CanUsePotions(View, CharacterId) || PotionId.IsNone()) return;
-    PotionMessage = FText::GetEmpty();
-    bPotionPending = true;
-    PendingPotionRevision = INDEX_NONE;
-    const int32 ExpectedRevision = View.RecoveryState.Revision;
-    DispatchRunRequest([&]() { ExecutePotionUse(CharacterId, PotionId, ExpectedRevision); }, [&]() { ServerUsePotion(CharacterId, PotionId, ExpectedRevision); });
-}
-
-void AGameplayPlayerController::ServerUsePotion_Implementation(FGuid CharacterId, FName PotionId, int32 ExpectedRevision)
-{
-    ExecutePotionUse(CharacterId, PotionId, ExpectedRevision);
-}
-
-void AGameplayPlayerController::ExecutePotionUse(FGuid CharacterId, FName PotionId, int32 ExpectedRevision)
-{
-    if (!HasAuthority()) return;
-    if (IsDevelopmentLobbyBlockingRunCommands())
-    {
-        ClientReceivePotionResult(false, NSLOCTEXT("RunPotion", "Disconnected", "협동 참가자의 연결 상태를 확인해 주세요."), INDEX_NONE);
-        return;
-    }
-    FText Error = NSLOCTEXT("RunPotion", "UnboundOwner", "현재 연결에 배정된 본인 캐릭터만 물약을 사용할 수 있습니다.");
-    const AGameplayGameModeBase* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<AGameplayGameModeBase>() : nullptr;
-    FRunAccountId AccountId;
-    bool bSucceeded = false;
-    if (Mode && Mode->ResolveRunParticipant(this, AccountId))
-    {
-        if (AEncounterManager* Manager = Mode->GetEncounterManager()) bSucceeded = Manager->UsePotion(AccountId, CharacterId, PotionId, Error, ExpectedRevision);
-    }
-    const URunStateSubsystem* CurrentRun = GetGameInstance() ? GetGameInstance()->GetSubsystem<URunStateSubsystem>() : nullptr;
-    const FRunPotionDefinition* Potion = CurrentRun ? RunRecoveryRules::FindPotion(CurrentRun->GetRecoveryState(), PotionId) : nullptr;
-    if (bSucceeded) Error = Potion ? FText::Format(FText::FromString(TEXT("물약 사용 완료 · {0}")), Potion->DisplayName) : FText::FromString(TEXT("물약을 사용했습니다."));
-    ClientReceivePotionResult(bSucceeded, Error, bSucceeded && CurrentRun ? CurrentRun->GetRecoveryState().Revision : INDEX_NONE);
-}
-
-void AGameplayPlayerController::ClientReceivePotionResult_Implementation(bool bSucceeded, const FText& Message, int32 ConfirmedRevision)
-{
-    if (!bPotionPending) return;
-    PendingPotionRevision = bSucceeded ? ConfirmedRevision : INDEX_NONE;
-    bPotionPending = bSucceeded && ConfirmedRevision != INDEX_NONE;
-    PotionMessage = Message;
-    RefreshGameplayFlow();
 }
 
 bool AGameplayPlayerController::CanSellInventoryItems(const FGameplayViewState& View, FGuid CharacterId) const
@@ -981,7 +893,9 @@ bool AGameplayPlayerController::CanEnterTownBuilding(const FGameplayViewState& V
     if (!CanIssueRunCommands()) return false;
     if (Building->IsDeparture()) return true;
     if (Building->IsQuestGiver()) return View.bPveQuestAvailable;
-    return View.EncounterProgress.Offers.IsValidIndex(Building->GetSlotIndex());
+    // A site without a special encounter has nothing to enter.
+    // 특수 인카운터가 없는 부지는 들어갈 곳이 없습니다.
+    return View.EncounterProgress.Offers.IsValidIndex(Building->GetSlotIndex()) && !RunTownEncounters::IsSite(View.EncounterProgress.Offers[Building->GetSlotIndex()]);
 }
 
 ATownBuilding* AGameplayPlayerController::FindTownBuildingAtScreen(const FVector2D& ScreenPosition) const

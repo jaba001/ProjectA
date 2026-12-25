@@ -409,8 +409,8 @@ namespace WheatShopPIE
             Preview->RefreshEncounter(View, true);
             UWidget* Recovery = Preview->GetWidgetFromName(TEXT("Button_ShopRecovery"));
             UWidget* Reroll = Preview->GetWidgetFromName(TEXT("Button_ShopReroll"));
-            Test->TestTrue(TEXT("물약 상점에서 스킬 상점의 회복 버튼 숨김"), Recovery && Recovery->GetVisibility() == ESlateVisibility::Collapsed);
-            Test->TestTrue(TEXT("물약 상점에서 리롤 버튼 숨김"), Reroll && Reroll->GetVisibility() == ESlateVisibility::Collapsed);
+            Test->TestTrue(TEXT("특수 인카운터 부지에서 회복 버튼 숨김"), Recovery && Recovery->GetVisibility() == ESlateVisibility::Collapsed);
+            Test->TestTrue(TEXT("특수 인카운터 부지에서 리롤 버튼 숨김"), Reroll && Reroll->GetVisibility() == ESlateVisibility::Collapsed);
         }
 
         bool Visit(AGameplayPlayerController* Controller, const URunStateSubsystem* Run, URunEncounterWidget* Shop)
@@ -613,7 +613,7 @@ namespace WheatShopPIE
         bool CheckBagTabs(UCharacterInventoryPanel* Bag)
         {
             const UHorizontalBox* Tabs = Cast<UHorizontalBox>(Bag->GetWidgetFromName(TEXT("InventoryCategoryTabs")));
-            return Test->TestTrue(TEXT("소지품에는 스킬을 제외한 여섯 분류만 남는다"), Tabs && Tabs->GetChildrenCount() == 6
+            return Test->TestTrue(TEXT("소지품에는 스킬을 제외한 다섯 분류만 남는다"), Tabs && Tabs->GetChildrenCount() == 5
                 && !Bag->GetWidgetFromName(TEXT("InventorySkills")));
         }
 
@@ -1112,7 +1112,7 @@ namespace WheatShopPIE
                 if (!Capture(World, TEXT("01_Town"))) return End();
                 const int32 Index = View.EncounterProgress.Offers.IndexOfByPredicate([this](const FRunEncounterOffer& Offer) { return RunTownEncounters::FindAt(EncounterTown, Offer) != nullptr; });
                 Controller->SetFocusedTownBuilding(Controller->FindTownBuilding(EncounterTown, Index));
-                if (!Test->TestTrue(TEXT("물약 상점 건물에서 인카운터 입장"), Controller->ActivateFocusedTownBuilding() && Controller->IsVisitingTownEncounter())) return End();
+                if (!Test->TestTrue(TEXT("특수 인카운터 부지에서 인카운터 입장"), Controller->ActivateFocusedTownBuilding() && Controller->IsVisitingTownEncounter())) return End();
                 BathGuest = Id;
                 break;
             }

@@ -215,8 +215,8 @@ struct PROJECTA_API FGameplayViewState
     UPROPERTY()
     TArray<FRunShopBuyerView> ShopBuyerViews;
 
-    // Maximum HP and MP of every created character for bag and potion displays.
-    // 가방과 물약 표시에 쓰는 모든 생성 캐릭터의 최대 HP·MP입니다.
+    // Maximum HP and MP of every created character for bag and service displays.
+    // 가방과 서비스 표시에 쓰는 모든 생성 캐릭터의 최대 HP·MP입니다.
     UPROPERTY()
     TArray<FRunShopBuyerView> ResourceViews;
 

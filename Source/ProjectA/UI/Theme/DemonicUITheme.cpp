@@ -89,7 +89,6 @@ UDemonicUITheme::UDemonicUITheme()
     ItemCategoryIcons.Add(TEXT("Item.Weapon.Gauntlet"), Hands.Object);
     ItemCategoryIcons.Add(TEXT("Item.Weapon.Firearm"), Firearm.Object);
     ItemCategoryIcons.Add(TEXT("Item.Weapon.Explosive"), Explosive.Object);
-    ItemCategoryIcons.Add(TEXT("Item.Consumable.Potion"), Explosive.Object);
     ItemCategoryIcons.Add(TEXT("Item.Weapon.ArrowBolt"), Arrow.Object);
     ItemCategoryIcons.Add(TEXT("Item.Weapon.Bullet"), Arrow.Object);
     ItemCategoryIcons.Add(TEXT("Item.Weapon.Other"), Inventory.Object);

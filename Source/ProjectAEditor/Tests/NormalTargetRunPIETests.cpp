@@ -194,9 +194,8 @@ namespace NormalTargetRunReview
                         && RunEquipmentRules::BuildEquippedSkills(Member, EquippedSkills, Error)
                         && Member.Skills == EquippedSkills
                         && Member.Consumables.IsEmpty()
-                        && Member.Potions.IsEmpty()
                         && Member.CurrentMP >= 0.f;
-                    if (!Check(bValid, TEXT("Every fresh character retains authored maximum HP, unarmed, equipped weapon skills, maximum MP and no starting potion: ")
+                    if (!Check(bValid, TEXT("Every fresh character retains authored maximum HP, unarmed, equipped weapon skills, maximum MP and no starting consumable: ")
                         + Error.ToString())) return End();
                 }
                 bInitialPartyRecorded = true;
@@ -646,9 +645,9 @@ namespace NormalTargetRunReview
             const bool bRecovery = Tag.MatchesTag(FRunEncounterOffer::GetRecoveryTag());
             const bool bRevival = Tag.MatchesTag(FRunEncounterOffer::GetRevivalTag());
             const FRunRecoveryState& Rules = Run->GetRecoveryState();
-            // Potion Runs sell bag potions through product cards; this route exercises only single-button services.
-            // 물약 Run은 상품 카드로 물약을 팔며 이 경로는 단일 버튼 서비스만 실행합니다.
-            const bool bConsumable = Tag.MatchesTag(FRunEncounterOffer::GetConsumableShopTag()) && Rules.SchemaVersion != RunRecoveryRules::PotionSchemaVersion;
+            // Only saves that still carry combat consumables buy from the consumable shop.
+            // 전투 소모품이 남아 있는 저장만 소모품 상점에서 구매합니다.
+            const bool bConsumable = Tag.MatchesTag(FRunEncounterOffer::GetConsumableShopTag()) && Rules.SchemaVersion == 1;
             const int32 ServicePrice = bRecovery ? Rules.RecoveryPrice : bRevival ? Rules.RevivalPrice : Rules.ConsumablePrice;
             if ((bRecovery || bRevival || bConsumable) && !AttemptedServices.Contains(VisitKey) && Member->Gold >= ServicePrice && (bRecovery ? Member->CurrentHP > 0.f && Member->CurrentHP < Profession.MaxHP : bRevival ? Member->CurrentHP == 0.f : Member->CurrentHP > 0.f))
             {

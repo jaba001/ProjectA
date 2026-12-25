@@ -239,7 +239,6 @@ void FGameplayViewState::HideInventories()
         Member.InnateSkills.Reset();
         Member.SkillPriority = {};
         Member.Consumables.Reset();
-        Member.Potions.Reset();
     }
     SnapshotPartyPortraits.Reset();
     for (FRunGoldRewardClaim& Claim : GoldRewardState.Claims)

@@ -19,8 +19,8 @@ enum class ERunChoiceKind : uint8
     // 유료 리롤이며 Offered는 새 진열입니다.
     Reroll,
     Purchase,
-    // Recovery, revival or potion bought from a service building.
-    // 서비스 건물에서 산 회복·부활·물약입니다.
+    // Recovery or revival bought from a service building.
+    // 서비스 건물에서 산 회복·부활입니다.
     Service,
     Reward,
     Sale,

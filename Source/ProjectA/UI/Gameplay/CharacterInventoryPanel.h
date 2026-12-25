@@ -46,7 +46,6 @@ struct FInventoryDisplayCategory
     FGameplayTagContainer IconTags;
     FGameplayTagQuery Query;
     TArray<int32> ItemIndices;
-    bool bPotions = false;
 };
 
 UCLASS()
@@ -75,13 +74,11 @@ private:
     void ResetItemActions();
     void RefreshCategories();
     const TArray<int32>& GetVisibleItemIndices() const { return Categories[SelectedCategoryIndex].ItemIndices; }
-    FText GetInventoryStatus(bool bPotions) const;
+    FText GetInventoryStatus() const;
     void RebuildList();
     void RefreshSelectedItem();
     void RefreshSaleControls();
     void HandleSaleAction(FName ActionId);
-    void AddPotion(const FRunPotionDefinition& Potion, int32 Quantity);
-    void HandlePotionUse(FName PotionId);
     bool CanAcceptDrop(const UEquipmentDragDropOperation* Operation, FGameplayTag TargetSlot) const;
     bool HandleDrop(const UEquipmentDragDropOperation* Operation, FGameplayTag TargetSlot);
 
@@ -90,17 +87,6 @@ private:
 
     UPROPERTY(Transient)
     TArray<FRunWeaponRarityRule> DisplayedRarities;
-
-    UPROPERTY(Transient)
-    TArray<FRunPotionDefinition> DisplayedPotions;
-
-    int32 PotionCount = 0;
-    float DisplayedMaxHP = 0.0f;
-    float DisplayedMaxMP = 0.0f;
-    bool bCanUsePotions = false;
-
-    UPROPERTY(Transient)
-    TObjectPtr<UVerticalBox> PotionList;
 
     UPROPERTY(Transient)
     TObjectPtr<UInventoryItemMenu> ItemMenu;

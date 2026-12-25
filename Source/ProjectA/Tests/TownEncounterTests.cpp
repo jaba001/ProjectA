@@ -250,8 +250,8 @@ bool FTownMushroomTest::RunTest(const FString& Parameters)
     FTownEncounterFixture Fixture;
     if (!TestTrue(TEXT("버섯 마을 방문"), Fixture.Visit(TEXT("Mushroom"), 2))) return false;
     URunStateSubsystem& Run = *Fixture.Run;
-    const FRunEncounterOffer* Potion = Run.GetEncounterProgress().Offers.FindByPredicate([](const FRunEncounterOffer& Offer) { return Offer.IsService(); });
-    TestTrue(TEXT("물약 상점 건물은 인카운터로 바뀌어 상점으로 열리지 않는다"), Potion && !Run.SelectRunEncounter(Potion->EncounterId));
+    const FRunEncounterOffer* Site = Run.GetEncounterProgress().Offers.FindByPredicate([](const FRunEncounterOffer& Offer) { return Offer.IsService(); });
+    TestTrue(TEXT("특수 인카운터 부지는 상점으로 열리지 않는다"), Site && !Run.SelectRunEncounter(Site->EncounterId));
 
     const FProfessionDefinition Before = Fixture.Stats();
     const FRunPartyMember Original = Fixture.Member();

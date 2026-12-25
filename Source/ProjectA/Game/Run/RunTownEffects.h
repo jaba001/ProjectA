@@ -166,13 +166,13 @@ namespace RunTownEffects
     // Some class changes can never be combined, such as two that allow different weapons.
     // 쓸 수 있는 무기가 서로 다른 전직처럼 함께 가질 수 없는 효과가 있습니다.
     PROJECTA_API bool CanReceive(const FGameplayTagContainer& Effects, FGameplayTag Effect);
-    // Vampires regain HP only by leeching, so rest, potions, inns and springs restore nothing.
-    // 뱀파이어는 흡혈로만 HP를 회복하므로 휴식·물약·여관·온천으로는 회복하지 않습니다.
+    // Vampires regain HP only by leeching, so rest, inns and springs restore nothing.
+    // 뱀파이어는 흡혈로만 HP를 회복하므로 휴식·여관·온천으로는 회복하지 않습니다.
     PROJECTA_API bool CanRestoreHP(const FRunPartyMember& Member);
     // Skills and meshes reached only through the table, for cooking.
     // 표에서만 참조하는 스킬과 메시를 쿠킹 목록에 넣습니다.
     PROJECTA_API void CollectAssets(TArray<FSoftObjectPath>& OutAssets);
-    // Apply the effects that act on final stats, after growth, equipment and potions.
+    // Apply the effects that act on final stats, after growth and equipment.
     // 성장·장비·비약을 모두 더한 최종 능력치에 작용하는 효과를 적용합니다.
     PROJECTA_API void ApplyFinalStats(const FGameplayTagContainer& Effects, float& MaxHP, float& Strength, float& Agility, float& Intelligence);
     PROJECTA_API int32 GoldInterest(const FRunPartyMember& Member);

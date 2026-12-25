@@ -1444,9 +1444,9 @@ bool URunStateSubsystem::SelectRunEncounter(FName EncounterId)
     if (!CanMutateManagedRun() || bManagedResumePending || Phase != ERunPhase::EncounterChoice || EncounterProgress.bCompleted || !EncounterProgress.SelectedEncounterId.IsNone()) return false;
     const FRunEncounterOffer* Offer = EncounterProgress.Offers.FindByPredicate([EncounterId](const FRunEncounterOffer& Candidate) { return Candidate.EncounterId == EncounterId; });
     if (!Offer || !(IsTargetRun() ? Offer->IsSupportedEncounter() : Offer->IsSupportedShop())) return false;
-    // This building hosts the town's special encounter instead of the potion shop.
-    // 이 건물은 물약 상점 대신 마을의 특수 인카운터를 운영합니다.
-    if (EncounterProgress.IsTownVisit() && RunTownEncounters::FindAt(EncounterProgress.TownTag, *Offer)) return false;
+    // The town's special encounter opens through its own flow, and a site without one stays closed.
+    // 마을의 특수 인카운터는 전용 흐름으로 열며, 사건이 없는 부지는 닫아 둡니다.
+    if (EncounterProgress.IsTownVisit() && RunTownEncounters::IsSite(*Offer)) return false;
     TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
     Save->EncounterProgress.SelectedEncounterId = EncounterId;
     Save->Phase = ERunPhase::Shop;

@@ -241,9 +241,14 @@ const RunTownEncounters::FEncounter* RunTownEncounters::Find(FGameplayTag TownTa
     return Table.Towns.Find(TownTag);
 }
 
+bool RunTownEncounters::IsSite(const FRunEncounterOffer& Offer)
+{
+    return Offer.GetResolvedTag().MatchesTag(FRunEncounterOffer::GetConsumableShopTag());
+}
+
 const RunTownEncounters::FEncounter* RunTownEncounters::FindAt(FGameplayTag TownTag, const FRunEncounterOffer& Offer)
 {
-    return Offer.GetResolvedTag().MatchesTag(FRunEncounterOffer::GetConsumableShopTag()) ? Find(TownTag) : nullptr;
+    return IsSite(Offer) ? Find(TownTag) : nullptr;
 }
 
 int32 RunTownEncounters::GetUses(const FRunTownEncounterState& State, const FEncounter& Encounter, const FGuid& CharacterId, int32 Visit)

@@ -381,7 +381,7 @@ bool FRunTownSpecialtyTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("재방문 시 다음 리롤은 2G"), Run.GetItemShopState().RerollPrice, 2);
         if (!Run.LeaveRunEncounter()) return false;
     }
-    TestEqual(TEXT("물약 상점을 제외한 모든 장비 상점 방문"), EquipmentShops, 6);
+    TestEqual(TEXT("특수 인카운터 부지를 제외한 모든 장비 상점 방문"), EquipmentShops, 6);
 
     // Put the local gloves in the last slot to catch any trimming of a regular specialty on load.
     // 정상 진열된 특산품이 로드 중 사라지지 않는지 확인하도록 마지막 칸에 장갑을 배치합니다.

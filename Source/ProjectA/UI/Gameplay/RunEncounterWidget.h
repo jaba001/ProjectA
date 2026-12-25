@@ -66,7 +66,6 @@ private:
     void HandleQuest(FName ActionId);
     void HandlePurchase(FName OfferId);
     void EnsureShopCards(int32 OfferCount);
-    void RefreshPotionCard(int32 Index, const FGameplayViewState& View, const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer);
     void RefreshItemCard(int32 Index, int32 OfferIndex, const FGameplayViewState& View, const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer);
     void RefreshSkillCard(int32 Index, const FGameplayViewState& View, const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer);
     void RefreshSkillRecovery(const FRunSkillShopState& Shop, const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer, const FRunShopBuyerView* BuyerView);

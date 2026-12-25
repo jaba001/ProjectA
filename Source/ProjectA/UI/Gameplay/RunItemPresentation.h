@@ -4,7 +4,6 @@
 #include "Game/Run/RunItemShopTypes.h"
 #include "Game/Run/RunWeaponSkillTypes.h"
 
-struct FRunPotionDefinition;
 class UImage;
 class USkillDefinitionDataAsset;
 
@@ -25,13 +24,9 @@ namespace RunItemPresentation
     void SetItemIcon(UImage* Image, const FRunItemDefinition& Item, const FRunWeaponRarityRule* Rarity = nullptr);
     FText SlotName(FGameplayTag Slot);
     const FRunWeaponRarityRule* FindRarity(const FRunItemDefinition& Item, const TArray<FRunWeaponRarityRule>& Rarities);
-    const FRunWeaponRarityRule* FindRarity(const FRunPotionDefinition& Potion, const TArray<FRunWeaponRarityRule>& Rarities);
     // Localized display name of an item rarity rule; the single owner of the ItemRarity.<Tag>.Name key format.
     // 아이템 등급 규칙의 현지화 표시 이름이며 ItemRarity.<Tag>.Name 키 형식을 한 곳에서 관리합니다.
     FText RarityName(const FRunWeaponRarityRule& Rule);
-    // Player-facing restore effect of a potion, shared by the potion shop and the inventory bag.
-    // 물약 상점과 인벤토리 가방이 함께 쓰는 물약 회복 효과 문구입니다.
-    FText PotionEffect(const FRunPotionDefinition& Potion);
     FText Name(const FRunItemDefinition& Item, const TArray<FRunWeaponRarityRule>& Rarities);
     // Item name without the rarity prefix, for narrow cards that show rarity through color.
     // 등급을 색으로 보여 주는 좁은 카드용 등급 접두어 없는 아이템 이름입니다.

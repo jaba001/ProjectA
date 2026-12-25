@@ -21,7 +21,7 @@ class URunStateSubsystem;
 class AGameplayGameState;
 struct FGameplayViewState;
 
-// Owns the Gameplay UI, town presentation and server-validated Run requests (shop, sale, equipment, potion, reward).
+// Owns the Gameplay UI, town presentation and server-validated Run requests (shop, sale, equipment, reward).
 // Gameplay UI, 마을 연출과 서버 검증 Run 요청(상점, 판매, 장비, 포션, 보상)을 소유합니다.
 UCLASS()
 class PROJECTA_API AGameplayPlayerController : public APartyPlayerController
@@ -79,8 +79,7 @@ public:
         return bShopPurchasePending
             || bItemSalePending
             || bEquipmentChangePending
-            || IsBagItemPending()
-            || IsPotionUsePending();
+            || IsBagItemPending();
     }
     void RequestChangeBagItem(const FRunBagItemCommand& Command);
     bool CanChangeBagItems(const FGameplayViewState& View, FGuid CharacterId) const;
@@ -94,10 +93,6 @@ public:
     bool CanChangeEquipment(const FGameplayViewState& View, FGuid CharacterId) const;
     bool IsEquipmentChangePending() const { return bEquipmentChangePending; }
     const FText& GetEquipmentMessage() const { return EquipmentMessage; }
-    void RequestUsePotion(FGuid CharacterId, FName PotionId);
-    bool CanUsePotions(const FGameplayViewState& View, FGuid CharacterId) const;
-    bool IsPotionUsePending() const;
-    const FText& GetPotionMessage() const { return PotionMessage; }
 
     void RequestSelectGoldReward(FGuid CharacterId, FName ExpectedNodeId, int32 ChoiceIndex);
     FGuid GetRewardCharacterId(const FGameplayViewState& View) const;
@@ -161,16 +156,9 @@ private:
     void ExecuteEquipmentChange(const FRunEquipmentCommand& Command);
     void ExecuteSkillPriority(const FRunSkillCommand& Command);
     void ExecuteGoldRewardSelection(FGuid CharacterId, FName ExpectedNodeId, int32 ChoiceIndex);
-    void ExecutePotionUse(FGuid CharacterId, FName PotionId, int32 ExpectedRevision);
     bool IsDevelopmentLobbyBlockingRunCommands() const;
-    int32 GetViewedRecoveryRevision() const;
     ERunPhase GetViewedPhase() const;
 
-    UFUNCTION(Server, Reliable)
-    void ServerUsePotion(FGuid CharacterId, FName PotionId, int32 ExpectedRevision);
-
-    UFUNCTION(Client, Reliable)
-    void ClientReceivePotionResult(bool bSucceeded, const FText& Message, int32 ConfirmedRevision);
 
     UFUNCTION(Server, Reliable)
     void ServerSelectGoldReward(FGuid CharacterId, FName ExpectedNodeId, int32 ChoiceIndex);
@@ -256,9 +244,6 @@ private:
     bool bEquipmentChangePending = false;
     FGuid PendingEquipmentCharacterId;
     int32 PendingEquipmentRevision = INDEX_NONE;
-    FText PotionMessage;
-    bool bPotionPending = false;
-    int32 PendingPotionRevision = INDEX_NONE;
     FText RewardSelectionMessage;
     FGuid PendingRewardCharacterId;
     FName PendingRewardNodeId;

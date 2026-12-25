@@ -149,8 +149,9 @@ namespace RunTownEncounters
     constexpr int32 UnusedRecoveryGold = 1;
 
     PROJECTA_API const FEncounter* Find(FGameplayTag TownTag);
-    // The retired potion shop's building hosts the town's special encounter.
-    // 물약 상점이 쓰던 건물을 그 마을의 특수 인카운터 장소로 씁니다.
+    // The fifth town slot is a site for the town's special encounter; it sells nothing and stays closed without one.
+    // 마을의 다섯 번째 슬롯은 특수 인카운터 부지이며, 아무것도 팔지 않고 사건이 없으면 닫아 둡니다.
+    PROJECTA_API bool IsSite(const FRunEncounterOffer& Offer);
     PROJECTA_API const FEncounter* FindAt(FGameplayTag TownTag, const FRunEncounterOffer& Offer);
     // Uses already spent this visit, counted for the whole party when the encounter targets the party.
     // 이번 방문에 쓴 횟수이며 파티가 대상이면 파티 전체로 셉니다.

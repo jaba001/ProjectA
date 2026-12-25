@@ -347,7 +347,6 @@ void EncyclopediaCatalog::GetSubcategories(EEncyclopediaCategory Category, const
             {TEXT("Item.Accessory.Necklace"), NSLOCTEXT("Encyclopedia", "NecklaceType", "목걸이")},
             {TEXT("Item.Accessory.Cloak"), NSLOCTEXT("Encyclopedia", "CloakType", "망토")}
         };
-        AddGroup(FText::FromString(TEXT("물약")), {FGameplayTag::RequestGameplayTag(TEXT("Item.Consumable.Potion"), false)});
         for (const TPair<FName, FText>& Type : WornTypes) AddGroup(Type.Value, {FGameplayTag::RequestGameplayTag(Type.Key, false)});
     }
     else
@@ -449,18 +448,6 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
         }
     }
     else AddError(OutEntries, EEncyclopediaCategory::Equipment, ErrorText);
-    TArray<FRunPotionDefinition> Potions;
-    if (RunRecoveryRules::LoadPotionCatalog(Potions, ErrorText))
-    {
-        for (const FRunPotionDefinition& Potion : Potions)
-        {
-            FEncyclopediaEntry& Page = Add(OutEntries, EEncyclopediaCategory::Equipment, Potion.DisplayName, RunItemPresentation::PotionEffect(Potion));
-            Page.Tags.AddTag(Potion.ItemTag);
-            Page.Tags.AddTag(Potion.RarityTag);
-            Page.Summary = FText::FromString(FString::Printf(TEXT("물약  ·  %d G"), Potion.Price));
-        }
-    }
-    else AddError(OutEntries, EEncyclopediaCategory::Equipment, ErrorText);
     TMap<FSoftObjectPath, int32> DefinitionIndices;
     bool bSkillLoadFailed = false;
     for (const FSoftObjectPath& Path : SkillPaths)
@@ -521,10 +508,9 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
     Add(OutEntries, EEncyclopediaCategory::Run, FText::FromString(TEXT("장비 상점과 가방")), Join({
         FText::FromString(TEXT("마을 장비 상점은 공통 장비와 이 마을 특산품 중 최대 5개를 진열합니다. 골드로 다시 뽑을 때도 같은 등급 확률을 적용합니다. 주황색 장비는 마을에서 팔지 않습니다.")),
         FText::FromString(TEXT("마을에서 I 키로 가방을 열고 장비를 슬롯에 끌어 놓으세요. 가방의 장비를 우클릭하면 버리거나 생존한 파티원에게 전달할 수 있습니다. 판매는 장비 상점에서만 가능합니다."))}));
-    Add(OutEntries, EEncyclopediaCategory::Run, FText::FromString(TEXT("여관·물약·부활")), Join({
+    Add(OutEntries, EEncyclopediaCategory::Run, FText::FromString(TEXT("여관·부활")), Join({
         FText::FromString(TEXT("일반 여관에서 휴식은 HP와 MP 일부를, 명상은 MP 전부를, 치료는 HP 전부를 회복합니다. 직접 조작하는 캐릭터가 본인 골드로 이용하며 횟수 제한은 없습니다. 요금은 구간이 올라도 같습니다.")),
         FText::Format(FText::FromString(TEXT("온천은 무료입니다. 캐릭터마다 첫 입욕으로 HP와 MP를 모두 회복합니다. 재입욕할 때마다 최대 HP의 10%를 잃고 다음 전투에서 직접 적중할 때마다 주는 화염 피해가 {0}씩 증가합니다.")), RunTownServices::FireDamagePerStack),
-        FText::FromString(TEXT("물약 상점에서 구입한 물약은 전투 밖에서 가방의 물약 탭을 열어 사용하세요. 살아 있는 자신의 캐릭터만 마실 수 있습니다.")),
         FText::FromString(TEXT("파티에 생존자가 있으면 마을에 도착할 때 사망한 파티원이 HP 1로 부활합니다. 목숨은 줄지 않고 MP는 그대로입니다."))}));
     FRunItemRarityProbabilityState ItemProbabilities;
     TArray<FRunTownShopRarity> TownRarities;

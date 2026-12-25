@@ -102,7 +102,7 @@ namespace
     {
         const FRunTargetState& Target = Run.GetTargetRunState();
         const FSoftObjectPath PotionPath = RunRecoveryRules::GetHealingSkillPath();
-        if (!Test.TestTrue(TEXT("The cooked Run freezes POTIONS.csv from the staged data catalog."), Target.Recovery.SchemaVersion == RunRecoveryRules::PotionSchemaVersion && Target.Recovery.Potions.Num() == 8)) return false;
+        if (!Test.TestTrue(TEXT("The cooked Run uses service recovery without potions."), Target.Recovery.SchemaVersion == RunRecoveryRules::ServiceSchemaVersion)) return false;
         if (!Test.TestTrue(TEXT("The cooked Run contains twenty combat nodes, ten frozen groups and its Snapshot catalog."), Run.IsTargetRun() && Run.GetNodes().Num() == 20 && Target.Groups.Num() == 10 && Target.OpponentCatalog.TryLoad() != nullptr)) return false;
         TSet<FSoftClassPath> EnemyClasses;
         for (const FTargetRunGroup& Group : Target.Groups)
@@ -124,7 +124,7 @@ namespace
         for (const FRunPartyMember& Member : Run.GetPartyMembers())
         {
             if (!Member.bCreated) continue;
-            if (!Test.TestTrue(TEXT("Cooked characters start without combat consumables or potions and with tracked MP."), Member.Consumables.IsEmpty() && Member.Potions.IsEmpty() && Member.CurrentMP >= 0.f && !Member.Skills.Contains(PotionPath))) return false;
+            if (!Test.TestTrue(TEXT("Cooked characters start without combat consumables and with tracked MP."), Member.Consumables.IsEmpty() && Member.CurrentMP >= 0.f && !Member.Skills.Contains(PotionPath))) return false;
         }
         Test.AddInfo(FString::Printf(TEXT("Cooked target content: cooked=1; nodes=%d; groups=%d; PvEClassPackages=%d; SnapshotClasses=%d; SnapshotSkills=%d; recovery=%s."), Run.GetNodes().Num(), Target.Groups.Num(), EnemyClasses.Num(), Target.SnapshotClasses.Num(), Target.SnapshotSkills.Num(), *PotionPath.ToString()));
         return true;
@@ -187,7 +187,7 @@ namespace
                 if (!Test->TestTrue(TEXT("Actual menu Continue restores frozen target/identity/encounter values without rewriting the writer's file."), FRunTargetState::StaticStruct()->CompareScriptStruct(&Saved->TargetRun, &Run->GetTargetRunState(), 0) && FRunIdentityData::StaticStruct()->CompareScriptStruct(&Saved->Identity, &Run->GetRunIdentity(), 0) && FRunEncounterProgress::StaticStruct()->CompareScriptStruct(&Saved->EncounterProgress, &Run->GetEncounterProgress(), 0) && Saved->Party.Num() == Run->GetPartyMembers().Num() && UGameplayStatics::LoadDataFromSlot(AfterContinue, Slot, 0) && WriterBytes == AfterContinue)) return true;
                 for (int32 Index = 0; Index < Saved->Party.Num(); ++Index)
                 {
-                    if (!Test->TestTrue(TEXT("Cooked Continue preserves each original owner, HP, gold, equipment, skills and separate potion stock."), FRunPartyMember::StaticStruct()->CompareScriptStruct(&Saved->Party[Index], &Run->GetPartyMembers()[Index], 0))) return true;
+                    if (!Test->TestTrue(TEXT("Cooked Continue preserves each original owner, HP, gold, equipment and skills."), FRunPartyMember::StaticStruct()->CompareScriptStruct(&Saved->Party[Index], &Run->GetPartyMembers()[Index], 0))) return true;
                 }
                 if (!CheckCookedTargetContent(*Test, *Run)) return true;
                 Stage = 2;

@@ -84,8 +84,6 @@ public:
     static bool ResolveProfessionAt(const UPartyDefinitionDataAsset& Catalog, const FRunTargetState& Target, int32 CompletedCombats, const FRunPartyMember& Member, FProfessionDefinition& OutProfession, FText& OutError);
     const FRunRecoveryState& GetRecoveryState() const { return TargetRun.Recovery; }
     bool PurchaseRecoveryOffer(const FRunAccountId& AccountId, FGuid CharacterId, FName OfferId, FText& OutError, int32 ExpectedRevision);
-    bool CanUsePotions() const;
-    bool UsePotion(const FRunAccountId& AccountId, FGuid CharacterId, FName PotionId, FText& OutError, int32 ExpectedRevision);
 
     // Accept validated data from a future authority layer; this API does not authenticate accounts.
     // 향후 권위 계층의 데이터를 검증해 받으며 이 API 자체는 계정을 인증하지 않습니다.

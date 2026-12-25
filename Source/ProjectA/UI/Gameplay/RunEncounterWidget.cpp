@@ -244,9 +244,9 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
     }
     const FRunEncounterOffer* SelectedOffer = View.EncounterProgress.FindSelectedOffer();
     const bool bService = bInShop && SelectedOffer && SelectedOffer->IsService();
-    // Potion Runs list each frozen potion as a product card instead of one service button.
-    // 물약 Run은 서비스 버튼 하나 대신 고정된 물약마다 상품 카드를 표시합니다.
-    const bool bPotionShop = bService && SelectedOffer->GetResolvedTag().MatchesTag(FRunEncounterOffer::GetConsumableShopTag()) && View.RecoveryState.SchemaVersion == RunRecoveryRules::PotionSchemaVersion;
+    // Only saves that still carry combat consumables buy from the consumable shop.
+    // 전투 소모품이 남아 있는 저장만 소모품 상점에서 구매합니다.
+    const bool bShowService = bService && (!SelectedOffer->GetResolvedTag().MatchesTag(FRunEncounterOffer::GetConsumableShopTag()) || View.RecoveryState.SchemaVersion == 1);
     const UDemonicUITheme& Theme = UDemonicUITheme::Get();
     Backdrop->SetVisibility(bWorldPresentation ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
     ContentFit->SetVisibility(bDungeonChoice ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
@@ -277,7 +277,6 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
     }
     const bool bSkillShop = bInShop && !bItemShop
         && !bService && View.SkillShopState.SchemaVersion == 1;
-    const bool bShowService = bService && !bPotionShop;
     const bool bShowReroll = bSkillShop
         || (bItemShop && View.ItemShopState.SchemaVersion == 1);
     RecoveryButton->SetVisibility(bShowService || bSkillShop ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
@@ -307,8 +306,7 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
         else if (View.SkillShopState.SchemaVersion == 0) ShopHint->SetText(NSLOCTEXT("RunSkillShop", "ShopUnavailable", "이 저장에서는 스킬 상점을 이용할 수 없습니다."));
         else if (View.SkillShopState.Revision == 0) ShopHint->SetText(NSLOCTEXT("RunSkillShop", "LegacyStock", "이전 저장의 스킬 상품과 HP 회복은 그대로 구매할 수 있습니다. 리롤은 새 Run에서 이용할 수 있습니다."));
         else ShopHint->SetText(NSLOCTEXT("RunSkillShop", "RerollRules", "가용 스킬 최대 5개 진열 · 전체 리롤 · 비용 1 → 2 → 3G… · 구매한 스킬은 본인에게 Run 동안 적용되며 같은 스킬은 한 번만 구매할 수 있습니다."));
-        const int32 OfferCount = bPotionShop ? View.RecoveryState.Potions.Num() : bService ? 0 : bItemShop ? VisibleItemOfferIndices.Num() : View.SkillShopState.Offers.Num();
-        if (bPotionShop) ShopHint->SetText(NSLOCTEXT("RunPotion", "ShopHint", "물약은 가방에 보관되며 전투 밖에서 인벤토리의 물약 탭으로 사용합니다. 전투 중에는 사용할 수 없습니다."));
+        const int32 OfferCount = bService ? 0 : bItemShop ? VisibleItemOfferIndices.Num() : View.SkillShopState.Offers.Num();
         EnsureShopCards(OfferCount);
         for (int32 Index = 0; Index < ShopButtons.Num(); ++Index)
         {
@@ -324,8 +322,7 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
                 continue;
             }
             Theme.StyleText(ShopNames[Index], true, 17);
-            if (bPotionShop) RefreshPotionCard(Index, View, Controller, Buyer);
-            else if (bItemShop) RefreshItemCard(Index, VisibleItemOfferIndices[Index], View, Controller, Buyer);
+            if (bItemShop) RefreshItemCard(Index, VisibleItemOfferIndices[Index], View, Controller, Buyer);
             else RefreshSkillCard(Index, View, Controller, Buyer);
         }
         if (bShowService) RefreshService(View.RecoveryState, SelectedOffer->GetResolvedTag(), Controller, Buyer, BuyerView);
@@ -441,30 +438,6 @@ void URunEncounterWidget::EnsureShopCards(int32 OfferCount)
         ButtonSize->SetContent(Button);
         ShopButtons.Add(Button);
     }
-}
-
-void URunEncounterWidget::RefreshPotionCard(int32 Index, const FGameplayViewState& View, const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer)
-{
-    UGameplayActionButton* Button = ShopButtons[Index];
-    const FRunPotionDefinition& Potion = View.RecoveryState.Potions[Index];
-    const FRunPotionStack* Owned = Buyer ? Buyer->Potions.FindByPredicate([&Potion](const FRunPotionStack& Stack) { return Stack.PotionId == Potion.PotionId; }) : nullptr;
-    const int32 Quantity = Owned ? Owned->Quantity : 0;
-    const TCHAR* Blocked = nullptr;
-    if (!HasShopRevision(View.RecoveryState.Revision)) Blocked = TEXT("이용 불가");
-    else if (Buyer && Buyer->CurrentHP <= 0.f) Blocked = TEXT("생존자만");
-    else if (Quantity >= RunRecoveryRules::MaximumQuantity) Blocked = TEXT("보유 한도");
-    const FShopAction Action = ResolveShopAction(Controller, Buyer, Potion.Price, Blocked);
-    const FText Effect = RunItemPresentation::PotionEffect(Potion);
-    Button->Configure(Potion.PotionId, Action.Label);
-    ShopNames[Index]->SetText(Potion.DisplayName);
-    if (const FRunWeaponRarityRule* Rarity = RunItemPresentation::FindRarity(Potion, View.ItemRarities)) ShopNames[Index]->SetColorAndOpacity(Rarity->Color);
-    ShopPrices[Index]->SetText(FText::Format(NSLOCTEXT("RunPotion", "PriceLine", "{0}G · {1} · 보유 {2}개"), FText::AsNumber(Potion.Price), Effect, FText::AsNumber(Quantity)));
-    ShopIcons[Index]->SetVisibility(ESlateVisibility::Hidden);
-    ShopCards[Index]->SetRenderOpacity(1.0f);
-    ShopCards[Index]->SetToolTip(nullptr);
-    ShopCards[Index]->SetToolTipText(Effect);
-    Button->SetToolTipText(FText::Format(FText::FromString(TEXT("{0}\n{1}")), Action.Label, Effect));
-    Button->SetIsEnabled(Action.bEnabled);
 }
 
 void URunEncounterWidget::RefreshItemCard(int32 Index, int32 OfferIndex, const FGameplayViewState& View, const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer)
@@ -665,7 +638,13 @@ void URunEncounterWidget::RefreshTownLabels(const FGameplayViewState& View, bool
             if (Index == DepartureIndex) Building = Controller->FindTownDeparture(Tag);
             else if (Index == QuestIndex) Building = View.bPveQuestAvailable ? Controller->FindTownQuestGiver(Tag) : nullptr;
             else if (Index == InnIndex || Index == ChiefIndex) Building = Controller->FindTownService(Tag, Index == InnIndex);
-            else if (View.EncounterProgress.Offers.IsValidIndex(Index)) Building = Controller->FindTownBuilding(Tag, Index);
+            else if (View.EncounterProgress.Offers.IsValidIndex(Index))
+            {
+                // A site without a special encounter shows no nameplate.
+                // 특수 인카운터가 없는 부지는 이름표를 표시하지 않습니다.
+                const bool bEmptySite = RunTownEncounters::IsSite(View.EncounterProgress.Offers[Index]) && !RunTownEncounters::Find(View.EncounterProgress.TownTag);
+                if (!bEmptySite) Building = Controller->FindTownBuilding(Tag, Index);
+            }
         }
         TownLabelBuildings[Index] = Building;
         if (UImage* Emblem = TownLabels[Index]->NameplateEmblem)

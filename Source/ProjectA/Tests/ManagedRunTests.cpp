@@ -572,8 +572,7 @@ bool FManagedRunBagGiveTest::RunTest(const FString& Parameters)
             && Entry.Equipment.Slots.IsEmpty()
             && Entry.Skills.IsEmpty()
             && Entry.InnateSkills.IsEmpty()
-            && Entry.Consumables.IsEmpty()
-            && Entry.Potions.IsEmpty());
+            && Entry.Consumables.IsEmpty());
     }
     const TStrongObjectPtr<URunSaveGame> Saved = Fixture.LoadPayload();
     if (!Saved || Saved->Party[0].Items.Num() != Before[0].Items.Num() + 1) return false;

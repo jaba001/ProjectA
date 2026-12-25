@@ -592,11 +592,10 @@ private:
         UCharacterInventoryPanel* Panel = Child<UCharacterInventoryPanel>(Inventory);
         UHorizontalBox* Tabs = Panel ? Cast<UHorizontalBox>(Panel->GetWidgetFromName(TEXT("InventoryCategoryTabs"))) : nullptr;
         UVerticalBox* Rows = Panel ? Cast<UVerticalBox>(Panel->GetWidgetFromName(TEXT("InventoryItems"))) : nullptr;
-        UVerticalBox* Potions = Panel ? Cast<UVerticalBox>(Panel->GetWidgetFromName(TEXT("InventoryPotions"))) : nullptr;
         UWidget* Details = Panel ? Panel->GetWidgetFromName(TEXT("SelectedInventoryItem")) : nullptr;
-        if (!Check(Tabs && Tabs->GetChildrenCount() == 6
+        if (!Check(Tabs && Tabs->GetChildrenCount() == 5
             && Rows && Rows->GetChildrenCount() == Catalog.Num() + 2
-            && Potions && Details, TEXT("소지품 여섯 분류와 중복·구매 장비의 개별 행을 표시한다."))) return false;
+            && Details, TEXT("소지품 다섯 분류와 중복·구매 장비의 개별 행을 표시한다."))) return false;
         bool bNames = true;
         bool bPrices = true;
         bool bSupport = true;
@@ -624,10 +623,6 @@ private:
             if (!Check(Labels.Contains(FText::AsNumber(Count).ToString()), TEXT("The category counter matches its actual individual-copy rows."))) return false;
         }
         if (!Check(PartitionTotal == Catalog.Num() + 2, TEXT("Weapon shield ammo and other tab rows partition every bag copy exactly once."))) return false;
-        UButton* PotionTab = Cast<UButton>(Tabs->GetChildAt(5));
-        if (!Check(PotionTab && Text(PotionTab).Contains(TEXT("물약")), TEXT("소지품의 여섯 번째 탭은 물약이다."))) return false;
-        PotionTab->OnClicked.Broadcast();
-        if (!Check(Potions->IsVisible() && !Rows->IsVisible(), TEXT("물약 탭에서 장비 목록 대신 물약 목록을 표시한다."))) return false;
         CastChecked<UButton>(Tabs->GetChildAt(0))->OnClicked.Broadcast();
         if (!Click(Inventory, TEXT("Button_SkillsTab"))) return false;
         UVerticalBox* Skills = Cast<UVerticalBox>(Inventory->GetWidgetFromName(TEXT("InventorySkills")));

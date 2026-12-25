@@ -306,9 +306,8 @@ bool FEncyclopediaLinkTest::RunTest(const FString& Parameters)
     TArray<FEncyclopediaEntry> Entries;
     EncyclopediaCatalog::Build(nullptr, Paths, Entries);
     TArray<FRunItemDefinition> Equipment;
-    TArray<FRunPotionDefinition> Potions;
     FText Error;
-    if (!RunItemCatalog::Load(Equipment, nullptr, Error) || !RunRecoveryRules::LoadPotionCatalog(Potions, Error))
+    if (!RunItemCatalog::Load(Equipment, nullptr, Error))
     {
         AddError(Error.ToString());
         return false;
@@ -337,12 +336,6 @@ bool FEncyclopediaLinkTest::RunTest(const FString& Parameters)
         }
         if (Page.Category != EEncyclopediaCategory::Equipment) continue;
         ++Count;
-        if (Page.ItemIcon.IsNone())
-        {
-            const FRunPotionDefinition* Potion = Potions.FindByPredicate([&](const FRunPotionDefinition& P) { return P.DisplayName.EqualTo(Page.Title); });
-            if (TestNotNull(TEXT("물약 이름"), Potion)) TestTrue(TEXT("물약 회복량"), Page.Body.EqualTo(RunItemPresentation::PotionEffect(*Potion)));
-            continue;
-        }
         const FRunItemDefinition* Item = Equipment.FindByPredicate([&](const FRunItemDefinition& Value) { return Value.ItemId == Page.ItemIcon; });
         if (!TestNotNull(TEXT("아이콘과 장비 ID 일치"), Item)) continue;
         const TArray<RunWeaponActives::FPreview> Actions = RunWeaponActives::Preview(Item->Tags);
@@ -362,7 +355,7 @@ bool FEncyclopediaLinkTest::RunTest(const FString& Parameters)
             TestEqual(TEXT("같은 액티브는 같은 페이지"), Skills.FindOrAdd(Active.Tag, *Target), *Target);
         }
     }
-    TestEqual(TEXT("아이템 수에 안내문이나 중복 분류를 포함하지 않음"), Count, Equipment.Num() + Potions.Num());
+    TestEqual(TEXT("아이템 수에 안내문이나 중복 분류를 포함하지 않음"), Count, Equipment.Num());
     TestTrue(TEXT("개별로 표시하는 액티브와 이펙트"), Skills.Num() > Visuals && Visuals > 0);
     TestEqual(TEXT("무기 액티브와 스킬 정의별 전용 아이콘"), UsedTiles.Num(), Skills.Num() + Paths.Num());
     AddInfo(FString::Printf(TEXT("서로 다른 스킬 아이콘 %d종"), UsedTiles.Num()));

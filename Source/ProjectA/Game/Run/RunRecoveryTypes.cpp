@@ -2,100 +2,17 @@
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "GAS/CombatGameplayTags.h"
 #include "GAS/Effect/GE_Heal.h"
-#include "Misc/FileHelper.h"
-#include "Misc/Paths.h"
 #include "NativeGameplayTags.h"
-#include "Serialization/Csv/CsvParser.h"
-#include "Types/ProjectACsv.h"
 #include "Unit/UnitDataRules.h"
 
 namespace
 {
     UE_DEFINE_GAMEPLAY_TAG_STATIC(ConsumableTag, "Item.Consumable");
     UE_DEFINE_GAMEPLAY_TAG_STATIC(HealingItemTag, "Item.Consumable.Healing");
-    UE_DEFINE_GAMEPLAY_TAG_STATIC(HealthPotionTag, "Item.Consumable.Potion.Health");
-    UE_DEFINE_GAMEPLAY_TAG_STATIC(ManaPotionTag, "Item.Consumable.Potion.Mana");
-
-    bool IsValidPotionId(const FString& Value)
-    {
-        if (Value.IsEmpty() || Value.Len() > 64) return false;
-        for (const TCHAR Character : Value)
-        {
-            if (!FChar::IsAlnum(Character) && Character != TEXT('_')) return false;
-        }
-        return true;
-    }
-
-    bool IsValidPotion(const FRunPotionDefinition& Potion)
-    {
-        const bool bKnownKind = Potion.ItemTag == HealthPotionTag || Potion.ItemTag == ManaPotionTag;
-        const bool bValidAmount = Potion.bRestoreFull ? Potion.Amount == 0.0f : FMath::IsFinite(Potion.Amount) && Potion.Amount > 0.0f && Potion.Amount <= UnitDataRules::MaxStatValue;
-        return !Potion.PotionId.IsNone() && !Potion.DisplayName.IsEmpty() && bKnownKind && Potion.RarityTag.IsValid() && bValidAmount && Potion.Price > 0 && Potion.Price <= RunRecoveryRules::MaximumPotionPrice;
-    }
 }
 
 float RunRecoveryRules::GetMaxMP(float Intelligence) { return FMath::Max(0.0f, Intelligence) * MPPerIntelligence; }
 int32 RunRecoveryRules::GetMaxMPValue(float Intelligence) { return FMath::Clamp(FMath::RoundToInt(GetMaxMP(Intelligence)), 0, UnitDataRules::MaxMPValue); }
-FGameplayTag RunRecoveryRules::GetManaPotionTag() { return ManaPotionTag; }
-
-bool RunRecoveryRules::LoadPotionCatalog(TArray<FRunPotionDefinition>& OutPotions, FText& OutError)
-{
-    OutError = NSLOCTEXT("RunRecoveryTypesText", "InvalidPotionCsv", "물약 CSV의 열·ID·태그·회복량 또는 가격이 올바르지 않습니다.");
-    FString CsvText;
-    if (!ProjectACsv::LoadDataCatalog(TEXT("POTIONS.csv"), CsvText)) return false;
-    const FCsvParser Parser(MoveTemp(CsvText));
-    const FCsvParser::FRows& Rows = Parser.GetRows();
-    const TCHAR* Headers[] = {TEXT("물약 ID"), TEXT("게임 내 이름"), TEXT("분류 태그"), TEXT("등급 태그"), TEXT("회복량"), TEXT("가격(G)"), TEXT("비고")};
-    if (Rows.Num() < 2 || Rows.Num() > MaximumPotionTypes + 1 || !ProjectACsv::HasExactHeader(Rows, Headers)) return false;
-    TArray<FRunPotionDefinition> Potions;
-    for (int32 RowIndex = 1; RowIndex < Rows.Num(); ++RowIndex)
-    {
-        const TArray<const TCHAR*>& Row = Rows[RowIndex];
-        if (Row.Num() != UE_ARRAY_COUNT(Headers) || !IsValidPotionId(Row[0])) return false;
-        FRunPotionDefinition& Potion = Potions.AddDefaulted_GetRef();
-        Potion.PotionId = FName(Row[0]);
-        Potion.DisplayName = FText::FromString(FString(Row[1]).TrimStartAndEnd());
-        Potion.ItemTag = FGameplayTag::RequestGameplayTag(FName(Row[2]), false);
-        Potion.RarityTag = FGameplayTag::RequestGameplayTag(FName(Row[3]), false);
-        const FString Amount = FString(Row[4]).TrimStartAndEnd();
-        Potion.bRestoreFull = Amount == TEXT("전부");
-        if (!Potion.bRestoreFull)
-        {
-            if (!Amount.IsNumeric()) return false;
-            Potion.Amount = FCString::Atof(*Amount);
-        }
-        const FString Price = FString(Row[5]).TrimStartAndEnd();
-        if (!Price.IsNumeric() || Price.Contains(TEXT("."))) return false;
-        Potion.Price = FCString::Atoi(*Price);
-        if (!IsValidPotion(Potion) || Potions.FilterByPredicate([&Potion](const FRunPotionDefinition& Other) { return Other.PotionId == Potion.PotionId; }).Num() > 1) return false;
-    }
-    OutPotions = MoveTemp(Potions);
-    OutError = FText::GetEmpty();
-    return true;
-}
-
-const FRunPotionDefinition* RunRecoveryRules::FindPotion(const FRunRecoveryState& State, FName PotionId)
-{
-    return State.SchemaVersion == PotionSchemaVersion ? State.Potions.FindByPredicate([PotionId](const FRunPotionDefinition& Potion) { return Potion.PotionId == PotionId; }) : nullptr;
-}
-
-bool RunRecoveryRules::ValidatePotionStacks(const FRunRecoveryState& State, const TArray<FRunPotionStack>& Stacks)
-{
-    if (Stacks.Num() > MaximumPotionTypes) return false;
-    TSet<FName> Ids;
-    for (const FRunPotionStack& Stack : Stacks)
-    {
-        if (!FindPotion(State, Stack.PotionId) || Ids.Contains(Stack.PotionId) || Stack.Quantity <= 0 || Stack.Quantity > MaximumQuantity) return false;
-        Ids.Add(Stack.PotionId);
-    }
-    return true;
-}
-
-float RunRecoveryRules::ApplyPotion(const FRunPotionDefinition& Potion, float Current, float Maximum)
-{
-    return Potion.bRestoreFull ? Maximum : FMath::Min(Maximum, Current + Potion.Amount);
-}
-
 FGameplayTag RunRecoveryRules::GetConsumableTag() { return ConsumableTag; }
 FGameplayTag RunRecoveryRules::GetHealingItemTag() { return HealingItemTag; }
 FSoftObjectPath RunRecoveryRules::GetHealingSkillPath() { return FSoftObjectPath(TEXT("/Game/User_JeHoon/Blueprint/DataAsset/Skills/Consumables/DA_HealthPotion.DA_HealthPotion")); }
@@ -127,7 +44,7 @@ bool RunRecoveryRules::ValidateStacks(const TArray<FRunConsumableStack>& Stacks,
 
 bool RunRecoveryRules::ValidateState(const FRunRecoveryState& State, FText& OutError)
 {
-    OutError = FText::FromString(TEXT("저장된 물약·회복 규칙이 올바르지 않습니다."));
+    OutError = FText::FromString(TEXT("저장된 회복 규칙이 올바르지 않습니다."));
     if (State.Revision < 0
         || State.RecoveryPrice <= 0
         || State.RevivalPrice <= 0
@@ -137,25 +54,15 @@ bool RunRecoveryRules::ValidateState(const FRunRecoveryState& State, FText& OutE
         || !FMath::IsFinite(State.RevivalFraction)
         || State.RevivalFraction <= 0.f
         || State.RevivalFraction > 1.f) return false;
-    if (State.SchemaVersion == PotionSchemaVersion)
+    if (State.SchemaVersion == ServiceSchemaVersion)
     {
-        if (State.ConsumableTag.IsValid()
-            || State.HealingSkill.IsValid()
-            || State.StartingQuantity != 0
-            || State.Potions.IsEmpty()
-            || State.Potions.Num() > MaximumPotionTypes) return false;
-        TSet<FName> Ids;
-        Ids.Reserve(State.Potions.Num());
-        for (const FRunPotionDefinition& Potion : State.Potions)
-        {
-            if (!IsValidPotion(Potion) || Ids.Contains(Potion.PotionId)) return false;
-            Ids.Add(Potion.PotionId);
-        }
+        if (State.ConsumableTag.IsValid() || State.HealingSkill.IsValid() || State.StartingQuantity != 0) return false;
     }
     else
     {
+        // Potion Runs (schema 2) are no longer readable.
+        // 물약 Run(schema 2)은 더 이상 읽지 않습니다.
         if (State.SchemaVersion != 1
-            || !State.Potions.IsEmpty()
             || State.StartingQuantity < 0
             || State.StartingQuantity > MaximumQuantity
             || State.ConsumablePrice <= 0) return false;

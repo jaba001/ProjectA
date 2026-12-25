@@ -167,20 +167,9 @@ const FRunWeaponRarityRule* RunItemPresentation::FindRarity(const FRunItemDefini
     return Rarities.FindByPredicate([&Item](const FRunWeaponRarityRule& Rule) { return Rule.RarityTag == Item.RarityTag; });
 }
 
-const FRunWeaponRarityRule* RunItemPresentation::FindRarity(const FRunPotionDefinition& Potion, const TArray<FRunWeaponRarityRule>& Rarities)
-{
-    return Rarities.FindByPredicate([&Potion](const FRunWeaponRarityRule& Rule) { return Rule.RarityTag == Potion.RarityTag; });
-}
-
 FText RunItemPresentation::RarityName(const FRunWeaponRarityRule& Rule)
 {
     return ProjectALocalization::Content(TEXT("ItemRarity.") + Rule.RarityTag.ToString() + TEXT(".Name"), Rule.DisplayName);
-}
-
-FText RunItemPresentation::PotionEffect(const FRunPotionDefinition& Potion)
-{
-    const FText Resource = Potion.ItemTag == RunRecoveryRules::GetManaPotionTag() ? NSLOCTEXT("RunPotion", "MP", "MP") : NSLOCTEXT("RunPotion", "HP", "HP");
-    return Potion.bRestoreFull ? FText::Format(NSLOCTEXT("RunPotion", "FullEffect", "{0} 전부 회복"), Resource) : FText::Format(NSLOCTEXT("RunPotion", "AmountEffect", "{0} {1} 회복"), Resource, FText::AsNumber(Potion.Amount));
 }
 
 FText RunItemPresentation::BaseName(const FRunItemDefinition& Item)

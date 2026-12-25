@@ -75,7 +75,6 @@ namespace
         {
             if (!Theme.SetMonsterPortrait(Icon, Entry->MonsterId, RunItemPresentation::IconSize)) return;
         }
-        else if (Entry->Tags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Consumable.Potion")))) Theme.SetItemIcon(Icon, Entry->Tags);
         else return;
         Icon->SetVisibility(ESlateVisibility::HitTestInvisible);
         Box->SetVisibility(ESlateVisibility::HitTestInvisible);
