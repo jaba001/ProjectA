@@ -565,6 +565,36 @@ bool RunEquipmentRules::Apply(FRunPartyMember& Member, const FRunEquipmentComman
     return true;
 }
 
+FGameplayTag RunEquipmentRules::FindQuickEquipSlot(const FRunPartyMember& Member, int32 ItemIndex, FText& OutError)
+{
+    OutError = FText::FromString(TEXT("가방에 있는 장비만 장착할 수 있습니다."));
+    if (!Member.Items.IsValidIndex(ItemIndex) || IsItemEquipped(Member, ItemIndex)) return {};
+    const FRunEquipmentProfile* Profile = URunEquipmentCatalog::Get().ResolveProfile(Member.Items[ItemIndex]);
+    OutError = FText::FromString(TEXT("장착할 수 있는 슬롯이 없습니다."));
+    if (!Profile) return {};
+
+    // Keep the most equipped copies, breaking ties in catalog order. A two-handed item counts only once.
+    // 기존 장비를 가장 많이 유지하고 동률은 카탈로그 순서를 따릅니다. 양손 장비는 한 개로 셉니다.
+    FRunEquipmentCommand Command;
+    Command.CharacterId = Member.CharacterId;
+    Command.ExpectedRevision = Member.Equipment.Revision;
+    Command.ItemIndex = ItemIndex;
+    FGameplayTag BestSlot;
+    int32 BestCount = 0;
+    for (const FGameplayTag Slot : URunEquipmentCatalog::GetSlotTags())
+    {
+        if (URunEquipmentCatalog::ResolveSlot(*Profile, Slot) != Slot) continue;
+        FRunPartyMember Trial = Member;
+        Command.TargetSlot = Slot;
+        if (!Apply(Trial, Command, OutError) || Trial.Equipment.Slots.Num() <= BestCount) continue;
+        BestCount = Trial.Equipment.Slots.Num();
+        BestSlot = Slot;
+        if (BestCount > Member.Equipment.Slots.Num()) break;
+    }
+    if (BestSlot.IsValid()) OutError = FText::GetEmpty();
+    return BestSlot;
+}
+
 bool RunEquipmentRules::CanDrop(const FRunPartyMember& Member, int32 ItemIndex, FGameplayTag TargetSlot, FText& OutError)
 {
     FRunPartyMember Candidate = Member;

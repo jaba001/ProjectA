@@ -70,6 +70,7 @@ private:
     void SelectCategory(int32 CategoryIndex);
     void SelectItem(int32 ItemIndex);
     void OpenItemMenu(int32 ItemIndex, FVector2D Position);
+    void QuickEquip(int32 ItemIndex, FGuid CharacterId, int32 Revision);
     void SubmitBagChange(FGuid RecipientId);
     void ResetItemActions();
     void RefreshCategories();
@@ -106,6 +107,7 @@ private:
 
     TArray<FInventoryRecipient> Recipients;
     bool bCanChangeBagItems = false;
+    bool bCanQuickEquip = false;
     bool bCanChangeEquipment = false;
     bool bCanSellItems = false;
     bool bConfirmingSale = false;

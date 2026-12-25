@@ -45,6 +45,30 @@ bool FRunBowOffHandTest::RunTest(const FString& Parameters)
         Command.ExpectedRevision = Member.Equipment.Revision;
         return RunEquipmentRules::Apply(Member, Command, Error);
     };
+    // Exercise independent item copies without changing the original bow fixture.
+    // 원래 활 검증 상태를 바꾸지 않고 서로 다른 장비 사본의 빠른 장착을 확인합니다.
+    FRunPartyMember Trial = Member;
+    const int32 Second = Trial.Items.Add(Member.Items[Dagger]);
+    const int32 Third = Trial.Items.Add(Member.Items[Dagger]);
+    const auto Choose = [&](int32 Index) { return RunEquipmentRules::FindQuickEquipSlot(Trial, Index, Error); };
+    const auto Equip = [&](int32 Index, FGameplayTag Slot)
+    {
+        FRunEquipmentCommand Command;
+        Command.CharacterId = Trial.CharacterId;
+        Command.ExpectedRevision = Trial.Equipment.Revision;
+        Command.ItemIndex = Index;
+        Command.TargetSlot = Slot;
+        return RunEquipmentRules::Apply(Trial, Command, Error);
+    };
+    TestFalse(TEXT("잘못된 사본 인덱스를 거절한다"), Choose(INDEX_NONE).IsValid());
+    if (!TestTrue(TEXT("두 손이 비면 주 무기부터 장착한다"), Choose(Dagger) == Main && Equip(Dagger, Main))) return false;
+    TestFalse(TEXT("착용 장비는 빠른 장착으로 해제하지 않는다"), Choose(Dagger).IsValid());
+    if (!TestTrue(TEXT("두 번째 단검은 비어 있는 보조 칸에 장착한다"), Choose(Second) == Off && Equip(Second, Off))) return false;
+    TestTrue(TEXT("두 손이 모두 차면 같은 교체 수에서 주 무기를 고른다"), Choose(Third) == Main);
+    TestEqual(TEXT("칸 조회만으로 장비가 바뀌지 않는다"), Trial.Equipment.Revision, 2);
+    if (!TestTrue(TEXT("활은 기존 두 단검을 해제한다"), Choose(Bow) == Main && Equip(Bow, Main))) return false;
+    TestFalse(TEXT("활과 호환되지 않는 보조 방패는 거절한다"), Choose(Shield).IsValid());
+    TestTrue(TEXT("활을 유지하며 보조 칸에 화살통을 장착한다"), Choose(Quiver) == Off);
     if (!TestTrue(TEXT("방패를 든 채 활을 장착할 수 있다"), Change(Shield, Off) && Change(Bow, Main))) return false;
     TestEqual(TEXT("활 장착과 방패 해제는 한 번에 처리한다"), Member.Equipment.Revision, 2);
     TestEqual(TEXT("방패를 가방으로 돌린다"), RunEquipmentRules::FindItemIndexAtSlot(Member, Off), INDEX_NONE);

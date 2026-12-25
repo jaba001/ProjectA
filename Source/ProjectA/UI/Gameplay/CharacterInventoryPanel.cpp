@@ -231,6 +231,7 @@ void UCharacterInventoryPanel::AddItem(const FRunItemDefinition& Item, int32 Ite
     Row->UseListPresentation();
     Row->ItemSelected.BindUObject(this, &UCharacterInventoryPanel::SelectItem);
     Row->ItemMenuRequested.BindUObject(this, &UCharacterInventoryPanel::OpenItemMenu);
+    if (bCanQuickEquip) Row->EquipRequested.BindUObject(this, &UCharacterInventoryPanel::QuickEquip, DisplayedMember.CharacterId, DisplayedMember.Equipment.Revision);
     Row->CanAcceptDrop.BindUObject(this, &UCharacterInventoryPanel::CanAcceptDrop);
     Row->ReceiveDrop.BindUObject(this, &UCharacterInventoryPanel::HandleDrop);
     Row->RefreshSlot(DisplayedMember.CharacterId, DisplayedMember.Equipment.Revision, ItemIndex, &Item, FGameplayTag(), NAME_None, FText::GetEmpty(), bCanChangeEquipment, DisplayedRarities);
@@ -300,8 +301,11 @@ void UCharacterInventoryPanel::RefreshInventory(const FGameplayViewState& View, 
     DisplayedRarities = View.ItemRarities;
     DisplayedEncounterId = View.EncounterProgress.SelectedEncounterId;
     DisplayedShopRevision = View.ItemShopState.Revision;
-    bCanChangeEquipment = Member && Controller && View.Phase != ERunPhase::Shop
+    // The shop has a bag but no drop targets. Both shortcuts still use the owner's equipment permissions.
+    // 상점은 장비를 놓을 칸 없이 가방만 표시하므로 빠른 장착에는 소유자의 장비 변경 권한을 그대로 적용합니다.
+    bCanQuickEquip = Member && Controller
         && Controller->CanChangeEquipment(View, CharacterId);
+    bCanChangeEquipment = bCanQuickEquip && View.Phase != ERunPhase::Shop;
     bCanSellItems = Member && Controller
         && Controller->CanSellInventoryItems(View, CharacterId);
     bCanChangeBagItems = Member && Controller
@@ -354,7 +358,8 @@ FText UCharacterInventoryPanel::GetInventoryStatus(bool bPotions) const
     if (Controller && Controller->IsBagItemPending()) return FText::FromString(TEXT("아이템 변경을 저장하고 있습니다."));
     if (Controller && Controller->IsItemSalePending()) return FText::FromString(TEXT("아이템 판매를 저장하고 있습니다."));
     if (Controller && !Controller->GetItemSaleMessage().IsEmpty()) return Controller->GetItemSaleMessage();
-    if (bCanChangeEquipment) return FText::FromString(TEXT("슬롯으로 끌어 장착 · 우클릭으로 아이템 관리"));
+    if (bCanChangeEquipment) return FText::FromString(TEXT("더블클릭 또는 드래그로 장착 · 우클릭으로 관리"));
+    if (bCanQuickEquip) return FText::FromString(TEXT("더블클릭으로 장착 · 우클릭으로 아이템 관리"));
     if (bCanSellItems) return FText::FromString(TEXT("클릭으로 상세 보기 · 우클릭으로 판매, 버리기, 전달"));
     if (bCanChangeBagItems) return FText::FromString(TEXT("클릭으로 상세 보기 · 우클릭으로 버리기, 전달"));
     return FText::FromString(TEXT("선택하여 상세 보기 · 장비 변경은 마을에서"));
@@ -457,13 +462,38 @@ void UCharacterInventoryPanel::SelectItem(int32 ItemIndex)
     RefreshSelectedItem();
 }
 
+void UCharacterInventoryPanel::QuickEquip(int32 ItemIndex, FGuid CharacterId, int32 Revision)
+{
+    AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
+    if (!Controller || Controller->IsShopPurchasePending()
+        || !bCanQuickEquip
+        || CharacterId != DisplayedMember.CharacterId
+        || Revision != DisplayedMember.Equipment.Revision
+        || !GetVisibleItemIndices().Contains(ItemIndex)) return;
+    FText Error;
+    FRunEquipmentCommand Command;
+    Command.CharacterId = CharacterId;
+    Command.ExpectedRevision = Revision;
+    Command.ItemIndex = ItemIndex;
+    Command.TargetSlot = RunEquipmentRules::FindQuickEquipSlot(DisplayedMember, ItemIndex, Error);
+    if (!Command.TargetSlot.IsValid())
+    {
+        StatusText->SetText(Error);
+        return;
+    }
+    ResetItemActions();
+    Controller->RequestChangeEquipment(Command);
+}
+
 void UCharacterInventoryPanel::OpenItemMenu(int32 ItemIndex, FVector2D Position)
 {
     const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
     if (!Controller || Controller->IsShopPurchasePending()
         || !GetVisibleItemIndices().Contains(ItemIndex) || !DisplayedMember.Items.IsValidIndex(ItemIndex)) return;
     SelectItem(ItemIndex);
-    if (!bCanChangeBagItems && !bCanSellItems) return;
+    if (!bCanQuickEquip
+        && !bCanChangeBagItems
+        && !bCanSellItems) return;
     if (!ItemMenu)
     {
         UClass* MenuClass = LoadClass<UInventoryItemMenu>(nullptr, TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_InventoryItemMenu.WBP_InventoryItemMenu_C"));
@@ -479,7 +509,10 @@ void UCharacterInventoryPanel::OpenItemMenu(int32 ItemIndex, FVector2D Position)
     const bool bAllowed = !RunEquipmentRules::IsStartingOutfit(SelectedItem);
     const bool bManage = bAllowed && bCanChangeBagItems
         && (SelectedItem.GenerationVersion == 0 || SelectedItem.ItemInstanceId.IsValid());
-    ItemMenu->Open(*this, Position, SelectedItem, RunItemPresentation::FindRarity(SelectedItem, DisplayedRarities), bAllowed && bCanSellItems, bManage, Recipients);
+    FText Error;
+    const bool bEquip = bCanQuickEquip && RunEquipmentRules::FindQuickEquipSlot(DisplayedMember, ItemIndex, Error).IsValid();
+    ItemMenu->OnEquip.BindUObject(this, &UCharacterInventoryPanel::QuickEquip, ItemIndex, DisplayedMember.CharacterId, DisplayedMember.Equipment.Revision);
+    ItemMenu->Open(*this, Position, SelectedItem, RunItemPresentation::FindRarity(SelectedItem, DisplayedRarities), bEquip, bAllowed && bCanSellItems, bManage, Recipients);
 }
 
 void UCharacterInventoryPanel::SubmitBagChange(FGuid RecipientId)

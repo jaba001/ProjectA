@@ -51,6 +51,8 @@
 #include "TodoReviewGameplayPresentation.h"
 #include "UI/Combat/CombatRoundPlanningWidget.h"
 #include "UI/Gameplay/GameplayActionButton.h"
+#include "UI/Gameplay/CharacterInventoryPanel.h"
+#include "UI/Gameplay/InventoryItemMenu.h"
 #include "UI/Gameplay/InventoryWidget.h"
 #include "UI/Gameplay/RunEncounterWidget.h"
 #include "UI/MainMenu/CharacterCreationWidget.h"
@@ -152,7 +154,7 @@ namespace NormalTargetRunReview
                     if (!Check(Create && Create->GetIsEnabled(), TEXT("Each actual Create button supplies its normal default character."))) return End();
                     Create->OnClicked.Broadcast();
                 }
-                UButton* Control = Cast<UButton>(Creation->GetWidgetFromName(bSkillPriorityOnly ? TEXT("Button_Slot1_PlayerControl") : TEXT("Button_Slot0_PlayerControl")));
+                UButton* Control = Cast<UButton>(Creation->GetWidgetFromName((bSkillPriorityOnly || bQuickEquipOnly) ? TEXT("Button_Slot1_PlayerControl") : TEXT("Button_Slot0_PlayerControl")));
                 UButton* Start = Cast<UButton>(Creation->GetWidgetFromName(TEXT("Button_StartGame")));
                 if (!Check(Control && Start && Control->GetIsEnabled(), TEXT("The normal four-character party can select its direct-control character."))) return End();
                 Control->OnClicked.Broadcast();
@@ -169,7 +171,7 @@ namespace NormalTargetRunReview
             if (!Run || Run->GetPhase() == ERunPhase::None) return false;
             RetainViewport(World);
             if (!Check(UWorld::RemovePIEPrefix(World->GetOutermost()->GetName()) == TEXT("/Game/User_JeHoon/LEVEL/Core/Town") && Run->IsTargetRun() && !Run->IsManagedRun() && Run->IsCheckpointSavingEnabled(), TEXT("Normal menu creation enters the real saved single-player target Run on Core/Town."))) return End();
-            if (bSkillPriorityOnly) return ReviewSkillPriority(World, Run, Now);
+            if (bSkillPriorityOnly || bQuickEquipOnly) return ReviewInventory(World, Run, Now);
             if (!bInitialPartyRecorded)
             {
                 if (!Check(Run->GetPartyMembers().FilterByPredicate([](const FRunPartyMember& Member) { return Member.bCreated; }).Num() == 4 && Run->GetNodes().Num() == 20, TEXT("The target Run retains four original characters and its twenty authored combat nodes."))) return End();
@@ -393,9 +395,72 @@ namespace NormalTargetRunReview
             return Drop.IsEventHandled();
         }
 
+        // Stow the starter staff through the normal request, then equip that exact copy using each bag shortcut.
+        // 일반 해제 요청으로 시작 지팡이를 가방에 넣고 두 가지 입력으로 같은 사본을 장착합니다.
+        bool ReviewQuickEquip(UWorld* World, URunStateSubsystem* Run, UInventoryWidget* Inventory, double Now)
+        {
+            const FRunPartyMember* Member = DirectMember(Run);
+            if (!Check(Member != nullptr, TEXT("The owner is present."))) return End();
+            const int32 Revision = Member->Equipment.Revision;
+            const FGameplayTag Main = URunEquipmentCatalog::GetWeaponSlot(0);
+            const bool bStow = EquipStep == 0 || EquipStep == 2;
+            if (bStow)
+            {
+                StaffIndex = RunEquipmentRules::FindItemIndexAtSlot(*Member, Main);
+                if (!Check(StaffIndex != INDEX_NONE, TEXT("The staff is equipped before stowing."))) return End();
+                FRunEquipmentCommand Command;
+                Command.CharacterId = Member->CharacterId;
+                Command.ItemIndex = StaffIndex;
+                Command.ExpectedRevision = Revision;
+                Controller->RequestChangeEquipment(Command);
+            }
+            else if (EquipStep == 1 || EquipStep == 3)
+            {
+                UUserWidget* Panel = Cast<UCharacterInventoryPanel>(Inventory->GetWidgetFromName(TEXT("InventoryPanel")));
+                UPanelWidget* List = Panel ? Cast<UPanelWidget>(Panel->GetWidgetFromName(TEXT("InventoryItems"))) : nullptr;
+                UWidget* Row = List ? List->GetChildAt(0) : nullptr;
+                if (!Check(Visible(Row) && List->GetChildrenCount() == 1, TEXT("The staff has a visible bag row."))) return End();
+                const FGeometry Geometry = Row->GetCachedGeometry();
+                const FVector2D Point = Geometry.GetAbsolutePositionAtCoordinates(FVector2D(0.5, 0.5));
+                const FKey Key = EquipStep == 1 ? EKeys::LeftMouseButton : EKeys::RightMouseButton;
+                const TSet<FKey> Held = {Key};
+                const FPointerEvent Press(0, Point, Point, Held, Key, 0.f, FModifierKeysState());
+                const TSharedRef<SWidget> SlateRow = Row->TakeWidget();
+                if (!Check(SlateRow->OnMouseButtonDown(Geometry, Press).IsEventHandled(), TEXT("The bag row handles a mouse press."))) return End();
+                if (!Check(DirectMember(Run)->Equipment.Revision == Revision, TEXT("A single click preserves the equipment."))) return End();
+                if (EquipStep == 1 && !Check(SlateRow->OnMouseButtonDoubleClick(Geometry, Press).IsEventHandled(), TEXT("The bag row handles a double click."))) return End();
+            }
+            else
+            {
+                TArray<UUserWidget*> Menus;
+                UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Menus, UInventoryItemMenu::StaticClass(), false);
+                UUserWidget** Menu = Menus.FindByPredicate([this](UUserWidget* Widget) { return Widget->GetOwningPlayer() == Controller.Get() && Widget->IsVisible(); });
+                UButton* Equip = Menu ? Cast<UButton>((*Menu)->GetWidgetFromName(TEXT("MenuEquip"))) : nullptr;
+                if (!Check(Visible(Equip) && Equip->GetIsEnabled(), TEXT("The context menu exposes the enabled equip button."))) return End();
+                if (!Capture(World, TEXT("QuickEquipMenu"))) return End();
+                Equip->OnClicked.Broadcast();
+            }
+            if (EquipStep != 3)
+            {
+                Member = DirectMember(Run);
+                const bool bUpdated = Member && Member->Equipment.Revision == Revision + 1
+                    && RunEquipmentRules::FindItemIndexAtSlot(*Member, Main) == (bStow ? INDEX_NONE : StaffIndex);
+                if (!Check(bUpdated, TEXT("One equipment action moves exactly the selected copy."))) return End();
+                const FString Action = FString::Printf(TEXT("EquipStep%d"), EquipStep);
+                if (!VerifySavedBoundary(Run, Action)) return End();
+                Event(Run, TEXT("quick_equip_saved"), Action);
+            }
+            LastProgress = Now;
+            if (++EquipStep < 5) return false;
+            Outcome = TEXT("QuickEquip");
+            bBoundedReviewObserved = true;
+            Event(Run, Outcome);
+            return End();
+        }
+
         // Drive the inventory shortcut handler and the visible buttons, allowing CommonUI to refresh between actions.
         // 인벤토리 단축키 처리와 표시된 버튼을 사용하고 각 동작 사이에 CommonUI 갱신을 기다립니다.
-        bool ReviewSkillPriority(UWorld* World, URunStateSubsystem* Run, double Now)
+        bool ReviewInventory(UWorld* World, URunStateSubsystem* Run, double Now)
         {
             if (NextInventoryRequest == 0.0)
             {
@@ -407,7 +472,8 @@ namespace NormalTargetRunReview
             UInventoryWidget* Inventory = Screen<UInventoryWidget>(World);
             if (!Inventory
                 && SkillStep == 0
-                && Now - LastProgress < 20.0)
+                && EquipStep == 0
+                && Now - LastProgress < 60.0)
             {
                 if (Now >= NextInventoryRequest)
                 {
@@ -417,6 +483,7 @@ namespace NormalTargetRunReview
                 return false;
             }
             if (!Check(Inventory != nullptr, TEXT("The inventory shortcut opens its actual CommonUI screen."))) return End();
+            if (bQuickEquipOnly) return ReviewQuickEquip(World, Run, Inventory, Now);
             UPanelWidget* Rows = Cast<UPanelWidget>(Inventory->GetWidgetFromName(TEXT("InventorySkills")));
             if (SkillStep > 0 && !Check(Visible(Rows) && Rows->GetChildrenCount() >= 2, TEXT("The skills tab displays the starting staff skills."))) return End();
             if (SkillStep == 5 && !Capture(World, TEXT("SkillPriority"))) return End();
@@ -1282,6 +1349,7 @@ namespace NormalTargetRunReview
             Report->SetStringField(TEXT("revival_ui_status"), RevivalUIPurchases > 0 ? TEXT("Observed through the offered original UI after natural death.") : TEXT("Unobserved: no eligible natural-death revival UI purchase was reached; no death or result was forced."));
             Report->SetStringField(TEXT("consumable_ui_status"), ConsumableUIUses > 0 ? TEXT("Actual UI plan/Ready, GAS healing, MP cost, quantity and saved boundary observed.") : TEXT("Unobserved: no successful natural consumable UI release was reached; no health or stock override was applied."));
             Report->SetStringField(TEXT("scope"), TEXT("Actual normal single-player menu creates four default characters with one direct and three production companions. Public encounter/shop/reward/node/plan/Ready requests only. Planning requires a positive participant slot and the original direct character identity; after its natural death, surviving companions remain production AI while the test only observes under the unchanged timeout. No HP, damage, MP, skill catalog, stock, gold, enemy roster, timing, physics or result overrides. Test-only strategy prioritizes legal critical healing or full-value self-healing before visible queued attack power crosses the danger boundary, then finishing a visible enemy, damage and support. Consumable plans use original world-selection/skill/Ready delegates and services use the actual recovery button; these are UI delegates, not physical mouse clicks. For equal legal healing utility, observe an owned consumable once. Observe actual self-heal GAS HP/MP/quantity and durable boundaries; natural death/revival may remain unobserved. Takes offered recovery and usable weapon upgrades through public purchase/equipment requests, reserves two gold for services, and selects offered item rewards by visible skill utility; legacy gold choices still choose the maximum. Actual first-victory menu restart when reached, separately followed or preceded by one actual menu restart at the next controllable planning boundary after successful consumable use. The latter compares the saved HP/MP/stock/progress/checkpoint and restored live units before new plans; it remains unobserved if no eligible boundary occurs. Stable boundaries also undergo checkpoint deserialization. A natural defeat ends observation honestly; one run does not establish overall balance, all strategies, online PvP or manual play quality."));
+            if (bQuickEquipOnly) Report->SetStringField(TEXT("scope"), TEXT("Golden Wheatfield inventory double click, right-click equip and saved equipment."));
             if (bSkillPriorityOnly) Report->SetStringField(TEXT("scope"), TEXT("Golden Wheatfield inventory and saves for Priority, down/up, Cycle, Auto and drag reordering."));
             Report->SetArrayField(TEXT("events"), Events);
             Report->SetObjectField(TEXT("first_planning_presentation"), PresentationReport);
@@ -1350,6 +1418,9 @@ namespace NormalTargetRunReview
         TodoReviewGameplayPresentation::FReadiness FirstPlanningPresentation;
         TSharedRef<FJsonObject> PresentationReport = MakeShared<FJsonObject>();
         const bool bSkillPriorityOnly = FParse::Param(FCommandLine::Get(), TEXT("ProjectASkillPriorityOnly"));
+        const bool bQuickEquipOnly = FParse::Param(FCommandLine::Get(), TEXT("ProjectAQuickEquipOnly"));
+        int32 EquipStep = 0;
+        int32 StaffIndex = INDEX_NONE;
         int32 SkillStep = 0;
         double NextInventoryRequest = 0.0;
         int32 Stage = 0;

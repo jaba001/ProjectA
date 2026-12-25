@@ -18,6 +18,7 @@ namespace RunEquipmentRules
     PROJECTA_API FRunItemStatBonus StatBonuses(const FRunPartyMember& Member);
     PROJECTA_API bool ApplyStatBonuses(const FRunPartyMember& Member, FProfessionDefinition& Profession);
     PROJECTA_API bool RemoveBagItem(FRunPartyMember& Member, int32 ItemIndex, FText& OutError);
+    PROJECTA_API FGameplayTag FindQuickEquipSlot(const FRunPartyMember& Member, int32 ItemIndex, FText& OutError);
     PROJECTA_API bool CanDrop(const FRunPartyMember& Member, int32 ItemIndex, FGameplayTag TargetSlot, FText& OutError);
     PROJECTA_API bool Apply(FRunPartyMember& Member, const FRunEquipmentCommand& Command, FText& OutError);
     PROJECTA_API bool BuildEquippedSkills(const FRunPartyMember& Member, TArray<FSoftObjectPath>& OutSkills, FText& OutError);

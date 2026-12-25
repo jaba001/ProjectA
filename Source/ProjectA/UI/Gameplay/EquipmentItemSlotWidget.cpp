@@ -257,6 +257,19 @@ FReply UEquipmentItemSlotWidget::NativeOnMouseButtonDown(const FGeometry& Geomet
     return Super::NativeOnMouseButtonDown(Geometry, MouseEvent);
 }
 
+FReply UEquipmentItemSlotWidget::NativeOnMouseButtonDoubleClick(const FGeometry& Geometry, const FPointerEvent& MouseEvent)
+{
+    if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton
+        && ItemIndex != INDEX_NONE
+        && !TargetSlot.IsValid()
+        && EquipRequested.IsBound())
+    {
+        EquipRequested.Execute(ItemIndex);
+        return FReply::Handled();
+    }
+    return Super::NativeOnMouseButtonDoubleClick(Geometry, MouseEvent);
+}
+
 void UEquipmentItemSlotWidget::NativeOnDragDetected(const FGeometry& Geometry, const FPointerEvent& MouseEvent, UDragDropOperation*& OutOperation)
 {
     const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();

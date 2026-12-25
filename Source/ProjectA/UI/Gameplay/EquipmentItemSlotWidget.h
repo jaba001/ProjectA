@@ -29,6 +29,7 @@ public:
     FEquipmentSlotDropDelegate CanAcceptDrop;
     FEquipmentSlotDropDelegate ReceiveDrop;
     FEquipmentItemSelectedDelegate ItemSelected;
+    FEquipmentItemSelectedDelegate EquipRequested;
     FEquipmentItemMenuDelegate ItemMenuRequested;
 
 protected:
@@ -42,6 +43,7 @@ protected:
     virtual void NativeOnMouseEnter(const FGeometry& Geometry, const FPointerEvent& MouseEvent) override;
     virtual void NativeOnMouseLeave(const FPointerEvent& MouseEvent) override;
     virtual FReply NativeOnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& MouseEvent) override;
+    virtual FReply NativeOnMouseButtonDoubleClick(const FGeometry& Geometry, const FPointerEvent& MouseEvent) override;
     virtual void NativeOnDragDetected(const FGeometry& Geometry, const FPointerEvent& MouseEvent, UDragDropOperation*& OutOperation) override;
     virtual bool NativeOnDragOver(const FGeometry& Geometry, const FDragDropEvent& DragDropEvent, UDragDropOperation* Operation) override;
     virtual void NativeOnDragLeave(const FDragDropEvent& DragDropEvent, UDragDropOperation* Operation) override;

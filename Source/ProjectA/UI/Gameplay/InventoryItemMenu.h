@@ -29,9 +29,10 @@ class PROJECTA_API UInventoryItemMenu : public UUserWidget
 
 public:
     void Open(UWidget& Owner, FVector2D Position, const FRunItemDefinition& Item, const FRunWeaponRarityRule* Rarity,
-        bool bAllowSale, bool bAllowTransfer, const TArray<FInventoryRecipient>& Targets);
+        bool bAllowEquip, bool bAllowSale, bool bAllowTransfer, const TArray<FInventoryRecipient>& Targets);
     void Close();
 
+    FSimpleDelegate OnEquip;
     FSimpleDelegate OnSaleConfirmed;
     FBagItemRecipientDelegate OnBagChange;
 
@@ -58,6 +59,9 @@ private:
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UTextBlock> MenuHint;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UGameplayActionButton> MenuEquip;
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UGameplayActionButton> MenuAction1;

@@ -29,15 +29,16 @@ void UInventoryItemMenu::NativeOnInitialized()
     MenuItemName->SetClipping(EWidgetClipping::ClipToBounds);
     MenuHint->SetJustification(ETextJustify::Center);
     MenuHint->SetAutoWrapText(true);
+    MenuEquip->Configure(TEXT("Equip"), FText::FromString(TEXT("장착하기")));
     MenuCancel->Configure(TEXT("Cancel"), FText::FromString(TEXT("취소")));
-    for (UGameplayActionButton* Button : {MenuAction1.Get(), MenuAction2.Get(), MenuAction3.Get(), MenuCancel.Get()})
+    for (UGameplayActionButton* Button : {MenuEquip.Get(), MenuAction1.Get(), MenuAction2.Get(), MenuAction3.Get(), MenuCancel.Get()})
     {
         Button->OnActionRequested.AddUObject(this, &UInventoryItemMenu::HandleAction);
     }
 }
 
 void UInventoryItemMenu::Open(UWidget& Owner, FVector2D Position, const FRunItemDefinition& Item, const FRunWeaponRarityRule* Rarity,
-    bool bAllowSale, bool bAllowTransfer, const TArray<FInventoryRecipient>& Targets)
+    bool bAllowEquip, bool bAllowSale, bool bAllowTransfer, const TArray<FInventoryRecipient>& Targets)
 {
     Close();
     Recipients = Targets;
@@ -49,6 +50,8 @@ void UInventoryItemMenu::Open(UWidget& Owner, FVector2D Position, const FRunItem
     MenuAction1->Configure(TEXT("Sell"), FText::Format(FText::FromString(TEXT("판매하기   {0}G")), FText::AsNumber(SalePrice)));
     MenuAction2->Configure(TEXT("Discard"), FText::FromString(TEXT("버리기")));
     MenuAction3->Configure(TEXT("Give"), FText::FromString(TEXT("전달하기")));
+    MenuEquip->SetIsEnabled(bAllowEquip);
+    MenuEquip->SetVisibility(ESlateVisibility::Visible);
     MenuAction1->SetIsEnabled(bAllowSale && SalePrice > 0);
     MenuAction2->SetIsEnabled(bAllowTransfer);
     MenuAction3->SetIsEnabled(bAllowTransfer && !Recipients.IsEmpty());
@@ -73,6 +76,7 @@ void UInventoryItemMenu::Close()
 
 void UInventoryItemMenu::ShowRecipients()
 {
+    MenuEquip->SetVisibility(ESlateVisibility::Collapsed);
     MenuHint->SetText(FText::FromString(TEXT("받을 파티원을 선택하세요.")));
     MenuHint->SetVisibility(ESlateVisibility::HitTestInvisible);
     UGameplayActionButton* Buttons[] = {MenuAction1.Get(), MenuAction2.Get(), MenuAction3.Get()};
@@ -98,6 +102,7 @@ void UInventoryItemMenu::ShowRecipients()
 
 void UInventoryItemMenu::ShowConfirmation(bool bSelling)
 {
+    MenuEquip->SetVisibility(ESlateVisibility::Collapsed);
     MenuHint->SetText(FText::FromString(bSelling ? TEXT("판매 후 복구할 수 없습니다.") : TEXT("버리면 복구할 수 없습니다.")));
     MenuHint->SetVisibility(ESlateVisibility::HitTestInvisible);
     const FText Price = FText::Format(FText::FromString(TEXT("판매 확정   {0}G")), FText::AsNumber(SalePrice));
@@ -121,7 +126,8 @@ void UInventoryItemMenu::HandleAction(FName ActionId)
         return;
     }
     Close();
-    if (ActionId == TEXT("ConfirmSale")) OnSaleConfirmed.ExecuteIfBound();
+    if (ActionId == TEXT("Equip")) OnEquip.ExecuteIfBound();
+    else if (ActionId == TEXT("ConfirmSale")) OnSaleConfirmed.ExecuteIfBound();
     else if (ActionId == TEXT("ConfirmDiscard")) OnBagChange.ExecuteIfBound(FGuid());
     else
     {
