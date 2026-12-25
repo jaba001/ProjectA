@@ -37,9 +37,9 @@ import WitchFen
 import WorldTreeGrove
 
 # Towns assembled from pack meshes. Each module supplies half, facade, check_facade, prepare, compose and gateway
-# with its LOOK, OVERVIEW, COUNTER, CRATES and SHOP_LIGHTS. Combat arenas keep the shared kit.
+# with its LOOK, OVERVIEW, COUNTER, CRATES and SHOP_LIGHTS. BakeTownArenas cuts each combat arena from its town.
 # 팩 메시로 조립하는 마을이다. 모듈마다 half·facade·check_facade·prepare·compose·gateway 함수와
-# LOOK·OVERVIEW·COUNTER·CRATES·SHOP_LIGHTS 값을 제공하며 전투장은 공용 키트를 유지한다.
+# LOOK·OVERVIEW·COUNTER·CRATES·SHOP_LIGHTS 값을 제공하며 전투장은 BakeTownArenas가 마을 레벨에서 잘라 만든다.
 KITS = {
     "WorldTree": WorldTreeGrove,
     "DesertOasis": BazaarOasis,

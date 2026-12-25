@@ -260,7 +260,7 @@ def compose(d):
     station(d)
     perimeter(d)
     if d.battle:
-        d.place(d.hero, 1681, 0, 180, 1.03, -11, "Waygate")
+        d.place("NeonGate", 1681, 0, 180, 1.03, -11, "Waygate")
     else:
         square(d)
         taxi_rank(d)

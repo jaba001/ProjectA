@@ -313,8 +313,6 @@ def gable(z, rise, mat, plaster):
 def spire(z, r, h, mat, shape):
     if shape == "Dome":
         profile = [(0, 0.94), (0.12, 1), (0.32, 0.98), (0.55, 0.82), (0.74, 0.58), (0.86, 0.31), (0.97, 0.11)]
-    elif shape == "Silk":
-        profile = [(0, 1), (0.16, 0.75), (0.43, 0.47), (0.68, 0.28), (0.95, 0.09)]
     else:
         profile = [(0, 1), (0.08, 0.99), (0.14, 0.77), (0.21, 0.74), (0.42, 0.48), (0.46, 0.49), (0.89, 0.1)]
     vertices = [(z + u * h, v * r) for u, v in profile]
@@ -330,7 +328,7 @@ def spire(z, r, h, mat, shape):
 
 
 def hall(style, mat, wall, z, rise):
-    fortress = style in ("Bastion", "Abbey", "Vault")
+    fortress = style in ("Bastion", "Vault")
     beam = "slate" if fortress else "beam"
     block(wall, 0, 0, 0, 470, 551, z)
     for h, w, t in [(0, 44, 47), (49, 20, 14), (301, 36, 34), (z - 30, 44, 35)]:
@@ -345,7 +343,7 @@ def hall(style, mat, wall, z, rise):
             block(beam, x, side * 278, 47, 22, 14, z - 52)
             rod(beam, (x, side * 281, 332), (x + side * 95, side * 281, z - 18), 12, n=5)
         for y in (89, 201):
-            window(249, side * y, 370, z - 455, "aether" if style == "Abbey" else "amber")
+            window(249, side * y, 370, z - 455, "amber")
         block(beam, 245, side * 147, 330, 23, 19, z - 331)
     block("coal", 239, 0, 9, 14, 181, 194)
     rod("coal", (230, 0, 196), (248, 0, 196), 92, n=16)
@@ -354,7 +352,7 @@ def hall(style, mat, wall, z, rise):
     arch(253, 0, 196, 91, 29, 32, "stone", 9)
     for s in (-1, 1):
         block("stone", 253, 105 * s, 6, 32, 29, 191, 4)
-    if style in ("Hearth", "Guild", "Manor", "Inn"):
+    if style in ("Hearth", "Guild", "Inn"):
         gable(z, rise, mat, wall)
     elif style == "Bastion":
         for i in range(5):
@@ -392,69 +390,14 @@ def canopy(mat, striped):
     rod("gold", (466, -261, 261), (466, 261, 261), 5)
 
 
-def windmill():
-    lathe("plaster", 0, 0, [(0, 280), (1016, 164)], 16)
-    for h in (66, 336, 650, 978):
-        r = 300 - h * 0.115
-        lathe("beam", 0, 0, [(h, r), (h + 38, r)], 16)
-    spire(1000, 274, 356, "ruby", "Cap")
-    for k in range(4):
-        a = k * pi / 2 + 0.39
-
-        def point(r, v, x=321, a=a):
-            return (x, r * cos(a) - v * sin(a), 862 + r * sin(a) + v * cos(a))
-
-        rod("beam", point(0, 0), point(742, 0), 19, 11)
-        for j in range(9):
-            r = 179 + 60 * j
-            panel = [point(t, v) for t, v in [(r, 0), (r + 59, 0), (r + 59, 135), (r, 135)]]
-            solid([(x - 8, y, z) for x, y, z in panel], panel, "cream" if j < 7 else "ruby")
-            rod("oak", point(r, 0, 329), point(r, 148, 329), 5)
-        rod("oak", point(175, 135), point(725, 135), 8)
-    rod("beam", (0, 0, 862), (360, 0, 862), 64)
-    rod("gold", (360, 0, 862), (384, 0, 862), 53, n=8)
-
-
 HALLS = {
     "Hearth": ("ruby", "plaster", 500, 290),
     "Guild": ("sea", "cream", 569, 367),
-    "Manor": ("indigo", "stone", 610, 430),
     "Inn": ("copper", "plaster", 520, 250),
     "Bastion": ("slate", "ash", 602, 0),
-    "Abbey": ("wine", "slate", 605, 524),
     "Vault": ("copper", "ash", 528, 263),
     "Dome": ("jade", "cream", 510, 332),
-    "Silk": ("ruby", "plaster", 492, 265),
-    "Belfry": ("indigo", "cream", 562, 520),
 }
-COURTS = {
-    "Crown": ("stone", "slate", "ruby", 8),
-    "Dusk": ("slate", "iron", "lilac", 7),
-    "Sun": ("cream", "sienna", "jade", 12),
-    "Deep": ("ash", "sea", "aether", 6),
-    "Forge": ("slate", "wine", "amber", 5),
-    "Thorn": ("ash", "moss", "jade", 9),
-}
-
-
-def pagoda():
-    for i in range(3):
-        r = 296 - 54 * i
-        z = 360 * i
-        block("ruby", 0, 0, z, 1.67 * r, 1.67 * r, 278)
-        for s in (-1, 1):
-            block("beam", 0, 0, z + 26, 1.78 * r, 1.78 * r, 22, 6)
-            block("beam", 0, 0, z + 241, 1.78 * r, 1.78 * r, 21, 6)
-            for j in (-1, 0, 1):
-                window(s * 0.85 * r, j * 0.52 * r, z + 73, 105)
-        for j in range(5):
-            size = r * (2.5 - 0.29 * j)
-            block("sea", 0, 0, z + 260 + j * 21, size, size, 26, 9)
-        for sx in (-1, 1):
-            for sy in (-1, 1):
-                rod("gold", (sx * r, sy * r, z + 291), (sx * 1.37 * r, sy * 1.37 * r, z + 340), 10, 4)
-                lantern(sx * r, sy * r, z + 155)
-    spire(1077, 152, 228, "sea", "Cap")
 
 
 def sail():
@@ -480,17 +423,6 @@ def sail():
         block("ruby", 0, y + 57, h - 60, 8, 117, 48)
 
 
-def sheaf():
-    for i in range(86):
-        x, y = R.uniform(-106, 106), R.uniform(-110, 110)
-        dx, dy = R.uniform(-29, 29), R.uniform(-12, 12)
-        h = R.uniform(80, 133)
-        rod("leaf", (x, y, 0), (x + dx, y + dy, h), 2, 1, 4)
-        rod("reed", (x + dx, y + dy, h - 5), (x + 1.18 * dx, y + dy, h + 24), 5, 2, 5, R.uniform(0.7, 1.45))
-        for s in (-1, 1):
-            rod("reed", (x + dx, y + dy, h), (x + 1.21 * dx + s * 7, y + dy, h + 17), 3, 0.6, 4)
-
-
 def garden():
     for i in range(96):
         x, y = R.uniform(-132, 132), R.uniform(-64, 64)
@@ -504,31 +436,6 @@ def garden():
             rod("moss", (x, y, 0), (x + 4, y, h + 35), 1.7, n=4)
             for j in range(3):
                 rod("cream" if i % 2 else "sienna", (x + 4, y, h + 22 + j * 7), (x + 3, y, h + 35 + j * 7), 8, 3, 6)
-
-
-def pennant():
-    for s in (-1, 1):
-        rod("oak", (0, s * 598, 0), (0, s * 598, 442), 10)
-        lathe("brass", 0, s * 598, [(428, 21), (451, 23), (491, 2)], 8)
-    for i in range(16):
-
-        def p(k):
-            return (0, (k - 8) * 75, 312 + (k - 8) ** 2 * 1.9)
-
-        rod("beam", p(i), p(i + 1), 3, n=5)
-        _, y, z = p(i)
-        row = [p(i), p(i + 0.9), (9, y + 34, z - 94)]
-        solid(row, [(a - 5, b, c) for a, b, c in row], ["sea", "cream", "wine", "reed"][i % 4])
-
-
-def mineral(mat):
-    for i in range(7):
-        a = i * tau / 6
-        r = 64 if i else 0
-        h = R.uniform(126, 254) if i else 372
-        x, y = r * cos(a), r * sin(a)
-        rod(mat, (x, y, 0), (x * 1.74, y * 1.74, h), 56, 45, 6)
-        rod(mat, (x * 1.74, y * 1.74, h), (x * 2, y * 2, h + 86), 45, 1, 6)
 
 
 def basin():
@@ -575,84 +482,14 @@ def bridge():
         block("umber", 50 * i - 575, 0, -37, 48, 471, 37, 3, R.uniform(0.59, 1.08))
 
 
-def toadstool():
-    lathe("cream", 0, 0, [(0, 242), (62, 215), (128, 180), (244, 165), (338, 216), (386, 374)], 24)
-    for j in range(32):
-        a = tau * j / 32
-        rod("plaster", (162 * cos(a), 162 * sin(a), 253), (369 * cos(a), 369 * sin(a), 389), 13, 5, n=5)
-    lathe("ruby", 0, 0, [(379, 378), (397, 396), (433, 381), (514, 297), (571, 210), (612, 117), (630, 36)], 24)
-    for n, r, z in [(9, 322, 490), (6, 181, 588)]:
-        for i in range(n):
-            a = tau * i / n
-            rod("cream", ((r - 29) * cos(a), (r - 29) * sin(a), z - 29), (r * cos(a), r * sin(a), z + 6), 46, 32, n=10)
-
-
-def tent():
-    for s in (-1, 1):
-        for i in range(3):
-            block("wine" if i % 2 else "ruby", i * 165 - 155, s * 241, 0, 170, 21, 314)
-            rod("brass", (i * 165 - 155, s * 241, 0), (i * 165 - 155, s * 241, 339), 8, n=6)
-    block("wine", -229, 0, 0, 22, 493, 329)
-    block("beam", 0, 0, 0, 460, 491, 15, 4)
-    spire(303, 394, 313, "ruby", "Silk")
-    for i in range(16):
-        a = tau * i / 16
-        rod("gold", (394 * cos(a), 394 * sin(a), 309), (17 * cos(a), 17 * sin(a), 615), 4, n=5)
-        lathe("brass", 372 * cos(a), 372 * sin(a), [(239, 3), (287, 25), (312, 23)], 6)
-
-
-def moon_gate():
-    for x in (-56, 52):
-        wheel("sea", x, 0, 364, 312, 49, 36)
-        wheel("gold", x + 33, 0, 364, 294, 11, 36)
-    for sign in (-1, 1):
-        block("ash", 0, sign * 245, 0, 236, 159, 87, 9)
-        block("slate", 0, sign * 245, 87, 186, 122, 106, 8)
-        lantern(67, sign * 245, 193)
-        for j in range(3):
-            rod("gold", (0, sign * (250 + j * 34), 584), (0, sign * (338 + j * 46), 738 + j * 27), 14, 4)
-    rod("brass", (89, 0, 672), (124, 0, 672), 81, n=8)
-    rod("aether", (120, 0, 672), (131, 0, 672), 57, n=8)
-
-
-def standard():
-    rod("oak", (0, 0, -62), (0, 0, 661), 12)
-    rod("brass", (0, -145, 615), (0, 145, 615), 10)
-    lathe("gold", 0, 0, [(639, 17), (666, 35), (749, 1)], 8)
-    for i in range(9):
-        y = i * 26 - 104
-        h = 173 + abs(i - 4) * 16
-        x = 29 + 6 * sin(i * 1.53)
-        block("wine" if i not in (0, 8) else "brass", x, y, h, 19, 27, 610 - h)
-        block("gold", x + 8, y, h + 9, 8, 27, 12)
-    wheel("brass", 54, 0, 443, 75, 8, 8)
-    rod("gold", (54, 0, 288), (54, 0, 580), 8, n=6)
-    rod("cream", (54, 0, 443), (67, 0, 443), 47, n=4)
-
-
-def ossuary():
-    for j in range(4):
-        for s in (-1, 1):
-            pts = [(j * 134, s * y, z) for y, z in [(339, -110), (396, 214), (365, 381), (284, 529), (140, 658), (44, 693)]]
-            for i, (a, b) in enumerate(itertools.pairwise(pts)):
-                rod("bone", a, b, 52 - i * 9, 46 - i * 10, 7)
-            for i in range(2):
-                rod("bone", (j * 134, s * (315 + i * 50), 2), (j * 134 + 41, s * (327 + i * 69), 157 - i * 42), 38, 3, n=6)
-
-
 def extra(models):
     import sys
 
     from TownEmblems import engrave
 
     for name, func in [
-        ("Pagoda", pagoda),
         ("Sail", sail),
-        ("Wheat", sheaf),
         ("Garden", garden),
-        ("Bunting", pennant),
-        ("Amethyst", lambda: mineral("lilac")),
-        ("Azure", lambda: mineral("aether")),
     ]:
         func()
         models.append(save(name))
@@ -692,101 +529,6 @@ def extra(models):
         models.append(save("Seal" + key))
 
 
-# The raised work stays below the deployment surface. The plans share a crest socket and a 19 m outside span.
-# 상감은 시작 배치면보다 낮게 두고 문장 자리와 바깥 폭 19m를 공유한다.
-def bastion(field, trim, gem, count):
-    block("iron", 0, 0, -71, 1896, 1896, 63, 6)
-    for i in range(-5, 6):
-        for j in range(-5, 6):
-            shade = R.uniform(0.74, 1.12)
-            block(field, i * 144, j * 144, -11, 143, 143, 10, 3, shade)
-    for s in (-1, 1):
-        for r, w, mat in [(805, 20, "brass"), (869, 104, trim), (932, 16, "brass")]:
-            block(mat, 0, s * r, -10, 2 * r + w, w, 10, 2)
-            block(mat, s * r, 0, -10, w, 2 * r - w, 10, 2)
-        for i in range(-4, 5):
-            for x, y in ((s * 868, i * 174), (i * 174, s * 868)):
-                block("brass", x, y, -1, 58, 58, 2, angle=pi / 4)
-                block("iron", x, y, 1, 37, 37, 0.5, angle=pi / 4)
-        for t in (-1, 1):
-            block("iron", s * 720, t * 720, 0, 377, 377, 0.4, angle=0)
-            for r, mat in [(119, "brass"), (104, trim), (86, "iron"), (64, "gold")]:
-                rod(mat, (s * 720, t * 720, -2), (s * 720, t * 720, 1.8 - r * 0.01), r, n=8)
-            for x, y in [(s * 720, t * 432), (s * 432, t * 720)]:
-                block("brass", x, y, 0, 79, 79, 0.81, angle=pi / 4)
-    for i in range(4):
-        a = tau * (i + 0.5) / 4
-        for r, w, mat, z in [(337, 446, "brass", 0), (333, 418, trim, 0.4), (318, 391, field, 0.8)]:
-            face([polar(153, a - 0.28, z), polar(r, a - 0.33, z), polar(w, a, z), polar(r, a + 0.33, z), polar(153, a + 0.28, z)], mat)
-    band(137, 160, 1.1, "brass", 32)
-    rod("iron", (0, 0, -4), (0, 0, 1.28), 144, n=32)
-
-
-def terrace(field, trim, gem, count):
-    rod("iron", (0, 0, -78), (0, 0, -8), 966, n=12)
-
-    def tile(r, a, z):
-        return polar(r, a, z)
-
-    for i in range(12):
-        a, b = i * tau / 12, (i + 1) * tau / 12
-        for r, w, mat in [(105, 246, trim), (248, 408, field), (410, 582, field), (584, 747, field), (749, 765, "brass"), (767, 849, trim), (851, 867, "gold"), (869, 962, field)]:
-            top = [tile(r, a + 0.002, -1), tile(w, a + 0.002, -1), tile(w, b - 0.002, -1), tile(r, b - 0.002, -1)]
-            solid([(x, y, -19) for x, y, z in top], top, mat, R.uniform(0.72, 1.12))
-        mid = (a + b) / 2
-        for angle in (mid - 0.125, mid, mid + 0.125):
-            face([polar(r, angle + t, 0) for r, t in [(741, 0), (781, -0.058), (821, 0), (781, 0.058)]], "brass")
-        for r, w, mat in [(189, 372, "brass"), (196, 334, "iron")]:
-            face([polar(r, mid - 0.088, r * 0.004), polar(w, mid, r * 0.004), polar(r, mid + 0.088, r * 0.004)], mat)
-        if count == 5:
-            for j in range(3):
-                angle = a + 0.006 + 0.03 * j
-                face([polar(270, angle - 0.018, 0), polar(742, angle - 0.008, 0), polar(742, angle + 0.008, 0), polar(270, angle + 0.018, 0)], "copper")
-    band(115, 136, 0.82, "gold", 36)
-    rod(trim, (0, 0, -9), (0, 0, 1.2), 119, n=36)
-
-
-def petals(field, trim, gem, count):
-    rod("iron", (0, 0, -78), (0, 0, -8), 959, n=96)
-    for i in range(7):
-        band(111 + i * 100, 210 + i * 100, -1, field, (i + 2) * 5, i * 0.63, 0.0014, 3, 0.85 + 0.1 * sin(i))
-    band(811, 825, 0, "brass", 72)
-    band(826, 930, -1, trim, 48, relief=3)
-    band(932, 956, 0, "brass", 72)
-    for i in range(count):
-        a = i * tau / count
-        for r, w, mat, z in [(554, 0.213, "brass", 0.05), (512, 0.187, trim, 0.32), (419, 0.119, field, 0.59)]:
-            face([polar(112, a, z), polar(242, a - w, z), polar(r, a, z), polar(242, a + w, z)], mat)
-        for j in range(2):
-            b = a + j * pi / count
-            for w, r, mat, z in [(0.132, 46, "gold", 0.2), (0.111, 33, field, 0.46)]:
-                face([polar(878 - r, b, z), polar(878, b - w, z), polar(878 + r, b, z), polar(878, b + w, z)], mat)
-    rod("gold", (0, 0, -7), (0, 0, 1.16), 128, n=48)
-
-
-def dock(field, trim, gem, count):
-    block("beam", 0, 0, -72, 1898, 1898, 64)
-    for i in range(-13, 14):
-        for j in range(-1, 2):
-            x, y = i * 70, j * 630
-            block("umber" if i % 3 else "oak", x, y, -11, 69, 629, 10, 2, R.uniform(0.69, 1.08))
-            for s in (-1, 1):
-                rod("iron", (x, y + s * 284, -2), (x, y + s * 284, 0), 5, n=6)
-    for s in (-1, 1):
-        for r, w, mat in [(804, 73, "iron"), (858, 18, "brass"), (890, 42, "oak")]:
-            block(mat, s * r, 0, -6, w, 2 * r + w, 6)
-            block(mat, 0, s * r, -6, 2 * r - w, w, 6)
-        for i in range(-4, 5):
-            for x, y in [(s * 804, i * 176), (i * 176, s * 804)]:
-                rod("brass", (x, y, 0), (x, y, 1), 14, n=8)
-    for i in range(8):
-        a = i * tau / 8
-        face([polar(140, a - 0.2, 0.3), polar(583 if i % 2 == 0 else 425, a, 0.3), polar(140, a + 0.2, 0.3)], "brass")
-        face([polar(140, a - 0.2, 0.7), polar(583 if i % 2 == 0 else 425, a, 0.7), polar(140, a, 0.7)], "iron")
-    band(318, 332, 0.93, "gold", 64)
-    rod("brass", (0, 0, -9), (0, 0, 1.1), 126, n=32)
-
-
 def columns():
     for i in range(4):
         for j in range(5):
@@ -797,25 +539,6 @@ def columns():
             lathe(mat, x, y, [(0, r), (h * 0.44, r), (h * 0.48, r * 0.9), (h * 0.52, r), (h - 10, r), (h, r * 0.89)], 6, R.uniform(0.65, 1.08))
             if (i + j) % 3 == 0:
                 lathe("copper", x, y, [(h * 0.45, r), (h * 0.5, r)], 6)
-
-
-def winch():
-    for x in (-158, 158):
-        for s in (-1, 1):
-            rod("beam", (x, s * 238, 0), (x, 0, 490), 33, n=6)
-            rod("brass", (x, s * 238, 0), (x, s * 203, 74), 42, n=6)
-        for r in (318, 383):
-            wheel("iron", x, 0, 484, r, 39)
-            wheel("brass", x + 37, 0, 484, r, 9)
-        for i in range(12):
-            y, z = cos(tau * i / 12), sin(tau * i / 12)
-            rod("oak", (x, 0, 484), (x, 387 * y, 484 + 387 * z), 26)
-            rod("brass", (x + 20, 350 * y, 484 + 350 * z), (x + 53, 350 * y, 484 + 350 * z), 24, n=8)
-    for i in range(24):
-        y, z = cos(tau * i / 24), sin(tau * i / 24)
-        rod("umber", (-188, 349 * y, 484 + 349 * z), (188, 349 * y, 484 + 349 * z), 43, n=6)
-    rod("iron", (-265, 0, 484), (296, 0, 484), 108, n=12)
-    rod("brass", (296, 0, 484), (315, 0, 484), 85, n=8)
 
 
 def parapet():
@@ -919,40 +642,23 @@ def generate():
     for name, values in HALLS.items():
         hall(name, *values)
         models.append(save(name))
-    for name, values in COURTS.items():
-        compass(*values)
-        models.append(save("Court" + name))
-    for mat in ("slate", "ash", "stone", "cream"):
-        paving(mat, 0.84)
-        models.append(save("Paving" + mat.title()))
+    compass("ash", "moss", "jade", 9)
+    models.append(save("CourtThorn"))
+    paving("stone", 0.84)
+    models.append(save("PavingStone"))
     for mat in ("wine", "sea", "indigo", "moss", "ruby", "copper"):
         canopy(mat, mat in ("copper", "sea", "ruby"))
         models.append(save("Awning" + mat.title()))
-    for mat, crown in [("stone", "sea"), ("slate", "wine"), ("cream", "indigo")]:
-        gate(mat, crown)
-        models.append(save("Gate" + mat.title()))
+    gate("stone", "sea")
+    models.append(save("GateStone"))
     bollard()
     models.append(save("Beacon"))
-    windmill()
-    models.append(save("Windmill"))
     extra(models)
-    places = [("Bath", basin), ("Pier", deck), ("Bridge", bridge), ("Mushroom", toadstool), ("Tent", tent), ("MoonGate", moon_gate), ("Standard", standard), ("Ribs", ossuary)]
+    places = [("Bath", basin), ("Pier", deck), ("Bridge", bridge)]
     for name, maker in places:
         maker()
         models.append(save(name))
-    others = [
-        ("Keep", bastion, "Crown"),
-        ("Sect", bastion, "Dusk"),
-        ("Kiln", terrace, "Forge"),
-        ("Grove", petals, "Thorn"),
-        ("Lotus", petals, "Deep"),
-        ("Harbor", dock, "Deep"),
-        ("Temple", terrace, "Sun"),
-    ]
-    for name, maker, base in others:
-        maker(*COURTS[base])
-        models.append(save("Court" + name))
-    for name, maker in [("Basalt", columns), ("Winch", winch), ("Parapet", parapet)]:
+    for name, maker in [("Basalt", columns), ("Parapet", parapet)]:
         maker()
         models.append(save(name))
     merchant_desk()

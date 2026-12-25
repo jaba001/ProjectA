@@ -3,7 +3,6 @@ from typing import NamedTuple
 
 import unreal
 
-import TownDistricts as districts
 import TownKits as kits
 import TownPortraits as portraits
 import NeonMarket as neon
@@ -18,8 +17,6 @@ INN_HALF = (278, 327, 281)
 INN_NPC = 233
 INN_LIGHT = (342, -52, 194)
 INN_BARREL = (254, -117)
-BRAZIER_OFFSET = 462
-INN_MUSHROOMS = [(-1300, 585, 189, 0.51), (-1425, 430, 171, 0.26)]
 FIRE = "/Game/Fantastic_Dungeon_Pack/effects/PS_FX_fire_dungeon_01_Niagara"
 
 
@@ -51,7 +48,7 @@ def shop(district, slot, style, fabric):
         return (Piece("Smithy"), Piece("SmithyPorch"), sign), (359, 325, 363)
     if slot == 4:
         return (Piece("Alchemist"), Piece("ApothecaryPorch"), sign), (369, 311, 349)
-    if district.key not in districts.DISTRICTS and style in ("Hearth", "Guild", "Manor", "Inn"):
+    if district.key == "Cat":
         style = {1: "Vault", 2: "Dome", 3: "Bastion"}.get(slot, style)
     mesh = require(unreal.load_asset(KIT + style), style)
     bounds = mesh.get_bounding_box()
@@ -197,49 +194,10 @@ def update_shop(district, building, actors, apply):
     return changed
 
 
-def clear_inn_entrance(district, actors, apply):
-    if district.key == "Mushroom":
-        moved = []
-        positions = {(x, old_y): y for (x, y, _, _), old_y in zip(INN_MUSHROOMS, (467, 294))}
-        for actor in actors:
-            if str(actor.get_folder_path()) != L.GENERATED + "/Caps" or not isinstance(actor, unreal.StaticMeshActor):
-                continue
-            point = actor.get_actor_location()
-            offset = positions.get((point.x, abs(point.y)))
-            if offset is None or actor.static_mesh_component.static_mesh.get_name() != "SM_Mushroom":
-                continue
-            moved.append(actor.get_actor_label())
-            if apply:
-                actor.set_actor_location(vec(point.x, offset if point.y > 0 else -offset, point.z), False, False)
-        require(len(moved) in (0, 4), district.key + " 여관 앞 버섯 배치 확인 필요 " + str(moved))
-        return moved
-    # Shift only the original paired braziers, keeping their fire and light centred on the bowls.
-    # 원래 입구에 있던 화로 한 쌍만 불꽃과 조명이 그릇 중앙에 오도록 함께 옮긴다.
-    if district.key not in ("Lava", "OrcTribe", "DwarfMine"):
-        return []
-    moved = []
-    for actor in actors:
-        folder = str(actor.get_folder_path())
-        if folder == L.GENERATED + "/Forge" and isinstance(actor, unreal.StaticMeshActor):
-            point, _ = actor.get_actor_bounds(False)
-        elif folder in (L.GENERATED + "/FX", L.GENERATED + "/Lights") and isinstance(actor, (unreal.NiagaraActor, unreal.PointLight)):
-            point = actor.get_actor_location()
-        else:
-            continue
-        if abs(point.x + 1300) > 1 or abs(abs(point.y) - 308) > 1:
-            continue
-        moved.append(actor.get_actor_label())
-        if apply:
-            shift = (BRAZIER_OFFSET - 308) * (1 if point.y > 0 else -1)
-            actor.set_actor_location(actor.get_actor_location() + vec(0, shift, 0), False, False)
-    require(len(moved) in (0, 6), district.key + " 입구 화로와 조명 배치 확인 필요 " + str(moved))
-    return moved
-
-
 def update(district, apply):
     all_actors = L.ACTORS.get_all_level_actors()
     actors = {actor.get_actor_label(): actor for actor in all_actors}
-    changed = clear_inn_entrance(district, all_actors, apply)
+    changed = []
     for actor in all_actors:
         if not isinstance(actor, unreal.TownBuilding):
             continue
