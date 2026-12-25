@@ -1303,7 +1303,7 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
         else
         {
             Save->TargetRun.HotSpringGuests.Reset();
-            if (Save->TargetRun.InnGuests.IsEmpty()) Save->TargetRun.InnVisit = 0;
+            Save->TargetRun.InnVisit = 0;
         }
     }
     if (Result == ECombatResult::Victory || bRevive)

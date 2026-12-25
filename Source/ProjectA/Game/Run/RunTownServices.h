@@ -60,7 +60,18 @@ namespace RunTownServices
         return Gold > 0 ? FMath::Min3(Gold / GoldPerInterest, MaxInterest, MAX_int32 - Gold) : 0;
     }
 
-    PROJECTA_API int32 Price(ETownService Service, int32 Visit);
+    // One row of INN_SERVICES.csv. The ratios are fractions of the guest's maximum HP and MP.
+    // INN_SERVICES.csv의 한 행입니다. 비율은 손님의 최대 HP·MP에 대한 값입니다.
+    struct FInnService
+    {
+        FString Name;
+        int32 Price = 0;
+        float HP = 0.f;
+        float MP = 0.f;
+    };
+
+    PROJECTA_API const FInnService* FindInn(ETownService Service);
+    PROJECTA_API int32 Price(ETownService Service);
     PROJECTA_API FRecovery Recovery(ETownService Service, const FRunPartyMember& Member, float MaxHP, float MaxMP);
     PROJECTA_API bool Validate(const URunSaveGame& Save, FText& OutError);
 }

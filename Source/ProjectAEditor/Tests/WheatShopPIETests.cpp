@@ -1313,12 +1313,11 @@ namespace WheatShopPIE
                 const FRunPartyMember* Guest = View.FindCreatedMember(Id);
                 const auto* Stats = View.ResourceViews.FindByPredicate([Id](const FRunShopBuyerView& Entry) { return Entry.CharacterId == Id; });
                 if (!Capture(World, TEXT("13b_Paid"))) return End();
-                if (!Test->TestTrue(TEXT("본인 여관 이용 기록"), Guest && Stats
-                    && Stats->bInnUsed)) return End();
+                if (!Test->TestTrue(TEXT("결제한 본인의 자원"), Guest && Stats)) return End();
                 Test->TestEqual(TEXT("본인 골드 1 차감"), Guest->Gold, InnBalance - 1);
-                Test->TestEqual(TEXT("휴식 후 생명력 60%"), Guest->CurrentHP, Stats->MaxHP * 6.f / 10.f, UE_KINDA_SMALL_NUMBER);
-                Test->TestEqual(TEXT("휴식 후 마나 10%"), Guest->CurrentMP, Stats->MaxMP / 10.f, UE_KINDA_SMALL_NUMBER);
-                Test->TestFalse(TEXT("재결제 차단"), Rest->GetIsEnabled());
+                Test->TestEqual(TEXT("휴식 후 생명력 80%"), Guest->CurrentHP, Stats->MaxHP * 8.f / 10.f, UE_KINDA_SMALL_NUMBER);
+                Test->TestEqual(TEXT("휴식 후 마나 30%"), Guest->CurrentMP, Stats->MaxMP * 3.f / 10.f, UE_KINDA_SMALL_NUMBER);
+                Test->TestEqual(TEXT("회복할 것이 남고 골드가 있으면 다시 휴식 가능"), Rest->GetIsEnabled(), Guest->Gold >= 1);
                 return Advance(EStep::ClaimKit, Click(Inn, TEXT("Button_Leave")));
             }
             if (!Ready(Controller, RunEncounterPIE::FindScreen(Controller))) return false;

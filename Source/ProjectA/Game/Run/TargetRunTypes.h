@@ -169,13 +169,10 @@ struct PROJECTA_API FRunTargetState
     UPROPERTY(BlueprintReadOnly, SaveGame)
     bool bStarterKitClaimed = false;
 
-    // Keep the last service visit across quests, including repeat visits to a late town.
-    // 퀘스트 복귀와 후반 마을 재방문을 구분하도록 마지막 시설 이용 구간을 보관합니다.
+    // Keep the last hot spring visit across quests, including repeat visits to a late town.
+    // 퀘스트 복귀와 후반 마을 재방문을 구분하도록 마지막 온천 이용 구간을 보관합니다.
     UPROPERTY(BlueprintReadOnly, SaveGame)
     int32 InnVisit = 0;
-
-    UPROPERTY(BlueprintReadOnly, SaveGame)
-    TArray<FGuid> InnGuests;
 
     UPROPERTY(SaveGame)
     TMap<FGuid, FRunHotSpringGuest> HotSpringGuests;
@@ -184,8 +181,6 @@ struct PROJECTA_API FRunTargetState
     // 현재 마을 방문의 특수 인카운터 이용 기록입니다.
     UPROPERTY(SaveGame)
     FRunTownEncounterState TownEncounter;
-
-    bool HasUsedInn(FGuid Id, int32 Visit) const { return InnVisit == Visit && (InnGuests.Contains(Id) || HotSpringGuests.Contains(Id)); }
 
     int32 BathCount(FGuid Id, int32 Visit) const
     {

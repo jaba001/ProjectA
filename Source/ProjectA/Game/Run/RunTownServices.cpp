@@ -10,9 +10,59 @@
 #include "Game/Run/RunStateSubsystem.h"
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunWeaponSkillRules.h"
+#include "ProjectA.h"
+#include "Serialization/Csv/CsvParser.h"
+#include "Types/ProjectACsv.h"
 
 namespace
 {
+    struct FInnTable
+    {
+        TMap<ETownService, RunTownServices::FInnService> Services;
+
+        FInnTable()
+        {
+            FString Text;
+            if (!ProjectACsv::LoadDataCatalog(TEXT("INN_SERVICES.csv"), Text))
+            {
+                UE_LOG(LogProjectA, Error, TEXT("여관 서비스 표를 읽을 수 없습니다."));
+                return;
+            }
+            const FCsvParser Parser(MoveTemp(Text));
+            const auto& Rows = Parser.GetRows();
+            const TCHAR* Headers[] = {TEXT("서비스 ID"), TEXT("이름"), TEXT("요금"), TEXT("HP 회복 비율"), TEXT("MP 회복 비율")};
+            if (Rows.Num() < 2 || !ProjectACsv::HasExactHeader(Rows, Headers))
+            {
+                UE_LOG(LogProjectA, Error, TEXT("INN_SERVICES.csv의 열 이름과 순서 또는 데이터 행을 확인하세요."));
+                return;
+            }
+            for (int32 Index = 1; Index < Rows.Num(); ++Index)
+            {
+                const auto& Row = Rows[Index];
+                RunTownServices::FInnService Inn;
+                const int64 Id = Row.Num() == static_cast<int32>(UE_ARRAY_COUNT(Headers)) ? StaticEnum<ETownService>()->GetValueByNameString(Row[0]) : INDEX_NONE;
+                const ETownService Service = static_cast<ETownService>(Id);
+                const bool bPaid = Service == ETownService::Rest || Service == ETownService::Meditation || Service == ETownService::Treatment;
+                if (Id == INDEX_NONE
+                    || !bPaid
+                    || Services.Contains(Service)
+                    || !ProjectACsv::ParseUnsignedInt(Row[2], Inn.Price)
+                    || !ProjectACsv::ParseUnsignedFloat(Row[3], Inn.HP)
+                    || !ProjectACsv::ParseUnsignedFloat(Row[4], Inn.MP)
+                    || Inn.Price < 1
+                    || Inn.HP > 1.f
+                    || Inn.MP > 1.f
+                    || Inn.HP + Inn.MP <= 0.f)
+                {
+                    UE_LOG(LogProjectA, Error, TEXT("여관 서비스 %d행을 확인하세요."), Index + 1);
+                    continue;
+                }
+                Inn.Name = Row[1];
+                Services.Add(Service, MoveTemp(Inn));
+            }
+        }
+    };
+
     bool TakeBath(URunSaveGame& Save, int32 Index, const FProfessionDefinition& Profession, const FRunTownServiceCommand& Command, FText& OutError)
     {
         FRunTargetState& State = Save.TargetRun;
@@ -33,7 +83,6 @@ namespace
             if (!RunTownServices::CanBathe(Member.CurrentHP, Profession.MaxHP)) return false;
             Member.CurrentHP -= RunTownServices::BathDamage(Profession.MaxHP);
         }
-        if (State.InnVisit != Command.Visit) State.InnGuests.Reset();
         State.InnVisit = Command.Visit;
         FRunHotSpringGuest& Guest = State.HotSpringGuests.FindOrAdd(Member.CharacterId);
         ++Guest.Count;
@@ -91,29 +140,25 @@ bool RunTownServices::CanBathe(float CurrentHP, float MaxHP)
         && CurrentHP - BathDamage(MaxHP) > MaxHP * UE_SMALL_NUMBER * 32.f;
 }
 
-int32 RunTownServices::Price(ETownService Service, int32 Visit)
+const RunTownServices::FInnService* RunTownServices::FindInn(ETownService Service)
 {
-    if (Visit < 1 || Visit > FRunTargetState::MaxRouteNodeCount / 2) return 0;
-    switch (Service)
-    {
-        case ETownService::Rest:
-        case ETownService::Meditation: return Visit;
-        case ETownService::Treatment: return 5 * Visit;
-        default: return 0;
-    }
+    static const FInnTable Table;
+    return Table.Services.Find(Service);
+}
+
+int32 RunTownServices::Price(ETownService Service)
+{
+    const FInnService* Inn = FindInn(Service);
+    return Inn ? Inn->Price : 0;
 }
 
 RunTownServices::FRecovery RunTownServices::Recovery(ETownService Service, const FRunPartyMember& Member, float MaxHP, float MaxMP)
 {
+    const FInnService* Inn = FindInn(Service);
+    if (!Inn) return {};
     const float MissingHP = RunTownEffects::CanRestoreHP(Member) ? FMath::Max(0.f, MaxHP - Member.CurrentHP) : 0.f;
     const float MissingMP = FMath::Max(0.f, MaxMP - Member.CurrentMP);
-    switch (Service)
-    {
-        case ETownService::Rest: return {FMath::Min(MissingHP, MaxHP * 0.1f), FMath::Min(MissingMP, MaxMP * 0.1f)};
-        case ETownService::Meditation: return {0.f, MissingMP};
-        case ETownService::Treatment: return {MissingHP, 0.f};
-        default: return {};
-    }
+    return {FMath::Min(MissingHP, MaxHP * Inn->HP), FMath::Min(MissingMP, MaxMP * Inn->MP)};
 }
 
 bool RunTownServices::Validate(const URunSaveGame& Save, FText& OutError)
@@ -121,13 +166,11 @@ bool RunTownServices::Validate(const URunSaveGame& Save, FText& OutError)
     const FRunTargetState& State = Save.TargetRun;
     if (!State.bStarterKitClaimed
         && State.InnVisit == 0
-        && State.InnGuests.IsEmpty()
         && State.HotSpringGuests.IsEmpty()) return true;
     OutError = FText::FromString(TEXT("저장한 마을 시설 이용 기록이 올바르지 않습니다."));
     if (!State.IsTownRun() || State.InnVisit < 0
         || State.InnVisit > VisitNumber(Save.CompletedNodes.Num())
-        || (State.InnVisit == 0) != (State.InnGuests.IsEmpty() && State.HotSpringGuests.IsEmpty())
-        || State.InnGuests.Num() > Save.Party.Num()
+        || (State.InnVisit == 0 && !State.HotSpringGuests.IsEmpty())
         || State.HotSpringGuests.Num() > Save.Party.Num()) return false;
     if (!State.HotSpringGuests.IsEmpty())
     {
@@ -142,13 +185,6 @@ bool RunTownServices::Validate(const URunSaveGame& Save, FText& OutError)
                 || Guest.FireStacks >= Guest.Count
                 || !Save.Party.ContainsByPredicate([Id](const FRunPartyMember& Member) { return Member.bCreated && Member.CharacterId == Id; })) return false;
         }
-    }
-    TSet<FGuid> Seen;
-    for (const FGuid& Id : State.InnGuests)
-    {
-        if (!Id.IsValid() || Seen.Contains(Id)
-            || !Save.Party.ContainsByPredicate([Id](const FRunPartyMember& Member) { return Member.bCreated && Member.CharacterId == Id; })) return false;
-        Seen.Add(Id);
     }
     OutError = FText::GetEmpty();
     return true;
@@ -177,8 +213,6 @@ bool URunStateSubsystem::UseTownService(const FRunAccountId& AccountId, const FR
     const bool bHotSpring = RunTownServices::IsHotSpring(Command.TownTag);
     OutError = FText::FromString(TEXT("이 마을에서 이용할 수 없는 서비스입니다."));
     if (bHotSpring != (Command.Service == ETownService::HotSpring)) return false;
-    OutError = FText::FromString(TEXT("이 마을에서는 이미 여관을 이용했습니다."));
-    if (!bHotSpring && TargetRun.HasUsedInn(Command.CharacterId, Visit)) return false;
     const int32 Index = PartyMembers.IndexOfByPredicate([&Command](const FRunPartyMember& Member) { return Member.CharacterId == Command.CharacterId; });
     OutError = FText::FromString(TEXT("여관을 이용할 수 없습니다."));
     if (Index == INDEX_NONE) return false;
@@ -191,7 +225,7 @@ bool URunStateSubsystem::UseTownService(const FRunAccountId& AccountId, const FR
         TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
         return TakeBath(*Save, Index, Profession, Command, OutError) && CommitSaveCandidate(Save.Get(), OutError);
     }
-    const int32 Cost = RunTownServices::Price(Command.Service, Visit);
+    const int32 Cost = RunTownServices::Price(Command.Service);
     if (Cost <= 0) return false;
     const auto Amount = RunTownServices::Recovery(Command.Service, Guest, Profession.MaxHP, Profession.MaxMP);
     OutError = FText::FromString(TEXT("회복할 수 있는 생명력이나 마나가 없습니다."));
@@ -199,15 +233,12 @@ bool URunStateSubsystem::UseTownService(const FRunAccountId& AccountId, const FR
     OutError = FText::FromString(TEXT("골드가 부족합니다."));
     if (Guest.Gold < Cost) return false;
 
-    // Charge the guest and record the visit in the same checkpoint as the healing.
-    // 같은 체크포인트에 이용자의 결제와 회복, 여관 이용 기록을 함께 저장합니다.
+    // Charge the guest in the same checkpoint as the healing. The inn has no per-visit limit.
+    // 같은 체크포인트에 이용자의 결제와 회복을 함께 저장합니다. 여관은 방문당 이용 횟수 제한이 없습니다.
     TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
     FRunPartyMember& Updated = Save->Party[Index];
     Updated.Gold -= Cost;
     if (Amount.HP > 0.f) Updated.CurrentHP = FMath::Min(Guest.CurrentHP + Amount.HP, Profession.MaxHP);
     if (Amount.MP > 0.f) Updated.CurrentMP = FMath::Min(Guest.CurrentMP + Amount.MP, static_cast<float>(Profession.MaxMP));
-    if (Save->TargetRun.InnVisit != Visit) Save->TargetRun.InnGuests.Reset();
-    Save->TargetRun.InnVisit = Visit;
-    Save->TargetRun.InnGuests.Add(Command.CharacterId);
     return CommitSaveCandidate(Save.Get(), OutError);
 }

@@ -131,7 +131,6 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
                 Resource.MaxHP = Profession.MaxHP;
                 Resource.MaxMP = static_cast<float>(Profession.MaxMP);
                 const int32 Visit = RunTownServices::VisitNumber(View.CompletedNodes.Num());
-                Resource.bInnUsed = Run->GetTargetRunState().HasUsedInn(Member.CharacterId, Visit);
                 Resource.BathCount = Run->GetTargetRunState().BathCount(Member.CharacterId, Visit);
                 Resource.HotSpringStacks = Run->GetTargetRunState().HotSpringStacks(Member.CharacterId);
                 if (const RunTownEncounters::FEncounter* Encounter = View.EncounterProgress.IsTownVisit() ? RunTownEncounters::Find(View.EncounterProgress.TownTag) : nullptr)

@@ -53,9 +53,6 @@ struct PROJECTA_API FRunShopBuyerView
     float MaxMP = 0.f;
 
     UPROPERTY()
-    bool bInnUsed = false;
-
-    UPROPERTY()
     int32 BathCount = 0;
 
     UPROPERTY()

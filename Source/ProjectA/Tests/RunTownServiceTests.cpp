@@ -361,7 +361,9 @@ bool FRunTownInnTest::RunTest(const FString& Parameters)
     Guest.CurrentHP = 10.f;
     Guest.CurrentMP = 86.f;
     const auto Rest = RunTownServices::Recovery(ETownService::Rest, Guest, 103.f, 87.f);
-    TestTrue(TEXT("소수 회복량 유지 및 최대치 초과 방지"), FMath::IsNearlyEqual(Rest.HP, 10.3f) && FMath::IsNearlyEqual(Rest.MP, 1.f));
+    TestTrue(TEXT("소수 회복량 유지 및 최대치 초과 방지"), FMath::IsNearlyEqual(Rest.HP, 103.f * 0.3f) && FMath::IsNearlyEqual(Rest.MP, 1.f));
+    TestNull(TEXT("온천과 촌장은 여관 요금표에 없음"), RunTownServices::FindInn(ETownService::HotSpring));
+    TestEqual(TEXT("요금표에 없는 서비스는 무료가 아니라 이용 불가"), RunTownServices::Price(ETownService::StarterKit), 0);
     for (const ETownService Service : {ETownService::Rest, ETownService::Meditation, ETownService::Treatment})
     {
         FTownServiceFixture Fixture;
@@ -371,10 +373,8 @@ bool FRunTownInnTest::RunTest(const FString& Parameters)
         const FRunPartyMember& Buyer = Before[0];
         FProfessionDefinition Stats;
         if (!TestTrue(TEXT("장비 적용 후 회복 상한 조회"), Run.ResolveMemberProfession(Buyer, Stats, Fixture.Error))) return false;
-        const int32 Cost = Service == ETownService::Treatment ? 5 : 1;
-        TestEqual(TEXT("첫 구간 이용료"), RunTownServices::Price(Service, 1), Cost);
-        TestEqual(TEXT("두 번째 구간 이용료"), RunTownServices::Price(Service, 2), Cost * 2);
-        TestEqual(TEXT("세 번째 구간 이용료"), RunTownServices::Price(Service, 3), Cost * 3);
+        const int32 Cost = Service == ETownService::Treatment ? 4 : 1;
+        TestEqual(TEXT("구간과 무관한 이용료"), RunTownServices::Price(Service), Cost);
         if (Service == ETownService::Rest)
         {
             const TArray<uint8> Original = Fixture.Bytes();
@@ -387,25 +387,31 @@ bool FRunTownInnTest::RunTest(const FString& Parameters)
             TestFalse(TEXT("다른 마을의 요청 거절"), Run.UseTownService(Buyer.OwnerAccountId, Invalid, Fixture.Error));
             FRunCheckpointStorage::FailNextWriteForTesting();
             TestFalse(TEXT("여관 저장 실패"), Fixture.Use(Service));
-            TestTrue(TEXT("실패 시 잔액·회복·이용 기록 유지"), Fixture.MatchesParty(Before) && !Run.GetTargetRunState().HasUsedInn(Buyer.CharacterId, 1));
+            TestTrue(TEXT("실패 시 잔액·회복 유지"), Fixture.MatchesParty(Before));
             TestTrue(TEXT("실패 시 원본 저장 유지"), !Original.IsEmpty() && Fixture.Bytes() == Original);
         }
         if (!TestTrue(TEXT("여관 이용 성공"), Fixture.Use(Service))) return false;
         const TArray<FRunPartyMember> After = Run.GetPartyMembers();
         const float MaxMP = static_cast<float>(Stats.MaxMP);
-        const float HP = Service == ETownService::Rest ? Buyer.CurrentHP + Stats.MaxHP * 0.1f : Service == ETownService::Treatment ? Stats.MaxHP : Buyer.CurrentHP;
-        const float MP = Service == ETownService::Rest ? Buyer.CurrentMP + MaxMP * 0.1f : Service == ETownService::Meditation ? MaxMP : Buyer.CurrentMP;
+        const float HP = Service == ETownService::Rest ? Buyer.CurrentHP + Stats.MaxHP * 0.3f : Service == ETownService::Treatment ? Stats.MaxHP : Buyer.CurrentHP;
+        const float MP = Service == ETownService::Rest ? Buyer.CurrentMP + MaxMP * 0.3f : Service == ETownService::Meditation ? MaxMP : Buyer.CurrentMP;
         TestEqual(TEXT("본인만 한 번 결제"), After[0].Gold, Buyer.Gold - Cost);
         TestTrue(TEXT("선택한 회복량과 소수점 보존"), FMath::IsNearlyEqual(After[0].CurrentHP, HP) && FMath::IsNearlyEqual(After[0].CurrentMP, MP));
         for (int32 Index = 1; Index < Before.Num(); ++Index)
         {
             TestTrue(TEXT("동료 골드와 자원 유지"), FRunPartyMember::StaticStruct()->CompareScriptStruct(&Before[Index], &After[Index], 0));
-            TestFalse(TEXT("동료 이용 기회 보존"), Run.GetTargetRunState().HasUsedInn(Before[Index].CharacterId, 1));
         }
         if (!TestTrue(TEXT("회복·잔액 복원"), Run.LoadStandaloneCheckpoint(Fixture.Error) && Fixture.MatchesParty(After))) return false;
-        TestTrue(TEXT("결제자만 이용 완료"), Run.GetTargetRunState().HasUsedInn(Buyer.CharacterId, 1));
-        TestFalse(TEXT("같은 구간에서 다른 서비스로 재결제 거절"), Fixture.Use(Service == ETownService::Treatment ? ETownService::Meditation : ETownService::Treatment));
-        TestTrue(TEXT("중복 거절 후 잔액과 자원 유지"), Fixture.MatchesParty(After));
+        // The inn has no per-visit limit. A second service is charged on its own, and a full guest pays nothing.
+        // 여관은 방문당 횟수 제한이 없습니다. 두 번째 서비스는 따로 결제하고, 회복할 것이 없으면 비용을 받지 않습니다.
+        const bool bHealed = Service == ETownService::Treatment;
+        const ETownService Next = bHealed ? ETownService::Meditation : ETownService::Treatment;
+        if (!TestTrue(TEXT("같은 방문에서 다른 서비스 이용"), Fixture.Use(Next))) return false;
+        TestEqual(TEXT("두 번째 서비스도 본인 골드로 결제"), Run.GetPartyMembers()[0].Gold, Buyer.Gold - Cost - (bHealed ? 1 : 4));
+        TestEqual(TEXT("두 번째 서비스 회복"), bHealed ? Run.GetPartyMembers()[0].CurrentMP : Run.GetPartyMembers()[0].CurrentHP, bHealed ? MaxMP : Stats.MaxHP);
+        const TArray<FRunPartyMember> Twice = Run.GetPartyMembers();
+        TestFalse(TEXT("이미 가득 찬 자원은 다시 결제하지 않음"), Fixture.Use(Next));
+        TestTrue(TEXT("거절 후 잔액과 자원 유지"), Fixture.MatchesParty(Twice));
     }
     return true;
 }
@@ -464,34 +470,27 @@ bool FRunTownServiceVisitTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("회복 상한 조회"), Run.ResolveMemberProfession(Buyer, Stats, Fixture.Error))) return false;
     if (!TestTrue(TEXT("체력과 MP가 가득 찬 상황"), Fixture.PrepareGuests(Stats.MaxHP, static_cast<float>(Stats.MaxMP), 10))) return false;
     TestFalse(TEXT("회복할 자원이 없으면 휴식 거절"), Fixture.Use(ETownService::Rest));
-    if (!TestTrue(TEXT("체력이 부족하고 MP가 가득 찬 상황"), Fixture.PrepareGuests(1.f, static_cast<float>(Stats.MaxMP), 4))) return false;
+    if (!TestTrue(TEXT("체력이 부족하고 MP가 가득 찬 상황"), Fixture.PrepareGuests(1.f, static_cast<float>(Stats.MaxMP), 3))) return false;
     TestFalse(TEXT("MP가 가득 차면 명상 거절"), Fixture.Use(ETownService::Meditation));
     TestFalse(TEXT("잔액이 부족하면 치료 거절"), Fixture.Use(ETownService::Treatment));
-    TestEqual(TEXT("거절 시 골드 유지"), Run.GetPartyMembers()[0].Gold, 4);
+    TestEqual(TEXT("거절 시 골드 유지"), Run.GetPartyMembers()[0].Gold, 3);
     if (!TestTrue(TEXT("거절 후 휴식 및 촌장 수령 가능"), Fixture.Use(ETownService::Rest) && Fixture.Use(ETownService::StarterKit))) return false;
     TestEqual(TEXT("MP가 이미 가득 차면 체력만 회복"), Run.GetPartyMembers()[0].CurrentMP, static_cast<float>(Stats.MaxMP));
     if (!TestTrue(TEXT("퀘스트 게시판에서 같은 마을로 복귀"), Run.LeaveRunEncounter() && Run.ReturnToTown())) return false;
-    TestFalse(TEXT("게시판 왕복으로 이용 기회 복구 불가"), Fixture.Use(ETownService::Rest));
+    if (!TestTrue(TEXT("같은 방문에서 휴식을 다시 이용"), Fixture.Use(ETownService::Rest))) return false;
+    TestEqual(TEXT("휴식마다 1골드 차감"), Run.GetPartyMembers()[0].Gold, 1);
+    TestEqual(TEXT("두 번 쉬면 최대 HP의 60% 회복"), Run.GetPartyMembers()[0].CurrentHP, 1.f + Stats.MaxHP * 0.6f, 0.001f);
     if (!TestTrue(TEXT("퀘스트 승리 후 마을 복귀 및 저장 복원"), Fixture.WinNextCombat() && Run.LoadStandaloneCheckpoint(Fixture.Error))) return false;
-    TestTrue(TEXT("첫 마을 이용 기록 유지"), Run.GetTargetRunState().HasUsedInn(Buyer.CharacterId, 1));
-    TestFalse(TEXT("퀘스트 복귀 후 여관 재이용 거절"), Fixture.Use(ETownService::Rest));
     TestFalse(TEXT("퀘스트 복귀 후 지원 세트 재지급 거절"), Fixture.Use(ETownService::StarterKit));
     if (!TestTrue(TEXT("PvP 승리 후 두 번째 마을 도착"), Fixture.WinNextCombat() && Run.GetCompletedNodes().Num() == 2)) return false;
     TestTrue(TEXT("지원 세트는 Run 전체에 한 번"), Run.GetTargetRunState().bStarterKitClaimed);
-    TestFalse(TEXT("다음 구간에서 여관 이용 기회 초기화"), Run.GetTargetRunState().HasUsedInn(Buyer.CharacterId, 2));
     FRunTownServiceCommand Stale = Fixture.Command(ETownService::Rest);
     Stale.Visit = 1;
     const int32 Balance = Run.GetPartyMembers()[0].Gold;
     TestFalse(TEXT("이전 구간의 지연 요청 거절"), Run.UseTownService(Buyer.OwnerAccountId, Stale, Fixture.Error));
-    if (!TestTrue(TEXT("새 구간에서 여관 재이용"), Fixture.Use(ETownService::Rest))) return false;
-    TestEqual(TEXT("두 번째 구간 휴식 비용 2골드 차감"), Run.GetPartyMembers()[0].Gold, Balance - 2);
-    TestTrue(TEXT("새 구간 결제 기록 복원"), Run.LoadStandaloneCheckpoint(Fixture.Error) && Run.GetTargetRunState().HasUsedInn(Buyer.CharacterId, 2));
-    TStrongObjectPtr<URunSaveGame> Invalid(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
-    if (!TestNotNull(TEXT("여관 결제 저장 파일"), Invalid.Get())) return false;
-    Invalid->TargetRun.InnGuests.Add(Buyer.CharacterId);
-    if (!TestTrue(TEXT("이용자가 중복된 저장 구성"), FRunCheckpointStorage::Save(Invalid.Get(), Fixture.Slot, Fixture.Error))) return false;
-    TestFalse(TEXT("중복 이용자 기록 복원 거절"), Run.LoadStandaloneCheckpoint(Fixture.Error));
-    TestEqual(TEXT("잘못된 기록을 적용하지 않음"), Run.GetTargetRunState().InnGuests.Num(), 1);
+    if (!TestTrue(TEXT("새 구간에서 여관 이용"), Fixture.Use(ETownService::Rest))) return false;
+    TestEqual(TEXT("두 번째 구간에서도 휴식은 1골드"), Run.GetPartyMembers()[0].Gold, Balance - 1);
+    TestTrue(TEXT("새 구간 결제 복원"), Run.LoadStandaloneCheckpoint(Fixture.Error) && Run.GetPartyMembers()[0].Gold == Balance - 1);
     return true;
 }
 

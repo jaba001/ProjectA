@@ -9,6 +9,22 @@
 #include "ProjectA.h"
 #include "UI/Theme/DemonicUITheme.h"
 
+namespace
+{
+    FText DescribeRecovery(const RunTownServices::FInnService& Inn)
+    {
+        const auto Part = [](const TCHAR* Stat, float Ratio)
+        {
+            return Ratio >= 1.f ? FString::Printf(TEXT("%s 전부"), Stat) : FString::Printf(TEXT("최대 %s의 %g%%"), Stat, Ratio * 100.f);
+        };
+        if (Inn.HP > 0.f && Inn.HP < 1.f && Inn.HP == Inn.MP) return FText::FromString(FString::Printf(TEXT("최대 HP와 MP의 %g%%씩 회복"), Inn.HP * 100.f));
+        TArray<FString> Parts;
+        if (Inn.HP > 0.f) Parts.Add(Part(TEXT("HP"), Inn.HP));
+        if (Inn.MP > 0.f) Parts.Add(Part(TEXT("MP"), Inn.MP));
+        return FText::FromString(FString::Join(Parts, TEXT(", ")) + TEXT(" 회복"));
+    }
+}
+
 void UTownInnWidget::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
@@ -61,26 +77,31 @@ void UTownInnWidget::RefreshService(const FGameplayViewState& View)
         return;
     }
     RestoreInn();
-    const bool bAvailable = bCanUse && !bWaiting
-        && !Resources->bInnUsed;
+    const bool bAvailable = bCanUse && !bWaiting;
     bool bNeedsRecovery = false;
     bool bCanPay = false;
-    auto ShowPrice = [&](ETownService Service, UButton* Button, UTextBlock* Label)
+    // Prices and recovery text come from INN_SERVICES.csv, so the layout keeps only placeholder copy.
+    // 요금과 회복 문구는 INN_SERVICES.csv에서 가져오므로 배치 에셋의 문구는 자리 표시만 합니다.
+    auto ShowPrice = [&](ETownService Service, UButton* Button, UTextBlock* Label, FName Title, FName Description)
     {
-        const int32 Price = RunTownServices::Price(Service, Visit);
+        const RunTownServices::FInnService* Inn = RunTownServices::FindInn(Service);
+        const int32 Price = Inn ? Inn->Price : 0;
         const auto Amount = RunTownServices::Recovery(Service, *Guest, Resources->MaxHP, Resources->MaxMP);
         bNeedsRecovery |= Amount.HasEffect();
         bCanPay |= Amount.HasEffect() && Guest->Gold >= Price;
-        Button->SetIsEnabled(bAvailable && Amount.HasEffect()
+        Button->SetIsEnabled(bAvailable && Inn && Amount.HasEffect()
             && Guest->Gold >= Price);
-        Label->SetText(FText::Format(FText::FromString(TEXT("{0}G")), FText::AsNumber(Price)));
+        Label->SetText(Inn ? FText::Format(FText::FromString(TEXT("{0}G")), FText::AsNumber(Price)) : FText::FromString(TEXT("-")));
+        if (!Inn) return;
+        if (UTextBlock* Text = Cast<UTextBlock>(GetWidgetFromName(Title))) Text->SetText(FText::FromString(Inn->Name));
+        if (UTextBlock* Text = Cast<UTextBlock>(GetWidgetFromName(Description))) Text->SetText(DescribeRecovery(*Inn));
     };
-    ShowPrice(ETownService::Rest, Button_Rest, RestPrice);
-    ShowPrice(ETownService::Meditation, Button_Meditation, MeditationPrice);
-    ShowPrice(ETownService::Treatment, Button_Treatment, TreatmentPrice);
+    ShowPrice(ETownService::Rest, Button_Rest, RestPrice, TEXT("RestTitle"), TEXT("RestDescription"));
+    ShowPrice(ETownService::Meditation, Button_Meditation, MeditationPrice, TEXT("MeditationTitle"), TEXT("MeditationDescription"));
+    ShowPrice(ETownService::Treatment, Button_Treatment, TreatmentPrice, TEXT("TreatmentTitle"), TEXT("TreatmentDescription"));
+    if (UTextBlock* Rule = Cast<UTextBlock>(GetWidgetFromName(TEXT("InnRule")))) Rule->SetText(FText::FromString(TEXT("본인만 회복합니다. 이용 횟수에는 제한이 없습니다.")));
     const TCHAR* Status = TEXT("원하는 회복 방법을 선택하세요.");
-    if (Resources->bInnUsed) Status = TEXT("이 마을에서는 이미 여관을 이용했습니다.");
-    else if (bWaiting) Status = TEXT("회복 중입니다.");
+    if (bWaiting) Status = TEXT("회복 중입니다.");
     else if (!bAvailable) Status = TEXT("지금은 여관을 이용할 수 없습니다.");
     else if (!bNeedsRecovery) Status = TEXT("생명력과 마나가 모두 가득 찼습니다.");
     else if (!bCanPay) Status = TEXT("골드가 부족합니다.");
