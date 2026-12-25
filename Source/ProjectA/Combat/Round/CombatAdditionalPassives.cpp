@@ -128,6 +128,23 @@ void ACombatRoundCoordinator::ModifyEquipmentHit(int32 SourceIndex, int32 Index,
     const bool bFirst = State.Contacts.IsEmpty();
     const UAS_Unit* SourceStats = Attacker.Unit->GetAttributeSet();
     const UAS_Unit* TargetStats = Target.Unit->GetAttributeSet();
+    if (Skill.EffectTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Power.Shield")))) Skill.Power += State.Amount("ShieldSmith");
+    if (bFirst && Skill.EffectTags.HasTag(Skill_Attack_Melee)
+        && State.Has("Pincer"))
+    {
+        // Another living ally has to stand next to the same enemy.
+        // 살아 있는 다른 아군이 같은 적 곁에 있어야 합니다.
+        const FVector Position = Target.Unit->GetActorLocation();
+        const bool bFlanked = View.Units.ContainsByPredicate([&](const FCombatRoundUnitView& Ally)
+        {
+            return Ally.UnitId != Attacker.UnitId
+                && Ally.bEnemy == Attacker.bEnemy
+                && IsValid(Ally.Unit)
+                && Ally.Unit->IsUnitAlive()
+                && FVector::Dist2D(Ally.Unit->GetActorLocation(), Position) <= CombatItemPassives::PincerRangeCm;
+        });
+        if (bFlanked) Skill.Power += State.Amount("Pincer");
+    }
     if (bPhysical
         && SourceStats
         && SourceStats->GetShield() > 0.f
@@ -153,6 +170,34 @@ void ACombatRoundCoordinator::ModifyEquipmentHit(int32 SourceIndex, int32 Index,
         const float Remaining = FMath::Max(0.f, TargetStats->GetShield() - State.Amount("StripWard"));
         Target.Unit->GetAbilitySystemComponent()->SetNumericAttributeBase(UAS_Unit::GetShieldAttribute(), Remaining);
     }
+}
+
+// A guard captain takes part of a direct hit on the ally nearest to the captain. The shared part does not trigger anything further.
+// 수호대장은 자신과 가장 가까운 아군이 받는 직접 피해 일부를 대신 받습니다. 분담한 피해는 다른 효과를 일으키지 않습니다.
+void ACombatRoundCoordinator::ShareEquipmentDamage(int32 Index, AUnitBase* Source, float& Damage)
+{
+    for (int32 Other = 0; Other < View.Units.Num() && Damage > 0.f; ++Other)
+    {
+        const FCombatRoundUnitView& Guard = View.Units[Other];
+        if (Other == Index
+            || Guard.bEnemy != View.Units[Index].bEnemy
+            || !IsValid(Guard.Unit)
+            || !Guard.Unit->IsUnitAlive()) continue;
+        CombatItemPassives::FState& State = Passives[Other];
+        const CombatItemPassives::FRule* Rule = State.FindEquippedRule("Sharing");
+        if (!Rule || FindAdjacentUnit(Other, MAX_flt) != Index) continue;
+        const float Taken = FMath::Min3(Damage * Rule->Amount, CombatItemPassives::ShareLimit - State.Extra.Shared, Guard.HP - 1.f);
+        if (Taken <= 0.f) continue;
+        Damage -= Taken;
+        State.Extra.Shared += Taken;
+        ApplyStatusDamage(Other, Source, ProjectACombatTags::Skill_Element_Physical, Taken, TEXT("피해 분담"));
+    }
+}
+
+float ACombatRoundCoordinator::GetEquippedSpeed(int32 Index) const
+{
+    const float Bonus = bAutoBattle && Passives.IsValidIndex(Index) ? Passives[Index].Extra.SpeedBonus : 0.f;
+    return View.Units[Index].Unit->GetCombatSpeed() + Bonus;
 }
 
 void ACombatRoundCoordinator::RememberEquipmentHit(int32 SourceIndex, int32 Index, const FCombatRoundSkill& Skill, float HealthBefore, bool bDirect)

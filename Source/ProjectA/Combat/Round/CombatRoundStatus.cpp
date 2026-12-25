@@ -11,7 +11,9 @@ void ACombatRoundCoordinator::AdvanceUnitStatusBoundary(FCombatRoundUnitView& En
     // 냉각이 유닛 속도에 반영되기 전에 지속시간을 만료하고 예약을 활성화합니다.
     CombatStatusRules::AdvancePlanningBoundary(Entry.Statuses, bAutoBattle);
     CombatStatusRules::SyncOwnedTags(Entry.Unit, Entry.Statuses);
-    Entry.Speed = CombatStatusRules::ChilledSpeed(Entry.Unit->GetCombatSpeed(), Entry.Statuses, StatusTuning);
+    const int32 Index = FindUnitIndex(Entry.UnitId);
+    const bool bListed = View.Units.IsValidIndex(Index) && &View.Units[Index] == &Entry;
+    Entry.Speed = CombatStatusRules::ChilledSpeed(bListed ? GetEquippedSpeed(Index) : Entry.Unit->GetCombatSpeed(), Entry.Statuses, StatusTuning);
 }
 
 void ACombatRoundCoordinator::UpdateChill(int32 Index)
@@ -20,7 +22,7 @@ void ACombatRoundCoordinator::UpdateChill(int32 Index)
     FCombatRoundUnitView& Entry = View.Units[Index];
     if (!CombatStatusRules::AdvanceChill(Entry.Statuses, ChillStacks[Index], SimulationTime, StatusTuning.ChillSeconds) || !IsValid(Entry.Unit)) return;
     CombatStatusRules::SyncOwnedTags(Entry.Unit, Entry.Statuses);
-    Entry.Speed = CombatStatusRules::ChilledSpeed(Entry.Unit->GetCombatSpeed(), Entry.Statuses, StatusTuning);
+    Entry.Speed = CombatStatusRules::ChilledSpeed(GetEquippedSpeed(Index), Entry.Statuses, StatusTuning);
 }
 
 void ACombatRoundCoordinator::AdvanceAutoStatusPulse()

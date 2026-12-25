@@ -961,6 +961,7 @@ void ACombatRoundCoordinator::PrepareActionRuntime(int32 Index)
         Action.PreparedVariant = Skill;
         CombatSkillVariants::Prepare(VariantStates.FindOrAdd(Entry.UnitId), View, Index, *Action.PreparedVariant, Action.EffectiveTargetUnitId, Action.AimLocation, SimulationTime);
         RunWeaponActives::PrepareCast(View, Index, *Action.PreparedVariant, Action.EffectiveTargetUnitId, Action.AimLocation);
+        if (Passives.IsValidIndex(Index)) CombatItemPassives::FocusBolt(Passives[Index], *Action.PreparedVariant);
     }
     Entry.ActionPhase = ECombatRoundActionPhase::Waiting;
     Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "M_5CD5934E", "시작 대기");

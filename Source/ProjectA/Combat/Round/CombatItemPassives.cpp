@@ -32,6 +32,19 @@ namespace CombatItemPassives
         }
     }
 
+    void FState::EquipActives(const FGameplayTagContainer& ItemTags)
+    {
+        const bool bShieldItem = ItemTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Shield")));
+        const bool bSpellItem = ItemTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.StaffWand"))) || ItemTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Spellbook")));
+        Extra.bShield |= bShieldItem;
+        if (!bShieldItem && !bSpellItem) return;
+        const FGameplayTag Active = FGameplayTag::RequestGameplayTag(TEXT("Skill.Active"));
+        for (const FGameplayTag& Tag : ItemTags)
+        {
+            if (Tag.MatchesTag(Active)) (bShieldItem ? Extra.ShieldActives : Extra.SpellActives).AddTag(Tag);
+        }
+    }
+
     bool FState::Wields(FName Effect, const FCombatRoundSkill& Hit) const
     {
         const FGameplayTagContainer* Slots = Hands.Find(RunItemPassives::Effect(Effect));
@@ -161,6 +174,47 @@ namespace CombatItemPassives
         Target.HP = Target.Unit->GetAttributeSet()->GetHP();
     }
 
+    void Leech(FState& State, FCombatRoundUnitView& Unit, float Value, double Now)
+    {
+        const FRule* Dusk = State.FindEquippedRule("Dusk");
+        float Ward = 0.f;
+        if (Dusk && Value > 0.f
+            && IsValid(Unit.Unit)
+            && Fraction(Unit) <= 0.5f)
+        {
+            // Only healing that fits under the maximum HP converts, and the held shield stays within its limit.
+            // 최대 HP 안에 들어가는 회복만 전환하며 보유한 보호막은 한도를 넘지 않습니다.
+            const float Healed = FMath::Min(Value, Life(Unit) - Unit.HP);
+            Ward = FMath::Clamp(FMath::FloorToFloat(Healed * Dusk->Amount), 0.f, DuskLimit - State.Extra.DuskWard);
+        }
+        Grant(Unit, Value - Ward, true, nullptr, true);
+        if (Ward <= 0.f) return;
+        Grant(Unit, Ward);
+        State.Extra.DuskWard += Ward;
+        State.Extra.DuskUntil = Now + DuskSeconds;
+    }
+
+    float SupportBonus(FState& Source, const FCombatRoundSkill& Skill, bool bSelf)
+    {
+        float Bonus = 0.f;
+        if (Skill.EffectTags.HasTag(Skill_Effect_Heal)
+            && Source.Extra.bSwapCast
+            && Source.UseInCast("SpellSwap")) Bonus += Source.Amount("SpellSwap");
+        if (bSelf && Skill.EffectTags.HasTag(Skill_Effect_Shield)
+            && Skill.EffectTags.HasAnyExact(Source.Extra.ShieldActives)) Bonus += Source.Amount("Grip");
+        return Bonus;
+    }
+
+    void FocusBolt(const FState& State, FCombatRoundSkill& Skill)
+    {
+        if (!State.Extra.bRuneBolt || !Skill.EffectTags.HasTagExact(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Bolt")))) return;
+        Skill.Variant.ProjectileCount = 1;
+        Skill.Variant.PierceCount = 0;
+        Skill.Variant.ChainCount = 0;
+        Skill.Variant.bFork = false;
+        Skill.Variant.bRepeatShot = false;
+    }
+
     void Remove(FCombatRoundUnitView& Target, FGameplayTag Status)
     {
         CombatStatusRules::Remove(Target.Statuses, Status);
@@ -172,13 +226,19 @@ namespace CombatItemPassives
         if (!IsValid(Unit.Unit) || !Unit.Unit->GetAttributeSet()) return;
         State.LastPosition = Unit.Unit->GetActorLocation();
         if (!Unit.Unit->CharacterEquipment) return;
+        float Reduction = 0.f;
         for (const FRunEquipmentVisual& Item : Unit.Unit->CharacterEquipment->GetEquipment())
         {
             State.Equip(Item.ItemTags);
             State.EquipHitRules(Item.ItemTags, Item.SlotTag);
             State.EquipHands(Item.ItemTags, Item.SlotTag);
+            State.EquipActives(Item.ItemTags);
             for (const FGameplayTag& Tag : Item.AiRules) State.Tags.AddTag(Tag);
+            Reduction += Item.PhysicalReduction;
         }
+        // Rune armor turns the worn physical reduction into Strength once, for this combat.
+        // 룬 각인 갑옷은 착용한 물리 피해 감소를 이번 전투의 힘으로 한 번 바꿉니다.
+        if (const FRule* Rune = State.FindEquippedRule("RuneArmor")) State.Extra.GainedStrength = FMath::Min(Rune->Amount, FMath::FloorToFloat(Reduction / ReductionPerStrength + UE_KINDA_SMALL_NUMBER));
         State.ChargeCredit = State.Amount("FirstCharge");
         const float Ward = State.Amount("StartWard") + State.Amount("StartBulwark") + State.Amount("Regenerate") + State.Amount("BreakPower") + State.Amount("SpendShield") + State.Amount("Regalia");
         const float LifeWardLimit = State.Amount("LifeShield");
@@ -197,6 +257,18 @@ namespace CombatItemPassives
             State.StillSince = Now;
         }
         if (State.Has("Crisis")) State.BoostUntil = Ratio <= 0.3f ? Now + 0.1 : 0.0;
+        if (State.Extra.DuskWard > 0.f)
+        {
+            // Damage wears the converted shield down first; whatever is left of it expires on time.
+            // 전환한 보호막은 피해로 먼저 깎이고 남은 양은 시간이 되면 사라집니다.
+            UAS_Unit* Stats = Unit.Unit->GetAttributeSet();
+            State.Extra.DuskWard = FMath::Min(State.Extra.DuskWard, Stats->GetShield());
+            if (Now >= State.Extra.DuskUntil)
+            {
+                Stats->SetShield(Stats->GetShield() - State.Extra.DuskWard);
+                State.Extra.DuskWard = 0.f;
+            }
+        }
         if (State.WardAt >= 0.0 && Now >= State.WardAt)
         {
             Grant(Unit, 15.f);
@@ -288,6 +360,15 @@ namespace CombatItemPassives
             State.LastAttackTarget = State.LastTarget;
         }
         State.ChargeCredit = 0.f;
+        // A bolt fired below half MP is empowered for this cast.
+        // MP가 절반 미만일 때 쏘는 마력탄은 이번 시전 동안 강화됩니다.
+        State.Extra.bRuneBolt = State.Has("RuneBolt")
+            && IsValid(Unit.Unit)
+            && Skill.EffectTags.HasTagExact(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Bolt")))
+            && Unit.Unit->GetCurrentMP() * 2 < Unit.Unit->GetMaxMP();
+        const bool bSupportSpell = !bAttack && Skill.EffectTags.HasAnyExact(State.Extra.SpellActives);
+        State.Extra.bSwapCast = Skill.EffectTags.HasTag(Skill_Attack_Magic) ? State.Extra.bAfterSupportSpell : bSupportSpell && State.Extra.bAfterAttackSpell;
+        State.Extra.bWalkShot = false;
         State.CounterTarget = INDEX_NONE;
         if (bAttack && State.EvadedUntil > Now)
         {
@@ -331,7 +412,21 @@ namespace CombatItemPassives
         if (State.bAfterShot && !State.FirstShot.IsSet()) State.FirstShot = Unit.Unit->GetActorLocation();
         if (State.Walked > 0) State.bFirstWalk = false;
         if (State.bAfterMelee) State.Approached.Add(State.LastTarget);
+        State.Extra.bWalkShot = State.bAfterShot && State.Walked >= WalkShotCm;
         State.Walked = 0.f;
+        if (Skill.Kind != ECombatRoundSkillKind::Wait)
+        {
+            // Alternating effects compare with the previous melee active that landed and with the previous spell only.
+            // 교대 효과는 직전에 적중한 근접 액티브, 그리고 직전 주문하고만 비교합니다.
+            State.Extra.LastMeleeSkill = State.bAfterMelee && !State.Contacts.IsEmpty() ? Skill.SkillId : FName();
+            const bool bAttackSpell = Skill.EffectTags.HasTag(Skill_Attack_Magic);
+            const bool bSupportSpell = State.bAfterSupport && Skill.EffectTags.HasAnyExact(State.Extra.SpellActives);
+            if (bAttackSpell || bSupportSpell)
+            {
+                State.Extra.bAfterAttackSpell = bAttackSpell;
+                State.Extra.bAfterSupportSpell = bSupportSpell;
+            }
+        }
         if (State.bAfterSupport && State.Use("AidShield", Now)) Grant(Unit, 8.f);
         const FRule* Wheel = State.FindEquippedRule("SunWheel");
         if (Wheel && Skill.EffectTags.HasTagExact(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Charge")))) State.ThrowBonus = Wheel->Amount;

@@ -2,6 +2,7 @@
 
 #include "AbilitySystemComponent.h"
 #include "Combat/Round/CombatItemPassives.h"
+#include "Game/Run/RunEquipmentTypes.h"
 #include "Game/Run/RunItemCatalog.h"
 #include "GAS/Attribute/AS_Unit.h"
 #include "GAS/CombatGameplayTags.h"
@@ -217,6 +218,149 @@ bool FWheatFieldSpecialtyTest::RunTest(const FString& Parameters)
         TestEqual(FString::Printf(TEXT("%d번째 공격의 반지 피해 보정"), CastIndex), Hit.Power, CastIndex == 4 || CastIndex == 8 ? 12.f : 10.f);
         TestEqual(FString::Printf(TEXT("%d번째 공격 후 장갑 회복과 횟수 제한"), CastIndex), Hero.HP, CastIndex < 4 ? 50.f : CastIndex < 7 ? 55.f : 60.f);
     }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArmorGloveEffectTest, "ProjectA.Combat.Round.Equipment.ArmorAndGloves", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FArmorGloveEffectTest::RunTest(const FString& Parameters)
+{
+    using namespace CombatItemPassives;
+    using namespace ProjectACombatTags;
+    ProjectATests::FTestWorld World = ProjectATests::CreateWorld();
+    if (!TestNotNull(TEXT("갑옷·장갑 효과 검증 월드"), World.Get())) return false;
+    FCombatRoundUnitView Hero, Target;
+    Hero.Unit = World->SpawnActor<AUnitBase>();
+    Target.Unit = World->SpawnActor<AUnitBase>(FVector(200.f, 0.f, 0.f), FRotator::ZeroRotator);
+    if (!TestNotNull(TEXT("착용자"), Hero.Unit.Get()) || !TestNotNull(TEXT("공격 대상"), Target.Unit.Get())) return false;
+    Hero.UnitId = 1;
+    Hero.Command.TargetUnitId = Target.UnitId = 2;
+    Hero.HP = 50.f;
+    UAbilitySystemComponent* ASC = Hero.Unit->GetAbilitySystemComponent();
+    ASC->InitAbilityActorInfo(Hero.Unit, Hero.Unit);
+    ASC->AddAttributeSetSubobject(Hero.Unit->GetAttributeSet());
+    Hero.Unit->GetAttributeSet()->InitMaxHP(100.f);
+    Hero.Unit->GetAttributeSet()->InitHP(Hero.HP);
+    const auto Wear = [](FState& State, std::initializer_list<FName> Items)
+    {
+        FGameplayTagContainer Tags;
+        for (const FName Item : Items) RunItemPassives::AppendTags(Item, Tags);
+        State.Equip(Tags);
+        return !Tags.IsEmpty();
+    };
+    const auto Active = [](const TCHAR* Name) { return FGameplayTag::RequestGameplayTag(Name); };
+    FState Nobody;
+    FCombatRoundSkill Shot;
+    Shot.SkillId = TEXT("Shot");
+    Shot.Kind = ECombatRoundSkillKind::Projectile;
+    Shot.EffectTags.AddTag(Skill_Shape_Projectile);
+    FCombatRoundSkill Strike;
+    Strike.SkillId = TEXT("Strike");
+    Strike.EffectTags.AddTag(Skill_Attack_Melee);
+    FCombatRoundSkill Thrust = Strike;
+    Thrust.SkillId = TEXT("Thrust");
+    FCombatRoundSkill Bolt;
+    Bolt.SkillId = TEXT("Bolt");
+    Bolt.Kind = ECombatRoundSkillKind::Projectile;
+    Bolt.EffectTags.AddTag(Skill_Attack_Magic);
+    Bolt.EffectTags.AddTag(Skill_Shape_Projectile);
+    Bolt.EffectTags.AddTag(Active(TEXT("Skill.Active.Bolt")));
+    FCombatRoundSkill Heal;
+    Heal.SkillId = TEXT("Heal");
+    Heal.EffectTags.AddTag(Skill_Effect_Heal);
+    Heal.EffectTags.AddTag(Active(TEXT("Skill.Active.Heal")));
+    // One cast: begin, optionally walk, land the first hit before or after the cast ends.
+    // 시전 한 번: 시작하고, 필요하면 걷고, 시전이 끝나기 전이나 뒤에 첫 적중을 처리합니다.
+    const auto Cast = [&](FState& State, const FCombatRoundSkill& Skill, float Walked = 0.f, bool bHitAfterCast = false)
+    {
+        FCombatRoundSkill Hit = Skill;
+        Hit.Power = 10.f;
+        BeginCast(State, Hero, Hit, 0.0);
+        State.Walked = Walked;
+        if (!bHitAfterCast) AdjustHit(State, Nobody, Hero, Target, Hit, 0.0, true);
+        FinishCast(State, Hero, Hit, 0.0);
+        if (bHitAfterCast) AdjustHit(State, Nobody, Hero, Target, Hit, 0.0, true);
+        return Hit.Power;
+    };
+
+    FState Hunter;
+    if (!TestTrue(TEXT("여름 사냥복 로드"), Wear(Hunter, {TEXT("Common_Body_Cloth")}))) return false;
+    TestEqual(TEXT("2m 미만 도보는 보너스 없음"), Cast(Hunter, Shot, 199.f), 10.f);
+    TestEqual(TEXT("2m 도보 후 직사 첫 직격 +5"), Cast(Hunter, Shot, 200.f), 15.f);
+    TestEqual(TEXT("시전이 끝난 뒤 맞는 화살에도 적용"), Cast(Hunter, Shot, 250.f, true), 15.f);
+    TestEqual(TEXT("공격하면 거리 초기화"), Cast(Hunter, Shot), 10.f);
+    TestEqual(TEXT("근접 공격에는 적용하지 않음"), Cast(Hunter, Strike, 300.f), 10.f);
+
+    FState Gladiator;
+    if (!TestTrue(TEXT("검투사의 건틀릿 로드"), Wear(Gladiator, {TEXT("Armor_Hands_Blue_StrAgi")}))) return false;
+    TestEqual(TEXT("첫 근접 액티브"), Cast(Gladiator, Strike), 10.f);
+    TestEqual(TEXT("다른 근접 액티브로 교대하면 +6"), Cast(Gladiator, Thrust), 16.f);
+    TestEqual(TEXT("같은 액티브 반복은 보너스 없음"), Cast(Gladiator, Thrust), 10.f);
+    Cast(Gladiator, Shot);
+    TestEqual(TEXT("근접이 아닌 액티브를 사이에 쓰면 끊김"), Cast(Gladiator, Strike), 10.f);
+
+    FState Magician;
+    if (!TestTrue(TEXT("마술사의 흰 장갑 로드"), Wear(Magician, {TEXT("Armor_Hands_Blue_IntAgi")}))) return false;
+    Magician.Extra.SpellActives.AddTag(Active(TEXT("Skill.Active.Heal")));
+    TestEqual(TEXT("첫 공격 주문"), Cast(Magician, Bolt), 10.f);
+    BeginCast(Magician, Hero, Heal, 0.0);
+    TestEqual(TEXT("공격 주문 다음 회복 주문의 첫 회복 +6"), SupportBonus(Magician, Heal, false), 6.f);
+    TestEqual(TEXT("같은 시전의 두 번째 회복은 보너스 없음"), SupportBonus(Magician, Heal, false), 0.f);
+    FinishCast(Magician, Hero, Heal, 0.0);
+    TestEqual(TEXT("지원 주문 다음 공격 주문의 첫 피해 +6"), Cast(Magician, Bolt, 0.f, true), 16.f);
+    TestEqual(TEXT("공격 주문 반복은 보너스 없음"), Cast(Magician, Bolt), 10.f);
+
+    FState Rune;
+    if (!TestTrue(TEXT("룬을 새긴 팔목대 로드"), Wear(Rune, {TEXT("Armor_Hands_Blue_IntHP")}))) return false;
+    FCombatRoundSkill Empowered = Bolt;
+    Empowered.Power = 10.f;
+    Empowered.Variant.ProjectileCount = 3;
+    Empowered.Variant.PierceCount = 1;
+    Empowered.Variant.ChainCount = 2;
+    Empowered.Variant.bFork = true;
+    FocusBolt(Rune, Empowered);
+    TestEqual(TEXT("MP가 충분하면 마력탄 경로 유지"), Empowered.Variant.ProjectileCount, 3);
+    Rune.Extra.bRuneBolt = true;
+    FocusBolt(Rune, Empowered);
+    TestTrue(TEXT("강화된 마력탄은 추가 탄·관통·분열·연쇄를 잃음"), Empowered.Variant.ProjectileCount == 1
+        && Empowered.Variant.PierceCount == 0
+        && Empowered.Variant.ChainCount == 0
+        && !Empowered.Variant.bFork);
+    AdjustHit(Rune, Nobody, Hero, Target, Empowered, 0.0, false);
+    TestEqual(TEXT("강화된 마력탄의 첫 직접 피해 +12"), Empowered.Power, 22.f);
+
+    FState Grip;
+    if (!TestTrue(TEXT("막음쇠 장갑 로드"), Wear(Grip, {TEXT("Common_Hands_Grip")}))) return false;
+    FCombatRoundSkill Brace;
+    Brace.EffectTags.AddTag(Skill_Effect_Shield);
+    Brace.EffectTags.AddTag(Active(TEXT("Skill.Active.Brace")));
+    FCombatRoundSkill Blow;
+    Blow.Power = 100.f;
+    const TArray<FRunEquipmentVisual> NoGear;
+    MitigatePhysicalHit(NoGear, &Grip, Hero, Blow, 0.0);
+    TestEqual(TEXT("방패가 없으면 피해 감소 없음"), Blow.Power, 100.f);
+    TestEqual(TEXT("방패 액티브가 아니면 보호막 보너스 없음"), SupportBonus(Grip, Brace, true), 0.f);
+    FGameplayTagContainer Shield;
+    Shield.AddTag(Active(TEXT("Item.Weapon.Shield")));
+    Shield.AddTag(Active(TEXT("Skill.Active.Brace")));
+    Grip.EquipActives(Shield);
+    MitigatePhysicalHit(NoGear, &Grip, Hero, Blow, 0.0);
+    TestEqual(TEXT("방패 장착 시 물리 피해 감소 +5%p"), Blow.Power, 95.f);
+    TestEqual(TEXT("방패 지원 액티브로 자신에게 주는 보호막 +6"), SupportBonus(Grip, Brace, true), 6.f);
+    TestEqual(TEXT("동료에게 주는 보호막에는 보너스 없음"), SupportBonus(Grip, Brace, false), 0.f);
+
+    FState Dusk;
+    if (!TestTrue(TEXT("저무는 태양 로드"), Wear(Dusk, {TEXT("Common_Body_Dusk")}))) return false;
+    const UAS_Unit* Stats = Hero.Unit->GetAttributeSet();
+    Leech(Dusk, Hero, 20.f, 1.0);
+    TestEqual(TEXT("흡혈의 절반만 회복"), Stats->GetHP(), 60.f);
+    TestEqual(TEXT("나머지 절반은 보호막"), Stats->GetShield(), 10.f);
+    Leech(Dusk, Hero, 20.f, 2.0);
+    TestEqual(TEXT("HP가 절반을 넘으면 전환하지 않음"), Stats->GetHP(), 80.f);
+    Tick(Dusk, Hero, 5.9);
+    TestEqual(TEXT("5초 전에는 보호막 유지"), Stats->GetShield(), 10.f);
+    Tick(Dusk, Hero, 6.0);
+    TestEqual(TEXT("5초 뒤 전환한 보호막 만료"), Stats->GetShield(), 0.f);
     return true;
 }
 

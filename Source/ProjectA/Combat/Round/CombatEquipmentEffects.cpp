@@ -39,6 +39,23 @@ void ACombatRoundCoordinator::ApplyOpeningPassives()
             break;
         }
     }
+    // A banner lends its Agility to the whole team once; several banners do not stack.
+    // 깃발은 같은 편 전체에 민첩을 한 번만 빌려주며 여러 개여도 중첩하지 않습니다.
+    for (const bool bEnemy : {false, true})
+    {
+        float Banner = 0.f;
+        for (int32 Index = 0; Index < Passives.Num(); ++Index)
+        {
+            if (View.Units[Index].bEnemy == bEnemy) Banner = FMath::Max(Banner, Passives[Index].Amount("Banner"));
+        }
+        for (int32 Index = 0; Index < Passives.Num(); ++Index)
+        {
+            auto& Member = View.Units[Index];
+            if (Member.bEnemy != bEnemy || !IsValid(Member.Unit)) continue;
+            Passives[Index].Extra.SpeedBonus = Banner;
+            if (Banner > 0.f) Member.Speed = CombatStatusRules::ChilledSpeed(GetEquippedSpeed(Index), Member.Statuses, StatusTuning);
+        }
+    }
     for (int32 Index = 0; Index < Passives.Num(); ++Index)
     {
         auto& Unit = View.Units[Index];
@@ -228,6 +245,7 @@ void ACombatRoundCoordinator::HandleEquipmentImpact(int32 Index, int32 SourceInd
         // 무기의 지원 스킬은 그 무기의 고유 효과를 시전자나 대상 아군에게 더합니다.
         if (Uses(TEXT("Skill.Active.Heal")) && Offense.Has("Hymn")) Offense.BoltBonus = Offense.Amount("Hymn");
         if (Uses(TEXT("Skill.Active.Aegis")) && Offense.Has("Bastion")) Defense.WardSource = Source.UnitId;
+        if (HitSkill.EffectTags.HasTag(Skill_Effect_Shield) && Offense.Has("Mend")) Defense.Extra.MendSource = Source.UnitId;
         if (Uses(TEXT("Skill.Active.Cover")) && Index != SourceIndex)
         {
             Grant(Target, Offense.Amount("Gate"), true, Source.Unit);
@@ -247,6 +265,16 @@ void ACombatRoundCoordinator::HandleEquipmentImpact(int32 Index, int32 SourceInd
         const int32 Giver = FindUnitIndex(Defense.WardSource);
         Defense.WardSource = INDEX_NONE;
         if (Passives.IsValidIndex(Giver) && Passives[Giver].UseOnTarget("Bastion", Target.UnitId, SimulationTime)) Grant(Target, Passives[Giver].Amount("Bastion"), true, View.Units[Giver].Unit);
+    }
+    // A shield from a mender's support active heals its carrier when direct damage wears it out. A shield that already ran out by itself does not.
+    // 수선공의 지원 액티브가 준 보호막은 직접 피해로 모두 깎이면 그 대상을 회복시킵니다. 이미 저절로 사라진 보호막은 해당하지 않습니다.
+    if (Defense.Extra.MendSource != INDEX_NONE && Target.Unit->GetAttributeSet()->GetShield() <= 0.f)
+    {
+        const int32 Giver = FindUnitIndex(Defense.Extra.MendSource);
+        Defense.Extra.MendSource = INDEX_NONE;
+        if (Shield > 0.f && Target.Unit->IsUnitAlive()
+            && Passives.IsValidIndex(Giver)
+            && Passives[Giver].UseOnTarget("Mend", Target.UnitId, SimulationTime)) Grant(Target, Passives[Giver].Amount("Mend"), true, View.Units[Giver].Unit);
     }
     if (Target.HP < Health && Uses(TEXT("Skill.Active.Bolt"))
         && Offense.UseInCast("MendBolt"))

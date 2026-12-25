@@ -73,7 +73,7 @@ void ACombatRoundCoordinator::UpdateTownForms()
         UAbilitySystemComponent* Abilities = Unit->GetAbilitySystemComponent();
         Abilities->SetNumericAttributeBase(UAS_Unit::GetStrengthAttribute(), Attributes->GetStrength() + Rule.FormStrength);
         Abilities->SetNumericAttributeBase(UAS_Unit::GetSpeedAttribute(), Attributes->GetSpeed() + Rule.FormAgility);
-        Entry.Speed = CombatStatusRules::ChilledSpeed(Unit->GetCombatSpeed(), Entry.Statuses, StatusTuning);
+        Entry.Speed = CombatStatusRules::ChilledSpeed(GetEquippedSpeed(Index), Entry.Statuses, StatusTuning);
         Unit->SetTownForm(ETownForm::Beast, State.bHidden);
     }
     // Stealth ends for a team once no visible ally remains to draw attention.

@@ -143,6 +143,7 @@ namespace CombatItemPassives
                 const float Stacks = FMath::FloorToFloat(Now / Harden->Interval);
                 Reduction += FMath::Min(static_cast<float>(Harden->Limit), Stacks) * Harden->Amount;
             }
+            if (Defense->Extra.bShield && Defense->Has("Grip")) Reduction += GripReduction;
             if (Defender.ArmorWeakenedUntil > Now && Reduction > 0.f) Reduction = FMath::Max(0.f, Reduction - 0.15f);
         }
         // The attacker's armor ignore removes part of the remaining reduction and never turns it into extra damage.
@@ -222,7 +223,14 @@ namespace CombatItemPassives
             {
                 Damage += A.SpellBonus;
                 A.SpellBonus = 0.f;
+                if (A.Extra.bSwapCast) Damage += A.Amount("SpellSwap");
             }
+            // A projectile can land after its cast ended, so the walked distance of that cast is also kept.
+            // 투사체는 시전이 끝난 뒤에 맞을 수 있어 그 시전의 도보 거리도 따로 보관합니다.
+            if (bShot
+                && (A.Walked >= WalkShotCm
+                    || A.Extra.bWalkShot)) Damage += A.Amount("WalkShot");
+            if (A.Extra.bRuneBolt && Skill.EffectTags.HasTagExact(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Bolt")))) Damage += A.Amount("RuneBolt");
             if (bShot && A.Use("PoisonHit", Now)) Add(Skill, Status_Poisoned, A.Amount("PoisonHit"));
             if (bShot
                 && Distance > 400.f
@@ -285,6 +293,11 @@ namespace CombatItemPassives
                 if (Bleed) Damage += 8.f;
             }
             if (!Skill.EffectTags.HasTag(Skill_Shape_Area) && A.Has("Duel")) Damage *= 1.18f;
+            // A different melee active right after one that hit the same enemy.
+            // 같은 적에게 적중한 근접 액티브 바로 다음에 쓴 다른 근접 액티브입니다.
+            if (A.LastMelee == Defender.UnitId
+                && !A.Extra.LastMeleeSkill.IsNone()
+                && A.Extra.LastMeleeSkill != Skill.SkillId) Damage += A.Amount("Alternate");
             if (A.LastMelee == Defender.UnitId
                 && !A.Staggered.Contains(Defender.UnitId)
                 && A.Has("Stagger"))
@@ -459,14 +472,14 @@ namespace CombatItemPassives
             const float Share = CombatStatusRules::Has(Defender.Statuses, Status_Bleeding) ? BleedingLeechShare : Drink->Amount;
             const float Healed = FMath::Clamp(Lost * Share, 0.f, Life(Attacker) * CastLeechLifeShare - A.CastLeech);
             A.CastLeech += Healed;
-            Grant(Attacker, Healed, true, nullptr, true);
+            Leech(A, Attacker, Healed, Now);
         }
         const FRule* Sip = A.FindEquippedRule("Sip");
         if (Sip && Lost > 0.f
             && (Uses(TEXT("Skill.Active.Strike"))
                 || Uses(TEXT("Skill.Active.Twin")))
             && A.Wields("Sip", Skill)
-            && A.UseInCast("Sip")) Grant(Attacker, FMath::Min(SipLimit, FMath::FloorToFloat(Lost * Sip->Amount)), true, nullptr, true);
+            && A.UseInCast("Sip")) Leech(A, Attacker, FMath::Min(SipLimit, FMath::FloorToFloat(Lost * Sip->Amount)), Now);
         if (Uses(TEXT("Skill.Active.Twin"))
             && A.Contacts.FindRef(Defender.UnitId) == 2
             && A.UseInCast("CrossGuard")) Grant(Attacker, A.Amount("CrossGuard"));

@@ -28,6 +28,16 @@ namespace CombatItemPassives
     inline constexpr double ReturnSlowSeconds = 3.0;
     inline constexpr int32 ScrapCost = 3;
     inline constexpr int32 ScrapAmmo = 2;
+    // Fixed parts of armor and glove effects whose main amount comes from the passive table.
+    // 주 수치를 패시브 표에서 읽는 갑옷·장갑 효과의 고정 수치입니다.
+    inline constexpr float WalkShotCm = 200.f;
+    inline constexpr float PincerRangeCm = 200.f;
+    inline constexpr float ShareLimit = 40.f;
+    inline constexpr float SoloReduction = 0.15f;
+    inline constexpr float GripReduction = 0.05f;
+    inline constexpr float DuskLimit = 24.f;
+    inline constexpr double DuskSeconds = 5.0;
+    inline constexpr float ReductionPerStrength = 0.05f;
 
     struct FActivation
     {
@@ -75,6 +85,29 @@ namespace CombatItemPassives
         float HeavyPower = 0.f;
         FVector HeavyOrigin = FVector::ZeroVector;
         FVector HeavyDirection = FVector::ZeroVector;
+        // Actives granted by the equipped shield and by the equipped staff or spellbook.
+        // 장착한 방패가 준 액티브와 지팡이·마법서가 준 액티브입니다.
+        FGameplayTagContainer ShieldActives;
+        FGameplayTagContainer SpellActives;
+        bool bShield = false;
+        // The last melee active that landed, and the kind of the last spell cast.
+        // 마지막으로 적중한 근접 액티브와 마지막으로 쓴 주문의 종류입니다.
+        FName LastMeleeSkill;
+        bool bAfterAttackSpell = false;
+        bool bAfterSupportSpell = false;
+        // Conditions of the current cast, fixed when it begins or ends because its hits can land later.
+        // 적중이 나중에 일어날 수 있어 시전을 시작하거나 끝낼 때 정해 두는 이번 시전의 조건입니다.
+        bool bSwapCast = false;
+        bool bWalkShot = false;
+        bool bRuneBolt = false;
+        // The ally whose support active gave this unit its current shield.
+        // 지금 남은 보호막을 지원 액티브로 준 아군입니다.
+        int32 MendSource = INDEX_NONE;
+        float Shared = 0.f;
+        float DuskWard = 0.f;
+        double DuskUntil = 0.0;
+        float GainedStrength = 0.f;
+        float SpeedBonus = 0.f;
     };
 
     // One equipped item's data-defined hit effects. Cast records reset with each cast; the rest last for this combat.
@@ -213,6 +246,9 @@ namespace CombatItemPassives
         // Remember the hand of each passive so effects worded as "this weapon" can match the hitting hand.
         // ‘이 무기’로 적힌 효과가 적중한 손과 맞는지 보도록 패시브마다 든 손을 기억합니다.
         void EquipHands(const FGameplayTagContainer& ItemTags, FGameplayTag Slot);
+        // Remember which actives a shield or a casting weapon grants, for effects worded as "shield active" or "spell".
+        // ‘방패 액티브’나 ‘주문’으로 적힌 효과를 위해 방패와 주문 무기가 준 액티브를 기억합니다.
+        void EquipActives(const FGameplayTagContainer& ItemTags);
         bool Wields(FName Effect, const FCombatRoundSkill& Hit) const;
         // True the first time this cast asks for an equipped effect.
         // 착용한 효과를 이번 시전에서 처음 요청할 때만 참입니다.
@@ -238,6 +274,15 @@ namespace CombatItemPassives
     float Life(const FCombatRoundUnitView& Entry);
     float Fraction(const FCombatRoundUnitView& Entry);
     void Grant(FCombatRoundUnitView& Target, float Value, bool bHeal = false, AUnitBase* Source = nullptr, bool bLeech = false);
+    // Heal the unit from damage it dealt. Equipment can turn part of that healing into a short shield.
+    // 준 피해로 유닛을 회복시킵니다. 장비가 그 회복의 일부를 짧은 보호막으로 바꿀 수 있습니다.
+    void Leech(FState& State, FCombatRoundUnitView& Unit, float Value, double Now);
+    // Extra amount the caster's equipment adds to a heal or shield active.
+    // 시전자의 장비가 회복·보호막 액티브에 더하는 양입니다.
+    float SupportBonus(FState& Source, const FCombatRoundSkill& Skill, bool bSelf);
+    // An empowered bolt flies alone: no extra projectile, pierce, fork or chain.
+    // 강화된 마력탄은 추가 탄·관통·분열·연쇄 없이 한 발만 날아갑니다.
+    void FocusBolt(const FState& State, FCombatRoundSkill& Skill);
     void Add(TArray<FCombatStatusApplication>& Statuses, FGameplayTag Status, int32 Value);
     void Add(FCombatRoundSkill& Skill, FGameplayTag Status, int32 Value);
     void Remove(FCombatRoundUnitView& Target, FGameplayTag Status);

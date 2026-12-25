@@ -189,6 +189,10 @@ private:
     void ModifyEquipmentHit(int32 SourceIndex, int32 Index, FCombatRoundSkill& Skill, bool bPhysical);
     void RememberEquipmentHit(int32 SourceIndex, int32 Index, const FCombatRoundSkill& Skill, float HealthBefore, bool bDirect);
     void FinishAdditionalEquipment(int32 Index, const FCombatRoundSkill& Skill);
+    void ShareEquipmentDamage(int32 Index, AUnitBase* Source, float& Damage);
+    // Combat speed of the unit with the Agility its team's equipment lends for this combat.
+    // 같은 편 장비가 이번 전투 동안 빌려주는 민첩을 더한 유닛의 전투 속도입니다.
+    float GetEquippedSpeed(int32 Index) const;
     void HandleEquipmentImpact(int32 Index, int32 SourceIndex, FCombatRoundSkill& HitSkill, float Health, float Shield, bool bDirectDamage);
     bool PreventFatal(int32 Index, float& Amount);
     void HandleLethalDamage(const UAS_Unit* Attributes, float& Damage, int32 Index);

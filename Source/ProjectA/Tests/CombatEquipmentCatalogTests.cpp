@@ -503,7 +503,7 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("장착부터 사망까지 확인한 장비"), Items.Num(), 405);
     TestEqual(TEXT("실제 장착 시 액티브를 제공하는 장비"), WeaponCount, 86);
     TestEqual(TEXT("쌍수 전용을 포함해 적중한 무기 액티브"), Actives.Num(), 63);
-    TestEqual(TEXT("발동 제한을 확인한 패시브"), Passives.Num(), 222);
+    TestEqual(TEXT("발동 제한을 확인한 패시브"), Passives.Num(), 234);
 
     AUnitBase* Hero = Fixture.Spawn();
     if (!TestNotNull(TEXT("조합 검사 착용자"), Hero)) return false;
@@ -894,6 +894,73 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     SlowOnReturn(Round->Passives[0], Round->Passives[1], 5.0);
     TestEqual(TEXT("돌아오는 계절: 3초 감속"), Round->Passives[1].Extra.SlowedUntil, 8.0);
     TestEqual(TEXT("돌아오는 계절: 이동 속도 25% 감소"), Round->Passives[1].Extra.SlowFraction, 0.25f);
+
+    // Armor, glove and cloak effects that depend on allies, shields or the worn reduction.
+    // 아군·보호막·착용한 피해 감소에 따라 달라지는 갑옷·장갑·망토 효과입니다.
+    const FVector Rear = Friend->GetActorLocation();
+    Blade = Arm({TEXT("Armor_Chest_Blue_Str")}, Friend);
+    if (!Blade) return false;
+    Usual = Dealt(0, 1, Strike, 1.0);
+    Friend->SetActorLocation(Enemy->GetActorLocation() - FVector(150.f, 0.f, 0.f));
+    TestEqual(TEXT("용병의 사슬갑옷: 대상 2m 안에 다른 아군이 있으면 근접 첫 타 +5"), Dealt(0, 1, Strike, 2.0), Usual + 5.f, 0.01f);
+    Friend->SetActorLocation(Rear);
+    TestEqual(TEXT("용병의 사슬갑옷: 아군이 멀면 그대로"), Dealt(0, 1, Strike, 3.0), Usual, 0.01f);
+
+    Guard = Arm({TEXT("Shield_Blue")});
+    const FCombatRoundSkill* GuardHit = Guard ? Find(TEXT("Skill.Active.GuardHit")) : nullptr;
+    if (!GuardHit) return false;
+    Usual = Dealt(0, 1, *GuardHit, 1.0);
+    Guard = Arm({TEXT("Shield_Blue"), TEXT("Armor_Hands_Blue_StrHP")});
+    GuardHit = Guard ? Find(TEXT("Skill.Active.GuardHit")) : nullptr;
+    if (!GuardHit) return false;
+    TestEqual(TEXT("대장장이의 쇠장갑: 방패 공격 위력 +5"), Dealt(0, 1, *GuardHit, 1.0), Usual + 5.f, 0.01f);
+
+    Sage = Arm({TEXT("Common_Staff_Ward"), TEXT("Common_Body_Loom")}, Friend);
+    const FCombatRoundSkill* Ward = Sage ? Find(TEXT("Skill.Active.Ward")) : nullptr;
+    if (!Ward) return false;
+    // Returns the HP the ally lost to a strike that broke a fresh shield.
+    // 새로 받은 보호막을 깨뜨린 타격에 아군이 잃은 HP를 돌려줍니다.
+    const auto BreakWard = [&](double Time)
+    {
+        Friend->GetAttributeSet()->SetShield(0.f);
+        Impact(0, 2, *Ward, Time);
+        const float Before = LifeOf(Friend);
+        Impact(1, 2, Strike, Time + 0.5);
+        return Before - LifeOf(Friend);
+    };
+    Opening = BreakWard(1.0);
+    Usual = BreakWard(3.0);
+    TestEqual(TEXT("수선공의 예복: 보호막이 피해로 소진되면 HP 10 회복, 6초 안에는 한 번"), Usual - Opening, 10.f, 0.01f);
+    TestEqual(TEXT("수선공의 예복: 6초 뒤 다시 회복"), BreakWard(8.0), Opening, 0.01f);
+
+    Guard = Arm({TEXT("Common_Body_Sharing")}, Friend);
+    if (!Guard) return false;
+    Friend->GetAttributeSet()->SetShield(0.f);
+    Mark = LifeOf(Guard);
+    Opening = Dealt(1, 2, Strike, 1.0);
+    const float Taken = Mark - LifeOf(Guard);
+    FCombatRoundSkill Heavy = Strike;
+    Heavy.Power = 200.f;
+    Impact(1, 2, Heavy, 2.0);
+    TestEqual(TEXT("수호대장의 판금: 전투당 40까지만 분담"), Mark - LifeOf(Guard), 40.f, 0.01f);
+    Usual = Dealt(1, 2, Strike, 3.0);
+    TestEqual(TEXT("수호대장의 판금: 한도를 채우면 분담하지 않음"), Mark - LifeOf(Guard), 40.f, 0.01f);
+    TestEqual(TEXT("수호대장의 판금: 가장 가까운 아군의 직접 피해 25%를 대신 받음"), Taken, Usual * 0.25f, 0.01f);
+    TestEqual(TEXT("수호대장의 판금: 아군은 나머지만 받음"), Opening, Usual * 0.75f, 0.01f);
+    Usual = Dealt(1, 0, Strike, 4.0);
+    Guard = Arm({TEXT("Common_Body_Sharing")});
+    if (!Guard) return false;
+    TestEqual(TEXT("수호대장의 판금: 혼자 남으면 물리 피해 감소 +15%p"), Dealt(1, 0, Strike, 4.0), Usual * 0.85f, 0.01f);
+
+    Guard = Arm({TEXT("Accessory_Purple_Banner")}, Friend);
+    if (!Guard) return false;
+    TestEqual(TEXT("기수의 행군 망토: 착용자 민첩 +1"), Round->View.Units[0].Speed, Guard->GetCombatSpeed() + 1.f);
+    TestEqual(TEXT("기수의 행군 망토: 아군 민첩 +1"), Round->View.Units[2].Speed, Friend->GetCombatSpeed() + 1.f);
+    TestEqual(TEXT("기수의 행군 망토: 적에게는 적용하지 않음"), Round->Passives[1].Extra.SpeedBonus, 0.f);
+
+    Guard = Arm({TEXT("Trade_DwarfMine")});
+    if (!Guard) return false;
+    TestEqual(TEXT("룬 각인 갑옷: 물리 피해 감소 15%로 힘 3"), Round->Passives[0].Extra.GainedStrength, 3.f);
 
     // Options that reshape the weapon's own projectile are compared with a weapon that grants the same skill.
     // 무기 자신의 투사체를 바꾸는 옵션은 같은 스킬을 주는 다른 무기와 비교합니다.

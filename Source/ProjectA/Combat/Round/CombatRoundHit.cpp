@@ -75,6 +75,7 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         float StatBonus = Source->GetAttackStatBonus(StatTags);
         if (bEquipment && StatTags.HasTag(Passives[SourceIndex].Extra.BonusStat)) StatBonus += Passives[SourceIndex].Extra.StatBonus;
         if (bEquipment && StatTags.HasTag(ProjectACombatTags::Skill_Attack_Magic)) StatBonus += Passives[SourceIndex].GainedIntelligence;
+        if (bEquipment && StatTags.HasTag(ProjectACombatTags::Skill_Attack_Melee)) StatBonus += Passives[SourceIndex].Extra.GainedStrength;
         HitSkill.Power = (HitSkill.Power + StatBonus) * CombatSkillVariants::DamageScale(Skill, Entry);
         if (View.Units.IsValidIndex(SourceIndex) && View.Units[SourceIndex].bEnemy) HitSkill.Power *= EnemyAttack.DamageScale;
         RunWeaponActives::PrepareHit(View, Source, Entry, HitSkill);
@@ -108,9 +109,10 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
             ModifyEquipmentHit(SourceIndex, Index, HitSkill, bPhysical);
             CombatItemPassives::AdjustHit(A, D, View.Units[SourceIndex], Entry, HitSkill, SimulationTime, bPhysical);
         }
-        else if (HitSkill.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Heal))
+        else
         {
-            HitSkill.Power = CombatItemPassives::AdjustHealing(A, D, Entry, HitSkill.Power, SimulationTime);
+            if (HitSkill.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Heal)) HitSkill.Power = CombatItemPassives::AdjustHealing(A, D, Entry, HitSkill.Power, SimulationTime);
+            HitSkill.Power += CombatItemPassives::SupportBonus(A, HitSkill, SourceIndex == Index);
         }
     }
     if (bDirectDamage) HitSkill.Power = ScaleTownDamage(SourceIndex, Index, HitSkill.Power, &HitSkill);
@@ -122,7 +124,11 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
     {
         const CombatItemPassives::FState* Defense = bEquipment ? &Passives[Index] : nullptr;
         const float Ignored = bEquipment ? Passives[SourceIndex].ArmorIgnore : 0.f;
-        Reflected = CombatItemPassives::MitigatePhysicalHit(Target->CharacterEquipment->GetEquipment(), Defense, Entry, HitSkill, SimulationTime, Ignored, TownRules.IsValidIndex(Index) ? TownRules[Index].PhysicalReduction : 0.f);
+        // A guard captain with no living ally left to protect hardens instead.
+        // 지킬 아군이 남지 않은 수호대장은 대신 자신의 방어를 높입니다.
+        const bool bLastGuard = Defense && Defense->Has("Sharing") && FindAdjacentUnit(Index, MAX_flt) == INDEX_NONE;
+        const float Innate = (TownRules.IsValidIndex(Index) ? TownRules[Index].PhysicalReduction : 0.f) + (bLastGuard ? CombatItemPassives::SoloReduction : 0.f);
+        Reflected = CombatItemPassives::MitigatePhysicalHit(Target->CharacterEquipment->GetEquipment(), Defense, Entry, HitSkill, SimulationTime, Ignored, Innate);
     }
     if (bAutoBattle) CombatSkillVariants::BeforeHit(VariantStates, View, Source->UnitIndex, Index, HitSkill, SimulationTime);
     int32 Splash = INDEX_NONE;
@@ -139,6 +145,7 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
             HitSkill.Power *= 0.85f;
         }
     }
+    if (bEquipment && bDirectDamage) ShareEquipmentDamage(Index, Source, HitSkill.Power);
     if (bDirectDamage) PreventFatal(Index, HitSkill.Power);
     if (!CombatSkillExecution::ApplyEffect(Source, Target, HitSkill)) return;
     const float Burst = bEquipment && bDirectDamage ? CombatItemPassives::ResolveBoltBurst(Passives[SourceIndex], HitSkill) : 0.f;
@@ -180,7 +187,7 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
     if (bEquipment)
     {
         if (bDirectDamage && TownRules.IsValidIndex(SourceIndex)
-            && TownRules[SourceIndex].Leech > 0.f) CombatItemPassives::Grant(View.Units[SourceIndex], (HealthBefore - Entry.HP) * TownRules[SourceIndex].Leech, true, nullptr, true);
+            && TownRules[SourceIndex].Leech > 0.f) CombatItemPassives::Leech(Passives[SourceIndex], View.Units[SourceIndex], (HealthBefore - Entry.HP) * TownRules[SourceIndex].Leech, SimulationTime);
         HandleEquipmentImpact(Index, SourceIndex, HitSkill, HealthBefore, ShieldBefore, bDirectDamage);
         RememberEquipmentHit(SourceIndex, Index, HitSkill, HealthBefore, bDirectDamage);
     }
