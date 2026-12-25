@@ -558,7 +558,10 @@ bool FCombatCheckpointTerminalTest::RunTest(const FString& Parameters)
     Report.Units.SetNum(2);
     FCombatReportEvent Impact;
     Impact.Amount = 39.f;
-    Report.Record(1, 0, TEXT("강타"), ECombatReportKind::Damage, Impact);
+    Report.Units[1].MonsterId = TEXT("Slime");
+    Report.Record(1, 0, TEXT("강타"), ECombatReportKind::Damage, Impact, ECombatReportOrigin::BasicAttack, TEXT("Skill.Test.Strike"));
+    Report.RecordUse(1, TEXT("Skill.Test.Strike"), TEXT("강타"));
+    Report.Duration = 12.5;
     int32 Events = 0;
     Fixture.Run->OnRunStateChanged.AddLambda([&Events]() { ++Events; });
     FRunCheckpointStorage::FailNextWriteForTesting();
@@ -583,6 +586,13 @@ bool FCombatCheckpointTerminalTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("재시도 후 기록을 한 번만 저장한다"), Disk->CombatReport.Events.Num(), 1);
     if (!TestEqual(TEXT("저장된 기록의 유닛 수"), Disk->CombatReport.Units.Num(), 2)) return false;
     TestEqual(TEXT("저장된 피해량"), Disk->CombatReport.Totals()[0].Taken, 39.f);
+    // The analysis reads these after a restart, so the save must hold them.
+    // 다시 시작한 뒤에도 전투 분석이 읽는 값이므로 저장에 들어 있어야 합니다.
+    TestTrue(TEXT("저장된 누적 합계"), Disk->CombatReport.UnitTotals.Num() == 2 && Disk->CombatReport.UnitTotals[1].Dealt == 39.f);
+    TestTrue(TEXT("저장된 피해 출처"), Disk->CombatReport.Lines.Num() == 1 && Disk->CombatReport.Lines[0].Origin == ECombatReportOrigin::BasicAttack && Disk->CombatReport.Lines[0].MaxHit == 39.f);
+    TestTrue(TEXT("저장된 스킬 사용 횟수"), Disk->CombatReport.Uses.Num() == 1 && Disk->CombatReport.Uses[0].Count == 1);
+    TestEqual(TEXT("저장된 전투 시간"), Disk->CombatReport.Duration, 12.5);
+    TestEqual(TEXT("저장된 몬스터 종"), Disk->CombatReport.Units[1].MonsterId, FName(TEXT("Slime")));
     TestEqual(TEXT("Terminal result retains noncombat version two"), Disk->Version, 2);
     TestTrue(TEXT("Terminal file contains no resumable battle"), SameCheckpoint(Disk->CombatCheckpoint, FCombatCheckpointData()));
     TestEqual(TEXT("Terminal file contains final actual HP"), Disk->Party[0].CurrentHP, 61.0f);

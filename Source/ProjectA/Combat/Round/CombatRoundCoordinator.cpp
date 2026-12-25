@@ -21,6 +21,7 @@
 #include "Game/Run/RunSkillBalance.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunItemAiRules.h"
+#include "Game/Run/RunLevelDesign.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Unit/CharacterEquipmentComponent.h"
 #include "Game/GameModes/CombatDebugGameMode.h"
@@ -104,6 +105,8 @@ void ACombatRoundCoordinator::GetLifetimeReplicatedProps(TArray<FLifetimePropert
     DOREPLIFETIME(ACombatRoundCoordinator, bDebugAutoStopRequested);
     DOREPLIFETIME(ACombatRoundCoordinator, AutoBattleStartTime);
     DOREPLIFETIME(ACombatRoundCoordinator, Arena);
+    DOREPLIFETIME(ACombatRoundCoordinator, LiveUnits);
+    DOREPLIFETIME(ACombatRoundCoordinator, LiveTotals);
 }
 
 const FCombatRoundSkill* ACombatRoundCoordinator::FindSkill(FName SkillId, int32 UnitId) const
@@ -293,6 +296,7 @@ bool ACombatRoundCoordinator::InitializeFromCombat(ACombatManager* InManager, FT
     }
     if (!CombatSkillPresentation::Prepare(GetWorld(), Skills, PreparedSkillVisualAssets, OutError)) return false;
     CombatReport = FCombatReport();
+    PublishedReportEvents = INDEX_NONE;
     CombatReport.bAutoBattle = bAutoBattle;
     CombatReport.Units.Reserve(View.Units.Num());
     for (int32 Index = 0; Index < View.Units.Num(); ++Index) RegisterReportUnit(Index);
@@ -465,6 +469,7 @@ void ACombatRoundCoordinator::PublishState(bool bNotifyUnchanged)
     View.ElapsedSeconds = static_cast<float>(SimulationTime);
     View.PendingProjectiles = Projectiles.Num();
     View.PendingEffects = ActiveEffects.Num();
+    PublishLiveReport();
     // Push immediately only when gameplay-visible state changed; elapsed time alone follows the regular net frequency.
     // 게임에 보이는 상태가 바뀐 경우에만 즉시 전송하며 경과 시간만 바뀌면 일반 네트워크 주기를 따릅니다.
     uint32 Signature = HashCombine(GetTypeHash(View.CombatId), HashCombine(GetTypeHash(View.RoundNumber), GetTypeHash(View.PlanRevision)));
@@ -482,6 +487,16 @@ void ACombatRoundCoordinator::PublishState(bool bNotifyUnchanged)
         ForceNetUpdate();
     }
     if (bChanged || bNotifyUnchanged) OnRoundStateChanged.Broadcast();
+}
+
+void ACombatRoundCoordinator::PublishLiveReport()
+{
+    // Copy the running totals only after a new effect or unit was recorded, so an idle frame neither walks the report nor sends anything.
+    // 새 효과나 유닛이 기록된 뒤에만 누적 합계를 복사하여 변화 없는 프레임에는 기록을 순회하지도 전송하지도 않습니다.
+    if (PublishedReportEvents == CombatReport.TotalEvents && LiveUnits.Num() == CombatReport.Units.Num()) return;
+    PublishedReportEvents = CombatReport.TotalEvents;
+    LiveUnits = CombatReport.Units;
+    LiveTotals = CombatReport.Totals();
 }
 
 int32 ACombatRoundCoordinator::FindNearestEnemy(int32 SourceIndex, FName SkillId) const
@@ -965,6 +980,9 @@ void ACombatRoundCoordinator::PrepareActionRuntime(int32 Index)
     }
     Entry.ActionPhase = ECombatRoundActionPhase::Waiting;
     Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "M_5CD5934E", "시작 대기");
+    // Count one use of the skill as its action starts; hits are counted when they land.
+    // 행동을 시작할 때 스킬 사용 1회를 세며 적중은 실제로 맞을 때 셉니다.
+    if (Skill.Kind != ECombatRoundSkillKind::Wait) CombatReport.RecordUse(Index, Skill.SkillId, Skill.Name.ToString());
 }
 
 void ACombatRoundCoordinator::ResetAutoBattleRuntime()
@@ -1242,13 +1260,16 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
             const int32 Bleed = CombatStatusRules::GetValue(Entry.Statuses, ProjectACombatTags::Status_Bleeding);
             if (Bleed > 0)
             {
+                // Re-adding the reduced bleed keeps the unit that applied it for the combat report.
+                // 줄어든 출혈을 다시 걸 때 전투 기록에 쓰는 부여 유닛을 유지합니다.
+                const int32 BleedApplier = CombatStatusRules::GetApplier(Entry.Statuses, ProjectACombatTags::Status_Bleeding);
                 if (!bSustainBleed)
                 {
                     CombatStatusRules::Remove(Entry.Statuses, ProjectACombatTags::Status_Bleeding);
-                    CombatStatusRules::AddValueStatus(Entry.Statuses, ProjectACombatTags::Status_Bleeding, Bleed - 1, StatusTuning);
+                    CombatStatusRules::AddValueStatus(Entry.Statuses, ProjectACombatTags::Status_Bleeding, Bleed - 1, StatusTuning, BleedApplier);
                     CombatStatusRules::SyncOwnedTags(Entry.Unit, Entry.Statuses);
                 }
-                ApplyStatusDamage(Index, nullptr, ProjectACombatTags::Status_Bleeding, Bleed);
+                ApplyStatusDamage(Index, nullptr, ProjectACombatTags::Status_Bleeding, Bleed, nullptr, nullptr, ECombatReportOrigin::Status, BleedApplier);
                 if (!Entry.Unit->IsUnitAlive()) return;
             }
         }
@@ -1331,6 +1352,7 @@ void ACombatRoundCoordinator::Tick(float DeltaSeconds)
     {
         Accumulator -= RoundStep;
         SimulationTime += RoundStep;
+        CombatReport.Duration += RoundStep;
         AdvanceSimulation(RoundStep);
         ++Steps;
     }
@@ -1871,17 +1893,24 @@ void ACombatRoundCoordinator::RegisterReportUnit(int32 Index)
     Unit.bEnemy = Entry.bEnemy;
     Unit.Name = Entry.Unit->RuntimeCharacterName.ToString();
     if (Unit.Name.IsEmpty()) Unit.Name = FString::Printf(TEXT("%s %d"), Entry.bEnemy ? TEXT("적") : TEXT("아군"), Entry.UnitId);
+    // Only world PvE enemies are catalog monsters; PvP opponents stay individual characters.
+    // 월드 PvE 적만 목록의 몬스터이며 PvP 상대는 개별 캐릭터로 남깁니다.
+    if (Entry.bEnemy && IsValid(Arena) && Arena->UsesWorldPveEnemies()) Unit.MonsterId = RunLevelDesign::FindMonsterId(Entry.Unit->GetClass());
     Entry.Unit->GetAttributeSet()->OnCombatEffectResolved.BindUObject(this, &ACombatRoundCoordinator::RecordCombatEffect, Index);
 }
 
-void ACombatRoundCoordinator::RecordCombatEffect(int32 SourceId, const FText& Action, ECombatReportKind Kind, const FCombatReportEvent& Effect, int32 TargetIndex)
+void ACombatRoundCoordinator::RecordCombatEffect(int32 SourceId, const FText& Action, ECombatReportKind Kind, const FCombatReportEvent& Effect, const FCombatReportSource& Origin, int32 TargetIndex)
 {
     if (bCleaningUp || View.Phase != ECombatRoundPhase::Resolving) return;
     FCombatReportEvent Event = Effect;
     Event.Seconds = static_cast<float>(SimulationTime);
     Event.Round = View.RoundNumber;
     const TCHAR* Fallback = Kind == ECombatReportKind::Damage ? TEXT("공격") : Kind == ECombatReportKind::Heal ? TEXT("회복") : TEXT("보호막");
-    CombatReport.Record(FindUnitIndex(SourceId), TargetIndex, Action.IsEmpty() ? FString(Fallback) : Action.ToString(), Kind, Event);
+    // Secondary and delayed effects carry only their own effect tag, so the skill's definition decides whether it is a basic attack.
+    // 추가·지연 효과는 자신의 효과 태그만 넘기므로 기본 공격 여부는 스킬 정의의 태그로 판정합니다.
+    const FCombatRoundSkill* Skill = Origin.Origin == ECombatReportOrigin::Skill && !Origin.Id.IsNone() ? FindSkill(Origin.Id, SourceId) : nullptr;
+    const ECombatReportOrigin Recorded = Skill && UCombatEffectLibrary::IsBasicAction(Skill->EffectTags) ? ECombatReportOrigin::BasicAttack : Origin.Origin;
+    CombatReport.Record(FindUnitIndex(SourceId), TargetIndex, Action.IsEmpty() ? FString(Fallback) : Action.ToString(), Kind, Event, Recorded, Origin.Id);
 }
 
 void ACombatRoundCoordinator::RegisterRoundProjectile(ACombatRoundProjectile* Projectile, int32 Index, const FCombatRoundSkill& Skill)

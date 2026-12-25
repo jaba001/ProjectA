@@ -8,6 +8,7 @@
 #include "Components/ComboBoxString.h"
 #include "Components/HorizontalBox.h"
 #include "Components/Image.h"
+#include "Components/Overlay.h"
 #include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
 #include "Components/WidgetSwitcher.h"
@@ -34,6 +35,9 @@
 #include "Tests/AutomationEditorCommon.h"
 #include "TodoReviewWindowPlacement.h"
 #include "UiTextLayoutAudit.h"
+#include "UI/Combat/CombatAnalysisWidget.h"
+#include "UI/Combat/CombatMeterWidget.h"
+#include "UI/Combat/CombatStatPresentation.h"
 #include "UI/Gameplay/EncounterResultWidget.h"
 #include "UI/MainMenu/CharacterCreationWidget.h"
 #include "UI/MainMenu/EncyclopediaWidget.h"
@@ -316,6 +320,14 @@ namespace UiLayoutScreenshots
             Check(RunEncounterPIE::IsWidgetVisible(Result->GetWidgetFromName(bWon ? TEXT("Button_Continue") : TEXT("Button_MainMenu"))), TEXT("결과에 맞는 진행 버튼을 표시한다"));
             if (!Capture(World, Example.Shot)) return End();
             if (!Click(Result, TEXT("Button_ShowCombatLog")) || !Click(Result, TEXT("Button_CloseCombatLog"))) return End();
+            // The analysis opens from a defeat as well as a victory and names that combat's own outcome.
+            // 전투 분석은 승리뿐 아니라 패배 결과에서도 열리며 그 전투의 승패를 표시합니다.
+            if (!Click(Result, TEXT("Button_ShowAnalysis"))) return End();
+            const UOverlay* AnalysisHost = Cast<UOverlay>(Result->GetWidgetFromName(TEXT("AnalysisHost")));
+            UCombatAnalysisWidget* Analysis = AnalysisHost && AnalysisHost->GetChildrenCount() > 0 ? Cast<UCombatAnalysisWidget>(AnalysisHost->GetChildAt(0)) : nullptr;
+            const UTextBlock* Outcome = Analysis ? Cast<UTextBlock>(Analysis->GetWidgetFromName(TEXT("Text_Outcome"))) : nullptr;
+            Check(Outcome && Outcome->GetText().ToString() == FString(bWon ? TEXT("승리") : TEXT("패배")), TEXT("승리와 패배 결과 모두 전투 분석을 열어 그 전투의 승패를 표시한다"));
+            if (!Click(Analysis, TEXT("Button_CloseAnalysis"))) return End();
             Result->RefreshResult(View);
             Check(Score->GetText().EqualTo(FText::AsNumber(After)), TEXT("전투 기록을 닫아도 정산 점수가 유지된다"));
             View.Rating.bSettled = false;
@@ -395,12 +407,36 @@ namespace UiLayoutScreenshots
             {
                 if (bCapturedCombat)
                 {
-                    // Capture the running auto battle once its cooldown lists have changed from the opening state.
-                    // 시작 상태에서 쿨타임 목록이 바뀐 진행 중 자동 전투를 한 번 캡처합니다.
-                    if (!bCapturedAutoBattle && Warm(World, 120, 8.f))
+                    // Capture the running auto battle once several effects have landed, so even a short fight shows real numbers on the meter.
+                    // 짧은 전투에서도 미터에 실제 수치가 보이도록 효과가 몇 건 적중한 진행 중 자동 전투를 한 번 캡처합니다.
+                    const ACombatRoundCoordinator* Round = Controller->GetRoundCoordinator();
+                    if (!bMeterActive && Round && Round->GetCombatReport().TotalEvents >= 4)
+                    {
+                        bMeterActive = true;
+                        ResetWarm();
+                    }
+                    if (bMeterActive && !bCapturedAutoBattle && Warm(World, 30, 0.7f))
                     {
                         if (!Capture(World, TEXT("11_CombatAuto"))) return End();
                         bCapturedAutoBattle = true;
+                        // The live meter lists every ally from the server's running totals; then review the enemy side.
+                        // 실시간 미터가 서버 누적 합계로 아군 전원을 표시하는지 확인하고 이어서 적군 쪽을 검수합니다.
+                        UCombatMeterWidget* Meter = FindMeter(World);
+                        if (!Check(Meter && Round && RunEncounterPIE::IsWidgetVisible(Meter), TEXT("전투 중 미터가 표시된다"))) return End();
+                        TArray<CombatStats::FEntry> Allies;
+                        CombatStats::RankTeam(Round->GetLiveUnits(), Round->GetLiveTotals(), false, Meter->GetMetric(), Allies);
+                        if (!Check(!Meter->IsFolded() && Meter->GetVisibleRowCount() == FMath::Min(Allies.Num(), UCombatMeterWidget::MaxRows), TEXT("미터가 아군을 한 줄씩 표시한다"))) return End();
+                        if (!Click(Meter, TEXT("Button_Team"))) return End();
+                        ResetWarm();
+                        return false;
+                    }
+                    if (bCapturedAutoBattle && !bCapturedMeterEnemies && Warm(World, 30, 0.8f))
+                    {
+                        UCombatMeterWidget* Meter = FindMeter(World);
+                        if (!Check(Meter && Meter->ShowsEnemies(), TEXT("미터를 적군으로 전환한다"))) return End();
+                        if (!Capture(World, TEXT("11b_CombatMeterEnemies"))) return End();
+                        bCapturedMeterEnemies = true;
+                        if (!Click(Meter, TEXT("Button_Team"))) return End();
                     }
                     return false;
                 }
@@ -446,9 +482,13 @@ namespace UiLayoutScreenshots
                     ResetWarm();
                     bResultVisible = true;
                 }
-                if (!Warm(World, LogPage == 0 ? 30 : 6, LogPage == 0 ? 1.5f : 0.2f)) return false;
+                // Analysis pages wait for their bars to finish growing.
+                // 전투 분석 화면은 막대가 다 자랄 때까지 기다립니다.
+                const bool bAnalysis = LogPage >= 4;
+                if (!Warm(World, LogPage == 0 ? 30 : bAnalysis ? 45 : 6, LogPage == 0 ? 1.5f : bAnalysis ? 1.2f : 0.2f)) return false;
                 const FCombatReport& Report = Run->GetCombatReport();
                 if (!Check(!Report.Events.IsEmpty(), TEXT("실제 전투 효과가 결과에 남는다"))) return End();
+                if (bAnalysis) return ReviewAnalysis(World, Result, Report);
                 UScrollBox* Rows = Cast<UScrollBox>(Result->GetWidgetFromName(TEXT("CombatLogRows")));
                 if (!Check(Rows != nullptr, TEXT("전투 기록 목록이 있다"))) return End();
                 if (LogPage > 0)
@@ -476,11 +516,98 @@ namespace UiLayoutScreenshots
                 {
                     Check(!RunEncounterPIE::IsWidgetVisible(Rows) && RunEncounterPIE::IsWidgetVisible(Result->GetWidgetFromName(TEXT("Text_Result"))), TEXT("로그를 닫으면 결과로 돌아간다"));
                     Test->AddInfo(FString::Printf(TEXT("전투 기록 유닛 %d명, 집계 %d행, 효과 %d건"), Report.Units.Num(), Report.Lines.Num(), Report.TotalEvents));
-                    return End();
+                    // The meter read these totals during the fight; the saved result must hold the same numbers.
+                    // 전투 중 미터가 읽던 합계이며 저장된 결과도 같은 수치여야 합니다.
+                    const ACombatRoundCoordinator* Round = Controller->GetRoundCoordinator();
+                    if (Round && Round->GetLiveUnits().Num() == Report.Units.Num()) Check(SameTotals(Round->GetLiveTotals(), Report.Totals()), TEXT("전투 중 집계와 전투 후 합계가 일치한다"));
+                    else Test->AddInfo(TEXT("전투 조정자가 이미 정리되어 실시간 합계 비교를 건너뜁니다."));
+                    Check(SameTotals(Report.Totals(), Report.RebuildTotals()), TEXT("누적 합계와 집계 행 합계가 일치한다"));
+                    if (!Click(Result, TEXT("Button_ShowAnalysis"))) return End();
                 }
                 ResetWarm();
                 return false;
             }
+            return false;
+        }
+
+        static bool SameTotals(const TArray<FCombatReportTotals>& Left, const TArray<FCombatReportTotals>& Right)
+        {
+            if (Left.Num() != Right.Num()) return false;
+            for (int32 Index = 0; Index < Left.Num(); ++Index)
+            {
+                if (!FCombatReportTotals::StaticStruct()->CompareScriptStruct(&Left[Index], &Right[Index], 0)) return false;
+            }
+            return true;
+        }
+
+        static UCombatMeterWidget* FindMeter(UWorld* World)
+        {
+            TArray<UUserWidget*> Widgets;
+            UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Widgets, UCombatMeterWidget::StaticClass(), false);
+            return Widgets.IsEmpty() ? nullptr : Cast<UCombatMeterWidget>(Widgets[0]);
+        }
+
+        // Each page captures what the previous page set up, then sets up the next one.
+        // 각 단계는 앞 단계가 준비한 화면을 캡처하고 다음 화면을 준비합니다.
+        bool ReviewAnalysis(UWorld* World, UEncounterResultWidget* Result, const FCombatReport& Report)
+        {
+            UOverlay* Host = Cast<UOverlay>(Result->GetWidgetFromName(TEXT("AnalysisHost")));
+            UCombatAnalysisWidget* Analysis = Host && Host->GetChildrenCount() > 0 ? Cast<UCombatAnalysisWidget>(Host->GetChildAt(0)) : nullptr;
+            if (!Check(Analysis && RunEncounterPIE::IsWidgetVisible(Analysis), TEXT("전투 분석이 결과창에서 열린다"))) return End();
+            const TArray<FCombatReportTotals> Totals = Report.Totals();
+            TArray<CombatStats::FEntry> Allies;
+            TArray<CombatStats::FEntry> Enemies;
+            TArray<CombatStats::FGroup> Groups;
+            const int32 Page = LogPage++ - 4;
+            if (Page == 0)
+            {
+                CombatStats::RankTeam(Report.Units, Totals, false, ECombatStatMetric::Dealt, Allies);
+                CombatStats::RankTeam(Report.Units, Totals, true, ECombatStatMetric::Dealt, Enemies);
+                CombatStats::GroupSpecies(Report.Units, Enemies, Groups);
+                if (!Check(Analysis->GetShownRowCount(false) == Allies.Num() && Analysis->GetShownRowCount(true) == Groups.Num(), TEXT("아군은 캐릭터별, 적군은 종별로 표시한다"))) return End();
+                // A wipe that spends a life continues the Run like a victory, yet the analysis reports the combat as lost.
+                // 목숨을 쓰고 부활한 전멸은 Run이 승리처럼 이어지지만 전투 분석은 패배한 전투로 표시합니다.
+                const AGameplayGameState* State = World->GetGameState<AGameplayGameState>();
+                const UTextBlock* Outcome = Cast<UTextBlock>(Analysis->GetWidgetFromName(TEXT("Text_Outcome")));
+                const bool bLost = State && (State->GetViewState().bRevived || State->GetViewState().LastResult == ECombatResult::Defeat);
+                if (!Check(Outcome && Outcome->GetText().ToString() == FString(bLost ? TEXT("패배") : TEXT("승리")), TEXT("전투 분석이 전투 자체의 승패를 표시한다"))) return End();
+                if (!Capture(World, TEXT("16_Analysis"))) return End();
+                Analysis->SelectMetric(ECombatStatMetric::Taken);
+                CombatStats::RankTeam(Report.Units, Totals, true, ECombatStatMetric::Taken, Enemies);
+                CombatStats::GroupSpecies(Report.Units, Enemies, Groups);
+                const CombatStats::FGroup* Pack = Groups.FindByPredicate([](const CombatStats::FGroup& Group) { return Group.Members.Num() > 1; });
+                if (Pack)
+                {
+                    Analysis->ToggleSpecies(Pack->MonsterId);
+                    if (!Check(Analysis->GetShownRowCount(true) == Groups.Num() + Pack->Members.Num(), TEXT("종을 펼치면 개체별 기록이 나온다"))) return End();
+                }
+            }
+            else if (Page == 1)
+            {
+                if (!Capture(World, TEXT("17_AnalysisTaken"))) return End();
+                Analysis->SelectMetric(ECombatStatMetric::Dealt);
+                CombatStats::RankTeam(Report.Units, Totals, false, ECombatStatMetric::Dealt, Allies);
+                if (!Check(!Allies.IsEmpty(), TEXT("아군 기록이 있다"))) return End();
+                Analysis->OpenUnit(Allies[0].Unit);
+                if (!Check(Analysis->GetDetailUnit() == Allies[0].Unit && Analysis->GetShownEffectCount() > 0, TEXT("캐릭터를 열면 상세 분석이 나온다"))) return End();
+            }
+            else if (Page == 2)
+            {
+                if (!Capture(World, TEXT("18_AnalysisDetail"))) return End();
+                CombatStats::RankTeam(Report.Units, Totals, true, ECombatStatMetric::Dealt, Enemies);
+                if (!Check(!Enemies.IsEmpty(), TEXT("적군 기록이 있다"))) return End();
+                Analysis->OpenUnit(Enemies[0].Unit);
+            }
+            else
+            {
+                if (!Capture(World, TEXT("19_AnalysisEnemyDetail"))) return End();
+                if (!Click(Analysis, TEXT("Button_BackToSummary"))) return End();
+                Check(Analysis->GetDetailUnit() == INDEX_NONE, TEXT("상세에서 진영 비교로 돌아간다"));
+                if (!Click(Analysis, TEXT("Button_CloseAnalysis"))) return End();
+                Check(!RunEncounterPIE::IsWidgetVisible(Analysis) && RunEncounterPIE::IsWidgetVisible(Result->GetWidgetFromName(TEXT("Text_Result"))), TEXT("전투 분석을 닫으면 결과로 돌아간다"));
+                return End();
+            }
+            ResetWarm();
             return false;
         }
 
@@ -628,6 +755,8 @@ namespace UiLayoutScreenshots
         bool bCapturedMap = false;
         bool bCapturedCombat = false;
         bool bCapturedAutoBattle = false;
+        bool bMeterActive = false;
+        bool bCapturedMeterEnemies = false;
         bool bResultVisible = false;
         bool bCapturedCount = false;
         int32 LogPage = 0;

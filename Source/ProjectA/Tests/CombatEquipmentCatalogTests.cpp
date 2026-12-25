@@ -557,7 +557,7 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("정화 장갑을 장착하고 아군을 지원"), Fixture.Wear(Hero, {TEXT("Common_Hands_Cure")}) && Begin(Hero, Ally))) return false;
     int32 ShieldSource = INDEX_NONE;
     float ShieldAmount = 0.f;
-    Ally->GetAttributeSet()->OnCombatEffectResolved.BindLambda([&](int32 SourceId, const FText&, ECombatReportKind Kind, const FCombatReportEvent& Event)
+    Ally->GetAttributeSet()->OnCombatEffectResolved.BindLambda([&](int32 SourceId, const FText&, ECombatReportKind Kind, const FCombatReportEvent& Event, const FCombatReportSource&)
     {
         if (Kind != ECombatReportKind::Shield) return;
         ShieldSource = SourceId;

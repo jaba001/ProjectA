@@ -79,7 +79,8 @@ bool CombatStatusRules::IsValidEntry(const FCombatStatusEntry& Entry)
         && Entry.Status != Status_Stunned
         && Entry.Value >= 0
         && Entry.RemainingRounds >= 0
-        && Entry.RemainingRounds <= 100;
+        && Entry.RemainingRounds <= 100
+        && Entry.ApplierId >= MixedApplier;
 }
 
 int32 CombatStatusRules::CountAilments(const TArray<FCombatStatusEntry>& Entries)
@@ -138,16 +139,30 @@ void CombatStatusRules::Remove(TArray<FCombatStatusEntry>& Entries, const FGamep
     Entries.RemoveAll([&Status](const FCombatStatusEntry& Entry) { return Entry.Status == Status; });
 }
 
-void CombatStatusRules::AddValueStatus(TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status, int32 Value, const FTuning& Tuning)
+int32 CombatStatusRules::GetApplier(const TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status)
+{
+    const FCombatStatusEntry* Entry = Find(Entries, Status);
+    return Entry ? Entry->ApplierId : UnknownApplier;
+}
+
+void CombatStatusRules::AddValueStatus(TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status, int32 Value, const FTuning& Tuning, int32 ApplierId)
 {
     if (Value <= 0
         || !IsSupportedStatus(Status)
         || Status == Status_Stunned) return;
     FCombatStatusEntry* Entry = Find(Entries, Status);
+    const bool bFresh = !Entry || Entry->Value <= 0;
     if (!Entry)
     {
         Entry = &Entries.AddDefaulted_GetRef();
         Entry->Status = Status;
+    }
+    // A fresh status belongs to whoever applies it; adding to another unit's status leaves no single applier.
+    // 새로 걸린 상태는 건 유닛의 것이며 다른 유닛의 상태에 더하면 단일 부여자가 없어집니다.
+    if (ApplierId != KeepApplier)
+    {
+        if (bFresh) Entry->ApplierId = ApplierId;
+        else if (Entry->ApplierId != ApplierId) Entry->ApplierId = MixedApplier;
     }
     Entry->Value = SaturatingAdd(Entry->Value, Value);
     // Reapplying a duration status adds its value and refreshes the duration.
@@ -173,12 +188,12 @@ CombatStatusRules::FRoundEndDamageList CombatStatusRules::TickRoundEnd(TArray<FC
     FRoundEndDamageList Damage;
     if (FCombatStatusEntry* Burn = Find(Entries, Status_Burning); Burn && Burn->Value > 0)
     {
-        Damage.Add({Status_Burning, Burn->Value});
+        Damage.Add({Status_Burning, Burn->Value, Burn->ApplierId});
         Burn->Value = NextBurn(Burn->Value, Tuning.BurnDecay);
     }
     if (FCombatStatusEntry* Poison = Find(Entries, Status_Poisoned); Poison && Poison->Value > 0)
     {
-        Damage.Add({Status_Poisoned, Poison->Value});
+        Damage.Add({Status_Poisoned, Poison->Value, Poison->ApplierId});
         Poison->Value = FMath::Max(0, Poison->Value - 1);
     }
     Entries.RemoveAll([](const FCombatStatusEntry& Entry) { return (Entry.Status == Status_Burning || Entry.Status == Status_Poisoned) && Entry.Value <= 0; });

@@ -158,6 +158,8 @@
 				12
 			]
 		},
+		{ "name": "Button_ShowAnalysis", "type": "Button", "parent": "ContentBox", "bind": true, "horizontalAlignment": "Fill", "padding": [0, 12, 0, 0], "collapsed": true },
+		{ "name": "Text_ShowAnalysis", "type": "ProjectATextBlock", "parent": "Button_ShowAnalysis", "text": "전투 분석", "fontSize": 20, "padding": [24, 12, 24, 12] },
 		{ "name": "Button_ShowCombatLog", "type": "Button", "parent": "ContentBox", "bind": true, "horizontalAlignment": "Fill", "padding": [0, 12, 0, 0], "collapsed": true },
 		{ "name": "Text_ShowCombatLog", "type": "ProjectATextBlock", "parent": "Button_ShowCombatLog", "text": "전투 상세 기록", "fontSize": 20, "padding": [24, 12, 24, 12] },
 		{ "name": "CombatLogFit", "type": "ScaleBox", "parent": "RootOverlay", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "padding": [44, 138, 44, 42], "bind": true, "collapsed": true },
@@ -182,6 +184,7 @@
 		{ "name": "CombatLogHeader", "type": "VerticalBox", "parent": "CombatLogContent", "horizontalAlignment": "Fill", "padding": [0, 0, 16, 4], "bind": true },
 		{ "name": "CombatLogRows", "type": "ScrollBox", "parent": "CombatLogContent", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "bind": true, "sizeRule": "Fill" },
 		{ "name": "Text_LogNote", "type": "ProjectATextBlock", "parent": "CombatLogContent", "horizontalAlignment": "Left", "padding": [0, 16, 0, 0], "bind": true,
-			"fontSize": 18, "color": [0.64, 0.76, 0.7, 1] }
+			"fontSize": 18, "color": [0.64, 0.76, 0.7, 1] },
+		{ "name": "AnalysisHost", "type": "Overlay", "parent": "RootOverlay", "bind": true, "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "collapsed": true }
 	]
 }

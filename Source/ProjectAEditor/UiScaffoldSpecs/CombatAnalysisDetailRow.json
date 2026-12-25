@@ -1,0 +1,26 @@
+{
+	"nativeClass": "UCombatStatRowWidget",
+	"nativeHeaderPath": "Source/ProjectA/UI/Combat/CombatStatRowWidget.h",
+	"nativeSourcePath": "Source/ProjectA/UI/Combat/CombatStatRowWidget.cpp",
+	"blueprintName": "WBP_CombatAnalysisDetailRow",
+	"assetPath": "/Game/User_JeHoon/UI/Gameplay",
+	"parentClass": "UUserWidget",
+	"generateNativeSource": false,
+	"widgets": [
+		{ "name": "RowSize", "type": "SizeBox", "parent": "", "bind": true, "heightOverride": 62 },
+		{ "name": "RowContent", "type": "HorizontalBox", "parent": "RowSize", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "padding": [4, 4, 4, 4] },
+		{ "name": "Image_Icon", "type": "Image", "parent": "RowContent", "bind": true, "verticalAlignment": "Center", "brushSize": [40, 40] },
+		{ "name": "Info", "type": "VerticalBox", "parent": "RowContent", "sizeRule": "Fill", "horizontalAlignment": "Fill", "verticalAlignment": "Center", "padding": [12, 0, 0, 0] },
+		{ "name": "Labels", "type": "HorizontalBox", "parent": "Info", "horizontalAlignment": "Fill" },
+		{ "name": "Text_Name", "type": "ProjectATextBlock", "parent": "Labels", "bind": true, "sizeRule": "Fill", "horizontalAlignment": "Left", "text": "이름", "fontSize": 16 },
+		{ "name": "Text_Value", "type": "ProjectATextBlock", "parent": "Labels", "bind": true, "horizontalAlignment": "Right", "text": "0", "fontSize": 17, "padding": [8, 0, 0, 0] },
+		{ "name": "ShareSize", "type": "SizeBox", "parent": "Labels", "widthOverride": 68, "padding": [6, 0, 0, 0] },
+		{ "name": "Text_Share", "type": "ProjectATextBlock", "parent": "ShareSize", "bind": true, "horizontalAlignment": "Right", "text": "0%", "fontSize": 15 },
+		{ "name": "BarSize", "type": "SizeBox", "parent": "Info", "horizontalAlignment": "Fill", "heightOverride": 10, "padding": [0, 3, 0, 0] },
+		{ "name": "BarTrack", "type": "Border", "parent": "BarSize", "bind": true, "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "color": [0, 0.02, 0.03, 0.55] },
+		{ "name": "BarBox", "type": "HorizontalBox", "parent": "BarTrack", "padding": [0, 0, 0, 0] },
+		{ "name": "BarFill", "type": "Border", "parent": "BarBox", "bind": true, "sizeRule": "Fill", "fill": 0.5, "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "color": [1, 0.6, 0.24, 0.9] },
+		{ "name": "BarSpace", "type": "Spacer", "parent": "BarBox", "bind": true, "sizeRule": "Fill", "fill": 0.5, "horizontalAlignment": "Fill", "verticalAlignment": "Fill" },
+		{ "name": "Text_Detail", "type": "ProjectATextBlock", "parent": "Info", "bind": true, "horizontalAlignment": "Left", "text": "", "fontSize": 12, "padding": [0, 2, 0, 0], "collapsed": true }
+	]
+}

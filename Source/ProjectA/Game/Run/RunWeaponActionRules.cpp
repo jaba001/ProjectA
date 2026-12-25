@@ -94,7 +94,7 @@ namespace RunWeaponActionRules
         UClass* Class = UGE_Damage::StaticClass();
         if (Effect == ProjectACombatTags::Skill_Effect_Shield) Class = UGE_Shield::StaticClass();
         if (Effect == ProjectACombatTags::Skill_Effect_Heal) Class = UGE_Heal::StaticClass();
-        if (UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source, Target.Unit, Class, Power, FGameplayTagContainer(Effect), Skill.Name)) Target.HP = Target.Unit->GetAttributeSet()->GetHP();
+        if (UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source, Target.Unit, Class, Power, FGameplayTagContainer(Effect), Skill.Name, false, {ECombatReportOrigin::Skill, Skill.SkillId})) Target.HP = Target.Unit->GetAttributeSet()->GetHP();
     }
 
     void ApplyNearby(FCombatRoundView& View, FCombatRoundUnitView& Source, const FCombatRoundUnitView& Center, const FCombatRoundSkill& Skill, TArray<RunWeaponActives::FSpreadStatus>* Spread)
@@ -142,7 +142,7 @@ namespace RunWeaponActionRules
                 Spread->Add({Nearby[Index], Added});
                 continue;
             }
-            CombatStatusRules::AddValueStatus(Other.Statuses, Added.Status, Added.Value, Tuning);
+            CombatStatusRules::AddValueStatus(Other.Statuses, Added.Status, Added.Value, Tuning, Source.UnitId);
             CombatStatusRules::SyncOwnedTags(Other.Unit, Other.Statuses);
         }
     }

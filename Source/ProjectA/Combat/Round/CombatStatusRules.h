@@ -28,12 +28,21 @@ namespace CombatStatusRules
         static FTuning FromSettings();
     };
 
+    // Who applied a status, kept for the combat report only. A status stacked by several units is Mixed and credits nobody until that policy is decided.
+    // 상태를 건 유닛이며 전투 기록에만 씁니다. 여러 유닛이 중첩한 상태는 Mixed이고 귀속 정책이 정해질 때까지 누구에게도 귀속하지 않습니다.
+    inline constexpr int32 UnknownApplier = INDEX_NONE;
+    inline constexpr int32 MixedApplier = -2;
+    // Argument only: add to the status without changing who applied it.
+    // 인자 전용: 건 유닛을 바꾸지 않고 상태 수치만 더합니다.
+    inline constexpr int32 KeepApplier = -3;
+
     // Damage produced by one round-end tick for a single unit, in application order.
     // 한 유닛의 라운드 종료 처리에서 적용 순서대로 발생한 피해입니다.
     struct PROJECTA_API FRoundEndDamage
     {
         FGameplayTag Status;
         int32 Amount = 0;
+        int32 ApplierId = UnknownApplier;
     };
 
     PROJECTA_API TConstArrayView<FGameplayTag> SupportedStatuses();
@@ -51,7 +60,11 @@ namespace CombatStatusRules
     PROJECTA_API bool Has(const TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status);
     PROJECTA_API void Remove(TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status);
 
-    PROJECTA_API void AddValueStatus(TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status, int32 Value, const FTuning& Tuning);
+    PROJECTA_API int32 GetApplier(const TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status);
+
+    // ApplierId is the round unit id adding the status; a second, different applier turns the entry Mixed.
+    // ApplierId는 상태를 더하는 유닛의 라운드 유닛 ID이며 다른 유닛이 더하면 항목이 Mixed가 됩니다.
+    PROJECTA_API void AddValueStatus(TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status, int32 Value, const FTuning& Tuning, int32 ApplierId = KeepApplier);
 
     PROJECTA_API int32 NextBurn(int32 Burn, ECombatBurnDecay Decay);
 

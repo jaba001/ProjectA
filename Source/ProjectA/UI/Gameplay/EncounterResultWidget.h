@@ -8,6 +8,7 @@
 
 class UButton;
 class UBorder;
+class UCombatAnalysisWidget;
 class UDemonicComboBoxString;
 class UHorizontalBox;
 class UOverlay;
@@ -197,10 +198,31 @@ private:
     UFUNCTION()
     void ShowLogEvents();
 
+    // The analysis layout is authored in WBP_CombatAnalysisWidget and created the first time it is opened.
+    // 전투 분석 배치는 WBP_CombatAnalysisWidget에서 만들며 처음 열 때 생성합니다.
+    void InitializeAnalysis();
+    void CloseAnalysis();
+
+    UFUNCTION()
+    void OpenAnalysis();
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UButton> Button_ShowAnalysis;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UOverlay> AnalysisHost;
+
+    UPROPERTY(Transient)
+    TSubclassOf<UCombatAnalysisWidget> AnalysisClass;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UCombatAnalysisWidget> Analysis;
+
     bool bContinueAllowed = true;
     bool bRewardsComplete = true;
     bool bRewardSelectionAllowed = false;
     ECombatResult DisplayedResult = ECombatResult::None;
+    ECombatResult CombatOutcome = ECombatResult::None;
     FGuid RewardCharacterId;
     FName RewardNodeId;
     TArray<FName> RewardChoiceIds;

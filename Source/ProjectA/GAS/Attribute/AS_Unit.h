@@ -7,6 +7,7 @@
 
 enum class ECombatReportKind : uint8;
 struct FCombatReportEvent;
+struct FCombatReportSource;
 
 #define ATTRIBUTE_ACCESSORS(ClassName, PropertyName) \
 GAMEPLAYATTRIBUTE_PROPERTY_GETTER(ClassName, PropertyName) \
@@ -29,7 +30,7 @@ public:
     DECLARE_DELEGATE_TwoParams(FOnLethalDamage, const UAS_Unit*, float&);
     FOnLethalDamage OnLethalDamage;
 
-    DECLARE_DELEGATE_FourParams(FOnCombatEffectResolved, int32, const FText&, ECombatReportKind, const FCombatReportEvent&);
+    DECLARE_DELEGATE_FiveParams(FOnCombatEffectResolved, int32, const FText&, ECombatReportKind, const FCombatReportEvent&, const FCombatReportSource&);
     FOnCombatEffectResolved OnCombatEffectResolved;
 
     // Current hit points.

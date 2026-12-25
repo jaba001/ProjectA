@@ -317,7 +317,7 @@ void CombatSkillExecution::ApplyHotSpringDamage(AUnitBase* Source, AUnitBase* Ta
     // 별도 화염 효과로 무기의 기존 속성을 보존하고 직격이나 화상을 다시 발동하지 않습니다.
     static const FGameplayTagContainer Tags = FGameplayTagContainer::CreateFromArray(TArray<FGameplayTag>{Skill_Effect_Damage, Skill_Element_Fire, Buff_HotSpring});
     const float Damage = static_cast<float>(Stacks) * RunTownServices::FireDamagePerStack * RunTownEffects::Combine(Target->GetTownEffects()).FireScale;
-    UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source, Target, UGE_Damage::StaticClass(), Damage, Tags, FText::FromString(TEXT("온천의 열기")));
+    UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source, Target, UGE_Damage::StaticClass(), Damage, Tags, FText::FromString(TEXT("온천의 열기")), false, {ECombatReportOrigin::Passive});
 }
 
 bool CombatSkillExecution::ApplyEffect(AUnitBase* Source, AUnitBase* Target, const FCombatRoundSkill& Skill)
@@ -333,7 +333,7 @@ bool CombatSkillExecution::ApplyEffect(AUnitBase* Source, AUnitBase* Target, con
         else if (Skill.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Shield)) EffectClass = UGE_Shield::StaticClass();
         else EffectClass = UGE_Damage::StaticClass();
     }
-    return UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source, Target, EffectClass, Skill.Power, Skill.EffectTags, Skill.Name);
+    return UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source, Target, EffectClass, Skill.Power, Skill.EffectTags, Skill.Name, false, {ECombatReportOrigin::Skill, Skill.SkillId});
 }
 
 CombatSkillExecution::FReleaseResult CombatSkillExecution::Release(const FReleaseContext& Context, const TArray<FCombatRoundUnitView>& Units, const FCombatRoundSkill& Skill, TFunctionRef<void(AUnitBase*)> OnHit, TFunctionRef<void(ACombatRoundProjectile*)> RegisterProjectile, TFunction<void(ACombatSkillEffectActor*)> RegisterEffect)

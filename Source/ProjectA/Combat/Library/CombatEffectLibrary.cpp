@@ -15,7 +15,7 @@ bool UCombatEffectLibrary::ApplyDamageToUnit(AUnitBase* SourceUnit, AUnitBase* T
 }
 
 bool UCombatEffectLibrary::ApplyTaggedEffectToUnit(AUnitBase* SourceUnit, AUnitBase* TargetUnit, TSubclassOf<UGameplayEffect> EffectClass, float Power,
-    const FGameplayTagContainer& AssetTags, const FText& Action, bool bUnattributed)
+    const FGameplayTagContainer& AssetTags, const FText& Action, bool bUnattributed, const FCombatReportSource& Report)
 {
     if (!IsValid(SourceUnit) || !IsValid(TargetUnit) || !SourceUnit->HasAuthority() || !TargetUnit->HasAuthority() || SourceUnit->GetWorld() != TargetUnit->GetWorld() || !FMath::IsFinite(Power) || Power < 0.0f)
     {
@@ -112,9 +112,22 @@ bool UCombatEffectLibrary::ApplyTaggedEffectToUnit(AUnitBase* SourceUnit, AUnitB
             Event.Absorbed = FMath::Max(0.f, BeforeShield - Attributes->GetShield());
             Event.bKill = BeforeHP > 0.f && Attributes->GetHP() <= 0.f;
         }
-        Attributes->OnCombatEffectResolved.ExecuteIfBound(bUnattributed ? INDEX_NONE : SourceUnit->UnitIndex, Action, Kind, Event);
+        // Sudden-death exhaustion is environment damage whoever applied it, and a basic action is the unit's basic attack.
+        // 서든데스 탈진은 누가 적용하든 환경 피해이며 기본기는 유닛의 기본 공격입니다.
+        FCombatReportSource Origin = Report;
+        if (EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Damage_Exhaustion)) Origin.Origin = ECombatReportOrigin::Environment;
+        else if (Origin.Origin == ECombatReportOrigin::Skill && IsBasicAction(EffectTags)) Origin.Origin = ECombatReportOrigin::BasicAttack;
+        // A credited unit takes the record without becoming the GAS instigator, so combat results stay the same.
+        // 귀속 유닛은 GAS 원인자가 되지 않고 기록만 가져가므로 전투 결과는 그대로입니다.
+        const int32 SourceId = Origin.CreditUnitId != INDEX_NONE ? Origin.CreditUnitId : bUnattributed ? INDEX_NONE : SourceUnit->UnitIndex;
+        Attributes->OnCombatEffectResolved.ExecuteIfBound(SourceId, Action, Kind, Event, Origin);
     }
     return true;
+}
+
+bool UCombatEffectLibrary::IsBasicAction(const FGameplayTagContainer& SkillTags)
+{
+    return SkillTags.HasTag(ProjectACombatTags::Skill_AI_Fallback) || SkillTags.HasTag(ProjectACombatTags::Skill_Repeatable);
 }
 
 bool UCombatEffectLibrary::ClearRoundShield(AUnitBase* Unit)

@@ -108,6 +108,10 @@ namespace CombatSkillVariants
         float Power = 0.f;
         FGameplayTag Effect;
         FText Action;
+
+        // Skill that queued this hit, so the combat report counts it under that skill.
+        // 이 지연 효과를 예약한 스킬이며 전투 기록이 그 스킬로 집계하게 합니다.
+        FName SkillId;
     };
 
     struct FState

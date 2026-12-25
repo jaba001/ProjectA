@@ -2,12 +2,15 @@
 #include "UI/Theme/DemonicUITheme.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
+#include "Components/Overlay.h"
 #include "Components/ScaleBox.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "ProjectA.h"
+#include "UI/Combat/CombatAnalysisWidget.h"
+#include "UI/Combat/CombatStatPresentation.h"
 
 namespace
 {
@@ -36,18 +39,9 @@ namespace
     FLogCell Participant(const FCombatReport& Report, int32 Index)
     {
         if (!Report.Units.IsValidIndex(Index)) return {TEXT("상태 효과"), LogMuted};
-        const FCombatReportUnit& Unit = Report.Units[Index];
-        FString Name = Unit.Name;
-        int32 Ordinal = 0;
-        int32 Matches = 0;
-        for (int32 Other = 0; Other < Report.Units.Num(); ++Other)
-        {
-            if (Report.Units[Other].Name != Unit.Name) continue;
-            ++Matches;
-            if (Index == Other) Ordinal = Matches;
-        }
-        if (Matches > 1) Name += FString::Printf(TEXT(" %d"), Ordinal);
-        return {Name, Unit.bEnemy ? LogCoral : LogJade};
+        // The log, the meter and the analysis name every unit by the same rule.
+        // 상세 기록·전투 미터·전투 분석이 같은 규칙으로 유닛 이름을 붙입니다.
+        return {CombatStats::UnitName(Report.Units, Index), Report.Units[Index].bEnemy ? LogCoral : LogJade};
     }
 
     void FillReportRow(UUserWidget& Row, const TArray<FLogCell>& Cells, bool bHeader, int32 Index)
@@ -105,15 +99,24 @@ void UEncounterResultWidget::NativeOnDeactivated()
     RatingStartedAt = -1.0;
     DisplayedRating = INDEX_NONE;
     if (CombatLogFit && CombatLogFit->IsVisible()) CloseCombatLog();
+    if (Analysis && AnalysisHost->IsVisible()) CloseAnalysis();
     Super::NativeOnDeactivated();
 }
 
 FReply UEncounterResultWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
-    if (CombatLogFit && CombatLogFit->IsVisible()
-        && (InKeyEvent.GetKey() == EKeys::Escape || InKeyEvent.GetKey() == EKeys::Gamepad_FaceButton_Right))
+    const bool bBack = InKeyEvent.GetKey() == EKeys::Escape || InKeyEvent.GetKey() == EKeys::Gamepad_FaceButton_Right;
+    if (bBack && CombatLogFit && CombatLogFit->IsVisible())
     {
         CloseCombatLog();
+        return FReply::Handled();
+    }
+    if (bBack && Analysis && AnalysisHost->IsVisible())
+    {
+        // Back leaves the unit breakdown first and the analysis second.
+        // 뒤로 가기는 먼저 유닛 상세를 닫고 그다음 전투 분석을 닫습니다.
+        if (Analysis->StepBack()) Analysis->FocusClose();
+        else CloseAnalysis();
         return FReply::Handled();
     }
     return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);

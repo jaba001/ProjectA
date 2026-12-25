@@ -87,6 +87,10 @@ public:
     // Every unit uses ready skills on cooldown without human planning.
     // 모든 유닛이 인간 계획 없이 준비된 스킬을 쿨타임마다 사용합니다.
     const FCombatReport& GetCombatReport() const { return CombatReport; }
+    // Report units and their running totals, replicated so every participant's live meter reads the server's own aggregation.
+    // 전투 기록의 유닛과 누적 합계이며 모든 참가자의 실시간 미터가 서버 집계를 그대로 읽도록 복제합니다.
+    const TArray<FCombatReportUnit>& GetLiveUnits() const { return LiveUnits; }
+    const TArray<FCombatReportTotals>& GetLiveTotals() const { return LiveTotals; }
     bool IsAutoBattle() const { return bAutoBattle; }
     // DebugCombat toggle: start from planning; stop lets current actions finish, then reopens planning.
     // DebugCombat 토글: 계획 단계에서 시작하고, 정지는 진행 중 행동을 마친 뒤 계획 단계를 다시 엽니다.
@@ -112,6 +116,7 @@ private:
     friend class FCombatEquippedCatalogTest;
     friend class FCombatSkillHasteChargeTest;
     friend class FCombatSkillHasteCastTest;
+    friend class FCombatStatisticsAttributionTest;
 #endif
     struct FActionRuntime
     {
@@ -166,7 +171,18 @@ private:
     void ScheduleAutoBattleIntro();
     FCombatReport CombatReport;
     void RegisterReportUnit(int32 Index);
-    void RecordCombatEffect(int32 SourceId, const FText& Action, ECombatReportKind Kind, const FCombatReportEvent& Effect, int32 TargetIndex);
+    void RecordCombatEffect(int32 SourceId, const FText& Action, ECombatReportKind Kind, const FCombatReportEvent& Effect, const FCombatReportSource& Origin, int32 TargetIndex);
+
+    UPROPERTY(Replicated)
+    TArray<FCombatReportUnit> LiveUnits;
+
+    UPROPERTY(Replicated)
+    TArray<FCombatReportTotals> LiveTotals;
+
+    // Number of recorded effects the replicated totals already contain; they are copied again only after it changes.
+    // 복제한 합계에 이미 반영된 효과 수이며 이 값이 바뀐 뒤에만 합계를 다시 복사합니다.
+    int32 PublishedReportEvents = INDEX_NONE;
+    void PublishLiveReport();
 
     // One unit's skill charge: every skill of the unit reads the same gathered value against its own gauge.
     // 유닛 하나의 스킬 충전이며 유닛의 모든 스킬이 같은 누적값을 자기 게이지와 비교합니다.
@@ -341,7 +357,9 @@ private:
     // 방어도는 일반 직접 적중과 반사·충격파 같은 간접 일반 피해에 적용합니다.
     float MitigateNormalHit(int32 Index, FCombatRoundSkill& Hit, float Ignored);
     float ScaleNormalDamage(int32 Index, float Power);
-    void ApplyStatusDamage(int32 Index, AUnitBase* Source, const FGameplayTag& Status, float Amount, const TCHAR* Action = nullptr, TArray<int32>* DeferredDeaths = nullptr);
+    // Origin and CreditUnitId only describe the damage for the combat report: a status tag is always filed as that status, and a sourceless tick is credited to CreditUnitId when it is a unit id.
+    // Origin과 CreditUnitId는 전투 기록용 설명입니다. 상태 태그는 항상 해당 상태로 분류하며 원인자 없는 지속 피해는 CreditUnitId가 유닛 ID일 때 그 유닛에게 귀속합니다.
+    void ApplyStatusDamage(int32 Index, AUnitBase* Source, const FGameplayTag& Status, float Amount, const TCHAR* Action = nullptr, TArray<int32>* DeferredDeaths = nullptr, ECombatReportOrigin Origin = ECombatReportOrigin::Passive, int32 CreditUnitId = INDEX_NONE);
     void ResolveStatusDeath(int32 Index);
     void ApplyRoundEndStatuses();
     void ClearStatuses(int32 Index);

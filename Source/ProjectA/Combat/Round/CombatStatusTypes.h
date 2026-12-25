@@ -58,4 +58,9 @@ struct PROJECTA_API FCombatStatusEntry
     // 파쇄 후 남은 냉각은 새 냉각이 걸리기 전까지 표식을 다시 만들지 않습니다.
     UPROPERTY(SaveGame)
     bool bShatterSpent = false;
+
+    // Round unit id of the only unit that applied this status, or CombatStatusRules::UnknownApplier / MixedApplier. Only the combat report reads it.
+    // 이 상태를 건 유일한 유닛의 라운드 유닛 ID이거나 CombatStatusRules::UnknownApplier·MixedApplier이며 전투 기록만 읽습니다.
+    UPROPERTY(SaveGame)
+    int32 ApplierId = INDEX_NONE;
 };

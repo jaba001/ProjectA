@@ -1,0 +1,33 @@
+{
+	"nativeClass": "UCombatMeterWidget",
+	"nativeHeaderPath": "Source/ProjectA/UI/Combat/CombatMeterWidget.h",
+	"nativeSourcePath": "Source/ProjectA/UI/Combat/CombatMeterWidget.cpp",
+	"blueprintName": "WBP_CombatMeterWidget",
+	"assetPath": "/Game/User_JeHoon/UI/Gameplay",
+	"parentClass": "UUserWidget",
+	"generateNativeSource": false,
+	"widgets": [
+		{ "name": "MeterSize", "type": "SizeBox", "parent": "", "widthOverride": 340 },
+		{ "name": "MeterPanel", "type": "Border", "parent": "MeterSize", "bind": true, "horizontalAlignment": "Fill", "verticalAlignment": "Fill" },
+		{ "name": "MeterContent", "type": "VerticalBox", "parent": "MeterPanel", "padding": [10, 8, 10, 8] },
+		{ "name": "HeaderRow", "type": "HorizontalBox", "parent": "MeterContent", "horizontalAlignment": "Fill" },
+		{ "name": "Button_Previous", "type": "Button", "parent": "HeaderRow", "bind": true },
+		{ "name": "Image_Previous", "type": "Image", "parent": "Button_Previous", "brushSize": [24, 24], "texture": "/Game/DemonicUI/Red_buttons/Button_tiny_arrowleft.Button_tiny_arrowleft" },
+		{ "name": "MetricBox", "type": "HorizontalBox", "parent": "HeaderRow", "sizeRule": "Fill", "horizontalAlignment": "Center" },
+		{ "name": "Image_Metric", "type": "Image", "parent": "MetricBox", "bind": true, "brushSize": [18, 18] },
+		{ "name": "Text_Metric", "type": "ProjectATextBlock", "parent": "MetricBox", "bind": true, "text": "가한 피해", "fontSize": 15, "padding": [6, 0, 0, 0] },
+		{ "name": "Button_Next", "type": "Button", "parent": "HeaderRow", "bind": true },
+		{ "name": "Image_Next", "type": "Image", "parent": "Button_Next", "brushSize": [24, 24], "texture": "/Game/DemonicUI/Red_buttons/Button_tiny_arrowright.Button_tiny_arrowright" },
+		{ "name": "Button_Team", "type": "Button", "parent": "HeaderRow", "bind": true, "padding": [8, 0, 0, 0] },
+		{ "name": "Text_Team", "type": "ProjectATextBlock", "parent": "Button_Team", "bind": true, "text": "아군", "fontSize": 12, "padding": [10, 3, 10, 3] },
+		{ "name": "Button_Fold", "type": "Button", "parent": "HeaderRow", "bind": true, "padding": [4, 0, 0, 0] },
+		{ "name": "Text_Fold", "type": "ProjectATextBlock", "parent": "Button_Fold", "bind": true, "text": "접기", "fontSize": 12, "padding": [10, 3, 10, 3] },
+		{ "name": "MeterBody", "type": "VerticalBox", "parent": "MeterContent", "bind": true, "horizontalAlignment": "Fill", "padding": [0, 6, 0, 0] },
+		{ "name": "RowsSize", "type": "SizeBox", "parent": "MeterBody", "bind": true, "horizontalAlignment": "Fill", "heightOverride": 36 },
+		{ "name": "RowsHost", "type": "Overlay", "parent": "RowsSize", "bind": true, "horizontalAlignment": "Fill", "verticalAlignment": "Fill" },
+		{ "name": "TotalRule", "type": "Image", "parent": "MeterBody", "horizontalAlignment": "Fill", "brushSize": [1, 1], "color": [0.65, 0.39, 0.11, 0.8], "padding": [0, 6, 0, 4] },
+		{ "name": "TotalRow", "type": "HorizontalBox", "parent": "MeterBody", "horizontalAlignment": "Fill" },
+		{ "name": "Text_TotalLabel", "type": "ProjectATextBlock", "parent": "TotalRow", "bind": true, "sizeRule": "Fill", "horizontalAlignment": "Left", "text": "파티 합계", "fontSize": 13 },
+		{ "name": "Text_Total", "type": "ProjectATextBlock", "parent": "TotalRow", "bind": true, "horizontalAlignment": "Right", "text": "0", "fontSize": 15 }
+	]
+}

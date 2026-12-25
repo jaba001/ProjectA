@@ -13,6 +13,10 @@ struct FTargetRunGroup;
 namespace RunLevelDesign
 {
     PROJECTA_API bool LoadMonsterCatalog(TArray<FRunMonsterDefinition>& OutCatalog);
+
+    // Monster id of a catalog unit class, or None for a class the catalog does not list. The catalog is read once per process.
+    // 목록에 있는 유닛 클래스의 몬스터 ID이며 목록에 없는 클래스는 None입니다. 목록은 프로세스마다 한 번만 읽습니다.
+    PROJECTA_API FName FindMonsterId(const UClass* UnitClass);
     PROJECTA_API bool Load(FRunTargetState& State, int32 PartySize, FText& OutError);
     PROJECTA_API bool LoadFromStrings(FString Stats, FString Weights, FString Levels, int32 Seed, int32 PartySize, FRunTargetState& State, FText& OutError);
 

@@ -218,7 +218,15 @@ bool ACombatRoundCoordinator::RestorePlanningCheckpoint(const FCombatCheckpointD
         Actions[Index].OriginalLocation = Unit->GetActorLocation();
         Unit->ForceNetUpdate();
     }
-    if (Checkpoint.Report.Units.Num() == View.Units.Num()) CombatReport = Checkpoint.Report;
+    if (Checkpoint.Report.Units.Num() == View.Units.Num())
+    {
+        // Keep the identities registered from the live units, which a checkpoint saved before they existed does not hold.
+        // 현재 유닛으로 등록한 식별 정보를 유지하며 그 정보가 생기기 전에 저장한 체크포인트에는 없습니다.
+        const TArray<FCombatReportUnit> Registered = MoveTemp(CombatReport.Units);
+        CombatReport = Checkpoint.Report;
+        for (int32 Index = 0; Index < Registered.Num(); ++Index) CombatReport.Units[Index].MonsterId = Registered[Index].MonsterId;
+        PublishedReportEvents = INDEX_NONE;
+    }
     Accumulator = SimulationTime = MontageClock = 0.0;
     bLockRetryBlocked = false;
     bHumanReadyPersisted = View.Units.ContainsByPredicate([](const FCombatRoundUnitView& Entry) { return Entry.OwnerSlot > 0 && Entry.bReady; });

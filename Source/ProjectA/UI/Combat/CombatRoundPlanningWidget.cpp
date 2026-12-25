@@ -23,6 +23,8 @@
 #include "Controller/CombatRoundPlayerController.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunRecoveryTypes.h"
+#include "ProjectA.h"
+#include "UI/Combat/CombatMeterWidget.h"
 #include "UI/Theme/DemonicUITheme.h"
 #include "UI/ProjectALocalization.h"
 #include "Internationalization/TextLocalizationManager.h"
@@ -260,6 +262,18 @@ void UCombatRoundPlanningWidget::NativeOnInitialized()
     UnreadyButton->OnClicked.AddDynamic(this, &UCombatRoundPlanningWidget::HandleUnready);
     Theme.ApplyControls(WidgetTree);
     Theme.StyleButton(ReadyButton, true);
+
+    // The meter sits below the gold panel on the left edge, clear of the roster, target and party panels.
+    // 미터는 왼쪽 가장자리의 골드 패널 아래에 두어 명단·대상·파티 패널과 겹치지 않게 합니다.
+    if (const TSubclassOf<UCombatMeterWidget> MeterClass = UCombatMeterWidget::LoadWidgetClass())
+    {
+        CombatMeter = CreateWidget<UCombatMeterWidget>(GetOwningPlayer(), MeterClass);
+        UOverlaySlot* MeterSlot = Root->AddChildToOverlay(CombatMeter);
+        MeterSlot->SetHorizontalAlignment(HAlign_Left);
+        MeterSlot->SetVerticalAlignment(VAlign_Top);
+        MeterSlot->SetPadding(FMargin(24.f, 152.f, 0.f, 0.f));
+    }
+    else UE_LOG(LogProjectA, Warning, TEXT("전투 미터 위젯 WBP_CombatMeterWidget을 찾지 못했습니다. GenerateUiScaffold로 구워 주세요."));
     RefreshView();
 }
 
@@ -307,6 +321,11 @@ void UCombatRoundPlanningWidget::NativeTick(const FGeometry& MyGeometry, float I
     RefreshElapsed += InDeltaTime;
     if (RefreshElapsed < 0.1f) return;
     RefreshElapsed = 0.f;
+    if (CombatMeter)
+    {
+        const ACombatRoundPlayerController* Controller = Cast<ACombatRoundPlayerController>(GetOwningPlayer());
+        CombatMeter->Refresh(Controller ? Controller->GetRoundCoordinator() : nullptr);
+    }
     RefreshView(false);
 }
 

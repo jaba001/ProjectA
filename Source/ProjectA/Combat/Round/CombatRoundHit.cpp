@@ -178,7 +178,7 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         HandleEquipmentImpact(Index, SourceIndex, HitSkill, HealthBefore, ShieldBefore, bDirectDamage);
         RememberEquipmentHit(SourceIndex, Index, HitSkill, HealthBefore, bDirectDamage);
     }
-    if (Reflected > 0.f && Passives[Index].Use("Reflect", SimulationTime)) ApplyStatusDamage(SourceIndex, Target, ProjectACombatTags::Skill_Element_Physical, ScaleNormalDamage(SourceIndex, Reflected), TEXT("피해 반사"));
+    if (Reflected > 0.f && Passives[Index].Use("Reflect", SimulationTime)) ApplyStatusDamage(SourceIndex, Target, ProjectACombatTags::Skill_Element_Physical, ScaleNormalDamage(SourceIndex, Reflected), TEXT("피해 반사"), nullptr, ECombatReportOrigin::Reflect);
     if (SplashPower > 0.f) ApplyStatusDamage(Splash, Source, ProjectACombatTags::Skill_Attack_Magic, SplashPower, TEXT("마법 파편"));
     // A charged bolt bursts on its first target and damages every other living unit of that team within the burst radius.
     // 충전된 마력탄은 첫 대상에서 터져 폭발 반경 안에 있는 같은 편의 다른 생존 유닛에게도 피해를 줍니다.

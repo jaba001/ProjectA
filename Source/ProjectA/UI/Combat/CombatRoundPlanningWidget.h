@@ -11,6 +11,7 @@
 class ACombatRoundCoordinator;
 class ACombatRoundPlayerController;
 class UBorder;
+class UCombatMeterWidget;
 class UHorizontalBox;
 class USizeBox;
 class UTextBlock;
@@ -143,6 +144,11 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UButton> UnreadyButton;
+
+    // Live combat meter authored in WBP_CombatMeterWidget; the HUD only places it and feeds it the coordinator.
+    // WBP_CombatMeterWidget에서 만든 실시간 전투 미터이며 HUD는 배치하고 조정자를 넘겨주기만 합니다.
+    UPROPERTY(Transient)
+    TObjectPtr<UCombatMeterWidget> CombatMeter;
 
     TWeakObjectPtr<ACombatRoundPlayerController> BoundController;
     UPROPERTY(Transient)

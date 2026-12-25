@@ -168,9 +168,9 @@ bool FCombatSupportEffectLifecycleTest::RunTest(const FString& Parameters)
     FCombatReport Report;
     Report.Units.SetNum(2);
     Source->UnitIndex = 1;
-    Attributes->OnCombatEffectResolved.BindLambda([&Report](int32 SourceId, const FText& Name, ECombatReportKind Kind, const FCombatReportEvent& Event)
+    Attributes->OnCombatEffectResolved.BindLambda([&Report](int32 SourceId, const FText& Name, ECombatReportKind Kind, const FCombatReportEvent& Event, const FCombatReportSource& Origin)
     {
-        Report.Record(SourceId - 1, 1, Name.ToString(), Kind, Event);
+        Report.Record(SourceId - 1, 1, Name.ToString(), Kind, Event, Origin.Origin, Origin.Id);
     });
     Attributes->SetHP(50.0f);
     TestTrue(TEXT("Positive heal power applies through GAS"), UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source, Target, UGE_Heal::StaticClass(), 30.0f, HealTags));

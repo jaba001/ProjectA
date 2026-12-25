@@ -20,6 +20,7 @@
 #include "Engine/EngineBaseTypes.h"
 #include "Game/GameState/GameplayViewTypes.h"
 #include "ProjectA.h"
+#include "UI/Combat/CombatAnalysisWidget.h"
 #include "UI/Gameplay/GameplayActionButton.h"
 #include "UI/Gameplay/RunItemPresentation.h"
 #include "UI/Gameplay/ShopItemTooltipWidget.h"
@@ -228,6 +229,7 @@ void UEncounterResultWidget::NativeOnInitialized()
     for (UTextBlock* Status : RewardStatuses) Theme.StyleText(Status, false, 16);
     for (UTextBlock* Details : RewardItemDetails) Theme.StyleText(Details, false, 14);
     InitializeCombatLog();
+    InitializeAnalysis();
     Theme.StyleButton(Button_Continue, true);
     Button_Continue->OnClicked.AddUniqueDynamic(this, &UEncounterResultWidget::HandleContinueClicked);
     if (!Button_MainMenu)
@@ -243,6 +245,9 @@ void UEncounterResultWidget::NativeOnInitialized()
 void UEncounterResultWidget::ShowResult(const FGameplayViewState& View, bool bSettled)
 {
     DisplayedResult = View.LastResult;
+    // A revived Run continues like a victory, but the combat itself was lost and the analysis says so.
+    // 부활한 Run은 승리처럼 이어지지만 전투 자체는 패배했으므로 전투 분석에는 패배로 표시합니다.
+    CombatOutcome = View.bRevived ? ECombatResult::Defeat : View.LastResult;
     bRewardsComplete = true;
     bRewardSelectionAllowed = false;
     RewardsContainer->SetVisibility(ESlateVisibility::Collapsed);
@@ -272,11 +277,12 @@ void UEncounterResultWidget::RefreshResult(const FGameplayViewState& View)
 {
     const bool bShowRating = RefreshRating(View);
     ShowResult(View, bShowRating);
-    if (Button_ShowCombatLog && ReportRowClass)
-    {
-        Report = View.CombatReport;
-        Button_ShowCombatLog->SetVisibility(Report.Units.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
-    }
+    // The detail log and the analysis read the same report, for a victory and a defeat alike.
+    // 상세 기록과 전투 분석은 승리와 패배 모두 같은 전투 기록을 읽습니다.
+    if ((Button_ShowCombatLog && ReportRowClass) || AnalysisClass) Report = View.CombatReport;
+    const ESlateVisibility ReportVisibility = Report.Units.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible;
+    if (Button_ShowCombatLog && ReportRowClass) Button_ShowCombatLog->SetVisibility(ReportVisibility);
+    if (Button_ShowAnalysis && AnalysisClass) Button_ShowAnalysis->SetVisibility(ReportVisibility);
     const FRunGoldRewardState& Rewards = View.GoldRewardState;
     const bool bItemRewards = Rewards.SchemaVersion == 2;
     const bool bHasRewards = View.LastResult == ECombatResult::Victory && (Rewards.SchemaVersion == 1 || bItemRewards);

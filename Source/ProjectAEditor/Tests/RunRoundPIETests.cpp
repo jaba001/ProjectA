@@ -183,6 +183,14 @@ public:
                 // 이전 전투의 종료된 세션이 노드 요청 뒤에도 남을 수 있으므로 이번 인카운터의 전투를 기다립니다.
                 if (!Round->GetView().CombatId.IsValid() || Round->GetView().CombatId == CombatId) return false;
                 if (!Check(Round->IsAutoBattle() && Round->GetView().Phase == ECombatRoundPhase::Planning, TEXT("Every authored Run combat opens in the auto battle intro before any unit acts."))) return End();
+                // Combat statistics start from zero for this combat's own units, whatever the previous combat recorded.
+                // 전투 통계는 이전 전투의 기록과 관계없이 이번 전투의 유닛으로 0에서 시작합니다.
+                const FCombatReport& Fresh = Round->GetCombatReport();
+                if (!Check(Fresh.TotalEvents == 0 && Fresh.Lines.IsEmpty() && Fresh.Uses.IsEmpty() && Fresh.Duration == 0.0 && Round->GetLiveUnits().Num() == Round->GetView().Units.Num() && !HasStatistics(Round->GetLiveTotals()), TEXT("Every combat starts its statistics from zero for its own units."))) return End();
+                // At the finish the totals the meter was showing must already equal the report the result screen will read.
+                // 전투가 끝나는 순간 미터가 보여 주던 합계는 결과창이 읽을 기록의 합계와 이미 같아야 합니다.
+                FinishTotals = MakeShared<TOptional<bool>>();
+                Round->OnCombatFinished.AddWeakLambda(Round, [Round, Seen = FinishTotals](ECombatResult) { *Seen = SameTotals(Round->GetLiveTotals(), Round->GetCombatReport().Totals()); });
                 // Isolate survival and one-hit enemy health through live GAS attributes without modifying authored balance.
                 // Until the sword's hit is seen the enemies cannot die: agility sets the charge rate, so faster allies would clear one-hit enemies before the slow sword owner strikes.
                 // 작성된 밸런스를 바꾸지 않고 실제 GAS 속성으로 생존과 적 1회 타격 체력을 고정합니다.
@@ -210,6 +218,7 @@ public:
                 bSawMPSpent = false;
                 RemoteCosts.Reset();
                 RemoteMontages.Reset();
+                RemoteMeters.Reset();
                 RewardPartyBefore.Reset();
                 RewardChoices.Reset();
                 RewardParticipant = 0;
@@ -325,6 +334,9 @@ public:
                 {
                     if (ACombatRoundCoordinator* Remote = Client->GetRoundCoordinator())
                     {
+                        // A remote meter reads the replicated running totals, which must match the server's once effects have landed.
+                        // 원격 화면의 미터는 복제된 누적 합계를 읽으므로 효과가 적중한 뒤 서버의 합계와 일치해야 합니다.
+                        if (Remote->GetLiveUnits().Num() == Round->GetLiveUnits().Num() && HasStatistics(Remote->GetLiveTotals()) && SameTotals(Remote->GetLiveTotals(), Round->GetLiveTotals())) RemoteMeters.Add(Client);
                         for (const auto& Unit : Remote->GetView().Units)
                         {
                             if (!Unit.Unit || Unit.bEnemy) continue;
@@ -408,12 +420,19 @@ public:
             if (!Check(bSawResolvingSync, TEXT("Every remote view matches the authoritative units, health and commands while the auto battle resolves."))) return End();
             if (Count > 1 && !Check(bSawRemoteWalking, TEXT("A real remote NetDriver delivers approach walking velocity to an animated mesh."))) return End();
             if (!Check(RemoteMontages.Num() == Clients.Num() && (!bSawMPSpent || RemoteCosts.Num() == Clients.Num()), TEXT("Every remote client receives actual casting montage playback and every MP cost the auto battle paid."))) return End();
+            if (!Check(RemoteMeters.Num() == Clients.Num(), TEXT("Every remote client receives the running combat totals its meter shows."))) return End();
+            if (!Check(FinishTotals.IsValid() && FinishTotals->IsSet() && FinishTotals->GetValue(), TEXT("The totals the meter shows at the finish equal the report the result screen reads."))) return End();
+            // The result keeps the whole combat's totals: they equal the sum of the recorded lines and are not capped with the event list.
+            // 결과는 전투 전체의 합계를 유지하며 기록된 집계 행의 합과 같고 시간순 기록 상한의 영향을 받지 않습니다.
+            const FCombatReport& Final = Run->GetCombatReport();
+            if (!Check(Final.TotalEvents > 0 && Final.Duration > 0.0 && HasStatistics(Final.Totals()) && SameTotals(Final.Totals(), Final.RebuildTotals()), TEXT("The finished combat reports whole-combat totals that match its recorded lines."))) return End();
             FText Error;
             TStrongObjectPtr<URunStateSubsystem> Restored(NewObject<URunStateSubsystem>(Host->GetGameInstance()));
             Restored->EnableCheckpointSaving(Slot);
             if (!Check(Restored->LoadCheckpoint(Error), *FString::Printf(TEXT("A fresh Run subsystem reloads the durable result: %s"), *Error.ToString()))) return End();
             if (!Check(Restored->GetPhase() == ERunPhase::Result && Restored->GetPartyMembers().Num() == Count && Restored->GetRunIdentity().RunId == Run->GetRunIdentity().RunId, TEXT("Reload preserves phase, party and Run identity."))) return End();
             if (!Check(Restored->CanContinueAfterRewards() && FRunGoldRewardState::StaticStruct()->CompareScriptStruct(&Run->GetGoldRewardState(), &Restored->GetGoldRewardState(), 0), TEXT("Durable result reload preserves every selected reward and allows Continue."))) return End();
+            if (!Check(Restored->GetCombatReport().TotalEvents == Final.TotalEvents && Restored->GetCombatReport().Duration == Final.Duration && SameTotals(Restored->GetCombatReport().Totals(), Final.Totals()), TEXT("Durable result reload preserves the combat statistics without loss or duplication."))) return End();
             for (const FRunPartyMember& Member : Restored->GetPartyMembers())
             {
                 const FRunPartyMember* Live = Run->GetPartyMembers().FindByPredicate([&Member](const FRunPartyMember& Candidate) { return Candidate.CharacterId == Member.CharacterId; });
@@ -750,6 +769,22 @@ private:
         return !Host->IsRoundRequestPending();
     }
 
+    static bool SameTotals(const TArray<FCombatReportTotals>& Left, const TArray<FCombatReportTotals>& Right)
+    {
+        if (Left.Num() != Right.Num()) return false;
+        for (int32 Index = 0; Index < Left.Num(); ++Index)
+        {
+            if (!FCombatReportTotals::StaticStruct()->CompareScriptStruct(&Left[Index], &Right[Index], 0)) return false;
+        }
+        return true;
+    }
+
+    static bool HasStatistics(const TArray<FCombatReportTotals>& Totals)
+    {
+        const FCombatReportTotals Empty;
+        return Totals.ContainsByPredicate([&Empty](const FCombatReportTotals& Total) { return !FCombatReportTotals::StaticStruct()->CompareScriptStruct(&Total, &Empty, 0); });
+    }
+
     bool Check(bool bValue, const TCHAR* Message) { return Test->TestTrue(Message, bValue); }
     void Advance(int32 Next) { Stage = Next; Started = FPlatformTime::Seconds(); }
     bool End() { GEditor->RequestEndPlayMap(); Advance(9); return false; }
@@ -791,6 +826,8 @@ private:
     AUnitBase* MontageUnit = nullptr;
     TSet<AGameplayPlayerController*> RemoteCosts;
     TSet<AGameplayPlayerController*> RemoteMontages;
+    TSet<AGameplayPlayerController*> RemoteMeters;
+    TSharedPtr<TOptional<bool>> FinishTotals;
     TArray<FRunPartyMember> RewardPartyBefore;
     TArray<int32> RewardChoices;
     bool bSwordHitOnly = false;

@@ -1,0 +1,27 @@
+{
+	"nativeClass": "UCombatStatRowWidget",
+	"nativeHeaderPath": "Source/ProjectA/UI/Combat/CombatStatRowWidget.h",
+	"nativeSourcePath": "Source/ProjectA/UI/Combat/CombatStatRowWidget.cpp",
+	"blueprintName": "WBP_CombatMeterRow",
+	"assetPath": "/Game/User_JeHoon/UI/Gameplay",
+	"parentClass": "UUserWidget",
+	"generateNativeSource": false,
+	"widgets": [
+		{ "name": "RowSize", "type": "SizeBox", "parent": "", "bind": true, "heightOverride": 36 },
+		{ "name": "RowContent", "type": "HorizontalBox", "parent": "RowSize", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "padding": [0, 2, 0, 2] },
+		{ "name": "PortraitFrame", "type": "Border", "parent": "RowContent", "bind": true, "verticalAlignment": "Center" },
+		{ "name": "PortraitStack", "type": "Overlay", "parent": "PortraitFrame", "padding": [2, 2, 2, 2] },
+		{ "name": "Image_Portrait", "type": "Image", "parent": "PortraitStack", "bind": true, "brushSize": [28, 28] },
+		{ "name": "Image_Dead", "type": "Image", "parent": "PortraitStack", "bind": true, "brushSize": [18, 18], "collapsed": true },
+		{ "name": "BarArea", "type": "Overlay", "parent": "RowContent", "sizeRule": "Fill", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "padding": [6, 0, 0, 0] },
+		{ "name": "BarTrack", "type": "Border", "parent": "BarArea", "bind": true, "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "color": [0, 0.02, 0.03, 0.55] },
+		{ "name": "BarBox", "type": "HorizontalBox", "parent": "BarTrack", "padding": [0, 0, 0, 0] },
+		{ "name": "BarFill", "type": "Border", "parent": "BarBox", "bind": true, "sizeRule": "Fill", "fill": 0.5, "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "color": [1, 0.6, 0.24, 0.72] },
+		{ "name": "BarSpace", "type": "Spacer", "parent": "BarBox", "bind": true, "sizeRule": "Fill", "fill": 0.5, "horizontalAlignment": "Fill", "verticalAlignment": "Fill" },
+		{ "name": "Labels", "type": "HorizontalBox", "parent": "BarArea", "horizontalAlignment": "Fill", "verticalAlignment": "Center", "padding": [8, 0, 6, 0] },
+		{ "name": "Text_Name", "type": "ProjectATextBlock", "parent": "Labels", "bind": true, "sizeRule": "Fill", "horizontalAlignment": "Left", "text": "이름", "fontSize": 13 },
+		{ "name": "Text_Value", "type": "ProjectATextBlock", "parent": "Labels", "bind": true, "horizontalAlignment": "Right", "text": "0", "fontSize": 13, "padding": [6, 0, 0, 0] },
+		{ "name": "ShareSize", "type": "SizeBox", "parent": "Labels", "widthOverride": 50, "padding": [4, 0, 0, 0] },
+		{ "name": "Text_Share", "type": "ProjectATextBlock", "parent": "ShareSize", "bind": true, "horizontalAlignment": "Right", "text": "0%", "fontSize": 12 }
+	]
+}

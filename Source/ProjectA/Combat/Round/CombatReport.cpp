@@ -1,6 +1,6 @@
 #include "Combat/Round/CombatReport.h"
 
-void FCombatReport::Record(int32 Source, int32 Target, const FString& Action, ECombatReportKind Kind, FCombatReportEvent Event)
+void FCombatReport::Record(int32 Source, int32 Target, const FString& Action, ECombatReportKind Kind, FCombatReportEvent Event, ECombatReportOrigin Origin, FName OriginId)
 {
     if (!Units.IsValidIndex(Target) || (Source != INDEX_NONE && !Units.IsValidIndex(Source))
         || !FMath::IsFinite(Event.Amount) || !FMath::IsFinite(Event.Absorbed)
@@ -9,7 +9,8 @@ void FCombatReport::Record(int32 Source, int32 Target, const FString& Action, EC
     Event.Line = Lines.IndexOfByPredicate([&](const FCombatReportLine& Line)
     {
         return Line.Source == Source && Line.Target == Target
-            && Line.Kind == Kind && Line.Action == Action;
+            && Line.Kind == Kind && Line.Origin == Origin
+            && Line.OriginId == OriginId && Line.Action == Action;
     });
     if (Event.Line == INDEX_NONE)
     {
@@ -18,38 +19,66 @@ void FCombatReport::Record(int32 Source, int32 Target, const FString& Action, EC
         Added.Source = Source;
         Added.Target = Target;
         Added.Kind = Kind;
+        Added.Origin = Origin;
+        Added.OriginId = OriginId;
         Added.Action = Action;
     }
     FCombatReportLine& Line = Lines[Event.Line];
     ++Line.Count;
     Line.Amount += Event.Amount;
     Line.Absorbed += Event.Absorbed;
+    Line.MaxHit = FMath::Max(Line.MaxHit, Event.Amount);
     if (Event.bKill) ++Line.Kills;
+    // A unit added mid-combat or totals missing from an older save are rebuilt once; the line above already holds this effect.
+    // 전투 중 추가된 유닛이나 이전 저장에 없던 합계는 한 번 다시 만들며 위 집계 행에 이번 효과가 이미 들어 있습니다.
+    if (UnitTotals.Num() != Units.Num()) UnitTotals = RebuildTotals();
+    else AddToTotals(UnitTotals, Source, Target, Kind, Event.Amount, Event.Absorbed, Event.bKill ? 1 : 0);
     ++TotalEvents;
     if (Events.Num() >= MaxEvents) Events.RemoveAt(0, Events.Num() - MaxEvents + 1, EAllowShrinking::No);
     Events.Add(Event);
 }
 
+void FCombatReport::RecordUse(int32 Unit, FName SkillId, const FString& Action)
+{
+    if (!Units.IsValidIndex(Unit) || SkillId.IsNone()) return;
+    FCombatReportUse* Use = Uses.FindByPredicate([&](const FCombatReportUse& Entry) { return Entry.Unit == Unit && Entry.SkillId == SkillId; });
+    if (!Use)
+    {
+        Use = &Uses.AddDefaulted_GetRef();
+        Use->Unit = Unit;
+        Use->SkillId = SkillId;
+        Use->Action = Action;
+    }
+    ++Use->Count;
+}
+
+void FCombatReport::AddToTotals(TArray<FCombatReportTotals>& Totals, int32 Source, int32 Target, ECombatReportKind Kind, float Amount, float Absorbed, int32 Kills)
+{
+    if (!Totals.IsValidIndex(Target)) return;
+    if (Kind == ECombatReportKind::Damage)
+    {
+        Totals[Target].Taken += Amount;
+        Totals[Target].Absorbed += Absorbed;
+    }
+    // Periodic effects may have no unique instigator. Never charge the victim with dealing them.
+    // 원인자가 하나로 정해지지 않는 지속 피해를 피해자가 가한 것으로 집계하지 않습니다.
+    if (!Totals.IsValidIndex(Source)) return;
+    FCombatReportTotals& Dealer = Totals[Source];
+    if (Kind == ECombatReportKind::Damage) Dealer.Dealt += Amount;
+    else if (Kind == ECombatReportKind::Heal) Dealer.Healing += Amount;
+    else if (Kind == ECombatReportKind::Shield) Dealer.Shield += Amount;
+    Dealer.Kills += Kills;
+}
+
 TArray<FCombatReportTotals> FCombatReport::Totals() const
+{
+    return UnitTotals.Num() == Units.Num() ? UnitTotals : RebuildTotals();
+}
+
+TArray<FCombatReportTotals> FCombatReport::RebuildTotals() const
 {
     TArray<FCombatReportTotals> Result;
     Result.SetNum(Units.Num());
-    for (const FCombatReportLine& Line : Lines)
-    {
-        if (!Result.IsValidIndex(Line.Target)) continue;
-        if (Line.Kind == ECombatReportKind::Damage)
-        {
-            Result[Line.Target].Taken += Line.Amount;
-            Result[Line.Target].Absorbed += Line.Absorbed;
-        }
-        // Periodic effects may have no unique instigator. Never charge the victim with dealing them.
-        // 원인자가 하나로 정해지지 않는 지속 피해를 피해자가 가한 것으로 집계하지 않습니다.
-        if (!Result.IsValidIndex(Line.Source)) continue;
-        FCombatReportTotals& Source = Result[Line.Source];
-        if (Line.Kind == ECombatReportKind::Damage) Source.Dealt += Line.Amount;
-        else if (Line.Kind == ECombatReportKind::Heal) Source.Healing += Line.Amount;
-        else if (Line.Kind == ECombatReportKind::Shield) Source.Shield += Line.Amount;
-        Source.Kills += Line.Kills;
-    }
+    for (const FCombatReportLine& Line : Lines) AddToTotals(Result, Line.Source, Line.Target, Line.Kind, Line.Amount, Line.Absorbed, Line.Kills);
     return Result;
 }

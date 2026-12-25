@@ -302,7 +302,7 @@ void ACombatRoundCoordinator::HandleEquipmentImpact(int32 Index, int32 SourceInd
         }
         // Quills answer each attacker on that attacker's own cooldown and trigger nothing further.
         // 가시는 공격자마다 따로 재사용 시간을 두고 반사하며 다른 효과를 일으키지 않습니다.
-        if (Defense.UseOnTarget("Quills", Source.UnitId, SimulationTime)) ApplyStatusDamage(SourceIndex, Target.Unit, Skill_Element_Physical, Defense.Amount("Quills"), TEXT("가시 반사"));
+        if (Defense.UseOnTarget("Quills", Source.UnitId, SimulationTime)) ApplyStatusDamage(SourceIndex, Target.Unit, Skill_Element_Physical, Defense.Amount("Quills"), TEXT("가시 반사"), nullptr, ECombatReportOrigin::Reflect);
     }
     if (Target.HP < Health && Defense.Use("PoisonCounter", SimulationTime)) Add(Counter, Status_Poisoned, Defense.Amount("PoisonCounter"));
     const bool bSelfIgnite = Offense.Use("SelfIgnite", SimulationTime);

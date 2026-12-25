@@ -1,0 +1,31 @@
+{
+	"nativeClass": "UCombatStatRowWidget",
+	"nativeHeaderPath": "Source/ProjectA/UI/Combat/CombatStatRowWidget.h",
+	"nativeSourcePath": "Source/ProjectA/UI/Combat/CombatStatRowWidget.cpp",
+	"blueprintName": "WBP_CombatAnalysisAllyRow",
+	"assetPath": "/Game/User_JeHoon/UI/Gameplay",
+	"parentClass": "UUserWidget",
+	"generateNativeSource": false,
+	"widgets": [
+		{ "name": "RowSize", "type": "SizeBox", "parent": "", "bind": true, "heightOverride": 64 },
+		{ "name": "Button_Row", "type": "Button", "parent": "RowSize", "bind": true, "horizontalAlignment": "Fill", "verticalAlignment": "Fill" },
+		{ "name": "RowContent", "type": "HorizontalBox", "parent": "Button_Row", "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "padding": [6, 4, 10, 4] },
+		{ "name": "IndentSize", "type": "SizeBox", "parent": "RowContent", "bind": true, "widthOverride": 36, "collapsed": true },
+		{ "name": "PortraitFrame", "type": "Border", "parent": "RowContent", "bind": true, "verticalAlignment": "Center" },
+		{ "name": "PortraitStack", "type": "Overlay", "parent": "PortraitFrame", "padding": [3, 3, 3, 3] },
+		{ "name": "Image_Portrait", "type": "Image", "parent": "PortraitStack", "bind": true, "brushSize": [44, 44] },
+		{ "name": "Image_Dead", "type": "Image", "parent": "PortraitStack", "bind": true, "brushSize": [26, 26], "collapsed": true },
+		{ "name": "Info", "type": "VerticalBox", "parent": "RowContent", "sizeRule": "Fill", "horizontalAlignment": "Fill", "verticalAlignment": "Center", "padding": [12, 0, 0, 0] },
+		{ "name": "Labels", "type": "HorizontalBox", "parent": "Info", "horizontalAlignment": "Fill" },
+		{ "name": "Text_Name", "type": "ProjectATextBlock", "parent": "Labels", "bind": true, "sizeRule": "Fill", "horizontalAlignment": "Left", "text": "이름", "fontSize": 17 },
+		{ "name": "Text_Value", "type": "ProjectATextBlock", "parent": "Labels", "bind": true, "horizontalAlignment": "Right", "text": "0", "fontSize": 18, "padding": [8, 0, 0, 0] },
+		{ "name": "ShareSize", "type": "SizeBox", "parent": "Labels", "widthOverride": 68, "padding": [6, 0, 0, 0] },
+		{ "name": "Text_Share", "type": "ProjectATextBlock", "parent": "ShareSize", "bind": true, "horizontalAlignment": "Right", "text": "0%", "fontSize": 15 },
+		{ "name": "BarSize", "type": "SizeBox", "parent": "Info", "horizontalAlignment": "Fill", "heightOverride": 12, "padding": [0, 4, 0, 0] },
+		{ "name": "BarTrack", "type": "Border", "parent": "BarSize", "bind": true, "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "color": [0, 0.02, 0.03, 0.55] },
+		{ "name": "BarBox", "type": "HorizontalBox", "parent": "BarTrack", "padding": [0, 0, 0, 0] },
+		{ "name": "BarSpace", "type": "Spacer", "parent": "BarBox", "bind": true, "sizeRule": "Fill", "fill": 0.5, "horizontalAlignment": "Fill", "verticalAlignment": "Fill" },
+		{ "name": "BarFill", "type": "Border", "parent": "BarBox", "bind": true, "sizeRule": "Fill", "fill": 0.5, "horizontalAlignment": "Fill", "verticalAlignment": "Fill", "color": [1, 0.6, 0.24, 0.9] },
+		{ "name": "Text_Detail", "type": "ProjectATextBlock", "parent": "Info", "bind": true, "horizontalAlignment": "Left", "text": "", "fontSize": 12, "padding": [0, 2, 0, 0], "collapsed": true }
+	]
+}

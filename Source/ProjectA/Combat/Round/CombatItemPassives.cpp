@@ -170,7 +170,7 @@ namespace CombatItemPassives
         if (bHeal) Tags.AddTag(bLeech ? Skill_Effect_Heal_Leech : Skill_Effect_Heal);
         else Tags.AddTag(Skill_Effect_Shield);
         UClass* Type = bHeal ? UGE_Heal::StaticClass() : UGE_Shield::StaticClass();
-        UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source ? Source : Target.Unit.Get(), Target.Unit, Type, Value, Tags, FText::FromString(TEXT("장비 효과")));
+        UCombatEffectLibrary::ApplyTaggedEffectToUnit(Source ? Source : Target.Unit.Get(), Target.Unit, Type, Value, Tags, FText::FromString(TEXT("장비 효과")), false, {ECombatReportOrigin::Passive});
         Target.HP = Target.Unit->GetAttributeSet()->GetHP();
     }
 

@@ -693,6 +693,22 @@ bool RunLevelDesign::LoadMonsterCatalog(TArray<FRunMonsterDefinition>& OutCatalo
         && ParseWeights(MoveTemp(Weights), OutCatalog, Error);
 }
 
+FName RunLevelDesign::FindMonsterId(const UClass* UnitClass)
+{
+    static TMap<FString, FName> Ids;
+    static bool bLoaded = false;
+    if (!bLoaded)
+    {
+        bLoaded = true;
+        TArray<FRunMonsterDefinition> Catalog;
+        if (LoadMonsterCatalog(Catalog))
+        {
+            for (const FRunMonsterDefinition& Monster : Catalog) Ids.Add(Monster.UnitClass.ToString(), Monster.MonsterId);
+        }
+    }
+    return UnitClass ? Ids.FindRef(FSoftClassPath(UnitClass).ToString()) : FName();
+}
+
 bool RunLevelDesign::Load(FRunTargetState& State, int32 PartySize, FText& OutError)
 {
     FString Stats;
