@@ -1,4 +1,4 @@
-from math import cos, hypot, radians, sin
+from math import atan2, cos, degrees, hypot, radians, sin
 
 import unreal
 
@@ -141,6 +141,15 @@ def planted(d, path, spots, folder, shadow=False):
     actor.set_actor_label(f"{d.key}_{path.rsplit('/', 1)[1]}_{d.t.count}")
     actor.set_folder_path(L.GENERATED + "/" + folder)
     return actor
+
+
+def garland(d, path, start, end, folder):
+    # Pack bunting is modelled upright, 6 m tall. Lay it between two x, y, z points with the flags hanging down.
+    # 팩의 깃발 줄은 6m 높이로 세워져 있으므로 두 x, y, z 지점 사이에 눕혀 깃발이 아래로 늘어지게 건다.
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    run = hypot(dx, dy)
+    drop = start[2] - end[2]
+    return d.place(path, start[0], start[1], degrees(atan2(dy, dx)) + 90, stretch=(1.5, 1.5, hypot(run, drop) / 600), z=start[2], folder=folder, roll=-90 - degrees(atan2(drop, run)))
 
 
 def restyle_horizon(d, trees, rocks, landmarks, height, clear):

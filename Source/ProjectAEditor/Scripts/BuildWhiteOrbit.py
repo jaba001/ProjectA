@@ -22,6 +22,9 @@ KIT = services.KIT + "Orbit"
 LAB = "/Game/SciFiWorld/Meshes/SM_"
 MODULE = "/Game/SciFiWorld/Modules/Meshes/SM_"
 FURNITURE = "/Game/Modular_Sci_Fi/Meshes/Furniture/SM_"
+BLOCK = "/Game/Modular_Sci_Fi/Meshes/Build/SM_Block_"
+PLANT = "/Game/Modular_Sci_Fi/Meshes/Plants/SM_"
+SKYLIGHT = "/Game/Modular_Sci_Fi/Meshes/Build_B/SM_Roof_Structure_03_02"
 HOVER = "/Game/Modular_Sci_Fi/Meshes/Hover_RZ_V6/SK_Hover_RZ_V6"
 FLOOR = -9
 AXIS = 180
@@ -93,7 +96,7 @@ class Station:
             for j in range(4):
                 self.part("Rail", 3280, sign * (875 + j * 700), -33, 90, folder="Transit/Bridge")
             for x, y in ((AXIS + sign * 8650, 0), (AXIS, sign * 8650)):
-                self.part("Tower", x, y, -3290, scale=1.34, folder="Skyline")
+                self.tower(x, y, 860, 45)
         self.t.mesh(MODULE + "MFloor01-350x350-1", AXIS, 0, stretch=(3, 3, 1), z=-33, folder="Transit/Tiles")
         self.part("Plaza", AXIS, 0, -14)
         self.t.mesh(LAB + "LabHoloProjector01_Base", AXIS, 0, scale=1.27, z=132, folder="Plaza")
@@ -107,6 +110,14 @@ class Station:
         for side in (-1, 1):
             self.t.light(1920, side * 275, 260, (87, 213, 255), 80, 700, "Transit/Lock")
 
+    def tower(self, x, y, top, yaw=0, scale=2.0, floors=5):
+        # Balcony capsules stack in crossed pairs to form a residential tower.
+        # 발코니 캡슐을 층마다 엇갈리게 쌓아 주거 타워를 만든다.
+        for floor in range(floors):
+            turn = yaw + 90 * (floor % 2)
+            for side in (0, 180):
+                self.t.mesh(BLOCK + "Balcon", *self.t.offset(x, y, turn + side, 226 * scale, 0), yaw=turn + side, scale=scale, z=top - 356 * scale * (floor + 1), folder="Skyline", center=True)
+
     def shop(self, slot, lot):
         x, y, suite, pod = lot
         yaw = 180
@@ -119,11 +130,15 @@ class Station:
             return self.t.offset(x, y, yaw, forward, side)
 
         self.part("Dock", *at(85), FLOOR - 29, yaw, folder=folder)
-        parts = [self.part("Kiosk", x, y, FLOOR, yaw, folder=folder, label=label + "_Shell")]
+        # Two curved composite shells form one open pavilion with a lit screen wall behind the merchant.
+        # 곡면 복합재 모듈 두 개로 앞이 트인 매장을 만들고 상인 뒤에 화면 벽을 세운다.
+        parts = [self.t.mesh(BLOCK + "C_01_" + model, *at(66, side * 206), yaw=yaw, stretch=(1.6, 1.03, 1.22), z=FLOOR, folder=folder, center=True, label=label + "_Shell" + model) for side, model in ((1, "R"), (-1, "L"))]
+        parts.append(self.t.mesh(MODULE + "MWall03-700x350-1", *at(236), yaw=yaw, stretch=(1, 1.08, 1.27), z=FLOOR + 14, folder=folder, center=True))
+        parts.append(self.t.mesh(SKYLIGHT, *at(40), yaw=yaw, stretch=(0.86, 1.2, 0.5), z=476, folder=folder, center=True))
         parts.append(self.part("Console", *at(344), 52, yaw, folder=folder))
         parts.append(self.part("Sign" + role, *at(394), 459, yaw, 1.18, folder, label + "_Sign"))
         if suite:
-            parts.append(self.part("Suite", *at(-43), 480, yaw, suite, folder))
+            parts.append(self.t.mesh(BLOCK + "Balcon", *at(60), yaw=yaw, stretch=(1.1, 1.24 * suite, 1.05), z=478, folder=folder, center=True))
         else:
             # The glass and housing share the same pivot, including the offset of the supporting feet.
             # 유리와 본체가 받침대 오프셋을 포함한 같은 피벗을 쓴다.
@@ -167,20 +182,19 @@ class Station:
 
     def garden(self, x, y, index, size=1):
         self.part("Garden", x, y, -36, scale=size, folder="Gardens")
-        species = ("Poplar_Tree", "Birch_Tree", "Poplar_Tree_2", "Birch_Tree_2")
         soil = -36 + 86 * size
-        self.t.mesh(L.FOREST + "/SM_" + species[index % 4], x, y, yaw=index * 83, height=size * (598 if index % 2 else 741), z=soil, folder="Gardens", center=True)
+        self.t.mesh(PLANT + "Tree_0" + str(1 + index % 6), x, y, yaw=index * 83, height=size * (560 if index % 2 else 680), z=soil, folder="Gardens", center=True)
         for j, (dx, dy) in enumerate(((66, 61), (0, -79), (-79, 45))):
-            self.t.mesh(L.FOREST + "/SM_Bush", x + dx * size, y + dy * size, yaw=j * 119, size=166 * size, z=soil - 4, folder="Gardens", center=True)
+            self.t.mesh(PLANT + ("Flower_01", "Gladis_02", "Flower_02")[j], x + dx * size, y + dy * size, yaw=j * 119, height=74 * size, z=soil - 4, folder="Gardens", center=True)
 
     def district(self):
         # The edge of the platform opens onto rows of lower residential towers and shuttle docks.
         # 승강장 가장자리 너머로 낮은 주거 타워와 셔틀 계류장이 이어진다.
         for s in (-1, 1):
             for i, (x, y, scale, top) in enumerate(((3790, 1390, 1.03, 336), (4050, 2830, 1.35, 1154), (2990, 4310, 1.12, 875), (1550, 4240, 1.19, 987), (-1240, 3990, 1.1, 540))):
-                self.part("Tower", x, s * y, top - 3180 * scale + s * 129, 24 * i, scale, "Skyline")
+                self.tower(x, s * y, top + s * 129, 24 * i, 1.5 * scale)
             for i in range(6):
-                self.part("Tower", 5900 + 460 * (i % 2), s * (1320 + i * 1450), -2310 + ((i * 418 + s * 320) % 1457), 17 * i, 1.17, "Skyline")
+                self.tower(5900 + 460 * (i % 2), s * (1320 + i * 1450), 1060 + (i * 418 + s * 320) % 1457, 17 * i, 2.1)
             for j, (x, y, size) in enumerate(((2220, 1820, 1.25), (1990, 798, 0.88), (447, 3060, 1.07), (-1515, 1610, 0.74), (-1930, 742, 0.82), (2365, 3060, 1.15))):
                 self.garden(x, s * y, j + s, size)
             for x, y in ((710, 1770), (-1220, 589), (1960, 2910)):

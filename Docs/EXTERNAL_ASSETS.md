@@ -20,7 +20,7 @@
 - `ASC Teuthisan`은 Fab에서 별도 프로젝트로 만든다. 에디터의 이주(Migrate)로 `/Game/Characters/Teuthisan/Rig/SKM_Teuthisan_rig_v001`과 의존 에셋을 ProjectA의 `Content/`로 가져온다. 표에서 `Characters/Teuthisan`은 UE 템플릿 `Characters`와 따로 집계한다.
 - 네온 시티의 건물과 호버 차량은 `/Game/Modular_Sci_Fi`, 연구소 설비는 `/Game/SciFiWorld`, 자기부상열차와 환기구는 `/Game/TokyoStylizedEnvironment`에서 불러온다.
 - 네온 시티의 기계 사냥개와 쌍날 기계 황소는 각각 `/Game/SciFi_Dog`와 `/Game/SciFi_Beast06`의 원본 메시와 대기 애니메이션을 사용한다.
-- 백야 정거장(`Town_WhiteOrbit`)은 `/Game/Modular_Sci_Fi`의 호버 차량·가로 시설, `/Game/SciFiWorld`의 바닥·연구 설비, `/Game/SciFi_Dog`의 기계견, `/Game/Orasot_Bundle`의 식생을 사용한다.
+- 백야 정거장(`Town_WhiteOrbit`)은 `/Game/Modular_Sci_Fi`의 건물 모듈·식생·호버 차량·가로 시설, `/Game/SciFiWorld`의 바닥·화면 벽·연구 설비, `/Game/SciFi_Dog`의 기계견을 사용한다.
 - 세계수 마을(`Town_WorldTree`)은 Natural Foliage를 `/Game/NaturePackage`에 설치한다. MedievalVillage 별도 프로젝트의 `/Game/MedievalVillage/Meshes`에서 아래 메시와 의존 에셋을 Unreal 이주(Migrate)로 ProjectA의 `Content/`에 가져온다.
   - `Structure`의 `SM_Floor_2mx2m_001`, `Props`의 `SM_Decorative_Stone_001`~`003`
   - `Structure_Components`의 `SM_wall_3mx3m_001`, `SM_Roof_M_001`, `SM_Chimney_Inclined_001`, `SM_Pole_001`, `SM_Window_003`, `SM_Door_Exterior_001_new`, `SM_Door_Exterior_Frame_001`, `SM_Fence_H_01`
@@ -30,6 +30,8 @@
 - 용암 마을(`Town_Lava`)의 광장은 `/Game/Medieval_Environment`(성벽·탑·가옥, 검은 자식 재질)와 `/Game/Nanite_Env_Bundle_1`(화산·용암), 드워프 광산(`Town_DwarfMine`)의 광장은 `/Game/Dwarven_city`(가옥·열주·석상·화로), 버섯 마을(`Town_Mushroom`)의 광장은 `/Game/DeepElderCaves`(거대 버섯·암벽·석등·자연 아치)의 원본 메시로 조립한다.
 - 마녀 마을(`Town_Witch`)과 석호 수상마을(`Town_WaterCity`)의 광장은 `/Game/LakeTown`(목조 가옥·차양·잔교, 눈을 끈 자식 재질), 오크 부족(`Town_OrcTribe`)의 광장은 `/Game/ModularLostRuinKit`(석벽·망루·말뚝 울타리), 소금호수(`Town_SaltLake`)의 광장은 `/Game/ModularTemplePlaza`(흰 벽·돔·원형 신전), 고블린 고물상(`Town_GoblinJunk`)의 광장은 `/Game/ShantyTown`(골함석·판자 가옥), 대나무 마을(`Town_Bamboo`)의 광장은 `/Game/ModularJAP`(가옥·담장)·`/Game/Kobo_Nature`(대나무, 녹색 자식 재질)·`/Game/Traditional_Chinese_Style_Park`(석상·향로), 뱀파이어 영지(`Town_Vampire`)의 광장은 `/Game/Abandoned_Cathedral`(성당 문·벽·묘비·종탑), 달빛 석상 유적(`Town_Moonlight`)의 광장은 `/Game/TemplesOfCambodia`(사원 문·탑·석상)의 원본 메시로 조립한다.
 - 용의 유골 마을(`Town_DragonBones`)의 광장은 `/Game/DragonCave`(석판·기둥·갈비뼈·용), 마법학교(`Town_MagicSchool`)의 광장은 `/Game/Gothic_Cathedral`(성당 벽·첨탑·분수, 밝은 자식 재질), 거인 마을(`Town_Giant`)의 광장은 `/Game/AncientTempleRuins`(신전 벽·지붕·거대 석상·밀림), 벚꽃 마을(`Town_CherryBlossom`)의 광장은 `/Game/Asian_town`(가옥·성벽·벚나무·다리), 도적의 뒷골목(`Town_ThiefAlley`)의 광장은 `/Game/Singapore_Canal`(가옥·석축·등불)과 `/Game/Asian_town`(배·다리), 투기장(`Town_Colosseum`)의 광장은 `/Game/Arena`(경기장 벽·관중석·차양)와 `/Game/City_of_Brass_Props`(항아리)의 원본 메시로 조립한다.
+- 유랑 상단(`Town_Caravan`)의 광장은 `/Game/SkyTown`(차양·천막)과 `/Game/Asian_town`(수레), 왕도(`Town_Capital`)의 광장은 `/Game/PalaceHall`(기둥·석상)과 `/Game/ModularTemplePlaza`(벽·지붕), 공중섬 마을(`Town_SkyIsland`)의 광장은 `/Game/SkyTown`(가옥·종탑), 거미 마을(`Town_Spider`)의 광장은 `/Game/Village`(통나무집)와 `/Game/FantasyInterior01`(거미줄), 보물상자 마을(`Town_TreasureChest`)의 광장은 `/Game/DeepElderCaves`(상자)와 `/Game/ModularLostRuinKit`(보물), 해골 마을(`Town_Skeleton`)의 광장은 `/Game/Dungeon_Modular_V1`(납골당 석조), 신성 마을(`Town_Sanctuary`)의 광장은 `/Game/ModularTemplePlaza`(신전)와 `/Game/PalaceHall`(석상)의 원본 메시로 조립한다. 서커스와 야시장(`Town_Circus`)의 천막은 직접 구운 `SM_CircusTent`에 `/Game/Bazaar_Meshingun` 천 질감을 입히고 `/Game/SkyTown` 깃발·수레로 꾸민다.
+- 수정 마을(`Town_Crystal`)의 광장은 `/Game/InfinityBladeIceLands`·`/Game/__GroundAttackVFX`(수정)와 `/Game/Dungeon_Modular_V1`(석조), 마탑(`Town_MageTower`)의 광장은 `/Game/Fantastic_Dungeon_Pack`(서가)과 `/Game/FantasyInterior01`(책), 심연 마을(`Town_Abyss`)의 광장은 `/Game/DeepElderCaves`(석벽)·`/Game/DragonCave`(첨석)와 `/Game/Kraken`, 시간의 마을(`Town_Clockwork`)의 광장은 `/Game/Medieval_Environment`(공방)과 `/Game/SkyTown`(종탑), `/Game/PalaceHall`(황동 재질), 축제 마을(`Town_Festival`)의 광장은 `/Game/MedievalVillage`(가옥)와 `/Game/SkyTown`(차양·깃발)의 원본 메시로 조립한다.
 
 ### 외부 팩 사용 현황
 
@@ -81,6 +83,10 @@
 | TokyoStylizedEnvironment | 607 | 2 | 1 | 자기부상열차·환기구 |
 | Medieval_Environment | 3558 | 10 | 6 | Fab · Medieval Castle Modular Vol 1 |
 | Bazaar_Meshingun | 4972 | 5 | 2 | Fab · The Bazaar |
+| SkyTown | 6050 | 9 | 7 | Fab · Sky Town |
+| PalaceHall | 1973 | 9 | 3 | Fab · Palace Hall |
+| Village | 7028 | 2 | 2 | Fab · Village |
+| FantasyInterior01 | 3392 | 2 | 2 | Fab · Fantasy Interior |
 | DragonCave | 5050 | 1 | 1 | Fab · Dragon Cave |
 | Gothic_Cathedral | 7830 | 25 | 1 | Fab · Gothic Cathedral |
 | AncientTempleRuins | 2805 | 4 | 4 | Fab · Ancient Temple Ruins |

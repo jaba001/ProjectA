@@ -1,11 +1,19 @@
+import AbyssRift
+import ArcaneLibrary
 import ArenaForum
 import BambooHermitage
 import BazaarOasis
 import CanalAlley
+import CaravanCamp
 import CastleKeep
+import CircusTents
+import ClockQuarter
 import CrimsonAbbey
+import CryptQuarter
+import CrystalGeode
 import DragonHollow
 import DwarfHold
+import FestivalGreen
 import FjordHarbor
 import FrostHold
 import GiantSanctum
@@ -17,9 +25,14 @@ import LavaForge
 import MoonTemple
 import MushroomHollow
 import OrcWarcamp
+import RoyalCapital
 import SakuraTown
 import SaltSanctum
+import SanctuaryTemple
+import SkyHaven
 import SnowOnsen
+import SpiderHamlet
+import TreasureVault
 import WitchFen
 import WorldTreeGrove
 
@@ -52,4 +65,17 @@ KITS = {
     "CherryBlossom": SakuraTown,
     "ThiefAlley": CanalAlley,
     "Colosseum": ArenaForum,
+    "Caravan": CaravanCamp,
+    "Capital": RoyalCapital,
+    "SkyIsland": SkyHaven,
+    "Spider": SpiderHamlet,
+    "TreasureChest": TreasureVault,
+    "Skeleton": CryptQuarter,
+    "Sanctuary": SanctuaryTemple,
+    "Circus": CircusTents,
+    "Crystal": CrystalGeode,
+    "MageTower": ArcaneLibrary,
+    "Abyss": AbyssRift,
+    "Clockwork": ClockQuarter,
+    "Festival": FestivalGreen,
 }

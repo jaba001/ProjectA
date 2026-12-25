@@ -43,51 +43,6 @@ def impeller(x, y, z, size):
     lathe("ceramic", x, y, [(z + 21, size * 0.26), (z + 31, size * 0.21)], 16)
 
 
-def kiosk():
-    shell("gasket", 0, 0, -15, 640, 904, 75, 138, 12)
-    shell("ceramic", 0, 0, 42, 660, 920, 61, 149, 14)
-    shell("visor", 0, 0, 101, 622, 887, 246, 148)
-    shell("aqua", 0, 0, 319, 637, 900, 10, 150)
-    shell("gasket", 12, 0, 332, 714, 945, 57, 150, 13)
-    shell("porcelain", 12, 0, 376, 754, 982, 98, 147, 29)
-    shell("titanium", -12, 0, 472, 571, 825, 6, 91)
-    shell("porcelain", -12, 0, 477, 559, 813, 12, 88, 4)
-    for s in (-1, 1):
-        shell("porcelain", 38, 390 * s, 53, 491, 147, 318, 72, 19)
-        shell("ceramic", -216, 334 * s, 48, 182, 175, 324, 75, 18)
-        block("gasket", 298, 341 * s, 82, 38, 61, 262, 7)
-        block("iceLED", 319, 343 * s, 116, 7, 15, 186)
-        for y in (180, 272):
-            block("titanium", 311, s * y, 103, 12, 10, 212)
-        block("aqua", 370, s * 241, 348, 4, 184, 12)
-        block("signal", 390, s * 273, 407, 3, 87, 36)
-        for j in range(6):
-            block("runway", -194 + j * 29, s * 303, 489, 16, 114, 4)
-        for j in range(3):
-            block("titanium", 201, s * (257 + j * 27), 489, 85, 14, 4, angle=-0.26 * s)
-    for side in (-1, 1):
-        block("gasket", 314, side * 73, 0, 19, 145, 302, 4)
-        block("ceramic", 326, side * 73, 6, 11, 134, 286, 3)
-        block("visor", 332, side * 73, 121, 6, 131, 118, 2)
-        block("iceLED", 336, side * 15, 94, 3, 6, 92)
-    block("sunLED", 335, 0, 275, 5, 118, 7)
-
-
-def suite():
-    shell("gasket", 0, 0, 0, 524, 739, 62, 171, 14)
-    shell("porcelain", 0, 0, 44, 596, 842, 86, 186, 24)
-    shell("visor", 0, 0, 127, 554, 789, 161, 171)
-    shell("solar", 0, 0, 244, 559, 794, 32, 174)
-    shell("gasket", 0, 0, 282, 577, 815, 46, 180, 11)
-    shell("porcelain", 0, 0, 313, 611, 863, 82, 187, 24)
-    for s in (-1, 1):
-        for i in range(-2, 3):
-            block("titanium", s * 279, 98 * i, 127, 11, 9, 158)
-        shell("porcelain", -55, s * 375, 114, 219, 83, 175, 39, 14)
-        impeller(-71, s * 181, 395, 102)
-    block("sunLED", 299, 0, 75, 3, 243, 12)
-
-
 # Sloped, text-free wayfinding icons can be read from the overview as well as from the street.
 # 경사진 그림 간판은 글자 없이도 전경과 거리에서 업종을 구별할 수 있다.
 ICONS = {
@@ -329,7 +284,7 @@ def generate():
     kit.WORK.mkdir(parents=True, exist_ok=True)
     kit.PALETTE.update(COATS)
     kit.R.seed("WhiteOrbit")
-    pieces = {"Kiosk": kiosk, "Suite": suite, "Dock": dock, "Road": causeway, "Gate": portal, "Track": spin_track, "Plaza": plaza, "Globe": orrery, "Garden": garden, "Tower": tower}
+    pieces = {"Dock": dock, "Road": causeway, "Gate": portal, "Track": spin_track, "Plaza": plaza, "Globe": orrery, "Garden": garden, "Tower": tower}
     pieces.update({"Counter": counter, "Arm": manipulator, "Solar": collector, "Console": console, "Rail": transit_rail})
     for name, build in pieces.items():
         build()
