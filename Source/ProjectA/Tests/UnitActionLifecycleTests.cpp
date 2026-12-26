@@ -744,6 +744,22 @@ bool FClothesCustomizationTest::RunTest(const FString& Parameters)
         for (const FCharacterStyleMesh& Layer : Body.BaseLayers) TestEqual(TEXT("선택을 비우면 기본 복장 복원"), VisibleCount(Layer.Mesh.ToSoftObjectPath()), 1);
     }
     TestTrue(TEXT("반소매 복장은 피부색 맨팔을 표시한다"), BareSlots > 0);
+
+    // Random looks must always be startable and eventually reach every body, face and clothes choice.
+    // 무작위 외형은 항상 게임을 시작할 수 있어야 하고 모든 체형·얼굴·복장이 나올 수 있어야 합니다.
+    FRandomStream Random(20261226);
+    TSet<FString> Rolled;
+    for (int32 Index = 0; Index < 2000; ++Index)
+    {
+        const FCharacterAppearanceSelection Look = Catalog->MakeRandomSelection(Random);
+        if (!TestTrue(TEXT("무작위 외형은 유효하다"), Catalog->ValidateSelection(Look, Error))) return false;
+        if (!TestTrue(TEXT("무작위 외형은 투구를 씌우지 않는다"), Look.HelmetId.IsNone())) return false;
+        Rolled.Add(Look.BodyId.ToString() + TEXT("/Face/") + Look.FaceId.ToString());
+        Rolled.Add(Look.BodyId.ToString() + TEXT("/Clothes/") + Look.ClothesId.ToString());
+    }
+    int32 Expected = 0;
+    for (const FCharacterAppearanceBodyVariant& Body : Catalog->BodyVariants) Expected += Body.Faces.Num() + Body.Clothes.Num() + 1;
+    TestEqual(TEXT("모든 체형의 얼굴과 복장이 나온다"), Rolled.Num(), Expected);
     return true;
 }
 

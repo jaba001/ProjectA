@@ -140,6 +140,26 @@ void UCharacterAppearanceCatalog::GetStyleOptions(const FCharacterAppearanceSele
     }
 }
 
+FCharacterAppearanceSelection UCharacterAppearanceCatalog::MakeRandomSelection(FRandomStream& Random) const
+{
+    FCharacterAppearanceSelection Selection;
+    if (!BodyVariants.IsEmpty()) Selection.BodyId = BodyVariants[Random.RandHelper(BodyVariants.Num())].BodyId;
+    const auto Roll = [this, &Random, &Selection](const TCHAR* Field, FName& Id)
+    {
+        TArray<FCharacterStyleOption> Options;
+        GetStyleOptions(Selection, Field, Options);
+        if (!Options.IsEmpty()) Id = Options[Random.RandHelper(Options.Num())].Id;
+    };
+    // Each roll reads the earlier ones, so hair always fits the face and hair color is skipped for a shaved head.
+    // 앞에서 뽑은 결과로 후보를 고르므로 머리는 얼굴에 맞고 삭발이면 머리색을 뽑지 않습니다.
+    Roll(TEXT("Face"), Selection.FaceId);
+    Roll(TEXT("Hair"), Selection.HairId);
+    Roll(TEXT("SkinTone"), Selection.SkinToneId);
+    Roll(TEXT("HairColor"), Selection.HairColorId);
+    Roll(TEXT("Clothes"), Selection.ClothesId);
+    return Selection;
+}
+
 // Share the same part selection between preloading and pose followers.
 // 사전 로드와 포즈 추종 메시 생성에 같은 파츠 선택을 사용합니다.
 void UCharacterAppearanceCatalog::ForEachStyleMesh(const FCharacterAppearanceSelection& Selection, TFunctionRef<void(const FCharacterStyleMesh&, const FCharacterStyleColor*)> Visit) const

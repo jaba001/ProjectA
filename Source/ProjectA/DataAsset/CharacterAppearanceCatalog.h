@@ -259,11 +259,6 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Appearance")
     TArray<FCharacterStyleColor> HairColors;
 
-    // Slot presets seed new drafts only. Editing a profession never resets a saved face.
-    // 슬롯별 기본 외형은 새 캐릭터에만 적용하고 직업 변경 시에는 저장된 얼굴을 유지합니다.
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Appearance")
-    TArray<FCharacterAppearanceSelection> CreationPresets;
-
     // Retain saved outfit identifiers while temporarily hiding outfit controls and rendering.
     // 의상 선택 UI와 렌더링을 임시로 숨겨도 저장된 의상 식별자는 유지합니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Appearance")
@@ -282,6 +277,11 @@ public:
     bool ValidateSelection(const FCharacterAppearanceSelection& InSelection, FText& OutError) const;
 
     void GetStyleOptions(const FCharacterAppearanceSelection& Selection, FName Field, TArray<FCharacterStyleOption>& OutOptions) const;
+
+    // Rolls the look of a new character. The helmet stays off so the rolled face and hair are visible.
+    // 새 캐릭터의 외형을 무작위로 정합니다. 뽑은 얼굴과 머리가 보이도록 투구는 씌우지 않습니다.
+    FCharacterAppearanceSelection MakeRandomSelection(FRandomStream& Random) const;
+
     void ForEachStyleMesh(const FCharacterAppearanceSelection& Selection, TFunctionRef<void(const FCharacterStyleMesh&, const FCharacterStyleColor*)> Visit) const;
     const FCharacterHairStyle* FindHair(const FCharacterAppearanceSelection& Selection) const;
     void GetVisibleGrooms(const FCharacterAppearanceSelection& Selection, TArray<FCharacterGroomPart>& OutGrooms) const;

@@ -1087,6 +1087,9 @@ private:
                 HasStyles(Catalog->FindBodyVariant(TEXT("Female")), 2), TEXT("두 체형의 각 얼굴에 원본 머리 구성이 있다."))) return Fail();
             Edit->OnClicked.Broadcast();
             if (!Require(Next->GetIsEnabled() && Previous->GetIsEnabled(), TEXT("Both actual body selector arrows are enabled while editing."))) return Fail();
+            // New characters start with a random look, so reset to the default male before stepping through the options.
+            // 새 캐릭터의 외형은 무작위이므로 기본 남성으로 되돌린 뒤 선택지를 차례로 확인합니다.
+            Reset->OnClicked.Broadcast();
             Next->OnClicked.Broadcast();
             DefaultStyle.ItemIds = BodyOriginalMember.Appearance.ItemIds;
             FemaleStyle = DefaultStyle;

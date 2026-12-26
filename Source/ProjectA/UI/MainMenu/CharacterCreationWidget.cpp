@@ -428,12 +428,13 @@ void UCharacterCreationWidget::CreateCharacterInSlot(int32 SlotIndex)
 {
     if (PartyDraft.IsCreated(SlotIndex) || !PartyDraft.Create(SlotIndex)) return;
     const UCharacterAppearanceCatalog* Catalog = GetAppearanceCatalog(PartyDraft.GetSlot(SlotIndex)->ClassId);
-    if (Catalog && Catalog->CreationPresets.IsValidIndex(SlotIndex))
+    if (Catalog)
     {
-        const FCharacterAppearanceSelection& Preset = Catalog->CreationPresets[SlotIndex];
+        FRandomStream Random(static_cast<int32>(GetTypeHash(FGuid::NewGuid())));
+        const FCharacterAppearanceSelection Appearance = Catalog->MakeRandomSelection(Random);
         FText Error;
-        if (Catalog->ValidateSelection(Preset, Error)) PartyDraft.SetAppearance(SlotIndex, Preset);
-        else UE_LOG(LogProjectA, Warning, TEXT("Invalid character preset in slot %d: %s"), SlotIndex, *Error.ToString());
+        if (Catalog->ValidateSelection(Appearance, Error)) PartyDraft.SetAppearance(SlotIndex, Appearance);
+        else UE_LOG(LogProjectA, Warning, TEXT("Invalid random appearance in slot %d: %s"), SlotIndex, *Error.ToString());
     }
     SyncDraftProperties();
     SetSlotClass(SlotIndex, SlotClassIds[SlotIndex]);
