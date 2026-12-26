@@ -105,10 +105,10 @@ def smooth(value):
 
 
 def bindings(x, y, z):
-    # The grip and blade are sculpted in place. Keep their motion together and isolate the neck behind the blade.
-    # 검을 쥔 자세로 생성된 모델이므로 양손과 검을 함께 움직이고 칼날 뒤쪽 목만 따로 회전시킨다.
+    # The head is 6 cm off center. Stop neck influence before the raised hand and the back of the blade.
+    # 머리가 중앙에서 6cm 치우쳐 있다. 들어 올린 손과 검날 뒷면에 목 회전이 전달되지 않게 한다.
     upper = smooth((z - 104) / 29)
-    head = smooth((z - 144) / 15) * smooth((31 - abs(x)) / 11) * smooth((29 - y) / 9)
+    head = smooth((z - 144) / 15) * smooth((25 - abs(x + 6)) / 10) * smooth((24 - y) / 5)
     return {"pelvis": 1 - upper, "spine_05": upper - head, "head": head}
 
 
