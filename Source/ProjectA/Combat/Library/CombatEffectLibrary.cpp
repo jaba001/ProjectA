@@ -117,9 +117,9 @@ bool UCombatEffectLibrary::ApplyTaggedEffectToUnit(AUnitBase* SourceUnit, AUnitB
         FCombatReportSource Origin = Report;
         if (EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Damage_Exhaustion)) Origin.Origin = ECombatReportOrigin::Environment;
         else if (Origin.Origin == ECombatReportOrigin::Skill && IsBasicAction(EffectTags)) Origin.Origin = ECombatReportOrigin::BasicAttack;
-        // A credited unit takes the record without becoming the GAS instigator, so combat results stay the same.
-        // 귀속 유닛은 GAS 원인자가 되지 않고 기록만 가져가므로 전투 결과는 그대로입니다.
-        const int32 SourceId = Origin.CreditUnitId != INDEX_NONE ? Origin.CreditUnitId : bUnattributed ? INDEX_NONE : SourceUnit->UnitIndex;
+        // Credited units travel in Origin and take the record without becoming the GAS instigator, so combat results stay the same.
+        // 귀속 유닛은 Origin에 실려 가며 GAS 원인자가 되지 않고 기록만 가져가므로 전투 결과는 그대로입니다.
+        const int32 SourceId = bUnattributed ? INDEX_NONE : SourceUnit->UnitIndex;
         Attributes->OnCombatEffectResolved.ExecuteIfBound(SourceId, Action, Kind, Event, Origin);
     }
     return true;

@@ -263,15 +263,15 @@ void UCombatRoundPlanningWidget::NativeOnInitialized()
     Theme.ApplyControls(WidgetTree);
     Theme.StyleButton(ReadyButton, true);
 
-    // The meter sits below the gold panel on the left edge, clear of the roster, target and party panels.
-    // 미터는 왼쪽 가장자리의 골드 패널 아래에 두어 명단·대상·파티 패널과 겹치지 않게 합니다.
+    // The meter rests in the lower-right corner, which auto battle leaves empty, clear of the target panel above it and the party panel on the left. It grows upward as rows are added.
+    // 미터는 자동 전투 동안 비어 있는 오른쪽 아래 모서리에 두어 위쪽 대상 패널과 왼쪽 파티 패널에 겹치지 않게 합니다. 행이 늘면 위로 자랍니다.
     if (const TSubclassOf<UCombatMeterWidget> MeterClass = UCombatMeterWidget::LoadWidgetClass())
     {
         CombatMeter = CreateWidget<UCombatMeterWidget>(GetOwningPlayer(), MeterClass);
         UOverlaySlot* MeterSlot = Root->AddChildToOverlay(CombatMeter);
-        MeterSlot->SetHorizontalAlignment(HAlign_Left);
-        MeterSlot->SetVerticalAlignment(VAlign_Top);
-        MeterSlot->SetPadding(FMargin(24.f, 152.f, 0.f, 0.f));
+        MeterSlot->SetHorizontalAlignment(HAlign_Right);
+        MeterSlot->SetVerticalAlignment(VAlign_Bottom);
+        MeterSlot->SetPadding(FMargin(0.f, 0.f, 24.f, 24.f));
     }
     else UE_LOG(LogProjectA, Warning, TEXT("전투 미터 위젯 WBP_CombatMeterWidget을 찾지 못했습니다. GenerateUiScaffold로 구워 주세요."));
     RefreshView();
@@ -688,6 +688,9 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
     const ESlateVisibility PlanningVisibility = bConnected && !bAuto ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed;
     SkillsSize->SetVisibility(PlanningVisibility);
     ActionsSize->SetVisibility(PlanningVisibility);
+    // Manual planning fills the lower-right corner with the action plan panel, so the meter moves above that panel's tallest size.
+    // 수동 계획에서는 행동 계획 패널이 오른쪽 아래를 차지하므로 미터를 그 패널의 최대 높이 위로 올립니다.
+    if (UOverlaySlot* MeterSlot = CombatMeter ? Cast<UOverlaySlot>(CombatMeter->Slot) : nullptr) MeterSlot->SetPadding(FMargin(0.f, 0.f, 24.f, bConnected && !bAuto ? 24.f + 340.f + 8.f : 24.f));
     const auto RecordView = [this, bAuto, &Incoming]()
     {
         // Manual selectors can change while refreshing. Auto battle keeps the observed inputs intact.

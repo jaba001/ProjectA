@@ -139,7 +139,7 @@ void ACombatRoundCoordinator::ApplyStatusesFromHit(int32 Index, const FCombatRou
     UpdateChill(Index);
 }
 
-void ACombatRoundCoordinator::ApplyStatusDamage(int32 Index, AUnitBase* Source, const FGameplayTag& Status, float Amount, const TCHAR* Action, TArray<int32>* DeferredDeaths, ECombatReportOrigin Origin, int32 CreditUnitId)
+void ACombatRoundCoordinator::ApplyStatusDamage(int32 Index, AUnitBase* Source, const FGameplayTag& Status, float Amount, const TCHAR* Action, TArray<int32>* DeferredDeaths, ECombatReportOrigin Origin, TConstArrayView<FCombatStatusShare> Credits)
 {
     if (!View.Units.IsValidIndex(Index) || !(Amount > 0.f)) return;
     FCombatRoundUnitView& Entry = View.Units[Index];
@@ -167,12 +167,15 @@ void ACombatRoundCoordinator::ApplyStatusDamage(int32 Index, AUnitBase* Source, 
         else Action = TEXT("상태 피해");
     }
     const bool bUnknown = !IsValid(Source);
-    // The report files a status tag under its status and credits a sourceless tick to the unit that applied it; the GAS instigator stays the same.
-    // 전투 기록은 상태 태그를 해당 상태로 분류하고 원인자 없는 지속 피해를 건 유닛에게 귀속하며 GAS 원인자는 그대로입니다.
+    // The report files a status tag under its status and divides a sourceless tick between the units that applied it; the GAS instigator stays the same.
+    // 전투 기록은 상태 태그를 해당 상태로 분류하고 원인자 없는 지속 피해를 건 유닛들에게 나눠 귀속하며 GAS 원인자는 그대로입니다.
     FCombatReportSource Report;
     Report.Origin = CombatStatusRules::IsSupportedStatus(Status) ? ECombatReportOrigin::Status : Origin;
     if (Report.Origin == ECombatReportOrigin::Status) Report.Id = Status.GetTagName();
-    if (bUnknown && CreditUnitId > 0) Report.CreditUnitId = CreditUnitId;
+    if (bUnknown)
+    {
+        for (const FCombatStatusShare& Credit : Credits) Report.Credits.Add({Credit.UnitId, Credit.Weight});
+    }
     if (!UCombatEffectLibrary::ApplyTaggedEffectToUnit(bUnknown ? Unit : Source, Unit, UGE_Damage::StaticClass(), Amount, StatusTags, FText::FromString(Action), bUnknown, Report)) return;
     Entry.HP = Unit->GetAttributeSet() ? Unit->GetAttributeSet()->GetHP() : 0.f;
     RevealTownUnit(Index);
@@ -220,7 +223,7 @@ void ACombatRoundCoordinator::ApplyRoundEndStatuses()
             if (bAutoBattle && Passives.IsValidIndex(Index))
             {
                 CombatItemPassives::FState& D = Passives[Index];
-                if (Tick.Status == ProjectACombatTags::Status_Poisoned && SimulationTime < D.KeepPoisonUntil) CombatStatusRules::AddValueStatus(Entry.Statuses, Tick.Status, 1, StatusTuning, Tick.ApplierId);
+                if (Tick.Status == ProjectACombatTags::Status_Poisoned && SimulationTime < D.KeepPoisonUntil) CombatStatusRules::KeepValueStatus(Entry.Statuses, Tick.Status, 1, StatusTuning, Tick.Shares);
                 if (Tick.Status == ProjectACombatTags::Status_Burning)
                 {
                     // The unit that lit this burn strengthens its damage. Its first tick leaves at least 3 when the burn was 4 or more.
@@ -230,11 +233,11 @@ void ACombatRoundCoordinator::ApplyRoundEndStatuses()
                     const int32 Left = CombatStatusRules::GetValue(Entry.Statuses, Tick.Status);
                     if (D.bBurnFloor
                         && Tick.Amount >= 4
-                        && Left < 3) CombatStatusRules::AddValueStatus(Entry.Statuses, Tick.Status, 3 - Left, StatusTuning, Tick.ApplierId);
+                        && Left < 3) CombatStatusRules::KeepValueStatus(Entry.Statuses, Tick.Status, 3 - Left, StatusTuning, Tick.Shares);
                     D.bBurnFloor = false;
                 }
             }
-            ApplyStatusDamage(Index, nullptr, Tick.Status, Amount, nullptr, nullptr, ECombatReportOrigin::Status, Tick.ApplierId);
+            ApplyStatusDamage(Index, nullptr, Tick.Status, Amount, nullptr, nullptr, ECombatReportOrigin::Status, Tick.Shares);
             // Death clears all statuses. A later tick in the same pulse must not restore poison on this unit.
             // 사망으로 상태를 정리한 뒤 같은 펄스의 다음 피해에서 중독 유지 효과가 다시 적용되지 않게 합니다.
             if (!IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive()) break;

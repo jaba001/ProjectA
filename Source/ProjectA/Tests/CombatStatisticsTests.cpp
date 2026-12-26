@@ -11,8 +11,11 @@
 #include "GAS/Effect/GE_Damage.h"
 #include "GAS/Effect/GE_Heal.h"
 #include "GAS/Effect/GE_Shield.h"
+#include "Game/Run/RunSaveGame.h"
+#include "Kismet/GameplayStatics.h"
 #include "Tests/ProjectATestWorld.h"
 #include "UI/Combat/CombatStatPresentation.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Unit/PlayerUnit.h"
 
 namespace CombatStatisticsTests
@@ -46,6 +49,20 @@ namespace CombatStatisticsTests
     const CombatStats::FEffect* Find(const TArray<CombatStats::FEffect>& Effects, const TCHAR* Name)
     {
         return Effects.FindByPredicate([Name](const CombatStats::FEffect& Effect) { return Effect.Name == Name; });
+    }
+
+    // One applier's part of a status as a fraction of all its parts.
+    // 한 유닛이 건 상태의 몫을 전체 몫에 대한 비율로 돌려줍니다.
+    float Ratio(TConstArrayView<FCombatStatusShare> Shares, int32 UnitId)
+    {
+        float Total = 0.f;
+        float Own = 0.f;
+        for (const FCombatStatusShare& Share : Shares)
+        {
+            Total += Share.Weight;
+            if (Share.UnitId == UnitId) Own += Share.Weight;
+        }
+        return Total > 0.f ? Own / Total : 0.f;
     }
 }
 
@@ -143,6 +160,27 @@ bool FCombatStatisticsAggregationTest::RunTest(const FString& Parameters)
     CombatStats::GroupSpecies(Report.Units, Allies, Groups);
     TestEqual(TEXT("캐릭터는 묶지 않는다"), Groups.Num(), 2);
 
+    // An effect several units caused together is divided in the ratio of their parts, and the kill goes to the largest part.
+    // 여러 유닛이 함께 일으킨 효과는 몫의 비율로 나누고 처치는 가장 큰 몫이 가져갑니다.
+    FCombatReport Shared;
+    Shared.Units.SetNum(3);
+    Shared.Units[2].bEnemy = true;
+    const FCombatReportCredit Both[] = {{0, 6.f}, {1, 4.f}};
+    Shared.RecordShared(Both, 2, TEXT("화상"), ECombatReportKind::Damage, Hit(10.f, 5.f, true), ECombatReportOrigin::Status, TEXT("Status.Burning"));
+    TestEqual(TEXT("몫이 큰 유닛의 가한 피해"), Shared.Totals()[0].Dealt, 6.f);
+    TestEqual(TEXT("몫이 작은 유닛의 가한 피해"), Shared.Totals()[1].Dealt, 4.f);
+    TestEqual(TEXT("나눈 피해의 합은 받은 피해와 같다"), Shared.Totals()[2].Taken, 10.f);
+    TestEqual(TEXT("나눈 흡수량의 합은 흡수량과 같다"), Shared.Totals()[2].Absorbed, 5.f);
+    TestTrue(TEXT("처치는 가장 큰 몫이 가져간다"), Shared.Totals()[0].Kills == 1 && Shared.Totals()[1].Kills == 0);
+    const FCombatReportCredit Partly[] = {{INDEX_NONE, 3.f}, {1, 1.f}, {0, 0.f}};
+    Shared.RecordShared(Partly, 2, TEXT("중독"), ECombatReportKind::Damage, Hit(8.f), ECombatReportOrigin::Status, TEXT("Status.Poisoned"));
+    TestEqual(TEXT("귀속하지 않는 몫은 누구의 가한 피해도 아니다"), Shared.Totals()[1].Dealt, 6.f);
+    TestEqual(TEXT("몫이 0인 유닛은 받지 않는다"), Shared.Totals()[0].Dealt, 6.f);
+    TestEqual(TEXT("귀속하지 않는 몫도 받은 피해에 넣는다"), Shared.Totals()[2].Taken, 18.f);
+    Shared.RecordShared(TConstArrayView<FCombatReportCredit>(), 2, TEXT("중독"), ECombatReportKind::Damage, Hit(2.f), ECombatReportOrigin::Status, TEXT("Status.Poisoned"));
+    TestEqual(TEXT("몫이 없으면 받은 피해에만 넣는다"), Shared.Totals()[2].Taken, 20.f);
+    TestTrue(TEXT("나눈 기록도 누적 합계와 집계 행이 일치한다"), SameTotals(Shared.Totals(), Shared.RebuildTotals()));
+
     // An empty side must not divide by zero.
     // 기록이 없는 진영에서도 0으로 나누지 않습니다.
     TestEqual(TEXT("합계가 0이면 점유율 0"), CombatStats::Share(0.f, 0.f), 0.f);
@@ -229,27 +267,74 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatStatisticsApplierTest, "ProjectA.Combat.
 
 bool FCombatStatisticsApplierTest::RunTest(const FString& Parameters)
 {
-    const CombatStatusRules::FTuning Tuning;
+    using namespace CombatStatisticsTests;
+    using namespace CombatStatusRules;
+    const FTuning Tuning;
     const FGameplayTag Burn = ProjectACombatTags::Status_Burning;
+    const FGameplayTag Poison = ProjectACombatTags::Status_Poisoned;
     TArray<FCombatStatusEntry> Entries;
-    CombatStatusRules::AddValueStatus(Entries, Burn, 5, Tuning, 1);
-    TestEqual(TEXT("처음 건 유닛"), CombatStatusRules::GetApplier(Entries, Burn), 1);
-    CombatStatusRules::AddValueStatus(Entries, Burn, 3, Tuning, 1);
-    TestEqual(TEXT("같은 유닛이 다시 걸어도 유지"), CombatStatusRules::GetApplier(Entries, Burn), 1);
-    CombatStatusRules::AddValueStatus(Entries, Burn, 1, Tuning);
-    TestEqual(TEXT("유지 효과는 부여자를 바꾸지 않는다"), CombatStatusRules::GetApplier(Entries, Burn), 1);
-    const CombatStatusRules::FRoundEndDamageList Single = CombatStatusRules::TickRoundEnd(Entries, Tuning);
-    TestTrue(TEXT("지속 피해에 부여자를 싣는다"), Single.Num() == 1 && Single[0].Amount == 9 && Single[0].ApplierId == 1);
-    CombatStatusRules::AddValueStatus(Entries, Burn, 2, Tuning, 2);
-    TestEqual(TEXT("다른 유닛이 중첩하면 귀속하지 않는다"), CombatStatusRules::GetApplier(Entries, Burn), CombatStatusRules::MixedApplier);
-    CombatStatusRules::AddValueStatus(Entries, Burn, 2, Tuning, 1);
-    TestEqual(TEXT("한 번 섞이면 되돌리지 않는다"), CombatStatusRules::GetApplier(Entries, Burn), CombatStatusRules::MixedApplier);
-    const CombatStatusRules::FRoundEndDamageList Mixed = CombatStatusRules::TickRoundEnd(Entries, Tuning);
-    TestTrue(TEXT("섞인 상태의 지속 피해"), Mixed.Num() == 1 && Mixed[0].ApplierId == CombatStatusRules::MixedApplier);
-    CombatStatusRules::Remove(Entries, Burn);
-    CombatStatusRules::AddValueStatus(Entries, Burn, 4, Tuning, 2);
-    TestEqual(TEXT("없어진 뒤 다시 걸면 새 부여자"), CombatStatusRules::GetApplier(Entries, Burn), 2);
-    TestEqual(TEXT("없는 상태의 부여자"), CombatStatusRules::GetApplier(Entries, ProjectACombatTags::Status_Poisoned), CombatStatusRules::UnknownApplier);
+    AddValueStatus(Entries, Burn, 5, Tuning, 1);
+    AddValueStatus(Entries, Burn, 3, Tuning, 1);
+    AddValueStatus(Entries, Burn, 1, Tuning);
+    TestTrue(TEXT("한 유닛이 건 상태는 그 유닛의 몫뿐이다"), GetShares(Entries, Burn).Num() == 1 && Ratio(GetShares(Entries, Burn), 1) == 1.f);
+    const FRoundEndDamageList Single = TickRoundEnd(Entries, Tuning);
+    TestTrue(TEXT("지속 피해에 건 유닛을 싣는다"), Single.Num() == 1 && Single[0].Amount == 9 && Ratio(Single[0].Shares, 1) == 1.f);
+
+    // Burn 9 decays to 3, so a second unit adding 1 holds a quarter of the 4 that burn now.
+    // 화상 9는 3으로 줄어 있으므로 다른 유닛이 1을 더하면 지금 타는 4 중 4분의 1이 그 유닛의 몫입니다.
+    TestEqual(TEXT("줄어든 화상"), GetValue(Entries, Burn), 3);
+    AddValueStatus(Entries, Burn, 1, Tuning, 2);
+    TestEqual(TEXT("먼저 건 유닛의 몫"), Ratio(GetShares(Entries, Burn), 1), 0.75f);
+    TestEqual(TEXT("나중에 건 유닛의 몫"), Ratio(GetShares(Entries, Burn), 2), 0.25f);
+    const FRoundEndDamageList Stacked = TickRoundEnd(Entries, Tuning);
+    TestTrue(TEXT("중첩한 상태의 지속 피해는 유닛별 몫을 싣는다"), Stacked.Num() == 1 && Stacked[0].Amount == 4 && Stacked[0].Shares.Num() == 2);
+
+    // Decay leaves the ratio alone; a new stack moves it only by what it adds, and a kept value does not move it.
+    // 줄어들 때는 비율이 그대로이고 새로 중첩하면 더한 만큼만 바뀌며 유지 효과로 더한 수치는 비율을 바꾸지 않습니다.
+    TestEqual(TEXT("다시 줄어든 화상"), GetValue(Entries, Burn), 1);
+    TestEqual(TEXT("줄어도 비율은 그대로"), Ratio(GetShares(Entries, Burn), 1), 0.75f);
+    AddValueStatus(Entries, Burn, 3, Tuning, 2);
+    TestEqual(TEXT("다시 중첩한 뒤 먼저 건 유닛의 몫"), Ratio(GetShares(Entries, Burn), 1), 0.1875f);
+    AddValueStatus(Entries, Burn, 2, Tuning);
+    TestEqual(TEXT("유지 효과는 비율을 바꾸지 않는다"), Ratio(GetShares(Entries, Burn), 1), 0.1875f);
+    Remove(Entries, Burn);
+    AddValueStatus(Entries, Burn, 4, Tuning, 2);
+    TestTrue(TEXT("없어진 뒤 다시 걸면 새로 건 유닛의 몫뿐이다"), GetShares(Entries, Burn).Num() == 1 && Ratio(GetShares(Entries, Burn), 2) == 1.f);
+    TestTrue(TEXT("없는 상태에는 몫이 없다"), GetShares(Entries, Poison).IsEmpty());
+
+    // A value nobody is credited with stays uncredited when a unit stacks on top of it.
+    // 누구에게도 귀속하지 않는 수치는 다른 유닛이 그 위에 중첩해도 귀속하지 않습니다.
+    AddValueStatus(Entries, Poison, 3, Tuning);
+    TestTrue(TEXT("건 유닛을 모르는 상태에는 몫이 없다"), GetShares(Entries, Poison).IsEmpty());
+    AddValueStatus(Entries, Poison, 1, Tuning, 2);
+    TestEqual(TEXT("모르는 수치는 귀속하지 않는 몫으로 남는다"), Ratio(GetShares(Entries, Poison), UnknownApplier), 0.75f);
+    TestEqual(TEXT("그 위에 중첩한 유닛의 몫"), Ratio(GetShares(Entries, Poison), 2), 0.25f);
+
+    // A status that ended on its last tick gets its appliers back when an effect keeps it alive.
+    // 마지막 피해로 끝난 상태를 유지 효과가 되살리면 그때의 건 유닛들도 되살립니다.
+    TArray<FCombatStatusEntry> Kept;
+    AddValueStatus(Kept, Poison, 1, Tuning, 1);
+    const FRoundEndDamageList Final = TickRoundEnd(Kept, Tuning);
+    if (!TestTrue(TEXT("마지막 피해 뒤 상태가 끝난다"), Final.Num() == 1 && !Has(Kept, Poison))) return false;
+    KeepValueStatus(Kept, Poison, 1, Tuning, Final[0].Shares);
+    TestEqual(TEXT("유지 효과가 끝난 상태의 건 유닛을 되살린다"), Ratio(GetShares(Kept, Poison), 1), 1.f);
+
+    // The parts survive the combat checkpoint, and a damaged part is rejected on load.
+    // 몫은 전투 체크포인트 저장을 거쳐도 유지되고 손상된 몫은 불러올 때 거부합니다.
+    TStrongObjectPtr<URunSaveGame> Original(NewObject<URunSaveGame>());
+    Original->CombatCheckpoint.Units.SetNum(1);
+    Original->CombatCheckpoint.Units[0].Statuses = Entries;
+    TArray<uint8> Bytes;
+    if (!TestTrue(TEXT("몫 저장"), UGameplayStatics::SaveGameToMemory(Original.Get(), Bytes))) return false;
+    TStrongObjectPtr<URunSaveGame> Loaded(Cast<URunSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes)));
+    if (!TestTrue(TEXT("몫 불러오기"), Loaded && Loaded->CombatCheckpoint.Units.Num() == 1 && Loaded->CombatCheckpoint.Units[0].Statuses.Num() == 2)) return false;
+    const TArray<FCombatStatusEntry>& Restored = Loaded->CombatCheckpoint.Units[0].Statuses;
+    TestEqual(TEXT("저장한 몫을 그대로 불러온다"), Ratio(GetShares(Restored, Poison), 2), 0.25f);
+    for (const FCombatStatusEntry& Entry : Restored) TestTrue(TEXT("불러온 상태가 유효하다"), IsValidEntry(Entry));
+    FCombatStatusEntry Broken = Restored[0];
+    if (!TestEqual(TEXT("불러온 화상의 몫"), Broken.Shares.Num(), 1)) return false;
+    Broken.Shares[0].Weight = -1.f;
+    TestFalse(TEXT("음수 몫은 거부한다"), IsValidEntry(Broken));
     return true;
 }
 
@@ -318,16 +403,19 @@ bool FCombatStatisticsAttributionTest::RunTest(const FString& Parameters)
     const CombatStats::FBreakdown Applier = CombatStats::Describe(Report, 1);
     TestTrue(TEXT("상태이상 출처로 분류"), Applier.Origins.Num() == 1 && Applier.Origins[0].Origin == ECombatReportOrigin::Status && Applier.Origins[0].Amount == 12.f);
 
-    // A burn stacked by two units stays unattributed until the stacking policy is decided.
-    // 두 유닛이 중첩한 화상은 중첩 정책이 정해질 때까지 누구에게도 귀속하지 않습니다.
+    // A burn stacked by two units is divided between them in the ratio of what each applied.
+    // 두 유닛이 중첩한 화상은 각자 건 수치의 비율로 나눠 귀속합니다.
     CombatStatusRules::Remove(Burned.Statuses, ProjectACombatTags::Status_Burning);
     CombatStatusRules::AddValueStatus(Burned.Statuses, ProjectACombatTags::Status_Burning, 6, Coordinator->StatusTuning, 1);
     CombatStatusRules::AddValueStatus(Burned.Statuses, ProjectACombatTags::Status_Burning, 4, Coordinator->StatusTuning, 2);
-    const float DealtBefore = Report.Totals()[0].Dealt + Report.Totals()[1].Dealt;
+    const float FirstBefore = Report.Totals()[0].Dealt;
+    const float SecondBefore = Report.Totals()[1].Dealt;
     const float TakenBefore = Report.Totals()[3].Taken;
     Coordinator->ApplyRoundEndStatuses();
-    TestEqual(TEXT("중첩 화상은 받은 피해에만 들어간다"), Report.Totals()[3].Taken, TakenBefore + 10.f);
-    TestEqual(TEXT("중첩 화상은 누구의 가한 피해도 아니다"), Report.Totals()[0].Dealt + Report.Totals()[1].Dealt, DealtBefore);
+    TestEqual(TEXT("중첩 화상은 받은 피해에 전부 들어간다"), Report.Totals()[3].Taken, TakenBefore + 10.f);
+    TestEqual(TEXT("화상 6을 건 유닛의 몫"), Report.Totals()[0].Dealt, FirstBefore + 6.f);
+    TestEqual(TEXT("화상 4를 건 유닛의 몫"), Report.Totals()[1].Dealt, SecondBefore + 4.f);
+    const float DealtBefore = Report.Totals()[0].Dealt + Report.Totals()[1].Dealt;
 
     // Sudden-death exhaustion is environment damage for everyone it hits.
     // 서든데스 탈진은 맞은 모두에게 환경 피해입니다.
@@ -337,11 +425,25 @@ bool FCombatStatisticsAttributionTest::RunTest(const FString& Parameters)
     float Status = 0.f;
     CombatStats::Unattributed(Report, Environment, Status);
     TestEqual(TEXT("탈진은 환경 피해"), Environment, 9.f);
-    TestEqual(TEXT("무귀속 지속 피해"), Status, 10.f);
+    TestEqual(TEXT("나눠 귀속한 지속 피해는 무귀속으로 남지 않는다"), Status, 0.f);
     TestEqual(TEXT("탈진은 가한 피해에 넣지 않는다"), Report.Totals()[0].Dealt + Report.Totals()[1].Dealt, DealtBefore);
     float SelfDealt = 0.f;
     for (int32 Index = 2; Index < 4; ++Index) SelfDealt += Report.Totals()[Index].Dealt;
     TestEqual(TEXT("피해자가 스스로 가한 피해로 세지 않는다"), SelfDealt, 0.f);
+
+    // A stacked tick that kills divides only the HP it removed, and the larger part takes the kill.
+    // 중첩한 지속 피해로 쓰러지면 실제로 줄인 체력만 나누고 처치는 더 큰 몫이 가져갑니다.
+    CombatStatusRules::Remove(Burned.Statuses, ProjectACombatTags::Status_Burning);
+    Units[3]->GetAttributeSet()->SetHP(8.f);
+    CombatStatusRules::AddValueStatus(Burned.Statuses, ProjectACombatTags::Status_Burning, 9, Coordinator->StatusTuning, 2);
+    CombatStatusRules::AddValueStatus(Burned.Statuses, ProjectACombatTags::Status_Burning, 3, Coordinator->StatusTuning, 1);
+    const FCombatReportTotals Smaller = Report.Totals()[0];
+    const FCombatReportTotals Larger = Report.Totals()[1];
+    Coordinator->ApplyRoundEndStatuses();
+    TestFalse(TEXT("중첩 화상으로 사망"), Units[3]->IsUnitAlive());
+    TestEqual(TEXT("줄인 체력을 큰 몫에 나눈다"), Report.Totals()[1].Dealt, Larger.Dealt + 6.f);
+    TestEqual(TEXT("줄인 체력을 작은 몫에 나눈다"), Report.Totals()[0].Dealt, Smaller.Dealt + 2.f);
+    TestTrue(TEXT("처치는 큰 몫의 유닛이 가져간다"), Report.Totals()[1].Kills == Larger.Kills + 1 && Report.Totals()[0].Kills == Smaller.Kills);
 
     // The live meter reads the same totals the result will show.
     // 실시간 미터는 결과 화면이 보여 줄 합계와 같은 값을 읽습니다.

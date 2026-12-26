@@ -34,6 +34,24 @@ struct PROJECTA_API FCombatStatusScale
     float Scale = 1.f;
 };
 
+// One unit's part of a status that one or more units applied. Only the combat report reads it.
+// 하나 이상의 유닛이 건 상태에서 한 유닛의 몫이며 전투 기록만 읽습니다.
+USTRUCT()
+struct PROJECTA_API FCombatStatusShare
+{
+    GENERATED_BODY()
+
+    // Round unit id of the applier; INDEX_NONE is a part nobody is credited with.
+    // 상태를 건 유닛의 라운드 유닛 ID이며 INDEX_NONE은 누구에게도 귀속하지 않는 몫입니다.
+    UPROPERTY(SaveGame)
+    int32 UnitId = INDEX_NONE;
+
+    // Relative size of this part; only the ratio between the parts of one status matters.
+    // 이 몫의 상대 크기이며 한 상태의 몫 사이 비율만 의미가 있습니다.
+    UPROPERTY(SaveGame)
+    float Weight = 0.f;
+};
+
 // Serializable per-unit status state shared by replication and the ready-boundary checkpoint.
 // 복제와 준비 경계 체크포인트가 함께 사용하는 직렬화 가능한 유닛별 상태입니다.
 USTRUCT(BlueprintType)
@@ -59,8 +77,8 @@ struct PROJECTA_API FCombatStatusEntry
     UPROPERTY(SaveGame)
     bool bShatterSpent = false;
 
-    // Round unit id of the only unit that applied this status, or CombatStatusRules::UnknownApplier / MixedApplier. Only the combat report reads it.
-    // 이 상태를 건 유일한 유닛의 라운드 유닛 ID이거나 CombatStatusRules::UnknownApplier·MixedApplier이며 전투 기록만 읽습니다.
-    UPROPERTY(SaveGame)
-    int32 ApplierId = INDEX_NONE;
+    // The units that applied this status and their ratio; empty credits nobody. The server's combat report alone reads it, so a resumed combat saves it and clients never receive it.
+    // 이 상태를 건 유닛들과 그 비율이며 비어 있으면 누구에게도 귀속하지 않습니다. 서버의 전투 기록만 읽으므로 이어하기용으로 저장하고 클라이언트에는 보내지 않습니다.
+    UPROPERTY(SaveGame, NotReplicated)
+    TArray<FCombatStatusShare> Shares;
 };

@@ -371,9 +371,9 @@ private:
     // 방어도는 일반 직접 적중과 반사·충격파 같은 간접 일반 피해에 적용합니다.
     float MitigateNormalHit(int32 Index, FCombatRoundSkill& Hit, float Ignored);
     float ScaleNormalDamage(int32 Index, float Power);
-    // Origin and CreditUnitId only describe the damage for the combat report: a status tag is always filed as that status, and a sourceless tick is credited to CreditUnitId when it is a unit id.
-    // Origin과 CreditUnitId는 전투 기록용 설명입니다. 상태 태그는 항상 해당 상태로 분류하며 원인자 없는 지속 피해는 CreditUnitId가 유닛 ID일 때 그 유닛에게 귀속합니다.
-    void ApplyStatusDamage(int32 Index, AUnitBase* Source, const FGameplayTag& Status, float Amount, const TCHAR* Action = nullptr, TArray<int32>* DeferredDeaths = nullptr, ECombatReportOrigin Origin = ECombatReportOrigin::Passive, int32 CreditUnitId = INDEX_NONE);
+    // Origin and Credits only describe the damage for the combat report: a status tag is always filed as that status, and a sourceless tick is divided between the units in Credits in the ratio of their parts.
+    // Origin과 Credits는 전투 기록용 설명입니다. 상태 태그는 항상 해당 상태로 분류하며 원인자 없는 지속 피해는 Credits의 유닛들에게 몫의 비율로 나눠 귀속합니다.
+    void ApplyStatusDamage(int32 Index, AUnitBase* Source, const FGameplayTag& Status, float Amount, const TCHAR* Action = nullptr, TArray<int32>* DeferredDeaths = nullptr, ECombatReportOrigin Origin = ECombatReportOrigin::Passive, TConstArrayView<FCombatStatusShare> Credits = TConstArrayView<FCombatStatusShare>());
     void ResolveStatusDeath(int32 Index);
     void ApplyRoundEndStatuses();
     void ClearStatuses(int32 Index);

@@ -3,7 +3,9 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Blueprint/WidgetTree.h"
 #include "Combat/Round/CombatRoundCoordinator.h"
+#include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/ComboBoxString.h"
 #include "Components/HorizontalBox.h"
@@ -37,6 +39,7 @@
 #include "UiTextLayoutAudit.h"
 #include "UI/Combat/CombatAnalysisWidget.h"
 #include "UI/Combat/CombatMeterWidget.h"
+#include "UI/Combat/CombatRoundPlanningWidget.h"
 #include "UI/Combat/CombatStatPresentation.h"
 #include "UI/Gameplay/EncounterResultWidget.h"
 #include "UI/MainMenu/CharacterCreationWidget.h"
@@ -423,6 +426,7 @@ namespace UiLayoutScreenshots
                         // 실시간 미터가 서버 누적 합계로 아군 전원을 표시하는지 확인하고 이어서 적군 쪽을 검수합니다.
                         UCombatMeterWidget* Meter = FindMeter(World);
                         if (!Check(Meter && Round && RunEncounterPIE::IsWidgetVisible(Meter), TEXT("전투 중 미터가 표시된다"))) return End();
+                        if (!Check(MeterIsClear(World, Meter), TEXT("미터가 화면 안에 있고 전투 HUD 패널과 겹치지 않는다"))) return End();
                         TArray<CombatStats::FEntry> Allies;
                         CombatStats::RankTeam(Round->GetLiveUnits(), Round->GetLiveTotals(), false, Meter->GetMetric(), Allies);
                         if (!Check(!Meter->IsFolded() && Meter->GetVisibleRowCount() == FMath::Min(Allies.Num(), UCombatMeterWidget::MaxRows), TEXT("미터가 아군을 한 줄씩 표시한다"))) return End();
@@ -434,6 +438,7 @@ namespace UiLayoutScreenshots
                     {
                         UCombatMeterWidget* Meter = FindMeter(World);
                         if (!Check(Meter && Meter->ShowsEnemies(), TEXT("미터를 적군으로 전환한다"))) return End();
+                        if (!Check(MeterIsClear(World, Meter), TEXT("적군을 표시한 미터도 화면 안에 있고 전투 HUD 패널과 겹치지 않는다"))) return End();
                         if (!Capture(World, TEXT("11b_CombatMeterEnemies"))) return End();
                         bCapturedMeterEnemies = true;
                         if (!Click(Meter, TEXT("Button_Team"))) return End();
@@ -545,6 +550,23 @@ namespace UiLayoutScreenshots
             TArray<UUserWidget*> Widgets;
             UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Widgets, UCombatMeterWidget::StaticClass(), false);
             return Widgets.IsEmpty() ? nullptr : Cast<UCombatMeterWidget>(Widgets[0]);
+        }
+
+        // The meter must lie inside the combat HUD layer and clear of every panel that HUD shows.
+        // 미터는 전투 HUD 영역 안에 있어야 하고 그 HUD가 보여 주는 모든 패널과 겹치지 않아야 합니다.
+        static bool MeterIsClear(UWorld* World, const UCombatMeterWidget* Meter)
+        {
+            const UCombatRoundPlanningWidget* Hud = Screen<UCombatRoundPlanningWidget>(World);
+            if (!Hud || !Hud->WidgetTree) return false;
+            const FSlateRect Area = Meter->GetCachedGeometry().GetLayoutBoundingRect();
+            const FSlateRect Layer = Hud->GetCachedGeometry().GetLayoutBoundingRect().ExtendBy(FMargin(1.f));
+            bool bClear = Area.GetSize().X > 1.f && Area.GetSize().Y > 1.f && FSlateRect::IsRectangleContained(Layer, Area);
+            Hud->WidgetTree->ForEachWidget([&bClear, &Area](UWidget* Widget)
+            {
+                const UBorder* Panel = Cast<UBorder>(Widget);
+                if (Panel && RunEncounterPIE::IsWidgetVisible(Panel) && FSlateRect::DoRectanglesIntersect(Area, Panel->GetCachedGeometry().GetLayoutBoundingRect())) bClear = false;
+            });
+            return bClear;
         }
 
         // Each page captures what the previous page set up, then sets up the next one.

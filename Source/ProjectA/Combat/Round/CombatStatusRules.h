@@ -28,13 +28,13 @@ namespace CombatStatusRules
         static FTuning FromSettings();
     };
 
-    // Who applied a status, kept for the combat report only. A status stacked by several units is Mixed and credits nobody until that policy is decided.
-    // 상태를 건 유닛이며 전투 기록에만 씁니다. 여러 유닛이 중첩한 상태는 Mixed이고 귀속 정책이 정해질 때까지 누구에게도 귀속하지 않습니다.
+    // Who applied a status, kept for the combat report only. A status stacked by several units keeps each unit's part and its damage is credited in that ratio.
+    // 상태를 건 유닛이며 전투 기록에만 씁니다. 여러 유닛이 중첩한 상태는 유닛별 몫을 유지하고 그 피해를 몫의 비율로 귀속합니다.
     inline constexpr int32 UnknownApplier = INDEX_NONE;
-    inline constexpr int32 MixedApplier = -2;
-    // Argument only: add to the status without changing who applied it.
-    // 인자 전용: 건 유닛을 바꾸지 않고 상태 수치만 더합니다.
+    // Argument only: add to the status without changing the ratio between its appliers.
+    // 인자 전용: 건 유닛 사이의 비율을 바꾸지 않고 상태 수치만 더합니다.
     inline constexpr int32 KeepApplier = -3;
+    using FShares = TArray<FCombatStatusShare, TInlineAllocator<4>>;
 
     // Damage produced by one round-end tick for a single unit, in application order.
     // 한 유닛의 라운드 종료 처리에서 적용 순서대로 발생한 피해입니다.
@@ -42,7 +42,10 @@ namespace CombatStatusRules
     {
         FGameplayTag Status;
         int32 Amount = 0;
-        int32 ApplierId = UnknownApplier;
+
+        // The appliers' parts as they were when this damage was dealt, before the status decayed or ended.
+        // 이 피해를 줄 때의 유닛별 몫이며 상태가 줄거나 끝나기 전의 값입니다.
+        FShares Shares;
     };
 
     PROJECTA_API TConstArrayView<FGameplayTag> SupportedStatuses();
@@ -60,11 +63,15 @@ namespace CombatStatusRules
     PROJECTA_API bool Has(const TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status);
     PROJECTA_API void Remove(TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status);
 
-    PROJECTA_API int32 GetApplier(const TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status);
+    PROJECTA_API FShares GetShares(const TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status);
 
-    // ApplierId is the round unit id adding the status; a second, different applier turns the entry Mixed.
-    // ApplierId는 상태를 더하는 유닛의 라운드 유닛 ID이며 다른 유닛이 더하면 항목이 Mixed가 됩니다.
+    // ApplierId is the round unit id adding the status. What is left of the status keeps the ratio between its earlier appliers, and the added value joins the new applier's part.
+    // ApplierId는 상태를 더하는 유닛의 라운드 유닛 ID입니다. 남아 있던 수치는 앞서 건 유닛 사이의 비율을 유지하고 더한 수치는 새로 건 유닛의 몫이 됩니다.
     PROJECTA_API void AddValueStatus(TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status, int32 Value, const FTuning& Tuning, int32 ApplierId = KeepApplier);
+
+    // Add a value back to a status for the appliers it had; a status that has just ended gets those appliers again.
+    // 상태에 수치를 되돌려 더하며 건 유닛은 그대로 둡니다. 방금 끝난 상태라면 그때의 건 유닛들을 되살립니다.
+    PROJECTA_API void KeepValueStatus(TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status, int32 Value, const FTuning& Tuning, TConstArrayView<FCombatStatusShare> Shares);
 
     PROJECTA_API int32 NextBurn(int32 Burn, ECombatBurnDecay Decay);
 

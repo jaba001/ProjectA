@@ -24,6 +24,19 @@ enum class ECombatReportOrigin : uint8
     Environment
 };
 
+// One unit's part of an effect that the report credits to units other than the GAS instigator.
+// 전투 기록이 GAS 원인자가 아닌 유닛에게 귀속하는 효과에서 한 유닛의 몫입니다.
+struct FCombatReportCredit
+{
+    // The credited unit; INDEX_NONE is a part nobody is credited with.
+    // 귀속할 유닛이며 INDEX_NONE은 누구에게도 귀속하지 않는 몫입니다.
+    int32 Unit = INDEX_NONE;
+
+    // Relative size of this part; the effect is divided in the ratio of the weights.
+    // 이 몫의 상대 크기이며 효과를 가중치 비율로 나눕니다.
+    float Weight = 0.f;
+};
+
 // Report-only description of an effect; it never changes how the effect is applied.
 // 전투 기록에만 쓰는 효과 설명이며 효과를 적용하는 방식은 바꾸지 않습니다.
 struct FCombatReportSource
@@ -34,9 +47,9 @@ struct FCombatReportSource
     // 아이콘과 사용 횟수에 쓰는 스킬 ID 또는 상태 태그입니다.
     FName Id;
 
-    // Round unit id credited in the report when it differs from the GAS instigator, such as the unit that applied a status.
-    // GAS 원인자와 다른 유닛에게 기록을 귀속할 때 쓰는 라운드 유닛 ID이며 상태를 건 유닛이 그 예입니다.
-    int32 CreditUnitId = INDEX_NONE;
+    // Round unit ids credited in the report instead of the GAS instigator, such as the units that stacked a status. Empty leaves the record with the instigator.
+    // GAS 원인자 대신 기록을 귀속할 라운드 유닛 ID들이며 상태를 중첩한 유닛들이 그 예입니다. 비어 있으면 원인자의 기록으로 둡니다.
+    TArray<FCombatReportCredit, TInlineAllocator<4>> Credits;
 };
 
 USTRUCT()
@@ -205,6 +218,10 @@ struct PROJECTA_API FCombatReport
     bool bAutoBattle = false;
 
     void Record(int32 Source, int32 Target, const FString& Action, ECombatReportKind Kind, FCombatReportEvent Event, ECombatReportOrigin Origin = ECombatReportOrigin::Skill, FName OriginId = NAME_None);
+
+    // Divide one effect between the credited units (by report unit index) in the ratio of their weights. The parts add up to the whole effect, and a kill goes to the largest part.
+    // 효과 하나를 귀속 유닛들(기록 유닛 번호)에게 가중치 비율로 나눕니다. 몫의 합은 효과 전체와 같고 처치는 가장 큰 몫이 가져갑니다.
+    void RecordShared(TConstArrayView<FCombatReportCredit> Credits, int32 Target, const FString& Action, ECombatReportKind Kind, const FCombatReportEvent& Event, ECombatReportOrigin Origin = ECombatReportOrigin::Skill, FName OriginId = NAME_None);
     void RecordUse(int32 Unit, FName SkillId, const FString& Action);
 
     // The running totals, so the live meter and every result page show the same numbers; rebuilt only when they are missing.

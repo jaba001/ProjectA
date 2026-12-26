@@ -1260,16 +1260,16 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
             const int32 Bleed = CombatStatusRules::GetValue(Entry.Statuses, ProjectACombatTags::Status_Bleeding);
             if (Bleed > 0)
             {
-                // Re-adding the reduced bleed keeps the unit that applied it for the combat report.
-                // 줄어든 출혈을 다시 걸 때 전투 기록에 쓰는 부여 유닛을 유지합니다.
-                const int32 BleedApplier = CombatStatusRules::GetApplier(Entry.Statuses, ProjectACombatTags::Status_Bleeding);
+                // Re-adding the reduced bleed keeps the units that applied it, and their ratio, for the combat report.
+                // 줄어든 출혈을 다시 걸 때 전투 기록에 쓰는 부여 유닛들과 그 비율을 유지합니다.
+                const CombatStatusRules::FShares BleedShares = CombatStatusRules::GetShares(Entry.Statuses, ProjectACombatTags::Status_Bleeding);
                 if (!bSustainBleed)
                 {
                     CombatStatusRules::Remove(Entry.Statuses, ProjectACombatTags::Status_Bleeding);
-                    CombatStatusRules::AddValueStatus(Entry.Statuses, ProjectACombatTags::Status_Bleeding, Bleed - 1, StatusTuning, BleedApplier);
+                    CombatStatusRules::KeepValueStatus(Entry.Statuses, ProjectACombatTags::Status_Bleeding, Bleed - 1, StatusTuning, BleedShares);
                     CombatStatusRules::SyncOwnedTags(Entry.Unit, Entry.Statuses);
                 }
-                ApplyStatusDamage(Index, nullptr, ProjectACombatTags::Status_Bleeding, Bleed, nullptr, nullptr, ECombatReportOrigin::Status, BleedApplier);
+                ApplyStatusDamage(Index, nullptr, ProjectACombatTags::Status_Bleeding, Bleed, nullptr, nullptr, ECombatReportOrigin::Status, BleedShares);
                 if (!Entry.Unit->IsUnitAlive()) return;
             }
         }
@@ -1932,7 +1932,17 @@ void ACombatRoundCoordinator::RecordCombatEffect(int32 SourceId, const FText& Ac
     // 추가·지연 효과는 자신의 효과 태그만 넘기므로 기본 공격 여부는 스킬 정의의 태그로 판정합니다.
     const FCombatRoundSkill* Skill = Origin.Origin == ECombatReportOrigin::Skill && !Origin.Id.IsNone() ? FindSkill(Origin.Id, SourceId) : nullptr;
     const ECombatReportOrigin Recorded = Skill && UCombatEffectLibrary::IsBasicAction(Skill->EffectTags) ? ECombatReportOrigin::BasicAttack : Origin.Origin;
-    CombatReport.Record(FindUnitIndex(SourceId), TargetIndex, Action.IsEmpty() ? FString(Fallback) : Action.ToString(), Kind, Event, Recorded, Origin.Id);
+    const FString Name = Action.IsEmpty() ? FString(Fallback) : Action.ToString();
+    if (Origin.Credits.IsEmpty())
+    {
+        CombatReport.Record(FindUnitIndex(SourceId), TargetIndex, Name, Kind, Event, Recorded, Origin.Id);
+        return;
+    }
+    // Units that caused the effect together each take their part; the report counts units by index, not by id.
+    // 효과를 함께 일으킨 유닛들이 각자 몫을 가져가며 전투 기록은 유닛을 ID가 아닌 번호로 셉니다.
+    TArray<FCombatReportCredit, TInlineAllocator<4>> Credits;
+    for (const FCombatReportCredit& Credit : Origin.Credits) Credits.Add({FindUnitIndex(Credit.Unit), Credit.Weight});
+    CombatReport.RecordShared(Credits, TargetIndex, Name, Kind, Event, Recorded, Origin.Id);
 }
 
 void ACombatRoundCoordinator::RegisterRoundProjectile(ACombatRoundProjectile* Projectile, int32 Index, const FCombatRoundSkill& Skill)

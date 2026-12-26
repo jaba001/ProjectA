@@ -29,6 +29,33 @@ namespace
     {
         return static_cast<int32>(FMath::Clamp<int64>(static_cast<int64>(A) + B, 0, MAX_int32));
     }
+
+    // A status is stacked by the units of one combat at most; a longer list can only come from a damaged save.
+    // 한 상태를 중첩하는 유닛은 많아야 한 전투의 유닛 수이며 그보다 긴 목록은 손상된 저장에서만 나옵니다.
+    constexpr int32 MaxShares = 64;
+
+    // Rescale the parts to what is left of the status so the earlier appliers keep their ratio, then add the new value to its applier's part.
+    // 남은 상태 수치에 맞춰 몫을 다시 맞춰 앞서 건 유닛 사이의 비율을 유지한 뒤 새 수치를 건 유닛의 몫에 더합니다.
+    void AddShare(FCombatStatusEntry& Entry, int32 Left, int32 ApplierId, int32 Added)
+    {
+        float Sum = 0.f;
+        for (const FCombatStatusShare& Share : Entry.Shares) Sum += Share.Weight;
+        if (Left <= 0) Entry.Shares.Reset();
+        else if (Sum > 0.f)
+        {
+            for (FCombatStatusShare& Share : Entry.Shares) Share.Weight *= static_cast<float>(Left) / Sum;
+        }
+        else
+        {
+            // A value nobody was credited with stays uncredited when a unit stacks on top of it.
+            // 누구에게도 귀속하지 않던 수치는 다른 유닛이 그 위에 중첩해도 귀속하지 않습니다.
+            Entry.Shares.Reset();
+            Entry.Shares.Add({CombatStatusRules::UnknownApplier, static_cast<float>(Left)});
+        }
+        FCombatStatusShare* Share = Entry.Shares.FindByPredicate([ApplierId](const FCombatStatusShare& Each) { return Each.UnitId == ApplierId; });
+        if (!Share) Share = &Entry.Shares.Add_GetRef({ApplierId, 0.f});
+        Share->Weight += static_cast<float>(Added);
+    }
 }
 
 TConstArrayView<FGameplayTag> CombatStatusRules::SupportedStatuses()
@@ -73,14 +100,18 @@ bool CombatStatusRules::IsValidEntry(const FCombatStatusEntry& Entry)
 {
     if (Entry.bShatterSpent && Entry.Status != Status_Chilled) return false;
     if (Entry.Status == Mark_Shatter) return Entry.Value == 1 && Entry.RemainingRounds == 0;
+    if (Entry.Shares.Num() > MaxShares) return false;
+    for (const FCombatStatusShare& Share : Entry.Shares)
+    {
+        if (Share.UnitId < UnknownApplier || !FMath::IsFinite(Share.Weight) || Share.Weight < 0.f) return false;
+    }
     // Stun is resolved instantly and never persists; other entries need non-negative bounded values.
     // 스턴은 즉시 처리되어 저장되지 않으며 나머지 항목은 음수가 아닌 제한된 값을 가져야 합니다.
     return IsSupportedStatus(Entry.Status)
         && Entry.Status != Status_Stunned
         && Entry.Value >= 0
         && Entry.RemainingRounds >= 0
-        && Entry.RemainingRounds <= 100
-        && Entry.ApplierId >= MixedApplier;
+        && Entry.RemainingRounds <= 100;
 }
 
 int32 CombatStatusRules::CountAilments(const TArray<FCombatStatusEntry>& Entries)
@@ -139,10 +170,10 @@ void CombatStatusRules::Remove(TArray<FCombatStatusEntry>& Entries, const FGamep
     Entries.RemoveAll([&Status](const FCombatStatusEntry& Entry) { return Entry.Status == Status; });
 }
 
-int32 CombatStatusRules::GetApplier(const TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status)
+CombatStatusRules::FShares CombatStatusRules::GetShares(const TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status)
 {
     const FCombatStatusEntry* Entry = Find(Entries, Status);
-    return Entry ? Entry->ApplierId : UnknownApplier;
+    return Entry ? FShares(Entry->Shares) : FShares();
 }
 
 void CombatStatusRules::AddValueStatus(TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status, int32 Value, const FTuning& Tuning, int32 ApplierId)
@@ -151,19 +182,13 @@ void CombatStatusRules::AddValueStatus(TArray<FCombatStatusEntry>& Entries, cons
         || !IsSupportedStatus(Status)
         || Status == Status_Stunned) return;
     FCombatStatusEntry* Entry = Find(Entries, Status);
-    const bool bFresh = !Entry || Entry->Value <= 0;
+    const int32 Left = Entry ? FMath::Max(0, Entry->Value) : 0;
     if (!Entry)
     {
         Entry = &Entries.AddDefaulted_GetRef();
         Entry->Status = Status;
     }
-    // A fresh status belongs to whoever applies it; adding to another unit's status leaves no single applier.
-    // 새로 걸린 상태는 건 유닛의 것이며 다른 유닛의 상태에 더하면 단일 부여자가 없어집니다.
-    if (ApplierId != KeepApplier)
-    {
-        if (bFresh) Entry->ApplierId = ApplierId;
-        else if (Entry->ApplierId != ApplierId) Entry->ApplierId = MixedApplier;
-    }
+    if (ApplierId != KeepApplier) AddShare(*Entry, Left, ApplierId, Value);
     Entry->Value = SaturatingAdd(Entry->Value, Value);
     // Reapplying a duration status adds its value and refreshes the duration.
     // 지속형 상태를 다시 부여하면 수치를 더하고 지속시간을 갱신합니다.
@@ -177,6 +202,13 @@ void CombatStatusRules::AddValueStatus(TArray<FCombatStatusEntry>& Entries, cons
     else if (Status == Status_Shocked) Entry->RemainingRounds = Tuning.ShockRounds;
 }
 
+void CombatStatusRules::KeepValueStatus(TArray<FCombatStatusEntry>& Entries, const FGameplayTag& Status, int32 Value, const FTuning& Tuning, TConstArrayView<FCombatStatusShare> Shares)
+{
+    AddValueStatus(Entries, Status, Value, Tuning);
+    FCombatStatusEntry* Entry = Find(Entries, Status);
+    if (Entry && Entry->Shares.IsEmpty()) Entry->Shares.Append(Shares.GetData(), Shares.Num());
+}
+
 int32 CombatStatusRules::NextBurn(int32 Burn, ECombatBurnDecay Decay)
 {
     const int32 Half = FMath::Max(0, Burn) / 2;
@@ -188,12 +220,12 @@ CombatStatusRules::FRoundEndDamageList CombatStatusRules::TickRoundEnd(TArray<FC
     FRoundEndDamageList Damage;
     if (FCombatStatusEntry* Burn = Find(Entries, Status_Burning); Burn && Burn->Value > 0)
     {
-        Damage.Add({Status_Burning, Burn->Value, Burn->ApplierId});
+        Damage.Add({Status_Burning, Burn->Value, FShares(Burn->Shares)});
         Burn->Value = NextBurn(Burn->Value, Tuning.BurnDecay);
     }
     if (FCombatStatusEntry* Poison = Find(Entries, Status_Poisoned); Poison && Poison->Value > 0)
     {
-        Damage.Add({Status_Poisoned, Poison->Value, Poison->ApplierId});
+        Damage.Add({Status_Poisoned, Poison->Value, FShares(Poison->Shares)});
         Poison->Value = FMath::Max(0, Poison->Value - 1);
     }
     Entries.RemoveAll([](const FCombatStatusEntry& Entry) { return (Entry.Status == Status_Burning || Entry.Status == Status_Poisoned) && Entry.Value <= 0; });

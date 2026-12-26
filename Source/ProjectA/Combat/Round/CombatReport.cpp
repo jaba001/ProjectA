@@ -38,6 +38,43 @@ void FCombatReport::Record(int32 Source, int32 Target, const FString& Action, EC
     Events.Add(Event);
 }
 
+void FCombatReport::RecordShared(TConstArrayView<FCombatReportCredit> Credits, int32 Target, const FString& Action, ECombatReportKind Kind, const FCombatReportEvent& Event, ECombatReportOrigin Origin, FName OriginId)
+{
+    const auto Counts = [](const FCombatReportCredit& Credit) { return FMath::IsFinite(Credit.Weight) && Credit.Weight > 0.f; };
+    float Total = 0.f;
+    int32 Last = INDEX_NONE;
+    int32 Largest = INDEX_NONE;
+    for (int32 Index = 0; Index < Credits.Num(); ++Index)
+    {
+        if (!Counts(Credits[Index])) continue;
+        Total += Credits[Index].Weight;
+        Last = Index;
+        // The earliest of equal parts stays the largest.
+        // 몫이 같으면 먼저 건 쪽을 가장 큰 몫으로 둡니다.
+        if (Largest == INDEX_NONE || Credits[Index].Weight > Credits[Largest].Weight) Largest = Index;
+    }
+    if (Last == INDEX_NONE)
+    {
+        Record(INDEX_NONE, Target, Action, Kind, Event, Origin, OriginId);
+        return;
+    }
+    float Amount = Event.Amount;
+    float Absorbed = Event.Absorbed;
+    for (int32 Index = 0; Index <= Last; ++Index)
+    {
+        if (!Counts(Credits[Index])) continue;
+        FCombatReportEvent Part = Event;
+        // The last part takes what is left, so rounding never loses or adds damage.
+        // 마지막 몫이 남은 양을 가져가므로 반올림으로 피해가 사라지거나 늘지 않습니다.
+        Part.Amount = Index == Last ? Amount : FMath::Min(Amount, Event.Amount * Credits[Index].Weight / Total);
+        Part.Absorbed = Index == Last ? Absorbed : FMath::Min(Absorbed, Event.Absorbed * Credits[Index].Weight / Total);
+        Part.bKill = Event.bKill && Index == Largest;
+        Amount -= Part.Amount;
+        Absorbed -= Part.Absorbed;
+        Record(Credits[Index].Unit, Target, Action, Kind, Part, Origin, OriginId);
+    }
+}
+
 void FCombatReport::RecordUse(int32 Unit, FName SkillId, const FString& Action)
 {
     if (!Units.IsValidIndex(Unit) || SkillId.IsNone()) return;
