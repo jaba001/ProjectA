@@ -6,7 +6,7 @@
 
 - 사진은 퀘스트 담당자, 상점 자리 7곳, 여관 순이다. 황금밀밭은 촌장 사진이 더 있다. 사진의 물약 상인 자리는 기획상 특수 인카운터 부지이며 온천은 여관 자리를 노천탕 안내인이 맡는다.
 - 사진은 게임 안 마을에서 각 주민의 카메라로 찍은 모습이다.
-- 칸 아래 ID는 [TownResidents.py](../Source/ProjectAEditor/Scripts/TownResidents.py)의 `ROSTERS` 값이다. 인간은 `얼굴/복장`이고 [TownHumanResidents.py](../Source/ProjectAEditor/Scripts/TownHumanResidents.py)에서 조합한다.
+- 칸 아래 ID는 [TownResidents.py](../Source/ProjectAEditor/Scripts/TownResidents.py)의 `ROSTERS` 값이다. 인간은 `얼굴/복장` 또는 전용 ID이며 [TownHumanResidents.py](../Source/ProjectAEditor/Scripts/TownHumanResidents.py)에서 조합한다.
 
 마을: [황금밀밭 마을](#황금밀밭-마을) · [버섯 마을](#버섯-마을) · [세계수 마을](#세계수-마을) · [벚꽃 마을](#벚꽃-마을) · [대나무 마을](#대나무-마을) · [온천 마을](#온천-마을) · [용암 마을](#용암-마을) · [사막 오아시스](#사막-오아시스) · [빙하 마을](#빙하-마을) · [소금호수 마을](#소금호수-마을) · [드워프 광산](#드워프-광산) · [고블린 고물상](#고블린-고물상) · [오크 부족](#오크-부족) · [해골 마을](#해골-마을) · [거인 마을](#거인-마을) · [마녀 마을](#마녀-마을) · [수정 마을](#수정-마을) · [마법학교 마을](#마법학교-마을) · [시간의 마을](#시간의-마을) · [달빛 석상 유적](#달빛-석상-유적) · [뱀파이어 영지](#뱀파이어-영지) · [거미 마을](#거미-마을) · [심연 마을](#심연-마을) · [용 사원](#용-사원) · [피오르 항구](#피오르-항구) · [석호 수상마을](#석호-수상마을) · [기사단 요새](#기사단-요새) · [유랑 상단](#유랑-상단) · [도적의 뒷골목](#도적의-뒷골목) · [축제 마을](#축제-마을) · [왕도](#왕도) · [공중섬 마을](#공중섬-마을) · [거대한 책 속 마을](#거대한-책-속-마을) · [보물상자 마을](#보물상자-마을) · [투기장](#투기장) · [서커스와 야시장](#서커스와-야시장) · [신성 마을](#신성-마을) · [마탑](#마탑) · [네온 시티](#네온-시티) · [백야 정거장](#백야-정거장) · **[NPC 후보](#npc-후보)**
 
@@ -68,7 +68,7 @@
 
 | | | | | |
 |:---:|:---:|:---:|:---:|:---:|
-| ![퀘스트 담당자](Images/Npcs/WheatField_0.jpg)<br>**퀘스트 담당자**<br>인간<br>`Stag/Barley` | ![무기 상인](Images/Npcs/WheatField_1.jpg)<br>**무기 상인**<br>인간<br>`Oak/Smith` | ![투구 상인](Images/Npcs/WheatField_2.jpg)<br>**투구 상인**<br>인간<br>`Rowan/Mill` | ![액세서리 상인](Images/Npcs/WheatField_3.jpg)<br>**액세서리 상인**<br>인간<br>`Hazel/Hay` | ![갑옷 상인](Images/Npcs/WheatField_4.jpg)<br>**갑옷 상인**<br>인간<br>`Ash/Brass` |
+| ![퀘스트 담당자](Images/Npcs/WheatField_0.jpg)<br>**퀘스트 담당자**<br>인간<br>`Stag/Barley` | ![무기 상인](Images/Npcs/WheatField_1.jpg)<br>**무기 상인**<br>인간<br>`WheatSmith` | ![투구 상인](Images/Npcs/WheatField_2.jpg)<br>**투구 상인**<br>인간<br>`Rowan/Mill` | ![액세서리 상인](Images/Npcs/WheatField_3.jpg)<br>**액세서리 상인**<br>인간<br>`Hazel/Hay` | ![갑옷 상인](Images/Npcs/WheatField_4.jpg)<br>**갑옷 상인**<br>인간<br>`Ash/Brass` |
 | ![물약 상인](Images/Npcs/WheatField_5.jpg)<br>**물약 상인**<br>인간<br>`Lily/Fern` | ![장갑 상인](Images/Npcs/WheatField_6.jpg)<br>**장갑 상인**<br>인간<br>`Rose/Cider` | ![신발 상인](Images/Npcs/WheatField_7.jpg)<br>**신발 상인**<br>인간<br>`Ember/Rider` | ![여관 주인](Images/Npcs/WheatField_8.jpg)<br>**여관 주인**<br>인간<br>`Laurel/Silk` | ![촌장](Images/Npcs/WheatField_9.jpg)<br>**촌장**<br>인간<br>`Rune/Gold` |
 
 ## 버섯 마을

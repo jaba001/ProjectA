@@ -1,7 +1,6 @@
-import unreal
-
-import TownThemeLib as L
 import TownHumanResidents as humans
+import TownThemeLib as L
+import unreal
 from TownThemeLib import ACTORS, require, vec
 
 CATS = {"tabby": "Rd", "blackCat": "Bk", "silverCat": "Gr", "tuxedo": "BkWh"}
@@ -12,7 +11,7 @@ CLOAKS = {"sand": 1, "jade": 2, "raven": 3, "night": 4}
 # Quest giver, seven merchants in slot order, then the innkeeper. Original sets keep their own idle and materials.
 # 퀘스트 담당자, 슬롯 순서의 상인 일곱 명, 여관 주인 순이다. 원본 세트는 팩의 동작과 재질을 유지한다.
 ROSTERS = {
-    "WheatField": ("Stag/Barley", "Oak/Smith", "Rowan/Mill", "Hazel/Hay", "Ash/Brass", "Lily/Fern", "Rose/Cider", "Ember/Rider", "Laurel/Silk"),
+    "WheatField": ("Stag/Barley", "WheatSmith", "Rowan/Mill", "Hazel/Hay", "Ash/Brass", "Lily/Fern", "Rose/Cider", "Ember/Rider", "Laurel/Silk"),
     "Mushroom": ("Poppy/Ribbon", "Oak/Moss", "Ash/Ranger", "Lily/Bloom", "Pine/Bark", "Ember/Fern", "Hazel/Silk", "Rowan/Fox", "Wren/Cider"),
     "WorldTree": ("Dove/Leaf", "Rowan/Bark", "Elm/Ranger", "Mist/Moss", "Bear/Scale", "Wren/Venom", "Rose/Fern", "jade", "Dawn/Hay"),
     "CherryBlossom": ("Lily/Bloom", "Flint/Rider", "Rowan/Guard", "Swan/Petal", "Ash/Lion", "Rosefinch/Silk", "Wren/Fern", "Finch/Moss", "Olive/Gold"),
@@ -212,7 +211,12 @@ def dress(person, key, index):
     component.set_skinned_asset_and_update(mesh, True)
     variant = (index * 7 + sum(map(ord, key))) % 11
     start, rate = animation.get_play_length() * variant / 11, 0.91 + 0.017 * variant
-    component.override_animation_data(animation, True, True, start, rate)
+    # Bake with the catalog preview, then switch to the resident's motion on the same skeleton.
+    # 카탈로그 기본 자세로 의상을 연결한 뒤 같은 뼈대의 주민 전용 동작으로 바꾼다.
+    style = humans.portrait(body)
+    preview = require(unreal.load_asset(humans.IDLE), humans.IDLE) if style and style.idle != humans.IDLE else animation
+    require(preview.get_editor_property("skeleton") == animation.get_editor_property("skeleton"), body + " 대기 동작 뼈대 불일치")
+    component.override_animation_data(preview, True, True, start, rate)
     scale = {"troll": 0.87, "golem": 0.97, "dwarf": 0.97, "orc": 1.02}.get(body, 1.02)
     if index == 8:
         scale = 1.05
@@ -225,6 +229,8 @@ def dress(person, key, index):
     elif key == "DwarfMine" and humans.portrait(body):
         scale = 0.94
     bake_outfit(person, body, True)
+    if preview != animation:
+        component.override_animation_data(animation, True, True, start, rate)
     parts = []
     if body in CATS:
         color = L.CREATURE_DIR + "/Materials/Instances/Cat/MI_Cat_" + CATS[body]
