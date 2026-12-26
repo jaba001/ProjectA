@@ -1,8 +1,10 @@
 # NPC 목록
 
-활성 마을 40곳의 주민 361명(인간 247명, 그 밖 114명)과 새 팩의 NPC 후보를 모은다. 배치 규칙은 [GAME](GAME.md)을 따른다.
+**[NPC 교체 컨셉아트](NPC_CONCEPTS.md)** · 마을별 새 외형과 사건 인물 시안을 비교할 수 있다.
 
-- 마을마다 퀘스트 담당자, 상인 7명, 여관 주인이 있고 황금밀밭 마을에만 촌장이 더 있다.
+이 목록은 마을 40곳의 주민 사진 361장(인간 247명, 그 밖 114명)과 새 팩의 NPC 후보를 모은다. 배치 규칙은 [GAME](GAME.md)을 따른다.
+
+- 사진은 퀘스트 담당자, 상점 자리 7곳, 여관 순이다. 황금밀밭은 촌장 사진이 더 있다. 사진의 물약 상인 자리는 기획상 특수 인카운터 부지이며 온천은 여관 자리를 노천탕 안내인이 맡는다.
 - 사진은 게임 안 마을에서 각 주민의 카메라로 찍은 모습이다.
 - 칸 아래 ID는 [TownResidents.py](../Source/ProjectAEditor/Scripts/TownResidents.py)의 `ROSTERS` 값이다. 인간은 `얼굴/복장`이고 [TownHumanResidents.py](../Source/ProjectAEditor/Scripts/TownHumanResidents.py)에서 조합한다.
 
