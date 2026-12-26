@@ -6,7 +6,7 @@
 
 - 사진은 퀘스트 담당자, 상점 자리 7곳, 여관 순이다. 황금밀밭은 촌장 사진이 더 있다. 사진의 물약 상인 자리는 기획상 특수 인카운터 부지이며 온천은 여관 자리를 노천탕 안내인이 맡는다.
 - 사진은 게임 안 마을에서 각 주민의 카메라로 찍은 모습이다.
-- 칸 아래 ID는 [TownResidents.py](../Source/ProjectAEditor/Scripts/TownResidents.py)의 `ROSTERS` 값이다. 인간은 `얼굴/복장` 또는 전용 ID이며 [TownHumanResidents.py](../Source/ProjectAEditor/Scripts/TownHumanResidents.py)에서 조합한다.
+- 칸 아래 ID는 [TownResidents.py](../Source/ProjectAEditor/Scripts/TownResidents.py)의 `ROSTERS` 값이다. 조립형 인간은 [TownHumanResidents.py](../Source/ProjectAEditor/Scripts/TownHumanResidents.py)에서 외형을 조합하고 단일 전신 모델은 `CAST`에서 지정한다.
 
 마을: [황금밀밭 마을](#황금밀밭-마을) · [버섯 마을](#버섯-마을) · [세계수 마을](#세계수-마을) · [벚꽃 마을](#벚꽃-마을) · [대나무 마을](#대나무-마을) · [온천 마을](#온천-마을) · [용암 마을](#용암-마을) · [사막 오아시스](#사막-오아시스) · [빙하 마을](#빙하-마을) · [소금호수 마을](#소금호수-마을) · [드워프 광산](#드워프-광산) · [고블린 고물상](#고블린-고물상) · [오크 부족](#오크-부족) · [해골 마을](#해골-마을) · [거인 마을](#거인-마을) · [마녀 마을](#마녀-마을) · [수정 마을](#수정-마을) · [마법학교 마을](#마법학교-마을) · [시간의 마을](#시간의-마을) · [달빛 석상 유적](#달빛-석상-유적) · [뱀파이어 영지](#뱀파이어-영지) · [거미 마을](#거미-마을) · [심연 마을](#심연-마을) · [용 사원](#용-사원) · [피오르 항구](#피오르-항구) · [석호 수상마을](#석호-수상마을) · [기사단 요새](#기사단-요새) · [유랑 상단](#유랑-상단) · [도적의 뒷골목](#도적의-뒷골목) · [축제 마을](#축제-마을) · [왕도](#왕도) · [공중섬 마을](#공중섬-마을) · [거대한 책 속 마을](#거대한-책-속-마을) · [보물상자 마을](#보물상자-마을) · [투기장](#투기장) · [서커스와 야시장](#서커스와-야시장) · [신성 마을](#신성-마을) · [마탑](#마탑) · [네온 시티](#네온-시티) · [백야 정거장](#백야-정거장) · **[NPC 후보](#npc-후보)**
 
@@ -65,6 +65,8 @@
 | ![세라스](Images/Npcs/Candidates/Serath_Serath.jpg)<br>**세라스**<br>신성 마을 퀘스트 담당자 | ![서리 세라스](Images/Npcs/Candidates/Serath_SerathFrost.jpg)<br>**서리 세라스**<br>공중섬 마을 퀘스트 담당자 | ![미래 세라스](Images/Npcs/Candidates/Serath_Serath_Future.jpg)<br>**미래 세라스**<br>백야 정거장 특수 인물 | ![황금 세라스](Images/Npcs/Candidates/Serath_SerathGold.jpg)<br>**황금 세라스**<br>왕도 특수 인물 | ![밸런타인 세라스](Images/Npcs/Candidates/Serath_SerathValentine.jpg)<br>**밸런타인 세라스**<br>축제 마을 특수 인물 |
 
 ## 황금밀밭 마을
+
+- 무기 상인 [전신 모델 GLB](Models/Npcs/WheatSmith.glb) · [원화](Images/Npcs/Concepts/WheatField_1.jpg). TripoSG로 생성한 검과 인물은 단일 메시이며, [제작 도구](../Source/ProjectAEditor/Scripts/BakeWheatSmith.py)가 매니 뼈대에 상점 전용 대기 동작을 연결한다.
 
 | | | | | |
 |:---:|:---:|:---:|:---:|:---:|

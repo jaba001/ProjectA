@@ -1,7 +1,6 @@
-import unreal
-
 import TownResidents as residents
 import TownThemeLib as L
+import unreal
 from TownThemeLib import require, vec
 
 
@@ -21,6 +20,12 @@ def frame(building, keeper, body, apply):
         eye = point + vec(217 + lift, 20, 163 + lift)
         target = point + vec(0, 43 + lift * 0.2, 149 + lift)
         fov, exposure = 54, -0.35
+    elif body == "WheatSmith":
+        # Stay behind the display axe and frame both the blade and the smith's tool belt.
+        # 진열 도끼 안쪽에서 검날과 대장장이 공구 벨트가 함께 보이게 한다.
+        eye = point + vec(129, 2, 139 * scale)
+        target = point + vec(0, 2, 135 * scale)
+        fov, exposure = 84, -1.45
     elif residents.humans.portrait(body):
         # Keep the face between the shop panels with space for shoulders and headgear.
         # 양쪽 상점 메뉴 사이에 얼굴을 두고 어깨와 투구의 여백을 남긴다.

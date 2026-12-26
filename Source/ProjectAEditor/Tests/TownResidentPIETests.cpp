@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Animation/AnimationAsset.h"
 #include "Animation/SkeletalMeshActor.h"
 #include "Editor.h"
 #include "Engine/GameViewportClient.h"
@@ -61,11 +62,13 @@ namespace
             {
                 Controller->SetViewTarget(Building);
                 Shown = Now;
+                ViewFrames = 0;
                 return false;
             }
             // Wait for streaming and temporal hair coverage before capturing the actual game camera.
             // 게임 카메라에서 텍스처 스트리밍과 머리카락의 시간축 합성이 안정된 뒤 캡처한다.
-            if (Now - Shown < 1.5) return false;
+            ++ViewFrames;
+            if (ViewFrames < 12 || Now - Shown < 1.5) return false;
             Test->TestTrue(TEXT("주민 카메라 활성화"), Controller->GetViewTarget() == Building);
             const FString Name = FString::Printf(TEXT("Automation/TownResidents/WheatField_%d.png"), IndexToShow);
             FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / Name), false, false);
@@ -79,12 +82,25 @@ namespace
         {
             TSet<USkeletalMesh*> Faces;
             int32 Count = 0;
+            int32 Smiths = 0;
             for (TActorIterator<ASkeletalMeshActor> It(World); It; ++It)
             {
                 TInlineComponentArray<UTownResidentPartComponent*> Parts(*It);
+                auto* Body = It->GetSkeletalMeshComponent();
+                if (It->GetActorLabel() == TEXT("WheatField_Slot0_Keeper"))
+                {
+                    ++Smiths;
+                    ++Count;
+                    USkeletalMesh* Smith = Body->GetSkeletalMeshAsset();
+                    Test->TestTrue(TEXT("무기 상인 단일 전신 표시"), Body->IsVisible() && Parts.IsEmpty());
+                    Test->TestEqual(TEXT("대장장이 전신 메시"), GetPathNameSafe(Smith), FString(TEXT("/Game/User_JeHoon/Town/Residents/WheatField/SK_WheatSmith.SK_WheatSmith")));
+                    UAnimationAsset* Idle = Body->AnimationData.AnimToPlay.Get();
+                    Test->TestEqual(TEXT("검을 살피는 동작"), GetPathNameSafe(Idle), FString(TEXT("/Game/User_JeHoon/Town/Residents/WheatField/AS_Smith_Inspect.AS_Smith_Inspect")));
+                    if (Smith) Faces.Add(Smith);
+                    continue;
+                }
                 if (Parts.IsEmpty()) continue;
                 ++Count;
-                auto* Body = It->GetSkeletalMeshComponent();
                 Test->TestFalse(TEXT("포즈 전용 몸체 숨김"), Body->IsVisible());
                 Test->TestTrue(TEXT("ROG 인체 사용"), GetPathNameSafe(Body->GetSkeletalMeshAsset()).StartsWith(TEXT("/Game/ROG_Modular_Armor/")));
                 Test->TestTrue(TEXT("얼굴과 상하의, 신발, 장갑을 갖춘 주민"), Parts.Num() >= 5);
@@ -94,6 +110,7 @@ namespace
                     if (Part->Palette && Part->GetSkeletalMeshAsset()) Faces.Add(Part->GetSkeletalMeshAsset());
                 }
             }
+            Test->TestEqual(TEXT("황금밀밭 무기 상인 수"), Smiths, 1);
             Test->TestEqual(TEXT("황금밀밭 인간 주민 수"), Count, 10);
             Test->TestEqual(TEXT("황금밀밭 주민의 서로 다른 얼굴 수"), Faces.Num(), 10);
         }
@@ -101,6 +118,7 @@ namespace
         FAutomationTestBase* Test;
         TMap<int32, TWeakObjectPtr<ATownBuilding>> Views;
         int32 IndexToShow = 0;
+        int32 ViewFrames = 0;
         double Started = FPlatformTime::Seconds();
         double Shown = 0.0;
     };

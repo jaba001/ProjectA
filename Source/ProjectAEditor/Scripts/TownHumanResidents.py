@@ -6,7 +6,6 @@ from TownThemeLib import require
 CATALOG = "/Game/User_JeHoon/Assets/ROG_Modular_Armor/DA_MannyAppearance"
 PACK = "/Game/ROG_Modular_Armor/"
 IDLE = "/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle"
-WHEAT_SMITH = "/Game/User_JeHoon/Town/Residents/WheatField/"
 
 
 class Human(NamedTuple):
@@ -19,14 +18,13 @@ class Human(NamedTuple):
     cloak: str = ""
     skin: str = "Neutral"
     helmet: str = ""
-    idle: str = IDLE
 
     @property
     def rig(self):
         return "Manny" if self.face in ("Rune", "Oak", "Flint", "Ash", "Rowan", "Elm") else "Quinn"
 
     def leader(self):
-        return PACK + f"Characters/UE5_Mannequins/{self.rig}/SK_{self.rig}", self.idle
+        return PACK + f"Characters/UE5_Mannequins/{self.rig}/SK_{self.rig}", IDLE
 
     def selection(self):
         value = unreal.CharacterAppearanceSelection()
@@ -45,9 +43,7 @@ class Human(NamedTuple):
         robe = PACK + "Accessories_Robes/" + root
         yield cloth + "Pants/SkeletalMeshes/SK_Pants_Light_T2"
         yield cloth + "Boots/SkeletalMeshes/SK_Boots2_Light_T7_1"
-        if self.robe.startswith("/Game/"):
-            yield self.robe
-        elif self.robe == "Hunt":
+        if self.robe == "Hunt":
             yield cloth + "Chests/SkeletalMeshes/SK_Chest1_Hunt_T4"
         else:
             yield robe + "Robes/SkeletalMeshes/SK_Chest" + self.robe
@@ -62,7 +58,6 @@ class Human(NamedTuple):
 
 
 PEOPLE = {
-    "WheatSmith": Human("Oak", "Full", "Raven", WHEAT_SMITH + "SK_Smith", skin="Tan", idle=WHEAT_SMITH + "AS_Smith_Inspect"),
     "Armorer": Human("Ash", "Short", "Raven", "3_Light_T3", "Heavy_T5", "Heavy_T5", skin="Tan"),
     "MoonInn": Human("Rose", "Wave", "Raven", "3_Light_T7", cloak="0_T1_Black", skin="Fair"),
     "Quayside": Human("Ember", "Pony", "Walnut", "3_Light_T3", skin="Tan"),

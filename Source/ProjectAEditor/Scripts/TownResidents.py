@@ -66,7 +66,9 @@ MACHINES = "/Game/ParagonMinions/Characters/Minions/"
 GIANTS = "InfinityBladeAdversaries/Enemy/Enemy_Frost_Giant/"
 SENTINEL = "InfinityBladeAdversaries/Enemy/Elemental_Robot/"
 GOBLIN = "/Game/Goblin/Mesh/"
+WHEAT_SMITH = "/Game/User_JeHoon/Town/Residents/WheatField/"
 CAST = {
+    "WheatSmith": (WHEAT_SMITH + "SK_WheatSmith", WHEAT_SMITH + "AS_Smith_Inspect", 1.02),
     "redOrc": ("/Game/Orc/Mesh/SK_Orc_red", "/Game/Orc/Animations/axe_IDLE1_1", 0.94),
     "lich": ("/Game/UndeadPack/Lich/Mesh/SK_Lich", "/Game/UndeadPack/Lich/Animations/Anim_Idle", 0.87),
     "bones": ("/Game/UndeadPack/SkeletonEnemy/Mesh/SK_Skeleton", "/Game/UndeadPack/SkeletonEnemy/Animations/Anim_Idle", 1.1),
@@ -211,12 +213,7 @@ def dress(person, key, index):
     component.set_skinned_asset_and_update(mesh, True)
     variant = (index * 7 + sum(map(ord, key))) % 11
     start, rate = animation.get_play_length() * variant / 11, 0.91 + 0.017 * variant
-    # Bake with the catalog preview, then switch to the resident's motion on the same skeleton.
-    # 카탈로그 기본 자세로 의상을 연결한 뒤 같은 뼈대의 주민 전용 동작으로 바꾼다.
-    style = humans.portrait(body)
-    preview = require(unreal.load_asset(humans.IDLE), humans.IDLE) if style and style.idle != humans.IDLE else animation
-    require(preview.get_editor_property("skeleton") == animation.get_editor_property("skeleton"), body + " 대기 동작 뼈대 불일치")
-    component.override_animation_data(preview, True, True, start, rate)
+    component.override_animation_data(animation, True, True, start, rate)
     scale = {"troll": 0.87, "golem": 0.97, "dwarf": 0.97, "orc": 1.02}.get(body, 1.02)
     if index == 8:
         scale = 1.05
@@ -229,8 +226,6 @@ def dress(person, key, index):
     elif key == "DwarfMine" and humans.portrait(body):
         scale = 0.94
     bake_outfit(person, body, True)
-    if preview != animation:
-        component.override_animation_data(animation, True, True, start, rate)
     parts = []
     if body in CATS:
         color = L.CREATURE_DIR + "/Materials/Instances/Cat/MI_Cat_" + CATS[body]
