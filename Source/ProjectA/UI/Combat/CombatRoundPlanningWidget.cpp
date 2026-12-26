@@ -207,10 +207,10 @@ void UCombatRoundPlanningWidget::NativeOnInitialized()
     UVerticalBox* EnemyBox = nullptr;
     USizeBox* EnemySize = MakePanel(400.f, 280.f, true, EnemyBox);
     UOverlaySlot* EnemySlot = Root->AddChildToOverlay(EnemySize);
-    EnemySlot->SetHorizontalAlignment(HAlign_Right);
+    // The target panel sits on the left, below the run's gold panel in the upper-left corner and above the party panel.
+    // 대상 패널은 왼쪽에서 왼쪽 위 모서리의 Run 골드 패널 아래, 파티 패널 위에 둡니다.
+    EnemySlot->SetHorizontalAlignment(HAlign_Left);
     EnemySlot->SetVerticalAlignment(VAlign_Top);
-    // Reserve the upper-right corner for the existing cooperative session controls.
-    // 기존 협동 세션 조작을 위해 오른쪽 위 모서리에 여유 공간을 둡니다.
     EnemySlot->SetPadding(FMargin(24.f, 152.f, 24.f, 0.f));
     AddText(EnemyBox, NSLOCTEXT("CombatPlanning", "TargetTitle", "대상 정보"), 18);
     TargetDetails = AddText(EnemyBox, NSLOCTEXT("CombatPlanning", "TargetInitialHint", "대상을 클릭하세요. 내 아군 대상 지정은 Shift+클릭입니다."), 16);
@@ -263,15 +263,15 @@ void UCombatRoundPlanningWidget::NativeOnInitialized()
     Theme.ApplyControls(WidgetTree);
     Theme.StyleButton(ReadyButton, true);
 
-    // The meter rests in the lower-right corner, which auto battle leaves empty, clear of the target panel above it and the party panel on the left. It grows upward as rows are added.
-    // 미터는 자동 전투 동안 비어 있는 오른쪽 아래 모서리에 두어 위쪽 대상 패널과 왼쪽 파티 패널에 겹치지 않게 합니다. 행이 늘면 위로 자랍니다.
+    // The meter sits on the right, level with the target panel on the left, and grows downward as rows are added. The corner above it stays free for the cooperative session controls.
+    // 미터는 오른쪽에서 왼쪽 대상 패널과 같은 높이에 두며 행이 늘면 아래로 자랍니다. 그 위 모서리는 협동 세션 조작을 위해 비워 둡니다.
     if (const TSubclassOf<UCombatMeterWidget> MeterClass = UCombatMeterWidget::LoadWidgetClass())
     {
         CombatMeter = CreateWidget<UCombatMeterWidget>(GetOwningPlayer(), MeterClass);
         UOverlaySlot* MeterSlot = Root->AddChildToOverlay(CombatMeter);
         MeterSlot->SetHorizontalAlignment(HAlign_Right);
-        MeterSlot->SetVerticalAlignment(VAlign_Bottom);
-        MeterSlot->SetPadding(FMargin(0.f, 0.f, 24.f, 24.f));
+        MeterSlot->SetVerticalAlignment(VAlign_Top);
+        MeterSlot->SetPadding(FMargin(0.f, 152.f, 24.f, 0.f));
     }
     else UE_LOG(LogProjectA, Warning, TEXT("전투 미터 위젯 WBP_CombatMeterWidget을 찾지 못했습니다. GenerateUiScaffold로 구워 주세요."));
     RefreshView();
@@ -688,9 +688,6 @@ void UCombatRoundPlanningWidget::RefreshView(bool bForce)
     const ESlateVisibility PlanningVisibility = bConnected && !bAuto ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed;
     SkillsSize->SetVisibility(PlanningVisibility);
     ActionsSize->SetVisibility(PlanningVisibility);
-    // Manual planning fills the lower-right corner with the action plan panel, so the meter moves above that panel's tallest size.
-    // 수동 계획에서는 행동 계획 패널이 오른쪽 아래를 차지하므로 미터를 그 패널의 최대 높이 위로 올립니다.
-    if (UOverlaySlot* MeterSlot = CombatMeter ? Cast<UOverlaySlot>(CombatMeter->Slot) : nullptr) MeterSlot->SetPadding(FMargin(0.f, 0.f, 24.f, bConnected && !bAuto ? 24.f + 340.f + 8.f : 24.f));
     const auto RecordView = [this, bAuto, &Incoming]()
     {
         // Manual selectors can change while refreshing. Auto battle keeps the observed inputs intact.

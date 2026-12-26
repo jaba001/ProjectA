@@ -42,6 +42,7 @@
 #include "UI/Combat/CombatRoundPlanningWidget.h"
 #include "UI/Combat/CombatStatPresentation.h"
 #include "UI/Gameplay/EncounterResultWidget.h"
+#include "UI/Gameplay/GameplayRootWidget.h"
 #include "UI/MainMenu/CharacterCreationWidget.h"
 #include "UI/MainMenu/EncyclopediaWidget.h"
 #include "UI/MainMenu/GameModeSelectionWidget.h"
@@ -427,6 +428,7 @@ namespace UiLayoutScreenshots
                         UCombatMeterWidget* Meter = FindMeter(World);
                         if (!Check(Meter && Round && RunEncounterPIE::IsWidgetVisible(Meter), TEXT("전투 중 미터가 표시된다"))) return End();
                         if (!Check(MeterIsClear(World, Meter), TEXT("미터가 화면 안에 있고 전투 HUD 패널과 겹치지 않는다"))) return End();
+                        if (!Check(GoldIsClear(World), TEXT("전투 HUD 패널이 골드 패널과 겹치지 않는다"))) return End();
                         TArray<CombatStats::FEntry> Allies;
                         CombatStats::RankTeam(Round->GetLiveUnits(), Round->GetLiveTotals(), false, Meter->GetMetric(), Allies);
                         if (!Check(!Meter->IsFolded() && Meter->GetVisibleRowCount() == FMath::Min(Allies.Num(), UCombatMeterWidget::MaxRows), TEXT("미터가 아군을 한 줄씩 표시한다"))) return End();
@@ -552,6 +554,19 @@ namespace UiLayoutScreenshots
             return Widgets.IsEmpty() ? nullptr : Cast<UCombatMeterWidget>(Widgets[0]);
         }
 
+        // No panel the combat HUD shows may overlap the given screen area.
+        // 전투 HUD가 보여 주는 어떤 패널도 주어진 화면 영역과 겹치지 않아야 합니다.
+        static bool HudPanelsAvoid(const UCombatRoundPlanningWidget* Hud, const FSlateRect& Area)
+        {
+            bool bClear = Area.GetSize().X > 1.f && Area.GetSize().Y > 1.f;
+            Hud->WidgetTree->ForEachWidget([&bClear, &Area](UWidget* Widget)
+            {
+                const UBorder* Panel = Cast<UBorder>(Widget);
+                if (Panel && RunEncounterPIE::IsWidgetVisible(Panel) && FSlateRect::DoRectanglesIntersect(Area, Panel->GetCachedGeometry().GetLayoutBoundingRect())) bClear = false;
+            });
+            return bClear;
+        }
+
         // The meter must lie inside the combat HUD layer and clear of every panel that HUD shows.
         // 미터는 전투 HUD 영역 안에 있어야 하고 그 HUD가 보여 주는 모든 패널과 겹치지 않아야 합니다.
         static bool MeterIsClear(UWorld* World, const UCombatMeterWidget* Meter)
@@ -559,14 +574,18 @@ namespace UiLayoutScreenshots
             const UCombatRoundPlanningWidget* Hud = Screen<UCombatRoundPlanningWidget>(World);
             if (!Hud || !Hud->WidgetTree) return false;
             const FSlateRect Area = Meter->GetCachedGeometry().GetLayoutBoundingRect();
-            const FSlateRect Layer = Hud->GetCachedGeometry().GetLayoutBoundingRect().ExtendBy(FMargin(1.f));
-            bool bClear = Area.GetSize().X > 1.f && Area.GetSize().Y > 1.f && FSlateRect::IsRectangleContained(Layer, Area);
-            Hud->WidgetTree->ForEachWidget([&bClear, &Area](UWidget* Widget)
-            {
-                const UBorder* Panel = Cast<UBorder>(Widget);
-                if (Panel && RunEncounterPIE::IsWidgetVisible(Panel) && FSlateRect::DoRectanglesIntersect(Area, Panel->GetCachedGeometry().GetLayoutBoundingRect())) bClear = false;
-            });
-            return bClear;
+            return FSlateRect::IsRectangleContained(Hud->GetCachedGeometry().GetLayoutBoundingRect().ExtendBy(FMargin(1.f)), Area) && HudPanelsAvoid(Hud, Area);
+        }
+
+        // The combat HUD's panels must also stay clear of the run's gold panel in the upper-left corner, which belongs to another widget.
+        // 전투 HUD의 패널은 다른 위젯에 속한 왼쪽 위 모서리의 Run 골드 패널과도 겹치지 않아야 합니다.
+        static bool GoldIsClear(UWorld* World)
+        {
+            const UCombatRoundPlanningWidget* Hud = Screen<UCombatRoundPlanningWidget>(World);
+            TArray<UUserWidget*> Roots;
+            UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Roots, UGameplayRootWidget::StaticClass(), false);
+            const UWidget* Gold = Roots.IsEmpty() ? nullptr : Roots[0]->GetWidgetFromName(TEXT("GoldPanel"));
+            return Hud && Hud->WidgetTree && RunEncounterPIE::IsWidgetVisible(Gold) && HudPanelsAvoid(Hud, Gold->GetCachedGeometry().GetLayoutBoundingRect());
         }
 
         // Each page captures what the previous page set up, then sets up the next one.
