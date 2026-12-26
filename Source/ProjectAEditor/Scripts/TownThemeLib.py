@@ -245,7 +245,7 @@ def ground_instance(name, texture, tint, tiling=400.0, macro=0.7, roughness=0.9,
     return instance
 
 
-def tint_instance(name, parent_path, vector_values=None, scalar_values=None):
+def tint_instance(name, parent_path, vector_values=None, scalar_values=None, switches=None):
     # Tinted child of an existing pack material (never a copy of it) for town-specific palettes.
     # 마을 팔레트를 위한 기존 팩 머티리얼의 색조 자식 인스턴스이며 원본을 복사하지 않습니다.
     path = MATERIAL_DIR + "/" + name
@@ -257,6 +257,11 @@ def tint_instance(name, parent_path, vector_values=None, scalar_values=None):
         MEL.set_material_instance_vector_parameter_value(instance, key, unreal.LinearColor(*value))
     for key, value in (scalar_values or {}).items():
         MEL.set_material_instance_scalar_parameter_value(instance, key, value)
+    for key, value in (switches or {}).items():
+        MEL.set_material_instance_static_switch_parameter_value(instance, key, value)
+        require(MEL.get_material_instance_static_switch_parameter_value(instance, key) == value, name + " " + key)
+    if switches:
+        MEL.update_material_instance(instance)
     require(ASSETS.save_loaded_asset(instance), "Could not save " + path)
     return instance
 

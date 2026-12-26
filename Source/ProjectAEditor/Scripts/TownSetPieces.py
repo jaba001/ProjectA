@@ -89,6 +89,35 @@ def heightfield(name, height, blend, material, radius=80, step=110, tiling=520):
     importer.import_mesh(name, material, False, FOLDER, kit.WORK)
 
 
+def seal(key):
+    # Engrave a plaza crest only when its mesh is missing.
+    # 광장 문장 메시가 없을 때만 새로 새긴다.
+    if L.ASSETS.does_asset_exist(FOLDER + "/SM_Seal" + key):
+        return
+    import TownCraft
+    from TownEmblems import engrave
+
+    TownCraft.pigments()
+    kit.WORK.mkdir(parents=True, exist_ok=True)
+    engrave(key, kit)
+    kit.save("Seal" + key)
+    alloy = L.MATERIAL_DIR + "/MI_TownAlloy"
+    importer.import_mesh("Seal" + key, L.require(unreal.load_asset(alloy), alloy), False, FOLDER, kit.WORK)
+
+
+def orbit(actor, x, y, rate):
+    # The engine's rotating movement carries an actor around a vertical axis at x, y.
+    # 엔진의 회전 이동 컴포넌트로 액터를 x, y의 수직축 둘레로 돌린다.
+    subsystem = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
+    root = subsystem.k2_gather_subobject_data_for_instance(actor)[0]
+    _, reason = subsystem.add_new_subobject(unreal.AddNewSubobjectParams(parent_handle=root, new_class=unreal.RotatingMovementComponent))
+    movement = L.require(actor.get_component_by_class(unreal.RotatingMovementComponent), str(reason))
+    point = actor.get_actor_location()
+    pivot = unreal.MathLibrary.quat_unrotate_vector(actor.get_actor_rotation().quaternion(), L.vec(x - point.x, y - point.y))
+    movement.set_editor_property("rotation_rate", unreal.Rotator(0, 0, rate))
+    movement.set_editor_property("pivot_translation", pivot)
+
+
 def structure(d, path, x, y, yaw=180, scale=1, z=0, folder="Skyline", swap=None):
     # Reference assembled pack buildings as they are, without copying their Blueprints.
     # 팩에서 조립해 둔 건물 블루프린트를 복사하지 않고 그대로 배치한다.

@@ -284,5 +284,27 @@ def engrave(key, mesh):
         path([(79 * cos(a) - 12 * sin(a), 35 * cos(a) + 29 * sin(a)) for a in (tau * i / 40 for i in range(41))], 5)
         diamond(41, 63, 10, 19, line)
         disk(-73, -43, 10, line)
+    elif key == "Atlantis":
+        path([(0, -70), (0, 80)], 6)
+        path([(-42, -44), (-42, -16), (-22, 2), (22, 2), (42, -16), (42, -44)], 6)
+        for x, y in ((-42, -58), (0, -78), (42, -58)):
+            diamond(x, y, 11, 18, line)
+        wave(44)
+        wave(62)
+    elif key == "Outlaw":
+        points = [(82 * sin(tau * i / 10) * (1 if i % 2 == 0 else 0.42), -82 * cos(tau * i / 10) * (1 if i % 2 == 0 else 0.42)) for i in range(10)]
+        for i in range(0, 10, 2):
+            polygon([(0, 0), points[i - 1], points[i]])
+            polygon([(0, 0), points[i], points[i + 1]])
+            disk(points[i][0], points[i][1], 9, line)
+        disk(0, 0, 23, dark)
+        disk(0, 0, 16, line)
+    elif key == "Steam":
+        polygon([(-74, 62), (74, 62), (74, 18), (-74, 18)])
+        for x, top in ((-50, -34), (-8, -62), (34, -20)):
+            polygon([(x - 13, 18), (x + 13, 18), (x + 9, top), (x - 9, top)], line)
+            path([(x, top - 12), (x + 16, top - 22), (x + 34, top - 18)], 6, "ash")
+        for x in (-44, 0, 44):
+            diamond(x, 41, 12, 13, "amber")
     else:
         raise KeyError(key)

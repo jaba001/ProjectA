@@ -1,6 +1,7 @@
 import AbyssRift
 import ArcaneLibrary
 import ArenaForum
+import AtlantisCourt
 import BambooHermitage
 import BazaarOasis
 import CanalAlley
@@ -11,6 +12,7 @@ import ClockQuarter
 import CrimsonAbbey
 import CryptQuarter
 import CrystalGeode
+import DieselWorks
 import DragonHollow
 import DwarfHold
 import FestivalGreen
@@ -25,6 +27,7 @@ import LavaForge
 import MoonTemple
 import MushroomHollow
 import OrcWarcamp
+import OutlawStreet
 import RoyalCapital
 import SakuraTown
 import SaltSanctum
@@ -78,4 +81,7 @@ KITS = {
     "Abyss": AbyssRift,
     "Clockwork": ClockQuarter,
     "Festival": FestivalGreen,
+    "Atlantis": AtlantisCourt,
+    "Outlaw": OutlawStreet,
+    "Steam": DieselWorks,
 }

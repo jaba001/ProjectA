@@ -55,8 +55,13 @@ class District:
         self.battle = battle
         self.rng = random.Random(key + ("Court" if battle else "Town"))
         self.halls, self.sky = DISTRICTS[key] or ("", "")
-        self.stalls, self.inn_position = market.layout(key)
         self.pack = kits.KITS.get(key)
+        # A kit can lay out its own streets. Each stall is x, y and yaw in the shared slot order, followed by the inn's x and y.
+        # 키트가 자체 거리 배치를 정할 수 있다. 공통 슬롯 순서의 x·y·방향 목록과 여관의 x·y를 적는다.
+        self.stalls, self.inn_position = getattr(self.pack, "LAYOUT", None) or market.layout(key)
+        # Ground height of raised lots by slot. 7 is the inn and "exit" the gate.
+        # 높은 터에 세운 상점의 바닥 높이를 슬롯별로 적는다. 7은 여관, "exit"는 출구다.
+        self.lifts = getattr(self.pack, "LIFTS", {})
         self.tag = "Town.Theme." + {"WheatField": "Basic", "HotSpring": "Snow", "Lava": "Volcano"}.get(key, key)
         self.t = L.Town(key, self.tag, "Town_" + key)
         if battle:
@@ -161,6 +166,10 @@ class District:
     def merchant(self, slot, location):
         x, y, yaw = location
         group = f"Shops/{L.SLOT_NAMES[slot]}"
+        # A shrine is a special encounter site. It has a host but no counter or goods.
+        # 특수 인카운터 장소에는 담당자만 두고 계산대와 상품은 두지 않는다.
+        shrine = slot in getattr(self.pack, "SHRINES", ())
+        first = set(ACTORS.get_all_level_actors()) if slot in self.lifts else None
 
         def offset(d, s):
             return self.t.offset(x, y, yaw, d, s)
@@ -178,7 +187,8 @@ class District:
             else:
                 parts, half = fronts.shop(self, slot, *self.shop_style(slot))
                 actors = [part.place(self, location, group) for part in parts]
-            actors.extend(self.t.stall(slot, *offset(fronts.COUNTER_OFFSET, 0), yaw, counter=counter, banner=None, cloth=None, counter_size=counter_size, z=-9, goods_scale=getattr(self.pack, "GOODS_SCALE", 0.9)))
+            if not shrine:
+                actors.extend(self.t.stall(slot, *offset(fronts.COUNTER_OFFSET, 0), yaw, counter=counter, banner=None, cloth=None, counter_size=counter_size, z=-9, goods_scale=getattr(self.pack, "GOODS_SCALE", 0.9)))
         person, costume = residents.spawn(self.t, slot + 1, *offset(371, 0), yaw)
         actors.extend([person, *costume])
         if self.pack:
@@ -193,7 +203,7 @@ class District:
         if slot == 3:
             self.light(*offset(603, -175), 194, 27, 361, (254, 211, 158))
         label = f"{self.key}_Slot{slot}_{L.SLOT_NAMES[slot]}Shop"
-        if self.key != "Cyberpunk":
+        if self.key != "Cyberpunk" and not shrine:
             for s in (-1, 1):
                 actors.append(self.place(self.rng.choice(self.pack.CRATES if self.pack else [BARREL, CRATE]), *offset(321, s * 314), yaw + 12, height=self.rng.randint(79, 131), z=-10, folder=group))
             if not self.pack:
@@ -204,19 +214,32 @@ class District:
         building.set_editor_property("departure", False)
         building.set_editor_property("quest_giver", False)
         self.t.shops[slot] = {"building": building, "actors": actors, "keeper": person}
+        self.raise_new(first, slot)
+
+    def raise_new(self, before, lot):
+        # Lift everything the lot just added, so facades are authored at ground level.
+        # 외관은 평지 기준으로 만들고 그 터에 새로 놓인 액터를 한꺼번에 올린다.
+        if before is None:
+            return
+        for actor in ACTORS.get_all_level_actors():
+            if actor not in before and actor.get_attach_parent_actor() is None:
+                actor.set_actor_location(actor.get_actor_location() + vec(0, 0, self.lifts[lot]), False, True)
 
     def market(self):
         market.clear_storefronts(self.key, ACTORS.get_all_level_actors())
         for i, location in enumerate(self.stalls):
             self.merchant((0, 3, 1, 5, 4, 2, 6)[i], location)
+        gate = getattr(self.pack, "EXIT", (1775, 0, 180))
+        first = set(ACTORS.get_all_level_actors()) if "exit" in self.lifts else None
         if self.pack:
             exit_actors = self.pack.gateway(self)
         elif self.key in districts.DISTRICTS:
             exit_actors = [districts.gateway(self)]
         else:
             exit_actors = [self.place("GateStone", 1775, 0, 180, 1.05, -10, "Waygate")]
-        self.t.exit(1775, 0, 180, (215, 389, 418), exit_actors)
-        position = (-206, 376 if self.key in QUEST_OPPOSITE else -376, 184)
+        self.t.exit(*gate, (215, 389, 418), exit_actors)
+        self.raise_new(first, "exit")
+        position = getattr(self.pack, "QUEST", (-206, 376 if self.key in QUEST_OPPOSITE else -376, 184))
         person, costume = residents.spawn(self.t, 0, *position)
         quest = self.t.quest(*position, props=self.key != "Cyberpunk", npc=person, costume=costume)
         residents.focus_quest(quest, self.t)

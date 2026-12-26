@@ -52,6 +52,9 @@ ROSTERS = {
     "MageTower": ("Crow/Moon", "Elm/Star", "Frost/Quill", "Ivy/Glass", "Wolf/Crown", "Rose/Venom", "Pearl/Ink", "night", "Duke/Quill"),
     "Cyberpunk": ("runner", "duskBlade", "respirator", "shades", "duskShield", "chemist", "tech", "scout", "mechanic"),
     "WhiteOrbit": ("android", "dawnBlade", "pilot", "dawnCore", "dawnShield", "medic", "titan", "respirator", "scout"),
+    "Atlantis": ("Crow/Tide", "Stag/Scale", "Reed/Halo", "Pearl/Pearl", "Bear/Steel", "Mist/Glass", "Dove/Sail", "Kite/Moon", "Swan/Mist"),
+    "Outlaw": ("Hawk/Rider", "Flint/Smith", "Ram/Dune", "Fox/Gold", "Bear/Iron", "Rose/Cider", "Ash/Ranger", "Olive/Sand", "Poppy/Ribbon"),
+    "Steam": ("Duke/Coal", "mechanic", "respirator", "shades", "Elm/Iron", "chemist", "tech", "scout", "Oak/Forge"),
     "Cat": ("tabby", "tuxedo", "silverCat", "tabby", "tabby", "silverCat", "blackCat", "tabby", "MoonInn"),
     "TurtleShell": ("reef", "Captain", "lagoon", "sunrise", "Armorer", "coral", "Weaver", "Tracker", "Quayside"),
 }

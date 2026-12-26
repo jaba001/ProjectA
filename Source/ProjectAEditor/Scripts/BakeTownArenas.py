@@ -31,8 +31,9 @@ CREST_TOP = 4
 TERRAIN = {
     "Bamboo": 24, "MagicSchool": 20, "CherryBlossom": 20, "Colosseum": 7, "Capital": 26, "SkyIsland": 29, "Spider": 22, "Skeleton": 22,
     "Sanctuary": 27, "Circus": 22, "Crystal": 18, "Abyss": 19, "Festival": 22, "Caravan": 18, "Witch": 9, "GoblinJunk": 17, "DragonBones": 9, "WorldTree": 9,
+    "Atlantis": 14, "Outlaw": 22, "Steam": 2,
 }
-BARE = ("SkyIsland", "Spider", "Circus", "Festival", "Caravan")
+BARE = ("SkyIsland", "Spider", "Circus", "Festival", "Caravan", "Outlaw")
 OVERHEAD = 1600
 INNER_LOT = 1500
 SCENERY = ("Ground", "Lighting")

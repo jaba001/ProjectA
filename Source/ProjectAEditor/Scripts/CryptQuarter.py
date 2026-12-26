@@ -1,4 +1,4 @@
-from math import cos, radians, sin
+from math import cos, hypot, radians, sin
 
 import unreal
 
@@ -6,114 +6,111 @@ import CrimsonAbbey as abbey
 import TownSetPieces as pieces
 import TownThemeLib as L
 
-ROOTS = ("/Game/Dungeon_Modular_V1", "/Game/DeepElderCaves/Meshes")
+ROOTS = ("/Game/Dungeon_Modular_V1", "/Game/Necropolis/Placeables", "/Game/Necropolis/Foliage/Meshes")
 FOUND = {}
 
 
-def part(name):
-    # The pack sorts its meshes into many folders, so look each one up by name once.
+def find(root, name):
+    # The packs sort their meshes into many folders, so look each one up by name once.
     # 팩의 메시가 여러 폴더에 나뉘어 있어 이름으로 한 번만 찾는다.
     if not FOUND:
-        for root in ROOTS:
-            for path in L.ASSETS.list_assets(root, recursive=True):
+        for folder in ROOTS:
+            for path in L.ASSETS.list_assets(folder, recursive=True):
                 path = path.split(".")[0]
-                FOUND.setdefault((root, path.rsplit("/", 1)[1]), path)
-    return L.require(FOUND.get((ROOTS[0], "SM_" + name)), name)
+                FOUND.setdefault((folder, path.rsplit("/", 1)[1]), path)
+    return L.require(FOUND.get((root, "SM_" + name)), name)
 
 
-def skull(index):
-    part("Wall_Stone_01_Sml")
-    return L.require(FOUND.get((ROOTS[1], f"SM_Skeleton_Skull_0{index}")), "skull")
+def part(name):
+    return find(ROOTS[0], name)
 
 
-TREES = abbey.TREES
-ROCKS = abbey.ROCKS
-GRASS = abbey.GRASS
-TOMBS = abbey.TOMBS
-CANDLES = abbey.CANDLES
-FIRE = "/Game/Fantastic_Dungeon_Pack/effects/PS_FX_fire_dungeon_01_Niagara"
+def tomb(name):
+    return find(ROOTS[1], name)
+
+
+def plant(name):
+    return find(ROOTS[2], name)
+
+
+BONES = "/Game/Cave_Ruins/Meshes/SM_Skeleton_Pile_0"
+FIRE = "/Game/Necropolis/VFX/NS_Fire"
 FOG = "/Game/Fantastic_Dungeon_Pack/effects/PS_FX_fog_dungeon_02_big_01_Niagara"
+SOUL = (112, 255, 196)
+CANDLE = (255, 190, 122)
 
-# Pale overcast light flattens the stone while braziers mark the open crypts.
-# 창백한 흐린 빛 아래 화로가 문을 연 납골당을 표시한다.
-LOOK = {"sky": (6.4, (232, 230, 210), (0.52, 0.56, 0.54), -42, -56), "exposure": 0.92, "saturation": 0.74}
-OVERVIEW = ((-4780, 0, 4380), (143, 0, 273), 54)
+# Cold overcast light on blue-grey stone. Green soul lanterns mark the lanes and candles mark open doors.
+# 차고 흐린 빛이 청회색 돌을 비추고, 녹청색 혼불은 골목을, 촛불은 문을 연 집을 표시한다.
+LOOK = {"sky": (5.0, (190, 208, 226), (0.40, 0.48, 0.52), -38, -52), "exposure": 0.94, "saturation": 0.80, "fog_density": 0.036, "fog_start": 5200}
+OVERVIEW = ((-5060, 0, 4060), (470, 0, 640), 60)
 COUNTER = abbey.COUNTER
 CRATES = abbey.CRATES
-SHOP_LIGHTS = ((548, 62, 196, 38, 412, (255, 190, 122)), (300, -150, 236, 20, 420, (255, 206, 152)))
+SHOP_LIGHTS = ((548, 62, 196, 38, 412, CANDLE), (300, -150, 236, 16, 420, SOUL))
 
-# Wall height and crown of each slot; the last entry is the inn.
-# 슬롯마다 벽 높이와 지붕을 정하며 마지막은 여관이다.
-FRONTS = (("vault", 362), ("terrace", 384), ("vault", 350), ("tomb", 370), ("terrace", 372), ("vault", 366), ("tomb", 358), ("vault", 356))
-CROWNS = {"vault": 172, "terrace": 126, "tomb": 150}
+# Lanes fan out from the great mausoleum behind the gate, so every tomb turns toward the central square.
+# 골목이 출구 뒤 대영묘에서 부챗살처럼 퍼지며 납골당마다 중앙 광장을 향한다.
+LAYOUT = ([(1290, -1060, 163), (760, -2230, 146), (-520, -2360, 154), (-860, -1130, 172), (1180, 1190, 201), (560, 2260, 216), (-640, 2280, 204)], (-960, 1140))
+
+# Body, scale, depth of its front and canopy of each slot; the last entry is the inn.
+# 슬롯마다 몸체, 배율, 정면 위치와 처마를 정하며 마지막은 여관이다.
+FRONTS = (
+    ("crypt_large_01", 0.66, 226, "arch"), ("crypt_01", 0.78, 226, "slab"), ("crypt_small_02", 1.30, 214, "arch"), ("spire_02", 0.72, 226, "slab"),
+    ("crypt_small_01", 1.22, 120, "dome"), ("crypt_passage_01", 0.78, 226, "arch"), ("spire_01", 0.66, 226, "slab"), ("crypt_passage_large_01", 0.66, 196, ""),
+)
+
+
+def paving():
+    # The pack blends its tiles into its own landscape, which turns them black here. Switch that off in a child instance.
+    # 팩 타일은 전용 지형과 섞이도록 되어 있어 여기서는 검게 나온다. 자식 인스턴스에서 그 옵션을 끈다.
+    return {"MI_stone_tiles_01": L.tint_instance("MI_SkeletonPaving", "/Game/Necropolis/Materials/MI_stone_tiles_01", switches={"Use RVT landscape blend": False})}
+
+
+def body(slot):
+    name, scale, front, canopy = FRONTS[slot]
+    box = L.require(unreal.load_asset(tomb(name)), name).get_bounding_box()
+    return tomb(name), scale, front, canopy, (box.max.y - box.min.y) * scale, (box.max.z - box.min.z) * scale
 
 
 def half(slot):
-    crown, height = FRONTS[slot]
-    return (303 if slot == 7 else 438, 304, (height + CROWNS[crown]) / 2)
+    _, _, _, _, _, tall = body(slot)
+    return (303 if slot == 7 else 438, 296, min(tall, 760) / 2)
 
 
 def facade(d, slot, location, group):
-    b = pieces.Builder(d, location, group)
-    crown, height = FRONTS[slot]
-    inn = slot == 7
-    depth, width = (176 if inn else 208), 250
-    tall = (height + 14) / 400
-    slab, wall = part("Floor_Flagstone_01"), part("Wall_Stone_01_Sml")
-    # Burial niches line both flanks and a timber door fills the arch.
-    # 양 옆면에는 유골 벽감이 있고 아치에는 나무 문을 단다.
-    b.part(part("Wall_Doorway_Smooth_01"), depth, 0, -14, (1, 2 * width / 400, tall), 0)
-    b.part(part("Door_01"), depth - 12, 0, -10, (1, 1.62, 1.0), 0)
-    b.part(part("Doorway_Smooth_01"), depth + 6, 0, -14, (0.8, 1.16, 0.96), 0)
-    b.part(wall, -depth, 0, -14, (1, 2 * width / 400, tall), 180)
-    for s in (-1, 1):
-        b.part(part("Wall_Stone_Crypt_01_Sml"), 0, s * (width - 54), -14, (1, 2 * depth / 400, tall), 90 * s)
-        b.part(part("Skeleton_Pose_0" + ("1" if s > 0 else "2")), -20, s * (width - 48), 34, (1, 1, 1), 0)
-        b.part(skull(1 + (slot + (s > 0)) % 4), 60, s * (width - 44), height * 0.52, (1.4, 1.4, 1.4), 90 * s)
-        for i in (-1, 1):
-            b.part(part("Pillar_01_4H"), i * (depth - 6), s * (width - 6), -14, (0.52, 0.52, (height + 20) / 400))
-        b.part(part("WallSconce_01"), depth + 4, s * 176, 164, (1, 1, 1), -90)
-    b.part(slab, 0, 0, height - 8, ((2 * depth + 40) / 400, (2 * width + 40) / 400, 1.4))
-    if crown == "vault":
-        # A skull watches from the open end of the barrel vault.
-        # 반원 지붕의 열린 끝에서 해골이 내려다본다.
-        b.part(part("Ceiling_Arch_Brick_01_1Way_Sml"), 0, 0, height + 10, ((2 * depth - 20) / 400, (2 * width - 20) / 354, 0.86))
-        b.part(wall, depth - 70, 0, height + 6, (1, 1.0, 0.34), 0)
-        b.part(skull(1 + slot % 2), depth - 34, 0, height + 12, (5.2, 5.2, 5.2), 90)
-    elif crown == "terrace":
-        for s in (-1, 1):
-            b.part(part("Railing_Stone_01"), 0, s * (width + 4), height + 14, ((2 * depth + 10) / 400, 1, 0.76), 0)
-            b.part(part("Railing_Stone_01"), s * (depth + 4), 0, height + 14, ((2 * width + 10) / 400, 1, 0.76), 90)
-            for i in (-1, 1):
-                b.part(part("Railing_Stone_01_Post"), i * (depth + 4), s * (width + 4), height + 12, (0.9, 0.9, 0.68))
-        b.part(part("StoneCoffin_01"), -30, 0, height + 14, (1.3, 1.3, 1.1), 90)
-    else:
-        b.part(part("Pillar_01_Base"), -20, 0, height + 10, (2.0, 2.6, 1.0))
-        b.part(part("StoneCoffin_01"), -20, 0, height + 54, (1.5, 1.4, 1.3), 0)
-        b.part(part("Skeleton_Pose_03"), 60, -96, height + 14, (1.1, 1.1, 1.1), 0)
-    if inn:
+    b = pieces.Builder(d, location, group, paving())
+    path, scale, front, canopy, depth, _ = body(slot)
+    # Doors of the pack open on +Y, so a quarter turn faces them to the square.
+    # 팩의 문은 +Y를 향하므로 90도 돌려 광장을 보게 한다.
+    b.part(path, front - depth / 2, 0, -22, (scale, scale, scale), -90)
+    d.light(*d.t.offset(*location, front - depth * 0.35, 0), 170, 26, 430, CANDLE)
+    if slot == 7:
         b.actors.append(d.place("SignInn", *d.t.offset(*location, 251, 218), location[2] - 11, 1.12, -10, group, label=d.key + "_Inn_Sign"))
-        b.part(CANDLES[1], 236, -210, -12, (2.2, 2.2, 2.2))
+        b.part(tomb("coffin_lid_cross"), 214, -196, -10, (1, 1, 1), 60)
+        b.part(tomb("candle_base_01"), 246, -222, -8, (1.3, 1.3, 1.3))
         return b.actors
-    # A stone canopy on square piers covers the counter.
-    # 각진 돌기둥이 받치는 석조 처마가 계산대를 덮는다.
-    b.part(slab, 326, 0, 256, (0.62, 1.32, 1.3))
-    b.part(part("Trim_Smooth_01_Med"), 440, 0, 238, (0.7, 1.33, 1.2))
+    if canopy == "arch":
+        b.part(tomb("gate_large"), 432, 0, -14, (1.34, 0.9, 0.92), 90)
+    elif canopy == "slab":
+        b.part(tomb("stone_tile_02"), 330, 0, 268, (1.06, 1.36, 1.0))
+        for s in (-1, 1):
+            b.part(tomb("pillar_big_01"), 412, s * 236, -14, (0.62, 0.62, 1.05))
+            b.part(tomb("statue_gargoyle"), 412, s * 236, 292, (0.72, 0.72, 0.72), -90)
+    else:
+        b.part(tomb("pavillion"), 330, 0, -16, (0.94, 0.98, 0.86), 90)
     for s in (-1, 1):
-        b.part(part("Pillar_02"), 424, s * 236, -14, (0.62, 0.62, 0.70))
-        b.part(CANDLES[(slot + (s > 0)) % 3], 276, s * 208, -12, (1.9, 1.9, 1.9))
-        b.part(skull(1 + (slot * 2 + (s > 0)) % 4), 424, s * 176, 284, (1.7, 1.7, 1.7), 90)
+        b.part(tomb("candle_base_01"), 300, s * 214, -12, (1.5, 1.5, 1.5), 90 * s)
+        b.part(tomb(("statue_wiseman", "monument_01", "statue_vase", "obelisk")[(slot + (s > 0)) % 4]), 262, s * 356, -20, (0.8, 0.8, 0.8), -90)
     b.actors.append(d.place("Sign" + L.SLOT_NAMES[slot], *d.t.offset(*location, 66, 0), location[2], stretch=(0.86, 0.86, 0.86), z=26, folder=group))
     return b.actors
 
 
 def check_facade(building, slot):
-    pieces.check_parts(building, "Inn" if slot == 7 else L.SLOT_NAMES[slot], [part("Wall_Doorway_Smooth_01"), part("Wall_Stone_Crypt_01_Sml")])
+    pieces.check_parts(building, "Inn" if slot == 7 else L.SLOT_NAMES[slot], [tomb(FRONTS[slot][0])])
 
 
 def necropolis(x, y):
-    # Graves climb the bowl around the crypt square.
-    # 납골당 광장을 두른 분지 비탈까지 무덤이 이어진다.
+    # Graves climb the bowl around the square.
+    # 광장을 두른 분지 비탈까지 무덤이 이어진다.
     far = pieces.outside(x, y, 2150, 3200)
     return -34 + 5 * sin(x / 200) * sin(y / 230) + 620 * pieces.smooth(300, 4300, far) + pieces.smooth(60, 700, far) * 60 * sin(x / 510 + 0.8) * sin(y / 460)
 
@@ -129,93 +126,112 @@ def prepare():
 
 def gateway(d):
     b = pieces.Builder(d, (1775, 0, 180), "Waygate")
-    b.part(part("Doorway_Pillar_01_Lrg"), 0, 0, -30, (1.5, 1.42, 0.98), 0)
-    b.part(skull(2), 30, 0, 700, (13, 13, 13), 90)
+    b.part(tomb("gate_large"), 0, 0, -20, (1.62, 1.5, 1.42), 90)
     for s in (-1, 1):
-        b.part(part("Pillar_01_8H"), 0, s * 560, -30, (0.9, 0.9, 0.72))
-        b.part(skull(3), 0, s * 560, 540, (5, 5, 5), 90)
-        b.part(part("Skeleton_Pose_03"), 120, s * 420, -14, (1.5, 1.5, 1.5), 20 * s)
+        b.part(tomb("pillar_big_01"), 0, s * 384, -20, (1.35, 1.35, 1.5))
+        b.part(tomb("statue_gargoyle_winged"), 0, s * 384, 384, (1.7, 1.7, 1.7), -90)
     return b.actors
+
+
+def on_lane(x, y):
+    # Paved cells: the round square, the processional way and one lane to each tomb.
+    # 포장 구역은 둥근 광장과 참배로, 납골당마다 이어지는 골목이다.
+    if hypot(x, y) < 1330 or abs(y) < 420 and x > -2300:
+        return True
+    for lot_x, lot_y, yaw in (*LAYOUT[0], (*LAYOUT[1], 180)):
+        end_x, end_y = lot_x + 430 * cos(radians(yaw)), lot_y + 430 * sin(radians(yaw))
+        along = min(1, max(0, (x * end_x + y * end_y) / (end_x * end_x + end_y * end_y)))
+        if hypot(x - along * end_x, y - along * end_y) < 300:
+            return True
+    return False
+
+
+def lantern(d, x, y):
+    # A soul flame burns on a stone post.
+    # 돌기둥 위에서 혼불이 탄다.
+    d.place(tomb("pillar_small_01"), x, y, 0, stretch=(0.72, 0.72, 0.9), z=-26, folder="Lanterns")
+    d.place(tomb("lantern"), x, y, 30, 1.7, z=102, folder="Lanterns")
+    d.light(x, y, 176, 30, 620, SOUL)
+
+
+def boundary(d):
+    # The cemetery wall leaves the processional way open.
+    # 묘지 담장은 참배로만 열어 둔다.
+    for s in (-1, 1):
+        for i in range(7):
+            d.place(tomb("wall_01_fence"), 1990, s * (650 + 402 * i), 90, z=-32, folder="Walls")
+        for i in range(9):
+            d.place(tomb("wall_01_fence"), 1790 - 402 * i, s * 3190, 0, z=-32, folder="Walls")
 
 
 def graves(d):
     rng = d.rng
+    markers = [tomb(name) for name in ("grave_01", "grave_03", "grave_05", "grave_06", "grave_cross_01", "grave_cross_02", "grave_wood_02", "monument_01")]
+    plots = {path: [] for path in markers}
+
+    def bury(x, y, tall):
+        if on_lane(x, y) or any(hypot(x - lot[0], y - lot[1]) < 640 for lot in (*LAYOUT[0], LAYOUT[1])):
+            return
+        path = markers[rng.randrange(len(markers) - 1 if rng.random() < 0.94 else len(markers))]
+        plots[path].append((x, y, necropolis(x, y) - 6, 90 + rng.randint(-13, 13), tall * (1.8 if path == markers[-1] else 1)))
+
     for s in (-1, 1):
-        for i in range(6):
-            y = 860 + 414 * i
-            d.place(part("Wall_Iron_01"), 2010, s * y, 0, stretch=(1.4, 1, 0.52), z=-28, folder="Fences")
-            d.place(part("Railing_Stone_01_Post"), 2010, s * (y - 207), 0, stretch=(1, 1, 1.2), z=-34, folder="Fences")
-        for i in range(9):
-            x = 1800 - 440 * i
-            d.place(part("Wall_Iron_01"), x, s * 3140, 90, stretch=(1.4, 1, 0.52), z=-28, folder="Fences")
-            d.place(part("Railing_Stone_01_Post"), x + 220, s * 3140, 0, stretch=(1, 1, 1.2), z=-34, folder="Fences")
-        # An opened grave ringed with coffins fills each side court.
-        # 양쪽 뜰에는 석관이 둘러싼 묘역이 있다.
-        for i, (x, y, yaw) in enumerate(((-120, 1300, 0), (-120, 1560, 0), (-120, 1820, 0), (320, 1300, 180), (320, 1560, 180), (320, 1820, 180))):
-            d.place(part("StoneCoffin_01"), x, s * y, yaw, 1.25, z=-18, folder="Coffins")
-            if i % 2 == 0:
-                d.place(part("Skeleton_Pose_0" + str(1 + i // 2)), x + 140, s * y, 90 * i, 1.15, z=-14, folder="Coffins")
-        d.place(part("Pillar_01_Base"), 100, s * 1560, 0, 1.6, z=-18, folder="Coffins")
-        d.place(skull(1), 100, s * 1560, 0, 9.0, z=52, folder="Coffins")
-        for x, y in ((760, 470), (-455, 800), (-1330, 505), (1480, 540)):
-            d.place(part("Brazier_01"), x, s * y, 0, 1.05, z=-14, folder="Braziers")
-            d.t.fx(FIRE, x, s * y, 84, 0.62)
-            d.light(x, s * y, 170, 38, 640, (255, 178, 102))
-        for i in range(26):
-            x, y = (rng.randint(-1850, 1850), s * rng.randint(2860, 3070)) if i < 12 else ((1720, 1840)[i % 2] + rng.randint(-30, 30), s * (760 + 160 * (i - 12)))
-            d.place(TOMBS[i % 8], x, y, 180 + rng.randint(-14, 14), height=rng.randint(96, 170), z=-34, folder="Graves")
-        for i in range(8):
-            d.place(TOMBS[(i * 3) % 8], -1720 - 90 * (i % 2), s * (780 + 250 * i), rng.randint(-14, 14), height=rng.randint(90, 150), z=-34, folder="Graves")
-        for x, y in ((1660, 1540), (60, 2320), (-1640, 2500), (380, 2700)):
-            d.place(part("Ruble_Pile_01"), x, s * y, rng.randrange(360), 1.5, z=-24, folder="Bones")
-        for x, y, tall in ((1720, 2500, 900), (-1760, 1250, 640), (200, 2960, 760)):
-            d.place(TREES[(x + y) % 3], x, s * y, rng.randrange(360), height=tall, z=-44, folder="Trees")
+        for row in range(5):
+            for i in range(17):
+                bury(-1900 + 230 * i + rng.randint(-24, 24), s * (1640 + 330 * row) + rng.randint(-22, 22), rng.randint(104, 158))
+        # The hillside graves thicken toward the horizon.
+        # 비탈의 무덤은 지평선으로 갈수록 빽빽해진다.
+        for _ in range(210):
+            bury(rng.randint(2150, 4700), s * rng.randint(900, 4300), rng.randint(120, 230))
+        for _ in range(170):
+            bury(rng.randint(4600, 7400), s * rng.randint(200, 5200), rng.randint(170, 300))
+        for _ in range(90):
+            bury(rng.randint(-2600, 2000), s * rng.randint(3330, 4700), rng.randint(120, 220))
+        for x, y in ((1560, 2620), (1560, 2940), (-1740, 1560)):
+            d.place(tomb("sarcophagus_base"), x, s * y, 0, z=-26, folder="Coffins")
+            d.place(tomb("sarcophagus_lid_01"), x + 24, s * y + 12, 7, z=84, folder="Coffins")
+        for x, y in ((1540, 640), (420, 1480), (-1480, 640), (-260, 1500)):
+            lantern(d, x, s * y)
+        for i, (x, y) in enumerate(((1700, 1900), (-1500, 1980), (330, 2760))):
+            d.place(f"{BONES}{(0, 1, 5)[i]}", x, s * y, rng.randrange(360), size=210, z=-28, folder="Bones")
+        for x, y, tall in ((1760, 2560, 1050), (-1820, 2500, 820), (60, 2900, 900)):
+            d.place(plant("tree_dead"), x, s * y, rng.randrange(360), height=tall, z=-44, folder="Trees")
         d.t.fx(FOG, 1700, s * 3300, -140, 3.2)
-    spots = [(x, y, necropolis(x, y) - 3, rng.randrange(360), rng.randint(24, 54)) for x, y in ((rng.randint(-2600, 3000), rng.choice((-1, 1)) * rng.randint(2900, 3900)) for _ in range(420))]
-    pieces.planted(d, GRASS[0], spots, "Grass")
+    for path, spots in plots.items():
+        if spots:
+            pieces.planted(d, path, spots, "Graves", True)
+    tufts = [(x, y, necropolis(x, y) - 3, rng.randrange(360), rng.randint(26, 52)) for x, y in ((rng.randint(-2600, 3200), rng.randint(-3900, 3900)) for _ in range(1700)) if not on_lane(x, y)]
+    pieces.planted(d, plant("grass_clump_lrg_01"), tufts, "Grass")
 
 
-def catacombs(d):
-    # Tiered catacomb walls close the valley and a colossal skull looms over the road.
-    # 층층이 쌓인 카타콤 벽이 골짜기를 막고 거대한 해골이 길을 내려다본다.
-    rng = d.rng
-    crypt, slab = part("Wall_Stone_Crypt_01_Sml"), part("Floor_Flagstone_01")
-    for level in range(3):
-        radius = 3100 + 620 * level
-        count = 9 + 2 * level
-        for i in range(count):
-            turn = -62 + 124 * i / (count - 1)
-            if abs(turn) < 9:
-                continue
-            a = radians(turn)
-            x, y = 300 + radius * cos(a), radius * 1.12 * sin(a)
-            d.place(crypt, x, y, turn + 180, stretch=(1.5, 2.0, 1.5), z=-60 + 560 * level, folder="Catacombs")
-            d.place(slab, x + 160 * cos(a), y + 160 * sin(a), turn, stretch=(1.6, 2.1, 3), z=520 + 560 * level, folder="Catacombs")
-            if i % 2 == level % 2:
-                d.place(part("Pillar_01_8H"), x - 90 * cos(a), y - 90 * sin(a), turn, stretch=(1.1, 1.1, 0.76), z=-60 + 560 * level, folder="Catacombs")
-    d.place(skull(2), 4300, 0, 180, 84, z=120, folder="Catacombs")
+def mausoleum(d):
+    # The great mausoleum closes the processional way, flanked by bell towers and terraces of family tombs.
+    # 참배로 끝에 대영묘가 서고 양옆으로 종탑과 층층이 쌓인 가문 묘가 이어진다.
+    chapel = tomb("chapel_01")
+    d.place(chapel, 3400, 0, 90, 0.64, z=-46, folder="Mausoleum")
+    for z, x in ((210, 2250), (330, 2360)):
+        d.light(x, 0, z, 60, 1100, SOUL)
     for s in (-1, 1):
-        for i in range(44):
-            x, y = (rng.randint(2300, 3000), s * rng.randint(420, 2200)) if i < 16 else (rng.randint(-2600, 1600), s * rng.randint(3400, 5000))
-            d.place(TOMBS[i % 8], x, y, 180 + rng.randint(-20, 20), height=rng.randint(110, 240), z=necropolis(x, y) - 8, folder="Graves")
-        for i in range(12):
-            x, y = rng.randint(-2600, 2400), s * rng.randint(3500, 5200)
-            d.place(TREES[i % 3], x, y, rng.randrange(360), height=rng.randint(700, 1200), z=necropolis(x, y) - 40, folder="Trees")
-    pieces.restyle_horizon(d, TREES, ROCKS, ((skull(1), 900), (part("Pillar_01_12H"), 1300), (skull(3), 760)), necropolis, lambda x, y: (x, y))
+        d.place(tomb("statue_wiseman"), 2220, s * 300, 90, 1.7, z=-34, folder="Mausoleum")
+        d.place(tomb("spire_01"), 2860, s * 1240, 90, 1.0, z=necropolis(2860, 1240) - 40, folder="Mausoleum")
+        d.light(2420, s * 1180, 260, 44, 900, SOUL)
+        for i, (name, x, y, scale) in enumerate((("crypt_large_01", 2760, 2160, 0.9), ("crypt_01", 3440, 1900, 0.95), ("crypt_passage_large_01", 3300, 2950, 0.95), ("spire_02", 4100, 2300, 1.1), ("crypt_01", 2700, 3150, 0.85), ("spire_01", 4300, 3500, 1.15))):
+            d.place(tomb(name), x, s * y, 90 + s * (8 + 5 * i), scale, z=necropolis(x, y) - 46, folder="Mausoleum")
+        for i in range(34):
+            x, y = (d.rng.randint(-2600, 2400), s * d.rng.randint(3500, 5200)) if i < 12 else (d.rng.randint(4700, 7600), s * d.rng.randint(300, 6200))
+            d.place(plant("tree_dead"), x, y, d.rng.randrange(360), height=d.rng.randint(800, 1300), z=necropolis(x, y) - 40, folder="Trees")
 
 
 def compose(d):
+    stone = paving()
     d.t.ground(L.ground_instance("MI_SkeletonHorizon", pieces.SURFACES + "Dirt_Near_01_BC", (0.46, 0.45, 0.40), 900, 0.9, 0.95), 60000, -220)
     d.place("SkeletonBarrow", 0, 0, 0, folder="Ground")
-    slab = part("Floor_Flagstone_01")
-    for i in range(-5, 5):
-        for j in range(-1, 2):
-            d.place(slab, i * 404 + 180, j * 404, 90 * ((i * 3 + j) % 4), stretch=(1.012, 1.012, 1), z=-31 - (i * i + j) % 3, folder="Masonry")
-    for x in (780, 380, -1100, -1500):
-        for s in (-1, 1):
-            for j in range(2, 8):
-                if (x + j) % 11:
-                    d.place(slab, x, s * j * 404, 90 * ((j + s) % 4), stretch=(1.0, 1.012, 1), z=-33 - j % 2 * 2, folder="Masonry")
+    for i in range(-6, 6):
+        for j in range(-7, 8):
+            if on_lane(i * 402, j * 402):
+                d.place(tomb("stone_tile_01"), i * 402, j * 402, 90 * ((i * 3 + j) % 4), stretch=(1.014, 1.014, 1), z=-33 - (i * i + j) % 3, folder="Masonry", swap=stone)
     d.place("Seal" + d.key, 0, 0, 0, 1.6, -8, "Inlay")
+    boundary(d)
     graves(d)
-    catacombs(d)
+    mausoleum(d)
+    pieces.restyle_horizon(d, [plant("tree_dead"), plant("tree_dead"), plant("pine")], [tomb("rock_boulder_01"), tomb("rock_cliff_01")], ((tomb("crypt_01"), 900), (tomb("spire_01"), 1500), (tomb("crypt_large_01"), 980)), necropolis, lambda x, y: (x, y))

@@ -1,105 +1,98 @@
 from math import exp, sin
 
-import CastleKeep as castle
 import CrimsonAbbey as abbey
 import OrcWarcamp as ruins
 import TownSetPieces as pieces
 import TownThemeLib as L
 
-PACK = "/Game/DragonCave/Meshes/SM_"
-DRAGON = PACK + "DragonPose04"
-WALLS = (PACK + "StoneWall02", PACK + "StoneWall03")
-CORNER = PACK + "LargePillar01"
-SLAB = PACK + "BridgeFloor01"
-POST = PACK + "BridgeRailDetail01"
-TRIM = PACK + "BridgeDetail03"
-ARCH = PACK + "BridgeArc02"
-RIBS = PACK + "Skeleton02"
-LIMBS = [PACK + f"Skeleton0{i}" for i in (3, 4, 6)]
-HOARD = [PACK + f"TreasurePile0{i}" for i in (2, 3, 4)]
-SPIRES = [PACK + f"InfernoRock0{i}" for i in (1, 2, 3, 4)]
-STONES = [PACK + f"InfernoRock0{i}" for i in (5, 6, 7)]
-CRAGS = [PACK + f"CaveRock0{i}" for i in (1, 2, 3, 4)]
-TREES = [PACK + f"DeadTree0{i}" for i in (1, 2, 3)]
-COFFIN = PACK + "CoffinStone01"
-PAVING = abbey.FLAGS
+CAVE = "/Game/DragonCave/Meshes/SM_"
+TEMPLE = "/Game/Dragon_Rise/Meshes/SM_"
+WALLS = (CAVE + "StoneWall02", CAVE + "StoneWall03")
+SLAB = CAVE + "BridgeFloor01"
+POST = CAVE + "BridgeRailDetail01"
+RIBS = CAVE + "Skeleton02"
+HOARD = [CAVE + f"TreasurePile0{i}" for i in (2, 3, 4)]
+SPIRES = [CAVE + f"InfernoRock0{i}" for i in (1, 2, 3, 4)]
+STONES = [CAVE + f"InfernoRock0{i}" for i in (5, 6, 7)]
+TREES = [CAVE + f"DeadTree0{i}" for i in (1, 2, 3)]
+PLATFORM = TEMPLE + "Ceiling"
+PILLAR = TEMPLE + "Pillar_00"
 FIRE = ruins.FIRE
 SMOKE = "/Game/Fantastic_Dungeon_Pack/effects/PS_FX_smoke_dungeon_Niagara"
+EMBER = (255, 132, 62)
 
-# Ash light with a warm edge over pale bone and stone.
-# 잿빛 하늘 아래 창백한 뼈와 돌에 따뜻한 빛이 닿는다.
-LOOK = {"sky": (7.6, (255, 226, 200), (0.60, 0.57, 0.56), -44, -56), "exposure": 0.72, "saturation": 0.86}
-OVERVIEW = ((-4780, 0, 4380), (143, 0, 273), 54)
+# A low red sun gilds the shrine while braziers burn along the processional way.
+# 낮게 걸린 붉은 해가 신전의 금장식을 비추고 참배로를 따라 화로가 탄다.
+LOOK = {"sky": (6.2, (255, 206, 160), (0.52, 0.42, 0.40), -34, -48), "exposure": 0.66, "saturation": 0.92}
+OVERVIEW = ((-5160, 0, 4080), (640, 0, 760), 60)
 COUNTER = ruins.COUNTER
-CRATES = [PACK + "Vase01", L.DUNGEON + "/container/SM_PROP_crate_dungeon_01"]
-SHOP_LIGHTS = ((548, 62, 196, 32, 412, (255, 190, 128)), (300, -150, 236, 16, 420, (255, 206, 160)))
+CRATES = [CAVE + "Vase01", L.DUNGEON + "/container/SM_PROP_crate_dungeon_01"]
+SHOP_LIGHTS = ((548, 62, 196, 36, 412, (255, 190, 128)), (300, -150, 236, 18, 420, EMBER))
 
-# Roof trophy and wall height of each slot; the last entry is the inn.
-# 슬롯마다 지붕 전리품과 벽 높이를 정하며 마지막은 여관이다.
-FRONTS = (("ribs", 322), ("rubble", 336), ("spire", 316), ("ribs", 340), ("spire", 328), ("rubble", 318), ("ribs", 332), ("rubble", 326))
-CROWNS = {"ribs": 262, "rubble": 190, "spire": 276}
+# The way climbs from the court to the altar terrace and on to the throne. Two shops stand on the terrace.
+# 참배로는 마당에서 제단으로, 다시 왕좌로 올라간다. 상점 두 채는 제단 위에 선다.
+TERRACE = 120
+THRONE = 290
+LAYOUT = ([(2090, -1210, 170), (700, -2160, 140), (-690, -2380, 158), (-820, -1170, 173), (2090, 1210, 190), (700, 2160, 220), (-690, 2380, 202)], (-930, 1170))
+LIFTS = {0: TERRACE, 4: TERRACE, "exit": TERRACE}
+EXIT = (2330, 0, 180)
+
+# Hall type of each slot and the height of its click volume; the last entry is the inn.
+# 슬롯마다 신전 건물 종류와 선택 영역 높이를 정하며 마지막은 여관이다.
+FRONTS = (("hall", 640), ("arch", 690), ("apse", 620), ("vault", 650), ("vault", 650), ("apse", 620), ("arch", 690), ("hall", 640))
 
 
 def half(slot):
-    style, height = FRONTS[slot]
-    return (303 if slot == 7 else 438, 304, (height + CROWNS[style]) / 2)
-
-
-def courses(b, forward, side, angle, length, height, seed):
-    # Rough stone panels keep their scale by repeating along the wall.
-    # 거친 돌벽은 늘리지 않고 이어 붙여 돌 크기를 유지한다.
-    count = max(1, round(length / 200))
-    for i in range(count):
-        step = (i + 0.5) * length / count - length / 2
-        place = (forward, side + step) if angle % 180 else (forward + step, side)
-        b.part(WALLS[(i + seed) % 2], *place, -26, (length / count / 200, 1.1, (height + 26) / 404), angle + 180 * ((i + seed) % 2))
+    return (303 if slot == 7 else 438, 306, FRONTS[slot][1] / 2)
 
 
 def facade(d, slot, location, group):
     b = pieces.Builder(d, location, group)
-    style, height = FRONTS[slot]
+    style = FRONTS[slot][0]
     inn = slot == 7
-    depth, width = (172 if inn else 212), 250
-    for s in (-1, 1):
-        courses(b, 0, s * (width - 34), 0, 2 * depth - 60, height, slot + (s > 0))
-    courses(b, -depth + 34, 0, 90, 2 * width - 60, height, slot)
-    b.part(ruins.DOOR, depth - 48, 0, -26, (0.98, 1.0, (height + 26) / 321), -90)
-    for i in (-1, 1):
+    front = 196 if inn else 610
+    if style == "hall":
+        # An open hall with two arches shelters the host.
+        # 아치 두 개가 이어진 열린 전각이 주인을 덮는다.
+        b.part(TEMPLE + "Wall_Side", front - 309, 0, -20, (0.115, 0.128, 0.115))
+    elif style == "arch":
+        b.part(TEMPLE + "Walkway_Gate", 300, 0, -20, (0.70, 0.26, 0.172))
         for s in (-1, 1):
-            b.part(CORNER, i * (depth - 28), s * (width - 26), -30, (0.20, 0.46, (height + 62) / 657))
-    b.part(SLAB, 0, 0, height - 6, ((2 * depth + 40) / 800, (2 * width + 34) / 856, 1.0))
-    for i in (-1, 1):
-        b.part(TRIM, i * (depth + 4), 0, height + 4, (1, (2 * width + 40) / 694, 0.66))
-    if style == "ribs":
-        b.part(RIBS, -20, 0, height + 22, (8.4, 9.6, 5.0), 180)
-    elif style == "rubble":
-        b.part(LIMBS[slot % 3], -30, 0, height + 26, (3.4, 3.4, 3.0), 90, roll=86)
-        b.part(CRAGS[slot % 4], -70, 110 if slot % 4 == 1 else -110, height + 6, (0.42, 0.42, 0.44), 60 * slot)
+            b.part(TEMPLE + "Pillar_W_Statue01", 420, s * 292, -20, (0.42, 0.42, 0.30))
+    elif style == "apse":
+        b.part(TEMPLE + "Combined_Walls", 96, 0, -20, (0.115, 0.104, 0.110), 180)
+        b.part(SLAB, 344, 0, 282, (0.30, 0.62, 0.7))
+        for s in (-1, 1):
+            b.part(POST, 420, s * 236, -16, (0.44, 0.34, 0.42))
     else:
-        for i, (x, y, scale) in enumerate(((-70, -96, 0.66), (-54, 104, 0.74), (40, 20, 0.52))):
-            b.part(SPIRES[(slot + i) % 4], x, y, height + 14, (scale, scale, scale * 0.95), 70 * i)
+        for i in (-1, 1):
+            for s in (-1, 1):
+                b.part(PILLAR, 300 + i * 232, s * 240, -20, (0.15, 0.13, 0.071))
+        b.part(TEMPLE + "Roof_02", 300, 0, 300, (0.165, 0.175, 0.165))
+    if style != "apse":
+        # Rough cave stone closes the back of every open hall.
+        # 열린 전각 뒤쪽은 거친 동굴 돌벽으로 막는다.
+        for i in (-1, 1):
+            b.part(WALLS[(slot + i) % 2], front - 560 if style == "hall" else 40, i * 128, -26, (1.3, 1.1, 1.02), 90)
     if inn:
         b.actors.append(d.place("SignInn", *d.t.offset(*location, 251, 218), location[2] - 11, 1.12, -10, group, label=d.key + "_Inn_Sign"))
-        b.part(PACK + "CoffinStone01", 238, -196, -14, (0.7, 1, 1), 90)
-        b.part(HOARD[0], 238, -196, 18, (0.62, 0.62, 1), 90)
+        b.part(HOARD[0], 226, -206, -14, (0.7, 0.7, 1), 90)
         return b.actors
-    # A stone slab on carved posts shelters the counter.
-    # 조각 기둥 위에 석판을 얹어 계산대를 가린다.
-    b.part(SLAB, 336, 0, 272, (250 / 800, (2 * width + 30) / 856, 0.7))
     for s in (-1, 1):
-        b.part(POST, 420, s * 232, -16, (0.44, 0.34, 0.40))
-        b.part(ruins.FLAG, depth + 14, s * 206, 64, (0.82, 0.82, 0.62), 0)
+        b.part(HOARD[(slot + (s > 0)) % 3], 226, s * 226, -14, (0.62, 0.62, 0.9), 70 * s)
+        b.part(ruins.FLAG, 96, s * 150, 74, (0.82, 0.82, 0.62), 0)
     b.actors.append(d.place("Sign" + L.SLOT_NAMES[slot], *d.t.offset(*location, 66, 0), location[2], stretch=(0.86, 0.86, 0.86), z=26, folder=group))
     return b.actors
 
 
 def check_facade(building, slot):
-    pieces.check_parts(building, "Inn" if slot == 7 else L.SLOT_NAMES[slot], [*WALLS, CORNER, SLAB])
+    body = {"hall": "Wall_Side", "arch": "Walkway_Gate", "apse": "Combined_Walls", "vault": "Roof_02"}[FRONTS[slot][0]]
+    pieces.check_parts(building, "Inn" if slot == 7 else L.SLOT_NAMES[slot], [TEMPLE + body])
 
 
 def hollow(x, y):
-    # A bowl of ash rises to a ledge where the dragon lies.
-    # 잿빛 분지가 용이 누운 바위턱으로 이어진다.
+    # A bowl of ash rises to a ledge behind the throne.
+    # 잿빛 분지가 왕좌 뒤 바위턱으로 이어진다.
     far = pieces.outside(x, y, 2260, 3420)
     ledge = 260 * exp(-(((x - 5000) / 1700) ** 2 + (y / 2400) ** 2))
     return -18 + 4 * sin(x / 143) * sin(y / 181) + pieces.smooth(60, 1000, far) * (110 * sin(x / 610) * sin(y / 520) + ledge) + 900 * pieces.smooth(3300, 6800, far)
@@ -116,99 +109,100 @@ def prepare():
 
 
 def gateway(d):
-    # Two half arches of the pack's great bridge meet over the road.
-    # 팩의 대교 반쪽 아치 두 개가 길 위에서 맞닿는다.
-    b = pieces.Builder(d, (1775, 0, 180), "Waygate")
+    # The pack's tall arch frames the throne beyond it.
+    # 팩의 높은 아치가 그 너머 왕좌를 액자처럼 두른다.
+    b = pieces.Builder(d, EXIT, "Waygate")
+    b.part(TEMPLE + "Walkway_Gate", 0, 0, -14, (0.32, 0.36, 0.185))
     for s in (-1, 1):
-        b.pivot(ARCH, 0, 0, 700, (0.42, 0.66, 0.60), 180 if s < 0 else 0)
-        b.part(RIBS, 20, s * 330, 716, (9.0, 9.0, 6.0), 180)
-    b.part(SLAB, 0, 0, 690, (0.42, 1.12, 1.6))
-    b.part(SPIRES[0], 0, 0, 706, (1.1, 1.1, 0.9), 30)
+        b.part(TEMPLE + "Pillar_W_Statue01", 60, s * 470, -14, (0.7, 0.7, 0.36))
     return b.actors
 
 
-def rampart(d):
-    b = pieces.Builder(d, (0, 0, 0), "Rampart")
+def block(d, x, y, depth, width, low, high, folder="Terrace"):
+    # The pack's framed ceiling panel makes solid steps and platforms.
+    # 테두리가 있는 천장 판을 계단과 단상으로 쓴다.
+    d.place(PLATFORM, x, y, 0, stretch=(depth / 2590, width / 2590, (high - low) / 221), z=low, folder=folder)
+
+
+def stairs(d, x, width, low, high, count, tread=84):
+    for i in range(count):
+        block(d, x - (count - i - 0.5) * tread, 0, tread + 6, width + (count - i) * 70, low, low + (high - low) * (i + 1) / (count + 1))
+
+
+def brazier(d, x, y, z=0):
+    d.place(ruins.PACK + "Props/SM_Large_Bowl", x, y, 0, height=124, z=z - 16, folder="Braziers")
+    d.t.fx(FIRE, x, y, z + 98, 1.1)
+    d.light(x, y, z + 210, 60, 700, EMBER)
+
+
+def sanctum(d):
+    # Three levels: court, altar terrace and throne.
+    # 마당, 제단, 왕좌의 세 단으로 이어진다.
+    for y in (-1700, 0, 1700):
+        block(d, 2300, y, 1700, 1704, -40, TERRACE)
+    stairs(d, 1450, 1100, -40, TERRACE, 3)
+    block(d, 3560, 0, 960, 2300, -40, THRONE)
+    stairs(d, 3080, 1300, TERRACE - 10, THRONE, 4, 72)
+    d.place(TEMPLE + "ThroneChair", 3440, 0, 90, 1.25, z=THRONE - 4, folder="Throne")
+    d.place(TEMPLE + "Throne_02", 4020, 0, 180, 0.50, z=THRONE - 60, folder="Throne")
+    d.place(TEMPLE + "Dragons", 3760, 0, 180, 0.60, z=THRONE + 120, folder="Throne")
+    d.light(3300, 0, THRONE + 420, 120, 1700, (255, 190, 110))
+    for s in (-1, 1):
+        brazier(d, 1640, s * 640, TERRACE)
+        brazier(d, 3230, s * 820, THRONE)
+        for x in (2900, 3900):
+            d.place(PILLAR, x, s * 1500, 0, stretch=(0.34, 0.34, 0.36), z=-30, folder="Throne")
+        # Curved arcades embrace the throne from both sides.
+        # 굽은 회랑이 양쪽에서 왕좌를 감싼다.
+        d.place(TEMPLE + "Walkway_Bend", 3950, s * 2700, 180 if s > 0 else 270, 0.78, z=-40, folder="Arcade")
+        for i in range(7):
+            d.place(TEMPLE + ("Railing_01"), 1462, s * (760 + 312 * i), 90, z=TERRACE - 4, folder="Terrace")
+
+
+def court(d):
     rng = d.rng
     for s in (-1, 1):
-        for i in range(5):
-            b.part(CRAGS[i % 4], 2010 + 40 * (i % 2), s * (760 + i * 560), -90, (1.25, 1.5, 0.92 + 0.12 * (i % 3)), 70 * i)
-        for i in range(8):
-            b.part(CRAGS[(i + 1) % 4], 1700 - i * 500, s * 3330, -110, (1.35, 1.1, 0.72 + 0.14 * (i % 3)), 90 * i + rng.randint(-14, 14))
-        for i in range(5):
-            b.part(STONES[i % 3], -1930, s * (700 + i * 560), -20, (3.4, 3.4, 2.4), 60 * i)
-        b.part(SPIRES[0], 1980, s * 3300, -80, (2.4, 2.4, 2.0), 40)
+        # Arcades close both long sides of the court.
+        # 마당의 긴 두 변을 회랑으로 두른다.
+        for i in range(6):
+            d.place(TEMPLE + ("Walkway_001" if i % 2 else "Walkway_002"), 1040 - 640 * i, s * 3180, 0, 0.56, z=-30, folder="Arcade")
+        for x, y in ((1140, 620), (-420, 1080), (-1500, 560)):
+            brazier(d, x, s * y)
+        for x in (420, -1040, -1900):
+            d.place(TEMPLE + "Lamp_01", x, s * 560, 90, 0.8, z=-14, folder="Lamps")
+        for i, (x, y) in enumerate(((80, 1560), (-1560, 1730), (1240, 1420))):
+            d.place(HOARD[i], x, s * y, 60 * i, 1.5, z=-16, folder="Hoard")
+        d.place(RIBS, -1760, s * 2520, 40 * s, 7.0, z=-70, roll=74, folder="Bones")
+        for i in range(16):
+            x, y = rng.randint(-2100, 1300), s * rng.randint(2820, 2960)
+            d.place(STONES[i % 3], x, y, rng.randrange(360), rng.uniform(0.8, 1.5), z=-26, folder="Rubble")
 
 
-def yard(d):
+def wilds(d):
     rng = d.rng
+    pieces.restyle_horizon(d, TREES, SPIRES + STONES, ((SPIRES[0], 1500), (SPIRES[1], 1200), (SPIRES[3], 1700)), hollow, lambda x, y: (x, y))
     for s in (-1, 1):
-        for x, y in ((760, 470), (-455, 800), (-1330, 505), (1480, 540)):
-            d.place(ruins.PACK + "Props/SM_Large_Bowl", x, s * y, 0, height=124, z=-16, folder="Braziers")
-            d.t.fx(FIRE, x, s * y, 98, 1.1)
-            d.light(x, s * y, 210, 60, 640, (255, 154, 80))
-        # Hoards and stone coffins lie between the shop rows.
-        # 상점 줄 사이에 보물 더미와 석관을 둔다.
-        for i, y in enumerate((1520, 1990, 2460)):
-            d.place(COFFIN, 90, s * y, 90 * i + 12, 1.5, z=-18, folder="Hoard")
-            d.place(HOARD[i], 90, s * y, 60 * i, 1.35, z=14, folder="Hoard")
-        d.light(90, s * 1990, 170, 40, 700, (255, 206, 120))
-        for i, (x, y, yaw) in enumerate(((-1660, 1250, 30), (-1640, 2300, 200), (1640, 1560, 110))):
-            d.place(RIBS, x, s * y, yaw, 7.0, z=-70, roll=74, folder="Bones")
-            d.place(LIMBS[i], x + 60, s * (y + 260), yaw + 40, 3.0, z=-16, roll=88, folder="Bones")
-        for x, y in ((1760, 1050), (1730, 2960), (-1720, 2980)):
-            d.place(TREES[(x + y) % 3], x, s * y, x % 360, height=560, z=-26, folder="DeadTrees")
-        for i in range(18):
-            x, y = (rng.randint(-1820, 1780), s * rng.randint(2960, 3140)) if i < 12 else (rng.randint(-1850, -1700), s * rng.randint(380, 2900))
-            d.place(PACK + "StoneDebris01_" if i % 3 == 0 else STONES[i % 3], x, y, rng.randrange(360), rng.uniform(0.8, 1.5), z=-26, folder="Rubble")
-
-
-def lair(d):
-    rng = d.rng
-    # The petrified dragon looms over the road beyond the gate.
-    # 문 너머 길 위로 돌이 된 용이 내려다본다.
-    d.place(DRAGON, 5050, 0, 90, 0.15, z=hollow(5050, 0) - 160, folder="Dragon")
-    d.place(DRAGON, 2950, -1750, 60, 0.07, z=hollow(2950, -1750) - 120, folder="Dragon")
-    d.light(3900, 0, hollow(3900, 0) + 360, 90, 2300, (255, 150, 92))
-    pieces.restyle_horizon(d, TREES, CRAGS + SPIRES, ((SPIRES[0], 1500), (SPIRES[1], 1200), (SPIRES[3], 1700)), hollow, lambda x, y: (x, y))
-    for s in (-1, 1):
-        for i, (x, y, yaw, scale) in enumerate(((2750, 2850, 20, 9.0), (3500, 1350, 150, 11.0))):
-            d.place(RIBS, x, s * y, yaw * s, 1.8 * scale, z=hollow(x, y) - 190, roll=70 * s, folder="Bones")
-            d.place(LIMBS[i], x + 420, s * (y + 260), 70 * i + 30, scale, z=hollow(x, y) - 20, roll=87, folder="Bones")
-        for i in range(5):
-            x = 2350 + i * 420
-            d.place(PACK + ("StoneworksPillar02" if i % 2 else "LargePillar01"), x, s * 470, 90 * i, 0.72, z=hollow(x, 470) - 50, folder="Colonnade")
-        for i in range(40):
-            x, y = (rng.randint(2400, 4400), s * rng.randint(620, 3300)) if i < 22 else (rng.randint(-2400, 3900), s * rng.randint(3560, 4500))
+        for i in range(46):
+            x, y = (rng.randint(5200, 7400), s * rng.randint(0, 5200)) if i < 24 else (rng.randint(-2400, 4600), s * rng.randint(3900, 5600))
             z = hollow(x, y)
             if i % 4 == 0:
                 d.place(TREES[i % 3], x, y, rng.randrange(360), height=rng.randint(420, 760), z=z - 20, folder="DeadTrees")
             else:
-                d.place((SPIRES + CRAGS)[i % 8], x, y, rng.randrange(360), height=rng.randint(170, 620), z=z - 60, folder="Rocks")
-        d.t.fx(SMOKE, 2900, s * 1200, hollow(2900, 1200) + 20, 2.4)
+                d.place(SPIRES[i % 4], x, y, rng.randrange(360), height=rng.randint(320, 1150), z=z - 90, folder="Rocks")
+        d.t.fx(SMOKE, 3000, s * 3300, hollow(3000, 3300) + 20, 2.4)
 
 
 def compose(d):
     d.t.ground(L.ground_instance("MI_DragonHorizon", pieces.SURFACES + "Dirt_Near_01_BC", (0.50, 0.45, 0.42), 900, 0.86, 0.95), 60000, -210)
     d.place("DragonHollow", 0, 0, 0, folder="Ground")
-    # Sunken slabs mark the lanes and broken flagstones scatter over the ash between them.
-    # 반쯤 묻힌 석판으로 길을 내고 그 사이 잿빛 땅에는 깨진 판석을 흩는다.
-    rng = d.rng
-    for i in range(-4, 4):
-        d.place(PAVING, i * 606 + 60, 0, 90 * (i % 4), stretch=(1.51, 1.51, 1), z=-24 - i % 2, folder="Masonry")
-    for x in (640, -1290):
-        for s in (-1, 1):
-            for j in range(1, 5):
-                d.place(PAVING, x, s * j * 602, 90 * ((j + s) % 4), stretch=(1.3, 1.5, 1), z=-26 - j % 2, folder="Masonry")
-    for i in range(54):
-        x, y = rng.randint(-2100, 1850), rng.choice((-1, 1)) * rng.randint(380, 3050)
-        size = rng.uniform(1.6, 3.2)
-        d.place(PACK + "StoneFloor01", x, y, rng.randrange(360), stretch=(size, size, 1.6), z=-22, folder="Masonry")
-    for i in range(5):
-        x = 2360 + i * 560
-        d.place(PAVING, x, 40 * sin(i), 90 * (i % 4), stretch=(1.5, 1.5, 1), z=hollow(x, 0) - 6, folder="Road")
-    d.place(castle.PART + "Stone_Floor_Round_01", 0, 0, 0, stretch=(1.15, 1.15, 1), z=-14, folder="Inlay", swap=abbey.slates())
+    # Flagstones cover the court, the way in and the lanes to the side halls.
+    # 마당과 진입로, 옆 전각으로 가는 길에 판석을 깐다.
+    for i in range(-6, 4):
+        for j in range(-4, 5):
+            x, y = i * 402 + 100, j * 402
+            if abs(j) <= 2 or -1450 < x < 900:
+                d.place(abbey.FLAGS, x, y, 90 * ((i * 3 + j) % 4), stretch=(1.004, 1.004, 1), z=-24 - (i * i + j) % 2, folder="Masonry")
     d.place("Seal" + d.key, 0, 0, 0, 1.6, 6, "Inlay")
-    rampart(d)
-    yard(d)
-    lair(d)
+    sanctum(d)
+    court(d)
+    wilds(d)
