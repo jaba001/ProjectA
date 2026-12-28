@@ -38,6 +38,31 @@ namespace
         }
         return FText::GetEmpty();
     }
+
+    // List each species' candidates so the player can choose a quest for its equipment.
+    // 노리는 장비로 퀘스트를 고를 수 있도록 종마다 후보를 나열합니다.
+    FText PveDropText(const FRunPveDifficultyOffer& Offer)
+    {
+        if (Offer.Drops.IsEmpty()) return FText::GetEmpty();
+        const FText Comma = FText::FromString(TEXT(", "));
+        TArray<FText> Lines;
+        bool bUnique = false;
+        for (const FRunPveDropPreview& Drop : Offer.Drops)
+        {
+            const FRunMonsterDefinition* Monster = Offer.EnemyRoster.FindByPredicate([&Drop](const FRunMonsterDefinition& Entry) { return Entry.MonsterId == Drop.MonsterId; });
+            const FText Name = Monster ? ProjectALocalization::AssetName(Monster->UnitClass, Monster->DisplayName) : FText::FromName(Drop.MonsterId);
+            FText Line = FText::Format(FText::FromString(TEXT("{0}: {1}")), Name, FText::Join(Comma, Drop.CommonItems));
+            if (!Drop.UniqueItems.IsEmpty() && Offer.UniqueBasisPoints > 0)
+            {
+                bUnique = true;
+                Line = FText::Format(FText::FromString(TEXT("{0}\n  고유: {1}")), Line, FText::Join(Comma, Drop.UniqueItems));
+            }
+            Lines.Add(Line);
+        }
+        FText Title = FText::FromString(TEXT("전리품 후보 · 1개 획득"));
+        if (bUnique) Title = FText::Format(FText::FromString(TEXT("전리품 후보 · 1개 획득 + 고유 {0}%")), FText::AsNumber(Offer.UniqueBasisPoints / 100.f));
+        return FText::Format(FText::FromString(TEXT("{0}\n{1}")), Title, FText::Join(FText::FromString(TEXT("\n")), Lines));
+    }
 }
 
 TOptional<FUIInputConfig> URunMapWidget::GetDesiredInputConfig() const
@@ -204,17 +229,18 @@ void URunMapWidget::NativeOnInitialized()
             Card.Heading = AddCardText(22, 12.f);
             Card.Monsters = WidgetTree->ConstructWidget<UHorizontalBox>();
             Card.Content->AddChildToVerticalBox(Card.Monsters)->SetHorizontalAlignment(HAlign_Center);
+            Card.Drops = AddCardText(14, 0.f);
+            CastChecked<UVerticalBoxSlot>(Card.Drops->Slot)->SetPadding(FMargin(0.f, 10.f, 0.f, 0.f));
         }
-        UTextBlock* RewardHint = WidgetTree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass(), TEXT("Text_PveRewardHint"));
-        RewardHint->SetText(NSLOCTEXT("RunMap", "QuestRewardHint", "승리 보상: 아이템 3개 중 1개 + 랜덤 골드"));
-        RewardHint->SetJustification(ETextJustify::Center);
-        RewardHint->SetAutoWrapText(true);
-        DifficultyContent->AddChildToVerticalBox(RewardHint)->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
+        PveRewardHint = WidgetTree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass(), TEXT("Text_PveRewardHint"));
+        PveRewardHint->SetJustification(ETextJustify::Center);
+        PveRewardHint->SetAutoWrapText(true);
+        DifficultyContent->AddChildToVerticalBox(PveRewardHint)->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
         PveDifficultyMessage = WidgetTree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass(), TEXT("Text_PveDifficultyMessage"));
         PveDifficultyMessage->SetJustification(ETextJustify::Center);
         PveDifficultyMessage->SetAutoWrapText(true);
         DifficultyContent->AddChildToVerticalBox(PveDifficultyMessage)->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
-        Theme.StyleText(RewardHint, false, 16);
+        Theme.StyleText(PveRewardHint, false, 16);
         ReturnToTownButton = WidgetTree->ConstructWidget<UGameplayActionButton>(UGameplayActionButton::StaticClass(), TEXT("Button_ReturnToTown"));
         ReturnToTownButton->Configure(TEXT("ReturnToTown"), NSLOCTEXT("RunMap", "ReturnToTown", "마을로 돌아가기"));
         ReturnToTownButton->OnActionRequested.AddUObject(this, &URunMapWidget::HandleReturnToTown);
@@ -322,6 +348,9 @@ void URunMapWidget::RefreshRunMapView(const FGameplayViewState& View, bool bAllo
             KindNames[KindIndex] = FText::Format(FText::FromString(TEXT("{0} ×{1}")), KindNames[KindIndex], KindCounts.FindChecked(KindIds[KindIndex]));
             Card.MonsterNames[KindIndex]->SetText(KindNames[KindIndex]);
         }
+        const FText Drops = PveDropText(Offer);
+        Card.Drops->SetText(Drops);
+        Card.Drops->SetVisibility(Drops.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
         const FText Names = FText::Join(FText::FromString(TEXT(", ")), KindNames);
         Button->SetToolTipText(FText::Format(NSLOCTEXT("RunMap", "QuestTooltip", "{0} · {1}\n이 카드를 선택하면 전투를 시작합니다."), Heading, Names));
     }
@@ -332,6 +361,8 @@ void URunMapWidget::RefreshRunMapView(const FGameplayViewState& View, bool bAllo
     }
     if (bPveChoice)
     {
+        const bool bLoot = View.PveDifficultyOffers.ContainsByPredicate([](const FRunPveDifficultyOffer& Offer) { return !Offer.Drops.IsEmpty(); });
+        PveRewardHint->SetText(FText::FromString(bLoot ? TEXT("승리 보상: 처치한 몬스터의 전리품 + 랜덤 골드") : TEXT("승리 보상: 아이템 3개 중 1개 + 랜덤 골드")));
         const FRunNodeDefinition& Node = View.Nodes[NextNodeIndex];
         const FText NodeName = ProjectALocalization::Content(TEXT("Node.") + Node.NodeId.ToString() + TEXT(".Name"), Node.DisplayName);
         PveDifficultyTitle->SetText(FText::Format(FText::FromString(TEXT("{0} · 퀘스트 게시판 · 진행 {1} / {2} 완료")), NodeName, View.TargetCompletedSteps, View.GetTargetTotalSteps()));

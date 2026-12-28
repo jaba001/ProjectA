@@ -72,7 +72,7 @@ TArray<FName> RunChoiceLog::SkillStock(const TArray<FRunSkillShopOffer>& Offers)
 TArray<FName> RunChoiceLog::RewardChoices(const FRunGoldRewardState& Reward)
 {
     TArray<FName> Keys;
-    if (Reward.SchemaVersion == 2)
+    if (Reward.HasItemChoices())
     {
         for (const FRunItemDefinition& Item : Reward.ItemChoices) Keys.Add(ItemKey(Item));
     }

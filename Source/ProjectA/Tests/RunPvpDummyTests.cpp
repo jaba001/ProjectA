@@ -151,6 +151,25 @@ bool FRunPvpDummyDepartureTest::RunTest(const FString& Parameters)
     Restored->EnableCheckpointSaving(Slot);
     if (!TestTrue(TEXT("저장 복원 ") + Error.ToString(), Restored->LoadStandaloneCheckpoint(Error))) return false;
     TestTrue(TEXT("복원 후 같은 상대"), SnapshotTests::SameSnapshot(Restored->GetTargetRunState().PvpMatch.Rounds[0].Snapshot, Met));
+
+    // Win against the saved opponent, take one worn item and carry the result across a reload.
+    // 저장된 상대를 이기고 착용 장비 하나를 약탈한 뒤 다시 불러와도 유지되는지 확인합니다.
+    const FName Node = Run->GetNodes()[1].NodeId;
+    if (!TestTrue(TEXT("첫 PvP 승리 ") + Run->GetSaveError().ToString(), Run->BeginEncounter(Node) && Run->MarkCombatStarted() && Run->CompleteEncounter(ECombatResult::Victory))) return false;
+    const FRunGoldRewardState Plunder = Run->GetGoldRewardState();
+    if (!TestTrue(TEXT("상대 장비를 약탈 후보로 제시하고 선택 전에는 계속할 수 없다"), Plunder.IsPlunder() && Plunder.HasValidChoiceCount() && !Run->CanContinueAfterRewards())) return false;
+    if (!TestTrue(TEXT("선택 전 저장 복원 ") + Error.ToString(), Restored->LoadStandaloneCheckpoint(Error))) return false;
+    TestTrue(TEXT("재접속해도 후보를 다시 뽑지 않는다"), FRunGoldRewardState::StaticStruct()->CompareScriptStruct(&Plunder, &Restored->GetGoldRewardState(), 0));
+    const FRunPartyMember Owner = Restored->GetPartyMembers()[0];
+    const int32 Choice = Plunder.ItemChoices.Num() - 1;
+    if (!TestTrue(TEXT("약탈 선택 ") + Error.ToString(), Restored->SelectGoldReward(Owner.OwnerAccountId, Owner.CharacterId, Node, Choice, Error))) return false;
+    TestFalse(TEXT("두 번 약탈할 수 없다"), Restored->SelectGoldReward(Owner.OwnerAccountId, Owner.CharacterId, Node, 0, Error));
+    const FRunPartyMember& Looted = Restored->GetPartyMembers()[0];
+    TestTrue(TEXT("고른 장비 하나만 새 사본으로 받고 골드는 그대로다"), Looted.Items.Num() == Owner.Items.Num() + 1 && RunItemShopCatalog::IsSameDefinition(Looted.Items.Last(), Plunder.ItemChoices[Choice]) && Looted.Gold == Owner.Gold);
+    TestTrue(TEXT("상대 기록 보존"), SnapshotTests::SameSnapshot(Restored->GetTargetRunState().PvpMatch.Rounds[0].Snapshot, Met));
+    if (!TestTrue(TEXT("다음 마을로 진행 ") + Restored->GetSaveError().ToString(), Restored->ContinueRun() && Run->LoadStandaloneCheckpoint(Error))) return false;
+    TestTrue(TEXT("진행 후에도 약탈품과 수령 내역이 저장된다"), Run->GetPartyMembers()[0].Items.Num() == Looted.Items.Num() && Run->GetGoldRewardState().Claims.Num() == 1);
+    TestTrue(TEXT("약탈 뒤 퀘스트를 건너뛸 수 있다"), Run->SkipPveQuest() && Run->GetGoldRewardState().SchemaVersion == 0);
     return true;
 }
 

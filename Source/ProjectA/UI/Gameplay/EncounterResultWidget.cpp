@@ -166,7 +166,6 @@ void UEncounterResultWidget::NativeOnInitialized()
         ButtonSlot->SetHorizontalAlignment(HAlign_Fill);
         ButtonSlot->SetVerticalAlignment(VAlign_Center);
         UTextBlock* Caption = WidgetTree->ConstructWidget<UProjectATextBlock>();
-        Caption->SetText(FText::Format(NSLOCTEXT("CombatGoldReward", "ChoiceNumber", "선택지 {0}"), FText::AsNumber(Index + 1)));
         Caption->SetJustification(ETextJustify::Center);
         CardContent->AddChildToVerticalBox(Caption);
         USizeBox* IconSize = WidgetTree->ConstructWidget<USizeBox>();
@@ -198,6 +197,7 @@ void UEncounterResultWidget::NativeOnInitialized()
         Status->SetWrapTextAt(220.f);
         CardContent->AddChildToVerticalBox(Status);
         RewardButtons.Add(Button);
+        RewardCaptions.Add(Caption);
         RewardAmounts.Add(Amount);
         RewardIconSizes.Add(IconSize);
         RewardIcons.Add(Icon);
@@ -284,7 +284,9 @@ void UEncounterResultWidget::RefreshResult(const FGameplayViewState& View)
     if (Button_ShowCombatLog && ReportRowClass) Button_ShowCombatLog->SetVisibility(ReportVisibility);
     if (Button_ShowAnalysis && AnalysisClass) Button_ShowAnalysis->SetVisibility(ReportVisibility);
     const FRunGoldRewardState& Rewards = View.GoldRewardState;
-    const bool bItemRewards = Rewards.SchemaVersion == 2;
+    const bool bItemRewards = Rewards.HasItemChoices();
+    const bool bLoot = Rewards.IsLoot();
+    const bool bPlunder = Rewards.IsPlunder();
     const bool bHasRewards = View.LastResult == ECombatResult::Victory && (Rewards.SchemaVersion == 1 || bItemRewards);
     bRewardsComplete = View.GoldRewardState.SchemaVersion == 0 || View.bCanContinueAfterRewards;
     SetContinueEnabled(bContinueAllowed);
@@ -296,7 +298,7 @@ void UEncounterResultWidget::RefreshResult(const FGameplayViewState& View)
         ResultContentSize->SetMinDesiredWidth(840.f);
         ResultContentSize->SetMaxDesiredWidth(900.f);
     }
-    RewardBonusGold->SetVisibility(bItemRewards ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    RewardBonusGold->SetVisibility(bItemRewards && !bPlunder ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
     const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
     const FGuid CharacterId = Controller ? Controller->GetRewardCharacterId(View) : FGuid();
     const bool bPending = Controller && Controller->IsRewardSelectionPending();
@@ -305,18 +307,25 @@ void UEncounterResultWidget::RefreshResult(const FGameplayViewState& View)
     RewardNodeId = Rewards.NodeId;
     const FRunPartyMember* Member = View.PartyMembers.FindByPredicate([this](const FRunPartyMember& Candidate) { return Candidate.CharacterId == RewardCharacterId; });
     const FRunGoldRewardClaim* Claim = Rewards.Claims.FindByPredicate([this](const FRunGoldRewardClaim& Candidate) { return Candidate.CharacterId == RewardCharacterId; });
-    const int32 BonusGold = RunTownEffects::RewardGold(Member, Rewards.BonusGold);
-    const int32 ChoiceCount = bItemRewards ? Rewards.ItemChoices.Num() : Rewards.GoldChoices.Num();
-    bRewardSelectionAllowed = Controller && Member && RewardCharacterId.IsValid() && View.GoldRewardRecipientIds.Contains(RewardCharacterId) && !Claim && !bPending && !RewardNodeId.IsNone() && ChoiceCount == 3;
+    const int32 BonusGold = bPlunder ? 0 : RunTownEffects::RewardGold(Member, Rewards.BonusGold);
+    bRewardSelectionAllowed = Controller && Member && RewardCharacterId.IsValid() && View.GoldRewardRecipientIds.Contains(RewardCharacterId) && !Claim && !bPending && !RewardNodeId.IsNone() && Rewards.HasValidChoiceCount();
     RewardInstruction->SetText(Claim ? NSLOCTEXT("CombatReward", "ReceiptComplete", "전투 보상 · 수령 완료") : bPending ? NSLOCTEXT("CombatReward", "ProcessingReceipt", "전투 보상 · 지급 처리 중") : !Member ? NSLOCTEXT("CombatReward", "WaitingRecipients", "전투 보상 · 참가자 선택 대기") : bItemRewards ? NSLOCTEXT("CombatItemReward", "ChooseOne", "전투 보상 · 아이템 3개 중 1개 선택") : NSLOCTEXT("CombatGoldReward", "ChooseOne", "전투 보상 · 3개 중 1개 선택"));
+    if (!Claim && !bPending && Member && bLoot) RewardInstruction->SetText(FText::FromString(TEXT("전리품 · 모두 획득")));
+    if (!Claim && !bPending && Member && bPlunder) RewardInstruction->SetText(FText::Format(FText::FromString(TEXT("약탈 · 상대 장비 {0}개 중 1개 선택")), FText::AsNumber(Rewards.ItemChoices.Num())));
     RewardBonusGold->SetText(bItemRewards ? FText::Format(Claim ? NSLOCTEXT("CombatItemReward", "BonusGoldReceived", "추가 골드 +{0}G · 지급 완료") : NSLOCTEXT("CombatItemReward", "BonusGold", "추가 골드 +{0}G · 아이템 선택 시 함께 지급"), FText::AsNumber(BonusGold)) : FText::GetEmpty());
+    if (bLoot && !Claim) RewardBonusGold->SetText(FText::Format(FText::FromString(TEXT("추가 골드 +{0}G · 전리품과 함께 지급")), FText::AsNumber(BonusGold)));
     for (int32 Index = 0; Index < RewardButtons.Num(); ++Index)
     {
         const bool bValid = bItemRewards ? Rewards.ItemChoices.IsValidIndex(Index) : Rewards.GoldChoices.IsValidIndex(Index);
-        const bool bSelected = Claim && Claim->ChoiceIndex == Index;
+        // Loot leaves one claim per copy, so every card can be marked as received.
+        // 전리품은 사본마다 수령 내역이 있으므로 모든 카드를 획득으로 표시할 수 있습니다.
+        const bool bSelected = Claim && (Claim->ChoiceIndex == Index || (bLoot && bValid));
+        RewardCaptions[Index]->SetText(bLoot ? FText::FromString(Index == 0 ? TEXT("일반 장비") : TEXT("고유 장비")) : FText::Format(NSLOCTEXT("CombatGoldReward", "ChoiceNumber", "선택지 {0}"), FText::AsNumber(Index + 1)));
+        RewardCardSizes[Index]->SetVisibility(bValid || !bItemRewards ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
         FText Status = bRewardSelectionAllowed && bValid ? NSLOCTEXT("CombatReward", "ChooseReward", "이 보상 선택") : NSLOCTEXT("CombatReward", "ChoiceWaiting", "선택 대기");
+        if (bLoot && bRewardSelectionAllowed) Status = FText::FromString(TEXT("모두 받기"));
         if (Claim) Status = bSelected ? NSLOCTEXT("CombatGoldReward", "Claimed", "획득 완료") : NSLOCTEXT("CombatGoldReward", "NotSelected", "미선택");
-        else if (bPending) Status = PendingChoiceIndex == Index ? NSLOCTEXT("CombatReward", "ChoiceProcessing", "지급 처리 중") : NSLOCTEXT("CombatReward", "OtherChoiceProcessing", "선택 처리 대기");
+        else if (bPending) Status = PendingChoiceIndex == Index || bLoot ? NSLOCTEXT("CombatReward", "ChoiceProcessing", "지급 처리 중") : NSLOCTEXT("CombatReward", "OtherChoiceProcessing", "선택 처리 대기");
         RewardButtons[Index]->SetIsEnabled(bRewardSelectionAllowed && bValid);
         RewardIconSizes[Index]->SetVisibility(bItemRewards && bValid ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
         RewardItemDetails[Index]->SetVisibility(ESlateVisibility::Collapsed);
@@ -365,7 +374,20 @@ void UEncounterResultWidget::RefreshResult(const FGameplayViewState& View)
     RewardBalance->SetText(Member ? FText::Format(NSLOCTEXT("CombatGoldReward", "PersonalBalance", "{0} · 보유 골드 {1}G"), Member->CharacterName, FText::AsNumber(Member->Gold)) : FText::GetEmpty());
     UGoldInterestTooltipWidget::Refresh(RewardBalance, View, Member);
     FText Message;
-    if (bPending)
+    if (bLoot && (bPending || Claim))
+    {
+        TArray<FText> ItemNames;
+        for (const FRunItemDefinition& Item : Rewards.ItemChoices) ItemNames.Add(RunItemPresentation::Name(Item, View.ItemRarities));
+        const FText Format = FText::FromString(Claim ? TEXT("{0}, {1}G를 획득했습니다.") : TEXT("{0}, {1}G를 지급하는 중입니다."));
+        Message = FText::Format(Format, FText::Join(FText::FromString(TEXT(", ")), ItemNames), FText::AsNumber(BonusGold));
+    }
+    else if (bPlunder && (bPending || Claim))
+    {
+        const int32 Index = Claim ? Claim->ChoiceIndex : PendingChoiceIndex;
+        const FText ItemName = Rewards.ItemChoices.IsValidIndex(Index) ? RunItemPresentation::Name(Rewards.ItemChoices[Index], View.ItemRarities) : FText::FromString(TEXT("선택한 장비"));
+        Message = FText::Format(FText::FromString(Claim ? TEXT("약탈 완료: {0}") : TEXT("약탈하는 중: {0}")), ItemName);
+    }
+    else if (bPending)
     {
         const FText ItemName = Rewards.ItemChoices.IsValidIndex(PendingChoiceIndex) ? RunItemPresentation::Name(Rewards.ItemChoices[PendingChoiceIndex], View.ItemRarities) : NSLOCTEXT("CombatItemReward", "SelectedItem", "선택한 아이템");
         Message = bItemRewards ? FText::Format(NSLOCTEXT("CombatItemReward", "Pending", "{0}와 {1}G를 지급하는 중입니다."), ItemName, FText::AsNumber(BonusGold)) : NSLOCTEXT("CombatGoldReward", "Pending", "보상을 지급하는 중입니다.");

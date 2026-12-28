@@ -209,24 +209,35 @@ struct PROJECTA_API FRunTownShopRarity
     FRunItemRarityProbabilityState Probabilities;
 };
 
-// One target per PvE encounter, with a separate probability for each eligible unique.
-// PvE 전투별 사냥 목표는 하나이며 대상별 유니크마다 확률을 따로 저장합니다.
+// Equipment a defeated monster species can leave behind; uniques stay empty until they exist in the catalog.
+// 처치한 몬스터 종이 남길 수 있는 장비이며, 카탈로그에 없는 고유 장비는 비워 둡니다.
 USTRUCT(BlueprintType)
-struct PROJECTA_API FRunMonsterHuntRule
+struct PROJECTA_API FRunMonsterDropRule
 {
     GENERATED_BODY()
 
-    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Reward|Hunt")
-    int32 PveNumber = 0;
-
-    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Reward|Hunt")
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Reward|Loot")
     FName MonsterId;
 
-    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Reward|Hunt")
-    FName ItemId;
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Reward|Loot")
+    TArray<FName> CommonItemIds;
 
-    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Reward|Hunt")
-    int32 ProbabilityBasisPoints = 0;
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Reward|Loot")
+    TArray<FName> UniqueItemIds;
+};
+
+// Chance of one extra unique per victory at a difficulty.
+// 난이도별로 승리 한 번에 고유 장비 하나를 더 얻을 확률입니다.
+USTRUCT(BlueprintType)
+struct PROJECTA_API FRunMonsterDropRate
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Reward|Loot")
+    FGameplayTag DifficultyTag;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Reward|Loot")
+    int32 UniqueBasisPoints = 0;
 };
 
 USTRUCT(BlueprintType)
@@ -240,8 +251,13 @@ struct PROJECTA_API FRunItemShopState
     UPROPERTY(BlueprintReadOnly, Category = "Shop")
     TArray<FRunItemDefinition> Catalog;
 
-    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Reward|Hunt")
-    TArray<FRunMonsterHuntRule> HuntRules;
+    // Frozen when the Run starts so later table edits never change a pending reward.
+    // Run 시작 때 고정하므로 이후 표를 고쳐도 받을 보상이 바뀌지 않습니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Reward|Loot")
+    TArray<FRunMonsterDropRule> DropRules;
+
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Reward|Loot")
+    TArray<FRunMonsterDropRate> DropRates;
 
     UPROPERTY(BlueprintReadOnly, Category = "Shop")
     TArray<FRunItemShopOffer> Offers;

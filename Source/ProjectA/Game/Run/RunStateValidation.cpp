@@ -60,7 +60,7 @@ namespace
     bool ValidateGoldRewardState(const URunSaveGame* Save, const FRunControlModes* ManagedModes)
     {
         const FRunGoldRewardState& Reward = Save->GoldRewardState;
-        const bool bItemReward = Reward.SchemaVersion == 2;
+        const bool bItemReward = Reward.HasItemChoices();
         const bool bEmpty = Reward.NodeId.IsNone()
             && Reward.GoldChoices.IsEmpty()
             && Reward.Claims.IsEmpty()
@@ -68,8 +68,7 @@ namespace
             && Reward.BonusGold == 0;
         if (!bItemReward
             && (!Reward.ItemChoices.IsEmpty()
-                || Reward.BonusGold != 0
-                || Reward.HuntRoll != INDEX_NONE)) return false;
+                || Reward.BonusGold != 0)) return false;
         if (bItemReward
             && (Save->TargetRun.SchemaVersion != 1
                 || Save->WeaponSkillAcquisitionVersion != 1)) return false;
@@ -79,22 +78,38 @@ namespace
                 || Save->Phase == ERunPhase::EncounterChoice
                 || Save->Phase == ERunPhase::Shop
                 || Save->Phase == ERunPhase::Map;
-            const bool bPveReward = bRewardPhase
-                && Save->Result == ECombatResult::Victory
+            const int32 CombatIndex = Save->CompletedNodes.Num() - 1;
+            const bool bWon = bRewardPhase && Save->Result == ECombatResult::Victory;
+            const bool bPveReward = bWon
                 && Save->CompletedNodes.Num() % 2 != 0
                 && !RunPveDifficulty::IsSkipped(Save->TargetRun, Save->CompletedNodes.Num() / 2)
-                && !Save->TargetRun.IsLostCombat(Save->CompletedNodes.Num() - 1);
-            if (!bPveReward) return Reward.SchemaVersion == 0 && bEmpty;
-            TArray<FRunMonsterDefinition> Roster;
-            TArray<int32> GoldChoices;
+                && !Save->TargetRun.IsLostCombat(CombatIndex);
             FText RewardError;
-            if (!RunPveDifficulty::Resolve(Save->TargetRun, Save->CompletedNodes.Num() - 1, Roster, GoldChoices, RewardError)) return false;
-            if (bItemReward)
+            if (Reward.IsPlunder())
             {
-                const RunCombatRewards::FHuntEncounter Hunt{Roster, Save->TargetRun.GetGroupIndex(Save->CompletedNodes.Num() - 1) + 1};
-                if (!RunCombatRewards::Validate(Reward, Save->ItemShopState, Save->WeaponSkillRules, GoldChoices, RewardError, &Hunt)) return false;
+                const FPartySnapshot* Opponent = Save->TargetRun.FindPvpOpponent(CombatIndex);
+                if (!bWon
+                    || !Opponent
+                    || !RunCombatRewards::AllowsPlunder(Save->TargetRun, CombatIndex)
+                    || !RunCombatRewards::ValidatePlunder(Reward, Save->ItemShopState, Save->WeaponSkillRules, *Opponent, RewardError)) return false;
             }
-            else if (Reward.SchemaVersion != 1 || Reward.GoldChoices != GoldChoices) return false;
+            else if (!bPveReward) return Reward.SchemaVersion == 0 && bEmpty;
+            else
+            {
+                TArray<FRunMonsterDefinition> Roster;
+                TArray<int32> GoldChoices;
+                if (!RunPveDifficulty::Resolve(Save->TargetRun, CombatIndex, Roster, GoldChoices, RewardError)) return false;
+                if (Reward.IsLoot())
+                {
+                    const RunCombatRewards::FLootEncounter Encounter{Roster, RunPveDifficulty::GetSelectedTag(Save->TargetRun, CombatIndex)};
+                    if (!RunCombatRewards::ValidateLoot(Reward, Save->ItemShopState, Save->WeaponSkillRules, GoldChoices, Encounter, RewardError)) return false;
+                }
+                else if (bItemReward)
+                {
+                    if (!RunCombatRewards::Validate(Reward, Save->ItemShopState, Save->WeaponSkillRules, GoldChoices, RewardError)) return false;
+                }
+                else if (Reward.SchemaVersion != 1 || Reward.GoldChoices != GoldChoices) return false;
+            }
         }
         if (Reward.SchemaVersion == 0) return bEmpty;
         if (Reward.SchemaVersion != 1 && !bItemReward) return false;
@@ -103,13 +118,13 @@ namespace
             || Save->Phase == ERunPhase::Shop
             || Save->Phase == ERunPhase::Complete;
         if (bEmpty) return !bPostVictory;
-        const int32 ChoiceCount = bItemReward ? Reward.ItemChoices.Num() : Reward.GoldChoices.Num();
+        const int32 ChoiceCount = Reward.GetChoiceCount();
         if (Save->Result != ECombatResult::Victory
             || Save->CompletedNodes.IsEmpty()
             || Reward.NodeId != Save->CompletedNodes.Last()
             || Reward.NodeId != Save->CurrentNode
-            || ChoiceCount != 3
-            || Reward.Claims.Num() > Save->Party.Num()
+            || !Reward.HasValidChoiceCount()
+            || (Reward.IsLoot() ? !Reward.Claims.IsEmpty() && Reward.Claims.Num() != ChoiceCount : Reward.Claims.Num() > Save->Party.Num())
             || (!bPostVictory
                 && Save->Phase != ERunPhase::Map)) return false;
         for (int32 Amount : Reward.GoldChoices)
@@ -117,6 +132,7 @@ namespace
             if (Amount <= 0) return false;
         }
         TSet<FGuid> Claimed;
+        TSet<int32> LootClaims;
         const bool bSinglePlayer = !ManagedModes && Save->Identity.HasSingleLocalParticipant();
         for (const FRunGoldRewardClaim& Claim : Reward.Claims)
         {
@@ -127,7 +143,7 @@ namespace
                 || Member->OwnerAccountId.IsEmpty()
                 || (bSinglePlayer
                     && !Member->bPlayerControlled)
-                || Claimed.Contains(Claim.CharacterId)
+                || (Reward.IsLoot() ? LootClaims.Contains(Claim.ChoiceIndex) || Claim.CharacterId != Reward.Claims[0].CharacterId : Claimed.Contains(Claim.CharacterId))
                 || Claim.ChoiceIndex < 0
                 || Claim.ChoiceIndex >= ChoiceCount) return false;
             if ((Claim.IsRemoved() || Claim.TransferredTo.IsValid())
@@ -139,6 +155,7 @@ namespace
                 if (Claim.TransferredTo == Claim.CharacterId || !bOwnerExists) return false;
             }
             Claimed.Add(Claim.CharacterId);
+            LootClaims.Add(Claim.ChoiceIndex);
         }
         if (bItemReward)
         {
@@ -180,7 +197,7 @@ namespace
     {
         FText ShopError;
         TArray<FGameplayTagContainer> EligibleTags;
-        if (!RunItemShopCatalog::Validate(Save->ItemShopState, ShopError, &Save->WeaponSkillRules, &EligibleTags, &OutIndex) || !RunCombatRewards::ValidateHuntRules(Save->ItemShopState, ShopError))
+        if (!RunItemShopCatalog::Validate(Save->ItemShopState, ShopError, &Save->WeaponSkillRules, &EligibleTags, &OutIndex) || !RunCombatRewards::ValidateDropRules(Save->ItemShopState, ShopError))
         {
             OutError = ShopError;
             return false;

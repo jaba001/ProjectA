@@ -39,6 +39,11 @@ struct PROJECTA_API FRunGoldRewardState
 {
     GENERATED_BODY()
 
+    static constexpr int32 GoldChoiceVersion = 1;
+    static constexpr int32 ItemChoiceVersion = 2;
+    static constexpr int32 LootVersion = 3;
+    static constexpr int32 PlunderVersion = 4;
+
     // Existing saves remain compatible without granting rewards retroactively.
     // 기존 저장은 보상을 소급 지급하지 않고 호환성을 유지합니다.
     UPROPERTY()
@@ -61,14 +66,24 @@ struct PROJECTA_API FRunGoldRewardState
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Reward")
     int32 BonusGold = 0;
 
-    // No draw is made when the target is absent or no hunt is configured.
-    // 사냥 대상이 없거나 규칙을 지정하지 않은 경우에는 추첨하지 않습니다.
-    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Reward|Hunt")
-    int32 HuntRoll = INDEX_NONE;
+    // Loot grants every item copy in one request, with one claim per copy.
+    // 전리품은 요청 한 번에 모든 사본을 지급하고 사본마다 수령 내역을 하나씩 남깁니다.
+    bool IsLoot() const { return SchemaVersion == LootVersion; }
+    // Plunder grants one of the copies drawn from the defeated opponent's worn equipment, without gold.
+    // 약탈은 이긴 상대의 착용 장비에서 뽑은 사본 중 하나를 골드 없이 지급합니다.
+    bool IsPlunder() const { return SchemaVersion == PlunderVersion; }
+    bool HasItemChoices() const { return SchemaVersion >= ItemChoiceVersion && SchemaVersion <= PlunderVersion; }
+    int32 GetChoiceCount() const { return HasItemChoices() ? ItemChoices.Num() : GoldChoices.Num(); }
+    bool HasValidChoiceCount() const
+    {
+        if (IsLoot()) return FMath::IsWithinInclusive(ItemChoices.Num(), 1, 2);
+        if (IsPlunder()) return FMath::IsWithinInclusive(ItemChoices.Num(), 1, 3);
+        return (SchemaVersion == GoldChoiceVersion || SchemaVersion == ItemChoiceVersion) && GetChoiceCount() == 3;
+    }
 
     FRunGoldRewardClaim* FindItemClaim(FGuid ItemInstanceId)
     {
-        if (SchemaVersion != 2 || !ItemInstanceId.IsValid()) return nullptr;
+        if (!HasItemChoices() || !ItemInstanceId.IsValid()) return nullptr;
         return Claims.FindByPredicate([this, ItemInstanceId](const FRunGoldRewardClaim& Claim)
         {
             return ItemChoices.IsValidIndex(Claim.ChoiceIndex) && ItemChoices[Claim.ChoiceIndex].ItemInstanceId == ItemInstanceId;

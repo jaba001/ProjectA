@@ -301,7 +301,7 @@ bool FRunItemSaleRewardReceiptTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("A new target reaches a real item reward and its following basic shop"), Fixture.ReachRewardItemShop())) return false;
     const FRunPartyMember Buyer = Fixture.Run->GetPartyMembers()[0];
     const FRunGoldRewardState Reward = Fixture.Run->GetGoldRewardState();
-    if (!TestTrue(TEXT("An unsold schema-two receipt exists"), Reward.SchemaVersion == 2 && Reward.Claims.Num() == 1 && !Reward.Claims[0].bItemSold)) return false;
+    if (!TestTrue(TEXT("판매하지 않은 전리품 수령 내역이 있다"), Reward.IsLoot() && Reward.Claims.Num() == Reward.ItemChoices.Num() && !Reward.Claims[0].bItemSold)) return false;
     const FRunItemDefinition Award = Reward.ItemChoices[Reward.Claims[0].ChoiceIndex];
     const int32 ItemIndex = Buyer.Items.IndexOfByPredicate([&Award](const FRunItemDefinition& Item) { return Item.ItemInstanceId == Award.ItemInstanceId; });
     if (!TestTrue(TEXT("The selected award is owned as its exact original bag copy"), Buyer.Items.IsValidIndex(ItemIndex) && RunItemShopCatalog::IsSameDefinition(Award, Buyer.Items[ItemIndex]))) return false;
@@ -587,7 +587,7 @@ bool FRunBagDiscardTest::RunTest(const FString& Parameters)
     if (!Fixture.ReachRewardItemShop()) return false;
     const FRunPartyMember Owner = Fixture.Run->GetPartyMembers()[0];
     const FRunGoldRewardState Reward = Fixture.Run->GetGoldRewardState();
-    if (Reward.SchemaVersion != 2 || Reward.Claims.Num() != 1) return false;
+    if (!TestTrue(TEXT("전리품을 모두 수령했다"), Reward.IsLoot() && Reward.Claims.Num() == Reward.ItemChoices.Num())) return false;
     FRunBagItemCommand Command;
     Command.CharacterId = Owner.CharacterId;
     Command.ItemInstanceId = Reward.ItemChoices[Reward.Claims[0].ChoiceIndex].ItemInstanceId;

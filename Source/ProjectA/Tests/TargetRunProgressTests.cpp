@@ -323,6 +323,8 @@ bool FTargetShopViewTest::RunTest(const FString& Parameters)
         FRunSkillShopState Skills = Fixture.Run->GetSkillShopState();
         TestFalse(TEXT("게임 진행에는 상품 후보가 있다"), Items.Catalog.IsEmpty());
         Items.Catalog.Empty();
+        Items.DropRules.Empty();
+        Items.DropRates.Empty();
         Skills.Catalog.Empty();
         Skills.Query = FGameplayTagQuery();
         TestTrue(TEXT("후보를 제외한 상품과 상점 조건이 일치한다"), FRunItemShopState::StaticStruct()->CompareScriptStruct(&Items, &View.ItemShopState, 0));
@@ -450,11 +452,11 @@ bool FTargetRunDurableSyntheticResultsTest::RunTest(const FString& Parameters)
             ++PveResults;
             const FRunGoldRewardState Rewards = Fixture.Run->GetGoldRewardState();
             const FRunPartyMember BeforeClaim = Fixture.Run->GetPartyMembers()[0];
-            if (!TestTrue(TEXT("PvE requires three fixed items and one gold award within its frozen group range before Continue"), Rewards.SchemaVersion == 2 && Rewards.GoldChoices.IsEmpty() && Rewards.ItemChoices.Num() == 3 && Rewards.BonusGold >= FMath::Min3(Group.GoldChoices[0], Group.GoldChoices[1], Group.GoldChoices[2]) && Rewards.BonusGold <= FMath::Max3(Group.GoldChoices[0], Group.GoldChoices[1], Group.GoldChoices[2]) && !Fixture.Run->CanContinueAfterRewards() && !Fixture.Run->ContinueRun())) return false;
-            const int32 Choice = (CombatIndex / 2) % 3;
+            if (!TestTrue(TEXT("PvE는 전리품과 고정 범위의 골드를 받아야 계속할 수 있다"), Rewards.IsLoot() && Rewards.GoldChoices.IsEmpty() && Rewards.HasValidChoiceCount() && Rewards.BonusGold >= FMath::Min3(Group.GoldChoices[0], Group.GoldChoices[1], Group.GoldChoices[2]) && Rewards.BonusGold <= FMath::Max3(Group.GoldChoices[0], Group.GoldChoices[1], Group.GoldChoices[2]) && !Fixture.Run->CanContinueAfterRewards() && !Fixture.Run->ContinueRun())) return false;
+            const int32 Choice = 0;
             if (!TestTrue(TEXT("The original human claims the public PvE reward"), Fixture.Run->SelectGoldReward(BuyerAccount, BuyerId, Node, Choice, Fixture.Error) && Fixture.ReloadBoundary(*this))) return false;
             const FRunPartyMember& AfterClaim = Fixture.Run->GetPartyMembers()[0];
-            TestTrue(TEXT("Claiming appends only the displayed copy without changing equipped skills or slots"), AfterClaim.Items.Num() == BeforeClaim.Items.Num() + 1 && RunItemShopCatalog::IsSameDefinition(AfterClaim.Items.Last(), Rewards.ItemChoices[Choice]) && AfterClaim.Skills == BeforeClaim.Skills && AfterClaim.InnateSkills == BeforeClaim.InnateSkills && FRunEquipmentState::StaticStruct()->CompareScriptStruct(&BeforeClaim.Equipment, &AfterClaim.Equipment, 0));
+            TestTrue(TEXT("전리품을 모두 가방에 넣고 장착한 스킬과 슬롯은 유지한다"), AfterClaim.Items.Num() == BeforeClaim.Items.Num() + Rewards.ItemChoices.Num() && RunItemShopCatalog::IsSameDefinition(AfterClaim.Items.Last(), Rewards.ItemChoices.Last()) && AfterClaim.Skills == BeforeClaim.Skills && AfterClaim.InnateSkills == BeforeClaim.InnateSkills && FRunEquipmentState::StaticStruct()->CompareScriptStruct(&BeforeClaim.Equipment, &AfterClaim.Equipment, 0));
             ExpectedGold += Rewards.BonusGold;
             TestFalse(TEXT("An accepted reward cannot be claimed twice after reloading"), Fixture.Run->SelectGoldReward(BuyerAccount, BuyerId, Node, Choice, Fixture.Error));
         }
@@ -759,7 +761,7 @@ bool FTargetRunExtraTierTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("The extra PvE rests survivors by the last tier's amount"), Fixture.Run->GetPartyMembers()[0].CurrentHP, FMath::Min(AfterGrowth.MaxHP, 1.f + LastRule.RestHP));
     TestEqual(TEXT("The extra PvE result shows the last tier's rest"), Fixture.View().VictoryRestHP, LastRule.RestHP);
     const FRunGoldRewardState ExtraReward = Fixture.Run->GetGoldRewardState();
-    TestTrue(TEXT("The extra PvE offers the last tier's reward"), ExtraReward.SchemaVersion == 2 && ExtraReward.ItemChoices.Num() == 3 && ExtraReward.BonusGold >= FMath::Min3(LastGroup.GoldChoices[0], LastGroup.GoldChoices[1], LastGroup.GoldChoices[2]) && ExtraReward.BonusGold <= FMath::Max3(LastGroup.GoldChoices[0], LastGroup.GoldChoices[1], LastGroup.GoldChoices[2]));
+    TestTrue(TEXT("The extra PvE offers the last tier's reward"), ExtraReward.IsLoot() && ExtraReward.HasValidChoiceCount() && ExtraReward.BonusGold >= FMath::Min3(LastGroup.GoldChoices[0], LastGroup.GoldChoices[1], LastGroup.GoldChoices[2]) && ExtraReward.BonusGold <= FMath::Max3(LastGroup.GoldChoices[0], LastGroup.GoldChoices[1], LastGroup.GoldChoices[2]));
     if (!TestTrue(TEXT("The extra PvE result reloads and continues to its Snapshot town"), Fixture.ReloadBoundary(*this) && Fixture.Advance() && Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Fixture.Run->GetEncounterProgress().AfterCompletedNodeCount == BaseNodes + 1)) return false;
 
     // The extra Snapshot is its own round matched at the last tier's stage, and winning it reaches the goal and ends the Run.
@@ -2101,7 +2103,7 @@ bool FTargetRunItemRewardAtomicTest::RunTest(const FString& Parameters)
     const FStructProperty* PendingProperty = FindFProperty<FStructProperty>(URunStateSubsystem::StaticClass(), TEXT("PendingGoldRewardState"));
     if (!TestTrue(TEXT("The private pending reward is reflected with its expected structure"), PendingProperty && PendingProperty->Struct == FRunGoldRewardState::StaticStruct())) return false;
     const FRunGoldRewardState Pending = *PendingProperty->ContainerPtrToValuePtr<FRunGoldRewardState>(Fixture.Run.Get());
-    if (!TestTrue(TEXT("The rejected result retains three generated copies and its common gold privately"), Pending.SchemaVersion == 2 && Pending.ItemChoices.Num() == 3 && Pending.BonusGold > 0)) return false;
+    if (!TestTrue(TEXT("거절된 결과는 추첨한 전리품과 골드를 내부에 유지한다"), Pending.IsLoot() && Pending.HasValidChoiceCount() && Pending.BonusGold > 0)) return false;
     if (!TestTrue(TEXT("Result retry publishes the exact pending IDs grades skills and gold once"), Fixture.Run->CompleteEncounter(ECombatResult::Victory) && SameTargetRewards(Pending, Fixture.Run->GetGoldRewardState()) && Publications == 1)) return false;
     Fixture.Run->OnRunStateChanged.Clear();
     if (!Fixture.ReloadBoundary(*this)) return false;
@@ -2113,13 +2115,13 @@ bool FTargetRunItemRewardAtomicTest::RunTest(const FString& Parameters)
     Publications = 0;
     Fixture.Run->OnRunStateChanged.AddLambda([&Publications]() { ++Publications; });
     FRunCheckpointStorage::FailNextWriteForTesting();
-    TestFalse(TEXT("An injected claim write failure rejects the item gold and receipt together"), Fixture.Run->SelectGoldReward(Buyer.OwnerAccountId, Buyer.CharacterId, Rewards.NodeId, 1, Fixture.Error));
+    TestFalse(TEXT("An injected claim write failure rejects the item gold and receipt together"), Fixture.Run->SelectGoldReward(Buyer.OwnerAccountId, Buyer.CharacterId, Rewards.NodeId, 0, Fixture.Error));
     TestTrue(TEXT("Failed claim preserves inventory skills equipment balance receipt offers and save bytes"), SameTargetTransactionState(*BeforeClaim.Get(), *Fixture.Run.Get()) && BeforeClaimBytes == Fixture.ReadBytes() && Publications == 0);
-    if (!TestTrue(TEXT("The same claim retries with one successful publication"), Fixture.Run->SelectGoldReward(Buyer.OwnerAccountId, Buyer.CharacterId, Rewards.NodeId, 1, Fixture.Error) && Publications == 1)) return false;
+    if (!TestTrue(TEXT("The same claim retries with one successful publication"), Fixture.Run->SelectGoldReward(Buyer.OwnerAccountId, Buyer.CharacterId, Rewards.NodeId, 0, Fixture.Error) && Publications == 1)) return false;
     Fixture.Run->OnRunStateChanged.Clear();
     const FRunPartyMember& Awarded = Fixture.Run->GetPartyMembers()[0];
-    TestTrue(TEXT("Retry adds exactly the selected frozen copy and common gold while preserving active equipment and skills"), Awarded.Items.Num() == Buyer.Items.Num() + 1 && RunItemShopCatalog::IsSameDefinition(Awarded.Items.Last(), Rewards.ItemChoices[1]) && Awarded.Gold == Buyer.Gold + Rewards.BonusGold && Awarded.Skills == Buyer.Skills && Awarded.InnateSkills == Buyer.InnateSkills && FRunEquipmentState::StaticStruct()->CompareScriptStruct(&Awarded.Equipment, &Buyer.Equipment, 0));
-    TestTrue(TEXT("A successful claim leaves all three displayed choices unchanged and records only the recipient index"), Fixture.Run->GetGoldRewardState().Claims.Num() == 1 && Fixture.Run->GetGoldRewardState().Claims[0].CharacterId == Buyer.CharacterId && Fixture.Run->GetGoldRewardState().Claims[0].ChoiceIndex == 1 && Fixture.Run->GetGoldRewardState().BonusGold == Rewards.BonusGold);
+    TestTrue(TEXT("재시도는 전리품 전부와 골드를 한 번만 지급하고 장착 상태를 유지한다"), Awarded.Items.Num() == Buyer.Items.Num() + Rewards.ItemChoices.Num() && RunItemShopCatalog::IsSameDefinition(Awarded.Items.Last(), Rewards.ItemChoices.Last()) && Awarded.Gold == Buyer.Gold + Rewards.BonusGold && Awarded.Skills == Buyer.Skills && Awarded.InnateSkills == Buyer.InnateSkills && FRunEquipmentState::StaticStruct()->CompareScriptStruct(&Awarded.Equipment, &Buyer.Equipment, 0));
+    TestTrue(TEXT("전리품마다 같은 캐릭터의 수령 내역을 하나씩 남긴다"), Fixture.Run->GetGoldRewardState().Claims.Num() == Rewards.ItemChoices.Num() && Fixture.Run->GetGoldRewardState().Claims[0].CharacterId == Buyer.CharacterId && Fixture.Run->GetGoldRewardState().Claims.Last().ChoiceIndex == Rewards.ItemChoices.Num() - 1 && Fixture.Run->GetGoldRewardState().BonusGold == Rewards.BonusGold);
     for (int32 Index = 0; Index < Rewards.ItemChoices.Num(); ++Index)
     {
         TestTrue(TEXT("The displayed card retains its original generated copy after claiming"), RunItemShopCatalog::IsSameDefinition(Rewards.ItemChoices[Index], Fixture.Run->GetGoldRewardState().ItemChoices[Index]));
@@ -2160,9 +2162,9 @@ bool FTargetRunItemRewardCompatibilityTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("Continue keeps the previous offer and receipt until the next combat begins"), Fixture.Run->ContinueRun() && SameTargetRewards(OldClaim, Fixture.Run->GetGoldRewardState()) && Fixture.ReloadBoundary(*this) && Fixture.BeginNextSyntheticCombat() && Fixture.Run->CompleteEncounter(ECombatResult::Victory) && Fixture.ReloadBoundary(*this))) return false;
     const FRunGoldRewardState Empty;
     TestTrue(TEXT("The intervening Snapshot offers no items gold recipients or claim requirement"), SameTargetRewards(Empty, Fixture.Run->GetGoldRewardState()) && Fixture.Run->GetGoldRewardRecipientIds().IsEmpty() && Fixture.Run->CanContinueAfterRewards() && Fixture.Run->GetPartyMembers()[0].Items.Num() == Buyer.Items.Num());
-    if (!TestTrue(TEXT("Only the next PvE result adopts the new item and common-gold reward"), Fixture.Run->ContinueRun() && Fixture.BeginNextSyntheticCombat() && Fixture.Run->CompleteEncounter(ECombatResult::Victory) && Fixture.Run->GetGoldRewardState().SchemaVersion == 2 && Fixture.ReloadBoundary(*this))) return false;
+    if (!TestTrue(TEXT("Only the next PvE result adopts the new item and common-gold reward"), Fixture.Run->ContinueRun() && Fixture.BeginNextSyntheticCombat() && Fixture.Run->CompleteEncounter(ECombatResult::Victory) && Fixture.Run->GetGoldRewardState().IsLoot() && Fixture.ReloadBoundary(*this))) return false;
     TStrongObjectPtr<URunSaveGame> Valid(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
-    if (!TestTrue(TEXT("The new valid PvE save contains three frozen item copies"), Valid.IsValid() && Valid->GoldRewardState.ItemChoices.Num() == 3)) return false;
+    if (!TestTrue(TEXT("새 PvE 저장에 고정된 전리품이 있다"), Valid.IsValid() && Valid->GoldRewardState.HasValidChoiceCount())) return false;
     const TArray<int32>& Range = Valid->TargetRun.Groups[1].GoldChoices;
     constexpr int32 CaseCount = 5;
     RunCheckpointTests::ExpectRejections(*this, CaseCount);
@@ -2172,7 +2174,7 @@ bool FTargetRunItemRewardCompatibilityTest::RunTest(const FString& Parameters)
         FRunGoldRewardState& Rewards = Invalid->GoldRewardState;
         if (Case == 0) Rewards.BonusGold = FMath::Min3(Range[0], Range[1], Range[2]) - 1;
         else if (Case == 1) Rewards.BonusGold = FMath::Max3(Range[0], Range[1], Range[2]) + 1;
-        else if (Case == 2) Rewards.ItemChoices[1] = Rewards.ItemChoices[0];
+        else if (Case == 2) Rewards.ItemChoices = {Rewards.ItemChoices[0], Rewards.ItemChoices[0]};
         else if (Case == 3) Rewards.ItemChoices[0].GrantedSkills.Add(FSoftObjectPath(TEXT("/Game/User_JeHoon/Validation/T12/UnknownRewardSkill.UnknownRewardSkill")));
         else
         {

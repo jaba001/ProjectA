@@ -723,9 +723,9 @@ namespace NormalTargetRunReview
             {
                 if (Reward.Claims.ContainsByPredicate([CharacterId](const FRunGoldRewardClaim& Claim) { return Claim.CharacterId == CharacterId; })) continue;
                 int32 Choice = 0;
-                if (Reward.SchemaVersion == 2)
+                if (Reward.HasItemChoices())
                 {
-                    if (!Check(Reward.ItemChoices.Num() == 3 && Reward.GoldChoices.IsEmpty() && Reward.BonusGold > 0, TEXT("A normal weapon Run offers three actual items and one shared gold amount."))) return End();
+                    if (!Check(Reward.HasValidChoiceCount() && Reward.GoldChoices.IsEmpty() && (Reward.IsPlunder() ? Reward.BonusGold == 0 : Reward.BonusGold > 0), TEXT("일반 Run은 전리품과 골드 또는 약탈 후보를 제시한다."))) return End();
                     for (int32 Index = 1; Index < Reward.ItemChoices.Num(); ++Index) if (SkillUtility(Reward.ItemChoices[Index].GrantedSkills, Run->GetWeaponSkillRules()) > SkillUtility(Reward.ItemChoices[Choice].GrantedSkills, Run->GetWeaponSkillRules())) Choice = Index;
                     Event(Run, TEXT("request_offered_item_reward"), Reward.ItemChoices[Choice].DisplayName.ToString());
                 }

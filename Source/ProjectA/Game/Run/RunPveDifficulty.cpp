@@ -333,6 +333,12 @@ FGameplayTag RunPveDifficulty::GetSkippedTag()
     return TAG_PveSkipped;
 }
 
+FGameplayTag RunPveDifficulty::GetSelectedTag(const FRunTargetState& State, int32 CombatIndex)
+{
+    const TArray<FGameplayTag>& Tags = State.PveDifficulty.SelectedTags;
+    return CombatIndex >= 0 && CombatIndex % 2 == 0 && Tags.IsValidIndex(CombatIndex / 2) ? Tags[CombatIndex / 2] : FGameplayTag();
+}
+
 bool RunPveDifficulty::IsSkipped(const FRunTargetState& State, int32 GroupIndex)
 {
     return State.PveDifficulty.SchemaVersion == 1 && State.PveDifficulty.SelectedTags.IsValidIndex(GroupIndex) && State.PveDifficulty.SelectedTags[GroupIndex] == TAG_PveSkipped;

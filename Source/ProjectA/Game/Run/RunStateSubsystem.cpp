@@ -646,7 +646,7 @@ URunSaveGame* URunStateSubsystem::CreateInitialSaveData(const TArray<FRunPartyMe
     if (!Pool->BuildFixedOffers(Save->EncounterProgress.Offers, OutError)) return nullptr;
     if (!Pool->BuildSkillShop(Save->SkillShopState, OutError)) return nullptr;
     if (!RunItemShopCatalog::Load(Save->ItemShopState.Catalog, OutError)) return nullptr;
-    if (!RunCombatRewards::LoadHuntRules(Save->ItemShopState, OutError)) return nullptr;
+    if (!RunCombatRewards::LoadDropRules(Save->ItemShopState, OutError)) return nullptr;
     Save->ItemShopState.SchemaVersion = 1;
     if (!Pool->ValidateGoldRewardRange(OutError)) return nullptr;
     Save->GoldRewardState.SchemaVersion = 1;
@@ -1229,11 +1229,16 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
             if (!RunPveDifficulty::Resolve(TargetRun, CompletedNodes.Num(), Roster, GoldChoices, SaveError)) return false;
             if (UsesWeaponSkills())
             {
-                if (PendingGoldRewardState.NodeId != CurrentNodeId || PendingGoldRewardState.SchemaVersion != 2)
+                if (PendingGoldRewardState.NodeId != CurrentNodeId || !PendingGoldRewardState.HasItemChoices())
                 {
                     FRandomStream RewardRandom(ProjectARandom::NewSeed());
-                    const RunCombatRewards::FHuntEncounter Hunt{Roster, TargetRun.GetGroupIndex(CompletedNodes.Num()) + 1};
-                    if (!RunCombatRewards::Build(CurrentNodeId, ItemShopState, WeaponSkillRules, GoldChoices, RewardRandom, PendingGoldRewardState, SaveError, &Hunt)) return false;
+                    const RunCombatRewards::FLootEncounter Encounter{Roster, RunPveDifficulty::GetSelectedTag(TargetRun, CompletedNodes.Num())};
+                    const bool bLoot = UsesPersonalSpoils() && RunCombatRewards::BuildLoot(CurrentNodeId, ItemShopState, WeaponSkillRules, GoldChoices, Encounter, RewardRandom, PendingGoldRewardState, SaveError);
+                    if (!bLoot)
+                    {
+                        if (UsesPersonalSpoils()) UE_LOG(LogProjectA, Warning, TEXT("[RunReward] %s 전리품을 만들지 못해 무기 3택1로 대신합니다. %s"), *CurrentNodeId.ToString(), *SaveError.ToString());
+                        if (!RunCombatRewards::Build(CurrentNodeId, ItemShopState, WeaponSkillRules, GoldChoices, RewardRandom, PendingGoldRewardState, SaveError)) return false;
+                    }
                 }
                 Save->GoldRewardState = PendingGoldRewardState;
             }
@@ -1243,6 +1248,16 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
                 Save->GoldRewardState.NodeId = CurrentNodeId;
                 Save->GoldRewardState.GoldChoices = MoveTemp(GoldChoices);
             }
+        }
+        else if (UsesWeaponSkills() && UsesPersonalSpoils() && RunCombatRewards::AllowsPlunder(TargetRun, CompletedNodes.Num()))
+        {
+            const FPartySnapshot* Opponent = TargetRun.FindPvpOpponent(CompletedNodes.Num());
+            if (Opponent && (PendingGoldRewardState.NodeId != CurrentNodeId || !PendingGoldRewardState.IsPlunder()))
+            {
+                FRandomStream PlunderRandom(ProjectARandom::NewSeed());
+                if (!RunCombatRewards::BuildPlunder(CurrentNodeId, ItemShopState, WeaponSkillRules, *Opponent, PlunderRandom, PendingGoldRewardState, SaveError)) return false;
+            }
+            if (Opponent) Save->GoldRewardState = PendingGoldRewardState;
         }
     }
     else if (Result == ECombatResult::Victory && (GoldRewardState.SchemaVersion == 1 || SkillShopState.SchemaVersion == 1))
@@ -1343,7 +1358,7 @@ bool URunStateSubsystem::AbortEncounter()
 
 TArray<FGuid> URunStateSubsystem::GetGoldRewardRecipientIds() const
 {
-    if ((GoldRewardState.SchemaVersion != 1 && GoldRewardState.SchemaVersion != 2) || GoldRewardState.NodeId.IsNone()) return {};
+    if (!GoldRewardState.HasValidChoiceCount() || GoldRewardState.NodeId.IsNone()) return {};
     return GetHumanLoadoutCharacterIds();
 }
 
@@ -1351,8 +1366,7 @@ bool URunStateSubsystem::CanContinueAfterRewards() const
 {
     if (Phase != ERunPhase::Result || LastResult != ECombatResult::Victory) return false;
     if (GoldRewardState.SchemaVersion == 0) return true;
-    const int32 ChoiceCount = GoldRewardState.SchemaVersion == 2 ? GoldRewardState.ItemChoices.Num() : GoldRewardState.GoldChoices.Num();
-    if ((GoldRewardState.SchemaVersion != 1 && GoldRewardState.SchemaVersion != 2) || GoldRewardState.NodeId != CurrentNodeId || ChoiceCount != 3) return false;
+    if (!GoldRewardState.HasValidChoiceCount() || GoldRewardState.NodeId != CurrentNodeId) return false;
     for (const FGuid& CharacterId : GetGoldRewardRecipientIds())
     {
         if (!GoldRewardState.Claims.ContainsByPredicate([CharacterId](const FRunGoldRewardClaim& Claim) { return Claim.CharacterId == CharacterId; })) return false;
@@ -1363,7 +1377,7 @@ bool URunStateSubsystem::CanContinueAfterRewards() const
 bool URunStateSubsystem::SelectGoldReward(const FRunAccountId& AccountId, FGuid CharacterId, FName ExpectedNodeId, int32 ChoiceIndex, FText& OutError)
 {
     OutError = NSLOCTEXT("RunGoldReward", "Unavailable", "현재 전투 보상을 선택할 수 없습니다.");
-    const bool bItemReward = GoldRewardState.SchemaVersion == 2;
+    const bool bItemReward = GoldRewardState.HasItemChoices();
     const bool bValidChoice = bItemReward ? GoldRewardState.ItemChoices.IsValidIndex(ChoiceIndex) : GoldRewardState.GoldChoices.IsValidIndex(ChoiceIndex);
     if ((GetWorld() && GetWorld()->GetNetMode() == NM_Client) || !CanMutateManagedRun() || bManagedResumePending || Phase != ERunPhase::Result || LastResult != ECombatResult::Victory || (GoldRewardState.SchemaVersion != 1 && !bItemReward) || ExpectedNodeId != CurrentNodeId || GoldRewardState.NodeId != ExpectedNodeId || !bValidChoice) return false;
     OutError = NSLOCTEXT("RunGoldReward", "OwnCharacterOnly", "본인이 직접 조작하는 캐릭터의 보상만 선택할 수 있습니다.");
@@ -1371,20 +1385,28 @@ bool URunStateSubsystem::SelectGoldReward(const FRunAccountId& AccountId, FGuid 
     OutError = NSLOCTEXT("RunGoldReward", "AlreadyClaimed", "이 캐릭터는 전투 보상을 이미 받았습니다.");
     if (GoldRewardState.Claims.ContainsByPredicate([CharacterId](const FRunGoldRewardClaim& Claim) { return Claim.CharacterId == CharacterId; })) return false;
     const FRunPartyMember* Member = PartyMembers.FindByPredicate([CharacterId](const FRunPartyMember& Candidate) { return Candidate.CharacterId == CharacterId; });
-    const int32 Amount = RunTownEffects::RewardGold(Member, bItemReward ? GoldRewardState.BonusGold : GoldRewardState.GoldChoices[ChoiceIndex]);
+    const int32 Amount = GoldRewardState.IsPlunder() ? 0 : RunTownEffects::RewardGold(Member, bItemReward ? GoldRewardState.BonusGold : GoldRewardState.GoldChoices[ChoiceIndex]);
     OutError = NSLOCTEXT("RunGoldReward", "GoldOverflow", "보유 골드가 최대값을 초과하여 보상을 받을 수 없습니다.");
-    if (!Member || Member->Gold < 0 || Amount <= 0 || Member->Gold > MAX_int32 - Amount) return false;
+    if (!Member || Member->Gold < 0 || (Amount <= 0 && !GoldRewardState.IsPlunder()) || Member->Gold > MAX_int32 - Amount) return false;
     // Persist the selected copy, common bonus and receipt together before exposing the completed choice.
     // 선택 완료를 공개하기 전에 선택 사본·공통 골드·수령 내역을 한 번에 저장합니다.
     TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
     FRunPartyMember* RewardedMember = Save->Party.FindByPredicate([CharacterId](const FRunPartyMember& Candidate) { return Candidate.CharacterId == CharacterId; });
     RewardedMember->Gold += Amount;
-    if (bItemReward) RewardedMember->Items.Add(GoldRewardState.ItemChoices[ChoiceIndex]);
-    FRunGoldRewardClaim& Claim = Save->GoldRewardState.Claims.AddDefaulted_GetRef();
-    Claim.CharacterId = CharacterId;
-    Claim.ChoiceIndex = ChoiceIndex;
     const TArray<FName> Choices = RunChoiceLog::RewardChoices(GoldRewardState);
-    RunChoiceLog::Add(*Save, ERunChoiceKind::Reward, ExpectedNodeId, CharacterId, Choices[ChoiceIndex], Choices, Amount);
+    // Loot takes every copy in this one transaction; the other rewards take only the requested choice.
+    // 전리품은 이 저장 한 번에 모든 사본을 받고 다른 보상은 요청한 선택지만 받습니다.
+    const bool bTakeAll = GoldRewardState.IsLoot();
+    for (int32 Index = bTakeAll ? 0 : ChoiceIndex; Index < (bTakeAll ? Choices.Num() : ChoiceIndex + 1); ++Index)
+    {
+        if (bItemReward) RewardedMember->Items.Add(GoldRewardState.ItemChoices[Index]);
+        FRunGoldRewardClaim& Claim = Save->GoldRewardState.Claims.AddDefaulted_GetRef();
+        Claim.CharacterId = CharacterId;
+        Claim.ChoiceIndex = Index;
+        // A granted copy had no alternative, so it is logged as its own only choice and the gold is logged once.
+        // 전리품은 고를 수 있는 다른 후보가 없으므로 그 장비만 후보로 적고 골드는 한 번만 기록합니다.
+        RunChoiceLog::Add(*Save, ERunChoiceKind::Reward, ExpectedNodeId, CharacterId, Choices[Index], bTakeAll ? TArray<FName>{Choices[Index]} : Choices, bTakeAll && Index > 0 ? 0 : Amount);
+    }
     return CommitSaveCandidate(Save.Get(), OutError);
 }
 

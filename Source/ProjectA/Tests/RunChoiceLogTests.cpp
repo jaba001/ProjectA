@@ -171,7 +171,7 @@ bool FRunChoiceLogTargetTest::RunTest(const FString& Parameters)
     const TArray<FName> RewardOffer = RunChoiceLog::RewardChoices(Run->GetGoldRewardState());
     if (!TestTrue(TEXT("Rewards are collected"), RunRewardTests::CollectPendingGoldRewards(Run))) return false;
     const TArray<FRunChoiceRecord> Rewards = RecordsOf(Log, ERunChoiceKind::Reward);
-    TestTrue(TEXT("An item reward records the three offered items and the picked one"), Rewards.Num() == 1 && Rewards[0].Offered == RewardOffer && RewardOffer.Num() == 3 && Rewards[0].Picked == RewardOffer[0] && !RewardOffer[0].ToString().StartsWith(TEXT("Gold_")));
+    TestTrue(TEXT("전리품은 받은 장비마다 따로 기록하고 골드는 한 번만 적는다"), Rewards.Num() == RewardOffer.Num() && !RewardOffer.IsEmpty() && Rewards[0].Offered == TArray<FName>{RewardOffer[0]} && Rewards[0].Gold > 0 && (Rewards.Num() == 1 || Rewards[1].Gold == 0) && Rewards[0].Picked == RewardOffer[0] && !RewardOffer[0].ToString().StartsWith(TEXT("Gold_")));
     return true;
 }
 

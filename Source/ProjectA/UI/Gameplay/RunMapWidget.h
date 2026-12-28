@@ -28,6 +28,8 @@ struct FRunPveDifficultyCardWidgets
     TObjectPtr<UHorizontalBox> Monsters;
     UPROPERTY(Transient)
     TArray<TObjectPtr<UTextBlock>> MonsterNames;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> Drops;
     FGameplayTag ConfiguredTag;
     TArray<FName> ConfiguredMonsters;
 };
@@ -77,6 +79,9 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UTextBlock> PveDifficultyMessage;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> PveRewardHint;
 
     UPROPERTY(Transient)
     TArray<TObjectPtr<UGameplayActionButton>> PveDifficultyButtons;

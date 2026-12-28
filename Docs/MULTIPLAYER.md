@@ -78,7 +78,7 @@
 | EncounterProgress schema 0 / 1 / 2 / 3 | 0은 상점 없는 경로, 1은 2/10전투·개발 협동, 2는 기존 목표 Run(전투 전 인카운터 3회), 3은 마을 Run(전투 경계마다 마을 1곳, `TownSchemaVersion`) |
 | DungeonState schema 0 / 1 | 0은 빈 계획, 1은 지형 시드·통로 변형·후보 ID 3개 |
 | TargetRun schema 0 / 1 | 1은 싱글 20전투의 고정 편성·성장·보상·로컬 Snapshot. 노드 수는 `(10 + LostCombats의 PvP 수) × 2`와 같아야 한다. `Towns`가 있으면 마을 Run, 없으면 60선택 통로 경로 |
-| GoldReward schema 0 / 1 / 2 | 0 무보상, 1 골드 3택1, 2 아이템 3택1 + 공통 골드 |
+| GoldReward schema 0 / 1 / 2 / 3 / 4 | 0 무보상, 1 골드 3택1, 2 아이템 3택1 + 공통 골드(협동), 3 전리품 1~2개 전부 + 공통 골드(싱글), 4 약탈 1~3개 중 1개(싱글) |
 | Recovery schema 0 / 1 / 3 | 1은 회복 시험값·서비스 revision·캐릭터별 소모품 수량, 3은 소모품·물약 없이 서비스만(`ServiceSchemaVersion`). 2(물약)는 읽지 않는다 |
 
 **무기 스킬 획득 버전 1**

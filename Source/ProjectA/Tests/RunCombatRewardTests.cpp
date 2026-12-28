@@ -6,8 +6,10 @@
 #include "Game/Run/RunItemCatalog.h"
 #include "Game/Run/RunItemRarityProbabilities.h"
 #include "Game/Run/RunItemShopCatalog.h"
+#include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunTownLayout.h"
+#include "Game/Run/TargetRunTypes.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "GAS/CombatGameplayTags.h"
 #include "Kismet/GameplayStatics.h"
@@ -253,40 +255,146 @@ bool FRunItemOriginTest::RunTest(const FString& Parameters)
     Tampered.TownRarities[0].Probabilities = Shop.RarityProbabilities;
     TestFalse(TEXT("주황색을 허용한 마을 확률표 거절"), RunItemShopCatalog::Validate(Tampered, Error, &Fixture.Rules));
 
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunMonsterLootTest, "ProjectA.Run.Reward.Items.MonsterLoot", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunMonsterLootTest::RunTest(const FString& Parameters)
+{
+    FCombatRewardFixture Fixture;
+    FRunItemShopState& Shop = Fixture.Shop;
+    FText Error;
+    if (!TestTrue(TEXT("장비 카탈로그 읽기"), RunItemShopCatalog::Load(Shop.Catalog, Error))) return false;
+    if (!TestTrue(TEXT("게임용 드롭 표 읽기 ") + Error.ToString(), RunCombatRewards::LoadDropRules(Shop, Error))) return false;
+    TestEqual(TEXT("출전 후보 전 종에 드롭 규칙이 있다"), Shop.DropRules.Num(), 235);
+    int32 UniqueSpecies = 0;
+    for (const FRunMonsterDropRule& Rule : Shop.DropRules)
+    {
+        TestTrue(Rule.MonsterId.ToString() + TEXT("의 일반 장비 추첨 가능"), !RunCombatRewards::FindMonsterDrops(Shop, Rule.MonsterId, false).IsEmpty());
+        if (!RunCombatRewards::FindMonsterDrops(Shop, Rule.MonsterId, true).IsEmpty()) ++UniqueSpecies;
+    }
+    TestEqual(TEXT("고유 장비가 구현된 종"), UniqueSpecies, 12);
+
+    const FString DropHeader = TEXT("몬스터 ID,일반 장비 ID,고유 장비 ID\n");
+    const FString RateHeader = TEXT("난이도 태그,고유 확률(만분율)\n");
+    const FString Wolf = TEXT("Wolf,Common_Dagger_Hide;Common_Head_ScoutRelay,Drop_Wolf_Accessory;Drop_Wolf_Head\n");
+    const FString Always = TEXT("Encounter.Combat.PvE.Difficulty.High,10000\n");
+    const auto Load = [&Shop, &Error](const FString& Drops, const FString& Rates) { return RunCombatRewards::LoadDropRulesFromString(Drops, Rates, Shop, Error); };
+    const FRunItemShopState Before = Shop;
+    TestFalse(TEXT("다른 종의 고유 장비 거절"), Load(DropHeader + Wolf.Replace(TEXT("Wolf,Common"), TEXT("Bear,Common")), RateHeader + Always));
+    TestFalse(TEXT("고유 장비를 일반 후보로 지정하면 거절"), Load(DropHeader + TEXT("Wolf,Drop_Wolf_Head,\n"), RateHeader + Always));
+    TestFalse(TEXT("없는 장비 거절"), Load(DropHeader + TEXT("Wolf,Unknown_Item,\n"), RateHeader + Always));
+    TestFalse(TEXT("같은 종 중복 거절"), Load(DropHeader + Wolf + Wolf, RateHeader + Always));
+    TestFalse(TEXT("범위를 넘는 확률 거절"), Load(DropHeader + Wolf, RateHeader + Always.Replace(TEXT("10000"), TEXT("10001"))));
+    TestTrue(TEXT("거절한 표는 기존 규칙을 바꾸지 않는다"), FRunItemShopState::StaticStruct()->CompareScriptStruct(&Before, &Shop, 0));
+    if (!TestTrue(TEXT("시험용 드롭 표 읽기 ") + Error.ToString(), Load(DropHeader + Wolf + TEXT("Wasp,Common_Bow_Scout,\n"), RateHeader + Always))) return false;
+
     TArray<FRunMonsterDefinition> Roster;
-    Roster.AddDefaulted_GetRef().MonsterId = TEXT("Wolf");
-    TestTrue(TEXT("편성에 없는 몬스터 전리품 제외"), RunCombatRewards::FindMonsterDrops(Shop, Roster, TEXT("Bear")).IsEmpty());
-    const TArray<int32> Drops = RunCombatRewards::FindMonsterDrops(Shop, Roster, TEXT("Wolf"));
-    if (!TestEqual(TEXT("편성에 포함된 늑대의 전리품 후보"), Drops.Num(), 2)) return false;
-    const RunCombatRewards::FHuntEncounter Hunt{Roster, 1};
-    const FString Header = TEXT("PvE 번호,사냥 목표 몬스터 ID,전리품 ID,드롭 확률(만분율)\n");
-    const FString First = FString::Printf(TEXT("1,Wolf,%s,10000\n"), *Shop.Catalog[Drops[0]].ItemId.ToString());
-    const FString Second = FString::Printf(TEXT("1,Wolf,%s,1\n"), *Shop.Catalog[Drops[1]].ItemId.ToString());
-    TestTrue(TEXT("미지정 사냥 규칙 허용"), RunCombatRewards::LoadHuntRulesFromString(Header, Shop, Error));
-    TestFalse(TEXT("합산 확률 초과 거부"), RunCombatRewards::LoadHuntRulesFromString(Header + First + Second, Shop, Error));
-    TestFalse(TEXT("다른 몬스터 전리품 거부"), RunCombatRewards::LoadHuntRulesFromString(Header + First.Replace(TEXT(",Wolf,"), TEXT(",Bear,")), Shop, Error));
-    if (!RunCombatRewards::LoadHuntRulesFromString(Header + First, Shop, Error)) return false;
+    for (const FName MonsterId : {FName(TEXT("Wasp")), FName(TEXT("Wasp")), FName(TEXT("Wolf"))}) Roster.AddDefaulted_GetRef().MonsterId = MonsterId;
+    const RunCombatRewards::FLootEncounter High{Roster, RunPveDifficulty::GetHighTag()};
+    const RunCombatRewards::FLootEncounter Low{Roster, RunPveDifficulty::GetLowTag()};
+    const TArray<int32> Gold{5, 7, 10};
     FRandomStream Random(227);
+    TMap<FName, int32> Commons;
     FRunGoldRewardState Reward;
-    if (!RunCombatRewards::Build(TEXT("Combat_01"), Shop, Fixture.Rules, {5, 7, 10}, Random, Reward, Error, &Hunt)) return false;
-    TestEqual(TEXT("드롭 성공 시 세 번째 칸은 지정된 유니크"), Reward.ItemChoices.Last().ItemId, Shop.Catalog[Drops[0]].ItemId);
-    TestFalse(TEXT("확정하지 않은 전리품 거절"), RunCombatRewards::Validate(Reward, Shop, Fixture.Rules, {5, 7, 10}, Error));
+    for (int32 Draw = 0; Draw < 400; ++Draw)
+    {
+        if (!TestTrue(TEXT("전리품 생성 ") + Error.ToString(), RunCombatRewards::BuildLoot(TEXT("Combat_01"), Shop, Fixture.Rules, Gold, High, Random, Reward, Error))) return false;
+        if (!TestTrue(TEXT("확률 100%면 일반과 고유를 하나씩 얻는다"), Reward.IsLoot() && Reward.ItemChoices.Num() == 2 && Reward.ItemChoices[1].DropMonsterId == TEXT("Wolf"))) return false;
+        ++Commons.FindOrAdd(Reward.ItemChoices[0].ItemId);
+    }
+    // The species is drawn evenly before its item, so the single wasp candidate appears in about half the draws.
+    // 종을 먼저 균등하게 뽑으므로 후보가 하나인 말벌 장비가 절반쯤 나옵니다.
+    TestEqual(TEXT("두 종의 일반 후보가 모두 나온다"), Commons.Num(), 3);
+    TestTrue(TEXT("마릿수나 후보 수가 종의 확률을 바꾸지 않는다"), FMath::IsWithinInclusive(Commons.FindRef(TEXT("Common_Bow_Scout")), 160, 240));
+
+    FRunGoldRewardState LowReward;
+    if (!TestTrue(TEXT("확률이 없는 난이도의 전리품 생성"), RunCombatRewards::BuildLoot(TEXT("Combat_01"), Shop, Fixture.Rules, Gold, Low, Random, LowReward, Error))) return false;
+    TestEqual(TEXT("확률이 없으면 일반 장비만 얻는다"), LowReward.ItemChoices.Num(), 1);
+    TestFalse(TEXT("고유 확률이 없는 난이도의 고유 장비 거절"), RunCombatRewards::ValidateLoot(Reward, Shop, Fixture.Rules, Gold, Low, Error));
+
     TStrongObjectPtr<URunSaveGame> Save(NewObject<URunSaveGame>());
     Save->ItemShopState = Shop;
     Save->WeaponSkillRules = Fixture.Rules;
     Save->GoldRewardState = Reward;
     TArray<uint8> Bytes;
-    if (!TestTrue(TEXT("사냥 규칙과 전리품 선택지 저장"), UGameplayStatics::SaveGameToMemory(Save.Get(), Bytes))) return false;
+    if (!TestTrue(TEXT("드롭 규칙과 전리품 저장"), UGameplayStatics::SaveGameToMemory(Save.Get(), Bytes))) return false;
     TStrongObjectPtr<URunSaveGame> Restored(Cast<URunSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes)));
-    if (!TestNotNull(TEXT("사냥 보상 복원"), Restored.Get())) return false;
-    TestEqual(TEXT("추첨값 재사용"), Restored->GoldRewardState.HuntRoll, Reward.HuntRoll);
-    TestTrue(TEXT("저장된 편성·규칙·사본 일치"), RunCombatRewards::Validate(Restored->GoldRewardState, Restored->ItemShopState, Restored->WeaponSkillRules, {5, 7, 10}, Error, &Hunt));
-    Restored->GoldRewardState.HuntRoll = INDEX_NONE;
-    TestFalse(TEXT("유니크 당첨 규칙의 추첨값 누락 거절"), RunCombatRewards::Validate(Restored->GoldRewardState, Restored->ItemShopState, Restored->WeaponSkillRules, {5, 7, 10}, Error, &Hunt));
-    Roster[0].MonsterId = TEXT("Bear");
-    TestFalse(TEXT("사냥 목표가 편성에 없으면 유니크 거절"), RunCombatRewards::Validate(Reward, Shop, Fixture.Rules, {5, 7, 10}, Error, &Hunt));
-    if (!RunCombatRewards::Build(TEXT("Combat_01"), Shop, Fixture.Rules, {5, 7, 10}, Random, Reward, Error, &Hunt)) return false;
-    TestTrue(TEXT("목표 없는 전투에는 추첨 없이 공통 무기 세 종"), Reward.HuntRoll == INDEX_NONE && Reward.ItemChoices.Last().Tags.HasTag(RunItemCatalog::GetCommonTag()));
+    if (!TestNotNull(TEXT("전리품 복원"), Restored.Get())) return false;
+    TestTrue(TEXT("복원한 전리품은 다시 뽑지 않아도 유효하다"), RunCombatRewards::ValidateLoot(Restored->GoldRewardState, Restored->ItemShopState, Restored->WeaponSkillRules, Gold, High, Error));
+    FRunGoldRewardState Swapped = Reward;
+    Swapped.ItemChoices.Swap(0, 1);
+    TestFalse(TEXT("일반 자리에 놓인 고유 장비 거절"), RunCombatRewards::ValidateLoot(Swapped, Shop, Fixture.Rules, Gold, High, Error));
+    TArray<FRunMonsterDefinition> Others;
+    Others.AddDefaulted_GetRef().MonsterId = TEXT("Bear");
+    const RunCombatRewards::FLootEncounter Other{Others, RunPveDifficulty::GetHighTag()};
+    TestFalse(TEXT("처치하지 않은 종의 전리품 거절"), RunCombatRewards::ValidateLoot(Reward, Shop, Fixture.Rules, Gold, Other, Error));
+    FRunGoldRewardState Untouched = Reward;
+    const int32 Seed = Random.GetCurrentSeed();
+    TestFalse(TEXT("드롭 규칙이 없는 편성은 전리품을 만들지 않는다"), RunCombatRewards::BuildLoot(TEXT("Combat_01"), Shop, Fixture.Rules, Gold, Other, Random, Untouched, Error));
+    TestTrue(TEXT("실패하면 출력과 난수를 바꾸지 않는다"), Random.GetCurrentSeed() == Seed && FRunGoldRewardState::StaticStruct()->CompareScriptStruct(&Untouched, &Reward, 0));
+
+    TArray<FRunPveDifficultyOffer> Offers;
+    Offers.AddDefaulted_GetRef().EnemyRoster = Roster;
+    Offers[0].DifficultyTag = RunPveDifficulty::GetHighTag();
+    RunCombatRewards::BuildPreviews(Shop, Offers);
+    TestTrue(TEXT("게시판은 종마다 후보를 한 번씩 보여준다"), Offers[0].Drops.Num() == 2 && Offers[0].Drops[0].CommonItems.Num() == 1 && Offers[0].Drops[1].UniqueItems.Num() == 2 && Offers[0].UniqueBasisPoints == 10000);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunPlunderTest, "ProjectA.Run.Reward.Items.Plunder", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunPlunderTest::RunTest(const FString& Parameters)
+{
+    FCombatRewardFixture Fixture;
+    FRunItemShopState& Shop = Fixture.Shop;
+    FText Error;
+    if (!TestTrue(TEXT("장비 카탈로그 읽기"), RunItemShopCatalog::Load(Shop.Catalog, Error))) return false;
+    FPartySnapshot Opponent;
+    FPartySnapshotMember& First = Opponent.Members.AddDefaulted_GetRef();
+    First.ClassId = TEXT("Warrior");
+    First.EquipmentIds = {TEXT("Weapon_Sword_White"), TEXT("Shield_White"), TEXT("Drop_Wolf_Head"), TEXT("Accessory_Orange_FrostLord")};
+    FPartySnapshotMember& Second = Opponent.Members.AddDefaulted_GetRef();
+    Second.ClassId = TEXT("Warrior");
+    Second.EquipmentIds = {TEXT("Weapon_Sword_White"), TEXT("Common_Body_Hide")};
+    const TSet<FName> Allowed{TEXT("Weapon_Sword_White"), TEXT("Shield_White"), TEXT("Drop_Wolf_Head"), TEXT("Common_Body_Hide")};
+    FRandomStream Random(51);
+    TMap<FName, int32> Seen;
+    FRunGoldRewardState Reward;
+    for (int32 Draw = 0; Draw < 200; ++Draw)
+    {
+        if (!TestTrue(TEXT("약탈 후보 생성 ") + Error.ToString(), RunCombatRewards::BuildPlunder(TEXT("Combat_02"), Shop, Fixture.Rules, Opponent, Random, Reward, Error))) return false;
+        TSet<FName> Offered;
+        for (const FRunItemDefinition& Item : Reward.ItemChoices)
+        {
+            Offered.Add(Item.ItemId);
+            ++Seen.FindOrAdd(Item.ItemId);
+        }
+        if (!TestTrue(TEXT("착용 장비에서 서로 다른 세 가지를 골드 없이 제시한다"), Reward.IsPlunder() && Offered.Num() == 3 && Allowed.Includes(Offered) && Reward.BonusGold == 0)) return false;
+    }
+    TestEqual(TEXT("추첨 보류품을 뺀 네 종이 모두 후보다"), Seen.Num(), 4);
+    TestTrue(TEXT("두 명이 같은 장비를 입어도 한 종으로 센다"), FMath::IsWithinInclusive(Seen.FindRef(TEXT("Weapon_Sword_White")), 125, 175));
+    TestEqual(TEXT("상대의 착용 장비는 그대로 남는다"), Opponent.Members[0].EquipmentIds.Num(), 4);
+    FPartySnapshot Changed = Opponent;
+    Changed.Members[0].EquipmentIds.Reset();
+    Changed.Members[1].EquipmentIds.Reset();
+    TestFalse(TEXT("상대가 입지 않은 장비 거절"), RunCombatRewards::ValidatePlunder(Reward, Shop, Fixture.Rules, Changed, Error));
+    FRunGoldRewardState None;
+    TestTrue(TEXT("착용 장비가 없으면 빈 보상"), RunCombatRewards::BuildPlunder(TEXT("Combat_02"), Shop, Fixture.Rules, Changed, Random, None, Error) && None.SchemaVersion == 0 && None.NodeId.IsNone());
+    Changed.Members[0].EquipmentIds = {TEXT("Shield_White")};
+    FRunGoldRewardState Single;
+    TestTrue(TEXT("한 종이면 하나만 제시"), RunCombatRewards::BuildPlunder(TEXT("Combat_02"), Shop, Fixture.Rules, Changed, Random, Single, Error) && Single.ItemChoices.Num() == 1 && Single.HasValidChoiceCount());
+    for (FPartySnapshotMember& Member : Opponent.Members) Member.bPartyMirror = true;
+    TestTrue(TEXT("자기 파티 복제전은 약탈 없음"), RunCombatRewards::BuildPlunder(TEXT("Combat_02"), Shop, Fixture.Rules, Opponent, Random, None, Error) && None.SchemaVersion == 0);
+    TestFalse(TEXT("복제 상대의 약탈 저장 거절"), RunCombatRewards::ValidatePlunder(Reward, Shop, Fixture.Rules, Opponent, Error));
+
+    FRunTargetState State;
+    TestTrue(TEXT("9승째까지 약탈 허용"), RunCombatRewards::AllowsPlunder(State, 1) && RunCombatRewards::AllowsPlunder(State, 17));
+    TestFalse(TEXT("10승째는 약탈 없음"), RunCombatRewards::AllowsPlunder(State, 19));
+    TestFalse(TEXT("PvE는 약탈 없음"), RunCombatRewards::AllowsPlunder(State, 2));
+    State.LostCombats = {1};
+    TestTrue(TEXT("진 PvP는 약탈이 없고 최종 승리가 한 구간 밀린다"), !RunCombatRewards::AllowsPlunder(State, 1) && RunCombatRewards::AllowsPlunder(State, 19) && !RunCombatRewards::AllowsPlunder(State, 21));
     return true;
 }
 

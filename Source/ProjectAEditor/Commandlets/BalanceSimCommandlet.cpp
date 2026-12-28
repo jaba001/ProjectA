@@ -167,7 +167,7 @@ namespace BalanceSim
             const FRunGoldRewardState& Reward = Run.GetGoldRewardState();
             if (Reward.Claims.ContainsByPredicate([CharacterId](const FRunGoldRewardClaim& Claim) { return Claim.CharacterId == CharacterId; })) continue;
             const FRunPartyMember* Member = Run.GetPartyMembers().FindByPredicate([CharacterId](const FRunPartyMember& Value) { return Value.CharacterId == CharacterId; });
-            const int32 Count = Reward.SchemaVersion == 2 ? Reward.ItemChoices.Num() : Reward.GoldChoices.Num();
+            const int32 Count = Reward.GetChoiceCount();
             if (!Member || Count <= 0) return false;
             if (!Encounter.SelectGoldReward(Member->OwnerAccountId, CharacterId, Reward.NodeId, Policy.RandRange(0, Count - 1), Error)) return false;
         }

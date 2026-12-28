@@ -262,6 +262,9 @@ private:
     TArray<TObjectPtr<UTextBlock>> RewardAmounts;
 
     UPROPERTY(Transient)
+    TArray<TObjectPtr<UTextBlock>> RewardCaptions;
+
+    UPROPERTY(Transient)
     TArray<TObjectPtr<USizeBox>> RewardIconSizes;
 
     UPROPERTY(Transient)

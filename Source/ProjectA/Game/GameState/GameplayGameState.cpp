@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "Game/Encounter/CombatArena.h"
 #include "Game/Encounter/EncounterManager.h"
+#include "Game/Run/RunCombatRewards.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "Game/Run/RunTownLayout.h"
@@ -31,7 +32,6 @@ namespace
     {
         FRunItemShopState View;
         View.SchemaVersion = Source.SchemaVersion;
-        View.HuntRules = Source.HuntRules;
         View.Offers = Source.Offers;
         View.Revision = Source.Revision;
         View.RerollPrice = Source.RerollPrice;
@@ -193,6 +193,7 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
                 View.AvailableNodes.Reset();
                 AppendFlowMessage(View.FlowMessage, DifficultyError);
             }
+            else if (Run->UsesWeaponSkills() && Run->UsesPersonalSpoils()) RunCombatRewards::BuildPreviews(Run->GetItemShopState(), View.PveDifficultyOffers);
         }
         if (!Run->GetSaveError().IsEmpty())
         {

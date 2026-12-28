@@ -179,6 +179,9 @@ public:
     bool CanShowItemShopReroll() const;
     const FRunWeaponSkillRulesState& GetWeaponSkillRules() const { return WeaponSkillRules; }
     bool UsesWeaponSkills() const { return WeaponSkillAcquisitionVersion == 1; }
+    // Monster loot and plunder go to a lone human; how a co-op party shares them is not decided, so it keeps the weapon choice.
+    // 몬스터 전리품과 약탈은 인간이 한 명일 때만 지급합니다. 협동 분배는 미정이므로 협동은 무기 3택1을 유지합니다.
+    bool UsesPersonalSpoils() const { return GetHumanLoadoutCharacterIds().Num() == 1; }
     const FRunEncounterProgress& GetEncounterProgress() const { return EncounterProgress; }
     void UpdatePartyMemberHP(int32 SlotIndex, float CurrentHP);
 

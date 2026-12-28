@@ -67,6 +67,21 @@ enum class ERunPveFormation : uint8
     Elite
 };
 
+// Drop candidates of one species, shown before the quest is chosen.
+// 퀘스트를 고르기 전에 보여 주는 한 종의 드롭 후보입니다.
+USTRUCT(BlueprintType)
+struct PROJECTA_API FRunPveDropPreview
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadOnly)
+    FName MonsterId;
+    UPROPERTY(BlueprintReadOnly)
+    TArray<FText> CommonItems;
+    UPROPERTY(BlueprintReadOnly)
+    TArray<FText> UniqueItems;
+};
+
 // Preview only derived values; the server still validates the requested difficulty tag.
 // 파생 값만 미리 표시하며 요청한 난이도 태그는 서버가 검증합니다.
 USTRUCT(BlueprintType)
@@ -98,4 +113,10 @@ struct PROJECTA_API FRunPveDifficultyOffer
     int32 GoldMax = 0;
     UPROPERTY(BlueprintReadOnly)
     float TotalEnemyHP = 0.f;
+    // Empty when the party keeps the weapon choice instead of monster loot.
+    // 몬스터 전리품 대신 무기 3택1을 유지하는 파티에서는 비어 있습니다.
+    UPROPERTY(BlueprintReadOnly)
+    TArray<FRunPveDropPreview> Drops;
+    UPROPERTY(BlueprintReadOnly)
+    int32 UniqueBasisPoints = 0;
 };
