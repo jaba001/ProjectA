@@ -143,6 +143,8 @@ void AEncounterManager::InitializeEncounter(ACombatArena* InArena, ACombatManage
     PartyDefinition = InPartyDefinition;
     Definitions = InDefinitions;
     RunState = GetGameInstance()->GetSubsystem<URunStateSubsystem>();
+    RunState->OnCompanionsActed.RemoveAll(this);
+    if (HasAuthority()) RunState->OnCompanionsActed.AddUObject(this, &AEncounterManager::HandleCompanionsActed);
     if (RunState->PartyDefinition)
     {
         PartyDefinition = RunState->PartyDefinition;
@@ -208,6 +210,16 @@ bool AEncounterManager::EndTownStay()
     if (!bSucceeded) UE_LOG(LogProjectA, Warning, TEXT("[Encounter] 체류 시간이 끝났지만 마을을 떠나지 못했습니다. %s"), *FlowMessage.ToString());
     OnFlowChanged.Broadcast();
     return bSucceeded;
+}
+
+void AEncounterManager::HandleCompanionsActed(const TArray<FRunCompanionReport>& Reports)
+{
+    for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+    {
+        AGameplayPlayerController* Controller = Cast<AGameplayPlayerController>(It->Get());
+        if (!Controller) continue;
+        for (const FRunCompanionReport& Report : Reports) Controller->ClientReceiveCompanionReport(Report.Text);
+    }
 }
 
 void AEncounterManager::HandleCombatViewChanged()
@@ -1565,6 +1577,7 @@ void AEncounterManager::ShutdownGameplay()
 void AEncounterManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     ShutdownGameplay();
+    if (RunState) RunState->OnCompanionsActed.RemoveAll(this);
     OnFlowChanged.Clear();
     Super::EndPlay(EndPlayReason);
 }

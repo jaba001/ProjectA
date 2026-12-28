@@ -137,6 +137,11 @@ void AGameplayPlayerController::ClientReceiveBagNotice_Implementation(const FTex
     ShowBagMessage(FText::Format(FText::FromString(Pattern), Sender, FText::FromString(Item), FText::FromString(Particle)));
 }
 
+void AGameplayPlayerController::ClientReceiveCompanionReport_Implementation(const FText& Report)
+{
+    ShowBagMessage(Report);
+}
+
 void AGameplayPlayerController::ShowBagMessage(const FText& Message)
 {
     if (!IsLocalController() || bPresentationEnding) return;

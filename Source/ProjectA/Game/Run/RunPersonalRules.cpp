@@ -138,20 +138,25 @@ bool RunPersonalRules::Decide(FRunQuestVoteState& State, TConstArrayView<FRunAcc
 bool RunPersonalRules::Validate(const URunSaveGame& Save, FText& OutError)
 {
     OutError = FText::FromString(TEXT("저장한 협동 참가자별 마을 기록이 올바르지 않습니다."));
-    if (!Uses(Save.Identity, Save.TargetRun))
+    const bool bCoop = Uses(Save.Identity, Save.TargetRun);
+    if (!bCoop)
     {
-        if (!Save.PersonalStates.IsEmpty() || !Save.QuestVote.Votes.IsEmpty() || Save.QuestVote.Decision.IsValid()) return false;
-        OutError = FText::GetEmpty();
-        return true;
+        if (!Save.QuestVote.Votes.IsEmpty() || Save.QuestVote.Decision.IsValid()) return false;
+        if (Save.PersonalStates.IsEmpty())
+        {
+            OutError = FText::GetEmpty();
+            return true;
+        }
+        if (Save.TargetRun.SchemaVersion != 1 || !Save.TargetRun.IsTownRun()) return false;
     }
     const FRunEncounterProgress& Shared = Save.EncounterProgress;
-    if (Save.Phase == ERunPhase::Shop || !Shared.TownStocks.IsEmpty() || Save.ItemShopState.Revision != 0) return false;
+    if (bCoop && (Save.Phase == ERunPhase::Shop || !Shared.TownStocks.IsEmpty() || Save.ItemShopState.Revision != 0)) return false;
     TSet<FGuid> Characters;
     for (const FRunPartyMember& Member : Save.Party)
     {
-        if (Member.bCreated) Characters.Add(Member.CharacterId);
+        if (Member.bCreated && (bCoop || !Member.bPlayerControlled)) Characters.Add(Member.CharacterId);
     }
-    if (Characters.Num() != Save.PersonalStates.Num()) return false;
+    if (bCoop && Characters.Num() != Save.PersonalStates.Num()) return false;
     const FRunRouteDefinition* Route = RunProgressRules::GetRouteForNodes(Save.Nodes);
     if (!Route) return false;
     const FGameplayTag VisitTag = RunTownLayout::GetVisitTag(RunTownServices::VisitNumber(Shared.AfterCompletedNodeCount));
@@ -159,6 +164,7 @@ bool RunPersonalRules::Validate(const URunSaveGame& Save, FText& OutError)
     {
         if (Characters.Remove(State.CharacterId) != 1 || State.ShopRevision < 0 || State.ServiceRevision < 0) return false;
         const bool bInside = !State.OpenEncounterId.IsNone();
+        if (!bCoop && (bInside || State.bQuestBoard || State.Reward.SchemaVersion != 0)) return false;
         if ((bInside || State.bQuestBoard) && (Save.Phase != ERunPhase::EncounterChoice || bInside == State.bQuestBoard)) return false;
         ERunPhase Phase = Save.Phase;
         FRunEncounterProgress Progress = Shared;

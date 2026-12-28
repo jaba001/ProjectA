@@ -96,6 +96,9 @@ private:
     void CancelBackgroundPreparation();
     void HandleCombatViewChanged();
     void HandleCombatResult(ECombatResult Result);
+    // Show every participant what the AI companions did before the party departed.
+    // 파티가 출발하기 전에 AI 동료가 한 행동을 모든 참가자에게 보여 줍니다.
+    void HandleCompanionsActed(const TArray<struct FRunCompanionReport>& Reports);
     void FinishEncounter();
     void CleanupEncounter();
     bool FailPreparation(const FText& Message);

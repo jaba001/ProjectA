@@ -654,6 +654,20 @@ bool FTargetRunTownRevivalTest::RunTest(const FString& Parameters)
         {
             for (FRunPartyMember& Member : ExpectedParty) Member.Gold += RunTownServices::GoldInterest(Member.Gold);
         }
+        else
+        {
+            // Companions are paid for the quest on the return, each from the same range as people.
+            // 동료는 퀘스트에서 돌아올 때 인간과 같은 범위에서 각자 골드를 받습니다.
+            TArray<FRunMonsterDefinition> Roster;
+            TArray<int32> Range;
+            if (!TestTrue(TEXT("퀘스트 골드 범위를 읽는다"), RunPveDifficulty::Resolve(Fixture.Run->GetTargetRunState(), 0, Roster, Range, Fixture.Error))) return false;
+            for (int32 Index = 1; Index < ExpectedParty.Num(); ++Index)
+            {
+                const int32 Paid = Fixture.Run->GetPartyMembers()[Index].Gold - ExpectedParty[Index].Gold;
+                TestTrue(TEXT("쓰러진 동료도 퀘스트 골드를 받는다"), Paid >= FMath::Min(Range) && Paid <= FMath::Max(Range));
+                ExpectedParty[Index].Gold += Paid;
+            }
+        }
         TestTrue(TEXT("사망자만 HP 1로 부활하고 화살통 보충과 다음 마을 이자를 함께 반영한다"), SameTargetTransactionParty(ExpectedParty, Fixture.Run->GetPartyMembers()));
     }
     return true;
@@ -1884,13 +1898,15 @@ bool FTargetRunGoldInterestTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("보유 한도에서 넘치지 않는다"), RunTownServices::GoldInterest(MAX_int32), 0);
     FTargetRunTransactionFixture Fixture;
     if (!TestTrue(TEXT("네 캐릭터가 첫 마을에 도착한다"), Fixture.InitializeEveryProfession())) return false;
+    // Companions spend gold when they leave a town, so the balances are set after the battle.
+    // 동료는 마을을 떠날 때 골드를 쓰므로 전투가 끝난 뒤 잔액을 정합니다.
+    if (!TestTrue(TEXT("퀘스트를 건너뛰고 PvP에서 승리한다"), Fixture.Run->SkipPveQuest() && Fixture.Fight(true))) return false;
     TStrongObjectPtr<URunSaveGame> Save(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
     if (!TestTrue(TEXT("개인 잔액을 설정할 저장을 읽는다"), Save.IsValid() && Save->Party.Num() == 4)) return false;
     const int32 Before[] = {27, 9, 63, MAX_int32 - 2};
     const int32 After[] = {29, 9, 68, MAX_int32};
     for (int32 Index = 0; Index < Save->Party.Num(); ++Index) Save->Party[Index].Gold = Before[Index];
     if (!TestTrue(TEXT("각자 다른 잔액으로 이어한다"), FRunCheckpointStorage::Save(Save.Get(), Fixture.Slot, Fixture.Error) && Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error))) return false;
-    if (!TestTrue(TEXT("퀘스트를 건너뛰고 PvP에서 승리한다"), Fixture.Run->SkipPveQuest() && Fixture.Fight(true))) return false;
     const TArray<uint8> BeforeWrite = Fixture.ReadBytes();
     FRunCheckpointStorage::FailNextWriteForTesting();
     TestFalse(TEXT("다음 마을 저장 실패 시 이동을 취소한다"), Fixture.Run->ContinueRun());

@@ -12,16 +12,6 @@
 
 namespace
 {
-    int32 ItemGrade(const FRunItemDefinition& Item)
-    {
-        static const TArray<FGameplayTag> Grades =
-        {
-            RunItemShopCatalog::ResolveRarityTag(TEXT("흰색")), RunItemShopCatalog::ResolveRarityTag(TEXT("초록색")), RunItemShopCatalog::ResolveRarityTag(TEXT("파란색")),
-            RunItemShopCatalog::ResolveRarityTag(TEXT("보라색")), RunItemShopCatalog::ResolveRarityTag(TEXT("주황색"))
-        };
-        return Grades.IndexOfByKey(Item.RarityTag.IsValid() ? Item.RarityTag : Item.CatalogRarityTag);
-    }
-
     bool CanReceiveItem(const FRunPartyMember& Member)
     {
         return Member.bCreated
@@ -71,55 +61,6 @@ namespace
         return Better > 0;
     }
 
-    // Try the real equip command so occupancy, skill grants and two-handed conflicts agree with manual equipment.
-    // 실제 장착 명령을 적용해 슬롯 점유, 부여 스킬, 양손 장비 충돌을 수동 장착과 똑같이 판정합니다.
-    bool FindUpgrade(const FRunPartyMember& Member, const FRunItemDefinition& Gift, FRunPartyMember& Result)
-    {
-        const FRunEquipmentProfile* Profile = URunEquipmentCatalog::Get().ResolveProfile(Gift);
-        if (!Profile) return false;
-        bool bMagic = false;
-        for (const FRunEquipmentSlot& Slot : Member.Equipment.Slots)
-        {
-            const FRunItemDefinition& Current = Member.Items[Slot.ItemIndex];
-            if (EquipmentCombatRules::IsDamageWeapon(Current.Tags) && Current.MagicDamage > Current.WeaponDamage) bMagic = true;
-        }
-        int32 LowestReplacedGrade = MAX_int32;
-        for (const FGameplayTag Slot : Profile->AllowedSlots)
-        {
-            FRunPartyMember Trial = Member;
-            FRunEquipmentCommand Equip;
-            Equip.CharacterId = Member.CharacterId;
-            Equip.ItemIndex = Trial.Items.Add(Gift);
-            Equip.ExpectedRevision = Member.Equipment.Revision;
-            Equip.TargetSlot = Slot;
-            FText Error;
-            if (!RunEquipmentRules::Apply(Trial, Equip, Error)) continue;
-            FGameplayTagContainer Equipped;
-            for (const FRunEquipmentSlot& Entry : Trial.Equipment.Slots) Equipped.AppendTags(Trial.Items[Entry.ItemIndex].Tags);
-            if (Equipped.HasTag(EquipmentCombatRules::CommonBowTag) != Equipped.HasTag(EquipmentCombatRules::QuiverTag)) continue;
-            int32 ReplacedGrade = INDEX_NONE;
-            bool bImproves = true;
-            for (const FRunEquipmentSlot& Entry : Member.Equipment.Slots)
-            {
-                if (RunEquipmentRules::IsItemEquipped(Trial, Entry.ItemIndex)) continue;
-                const FRunItemDefinition& Old = Member.Items[Entry.ItemIndex];
-                ReplacedGrade = FMath::Max(ReplacedGrade, ItemGrade(Old));
-                if (!FitsWeapon(Old, Gift)
-                    || ItemGrade(Gift) < ItemGrade(Old)
-                    || (ItemGrade(Gift) == ItemGrade(Old) && !ImprovesStats(Gift, Old, bMagic)))
-                {
-                    bImproves = false;
-                    break;
-                }
-            }
-            if (!bImproves || ReplacedGrade >= LowestReplacedGrade) continue;
-            if (!RunSkillDependencies::DescribeLoss(Member, Trial).IsEmpty()) continue;
-            LowestReplacedGrade = ReplacedGrade;
-            Result = MoveTemp(Trial);
-        }
-        return LowestReplacedGrade != MAX_int32;
-    }
-
     void RecordGift(URunSaveGame& Save, const FRunItemDefinition& Item, FGuid RecipientId)
     {
         if (FRunGoldRewardClaim* Claim = RunPersonalRules::FindItemClaim(Save, Item.ItemInstanceId)) Claim->TransferredTo = Claim->CharacterId == RecipientId ? FGuid() : RecipientId;
@@ -142,24 +83,11 @@ namespace
         Notify(Notices, SenderId, Recipient.CharacterId, Item);
     }
 
-    bool HasAlternateUse(const FRunItemDefinition& Item, const FRunItemDefinition& Upgrade)
-    {
-        static const FGameplayTag Passive = FGameplayTag::RequestGameplayTag(TEXT("Item.Passive"), false);
-        for (const FGameplayTag Tag : Item.Tags)
-        {
-            if (Tag.MatchesTag(Passive) && !Upgrade.Tags.HasTag(Tag)) return true;
-        }
-        for (const FSoftObjectPath& Skill : Item.GrantedSkills)
-        {
-            if (!Upgrade.GrantedSkills.Contains(Skill)) return true;
-        }
-        return !Item.AiRules.IsEmpty() && Item.AiRules != Upgrade.AiRules;
-    }
-
     // Spare equipment is kept for alternate builds, offered to a human who can use it or sold at an active item shop.
     // 벗은 장비는 다른 빌드에 쓸 수 있으면 보관하고, 필요한 인간 동료에게 주거나 이용 중인 장비 상점에 판매합니다.
     bool HandleSpare(URunSaveGame& Save, FRunPartyMember& Owner, int32 Index, const FRunItemDefinition& Gift, TConstArrayView<FGuid> Humans, TArray<FRunBagItemNotice>& Notices, FText& OutError)
     {
+        using namespace RunBagItemRules;
         const FRunItemDefinition Item = Owner.Items[Index];
         if (RunEquipmentRules::IsStartingOutfit(Item)
             || HasAlternateUse(Item, Gift)
@@ -173,24 +101,106 @@ namespace
             GiveToHuman(Save, Owner.CharacterId, Ally, Item, Notices);
             return true;
         }
-        if (!Save.EncounterProgress.IsItemShop()) return true;
-        FRunItemSaleCommand Sale;
-        Sale.CharacterId = Owner.CharacterId;
-        Sale.ItemIndex = Index;
-        Sale.Asset = Item.Asset;
-        Sale.ItemInstanceId = Item.ItemInstanceId;
-        Sale.ExpectedEquipmentRevision = Owner.Equipment.Revision;
-        Sale.ExpectedShopRevision = Save.ItemShopState.Revision;
-        Sale.EncounterId = Save.EncounterProgress.SelectedEncounterId;
-        const int32 Before = Owner.Gold;
-        FText SaleError;
-        if (RunItemSaleRules::Apply(Owner, Save.ItemShopState, Save.EncounterProgress, Sale, SaleError))
-        {
-            if (FRunGoldRewardClaim* Claim = RunPersonalRules::FindItemClaim(Save, Item.ItemInstanceId)) Claim->bItemSold = true;
-            RunChoiceLog::Add(Save, ERunChoiceKind::Sale, Sale.EncounterId, Sale.CharacterId, RunChoiceLog::ItemKey(Item), {}, Owner.Gold - Before);
-        }
+        if (Save.EncounterProgress.IsItemShop()) SellSpare(Save, Owner, Index, Save.ItemShopState, Save.EncounterProgress);
         return true;
     }
+}
+
+int32 RunBagItemRules::GetGrade(const FRunItemDefinition& Item)
+{
+    static const TArray<FGameplayTag> Grades =
+    {
+        RunItemShopCatalog::ResolveRarityTag(TEXT("흰색")), RunItemShopCatalog::ResolveRarityTag(TEXT("초록색")), RunItemShopCatalog::ResolveRarityTag(TEXT("파란색")),
+        RunItemShopCatalog::ResolveRarityTag(TEXT("보라색")), RunItemShopCatalog::ResolveRarityTag(TEXT("주황색"))
+    };
+    return Grades.IndexOfByKey(Item.RarityTag.IsValid() ? Item.RarityTag : Item.CatalogRarityTag);
+}
+
+bool RunBagItemRules::UsesMagic(const FRunPartyMember& Member)
+{
+    return Member.Equipment.Slots.ContainsByPredicate([&Member](const FRunEquipmentSlot& Slot)
+    {
+        const FRunItemDefinition& Item = Member.Items[Slot.ItemIndex];
+        return EquipmentCombatRules::IsDamageWeapon(Item.Tags) && Item.MagicDamage > Item.WeaponDamage;
+    });
+}
+
+// Try the real equip command so occupancy, skill grants and two-handed conflicts agree with manual equipment.
+// 실제 장착 명령을 적용해 슬롯 점유, 부여 스킬, 양손 장비 충돌을 수동 장착과 똑같이 판정합니다.
+bool RunBagItemRules::FindUpgrade(const FRunPartyMember& Member, const FRunItemDefinition& Gift, FRunPartyMember& Result)
+{
+    const FRunEquipmentProfile* Profile = URunEquipmentCatalog::Get().ResolveProfile(Gift);
+    if (!Profile) return false;
+    const bool bMagic = UsesMagic(Member);
+    int32 LowestReplacedGrade = MAX_int32;
+    for (const FGameplayTag Slot : Profile->AllowedSlots)
+    {
+        FRunPartyMember Trial = Member;
+        FRunEquipmentCommand Equip;
+        Equip.CharacterId = Member.CharacterId;
+        Equip.ItemIndex = Trial.Items.Add(Gift);
+        Equip.ExpectedRevision = Member.Equipment.Revision;
+        Equip.TargetSlot = Slot;
+        FText Error;
+        if (!RunEquipmentRules::Apply(Trial, Equip, Error)) continue;
+        FGameplayTagContainer Equipped;
+        for (const FRunEquipmentSlot& Entry : Trial.Equipment.Slots) Equipped.AppendTags(Trial.Items[Entry.ItemIndex].Tags);
+        if (Equipped.HasTag(EquipmentCombatRules::CommonBowTag) != Equipped.HasTag(EquipmentCombatRules::QuiverTag)) continue;
+        int32 ReplacedGrade = INDEX_NONE;
+        bool bImproves = true;
+        for (const FRunEquipmentSlot& Entry : Member.Equipment.Slots)
+        {
+            if (RunEquipmentRules::IsItemEquipped(Trial, Entry.ItemIndex)) continue;
+            const FRunItemDefinition& Old = Member.Items[Entry.ItemIndex];
+            ReplacedGrade = FMath::Max(ReplacedGrade, GetGrade(Old));
+            if (!FitsWeapon(Old, Gift)
+                || GetGrade(Gift) < GetGrade(Old)
+                || (GetGrade(Gift) == GetGrade(Old) && !ImprovesStats(Gift, Old, bMagic)))
+            {
+                bImproves = false;
+                break;
+            }
+        }
+        if (!bImproves || ReplacedGrade >= LowestReplacedGrade) continue;
+        if (!RunSkillDependencies::DescribeLoss(Member, Trial).IsEmpty()) continue;
+        LowestReplacedGrade = ReplacedGrade;
+        Result = MoveTemp(Trial);
+    }
+    return LowestReplacedGrade != MAX_int32;
+}
+
+bool RunBagItemRules::HasAlternateUse(const FRunItemDefinition& Item, const FRunItemDefinition& Upgrade)
+{
+    static const FGameplayTag Passive = FGameplayTag::RequestGameplayTag(TEXT("Item.Passive"), false);
+    for (const FGameplayTag Tag : Item.Tags)
+    {
+        if (Tag.MatchesTag(Passive) && !Upgrade.Tags.HasTag(Tag)) return true;
+    }
+    for (const FSoftObjectPath& Skill : Item.GrantedSkills)
+    {
+        if (!Upgrade.GrantedSkills.Contains(Skill)) return true;
+    }
+    return !Item.AiRules.IsEmpty() && Item.AiRules != Upgrade.AiRules;
+}
+
+bool RunBagItemRules::SellSpare(URunSaveGame& Save, FRunPartyMember& Owner, int32 Index, FRunItemShopState& Shop, const FRunEncounterProgress& Encounter)
+{
+    if (!Owner.Items.IsValidIndex(Index)) return false;
+    const FRunItemDefinition Item = Owner.Items[Index];
+    FRunItemSaleCommand Sale;
+    Sale.CharacterId = Owner.CharacterId;
+    Sale.ItemIndex = Index;
+    Sale.Asset = Item.Asset;
+    Sale.ItemInstanceId = Item.ItemInstanceId;
+    Sale.ExpectedEquipmentRevision = Owner.Equipment.Revision;
+    Sale.ExpectedShopRevision = Shop.Revision;
+    Sale.EncounterId = Encounter.SelectedEncounterId;
+    const int32 Before = Owner.Gold;
+    FText Error;
+    if (!RunItemSaleRules::Apply(Owner, Shop, Encounter, Sale, Error)) return false;
+    if (FRunGoldRewardClaim* Claim = RunPersonalRules::FindItemClaim(Save, Item.ItemInstanceId)) Claim->bItemSold = true;
+    RunChoiceLog::Add(Save, ERunChoiceKind::Sale, Sale.EncounterId, Sale.CharacterId, RunChoiceLog::ItemKey(Item), {}, Owner.Gold - Before);
+    return true;
 }
 
 bool RunBagItemRules::Apply(URunSaveGame& Save, const FRunBagItemCommand& Command, TConstArrayView<FGuid> HumanCharacters, TArray<FRunBagItemNotice>& Notices, FText& OutError)

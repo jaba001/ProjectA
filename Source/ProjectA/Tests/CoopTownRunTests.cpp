@@ -283,4 +283,41 @@ bool FCoopTownTieTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCoopTownAiTest, "ProjectA.Run.Coop.AiErrands", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FCoopTownAiTest::RunTest(const FString& Parameters)
+{
+    FCoopTownFixture Fixture(2);
+    URunStateSubsystem* Run = Fixture.StartTown();
+    if (!TestNotNull(TEXT("Two participants start a town Run"), Run)) return false;
+    const FGameplayTag Easy = FCoopTownFixture::Difficulty(Run, 0);
+    const FGuid A = Fixture.Character(0);
+    const FGuid B = Fixture.Character(1);
+    TestTrue(TEXT("Both vote for the quest"), Run->VoteQuest(Fixture.Account(0), Easy, Fixture.Error) && Run->VoteQuest(Fixture.Account(1), Easy, Fixture.Error));
+    const FRunAuthorityStamp Stamp = Run->GetManagedStamp();
+    Run->CloseManagedRun();
+    URunStateSubsystem* Resumed = Fixture.NewSession(0);
+    if (!TestTrue(TEXT("The Host resumes alone"), Resumed && Resumed->ResumeManagedRun(Stamp, {Fixture.Account(0)}, Fixture.Error) && Resumed->ConfirmManagedResumeStarted(Fixture.Error))) return false;
+    const FRunPartyMember HumanBefore = Resumed->GetPartyMembers()[0];
+    const FRunPartyMember AiBefore = Resumed->GetPartyMembers()[1];
+    TestTrue(TEXT("Becoming an AI alone does nothing"), Resumed->FindPersonalState(B)->Stocks.IsEmpty());
+    TArray<FRunCompanionReport> Reports;
+    Resumed->OnCompanionsActed.AddLambda([&Reports](const TArray<FRunCompanionReport>& New) { Reports = New; });
+    if (!TestTrue(TEXT("The party departs"), Resumed->ApplyQuestDecision() && Resumed->GetPhase() == ERunPhase::Map)) AddError(Resumed->GetSaveError().ToString());
+    const FRunPartyMember& Human = Resumed->GetPartyMembers()[0];
+    const FRunPartyMember& Ai = Resumed->GetPartyMembers()[1];
+    TestTrue(TEXT("The human is untouched"), Human.Gold == HumanBefore.Gold && Human.Items.Num() == HumanBefore.Items.Num() && Resumed->FindPersonalState(A)->Stocks.IsEmpty());
+    TestTrue(TEXT("The AI buys with the balance it kept"), Ai.Gold <= AiBefore.Gold && !Resumed->FindPersonalState(B)->Stocks.IsEmpty());
+    TestTrue(TEXT("The owner's effects stay as they were"), Ai.TownGrowth.Effects == AiBefore.TownGrowth.Effects);
+    TestTrue(TEXT("Only the AI reports"), !Reports.ContainsByPredicate([&A](const FRunCompanionReport& Report) { return Report.CharacterId == A; }));
+    TestTrue(TEXT("The shared town keeps no stock"), Resumed->GetEncounterProgress().TownStocks.IsEmpty() && Resumed->GetItemShopState().Revision == 0);
+
+    const FName Node = Resumed->GetNodes()[0].NodeId;
+    if (!TestTrue(TEXT("The quest is won"), Resumed->BeginEncounter(Node, Easy) && Resumed->MarkCombatStarted() && Resumed->CompleteEncounter(ECombatResult::Victory) && Resumed->SelectGoldReward(Fixture.Account(0), A, Node, 0, Fixture.Error))) return false;
+    const int32 Purse = Resumed->GetPartyMembers()[1].Gold;
+    TestTrue(TEXT("The AI needs no confirmation"), Resumed->ContinueRun() && Resumed->GetPhase() == ERunPhase::EncounterChoice);
+    TestTrue(TEXT("The AI is paid once on the return"), Resumed->GetPartyMembers()[1].Gold > Purse && !Resumed->ContinueRun());
+    return true;
+}
+
 #endif

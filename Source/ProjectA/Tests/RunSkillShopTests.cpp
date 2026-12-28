@@ -104,7 +104,7 @@ bool FRunSkillShopLoadoutTest::RunTest(const FString& Parameters)
             for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers())
             {
                 TestTrue(TEXT("All allies start with only the shared unarmed attack"), Member.bHasSkillLoadout && Member.Skills.Num() == 1 && Member.Skills[0] == Unarmed);
-                TestEqual(TEXT("Only the selected character receives the fresh 10G balance"), Member.Gold, Member.SlotIndex == SelectedSlot ? 10 : 0);
+                TestEqual(TEXT("Every character receives the fresh 10G balance"), Member.Gold, 10);
             }
             if (!TestTrue(TEXT("Each shop opens after the first victory"), Fixture.ReachShop(FName(*FString::Printf(TEXT("Shop_%02d"), ShopIndex)), INDEX_NONE, 1.0f))) return false;
             const TArray<FRunPartyMember> Before = Fixture.Run->GetPartyMembers();

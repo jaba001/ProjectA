@@ -69,8 +69,8 @@ public:
     // 현재 마을의 시계가 시작되기 전에는 음수입니다.
     UPROPERTY(SaveGame)
     float TownSecondsLeft = -1.f;
-    // Used only by co-op town Runs, with one entry per created character.
-    // 협동 마을 Run에서만 쓰며 생성한 캐릭터마다 하나씩 둡니다.
+    // One entry per created character in co-op; a single-player Run keeps only the shop stock of its AI companions here.
+    // 협동은 생성한 캐릭터마다 하나씩 두며, 싱글은 AI 동료의 상점 진열만 여기에 보관합니다.
     UPROPERTY(SaveGame)
     TArray<FRunPersonalState> PersonalStates;
     UPROPERTY(SaveGame)

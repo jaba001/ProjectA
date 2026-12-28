@@ -458,44 +458,53 @@ bool URunStateSubsystem::UseTownEncounter(const FRunAccountId& AccountId, const 
         OutError = FText::GetEmpty();
         return true;
     }
-    const int32 Visit = RunTownServices::VisitNumber(CompletedNodes.Num());
     OutError = FText::FromString(TEXT("현재 마을에서만 이용할 수 있습니다."));
     if (!IsTargetRun() || Phase != ERunPhase::EncounterChoice
-        || !EncounterProgress.IsTownVisit() || Command.Visit != Visit
+        || !EncounterProgress.IsTownVisit()
         || !RunTownLayout::MatchesVisit(TargetRun, CompletedNodes.Num(), EncounterProgress)) return false;
-    const FEncounter* Encounter = Find(Command.EncounterId);
-    if (!Encounter || Encounter->TownTag != EncounterProgress.TownTag) return false;
     if (!CanChangeEquipment(AccountId, Command.CharacterId, OutError)) return false;
+    TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
+    return ApplyTownEncounter(*Save, AccountId, Command, OutError) && CommitSaveCandidate(Save.Get(), OutError);
+}
 
-    const int32 Used = GetUses(TargetRun.TownEncounter, *Encounter, Command.CharacterId, Visit);
+bool URunStateSubsystem::ApplyTownEncounter(URunSaveGame& Save, const FRunAccountId& AccountId, const FRunTownEncounterCommand& Command, FText& OutError) const
+{
+    using namespace RunTownEncounters;
+    const int32 Visit = RunTownServices::VisitNumber(Save.CompletedNodes.Num());
+    OutError = FText::FromString(TEXT("현재 마을에서만 이용할 수 있습니다."));
+    const FEncounter* Encounter = Find(Command.EncounterId);
+    if (!Encounter || Command.Visit != Visit || Encounter->TownTag != Save.EncounterProgress.TownTag) return false;
+
+    const TArray<FRunPartyMember>& Party = Save.Party;
+    const FRunTownEncounterState& State = Save.TargetRun.TownEncounter;
+    const int32 Used = GetUses(State, *Encounter, Command.CharacterId, Visit);
     OutError = FText::FromString(TEXT("이 마을에서는 더 이용할 수 없습니다."));
-    if (GetRemaining(TargetRun.TownEncounter, *Encounter, Command.CharacterId, Visit) < 1) return false;
+    if (GetRemaining(State, *Encounter, Command.CharacterId, Visit) < 1) return false;
     OutError = FText::FromString(TEXT("필요한 조건을 갖추지 못했습니다."));
-    if (!MeetsConditions(*Encounter, PartyMembers)) return false;
+    if (!MeetsConditions(*Encounter, Party)) return false;
     OutError = FText::FromString(TEXT("이용 기록이 바뀌었습니다. 다시 확인해 주세요."));
     if (Used != Command.ExpectedUses) return false;
 
     const FGuid TargetId = Encounter->bPartyTarget ? Command.TargetId : Command.CharacterId;
-    const int32 Index = PartyMembers.IndexOfByPredicate([&TargetId](const FRunPartyMember& Member) { return Member.bCreated && Member.CharacterId == TargetId; });
+    const int32 Index = Party.IndexOfByPredicate([&TargetId](const FRunPartyMember& Entry) { return Entry.bCreated && Entry.CharacterId == TargetId; });
     OutError = FText::FromString(TEXT("본인의 생존 캐릭터만 고를 수 있습니다."));
-    if (Index == INDEX_NONE || PartyMembers[Index].OwnerAccountId != AccountId || PartyMembers[Index].CurrentHP == 0.f) return false;
+    if (Index == INDEX_NONE || Party[Index].OwnerAccountId != AccountId || Party[Index].CurrentHP == 0.f) return false;
     OutError = FText::FromString(TEXT("이 캐릭터는 필요한 조건을 갖추지 못했습니다."));
-    if (!CanTarget(*Encounter, PartyMembers[Index])) return false;
+    if (!CanTarget(*Encounter, Party[Index])) return false;
 
     int32 PartnerIndex = INDEX_NONE;
     if (Encounter->bPairTarget)
     {
-        PartnerIndex = PartyMembers.IndexOfByPredicate([&Command](const FRunPartyMember& Member) { return Member.bCreated && Member.CharacterId == Command.PartnerId; });
+        PartnerIndex = Party.IndexOfByPredicate([&Command](const FRunPartyMember& Entry) { return Entry.bCreated && Entry.CharacterId == Command.PartnerId; });
         OutError = FText::FromString(TEXT("살아 있는 본인 캐릭터 중 서로 다른 두 명을 골라야 합니다."));
         if (PartnerIndex == INDEX_NONE || PartnerIndex == Index
-            || PartyMembers[PartnerIndex].OwnerAccountId != AccountId
-            || PartyMembers[PartnerIndex].CurrentHP == 0.f
-            || !CanTarget(*Encounter, PartyMembers[PartnerIndex])) return false;
+            || Party[PartnerIndex].OwnerAccountId != AccountId
+            || Party[PartnerIndex].CurrentHP == 0.f
+            || !CanTarget(*Encounter, Party[PartnerIndex])) return false;
     }
 
-    TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
-    FRunPartyMember& Member = Save->Party[Index];
-    FRandomStream Random = MakeUseStream(*Save, Command);
+    FRunPartyMember& Member = Save.Party[Index];
+    FRandomStream Random = MakeUseStream(Save, Command);
     const FOption* Option = Encounter->Mode == EMode::Draw ? DrawOption(*Encounter, Random) : Encounter->FindOption(Command.OptionId);
     OutError = FText::FromString(TEXT("고를 수 없는 선택지입니다."));
     if (!Option) return false;
@@ -505,15 +514,15 @@ bool URunStateSubsystem::UseTownEncounter(const FRunAccountId& AccountId, const 
     if (Option->Effect.IsValid() && !RunTownEffects::CanReceive(Member.TownGrowth.Effects, Option->Effect)) return false;
     // Each co-op participant chooses for their own character, so the limit applies to a single-player party only.
     // 협동 참가자는 각자 자기 캐릭터로 선택하므로 파티당 제한은 싱글에만 적용합니다.
-    if (Option->Effect.IsValid() && !Save->TargetRun.TownEncounter.bPerCharacter && RunTownEffects::Find(Option->Effect)->bOnePerParty)
+    if (Option->Effect.IsValid() && !State.bPerCharacter && RunTownEffects::Find(Option->Effect)->bOnePerParty)
     {
         OutError = FText::FromString(TEXT("파티에 이미 이 효과를 가진 캐릭터가 있습니다."));
-        if (Save->Party.ContainsByPredicate([Option](const FRunPartyMember& Other) { return Other.TownGrowth.Effects.HasTagExact(Option->Effect); })) return false;
+        if (Party.ContainsByPredicate([Option](const FRunPartyMember& Other) { return Other.TownGrowth.Effects.HasTagExact(Option->Effect); })) return false;
     }
 
     if (PartnerIndex != INDEX_NONE)
     {
-        FRunPartyMember& Partner = Save->Party[PartnerIndex];
+        FRunPartyMember& Partner = Save.Party[PartnerIndex];
         OutError = FText::FromString(TEXT("이미 다른 사람과 이어져 있습니다."));
         if (!RunTownEffects::CanReceive(Partner.TownGrowth.Effects, Option->Effect)) return false;
         Partner.TownGrowth.Effects.AddTag(Option->Effect);
@@ -573,11 +582,12 @@ bool URunStateSubsystem::UseTownEncounter(const FRunAccountId& AccountId, const 
         if (MP > 0.f) Member.CurrentMP += MP;
     }
     if (Gold > 0 && !AddGold(Member, Gold, Record, OutError)) return false;
-    if (!Option->Rarities.IsEmpty() && !GrantEquipment(*Save, Member, Option->Rarities, Random, Record.Item, OutError)) return false;
+    if (!Option->Rarities.IsEmpty() && !GrantEquipment(Save, Member, Option->Rarities, Random, Record.Item, OutError)) return false;
 
     TArray<FName> Offered;
     for (const FOption& Entry : Encounter->Options) Offered.Add(Entry.Id);
-    RunChoiceLog::Add(*Save, ERunChoiceKind::Service, Encounter->Id, TargetId, Option->Id, MoveTemp(Offered), Record.Gold);
-    Save->TargetRun.TownEncounter.Records.Add(MoveTemp(Record));
-    return CommitSaveCandidate(Save.Get(), OutError);
+    RunChoiceLog::Add(Save, ERunChoiceKind::Service, Encounter->Id, TargetId, Option->Id, MoveTemp(Offered), Record.Gold);
+    Save.TargetRun.TownEncounter.Records.Add(MoveTemp(Record));
+    OutError = FText::GetEmpty();
+    return true;
 }

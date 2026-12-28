@@ -51,6 +51,8 @@ public:
     // 이 참가자의 화면에 불러오기를 마쳤다고 서버에 알린 마을입니다.
     FGameplayTag GetShownTown() const { return ShownTown; }
     bool IsRunParticipant() const { return !RunParticipantAccount.IsEmpty(); }
+    UFUNCTION(Client, Reliable)
+    void ClientReceiveCompanionReport(const FText& Report);
     // Leaves a lost Run for the main menu; ignored while the Run is still in progress.
     // 패배한 Run에서 메인 메뉴로 나가며 Run이 진행 중이면 무시합니다.
     void RequestReturnToMainMenu();

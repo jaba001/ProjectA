@@ -145,6 +145,16 @@ namespace
     }
 }
 
+bool RunCombatRewards::RollGold(const FRunItemShopState& Shop, const FRunWeaponSkillRulesState& Rules, const TArray<int32>& GoldChoices, FRandomStream& Random, int32& OutGold, FText& OutError)
+{
+    int32 Minimum = 0;
+    int32 Maximum = 0;
+    if (!ResolveGoldRange(Shop, Rules, GoldChoices, Minimum, Maximum, OutError)) return false;
+    OutGold = Random.RandRange(Minimum, Maximum);
+    OutError = FText::GetEmpty();
+    return true;
+}
+
 bool RunCombatRewards::LoadDropRules(FRunItemShopState& Shop, FText& OutError)
 {
     FString DropCsv;

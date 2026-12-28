@@ -712,8 +712,7 @@ URunSaveGame* URunStateSubsystem::CreateInitialSaveData(const TArray<FRunPartyMe
             if (!Catalog->ResolveStartingSkills(Member.ClassId, Skills, OutError)) return nullptr;
             for (USkillDefinitionDataAsset* Skill : Skills) Member.Skills.Add(FSoftObjectPath(Skill));
             RunEquipmentRules::InitializeStartingEquipment(Member, Save->ItemShopState.Catalog);
-            const bool bSinglePlayer = Identity.HasSingleLocalParticipant();
-            if (!bSinglePlayer || Member.bPlayerControlled) Member.Gold = Pool->StartingGold;
+            Member.Gold = Pool->StartingGold;
         }
     }
     Save->Nodes = RunProgressRules::GetPrototypeRoute().Nodes;
@@ -1530,6 +1529,7 @@ bool URunStateSubsystem::ContinueRun()
             for (FRunPersonalState& State : Save->PersonalStates) State.Stocks.Reset();
         }
         else Save->TownSecondsLeft = GetTownSecondsLeft() + GetDefault<UProjectATownSettings>()->QuestVictorySeconds;
+        SettleCompanionGold(*Save);
         const bool bHasSurvivor = Save->Party.ContainsByPredicate([](const FRunPartyMember& Member) { return Member.bCreated && Member.CurrentHP > 0.f; });
         for (FRunPartyMember& Member : Save->Party)
         {
@@ -1659,8 +1659,10 @@ bool URunStateSubsystem::SkipQuest(bool bTimeUp)
     const int32 Completed = CompletedNodes.Num();
     TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
     FRunEncounterProgress& Progress = Save->EncounterProgress;
+    TArray<FRunCompanionReport> Reports;
     if (bInTown)
     {
+        ActTownCompanions(*Save, Reports);
         Progress.bCompleted = true;
         Save->TargetRun.CompletedEncounterChoices.Add(Progress.TownId);
     }
@@ -1695,6 +1697,7 @@ bool URunStateSubsystem::SkipQuest(bool bTimeUp)
     // 퀘스트를 건너뛰면 곧바로 PvP로 출발하므로 같은 저장 트랜잭션에서 상대를 배정합니다.
     if (!AssignPvpOpponent(*Save, SaveError) || !CommitSaveCandidate(Save.Get(), SaveError)) return false;
     PendingGoldRewardState = FRunGoldRewardState();
+    if (!Reports.IsEmpty()) OnCompanionsActed.Broadcast(Reports);
     return true;
 }
 
@@ -1773,6 +1776,10 @@ bool URunStateSubsystem::LeaveTownBuilding()
     if (Phase != ERunPhase::EncounterChoice || !Progress.SelectedEncounterId.IsNone()) return false;
     if (ActivePersonalId.IsValid() || (UsesPersonalTown() && IsPveQuestAvailable() && !QuestVote.Decision.IsValid())) return false;
     RunPersonalRules::LeaveBuildings(Save->PersonalStates);
+    // Companions finish their own business before the opponent is matched, so a mirrored party copies their final gear.
+    // 동료가 볼일을 마친 뒤 상대를 배정하므로 복제 상대도 동료의 최종 장비를 갖춥니다.
+    TArray<FRunCompanionReport> Reports;
+    ActTownCompanions(*Save, Reports);
     // Departure completes the visit and keeps the stock, so coming back to this town cannot reroll its shops.
     // 출발하면 방문을 완료하고 진열은 보관해 이 마을로 돌아와도 상점을 다시 뽑지 못하게 합니다.
     Progress.bCompleted = true;
@@ -1780,8 +1787,9 @@ bool URunStateSubsystem::LeaveTownBuilding()
     Save->Phase = ERunPhase::Map;
     // Leaving the town before a Snapshot battle matches its opponent, so the preview, the battle and a reload all meet the same one.
     // Snapshot 전투 앞 마을을 떠날 때 상대를 배정하므로 미리보기·전투·다시 불러오기가 모두 같은 상대를 만납니다.
-    if (!AssignPvpOpponent(*Save, SaveError)) return false;
-    return CommitSaveCandidate(Save.Get(), SaveError);
+    if (!AssignPvpOpponent(*Save, SaveError) || !CommitSaveCandidate(Save.Get(), SaveError)) return false;
+    if (!Reports.IsEmpty()) OnCompanionsActed.Broadcast(Reports);
+    return true;
 }
 
 void URunStateSubsystem::UpdatePartyMemberHP(int32 SlotIndex, float CurrentHP)

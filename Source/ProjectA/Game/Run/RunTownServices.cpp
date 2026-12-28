@@ -64,35 +64,6 @@ namespace
         }
     };
 
-    bool TakeBath(URunSaveGame& Save, int32 Index, const FProfessionDefinition& Profession, const FRunTownServiceCommand& Command, FText& OutError)
-    {
-        FRunTargetState& State = Save.TargetRun;
-        FRunPartyMember& Member = Save.Party[Index];
-        const int32 Count = State.BathCount(Member.CharacterId, Command.Visit);
-        OutError = FText::FromString(TEXT("입욕 기록이 바뀌었습니다. 다시 확인해 주세요."));
-        if (Count != Command.ExpectedBathCount || Count == MAX_int32) return false;
-        if (Count == 0)
-        {
-            // A full guest still needs the first bath to unlock paid-in-health repeats.
-            // 이미 회복된 손님도 첫 입욕을 거쳐야 체력을 쓰는 재입욕을 할 수 있습니다.
-            if (RunTownEffects::CanRestoreHP(Member)) Member.CurrentHP = Profession.MaxHP;
-            Member.CurrentMP = Profession.MaxMP;
-        }
-        else
-        {
-            OutError = FText::FromString(TEXT("입욕 후 생존할 수 있는 HP가 필요합니다."));
-            if (!RunTownServices::CanBathe(Member.CurrentHP, Profession.MaxHP)) return false;
-            Member.CurrentHP -= RunTownServices::BathDamage(Profession.MaxHP);
-        }
-        State.InnVisit = Command.Visit;
-        FRunHotSpringGuest& Guest = State.HotSpringGuests.FindOrAdd(Member.CharacterId);
-        ++Guest.Count;
-        if (Count > 0) ++Guest.FireStacks;
-        RunChoiceLog::Add(Save, ERunChoiceKind::Service, Command.TownTag.GetTagName(), Member.CharacterId, Count == 0 ? TEXT("HotSpring.Restore") : TEXT("HotSpring.Fire"));
-        OutError = FText::GetEmpty();
-        return true;
-    }
-
     bool GrantStarterKits(URunSaveGame& Save, FText& OutError)
     {
         FGameplayTagContainer Required;
@@ -162,6 +133,52 @@ RunTownServices::FRecovery RunTownServices::Recovery(ETownService Service, const
     return {FMath::Min(MissingHP, MaxHP * Inn->HP), FMath::Min(MissingMP, MaxMP * Inn->MP)};
 }
 
+bool RunTownServices::TakeBath(URunSaveGame& Save, int32 Index, const FProfessionDefinition& Profession, const FRunTownServiceCommand& Command, FText& OutError)
+{
+    FRunTargetState& State = Save.TargetRun;
+    FRunPartyMember& Member = Save.Party[Index];
+    const int32 Count = State.BathCount(Member.CharacterId, Command.Visit);
+    OutError = FText::FromString(TEXT("입욕 기록이 바뀌었습니다. 다시 확인해 주세요."));
+    if (Count != Command.ExpectedBathCount || Count == MAX_int32) return false;
+    if (Count == 0)
+    {
+        // A full guest still needs the first bath to unlock paid-in-health repeats.
+        // 이미 회복된 손님도 첫 입욕을 거쳐야 체력을 쓰는 재입욕을 할 수 있습니다.
+        if (RunTownEffects::CanRestoreHP(Member)) Member.CurrentHP = Profession.MaxHP;
+        Member.CurrentMP = Profession.MaxMP;
+    }
+    else
+    {
+        OutError = FText::FromString(TEXT("입욕 후 생존할 수 있는 HP가 필요합니다."));
+        if (!CanBathe(Member.CurrentHP, Profession.MaxHP)) return false;
+        Member.CurrentHP -= BathDamage(Profession.MaxHP);
+    }
+    State.InnVisit = Command.Visit;
+    FRunHotSpringGuest& Guest = State.HotSpringGuests.FindOrAdd(Member.CharacterId);
+    ++Guest.Count;
+    if (Count > 0) ++Guest.FireStacks;
+    RunChoiceLog::Add(Save, ERunChoiceKind::Service, Command.TownTag.GetTagName(), Member.CharacterId, Count == 0 ? TEXT("HotSpring.Restore") : TEXT("HotSpring.Fire"));
+    OutError = FText::GetEmpty();
+    return true;
+}
+
+bool RunTownServices::UseInn(FRunPartyMember& Guest, ETownService Service, const FProfessionDefinition& Profession, FText& OutError)
+{
+    OutError = FText::FromString(TEXT("여관을 이용할 수 없습니다."));
+    const int32 Cost = Price(Service);
+    if (Cost <= 0 || !FMath::IsFinite(Guest.CurrentMP) || Guest.CurrentMP < 0.f) return false;
+    const FRecovery Amount = Recovery(Service, Guest, Profession.MaxHP, Profession.MaxMP);
+    OutError = FText::FromString(TEXT("회복할 수 있는 생명력이나 마나가 없습니다."));
+    if (!Amount.HasEffect()) return false;
+    OutError = FText::FromString(TEXT("골드가 부족합니다."));
+    if (Guest.Gold < Cost) return false;
+    Guest.Gold -= Cost;
+    if (Amount.HP > 0.f) Guest.CurrentHP = FMath::Min(Guest.CurrentHP + Amount.HP, Profession.MaxHP);
+    if (Amount.MP > 0.f) Guest.CurrentMP = FMath::Min(Guest.CurrentMP + Amount.MP, static_cast<float>(Profession.MaxMP));
+    OutError = FText::GetEmpty();
+    return true;
+}
+
 bool RunTownServices::Validate(const URunSaveGame& Save, FText& OutError)
 {
     const FRunTargetState& State = Save.TargetRun;
@@ -222,25 +239,9 @@ bool URunStateSubsystem::UseTownService(const FRunAccountId& AccountId, const FR
     if (!FMath::IsFinite(Guest.CurrentMP) || Guest.CurrentMP < 0.f) return false;
     FProfessionDefinition Profession;
     if (!ResolveMemberProfession(Guest, Profession, OutError)) return false;
-    if (bHotSpring)
-    {
-        TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
-        return TakeBath(*Save, Index, Profession, Command, OutError) && CommitSaveCandidate(Save.Get(), OutError);
-    }
-    const int32 Cost = RunTownServices::Price(Command.Service);
-    if (Cost <= 0) return false;
-    const auto Amount = RunTownServices::Recovery(Command.Service, Guest, Profession.MaxHP, Profession.MaxMP);
-    OutError = FText::FromString(TEXT("회복할 수 있는 생명력이나 마나가 없습니다."));
-    if (!Amount.HasEffect()) return false;
-    OutError = FText::FromString(TEXT("골드가 부족합니다."));
-    if (Guest.Gold < Cost) return false;
-
     // Charge the guest in the same checkpoint as the healing. The inn has no per-visit limit.
     // 같은 체크포인트에 이용자의 결제와 회복을 함께 저장합니다. 여관은 방문당 이용 횟수 제한이 없습니다.
     TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
-    FRunPartyMember& Updated = Save->Party[Index];
-    Updated.Gold -= Cost;
-    if (Amount.HP > 0.f) Updated.CurrentHP = FMath::Min(Guest.CurrentHP + Amount.HP, Profession.MaxHP);
-    if (Amount.MP > 0.f) Updated.CurrentMP = FMath::Min(Guest.CurrentMP + Amount.MP, static_cast<float>(Profession.MaxMP));
-    return CommitSaveCandidate(Save.Get(), OutError);
+    const bool bUsed = bHotSpring ? RunTownServices::TakeBath(*Save, Index, Profession, Command, OutError) : RunTownServices::UseInn(Save->Party[Index], Command.Service, Profession, OutError);
+    return bUsed && CommitSaveCandidate(Save.Get(), OutError);
 }

@@ -15,6 +15,7 @@
 #include "Game/Run/RunRecoveryTypes.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunStateSubsystem.h"
+#include "Game/Run/RunTownAi.h"
 #include "Game/Run/RunTownEffects.h"
 #include "Game/Run/RunTownEncounters.h"
 #include "Game/Run/RunTownLayout.h"
@@ -657,6 +658,177 @@ bool FTownShopRulesTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("HP를 5만 남긴다"), Manor.Edit([](URunSaveGame& Save) { Save.Party[0].CurrentHP = 5.f; return true; }))) return false;
     TestFalse(TEXT("HP가 1 이상 남지 않으면 살 수 없다"), Buy(Manor, Manor.Run->GetItemShopState().Offers[0].OfferId));
     TestEqual(TEXT("거절되면 HP도 그대로"), Manor.Member().CurrentHP, 5.f);
+    return true;
+}
+
+namespace
+{
+    // Personal uses this character spent on one encounter.
+    // 이 캐릭터가 인카운터 하나를 이용한 횟수입니다.
+    int32 CountUses(const FTownEncounterFixture& Fixture, FName EncounterId, int32 Index)
+    {
+        return RunTownEncounters::GetUses(Fixture.Run->GetTargetRunState().TownEncounter, *RunTownEncounters::Find(EncounterId), Fixture.Member(Index).CharacterId, 0);
+    }
+
+    const FRunPersonalState* Companion(const FTownEncounterFixture& Fixture, int32 Index)
+    {
+        return Fixture.Run->FindPersonalState(Fixture.Member(Index).CharacterId);
+    }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownAiErrandsTest, "ProjectA.Run.TownAi.Errands", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownAiErrandsTest::RunTest(const FString& Parameters)
+{
+    const RunTownAi::FRules* Rules = RunTownAi::GetRules();
+    if (!TestNotNull(TEXT("판단 기준 표를 읽는다"), Rules)) return false;
+    FTownEncounterFixture Fixture;
+    if (!TestTrue(TEXT("첫 마을 방문"), Fixture.Visit(TEXT("Basic"), 1)))
+    {
+        AddError(Fixture.Error.ToString());
+        return false;
+    }
+    URunStateSubsystem* Run = Fixture.Run.Get();
+    for (int32 Index = 1; Index < 4; ++Index) TestTrue(TEXT("동료도 같은 골드로 시작한다"), Fixture.Member(Index).Gold == Fixture.Member().Gold && Fixture.Member().Gold > 0);
+    TestFalse(TEXT("판단 전에는 동료의 진열이 없다"), Companion(Fixture, 1) != nullptr);
+
+    // 1 is nearly dead with little gold, 2 is rich and healthy, 3 is nearly dead without gold.
+    // 1번은 적은 골드로 빈사, 2번은 부유하고 건강, 3번은 골드 없이 빈사 상태입니다.
+    const bool bPrepared = Fixture.Edit([](URunSaveGame& Save)
+    {
+        Save.Party[1].CurrentHP = Save.Party[3].CurrentHP = 1.f;
+        Save.Party[1].CurrentMP = 0.f;
+        Save.Party[1].Gold = 10;
+        Save.Party[2].Gold = 500;
+        Save.Party[3].Gold = 0;
+        return true;
+    });
+    if (!TestTrue(TEXT("동료 상태 준비"), bPrepared)) return false;
+    const FRunEncounterOffer* Offer = Run->GetEncounterProgress().Offers.FindByPredicate([](const FRunEncounterOffer& Entry) { return Entry.IsItemShop(); });
+    if (!TestTrue(TEXT("인간이 상점을 열었다 나온다"), Offer && Run->SelectRunEncounter(Offer->EncounterId) && Run->LeaveRunEncounter())) return false;
+    const FRunPartyMember Human = Fixture.Member();
+    const TArray<FRunTownShopStock> HumanStock = Run->GetEncounterProgress().TownStocks;
+    TArray<FRunCompanionReport> Reports;
+    Run->OnCompanionsActed.AddLambda([&Reports](const TArray<FRunCompanionReport>& New) { Reports = New; });
+    if (!TestTrue(TEXT("퀘스트로 출발"), Run->LeaveRunEncounter()))
+    {
+        AddError(Run->GetSaveError().ToString());
+        return false;
+    }
+
+    TestTrue(TEXT("인간의 골드·장비·상태는 그대로다"), Fixture.Member().Gold == Human.Gold && Fixture.Member().Items.Num() == Human.Items.Num() && Fixture.Member().CurrentHP == Human.CurrentHP && Fixture.Member().Equipment.Revision == Human.Equipment.Revision);
+    const TArray<FRunTownShopStock>& KeptStock = Run->GetEncounterProgress().TownStocks;
+    if (TestEqual(TEXT("인간의 진열 수는 그대로다"), KeptStock.Num(), HumanStock.Num()))
+    {
+        for (int32 Index = 0; Index < HumanStock[0].Offers.Num(); ++Index) TestTrue(TEXT("인간의 상품은 그대로다"), KeptStock[0].Offers[Index].Item.ItemInstanceId == HumanStock[0].Offers[Index].Item.ItemInstanceId && !KeptStock[0].Offers[Index].bSold);
+    }
+    TestNull(TEXT("인간에게는 개인 진열을 만들지 않는다"), Run->FindPersonalState(Human.CharacterId));
+    TestTrue(TEXT("빈사 동료는 목표 HP까지 회복한다"), Fixture.Member(1).CurrentHP >= Fixture.Stats(1).MaxHP * Rules->HPGoal);
+    TestTrue(TEXT("부유한 동료는 자기 진열에서 산다"), Fixture.Member(2).Gold < 500 && Companion(Fixture, 2) && Companion(Fixture, 2)->Stocks.ContainsByPredicate([](const FRunTownShopStock& Stock) { return Stock.Offers.ContainsByPredicate([](const FRunItemShopOffer& Entry) { return Entry.bSold; }); }));
+    if (Companion(Fixture, 1) && Companion(Fixture, 2)) TestTrue(TEXT("동료마다 진열 사본이 다르다"), Companion(Fixture, 1)->Stocks[0].Offers[0].Item.ItemInstanceId != Companion(Fixture, 2)->Stocks[0].Offers[0].Item.ItemInstanceId);
+    for (int32 Index = 1; Index < 4; ++Index)
+    {
+        TestTrue(TEXT("동료의 골드는 음수가 되지 않는다"), Fixture.Member(Index).Gold >= 0);
+        for (const FRunTownShopStock& Stock : Companion(Fixture, Index)->Stocks) TestEqual(TEXT("동료는 리롤하지 않는다"), Stock.RerollPrice, 1);
+    }
+    TestTrue(TEXT("행동과 이유를 한 줄로 알린다"), Reports.Num() >= 2 && Reports.ContainsByPredicate([&](const FRunCompanionReport& Report) { return Report.CharacterId == Fixture.Member(2).CharacterId && Report.Text.ToString().Contains(TEXT("구매")) && !Report.Text.ToString().Contains(TEXT("\n")); }));
+    for (const FRunCompanionReport& Report : Reports) AddInfo(Report.Text.ToString());
+    if (!TestTrue(TEXT("저장 후 이어하기"), Run->LoadStandaloneCheckpoint(Fixture.Error))) AddError(Fixture.Error.ToString());
+
+    // Going back and leaving again must reuse the same stock and find nothing new to do.
+    // 돌아왔다가 다시 떠나도 같은 진열을 쓰며 새로 할 일이 없어야 합니다.
+    const TArray<FRunPartyMember> Settled = Run->GetPartyMembers();
+    const FGuid FirstCopy = Companion(Fixture, 2)->Stocks[0].Offers[0].Item.ItemInstanceId;
+    if (!TestTrue(TEXT("마을로 돌아왔다 다시 출발"), Run->ReturnToTown() && Run->LeaveRunEncounter())) return false;
+    TestTrue(TEXT("진열을 다시 뽑지 않는다"), Companion(Fixture, 2)->Stocks[0].Offers[0].Item.ItemInstanceId == FirstCopy);
+    for (int32 Index = 1; Index < 4; ++Index) TestTrue(TEXT("반복 출발로 다시 사거나 회복하지 않는다"), Fixture.Member(Index).Gold == Settled[Index].Gold && Fixture.Member(Index).CurrentHP == Settled[Index].CurrentHP && Fixture.Member(Index).Items.Num() == Settled[Index].Items.Num());
+
+    if (!TestTrue(TEXT("퀘스트 승리"), Run->BeginEncounter(Run->GetNodes()[0].NodeId, RunPveDifficulty::GetMediumTag()) && Run->MarkCombatStarted() && Run->CompleteEncounter(ECombatResult::Victory) && RunRewardTests::CollectPendingGoldRewards(Run))) return false;
+    TArray<int32> Before;
+    for (int32 Index = 0; Index < 4; ++Index) Before.Add(Fixture.Member(Index).Gold);
+    TArray<FRunMonsterDefinition> Roster;
+    TArray<int32> Range;
+    if (!TestTrue(TEXT("골드 범위"), RunPveDifficulty::Resolve(Run->GetTargetRunState(), 0, Roster, Range, Fixture.Error)) || !TestTrue(TEXT("마을로 복귀"), Run->ContinueRun())) return false;
+    TestEqual(TEXT("인간의 보상은 더 늘지 않는다"), Fixture.Member().Gold, Before[0]);
+    for (int32 Index = 1; Index < 4; ++Index)
+    {
+        const int32 Paid = Fixture.Member(Index).Gold - Before[Index];
+        TestTrue(TEXT("동료는 같은 범위의 퀘스트 골드를 받는다"), Paid >= FMath::Min(Range) && Paid <= FMath::Max(Range));
+        int32 Records = 0;
+        for (const FRunChoiceRecord& Record : Run->GetChoiceLog().Records) Records += Record.Kind == ERunChoiceKind::Reward && Record.CharacterId == Fixture.Member(Index).CharacterId ? 1 : 0;
+        TestEqual(TEXT("정산은 한 번만 기록한다"), Records, 1);
+    }
+    TestFalse(TEXT("다시 정산할 수 없다"), Run->ContinueRun());
+    TestTrue(TEXT("정산 후 이어하기"), Run->LoadStandaloneCheckpoint(Fixture.Error));
+
+    // Skipping from the quest board also departs, so companions act there too.
+    // 게시판에서 건너뛰어도 마을을 떠나므로 동료가 행동합니다.
+    FTownEncounterFixture Skipped;
+    if (!TestTrue(TEXT("건너뛰기용 첫 마을"), Skipped.Visit(TEXT("Basic"), 1) && Skipped.Edit([](URunSaveGame& Save) { Save.Party[1].CurrentHP = 1.f; return true; }))) return false;
+    const int32 Purse = Skipped.Member(3).Gold;
+    if (!TestTrue(TEXT("퀘스트 건너뛰기"), Skipped.Run->SkipPveQuest())) AddError(Skipped.Run->GetSaveError().ToString());
+    TestTrue(TEXT("건너뛰고 떠나도 회복한다"), Skipped.Member(1).CurrentHP >= Skipped.Stats(1).MaxHP * Rules->HPGoal);
+    TestTrue(TEXT("건너뛴 퀘스트는 골드를 주지 않는다"), Skipped.Member(3).Gold <= Purse);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownAiEncountersTest, "ProjectA.Run.TownAi.Encounters", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownAiEncountersTest::RunTest(const FString& Parameters)
+{
+    const RunTownAi::FRules* Rules = RunTownAi::GetRules();
+    if (!TestNotNull(TEXT("판단 기준 표를 읽는다"), Rules)) return false;
+    const auto Leave = [this](FTownEncounterFixture& Fixture)
+    {
+        const bool bLeft = Fixture.Run->LeaveRunEncounter() && Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error);
+        if (!bLeft) AddError(Fixture.Run->GetSaveError().ToString() + Fixture.Error.ToString());
+        return bLeft;
+    };
+
+    FTownEncounterFixture Lagoon;
+    if (!TestTrue(TEXT("석호 방문"), Lagoon.Visit(TEXT("WaterCity"), 2)) || !Leave(Lagoon)) return false;
+    TestEqual(TEXT("인간 대신 낚시하지 않는다"), CountUses(Lagoon, TEXT("Lagoon_Fishing"), 0), 0);
+    for (int32 Index = 1; Index < 4; ++Index) TestEqual(TEXT("동료는 무료 낚시를 모두 쓴다"), CountUses(Lagoon, TEXT("Lagoon_Fishing"), Index), 3);
+
+    FTownEncounterFixture Witch;
+    if (!TestTrue(TEXT("마녀 마을 방문"), Witch.Visit(TEXT("Witch"), 5))) return false;
+    const FRunPartyMember& Warrior = Witch.Member(2);
+    const auto Score = [&](FName EncounterId, FName OptionId, bool bCoop = false, int32 Skills = 3) { return RunTownAi::ScoreOption(*Rules, Warrior, *RunTownEncounters::Find(EncounterId)->FindOption(OptionId), Skills, bCoop); };
+    TestTrue(TEXT("물리 빌드는 힘을 원하고 지능은 원하지 않는다"), Score(TEXT("Witch_Potion"), TEXT("Potion_Giant")) > 0.f && Score(TEXT("Witch_Potion"), TEXT("Potion_Sage")) <= 0.f);
+    for (const TCHAR* Danger : {TEXT("Gift_Hunger"), TEXT("Gift_Madness"), TEXT("Gift_Glass")}) TestEqual(TEXT("생존을 위협하는 선물은 받지 않는다"), Score(TEXT("Witch_Gift"), Danger), 0.f);
+    TestTrue(TEXT("스킬이 하나뿐이면 연속 금지를 피한다"), Score(TEXT("Witch_Gift"), TEXT("Gift_Oblivion")) > 0.f && Score(TEXT("Witch_Gift"), TEXT("Gift_Oblivion"), false, 1) == 0.f);
+    TestEqual(TEXT("협동 AI는 새 제약을 맺지 않는다"), Score(TEXT("Witch_Gift"), TEXT("Gift_Greed"), true), 0.f);
+    TestTrue(TEXT("협동 AI도 축복은 받는다"), Score(TEXT("Treasure_Blessing"), TEXT("Golden_Blessing"), true) > 0.f);
+    TestEqual(TEXT("전직은 스스로 고르지 않는다"), Score(TEXT("Bamboo_Monk"), TEXT("Class_Monk")), 0.f);
+    if (!Leave(Witch)) return false;
+    for (int32 Index = 1; Index < 4; ++Index) TestEqual(TEXT("비약과 선물 중 하나만 받는다"), CountUses(Witch, TEXT("Witch_Potion"), Index) + CountUses(Witch, TEXT("Witch_Gift"), Index), 1);
+
+    FTownEncounterFixture Mushroom;
+    if (!TestTrue(TEXT("버섯 마을 방문"), Mushroom.Visit(TEXT("Mushroom"), 2))) return false;
+    // Vampires cannot be healed at the inn, so this health stays too low for the worst poison.
+    // 뱀파이어는 여관에서 회복할 수 없으므로 가장 심한 중독을 견딜 HP가 끝까지 없습니다.
+    const bool bWeak = Mushroom.Edit([](URunSaveGame& Save)
+    {
+        Save.Party[3].TownGrowth.Effects.AddTag(Effect(TEXT("Class.Vampire")));
+        Save.Party[3].TownGrowth.Zone = 2;
+        Save.Party[3].CurrentHP = 20.f;
+        return true;
+    });
+    if (!TestTrue(TEXT("약한 동료 준비"), bWeak) || !Leave(Mushroom)) return false;
+    TestEqual(TEXT("중독을 견딜 수 없으면 버섯을 먹지 않는다"), CountUses(Mushroom, TEXT("Mushroom_Tasting"), 3), 0);
+
+    FTownEncounterFixture Giant;
+    if (!TestTrue(TEXT("거인 마을 방문"), Giant.Visit(TEXT("Giant"), 5)) || !Leave(Giant)) return false;
+    TestTrue(TEXT("파티 사건은 인간에게 남긴다"), !Giant.Run->GetTargetRunState().TownEncounter.Records.ContainsByPredicate([](const FRunTownEncounterRecord& Record) { return Record.Request.EncounterId == TEXT("Giant_Form"); }));
+
+    FTownEncounterFixture Spring;
+    if (!TestTrue(TEXT("온천 방문"), Spring.Visit(TEXT("Snow"), 2)) || !TestTrue(TEXT("골드 없는 빈사 동료"), Spring.Edit([](URunSaveGame& Save) { Save.Party[1].CurrentHP = 1.f; Save.Party[1].Gold = 0; return true; })) || !Leave(Spring)) return false;
+    TestTrue(TEXT("온천에서는 무료 첫 입욕으로 회복한다"), Spring.Member(1).CurrentHP >= Spring.Stats(1).MaxHP * Rules->HPGoal && Spring.Run->GetTargetRunState().BathCount(Spring.Member(1).CharacterId, 2) == 1);
+    TestEqual(TEXT("인간의 입욕은 쓰지 않는다"), Spring.Run->GetTargetRunState().BathCount(Spring.Member().CharacterId, 2), 0);
+
+    FTownEncounterFixture Manor;
+    if (!TestTrue(TEXT("뱀파이어 영지 방문"), Manor.Visit(TEXT("Vampire"), 6)) || !TestTrue(TEXT("체력 준비"), Manor.Edit([](URunSaveGame& Save) { Save.Party[2].Gold = 50; return true; })) || !Leave(Manor)) return false;
+    TestTrue(TEXT("체력으로 사도 목표 HP를 남긴다"), Manor.Member(2).CurrentHP >= Manor.Stats(2).MaxHP * Rules->HPGoal - 1.f);
     return true;
 }
 

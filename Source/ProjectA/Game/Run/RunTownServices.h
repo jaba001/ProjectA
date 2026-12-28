@@ -5,6 +5,7 @@
 #include "RunTownServices.generated.h"
 
 class URunSaveGame;
+struct FProfessionDefinition;
 struct FRunPartyMember;
 
 UENUM()
@@ -73,5 +74,9 @@ namespace RunTownServices
     PROJECTA_API const FInnService* FindInn(ETownService Service);
     PROJECTA_API int32 Price(ETownService Service);
     PROJECTA_API FRecovery Recovery(ETownService Service, const FRunPartyMember& Member, float MaxHP, float MaxMP);
+    // Apply one paid inn service or one bath to a save candidate; people and AI companions share them.
+    // 유료 여관 서비스나 입욕 한 번을 저장 후보에 적용하며 인간과 AI 동료가 함께 씁니다.
+    PROJECTA_API bool UseInn(FRunPartyMember& Guest, ETownService Service, const FProfessionDefinition& Profession, FText& OutError);
+    PROJECTA_API bool TakeBath(URunSaveGame& Save, int32 Index, const FProfessionDefinition& Profession, const FRunTownServiceCommand& Command, FText& OutError);
     PROJECTA_API bool Validate(const URunSaveGame& Save, FText& OutError);
 }
