@@ -117,6 +117,7 @@ private:
     friend class FCombatGearStatusTickTest;
     friend class FCombatEquippedCatalogTest;
     friend class FCombatSkillHasteChargeTest;
+    friend class FCombatManaRegenTest;
     friend class FCombatSkillHasteCastTest;
     friend class FCombatStatisticsAttributionTest;
 #endif
@@ -204,7 +205,12 @@ private:
     {
         float Value = 0.f;
         double NextTick = 0.0;
+
+        // MP gathered below one whole point.
+        // 아직 1점이 되지 않은 MP입니다.
+        float Mana = 0.f;
     };
+    void RegenerateMana(int32 Index);
 
     // Auto battle runtime: each unit's skill charge, stun end, the last enemy that hit each unit and the next status pulse.
     // 자동 전투 런타임: 유닛별 스킬 충전, 스턴 종료 시각, 유닛을 마지막으로 때린 적, 다음 상태 펄스입니다.

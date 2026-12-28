@@ -1113,6 +1113,28 @@ double ACombatRoundCoordinator::GetRemainingCharge(int32 Index, const FCombatRou
     return Charge.NextTick + (FMath::CeilToInt32(Missing / PerTick) - 1) * CombatRoundRules::ChargeTickSeconds - SimulationTime;
 }
 
+void ACombatRoundCoordinator::RegenerateMana(int32 Index)
+{
+    AUnitBase* Unit = View.Units[Index].Unit;
+    if (!IsValid(Unit) || !Unit->IsUnitAlive()) return;
+    float& Mana = Charges[Index].Mana;
+    const int32 Missing = Unit->GetMaxMP() - Unit->GetCurrentMP();
+    // A full pool banks nothing for after the next cast.
+    // 가득 찬 동안에는 다음 시전 뒤에 쓸 MP를 미리 쌓지 않습니다.
+    if (Missing <= 0)
+    {
+        Mana = 0.f;
+        return;
+    }
+    // The small margin keeps float error from costing a whole tick.
+    // 작은 여유값으로 부동소수 오차가 한 틱을 더 기다리게 하지 않습니다.
+    Mana += GetDefault<UProjectAAutoBattleSettings>()->GetManaPerSecond(Unit->GetMaxMP()) * CombatRoundRules::ChargeTickSeconds;
+    const int32 Points = FMath::Min(Missing, FMath::FloorToInt32(Mana + 0.001f));
+    if (Points <= 0) return;
+    Mana = FMath::Max(0.f, Mana - Points);
+    Unit->SetCurrentMP(Unit->GetCurrentMP() + Points);
+}
+
 void ACombatRoundCoordinator::AdvanceSkillCharges()
 {
     for (int32 Index = 0; Index < Charges.Num(); ++Index)
@@ -1123,9 +1145,11 @@ void ACombatRoundCoordinator::AdvanceSkillCharges()
         while (SimulationTime + 0.00001 >= Charge.NextTick)
         {
             Charge.NextTick += CombatRoundRules::ChargeTickSeconds;
-            // A sealed unit gathers no charge.
-            // 고치에 갇힌 유닛은 충전하지 않습니다.
-            if (!IsTownSealed(Index)) Charge.Value += CombatRoundRules::ChargePerTick(View.Units[Index].Speed);
+            // A sealed unit gathers neither charge nor MP.
+            // 고치에 갇힌 유닛은 충전과 MP를 모으지 않습니다.
+            if (IsTownSealed(Index)) continue;
+            Charge.Value += CombatRoundRules::ChargePerTick(View.Units[Index].Speed);
+            RegenerateMana(Index);
         }
     }
 }

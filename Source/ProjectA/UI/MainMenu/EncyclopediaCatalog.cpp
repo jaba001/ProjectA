@@ -197,7 +197,8 @@ namespace
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "StatsMP", "HP · 속도 · MP"), Join({
             NSLOCTEXT("Encyclopedia", "StatsHealth", "HP가 0이 되면 사망합니다. 최대 HP는 회복의 상한입니다."),
             FText::Format(NSLOCTEXT("Encyclopedia", "StatsSpeed", "속도는 민첩 능력치입니다. 전투는 자동으로 진행되어 속도로 행동 순서를 정하지 않습니다. 속도는 근접 스킬의 접근 이동을 빠르게 하고, 틱마다 얻는 스킬 충전을 늘려 모든 스킬의 충전과 시전을 줄입니다. 근접 스킬은 속도 10이면 스킬에 정해진 이동 속도의 {0}%, 속도 20이면 {1}%, 속도 30이면 {2}%로 움직입니다. 스킬 충전은 행동 시각 공식 항목에서 설명합니다."), MovePercent(10.f), MovePercent(20.f), MovePercent(30.f)),
-            FText::Format(NSLOCTEXT("Encyclopedia", "StatsMana", "MP는 스킬을 쓰기 시작할 때 그 스킬의 MP 비용만큼 줄어들고 전투 중에는 회복되지 않습니다. MP가 모자란 스킬은 쓸 수 없어 AI가 다른 스킬이나 기본 타격을 씁니다. 캐릭터의 최대 MP는 지능 × {0}에 장비의 최대 MP 보너스를 더한 값이며, 남은 MP는 다음 전투로 이어집니다. 스킬별 MP 비용은 스킬 탭에서 확인하세요."), FText::AsNumber(RunRecoveryRules::MPPerIntelligence))}));
+            FText::Format(FText::FromString(TEXT("MP는 전투마다 0에서 시작해 매초 {0} + 최대 MP의 {1}%씩 차오릅니다. 스킬을 쓰기 시작할 때 그 스킬의 MP 비용만큼 줄어듭니다. MP가 모자란 스킬은 쓸 수 없어 AI가 다른 스킬이나 기본 타격을 씁니다. 캐릭터의 최대 MP는 지능 × {2}에 장비의 최대 MP 보너스를 더한 값입니다. 스킬별 MP 비용은 스킬 탭에서 확인하세요.")),
+                FText::AsNumber(GetDefault<UProjectAAutoBattleSettings>()->GetBaseManaPerSecond()), FText::AsNumber(GetDefault<UProjectAAutoBattleSettings>()->GetManaMaxPercentPerSecond()), FText::AsNumber(RunRecoveryRules::MPPerIntelligence))}));
         Add(Entries, Category, NSLOCTEXT("Encyclopedia", "Damage", "피해와 보호막 공식"), Join({
             NSLOCTEXT("Encyclopedia", "DamagePower", "직접 피해 D는 스킬의 위력에서 시작합니다. 무기 피해를 쓰는 스킬(무기의 기본 타격 등)은 위력 대신 그 스킬이 쓰는 손의 무기와 나머지 장비의 일반 피해 합계를 쓰고, 마법 스킬은 장착한 장비에 마법 피해가 있으면 위력 대신 그 합계를 씁니다. 여기에 근접 스킬은 힘을, 마법 스킬은 지능을 1점당 1씩 더한 뒤 무기 액티브의 위력 배율을 곱합니다. 장비의 화상·중독·출혈·감전 수치도 같은 방식으로 합산하며, 직접 적중에 위력 배율을 곱한 만큼(반올림, 최소 1) 스킬의 상태 부여량에 더합니다. 한 번의 시전이 같은 대상을 여러 번 맞히면 상태는 첫 적중에만 겁니다."),
             NSLOCTEXT("Encyclopedia", "DamageReduction", "직접 피해는 일반 피해와 마법 피해로 나뉩니다. 속성 없는 근접·사격·방패 공격은 일반 피해이며 대상의 방어도 합계만큼 줄어듭니다. 마법·속성 피해는 방어도를 무시합니다. 방어도에는 상한이 없습니다. 치명타와 확률 명중식은 없으며 실제로 적중한 대상에게만 적용합니다."),
@@ -499,11 +500,11 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
     // 목표 승수와 목숨 수는 Run 규칙에서 가져오므로 이 항목이 규칙과 어긋나지 않습니다.
     Add(OutEntries, EEncyclopediaCategory::Run, FText::FromString(TEXT("모험의 진행과 저장")), Join({
         FText::Format(FText::FromString(TEXT("여정은 {0}개 구간으로 시작합니다. 상대 파티와의 전투에서 {0}승을 거두면 여정에 성공합니다.")), FText::AsNumber(FRunTargetState::PvpWinGoal)),
-        FText::FromString(TEXT("마을에서 퀘스트를 받고 게시판의 세 카드 중 하나를 선택하면 몬스터와 자동으로 전투합니다. 승리하면 파티원이 성장하고 생존자는 HP를 회복합니다. 장비 세 개 중 하나를 고르고 골드도 받습니다.")),
+        FText::FromString(TEXT("마을에서 퀘스트를 받고 게시판의 세 카드 중 하나를 선택하면 몬스터와 자동으로 전투합니다. 승리하면 파티원이 성장합니다. 장비 세 개 중 하나를 고르고 골드도 받습니다.")),
         FText::FromString(TEXT("퀘스트를 마치면 같은 마을로 돌아옵니다. 퀘스트를 받지 않고 출발하면 해당 구간의 몬스터 전투와 보상, 성장 기회를 건너뜁니다.")),
         FText::FromString(TEXT("성문으로 출발하면 상대 파티와 PvP 전투를 합니다. PvP에는 장비나 골드 보상이 없습니다. 마을과 상점 진열은 PvP가 끝난 뒤에 바뀝니다.")),
-        FText::Format(FText::FromString(TEXT("시작 목숨은 {0}개입니다. 전멸하면 목숨 하나를 쓰고 전원이 최대 HP와 MP로 부활합니다. PvP에서 지면 마지막 구간을 반복하는 추가 구간이 생깁니다. ")
-            TEXT("목숨이 없을 때 전멸하면 여정이 끝납니다.")), FText::AsNumber(FRunTargetState::BaseLives)),
+        FText::Format(FText::FromString(TEXT("시작 목숨은 {0}개입니다. 전멸하면 목숨 하나를 잃고 전원이 최대 HP로 부활합니다. PvP에서 지면 마지막 구간을 반복하는 추가 구간이 생깁니다. ")
+            TEXT("마지막 목숨을 잃으면 여정이 끝납니다.")), FText::AsNumber(FRunTargetState::BaseLives)),
         FText::FromString(TEXT("이어하기는 저장된 진행을 복원합니다. 전투 도중 종료하면 그 전투를 처음부터 다시 합니다."))}));
     Add(OutEntries, EEncyclopediaCategory::Run, FText::FromString(TEXT("장비 상점과 가방")), Join({
         FText::FromString(TEXT("마을 장비 상점은 공통 장비와 이 마을 특산품 중 최대 5개를 진열합니다. 골드로 다시 뽑을 때도 같은 등급 확률을 적용합니다. 주황색 장비는 마을에서 팔지 않습니다.")),
@@ -511,7 +512,7 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
     Add(OutEntries, EEncyclopediaCategory::Run, FText::FromString(TEXT("여관·부활")), Join({
         FText::FromString(TEXT("일반 여관에서 휴식은 HP와 MP 일부를, 명상은 MP 전부를, 치료는 HP 전부를 회복합니다. 직접 조작하는 캐릭터가 본인 골드로 이용하며 횟수 제한은 없습니다. 요금은 구간이 올라도 같습니다.")),
         FText::Format(FText::FromString(TEXT("온천은 무료입니다. 캐릭터마다 첫 입욕으로 HP와 MP를 모두 회복합니다. 재입욕할 때마다 최대 HP의 10%를 잃고 다음 전투에서 직접 적중할 때마다 주는 화염 피해가 {0}씩 증가합니다.")), RunTownServices::FireDamagePerStack),
-        FText::FromString(TEXT("파티에 생존자가 있으면 마을에 도착할 때 사망한 파티원이 HP 1로 부활합니다. 목숨은 줄지 않고 MP는 그대로입니다."))}));
+        FText::FromString(TEXT("마을에 도착하거나 퀘스트를 마치고 돌아올 때마다 쓰러진 파티원을 포함한 전원의 HP가 모두 회복됩니다. 목숨은 줄지 않습니다."))}));
     FRunItemRarityProbabilityState ItemProbabilities;
     TArray<FRunTownShopRarity> TownRarities;
     if (RunItemRarityProbabilities::Load(ItemProbabilities, ErrorText) && RunItemRarityProbabilities::LoadTownRarities(TownRarities, ErrorText))
@@ -534,8 +535,8 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
             FString Range;
             if (Phase.VisitTag == RunTownLayout::GetVisitTag(1)) Range = TEXT("첫 마을");
             else if (Phase.VisitTag == RunTownLayout::GetVisitTag(2)) Range = TEXT("2~4번째 마을");
-            else if (Phase.VisitTag == RunTownLayout::GetVisitTag(5)) Range = TEXT("5~7번째 마을");
-            else Range = TEXT("8번째 마을부터");
+            else if (Phase.VisitTag == RunTownLayout::GetVisitTag(5)) Range = TEXT("5~8번째 마을");
+            else Range = TEXT("9번째 마을부터");
             Lines.Add(Range + TEXT("  ·  ") + FormatChances(Phase.Probabilities));
         }
         Lines.Add(TEXT("일반 전투 보상  ·  ") + FormatChances(ItemProbabilities));

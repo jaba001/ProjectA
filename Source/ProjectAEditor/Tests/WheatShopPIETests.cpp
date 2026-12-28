@@ -1002,7 +1002,7 @@ namespace WheatShopPIE
             FText Error;
             TStrongObjectPtr<URunSaveGame> Saved(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Slot, Error)));
             if (!Test->TestTrue(TEXT("인카운터 검증 전용 저장 확인"), Saved.IsValid() && Saved->Identity.RunId == RunId)) return false;
-            for (int32 Visit = 2; Visit <= 8; ++Visit)
+            for (int32 Visit = 2; Visit <= 9; ++Visit)
             {
                 for (int32 Seed = 1; Seed <= 4096; ++Seed)
                 {

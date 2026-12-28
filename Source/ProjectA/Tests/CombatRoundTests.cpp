@@ -511,7 +511,12 @@ bool FMonsterRosterBattleTest::RunTest(const FString& Parameters)
 {
     TArray<FRunMonsterDefinition> Catalog;
     if (!TestTrue(TEXT("몬스터 전투 목록"), RunLevelDesign::LoadMonsterCatalog(Catalog))) return false;
-    TGuardValue<float> Intro(GetMutableDefault<UProjectAAutoBattleSettings>()->IntroSeconds, 0.f);
+    UProjectAAutoBattleSettings* Settings = GetMutableDefault<UProjectAAutoBattleSettings>();
+    TGuardValue<float> Intro(Settings->IntroSeconds, 0.f);
+    // Hold MP still so each attack shows its exact cost and the empty trial keeps using the basic attack.
+    // MP 회복을 멈춰 공격마다 정확한 비용을 확인하고 MP가 없는 전투는 기본 공격만 쓰게 합니다.
+    TGuardValue<float> Mana(Settings->ManaPerSecond, 0.f);
+    TGuardValue<float> ManaPercent(Settings->ManaMaxPercentPerSecond, 0.f);
     int32 Tested = 0;
     for (const FRunMonsterDefinition& Monster : Catalog)
     {

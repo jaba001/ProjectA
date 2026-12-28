@@ -20,13 +20,13 @@ UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownVisitLate, "Town.Visit.Late");
 namespace
 {
     constexpr int32 FirstMiddleVisit = 5;
-    constexpr int32 FirstLateVisit = 8;
+    constexpr int32 FirstLateVisit = 9;
     constexpr int32 EarlyDraws = FirstMiddleVisit - 2;
     constexpr int32 MiddleDraws = FirstLateVisit - FirstMiddleVisit;
-    constexpr int32 LateDraws = FRunTargetState::PvpWinGoal - FirstLateVisit + 1;
+    constexpr int32 LateDraws = FRunTargetState::MaxBaseTiers - FirstLateVisit + 1;
 
     // Reserve enough distinct towns even if every earlier draw takes a shared candidate.
-    // 앞 구간에서 공통 후보를 최대한 뽑아도 기본 경로를 중복 없이 채울 수 있어야 합니다.
+    // 앞 구간에서 공통 후보를 최대한 뽑아도 추가 목숨이 없는 가장 긴 경로를 중복 없이 채울 수 있어야 합니다.
     bool HasVisitCoverage(const TArray<FRunTownDefinition>& Towns)
     {
         const FGameplayTagContainer& Allowed = RunTownLayout::GetVisitTags();
@@ -327,9 +327,9 @@ const FRunTownDefinition* RunTownLayout::SelectTown(const FRunTargetState& State
         }
         if (!GameplayTagCandidateSelection::Select(Candidates, Query, 1, false, Random, Selected))
         {
-            // Extra visits can exhaust the late towns. Refill that phase only.
-            // 추가 방문으로 후반 후보를 소진하면 후반 마을만 다시 채웁니다.
-            if (!bPhased || Visit <= FRunTargetState::PvpWinGoal) return nullptr;
+            // Visits added by bonus lives can exhaust the late towns. Refill that phase only.
+            // 추가 목숨으로 늘어난 방문이 후반 후보를 소진하면 후반 마을만 다시 채웁니다.
+            if (!bPhased || Visit <= FRunTargetState::MaxBaseTiers) return nullptr;
             for (int32 Index = 0; Index < Candidates.Num(); ++Index)
             {
                 if (Query.Matches(Candidates[Index].Tags)) Candidates[Index].BaseWeight = State.Towns[Index].Weight;

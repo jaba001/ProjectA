@@ -194,8 +194,10 @@ struct PROJECTA_API FRunTargetState
         return Guest ? Guest->FireStacks : 0;
     }
 
-    // Route indices of combats the party wiped in; each wipe spends one life and revives the party to pass on without reward.
-    // 파티가 전멸한 전투의 경로 인덱스이며 전멸마다 목숨 하나를 쓰고 파티를 부활시켜 보상 없이 넘어갑니다.
+    // Route indices of combats the party wiped in and passed; each spent one life and revived the party without reward.
+    // The wipe that takes the last life ends the Run and is not recorded here.
+    // 파티가 전멸하고 넘긴 전투의 경로 인덱스이며 전멸마다 목숨 하나를 쓰고 보상 없이 부활했습니다.
+    // 마지막 목숨을 잃은 전멸은 Run을 끝내므로 여기에 기록하지 않습니다.
     UPROPERTY(BlueprintReadOnly, SaveGame)
     TArray<int32> LostCombats;
 
@@ -209,9 +211,9 @@ struct PROJECTA_API FRunTargetState
     UPROPERTY(BlueprintReadOnly, SaveGame)
     FRunPvpMatchState PvpMatch;
 
-    // Every Run starts with one life.
-    // 모든 Run은 목숨 하나로 시작합니다.
-    static constexpr int32 BaseLives = 1;
+    // Every Run starts with three lives, and losing the last one ends it.
+    // 모든 Run은 목숨 세 개로 시작하며 마지막 목숨을 잃으면 끝납니다.
+    static constexpr int32 BaseLives = 3;
 
     // Save sanity bound for BonusLives, not a balance value.
     // BonusLives의 저장 검증용 상한이며 밸런스 수치가 아닙니다.
@@ -221,13 +223,21 @@ struct PROJECTA_API FRunTargetState
     // Run은 PvP를 이만큼 이기면 끝나며 경로는 승리 하나마다 구간(PvE와 Snapshot 전투) 하나로 시작합니다.
     static constexpr int32 PvpWinGoal = 10;
 
-    // Longest possible route, where every life was spent on a lost PvP.
-    // 모든 목숨을 진 PvP에 쓴 경우의 가장 긴 경로입니다.
-    static constexpr int32 MaxRouteNodeCount = (PvpWinGoal + BaseLives + MaxBonusLives) * 2;
+    // Towns on the longest route without bonus lives, where every life but the last was spent on a lost PvP.
+    // 추가 목숨 없이 마지막 하나를 뺀 모든 목숨을 진 PvP에 쓴 가장 긴 경로의 마을 수입니다.
+    static constexpr int32 MaxBaseTiers = PvpWinGoal + BaseLives - 1;
+
+    // Longest possible route including every bonus life.
+    // 추가 목숨을 모두 포함한 가장 긴 경로입니다.
+    static constexpr int32 MaxRouteNodeCount = (MaxBaseTiers + MaxBonusLives) * 2;
 
     bool IsTownRun() const { return !Towns.IsEmpty(); }
     int32 GetMaxLives() const { return BaseLives + FMath::Clamp(BonusLives, 0, MaxBonusLives); }
     int32 GetLivesRemaining() const { return FMath::Max(0, GetMaxLives() - LostCombats.Num()); }
+
+    // A wipe is survivable only while another life remains after it.
+    // 전멸한 뒤에도 목숨이 남을 때만 부활할 수 있습니다.
+    bool CanRevive() const { return GetLivesRemaining() > 1; }
     bool IsLostCombat(int32 CombatIndex) const { return LostCombats.Contains(CombatIndex); }
 
     // Snapshot battles sit on the odd route indices, and a lost one passes without a win.

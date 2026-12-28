@@ -176,7 +176,6 @@ class Player:
         self.taste = {}
         self.gold = 10
         self.wins = 0
-        self.last_difficulty = None
         self.members = [Member(class_id) for class_id in self.pick_classes()]
         self.main = rng.randrange(4)
         for member in self.members:
@@ -306,7 +305,7 @@ class Player:
                     member.bag.remove(item)
 
     def pick_town(self, visit, visited):
-        tag = "Town.Visit." + ("Start" if visit == 1 else "Early" if visit <= 4 else "Middle" if visit <= 7 else "Late")
+        tag = "Town.Visit." + ("Start" if visit == 1 else "Early" if visit <= 4 else "Middle" if visit <= 8 else "Late")
         towns = [row for row in self.tables.towns if tag in row["등장 구간 태그"].split("|") and row["마을 ID"] not in visited]
         town = self.rng.choices(towns, [number(row["가중치"]) for row in towns])[0]
         visited.add(town["마을 ID"])
@@ -335,13 +334,11 @@ class Player:
             reserve = min(30, self.gold // 10 * 10) if self.saver and 1 < visit < self.stage - 1 else 0
             self.shop(shelves.values(), reserve)
 
-            self.last_difficulty = None
             if self.rng.random() > 0.07:
                 difficulty = self.rng.choices([0, 1, 2], [4, 5, 0.6 + 2.2 * self.skill])[0]
                 low, high = self.tables.gold[visit - 1]
                 self.gold += max(1, round(self.rng.randint(low, high) * self.tables.difficulty_gold[difficulty]))
                 self.wins += 1
-                self.last_difficulty = difficulty
                 rewards = []
                 while len(rewards) < 3:
                     rarity = self.rng.choices(range(5), self.tables.reward_odds)[0]
@@ -358,19 +355,9 @@ class Player:
                 self.shop([shelves[slot]], reserve)
             # Some gold goes to the inn before leaving.
             # 떠나기 전 일부 골드는 여관에서 씁니다.
-            self.rested = self.gold - reserve >= visit and self.rng.random() < 0.4
-            if self.rested:
+            if self.gold - reserve >= visit and self.rng.random() < 0.4:
                 self.gold -= visit
             self.shop(shelves.values(), reserve)
-
-    def health(self, member, index):
-        low, high = {None: (72, 100), 0: (84, 100), 1: (58, 96), 2: (42, 90)}[self.last_difficulty]
-        if index == self.main and self.rested:
-            return 100
-        percent = self.rng.randint(low, high)
-        if member.class_id == "Warrior":
-            percent -= self.rng.randint(0, 12)
-        return max(35, min(100, percent))
 
     def power(self):
         return sum(member.power for member in self.members) + self.wins * 2.0
@@ -441,8 +428,10 @@ def generate():
             characters = pick_names(player.rng, player, nickname, themes, class_themes)
             looks = pick_looks(player.rng, characters)
             for slot, member in enumerate(player.members):
+                # Every town heals the whole party, so opponents set out at full HP.
+                # 마을에서 파티 전원이 완전히 회복하므로 상대는 최대 HP로 출발합니다.
                 rows.append([f"Dummy_{(stage - 1) * USERS_PER_STAGE + index + 1:03d}", nickname, stage, offset, player.wins, slot, characters[slot], member.class_id,
-                    player.health(member, slot), "|".join(item.id for item in member.worn), *looks[slot]])
+                    100, "|".join(item.id for item in member.worn), *looks[slot]])
     return rows, tables
 
 

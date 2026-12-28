@@ -222,6 +222,7 @@ public:
                 bSawUnarmedCast = false;
                 bSawResolvingSync = false;
                 bSawMPSpent = false;
+                ObservedMP.Reset();
                 RemoteCosts.Reset();
                 RemoteMontages.Reset();
                 RemoteMeters.Reset();
@@ -334,7 +335,7 @@ public:
                 {
                     if (IsValid(Unit.Unit) && !Unit.bEnemy && Unit.ActionPhase == ECombatRoundActionPhase::Casting && Unit.Command.SkillId == UnarmedSkillId) bSawUnarmedCast = true;
                     if (Unit.Unit && !Unit.bEnemy && Unit.Unit->HasRoundCastMontageInstance()) bSawMontage = true;
-                    if (Unit.Unit && !Unit.bEnemy && Unit.Unit->GetCurrentMP() < Unit.Unit->GetMaxMP()) bSawMPSpent = true;
+                    if (Unit.Unit && !Unit.bEnemy && ObserveMPSpent(Round, Unit.Unit)) bSawMPSpent = true;
                 }
                 for (AGameplayPlayerController* Client : Clients)
                 {
@@ -346,7 +347,7 @@ public:
                         for (const auto& Unit : Remote->GetView().Units)
                         {
                             if (!Unit.Unit || Unit.bEnemy) continue;
-                            if (Unit.Unit->GetCurrentMP() < Unit.Unit->GetMaxMP()) RemoteCosts.Add(Client);
+                            if (ObserveMPSpent(Client, Unit.Unit)) RemoteCosts.Add(Client);
                             if (Unit.Unit->HasRoundCastMontageInstance()) RemoteMontages.Add(Client);
                             if (Unit.Unit->GetVelocity().Size2D() > 1 && Unit.Unit->GetMesh()->GetAnimInstance()) bSawRemoteWalking = true;
                         }
@@ -883,6 +884,17 @@ private:
         return !Host->IsRoundRequestPending();
     }
 
+    // MP rises from zero in every battle, so only a drop between two looks proves a paid cost. Each observer keeps its own last value.
+    // MP는 전투마다 0에서 차오르므로 두 번 확인한 사이에 줄어든 경우만 비용 지불로 봅니다. 관찰자마다 마지막 값을 따로 보관합니다.
+    bool ObserveMPSpent(const UObject* Observer, const AUnitBase* Unit)
+    {
+        const int32 Current = Unit->GetCurrentMP();
+        int32& Last = ObservedMP.FindOrAdd({Observer, Unit}, Current);
+        const bool bSpent = Current < Last;
+        Last = Current;
+        return bSpent;
+    }
+
     static bool SameTotals(const TArray<FCombatReportTotals>& Left, const TArray<FCombatReportTotals>& Right)
     {
         if (Left.Num() != Right.Num()) return false;
@@ -918,6 +930,7 @@ private:
     bool bSawUnarmedCast = false;
     bool bSawResolvingSync = false;
     bool bSawMPSpent = false;
+    TMap<TPair<const UObject*, const AUnitBase*>, int32> ObservedMP;
     bool bPreparedCombatHP = false;
     bool bSturdyEnemies = false;
     static constexpr float FixtureMaxHP = 10000.0f;

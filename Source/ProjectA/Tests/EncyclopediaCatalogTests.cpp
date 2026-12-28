@@ -83,7 +83,7 @@ bool FEncyclopediaRunFlowTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The entry states the base life count of the Run rules"), Body.Contains(FString::Printf(TEXT("목숨은 %d개"), FRunTargetState::BaseLives)));
     TestTrue(TEXT("The entry covers the town quest"), Body.Contains(TEXT("퀘스트")));
     TestTrue(TEXT("The entry covers the tier a lost PvP adds"), Body.Contains(TEXT("추가 구간")));
-    TestTrue(TEXT("목숨이 없을 때 전멸하면 여정이 종료된다"), Body.Contains(TEXT("목숨이 없을 때 전멸하면 여정이 끝납니다")));
+    TestTrue(TEXT("마지막 목숨을 잃으면 여정이 종료된다"), Body.Contains(TEXT("마지막 목숨을 잃으면 여정이 끝납니다")));
     int32 PartyBudgets = 0;
     for (const FEncyclopediaEntry& Entry : Entries)
     {

@@ -443,8 +443,7 @@ bool FTargetRunDurableSyntheticResultsTest::RunTest(const FString& Parameters)
         if (!Fixture.Run->ResolveMemberProfession(Fixture.Run->GetPartyMembers()[0], AfterGrowth, Fixture.Error)) return false;
         const bool bPve = CombatIndex % 2 == 0;
         const FTargetRunGroup& Group = FrozenTarget.Groups[CombatIndex / 2];
-        const float RestHP = bPve && FrozenTarget.LevelDesign.SchemaVersion == 1 ? FrozenTarget.LevelDesign.Rules[CombatIndex / 2].RestHP : 0.f;
-        TestEqual(TEXT("Only versioned PvE rest heals supplied survivor HP within the grown maximum"), Fixture.Run->GetPartyMembers()[0].CurrentHP, FMath::Min(AfterGrowth.MaxHP, FinalHP[0] + RestHP));
+        TestEqual(TEXT("A result keeps the survivor's final HP until the next town"), Fixture.Run->GetPartyMembers()[0].CurrentHP, FinalHP[0]);
         TestEqual(TEXT("Only PvE results add the frozen maximum-HP growth"), AfterGrowth.MaxHP, BeforeGrowth.MaxHP + (bPve ? Group.MaxHPGrowth : 0.f));
         TestEqual(TEXT("Only PvE results add the frozen speed growth"), AfterGrowth.Speed, BeforeGrowth.Speed + (bPve ? Group.SpeedGrowth : 0.f));
         if (bPve)
@@ -469,6 +468,7 @@ bool FTargetRunDurableSyntheticResultsTest::RunTest(const FString& Parameters)
         }
         TestEqual(TEXT("다음 마을로 이동하기 전에는 선택한 퀘스트 보상만 지급한다"), Fixture.Run->GetPartyMembers()[0].Gold, ExpectedGold);
         if (!TestTrue(TEXT("Public Continue commits the next target boundary"), Fixture.Run->CanContinueAfterRewards() && Fixture.Run->ContinueRun())) return false;
+        if (CombatIndex < 19) TestEqual(TEXT("Every town arrival restores full HP"), Fixture.Run->GetPartyMembers()[0].CurrentHP, AfterGrowth.MaxHP);
         if (!bPve && CombatIndex < 19) ExpectedGold += FMath::Min(ExpectedGold / 10, 5);
         TestEqual(TEXT("PvP 후 다음 마을에서만 이자를 지급하고 최종 종료 시 지급하지 않는다"), Fixture.Run->GetPartyMembers()[0].Gold, ExpectedGold);
         TestTrue(TEXT("Every Continue retains the frozen generation rules"), FRunWeaponSkillRulesState::StaticStruct()->CompareScriptStruct(&FrozenWeaponRules, &Fixture.Run->GetWeaponSkillRules(), 0));
@@ -488,15 +488,13 @@ bool FTargetRunDurableSyntheticResultsTest::RunTest(const FString& Parameters)
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunLevelRestTest, "ProjectA.Run.Target.LevelDesign.SurvivorRestAndAtomicRetry", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunLevelRestTest, "ProjectA.Run.Target.LevelDesign.TownRecoveryAndAtomicRetry", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FTargetRunLevelRestTest::RunTest(const FString& Parameters)
 {
     FTargetRunTransactionFixture Fixture;
     if (!TestTrue(TEXT("A default four-person target freezes a new level policy before its first PvE"), Fixture.InitializeEveryProfession() && Fixture.Run->GetTargetRunState().LevelDesign.SchemaVersion == 1 && Fixture.BeginNextSyntheticCombat())) return false;
     const FRunTargetState FrozenTarget = Fixture.Run->GetTargetRunState();
-    const float RestHP = FrozenTarget.LevelDesign.Rules[0].RestHP;
-    if (!TestTrue(TEXT("The live default policy has positive survivor rest for this integration scenario"), RestHP > FrozenTarget.Groups[0].MaxHPGrowth)) return false;
     const TArray<FRunPartyMember> BeforeParty = Fixture.Run->GetPartyMembers();
     const TArray<uint8> BeforeBytes = Fixture.ReadBytes();
     TMap<int32, float> FinalHP;
@@ -513,52 +511,54 @@ bool FTargetRunLevelRestTest::RunTest(const FString& Parameters)
     if (!Fixture.Run->ResolveMemberProfession(BeforeParty[0], BeforeGrowth, Fixture.Error)) return false;
     TMap<int32, float> InvalidHP = FinalHP;
     InvalidHP[0] = BeforeGrowth.MaxHP + 1.f;
-    TestFalse(TEXT("Rest cannot hide final HP that exceeded the pre-victory maximum"), Fixture.Run->CompleteEncounter(ECombatResult::Victory, InvalidHP, FinalStock));
-    TestTrue(TEXT("Invalid pre-rest HP preserves the party save bytes and combat boundary"), SameTargetTransactionParty(BeforeParty, Fixture.Run->GetPartyMembers()) && BeforeBytes == Fixture.ReadBytes() && Fixture.Run->GetPhase() == ERunPhase::Combat);
+    TestFalse(TEXT("Final HP above the pre-victory maximum is rejected"), Fixture.Run->CompleteEncounter(ECombatResult::Victory, InvalidHP, FinalStock));
+    TestTrue(TEXT("Invalid final HP preserves the party save bytes and combat boundary"), SameTargetTransactionParty(BeforeParty, Fixture.Run->GetPartyMembers()) && BeforeBytes == Fixture.ReadBytes() && Fixture.Run->GetPhase() == ERunPhase::Combat);
     int32 Publications = 0;
     Fixture.Run->OnRunStateChanged.AddLambda([&Publications]() { ++Publications; });
     FRunCheckpointStorage::FailNextWriteForTesting();
-    TestFalse(TEXT("Rest and reward publication reject an injected result-write failure together"), Fixture.Run->CompleteEncounter(ECombatResult::Victory, FinalHP, FinalStock));
+    TestFalse(TEXT("Result and reward publication reject an injected write failure together"), Fixture.Run->CompleteEncounter(ECombatResult::Victory, FinalHP, FinalStock));
     TestTrue(TEXT("A failed result leaves every human and AI HP value, previous bytes and publication count unchanged"), SameTargetTransactionParty(BeforeParty, Fixture.Run->GetPartyMembers()) && BeforeBytes == Fixture.ReadBytes() && Fixture.Run->GetCompletedNodes().IsEmpty() && Publications == 0);
     const bool bRetried = Fixture.Run->CompleteEncounter(ECombatResult::Victory, FinalHP, FinalStock);
     Fixture.Run->OnRunStateChanged.Clear();
     if (!TestTrue(TEXT("The same final-HP input retries as one durable result"), bRetried && Publications == 1)) return false;
     for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers())
     {
-        FProfessionDefinition Grown;
-        if (!Fixture.Run->ResolveMemberProfession(Member, Grown, Fixture.Error)) return false;
-        const float ExpectedHP = FinalHP[Member.SlotIndex] == 0.f ? 0.f : FMath::Min(Grown.MaxHP, FinalHP[Member.SlotIndex] + RestHP);
-        TestEqual(TEXT("Every survivor including AI rests exactly once and dead members remain zero"), Member.CurrentHP, ExpectedHP);
-        if (Member.SlotIndex == 2) TestEqual(TEXT("Near-full survivors cap at the new grown maximum"), Member.CurrentHP, Grown.MaxHP);
+        TestEqual(TEXT("The result keeps every final HP including the fallen"), Member.CurrentHP, FinalHP[Member.SlotIndex]);
     }
-    TestTrue(TEXT("Rest does not alter the frozen original party size or future lineups"), FrozenTarget.LevelDesign.PartySize == 4 && FRunLevelDesignState::StaticStruct()->CompareScriptStruct(&FrozenTarget.LevelDesign, &Fixture.Run->GetTargetRunState().LevelDesign, 0));
+    TestTrue(TEXT("The result does not alter the frozen original party size or future lineups"), FrozenTarget.LevelDesign.PartySize == 4 && FRunLevelDesignState::StaticStruct()->CompareScriptStruct(&FrozenTarget.LevelDesign, &Fixture.Run->GetTargetRunState().LevelDesign, 0));
     if (!Fixture.ReloadBoundary(*this)) return false;
-    const TArray<FRunPartyMember> AfterRest = Fixture.Run->GetPartyMembers();
-    TestEqual(TEXT("The public PvE result view exposes the already committed rest amount"), FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty()).VictoryRestHP, RestHP);
-    TestFalse(TEXT("Repeating an already accepted combat result cannot heal twice"), Fixture.Run->CompleteEncounter(ECombatResult::Victory, FinalHP, FinalStock));
-    TestTrue(TEXT("Duplicate result rejection preserves the entire rested party"), SameTargetTransactionParty(AfterRest, Fixture.Run->GetPartyMembers()));
+    const TArray<FRunPartyMember> AfterResult = Fixture.Run->GetPartyMembers();
+    TestEqual(TEXT("A town Run's PvE result view advertises no rest"), FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty()).VictoryRestHP, 0.f);
+    TestFalse(TEXT("An already accepted combat result cannot repeat"), Fixture.Run->CompleteEncounter(ECombatResult::Victory, FinalHP, FinalStock));
+    TestTrue(TEXT("Duplicate result rejection preserves the entire party"), SameTargetTransactionParty(AfterResult, Fixture.Run->GetPartyMembers()));
     const FRunPartyMember Buyer = Fixture.Run->GetPartyMembers()[0];
     const FRunGoldRewardState Reward = Fixture.Run->GetGoldRewardState();
     if (!TestTrue(TEXT("The normal reward and Continue flow reaches the following Snapshot"), Fixture.Run->SelectGoldReward(Buyer.OwnerAccountId, Buyer.CharacterId, Reward.NodeId, 0, Fixture.Error) && Fixture.Run->ContinueRun() && Fixture.BeginNextSyntheticCombat())) return false;
-    for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers()) FinalHP[Member.SlotIndex] = Member.CurrentHP == 0.f ? 0.f : 20.f;
+    for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers())
+    {
+        FProfessionDefinition Grown;
+        if (!Fixture.Run->ResolveMemberProfession(Member, Grown, Fixture.Error)) return false;
+        TestEqual(TEXT("The return to town restored every member, including the fallen and AI, to the grown maximum"), Member.CurrentHP, Grown.MaxHP);
+        FinalHP[Member.SlotIndex] = 20.f;
+    }
     if (!TestTrue(TEXT("The subsequent synthetic Snapshot victory is accepted"), Fixture.Run->CompleteEncounter(ECombatResult::Victory, FinalHP, FinalStock) && Fixture.ReloadBoundary(*this))) return false;
     TestEqual(TEXT("The public Snapshot result view does not advertise rest"), FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty()).VictoryRestHP, 0.f);
-    for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers()) TestEqual(TEXT("Snapshot victory provides no rest to either human or AI survivors"), Member.CurrentHP, FinalHP[Member.SlotIndex]);
+    for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers()) TestEqual(TEXT("A Snapshot result keeps the final HP of human and AI survivors"), Member.CurrentHP, FinalHP[Member.SlotIndex]);
     if (!TestTrue(TEXT("The Run continues to the next town"), Fixture.Run->ContinueRun())) return false;
-    // Lives granted during the Run add to the single base life; two bonus lives give the three-wipe scenario below.
-    // Run 중 얻은 목숨은 기본 목숨 하나에 더해지며 추가 목숨 두 개로 아래의 전멸 세 번 시나리오를 진행합니다.
+    // Lives granted during the Run add to the three base lives, so one bonus life survives a third wipe below.
+    // Run 중 얻은 목숨은 기본 목숨 세 개에 더해지므로 추가 목숨 하나로 아래의 세 번째 전멸까지 견딥니다.
     TStrongObjectPtr<URunSaveGame> Granted(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
-    if (!TestTrue(TEXT("A Run without wipes holds its single base life and no bonus"), Granted.IsValid() && Granted->TargetRun.BonusLives == 0 && Fixture.Run->GetTargetRunState().GetMaxLives() == 1 && Fixture.Run->GetTargetRunState().GetLivesRemaining() == 1)) return false;
+    if (!TestTrue(TEXT("A Run without wipes holds its three base lives and no bonus"), Granted.IsValid() && Granted->TargetRun.BonusLives == 0 && Fixture.Run->GetTargetRunState().GetMaxLives() == 3 && Fixture.Run->GetTargetRunState().GetLivesRemaining() == 3)) return false;
     Granted->TargetRun.BonusLives = FRunTargetState::MaxBonusLives + 1;
     TestFalse(TEXT("A bonus above the save bound is rejected"), FRunCheckpointStorage::Save(Granted.Get(), Fixture.Slot, Fixture.Error) && Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error));
     Granted->TargetRun.BonusLives = 0;
     Granted->TargetRun.LostCombats = {Granted->CompletedNodes.Num()};
     TestFalse(TEXT("A lost combat that is not a completed node is rejected"), FRunCheckpointStorage::Save(Granted.Get(), Fixture.Slot, Fixture.Error) && Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error));
     Granted->TargetRun.LostCombats.Reset();
-    Granted->TargetRun.BonusLives = 2;
+    Granted->TargetRun.BonusLives = 1;
     if (!TestTrue(TEXT("Bonus lives save and reload with the Run"), FRunCheckpointStorage::Save(Granted.Get(), Fixture.Slot, Fixture.Error) && Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error))) return false;
     const FGameplayViewState LivesView = FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty());
-    TestTrue(TEXT("The view reports base and bonus lives together"), Fixture.Run->GetTargetRunState().GetLivesRemaining() == 3 && LivesView.MaxLives == 3 && LivesView.LivesRemaining == 3);
+    TestTrue(TEXT("The view reports base and bonus lives together"), Fixture.Run->GetTargetRunState().GetLivesRemaining() == 4 && LivesView.MaxLives == 4 && LivesView.LivesRemaining == 4);
     if (!TestTrue(TEXT("The next PvE remains accessible with the original frozen party-size policy"), Fixture.BeginNextSyntheticCombat())) return false;
     for (TPair<int32, float>& Entry : FinalHP) Entry.Value = 0.f;
     TMap<int32, float> MaxHPBeforeWipe;
@@ -568,9 +568,9 @@ bool FTargetRunLevelRestTest::RunTest(const FString& Parameters)
         if (!Fixture.Run->ResolveMemberProfession(Member, Before, Fixture.Error)) return false;
         MaxHPBeforeWipe.Add(Member.SlotIndex, Before.MaxHP);
     }
-    // Each of the three lives revives one wipe; the fourth wipe ends the Run.
-    // 목숨 세 개가 전멸을 한 번씩 부활시키며 네 번째 전멸에 Run이 끝납니다.
-    if (!TestTrue(TEXT("A PvE wipe with lives left spends one life and passes the combat"), Fixture.Run->CompleteEncounter(ECombatResult::Defeat, FinalHP, FinalStock) && Fixture.Run->GetPhase() == ERunPhase::Result && Fixture.Run->GetCompletedNodes().Num() == 3 && Fixture.Run->GetTargetRunState().GetLivesRemaining() == 2)) return false;
+    // Three wipes are revived while a life remains; the fourth takes the last life and ends the Run.
+    // 목숨이 남는 세 번의 전멸은 부활하고 네 번째 전멸은 마지막 목숨을 잃어 Run이 끝납니다.
+    if (!TestTrue(TEXT("A PvE wipe with lives left spends one life and passes the combat"), Fixture.Run->CompleteEncounter(ECombatResult::Defeat, FinalHP, FinalStock) && Fixture.Run->GetPhase() == ERunPhase::Result && Fixture.Run->GetCompletedNodes().Num() == 3 && Fixture.Run->GetTargetRunState().GetLivesRemaining() == 3)) return false;
     for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers())
     {
         FProfessionDefinition After;
@@ -579,21 +579,21 @@ bool FTargetRunLevelRestTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("Revival restores everyone to full HP"), Member.CurrentHP, After.MaxHP);
     }
     const FGameplayViewState RevivedView = FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty());
-    TestTrue(TEXT("The revive shows no reward or rest and reports the remaining lives"), Fixture.Run->GetGoldRewardState().SchemaVersion == 0 && RevivedView.bRevived && RevivedView.LivesRemaining == 2 && RevivedView.VictoryRestHP == 0.f);
+    TestTrue(TEXT("The revive shows no reward or rest and reports the remaining lives"), Fixture.Run->GetGoldRewardState().SchemaVersion == 0 && RevivedView.bRevived && RevivedView.LivesRemaining == 3 && RevivedView.VictoryRestHP == 0.f);
     if (!Fixture.ReloadBoundary(*this)) return false;
     // A lost PvP passes like a lost PvE: no win is counted and the party moves on to the next town and tier.
     // 진 PvP도 진 PvE처럼 넘기며 승수 없이 다음 마을·다음 구간으로 갑니다.
     if (!TestTrue(TEXT("The Run continues to the PvP after the PvE revive"), Fixture.Run->ContinueRun() && Fixture.BeginNextSyntheticCombat())) return false;
     if (!TestTrue(TEXT("A PvP wipe with lives left passes the combat"), Fixture.Run->CompleteEncounter(ECombatResult::Defeat, FinalHP, FinalStock) && Fixture.Run->GetPhase() == ERunPhase::Result && Fixture.Run->GetCompletedNodes().Num() == 4)) return false;
     const FGameplayViewState LostPvpView = FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty());
-    TestTrue(TEXT("The lost PvP revives without a win or reward"), LostPvpView.bRevived && LostPvpView.PvpWins == 1 && LostPvpView.LivesRemaining == 1 && Fixture.Run->GetGoldRewardState().SchemaVersion == 0);
+    TestTrue(TEXT("The lost PvP revives without a win or reward"), LostPvpView.bRevived && LostPvpView.PvpWins == 1 && LostPvpView.LivesRemaining == 2 && Fixture.Run->GetGoldRewardState().SchemaVersion == 0);
     for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers()) TestTrue(TEXT("The PvP revive restores HP"), Member.CurrentHP > 0.f);
     if (!TestTrue(TEXT("The passed PvP reloads and continues"), Fixture.ReloadBoundary(*this) && Fixture.Run->ContinueRun())) return false;
     const FRunEncounterProgress& NextTown = Fixture.Run->GetEncounterProgress();
     TestTrue(TEXT("The next town offers the next tier's quest"), Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && NextTown.IsTownVisit() && !NextTown.bCompleted && NextTown.AfterCompletedNodeCount == 4 && Fixture.Run->GetTargetRunState().CompletedEncounterChoices.Num() == 4 && Fixture.Run->IsPveQuestAvailable());
-    if (!TestTrue(TEXT("The third wipe spends the last life on the next PvE"), Fixture.ReloadBoundary(*this) && Fixture.BeginNextSyntheticCombat() && Fixture.Run->CompleteEncounter(ECombatResult::Defeat, FinalHP, FinalStock) && Fixture.Run->GetPhase() == ERunPhase::Result && Fixture.Run->GetTargetRunState().GetLivesRemaining() == 0)) return false;
+    if (!TestTrue(TEXT("The third wipe on the next PvE leaves the last life"), Fixture.ReloadBoundary(*this) && Fixture.BeginNextSyntheticCombat() && Fixture.Run->CompleteEncounter(ECombatResult::Defeat, FinalHP, FinalStock) && Fixture.Run->GetPhase() == ERunPhase::Result && Fixture.Run->GetTargetRunState().GetLivesRemaining() == 1)) return false;
     if (!TestTrue(TEXT("The following PvP wipe is accepted"), Fixture.Run->ContinueRun() && Fixture.BeginNextSyntheticCombat() && Fixture.Run->CompleteEncounter(ECombatResult::Defeat, FinalHP, FinalStock))) return false;
-    TestTrue(TEXT("The fourth wipe ends the Run without a revive"), Fixture.Run->GetPhase() == ERunPhase::Defeat && Fixture.Run->GetTargetRunState().GetLivesRemaining() == 0 && Fixture.Run->GetCompletedNodes().Num() == 5 && FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty()).PvpWins == 1);
+    TestTrue(TEXT("The fourth wipe ends the Run without a revive"), Fixture.Run->GetPhase() == ERunPhase::Defeat && Fixture.View().LivesRemaining == 0 && Fixture.Run->GetCompletedNodes().Num() == 5 && FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty()).PvpWins == 1);
     TestEqual(TEXT("The public defeat view does not advertise rest"), FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty()).VictoryRestHP, 0.f);
     FTargetRunTransactionFixture LegacyFixture;
     if (!LegacyFixture.InitializeEveryProfession()) return false;
@@ -647,8 +647,13 @@ bool FTargetRunTownRevivalTest::RunTest(const FString& Parameters)
         if (!Fixture.ReloadBoundary(*this)) return false;
         TestEqual(TEXT("목숨을 소모하지 않는다"), Fixture.Run->GetTargetRunState().GetLivesRemaining(), FRunTargetState::BaseLives);
         TArray<FRunPartyMember> ExpectedParty = ResultParty;
-        ExpectedParty[0].CurrentHP = 1.f;
-        ExpectedParty[1].CurrentHP = 1.f;
+        for (FRunPartyMember& Member : ExpectedParty)
+        {
+            FProfessionDefinition Profession;
+            if (!Fixture.Run->ResolveMemberProfession(Member, Profession, Fixture.Error)) return false;
+            Member.CurrentHP = Profession.MaxHP;
+            Member.CurrentMP = static_cast<float>(Profession.MaxMP);
+        }
         ExpectedParty[1].Items[Quiver].AmmoSpent = 0;
         if (!bQuest)
         {
@@ -668,19 +673,19 @@ bool FTargetRunTownRevivalTest::RunTest(const FString& Parameters)
                 ExpectedParty[Index].Gold += Paid;
             }
         }
-        TestTrue(TEXT("사망자만 HP 1로 부활하고 화살통 보충과 다음 마을 이자를 함께 반영한다"), SameTargetTransactionParty(ExpectedParty, Fixture.Run->GetPartyMembers()));
+        TestTrue(TEXT("사망자를 포함한 전원이 완전히 회복하고 화살통 보충과 다음 마을 이자를 함께 반영한다"), SameTargetTransactionParty(ExpectedParty, Fixture.Run->GetPartyMembers()));
     }
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunSingleLifeTest, "ProjectA.Run.Target.Lives.OneReviveThenRunEnds", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunBaseLivesTest, "ProjectA.Run.Target.Lives.ThirdWipeEndsRun", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FTargetRunSingleLifeTest::RunTest(const FString& Parameters)
+bool FTargetRunBaseLivesTest::RunTest(const FString& Parameters)
 {
     FTargetRunTransactionFixture Fixture;
     if (!TestTrue(TEXT("A new target Run starts"), Fixture.InitializeEveryProfession())) return false;
     const FGameplayViewState StartView = FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty());
-    TestTrue(TEXT("A new Run shows its single base life"), StartView.MaxLives == FRunTargetState::BaseLives && StartView.MaxLives == 1 && StartView.LivesRemaining == 1);
+    TestTrue(TEXT("A new Run shows its three base lives"), StartView.MaxLives == FRunTargetState::BaseLives && StartView.MaxLives == 3 && StartView.LivesRemaining == 3);
     TMap<int32, float> FinalHP;
     TMap<int32, TArray<FRunConsumableStack>> FinalConsumables;
     for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers())
@@ -688,13 +693,21 @@ bool FTargetRunSingleLifeTest::RunTest(const FString& Parameters)
         FinalHP.Add(Member.SlotIndex, 0.f);
         FinalConsumables.Add(Member.SlotIndex, Member.Consumables);
     }
-    if (!TestTrue(TEXT("The first wipe spends the only life and revives the party"), Fixture.BeginNextSyntheticCombat() && Fixture.Run->CompleteEncounter(ECombatResult::Defeat, FinalHP, FinalConsumables) && Fixture.Run->GetPhase() == ERunPhase::Result)) return false;
-    const FGameplayViewState RevivedView = FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty());
-    TestTrue(TEXT("The revive leaves no life"), RevivedView.bRevived && RevivedView.MaxLives == 1 && RevivedView.LivesRemaining == 0);
-    for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers()) TestTrue(TEXT("The revive restores HP"), Member.CurrentHP > 0.f);
-    if (!TestTrue(TEXT("The Run goes on to the PvP without a life"), Fixture.ReloadBoundary(*this) && Fixture.Run->ContinueRun() && Fixture.BeginNextSyntheticCombat())) return false;
-    if (!TestTrue(TEXT("The second wipe is accepted"), Fixture.Run->CompleteEncounter(ECombatResult::Defeat, FinalHP, FinalConsumables))) return false;
-    TestTrue(TEXT("The second wipe ends the Run without a revive"), Fixture.Run->GetPhase() == ERunPhase::Defeat && Fixture.Run->GetTargetRunState().GetLivesRemaining() == 0 && Fixture.Run->GetCompletedNodes().Num() == 1);
+    for (int32 Remaining = 2; Remaining > 0; --Remaining)
+    {
+        if (!TestTrue(TEXT("A wipe with a life left revives the party"), Fixture.BeginNextSyntheticCombat() && Fixture.Run->CompleteEncounter(ECombatResult::Defeat, FinalHP, FinalConsumables) && Fixture.Run->GetPhase() == ERunPhase::Result)) return false;
+        const FGameplayViewState RevivedView = Fixture.View();
+        TestTrue(TEXT("Each wipe takes one life"), RevivedView.bRevived && RevivedView.MaxLives == 3 && RevivedView.LivesRemaining == Remaining);
+        for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers()) TestTrue(TEXT("The revive restores HP"), Member.CurrentHP > 0.f);
+        if (!TestTrue(TEXT("The Run goes on after the revive"), Fixture.ReloadBoundary(*this) && Fixture.Run->ContinueRun())) return false;
+    }
+    if (!TestTrue(TEXT("The third wipe is accepted"), Fixture.BeginNextSyntheticCombat() && Fixture.Run->CompleteEncounter(ECombatResult::Defeat, FinalHP, FinalConsumables))) return false;
+    TestTrue(TEXT("The third wipe ends the Run without a revive and shows no life"), Fixture.Run->GetPhase() == ERunPhase::Defeat && Fixture.View().LivesRemaining == 0 && Fixture.Run->GetCompletedNodes().Num() == 2);
+    TStrongObjectPtr<URunSaveGame> Overspent(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
+    if (!TestNotNull(TEXT("The defeated save loads"), Overspent.Get())) return false;
+    Overspent->TargetRun.LostCombats.Add(2);
+    Overspent->CompletedNodes.Add(Overspent->Nodes[2].NodeId);
+    TestFalse(TEXT("A save that passed as many wipes as it had lives is rejected"), FRunCheckpointStorage::Save(Overspent.Get(), Fixture.Slot, Fixture.Error) && Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error));
     return true;
 }
 
@@ -711,15 +724,15 @@ bool FTargetRunExtraTierTest::RunTest(const FString& Parameters)
     const FTargetRunGroup& LastGroup = FrozenTarget.Groups.Last();
     const FRunLevelRule& LastRule = FrozenTarget.LevelDesign.Rules.Last();
 
-    // The only life passes the first PvP without a win, and the missed win adds one tier to the route.
-    // 하나뿐인 목숨으로 첫 PvP를 승수 없이 넘기며 놓친 승리만큼 경로에 구간이 하나 늘어납니다.
-    if (!TestTrue(TEXT("The first PvE is won and its PvP is lost with the only life"), Fixture.Fight(true) && Fixture.Advance() && Fixture.Fight(false) && Fixture.Run->GetPhase() == ERunPhase::Result)) return false;
+    // One life passes the first PvP without a win, and the missed win adds one tier to the route.
+    // 목숨 하나로 첫 PvP를 승수 없이 넘기며 놓친 승리만큼 경로에 구간이 하나 늘어납니다.
+    if (!TestTrue(TEXT("The first PvE is won and its PvP is lost with one life"), Fixture.Fight(true) && Fixture.Advance() && Fixture.Fight(false) && Fixture.Run->GetPhase() == ERunPhase::Result)) return false;
     const TArray<FRunNodeDefinition> ExtendedNodes = Fixture.Run->GetNodes();
     if (!TestEqual(TEXT("A lost PvP adds one tier of two nodes"), ExtendedNodes.Num(), BaseNodes + 2)) return false;
     TestTrue(TEXT("The added tier is a PvE and a Snapshot battle continuing the route ids"), ExtendedNodes[BaseNodes].NodeId == TEXT("TargetCombat_21") && ExtendedNodes[BaseNodes].EncounterId == TEXT("TargetPvE") && ExtendedNodes[BaseNodes + 1].NodeId == TEXT("TargetCombat_22") && ExtendedNodes[BaseNodes + 1].EncounterId == TEXT("TargetSnapshot"));
     TestTrue(TEXT("The added tier is named after the last tier with its own extra number"), ExtendedNodes[BaseNodes].DisplayName.ToString().Contains(LastRule.Name.ToString()) && ExtendedNodes[BaseNodes].DisplayName.ToString().Contains(TEXT("추가 1")));
     const FGameplayViewState LostView = Fixture.View();
-    TestTrue(TEXT("The lost PvP counts no win and keeps the ten-win goal"), LostView.bRevived && LostView.PvpWins == 0 && LostView.PvpWinsTarget == FRunTargetState::PvpWinGoal && LostView.LivesRemaining == 0 && LostView.GetTargetTotalSteps() == (BaseNodes + 2) * 2);
+    TestTrue(TEXT("The lost PvP counts no win and keeps the ten-win goal"), LostView.bRevived && LostView.PvpWins == 0 && LostView.PvpWinsTarget == FRunTargetState::PvpWinGoal && LostView.LivesRemaining == 2 && LostView.GetTargetTotalSteps() == (BaseNodes + 2) * 2);
     if (!TestTrue(TEXT("The extended route reloads"), Fixture.ReloadBoundary(*this) && Fixture.Run->GetNodes().Num() == BaseNodes + 2)) return false;
 
     // The saved route length must follow the passed PvP losses exactly.
@@ -744,8 +757,8 @@ bool FTargetRunExtraTierTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("Nine wins after the tenth tier lead to another town and quest"), Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Fixture.Run->GetCompletedNodes().Num() == BaseNodes && ExtraTown.IsTownVisit() && !ExtraTown.TownId.IsNone() && ExtraTown.AfterCompletedNodeCount == BaseNodes && Fixture.Run->IsPveQuestAvailable() && Fixture.View().PvpWins == FRunTargetState::PvpWinGoal - 1)) return false;
     if (!Fixture.ReloadBoundary(*this)) return false;
 
-    // The extra visit redraws its own board under the final tier's rules, rewards, growth and rest.
-    // 추가 마을의 편성은 최종 구간 규칙으로 다시 추첨하고 보상·성장·휴식을 유지합니다.
+    // The extra visit redraws its own board under the final tier's rules, rewards and growth.
+    // 추가 마을의 편성은 최종 구간 규칙으로 다시 추첨하고 보상·성장을 유지합니다.
     TArray<FRunPveDifficultyOffer> ExtraCards;
     if (!TestTrue(TEXT("연장 마을의 세 퀘스트 확인"), RunPveDifficulty::BuildOffers(Fixture.Run->GetTargetRunState(), BaseNodes, ExtraCards, Fixture.Error) && ExtraCards.Num() == 3)) return false;
     const TArray<FRunMonsterDefinition>& Preview = ExtraCards[1].EnemyRoster;
@@ -772,8 +785,7 @@ bool FTargetRunExtraTierTest::RunTest(const FString& Parameters)
     if (!Fixture.Run->ResolveMemberProfession(Fixture.Run->GetPartyMembers()[0], AfterGrowth, Fixture.Error)) return false;
     TestEqual(TEXT("The extra PvE grants the last tier's maximum-HP growth"), AfterGrowth.MaxHP, BeforeGrowth.MaxHP + LastGroup.MaxHPGrowth);
     TestEqual(TEXT("The extra PvE grants the last tier's speed growth"), AfterGrowth.Speed, BeforeGrowth.Speed + LastGroup.SpeedGrowth);
-    TestEqual(TEXT("The extra PvE rests survivors by the last tier's amount"), Fixture.Run->GetPartyMembers()[0].CurrentHP, FMath::Min(AfterGrowth.MaxHP, 1.f + LastRule.RestHP));
-    TestEqual(TEXT("The extra PvE result shows the last tier's rest"), Fixture.View().VictoryRestHP, LastRule.RestHP);
+    TestEqual(TEXT("The extra PvE result keeps the final HP"), Fixture.Run->GetPartyMembers()[0].CurrentHP, 1.f);
     const FRunGoldRewardState ExtraReward = Fixture.Run->GetGoldRewardState();
     TestTrue(TEXT("The extra PvE offers the last tier's reward"), ExtraReward.IsLoot() && ExtraReward.HasValidChoiceCount() && ExtraReward.BonusGold >= FMath::Min3(LastGroup.GoldChoices[0], LastGroup.GoldChoices[1], LastGroup.GoldChoices[2]) && ExtraReward.BonusGold <= FMath::Max3(LastGroup.GoldChoices[0], LastGroup.GoldChoices[1], LastGroup.GoldChoices[2]));
     if (!TestTrue(TEXT("The extra PvE result reloads and continues to its Snapshot town"), Fixture.ReloadBoundary(*this) && Fixture.Advance() && Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Fixture.Run->GetEncounterProgress().AfterCompletedNodeCount == BaseNodes + 1)) return false;
@@ -794,12 +806,17 @@ bool FTargetRunExtraTierTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The terminal save holds the complete extended route"), Completed.IsValid() && Completed->Phase == ERunPhase::Complete && Completed->Nodes.Num() == BaseNodes + 2 && SameTargetTransactionState(*Completed.Get(), *Fixture.Run.Get()));
     TestFalse(TEXT("The finished Run cannot continue into another tier"), Fixture.Run->ContinueRun());
 
-    // A wipe with no life left still ends the Run, also after a lost PvP extended the route.
-    // 목숨이 없는 전멸은 진 PvP로 경로가 늘어난 뒤에도 Run을 끝냅니다.
-    FTargetRunTransactionFixture NoLife;
-    if (!TestTrue(TEXT("A second Run spends its only life on the first PvP"), NoLife.InitializeEveryProfession() && NoLife.Fight(true) && NoLife.Advance() && NoLife.Fight(false) && NoLife.Advance() && NoLife.Run->GetNodes().Num() == BaseNodes + 2 && NoLife.Run->GetTargetRunState().GetLivesRemaining() == 0)) return false;
-    if (!TestTrue(TEXT("The next wipe is accepted"), NoLife.Fight(false))) return false;
-    TestTrue(TEXT("A wipe without a life ends the Run and adds no tier"), NoLife.Run->GetPhase() == ERunPhase::Defeat && NoLife.Run->GetCompletedNodes().Num() == 2 && NoLife.Run->GetNodes().Num() == BaseNodes + 2 && NoLife.View().PvpWins == 0);
+    // Losing the last life still ends the Run after lost PvPs extended the route to its longest base length.
+    // 진 PvP로 경로가 기본 최대 길이까지 늘어난 뒤에도 마지막 목숨을 잃으면 Run이 끝납니다.
+    FTargetRunTransactionFixture LastLife;
+    if (!TestTrue(TEXT("A second Run starts"), LastLife.InitializeEveryProfession())) return false;
+    for (int32 Loss = 0; Loss < 2; ++Loss)
+    {
+        if (!TestTrue(TEXT("A PvP is lost with a life left"), LastLife.Fight(true) && LastLife.Advance() && LastLife.Fight(false) && LastLife.Advance())) return false;
+    }
+    TestTrue(TEXT("Two lost PvPs give the longest route without bonus lives"), LastLife.Run->GetNodes().Num() == FRunTargetState::MaxBaseTiers * 2 && LastLife.Run->GetTargetRunState().GetLivesRemaining() == 1);
+    if (!TestTrue(TEXT("The third PvP is lost with the last life"), LastLife.Fight(true) && LastLife.Advance() && LastLife.Fight(false))) return false;
+    TestTrue(TEXT("Losing the last life ends the Run and adds no tier"), LastLife.Run->GetPhase() == ERunPhase::Defeat && LastLife.Run->GetCompletedNodes().Num() == 5 && LastLife.Run->GetNodes().Num() == FRunTargetState::MaxBaseTiers * 2 && LastLife.View().PvpWins == 0);
     return true;
 }
 
@@ -1076,9 +1093,9 @@ bool FTargetRunPvpRoundResultTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Round numbers start at one"), Fixture.Run->GetPvpRoundResult(0) == ERunPvpRoundResult::Pending);
     TestTrue(TEXT("A round is pending before its battle"), Fixture.Run->GetPvpRoundResult(1) == ERunPvpRoundResult::Pending);
 
-    // A PvP passed with the only life is a lost round, and it stays lost while later rounds are fought.
-    // 하나뿐인 목숨으로 넘긴 PvP는 패배한 회차이며 이후 회차를 치르는 동안에도 패배로 남습니다.
-    if (!TestTrue(TEXT("The first PvP is lost with the only life"), Fixture.Fight(false) && Fixture.Run->GetPhase() == ERunPhase::Result)) return false;
+    // A PvP passed with a life is a lost round, and it stays lost while later rounds are fought.
+    // 목숨을 써서 넘긴 PvP는 패배한 회차이며 이후 회차를 치르는 동안에도 패배로 남습니다.
+    if (!TestTrue(TEXT("The first PvP is lost"), Fixture.Fight(false) && Fixture.Run->GetPhase() == ERunPhase::Result)) return false;
     TestTrue(TEXT("A PvP passed with a life is a lost round"), Fixture.Run->GetPvpRoundResult(1) == ERunPvpRoundResult::Lost);
     TestTrue(TEXT("The round after it is pending"), Fixture.Run->GetPvpRoundResult(2) == ERunPvpRoundResult::Pending);
     if (!TestTrue(TEXT("The second tier's PvE is won"), Fixture.Advance() && Fixture.Fight(true))) return false;
@@ -1090,8 +1107,8 @@ bool FTargetRunPvpRoundResultTest::RunTest(const FString& Parameters)
 
     // The wipe that ends the Run loses the round it happened in.
     // Run을 끝낸 전멸은 그 전멸이 일어난 회차의 패배입니다.
-    if (!TestTrue(TEXT("The third tier's PvE is won"), Fixture.Advance() && Fixture.Fight(true))) return false;
-    if (!TestTrue(TEXT("The third PvP wipe is accepted without a life"), Fixture.Advance() && Fixture.Fight(false))) return false;
+    if (!TestTrue(TEXT("The third tier's PvE spends the second life"), Fixture.Advance() && Fixture.Fight(false))) return false;
+    if (!TestTrue(TEXT("The third PvP is lost with the last life"), Fixture.Advance() && Fixture.Fight(false))) return false;
     TestTrue(TEXT("The wipe ends the Run"), Fixture.Run->GetPhase() == ERunPhase::Defeat);
     TestEqual(TEXT("The ended Run keeps the round it lost"), Fixture.Run->GetTargetRunState().PvpMatch.Rounds.Num(), 3);
     TestTrue(TEXT("The round the Run ended in is lost"), Fixture.Run->GetPvpRoundResult(3) == ERunPvpRoundResult::Lost);
@@ -1103,12 +1120,12 @@ bool FTargetRunPvpRoundResultTest::RunTest(const FString& Parameters)
     // PvE에서의 전멸은 회차 사이에서 Run을 끝내므로 PvP 회차를 패배로 만들지 않습니다.
     FTargetRunTransactionFixture PveWipe;
     if (!TestTrue(TEXT("A second Run reaches the town before its first PvP"), ReachTargetFirstPvpTown(PveWipe))) return false;
-    if (!TestTrue(TEXT("It spends its only life on the first PvP"), PveWipe.Fight(false) && PveWipe.Advance())) return false;
-    if (!TestTrue(TEXT("The next PvE wipe is accepted"), PveWipe.Fight(false))) return false;
+    if (!TestTrue(TEXT("It loses the first PvP and the next PvE"), PveWipe.Fight(false) && PveWipe.Advance() && PveWipe.Fight(false) && PveWipe.Advance())) return false;
+    if (!TestTrue(TEXT("It wins the second PvP and loses its last life in the third PvE"), PveWipe.Fight(true) && PveWipe.Advance() && PveWipe.Fight(false))) return false;
     TestTrue(TEXT("The PvE wipe ends the Run"), PveWipe.Run->GetPhase() == ERunPhase::Defeat);
-    TestEqual(TEXT("Only the fought round is recorded"), PveWipe.Run->GetTargetRunState().PvpMatch.Rounds.Num(), 1);
+    TestEqual(TEXT("Only the fought rounds are recorded"), PveWipe.Run->GetTargetRunState().PvpMatch.Rounds.Num(), 2);
     TestTrue(TEXT("The passed PvP stays a lost round"), PveWipe.Run->GetPvpRoundResult(1) == ERunPvpRoundResult::Lost);
-    TestTrue(TEXT("The round the party never set out for is pending"), PveWipe.Run->GetPvpRoundResult(2) == ERunPvpRoundResult::Pending);
+    TestTrue(TEXT("The round the party never set out for is pending"), PveWipe.Run->GetPvpRoundResult(3) == ERunPvpRoundResult::Pending);
     return true;
 }
 
@@ -1562,20 +1579,20 @@ bool FTargetRunRatingSettlementTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("A rated Run reaches the town before its first PvP"), ReachTargetFirstPvpTown(Lost))) return false;
     const int32 Start = Lost.Run->GetTargetRunState().PvpMatch.Rating;
     TestEqual(TEXT("A first Run starts at the initial rating"), Start, Rules.InitialRating);
-    if (!TestTrue(TEXT("The first PvP is lost with the only life"), Lost.Fight(false) && Lost.Run->GetPhase() == ERunPhase::Result)) return false;
+    if (!TestTrue(TEXT("The first PvP is lost"), Lost.Fight(false) && Lost.Run->GetPhase() == ERunPhase::Result)) return false;
     FRunRatingView Rating = Lost.View().Rating;
     TestTrue(TEXT("The Run is rated"), Rating.bRated);
     TestFalse(TEXT("A Run in progress is not settled"), Rating.bSettled);
     TestEqual(TEXT("정산 전에는 평점 변동을 전달하지 않는다"), Rating.Delta, 0);
     TestTrue(TEXT("PvP 패배 후 부활하면 MMR을 숨긴다"), UEncounterResultWidget::MakeRatingSummary(Lost.View()).Record.IsEmpty());
     TestFalse(TEXT("Nothing is written while the Run goes on"), UGameplayStatics::DoesSaveGameExist(RatingSlot, 0));
-    if (!TestTrue(TEXT("The second tier's PvE is won"), Lost.Advance() && Lost.Fight(true))) return false;
+    if (!TestTrue(TEXT("The second tier's PvE spends the second life"), Lost.Advance() && Lost.Fight(false))) return false;
     TestTrue(TEXT("A mid-Run PvE result shows no rating"), UEncounterResultWidget::MakeRatingSummary(Lost.View()).Record.IsEmpty());
 
     // The wipe that ends the Run applies the whole Run once.
     // Run을 끝낸 전멸이 Run 전체를 한 번 반영합니다.
     const FGuid LostRunId = Lost.Run->GetRunIdentity().RunId;
-    if (!TestTrue(TEXT("The second PvP wipe is accepted without a life"), Lost.Advance() && Lost.Fight(false))) return false;
+    if (!TestTrue(TEXT("The second PvP is lost with the last life"), Lost.Advance() && Lost.Fight(false))) return false;
     if (!TestTrue(TEXT("The wipe ends the Run"), Lost.Run->GetPhase() == ERunPhase::Defeat)) return false;
     const int32 LostDelta = Rules.GetRunDelta(Start, MakeTargetRatedMatches(Start, 0, 2));
     Rating = Lost.View().Rating;
@@ -1661,11 +1678,13 @@ bool FTargetRunRatingWipeTest::RunTest(const FString& Parameters)
         if (!TestTrue(TEXT("첫 PvP에서 목숨을 소모한다"), ReachTargetFirstPvpTown(Fixture) && Fixture.Fight(false))) return false;
         for (int32 Win = 0; Win < 3; ++Win)
         {
-            if (!TestTrue(TEXT("PvE에서 승리한다"), Fixture.Advance() && Fixture.Fight(true))) return false;
+            // The first quest spends the second life, which the rating must not count as a PvP loss.
+            // 첫 퀘스트에서 두 번째 목숨을 쓰며 평점은 이를 PvP 패배로 세지 않아야 합니다.
+            if (!TestTrue(TEXT("PvE를 마친다"), Fixture.Advance() && Fixture.Fight(Win > 0))) return false;
             if (!TestTrue(TEXT("PvP에서 승리한다"), Fixture.Advance() && Fixture.Fight(true))) return false;
         }
         if (bPvpWipe && !TestTrue(TEXT("마지막 PvP 앞의 PvE에서 승리한다"), Fixture.Advance() && Fixture.Fight(true))) return false;
-        if (!TestTrue(TEXT("남은 목숨 없이 전멸한다"), Fixture.Advance() && Fixture.Fight(false))) return false;
+        if (!TestTrue(TEXT("마지막 목숨을 잃는다"), Fixture.Advance() && Fixture.Fight(false))) return false;
         const FGameplayViewState View = Fixture.View();
         const int32 Losses = bPvpWipe ? 2 : 1;
         const int32 Delta = Rules.GetRunDelta(Rules.InitialRating, MakeTargetRatedMatches(Rules.InitialRating, 3, Losses));
@@ -1758,7 +1777,11 @@ bool FTargetRunAbortedQuestReturnTest::RunTest(const FString& Parameters)
             if (!Fixture.ReloadBoundary(*this)) return false;
             TestEqual(TEXT("같은 마을 유지"), Fixture.Run->GetEncounterProgress().TownId, Town);
             TestEqual(TEXT("추가 골드 없음"), Fixture.Run->GetPartyMembers()[0].Gold, Gold);
-            TestTrue(TEXT("승패·목숨·난이도·방문 기록 유지"), SameTargetRunState(Before, Fixture.Run->GetTargetRunState()));
+            // Companions may use a town event on departure, and that record stays after the return.
+            // 동료는 출발할 때 마을 사건을 이용할 수 있으며 그 기록은 복귀한 뒤에도 남습니다.
+            FRunTargetState After = Fixture.Run->GetTargetRunState();
+            After.TownEncounter = Before.TownEncounter;
+            TestTrue(TEXT("승패·목숨·난이도·방문 기록 유지"), SameTargetRunState(Before, After));
             TestFalse(TEXT("복귀 중복 요청 거부"), Fixture.Run->ReturnToTown());
         }
     }
@@ -1796,7 +1819,7 @@ bool FTargetTownRarityTest::RunTest(const FString& Parameters)
     {
         TestFalse(TEXT("마을 주황색 제외"), RunItemRarityProbabilities::AllowsRarity(Phase.Probabilities, Orange));
         TestEqual(TEXT("두 번째 마을부터 파랑"), RunItemRarityProbabilities::AllowsRarity(Phase.Probabilities, Blue), Phase.VisitTag != RunTownLayout::GetVisitTag(1));
-        const bool bPurple = Phase.VisitTag == RunTownLayout::GetVisitTag(5) || Phase.VisitTag == RunTownLayout::GetVisitTag(8);
+        const bool bPurple = Phase.VisitTag == RunTownLayout::GetVisitTag(5) || Phase.VisitTag == RunTownLayout::GetVisitTag(9);
         TestEqual(TEXT("다섯 번째 마을부터 보라"), RunItemRarityProbabilities::AllowsRarity(Phase.Probabilities, Purple), bPurple);
         for (const FRunTownDefinition& Town : Target.Towns)
         {

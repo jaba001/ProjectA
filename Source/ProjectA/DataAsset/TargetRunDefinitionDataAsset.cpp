@@ -136,6 +136,7 @@ bool UTargetRunDefinitionDataAsset::Validate(const FRunTargetState& State, const
     if (Progress.Nodes.Num() != State.GetRouteNodeCount()) return false;
     // A wipe with a life left passes its combat, so every lost index is a distinct completed node.
     // 목숨이 남은 전멸은 그 전투를 넘기므로 진 인덱스는 서로 다른 완료 노드여야 합니다.
+    if (State.LostCombats.Num() >= State.GetMaxLives()) return false;
     TSet<int32> LostCombats;
     for (const int32 CombatIndex : State.LostCombats)
     {

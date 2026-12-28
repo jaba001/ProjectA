@@ -602,7 +602,10 @@ bool FRunMonsterQuestTownTest::RunTest(const FString& Parameters)
     const FGameplayTag Early = FGameplayTag::RequestGameplayTag(TEXT("Town.Visit.Early"));
     const FGameplayTag Middle = FGameplayTag::RequestGameplayTag(TEXT("Town.Visit.Middle"));
     const FGameplayTag Late = FGameplayTag::RequestGameplayTag(TEXT("Town.Visit.Late"));
-    const FGameplayTag Visits[] = {Start, Early, Early, Early, Middle, Middle, Middle, Late, Late, Late};
+    // Two lost PvP rounds add the extra towns, so the longest route without bonus lives is covered.
+    // PvP를 두 번 져서 늘어난 마을까지 더해 추가 목숨이 없는 가장 긴 경로를 검사합니다.
+    for (int32 Lost = 1; Lost < FRunTargetState::BaseLives; ++Lost) State.LostCombats.Add(State.GetRouteNodeCount() - 1);
+    const FGameplayTag Visits[FRunTargetState::MaxBaseTiers] = {Start, Early, Early, Early, Middle, Middle, Middle, Middle, Late, Late, Late, Late};
     int32 Checked = 0;
     int32 Expected = 0;
     for (int32 Stage = 0; Stage < UE_ARRAY_COUNT(Visits); ++Stage)

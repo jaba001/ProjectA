@@ -174,6 +174,63 @@ bool FCombatSkillHasteChargeTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatManaRegenTest, "ProjectA.Combat.Mana.RegeneratesFromZero", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatManaRegenTest::RunTest(const FString& Parameters)
+{
+    UProjectAAutoBattleSettings* Settings = GetMutableDefault<UProjectAAutoBattleSettings>();
+    TGuardValue<float> Base(Settings->ManaPerSecond, 0.5f);
+    TGuardValue<float> Percent(Settings->ManaMaxPercentPerSecond, 1.f);
+    TestEqual(TEXT("최대 MP가 없으면 회복도 없음"), Settings->GetManaPerSecond(0), 0.f);
+    TestEqual(TEXT("최대 MP 100은 초당 1.5"), Settings->GetManaPerSecond(100), 1.5f, 0.0001f);
+
+    ProjectATests::FTestWorld World = ProjectATests::CreateWorld();
+    if (!TestNotNull(TEXT("MP 회복용 월드"), World.Get())) return false;
+    ACombatRoundCoordinator* Coordinator = World->SpawnActor<ACombatRoundCoordinator>();
+    if (!TestNotNull(TEXT("서버 조정자"), Coordinator)) return false;
+    // A caster, a small pool, no pool and a fallen caster, each starting the battle at zero.
+    // 마법사, 적은 MP, MP 없음, 쓰러진 마법사가 모두 0에서 전투를 시작합니다.
+    const int32 MaxMP[] = {100, 2, 0, 100};
+    for (int32 Index = 0; Index < UE_ARRAY_COUNT(MaxMP); ++Index)
+    {
+        AUnitBase* Unit = CombatSkillHasteTests::SpawnUnit(World.Get(), Index == 1, 10.f, FVector(Index * 300.f, 0.f, 100.f));
+        if (!TestNotNull(TEXT("MP 회복용 유닛"), Unit)) return false;
+        if (!TestTrue(TEXT("MP 0에서 시작"), Unit->ConfigureProfession(100.f, MaxMP[Index], {}, 10.f) && Unit->SetCurrentMP(0))) return false;
+        if (Index == 3) Unit->Die();
+        FCombatRoundUnitView& Entry = Coordinator->View.Units.AddDefaulted_GetRef();
+        Entry.UnitId = Index + 1;
+        Entry.Unit = Unit;
+        Entry.Speed = 10.f;
+        Coordinator->Actions.AddDefaulted();
+        Coordinator->Passives.AddDefaulted();
+        Coordinator->Charges.AddDefaulted_GetRef().NextTick = CombatRoundRules::ChargeTickSeconds;
+    }
+    const auto AdvanceTo = [Coordinator](double Seconds)
+    {
+        while (Coordinator->SimulationTime + 0.000001 < Seconds)
+        {
+            Coordinator->SimulationTime += 0.01;
+            Coordinator->AdvanceSkillCharges();
+        }
+    };
+    const auto MP = [Coordinator](int32 Index) { return Coordinator->View.Units[Index].Unit->GetCurrentMP(); };
+    AdvanceTo(0.6);
+    TestEqual(TEXT("1점이 되기 전에는 0"), MP(0), 0);
+    AdvanceTo(0.7);
+    TestEqual(TEXT("0.7초에 첫 1점"), MP(0), 1);
+    AdvanceTo(2.0);
+    TestEqual(TEXT("2초에 3점"), MP(0), 3);
+    TestTrue(TEXT("시전 비용 지불"), Coordinator->View.Units[0].Unit->ConsumeMP(3));
+    AdvanceTo(4.0);
+    TestEqual(TEXT("비용을 낸 뒤 다시 3점 회복"), MP(0), 3);
+    AdvanceTo(20.0);
+    TestEqual(TEXT("적은 MP는 최대치에서 멈춤"), MP(1), 2);
+    TestEqual(TEXT("최대치에서는 다음 시전에 쓸 MP를 쌓지 않음"), Coordinator->Charges[1].Mana, 0.f);
+    TestEqual(TEXT("최대 MP가 없으면 0 유지"), MP(2), 0);
+    TestEqual(TEXT("쓰러진 유닛은 회복하지 않음"), MP(3), 0);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatShatterImpactTest, "ProjectA.Combat.Shatter.Impact", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FCombatShatterImpactTest::RunTest(const FString& Parameters)

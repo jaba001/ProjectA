@@ -632,7 +632,7 @@ bool FTownShopRulesTest::RunTest(const FString& Parameters)
     };
 
     FTownEncounterFixture Palace;
-    if (!TestTrue(TEXT("왕도 방문"), Palace.Visit(TEXT("Capital"), 8)) || !TestTrue(TEXT("골드 준비"), Palace.SetGuest(50.f, 0.f, 100))) return false;
+    if (!TestTrue(TEXT("왕도 방문"), Palace.Visit(TEXT("Capital"), 9)) || !TestTrue(TEXT("골드 준비"), Palace.SetGuest(50.f, 0.f, 100))) return false;
     const FRunItemShopState* Shop = OpenShop(Palace);
     if (!Shop) return false;
     TestEqual(TEXT("첫 리롤 2G"), Shop->RerollPrice, 2);

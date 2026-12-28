@@ -595,6 +595,8 @@ bool FRunTownServiceVisitTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("퀘스트 복귀 후 지원 세트 재지급 거절"), Fixture.Use(ETownService::StarterKit));
     if (!TestTrue(TEXT("PvP 승리 후 두 번째 마을 도착"), Fixture.WinNextCombat() && Run.GetCompletedNodes().Num() == 2)) return false;
     TestTrue(TEXT("지원 세트는 Run 전체에 한 번"), Run.GetTargetRunState().bStarterKitClaimed);
+    TestEqual(TEXT("새 마을에서는 최대 HP로 시작"), Run.GetPartyMembers()[0].CurrentHP, Run.ResolveMemberProfession(Run.GetPartyMembers()[0], Stats, Fixture.Error) ? Stats.MaxHP : 0.f);
+    if (!TestTrue(TEXT("새 마을에서 다친 상황"), Fixture.PrepareGuests(1.f, 0.f, 3))) return false;
     FRunTownServiceCommand Stale = Fixture.Command(ETownService::Rest);
     Stale.Visit = 1;
     const int32 Balance = Run.GetPartyMembers()[0].Gold;

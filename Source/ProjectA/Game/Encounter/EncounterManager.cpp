@@ -5,6 +5,7 @@
 #include "Combat/CombatManager.h"
 #include "Combat/Checkpoint/CombatCheckpointLibrary.h"
 #include "Combat/Round/CombatRoundCoordinator.h"
+#include "Combat/Round/CombatStatusSettings.h"
 #include "Combat/Round/CombatSkillPresentation.h"
 #include "Game/Run/RunWeaponActives.h"
 #include "NiagaraSystem.h"
@@ -1123,9 +1124,10 @@ bool AEncounterManager::SpawnPartyMember(const FRunPartyMember& Member, const FA
     {
         Unit->GetAbilitySystemComponent()->SetNumericAttributeBase(UAS_Unit::GetHPAttribute(), FMath::Clamp(Member.CurrentHP, 0.f, Unit->GetAttributeSet()->GetMaxHP()));
     }
-    // Carry the Run's MP into combat; Runs from before MP keep a full pool and never write it back.
-    // Run의 MP를 전투에 반영하며 MP 도입 이전 Run은 가득 찬 MP를 쓰고 다시 기록하지 않습니다.
-    if (Member.CurrentMP >= 0.f) Unit->SetCurrentMP(FMath::Clamp(FMath::RoundToInt(Member.CurrentMP), 0, Unit->GetMaxMP()));
+    // Auto battle regenerates MP from zero. Manual rounds have no running clock, so they use the MP the Run holds.
+    // 자동 전투는 MP를 0부터 채웁니다. 수동 라운드에는 흐르는 시간이 없어 Run이 가진 MP를 씁니다.
+    if (GetDefault<UProjectAAutoBattleSettings>()->bEnableAutoBattle) Unit->SetCurrentMP(0);
+    else if (Member.CurrentMP >= 0.f) Unit->SetCurrentMP(FMath::Clamp(FMath::RoundToInt(Member.CurrentMP), 0, Unit->GetMaxMP()));
     return true;
 }
 
@@ -1197,6 +1199,7 @@ bool AEncounterManager::SpawnEnemy(const FSpawnPlan& Plan, int32 Index, const FA
         }
         Unit->RuntimeCharacterName = Monster.DisplayName;
     }
+    if (GetDefault<UProjectAAutoBattleSettings>()->bEnableAutoBattle) Unit->SetCurrentMP(0);
     // Align the actual capsule after Blueprint construction, including short monsters.
     // 블루프린트 생성 후 작은 몬스터도 실제 캡슐 높이에 맞춰 지면에 놓습니다.
     Unit->SetActorLocation(Ground + FVector(0.f, 0.f, Unit->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()), false, nullptr, ETeleportType::TeleportPhysics);

@@ -150,7 +150,9 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
         View.bPveQuestAvailable = Run->IsPveQuestAvailable();
         View.bStarterKitClaimed = Run->GetTargetRunState().bStarterKitClaimed;
         View.bCanReturnToTown = Run->CanReturnToTown();
-        View.LivesRemaining = Run->IsTargetRun() ? Run->GetTargetRunState().GetLivesRemaining() : -1;
+        // The wipe that ends the Run is not recorded as passed, so its life is subtracted here.
+        // Run을 끝낸 전멸은 넘긴 전투로 기록하지 않으므로 그 목숨은 여기서 뺍니다.
+        View.LivesRemaining = !Run->IsTargetRun() ? -1 : View.Phase == ERunPhase::Defeat ? 0 : Run->GetTargetRunState().GetLivesRemaining();
         View.MaxLives = Run->IsTargetRun() ? Run->GetTargetRunState().GetMaxLives() : -1;
         View.PvpWins = View.bTargetRun ? Run->GetTargetRunState().GetPvpWins(View.CompletedNodes.Num()) : 0;
         View.PvpWinsTarget = View.bTargetRun ? FRunTargetState::PvpWinGoal : 0;
@@ -164,6 +166,7 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
         if (View.Phase == ERunPhase::Result
             && View.LastResult == ECombatResult::Victory
             && CompletedCount % 2 == 1 && !Run->GetTargetRunState().IsLostCombat(CompletedCount - 1)
+            && !Run->GetTargetRunState().IsTownRun()
             && LevelDesign.SchemaVersion == 1
             && LevelDesign.Rules.IsValidIndex(GroupIndex))
         {

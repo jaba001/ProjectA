@@ -82,9 +82,13 @@ bool FRunTownPhaseTest::RunTest(const FString& Parameters)
     const FGameplayTag Early = FGameplayTag::RequestGameplayTag(TEXT("Town.Visit.Early"));
     const FGameplayTag Middle = FGameplayTag::RequestGameplayTag(TEXT("Town.Visit.Middle"));
     const FGameplayTag Late = FGameplayTag::RequestGameplayTag(TEXT("Town.Visit.Late"));
-    const FGameplayTag Expected[] = {Start, Early, Early, Early, Middle, Middle, Middle, Late, Late, Late};
+    const FGameplayTag Expected[] = {Start, Early, Early, Early, Middle, Middle, Middle, Middle, Late, Late, Late, Late};
     const TSet<FName> Rare = {TEXT("Town_PopupBook"), TEXT("Town_SkyIsland"), TEXT("Town_TreasureChest")};
     TMap<FName, int32> Hits;
+    static_assert(UE_ARRAY_COUNT(Expected) == FRunTargetState::MaxBaseTiers);
+    // Losing two PvPs reaches every town a Run without bonus lives can visit.
+    // PvP에서 두 번 지면 추가 목숨이 없는 Run이 갈 수 있는 모든 마을을 방문합니다.
+    State.LostCombats = {1, 3};
     constexpr int32 SeedCount = 4096;
     int32 RareRuns = 0;
     for (int32 Seed = 0; Seed < SeedCount; ++Seed)
@@ -96,7 +100,7 @@ bool FRunTownPhaseTest::RunTest(const FString& Parameters)
         {
             const FRunTownDefinition* Town = RunTownLayout::SelectTown(State, Visit * 2);
             if (!Town || !Town->VisitTags.HasTagExact(Expected[Visit])) return TestTrue(TEXT("방문 순서와 등장 구간이 일치한다"), false);
-            if (Seen.Contains(Town->TownId)) return TestTrue(TEXT("같은 런에서 기본 10곳을 중복 없이 방문한다"), false);
+            if (Seen.Contains(Town->TownId)) return TestTrue(TEXT("같은 런에서 최대 12곳을 중복 없이 방문한다"), false);
             if (Seed < 16 && RunTownLayout::SelectTown(State, Visit * 2 + 1) != Town) return TestTrue(TEXT("퀘스트 전후에 같은 마을을 방문한다"), false);
             Seen.Add(Town->TownId);
             ++Hits.FindOrAdd(Town->TownId);
@@ -134,7 +138,7 @@ bool FRunTownReplayTest::RunTest(const FString& Parameters)
     FText Error;
     if (!TestTrue(TEXT("저장할 마을 설정을 읽는다"), PrepareTownRun(State, Error) && RunTownLayout::Load(State, Error))) return false;
     State.EncounterSeed = 731;
-    State.BonusLives = 23;
+    State.BonusLives = 22;
     for (int32 Loss = 0; Loss < 24; ++Loss) State.LostCombats.Add(2 * Loss + 1);
     TArray<uint8> Bytes;
     if (!TestTrue(TEXT("구간 태그와 가중치를 저장한다"), UGameplayStatics::SaveGameToMemory(Save.Get(), Bytes))) return false;
@@ -150,9 +154,9 @@ bool FRunTownReplayTest::RunTest(const FString& Parameters)
         const FRunTownDefinition* Restored = RunTownLayout::SelectTown(Copy->TargetRun, Index);
         if (!Town || !Restored) return TestTrue(TEXT("추가 구간에도 방문할 마을이 있다"), false);
         TestEqual(TEXT("저장 전후의 방문 순서가 같다"), Restored->TownId, Town->TownId);
-        if (Index >= 14)
+        if (Index >= 16)
         {
-            TestTrue(TEXT("8구간부터 추가 구간까지 후반 후보만 방문한다"), Town->VisitTags.HasTagExact(Late));
+            TestTrue(TEXT("9구간부터 추가 구간까지 후반 후보만 방문한다"), Town->VisitTags.HasTagExact(Late));
             TestTrue(TEXT("남은 후반 후보를 소진하기 전에 재방문하지 않는다"), UnseenLate.IsEmpty() || UnseenLate.Contains(Town->TownId));
         }
         UnseenLate.Remove(Town->TownId);

@@ -366,9 +366,9 @@ void URunMapWidget::RefreshRunMapView(const FGameplayViewState& View, bool bAllo
         const FRunNodeDefinition& Node = View.Nodes[NextNodeIndex];
         const FText NodeName = ProjectALocalization::Content(TEXT("Node.") + Node.NodeId.ToString() + TEXT(".Name"), Node.DisplayName);
         PveDifficultyTitle->SetText(FText::Format(FText::FromString(TEXT("{0} · 퀘스트 게시판 · 진행 {1} / {2} 완료")), NodeName, View.TargetCompletedSteps, View.GetTargetTotalSteps()));
-        // With no life left a wipe ends the Run instead of spending one.
-        // 남은 목숨이 없으면 전멸은 목숨을 쓰는 대신 Run을 끝냅니다.
-        const FText WipeNotice = View.LivesRemaining > 0 ? NSLOCTEXT("RunMap", "WipeSpendsLife", "전멸하면 목숨 1개를 잃습니다.") : NSLOCTEXT("RunMap", "WipeEndsRun", "남은 목숨이 없어 전멸하면 Run이 끝납니다.");
+        // Losing the last life ends the Run instead of reviving the party.
+        // 마지막 목숨을 잃으면 파티가 부활하지 않고 Run이 끝납니다.
+        const FText WipeNotice = View.LivesRemaining > 1 ? NSLOCTEXT("RunMap", "WipeSpendsLife", "전멸하면 목숨 1개를 잃습니다.") : FText::FromString(TEXT("마지막 목숨이라 전멸하면 Run이 끝납니다."));
         const bool bVote = View.bPersonalTown && View.EncounterProgress.IsTownVisit();
         const FText HostMessage = bVote ? FText::Format(FText::FromString(TEXT("토벌 퀘스트에 투표하세요. 모두 투표하면 가장 많이 고른 퀘스트로 출발합니다. {0}")), WipeNotice)
             : bRunCommandsAllowed

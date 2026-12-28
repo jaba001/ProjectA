@@ -8,7 +8,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 REPORT = ROOT / "Docs/Towns/TOWN_PROBABILITY_ASSETS.csv"
 PHASES = {"Town.Visit.Start": "첫 마을", "Town.Visit.Early": "초반", "Town.Visit.Middle": "중반", "Town.Visit.Late": "후반"}
-VISITS = ["Town.Visit.Start"] + ["Town.Visit.Early"] * 3 + ["Town.Visit.Middle"] * 3 + ["Town.Visit.Late"] * 3
+VISITS = ["Town.Visit.Start"] + ["Town.Visit.Early"] * 3 + ["Town.Visit.Middle"] * 4 + ["Town.Visit.Late"] * 4
+# Ten wins need ten towns; losing two PvPs adds the last two.
+# 10승에는 마을 10곳이 필요하고 PvP에서 두 번 지면 마지막 두 곳이 더해집니다.
+BASE_VISITS = 10
 
 
 def rows(path):
@@ -23,6 +26,8 @@ def calculate(towns):
     initial = tuple(groups.values())
     distribution = {initial: 1.0}
     chances = {key: [] for key in groups}
+    any_rare = []
+    rare = [i for i, (_, _, kind) in enumerate(groups) if kind == "희귀"]
     for phase in VISITS:
         next_states = defaultdict(float)
         drawn = Counter()
@@ -43,8 +48,7 @@ def calculate(towns):
         for i, key in enumerate(groups):
             chances[key].append(drawn[i] / initial[i])
         distribution = next_states
-    rare = [i for i, (_, _, kind) in enumerate(groups) if kind == "희귀"]
-    any_rare = sum(p for state, p in distribution.items() if any(state[i] < initial[i] for i in rare))
+        any_rare.append(sum(p for state, p in distribution.items() if any(state[i] < initial[i] for i in rare)))
     return chances, any_rare
 
 
@@ -64,18 +68,18 @@ def report():
     chances, any_rare = calculate(towns)
     table = io.StringIO(newline="")
     writer = csv.writer(table, quoting=csv.QUOTE_ALL)
-    headers = ["마을 ID", "게임 내 이름", "분류", "등장 구간", "가중치", "10구간 내 방문", "초반 방문(2~4)", "중반 방문(5~7)", "후반 방문(8~10)"]
-    writer.writerow(headers + [f"{i}구간" for i in range(1, 11)])
+    headers = ["마을 ID", "게임 내 이름", "분류", "등장 구간", "가중치", "기본 10구간 내 방문", "최대 12구간 내 방문", "초반 방문(2~4)", "중반 방문(5~8)", "후반 방문(9~12)"]
+    writer.writerow(headers + [f"{i}구간" for i in range(1, len(VISITS) + 1)])
     for row in active:
         key = row["마을 ID"]
         tags, _, kind = towns[key]
         values = chances[towns[key]]
-        # No town repeats on the base route, so visit probabilities add across slots.
-        # 기본 경로에는 재방문이 없어 각 구간의 등장 확률을 더하면 누적 방문 확률이 됩니다.
-        totals = [sum(values), sum(values[1:4]), sum(values[4:7]), sum(values[7:10])]
+        # No town repeats without bonus lives, so visit probabilities add across slots.
+        # 추가 목숨이 없으면 재방문이 없어 각 구간의 등장 확률을 더하면 누적 방문 확률이 됩니다.
+        totals = [sum(values[:BASE_VISITS]), sum(values), sum(values[1:4]), sum(values[4:8]), sum(values[8:])]
         phase = "·".join(label for tag, label in PHASES.items() if tag in tags)
         writer.writerow([key, row["게임 내 이름"], kind, phase, row["가중치"]] + [f"{p:.3%}" for p in totals + values])
-    print(f"활성 마을 {len(towns)}종, 기본 10구간 중 희귀 마을 1곳 이상 방문 확률 {any_rare:.3%}")
+    print(f"활성 마을 {len(towns)}종, 희귀 마을 1곳 이상 방문 확률은 기본 10구간 {any_rare[BASE_VISITS - 1]:.3%}, 최대 12구간 {any_rare[-1]:.3%}")
     return table.getvalue().encode("utf-8-sig")
 
 

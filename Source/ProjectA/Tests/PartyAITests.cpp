@@ -8,6 +8,7 @@
 #include "Combat/Round/CombatPlanValidator.h"
 #include "Combat/Round/CombatRoundCoordinator.h"
 #include "Combat/Round/CombatSkillExecutor.h"
+#include "Combat/Round/CombatStatusSettings.h"
 #include "Controller/PartyPlayerController.h"
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Tests/ProjectATestWorld.h"
@@ -584,6 +585,11 @@ bool FCombatAutoTacticsTest::RunTest(const FString& Parameters)
 {
     PartyAITests::FFixture Fixture;
     if (!TestTrue(TEXT("자동 전투 판단 환경 초기화"), Fixture.Initialize())) return false;
+    // Hold MP still so waiting for a charge never pays for a skill the test left unaffordable.
+    // 충전을 기다리는 동안 MP가 차서 비용이 부족한 스킬을 쓰게 되지 않도록 MP 회복을 멈춥니다.
+    UProjectAAutoBattleSettings* Settings = GetMutableDefault<UProjectAAutoBattleSettings>();
+    TGuardValue<float> Mana(Settings->ManaPerSecond, 0.f);
+    TGuardValue<float> ManaPercent(Settings->ManaMaxPercentPerSecond, 0.f);
     AUnitBase* FarEnemy = Fixture.AddUnit<AUnitBase>(Fixture.AddTile(FIntPoint(2, 3), ETileTerritory::Enemy), ETeam::Enemy);
     ACombatRoundCoordinator* Coordinator = Fixture.World->SpawnActor<ACombatRoundCoordinator>();
     Coordinator->bAutoBattle = true;

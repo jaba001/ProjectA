@@ -17,8 +17,8 @@ namespace UnitDataRules
     PROJECTA_API bool IsValidHealth(float MaxHP, float CurrentHP);
     PROJECTA_API bool IsValidAttribute(float Value);
     PROJECTA_API bool IsValidSpeed(float Speed);
-    // MP persists between battles.
-    // MP는 전투 사이에 이월됩니다.
+    // MP starts every auto battle at zero and never exceeds its maximum.
+    // MP는 자동 전투마다 0에서 시작하며 최대치를 넘지 않습니다.
     PROJECTA_API bool IsValidMP(int32 MaxMP, int32 CurrentMP);
     PROJECTA_API bool IsValidMPCost(int32 Cost);
     PROJECTA_API bool IsValidSkillCount(int32 Count, bool bRequireSkill);

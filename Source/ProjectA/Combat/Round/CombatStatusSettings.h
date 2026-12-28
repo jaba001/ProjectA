@@ -80,6 +80,14 @@ public:
     UPROPERTY(Config, EditAnywhere, Category = "Auto Battle", meta = (ClampMin = "0.0", ClampMax = "100.0"))
     float ChargePerAgility = 1.f;
 
+    // MP starts at zero and every unit with an MP pool regains this much plus a share of its maximum MP each second.
+    // MP는 0에서 시작하며 최대 MP가 있는 유닛은 매초 이 값과 최대 MP의 일정 비율을 더해 회복합니다.
+    UPROPERTY(Config, EditAnywhere, Category = "Mana", meta = (ClampMin = "0.0", ClampMax = "100.0"))
+    float ManaPerSecond = 0.5f;
+
+    UPROPERTY(Config, EditAnywhere, Category = "Mana", meta = (ClampMin = "0.0", ClampMax = "100.0"))
+    float ManaMaxPercentPerSecond = 1.f;
+
     // Burn and poison deal damage and decay on the same combat clock.
     // 화상과 중독은 전투 시작을 기준으로 함께 피해를 주고 감소합니다.
     UPROPERTY(Config, EditAnywhere, Category = "Auto Battle", meta = (ClampMin = "0.5", ClampMax = "60.0"))
@@ -114,4 +122,7 @@ public:
     float GetStatusPulseSeconds() const { return FMath::Clamp(StatusPulseSeconds, 0.5f, 60.f); }
     float GetStunSeconds() const { return FMath::Clamp(StunSeconds, 0.f, 10.f); }
     float GetChargePerAgility() const { return FMath::IsFinite(ChargePerAgility) ? FMath::Clamp(ChargePerAgility, 0.f, 100.f) : 0.f; }
+    float GetBaseManaPerSecond() const { return FMath::IsFinite(ManaPerSecond) ? FMath::Clamp(ManaPerSecond, 0.f, 100.f) : 0.f; }
+    float GetManaMaxPercentPerSecond() const { return FMath::IsFinite(ManaMaxPercentPerSecond) ? FMath::Clamp(ManaMaxPercentPerSecond, 0.f, 100.f) : 0.f; }
+    float GetManaPerSecond(int32 MaxMP) const { return MaxMP > 0 ? GetBaseManaPerSecond() + MaxMP * GetManaMaxPercentPerSecond() / 100.f : 0.f; }
 };

@@ -1227,7 +1227,9 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
             SaveError = NSLOCTEXT("RunLevelDesign", "RestRuleMissing", "휴식 회복 규칙 또는 파티 카탈로그를 찾을 수 없습니다. 기존 파티와 저장을 유지합니다.");
             return false;
         }
-        const float RestHP = Save->TargetRun.LevelDesign.Rules[GroupIndex].RestHP;
+        // A town heals everyone on arrival, so only Runs without towns rest after a quest.
+        // 마을은 도착할 때 전원을 회복시키므로 마을이 없는 Run만 퀘스트 뒤에 휴식합니다.
+        const float RestHP = Save->TargetRun.IsTownRun() ? 0.f : Save->TargetRun.LevelDesign.Rules[GroupIndex].RestHP;
         if (!UnitDataRules::IsValidAttribute(RestHP))
         {
             SaveError = NSLOCTEXT("RunLevelDesign", "RestInvalidAmount", "휴식 회복량이 유효하지 않습니다. 기존 파티와 저장을 유지합니다.");
@@ -1284,7 +1286,7 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
     Save->QuestVote = FRunQuestVoteState();
     if (Report) Save->CombatReport = *Report;
 
-    const bool bRevive = Result == ECombatResult::Defeat && IsTargetRun() && Save->TargetRun.GetLivesRemaining() > 0;
+    const bool bRevive = Result == ECombatResult::Defeat && IsTargetRun() && Save->TargetRun.CanRevive();
     if (bRevive)
     {
         // A wipe with a life left passes this combat without reward and revives everyone at full HP and MP.
@@ -1530,7 +1532,12 @@ bool URunStateSubsystem::ContinueRun()
         }
         else Save->TownSecondsLeft = GetTownSecondsLeft() + GetDefault<UProjectATownSettings>()->QuestVictorySeconds;
         SettleCompanionGold(*Save);
-        const bool bHasSurvivor = Save->Party.ContainsByPredicate([](const FRunPartyMember& Member) { return Member.bCreated && Member.CurrentHP > 0.f; });
+        const UPartyDefinitionDataAsset* Catalog = Cast<UPartyDefinitionDataAsset>(Save->Catalog.TryLoad());
+        if (!Catalog)
+        {
+            SaveError = FText::FromString(TEXT("마을 회복에 필요한 파티 카탈로그를 찾을 수 없습니다. 기존 파티와 저장을 유지합니다."));
+            return false;
+        }
         for (FRunPartyMember& Member : Save->Party)
         {
             if (!Member.bCreated) continue;
@@ -1539,7 +1546,12 @@ bool URunStateSubsystem::ContinueRun()
             RunEquipmentRules::RefillQuivers(Member);
             if (Save->CompletedNodes.Num() % 2 == 0) Member.Gold += RunTownEffects::GoldInterest(Member);
             if (!Member.TownGrowth.Effects.IsEmpty()) Member.TownGrowth.Zone = RunTownServices::VisitNumber(Save->CompletedNodes.Num());
-            if (bHasSurvivor && Member.CurrentHP == 0.f) Member.CurrentHP = 1.f;
+            // Every arrival restores the whole party, including the fallen and classes that otherwise cannot heal.
+            // 마을에 도착할 때마다 쓰러진 파티원과 평소 회복할 수 없는 직업까지 전원을 완전히 회복시킵니다.
+            FProfessionDefinition Profession;
+            if (!ResolveProfessionAt(*Catalog, Save->TargetRun, Save->CompletedNodes.Num(), Member, Profession, SaveError)) return false;
+            Member.CurrentHP = Profession.MaxHP;
+            if (Member.CurrentMP >= 0.f) Member.CurrentMP = static_cast<float>(Profession.MaxMP);
         }
     }
     return CommitSaveCandidate(Save.Get(), SaveError);
