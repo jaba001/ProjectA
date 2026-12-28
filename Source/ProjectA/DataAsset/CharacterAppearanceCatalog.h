@@ -285,6 +285,13 @@ public:
     void ForEachStyleMesh(const FCharacterAppearanceSelection& Selection, TFunctionRef<void(const FCharacterStyleMesh&, const FCharacterStyleColor*)> Visit) const;
     const FCharacterHairStyle* FindHair(const FCharacterAppearanceSelection& Selection) const;
     void GetVisibleGrooms(const FCharacterAppearanceSelection& Selection, TArray<FCharacterGroomPart>& OutGrooms) const;
+
+    // Collects every asset the selection displays so callers can stream them before applying the appearance.
+    // 외형을 적용하기 전에 비동기로 읽을 수 있도록 선택이 표시하는 모든 에셋을 모읍니다.
+    void CollectAssets(const FCharacterAppearanceSelection& Selection, TArray<FSoftObjectPath>& OutAssets) const;
+    // Loaded meshes and hair can still be building in the editor; applying them then blocks the game.
+    // 에디터에서는 로드한 메시와 헤어가 아직 빌드 중일 수 있으며, 이때 적용하면 게임이 멈춥니다.
+    bool IsCompilingAssets(const FCharacterAppearanceSelection& Selection) const;
     const FCharacterStyleColor* FindSkinTone(FName Id) const;
     const FCharacterStyleColor* FindHairColor(FName Id) const;
     const FCharacterAppearanceItem* FindItem(FName ItemId) const;

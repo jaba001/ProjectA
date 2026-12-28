@@ -1,13 +1,18 @@
 #include "UI/Gameplay/TownLoadingScreen.h"
 
+#include "AssetCompilingManager.h"
 #include "AsyncLoadingScreen.h"
+#include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/Texture2D.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Game/Town/TownLevelSubsystem.h"
 #include "Game/Town/TownThemeDataAsset.h"
 #include "LoadingScreenSettings.h"
+#include "Misc/App.h"
 #include "ProjectA.h"
 #include "Widgets/SWidget.h"
+#include "Widgets/SWindow.h"
 
 namespace
 {
@@ -18,6 +23,12 @@ namespace
         UTexture2D* Texture = Theme ? Theme->LoadingIllustration.LoadSynchronous() : nullptr;
         if (Texture)
         {
+#if WITH_EDITOR
+            // The screen is drawn once before the game thread stops, so its artwork must finish building first.
+            // 게임 스레드가 멈추기 전에 한 번만 그리므로 로딩 그림의 빌드가 먼저 끝나야 합니다.
+            UObject* Assets[] = {Texture};
+            FAssetCompilingManager::Get().FinishCompilationForObjects(Assets);
+#endif
             Screen.Background.Images = {Texture};
             UE_LOG(LogProjectA, Verbose, TEXT("Town loading screen %s -> %s"), *Destination.ToString(), *Texture->GetPathName());
         }
@@ -56,4 +67,24 @@ void FTownLoadingScreen::Hide()
     Widget.Reset();
     Owner.Reset();
     ActiveTag = FGameplayTag();
+}
+
+void UTownLoadingScreenSubsystem::Deinitialize()
+{
+    Hide();
+    Super::Deinitialize();
+}
+
+void UTownLoadingScreenSubsystem::Show(FGameplayTag Destination)
+{
+    Screen.Show(GetGameInstance()->GetGameViewportClient(), Destination);
+}
+
+void UTownLoadingScreenSubsystem::ShowForTravel(FGameplayTag Destination)
+{
+    FTownLoadingScreen::PrepareTravel(Destination);
+    Show(Destination);
+    const UGameViewportClient* Viewport = GetGameInstance()->GetGameViewportClient();
+    const TSharedPtr<SWindow> Window = Viewport && IsShowing() ? Viewport->GetWindow() : nullptr;
+    if (Window && FApp::CanEverRender()) FSlateApplication::Get().ForceRedrawWindow(Window.ToSharedRef());
 }

@@ -31,6 +31,7 @@ AMainMenuPreviewStage::AMainMenuPreviewStage()
     PrimaryActorTick.bCanEverTick = true;
     SpawnedPreviewActors.SetNum(MainMenuPreviewStageConstants::SlotCount);
     PreviewBaseRotations.Init(FQuat::Identity, MainMenuPreviewStageConstants::SlotCount);
+    AwaitingAppearance.Init(false, MainMenuPreviewStageConstants::SlotCount);
 
     SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
     RootComponent = SceneRoot;
@@ -177,6 +178,22 @@ void AMainMenuPreviewStage::ClearPreviewActorForSlot(int32 SlotIndex)
     }
     SpawnedPreviewActors[SlotIndex] = nullptr;
     PreviewBaseRotations[SlotIndex] = FQuat::Identity;
+    AwaitingAppearance[SlotIndex] = false;
+}
+
+void AMainMenuPreviewStage::AwaitPreviewAppearance(int32 SlotIndex)
+{
+    if (!GetPreviewActorForSlot(SlotIndex)) return;
+    AwaitingAppearance[SlotIndex] = true;
+    RefreshPreviewVisibility();
+}
+
+void AMainMenuPreviewStage::RefreshPreviewVisibility()
+{
+    for (int32 Index = 0; Index < SpawnedPreviewActors.Num(); ++Index)
+    {
+        if (AActor* Actor = GetPreviewActorForSlot(Index)) Actor->SetActorHiddenInGame(AwaitingAppearance[Index] || (FocusedSlot != INDEX_NONE && Index != FocusedSlot));
+    }
 }
 
 void AMainMenuPreviewStage::ClearAllPreviewActors()
@@ -192,6 +209,8 @@ bool AMainMenuPreviewStage::SetPreviewAppearance(int32 SlotIndex, UCharacterAppe
 {
     AActor* PreviewActor = GetPreviewActorForSlot(SlotIndex);
     if (!PreviewActor) return false;
+    AwaitingAppearance[SlotIndex] = false;
+    RefreshPreviewVisibility();
     // Restore the body orientation before applying appearance so repeated refreshes do not accumulate drag rotation.
     // 외형 적용 전에 몸체 기본 방향을 복원하여 반복 갱신에서 드래그 회전이 누적되지 않게 합니다.
     PreviewActor->SetActorRelativeRotation(PreviewBaseRotations[SlotIndex]);
@@ -238,10 +257,7 @@ void AMainMenuPreviewStage::RefreshPreviewFocus()
 {
     AActor* FocusedActor = GetPreviewActorForSlot(FocusedSlot);
     if (!FocusedActor) return;
-    for (int32 Index = 0; Index < SpawnedPreviewActors.Num(); ++Index)
-    {
-        if (AActor* Actor = GetPreviewActorForSlot(Index)) Actor->SetActorHiddenInGame(Index != FocusedSlot);
-    }
+    RefreshPreviewVisibility();
     // Rotate around the slot anchor while retaining the selected body's local orientation.
     // 선택한 몸체의 로컬 방향을 유지한 채 슬롯 앵커를 기준으로 회전합니다.
     const FQuat RotationOffset(FVector::UpVector, FMath::DegreesToRadians(FocusedYawOffset));
@@ -279,15 +295,12 @@ void AMainMenuPreviewStage::ClearPreviewFocus()
     if (FocusedSlot == INDEX_NONE) return;
     for (int32 Index = 0; Index < SpawnedPreviewActors.Num(); ++Index)
     {
-        if (AActor* Actor = GetPreviewActorForSlot(Index))
-        {
-            Actor->SetActorHiddenInGame(false);
-            Actor->SetActorRelativeRotation(PreviewBaseRotations[Index]);
-        }
+        if (AActor* Actor = GetPreviewActorForSlot(Index)) Actor->SetActorRelativeRotation(PreviewBaseRotations[Index]);
     }
     RefreshOverviewCamera();
     bFaceZoom = false;
     FocusedSlot = INDEX_NONE;
+    RefreshPreviewVisibility();
     FocusedYawOffset = 0.0f;
 }
 

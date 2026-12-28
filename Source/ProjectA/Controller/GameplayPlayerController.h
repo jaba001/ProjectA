@@ -10,7 +10,6 @@
 #include "Game/Run/RunItemSaleTypes.h"
 #include "Game/Run/RunTypes.h"
 #include "GameplayTagContainer.h"
-#include "UI/Gameplay/TownLoadingScreen.h"
 #include "GameplayPlayerController.generated.h"
 
 class AEncounterManager;
@@ -286,7 +285,7 @@ private:
     void TryBindGameplayState();
     FTimerHandle BindStateTimer;
     FTimerHandle EncounterPresentationTimer;
-    FTownLoadingScreen TownLoadingScreen;
+    void HideTownLoadingScreen() const;
     TWeakObjectPtr<AActor> PresentationViewTarget;
     TWeakObjectPtr<ATownBuilding> FocusedTownBuilding;
     TWeakObjectPtr<ATownBuilding> VisitedInn;

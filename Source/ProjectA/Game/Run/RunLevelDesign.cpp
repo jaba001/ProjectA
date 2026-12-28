@@ -670,6 +670,48 @@ bool FRunMonsterDefinition::ResolveSkills(TArray<TObjectPtr<USkillDefinitionData
     return true;
 }
 
+bool FRunMonsterDefinition::CheckContent(FText& OutError) const
+{
+    OutError = NSLOCTEXT("RunLevelDesign", "MissingContent", "몬스터 클래스 또는 원본 공격 스킬을 불러올 수 없습니다.");
+    if (!RunLevelDesign::IsMonsterClassAvailable(UnitClass)) return false;
+    // Judge skills by their data only when they are already in memory. A missing skill falls through to the full check for its message.
+    // 이미 메모리에 있는 스킬만 데이터로 판정하며, 누락된 스킬은 전체 검사로 넘겨 해당 오류 문구를 사용합니다.
+    bool bAllExist = true;
+    bool bAllLoaded = true;
+    for (const FSoftObjectPath& Path : SkillPaths())
+    {
+        const bool bLoaded = Path.ResolveObject() != nullptr;
+        bAllLoaded &= bLoaded;
+        bAllExist &= bLoaded || FPackageName::DoesPackageExist(Path.GetLongPackageName());
+    }
+    if (bAllLoaded || !bAllExist)
+    {
+        TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills;
+        if (!ResolveSkills(Skills, OutError)) return false;
+    }
+    OutError = FText::GetEmpty();
+    return true;
+}
+
+bool RunLevelDesign::IsMonsterClassAvailable(const FSoftClassPath& Path)
+{
+    if (const UClass* Class = Path.ResolveClass()) return Class->IsChildOf<AEnemyUnit>() && UnitDataRules::IsUsableClass(Class);
+    return FPackageName::DoesPackageExist(Path.GetLongPackageName());
+}
+
+bool RunLevelDesign::LoadContent(TConstArrayView<FRunMonsterDefinition> Catalog, FText& OutError)
+{
+    for (const FRunMonsterDefinition& Monster : Catalog)
+    {
+        if (Monster.Weight <= 0.f) continue;
+        TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills;
+        OutError = NSLOCTEXT("RunLevelDesign", "MissingContent", "몬스터 클래스 또는 원본 공격 스킬을 불러올 수 없습니다.");
+        if (!UnitDataRules::IsUsableClass(Monster.UnitClass.TryLoadClass<AEnemyUnit>()) || !Monster.ResolveSkills(Skills, OutError)) return false;
+    }
+    OutError = FText::GetEmpty();
+    return true;
+}
+
 TConstArrayView<const TCHAR*> RunLevelDesign::GetMonsterStatsHeaders()
 {
     static const TCHAR* const Headers[] =
@@ -718,14 +760,11 @@ bool RunLevelDesign::Load(FRunTargetState& State, int32 PartySize, FText& OutErr
     if (!ProjectACsv::LoadDataCatalog(TEXT("MONSTER_STATS.csv"), Stats) || !ProjectACsv::LoadDataCatalog(TEXT("MONSTER_SPAWN_PROBABILITIES.csv"), Weights) || !ProjectACsv::LoadDataCatalog(TEXT("MONSTER_ENCOUNTERS.csv"), Levels)) return false;
     FRunTargetState Candidate = State;
     if (!LoadFromStrings(MoveTemp(Stats), MoveTemp(Weights), MoveTemp(Levels), 0, PartySize, Candidate, OutError)) return false;
+    // Starting a Run must not load every monster's meshes. Combat preparation streams and validates only the chosen roster.
+    // Run 시작에서 모든 몬스터 메시를 로드하지 않으며, 전투 준비가 선택된 편성만 스트리밍하고 검증합니다.
     for (const FRunMonsterDefinition& Monster : Candidate.LevelDesign.Catalog)
     {
-        if (Monster.Weight <= 0.f) continue;
-        UClass* Class = Monster.UnitClass.TryLoadClass<AEnemyUnit>();
-        OutError = NSLOCTEXT("RunLevelDesign", "MissingContent", "몬스터 클래스 또는 원본 공격 스킬을 불러올 수 없습니다.");
-        if (!Class || Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists)) return false;
-        TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills;
-        if (!Monster.ResolveSkills(Skills, OutError)) return false;
+        if (Monster.Weight > 0.f && !Monster.CheckContent(OutError)) return false;
     }
     // Draw the seed only after every input and possible scaled candidate has passed validation.
     // 모든 입력과 선택 가능한 배율 적용 후보를 검증한 뒤에만 최초 시드를 추첨합니다.

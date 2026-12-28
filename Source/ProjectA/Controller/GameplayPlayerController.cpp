@@ -18,6 +18,7 @@
 #include "Game/Run/RunStateSubsystem.h"
 #include "UI/Gameplay/GameplayRootWidget.h"
 #include "UI/Gameplay/InventoryNoticeWidget.h"
+#include "UI/Gameplay/TownLoadingScreen.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "TimerManager.h"
@@ -821,9 +822,16 @@ bool AGameplayPlayerController::CanActivateRoundCamera() const
     return !bPresentationEnding && !bEncounterPresentationTransition && Phase == ERunPhase::Combat;
 }
 
+void AGameplayPlayerController::HideTownLoadingScreen() const
+{
+    // Remote controllers on a host share its game instance and must not close the host's screen.
+    // 호스트의 원격 컨트롤러는 같은 게임 인스턴스를 쓰므로 호스트의 로딩 화면을 닫지 않습니다.
+    if (IsLocalController()) GetGameInstance()->GetSubsystem<UTownLoadingScreenSubsystem>()->Hide();
+}
+
 void AGameplayPlayerController::ResetEncounterPresentation()
 {
-    TownLoadingScreen.Hide();
+    HideTownLoadingScreen();
     GetWorldTimerManager().ClearTimer(EncounterPresentationTimer);
     ++PresentationGeneration;
     PresentationViewTarget.Reset();
@@ -845,6 +853,7 @@ void AGameplayPlayerController::RefreshEncounterPresentation(const FGameplayView
     }
     // Runs without towns use only the full-screen encounter widgets without a world presentation.
     // 마을이 없는 Run은 월드 연출 없이 전체 화면 인카운터 위젯만 사용합니다.
+    HideTownLoadingScreen();
     if (bWorldEncounterPresentation || PresentationViewTarget.IsValid()) ResetEncounterPresentation();
     PresentationPhase = View.Phase;
 }
@@ -895,6 +904,7 @@ void AGameplayPlayerController::RefreshTownPresentation(const FGameplayViewState
         // 전투는 전투장이 카메라를 맡으며 마을 레벨을 숨기고 다음 마을 방문에서 다시 블렌드합니다.
         // 마을 방문 뒤 전투는 그 마을의 전투 레벨에서 치르며 그 밖의 단계는 기본 전장을 표시합니다.
         if (bWorldEncounterPresentation) ResetEncounterPresentation();
+        HideTownLoadingScreen();
         ReportShownTown(FGameplayTag());
         const bool bTownBattle = Progress.IsTownVisit() && View.PresentedTownTag.IsValid() && (View.Phase == ERunPhase::Preparing || View.Phase == ERunPhase::Combat || View.Phase == ERunPhase::Result);
         if (TownLevels && bTownBattle) TownLevels->ShowCombatArena(View.PresentedTownTag);
@@ -916,7 +926,7 @@ void AGameplayPlayerController::RefreshTownPresentation(const FGameplayViewState
             GetWorldTimerManager().ClearTimer(EncounterPresentationTimer);
             ++PresentationGeneration;
             PresentationViewTarget.Reset();
-            TownLoadingScreen.Show(GetWorld()->GetGameViewport(), View.PresentedTownTag);
+            GetGameInstance()->GetSubsystem<UTownLoadingScreenSubsystem>()->Show(View.PresentedTownTag);
         }
         // Keep the world layout with picking locked while the level streams in, instead of flashing the full-screen fallback.
         // 레벨을 스트리밍하는 동안 전체 화면 대체 구성을 띄우지 않고 월드 구성을 유지하며 선택을 잠급니다.
@@ -944,6 +954,7 @@ void AGameplayPlayerController::RefreshTownPresentation(const FGameplayViewState
         // Levels without a town keep the full-screen encounter layout.
         // 마을이 없는 레벨은 전체 화면 인카운터 구성을 유지합니다.
         if (bWorldEncounterPresentation) ResetEncounterPresentation();
+        HideTownLoadingScreen();
         return;
     }
     if (PresentationViewTarget == Target) return;
@@ -958,7 +969,7 @@ void AGameplayPlayerController::RefreshTownPresentation(const FGameplayViewState
     bEncounterPresentationTransition = GetViewTarget() != Target;
     if (!bEncounterPresentationTransition)
     {
-        TownLoadingScreen.Hide();
+        HideTownLoadingScreen();
         return;
     }
     SetViewTargetWithBlend(Target, 0.5f, VTBlend_Cubic, 0.f, bLockOutgoing);
@@ -1112,7 +1123,7 @@ void AGameplayPlayerController::FinishEncounterPresentation(uint32 Generation)
     // Complete the local blend before exposing buttons, independently of purchase and save revisions.
     // 구매 및 저장 revision과 별개로 로컬 카메라 이동을 끝낸 뒤 버튼을 표시합니다.
     SetViewTargetWithBlend(PresentationViewTarget.Get(), 0.f);
-    TownLoadingScreen.Hide();
+    HideTownLoadingScreen();
     bEncounterPresentationTransition = false;
     RefreshGameplayFlow();
 }

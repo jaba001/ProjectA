@@ -402,44 +402,6 @@ void AEncounterManager::StartBackgroundPreparation(uint32 Generation)
     if (!CheckBackgroundPreparation(Generation)) return;
     TArray<FSoftObjectPath> Assets;
     const auto Add = [&Assets](const FSoftObjectPath& Path) { if (!Path.IsNull()) Assets.AddUnique(Path); };
-    const auto AddAppearance = [&Add](const UCharacterAppearanceCatalog* Catalog, const FCharacterAppearanceSelection& Selection)
-    {
-        if (!Catalog) return;
-        if (const FCharacterAppearanceBodyVariant* Body = Catalog->FindBodyVariant(Selection.BodyId))
-        {
-            Add(Body->Mesh.ToSoftObjectPath());
-            Add(Body->AnimationClass.ToSoftObjectPath());
-        }
-        TArray<FCharacterGroomPart> Grooms;
-        Catalog->GetVisibleGrooms(Selection, Grooms);
-        for (const FCharacterGroomPart& Groom : Grooms) Add(Groom.Binding.ToSoftObjectPath());
-        Catalog->ForEachStyleMesh(Selection, [&Add](const FCharacterStyleMesh& Part, const FCharacterStyleColor*)
-        {
-            Add(Part.Mesh.ToSoftObjectPath());
-            if (!Part.Material.IsNull()) Add(Part.Material.ToSoftObjectPath());
-        });
-        FGameplayTagContainer HiddenParts;
-        if (Catalog->bEnableOutfits)
-        {
-            for (FName ItemId : Selection.ItemIds)
-            {
-                if (const FCharacterAppearanceItem* Item = Catalog->FindItem(ItemId))
-                {
-                    HiddenParts.AppendTags(Item->HiddenBodyParts);
-                    for (const auto& Mesh : Item->Meshes) Add(Mesh.ToSoftObjectPath());
-                }
-            }
-        }
-        if (!HiddenParts.IsEmpty())
-        {
-            for (const FCharacterAppearanceBodyPart& Part : Catalog->BodyParts)
-            {
-                if (HiddenParts.HasTagExact(Part.PartTag)) continue;
-                Add(Part.Mesh.ToSoftObjectPath());
-                for (const auto& Material : Part.MaterialOverrides) Add(Material.ToSoftObjectPath());
-            }
-        }
-    };
     // The baked arena decoration and the opponent catalog were loaded synchronously at combat start and stalled the frame.
     // 구운 전투장 장식과 상대 카탈로그는 전투 시작 시 동기 로드되어 프레임을 멈추게 했으므로 함께 미리 읽습니다.
     FName ArenaId;
@@ -477,7 +439,7 @@ void AEncounterManager::StartBackgroundPreparation(uint32 Generation)
         for (const FSoftObjectPath& Skill : Member.Skills) Add(Skill);
         FProfessionDefinition Profession;
         FText Error;
-        if (RunState->ResolveMemberProfession(Member, Profession, Error)) AddAppearance(Profession.AppearanceCatalog, Member.Appearance);
+        if (RunState->ResolveMemberProfession(Member, Profession, Error) && Profession.AppearanceCatalog) Profession.AppearanceCatalog->CollectAssets(Member.Appearance, Assets);
         TArray<FRunEquipmentVisual> Visuals;
         if (!RunEquipmentRules::BuildVisuals(Member, Visuals, Error, false)) continue;
         for (const FRunEquipmentVisual& Visual : Visuals)

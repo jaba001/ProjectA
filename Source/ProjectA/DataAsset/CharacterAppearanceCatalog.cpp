@@ -3,6 +3,9 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "NativeGameplayTags.h"
 #include "Game/Run/RunEquipmentRules.h"
+#include "GroomAsset.h"
+#include "GroomBindingAsset.h"
+#include "Interfaces/Interface_AsyncCompilation.h"
 
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AppearanceSlot, "Appearance.Slot");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_AppearanceSlotHead, "Appearance.Slot.Head");
@@ -99,6 +102,66 @@ void UCharacterAppearanceCatalog::GetVisibleGrooms(const FCharacterAppearanceSel
     {
         if (!Helmet || !Helmet->CoversHair(Groom.HiddenBySlot)) OutGrooms.Add(Groom);
     }
+}
+
+void UCharacterAppearanceCatalog::CollectAssets(const FCharacterAppearanceSelection& Selection, TArray<FSoftObjectPath>& OutAssets) const
+{
+    const auto Add = [&OutAssets](const FSoftObjectPath& Path) { if (!Path.IsNull()) OutAssets.AddUnique(Path); };
+    if (const FCharacterAppearanceBodyVariant* Body = FindBodyVariant(Selection.BodyId))
+    {
+        Add(Body->Mesh.ToSoftObjectPath());
+        Add(Body->AnimationClass.ToSoftObjectPath());
+    }
+    TArray<FCharacterGroomPart> Grooms;
+    GetVisibleGrooms(Selection, Grooms);
+    for (const FCharacterGroomPart& Groom : Grooms) Add(Groom.Binding.ToSoftObjectPath());
+    ForEachStyleMesh(Selection, [&Add](const FCharacterStyleMesh& Part, const FCharacterStyleColor*)
+    {
+        Add(Part.Mesh.ToSoftObjectPath());
+        Add(Part.Material.ToSoftObjectPath());
+    });
+    FGameplayTagContainer HiddenParts;
+    if (bEnableOutfits)
+    {
+        for (FName ItemId : Selection.ItemIds)
+        {
+            if (const FCharacterAppearanceItem* Item = FindItem(ItemId))
+            {
+                HiddenParts.AppendTags(Item->HiddenBodyParts);
+                for (const auto& Mesh : Item->Meshes) Add(Mesh.ToSoftObjectPath());
+            }
+        }
+    }
+    if (HiddenParts.IsEmpty()) return;
+    for (const FCharacterAppearanceBodyPart& Part : BodyParts)
+    {
+        if (HiddenParts.HasTagExact(Part.PartTag)) continue;
+        Add(Part.Mesh.ToSoftObjectPath());
+        for (const auto& Material : Part.MaterialOverrides) Add(Material.ToSoftObjectPath());
+    }
+}
+
+bool UCharacterAppearanceCatalog::IsCompilingAssets(const FCharacterAppearanceSelection& Selection) const
+{
+#if WITH_EDITOR
+    const auto IsCompiling = [](const UObject* Asset)
+    {
+        const IInterface_AsyncCompilation* Compilable = Cast<IInterface_AsyncCompilation>(Asset);
+        return Compilable && Compilable->IsCompiling();
+    };
+    TArray<FSoftObjectPath> Assets;
+    CollectAssets(Selection, Assets);
+    for (const FSoftObjectPath& Path : Assets)
+    {
+        const UObject* Asset = Path.ResolveObject();
+        if (IsCompiling(Asset)) return true;
+        // A hair binding also waits for its groom and both faces it was built from.
+        // 헤어 바인딩은 헤어와 바인딩을 만든 두 얼굴의 빌드도 기다립니다.
+        const UGroomBindingAsset* Binding = Cast<UGroomBindingAsset>(Asset);
+        if (Binding && (IsCompiling(Binding->GetGroom()) || Binding->HasAnyDependenciesCompiling())) return true;
+    }
+#endif
+    return false;
 }
 
 const FCharacterHairStyle* FCharacterFaceStyle::ResolveHair(FName HairId) const

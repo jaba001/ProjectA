@@ -606,6 +606,15 @@ void AUnitBase::ApplyDeathPresentation()
     SetRoundMovementVelocity(FVector::ZeroVector);
     GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     GetMesh()->bPauseAnims = true;
+    // Some attack animations hide parts by scaling their bones to zero. Such bodies have no mass and break the solver, so restore their size before collision changes recompute mass.
+    // 일부 공격 애니메이션은 본 크기를 0으로 줄여 파츠를 숨깁니다. 이 바디는 질량이 없어 물리 계산을 깨뜨리므로, 충돌 변경으로 질량이 다시 계산되기 전에 크기를 되돌립니다.
+    constexpr double MinBodyScaleRatio = 0.1;
+    const FVector MeshScale = GetMesh()->GetComponentScale();
+    for (FBodyInstance* Body : GetMesh()->Bodies)
+    {
+        if (Body && Body->IsValidBodyInstance()
+            && Body->Scale3D.GetAbsMin() < MeshScale.GetAbsMin() * MinBodyScaleRatio) Body->UpdateBodyScale(MeshScale, true);
+    }
     GetMesh()->SetCollisionProfileName(TEXT("Ragdoll"));
     // Keep floor and wall contacts without letting overlapping physics bodies push the corpse.
     // 바닥과 벽 충돌은 유지하고 겹친 물리 바디가 시체를 밀지 못하게 합니다.

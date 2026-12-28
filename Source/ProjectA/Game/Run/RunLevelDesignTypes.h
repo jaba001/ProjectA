@@ -44,6 +44,10 @@ struct PROJECTA_API FRunMonsterDefinition
 
     TArray<FSoftObjectPath> SkillPaths() const;
     bool ResolveSkills(TArray<TObjectPtr<USkillDefinitionDataAsset>>& OutSkills, FText& OutError) const;
+
+    // Check the class and skills without loading assets that are not in memory yet.
+    // 아직 메모리에 없는 에셋을 로드하지 않고 클래스와 스킬을 확인합니다.
+    bool CheckContent(FText& OutError) const;
 };
 
 USTRUCT(BlueprintType)

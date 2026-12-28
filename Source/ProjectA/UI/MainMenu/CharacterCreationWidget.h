@@ -22,6 +22,7 @@ class UVerticalBox;
 class UWidget;
 class UCharacterAppearanceCatalog;
 class AMainMenuPreviewStage;
+struct FStreamableHandle;
 
 USTRUCT()
 struct FCharacterCreationSlotWidgets
@@ -447,6 +448,20 @@ private:
     TArray<FCharacterCreationSlotWidgets> SlotWidgets;
 
     FCharacterPartyDraft PartyDraft;
+
+    // Random looks are drawn before the player presses create so their assets can stream in the background.
+    // 생성 버튼을 누르기 전에 무작위 외형을 미리 정해 필요한 에셋을 백그라운드에서 읽습니다.
+    struct FPreparedAppearance
+    {
+        FName ClassId;
+        FCharacterAppearanceSelection Selection;
+        TSharedPtr<FStreamableHandle> Load;
+    };
+    TStaticArray<FPreparedAppearance, FCharacterPartyDraft::Capacity> PreparedAppearances;
+    void PrepareAppearance(int32 SlotIndex);
+    bool IsAppearanceReady(int32 SlotIndex, FName ClassId) const;
+    void ShowReadyPreviews();
+    FTimerHandle PreviewReadyTimer;
 
     bool InitializeDetailPanel();
     void RefreshStartingItems();

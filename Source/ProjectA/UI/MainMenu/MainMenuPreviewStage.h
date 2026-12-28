@@ -38,6 +38,10 @@ public:
     AActor* GetPreviewActorForSlot(int32 SlotIndex) const;
 
     bool SetPreviewAppearance(int32 SlotIndex, UCharacterAppearanceCatalog* Catalog, const FCharacterAppearanceSelection& Selection);
+    // Hides the slot's actor until SetPreviewAppearance gives it its real look.
+    // SetPreviewAppearance로 실제 외형을 적용할 때까지 슬롯의 액터를 숨깁니다.
+    void AwaitPreviewAppearance(int32 SlotIndex);
+    bool IsAwaitingAppearance(int32 SlotIndex) const { return AwaitingAppearance.IsValidIndex(SlotIndex) && AwaitingAppearance[SlotIndex]; }
     void SetFocusedPreviewSlot(int32 SlotIndex);
     void SetFaceZoom(bool bEnabled);
     void RotateFocusedPreview(float DeltaYaw);
@@ -94,6 +98,7 @@ private:
     USceneComponent* GetSlotAnchor(int32 SlotIndex) const;
     void RefreshOverviewCamera();
     void RefreshPreviewFocus();
+    void RefreshPreviewVisibility();
 
     // Retain the authored level camera as the basis for each overview refit.
     // 전체 보기 재조정의 기준으로 레벨에서 작성한 원래 카메라를 유지합니다.
@@ -106,6 +111,7 @@ private:
     bool bFaceZoom = false;
     float FocusedYawOffset = 0.0f;
     TArray<FQuat> PreviewBaseRotations;
+    TArray<bool> AwaitingAppearance;
 
     UPROPERTY(Transient)
     TArray<TObjectPtr<AActor>> SpawnedPreviewActors;

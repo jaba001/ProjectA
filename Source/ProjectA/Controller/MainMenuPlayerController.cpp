@@ -33,7 +33,13 @@ bool AMainMenuPlayerController::HasRunLevel(FText& OutError) const
 void AMainMenuPlayerController::BeginPlay()
 {
     Super::BeginPlay();
-    if (IsLocalController()) GetGameInstance()->GetSubsystem<UDevelopmentCoopSubsystem>()->ArriveAtMenu();
+    if (IsLocalController())
+    {
+        GetGameInstance()->GetSubsystem<UDevelopmentCoopSubsystem>()->ArriveAtMenu();
+        // A failed trip to town returns here with its loading screen still up.
+        // 마을 이동에 실패해 메뉴로 돌아오면 남아 있는 로딩 화면을 닫습니다.
+        GetGameInstance()->GetSubsystem<UTownLoadingScreenSubsystem>()->Hide();
+    }
 
     bShowMouseCursor = true;
 
@@ -122,7 +128,7 @@ void AMainMenuPlayerController::ShowCharacterCreationScreen()
 void AMainMenuPlayerController::OpenRunLevel(const URunStateSubsystem& Run)
 {
     const FRunEncounterProgress& Visit = Run.GetEncounterProgress();
-    if (Visit.IsTownVisit()) FTownLoadingScreen::PrepareTravel(Visit.TownTag);
+    if (Visit.IsTownVisit()) GetGameInstance()->GetSubsystem<UTownLoadingScreenSubsystem>()->ShowForTravel(Visit.TownTag);
     UGameplayStatics::OpenLevel(this, TownLevelName);
 }
 

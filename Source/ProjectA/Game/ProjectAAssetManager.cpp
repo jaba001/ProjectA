@@ -140,7 +140,7 @@ void UProjectAAssetManager::ModifyCook(TConstArrayView<const ITargetPlatform*> T
     FRunTargetState Monsters;
     Monsters.SchemaVersion = 1;
     Monsters.Groups = GetDefault<UTargetRunDefinitionDataAsset>()->Groups;
-    if (!RunLevelDesign::Load(Monsters, 4, Error))
+    if (!RunLevelDesign::Load(Monsters, 4, Error) || !RunLevelDesign::LoadContent(Monsters.LevelDesign.Catalog, Error))
     {
         UE_LOG(LogProjectAAssetManager, Error, TEXT("Cannot collect monster catalog packages for cooking: %s"), *Error.ToString());
         Monsters.LevelDesign.Catalog.Reset();

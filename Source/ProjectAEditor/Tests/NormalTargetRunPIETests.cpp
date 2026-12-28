@@ -189,13 +189,13 @@ namespace NormalTargetRunReview
                     const bool bValid = Run->ResolveMemberProfession(Member, Profession, Error)
                         && FMath::IsNearlyEqual(Member.CurrentHP, Profession.MaxHP)
                         && Member.InnateSkills.Num() == 1
-                        && Member.Skills.Num() > Member.InnateSkills.Num()
-                        && Member.Skills.Contains(Member.InnateSkills[0])
+                        && !Member.Skills.IsEmpty()
+                        && !Member.Skills.Contains(Member.InnateSkills[0])
                         && RunEquipmentRules::BuildEquippedSkills(Member, EquippedSkills, Error)
                         && Member.Skills == EquippedSkills
                         && Member.Consumables.IsEmpty()
                         && Member.CurrentMP >= 0.f;
-                    if (!Check(bValid, TEXT("Every fresh character retains authored maximum HP, unarmed, equipped weapon skills, maximum MP and no starting consumable: ")
+                    if (!Check(bValid, TEXT("Every fresh character retains authored maximum HP, weapon skills in place of the unarmed attack and no starting consumable: ")
                         + Error.ToString())) return End();
                 }
                 bInitialPartyRecorded = true;

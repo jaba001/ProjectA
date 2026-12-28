@@ -18,6 +18,14 @@ namespace RunLevelDesign
     // 목록에 있는 유닛 클래스의 몬스터 ID이며 목록에 없는 클래스는 None입니다. 목록은 프로세스마다 한 번만 읽습니다.
     PROJECTA_API FName FindMonsterId(const UClass* UnitClass);
     PROJECTA_API bool Load(FRunTargetState& State, int32 PartySize, FText& OutError);
+
+    // Check a monster class without loading it. A class already in memory is also checked for type and usability.
+    // 몬스터 클래스를 로드하지 않고 확인하며, 이미 메모리에 있는 클래스는 형식과 사용 가능 여부까지 확인합니다.
+    PROJECTA_API bool IsMonsterClassAvailable(const FSoftClassPath& Path);
+
+    // Load and validate every selectable monster. This is slow, so only cooking and content tests use it.
+    // 선택 가능한 모든 몬스터를 로드해 검증합니다. 오래 걸리므로 쿠킹과 콘텐츠 테스트에서만 사용합니다.
+    PROJECTA_API bool LoadContent(TConstArrayView<FRunMonsterDefinition> Catalog, FText& OutError);
     PROJECTA_API bool LoadFromStrings(FString Stats, FString Weights, FString Levels, int32 Seed, int32 PartySize, FRunTargetState& State, FText& OutError);
 
     // One deterministic draw covers the three difficulty cards, including visits beyond the original route.

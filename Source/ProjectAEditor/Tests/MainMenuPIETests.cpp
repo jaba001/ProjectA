@@ -18,6 +18,8 @@
 #include "Engine/Texture2D.h"
 #include "Game/Rating/PlayerRatingProfile.h"
 #include "Game/Run/RunCheckpointStorage.h"
+#include "Game/Run/RunLevelDesign.h"
+#include "Game/Run/RunLevelDesignTypes.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "Game/Run/RunSaveGame.h"
 #include "HAL/FileManager.h"
@@ -31,9 +33,11 @@
 #include "RunEncounterPIEHelpers.h"
 #include "Tests/AutomationEditorCommon.h"
 #include "TodoReviewWindowPlacement.h"
+#include "UI/Gameplay/TownLoadingScreen.h"
 #include "UI/MainMenu/CharacterCreationWidget.h"
 #include "UI/MainMenu/EncyclopediaWidget.h"
 #include "UI/MainMenu/GameModeSelectionWidget.h"
+#include "UI/MainMenu/MainMenuPreviewStage.h"
 #include "UI/MainMenu/MainMenuRootWidget.h"
 #include "UI/MainMenu/MainMenuScreenWidget.h"
 #include "UI/MainMenu/OptionsWidget.h"
@@ -480,8 +484,47 @@ namespace MainMenuPIE
             if (Step == EStep::SinglePlayer && Screen->IsA<UGameModeSelectionWidget>()) return Advance(EStep::Party, Click(Screen, TEXT("Button_SinglePlayer")));
             if (Step == EStep::Party && Screen->IsA<UCharacterCreationWidget>())
             {
-                if (!Click(Screen, TEXT("Button_Slot0_Create")) || !Click(Screen, TEXT("Button_Slot0_PlayerControl"))) return End();
+                const AMainMenuPreviewStage* Stage = CastChecked<AMainMenuPlayerController>(World->GetFirstPlayerController())->GetPreviewStage();
+                if (PartyCreated == 0.0)
+                {
+                    for (int32 Index = 0; Index < 4; ++Index)
+                    {
+                        const double CreateStart = FPlatformTime::Seconds();
+                        if (!Click(Screen, FName(*FString::Printf(TEXT("Button_Slot%d_Create"), Index)))) return End();
+                        Test->AddInfo(FString::Printf(TEXT("%d번 캐릭터 생성 %.0fms"), Index + 1, (FPlatformTime::Seconds() - CreateStart) * 1000.0));
+                    }
+                    PartyCreated = LastPartyFrame = FPlatformTime::Seconds();
+                    return false;
+                }
+                const double Now = FPlatformTime::Seconds();
+                LongestPartyFrame = FMath::Max(LongestPartyFrame, Now - LastPartyFrame);
+                LastPartyFrame = Now;
+                bool bPreviewsReady = true;
+                for (int32 Index = 0; Index < 4; ++Index)
+                {
+                    const AActor* Actor = Stage->GetPreviewActorForSlot(Index);
+                    if (!Test->TestNotNull(TEXT("생성한 캐릭터의 미리보기"), Actor)) return End();
+                    // A character stays hidden until its own look is applied.
+                    // 자기 외형이 적용되기 전에는 캐릭터를 보여주지 않습니다.
+                    if (!Test->TestEqual(TEXT("준비되지 않은 미리보기만 숨긴다"), Actor->IsHidden(), Stage->IsAwaitingAppearance(Index))) return End();
+                    bPreviewsReady &= !Stage->IsAwaitingAppearance(Index);
+                }
+                if (!bPreviewsReady) return Now - PartyCreated > 30.0 ? End() : false;
+                Test->AddInfo(FString::Printf(TEXT("캐릭터 생성 후 모두 표시까지 %.1f초, 가장 긴 멈춤 %.0fms"), Now - PartyCreated, LongestPartyFrame * 1000.0));
+                if (!Capture(World, TEXT("05a_Party"))) return End();
+                if (!Click(Screen, TEXT("Button_Slot0_PlayerControl"))) return End();
+                TravelStart = FPlatformTime::Seconds();
                 if (!Click(Screen, TEXT("Button_StartGame"))) return End();
+                Test->AddInfo(FString::Printf(TEXT("새 여정 시작 처리 %.0fms"), (FPlatformTime::Seconds() - TravelStart) * 1000.0));
+                if (!Test->TestTrue(TEXT("맵을 옮기기 전에 마을 로딩 화면을 표시한다"), World->GetGameInstance()->GetSubsystem<UTownLoadingScreenSubsystem>()->IsShowing())) return End();
+                if (!Capture(World, TEXT("05b_TownLoading"))) return End();
+                // Starting a run must not load monsters that are not part of an approaching battle.
+                // 여정을 시작할 때 전투에 나오지 않을 몬스터까지 로드하지 않아야 합니다.
+                int32 LoadedMonsters = 0;
+                TArray<FRunMonsterDefinition> Catalog;
+                Test->TestTrue(TEXT("몬스터 목록을 읽는다"), RunLevelDesign::LoadMonsterCatalog(Catalog));
+                for (const FRunMonsterDefinition& Monster : Catalog) LoadedMonsters += Monster.UnitClass.ResolveClass() ? 1 : 0;
+                Test->AddInfo(FString::Printf(TEXT("시작 직후 메모리에 있는 몬스터 %d / %d"), LoadedMonsters, Catalog.Num()));
                 RunId = World->GetGameInstance()->GetSubsystem<URunStateSubsystem>()->GetRunIdentity().RunId;
                 return Advance(EStep::FirstTown, Test->TestTrue(TEXT("The menu created a real single-player run."), RunId.IsValid()));
             }
@@ -491,7 +534,21 @@ namespace MainMenuPIE
         bool CheckTown(UWorld* World)
         {
             AGameplayPlayerController* Controller = Cast<AGameplayPlayerController>(World->GetFirstPlayerController());
-            if (!Controller || !RunEncounterPIE::PresentationReady(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
+            const UTownLoadingScreenSubsystem* Loading = World->GetGameInstance()->GetSubsystem<UTownLoadingScreenSubsystem>();
+            if (!Controller || !RunEncounterPIE::PresentationReady(Controller, RunEncounterPIE::FindScreen(Controller)))
+            {
+                // The artwork must cover every frame until the town camera is ready.
+                // 마을 카메라가 준비될 때까지 모든 프레임을 로딩 그림이 가려야 합니다.
+                if (Step == EStep::FirstTown && !Loading->IsShowing()) ++UncoveredFrames;
+                return false;
+            }
+            if (Step == EStep::FirstTown)
+            {
+                Test->AddInfo(FString::Printf(TEXT("시작 버튼부터 마을 표시까지 %.1f초"), FPlatformTime::Seconds() - TravelStart));
+                if (!Test->TestEqual(TEXT("마을이 준비되기 전에 로딩 화면이 사라진 프레임"), UncoveredFrames, 0)) return End();
+                if (!Capture(World, TEXT("05c_FirstTown"))) return End();
+            }
+            if (!Test->TestFalse(TEXT("마을이 준비되면 로딩 화면을 닫는다"), Loading->IsShowing())) return End();
             URunStateSubsystem* Run = World->GetGameInstance()->GetSubsystem<URunStateSubsystem>();
             if (!Test->TestEqual(TEXT("Town uses the same run identity."), Run->GetRunIdentity().RunId, RunId)) return End();
             if (!Test->TestTrue(TEXT("The town overview is ready."), Run->GetPhase() == ERunPhase::EncounterChoice && Run->GetEncounterProgress().IsTownVisit())) return End();
@@ -611,7 +668,12 @@ namespace MainMenuPIE
         EStep Step = EStep::Start;
         int32 SampleIndex = 0;
         double EffectStart = -1.0;
+        double PartyCreated = 0.0;
+        double LastPartyFrame = 0.0;
+        double LongestPartyFrame = 0.0;
         double StepStart = 0.0;
+        double TravelStart = 0.0;
+        int32 UncoveredFrames = 0;
         double VisibleSince = 0.0;
         uint64 FirstFrame = 0;
         FGuid RunId;

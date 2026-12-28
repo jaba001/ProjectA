@@ -9,6 +9,7 @@
 #include "Profession/ProfessionBase.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunStateSubsystem.h"
+#include "Engine/AssetManager.h"
 #include "Engine/GameInstance.h"
 #include "Components/Border.h"
 #include "Components/EditableTextBox.h"
@@ -23,6 +24,7 @@
 #include "Engine/Texture2D.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
+#include "TimerManager.h"
 #include "InputCoreTypes.h"
 #include "UI/Gameplay/RunItemPresentation.h"
 #include "UI/Gameplay/ShopItemTooltipWidget.h"
@@ -424,18 +426,63 @@ void UCharacterCreationWidget::SetSlotClass(int32 SlotIndex, FName ClassId)
     RefreshPlayerControlSelection();
 }
 
+void UCharacterCreationWidget::PrepareAppearance(int32 SlotIndex)
+{
+    const FRunPartyMember* Member = PartyDraft.GetSlot(SlotIndex);
+    if (!Member) return;
+    FPreparedAppearance& Prepared = PreparedAppearances[SlotIndex];
+    Prepared = FPreparedAppearance();
+    const UCharacterAppearanceCatalog* Catalog = GetAppearanceCatalog(Member->ClassId);
+    if (!Catalog) return;
+    FRandomStream Random(static_cast<int32>(GetTypeHash(FGuid::NewGuid())));
+    const FCharacterAppearanceSelection Appearance = Catalog->MakeRandomSelection(Random);
+    FText Error;
+    if (!Catalog->ValidateSelection(Appearance, Error))
+    {
+        UE_LOG(LogProjectA, Warning, TEXT("Invalid random appearance in slot %d: %s"), SlotIndex, *Error.ToString());
+        return;
+    }
+    Prepared.ClassId = Member->ClassId;
+    Prepared.Selection = Appearance;
+    TArray<FSoftObjectPath> Assets;
+    Catalog->CollectAssets(Appearance, Assets);
+    const FCharacterAppearanceBodyVariant* Body = Catalog->FindBodyVariant(Appearance.BodyId);
+    if (Body && !Body->PreviewAnimation.IsNull()) Assets.AddUnique(Body->PreviewAnimation.ToSoftObjectPath());
+    if (!Assets.IsEmpty()) Prepared.Load = UAssetManager::GetStreamableManager().RequestAsyncLoad(MoveTemp(Assets));
+}
+
+bool UCharacterCreationWidget::IsAppearanceReady(int32 SlotIndex, FName ClassId) const
+{
+    // Only the look drawn in advance is still loading; anything else was already shown once or is applied at once.
+    // 미리 뽑은 외형만 로드 중일 수 있습니다. 그 밖의 외형은 바로 적용합니다.
+    const FPreparedAppearance& Prepared = PreparedAppearances[SlotIndex];
+    const FRunPartyMember* Member = PartyDraft.GetSlot(SlotIndex);
+    if (!Member || Prepared.ClassId != ClassId || !(Prepared.Selection == Member->Appearance)) return true;
+    if (Prepared.Load && Prepared.Load->IsLoadingInProgress()) return false;
+    const UCharacterAppearanceCatalog* Catalog = GetAppearanceCatalog(ClassId);
+    return !Catalog || !Catalog->IsCompilingAssets(Prepared.Selection);
+}
+
+void UCharacterCreationWidget::ShowReadyPreviews()
+{
+    AMainMenuPreviewStage* Stage = GetPreviewStage();
+    bool bWaiting = false;
+    for (int32 Index = 0; Stage && Index < FCharacterPartyDraft::Capacity; ++Index)
+    {
+        if (!Stage->IsAwaitingAppearance(Index)) continue;
+        const FRunPartyMember* Member = PartyDraft.GetSlot(Index);
+        if (!Member) continue;
+        if (IsAppearanceReady(Index, Member->ClassId)) Stage->SetPreviewAppearance(Index, GetAppearanceCatalog(Member->ClassId), Member->Appearance);
+        else bWaiting = true;
+    }
+    if (!bWaiting && GetWorld()) GetWorld()->GetTimerManager().ClearTimer(PreviewReadyTimer);
+}
+
 void UCharacterCreationWidget::CreateCharacterInSlot(int32 SlotIndex)
 {
     if (PartyDraft.IsCreated(SlotIndex) || !PartyDraft.Create(SlotIndex)) return;
-    const UCharacterAppearanceCatalog* Catalog = GetAppearanceCatalog(PartyDraft.GetSlot(SlotIndex)->ClassId);
-    if (Catalog)
-    {
-        FRandomStream Random(static_cast<int32>(GetTypeHash(FGuid::NewGuid())));
-        const FCharacterAppearanceSelection Appearance = Catalog->MakeRandomSelection(Random);
-        FText Error;
-        if (Catalog->ValidateSelection(Appearance, Error)) PartyDraft.SetAppearance(SlotIndex, Appearance);
-        else UE_LOG(LogProjectA, Warning, TEXT("Invalid random appearance in slot %d: %s"), SlotIndex, *Error.ToString());
-    }
+    if (PreparedAppearances[SlotIndex].ClassId != PartyDraft.GetSlot(SlotIndex)->ClassId) PrepareAppearance(SlotIndex);
+    if (!PreparedAppearances[SlotIndex].ClassId.IsNone()) PartyDraft.SetAppearance(SlotIndex, PreparedAppearances[SlotIndex].Selection);
     SyncDraftProperties();
     SetSlotClass(SlotIndex, SlotClassIds[SlotIndex]);
     UE_LOG(LogProjectA, Log, TEXT("[CharacterCreationWidget] Character created. SlotIndex: %d, ClassId: %s"), SlotIndex, *SlotClassIds[SlotIndex].ToString());
@@ -446,6 +493,7 @@ void UCharacterCreationWidget::ClearCharacterSlot(int32 SlotIndex)
     if (!PartyDraft.Clear(SlotIndex)) return;
     SyncDraftProperties();
     ClearPreviewStageSlot(SlotIndex);
+    PrepareAppearance(SlotIndex);
     RefreshSlotVisibility(SlotIndex);
     RefreshPlayerControlSelection();
     UE_LOG(LogProjectA, Log, TEXT("[CharacterCreationWidget] Character creation panel closed. SlotIndex: %d"), SlotIndex);
@@ -494,6 +542,14 @@ void UCharacterCreationWidget::UpdatePreviewStageSlot(int32 SlotIndex, FName Cla
     {
         PreviewStage->SetPreviewActorForSlot(SlotIndex, ClassId);
         const FRunPartyMember* Member = PartyDraft.GetSlot(SlotIndex);
+        if (!IsAppearanceReady(SlotIndex, ClassId))
+        {
+            // Keep the menu responsive and reveal the character once its assets are ready.
+            // 메뉴가 멈추지 않게 하고 에셋이 준비되면 캐릭터를 보여줍니다.
+            PreviewStage->AwaitPreviewAppearance(SlotIndex);
+            GetWorld()->GetTimerManager().SetTimer(PreviewReadyTimer, this, &UCharacterCreationWidget::ShowReadyPreviews, 0.05f, true);
+            return;
+        }
         if (Member) PreviewStage->SetPreviewAppearance(SlotIndex, GetAppearanceCatalog(ClassId), Member->Appearance);
     }
 }
@@ -1173,6 +1229,8 @@ void UCharacterCreationWidget::NativeOnDeactivated()
     {
         ClearPreviewStageSlot(Index);
     }
+    for (FPreparedAppearance& Prepared : PreparedAppearances) Prepared = FPreparedAppearance();
+    if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(PreviewReadyTimer);
     Super::NativeOnDeactivated();
 }
 
@@ -1183,6 +1241,7 @@ void UCharacterCreationWidget::NativeOnActivated()
     // CommonUI가 위젯 인스턴스를 재사용해도 재진입 시 새 파티 초안으로 시작합니다.
     InitializeClassSlots();
     RefreshClassSlotWidgets();
+    for (int32 Index = 0; Index < FCharacterPartyDraft::Capacity; ++Index) PrepareAppearance(Index);
 }
 
 void UCharacterCreationWidget::NativeDestruct()

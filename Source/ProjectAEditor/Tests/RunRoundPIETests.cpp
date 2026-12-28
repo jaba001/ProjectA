@@ -1088,6 +1088,55 @@ bool FCombatDeathRagdollPIETest::RunTest(const FString& Parameters)
         return ++Hit == UE_ARRAY_COUNT(Damage);
     };
     ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand(MoveTemp(CheckDeath), [this]() { AddError(TEXT("사망 물리 PIE 시간 초과")); return true; }, 45.f));
+
+    // This attack scales cloth bones to zero. Dying during it once created bodies without mass and spread NaN through the scene.
+    // 이 공격은 옷 장식 본을 0으로 줄입니다. 공격 중에 사망하면 질량 없는 바디가 생겨 물리 전체에 NaN이 퍼지던 경우를 검사합니다.
+    auto CheckHiddenPartDeath = [this, Unit = TWeakObjectPtr<AUnitBase>(), Killer = TWeakObjectPtr<AUnitBase>(), StartTime = 0.0, Origin = FVector::ZeroVector]() mutable
+    {
+        UWorld* World = GEditor->PlayWorld;
+        if (!World) return false;
+        const auto CountTinyBodies = [&Unit]()
+        {
+            int32 Count = 0;
+            for (const FBodyInstance* Body : Unit->GetMesh()->Bodies) Count += Body && Body->IsValidBodyInstance() && Body->Scale3D.GetAbsMin() < 0.01 ? 1 : 0;
+            return Count;
+        };
+        if (!Unit.IsValid())
+        {
+            UClass* Class = LoadClass<AUnitBase>(nullptr, TEXT("/Game/User_JeHoon/Assets/ParagonFengMao/Characters/Heroes/FengMao/Blueprints/BP_Monster_GlaiveMonkGuard.BP_Monster_GlaiveMonkGuard_C"));
+            UAnimMontage* Attack = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/User_JeHoon/Assets/ParagonFengMao/Characters/Heroes/FengMao/Animations/AM_MonsterMagic_GlaiveMonk.AM_MonsterMagic_GlaiveMonk"));
+            const ACombatDebugGameMode* Mode = World->GetAuthGameMode<ACombatDebugGameMode>();
+            ACombatManager* Combat = Mode ? Mode->GetCombatManager() : nullptr;
+            if (!TestTrue(TEXT("언월도 몬스터와 공격 몽타주"), Class && Attack
+                && Combat && !Combat->GetRegisteredUnits().IsEmpty())) return true;
+            Killer = Combat->GetRegisteredUnits()[0];
+            FActorSpawnParameters Spawn;
+            Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+            Unit = World->SpawnActor<AUnitBase>(Class, Killer->GetActorLocation() + FVector(0.0, 600.0, 0.0), FRotator::ZeroRotator, Spawn);
+            if (!TestTrue(TEXT("몬스터 생성과 공격 재생"), Unit.IsValid() && Unit->GetMesh()->GetAnimInstance() && Unit->GetMesh()->GetAnimInstance()->Montage_Play(Attack) > 0.f)) return true;
+            StartTime = World->GetTimeSeconds();
+            return false;
+        }
+        if (Unit->IsUnitAlive())
+        {
+            if (World->GetTimeSeconds() - StartTime < 0.5) return false;
+            if (!TestTrue(TEXT("공격 중 크기가 0인 물리 바디가 있다"), CountTinyBodies() > 0)) return true;
+            Origin = Unit->GetMesh()->GetSocketLocation(TEXT("pelvis"));
+            Unit->Die(Killer.Get(), 50.f);
+            TestEqual(TEXT("래그돌이 시작될 때 크기가 0인 바디가 없다"), CountTinyBodies(), 0);
+            TestTrue(TEXT("숨긴 파츠가 있어도 래그돌이 시작된다"), Unit->GetMesh()->IsAnySimulatingPhysics());
+            StartTime = World->GetTimeSeconds();
+            return false;
+        }
+        if (World->GetTimeSeconds() - StartTime < 2.5) return false;
+        const bool bFinite = Algo::AllOf(Unit->GetMesh()->GetComponentSpaceTransforms(), [](const FTransform& Bone) { return !Bone.ContainsNaN(); });
+        TestTrue(TEXT("쓰러진 자세에 NaN이 없다"), bFinite);
+        const double Distance = FVector::Dist(Origin, Unit->GetMesh()->GetSocketLocation(TEXT("pelvis")));
+        AddInfo(FString::Printf(TEXT("숨긴 파츠가 있는 몬스터의 골반 이동 %.1fcm"), Distance));
+        TestTrue(TEXT("시체가 튕겨 나가지 않는다"), Distance < 600.0);
+        return true;
+    };
+    ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand(MoveTemp(CheckHiddenPartDeath), [this]() { AddError(TEXT("숨긴 파츠 사망 물리 시간 초과")); return true; }, 45.f));
     ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
     return true;
 }

@@ -166,18 +166,18 @@ bool UTargetRunDefinitionDataAsset::Validate(const FRunTargetState& State, const
     // Every group's opponent wears items from the same catalog, so one save reads it once instead of once per member.
     // 모든 구간의 상대가 같은 카탈로그의 아이템을 착용하므로 저장 한 번에 멤버마다가 아니라 한 번만 읽습니다.
     FSnapshotItemCatalog ItemCatalog;
+    // This runs on every save, so monsters are checked without loading them.
+    // 저장할 때마다 실행되므로 몬스터를 로드하지 않고 확인합니다.
     for (const FTargetRunGroup& Group : State.Groups)
     {
         if (Group.Tags.IsEmpty() || Group.EnemyClasses.IsEmpty() || Group.EnemyClasses.Num() > 4 || !FMath::IsFinite(Group.MaxHPGrowth) || Group.MaxHPGrowth < 0.0f || Group.MaxHPGrowth > 100.0f || !FMath::IsFinite(Group.SpeedGrowth) || Group.SpeedGrowth < 0.0f || Group.SpeedGrowth > 100.0f || Group.GoldChoices.Num() != 3 || Group.GoldChoices.ContainsByPredicate([](int32 Gold) { return Gold <= 0 || Gold > 1000; })) return false;
         for (const FSoftClassPath& Path : Group.EnemyClasses)
         {
-            UClass* Class = Path.TryLoadClass<AEnemyUnit>();
-            if (!UnitDataRules::IsUsableClass(Class)) return false;
+            if (!RunLevelDesign::IsMonsterClassAvailable(Path)) return false;
         }
         for (const FRunMonsterDefinition& Monster : Group.EnemyRoster)
         {
-            TArray<TObjectPtr<USkillDefinitionDataAsset>> Skills;
-            if (!Monster.ResolveSkills(Skills, NestedError))
+            if (!Monster.CheckContent(NestedError))
             {
                 OutError = NestedError;
                 return false;
