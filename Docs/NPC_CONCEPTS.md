@@ -4,6 +4,8 @@
 
 마을 전경에서는 모자와 어깨선으로, 상점에 다가가면 표정과 손에 든 물건으로 직업을 알아보게 한다. 같은 마을의 옷과 도구에는 특산품의 재료나 건축 문양을 반복한다.
 
+3D 제작용 원화는 팔을 교차하지 않고 손목을 곧게 편다. 장갑은 한 손을 들어 보이고, 작은 장신구는 직접 착용하거나 보석함에 고정해 손가락과 겹치지 않게 한다.
+
 투구는 시야가 트이고 머리에 잘 맞는 형태로 그린다. 마을의 특징은 상인의 작업복과 공구, 투구의 재질과 안감으로 드러낸다.
 
 ## 마을 찾기
@@ -18,7 +20,7 @@
 | [왕도](#왕도) | [보물상자 마을](#보물상자-마을) | [투기장](#투기장) | [서커스와 야시장](#서커스와-야시장) | [신성 마을](#신성-마을) |
 | [마탑](#마탑) | [네온 시티](#네온-시티) | [백야 정거장](#백야-정거장) | [추가 사건 인물](#추가-사건-인물) | [보류 마을 7곳](#보류-마을) |
 
-**구성** · [활성 마을](../DataCatalogs/TOWNS.csv) 38곳과 보류 7곳을 나눴다. [주민 명단](../Source/ProjectAEditor/Scripts/TownResidents.py)의 마을별 9자리와 황금밀밭 촌장에 맞춘 **406점**, 선택지와 연계 사건을 위한 **추가 9점**이다. 외형과 배역은 교체 시안이다.
+[활성 마을](../DataCatalogs/TOWNS.csv) 38곳과 [보류 마을](#보류-마을) 7곳의 **원화 415점**을 담았다. [주민 명단](../Source/ProjectAEditor/Scripts/TownResidents.py)에 맞춘 마을별 주민 9명과 황금밀밭 촌장을 그린 406점과 [추가 사건 인물](#추가-사건-인물) 9점이다. **주민 사진** 링크가 있는 마을은 게임 속 모습과 비교할 수 있다.
 
 - 그림은 왼쪽 위부터 파일명 끝 번호 `0–8` 순이다. 0은 퀘스트나 연전 접수, 1–4와 6–7은 장비 상인, 8은 여관 주인 또는 온천 안내인이다. 촌장은 9다.
 - 5는 [특수 인카운터](GAME.md#5-마을과-상점) 자리다. 물약 판매는 없으며 인물이 정해지지 않은 곳은 연출 후보를 그렸다. 사건이 없는 곳은 배경 주민 시안으로 구분했다.
@@ -32,9 +34,9 @@
 
 | | | |
 |:---:|:---:|:---:|
-| ![황금밀밭 마을 퀘스트 · 봉인한 의뢰서를 건네는 서기](Images/Npcs/Concepts/WheatField_0.jpg)<br>**퀘스트** · 봉인한 의뢰서를 건네는 서기 | ![황금밀밭 마을 무기 · 검날을 살피는 대장장이](Images/Npcs/Concepts/WheatField_1.jpg)<br>**무기** · 검날을 살피는 대장장이 | ![황금밀밭 마을 투구 · 밀 이삭을 수놓은 망토 차림의 투구장이](Images/Npcs/Concepts/WheatField_2.jpg)<br>**투구** · 밀 이삭을 수놓은 망토 차림의 투구장이 |
-| ![황금밀밭 마을 액세서리 · 나이테 반지를 든 금세공사](Images/Npcs/Concepts/WheatField_3.jpg)<br>**액세서리** · 나이테 반지를 든 금세공사 | ![황금밀밭 마을 갑옷 · 밀 이삭 흉갑을 든 갑주장이](Images/Npcs/Concepts/WheatField_4.jpg)<br>**갑옷** · 밀 이삭 흉갑을 든 갑주장이 | ![황금밀밭 마을 무작위 사건 · 용사가 되겠다는 아이](Images/Npcs/Concepts/WheatField_5.jpg)<br>**무작위 사건** · 용사가 되겠다는 아이 |
-| ![황금밀밭 마을 장갑 · 이삭줍이 장갑을 낀 농부](Images/Npcs/Concepts/WheatField_6.jpg)<br>**장갑** · 이삭줍이 장갑을 낀 농부 | ![황금밀밭 마을 신발 · 끈 장화를 든 구두장이](Images/Npcs/Concepts/WheatField_7.jpg)<br>**신발** · 끈 장화를 든 구두장이 | ![황금밀밭 마을 여관 · 빵과 수프를 내미는 안주인](Images/Npcs/Concepts/WheatField_8.jpg)<br>**여관** · 빵과 수프를 내미는 안주인 |
+| ![황금밀밭 마을 퀘스트 · 봉인한 의뢰서를 건네는 서기](Images/Npcs/Concepts/WheatField_0.jpg)<br>**퀘스트** · 봉인한 의뢰서를 건네는 서기 | ![황금밀밭 마을 무기 · 검날을 살피는 대장장이](Images/Npcs/Concepts/WheatField_1.jpg)<br>**무기** · 검날을 살피는 대장장이 | ![황금밀밭 마을 투구 · 황동 테가 빛나는 투구를 든 장인](Images/Npcs/Concepts/WheatField_2.jpg)<br>**투구** · 황동 테가 빛나는 투구를 든 장인 |
+| ![황금밀밭 마을 액세서리 · 보석함에 담긴 나이테 반지를 내미는 금세공사](Images/Npcs/Concepts/WheatField_3.jpg)<br>**액세서리** · 보석함에 담긴 나이테 반지를 내미는 금세공사 | ![황금밀밭 마을 갑옷 · 밀 이삭 흉갑을 든 갑주장이](Images/Npcs/Concepts/WheatField_4.jpg)<br>**갑옷** · 밀 이삭 흉갑을 든 갑주장이 | ![황금밀밭 마을 무작위 사건 · 용사가 되겠다는 아이](Images/Npcs/Concepts/WheatField_5.jpg)<br>**무작위 사건** · 용사가 되겠다는 아이 |
+| ![황금밀밭 마을 장갑 · 노란 이삭줍이 장갑을 끼고 주먹을 쥔 농부](Images/Npcs/Concepts/WheatField_6.jpg)<br>**장갑** · 노란 이삭줍이 장갑을 끼고 주먹을 쥔 농부 | ![황금밀밭 마을 신발 · 끈 장화를 든 구두장이](Images/Npcs/Concepts/WheatField_7.jpg)<br>**신발** · 끈 장화를 든 구두장이 | ![황금밀밭 마을 여관 · 빵과 수프를 내미는 안주인](Images/Npcs/Concepts/WheatField_8.jpg)<br>**여관** · 빵과 수프를 내미는 안주인 |
 
 ### 황금밀밭 촌장
 
@@ -53,7 +55,7 @@
 | | | |
 |:---:|:---:|:---:|
 | ![온천 마을 퀘스트 · 설산 지도를 펼친 길잡이](Images/Npcs/Concepts/HotSpring_0.jpg)<br>**퀘스트** · 설산 지도를 펼친 길잡이 | ![온천 마을 무기 · 설송 활을 손질하는 사냥꾼](Images/Npcs/Concepts/HotSpring_1.jpg)<br>**무기** · 설송 활을 손질하는 사냥꾼 | ![온천 마을 투구 · 여우털 귀덮개를 단 노장](Images/Npcs/Concepts/HotSpring_2.jpg)<br>**투구** · 여우털 귀덮개를 단 노장 |
-| ![온천 마을 액세서리 · 물방울 온천석을 고르는 세공사](Images/Npcs/Concepts/HotSpring_3.jpg)<br>**액세서리** · 물방울 온천석을 고르는 세공사 | ![온천 마을 갑옷 · 정화의 예복을 펼친 재단사](Images/Npcs/Concepts/HotSpring_4.jpg)<br>**갑옷** · 정화의 예복을 펼친 재단사 | ![온천 마을 입욕 연출 · 물을 뜨는 노천탕 관리인](Images/Npcs/Concepts/HotSpring_5.jpg)<br>**입욕 연출** · 물을 뜨는 노천탕 관리인 |
+| ![온천 마을 액세서리 · 물방울 온천석을 진열한 세공사](Images/Npcs/Concepts/HotSpring_3.jpg)<br>**액세서리** · 물방울 온천석을 진열한 세공사 | ![온천 마을 갑옷 · 정화의 예복을 펼친 재단사](Images/Npcs/Concepts/HotSpring_4.jpg)<br>**갑옷** · 정화의 예복을 펼친 재단사 | ![온천 마을 입욕 연출 · 물을 뜨는 노천탕 관리인](Images/Npcs/Concepts/HotSpring_5.jpg)<br>**입욕 연출** · 물을 뜨는 노천탕 관리인 |
 | ![온천 마을 장갑 · 털장갑을 낀 산장 일꾼](Images/Npcs/Concepts/HotSpring_6.jpg)<br>**장갑** · 털장갑을 낀 산장 일꾼 | ![온천 마을 신발 · 설송나무 나막신을 든 장인](Images/Npcs/Concepts/HotSpring_7.jpg)<br>**신발** · 설송나무 나막신을 든 장인 | ![온천 마을 온천 · 차와 수건을 건네는 안내인](Images/Npcs/Concepts/HotSpring_8.jpg)<br>**온천** · 차와 수건을 건네는 안내인 |
 
 ## 용암 마을
@@ -65,7 +67,7 @@
 | | | |
 |:---:|:---:|:---:|
 | ![용암 마을 퀘스트 · 의뢰 동판을 든 외눈 파수꾼](Images/Npcs/Concepts/Lava_0.jpg)<br>**퀘스트** · 의뢰 동판을 든 외눈 파수꾼 | ![용암 마을 무기 · 검은 화로의 장검을 든 대장장이](Images/Npcs/Concepts/Lava_1.jpg)<br>**무기** · 검은 화로의 장검을 든 대장장이 | ![용암 마을 투구 · 등잔 투구를 든 광부](Images/Npcs/Concepts/Lava_2.jpg)<br>**투구** · 등잔 투구를 든 광부 |
-| ![용암 마을 액세서리 · 용암 심장을 고른 세공사](Images/Npcs/Concepts/Lava_3.jpg)<br>**액세서리** · 용암 심장을 고른 세공사 | ![용암 마을 갑옷 · 흑철 흉갑을 든 드워프](Images/Npcs/Concepts/Lava_4.jpg)<br>**갑옷** · 흑철 흉갑을 든 드워프 | ![용암 마을 사건 연출 · 검에 불꽃을 새기는 각인사](Images/Npcs/Concepts/Lava_5.jpg)<br>**사건 연출** · 검에 불꽃을 새기는 각인사 |
+| ![용암 마을 액세서리 · 용암 심장 목걸이를 건 세공사](Images/Npcs/Concepts/Lava_3.jpg)<br>**액세서리** · 용암 심장 목걸이를 건 세공사 | ![용암 마을 갑옷 · 흑철 흉갑을 든 드워프](Images/Npcs/Concepts/Lava_4.jpg)<br>**갑옷** · 흑철 흉갑을 든 드워프 | ![용암 마을 사건 연출 · 검에 불꽃을 새기는 각인사](Images/Npcs/Concepts/Lava_5.jpg)<br>**사건 연출** · 검에 불꽃을 새기는 각인사 |
 | ![용암 마을 장갑 · 내열 장갑을 낀 견습공](Images/Npcs/Concepts/Lava_6.jpg)<br>**장갑** · 내열 장갑을 낀 견습공 | ![용암 마을 신발 · 쇠 밑창 장화를 든 수선공](Images/Npcs/Concepts/Lava_7.jpg)<br>**신발** · 쇠 밑창 장화를 든 수선공 | ![용암 마을 여관 · 돌솥을 든 붉은 두건의 안주인](Images/Npcs/Concepts/Lava_8.jpg)<br>**여관** · 돌솥을 든 붉은 두건의 안주인 |
 
 ## 버섯 마을
@@ -78,7 +80,7 @@
 |:---:|:---:|:---:|
 | ![버섯 마을 퀘스트 · 채집 일지를 펼친 조사원](Images/Npcs/Concepts/Mushroom_0.jpg)<br>**퀘스트** · 채집 일지를 펼친 조사원 | ![버섯 마을 무기 · 반달 낫을 가는 채집꾼](Images/Npcs/Concepts/Mushroom_1.jpg)<br>**무기** · 반달 낫을 가는 채집꾼 | ![버섯 마을 투구 · 빨간 점박이 갓을 든 모자장수](Images/Npcs/Concepts/Mushroom_2.jpg)<br>**투구** · 빨간 점박이 갓을 든 모자장수 |
 | ![버섯 마을 액세서리 · 두꺼비 브로치를 살피는 할머니](Images/Npcs/Concepts/Mushroom_3.jpg)<br>**액세서리** · 두꺼비 브로치를 살피는 할머니 | ![버섯 마을 갑옷 · 겹버섯 판갑을 든 숲지기](Images/Npcs/Concepts/Mushroom_4.jpg)<br>**갑옷** · 겹버섯 판갑을 든 숲지기 | ![버섯 마을 사건 연출 · 수상한 버섯을 권하는 연구자](Images/Npcs/Concepts/Mushroom_5.jpg)<br>**사건 연출** · 수상한 버섯을 권하는 연구자 |
-| ![버섯 마을 장갑 · 자줏빛 장갑을 당기는 재봉사](Images/Npcs/Concepts/Mushroom_6.jpg)<br>**장갑** · 자줏빛 장갑을 당기는 재봉사 | ![버섯 마을 신발 · 포자 밟는 장화를 든 청년](Images/Npcs/Concepts/Mushroom_7.jpg)<br>**신발** · 포자 밟는 장화를 든 청년 | ![버섯 마을 여관 · 버섯 수프를 내미는 안주인](Images/Npcs/Concepts/Mushroom_8.jpg)<br>**여관** · 버섯 수프를 내미는 안주인 |
+| ![버섯 마을 장갑 · 버섯을 수놓은 자줏빛 장갑을 낀 재봉사](Images/Npcs/Concepts/Mushroom_6.jpg)<br>**장갑** · 버섯을 수놓은 자줏빛 장갑을 낀 재봉사 | ![버섯 마을 신발 · 포자 밟는 장화를 든 청년](Images/Npcs/Concepts/Mushroom_7.jpg)<br>**신발** · 포자 밟는 장화를 든 청년 | ![버섯 마을 여관 · 버섯 수프를 내미는 안주인](Images/Npcs/Concepts/Mushroom_8.jpg)<br>**여관** · 버섯 수프를 내미는 안주인 |
 
 ## 사막 오아시스
 
@@ -89,7 +91,7 @@
 | | | |
 |:---:|:---:|:---:|
 | ![사막 오아시스 퀘스트 · 사막 지도를 펴는 길잡이](Images/Npcs/Concepts/DesertOasis_0.jpg)<br>**퀘스트** · 사막 지도를 펴는 길잡이 | ![사막 오아시스 무기 · 굽은 칼날을 비춰 보는 대장장이](Images/Npcs/Concepts/DesertOasis_1.jpg)<br>**무기** · 굽은 칼날을 비춰 보는 대장장이 | ![사막 오아시스 투구 · 목 가리개를 단 투구장이](Images/Npcs/Concepts/DesertOasis_2.jpg)<br>**투구** · 목 가리개를 단 투구장이 |
-| ![사막 오아시스 액세서리 · 터키석 금사슬을 든 세공사](Images/Npcs/Concepts/DesertOasis_3.jpg)<br>**액세서리** · 터키석 금사슬을 든 세공사 | ![사막 오아시스 갑옷 · 무지갯빛 천을 펼친 직공](Images/Npcs/Concepts/DesertOasis_4.jpg)<br>**갑옷** · 무지갯빛 천을 펼친 직공 | ![사막 오아시스 사건 · 보석함을 여는 신기루 상인](Images/Npcs/Concepts/DesertOasis_5.jpg)<br>**사건** · 보석함을 여는 신기루 상인 |
+| ![사막 오아시스 액세서리 · 터키석 금사슬을 목에 건 세공사](Images/Npcs/Concepts/DesertOasis_3.jpg)<br>**액세서리** · 터키석 금사슬을 목에 건 세공사 | ![사막 오아시스 갑옷 · 무지갯빛 천을 펼친 직공](Images/Npcs/Concepts/DesertOasis_4.jpg)<br>**갑옷** · 무지갯빛 천을 펼친 직공 | ![사막 오아시스 사건 · 보석함을 여는 신기루 상인](Images/Npcs/Concepts/DesertOasis_5.jpg)<br>**사건** · 보석함을 여는 신기루 상인 |
 | ![사막 오아시스 장갑 · 팔목까지 가린 매 조련사](Images/Npcs/Concepts/DesertOasis_6.jpg)<br>**장갑** · 팔목까지 가린 매 조련사 | ![사막 오아시스 신발 · 야자 그늘 샌들을 엮는 장인](Images/Npcs/Concepts/DesertOasis_7.jpg)<br>**신발** · 야자 그늘 샌들을 엮는 장인 | ![사막 오아시스 여관 · 민트차를 따르는 복면 주인](Images/Npcs/Concepts/DesertOasis_8.jpg)<br>**여관** · 민트차를 따르는 복면 주인 |
 
 ## 드워프 광산
@@ -101,8 +103,8 @@
 | | | |
 |:---:|:---:|:---:|
 | ![드워프 광산 퀘스트 · 갱도 지도를 든 광산 감독](Images/Npcs/Concepts/DwarfMine_0.jpg)<br>**퀘스트** · 갱도 지도를 든 광산 감독 | ![드워프 광산 무기 · 전투망치를 멘 무기장](Images/Npcs/Concepts/DwarfMine_1.jpg)<br>**무기** · 전투망치를 멘 무기장 | ![드워프 광산 투구 · 탄광등 투구를 든 광부](Images/Npcs/Concepts/DwarfMine_2.jpg)<br>**투구** · 탄광등 투구를 든 광부 |
-| ![드워프 광산 액세서리 · 금광석을 살피는 감정사](Images/Npcs/Concepts/DwarfMine_3.jpg)<br>**액세서리** · 금광석을 살피는 감정사 | ![드워프 광산 갑옷 · 룬 각인 갑옷을 든 장인](Images/Npcs/Concepts/DwarfMine_4.jpg)<br>**갑옷** · 룬 각인 갑옷을 든 장인 | ![드워프 광산 사건 연출 · 집게를 쥔 장비 합성공](Images/Npcs/Concepts/DwarfMine_5.jpg)<br>**사건 연출** · 집게를 쥔 장비 합성공 |
-| ![드워프 광산 장갑 · 황동 관절을 맞추는 견습공](Images/Npcs/Concepts/DwarfMine_6.jpg)<br>**장갑** · 황동 관절을 맞추는 견습공 | ![드워프 광산 신발 · 징 박힌 장화를 든 노장](Images/Npcs/Concepts/DwarfMine_7.jpg)<br>**신발** · 징 박힌 장화를 든 노장 | ![드워프 광산 여관 · 톱니 잔을 든 선술집 주인](Images/Npcs/Concepts/DwarfMine_8.jpg)<br>**여관** · 톱니 잔을 든 선술집 주인 |
+| ![드워프 광산 액세서리 · 금광석 목걸이를 살피는 감정사](Images/Npcs/Concepts/DwarfMine_3.jpg)<br>**액세서리** · 금광석 목걸이를 살피는 감정사 | ![드워프 광산 갑옷 · 룬 각인 갑옷을 든 장인](Images/Npcs/Concepts/DwarfMine_4.jpg)<br>**갑옷** · 룬 각인 갑옷을 든 장인 | ![드워프 광산 사건 연출 · 집게를 쥔 장비 합성공](Images/Npcs/Concepts/DwarfMine_5.jpg)<br>**사건 연출** · 집게를 쥔 장비 합성공 |
+| ![드워프 광산 장갑 · 황동 관절 장갑을 낀 견습공](Images/Npcs/Concepts/DwarfMine_6.jpg)<br>**장갑** · 황동 관절 장갑을 낀 견습공 | ![드워프 광산 신발 · 징 박힌 장화를 든 노장](Images/Npcs/Concepts/DwarfMine_7.jpg)<br>**신발** · 징 박힌 장화를 든 노장 | ![드워프 광산 여관 · 톱니 잔을 든 선술집 주인](Images/Npcs/Concepts/DwarfMine_8.jpg)<br>**여관** · 톱니 잔을 든 선술집 주인 |
 
 ## 피오르 항구
 
@@ -125,7 +127,7 @@
 | | | |
 |:---:|:---:|:---:|
 | ![마녀 마을 퀘스트 · 검은 봉투를 든 노마녀](Images/Npcs/Concepts/Witch_0.jpg)<br>**퀘스트** · 검은 봉투를 든 노마녀 | ![마녀 마을 무기 · 까마귀 가면의 지팡이 장인](Images/Npcs/Concepts/Witch_1.jpg)<br>**무기** · 까마귀 가면의 지팡이 장인 | ![마녀 마을 투구 · 가죽띠를 두른 고깔을 내미는 견습생](Images/Npcs/Concepts/Witch_2.jpg)<br>**투구** · 가죽띠를 두른 고깔을 내미는 견습생 |
-| ![마녀 마을 액세서리 · 솥단지 부적을 매단 세공사](Images/Npcs/Concepts/Witch_3.jpg)<br>**액세서리** · 솥단지 부적을 매단 세공사 | ![마녀 마을 갑옷 · 가시나무 갑옷을 든 숲사람](Images/Npcs/Concepts/Witch_4.jpg)<br>**갑옷** · 가시나무 갑옷을 든 숲사람 | ![마녀 마을 사건 · 비약 네 병을 권하는 마녀](Images/Npcs/Concepts/Witch_5.jpg)<br>**사건** · 비약 네 병을 권하는 마녀 |
+| ![마녀 마을 액세서리 · 솥단지 부적을 목에 건 세공사](Images/Npcs/Concepts/Witch_3.jpg)<br>**액세서리** · 솥단지 부적을 목에 건 세공사 | ![마녀 마을 갑옷 · 가시나무 갑옷을 든 숲사람](Images/Npcs/Concepts/Witch_4.jpg)<br>**갑옷** · 가시나무 갑옷을 든 숲사람 | ![마녀 마을 사건 · 비약 네 병을 권하는 마녀](Images/Npcs/Concepts/Witch_5.jpg)<br>**사건** · 비약 네 병을 권하는 마녀 |
 | ![마녀 마을 장갑 · 보라 장갑을 낀 마법사](Images/Npcs/Concepts/Witch_6.jpg)<br>**장갑** · 보라 장갑을 낀 마법사 | ![마녀 마을 신발 · 포자 장화를 든 늪지 길잡이](Images/Npcs/Concepts/Witch_7.jpg)<br>**신발** · 포자 장화를 든 늪지 길잡이 | ![마녀 마을 여관 · 호박죽을 내미는 안주인](Images/Npcs/Concepts/Witch_8.jpg)<br>**여관** · 호박죽을 내미는 안주인 |
 
 ## 공중섬 마을
@@ -138,7 +140,7 @@
 |:---:|:---:|:---:|
 | ![공중섬 마을 퀘스트 · 종을 울리는 안개빛 사제](Images/Npcs/Concepts/SkyIsland_0.jpg)<br>**퀘스트** · 종을 울리는 안개빛 사제 | ![공중섬 마을 무기 · 은깃 검을 살피는 조련사](Images/Npcs/Concepts/SkyIsland_1.jpg)<br>**무기** · 은깃 검을 살피는 조련사 | ![공중섬 마을 투구 · 흰독수리 이마띠를 든 비행사](Images/Npcs/Concepts/SkyIsland_2.jpg)<br>**투구** · 흰독수리 이마띠를 든 비행사 |
 | ![공중섬 마을 액세서리 · 종탑 목걸이를 든 세공사](Images/Npcs/Concepts/SkyIsland_3.jpg)<br>**액세서리** · 종탑 목걸이를 든 세공사 | ![공중섬 마을 갑옷 · 은빛 흉갑을 입은 비행대장](Images/Npcs/Concepts/SkyIsland_4.jpg)<br>**갑옷** · 은빛 흉갑을 입은 비행대장 | ![공중섬 마을 사건 · 바람의 깃털을 주는 독수리](Images/Npcs/Concepts/SkyIsland_5.jpg)<br>**사건** · 바람의 깃털을 주는 독수리 |
-| ![공중섬 마을 장갑 · 활강 장갑을 매는 조종사](Images/Npcs/Concepts/SkyIsland_6.jpg)<br>**장갑** · 활강 장갑을 매는 조종사 | ![공중섬 마을 신발 · 영구동토 장화를 든 노장](Images/Npcs/Concepts/SkyIsland_7.jpg)<br>**신발** · 영구동토 장화를 든 노장 | ![공중섬 마을 여관 · 구름빵과 차를 든 안주인](Images/Npcs/Concepts/SkyIsland_8.jpg)<br>**여관** · 구름빵과 차를 든 안주인 |
+| ![공중섬 마을 장갑 · 활강 장갑을 낀 조종사](Images/Npcs/Concepts/SkyIsland_6.jpg)<br>**장갑** · 활강 장갑을 낀 조종사 | ![공중섬 마을 신발 · 영구동토 장화를 든 노장](Images/Npcs/Concepts/SkyIsland_7.jpg)<br>**신발** · 영구동토 장화를 든 노장 | ![공중섬 마을 여관 · 구름빵과 차를 든 안주인](Images/Npcs/Concepts/SkyIsland_8.jpg)<br>**여관** · 구름빵과 차를 든 안주인 |
 
 ## 세계수 마을
 
@@ -148,8 +150,8 @@
 
 | | | |
 |:---:|:---:|:---:|
-| ![세계수 마을 퀘스트 · 잎사귀 의뢰서를 든 순찰대장](Images/Npcs/Concepts/WorldTree_0.jpg)<br>**퀘스트** · 잎사귀 의뢰서를 든 순찰대장 | ![세계수 마을 무기 · 살아 있는 가지를 휘는 궁수](Images/Npcs/Concepts/WorldTree_1.jpg)<br>**무기** · 살아 있는 가지를 휘는 궁수 | ![세계수 마을 투구 · 나무 투구를 품에 안은 숲지기](Images/Npcs/Concepts/WorldTree_2.jpg)<br>**투구** · 나무 투구를 품에 안은 숲지기 |
-| ![세계수 마을 액세서리 · 나이테 반지를 든 고목 정령](Images/Npcs/Concepts/WorldTree_3.jpg)<br>**액세서리** · 나이테 반지를 든 고목 정령 | ![세계수 마을 갑옷 · 뿌리내린 외투를 펼친 재단사](Images/Npcs/Concepts/WorldTree_4.jpg)<br>**갑옷** · 뿌리내린 외투를 펼친 재단사 | ![세계수 마을 사건 연출 · 씨앗을 받쳐 든 나무정령](Images/Npcs/Concepts/WorldTree_5.jpg)<br>**사건 연출** · 씨앗을 받쳐 든 나무정령 |
+| ![세계수 마을 퀘스트 · 잎사귀 의뢰서를 든 순찰대장](Images/Npcs/Concepts/WorldTree_0.jpg)<br>**퀘스트** · 잎사귀 의뢰서를 든 순찰대장 | ![세계수 마을 무기 · 살아 있는 가지를 휘는 궁수](Images/Npcs/Concepts/WorldTree_1.jpg)<br>**무기** · 살아 있는 가지를 휘는 궁수 | ![세계수 마을 투구 · 누빔 안감의 나무 투구를 안은 숲지기](Images/Npcs/Concepts/WorldTree_2.jpg)<br>**투구** · 누빔 안감의 나무 투구를 안은 숲지기 |
+| ![세계수 마을 액세서리 · 나이테 반지를 낀 고목 정령](Images/Npcs/Concepts/WorldTree_3.jpg)<br>**액세서리** · 나이테 반지를 낀 고목 정령 | ![세계수 마을 갑옷 · 뿌리내린 외투를 펼친 재단사](Images/Npcs/Concepts/WorldTree_4.jpg)<br>**갑옷** · 뿌리내린 외투를 펼친 재단사 | ![세계수 마을 사건 연출 · 씨앗을 받쳐 든 나무정령](Images/Npcs/Concepts/WorldTree_5.jpg)<br>**사건 연출** · 씨앗을 받쳐 든 나무정령 |
 | ![세계수 마을 장갑 · 고사리 자수 장갑을 낀 할머니](Images/Npcs/Concepts/WorldTree_6.jpg)<br>**장갑** · 고사리 자수 장갑을 낀 할머니 | ![세계수 마을 신발 · 덩굴 끈 장화를 든 추적자](Images/Npcs/Concepts/WorldTree_7.jpg)<br>**신발** · 덩굴 끈 장화를 든 추적자 | ![세계수 마을 여관 · 도토리빵을 건네는 안주인](Images/Npcs/Concepts/WorldTree_8.jpg)<br>**여관** · 도토리빵을 건네는 안주인 |
 
 ## 벚꽃 마을
@@ -160,7 +162,7 @@
 
 | | | |
 |:---:|:---:|:---:|
-| ![벚꽃 마을 퀘스트 · 꽃잎 봉투를 든 누각 서기](Images/Npcs/Concepts/CherryBlossom_0.jpg)<br>**퀘스트** · 꽃잎 봉투를 든 누각 서기 | ![벚꽃 마을 무기 · 벚꽃 코등이를 단 검장](Images/Npcs/Concepts/CherryBlossom_1.jpg)<br>**무기** · 벚꽃 코등이를 단 검장 | ![벚꽃 마을 투구 · 붉은 옻칠 투구를 내미는 노장](Images/Npcs/Concepts/CherryBlossom_2.jpg)<br>**투구** · 붉은 옻칠 투구를 내미는 노장 |
+| ![벚꽃 마을 퀘스트 · 꽃잎 봉투를 든 누각 서기](Images/Npcs/Concepts/CherryBlossom_0.jpg)<br>**퀘스트** · 꽃잎 봉투를 든 누각 서기 | ![벚꽃 마을 무기 · 벚꽃 코등이를 단 검장](Images/Npcs/Concepts/CherryBlossom_1.jpg)<br>**무기** · 벚꽃 코등이를 단 검장 | ![벚꽃 마을 투구 · 붉게 옻칠한 투구를 내미는 노장](Images/Npcs/Concepts/CherryBlossom_2.jpg)<br>**투구** · 붉게 옻칠한 투구를 내미는 노장 |
 | ![벚꽃 마을 액세서리 · 꽃술 비녀를 내미는 세공사](Images/Npcs/Concepts/CherryBlossom_3.jpg)<br>**액세서리** · 꽃술 비녀를 내미는 세공사 | ![벚꽃 마을 갑옷 · 겹벚꽃 누비옷을 펼친 재단사](Images/Npcs/Concepts/CherryBlossom_4.jpg)<br>**갑옷** · 겹벚꽃 누비옷을 펼친 재단사 | ![벚꽃 마을 사건 연출 · 붉은 실을 잇는 인연지기](Images/Npcs/Concepts/CherryBlossom_5.jpg)<br>**사건 연출** · 붉은 실을 잇는 인연지기 |
 | ![벚꽃 마을 장갑 · 낙엽 비단장갑을 낀 자수공](Images/Npcs/Concepts/CherryBlossom_6.jpg)<br>**장갑** · 낙엽 비단장갑을 낀 자수공 | ![벚꽃 마을 신발 · 꽃무늬 갖신을 든 장인](Images/Npcs/Concepts/CherryBlossom_7.jpg)<br>**신발** · 꽃무늬 갖신을 든 장인 | ![벚꽃 마을 여관 · 분홍 떡과 차를 든 안주인](Images/Npcs/Concepts/CherryBlossom_8.jpg)<br>**여관** · 분홍 떡과 차를 든 안주인 |
 
@@ -185,8 +187,8 @@
 | | | |
 |:---:|:---:|:---:|
 | ![빙하 마을 퀘스트 · 석판을 든 얼음거인 예언자](Images/Npcs/Concepts/Glacier_0.jpg)<br>**퀘스트** · 석판을 든 얼음거인 예언자 | ![빙하 마을 무기 · 푸른 첨탑 지팡이를 든 무기장](Images/Npcs/Concepts/Glacier_1.jpg)<br>**무기** · 푸른 첨탑 지팡이를 든 무기장 | ![빙하 마을 투구 · 코 가리개 투구를 든 전사](Images/Npcs/Concepts/Glacier_2.jpg)<br>**투구** · 코 가리개 투구를 든 전사 |
-| ![빙하 마을 액세서리 · 얼음 송곳니를 꿴 세공사](Images/Npcs/Concepts/Glacier_3.jpg)<br>**액세서리** · 얼음 송곳니를 꿴 세공사 | ![빙하 마을 갑옷 · 서리 흉갑을 든 거인 대장](Images/Npcs/Concepts/Glacier_4.jpg)<br>**갑옷** · 서리 흉갑을 든 거인 대장 | ![빙하 마을 사건 연출 · 검에 냉기를 새기는 각인사](Images/Npcs/Concepts/Glacier_5.jpg)<br>**사건 연출** · 검에 냉기를 새기는 각인사 |
-| ![빙하 마을 장갑 · 털장갑을 조이는 사냥꾼](Images/Npcs/Concepts/Glacier_6.jpg)<br>**장갑** · 털장갑을 조이는 사냥꾼 | ![빙하 마을 신발 · 영구동토 장화를 든 노인](Images/Npcs/Concepts/Glacier_7.jpg)<br>**신발** · 영구동토 장화를 든 노인 | ![빙하 마을 여관 · 뜨거운 스튜를 든 주인](Images/Npcs/Concepts/Glacier_8.jpg)<br>**여관** · 뜨거운 스튜를 든 주인 |
+| ![빙하 마을 액세서리 · 얼음 송곳니 목걸이를 착용한 세공사](Images/Npcs/Concepts/Glacier_3.jpg)<br>**액세서리** · 얼음 송곳니 목걸이를 착용한 세공사 | ![빙하 마을 갑옷 · 서리 흉갑을 든 거인 대장](Images/Npcs/Concepts/Glacier_4.jpg)<br>**갑옷** · 서리 흉갑을 든 거인 대장 | ![빙하 마을 사건 연출 · 검에 냉기를 새기는 각인사](Images/Npcs/Concepts/Glacier_5.jpg)<br>**사건 연출** · 검에 냉기를 새기는 각인사 |
+| ![빙하 마을 장갑 · 두툼한 털장갑을 낀 사냥꾼](Images/Npcs/Concepts/Glacier_6.jpg)<br>**장갑** · 두툼한 털장갑을 낀 사냥꾼 | ![빙하 마을 신발 · 영구동토 장화를 든 노인](Images/Npcs/Concepts/Glacier_7.jpg)<br>**신발** · 영구동토 장화를 든 노인 | ![빙하 마을 여관 · 뜨거운 스튜를 든 주인](Images/Npcs/Concepts/Glacier_8.jpg)<br>**여관** · 뜨거운 스튜를 든 주인 |
 
 ## 소금호수 마을
 
@@ -197,8 +199,8 @@
 | | | |
 |:---:|:---:|:---:|
 | ![소금호수 마을 퀘스트 · 소금길 지도를 든 길잡이](Images/Npcs/Concepts/SaltLake_0.jpg)<br>**퀘스트** · 소금길 지도를 든 길잡이 | ![소금호수 마을 무기 · 작살을 가는 어부](Images/Npcs/Concepts/SaltLake_1.jpg)<br>**무기** · 작살을 가는 어부 | ![소금호수 마을 투구 · 은백색 투구를 받쳐 든 장인](Images/Npcs/Concepts/SaltLake_2.jpg)<br>**투구** · 은백색 투구를 받쳐 든 장인 |
-| ![소금호수 마을 액세서리 · 소금 목걸이를 살피는 세공사](Images/Npcs/Concepts/SaltLake_3.jpg)<br>**액세서리** · 소금 목걸이를 살피는 세공사 | ![소금호수 마을 갑옷 · 갈라진 수정갑을 든 장인](Images/Npcs/Concepts/SaltLake_4.jpg)<br>**갑옷** · 갈라진 수정갑을 든 장인 | ![소금호수 마을 사건 · 호수에 비친 나](Images/Npcs/Concepts/SaltLake_5.jpg)<br>**사건** · 호수에 비친 나 |
-| ![소금호수 마을 장갑 · 결정 손싸개를 감는 직조공](Images/Npcs/Concepts/SaltLake_6.jpg)<br>**장갑** · 결정 손싸개를 감는 직조공 | ![소금호수 마을 신발 · 흰 장화를 든 염전 일꾼](Images/Npcs/Concepts/SaltLake_7.jpg)<br>**신발** · 흰 장화를 든 염전 일꾼 | ![소금호수 마을 여관 · 소금구이를 내미는 주인](Images/Npcs/Concepts/SaltLake_8.jpg)<br>**여관** · 소금구이를 내미는 주인 |
+| ![소금호수 마을 액세서리 · 소금 결정 목걸이를 건 세공사](Images/Npcs/Concepts/SaltLake_3.jpg)<br>**액세서리** · 소금 결정 목걸이를 건 세공사 | ![소금호수 마을 갑옷 · 갈라진 수정갑을 든 장인](Images/Npcs/Concepts/SaltLake_4.jpg)<br>**갑옷** · 갈라진 수정갑을 든 장인 | ![소금호수 마을 사건 · 호수에 비친 나](Images/Npcs/Concepts/SaltLake_5.jpg)<br>**사건** · 호수에 비친 나 |
+| ![소금호수 마을 장갑 · 결정 손싸개를 두른 직조공](Images/Npcs/Concepts/SaltLake_6.jpg)<br>**장갑** · 결정 손싸개를 두른 직조공 | ![소금호수 마을 신발 · 흰 장화를 든 염전 일꾼](Images/Npcs/Concepts/SaltLake_7.jpg)<br>**신발** · 흰 장화를 든 염전 일꾼 | ![소금호수 마을 여관 · 소금구이를 내미는 주인](Images/Npcs/Concepts/SaltLake_8.jpg)<br>**여관** · 소금구이를 내미는 주인 |
 
 ## 고블린 고물상
 
@@ -235,8 +237,8 @@
 | | | |
 |:---:|:---:|:---:|
 | ![해골 마을 퀘스트 · 검은 의뢰서를 든 리치](Images/Npcs/Concepts/Skeleton_0.jpg)<br>**퀘스트** · 검은 의뢰서를 든 리치 | ![해골 마을 무기 · 녹슨 검을 닦는 해골 기사](Images/Npcs/Concepts/Skeleton_1.jpg)<br>**무기** · 녹슨 검을 닦는 해골 기사 | ![해골 마을 투구 · 갈비뼈 면갑을 든 투구장이](Images/Npcs/Concepts/Skeleton_2.jpg)<br>**투구** · 갈비뼈 면갑을 든 투구장이 |
-| ![해골 마을 액세서리 · 혈석 반지를 눈에 댄 해골 귀부인](Images/Npcs/Concepts/Skeleton_3.jpg)<br>**액세서리** · 혈석 반지를 눈에 댄 해골 귀부인 | ![해골 마을 갑옷 · 영묘 문양 흉갑을 든 근위병](Images/Npcs/Concepts/Skeleton_4.jpg)<br>**갑옷** · 영묘 문양 흉갑을 든 근위병 | ![해골 마을 사건 연출 · 영혼의 불을 띄운 영묘지기](Images/Npcs/Concepts/Skeleton_5.jpg)<br>**사건 연출** · 영혼의 불을 띄운 영묘지기 |
-| ![해골 마을 장갑 · 뼛손 장갑을 든 세공사](Images/Npcs/Concepts/Skeleton_6.jpg)<br>**장갑** · 뼛손 장갑을 든 세공사 | ![해골 마을 신발 · 납골함 장식을 단 장화공](Images/Npcs/Concepts/Skeleton_7.jpg)<br>**신발** · 납골함 장식을 단 장화공 | ![해골 마을 여관 · 꽃무늬 두건의 열쇠지기](Images/Npcs/Concepts/Skeleton_8.jpg)<br>**여관** · 꽃무늬 두건의 열쇠지기 |
+| ![해골 마을 액세서리 · 혈석 반지를 벨벳 받침에 올린 해골 귀부인](Images/Npcs/Concepts/Skeleton_3.jpg)<br>**액세서리** · 혈석 반지를 벨벳 받침에 올린 해골 귀부인 | ![해골 마을 갑옷 · 영묘 문양 흉갑을 든 근위병](Images/Npcs/Concepts/Skeleton_4.jpg)<br>**갑옷** · 영묘 문양 흉갑을 든 근위병 | ![해골 마을 사건 연출 · 영혼의 불을 띄운 영묘지기](Images/Npcs/Concepts/Skeleton_5.jpg)<br>**사건 연출** · 영혼의 불을 띄운 영묘지기 |
+| ![해골 마을 장갑 · 뼛손 장갑을 낀 세공사](Images/Npcs/Concepts/Skeleton_6.jpg)<br>**장갑** · 뼛손 장갑을 낀 세공사 | ![해골 마을 신발 · 납골함 장식을 단 장화공](Images/Npcs/Concepts/Skeleton_7.jpg)<br>**신발** · 납골함 장식을 단 장화공 | ![해골 마을 여관 · 꽃무늬 두건의 열쇠지기](Images/Npcs/Concepts/Skeleton_8.jpg)<br>**여관** · 꽃무늬 두건의 열쇠지기 |
 
 ## 거인 마을
 
@@ -259,20 +261,20 @@
 | | | |
 |:---:|:---:|:---:|
 | ![수정 마을 퀘스트 · 수정 의뢰판을 내미는 서기](Images/Npcs/Concepts/Crystal_0.jpg)<br>**퀘스트** · 수정 의뢰판을 내미는 서기 | ![수정 마을 무기 · 수정 검의 빛을 읽는 장인](Images/Npcs/Concepts/Crystal_1.jpg)<br>**무기** · 수정 검의 빛을 읽는 장인 | ![수정 마을 투구 · 연보랏빛 강철 투구를 든 노장](Images/Npcs/Concepts/Crystal_2.jpg)<br>**투구** · 연보랏빛 강철 투구를 든 노장 |
-| ![수정 마을 액세서리 · 자수정 장막을 펼친 세공사](Images/Npcs/Concepts/Crystal_3.jpg)<br>**액세서리** · 자수정 장막을 펼친 세공사 | ![수정 마을 갑옷 · 수정갑을 든 기계 파수꾼](Images/Npcs/Concepts/Crystal_4.jpg)<br>**갑옷** · 수정갑을 든 기계 파수꾼 | ![수정 마을 사건 연출 · 기억을 영혼석에 담는 세공사](Images/Npcs/Concepts/Crystal_5.jpg)<br>**사건 연출** · 기억을 영혼석에 담는 세공사 |
+| ![수정 마을 액세서리 · 자수정 장막을 진열판에 펼친 세공사](Images/Npcs/Concepts/Crystal_3.jpg)<br>**액세서리** · 자수정 장막을 진열판에 펼친 세공사 | ![수정 마을 갑옷 · 수정갑을 든 기계 파수꾼](Images/Npcs/Concepts/Crystal_4.jpg)<br>**갑옷** · 수정갑을 든 기계 파수꾼 | ![수정 마을 사건 연출 · 기억을 영혼석에 담는 세공사](Images/Npcs/Concepts/Crystal_5.jpg)<br>**사건 연출** · 기억을 영혼석에 담는 세공사 |
 | ![수정 마을 장갑 · 유리 비늘 장갑을 든 청년](Images/Npcs/Concepts/Crystal_6.jpg)<br>**장갑** · 유리 비늘 장갑을 든 청년 | ![수정 마을 신발 · 수정 굽을 살피는 직공](Images/Npcs/Concepts/Crystal_7.jpg)<br>**신발** · 수정 굽을 살피는 직공 | ![수정 마을 여관 · 자수정 열쇠를 든 주인](Images/Npcs/Concepts/Crystal_8.jpg)<br>**여관** · 자수정 열쇠를 든 주인 |
 
 ## 마법학교 마을
 
 `MagicSchool` · [주민 사진](NPCS.md#마법학교-마을) · [목록](#마을-찾기)
 
-남색 모직과 금실 문장을 교내 복식으로 통일한다. 종탑 앞 교수는 손끝의 불꽃, 고드름, 번개로 담당 과목을 알린다.
+남색 모직과 금실 문장을 교내 복식으로 통일한다. 종탑 앞 교수는 불꽃, 고드름, 번개로 담당 과목을 알린다.
 
 | | | |
 |:---:|:---:|:---:|
 | ![마법학교 마을 퀘스트 · 의뢰서를 책에 끼운 학장](Images/Npcs/Concepts/MagicSchool_0.jpg)<br>**퀘스트** · 의뢰서를 책에 끼운 학장 | ![마법학교 마을 무기 · 별 지팡이를 든 연구원](Images/Npcs/Concepts/MagicSchool_1.jpg)<br>**무기** · 별 지팡이를 든 연구원 | ![마법학교 마을 투구 · 수석 학사모를 든 졸업생](Images/Npcs/Concepts/MagicSchool_2.jpg)<br>**투구** · 수석 학사모를 든 졸업생 |
 | ![마법학교 마을 액세서리 · 오답 노트 인장을 든 기록관](Images/Npcs/Concepts/MagicSchool_3.jpg)<br>**액세서리** · 오답 노트 인장을 든 기록관 | ![마법학교 마을 갑옷 · 달 문양 로브를 펼친 노교수](Images/Npcs/Concepts/MagicSchool_4.jpg)<br>**갑옷** · 달 문양 로브를 펼친 노교수 | ![마법학교 마을 사건 · 불덩이를 띄우는 화염 교수](Images/Npcs/Concepts/MagicSchool_5.jpg)<br>**사건** · 불덩이를 띄우는 화염 교수 |
-| ![마법학교 마을 장갑 · 깃펜 장갑을 든 장인](Images/Npcs/Concepts/MagicSchool_6.jpg)<br>**장갑** · 깃펜 장갑을 든 장인 | ![마법학교 마을 신발 · 날개 단화를 든 조교](Images/Npcs/Concepts/MagicSchool_7.jpg)<br>**신발** · 날개 단화를 든 조교 | ![마법학교 마을 여관 · 차와 방 열쇠를 주는 사감](Images/Npcs/Concepts/MagicSchool_8.jpg)<br>**여관** · 차와 방 열쇠를 주는 사감 |
+| ![마법학교 마을 장갑 · 깃펜 장갑을 낀 장인](Images/Npcs/Concepts/MagicSchool_6.jpg)<br>**장갑** · 깃펜 장갑을 낀 장인 | ![마법학교 마을 신발 · 날개 단화를 든 조교](Images/Npcs/Concepts/MagicSchool_7.jpg)<br>**신발** · 날개 단화를 든 조교 | ![마법학교 마을 여관 · 차와 방 열쇠를 주는 사감](Images/Npcs/Concepts/MagicSchool_8.jpg)<br>**여관** · 차와 방 열쇠를 주는 사감 |
 
 [추가 사건 인물 보기](#추가-사건-인물)
 
@@ -284,9 +286,9 @@
 
 | | | |
 |:---:|:---:|:---:|
-| ![시간의 마을 퀘스트 · 시간표를 짚는 시계탑지기](Images/Npcs/Concepts/Clockwork_0.jpg)<br>**퀘스트** · 시간표를 짚는 시계탑지기 | ![시간의 마을 무기 · 시곗바늘 장검을 든 드워프](Images/Npcs/Concepts/Clockwork_1.jpg)<br>**무기** · 시곗바늘 장검을 든 드워프 | ![시간의 마을 투구 · 면갑 경첩을 살피는 노장](Images/Npcs/Concepts/Clockwork_2.jpg)<br>**투구** · 면갑 경첩을 살피는 노장 |
+| ![시간의 마을 퀘스트 · 시간표를 짚는 시계탑지기](Images/Npcs/Concepts/Clockwork_0.jpg)<br>**퀘스트** · 시간표를 짚는 시계탑지기 | ![시간의 마을 무기 · 시곗바늘 장검을 든 드워프](Images/Npcs/Concepts/Clockwork_1.jpg)<br>**무기** · 시곗바늘 장검을 든 드워프 | ![시간의 마을 투구 · 면갑의 황동 경첩을 살피는 노장](Images/Npcs/Concepts/Clockwork_2.jpg)<br>**투구** · 면갑의 황동 경첩을 살피는 노장 |
 | ![시간의 마을 액세서리 · 불안정한 시계를 든 세공사](Images/Npcs/Concepts/Clockwork_3.jpg)<br>**액세서리** · 불안정한 시계를 든 세공사 | ![시간의 마을 갑옷 · 톱니 흉갑을 든 시계 파수꾼](Images/Npcs/Concepts/Clockwork_4.jpg)<br>**갑옷** · 톱니 흉갑을 든 시계 파수꾼 | ![시간의 마을 사건 · 장비를 건네는 미래의 나](Images/Npcs/Concepts/Clockwork_5.jpg)<br>**사건** · 장비를 건네는 미래의 나 |
-| ![시간의 마을 장갑 · 태엽 감는 장갑을 든 수리공](Images/Npcs/Concepts/Clockwork_6.jpg)<br>**장갑** · 태엽 감는 장갑을 든 수리공 | ![시간의 마을 신발 · 황동 굽을 두드리는 장인](Images/Npcs/Concepts/Clockwork_7.jpg)<br>**신발** · 황동 굽을 두드리는 장인 | ![시간의 마을 여관 · 모래시계 열쇠를 든 주인](Images/Npcs/Concepts/Clockwork_8.jpg)<br>**여관** · 모래시계 열쇠를 든 주인 |
+| ![시간의 마을 장갑 · 태엽 장갑을 낀 수리공](Images/Npcs/Concepts/Clockwork_6.jpg)<br>**장갑** · 태엽 장갑을 낀 수리공 | ![시간의 마을 신발 · 황동 굽을 두드리는 장인](Images/Npcs/Concepts/Clockwork_7.jpg)<br>**신발** · 황동 굽을 두드리는 장인 | ![시간의 마을 여관 · 모래시계 열쇠를 든 주인](Images/Npcs/Concepts/Clockwork_8.jpg)<br>**여관** · 모래시계 열쇠를 든 주인 |
 
 ## 달빛 석상 유적
 
@@ -296,8 +298,8 @@
 
 | | | |
 |:---:|:---:|:---:|
-| ![달빛 석상 유적 퀘스트 · 달 모양 의뢰패를 든 사제](Images/Npcs/Concepts/Moonlight_0.jpg)<br>**퀘스트** · 달 모양 의뢰패를 든 사제 | ![달빛 석상 유적 무기 · 반달검을 받쳐 든 복면인](Images/Npcs/Concepts/Moonlight_1.jpg)<br>**무기** · 반달검을 받쳐 든 복면인 | ![달빛 석상 유적 투구 · 남빛 투구를 든 석공](Images/Npcs/Concepts/Moonlight_2.jpg)<br>**투구** · 남빛 투구를 든 석공 |
-| ![달빛 석상 유적 액세서리 · 반달 석상 펜던트를 든 세공사](Images/Npcs/Concepts/Moonlight_3.jpg)<br>**액세서리** · 반달 석상 펜던트를 든 세공사 | ![달빛 석상 유적 갑옷 · 달의 문 예복을 펼친 재단사](Images/Npcs/Concepts/Moonlight_4.jpg)<br>**갑옷** · 달의 문 예복을 펼친 재단사 | ![달빛 석상 유적 사건 연출 · 달 문장을 든 늑대인간](Images/Npcs/Concepts/Moonlight_5.jpg)<br>**사건 연출** · 달 문장을 든 늑대인간 |
+| ![달빛 석상 유적 퀘스트 · 달 모양 의뢰패를 든 사제](Images/Npcs/Concepts/Moonlight_0.jpg)<br>**퀘스트** · 달 모양 의뢰패를 든 사제 | ![달빛 석상 유적 무기 · 반달검을 받쳐 든 복면인](Images/Npcs/Concepts/Moonlight_1.jpg)<br>**무기** · 반달검을 받쳐 든 복면인 | ![달빛 석상 유적 투구 · 볼 가리개가 달린 남빛 투구를 든 석공](Images/Npcs/Concepts/Moonlight_2.jpg)<br>**투구** · 볼 가리개가 달린 남빛 투구를 든 석공 |
+| ![달빛 석상 유적 액세서리 · 반달 석상 펜던트를 진열한 세공사](Images/Npcs/Concepts/Moonlight_3.jpg)<br>**액세서리** · 반달 석상 펜던트를 진열한 세공사 | ![달빛 석상 유적 갑옷 · 달의 문 예복을 펼친 재단사](Images/Npcs/Concepts/Moonlight_4.jpg)<br>**갑옷** · 달의 문 예복을 펼친 재단사 | ![달빛 석상 유적 사건 연출 · 달 문장을 든 늑대인간](Images/Npcs/Concepts/Moonlight_5.jpg)<br>**사건 연출** · 달 문장을 든 늑대인간 |
 | ![달빛 석상 유적 장갑 · 은실 장갑을 든 직공](Images/Npcs/Concepts/Moonlight_6.jpg)<br>**장갑** · 은실 장갑을 든 직공 | ![달빛 석상 유적 신발 · 연못 무늬 비단신을 든 노파](Images/Npcs/Concepts/Moonlight_7.jpg)<br>**신발** · 연못 무늬 비단신을 든 노파 | ![달빛 석상 유적 여관 · 반달 등불을 켠 주인](Images/Npcs/Concepts/Moonlight_8.jpg)<br>**여관** · 반달 등불을 켠 주인 |
 
 ## 뱀파이어 영지
@@ -309,19 +311,19 @@
 | | | |
 |:---:|:---:|:---:|
 | ![뱀파이어 영지 퀘스트 · 검은 깃 망토를 두른 영주](Images/Npcs/Concepts/Vampire_0.jpg)<br>**퀘스트** · 검은 깃 망토를 두른 영주 | ![뱀파이어 영지 무기 · 포도주빛 송곳니를 든 자객](Images/Npcs/Concepts/Vampire_1.jpg)<br>**무기** · 포도주빛 송곳니를 든 자객 | ![뱀파이어 영지 투구 · 검은 창살 투구를 든 해골 기사](Images/Npcs/Concepts/Vampire_2.jpg)<br>**투구** · 검은 창살 투구를 든 해골 기사 |
-| ![뱀파이어 영지 액세서리 · 혈석 반지를 내미는 귀부인](Images/Npcs/Concepts/Vampire_3.jpg)<br>**액세서리** · 혈석 반지를 내미는 귀부인 | ![뱀파이어 영지 갑옷 · 검은 첨탑 흉갑을 든 장인](Images/Npcs/Concepts/Vampire_4.jpg)<br>**갑옷** · 검은 첨탑 흉갑을 든 장인 | ![뱀파이어 영지 사건 연출 · 성배를 권하는 흡혈 귀족](Images/Npcs/Concepts/Vampire_5.jpg)<br>**사건 연출** · 성배를 권하는 흡혈 귀족 |
-| ![뱀파이어 영지 장갑 · 레이스 장갑을 펼친 재봉사](Images/Npcs/Concepts/Vampire_6.jpg)<br>**장갑** · 레이스 장갑을 펼친 재봉사 | ![뱀파이어 영지 신발 · 승마 장화를 든 복면인](Images/Npcs/Concepts/Vampire_7.jpg)<br>**신발** · 승마 장화를 든 복면인 | ![뱀파이어 영지 여관 · 은쟁반과 열쇠를 든 집사](Images/Npcs/Concepts/Vampire_8.jpg)<br>**여관** · 은쟁반과 열쇠를 든 집사 |
+| ![뱀파이어 영지 액세서리 · 혈석 반지를 낀 귀부인](Images/Npcs/Concepts/Vampire_3.jpg)<br>**액세서리** · 혈석 반지를 낀 귀부인 | ![뱀파이어 영지 갑옷 · 검은 첨탑 흉갑을 든 장인](Images/Npcs/Concepts/Vampire_4.jpg)<br>**갑옷** · 검은 첨탑 흉갑을 든 장인 | ![뱀파이어 영지 사건 연출 · 성배를 권하는 흡혈 귀족](Images/Npcs/Concepts/Vampire_5.jpg)<br>**사건 연출** · 성배를 권하는 흡혈 귀족 |
+| ![뱀파이어 영지 장갑 · 검은 레이스 장갑을 낀 재봉사](Images/Npcs/Concepts/Vampire_6.jpg)<br>**장갑** · 검은 레이스 장갑을 낀 재봉사 | ![뱀파이어 영지 신발 · 승마 장화를 든 복면인](Images/Npcs/Concepts/Vampire_7.jpg)<br>**신발** · 승마 장화를 든 복면인 | ![뱀파이어 영지 여관 · 은쟁반과 열쇠를 든 집사](Images/Npcs/Concepts/Vampire_8.jpg)<br>**여관** · 은쟁반과 열쇠를 든 집사 |
 
 ## 거미 마을
 
 `Spider` · [주민 사진](NPCS.md#거미-마을) · [목록](#마을-찾기)
 
-어두운 껍질 위에 진주처럼 반짝이는 실을 걸친다. 거미줄을 펼쳐 장신구를 만드는 손과 고치를 감싸 봉인하는 손을 대비한다.
+어두운 껍질 위에 진주처럼 반짝이는 실을 걸친다. 짙은 천 위에 펼친 거미줄 목걸이와 고치를 감싼 흰 실이 같은 빛을 낸다.
 
 | | | |
 |:---:|:---:|:---:|
-| ![거미 마을 퀘스트 · 실에 감긴 의뢰서를 푸는 길드장](Images/Npcs/Concepts/Spider_0.jpg)<br>**퀘스트** · 실에 감긴 의뢰서를 푸는 길드장 | ![거미 마을 무기 · 독거미 단검을 든 해골 기사](Images/Npcs/Concepts/Spider_1.jpg)<br>**무기** · 독거미 단검을 든 해골 기사 | ![거미 마을 투구 · 검은 면갑을 든 복면인](Images/Npcs/Concepts/Spider_2.jpg)<br>**투구** · 검은 면갑을 든 복면인 |
-| ![거미 마을 액세서리 · 거미줄 목걸이를 펴는 세공사](Images/Npcs/Concepts/Spider_3.jpg)<br>**액세서리** · 거미줄 목걸이를 펴는 세공사 | ![거미 마을 갑옷 · 껍질 흉갑을 든 해골 기사](Images/Npcs/Concepts/Spider_4.jpg)<br>**갑옷** · 껍질 흉갑을 든 해골 기사 | ![거미 마을 사건 연출 · 흰 고치를 품은 리치](Images/Npcs/Concepts/Spider_5.jpg)<br>**사건 연출** · 흰 고치를 품은 리치 |
+| ![거미 마을 퀘스트 · 실에 감긴 의뢰서를 푸는 길드장](Images/Npcs/Concepts/Spider_0.jpg)<br>**퀘스트** · 실에 감긴 의뢰서를 푸는 길드장 | ![거미 마을 무기 · 독거미 단검을 든 해골 기사](Images/Npcs/Concepts/Spider_1.jpg)<br>**무기** · 독거미 단검을 든 해골 기사 | ![거미 마을 투구 · 눈매가 날렵한 검은 면갑을 든 복면인](Images/Npcs/Concepts/Spider_2.jpg)<br>**투구** · 눈매가 날렵한 검은 면갑을 든 복면인 |
+| ![거미 마을 액세서리 · 거미줄 목걸이를 진열판에 건 세공사](Images/Npcs/Concepts/Spider_3.jpg)<br>**액세서리** · 거미줄 목걸이를 진열판에 건 세공사 | ![거미 마을 갑옷 · 껍질 흉갑을 든 해골 기사](Images/Npcs/Concepts/Spider_4.jpg)<br>**갑옷** · 껍질 흉갑을 든 해골 기사 | ![거미 마을 사건 연출 · 흰 고치를 품은 리치](Images/Npcs/Concepts/Spider_5.jpg)<br>**사건 연출** · 흰 고치를 품은 리치 |
 | ![거미 마을 장갑 · 거미실 토시를 낀 직조공](Images/Npcs/Concepts/Spider_6.jpg)<br>**장갑** · 거미실 토시를 낀 직조공 | ![거미 마을 신발 · 포자 장화를 든 장인](Images/Npcs/Concepts/Spider_7.jpg)<br>**신발** · 포자 장화를 든 장인 | ![거미 마을 여관 · 실타래 열쇠를 든 주인](Images/Npcs/Concepts/Spider_8.jpg)<br>**여관** · 실타래 열쇠를 든 주인 |
 
 ## 심연 마을
@@ -333,8 +335,8 @@
 | | | |
 |:---:|:---:|:---:|
 | ![심연 마을 퀘스트 · 사슬로 의뢰서를 봉한 리치](Images/Npcs/Concepts/Abyss_0.jpg)<br>**퀘스트** · 사슬로 의뢰서를 봉한 리치 | ![심연 마을 무기 · 심해어의 등불을 든 해골 기사](Images/Npcs/Concepts/Abyss_1.jpg)<br>**무기** · 심해어의 등불을 든 해골 기사 | ![심연 마을 투구 · 녹슨 철투구를 든 복면인](Images/Npcs/Concepts/Abyss_2.jpg)<br>**투구** · 녹슨 철투구를 든 복면인 |
-| ![심연 마을 액세서리 · 혈석 반지를 든 감정사](Images/Npcs/Concepts/Abyss_3.jpg)<br>**액세서리** · 혈석 반지를 든 감정사 | ![심연 마을 갑옷 · 균열이 빛나는 흉갑의 기사](Images/Npcs/Concepts/Abyss_4.jpg)<br>**갑옷** · 균열이 빛나는 흉갑의 기사 | ![심연 마을 사건 · 복종과 반역을 제안하는 내 그림자](Images/Npcs/Concepts/Abyss_5.jpg)<br>**사건** · 복종과 반역을 제안하는 내 그림자 |
-| ![심연 마을 장갑 · 갈고리 철망을 든 해골 장인](Images/Npcs/Concepts/Abyss_6.jpg)<br>**장갑** · 갈고리 철망을 든 해골 장인 | ![심연 마을 신발 · 등반 장화를 든 가죽공](Images/Npcs/Concepts/Abyss_7.jpg)<br>**신발** · 등반 장화를 든 가죽공 | ![심연 마을 여관 · 기름등을 밝힌 주인](Images/Npcs/Concepts/Abyss_8.jpg)<br>**여관** · 기름등을 밝힌 주인 |
+| ![심연 마을 액세서리 · 혈석 반지를 붉은 벨벳에 올린 감정사](Images/Npcs/Concepts/Abyss_3.jpg)<br>**액세서리** · 혈석 반지를 붉은 벨벳에 올린 감정사 | ![심연 마을 갑옷 · 균열이 빛나는 흉갑의 기사](Images/Npcs/Concepts/Abyss_4.jpg)<br>**갑옷** · 균열이 빛나는 흉갑의 기사 | ![심연 마을 사건 · 복종과 반역을 제안하는 내 그림자](Images/Npcs/Concepts/Abyss_5.jpg)<br>**사건** · 복종과 반역을 제안하는 내 그림자 |
+| ![심연 마을 장갑 · 갈고리 철망을 진열판에 고정한 해골 장인](Images/Npcs/Concepts/Abyss_6.jpg)<br>**장갑** · 갈고리 철망을 진열판에 고정한 해골 장인 | ![심연 마을 신발 · 등반 장화를 든 가죽공](Images/Npcs/Concepts/Abyss_7.jpg)<br>**신발** · 등반 장화를 든 가죽공 | ![심연 마을 여관 · 기름등을 밝힌 주인](Images/Npcs/Concepts/Abyss_8.jpg)<br>**여관** · 기름등을 밝힌 주인 |
 
 ## 석호 수상마을
 
@@ -344,8 +346,8 @@
 
 | | | |
 |:---:|:---:|:---:|
-| ![석호 수상마을 퀘스트 · 진주를 머리에 엮은 선장](Images/Npcs/Concepts/WaterCity_0.jpg)<br>**퀘스트** · 진주를 머리에 엮은 선장 | ![석호 수상마을 무기 · 순풍의 돛활을 든 선원](Images/Npcs/Concepts/WaterCity_1.jpg)<br>**무기** · 순풍의 돛활을 든 선원 | ![석호 수상마을 투구 · 자개 테를 댄 투구를 든 노인](Images/Npcs/Concepts/WaterCity_2.jpg)<br>**투구** · 자개 테를 댄 투구를 든 노인 |
-| ![석호 수상마을 액세서리 · 자개 팔찌를 든 잠수부](Images/Npcs/Concepts/WaterCity_3.jpg)<br>**액세서리** · 자개 팔찌를 든 잠수부 | ![석호 수상마을 갑옷 · 금빛 비늘 흉갑을 든 장인](Images/Npcs/Concepts/WaterCity_4.jpg)<br>**갑옷** · 금빛 비늘 흉갑을 든 장인 | ![석호 수상마을 사건 연출 · 낚싯대를 건네는 낚시꾼](Images/Npcs/Concepts/WaterCity_5.jpg)<br>**사건 연출** · 낚싯대를 건네는 낚시꾼 |
+| ![석호 수상마을 퀘스트 · 진주를 머리에 엮은 선장](Images/Npcs/Concepts/WaterCity_0.jpg)<br>**퀘스트** · 진주를 머리에 엮은 선장 | ![석호 수상마을 무기 · 순풍의 돛활을 든 선원](Images/Npcs/Concepts/WaterCity_1.jpg)<br>**무기** · 순풍의 돛활을 든 선원 | ![석호 수상마을 투구 · 자개 테를 두른 청회색 투구를 든 노인](Images/Npcs/Concepts/WaterCity_2.jpg)<br>**투구** · 자개 테를 두른 청회색 투구를 든 노인 |
+| ![석호 수상마을 액세서리 · 자개 팔찌를 찬 잠수부](Images/Npcs/Concepts/WaterCity_3.jpg)<br>**액세서리** · 자개 팔찌를 찬 잠수부 | ![석호 수상마을 갑옷 · 금빛 비늘 흉갑을 든 장인](Images/Npcs/Concepts/WaterCity_4.jpg)<br>**갑옷** · 금빛 비늘 흉갑을 든 장인 | ![석호 수상마을 사건 연출 · 낚싯대를 건네는 낚시꾼](Images/Npcs/Concepts/WaterCity_5.jpg)<br>**사건 연출** · 낚싯대를 건네는 낚시꾼 |
 | ![석호 수상마을 장갑 · 등딱지 손등판을 댄 직공](Images/Npcs/Concepts/WaterCity_6.jpg)<br>**장갑** · 등딱지 손등판을 댄 직공 | ![석호 수상마을 신발 · 석호 물결신을 든 수선공](Images/Npcs/Concepts/WaterCity_7.jpg)<br>**신발** · 석호 물결신을 든 수선공 | ![석호 수상마을 여관 · 조개 열쇠를 든 주인](Images/Npcs/Concepts/WaterCity_8.jpg)<br>**여관** · 조개 열쇠를 든 주인 |
 
 ## 기사단 요새
@@ -357,7 +359,7 @@
 | | | |
 |:---:|:---:|:---:|
 | ![기사단 요새 퀘스트 · 출정서를 든 기사단장](Images/Npcs/Concepts/KnightFortress_0.jpg)<br>**퀘스트** · 출정서를 든 기사단장 | ![기사단 요새 무기 · 쌍둥이 석상 방패를 든 대장장이](Images/Npcs/Concepts/KnightFortress_1.jpg)<br>**무기** · 쌍둥이 석상 방패를 든 대장장이 | ![기사단 요새 투구 · 붉은 깃 투구를 든 견습 기사](Images/Npcs/Concepts/KnightFortress_2.jpg)<br>**투구** · 붉은 깃 투구를 든 견습 기사 |
-| ![기사단 요새 액세서리 · 사자 인장을 든 문장관](Images/Npcs/Concepts/KnightFortress_3.jpg)<br>**액세서리** · 사자 인장을 든 문장관 | ![기사단 요새 갑옷 · 룬 각인 갑옷을 든 장인](Images/Npcs/Concepts/KnightFortress_4.jpg)<br>**갑옷** · 룬 각인 갑옷을 든 장인 | ![기사단 요새 사건 연출 · 서약을 받는 고딕 기사](Images/Npcs/Concepts/KnightFortress_5.jpg)<br>**사건 연출** · 서약을 받는 고딕 기사 |
+| ![기사단 요새 액세서리 · 사자 인장 반지를 낀 문장관](Images/Npcs/Concepts/KnightFortress_3.jpg)<br>**액세서리** · 사자 인장 반지를 낀 문장관 | ![기사단 요새 갑옷 · 룬 각인 갑옷을 든 장인](Images/Npcs/Concepts/KnightFortress_4.jpg)<br>**갑옷** · 룬 각인 갑옷을 든 장인 | ![기사단 요새 사건 연출 · 서약을 받는 고딕 기사](Images/Npcs/Concepts/KnightFortress_5.jpg)<br>**사건 연출** · 서약을 받는 고딕 기사 |
 | ![기사단 요새 장갑 · 판금 장갑을 펴는 장인](Images/Npcs/Concepts/KnightFortress_6.jpg)<br>**장갑** · 판금 장갑을 펴는 장인 | ![기사단 요새 신발 · 박차 장화를 든 기병](Images/Npcs/Concepts/KnightFortress_7.jpg)<br>**신발** · 박차 장화를 든 기병 | ![기사단 요새 여관 · 군용 외투 차림의 주인](Images/Npcs/Concepts/KnightFortress_8.jpg)<br>**여관** · 군용 외투 차림의 주인 |
 
 ## 유랑 상단
@@ -370,7 +372,7 @@
 |:---:|:---:|:---:|
 | ![유랑 상단 퀘스트 · 행로를 펼치는 복면 상단주](Images/Npcs/Concepts/Caravan_0.jpg)<br>**퀘스트** · 행로를 펼치는 복면 상단주 | ![유랑 상단 무기 · 사막도를 든 대장장이](Images/Npcs/Concepts/Caravan_1.jpg)<br>**무기** · 사막도를 든 대장장이 | ![유랑 상단 투구 · 차양 투구를 든 행상](Images/Npcs/Concepts/Caravan_2.jpg)<br>**투구** · 차양 투구를 든 행상 |
 | ![유랑 상단 액세서리 · 신기루 숄을 펼친 상인](Images/Npcs/Concepts/Caravan_3.jpg)<br>**액세서리** · 신기루 숄을 펼친 상인 | ![유랑 상단 갑옷 · 덧댄 천막 조끼를 든 재봉사](Images/Npcs/Concepts/Caravan_4.jpg)<br>**갑옷** · 덧댄 천막 조끼를 든 재봉사 | ![유랑 상단 사건 · 봉인된 상자를 맡기는 상인](Images/Npcs/Concepts/Caravan_5.jpg)<br>**사건** · 봉인된 상자를 맡기는 상인 |
-| ![유랑 상단 장갑 · 고삐용 장갑을 든 장인](Images/Npcs/Concepts/Caravan_6.jpg)<br>**장갑** · 고삐용 장갑을 든 장인 | ![유랑 상단 신발 · 사막 장화를 든 수선공](Images/Npcs/Concepts/Caravan_7.jpg)<br>**신발** · 사막 장화를 든 수선공 | ![유랑 상단 여관 · 구리 주전자로 차를 따르는 주인](Images/Npcs/Concepts/Caravan_8.jpg)<br>**여관** · 구리 주전자로 차를 따르는 주인 |
+| ![유랑 상단 장갑 · 고삐용 장갑의 손등을 보여 주는 장인](Images/Npcs/Concepts/Caravan_6.jpg)<br>**장갑** · 고삐용 장갑의 손등을 보여 주는 장인 | ![유랑 상단 신발 · 사막 장화를 든 수선공](Images/Npcs/Concepts/Caravan_7.jpg)<br>**신발** · 사막 장화를 든 수선공 | ![유랑 상단 여관 · 구리 주전자로 차를 따르는 주인](Images/Npcs/Concepts/Caravan_8.jpg)<br>**여관** · 구리 주전자로 차를 따르는 주인 |
 
 ## 도적의 뒷골목
 
@@ -405,7 +407,7 @@
 | | | |
 |:---:|:---:|:---:|
 | ![왕도 퀘스트 · 왕명을 내리는 중갑 섭정](Images/Npcs/Concepts/Capital_0.jpg)<br>**퀘스트** · 왕명을 내리는 중갑 섭정 | ![왕도 무기 · 왕실 의장검을 든 궁정 기사](Images/Npcs/Concepts/Capital_1.jpg)<br>**무기** · 왕실 의장검을 든 궁정 기사 | ![왕도 투구 · 푸른 깃 투구를 든 노장](Images/Npcs/Concepts/Capital_2.jpg)<br>**투구** · 푸른 깃 투구를 든 노장 |
-| ![왕도 액세서리 · 왕관 브로치를 살피는 세공사](Images/Npcs/Concepts/Capital_3.jpg)<br>**액세서리** · 왕관 브로치를 살피는 세공사 | ![왕도 갑옷 · 금사자 흉갑을 든 갑주장이](Images/Npcs/Concepts/Capital_4.jpg)<br>**갑옷** · 금사자 흉갑을 든 갑주장이 | ![왕도 사건 연출 · 저울을 든 왕실 감정관](Images/Npcs/Concepts/Capital_5.jpg)<br>**사건 연출** · 저울을 든 왕실 감정관 |
+| ![왕도 액세서리 · 왕관 브로치를 벨벳에 꽂은 세공사](Images/Npcs/Concepts/Capital_3.jpg)<br>**액세서리** · 왕관 브로치를 벨벳에 꽂은 세공사 | ![왕도 갑옷 · 금사자 흉갑을 든 갑주장이](Images/Npcs/Concepts/Capital_4.jpg)<br>**갑옷** · 금사자 흉갑을 든 갑주장이 | ![왕도 사건 연출 · 저울을 든 왕실 감정관](Images/Npcs/Concepts/Capital_5.jpg)<br>**사건 연출** · 저울을 든 왕실 감정관 |
 | ![왕도 장갑 · 세 겹 자물쇠 장갑의 열쇠공](Images/Npcs/Concepts/Capital_6.jpg)<br>**장갑** · 세 겹 자물쇠 장갑의 열쇠공 | ![왕도 신발 · 은굽 승마화를 든 장인](Images/Npcs/Concepts/Capital_7.jpg)<br>**신발** · 은굽 승마화를 든 장인 | ![왕도 여관 · 왕관 열쇠를 내는 주인](Images/Npcs/Concepts/Capital_8.jpg)<br>**여관** · 왕관 열쇠를 내는 주인 |
 
 ## 보물상자 마을
@@ -417,7 +419,7 @@
 | | | |
 |:---:|:---:|:---:|
 | ![보물상자 마을 퀘스트 · 보물 지도를 펼친 금고장](Images/Npcs/Concepts/TreasureChest_0.jpg)<br>**퀘스트** · 보물 지도를 펼친 금고장 | ![보물상자 마을 무기 · 만금의 검을 든 드워프](Images/Npcs/Concepts/TreasureChest_1.jpg)<br>**무기** · 만금의 검을 든 드워프 | ![보물상자 마을 투구 · 금빛 투구를 어깨에 기댄 경비](Images/Npcs/Concepts/TreasureChest_2.jpg)<br>**투구** · 금빛 투구를 어깨에 기댄 경비 |
-| ![보물상자 마을 액세서리 · 비취 목걸이를 꺼낸 상인](Images/Npcs/Concepts/TreasureChest_3.jpg)<br>**액세서리** · 비취 목걸이를 꺼낸 상인 | ![보물상자 마을 갑옷 · 금고지기 잠금갑을 든 갑주장이](Images/Npcs/Concepts/TreasureChest_4.jpg)<br>**갑옷** · 금고지기 잠금갑을 든 갑주장이 | ![보물상자 마을 사건 연출 · 금화를 축복하는 노사제](Images/Npcs/Concepts/TreasureChest_5.jpg)<br>**사건 연출** · 금화를 축복하는 노사제 |
+| ![보물상자 마을 액세서리 · 비취 목걸이를 보물함에 진열한 상인](Images/Npcs/Concepts/TreasureChest_3.jpg)<br>**액세서리** · 비취 목걸이를 보물함에 진열한 상인 | ![보물상자 마을 갑옷 · 금고지기 잠금갑을 든 갑주장이](Images/Npcs/Concepts/TreasureChest_4.jpg)<br>**갑옷** · 금고지기 잠금갑을 든 갑주장이 | ![보물상자 마을 사건 연출 · 금화를 축복하는 노사제](Images/Npcs/Concepts/TreasureChest_5.jpg)<br>**사건 연출** · 금화를 축복하는 노사제 |
 | ![보물상자 마을 장갑 · 세 겹 자물쇠 장갑의 열쇠공](Images/Npcs/Concepts/TreasureChest_6.jpg)<br>**장갑** · 세 겹 자물쇠 장갑의 열쇠공 | ![보물상자 마을 신발 · 비밀 주머니를 연 장화공](Images/Npcs/Concepts/TreasureChest_7.jpg)<br>**신발** · 비밀 주머니를 연 장화공 | ![보물상자 마을 여관 · 보물함 열쇠를 든 주인](Images/Npcs/Concepts/TreasureChest_8.jpg)<br>**여관** · 보물함 열쇠를 든 주인 |
 
 ## 투기장
@@ -441,8 +443,8 @@
 | | | |
 |:---:|:---:|:---:|
 | ![서커스와 야시장 퀘스트 · 별빛 연미복의 서커스 단장](Images/Npcs/Concepts/Circus_0.jpg)<br>**퀘스트** · 별빛 연미복의 서커스 단장 | ![서커스와 야시장 무기 · 지휘검을 세운 차력사](Images/Npcs/Concepts/Circus_1.jpg)<br>**무기** · 지휘검을 세운 차력사 | ![서커스와 야시장 투구 · 사자 투구를 든 조련사](Images/Npcs/Concepts/Circus_2.jpg)<br>**투구** · 사자 투구를 든 조련사 |
-| ![서커스와 야시장 액세서리 · 목마 귀걸이를 든 무희](Images/Npcs/Concepts/Circus_3.jpg)<br>**액세서리** · 목마 귀걸이를 든 무희 | ![서커스와 야시장 갑옷 · 마름모 흉갑을 든 드워프](Images/Npcs/Concepts/Circus_4.jpg)<br>**갑옷** · 마름모 흉갑을 든 드워프 | ![서커스와 야시장 사건 · 홀짝 주사위를 던지는 광대](Images/Npcs/Concepts/Circus_5.jpg)<br>**사건** · 홀짝 주사위를 던지는 광대 |
-| ![서커스와 야시장 장갑 · 장갑에서 꽃을 꺼내는 마술사](Images/Npcs/Concepts/Circus_6.jpg)<br>**장갑** · 장갑에서 꽃을 꺼내는 마술사 | ![서커스와 야시장 신발 · 줄타기 구두를 든 곡예사](Images/Npcs/Concepts/Circus_7.jpg)<br>**신발** · 줄타기 구두를 든 곡예사 | ![서커스와 야시장 여관 · 별 등불을 든 주인](Images/Npcs/Concepts/Circus_8.jpg)<br>**여관** · 별 등불을 든 주인 |
+| ![서커스와 야시장 액세서리 · 목마 귀걸이를 단 무희](Images/Npcs/Concepts/Circus_3.jpg)<br>**액세서리** · 목마 귀걸이를 단 무희 | ![서커스와 야시장 갑옷 · 마름모 흉갑을 든 드워프](Images/Npcs/Concepts/Circus_4.jpg)<br>**갑옷** · 마름모 흉갑을 든 드워프 | ![서커스와 야시장 사건 · 홀짝 주사위를 던지는 광대](Images/Npcs/Concepts/Circus_5.jpg)<br>**사건** · 홀짝 주사위를 던지는 광대 |
+| ![서커스와 야시장 장갑 · 장갑에서 꽃을 꺼내는 마술사](Images/Npcs/Concepts/Circus_6.jpg)<br>**장갑** · 장갑에서 꽃을 꺼내는 마술사 | ![서커스와 야시장 신발 · 쟁반에 줄타기 구두를 올린 곡예사](Images/Npcs/Concepts/Circus_7.jpg)<br>**신발** · 쟁반에 줄타기 구두를 올린 곡예사 | ![서커스와 야시장 여관 · 별 등불을 든 주인](Images/Npcs/Concepts/Circus_8.jpg)<br>**여관** · 별 등불을 든 주인 |
 
 ## 신성 마을
 
@@ -452,9 +454,9 @@
 
 | | | |
 |:---:|:---:|:---:|
-| ![신성 마을 퀘스트 · 순례 의뢰서를 건네는 수도자](Images/Npcs/Concepts/Sanctuary_0.jpg)<br>**퀘스트** · 순례 의뢰서를 건네는 수도자 | ![신성 마을 무기 · 순례자의 촛대를 든 성기사](Images/Npcs/Concepts/Sanctuary_1.jpg)<br>**무기** · 순례자의 촛대를 든 성기사 | ![신성 마을 투구 · 금테가 돋보이는 상아색 투구를 든 장인](Images/Npcs/Concepts/Sanctuary_2.jpg)<br>**투구** · 금테가 돋보이는 상아색 투구를 든 장인 |
-| ![신성 마을 액세서리 · 유리 목걸이를 비추는 세공사](Images/Npcs/Concepts/Sanctuary_3.jpg)<br>**액세서리** · 유리 목걸이를 비추는 세공사 | ![신성 마을 갑옷 · 정화의 예복을 펼친 의장관](Images/Npcs/Concepts/Sanctuary_4.jpg)<br>**갑옷** · 정화의 예복을 펼친 의장관 | ![신성 마을 사건 · 치유를 가르치는 사제](Images/Npcs/Concepts/Sanctuary_5.jpg)<br>**사건** · 치유를 가르치는 사제 |
-| ![신성 마을 장갑 · 백합 장갑을 든 수녀](Images/Npcs/Concepts/Sanctuary_6.jpg)<br>**장갑** · 백합 장갑을 든 수녀 | ![신성 마을 신발 · 흰 순례화를 든 순례자](Images/Npcs/Concepts/Sanctuary_7.jpg)<br>**신발** · 흰 순례화를 든 순례자 | ![신성 마을 여관 · 더운물을 권하는 주인](Images/Npcs/Concepts/Sanctuary_8.jpg)<br>**여관** · 더운물을 권하는 주인 |
+| ![신성 마을 퀘스트 · 순례 의뢰서를 건네는 수도자](Images/Npcs/Concepts/Sanctuary_0.jpg)<br>**퀘스트** · 순례 의뢰서를 건네는 수도자 | ![신성 마을 무기 · 순례자의 촛대를 든 성기사](Images/Npcs/Concepts/Sanctuary_1.jpg)<br>**무기** · 순례자의 촛대를 든 성기사 | ![신성 마을 투구 · 금테를 두른 상아색 투구를 든 장인](Images/Npcs/Concepts/Sanctuary_2.jpg)<br>**투구** · 금테를 두른 상아색 투구를 든 장인 |
+| ![신성 마을 액세서리 · 유리 목걸이를 진열판에 건 세공사](Images/Npcs/Concepts/Sanctuary_3.jpg)<br>**액세서리** · 유리 목걸이를 진열판에 건 세공사 | ![신성 마을 갑옷 · 정화의 예복을 펼친 의장관](Images/Npcs/Concepts/Sanctuary_4.jpg)<br>**갑옷** · 정화의 예복을 펼친 의장관 | ![신성 마을 사건 · 치유를 가르치는 사제](Images/Npcs/Concepts/Sanctuary_5.jpg)<br>**사건** · 치유를 가르치는 사제 |
+| ![신성 마을 장갑 · 백합 장갑을 낀 수녀](Images/Npcs/Concepts/Sanctuary_6.jpg)<br>**장갑** · 백합 장갑을 낀 수녀 | ![신성 마을 신발 · 흰 순례화를 든 순례자](Images/Npcs/Concepts/Sanctuary_7.jpg)<br>**신발** · 흰 순례화를 든 순례자 | ![신성 마을 여관 · 더운물을 권하는 주인](Images/Npcs/Concepts/Sanctuary_8.jpg)<br>**여관** · 더운물을 권하는 주인 |
 
 ## 마탑
 
@@ -465,8 +467,8 @@
 | | | |
 |:---:|:---:|:---:|
 | ![마탑 퀘스트 · 의뢰 두루마리를 펼친 서고지기](Images/Npcs/Concepts/MageTower_0.jpg)<br>**퀘스트** · 의뢰 두루마리를 펼친 서고지기 | ![마탑 무기 · 별자리 활을 든 활장이](Images/Npcs/Concepts/MageTower_1.jpg)<br>**무기** · 별자리 활을 든 활장이 | ![마탑 투구 · 관모에 금실로 별자리를 수놓는 세공사](Images/Npcs/Concepts/MageTower_2.jpg)<br>**투구** · 관모에 금실로 별자리를 수놓는 세공사 |
-| ![마탑 액세서리 · 천구의 목걸이를 돌리는 마법사](Images/Npcs/Concepts/MageTower_3.jpg)<br>**액세서리** · 천구의 목걸이를 돌리는 마법사 | ![마탑 갑옷 · 달의 문 예복을 펼친 재단사](Images/Npcs/Concepts/MageTower_4.jpg)<br>**갑옷** · 달의 문 예복을 펼친 재단사 | ![마탑 사건 연출 · 천구를 다루는 대마법사](Images/Npcs/Concepts/MageTower_5.jpg)<br>**사건 연출** · 천구를 다루는 대마법사 |
-| ![마탑 장갑 · 마법진 장갑을 든 청년](Images/Npcs/Concepts/MageTower_6.jpg)<br>**장갑** · 마법진 장갑을 든 청년 | ![마탑 신발 · 초승달 굽 장화를 든 자객](Images/Npcs/Concepts/MageTower_7.jpg)<br>**신발** · 초승달 굽 장화를 든 자객 | ![마탑 여관 · 책갈피 열쇠를 든 주인](Images/Npcs/Concepts/MageTower_8.jpg)<br>**여관** · 책갈피 열쇠를 든 주인 |
+| ![마탑 액세서리 · 천구의 목걸이를 받침대에 올린 마법사](Images/Npcs/Concepts/MageTower_3.jpg)<br>**액세서리** · 천구의 목걸이를 받침대에 올린 마법사 | ![마탑 갑옷 · 달의 문 예복을 펼친 재단사](Images/Npcs/Concepts/MageTower_4.jpg)<br>**갑옷** · 달의 문 예복을 펼친 재단사 | ![마탑 사건 연출 · 천구를 다루는 대마법사](Images/Npcs/Concepts/MageTower_5.jpg)<br>**사건 연출** · 천구를 다루는 대마법사 |
+| ![마탑 장갑 · 마법진 장갑을 낀 청년](Images/Npcs/Concepts/MageTower_6.jpg)<br>**장갑** · 마법진 장갑을 낀 청년 | ![마탑 신발 · 초승달 굽 장화를 든 자객](Images/Npcs/Concepts/MageTower_7.jpg)<br>**신발** · 초승달 굽 장화를 든 자객 | ![마탑 여관 · 책갈피 열쇠를 든 주인](Images/Npcs/Concepts/MageTower_8.jpg)<br>**여관** · 책갈피 열쇠를 든 주인 |
 
 ## 네온 시티
 
@@ -477,7 +479,7 @@
 | | | |
 |:---:|:---:|:---:|
 | ![네온 시티 퀘스트 · 손목 단말을 켠 전령](Images/Npcs/Concepts/Cyberpunk_0.jpg)<br>**퀘스트** · 손목 단말을 켠 전령 | ![네온 시티 무기 · 네온 저격총을 든 로봇](Images/Npcs/Concepts/Cyberpunk_1.jpg)<br>**무기** · 네온 저격총을 든 로봇 | ![네온 시티 투구 · 이중 필터 방독면을 든 정비사](Images/Npcs/Concepts/Cyberpunk_2.jpg)<br>**투구** · 이중 필터 방독면을 든 정비사 |
-| ![네온 시티 액세서리 · 번개 귀걸이를 든 청년](Images/Npcs/Concepts/Cyberpunk_3.jpg)<br>**액세서리** · 번개 귀걸이를 든 청년 | ![네온 시티 갑옷 · 합금 흉갑을 든 기계 경비](Images/Npcs/Concepts/Cyberpunk_4.jpg)<br>**갑옷** · 합금 흉갑을 든 기계 경비 | ![네온 시티 사건 · 조종기를 내미는 로봇 상인](Images/Npcs/Concepts/Cyberpunk_5.jpg)<br>**사건** · 조종기를 내미는 로봇 상인 |
+| ![네온 시티 액세서리 · 번개 귀걸이를 단 청년](Images/Npcs/Concepts/Cyberpunk_3.jpg)<br>**액세서리** · 번개 귀걸이를 단 청년 | ![네온 시티 갑옷 · 합금 흉갑을 든 기계 경비](Images/Npcs/Concepts/Cyberpunk_4.jpg)<br>**갑옷** · 합금 흉갑을 든 기계 경비 | ![네온 시티 사건 · 조종기를 내미는 로봇 상인](Images/Npcs/Concepts/Cyberpunk_5.jpg)<br>**사건** · 조종기를 내미는 로봇 상인 |
 | ![네온 시티 장갑 · 회로 장갑을 시험하는 기술자](Images/Npcs/Concepts/Cyberpunk_6.jpg)<br>**장갑** · 회로 장갑을 시험하는 기술자 | ![네온 시티 신발 · 자기부상 운동화를 든 정찰원](Images/Npcs/Concepts/Cyberpunk_7.jpg)<br>**신발** · 자기부상 운동화를 든 정찰원 | ![네온 시티 여관 · 객실 카드키를 든 주인](Images/Npcs/Concepts/Cyberpunk_8.jpg)<br>**여관** · 객실 카드키를 든 주인 |
 
 ## 백야 정거장
@@ -499,7 +501,7 @@
 | | | |
 |:---:|:---:|:---:|
 | ![오크 망치병 · 가벼운 차림에 커다란 돌망치](Images/Npcs/Concepts/Encounter_0.jpg)<br>**오크 망치병**<br>가벼운 차림에 커다란 돌망치 | ![붉은 도끼 오크 · 몸을 가리는 중갑과 넓은 도끼날](Images/Npcs/Concepts/Encounter_1.jpg)<br>**붉은 도끼 오크**<br>몸을 가리는 중갑과 넓은 도끼날 | ![냉기 교수 · 서리빛 옷깃과 손끝의 고드름](Images/Npcs/Concepts/Encounter_2.jpg)<br>**냉기 교수**<br>서리빛 옷깃과 손끝의 고드름 |
-| ![번개 교수 · 솟은 머리카락과 손바닥의 번개](Images/Npcs/Concepts/Encounter_3.jpg)<br>**번개 교수**<br>솟은 머리카락과 손바닥의 번개 | ![기억을 잃은 기사 · 문장 없는 갑옷과 부러진 검](Images/Npcs/Concepts/Encounter_4.jpg)<br>**기억을 잃은 기사**<br>문장 없는 갑옷과 부러진 검 | ![거지의 동전 · 두건 아래 눈빛과 동전 한 닢](Images/Npcs/Concepts/Encounter_5.jpg)<br>**거지의 동전**<br>두건 아래 눈빛과 동전 한 닢 |
+| ![번개 교수 · 솟은 머리카락과 주먹 위의 번개](Images/Npcs/Concepts/Encounter_3.jpg)<br>**번개 교수**<br>솟은 머리카락과 주먹 위의 번개 | ![기억을 잃은 기사 · 문장 없는 갑옷과 부러진 검](Images/Npcs/Concepts/Encounter_4.jpg)<br>**기억을 잃은 기사**<br>문장 없는 갑옷과 부러진 검 | ![거지의 동전 · 두건 아래 눈빛과 동전 한 닢](Images/Npcs/Concepts/Encounter_5.jpg)<br>**거지의 동전**<br>두건 아래 눈빛과 동전 한 닢 |
 | ![할아버지의 마지막 씨앗 · 거친 손바닥에 놓인 씨앗](Images/Npcs/Concepts/Encounter_6.jpg)<br>**할아버지의 마지막 씨앗**<br>거친 손바닥에 놓인 씨앗 | ![정체불명의 알을 파는 상인 · 품에 안은 금빛 반점의 알](Images/Npcs/Concepts/Encounter_7.jpg)<br>**정체불명의 알을 파는 상인**<br>품에 안은 금빛 반점의 알 | ![도망친 노예 · 망토에 가린 끊어진 족쇄](Images/Npcs/Concepts/Encounter_8.jpg)<br>**도망친 노예**<br>망토에 가린 끊어진 족쇄 |
 
 ## 보류 마을
@@ -541,7 +543,7 @@
 | | | |
 |:---:|:---:|:---:|
 | ![해저 왕국 퀘스트 · 삼지창 석판을 든 전령](Images/Npcs/Concepts/Atlantis_0.jpg)<br>**퀘스트** · 삼지창 석판을 든 전령 | ![해저 왕국 무기 · 왕의 삼지창을 든 대장장이](Images/Npcs/Concepts/Atlantis_1.jpg)<br>**무기** · 왕의 삼지창을 든 대장장이 | ![해저 왕국 투구 · 산호 왕관을 든 장인](Images/Npcs/Concepts/Atlantis_2.jpg)<br>**투구** · 산호 왕관을 든 장인 |
-| ![해저 왕국 액세서리 · 소라 목걸이를 든 청년](Images/Npcs/Concepts/Atlantis_3.jpg)<br>**액세서리** · 소라 목걸이를 든 청년 | ![해저 왕국 갑옷 · 자개 흉갑을 든 경비](Images/Npcs/Concepts/Atlantis_4.jpg)<br>**갑옷** · 자개 흉갑을 든 경비 | ![해저 왕국 사건 연출 · 진주 조개를 여는 봉인술사](Images/Npcs/Concepts/Atlantis_5.jpg)<br>**사건 연출** · 진주 조개를 여는 봉인술사 |
+| ![해저 왕국 액세서리 · 소라 목걸이를 건 청년](Images/Npcs/Concepts/Atlantis_3.jpg)<br>**액세서리** · 소라 목걸이를 건 청년 | ![해저 왕국 갑옷 · 자개 흉갑을 든 경비](Images/Npcs/Concepts/Atlantis_4.jpg)<br>**갑옷** · 자개 흉갑을 든 경비 | ![해저 왕국 사건 연출 · 진주 조개를 여는 봉인술사](Images/Npcs/Concepts/Atlantis_5.jpg)<br>**사건 연출** · 진주 조개를 여는 봉인술사 |
 | ![해저 왕국 장갑 · 물결무늬 장갑을 든 직조공](Images/Npcs/Concepts/Atlantis_6.jpg)<br>**장갑** · 물결무늬 장갑을 든 직조공 | ![해저 왕국 신발 · 지느러미 장화를 든 장인](Images/Npcs/Concepts/Atlantis_7.jpg)<br>**신발** · 지느러미 장화를 든 장인 | ![해저 왕국 여관 · 소라 등불을 든 주인](Images/Npcs/Concepts/Atlantis_8.jpg)<br>**여관** · 소라 등불을 든 주인 |
 
 ## 무법자 마을
@@ -554,7 +556,7 @@
 |:---:|:---:|:---:|
 | ![무법자 마을 퀘스트 · 노선도를 펼친 역장](Images/Npcs/Concepts/Outlaw_0.jpg)<br>**퀘스트** · 노선도를 펼친 역장 | ![무법자 마을 무기 · 긴 총신의 권총을 든 총포상](Images/Npcs/Concepts/Outlaw_1.jpg)<br>**무기** · 긴 총신의 권총을 든 총포상 | ![무법자 마을 투구 · 가죽띠 모자를 든 모자장이](Images/Npcs/Concepts/Outlaw_2.jpg)<br>**투구** · 가죽띠 모자를 든 모자장이 |
 | ![무법자 마을 액세서리 · 보안관 배지를 닦는 세공사](Images/Npcs/Concepts/Outlaw_3.jpg)<br>**액세서리** · 보안관 배지를 닦는 세공사 | ![무법자 마을 갑옷 · 가죽 조끼를 든 퇴역 기병](Images/Npcs/Concepts/Outlaw_4.jpg)<br>**갑옷** · 가죽 조끼를 든 퇴역 기병 | ![무법자 마을 사건 연출 · 수배서를 펼친 결투 중개인](Images/Npcs/Concepts/Outlaw_5.jpg)<br>**사건 연출** · 수배서를 펼친 결투 중개인 |
-| ![무법자 마을 장갑 · 가죽 장갑을 조이는 마부](Images/Npcs/Concepts/Outlaw_6.jpg)<br>**장갑** · 가죽 장갑을 조이는 마부 | ![무법자 마을 신발 · 박차를 돌리는 구두장이](Images/Npcs/Concepts/Outlaw_7.jpg)<br>**신발** · 박차를 돌리는 구두장이 | ![무법자 마을 여관 · 놋쇠 열쇠를 든 주인](Images/Npcs/Concepts/Outlaw_8.jpg)<br>**여관** · 놋쇠 열쇠를 든 주인 |
+| ![무법자 마을 장갑 · 술 달린 가죽 장갑을 낀 마부](Images/Npcs/Concepts/Outlaw_6.jpg)<br>**장갑** · 술 달린 가죽 장갑을 낀 마부 | ![무법자 마을 신발 · 박차를 돌리는 구두장이](Images/Npcs/Concepts/Outlaw_7.jpg)<br>**신발** · 박차를 돌리는 구두장이 | ![무법자 마을 여관 · 놋쇠 열쇠를 든 주인](Images/Npcs/Concepts/Outlaw_8.jpg)<br>**여관** · 놋쇠 열쇠를 든 주인 |
 
 ## 디젤펑크 도시
 
@@ -566,7 +568,7 @@
 |:---:|:---:|:---:|
 | ![디젤펑크 도시 퀘스트 · 전차 노선표를 든 작업반장](Images/Npcs/Concepts/Steam_0.jpg)<br>**퀘스트** · 전차 노선표를 든 작업반장 | ![디젤펑크 도시 무기 · 리벳 망치를 멘 정비공](Images/Npcs/Concepts/Steam_1.jpg)<br>**무기** · 리벳 망치를 멘 정비공 | ![디젤펑크 도시 투구 · 유리 눈 방독면을 든 기사](Images/Npcs/Concepts/Steam_2.jpg)<br>**투구** · 유리 눈 방독면을 든 기사 |
 | ![디젤펑크 도시 액세서리 · 압력계 시계를 연 노장](Images/Npcs/Concepts/Steam_3.jpg)<br>**액세서리** · 압력계 시계를 연 노장 | ![디젤펑크 도시 갑옷 · 리벳 철갑을 든 용접공](Images/Npcs/Concepts/Steam_4.jpg)<br>**갑옷** · 리벳 철갑을 든 용접공 | ![디젤펑크 도시 사건 연출 · 달군 부품을 집은 불법 개조공](Images/Npcs/Concepts/Steam_5.jpg)<br>**사건 연출** · 달군 부품을 집은 불법 개조공 |
-| ![디젤펑크 도시 장갑 · 과열 건틀릿을 든 기술자](Images/Npcs/Concepts/Steam_6.jpg)<br>**장갑** · 과열 건틀릿을 든 기술자 | ![디젤펑크 도시 신발 · 강철코 장화를 든 철도공](Images/Npcs/Concepts/Steam_7.jpg)<br>**신발** · 강철코 장화를 든 철도공 | ![디젤펑크 도시 여관 · 피스톤 열쇠를 든 모텔 주인](Images/Npcs/Concepts/Steam_8.jpg)<br>**여관** · 피스톤 열쇠를 든 모텔 주인 |
+| ![디젤펑크 도시 장갑 · 과열 건틀릿을 장착한 기술자](Images/Npcs/Concepts/Steam_6.jpg)<br>**장갑** · 과열 건틀릿을 장착한 기술자 | ![디젤펑크 도시 신발 · 강철코 장화를 든 철도공](Images/Npcs/Concepts/Steam_7.jpg)<br>**신발** · 강철코 장화를 든 철도공 | ![디젤펑크 도시 여관 · 피스톤 열쇠를 든 모텔 주인](Images/Npcs/Concepts/Steam_8.jpg)<br>**여관** · 피스톤 열쇠를 든 모텔 주인 |
 
 ## 고양이 마을
 
