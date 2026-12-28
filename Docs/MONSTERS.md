@@ -1,9 +1,9 @@
 # 몬스터 목록
 
-출전 몬스터 235종을 크기별로 나누고 출전 제외 13종을 끝에 모은다. 편성 규칙은 [GAME](GAME.md#1-run)을 따른다.
+현재 개발용 프로토타입의 초상화와 수치다. 교체할 외형은 [몬스터 컨셉아트](MONSTER_CONCEPTS.md), 실제 퀘스트 편성은 [마을별 스쿼드](TOWNS.md#스쿼드)를 따른다.
 
 - 칸마다 이름, 기본 공격(마법이 있으면 뒤에 표시), 기본 HP·속도, 등장 구간 순으로 적는다. 같은 크기 안에서는 키가 작은 순이다.
-- 등장 구간은 [구간 배율](../DataCatalogs/MONSTER_QUEST_WEIGHTS.csv)이 0보다 큰 구간이다. 실제 추첨에는 구간의 지역·역할 조건과 마을 배율도 적용된다.
+- 등장 구간은 [구간 배율](../DataCatalogs/MONSTER_QUEST_WEIGHTS.csv)이 0보다 큰 구간이다. 출전 후보 235종 중 활성 마을의 [추첨 가능한 편성](../DataCatalogs/TOWN_SQUADS.csv)에 포함된 종은 205종이다.
 - 원본 수치는 [능력치](../DataCatalogs/MONSTER_STATS.csv)와 [출현 가중치](../DataCatalogs/MONSTER_SPAWN_PROBABILITIES.csv)다.
 - 크기는 게임 안 기본 자세의 키와 몸길이(꼬리 포함)로 정한다. 똬리를 트는 늪지 독사만 예외로 소형이다. 전투 규칙에는 쓰지 않는다.
 
