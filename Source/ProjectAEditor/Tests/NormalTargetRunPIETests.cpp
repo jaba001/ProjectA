@@ -2,23 +2,19 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "AbilitySystemComponent.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
-#include "Blueprint/WidgetTree.h"
 #include "Combat/CombatManager.h"
 #include "Combat/Round/CombatRoundCoordinator.h"
 #include "Components/Button.h"
+#include "Components/MeshComponent.h"
 #include "Components/PanelWidget.h"
-#include "Components/TextBlock.h"
 #include "Controller/GameplayPlayerController.h"
 #include "Controller/MainMenuPlayerController.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
-#include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Dom/JsonObject.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
-#include "Game/GameState/GameplayGameState.h"
 #include "Game/Run/RunCheckpointStorage.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunEquipmentCatalog.h"
@@ -26,9 +22,9 @@
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "Game/Run/RunTownLayout.h"
+#include "Game/Run/RunTownShops.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "GameplayEffect.h"
-#include "GameplayEffectExtension.h"
 #include "GAS/Attribute/AS_Unit.h"
 #include "GAS/CombatGameplayTags.h"
 #include "GAS/Effect/GE_Damage.h"
@@ -48,13 +44,11 @@
 #include "Tests/AutomationEditorCommon.h"
 #include "RunEncounterPIEHelpers.h"
 #include "TodoReviewWindowPlacement.h"
-#include "TodoReviewGameplayPresentation.h"
-#include "UI/Combat/CombatRoundPlanningWidget.h"
-#include "UI/Gameplay/GameplayActionButton.h"
 #include "UI/Gameplay/CharacterInventoryPanel.h"
 #include "UI/Gameplay/InventoryItemMenu.h"
 #include "UI/Gameplay/InventoryWidget.h"
 #include "UI/Gameplay/RunEncounterWidget.h"
+#include "UI/Gameplay/RunMapWidget.h"
 #include "UI/MainMenu/CharacterCreationWidget.h"
 #include "UI/MainMenu/GameModeSelectionWidget.h"
 #include "UI/MainMenu/MainMenuScreenWidget.h"
@@ -82,7 +76,6 @@ namespace NormalTargetRunReview
 
         virtual ~FReview() override
         {
-            UnbindConsumable();
             ReleaseViewport();
         }
 
@@ -202,16 +195,18 @@ namespace NormalTargetRunReview
                 Event(Run, TEXT("normal_party_created"));
             }
             ACombatRoundCoordinator* Round = Controller->GetRoundCoordinator();
-            if (Stage == 7 && bResumingConsumableBoundary)
+            if (Stage == 7 && bResumingCombat)
             {
-                if (Run->GetPhase() != ERunPhase::Combat || !Round || Round->GetView().Phase != ECombatRoundPhase::Planning || Controller->IsRoundRequestPending() || !Controller->IsRoundInputEnabled()) return false;
-                if (!Check(ConsumableRestartSave.IsValid() && SameSavedBoundary(*ConsumableRestartSave.Get(), Run) && FCombatCheckpointData::StaticStruct()->CompareScriptStruct(&ConsumableRestartSave->CombatCheckpoint, &Run->GetCombatCheckpoint(), 0), TEXT("Actual post-consumable menu Continue preserves the saved party HP, stock, progress and complete planning checkpoint."))) return End();
-                if (!Check(Round->GetView().CombatId.IsValid() && Round->GetView().CombatId != ConsumableRestartCombatId, TEXT("Post-consumable Continue creates a new live combat session without reusing its old command identity.")) || !VerifyLivePlanningBoundary(ConsumableRestartSave->CombatCheckpoint, Round)) return End();
-                if (!Capture(World, TEXT("AfterConsumableActualContinue"))) return End();
-                bConsumableRestartVerified = true;
-                bResumingConsumableBoundary = false;
-                Event(Run, TEXT("actual_post_consumable_menu_continue_verified"), FString::Printf(TEXT("attempt=%s revision=%lld round=%d"), *Run->GetCombatCheckpoint().AttemptId.ToString(), Run->GetCombatCheckpoint().Revision, Run->GetCombatCheckpoint().RoundNumber));
-                ConsumableRestartSave.Reset();
+                if (Run->GetPhase() != ERunPhase::Combat || !Round || Round->GetView().Units.IsEmpty() || Round->GetView().Phase != ECombatRoundPhase::Planning) return false;
+                const bool bRestored = CombatRestartSave.IsValid()
+                    && SameSavedBoundary(*CombatRestartSave.Get(), Run)
+                    && FCombatCheckpointData::StaticStruct()->CompareScriptStruct(&CombatRestartSave->CombatCheckpoint, &Run->GetCombatCheckpoint(), 0);
+                if (!Check(bRestored, TEXT("Continue during an auto battle restores the saved party, progress and opening checkpoint."))) return End();
+                if (!Check(Round->GetView().CombatId.IsValid() && Round->GetView().CombatId != RestartCombatId, TEXT("The resumed battle is a new live combat session.")) || !VerifyLivePlanningBoundary(CombatRestartSave->CombatCheckpoint, Round)) return End();
+                bCombatRestartVerified = true;
+                bResumingCombat = false;
+                CombatRestartSave.Reset();
+                Event(Run, TEXT("combat_menu_continue_verified"));
                 Stage = 4;
                 LastProgress = Now;
             }
@@ -234,8 +229,6 @@ namespace NormalTargetRunReview
             }
             const bool bStable = Run->GetPhase() != ERunPhase::Preparing && (Run->GetPhase() != ERunPhase::Combat || (Round && Round->GetView().Phase == ECombatRoundPhase::Planning && !Controller->IsRoundRequestPending()));
             if (bStable && !VerifySavedBoundary(Run, Signature)) return End();
-            if (bObserveConsumableResolving && !ObserveConsumableBoundary(Run, Round)) return bPassed ? false : End();
-            if (ConsumableUIUses > 0 && !bConsumableRestartRequested && bStable && Run->GetPhase() == ERunPhase::Combat && Round && Controller->IsRoundInputEnabled() && FindLivingDirectUnit(Run, Round->GetView())) return RestartAfterConsumable(Run, Round);
             int32 ReviewCombatLimit = 0;
             FParse::Value(FCommandLine::Get(), TEXT("ProjectAReviewCombatLimit="), ReviewCombatLimit);
             if (ReviewCombatLimit > 0 && ReviewCombatLimit <= 20 && bRestartVerified
@@ -255,28 +248,40 @@ namespace NormalTargetRunReview
                     return false;
                 }
                 if (Now - TerminalStarted < 0.75) return false;
+                const FRunTargetState& Target = Run->GetTargetRunState();
+                const int32 Completed = Run->GetCompletedNodes().Num();
                 const bool bComplete = Run->GetPhase() == ERunPhase::Complete;
-                if (!Check(bComplete ? Run->GetCompletedNodes().Num() == Run->GetNodes().Num() && Run->GetTargetRunState().CompletedEncounterChoices.Num() == 60 : Run->GetLastResult() == ECombatResult::Defeat && !Run->CanContinueAfterRewards(), TEXT("The actual terminal Run preserves either full target completion or a final natural defeat."))) return End();
-                Outcome = bComplete ? TEXT("Completed80Stages") : TEXT("ObservedNaturalDefeat");
+                const bool bWon = Completed == Run->GetNodes().Num()
+                    && Target.CompletedEncounterChoices.Num() == Completed
+                    && Target.GetPvpWins(Completed) == FRunTargetState::PvpWinGoal;
+                const bool bLost = Run->GetLastResult() == ECombatResult::Defeat
+                    && !Target.CanRevive()
+                    && !Run->CanContinueAfterRewards();
+                if (!Check(bComplete ? bWon : bLost, TEXT("The Run ends either with ten PvP wins or with its last life lost."))) return End();
+                Outcome = bComplete ? TEXT("CompletedRun") : TEXT("ObservedNaturalDefeat");
                 Event(Run, Outcome);
                 if (!Capture(World, Outcome)) return End();
                 bTerminalObserved = true;
-                if (!bComplete) Test->AddWarning(TEXT("The unchanged normal party lost through actual combat. This successful outcome observation is not an eighty-stage completion or a balance-quality approval."));
+                if (!bComplete) Test->AddInfo(TEXT("The party lost its last life in actual combat. This observes a natural outcome and does not approve balance."));
                 return End();
             }
-            if (Run->GetPhase() == ERunPhase::EncounterChoice) return SelectEncounter(Run);
+            if (Run->GetPhase() == ERunPhase::EncounterChoice) return VisitTown(Run);
             if (Run->GetPhase() == ERunPhase::Shop) return VisitShop(Run);
             if (Run->GetPhase() == ERunPhase::Map)
             {
+                if (!ScreenSettled(Screen<URunMapWidget>(World), TEXT("Map"), Run)) return false;
                 const FRunNodeDefinition* Next = Run->GetNodes().FindByPredicate([Run](const FRunNodeDefinition& Node) { return Run->CanStartNode(Node.NodeId); });
                 if (!Check(Next != nullptr, TEXT("An unfinished normal route exposes an eligible authored next combat."))) return End();
+                const int32 CombatIndex = Run->GetCompletedNodes().Num();
+                const bool bPvp = CombatIndex % 2 != 0;
+                if (bPvp && !Check(Run->GetTargetRunState().FindPvpOpponent(CombatIndex) != nullptr, TEXT("Departing for a Snapshot battle matches its opponent."))) return End();
+                if (CombatIndex < 2 && !Capture(World, bPvp ? TEXT("SnapshotPreview") : TEXT("QuestBoard"))) return End();
                 Event(Run, TEXT("request_start_node"), Next->NodeId.ToString());
-                const FGameplayTag Difficulty = Run->GetTargetRunState().PveDifficulty.SchemaVersion == 1 && Run->GetCompletedNodes().Num() % 2 == 0 ? RunPveDifficulty::GetMediumTag() : FGameplayTag();
-                Controller->RequestStartNode(Next->NodeId, Difficulty);
-                return false;
+                Controller->RequestStartNode(Next->NodeId, bPvp ? FGameplayTag() : RunPveDifficulty::GetMediumTag());
+                return Check(Run->GetPhase() == ERunPhase::Preparing || Run->GetPhase() == ERunPhase::Combat, TEXT("The chosen battle starts preparing.")) ? false : End();
             }
             if (Run->GetPhase() == ERunPhase::Result) return ClaimAndContinue(Run);
-            if (Run->GetPhase() == ERunPhase::Combat && Round && Round->GetView().Phase == ECombatRoundPhase::Planning) return PlanRound(Run, Round);
+            if (Run->GetPhase() == ERunPhase::Combat && Round && !Round->GetView().Units.IsEmpty()) return ObserveCombat(World, Run, Round);
             return false;
         }
 
@@ -357,20 +362,6 @@ namespace NormalTargetRunReview
         const FRunPartyMember* DirectMember(URunStateSubsystem* Run) const
         {
             return Run->GetPartyMembers().FindByPredicate([](const FRunPartyMember& Member) { return Member.bCreated && Member.bPlayerControlled; });
-        }
-
-        // Spectator slot zero never grants control over a companion with the same zero owner slot.
-        // 관전자 슬롯 0은 소유 슬롯이 같은 0인 동료의 조작 권한을 부여하지 않습니다.
-        const FCombatRoundUnitView* FindLivingDirectUnit(URunStateSubsystem* Run, const FCombatRoundView& View) const
-        {
-            const FRunPartyMember* Member = DirectMember(Run);
-            ACombatManager* Manager = Controller.IsValid() ? Controller->GetCombatManager() : nullptr;
-            const int32 ParticipantSlot = Controller.IsValid() ? Controller->GetRoundParticipantSlot() : 0;
-            if (!Member || !Manager || ParticipantSlot <= 0) return nullptr;
-            return View.Units.FindByPredicate([Member, Manager, ParticipantSlot](const FCombatRoundUnitView& Entry)
-            {
-                return !Entry.bEnemy && Entry.OwnerSlot == ParticipantSlot && Entry.Unit && Entry.Unit->IsUnitAlive() && Manager->GetCharacterId(Entry.Unit) == Member->CharacterId;
-            });
         }
 
         // Route Slate drag and drop through the live row widgets without moving the desktop pointer.
@@ -533,29 +524,81 @@ namespace NormalTargetRunReview
             return End();
         }
 
-        bool SelectEncounter(URunStateSubsystem* Run)
+        // Give a newly shown screen a moment to paint before capturing or using it.
+        // 새로 표시한 화면은 그려질 시간을 준 뒤 촬영하거나 이용합니다.
+        bool ScreenSettled(UUserWidget* Widget, const TCHAR* Name, URunStateSubsystem* Run)
         {
-            const FRunPartyMember* Member = DirectMember(Run);
-            if (!Check(Member && Run->GetEncounterProgress().Offers.Num() == 3, TEXT("The normal target encounter offers three actual choices for the original party."))) return End();
-            FProfessionDefinition Profession;
-            FText Error;
-            if (!Check(Run->ResolveMemberProfession(*Member, Profession, Error), TEXT("Normal encounter strategy resolves current authored growth values: ") + Error.ToString())) return End();
-            const FRunEncounterOffer* Best = nullptr;
-            int32 BestPriority = MIN_int32;
-            for (const FRunEncounterOffer& Offer : Run->GetEncounterProgress().Offers)
+            if (!RunEncounterPIE::PresentationReady(Controller.Get(), Widget)) return false;
+            const FString Key = FString::Printf(TEXT("%s:%d"), Name, Run->GetCompletedNodes().Num());
+            if (SettledScreen != Key)
             {
-                const FGameplayTag Tag = Offer.GetResolvedTag();
-                const int32 Priority = Member->CurrentHP <= 0.f && Tag.MatchesTag(FRunEncounterOffer::GetRevivalTag()) ? 5 : Member->CurrentHP > 0.f && Member->CurrentHP < Profession.MaxHP && Tag.MatchesTag(FRunEncounterOffer::GetRecoveryTag()) ? 4 : Tag.MatchesTag(FRunEncounterOffer::GetSkillShopTag()) ? 3 : Tag.MatchesTag(FRunEncounterOffer::GetConsumableShopTag()) ? 2 : 1;
-                if (!Best || Priority > BestPriority)
-                {
-                    Best = &Offer;
-                    BestPriority = Priority;
-                }
+                SettledScreen = Key;
+                SettledAt = FPlatformTime::Seconds() + 1.0;
             }
-            if (!Check(Best != nullptr, TEXT("Normal encounter strategy selects only an actual offered tag-classified option."))) return End();
-            Event(Run, TEXT("request_encounter_choice"), Best->EncounterId.ToString());
-            Controller->RequestSelectRunEncounter(Best->EncounterId);
-            return false;
+            return FPlatformTime::Seconds() >= SettledAt;
+        }
+
+        // A tier keeps one town before and after its quest; a new tier moves on. Every arrival after a battle heals the whole party.
+        // 한 구간은 퀘스트 전후에 같은 마을을 쓰고 새 구간은 다른 마을로 갑니다. 전투 뒤 도착할 때마다 전원이 완전히 회복합니다.
+        bool CheckTownArrival(URunStateSubsystem* Run)
+        {
+            const FRunEncounterProgress& Progress = Run->GetEncounterProgress();
+            const int32 Completed = Run->GetCompletedNodes().Num();
+            const int32 Tier = Completed / 2;
+            if (!Check(Progress.IsTownVisit() && Progress.AfterCompletedNodeCount == Completed && Progress.Offers.Num() == RunTownLayout::SlotCount, TEXT("A normal Run stands in a town with every building slot."))) return false;
+            if (!Check(Run->IsPveQuestAvailable() == (Completed % 2 == 0), TEXT("The guild offers a quest only before its battle."))) return false;
+            if (Completed == 0 && !Check(Progress.TownTag == RunTownLayout::GetBasicTownTag(), TEXT("The first town is Golden Wheatfield."))) return false;
+            const FName* Previous = TierTowns.Find(Tier);
+            if (Completed % 2 != 0)
+            {
+                if (!Check(Previous && *Previous == Progress.TownId, TEXT("The party returns to the same town after its quest."))) return false;
+            }
+            else
+            {
+                // Only the extra tiers may repeat a town.
+                // 추가 구간에서만 마을이 다시 나올 수 있습니다.
+                if (Tier < FRunTargetState::PvpWinGoal && !Check(!TierTowns.FindKey(Progress.TownId), TEXT("Each tier visits a new town."))) return false;
+                TierTowns.Add(Tier, Progress.TownId);
+            }
+            for (const FRunPartyMember& Member : Run->GetPartyMembers())
+            {
+                FProfessionDefinition Profession;
+                FText Error;
+                if (Member.bCreated && !Check(Run->ResolveMemberProfession(Member, Profession, Error) && FMath::IsNearlyEqual(Member.CurrentHP, Profession.MaxHP), TEXT("Every character arrives in town at full HP: ") + Error.ToString())) return false;
+            }
+            Event(Run, TEXT("town_arrival_verified"), Progress.TownId.ToString());
+            return Capture(Controller->GetWorld(), FString::Printf(TEXT("Town_%02d_%s"), Completed, *Progress.TownId.ToString()));
+        }
+
+        // Browse the shops, then take the quest before a PvE or leave through the gate before a Snapshot battle.
+        // 상점을 둘러본 뒤 PvE 앞에서는 퀘스트를 받고 Snapshot 전투 앞에서는 성문으로 출발합니다.
+        bool VisitTown(URunStateSubsystem* Run)
+        {
+            if (!ScreenSettled(Screen<URunEncounterWidget>(Controller->GetWorld()), TEXT("Town"), Run)) return false;
+            const int32 Completed = Run->GetCompletedNodes().Num();
+            if (!TownArrivals.Contains(Completed))
+            {
+                if (!CheckTownArrival(Run)) return End();
+                TownArrivals.Add(Completed);
+            }
+            const TArray<FRunEncounterOffer> Offers = Run->GetEncounterProgress().Offers;
+            for (int32 Index = 0; Index < Offers.Num(); ++Index)
+            {
+                // The first town checks every shop; later arrivals only need the weapon shop in slot zero.
+                // 첫 마을에서는 모든 상점을 확인하고 이후 도착에서는 0번 칸의 무기 상점만 들릅니다.
+                const FName ShopId = Offers[Index].EncounterId;
+                const FString Key = FString::Printf(TEXT("%d:%s"), Completed, *ShopId.ToString());
+                if (!Offers[Index].IsItemShop() || (Completed > 0 && Index > 0) || VisitedShops.Contains(Key)) continue;
+                VisitedShops.Add(Key);
+                Event(Run, TEXT("request_enter_shop"), ShopId.ToString());
+                Controller->RequestSelectRunEncounter(ShopId);
+                return Check(Run->GetPhase() == ERunPhase::Shop && Run->GetEncounterProgress().SelectedEncounterId == ShopId, TEXT("The town building opens its shop: ") + ShopId.ToString()) ? false : End();
+            }
+            const bool bQuest = Run->IsPveQuestAvailable();
+            Event(Run, bQuest ? TEXT("request_open_quest_board") : TEXT("request_town_departure"));
+            if (bQuest) Controller->RequestLeaveRunEncounter();
+            else Controller->RequestTownDeparture();
+            return Check(Run->GetPhase() == ERunPhase::Map && Run->GetCompletedNodes().Num() == Completed, TEXT("Leaving town opens the next battle without skipping one.")) ? false : End();
         }
 
         static bool Visible(UWidget* Widget)
@@ -564,139 +607,30 @@ namespace NormalTargetRunReview
             return Widget != nullptr;
         }
 
-        bool RequestServiceUI(URunStateSubsystem* Run, const FRunPartyMember& Member, FName OfferId, FGameplayTag Tag, int32 Price, float ExpectedHP, bool bConsumable, bool bFullRecovery)
-        {
-            URunEncounterWidget* Shop = Screen<URunEncounterWidget>(Controller->GetWorld());
-            UGameplayActionButton* Button = Shop ? Cast<UGameplayActionButton>(Shop->GetWidgetFromName(TEXT("Button_ShopRecovery"))) : nullptr;
-            const bool bButtonReady = Button && Visible(Button) && Button->GetIsEnabled();
-            // Observe the actual CommonUI transition instead of failing before its newly selected screen activates.
-            // 새로 선택한 화면이 활성화되기 전에 실패하지 않고 실제 CommonUI 전환을 관측합니다.
-            if (!bButtonReady && FPlatformTime::Seconds() - ServiceUIReadyAt < 5.0) return false;
-            const AGameplayGameState* GameState = Controller->GetWorld()->GetGameState<AGameplayGameState>();
-            const FGameplayViewState* View = GameState ? &GameState->GetViewState() : nullptr;
-            const FGuid BuyerId = View ? Controller->GetShopBuyerCharacterId(*View) : FGuid();
-            const FRunShopBuyerView* BuyerView = View ? View->ShopBuyerViews.FindByPredicate([BuyerId](const FRunShopBuyerView& Entry) { return Entry.CharacterId == BuyerId; }) : nullptr;
-            Event(Run, TEXT("service_ui_readiness"), FString::Printf(TEXT("shop=%s button=%s visible=%d enabled=%d wait_seconds=%.3f pending=%d buyer_matches=%d hp=%.3f displayed_max_hp=%.3f gold=%d price=%d"), *GetNameSafe(Shop), *GetNameSafe(Button), Button && Visible(Button), Button && Button->GetIsEnabled(), FPlatformTime::Seconds() - ServiceUIReadyAt, Controller->IsShopPurchasePending(), BuyerId == Member.CharacterId, Member.CurrentHP, BuyerView ? BuyerView->MaxHP : -1.f, Member.Gold, Price));
-            if (!Check(bButtonReady, TEXT("The eligible authored recovery service exposes its enabled original UI button within five natural seconds."))) return false;
-            if (!Check(BuyerId == Member.CharacterId && BuyerView && View->Phase == ERunPhase::Shop && View->EncounterProgress.SelectedEncounterId == Run->GetEncounterProgress().SelectedEncounterId, TEXT("The actual shop presentation identifies the original eligible buyer and current encounter."))) return false;
-            ExpectedServiceParty = Run->GetPartyMembers();
-            FRunPartyMember* Expected = ExpectedServiceParty.FindByPredicate([&Member](const FRunPartyMember& Entry) { return Entry.CharacterId == Member.CharacterId; });
-            if (!Check(Expected != nullptr, TEXT("The service observes only the original direct-control buyer."))) return false;
-            Expected->Gold -= Price;
-            Expected->CurrentHP = ExpectedHP;
-            if (bConsumable) ++Expected->Consumables[0].Quantity;
-            ExpectedServiceRevision = (bFullRecovery ? Run->GetSkillShopState().Revision : Run->GetRecoveryState().Revision) + 1;
-            PendingServiceTag = Tag;
-            bPendingFullRecovery = bFullRecovery;
-            ServiceObservedAt = 0.0;
-            int32 Dispatches = 0;
-            FName Dispatched;
-            const FDelegateHandle Handle = Button->OnActionRequested.AddLambda([&](FName Id) { ++Dispatches; Dispatched = Id; });
-            Event(Run, bFullRecovery ? TEXT("request_skill_shop_recovery") : TEXT("request_service_purchase"), Tag.ToString());
-            Button->OnClicked.Broadcast();
-            Button->OnActionRequested.Remove(Handle);
-            return Check(Dispatches == 1 && Dispatched == OfferId, TEXT("The original service UI delegate dispatches its actual tagged offer exactly once."));
-        }
-
-        bool ObserveServiceUI(URunStateSubsystem* Run)
-        {
-            const int32 Revision = bPendingFullRecovery ? Run->GetSkillShopState().Revision : Run->GetRecoveryState().Revision;
-            if (!Check(Revision == ExpectedServiceRevision && ExpectedServiceParty.Num() == Run->GetPartyMembers().Num(), TEXT("The actual UI service commits exactly one expected revision."))) return false;
-            for (int32 Index = 0; Index < ExpectedServiceParty.Num(); ++Index) if (!Check(FRunPartyMember::StaticStruct()->CompareScriptStruct(&ExpectedServiceParty[Index], &Run->GetPartyMembers()[Index], 0), TEXT("The UI service changes exactly the buyer's authored HP/stock and price; companions remain unchanged."))) return false;
-            if (ServiceObservedAt == 0.0) ServiceObservedAt = FPlatformTime::Seconds();
-            if (FPlatformTime::Seconds() - ServiceObservedAt < 0.25) return false;
-            if (!VerifySavedBoundary(Run, LastSignature) || !Capture(Controller->GetWorld(), FString::Printf(TEXT("ServiceUI_%02d"), ServiceUIPurchases + 1))) return false;
-            ++ServiceUIPurchases;
-            if (PendingServiceTag.MatchesTag(FRunEncounterOffer::GetRevivalTag())) ++RevivalUIPurchases;
-            else if (PendingServiceTag.MatchesTag(FRunEncounterOffer::GetConsumableShopTag())) ++ConsumableUIPurchases;
-            else ++RecoveryUIPurchases;
-            Event(Run, TEXT("actual_service_ui_purchase_verified"), PendingServiceTag.ToString());
-            ExpectedServiceParty.Reset();
-            return true;
-        }
-
         bool VisitShop(URunStateSubsystem* Run)
         {
             if (Controller->IsShopPurchasePending() || Controller->IsEquipmentChangePending()) return false;
-            if (!ExpectedServiceParty.IsEmpty() && !ObserveServiceUI(Run)) return bPassed ? false : End();
             const FRunPartyMember* Member = DirectMember(Run);
             const FRunEncounterOffer* Encounter = Run->GetEncounterProgress().FindSelectedOffer();
-            if (!Check(Member && Encounter, TEXT("The selected normal encounter retains its original direct character and offer."))) return End();
-            FProfessionDefinition Profession;
-            FText Error;
-            if (!Check(Run->ResolveMemberProfession(*Member, Profession, Error), Error.ToString())) return End();
-            const FString VisitKey = FString::Printf(TEXT("%d:%s"), Run->GetTargetRunState().CompletedEncounterChoices.Num(), *Encounter->EncounterId.ToString());
-            if (ServiceUIVisit != VisitKey)
-            {
-                ServiceUIVisit = VisitKey;
-                ServiceUIReadyAt = FPlatformTime::Seconds();
-                return false;
-            }
+            if (!Check(Member && Encounter && Encounter->IsItemShop(), TEXT("The entered building is the selected equipment shop."))) return End();
             if (!RunEncounterPIE::PresentationReady(Controller.Get(), Screen<URunEncounterWidget>(Controller->GetWorld()))) return false;
-            // Town shops frame their building or the town overview; capture each visited encounter once.
-            // 마을 상점은 건물이나 마을 전경을 비추며 방문한 인카운터마다 한 번 촬영합니다.
-            if (!ObservedStages.Contains(Encounter->EncounterId))
+            if (!PendingPurchase.IsNone())
             {
-                if (!Capture(Controller->GetWorld(), TEXT("Shop_") + Encounter->EncounterId.ToString())) return End();
-                ObservedStages.Add(Encounter->EncounterId);
+                const FRunItemShopOffer* Bought = Run->GetItemShopState().Offers.FindByPredicate([this](const FRunItemShopOffer& Offer) { return Offer.OfferId == PendingPurchase; });
+                if (!Check(Bought && Bought->bSold, TEXT("The requested purchase marks its offer sold: ") + Controller->GetShopPurchaseMessage().ToString())) return End();
+                PendingPurchase = NAME_None;
             }
-            if (Member->CurrentHP > 0.f && ImproveEquipment(Run, *Member, VisitKey)) return false;
-            const FGameplayTag Tag = Encounter->GetResolvedTag();
-            const bool bRecovery = Tag.MatchesTag(FRunEncounterOffer::GetRecoveryTag());
-            const bool bRevival = Tag.MatchesTag(FRunEncounterOffer::GetRevivalTag());
-            const FRunRecoveryState& Rules = Run->GetRecoveryState();
-            // Only saves that still carry combat consumables buy from the consumable shop.
-            // 전투 소모품이 남아 있는 저장만 소모품 상점에서 구매합니다.
-            const bool bConsumable = Tag.MatchesTag(FRunEncounterOffer::GetConsumableShopTag()) && Rules.SchemaVersion == 1;
-            const int32 ServicePrice = bRecovery ? Rules.RecoveryPrice : bRevival ? Rules.RevivalPrice : Rules.ConsumablePrice;
-            if ((bRecovery || bRevival || bConsumable) && !AttemptedServices.Contains(VisitKey) && Member->Gold >= ServicePrice && (bRecovery ? Member->CurrentHP > 0.f && Member->CurrentHP < Profession.MaxHP : bRevival ? Member->CurrentHP == 0.f : Member->CurrentHP > 0.f))
+            const FName ShopId = Encounter->EncounterId;
+            if (!ObservedStages.Contains(ShopId))
             {
-                const float ExpectedHP = bConsumable ? Member->CurrentHP : bRevival ? Profession.MaxHP * Rules.RevivalFraction : FMath::Min(Profession.MaxHP, Member->CurrentHP + Rules.RecoveryHP);
-                if (!RequestServiceUI(Run, *Member, Tag.GetTagName(), Tag, ServicePrice, ExpectedHP, bConsumable, false)) return bPassed ? false : End();
-                AttemptedServices.Add(VisitKey);
-                LastProgress = FPlatformTime::Seconds();
-                return false;
+                if (!Check(!Run->GetItemShopState().Offers.IsEmpty(), TEXT("The shop displays stock: ") + ShopId.ToString())) return End();
+                if (!Capture(Controller->GetWorld(), TEXT("Shop_") + ShopId.ToString())) return End();
+                ObservedStages.Add(ShopId);
             }
-            if (Tag.MatchesTag(FRunEncounterOffer::GetSkillShopTag()) && Member->CurrentHP > 0.f)
-            {
-                const FRunSkillShopState& Shop = Run->GetSkillShopState();
-                if (Member->CurrentHP < Profession.MaxHP && Member->Gold >= Shop.Recovery.Price && !AttemptedServices.Contains(VisitKey + TEXT(":full_recovery")))
-                {
-                    if (!RequestServiceUI(Run, *Member, FRunSkillShopState::GetRecoveryOfferId(), FRunEncounterOffer::GetRecoveryTag(), Shop.Recovery.Price, Profession.MaxHP, false, true)) return bPassed ? false : End();
-                    AttemptedServices.Add(VisitKey + TEXT(":full_recovery"));
-                    LastProgress = FPlatformTime::Seconds();
-                    return false;
-                }
-                const FRunSkillShopOffer* Best = nullptr;
-                float BestPower = 0.f;
-                for (const FRunSkillShopOffer& Offer : Shop.Offers)
-                {
-                    const FString Key = VisitKey + TEXT(":") + Offer.OfferId.ToString();
-                    if (Offer.Price > Member->Gold || Member->Skills.Contains(Offer.Skill) || AttemptedServices.Contains(Key)) continue;
-                    const USkillDefinitionDataAsset* Asset = Cast<USkillDefinitionDataAsset>(Offer.Skill.TryLoad());
-                    FCombatRoundSkill Skill;
-                    if (!Asset || !Asset->ResolveRoundSkill(Skill, Error)) continue;
-                    const FGameplayTagContainer Tags = EffectiveTags(Skill);
-                    float Utility = Tags.HasTag(ProjectACombatTags::Skill_Effect_Damage) ? Skill.Power : Tags.HasTag(ProjectACombatTags::Skill_Effect_Heal) ? Skill.Power * 2.f : 0.f;
-                    if (CombatRoundRules::UsesChain(Skill)) for (int32 Jump = 1; Jump < Skill.Chain.MaxTargets; ++Jump) Utility += Skill.Power * FMath::Pow(Skill.Chain.DamageMultiplierPerJump, static_cast<float>(Jump));
-                    if (!Best || Utility > BestPower)
-                    {
-                        Best = &Offer;
-                        BestPower = Utility;
-                    }
-                }
-                if (Best && BestPower > 0.f)
-                {
-                    AttemptedServices.Add(VisitKey + TEXT(":") + Best->OfferId.ToString());
-                    Event(Run, TEXT("request_offered_skill_purchase"), Best->OfferId.ToString());
-                    Controller->RequestPurchaseShopOffer(Member->CharacterId, Best->OfferId, Shop.Revision);
-                    LastProgress = FPlatformTime::Seconds();
-                    return false;
-                }
-            }
-            Event(Run, TEXT("request_leave_encounter"), Controller->GetShopPurchaseMessage().ToString());
+            if (Member->CurrentHP > 0.f && ImproveEquipment(Run, *Member, FString::Printf(TEXT("%d:%s"), Run->GetCompletedNodes().Num(), *ShopId.ToString()))) return false;
+            Event(Run, TEXT("request_leave_shop"), ShopId.ToString());
             Controller->RequestLeaveRunEncounter();
-            return false;
+            return Check(Run->GetPhase() == ERunPhase::EncounterChoice, TEXT("Leaving a shop returns to the town overview.")) ? false : End();
         }
 
         bool ClaimAndContinue(URunStateSubsystem* Run)
@@ -710,7 +644,6 @@ namespace NormalTargetRunReview
                 if (!Capture(Controller->GetWorld(), TEXT("BeforeActualContinue"))) return End();
                 Event(Run, TEXT("request_real_menu_restart"));
                 bRestartRequested = true;
-                UnbindConsumable();
                 RetainViewport(Controller->GetWorld());
                 GEditor->RequestEndPlayMap();
                 Stage = 5;
@@ -799,9 +732,10 @@ namespace NormalTargetRunReview
             }
             if (!Run->GetEncounterProgress().IsItemShop()) return false;
             const FRunItemShopOffer* Purchase = nullptr;
+            const FGameplayTag Town = Run->GetItemShopState().ActiveTownTag;
             for (const FRunItemShopOffer& Offer : Run->GetItemShopState().Offers)
             {
-                if (Offer.bSold || Offer.Item.Price > Member.Gold - 2 || AttemptedServices.Contains(VisitKey + TEXT(":") + Offer.OfferId.ToString())) continue;
+                if (Offer.bSold || !RunTownShops::CanPay(Member, RunTownShops::GetCost(Town, RunTownShops::Price(Offer.Item, Town))) || AttemptedPurchases.Contains(VisitKey + TEXT(":") + Offer.OfferId.ToString())) continue;
                 for (int32 SlotIndex = 0; SlotIndex < 2; ++SlotIndex)
                 {
                     FRunPartyMember Candidate = Member;
@@ -819,7 +753,8 @@ namespace NormalTargetRunReview
                 }
             }
             if (!Purchase) return false;
-            AttemptedServices.Add(VisitKey + TEXT(":") + Purchase->OfferId.ToString());
+            PendingPurchase = Purchase->OfferId;
+            AttemptedPurchases.Add(VisitKey + TEXT(":") + Purchase->OfferId.ToString());
             Event(Run, TEXT("request_offered_item_purchase"), Purchase->OfferId.ToString());
             Controller->RequestPurchaseShopOffer(Member.CharacterId, Purchase->OfferId, Run->GetItemShopState().Revision);
             ++ItemPurchaseRequests;
@@ -835,20 +770,6 @@ namespace NormalTargetRunReview
             if (!Effect) Effect = Tags.HasTag(ProjectACombatTags::Skill_Effect_Heal) ? GetDefault<UGE_Heal>() : Tags.HasTag(ProjectACombatTags::Skill_Effect_Shield) ? static_cast<const UGameplayEffect*>(GetDefault<UGE_Shield>()) : GetDefault<UGE_Damage>();
             if (Effect) Tags.AppendTags(Effect->GetAssetTags());
             return Tags;
-        }
-
-        void UnbindConsumable()
-        {
-            if (ConsumableSource.IsValid() && ConsumableSource->GetAbilitySystemComponent())
-            {
-                UAbilitySystemComponent* ASC = ConsumableSource->GetAbilitySystemComponent();
-                ASC->OnGameplayEffectAppliedDelegateToTarget.Remove(ConsumableGasHandle);
-                ASC->GetGameplayAttributeValueChangeDelegate(UAS_Unit::GetHPAttribute()).Remove(ConsumableHealthHandle);
-            }
-            ConsumableGasHandle.Reset();
-            ConsumableHealthHandle.Reset();
-            ConsumableSource.Reset();
-            ConsumableEffectContext = FGameplayEffectContextHandle();
         }
 
         // Compare restored actors as well as serialized data before any new plan can spend MP or stock.
@@ -884,24 +805,21 @@ namespace NormalTargetRunReview
             return true;
         }
 
-        bool RestartAfterConsumable(URunStateSubsystem* Run, ACombatRoundCoordinator* Round)
+        // Reopen the Run from the menu while an auto battle is running; it must resume from the saved opening boundary.
+        // 자동 전투 도중 메뉴에서 다시 이어하며, 저장된 전투 시작 경계에서 재개해야 합니다.
+        bool RestartInCombat(URunStateSubsystem* Run, ACombatRoundCoordinator* Round)
         {
             FText Error;
-            ConsumableRestartSave.Reset(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Slot, Error)));
-            if (!Check(ConsumableRestartSave.IsValid() && SameSavedBoundary(*ConsumableRestartSave.Get(), Run) && FCombatCheckpointData::StaticStruct()->CompareScriptStruct(&ConsumableRestartSave->CombatCheckpoint, &Run->GetCombatCheckpoint(), 0), TEXT("The next stable planning boundary after an observed consumable release is durable before real menu restart: ") + Error.ToString()) || !VerifyLivePlanningBoundary(ConsumableRestartSave->CombatCheckpoint, Round)) return End();
-            if (!Capture(Controller->GetWorld(), TEXT("BeforeConsumableActualContinue"))) return End();
-            Event(Run, TEXT("request_post_consumable_real_menu_restart"), FString::Printf(TEXT("consumable_combat=%s consumable_round=%d attempt=%s revision=%lld round=%d"), *ConsumableCombatId.ToString(), ConsumableRound, *Run->GetCombatCheckpoint().AttemptId.ToString(), Run->GetCombatCheckpoint().Revision, Run->GetCombatCheckpoint().RoundNumber));
-            ConsumableRestartCombatId = Round->GetView().CombatId;
-            bConsumableRestartRequested = bResumingConsumableBoundary = true;
-            // Discard only observer state from the old world; production checkpoint plans remain untouched.
-            // 이전 월드의 관측기 상태만 비우고 실제 체크포인트 계획은 변경하지 않습니다.
-            UnbindConsumable();
-            bAwaitingPlan = false;
-            PendingCommand = FCombatRoundCommand();
-            PlannedRounds.Reset();
+            CombatRestartSave.Reset(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Slot, Error)));
+            const bool bDurable = CombatRestartSave.IsValid()
+                && CombatRestartSave->Phase == ERunPhase::Combat
+                && FCombatCheckpointData::StaticStruct()->CompareScriptStruct(&CombatRestartSave->CombatCheckpoint, &Run->GetCombatCheckpoint(), 0);
+            if (!Check(bDurable, TEXT("The opening boundary of a running auto battle is durable before the menu restart: ") + Error.ToString())) return End();
+            Event(Run, TEXT("request_combat_menu_restart"));
+            RestartCombatId = Round->GetView().CombatId;
+            bCombatRestartRequested = bResumingCombat = true;
             VerifiedBoundaries.Reset();
             LastSignature.Reset();
-            ConsumablePlanningWaitKey.Reset();
             RetainViewport(Controller->GetWorld());
             GEditor->RequestEndPlayMap();
             Stage = 5;
@@ -909,172 +827,29 @@ namespace NormalTargetRunReview
             return false;
         }
 
-        bool AwaitConsumablePlanningUI(URunStateSubsystem* Run, ACombatRoundCoordinator* Round, const FCombatRoundSkill& Skill)
+        // Both sides must be on screen before the evidence capture.
+        // 증거를 촬영하기 전에 양쪽 진영이 화면에 보여야 합니다.
+        static bool BothSidesDrawn(UWorld* World, const FCombatRoundView& View)
+        {
+            bool bDrawn[2] = {false, false};
+            for (const FCombatRoundUnitView& Entry : View.Units)
+            {
+                if (!IsValid(Entry.Unit) || Entry.Unit->IsHidden()) continue;
+                TInlineComponentArray<UMeshComponent*> Meshes(Entry.Unit);
+                for (const UMeshComponent* Mesh : Meshes) bDrawn[Entry.bEnemy ? 1 : 0] |= Mesh->IsVisible() && World->GetTimeSeconds() - Mesh->GetLastRenderTimeOnScreen() <= 0.25f;
+            }
+            return bDrawn[0] && bDrawn[1];
+        }
+
+        // Auto battle needs no input, so only observe it: opening stats, one capture and one menu restart.
+        // 자동 전투는 입력이 필요 없으므로 시작 능력치·촬영 한 번·메뉴 재시작 한 번만 관측합니다.
+        bool ObserveCombat(UWorld* World, URunStateSubsystem* Run, ACombatRoundCoordinator* Round)
         {
             const FCombatRoundView& View = Round->GetView();
-            const FString Key = View.CombatId.ToString() + TEXT(":") + FString::FromInt(View.RoundNumber);
-            const FString ExpectedHeader = FString::Printf(TEXT("라운드 %d · 행동 선택"), View.RoundNumber);
-            UCombatRoundPlanningWidget* Planning = Screen<UCombatRoundPlanningWidget>(Controller->GetWorld());
-            FString DisplayedHeader;
-            bool bButtonExists = false;
-            if (Planning && Planning->WidgetTree) Planning->WidgetTree->ForEachWidget([&](UWidget* Widget)
+            if (View.Phase == ECombatRoundPhase::Planning && !VerifiedCombatStats.Contains(View.CombatId))
             {
-                const UTextBlock* Label = Cast<UTextBlock>(Widget);
-                if (Label && Label->GetText().ToString().StartsWith(TEXT("라운드 "))) DisplayedHeader = Label->GetText().ToString();
-                const UCombatRoundSkillButton* Button = Cast<UCombatRoundSkillButton>(Widget);
-                if (Button && Button->GetSkillId() == Skill.SkillId) bButtonExists = true;
-            });
-            if (ConsumablePlanningWaitKey != Key)
-            {
-                ConsumablePlanningWaitKey = Key;
-                ConsumablePlanningFirstHeader = DisplayedHeader;
-                ConsumablePlanningWaitAt = FPlatformTime::Seconds();
-            }
-            // Let the displayed round refresh before the single target click; a stale round refresh clears that selection.
-            // 이전 라운드 갱신이 선택을 지우지 않도록 화면의 현재 라운드 갱신 후 대상을 한 번 클릭합니다.
-            const bool bReady = Planning && DisplayedHeader == ExpectedHeader && bButtonExists;
-            if (!bReady && FPlatformTime::Seconds() - ConsumablePlanningWaitAt < 5.0) return false;
-            Event(Run, TEXT("consumable_ui_planning_readiness"), FString::Printf(TEXT("screen=%s first_header=%s displayed_header=%s expected_header=%s button_exists=%d wait_seconds=%.3f"), *GetNameSafe(Planning), *ConsumablePlanningFirstHeader, *DisplayedHeader, *ExpectedHeader, bButtonExists, FPlatformTime::Seconds() - ConsumablePlanningWaitAt));
-            if (!bReady) Capture(Controller->GetWorld(), TEXT("ConsumablePlanningNotReady"));
-            return Check(bReady, TEXT("The actual planning screen displays the current action-selection round and original consumable button before one target selection."));
-        }
-
-        bool RequestConsumableUI(URunStateSubsystem* Run, ACombatRoundCoordinator* Round, const FCombatRoundUnitView& Direct, const FCombatRoundSkill& Skill)
-        {
-            UCombatRoundPlanningWidget* Planning = Screen<UCombatRoundPlanningWidget>(Controller->GetWorld());
-            if (!Check(Planning && Planning->WidgetTree && Direct.Unit && Direct.Unit->GetAbilitySystemComponent(), TEXT("A legal consumable is displayed by the actual active planning screen."))) return false;
-            // Exercise the existing world-selection and button delegates; no private widget state or command is injected.
-            // 위젯 내부 상태나 명령을 주입하지 않고 기존 전장 선택·버튼 delegate를 실행합니다.
-            Controller->OnRoundWorldUnitClicked.Broadcast(Direct.UnitId);
-            UCombatRoundSkillButton* Button = nullptr;
-            Planning->WidgetTree->ForEachWidget([&](UWidget* Widget)
-            {
-                UCombatRoundSkillButton* Candidate = Cast<UCombatRoundSkillButton>(Widget);
-                if (Candidate && Candidate->GetSkillId() == Skill.SkillId) Button = Candidate;
-            });
-            Event(Run, TEXT("consumable_ui_button_selected"), FString::Printf(TEXT("skill=%s button=%s visible=%d enabled=%d tooltip=%s"), *Skill.SkillId.ToString(), *GetNameSafe(Button), Button && Visible(Button), Button && Button->GetIsEnabled(), Button ? *Button->GetToolTipText().ToString() : TEXT("missing")));
-            if (!Check(Button && Visible(Button) && Button->GetIsEnabled(), TEXT("The actual tagged consumable button is visible and enabled after selecting the owned unit."))) return false;
-            const FRunConsumableStack* Stack = Direct.Unit->Consumables.FindByPredicate([&Skill](const FRunConsumableStack& Entry) { return Skill.EffectTags.HasTagExact(Entry.ItemTag); });
-            const FRunPartyMember* Member = DirectMember(Run);
-            if (!Check(Stack && Stack->Quantity > 0 && Member, TEXT("The UI request uses available authored stock without a quantity override."))) return false;
-            UnbindConsumable();
-            ConsumableSource = Direct.Unit;
-            ConsumableCharacterId = Member->CharacterId;
-            ObservedConsumableSkill = Skill;
-            ConsumableCombatId = Round->GetView().CombatId;
-            ConsumableRound = Round->GetView().RoundNumber;
-            ConsumableQuantityBefore = Stack->Quantity;
-            ConsumableAPBefore = Direct.Unit->GetCurrentMP();
-            ConsumableGasCount = 0;
-            ConsumableHealthChangeCount = 0;
-            ConsumableEffectContext = FGameplayEffectContextHandle();
-            ConsumableHPBefore = ConsumableHPAfter = 0.f;
-            bConsumableContext = true;
-            ConsumableBoundaryAt = 0.0;
-            UAbilitySystemComponent* ASC = Direct.Unit->GetAbilitySystemComponent();
-            ConsumableHealthHandle = ASC->GetGameplayAttributeValueChangeDelegate(UAS_Unit::GetHPAttribute()).AddLambda([this](const FOnAttributeChangeData& Change)
-            {
-                if (Change.NewValue <= Change.OldValue || !Change.GEModData || !ConsumableSource.IsValid()) return;
-                const FGameplayEffectModCallbackData& Mod = *Change.GEModData;
-                FGameplayTagContainer Tags;
-                Mod.EffectSpec.GetAllAssetTags(Tags);
-                if (!Tags.HasAll(ObservedConsumableSkill.EffectTags) || &Mod.Target != ConsumableSource->GetAbilitySystemComponent() || Mod.EffectSpec.GetContext().GetOriginalInstigator() != ConsumableSource.Get()) return;
-                // Freeze the first matching HP change and correlate it with the same applied effect context.
-                // 첫 일치 HP 변화만 고정하고 동일한 적용 효과 context와 대조합니다.
-                if (++ConsumableHealthChangeCount != 1) return;
-                ConsumableEffectContext = Mod.EffectSpec.GetContext();
-                ConsumableHPBefore = Change.OldValue;
-                ConsumableHPAfter = Change.NewValue;
-            });
-            ConsumableGasHandle = ASC->OnGameplayEffectAppliedDelegateToTarget.AddLambda([this](UAbilitySystemComponent* Recipient, const FGameplayEffectSpec& Spec, FActiveGameplayEffectHandle)
-            {
-                FGameplayTagContainer Tags;
-                Spec.GetAllAssetTags(Tags);
-                if (!Tags.HasAll(ObservedConsumableSkill.EffectTags)) return;
-                ++ConsumableGasCount;
-                bConsumableContext &= ConsumableSource.IsValid() && Recipient == ConsumableSource->GetAbilitySystemComponent() && Spec.GetContext().GetOriginalInstigator() == ConsumableSource.Get() && ConsumableHealthChangeCount == 1 && ConsumableEffectContext.IsValid() && Spec.GetContext() == ConsumableEffectContext;
-            });
-            ++ConsumableUIRequests;
-            Button->OnClicked.Broadcast();
-            return true;
-        }
-
-        bool ReadyConsumableUI()
-        {
-            UCombatRoundPlanningWidget* Planning = Screen<UCombatRoundPlanningWidget>(Controller->GetWorld());
-            UButton* Ready = nullptr;
-            if (Planning && Planning->WidgetTree) Planning->WidgetTree->ForEachWidget([&](UWidget* Widget)
-            {
-                UButton* Button = Cast<UButton>(Widget);
-                UTextBlock* Label = Button ? Cast<UTextBlock>(Button->GetContent()) : nullptr;
-                if (Label && Label->GetText().ToString() == TEXT("준비 완료")) Ready = Button;
-            });
-            if (!Check(Ready && Visible(Ready) && Ready->GetIsEnabled() && ConsumableSource.IsValid(), TEXT("The accepted consumable plan enables the actual Ready button."))) return false;
-            if (!Capture(Controller->GetWorld(), FString::Printf(TEXT("ConsumableUI_%02d_Planned"), ConsumableUIRequests))) return false;
-            Ready->OnClicked.Broadcast();
-            bObserveConsumableResolving = true;
-            return Check(ConsumableSource->GetCurrentMP() == ConsumableAPBefore - ObservedConsumableSkill.MPCost && ConsumableSource->Consumables[0].Quantity == ConsumableQuantityBefore, TEXT("The original Ready button spends authored MP once and retains stock until actual release."));
-        }
-
-        bool ObserveConsumableBoundary(URunStateSubsystem* Run, ACombatRoundCoordinator* Round)
-        {
-            const bool bBoundary = Run->GetPhase() == ERunPhase::Result || Run->GetPhase() == ERunPhase::Defeat || Run->GetPhase() == ERunPhase::Complete || (Run->GetPhase() == ERunPhase::Combat && Round && Round->GetView().CombatId == ConsumableCombatId && Round->GetView().RoundNumber > ConsumableRound && Round->GetView().Phase == ECombatRoundPhase::Planning);
-            if (!bBoundary) return false;
-            if (ConsumableBoundaryAt == 0.0) ConsumableBoundaryAt = FPlatformTime::Seconds();
-            if (FPlatformTime::Seconds() - ConsumableBoundaryAt < 0.25) return false;
-            const FRunPartyMember* Member = DirectMember(Run);
-            const FRunConsumableStack* Stack = Member ? Member->Consumables.FindByPredicate([this](const FRunConsumableStack& Entry) { return ObservedConsumableSkill.EffectTags.HasTagExact(Entry.ItemTag); }) : nullptr;
-            const bool bApplied = ConsumableGasCount == 1;
-            if (!Check(Member && Member->CharacterId == ConsumableCharacterId && Stack && ConsumableGasCount <= 1 && ConsumableHealthChangeCount == ConsumableGasCount && bConsumableContext && Stack->Quantity == ConsumableQuantityBefore - (bApplied ? 1 : 0), TEXT("The next published boundary retains one correlated GAS release, HP change, and stock decrement, or preserves stock after interruption."))) return false;
-            if (bApplied && !Check(ConsumableHPAfter > ConsumableHPBefore && ConsumableHPAfter - ConsumableHPBefore <= ObservedConsumableSkill.Power + KINDA_SMALL_NUMBER, TEXT("The actual self-targeted GAS callback observes positive authored healing without a health override."))) return false;
-            if (!VerifySavedBoundary(Run, LastSignature) || !Capture(Controller->GetWorld(), FString::Printf(TEXT("ConsumableUI_%02d_Boundary"), ConsumableUIRequests))) return false;
-            TSharedRef<FJsonObject> Record = MakeShared<FJsonObject>();
-            Record->SetStringField(TEXT("skill"), ObservedConsumableSkill.SkillId.ToString());
-            Record->SetStringField(TEXT("combat_id"), ConsumableCombatId.ToString());
-            Record->SetNumberField(TEXT("round"), ConsumableRound);
-            Record->SetNumberField(TEXT("hp_before_gas"), ConsumableHPBefore);
-            Record->SetNumberField(TEXT("hp_after_gas"), ConsumableHPAfter);
-            Record->SetNumberField(TEXT("mp_paid_at_ready"), ObservedConsumableSkill.MPCost);
-            Record->SetNumberField(TEXT("gas_applications"), ConsumableGasCount);
-            Record->SetNumberField(TEXT("correlated_hp_changes"), ConsumableHealthChangeCount);
-            Record->SetBoolField(TEXT("same_effect_context_verified"), bApplied && bConsumableContext);
-            Record->SetNumberField(TEXT("quantity_before"), ConsumableQuantityBefore);
-            Record->SetNumberField(TEXT("quantity_at_saved_boundary"), Stack->Quantity);
-            Record->SetBoolField(TEXT("applied"), bApplied);
-            ConsumableObservations.Add(MakeShared<FJsonValueObject>(Record));
-            if (bApplied) ++ConsumableUIUses;
-            Event(Run, bApplied ? TEXT("actual_consumable_ui_release_verified") : TEXT("actual_consumable_ui_interrupted_stock_preserved"));
-            UnbindConsumable();
-            bObserveConsumableResolving = false;
-            return true;
-        }
-
-        bool PlanRound(URunStateSubsystem* Run, ACombatRoundCoordinator* Round)
-        {
-            if (Controller->IsRoundRequestPending()) return false;
-            const FCombatRoundView View = Round->GetView();
-            if (!Check(View.RoundNumber <= 100, TEXT("One normal combat stays within the one-hundred-round observation budget; no forced result is applied."))) return End();
-            const FCombatRoundUnitView* Direct = FindLivingDirectUnit(Run, View);
-            if (!Direct)
-            {
-                const FRunPartyMember* Member = DirectMember(Run);
-                if (Member && Member->CurrentHP == 0.f)
-                {
-                    bAwaitingPlan = false;
-                    PendingCommand = FCombatRoundCommand();
-                    if (!ObservedSpectatorCombats.Contains(View.CombatId))
-                    {
-                        ObservedSpectatorCombats.Add(View.CombatId);
-                        Event(Run, TEXT("observe_companions_after_direct_death"), FString::Printf(TEXT("participant_slot=%d; original_character=%s; no companion plan or Ready request is issued"), Controller->GetRoundParticipantSlot(), *Member->CharacterId.ToString()));
-                    }
-                }
-                return false;
-            }
-            if (!Controller->IsRoundInputEnabled()) return false;
-            if (!VerifiedCombatStats.Contains(View.CombatId))
-            {
-                ACombatManager* Manager = Cast<ACombatManager>(UGameplayStatics::GetActorOfClass(Controller->GetWorld(), ACombatManager::StaticClass()));
-                if (!Check(Manager != nullptr, TEXT("Normal planning resolves the actual combat manager."))) return End();
+                ACombatManager* Manager = Controller->GetCombatManager();
+                if (!Check(Manager && Round->IsAutoBattle(), TEXT("A normal Run fights by auto battle."))) return End();
                 for (const FCombatRoundUnitView& Entry : View.Units)
                 {
                     if (Entry.bEnemy || !Entry.Unit) continue;
@@ -1083,137 +858,34 @@ namespace NormalTargetRunReview
                     FProfessionDefinition Profession;
                     FText Error;
                     const UAS_Unit* Attributes = Entry.Unit->GetAttributeSet();
-                    if (!Check(Member && Attributes && Run->ResolveMemberProfession(*Member, Profession, Error) && FMath::IsNearlyEqual(Attributes->GetMaxHP(), Profession.MaxHP) && Entry.Unit->GetMaxMP() == Profession.MaxMP && FMath::IsNearlyEqual(Attributes->GetHP(), Member->CurrentHP), TEXT("Each original character starts combat with the authored growth HP/MP and its saved, unadjusted current health: ") + Error.ToString())) return End();
+                    const bool bAuthored = Member && Attributes
+                        && Run->ResolveMemberProfession(*Member, Profession, Error)
+                        && FMath::IsNearlyEqual(Attributes->GetMaxHP(), Profession.MaxHP)
+                        && Entry.Unit->GetMaxMP() == Profession.MaxMP
+                        && FMath::IsNearlyEqual(Attributes->GetHP(), Member->CurrentHP);
+                    if (!Check(bAuthored, TEXT("Each character starts combat with its grown, equipped HP and MP and its saved health: ") + Error.ToString())) return End();
                 }
                 VerifiedCombatStats.Add(View.CombatId);
-                Event(Run, TEXT("authored_combat_stats_verified"));
+                ++CombatsObserved;
+                CombatObservedAt = 0.0;
+                Event(Run, TEXT("auto_battle_opened"));
             }
-            if (!bCapturedFirstPlanning)
+            if (View.Phase != ECombatRoundPhase::Resolving || bCombatRestartRequested) return false;
+            const double Now = FPlatformTime::Seconds();
+            if (CombatObservedAt == 0.0) CombatObservedAt = Now;
+            if (Now - CombatObservedAt < 1.0) return false;
+            if (!bCombatCaptured)
             {
-                if (FirstPlanningStarted == 0.0) FirstPlanningStarted = FPlatformTime::Seconds();
-                if (!FirstPlanningPresentation.Poll(Controller->GetWorld(), Round, PresentationReport))
+                if (!BothSidesDrawn(World, View))
                 {
-                    if (FPlatformTime::Seconds() - FirstPlanningStarted < 30.0) return false;
-                    Check(false, TEXT("Normal first planning did not produce its authored camera POV, visible unit meshes and grid in natural frames."));
-                    Capture(Controller->GetWorld(), TEXT("NormalFirstPlanningPresentationNotReady"));
+                    if (Now - CombatObservedAt < 15.0) return false;
+                    Check(false, TEXT("The first auto battle shows both sides on screen."));
                     return End();
                 }
-                if (!Capture(Controller->GetWorld(), TEXT("NormalFirstPlanning"))) return End();
-                bCapturedFirstPlanning = true;
+                if (!Capture(World, TEXT("FirstAutoBattle"))) return End();
+                bCombatCaptured = true;
             }
-            if (bAwaitingPlan)
-            {
-                if (!Check(FCombatRoundCommand::StaticStruct()->CompareScriptStruct(&Direct->Command, &PendingCommand, 0), TEXT("The normal player's public plan is accepted without changing any companion AI plan: ") + Controller->GetRoundRequestStatus().ToString())) return End();
-                bAwaitingPlan = false;
-                const FCombatRoundSkill* AcceptedSkill = Round->FindSkill(PendingCommand.SkillId);
-                if (!Check(AcceptedSkill != nullptr, TEXT("The accepted normal plan retains its actual skill profile."))) return End();
-                if (RunRecoveryRules::IsConsumable(*AcceptedSkill))
-                {
-                    if (!ReadyConsumableUI()) return End();
-                }
-                else Controller->SetRoundReady(true);
-                return false;
-            }
-            const FString RoundKey = View.CombatId.ToString() + TEXT(":") + FString::FromInt(View.RoundNumber);
-            if (PlannedRounds.Contains(RoundKey))
-            {
-                if (!Check(Direct->bReady, TEXT("The real Ready request retains readiness until normal resolution: ") + Controller->GetRoundRequestStatus().ToString())) return End();
-                return false;
-            }
-            for (const FCombatRoundUnitView& Entry : View.Units)
-            {
-                if (Entry.bEnemy || !Entry.Unit || !Entry.Unit->IsUnitAlive() || Entry.UnitId == Direct->UnitId) continue;
-                if (!Check(Entry.OwnerSlot == 0 && Entry.bReady, TEXT("Living companions retain their production AI control and fixed ready plans."))) return End();
-            }
-            float IncomingPlannedPower = 0.f;
-            for (const FCombatRoundUnitView& Enemy : View.Units)
-            {
-                if (!Enemy.bEnemy || !Enemy.Unit || !Enemy.Unit->IsUnitAlive() || Enemy.Command.TargetUnitId != Direct->UnitId) continue;
-                const FCombatRoundSkill* Attack = Round->FindSkill(Enemy.Command.SkillId);
-                if (Attack && EffectiveTags(*Attack).HasTag(ProjectACombatTags::Skill_Effect_Damage)) IncomingPlannedPower += Attack->Power;
-            }
-            FCombatRoundCommand Best;
-            int32 BestPriority = MIN_int32;
-            double BestUtility = -1.0;
-            double BestDistance = TNumericLimits<double>::Max();
-            for (FName SkillId : Direct->SkillIds)
-            {
-                const FCombatRoundSkill* Skill = Round->FindSkill(SkillId);
-                if (!Skill || Skill->Kind == ECombatRoundSkillKind::Wait) continue;
-                const FGameplayTagContainer Tags = EffectiveTags(*Skill);
-                const bool bDamage = Tags.HasTag(ProjectACombatTags::Skill_Effect_Damage);
-                const bool bHeal = Tags.HasTag(ProjectACombatTags::Skill_Effect_Heal);
-                const bool bShield = Tags.HasTag(ProjectACombatTags::Skill_Effect_Shield);
-                if (!bDamage && !bHeal && !bShield) continue;
-                for (const FCombatRoundUnitView& Target : View.Units)
-                {
-                    if (!Target.Unit || !Target.Unit->IsUnitAlive() || !Target.Unit->GetAttributeSet() || (bDamage ? !Target.bEnemy : Target.bEnemy)) continue;
-                    const float HP = Target.Unit->GetAttributeSet()->GetHP();
-                    const float MaxHP = Target.Unit->GetAttributeSet()->GetMaxHP();
-                    const double Utility = bHeal ? FMath::Min(Skill->Power, MaxHP - HP) : bShield ? FMath::Max(0.f, Skill->Power - Target.Unit->GetAttributeSet()->GetShield()) : FMath::Min(Skill->Power, HP);
-                    if (Utility <= 0.0) continue;
-                    // Heal before a visible queued attack crosses the lethal boundary, instead of waiting below 25% HP.
-                    // HP 25% 미만까지 기다리지 않고 표시된 예약 공격이 치명 구간에 도달하기 전에 회복합니다.
-                    const bool bDangerousSelfHeal = bHeal && Target.UnitId == Direct->UnitId && IncomingPlannedPower > 0.f && MaxHP - HP >= Skill->Power && HP <= IncomingPlannedPower + Skill->Power;
-                    const int32 Priority = bHeal && (HP < MaxHP * 0.25f || bDangerousSelfHeal) ? 3 : bDamage && HP <= Skill->Power ? 2 : bDamage ? 1 : 0;
-                    double EffectiveUtility = Utility;
-                    if (bDamage && CombatRoundRules::UsesChain(*Skill)) for (int32 Jump = 1; Jump < Skill->Chain.MaxTargets; ++Jump) EffectiveUtility += Skill->Power * FMath::Pow(Skill->Chain.DamageMultiplierPerJump, static_cast<float>(Jump));
-                    const double Distance = FVector::DistSquared2D(Direct->Unit->GetActorLocation(), Target.Unit->GetActorLocation());
-                    FCombatRoundCommand Candidate;
-                    Candidate.UnitId = Direct->UnitId;
-                    Candidate.SkillId = SkillId;
-                    if (CombatRoundRules::UsesUnitTarget(*Skill)) Candidate.TargetUnitId = Target.UnitId;
-                    else
-                    {
-                        Candidate.bHasTargetLocation = true;
-                        Candidate.TargetLocation = Target.Unit->GetActorLocation();
-                        Candidate.TargetLocation.Z = Direct->Unit->GetActorLocation().Z;
-                    }
-                    FText Error;
-                    if (!Round->CanPlanCommand(Candidate, Error)) continue;
-                    const FCombatRoundSkill* Previous = Round->FindSkill(Best.SkillId);
-                    // For equally useful legal healing, observe an owned consumable once through its actual UI.
-                    // 합법 회복의 효용이 같을 때 보유 소모품을 한 번 실제 UI로 관측합니다.
-                    const bool bObserveEquivalentConsumable = ConsumableUIUses == 0
-                        && bHeal
-                        && RunRecoveryRules::IsConsumable(*Skill)
-                        && Previous
-                        && !RunRecoveryRules::IsConsumable(*Previous)
-                        && FMath::IsNearlyEqual(EffectiveUtility, BestUtility)
-                        && FMath::IsNearlyEqual(Distance, BestDistance);
-                    const bool bBetterTie = FMath::IsNearlyEqual(EffectiveUtility, BestUtility)
-                        && (Distance < BestDistance || bObserveEquivalentConsumable);
-                    if (Priority > BestPriority
-                        || (Priority == BestPriority && (EffectiveUtility > BestUtility || bBetterTie)))
-                    {
-                        Best = Candidate;
-                        BestPriority = Priority;
-                        BestUtility = EffectiveUtility;
-                        BestDistance = Distance;
-                    }
-                }
-            }
-            const FCombatRoundSkill* SelectedSkill = Round->FindSkill(Best.SkillId);
-            if (SelectedSkill && RunRecoveryRules::IsConsumable(*SelectedSkill) && !AwaitConsumablePlanningUI(Run, Round, *SelectedSkill)) return bPassed ? false : End();
-            PlannedRounds.Add(RoundKey);
-            ++RoundsSubmitted;
-            if (BestPriority == MIN_int32)
-            {
-                Event(Run, TEXT("request_normal_wait"));
-                Controller->SetRoundReady(true);
-                return false;
-            }
-            PendingCommand = Best;
-            bAwaitingPlan = true;
-            const FString Aim = Best.bHasTargetLocation ? Best.TargetLocation.ToString() : FString::FromInt(Best.TargetUnitId);
-            Event(Run, TEXT("request_normal_plan"), FString::Printf(TEXT("skill=%s target=%s"), *Best.SkillId.ToString(), *Aim));
-            if (SelectedSkill && RunRecoveryRules::IsConsumable(*SelectedSkill))
-            {
-                if (!RequestConsumableUI(Run, Round, *Direct, *SelectedSkill)) return End();
-            }
-            else Controller->SubmitRoundPlan(Best);
-            LastProgress = FPlatformTime::Seconds();
-            return false;
+            return RestartInCombat(Run, Round);
         }
 
         void Event(URunStateSubsystem* Run, const FString& Kind, const FString& Detail = FString())
@@ -1227,6 +899,8 @@ namespace NormalTargetRunReview
             Record->SetStringField(TEXT("encounter"), Run->GetCurrentEncounterId().ToString());
             CompletedCombats = Run->GetCompletedNodes().Num();
             CompletedChoices = Run->GetTargetRunState().CompletedEncounterChoices.Num();
+            LivesRemaining = Run->GetTargetRunState().GetLivesRemaining();
+            PvpWins = Run->GetTargetRunState().GetPvpWins(CompletedCombats);
             Record->SetNumberField(TEXT("completed_combats"), CompletedCombats);
             Record->SetNumberField(TEXT("completed_encounter_choices"), CompletedChoices);
             TArray<TSharedPtr<FJsonValue>> Party;
@@ -1311,7 +985,6 @@ namespace NormalTargetRunReview
 
         bool End()
         {
-            UnbindConsumable();
             if (Outcome.IsEmpty()) Outcome = TEXT("ValidationFailure");
             if (GEditor && GEditor->PlayWorld) RetainViewport(GEditor->PlayWorld);
             GEditor->RequestEndPlayMap();
@@ -1326,35 +999,25 @@ namespace NormalTargetRunReview
             Report->SetStringField(TEXT("outcome"), Outcome);
             Report->SetBoolField(TEXT("passed_observation_contract"), bPassed && (bTerminalObserved || bBoundedReviewObserved));
             Report->SetBoolField(TEXT("bounded_review_observed"), bBoundedReviewObserved);
-            Report->SetBoolField(TEXT("completed_all_eighty_stages"), Outcome == TEXT("Completed80Stages") && bPassed);
+            Report->SetBoolField(TEXT("completed_run"), Outcome == TEXT("CompletedRun") && bPassed);
             Report->SetBoolField(TEXT("actual_menu_continue_verified"), bRestartVerified);
-            Report->SetBoolField(TEXT("post_consumable_menu_restart_requested"), bConsumableRestartRequested);
-            Report->SetBoolField(TEXT("actual_post_consumable_menu_continue_verified"), bConsumableRestartVerified);
-            Report->SetStringField(TEXT("post_consumable_menu_continue_status"), bConsumableRestartVerified ? TEXT("Actual menu Continue after PIE restart preserved the next stable planning save and live unit HP/MP, stock, death, position and plans after a successful consumable release.") : bConsumableRestartRequested ? TEXT("Unverified: post-consumable menu restart was requested but restoration validation did not finish.") : TEXT("Unobserved: no eligible stable controllable planning boundary after a successful natural consumable release was reached; no HP, stock or result was forced."));
+            Report->SetBoolField(TEXT("combat_menu_continue_verified"), bCombatRestartVerified);
             Report->SetNumberField(TEXT("completed_combats"), CompletedCombats);
             Report->SetNumberField(TEXT("completed_encounter_choices"), CompletedChoices);
-            Report->SetNumberField(TEXT("normal_rounds_submitted"), RoundsSubmitted);
-            Report->SetNumberField(TEXT("spectator_combats_after_direct_death"), ObservedSpectatorCombats.Num());
+            Report->SetNumberField(TEXT("auto_battles_observed"), CombatsObserved);
             Report->SetNumberField(TEXT("saved_boundary_deserializations"), SavedBoundaryReads);
             Report->SetNumberField(TEXT("item_purchase_requests"), ItemPurchaseRequests);
             Report->SetNumberField(TEXT("equipment_change_requests"), EquipmentRequests);
             Report->SetNumberField(TEXT("npc_stages_observed"), ObservedStages.Num());
-            Report->SetNumberField(TEXT("consumable_ui_requests"), ConsumableUIRequests);
-            Report->SetNumberField(TEXT("consumable_ui_uses_observed"), ConsumableUIUses);
-            Report->SetArrayField(TEXT("consumable_ui_observations"), ConsumableObservations);
-            Report->SetNumberField(TEXT("recovery_ui_purchases"), RecoveryUIPurchases);
-            Report->SetNumberField(TEXT("consumable_shop_ui_purchases"), ConsumableUIPurchases);
-            Report->SetNumberField(TEXT("revival_ui_purchases"), RevivalUIPurchases);
-            Report->SetStringField(TEXT("revival_ui_status"), RevivalUIPurchases > 0 ? TEXT("Observed through the offered original UI after natural death.") : TEXT("Unobserved: no eligible natural-death revival UI purchase was reached; no death or result was forced."));
-            Report->SetStringField(TEXT("consumable_ui_status"), ConsumableUIUses > 0 ? TEXT("Actual UI plan/Ready, GAS healing, MP cost, quantity and saved boundary observed.") : TEXT("Unobserved: no successful natural consumable UI release was reached; no health or stock override was applied."));
-            Report->SetStringField(TEXT("scope"), TEXT("Actual normal single-player menu creates four default characters with one direct and three production companions. Public encounter/shop/reward/node/plan/Ready requests only. Planning requires a positive participant slot and the original direct character identity; after its natural death, surviving companions remain production AI while the test only observes under the unchanged timeout. No HP, damage, MP, skill catalog, stock, gold, enemy roster, timing, physics or result overrides. Test-only strategy prioritizes legal critical healing or full-value self-healing before visible queued attack power crosses the danger boundary, then finishing a visible enemy, damage and support. Consumable plans use original world-selection/skill/Ready delegates and services use the actual recovery button; these are UI delegates, not physical mouse clicks. For equal legal healing utility, observe an owned consumable once. Observe actual self-heal GAS HP/MP/quantity and durable boundaries; natural death/revival may remain unobserved. Takes offered recovery and usable weapon upgrades through public purchase/equipment requests, reserves two gold for services, and selects offered item rewards by visible skill utility; legacy gold choices still choose the maximum. Actual first-victory menu restart when reached, separately followed or preceded by one actual menu restart at the next controllable planning boundary after successful consumable use. The latter compares the saved HP/MP/stock/progress/checkpoint and restored live units before new plans; it remains unobserved if no eligible boundary occurs. Stable boundaries also undergo checkpoint deserialization. A natural defeat ends observation honestly; one run does not establish overall balance, all strategies, online PvP or manual play quality."));
+            Report->SetNumberField(TEXT("lives_remaining"), LivesRemaining);
+            Report->SetNumberField(TEXT("pvp_wins"), PvpWins);
+            Report->SetStringField(TEXT("scope"), TEXT("Actual normal single-player menu creates four default characters. Public town, shop, equipment, quest, start, reward and continue requests only. Every item shop of the first town and the weapon shop of every later arrival are visited, the medium quest is always taken, and combat is the unmodified auto battle, so nothing plans or readies for any character. No HP, damage, MP, gold, roster, timing or result overrides. One menu restart during the first auto battle must restore its opening boundary, and one after the first finished battle must restore its result. A wipe with a life left passes without reward; the last one ends the observation as a natural defeat. One run does not establish balance, online PvP or manual play quality."));
             if (bQuickEquipOnly) Report->SetStringField(TEXT("scope"), TEXT("Golden Wheatfield inventory double click, right-click equip and saved equipment."));
             if (bSkillPriorityOnly) Report->SetStringField(TEXT("scope"), TEXT("Golden Wheatfield inventory and saves for Priority, down/up, Cycle, Auto and drag reordering."));
             Report->SetArrayField(TEXT("events"), Events);
-            Report->SetObjectField(TEXT("first_planning_presentation"), PresentationReport);
             FString JSON;
             Check(FJsonSerializer::Serialize(Report, TJsonWriterFactory<>::Create(&JSON)) && FFileHelper::SaveStringToFile(JSON, *(Output / TEXT("NormalTargetRun.json"))), TEXT("The complete normal-run outcome and unmodified boundary history are saved."));
-            Test->AddInfo(FString::Printf(TEXT("Normal target Run outcome=%s; combat=%d/20 encounter=%d/60; result Continue=%d; post-consumable planning Continue=%d; file=%s."), *Outcome, CompletedCombats, CompletedChoices, bRestartVerified, bConsumableRestartVerified, *(Output / TEXT("NormalTargetRun.json"))));
+            Test->AddInfo(FString::Printf(TEXT("Normal target Run outcome=%s; combat=%d towns=%d lives=%d pvpWins=%d; result Continue=%d; combat Continue=%d; file=%s."), *Outcome, CompletedCombats, TierTowns.Num(), LivesRemaining, PvpWins, bRestartVerified, bCombatRestartVerified, *(Output / TEXT("NormalTargetRun.json"))));
         }
 
         FAutomationTestBase* Test;
@@ -1364,58 +1027,27 @@ namespace NormalTargetRunReview
         FString LastSignature;
         TStrongObjectPtr<ULevelEditorPlaySettings> Settings;
         TStrongObjectPtr<URunSaveGame> RestartSave;
-        TStrongObjectPtr<URunSaveGame> ConsumableRestartSave;
+        TStrongObjectPtr<URunSaveGame> CombatRestartSave;
         TWeakObjectPtr<AGameplayPlayerController> Controller;
         TSharedPtr<ISlateViewport> RetainedViewport;
         TArray<FRunPartyMember> OriginalParty;
         FRunIdentityData OriginalIdentity;
         TArray<TSharedPtr<FJsonValue>> Events;
         TSet<FString> VerifiedBoundaries;
-        TSet<FString> AttemptedServices;
+        TSet<FString> AttemptedPurchases;
         TSet<FName> ObservedStages;
         int32 ItemPurchaseRequests = 0;
         int32 EquipmentRequests = 0;
-        TSet<FString> PlannedRounds;
         TSet<FGuid> VerifiedCombatStats;
-        TSet<FGuid> ObservedSpectatorCombats;
-        FCombatRoundCommand PendingCommand;
-        FString ServiceUIVisit;
-        FString ConsumablePlanningWaitKey;
-        FString ConsumablePlanningFirstHeader;
-        TArray<FRunPartyMember> ExpectedServiceParty;
-        FGameplayTag PendingServiceTag;
-        TArray<TSharedPtr<FJsonValue>> ConsumableObservations;
-        TWeakObjectPtr<AUnitBase> ConsumableSource;
-        FCombatRoundSkill ObservedConsumableSkill;
-        FGameplayEffectContextHandle ConsumableEffectContext;
-        FGuid ConsumableCombatId;
-        FGuid ConsumableRestartCombatId;
-        FGuid ConsumableCharacterId;
-        FDelegateHandle ConsumableGasHandle;
-        FDelegateHandle ConsumableHealthHandle;
-        int32 ExpectedServiceRevision = 0;
-        int32 ServiceUIPurchases = 0;
-        int32 RecoveryUIPurchases = 0;
-        int32 RevivalUIPurchases = 0;
-        int32 ConsumableUIPurchases = 0;
-        int32 ConsumableUIRequests = 0;
-        int32 ConsumableUIUses = 0;
-        int32 ConsumableRound = 0;
-        int32 ConsumableQuantityBefore = 0;
-        int32 ConsumableAPBefore = 0;
-        int32 ConsumableGasCount = 0;
-        int32 ConsumableHealthChangeCount = 0;
-        float ConsumableHPBefore = 0.f;
-        float ConsumableHPAfter = 0.f;
-        double ServiceUIReadyAt = 0.0;
-        double ServiceObservedAt = 0.0;
-        double ConsumableBoundaryAt = 0.0;
-        double ConsumablePlanningWaitAt = 0.0;
-        bool bPendingFullRecovery = false;
-        bool bObserveConsumableResolving = false;
-        bool bConsumableContext = true;
-        TodoReviewGameplayPresentation::FReadiness FirstPlanningPresentation;
-        TSharedRef<FJsonObject> PresentationReport = MakeShared<FJsonObject>();
+        // The town of each tier, kept for the return after its quest.
+        // 구간마다 방문한 마을이며 퀘스트 뒤에 같은 마을로 돌아왔는지 확인합니다.
+        TMap<int32, FName> TierTowns;
+        TSet<int32> TownArrivals;
+        TSet<FString> VisitedShops;
+        FName PendingPurchase;
+        FString SettledScreen;
+        double SettledAt = 0.0;
+        FGuid RestartCombatId;
         const bool bSkillPriorityOnly = FParse::Param(FCommandLine::Get(), TEXT("ProjectASkillPriorityOnly"));
         const bool bQuickEquipOnly = FParse::Param(FCommandLine::Get(), TEXT("ProjectAQuickEquipOnly"));
         int32 EquipStep = 0;
@@ -1425,24 +1057,25 @@ namespace NormalTargetRunReview
         int32 Stage = 0;
         int32 CompletedCombats = 0;
         int32 CompletedChoices = 0;
-        int32 RoundsSubmitted = 0;
+        int32 LivesRemaining = 0;
+        int32 PvpWins = 0;
+        int32 CombatsObserved = 0;
         int32 SavedBoundaryReads = 0;
         double RunStarted = 0.0;
         double PhaseStarted = 0.0;
         double LastProgress = 0.0;
         double TerminalStarted = 0.0;
-        double FirstPlanningStarted = 0.0;
+        double CombatObservedAt = 0.0;
         bool bPassed = true;
         bool bInitialPartyRecorded = false;
         bool bRestartRequested = false;
         bool bRestartVerified = false;
         bool bBoundedReviewObserved = false;
-        bool bConsumableRestartRequested = false;
-        bool bConsumableRestartVerified = false;
-        bool bResumingConsumableBoundary = false;
+        bool bCombatRestartRequested = false;
+        bool bCombatRestartVerified = false;
+        bool bResumingCombat = false;
         bool bTerminalObserved = false;
-        bool bAwaitingPlan = false;
-        bool bCapturedFirstPlanning = false;
+        bool bCombatCaptured = false;
     };
 }
 
