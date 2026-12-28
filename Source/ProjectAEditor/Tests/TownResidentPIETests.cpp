@@ -52,10 +52,13 @@ namespace
                     const int32 Index = It->IsShop() ? It->GetSlotIndex() : It->IsInn() ? 7 : It->IsQuestGiver() ? 8 : 9;
                     Views.Add(Index, *It);
                 }
-                if (!Test->TestEqual(TEXT("마을 주민 카메라 수"), Views.Num(), 10)) return true;
+                if (!Test->TestEqual(TEXT("마을 주민 카메라 수"), Views.Num(), 9)) return true;
             }
             if (FScreenshotRequest::IsScreenshotRequested()) return false;
-            if (IndexToShow == Views.Num()) return true;
+            // Skip the closed shop slot, which has no resident.
+            // 주민이 없는 닫힌 상점 슬롯은 건너뛴다.
+            while (IndexToShow < 10 && !Views.Contains(IndexToShow)) ++IndexToShow;
+            if (IndexToShow == 10) return true;
             ATownBuilding* Building = Views.FindRef(IndexToShow).Get();
             if (!Test->TestNotNull(TEXT("주민 카메라"), Building)) return true;
             if (!Shown)
@@ -111,8 +114,8 @@ namespace
                 }
             }
             Test->TestEqual(TEXT("황금밀밭 무기 상인 수"), Smiths, 1);
-            Test->TestEqual(TEXT("황금밀밭 인간 주민 수"), Count, 10);
-            Test->TestEqual(TEXT("황금밀밭 주민의 서로 다른 얼굴 수"), Faces.Num(), 10);
+            Test->TestEqual(TEXT("황금밀밭 인간 주민 수"), Count, 9);
+            Test->TestEqual(TEXT("황금밀밭 주민의 서로 다른 얼굴 수"), Faces.Num(), 9);
         }
 
         FAutomationTestBase* Test;

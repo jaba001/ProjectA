@@ -214,8 +214,9 @@ private:
         int32 Inns = 0;
         int32 Chiefs = 0;
         int32 Sites = 0;
-        // A town with encounters gives up its closed potion shop building for their place.
-        // 인카운터가 있는 마을은 닫힌 물약 상점 건물 대신 인카운터 장소를 둡니다.
+        // The closed slot has no building. A town with encounters stands its host on that lot.
+        // 닫힌 슬롯에는 건물이 없으며 인카운터가 있는 마을은 그 터에 담당자를 둡니다.
+        constexpr int32 ExpectedShops = RunTownLayout::SlotCount - 1;
         const int32 ExpectedSites = RunTownEncounters::FindInTown(Theme.TownTag).IsEmpty() ? 0 : 1;
         const int32 ExpectedChiefs = Theme.TownTag == RunTownLayout::GetBasicTownTag() ? 1 : 0;
         AGameplayPlayerController* Gameplay = Cast<AGameplayPlayerController>(Controller);
@@ -272,13 +273,13 @@ private:
             }
             Check(Nearest == Building, Label + TEXT(" wins the click at its own screen point (no other volume in front)."));
         }
-        Test->TestEqual(Name + TEXT(" 상점 슬롯 수"), Slots.Num(), RunTownLayout::SlotCount - ExpectedSites);
+        Test->TestEqual(Name + TEXT(" 상점 슬롯 수"), Slots.Num(), ExpectedShops);
         Test->TestEqual(Name + TEXT(" 인카운터 장소 수"), Sites, ExpectedSites);
         Test->TestEqual(Name + TEXT(" 퀘스트 NPC 수"), Quests, 1);
         Test->TestEqual(Name + TEXT(" 출구 수"), Exits, 1);
         Test->TestEqual(Name + TEXT(" 여관 수"), Inns, 1);
         Test->TestEqual(Name + TEXT(" 촌장 수"), Chiefs, ExpectedChiefs);
-        Test->TestEqual(Name + TEXT(" 독립 클릭 대상 수"), Buildings.Num(), RunTownLayout::SlotCount + 3 + ExpectedChiefs);
+        Test->TestEqual(Name + TEXT(" 독립 클릭 대상 수"), Buildings.Num(), ExpectedShops + ExpectedSites + 3 + ExpectedChiefs);
         if (Gameplay) ReviewNameplates(Gameplay, Theme.TownTag, Buildings.Num(), ExpectedChiefs);
         // Use the widget DPI scale for the design-space clearance, including width-limited windows.
         // 가로가 좁은 창에서도 위젯 DPI 배율로 디자인 기준 간격을 검사합니다.

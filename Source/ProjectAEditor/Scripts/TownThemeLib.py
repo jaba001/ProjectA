@@ -80,6 +80,10 @@ for index in (3, 4, 5):
 # Shop slot order shared by every town (TOWNS.csv columns): weapon, helmet, accessory, armor, potion, gloves, boots.
 # 모든 마을이 공유하는 상점 슬롯 순서(TOWNS.csv 열)입니다: 무기·투구·액세서리·갑옷·물약·장갑·신발.
 SLOT_NAMES = ("Weapon", "Helmet", "Accessory", "Armor", "Potion", "Gloves", "Boots")
+# Potions are gone, so their slot has no shop. A town with encounters stands its host on that lot instead.
+# 물약이 없어 그 슬롯에는 상점을 짓지 않는다. 인카운터가 있는 마을은 그 터에 담당자를 세운다.
+CLOSED_SLOT = 4
+SHOP_SLOTS = tuple(slot for slot in range(7) if slot != CLOSED_SLOT)
 
 WEAPONS = "/Game/Weapon_Pack/Mesh"
 ROG = "/Game/ROG_Modular_Armor"
@@ -656,7 +660,7 @@ class Town:
         if exit_actor:
             exit_actor.set_editor_property("highlight_actors", [actor for actor in getattr(self, "exit_actors", []) if not is_foliage(actor)])
             self._focus_light(exit_actor)
-        missing = [SLOT_NAMES[slot] for slot in range(7) if slot not in self.shops]
+        missing = [SLOT_NAMES[slot] for slot in SHOP_SLOTS if slot not in self.shops]
         if missing:
             self.report["warnings"].append("missing shops: " + ", ".join(missing))
         self.report["meshes"] = self.count

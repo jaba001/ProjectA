@@ -204,7 +204,7 @@ def update(district, apply):
         if actor.get_editor_property("inn"):
             edited = update_inn(district.t, actor, actors, apply)
         elif (actor.get_editor_property("departure") or actor.get_editor_property("quest_giver")
-                or actor.get_editor_property("village_chief")):
+                or actor.get_editor_property("village_chief") or actor.get_editor_property("encounter_site")):
             continue
         else:
             edited = update_shop(district, actor, actors, apply)

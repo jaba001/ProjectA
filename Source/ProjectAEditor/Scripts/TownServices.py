@@ -17,7 +17,7 @@ SURFACE = L.MATERIAL_DIR + "/MI_TownAlloy"
 BARREL = L.DUNGEON + "/container/SM_PROP_barrel_dungeon_02"
 CHEST = L.DUNGEON + "/container/SM_PROP_chest_dungeon_02"
 ROLES = ("departure", "quest_giver", "inn", "village_chief")
-ENCOUNTER_SLOT = 4
+SITE_HALF = (163, 176, 222)
 BATH_ATTENDANT = 460
 BATH_OFFSET = 70
 
@@ -37,13 +37,31 @@ class Service(NamedTuple):
         return self.label, transform, vec(*self.half)
 
 
-def hosts_encounter(tag, slot):
-    # The closed potion shop becomes the encounter site in every town listed in TOWN_ENCOUNTERS.csv.
-    # TOWN_ENCOUNTERS.csv에 있는 마을은 닫힌 물약 상점 자리를 인카운터 장소로 쓴다.
-    if slot != ENCOUNTER_SLOT:
-        return False
+def hosts_encounter(tag):
     with (L.ROOT / "DataCatalogs/TOWN_ENCOUNTERS.csv").open(encoding="utf-8-sig", newline="") as stream:
         return any(row["마을 태그"] == tag for row in csv.DictReader(stream))
+
+
+def encounter_site(district, person, costume, yaw):
+    # The host stands alone on the closed lot, so the click volume wraps the person instead of a building.
+    # 닫힌 터에 담당자만 서 있으므로 클릭 범위는 건물이 아니라 인물을 감싼다.
+    t = district.t
+    for actor in (person, *costume):
+        actor.set_folder_path(L.GENERATED + "/Services/Encounter")
+    point = person.get_actor_location()
+    building = t._building(district.key + "_EncounterSite", point.x, point.y, yaw, SITE_HALF, SITE_HALF[2])
+    for role in ROLES:
+        building.set_editor_property(role, False)
+    building.set_editor_property("slot_index", L.CLOSED_SLOT)
+    building.set_editor_property("encounter_site", True)
+    building.set_editor_property("highlight_actors", [person, *costume])
+    portraits.frame(building, person, residents.ROSTERS[district.key][L.CLOSED_SLOT + 1], True)
+    t._focus_light(building)
+
+
+def host_encounter(district):
+    x, y, yaw = district.encounter_spot()
+    encounter_site(district, *residents.spawn(district.t, L.CLOSED_SLOT + 1, x, y, yaw), yaw)
 
 
 def layout(district, actors):
@@ -163,14 +181,17 @@ def install(district, apply):
         require(actor.get_editor_property("town_tag").export_text() == tag, label + " 마을 태그 오류")
         roles = [role for role in ROLES if actor.get_editor_property(role)]
         if not roles:
-            slot = actor.get_editor_property("slot_index")
-            slots.append(slot)
-            if hosts_encounter(t.tag, slot) and not actor.get_editor_property("encounter_site"):
-                sites.append(actor)
+            if actor.get_editor_property("encounter_site"):
+                sites.append(label)
+            else:
+                slots.append(actor.get_editor_property("slot_index"))
             continue
         require(len(roles) == 1 and roles[0] not in found, label + " 역할 중복")
         found.add(roles[0])
-    require(sorted(slots) == list(range(7)), t.level + " 상점 슬롯 오류")
+    require(tuple(sorted(slots)) == L.SHOP_SLOTS, t.level + " 상점 슬롯 오류")
+    hosted = hosts_encounter(t.tag)
+    require(len(sites) <= hosted, t.level + " 인카운터 장소 수 오류")
+    add_site = hosted and not sites
     require({"departure", "quest_giver"}.issubset(found), t.level + " 출구 또는 퀘스트 담당자 누락")
     require("village_chief" not in found or t.tag == "Town.Theme.Basic", t.level + " 촌장 위치 오류")
     services = layout(district, actors)
@@ -183,15 +204,19 @@ def install(district, apply):
         else:
             require(not district.in_shop_view(service.x, service.y, service.half[0]), service.label + " 상점 시야 충돌")
         check_assets(service, district.key)
-    screen = t.check_screen(planned=[service.volume() for service in missing])
+    planned = [service.volume() for service in missing]
+    if add_site:
+        residents.assets(residents.ROSTERS[district.key][L.CLOSED_SLOT + 1])
+        x, y, yaw = district.encounter_spot()
+        lift = getattr(district, "lifts", {}).get(L.CLOSED_SLOT, 0)
+        planned.append((district.key + "_EncounterSite", unreal.Transform(location=vec(x, y, SITE_HALF[2] + lift), rotation=unreal.Rotator(0, 0, yaw), scale=vec(1, 1, 1)), vec(*SITE_HALF)))
+    screen = t.check_screen(planned=planned)
     require(not screen["problems"], t.level + " " + str(screen["problems"]))
-    if apply:
-        for actor in sites:
-            actor.modify()
-            actor.set_editor_property("encounter_site", True)
-    if apply and missing:
+    if apply and (missing or add_site):
         for service in missing:
             place(district, service)
+        if add_site:
+            district.host_encounter()
         screen = t.check_screen()
         require(not screen["problems"], t.level + " " + str(screen["problems"]))
     for service in services:
@@ -202,5 +227,5 @@ def install(district, apply):
             require(len(parts) == 2 and all(actor in parts for actor in (person, service.bath)), "온천은 탕과 안내인만 강조해야 합니다.")
     t.report["screen"] = screen
     t.report["services"] = [service.label for service in missing]
-    t.report["encounter_sites"] = [actor.get_actor_label() for actor in sites]
-    return bool(missing or sites)
+    t.report["encounter_site_added"] = add_site
+    return bool(missing or add_site)

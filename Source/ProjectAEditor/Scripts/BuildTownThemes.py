@@ -44,6 +44,7 @@ QUEST_OPPOSITE = {"WorldTree", "Abyss", "MageTower", "HotSpring", "Moonlight", "
 CLOAK_LIT = {"Clockwork", "TurtleShell", "WorldTree", "PopupBook", "ThiefAlley", "Abyss", "Capital", "Colosseum", "Circus", "Sanctuary", "MageTower", "Cyberpunk"}
 SHOP_EYE = 945
 SHOP_ORIGIN = fronts.SHOP_ORIGIN
+KEEPER_OFFSET = 371
 LOOSE_SCENERY = {
     "Market", "Street", "Garden", "Gardens", "Fields", "Graves", "Ore", "Loot", "Cargo", "Guard", "Casks", "Drifts", "Caravan", "Pennants", "Fair", "Caps", "Geodes",
 }
@@ -163,12 +164,35 @@ class District:
         fabrics = districts.AWNINGS.get(self.key, AWNINGS)
         return style, fabrics[slot % len(fabrics)]
 
+    def shop_lights(self, slot, location):
+        x, y, yaw = location
+
+        def offset(d, s):
+            return self.t.offset(x, y, yaw, d, s)
+
+        if self.pack:
+            for forward, side, height, power, reach, hue in self.pack.SHOP_LIGHTS:
+                self.light(*offset(forward, side), height, power, reach, hue)
+        elif self.key == "Cyberpunk":
+            self.light(*offset(548, 62), 216, 31, 412, (255, 228, 208))
+        else:
+            self.light(*offset(548, 62), 196, 37, 412)
+        if residents.ROSTERS[self.key][slot + 1] in residents.CLOAKS and self.key in CLOAK_LIT:
+            self.light(*offset(523, -85), 143, 19, 265, (188, 202, 255))
+
+    def encounter_spot(self):
+        x, y, yaw = self.stalls[L.CLOSED_SLOT]
+        return (*self.t.offset(x, y, yaw, KEEPER_OFFSET, 0), yaw)
+
+    def host_encounter(self):
+        first = set(ACTORS.get_all_level_actors()) if L.CLOSED_SLOT in self.lifts else None
+        services.host_encounter(self)
+        self.shop_lights(L.CLOSED_SLOT, self.stalls[L.CLOSED_SLOT])
+        self.raise_new(first, L.CLOSED_SLOT)
+
     def merchant(self, slot, location):
         x, y, yaw = location
         group = f"Shops/{L.SLOT_NAMES[slot]}"
-        # A shrine is a special encounter site. It has a host but no counter or goods.
-        # 특수 인카운터 장소에는 담당자만 두고 계산대와 상품은 두지 않는다.
-        shrine = slot in getattr(self.pack, "SHRINES", ())
         first = set(ACTORS.get_all_level_actors()) if slot in self.lifts else None
 
         def offset(d, s):
@@ -187,23 +211,14 @@ class District:
             else:
                 parts, half = fronts.shop(self, slot, *self.shop_style(slot))
                 actors = [part.place(self, location, group) for part in parts]
-            if not shrine:
-                actors.extend(self.t.stall(slot, *offset(fronts.COUNTER_OFFSET, 0), yaw, counter=counter, banner=None, cloth=None, counter_size=counter_size, z=-9, goods_scale=getattr(self.pack, "GOODS_SCALE", 0.9)))
-        person, costume = residents.spawn(self.t, slot + 1, *offset(371, 0), yaw)
+            actors.extend(self.t.stall(slot, *offset(fronts.COUNTER_OFFSET, 0), yaw, counter=counter, banner=None, cloth=None, counter_size=counter_size, z=-9, goods_scale=getattr(self.pack, "GOODS_SCALE", 0.9)))
+        person, costume = residents.spawn(self.t, slot + 1, *offset(KEEPER_OFFSET, 0), yaw)
         actors.extend([person, *costume])
-        if self.pack:
-            for forward, side, height, power, reach, hue in self.pack.SHOP_LIGHTS:
-                self.light(*offset(forward, side), height, power, reach, hue)
-        elif self.key == "Cyberpunk":
-            self.light(*offset(548, 62), 216, 31, 412, (255, 228, 208))
-        else:
-            self.light(*offset(548, 62), 196, 37, 412)
-        if residents.ROSTERS[self.key][slot + 1] in residents.CLOAKS and self.key in CLOAK_LIT:
-            self.light(*offset(523, -85), 143, 19, 265, (188, 202, 255))
+        self.shop_lights(slot, location)
         if slot == 3:
             self.light(*offset(603, -175), 194, 27, 361, (254, 211, 158))
         label = f"{self.key}_Slot{slot}_{L.SLOT_NAMES[slot]}Shop"
-        if self.key != "Cyberpunk" and not shrine:
+        if self.key != "Cyberpunk":
             for s in (-1, 1):
                 actors.append(self.place(self.rng.choice(self.pack.CRATES if self.pack else [BARREL, CRATE]), *offset(321, s * 314), yaw + 12, height=self.rng.randint(79, 131), z=-10, folder=group))
             if not self.pack:
@@ -228,7 +243,9 @@ class District:
     def market(self):
         market.clear_storefronts(self.key, ACTORS.get_all_level_actors())
         for i, location in enumerate(self.stalls):
-            self.merchant((0, 3, 1, 5, 4, 2, 6)[i], location)
+            slot = (0, 3, 1, 5, 4, 2, 6)[i]
+            if slot != L.CLOSED_SLOT:
+                self.merchant(slot, location)
         gate = getattr(self.pack, "EXIT", (1775, 0, 180))
         first = set(ACTORS.get_all_level_actors()) if "exit" in self.lifts else None
         if self.pack:

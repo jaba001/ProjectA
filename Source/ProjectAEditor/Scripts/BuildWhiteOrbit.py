@@ -29,6 +29,7 @@ SKYLIGHT = "/Game/Modular_Sci_Fi/Meshes/Build_B/SM_Roof_Structure_03_02"
 HOVER = "/Game/Modular_Sci_Fi/Meshes/Hover_RZ_V6/SK_Hover_RZ_V6"
 FLOOR = -9
 AXIS = 180
+KEEPER_OFFSET = 397
 FRONT_X = -780
 BACK_X = 1310
 INNER_Y = 1175
@@ -119,6 +120,21 @@ class Station:
             for side in (0, 180):
                 self.t.mesh(BLOCK + "Balcon", *self.t.offset(x, y, turn + side, 226 * scale, 0), yaw=turn + side, scale=scale, z=top - 356 * scale * (floor + 1), folder="Skyline", center=True)
 
+    def encounter_spot(self):
+        x, y, _, _ = LOTS[L.CLOSED_SLOT]
+        return (*self.t.offset(x, y, AXIS, KEEPER_OFFSET, 0), AXIS)
+
+    def host_encounter(self):
+        x, y, _, _ = LOTS[L.CLOSED_SLOT]
+        folder = "Services/Encounter"
+        self.part("Dock", *self.t.offset(x, y, AXIS, 85, 0), FLOOR - 29, AXIS, folder=folder)
+        services.host_encounter(self)
+        self.shop_lights(x, y, folder)
+
+    def shop_lights(self, x, y, folder):
+        self.t.light(*self.t.offset(x, y, AXIS, 560, 95), 231, (255, 226, 196), 14, 435, folder)
+        self.t.light(*self.t.offset(x, y, AXIS, 455, -192), 304, (109, 226, 255), 13, 399, folder)
+
     def shop(self, slot, lot):
         x, y, suite, pod = lot
         yaw = 180
@@ -151,9 +167,6 @@ class Station:
                 parts.append(self.part("Arm", *at(-69, -143), 480, yaw + 90, 0.96, folder))
             elif slot in (1, 6):
                 parts.append(self.part("Solar", *at(-37, 126), 480, yaw, 1.05, folder))
-            elif slot == 4:
-                for lateral in (102, 198):
-                    parts.append(self.t.mesh(LAB + "LabBarrels01_1", *at(-106, lateral), yaw=yaw, scale=1.52, z=480, folder=folder))
             else:
                 parts.append(self.t.mesh(LAB + "LabHoloProjector01_Base", *at(-53, -160), yaw=yaw, scale=1.55, z=480, folder=folder))
         parts.append(self.t.mesh(LAB + "ControlPanel01", *at(414, 297 if slot == 3 else -297), yaw=yaw + 168, scale=1.1, z=FLOOR, folder=folder))
@@ -163,11 +176,10 @@ class Station:
             costume = residents.dress(person, KEY, 8)
             parts.append(self.t.mesh(FURNITURE + "Table", *at(516), yaw=yaw, z=FLOOR, folder=folder, center=True))
         else:
-            person, costume = residents.spawn(self.t, slot + 1, *at(397), yaw)
+            person, costume = residents.spawn(self.t, slot + 1, *at(KEEPER_OFFSET), yaw)
             parts.extend(self.t.stall(slot, *at(516), yaw, counter=KIT + "Counter", counter_size=259, cloth=None, banner=None, z=FLOOR, goods_scale=0.81, side_props=False))
         parts.extend([person, *costume])
-        self.t.light(*at(560, 95), 231, (255, 226, 196), 14, 435, folder)
-        self.t.light(*at(455, -192), 304, (109, 226, 255), 13, 399, folder)
+        self.shop_lights(x, y, folder)
         # Align the tops of the click boxes with the upper roof or the storefront sign.
         # 클릭 영역의 윗면을 2층 지붕이나 1층 간판의 높이에 맞춘다.
         height = 458 if suite else 290
@@ -175,7 +187,6 @@ class Station:
         building.set_editor_property("inn", inn)
         if not inn:
             building.set_editor_property("slot_index", slot)
-            building.set_editor_property("encounter_site", services.hosts_encounter(TAG, slot))
             self.t.shops[slot] = {"building": building, "actors": parts, "keeper": person}
         else:
             building.set_editor_property("highlight_actors", parts)
@@ -230,7 +241,10 @@ class Station:
         self.deck()
         self.district()
         for slot, lot in enumerate(LOTS):
-            self.shop(slot, lot)
+            if slot != L.CLOSED_SLOT:
+                self.shop(slot, lot)
+        if services.hosts_encounter(TAG):
+            self.host_encounter()
         # Let the visit controller select the overview after streaming.
         # 스트리밍이 끝나면 방문 컨트롤러가 전경 카메라를 선택한다.
         camera = self.t.overview((-5610, 0, 4580), (66, 0, 200), 54)
