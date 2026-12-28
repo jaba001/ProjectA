@@ -169,7 +169,7 @@ def pool(d):
     return d.inn_position[0] - services.BATH_OFFSET, d.inn_position[1]
 
 
-BATH = (-998, 1090)
+BATH = (1032, 1090)
 
 
 def drift(x, y):

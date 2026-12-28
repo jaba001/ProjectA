@@ -52,7 +52,7 @@ def lot(along, across, yaw):
     return round(x), round(y), yaw
 
 
-LAYOUT = ([lot(-1480, -1560, 146), lot(-180, -1560, 146), lot(1080, -1560, 150), lot(2280, -1560, 156), lot(700, 1480, 222), lot(2250, 2250, 220), lot(3360, 1560, 212)], (-1190, 1400))
+LAYOUT = ([lot(-1480, -1560, 146), lot(-180, -1560, 146), lot(1080, -1560, 150), lot(2280, -1560, 156), (-1072, 1400, 180), lot(2250, 2250, 220), lot(3360, 1560, 212)], spot(612, 1401))
 EXIT = (*spot(3060, 60), 200)
 
 # Each building gives its front axis, front edge, centre line and scale, all measured above ground from the pack mesh.

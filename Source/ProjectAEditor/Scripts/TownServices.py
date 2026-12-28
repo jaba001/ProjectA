@@ -32,8 +32,8 @@ class Service(NamedTuple):
     yaw: float = 180
     bath: unreal.StaticMeshActor | None = None
 
-    def volume(self):
-        transform = unreal.Transform(location=vec(self.x, self.y, self.half[2]), rotation=unreal.Rotator(0, 0, 0 if self.bath else self.yaw), scale=vec(1, 1, 1))
+    def volume(self, lift=0):
+        transform = unreal.Transform(location=vec(self.x, self.y, self.half[2] + lift), rotation=unreal.Rotator(0, 0, 0 if self.bath else self.yaw), scale=vec(1, 1, 1))
         return self.label, transform, vec(*self.half)
 
 
@@ -204,17 +204,21 @@ def install(district, apply):
         else:
             require(not district.in_shop_view(service.x, service.y, service.half[0]), service.label + " 상점 시야 충돌")
         check_assets(service, district.key)
-    planned = [service.volume() for service in missing]
+    lifts = getattr(district, "lifts", {})
+    planned = [service.volume(lifts.get(7, 0) if service.role == "inn" else 0) for service in missing]
     if add_site:
         residents.assets(residents.ROSTERS[district.key][L.CLOSED_SLOT + 1])
         x, y, yaw = district.encounter_spot()
-        lift = getattr(district, "lifts", {}).get(L.CLOSED_SLOT, 0)
+        lift = lifts.get(L.CLOSED_SLOT, 0)
         planned.append((district.key + "_EncounterSite", unreal.Transform(location=vec(x, y, SITE_HALF[2] + lift), rotation=unreal.Rotator(0, 0, yaw), scale=vec(1, 1, 1)), vec(*SITE_HALF)))
     screen = t.check_screen(planned=planned)
     require(not screen["problems"], t.level + " " + str(screen["problems"]))
     if apply and (missing or add_site):
         for service in missing:
+            first = set(L.ACTORS.get_all_level_actors()) if service.role == "inn" and 7 in lifts else None
             place(district, service)
+            if first:
+                district.raise_new(first, 7)
         if add_site:
             district.host_encounter()
         screen = t.check_screen()

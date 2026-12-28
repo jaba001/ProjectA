@@ -49,7 +49,7 @@ SHOP_LIGHTS = ((548, 62, 196, 38, 412, CANDLE), (300, -150, 236, 16, 420, SOUL))
 
 # Lanes fan out from the great mausoleum behind the gate, so every tomb turns toward the central square.
 # 골목이 출구 뒤 대영묘에서 부챗살처럼 퍼지며 납골당마다 중앙 광장을 향한다.
-LAYOUT = ([(1290, -1060, 163), (760, -2230, 146), (-520, -2360, 154), (-860, -1130, 172), (1180, 1190, 201), (560, 2260, 216), (-640, 2280, 204)], (-960, 1140))
+LAYOUT = ([(1290, -1060, 163), (760, -2230, 146), (-520, -2360, 154), (-860, -1130, 172), (-842, 1140, 180), (560, 2260, 216), (-640, 2280, 204)], (1070, 1148))
 
 # Body, scale, depth of its front and canopy of each slot; the last entry is the inn.
 # 슬롯마다 몸체, 배율, 정면 위치와 처마를 정하며 마지막은 여관이다.
