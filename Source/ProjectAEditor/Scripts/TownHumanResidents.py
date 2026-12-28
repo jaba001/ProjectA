@@ -48,6 +48,10 @@ class Human(NamedTuple):
         else:
             yield robe + "Robes/SkeletalMeshes/SK_Chest" + self.robe
         yield robe + "Gloves/SkeletalMeshes/SK_Gloves1_" + self.gloves
+        if self.robe.startswith("2_"):
+            # The Chest2 robes end above the elbow, so bare arms fill the gap down to the gloves.
+            # Chest2 로브는 팔꿈치 위에서 끝나므로 장갑까지 맨팔을 함께 입힌다.
+            yield PACK + f"Characters/{root}Body_parts/SK_{self.rig}_Arms"
         if self.shoulders:
             yield robe + "Shoulders/SkeletalMeshes/SK_Shoulders_" + self.shoulders
         if self.cloak:

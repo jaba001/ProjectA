@@ -107,11 +107,23 @@ namespace
                 Test->TestFalse(TEXT("포즈 전용 몸체 숨김"), Body->IsVisible());
                 Test->TestTrue(TEXT("ROG 인체 사용"), GetPathNameSafe(Body->GetSkeletalMeshAsset()).StartsWith(TEXT("/Game/ROG_Modular_Armor/")));
                 Test->TestTrue(TEXT("얼굴과 상하의, 신발, 장갑을 갖춘 주민"), Parts.Num() >= 5);
+                bool bShortSleeves = false;
+                bool bBareArms = false;
                 for (UTownResidentPartComponent* Part : Parts)
                 {
+                    const FString MeshName = GetNameSafe(Part->GetSkeletalMeshAsset());
+                    bShortSleeves |= MeshName.StartsWith(TEXT("SK_Chest2_"));
+                    if (MeshName == TEXT("SK_Manny_Arms") || MeshName == TEXT("SK_Quinn_Arms"))
+                    {
+                        bBareArms = true;
+                        Test->TestTrue(TEXT("맨팔에 주민의 피부색 적용"), Part->Palette && !Part->SkinToneId.IsNone());
+                        Test->TestTrue(TEXT("맨팔 표시와 포즈 연결"), Part->IsVisible() && Part->LeaderPoseComponent.Get() == Body);
+                        continue;
+                    }
                     Test->TestTrue(TEXT("플레이 시 복장 표시와 포즈 연결"), Part->IsVisible() && Part->LeaderPoseComponent.Get() == Body);
                     if (Part->Palette && Part->GetSkeletalMeshAsset()) Faces.Add(Part->GetSkeletalMeshAsset());
                 }
+                Test->TestEqual(*FString::Printf(TEXT("%s 반소매 옷과 맨팔"), *It->GetActorLabel()), bBareArms, bShortSleeves);
             }
             Test->TestEqual(TEXT("황금밀밭 무기 상인 수"), Smiths, 1);
             Test->TestEqual(TEXT("황금밀밭 인간 주민 수"), Count, 9);

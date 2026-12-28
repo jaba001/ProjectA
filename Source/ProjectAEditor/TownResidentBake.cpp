@@ -4,6 +4,7 @@
 #include "AssetCompilingManager.h"
 #include "DataAsset/CharacterAppearanceCatalog.h"
 #include "Engine/SkeletalMesh.h"
+#include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Town/TownResidentPartComponent.h"
 #include "GroomAsset.h"
 #include "GroomBindingAsset.h"
@@ -17,7 +18,19 @@ namespace
         USkeletalMesh* Mesh = nullptr;
         UMaterialInterface* Material = nullptr;
         FTransform Fit = FTransform::Identity;
+        bool bBareSkin = false;
     };
+
+    // Exposed limbs use the same skin material as the player's short-sleeved armor.
+    // 옷 밖으로 드러난 팔은 플레이어의 반소매 갑옷과 같은 피부 재질을 쓴다.
+    const FRunEquipmentUnderlayer* FindBareSkin(const USkeletalMesh* Mesh, FName BodyId)
+    {
+        const URunEquipmentCatalog& Equipment = URunEquipmentCatalog::Get();
+        return Equipment.Underlayers.FindByPredicate([&](const FRunEquipmentUnderlayer& Layer)
+        {
+            return Layer.bUseSkinTone && Equipment.ResolveBodyMesh(Layer.MeshAsset, BodyId) == FSoftObjectPath(Mesh);
+        });
+    }
 
     // Match by asset, not by component registration order after streaming.
     // 스트리밍 후의 컴포넌트 등록 순서에 의존하지 않고 에셋으로 대조한다.
@@ -35,6 +48,14 @@ namespace
             UTownResidentPartComponent* Part = *Found;
             if (Part->GetAttachParent() != Body || Part->LeaderPoseComponent.Get() != Body
                 || !Part->HeadFit.Equals(Layer.Fit) || (Layer.Material && Part->GetMaterial(0) != Layer.Material)) return false;
+            if (Layer.bBareSkin)
+            {
+                if (Part->Palette != Catalog || Part->SkinToneId != Selection.SkinToneId) return false;
+                for (int32 Slot = 0; Slot < Part->GetNumMaterials(); ++Slot)
+                {
+                    if (Part->GetMaterial(Slot) != Layer.Material) return false;
+                }
+            }
             if (!Catalog || Layer.Mesh != Layers[0].Mesh) continue;
             if (Part->SkinToneId != Selection.SkinToneId || Part->HairColorId != Selection.HairColorId
                 || Part->Palette != Catalog) return false;
@@ -107,7 +128,14 @@ int32 UCharacterAppearanceAssetLibrary::BakeTownResident(ASkeletalMeshActor* Act
         for (USkeletalMesh* Mesh : Clothes)
         {
             if (Mesh->GetSkeleton() != Leader->GetSkeleton()) return -1;
-            Layers.Add({Mesh});
+            FResidentLayer& Layer = Layers.Add_GetRef({Mesh});
+            if (const FRunEquipmentUnderlayer* Skin = FindBareSkin(Mesh, Selection.BodyId))
+            {
+                const FSoftObjectPath* BodyMaterial = Skin->MaterialByBody.Find(Selection.BodyId);
+                Layer.Material = Cast<UMaterialInterface>((BodyMaterial ? *BodyMaterial : Skin->Material).TryLoad());
+                Layer.bBareSkin = true;
+                if (!Layer.Material) return -1;
+            }
         }
         TArray<FCharacterGroomPart> Hair;
         Catalog->GetVisibleGrooms(Selection, Hair);
@@ -151,6 +179,12 @@ int32 UCharacterAppearanceAssetLibrary::BakeTownResident(ASkeletalMeshActor* Act
         Part->SetSkeletalMeshAsset(Layer.Mesh);
         Part->HeadFit = Layer.Fit;
         if (Layer.Material) Part->SetMaterial(0, Layer.Material);
+        if (Layer.bBareSkin)
+        {
+            for (int32 Slot = 1; Slot < Part->GetNumMaterials(); ++Slot) Part->SetMaterial(Slot, Layer.Material);
+            Part->Palette = Catalog;
+            Part->SkinToneId = Selection.SkinToneId;
+        }
         Part->RegisterComponent();
         if (!Catalog || Layer.Mesh != Layers[0].Mesh) continue;
         Part->Palette = Catalog;
