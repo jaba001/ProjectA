@@ -1,0 +1,12 @@
+{
+	"nativeClass": "UCombatFeedbackLayer",
+	"nativeHeaderPath": "Source/ProjectA/UI/Combat/CombatFeedbackLayer.h",
+	"nativeSourcePath": "Source/ProjectA/UI/Combat/CombatFeedbackLayer.cpp",
+	"blueprintName": "WBP_CombatFeedbackLayer",
+	"assetPath": "/Game/User_JeHoon/UI/Gameplay",
+	"parentClass": "UUserWidget",
+	"generateNativeSource": false,
+	"widgets": [
+		{ "name": "UnitHost", "type": "CanvasPanel", "parent": "", "bind": true }
+	]
+}

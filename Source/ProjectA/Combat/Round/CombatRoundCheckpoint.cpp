@@ -223,7 +223,10 @@ bool ACombatRoundCoordinator::RestorePlanningCheckpoint(const FCombatCheckpointD
         // Keep the identities registered from the live units, which a checkpoint saved before they existed does not hold.
         // 현재 유닛으로 등록한 식별 정보를 유지하며 그 정보가 생기기 전에 저장한 체크포인트에는 없습니다.
         const TArray<FCombatReportUnit> Registered = MoveTemp(CombatReport.Units);
+        TArray<FCombatReportPortrait> Portraits = MoveTemp(CombatReport.Portraits);
         CombatReport = Checkpoint.Report;
+        CombatReport.CombatId = View.CombatId;
+        CombatReport.Portraits = MoveTemp(Portraits);
         for (int32 Index = 0; Index < Registered.Num(); ++Index) CombatReport.Units[Index].MonsterId = Registered[Index].MonsterId;
         PublishedReportEvents = INDEX_NONE;
     }

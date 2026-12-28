@@ -187,6 +187,8 @@ namespace CombatItemPassives
             Add(Skill, Status_Poisoned, HandVenom);
         }
         else ConvertBaseStatuses(A, Skill);
+        A.bSelfBurnPending = bFirst && A.Use("SelfIgnite", Now);
+        if (A.bSelfBurnPending) Add(Skill, Status_Burning, A.Amount("SelfIgnite"));
         if (bFirst)
         {
             if (A.CounterTarget != INDEX_NONE)
@@ -221,8 +223,9 @@ namespace CombatItemPassives
             if (bMagic && A.Use("FirstSpell", Now)) Damage += 5.f;
             if (bMagic)
             {
-                Damage += A.SpellBonus;
-                A.SpellBonus = 0.f;
+                Damage += A.CastHealingBonus + A.StoredMagic;
+                A.CastHealingBonus = 0.f;
+                A.StoredMagic = 0.f;
                 if (A.Extra.bSwapCast) Damage += A.Amount("SpellSwap");
             }
             // A projectile can land after its cast ended, so the walked distance of that cast is also kept.
@@ -399,11 +402,16 @@ namespace CombatItemPassives
         if (Contact == 1
             && D.Has("Winch")
             && ++D.SkillsTaken % 3 == 0) Damage -= D.Amount("Winch");
-        if (bMagic && D.Has("MagicResist")) Damage *= 1.f - D.Amount("MagicResist");
-        if (bMagic && D.Has("StoreMagic"))
+        if (bMagic && D.Has("MagicResist")) Damage -= FMath::Clamp(Damage * D.Amount("MagicResist"), 0.f, MagicResistLimit);
+        if (const FRule* Robe = D.FindEquippedRule("StoreMagic"))
         {
-            D.SpellBonus += FMath::Max(0.f, Damage * 0.3f);
-            Damage *= 0.7f;
+            if (bMagic)
+            {
+                const float Prevented = FMath::Max(0.f, Damage * 0.3f);
+                D.StoredMagic = FMath::Min(Robe->Amount, D.StoredMagic + Prevented);
+                Damage -= Prevented;
+            }
+            else if (bPhysical) Damage *= 1.1f;
         }
         if (Damage >= 25.f && D.Has("HeavyGuard")) Damage -= D.Amount("HeavyGuard");
         if (D.Use("Hive", Now)) Damage -= 8.f;
@@ -413,7 +421,7 @@ namespace CombatItemPassives
         if (Now - D.StillSince >= 2.0 && D.Has("Root")) Damage *= 0.85f;
         if (Now - D.StillSince >= 2.0 && D.Use("Ambush", Now)) Damage -= 18.f;
         if (Now - D.StillSince >= 3.0 && D.Use("Brace", Now)) Damage -= 12.f;
-        if (D.Has("FarGuard")) Damage *= Distance >= 400.f ? 0.7f : (Distance <= 200.f ? 1.15f : 1.f);
+        if (const FRule* Guard = D.FindEquippedRule("FarGuard")) Damage *= Distance >= 400.f ? 1.f - Guard->Amount : (Distance <= 200.f ? 1.15f : 1.f);
         if (D.Has("Desperate") && Fraction(Defender) <= 0.4f) Damage *= 1.1f;
         if (D.Has("ShockResist") && CombatStatusRules::Has(Attacker.Statuses, Status_Shocked)) Damage *= 0.85f;
         if (D.Has("Kindle") && CombatStatusRules::Has(Defender.Statuses, Status_Chilled)) Damage *= 1.2f;

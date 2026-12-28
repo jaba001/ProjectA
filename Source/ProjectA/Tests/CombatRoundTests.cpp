@@ -183,6 +183,7 @@ namespace CombatRoundTests
         // Optional ordered loadout for the first human, registered under the aliases Loadout0, Loadout1, ...
         // 첫 인간 유닛의 선택적 장착 목록이며 Loadout0, Loadout1, ... 별칭으로 등록합니다.
         TArray<FCombatRoundSkill> FirstHumanLoadout;
+        TFunction<bool(AUnitBase*)> ConfigureFirstHuman;
         TSubclassOf<AUnitBase> HumanClass = AUnitBase::StaticClass();
         TSubclassOf<AUnitBase> EnemyClass = AUnitBase::StaticClass();
         const FRunMonsterDefinition* EnemyStats = nullptr;
@@ -260,7 +261,11 @@ namespace CombatRoundTests
                 APartyPlayerController* Controller = World->SpawnActor<APartyPlayerController>();
                 if (!Unit || !Controller) return false;
                 if (Index == 0 && FirstConsumables) Unit->Consumables = *FirstConsumables;
-                if (Index == 0 && !FirstHumanLoadout.IsEmpty())
+                if (Index == 0 && ConfigureFirstHuman)
+                {
+                    if (!ConfigureFirstHuman(Unit)) return false;
+                }
+                else if (Index == 0 && !FirstHumanLoadout.IsEmpty())
                 {
                     TArray<TObjectPtr<USkillDefinitionDataAsset>> Loadout;
                     for (int32 SkillIndex = 0; SkillIndex < FirstHumanLoadout.Num(); ++SkillIndex) Loadout.Add(MakeSkill(Unit, FName(*FString::Printf(TEXT("Loadout%d"), SkillIndex)), FirstHumanLoadout[SkillIndex]));
@@ -504,6 +509,10 @@ namespace CombatRoundTests
         return FCombatRoundCommand::StaticStruct()->CompareScriptStruct(&Left, &Right, 0);
     }
 }
+
+#if WITH_EDITOR
+#include "Tests/CombatBuildBalance.inl"
+#endif
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMonsterRosterBattleTest, "ProjectA.Combat.Round.MonsterRosterAttacks", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

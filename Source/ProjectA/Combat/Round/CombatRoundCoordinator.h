@@ -18,6 +18,7 @@
 
 class ACombatArena;
 class ACombatRoundProjectile;
+struct FCombatProjectileCast;
 class ACombatSkillEffectActor;
 class ACombatGridTile;
 class APlayerController;
@@ -133,6 +134,7 @@ private:
         TOptional<FCombatRoundSkill> PreparedVariant;
         int32 NextMeleeStrike = 0;
         bool bMeleeSequenceHit = false;
+        TMap<int32, FVector> Backsteps;
         bool bReleased = false;
         // Track only this caster's pending effects; other units must not delay its local camera return.
         // 다른 유닛이 로컬 카메라 복귀를 지연하지 않도록 이 시전자의 대기 효과만 추적합니다.
@@ -218,6 +220,7 @@ private:
     RunPveDifficulty::FAttackTuning EnemyAttack;
     TArray<CombatItemPassives::FState> Passives;
     void UpdateEquipment(int32 Index, float StepSeconds);
+    void WatchAreaEvade(ACombatSkillEffectActor* Effect, int32 Index, int32 CasterId, FVector Origin);
     bool TryEquipmentMove(int32 Index, const FCombatRoundCommand* Proposed);
     void StartAdditionalEquipment(int32 Index);
     bool TriggerCastPassives(int32 Index, const FCombatRoundSkill& Skill);
@@ -232,6 +235,7 @@ private:
     void HandleEquipmentImpact(int32 Index, int32 SourceIndex, FCombatRoundSkill& HitSkill, float Health, float Shield, bool bDirectDamage);
     bool PreventFatal(int32 Index, float& Amount);
     void HandleLethalDamage(const UAS_Unit* Attributes, float& Damage, int32 Index);
+    void HandleEquipmentHealing(int32 SourceId, FName SkillId, float Healed, float Excess, int32 TargetIndex);
     TArray<double> ActionBlockedUntil;
     // Auto-battle chill applications per unit, each with its own expiry.
     // 자동 전투에서 유닛마다 걸린 냉각이며 각각 만료 시각을 가집니다.
@@ -465,7 +469,7 @@ private:
     void StartKnockback(int32 Index, const AUnitBase* Source, float DistanceCm);
     void AdvanceKnockbacks(float StepSeconds);
     struct FShockDischarge;
-    void ApplyHit(AUnitBase* Source, AUnitBase* Target, const FCombatRoundSkill& Skill);
+    void ApplyHit(AUnitBase* Source, AUnitBase* Target, const FCombatRoundSkill& Skill, FCombatProjectileCast* Shot = nullptr);
     void DischargeShock(int32 Index, int32 SourceIndex, AUnitBase* Source, AUnitBase* Target, bool bEquipment, FShockDischarge& Shock);
     void RegisterRoundProjectile(ACombatRoundProjectile* Projectile, int32 Index, const FCombatRoundSkill& Skill);
     void HandleProjectileResolved(ACombatRoundProjectile* Projectile);

@@ -23,6 +23,7 @@
 #include "Game/GameModes/GameplayGameModeBase.h"
 #include "Game/GameState/GameplayGameState.h"
 #include "Game/Run/RunCheckpointStorage.h"
+#include "Game/Run/RunLevelDesign.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunStateSubsystem.h"
@@ -43,6 +44,7 @@
 #include "Profession/ProfessionBase.h"
 #include "ShaderPipelineCache.h"
 #include "TextureResource.h"
+#include "UI/Combat/CombatPortraitSubsystem.h"
 #include "UI/Gameplay/InventoryWidget.h"
 #include "UI/Gameplay/RunEncounterWidget.h"
 #include "UI/Gameplay/RunMapWidget.h"
@@ -1056,8 +1058,14 @@ namespace StandaloneEntry
             {
                 for (const FRunMonsterDefinition& Monster : Group.EnemyRoster)
                 {
-                    if (!IsReady(Monster.UnitClass)) return false;
-                    for (const FSoftObjectPath& Skill : Monster.SkillPaths()) if (!IsReady(Skill)) return false;
+                    // Save validation checks the packages of unselected monsters without loading their classes or skills.
+                    // 저장 검증은 미선택 몬스터의 클래스와 스킬을 로드하지 않고 패키지를 확인합니다.
+                    FText Error;
+                    if (!Monster.CheckContent(Error))
+                    {
+                        Test->AddError(Monster.UnitClass.ToString() + TEXT(" ") + Error.ToString());
+                        return false;
+                    }
                 }
             }
             for (const FRunWeaponSkillCandidate& Candidate : State.GetWeaponSkillRules().Candidates) if (!IsReady(Candidate.Skill)) return false;
@@ -1188,7 +1196,37 @@ namespace StandaloneEntry
                 (CombatReady - Requested) * 1000.0, (FirstAction - Requested) * 1000.0, EntryFrames.Peak * 1000.0, ActionFrames.Peak * 1000.0, Frames, *FirstSkill.ToString()));
             EntryFrames.Report(*Test, TEXT("Entry"));
             ActionFrames.Report(*Test, TEXT("Action"));
+            if (FParse::Param(FCommandLine::Get(), TEXT("ProjectAResultPortraits"))) CheckRestoredPortraits();
             return End();
+        }
+
+        void CheckRestoredPortraits()
+        {
+            // Serialize an actual party report after timing ends. Clear the photo cache so the test cannot reuse the live meter.
+            // 측정 종료 후 실제 출전 명단을 직렬화합니다. 실시간 미터의 사진을 재사용할 수 없도록 캐시를 비웁니다.
+            URunSaveGame* Save = NewObject<URunSaveGame>();
+            Save->CombatReport = Controller->GetRoundCoordinator()->GetCombatReport();
+            TArray<uint8> Bytes;
+            if (!Test->TestTrue(TEXT("결과 저장 직렬화"), UGameplayStatics::SaveGameToMemory(Save, Bytes))) return;
+            URunSaveGame* Loaded = Cast<URunSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes));
+            if (!Test->TestNotNull(TEXT("결과 저장 읽기"), Loaded)) return;
+            const FCombatReport& Report = Loaded->CombatReport;
+            if (!Test->TestEqual(TEXT("플레이어 전원의 촬영 정보 저장"), Report.Portraits.Num(), PartySize)) return;
+            UCombatPortraitSubsystem* Studio = Controller->GetGameInstance()->GetSubsystem<UCombatPortraitSubsystem>();
+            Studio->PrepareResult(FCombatReport());
+            Studio->PrepareResult(Report);
+            UImage* Image = NewObject<UImage>();
+            TSet<UObject*> Faces;
+            for (const FCombatReportPortrait& Entry : Report.Portraits)
+            {
+                if (!Test->TestTrue(TEXT("유효한 명단 순서"), Report.Units.IsValidIndex(Entry.UnitIndex))) return;
+                Studio->Apply(Image, Report.Units[Entry.UnitIndex], Entry.UnitIndex, 128.f);
+                UTextureRenderTarget2D* Photo = Cast<UTextureRenderTarget2D>(Image->GetBrush().GetResourceObject());
+                if (!Test->TestNotNull(TEXT("결과창이 기본 아이콘 대신 촬영한 캐릭터를 표시"), Photo)) return;
+                Faces.Add(Photo);
+            }
+            Test->TestEqual(TEXT("캐릭터마다 개별 렌더 타깃 복원"), Faces.Num(), PartySize);
+            Test->AddInfo(FString::Printf(TEXT("[ResultPortraits] Restored=%d"), Faces.Num()));
         }
 
         bool Cleanup()

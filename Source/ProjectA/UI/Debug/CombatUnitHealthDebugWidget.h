@@ -12,6 +12,9 @@ class PROJECTA_API UCombatUnitHealthDebugWidget : public UUserWidget
 {
     GENERATED_BODY()
 
+public:
+    static bool IsDisplayEnabled();
+
 protected:
     virtual void NativeOnInitialized() override;
     virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;

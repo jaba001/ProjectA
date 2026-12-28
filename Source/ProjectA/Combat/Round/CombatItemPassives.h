@@ -5,6 +5,7 @@
 #include "Combat/Round/CombatRoundTypes.h"
 
 struct FRunEquipmentVisual;
+struct FCombatProjectileCast;
 
 namespace RunItemHitRules
 {
@@ -35,6 +36,8 @@ namespace CombatItemPassives
     inline constexpr float ShareLimit = 40.f;
     inline constexpr float DuskLimit = 24.f;
     inline constexpr double DuskSeconds = 5.0;
+    inline constexpr double StoredHealingSeconds = 8.0;
+    inline constexpr float MagicResistLimit = 12.f;
     // Armor that conditional effects add or remove, and the share of normal damage rune armor trades for one Strength.
     // 조건부 효과가 더하거나 깎는 방어도와 룬 각인 갑옷이 힘 1로 바꾸는 일반 피해 감소율입니다.
     inline constexpr float LastGuardArmor = 18.f;
@@ -173,6 +176,7 @@ namespace CombatItemPassives
         bool bExtraArrow = false;
         bool bPhysicalGuard = false;
         bool bMagicGuard = false;
+        bool bSelfBurnPending = false;
         double KeepPoisonUntil = 0.0;
         float GainedIntelligence = 0.f;
         double ControlHitUntil = 0.0;
@@ -207,7 +211,6 @@ namespace CombatItemPassives
         bool bRetreating = false;
         bool bCoverAlly = false;
         bool bRetreated = false;
-        double ThreatTime = 0.0;
         FVector ArcCenter = FVector::ZeroVector;
         float ArcSpeed = 0.f;
         FVector Destination = FVector::ZeroVector;
@@ -220,10 +223,18 @@ namespace CombatItemPassives
         float Boost = 0.f;
         float ChargeCredit = 0.f;
         float Converted = 0.f;
+        float OverflowConverted = 0.f;
         float NextDamage = 0.f;
         float NextMultiplier = 1.f;
         float NextReduction = 0.f;
-        float SpellBonus = 0.f;
+        // The rosary spends its strongest heal on cast. The robe spends accumulated prevention on impact.
+        // 묵주는 가장 큰 회복 보너스를 시전할 때 쓰고 법의는 누적 경감량을 적중할 때 씁니다.
+        FName HealingSpell;
+        float CastHealing = 0.f;
+        float StoredHealing = 0.f;
+        double StoredHealingUntil = 0.0;
+        float CastHealingBonus = 0.f;
+        float StoredMagic = 0.f;
         float MeleeBonus = 0.f;
         double BoostUntil = 0.0;
         double RevengeSpeedUntil = 0.0;
@@ -241,10 +252,7 @@ namespace CombatItemPassives
         double MoveEnd = 0.0;
         double KillBonusUntil = 0.0;
         double WoundUntil = 0.0;
-        TWeakObjectPtr<AActor> Threat;
-        FVector ThreatOrigin = FVector::ZeroVector;
-        int32 ThreatCaster = INDEX_NONE;
-        bool bProjectileThreat = false;
+        TMap<TSharedPtr<FCombatProjectileCast>, int32> PendingEvades;
 
         void Equip(const FGameplayTagContainer& ItemTags);
         void EquipHitRules(const FGameplayTagContainer& ItemTags, FGameplayTag Slot);

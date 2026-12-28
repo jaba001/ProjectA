@@ -21,6 +21,9 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnCombatRoundProjectileResolved, ACombatRou
 struct FCombatProjectileCast
 {
     TSet<TWeakObjectPtr<AUnitBase>> Hits;
+    // Secondary damage cancels a dodge without excluding the target from later direct projectiles.
+    // 부가 피해는 회피 보상만 취소하고 뒤따르는 탄의 직격 판정은 유지합니다.
+    TSet<TWeakObjectPtr<AUnitBase>> SplashHits;
     int32 RemainingChains = 0;
     bool bCanFork = false;
 };
@@ -52,6 +55,7 @@ public:
     // 서버 조정자만 시뮬레이션 간격을 전달하며 액터 Tick은 피해를 적용하지 않습니다.
     void AdvanceProjectile(float DeltaSeconds, double PresentationTime = -1.0);
     bool HasResolved() const { return bResolved; }
+    bool CrossedCapsule(const AUnitBase* Unit, FVector Origin) const;
     AUnitBase* PredictStraightHit(AUnitBase* Target, float Horizon, FVector& OutDirection, float& OutTime) const;
 
     void DelayRepeat(float DelaySeconds);

@@ -16,6 +16,7 @@ AUnitBase* ACombatRoundProjectile::PredictStraightHit(AUnitBase* Target, float H
     if (!bInitialized
         || bResolved
         || bTrackTarget
+        || RepeatDelay > 0.f
         || FlightSpeed <= 0.f
         || !IsEligibleTarget(Target)) return nullptr;
     const FVector Start = GetActorLocation();
@@ -30,6 +31,16 @@ AUnitBase* ACombatRoundProjectile::PredictStraightHit(AUnitBase* Target, float H
     OutTime = FVector::Dist(Start, Contact) / FlightSpeed;
     OutDirection = (End - Start).GetSafeNormal2D();
     return SourceUnit.Get();
+}
+
+bool ACombatRoundProjectile::CrossedCapsule(const AUnitBase* Unit, FVector Origin) const
+{
+    const UCapsuleComponent* Body = Unit->GetCapsuleComponent();
+    const FVector Axis = FVector::UpVector * Body->GetScaledCapsuleHalfHeight_WithoutHemisphere();
+    FVector Flight;
+    FVector Spine;
+    FMath::SegmentDistToSegmentSafe(CollisionLaunchPosition, GetActorLocation(), Origin - Axis, Origin + Axis, Flight, Spine);
+    return FVector::DistSquared(Flight, Spine) <= FMath::Square(Body->GetScaledCapsuleRadius() + CollisionRadius);
 }
 
 AUnitBase* ACombatSkillEffectActor::PredictAreaHit(AUnitBase* Target, const FVector& Position, float Horizon, float& OutTime, bool bLineOnly) const
@@ -48,24 +59,57 @@ AUnitBase* ACombatSkillEffectActor::PredictAreaHit(AUnitBase* Target, const FVec
     if (bLineOnly
         && (Definition.bEffectSphere
             || Extent.X <= Extent.Y)) return nullptr;
+    return CoversPosition(Target, Position) ? SourceUnit.Get() : nullptr;
+}
+
+bool ACombatSkillEffectActor::TestedPosition(AUnitBase* Target, FVector Position) const
+{
+    if (!bTestedCollision || !AllowedTargets.Contains(TWeakObjectPtr<AUnitBase>(Target))) return false;
+    if (bOnlyTarget && TargetUnit.Get() != Target) return false;
+    if (Definition.Variant.TargetLimit > 0 && HitOnceUnits.Num() >= Definition.Variant.TargetLimit) return false;
+    return CoversPosition(Target, Position);
+}
+
+bool ACombatSkillEffectActor::CoversPosition(AUnitBase* Target, FVector Position) const
+{
+    const FVector Extent = Definition.EffectHalfExtent;
     const UCapsuleComponent* Capsule = Target->GetCapsuleComponent();
     const float Radius = Capsule->GetScaledCapsuleRadius();
     const float Height = Capsule->GetScaledCapsuleHalfHeight();
     const FVector Local = GetActorQuat().UnrotateVector(Position - StartLocation);
     if (Definition.Variant.Shape.IsValid())
     {
-        if (!CombatSkillVariants::Intersects(Definition.Variant, Local, Radius, Height)) return nullptr;
+        if (!CombatSkillVariants::Intersects(Definition.Variant, Local, Radius, Height)) return false;
     }
     else if (Definition.bEffectSphere)
     {
-        if (Local.SizeSquared2D() > FMath::Square(Extent.X + Radius)) return nullptr;
+        const double Vertical = FMath::Max(0.0, FMath::Abs(Local.Z) - (Height - Radius));
+        if (Local.SizeSquared2D() + Vertical * Vertical > FMath::Square(Extent.X + Radius)) return false;
     }
     else if (FMath::Abs(Local.X) > Extent.X + Radius
         || FMath::Abs(Local.Y) > Extent.Y + Radius
-        || FMath::Abs(Local.Z) > Extent.Z + Height) return nullptr;
+        || FMath::Abs(Local.Z) > Extent.Z + Height) return false;
     const FCollisionQueryParams Params = CombatCollisionPolicy::WorldQuery(GetWorld(), this);
-    if (GetWorld()->LineTraceTestByChannel(InitialOcclusionOrigin, Position, ECC_WorldDynamic, Params, CombatCollisionPolicy::WorldResponses())) return nullptr;
-    return SourceUnit.Get();
+    return !GetWorld()->LineTraceTestByChannel(InitialOcclusionOrigin, Position, ECC_WorldDynamic, Params, CombatCollisionPolicy::WorldResponses());
+}
+
+void ACombatRoundCoordinator::WatchAreaEvade(ACombatSkillEffectActor* Effect, int32 Index, int32 CasterId, FVector Origin)
+{
+    // Keep hits across pulses even when the volume resets its per-pulse exclusion list.
+    // 범위 효과의 타격 제외 목록이 매 주기 초기화되어도 이전 피격을 보존합니다.
+    const TWeakObjectPtr<AUnitBase> Target = View.Units[Index].Unit.Get();
+    const TSharedRef<bool> Hit = MakeShared<bool>(false);
+    Effect->OnImpact.AddWeakLambda(this, [Target, Hit](AUnitBase*, AUnitBase* Other, float) { *Hit |= Target.Get() == Other; });
+    Effect->OnResolved.AddWeakLambda(this, [this, Index, Target, CasterId, Origin, Hit](ACombatSkillEffectActor* Area)
+    {
+        if (*Hit || bCleaningUp
+            || !Target.IsValid()
+            || !Target->IsUnitAlive()
+            || !Passives.IsValidIndex(Index)
+            || !Area->TestedPosition(Target.Get(), Origin)) return;
+        const float Radius = Target->GetCapsuleComponent()->GetScaledCapsuleRadius();
+        if (FVector::DistSquared2D(Origin, Target->GetActorLocation()) > FMath::Square(Radius)) Passives[Index].ConfirmEvade(CasterId, false, SimulationTime);
+    });
 }
 
 void ACombatRoundCoordinator::UpdateEquipment(int32 Index, float StepSeconds)
@@ -107,14 +151,22 @@ void ACombatRoundCoordinator::UpdateEquipment(int32 Index, float StepSeconds)
             Unit->SetRoundMovementVelocity(FVector::ZeroVector);
         }
     }
-    if (State.ThreatCaster != INDEX_NONE && SimulationTime >= State.ThreatTime)
+    // Wait for every sibling, delayed shot and branch of the release, including final blast damage.
+    // 마지막 폭발 피해까지 포함해 같은 시전의 동시탄·지연탄·분기탄이 모두 끝나길 기다립니다.
+    for (auto It = State.PendingEvades.CreateIterator(); It; ++It)
     {
-        if (FVector::DistSquared2D(State.ThreatOrigin, Unit->GetActorLocation()) > FMath::Square(Unit->GetCapsuleComponent()->GetScaledCapsuleRadius()))
+        const auto& CastState = It.Key();
+        if (!CastState->Hits.Contains(Unit) && !CastState->SplashHits.Contains(Unit))
         {
-            State.ConfirmEvade(State.ThreatCaster, State.bProjectileThreat, SimulationTime);
+            if (Projectiles.ContainsByPredicate([&CastState](const ACombatRoundProjectile* Shot)
+            {
+                return IsValid(Shot)
+                    && !Shot->HasResolved()
+                    && Shot->SharedCast == CastState;
+            })) continue;
+            State.ConfirmEvade(It.Value(), true, SimulationTime);
         }
-        State.ThreatCaster = INDEX_NONE;
-        State.Threat.Reset();
+        It.RemoveCurrent();
     }
 }
 
@@ -518,12 +570,22 @@ bool ACombatRoundCoordinator::TryEquipmentMove(int32 Index, const FCombatRoundCo
             && Ally) State.LandingAlly = Ally->UnitId;
         if (Caster)
         {
-            const FCombatRoundUnitView* Source = View.Units.FindByPredicate([Caster](const FCombatRoundUnitView& Other) { return Other.Unit == Caster; });
-            State.ThreatCaster = Source ? Source->UnitId : INDEX_NONE;
-            State.Threat = Threat;
-            State.ThreatOrigin = Start;
-            State.bProjectileThreat = bProjectile;
-            State.ThreatTime = SimulationTime + HitTime;
+            const int32 Source = View.Units.IndexOfByPredicate([Caster](const FCombatRoundUnitView& Other) { return Other.Unit == Caster; });
+            if (Source != INDEX_NONE && bProjectile)
+            {
+                ACombatRoundProjectile* Shot = CastChecked<ACombatRoundProjectile>(Threat);
+                if (!Shot->SharedCast) Shot->SharedCast = MakeShared<FCombatProjectileCast>();
+                const int32 CasterId = View.Units[Source].UnitId;
+                Shot->OnResolved.AddWeakLambda(this, [this, Index, Start, CasterId](ACombatRoundProjectile* Resolved)
+                {
+                    if (bCleaningUp || !Passives.IsValidIndex(Index)) return;
+                    AUnitBase* Defender = View.Units[Index].Unit;
+                    if (!IsValid(Defender) || !Resolved->CrossedCapsule(Defender, Start)) return;
+                    Passives[Index].PendingEvades.Add(Resolved->SharedCast, CasterId);
+                });
+            }
+            else if (Source != INDEX_NONE && Threat == Caster) Actions[Source].Backsteps.Add(Index, Start);
+            else if (Source != INDEX_NONE) WatchAreaEvade(CastChecked<ACombatSkillEffectActor>(Threat), Index, View.Units[Source].UnitId, Start);
         }
         if (Duration <= KINDA_SMALL_NUMBER)
         {

@@ -473,6 +473,20 @@ void AEncounterManager::FinishBackgroundPreparation(uint32 Generation)
         // Skill effects are soft references inside the loaded skills; stream them before the combat session prepares them synchronously.
         // 스킬 이펙트는 읽은 스킬 안의 소프트 참조이므로 전투 세션이 동기로 준비하기 전에 비동기로 읽습니다.
         TArray<FSoftObjectPath> Effects;
+        // Stream optional presentation assets alongside skills, without making a missing HUD a combat failure.
+        // 표시 에셋은 스킬과 함께 미리 읽되 HUD 누락으로 전투 시작이 막히지는 않게 합니다.
+        if (FApp::CanEverRender())
+        {
+            Effects.Emplace(TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_CombatMeterWidget.WBP_CombatMeterWidget_C"));
+            Effects.Emplace(TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_CombatMeterRow.WBP_CombatMeterRow_C"));
+            Effects.Emplace(TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_CombatFeedbackLayer.WBP_CombatFeedbackLayer_C"));
+            Effects.Emplace(TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_CombatUnitFeedback.WBP_CombatUnitFeedback_C"));
+            Effects.Emplace(TEXT("/Game/User_JeHoon/Blueprint/UI/BP_PvpPortraitStage.BP_PvpPortraitStage_C"));
+            Effects.Emplace(TEXT("/Game/DemonicUI/UI_icons_nobg/Fight_eq_icon_nb.Fight_eq_icon_nb"));
+            Effects.Emplace(TEXT("/Game/DemonicUI/UI_icons_nobg/Scull_eq_icon_nb.Scull_eq_icon_nb"));
+            Effects.Emplace(TEXT("/Game/DemonicUI/Story_icons/Hero.Hero"));
+            Effects.Emplace(TEXT("/Game/DemonicUI/Story_icons/demon.demon"));
+        }
         const auto AddSkill = [&Effects](const USkillDefinitionDataAsset* Skill)
         {
             FCombatRoundSkill Resolved;
@@ -1049,7 +1063,18 @@ bool AEncounterManager::SpawnPartyMember(const FRunPartyMember& Member, const FA
     {
         return RejectEncounterSpawn(FString::Printf(TEXT("party slot %d has no free player tile or its profession has no combat class"), Member.SlotIndex));
     }
-    APlayerUnit* Unit = GetWorld()->SpawnActor<APlayerUnit>(UnitClass, Tile->GetActorLocation() + FVector(0.f, 0.f, 100.f), FRotator(0.f, 90.f, 0.f), Params);
+    // Component registration must see the selected outfit, otherwise the first spawn also loads all default clothing and groom bindings.
+    // 컴포넌트 등록 전에 선택한 외형을 전달하여 첫 생성 시 기본 의상과 머리카락 바인딩까지 불러오는 일을 막습니다.
+    FActorSpawnParameters PlayerParams = Params;
+    PlayerParams.CustomPreSpawnInitialization = [&Profession, &Member](AActor* Actor)
+    {
+        if (UCharacterAppearanceComponent* Appearance = CastChecked<APlayerUnit>(Actor)->CharacterAppearance)
+        {
+            Appearance->AppearanceCatalog = Profession.AppearanceCatalog;
+            Appearance->Selection = Member.Appearance;
+        }
+    };
+    APlayerUnit* Unit = GetWorld()->SpawnActor<APlayerUnit>(UnitClass, Tile->GetActorLocation() + FVector(0.f, 0.f, 100.f), FRotator(0.f, 90.f, 0.f), PlayerParams);
     if (!Unit)
     {
         return RejectEncounterSpawn(FString::Printf(TEXT("party slot %d could not spawn %s"), Member.SlotIndex, *UnitClass->GetName()));

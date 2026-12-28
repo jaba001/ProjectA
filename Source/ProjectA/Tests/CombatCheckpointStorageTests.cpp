@@ -556,6 +556,13 @@ bool FCombatCheckpointTerminalTest::RunTest(const FString& Parameters)
     Fixture.Run->UpdatePartyMemberHP(0, 61.0f);
     FCombatReport Report;
     Report.Units.SetNum(2);
+    Report.CombatId = FGuid::NewGuid();
+    FCombatReportPortrait& Portrait = Report.Portraits.AddDefaulted_GetRef();
+    Portrait.UnitIndex = 0;
+    Portrait.CombatClass = FSoftClassPath(APlayerUnit::StaticClass());
+    Portrait.Appearance.HairId = TEXT("ResultHair");
+    Portrait.bHasLoadout = true;
+    Portrait.Equipment.AddDefaulted_GetRef().WeaponDamage = 47.f;
     FCombatReportEvent Impact;
     Impact.Amount = 39.f;
     Report.Units[1].MonsterId = TEXT("Slime");
@@ -593,6 +600,13 @@ bool FCombatCheckpointTerminalTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("저장된 스킬 사용 횟수"), Disk->CombatReport.Uses.Num() == 1 && Disk->CombatReport.Uses[0].Count == 1);
     TestEqual(TEXT("저장된 전투 시간"), Disk->CombatReport.Duration, 12.5);
     TestEqual(TEXT("저장된 몬스터 종"), Disk->CombatReport.Units[1].MonsterId, FName(TEXT("Slime")));
+    TestEqual(TEXT("결과 사진의 전투 식별자"), Disk->CombatReport.CombatId, Report.CombatId);
+    if (!TestEqual(TEXT("외형 복원 자료 개수"), Disk->CombatReport.Portraits.Num(), 1)) return false;
+    const FCombatReportPortrait& Loaded = Disk->CombatReport.Portraits[0];
+    TestTrue(TEXT("결과 캐릭터 종류와 순서"), Loaded.CombatClass == Portrait.CombatClass && Loaded.UnitIndex == 0);
+    TestEqual(TEXT("저장된 머리 모양"), Loaded.Appearance.HairId, Portrait.Appearance.HairId);
+    if (!TestTrue(TEXT("저장된 장착 상태"), Loaded.bHasLoadout && Loaded.Equipment.Num() == 1)) return false;
+    TestEqual(TEXT("저장된 장비 구성"), Loaded.Equipment[0].WeaponDamage, 47.f);
     TestEqual(TEXT("Terminal result retains noncombat version two"), Disk->Version, 2);
     TestTrue(TEXT("Terminal file contains no resumable battle"), SameCheckpoint(Disk->CombatCheckpoint, FCombatCheckpointData()));
     TestEqual(TEXT("Terminal file contains final actual HP"), Disk->Party[0].CurrentHP, 61.0f);

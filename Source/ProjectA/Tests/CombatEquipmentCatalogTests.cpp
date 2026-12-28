@@ -20,6 +20,8 @@
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "UI/Gameplay/RunItemPresentation.h"
 #include "Unit/CharacterEquipmentComponent.h"
 #include "Unit/UnitBase.h"
 
@@ -427,6 +429,8 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     TSet<FName> Items;
     TSet<FName> Actives;
     TSet<FGameplayTag> Passives;
+    const bool bAudit = FParse::Param(FCommandLine::Get(), TEXT("ProjectAEquipmentAudit"));
+    FString Audit = TEXT("아이템 ID,장비,효과 태그,효과량,재사용 초,전투 한도,개인 발동 기록,대상별 발동 기록,직격 피해,근접 피해,투사체 피해,회복 후 HP,회복 후 보호막,장비 설명\r\n");
     int32 WeaponCount = 0;
     for (const FRunItemDefinition& Base : Fixture.Catalog)
     {
@@ -478,14 +482,71 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
         CombatSkillVariants::ApplyModifiers(Melee, Worn, Wearer->UnitIndex);
         CombatSkillVariants::ApplyModifiers(Projectile, Worn, Wearer->UnitIndex);
         TestTrue(Id + TEXT(" 근접·투사체에 장착 옵션 전달"), Melee.Variant.Modifiers == Base.Tags && Projectile.Variant.Modifiers == Base.Tags);
+        const auto LifeAndShield = [](const UAS_Unit* Stats) { return Stats->GetHP() + Stats->GetShield(); };
+        const float BeforeHit = LifeAndShield(Wearer->GetAttributeSet());
         TestTrue(Id + TEXT(" 피격"), Impact(1, 0, Strike, 8.0));
+        const float Taken = BeforeHit - LifeAndShield(Wearer->GetAttributeSet());
+        const float BeforeStrike = LifeAndShield(Enemy->GetAttributeSet());
         TestTrue(Id + TEXT(" 근접 적중"), Impact(0, 1, Melee, 9.0));
+        const float BeforeShot = LifeAndShield(Enemy->GetAttributeSet());
         TestTrue(Id + TEXT(" 투사체 적중"), Impact(0, 1, Projectile, 10.0));
+        const float AfterShot = LifeAndShield(Enemy->GetAttributeSet());
         TestTrue(Id + TEXT(" 지원 적용"), Impact(0, 0, Heal, 11.0));
         FCombatRoundUnitView& Hero = Round->View.Units[0];
         FState& State = Round->Passives[0];
         Tick(State, Hero, 12.0);
+        const FString Details = RunItemPresentation::EquipmentDetails(Base).ToString();
+        const FRule* Passive = nullptr;
+        int32 Uses = 0;
+        int32 TargetUses = 0;
+        for (const FGameplayTag Tag : Base.Tags)
+        {
+            const FRule* Rule = RunItemPassives::Find(Tag);
+            if (!Rule) continue;
+            Passive = Rule;
+            const FString Description = RunItemPassives::Description(*Rule).ToString();
+            if (!Description.IsEmpty()) TestTrue(Id + TEXT(" 실제 장착 규칙의 수치와 설명 표시"), Details.Contains(Description));
+            const auto CheckRecord = [&](const FActivation& Use)
+            {
+                TestTrue(Id + TEXT(" 실제 발동 한도"), Use.Count > 0
+                    && (Rule->Limit == 0 || Use.Count <= Rule->Limit));
+                TestTrue(Id + TEXT(" 실제 재사용 시각"), Use.ReadyAt >= Rule->Interval && Use.ReadyAt <= 12.0 + Rule->Interval);
+                if (Rule->Interval > 0.f) TestFalse(Id + TEXT(" 실제 발동 직후 재사용 제한"), Use.CanActivate(*Rule, Use.ReadyAt - 0.001));
+                TestEqual(Id + TEXT(" 재사용 경계와 잔여 횟수"), Use.CanActivate(*Rule, Use.ReadyAt), Rule->Limit == 0 || Use.Count < Rule->Limit);
+            };
+            if (const FActivation* Use = State.Cooldowns.Find(Tag))
+            {
+                CheckRecord(*Use);
+                Uses += Use->Count;
+            }
+            if (const auto* Records = State.Extra.TargetCooldowns.Find(Tag))
+            {
+                for (const auto& Pair : *Records)
+                {
+                    CheckRecord(Pair.Value);
+                    TargetUses += Pair.Value.Count;
+                }
+            }
+        }
+        if (bAudit)
+        {
+            // Counts are observations from these combat inputs. A zero can also indicate a continuous modifier or an unmet condition.
+            // 발동 횟수는 이 전투 입력에서 관찰한 값입니다. 상시 효과나 조건 미충족도 0으로 기록됩니다.
+            const FString RuleText = Passive ? FString::Printf(TEXT("%s,%g,%g,%d"), *Passive->Tag.ToString(), Passive->Amount, Passive->Interval, Passive->Limit) : TEXT(",,,");
+            const FString Escaped = Details.Replace(TEXT("\""), TEXT("\"\"")).Replace(TEXT("\n"), TEXT(" / "));
+            Audit += FString::Printf(TEXT("%s,\"%s\",%s,%d,%d,%g,%g,%g,%g,%g,\"%s\"\r\n"), *Id, *Base.DisplayName.ToString().Replace(TEXT("\""), TEXT("\"\"")), *RuleText, Uses, TargetUses,
+                Taken, BeforeStrike - BeforeShot, BeforeShot - AfterShot, Hero.HP, Wearer->GetAttributeSet()->GetShield(), *Escaped);
+        }
         TestEqual(Id + TEXT(" GAS와 전투 체력 일치"), Hero.HP, Wearer->GetAttributeSet()->GetHP());
+        for (const FCombatRoundUnitView& Unit : Round->View.Units)
+        {
+            const UAbilitySystemComponent* ASC = Unit.Unit->GetAbilitySystemComponent();
+            for (const FGameplayTag Status : CombatStatusRules::SupportedStatuses())
+            {
+                const FString Context = Id + (Unit.bEnemy ? TEXT(" 상대 상태 ") : TEXT(" 착용자 상태 ")) + Status.ToString();
+                TestEqual(Context, ASC->HasMatchingGameplayTag(Status), CombatStatusRules::Has(Unit.Statuses, Status));
+            }
+        }
         TestTrue(Id + TEXT(" 치명상 경계 검사 직전 생존"), Hero.HP > 0.f && Wearer->IsUnitAlive());
         const bool bGuard = Base.ItemId == TEXT("Drop_Golem_Accessory");
         const bool bPhoenix = Base.ItemId == TEXT("Armor_Chest_Orange_Phoenix");
@@ -501,6 +562,11 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
         TestEqual(Id + TEXT(" 사망 시 보호막 제거 및 재부여 차단"), Wearer->GetAttributeSet()->GetShield(), 0.f);
         Round->CleanupUnits();
         TestFalse(Id + TEXT(" 전투 종료 시 생존 판정 해제"), Wearer->GetAttributeSet()->OnLethalDamage.IsBound());
+        TestFalse(Id + TEXT(" 전투 종료 시 회복 판정 해제"), Wearer->GetAttributeSet()->OnHealingResolved.IsBound());
+        for (const FGameplayTag Status : CombatStatusRules::SupportedStatuses())
+        {
+            TestFalse(Id + TEXT(" 다음 장비 검사에 상대 상태가 남지 않음 ") + Status.ToString(), Enemy->GetAbilitySystemComponent()->HasMatchingGameplayTag(Status));
+        }
         if (!TestTrue(Id + TEXT(" 전투 종료 후 착용자 제거"), Wearer->Destroy())) return false;
         TestFalse(Id + TEXT(" 다음 장비 검사에 이전 착용자가 남지 않음"), IsValid(Wearer));
         Items.Add(Base.ItemId);
@@ -509,6 +575,11 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("실제 장착 시 액티브를 제공하는 장비"), WeaponCount, 86);
     TestEqual(TEXT("쌍수 전용을 포함해 적중한 무기 액티브"), Actives.Num(), 63);
     TestEqual(TEXT("발동 제한을 확인한 패시브"), Passives.Num(), 235);
+    if (bAudit)
+    {
+        const FString Path = FPaths::ProjectSavedDir() / TEXT("BalanceProbes") / TEXT("EquipmentAudit.csv");
+        TestTrue(TEXT("장비별 실측 결과 저장"), FFileHelper::SaveStringToFile(Audit, *Path, FFileHelper::EEncodingOptions::ForceUTF8));
+    }
 
     AUnitBase* Hero = Fixture.Spawn();
     if (!TestNotNull(TEXT("조합 검사 착용자"), Hero)) return false;
@@ -611,16 +682,20 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     Close->SetActorLocation(Enemy->GetActorLocation() + FVector(150.f, 0.f, 0.f));
     Distant->SetActorLocation(Enemy->GetActorLocation() + FVector(0.f, 350.f, 0.f));
     if (!TestTrue(TEXT("별을 떨구는 홀 장착"), Fixture.Wear(Mage, {TEXT("Weapon_Staff_Orange")}) && Begin(Mage))) return false;
-    for (AUnitBase* Foe : {Close, Distant})
+    const auto AddNearbyFoes = [&]()
     {
-        FCombatRoundUnitView& Entry = Round->View.Units.AddDefaulted_GetRef();
-        Entry.UnitId = Foe->UnitIndex;
-        Entry.Unit = Foe;
-        Entry.bEnemy = true;
-        Entry.HP = 1000.f;
-        Round->Actions.AddDefaulted_GetRef().OriginalLocation = Foe->GetActorLocation();
-    }
-    Round->ResetAutoBattleRuntime();
+        for (AUnitBase* Foe : {Close, Distant})
+        {
+            FCombatRoundUnitView& Entry = Round->View.Units.AddDefaulted_GetRef();
+            Entry.UnitId = Foe->UnitIndex;
+            Entry.Unit = Foe;
+            Entry.bEnemy = true;
+            Entry.HP = Foe->GetAttributeSet()->GetHP();
+            Round->Actions.AddDefaulted_GetRef().OriginalLocation = Foe->GetActorLocation();
+        }
+        Round->ResetAutoBattleRuntime();
+    };
+    AddNearbyFoes();
     const FCombatRoundSkill* Meteor = Round->FindSkill(TEXT("Skill.Active.Meteor"), Mage->UnitIndex);
     const FCombatRoundSkill* Bolt = Round->FindSkill(TEXT("Skill.Active.Bolt"), Mage->UnitIndex);
     if (!TestNotNull(TEXT("홀의 낙하 운석"), Meteor) || !TestNotNull(TEXT("홀의 마력탄"), Bolt)) return false;
@@ -692,6 +767,140 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
         Impact(Source, Target, Skill, Time, Hits);
         return Before - LifeOf(Unit) - WardOf(Unit);
     };
+
+    // Check the received damage at both distance boundaries and on either side of the per-hit magic reduction cap.
+    // 거리 경계 두 곳과 마법 피해 한 건당 경감 상한 전후의 실제 피해를 확인합니다.
+    AUnitBase* Shawl = Arm({TEXT("Trade_DesertOasis")});
+    if (!Shawl) return false;
+    const FVector EnemyOrigin = Enemy->GetActorLocation();
+    const auto DamageAt = [&](float Distance, double Time)
+    {
+        Enemy->SetActorLocation(Shawl->GetActorLocation() + FVector(Distance, 0.f, 0.f));
+        return Dealt(1, 0, Shot, Time);
+    };
+    TestEqual(TEXT("신기루 숄: 정확히 2m에서 직격 피해 15% 증가"), DamageAt(200.f, 1.0), 23.f, 0.01f);
+    TestEqual(TEXT("신기루 숄: 2m 초과 시 근거리 약점 없음"), DamageAt(201.f, 2.0), 20.f, 0.01f);
+    TestEqual(TEXT("신기루 숄: 4m 미만에서 감소 없음"), DamageAt(399.f, 3.0), 20.f, 0.01f);
+    TestEqual(TEXT("신기루 숄: 정확히 4m에서 직격 피해 30% 감소"), DamageAt(400.f, 4.0), 14.f, 0.01f);
+    Enemy->SetActorLocation(EnemyOrigin);
+    if (!Arm({TEXT("Local_Crystal")})) return false;
+    FCombatRoundSkill LargeSpell = Shot;
+    LargeSpell.Power = 100.f;
+    TestEqual(TEXT("자수정 장막: 작은 마법 직격은 15% 경감"), Dealt(1, 0, Shot, 1.0), 17.f, 0.01f);
+    TestEqual(TEXT("자수정 장막: 큰 마법 직격은 최대 12 경감"), Dealt(1, 0, LargeSpell, 2.0), 88.f, 0.01f);
+    TestEqual(TEXT("자수정 장막: 일반 직격에는 경감 없음"), Dealt(1, 0, Strike, 3.0), 35.f, 0.01f);
+
+    // A prayer heals two units. The rosary and the robe each have their own cap and spend at different times.
+    // 기도 한 번으로 두 명을 회복하고 묵주와 법의의 개별 상한과 서로 다른 소모 시점을 검사합니다.
+    if (!Arm({TEXT("Common_Staff_Spring"), TEXT("Accessory_Blue_Pilgrim"), TEXT("Common_Body_Silk")}, Friend)) return false;
+    const FCombatRoundSkill* LinkedPrayer = Find(TEXT("Skill.Active.RelayHeal"));
+    const FCombatRoundSkill* SinglePrayer = Find(TEXT("Skill.Active.Heal"));
+    const FCombatRoundSkill* MagicBolt = Find(TEXT("Skill.Active.Bolt"));
+    if (!LinkedPrayer
+        || !SinglePrayer
+        || !MagicBolt) return false;
+    const float PlainBolt = Dealt(0, 1, *MagicBolt, 0.5);
+    Impact(0, 2, *LinkedPrayer, 1.0);
+    TestEqual(TEXT("묵주: 두 대상 회복 16과 10의 절반을 최대 12까지 저장"), Round->Passives[0].StoredHealing, 12.f);
+    TestEqual(TEXT("법의: 마법 직격을 30% 경감"), Dealt(1, 0, Shot, 2.0), 14.f, 0.01f);
+    TestEqual(TEXT("법의: 누적 상한에 닿아도 마법 직격 30% 경감"), Dealt(1, 0, LargeSpell, 3.0), 70.f, 0.01f);
+    TestEqual(TEXT("법의: 마법 경감량은 최대 30까지 저장"), Round->Passives[0].StoredMagic, 30.f);
+    TestEqual(TEXT("법의: 일반 직격 피해 10% 증가"), Dealt(1, 0, Strike, 4.0), 38.5f, 0.01f);
+    Impact(0, 2, *SinglePrayer, 6.0);
+    TestEqual(TEXT("묵주: 작은 회복이 큰 저장값의 만료를 연장하지 않음"), Round->Passives[0].StoredHealingUntil, 9.0);
+    TestEqual(TEXT("묵주와 법의: 첫 직격에만 두 저장값을 합산"), Dealt(0, 1, *MagicBolt, 8.99, 2), PlainBolt * 2.f + 42.f, 0.01f);
+    Impact(0, 2, *SinglePrayer, 11.0);
+    TestEqual(TEXT("묵주: 정확히 8초가 지나면 추가 피해 없음"), Dealt(0, 1, *MagicBolt, 19.0), PlainBolt, 0.01f);
+    FCombatRoundSkill SmallPrayer = *SinglePrayer;
+    SmallPrayer.Power = 7.f;
+    Impact(0, 2, SmallPrayer, 20.0);
+    Impact(0, 2, *SinglePrayer, 24.99);
+    TestEqual(TEXT("묵주: 소수점 버림, 5초 전에 다시 회복해도 저장하지 않음"), Dealt(0, 1, *MagicBolt, 25.0), PlainBolt + 3.f, 0.01f);
+    Impact(0, 2, *SinglePrayer, 26.0);
+    Impact(1, 0, Shot, 26.1);
+    Impact(0, 1, *MagicBolt, 26.2, 0);
+    TestEqual(TEXT("공격 주문이 빗나가면 묵주만 소모하고 법의의 경감량은 유지"), Dealt(0, 1, *MagicBolt, 27.0), PlainBolt + 6.f, 0.01f);
+
+    AUnitBase* Ring = Arm({TEXT("Trade_Vampire"), TEXT("Drop_Troll_Body")});
+    if (!Ring) return false;
+    Impact(0, 1, Strike, 1.0);
+    TestEqual(TEXT("혈석 반지: 첫 직접 HP 피해 시 10 회복"), LifeOf(Ring), 260.f);
+    TestEqual(TEXT("동굴 트롤의 돌가죽: 반지로 회복한 양의 절반을 보호막으로 획득"), WardOf(Ring), 5.f);
+    Impact(0, 1, Strike, 2.0);
+    TestEqual(TEXT("혈석 반지: 직접 피해 회복은 한 번만 발동"), LifeOf(Ring), 260.f);
+    Grant(Round->View.Units[0], Life(Round->View.Units[0]) - LifeOf(Ring) - 5.f, true);
+    TestEqual(TEXT("동굴 트롤의 돌가죽: 실제 회복 보호막 한도 40"), WardOf(Ring), 40.f);
+    Impact(0, 0, Heal, 3.0);
+    TestEqual(TEXT("혈석 반지: 실제 회복 5를 제외한 초과량 13만 전환"), WardOf(Ring), 53.f);
+    Impact(0, 0, Heal, 4.0);
+    TestEqual(TEXT("혈석 반지: 최대 체력에서도 한도 25 중 남은 12 전환"), WardOf(Ring), 65.f);
+    Ring->GetAttributeSet()->SetShield(0.f);
+    Impact(0, 0, Heal, 5.0);
+    TestEqual(TEXT("혈석 반지: 보호막이 사라져도 전투당 한도 유지"), WardOf(Ring), 0.f);
+
+    if (!TestTrue(TEXT("상대가 불티막이 외투 착용"), Fixture.Wear(Enemy, {TEXT("Common_Body_Lining")}))) return false;
+    AUnitBase* Crown = Arm({TEXT("Armor_Head_Orange_BurningCrown")});
+    if (!Crown) return false;
+    const auto StacksOn = [&](int32 Index, FGameplayTag Status) { return CombatStatusRules::GetValue(Round->View.Units[Index].Statuses, Status); };
+    // The coat shields before GAS resolves the incoming hit, so the same hit spends the ward.
+    // 외투가 직격 피해 판정 전에 보호막을 부여하므로 같은 직격이 보호막을 소모합니다.
+    TestEqual(TEXT("불타는 왕관: 외투의 보호막 10이 직격 35를 흡수해 HP 25 감소"), Dealt(0, 1, Strike, 1.0), 25.f);
+    TestEqual(TEXT("불타는 왕관: 상대 외투가 첫 화상을 차단"), StacksOn(1, Status_Burning), 0);
+    TestEqual(TEXT("불타는 왕관: 직격에 소모된 보호막은 남지 않음"), WardOf(Enemy), 0.f);
+    TestEqual(TEXT("불타는 왕관: 자기 화상은 적 방어와 무관"), StacksOn(0, Status_Burning), 1);
+    const auto SelfShares = CombatStatusRules::GetShares(Round->View.Units[0].Statuses, Status_Burning);
+    TestTrue(TEXT("불타는 왕관: 자기 화상의 부여자는 착용자"), SelfShares.Num() == 1 && SelfShares[0].UnitId == Crown->UnitIndex);
+    Impact(0, 1, Strike, 3.99);
+    TestEqual(TEXT("불타는 왕관: 쿨타임 중 자기 화상 없음"), StacksOn(0, Status_Burning), 1);
+    Impact(0, 1, Strike, 4.0, 2);
+    TestEqual(TEXT("불타는 왕관: 3초 경계에 두 타 중 첫 타만 화상 부여"), StacksOn(1, Status_Burning), 2);
+    TestEqual(TEXT("불타는 왕관: 자기 화상도 시전당 한 번"), StacksOn(0, Status_Burning), 2);
+
+    if (!TestTrue(TEXT("상대 외투 해제"), Fixture.Wear(Enemy, {}))) return false;
+    AUnitBase* ProtectedCrown = Arm({TEXT("Armor_Head_Orange_BurningCrown"), TEXT("Common_Body_Lining"), TEXT("Armor_Hands_Purple_Fire")});
+    if (!ProtectedCrown) return false;
+    Impact(0, 1, Strike, 1.0);
+    TestEqual(TEXT("불티막이 외투: 왕관의 첫 자기 화상도 차단"), StacksOn(0, Status_Burning), 0);
+    TestEqual(TEXT("불티막이 외투: 자기 화상을 막으면 직격을 받지 않은 착용자에게 보호막 10 유지"), WardOf(ProtectedCrown), 10.f);
+    TestEqual(TEXT("불타는 왕관: 적에게 거는 화상은 장갑의 추가량 포함"), StacksOn(1, Status_Burning), 4);
+    Impact(0, 1, Strike, 4.0);
+    TestEqual(TEXT("불타는 왕관: 두 번째 자기 화상에는 외투와 장갑의 추가량 모두 미적용"), StacksOn(0, Status_Burning), 1);
+    TestEqual(TEXT("불티막이 외투: 전투 중 한 번만 보호막 부여"), WardOf(ProtectedCrown), 10.f);
+
+    if (!TestTrue(TEXT("상대가 해독 앞치마 착용"), Fixture.Wear(Enemy, {TEXT("Common_Body_Toxin")}))) return false;
+    if (!Arm({TEXT("Trade_Mushroom")})) return false;
+    FCombatRoundSkill SeedPoison;
+    Add(SeedPoison, Status_Poisoned, 3);
+    Round->ApplyStatusesFromHit(1, SeedPoison, 0);
+    Impact(0, 1, Strike, 1.0);
+    TestEqual(TEXT("포자 밟는 장화: 단독 대상의 추가 중독도 해독 앞치마로 방어"), StacksOn(1, Status_Poisoned), 3);
+    if (!TestTrue(TEXT("상대 해독 앞치마 해제"), Fixture.Wear(Enemy, {}))) return false;
+    AUnitBase* SporeOwner = Arm({TEXT("Trade_Mushroom")});
+    if (!SporeOwner) return false;
+    Round->ApplyStatusesFromHit(1, SeedPoison, 0);
+    Impact(0, 1, Strike, 1.0);
+    TestEqual(TEXT("포자 밟는 장화: 다른 적이 없으면 같은 적에게 중독 1"), StacksOn(1, Status_Poisoned), 4);
+    Round->SimulationTime = 5.0;
+    Round->ApplyHit(SporeOwner, Enemy, Strike);
+    TestEqual(TEXT("포자 밟는 장화: 4초 뒤 같은 시전의 후속 타격에는 발동하지 않음"), StacksOn(1, Status_Poisoned), 4);
+    Impact(0, 1, Strike, 5.0);
+    TestEqual(TEXT("포자 밟는 장화: 4초 뒤 새 시전에는 재발동"), StacksOn(1, Status_Poisoned), 5);
+
+    if (!Begin(SporeOwner)) return false;
+    AddNearbyFoes();
+    Round->ApplyStatusesFromHit(1, SeedPoison, 0);
+    Close->SetActorLocation(EnemyOrigin + FVector(300.f, 0.f, 100.f));
+    Distant->SetActorLocation(EnemyOrigin + FVector(301.f, 0.f, 0.f));
+    Impact(0, 1, Strike, 1.0, 2);
+    TestEqual(TEXT("포자 밟는 장화: 높이와 무관하게 수평 3m 경계에 중독 2 한 번 전파"), StacksOn(2, Status_Poisoned), 2);
+    TestEqual(TEXT("포자 밟는 장화: 전파 대상이 있으면 원래 대상은 추가 중독 없음"), StacksOn(1, Status_Poisoned), 3);
+    TestEqual(TEXT("포자 밟는 장화: 3m 초과 대상 제외"), StacksOn(3, Status_Poisoned), 0);
+    Distant->SetActorLocation(EnemyOrigin + FVector(150.f, 0.f, 0.f));
+    Impact(0, 1, Strike, 5.0);
+    TestEqual(TEXT("포자 밟는 장화: 범위 안 두 대상 중 가까운 대상에게 전파"), StacksOn(3, Status_Poisoned), 2);
+    TestEqual(TEXT("포자 밟는 장화: 더 먼 대상의 중독은 그대로 유지"), StacksOn(2, Status_Poisoned), 2);
+    const auto SporeShares = CombatStatusRules::GetShares(Round->View.Units[3].Statuses, Status_Poisoned);
+    TestTrue(TEXT("포자 밟는 장화: 전파한 중독을 착용자에게 귀속"), SporeShares.Num() == 1 && SporeShares[0].UnitId == SporeOwner->UnitIndex);
 
     AUnitBase* Guard = Arm({TEXT("Shield_Thorns")});
     if (!Guard) return false;

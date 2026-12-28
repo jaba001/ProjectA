@@ -30,6 +30,7 @@ public:
     virtual void InitializeEffect(AUnitBase* Source, AUnitBase* Target, FVector AimLocation, const FCombatRoundSkill& Skill, const TArray<FCombatRoundUnitView>& Units, double PresentationTime = -1.0);
     virtual void AdvanceEffect(float DeltaSeconds, double PresentationTime = -1.0);
     bool HasResolved() const { return bResolved; }
+    bool TestedPosition(AUnitBase* Target, FVector Position) const;
     AUnitBase* PredictAreaHit(AUnitBase* Target, const FVector& Position, float Horizon, float& OutTime, bool bLineOnly) const;
 
     FOnCombatSkillEffectImpact OnImpact;
@@ -45,6 +46,7 @@ protected:
     void MulticastImpact(const FCombatSkillVfx& ImpactVisual, const FTransform& Transform);
 
 private:
+    bool CoversPosition(AUnitBase* Target, FVector Position) const;
     UFUNCTION()
     void OnRep_Visual();
 
@@ -81,6 +83,7 @@ private:
     int32 DeliveredPulses = 0;
     bool bInitialized = false;
     bool bResolved = false;
+    bool bTestedCollision = false;
     bool bOnlyTarget = false;
     bool bHitWindowStarted = false;
     bool bPresentationAttached = false;

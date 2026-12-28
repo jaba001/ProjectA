@@ -204,6 +204,45 @@ bool ACombatRoundCoordinator::PreventFatal(int32 Index, float& Amount)
     return true;
 }
 
+void ACombatRoundCoordinator::HandleEquipmentHealing(int32 SourceId, FName SkillId, float Healed, float Excess, int32 TargetIndex)
+{
+    using namespace CombatItemPassives;
+    if (bCleaningUp
+        || View.Phase != ECombatRoundPhase::Resolving
+        || !View.Units.IsValidIndex(TargetIndex)
+        || !Passives.IsValidIndex(TargetIndex)) return;
+    FState& Recipient = Passives[TargetIndex];
+    FCombatRoundUnitView& Target = View.Units[TargetIndex];
+    // The ring and the troll hide draw from different parts of a heal and have separate combat limits.
+    // 반지는 초과량을, 트롤 가죽은 실제 회복량을 쓰며 전투당 한도도 따로 셉니다.
+    if (const FRule* Ring = Recipient.FindEquippedRule("Overflow"); Ring && Excess > 0.f)
+    {
+        const float Converted = FMath::Min(Ring->Amount - Recipient.OverflowConverted, Excess);
+        Recipient.OverflowConverted += Converted;
+        Grant(Target, Converted);
+    }
+    if (Healed <= 0.f) return;
+    if (const FRule* Hide = Recipient.FindEquippedRule("HealShield"))
+    {
+        const float Converted = FMath::Min(Hide->Amount - Recipient.Converted, FMath::FloorToFloat(Healed * 0.5f));
+        Recipient.Converted += Converted;
+        Grant(Target, Converted);
+    }
+    if (SkillId.IsNone()) return;
+    const int32 SourceIndex = FindUnitIndex(SourceId);
+    if (!Passives.IsValidIndex(SourceIndex)) return;
+    FState& Caster = Passives[SourceIndex];
+    if (Caster.HealingSpell != SkillId) return;
+    // A chained prayer is one spell. Count the actual healing of both targets before rounding.
+    // 이어지는 기도는 주문 한 번으로 보며 두 대상의 실제 회복량을 합친 뒤 소수점을 버립니다.
+    if (Caster.CastHealing == 0.f && !Caster.Use("StoreHealing", SimulationTime)) return;
+    Caster.CastHealing += Healed;
+    const float Bonus = FMath::Min(Caster.Amount("StoreHealing"), FMath::FloorToFloat(Caster.CastHealing * 0.5f));
+    if (SimulationTime < Caster.StoredHealingUntil && Bonus <= Caster.StoredHealing) return;
+    Caster.StoredHealing = Bonus;
+    Caster.StoredHealingUntil = SimulationTime + StoredHealingSeconds;
+}
+
 void ACombatRoundCoordinator::HandleEquipmentImpact(int32 Index, int32 SourceIndex, FCombatRoundSkill& HitSkill, float Health, float Shield, bool bDirectDamage)
 {
     using namespace ProjectACombatTags;
@@ -215,18 +254,6 @@ void ACombatRoundCoordinator::HandleEquipmentImpact(int32 Index, int32 SourceInd
     const auto Uses = [&HitSkill](const TCHAR* Name) { return HitSkill.EffectTags.HasTagExact(FGameplayTag::RequestGameplayTag(Name)); };
     if (!bDirectDamage)
     {
-        const float Healed = FMath::Max(0.f, Target.HP - Health);
-        if (Healed > 0.f)
-        {
-            if (Offense.Use("StoreHealing", SimulationTime)) Offense.SpellBonus += Healed * 0.5f;
-            if (const FRule* ShieldRule = Defense.FindEquippedRule("HealShield"))
-            {
-                const float Converted = FMath::Min(ShieldRule->Amount - Defense.Converted, FMath::FloorToFloat(Healed * 0.5f));
-                Grant(Target, Converted);
-                Defense.Converted += Converted;
-            }
-            if (Defense.Has("Overflow")) Grant(Target, HitSkill.Power - Healed);
-        }
         if (Offense.Use("Cleanse", SimulationTime))
         {
             int32 Best = 0;
@@ -253,7 +280,6 @@ void ACombatRoundCoordinator::HandleEquipmentImpact(int32 Index, int32 SourceInd
         }
         return;
     }
-    if (Defense.ThreatCaster == Source.UnitId) Defense.ThreatCaster = INDEX_NONE;
     AfterHit(Offense, Defense, Source, Target, HitSkill, SimulationTime, Health, Shield);
     const bool bMelee = HitSkill.EffectTags.HasTag(Skill_Attack_Melee);
     // A guardian ward that direct damage wore out heals its carrier once per ally.
@@ -305,8 +331,22 @@ void ACombatRoundCoordinator::HandleEquipmentImpact(int32 Index, int32 SourceInd
         if (Defense.UseOnTarget("Quills", Source.UnitId, SimulationTime)) ApplyStatusDamage(SourceIndex, Target.Unit, Skill_Element_Physical, Defense.Amount("Quills"), TEXT("가시 반사"), nullptr, ECombatReportOrigin::Reflect);
     }
     if (Target.HP < Health && Defense.Use("PoisonCounter", SimulationTime)) Add(Counter, Status_Poisoned, Defense.Amount("PoisonCounter"));
-    const bool bSelfIgnite = Offense.Use("SelfIgnite", SimulationTime);
-    if (bSelfIgnite) Add(HitSkill, Status_Burning, 2);
+    if (Target.Unit->IsUnitAlive()
+        && CombatStatusRules::Has(Target.Statuses, Status_Poisoned)
+        && Offense.UseInCast("Spore")
+        && Offense.Use("Spore", SimulationTime))
+    {
+        const int32 Other = FindAdjacentUnit(Index, 300.f);
+        const int32 Recipient = Other == INDEX_NONE ? Index : Other;
+        FCombatRoundSkill Spread;
+        Add(Spread, Status_Poisoned, Other == INDEX_NONE ? 1 : Offense.Amount("Spore"));
+        LimitStatuses(Offense, Passives[Recipient], View.Units[Recipient], Spread.StatusApplications, SimulationTime);
+        if (Other == INDEX_NONE)
+        {
+            for (const FCombatStatusApplication& Application : Spread.StatusApplications) Add(HitSkill, Application.Status, Application.Value);
+        }
+        else ApplyStatusesFromHit(Other, Spread, SourceIndex);
+    }
     if (!HitSkill.StatusApplications.IsEmpty() && Defense.Use("Mirror", SimulationTime))
     {
         Counter.StatusApplications.Add(HitSkill.StatusApplications[0]);
@@ -317,44 +357,20 @@ void ACombatRoundCoordinator::HandleEquipmentImpact(int32 Index, int32 SourceInd
         // Counter statuses pass the wearer's status bonuses and the attacker's status protection like any other application.
         // 반격으로 거는 상태도 다른 부여와 같이 착용자의 추가량과 공격자의 상태 방어를 거칩니다.
         LimitStatuses(Defense, Offense, Source, Counter.StatusApplications, SimulationTime);
-        if (bSelfIgnite)
+        if (!Counter.StatusApplications.IsEmpty()) ApplyStatusesFromHit(SourceIndex, Counter, Index);
+        if (Offense.bSelfBurnPending)
         {
             // The self-burn is a cost, so only the wearer's own status protection changes it.
             // 자기 화상은 대가이므로 착용자 자신의 상태 방어만 적용하고 추가량은 더하지 않습니다.
             FState Unequipped;
-            TArray<FCombatStatusApplication> SelfBurn;
+            FCombatRoundSkill SelfBurn;
             Add(SelfBurn, Status_Burning, 1);
-            LimitStatuses(Unequipped, Offense, Source, SelfBurn, SimulationTime);
-            for (const FCombatStatusApplication& Burn : SelfBurn) Add(Counter, Burn.Status, Burn.Value);
+            LimitStatuses(Unequipped, Offense, Source, SelfBurn.StatusApplications, SimulationTime);
+            ApplyStatusesFromHit(SourceIndex, SelfBurn, SourceIndex);
+            Offense.bSelfBurnPending = false;
         }
-        if (!Counter.StatusApplications.IsEmpty()) ApplyStatusesFromHit(SourceIndex, Counter, Index);
     }
     if (!Target.Unit->IsUnitAlive()) return;
-    if (CombatStatusRules::Has(Target.Statuses, Status_Poisoned) && Offense.Use("Spore", SimulationTime))
-    {
-        float Closest = 300.f;
-        int32 Best = INDEX_NONE;
-        for (int32 Other = 0; Other < View.Units.Num(); ++Other)
-        {
-            const auto& Candidate = View.Units[Other];
-            if (Other == Index
-                || Target.bEnemy != Candidate.bEnemy
-                || !IsValid(Candidate.Unit)
-                || !Candidate.Unit->IsUnitAlive()) continue;
-            const float Distance = FVector::Dist2D(Candidate.Unit->GetActorLocation(), Target.Unit->GetActorLocation());
-            if (Distance > Closest) continue;
-            Closest = Distance;
-            Best = Other;
-        }
-        if (Best == INDEX_NONE) Add(HitSkill, Status_Poisoned, 1);
-        else
-        {
-            FCombatRoundSkill Spread;
-            Add(Spread, Status_Poisoned, Offense.Amount("Spore"));
-            LimitStatuses(Offense, Passives[Best], View.Units[Best], Spread.StatusApplications, SimulationTime);
-            ApplyStatusesFromHit(Best, Spread, SourceIndex);
-        }
-    }
     if (Fraction(Target) > 0.3f) return;
     for (int32 Other = 0; Other < Passives.Num(); ++Other)
     {

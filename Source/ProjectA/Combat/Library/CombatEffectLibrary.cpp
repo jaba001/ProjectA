@@ -86,7 +86,10 @@ bool UCombatEffectLibrary::ApplyTaggedEffectToUnit(AUnitBase* SourceUnit, AUnitB
 
     const UAS_Unit* Attributes = TargetUnit->GetAttributeSet();
     const bool bRecord = Attributes && Attributes->OnCombatEffectResolved.IsBound();
-    const float BeforeHP = bRecord ? Attributes->GetHP() : 0.f;
+    const bool bObserveHealing = bHeal
+        && Attributes
+        && Attributes->OnHealingResolved.IsBound();
+    const float BeforeHP = bRecord || bObserveHealing ? Attributes->GetHP() : 0.f;
     const float BeforeShield = bRecord ? Attributes->GetShield() : 0.f;
     const FActiveGameplayEffectHandle AppliedHandle = SourceASC->ApplyGameplayEffectSpecToTarget(*SpecHandle.Data.Get(), TargetASC);
 
@@ -98,6 +101,7 @@ bool UCombatEffectLibrary::ApplyTaggedEffectToUnit(AUnitBase* SourceUnit, AUnitB
         return false;
     }
 
+    const float Healed = bObserveHealing ? FMath::Max(0.f, Attributes->GetHP() - BeforeHP) : 0.f;
     // Observe the committed GAS delta, including absorption and clamping. A nested guard grant records its own gain.
     // 보호막 흡수와 체력 제한을 반영한 GAS 확정 변화만 기록합니다. 생존 효과가 부여한 보호막은 해당 효과가 따로 기록합니다.
     if (bRecord)
@@ -121,6 +125,11 @@ bool UCombatEffectLibrary::ApplyTaggedEffectToUnit(AUnitBase* SourceUnit, AUnitB
         // 귀속 유닛은 Origin에 실려 가며 GAS 원인자가 되지 않고 기록만 가져가므로 전투 결과는 그대로입니다.
         const int32 SourceId = bUnattributed ? INDEX_NONE : SourceUnit->UnitIndex;
         Attributes->OnCombatEffectResolved.ExecuteIfBound(SourceId, Action, Kind, Event, Origin);
+    }
+    if (bObserveHealing)
+    {
+        const FName SkillId = Report.Origin == ECombatReportOrigin::Skill ? Report.Id : NAME_None;
+        Attributes->OnHealingResolved.ExecuteIfBound(SourceUnit->UnitIndex, SkillId, Healed, FMath::Max(0.f, Power - Healed));
     }
     return true;
 }

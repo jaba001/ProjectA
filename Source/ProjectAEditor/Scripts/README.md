@@ -280,3 +280,10 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 ## 43 PvP 더미 유저
 
 `GeneratePvpDummies.py`는 일반 Python으로 실행한다. 가상 유저 200명이 실제 상점·골드·보상 표로 여정을 진행한 결과를 `DataCatalogs/PVP_DUMMIES.csv`에 쓴다. 기존 표는 유지하며 교체는 `--overwrite`, 통계만 보려면 `--dry-run`을 붙인다. 표를 직접 고쳐도 된다.
+
+## 전투 분석
+
+- 에디터 자동화 `ProjectA.Combat.Equipment.EquippedCatalog`에 `-ProjectAEquipmentAudit`를 지정하면 `Saved/BalanceProbes/EquipmentAudit.csv`에 장비 설명·태그·발동 기록·직격과 회복 결과를 저장한다. 발동 기록이 0이면 해당 조건은 개별 시험으로 확인한다.
+- `ProjectA.Balance.Builds`에 `-ProjectABuildBalance`를 지정하면 `Saved/BalanceProbes/Builds_<GUID>.csv`에 전투별 결과를 저장한다. 기본은 궁수와 늑대, 단독·밀집·분산이다. `-ProjectABuildSeed=31001`은 좌우 배치를 정한다. `-ProjectABuildFirst=1 -ProjectABuildLast=121`로 범위를 정한다.
+- `python Source/ProjectAEditor/Scripts/ReportBuildBalance.py <CSV 경로> [추가 CSV 경로 ...]`로 빌드·전환 경로·편성별 HTML을 만든다. 장비 가격은 장착품 기본가 합계다.
+- `ProjectA.Standalone.PveEntry`에 `-ProjectAResultPortraits`를 추가하면 첫 행동 측정을 끝낸 뒤 저장한 출전 명단으로 초상화를 다시 찍어 검사한다.

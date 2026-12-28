@@ -104,6 +104,7 @@ void UCombatAnalysisWidget::NativeTick(const FGeometry& MyGeometry, float InDelt
 void UCombatAnalysisWidget::ShowReport(const FCombatReport& InReport, ECombatResult Result)
 {
     Report = InReport;
+    GetGameInstance()->GetSubsystem<UCombatPortraitSubsystem>()->PrepareResult(Report);
     Totals = Report.Totals();
     Fallen.Init(false, Report.Units.Num());
     for (const FCombatReportLine& Line : Report.Lines)

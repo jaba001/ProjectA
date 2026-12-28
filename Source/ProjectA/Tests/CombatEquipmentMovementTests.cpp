@@ -118,6 +118,49 @@ bool FCombatEquipmentMovementTest::RunTest(const FString& Parameters)
         && State.EvadedCasterId == 2
         && State.bEvadedProjectile);
 
+    if (!Equip(TEXT("Common_Feet_Sidestep"))) return false;
+    Shot = SpawnShot(false);
+    Shot->SharedCast = MakeShared<FCombatProjectileCast>();
+    ACombatRoundProjectile* Sibling = SpawnShot(true);
+    Sibling->SharedCast = Shot->SharedCast;
+    TestTrue(TEXT("동시 발사된 직선 탄에 반응"), Coordinator->TryEquipmentMove(0, nullptr));
+    Advance(45);
+    TestEqual(TEXT("예상 피격 시각이 지나도 판정 전 보상 없음"), State.EvadedCasterId, INDEX_NONE);
+    Shot->AdvanceProjectile(0.5f);
+    Advance(1);
+    TestEqual(TEXT("먼저 지나간 탄만으로 반격 불가"), State.EvadedCasterId, INDEX_NONE);
+    Sibling->AdvanceProjectile(0.6f);
+    Advance(1);
+    TestTrue(TEXT("같은 시전의 나머지 탄에 실제 피격"), Sibling->SharedCast->Hits.Contains(Hero));
+    TestTrue(TEXT("다른 탄에 맞으면 반격 없이 대기 종료"), State.PendingEvades.IsEmpty() && State.EvadedCasterId == INDEX_NONE);
+    TSharedPtr<FCombatProjectileCast> Blast = MakeShared<FCombatProjectileCast>();
+    State.PendingEvades.Add(Blast, 2);
+    Blast->SplashHits.Add(Hero);
+    Advance(1);
+    TestTrue(TEXT("직격을 피해도 같은 시전의 폭발 피격 시 반격 제외"), State.PendingEvades.IsEmpty() && State.EvadedCasterId == INDEX_NONE);
+    TestTrue(TEXT("폭발만 맞으면 다음 탄의 직접 충돌 대상 유지"), Blast->Hits.IsEmpty());
+
+    if (!Equip(TEXT("Common_Feet_Sidestep"))) return false;
+    AUnitBase* Blocker = World->SpawnActor<AUnitBase>(Origin + FVector(160.f, 0.f, 0.f), FRotator::ZeroRotator);
+    if (!TestNotNull(TEXT("가로막는 아군"), Blocker)) return false;
+    Blocker->SetTeam(ETeam::Player);
+    Blocker->GetAbilitySystemComponent()->InitAbilityActorInfo(Blocker, Blocker);
+    Blocker->GetAbilitySystemComponent()->AddAttributeSetSubobject(Blocker->GetAttributeSet());
+    Blocker->GetAttributeSet()->InitMaxHP(100.f);
+    Blocker->GetAttributeSet()->InitHP(100.f);
+    Shot = World->SpawnActor<ACombatRoundProjectile>(Enemy->GetActorLocation(), FRotator::ZeroRotator);
+    Shot->SetAllowedTargets({Hero, Blocker});
+    Shot->InitializeProjectile(Enemy, Hero, Origin, 800.f, 5.f, 10.f, 2.f, false, false);
+    Coordinator->Projectiles.Add(Shot);
+    TestTrue(TEXT("직선 탄 회피 시작 후 아군이 가로막음"), Coordinator->TryEquipmentMove(0, nullptr));
+    Advance(25);
+    Shot->AdvanceProjectile(0.5f);
+    Advance(20);
+    TestTrue(TEXT("원래 자리 전에 다른 유닛에게 막힌 탄은 반격 제외"), Shot->SharedCast
+        && Shot->SharedCast->Hits.Contains(Blocker)
+        && State.EvadedCasterId == INDEX_NONE);
+    Blocker->Destroy();
+
     if (!TestTrue(TEXT("점멸 신발 실데이터 로드"), Equip(TEXT("Common_Feet_Blink")))) return false;
     FCombatRoundSkill Area;
     Area.Kind = ECombatRoundSkillKind::GroundAttack;
@@ -137,6 +180,17 @@ bool FCombatEquipmentMovementTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("예고된 범위 밖으로 즉시 점멸"), Coordinator->TryEquipmentMove(0, nullptr)
         && !State.bMoving
         && FVector::Dist2D(Origin, Hero->GetActorLocation()) > 300.f);
+    Effect->Destroy();
+    Advance(40);
+    TestEqual(TEXT("발동 전에 취소된 범위 공격은 반격 제외"), State.EvadedCasterId, INDEX_NONE);
+    if (!Equip(TEXT("Common_Feet_Blink"))) return false;
+    Effect = World->SpawnActor<ACombatSkillEffectActor>();
+    Effect->InitializeEffect(Enemy, Hero, Origin, Area, Coordinator->View.Units);
+    Coordinator->ActiveEffects.Add(Effect);
+    Effect->AdvanceEffect(0.2f);
+    TestTrue(TEXT("실제 발동할 범위 공격에 점멸"), Coordinator->TryEquipmentMove(0, nullptr));
+    Effect->AdvanceEffect(1.f);
+    TestTrue(TEXT("범위 판정 종료 후에만 반격"), State.EvadedCasterId == 2 && !State.bEvadedProjectile);
 
     // Exercise actual catalog IDs through the same hit and movement callbacks used by auto battle.
     // 자동 전투와 같은 적중·이동 경로에 실제 카탈로그 ID를 전달합니다.

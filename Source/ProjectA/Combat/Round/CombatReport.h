@@ -1,6 +1,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Game/Run/RunEquipmentTypes.h"
+#include "Unit/CharacterAppearanceTypes.h"
 #include "CombatReport.generated.h"
 
 UENUM()
@@ -180,6 +182,27 @@ struct PROJECTA_API FCombatReportTotals
     int32 Kills = 0;
 };
 
+// Store the inputs for the portrait stage once per character, outside the live meter and hit records.
+// 실시간 미터와 적중 기록에 중복하지 않고 캐릭터별 촬영 무대 입력만 한 번 저장합니다.
+USTRUCT()
+struct PROJECTA_API FCombatReportPortrait
+{
+    GENERATED_BODY()
+
+    UPROPERTY(SaveGame)
+    int32 UnitIndex = INDEX_NONE;
+    UPROPERTY(SaveGame)
+    FSoftClassPath CombatClass;
+    UPROPERTY(SaveGame)
+    FCharacterAppearanceSelection Appearance;
+    UPROPERTY(SaveGame)
+    bool bHasLoadout = false;
+    UPROPERTY(SaveGame)
+    TArray<FRunEquipmentVisual> Equipment;
+    UPROPERTY(SaveGame)
+    FGameplayTagContainer TownEffects;
+};
+
 USTRUCT()
 struct PROJECTA_API FCombatReport
 {
@@ -188,6 +211,12 @@ struct PROJECTA_API FCombatReport
     // Keep the replicated detail bounded without discarding earlier damage from totals.
     // 복제하는 상세 내역의 크기를 제한하되 이전 피해도 합계에 유지합니다.
     static constexpr int32 MaxEvents = 512;
+
+    UPROPERTY(SaveGame)
+    FGuid CombatId;
+
+    UPROPERTY(SaveGame)
+    TArray<FCombatReportPortrait> Portraits;
 
     UPROPERTY(SaveGame)
     TArray<FCombatReportUnit> Units;

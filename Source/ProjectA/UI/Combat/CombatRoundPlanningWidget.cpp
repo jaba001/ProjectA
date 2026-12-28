@@ -24,6 +24,7 @@
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunRecoveryTypes.h"
 #include "ProjectA.h"
+#include "UI/Combat/CombatFeedbackLayer.h"
 #include "UI/Combat/CombatMeterWidget.h"
 #include "UI/Theme/DemonicUITheme.h"
 #include "UI/ProjectALocalization.h"
@@ -151,6 +152,15 @@ void UCombatRoundPlanningWidget::NativeOnInitialized()
     UOverlay* Root = WidgetTree->ConstructWidget<UOverlay>();
     WidgetTree->RootWidget = Root;
     Root->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+
+    if (const TSubclassOf<UCombatFeedbackLayer> LayerClass = UCombatFeedbackLayer::LoadWidgetClass())
+    {
+        UCombatFeedbackLayer* Layer = CreateWidget<UCombatFeedbackLayer>(GetOwningPlayer(), LayerClass);
+        UOverlaySlot* LayerSlot = Root->AddChildToOverlay(Layer);
+        LayerSlot->SetHorizontalAlignment(HAlign_Fill);
+        LayerSlot->SetVerticalAlignment(VAlign_Fill);
+    }
+    else UE_LOG(LogProjectA, Warning, TEXT("전투 표시 위젯 WBP_CombatFeedbackLayer를 찾지 못했습니다. GenerateUiScaffold로 구워 주세요."));
 
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
     UCombatUnitHealthDebugWidget* UnitHealth = WidgetTree->ConstructWidget<UCombatUnitHealthDebugWidget>();

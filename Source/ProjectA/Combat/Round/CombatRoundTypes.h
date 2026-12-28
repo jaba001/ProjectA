@@ -625,6 +625,11 @@ struct PROJECTA_API FCombatRoundUnitView
     UPROPERTY(BlueprintReadOnly)
     int32 SealSeconds = 0;
 
+    // Instant stuns do not occupy a stack in Statuses. Only the server knows when the action lock expires.
+    // 즉시 적용되는 스턴은 상태 수치로 남지 않으며 행동 제한의 종료는 서버가 판정합니다.
+    UPROPERTY(BlueprintReadOnly)
+    bool bStunned = false;
+
     // Server diagnostics only; clients derive their display from phases and commands, so the text is not replicated.
     // 서버 진단 전용이며 클라이언트는 단계와 명령으로 표시를 만들므로 이 문구는 복제하지 않습니다.
     UPROPERTY(BlueprintReadOnly, NotReplicated)

@@ -21,7 +21,7 @@
 
 namespace
 {
-    TAutoConsoleVariable<int32> CVarDebugUnitHP(TEXT("projecta.Debug.UnitHP"), 1, TEXT("Show combat unit HP labels: 0=off, 1=on. / 전투 유닛 HP 표시: 0=끄기, 1=켜기."), ECVF_Cheat);
+    TAutoConsoleVariable<int32> CVarDebugUnitHP(TEXT("projecta.Debug.UnitHP"), 0, TEXT("유닛 위 전투 표시를 개발용 체력 표시로 교체합니다. 0은 기본 표시, 1은 개발용 표시입니다."), ECVF_Cheat);
 }
 
 bool UCombatUnitHealthDebugWidget::FHealthLabel::Update(float HP, float MaxHP, float Shield, int32 Seal)
@@ -41,6 +41,15 @@ bool UCombatUnitHealthDebugWidget::FHealthLabel::Update(float HP, float MaxHP, f
 }
 #endif
 
+bool UCombatUnitHealthDebugWidget::IsDisplayEnabled()
+{
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+    return CVarDebugUnitHP.GetValueOnGameThread() != 0;
+#else
+    return false;
+#endif
+}
+
 void UCombatUnitHealthDebugWidget::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
@@ -53,7 +62,7 @@ int32 UCombatUnitHealthDebugWidget::NativePaint(const FPaintArgs& Args, const FG
 {
     const int32 BaseLayer = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
-    if (CVarDebugUnitHP.GetValueOnGameThread() == 0 || !FSlateApplication::IsInitialized()) return BaseLayer;
+    if (!IsDisplayEnabled() || !FSlateApplication::IsInitialized()) return BaseLayer;
     const ACombatRoundPlayerController* Controller = Cast<ACombatRoundPlayerController>(GetOwningPlayer());
     const ACombatRoundCoordinator* Coordinator = Controller ? Controller->GetRoundCoordinator() : nullptr;
     if (!IsValid(Coordinator) || !Controller->IsLocalController()) return BaseLayer;

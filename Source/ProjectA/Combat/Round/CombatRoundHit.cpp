@@ -37,7 +37,7 @@ struct ACombatRoundCoordinator::FShockDischarge
     }
 };
 
-void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, const FCombatRoundSkill& Skill)
+void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, const FCombatRoundSkill& Skill, FCombatProjectileCast* Shot)
 {
     if (!HasAuthority()
         || View.Phase != ECombatRoundPhase::Resolving
@@ -179,7 +179,11 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
         RememberEquipmentHit(SourceIndex, Index, HitSkill, HealthBefore, bDirectDamage);
     }
     if (Reflected > 0.f && Passives[Index].Use("Reflect", SimulationTime)) ApplyStatusDamage(SourceIndex, Target, ProjectACombatTags::Skill_Element_Physical, ScaleNormalDamage(SourceIndex, Reflected), TEXT("피해 반사"), nullptr, ECombatReportOrigin::Reflect);
-    if (SplashPower > 0.f) ApplyStatusDamage(Splash, Source, ProjectACombatTags::Skill_Attack_Magic, SplashPower, TEXT("마법 파편"));
+    if (SplashPower > 0.f)
+    {
+        if (Shot && View.Units.IsValidIndex(Splash)) Shot->SplashHits.Add(View.Units[Splash].Unit.Get());
+        ApplyStatusDamage(Splash, Source, ProjectACombatTags::Skill_Attack_Magic, SplashPower, TEXT("마법 파편"));
+    }
     // A charged bolt bursts on its first target and damages every other living unit of that team within the burst radius.
     // 충전된 마력탄은 첫 대상에서 터져 폭발 반경 안에 있는 같은 편의 다른 생존 유닛에게도 피해를 줍니다.
     for (int32 Other = 0; Burst > 0.f && Other < View.Units.Num(); ++Other)
@@ -190,7 +194,9 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
             || !IsValid(Near.Unit)
             || !Near.Unit->IsUnitAlive()) continue;
         const double Range = FVector::Dist2D(Target->GetActorLocation(), Near.Unit->GetActorLocation());
-        if (Range <= CombatItemPassives::BoltBurstRadiusCm) ApplyStatusDamage(Other, Source, ProjectACombatTags::Skill_Attack_Magic, Burst, TEXT("마력탄 폭발"));
+        if (Range > CombatItemPassives::BoltBurstRadiusCm) continue;
+        if (Shot) Shot->SplashHits.Add(Near.Unit.Get());
+        ApplyStatusDamage(Other, Source, ProjectACombatTags::Skill_Attack_Magic, Burst, TEXT("마력탄 폭발"));
     }
     if (bEquipment && bDirectDamage)
     {

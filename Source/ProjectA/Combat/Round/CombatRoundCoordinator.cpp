@@ -24,6 +24,7 @@
 #include "Game/Run/RunLevelDesign.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Unit/CharacterEquipmentComponent.h"
+#include "Unit/CharacterAppearanceComponent.h"
 #include "Game/GameModes/CombatDebugGameMode.h"
 #include "Controller/PartyPlayerController.h"
 #include "EngineUtils.h"
@@ -296,6 +297,7 @@ bool ACombatRoundCoordinator::InitializeFromCombat(ACombatManager* InManager, FT
     }
     if (!CombatSkillPresentation::Prepare(GetWorld(), Skills, PreparedSkillVisualAssets, OutError)) return false;
     CombatReport = FCombatReport();
+    CombatReport.CombatId = View.CombatId;
     PublishedReportEvents = INDEX_NONE;
     CombatReport.bAutoBattle = bAutoBattle;
     CombatReport.Units.Reserve(View.Units.Num());
@@ -417,6 +419,7 @@ void ACombatRoundCoordinator::CleanupUnits()
             Entry.Unit->GetAbilitySystemComponent()->SetLooseGameplayTagCount(ProjectACombatTags::Buff_HotSpring, 0);
             UAS_Unit* Attributes = Entry.Unit->GetAttributeSet();
             if (Attributes && Attributes->OnLethalDamage.IsBoundToObject(this)) Attributes->OnLethalDamage.Unbind();
+            if (Attributes && Attributes->OnHealingResolved.IsBoundToObject(this)) Attributes->OnHealingResolved.Unbind();
             if (Attributes && Attributes->OnCombatEffectResolved.IsBoundToObject(this)) Attributes->OnCombatEffectResolved.Unbind();
             Entry.Unit->SetRoundCastMontage(nullptr);
             Entry.Unit->SetRoundMovementVelocity(FVector::ZeroVector);
@@ -447,6 +450,10 @@ void ACombatRoundCoordinator::PublishState(bool bNotifyUnchanged)
         Entry.bAwaitingSkillImpact = false;
         Entry.SkillCooldowns.Reset();
         Entry.SealSeconds = IsTownSealed(Index) ? FMath::CeilToInt32(TownStates[Index].SealUntil - SimulationTime) : 0;
+        Entry.bStunned = bAutoBattle
+            && Entry.SealSeconds == 0
+            && ActionBlockedUntil.IsValidIndex(Index)
+            && SimulationTime < ActionBlockedUntil[Index];
         if (bAutoBattle && Charges.IsValidIndex(Index))
         {
             // Seconds each skill still needs to charge.
@@ -478,6 +485,7 @@ void ACombatRoundCoordinator::PublishState(bool bNotifyUnchanged)
     for (const FCombatRoundUnitView& Entry : View.Units)
     {
         Signature = HashCombine(Signature, HashCombine(GetTypeHash(static_cast<uint8>(Entry.ActionPhase)), HashCombine(GetTypeHash(Entry.HP), GetTypeHash(Entry.bReady))));
+        Signature = HashCombine(Signature, GetTypeHash(Entry.bStunned));
         for (const FCombatStatusEntry& Status : Entry.Statuses) Signature = HashCombine(Signature, HashCombine(GetTypeHash(Status.Status), HashCombine(GetTypeHash(Status.Value), GetTypeHash(Status.RemainingRounds))));
     }
     const bool bChanged = Signature != PublishedSignature;
@@ -1002,7 +1010,11 @@ void ACombatRoundCoordinator::ResetAutoBattleRuntime()
         Charges[Index].NextTick = Opening + CombatRoundRules::ChargeTickSeconds;
         CombatItemPassives::Start(Passives[Index], View.Units[Index]);
         AUnitBase* Unit = View.Units[Index].Unit;
-        if (IsValid(Unit) && Unit->GetAttributeSet()) Unit->GetAttributeSet()->OnLethalDamage.BindUObject(this, &ACombatRoundCoordinator::HandleLethalDamage, Index);
+        if (IsValid(Unit) && Unit->GetAttributeSet())
+        {
+            Unit->GetAttributeSet()->OnLethalDamage.BindUObject(this, &ACombatRoundCoordinator::HandleLethalDamage, Index);
+            Unit->GetAttributeSet()->OnHealingResolved.BindUObject(this, &ACombatRoundCoordinator::HandleEquipmentHealing, Index);
+        }
         StartAdditionalEquipment(Index);
     }
     ActionBlockedUntil.Reset();
@@ -1912,6 +1924,8 @@ void ACombatRoundCoordinator::ReleaseSkill(int32 Index, const FCombatRoundSkill&
     {
         ActiveEffects.Add(Effect);
         ++Actions[Index].PendingSkillImpacts;
+        for (const auto& Step : Actions[Index].Backsteps) WatchAreaEvade(Effect, Step.Key, View.Units[Index].UnitId, Step.Value);
+        Actions[Index].Backsteps.Reset();
         Effect->OnImpact.AddWeakLambda(this, [this, Skill](AUnitBase* Source, AUnitBase* Target, float Power)
         {
             if (!FMath::IsFinite(Power) || Power < 0.f || Power > Skill.Power) return;
@@ -1942,6 +1956,19 @@ void ACombatRoundCoordinator::RegisterReportUnit(int32 Index)
     // Only world PvE enemies are catalog monsters; PvP opponents stay individual characters.
     // 월드 PvE 적만 목록의 몬스터이며 PvP 상대는 개별 캐릭터로 남깁니다.
     if (Entry.bEnemy && IsValid(Arena) && Arena->UsesWorldPveEnemies()) Unit.MonsterId = RunLevelDesign::FindMonsterId(Entry.Unit->GetClass());
+    if (Unit.MonsterId.IsNone()
+        && Entry.Unit->CharacterAppearance
+        && Entry.Unit->CharacterAppearance->AppearanceCatalog
+        && Entry.Unit->CharacterEquipment)
+    {
+        FCombatReportPortrait& Photo = CombatReport.Portraits.AddDefaulted_GetRef();
+        Photo.UnitIndex = Index;
+        Photo.CombatClass = FSoftClassPath(Entry.Unit->GetClass());
+        Photo.Appearance = Entry.Unit->CharacterAppearance->Selection;
+        Photo.bHasLoadout = Entry.Unit->CharacterEquipment->HasEquipmentLoadout();
+        Photo.Equipment = Entry.Unit->CharacterEquipment->GetEquipment();
+        Photo.TownEffects = Entry.Unit->GetTownEffects();
+    }
     Entry.Unit->GetAttributeSet()->OnCombatEffectResolved.BindUObject(this, &ACombatRoundCoordinator::RecordCombatEffect, Index);
 }
 
@@ -1973,11 +2000,11 @@ void ACombatRoundCoordinator::RegisterRoundProjectile(ACombatRoundProjectile* Pr
 {
     Projectiles.Add(Projectile);
     if (Actions.IsValidIndex(Index)) ++Actions[Index].PendingSkillImpacts;
-    Projectile->OnImpact.AddWeakLambda(this, [this, Skill](AUnitBase* Source, AUnitBase* Target, float Damage)
+    Projectile->OnImpact.AddWeakLambda(this, [this, Skill, Projectile](AUnitBase* Source, AUnitBase* Target, float Damage)
     {
         FCombatRoundSkill ImpactSkill = Skill;
         if (Skill.Power > 0.f) ImpactSkill.Variant.PowerScale *= Damage / Skill.Power;
-        ApplyHit(Source, Target, ImpactSkill);
+        ApplyHit(Source, Target, ImpactSkill, Projectile->SharedCast.Get());
     });
     Projectile->OnBranch.AddWeakLambda(this, [this, Index, Skill](ACombatRoundProjectile* Child)
     {

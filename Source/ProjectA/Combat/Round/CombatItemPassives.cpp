@@ -367,6 +367,15 @@ namespace CombatItemPassives
             && Skill.EffectTags.HasTagExact(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active.Bolt")))
             && Unit.Unit->GetCurrentMP() * 2 < Unit.Unit->GetMaxMP();
         const bool bSupportSpell = !bAttack && Skill.EffectTags.HasAnyExact(State.Extra.SpellActives);
+        State.HealingSpell = bSupportSpell && Skill.EffectTags.HasTag(Skill_Effect_Heal) ? Skill.SkillId : NAME_None;
+        State.CastHealing = 0.f;
+        State.CastHealingBonus = 0.f;
+        if (bAttack && Skill.EffectTags.HasTag(Skill_Attack_Magic))
+        {
+            if (Now < State.StoredHealingUntil) State.CastHealingBonus = State.StoredHealing;
+            State.StoredHealing = 0.f;
+            State.StoredHealingUntil = 0.0;
+        }
         State.Extra.bSwapCast = Skill.EffectTags.HasTag(Skill_Attack_Magic) ? State.Extra.bAfterSupportSpell : bSupportSpell && State.Extra.bAfterAttackSpell;
         State.Extra.bWalkShot = false;
         State.CounterTarget = INDEX_NONE;

@@ -197,6 +197,7 @@ void ACombatSkillEffectActor::AdvanceEffect(float DeltaSeconds, double Presentat
     const bool bHitWall = World->SweepSingleByChannel(WallHit, OcclusionStart, OcclusionEnd, FQuat::Identity, ECC_WorldDynamic, FCollisionShape::MakeSphere(0.1f), Params, Responses);
     if (bHitWall) End = WallHit.bStartPenetrating ? Start : Start + FVector(WallHit.Location) - OcclusionStart;
     TArray<FEffectContact> Contacts;
+    bTestedCollision = true;
     for (const TWeakObjectPtr<AUnitBase>& WeakTarget : AllowedTargets)
     {
         AUnitBase* Target = WeakTarget.Get();

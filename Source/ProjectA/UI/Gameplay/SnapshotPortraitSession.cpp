@@ -43,6 +43,10 @@ AUnitBase* FSnapshotPortraitSession::Pose(TSubclassOf<AUnitBase> Class, const FC
     FActorSpawnParameters Params;
     Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
     Params.ObjectFlags |= RF_Transient;
+    Params.CustomPreSpawnInitialization = [&Appearance](AActor* Actor)
+    {
+        if (UCharacterAppearanceComponent* Parts = CastChecked<AUnitBase>(Actor)->CharacterAppearance) Parts->Selection = Appearance;
+    };
     AUnitBase* Model = Camera->GetWorld()->SpawnActor<AUnitBase>(Class, FTransform::Identity, Params);
     if (!Model) return nullptr;
     if (Model->CharacterAppearance && Model->CharacterEquipment

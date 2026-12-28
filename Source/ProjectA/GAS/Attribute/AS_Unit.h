@@ -30,6 +30,11 @@ public:
     DECLARE_DELEGATE_TwoParams(FOnLethalDamage, const UAS_Unit*, float&);
     FOnLethalDamage OnLethalDamage;
 
+    // Report actual and excess healing separately, even when the recipient was already at full HP.
+    // 대상이 이미 최대 HP여도 실제 회복량과 초과 회복량을 따로 알립니다.
+    DECLARE_DELEGATE_FourParams(FOnHealingResolved, int32, FName, float, float);
+    FOnHealingResolved OnHealingResolved;
+
     DECLARE_DELEGATE_FiveParams(FOnCombatEffectResolved, int32, const FText&, ECombatReportKind, const FCombatReportEvent&, const FCombatReportSource&);
     FOnCombatEffectResolved OnCombatEffectResolved;
 
