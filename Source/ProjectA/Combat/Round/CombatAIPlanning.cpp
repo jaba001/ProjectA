@@ -482,6 +482,22 @@ namespace
         return View.ElapsedSeconds + FMath::Max(0.0, Option.Remaining) + OwnWindup + Travel <= Target->StartDelay + Cast->WindupSeconds * Target->ActionTimeScale;
     }
 
+    // A retaliation skill under the Reaction line waits until someone threatens the unit.
+    // Reaction 줄의 반격 스킬은 유닛이 위협받을 때까지 후보에서 빠집니다.
+    bool IsHeldReaction(const FCombatRoundView& View, const FCombatRoundUnitView& Entry, const FCombatAutoChoiceContext& Context, const FCombatRoundSkill& Skill)
+    {
+        return Context.Rules.Contains(SkillReaction)
+            && Skill.EffectTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Trigger.Retaliate")))
+            && !IsThreatened(View, Entry);
+    }
+
+    // ProtectAlly reacts to any damage; Defensive also counts the wearer below half HP through its self target.
+    // ProtectAlly는 피해를 조금만 입어도 반응하고 Defensive는 HP 절반 이하인 자신을 대상으로 잡아 반영합니다.
+    bool IsUrgent(const FCombatAutoChoiceContext& Context, float TargetRatio)
+    {
+        return Context.Rules.Contains(SkillProtectAlly) ? TargetRatio < 1.f : TargetRatio <= CombatAIPlanning::AllyDangerRatio;
+    }
+
     // Only a matching tactical line promotes a basic attack over the normal active pool.
     // 전술 조건에 맞을 때만 기본 공격이 일반 액티브 후보보다 앞섭니다.
     int32 TacticalPriority(const FCombatRoundView& View, const CombatPlanValidation::FState& State, int32 UnitIndex, const FCombatAutoChoiceContext& Context, const FAutoOption& Option)
@@ -554,14 +570,6 @@ FCombatRoundCommand CombatAIPlanning::ChooseAutoCommand(const FCombatRoundView& 
     bOutWaiting = false;
     const FCombatRoundUnitView& Entry = View.Units[UnitIndex];
     const FCombatRoundCommand Idle = CombatRoundRules::MakeIdleCommand(Entry);
-    // A retaliation skill under the Reaction line waits until someone threatens the unit.
-    // Reaction 줄의 반격 스킬은 유닛이 위협받을 때까지 후보에서 빠집니다.
-    const auto IsHeldReaction = [&View, &Context, &Entry](const FCombatRoundSkill& Skill)
-    {
-        return Context.Rules.Contains(SkillReaction)
-            && Skill.EffectTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Trigger.Retaliate")))
-            && !IsThreatened(View, Entry);
-    };
     // With every skill charging the choice can only be a wait, so one usable skill and target settles it.
     // 모든 스킬이 충전 중이면 결과는 대기뿐이므로 사용할 수 있는 스킬과 대상 하나로 결정합니다.
     if (IsEverySkillCharging(State, Entry, Context))
@@ -569,7 +577,7 @@ FCombatRoundCommand CombatAIPlanning::ChooseAutoCommand(const FCombatRoundView& 
         for (FName SkillId : Entry.SkillIds)
         {
             const FCombatRoundSkill* Skill = CombatPlanValidation::FindSkill(State, SkillId, Entry.UnitId);
-            if (!IsPlannableSkill(Skill) || IsHeldReaction(*Skill)) continue;
+            if (!IsPlannableSkill(Skill) || IsHeldReaction(View, Entry, Context, *Skill)) continue;
             if (HasLegalTarget(View, UnitIndex, SkillId, *Skill, IsLegal))
             {
                 bOutWaiting = true;
@@ -586,7 +594,7 @@ FCombatRoundCommand CombatAIPlanning::ChooseAutoCommand(const FCombatRoundView& 
     {
         FAutoOption Option;
         Option.Skill = CombatPlanValidation::FindSkill(State, SkillId, Entry.UnitId);
-        if (!IsPlannableSkill(Option.Skill) || IsHeldReaction(*Option.Skill)) continue;
+        if (!IsPlannableSkill(Option.Skill) || IsHeldReaction(View, Entry, Context, *Option.Skill)) continue;
         if (!ChooseTarget(View, State, UnitIndex, SkillId, *Option.Skill, Context, IsLegal, Option.Command, Option.TargetRatio, Option.Hits)) continue;
         Option.Remaining = Context.RemainingCharge ? Context.RemainingCharge(SkillId) : 0.0;
         // Wait only for a legal spell so an unaffordable spell never delays the basic attack.
@@ -601,11 +609,8 @@ FCombatRoundCommand CombatAIPlanning::ChooseAutoCommand(const FCombatRoundView& 
         else Attack.Add(MoveTemp(Option));
     }
     // An ally in danger comes first: wait for the support skill even if an attack is ready, since any use resets every charge.
-    // ProtectAlly reacts to any damage; Defensive also counts the wearer below half HP through its self target.
     // 위험한 아군이 먼저입니다. 사용하면 모든 충전이 초기화되므로 공격이 준비돼도 지원 스킬을 기다립니다.
-    // ProtectAlly는 피해를 조금만 입어도 반응하고 Defensive는 HP 절반 이하인 자신을 대상으로 잡아 반영합니다.
-    const bool bProtectAlly = Context.Rules.Contains(SkillProtectAlly);
-    TArray<FAutoOption> Urgent = Support.FilterByPredicate([bProtectAlly](const FAutoOption& Option) { return bProtectAlly ? Option.TargetRatio < 1.f : Option.TargetRatio <= AllyDangerRatio; });
+    TArray<FAutoOption> Urgent = Support.FilterByPredicate([&Context](const FAutoOption& Option) { return IsUrgent(Context, Option.TargetRatio); });
     // Rank legal targets before checking charge so fast basics cannot starve a slower choice.
     // 빠른 기본기가 느린 선택을 계속 밀어내지 않도록 충전 확인 전에 유효한 대상을 정렬합니다.
     const FRunSkillPriority* Setting = Context.SkillPriority;
@@ -727,4 +732,50 @@ FCombatRoundCommand CombatAIPlanning::ChooseAutoCommand(const FCombatRoundView& 
         return Idle;
     }
     return Chosen->Command;
+}
+
+FCombatRoundCommand CombatAIPlanning::ChooseRangeApproach(const FCombatRoundView& View, const CombatPlanValidation::FState& State, int32 UnitIndex, const FCombatAutoChoiceContext& Context,
+    TFunctionRef<bool(const FCombatRoundCommand&)> IsLegal, TFunctionRef<bool(const FCombatRoundCommand&)> IsLegalInRange)
+{
+    const FCombatRoundUnitView& Entry = View.Units[UnitIndex];
+    FCombatRoundCommand Best = CombatRoundRules::MakeIdleCommand(Entry);
+    const FVector Origin = Entry.Unit->GetActorLocation();
+    double BestDistance = TNumericLimits<double>::Max();
+    for (FName SkillId : Entry.SkillIds)
+    {
+        const FCombatRoundSkill* Skill = CombatPlanValidation::FindSkill(State, SkillId, Entry.UnitId);
+        if (!IsPlannableSkill(Skill) || IsHeldReaction(View, Entry, Context, *Skill)) continue;
+        if (IsSupportSkill(*Skill))
+        {
+            // Hold still while a support skill charges for an ally in danger, so walking cannot leave its range.
+            // 위험한 아군에게 쓸 지원 스킬이 충전되는 동안에는 걷다가 사거리를 벗어나지 않도록 멈춰 있습니다.
+            FCombatRoundCommand Aid;
+            float Ratio = 1.f;
+            int32 Hits = 0;
+            if (ChooseTarget(View, State, UnitIndex, SkillId, *Skill, Context, IsLegal, Aid, Ratio, Hits) && IsUrgent(Context, Ratio)) return CombatRoundRules::MakeIdleCommand(Entry);
+            continue;
+        }
+        if (HasLegalTarget(View, UnitIndex, SkillId, *Skill, IsLegal)) return CombatRoundRules::MakeIdleCommand(Entry);
+        // Basics have no positional condition, so reaching their range always leads to an attack.
+        // 기본기에는 위치 조건이 없으므로 사거리에 들어가면 반드시 공격으로 이어집니다.
+        if (Skill->Approach != ECombatRoundApproach::None || !Skill->EffectTags.HasTag(ProjectACombatTags::Skill_AI_Fallback)) continue;
+        FCombatRoundCommand Nearest;
+        double NearestDistance = TNumericLimits<double>::Max();
+        for (const FCombatRoundUnitView& Target : View.Units)
+        {
+            if (!IsLiving(Target) || !CombatSkillExecution::IsValidEffectTarget(Entry.Unit, Target.Unit, *Skill)) continue;
+            const double Distance = FVector::Dist2D(Origin, Target.Unit->GetActorLocation());
+            const FCombatRoundCommand Command = BuildCommand(Entry, SkillId, Target);
+            if (Distance >= NearestDistance || !IsLegalInRange(Command)) continue;
+            Nearest = Command;
+            NearestDistance = Distance;
+        }
+        // A returning shot turns back at its own length, which is shorter than the weapon range.
+        // 되돌아오는 탄은 무기 사거리보다 짧은 자체 길이에서 돌아옵니다.
+        const double Reach = Skill->Variant.bReturnOnly ? FMath::Min(Skill->HitRange, Skill->Variant.LengthCm) : Skill->HitRange;
+        if (NearestDistance <= Reach || NearestDistance >= BestDistance) continue;
+        Best = Nearest;
+        BestDistance = NearestDistance;
+    }
+    return Best;
 }

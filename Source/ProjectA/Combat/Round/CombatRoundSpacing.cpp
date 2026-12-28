@@ -100,7 +100,11 @@ FVector ACombatRoundCoordinator::LimitStepToBodies(int32 Index, const FVector& S
         const FVector2D Goal = FVector2D(*SteerGoal) - Center;
         const double Turn = FMath::FindDeltaAngleRadians(FMath::Atan2(Self.Y, Self.X), FMath::Atan2(Goal.Y, Goal.X));
         int32 Around = Turn > 0.0 ? 1 : -1;
-        if (FMath::Abs(Turn) >= SteerAroundRadians && Around != Side)
+        // A walker heading for the aim itself has no place around it, so it keeps the side it already took.
+        // 조준점 자체로 걷는 유닛은 둘레의 자리가 없으므로 이미 고른 쪽을 유지합니다.
+        if (!Goal.IsNearlyZero()
+            && FMath::Abs(Turn) >= SteerAroundRadians
+            && Around != Side)
         {
             bool bRetryDeflected = false;
             const FVector2D Retry = CombatBodySpacing::ResolveStep(Location, BodyRadius(Unit), FVector2D(Step), Bodies, true, Around, bRetryDeflected);
@@ -241,6 +245,19 @@ bool ACombatRoundCoordinator::WalkToStandPoint(int32 Index, const FVector& Stand
         Action.SteerUntil = 0.0;
     }
     return MoveUnitToward(Index, StandPoint, Speed, StepSeconds, true);
+}
+
+void ACombatRoundCoordinator::WalkIntoRange(int32 Index, int32 TargetIndex, bool bContinuing, float StepSeconds)
+{
+    FActionRuntime& Action = Actions[Index];
+    // A new walk must not inherit the progress check of an earlier one.
+    // 새로 걷기 시작할 때는 이전 이동의 진척 검사를 이어받지 않습니다.
+    if (!bContinuing) Action.StandDistance = -1.0;
+    Action.bEnteringRange = true;
+    Action.AimLocation = View.Units[TargetIndex].Unit->GetActorLocation();
+    // Ranged basics carry no walking speed of their own, so use the unit's Agility-based speed.
+    // 원거리 기본기에는 자체 보행 속도가 없으므로 유닛의 민첩 기준 이동 속도를 씁니다.
+    WalkToStandPoint(Index, Action.AimLocation, CombatRoundRules::AttackMoveSpeed(FCombatRoundSkill(), View.Units[Index].Speed), StepSeconds);
 }
 
 void ACombatRoundCoordinator::FaceStandTarget(int32 Index)

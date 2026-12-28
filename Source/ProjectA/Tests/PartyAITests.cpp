@@ -617,12 +617,13 @@ bool FCombatAutoTacticsTest::RunTest(const FString& Parameters)
         Units[Index].HP = HP;
         Units[Index].Unit->GetAttributeSet()->InitHP(HP);
     };
-    const auto Equip = [&](FName ItemId)
+    const auto Equip = [&](FName ItemId, FName ExtraTag = NAME_None)
     {
         Hero.SkillIds.Reset();
         Coordinator->Skills.Reset();
         FRunEquipmentVisual Weapon;
         Weapon.SlotTag = URunEquipmentCatalog::GetWeaponSlot(0);
+        if (!ExtraTag.IsNone()) Weapon.ItemTags.AddTag(FGameplayTag::RequestGameplayTag(ExtraTag));
         TSet<FSoftObjectPath> Replaced;
         if (!RunWeaponActives::AppendTags(ItemId, Weapon.ItemTags) || !RunWeaponActives::Append({Weapon}, Hero, Coordinator->Skills, Replaced, Fixture.Error))
         {
@@ -749,6 +750,80 @@ bool FCombatAutoTacticsTest::RunTest(const FString& Parameters)
     DecideAt(0.0);
     TestTrue(TEXT("새 전투에서 길이 열리면 위기 후퇴 시작"), Coordinator->Passives[0].bMoving);
     TestEqual(TEXT("가장 가까운 적의 반대 방향으로 2m 후퇴"), Coordinator->Passives[0].Destination, Start + FVector(0.f, -200.f, 0.f));
+
+    // With every enemy beyond a ranged basic's reach the unit walks in, stops at the range boundary and shoots from there.
+    // 모든 적이 원거리 기본기의 사거리 밖이면 걸어가 사거리 경계에서 멈춘 뒤 그 자리에서 쏩니다.
+    const auto Advance = [&](int32 Steps)
+    {
+        for (int32 Step = 0; Step < Steps; ++Step)
+        {
+            Coordinator->SimulationTime += 0.01;
+            Coordinator->View.ElapsedSeconds = static_cast<float>(Coordinator->SimulationTime);
+            Coordinator->AdvanceSkillCharges();
+            Coordinator->TryStartAutoAction(0, 0.01f);
+        }
+    };
+    const auto Place = [&](double EnemyDistance)
+    {
+        Fixture.First->SetActorLocation(Start);
+        Fixture.Second->SetActorLocation(Start + FVector(-300.f, 0.f, 0.f));
+        Fixture.Enemy->SetActorLocation(Start + FVector(0.f, EnemyDistance, 0.f));
+        FarEnemy->SetActorLocation(Start + FVector(0.f, EnemyDistance + 400.f, 0.f));
+        Coordinator->SimulationTime = 0.0;
+        Coordinator->ResetAutoBattleRuntime();
+    };
+    const auto Gap = [&]() { return FVector::Dist2D(Fixture.First->GetActorLocation(), Fixture.Enemy->GetActorLocation()); };
+    SetHP(0, 100.f);
+    Hero.Ammo = 2;
+    Fixture.First->SetCurrentMP(0);
+    Place(1000.0);
+    Advance(1);
+    TestTrue(TEXT("탄약이 남은 궁수는 사거리 밖 적에게 충전 중에도 접근"), Coordinator->Actions[0].bEnteringRange && Gap() < 1000.0 && !Fixture.First->GetVelocity().IsNearlyZero());
+    TestTrue(TEXT("접근은 스킬 사용이 아님"), Hero.Command.SkillId.IsNone() && Hero.Ammo == 2);
+    const FVector Stunned = Fixture.First->GetActorLocation();
+    Coordinator->ActionBlockedUntil[0] = Coordinator->SimulationTime + 0.05;
+    Advance(3);
+    TestTrue(TEXT("스턴 중에는 접근과 걷는 자세 중지"), Fixture.First->GetActorLocation().Equals(Stunned) && Fixture.First->GetVelocity().IsNearlyZero());
+    Coordinator->ActionBlockedUntil[0] = 0.0;
+    Advance(80);
+    TestTrue(TEXT("사거리에 들어오면 경계에서 정지"), Gap() <= 800.0 && Gap() > 790.0 && Fixture.First->GetVelocity().IsNearlyZero() && !Coordinator->Actions[0].bEnteringRange);
+    Advance(20);
+    TestTrue(TEXT("충전이 끝나면 가장 가까운 적에게 사격"), Hero.Command.SkillId == FName(TEXT("Skill.Active.Shot")) && Hero.Command.TargetUnitId == 3);
+    Finish();
+
+    if (!TestTrue(TEXT("마력탄만 있는 지팡이 로드"), Equip(TEXT("Common_Staff_Hymn")))) return false;
+    if (!TestTrue(TEXT("치유 MP 보유"), Fixture.First->SetCurrentMP(4))) return false;
+    Place(1500.0);
+    SetHP(1, 40.f);
+    Advance(1);
+    TestTrue(TEXT("위험한 아군의 치유를 충전하는 동안 제자리 유지"), Fixture.First->GetActorLocation().Equals(Start) && !Coordinator->Actions[0].bEnteringRange);
+    SetHP(1, 80.f);
+    Advance(130);
+    TestTrue(TEXT("가벼운 부상은 접근을 막지 않음"), Hero.Command.SkillId.IsNone() && Coordinator->Actions[0].bEnteringRange && Gap() < 1200.0);
+    Advance(120);
+    TestTrue(TEXT("사거리에 들어오면 마력탄 사용"), Hero.Command.SkillId == FName(TEXT("Skill.Active.Bolt")) && Gap() <= 800.0 && Gap() > 790.0);
+    Finish();
+
+    // A returning shot only flies 5 m, so the unit must keep walking inside the weapon's 8 m range.
+    // 되돌아오는 탄은 5m만 날아가므로 무기 사거리 8m 안에서도 계속 걸어야 합니다.
+    if (!TestTrue(TEXT("귀환 마력탄 로드"), Equip(TEXT("Common_Staff_Hymn"), TEXT("Item.Variant.Kite")))) return false;
+    SetHP(1, 100.f);
+    Place(700.0);
+    Advance(1);
+    TestTrue(TEXT("귀환 탄이 닿지 않으면 8m 안에서도 접근"), Coordinator->Actions[0].bEnteringRange && Gap() < 700.0);
+    Advance(130);
+    TestTrue(TEXT("귀환 탄이 닿는 곳에서 멈춰 사용"), Hero.Command.SkillId == FName(TEXT("Skill.Active.Bolt")) && Gap() < 600.0 && Gap() > 490.0);
+    Finish();
+
+    // The battle can end in the very step a unit walks, and nothing runs afterwards to stop it.
+    // 걷는 바로 그 스텝에 전투가 끝날 수 있으며 이후에는 유닛을 멈출 처리가 없습니다.
+    Place(1500.0);
+    Advance(1);
+    TestTrue(TEXT("종료 직전 접근 중"), Coordinator->Actions[0].bEnteringRange && !Fixture.First->GetVelocity().IsNearlyZero());
+    for (int32 Index = 0; Index < Units.Num(); ++Index) if (Units[Index].bEnemy) Units[Index].Unit->Die();
+    Coordinator->View.Phase = ECombatRoundPhase::Resolving;
+    Coordinator->FinishRoundIfSettled();
+    TestTrue(TEXT("전투가 끝나면 걷는 자세 정지"), Coordinator->View.Phase == ECombatRoundPhase::Finished && Fixture.First->GetVelocity().IsNearlyZero());
     return true;
 }
 

@@ -762,7 +762,7 @@ bool ACombatRoundCoordinator::IsValidUnitTarget(int32 SourceUnitId, FName SkillI
     return IsValidUnitTarget(BuildPlanningState(), SourceUnitId, SkillId, TargetUnitId);
 }
 
-bool ACombatRoundCoordinator::IsValidUnitTarget(const CombatPlanValidation::FState& State, int32 SourceUnitId, FName SkillId, int32 TargetUnitId, float SupportStep) const
+bool ACombatRoundCoordinator::IsValidUnitTarget(const CombatPlanValidation::FState& State, int32 SourceUnitId, FName SkillId, int32 TargetUnitId, float SupportStep, bool bIgnoreRange) const
 {
     const int32 SourceIndex = FindUnitIndex(SourceUnitId);
     const int32 TargetIndex = FindUnitIndex(TargetUnitId);
@@ -777,6 +777,14 @@ bool ACombatRoundCoordinator::IsValidUnitTarget(const CombatPlanValidation::FSta
     if (RunRecoveryRules::IsConsumable(*Skill)) return CombatConsumableRules::CanUse(Source.Unit, Target.Unit, *Skill, Source.OwnerSlot > 0 && !Source.bEnemy);
     if (CombatPlanValidation::IsTargetProtectedByFront(State, SourceUnitId, *Skill, TargetUnitId)) return false;
     if (!CombatSkillExecution::IsValidEffectTarget(Source.Unit, Target.Unit, *Skill)) return false;
+    if (bIgnoreRange)
+    {
+        // Check every target condition as if the unit had already walked into range; the geometry is tested on arrival.
+        // 이미 사거리 안까지 걸어간 것으로 보고 대상 조건만 검사하며 판정 형태는 도착한 뒤 검사합니다.
+        FCombatRoundSkill Preview = *Skill;
+        Preview.Approach = ECombatRoundApproach::Unit;
+        return RunWeaponActives::MeetsTargetRule(View, SourceIndex, TargetIndex, Preview);
+    }
     if (SupportStep > 0.f
         && Skill->TargetRule == ESkillTargetRule::AllyUnit
         && !CombatItemPassives::IsAttack(*Skill)
@@ -825,7 +833,7 @@ bool ACombatRoundCoordinator::ValidateCommand(const FCombatRoundCommand& Command
     return ValidateCommand(BuildPlanningState(), Command, OutError);
 }
 
-bool ACombatRoundCoordinator::ValidateCommand(const CombatPlanValidation::FState& State, const FCombatRoundCommand& Command, FText& OutError, float SupportStep) const
+bool ACombatRoundCoordinator::ValidateCommand(const CombatPlanValidation::FState& State, const FCombatRoundCommand& Command, FText& OutError, float SupportStep, bool bIgnoreRange) const
 {
     if (!CombatPlanValidation::ValidateCommand(State, Command, OutError)) return false;
     const int32 Index = FindUnitIndex(Command.UnitId);
@@ -843,7 +851,7 @@ bool ACombatRoundCoordinator::ValidateCommand(const CombatPlanValidation::FState
         OutError = FText::FromString(TEXT("지면 공격을 조준할 대상이 유효하지 않습니다."));
         return false;
     }
-    if (!IsValidUnitTarget(State, Command.UnitId, Command.SkillId, Command.TargetUnitId, SupportStep))
+    if (!IsValidUnitTarget(State, Command.UnitId, Command.SkillId, Command.TargetUnitId, SupportStep, bIgnoreRange))
     {
         OutError = NSLOCTEXT("CombatRoundCoordinatorText", "M_FC8A76E3", "스킬의 대상 진영 또는 태그 조건이 올바르지 않습니다.");
         return false;
@@ -1176,9 +1184,14 @@ double ACombatRoundCoordinator::GetCastElapsed(int32 Index) const
     return FMath::Min(SimulationTime - Action.PhaseStarted, MontageClock - Action.MontageStartedAt) / FMath::Max(View.Units[Index].ActionTimeScale, UE_KINDA_SMALL_NUMBER);
 }
 
-void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
+void ACombatRoundCoordinator::TryStartAutoAction(int32 Index, float StepSeconds)
 {
     FCombatRoundUnitView& Entry = View.Units[Index];
+    // Stop last step's walk first so a stun, a new cast or a charge wait never keeps the walking pose.
+    // 스턴·새 시전·충전 대기 중에 걷는 자세가 남지 않도록 지난 스텝의 걸음을 먼저 멈춥니다.
+    const bool bWasEntering = Actions[Index].bEnteringRange;
+    Actions[Index].bEnteringRange = false;
+    if (bWasEntering && IsValid(Entry.Unit)) Entry.Unit->SetRoundMovementVelocity(FVector::ZeroVector);
     if (bDebugAutoStopRequested || !IsValid(Entry.Unit) || !Entry.Unit->IsUnitAlive() || !CombatRoundRules::IsTerminal(Entry.ActionPhase)) return;
     if (Passives.IsValidIndex(Index) && Passives[Index].bMoving) return;
     const FActionRuntime& Previous = Actions[Index];
@@ -1204,8 +1217,9 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
     // 자동 전투는 가방 소모품을 쓰지 않습니다. MP·탄약이 부족한 스킬은 검증에서 빠지므로 AI는 대신 타격(Skill.AI.Fallback)을 씁니다.
     float SupportStep = 0.f;
     int32 ForcedTarget = INDEX_NONE;
+    bool bIgnoreRange = false;
     const bool bNoRepeat = TownRules.IsValidIndex(Index) && TownRules[Index].bNoRepeat;
-    const auto IsLegal = [this, &State, &SupportStep, &ForcedTarget, &Entry, Index, bNoRepeat](const FCombatRoundCommand& Command)
+    const auto IsLegal = [this, &State, &SupportStep, &ForcedTarget, &bIgnoreRange, &Entry, Index, bNoRepeat](const FCombatRoundCommand& Command)
     {
         const FCombatRoundSkill* Skill = FindSkill(Command.SkillId, Command.UnitId);
         // The basic attack stays repeatable, so a unit with one skill alternates with it.
@@ -1228,7 +1242,7 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
         FText Error;
         return Skill
             && !RunRecoveryRules::IsConsumable(*Skill)
-            && ValidateCommand(State, Command, Error, SupportStep);
+            && ValidateCommand(State, Command, Error, SupportStep, bIgnoreRange);
     };
     FCombatAutoChoiceContext Context;
     if (Passives.IsValidIndex(Index) && Passives[Index].EvadedUntil > SimulationTime)
@@ -1280,6 +1294,18 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index)
     if (!Skill)
     {
         Entry.Status = bWaiting ? NSLOCTEXT("CombatRoundCoordinatorText", "AutoChargeWait", "충전 중") : NSLOCTEXT("CombatRoundCoordinatorText", "AutoNoUsableSkill", "사용할 수 있는 스킬 없음");
+        // A random or spotlight target may change every step, so walk toward the nearest enemy instead.
+        // 무작위·주인공 대상은 스텝마다 바뀔 수 있으므로 가장 가까운 적을 향해 걷습니다.
+        ForcedTarget = INDEX_NONE;
+        const auto IsLegalInRange = [&IsLegal, &bIgnoreRange](const FCombatRoundCommand& Candidate)
+        {
+            TGuardValue<bool> Guard(bIgnoreRange, true);
+            return IsLegal(Candidate);
+        };
+        const int32 TargetIndex = FindUnitIndex(CombatAIPlanning::ChooseRangeApproach(View, State, Index, Context, IsLegal, IsLegalInRange).TargetUnitId);
+        if (!View.Units.IsValidIndex(TargetIndex)) return;
+        Entry.Status = NSLOCTEXT("CombatRoundCoordinatorText", "M_F15BD04E", "접근 중");
+        WalkIntoRange(Index, TargetIndex, bWasEntering, StepSeconds);
         return;
     }
     if (TryEquipmentMove(Index, &Command)) return;
@@ -1444,7 +1470,7 @@ void ACombatRoundCoordinator::AdvanceSimulation(float StepSeconds)
         for (int32 Index = 0; Index < View.Units.Num(); ++Index) UpdateEquipment(Index, StepSeconds);
         SeparateBodies(StepSeconds);
         AdvanceSkillCharges();
-        for (int32 Index = 0; Index < View.Units.Num(); ++Index) TryStartAutoAction(Index);
+        for (int32 Index = 0; Index < View.Units.Num(); ++Index) TryStartAutoAction(Index, StepSeconds);
     }
     FinishRoundIfSettled();
 }
@@ -2099,6 +2125,10 @@ void ACombatRoundCoordinator::FinishRoundIfSettled()
     {
         UCombatEffectLibrary::ClearRoundShield(View.Units[Index].Unit);
         ClearStatuses(Index);
+        // No further step runs after the finish, so stop a unit that walked into range during this one.
+        // 종료 뒤에는 스텝이 돌지 않으므로 이번 스텝에 사거리로 걷던 유닛을 여기서 멈춥니다.
+        if (Actions[Index].bEnteringRange && IsValid(View.Units[Index].Unit)) View.Units[Index].Unit->SetRoundMovementVelocity(FVector::ZeroVector);
+        Actions[Index].bEnteringRange = false;
     }
     View.Phase = ECombatRoundPhase::Finished;
     View.Message = FText::FromString(Result == ECombatResult::Victory ? TEXT("승리") : TEXT("패배"));

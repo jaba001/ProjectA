@@ -159,6 +159,9 @@ private:
         double StandDistance = -1.0;
         double StandProgressAt = 0.0;
         bool bHolding = false;
+        // Walking toward an enemy until a ranged basic attack reaches it; no cast is running yet.
+        // 원거리 기본기가 닿을 때까지 적에게 걷는 중이며 아직 시전은 시작하지 않았습니다.
+        bool bEnteringRange = false;
     };
 
     UPROPERTY(Replicated)
@@ -318,7 +321,7 @@ private:
     // Expire timed chill and apply the current chill to the unit's speed at once.
     // 시간이 지난 냉각을 풀고 현재 냉각을 유닛 속도에 바로 반영합니다.
     void UpdateChill(int32 Index);
-    void TryStartAutoAction(int32 Index);
+    void TryStartAutoAction(int32 Index, float StepSeconds = 0.f);
     // Initialization helpers for InitializeFromCombat; they run in the same order and keep the same early returns.
     // InitializeFromCombat의 초기화 보조 함수이며 같은 순서와 같은 조기 반환을 유지합니다.
     void CollectParticipants(ACombatManager* InManager);
@@ -429,8 +432,8 @@ private:
     bool HasExecutionAuthority() const;
     bool ValidateRequest(APlayerController* Controller, FGuid CombatId, int32 RoundNumber, int32 Revision, FText& OutError) const;
     bool ValidateCommand(const FCombatRoundCommand& Command, FText& OutError) const;
-    bool ValidateCommand(const CombatPlanValidation::FState& State, const FCombatRoundCommand& Command, FText& OutError, float SupportStep = 0.f) const;
-    bool IsValidUnitTarget(const CombatPlanValidation::FState& State, int32 SourceUnitId, FName SkillId, int32 TargetUnitId, float SupportStep = 0.f) const;
+    bool ValidateCommand(const CombatPlanValidation::FState& State, const FCombatRoundCommand& Command, FText& OutError, float SupportStep = 0.f, bool bIgnoreRange = false) const;
+    bool IsValidUnitTarget(const CombatPlanValidation::FState& State, int32 SourceUnitId, FName SkillId, int32 TargetUnitId, float SupportStep = 0.f, bool bIgnoreRange = false) const;
     int32 FindUnitIndex(int32 UnitId) const;
     int32 FindNearestEnemy(int32 SourceIndex, FName SkillId = NAME_None) const;
     // Living units are solid to each other: a step stops at another body, and an approach walks around it when steering.
@@ -451,6 +454,9 @@ private:
     // 같은 대상을 노리는 근접 공격자가 한 점에 겹치지 않고 둘러서도록 대상 둘레에서 설 자리를 고릅니다.
     EStandChoice FindStandPoint(int32 Index, int32 TargetIndex, const FCombatRoundSkill& Skill, double ApproachRange, FVector& OutPoint);
     bool WalkToStandPoint(int32 Index, const FVector& StandPoint, float Speed, float StepSeconds);
+    // Take one step toward an out-of-range enemy, going around the bodies in between.
+    // 사거리 밖의 적을 향해 사이에 있는 몸을 돌아가며 한 스텝 걷습니다.
+    void WalkIntoRange(int32 Index, int32 TargetIndex, bool bContinuing, float StepSeconds);
     void FaceStandTarget(int32 Index);
     void HoldForStandPoint(int32 Index);
     // Slide apart bodies left overlapping by a charge, a teleport or a spawn.
