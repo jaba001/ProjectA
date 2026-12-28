@@ -27,10 +27,12 @@ public:
     bool IsQuestGiver() const { return bQuestGiver; }
     bool IsVillageChief() const { return bVillageChief; }
     bool IsInn() const { return bInn; }
+    bool IsEncounterSite() const { return bEncounterSite; }
     bool IsShop() const
     {
         return !bDeparture && !bQuestGiver
-            && !bVillageChief && !bInn;
+            && !bVillageChief && !bInn
+            && !bEncounterSite;
     }
     // Untagged buildings belong to the basic town placed before themes existed.
     // 태그가 없는 건물은 테마 도입 전에 배치한 기본 마을에 속합니다.
@@ -76,6 +78,11 @@ protected:
 
     UPROPERTY(EditAnywhere, Category = "Town")
     bool bInn = false;
+
+    // The place of the town's special encounters. It receives no shop offer, so SlotIndex only names its keeper for the town tools.
+    // 마을의 특수 인카운터 장소입니다. 상점 제안을 받지 않으며 SlotIndex는 마을 도구가 담당자를 찾을 때만 씁니다.
+    UPROPERTY(EditAnywhere, Category = "Town")
+    bool bEncounterSite = false;
 
     // Theme of the town this building stands in, matching TOWNS.csv.
     // 이 건물이 속한 마을 테마이며 TOWNS.csv와 일치합니다.

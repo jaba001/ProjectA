@@ -107,6 +107,7 @@ public:
     ATownBuilding* FindTownDeparture(FGameplayTag TownTag) const;
     ATownBuilding* FindTownQuestGiver(FGameplayTag TownTag) const;
     ATownBuilding* FindTownService(FGameplayTag TownTag, bool bInn) const;
+    ATownBuilding* FindTownEncounterSite(FGameplayTag TownTag) const;
     bool IsVisitingTownInn() const { return VisitedInn.IsValid(); }
     bool IsVisitingTownEncounter() const;
     void CloseTownInn();

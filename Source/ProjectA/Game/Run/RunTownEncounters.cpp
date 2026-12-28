@@ -310,7 +310,7 @@ TArray<const RunTownEncounters::FEncounter*> RunTownEncounters::FindPresent(FGam
     return Result;
 }
 
-bool RunTownEncounters::IsSite(const FRunEncounterOffer& Offer)
+bool RunTownEncounters::IsClosedSlot(const FRunEncounterOffer& Offer)
 {
     return Offer.GetResolvedTag().MatchesTag(FRunEncounterOffer::GetConsumableShopTag());
 }

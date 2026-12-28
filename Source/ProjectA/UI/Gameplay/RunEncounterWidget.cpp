@@ -43,6 +43,7 @@ namespace
     constexpr int32 QuestIndex = DepartureIndex + 1;
     constexpr int32 InnIndex = QuestIndex + 1;
     constexpr int32 ChiefIndex = InnIndex + 1;
+    constexpr int32 SiteIndex = ChiefIndex + 1;
 
     struct FShopAction
     {
@@ -125,7 +126,7 @@ void URunEncounterWidget::NativeOnInitialized()
     TownLabelCanvas->SetVisibility(ESlateVisibility::Collapsed);
     UClass* PlateClass = LoadClass<UTownNameplate>(nullptr, TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_TownNameplate.WBP_TownNameplate_C"));
     if (!PlateClass) UE_LOG(LogProjectA, Warning, TEXT("마을 이름표 위젯을 찾지 못했습니다."));
-    for (int32 Index = 0; PlateClass && Index <= ChiefIndex; ++Index)
+    for (int32 Index = 0; PlateClass && Index <= SiteIndex; ++Index)
     {
         UTownNameplate* Label = CreateWidget<UTownNameplate>(this, PlateClass);
         if (!Label || !Label->NameplateBorder
@@ -141,7 +142,7 @@ void URunEncounterWidget::NativeOnInitialized()
         TownLabels.Add(Label);
         StyleTownLabel(Index, false);
     }
-    TownLabelBuildings.SetNum(ChiefIndex + 1);
+    TownLabelBuildings.SetNum(SiteIndex + 1);
     ContentFit->SetStretchDirection(EStretchDirection::DownOnly);
     InventorySize->SetClipping(EWidgetClipping::ClipToBounds);
     MerchantSize->SetClipping(EWidgetClipping::ClipToBounds);
@@ -638,13 +639,14 @@ void URunEncounterWidget::RefreshTownLabels(const FGameplayViewState& View, bool
             if (Index == DepartureIndex) Building = Controller->FindTownDeparture(Tag);
             else if (Index == QuestIndex) Building = View.bPveQuestAvailable ? Controller->FindTownQuestGiver(Tag) : nullptr;
             else if (Index == InnIndex || Index == ChiefIndex) Building = Controller->FindTownService(Tag, Index == InnIndex);
-            else if (View.EncounterProgress.Offers.IsValidIndex(Index))
+            else if (Index == SiteIndex)
             {
-                // A site without a special encounter shows no nameplate.
-                // 특수 인카운터가 없는 부지는 이름표를 표시하지 않습니다.
-                const bool bEmptySite = RunTownEncounters::IsSite(View.EncounterProgress.Offers[Index]) && View.TownEncounters.IsEmpty();
-                if (!bEmptySite) Building = Controller->FindTownBuilding(Tag, Index);
+                // A place without an open encounter shows no nameplate.
+                // 열린 인카운터가 없는 장소는 이름표를 표시하지 않습니다.
+                if (!View.TownEncounters.IsEmpty()) Building = Controller->FindTownEncounterSite(Tag);
+                if (!View.TownEncounters.IsEmpty() && !Building) UE_LOG(LogProjectA, Warning, TEXT("마을 레벨에 인카운터 장소가 없습니다. %s"), *Tag.ToString());
             }
+            else if (View.EncounterProgress.Offers.IsValidIndex(Index) && !RunTownEncounters::IsClosedSlot(View.EncounterProgress.Offers[Index])) Building = Controller->FindTownBuilding(Tag, Index);
         }
         TownLabelBuildings[Index] = Building;
         if (UImage* Emblem = TownLabels[Index]->NameplateEmblem)
@@ -660,16 +662,13 @@ void URunEncounterWidget::RefreshTownLabels(const FGameplayViewState& View, bool
         else if (Index == QuestIndex) Name->SetText(FText::FromString(TEXT("퀘스트 · 몬스터 토벌")));
         else if (Index == InnIndex) Name->SetText(FText::FromString(RunTownServices::IsHotSpring(View.EncounterProgress.TownTag) ? TEXT("온천") : TEXT("여관")));
         else if (Index == ChiefIndex) Name->SetText(FText::FromString(TEXT("촌장")));
-        else
+        else if (Index == SiteIndex)
         {
-            const FRunEncounterOffer& Offer = View.EncounterProgress.Offers[Index];
             TArray<FText> Names;
-            if (RunTownEncounters::IsSite(Offer))
-            {
-                for (const FName Id : View.TownEncounters) if (const RunTownEncounters::FEncounter* Encounter = RunTownEncounters::Find(Id)) Names.Add(Encounter->Name);
-            }
-            Name->SetText(Names.IsEmpty() ? EncounterName(Offer) : FText::Join(FText::FromString(TEXT(" · ")), Names));
+            for (const FName Id : View.TownEncounters) if (const RunTownEncounters::FEncounter* Encounter = RunTownEncounters::Find(Id)) Names.Add(Encounter->Name);
+            Name->SetText(FText::Join(FText::FromString(TEXT(" · ")), Names));
         }
+        else Name->SetText(EncounterName(View.EncounterProgress.Offers[Index]));
     }
     // Keep the fallback buttons only when the corresponding world actors are missing.
     // 마을에 해당 액터가 없을 때만 대체 버튼을 표시합니다.

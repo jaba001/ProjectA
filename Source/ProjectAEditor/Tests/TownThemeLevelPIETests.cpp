@@ -22,6 +22,7 @@
 #include "Game/Encounter/CombatArena.h"
 #include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Run/RunTownLayout.h"
+#include "Game/Run/RunTownEncounters.h"
 #include "Game/Town/TownBuilding.h"
 #include "Game/Town/TownLevelSubsystem.h"
 #include "Game/Town/TownThemeDataAsset.h"
@@ -42,9 +43,9 @@
 namespace ProjectATownThemeTests
 {
 // Streams every registered town theme into a real PIE Core/Town and checks what the overview camera shows.
-// Seven shops, the quest NPC, exit, inn and first town's chief must each receive clicks and have separate labels.
+// Every shop, the encounter site, quest NPC, exit, inn and first town's chief must each receive clicks and have separate labels.
 // 등록된 모든 마을 테마를 실제 PIE Core/Town에 스트리밍하고 전경 카메라가 보여 주는 내용을 검사합니다.
-// 상점 7개·퀘스트 NPC·출구·여관과 첫 마을의 촌장이 각자 클릭을 받고 이름표가 서로 떨어져 있어야 합니다.
+// 상점·인카운터 장소·퀘스트 NPC·출구·여관과 첫 마을의 촌장이 각자 클릭을 받고 이름표가 서로 떨어져 있어야 합니다.
 class FTownThemeLevelsPIE : public IAutomationLatentCommand
 {
 public:
@@ -212,6 +213,10 @@ private:
         int32 Exits = 0;
         int32 Inns = 0;
         int32 Chiefs = 0;
+        int32 Sites = 0;
+        // A town with encounters gives up its closed potion shop building for their place.
+        // 인카운터가 있는 마을은 닫힌 물약 상점 건물 대신 인카운터 장소를 둡니다.
+        const int32 ExpectedSites = RunTownEncounters::FindInTown(Theme.TownTag).IsEmpty() ? 0 : 1;
         const int32 ExpectedChiefs = Theme.TownTag == RunTownLayout::GetBasicTownTag() ? 1 : 0;
         AGameplayPlayerController* Gameplay = Cast<AGameplayPlayerController>(Controller);
         Check(Gameplay != nullptr, Name + TEXT(" 마을 컨트롤러를 사용한다."));
@@ -220,12 +225,14 @@ private:
         for (ATownBuilding* Building : Buildings)
         {
             const FString Label = Name + TEXT(" ") + Building->GetActorNameOrLabel();
-            const int32 Roles = Building->IsDeparture() + Building->IsQuestGiver() + Building->IsInn() + Building->IsVillageChief();
+            const int32 Roles = Building->IsDeparture() + Building->IsQuestGiver() + Building->IsInn() + Building->IsVillageChief() + Building->IsEncounterSite();
             Check(Roles <= 1, Label + TEXT(" 한 액터에 여러 역할을 겹치지 않는다."));
             Exits += Building->IsDeparture();
             Quests += Building->IsQuestGiver();
             Inns += Building->IsInn();
             Chiefs += Building->IsVillageChief();
+            Sites += Building->IsEncounterSite();
+            if (Gameplay && Building->IsEncounterSite()) Check(Gameplay->FindTownEncounterSite(Theme.TownTag) == Building, Label + TEXT(" 인카운터 장소를 찾는다."));
             if (Roles == 0)
             {
                 const int32 Slot = Building->GetSlotIndex();
@@ -265,7 +272,8 @@ private:
             }
             Check(Nearest == Building, Label + TEXT(" wins the click at its own screen point (no other volume in front)."));
         }
-        Test->TestEqual(Name + TEXT(" 상점 슬롯 수"), Slots.Num(), 7);
+        Test->TestEqual(Name + TEXT(" 상점 슬롯 수"), Slots.Num(), RunTownLayout::SlotCount - ExpectedSites);
+        Test->TestEqual(Name + TEXT(" 인카운터 장소 수"), Sites, ExpectedSites);
         Test->TestEqual(Name + TEXT(" 퀘스트 NPC 수"), Quests, 1);
         Test->TestEqual(Name + TEXT(" 출구 수"), Exits, 1);
         Test->TestEqual(Name + TEXT(" 여관 수"), Inns, 1);
@@ -300,6 +308,7 @@ private:
         View.bPveQuestAvailable = true;
         View.EncounterProgress.SchemaVersion = FRunEncounterProgress::TownSchemaVersion;
         View.EncounterProgress.TownTag = TownTag;
+        for (const RunTownEncounters::FEncounter* Encounter : RunTownEncounters::FindInTown(TownTag)) View.TownEncounters.Add(Encounter->Id);
         const TCHAR* ShopNames[] = { TEXT("무기상점"), TEXT("투구상점"), TEXT("액세서리상점"), TEXT("갑옷상점"), TEXT("물약 상점"), TEXT("장갑상점"), TEXT("신발상점") };
         static_assert(UE_ARRAY_COUNT(ShopNames) == RunTownLayout::SlotCount);
         for (int32 Index = 0; Index < RunTownLayout::SlotCount; ++Index)

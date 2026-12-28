@@ -1110,9 +1110,8 @@ namespace WheatShopPIE
             {
                 if (!Ready(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
                 if (!Capture(World, TEXT("01_Town"))) return End();
-                const int32 Index = View.EncounterProgress.Offers.IndexOfByPredicate([](const FRunEncounterOffer& Offer) { return RunTownEncounters::IsSite(Offer); });
-                Controller->SetFocusedTownBuilding(Controller->FindTownBuilding(EncounterTown, Index));
-                if (!Test->TestTrue(TEXT("특수 인카운터 부지에서 인카운터 입장"), Controller->ActivateFocusedTownBuilding() && Controller->IsVisitingTownEncounter())) return End();
+                Controller->SetFocusedTownBuilding(Controller->FindTownEncounterSite(EncounterTown));
+                if (!Test->TestTrue(TEXT("인카운터 장소에서 인카운터 입장"), Controller->ActivateFocusedTownBuilding() && Controller->IsVisitingTownEncounter())) return End();
                 BathGuest = Id;
                 break;
             }

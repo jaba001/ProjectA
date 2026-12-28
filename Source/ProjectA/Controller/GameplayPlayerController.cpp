@@ -870,14 +870,6 @@ bool AGameplayPlayerController::CanInteractInTown(const FGameplayViewState& View
         && !bEncounterPresentationTransition;
 }
 
-static bool HostsTownEncounter(const FGameplayViewState& View, const ATownBuilding& Building)
-{
-    if (Building.IsInn() || Building.IsVillageChief()
-        || Building.IsDeparture() || Building.IsQuestGiver()
-        || !View.EncounterProgress.Offers.IsValidIndex(Building.GetSlotIndex())) return false;
-    return !View.TownEncounters.IsEmpty() && RunTownEncounters::IsSite(View.EncounterProgress.Offers[Building.GetSlotIndex()]);
-}
-
 bool AGameplayPlayerController::IsVisitingTownEncounter() const
 {
     return VisitedInn.IsValid() && !VisitedInn->IsInn();
@@ -888,14 +880,15 @@ bool AGameplayPlayerController::CanEnterTownBuilding(const FGameplayViewState& V
     if (!CanInteractInTown(View) || IsVisitingTownInn()
         || (GameplayRootWidget && GameplayRootWidget->IsUtilityMenuOpen())) return false;
     if (!Building || !Building->BelongsToTown(View.EncounterProgress.TownTag)) return false;
+    // A site has nothing to enter while no encounter meets its conditions.
+    // 조건에 맞는 인카운터가 없는 동안에는 장소에 들어갈 수 없습니다.
+    if (Building->IsEncounterSite() && View.TownEncounters.IsEmpty()) return false;
     if (Building->IsInn() || Building->IsVillageChief()
-        || HostsTownEncounter(View, *Building)) return CanChangeEquipment(View, GetInventoryCharacterId(View));
+        || Building->IsEncounterSite()) return CanChangeEquipment(View, GetInventoryCharacterId(View));
     if (!CanIssueRunCommands()) return false;
     if (Building->IsDeparture()) return true;
     if (Building->IsQuestGiver()) return View.bPveQuestAvailable;
-    // A site without a special encounter has nothing to enter.
-    // 특수 인카운터가 없는 부지는 들어갈 곳이 없습니다.
-    return View.EncounterProgress.Offers.IsValidIndex(Building->GetSlotIndex()) && !RunTownEncounters::IsSite(View.EncounterProgress.Offers[Building->GetSlotIndex()]);
+    return View.EncounterProgress.Offers.IsValidIndex(Building->GetSlotIndex()) && !RunTownEncounters::IsClosedSlot(View.EncounterProgress.Offers[Building->GetSlotIndex()]);
 }
 
 ATownBuilding* AGameplayPlayerController::FindTownBuildingAtScreen(const FVector2D& ScreenPosition) const
@@ -950,7 +943,7 @@ bool AGameplayPlayerController::ActivateFocusedTownBuilding()
     ATownBuilding* Building = FocusedTownBuilding.Get();
     if (!CanEnterTownBuilding(View, Building)) return false;
     if (Building->IsInn() || Building->IsVillageChief()
-        || HostsTownEncounter(View, *Building))
+        || Building->IsEncounterSite())
     {
         SetFocusedTownBuilding(nullptr);
         if (!Building->IsVillageChief())

@@ -1,3 +1,4 @@
+import csv
 from typing import NamedTuple
 
 import unreal
@@ -16,6 +17,7 @@ SURFACE = L.MATERIAL_DIR + "/MI_TownAlloy"
 BARREL = L.DUNGEON + "/container/SM_PROP_barrel_dungeon_02"
 CHEST = L.DUNGEON + "/container/SM_PROP_chest_dungeon_02"
 ROLES = ("departure", "quest_giver", "inn", "village_chief")
+ENCOUNTER_SLOT = 4
 BATH_ATTENDANT = 460
 BATH_OFFSET = 70
 
@@ -33,6 +35,15 @@ class Service(NamedTuple):
     def volume(self):
         transform = unreal.Transform(location=vec(self.x, self.y, self.half[2]), rotation=unreal.Rotator(0, 0, 0 if self.bath else self.yaw), scale=vec(1, 1, 1))
         return self.label, transform, vec(*self.half)
+
+
+def hosts_encounter(tag, slot):
+    # The closed potion shop becomes the encounter site in every town listed in TOWN_ENCOUNTERS.csv.
+    # TOWN_ENCOUNTERS.csv에 있는 마을은 닫힌 물약 상점 자리를 인카운터 장소로 쓴다.
+    if slot != ENCOUNTER_SLOT:
+        return False
+    with (L.ROOT / "DataCatalogs/TOWN_ENCOUNTERS.csv").open(encoding="utf-8-sig", newline="") as stream:
+        return any(row["마을 태그"] == tag for row in csv.DictReader(stream))
 
 
 def layout(district, actors):
@@ -144,7 +155,7 @@ def install(district, apply):
     require(len(cameras) == 1, t.level + " 전경 카메라 수 오류")
     t.camera = cameras[0]
     tag = L.make_tag(t.tag).export_text()
-    found, slots = set(), []
+    found, slots, sites = set(), [], []
     for actor in actors:
         if not isinstance(actor, unreal.TownBuilding):
             continue
@@ -152,7 +163,10 @@ def install(district, apply):
         require(actor.get_editor_property("town_tag").export_text() == tag, label + " 마을 태그 오류")
         roles = [role for role in ROLES if actor.get_editor_property(role)]
         if not roles:
-            slots.append(actor.get_editor_property("slot_index"))
+            slot = actor.get_editor_property("slot_index")
+            slots.append(slot)
+            if hosts_encounter(t.tag, slot) and not actor.get_editor_property("encounter_site"):
+                sites.append(actor)
             continue
         require(len(roles) == 1 and roles[0] not in found, label + " 역할 중복")
         found.add(roles[0])
@@ -171,6 +185,10 @@ def install(district, apply):
         check_assets(service, district.key)
     screen = t.check_screen(planned=[service.volume() for service in missing])
     require(not screen["problems"], t.level + " " + str(screen["problems"]))
+    if apply:
+        for actor in sites:
+            actor.modify()
+            actor.set_editor_property("encounter_site", True)
     if apply and missing:
         for service in missing:
             place(district, service)
@@ -184,4 +202,5 @@ def install(district, apply):
             require(len(parts) == 2 and all(actor in parts for actor in (person, service.bath)), "온천은 탕과 안내인만 강조해야 합니다.")
     t.report["screen"] = screen
     t.report["services"] = [service.label for service in missing]
-    return bool(missing)
+    t.report["encounter_sites"] = [actor.get_actor_label() for actor in sites]
+    return bool(missing or sites)

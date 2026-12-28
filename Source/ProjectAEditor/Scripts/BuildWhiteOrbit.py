@@ -175,6 +175,7 @@ class Station:
         building.set_editor_property("inn", inn)
         if not inn:
             building.set_editor_property("slot_index", slot)
+            building.set_editor_property("encounter_site", services.hosts_encounter(TAG, slot))
             self.t.shops[slot] = {"building": building, "actors": parts, "keeper": person}
         else:
             building.set_editor_property("highlight_actors", parts)

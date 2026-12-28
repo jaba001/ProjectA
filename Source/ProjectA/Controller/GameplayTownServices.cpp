@@ -15,6 +15,15 @@ ATownBuilding* AGameplayPlayerController::FindTownService(FGameplayTag TownTag, 
     return nullptr;
 }
 
+ATownBuilding* AGameplayPlayerController::FindTownEncounterSite(FGameplayTag TownTag) const
+{
+    for (TActorIterator<ATownBuilding> It(GetWorld()); It; ++It)
+    {
+        if (It->IsEncounterSite() && It->BelongsToTown(TownTag)) return *It;
+    }
+    return nullptr;
+}
+
 void AGameplayPlayerController::RequestTownService(ETownService Service, int32 ExpectedBathCount)
 {
     const FGameplayViewState View = GetCurrentViewState();

@@ -201,9 +201,9 @@ namespace RunTownEncounters
     // Encounters to show now. Conditions are read from the current party, so a change made here can open or close others.
     // 지금 보여 줄 인카운터입니다. 현재 파티로 조건을 확인하므로 방금 받은 변화가 다른 인카운터를 열거나 닫을 수 있습니다.
     PROJECTA_API TArray<const FEncounter*> FindPresent(FGameplayTag TownTag, const TArray<FRunPartyMember>& Party, const FRunTownEncounterState& State, int32 Visit);
-    // The fifth town slot is the place for the town's special encounters; it sells nothing and stays closed without one.
-    // 마을의 다섯 번째 슬롯은 특수 인카운터 장소이며, 아무것도 팔지 않고 사건이 없으면 닫아 둡니다.
-    PROJECTA_API bool IsSite(const FRunEncounterOffer& Offer);
+    // The former potion shop slot sells nothing and stays closed. Encounters use the level's own encounter site instead.
+    // 옛 물약 상점 슬롯은 아무것도 팔지 않고 닫아 둡니다. 인카운터는 레벨에 따로 둔 인카운터 장소를 씁니다.
+    PROJECTA_API bool IsClosedSlot(const FRunEncounterOffer& Offer);
     PROJECTA_API bool CanTarget(const FEncounter& Encounter, const FRunPartyMember& Member);
     PROJECTA_API bool MeetsConditions(const FEncounter& Encounter, const TArray<FRunPartyMember>& Party);
     // Uses already spent, counted for the whole party when the encounter targets the party. Visit zero counts the whole Run.
