@@ -136,7 +136,7 @@ bool ADevelopmentCoopLobby::Start(AGameplayPlayerController* Controller)
     // Separate scratch checkpoints from ordinary and managed saves; this room has no resume UI.
     // 일반·관리 저장과 개발용 체크포인트를 분리하며 이 방은 이어하기 UI를 제공하지 않습니다.
     Run->EnableCheckpointSaving(TEXT("ProjectA_DevCoop_") + Identity.RunId.ToString(EGuidFormats::Digits));
-    if (!Run->InitializeRunWithIdentity(Party, Identity, Message))
+    if (!Run->InitializeRunWithIdentity(Party, Identity, Message, true))
     {
         Publish();
         return false;
@@ -152,7 +152,7 @@ bool ADevelopmentCoopLobby::Start(AGameplayPlayerController* Controller)
         }
     }
     bStarted = true;
-    Message = NSLOCTEXT("DevelopmentCoopLobbyText", "M_5964ECFD", "개발용 협동 · 본인 캐릭터만 조작 · 진행 선택은 Host");
+    Message = NSLOCTEXT("DevelopmentCoopLobbyText", "M_5964ECFD", "개발용 협동 · 건물과 보상은 각자 · 퀘스트는 투표 · 출발은 Host");
     Publish();
     return true;
 }

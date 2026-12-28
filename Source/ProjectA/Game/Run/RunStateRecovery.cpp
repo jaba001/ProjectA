@@ -1,4 +1,5 @@
 #include "Game/Run/RunStateSubsystem.h"
+#include "Game/Run/RunPersonalScope.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunChoiceLog.h"
 #include "Game/Run/RunIdentityLibrary.h"
@@ -95,6 +96,7 @@ const FRunPartyMember* URunStateSubsystem::ResolveRecoveryActor(const FRunAccoun
 
 bool URunStateSubsystem::PurchaseRecoveryOffer(const FRunAccountId& BuyerAccountId, FGuid CharacterId, FName OfferId, FText& OutError, int32 ExpectedRevision)
 {
+    const FPersonalScope Personal(*this, CharacterId);
     OutError = NSLOCTEXT("RunStateRecoveryText", "M_19AFF7F8", "현재 회복 서비스를 구매할 수 없습니다.");
     if ((GetWorld() && GetWorld()->GetNetMode() == NM_Client)
         || !CanMutateManagedRun()

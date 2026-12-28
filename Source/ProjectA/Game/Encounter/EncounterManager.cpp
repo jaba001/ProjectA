@@ -172,11 +172,10 @@ void AEncounterManager::UpdateTownClock()
     const float Elapsed = static_cast<float>(FMath::Clamp(Now - TownClockTime, 0.0, 1.0));
     TownClockTime = Now;
     if (bShuttingDown || !RunState) return;
-    const UTownLevelSubsystem* Towns = GetWorld()->GetSubsystem<UTownLevelSubsystem>();
     FText ManagedError;
     const bool bRunning = RunState->IsTownStayOpen()
         && !bPreparing && PendingResult == ECombatResult::None
-        && Towns && Towns->GetShownTownTag() == RunState->GetEncounterProgress().TownTag
+        && IsTownShownToAll(RunState->GetEncounterProgress().TownTag)
         && ValidateManagedExecution(ManagedError);
     if (bRunning && RunState->AdvanceTownStay(Elapsed) && Now >= TownDepartureRetryTime)
     {
@@ -189,10 +188,23 @@ void AEncounterManager::UpdateTownClock()
     if (AGameplayGameState* State = GetWorld()->GetGameState<AGameplayGameState>()) State->SetTownClock(bInTown, bInTown && bRunning, RunState->GetTownSecondsLeft());
 }
 
+bool AEncounterManager::IsTownShownToAll(FGameplayTag TownTag) const
+{
+    const UTownLevelSubsystem* Towns = GetWorld()->GetSubsystem<UTownLevelSubsystem>();
+    if (!Towns || Towns->GetShownTownTag() != TownTag) return false;
+    for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+    {
+        const AGameplayPlayerController* Controller = Cast<AGameplayPlayerController>(It->Get());
+        if (Controller && !Controller->IsLocalController() && Controller->IsRunParticipant() && Controller->GetShownTown() != TownTag) return false;
+    }
+    return true;
+}
+
 bool AEncounterManager::EndTownStay()
 {
     const bool bSucceeded = RunState->EndTownStay();
     FlowMessage = RunState->GetSaveError();
+    if (bSucceeded) ResolveQuestDecision();
     if (!bSucceeded) UE_LOG(LogProjectA, Warning, TEXT("[Encounter] 체류 시간이 끝났지만 마을을 떠나지 못했습니다. %s"), *FlowMessage.ToString());
     OnFlowChanged.Broadcast();
     return bSucceeded;
@@ -713,6 +725,7 @@ bool AEncounterManager::ResumeManagedGameplay(FText& OutError)
         return false;
     }
     FlowMessage = FText::GetEmpty();
+    ResolveQuestDecision();
     OnFlowChanged.Broadcast();
     return true;
 }
@@ -1329,10 +1342,34 @@ bool AEncounterManager::ReturnToTown()
     return bSucceeded;
 }
 
+bool AEncounterManager::RequestPersonalTown(TFunctionRef<bool(URunStateSubsystem&, FText&)> Request, FText& OutError)
+{
+    OutError = FText::FromString(TEXT("지금은 마을을 이용할 수 없습니다."));
+    if (!HasAuthority() || bShuttingDown || bPreparing || bPreparationAbortPending || PendingResult != ECombatResult::None || !RunState || !RunState->UsesPersonalTown() || !ValidateManagedExecution(OutError)) return false;
+    const bool bSucceeded = Request(*RunState, OutError);
+    // One participant's rejection is answered to that participant only.
+    // 한 참가자의 요청이 거절된 이유는 그 참가자에게만 알립니다.
+    FlowMessage = FText::GetEmpty();
+    if (bSucceeded) ResolveQuestDecision();
+    OnFlowChanged.Broadcast();
+    return bSucceeded;
+}
+
+void AEncounterManager::ResolveQuestDecision()
+{
+    if (!RunState->UsesPersonalTown()) return;
+    if (RunState->GetPhase() == ERunPhase::EncounterChoice) RunState->ApplyQuestDecision();
+    const FGameplayTag Decision = RunState->GetQuestVote().Decision;
+    const int32 Next = RunState->GetCompletedNodes().Num();
+    if (RunState->GetPhase() != ERunPhase::Map || !Decision.IsValid() || !RunState->IsPveQuestAvailable() || !RunState->GetNodes().IsValidIndex(Next)) return;
+    const FName NodeId = RunState->GetNodes()[Next].NodeId;
+    RequestStartNode(NodeId, Decision, true);
+}
+
 bool AEncounterManager::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, FGuid CharacterId, FName OfferId, FText& OutError, int32 ExpectedShopRevision)
 {
     OutError = NSLOCTEXT("RunSkillShop", "Unavailable", "현재 상점에서 구매할 수 없습니다.");
-    if (!HasAuthority() || bShuttingDown || bPreparing || bPreparationAbortPending || PendingResult != ECombatResult::None || !RunState || RunState->GetPhase() != ERunPhase::Shop) return false;
+    if (!HasAuthority() || bShuttingDown || bPreparing || bPreparationAbortPending || PendingResult != ECombatResult::None || !RunState || (!RunState->UsesPersonalTown() && RunState->GetPhase() != ERunPhase::Shop)) return false;
     if (!ValidateManagedExecution(OutError)) return false;
     const bool bSucceeded = RunState->PurchaseShopOffer(BuyerAccountId, CharacterId, OfferId, OutError, ExpectedShopRevision);
     OnFlowChanged.Broadcast();
@@ -1411,7 +1448,7 @@ bool AEncounterManager::ChangeBagItem(const FRunAccountId& AccountId, const FRun
 bool AEncounterManager::SellItem(const FRunAccountId& AccountId, const FRunItemSaleCommand& Command, FText& OutError)
 {
     OutError = NSLOCTEXT("RunItemSale", "Unavailable", "현재 아이템을 판매할 수 없습니다.");
-    if (!HasAuthority() || bShuttingDown || bPreparing || bPreparationAbortPending || PendingResult != ECombatResult::None || !RunState || RunState->GetPhase() != ERunPhase::Shop) return false;
+    if (!HasAuthority() || bShuttingDown || bPreparing || bPreparationAbortPending || PendingResult != ECombatResult::None || !RunState || (!RunState->UsesPersonalTown() && RunState->GetPhase() != ERunPhase::Shop)) return false;
     if (!ValidateManagedExecution(OutError)) return false;
     const bool bSucceeded = RunState->SellItem(AccountId, Command, OutError);
     OnFlowChanged.Broadcast();

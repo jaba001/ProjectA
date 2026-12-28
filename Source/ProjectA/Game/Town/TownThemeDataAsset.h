@@ -101,4 +101,9 @@ public:
     // 한 마을에 머물 수 있는 시간(초)이며 퀘스트 전후의 체류를 합산합니다.
     UPROPERTY(Config, EditAnywhere, Category = "Towns", meta = (ClampMin = "1.0", Units = "s"))
     float StaySeconds = 300.f;
+
+    // Seconds added to the same stay when the party returns from a won quest.
+    // 퀘스트에서 이기고 같은 마을로 돌아올 때 남은 체류 시간에 더하는 시간(초)입니다.
+    UPROPERTY(Config, EditAnywhere, Category = "Towns", meta = (ClampMin = "0.0", Units = "s"))
+    float QuestVictorySeconds = 15.f;
 };

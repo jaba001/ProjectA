@@ -174,7 +174,7 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     else if (Encounter->Mode != EMode::Draw && !Option) Status = FText::FromString(bWager ? TEXT("홀이나 짝을 고르세요.") : TEXT("하나를 고르세요."));
     else if (Encounter->bPairTarget && !SelectedPartner.IsValid()) Status = FText::FromString(TEXT("이을 두 명을 고르세요."));
     else if (!Target) Status = FText::FromString(TEXT("효과를 받을 캐릭터를 고르세요."));
-    else if (Option && Option->Effect.IsValid()
+    else if (Option && Option->Effect.IsValid() && !View.bPersonalTown
         && RunTownEffects::Find(Option->Effect)->bOnePerParty
         && View.PartyMembers.ContainsByPredicate([&](const FRunPartyMember& Member) { return Owns(Member, *Option); })) Status = FText::FromString(TEXT("파티에 이미 이 효과를 가진 캐릭터가 있습니다."));
     else if (Option && Owns(*Target, *Option)) Status = FText::FromString(TEXT("이미 가진 효과입니다."));

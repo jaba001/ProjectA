@@ -19,6 +19,7 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Types/CombatResult.h"
+#include "Game/Run/RunPersonalTypes.h"
 #include "RunStateSubsystem.generated.h"
 
 class UPartyDefinitionDataAsset;
@@ -87,12 +88,12 @@ public:
 
     // Accept validated data from a future authority layer; this API does not authenticate accounts.
     // 향후 권위 계층의 데이터를 검증해 받으며 이 API 자체는 계정을 인증하지 않습니다.
-    bool InitializeRunWithIdentity(const TArray<FRunPartyMember>& Members, const FRunIdentityData& Identity, FText& OutError);
+    bool InitializeRunWithIdentity(const TArray<FRunPartyMember>& Members, const FRunIdentityData& Identity, FText& OutError, bool bTarget = false);
 
     // Managed development runs use an immutable caller context and a separate canonical store.
     // 관리 개발 Run은 변경할 수 없는 호출자 문맥과 별도 기준 저장소를 사용합니다.
     bool ConfigureLocalDevelopmentCaller(const FLocalDevelopmentCallerContext& Context, FText& OutError);
-    bool CreateManagedRun(const TArray<FRunPartyMember>& Members, const FRunIdentityData& Identity, FText& OutError);
+    bool CreateManagedRun(const TArray<FRunPartyMember>& Members, const FRunIdentityData& Identity, FText& OutError, bool bTarget = false);
     bool ReadManagedRun(FGuid RunId, FManagedRunPreview& OutPreview, FText& OutError) const;
     bool ResumeManagedRun(const FRunAuthorityStamp& ExpectedStamp, const TArray<FRunAccountId>& HumanParticipants, FText& OutError);
     bool SetManagedResumeTarget(FGuid RunId, FText& OutError);
@@ -189,9 +190,27 @@ public:
     bool CanShowItemShopReroll() const;
     const FRunWeaponSkillRulesState& GetWeaponSkillRules() const { return WeaponSkillRules; }
     bool UsesWeaponSkills() const { return WeaponSkillAcquisitionVersion == 1; }
-    // Monster loot and plunder go to a lone human. Co-op pays each human separately once it can enter town Runs.
-    // 몬스터 전리품과 약탈은 인간이 한 명일 때만 지급합니다. 협동은 마을 Run을 지원할 때 개인별로 지급합니다.
-    bool UsesPersonalSpoils() const { return GetHumanLoadoutCharacterIds().Num() == 1; }
+    // Monster loot and plunder go to a lone human, or to each human separately in a co-op town Run.
+    // 몬스터 전리품과 약탈은 인간이 한 명이면 그 사람에게, 협동 마을 Run에서는 인간마다 따로 지급합니다.
+    bool UsesPersonalSpoils() const { return UsesPersonalTown() || GetHumanLoadoutCharacterIds().Num() == 1; }
+    // Co-op characters use buildings, shops and rewards on their own while the party phase stays in town.
+    // 협동 캐릭터는 파티 단계가 마을에 머무는 동안 건물·상점·보상을 각자 이용합니다.
+    bool UsesPersonalTown() const;
+    const FRunPersonalState* FindPersonalState(FGuid CharacterId) const;
+    // Run the reader while the subsystem shows this character's own building, stock and reward.
+    // 서브시스템이 이 캐릭터의 건물·진열·보상을 보여 주는 동안 읽기 함수를 실행합니다.
+    bool ReadPersonal(FGuid CharacterId, TFunctionRef<void()> Reader);
+    bool EnterTownBuilding(const FRunAccountId& AccountId, FGuid CharacterId, FName EncounterId, FText& OutError);
+    bool ExitTownBuilding(const FRunAccountId& AccountId, FGuid CharacterId, FText& OutError);
+    bool ShowQuestBoard(const FRunAccountId& AccountId, FGuid CharacterId, bool bOpen, FText& OutError);
+    // Every current human votes once and may change it until the last vote decides the quest.
+    // 현재 인간 참가자가 한 표씩 가지며 마지막 표로 확정되기 전까지 바꿀 수 있습니다.
+    bool VoteQuest(const FRunAccountId& AccountId, FGameplayTag Choice, FText& OutError);
+    // Carry out a stored decision: skip the quest, or depart so its battle can start.
+    // 저장한 결정에 따라 퀘스트를 건너뛰거나 전투를 시작하도록 출발합니다.
+    bool ApplyQuestDecision(bool bTimeUp = false);
+    const FRunQuestVoteState& GetQuestVote() const { return QuestVote; }
+    TArray<FRunAccountId> GetHumanAccounts() const;
     const FRunEncounterProgress& GetEncounterProgress() const { return EncounterProgress; }
     void UpdatePartyMemberHP(int32 SlotIndex, float CurrentHP);
 
@@ -221,6 +240,7 @@ public:
     bool ValidateCheckpointHost(const FRunAccountId& AccountId, FText& OutError) const;
 
 private:
+    struct FPersonalScope;
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FRunCandidatePublicationTest;
 #endif
@@ -233,6 +253,8 @@ private:
     // 목록의 인카운터 풀 또는 기본 풀을 반환하며 null을 반환하지 않습니다.
     const URunEncounterPoolDataAsset* GetEncounterPool() const;
     bool LeaveTownBuilding();
+    bool SkipQuest(bool bTimeUp);
+    bool BuildSpoils(FRunGoldRewardState& Pending, FRunGoldRewardState& OutReward);
     // Match the opponent of the Snapshot battle a save candidate is setting out for; a PvE departure changes nothing.
     // 저장 후보가 출발하려는 Snapshot 전투의 상대를 배정하며 PvE 출발에는 아무것도 바꾸지 않습니다.
     bool AssignPvpOpponent(URunSaveGame& Save, FText& OutError) const;
@@ -344,6 +366,20 @@ private:
     // 종료 체크포인트 저장을 재시도하는 동안 공개하지 않은 추첨 결과를 유지합니다.
     UPROPERTY(Transient)
     FRunGoldRewardState PendingGoldRewardState;
+
+    UPROPERTY(Transient)
+    TMap<FGuid, FRunGoldRewardState> PendingPersonalRewards;
+
+    UPROPERTY(Transient)
+    TArray<FRunPersonalState> PersonalStates;
+
+    UPROPERTY(Transient)
+    FRunQuestVoteState QuestVote;
+
+    // The character whose personal state is laid over the shared fields right now.
+    // 지금 공용 값 위에 개인 상태를 덧씌운 캐릭터입니다.
+    FGuid ActivePersonalId;
+    mutable TMap<FGuid, TPair<int32, bool>> CachedPersonalRerolls;
 
     UPROPERTY(Transient)
     FCombatCheckpointData CombatCheckpoint;

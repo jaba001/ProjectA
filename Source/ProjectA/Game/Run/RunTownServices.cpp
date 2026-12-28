@@ -8,6 +8,7 @@
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunStateSubsystem.h"
+#include "Game/Run/RunPersonalScope.h"
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunWeaponSkillRules.h"
 #include "ProjectA.h"
@@ -192,6 +193,7 @@ bool RunTownServices::Validate(const URunSaveGame& Save, FText& OutError)
 
 bool URunStateSubsystem::UseTownService(const FRunAccountId& AccountId, const FRunTownServiceCommand& Command, FText& OutError)
 {
+    const FPersonalScope Personal(*this, Command.CharacterId);
     const int32 Visit = RunTownServices::VisitNumber(CompletedNodes.Num());
     OutError = FText::FromString(TEXT("현재 마을에서만 이용할 수 있습니다."));
     if (!IsTargetRun() || Phase != ERunPhase::EncounterChoice

@@ -369,10 +369,15 @@ void URunMapWidget::RefreshRunMapView(const FGameplayViewState& View, bool bAllo
         // With no life left a wipe ends the Run instead of spending one.
         // 남은 목숨이 없으면 전멸은 목숨을 쓰는 대신 Run을 끝냅니다.
         const FText WipeNotice = View.LivesRemaining > 0 ? NSLOCTEXT("RunMap", "WipeSpendsLife", "전멸하면 목숨 1개를 잃습니다.") : NSLOCTEXT("RunMap", "WipeEndsRun", "남은 목숨이 없어 전멸하면 Run이 끝납니다.");
-        const FText HostMessage = bRunCommandsAllowed
+        const bool bVote = View.bPersonalTown && View.EncounterProgress.IsTownVisit();
+        const FText HostMessage = bVote ? FText::Format(FText::FromString(TEXT("토벌 퀘스트에 투표하세요. 모두 투표하면 가장 많이 고른 퀘스트로 출발합니다. {0}")), WipeNotice)
+            : bRunCommandsAllowed
             ? FText::Format(FText::FromString(TEXT("토벌 퀘스트를 하나 고르면 전투가 시작됩니다. {0}")), WipeNotice)
             : FText::FromString(TEXT("호스트가 토벌 퀘스트를 고르고 있습니다."));
-        PveDifficultyMessage->SetText(View.FlowMessage.IsEmpty() ? HostMessage : FText::Format(FText::FromString(TEXT("{0}\n{1}")), HostMessage, View.FlowMessage));
+        // The panel fits one message line, so the tally replaces the longer voting guide.
+        // 패널에는 안내가 한 줄만 들어가므로 투표 현황이 있으면 긴 투표 안내 대신 표시합니다.
+        if (bVote && !View.FlowMessage.IsEmpty()) PveDifficultyMessage->SetText(FText::Format(FText::FromString(TEXT("{0} · 모두 투표하면 출발합니다.")), View.FlowMessage));
+        else PveDifficultyMessage->SetText(View.FlowMessage.IsEmpty() ? HostMessage : FText::Format(FText::FromString(TEXT("{0}\n{1}")), HostMessage, View.FlowMessage));
     }
     if (!NodeList) return;
     NodeList->ClearChildren();

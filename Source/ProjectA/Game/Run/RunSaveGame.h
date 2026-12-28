@@ -7,6 +7,7 @@
 #include "Game/Run/RunSkillShopTypes.h"
 #include "Game/Run/RunWeaponSkillTypes.h"
 #include "Game/Run/RunGoldRewardTypes.h"
+#include "Game/Run/RunPersonalTypes.h"
 #include "Game/Run/RunParticipationTypes.h"
 #include "Game/Run/TargetRunTypes.h"
 #include "Game/Run/RunChoiceLogTypes.h"
@@ -68,4 +69,10 @@ public:
     // 현재 마을의 시계가 시작되기 전에는 음수입니다.
     UPROPERTY(SaveGame)
     float TownSecondsLeft = -1.f;
+    // Used only by co-op town Runs, with one entry per created character.
+    // 협동 마을 Run에서만 쓰며 생성한 캐릭터마다 하나씩 둡니다.
+    UPROPERTY(SaveGame)
+    TArray<FRunPersonalState> PersonalStates;
+    UPROPERTY(SaveGame)
+    FRunQuestVoteState QuestVote;
 };

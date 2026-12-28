@@ -10,6 +10,7 @@
 #include "Game/Run/RunItemRarityProbabilities.h"
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunCombatRewards.h"
+#include "Game/Run/RunPersonalRules.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunPvpMatch.h"
 #include "Game/Run/RunEquipmentRules.h"
@@ -57,15 +58,25 @@ namespace
         return Recipients;
     }
 
-    bool ValidateGoldRewardState(const URunSaveGame* Save, const FRunControlModes* ManagedModes)
+    // A co-op character checks only its own reward; an invalid owner checks the reward the whole party shares.
+    // 협동 캐릭터는 본인 보상만 검사하며 소유 캐릭터가 없으면 파티가 공유하는 보상을 검사합니다.
+    bool ValidateGoldRewardState(const URunSaveGame* Save, const FRunGoldRewardState& Reward, const FRunControlModes* ManagedModes, FGuid OwnerId = FGuid())
     {
-        const FRunGoldRewardState& Reward = Save->GoldRewardState;
         const bool bItemReward = Reward.HasItemChoices();
         const bool bEmpty = Reward.NodeId.IsNone()
             && Reward.GoldChoices.IsEmpty()
             && Reward.Claims.IsEmpty()
             && Reward.ItemChoices.IsEmpty()
             && Reward.BonusGold == 0;
+        TArray<FGuid> Recipients = ResolveHumanCharacters(Save->Identity, Save->Party, ManagedModes);
+        if (OwnerId.IsValid())
+        {
+            const bool bHuman = Recipients.Contains(OwnerId);
+            if (Reward.SchemaVersion == 0 && bEmpty && !bHuman) return true;
+            Recipients.Reset();
+            if (bHuman) Recipients.Add(OwnerId);
+            if (Reward.Claims.ContainsByPredicate([OwnerId](const FRunGoldRewardClaim& Claim) { return Claim.CharacterId != OwnerId; })) return false;
+        }
         if (!bItemReward
             && (!Reward.ItemChoices.IsEmpty()
                 || Reward.BonusGold != 0)) return false;
@@ -183,7 +194,7 @@ namespace
         }
         if (Save->Phase != ERunPhase::Result)
         {
-            for (const FGuid& CharacterId : ResolveHumanCharacters(Save->Identity, Save->Party, ManagedModes))
+            for (const FGuid& CharacterId : Recipients)
             {
                 if (!Claimed.Contains(CharacterId)) return false;
             }
@@ -555,8 +566,8 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
         && (Save->SkillShopState.SchemaVersion != 0
             || Save->TargetRun.EncounterPool.ContainsByPredicate([](const FRunEncounterOffer& Offer) { return Offer.GetResolvedTag().MatchesTag(FRunEncounterOffer::GetSkillShopTag()); }))) return false;
     if (!ValidateRecoverySave(Save, OutError)) return false;
-    if (Save->TargetRun.SchemaVersion == 1
-        && (Format.bManaged || !Save->Identity.HasSingleLocalParticipant())) return false;
+    const bool bPersonal = RunPersonalRules::Uses(Save->Identity, Save->TargetRun);
+    if (!RunPersonalRules::Validate(*Save, OutError)) return false;
     if (Save->EncounterProgress.SchemaVersion != 0 && Save->Identity.Origin == ERunIdentityOrigin::LegacyOffline) return false;
     // Reuse the same ownership checks for rewards and combat while retaining the order of validation errors.
     // 보상과 전투에서 소유권 검사 결과를 공유하고 기존 오류 표시 순서를 유지합니다.
@@ -564,7 +575,9 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
     FRunControlModes Modes;
     FText ParticipationError;
     const bool bParticipationValid = !bManaged || URunParticipationLibrary::ResolveControlModes(Save->Participation, Save->Identity, Save->Party, Modes, ParticipationError);
-    if (!ValidateGoldRewardState(Save, bManaged ? &Modes : nullptr))
+    bool bRewardValid = bPersonal ? Save->GoldRewardState.SchemaVersion == 0 && Save->GoldRewardState.Claims.IsEmpty() : ValidateGoldRewardState(Save, Save->GoldRewardState, bManaged ? &Modes : nullptr);
+    for (const FRunPersonalState& State : Save->PersonalStates) bRewardValid = bRewardValid && ValidateGoldRewardState(Save, State.Reward, bManaged ? &Modes : nullptr, State.CharacterId);
+    if (!bRewardValid)
     {
         OutError = FText::FromString(TEXT("저장된 전투 보상 또는 수령 기록이 현재 진행·캐릭터 정보와 일치하지 않습니다."));
         return false;

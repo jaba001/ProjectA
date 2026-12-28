@@ -10,6 +10,7 @@
 #include "Game/Run/RunRecoveryTypes.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunStateSubsystem.h"
+#include "Game/Run/RunPersonalScope.h"
 #include "Game/Run/RunTownEffects.h"
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunTownServices.h"
@@ -339,7 +340,7 @@ int32 RunTownEncounters::GetUses(const FRunTownEncounterState& State, const FEnc
     for (const FRunTownEncounterRecord& Record : State.Records)
     {
         if (Record.Request.EncounterId != Encounter.Id || (Visit != 0 && Record.Request.Visit != Visit)) continue;
-        if (Encounter.bPartyTarget || Record.Request.CharacterId == CharacterId) ++Total;
+        if ((Encounter.bPartyTarget && !State.bPerCharacter) || Record.Request.CharacterId == CharacterId) ++Total;
     }
     return Total;
 }
@@ -351,7 +352,7 @@ bool RunTownEncounters::IsClosedByGroup(const FRunTownEncounterState& State, con
     {
         if (Record.Request.Visit != Visit || Record.Request.EncounterId == Encounter.Id) return false;
         const FEncounter* Other = Find(Record.Request.EncounterId);
-        return Other && Other->Group == Encounter.Group && (Encounter.bPartyTarget || Other->bPartyTarget || Record.Request.CharacterId == CharacterId);
+        return Other && Other->Group == Encounter.Group && ((!State.bPerCharacter && (Encounter.bPartyTarget || Other->bPartyTarget)) || Record.Request.CharacterId == CharacterId);
     });
 }
 
@@ -445,6 +446,7 @@ bool RunTownEncounters::Validate(const URunSaveGame& Save, FText& OutError)
 bool URunStateSubsystem::UseTownEncounter(const FRunAccountId& AccountId, const FRunTownEncounterCommand& Command, FText& OutError)
 {
     using namespace RunTownEncounters;
+    const FPersonalScope Personal(*this, Command.CharacterId);
     OutError = FText::FromString(TEXT("요청 정보를 확인할 수 없습니다."));
     if (!Command.RequestId.IsValid()) return false;
     if (const FRunTownEncounterRecord* Done = TargetRun.TownEncounter.Records.FindByPredicate([&Command](const FRunTownEncounterRecord& Record) { return Record.Request.RequestId == Command.RequestId; }))
@@ -501,7 +503,9 @@ bool URunStateSubsystem::UseTownEncounter(const FRunAccountId& AccountId, const 
     if (Option->Effect.IsValid() && Member.TownGrowth.Effects.HasTagExact(Option->Effect)) return false;
     OutError = FText::FromString(TEXT("이미 가진 전직과 함께 가질 수 없습니다."));
     if (Option->Effect.IsValid() && !RunTownEffects::CanReceive(Member.TownGrowth.Effects, Option->Effect)) return false;
-    if (Option->Effect.IsValid() && RunTownEffects::Find(Option->Effect)->bOnePerParty)
+    // Each co-op participant chooses for their own character, so the limit applies to a single-player party only.
+    // 협동 참가자는 각자 자기 캐릭터로 선택하므로 파티당 제한은 싱글에만 적용합니다.
+    if (Option->Effect.IsValid() && !Save->TargetRun.TownEncounter.bPerCharacter && RunTownEffects::Find(Option->Effect)->bOnePerParty)
     {
         OutError = FText::FromString(TEXT("파티에 이미 이 효과를 가진 캐릭터가 있습니다."));
         if (Save->Party.ContainsByPredicate([Option](const FRunPartyMember& Other) { return Other.TownGrowth.Effects.HasTagExact(Option->Effect); })) return false;

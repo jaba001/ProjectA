@@ -56,6 +56,49 @@ namespace
     }
 }
 
+FGameplayPersonalView FGameplayPersonalView::FromRun(URunStateSubsystem* Run, FGuid CharacterId)
+{
+    FGameplayPersonalView View;
+    const FRunPersonalState* State = Run ? Run->FindPersonalState(CharacterId) : nullptr;
+    if (!State) return View;
+    View.CharacterId = CharacterId;
+    View.bQuestBoard = State->bQuestBoard;
+    Run->ReadPersonal(CharacterId, [&View, Run]()
+    {
+        if (Run->GetPhase() == ERunPhase::Shop) View.OpenEncounterId = Run->GetEncounterProgress().SelectedEncounterId;
+        View.ItemShopState = BuildShopView(Run->GetItemShopState());
+        View.bCanRerollItemShop = Run->CanShowItemShopReroll();
+        View.ServiceRevision = Run->GetRecoveryState().Revision;
+        View.Reward = Run->GetGoldRewardState();
+    });
+    return View;
+}
+
+void FGameplayPersonalView::ApplyTo(FGameplayViewState& View) const
+{
+    if (!View.bPersonalTown || !CharacterId.IsValid()) return;
+    View.GoldRewardState = Reward;
+    View.GoldRewardRecipientIds.RemoveAll([this](const FGuid& Id) { return Id != CharacterId; });
+    View.ItemShopState = ItemShopState;
+    View.bCanRerollItemShop = bCanRerollItemShop;
+    View.RecoveryState.Revision = ServiceRevision;
+    // The party may already have left town when an older personal view is still shown.
+    // 개인 화면이 갱신되기 전에 파티가 먼저 마을을 떠났을 수 있습니다.
+    if (View.Phase != ERunPhase::EncounterChoice) return;
+    if (!OpenEncounterId.IsNone())
+    {
+        View.Phase = ERunPhase::Shop;
+        View.EncounterProgress.SelectedEncounterId = OpenEncounterId;
+    }
+    else if (bQuestBoard && View.bPveQuestAvailable && View.Nodes.IsValidIndex(View.CompletedNodes.Num()))
+    {
+        View.Phase = ERunPhase::Map;
+        View.EncounterProgress.bCompleted = true;
+        View.bCanReturnToTown = true;
+        View.AvailableNodes = {View.Nodes[View.CompletedNodes.Num()].NodeId};
+    }
+}
+
 void AGameplayGameState::SetDevelopmentLobby(ADevelopmentCoopLobby* Lobby)
 {
     if (!HasAuthority()) return;
@@ -101,6 +144,7 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
         View.ItemRarities = Run->GetWeaponSkillRules().Rarities;
         View.RecoveryState = Run->GetRecoveryState();
         View.bTargetRun = Run->IsTargetRun();
+        View.bPersonalTown = Run->UsesPersonalTown();
         View.TargetCompletedSteps = Run->GetCompletedNodes().Num() + Run->GetTargetRunState().CompletedEncounterChoices.Num();
         View.GoldRewardState = Run->GetGoldRewardState();
         View.bPveQuestAvailable = Run->IsPveQuestAvailable();
@@ -194,12 +238,13 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
                 View.SnapshotOpponentName = Opponent->OwnerName;
             }
         }
-        if (View.Phase == ERunPhase::Map
+        const bool bPersonalBoard = View.bPersonalTown && View.Phase == ERunPhase::EncounterChoice && View.bPveQuestAvailable;
+        if ((View.Phase == ERunPhase::Map || bPersonalBoard)
             && View.bTargetRun
             && Target.PveDifficulty.SchemaVersion == 1
             && CompletedCount % 2 == 0
             && View.Nodes.IsValidIndex(CompletedCount)
-            && View.AvailableNodes.Contains(View.Nodes[CompletedCount].NodeId))
+            && (bPersonalBoard || View.AvailableNodes.Contains(View.Nodes[CompletedCount].NodeId)))
         {
             FText DifficultyError;
             if (!RunPveDifficulty::BuildOffers(Target, CompletedCount, View.PveDifficultyOffers, DifficultyError))
@@ -210,6 +255,19 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
                 AppendFlowMessage(View.FlowMessage, DifficultyError);
             }
             else if (Run->UsesWeaponSkills() && Run->UsesPersonalSpoils()) RunCombatRewards::BuildPreviews(Run->GetItemShopState(), View.PveDifficultyOffers);
+        }
+        if (bPersonalBoard && !Run->GetQuestVote().Votes.IsEmpty())
+        {
+            FString Tally = FString::Printf(TEXT("퀘스트 투표 %d/%d"), Run->GetQuestVote().Votes.Num(), Run->GetHumanAccounts().Num());
+            const auto Count = [Run, &Tally](FGameplayTag Choice, const FString& Name)
+            {
+                int32 Votes = 0;
+                for (const FRunQuestVote& Vote : Run->GetQuestVote().Votes) Votes += Vote.Choice == Choice ? 1 : 0;
+                if (Votes > 0) Tally += FString::Printf(TEXT(" · %s %d"), *Name, Votes);
+            };
+            for (const FRunPveDifficultyOffer& Offer : View.PveDifficultyOffers) Count(Offer.DifficultyTag, Offer.DisplayName.ToString());
+            Count(RunPveDifficulty::GetSkippedTag(), TEXT("건너뛰기"));
+            AppendFlowMessage(View.FlowMessage, FText::FromString(Tally));
         }
         if (!Run->GetSaveError().IsEmpty())
         {

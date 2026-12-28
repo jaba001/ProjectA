@@ -163,7 +163,9 @@ bool FRunTownStayTest::RunTest(const FString& Parameters)
     Run.AdvanceTownStay(1000.f);
     TestEqual(TEXT("결과창에서도 시간이 멈춘다"), Run.GetTownSecondsLeft(), Full - 50.f);
     if (!TestTrue(TEXT("마을 복귀"), RunRewardTests::CollectPendingGoldRewards(&Run) && Run.ContinueRun() && Run.IsTownStayOpen())) return false;
-    TestEqual(TEXT("돌아오면 이어서 흐른다"), Run.GetTownSecondsLeft(), Full - 50.f);
+    const float Returned = Full - 50.f + GetDefault<UProjectATownSettings>()->QuestVictorySeconds;
+    TestEqual(TEXT("이기고 돌아오면 남은 시간이 늘어난다"), Run.GetTownSecondsLeft(), Returned);
+    TestTrue(TEXT("이어하기로 시간을 다시 받지 않는다"), Run.LoadStandaloneCheckpoint(Fixture.Error) && Run.GetTownSecondsLeft() == Returned);
 
     // An open shop closes before the forced departure.
     // 강제로 출발하기 전에 열린 상점을 닫습니다.

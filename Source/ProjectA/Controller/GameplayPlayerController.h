@@ -47,6 +47,10 @@ public:
     void RequestLeaveRunEncounter();
     void RequestSkipPveQuest();
     void RequestReturnToTown();
+    // The town this participant's screen finished loading, as reported to the server.
+    // 이 참가자의 화면에 불러오기를 마쳤다고 서버에 알린 마을입니다.
+    FGameplayTag GetShownTown() const { return ShownTown; }
+    bool IsRunParticipant() const { return !RunParticipantAccount.IsEmpty(); }
     // Leaves a lost Run for the main menu; ignored while the Run is still in progress.
     // 패배한 Run에서 메인 메뉴로 나가며 Run이 진행 중이면 무시합니다.
     void RequestReturnToMainMenu();
@@ -136,6 +140,26 @@ private:
     // Clears or unlocks pending shop, equipment, sale and reward requests from the current phase and confirmed revisions.
     // 현재 단계와 확정 리비전에 따라 대기 중인 상점·장비·판매·보상 요청을 해제하거나 잠금을 풉니다.
     void ReconcilePendingRequests();
+    enum class ETownRequest : uint8
+    {
+        Enter,
+        Exit,
+        OpenQuestBoard,
+        CloseQuestBoard,
+        VoteQuest
+    };
+    void RequestPersonalTown(ETownRequest Request, FName EncounterId = NAME_None, FGameplayTag Choice = FGameplayTag());
+    void ExecutePersonalTown(ETownRequest Request, FName EncounterId, FGameplayTag Choice);
+    UFUNCTION(Server, Reliable)
+    void ServerPersonalTown(uint8 Request, FName EncounterId, FGameplayTag Choice);
+    UFUNCTION(Client, Reliable)
+    void ClientReceivePersonalTownError(const FText& Message);
+    UFUNCTION(Server, Reliable)
+    void ServerReportShownTown(FGameplayTag TownTag);
+    void ReportShownTown(FGameplayTag TownTag);
+    bool CanActInPersonalTown(const FGameplayViewState& View) const;
+    void ApplyPersonalTown(FGameplayViewState& View) const;
+    FGuid FindOwnCharacterId(const TArray<FRunPartyMember>& Members) const;
     void RefreshEncounterPresentation(const FGameplayViewState& View);
     void ResetEncounterPresentation();
     void FinishEncounterPresentation(uint32 Generation);
@@ -221,6 +245,12 @@ private:
 
     UPROPERTY(ReplicatedUsing = OnRep_RunParticipantAccount)
     FRunPartyPortraitView PrivatePortrait;
+
+    UPROPERTY(ReplicatedUsing = OnRep_RunParticipantAccount)
+    FGameplayPersonalView PrivateTown;
+
+    FGameplayTag ShownTown;
+    FText PersonalTownMessage;
 
     FText ShopPurchaseMessage;
     bool bShopPurchasePending = false;

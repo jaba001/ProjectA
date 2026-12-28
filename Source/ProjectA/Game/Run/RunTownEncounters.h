@@ -91,6 +91,10 @@ struct PROJECTA_API FRunTownEncounterState
 
     UPROPERTY(SaveGame)
     TArray<FRunTownEncounterRecord> Records;
+    // Co-op gives every character its own uses, even of encounters a single-player party shares.
+    // 협동은 싱글플레이 파티가 공유하는 인카운터도 캐릭터마다 횟수를 따로 셉니다.
+    UPROPERTY(SaveGame)
+    bool bPerCharacter = false;
 };
 
 // What one character sees of an encounter in the current town.

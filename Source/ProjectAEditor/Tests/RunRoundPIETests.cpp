@@ -34,7 +34,12 @@
 #include "GAS/Effect/GE_Damage.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "Framework/Application/SlateApplication.h"
+#include "ImageUtils.h"
 #include "Misc/App.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Widgets/SViewport.h"
 #include "PlayInEditorDataTypes.h"
 #include "Settings/LevelEditorPlaySettings.h"
 #include "Tests/AutomationEditorCommon.h"
@@ -69,12 +74,12 @@ class FRunRoundPIE : public IAutomationLatentCommand
 public:
     enum class EGoal
     {
-        Run, SwordHit, Inventory
+        Run, SwordHit, Inventory, Town
     };
 
     FRunRoundPIE(FAutomationTestBase* InTest, int32 InCount, EGoal Goal = EGoal::Run)
         : Test(InTest), Count(InCount), Slot(TEXT("ProjectA_Automation_RunRound_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)),
-          bSwordHitOnly(Goal == EGoal::SwordHit), bInventory(Goal == EGoal::Inventory)
+          bSwordHitOnly(Goal == EGoal::SwordHit), bInventory(Goal == EGoal::Inventory), bTown(Goal == EGoal::Town)
     {
     }
 
@@ -140,6 +145,7 @@ public:
         URunStateSubsystem* Run = HostHandle->GetGameInstance()->GetSubsystem<URunStateSubsystem>();
         if (!Check(IsValid(Run), TEXT("The active PIE host retains its Run subsystem."))) return End();
         if (bInventory) return CheckInventory(Run);
+        if (bTown) return CheckTown(Run);
         if (Run->GetPhase() == ERunPhase::Defeat)
         {
             const int32 Living = Run->GetPartyMembers().FilterByPredicate([](const FRunPartyMember& Member) { return Member.bCreated && Member.CurrentHP > 0.0f; }).Num();
@@ -690,8 +696,13 @@ private:
         }
         Identity.HostAccountId = Identity.OriginalParticipants[0].AccountId;
         FText Error;
-        const bool bInitialized = Count == 1 ? Run->InitializeRun(Party, Error) : Run->InitializeRunWithIdentity(Party, Identity, Error);
+        const bool bInitialized = Count == 1 ? Run->InitializeRun(Party, Error) : Run->InitializeRunWithIdentity(Party, Identity, Error, bTown);
         if (!Check(bInitialized, *FString::Printf(TEXT("Initialize authored Run: %s"), *Error.ToString()))) return false;
+        if (bTown)
+        {
+            for (const FRunPartyMember& Member : Run->GetPartyMembers()) const_cast<FRunPartyMember&>(Member).Gold = 100000;
+            return BindParticipants(Mode, Identity);
+        }
         if (!Check(Run->GetNodes().Num() == 10, TEXT("The newly initialized Run exposes ten sequential combat nodes."))) return false;
         // The prototype route keeps the initialized unarmed loadout and ungenerated starting items, so combat must replace the unarmed attack with each worn weapon's actives.
         // prototype 경로는 초기화된 비무장 구성과 미생성 시작 아이템을 유지하므로 전투에서 착용 무기의 액티브가 비무장 공격을 대체해야 합니다.
@@ -731,13 +742,116 @@ private:
         }
         else
         {
-            if (!Check(Mode->AssignRunParticipant(Host, Identity.HostAccountId), TEXT("Explicitly bind the original host."))) return false;
-            for (int32 Index = 0; Index < ServerControllers.Num(); ++Index)
-            {
-                if (!Check(Mode->AssignRunParticipant(ServerControllers[Index], Identity.OriginalParticipants[Index + 1].AccountId), TEXT("Explicitly bind each original remote owner."))) return false;
-            }
+            return BindParticipants(Mode, Identity);
         }
         return true;
+    }
+
+    bool BindParticipants(AGameplayGameModeBase* Mode, const FRunIdentityData& Identity)
+    {
+        if (!Check(Mode->AssignRunParticipant(Host, Identity.HostAccountId), TEXT("Explicitly bind the original host."))) return false;
+        for (int32 Index = 0; Index < ServerControllers.Num(); ++Index)
+        {
+            if (!Check(Mode->AssignRunParticipant(ServerControllers[Index], Identity.OriginalParticipants[Index + 1].AccountId), TEXT("Explicitly bind each original remote owner."))) return false;
+        }
+        return true;
+    }
+
+    // Two participants use the town at the same time through their own screens and Server RPCs.
+    // 두 참가자가 각자의 화면과 서버 요청으로 같은 마을을 동시에 이용합니다.
+    bool CheckTown(URunStateSubsystem* Run)
+    {
+        AGameplayPlayerController* Guest = Clients[0];
+        const AGameplayGameState* Shared = Guest->GetWorld()->GetGameState<AGameplayGameState>();
+        if (!Shared) return false;
+        const FGameplayViewState HostView = Host->GetCurrentViewState();
+        const FGameplayViewState GuestView = Guest->GetCurrentViewState();
+        Status = FString::Printf(TEXT("party=%d host=%d guest=%d message=%s"), static_cast<int32>(Run->GetPhase()), static_cast<int32>(HostView.Phase), static_cast<int32>(GuestView.Phase), *GuestView.FlowMessage.ToString());
+        if (Stage < 8 && (Host->IsEncounterPresentationTransitioning() || Guest->IsEncounterPresentationTransitioning() || Guest->IsShopPurchasePending())) return false;
+        const FGuid GuestId = Run->GetPartyMembers()[1].CharacterId;
+        if (Stage == 2)
+        {
+            // Both screens must finish loading the town before the shared clock runs.
+            // 두 화면이 모두 마을을 불러와야 공용 시계가 흐릅니다.
+            if (!GuestView.bPersonalTown || GuestView.Phase != ERunPhase::EncounterChoice || HostView.Phase != ERunPhase::EncounterChoice || ServerControllers[0]->GetShownTown() != Run->GetEncounterProgress().TownTag || Run->GetTownSecondsLeft() >= HostClock(Run)) return false;
+            TArray<FName> Shops;
+            for (const FRunEncounterOffer& Offer : GuestView.EncounterProgress.Offers) if (Offer.IsItemShop()) Shops.Add(Offer.EncounterId);
+            if (!Check(Shops.Num() >= 2, TEXT("마을에 서로 다른 상점이 두 곳 이상 있다"))) return End();
+            GuestShop = Shops[0];
+            HostShop = Shops[1];
+            Guest->RequestSelectRunEncounter(GuestShop);
+            Host->RequestSelectRunEncounter(HostShop);
+            Advance(3);
+        }
+        else if (Stage == 3)
+        {
+            if (GuestView.Phase != ERunPhase::Shop || HostView.Phase != ERunPhase::Shop) return false;
+            const bool bApart = GuestView.EncounterProgress.SelectedEncounterId == GuestShop && HostView.EncounterProgress.SelectedEncounterId == HostShop && !GuestView.ItemShopState.Offers.IsEmpty();
+            if (!Check(bApart && Run->GetPhase() == ERunPhase::EncounterChoice, TEXT("두 참가자가 동시에 다른 상점을 이용한다"))) return End();
+            if (!Check(Shared->GetViewState().ItemShopState.Offers.IsEmpty() && Shared->GetViewState().EncounterProgress.SelectedEncounterId.IsNone(), TEXT("공용 상태에 개인 상점이 노출되지 않는다"))) return End();
+            const FRunPartyMember* Member = GuestView.FindCreatedMember(GuestId);
+            if (!Member || Member->Items.Num() != Run->GetPartyMembers()[1].Items.Num()) return false;
+            BagCount = Member->Items.Num();
+            HostRevision = HostView.ItemShopState.Revision;
+            Guest->RequestPurchaseShopOffer(GuestId, GuestView.ItemShopState.Offers[0].OfferId, GuestView.ItemShopState.Revision);
+            Advance(4);
+        }
+        else if (Stage == 4)
+        {
+            const FRunPartyMember* Member = GuestView.FindCreatedMember(GuestId);
+            if (!Member || Member->Items.Num() <= BagCount || !GuestView.ItemShopState.Offers[0].bSold) return false;
+            if (!Check(HostView.ItemShopState.Revision == HostRevision && HostView.Phase == ERunPhase::Shop, TEXT("게스트의 구매가 Host 진열에 영향을 주지 않는다"))) return End();
+            Guest->RequestLeaveRunEncounter();
+            Advance(5);
+        }
+        else if (Stage == 5)
+        {
+            if (GuestView.Phase != ERunPhase::EncounterChoice) return false;
+            if (!Check(HostView.Phase == ERunPhase::Shop, TEXT("게스트가 나가도 Host는 상점에 남는다"))) return End();
+            Guest->RequestLeaveRunEncounter();
+            Advance(6);
+        }
+        else if (Stage == 6)
+        {
+            if (GuestView.Phase != ERunPhase::Map || GuestView.PveDifficultyOffers.Num() != 3 || !Screen<URunMapWidget>(Guest)) return false;
+            Guest->RequestStartNode(GuestView.AvailableNodes[0], GuestView.PveDifficultyOffers[0].DifficultyTag);
+            Advance(7);
+        }
+        else if (Stage == 7)
+        {
+            // Let the board finish fading in before its capture.
+            // 게시판이 다 나타난 뒤 캡처합니다.
+            if (!GuestView.FlowMessage.ToString().Contains(TEXT("1/2")) || FPlatformTime::Seconds() - Started < 2.0) return false;
+            if (!Check(Run->GetPhase() == ERunPhase::EncounterChoice && HostView.Phase == ERunPhase::Shop, TEXT("한 표만으로는 출발하지 않는다"))) return End();
+            if (!CaptureGuest(Guest)) return End();
+            Host->RequestStartNode(GuestView.AvailableNodes[0], GuestView.PveDifficultyOffers[0].DifficultyTag);
+            Advance(8);
+        }
+        else
+        {
+            if (Run->GetPhase() != ERunPhase::Combat || GuestView.Phase != ERunPhase::Combat) return false;
+            Check(HostView.Phase == ERunPhase::Combat, TEXT("마지막 표로 두 참가자가 함께 전투를 시작한다"));
+            return End();
+        }
+        return false;
+    }
+
+    float HostClock(URunStateSubsystem* Run)
+    {
+        if (FirstClock < 0.f) FirstClock = Run->GetTownSecondsLeft();
+        return FirstClock;
+    }
+
+    bool CaptureGuest(AGameplayPlayerController* Guest)
+    {
+        const TSharedPtr<SViewport> Widget = Guest->GetWorld()->GetGameViewport() ? Guest->GetWorld()->GetGameViewport()->GetGameViewportWidget() : nullptr;
+        TArray<FColor> Pixels;
+        FIntVector Size = FIntVector::ZeroValue;
+        if (!Check(Widget.IsValid() && FSlateApplication::Get().TakeScreenshot(Widget.ToSharedRef(), Pixels, Size), TEXT("게스트의 퀘스트 게시판을 캡처한다"))) return false;
+        for (FColor& Pixel : Pixels) Pixel.A = 255;
+        TArray64<uint8> Png;
+        FImageUtils::PNGCompressImageArray(Size.X, Size.Y, Pixels, Png);
+        return Check(FFileHelper::SaveArrayToFile(Png, *(FPaths::ProjectSavedDir() / TEXT("Automation/TodoReview/CoopTown/GuestQuestBoard.png"))), TEXT("게스트 게시판 캡처를 저장한다"));
     }
 
     bool ClientsAt(ERunPhase Phase)
@@ -832,6 +946,12 @@ private:
     TArray<int32> RewardChoices;
     bool bSwordHitOnly = false;
     bool bInventory = false;
+    bool bTown = false;
+    FName GuestShop;
+    FName HostShop;
+    int32 BagCount = 0;
+    int32 HostRevision = 0;
+    float FirstClock = -1.f;
     int32 GiftIndex = INDEX_NONE;
     FString GiftName;
 };
@@ -944,6 +1064,15 @@ bool FCombatDeathRagdollPIETest::RunTest(const FString& Parameters)
     };
     ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand(MoveTemp(CheckDeath), [this]() { AddError(TEXT("사망 물리 PIE 시간 초과")); return true; }, 45.f));
     ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCoopTownPIETest, "ProjectA.CoopTownPIE", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCoopTownPIETest::RunTest(const FString& Parameters)
+{
+    ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/User_JeHoon/LEVEL/Core/Town")));
+    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<ProjectARunRoundTests::FRunRoundPIE>(this, 2, ProjectARunRoundTests::FRunRoundPIE::EGoal::Town));
     return true;
 }
 

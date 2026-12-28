@@ -10,6 +10,7 @@
 #include "Game/Run/RunTownServices.h"
 #include "Game/Run/RunTownShops.h"
 #include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunPersonalScope.h"
 #include "Game/Run/RunItemSaleRules.h"
 #include "Game/Run/RunBagItemRules.h"
 #include "Game/Run/RunEquipmentCatalog.h"
@@ -22,6 +23,12 @@
 bool URunStateSubsystem::CanShowItemShopReroll() const
 {
     if (Phase != ERunPhase::Shop || !EncounterProgress.IsItemShop()) return false;
+    if (ActivePersonalId.IsValid())
+    {
+        const TPair<int32, bool>* Cached = CachedPersonalRerolls.Find(ActivePersonalId);
+        if (!Cached || Cached->Key != ItemShopState.Revision) Cached = &CachedPersonalRerolls.Add(ActivePersonalId, {ItemShopState.Revision, RunItemShopCatalog::CanReroll(ItemShopState, WeaponSkillRules.SchemaVersion == 1 ? &WeaponSkillRules : nullptr)});
+        return Cached->Value;
+    }
     // Cache only the button state for this published stock. The server checks every actual reroll separately.
     // 확정된 진열의 버튼 상태만 재사용하고 실제 갱신은 서버에서 요청마다 다시 검증합니다.
     if (!CachedItemShopReroll.IsSet())
@@ -101,6 +108,7 @@ const FRunPartyMember* URunStateSubsystem::ResolveInventoryActor(const FRunAccou
 
 bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, FGuid CharacterId, FName OfferId, FText& OutError, int32 ExpectedShopRevision)
 {
+    const FPersonalScope Personal(*this, CharacterId);
     OutError = NSLOCTEXT("RunSkillShop", "Unavailable", "현재 상점에서 구매할 수 없습니다.");
     if ((GetWorld() && GetWorld()->GetNetMode() == NM_Client)
         || !CanMutateManagedRun()
@@ -306,6 +314,7 @@ bool URunStateSubsystem::ChangeSkillPriority(const FRunAccountId& AccountId, con
 
 bool URunStateSubsystem::ChangeBagItem(const FRunAccountId& AccountId, const FRunBagItemCommand& Command, TArray<FRunBagItemNotice>& OutNotices, FText& OutError)
 {
+    const FPersonalScope Personal(*this, Command.CharacterId);
     OutNotices.Reset();
     if (!CanChangeEquipment(AccountId, Command.CharacterId, OutError)) return false;
     const TArray<FGuid> Humans = GetHumanLoadoutCharacterIds();
@@ -324,6 +333,9 @@ bool URunStateSubsystem::ChangeBagItem(const FRunAccountId& AccountId, const FRu
 
 bool URunStateSubsystem::CanSellItem(const FRunAccountId& AccountId, const FRunItemSaleCommand& Command, FText& OutError) const
 {
+    // The scope restores the shared values before this read-only check returns.
+    // 읽기 전용 검사가 끝나기 전에 공용 값을 원래대로 복구합니다.
+    const FPersonalScope Personal(const_cast<URunStateSubsystem&>(*this), Command.CharacterId);
     OutError = NSLOCTEXT("RunItemSale", "Unavailable", "현재 아이템을 판매할 수 없습니다.");
     if ((GetWorld() && GetWorld()->GetNetMode() == NM_Client)
         || !CanMutateManagedRun()
@@ -337,6 +349,7 @@ bool URunStateSubsystem::CanSellItem(const FRunAccountId& AccountId, const FRunI
 
 bool URunStateSubsystem::SellItem(const FRunAccountId& AccountId, const FRunItemSaleCommand& Command, FText& OutError)
 {
+    const FPersonalScope Personal(*this, Command.CharacterId);
     if (!CanSellItem(AccountId, Command, OutError)) return false;
     TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
     FRunPartyMember* Member = Save->Party.FindByPredicate([&Command](const FRunPartyMember& Entry) { return Entry.CharacterId == Command.CharacterId; });
@@ -344,7 +357,7 @@ bool URunStateSubsystem::SellItem(const FRunAccountId& AccountId, const FRunItem
     const int32 GoldBeforeSale = Member ? Member->Gold : 0;
     if (!Member || !RunItemSaleRules::Apply(*Member, Save->ItemShopState, Save->EncounterProgress, Command, OutError)) return false;
     RunChoiceLog::Add(*Save, ERunChoiceKind::Sale, Command.EncounterId, Command.CharacterId, SoldKey, {}, Member->Gold - GoldBeforeSale);
-    if (FRunGoldRewardClaim* Claim = Save->GoldRewardState.FindItemClaim(Command.ItemInstanceId)) Claim->bItemSold = true;
+    if (FRunGoldRewardClaim* Claim = RunPersonalRules::FindItemClaim(*Save, Command.ItemInstanceId)) Claim->bItemSold = true;
     // Publish inventory, shifted equipment indices and gold only after their single durable write succeeds.
     // 인벤토리·이동한 장비 인덱스·골드를 한 번에 저장한 뒤 성공한 경우에만 공개합니다.
     return CommitSaveCandidate(Save.Get(), OutError);

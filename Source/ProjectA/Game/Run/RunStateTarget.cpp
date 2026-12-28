@@ -9,6 +9,7 @@
 #include "Game/Run/RunItemRarityProbabilities.h"
 #include "Game/Run/RunEncounterPool.h"
 #include "Game/Run/RunLevelDesign.h"
+#include "Game/Run/RunPersonalRules.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunPvpMatch.h"
 #include "Game/Run/RunWeaponSkillRules.h"
@@ -95,7 +96,9 @@ bool URunStateSubsystem::ConfigureTargetRun(URunSaveGame* Save, FText& OutError)
         if (Save->TargetRun.IsTownRun()) RunEquipmentRules::RefillQuivers(Member);
         if (!RunEquipmentRules::BuildEquippedSkills(Member, Member.Skills, OutError)) return false;
     }
-    return ConfigureRecoveryRun(Save, OutError);
+    if (!ConfigureRecoveryRun(Save, OutError)) return false;
+    RunPersonalRules::Initialize(*Save);
+    return true;
 }
 
 void URunStateSubsystem::ExtendTargetRoute(URunSaveGame& Save)

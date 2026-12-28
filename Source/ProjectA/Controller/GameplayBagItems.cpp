@@ -16,6 +16,7 @@ void AGameplayPlayerController::PublishPrivateInventory(const FGameplayViewState
     FRunAccountId Account;
     PrivateInventory = FRunPartyMember();
     PrivatePortrait = FRunPartyPortraitView();
+    PrivateTown = FGameplayPersonalView();
     if (Mode && Mode->ResolveRunParticipant(this, Account))
     {
         const FRunPartyMember* Member = View.PartyMembers.FindByPredicate([&Account](const FRunPartyMember& Entry) { return Entry.bCreated && Entry.OwnerAccountId == Account; });
@@ -23,6 +24,7 @@ void AGameplayPlayerController::PublishPrivateInventory(const FGameplayViewState
         {
             PrivateInventory = *Member;
             if (const FRunPartyPortraitView* Profile = View.FindPartyPortrait(Member->CharacterId)) PrivatePortrait = *Profile;
+            if (View.bPersonalTown) PrivateTown = FGameplayPersonalView::FromRun(GetGameInstance()->GetSubsystem<URunStateSubsystem>(), Member->CharacterId);
         }
     }
     ForceNetUpdate();

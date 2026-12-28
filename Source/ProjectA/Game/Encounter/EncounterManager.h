@@ -43,6 +43,9 @@ public:
     bool LeaveRunEncounter();
     bool SkipPveQuest();
     bool ReturnToTown();
+    // Run one co-op participant's town request, then carry out the quest once the last vote decided it.
+    // 협동 참가자 한 명의 마을 요청을 실행하고 마지막 표로 퀘스트가 정해지면 바로 진행합니다.
+    bool RequestPersonalTown(TFunctionRef<bool(URunStateSubsystem&, FText&)> Request, FText& OutError);
     bool PurchaseShopOffer(const FRunAccountId& BuyerAccountId, FGuid CharacterId, FName OfferId, FText& OutError, int32 ExpectedShopRevision = INDEX_NONE);
     bool ChangeEquipment(const FRunAccountId& AccountId, const FRunEquipmentCommand& Command, FText& OutError);
     bool ChangeSkillPriority(const FRunAccountId& AccountId, const FRunSkillCommand& Command, FText& OutError);
@@ -99,6 +102,10 @@ private:
     bool TryAbortPreparation();
     void SetPlayerCombatInput(bool bEnabled);
     void UpdateTownClock();
+    void ResolveQuestDecision();
+    // Every connected participant must see the town before its clock runs.
+    // 연결된 참가자 모두에게 마을이 보여야 시계가 흐릅니다.
+    bool IsTownShownToAll(FGameplayTag TownTag) const;
     bool EndTownStay();
     bool ConfigureCombatParticipants(FText& OutError);
     bool ValidateManagedExecution(FText& OutError, bool bAllowResumePending = false) const;

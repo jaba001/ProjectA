@@ -7,6 +7,7 @@
 #include "Game/Run/RunSkillShopTypes.h"
 #include "Game/Run/RunWeaponSkillTypes.h"
 #include "Game/Run/RunGoldRewardTypes.h"
+#include "Game/Run/RunPersonalTypes.h"
 #include "Game/Run/RunPveDifficultyTypes.h"
 #include "Game/Rating/PlayerRatingRules.h"
 #include "Game/Snapshot/PartySnapshotTypes.h"
@@ -84,6 +85,40 @@ struct PROJECTA_API FTownClockView
     double EndServerTime = 0.0;
 };
 
+struct FGameplayViewState;
+
+// One co-op character's own building, stock and reward. Only its owner receives it.
+// 협동 캐릭터 한 명의 이용 중인 건물·진열·보상이며 소유자에게만 전달합니다.
+USTRUCT()
+struct PROJECTA_API FGameplayPersonalView
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    FGuid CharacterId;
+
+    UPROPERTY()
+    FName OpenEncounterId;
+
+    UPROPERTY()
+    bool bQuestBoard = false;
+
+    UPROPERTY()
+    FRunItemShopState ItemShopState;
+
+    UPROPERTY()
+    bool bCanRerollItemShop = false;
+
+    UPROPERTY()
+    int32 ServiceRevision = 0;
+
+    UPROPERTY()
+    FRunGoldRewardState Reward;
+
+    static FGameplayPersonalView FromRun(URunStateSubsystem* Run, FGuid CharacterId);
+    void ApplyTo(FGameplayViewState& View) const;
+};
+
 // Read-only presentation values; clients never restore this projection into an authoritative Run.
 // 읽기 전용 표시 값이며 클라이언트는 이 뷰를 권위 Run으로 복원하지 않습니다.
 USTRUCT()
@@ -126,6 +161,11 @@ struct PROJECTA_API FGameplayViewState
     // 마을 퀘스트 NPC가 다음 PvE를 제안하며 성문은 그것을 건너뜁니다.
     UPROPERTY()
     bool bPveQuestAvailable = false;
+
+    // Each co-op participant uses buildings and rewards alone and votes on the quest.
+    // 협동 참가자는 건물과 보상을 각자 이용하고 퀘스트는 투표로 정합니다.
+    UPROPERTY()
+    bool bPersonalTown = false;
 
     UPROPERTY()
     bool bStarterKitClaimed = false;

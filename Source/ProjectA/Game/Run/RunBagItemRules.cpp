@@ -6,6 +6,7 @@
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunItemSaleRules.h"
 #include "Game/Run/RunItemShopCatalog.h"
+#include "Game/Run/RunPersonalRules.h"
 #include "Game/Run/RunSaveGame.h"
 #include "Game/Run/RunSkillDependencies.h"
 
@@ -121,7 +122,7 @@ namespace
 
     void RecordGift(URunSaveGame& Save, const FRunItemDefinition& Item, FGuid RecipientId)
     {
-        if (FRunGoldRewardClaim* Claim = Save.GoldRewardState.FindItemClaim(Item.ItemInstanceId)) Claim->TransferredTo = Claim->CharacterId == RecipientId ? FGuid() : RecipientId;
+        if (FRunGoldRewardClaim* Claim = RunPersonalRules::FindItemClaim(Save, Item.ItemInstanceId)) Claim->TransferredTo = Claim->CharacterId == RecipientId ? FGuid() : RecipientId;
     }
 
     void Notify(TArray<FRunBagItemNotice>& Notices, FGuid SenderId, FGuid RecipientId, const FRunItemDefinition& Item, bool bReturned = false)
@@ -185,7 +186,7 @@ namespace
         FText SaleError;
         if (RunItemSaleRules::Apply(Owner, Save.ItemShopState, Save.EncounterProgress, Sale, SaleError))
         {
-            if (FRunGoldRewardClaim* Claim = Save.GoldRewardState.FindItemClaim(Item.ItemInstanceId)) Claim->bItemSold = true;
+            if (FRunGoldRewardClaim* Claim = RunPersonalRules::FindItemClaim(Save, Item.ItemInstanceId)) Claim->bItemSold = true;
             RunChoiceLog::Add(Save, ERunChoiceKind::Sale, Sale.EncounterId, Sale.CharacterId, RunChoiceLog::ItemKey(Item), {}, Owner.Gold - Before);
         }
         return true;
@@ -215,7 +216,7 @@ bool RunBagItemRules::Apply(URunSaveGame& Save, const FRunBagItemCommand& Comman
     if (!Command.RecipientId.IsValid())
     {
         if (!RunEquipmentRules::RemoveBagItem(*Sender, Index, OutError)) return false;
-        if (FRunGoldRewardClaim* Claim = Save.GoldRewardState.FindItemClaim(Command.ItemInstanceId)) Claim->bItemDiscarded = true;
+        if (FRunGoldRewardClaim* Claim = RunPersonalRules::FindItemClaim(Save, Command.ItemInstanceId)) Claim->bItemDiscarded = true;
         return true;
     }
     FRunPartyMember* Recipient = Save.Party.FindByPredicate([&Command](const FRunPartyMember& Member) { return Member.CharacterId == Command.RecipientId; });

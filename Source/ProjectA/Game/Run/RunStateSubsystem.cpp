@@ -12,6 +12,7 @@
 #include "Game/Run/RunSaveFormat.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunCombatRewards.h"
+#include "Game/Run/RunPersonalScope.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunPvpMatch.h"
 #include "Game/Run/RunPvpDummies.h"
@@ -54,6 +55,11 @@ void URunStateSubsystem::ClearRunMemory()
     WeaponSkillRules = FRunWeaponSkillRulesState();
     GoldRewardState = FRunGoldRewardState();
     PendingGoldRewardState = FRunGoldRewardState();
+    PendingPersonalRewards.Reset();
+    PersonalStates.Reset();
+    QuestVote = FRunQuestVoteState();
+    ActivePersonalId.Invalidate();
+    CachedPersonalRerolls.Reset();
     ChoiceLog = FRunChoiceLog();
     PartyMembers.Reset();
     Nodes.Reset();
@@ -247,6 +253,8 @@ URunSaveGame* URunStateSubsystem::CreateSaveData(const FCombatCheckpointData* Pe
     Save->WeaponSkillAcquisitionVersion = WeaponSkillAcquisitionVersion;
     Save->WeaponSkillRules = WeaponSkillRules;
     Save->GoldRewardState = GoldRewardState;
+    Save->PersonalStates = PersonalStates;
+    Save->QuestVote = QuestVote;
     Save->ChoiceLog = ChoiceLog;
     Save->TownSecondsLeft = TownSecondsLeft;
     Save->Party = PartyMembers;
@@ -342,6 +350,12 @@ bool URunStateSubsystem::SaveCheckpoint(FText& OutError)
 
 bool URunStateSubsystem::CommitSaveCandidate(URunSaveGame* Save, FText& OutError, ESavePolicy Policy)
 {
+    if (ActivePersonalId.IsValid())
+    {
+        FRunPersonalState* Personal = Save->PersonalStates.FindByPredicate([this](const FRunPersonalState& State) { return State.CharacterId == ActivePersonalId; });
+        if (!Personal) return false;
+        RunPersonalRules::Close(*Personal, RunPersonalRules::SlotsOf(*Save));
+    }
     if (Phase == ERunPhase::Combat
         && (Save->Phase == ERunPhase::Result || Save->Phase == ERunPhase::Map)
         && !RunPvpMatch::UpgradeOpponents(*Save, OutError)) return false;
@@ -367,6 +381,7 @@ bool URunStateSubsystem::CommitSaveCandidate(URunSaveGame* Save, FText& OutError
         return false;
     }
     bCheckpointSaving = bWriteCheckpoint;
+    ActivePersonalId.Invalidate();
     ApplySaveData(Save, Save->Phase != ERunPhase::Combat);
     SettleRunRating();
     PublishChoiceHistory(*Save, RunChoiceLog::ResolveOutcome(*Save));
@@ -556,9 +571,15 @@ void URunStateSubsystem::ApplySaveData(const URunSaveGame* Save, bool bResetPend
     WeaponSkillAcquisitionVersion = Save->WeaponSkillAcquisitionVersion;
     WeaponSkillRules = Save->WeaponSkillRules;
     GoldRewardState = Save->GoldRewardState;
+    PersonalStates = Save->PersonalStates;
+    QuestVote = Save->QuestVote;
     ChoiceLog = Save->ChoiceLog;
     TownSecondsLeft = Save->TownSecondsLeft;
-    if (bResetPendingReward) PendingGoldRewardState = FRunGoldRewardState();
+    if (bResetPendingReward)
+    {
+        PendingGoldRewardState = FRunGoldRewardState();
+        PendingPersonalRewards.Reset();
+    }
     bManagedRun = FRunSaveFormat::IsManaged(Save->Version);
     PartyMembers = Save->Party;
     // Upgrade only ordinary single-player selection in memory; the next normal save retains it.
@@ -701,13 +722,13 @@ URunSaveGame* URunStateSubsystem::CreateInitialSaveData(const TArray<FRunPartyMe
     return Save;
 }
 
-bool URunStateSubsystem::CreateManagedRun(const TArray<FRunPartyMember>& Members, const FRunIdentityData& Identity, FText& OutError)
+bool URunStateSubsystem::CreateManagedRun(const TArray<FRunPartyMember>& Members, const FRunIdentityData& Identity, FText& OutError, bool bTarget)
 {
     OutError = NSLOCTEXT("ManagedRun", "CreateContext", "관리 Run은 고정된 개발용 최초 Host가 번호를 가진 원래 참가자 2~4명으로 새로 생성해야 합니다.");
     if (!bHasLocalCallerContext || bManagedRun || ManagedLease || Phase == ERunPhase::Combat || Phase == ERunPhase::Preparing || Identity.Origin != ERunIdentityOrigin::LocalDevelopment || Identity.SchemaVersion != URunIdentityLibrary::CurrentSchemaVersion || Identity.HostEpoch != 1 || Identity.HostAccountId != LocalCallerContext.AccountId || Identity.OriginalParticipants.Num() < 2 || Identity.OriginalParticipants.Num() > 4 || Identity.RunId == RunIdentity.RunId) return false;
     if (!URunParticipationLibrary::ValidateNewRunRoster(Identity, Members, OutError)) return false;
     TStrongObjectPtr<URunSaveGame> Save(CreateInitialSaveData(Members, Identity, OutError));
-    if (!Save) return false;
+    if (!Save || (bTarget && !ConfigureTargetRun(Save.Get(), OutError))) return false;
     Save->Version = FRunSaveFormat::Select(true, Identity.Origin, Save->Phase);
     for (const FRunParticipantData& Participant : Identity.OriginalParticipants)
     {
@@ -819,6 +840,16 @@ bool URunStateSubsystem::ResumeManagedRun(const FRunAuthorityStamp& ExpectedStam
     if (!URunParticipationLibrary::ValidateTransition(Save->Participation, Save->Identity, NextParticipation, NextIdentity, Save->Party, OutError)) return false;
     Save->Identity = NextIdentity;
     Save->Participation = NextParticipation;
+    // A character handed to the AI leaves its building and vote; its stock and received items stay.
+    // AI로 바뀐 캐릭터는 건물에서 나오고 표를 거두며 진열과 받은 아이템은 유지합니다.
+    for (FRunPersonalState& State : Save->PersonalStates)
+    {
+        const FRunPartyMember* Member = Save->Party.FindByPredicate([&State](const FRunPartyMember& Entry) { return Entry.CharacterId == State.CharacterId; });
+        if (Member && HumanParticipants.Contains(Member->OwnerAccountId)) continue;
+        State.OpenEncounterId = NAME_None;
+        State.bQuestBoard = false;
+    }
+    if (!Save->QuestVote.Decision.IsValid()) Save->QuestVote.Votes.RemoveAll([&HumanParticipants](const FRunQuestVote& Vote) { return !HumanParticipants.Contains(Vote.AccountId); });
     if (Save->Phase == ERunPhase::Combat)
     {
         FRunControlModes Modes;
@@ -977,9 +1008,9 @@ bool URunStateSubsystem::InitializeStandaloneRun(const TArray<FRunPartyMember>& 
     return InitializeIdentifiedRun(OwnedMembers, Identity, bTarget, OutError, bRequirePersistence);
 }
 
-bool URunStateSubsystem::InitializeRunWithIdentity(const TArray<FRunPartyMember>& Members, const FRunIdentityData& Identity, FText& OutError)
+bool URunStateSubsystem::InitializeRunWithIdentity(const TArray<FRunPartyMember>& Members, const FRunIdentityData& Identity, FText& OutError, bool bTarget)
 {
-    return InitializeIdentifiedRun(Members, Identity, false, OutError);
+    return InitializeIdentifiedRun(Members, Identity, bTarget, OutError);
 }
 
 bool URunStateSubsystem::InitializeIdentifiedRun(const TArray<FRunPartyMember>& Members, const FRunIdentityData& Identity, bool bTarget, FText& OutError, bool bRequirePersistence)
@@ -1083,6 +1114,7 @@ bool URunStateSubsystem::BeginEncounter(FName NodeId, FGameplayTag DifficultyTag
     if (bDifficultyChoice)
     {
         if (Candidate.PveDifficulty.SelectedTags.Num() != CompletedNodes.Num() / 2 || !Candidate.PveDifficulty.Rules.ContainsByPredicate([DifficultyTag](const FRunPveDifficultyRule& Rule) { return Rule.DifficultyTag == DifficultyTag; })) return false;
+        if (UsesPersonalTown() && QuestVote.Decision != DifficultyTag) return false;
         Candidate.PveDifficulty.SelectedTags.Add(DifficultyTag);
     }
     else if (DifficultyTag.IsValid()) return false;
@@ -1094,6 +1126,8 @@ bool URunStateSubsystem::BeginEncounter(FName NodeId, FGameplayTag DifficultyTag
     GoldRewardState = FRunGoldRewardState();
     if (!IsTargetRun() && SkillShopState.SchemaVersion == 1) GoldRewardState.SchemaVersion = 1;
     PendingGoldRewardState = FRunGoldRewardState();
+    PendingPersonalRewards.Reset();
+    for (FRunPersonalState& State : PersonalStates) State.Reward = FRunGoldRewardState();
     CurrentNodeId = Node.NodeId;
     CurrentEncounterId = Node.EncounterId;
     CombatCheckpoint = FCombatCheckpointData();
@@ -1225,44 +1259,18 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
     }
     if (Result == ECombatResult::Victory && IsTargetRun())
     {
-        Save->GoldRewardState = FRunGoldRewardState();
-        if (CompletedNodes.Num() % 2 == 0)
+        if (UsesPersonalTown())
         {
-            TArray<FRunMonsterDefinition> Roster;
-            TArray<int32> GoldChoices;
-            if (!RunPveDifficulty::Resolve(TargetRun, CompletedNodes.Num(), Roster, GoldChoices, SaveError)) return false;
-            if (UsesWeaponSkills())
+            // Each human draws alone, so two players may take separate copies of the same equipment.
+            // 인간마다 따로 추첨하므로 두 사람이 같은 장비의 사본을 각자 받을 수 있습니다.
+            const TArray<FGuid> Humans = GetHumanLoadoutCharacterIds();
+            for (FRunPersonalState& State : Save->PersonalStates)
             {
-                if (PendingGoldRewardState.NodeId != CurrentNodeId || !PendingGoldRewardState.HasItemChoices())
-                {
-                    FRandomStream RewardRandom(ProjectARandom::NewSeed());
-                    const RunCombatRewards::FLootEncounter Encounter{Roster, RunPveDifficulty::GetSelectedTag(TargetRun, CompletedNodes.Num())};
-                    const bool bLoot = UsesPersonalSpoils() && RunCombatRewards::BuildLoot(CurrentNodeId, ItemShopState, WeaponSkillRules, GoldChoices, Encounter, RewardRandom, PendingGoldRewardState, SaveError);
-                    if (!bLoot)
-                    {
-                        if (UsesPersonalSpoils()) UE_LOG(LogProjectA, Warning, TEXT("[RunReward] %s 전리품을 만들지 못해 무기 3택1로 대신합니다. %s"), *CurrentNodeId.ToString(), *SaveError.ToString());
-                        if (!RunCombatRewards::Build(CurrentNodeId, ItemShopState, WeaponSkillRules, GoldChoices, RewardRandom, PendingGoldRewardState, SaveError)) return false;
-                    }
-                }
-                Save->GoldRewardState = PendingGoldRewardState;
-            }
-            else
-            {
-                Save->GoldRewardState.SchemaVersion = 1;
-                Save->GoldRewardState.NodeId = CurrentNodeId;
-                Save->GoldRewardState.GoldChoices = MoveTemp(GoldChoices);
+                State.Reward = FRunGoldRewardState();
+                if (Humans.Contains(State.CharacterId) && !BuildSpoils(PendingPersonalRewards.FindOrAdd(State.CharacterId), State.Reward)) return false;
             }
         }
-        else if (UsesWeaponSkills() && UsesPersonalSpoils() && RunCombatRewards::AllowsPlunder(TargetRun, CompletedNodes.Num()))
-        {
-            const FPartySnapshot* Opponent = TargetRun.FindPvpOpponent(CompletedNodes.Num());
-            if (Opponent && (PendingGoldRewardState.NodeId != CurrentNodeId || !PendingGoldRewardState.IsPlunder()))
-            {
-                FRandomStream PlunderRandom(ProjectARandom::NewSeed());
-                if (!RunCombatRewards::BuildPlunder(CurrentNodeId, ItemShopState, WeaponSkillRules, *Opponent, PlunderRandom, PendingGoldRewardState, SaveError)) return false;
-            }
-            if (Opponent) Save->GoldRewardState = PendingGoldRewardState;
-        }
+        else if (!BuildSpoils(PendingGoldRewardState, Save->GoldRewardState)) return false;
     }
     else if (Result == ECombatResult::Victory && (GoldRewardState.SchemaVersion == 1 || SkillShopState.SchemaVersion == 1))
     {
@@ -1274,6 +1282,7 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
         Save->GoldRewardState = PendingGoldRewardState;
     }
     Save->Result = Result;
+    Save->QuestVote = FRunQuestVoteState();
     if (Report) Save->CombatReport = *Report;
 
     const bool bRevive = Result == ECombatResult::Defeat && IsTargetRun() && Save->TargetRun.GetLivesRemaining() > 0;
@@ -1295,6 +1304,7 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
         // 놓친 승리는 여전히 필요하므로 진 PvP는 경로 끝에 구간 하나를 더합니다.
         ExtendTargetRoute(*Save);
         Save->GoldRewardState = FRunGoldRewardState();
+        for (FRunPersonalState& State : Save->PersonalStates) State.Reward = FRunGoldRewardState();
         for (FRunPartyMember& Member : Save->Party)
         {
             if (!Member.bCreated) continue;
@@ -1341,6 +1351,48 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
     return CommitSaveCandidate(Save.Get(), SaveError);
 }
 
+bool URunStateSubsystem::BuildSpoils(FRunGoldRewardState& Pending, FRunGoldRewardState& OutReward)
+{
+    OutReward = FRunGoldRewardState();
+    const int32 CombatIndex = CompletedNodes.Num();
+    if (CombatIndex % 2 == 0)
+    {
+        TArray<FRunMonsterDefinition> Roster;
+        TArray<int32> GoldChoices;
+        if (!RunPveDifficulty::Resolve(TargetRun, CombatIndex, Roster, GoldChoices, SaveError)) return false;
+        if (!UsesWeaponSkills())
+        {
+            OutReward.SchemaVersion = 1;
+            OutReward.NodeId = CurrentNodeId;
+            OutReward.GoldChoices = MoveTemp(GoldChoices);
+            return true;
+        }
+        if (Pending.NodeId != CurrentNodeId || !Pending.HasItemChoices())
+        {
+            FRandomStream RewardRandom(ProjectARandom::NewSeed());
+            const RunCombatRewards::FLootEncounter Encounter{Roster, RunPveDifficulty::GetSelectedTag(TargetRun, CombatIndex)};
+            const bool bLoot = UsesPersonalSpoils() && RunCombatRewards::BuildLoot(CurrentNodeId, ItemShopState, WeaponSkillRules, GoldChoices, Encounter, RewardRandom, Pending, SaveError);
+            if (!bLoot)
+            {
+                if (UsesPersonalSpoils()) UE_LOG(LogProjectA, Warning, TEXT("[RunReward] %s 전리품을 만들지 못해 무기 3택1로 대신합니다. %s"), *CurrentNodeId.ToString(), *SaveError.ToString());
+                if (!RunCombatRewards::Build(CurrentNodeId, ItemShopState, WeaponSkillRules, GoldChoices, RewardRandom, Pending, SaveError)) return false;
+            }
+        }
+        OutReward = Pending;
+        return true;
+    }
+    if (!UsesWeaponSkills() || !UsesPersonalSpoils() || !RunCombatRewards::AllowsPlunder(TargetRun, CombatIndex)) return true;
+    const FPartySnapshot* Opponent = TargetRun.FindPvpOpponent(CombatIndex);
+    if (!Opponent) return true;
+    if (Pending.NodeId != CurrentNodeId || !Pending.IsPlunder())
+    {
+        FRandomStream PlunderRandom(ProjectARandom::NewSeed());
+        if (!RunCombatRewards::BuildPlunder(CurrentNodeId, ItemShopState, WeaponSkillRules, *Opponent, PlunderRandom, Pending, SaveError)) return false;
+    }
+    OutReward = Pending;
+    return true;
+}
+
 bool URunStateSubsystem::AbortEncounter()
 {
     if (!CanMutateManagedRun() || HasCombatCheckpoint() || (Phase != ERunPhase::Preparing && (Phase != ERunPhase::Combat || LastResult != ECombatResult::None)))
@@ -1362,13 +1414,32 @@ bool URunStateSubsystem::AbortEncounter()
 
 TArray<FGuid> URunStateSubsystem::GetGoldRewardRecipientIds() const
 {
+    TArray<FGuid> Humans = GetHumanLoadoutCharacterIds();
+    if (UsesPersonalTown())
+    {
+        Humans.RemoveAll([this](const FGuid& Id)
+        {
+            const FRunPersonalState* State = FindPersonalState(Id);
+            return (ActivePersonalId.IsValid() && Id != ActivePersonalId) || !State || !State->Reward.HasValidChoiceCount() || State->Reward.NodeId.IsNone();
+        });
+        return Humans;
+    }
     if (!GoldRewardState.HasValidChoiceCount() || GoldRewardState.NodeId.IsNone()) return {};
-    return GetHumanLoadoutCharacterIds();
+    return Humans;
 }
 
 bool URunStateSubsystem::CanContinueAfterRewards() const
 {
     if (Phase != ERunPhase::Result || LastResult != ECombatResult::Victory) return false;
+    if (UsesPersonalTown())
+    {
+        for (const FGuid& CharacterId : GetHumanLoadoutCharacterIds())
+        {
+            const FRunPersonalState* State = FindPersonalState(CharacterId);
+            if (!State || (State->Reward.SchemaVersion != 0 && State->Reward.Claims.IsEmpty())) return false;
+        }
+        return true;
+    }
     if (GoldRewardState.SchemaVersion == 0) return true;
     if (!GoldRewardState.HasValidChoiceCount() || GoldRewardState.NodeId != CurrentNodeId) return false;
     for (const FGuid& CharacterId : GetGoldRewardRecipientIds())
@@ -1380,6 +1451,7 @@ bool URunStateSubsystem::CanContinueAfterRewards() const
 
 bool URunStateSubsystem::SelectGoldReward(const FRunAccountId& AccountId, FGuid CharacterId, FName ExpectedNodeId, int32 ChoiceIndex, FText& OutError)
 {
+    const FPersonalScope Personal(*this, CharacterId);
     OutError = NSLOCTEXT("RunGoldReward", "Unavailable", "현재 전투 보상을 선택할 수 없습니다.");
     const bool bItemReward = GoldRewardState.HasItemChoices();
     const bool bValidChoice = bItemReward ? GoldRewardState.ItemChoices.IsValidIndex(ChoiceIndex) : GoldRewardState.GoldChoices.IsValidIndex(ChoiceIndex);
@@ -1450,9 +1522,14 @@ bool URunStateSubsystem::ContinueRun()
     const bool bEnteringTown = Save->Phase == ERunPhase::EncounterChoice && Save->EncounterProgress.IsTownVisit();
     if (bEnteringTown)
     {
-        // Returning from the quest resumes the same stay; only the next town starts a new one.
-        // 퀘스트에서 돌아오면 남은 시간을 이어 쓰고 다음 마을에서만 새로 시작합니다.
-        if (Save->CompletedNodes.Num() % 2 == 0) Save->TownSecondsLeft = -1.f;
+        // Returning from a won quest extends the same stay in this save; only the next town starts a new one.
+        // 퀘스트에서 이기고 돌아오면 같은 저장에서 남은 시간을 늘리고 다음 마을에서만 새로 시작합니다.
+        if (Save->CompletedNodes.Num() % 2 == 0)
+        {
+            Save->TownSecondsLeft = -1.f;
+            for (FRunPersonalState& State : Save->PersonalStates) State.Stocks.Reset();
+        }
+        else Save->TownSecondsLeft = GetTownSecondsLeft() + GetDefault<UProjectATownSettings>()->QuestVictorySeconds;
         const bool bHasSurvivor = Save->Party.ContainsByPredicate([](const FRunPartyMember& Member) { return Member.bCreated && Member.CurrentHP > 0.f; });
         for (FRunPartyMember& Member : Save->Party)
         {
@@ -1471,6 +1548,7 @@ bool URunStateSubsystem::ContinueRun()
 bool URunStateSubsystem::SelectRunEncounter(FName EncounterId)
 {
     if (!CanMutateManagedRun() || bManagedResumePending || Phase != ERunPhase::EncounterChoice || EncounterProgress.bCompleted || !EncounterProgress.SelectedEncounterId.IsNone()) return false;
+    if (UsesPersonalTown() && !ActivePersonalId.IsValid()) return false;
     const FRunEncounterOffer* Offer = EncounterProgress.Offers.FindByPredicate([EncounterId](const FRunEncounterOffer& Candidate) { return Candidate.EncounterId == EncounterId; });
     if (!Offer || !(IsTargetRun() ? Offer->IsSupportedEncounter() : Offer->IsSupportedShop())) return false;
     if (EncounterProgress.IsTownVisit() && RunTownEncounters::IsClosedSlot(*Offer)) return false;
@@ -1505,8 +1583,8 @@ bool URunStateSubsystem::SelectRunEncounter(FName EncounterId)
     if (bSkillStock && !URunEncounterPoolDataAsset::RollSkillShop(Save->SkillShopState, true, SaveError)) return false;
     TArray<FName> Doors;
     for (const FRunEncounterOffer& Candidate : EncounterProgress.Offers) Doors.Add(Candidate.EncounterId);
-    RunChoiceLog::Add(*Save, ERunChoiceKind::Building, EncounterProgress.TownId, FGuid(), EncounterId, MoveTemp(Doors));
-    if (bNewItemStock) RunChoiceLog::Add(*Save, ERunChoiceKind::Stock, EncounterId, FGuid(), NAME_None, RunChoiceLog::ItemStock(Save->ItemShopState.Offers));
+    RunChoiceLog::Add(*Save, ERunChoiceKind::Building, EncounterProgress.TownId, ActivePersonalId, EncounterId, MoveTemp(Doors));
+    if (bNewItemStock) RunChoiceLog::Add(*Save, ERunChoiceKind::Stock, EncounterId, ActivePersonalId, NAME_None, RunChoiceLog::ItemStock(Save->ItemShopState.Offers));
     if (bSkillStock) RunChoiceLog::Add(*Save, ERunChoiceKind::Stock, EncounterId, FGuid(), NAME_None, RunChoiceLog::SkillStock(Save->SkillShopState.Offers));
     return CommitSaveCandidate(Save.Get(), SaveError);
 }
@@ -1566,6 +1644,14 @@ bool URunStateSubsystem::IsPveQuestAvailable() const
 
 bool URunStateSubsystem::SkipPveQuest()
 {
+    return SkipQuest(false);
+}
+
+bool URunStateSubsystem::SkipQuest(bool bTimeUp)
+{
+    // Co-op skips the quest by vote; only a stay that ended without a single vote passes it without one.
+    // 협동은 투표로 퀘스트를 건너뛰며 한 표도 없이 체류 시간이 끝났을 때만 투표 없이 넘어갑니다.
+    if (UsesPersonalTown() && !bTimeUp && QuestVote.Decision != RunPveDifficulty::GetSkippedTag()) return false;
     if ((GetWorld() && GetWorld()->GetNetMode() == NM_Client) || !CanMutateManagedRun() || bManagedResumePending || !IsPveQuestAvailable()) return false;
     const bool bInTown = Phase == ERunPhase::EncounterChoice && !EncounterProgress.bCompleted && EncounterProgress.SelectedEncounterId.IsNone();
     const bool bOnQuestBoard = Phase == ERunPhase::Map && EncounterProgress.bCompleted;
@@ -1588,6 +1674,9 @@ bool URunStateSubsystem::SkipPveQuest()
     Save->CurrentEncounter = NAME_None;
     Save->Result = ECombatResult::Victory;
     Save->GoldRewardState = FRunGoldRewardState();
+    for (FRunPersonalState& State : Save->PersonalStates) State.Reward = FRunGoldRewardState();
+    RunPersonalRules::LeaveBuildings(Save->PersonalStates);
+    Save->QuestVote = FRunQuestVoteState();
     // The party is already leaving town, so the boundary before PvP records its town as visited.
     // 파티는 이미 마을을 떠나므로 PvP 앞 경계의 마을은 방문한 것으로 기록합니다.
     Progress.SelectedEncounterId = NAME_None;
@@ -1621,6 +1710,7 @@ bool URunStateSubsystem::ReturnToTown()
     // 출발 기록만 되돌리며 마을·건물 후보·보관한 진열은 그대로 둡니다.
     TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
     Save->EncounterProgress.bCompleted = false;
+    Save->QuestVote = FRunQuestVoteState();
     Save->TargetRun.CompletedEncounterChoices.Pop();
     // Aborting preparation clears the active node. Restore the town boundary without replaying the completed fight.
     // 준비 취소는 진행 노드를 비우므로 완료 전투를 재처리하지 않고 마을 진입 시점의 진행 상태만 복구합니다.
@@ -1655,7 +1745,15 @@ bool URunStateSubsystem::EndTownStay()
 {
     if ((GetWorld() && GetWorld()->GetNetMode() == NM_Client) || !IsTownStayOpen()) return false;
     if (Phase == ERunPhase::Shop && !LeaveTownBuilding()) return false;
-    return IsPveQuestAvailable() ? SkipPveQuest() : LeaveTownBuilding();
+    if (!IsPveQuestAvailable()) return LeaveTownBuilding();
+    if (UsesPersonalTown())
+    {
+        // Close the vote on what was received; a decided quest already on its way is started by the encounter manager.
+        // 받은 표로 투표를 마감하며, 이미 확정해 출발한 퀘스트의 전투는 인카운터 관리자가 시작합니다.
+        if (Phase == ERunPhase::EncounterChoice && ApplyQuestDecision(true)) return true;
+        if (QuestVote.Decision.IsValid()) return Phase == ERunPhase::Map && QuestVote.Decision != RunPveDifficulty::GetSkippedTag();
+    }
+    return SkipQuest(true);
 }
 
 bool URunStateSubsystem::LeaveTownBuilding()
@@ -1673,6 +1771,8 @@ bool URunStateSubsystem::LeaveTownBuilding()
         return CommitSaveCandidate(Save.Get(), SaveError);
     }
     if (Phase != ERunPhase::EncounterChoice || !Progress.SelectedEncounterId.IsNone()) return false;
+    if (ActivePersonalId.IsValid() || (UsesPersonalTown() && IsPveQuestAvailable() && !QuestVote.Decision.IsValid())) return false;
+    RunPersonalRules::LeaveBuildings(Save->PersonalStates);
     // Departure completes the visit and keeps the stock, so coming back to this town cannot reroll its shops.
     // 출발하면 방문을 완료하고 진열은 보관해 이 마을로 돌아와도 상점을 다시 뽑지 못하게 합니다.
     Progress.bCompleted = true;
