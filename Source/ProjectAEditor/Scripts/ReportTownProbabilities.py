@@ -6,7 +6,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-REPORT = ROOT / "Docs/TOWN_PROBABILITY_ASSETS.csv"
+REPORT = ROOT / "Docs/Towns/TOWN_PROBABILITY_ASSETS.csv"
 PHASES = {"Town.Visit.Start": "첫 마을", "Town.Visit.Early": "초반", "Town.Visit.Middle": "중반", "Town.Visit.Late": "후반"}
 VISITS = ["Town.Visit.Start"] + ["Town.Visit.Early"] * 3 + ["Town.Visit.Middle"] * 3 + ["Town.Visit.Late"] * 3
 
@@ -49,7 +49,7 @@ def calculate(towns):
 
 
 def report():
-    kinds = {r["마을 ID"]: r["분류"] for r in rows("Docs/TOWN_ASSETS.csv")}
+    kinds = {r["마을 ID"]: r["분류"] for r in rows("Docs/Towns/TOWN_ASSETS.csv")}
     active = [r for r in rows("DataCatalogs/TOWNS.csv") if r["활성 여부"] == "1"]
     towns = {}
     for row in active:

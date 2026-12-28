@@ -45,17 +45,21 @@ C++ 파일 추가·삭제 후 프로젝트 파일 재생성:
 |---|---|
 | [GAME](Docs/GAME.md) | 현재 게임 규칙·구조 |
 | [TODO](Docs/TODO.md) | 남은 작업·미결정 |
+| [TOWNS](Docs/TOWNS.md) | 마을별 등장 구간·몬스터·특산품·특수 인카운터 |
 | [MONSTERS](Docs/MONSTERS.md) | 몬스터 초상화·공격·능력치·등장 구간 목록 |
 | [NPCS](Docs/NPCS.md) | 마을 주민 사진·역할과 NPC 후보 목록 |
 | [MULTIPLAYER](Docs/MULTIPLAYER.md) | 멀티플레이 계약 |
 | [EXTERNAL_ASSETS](Docs/EXTERNAL_ASSETS.md) | 외부 에셋 팩 목록 |
 | [Scripts README](Source/ProjectAEditor/Scripts/README.md) | 에셋 도구 명령 |
-| `Docs/*_ASSETS.csv` | 기획·에셋 참고 목록 15종(게임은 읽지 않음). 아래 분류 참고 |
+| `Docs/<분야>/*_ASSETS.csv` | 기획·에셋 참고 목록 16종(게임은 읽지 않음). 아래 폴더 참고 |
 
-- 에셋·제작 현황: `MONSTER`·`SKILL`·`SKILL_EFFECT`·`SKILL_SOUND`·`TOWN`
-- 장비 기획: `ITEM`·`ITEM_MODIFIER`·`HELMET_AI`·`SHOE_MOVEMENT`·`WEAPON_SKILL`·`ACTIVE_SKILL`
-- 빌드 기획: `STATUS_BUILD`·`BUILD_ROUTE`·`SKILL_VARIANT`
-- 확률 분석: `TOWN_PROBABILITY`
+| 폴더 | 목록(`_ASSETS.csv` 생략) |
+|---|---|
+| `Docs/Items` | `ITEM`·`ITEM_MODIFIER`·`HELMET_AI`·`SHOE_MOVEMENT`·`WEAPON_SKILL` |
+| `Docs/Skills` | `ACTIVE_SKILL`·`SKILL`·`SKILL_EFFECT`·`SKILL_SOUND`·`SKILL_VARIANT` |
+| `Docs/Builds` | `STATUS_BUILD`·`BUILD_ROUTE` |
+| `Docs/Towns` | `TOWN`·`TOWN_PROBABILITY` |
+| `Docs/Monsters` | `MONSTER`·`MONSTER_DROP` |
 
 ## DataCatalogs
 
@@ -74,9 +78,9 @@ C++ 파일 추가·삭제 후 프로젝트 파일 재생성:
 | `SKILL_RARITY_PROBABILITIES`* | 장비×스킬 등급 가중치 |
 | `SKILL_STATUS_EFFECTS`* | 스킬별 상태이상 |
 | `ENCOUNTER_POOL`* | 마을 건물 후보 가중치 |
-| `TOWNS`* | 마을 62개 콘셉트(활성 40종)·등장 구간·가중치·건물 슬롯. [마을별 확률표](Docs/TOWN_PROBABILITY_ASSETS.csv) |
+| `TOWNS`* | 마을 62개 콘셉트(활성 38종)·등장 구간·가중치·건물 슬롯. [마을별 확률표](Docs/Towns/TOWN_PROBABILITY_ASSETS.csv) |
 | `ARMORS`* | 방어구 에셋·가격·등급 |
-| `POTIONS`* | 물약 회복량·가격 |
+| `INN_SERVICES` | 여관 서비스 요금과 HP·MP 회복 비율 |
 | `MONSTER_STATS`* · `MONSTER_SPAWN_PROBABILITIES`* · `MONSTER_ENCOUNTERS`* · `MONSTER_QUEST_WEIGHTS`* | 몬스터 수치·편성·구간별 출현과 마을 배율 |
 | `PVE_DIFFICULTIES`* · `PVE_HEALTH_CURVE`* | 난이도 배율·HP 곡선 |
 | `SKILL_COOLDOWNS` | 쿨타임(전투 시작마다 읽음) |

@@ -43,7 +43,7 @@
 "HoodedBarbarian","두건 쓴 야만인","기본형","","Fantasy Characters (Pack)","/Game/User_JeHoon/Assets/Fantasy_Pack/Characters/Fantasy_Barbarian/Blueprints/BP_Monster_HoodedBarbarian","/Game/Fantasy_Pack/Characters/Fantasy_Barbarian/Mesh/SK_Fantasy_Barbarian_Full","","갈고리 도끼"
 "Assassin","골목 암살자","기본형","","Assassin","/Game/User_JeHoon/Assets/Assassin/Blueprints/BP_Monster_Assassin","/Game/Assassin/Mesh/SKM_Assassin_Skin4","","쌍단검"
 "TreeEnt","참나무 정령","마을 전용","","Pack of Tree Ents","/Game/User_JeHoon/Assets/PackOfTreeEnts/TreeEntOak/Blueprints/UE5/BP_Monster_TreeEnt","/Game/PackOfTreeEnts/TreeEntOak/Meshes/UE5/SK_TreeEntOak_UE5","","세계수 마을 전용"
-"Dragon","악몽의 용","마을 전용","","Four Evil Dragons HP","/Game/User_JeHoon/Assets/FourEvilDragonsHP/Blueprints/DragonTheNightmare/BP_Monster_Dragon","/Game/FourEvilDragonsHP/Meshes/DragonTheNightmare/DragonTheNightmareSK","","용의 유골 마을 전용"
+"Dragon","악몽의 용","마을 전용","","Four Evil Dragons HP","/Game/User_JeHoon/Assets/FourEvilDragonsHP/Blueprints/DragonTheNightmare/BP_Monster_Dragon","/Game/FourEvilDragonsHP/Meshes/DragonTheNightmare/DragonTheNightmareSK","","용 사원 전용"
 "Vampire","흡혈귀 군주","마을 전용","","Vampyr","/Game/User_JeHoon/Assets/Vampyr/Blueprints/BP_Monster_Vampire","/Game/Vampyr/Base_Mesh/SK_Vampyr","","뱀파이어 영지 전용 · 밤의 마력탄"
 "ArmoredGolem","철갑 석상 골렘","마을 전용","","Armored Stone Golem - Dark Fantasy Boss","/Game/User_JeHoon/Assets/StoneGolem/Blueprint/BP_Monster_ArmoredGolem","/Game/StoneGolem/Mesh/SKM_StoneGolem","","달빛 석상 유적 전용"
 "AshEnt","물푸레나무 정령","기본형","","Pack of Tree Ents","/Game/User_JeHoon/Assets/PackOfTreeEnts/TreeEntAsh/Blueprints/UE5/BP_Monster_AshEnt","/Game/PackOfTreeEnts/TreeEntAsh/Meshes/UE5/SK_TreeEntAsh_UE5","","물푸레 가지 휘두르기"

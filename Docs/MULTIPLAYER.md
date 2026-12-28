@@ -79,7 +79,7 @@
 | DungeonState schema 0 / 1 | 0은 빈 계획, 1은 지형 시드·통로 변형·후보 ID 3개 |
 | TargetRun schema 0 / 1 | 1은 싱글 20전투의 고정 편성·성장·보상·로컬 Snapshot. 노드 수는 `(10 + LostCombats의 PvP 수) × 2`와 같아야 한다. `Towns`가 있으면 마을 Run, 없으면 60선택 통로 경로 |
 | GoldReward schema 0 / 1 / 2 | 0 무보상, 1 골드 3택1, 2 아이템 3택1 + 공통 골드 |
-| Recovery schema 0 / 1 / 2 | 1은 회복 시험값·서비스 revision·캐릭터별 소모품 수량, 2는 전투 밖 물약 카탈로그 고정(`PotionSchemaVersion`) |
+| Recovery schema 0 / 1 / 3 | 1은 회복 시험값·서비스 revision·캐릭터별 소모품 수량, 3은 소모품·물약 없이 서비스만(`ServiceSchemaVersion`). 2(물약)는 읽지 않는다 |
 
 **무기 스킬 획득 버전 1**
 

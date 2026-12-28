@@ -14,7 +14,7 @@
 
 ## 2 외부 팩
 
-- 몬스터별 원본 메시와 프로젝트용 Blueprint 경로는 [몬스터 에셋 목록](MONSTER_ASSETS.csv)을 참고한다.
+- 몬스터별 원본 메시와 프로젝트용 Blueprint 경로는 [몬스터 에셋 목록](Monsters/MONSTER_ASSETS.csv)을 참고한다.
 - `Goblin`과 함께 제공되는 `Demo`는 고블린의 Epic 스켈레톤 메시가 참조한다.
 - `Orc`는 Fab에서 별도 프로젝트로 만든다. 에디터의 이주(Migrate)로 `/Game/Orc/Mesh/SK_Orc_red`와 `/Game/Orc/Animations`의 `axe_IDLE1_1`·`axe_walk1`·`axe_run`·`axe_crit1` 및 의존 에셋을 ProjectA의 `Content/`로 가져온다.
 - `ASC Teuthisan`은 Fab에서 별도 프로젝트로 만든다. 에디터의 이주(Migrate)로 `/Game/Characters/Teuthisan/Rig/SKM_Teuthisan_rig_v001`과 의존 에셋을 ProjectA의 `Content/`로 가져온다. 표에서 `Characters/Teuthisan`은 UE 템플릿 `Characters`와 따로 집계한다.
