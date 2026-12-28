@@ -59,12 +59,7 @@ void UTownEncounterWidget::NativeOnActivated()
 {
     // CommonUI can reuse this widget for the next town, so every visit starts without a selection.
     // 다음 마을에서 같은 위젯을 재사용할 수 있어 방문할 때마다 선택을 비우고 시작합니다.
-    TownTag = FGameplayTag();
-    SelectedOption = NAME_None;
-    SelectedTarget.Invalidate();
-    SelectedPartner.Invalidate();
-    Wager = 1;
-    bConfirming = false;
+    SelectEncounter(NAME_None);
     Super::NativeOnActivated();
 }
 
@@ -84,23 +79,28 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     const FGuid Id = Controller ? Controller->GetInventoryCharacterId(View) : FGuid();
     const FRunPartyMember* Guest = View.FindCreatedMember(Id);
     const FRunShopBuyerView* Resources = FindResources(View, Id);
-    const FEncounter* Encounter = Find(View.EncounterProgress.TownTag);
     if (!Guest || !Resources
-        || !Encounter)
+        || Resources->Encounters.IsEmpty())
     {
         DeactivateWidget();
         return;
     }
-    if (TownTag != Encounter->TownTag)
+    if (!Resources->Encounters.ContainsByPredicate([this](const FRunTownEncounterView& Entry) { return Entry.EncounterId == SelectedEncounter; })) SelectEncounter(NAME_None);
+    bHasList = Resources->Encounters.Num() > 1;
+    if (!bHasList && SelectedEncounter.IsNone()) SelectEncounter(Resources->Encounters[0].EncounterId);
+    if (LeaveLabel) LeaveLabel->SetText(FText::FromString(bHasList && !SelectedEncounter.IsNone() ? TEXT("목록으로") : TEXT("나가기")));
+    const FRunTownEncounterView* State = Resources->Encounters.FindByPredicate([this](const FRunTownEncounterView& Entry) { return Entry.EncounterId == SelectedEncounter; });
+    const FEncounter* Encounter = Find(SelectedEncounter);
+    if (!State || !Encounter)
     {
-        TownTag = Encounter->TownTag;
-        if (Encounter->Mode == EMode::Choose && Encounter->Options.Num() == 1) SelectedOption = Encounter->Options[0].Id;
+        ShowEncounterList(View, *Resources, *Guest);
+        return;
     }
     const bool bWaiting = Controller->IsTownServicePending();
-    const bool bUsesLeft = Resources->EncounterUses < Encounter->Uses;
+    const bool bUsesLeft = State->Remaining > 0;
     const bool bCanUse = Controller->CanChangeEquipment(View, Id) && bUsesLeft;
-    if (DisplayedUses != Resources->EncounterUses) bConfirming = false;
-    DisplayedUses = Resources->EncounterUses;
+    if (DisplayedUses != State->Uses) bConfirming = false;
+    DisplayedUses = State->Uses;
     Balanced = Guest->Gold;
     Wager = FMath::Clamp(Wager, 1, FMath::Max(1, Balanced));
 
@@ -108,7 +108,7 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     EncounterGuide->SetText(Encounter->Guide);
     Balance->SetText(FText::Format(FText::FromString(TEXT("보유 골드  {0}G")), FText::AsNumber(Guest->Gold)));
     UGoldInterestTooltipWidget::Refresh(Balance, View, Guest);
-    UsesText->SetText(FText::Format(FText::FromString(TEXT("남은 횟수  {0} / {1}")), Encounter->Uses - Resources->EncounterUses, Encounter->Uses));
+    UsesText->SetText(FText::Format(FText::FromString(TEXT("남은 횟수  {0} / {1}")), State->Remaining, Encounter->Uses));
 
     if (!Encounter->bPartyTarget) SelectedTarget = Id;
     const FRunPartyMember* Target = View.FindCreatedMember(SelectedTarget);
@@ -126,7 +126,7 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
         FText Note;
         if (bOwned) Note = FText::FromString(TEXT("보유 중"));
         else if (bDraw) Note = FText::AsPercent(Encounter->GetChance(Entry), &Percent);
-        const bool bSelected = bDraw ? Resources->Encounter.LastOption == Entry.Id : SelectedOption == Entry.Id;
+        const bool bSelected = bDraw ? State->Last.OptionId == Entry.Id : SelectedOption == Entry.Id;
         // A single choice shows its long text wrapped beside the stats instead of shrinking into the row.
         // 선택지가 하나면 긴 설명을 줄에 욱여넣지 않고 능력치 옆에 여러 줄로 보여 줍니다.
         Row->Show(Entry.Name, bSingle ? FText::GetEmpty() : Entry.Description, Note, bSelected, !bDraw && !bOwned && bCanUse);
@@ -142,9 +142,10 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
             if (!Row) return;
             const bool bOwned = Option && Owns(Member, *Option);
             const bool bAlive = Member.CurrentHP > 0.f;
-            const FText Note = bOwned ? FText::FromString(TEXT("보유 중")) : bAlive ? FText::GetEmpty() : FText::FromString(TEXT("쓰러짐"));
+            const bool bEligible = CanTarget(*Encounter, Member);
+            const FText Note = FText::FromString(bOwned ? TEXT("보유 중") : !bAlive ? TEXT("쓰러짐") : bEligible ? TEXT("") : TEXT("조건 부족"));
             const FText Health = FText::Format(FText::FromString(TEXT("HP {0} / {1}")), FText::AsNumber(FMath::RoundToInt32(Member.CurrentHP)), FText::AsNumber(FMath::RoundToInt32(Stats->MaxHP)));
-            Row->Show(Member.CharacterName, Health, Note, SelectedTarget == Member.CharacterId || SelectedPartner == Member.CharacterId, bAlive && !bOwned && bCanUse);
+            Row->Show(Member.CharacterName, Health, Note, SelectedTarget == Member.CharacterId || SelectedPartner == Member.CharacterId, bAlive && bEligible && !bOwned && bCanUse);
             Row->OnPicked.BindUObject(this, &UTownEncounterWidget::PickTarget, Member.CharacterId);
         }
     }
@@ -159,13 +160,14 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     for (UButton* Button : {Button_WagerMore.Get(), Button_WagerAll.Get()}) Button->SetIsEnabled(bCanWager && Wager < Balanced);
     Button_WagerHalf->SetIsEnabled(bCanWager);
 
-    const FRunTownEncounterGuest& Last = Resources->Encounter;
-    DicePanel->SetVisibility(bWager && Last.LastRoll > 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-    DiceFace->SetText(FText::AsNumber(Last.LastRoll));
-    EncounterResult->SetText(Last.Uses > 0 ? DescribeResult(*Encounter, Last) : FText::GetEmpty());
+    const FRunTownEncounterRecord& Last = State->Last;
+    DicePanel->SetVisibility(bWager && Last.Roll > 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    DiceFace->SetText(FText::AsNumber(Last.Roll));
+    EncounterResult->SetText(!Last.OptionId.IsNone() ? DescribeResult(*Encounter, Last) : FText::GetEmpty());
 
     FText Status;
     if (bWaiting) Status = FText::FromString(TEXT("진행 중입니다."));
+    else if (State->bClosedByGroup) Status = FText::FromString(TEXT("이번 방문에는 다른 쪽을 골랐습니다."));
     else if (!bUsesLeft) Status = FText::FromString(TEXT("이 마을에서는 모두 이용했습니다."));
     else if (!bCanUse) Status = FText::FromString(TEXT("지금은 이용할 수 없습니다."));
     else if (bWager && Balanced < 1) Status = FText::FromString(TEXT("걸 골드가 없습니다."));
@@ -182,6 +184,31 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     EncounterStatus->SetText(Status);
     UseLabel->SetText(bConfirming ? FText::FromString(TEXT("확인")) : Encounter->ActionLabel);
     Button_Use->SetIsEnabled(bReady);
+}
+
+void UTownEncounterWidget::ShowEncounterList(const FGameplayViewState& View, const FRunShopBuyerView& Resources, const FRunPartyMember& Guest)
+{
+    EncounterTitle->SetText(FText::FromString(TEXT("특수 인카운터")));
+    EncounterGuide->SetText(FText::FromString(TEXT("이곳에서 만날 수 있는 인카운터입니다.")));
+    Balance->SetText(FText::Format(FText::FromString(TEXT("보유 골드  {0}G")), FText::AsNumber(Guest.Gold)));
+    UGoldInterestTooltipWidget::Refresh(Balance, View, &Guest);
+    int32 Rows = 0;
+    for (const FRunTownEncounterView& Entry : Resources.Encounters)
+    {
+        const FEncounter* Encounter = Find(Entry.EncounterId);
+        UTownEncounterOption* Row = Encounter ? GetRow(Rows++) : nullptr;
+        if (!Row) return;
+        const FText Note = FText::FromString(Entry.bClosedByGroup ? TEXT("선택 불가") : Entry.Remaining < 1 ? TEXT("이용 완료") : TEXT(""));
+        Row->Show(Encounter->Name, Encounter->Guide, Note, false, true);
+        Row->OnPicked.BindUObject(this, &UTownEncounterWidget::PickEncounter, Entry.EncounterId);
+    }
+    for (int32 Index = Rows; Index < OptionList->GetChildrenCount(); ++Index) OptionList->GetChildAt(Index)->SetVisibility(ESlateVisibility::Collapsed);
+    RefreshStats(View, Guest, nullptr, FText::GetEmpty());
+    for (UWidget* Hidden : {WagerPanel.Get(), static_cast<UWidget*>(DicePanel.Get())}) Hidden->SetVisibility(ESlateVisibility::Collapsed);
+    for (UTextBlock* Empty : {UsesText.Get(), EncounterResult.Get()}) Empty->SetText(FText::GetEmpty());
+    EncounterStatus->SetText(FText::FromString(TEXT("하나를 고르세요.")));
+    UseLabel->SetText(FText::FromString(TEXT("실행")));
+    Button_Use->SetIsEnabled(false);
 }
 
 UTownEncounterOption* UTownEncounterWidget::GetRow(int32 Index)
@@ -222,18 +249,35 @@ void UTownEncounterWidget::RefreshStats(const FGameplayViewState& View, const FR
     StatIntelligence->SetText(Compare(TEXT("지능"), Before.Intelligence, After.Intelligence));
 }
 
-FText UTownEncounterWidget::DescribeResult(const FEncounter& Encounter, const FRunTownEncounterGuest& Guest) const
+FText UTownEncounterWidget::DescribeResult(const FEncounter& Encounter, const FRunTownEncounterRecord& Record) const
 {
-    const FOption* Option = Encounter.FindOption(Guest.LastOption);
+    const FOption* Option = Encounter.FindOption(Record.OptionId);
     if (!Option) return FText::GetEmpty();
     if (Encounter.Mode == EMode::Wager)
     {
-        const FText Format = FText::FromString(Guest.LastGold > 0 ? TEXT("{0}이(가) 맞았습니다  ·  +{1}G") : TEXT("{0}이(가) 틀렸습니다  ·  -{1}G"));
-        return FText::Format(Format, Option->Name, FMath::Abs(Guest.LastGold));
+        const FText Format = FText::FromString(Record.Gold > 0 ? TEXT("{0}이(가) 맞았습니다  ·  +{1}G") : TEXT("{0}이(가) 틀렸습니다  ·  -{1}G"));
+        return FText::Format(Format, Option->Name, FMath::Abs(Record.Gold));
     }
-    if (!Guest.LastItem.IsEmpty()) return FText::Format(FText::FromString(TEXT("{0}  ·  {1} 획득")), Option->Name, Guest.LastItem);
-    if (Guest.LastGold > 0) return FText::Format(FText::FromString(TEXT("{0}  ·  +{1}G")), Option->Name, Guest.LastGold);
+    if (!Record.Item.IsEmpty()) return FText::Format(FText::FromString(TEXT("{0}  ·  {1} 획득")), Option->Name, Record.Item);
+    if (Record.Gold > 0) return FText::Format(FText::FromString(TEXT("{0}  ·  +{1}G")), Option->Name, Record.Gold);
     return FText::Format(FText::FromString(TEXT("{0}  ·  {1}")), Option->Name, Option->Description);
+}
+
+void UTownEncounterWidget::SelectEncounter(FName Id)
+{
+    const FEncounter* Encounter = Find(Id);
+    SelectedEncounter = Id;
+    SelectedOption = Encounter && Encounter->Mode == EMode::Choose && Encounter->Options.Num() == 1 ? Encounter->Options[0].Id : NAME_None;
+    SelectedTarget.Invalidate();
+    SelectedPartner.Invalidate();
+    Wager = 1;
+    bConfirming = false;
+}
+
+void UTownEncounterWidget::PickEncounter(FName Id)
+{
+    SelectEncounter(Id);
+    Refresh();
 }
 
 void UTownEncounterWidget::PickOption(FName Id)
@@ -245,7 +289,7 @@ void UTownEncounterWidget::PickOption(FName Id)
 
 void UTownEncounterWidget::PickTarget(FGuid Id)
 {
-    const FEncounter* Encounter = Find(TownTag);
+    const FEncounter* Encounter = Find(SelectedEncounter);
     if (Encounter && Encounter->bPairTarget && SelectedTarget.IsValid())
     {
         // Picking a chosen character again drops it; the first pick stays when a third is chosen.
@@ -293,7 +337,7 @@ void UTownEncounterWidget::WagerAll()
 void UTownEncounterWidget::Use()
 {
     auto* Controller = GetOwningPlayer<AGameplayPlayerController>();
-    const FEncounter* Encounter = Find(TownTag);
+    const FEncounter* Encounter = Find(SelectedEncounter);
     if (!Controller || !Encounter
         || !Button_Use->GetIsEnabled()) return;
     // A wager asks again only when it risks every coin.
@@ -308,6 +352,7 @@ void UTownEncounterWidget::Use()
     }
     bConfirming = false;
     FRunTownEncounterCommand Command;
+    Command.EncounterId = Encounter->Id;
     Command.TargetId = SelectedTarget;
     Command.PartnerId = SelectedPartner;
     Command.OptionId = Encounter->Mode == EMode::Draw ? NAME_None : SelectedOption;
@@ -318,5 +363,10 @@ void UTownEncounterWidget::Use()
 
 void UTownEncounterWidget::Leave()
 {
+    if (bHasList && !SelectedEncounter.IsNone())
+    {
+        PickEncounter(NAME_None);
+        return;
+    }
     DeactivateWidget();
 }

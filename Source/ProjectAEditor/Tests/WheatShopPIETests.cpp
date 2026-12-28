@@ -1047,7 +1047,8 @@ namespace WheatShopPIE
         bool VisitEncounter(AGameplayPlayerController* Controller, URunStateSubsystem* Run)
         {
             UWorld* World = Controller->GetWorld();
-            const RunTownEncounters::FEncounter* Encounter = RunTownEncounters::Find(EncounterTown);
+            const TArray<const RunTownEncounters::FEncounter*> Encounters = RunTownEncounters::FindInTown(EncounterTown);
+            const RunTownEncounters::FEncounter* Encounter = Encounters.IsEmpty() ? nullptr : Encounters[0];
             if (!Encounter || FParse::Param(FCommandLine::Get(), TEXT("ProjectATownShopReview"))) return VisitTownShop(Controller, Run);
             if (Step == EStep::EncounterBoard)
             {
@@ -1102,7 +1103,6 @@ namespace WheatShopPIE
             if (!Test->TestTrue(TEXT("인카운터 마을 유지"), Run->GetEncounterProgress().TownTag == EncounterTown)) return End();
             const FGameplayViewState View = Controller->GetCurrentViewState();
             const FGuid Id = Controller->GetInventoryCharacterId(View);
-            const FRunTownEncounterGuest Guest = Run->GetTargetRunState().TownEncounter.Guests.FindRef(Id);
             UTownEncounterWidget* Screen = RunEncounterPIE::FindActiveScreen<UTownEncounterWidget>(Controller);
             switch (EncounterPhase)
             {
@@ -1110,7 +1110,7 @@ namespace WheatShopPIE
             {
                 if (!Ready(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
                 if (!Capture(World, TEXT("01_Town"))) return End();
-                const int32 Index = View.EncounterProgress.Offers.IndexOfByPredicate([this](const FRunEncounterOffer& Offer) { return RunTownEncounters::FindAt(EncounterTown, Offer) != nullptr; });
+                const int32 Index = View.EncounterProgress.Offers.IndexOfByPredicate([](const FRunEncounterOffer& Offer) { return RunTownEncounters::IsSite(Offer); });
                 Controller->SetFocusedTownBuilding(Controller->FindTownBuilding(EncounterTown, Index));
                 if (!Test->TestTrue(TEXT("특수 인카운터 부지에서 인카운터 입장"), Controller->ActivateFocusedTownBuilding() && Controller->IsVisitingTownEncounter())) return End();
                 BathGuest = Id;
@@ -1120,6 +1120,7 @@ namespace WheatShopPIE
             {
                 if (!Ready(Controller, Screen)) return false;
                 if (!Capture(World, TEXT("02_Open"))) return End();
+                if (Encounters.Num() > 1 && (!PickEncounterRow(Screen, 0) || !Capture(World, TEXT("02_Picked")))) return End();
                 const int32 Options = Encounter->Options.Num();
                 if (Encounter->Mode != RunTownEncounters::EMode::Draw && Options > 1 && !PickEncounterRow(Screen, Options - 1)) return End();
                 if (Encounter->bPartyTarget && !PickEncounterRow(Screen, Options)) return End();
@@ -1132,13 +1133,16 @@ namespace WheatShopPIE
                 if (!Capture(World, TEXT("03_Selected")) || !Click(Screen, TEXT("Button_Use"))) return End();
                 if (!Encounter->ConfirmLabel.IsEmpty())
                 {
-                    if (!Test->TestEqual(TEXT("되돌릴 수 없는 선택은 한 번 더 확인"), Run->GetTargetRunState().TownEncounter.Guests.Num(), 0)) return End();
+                    if (!Test->TestEqual(TEXT("되돌릴 수 없는 선택은 한 번 더 확인"), Run->GetTargetRunState().TownEncounter.Records.Num(), 0)) return End();
                     if (!Click(Screen, TEXT("Button_Use"))) return End();
                 }
                 break;
             case 3:
                 if (Controller->IsTownServicePending() || !Ready(Controller, Screen)) return false;
-                if (!Test->TestEqual(TEXT("한 번 이용"), Guest.Uses, 1) || !Capture(World, TEXT("04_Result")) || !Click(Screen, TEXT("Button_Leave"))) return End();
+                if (!Test->TestEqual(TEXT("한 번 이용"), RunTownEncounters::GetUses(Run->GetTargetRunState().TownEncounter, *Encounter, Id, 0), 1) || !Capture(World, TEXT("04_Result")) || !Click(Screen, TEXT("Button_Leave"))) return End();
+                // The first press returns to the list when the place holds several encounters.
+                // 한 장소에 인카운터가 여럿이면 첫 번째 클릭은 목록으로 돌아갑니다.
+                if (Encounters.Num() > 1 && !Click(Screen, TEXT("Button_Leave"))) return End();
                 break;
             case 4:
                 if (!Ready(Controller, RunEncounterPIE::FindScreen(Controller))) return false;

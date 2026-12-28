@@ -875,7 +875,7 @@ static bool HostsTownEncounter(const FGameplayViewState& View, const ATownBuildi
     if (Building.IsInn() || Building.IsVillageChief()
         || Building.IsDeparture() || Building.IsQuestGiver()
         || !View.EncounterProgress.Offers.IsValidIndex(Building.GetSlotIndex())) return false;
-    return RunTownEncounters::FindAt(View.EncounterProgress.TownTag, View.EncounterProgress.Offers[Building.GetSlotIndex()]) != nullptr;
+    return !View.TownEncounters.IsEmpty() && RunTownEncounters::IsSite(View.EncounterProgress.Offers[Building.GetSlotIndex()]);
 }
 
 bool AGameplayPlayerController::IsVisitingTownEncounter() const

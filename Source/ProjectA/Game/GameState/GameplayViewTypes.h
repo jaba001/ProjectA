@@ -58,13 +58,10 @@ struct PROJECTA_API FRunShopBuyerView
     UPROPERTY()
     int32 HotSpringStacks = 0;
 
-    // Special encounter uses this visit and this character's last result.
-    // 이번 방문의 특수 인카운터 이용 횟수와 이 캐릭터의 마지막 결과입니다.
+    // Special encounters of the current town as this character sees them.
+    // 이 캐릭터가 보는 현재 마을의 특수 인카운터입니다.
     UPROPERTY()
-    int32 EncounterUses = 0;
-
-    UPROPERTY()
-    FRunTownEncounterGuest Encounter;
+    TArray<FRunTownEncounterView> Encounters;
 };
 
 // Read-only presentation values; clients never restore this projection into an authoritative Run.
@@ -161,6 +158,11 @@ struct PROJECTA_API FGameplayViewState
 
     UPROPERTY()
     FRunEncounterProgress EncounterProgress;
+
+    // Special encounters open in the current town, in display order.
+    // 현재 마을에서 열린 특수 인카운터이며 표시 순서대로입니다.
+    UPROPERTY()
+    TArray<FName> TownEncounters;
 
     // Town whose scenery the party sees.
     // 파티가 보는 풍경의 마을입니다.

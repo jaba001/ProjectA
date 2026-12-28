@@ -642,7 +642,7 @@ void URunEncounterWidget::RefreshTownLabels(const FGameplayViewState& View, bool
             {
                 // A site without a special encounter shows no nameplate.
                 // 특수 인카운터가 없는 부지는 이름표를 표시하지 않습니다.
-                const bool bEmptySite = RunTownEncounters::IsSite(View.EncounterProgress.Offers[Index]) && !RunTownEncounters::Find(View.EncounterProgress.TownTag);
+                const bool bEmptySite = RunTownEncounters::IsSite(View.EncounterProgress.Offers[Index]) && View.TownEncounters.IsEmpty();
                 if (!bEmptySite) Building = Controller->FindTownBuilding(Tag, Index);
             }
         }
@@ -662,8 +662,13 @@ void URunEncounterWidget::RefreshTownLabels(const FGameplayViewState& View, bool
         else if (Index == ChiefIndex) Name->SetText(FText::FromString(TEXT("촌장")));
         else
         {
-            const RunTownEncounters::FEncounter* Encounter = RunTownEncounters::FindAt(View.EncounterProgress.TownTag, View.EncounterProgress.Offers[Index]);
-            Name->SetText(Encounter ? Encounter->Name : EncounterName(View.EncounterProgress.Offers[Index]));
+            const FRunEncounterOffer& Offer = View.EncounterProgress.Offers[Index];
+            TArray<FText> Names;
+            if (RunTownEncounters::IsSite(Offer))
+            {
+                for (const FName Id : View.TownEncounters) if (const RunTownEncounters::FEncounter* Encounter = RunTownEncounters::Find(Id)) Names.Add(Encounter->Name);
+            }
+            Name->SetText(Names.IsEmpty() ? EncounterName(Offer) : FText::Join(FText::FromString(TEXT(" · ")), Names));
         }
     }
     // Keep the fallback buttons only when the corresponding world actors are missing.

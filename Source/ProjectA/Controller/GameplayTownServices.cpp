@@ -75,7 +75,7 @@ void AGameplayPlayerController::RequestTownEncounter(FRunTownEncounterCommand Co
     Command.CharacterId = GetInventoryCharacterId(View);
     if (bTownServicePending || !CanInteractInTown(View)
         || !CanChangeEquipment(View, Command.CharacterId)) return;
-    Command.TownTag = View.EncounterProgress.TownTag;
+    Command.RequestId = FGuid::NewGuid();
     Command.Visit = RunTownServices::VisitNumber(View.CompletedNodes.Num());
     bTownServicePending = true;
     RefreshGameplayFlow();

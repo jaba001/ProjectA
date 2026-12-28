@@ -13,7 +13,7 @@ class UVerticalBox;
 class UWidget;
 struct FRunPartyMember;
 struct FRunShopBuyerView;
-struct FRunTownEncounterGuest;
+struct FRunTownEncounterRecord;
 
 namespace RunTownEncounters
 {
@@ -43,13 +43,19 @@ protected:
 private:
     void Refresh();
     UTownEncounterOption* GetRow(int32 Index);
+    // Rows for choosing one of several encounters held in the same place.
+    // 한 장소에 있는 여러 인카운터 중 하나를 고르는 목록입니다.
+    void ShowEncounterList(const FGameplayViewState& View, const FRunShopBuyerView& Resources, const FRunPartyMember& Guest);
+    void SelectEncounter(FName Id);
+    void PickEncounter(FName Id);
     void PickOption(FName Id);
     void PickTarget(FGuid Id);
     void SetWager(int32 Amount);
     void RefreshStats(const FGameplayViewState& View, const FRunPartyMember& Target, const RunTownEncounters::FOption* Option, const FText& Detail);
-    FText DescribeResult(const RunTownEncounters::FEncounter& Encounter, const FRunTownEncounterGuest& Guest) const;
+    FText DescribeResult(const RunTownEncounters::FEncounter& Encounter, const FRunTownEncounterRecord& Record) const;
 
-    FGameplayTag TownTag;
+    FName SelectedEncounter;
+    bool bHasList = false;
     FName SelectedOption;
     FGuid SelectedTarget;
     FGuid SelectedPartner;
@@ -162,4 +168,7 @@ private:
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UButton> Button_Leave;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UTextBlock> LeaveLabel;
 };

@@ -8,83 +8,116 @@ class URunSaveGame;
 struct FRunEncounterOffer;
 struct FRunPartyMember;
 
-// One character's use of the current town's special encounter.
-// 현재 마을의 특수 인카운터를 이용한 캐릭터 한 명의 기록입니다.
 USTRUCT()
-struct PROJECTA_API FRunTownEncounterGuest
+struct PROJECTA_API FRunTownEncounterCommand
+{
+    GENERATED_BODY()
+
+    // Identifies one request; repeating it returns the saved result instead of paying again.
+    // 요청 하나를 구분하며 같은 요청을 다시 보내면 비용을 또 내지 않고 저장된 결과를 돌려줍니다.
+    UPROPERTY(SaveGame)
+    FGuid RequestId;
+
+    UPROPERTY(SaveGame)
+    FName EncounterId;
+
+    // The directly controlled character that uses the encounter.
+    // 인카운터를 이용하는 직접 조작 캐릭터입니다.
+    UPROPERTY(SaveGame)
+    FGuid CharacterId;
+
+    // Receives the effect; companions are allowed only when the encounter targets the party.
+    // 효과를 받는 캐릭터이며 파티가 대상인 인카운터에서만 동료를 고를 수 있습니다.
+    UPROPERTY(SaveGame)
+    FGuid TargetId;
+
+    // The second character of an encounter that ties two together.
+    // 두 명을 잇는 인카운터의 두 번째 캐릭터입니다.
+    UPROPERTY(SaveGame)
+    FGuid PartnerId;
+
+    // The visit number separates a repeat visit from a return after the town's quest.
+    // 방문 번호로 같은 마을의 재방문과 퀘스트 후 복귀를 구분합니다.
+    UPROPERTY(SaveGame)
+    int32 Visit = 0;
+
+    // Chosen option; empty for a draw.
+    // 고른 선택지이며 뽑기에서는 비웁니다.
+    UPROPERTY(SaveGame)
+    FName OptionId;
+
+    UPROPERTY(SaveGame)
+    int32 Wager = 0;
+
+    // Uses the client saw this visit, so a second click cannot spend a second use.
+    // 요청 시점에 본 이번 방문의 이용 횟수이며 연속 클릭이 한 번 더 쓰지 못하게 합니다.
+    UPROPERTY(SaveGame)
+    int32 ExpectedUses = 0;
+
+    bool operator==(const FRunTownEncounterCommand& Other) const;
+};
+
+// One committed use. Every limit is counted from these records, so no separate counters can disagree.
+// 확정된 이용 한 건입니다. 모든 횟수 제한을 이 기록에서 세므로 따로 둔 횟수와 어긋나지 않습니다.
+USTRUCT()
+struct PROJECTA_API FRunTownEncounterRecord
 {
     GENERATED_BODY()
 
     UPROPERTY(SaveGame)
-    int32 Uses = 0;
+    FRunTownEncounterCommand Request;
+
+    // Option that took effect, including one that was drawn.
+    // 뽑힌 결과를 포함해 실제로 적용된 선택지입니다.
+    UPROPERTY(SaveGame)
+    FName OptionId;
+
+    // Dice face of a wager.
+    // 내기에서 나온 주사위 눈입니다.
+    UPROPERTY(SaveGame)
+    int32 Roll = 0;
 
     UPROPERTY(SaveGame)
-    FName LastOption;
-
-    // Dice face of the last wager.
-    // 마지막 내기에서 나온 주사위 눈입니다.
-    UPROPERTY(SaveGame)
-    int32 LastRoll = 0;
+    int32 Gold = 0;
 
     UPROPERTY(SaveGame)
-    int32 LastGold = 0;
-
-    UPROPERTY(SaveGame)
-    FText LastItem;
+    FText Item;
 };
 
-// The visit number separates a repeat visit from a return after the town's quest.
-// 방문 번호로 같은 마을의 재방문과 퀘스트 후 복귀를 구분합니다.
 USTRUCT()
 struct PROJECTA_API FRunTownEncounterState
 {
     GENERATED_BODY()
 
     UPROPERTY(SaveGame)
-    int32 Visit = 0;
-
-    UPROPERTY(SaveGame)
-    TMap<FGuid, FRunTownEncounterGuest> Guests;
+    TArray<FRunTownEncounterRecord> Records;
 };
 
+// What one character sees of an encounter in the current town.
+// 현재 마을의 인카운터 하나를 캐릭터 한 명이 보는 상태입니다.
 USTRUCT()
-struct PROJECTA_API FRunTownEncounterCommand
+struct PROJECTA_API FRunTownEncounterView
 {
     GENERATED_BODY()
 
-    // The directly controlled character that uses the encounter.
-    // 인카운터를 이용하는 직접 조작 캐릭터입니다.
     UPROPERTY()
-    FGuid CharacterId;
-
-    // Receives the effect; companions are allowed only when the encounter targets the party.
-    // 효과를 받는 캐릭터이며 파티가 대상인 인카운터에서만 동료를 고를 수 있습니다.
-    UPROPERTY()
-    FGuid TargetId;
-
-    // The second character of an encounter that ties two together.
-    // 두 명을 잇는 인카운터의 두 번째 캐릭터입니다.
-    UPROPERTY()
-    FGuid PartnerId;
+    FName EncounterId;
 
     UPROPERTY()
-    FGameplayTag TownTag;
+    int32 Uses = 0;
 
     UPROPERTY()
-    int32 Visit = 0;
+    int32 Remaining = 0;
 
-    // Chosen option; empty for a draw.
-    // 고른 선택지이며 뽑기에서는 비웁니다.
+    // Another encounter of the same exclusive group was used this visit.
+    // 같은 택일 그룹의 다른 인카운터를 이번 방문에 이용했습니다.
     UPROPERTY()
-    FName OptionId;
+    bool bClosedByGroup = false;
 
+    // This character's last result this visit; the option stays empty before the first use.
+    // 이번 방문에서 이 캐릭터가 얻은 마지막 결과이며 이용하기 전에는 선택지가 비어 있습니다.
     UPROPERTY()
-    int32 Wager = 0;
-
-    // Uses the client saw, so a repeated request cannot spend a second use.
-    // 요청 시점에 본 이용 횟수이며 중복 요청이 한 번 더 쓰지 못하게 합니다.
-    UPROPERTY()
-    int32 ExpectedUses = 0;
+    FRunTownEncounterRecord Last;
 };
 
 namespace RunTownEncounters
@@ -117,10 +150,23 @@ namespace RunTownEncounters
 
     struct FEncounter
     {
+        FName Id;
         FGameplayTag TownTag;
         FText Name;
         EMode Mode = EMode::Choose;
         int32 Uses = 1;
+        // Limit for the whole Run, counted for the same person or party; zero means none.
+        // Run 전체의 제한이며 방문당 횟수와 같은 단위로 셉니다. 0이면 제한이 없습니다.
+        int32 RunUses = 0;
+        // Using one encounter of a group closes the others for the visit.
+        // 같은 그룹의 인카운터 하나를 이용하면 이번 방문 동안 나머지가 닫힙니다.
+        FName Group;
+        // Effects the receiving character must have, all on that one character.
+        // 효과를 받을 캐릭터 한 명이 모두 가져야 하는 효과입니다.
+        FGameplayTagQuery TargetQuery;
+        // Effects the party must have, possibly spread over different members.
+        // 파티가 가져야 하는 효과이며 서로 다른 파티원이 나누어 가져도 됩니다.
+        FGameplayTagQuery PartyQuery;
         bool bPartyTarget = false;
         // Ties two characters; it also counts as a party target.
         // 두 캐릭터를 잇는 인카운터이며 파티 대상으로도 취급합니다.
@@ -130,7 +176,7 @@ namespace RunTownEncounters
         FText Guide;
         TArray<FOption> Options;
 
-        const FOption* FindOption(FName Id) const { return Options.FindByPredicate([Id](const FOption& Option) { return Option.Id == Id; }); }
+        const FOption* FindOption(FName OptionId) const { return Options.FindByPredicate([OptionId](const FOption& Option) { return Option.Id == OptionId; }); }
         float GetChance(const FOption& Option) const;
     };
 
@@ -148,14 +194,24 @@ namespace RunTownEncounters
     // 회복할 것이 없는 회복 보상은 이 골드로 바꿔 줍니다.
     constexpr int32 UnusedRecoveryGold = 1;
 
-    PROJECTA_API const FEncounter* Find(FGameplayTag TownTag);
-    // The fifth town slot is a site for the town's special encounter; it sells nothing and stays closed without one.
-    // 마을의 다섯 번째 슬롯은 특수 인카운터 부지이며, 아무것도 팔지 않고 사건이 없으면 닫아 둡니다.
+    PROJECTA_API const FEncounter* Find(FName EncounterId);
+    // Every encounter the table places in a town, before its conditions are checked.
+    // 조건을 확인하기 전에 표에서 그 마을에 배치한 모든 인카운터입니다.
+    PROJECTA_API TArray<const FEncounter*> FindInTown(FGameplayTag TownTag);
+    // Encounters to show now. Conditions are read from the current party, so a change made here can open or close others.
+    // 지금 보여 줄 인카운터입니다. 현재 파티로 조건을 확인하므로 방금 받은 변화가 다른 인카운터를 열거나 닫을 수 있습니다.
+    PROJECTA_API TArray<const FEncounter*> FindPresent(FGameplayTag TownTag, const TArray<FRunPartyMember>& Party, const FRunTownEncounterState& State, int32 Visit);
+    // The fifth town slot is the place for the town's special encounters; it sells nothing and stays closed without one.
+    // 마을의 다섯 번째 슬롯은 특수 인카운터 장소이며, 아무것도 팔지 않고 사건이 없으면 닫아 둡니다.
     PROJECTA_API bool IsSite(const FRunEncounterOffer& Offer);
-    PROJECTA_API const FEncounter* FindAt(FGameplayTag TownTag, const FRunEncounterOffer& Offer);
-    // Uses already spent this visit, counted for the whole party when the encounter targets the party.
-    // 이번 방문에 쓴 횟수이며 파티가 대상이면 파티 전체로 셉니다.
+    PROJECTA_API bool CanTarget(const FEncounter& Encounter, const FRunPartyMember& Member);
+    PROJECTA_API bool MeetsConditions(const FEncounter& Encounter, const TArray<FRunPartyMember>& Party);
+    // Uses already spent, counted for the whole party when the encounter targets the party. Visit zero counts the whole Run.
+    // 이미 쓴 횟수이며 파티가 대상이면 파티 전체로 셉니다. 방문 번호가 0이면 Run 전체를 셉니다.
     PROJECTA_API int32 GetUses(const FRunTownEncounterState& State, const FEncounter& Encounter, const FGuid& CharacterId, int32 Visit);
+    PROJECTA_API bool IsClosedByGroup(const FRunTownEncounterState& State, const FEncounter& Encounter, const FGuid& CharacterId, int32 Visit);
+    PROJECTA_API int32 GetRemaining(const FRunTownEncounterState& State, const FEncounter& Encounter, const FGuid& CharacterId, int32 Visit);
+    PROJECTA_API FRunTownEncounterView MakeView(const FRunTownEncounterState& State, const FEncounter& Encounter, const FGuid& CharacterId, int32 Visit);
     // Display-only estimate of the stats after an option; the server resolves the committed values.
     // 선택지를 고른 뒤의 능력치를 화면에 표시하는 계산이며 실제 값은 서버가 확정합니다.
     PROJECTA_API FStats Preview(const FRunPartyMember& Member, const FOption& Option, const FStats& Current);
