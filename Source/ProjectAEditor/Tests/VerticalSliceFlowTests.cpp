@@ -1923,8 +1923,10 @@ bool FVerticalSliceSavedSkillLoadoutTest::RunTest(const FString& Parameters)
         ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/User_JeHoon/LEVEL/Core/MainMenu")));
         FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<ProjectAVerticalSliceTests::FPlaySavedSkillLoadout>(this, Skills, Index));
         ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
+        // A resumable save hides New Game, so every session starts from an empty slot.
+        // 이어갈 저장이 있으면 새 게임이 숨겨지므로 매번 빈 슬롯에서 시작합니다.
+        FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<ProjectAVerticalSliceTests::FCleanupSkillLoadoutSave>(this, Slot));
     }
-    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<ProjectAVerticalSliceTests::FCleanupSkillLoadoutSave>(this, Slot));
     return true;
 }
 

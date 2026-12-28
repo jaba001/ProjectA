@@ -420,7 +420,8 @@ public:
         UMainMenuScreenWidget* Menu = Cast<UMainMenuScreenWidget>(Screens[0]);
         UButton* Surrender = Cast<UButton>(Menu->GetWidgetFromName(TEXT("Button_Surrender")));
         UButton* Continue = Cast<UButton>(Menu->GetWidgetFromName(TEXT("Button_Continue")));
-        if (!Surrender || !Continue) return false;
+        UButton* NewGame = Cast<UButton>(Menu->GetWidgetFromName(TEXT("Button_NewGame")));
+        if (!Surrender || !Continue || !NewGame) return false;
         if (Stage == 0)
         {
             if (!Test->TestTrue(TEXT("Surrender UI uses a new isolated slot."), Slot.StartsWith(TEXT("ProjectA_Automation_Surrender_")) && !UGameplayStatics::DoesSaveGameExist(Slot, 0))) return true;
@@ -439,6 +440,7 @@ public:
             UGameplayStatics::LoadDataFromSlot(Before, Slot, 0);
             Menu->RefreshResumeActions();
             if (!Test->TestTrue(TEXT("Continue and surrender are initially available."), Continue->GetIsEnabled() && Surrender->GetIsEnabled())) return true;
+            if (!Test->TestTrue(TEXT("저장된 여정이 있으면 새 게임을 숨긴다"), !NewGame->IsVisible() && !NewGame->GetIsEnabled())) return true;
             Surrender->OnClicked.Broadcast();
             Stage = 1;
             return false;
@@ -476,6 +478,7 @@ public:
         Test->TestTrue(TEXT("A failed UI deletion preserves bytes and allows retry."), Before == After && Confirmation->IsActivated() && Confirm->GetIsEnabled());
         Confirm->OnClicked.Broadcast();
         Test->TestTrue(TEXT("Successful UI surrender closes confirmation and disables Continue."), !Confirmation->IsActivated() && !Continue->GetIsEnabled() && !Surrender->GetIsEnabled() && !UGameplayStatics::DoesSaveGameExist(Slot, 0));
+        Test->TestTrue(TEXT("항복하면 새 게임을 다시 표시한다"), NewGame->GetVisibility() == ESlateVisibility::Visible && NewGame->GetIsEnabled());
         return true;
     }
 private:

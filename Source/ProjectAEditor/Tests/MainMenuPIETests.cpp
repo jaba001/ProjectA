@@ -264,7 +264,7 @@ namespace MainMenuPIE
             const UTextBlock* Original = Designer ? Cast<UTextBlock>(Designer->WidgetTree->FindWidget(TEXT("Text_Title"))) : nullptr;
             if (!Test->TestTrue(TEXT("The designer has a title."), Original && !Original->GetText().IsEmpty())) return false;
             if (!Test->TestEqual(TEXT("The title keeps its authored spelling."), Title->GetText().ToString(), Original->GetText().ToString())) return false;
-            for (const TCHAR* Name : {TEXT("Button_NewGame"), TEXT("Button_Encyclopedia"), TEXT("Button_Options"), TEXT("Button_Quit")})
+            for (const TCHAR* Name : {TEXT("Button_Encyclopedia"), TEXT("Button_Options"), TEXT("Button_Quit")})
             {
                 UButton* Button = GetButton(Menu, Name);
                 if (!Test->TestTrue(Name, RunEncounterPIE::IsWidgetVisible(Button) && Button->GetIsEnabled())) return false;
@@ -275,7 +275,15 @@ namespace MainMenuPIE
             if (!Test->TestEqual(TEXT("Continue is visible only with a checkpoint."), RunEncounterPIE::IsWidgetVisible(Resume), bSaved)) return false;
             if (!Test->TestEqual(TEXT("Surrender is visible only with a checkpoint."), RunEncounterPIE::IsWidgetVisible(Surrender), bSaved)) return false;
             if (!Test->TestEqual(TEXT("The status strip is absent on a clean first launch."), RunEncounterPIE::IsWidgetVisible(Menu->GetWidgetFromName(TEXT("SaveStatus"))), bSaved)) return false;
-            UButton* Primary = bSaved ? Resume : GetButton(Menu, TEXT("Button_NewGame"));
+            UButton* NewGame = GetButton(Menu, TEXT("Button_NewGame"));
+            if (!Test->TestTrue(TEXT("이어갈 저장이 없을 때만 새 게임을 시작할 수 있다"), NewGame && RunEncounterPIE::IsWidgetVisible(NewGame) != bSaved && NewGame->GetIsEnabled() != bSaved)) return false;
+            if (bSaved)
+            {
+                const UCommonActivatableWidgetStack* Flow = Cast<UCommonActivatableWidgetStack>(CastChecked<AMainMenuPlayerController>(Menu->GetOwningPlayer())->GetMainMenuRootWidget()->GetWidgetFromName(TEXT("MenuStack")));
+                Menu->RequestNewGame();
+                if (!Test->TestTrue(TEXT("이어갈 저장이 있으면 새 게임 요청을 거절한다"), Flow && !Flow->GetActiveWidget())) return false;
+            }
+            UButton* Primary = bSaved ? Resume : NewGame;
             if (!Test->TestTrue(TEXT("The default action follows checkpoint availability."), Menu->GetDesiredFocusTarget() == Primary)) return false;
             return CheckMarkers(Menu, bSaved ? TEXT("Continue") : TEXT("NewGame"));
         }

@@ -219,6 +219,10 @@ void UMainMenuScreenWidget::RefreshSavedActions()
     const bool bCanContinue = Run && Run->CanContinueStandaloneSavedRun(Error);
     Button_Continue->SetIsEnabled(bCanContinue);
     Button_Continue->SetVisibility(bCanContinue ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    // A resumable run must be continued or surrendered first. An unreadable or finished save never blocks a new game.
+    // 이어갈 수 있는 여정은 먼저 이어하거나 항복해야 하며, 읽을 수 없거나 종료된 저장은 새 게임을 막지 않습니다.
+    Button_NewGame->SetIsEnabled(!bCanContinue);
+    Button_NewGame->SetVisibility(bCanContinue ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 
     FString Token;
     FText SurrenderError;
@@ -232,7 +236,7 @@ void UMainMenuScreenWidget::RefreshSavedActions()
     // A first launch has no status strip. Keep the actual refusal reason for an incompatible or unreadable save.
     // 첫 실행에는 안내 띠를 숨기고, 호환되지 않거나 읽을 수 없는 저장은 실제 거부 사유를 표시합니다.
     FText Status;
-    if (bCanContinue) Status = FText::FromString(TEXT("새 게임을 시작하면 기존 저장을 교체합니다."));
+    if (bCanContinue) Status = FText::FromString(TEXT("새 게임은 진행 중인 여정을 항복한 뒤 시작할 수 있습니다."));
     else if (Run && Run->HasCheckpointFile()) Status = Error;
     const FText& DevelopmentStatus = GetGameInstance()->GetSubsystem<UDevelopmentCoopSubsystem>()->GetStatus();
     ShowSaveStatus(DevelopmentStatus.IsEmpty() ? Status : DevelopmentStatus);
@@ -398,6 +402,17 @@ void UMainMenuScreenWidget::RequestNewGame()
     if (!MainMenuPlayerController)
     {
         UE_LOG(LogProjectA, Warning, TEXT("RequestNewGame failed because owning player is not AMainMenuPlayerController."));
+        return;
+    }
+
+    // Check the save again because it can change after the buttons were refreshed.
+    // 버튼을 갱신한 뒤 저장이 바뀔 수 있으므로 다시 확인합니다.
+    const URunStateSubsystem* Run = GetGameInstance()->GetSubsystem<URunStateSubsystem>();
+    FText Error;
+    if (Run && Run->CanContinueStandaloneSavedRun(Error))
+    {
+        RefreshSavedActions();
+        RequestRefreshFocus();
         return;
     }
 
