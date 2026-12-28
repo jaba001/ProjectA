@@ -5,7 +5,9 @@ import TownArchitecture as kit
 from TownArchitecture import block, face, rod
 
 
-SHOPS = (("WEAPONS", "amber"), ("HELMETS", "circuit"), ("JEWELS", "optic"), ("ARMOR", "circuit"), ("POTIONS", "circuit"), ("GLOVES", "optic"), ("BOOTS", "amber"), ("INN", "amber"))
+# The gap follows the shared shop slots: slot 4 has no shop.
+# 번호는 공통 상점 슬롯을 따르며 상점이 없는 4번은 비운다.
+SHOPS = (("WEAPONS", "amber"), ("HELMETS", "circuit"), ("JEWELS", "optic"), ("ARMOR", "circuit"), None, ("GLOVES", "optic"), ("BOOTS", "amber"), ("INN", "amber"))
 
 
 # Stroke coordinates run from 0 to 100 inside the face of each letter. Flat corners leave room for the bent tubes.
@@ -183,9 +185,10 @@ def generate():
         "signMatte": ("080f21", 0.04, 0.76), "signGlass": ("080f21", 0.16, 0.24), "signSteel": ("26314a", 0.61, 0.39), "signEdge": ("657d9b", 0.68, 0.3),
         "amberCore": ("ffdaa0", 0, 0.18, 1), "circuitCore": ("b6ffff", 0, 0.18, 1), "opticCore": ("ffb0df", 0, 0.18, 1),
     })
-    for index, (text, color) in enumerate(SHOPS):
-        lightbox(text, color)
-        yield kit.save("ArcadeSign" + str(index))
+    for index, shop in enumerate(SHOPS):
+        if shop:
+            lightbox(*shop)
+            yield kit.save("ArcadeSign" + str(index))
     marquee()
     yield kit.save("ArcadeMarquee")
     bull_emblem()

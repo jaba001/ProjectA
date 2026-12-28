@@ -46,8 +46,6 @@ def shop(district, slot, style, fabric):
     sign = Piece("Sign" + L.SLOT_NAMES[slot], 66, height=32, scale=(0.86, 0.86, 0.86))
     if slot == 0:
         return (Piece("Smithy"), Piece("SmithyPorch"), sign), (359, 325, 363)
-    if slot == 4:
-        return (Piece("Alchemist"), Piece("ApothecaryPorch"), sign), (369, 311, 349)
     if district.key == "Cat":
         style = {1: "Vault", 2: "Dome", 3: "Bastion"}.get(slot, style)
     mesh = require(unreal.load_asset(KIT + style), style)
@@ -67,8 +65,6 @@ def shop(district, slot, style, fabric):
 def shop_light(slot):
     if slot == 0:
         return 321, -59, 143, (255, 89, 24)
-    if slot == 4:
-        return 319, -131, 187, (73, 248, 226)
     return None
 
 

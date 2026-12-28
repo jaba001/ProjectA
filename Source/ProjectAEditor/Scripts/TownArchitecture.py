@@ -599,10 +599,6 @@ def merchant_sign(slot, color):
     elif slot == "Armor":
         stroke([(-25, 20), (0, 27), (25, 20), (21, -11), (0, -29), (-21, -11), (-25, 20)])
         stroke([(0, 22), (0, -23)], 5, "gold")
-    elif slot == "Potion":
-        stroke([(-12, 27), (12, 27)])
-        stroke([(-8, 26), (-8, 9), (-22, -5), (-17, -23), (17, -23), (22, -5), (8, 9), (8, 26)], 3)
-        stroke([(-11, -10), (11, -10)], 6, "aether")
     elif slot == "Gloves":
         stroke([(-13, -28), (-13, -14), (-25, 3), (-21, 8), (-11, 2), (-11, 19)], 4)
         for y, h in [(-1, 28), (9, 23), (19, 15)]:
@@ -665,7 +661,7 @@ def generate():
     models.append(save("Counter"))
     inn_sign()
     models.append(save("SignInn"))
-    for slot, color in [("Weapon", "wine"), ("Helmet", "indigo"), ("Accessory", "sea"), ("Armor", "copper"), ("Potion", "moss"), ("Gloves", "ruby"), ("Boots", "indigo")]:
+    for slot, color in [("Weapon", "wine"), ("Helmet", "indigo"), ("Accessory", "sea"), ("Armor", "copper"), ("Gloves", "ruby"), ("Boots", "indigo")]:
         merchant_sign(slot, color)
         models.append(save("Sign" + slot))
     return models

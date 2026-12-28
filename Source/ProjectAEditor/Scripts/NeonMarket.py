@@ -67,7 +67,7 @@ def facade(d, slot, location, folder):
         add(MODULE + "MFloor02-700x350-1", 359, 0, -6, (1.42, 0.91, 1))
     # The white composites are open toward the street. The rear screen is also the backdrop for the portrait camera.
     # 흰 복합재 모듈 입구를 길 쪽으로 두고 안쪽 디스플레이를 상인 대화 배경으로 쓴다.
-    if slot in (1, 4, 7):
+    if slot in (1, 7):
         add(PREFAB + "Block_Balcon", front - 188, 0, -11, (0.98, 1.14, 1.02))
     else:
         corners = ("Block_A_R", "Block_A_L") if slot in (2, 6) else ("Block_C_01_R", "Block_C_01_L")
@@ -87,7 +87,7 @@ def facade(d, slot, location, folder):
     # 창구 양옆의 단말기와 돌출 간판이 브래킷에 걸리도록 고정한다.
     for s in (-1, 1):
         add(BEAM, front + 36, s * 145 + sign_side, 322, (0.24, 1, 0.87))
-        if slot in (2, 4, 6, 7) and s == -1:
+        if slot in (2, 6, 7) and s == -1:
             pod("10", front - 15, -166, -8, 0.88)
             continue
         add(MODULE + "MPillar02_1", front - 22, s * 174, -8, (0.57, 0.96, 0.39))
@@ -120,11 +120,6 @@ def facade(d, slot, location, folder):
             add(ROOF + "AC01", -17, i * 135, top, 1.12, 90)
         add(ROOF + "Antenna02", -71, 263, top, 0.71)
         add(LAB + "ControlPanel01", 323, 276, -9, 1.13, -20)
-    elif slot == 4:
-        for i in (-1, 1):
-            pod("02_1", -36, i * 149, top, 1.03, -i * 21)
-        glow(78, -48, 560, 166, 490)
-        pod("05", 221, -302, -8, 0.93, 24)
     elif slot == 5:
         for i in (-1, 0, 1):
             add(ROOF + "Vent02", 18, i * 180, top, 1.83)
@@ -139,7 +134,7 @@ def facade(d, slot, location, folder):
         add(LAB + "ControlPanel01", 231, -157, -5, 0.93, 14)
         glow(-56, 0, 523, 90, 380, PINK)
     add("ArcadeSign" + str(slot), front + 74, sign_side, 289, 1.8)
-    if slot in (0, 1, 3, 4, 5, 6):
+    if slot in (0, 1, 3, 5, 6):
         for i in range(3):
             add(LAB + "LabBarrels01_" + str(i + 1), 277 + (i % 2) * 64, (1 if slot % 2 == 0 else -1) * (237 + i * 45), -8, 0.89 + 0.13 * i)
     return parts
