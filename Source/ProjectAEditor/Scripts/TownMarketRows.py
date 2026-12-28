@@ -19,8 +19,8 @@ def layout(key):
     if key == "WorldTree":
         return [(1240, -992, 175), (1395, -2140, 166), (-581, -2012, 170), (-744, -1015, 184), (-667, 1030, 180), (1303, 2130, 195), (-674, 2060, 193)], (1141, 1000)
     back, front, inner, outer = ROWS.get(key, (1230, -700, 1020, 2000))
-    # Keep the original slot order. The inn mirrors the weapon shop in the rear row, and the closed lot sits below it in the front row.
-    # 기존 슬롯 순서를 유지한다. 여관은 뒷줄 무기 상점과 대칭인 자리에, 닫힌 터는 그 앞줄에 둔다.
+    # Keep the original slot order. The inn mirrors the weapon shop in the rear row, and the guild stands below it in the front row.
+    # 기존 슬롯 순서를 유지한다. 여관은 뒷줄 무기 상점과 대칭인 자리에, 용병 길드는 그 앞줄에 둔다.
     stalls = [(back, -inner, 180), (back, -outer, 180), (front, -outer, 180), (front, -inner, 180), (front, inner, 180), (back, outer, 180), (front, outer, 180)]
     return stalls, (back - fronts.SHOP_ORIGIN, inner)
 

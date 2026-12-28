@@ -58,7 +58,7 @@ def shop(district, slot, style, fabric):
     top = height * (bounds.max.z - bounds.min.z)
     # The front row needs a deeper click box to reach the near edge of the counter.
     # 앞줄 상점은 진열대 앞끝까지 클릭할 수 있도록 선택 영역을 늘린다.
-    depth = COUNTER_OFFSET + 54 - SHOP_ORIGIN if slot in (1, 5, 6) else 342
+    depth = COUNTER_OFFSET + 54 - SHOP_ORIGIN if slot in (1, 4, 5, 6) else 342
     return (body, awning, sign), (depth, 293, round(max(530, top + 77) / 2))
 
 
@@ -199,8 +199,7 @@ def update(district, apply):
             continue
         if actor.get_editor_property("inn"):
             edited = update_inn(district.t, actor, actors, apply)
-        elif (actor.get_editor_property("departure") or actor.get_editor_property("quest_giver")
-                or actor.get_editor_property("village_chief") or actor.get_editor_property("encounter_site")):
+        elif any(actor.get_editor_property(role) for role in ("departure", "village_chief", "encounter_site")):
             continue
         else:
             edited = update_shop(district, actor, actors, apply)

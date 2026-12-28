@@ -5,6 +5,10 @@ from TownThemeLib import ACTORS, require, vec
 
 CATS = {"tabby": "Rd", "blackCat": "Bk", "silverCat": "Gr", "tuxedo": "BkWh"}
 TURTLES = {"reef": "Gn", "lagoon": "Bl", "coral": "Rd", "sunrise": "Ye"}
+# The encounter host stands out in the plaza, so the figure is enlarged to read from the overview.
+# 인카운터 담당자는 광장 한가운데 서므로 전경에서도 보이도록 크게 세운다.
+HOST_INDEX = L.GUILD_SLOT + 1
+HOST_SCALE = 1.33
 CLOAKS = {"sand": 1, "jade": 2, "raven": 3, "night": 4}
 
 
@@ -151,20 +155,13 @@ def perch(person, position, facing, index):
     return seat
 
 
-def focus_quest(building, town):
-    camera = building.get_component_by_class(unreal.CameraComponent)
-    eye = vec(568, 0, 210)
-    target = vec(0, 0, 101 if town.key in ("Cat", "TurtleShell") else 144)
-    camera.set_editor_property("field_of_view", 64 if town.key in ("Giant", "OrcTribe", "Moonlight", "Spider", "DragonBones") else 60)
-    camera.set_relative_location(eye, False, False)
-    camera.set_relative_rotation(L.look_rotation(eye, target), False, False)
-    # The hover light switches off when entering the quest view. Keep a soft key within the plaza.
-    # 퀘스트 화면에 들어가면 호버 조명이 꺼지므로 광장 안쪽에 부드러운 인물 조명을 둔다.
-    if town.key != "Cat":
-        point = building.get_actor_transform().transform_location(vec(202, 82, 277))
-        tint = (208, 224, 255) if town.key in ("Moonlight", "Spider", "Glacier", "Crystal", "SkyIsland") else (255, 222, 179)
-        key_light = town.light(*point.to_tuple(), tint, 24, 370, "Quest")
-        key_light.set_actor_label(town.key + "_QuestNpc_KeyLight")
+def light_host(building, town):
+    # The hover light switches off when entering the encounter view. Keep a soft key within the plaza.
+    # 인카운터 화면에 들어가면 호버 조명이 꺼지므로 광장 안쪽에 부드러운 인물 조명을 둔다.
+    point = building.get_actor_transform().transform_location(vec(202, 82, 277))
+    tint = (208, 224, 255) if town.key in ("Moonlight", "Spider", "SkyIsland") else (255, 222, 179)
+    key_light = town.light(*point.to_tuple(), tint, 24, 370, "Services/Encounter")
+    key_light.set_actor_label(building.get_actor_label() + "_KeyLight")
 
 
 def turtle_shell(person, color, animation, start, rate):
@@ -230,18 +227,16 @@ def dress(person, key, index):
     if body in CATS:
         color = L.CREATURE_DIR + "/Materials/Instances/Cat/MI_Cat_" + CATS[body]
         component.set_material(0, require(unreal.load_asset(color), color))
-        scale = 0.83 if index else 0.97
-        if index:
-            facing = unreal.Rotator(0, 0, person.get_actor_rotation().yaw + 90)
-            parts.append(perch(person, person.get_actor_location(), facing, index))
+        scale = 0.83
+        facing = unreal.Rotator(0, 0, person.get_actor_rotation().yaw + 90)
+        parts.append(perch(person, person.get_actor_location(), facing, index))
     if body in TURTLES:
-        scale = 0.79 if index else 1.26
-        if index:
-            facing = unreal.Rotator(0, 0, person.get_actor_rotation().yaw + 90)
-            parts.append(perch(person, person.get_actor_location(), facing, index))
+        scale = 0.79
+        facing = unreal.Rotator(0, 0, person.get_actor_rotation().yaw + 90)
+        parts.append(perch(person, person.get_actor_location(), facing, index))
         parts.append(turtle_shell(person, TURTLES[body], animation, start, rate))
-    if index == 0:
-        scale *= 1.33
+    if index == HOST_INDEX:
+        scale *= HOST_SCALE
     person.set_actor_scale3d(vec(scale, scale, scale))
     return parts
 
@@ -253,10 +248,11 @@ def facing_offset(body):
 
 
 def spawn(town, index, x, y, facing):
-    slot = index - 1
+    host = index == HOST_INDEX
+    slot = index - 1 if index else L.GUILD_SLOT
     label = town.key + (f"_Slot{slot}_Keeper" if index else "_QuestNpc")
-    group = "Shops/" + L.SLOT_NAMES[slot] if index else "Quest"
-    location = vec(x, y, -9 if index else 0)
+    group = "Services/Encounter" if host else "Shops/" + L.SLOT_NAMES[slot]
+    location = vec(x, y, 0 if host else -9)
     person = ACTORS.spawn_actor_from_class(unreal.SkeletalMeshActor, location, unreal.Rotator(0, 0, facing - 90 + facing_offset(resident(town.key, index))))
     person.set_actor_label(label)
     person.set_folder_path(L.GENERATED + "/" + group)

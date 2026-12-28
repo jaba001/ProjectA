@@ -77,18 +77,17 @@ for index in (3, 4, 5):
     for variant in (1, 2):
         NPC["primitive%d_%d" % (index, variant)] = "/Game/Primitive_Characters_Pack/Mesh/Primitive_0%d/Mesh_UE4/Full/SK_Primitive_0%d_Full_0%d" % (index, index, variant)
 
-# Shop slot order shared by every town (TOWNS.csv columns): weapon, helmet, accessory, armor, potion, gloves, boots.
-# 모든 마을이 공유하는 상점 슬롯 순서(TOWNS.csv 열)입니다: 무기·투구·액세서리·갑옷·물약·장갑·신발.
-SLOT_NAMES = ("Weapon", "Helmet", "Accessory", "Armor", "Potion", "Gloves", "Boots")
-# Potions are gone, so their slot has no shop. A town with encounters stands its host on that lot instead.
-# 물약이 없어 그 슬롯에는 상점을 짓지 않는다. 인카운터가 있는 마을은 그 터에 담당자를 세운다.
-CLOSED_SLOT = 4
-SHOP_SLOTS = tuple(slot for slot in range(7) if slot != CLOSED_SLOT)
+# Shop slot order shared by every town (TOWNS.csv columns): weapon, helmet, accessory, armor, guild, gloves, boots.
+# 모든 마을이 공유하는 상점 슬롯 순서(TOWNS.csv 열)입니다: 무기·투구·액세서리·갑옷·길드·장갑·신발.
+SLOT_NAMES = ("Weapon", "Helmet", "Accessory", "Armor", "Guild", "Gloves", "Boots")
+# This slot sells nothing. Its lot holds the mercenary guild, where the quest giver works.
+# 이 슬롯은 상품을 팔지 않는다. 그 터에는 퀘스트 담당자가 일하는 용병 길드를 짓는다.
+GUILD_SLOT = 4
+SHOP_SLOTS = tuple(slot for slot in range(7) if slot != GUILD_SLOT)
 
 WEAPONS = "/Game/Weapon_Pack/Mesh"
 ROG = "/Game/ROG_Modular_Armor"
 ROG_ACC = ROG + "/Accessories_Robes/UE4_Mannequin"
-POTION = "/Game/PurePoly/FreeLowPolyFantasyRPGWeapons/Meshes/SM_PP_Theme_06_Potion_002_PP_Theme_06_Potion_002"
 HELM = ROG + "/Armor_Cloth/UE4_Mannequin/Helms/SkeletalMeshes/Base/SK_Helm0_Hunt_T4_dub"
 BOOTS = ROG + "/Armor_Cloth/UE4_Mannequin/Boots/SkeletalMeshes/Base/SK_Boots2_Light_T7_1_dub"
 
@@ -105,7 +104,7 @@ GOODS = {
         ("side", WEAPONS + "/Weapons/Weapons_Kit/SM_Shield", 110.0), ("table", ROG_ACC + "/Shoulders/Meshes/SM_Shoulders_Heavy_T3", 97.0),
         ("table", ROG_ACC + "/Shoulders/Meshes/SM_Shoulders_Barb_T4", 97.0),
     ],
-    4: [("side", "/Game/Dungeon_Modular_V1/Meshes/SM_Cauldron_01", 140.0), ("table", POTION, 45.0), ("table", DUNGEON + "/small_deco/SM_PROP_bottle_dungeon_03", 30.0), ("table", DUNGEON + "/small_deco/SM_PROP_bottle_dungeon_07", 30.0), ("table", DUNGEON + "/small_deco/SM_PROP_bottle_dungeon_12", 30.0)],
+    4: [("side", DUNGEON + "/furniture/SM_PROP_readingstand_dungeon", 150.0), ("side", WEAPONS + "/Weapons/Weapons_Kit/SM_Shield", 110.0), ("table", DUNGEON + "/small_deco/SM_PROP_scroll_dungeon_02", 60.0), ("table", DUNGEON + "/small_deco/SM_PROP_bookpile_dungeon_01", 50.0), ("table", DUNGEON + "/small_deco/SM_PROP_scroll_dungeon_04", 60.0), ("table", DUNGEON + "/light/SM_PROP_candle_dungeon_05", 30.0)],
     5: [
         ("table", ROG_ACC + "/Gloves/Meshes/SM_Gloves1_Heavy_T3", 112.0), ("table", ROG_ACC + "/Gloves/Meshes/SM_Gloves1_Medium_T2", 112.0),
         ("side", DUNGEON + "/container/SM_PROP_crate_dungeon_01", 110.0),
@@ -608,22 +607,6 @@ class Town:
         self.shops[slot] = {"building": building, "actors": list(actors) + ([keeper_actor] if keeper_actor else []), "keeper": keeper_actor}
         return building
 
-    def quest(self, x, y, facing, keeper="knight", props=True, npc=None, costume=()):
-        radians = math.radians(facing)
-        behind = (x - math.cos(radians) * 140.0, y - math.sin(radians) * 140.0)
-        extras = []
-        if props:
-            extras.append(self.mesh(DUNGEON + "/furniture/SM_PROP_readingstand_dungeon", behind[0], behind[1], yaw=facing + 90.0, height=150.0, folder="Quest"))
-            extras.append(self.mesh(DUNGEON + "/fabrics/SM_PROP_flag_dungeon_01", behind[0] - math.sin(radians) * 150.0, behind[1] + math.cos(radians) * 150.0, yaw=facing + 90.0, height=320.0, folder="Quest"))
-        if npc is None:
-            npc = self.npc(keeper, x, y, facing, 1.4, folder="Quest", label=self.key + "_QuestNpc")
-        building = self._building(self.key + "_QuestGiver", x, y, facing, (230.0, 230.0, 260.0), 260.0, (700.0, 0.0, 300.0))
-        building.set_editor_property("quest_giver", True)
-        building.set_editor_property("departure", False)
-        self.quest_actors = [npc] + extras
-        self.quest_highlights = [npc, *costume]
-        return building
-
     def exit(self, x, y, facing, half_extent=(450.0, 450.0, 300.0), actors=None):
         building = self._building(self.key + "_Exit", x, y, facing, half_extent, half_extent[2], (1300.0, 0.0, 700.0))
         building.set_editor_property("departure", True)
@@ -652,10 +635,6 @@ class Town:
             building = entry["building"]
             building.set_editor_property("highlight_actors", [actor for actor in entry["actors"] if actor and not is_foliage(actor)])
             self._focus_light(building)
-        quest = self.existing(self.key + "_QuestGiver")
-        if quest:
-            quest.set_editor_property("highlight_actors", getattr(self, "quest_highlights", []))
-            self._focus_light(quest)
         exit_actor = self.existing(self.key + "_Exit")
         if exit_actor:
             exit_actor.set_editor_property("highlight_actors", [actor for actor in getattr(self, "exit_actors", []) if not is_foliage(actor)])

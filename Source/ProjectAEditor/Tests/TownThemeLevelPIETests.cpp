@@ -214,8 +214,8 @@ private:
         int32 Inns = 0;
         int32 Chiefs = 0;
         int32 Sites = 0;
-        // The closed slot has no building. A town with encounters stands its host on that lot.
-        // 닫힌 슬롯에는 건물이 없으며 인카운터가 있는 마을은 그 터에 담당자를 둡니다.
+        // The closed slot's lot holds the mercenary guild, which counts as the quest giver. A town with encounters stands its host in the plaza.
+        // 닫힌 슬롯의 터에는 퀘스트를 맡기는 용병 길드가 있으며 인카운터가 있는 마을은 광장에 담당자를 둡니다.
         constexpr int32 ExpectedShops = RunTownLayout::SlotCount - 1;
         const int32 ExpectedSites = RunTownEncounters::FindInTown(Theme.TownTag).IsEmpty() ? 0 : 1;
         const int32 ExpectedChiefs = Theme.TownTag == RunTownLayout::GetBasicTownTag() ? 1 : 0;

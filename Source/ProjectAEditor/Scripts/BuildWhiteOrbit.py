@@ -121,15 +121,10 @@ class Station:
                 self.t.mesh(BLOCK + "Balcon", *self.t.offset(x, y, turn + side, 226 * scale, 0), yaw=turn + side, scale=scale, z=top - 356 * scale * (floor + 1), folder="Skyline", center=True)
 
     def encounter_spot(self):
-        x, y, _, _ = LOTS[L.CLOSED_SLOT]
-        return (*self.t.offset(x, y, AXIS, KEEPER_OFFSET, 0), AXIS)
+        return (-589, 0, 171)
 
     def host_encounter(self):
-        x, y, _, _ = LOTS[L.CLOSED_SLOT]
-        folder = "Services/Encounter"
-        self.part("Dock", *self.t.offset(x, y, AXIS, 85, 0), FLOOR - 29, AXIS, folder=folder)
-        services.host_encounter(self)
-        self.shop_lights(x, y, folder)
+        services.host_encounter(self, -20)
 
     def shop_lights(self, x, y, folder):
         self.t.light(*self.t.offset(x, y, AXIS, 560, 95), 231, (255, 226, 196), 14, 435, folder)
@@ -139,8 +134,10 @@ class Station:
         x, y, suite, pod = lot
         yaw = 180
         inn = slot == 7
+        guild = slot == L.GUILD_SLOT
+        index = 0 if guild else slot + 1
         role = "Inn" if inn else L.SLOT_NAMES[slot]
-        label = KEY + "_Inn" if inn else f"{KEY}_Slot{slot}_{role}Shop"
+        label = KEY + "_Inn" if inn else KEY + "_QuestGiver" if guild else f"{KEY}_Slot{slot}_{role}Shop"
         folder = "Services/Inn" if inn else "Shops/" + role
 
         def at(forward, side=0):
@@ -170,13 +167,13 @@ class Station:
             else:
                 parts.append(self.t.mesh(LAB + "LabHoloProjector01_Base", *at(-53, -160), yaw=yaw, scale=1.55, z=480, folder=folder))
         parts.append(self.t.mesh(LAB + "ControlPanel01", *at(414, 297 if slot == 3 else -297), yaw=yaw + 168, scale=1.1, z=FLOOR, folder=folder))
-        body = residents.resident(KEY, slot + 1)
+        body = residents.resident(KEY, index)
         if inn:
             person = self.t.skeletal(residents.source(body)[0], *at(397), yaw, z=FLOOR, folder=folder, label=label + "_Npc")
             costume = residents.dress(person, KEY, 8)
             parts.append(self.t.mesh(FURNITURE + "Table", *at(516), yaw=yaw, z=FLOOR, folder=folder, center=True))
         else:
-            person, costume = residents.spawn(self.t, slot + 1, *at(KEEPER_OFFSET), yaw)
+            person, costume = residents.spawn(self.t, index, *at(KEEPER_OFFSET), yaw)
             parts.extend(self.t.stall(slot, *at(516), yaw, counter=KIT + "Counter", counter_size=259, cloth=None, banner=None, z=FLOOR, goods_scale=0.81, side_props=False))
         parts.extend([person, *costume])
         self.shop_lights(x, y, folder)
@@ -185,6 +182,7 @@ class Station:
         height = 458 if suite else 290
         building = self.t._building(label, *at(108), yaw, (461, 492, height), height + FLOOR)
         building.set_editor_property("inn", inn)
+        building.set_editor_property("quest_giver", guild)
         if not inn:
             building.set_editor_property("slot_index", slot)
             self.t.shops[slot] = {"building": building, "actors": parts, "keeper": person}
@@ -218,13 +216,7 @@ class Station:
             self.part("Dock", -1790, s * 2220, -43, scale=0.8, folder="Transit/Shuttles")
             self.t.skeletal(HOVER, -1780, s * 2220, -90 * s + 19, 0.86, z=31, folder="Transit/Shuttles")
         self.t.skeletal("/Game/SciFi_Dog/Mesh/SK_SciFi_Dog_Skin1", -776, 197, 204, 2.08, "/Game/SciFi_Dog/Animations/Anim_SciFi_Dog_Idle1", z=-20, folder="Quest")
-        point = (-589, 0, 171)
-        person, costume = residents.spawn(self.t, 0, *point)
-        person.set_actor_location(vec(*point[:2], -20), False, False)
-        quest = self.t.quest(*point, npc=person, costume=costume, props=False)
-        residents.focus_quest(quest, self.t)
-        terminal = self.t.mesh(LAB + "ControlPanel01", -618, -231, yaw=10, scale=1.21, z=-20, folder="Quest")
-        self.t.quest_highlights.append(terminal)
+        self.t.mesh(LAB + "ControlPanel01", -618, -231, yaw=10, scale=1.21, z=-20, folder="Quest")
 
     def bake(self, overwrite=False, replace_meshes=False):
         if ASSETS.does_asset_exist(self.t.level) and not overwrite:
@@ -241,8 +233,7 @@ class Station:
         self.deck()
         self.district()
         for slot, lot in enumerate(LOTS):
-            if slot != L.CLOSED_SLOT:
-                self.shop(slot, lot)
+            self.shop(slot, lot)
         if services.hosts_encounter(TAG):
             self.host_encounter()
         # Let the visit controller select the overview after streaming.

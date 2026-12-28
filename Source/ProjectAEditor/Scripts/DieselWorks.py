@@ -42,7 +42,7 @@ SHOP_LIGHTS = ((548, 62, 196, 40, 412, (255, 204, 150)), (300, -150, 236, 26, 46
 RAIL = 1560
 LAYOUT = ([(-420, -1850, 146), (680, -2380, 150), (2860, -2050, 168), (3000, -800, 177), (-242, 1300, 180), (2880, 1720, 192), (220, 2380, 214)], (2882, 472))
 EXIT = (RAIL + 40, 2850, 200)
-QUEST = (-120, -480, 184)
+HOST = (-120, -480, 184)
 
 # Each building gives its front axis, footprint depth and width, height and scale. All are centred on their own pivot.
 # 건물마다 정면 축과 깊이, 너비, 높이, 배율을 적는다. 모두 피벗이 중심에 있다.

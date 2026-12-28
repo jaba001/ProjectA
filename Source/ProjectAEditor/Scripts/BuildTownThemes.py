@@ -36,9 +36,9 @@ SKIES = {
     "spring": (5.3, (255, 225, 202), (0.78, 0.55, 0.55), -51, 44),
     "neon": (2.8, (167, 179, 255), (0.10, 0.09, 0.24), -49, -46),
 }
-# The quest giver stands on the opposite side of the aisle here.
-# 퀘스트 담당자가 통로 반대편에 서는 마을이다.
-QUEST_OPPOSITE = {"WorldTree", "Abyss", "MageTower", "HotSpring", "Moonlight", "Spider", "CherryBlossom", "Caravan", "TreasureChest", "OrcTribe"}
+# The encounter host stands on the opposite side of the aisle here.
+# 인카운터 담당자가 통로 반대편에 서는 마을이다.
+HOST_OPPOSITE = {"MageTower", "Moonlight", "Spider", "CherryBlossom", "TreasureChest"}
 # Cloaked keepers get a face light in these towns.
 # 망토를 두른 상인의 얼굴에 조명을 더하는 마을이다.
 CLOAK_LIT = {"Clockwork", "TurtleShell", "WorldTree", "PopupBook", "ThiefAlley", "Abyss", "Capital", "Colosseum", "Circus", "Sanctuary", "MageTower", "Cyberpunk"}
@@ -164,7 +164,7 @@ class District:
         fabrics = districts.AWNINGS.get(self.key, AWNINGS)
         return style, fabrics[slot % len(fabrics)]
 
-    def shop_lights(self, slot, location):
+    def shop_lights(self, slot, location, body):
         x, y, yaw = location
 
         def offset(d, s):
@@ -177,21 +177,22 @@ class District:
             self.light(*offset(548, 62), 216, 31, 412, (255, 228, 208))
         else:
             self.light(*offset(548, 62), 196, 37, 412)
-        if residents.ROSTERS[self.key][slot + 1] in residents.CLOAKS and self.key in CLOAK_LIT:
+        if body in residents.CLOAKS and self.key in CLOAK_LIT:
             self.light(*offset(523, -85), 143, 19, 265, (188, 202, 255))
 
     def encounter_spot(self):
-        x, y, yaw = self.stalls[L.CLOSED_SLOT]
-        return (*self.t.offset(x, y, yaw, KEEPER_OFFSET, 0), yaw)
+        return getattr(self.pack, "HOST", (-206, 376 if self.key in HOST_OPPOSITE else -376, 184))
 
     def host_encounter(self):
-        first = set(ACTORS.get_all_level_actors()) if L.CLOSED_SLOT in self.lifts else None
         services.host_encounter(self)
-        self.shop_lights(L.CLOSED_SLOT, self.stalls[L.CLOSED_SLOT])
-        self.raise_new(first, L.CLOSED_SLOT)
 
     def merchant(self, slot, location):
+        # The guild is built like a shop, but its keeper hands out quests.
+        # 길드는 상점과 같은 방식으로 짓고 담당자는 퀘스트를 맡긴다.
         x, y, yaw = location
+        guild = slot == L.GUILD_SLOT
+        index = 0 if guild else slot + 1
+        body = residents.resident(self.key, index)
         group = f"Shops/{L.SLOT_NAMES[slot]}"
         first = set(ACTORS.get_all_level_actors()) if slot in self.lifts else None
 
@@ -212,12 +213,12 @@ class District:
                 parts, half = fronts.shop(self, slot, *self.shop_style(slot))
                 actors = [part.place(self, location, group) for part in parts]
             actors.extend(self.t.stall(slot, *offset(fronts.COUNTER_OFFSET, 0), yaw, counter=counter, banner=None, cloth=None, counter_size=counter_size, z=-9, goods_scale=getattr(self.pack, "GOODS_SCALE", 0.9)))
-        person, costume = residents.spawn(self.t, slot + 1, *offset(KEEPER_OFFSET, 0), yaw)
+        person, costume = residents.spawn(self.t, index, *offset(KEEPER_OFFSET, 0), yaw)
         actors.extend([person, *costume])
-        self.shop_lights(slot, location)
+        self.shop_lights(slot, location, body)
         if slot == 3:
             self.light(*offset(603, -175), 194, 27, 361, (254, 211, 158))
-        label = f"{self.key}_Slot{slot}_{L.SLOT_NAMES[slot]}Shop"
+        label = self.key + "_QuestGiver" if guild else f"{self.key}_Slot{slot}_{L.SLOT_NAMES[slot]}Shop"
         if self.key != "Cyberpunk":
             for s in (-1, 1):
                 actors.append(self.place(self.rng.choice(self.pack.CRATES if self.pack else [BARREL, CRATE]), *offset(321, s * 314), yaw + 12, height=self.rng.randint(79, 131), z=-10, folder=group))
@@ -225,9 +226,9 @@ class District:
                 fronts.workshop_effects(self, slot, location, label, {}, True)
         building = self.t._building(label, *offset(SHOP_ORIGIN, 0), yaw, half, half[2] - 5)
         building.set_editor_property("slot_index", slot)
-        portraits.frame(building, person, residents.ROSTERS[self.key][slot + 1], True)
+        portraits.frame(building, person, body, True)
         building.set_editor_property("departure", False)
-        building.set_editor_property("quest_giver", False)
+        building.set_editor_property("quest_giver", guild)
         self.t.shops[slot] = {"building": building, "actors": actors, "keeper": person}
         self.raise_new(first, slot)
 
@@ -243,9 +244,7 @@ class District:
     def market(self):
         market.clear_storefronts(self.key, ACTORS.get_all_level_actors())
         for i, location in enumerate(self.stalls):
-            slot = (0, 3, 1, 5, 4, 2, 6)[i]
-            if slot != L.CLOSED_SLOT:
-                self.merchant(slot, location)
+            self.merchant((0, 3, 1, 5, 4, 2, 6)[i], location)
         gate = getattr(self.pack, "EXIT", (1775, 0, 180))
         first = set(ACTORS.get_all_level_actors()) if "exit" in self.lifts else None
         if self.pack:
@@ -256,10 +255,6 @@ class District:
             exit_actors = [self.place("GateStone", 1775, 0, 180, 1.05, -10, "Waygate")]
         self.t.exit(*gate, (215, 389, 418), exit_actors)
         self.raise_new(first, "exit")
-        position = getattr(self.pack, "QUEST", (-206, 376 if self.key in QUEST_OPPOSITE else -376, 184))
-        person, costume = residents.spawn(self.t, 0, *position)
-        quest = self.t.quest(*position, props=self.key != "Cyberpunk", npc=person, costume=costume)
-        residents.focus_quest(quest, self.t)
         if self.pack:
             self.t.overview(*self.pack.OVERVIEW)
         elif self.key in districts.DISTRICTS:

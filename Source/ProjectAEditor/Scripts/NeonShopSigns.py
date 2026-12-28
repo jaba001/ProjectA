@@ -5,9 +5,9 @@ import TownArchitecture as kit
 from TownArchitecture import block, face, rod
 
 
-# The gap follows the shared shop slots: slot 4 has no shop.
-# 번호는 공통 상점 슬롯을 따르며 상점이 없는 4번은 비운다.
-SHOPS = (("WEAPONS", "amber"), ("HELMETS", "circuit"), ("JEWELS", "optic"), ("ARMOR", "circuit"), None, ("GLOVES", "optic"), ("BOOTS", "amber"), ("INN", "amber"))
+# The order follows the shared town slots, then the inn.
+# 공통 마을 슬롯 순서를 따르고 마지막은 여관이다.
+SHOPS = (("WEAPONS", "amber"), ("HELMETS", "circuit"), ("JEWELS", "optic"), ("ARMOR", "circuit"), ("GUILD", "circuit"), ("GLOVES", "optic"), ("BOOTS", "amber"), ("INN", "amber"))
 
 
 # Stroke coordinates run from 0 to 100 inside the face of each letter. Flat corners leave room for the bent tubes.
@@ -16,6 +16,7 @@ GLYPHS = {
     "A": [[(0, 100), (0, 23), (28, 0), (72, 0), (100, 23), (100, 100)], [(0, 56), (100, 56)]],
     "B": [[(0, 0), (76, 0), (100, 12), (100, 38), (78, 50), (100, 62), (100, 88), (76, 100), (0, 100), (0, 0)], [(0, 50), (78, 50)]],
     "C": [[(100, 22), (100, 14), (78, 0), (22, 0), (0, 14), (0, 86), (22, 100), (78, 100), (100, 86), (100, 78)]],
+    "D": [[(0, 0), (70, 0), (100, 18), (100, 82), (70, 100), (0, 100), (0, 0)]],
     "E": [[(100, 0), (0, 0), (0, 100), (100, 100)], [(0, 49), (83, 49)]],
     "G": [[(100, 19), (100, 12), (77, 0), (23, 0), (0, 12), (0, 88), (23, 100), (77, 100), (100, 88), (100, 53), (48, 53)]],
     "H": [[(0, 0), (0, 100)], [(100, 0), (100, 100)], [(0, 50), (100, 50)]],
@@ -29,6 +30,7 @@ GLYPHS = {
     "R": [[(0, 100), (0, 0), (76, 0), (100, 12), (100, 40), (76, 52), (0, 52)], [(43, 52), (100, 100)]],
     "S": [[(100, 13), (78, 0), (22, 0), (0, 12), (0, 38), (22, 50), (78, 50), (100, 62), (100, 88), (78, 100), (22, 100), (0, 87)]],
     "T": [[(0, 0), (100, 0)], [(50, 0), (50, 100)]],
+    "U": [[(0, 0), (0, 86), (22, 100), (78, 100), (100, 86), (100, 0)]],
     "V": [[(0, 0), (0, 31), (42, 100), (58, 100), (100, 31), (100, 0)]],
     "W": [[(0, 0), (0, 100), (12, 100), (50, 45), (88, 100), (100, 100), (100, 0)]],
     "Y": [[(0, 0), (0, 20), (50, 53), (100, 20), (100, 0)], [(50, 53), (50, 100)]],
@@ -186,9 +188,8 @@ def generate():
         "amberCore": ("ffdaa0", 0, 0.18, 1), "circuitCore": ("b6ffff", 0, 0.18, 1), "opticCore": ("ffb0df", 0, 0.18, 1),
     })
     for index, shop in enumerate(SHOPS):
-        if shop:
-            lightbox(*shop)
-            yield kit.save("ArcadeSign" + str(index))
+        lightbox(*shop)
+        yield kit.save("ArcadeSign" + str(index))
     marquee()
     yield kit.save("ArcadeMarquee")
     bull_emblem()

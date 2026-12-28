@@ -48,7 +48,7 @@ def frame(building, keeper, body, apply):
             elif body == "titan":
                 height, distance, fov = 181, 142, 100
             elif body in ("skull5", "lich"):
-                height, distance, fov = 183 / scale, 125, 95
+                height, distance, fov = 183 / residents.CAST[body][2], 125, 95
         elif body in ("orc", "troll"):
             height += 22 if body == "orc" else 31
             side, drop, fov = 9, 24, 104
@@ -62,6 +62,10 @@ def frame(building, keeper, body, apply):
         eye = face + vec(distance, side, -drop)
         target = face + vec(0, side, -20)
         exposure = -0.55 if building.get_editor_property("slot_index") == 0 else 0.2
+    if building.get_editor_property("encounter_site"):
+        # Step back to match the enlarged plaza figure.
+        # 크게 세운 광장 인물에 맞춰 카메라를 물린다.
+        eye.x = point.x + (eye.x - point.x) * residents.HOST_SCALE
     rotation = L.look_rotation(eye, target)
     camera = require(building.get_component_by_class(unreal.CameraComponent), building.get_actor_label() + " 카메라 누락")
     settings = camera.get_editor_property("post_process_settings")
@@ -89,8 +93,10 @@ def update(district, apply):
         if building.get_editor_property("inn"):
             label = district.key + "_Inn_Npc"
             body = residents.resident(district.key, 8)
-        elif (building.get_editor_property("departure") or building.get_editor_property("quest_giver")
-                or building.get_editor_property("village_chief")):
+        elif building.get_editor_property("quest_giver"):
+            label = district.key + "_QuestNpc"
+            body = residents.resident(district.key, 0)
+        elif building.get_editor_property("departure") or building.get_editor_property("village_chief"):
             continue
         else:
             slot = building.get_editor_property("slot_index")

@@ -43,25 +43,26 @@ def hosts_encounter(tag):
 
 
 def encounter_site(district, person, costume, yaw):
-    # The host stands alone on the closed lot, so the click volume wraps the person instead of a building.
-    # 닫힌 터에 담당자만 서 있으므로 클릭 범위는 건물이 아니라 인물을 감싼다.
+    # The host stands alone in the plaza, so the click volume wraps the person instead of a building.
+    # 광장에 담당자만 서 있으므로 클릭 범위는 건물이 아니라 인물을 감싼다.
     t = district.t
-    for actor in (person, *costume):
-        actor.set_folder_path(L.GENERATED + "/Services/Encounter")
     point = person.get_actor_location()
     building = t._building(district.key + "_EncounterSite", point.x, point.y, yaw, SITE_HALF, SITE_HALF[2])
     for role in ROLES:
         building.set_editor_property(role, False)
-    building.set_editor_property("slot_index", L.CLOSED_SLOT)
+    building.set_editor_property("slot_index", L.GUILD_SLOT)
     building.set_editor_property("encounter_site", True)
     building.set_editor_property("highlight_actors", [person, *costume])
-    portraits.frame(building, person, residents.ROSTERS[district.key][L.CLOSED_SLOT + 1], True)
+    portraits.frame(building, person, residents.resident(district.key, residents.HOST_INDEX), True)
+    residents.light_host(building, t)
     t._focus_light(building)
 
 
-def host_encounter(district):
+def host_encounter(district, floor=0):
     x, y, yaw = district.encounter_spot()
-    encounter_site(district, *residents.spawn(district.t, L.CLOSED_SLOT + 1, x, y, yaw), yaw)
+    person, costume = residents.spawn(district.t, residents.HOST_INDEX, x, y, yaw)
+    person.set_actor_location(vec(x, y, floor), False, True)
+    encounter_site(district, person, costume, yaw)
 
 
 def layout(district, actors):
@@ -207,10 +208,9 @@ def install(district, apply):
     lifts = getattr(district, "lifts", {})
     planned = [service.volume(lifts.get(7, 0) if service.role == "inn" else 0) for service in missing]
     if add_site:
-        residents.assets(residents.ROSTERS[district.key][L.CLOSED_SLOT + 1])
+        residents.assets(residents.resident(district.key, residents.HOST_INDEX))
         x, y, yaw = district.encounter_spot()
-        lift = lifts.get(L.CLOSED_SLOT, 0)
-        planned.append((district.key + "_EncounterSite", unreal.Transform(location=vec(x, y, SITE_HALF[2] + lift), rotation=unreal.Rotator(0, 0, yaw), scale=vec(1, 1, 1)), vec(*SITE_HALF)))
+        planned.append((district.key + "_EncounterSite", unreal.Transform(location=vec(x, y, SITE_HALF[2]), rotation=unreal.Rotator(0, 0, yaw), scale=vec(1, 1, 1)), vec(*SITE_HALF)))
     screen = t.check_screen(planned=planned)
     require(not screen["problems"], t.level + " " + str(screen["problems"]))
     if apply and (missing or add_site):

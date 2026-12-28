@@ -206,7 +206,7 @@ void URunEncounterWidget::NativeOnInitialized()
     Text_DungeonChoiceMessage->SetJustification(ETextJustify::Center);
     Text_DungeonChoiceMessage->SetWrapTextAt(520.f);
     Button_TownDepart->OnActionRequested.AddUObject(this, &URunEncounterWidget::HandleTownDepart);
-    Button_TownQuest->Configure(TEXT("Quest"), FText::FromString(TEXT("퀘스트 NPC\n몬스터 토벌")));
+    Button_TownQuest->Configure(TEXT("Quest"), FText::FromString(TEXT("용병 길드\n몬스터 토벌")));
     Button_TownQuest->OnActionRequested.AddUObject(this, &URunEncounterWidget::HandleQuest);
     Theme.ApplyControls(WidgetTree);
     Theme.StyleText(Title, true, 28);
@@ -659,7 +659,7 @@ void URunEncounterWidget::RefreshTownLabels(const FGameplayViewState& View, bool
         UTextBlock* Name = TownLabels[Index]->NameplateText;
         if (!Building) TownLabels[Index]->SetVisibility(ESlateVisibility::Collapsed);
         else if (Index == DepartureIndex) Name->SetText(FText::FromString(View.bPveQuestAvailable ? TEXT("출발 · 퀘스트 없이 PvP") : TEXT("출발 · 다음 전투")));
-        else if (Index == QuestIndex) Name->SetText(FText::FromString(TEXT("퀘스트 · 몬스터 토벌")));
+        else if (Index == QuestIndex) Name->SetText(FText::FromString(TEXT("용병 길드 · 퀘스트")));
         else if (Index == InnIndex) Name->SetText(FText::FromString(RunTownServices::IsHotSpring(View.EncounterProgress.TownTag) ? TEXT("온천") : TEXT("여관")));
         else if (Index == ChiefIndex) Name->SetText(FText::FromString(TEXT("촌장")));
         else if (Index == SiteIndex)

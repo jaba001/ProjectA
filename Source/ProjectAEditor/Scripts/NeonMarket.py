@@ -95,7 +95,7 @@ def facade(d, slot, location, folder):
     glow(front + 48, -95, 259, 49, 431)
     glow(front + 188, 198, 129, 26, 352, (255, 192, 152))
     top = 355
-    if slot in (1, 3, 5, 6):
+    if slot in (1, 3, 4, 5, 6):
         add(MODULE + "MFloor02-700x350-2", 27, 0, top, (1.08, 0.91, 3))
         parts[-1].static_mesh_component.set_material(0, unreal.load_asset(FLOOR))
         top += 3
@@ -120,6 +120,13 @@ def facade(d, slot, location, folder):
             add(ROOF + "AC01", -17, i * 135, top, 1.12, 90)
         add(ROOF + "Antenna02", -71, 263, top, 0.71)
         add(LAB + "ControlPanel01", 323, 276, -9, 1.13, -20)
+    elif slot == 4:
+        # The guild projects its open contracts beside the counter.
+        # 길드는 계산대 옆에 받을 수 있는 의뢰를 홀로그램으로 띄운다.
+        add(ROOF + "AC02", -40, -129, top, 0.87, 90)
+        add(ROOF + "Antenna02", -71, 214, top, 0.71)
+        add(LAB + "LabHoloProjector01_Base", 311, 235)
+        add(LAB + "LabHoloProjector01_Volume", 311, 235, 20)
     elif slot == 5:
         for i in (-1, 0, 1):
             add(ROOF + "Vent02", 18, i * 180, top, 1.83)

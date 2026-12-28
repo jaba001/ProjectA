@@ -599,6 +599,13 @@ def merchant_sign(slot, color):
     elif slot == "Armor":
         stroke([(-25, 20), (0, 27), (25, 20), (21, -11), (0, -29), (-21, -11), (-25, 20)])
         stroke([(0, 22), (0, -23)], 5, "gold")
+    elif slot == "Guild":
+        # A posted notice with an exclamation mark.
+        # 느낌표를 찍은 의뢰서 문양이다.
+        stroke([(-21, 28), (21, 28), (21, -28), (-21, -28), (-21, 28)])
+        stroke([(-27, 28), (27, 28)], 6)
+        stroke([(0, 16), (0, -5)], 5, "gold")
+        stroke([(0, -17), (0, -18)], 5, "gold")
     elif slot == "Gloves":
         stroke([(-13, -28), (-13, -14), (-25, 3), (-21, 8), (-11, 2), (-11, 19)], 4)
         for y, h in [(-1, 28), (9, 23), (19, 15)]:
@@ -661,7 +668,7 @@ def generate():
     models.append(save("Counter"))
     inn_sign()
     models.append(save("SignInn"))
-    for slot, color in [("Weapon", "wine"), ("Helmet", "indigo"), ("Accessory", "sea"), ("Armor", "copper"), ("Gloves", "ruby"), ("Boots", "indigo")]:
+    for slot, color in [("Weapon", "wine"), ("Helmet", "indigo"), ("Accessory", "sea"), ("Armor", "copper"), ("Guild", "moss"), ("Gloves", "ruby"), ("Boots", "indigo")]:
         merchant_sign(slot, color)
         models.append(save("Sign" + slot))
     return models

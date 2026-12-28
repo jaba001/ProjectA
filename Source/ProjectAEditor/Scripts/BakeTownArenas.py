@@ -63,7 +63,7 @@ def close_market(actors):
         group = folder[1] if len(folder) > 1 and folder[0] == L.GENERATED else ""
         indoors = group in ("Shops", "Services")
         if (isinstance(actor, (unreal.TownBuilding, unreal.CameraActor)) or group == "Quest"
-                or indoors and (folder[2] in inner or folder[2].startswith("Slot") or isinstance(actor, unreal.SkeletalMeshActor) or SIGN.match(mesh_name(actor)))):
+                or indoors and (folder[2] in inner or folder[2] == "Encounter" or folder[2].startswith("Slot") or isinstance(actor, unreal.SkeletalMeshActor) or SIGN.match(mesh_name(actor)))):
             yield actor
 
 
