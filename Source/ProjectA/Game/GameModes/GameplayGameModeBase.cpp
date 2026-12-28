@@ -144,7 +144,8 @@ void AGameplayGameModeBase::PreLogin(const FString& Options, const FString& Addr
 {
     Super::PreLogin(Options, Address, UniqueId, ErrorMessage);
     if (UGameplayStatics::HasOption(Options, TEXT("ProjectADevClient")) && DevelopmentCoopCapacity == 0) ErrorMessage = TEXT("The destination is not a development co-op room.");
-    if (DevelopmentCoopCapacity > 0 && (!DevelopmentLobby || !DevelopmentLobby->CanAdmit())) ErrorMessage = TEXT("Development room is full or already started. Create a new room to participate.");
+    if (DevelopmentCoopCapacity > 0
+        && (!DevelopmentLobby || !DevelopmentLobby->CanAdmit())) ErrorMessage = TEXT("참가 가능한 자리가 없습니다.");
 }
 
 void AGameplayGameModeBase::BeginPlay()
@@ -275,6 +276,26 @@ void AGameplayGameModeBase::InitializeGameplay()
 void AGameplayGameModeBase::PostLogin(APlayerController* NewPlayer)
 {
     Super::PostLogin(NewPlayer);
+    if (DevelopmentLobby && DevelopmentLobby->HasStarted())
+    {
+        // The new connection receives no character until it returns the original owner's private seat key.
+        // 원래 소유자의 전용 키를 확인할 때까지 새 연결에는 캐릭터를 배정하지 않습니다.
+        AGameplayPlayerController* Controller = Cast<AGameplayPlayerController>(NewPlayer);
+        if (!Controller || !DevelopmentLobby->CanAdmit())
+        {
+            if (GameSession) GameSession->KickPlayer(NewPlayer, FText::FromString(TEXT("재접속할 수 있는 자리가 없습니다.")));
+            return;
+        }
+        Controller->ClientRequestTownReconnect(GetGameInstance()->GetSubsystem<URunStateSubsystem>()->GetRunIdentity().RunId);
+        FTimerHandle Handshake;
+        GetWorldTimerManager().SetTimer(Handshake, FTimerDelegate::CreateWeakLambda(this, [this, Pending = TWeakObjectPtr<AGameplayPlayerController>(Controller)]()
+        {
+            if (Pending.IsValid()
+                && !FindParticipantAccount(Pending.Get())
+                && GameSession) GameSession->KickPlayer(Pending.Get(), FText::FromString(TEXT("재접속 정보를 확인할 수 없습니다.")));
+        }), 15.f, false);
+        return;
+    }
     if (DevelopmentCoopCapacity > 0 && (!DevelopmentLobby || !DevelopmentLobby->AddParticipant(Cast<AGameplayPlayerController>(NewPlayer))))
     {
         if (GameSession) GameSession->KickPlayer(NewPlayer, NSLOCTEXT("GameplayGameModeBaseText", "M_DB0C5DE6", "개발용 방이 가득 찼거나 이미 시작되었습니다."));
@@ -287,6 +308,35 @@ void AGameplayGameModeBase::PostLogin(APlayerController* NewPlayer)
             Controller->InitializeGameplay(EncounterManager);
         }
     }
+}
+
+void AGameplayGameModeBase::CompleteTownReconnect(AGameplayPlayerController* Controller, FGuid Key)
+{
+    if (!DevelopmentLobby
+        || !IsValid(Controller)
+        || Controller->IsLocalController()
+        || FindParticipantAccount(Controller)) return;
+    if (DevelopmentLobby->RejoinTown(Controller, Key))
+    {
+        Controller->InitializeGameplay(EncounterManager);
+        return;
+    }
+    if (GameSession) GameSession->KickPlayer(Controller, FText::FromString(TEXT("같은 실행 창의 원래 참가자만 재접속할 수 있습니다.")));
+}
+
+bool AGameplayGameModeBase::HandleTownInterruption(APartyPlayerController* Controller, int32 ConvertOrdinal, FText& OutError)
+{
+    FRunAccountId Host;
+    if (!IsValid(Controller)
+        || !Controller->IsLocalController()
+        || !ResolveRunParticipant(Controller, Host)) return false;
+    URunStateSubsystem* Run = GetGameInstance()->GetSubsystem<URunStateSubsystem>();
+    if (Host != Run->GetRunIdentity().HostAccountId) return false;
+    if (ConvertOrdinal == 0) return Run->ResumeTown(Host);
+    const FRunParticipantData* Target = Run->GetRunIdentity().OriginalParticipants.FindByPredicate([ConvertOrdinal](const FRunParticipantData& Entry) { return Entry.JoinOrdinal == ConvertOrdinal; });
+    OutError = FText::FromString(TEXT("연결이 끊긴 참가자만 AI로 전환할 수 있습니다."));
+    if (!Target || FindParticipantController(Target->AccountId)) return false;
+    return Run->ConvertMissingToAI(Host, Target->AccountId, OutError);
 }
 
 APartyPlayerController* AGameplayGameModeBase::FindParticipantController(const FRunAccountId& AccountId) const
@@ -322,6 +372,7 @@ bool AGameplayGameModeBase::AssignRunParticipant(APartyPlayerController* Control
     {
         return false;
     }
+    if (Run->HasParticipationRoster() && !Run->GetParticipation().HumanParticipants.Contains(AccountId)) return false;
     if (Run->IsManagedRun())
     {
         // Managed runs accept only current human participants assigned by the leased host; the local controller must be that host and remote controllers cannot claim the host account.
@@ -351,6 +402,9 @@ bool AGameplayGameModeBase::AssignRunParticipant(APartyPlayerController* Control
         }
     }
     RunParticipants.Add(Key, AccountId);
+    // Results have no streamed town to acknowledge. Wait only for the original participant's validated assignment.
+    // 결과 화면은 마을 로딩 확인이 필요 없으므로 원래 참가자 배정을 검증하면 즉시 복귀시킵니다.
+    if (Run->GetPhase() == ERunPhase::Result) Run->ConfirmTownReturn(AccountId);
     for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
     {
         if (AGameplayPlayerController* GameplayController = Cast<AGameplayPlayerController>(It->Get()))
@@ -387,7 +441,7 @@ bool AGameplayGameModeBase::ResolveRunParticipant(const APartyPlayerController* 
     const FRunAccountId* AccountId = FindParticipantAccount(Controller);
     if (!AccountId
         || !URunIdentityLibrary::IsOriginalParticipant(Identity, *AccountId)
-        || (Run->IsManagedRun() && !Run->GetParticipation().HumanParticipants.Contains(*AccountId)))
+        || (Run->HasParticipationRoster() && !Run->GetParticipation().HumanParticipants.Contains(*AccountId)))
     {
         return false;
     }
@@ -412,7 +466,10 @@ bool AGameplayGameModeBase::CanControlRunFlow(const APartyPlayerController* Cont
         return false;
     }
     const URunStateSubsystem* Run = GetGameInstance()->GetSubsystem<URunStateSubsystem>();
-    if (!Run || !Run->GetRunIdentity().RunId.IsValid() || !URunIdentityLibrary::IsOriginalParticipant(Run->GetRunIdentity(), Run->GetRunIdentity().HostAccountId))
+    if (!Run
+        || Run->IsTownPaused()
+        || !Run->GetRunIdentity().RunId.IsValid()
+        || !URunIdentityLibrary::IsOriginalParticipant(Run->GetRunIdentity(), Run->GetRunIdentity().HostAccountId))
     {
         return false;
     }
@@ -465,6 +522,9 @@ bool AGameplayGameModeBase::ApplyCombatParticipantBindings(UCombatActionAuthorit
     }
     for (const FRunParticipantData& Participant : Identity.OriginalParticipants)
     {
+        if (Run
+            && Run->HasParticipationRoster()
+            && !Run->GetParticipation().HumanParticipants.Contains(Participant.AccountId)) continue;
         APartyPlayerController* Match = FindParticipantController(Participant.AccountId);
         if (!Match || !Authority->BindParticipant(Match, Participant.AccountId))
         {
@@ -499,6 +559,10 @@ bool AGameplayGameModeBase::ValidateManagedRunConnections(FText& OutError) const
     for (const FRunAccountId& Human : Run->GetParticipation().HumanParticipants)
     {
         APartyPlayerController* Match = FindParticipantController(Human);
+        if (!Match
+            && !Run->IsTownPaused()
+            && Run->IsTownStayOpen()
+            && Run->GetMissingTownAccounts().Contains(Human)) continue;
         if (!Match || Match->GetWorld() != GetWorld() || Match->IsLocalController() != (Human == Run->GetRunIdentity().HostAccountId))
         {
             OutError = NSLOCTEXT("GameplayGameModeBaseText", "M_90647623", "현재 인간 참가자 모두의 서버 연결 배정이 필요합니다. 불참자는 자동으로 AI 전환되지 않습니다.");
@@ -511,18 +575,24 @@ bool AGameplayGameModeBase::ValidateManagedRunConnections(FText& OutError) const
 
 void AGameplayGameModeBase::Logout(AController* Exiting)
 {
-    if (DevelopmentLobby) DevelopmentLobby->RemoveParticipant(Cast<AGameplayPlayerController>(Exiting));
     APartyPlayerController* Participant = Cast<APartyPlayerController>(Exiting);
     if (Participant && RunParticipants.Contains(Participant))
     {
+        URunStateSubsystem* Run = GetGameInstance()->GetSubsystem<URunStateSubsystem>();
+        const FRunAccountId Account = RunParticipants.FindChecked(Participant);
+        RunParticipants.Remove(Participant);
+        if (Run && Run->SuspendTownFor(Account))
+        {
+            if (AGameplayGameState* State = GetGameState<AGameplayGameState>()) State->SetTownClock(Run->IsTownStayOpen(), false, Run->GetTownSecondsLeft());
+        }
         // A lost original participant pauses combat without changing the host or assigning AI.
         // 원래 참가자의 연결이 끊기면 Host 변경이나 AI 배정 없이 전투를 멈춥니다.
-        if (IsValid(EncounterManager))
+        else if (IsValid(EncounterManager))
         {
             EncounterManager->SuspendForDisconnectedParticipant();
         }
-        RunParticipants.Remove(Participant);
     }
+    if (DevelopmentLobby) DevelopmentLobby->RemoveParticipant(Cast<AGameplayPlayerController>(Exiting));
     Super::Logout(Exiting);
 }
 

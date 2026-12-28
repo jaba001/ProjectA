@@ -24,6 +24,8 @@ public:
     void Leave(APlayerController* Controller);
     void ArriveAtMenu();
     void Connected();
+    void RememberTownConnection(FGuid RunId, FGuid Key);
+    FGuid TownConnectionKey(FGuid RunId) const;
     bool IsPending() const { return bPending; }
     const FText& GetStatus() const { return Status; }
 
@@ -36,6 +38,10 @@ private:
     bool bActive = false;
     bool bResetAtMenu = false;
     FText Status;
+    FString ServerAddress;
+    FString SavedServerAddress;
+    FGuid TownRunId;
+    FGuid TownKey;
     FDelegateHandle NetworkFailureHandle;
     FDelegateHandle TravelFailureHandle;
 };

@@ -78,6 +78,26 @@ bool FRunTownPhaseTest::RunTest(const FString& Parameters)
     FRunTargetState State;
     FText Error;
     if (!TestTrue(TEXT("새 런에 마을 설정을 적용한다"), PrepareTownRun(State, Error) && RunTownLayout::Load(State, Error))) return false;
+    FRunTargetState Choice = State;
+    Choice.TownSelectionVersion = 2;
+    TArray<FGameplayTag> Offers;
+    const FGameplayTag Harbor = FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.PirateHarbor"));
+    for (int32 Seed = 0; Seed < 100; ++Seed)
+    {
+        Choice.EncounterSeed = Seed;
+        if (!TestTrue(TEXT("첫 선택지는 세 곳"), RunTownLayout::DrawDestinations(Choice, 2, Offers) && Offers.Num() == 3)) return false;
+        if (Offers.Contains(Harbor)) break;
+    }
+    if (!TestTrue(TEXT("피오르 항구가 후보로 등장"), Offers.Contains(Harbor))) return false;
+    FRunTownDestination& Route = Choice.Destinations.AddDefaulted_GetRef();
+    Route.Candidates = Offers;
+    Route.Selected = Harbor;
+    if (!TestTrue(TEXT("항구에서만 아홉 곳 제시"), RunTownLayout::DrawDestinations(Choice, 4, Offers) && Offers.Num() == 9)) return false;
+    TSet<FGameplayTag> Unique;
+    for (const FGameplayTag Tag : Offers) Unique.Add(Tag);
+    TestTrue(TEXT("후보 중복 및 방문지 제외"), Unique.Num() == 9 && !Unique.Contains(Harbor));
+    Choice.Destinations.AddDefaulted_GetRef().Selected = Offers.Last();
+    if (!TestTrue(TEXT("항구를 떠난 다음은 다시 세 곳"), RunTownLayout::DrawDestinations(Choice, 6, Offers) && Offers.Num() == 3)) return false;
     const FGameplayTag Start = FGameplayTag::RequestGameplayTag(TEXT("Town.Visit.Start"));
     const FGameplayTag Early = FGameplayTag::RequestGameplayTag(TEXT("Town.Visit.Early"));
     const FGameplayTag Middle = FGameplayTag::RequestGameplayTag(TEXT("Town.Visit.Middle"));

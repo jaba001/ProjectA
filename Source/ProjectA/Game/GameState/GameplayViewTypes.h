@@ -119,6 +119,30 @@ struct PROJECTA_API FGameplayPersonalView
     void ApplyTo(FGameplayViewState& View) const;
 };
 
+USTRUCT()
+struct PROJECTA_API FRunTownChoiceView
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    FGameplayTag TownTag;
+    UPROPERTY()
+    FText Name;
+    UPROPERTY()
+    TSoftObjectPtr<UTexture2D> Preview;
+    UPROPERTY()
+    FText Monsters;
+    UPROPERTY()
+    FText Specialties;
+    UPROPERTY()
+    FText Encounters;
+    UPROPERTY()
+    int32 Votes = 0;
+    UPROPERTY()
+    TArray<FGuid> Voters;
+    bool bVoted = false;
+};
+
 // Read-only presentation values; clients never restore this projection into an authoritative Run.
 // 읽기 전용 표시 값이며 클라이언트는 이 뷰를 권위 Run으로 복원하지 않습니다.
 USTRUCT()
@@ -134,6 +158,9 @@ struct PROJECTA_API FGameplayViewState
 
     UPROPERTY()
     FCombatReport CombatReport;
+
+    UPROPERTY()
+    TArray<FRunTownChoiceView> TownChoices;
 
     UPROPERTY()
     FText FlowMessage;
@@ -166,6 +193,15 @@ struct PROJECTA_API FGameplayViewState
     // 협동 참가자는 건물과 보상을 각자 이용하고 퀘스트는 투표로 정합니다.
     UPROPERTY()
     bool bPersonalTown = false;
+
+    UPROPERTY()
+    bool bTownPaused = false;
+
+    UPROPERTY()
+    TArray<int32> MissingTownOrdinals;
+
+    UPROPERTY()
+    TArray<FGuid> TownReadyCharacters;
 
     UPROPERTY()
     bool bStarterKitClaimed = false;

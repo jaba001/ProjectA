@@ -12,6 +12,7 @@ class UPartyDefinitionDataAsset;
 class UEncounterDefinitionDataAsset;
 class UOpponentSnapshotCatalogDataAsset;
 class APartyPlayerController;
+class AGameplayPlayerController;
 class UCombatActionAuthority;
 class ADevelopmentCoopLobby;
 class URunStateSubsystem;
@@ -31,6 +32,8 @@ public:
     bool ApplyCombatParticipantBindings(UCombatActionAuthority* Authority);
     bool CanControlRunFlow(const APartyPlayerController* Controller, bool bAllowResumePending = false) const;
     bool ValidateManagedRunConnections(FText& OutError) const;
+    void CompleteTownReconnect(AGameplayPlayerController* Controller, FGuid Key);
+    bool HandleTownInterruption(APartyPlayerController* Controller, int32 ConvertOrdinal, FText& OutError);
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Gameplay")
     TSubclassOf<ACombatManager> CombatManagerClass;

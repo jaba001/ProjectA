@@ -673,6 +673,13 @@ namespace NormalTargetRunReview
                 return false;
             }
             if (!Check(Run->CanContinueAfterRewards(), TEXT("The actual victory can continue after its required public reward claims."))) return End();
+            if (Run->GetTargetRunState().IsChoosingTown())
+            {
+                const FGameplayTag Town = Run->GetTargetRunState().Destinations.Last().Candidates[0];
+                Event(Run, TEXT("request_town_choice"), Town.ToString());
+                Controller->RequestTownChoice(Town);
+                return false;
+            }
             Event(Run, TEXT("request_continue_run"));
             Controller->RequestContinueRun();
             return false;

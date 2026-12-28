@@ -12,6 +12,7 @@
 #include "Components/Image.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
+#include "Components/ScaleBox.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -24,6 +25,7 @@
 #include "UI/Gameplay/GameplayActionButton.h"
 #include "UI/Gameplay/RunItemPresentation.h"
 #include "UI/Gameplay/ShopItemTooltipWidget.h"
+#include "UI/Gameplay/TownChoiceWidget.h"
 #include "UI/Theme/DemonicUITheme.h"
 
 TOptional<FUIInputConfig> UEncounterResultWidget::GetDesiredInputConfig() const
@@ -273,8 +275,65 @@ void UEncounterResultWidget::ShowResult(const FGameplayViewState& View, bool bSe
     Text_Result->SetText(FText::FromString(MoveTemp(Summary)));
 }
 
+void UEncounterResultWidget::ShowTownChoices(const FGameplayViewState& View)
+{
+    if (!bChoosingTown)
+    {
+        // The host may have continued while another player was inspecting the combat report.
+        // 다른 참가자가 전투 기록을 보는 동안 호스트가 계속하기를 누를 수 있습니다.
+        if (CombatLogFit && CombatLogFit->IsVisible()) CloseCombatLog();
+        if (Analysis && AnalysisHost->IsVisible()) CloseAnalysis();
+        bChoosingTown = true;
+        bRewardSelectionAllowed = false;
+        bRewardsComplete = false;
+        RatingStartedAt = -1.0;
+        Button_Continue->SetIsEnabled(false);
+        Button_Continue->SetVisibility(ESlateVisibility::Collapsed);
+        if (Button_MainMenu) Button_MainMenu->SetVisibility(ESlateVisibility::Collapsed);
+        RewardsContainer->SetVisibility(ESlateVisibility::Collapsed);
+        if (!TownChoiceScreen)
+        {
+            UOverlay* Root = Cast<UOverlay>(WidgetTree->FindWidget(TEXT("RootOverlay")));
+            UClass* ScreenClass = LoadClass<UTownChoiceWidget>(nullptr, TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_TownChoiceWidget.WBP_TownChoiceWidget_C"));
+            if (ScreenClass
+                && Root
+                && ResultFrame) TownChoiceScreen = CreateWidget<UTownChoiceWidget>(this, ScreenClass, TEXT("TownChoiceScreen"));
+            if (!TownChoiceScreen)
+            {
+                UE_LOG(LogProjectA, Warning, TEXT("마을 선택을 위한 결과창 배치와 WBP_TownChoiceWidget을 확인해 주세요."));
+                Text_Result->SetText(FText::FromString(TEXT("다음 마을 선택 화면을 불러올 수 없습니다.")));
+                return;
+            }
+            UOverlaySlot* ScreenSlot = Root->AddChildToOverlay(TownChoiceScreen);
+            ScreenSlot->SetHorizontalAlignment(HAlign_Fill);
+            ScreenSlot->SetVerticalAlignment(VAlign_Fill);
+        }
+        ResultFrame->SetVisibility(ESlateVisibility::Collapsed);
+        TownChoiceScreen->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+    }
+    if (TownChoiceScreen) TownChoiceScreen->Show(View);
+}
+
+void UEncounterResultWidget::CloseTownChoices()
+{
+    if (!bChoosingTown) return;
+    bChoosingTown = false;
+    if (TownChoiceScreen)
+    {
+        TownChoiceScreen->SetVisibility(ESlateVisibility::Collapsed);
+        TownChoiceScreen->ResetChoices();
+    }
+    if (ResultFrame) ResultFrame->SetVisibility(ESlateVisibility::Visible);
+}
+
 void UEncounterResultWidget::RefreshResult(const FGameplayViewState& View)
 {
+    if (!View.TownChoices.IsEmpty())
+    {
+        ShowTownChoices(View);
+        return;
+    }
+    CloseTownChoices();
     const bool bShowRating = RefreshRating(View);
     ShowResult(View, bShowRating);
     // The detail log and the analysis read the same report, for a victory and a defeat alike.

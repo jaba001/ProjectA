@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Tests/RunRewardTestHelpers.h"
 #include "Misc/AutomationTest.h"
 #include "DataAsset/OpponentSnapshotCatalogDataAsset.h"
 #include "DataAsset/TargetRunDefinitionDataAsset.h"
@@ -279,7 +280,7 @@ namespace
             const FRunGoldRewardState Reward = Run->GetGoldRewardState();
             const FRunPartyMember Buyer = Run->GetPartyMembers()[0];
             if (Reward.SchemaVersion != 0 && !Run->SelectGoldReward(Buyer.OwnerAccountId, Buyer.CharacterId, Reward.NodeId, 0, Error)) return false;
-            return Run->ContinueRun();
+            return RunRewardTests::ContinueWithFirstTown(*Run);
         }
 
         FGameplayViewState View() const { return FGameplayViewState::FromRun(Run.Get(), FText::GetEmpty()); }
@@ -467,7 +468,7 @@ bool FTargetRunDurableSyntheticResultsTest::RunTest(const FString& Parameters)
             TestFalse(TEXT("Snapshot results reject a fabricated gold reward request"), Fixture.Run->SelectGoldReward(BuyerAccount, BuyerId, Node, 0, Fixture.Error));
         }
         TestEqual(TEXT("다음 마을로 이동하기 전에는 선택한 퀘스트 보상만 지급한다"), Fixture.Run->GetPartyMembers()[0].Gold, ExpectedGold);
-        if (!TestTrue(TEXT("Public Continue commits the next target boundary"), Fixture.Run->CanContinueAfterRewards() && Fixture.Run->ContinueRun())) return false;
+        if (!TestTrue(TEXT("Public Continue commits the next target boundary"), Fixture.Run->CanContinueAfterRewards() && RunRewardTests::ContinueWithFirstTown(*Fixture.Run))) return false;
         if (CombatIndex < 19) TestEqual(TEXT("Every town arrival restores full HP"), Fixture.Run->GetPartyMembers()[0].CurrentHP, AfterGrowth.MaxHP);
         if (!bPve && CombatIndex < 19) ExpectedGold += FMath::Min(ExpectedGold / 10, 5);
         TestEqual(TEXT("PvP 후 다음 마을에서만 이자를 지급하고 최종 종료 시 지급하지 않는다"), Fixture.Run->GetPartyMembers()[0].Gold, ExpectedGold);
@@ -547,7 +548,7 @@ bool FTargetRunLevelRestTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("The subsequent synthetic Snapshot victory is accepted"), Fixture.Run->CompleteEncounter(ECombatResult::Victory, FinalHP, FinalStock) && Fixture.ReloadBoundary(*this))) return false;
     TestEqual(TEXT("The public Snapshot result view does not advertise rest"), FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty()).VictoryRestHP, 0.f);
     for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers()) TestEqual(TEXT("A Snapshot result keeps the final HP of human and AI survivors"), Member.CurrentHP, FinalHP[Member.SlotIndex]);
-    if (!TestTrue(TEXT("The Run continues to the next town"), Fixture.Run->ContinueRun())) return false;
+    if (!TestTrue(TEXT("The Run continues to the next town"), RunRewardTests::ContinueWithFirstTown(*Fixture.Run))) return false;
     // Lives granted during the Run add to the three base lives, so one bonus life survives a third wipe below.
     // Run 중 얻은 목숨은 기본 목숨 세 개에 더해지므로 추가 목숨 하나로 아래의 세 번째 전멸까지 견딥니다.
     TStrongObjectPtr<URunSaveGame> Granted(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
@@ -592,6 +593,21 @@ bool FTargetRunLevelRestTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The lost PvP revives without a win or reward"), LostPvpView.bRevived && LostPvpView.PvpWins == 1 && LostPvpView.LivesRemaining == 2 && Fixture.Run->GetGoldRewardState().SchemaVersion == 0);
     for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers()) TestTrue(TEXT("The PvP revive restores HP"), Member.CurrentHP > 0.f);
     if (!TestTrue(TEXT("The passed PvP reloads and continues"), Fixture.ReloadBoundary(*this) && Fixture.Run->ContinueRun())) return false;
+    if (!TestTrue(TEXT("목숨이 남은 PvP 패배도 다음 목적지를 선택한다"), Fixture.Run->GetTargetRunState().IsChoosingTown())) return false;
+    const TArray<FGameplayTag> Offered = Fixture.Run->GetTargetRunState().Destinations.Last().Candidates;
+    if (!TestTrue(TEXT("저장한 후보를 재추첨하지 않는다"), Offered.Num() >= 3
+        && Fixture.ReloadBoundary(*this)
+        && Fixture.Run->GetTargetRunState().Destinations.Last().Candidates == Offered)) return false;
+    const FName Node = Fixture.Run->GetCurrentNodeId();
+    const FRunAccountId Voter = Fixture.Run->GetRunIdentity().HostAccountId;
+    TestFalse(TEXT("재요청으로 후보를 바꾸지 않는다"), Fixture.Run->ContinueRun());
+    TestFalse(TEXT("이전 전투의 투표를 거절한다"), Fixture.Run->VoteTown(Voter, NAME_None, Offered[1]));
+    TestFalse(TEXT("후보 밖의 마을을 거절한다"), Fixture.Run->VoteTown(Voter, Node, FGameplayTag()));
+    FRunCheckpointStorage::FailNextWriteForTesting();
+    TestFalse(TEXT("저장 실패 시 도착을 공개하지 않는다"), Fixture.Run->VoteTown(Voter, Node, Offered[1]));
+    if (!TestTrue(TEXT("두 번째 후보로 이동하고 이어한다"), Fixture.Run->VoteTown(Voter, Node, Offered[1]) && Fixture.ReloadBoundary(*this))) return false;
+    TestTrue(TEXT("도착한 마을은 두 번째 후보"), Fixture.Run->GetEncounterProgress().TownTag == Offered[1]);
+    TestFalse(TEXT("도착한 뒤 중복 투표 거절"), Fixture.Run->VoteTown(Voter, Node, Offered[0]));
     const FRunEncounterProgress& NextTown = Fixture.Run->GetEncounterProgress();
     TestTrue(TEXT("The next town offers the next tier's quest"), Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && NextTown.IsTownVisit() && !NextTown.bCompleted && NextTown.AfterCompletedNodeCount == 4 && Fixture.Run->GetTargetRunState().CompletedEncounterChoices.Num() == 4 && Fixture.Run->IsPveQuestAvailable());
     if (!TestTrue(TEXT("The third wipe on the next PvE leaves the last life"), Fixture.ReloadBoundary(*this) && Fixture.BeginNextSyntheticCombat() && Fixture.Run->CompleteEncounter(ECombatResult::Defeat, FinalHP, FinalStock) && Fixture.Run->GetPhase() == ERunPhase::Result && Fixture.Run->GetTargetRunState().GetLivesRemaining() == 1)) return false;
@@ -649,7 +665,7 @@ bool FTargetRunTownRevivalTest::RunTest(const FString& Parameters)
         TestFalse(TEXT("저장 실패 시 마을에 진입하지 않는다"), Fixture.Run->ContinueRun());
         TestTrue(TEXT("저장 실패 시 부활하지 않는다"), SameTargetTransactionParty(ResultParty, Fixture.Run->GetPartyMembers()));
         if (!Fixture.ReloadBoundary(*this)) return false;
-        if (!TestTrue(bQuest ? TEXT("퀘스트 후 마을로 돌아온다") : TEXT("PvP 후 다음 마을로 간다"), Fixture.Run->ContinueRun())) return false;
+        if (!TestTrue(bQuest ? TEXT("퀘스트 후 마을로 돌아온다") : TEXT("PvP 후 다음 마을로 간다"), RunRewardTests::ContinueWithFirstTown(*Fixture.Run))) return false;
         if (!Fixture.ReloadBoundary(*this)) return false;
         TestEqual(TEXT("목숨을 소모하지 않는다"), Fixture.Run->GetTargetRunState().GetLivesRemaining(), FRunTargetState::BaseLives);
         TArray<FRunPartyMember> ExpectedParty = ResultParty;
@@ -709,7 +725,7 @@ bool FTargetRunBaseLivesTest::RunTest(const FString& Parameters)
         const FGameplayViewState RevivedView = Fixture.View();
         TestTrue(TEXT("Each wipe takes one life"), RevivedView.bRevived && RevivedView.MaxLives == 3 && RevivedView.LivesRemaining == Remaining);
         for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers()) TestTrue(TEXT("The revive restores HP"), Member.CurrentHP > 0.f);
-        if (!TestTrue(TEXT("The Run goes on after the revive"), Fixture.ReloadBoundary(*this) && Fixture.Run->ContinueRun())) return false;
+        if (!TestTrue(TEXT("The Run goes on after the revive"), Fixture.ReloadBoundary(*this) && RunRewardTests::ContinueWithFirstTown(*Fixture.Run))) return false;
     }
     if (!TestTrue(TEXT("The third wipe is accepted"), Fixture.BeginNextSyntheticCombat() && Fixture.Run->CompleteEncounter(ECombatResult::Defeat, FinalHP, FinalConsumables))) return false;
     TestTrue(TEXT("The third wipe ends the Run without a revive and shows no life"), Fixture.Run->GetPhase() == ERunPhase::Defeat && Fixture.View().LivesRemaining == 0 && Fixture.Run->GetCompletedNodes().Num() == 2);
@@ -1774,7 +1790,7 @@ bool FTargetRunAbortedQuestReturnTest::RunTest(const FString& Parameters)
     {
         FTargetRunTransactionFixture Fixture;
         if (!TestTrue(TEXT("첫 퀘스트 건너뛰기"), Fixture.InitializeEveryProfession() && Fixture.Run->SkipPveQuest())) return false;
-        if (!TestTrue(TEXT("승리 또는 목숨 소모 후 두 번째 마을 진입"), Fixture.Fight(bWon) && Fixture.Run->ContinueRun())) return false;
+        if (!TestTrue(TEXT("승리 또는 목숨 소모 후 두 번째 마을 진입"), Fixture.Fight(bWon) && RunRewardTests::ContinueWithFirstTown(*Fixture.Run))) return false;
         const FName Town = Fixture.Run->GetEncounterProgress().TownId;
         const int32 Gold = Fixture.Run->GetPartyMembers()[0].Gold;
         const FRunTargetState Before = Fixture.Run->GetTargetRunState();
@@ -1945,7 +1961,7 @@ bool FTargetRunGoldInterestTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("다음 마을 저장 실패 시 이동을 취소한다"), Fixture.Run->ContinueRun());
     TestTrue(TEXT("다시 시도하기 전에는 저장 파일도 바뀌지 않는다"), BeforeWrite == Fixture.ReadBytes());
     for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers()) TestEqual(TEXT("저장 실패 시 잔액 유지"), Member.Gold, Before[Member.SlotIndex]);
-    if (!TestTrue(TEXT("다음 마을로 다시 이동하고 이어한다"), Fixture.Run->ContinueRun() && Fixture.ReloadBoundary(*this))) return false;
+    if (!TestTrue(TEXT("다음 마을로 다시 이동하고 이어한다"), RunRewardTests::ContinueWithFirstTown(*Fixture.Run) && Fixture.ReloadBoundary(*this))) return false;
     TestFalse(TEXT("마을 도착 후 계속하기 중복 요청을 거부한다"), Fixture.Run->ContinueRun());
     for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers()) TestEqual(TEXT("각자 잔액에 따른 이자 한 번 지급"), Member.Gold, After[Member.SlotIndex]);
     return true;
@@ -2014,7 +2030,9 @@ bool FTargetRunTownStockTest::RunTest(const FString& Parameters)
         // PvP는 이기든 목숨이 남은 채 지든 머무름을 끝내며 승리만 승수로 셉니다.
         for (TPair<int32, float>& Entry : FinalHP) Entry.Value = bLosePvp ? 0.f : 40.f;
         if (!TestTrue(TEXT("The PvP result is published"), Fixture.BeginNextSyntheticCombat() && Fixture.Run->CompleteEncounter(bLosePvp ? ECombatResult::Defeat : ECombatResult::Victory, FinalHP, FinalConsumables) && Fixture.Run->GetPhase() == ERunPhase::Result && Fixture.ReloadBoundary(*this))) return false;
-        if (!TestTrue(TEXT("Either PvP result moves on to the next town"), Fixture.Run->ContinueRun() && Fixture.Run->GetPhase() == ERunPhase::EncounterChoice && Fixture.Run->GetEncounterProgress().AfterCompletedNodeCount == 2)) return false;
+        if (!TestTrue(TEXT("Either PvP result moves on to the next town"), RunRewardTests::ContinueWithFirstTown(*Fixture.Run)
+            && Fixture.Run->GetPhase() == ERunPhase::EncounterChoice
+            && Fixture.Run->GetEncounterProgress().AfterCompletedNodeCount == 2)) return false;
         TestEqual(TEXT("Only a won PvP counts as a win"), FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty()).PvpWins, bLosePvp ? 0 : 1);
         TestTrue(TEXT("The next town starts without kept stock and offers the next quest"), Fixture.Run->GetEncounterProgress().TownStocks.IsEmpty() && Fixture.Run->IsPveQuestAvailable());
         TArray<FRunItemShopOffer> NextTown;
@@ -2211,7 +2229,11 @@ bool FTargetRunItemRewardCompatibilityTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("Continue keeps the previous offer and receipt until the next combat begins"), Fixture.Run->ContinueRun() && SameTargetRewards(OldClaim, Fixture.Run->GetGoldRewardState()) && Fixture.ReloadBoundary(*this) && Fixture.BeginNextSyntheticCombat() && Fixture.Run->CompleteEncounter(ECombatResult::Victory) && Fixture.ReloadBoundary(*this))) return false;
     const FRunGoldRewardState Empty;
     TestTrue(TEXT("The intervening Snapshot offers no items gold recipients or claim requirement"), SameTargetRewards(Empty, Fixture.Run->GetGoldRewardState()) && Fixture.Run->GetGoldRewardRecipientIds().IsEmpty() && Fixture.Run->CanContinueAfterRewards() && Fixture.Run->GetPartyMembers()[0].Items.Num() == Buyer.Items.Num());
-    if (!TestTrue(TEXT("Only the next PvE result adopts the new item and common-gold reward"), Fixture.Run->ContinueRun() && Fixture.BeginNextSyntheticCombat() && Fixture.Run->CompleteEncounter(ECombatResult::Victory) && Fixture.Run->GetGoldRewardState().IsLoot() && Fixture.ReloadBoundary(*this))) return false;
+    if (!TestTrue(TEXT("Only the next PvE result adopts the new item and common-gold reward"), RunRewardTests::ContinueWithFirstTown(*Fixture.Run)
+        && Fixture.BeginNextSyntheticCombat()
+        && Fixture.Run->CompleteEncounter(ECombatResult::Victory)
+        && Fixture.Run->GetGoldRewardState().IsLoot()
+        && Fixture.ReloadBoundary(*this))) return false;
     TStrongObjectPtr<URunSaveGame> Valid(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
     if (!TestTrue(TEXT("새 PvE 저장에 고정된 전리품이 있다"), Valid.IsValid() && Valid->GoldRewardState.HasValidChoiceCount())) return false;
     const TArray<int32>& Range = Valid->TargetRun.Groups[1].GoldChoices;

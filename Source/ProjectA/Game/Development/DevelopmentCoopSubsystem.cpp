@@ -110,6 +110,7 @@ bool UDevelopmentCoopSubsystem::Join(APlayerController* Controller, const FStrin
         return false;
     }
     bPending = bActive = bResetAtMenu = true;
+    ServerAddress = URL;
     Status = NSLOCTEXT("DevelopmentCoopSubsystemText", "M_9C7D7BF3", "Host에 접속 중입니다. 응답이 없으면 취소 후 주소를 확인해 주세요.");
     Controller->ClientTravel(URL + TEXT("?ProjectADevClient=1"), TRAVEL_Absolute);
     Error = FText::GetEmpty();
@@ -120,7 +121,7 @@ void UDevelopmentCoopSubsystem::Leave(APlayerController* Controller)
 {
     if (!IsAvailable() || !Controller || !Controller->IsLocalController() || Controller->GetGameInstance() != GetGameInstance()) return;
     bPending = bActive = false;
-    Status = NSLOCTEXT("DevelopmentCoopSubsystemText", "M_7946512A", "개발용 협동에서 나왔습니다. 새 방으로 다시 시작할 수 있습니다.");
+    Status = FText::FromString(TownKey.IsValid() ? TEXT("마을에서 나왔다면 같은 주소로 다시 참가할 수 있습니다.") : TEXT("개발용 협동에서 나왔습니다."));
     UGameplayStatics::OpenLevel(Controller, TEXT("/Game/User_JeHoon/LEVEL/Core/MainMenu"), true);
 }
 
@@ -140,6 +141,23 @@ void UDevelopmentCoopSubsystem::Connected()
     bPending = false;
     bActive = bResetAtMenu = true;
     Status = FText::GetEmpty();
+}
+
+// A local development client retains its private seat only in memory, never in the travel URL or a shared save.
+// 개발 클라이언트의 재접속 키는 메모리에만 보관하고 이동 주소나 공용 저장에 싣지 않습니다.
+void UDevelopmentCoopSubsystem::RememberTownConnection(FGuid RunId, FGuid Key)
+{
+    SavedServerAddress = ServerAddress;
+    TownRunId = RunId;
+    TownKey = Key;
+}
+
+FGuid UDevelopmentCoopSubsystem::TownConnectionKey(FGuid RunId) const
+{
+    if (ServerAddress.IsEmpty()
+        || ServerAddress != SavedServerAddress
+        || RunId != TownRunId) return FGuid();
+    return TownKey;
 }
 
 void UDevelopmentCoopSubsystem::RecordFailure(UWorld* World, const FString& Message)

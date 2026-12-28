@@ -42,6 +42,9 @@ public:
 
     UFUNCTION(BlueprintCallable, Category = "Gameplay")
     void RequestContinueRun();
+    void RequestTownChoice(FGameplayTag TownTag);
+    UFUNCTION(Server, Reliable)
+    void ServerTownChoice(FName ExpectedNode, FGameplayTag TownTag);
     void RequestSelectRunEncounter(FName EncounterId);
     void RequestLeaveRunEncounter();
     void RequestSkipPveQuest();
@@ -107,6 +110,13 @@ public:
     void RequestRetryCombatCheckpoint();
     UFUNCTION(Server, Reliable)
     void ServerSetDevelopmentReady(bool bReady);
+    UFUNCTION(Client, Reliable)
+    void ClientRememberTownConnection(FGuid RunId, FGuid Key);
+    UFUNCTION(Client, Reliable)
+    void ClientRequestTownReconnect(FGuid RunId);
+    UFUNCTION(Server, Reliable)
+    void ServerReconnectTown(FGuid Key);
+    void ManageTownConnection(int32 ConvertOrdinal);
     void RequestStartDevelopmentCoop();
     ATownBuilding* FindTownBuilding(FGameplayTag TownTag, int32 SlotIndex) const;
     ATownBuilding* FindTownDeparture(FGameplayTag TownTag) const;
@@ -147,7 +157,8 @@ private:
         Exit,
         OpenQuestBoard,
         CloseQuestBoard,
-        VoteQuest
+        VoteQuest,
+        ReadyForPvp
     };
     void RequestPersonalTown(ETownRequest Request, FName EncounterId = NAME_None, FGameplayTag Choice = FGameplayTag());
     void ExecutePersonalTown(ETownRequest Request, FName EncounterId, FGameplayTag Choice);

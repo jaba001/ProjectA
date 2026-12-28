@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Tests/RunRewardTestHelpers.h"
 #include "Misc/AutomationTest.h"
 #include "DataAsset/OpponentSnapshotCatalogDataAsset.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
@@ -169,7 +170,7 @@ bool FRunPvpDummyDepartureTest::RunTest(const FString& Parameters)
     const FRunPartyMember& Looted = Restored->GetPartyMembers()[0];
     TestTrue(TEXT("고른 장비 하나만 새 사본으로 받고 골드는 그대로다"), Looted.Items.Num() == Owner.Items.Num() + 1 && RunItemShopCatalog::IsSameDefinition(Looted.Items.Last(), Plunder.ItemChoices[Choice]) && Looted.Gold == Owner.Gold);
     TestTrue(TEXT("상대 기록 보존"), SnapshotTests::SameSnapshot(Restored->GetTargetRunState().PvpMatch.Rounds[0].Snapshot, Met));
-    if (!TestTrue(TEXT("다음 마을로 진행 ") + Restored->GetSaveError().ToString(), Restored->ContinueRun() && Run->LoadStandaloneCheckpoint(Error))) return false;
+    if (!TestTrue(TEXT("다음 마을로 진행 ") + Restored->GetSaveError().ToString(), RunRewardTests::ContinueWithFirstTown(*Restored) && Run->LoadStandaloneCheckpoint(Error))) return false;
     // The companion takes one worn item of its own when the party moves on, with no gold beyond interest.
     // 동료는 다음 마을로 갈 때 상대 착용 장비 하나를 따로 약탈하며 이자 외의 골드는 받지 않습니다.
     const FRunPartyMember& Ally = Run->GetPartyMembers()[1];

@@ -499,7 +499,7 @@ namespace
                     OutError = FText::FromString(TEXT("전투 체크포인트와 캐릭터의 습득 스킬이 일치하지 않습니다."));
                     return false;
                 }
-                if (!bManaged) continue;
+                if (!bManaged && Modes.IsEmpty()) continue;
                 const EPartyControlMode* ExpectedMode = Modes.Find(Unit.CharacterId);
                 if (!ExpectedMode || Unit.PartyControlMode != *ExpectedMode)
                 {
@@ -516,8 +516,8 @@ TArray<FGuid> URunStateSubsystem::GetHumanLoadoutCharacterIds() const
 {
     FRunControlModes Modes;
     FText Error;
-    if (bManagedRun && !URunParticipationLibrary::ResolveControlModes(Participation, RunIdentity, PartyMembers, Modes, Error)) return {};
-    return ResolveHumanCharacters(RunIdentity, PartyMembers, bManagedRun ? &Modes : nullptr);
+    if (HasParticipationRoster() && !URunParticipationLibrary::ResolveControlModes(Participation, RunIdentity, PartyMembers, Modes, Error)) return {};
+    return ResolveHumanCharacters(RunIdentity, PartyMembers, HasParticipationRoster() ? &Modes : nullptr);
 }
 
 bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError) const
@@ -554,6 +554,11 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
     const FRunProgressView Progress{Save->Nodes, Save->CompletedNodes, Save->CurrentNode, Save->CurrentEncounter, Save->Phase, Save->Result};
     if (!RunProgressRules::ValidateNodes(Route, Progress) || !RunProgressRules::ValidateEncounterProgress(Route, Progress, Save->EncounterProgress)) return false;
     if (!UTargetRunDefinitionDataAsset::Validate(Save->TargetRun, Progress, Save->EncounterProgress, OutError)) return false;
+    if (!RunTownLayout::ValidateDestinations(*Save))
+    {
+        OutError = FText::FromString(TEXT("저장된 마을 후보 또는 투표 정보가 올바르지 않습니다."));
+        return false;
+    }
     if (!RunTownServices::Validate(*Save, OutError) || !RunTownEncounters::Validate(*Save, OutError)) return false;
     if (Save->WeaponSkillAcquisitionVersion < 0
         || Save->WeaponSkillAcquisitionVersion > 1
@@ -572,11 +577,16 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
     // Reuse the same ownership checks for rewards and combat while retaining the order of validation errors.
     // 보상과 전투에서 소유권 검사 결과를 공유하고 기존 오류 표시 순서를 유지합니다.
     const bool bManaged = Format.bManaged;
+    const bool bLocalTownRoster = bPersonal
+        && Save->Identity.Origin == ERunIdentityOrigin::LocalDevelopment
+        && !Save->Participation.HumanParticipants.IsEmpty();
+    const bool bHasRoster = bManaged || bLocalTownRoster;
     FRunControlModes Modes;
     FText ParticipationError;
-    const bool bParticipationValid = !bManaged || URunParticipationLibrary::ResolveControlModes(Save->Participation, Save->Identity, Save->Party, Modes, ParticipationError);
-    bool bRewardValid = bPersonal ? Save->GoldRewardState.SchemaVersion == 0 && Save->GoldRewardState.Claims.IsEmpty() : ValidateGoldRewardState(Save, Save->GoldRewardState, bManaged ? &Modes : nullptr);
-    for (const FRunPersonalState& State : Save->PersonalStates) bRewardValid = bRewardValid && ValidateGoldRewardState(Save, State.Reward, bManaged ? &Modes : nullptr, State.CharacterId);
+    const bool bParticipationValid = !bHasRoster || URunParticipationLibrary::ResolveControlModes(Save->Participation, Save->Identity, Save->Party, Modes, ParticipationError);
+    const FRunControlModes* Roster = bHasRoster ? &Modes : nullptr;
+    bool bRewardValid = bPersonal ? Save->GoldRewardState.SchemaVersion == 0 && Save->GoldRewardState.Claims.IsEmpty() : ValidateGoldRewardState(Save, Save->GoldRewardState, Roster);
+    for (const FRunPersonalState& State : Save->PersonalStates) bRewardValid = bRewardValid && ValidateGoldRewardState(Save, State.Reward, Roster, State.CharacterId);
     if (!bRewardValid)
     {
         OutError = FText::FromString(TEXT("저장된 전투 보상 또는 수령 기록이 현재 진행·캐릭터 정보와 일치하지 않습니다."));
@@ -595,7 +605,7 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
         return false;
     }
     const FRunParticipationData EmptyParticipation;
-    if (bManaged)
+    if (bHasRoster)
     {
         if (Save->Identity.Origin != ERunIdentityOrigin::LocalDevelopment
             || Save->Identity.SchemaVersion != URunIdentityLibrary::CurrentSchemaVersion

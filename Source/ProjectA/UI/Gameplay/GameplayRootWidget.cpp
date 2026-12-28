@@ -411,7 +411,10 @@ void UGameplayRootWidget::RefreshFlowView(const FGameplayViewState& View, bool b
     const ERunPhase Phase = View.Phase == ERunPhase::Combat && bPresentationTransition ? ERunPhase::Preparing : View.Phase;
     const bool bLoading = (View.Phase == ERunPhase::Preparing && View.FlowMessage.IsEmpty() && !bCanRetryCheckpoint) || (View.Phase == ERunPhase::Combat && bPresentationTransition);
     PreparationNotice->SetVisibility(bLoading ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-    if (bFlowTransition && UtilityLayer && Cast<UInventoryWidget>(UtilityLayer->GetActiveWidget())) UtilityLayer->ClearWidgets();
+    if (UtilityLayer && View.bTownPaused) UtilityLayer->ClearWidgets();
+    else if (bFlowTransition
+        && UtilityLayer
+        && Cast<UInventoryWidget>(UtilityLayer->GetActiveWidget())) UtilityLayer->ClearWidgets();
     if (UtilityLayer && Phase == ERunPhase::Shop)
     {
         if (UInventoryWidget* Inventory = Cast<UInventoryWidget>(UtilityLayer->GetActiveWidget())) Inventory->DeactivateWidget();

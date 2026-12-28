@@ -25,6 +25,9 @@ struct PROJECTA_API FRunPersonalState
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Town")
     bool bQuestBoard = false;
 
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Town")
+    bool bPvpReady = false;
+
     // These advance on every visit and trade, so a request aimed at an earlier view is rejected.
     // 방문과 거래마다 올라가므로 이전 화면을 향한 요청을 거절합니다.
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Town")

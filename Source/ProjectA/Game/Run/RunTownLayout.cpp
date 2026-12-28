@@ -1,4 +1,5 @@
 #include "Game/Run/RunTownLayout.h"
+#include "Game/Run/RunSaveGame.h"
 
 #include "Algo/Compare.h"
 #include "Misc/FileHelper.h"
@@ -12,6 +13,7 @@ UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownTheme, "Town.Theme");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownThemeBasic, "Town.Theme.Basic");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownThemeSnow, "Town.Theme.Snow");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownThemeVolcano, "Town.Theme.Volcano");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownThemePirateHarbor, "Town.Theme.PirateHarbor");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownVisitStart, "Town.Visit.Start");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownVisitEarly, "Town.Visit.Early");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownVisitMiddle, "Town.Visit.Middle");
@@ -266,8 +268,8 @@ bool RunTownLayout::Validate(const FRunTargetState& State, FText& OutError)
     OutError = NSLOCTEXT("RunTown", "InvalidState", "저장된 마을 정보 또는 건물 슬롯 후보가 올바르지 않습니다.");
     if (!State.IsTownRun()) return true;
     if (State.Towns.Num() > MaximumTowns || State.EncounterSelectionVersion != 1) return false;
-    if (State.TownSelectionVersion != 0 && State.TownSelectionVersion != 1) return false;
-    if (State.TownSelectionVersion == 1 && !HasVisitCoverage(State.Towns))
+    if (!FMath::IsWithinInclusive(State.TownSelectionVersion, 0, 2)) return false;
+    if (State.TownSelectionVersion >= 1 && !HasVisitCoverage(State.Towns))
     {
         OutError = FText::FromString(TEXT("시작 마을은 한 곳이어야 하며 초반·중반·후반에 중복 없이 방문할 마을이 충분해야 합니다."));
         return false;
@@ -296,11 +298,11 @@ bool RunTownLayout::Validate(const FRunTargetState& State, FText& OutError)
     return true;
 }
 
-const FRunTownDefinition* RunTownLayout::SelectTown(const FRunTargetState& State, int32 CombatIndex)
+static const FRunTownDefinition* ReplayTowns(const FRunTargetState& State, int32 CombatIndex, TArray<FGameplayTag>* OutTags)
 {
     if (!State.IsTownRun() || CombatIndex < 0
         || CombatIndex >= State.GetRouteNodeCount()) return nullptr;
-    if (State.TownSelectionVersion != 0 && State.TownSelectionVersion != 1) return nullptr;
+    if (!FMath::IsWithinInclusive(State.TownSelectionVersion, 0, 2)) return nullptr;
     TArray<FGameplayTagWeightedCandidate> Candidates;
     Candidates.Reserve(State.Towns.Num());
     for (const FRunTownDefinition& Town : State.Towns)
@@ -313,19 +315,33 @@ const FRunTownDefinition* RunTownLayout::SelectTown(const FRunTargetState& State
     // Replay the seeded prefix so quests, future previews and save checks agree without a mutable draw history.
     // 퀘스트·미리보기·저장 검증이 별도 추첨 이력 없이 일치하도록 시드로 앞 구간부터 재현합니다.
     const int32 TargetVisit = GetTownIndex(CombatIndex) / 2 + 1;
-    const bool bPhased = State.TownSelectionVersion == 1;
+    const bool bPhased = State.TownSelectionVersion >= 1;
+    const FRunTownDefinition* Previous = nullptr;
     FGameplayTag LastPhase;
     FGameplayTagQuery Query;
     TArray<int32> Selected;
     for (int32 Visit = bPhased ? 1 : TargetVisit; Visit <= TargetVisit; ++Visit)
     {
         FRandomStream Random = MakeStream(State.EncounterSeed, (Visit - 1) * 2, 0x51ed270bu);
-        if (bPhased && LastPhase != GetVisitTag(Visit))
+        if (bPhased && LastPhase != RunTownLayout::GetVisitTag(Visit))
         {
-            LastPhase = GetVisitTag(Visit);
+            LastPhase = RunTownLayout::GetVisitTag(Visit);
             Query = FGameplayTagQuery::MakeQuery_MatchTag(LastPhase);
         }
-        if (!GameplayTagCandidateSelection::Select(Candidates, Query, 1, false, Random, Selected))
+        const bool bDraw = OutTags && Visit == TargetVisit;
+        const int32 Limit = bDraw ? (Previous && Previous->TownTag == TAG_TownThemePirateHarbor ? 9 : 3) : 1;
+        const auto Draw = [&]()
+        {
+            int32 Count = 0;
+            for (const FGameplayTagWeightedCandidate& Candidate : Candidates)
+            {
+                if (Candidate.BaseWeight > 0.f
+                    && (Query.IsEmpty() || Query.Matches(Candidate.Tags))) ++Count;
+                if (Count == Limit) break;
+            }
+            return Count > 0 && GameplayTagCandidateSelection::Select(Candidates, Query, Count, false, Random, Selected);
+        };
+        if (!Draw())
         {
             // Visits added by bonus lives can exhaust the late towns. Refill that phase only.
             // 추가 목숨으로 늘어난 방문이 후반 후보를 소진하면 후반 마을만 다시 채웁니다.
@@ -334,11 +350,71 @@ const FRunTownDefinition* RunTownLayout::SelectTown(const FRunTargetState& State
             {
                 if (Query.Matches(Candidates[Index].Tags)) Candidates[Index].BaseWeight = State.Towns[Index].Weight;
             }
-            if (!GameplayTagCandidateSelection::Select(Candidates, Query, 1, false, Random, Selected)) return nullptr;
+            if (!Draw()) return nullptr;
         }
-        Candidates[Selected[0]].BaseWeight = 0.0f;
+        if (bDraw) for (int32 Index : Selected) OutTags->Add(State.Towns[Index].TownTag);
+        int32 Chosen = Selected[0];
+        if (State.TownSelectionVersion == 2 && State.Destinations.IsValidIndex(Visit - 2))
+        {
+            const FGameplayTag Tag = State.Destinations[Visit - 2].Selected;
+            if (Tag.IsValid())
+            {
+                Chosen = State.Towns.IndexOfByPredicate([Tag](const FRunTownDefinition& Town) { return Town.TownTag == Tag; });
+                if (Chosen == INDEX_NONE
+                    || Candidates[Chosen].BaseWeight <= 0.f
+                    || !Query.Matches(Candidates[Chosen].Tags)) return nullptr;
+            }
+        }
+        Candidates[Chosen].BaseWeight = 0.0f;
+        Previous = &State.Towns[Chosen];
     }
-    return &State.Towns[Selected[0]];
+    return Previous;
+}
+
+const FRunTownDefinition* RunTownLayout::SelectTown(const FRunTargetState& State, int32 CombatIndex)
+{
+    return ReplayTowns(State, CombatIndex, nullptr);
+}
+
+bool RunTownLayout::DrawDestinations(const FRunTargetState& State, int32 CombatIndex, TArray<FGameplayTag>& OutTags)
+{
+    OutTags.Reset();
+    if (State.TownSelectionVersion != 2
+        || CombatIndex < 2
+        || CombatIndex % 2 != 0) return false;
+    return ReplayTowns(State, CombatIndex, &OutTags) != nullptr;
+}
+
+bool RunTownLayout::ValidateDestinations(const URunSaveGame& Save)
+{
+    const FRunTargetState& State = Save.TargetRun;
+    const FRunQuestVoteState& Vote = State.DestinationVote;
+    if (Vote.Decision.IsValid()) return false;
+    if (State.TownSelectionVersion != 2) return State.Destinations.IsEmpty() && Vote.Votes.IsEmpty();
+    const int32 Visited = Save.EncounterProgress.AfterCompletedNodeCount / 2;
+    const bool bPending = State.IsChoosingTown();
+    if (!State.IsTownRun() || State.Destinations.Num() != Visited + int32(bPending)) return false;
+    for (int32 Index = 0; Index < State.Destinations.Num(); ++Index)
+    {
+        TArray<FGameplayTag> Expected;
+        const FRunTownDestination& Destination = State.Destinations[Index];
+        if (!DrawDestinations(State, 2 * (Index + 1), Expected) || Expected != Destination.Candidates) return false;
+        if (Index < Visited && !Expected.Contains(Destination.Selected)) return false;
+    }
+    if (!bPending) return Vote.Votes.IsEmpty();
+    if (Save.Phase != ERunPhase::Result
+        || Save.CompletedNodes.Num() != (Visited + 1) * 2
+        || Save.CompletedNodes.Num() >= Save.Nodes.Num()) return false;
+    TArray<FRunAccountId> Voted;
+    for (const FRunQuestVote& Ballot : Vote.Votes)
+    {
+        if (!State.Destinations.Last().Candidates.Contains(Ballot.Choice) || Voted.Contains(Ballot.AccountId)) return false;
+        if (!Save.Identity.OriginalParticipants.ContainsByPredicate([&](const FRunParticipantData& Player) { return Player.AccountId == Ballot.AccountId; })) return false;
+        if (!Save.Participation.HumanParticipants.IsEmpty() && !Save.Participation.HumanParticipants.Contains(Ballot.AccountId)) return false;
+        Voted.Add(Ballot.AccountId);
+    }
+    const int32 Humans = Save.Participation.HumanParticipants.IsEmpty() ? Save.Identity.OriginalParticipants.Num() : Save.Participation.HumanParticipants.Num();
+    return Voted.Num() < Humans;
 }
 
 bool RunTownLayout::SelectOffers(const FRunTargetState& State, int32 CombatIndex, TArray<FRunEncounterOffer>& OutOffers, FText& OutError)

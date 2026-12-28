@@ -54,7 +54,7 @@ namespace
             if (!Run->LeaveRunEncounter() || !Run->GetNodes().IsValidIndex(Index)) return false;
             if (!Run->BeginEncounter(Run->GetNodes()[Index].NodeId, Difficulty) || !Run->MarkCombatStarted()) return false;
             if (!Run->CompleteEncounter(ECombatResult::Victory) || !RunRewardTests::CollectPendingGoldRewards(Run.Get())) return false;
-            return Run->ContinueRun();
+            return RunRewardTests::ContinueWithFirstTown(*Run);
         }
 
         // Play a real Run up to the visit whose seed leads to the requested town.
@@ -490,14 +490,18 @@ bool FTownFishingTest::RunTest(const FString& Parameters)
         const bool bReady = Fixture.Edit([&](URunSaveGame& Save)
         {
             const FGameplayTag First = RunTownLayout::SelectTown(Save.TargetRun, 0)->TownTag;
-            const FRunTownDefinition* Towns[2] = {};
-            do
+            FRunTownDestination& Offer = Save.TargetRun.Destinations.Last();
+            bool bFound = false;
+            for (int32 SeedAttempt = 0; SeedAttempt < 20000; ++SeedAttempt)
             {
                 ++Save.TargetRun.EncounterSeed;
-                Towns[0] = RunTownLayout::SelectTown(Save.TargetRun, 0);
-                Towns[1] = RunTownLayout::SelectTown(Save.TargetRun, Combats);
+                const FRunTownDefinition* Start = RunTownLayout::SelectTown(Save.TargetRun, 0);
+                if (!Start || Start->TownTag != First) continue;
+                if (!RunTownLayout::DrawDestinations(Save.TargetRun, Combats, Offer.Candidates) || !Offer.Candidates.Contains(Town)) continue;
+                bFound = true;
+                break;
             }
-            while (!Towns[0] || !Towns[1] || Towns[0]->TownTag != First || Towns[1]->TownTag != Town);
+            if (!bFound) return false;
             Save.TargetRun.TownEncounter = FRunTownEncounterState();
             Save.Party[0].CurrentHP = bHurt ? 1.f : Stats.MaxHP;
             Save.Party[0].CurrentMP = bHurt ? 0.f : Stats.MaxMP;

@@ -39,6 +39,7 @@ public:
 
     UFUNCTION(BlueprintCallable, Category = "Run")
     bool ContinueRun();
+    bool VoteTown(const FRunAccountId& Account, FName ExpectedNode, FGameplayTag Destination);
     bool SelectRunEncounter(FName EncounterId);
     bool LeaveRunEncounter();
     bool SkipPveQuest();

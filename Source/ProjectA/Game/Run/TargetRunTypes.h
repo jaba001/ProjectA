@@ -4,6 +4,7 @@
 #include "GameplayTagContainer.h"
 #include "Game/Run/RunEncounterTypes.h"
 #include "Game/Run/RunLevelDesignTypes.h"
+#include "Game/Run/RunPersonalTypes.h"
 #include "Game/Run/RunPveDifficultyTypes.h"
 #include "Game/Run/RunPvpMatchTypes.h"
 #include "Game/Run/RunRecoveryTypes.h"
@@ -113,6 +114,20 @@ struct PROJECTA_API FRunHotSpringGuest
     int32 FireStacks = 0;
 };
 
+// Keep the displayed order even while a vote is pending.
+// 투표가 끝나기 전에도 화면에 제시한 후보 순서를 유지합니다.
+USTRUCT(BlueprintType)
+struct PROJECTA_API FRunTownDestination
+{
+    GENERATED_BODY()
+
+    UPROPERTY(SaveGame)
+    TArray<FGameplayTag> Candidates;
+
+    UPROPERTY(SaveGame)
+    FGameplayTag Selected;
+};
+
 // Freeze the trial table and chosen encounters in the Run, independent of external sample saves.
 // 외부 샘플 저장과 분리하여 시험 수치와 선택한 인카운터를 Run에 고정합니다.
 USTRUCT(BlueprintType)
@@ -165,6 +180,16 @@ struct PROJECTA_API FRunTargetState
     // 방문 구간 태그 없이 저장된 Run은 버전 0으로 독립 추첨을 유지합니다.
     UPROPERTY(BlueprintReadOnly, SaveGame)
     int32 TownSelectionVersion = 0;
+
+    // Each entry starts a new visit after the opening town. Only the final entry can await votes.
+    // 첫 마을 이후 방문마다 하나씩 기록하고 마지막 기록만 투표를 기다릴 수 있습니다.
+    UPROPERTY(SaveGame)
+    TArray<FRunTownDestination> Destinations;
+
+    UPROPERTY(SaveGame)
+    FRunQuestVoteState DestinationVote;
+
+    bool IsChoosingTown() const { return !Destinations.IsEmpty() && !Destinations.Last().Selected.IsValid(); }
 
     UPROPERTY(BlueprintReadOnly, SaveGame)
     bool bStarterKitClaimed = false;

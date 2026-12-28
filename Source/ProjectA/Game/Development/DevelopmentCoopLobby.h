@@ -31,6 +31,7 @@ public:
     ADevelopmentCoopLobby();
     void InitializeLobby(int32 Capacity);
     bool AddParticipant(AGameplayPlayerController* Controller);
+    bool RejoinTown(AGameplayPlayerController* Controller, FGuid Key);
     void RemoveParticipant(AGameplayPlayerController* Controller);
     bool CanAdmit() const;
     bool CanStart() const;
@@ -40,8 +41,8 @@ public:
     const FText& GetMessage() const { return Message; }
     bool HasStarted() const { return bStarted; }
     bool IsClosed() const { return bClosed; }
-    // True once the run has started and every roster member is still connected.
-    // Run이 시작됐고 모든 참가자가 연결된 상태일 때 true입니다.
+    // A host may resume town activities while a seat still awaits its original owner.
+    // 방장이 마을을 재개하면 원래 참가자를 기다리는 중에도 마을을 이용할 수 있습니다.
     bool IsRunPlayable() const;
 
 protected:
@@ -53,6 +54,7 @@ private:
     void OnRep_Lobby();
     int32 FindParticipant(const AGameplayPlayerController* Controller) const;
     TArray<TWeakObjectPtr<AGameplayPlayerController>> Connections;
+    TArray<FGuid> ConnectionKeys;
     int32 NextOrdinal = 2;
     UPROPERTY(ReplicatedUsing = OnRep_Lobby)
     bool bClosed = false;

@@ -99,6 +99,7 @@ void RunPersonalRules::LeaveBuildings(TArray<FRunPersonalState>& States)
     {
         State.OpenEncounterId = NAME_None;
         State.bQuestBoard = false;
+        State.bPvpReady = false;
     }
 }
 
@@ -164,6 +165,14 @@ bool RunPersonalRules::Validate(const URunSaveGame& Save, FText& OutError)
     {
         if (Characters.Remove(State.CharacterId) != 1 || State.ShopRevision < 0 || State.ServiceRevision < 0) return false;
         const bool bInside = !State.OpenEncounterId.IsNone();
+        if (State.bPvpReady)
+        {
+            if (!bCoop
+                || Save.Phase != ERunPhase::EncounterChoice
+                || Save.CompletedNodes.Num() % 2 != 1) return false;
+            const FRunPartyMember* Member = Save.Party.FindByPredicate([&State](const FRunPartyMember& Entry) { return Entry.CharacterId == State.CharacterId; });
+            if (!Member || !Save.Participation.HumanParticipants.Contains(Member->OwnerAccountId)) return false;
+        }
         if (!bCoop && (bInside || State.bQuestBoard || State.Reward.SchemaVersion != 0)) return false;
         if ((bInside || State.bQuestBoard) && (Save.Phase != ERunPhase::EncounterChoice || bInside == State.bQuestBoard)) return false;
         ERunPhase Phase = Save.Phase;

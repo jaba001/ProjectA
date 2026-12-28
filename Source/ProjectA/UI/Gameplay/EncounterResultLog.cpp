@@ -96,6 +96,7 @@ void UEncounterResultWidget::InitializeCombatLog()
 
 void UEncounterResultWidget::NativeOnDeactivated()
 {
+    CloseTownChoices();
     RatingStartedAt = -1.0;
     DisplayedRating = INDEX_NONE;
     if (CombatLogFit && CombatLogFit->IsVisible()) CloseCombatLog();

@@ -229,7 +229,8 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
     const FRunPartyMember* Buyer = BuyerCharacterId.IsValid() ? View.PartyMembers.FindByPredicate([this](const FRunPartyMember& Member) { return Member.CharacterId == BuyerCharacterId; }) : nullptr;
     const FRunShopBuyerView* BuyerView = Buyer ? View.ShopBuyerViews.FindByPredicate([this](const FRunShopBuyerView& Entry) { return Entry.CharacterId == BuyerCharacterId; }) : nullptr;
     const bool bInShop = View.Phase == ERunPhase::Shop;
-    const bool bDungeonChoice = bWorldPresentation && View.Phase == ERunPhase::EncounterChoice;
+    const bool bDungeonChoice = (bWorldPresentation || View.bTownPaused)
+        && View.Phase == ERunPhase::EncounterChoice;
     const bool bTown = View.EncounterProgress.IsTownVisit();
     const bool bItemShop = bInShop && View.EncounterProgress.IsItemShop();
     TArray<int32> VisibleItemOfferIndices;
@@ -337,12 +338,19 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
         && View.Phase == ERunPhase::EncounterChoice;
     const bool bLeaveVisible = bInShop || bTownPanel;
     const TCHAR* LeaveLabel = bTown ? TEXT("마을로 돌아가기") : TEXT("나가기");
-    if (bTownPanel) LeaveLabel = View.bPveQuestAvailable ? TEXT("퀘스트 게시판") : TEXT("출발");
+    const bool bReady = Controller && View.TownReadyCharacters.Contains(Controller->GetInventoryCharacterId(View));
+    const TCHAR* Departure = bReady ? TEXT("준비 완료") : View.bPersonalTown ? TEXT("PvP 출발 준비") : TEXT("출발");
+    if (bTownPanel) LeaveLabel = View.bPveQuestAvailable ? TEXT("퀘스트 게시판") : Departure;
     LeaveButton->Configure(TEXT("Leave"), FText::FromString(LeaveLabel));
     LeaveButton->SetVisibility(bLeaveVisible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-    LeaveButton->SetIsEnabled(bLeaveVisible && bAllowRunCommands);
-    Button_TownDepart->SetIsEnabled(bTownOverview && bAllowRunCommands);
-    Button_TownDepart->Configure(TEXT("Depart"), FText::FromString(View.bPveQuestAvailable ? TEXT("출발\n퀘스트 없이 PvP로") : TEXT("출발\n다음 전투로")));
+    LeaveButton->SetIsEnabled(bLeaveVisible
+        && bAllowRunCommands
+        && (!bTownPanel || !bReady));
+    Button_TownDepart->SetIsEnabled(bTownOverview
+        && bAllowRunCommands
+        && !bReady);
+    Button_TownDepart->Configure(TEXT("Depart"), FText::FromString(View.bPveQuestAvailable ? TEXT("출발\n퀘스트 없이 PvP로") : View.bPersonalTown ? Departure : TEXT("출발\n다음 전투로")));
+    Button_TownQuest->Configure(TEXT("Quest"), FText::FromString(TEXT("용병 길드\n몬스터 토벌")));
     Button_TownQuest->SetIsEnabled(bTownOverview && bAllowRunCommands);
     const bool bPersonalService = bTownOverview && Controller
         && Controller->CanChangeEquipment(View, Controller->GetInventoryCharacterId(View));
@@ -350,6 +358,11 @@ void URunEncounterWidget::RefreshEncounter(const FGameplayViewState& View, bool 
     TownClickCatcher->SetVisibility(bAcceptClicks ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     RefreshTownLabels(View, bTownOverview);
     FText DisplayMessage = View.FlowMessage;
+    if (bTownOverview
+        && Controller
+        && Controller->HasAuthority()
+        && (View.bTownPaused || !View.MissingTownOrdinals.IsEmpty())) RefreshTownInterruption(View, DisplayMessage);
+    else PendingAIOrdinal = INDEX_NONE;
     if (bInShop && Controller && !Controller->GetShopPurchaseMessage().IsEmpty()) DisplayMessage = DisplayMessage.IsEmpty() ? Controller->GetShopPurchaseMessage() : FText::Format(NSLOCTEXT("RunSkillShop", "FlowAndPurchaseMessage", "{0}\n{1}"), DisplayMessage, Controller->GetShopPurchaseMessage());
     if (bInShop && Controller && Controller->IsShopPurchasePending()) DisplayMessage = NSLOCTEXT("RunShop", "Pending", "상점 요청을 처리하는 중입니다.");
     if (DisplayMessage.IsEmpty() && !bAllowRunCommands)
@@ -658,7 +671,12 @@ void URunEncounterWidget::RefreshTownLabels(const FGameplayViewState& View, bool
         }
         UTextBlock* Name = TownLabels[Index]->NameplateText;
         if (!Building) TownLabels[Index]->SetVisibility(ESlateVisibility::Collapsed);
-        else if (Index == DepartureIndex) Name->SetText(FText::FromString(View.bPveQuestAvailable ? TEXT("출발 · 퀘스트 없이 PvP") : TEXT("출발 · 다음 전투")));
+        else if (Index == DepartureIndex)
+        {
+            const bool bReady = View.TownReadyCharacters.Contains(Controller->GetInventoryCharacterId(View));
+            const TCHAR* ReturnText = bReady ? TEXT("PvP 준비 완료") : View.bPersonalTown ? TEXT("PvP 출발 준비") : TEXT("출발 · 다음 전투");
+            Name->SetText(FText::FromString(View.bPveQuestAvailable ? TEXT("출발 · 퀘스트 없이 PvP") : ReturnText));
+        }
         else if (Index == QuestIndex) Name->SetText(FText::FromString(TEXT("용병 길드 · 퀘스트")));
         else if (Index == InnIndex) Name->SetText(FText::FromString(RunTownServices::IsHotSpring(View.EncounterProgress.TownTag) ? TEXT("온천") : TEXT("여관")));
         else if (Index == ChiefIndex) Name->SetText(FText::FromString(TEXT("촌장")));
@@ -792,18 +810,63 @@ void URunEncounterWidget::HandleLeave(FName)
     if (AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>()) Controller->RequestLeaveRunEncounter();
 }
 
-void URunEncounterWidget::HandleTownDepart(FName)
+void URunEncounterWidget::RefreshTownInterruption(const FGameplayViewState& View, FText& MessageText)
 {
-    if (!bRunCommandsAllowed) return;
-    if (AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>()) Controller->RequestTownDeparture();
+    // Reuse the two authored town buttons. Selecting a seat never commits its irreversible change.
+    // 기존 마을 버튼 두 개를 사용합니다. 참가자 선택만으로 되돌릴 수 없는 전환을 확정하지 않습니다.
+    const int32 Index = View.MissingTownOrdinals.IndexOfByKey(PendingAIOrdinal);
+    if (Index == INDEX_NONE) PendingAIOrdinal = INDEX_NONE;
+    if (View.bTownPaused || Index != INDEX_NONE)
+    {
+        TownDepartSize->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+        Button_TownDepart->SetIsEnabled(true);
+        const TCHAR* Label = Index == INDEX_NONE ? TEXT("마을 재개") : Index + 1 < View.MissingTownOrdinals.Num() ? TEXT("다음 참가자") : TEXT("취소");
+        Button_TownDepart->Configure(Index == INDEX_NONE ? TEXT("ResumeTown") : TEXT("NextSeat"), FText::FromString(Label));
+    }
+    if (View.MissingTownOrdinals.IsEmpty()) return;
+    TownQuestSize->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+    Button_TownQuest->SetIsEnabled(true);
+    if (Index == INDEX_NONE)
+    {
+        Button_TownQuest->Configure(TEXT("SelectSeat"), FText::FromString(TEXT("AI 전환 대상 선택")));
+        return;
+    }
+    MessageText = FText::FromString(FString::Printf(TEXT("%d번을 AI로 전환하면 이번 런이 끝날 때까지 직접 조작할 수 없습니다."), PendingAIOrdinal));
+    Button_TownQuest->Configure(TEXT("ConfirmAI"), FText::FromString(FString::Printf(TEXT("%d번 AI 전환 확정"), PendingAIOrdinal)));
 }
 
-void URunEncounterWidget::HandleQuest(FName)
+void URunEncounterWidget::HandleTownDepart(FName Action)
 {
-    // Taking the quest departs to the board where one of three enemy groups is chosen.
-    // 퀘스트를 받으면 세 편성 중 하나를 고르는 게시판으로 출발합니다.
-    if (!bRunCommandsAllowed) return;
-    if (AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>()) Controller->RequestLeaveRunEncounter();
+    AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
+    if (!Controller) return;
+    if (Action == TEXT("ResumeTown")) Controller->ManageTownConnection(0);
+    else if (Action == TEXT("NextSeat"))
+    {
+        const FGameplayViewState View = Controller->GetCurrentViewState();
+        const int32 Index = View.MissingTownOrdinals.IndexOfByKey(PendingAIOrdinal);
+        PendingAIOrdinal = View.MissingTownOrdinals.IsValidIndex(Index + 1) ? View.MissingTownOrdinals[Index + 1] : INDEX_NONE;
+        RefreshEncounter(View, bRunCommandsAllowed, true);
+    }
+    else if (bRunCommandsAllowed) Controller->RequestTownDeparture();
+}
+
+void URunEncounterWidget::HandleQuest(FName Action)
+{
+    AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
+    if (!Controller) return;
+    if (Action == TEXT("SelectSeat"))
+    {
+        const FGameplayViewState View = Controller->GetCurrentViewState();
+        if (!View.MissingTownOrdinals.IsEmpty()) PendingAIOrdinal = View.MissingTownOrdinals[0];
+        RefreshEncounter(View, bRunCommandsAllowed, true);
+    }
+    else if (Action == TEXT("ConfirmAI") && PendingAIOrdinal > 0)
+    {
+        const int32 Ordinal = PendingAIOrdinal;
+        PendingAIOrdinal = INDEX_NONE;
+        Controller->ManageTownConnection(Ordinal);
+    }
+    else if (bRunCommandsAllowed) Controller->RequestLeaveRunEncounter();
 }
 
 void URunEncounterWidget::HandlePurchase(FName OfferId)

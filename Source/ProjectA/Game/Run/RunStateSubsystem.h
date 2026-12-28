@@ -160,6 +160,7 @@ public:
         const TMap<int32, float>* FinalPartyMP = nullptr, const FCombatReport* Report = nullptr, const TMap<int32, int32>& FinalPartyAmmo = {});
     bool AbortEncounter();
     bool ContinueRun();
+    bool VoteTown(const FRunAccountId& Account, FName ExpectedNode, FGameplayTag Destination);
     bool CanContinueAfterRewards() const;
     bool SelectGoldReward(const FRunAccountId& AccountId, FGuid CharacterId, FName ExpectedNodeId, int32 ChoiceIndex, FText& OutError);
     const FRunGoldRewardState& GetGoldRewardState() const { return GoldRewardState; }
@@ -206,6 +207,15 @@ public:
     // Co-op characters use buildings, shops and rewards on their own while the party phase stays in town.
     // 협동 캐릭터는 파티 단계가 마을에 머무는 동안 건물·상점·보상을 각자 이용합니다.
     bool UsesPersonalTown() const;
+    bool HasParticipationRoster() const { return bManagedRun || !Participation.HumanParticipants.IsEmpty(); }
+    bool IsTownPaused() const { return bTownPaused; }
+    const TArray<FRunAccountId>& GetMissingTownAccounts() const { return MissingTownAccounts; }
+    bool SuspendTownFor(const FRunAccountId& AccountId);
+    bool ConfirmTownReturn(const FRunAccountId& AccountId);
+    bool ResumeTown(const FRunAccountId& Host);
+    bool ConvertMissingToAI(const FRunAccountId& Host, const FRunAccountId& AccountId, FText& OutError);
+    bool ReadyForTownPvp(const FRunAccountId& AccountId, FName ExpectedNodeId, FText& OutError);
+    bool IsTownPartyReady() const;
     const FRunPersonalState* FindPersonalState(FGuid CharacterId) const;
     // Run the reader while the subsystem shows this character's own building, stock and reward.
     // 서브시스템이 이 캐릭터의 건물·진열·보상을 보여 주는 동안 읽기 함수를 실행합니다.
@@ -300,7 +310,8 @@ private:
     {
         FollowRun,
         RequireWrite,
-        ConfirmAutoStart
+        ConfirmAutoStart,
+        ConvertTownParticipant
     };
 
     bool WriteSaveData(URunSaveGame* Save, FText& OutError, ESavePolicy Policy = ESavePolicy::FollowRun);
@@ -312,6 +323,8 @@ private:
     void ClearRunMemory();
     bool ReadManagedSave(FGuid RunId, FRunAuthorityRecordData& OutRecord, TStrongObjectPtr<URunSaveGame>& OutSave, FText& OutError) const;
     bool CanMutateManagedRun() const;
+    bool ContinueToVisit(URunSaveGame* Save);
+    bool PrepareVisit(URunSaveGame* Save);
     void ClearManagedMenuTravel();
     void HandleManagedTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& ErrorString);
     bool InitializeStandaloneRun(const TArray<FRunPartyMember>& Members, bool bTarget, FText& OutError, bool bRequirePersistence = false);
@@ -398,6 +411,11 @@ private:
 
     UPROPERTY(Transient)
     FRunQuestVoteState QuestVote;
+
+    // The live server owns disconnections. Checkpoints preserve the clock, votes, readiness and control modes.
+    // 연결 여부는 실행 중인 서버가 관리하고 남은 시간·표·준비·조작 상태는 체크포인트에 보관합니다.
+    TArray<FRunAccountId> MissingTownAccounts;
+    bool bTownPaused = false;
 
     // The character whose personal state is laid over the shared fields right now.
     // 지금 공용 값 위에 개인 상태를 덧씌운 캐릭터입니다.

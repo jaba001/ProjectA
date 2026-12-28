@@ -42,6 +42,30 @@ void AGameplayPlayerController::RequestStartDevelopmentCoop()
     if (State && State->GetDevelopmentLobby()) State->GetDevelopmentLobby()->Start(this);
 }
 
+void AGameplayPlayerController::ClientRememberTownConnection_Implementation(FGuid RunId, FGuid Key)
+{
+    if (IsLocalController() && !HasAuthority()) GetGameInstance()->GetSubsystem<UDevelopmentCoopSubsystem>()->RememberTownConnection(RunId, Key);
+}
+
+void AGameplayPlayerController::ClientRequestTownReconnect_Implementation(FGuid RunId)
+{
+    if (IsLocalController() && !HasAuthority()) ServerReconnectTown(GetGameInstance()->GetSubsystem<UDevelopmentCoopSubsystem>()->TownConnectionKey(RunId));
+}
+
+void AGameplayPlayerController::ServerReconnectTown_Implementation(FGuid Key)
+{
+    if (AGameplayGameModeBase* Mode = GetWorld()->GetAuthGameMode<AGameplayGameModeBase>()) Mode->CompleteTownReconnect(this, Key);
+}
+
+void AGameplayPlayerController::ManageTownConnection(int32 ConvertOrdinal)
+{
+    if (!HasAuthority() || !IsLocalController()) return;
+    AGameplayGameModeBase* Mode = GetWorld()->GetAuthGameMode<AGameplayGameModeBase>();
+    PersonalTownMessage = FText::GetEmpty();
+    FText Error;
+    if (!Mode || !Mode->HandleTownInterruption(this, ConvertOrdinal, Error)) ClientReceivePersonalTownError(Error);
+}
+
 AGameplayPlayerController::AGameplayPlayerController()
 {
     bAutoManageActiveCameraTarget = false;
@@ -190,6 +214,24 @@ void AGameplayPlayerController::RequestContinueRun()
     }
 }
 
+void AGameplayPlayerController::RequestTownChoice(FGameplayTag TownTag)
+{
+    if (!IsLocalController() || bEncounterPresentationTransition) return;
+    const FGameplayViewState View = GetCurrentViewState();
+    if (View.CompletedNodes.IsEmpty() || !View.TownChoices.ContainsByPredicate([TownTag](const FRunTownChoiceView& Card) { return Card.TownTag == TownTag; })) return;
+    ServerTownChoice(View.CompletedNodes.Last(), TownTag);
+}
+
+void AGameplayPlayerController::ServerTownChoice_Implementation(FName ExpectedNode, FGameplayTag TownTag)
+{
+    const AGameplayGameModeBase* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<AGameplayGameModeBase>() : nullptr;
+    AEncounterManager* Manager = Mode ? Mode->GetEncounterManager() : nullptr;
+    FRunAccountId Account;
+    if (!Manager || IsDevelopmentLobbyBlockingRunCommands()
+        || !Mode->ResolveRunParticipant(this, Account)) return;
+    Manager->VoteTown(Account, ExpectedNode, TownTag);
+}
+
 bool AGameplayPlayerController::CanIssueRunCommands() const
 {
     if (bEncounterPresentationTransition) return false;
@@ -219,6 +261,7 @@ void AGameplayPlayerController::RequestLeaveRunEncounter()
     const FGameplayViewState View = GetCurrentViewState();
     if (View.bPersonalTown && View.Phase == ERunPhase::Shop) RequestPersonalTown(ETownRequest::Exit);
     else if (View.bPersonalTown && View.bPveQuestAvailable) RequestPersonalTown(ETownRequest::OpenQuestBoard);
+    else if (View.bPersonalTown && View.Nodes.IsValidIndex(View.CompletedNodes.Num())) RequestPersonalTown(ETownRequest::ReadyForPvp, View.Nodes[View.CompletedNodes.Num()].NodeId);
     else if (!IsShopPurchasePending() && CanIssueRunCommands() && EncounterManager) EncounterManager->LeaveRunEncounter();
 }
 
@@ -264,14 +307,24 @@ FGuid AGameplayPlayerController::FindOwnCharacterId(const TArray<FRunPartyMember
 void AGameplayPlayerController::ApplyPersonalTown(FGameplayViewState& View) const
 {
     if (!View.bPersonalTown) return;
-    if (HasAuthority()) FGameplayPersonalView::FromRun(RunState, FindOwnCharacterId(View.PartyMembers)).ApplyTo(View);
+    const FGuid Voter = FindOwnCharacterId(View.PartyMembers);
+    for (FRunTownChoiceView& Card : View.TownChoices) Card.bVoted = Card.Voters.Contains(Voter);
+    if (View.bTownPaused)
+    {
+        if (View.Phase != ERunPhase::Result) View.Phase = ERunPhase::EncounterChoice;
+        View.EquipmentEditableCharacterIds.Reset();
+        View.ShopBuyerCharacterIds.Reset();
+    }
+    else if (HasAuthority()) FGameplayPersonalView::FromRun(RunState, FindOwnCharacterId(View.PartyMembers)).ApplyTo(View);
     else if (PrivateTown.CharacterId == FindOwnCharacterId(View.PartyMembers)) PrivateTown.ApplyTo(View);
     if (!PersonalTownMessage.IsEmpty()) View.FlowMessage = PersonalTownMessage;
 }
 
 bool AGameplayPlayerController::CanActInPersonalTown(const FGameplayViewState& View) const
 {
-    if (!View.bPersonalTown || bEncounterPresentationTransition) return false;
+    if (!View.bPersonalTown
+        || View.bTownPaused
+        || bEncounterPresentationTransition) return false;
     // A personal quest board shows the map while its owner can still act in town.
     // 개인 퀘스트 게시판은 소유자가 마을에서 행동할 수 있는 동안 지도 화면으로 표시합니다.
     return View.EquipmentEditableCharacterIds.Contains(GetInventoryCharacterId(View));
@@ -286,7 +339,7 @@ void AGameplayPlayerController::RequestPersonalTown(ETownRequest Request, FName 
 
 void AGameplayPlayerController::ServerPersonalTown_Implementation(uint8 Request, FName EncounterId, FGameplayTag Choice)
 {
-    if (Request <= static_cast<uint8>(ETownRequest::VoteQuest)) ExecutePersonalTown(static_cast<ETownRequest>(Request), EncounterId, Choice);
+    if (Request <= static_cast<uint8>(ETownRequest::ReadyForPvp)) ExecutePersonalTown(static_cast<ETownRequest>(Request), EncounterId, Choice);
 }
 
 void AGameplayPlayerController::ExecutePersonalTown(ETownRequest Request, FName EncounterId, FGameplayTag Choice)
@@ -302,6 +355,7 @@ void AGameplayPlayerController::ExecutePersonalTown(ETownRequest Request, FName 
         bSucceeded = Manager->RequestPersonalTown([&](URunStateSubsystem& Run, FText& OutError)
         {
             if (Request == ETownRequest::VoteQuest) return Run.VoteQuest(Account, Choice, OutError);
+            if (Request == ETownRequest::ReadyForPvp) return Run.ReadyForTownPvp(Account, EncounterId, OutError);
             const FRunPartyMember* Member = Run.GetPartyMembers().FindByPredicate([&Account](const FRunPartyMember& Entry) { return Entry.bCreated && Entry.OwnerAccountId == Account; });
             if (!Member) return false;
             const FGuid CharacterId = Member->CharacterId;
@@ -453,8 +507,8 @@ void AGameplayPlayerController::ServerPurchaseShopOffer_Implementation(FGuid Cha
     ExecuteShopPurchase(CharacterId, OfferId, ExpectedShopRevision);
 }
 
-// A started development lobby with every member connected is required before the server applies run commands.
-// 개발용 로비가 시작되고 모든 참가자가 연결된 상태여야 서버가 런 명령을 적용합니다.
+// The server checks the live lobby before every development request.
+// 개발용 요청마다 서버가 현재 로비 상태를 확인합니다.
 bool AGameplayPlayerController::IsDevelopmentLobbyBlockingRunCommands() const
 {
     const AGameplayGameState* State = GetWorld() ? GetWorld()->GetGameState<AGameplayGameState>() : nullptr;
@@ -895,7 +949,8 @@ void AGameplayPlayerController::RefreshTownPresentation(const FGameplayViewState
     UTownLevelSubsystem* TownLevels = GetWorld()->GetSubsystem<UTownLevelSubsystem>();
     // The inn is a local view within a single visit, including payment updates.
     // 여관은 결제 갱신을 포함해 한 번의 방문 동안만 유지하는 로컬 화면입니다.
-    if (View.Phase != ERunPhase::EncounterChoice || Progress.VisitIndex != PresentedVisitIndex
+    if (View.bTownPaused
+        || View.Phase != ERunPhase::EncounterChoice || Progress.VisitIndex != PresentedVisitIndex
         || (VisitedInn.IsValid() && !VisitedInn->BelongsToTown(Progress.TownTag))) VisitedInn.Reset();
     if (View.Phase != ERunPhase::EncounterChoice && View.Phase != ERunPhase::Shop && View.Phase != ERunPhase::Map)
     {
@@ -997,11 +1052,11 @@ bool AGameplayPlayerController::CanEnterTownBuilding(const FGameplayViewState& V
     if (Building->IsEncounterSite() && View.TownEncounters.IsEmpty()) return false;
     if (Building->IsInn() || Building->IsVillageChief()
         || Building->IsEncounterSite()) return CanChangeEquipment(View, GetInventoryCharacterId(View));
-    // Only the Host sets out for the PvP; before that anyone may vote at the gate or the quest giver.
-    // PvP 출발은 Host만 정하며 그 전에는 누구나 성문이나 퀘스트 NPC에서 투표할 수 있습니다.
+    // The gate sends a vote before the quest and the participant's own readiness on return.
+    // 성문은 퀘스트 전에는 투표를, 복귀 후에는 본인의 준비 상태를 보냅니다.
     const bool bPersonal = CanActInPersonalTown(View);
     if (!bPersonal && !CanIssueRunCommands()) return false;
-    if (Building->IsDeparture()) return !bPersonal || View.bPveQuestAvailable || CanIssueRunCommands();
+    if (Building->IsDeparture()) return !View.TownReadyCharacters.Contains(GetInventoryCharacterId(View));
     if (Building->IsQuestGiver()) return View.bPveQuestAvailable;
     return View.EncounterProgress.Offers.IsValidIndex(Building->GetSlotIndex()) && !RunTownEncounters::IsClosedSlot(View.EncounterProgress.Offers[Building->GetSlotIndex()]);
 }

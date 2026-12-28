@@ -175,17 +175,46 @@ void AEncounterManager::UpdateTownClock()
     const float Elapsed = static_cast<float>(FMath::Clamp(Now - TownClockTime, 0.0, 1.0));
     TownClockTime = Now;
     if (bShuttingDown || !RunState) return;
+    if (!RunState->GetMissingTownAccounts().IsEmpty())
+    {
+        // Wait for the assigned connection to show this town, including after streaming a personal shop.
+        // 개인 상점을 불러오는 경우에도 배정된 연결이 현재 마을을 표시할 때까지 기다립니다.
+        const AGameplayGameModeBase* Mode = GetWorld()->GetAuthGameMode<AGameplayGameModeBase>();
+        for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+        {
+            const AGameplayPlayerController* Controller = Cast<AGameplayPlayerController>(It->Get());
+            FRunAccountId Account;
+            if (Mode
+                && Controller
+                && Controller->GetShownTown() == RunState->GetEncounterProgress().TownTag
+                && Mode->ResolveRunParticipant(Controller, Account)) RunState->ConfirmTownReturn(Account);
+        }
+    }
     FText ManagedError;
     const bool bRunning = RunState->IsTownStayOpen()
         && !bPreparing && PendingResult == ECombatResult::None
         && IsTownShownToAll(RunState->GetEncounterProgress().TownTag)
         && ValidateManagedExecution(ManagedError);
-    if (bRunning && RunState->AdvanceTownStay(Elapsed) && Now >= TownDepartureRetryTime)
+    if (bRunning
+        && RunState->AdvanceTownStay(Elapsed)
+        && RunState->GetMissingTownAccounts().IsEmpty()
+        && Now >= TownDepartureRetryTime)
     {
         // Space out retries when saving the departure fails.
         // 출발 저장에 실패하면 간격을 두고 다시 시도합니다.
         TownDepartureRetryTime = Now + 5.0;
         EndTownStay();
+    }
+    else if (bRunning
+        && RunState->GetMissingTownAccounts().IsEmpty()
+        && Now >= TownDepartureRetryTime
+        && (RunState->IsTownPartyReady()
+            || (RunState->IsPveQuestAvailable()
+                && !RunState->GetQuestVote().Votes.IsEmpty()
+                && RunState->GetQuestVote().Votes.Num() == RunState->GetHumanAccounts().Num())))
+    {
+        TownDepartureRetryTime = Now + 5.0;
+        ResolveQuestDecision();
     }
     const bool bInTown = RunState->IsTownStayOpen();
     if (AGameplayGameState* State = GetWorld()->GetGameState<AGameplayGameState>()) State->SetTownClock(bInTown, bInTown && bRunning, RunState->GetTownSecondsLeft());
@@ -610,7 +639,7 @@ bool AEncounterManager::ConfigureCombatParticipants(FText& OutError)
         }
         return true;
     }
-    if (RunState->IsManagedRun())
+    if (RunState->HasParticipationRoster())
     {
         if (!ValidateManagedExecution(OutError, true))
         {
@@ -676,6 +705,11 @@ bool AEncounterManager::ConfigureCombatParticipants(FText& OutError)
 
 bool AEncounterManager::ValidateManagedExecution(FText& OutError, bool bAllowResumePending) const
 {
+    if (RunState && RunState->IsTownPaused())
+    {
+        OutError = FText::FromString(TEXT("재접속을 기다리는 동안에는 마을 이용이 중단됩니다."));
+        return false;
+    }
     if (!RunState || !RunState->IsManagedRun())
     {
         return true;
@@ -1285,10 +1319,27 @@ bool AEncounterManager::ContinueRun()
         OnFlowChanged.Broadcast();
         return false;
     }
-    if (GetNetMode() != NM_Standalone)
+    if (GetNetMode() != NM_Standalone && !RunState->GetTargetRunState().IsChoosingTown())
     {
         CleanupEncounter();
     }
+    return true;
+}
+
+bool AEncounterManager::VoteTown(const FRunAccountId& Account, FName ExpectedNode, FGameplayTag Destination)
+{
+    if (!HasAuthority() || bShuttingDown
+        || !RunState
+        || PendingResult != ECombatResult::None
+        || !ValidateManagedExecution(FlowMessage)) return false;
+    FlowMessage = FText::GetEmpty();
+    if (!RunState->VoteTown(Account, ExpectedNode, Destination))
+    {
+        FlowMessage = RunState->GetSaveError();
+        OnFlowChanged.Broadcast();
+        return false;
+    }
+    if (GetNetMode() != NM_Standalone && RunState->GetPhase() != ERunPhase::Result) CleanupEncounter();
     return true;
 }
 
@@ -1359,7 +1410,14 @@ bool AEncounterManager::RequestPersonalTown(TFunctionRef<bool(URunStateSubsystem
 
 void AEncounterManager::ResolveQuestDecision()
 {
-    if (!RunState->UsesPersonalTown()) return;
+    if (!RunState->UsesPersonalTown()
+        || RunState->IsTownPaused()
+        || !RunState->GetMissingTownAccounts().IsEmpty()) return;
+    if (RunState->IsTownPartyReady())
+    {
+        LeaveRunEncounter();
+        return;
+    }
     if (RunState->GetPhase() == ERunPhase::EncounterChoice) RunState->ApplyQuestDecision();
     const FGameplayTag Decision = RunState->GetQuestVote().Decision;
     const int32 Next = RunState->GetCompletedNodes().Num();

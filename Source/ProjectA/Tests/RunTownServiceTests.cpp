@@ -131,7 +131,7 @@ namespace
             TMap<int32, float> FinalMP;
             FinalMP.Add(0, 0.f);
             if (!Run->CompleteEncounter(ECombatResult::Victory, {}, {}, &FinalMP) || !RunRewardTests::CollectPendingGoldRewards(Run.Get())) return false;
-            return Run->ContinueRun();
+            return RunRewardTests::ContinueWithFirstTown(*Run);
         }
     };
 }
@@ -176,7 +176,7 @@ bool FRunTownStayTest::RunTest(const FString& Parameters)
     TestNotNull(TEXT("PvP 상대를 배정한다"), Run.GetTargetRunState().FindPvpOpponent(1));
     TestFalse(TEXT("출발하면 체류가 끝난다"), Run.IsTownStayOpen() || Run.EndTownStay());
     if (!TestTrue(TEXT("다음 마을 도착"), Run.BeginEncounter(Run.GetNodes()[1].NodeId, FGameplayTag()) && Run.MarkCombatStarted() && Run.CompleteEncounter(ECombatResult::Victory, {})
-        && RunRewardTests::CollectPendingGoldRewards(&Run) && Run.ContinueRun())) return false;
+        && RunRewardTests::CollectPendingGoldRewards(&Run) && RunRewardTests::ContinueWithFirstTown(Run))) return false;
     TestEqual(TEXT("다음 마을은 전체 시간으로 다시 시작한다"), Run.GetTownSecondsLeft(), Full);
 
     for (const bool bOnBoard : {false, true})
@@ -282,13 +282,21 @@ bool FRunTownQuiverTest::RunTest(const FString& Parameters)
     TStrongObjectPtr<URunSaveGame> Save(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Fixture.Error)));
     if (!Save) return false;
     const FGameplayTag OffHand = URunEquipmentCatalog::GetWeaponSlot(1);
-    const int32 Equipped = RunEquipmentRules::FindItemIndexAtSlot(Save->Party[1], OffHand);
-    if (!TestTrue(TEXT("궁수의 기본 화살통 장착"), Save->Party[1].Items.IsValidIndex(Equipped))) return false;
-    const auto Arrows = [&Run, Equipped]()
+    // Companion shopping can replace the quiver or shift its bag index when a spare bow is sold.
+    // 동료가 화살통을 교체하거나 여분의 활을 팔면 가방 인덱스가 바뀔 수 있어 현재 보조 손을 다시 조회합니다.
+    const auto EquippedQuiver = [&Run, OffHand]() -> const FRunItemDefinition*
     {
-        const FRunItemDefinition& Item = Run.GetPartyMembers()[1].Items[Equipped];
-        return RunEquipmentRules::GetQuiverCapacity(Item) - Item.AmmoSpent;
+        const FRunPartyMember& Archer = Run.GetPartyMembers()[1];
+        const int32 Index = RunEquipmentRules::FindItemIndexAtSlot(Archer, OffHand);
+        return Archer.Items.IsValidIndex(Index) ? &Archer.Items[Index] : nullptr;
     };
+    const auto Arrows = [&EquippedQuiver]()
+    {
+        const FRunItemDefinition* Item = EquippedQuiver();
+        const int32 Capacity = Item ? RunEquipmentRules::GetQuiverCapacity(*Item) : 0;
+        return Capacity > 0 ? Capacity - Item->AmmoSpent : INDEX_NONE;
+    };
+    if (!TestNotNull(TEXT("궁수의 기본 화살통 장착"), EquippedQuiver())) return false;
     TestEqual(TEXT("첫 마을의 기본 화살통은 가득 차 있다"), Arrows(), 30);
 
     // Seed a different party member's bag with a partially used, larger quiver.
@@ -306,8 +314,11 @@ bool FRunTownQuiverTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("이어하기만으로 예비 화살통을 채우지 않는다"), Run.GetPartyMembers()[0].Items[Spare].AmmoSpent, 11);
     if (!Run.LeaveRunEncounter() || !Run.BeginEncounter(Run.GetNodes()[0].NodeId, RunPveDifficulty::GetMediumTag())) return false;
     if (!Run.MarkCombatStarted()) return false;
+    if (!TestNotNull(TEXT("퀘스트에 가져간 화살통"), EquippedQuiver())) return false;
+    const int32 QuestCapacity = RunEquipmentRules::GetQuiverCapacity(*EquippedQuiver());
+    if (!TestTrue(TEXT("퀘스트 출발 시 화살통이 가득 차 있다"), QuestCapacity > 0 && Arrows() == QuestCapacity)) return false;
     TMap<int32, int32> Ammo;
-    Ammo.Add(1, 31);
+    Ammo.Add(1, QuestCapacity + 1);
     TestFalse(TEXT("잘못된 최종 잔탄으로 전투를 끝낼 수 없다"), Run.CompleteEncounter(ECombatResult::Victory, {}, {}, nullptr, nullptr, Ammo));
     Ammo[1] = 0;
     if (!TestTrue(TEXT("빈 화살통으로 퀘스트 완료"), Run.CompleteEncounter(ECombatResult::Victory, {}, {}, nullptr, nullptr, Ammo))) return false;
@@ -318,25 +329,28 @@ bool FRunTownQuiverTest::RunTest(const FString& Parameters)
     const FRunEquipmentVisual* Quiver = Visuals.FindByPredicate([OffHand](const FRunEquipmentVisual& Item) { return Item.SlotTag == OffHand; });
     if (!TestNotNull(TEXT("장착된 화살통"), Quiver)) return false;
     TestEqual(TEXT("전투 장비 잔탄 유지"), Quiver->GetRemainingAmmo(), 0);
-    TestEqual(TEXT("전투 중 보충 한도 유지"), Quiver->AmmoCapacity, 30);
+    TestEqual(TEXT("전투 중 보충 한도 유지"), Quiver->AmmoCapacity, QuestCapacity);
     const FString Details = RunItemPresentation::EquipmentDetails(Bag).ToString();
     TestTrue(TEXT("예비 화살통의 잔탄과 보충 시점 안내"), Details.Contains(TEXT("39/50발")) && Details.Contains(TEXT("마을에 도착")));
     FRunCheckpointStorage::FailNextWriteForTesting();
     TestFalse(TEXT("마을 도착 저장 실패"), Run.ContinueRun());
     TestEqual(TEXT("저장 실패 시 빈 화살통 유지"), Arrows(), 0);
     if (!TestTrue(TEXT("같은 마을에 복귀하고 이어하기"), Run.ContinueRun() && Run.LoadStandaloneCheckpoint(Fixture.Error))) return false;
-    TestEqual(TEXT("궁수가 장착한 화살통 보충"), Arrows(), 30);
+    TestEqual(TEXT("궁수가 장착한 화살통 보충"), Arrows(), QuestCapacity);
     const FRunItemDefinition& Refilled = Run.GetPartyMembers()[0].Items[Spare];
     TestTrue(TEXT("다른 파티원의 예비 화살통 유지"), Refilled.ItemInstanceId == Bag.ItemInstanceId);
     TestTrue(TEXT("예비 화살통도 원래 용량으로 보충"), Refilled.AmmoSpent == 0 && Refilled.AmmoCapacity == 50);
 
     if (!Run.LeaveRunEncounter() || !Run.BeginEncounter(Run.GetNodes()[1].NodeId)) return false;
     if (!Run.MarkCombatStarted()) return false;
+    if (!TestNotNull(TEXT("스냅샷 전투에 가져간 화살통"), EquippedQuiver())) return false;
+    const int32 PvpCapacity = RunEquipmentRules::GetQuiverCapacity(*EquippedQuiver());
+    if (!TestTrue(TEXT("스냅샷 전투 출발 시 화살통이 가득 차 있다"), PvpCapacity > 7 && Arrows() == PvpCapacity)) return false;
     Ammo[1] = 7;
     if (!TestTrue(TEXT("스냅샷 전투 종료"), Run.CompleteEncounter(ECombatResult::Victory, {}, {}, nullptr, nullptr, Ammo))) return false;
     TestEqual(TEXT("전투 결과에 일부 남은 화살 저장"), Arrows(), 7);
-    if (!TestTrue(TEXT("다음 마을에 도착"), Run.ContinueRun())) return false;
-    TestEqual(TEXT("마을이 바뀌어도 최대치까지 보충"), Arrows(), 30);
+    if (!TestTrue(TEXT("다음 마을에 도착"), RunRewardTests::ContinueWithFirstTown(Run))) return false;
+    TestEqual(TEXT("마을이 바뀌어도 최대치까지 보충"), Arrows(), PvpCapacity);
     return true;
 }
 

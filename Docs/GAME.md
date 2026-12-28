@@ -211,8 +211,8 @@
 - 로컬 개발 플레이에서 콘솔(`~`)로 `DebugTown list`를 입력하면 활성 마을 목록이 나온다. `DebugTown 3`, `DebugTown 용암 마을`, `DebugTown Lava`, `DebugTown Town_Volcano`, `DebugTown Town.Theme.Volcano`는 모두 용암 마을을 연다. 번호는 활성 행 순서다.
 - `Development/DebugTown`은 런·상점 거래·저장 없이 마을 전경을 보여 준다. 직접 열거나 `DebugTown`만 입력하면 황금밀밭 마을이 나온다. 같은 명령으로 마을을 바꾸고 `open MainMenu`로 돌아간다.
 - 1구간은 황금밀밭 마을로 고정한다. 2~4구간은 초반, 5~8구간은 중반, 9구간부터는 후반이다. [TOWNS.csv](../DataCatalogs/TOWNS.csv)에서 활성 마을 38종의 등장 구간 태그와 가중치를 런 시작 시 고정한다. 여러 구간은 `|`로 연결한다.
-- 방문한 마을은 다른 구간에서도 제외한다. 남은 후보 중 한 곳을 가중치에 비례해 뽑고, 추가 구간에서 후반 후보를 모두 소진하면 후반 후보만 다시 채운다. 퀘스트 복귀는 새 방문으로 세지 않는다.
-- [마을별 확률표](Towns/TOWN_PROBABILITY_ASSETS.csv)는 기본 10구간과 최대 12구간을 모두 방문할 때의 이론값이다. 구간별 열은 이전 추첨 결과를 모두 고려한 확률이다. [마을 목록](Towns/TOWN_ASSETS.csv)에서 희귀로 분류한 활성 마을 3종의 가중치는 0.5~1, 일반 추첨 마을은 3~12다.
+- Snapshot 전투 정산 후 Run이 이어지면 [다음 마을](TOWNS.md#다음-마을-선택)을 고른다. 미방문 마을에서 가중치에 따라 기본 3곳, 피오르 항구 출발 시 9곳까지 중복 없이 제시한다. 선택하지 않은 곳은 다시 나올 수 있다. 추가 구간에서 후반 후보가 소진되면 후반만 다시 채운다.
+- [마을별 확률표](Towns/TOWN_PROBABILITY_ASSETS.csv)는 후보 노출 확률과 후보 중 균등 선택을 가정한 방문 추정치를 구분한다. 실측 방문률은 미집계다. [마을 목록](Towns/TOWN_ASSETS.csv)에서 희귀로 분류한 활성 마을 3종의 가중치는 0.5~1, 일반 추첨 마을은 3~12다.
 - `Town/Themes/DA_TownTheme_<이름>`이 태그와 소리, 마을(`LEVEL/Towns/Town_<이름>`), 전투장(`LEVEL/Arenas/Arena_<이름>`)을 연결한다. 테마 목록은 `DefaultGame.ini`의 `ProjectATownSettings.Themes`에 둔다.
 - 새 게임·이어하기와 마을 간 이동은 도착지 테마의 `LoadingIllustration`(`UI/Loading/Towns/T_Loading_<이름>`)을 표시한다. 마을 스트리밍과 카메라 전환이 끝나면 닫히며, 같은 마을의 상점 이동에는 표시하지 않는다.
 - `UTownLevelSubsystem`은 마을 방문 중 전투장을 미리 불러온다. 테마 조명 사용 시 `WorldLighting`, 전투장 표시 시 `CombatFloor`도 숨긴다. 전투장 배경은 충돌·내비게이션에 참여하지 않는다. 두 레벨은 로컬로 스트리밍한다.
@@ -237,6 +237,7 @@
 - 선택 건물(포커스)은 호버와 별개 상태다. `AGameplayPlayerController::SetFocusedTownBuilding`이 단일 진입점이고 지금은 마우스 호버가 호출한다(패드·키보드도 같은 함수 + `ActivateFocusedTownBuilding`). 들어갈 수 있는 건물(상점·출구·퀘스트 가능 시 NPC)만 포커스된다.
 - 포커스 표시: `HighlightActors`에 스텐실 1 → `M_Town_Outline`이 상점 전체 바깥 둘레에만 금색 테두리+옅은 채움(`Focus*` 파라미터, 안쪽 틈은 채움). 잎(마스크드 양면 식생)은 강조에서 뺀다, 건물의 `FocusLight` 점등, 이름표는 금색 배경에 진한 글씨로 커지며 살짝 떠오름. 스텐실은 `r.CustomDepth=3` 필요. `HighlightActors`·조명 위치는 마을 레시피가 굽고 레벨에서 수정한다.
 - 성문 길의 출구("출발 · 다음 전투", `TownBuilding` 출발 지점)를 클릭하면 다음 전투로 떠난다. 출구가 없는 마을에서만 하단 출발 버튼을 보인다. 용병 길드는 퀘스트가 있을 때만 이름표가 뜨고 들어갈 수 있다(NPC가 없는 마을은 하단 퀘스트 버튼).
+- 협동에서 퀘스트 복귀 후 성문이나 출발 버튼은 본인의 PvP 출발 준비를 표시한다. 인간 전원이 준비하면 출발한다. 연결 중단 시 진행과 시계를 멈추고 [복귀·재개 규칙](MULTIPLAYER.md#2-확정-정책)을 따른다.
 - **체류 시간**은 마을마다 5분(시험안, `ProjectATownSettings.StaySeconds`)이다. 마을 전경·상점·여관·가방·퀘스트 게시판에서 흐르고, 난이도를 고른 뒤 PvE 전투·결과창과 마을 로딩 중에는 멈춘다. PvE에서 이기고 돌아오면 남은 시간에 15초(`QuestVictorySeconds`)를 더해 이어지고 다음 마을에서 새로 시작한다.
 - 0초가 되면 열린 상점을 닫고 PvP로 출발한다. 하지 않은 퀘스트는 건너뛴 것으로 처리하며, 협동은 [받은 표로 투표를 마감](MULTIPLAYER.md#2-확정-정책)한다. 서버가 시간을 세며 남은 시간은 Run이 저장될 때 함께 기록한다. 시계(`WBP_TownClockWidget`)는 상단 중앙의 마을 이름 아래에 표시하고 30초부터 붉게 바뀐다.
 - 황금밀밭 **촌장**을 처음 클릭하면 AI 포함 파티원 전원이 흰색 공통 장비 3개씩을 무료로 받는다. 각자 중복을 허용해 추첨하며 같은 장비도 개별 보관한다. 파티 전체에 Run당 한 번만 지급한다.

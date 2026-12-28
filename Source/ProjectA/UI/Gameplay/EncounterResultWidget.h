@@ -22,6 +22,7 @@ class UVerticalBox;
 class UWidgetSwitcher;
 class UGameplayActionButton;
 class UShopItemTooltipWidget;
+class UTownChoiceWidget;
 struct FGameplayViewState;
 
 struct FRunRatingSummary
@@ -218,6 +219,13 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<UCombatAnalysisWidget> Analysis;
 
+    void ShowTownChoices(const FGameplayViewState& View);
+    void CloseTownChoices();
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTownChoiceWidget> TownChoiceScreen;
+
+    bool bChoosingTown = false;
     bool bContinueAllowed = true;
     bool bRewardsComplete = true;
     bool bRewardSelectionAllowed = false;

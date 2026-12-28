@@ -10,11 +10,59 @@
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "Game/Run/RunTownLayout.h"
+#include "Game/Run/RunItemCatalog.h"
+#include "Game/Town/TownLevelSubsystem.h"
+#include "Game/Town/TownThemeDataAsset.h"
 #include "Net/UnrealNetwork.h"
 #include "Game/Development/DevelopmentCoopLobby.h"
 
 namespace
 {
+    void BuildDestinations(const URunStateSubsystem& Run, FGameplayViewState& View)
+    {
+        const FRunTargetState& State = Run.GetTargetRunState();
+        if (!State.IsChoosingTown()) return;
+        for (const FGameplayTag Tag : State.Destinations.Last().Candidates)
+        {
+            const FRunTownDefinition* Town = State.Towns.FindByPredicate([Tag](const FRunTownDefinition& Entry) { return Entry.TownTag == Tag; });
+            if (!Town) continue;
+            FRunTownChoiceView& Card = View.TownChoices.AddDefaulted_GetRef();
+            Card.TownTag = Tag;
+            Card.Name = Town->TownName;
+            if (const UTownThemeDataAsset* Theme = UTownLevelSubsystem::FindTheme(Tag)) Card.Preview = Theme->LoadingIllustration;
+            TArray<FString> Monsters;
+            TArray<FString> Items;
+            TArray<FString> Encounters;
+            for (const FRunTownSquad& Squad : State.LevelDesign.Squads)
+            {
+                if (Squad.TownTag != Tag || Squad.Weight <= 0.f) continue;
+                for (const FRunSquadMember& Member : Squad.Members)
+                {
+                    const auto* Monster = State.LevelDesign.Catalog.FindByPredicate([&](const FRunMonsterDefinition& Entry) { return Entry.MonsterId == Member.MonsterId; });
+                    if (Monster) Monsters.AddUnique(Monster->DisplayName.ToString());
+                }
+            }
+            for (const FRunItemDefinition& Item : Run.GetItemShopState().Catalog)
+            {
+                if (Item.Tags.HasTagExact(Tag)
+                    && Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag())
+                    && !Item.Tags.HasTagExact(RunItemCatalog::GetDrawSuspendedTag())) Items.AddUnique(Item.DisplayName.ToString());
+            }
+            for (const auto* Event : RunTownEncounters::FindInTown(Tag)) Encounters.AddUnique(Event->Name.ToString());
+            const auto Join = [](const TArray<FString>& Names) { return FText::FromString(Names.IsEmpty() ? FString(TEXT("없음")) : FString::Join(Names, TEXT(" · "))); };
+            Card.Monsters = Join(Monsters);
+            Card.Specialties = Join(Items);
+            Card.Encounters = Join(Encounters);
+            for (const FRunQuestVote& Vote : State.DestinationVote.Votes)
+            {
+                if (Vote.Choice != Tag) continue;
+                const auto* Member = View.PartyMembers.FindByPredicate([&](const FRunPartyMember& Entry) { return Entry.bCreated && Entry.OwnerAccountId == Vote.AccountId; });
+                if (Member) Card.Voters.AddUnique(Member->CharacterId);
+            }
+            Card.Votes = Card.Voters.Num();
+        }
+    }
+
     // Copy the displayed stock directly. Candidate lists stay on the server and allocate no space in the view.
     // 진열 상품을 바로 복사하고 서버의 후보 목록은 표시 데이터에 공간을 할당하지 않습니다.
     FRunSkillShopState BuildShopView(const FRunSkillShopState& Source)
@@ -135,6 +183,7 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
         View.PartyMembers = Run->GetPartyMembers();
         View.Nodes = Run->GetNodes();
         View.CompletedNodes = Run->GetCompletedNodes();
+        if (View.Phase == ERunPhase::Result) BuildDestinations(*Run, View);
         View.EncounterProgress = Run->GetEncounterProgress();
         View.PresentedTownTag = View.EncounterProgress.TownTag;
         View.PresentedTownName = View.EncounterProgress.TownName;
@@ -150,6 +199,33 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
         View.bPveQuestAvailable = Run->IsPveQuestAvailable();
         View.bStarterKitClaimed = Run->GetTargetRunState().bStarterKitClaimed;
         View.bCanReturnToTown = Run->CanReturnToTown();
+        if (View.bPersonalTown && View.Phase == ERunPhase::Result)
+        {
+            View.bTownPaused = Run->IsTownPaused();
+            if (View.bTownPaused) View.FlowMessage = FText::FromString(TEXT("참가자 재접속을 기다립니다."));
+        }
+        if (View.bPersonalTown && Run->IsTownStayOpen())
+        {
+            View.bTownPaused = Run->IsTownPaused();
+            for (const FRunParticipantData& Participant : Run->GetRunIdentity().OriginalParticipants)
+            {
+                if (Run->GetMissingTownAccounts().Contains(Participant.AccountId)) View.MissingTownOrdinals.Add(Participant.JoinOrdinal);
+            }
+            if (View.bTownPaused)
+            {
+                View.FlowMessage = FText::FromString(View.MissingTownOrdinals.IsEmpty() ? TEXT("AI 전환 완료 · 방장이 마을을 재개할 수 있습니다.") : TEXT("재접속 대기 중 · 마을 이용과 시계가 멈췄습니다."));
+            }
+            else if (!View.MissingTownOrdinals.IsEmpty()) AppendFlowMessage(View.FlowMessage, FText::FromString(TEXT("전투 출발 전 재접속 또는 AI 전환이 필요합니다.")));
+            if (!View.bPveQuestAvailable)
+            {
+                for (const FRunPartyMember& Member : View.PartyMembers)
+                {
+                    const FRunPersonalState* State = Run->FindPersonalState(Member.CharacterId);
+                    if (State && State->bPvpReady) View.TownReadyCharacters.Add(Member.CharacterId);
+                }
+                AppendFlowMessage(View.FlowMessage, FText::FromString(FString::Printf(TEXT("PvP 출발 준비 %d/%d"), View.TownReadyCharacters.Num(), Run->GetHumanAccounts().Num())));
+            }
+        }
         // The wipe that ends the Run is not recorded as passed, so its life is subtracted here.
         // Run을 끝낸 전멸은 넘긴 전투로 기록하지 않으므로 그 목숨은 여기서 뺍니다.
         View.LivesRemaining = !Run->IsTargetRun() ? -1 : View.Phase == ERunPhase::Defeat ? 0 : Run->GetTargetRunState().GetLivesRemaining();
@@ -209,7 +285,8 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
                 Portrait.Intelligence = Profession.Intelligence;
             }
             if (!Member.bCreated || (bRevival ? Member.CurrentHP != 0.f : Member.CurrentHP <= 0.f) || !Member.CharacterId.IsValid() || Member.OwnerAccountId.IsEmpty()) continue;
-            if (!(bOrdinarySinglePlayer ? Member.bPlayerControlled : !Run->IsManagedRun() || Run->GetParticipation().HumanParticipants.Contains(Member.OwnerAccountId))) continue;
+            const bool bHuman = bOrdinarySinglePlayer ? Member.bPlayerControlled : !Run->HasParticipationRoster() || Run->GetParticipation().HumanParticipants.Contains(Member.OwnerAccountId);
+            if (View.bTownPaused || !bHuman) continue;
             View.ShopBuyerCharacterIds.Add(Member.CharacterId);
             // A resolved profession already guarantees a finite positive MaxHP.
             // 해석에 성공한 직업은 이미 유한한 양수 MaxHP를 보장합니다.

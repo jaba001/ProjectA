@@ -64,6 +64,8 @@ private:
     void HandleLeave(FName ActionId);
     void HandleTownDepart(FName ActionId);
     void HandleQuest(FName ActionId);
+    void RefreshTownInterruption(const FGameplayViewState& View, FText& MessageText);
+    int32 PendingAIOrdinal = INDEX_NONE;
     void HandlePurchase(FName OfferId);
     void EnsureShopCards(int32 OfferCount);
     void RefreshItemCard(int32 Index, int32 OfferIndex, const FGameplayViewState& View, const AGameplayPlayerController* Controller, const FRunPartyMember* Buyer);

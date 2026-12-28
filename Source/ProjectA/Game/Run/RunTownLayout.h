@@ -25,6 +25,8 @@ namespace RunTownLayout
     PROJECTA_API bool Load(FRunTargetState& State, FText& OutError);
     PROJECTA_API bool LoadFromString(FString CsvText, FRunTargetState& State, FText& OutError);
     PROJECTA_API bool Validate(const FRunTargetState& State, FText& OutError);
+    PROJECTA_API bool DrawDestinations(const FRunTargetState& State, int32 CombatIndex, TArray<FGameplayTag>& OutTags);
+    PROJECTA_API bool ValidateDestinations(const URunSaveGame& Save);
     // Draw the town of one combat boundary from the frozen weights and seed.
     // 고정된 가중치와 시드로 전투 경계 하나의 마을을 뽑습니다.
     PROJECTA_API const FRunTownDefinition* SelectTown(const FRunTargetState& State, int32 CombatIndex);

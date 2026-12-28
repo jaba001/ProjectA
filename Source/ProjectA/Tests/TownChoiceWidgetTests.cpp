@@ -1,0 +1,117 @@
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Misc/AutomationTest.h"
+#include "Components/Button.h"
+#include "Components/HorizontalBox.h"
+#include "Components/Image.h"
+#include "Components/TextBlock.h"
+#include "Engine/Engine.h"
+#include "Engine/Texture2D.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "UI/Gameplay/EncounterResultWidget.h"
+#include "UI/Gameplay/TownChoiceWidget.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownChoiceWidgetTest, "ProjectA.Standalone.TownChoices", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownChoiceWidgetTest::RunTest(const FString& Parameters)
+{
+    APlayerController* Owner = nullptr;
+    for (const FWorldContext& Context : GEngine->GetWorldContexts())
+    {
+        if (Context.WorldType == EWorldType::Game && Context.World()) Owner = Context.World()->GetFirstPlayerController();
+    }
+    if (!TestTrue(TEXT("마을 선택의 로컬 플레이어"), Owner && Owner->IsLocalController())) return false;
+    UClass* ResultClass = LoadClass<UEncounterResultWidget>(nullptr, TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_EncounterResultWidget.WBP_EncounterResultWidget_C"));
+    UEncounterResultWidget* Result = ResultClass ? CreateWidget<UEncounterResultWidget>(Owner, ResultClass) : nullptr;
+    if (!TestNotNull(TEXT("결과창"), Result)) return false;
+    UButton* Continue = Cast<UButton>(Result->GetWidgetFromName(TEXT("Button_Continue")));
+    UTexture2D* Preview = LoadObject<UTexture2D>(nullptr, TEXT("/Game/User_JeHoon/UI/Loading/Towns/T_Loading_DesertOasis.T_Loading_DesertOasis"));
+    if (!TestNotNull(TEXT("기존 계속하기"), Continue) || !TestNotNull(TEXT("마을 전경"), Preview)) return false;
+
+    FGameplayViewState View;
+    View.Phase = ERunPhase::Result;
+    View.LastResult = ECombatResult::Victory;
+    View.bPersonalTown = true;
+    Result->SetContinueEnabled(false);
+    Result->RefreshResult(View);
+    TestTrue(TEXT("일반 참가자의 결과창에는 계속하기 권한 없음"), !Continue->GetIsEnabled() && Continue->GetVisibility() == ESlateVisibility::Visible);
+    const TCHAR* Towns[] =
+    {
+        TEXT("DesertOasis"), TEXT("DwarfMine"), TEXT("PirateHarbor"), TEXT("Witch"), TEXT("Mushroom"), TEXT("SkyIsland"), TEXT("TurtleShell"), TEXT("DragonBones"), TEXT("Atlantis")
+    };
+    for (const TCHAR* Town : Towns)
+    {
+        FRunTownChoiceView& Choice = View.TownChoices.AddDefaulted_GetRef();
+        Choice.TownTag = FGameplayTag::RequestGameplayTag(FName(*FString::Printf(TEXT("Town.Theme.%s"), Town)));
+        Choice.Name = FText::Format(FText::FromString(TEXT("후보 {0}")), View.TownChoices.Num());
+        Choice.Preview = Preview;
+        Choice.Monsters = FText::FromString(TEXT("늑대"));
+        Choice.Specialties = FText::FromString(TEXT("특산품 목록"));
+        Choice.Encounters = FText::FromString(TEXT("특수 인카운터 목록"));
+    }
+    Result->RefreshResult(View);
+    UTownChoiceWidget* Screen = Cast<UTownChoiceWidget>(Result->GetWidgetFromName(TEXT("TownChoiceScreen")));
+    if (!TestNotNull(TEXT("결과창 안의 마을 선택 화면"), Screen)) return false;
+    TestTrue(TEXT("선택 중 계속하기 숨김"), Continue->GetVisibility() == ESlateVisibility::Collapsed && Screen->GetVisibility() == ESlateVisibility::SelfHitTestInvisible);
+    UHorizontalBox* Cards = Cast<UHorizontalBox>(Screen->GetWidgetFromName(TEXT("TownCards")));
+    UButton* Previous = Cast<UButton>(Screen->GetWidgetFromName(TEXT("Button_PreviousTowns")));
+    UButton* Next = Cast<UButton>(Screen->GetWidgetFromName(TEXT("Button_NextTowns")));
+    if (!TestNotNull(TEXT("이전 페이지"), Previous) || !TestNotNull(TEXT("다음 페이지"), Next)) return false;
+    if (!TestNotNull(TEXT("후보 목록"), Cards) || !TestEqual(TEXT("한 화면에 세 곳 표시"), Cards->GetChildrenCount(), 3)) return false;
+    const auto CheckCard = [&](int32 Index, int32 Candidate, bool bEnabled)
+    {
+        UTownChoiceCard* Card = Cast<UTownChoiceCard>(Cards->GetChildAt(Index));
+        if (!TestNotNull(TEXT("마을 카드"), Card)) return;
+        UButton* Choose = Cast<UButton>(Card->GetWidgetFromName(TEXT("Button_ChooseTown")));
+        UImage* Image = Cast<UImage>(Card->GetWidgetFromName(TEXT("TownPreview")));
+        if (!TestNotNull(TEXT("마을 선택 버튼"), Choose) || !TestNotNull(TEXT("전경 이미지"), Image)) return;
+        TestEqual(TEXT("해당 참가자의 투표 가능 여부"), Choose->GetIsEnabled(), bEnabled);
+        TestTrue(TEXT("원본 전경 표시"), Image->GetBrush().GetResourceObject() == Preview);
+        const FRunTownChoiceView& Expected = View.TownChoices[Candidate];
+        const auto CheckText = [&](const TCHAR* Id, const FText& Value)
+        {
+            UTextBlock* Text = Cast<UTextBlock>(Card->GetWidgetFromName(FName(Id)));
+            if (TestNotNull(Id, Text)) TestEqual(Id, Text->GetText().ToString(), Value.ToString());
+        };
+        CheckText(TEXT("TownName"), Expected.Name);
+        CheckText(TEXT("Monsters"), Expected.Monsters);
+        CheckText(TEXT("Specialties"), Expected.Specialties);
+        CheckText(TEXT("Encounters"), Expected.Encounters);
+        CheckText(TEXT("Votes"), View.bPersonalTown ? FText::Format(FText::FromString(TEXT("{0}표")), Expected.Votes) : FText::GetEmpty());
+    };
+    CheckCard(0, 0, true);
+    Next->OnClicked.Broadcast();
+    Next->OnClicked.Broadcast();
+    TestFalse(TEXT("마지막 페이지의 다음 버튼 비활성화"), Next->GetIsEnabled());
+    CheckCard(2, 8, true);
+    View.TownChoices[8].Votes = 1;
+    View.TownChoices[8].bVoted = true;
+    Result->RefreshResult(View);
+    CheckCard(2, 8, false);
+    Previous->OnClicked.Broadcast();
+    CheckCard(1, 4, false);
+    FGameplayViewState Empty;
+    Empty.Phase = ERunPhase::Result;
+    Empty.LastResult = ECombatResult::Victory;
+    Result->RefreshResult(Empty);
+    Result->RefreshResult(View);
+    CheckCard(2, 8, false);
+    View.TownChoices.SetNum(3);
+    View.bPersonalTown = false;
+    Result->RefreshResult(View);
+    TestTrue(TEXT("일반 후보는 페이지 이동 없이 세 곳 표시"), Cards->GetChildrenCount() == 3 && Previous->GetVisibility() == ESlateVisibility::Collapsed);
+    CheckCard(2, 2, true);
+    View.TownChoices.SetNum(1);
+    Result->RefreshResult(View);
+    TestTrue(TEXT("후보 부족 시 한 곳만 표시"), Cards->GetChildrenCount() == 1 && Next->GetVisibility() == ESlateVisibility::Collapsed);
+    CheckCard(0, 0, true);
+    View.TownChoices.Reset();
+    Result->SetContinueEnabled(true);
+    Result->RefreshResult(View);
+    TestTrue(TEXT("결과창 재사용 시 이전 후보 제거"), Screen->GetVisibility() == ESlateVisibility::Collapsed && Cards->GetChildrenCount() == 0);
+    TestTrue(TEXT("기존 계속하기 복원"), Continue->GetVisibility() == ESlateVisibility::Visible && Continue->GetIsEnabled());
+    return true;
+}
+
+#endif

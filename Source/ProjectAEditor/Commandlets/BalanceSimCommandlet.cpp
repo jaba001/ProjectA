@@ -174,13 +174,25 @@ namespace BalanceSim
         return Run.CanContinueAfterRewards();
     }
 
+    bool ContinueRoute(URunStateSubsystem& Run, AEncounterManager& Encounter)
+    {
+        if (!Encounter.ContinueRun()) return false;
+        if (!Run.GetTargetRunState().IsChoosingTown()) return true;
+        const FGameplayTag Town = Run.GetTargetRunState().Destinations.Last().Candidates[0];
+        for (const FRunAccountId& Account : Run.GetHumanAccounts())
+        {
+            if (!Encounter.VoteTown(Account, Run.GetCurrentNodeId(), Town)) return false;
+        }
+        return !Run.GetTargetRunState().IsChoosingTown();
+    }
+
     // No prefix combat is counted. Normal Run transactions still choose rewards, grow the party and match opponents.
     // 앞선 전투는 집계에서 빼고 실제 여정 절차로 보상 선택, 성장, 상대 배정을 처리합니다.
     bool AdvancePrefix(URunStateSubsystem& Run, AEncounterManager& Encounter, FRandomStream& Policy, FText& Error, FName Node, FGameplayTag Difficulty)
     {
         if (!Run.BeginEncounter(Node, Difficulty) || !Run.MarkCombatStarted()) return false;
         if (!Run.CompleteEncounter(ECombatResult::Victory) || !Rewards(Run, Encounter, Policy, Error)) return false;
-        return Encounter.ContinueRun();
+        return ContinueRoute(Run, Encounter);
     }
 
     struct FCarriedResources
@@ -399,7 +411,7 @@ namespace BalanceSim
                         Combat.Result = ECombatResult::None;
                         if (Combat.Number == Options.StopAfter())
                         {
-                            if (Phase == ERunPhase::Result && !Encounter->ContinueRun()) break;
+                            if (Phase == ERunPhase::Result && !ContinueRoute(*Run, *Encounter)) break;
                             Outcome = TEXT("Probe") + Result;
                             break;
                         }
@@ -415,7 +427,7 @@ namespace BalanceSim
                         // 마지막 결과도 정상 Continue를 거친 뒤에만 완주로 기록합니다.
                         if (Phase == ERunPhase::Result && Run->GetCompletedNodes().Num() == Run->GetNodes().Num())
                         {
-                            if (!Encounter->ContinueRun()) break;
+                            if (!ContinueRoute(*Run, *Encounter)) break;
                             continue;
                         }
                         Outcome = TEXT("StepLimit");
@@ -493,7 +505,7 @@ namespace BalanceSim
                     }
                     else if (Phase == ERunPhase::Result)
                     {
-                        if (!Encounter->ContinueRun()) break;
+                        if (!ContinueRoute(*Run, *Encounter)) break;
                     }
                     if (Encounter->CanRetryCombatCheckpoint()) break;
                 }

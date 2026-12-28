@@ -13,6 +13,7 @@
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunCombatRewards.h"
 #include "Game/Run/RunPersonalScope.h"
+#include "Game/Run/RunPersonalRules.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunPvpMatch.h"
 #include "Game/Run/RunPvpDummies.h"
@@ -58,6 +59,8 @@ void URunStateSubsystem::ClearRunMemory()
     PendingPersonalRewards.Reset();
     PersonalStates.Reset();
     QuestVote = FRunQuestVoteState();
+    MissingTownAccounts.Reset();
+    bTownPaused = false;
     ActivePersonalId.Invalidate();
     CachedPersonalRerolls.Reset();
     ChoiceLog = FRunChoiceLog();
@@ -313,7 +316,11 @@ bool URunStateSubsystem::WriteSaveData(URunSaveGame* Save, FText& OutError, ESav
         }
         return FRunCheckpointStorage::Save(Save, SaveSlot, OutError);
     }
-    if (!FRunSaveFormat::IsManaged(Save->Version) || !HasManagedLease() || !FRunIdentityData::StaticStruct()->CompareScriptStruct(&Save->Identity, &RunIdentity, 0) || !FRunParticipationData::StaticStruct()->CompareScriptStruct(&Save->Participation, &Participation, 0))
+    if (!FRunSaveFormat::IsManaged(Save->Version)
+        || !HasManagedLease()
+        || !FRunIdentityData::StaticStruct()->CompareScriptStruct(&Save->Identity, &RunIdentity, 0)
+        || (Policy != ESavePolicy::ConvertTownParticipant
+            && !FRunParticipationData::StaticStruct()->CompareScriptStruct(&Save->Participation, &Participation, 0)))
     {
         OutError = NSLOCTEXT("RunCheckpoint", "ManagedLease", "현재 관리 Run Host의 유효한 실행 lease가 있어야 저장할 수 있습니다.");
         return false;
@@ -350,6 +357,11 @@ bool URunStateSubsystem::SaveCheckpoint(FText& OutError)
 
 bool URunStateSubsystem::CommitSaveCandidate(URunSaveGame* Save, FText& OutError, ESavePolicy Policy)
 {
+    if (bTownPaused && Policy != ESavePolicy::ConvertTownParticipant)
+    {
+        OutError = FText::FromString(TEXT("협동 참가자의 재접속을 기다리고 있습니다."));
+        return false;
+    }
     if (ActivePersonalId.IsValid())
     {
         FRunPersonalState* Personal = Save->PersonalStates.FindByPredicate([this](const FRunPersonalState& State) { return State.CharacterId == ActivePersonalId; });
@@ -367,7 +379,9 @@ bool URunStateSubsystem::CommitSaveCandidate(URunSaveGame* Save, FText& OutError
     // Memory-only Runs preserve the difficulty selection boundary.
     // 메모리 전용 Run도 난이도 선택 경계를 유지합니다.
     const FRunProgressView Progress{Save->Nodes, Save->CompletedNodes, Save->CurrentNode, Save->CurrentEncounter, Save->Phase, Save->Result};
-    const bool bWriteCheckpoint = bCheckpointSaving || Policy != ESavePolicy::FollowRun;
+    const bool bWriteCheckpoint = bCheckpointSaving
+        || Policy == ESavePolicy::RequireWrite
+        || Policy == ESavePolicy::ConfirmAutoStart;
     if (!bWriteCheckpoint && !RunPveDifficulty::Validate(Save->TargetRun, Progress, OutError))
     {
         SaveError = OutError;
@@ -561,8 +575,20 @@ bool URunStateSubsystem::LoadCheckpointInternal(bool bStandaloneOnly, FText& Out
 void URunStateSubsystem::ApplySaveData(const URunSaveGame* Save, bool bResetPendingReward)
 {
     const bool bRunChanged = RunIdentity.RunId != Save->Identity.RunId;
+    if (bRunChanged)
+    {
+        MissingTownAccounts.Reset();
+        bTownPaused = false;
+    }
     RunIdentity = Save->Identity;
     Participation = Save->Participation;
+    if (RunPersonalRules::Uses(RunIdentity, Save->TargetRun)
+        && RunIdentity.Origin == ERunIdentityOrigin::LocalDevelopment
+        && RunIdentity.SchemaVersion == URunIdentityLibrary::CurrentSchemaVersion
+        && Participation.HumanParticipants.IsEmpty())
+    {
+        for (const FRunParticipantData& Participant : RunIdentity.OriginalParticipants) Participation.HumanParticipants.Add(Participant.AccountId);
+    }
     EncounterProgress = Save->EncounterProgress;
     TargetRun = Save->TargetRun;
     SkillShopState = Save->SkillShopState;
@@ -652,7 +678,11 @@ bool URunStateSubsystem::HasManagedLease() const
     return bManagedRun && bHasLocalCallerContext && ManagedLease && ManagedLease->IsValid() && ManagedLease->GetStamp() == ManagedStamp && ManagedStamp.RunId == RunIdentity.RunId && ManagedStamp.HostEpoch == RunIdentity.HostEpoch && LocalCallerContext.AccountId == RunIdentity.HostAccountId;
 }
 
-bool URunStateSubsystem::CanMutateManagedRun() const { return !bManagedRun || HasManagedLease(); }
+bool URunStateSubsystem::CanMutateManagedRun() const
+{
+    if (bTownPaused) return false;
+    return !bManagedRun || HasManagedLease();
+}
 
 const UPartyDefinitionDataAsset* URunStateSubsystem::GetPartyCatalog() const
 {
@@ -847,8 +877,29 @@ bool URunStateSubsystem::ResumeManagedRun(const FRunAuthorityStamp& ExpectedStam
         if (Member && HumanParticipants.Contains(Member->OwnerAccountId)) continue;
         State.OpenEncounterId = NAME_None;
         State.bQuestBoard = false;
+        State.bPvpReady = false;
     }
     if (!Save->QuestVote.Decision.IsValid()) Save->QuestVote.Votes.RemoveAll([&HumanParticipants](const FRunQuestVote& Vote) { return !HumanParticipants.Contains(Vote.AccountId); });
+    if (Save->TargetRun.IsChoosingTown())
+    {
+        FRunQuestVoteState& Vote = Save->TargetRun.DestinationVote;
+        Vote.Votes.RemoveAll([&HumanParticipants](const FRunQuestVote& Ballot) { return !HumanParticipants.Contains(Ballot.AccountId); });
+        FRandomStream Tie(HashCombineFast(Save->TargetRun.EncounterSeed, Save->CompletedNodes.Num()));
+        if (RunPersonalRules::Decide(Vote, HumanParticipants, Tie))
+        {
+            // Resolve the last ballot and arrival inside the lease acquisition, without touching the active Run before it succeeds.
+            // 승계 저장에 마지막 투표와 도착을 함께 반영하고 성공 전에는 현재 Run을 바꾸지 않습니다.
+            Save->TargetRun.Destinations.Last().Selected = Vote.Decision;
+            Vote = FRunQuestVoteState();
+            TStrongObjectPtr<URunStateSubsystem> Candidate(NewObject<URunStateSubsystem>(GetOuter()));
+            Candidate->ApplySaveData(Save.Get());
+            if (!Candidate->PrepareVisit(Save.Get()))
+            {
+                OutError = FText::FromString(TEXT("재개할 마을의 도착 처리를 완료하지 못했습니다."));
+                return false;
+            }
+        }
+    }
     if (Save->Phase == ERunPhase::Combat)
     {
         FRunControlModes Modes;
@@ -1078,6 +1129,12 @@ bool URunStateSubsystem::InitializeIdentifiedRun(const TArray<FRunPartyMember>& 
     if (bTarget)
     {
         if (!ConfigureTargetRun(Save.Get(), OutError)) return false;
+        if (RunPersonalRules::Uses(Identity, Save->TargetRun)
+            && Identity.Origin == ERunIdentityOrigin::LocalDevelopment
+            && Identity.SchemaVersion == URunIdentityLibrary::CurrentSchemaVersion)
+        {
+            for (const FRunParticipantData& Participant : Identity.OriginalParticipants) Save->Participation.HumanParticipants.Add(Participant.AccountId);
+        }
         // Persistent starts validate the entire candidate in WriteSaveData, including the initial choices.
         // 영속 저장은 초기 선택 기록까지 완성한 뒤 WriteSaveData에서 전체를 검증합니다.
         if (!bCheckpointSaving && !bRequirePersistence
@@ -1091,7 +1148,11 @@ bool URunStateSubsystem::InitializeIdentifiedRun(const TArray<FRunPartyMember>& 
 
 bool URunStateSubsystem::CanStartNode(FName NodeId) const
 {
-    if (!CanMutateManagedRun() || bManagedResumePending || Phase != ERunPhase::Map || !Nodes.IsValidIndex(CompletedNodes.Num()))
+    if (!CanMutateManagedRun()
+        || !MissingTownAccounts.IsEmpty()
+        || bManagedResumePending
+        || Phase != ERunPhase::Map
+        || !Nodes.IsValidIndex(CompletedNodes.Num()))
     {
         return false;
     }
@@ -1489,12 +1550,63 @@ bool URunStateSubsystem::SelectGoldReward(const FRunAccountId& AccountId, FGuid 
 
 bool URunStateSubsystem::ContinueRun()
 {
-    if ((GetWorld() && GetWorld()->GetNetMode() == NM_Client) || !CanMutateManagedRun() || bManagedResumePending || !CanContinueAfterRewards())
-    {
-        return false;
-    }
+    if ((GetWorld() && GetWorld()->GetNetMode() == NM_Client)
+        || !CanMutateManagedRun()
+        || bManagedResumePending
+        || bTownPaused
+        || TargetRun.IsChoosingTown()
+        || !CanContinueAfterRewards()) return false;
 
     TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
+    if (TargetRun.TownSelectionVersion == 2
+        && CompletedNodes.Num() % 2 == 0
+        && CompletedNodes.Num() < Nodes.Num())
+    {
+        FRunTownDestination& Offer = Save->TargetRun.Destinations.AddDefaulted_GetRef();
+        if (!RunTownLayout::DrawDestinations(TargetRun, CompletedNodes.Num(), Offer.Candidates))
+        {
+            SaveError = FText::FromString(TEXT("다음 구간에 방문할 수 있는 마을을 찾지 못했습니다."));
+            return false;
+        }
+        return CommitSaveCandidate(Save.Get(), SaveError);
+    }
+    return ContinueToVisit(Save.Get());
+}
+
+bool URunStateSubsystem::VoteTown(const FRunAccountId& Account, FName ExpectedNode, FGameplayTag Destination)
+{
+    SaveError = FText::FromString(TEXT("마을 후보와 투표 상태를 확인해 주세요."));
+    if ((GetWorld() && GetWorld()->GetNetMode() == NM_Client)
+        || !CanMutateManagedRun()
+        || bManagedResumePending
+        || bTownPaused
+        || ExpectedNode != CurrentNodeId
+        || !CanContinueAfterRewards()
+        || !TargetRun.IsChoosingTown()
+        || !TargetRun.Destinations.Last().Candidates.Contains(Destination)) return false;
+    const TArray<FRunAccountId> Humans = GetHumanAccounts();
+    if (!Humans.Contains(Account) || TargetRun.DestinationVote.Votes.ContainsByPredicate([&](const FRunQuestVote& Vote) { return Vote.AccountId == Account; })) return false;
+    TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
+    FRunQuestVoteState& Vote = Save->TargetRun.DestinationVote;
+    FRunQuestVote& Ballot = Vote.Votes.AddDefaulted_GetRef();
+    Ballot.AccountId = Account;
+    Ballot.Choice = Destination;
+    // Replaying a failed final write must not reroll a tie or pay arrival interest twice.
+    // 마지막 저장을 재시도해도 동점을 다시 뽑거나 도착 이자를 두 번 지급하지 않습니다.
+    FRandomStream Tie(HashCombineFast(TargetRun.EncounterSeed, CompletedNodes.Num()));
+    if (!RunPersonalRules::Decide(Vote, Humans, Tie)) return CommitSaveCandidate(Save.Get(), SaveError);
+    Save->TargetRun.Destinations.Last().Selected = Vote.Decision;
+    Vote = FRunQuestVoteState();
+    return ContinueToVisit(Save.Get());
+}
+
+bool URunStateSubsystem::ContinueToVisit(URunSaveGame* Save)
+{
+    return PrepareVisit(Save) && CommitSaveCandidate(Save, SaveError);
+}
+
+bool URunStateSubsystem::PrepareVisit(URunSaveGame* Save)
+{
     Save->CurrentEncounter = NAME_None;
     const FRunRouteDefinition* Route = RunProgressRules::GetRouteForNodes(Save->Nodes);
     if (!Route) return false;
@@ -1556,7 +1668,7 @@ bool URunStateSubsystem::ContinueRun()
         // 약탈에는 골드가 없고 퀘스트 복귀에는 이자가 없으므로 마지막에 정산해도 이자는 달라지지 않습니다.
         SettleCompanionSpoils(*Save);
     }
-    return CommitSaveCandidate(Save.Get(), SaveError);
+    return true;
 }
 
 bool URunStateSubsystem::SelectRunEncounter(FName EncounterId)
@@ -1663,6 +1775,7 @@ bool URunStateSubsystem::SkipPveQuest()
 
 bool URunStateSubsystem::SkipQuest(bool bTimeUp)
 {
+    if (!MissingTownAccounts.IsEmpty()) return false;
     // Co-op skips the quest by vote; only a stay that ended without a single vote passes it without one.
     // 협동은 투표로 퀘스트를 건너뛰며 한 표도 없이 체류 시간이 끝났을 때만 투표 없이 넘어갑니다.
     if (UsesPersonalTown() && !bTimeUp && QuestVote.Decision != RunPveDifficulty::GetSkippedTag()) return false;
@@ -1753,14 +1866,18 @@ float URunStateSubsystem::GetTownSecondsLeft() const
 
 bool URunStateSubsystem::AdvanceTownStay(float Seconds)
 {
-    if (!IsTownStayOpen()) return false;
+    if (bTownPaused || !IsTownStayOpen()) return false;
     TownSecondsLeft = FMath::Max(0.f, GetTownSecondsLeft() - FMath::Max(0.f, Seconds));
     return TownSecondsLeft <= 0.f;
 }
 
 bool URunStateSubsystem::EndTownStay()
 {
-    if ((GetWorld() && GetWorld()->GetNetMode() == NM_Client) || !IsTownStayOpen()) return false;
+    if ((GetWorld() && GetWorld()->GetNetMode() == NM_Client)
+        || !IsTownStayOpen()
+        || bTownPaused
+        || !MissingTownAccounts.IsEmpty()
+        || (UsesPersonalTown() && GetTownSecondsLeft() > 0.f)) return false;
     if (Phase == ERunPhase::Shop && !LeaveTownBuilding()) return false;
     if (!IsPveQuestAvailable()) return LeaveTownBuilding();
     if (UsesPersonalTown())
@@ -1769,6 +1886,9 @@ bool URunStateSubsystem::EndTownStay()
         // 받은 표로 투표를 마감하며, 이미 확정해 출발한 퀘스트의 전투는 인카운터 관리자가 시작합니다.
         if (Phase == ERunPhase::EncounterChoice && ApplyQuestDecision(true)) return true;
         if (QuestVote.Decision.IsValid()) return Phase == ERunPhase::Map && QuestVote.Decision != RunPveDifficulty::GetSkippedTag();
+        // A failed tally write is not an empty ballot box. Retry the same votes on the next deadline tick.
+        // 개표 저장에 실패한 경우 0표로 건너뛰지 않고 다음 마감 처리에서 같은 표로 재시도합니다.
+        if (!QuestVote.Votes.IsEmpty()) return false;
     }
     return SkipQuest(true);
 }
@@ -1789,6 +1909,11 @@ bool URunStateSubsystem::LeaveTownBuilding()
     }
     if (Phase != ERunPhase::EncounterChoice || !Progress.SelectedEncounterId.IsNone()) return false;
     if (ActivePersonalId.IsValid() || (UsesPersonalTown() && IsPveQuestAvailable() && !QuestVote.Decision.IsValid())) return false;
+    if (!MissingTownAccounts.IsEmpty()
+        || (UsesPersonalTown()
+            && !IsPveQuestAvailable()
+            && GetTownSecondsLeft() > 0.f
+            && !IsTownPartyReady())) return false;
     RunPersonalRules::LeaveBuildings(Save->PersonalStates);
     // Companions finish their own business before the opponent is matched, so a mirrored party copies their final gear.
     // 동료가 볼일을 마친 뒤 상대를 배정하므로 복제 상대도 동료의 최종 장비를 갖춥니다.

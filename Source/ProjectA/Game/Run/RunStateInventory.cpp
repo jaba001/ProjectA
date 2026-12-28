@@ -87,12 +87,13 @@ bool URunStateSubsystem::OpenTownShopStock(URunSaveGame& Save, const FRunEncount
 
 const FRunPartyMember* URunStateSubsystem::ResolveInventoryActor(const FRunAccountId& AccountId, FGuid CharacterId, FText& InOutError) const
 {
+    if (MissingTownAccounts.Contains(AccountId)) return nullptr;
     const FRunPartyMember* Member = PartyMembers.FindByPredicate([CharacterId](const FRunPartyMember& Entry) { return Entry.bCreated && Entry.CharacterId == CharacterId; });
     if (!Member || !Member->bHasSkillLoadout
         || !FMath::IsFinite(Member->CurrentHP)
         || Member->CurrentHP <= 0.f
         || !URunIdentityLibrary::IsCharacterOwner(RunIdentity, PartyMembers, CharacterId, AccountId)) return nullptr;
-    if (!bManagedRun) return RunIdentity.HasSingleLocalParticipant() && !Member->bPlayerControlled ? nullptr : Member;
+    if (!HasParticipationRoster()) return RunIdentity.HasSingleLocalParticipant() && !Member->bPlayerControlled ? nullptr : Member;
 
     // A valid AI mode is still a denial. Preserve the action-specific message when validation succeeds.
     // AI 전환 상태도 유효한 조작 모드이므로 검증 성공 시 요청별 거절 문구를 유지합니다.

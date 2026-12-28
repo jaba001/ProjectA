@@ -71,6 +71,7 @@ const FRunPartyMember* URunStateSubsystem::ResolveRecoveryActor(const FRunAccoun
     const FRunPartyMember* Member = PartyMembers.FindByPredicate([CharacterId](const FRunPartyMember& Candidate) { return Candidate.bCreated && Candidate.CharacterId == CharacterId; });
     const FText Denied = FText::FromString(TEXT("본인이 직접 조작하는 캐릭터만 이용할 수 있습니다."));
     if (!Member
+        || MissingTownAccounts.Contains(AccountId)
         || !URunIdentityLibrary::IsCharacterOwner(RunIdentity, PartyMembers, CharacterId, AccountId)
         || !FMath::IsFinite(Member->CurrentHP)
         || Member->CurrentHP < 0.f)
@@ -78,7 +79,7 @@ const FRunPartyMember* URunStateSubsystem::ResolveRecoveryActor(const FRunAccoun
         OutError = Denied;
         return nullptr;
     }
-    if (bManagedRun)
+    if (HasParticipationRoster())
     {
         EPartyControlMode Mode = EPartyControlMode::ServerAI;
         if (!URunParticipationLibrary::ResolveControlMode(Participation, RunIdentity, PartyMembers, CharacterId, Mode, OutError)) return nullptr;

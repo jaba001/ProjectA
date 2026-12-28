@@ -47,7 +47,10 @@ int32 ADevelopmentCoopLobby::FindParticipant(const AGameplayPlayerController* Co
 
 bool ADevelopmentCoopLobby::CanAdmit() const
 {
-    return UDevelopmentCoopSubsystem::IsAvailable() && !bStarted && !bClosed && NextOrdinal <= Members.Num();
+    if (!UDevelopmentCoopSubsystem::IsAvailable() || bClosed) return false;
+    if (!bStarted) return NextOrdinal <= Members.Num();
+    const URunStateSubsystem* Run = GetGameInstance()->GetSubsystem<URunStateSubsystem>();
+    return Run && !Run->GetMissingTownAccounts().IsEmpty();
 }
 
 bool ADevelopmentCoopLobby::AddParticipant(AGameplayPlayerController* Controller)
@@ -64,6 +67,31 @@ bool ADevelopmentCoopLobby::AddParticipant(AGameplayPlayerController* Controller
     return true;
 }
 
+bool ADevelopmentCoopLobby::RejoinTown(AGameplayPlayerController* Controller, FGuid Key)
+{
+    if (!HasAuthority()
+        || !bStarted
+        || !CanAdmit()
+        || !Controller
+        || !Controller->PlayerState
+        || Controller->IsLocalController()
+        || !Key.IsValid()) return false;
+    const int32 Index = ConnectionKeys.IndexOfByKey(Key);
+    URunStateSubsystem* Run = GetGameInstance()->GetSubsystem<URunStateSubsystem>();
+    AGameplayGameModeBase* Mode = GetWorld()->GetAuthGameMode<AGameplayGameModeBase>();
+    if (!Members.IsValidIndex(Index)
+        || Connections[Index].IsValid()
+        || !Mode
+        || !Run->GetRunIdentity().OriginalParticipants.IsValidIndex(Index)) return false;
+    const FRunAccountId& Account = Run->GetRunIdentity().OriginalParticipants[Index].AccountId;
+    if (!Run->GetMissingTownAccounts().Contains(Account) || !Mode->AssignRunParticipant(Controller, Account)) return false;
+    Members[Index].PlayerId = Controller->PlayerState->GetPlayerId();
+    Members[Index].bConnected = true;
+    Connections[Index] = Controller;
+    Publish();
+    return true;
+}
+
 void ADevelopmentCoopLobby::RemoveParticipant(AGameplayPlayerController* Controller)
 {
     if (!HasAuthority()) return;
@@ -71,6 +99,11 @@ void ADevelopmentCoopLobby::RemoveParticipant(AGameplayPlayerController* Control
     if (Index == INDEX_NONE) return;
     Connections[Index].Reset();
     Members[Index].bConnected = Members[Index].bReady = false;
+    if (bStarted && GetGameInstance()->GetSubsystem<URunStateSubsystem>()->IsTownPaused())
+    {
+        Publish();
+        return;
+    }
     bClosed = true;
     Message = NSLOCTEXT("DevelopmentCoopLobbyText", "M_6CD158B5", "참가자가 나갔습니다. 자동 Host 승계·AI 전환·대체 참가는 하지 않습니다. 메뉴로 나가 새 방을 만들어 주세요.");
     Publish();
@@ -83,7 +116,9 @@ bool ADevelopmentCoopLobby::CanStart() const
 
 bool ADevelopmentCoopLobby::IsRunPlayable() const
 {
-    return bStarted && !Members.ContainsByPredicate([](const FDevelopmentCoopMember& Member) { return !Member.bConnected; });
+    if (!bStarted || bClosed) return false;
+    const URunStateSubsystem* Run = GetGameInstance()->GetSubsystem<URunStateSubsystem>();
+    return Run && !Run->IsTownPaused();
 }
 
 void ADevelopmentCoopLobby::SetReady(AGameplayPlayerController* Controller, bool bReady)
@@ -152,7 +187,13 @@ bool ADevelopmentCoopLobby::Start(AGameplayPlayerController* Controller)
         }
     }
     bStarted = true;
-    Message = NSLOCTEXT("DevelopmentCoopLobbyText", "M_5964ECFD", "개발용 협동 · 건물과 보상은 각자 · 퀘스트는 투표 · 출발은 Host");
+    ConnectionKeys.SetNum(Members.Num());
+    for (int32 Index = 1; Index < Members.Num(); ++Index)
+    {
+        ConnectionKeys[Index] = FGuid::NewGuid();
+        Connections[Index]->ClientRememberTownConnection(Identity.RunId, ConnectionKeys[Index]);
+    }
+    Message = FText::FromString(TEXT("건물과 보상은 각자 · 퀘스트는 투표 · PvP 조기 출발은 전원 준비"));
     Publish();
     return true;
 }
