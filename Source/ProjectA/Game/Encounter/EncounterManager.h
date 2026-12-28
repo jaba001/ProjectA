@@ -98,6 +98,8 @@ private:
     bool FailPreparation(const FText& Message);
     bool TryAbortPreparation();
     void SetPlayerCombatInput(bool bEnabled);
+    void UpdateTownClock();
+    bool EndTownStay();
     bool ConfigureCombatParticipants(FText& OutError);
     bool ValidateManagedExecution(FText& OutError, bool bAllowResumePending = false) const;
 
@@ -127,6 +129,9 @@ private:
     ECombatResult PendingResult = ECombatResult::None;
     FTimerHandle FinishTimer;
     FTimerHandle PreparationTimer;
+    FTimerHandle TownClockTimer;
+    double TownClockTime = 0.0;
+    double TownDepartureRetryTime = 0.0;
     TSharedPtr<FStreamableHandle> PreparationLoad;
     TSharedPtr<FStreamableHandle> PreparationEffectLoad;
     TSharedPtr<FSpawnPlan> PendingSpawns;

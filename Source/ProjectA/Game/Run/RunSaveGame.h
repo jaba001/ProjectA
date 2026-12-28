@@ -64,4 +64,8 @@ public:
     FRunTargetState TargetRun;
     UPROPERTY(SaveGame)
     FRunChoiceLog ChoiceLog;
+    // Negative until the clock of the current town starts.
+    // 현재 마을의 시계가 시작되기 전에는 음수입니다.
+    UPROPERTY(SaveGame)
+    float TownSecondsLeft = -1.f;
 };

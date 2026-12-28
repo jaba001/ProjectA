@@ -19,6 +19,7 @@ class UTextBlock;
 struct FGameplayViewState;
 class ADevelopmentCoopLobby;
 class UDevelopmentCoopWidget;
+class UTownClockWidget;
 
 UCLASS()
 class PROJECTA_API UGameplayRootWidget : public UCommonUserWidget
@@ -60,6 +61,7 @@ private:
     bool OpenTownService();
     void RefreshUtility();
     void RefreshGold();
+    void RefreshTownClock();
     void HandleUtilityWidgetChanged(UCommonActivatableWidget* ActiveWidget);
 
     UPROPERTY(meta = (BindWidgetOptional))
@@ -73,6 +75,9 @@ private:
 
     UPROPERTY(meta = (BindWidgetOptional))
     TObjectPtr<UTextBlock> ShortcutHint;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTownClockWidget> TownClock;
 
     UPROPERTY(Transient)
     TObjectPtr<UBorder> PreparationNotice;

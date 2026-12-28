@@ -64,6 +64,26 @@ struct PROJECTA_API FRunShopBuyerView
     TArray<FRunTownEncounterView> Encounters;
 };
 
+// The server publishes only starts, stops and corrections; each machine counts down to the end time.
+// 서버는 시작·정지·보정만 알리며 각 기기가 종료 시각까지 스스로 셉니다.
+USTRUCT()
+struct PROJECTA_API FTownClockView
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    bool bInTown = false;
+
+    UPROPERTY()
+    bool bRunning = false;
+
+    UPROPERTY()
+    float SecondsLeft = 0.f;
+
+    UPROPERTY()
+    double EndServerTime = 0.0;
+};
+
 // Read-only presentation values; clients never restore this projection into an authoritative Run.
 // 읽기 전용 표시 값이며 클라이언트는 이 뷰를 권위 Run으로 복원하지 않습니다.
 USTRUCT()

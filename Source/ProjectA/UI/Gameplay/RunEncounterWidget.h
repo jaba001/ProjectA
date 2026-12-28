@@ -91,6 +91,11 @@ private:
     UPROPERTY(EditDefaultsOnly, Category = "Town", meta = (Categories = "Town.Theme"))
     TMap<FGameplayTag, FBox2D> TownEmblemRegions;
 
+    // Half width and bottom edge of the top-center area kept clear for the town name and clock.
+    // 마을 이름과 시계를 위해 비워 두는 상단 중앙 영역의 절반 폭과 아래쪽 끝입니다.
+    UPROPERTY(EditDefaultsOnly, Category = "Town")
+    FVector2D TownClockArea = FVector2D(170.0, 160.0);
+
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UBorder> TownHeading;
 

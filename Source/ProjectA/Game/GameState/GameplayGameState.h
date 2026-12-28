@@ -27,6 +27,9 @@ public:
     ACombatArena* GetArena() const { return CombatArena; }
     ADevelopmentCoopLobby* GetDevelopmentLobby() const { return DevelopmentLobby; }
     void SetDevelopmentLobby(ADevelopmentCoopLobby* Lobby);
+    void SetTownClock(bool bInTown, bool bRunning, float SecondsLeft);
+    bool IsTownClockShown() const { return TownClock.bInTown; }
+    float GetTownSecondsLeft() const;
     FOnGameplayViewChanged OnGameplayViewChanged;
 
 protected:
@@ -43,6 +46,9 @@ private:
 
     UPROPERTY(ReplicatedUsing = OnRep_GameplayView)
     FGameplayViewState ViewState;
+
+    UPROPERTY(Replicated)
+    FTownClockView TownClock;
 
     UPROPERTY(ReplicatedUsing = OnRep_GameplayView)
     TObjectPtr<ACombatManager> CombatManager;

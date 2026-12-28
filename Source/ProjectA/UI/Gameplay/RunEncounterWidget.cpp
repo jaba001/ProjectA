@@ -747,6 +747,11 @@ void URunEncounterWidget::UpdateTownLabelPositions()
         const bool bOnScreen = Controller && Building && UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(Controller, Building->GetLabelLocation(), Position, false);
         TownLabels[Index]->SetVisibility(bOnScreen ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
         if (!bOnScreen) continue;
+        // Labels hang from their bottom center, so one behind the town name and clock drops just below them.
+        // 이름표는 아래 가운데가 기준이며 마을 이름과 시계에 가려지면 바로 아래로 내립니다.
+        const FVector2D LabelSize = TownLabels[Index]->GetDesiredSize();
+        const double CenterDistance = FMath::Abs(Position.X - TownLabelCanvas->GetCachedGeometry().GetLocalSize().X * 0.5);
+        if (CenterDistance < TownClockArea.X + LabelSize.X * 0.5) Position.Y = FMath::Max(Position.Y, TownClockArea.Y + LabelSize.Y);
         if (UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(TownLabels[Index]->Slot)) CanvasSlot->SetPosition(Position);
     }
 }

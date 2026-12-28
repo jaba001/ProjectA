@@ -20,6 +20,7 @@
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunTownServices.h"
 #include "Game/Run/RunTownEncounters.h"
+#include "Game/Town/TownThemeDataAsset.h"
 #include "Combat/Checkpoint/CombatCheckpointLibrary.h"
 #include "Game/Snapshot/PartySnapshotLibrary.h"
 #include "DataAsset/PartyDefinitionDataAsset.h"
@@ -58,6 +59,7 @@ void URunStateSubsystem::ClearRunMemory()
     Nodes.Reset();
     CompletedNodes.Reset();
     CurrentNodeId = CurrentEncounterId = NAME_None;
+    TownSecondsLeft = -1.f;
     Phase = ERunPhase::None;
     LastResult = ECombatResult::None;
     CombatReport = FCombatReport();
@@ -246,6 +248,7 @@ URunSaveGame* URunStateSubsystem::CreateSaveData(const FCombatCheckpointData* Pe
     Save->WeaponSkillRules = WeaponSkillRules;
     Save->GoldRewardState = GoldRewardState;
     Save->ChoiceLog = ChoiceLog;
+    Save->TownSecondsLeft = TownSecondsLeft;
     Save->Party = PartyMembers;
     Save->Nodes = Nodes;
     Save->CompletedNodes = CompletedNodes;
@@ -554,6 +557,7 @@ void URunStateSubsystem::ApplySaveData(const URunSaveGame* Save, bool bResetPend
     WeaponSkillRules = Save->WeaponSkillRules;
     GoldRewardState = Save->GoldRewardState;
     ChoiceLog = Save->ChoiceLog;
+    TownSecondsLeft = Save->TownSecondsLeft;
     if (bResetPendingReward) PendingGoldRewardState = FRunGoldRewardState();
     bManagedRun = FRunSaveFormat::IsManaged(Save->Version);
     PartyMembers = Save->Party;
@@ -1446,6 +1450,9 @@ bool URunStateSubsystem::ContinueRun()
     const bool bEnteringTown = Save->Phase == ERunPhase::EncounterChoice && Save->EncounterProgress.IsTownVisit();
     if (bEnteringTown)
     {
+        // Returning from the quest resumes the same stay; only the next town starts a new one.
+        // 퀘스트에서 돌아오면 남은 시간을 이어 쓰고 다음 마을에서만 새로 시작합니다.
+        if (Save->CompletedNodes.Num() % 2 == 0) Save->TownSecondsLeft = -1.f;
         const bool bHasSurvivor = Save->Party.ContainsByPredicate([](const FRunPartyMember& Member) { return Member.bCreated && Member.CurrentHP > 0.f; });
         for (FRunPartyMember& Member : Save->Party)
         {
@@ -1624,6 +1631,31 @@ bool URunStateSubsystem::ReturnToTown()
     }
     Save->Phase = ERunPhase::EncounterChoice;
     return CommitSaveCandidate(Save.Get(), SaveError);
+}
+
+bool URunStateSubsystem::IsTownStayOpen() const
+{
+    if (!IsTargetRun() || !EncounterProgress.IsTownVisit()) return false;
+    return Phase == ERunPhase::EncounterChoice || Phase == ERunPhase::Shop || CanReturnToTown();
+}
+
+float URunStateSubsystem::GetTownSecondsLeft() const
+{
+    return TownSecondsLeft < 0.f ? GetDefault<UProjectATownSettings>()->StaySeconds : TownSecondsLeft;
+}
+
+bool URunStateSubsystem::AdvanceTownStay(float Seconds)
+{
+    if (!IsTownStayOpen()) return false;
+    TownSecondsLeft = FMath::Max(0.f, GetTownSecondsLeft() - FMath::Max(0.f, Seconds));
+    return TownSecondsLeft <= 0.f;
+}
+
+bool URunStateSubsystem::EndTownStay()
+{
+    if ((GetWorld() && GetWorld()->GetNetMode() == NM_Client) || !IsTownStayOpen()) return false;
+    if (Phase == ERunPhase::Shop && !LeaveTownBuilding()) return false;
+    return IsPveQuestAvailable() ? SkipPveQuest() : LeaveTownBuilding();
 }
 
 bool URunStateSubsystem::LeaveTownBuilding()

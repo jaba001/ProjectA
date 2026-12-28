@@ -17,6 +17,7 @@
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunTownServices.h"
 #include "Game/Run/RunWeaponSkillRules.h"
+#include "Game/Town/TownThemeDataAsset.h"
 #include "Kismet/GameplayStatics.h"
 #include "Tests/RunRewardTestHelpers.h"
 #include "UI/Gameplay/RunItemPresentation.h"
@@ -133,6 +134,58 @@ namespace
             return Run->ContinueRun();
         }
     };
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunTownStayTest, "ProjectA.Run.TownStay.PauseAndDeparture", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunTownStayTest::RunTest(const FString& Parameters)
+{
+    const float Full = GetDefault<UProjectATownSettings>()->StaySeconds;
+    FTownServiceFixture Fixture;
+    if (!TestTrue(TEXT("새 여정 시작"), Fixture.Initialize())) return false;
+    URunStateSubsystem& Run = *Fixture.Run.Get();
+    TestEqual(TEXT("첫 마을은 전체 시간으로 시작한다"), Run.GetTownSecondsLeft(), Full);
+    TestFalse(TEXT("시간이 남아 있다"), Run.AdvanceTownStay(40.f));
+
+    // The board still belongs to the stay, so waiting there cannot stop the clock.
+    // 게시판도 체류에 포함되므로 그곳에서 기다려도 시계가 멈추지 않습니다.
+    if (!TestTrue(TEXT("퀘스트 게시판으로 이동"), Run.LeaveRunEncounter() && Run.CanReturnToTown())) return false;
+    Run.AdvanceTownStay(10.f);
+    TestEqual(TEXT("게시판에서도 시간이 흐른다"), Run.GetTownSecondsLeft(), Full - 50.f);
+    if (!TestTrue(TEXT("이어하기"), Run.ReturnToTown() && Run.LoadStandaloneCheckpoint(Fixture.Error))) return false;
+    TestEqual(TEXT("이어하기는 저장한 시간을 유지한다"), Run.GetTownSecondsLeft(), Full - 50.f);
+
+    if (!TestTrue(TEXT("PvE 전투 시작"), Run.LeaveRunEncounter() && Run.BeginEncounter(Run.GetNodes()[0].NodeId, RunPveDifficulty::GetMediumTag()) && Run.MarkCombatStarted())) return false;
+    TestFalse(TEXT("전투 중에는 체류가 아니다"), Run.IsTownStayOpen());
+    Run.AdvanceTownStay(1000.f);
+    TestEqual(TEXT("전투 중에는 시간이 멈춘다"), Run.GetTownSecondsLeft(), Full - 50.f);
+    if (!TestTrue(TEXT("PvE 승리"), Run.CompleteEncounter(ECombatResult::Victory, {}))) return false;
+    Run.AdvanceTownStay(1000.f);
+    TestEqual(TEXT("결과창에서도 시간이 멈춘다"), Run.GetTownSecondsLeft(), Full - 50.f);
+    if (!TestTrue(TEXT("마을 복귀"), RunRewardTests::CollectPendingGoldRewards(&Run) && Run.ContinueRun() && Run.IsTownStayOpen())) return false;
+    TestEqual(TEXT("돌아오면 이어서 흐른다"), Run.GetTownSecondsLeft(), Full - 50.f);
+
+    // An open shop closes before the forced departure.
+    // 강제로 출발하기 전에 열린 상점을 닫습니다.
+    const FRunEncounterOffer* Shop = Run.GetEncounterProgress().Offers.FindByPredicate([](const FRunEncounterOffer& Offer) { return Offer.IsItemShop(); });
+    if (!TestTrue(TEXT("상점 입장"), Shop && Run.SelectRunEncounter(Shop->EncounterId))) return false;
+    TestTrue(TEXT("시간이 끝난다"), Run.AdvanceTownStay(Full));
+    TestTrue(TEXT("PvP로 출발한다"), Run.EndTownStay() && Run.GetPhase() == ERunPhase::Map && Run.GetCompletedNodes().Num() == 1);
+    TestNotNull(TEXT("PvP 상대를 배정한다"), Run.GetTargetRunState().FindPvpOpponent(1));
+    TestFalse(TEXT("출발하면 체류가 끝난다"), Run.IsTownStayOpen() || Run.EndTownStay());
+    if (!TestTrue(TEXT("다음 마을 도착"), Run.BeginEncounter(Run.GetNodes()[1].NodeId, FGameplayTag()) && Run.MarkCombatStarted() && Run.CompleteEncounter(ECombatResult::Victory, {})
+        && RunRewardTests::CollectPendingGoldRewards(&Run) && Run.ContinueRun())) return false;
+    TestEqual(TEXT("다음 마을은 전체 시간으로 다시 시작한다"), Run.GetTownSecondsLeft(), Full);
+
+    for (const bool bOnBoard : {false, true})
+    {
+        FTownServiceFixture Idle;
+        if (!TestTrue(TEXT("퀘스트를 받지 않은 여정"), Idle.Initialize() && (!bOnBoard || Idle.Run->LeaveRunEncounter()))) return false;
+        TestTrue(TEXT("시간이 끝난다"), Idle.Run->AdvanceTownStay(Full));
+        TestTrue(TEXT("퀘스트를 건너뛰고 출발한다"), Idle.Run->EndTownStay() && RunPveDifficulty::IsSkipped(Idle.Run->GetTargetRunState(), 0) && Idle.Run->GetPhase() == ERunPhase::Map);
+        TestNotNull(TEXT("건너뛴 뒤 PvP 상대를 배정한다"), Idle.Run->GetTargetRunState().FindPvpOpponent(1));
+    }
+    return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunSkillPriorityCommandTest, "ProjectA.Run.SkillPriority.OwnerAndPersistence", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

@@ -1,0 +1,19 @@
+{
+    "nativeClass": "UTownClockWidget",
+    "nativeHeaderPath": "Source/ProjectA/UI/Gameplay/TownClockWidget.h",
+    "nativeSourcePath": "Source/ProjectA/UI/Gameplay/TownClockWidget.cpp",
+    "blueprintName": "WBP_TownClockWidget",
+    "assetPath": "/Game/User_JeHoon/UI/Gameplay",
+    "parentClass": "UUserWidget",
+    "generateNativeSource": false,
+    "widgets": [
+        {"name": "ClockRoot", "type": "Overlay", "parent": ""},
+        {"name": "ClockColumn", "type": "VerticalBox", "parent": "ClockRoot", "horizontalAlignment": "Center", "verticalAlignment": "Top", "padding": [0,16,0,0]},
+        {"name": "HeadingGap", "type": "SizeBox", "parent": "ClockColumn", "bind": true, "heightOverride": 84},
+        {"name": "ClockPanel", "type": "Border", "parent": "ClockColumn", "bind": true, "horizontalAlignment": "Center"},
+        {
+            "name": "ClockText", "type": "ProjectATextBlock", "parent": "ClockPanel", "bind": true, "horizontalAlignment": "Center",
+            "text": "남은 시간  5:00", "fontSize": 20, "color": [0.95,0.76,0.34,1], "padding": [18,6,18,6]
+        }
+    ]
+}

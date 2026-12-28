@@ -165,6 +165,16 @@ public:
     // 몬스터를 고르기 전 퀘스트 게시판에서 마을로 돌아갈 수 있으며 같은 상점 진열로 방문을 다시 엽니다.
     bool CanReturnToTown() const;
     bool ReturnToTown();
+    // The stay covers the town, its buildings and the quest board; the quest itself does not consume it.
+    // 체류 시간은 마을·건물·퀘스트 게시판에서 흐르며 퀘스트 전투 중에는 흐르지 않습니다.
+    bool IsTownStayOpen() const;
+    float GetTownSecondsLeft() const;
+    // Returns true once no time is left. The value is stored with the next checkpoint.
+    // 남은 시간이 없으면 true를 반환하며 값은 다음 저장에 함께 기록합니다.
+    bool AdvanceTownStay(float Seconds);
+    // Close the open building and depart for the PvP battle, skipping a quest that was not taken.
+    // 열린 건물을 닫고 PvP로 출발하며 받지 않은 퀘스트는 건너뜁니다.
+    bool EndTownStay();
     bool PurchaseShopOffer(const FRunAccountId& BuyerAccountId, FGuid CharacterId, FName OfferId, FText& OutError, int32 ExpectedShopRevision = INDEX_NONE);
     bool CanChangeEquipment(const FRunAccountId& AccountId, FGuid CharacterId, FText& OutError) const;
     bool ChangeEquipment(const FRunAccountId& AccountId, const FRunEquipmentCommand& Command, FText& OutError);
@@ -179,8 +189,8 @@ public:
     bool CanShowItemShopReroll() const;
     const FRunWeaponSkillRulesState& GetWeaponSkillRules() const { return WeaponSkillRules; }
     bool UsesWeaponSkills() const { return WeaponSkillAcquisitionVersion == 1; }
-    // Monster loot and plunder go to a lone human; how a co-op party shares them is not decided, so it keeps the weapon choice.
-    // 몬스터 전리품과 약탈은 인간이 한 명일 때만 지급합니다. 협동 분배는 미정이므로 협동은 무기 3택1을 유지합니다.
+    // Monster loot and plunder go to a lone human. Co-op pays each human separately once it can enter town Runs.
+    // 몬스터 전리품과 약탈은 인간이 한 명일 때만 지급합니다. 협동은 마을 Run을 지원할 때 개인별로 지급합니다.
     bool UsesPersonalSpoils() const { return GetHumanLoadoutCharacterIds().Num() == 1; }
     const FRunEncounterProgress& GetEncounterProgress() const { return EncounterProgress; }
     void UpdatePartyMemberHP(int32 SlotIndex, float CurrentHP);
@@ -355,6 +365,9 @@ private:
 
     UPROPERTY(Transient)
     FName CurrentEncounterId;
+
+    UPROPERTY(Transient)
+    float TownSecondsLeft = -1.f;
 
     UPROPERTY(Transient)
     ERunPhase Phase = ERunPhase::None;

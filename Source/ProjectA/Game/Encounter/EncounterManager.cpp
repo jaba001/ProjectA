@@ -29,6 +29,8 @@
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunParticipationLibrary.h"
 #include "Game/GameModes/GameplayGameModeBase.h"
+#include "Game/GameState/GameplayGameState.h"
+#include "Game/Town/TownLevelSubsystem.h"
 #include "Game/Snapshot/PartySnapshotLibrary.h"
 #include "Game/Snapshot/SnapshotLoadout.h"
 #include "GAS/Attribute/AS_Unit.h"
@@ -155,6 +157,45 @@ void AEncounterManager::InitializeEncounter(ACombatArena* InArena, ACombatManage
         Arena->CleanupArena();
     }
     SetPlayerCombatInput(false);
+    if (HasAuthority())
+    {
+        TownClockTime = GetWorld()->GetTimeSeconds();
+        GetWorldTimerManager().SetTimer(TownClockTimer, this, &AEncounterManager::UpdateTownClock, 0.25f, true);
+    }
+}
+
+void AEncounterManager::UpdateTownClock()
+{
+    const double Now = GetWorld()->GetTimeSeconds();
+    // A loading hitch must not consume the stay.
+    // 로딩으로 멈춘 시간은 체류 시간에서 빼지 않습니다.
+    const float Elapsed = static_cast<float>(FMath::Clamp(Now - TownClockTime, 0.0, 1.0));
+    TownClockTime = Now;
+    if (bShuttingDown || !RunState) return;
+    const UTownLevelSubsystem* Towns = GetWorld()->GetSubsystem<UTownLevelSubsystem>();
+    FText ManagedError;
+    const bool bRunning = RunState->IsTownStayOpen()
+        && !bPreparing && PendingResult == ECombatResult::None
+        && Towns && Towns->GetShownTownTag() == RunState->GetEncounterProgress().TownTag
+        && ValidateManagedExecution(ManagedError);
+    if (bRunning && RunState->AdvanceTownStay(Elapsed) && Now >= TownDepartureRetryTime)
+    {
+        // Space out retries when saving the departure fails.
+        // 출발 저장에 실패하면 간격을 두고 다시 시도합니다.
+        TownDepartureRetryTime = Now + 5.0;
+        EndTownStay();
+    }
+    const bool bInTown = RunState->IsTownStayOpen();
+    if (AGameplayGameState* State = GetWorld()->GetGameState<AGameplayGameState>()) State->SetTownClock(bInTown, bInTown && bRunning, RunState->GetTownSecondsLeft());
+}
+
+bool AEncounterManager::EndTownStay()
+{
+    const bool bSucceeded = RunState->EndTownStay();
+    FlowMessage = RunState->GetSaveError();
+    if (!bSucceeded) UE_LOG(LogProjectA, Warning, TEXT("[Encounter] 체류 시간이 끝났지만 마을을 떠나지 못했습니다. %s"), *FlowMessage.ToString());
+    OnFlowChanged.Broadcast();
+    return bSucceeded;
 }
 
 void AEncounterManager::HandleCombatViewChanged()

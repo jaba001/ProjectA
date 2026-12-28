@@ -96,4 +96,9 @@ public:
     // 마을 레벨은 자체 원점 기준으로 제작하며 전장에서 먼 이 위치로 스트리밍합니다.
     UPROPERTY(Config, EditAnywhere, Category = "Towns")
     FVector TownLevelOffset = FVector(0.0, 40000.0, 0.0);
+
+    // Seconds a party may stay in one town, shared by the visits before and after its quest.
+    // 한 마을에 머물 수 있는 시간(초)이며 퀘스트 전후의 체류를 합산합니다.
+    UPROPERTY(Config, EditAnywhere, Category = "Towns", meta = (ClampMin = "1.0", Units = "s"))
+    float StaySeconds = 300.f;
 };

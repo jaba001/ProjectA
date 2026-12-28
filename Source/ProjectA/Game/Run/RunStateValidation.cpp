@@ -529,6 +529,7 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
     {
         return false;
     }
+    if (!FMath::IsFinite(Save->TownSecondsLeft)) return false;
     // Target Runs without towns relied on the removed encounter maze and can no longer be played.
     // 마을이 없는 목표 Run은 삭제된 인카운터 미궁을 사용했으므로 더 이상 플레이할 수 없습니다.
     if (Save->TargetRun.SchemaVersion == 1 && !Save->TargetRun.IsTownRun())

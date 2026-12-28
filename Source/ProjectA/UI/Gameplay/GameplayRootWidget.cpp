@@ -26,6 +26,7 @@
 #include "ProjectA.h"
 #include "UI/Gameplay/InventoryWidget.h"
 #include "UI/Gameplay/TownInnWidget.h"
+#include "UI/Gameplay/TownClockWidget.h"
 #include "UI/Gameplay/TownEncounterWidget.h"
 #include "UI/MainMenu/OptionsWidget.h"
 #include "Widgets/CommonActivatableWidgetContainer.h"
@@ -91,7 +92,17 @@ void UGameplayRootWidget::HandleUtilityWidgetChanged(UCommonActivatableWidget* A
         if (Layer) Layer->SetIsEnabled(!bOpen);
     }
     RefreshGold();
+    RefreshTownClock();
     RefreshUtility();
+}
+
+void UGameplayRootWidget::RefreshTownClock()
+{
+    if (!TownClock) return;
+    const UCommonActivatableWidget* Utility = UtilityLayer ? UtilityLayer->GetActiveWidget() : nullptr;
+    const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
+    const bool bHeading = CurrentView.Phase == ERunPhase::EncounterChoice && !Utility && !(Controller && Controller->IsVisitingTownInn());
+    TownClock->SetPlacement(!Cast<UOptionsWidget>(Utility), bHeading);
 }
 
 void UGameplayRootWidget::RefreshUtility()
@@ -364,6 +375,16 @@ void UGameplayRootWidget::NativeOnInitialized()
     UOverlaySlot* UtilitySlot = NoticeRoot->AddChildToOverlay(UtilityLayer);
     UtilitySlot->SetHorizontalAlignment(HAlign_Fill);
     UtilitySlot->SetVerticalAlignment(VAlign_Fill);
+    // The clock stays above the inventory and town services, where the stay keeps running.
+    // 체류 시간이 계속 흐르는 가방과 마을 시설 화면 위에도 시계를 표시합니다.
+    if (UClass* ClockClass = LoadClass<UTownClockWidget>(nullptr, TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_TownClockWidget.WBP_TownClockWidget_C")))
+    {
+        TownClock = CreateWidget<UTownClockWidget>(this, ClockClass);
+        UOverlaySlot* ClockSlot = NoticeRoot->AddChildToOverlay(TownClock);
+        ClockSlot->SetHorizontalAlignment(HAlign_Fill);
+        ClockSlot->SetVerticalAlignment(VAlign_Fill);
+    }
+    else UE_LOG(LogProjectA, Warning, TEXT("WBP_TownClockWidget을 찾지 못했습니다."));
     const UDemonicUITheme& Theme = UDemonicUITheme::Get();
     Theme.ApplyControls(WidgetTree);
     Theme.StyleHud(CheckpointNotice);
@@ -464,4 +485,5 @@ void UGameplayRootWidget::RefreshFlowView(const FGameplayViewState& View, bool b
     }
     else RefreshUtility();
     RefreshGold();
+    RefreshTownClock();
 }

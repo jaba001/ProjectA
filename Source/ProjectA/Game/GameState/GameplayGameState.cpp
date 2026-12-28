@@ -64,6 +64,22 @@ void AGameplayGameState::SetDevelopmentLobby(ADevelopmentCoopLobby* Lobby)
     OnRep_GameplayView();
 }
 
+void AGameplayGameState::SetTownClock(bool bInTown, bool bRunning, float SecondsLeft)
+{
+    if (!HasAuthority()) return;
+    if (TownClock.bInTown == bInTown && TownClock.bRunning == bRunning && FMath::Abs(GetTownSecondsLeft() - SecondsLeft) < 0.5f) return;
+    TownClock.bInTown = bInTown;
+    TownClock.bRunning = bRunning;
+    TownClock.SecondsLeft = SecondsLeft;
+    TownClock.EndServerTime = GetServerWorldTimeSeconds() + SecondsLeft;
+    ForceNetUpdate();
+}
+
+float AGameplayGameState::GetTownSecondsLeft() const
+{
+    return TownClock.bRunning ? FMath::Max(0.f, static_cast<float>(TownClock.EndServerTime - GetServerWorldTimeSeconds())) : TownClock.SecondsLeft;
+}
+
 FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, const FText& Message)
 {
     FGameplayViewState View;
@@ -276,6 +292,7 @@ void AGameplayGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(AGameplayGameState, ViewState);
+    DOREPLIFETIME(AGameplayGameState, TownClock);
     DOREPLIFETIME(AGameplayGameState, CombatManager);
     DOREPLIFETIME(AGameplayGameState, CombatArena);
     DOREPLIFETIME(AGameplayGameState, DevelopmentLobby);
