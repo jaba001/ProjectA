@@ -1016,6 +1016,18 @@ bool FCombatDeathRagdollPIETest::RunTest(const FString& Parameters)
     Params.GlobalMapOverride = TEXT("/Game/User_JeHoon/LEVEL/Development/DebugCombat");
     GEditor->RequestPlaySession(Params);
 
+    // The debug spawn menu loads every monster, and building their meshes can take a minute. Load them before the timed check starts.
+    // 디버그 소환 메뉴는 모든 몬스터를 불러오며 메시 빌드에 1분까지 걸릴 수 있어 시간을 재는 검사 전에 미리 불러옵니다.
+    ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([Settings]()
+    {
+        const ACombatDebugGameMode* Mode = GEditor->PlayWorld ? GEditor->PlayWorld->GetAuthGameMode<ACombatDebugGameMode>() : nullptr;
+        if (!Mode) return false;
+        TArray<FName> Ids;
+        TArray<FText> Names;
+        Mode->GetDebugSpawnOptions(true, Ids, Names);
+        return true;
+    }, [this]() { AddError(TEXT("디버그 전투 PIE 시작 시간 초과")); return true; }, 45.f));
+
     // Compare consecutive hits on the same warrior and recheck the settled pose one second later.
     // 같은 전사에게 마지막 피해를 달리해 거리를 비교하고 멈춘 자세를 1초 뒤 다시 검사합니다.
     auto CheckDeath = [this, Settings, Hit = 0, LastChange = 0.0, LastDistance = 0.0, Start = FVector::ZeroVector, Pose = TArray<FTransform>(), Fallen = FTransform::Identity]() mutable

@@ -668,10 +668,10 @@ namespace WheatShopPIE
                 if (!Test->TestTrue(Piece.Key.ToString(), RunEquipmentRules::Apply(*Member, Equip, Error))) return false;
             }
             Inventory->RefreshInventory(Preview, Id);
-            return Step == EStep::InspectDetails || CheckSkills(Inventory, *Member);
+            return Step == EStep::InspectDetails || CheckSkills(Inventory, Preview, *Member);
         }
 
-        bool CheckSkills(UInventoryWidget* Inventory, const FRunPartyMember& Member)
+        bool CheckSkills(UInventoryWidget* Inventory, const FGameplayViewState& View, const FRunPartyMember& Member)
         {
             if (!CheckTab(Inventory, TEXT("SkillsPage"))) return false;
             const auto* List = Cast<UVerticalBox>(Inventory->GetWidgetFromName(TEXT("InventorySkills")));
@@ -683,6 +683,8 @@ namespace WheatShopPIE
             FCombatRoundUnitView Entry;
             Entry.UnitId = 0;
             if (!RunEquipmentRules::BuildVisuals(Member, Visuals, Error, false) || !RunWeaponActives::Append(Visuals, Entry, Actions, Replaced, Error)) return false;
+            const FRunPartyPortraitView* Profile = View.FindPartyPortrait(Member.CharacterId);
+            if (!Test->TestNotNull(TEXT("스킬 시간을 정하는 민첩"), Profile)) return false;
             TMap<FString, FString> StatsByName;
             for (int32 Index = 0; Index < List->GetChildrenCount(); ++Index)
             {
@@ -693,11 +695,16 @@ namespace WheatShopPIE
                     && Stats && !Stats->GetText().IsEmpty())) return false;
                 StatsByName.Add(Label->GetText().ToString(), Stats->GetText().ToString());
             }
-            for (const FCombatRoundSkill& Action : Actions)
+            for (FCombatRoundSkill Action : Actions)
             {
                 const FString* Actual = StatsByName.Find(Action.Name.ToString());
                 if (!Test->TestNotNull(TEXT("현재 무기 조합의 전투 스킬을 표시한다"), Actual)) return false;
-                const auto Preview = RunWeaponActives::PreviewEquipped(Action);
+                // The card shows the windup and whole charge ticks this character's agility gives, with the worn gear's statuses.
+                // 카드는 민첩을 반영한 선딜과 틱 단위 충전 시간, 착용 장비의 상태 수치를 표시합니다.
+                const float Ticks = Action.CooldownSeconds * CombatRoundRules::ChargeGaugePerSecond / CombatRoundRules::ChargePerTick(Profile->Agility);
+                Action.CooldownSeconds = FMath::CeilToInt32(Ticks - 0.001f) * CombatRoundRules::ChargeTickSeconds;
+                Action.WindupSeconds *= CombatRoundRules::SkillTimeScale(Profile->Agility);
+                const auto Preview = RunWeaponActives::PreviewEquipped(Action, &Visuals);
                 if (!Test->TestEqual(Action.Name.ToString(), *Actual, Preview.Values.ToString())) return false;
             }
             return true;
@@ -751,7 +758,7 @@ namespace WheatShopPIE
             }
             if (Step == EStep::InspectSkills)
             {
-                if (!CheckSkills(Inventory, *Buyer) || !Capture(World, TEXT("08b_Skills"))) return End();
+                if (!CheckSkills(Inventory, View, *Buyer) || !Capture(World, TEXT("08b_Skills"))) return End();
                 return Advance(EStep::InspectScatter, PreviewGear(Inventory, View, Buyer->CharacterId, Run, {{TEXT("Common_Bow_Spread"), URunEquipmentCatalog::GetWeaponSlot(0)}}));
             }
             if (Step == EStep::InspectScatter)
@@ -765,7 +772,7 @@ namespace WheatShopPIE
             {
                 if (!Capture(World, TEXT("08b_Daggers"))) return End();
                 Inventory->RefreshInventory(View, Buyer->CharacterId);
-                return Advance(EStep::RestoreGear, CheckSkills(Inventory, *Buyer));
+                return Advance(EStep::RestoreGear, CheckSkills(Inventory, View, *Buyer));
             }
             if (Step == EStep::RestoreGear)
             {
@@ -774,7 +781,7 @@ namespace WheatShopPIE
             }
             if (Step == EStep::EquippedSkills)
             {
-                if (!CheckSkills(Inventory, *Buyer) || !Capture(World, TEXT("08c_EquippedSkills"))) return End();
+                if (!CheckSkills(Inventory, View, *Buyer) || !Capture(World, TEXT("08c_EquippedSkills"))) return End();
                 return Advance(EStep::Equipped, Click(Inventory, TEXT("Button_BasicTab")));
             }
             if (Step == EStep::Equipped)
