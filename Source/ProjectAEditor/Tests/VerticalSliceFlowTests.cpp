@@ -13,6 +13,7 @@
 #include "Misc/FileHelper.h"
 #include "Blueprint/WidgetTree.h"
 #include "Combat/Round/CombatRoundCoordinator.h"
+#include "Combat/Round/CombatStatusSettings.h"
 #include "Components/Button.h"
 #include "Components/CheckBox.h"
 #include "Components/ComboBoxString.h"
@@ -1385,6 +1386,7 @@ public:
 
     virtual ~FPlaySavedSkillLoadout() override
     {
+        if (SavedAutoBattle.IsSet()) GetMutableDefault<UProjectAAutoBattleSettings>()->bEnableAutoBattle = SavedAutoBattle.GetValue();
         if (ObservedTargetASC.IsValid()) ObservedTargetASC->GetGameplayAttributeValueChangeDelegate(UAS_Unit::GetHPAttribute()).Remove(HPChangedHandle);
         if (bReviewPointerPressed && FSlateApplication::IsInitialized()) FSlateApplication::Get().ProcessMouseButtonUpEvent(FPointerEvent(FSlateApplication::CursorPointerIndex, ClickPosition, ClickPosition, TSet<FKey>(), EKeys::LeftMouseButton, 0, FModifierKeysState()));
         if (bMovedCursor && FSlateApplication::IsInitialized()) FSlateApplication::Get().SetCursorPos(PreviousCursor);
@@ -1398,6 +1400,14 @@ public:
             PlaySettings.Reset(DuplicateObject<ULevelEditorPlaySettings>(GetDefault<ULevelEditorPlaySettings>(), GetTransientPackage()));
             PlaySettings->SetPlayNetMode(PIE_Standalone);
             PlaySettings->SetPlayNumberOfClients(1);
+            // Manual skill buttons exist only while auto battle is off. The original setting returns with this command.
+            // 수동 스킬 버튼은 자동 전투를 껐을 때만 표시됩니다. 원래 설정은 이 명령이 끝날 때 되돌립니다.
+            if (!bNewGameEntryOnly)
+            {
+                UProjectAAutoBattleSettings* AutoBattle = GetMutableDefault<UProjectAAutoBattleSettings>();
+                SavedAutoBattle = AutoBattle->bEnableAutoBattle;
+                AutoBattle->bEnableAutoBattle = false;
+            }
             const FIntPoint Sizes[] = { FIntPoint(1280, 720), FIntPoint(1024, 768), FIntPoint(1600, 720), FIntPoint(1280, 800) };
             const FIntPoint ViewportSize = Sizes[SkillIndex % UE_ARRAY_COUNT(Sizes)];
             ExpectedViewportSize = ViewportSize;
@@ -1507,6 +1517,10 @@ public:
                 if (!Require(Saved.IsValid() && Saved->WeaponSkillAcquisitionVersion == 0 && Saved->WeaponSkillRules.SchemaVersion == 0 && Saved->Party.Num() >= 1, TEXT("The explicit legacy0 prototype has a durable party before preparing the acquired-loadout fixture."))) return true;
                 FRunPartyMember* Member = Saved->Party.FindByPredicate([](const FRunPartyMember& Candidate) { return Candidate.bCreated && Candidate.bPlayerControlled; });
                 if (!Require(Member && Member->bHasSkillLoadout && Member->InnateSkills.IsEmpty() && Member->Skills.Num() == 1 && Member->Gold == 10, TEXT("The legacy0 controlled fixture starts with one acquired unarmed skill and ten gold."))) return true;
+                // The starting weapon adds its own active and replaces the unarmed attack, so remove it from this skill-only fixture.
+                // 시작 무기는 자체 액티브를 더하고 맨손 공격을 대신하므로 스킬만 검사하는 이 저장에서는 제거합니다.
+                Member->Items.Reset();
+                Member->Equipment = FRunEquipmentState();
                 Member->Skills.Reset();
                 for (const FCombatRoundSkill& Skill : Skills)
                 {
@@ -1541,7 +1555,7 @@ public:
             if (Source.IsValid() && Skills[SkillIndex].Kind == ECombatRoundSkillKind::Projectile && !Source->GetActorLocation().Equals(ActionOrigin, 0.1f)) bRangedStayedAtOrigin = false;
             const bool bSettled = Run->GetPhase() == ERunPhase::Result || (Round && (Round->GetView().Phase == ECombatRoundPhase::Finished || (Round->GetView().Phase == ECombatRoundPhase::Planning && Round->GetView().RoundNumber > InitialRound)));
             if (!bSettled) return false;
-            const float ExpectedHP = FMath::Max(0.f, InitialTargetHP - Skills[SkillIndex].Power);
+            const float ExpectedHP = FMath::Max(0.f, InitialTargetHP - ExpectedDamage);
             Require(HPChangeCount == 1 && FMath::IsNearlyEqual(LowestTargetHP, ExpectedHP, 0.01f), TEXT("The actual target health changes once to the clamped expected value."));
             Require(bSawAPCost, TEXT("The selected skill consumes its authored MP cost."));
             Require(!Round || Round->GetView().PendingProjectiles == 0, TEXT("The round settles with no pending projectile."));
@@ -1737,6 +1751,9 @@ public:
                 if (!Label || Label->GetText().ToString() != TEXT("준비 완료")) continue;
                 if (!Require(Button->GetIsEnabled() && IsDisplayed(Button), TEXT("The actual Ready button accepts the final skill plan."))) return true;
                 InitialAP = Source->GetCurrentMP();
+                const FCombatRoundSkill* Planned = Round->FindSkill(Skills[SkillIndex].SkillId, SourceId);
+                if (!Require(Planned != nullptr, TEXT("준비한 스킬이 전투 목록에 있다"))) return true;
+                ExpectedDamage = Planned->Power + Source->GetAttackStatBonus(Planned->EffectTags);
                 ActionOrigin = Source->GetActorLocation();
                 InitialRound = Round->GetView().RoundNumber;
                 Button->OnClicked.Broadcast();
@@ -1831,6 +1848,8 @@ private:
     FDelegateHandle HPChangedHandle;
     float InitialTargetHP = 0.f;
     float LowestTargetHP = 0.f;
+    float ExpectedDamage = 0.f;
+    TOptional<bool> SavedAutoBattle;
     int32 HPChangeCount = 0;
     int32 InitialAP = 0;
     int32 InitialRound = 0;
