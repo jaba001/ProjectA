@@ -27,10 +27,6 @@ namespace RunCombatRewards
     // 한 종의 드롭 중 지금 추첨하고 장착할 수 있는 카탈로그 인덱스입니다.
     PROJECTA_API TArray<int32> FindMonsterDrops(const FRunItemShopState& Shop, FName MonsterId, bool bUnique);
 
-    // Gold of one character that takes no equipment, drawn from the same range as the spoils.
-    // 장비를 받지 않는 캐릭터의 골드이며 전리품과 같은 범위에서 뽑습니다.
-    PROJECTA_API bool RollGold(const FRunItemShopState& Shop, const FRunWeaponSkillRulesState& Rules, const TArray<int32>& GoldChoices, FRandomStream& Random, int32& OutGold, FText& OutError);
-
     PROJECTA_API void BuildPreviews(const FRunItemShopState& Shop, TArrayView<FRunPveDifficultyOffer> Offers);
 
     // One guaranteed common and at most one extra unique, all granted together with the gold.

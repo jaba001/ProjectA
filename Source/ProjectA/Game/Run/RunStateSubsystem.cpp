@@ -1531,7 +1531,6 @@ bool URunStateSubsystem::ContinueRun()
             for (FRunPersonalState& State : Save->PersonalStates) State.Stocks.Reset();
         }
         else Save->TownSecondsLeft = GetTownSecondsLeft() + GetDefault<UProjectATownSettings>()->QuestVictorySeconds;
-        SettleCompanionGold(*Save);
         const UPartyDefinitionDataAsset* Catalog = Cast<UPartyDefinitionDataAsset>(Save->Catalog.TryLoad());
         if (!Catalog)
         {
@@ -1553,6 +1552,9 @@ bool URunStateSubsystem::ContinueRun()
             Member.CurrentHP = Profession.MaxHP;
             if (Member.CurrentMP >= 0.f) Member.CurrentMP = static_cast<float>(Profession.MaxMP);
         }
+        // Plunder has no gold and a quest return pays no interest, so settling last leaves the interest unchanged.
+        // 약탈에는 골드가 없고 퀘스트 복귀에는 이자가 없으므로 마지막에 정산해도 이자는 달라지지 않습니다.
+        SettleCompanionSpoils(*Save);
     }
     return CommitSaveCandidate(Save.Get(), SaveError);
 }

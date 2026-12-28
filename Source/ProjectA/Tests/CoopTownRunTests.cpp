@@ -315,8 +315,38 @@ bool FCoopTownAiTest::RunTest(const FString& Parameters)
     const FName Node = Resumed->GetNodes()[0].NodeId;
     if (!TestTrue(TEXT("The quest is won"), Resumed->BeginEncounter(Node, Easy) && Resumed->MarkCombatStarted() && Resumed->CompleteEncounter(ECombatResult::Victory) && Resumed->SelectGoldReward(Fixture.Account(0), A, Node, 0, Fixture.Error))) return false;
     const int32 Purse = Resumed->GetPartyMembers()[1].Gold;
+    const int32 Bag = Resumed->GetPartyMembers()[1].Items.Num();
     TestTrue(TEXT("The AI needs no confirmation"), Resumed->ContinueRun() && Resumed->GetPhase() == ERunPhase::EncounterChoice);
-    TestTrue(TEXT("The AI is paid once on the return"), Resumed->GetPartyMembers()[1].Gold > Purse && !Resumed->ContinueRun());
+    TestTrue(TEXT("The AI is paid once on the return"), Resumed->GetPartyMembers()[1].Gold > Purse && Resumed->GetPartyMembers()[1].Items.Num() > Bag && !Resumed->ContinueRun());
+
+    // Leaving on the result screen neither loses an unclaimed offer nor pays a claimed one twice.
+    // 결과 화면에서 떠나도 받지 않은 보상은 잃지 않고 이미 받은 보상은 다시 받지 않습니다.
+    for (const bool bClaimed : {false, true})
+    {
+        FCoopTownFixture Left(2);
+        URunStateSubsystem* Won = Left.StartTown();
+        if (!TestNotNull(TEXT("Another town Run starts"), Won)) return false;
+        const FName Quest = Won->GetNodes()[0].NodeId;
+        const FGuid Leaver = Left.Character(1);
+        TestTrue(TEXT("Both vote again"), Won->VoteQuest(Left.Account(0), Easy, Left.Error) && Won->VoteQuest(Left.Account(1), Easy, Left.Error) && Won->ApplyQuestDecision());
+        if (!TestTrue(TEXT("The quest is won together"), Won->BeginEncounter(Quest, Easy) && Won->MarkCombatStarted() && Won->CompleteEncounter(ECombatResult::Victory) && Won->SelectGoldReward(Left.Account(0), Left.Character(0), Quest, 0, Left.Error))) return false;
+        if (bClaimed) TestTrue(TEXT("The leaver claims first"), Won->SelectGoldReward(Left.Account(1), Leaver, Quest, 0, Left.Error));
+        const FRunGoldRewardState Offer = Won->FindPersonalState(Leaver)->Reward;
+        const FRunPartyMember Before = Won->GetPartyMembers()[1];
+        const FRunAuthorityStamp ResultStamp = Won->GetManagedStamp();
+        Won->CloseManagedRun();
+        URunStateSubsystem* Alone = Left.NewSession(0);
+        if (!TestTrue(TEXT("The Host resumes the result alone"), Alone && Alone->ResumeManagedRun(ResultStamp, {Left.Account(0)}, Left.Error) && Alone->ConfirmManagedResumeStarted(Left.Error)))
+        {
+            AddError(Left.Error.ToString());
+            return false;
+        }
+        if (!TestTrue(TEXT("The party returns"), Alone->ContinueRun())) AddError(Alone->GetSaveError().ToString());
+        const FRunPartyMember& After = Alone->GetPartyMembers()[1];
+        TestEqual(TEXT("Only an unclaimed offer adds items"), After.Items.Num(), Before.Items.Num() + (bClaimed ? 0 : Offer.ItemChoices.Num()));
+        TestTrue(TEXT("Only an unclaimed offer adds gold"), bClaimed ? After.Gold == Before.Gold : After.Gold > Before.Gold);
+        if (!bClaimed) TestTrue(TEXT("The offer drawn earlier is granted"), After.Items.Last().ItemInstanceId == Offer.ItemChoices.Last().ItemInstanceId && Alone->FindPersonalState(Leaver)->Reward.Claims.Num() == Offer.ItemChoices.Num());
+    }
     return true;
 }
 

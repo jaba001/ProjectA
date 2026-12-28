@@ -10,6 +10,7 @@
 #include "Engine/GameInstance.h"
 #include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Run/RunCheckpointStorage.h"
+#include "Game/Run/RunCombatRewards.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunRecoveryTypes.h"
@@ -745,18 +746,32 @@ bool FTownAiErrandsTest::RunTest(const FString& Parameters)
 
     if (!TestTrue(TEXT("퀘스트 승리"), Run->BeginEncounter(Run->GetNodes()[0].NodeId, RunPveDifficulty::GetMediumTag()) && Run->MarkCombatStarted() && Run->CompleteEncounter(ECombatResult::Victory) && RunRewardTests::CollectPendingGoldRewards(Run))) return false;
     TArray<int32> Before;
-    for (int32 Index = 0; Index < 4; ++Index) Before.Add(Fixture.Member(Index).Gold);
+    TArray<int32> Bags;
+    for (int32 Index = 0; Index < 4; ++Index)
+    {
+        Before.Add(Fixture.Member(Index).Gold);
+        Bags.Add(Fixture.Member(Index).Items.Num());
+    }
     TArray<FRunMonsterDefinition> Roster;
     TArray<int32> Range;
     if (!TestTrue(TEXT("골드 범위"), RunPveDifficulty::Resolve(Run->GetTargetRunState(), 0, Roster, Range, Fixture.Error)) || !TestTrue(TEXT("마을로 복귀"), Run->ContinueRun())) return false;
-    TestEqual(TEXT("인간의 보상은 더 늘지 않는다"), Fixture.Member().Gold, Before[0]);
+    TestTrue(TEXT("인간의 보상은 더 늘지 않는다"), Fixture.Member().Gold == Before[0] && Fixture.Member().Items.Num() == Bags[0]);
+    TSet<FName> Commons;
+    TSet<FName> Uniques;
+    for (const FRunMonsterDefinition& Monster : Roster)
+    {
+        for (const int32 Drop : RunCombatRewards::FindMonsterDrops(Run->GetItemShopState(), Monster.MonsterId, false)) Commons.Add(Run->GetItemShopState().Catalog[Drop].ItemId);
+        for (const int32 Drop : RunCombatRewards::FindMonsterDrops(Run->GetItemShopState(), Monster.MonsterId, true)) Uniques.Add(Run->GetItemShopState().Catalog[Drop].ItemId);
+    }
     for (int32 Index = 1; Index < 4; ++Index)
     {
         const int32 Paid = Fixture.Member(Index).Gold - Before[Index];
         TestTrue(TEXT("동료는 같은 범위의 퀘스트 골드를 받는다"), Paid >= FMath::Min(Range) && Paid <= FMath::Max(Range));
         int32 Records = 0;
         for (const FRunChoiceRecord& Record : Run->GetChoiceLog().Records) Records += Record.Kind == ERunChoiceKind::Reward && Record.CharacterId == Fixture.Member(Index).CharacterId ? 1 : 0;
-        TestEqual(TEXT("정산은 한 번만 기록한다"), Records, 1);
+        const int32 Loot = Fixture.Member(Index).Items.Num() - Bags[Index];
+        TestTrue(TEXT("동료도 일반 장비 하나를 보장받고 고유 장비는 최대 하나 더 받는다"), Loot >= 1 && Loot <= 2 && Commons.Contains(Fixture.Member(Index).Items[Bags[Index]].ItemId) && (Loot == 1 || Uniques.Contains(Fixture.Member(Index).Items.Last().ItemId)));
+        TestEqual(TEXT("정산은 장비마다 한 번만 기록한다"), Records, Loot);
     }
     TestFalse(TEXT("다시 정산할 수 없다"), Run->ContinueRun());
     TestTrue(TEXT("정산 후 이어하기"), Run->LoadStandaloneCheckpoint(Fixture.Error));

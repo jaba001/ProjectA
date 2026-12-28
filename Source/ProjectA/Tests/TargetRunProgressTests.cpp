@@ -533,7 +533,9 @@ bool FTargetRunLevelRestTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Duplicate result rejection preserves the entire party"), SameTargetTransactionParty(AfterResult, Fixture.Run->GetPartyMembers()));
     const FRunPartyMember Buyer = Fixture.Run->GetPartyMembers()[0];
     const FRunGoldRewardState Reward = Fixture.Run->GetGoldRewardState();
-    if (!TestTrue(TEXT("The normal reward and Continue flow reaches the following Snapshot"), Fixture.Run->SelectGoldReward(Buyer.OwnerAccountId, Buyer.CharacterId, Reward.NodeId, 0, Fixture.Error) && Fixture.Run->ContinueRun() && Fixture.BeginNextSyntheticCombat())) return false;
+    if (!TestTrue(TEXT("The normal reward and Continue flow reaches the following Snapshot"), Fixture.Run->SelectGoldReward(Buyer.OwnerAccountId, Buyer.CharacterId, Reward.NodeId, 0, Fixture.Error) && Fixture.Run->ContinueRun())) return false;
+    // Companions may change equipment and its maximum HP on departure, so compare while the party is still in town.
+    // 동료가 출발하면서 장비를 바꾸면 최대 HP도 달라지므로 마을에 있을 때 비교합니다.
     for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers())
     {
         FProfessionDefinition Grown;
@@ -541,6 +543,7 @@ bool FTargetRunLevelRestTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("The return to town restored every member, including the fallen and AI, to the grown maximum"), Member.CurrentHP, Grown.MaxHP);
         FinalHP[Member.SlotIndex] = 20.f;
     }
+    if (!TestTrue(TEXT("The party departs for the Snapshot"), Fixture.BeginNextSyntheticCombat())) return false;
     if (!TestTrue(TEXT("The subsequent synthetic Snapshot victory is accepted"), Fixture.Run->CompleteEncounter(ECombatResult::Victory, FinalHP, FinalStock) && Fixture.ReloadBoundary(*this))) return false;
     TestEqual(TEXT("The public Snapshot result view does not advertise rest"), FGameplayViewState::FromRun(Fixture.Run.Get(), FText::GetEmpty()).VictoryRestHP, 0.f);
     for (const FRunPartyMember& Member : Fixture.Run->GetPartyMembers()) TestEqual(TEXT("A Snapshot result keeps the final HP of human and AI survivors"), Member.CurrentHP, FinalHP[Member.SlotIndex]);
@@ -624,11 +627,14 @@ bool FTargetRunTownRevivalTest::RunTest(const FString& Parameters)
     const TMap<int32, float> FinalHP{{0, 0.f}, {1, 0.f}, {2, 20.f}, {3, 5.f}};
     const TMap<int32, float> FinalMP{{0, 0.f}, {1, 3.f}};
     const TMap<int32, int32> FinalAmmo{{1, 0}};
-    const int32 Quiver = RunEquipmentRules::FindItemIndexAtSlot(Fixture.Run->GetPartyMembers()[1], URunEquipmentCatalog::GetWeaponSlot(1));
-    if (!TestTrue(TEXT("부활할 궁수가 화살통을 장착한다"), Fixture.Run->GetPartyMembers()[1].Items.IsValidIndex(Quiver))) return false;
     for (const bool bQuest : {true, false})
     {
         if (!TestTrue(TEXT("전투를 시작한다"), Fixture.BeginNextSyntheticCombat())) return false;
+        // The archer may trade equipment on departure, so find its quiver after that.
+        // 궁수가 출발하면서 장비를 사고팔 수 있으므로 그 뒤에 화살통을 찾습니다.
+        const int32 Quiver = RunEquipmentRules::FindItemIndexAtSlot(Fixture.Run->GetPartyMembers()[1], URunEquipmentCatalog::GetWeaponSlot(1));
+        if (!TestTrue(TEXT("부활할 궁수가 화살통을 장착한다"), Fixture.Run->GetPartyMembers()[1].Items.IsValidIndex(Quiver))) return false;
+        const int32 Capacity = Fixture.Run->GetPartyMembers()[1].Items[Quiver].AmmoCapacity;
         if (!TestTrue(TEXT("두 명이 쓰러진 채 승리한다"), Fixture.Run->CompleteEncounter(ECombatResult::Victory, FinalHP, {}, &FinalMP, nullptr, FinalAmmo))) return false;
         if (bQuest)
         {
@@ -638,7 +644,7 @@ bool FTargetRunTownRevivalTest::RunTest(const FString& Parameters)
         const TArray<FRunPartyMember> ResultParty = Fixture.Run->GetPartyMembers();
         TestEqual(TEXT("결과 화면에서 플레이어는 사망 상태다"), ResultParty[0].CurrentHP, 0.f);
         TestEqual(TEXT("결과 화면에서 동료도 사망 상태다"), ResultParty[1].CurrentHP, 0.f);
-        TestEqual(TEXT("쓰러진 궁수의 화살통도 마을에 도착하기 전까지 비어 있다"), ResultParty[1].Items[Quiver].AmmoSpent, 30);
+        TestEqual(TEXT("쓰러진 궁수의 화살통도 마을에 도착하기 전까지 비어 있다"), ResultParty[1].Items[Quiver].AmmoSpent, Capacity);
         FRunCheckpointStorage::FailNextWriteForTesting();
         TestFalse(TEXT("저장 실패 시 마을에 진입하지 않는다"), Fixture.Run->ContinueRun());
         TestTrue(TEXT("저장 실패 시 부활하지 않는다"), SameTargetTransactionParty(ResultParty, Fixture.Run->GetPartyMembers()));
@@ -671,6 +677,10 @@ bool FTargetRunTownRevivalTest::RunTest(const FString& Parameters)
                 const int32 Paid = Fixture.Run->GetPartyMembers()[Index].Gold - ExpectedParty[Index].Gold;
                 TestTrue(TEXT("쓰러진 동료도 퀘스트 골드를 받는다"), Paid >= FMath::Min(Range) && Paid <= FMath::Max(Range));
                 ExpectedParty[Index].Gold += Paid;
+                const TArray<FRunItemDefinition>& Bag = Fixture.Run->GetPartyMembers()[Index].Items;
+                const int32 Owned = ExpectedParty[Index].Items.Num();
+                TestTrue(TEXT("쓰러진 동료도 전리품을 받는다"), Bag.Num() > Owned && Bag.Num() <= Owned + 2);
+                for (int32 Item = Owned; Item < Bag.Num(); ++Item) ExpectedParty[Index].Items.Add(Bag[Item]);
             }
         }
         TestTrue(TEXT("사망자를 포함한 전원이 완전히 회복하고 화살통 보충과 다음 마을 이자를 함께 반영한다"), SameTargetTransactionParty(ExpectedParty, Fixture.Run->GetPartyMembers()));

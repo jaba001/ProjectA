@@ -285,9 +285,9 @@ private:
     // Let every living character without a human recover, equip, buy and use personal encounters in the departure save.
     // 인간이 조작하지 않는 생존 캐릭터가 출발 저장 안에서 회복·장착·구매하고 개인 사건을 이용합니다.
     void ActTownCompanions(URunSaveGame& Save, TArray<FRunCompanionReport>& OutReports) const;
-    // Pay each of them the gold of a won quest once, in the save that returns the party to town.
-    // 퀘스트에서 이기고 마을로 돌아오는 저장에서 각자의 퀘스트 골드를 한 번만 지급합니다.
-    void SettleCompanionGold(URunSaveGame& Save) const;
+    // Give each of them its own loot or plunder of the won battle once, in the save that brings the party to town.
+    // 전투에서 이기고 마을에 도착하는 저장에서 각자의 전리품이나 약탈 장비를 한 번만 지급합니다.
+    void SettleCompanionSpoils(URunSaveGame& Save) const;
     // Validate and apply one use to a save candidate; people and companions share it.
     // 인카운터 이용 한 번을 검증해 저장 후보에 적용하며 인간과 동료가 함께 씁니다.
     bool ApplyTownEncounter(URunSaveGame& Save, const FRunAccountId& AccountId, const FRunTownEncounterCommand& Command, FText& OutError) const;

@@ -11,6 +11,7 @@
 #include "Game/Run/RunPvpDummies.h"
 #include "Game/Run/RunPvpMatch.h"
 #include "Game/Run/RunStateSubsystem.h"
+#include "Game/Run/RunTownEffects.h"
 #include "Game/Snapshot/SnapshotLoadout.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/GameInstance.h"
@@ -161,6 +162,7 @@ bool FRunPvpDummyDepartureTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("선택 전 저장 복원 ") + Error.ToString(), Restored->LoadStandaloneCheckpoint(Error))) return false;
     TestTrue(TEXT("재접속해도 후보를 다시 뽑지 않는다"), FRunGoldRewardState::StaticStruct()->CompareScriptStruct(&Plunder, &Restored->GetGoldRewardState(), 0));
     const FRunPartyMember Owner = Restored->GetPartyMembers()[0];
+    const FRunPartyMember AllyBefore = Restored->GetPartyMembers()[1];
     const int32 Choice = Plunder.ItemChoices.Num() - 1;
     if (!TestTrue(TEXT("약탈 선택 ") + Error.ToString(), Restored->SelectGoldReward(Owner.OwnerAccountId, Owner.CharacterId, Node, Choice, Error))) return false;
     TestFalse(TEXT("두 번 약탈할 수 없다"), Restored->SelectGoldReward(Owner.OwnerAccountId, Owner.CharacterId, Node, 0, Error));
@@ -168,6 +170,11 @@ bool FRunPvpDummyDepartureTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("고른 장비 하나만 새 사본으로 받고 골드는 그대로다"), Looted.Items.Num() == Owner.Items.Num() + 1 && RunItemShopCatalog::IsSameDefinition(Looted.Items.Last(), Plunder.ItemChoices[Choice]) && Looted.Gold == Owner.Gold);
     TestTrue(TEXT("상대 기록 보존"), SnapshotTests::SameSnapshot(Restored->GetTargetRunState().PvpMatch.Rounds[0].Snapshot, Met));
     if (!TestTrue(TEXT("다음 마을로 진행 ") + Restored->GetSaveError().ToString(), Restored->ContinueRun() && Run->LoadStandaloneCheckpoint(Error))) return false;
+    // The companion takes one worn item of its own when the party moves on, with no gold beyond interest.
+    // 동료는 다음 마을로 갈 때 상대 착용 장비 하나를 따로 약탈하며 이자 외의 골드는 받지 않습니다.
+    const FRunPartyMember& Ally = Run->GetPartyMembers()[1];
+    TestTrue(TEXT("동료도 상대 착용 장비 하나를 약탈한다"), Ally.Items.Num() == AllyBefore.Items.Num() + 1 && Met.Members.ContainsByPredicate([&Ally](const FPartySnapshotMember& Member) { return Member.EquipmentIds.Contains(Ally.Items.Last().ItemId); }));
+    TestEqual(TEXT("동료의 약탈에는 골드가 없다"), Ally.Gold, AllyBefore.Gold + RunTownEffects::GoldInterest(AllyBefore));
     TestTrue(TEXT("진행 후에도 약탈품과 수령 내역이 저장된다"), Run->GetPartyMembers()[0].Items.Num() == Looted.Items.Num() && Run->GetGoldRewardState().Claims.Num() == 1);
     TestTrue(TEXT("약탈 뒤 퀘스트를 건너뛸 수 있다"), Run->SkipPveQuest() && Run->GetGoldRewardState().SchemaVersion == 0);
     return true;

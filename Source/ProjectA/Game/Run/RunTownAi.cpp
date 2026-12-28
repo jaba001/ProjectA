@@ -180,8 +180,37 @@ struct URunStateSubsystem::FCompanionTurn
         // Recovered health can make a poisonous draw affordable.
         // 회복한 뒤에는 중독이 있는 뽑기를 견딜 수 있습니다.
         UseEncounters();
+        EquipFromBag();
+        // Spoils the worn equipment already covers pay for the next upgrade.
+        // 착용 장비가 이미 대신하는 전리품은 팔아 다음 장비를 사는 데 씁니다.
+        SellSpares(MAX_int32);
         BuyEquipment();
         EquipFromBag();
+    }
+
+    // The copy that improves the build most, or the highest grade when none does.
+    // 빌드를 가장 많이 개선하는 사본이며 개선되는 것이 없으면 등급이 가장 높은 사본입니다.
+    int32 PickSpoil(TConstArrayView<FRunItemDefinition> Items) const
+    {
+        TOptional<FUpgrade> Best;
+        int32 Picked = 0;
+        for (int32 ItemIndex = 0; ItemIndex < Items.Num(); ++ItemIndex)
+        {
+            FUpgrade Candidate;
+            if (TryUpgrade(Member(), Items[ItemIndex], Candidate))
+            {
+                if (!IsBetter(Candidate, Best)) continue;
+                Best = MoveTemp(Candidate);
+                Picked = ItemIndex;
+            }
+            else if (!Best && RunBagItemRules::GetGrade(Items[ItemIndex]) > RunBagItemRules::GetGrade(Items[Picked])) Picked = ItemIndex;
+        }
+        return Picked;
+    }
+
+    static FString ItemName(const FRunItemDefinition& Item)
+    {
+        return Item.DisplayName.ToString().Replace(TEXT("_"), TEXT(" "));
     }
 
 private:
@@ -223,11 +252,6 @@ private:
             Skills.Reset();
         }
         return Skills;
-    }
-
-    static FString ItemName(const FRunItemDefinition& Item)
-    {
-        return Item.DisplayName.ToString().Replace(TEXT("_"), TEXT(" "));
     }
 
     float Score(const RunTownEncounters::FEncounter& Encounter, const RunTownEncounters::FOption*& OutOption, int32 SkillCount) const
@@ -603,37 +627,78 @@ void URunStateSubsystem::ActTownCompanions(URunSaveGame& Save, TArray<FRunCompan
     Save.EncounterProgress = SharedProgress;
 }
 
-void URunStateSubsystem::SettleCompanionGold(URunSaveGame& Save) const
+void URunStateSubsystem::SettleCompanionSpoils(URunSaveGame& Save) const
 {
     const int32 CombatIndex = Save.CompletedNodes.Num() - 1;
     const TArray<FGuid> Humans = GetHumanLoadoutCharacterIds();
-    if (CombatIndex < 0 || CombatIndex % 2 != 0 || !UsesWeaponSkills() || Humans.IsEmpty() || Save.TargetRun.IsLostCombat(CombatIndex)) return;
+    if (CombatIndex < 0 || !UsesWeaponSkills() || !UsesPersonalSpoils() || Humans.IsEmpty() || Save.TargetRun.IsLostCombat(CombatIndex)) return;
+    const bool bQuest = CombatIndex % 2 == 0;
+    const FPartySnapshot* Opponent = !bQuest && RunCombatRewards::AllowsPlunder(Save.TargetRun, CombatIndex) ? Save.TargetRun.FindPvpOpponent(CombatIndex) : nullptr;
+    if (!bQuest && !Opponent) return;
     TArray<FRunMonsterDefinition> Roster;
     TArray<int32> GoldChoices;
     FText Error;
-    if (!RunPveDifficulty::Resolve(Save.TargetRun, CombatIndex, Roster, GoldChoices, Error))
+    if (bQuest && !RunPveDifficulty::Resolve(Save.TargetRun, CombatIndex, Roster, GoldChoices, Error))
     {
-        UE_LOG(LogProjectA, Warning, TEXT("[TownAi] 동료의 퀘스트 골드 범위를 읽지 못했습니다. %s"), *Error.ToString());
+        UE_LOG(LogProjectA, Warning, TEXT("[TownAi] 동료의 퀘스트 보상 규칙을 읽지 못했습니다. %s"), *Error.ToString());
         return;
     }
+    const RunCombatRewards::FLootEncounter Encounter{Roster, RunPveDifficulty::GetSelectedTag(Save.TargetRun, CombatIndex)};
     const FName NodeId = Save.CompletedNodes.Last();
-    for (FRunPartyMember& Member : Save.Party)
+    // Picking a copy compares only grades and stats, so it works without the value table.
+    // 사본을 고를 때는 등급과 능력치만 비교하므로 가치 표가 없어도 됩니다.
+    const RunTownAi::FRules Unweighted;
+    for (int32 Index = 0; Index < Save.Party.Num(); ++Index)
     {
-        if (!Member.bCreated || Humans.Contains(Member.CharacterId)) continue;
-        // The draw depends only on the Run, the battle and the character, so retrying a failed save cannot change it.
-        // Run·전투·캐릭터로만 뽑으므로 저장에 실패해 다시 시도해도 금액이 바뀌지 않습니다.
-        uint32 Seed = HashCombine(GetTypeHash(Save.Identity.RunId), GetTypeHash(Member.CharacterId));
-        Seed = HashCombine(Seed, FCrc::StrCrc32(*NodeId.ToString().ToLower()));
-        FRandomStream Random(static_cast<int32>(HashCombine(Seed, GetTypeHash(Save.TargetRun.EncounterSeed))));
-        int32 Gold = 0;
-        if (!RunCombatRewards::RollGold(Save.ItemShopState, Save.WeaponSkillRules, GoldChoices, Random, Gold, Error))
+        FRunPartyMember& Member = Save.Party[Index];
+        if (!Member.bCreated || !Member.bHasSkillLoadout || Humans.Contains(Member.CharacterId)) continue;
+        FRunPersonalState* State = Save.PersonalStates.FindByPredicate([&Member](const FRunPersonalState& Entry) { return Entry.CharacterId == Member.CharacterId; });
+        // A character whose owner left on the result screen keeps the offer already drawn, and nothing more once it was claimed.
+        // 결과 화면에서 소유자가 떠난 캐릭터는 이미 뽑은 보상을 그대로 받고, 수령을 마쳤다면 더 받지 않습니다.
+        const bool bSavedOffer = State && State->Reward.NodeId == NodeId && State->Reward.HasItemChoices();
+        if (bSavedOffer && !State->Reward.Claims.IsEmpty()) continue;
+        FRunGoldRewardState Reward;
+        if (bSavedOffer) Reward = State->Reward;
+        else
         {
-            UE_LOG(LogProjectA, Warning, TEXT("[TownAi] 동료의 퀘스트 골드를 정산하지 못했습니다. %s"), *Error.ToString());
-            return;
+            // The draw depends only on the Run, the battle and the character, so retrying a failed save cannot change it.
+            // Run·전투·캐릭터로만 뽑으므로 저장에 실패해 다시 시도해도 결과가 바뀌지 않습니다.
+            uint32 Seed = HashCombine(GetTypeHash(Save.Identity.RunId), GetTypeHash(Member.CharacterId));
+            Seed = HashCombine(Seed, FCrc::StrCrc32(*NodeId.ToString().ToLower()));
+            FRandomStream Random(static_cast<int32>(HashCombine(Seed, GetTypeHash(Save.TargetRun.EncounterSeed))));
+            const bool bBuilt = bQuest
+                ? RunCombatRewards::BuildLoot(NodeId, Save.ItemShopState, Save.WeaponSkillRules, GoldChoices, Encounter, Random, Reward, Error)
+                    || RunCombatRewards::Build(NodeId, Save.ItemShopState, Save.WeaponSkillRules, GoldChoices, Random, Reward, Error)
+                : RunCombatRewards::BuildPlunder(NodeId, Save.ItemShopState, Save.WeaponSkillRules, *Opponent, Random, Reward, Error);
+            if (!bBuilt)
+            {
+                UE_LOG(LogProjectA, Warning, TEXT("[TownAi] %s의 전투 보상을 만들지 못했습니다. %s"), *Member.CharacterName.ToString(), *Error.ToString());
+                continue;
+            }
         }
-        Gold = FMath::Min(RunTownEffects::RewardGold(&Member, Gold), MAX_int32 - Member.Gold);
+        // A mirrored party leaves nothing to take.
+        // 자기 파티의 복제 상대에게서는 약탈할 것이 없습니다.
+        if (Reward.ItemChoices.IsEmpty()) continue;
+
+        const bool bTakeAll = Reward.IsLoot();
+        const FCompanionTurn Turn{*this, Save, Unweighted, Index, RunPersonalRules::Uses(Save.Identity, Save.TargetRun), 0};
+        const int32 Picked = bTakeAll ? 0 : Turn.PickSpoil(Reward.ItemChoices);
+        const int32 Gold = Reward.IsPlunder() ? 0 : FMath::Min(RunTownEffects::RewardGold(&Member, Reward.BonusGold), MAX_int32 - Member.Gold);
+        const TArray<FName> Choices = RunChoiceLog::RewardChoices(Reward);
+        TArray<FString> Names;
         Member.Gold += Gold;
-        const FName Choice(*FString::Printf(TEXT("Gold_%d"), Gold));
-        RunChoiceLog::Add(Save, ERunChoiceKind::Reward, NodeId, Member.CharacterId, Choice, {Choice}, Gold);
+        for (int32 Choice = Picked; Choice < (bTakeAll ? Choices.Num() : Picked + 1); ++Choice)
+        {
+            Member.Items.Add(Reward.ItemChoices[Choice]);
+            Names.Add(FCompanionTurn::ItemName(Reward.ItemChoices[Choice]));
+            if (bSavedOffer)
+            {
+                FRunGoldRewardClaim& Claim = State->Reward.Claims.AddDefaulted_GetRef();
+                Claim.CharacterId = Member.CharacterId;
+                Claim.ChoiceIndex = Choice;
+            }
+            RunChoiceLog::Add(Save, ERunChoiceKind::Reward, NodeId, Member.CharacterId, Choices[Choice], bTakeAll ? TArray<FName>{Choices[Choice]} : Choices, Choice == Picked ? Gold : 0);
+        }
+        UE_LOG(LogProjectA, Log, TEXT("[TownAi] %s - %s %s +%dG"), *Member.CharacterName.ToString(), bQuest ? TEXT("전리품") : TEXT("약탈"), *FString::Join(Names, TEXT(", ")), Gold);
     }
 }
