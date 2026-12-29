@@ -1,6 +1,7 @@
 #include "TownChoiceBakeLibrary.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Commandlets/WheatShopLayout.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
@@ -13,6 +14,8 @@
 #include "Components/ScaleBox.h"
 #include "Components/ScaleBoxSlot.h"
 #include "Components/SizeBox.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
 #include "Engine/Font.h"
 #include "UI/Gameplay/TownChoiceWidget.h"
 #include "UI/Theme/JourneyUIStyle.h"
@@ -77,17 +80,9 @@ namespace TownChoiceLayout
         Slot->SetVerticalAlignment(VAlign_Center);
     }
 
-    void Card(UWidgetTree* Tree, const UJourneyUIStyle& Style)
+    void Preview(UWidgetTree* Tree, UCanvasPanel* Canvas, float X, float Y, float Width, float Height)
     {
-        UCanvasPanel* Canvas = Stage(Tree, 464, 704, false);
-        Box(Canvas, TEXT("Frame"), 16, 0, 432, 704, Rim);
-        Box(Canvas, TEXT("Paper"), 17, 1, 430, 702, Ink);
-        Box(Canvas, TEXT("PreviewInset"), 28, 12, 408, 544, FColor(4, 22, 26));
-        Label(Canvas, TEXT("PreviewNote"), TEXT("전경을 불러오는 중"), 28, 266, 408, 36, 18, Sage, ETextJustify::Center);
-
-        // Center the original artwork in a 3:4 frame without stretching either axis.
-        // 원본의 비율을 유지하고 3:4 프레임 중앙에 맞춰 넘치는 부분만 자릅니다.
-        UScaleBox* Portrait = CastChecked<UScaleBox>(Place(Canvas, UScaleBox::StaticClass(), TEXT("Portrait"), 28, 12, 408, 544));
+        UScaleBox* Portrait = CastChecked<UScaleBox>(Place(Canvas, UScaleBox::StaticClass(), TEXT("Portrait"), X, Y, Width, Height));
         Portrait->SetStretch(EStretch::ScaleToFill);
         Portrait->SetClipping(EWidgetClipping::ClipToBounds);
         UImage* Image = Tree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("TownPreview"));
@@ -96,7 +91,31 @@ namespace TownChoiceLayout
         UScaleBoxSlot* Slot = CastChecked<UScaleBoxSlot>(Portrait->AddChild(Image));
         Slot->SetHorizontalAlignment(HAlign_Center);
         Slot->SetVerticalAlignment(VAlign_Center);
+    }
 
+    void Thumbnail(UWidgetTree* Tree)
+    {
+        UCanvasPanel* Canvas = Stage(Tree, 128, 112, false);
+        Box(Canvas, TEXT("CurrentPageFrame"), 4, 18, 120, 92, Gold);
+        Box(Canvas, TEXT("Inset"), 7, 21, 114, 86, Ink);
+        Preview(Tree, Canvas, 8, 22, 112, 84);
+        UButton* Action = CastChecked<UButton>(Place(Canvas, UButton::StaticClass(), TEXT("Button_BrowseTown"), 4, 18, 120, 92));
+        FButtonStyle Style = Action->GetStyle();
+        Style.Normal = FSlateRoundedBoxBrush(FLinearColor::Transparent, 0.f, FLinearColor::FromSRGBColor(Rim), 1.f);
+        Style.Hovered = FSlateRoundedBoxBrush(FLinearColor(1.f, 0.85f, 0.56f, 0.12f), 0.f, FLinearColor::FromSRGBColor(Ivory), 3.f);
+        Style.Pressed = FSlateRoundedBoxBrush(FLinearColor::Transparent, 0.f, FLinearColor::FromSRGBColor(Jade), 3.f);
+        Action->SetStyle(Style);
+        Action->SetCursor(EMouseCursor::Hand);
+    }
+
+    void Card(UWidgetTree* Tree, const UJourneyUIStyle& Style)
+    {
+        UCanvasPanel* Canvas = Stage(Tree, 464, 704, false);
+        Box(Canvas, TEXT("Frame"), 16, 0, 432, 704, Rim);
+        Box(Canvas, TEXT("Paper"), 17, 1, 430, 702, Ink);
+        Box(Canvas, TEXT("PreviewInset"), 28, 12, 408, 544, FColor(4, 22, 26));
+        Label(Canvas, TEXT("PreviewNote"), TEXT("전경을 불러오는 중"), 28, 266, 408, 36, 18, Sage, ETextJustify::Center);
+        Preview(Tree, Canvas, 28, 12, 408, 544);
         Heading(Label(Canvas, TEXT("TownName"), TEXT("마을 이름"), 86, 566, 292, 52, 28, Ivory, ETextJustify::Center), Style);
         Label(Canvas, TEXT("Votes"), TEXT(""), 382, 576, 54, 36, 18, Jade, ETextJustify::Right);
         Button(Canvas, Style.Primary, TEXT("Button_ChooseTown"), TEXT("ChoiceCaption"), TEXT("이곳으로 이동"), 28, 628, 408);
@@ -105,19 +124,44 @@ namespace TownChoiceLayout
     void Screen(UWidgetTree* Tree, const UJourneyUIStyle& Style)
     {
         UCanvasPanel* Canvas = Stage(Tree, 1540, 940, true);
-        Box(Canvas, TEXT("PageFrame"), 16, 16, 1508, 908, FColor::White)->SetBrush(Style.Panel);
+        UBorder* Panel = Box(Canvas, TEXT("PageFrame"), 16, 16, 1508, 908, FColor::White);
+        Panel->SetBrush(Style.Panel);
+        Panel->SetVisibility(ESlateVisibility::Visible);
         Heading(Label(Canvas, TEXT("Title"), TEXT("다음 마을 선택"), 460, 38, 620, 64, 36, Gold, ETextJustify::Center), Style);
         Label(Canvas, TEXT("ChoiceSummary"), TEXT("다음에 방문할 마을을 선택하세요."), 110, 103, 1320, 34, 18, Sage, ETextJustify::Center);
         Button(Canvas, Style.Action, TEXT("Button_PreviousTowns"), TEXT("PreviousCaption"), TEXT("이전"), 1124, 42, 122);
         Label(Canvas, TEXT("PageNumber"), TEXT("1 / 3"), 1246, 57, 114, 34, 19, Gold, ETextJustify::Center);
         Button(Canvas, Style.Action, TEXT("Button_NextTowns"), TEXT("NextCaption"), TEXT("다음"), 1360, 42, 122);
 
-        UOverlay* Strip = CastChecked<UOverlay>(Place(Canvas, UOverlay::StaticClass(), TEXT("Strip"), 44, 154, 1452, 704));
-        UHorizontalBox* Cards = Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("TownCards"));
-        Cards->bIsVariable = true;
-        UOverlaySlot* Slot = Strip->AddChildToOverlay(Cards);
-        Slot->SetHorizontalAlignment(HAlign_Center);
-        Slot->SetVerticalAlignment(VAlign_Center);
+        // Collapsing the thumbnail row gives single-page choices the full card height.
+        // 한 페이지일 때는 썸네일 줄을 접어 카드가 전체 높이를 사용합니다.
+        UVerticalBox* Content = CastChecked<UVerticalBox>(Place(Canvas, UVerticalBox::StaticClass(), TEXT("ChoiceContent"), 44, 154, 1452, 704));
+        UScaleBox* Fit = Tree->ConstructWidget<UScaleBox>(UScaleBox::StaticClass(), TEXT("CardFit"));
+        Fit->SetStretch(EStretch::ScaleToFit);
+        Content->AddChildToVerticalBox(Fit)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        USizeBox* Viewport = Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("CardViewport"));
+        Viewport->bIsVariable = true;
+        Viewport->SetWidthOverride(1392);
+        Viewport->SetHeightOverride(704);
+        Viewport->SetClipping(EWidgetClipping::ClipToBounds);
+        UScaleBoxSlot* FitSlot = CastChecked<UScaleBoxSlot>(Fit->AddChild(Viewport));
+        FitSlot->SetHorizontalAlignment(HAlign_Center);
+        FitSlot->SetVerticalAlignment(VAlign_Center);
+        UOverlay* Strip = Tree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("Strip"));
+        Viewport->SetContent(Strip);
+        for (const TCHAR* Name : { TEXT("OutgoingCards"), TEXT("TownCards") })
+        {
+            UHorizontalBox* Cards = Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), FName(Name));
+            Cards->bIsVariable = true;
+            UOverlaySlot* Slot = Strip->AddChildToOverlay(Cards);
+            Slot->SetHorizontalAlignment(HAlign_Center);
+            Slot->SetVerticalAlignment(VAlign_Center);
+        }
+        UHorizontalBox* Thumbnails = Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("Thumbnails"));
+        Thumbnails->bIsVariable = true;
+        UVerticalBoxSlot* ThumbSlot = Content->AddChildToVerticalBox(Thumbnails);
+        ThumbSlot->SetHorizontalAlignment(HAlign_Center);
+        ThumbSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
         Label(Canvas, TEXT("ChoiceMessage"), TEXT(""), 58, 870, 1424, 34, 18, Gold, ETextJustify::Center);
     }
 }
@@ -137,6 +181,7 @@ bool UTownChoiceBakeLibrary::BakeTownChoices(bool bOverwrite, bool bDryRun)
         const auto Card = [Style](UWidgetTree* Tree) { TownChoiceLayout::Card(Tree, *Style); };
         const auto Screen = [Style](UWidgetTree* Tree) { TownChoiceLayout::Screen(Tree, *Style); };
         return WheatLayout::BakeAt(Folder, UTownChoiceCard::StaticClass(), TEXT("WBP_TownChoiceCard"), Options, Card)
+            && WheatLayout::BakeAt(Folder, UTownChoiceThumbnail::StaticClass(), TEXT("WBP_TownChoiceThumbnail"), Options, TownChoiceLayout::Thumbnail)
             && WheatLayout::BakeAt(Folder, UTownChoiceWidget::StaticClass(), TEXT("WBP_TownChoiceWidget"), Options, Screen);
     };
     return Bake(true)

@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/HorizontalBox.h"
@@ -82,6 +83,27 @@ bool FTownChoiceWidgetTest::RunTest(const FString& Parameters)
     if (!TestNotNull(TEXT("결과창 안의 마을 선택 화면"), Screen)) return false;
     TestTrue(TEXT("선택 중 계속하기 숨김"), Continue->GetVisibility() == ESlateVisibility::Collapsed && Screen->GetVisibility() == ESlateVisibility::SelfHitTestInvisible);
     UHorizontalBox* Cards = Cast<UHorizontalBox>(Screen->GetWidgetFromName(TEXT("TownCards")));
+    UHorizontalBox* Thumbnails = Cast<UHorizontalBox>(Screen->GetWidgetFromName(TEXT("Thumbnails")));
+    if (!TestNotNull(TEXT("마을 썸네일 목록"), Thumbnails) || !TestEqual(TEXT("항구 후보 전체 표시"), Thumbnails->GetChildrenCount(), 9)) return false;
+    const auto CheckThumbnails = [&](int32 PageIndex)
+    {
+        for (int32 Index = 0; Index < Thumbnails->GetChildrenCount(); ++Index)
+        {
+            UTownChoiceThumbnail* Item = CastChecked<UTownChoiceThumbnail>(Thumbnails->GetChildAt(Index));
+            UBorder* Frame = Cast<UBorder>(Item->GetWidgetFromName(TEXT("CurrentPageFrame")));
+            UImage* Image = Cast<UImage>(Item->GetWidgetFromName(TEXT("TownPreview")));
+            if (!TestNotNull(TEXT("현재 페이지 테두리"), Frame) || !TestNotNull(TEXT("작은 전경"), Image)) return;
+            const ESlateVisibility Expected = Index / 3 == PageIndex ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden;
+            TestTrue(TEXT("현재 페이지 세 곳만 강조"), Frame->GetVisibility() == Expected);
+            TestTrue(TEXT("원본 그림 재사용"), Image->GetBrush().GetResourceObject() == Preview);
+        }
+    };
+    const auto Wheel = [&](float Delta)
+    {
+        const TSet<FKey> Buttons;
+        const FPointerEvent Event(0, FVector2D::ZeroVector, FVector2D::ZeroVector, Buttons, EKeys::Invalid, Delta, FModifierKeysState());
+        return Screen->NativeOnMouseWheel(FGeometry(), Event).IsEventHandled();
+    };
     UButton* Previous = Cast<UButton>(Screen->GetWidgetFromName(TEXT("Button_PreviousTowns")));
     UButton* Next = Cast<UButton>(Screen->GetWidgetFromName(TEXT("Button_NextTowns")));
     if (!TestNotNull(TEXT("이전 페이지"), Previous) || !TestNotNull(TEXT("다음 페이지"), Next)) return false;
@@ -121,6 +143,26 @@ bool FTownChoiceWidgetTest::RunTest(const FString& Parameters)
         CheckText(TEXT("Votes"), View.bPersonalTown ? FText::Format(FText::FromString(TEXT("{0}표")), Expected.Votes) : FText::GetEmpty());
     };
     CheckCard(0, 0, true);
+    CheckThumbnails(0);
+    TestTrue(TEXT("첫 페이지 위로 휠 입력 소비"), Wheel(1.f));
+    const TSet<FKey> Pressed = {EKeys::LeftMouseButton};
+    const FPointerEvent HeldWheel(0, FVector2D::ZeroVector, FVector2D::ZeroVector, Pressed, EKeys::Invalid, -1.f, FModifierKeysState());
+    TestTrue(TEXT("누른 상태에서 휠을 돌리면 클릭 취소"), Screen->NativeOnMouseWheel(FGeometry(), HeldWheel).ShouldReleaseMouse());
+    CheckCard(0, 0, true);
+    TestTrue(TEXT("아래로 휠 입력"), Wheel(-1.f));
+    CheckCard(0, 3, true);
+    CheckThumbnails(1);
+    UTownChoiceThumbnail* Last = CastChecked<UTownChoiceThumbnail>(Thumbnails->GetChildAt(8));
+    UButton* Browse = Cast<UButton>(Last->GetWidgetFromName(TEXT("Button_BrowseTown")));
+    if (!TestNotNull(TEXT("썸네일로 이동"), Browse)) return false;
+    Browse->OnClicked.Broadcast();
+    CheckCard(2, 8, true);
+    CheckThumbnails(2);
+    Wheel(-1.f);
+    CheckCard(2, 8, true);
+    Wheel(1.f);
+    Wheel(1.f);
+    CheckThumbnails(0);
     View.TownChoices[0].PreviewFocusX = 1.f;
     Result->RefreshResult(View);
     CheckCard(0, 0, true);
@@ -141,6 +183,8 @@ bool FTownChoiceWidgetTest::RunTest(const FString& Parameters)
     View.bPersonalTown = false;
     Result->RefreshResult(View);
     TestTrue(TEXT("일반 후보는 페이지 이동 없이 세 곳 표시"), Cards->GetChildrenCount() == 3 && Previous->GetVisibility() == ESlateVisibility::Collapsed);
+    TestTrue(TEXT("일반 후보는 썸네일 숨김"), Thumbnails->GetVisibility() == ESlateVisibility::Collapsed && Thumbnails->GetChildrenCount() == 0);
+    TestFalse(TEXT("한 페이지에서는 휠 입력 통과"), Wheel(-1.f));
     CheckCard(2, 2, true);
     View.TownChoices.SetNum(1);
     Result->RefreshResult(View);
