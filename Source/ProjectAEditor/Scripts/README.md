@@ -3,7 +3,7 @@
 에셋 작성·검사 도구의 실행 명령과 옵션만 적는다. 게임 규칙·구조는 [GAME](../../../Docs/GAME.md)을 따른다.
 
 - UE 5.9 Development Editor / Win64 빌드를 쓴다. 제작 경로는 `/Game/User_JeHoon`이다.
-- 도구는 에셋 작성·정적 검사용이며 PIE·게임·자동화 테스트는 6번·34번만 시작한다. 에디터가 열려 있으면 같은 작업을 Unreal MCP로 할 수 있다([AGENTS](../../../AGENTS.md#unreal-mcp)).
+- 에디터가 열려 있으면 에셋 작업·PIE·자동화 테스트에 [Unreal MCP](../../../AGENTS.md#unreal-mcp)를 쓴다. 에디터가 꺼져 있으면 아래 commandlet 명령을 사용한다.
 - 번호는 다른 문서가 참조하므로 바꾸지 않는다.
 
 ## 공통 명령
@@ -23,7 +23,7 @@ $scriptDirectory = Join-Path $projectDirectory 'Source/ProjectAEditor/Scripts'
 & $editorExecutable $projectFile -run=pythonscript ("-script=$scriptDirectory/<스크립트>.py") <옵션> -EnablePlugins=PythonScriptPlugin -unattended -nop4 -NullRHI
 ```
 
-- 19~29·31~33번은 끝에 `-NoTraceServer -AssetGatherAll=false`를 붙인다. 31·33번은 `-nowrite`도 붙인다(INI 저장만 막고 에셋 저장은 허용).
+- 20~22번과 25~29번은 끝에 `-NoTraceServer -AssetGatherAll=false`를 붙인다.
 - 30번은 `-EnablePlugins` 없이 `-unattended -nop4 -NullRHI -nosound -NoTraceServer`를 쓴다.
 - 옵션이 없는 기본 실행이 작성인지 검사인지는 도구마다 다르다. 아래 표의 "기본 실행"을 확인한다.
 - 작성 후에는 별도 프로세스에서 검사 옵션으로 다시 읽는다.
@@ -47,8 +47,6 @@ Navigation 빌드(맵 하나 또는 폴더):
 | 4 | Navigation 빌드 | `-Package=/Game/User_JeHoon/LEVEL/Core/Town` | 저장된 경로 데이터가 없으면 이동 요청이 실패한다 |
 | 5 | `ValidateGameplayAssets.py` | 읽기 전용 검사 | 결과 `Saved/Automation/GameplayAssetValidation.json` |
 | 6 | 스킬 목록 PIE 테스트 | 아래 명령 | 실행마다 빈 전용 저장 슬롯 지정 |
-| 7 | (없음) | 사용하지 않는 번호 | |
-| 8 | (없음) | 사용하지 않는 번호 | |
 | 9 | `ConfigureTestEnemies.py` | Arena의 적 배치 작성 | `-TestEnemiesVerifyOnly`. 에디터를 닫고 실행한다 |
 
 2번:
@@ -69,18 +67,17 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 - 별도 프로세스 이어하기: `-T11CheckpointSlot=ProjectA_Automation_Restart_<고유값> -T11WriteCheckpoint`로 `ProjectA.Persistence.ProcessRestart` 실행 → 같은 슬롯을 `-ProjectASaveSlot`으로 준 `-game` 프로세스에서 `ProjectA.Menu.PackagedContinue`. `UnrealEditor-Cmd -game`은 패키징 검증이 아니다.
 - `ProjectA.Combat.Round.MeleeAreaPhysicalContacts`·`MeleeTargetAndSides`는 공통 기능 회귀로 유지한다.
 
-## 10~18 캐릭터·외형·애니메이션
+## 10~17 캐릭터·외형·애니메이션
 
 | 번호 | 도구 | 기본 실행 | 옵션·결과 |
 |---|---|---|---|
 | 10 | `ConfigureWarriorContent.py` | 이전 GKnight 전사·Skeleton_Guard 적 작성(현행 외형 카탈로그가 있으면 차단) | `-WarriorVerifyOnly`, `-WarriorRebuildRetargets`(시퀀스 48개 재작성) |
 | 11 | `ImportParagonAnimations.py` | Kwang 공격·복귀 FBX 2개 임포트 | `-ParagonVerifyOnly`, `-ParagonImportAll`, `-ParagonAnimationPaths=<상대경로,...>`, `-ParagonImportLimit=<양수>` |
-| 13 | (없음) | 사용하지 않는 번호 | `ImportMageStaff.py`는 원본 FBX가 있을 때만 쓰는 수동 임포트 |
+| 13 | `ImportMageStaff.py` | 마법사 스태프 수동 임포트 | 원본 FBX가 있을 때만 실행 |
 | 14 | `ConsolidateCopiedAssets.py` | 읽기 전용 사전검사 | `-CopiedAssetsApply`, `-CopiedAssetsVerifyOnly`(적용 기록 필요) |
 | 15 | `ConfigureWitchAssassin.py` · `VerifyWitchAssassin.py` | 이전 마녀·Assassin 구성(현행 구성에서는 차단) | `-WitchRebuildRetargets` |
 | 16 | `ConfigureRogAppearance.py` · `VerifyRogAppearance.py` | 이전 Manny 의상 구성(현행 몸체 선택에서는 차단) | `-RogAppearanceMaterialsOnly` |
 | 17 | `ConfigurePrimitiveAppearance.py` · `VerifyPrimitiveAppearance.py` | `DA_MannyAppearance.BodyVariants`에 Male·Female 등록, 네 직업 기본 메시 연결 | `-PrimitiveBodies`·`-RogBodies`(전체 구성 시 하나 필수), `-RogBodyMaterialOnly`, `-PrimitiveMageDefaultsOnly`, `-PrimitivePreviewFacingOnly` |
-| 18 | (없음) | 사용하지 않는 번호 | |
 
 - 10번 작성은 `("-ExecutePythonScript=$scriptDirectory/ConfigureWarriorContent.py") -EnablePlugins=PythonScriptPlugin -unattended -nop4 -NullRHI -RenderOffscreen -nosplash` 형태로 실행한다. 재실행하면 수동 장착·부착·직업 연결을 다시 설정한다.
 - 10번 관련 공통 코드: `WarriorContentPaths.py`(파생 결과 경로), `RetargetContentLibrary.py`(Rig·리타깃·골반 이동 검증).
@@ -92,7 +89,7 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
   - `-PrimitivePreviewFacingOnly`: 프리뷰 회전 `0°`, MainMenu 카메라 X `-500`, 앵커 Yaw `90°`. 결과 `PreviewFacingReload.json`.
   - 전체 결과 `Saved/Automation/PrimitiveAppearanceConfigure.json`·`PrimitiveAppearanceReload.json`.
 
-## 19~23 레벨·환경·정리
+## 20~22 레벨·환경·정리
 
 | 번호 | 도구 | 기본 실행 | 옵션·결과 |
 |---|---|---|---|
@@ -123,11 +120,10 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 - 골렘 재질은 `ConfigureGolemMaterials.py`를 `-AllowCommandletRendering -RenderOffscreen`으로 먼저 실행한다. 검증은 `-GolemMaterialsVerifyOnly`, 명시적 재작성은 `-GolemMaterialsOverwrite`를 사용한다.
 - 22번: 검토한 `Saved/Automation/AssetCleanup/DeletionPlan.json`만 처리한다(`schema_version=1`, `base_commit`, `retained_roots`, 대상별 `package`·`asset_class`·`file`·`bytes`·`sha256`). 계획을 자동 생성하지 않으며 `/Game/User_JeHoon/`의 AnimSequence·몽타주·AnimBlueprint·BlendSpace만 허용한다. 계획과 HEAD가 일치해야 하므로 검증은 커밋 전에 실행한다.
 
-## 24~29 스킬·VFX
+## 25~29 스킬·VFX
 
 | 번호 | 도구 | 기본 실행 | 옵션·결과 |
 |---|---|---|---|
-| 24 | (없음) | 사용하지 않는 번호 | |
 | 25 | `AuditDrGameVfx.py` | 구입 VFX/SFX 6팩 읽기 전용 감사 | 결과 `Saved/Automation/DrGameSkills/Inventory.json` |
 | 26 | `CreateDrGameSkills.py` | 스킬 60개·상점 풀·Run 풀 작성, 기본 파티 연결 | 아래 참조 |
 | 27 | `AuditSkillVfxDirections.py` | 스킬 DA의 체인·Niagara 방향 값 감사 | `-ChainSkillsAudit`. 결과 `Saved/Automation/SkillVfxDirection/AssetAudit.json` |
@@ -135,7 +131,7 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 | 29 | `ConfigureMagicCastMontages.py` | 마법 시전 몽타주 3개 작성, DrGame 마법 스킬 54개의 빈 `CastMontage`만 채움 | `-MagicCastVerifyOnly` 검증, `-MagicCastAddRelease` 기존 몽타주에 누락된 `SpellRelease` 섹션만 추가. 결과 `Saved/Automation/MagicCastMontages.json`. 원본은 11번 `-ParagonAnimationPaths=gideonManny/Attack/Primary_Attack_A_Medium,MurielManny/ConsecratedGround_Cast,MurielManny/LifeLock_Fire` |
 | 29b | `ConfigureBowAttackMontage.py` | Sparrow 활 몽타주 `AM_BowAttack` 검증, 활 스킬 3개(`DA_BowShot`·정밀 화살·화염 화살비)의 빈 또는 공통 마법 시전 `CastMontage`만 교체 | `-BowAttackVerifyOnly`. 결과 `Saved/Automation/BowAttackMontage.json`. 29번은 이 3개를 건너뜀 |
 | 29c | `ConfigureWeaponStrikeMontage.py` | 무기 타격 몽타주 `AM_WeaponStrike`(+Skeleton Guard) 작성, `BPDA_Strike`·`DA_MeleeAttack`의 빈 또는 주먹 `CastMontage`만 교체, Skeleton Guard 유닛 교체 추가 | `-WeaponStrikeVerifyOnly`, `-WeaponStrikeOverwrite`. 결과 `Saved/Automation/WeaponStrikeMontage.json` |
-| 30 | `RelinkMonsterAttackMontages.py` | 몬스터 공격 스킬의 `CastMontage`를 각 골격의 `AM_Monster_*`로 연결 | 기본 검증, `-MonsterMontageOverwrite`로 누락된 연결 수정. 결과 `Saved/Automation/MonsterAttackMontages.json`. 회귀 테스트 `ProjectA.Content.Monster` |
+| 29d | `RelinkMonsterAttackMontages.py` | 몬스터 공격 스킬의 `CastMontage`를 각 골격의 `AM_Monster_*`로 연결 | 기본 검증, `-MonsterMontageOverwrite`로 누락된 연결 수정. 결과 `Saved/Automation/MonsterAttackMontages.json`. 회귀 테스트 `ProjectA.Content.Monster` |
 
 - 26번 명세 [DrGameSkillSpecs.json](DrGameSkillSpecs.json). 재실행으로 수동 수정을 덮어쓰지 않는다. 각 옵션에 `-DrGameSkillsVerifyOnly`를 함께 주면 읽기 전용 검사다. 마이그레이션 옵션끼리는 함께 쓸 수 없다.
 
@@ -150,7 +146,7 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 - 체인 명세 `profiles.link.chain`의 필수 키: `max_targets`·`jump_distance`·`jump_interval_seconds`·`damage_multiplier_per_jump`.
 - 방향 수정 순서: 28번 작성 → 26번 `-DrGameSkillsUpdateVfxDirections` → 별도 프로세스에서 28번 기본 검사·26번 방향 VerifyOnly·27번 감사.
 
-## 30~33 회복 스킬
+## 30 회복 스킬
 
 | 번호 | 도구 | 기본 실행 | 옵션·결과 |
 |---|---|---|---|
@@ -201,16 +197,12 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 
 ## 36 단검 쌍수 이중타격
 
-작성 도구는 없다. 결과 `Skills/Weapons/DA_DoubleStrike`는 유지한다.
+- 쌍수 단검의 공격은 `Skills/Weapons/DA_DoubleStrike`에서 편집한다.
 
 ## 37 방패 가격과 돌진
 
 - 가격은 `Skills/Weapons/DA_ShieldBash`의 `AM_ShieldBash`, 돌진은 `DA_ShieldCharge`의 접근 루프와 마무리 몽타주를 쓴다.
 - `DA_MannyAppearance`의 `TowerShieldPose`에 연결된 `ABP_TowerShield`에서 양손 방패의 기본 위치·보조 손 위치·밀어내는 거리를 조정한다.
-
-## 38 프로젝트 폴더 정리 도구
-
-도구는 없다. 옮긴 에셋의 옛 경로는 `DefaultEngine.ini` Core Redirect가 잇는다.
 
 ## 39 기타 도구
 
@@ -231,7 +223,7 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 | `BuildWhiteOrbit.py` | 백야 정거장의 광장·전투장·테마 에셋 생성. `DebugTown WhiteOrbit`로 전경 확인 | 기존 에셋은 기본 보존. `-TownOverwrite`는 광장의 `Generated`만 교체하고 `-ArenaOverwrite`는 전투장을 마을에서 다시 만든다. 광장에 `-ArchitectureOverwrite`를 함께 쓰면 전용 메시도 갱신 |
 | `BakeTownChoices.py` | 다음 마을 선택 화면과 카드 생성 | 기본은 없는 위젯만 생성하며 `-TownChoicesOverwrite`로 덮어쓴다. |
 | `ReportTownProbabilities.py` | 마을별 후보 노출과 균등 선택 시 방문 확률 계산 | 일반 Python으로 실행하면 [확률표](../../../Docs/Towns/TOWN_PROBABILITY_ASSETS.csv)와 비교한다. `--write`로 갱신 |
-| `TownResidents.py` | `ROSTERS`는 용병 길드의 퀘스트 담당자, 상인 7명, 여관 주인 순서이며 다섯째 상인은 광장의 인카운터 담당자다. 황금밀밭 촌장은 `resident`에서 지정 | 원본 팩의 캐릭터와 호환 대기 동작을 연결한다. 고블린 장비는 같은 뼈대에 연결하고 백야 정거장 외관은 `BuildWhiteOrbit.py`에서 관리한다. |
+| `TownResidents.py` | [주민 번호별](../../../Docs/NPC_CONCEPTS.md#마을-찾기) 외형은 `ROSTERS`, 황금밀밭 촌장은 `resident`에서 지정 | 원본 팩 캐릭터와 호환 대기 동작을 연결한다. 고블린 장비는 같은 뼈대에 연결하고 백야 정거장 외관은 `BuildWhiteOrbit.py`에서 관리한다. |
 | `TownHumanResidents.py` | `인물/복장` 조합은 `PORTRAITS`와 `OUTFITS`, 옷감 색은 `DYES`로 지정. 반소매 로브(`2_`)에는 플레이어 장비와 같은 맨팔을 함께 입힘 | `-TownResidents`로 검사. `-TownServicesApply`를 함께 지정하면 주민별 부위를 레벨에 저장하고 없는 염색 재질만 생성 |
 | `ConfigureTownOutline.py` | 포커스 테두리를 상점 전체 바깥 둘레에만 그리도록 `M_Town_Outline` 노드 갱신(FocusClosing 픽셀 안에서 둘러싸인 틈은 안쪽 취급), 모든 마을 `HighlightActors`에서 잎(마스크드 양면 식생) 제거 | `-TownOutlineOverwrite`(노드·FocusClosing 다시 씀), `-TownOutlineVerifyOnly`, `-TownOutlineCapture=<Key>`(렌더링 에디터, `Saved/Automation/TownOutline/<Key>`), `-TownOutlineQuit`. 결과 `Saved/Automation/TownOutline.json` |
 | `BakeTownCombatArenas.py` | 전투장만 작성. 전투 카메라와 파티 뒤 시점 캡처는 렌더링 에디터에서 `-ExecCmds="py <스크립트 절대 경로>"` 사용 | `-TownArenaOnly=A,B`, `-TownArenaOverwrite`, `-TownArenaCapture`, `-TownArenaQuit`. 출력 `Saved/Automation/TownArenas` |

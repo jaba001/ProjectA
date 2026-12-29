@@ -48,12 +48,14 @@ C++ 파일 추가·삭제 후 프로젝트 파일 재생성:
 | [GAME](Docs/GAME.md) | 현재 게임 규칙·구조 |
 | [TODO](Docs/TODO.md) | 남은 작업·미결정 |
 | [TOWNS](Docs/TOWNS.md) | 마을별 등장 구간·몬스터·특산품·특수 인카운터 |
-| [MONSTERS](Docs/MONSTERS.md) | 몬스터 초상화·공격·능력치·등장 구간 목록 |
+| [MONSTERS](Docs/MONSTERS.md) | 몬스터 초상화·공격·능력치·구간별 가중치 목록 |
 | [MONSTER_CONCEPTS](Docs/MONSTER_CONCEPTS.md) | 몬스터 교체 원화·마을별 색과 형태·3D 모델링 기준 |
 | [NPCS](Docs/NPCS.md) | 마을 주민 사진·역할과 NPC 후보 목록 |
+| [NPC_CONCEPTS](Docs/NPC_CONCEPTS.md) | 마을 주민·추가 사건 인물 원화와 모델링용 T포즈 |
 | [MULTIPLAYER](Docs/MULTIPLAYER.md) | 멀티플레이 계약 |
 | [EXTERNAL_ASSETS](Docs/EXTERNAL_ASSETS.md) | 외부 에셋 팩 목록 |
 | [Scripts README](Source/ProjectAEditor/Scripts/README.md) | 에셋 도구 명령 |
+| [DataCatalogs](Docs/GAME.md#게임-데이터) | 게임이 읽는 CSV와 용도별 안내 |
 | `Docs/<분야>/*_ASSETS.csv` | 기획·에셋 참고 목록 16종(게임은 읽지 않음). 아래 폴더 참고 |
 
 | 폴더 | 목록(`_ASSETS.csv` 생략) |
@@ -63,27 +65,3 @@ C++ 파일 추가·삭제 후 프로젝트 파일 재생성:
 | `Docs/Builds` | `STATUS_BUILD`·`BUILD_ROUTE` |
 | `Docs/Towns` | `TOWN`·`TOWN_PROBABILITY` |
 | `Docs/Monsters` | `MONSTER`·`MONSTER_DROP` |
-
-## DataCatalogs
-
-`*` 표시는 새 Run 생성 시 읽어 Run에 고정한다(수정은 새 Run부터 반영).
-
-| CSV | 내용 |
-|---|---|
-| `ITEM_DESIGN_DRAFT`* | 장비 405종과 획득처·AI·옵션 태그 |
-| `ITEM_PASSIVES` | 패시브 효과·내부 쿨타임·기동 비용 |
-| `ITEM_HIT_RULES` | 무기·화살통이 직접 적중에 더하는 상태·피해 보정과 발동 조건 |
-| `STARTING_OUTFITS` | 보유 중인 회색 의상 8벌의 외형·아이콘과 장비 검증 정보 |
-| `MONSTER_DROPS`* | PvE별 사냥 목표와 유니크 드롭 만분율. 비어 있으면 공통 무기 3종 |
-| `WEAPON_LOADOUTS` · `WEAPON_ACTIVES` | 무기별 액티브 연결과 63종의 판정·충전·자원 |
-| `ITEM_RARITY_PROBABILITIES`* | 등급 확률 |
-| `SKILL_BALANCE`* | 스킬 62종 위력·MP·선딜 |
-| `SKILL_RARITY_PROBABILITIES`* | 장비×스킬 등급 가중치 |
-| `SKILL_STATUS_EFFECTS`* | 스킬별 상태이상 |
-| `ENCOUNTER_POOL`* | 마을 건물 후보 가중치 |
-| `TOWNS`* | 마을 62개 콘셉트(활성 38종)·등장 구간·가중치·건물 슬롯. [마을별 확률표](Docs/Towns/TOWN_PROBABILITY_ASSETS.csv) |
-| `ARMORS`* | 방어구 에셋·가격·등급 |
-| `INN_SERVICES` | 여관 서비스 요금과 HP·MP 회복 비율 |
-| `MONSTER_STATS`* · `MONSTER_SPAWN_PROBABILITIES`* · `MONSTER_ENCOUNTERS`* · `MONSTER_QUEST_WEIGHTS`* | 몬스터 수치·편성·구간별 출현과 마을 배율 |
-| `PVE_DIFFICULTIES`* · `PVE_HEALTH_CURVE`* | 난이도 배율·HP 곡선 |
-| `SKILL_COOLDOWNS` | 쿨타임(전투 시작마다 읽음) |
