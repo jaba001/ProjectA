@@ -8,7 +8,6 @@
 class UButton;
 class UHorizontalBox;
 class UImage;
-class UScrollBox;
 class UTextBlock;
 
 UCLASS()
@@ -42,18 +41,6 @@ private:
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UTextBlock> PreviewNote;
-
-    UPROPERTY(meta = (BindWidget))
-    TObjectPtr<UScrollBox> TownDetails;
-
-    UPROPERTY(meta = (BindWidget))
-    TObjectPtr<UTextBlock> Monsters;
-
-    UPROPERTY(meta = (BindWidget))
-    TObjectPtr<UTextBlock> Specialties;
-
-    UPROPERTY(meta = (BindWidget))
-    TObjectPtr<UTextBlock> Encounters;
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UTextBlock> Votes;

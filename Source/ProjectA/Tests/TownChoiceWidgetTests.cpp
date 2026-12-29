@@ -2,8 +2,11 @@
 
 #include "Misc/AutomationTest.h"
 #include "Components/Button.h"
+#include "Components/CanvasPanelSlot.h"
 #include "Components/HorizontalBox.h"
 #include "Components/Image.h"
+#include "Components/ScaleBox.h"
+#include "Components/ScaleBoxSlot.h"
 #include "Components/TextBlock.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
@@ -46,9 +49,6 @@ bool FTownChoiceWidgetTest::RunTest(const FString& Parameters)
         Choice.TownTag = FGameplayTag::RequestGameplayTag(FName(*FString::Printf(TEXT("Town.Theme.%s"), Town)));
         Choice.Name = FText::Format(FText::FromString(TEXT("후보 {0}")), View.TownChoices.Num());
         Choice.Preview = Preview;
-        Choice.Monsters = FText::FromString(TEXT("늑대"));
-        Choice.Specialties = FText::FromString(TEXT("특산품 목록"));
-        Choice.Encounters = FText::FromString(TEXT("특수 인카운터 목록"));
     }
     Result->RefreshResult(View);
     UTownChoiceWidget* Screen = Cast<UTownChoiceWidget>(Result->GetWidgetFromName(TEXT("TownChoiceScreen")));
@@ -68,6 +68,18 @@ bool FTownChoiceWidgetTest::RunTest(const FString& Parameters)
         if (!TestNotNull(TEXT("마을 선택 버튼"), Choose) || !TestNotNull(TEXT("전경 이미지"), Image)) return;
         TestEqual(TEXT("해당 참가자의 투표 가능 여부"), Choose->GetIsEnabled(), bEnabled);
         TestTrue(TEXT("원본 전경 표시"), Image->GetBrush().GetResourceObject() == Preview);
+        const FVector2D BrushSize = Image->GetBrush().GetImageSize();
+        TestTrue(TEXT("원본 그림 비율 유지"), BrushSize.X == Preview->GetSizeX() && BrushSize.Y == Preview->GetSizeY());
+        const UScaleBox* Portrait = Cast<UScaleBox>(Image->GetParent());
+        const UScaleBoxSlot* Alignment = Cast<UScaleBoxSlot>(Image->Slot);
+        if (!TestNotNull(TEXT("세로형 전경"), Portrait) || !TestNotNull(TEXT("전경 정렬"), Alignment)) return;
+        const UCanvasPanelSlot* Frame = Cast<UCanvasPanelSlot>(Portrait->Slot);
+        if (!TestNotNull(TEXT("전경 배치"), Frame)) return;
+        const FVector2D Size = Frame->GetSize();
+        TestTrue(TEXT("3:4 세로형 프레임"), Size.X > 0 && Size.X * 4 == Size.Y * 3);
+        TestTrue(TEXT("가운데 정렬"), Alignment->GetHorizontalAlignment() == HAlign_Center && Alignment->GetVerticalAlignment() == VAlign_Center);
+        TestTrue(TEXT("프레임을 채우고 넘치는 부분만 자름"), Portrait->GetStretch() == EStretch::ScaleToFill && Portrait->GetClipping() == EWidgetClipping::ClipToBounds);
+        for (const TCHAR* Id : {TEXT("TownDetails"), TEXT("Monsters"), TEXT("Specialties"), TEXT("Encounters")}) TestNull(Id, Card->GetWidgetFromName(FName(Id)));
         const FRunTownChoiceView& Expected = View.TownChoices[Candidate];
         const auto CheckText = [&](const TCHAR* Id, const FText& Value)
         {
@@ -75,9 +87,6 @@ bool FTownChoiceWidgetTest::RunTest(const FString& Parameters)
             if (TestNotNull(Id, Text)) TestEqual(Id, Text->GetText().ToString(), Value.ToString());
         };
         CheckText(TEXT("TownName"), Expected.Name);
-        CheckText(TEXT("Monsters"), Expected.Monsters);
-        CheckText(TEXT("Specialties"), Expected.Specialties);
-        CheckText(TEXT("Encounters"), Expected.Encounters);
         CheckText(TEXT("Votes"), View.bPersonalTown ? FText::Format(FText::FromString(TEXT("{0}표")), Expected.Votes) : FText::GetEmpty());
     };
     CheckCard(0, 0, true);

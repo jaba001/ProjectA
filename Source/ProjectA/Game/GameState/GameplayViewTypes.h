@@ -131,12 +131,6 @@ struct PROJECTA_API FRunTownChoiceView
     UPROPERTY()
     TSoftObjectPtr<UTexture2D> Preview;
     UPROPERTY()
-    FText Monsters;
-    UPROPERTY()
-    FText Specialties;
-    UPROPERTY()
-    FText Encounters;
-    UPROPERTY()
     int32 Votes = 0;
     UPROPERTY()
     TArray<FGuid> Voters;

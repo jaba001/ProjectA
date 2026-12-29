@@ -37,6 +37,11 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Town")
     TSoftObjectPtr<UTexture2D> LoadingIllustration;
 
+    // Optional portrait for the destination card. An empty slot uses a center crop of the loading illustration.
+    // 목적지 카드용 세로 그림입니다. 비워 두면 로딩 그림의 가운데를 잘라 표시합니다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Town")
+    TSoftObjectPtr<UTexture2D> ChoiceIllustration;
+
     // The level brings its own sun, sky and fog, so the persistent world lighting is hidden while it is shown.
     // 레벨이 자체 태양·하늘·안개를 가지므로 표시 중에는 퍼시스턴트 월드 조명을 숨깁니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Town")

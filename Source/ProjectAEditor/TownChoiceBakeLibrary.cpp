@@ -12,10 +12,7 @@
 #include "Components/OverlaySlot.h"
 #include "Components/ScaleBox.h"
 #include "Components/ScaleBoxSlot.h"
-#include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
-#include "Components/VerticalBox.h"
-#include "Components/VerticalBoxSlot.h"
 #include "Engine/Font.h"
 #include "UI/Gameplay/TownChoiceWidget.h"
 #include "UI/Theme/JourneyUIStyle.h"
@@ -80,58 +77,37 @@ namespace TownChoiceLayout
         Slot->SetVerticalAlignment(VAlign_Center);
     }
 
-    void Section(UVerticalBox* List, const FString& Name, const TCHAR* HeadingText)
-    {
-        UWidgetTree* Tree = CastChecked<UWidgetTree>(List->GetOuter());
-        for (bool bTitle : {true, false})
-        {
-            const FString Id = bTitle ? Name + TEXT("Heading") : Name;
-            UTextBlock* Block = Tree->ConstructWidget<UProjectATextBlock>(UProjectATextBlock::StaticClass(), FName(*Id));
-            Block->bIsVariable = !bTitle;
-            FSlateFontInfo Font = Block->GetFont();
-            Font.Size = bTitle ? 16 : 18;
-            Font.TypefaceFontName = bTitle ? TEXT("Bold") : TEXT("Regular");
-            Block->SetFont(Font);
-            Block->SetText(FText::FromString(bTitle ? HeadingText : TEXT("없음")));
-            Block->SetColorAndOpacity(FLinearColor::FromSRGBColor(bTitle ? Gold : Ivory));
-            Block->SetAutoWrapText(true);
-            Block->SetWrapTextAt(396.f);
-            Block->SetWrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping);
-            List->AddChildToVerticalBox(Block)->SetPadding(FMargin(0, 0, 0, bTitle ? 4 : 15));
-        }
-    }
-
     void Card(UWidgetTree* Tree, const UJourneyUIStyle& Style)
     {
-        UCanvasPanel* Canvas = Stage(Tree, 484, 704, false);
-        Box(Canvas, TEXT("Frame"), 10, 0, 464, 704, Rim);
-        Box(Canvas, TEXT("Paper"), 11, 1, 462, 702, Ink);
-        Box(Canvas, TEXT("PreviewInset"), 18, 8, 448, 252, FColor(4, 22, 26));
-        Label(Canvas, TEXT("PreviewNote"), TEXT("전경을 불러오는 중"), 32, 119, 420, 36, 18, Sage, ETextJustify::Center);
-        UImage* Image = CastChecked<UImage>(Place(Canvas, UImage::StaticClass(), TEXT("TownPreview"), 18, 8, 448, 252));
-        Image->SetVisibility(ESlateVisibility::Hidden);
-        Heading(Label(Canvas, TEXT("TownName"), TEXT("마을 이름"), 36, 274, 326, 48, 28, Ivory), Style);
-        Label(Canvas, TEXT("Votes"), TEXT(""), 362, 280, 84, 36, 20, Jade, ETextJustify::Right);
-        Box(Canvas, TEXT("TitleRule"), 36, 327, 412, 1, Rim);
+        UCanvasPanel* Canvas = Stage(Tree, 464, 704, false);
+        Box(Canvas, TEXT("Frame"), 16, 0, 432, 704, Rim);
+        Box(Canvas, TEXT("Paper"), 17, 1, 430, 702, Ink);
+        Box(Canvas, TEXT("PreviewInset"), 28, 12, 408, 544, FColor(4, 22, 26));
+        Label(Canvas, TEXT("PreviewNote"), TEXT("전경을 불러오는 중"), 28, 266, 408, 36, 18, Sage, ETextJustify::Center);
 
-        // The action stays reachable even when the full monster roster needs scrolling.
-        // 몬스터 목록이 길어도 이동 버튼은 스크롤 영역 아래에 고정합니다.
-        UScrollBox* Details = CastChecked<UScrollBox>(Place(Canvas, UScrollBox::StaticClass(), TEXT("TownDetails"), 36, 344, 424, 264));
-        Details->SetAllowOverscroll(false);
-        UVerticalBox* List = Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("DetailList"));
-        Details->AddChild(List);
-        Section(List, TEXT("Monsters"), TEXT("등장 몬스터"));
-        Section(List, TEXT("Specialties"), TEXT("특산품"));
-        Section(List, TEXT("Encounters"), TEXT("고정 특수 인카운터"));
-        Button(Canvas, Style.Primary, TEXT("Button_ChooseTown"), TEXT("ChoiceCaption"), TEXT("이곳으로 이동"), 36, 622, 412);
+        // Center the original artwork in a 3:4 frame without stretching either axis.
+        // 원본의 비율을 유지하고 3:4 프레임 중앙에 맞춰 넘치는 부분만 자릅니다.
+        UScaleBox* Portrait = CastChecked<UScaleBox>(Place(Canvas, UScaleBox::StaticClass(), TEXT("Portrait"), 28, 12, 408, 544));
+        Portrait->SetStretch(EStretch::ScaleToFill);
+        Portrait->SetClipping(EWidgetClipping::ClipToBounds);
+        UImage* Image = Tree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("TownPreview"));
+        Image->bIsVariable = true;
+        Image->SetVisibility(ESlateVisibility::Hidden);
+        UScaleBoxSlot* Slot = CastChecked<UScaleBoxSlot>(Portrait->AddChild(Image));
+        Slot->SetHorizontalAlignment(HAlign_Center);
+        Slot->SetVerticalAlignment(VAlign_Center);
+
+        Heading(Label(Canvas, TEXT("TownName"), TEXT("마을 이름"), 86, 566, 292, 52, 28, Ivory, ETextJustify::Center), Style);
+        Label(Canvas, TEXT("Votes"), TEXT(""), 382, 576, 54, 36, 18, Jade, ETextJustify::Right);
+        Button(Canvas, Style.Primary, TEXT("Button_ChooseTown"), TEXT("ChoiceCaption"), TEXT("이곳으로 이동"), 28, 628, 408);
     }
 
     void Screen(UWidgetTree* Tree, const UJourneyUIStyle& Style)
     {
         UCanvasPanel* Canvas = Stage(Tree, 1540, 940, true);
         Box(Canvas, TEXT("PageFrame"), 16, 16, 1508, 908, FColor::White)->SetBrush(Style.Panel);
-        Heading(Label(Canvas, TEXT("Title"), TEXT("다음 마을 선택"), 58, 45, 770, 64, 36, Gold), Style);
-        Label(Canvas, TEXT("ChoiceSummary"), TEXT("다음에 방문할 마을을 선택하세요."), 58, 108, 1424, 34, 18, Sage);
+        Heading(Label(Canvas, TEXT("Title"), TEXT("다음 마을 선택"), 460, 38, 620, 64, 36, Gold, ETextJustify::Center), Style);
+        Label(Canvas, TEXT("ChoiceSummary"), TEXT("다음에 방문할 마을을 선택하세요."), 110, 103, 1320, 34, 18, Sage, ETextJustify::Center);
         Button(Canvas, Style.Action, TEXT("Button_PreviousTowns"), TEXT("PreviousCaption"), TEXT("이전"), 1124, 42, 122);
         Label(Canvas, TEXT("PageNumber"), TEXT("1 / 3"), 1246, 57, 114, 34, 19, Gold, ETextJustify::Center);
         Button(Canvas, Style.Action, TEXT("Button_NextTowns"), TEXT("NextCaption"), TEXT("다음"), 1360, 42, 122);

@@ -3,7 +3,6 @@
 #include "Components/Button.h"
 #include "Components/HorizontalBox.h"
 #include "Components/Image.h"
-#include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
 #include "Controller/GameplayPlayerController.h"
 #include "Engine/AssetManager.h"
@@ -14,11 +13,6 @@
 namespace
 {
     constexpr int32 TownCardsPerPage = 3;
-
-    FText TownDetail(const FText& Value)
-    {
-        return Value.IsEmpty() ? FText::FromString(TEXT("없음")) : Value;
-    }
 }
 
 void UTownChoiceCard::NativeOnInitialized()
@@ -30,12 +24,8 @@ void UTownChoiceCard::NativeOnInitialized()
 void UTownChoiceCard::Show(const FRunTownChoiceView& Choice, bool bCoop, bool bCanChoose)
 {
     const bool bNewTown = TownTag != Choice.TownTag;
-    if (bNewTown) TownDetails->ScrollToStart();
     TownTag = Choice.TownTag;
     TownName->SetText(Choice.Name);
-    Monsters->SetText(TownDetail(Choice.Monsters));
-    Specialties->SetText(TownDetail(Choice.Specialties));
-    Encounters->SetText(TownDetail(Choice.Encounters));
     Votes->SetText(bCoop ? FText::Format(FText::FromString(TEXT("{0}표")), Choice.Votes) : FText::GetEmpty());
     const TCHAR* Caption = !bCoop ? TEXT("이곳으로 이동")
         : Choice.bVoted ? TEXT("내가 투표한 마을")
@@ -67,7 +57,7 @@ void UTownChoiceCard::PreviewReady(FSoftObjectPath Path)
         return;
     }
     PreviewNote->SetVisibility(ESlateVisibility::Collapsed);
-    TownPreview->SetBrushFromTexture(Texture);
+    TownPreview->SetBrushFromTexture(Texture, true);
     TownPreview->SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 

@@ -9,8 +9,6 @@
 #include "Game/Run/RunCombatRewards.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunStateSubsystem.h"
-#include "Game/Run/RunTownLayout.h"
-#include "Game/Run/RunItemCatalog.h"
 #include "Game/Town/TownLevelSubsystem.h"
 #include "Game/Town/TownThemeDataAsset.h"
 #include "Net/UnrealNetwork.h"
@@ -29,30 +27,7 @@ namespace
             FRunTownChoiceView& Card = View.TownChoices.AddDefaulted_GetRef();
             Card.TownTag = Tag;
             Card.Name = Town->TownName;
-            if (const UTownThemeDataAsset* Theme = UTownLevelSubsystem::FindTheme(Tag)) Card.Preview = Theme->LoadingIllustration;
-            TArray<FString> Monsters;
-            TArray<FString> Items;
-            TArray<FString> Encounters;
-            for (const FRunTownSquad& Squad : State.LevelDesign.Squads)
-            {
-                if (Squad.TownTag != Tag || Squad.Weight <= 0.f) continue;
-                for (const FRunSquadMember& Member : Squad.Members)
-                {
-                    const auto* Monster = State.LevelDesign.Catalog.FindByPredicate([&](const FRunMonsterDefinition& Entry) { return Entry.MonsterId == Member.MonsterId; });
-                    if (Monster) Monsters.AddUnique(Monster->DisplayName.ToString());
-                }
-            }
-            for (const FRunItemDefinition& Item : Run.GetItemShopState().Catalog)
-            {
-                if (Item.Tags.HasTagExact(Tag)
-                    && Item.Tags.HasTag(RunItemCatalog::GetTownSpecialtyTag())
-                    && !Item.Tags.HasTagExact(RunItemCatalog::GetDrawSuspendedTag())) Items.AddUnique(Item.DisplayName.ToString());
-            }
-            for (const auto* Event : RunTownEncounters::FindInTown(Tag)) Encounters.AddUnique(Event->Name.ToString());
-            const auto Join = [](const TArray<FString>& Names) { return FText::FromString(Names.IsEmpty() ? FString(TEXT("없음")) : FString::Join(Names, TEXT(" · "))); };
-            Card.Monsters = Join(Monsters);
-            Card.Specialties = Join(Items);
-            Card.Encounters = Join(Encounters);
+            if (const UTownThemeDataAsset* Theme = UTownLevelSubsystem::FindTheme(Tag)) Card.Preview = Theme->ChoiceIllustration.IsNull() ? Theme->LoadingIllustration : Theme->ChoiceIllustration;
             for (const FRunQuestVote& Vote : State.DestinationVote.Votes)
             {
                 if (Vote.Choice != Tag) continue;
