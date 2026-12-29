@@ -36,14 +36,19 @@
 
 밀 이삭은 옷에 수놓고 풍차는 금속에 새긴다. 의뢰서의 붉은 봉인과 아이의 목수건은 멀리서도 눈에 띈다.
 
+주민 10명의 원화 아래에서 정면과 후면 T포즈를 차례로 볼 수 있다.
+
 | | | |
 |:---:|:---:|:---:|
 | ![황금밀밭 마을 퀘스트 · 봉인한 의뢰서를 건네는 서기](Images/Npcs/Concepts/WheatField_0.jpg)<br>**퀘스트** · 봉인한 의뢰서를 건네는 서기 | ![황금밀밭 마을 무기 · 검날을 살피는 대장장이](Images/Npcs/Concepts/WheatField_1.jpg)<br>**무기** · 검날을 살피는 대장장이 | ![황금밀밭 마을 투구 · 황동 테가 빛나는 투구를 든 장인](Images/Npcs/Concepts/WheatField_2.jpg)<br>**투구** · 황동 테가 빛나는 투구를 든 장인 |
 | [![황금밀밭 마을 퀘스트 정면 T포즈](Images/Npcs/TPoses/Preview/WheatField_0.jpg)](Images/Npcs/TPoses/WheatField_0.jpg) | [![황금밀밭 마을 무기 정면 T포즈](Images/Npcs/TPoses/Preview/WheatField_1.jpg)](Images/Npcs/TPoses/WheatField_1.jpg) | [![황금밀밭 마을 투구 정면 T포즈](Images/Npcs/TPoses/Preview/WheatField_2.jpg)](Images/Npcs/TPoses/WheatField_2.jpg) |
+| [![황금밀밭 마을 퀘스트 후면 T포즈](Images/Npcs/TPoses/Back/Preview/WheatField_0.jpg)](Images/Npcs/TPoses/Back/WheatField_0.jpg) | [![황금밀밭 마을 무기 후면 T포즈](Images/Npcs/TPoses/Back/Preview/WheatField_1.jpg)](Images/Npcs/TPoses/Back/WheatField_1.jpg) | [![황금밀밭 마을 투구 후면 T포즈](Images/Npcs/TPoses/Back/Preview/WheatField_2.jpg)](Images/Npcs/TPoses/Back/WheatField_2.jpg) |
 | ![황금밀밭 마을 액세서리 · 보석함에 담긴 나이테 반지를 내미는 금세공사](Images/Npcs/Concepts/WheatField_3.jpg)<br>**액세서리** · 보석함에 담긴 나이테 반지를 내미는 금세공사 | ![황금밀밭 마을 갑옷 · 밀 이삭 흉갑을 든 갑주장이](Images/Npcs/Concepts/WheatField_4.jpg)<br>**갑옷** · 밀 이삭 흉갑을 든 갑주장이 | ![황금밀밭 마을 무작위 사건 · 용사가 되겠다는 아이](Images/Npcs/Concepts/WheatField_5.jpg)<br>**무작위 사건** · 용사가 되겠다는 아이 |
 | [![황금밀밭 마을 액세서리 정면 T포즈](Images/Npcs/TPoses/Preview/WheatField_3.jpg)](Images/Npcs/TPoses/WheatField_3.jpg) | [![황금밀밭 마을 갑옷 정면 T포즈](Images/Npcs/TPoses/Preview/WheatField_4.jpg)](Images/Npcs/TPoses/WheatField_4.jpg) | [![황금밀밭 마을 무작위 사건 정면 T포즈](Images/Npcs/TPoses/Preview/WheatField_5.jpg)](Images/Npcs/TPoses/WheatField_5.jpg) |
+| [![황금밀밭 마을 액세서리 후면 T포즈](Images/Npcs/TPoses/Back/Preview/WheatField_3.jpg)](Images/Npcs/TPoses/Back/WheatField_3.jpg) | [![황금밀밭 마을 갑옷 후면 T포즈](Images/Npcs/TPoses/Back/Preview/WheatField_4.jpg)](Images/Npcs/TPoses/Back/WheatField_4.jpg) | [![황금밀밭 마을 무작위 사건 후면 T포즈](Images/Npcs/TPoses/Back/Preview/WheatField_5.jpg)](Images/Npcs/TPoses/Back/WheatField_5.jpg) |
 | ![황금밀밭 마을 장갑 · 노란 이삭줍이 장갑을 끼고 주먹을 쥔 농부](Images/Npcs/Concepts/WheatField_6.jpg)<br>**장갑** · 노란 이삭줍이 장갑을 끼고 주먹을 쥔 농부 | ![황금밀밭 마을 신발 · 끈 장화를 든 구두장이](Images/Npcs/Concepts/WheatField_7.jpg)<br>**신발** · 끈 장화를 든 구두장이 | ![황금밀밭 마을 여관 · 빵과 수프를 내미는 안주인](Images/Npcs/Concepts/WheatField_8.jpg)<br>**여관** · 빵과 수프를 내미는 안주인 |
 | [![황금밀밭 마을 장갑 정면 T포즈](Images/Npcs/TPoses/Preview/WheatField_6.jpg)](Images/Npcs/TPoses/WheatField_6.jpg) | [![황금밀밭 마을 신발 정면 T포즈](Images/Npcs/TPoses/Preview/WheatField_7.jpg)](Images/Npcs/TPoses/WheatField_7.jpg) | [![황금밀밭 마을 여관 정면 T포즈](Images/Npcs/TPoses/Preview/WheatField_8.jpg)](Images/Npcs/TPoses/WheatField_8.jpg) |
+| [![황금밀밭 마을 장갑 후면 T포즈](Images/Npcs/TPoses/Back/Preview/WheatField_6.jpg)](Images/Npcs/TPoses/Back/WheatField_6.jpg) | [![황금밀밭 마을 신발 후면 T포즈](Images/Npcs/TPoses/Back/Preview/WheatField_7.jpg)](Images/Npcs/TPoses/Back/WheatField_7.jpg) | [![황금밀밭 마을 여관 후면 T포즈](Images/Npcs/TPoses/Back/Preview/WheatField_8.jpg)](Images/Npcs/TPoses/Back/WheatField_8.jpg) |
 
 ### 황금밀밭 촌장
 
@@ -52,6 +57,8 @@
 ![황금밀밭 촌장 · 첫 장비 선물과 미소, 풍차 브로치와 밀 이삭 자수](Images/Npcs/Concepts/WheatField_9.jpg)
 
 [![황금밀밭 촌장 정면 T포즈](Images/Npcs/TPoses/Preview/WheatField_9.jpg)](Images/Npcs/TPoses/WheatField_9.jpg)
+
+[![황금밀밭 촌장 후면 T포즈](Images/Npcs/TPoses/Back/Preview/WheatField_9.jpg)](Images/Npcs/TPoses/Back/WheatField_9.jpg)
 
 [추가 사건 인물 보기](#추가-사건-인물)
 
