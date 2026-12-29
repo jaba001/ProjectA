@@ -240,22 +240,14 @@ FSoftObjectPath EncyclopediaCatalog::DefaultPartyPath()
 void EncyclopediaCatalog::GetSkillPaths(TArray<FSoftObjectPath>& OutPaths)
 {
     OutPaths.Reset();
-    TSet<FSoftObjectPath> Hidden;
+    // Monster skills appear only while an active monster uses them, so retired and review-only skills stay out.
+    // 출전하는 몬스터가 쓰는 스킬만 표시하며 출전 제외 몬스터와 검수 전용 스킬은 제외합니다.
+    TSet<FSoftObjectPath> MonsterSkills;
     TArray<FRunMonsterDefinition> Monsters;
-    if (RunLevelDesign::LoadMonsterCatalog(Monsters))
+    const bool bFilterMonsters = RunLevelDesign::LoadMonsterCatalog(Monsters);
+    for (const FRunMonsterDefinition& Entry : Monsters)
     {
-        for (const FRunMonsterDefinition& Entry : Monsters)
-        {
-            if (Entry.Weight > 0.f) continue;
-            for (const FSoftObjectPath& Skill : Entry.SkillPaths())
-            {
-                if (Skill.GetLongPackageName().Contains(TEXT("/Skills/Monsters/"))) Hidden.Add(Skill);
-            }
-        }
-        for (const FRunMonsterDefinition& Entry : Monsters)
-        {
-            if (Entry.Weight > 0.f) for (const FSoftObjectPath& Skill : Entry.SkillPaths()) Hidden.Remove(Skill);
-        }
+        if (Entry.Weight > 0.f) MonsterSkills.Append(Entry.SkillPaths());
     }
     FARFilter Filter;
     Filter.ClassPaths.Add(USkillDefinitionDataAsset::StaticClass()->GetClassPathName());
@@ -267,7 +259,8 @@ void EncyclopediaCatalog::GetSkillPaths(TArray<FSoftObjectPath>& OutPaths)
     for (const FAssetData& Asset : Assets)
     {
         const FSoftObjectPath Path = Asset.GetSoftObjectPath();
-        if (!Hidden.Contains(Path) && !RunContentMigration::IsRemovedSkill(Path)) OutPaths.AddUnique(Path);
+        const bool bUnused = bFilterMonsters && Path.GetLongPackageName().Contains(TEXT("/Skills/Monsters/")) && !MonsterSkills.Contains(Path);
+        if (!bUnused && !RunContentMigration::IsRemovedSkill(Path)) OutPaths.AddUnique(Path);
     }
     OutPaths.Sort([](const FSoftObjectPath& Left, const FSoftObjectPath& Right) { return Left.ToString() < Right.ToString(); });
 }

@@ -28,6 +28,7 @@ namespace MonsterReviewPIE
     {
         Level,
         Effects,
+        ReviewSkills,
         Motions
     };
 
@@ -35,6 +36,8 @@ namespace MonsterReviewPIE
     // 배치한 모든 몬스터가 각 스킬을 한 번씩 재생하는지 확인한 뒤 검수 키를 눌러 봅니다.
     // The effect pass instead selects each monster that owns a projectile or effect skill and checks that it reaches the target.
     // 이펙트 검사에서는 투사체나 이펙트 스킬이 있는 몬스터를 하나씩 골라 표적에 닿는지 확인합니다.
+    // The review skill pass does the same for skills that only this level shows, once per shared asset.
+    // 검수 스킬 검사에서는 이 레벨에서만 보여 주는 스킬을 공유 에셋마다 한 번씩 같은 방식으로 확인합니다.
     class FReview final : public IAutomationLatentCommand
     {
     public:
@@ -45,7 +48,8 @@ namespace MonsterReviewPIE
             if (!Settings.IsValid()) return Start();
             const double Elapsed = FPlatformTime::Seconds() - Started;
             if (bEnding) return !GEditor->IsPlaySessionInProgress() || Elapsed > 30.0;
-            if (Elapsed > (Pass == EReviewPass::Effects ? 420.0 : 240.0))
+            const bool bEffects = Pass == EReviewPass::Effects || Pass == EReviewPass::ReviewSkills;
+            if (Elapsed > (bEffects ? 420.0 : 240.0))
             {
                 Test->AddError(TEXT("몬스터 검수 레벨 시간 초과"));
                 return End();
@@ -57,7 +61,7 @@ namespace MonsterReviewPIE
             if (!Test->TestNotNull(TEXT("검수 게임 모드"), Mode) || !Test->TestNotNull(TEXT("검수 컨트롤러"), Controller)) return End();
             const TArray<FMonsterReviewEntry>& Entries = Mode->GetEntries();
             if (Entries.IsEmpty() || Elapsed < NextStepAt) return false;
-            if (Pass == EReviewPass::Effects) return UpdateEffects(World, Mode, Controller, Elapsed);
+            if (bEffects) return UpdateEffects(World, Mode, Controller, Elapsed);
             if (Pass == EReviewPass::Motions) return UpdateMotions(Entries, Controller, Elapsed);
             if (Step == 0)
             {
@@ -92,6 +96,8 @@ namespace MonsterReviewPIE
                 Press(Controller, EKeys::Hyphen);
                 Test->TestEqual(TEXT("N으로 첫 몬스터 선택"), Controller->GetFocusedIndex(), 0);
                 Test->TestEqual(TEXT("2로 마법만 재생"), Mode->GetSkillFilter(), 1);
+                CheckNumberKeys(Entries, Mode, Controller);
+                Controller->FocusEntry(0);
                 Test->TestEqual(TEXT("-로 느리게 재생"), Controller->GetPlaybackSpeed(), 0.5f);
                 Press(Controller, EKeys::Zero);
                 Press(Controller, EKeys::Equals);
@@ -137,6 +143,28 @@ namespace MonsterReviewPIE
         }
 
     private:
+        void CheckNumberKeys(const TArray<FMonsterReviewEntry>& Entries, const AMonsterReviewGameMode* Mode, AMonsterReviewController* Controller)
+        {
+            const FKey Numbers[] = {EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine};
+            const int32 Index = Entries.IndexOfByPredicate([](const FMonsterReviewEntry& Entry) { return Entry.Skills.Num() > 2 && !Entry.Motions.IsEmpty(); });
+            if (!Test->TestTrue(TEXT("스킬이 3개 이상인 몬스터"), Entries.IsValidIndex(Index))) return;
+            Controller->FocusEntry(Index);
+            const FMonsterReviewEntry& Entry = Entries[Index];
+            for (int32 Slot = 0; Slot < FMath::Min(Entry.Skills.Num(), 9); ++Slot)
+            {
+                Press(Controller, Numbers[Slot]);
+                Test->TestEqual(FString::Printf(TEXT("%d로 해당 스킬 선택"), Slot + 1), Mode->GetSkillFilter(), Slot);
+            }
+            const int32 Last = Mode->GetSkillFilter();
+            if (Entry.Skills.Num() < 9) Press(Controller, Numbers[Entry.Skills.Num()]);
+            Test->TestTrue(TEXT("없는 스킬 번호는 무시"), Mode->GetSkillFilter() == Last && !Entry.ActiveMotion());
+            Press(Controller, EKeys::M);
+            Press(Controller, EKeys::Three);
+            Test->TestEqual(TEXT("동작 미리보기 중 3은 첫 동작"), Entry.MotionIndex, 0);
+            Press(Controller, EKeys::Two);
+            Test->TestTrue(TEXT("2로 전투 스킬 복귀"), !Entry.ActiveMotion() && Mode->GetSkillFilter() == 1);
+        }
+
         bool UpdateMotions(const TArray<FMonsterReviewEntry>& Entries, AMonsterReviewController* Controller, double Elapsed)
         {
             const int32 Index = Entries.IndexOfByPredicate([](const FMonsterReviewEntry& Entry) { return Entry.MonsterId == TEXT("Ashscale"); });
@@ -287,11 +315,22 @@ namespace MonsterReviewPIE
             if (Casts.IsEmpty())
             {
                 if (!TodoReviewWindowPlacement::Ensure(Test, World)) return End();
+                TSet<FName> Seen;
+                FString Only;
+                TArray<FString> OnlyIds;
+                if (FParse::Value(FCommandLine::Get(), TEXT("-MonsterReviewOnly="), Only, false)) Only.ParseIntoArray(OnlyIds, TEXT(","));
                 for (int32 Index = 0; Index < Entries.Num(); ++Index)
                 {
+                    if (!OnlyIds.IsEmpty() && !OnlyIds.Contains(Entries[Index].MonsterId.ToString())) continue;
                     for (int32 Slot = 0; Slot < Entries[Index].Skills.Num(); ++Slot)
                     {
-                        if (FMonsterReviewEntry::UsesEffects(Entries[Index].Skills[Slot])) Casts.Emplace(Index, Slot);
+                        const FCombatRoundSkill& Skill = Entries[Index].Skills[Slot];
+                        const bool bReviewOnly = Slot >= Entries[Index].BattleSkillCount;
+                        if (bReviewOnly != (Pass == EReviewPass::ReviewSkills)
+                            || !FMonsterReviewEntry::UsesEffects(Skill)
+                            || (bReviewOnly && Seen.Contains(Skill.SkillId))) continue;
+                        Seen.Add(Skill.SkillId);
+                        Casts.Emplace(Index, Slot);
                     }
                 }
                 if (!Test->TestFalse(TEXT("이펙트 스킬 존재"), Casts.IsEmpty())) return End();
@@ -315,7 +354,9 @@ namespace MonsterReviewPIE
                 PlacedAt = Now;
                 return false;
             }
-            if (Entry.EffectCasts == 0)
+            // The first cast can stall on shader loading, so capture its repeat instead.
+            // 첫 시전은 셰이더 준비로 늦어질 수 있어 다음 반복을 캡처합니다.
+            if (Entry.EffectCasts < (Step == 0 ? 2 : 1))
             {
                 if (Now - PlacedAt < 20.0) return false;
                 Test->AddError(Name + TEXT(" 이펙트가 발동하지 않음 ") + Entry.Issue);
@@ -325,13 +366,16 @@ namespace MonsterReviewPIE
             }
             if (ReleasedAt < 0.0) ReleasedAt = Now;
             const double Since = Now - ReleasedAt;
-            if (Shots < 2 && Since >= (Shots == 0 ? 0.4 : 1.1))
+            constexpr double ShotTimes[] = {0.12, 0.4, 1.1};
+            constexpr int32 ShotCount = UE_ARRAY_COUNT(ShotTimes);
+            if (Shots < ShotCount && Since >= ShotTimes[Shots])
             {
                 ++Shots;
-                Capture(FString::Printf(TEXT("Effects/%03d_%s_%d"), Step + 1, *Name, Shots));
+                const TCHAR* Folder = Pass == EReviewPass::Effects ? TEXT("Effects") : TEXT("ReviewSkills");
+                Capture(FString::Printf(TEXT("%s/%03d_%s_%d"), Folder, Step + 1, *Name, Shots));
                 return false;
             }
-            if (Shots < 2 || (Mode->HasPendingEffects() && Since < 10.0)) return false;
+            if (Shots < ShotCount || (Mode->HasPendingEffects() && Since < 10.0)) return false;
             if (!Entry.Issue.IsEmpty()) Test->AddError(Name + TEXT(" ") + Entry.Issue);
             if (Entry.EffectHits > 0) ++Hits;
             else Test->AddError(Name + TEXT(" 표적에 닿지 않음"));
@@ -433,6 +477,14 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMonsterReviewEffectsTest, "ProjectA.Content.Mo
 bool FMonsterReviewEffectsTest::RunTest(const FString& Parameters)
 {
     FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<MonsterReviewPIE::FReview>(this, MonsterReviewPIE::EReviewPass::Effects));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMonsterReviewSkillsTest, "ProjectA.Content.MonsterReviewSkills", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMonsterReviewSkillsTest::RunTest(const FString& Parameters)
+{
+    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<MonsterReviewPIE::FReview>(this, MonsterReviewPIE::EReviewPass::ReviewSkills));
     return true;
 }
 

@@ -36,6 +36,9 @@ struct FMonsterReviewEntry
     TObjectPtr<AEnemyUnit> Unit;
     UPROPERTY()
     TArray<FCombatRoundSkill> Skills;
+    // Slots from this index on are shown here only; battles never use them.
+    // 이 번호부터의 칸은 검수 레벨에서만 보여 주며 전투에서는 쓰지 않습니다.
+    int32 BattleSkillCount = 0;
 
     TArray<FMonsterReviewMotion> Motions;
     int32 MotionIndex = INDEX_NONE;
@@ -63,6 +66,7 @@ struct FMonsterReviewEntry
 
     bool UsesEffects() const { return Skills.ContainsByPredicate([](const FCombatRoundSkill& Skill) { return UsesEffects(Skill); }); }
     static bool UsesEffects(const FCombatRoundSkill& Skill) { return Skill.bUseEffectCollision || Skill.Kind == ECombatRoundSkillKind::Projectile; }
+    static bool TargetsSelf(const FCombatRoundSkill& Skill) { return Skill.TargetRule == ESkillTargetRule::AllyUnit; }
     // Distance from the monster to the target dummy, inside the reach of every monster skill.
     // 몬스터와 표적 사이 거리이며 모든 몬스터 스킬이 닿는 범위 안입니다.
     float TargetDistance() const { return FMath::Clamp(Radius + 200.f, 450.f, 600.f); }
@@ -161,6 +165,9 @@ public:
 private:
     void Step(int32 Offset);
     void StepMotion(int32 Offset, bool bPage = false);
+    // Pick a skill slot; while a motion preview is open the keys from 3 pick a motion row instead.
+    // 스킬 칸을 고르며 동작 미리보기 중에는 3번부터 동작 행을 고릅니다.
+    void SelectNumber(int32 Number);
     void SelectMotion(int32 Row);
     void FocusUnderCrosshair();
     void ChangeSpeed(int32 Direction);

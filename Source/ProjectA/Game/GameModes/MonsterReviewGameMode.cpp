@@ -82,6 +82,35 @@ namespace
         return Catalog;
     }
 
+    TMap<FName, TArray<FSoftObjectPath>> LoadSkillCatalog(TArray<FString>& Notices)
+    {
+        TMap<FName, TArray<FSoftObjectPath>> Catalog;
+        FString Text;
+        constexpr const TCHAR* Headers[] = {TEXT("몬스터 ID"), TEXT("스킬")};
+        const bool bLoaded = ProjectACsv::LoadDataCatalog(TEXT("MONSTER_REVIEW_SKILLS.csv"), Text);
+        const FCsvParser Parser(MoveTemp(Text));
+        const auto& Rows = Parser.GetRows();
+        if (!bLoaded || !ProjectACsv::HasExactHeader(Rows, Headers))
+        {
+            Notices.Add(TEXT("몬스터 검수 스킬 표를 읽지 못했습니다."));
+            return Catalog;
+        }
+        for (int32 Index = 1; Index < Rows.Num(); ++Index)
+        {
+            const auto& Row = Rows[Index];
+            TArray<FString> Ids;
+            if (Row.Num() == UE_ARRAY_COUNT(Headers)) FString(Row[0]).ParseIntoArray(Ids, TEXT("|"), true);
+            const FSoftObjectPath Path{Ids.IsEmpty() ? FString() : FString(Row[1])};
+            if (!Path.IsValid())
+            {
+                Notices.Add(FString::Printf(TEXT("몬스터 검수 스킬 표 %d행 오류"), Index + 1));
+                continue;
+            }
+            for (const FString& Id : Ids) Catalog.FindOrAdd(FName(*Id)).Add(Path);
+        }
+        return Catalog;
+    }
+
     void RestoreAnimation(FMonsterReviewEntry& Entry)
     {
         if (!Entry.ActiveMotion()) return;
@@ -164,6 +193,7 @@ void AMonsterReviewGameMode::CollectEntries()
 {
     const FMotionCatalog Motions = LoadMotionCatalog();
     if (Motions.IsEmpty()) Notices.Add(TEXT("몬스터 검수 동작 표를 읽지 못했습니다."));
+    const TMap<FName, TArray<FSoftObjectPath>> ReviewSkills = LoadSkillCatalog(Notices);
     for (TActorIterator<AUnitBase> It(GetWorld()); It; ++It)
     {
         if (!It->ActorHasTag(TargetTag)) continue;
@@ -206,6 +236,17 @@ void AMonsterReviewGameMode::CollectEntries()
             FCombatRoundSkill Skill;
             if (Asset->ResolveRoundSkill(Skill, Error)) Entry.Skills.Add(MoveTemp(Skill));
             else Entry.Issue = Error.ToString();
+        }
+        Entry.BattleSkillCount = Entry.Skills.Num();
+        if (const TArray<FSoftObjectPath>* Extra = ReviewSkills.Find(Entry.MonsterId))
+        {
+            for (const FSoftObjectPath& SkillPath : *Extra)
+            {
+                FCombatRoundSkill Skill;
+                const USkillDefinitionDataAsset* Asset = Cast<USkillDefinitionDataAsset>(SkillPath.TryLoad());
+                if (Asset && Asset->ResolveRoundSkill(Skill, Error)) Entry.Skills.Add(MoveTemp(Skill));
+                else Entry.Issue = TEXT("검수 스킬 오류: ") + SkillPath.GetAssetName();
+            }
         }
         if (Entry.Skills.IsEmpty() && Entry.Issue.IsEmpty()) Entry.Issue = TEXT("공격 스킬 없음");
         USkeletalMeshComponent* Mesh = Unit->GetMesh();
@@ -421,7 +462,9 @@ void AMonsterReviewGameMode::PlaceTargets(const FMonsterReviewEntry& Entry)
         Target->SetActorLocationAndRotation(Location, (-Forward).Rotation(), false, nullptr, ETeleportType::TeleportPhysics);
         // Plain melee attacks have no effect to aim, and a dummy at arm's length would cover the monster.
         // 이펙트가 없는 근접 공격은 표적이 몬스터를 가리므로 표시하지 않습니다.
-        const bool bUsed = FMonsterReviewEntry::UsesEffects(Skill) && (Index == 0 || Skill.Chain.MaxTargets > 1);
+        const bool bUsed = FMonsterReviewEntry::UsesEffects(Skill)
+            && !FMonsterReviewEntry::TargetsSelf(Skill)
+            && (Index == 0 || Skill.Chain.MaxTargets > 1);
         Target->SetActorHiddenInGame(!bUsed);
         Target->SetActorEnableCollision(bUsed);
     }
@@ -430,7 +473,10 @@ void AMonsterReviewGameMode::PlaceTargets(const FMonsterReviewEntry& Entry)
 void AMonsterReviewGameMode::ReleaseEffects(FMonsterReviewEntry& Entry)
 {
     const FCombatRoundSkill& Skill = Entry.Skills[Entry.SkillIndex];
-    if (!FMonsterReviewEntry::UsesEffects(Skill) || Targets.IsEmpty() || !IsValid(Targets[0])) return;
+    // Shields and heals have no ally here, so the monster casts them on itself.
+    // 검수 레벨에는 아군이 없으므로 보호막과 회복은 자신에게 사용합니다.
+    AUnitBase* Aim = FMonsterReviewEntry::TargetsSelf(Skill) ? Entry.Unit.Get() : (Targets.IsEmpty() ? nullptr : Targets[0].Get());
+    if (!FMonsterReviewEntry::UsesEffects(Skill) || !IsValid(Aim)) return;
     TArray<FCombatRoundUnitView> Units;
     const auto AddUnit = [&Units](AUnitBase* Unit, bool bEnemy)
     {
@@ -447,8 +493,8 @@ void AMonsterReviewGameMode::ReleaseEffects(FMonsterReviewEntry& Entry)
     CombatSkillExecution::FReleaseContext Context;
     Context.Owner = this;
     Context.Source = Entry.Unit;
-    Context.Target = Targets[0];
-    Context.AimLocation = Targets[0]->GetActorLocation();
+    Context.Target = Aim;
+    Context.AimLocation = Aim->GetActorLocation();
     Context.PresentationTime = GetWorld()->GetTimeSeconds();
     // Reuse the battle's release; hits are only counted, so nobody loses HP.
     // 실제 전투의 발동 함수를 그대로 쓰되 적중은 횟수만 세어 체력이 줄지 않습니다.
@@ -544,14 +590,12 @@ void AMonsterReviewController::SetupInputComponent()
     {
         if (AMonsterReviewGameMode* Mode = GetWorld()->GetAuthGameMode<AMonsterReviewGameMode>()) Mode->ToggleMotionCycle();
     });
-    const FKey Rows[] = {EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine};
-    static_assert(UE_ARRAY_COUNT(Rows) == MotionPageSize);
-    for (int32 Row = 0; Row < MotionPageSize; ++Row) Bind(Rows[Row], [this, Row] { SelectMotion(Row); });
+    const FKey Numbers[] = {EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine};
+    static_assert(UE_ARRAY_COUNT(Numbers) == MotionPageSize + 2);
+    for (int32 Index = 0; Index < UE_ARRAY_COUNT(Numbers); ++Index) Bind(Numbers[Index], [this, Index] { SelectNumber(Index + 1); });
     Bind(EKeys::PageDown, [this] { Step(PageStep); });
     Bind(EKeys::PageUp, [this] { Step(-PageStep); });
     Bind(EKeys::LeftMouseButton, [this] { FocusUnderCrosshair(); });
-    Bind(EKeys::One, [this] { SetSkillFilter(0); });
-    Bind(EKeys::Two, [this] { SetSkillFilter(1); });
     Bind(EKeys::Zero, [this] { SetSkillFilter(INDEX_NONE); });
     Bind(EKeys::Hyphen, [this] { ChangeSpeed(-1); });
     Bind(EKeys::Equals, [this] { ChangeSpeed(1); });
@@ -591,6 +635,15 @@ void AMonsterReviewController::StepMotion(int32 Offset, bool bPage)
     }
     const int32 Current = Entry.ActiveMotion() ? Entry.MotionIndex : (Offset > 0 ? -1 : 0);
     Mode->PreviewMotion((Current + Offset + Count) % Count);
+}
+
+void AMonsterReviewController::SelectNumber(int32 Number)
+{
+    const AMonsterReviewGameMode* Mode = GetWorld()->GetAuthGameMode<AMonsterReviewGameMode>();
+    if (!Mode) return;
+    const FMonsterReviewEntry* Entry = Mode->GetEntries().IsValidIndex(FocusedIndex) ? &Mode->GetEntries()[FocusedIndex] : nullptr;
+    if (Entry && Entry->ActiveMotion() && Number >= 3) SelectMotion(Number - 3);
+    else if (Number <= 2 || (Entry && Entry->Skills.IsValidIndex(Number - 1))) SetSkillFilter(Number - 1);
 }
 
 void AMonsterReviewController::SelectMotion(int32 Row)
@@ -804,15 +857,17 @@ void AMonsterReviewHUD::DrawHUD()
         {
             const FCombatRoundSkill& Skill = Entry.Skills[Slot];
             const UAnimMontage* Montage = IsValid(Entry.Unit) ? Entry.Unit->ResolveRoundCastMontage(Skill.CastMontage) : nullptr;
-            const FString Text = FString::Printf(TEXT("%d. %s · %s · %s · 선딜 %.2f초 · 전체 %.2f초"), Slot + 1, *Skill.Name.ToString(), Montage ? *Montage->GetName() : TEXT("몽타주 없음"),
-                Skill.Kind == ECombatRoundSkillKind::Projectile ? TEXT("투사체") : (Skill.bUseEffectCollision ? TEXT("범위 이펙트") : TEXT("근접(이펙트 없음)")),
-                Skill.WindupSeconds * Entry.TimeScale, Montage ? Montage->GetPlayLength() * Entry.TimeScale / FMath::Max(Montage->RateScale, UE_KINDA_SMALL_NUMBER) : 0.f);
+            const TCHAR* Kind = FMonsterReviewEntry::TargetsSelf(Skill) ? TEXT("자신 강화") : TEXT("범위 이펙트");
+            const FString Text = FString::Printf(TEXT("%d. %s · %s · %s · 선딜 %.2f초 · 전체 %.2f초%s"), Slot + 1, *Skill.Name.ToString(), Montage ? *Montage->GetName() : TEXT("몽타주 없음"),
+                Skill.Kind == ECombatRoundSkillKind::Projectile ? TEXT("투사체") : (Skill.bUseEffectCollision ? Kind : TEXT("근접(이펙트 없음)")),
+                Skill.WindupSeconds * Entry.TimeScale, Montage ? Montage->GetPlayLength() * Entry.TimeScale / FMath::Max(Montage->RateScale, UE_KINDA_SMALL_NUMBER) : 0.f,
+                Slot >= Entry.BattleSkillCount ? TEXT(" · 검수 전용") : TEXT(""));
             Panel.Add({Text, Entry.bCasting && Slot == Entry.SkillIndex ? Active : Idle, 13});
         }
         if (!Entry.Motions.IsEmpty())
         {
             const TCHAR* Cycle = Mode->IsCyclingMotions() ? TEXT("K 한 동작 반복") : TEXT("K 연속 재생");
-            Panel.Add({FString::Printf(TEXT("공격 동작 %d개    J 이전 · M 다음    3~9 선택    %s"), Entry.Motions.Num(), Cycle), FLinearColor::White, 13});
+            Panel.Add({FString::Printf(TEXT("공격 동작 %d개    J 이전 · M 다음%s    %s"), Entry.Motions.Num(), Motion ? TEXT("    3~9 선택") : TEXT(""), Cycle), FLinearColor::White, 13});
         }
         else Panel.Add({TEXT("별도 공격 동작 없음"), Idle, 13});
         if (Entry.bMotionFailed) Panel.Add({TEXT("동작을 재생할 수 없습니다. J / M으로 다른 동작을 선택하세요."), Error, 13});
@@ -822,7 +877,7 @@ void AMonsterReviewHUD::DrawHUD()
     DrawLabel(Panel, FVector2D(24.0, Canvas->ClipY - 32.0 - 26.0 * Panel.Num()), false, Occupied);
 
     TArray<FLine> Help;
-    const FString Filter = Mode->GetSkillFilter() == INDEX_NONE ? TEXT("스킬 번갈아") : (Mode->GetSkillFilter() == 0 ? TEXT("기본 공격만") : TEXT("마법만"));
+    const FString Filter = Mode->GetSkillFilter() == INDEX_NONE ? FString(TEXT("스킬 번갈아")) : FString::Printf(TEXT("%d번 스킬만"), Mode->GetSkillFilter() + 1);
     const TCHAR* Camera = Controller->IsCameraFixed() ? TEXT("고정 카메라") : TEXT("자유 카메라");
     const TCHAR* Playback = Mode->IsCyclingMotions() ? TEXT("동작 연속 재생") : TEXT("동작 반복");
     Help.Add({FString::Printf(TEXT("%s · 재생 %.2g배 · %s · H 도움말"), Camera, Controller->GetPlaybackSpeed(), Motion ? Playback : *Filter), FLinearColor::White, 13});
@@ -832,8 +887,8 @@ void AMonsterReviewHUD::DrawHUD()
         Help.Add({TEXT("F  고정 카메라    G  자유 카메라    T  다른 몬스터 보이기·숨기기"), Idle, 12});
         Help.Add({TEXT("마우스 왼쪽  화면 가운데 몬스터 선택"), Idle, 12});
         Help.Add({TEXT("자유: WASD·E/Q 이동, 휠 이동 속도    고정: 휠 확대·축소"), Idle, 12});
-        Help.Add({TEXT("1 기본 공격    2 마법    0 번갈아    - / =  느리게·빠르게"), Idle, 12});
-        Help.Add({TEXT("M / J  공격 동작    [ / ]  페이지    3~9  동작 선택    K  연속 재생"), Idle, 12});
+        Help.Add({TEXT("1 기본 공격    2~9 스킬    0 번갈아    - / =  느리게·빠르게"), Idle, 12});
+        Help.Add({TEXT("M / J  공격 동작 보기    보는 중: [ / ]  페이지    3~9  동작 선택    K  연속 재생"), Idle, 12});
     }
     int32 Remaining = 6;
     for (const FString& Notice : Mode->GetNotices())

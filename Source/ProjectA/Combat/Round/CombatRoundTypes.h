@@ -309,8 +309,8 @@ struct PROJECTA_API FCombatRoundSkill
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Presentation")
     FCombatSkillVfx ImpactVfx;
 
-    // The first beam or breath starts at this socket while collision remains in combat space.
-    // 첫 연결 광선과 브레스의 연출만 소켓에서 시작하며 충돌 판정은 전투 좌표를 유지합니다.
+    // The first beam, breath or projectile visual starts at this socket while collision remains in combat space.
+    // 첫 연결 광선·브레스·투사체의 연출만 소켓에서 시작하며 충돌 판정은 전투 좌표를 유지합니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Presentation")
     FName CastOriginSocket;
 

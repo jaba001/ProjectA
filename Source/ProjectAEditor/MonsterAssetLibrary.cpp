@@ -46,10 +46,13 @@ bool UMonsterAssetLibrary::EnsureMonsterMotion(UAnimMontage* Montage, UAnimSeque
         || !FMath::IsFinite(Split) || Split < 0.f
         || Split >= Source->GetPlayLength()
         || !FMath::IsFinite(Release) || Release < 0.f
-        || !FMath::IsNearlyEqual(Source->RateScale, 1.f)) return false;
+        || !FMath::IsFinite(Source->RateScale) || Source->RateScale <= 0.f) return false;
+    // A segment also plays at the source's own rate, so real seconds divide by both.
+    // 구간은 원본 자체의 배율로도 재생되므로 실제 시간은 두 배율로 나눕니다.
+    const float Rate = Source->RateScale;
     const int32 Count = Split > 0.f ? 2 : 1;
     const float End = Source->GetPlayLength();
-    const float Duration = Count == 1 ? End / Speed : Split / Speed + (End - Split) / EndSpeed;
+    const float Duration = Count == 1 ? End / (Speed * Rate) : Split / (Speed * Rate) + (End - Split) / (EndSpeed * Rate);
     if (Release >= Duration) return false;
     TArray<FAnimSegment>& Segments = Montage->SlotAnimTracks[0].AnimTrack.AnimSegments;
     if (bWrite)
@@ -60,7 +63,7 @@ bool UMonsterAssetLibrary::EnsureMonsterMotion(UAnimMontage* Montage, UAnimSeque
         {
             FAnimSegment& Segment = Segments.AddDefaulted_GetRef();
             Segment.SetAnimReference(Source, true);
-            Segment.StartPos = Index == 0 ? 0.f : Split / Speed;
+            Segment.StartPos = Index == 0 ? 0.f : Split / (Speed * Rate);
             Segment.AnimStartTime = Index == 0 ? 0.f : Split;
             Segment.AnimEndTime = Index + 1 == Count ? End : Split;
             Segment.AnimPlayRate = Index == 0 ? Speed : EndSpeed;
@@ -92,7 +95,7 @@ bool UMonsterAssetLibrary::EnsureMonsterMotion(UAnimMontage* Montage, UAnimSeque
     {
         const FAnimSegment& Segment = Segments[Index];
         if (Segment.GetAnimReference() != Source || Segment.LoopingCount != 1
-            || !FMath::IsNearlyEqual(Segment.StartPos, Index == 0 ? 0.f : Split / Speed)
+            || !FMath::IsNearlyEqual(Segment.StartPos, Index == 0 ? 0.f : Split / (Speed * Rate))
             || !FMath::IsNearlyEqual(Segment.AnimStartTime, Index == 0 ? 0.f : Split)
             || !FMath::IsNearlyEqual(Segment.AnimEndTime, Index + 1 == Count ? End : Split)
             || !FMath::IsNearlyEqual(Segment.AnimPlayRate, Index == 0 ? Speed : EndSpeed)) return false;

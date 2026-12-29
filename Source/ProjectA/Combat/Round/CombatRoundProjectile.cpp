@@ -177,7 +177,9 @@ void ACombatRoundProjectile::InitializeProjectile(AUnitBase* Source, AUnitBase* 
         && SourceMesh->DoesSocketExist(Source->ProjectileVisualSocket);
     const FTransform LaunchTransform = bHasSocket ? SourceMesh->GetSocketTransform(Source->ProjectileVisualSocket) : Source->GetActorTransform();
     const FVector LaunchOffset = bHasSocket ? Source->ProjectileVisualSocketOffset : Source->ProjectileVisualFallbackOffset;
-    VisualSourcePosition = LaunchTransform.TransformPosition(LaunchOffset);
+    // A skill can launch from its own socket so one unit fires different shots from different places.
+    // 한 유닛이 스킬마다 다른 위치에서 발사할 수 있도록 스킬에 지정한 소켓을 우선합니다.
+    VisualSourcePosition = CombatSkillPresentation::CastOrigin(Source, Definition, LaunchTransform.TransformPosition(LaunchOffset));
     if (VisualSourcePosition.ContainsNaN()) VisualSourcePosition = Source->GetActorLocation();
     CollisionLaunchPosition = GetActorLocation();
     if (bTerminalBranch || bReturning

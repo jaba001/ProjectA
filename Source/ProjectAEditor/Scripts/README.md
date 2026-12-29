@@ -113,6 +113,7 @@ $skillTestSlot = 'ProjectA_Automation_SkillLoadout_' + [Guid]::NewGuid().ToStrin
 - Infinity Blade와 Paragon의 전투 동작은 Git에서 복원한다. 누락된 동작을 다시 만들 때는 21번 실행 전에 [BakeAdversaryMotion.py](BakeAdversaryMotion.py) 또는 [BakeParagonMonsterMotion.py](BakeParagonMonsterMotion.py)를 실행한다. 두 도구는 기존 결과를 검증하고 없는 동작만 생성한다.
 - 같은 골격의 스킨 변형은 `share_animation`에 본체 ID를 적어 본체의 동작을 공유한다. `share_magic`에도 같은 ID를 적으면 특수기 명세와 몽타주를 공유한다. AI가 기본 공격과 짝지을 수 있게 스킬 에셋은 변형별 ID로 저장한다.
 - [MONSTER_REVIEW_MOTIONS.csv](../../../DataCatalogs/MONSTER_REVIEW_MOTIONS.csv)는 M/J로 볼 공격만 순서대로 담는다. 같은 동작을 쓰는 몬스터 ID는 `|`로 묶고 카메라 거리 0은 기본 구도를 쓴다.
+- 전투에 쓰지 않는 원본 팩 스킬은 본체 명세의 `extra_skills`에 적고 `-MonsterExtraOnly`로 만든다. 21번이 [MONSTER_REVIEW_SKILLS.csv](../../../DataCatalogs/MONSTER_REVIEW_SKILLS.csv)를 명세에서 다시 쓰며, 스킨 변형은 본체 스킬을 함께 쓴다. 검수 레벨에서만 3번 칸부터 보인다. `radius`는 시전자 중심 범위, `vfx_offset`은 이펙트 위치다.
 - 합금 추격병과 리벳포 로봇의 무장 동작 7개는 [BakeRobotMonsterMotion.py](BakeRobotMonsterMotion.py)로 검증한다. 누락된 동작을 복원하려면 21번 실행 전에 `-RobotBakeMissing`을 지정한다.
 - 마법을 사용하는 몬스터는 [MonsterContentSpecs.json](MonsterContentSpecs.json)의 `magic`에 기본 공격과 다른 `sequence`, 발동 시각 `windup`, 소모량 `mp_cost`를 지정한다. 골격이 맞으면 원본을 직접 사용한다. 이식이 필요하면 `retarget_from`에 원본 경로, `retarget_range`에 초 단위 시작·끝·결과 길이를 기록한다. [BakeMonsterMagicMotion.py](BakeMonsterMagicMotion.py)는 설정 단계에서 누락된 시퀀스만 생성한다. `-MonsterVerifyOnly`를 쓰면 저장 없이 검증한다.
 - [MONSTER_STATS.csv](../../../DataCatalogs/MONSTER_STATS.csv)에서 스킬 경로는 `기본 공격|마법` 순서로 기록하고 `DA_SkillIcons`에도 각 마법을 연결한다. 신규 표는 비고 뒤에 힘·지능 열을 두며 최대 MP는 지능 × 10과 일치해야 한다. 기존 11열 표는 저장된 MP를 유지한다.

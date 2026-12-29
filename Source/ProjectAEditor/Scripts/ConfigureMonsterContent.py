@@ -23,10 +23,12 @@ ARGS = [token.strip('"') for token in unreal.SystemLibrary.get_command_line().sp
 VERIFY = "-MonsterVerifyOnly" in ARGS
 OVERWRITE = not VERIFY and "-MonsterOverwrite" in ARGS
 UPDATE_CATALOG = "-MonsterUpdateCatalog" in ARGS
+EXTRA_ONLY = "-MonsterExtraOnly" in ARGS
 OWNER_KEY = "ProjectA.MonsterContent"
 OWNER = "MonsterContent.v1"
 BASE_SKILL = ROOT + "/Blueprint/DataAsset/Skills/BPDA_DefaulatAttack"
 ENCOUNTER = ROOT + "/Blueprint/DataAsset/Encounters/DA_DefaultEncounter"
+REVIEW_SKILLS = Path(unreal.Paths.project_dir()).resolve() / "DataCatalogs/MONSTER_REVIEW_SKILLS.csv"
 LEGACY_ENEMY = ROOT + "/Blueprint/Unit/BP_EnemyUnit"
 REPORT = {"mode": "reload" if VERIFY else "author", "gameplay_test": "not run", "sources": SPEC["sources"], "units": [], "retargeted": []}
 
@@ -224,8 +226,17 @@ def apply_profile(spec, profile):
         if spec[field]:
             visual.set_editor_property("cascade", load(spec[field]))
             size = spec.get(field + "_scale", 1.0)
-            visual.set_editor_property("relative_transform", unreal.Transform(scale=unreal.Vector(size, size, size)))
+            offset = unreal.Vector(*spec.get(field + "_offset", [0, 0, 0]))
+            visual.set_editor_property("relative_transform", unreal.Transform(location=offset, scale=unreal.Vector(size, size, size)))
         profile.set_editor_property(field, visual)
+    if spec.get("radius"):
+        # A roar or shockwave surrounds the caster instead of extending forward.
+        # 포효와 충격파는 전방이 아니라 시전자 주위를 감쌉니다.
+        radius = spec["radius"]
+        profile.set_editor_property("effect_offset", unreal.Vector())
+        profile.set_editor_property("effect_travel", unreal.Vector())
+        profile.set_editor_property("effect_half_extent", unreal.Vector(radius, radius, 130))
+        profile.set_editor_property("effect_sphere", True)
 
 
 def animations_for(spec, mesh):
@@ -305,7 +316,7 @@ def animations_for(spec, mesh):
     return blueprint, montage
 
 
-def skill_for(spec, montage, base, magic=False):
+def skill_for(spec, montage, base, magic=False, key=None):
     # Resolve the template before overriding presentation so its GAS tags and projectile behaviour stay intact.
     # 원본의 GAS 태그와 투사체 동작이 유지되도록 템플릿을 해석한 다음 연출을 지정합니다.
     if spec.get("skill_template"):
@@ -330,9 +341,9 @@ def skill_for(spec, montage, base, magic=False):
     power = spec.get("power", reference.get_editor_property("power"))
     factory = unreal.DataAssetFactory()
     factory.set_editor_property("data_asset_class", unreal.SkillDefinitionDataAsset)
-    prefix = "DA_MonsterMagic_" if magic else "DA_Monster_"
-    asset, writable = obtain(ROOT + "/Blueprint/DataAsset/Skills/Monsters/" + prefix + spec["id"], unreal.SkillDefinitionDataAsset, factory)
-    skill_id = "Monster_" + spec["id"] + ("Magic" if magic else "Attack")
+    path = extra_path(spec["id"], key) if key else ROOT + "/Blueprint/DataAsset/Skills/Monsters/" + ("DA_MonsterMagic_" if magic else "DA_Monster_") + spec["id"]
+    asset, writable = obtain(path, unreal.SkillDefinitionDataAsset, factory)
+    skill_id = "Monster_" + spec["id"] + (key or ("Magic" if magic else "Attack"))
     if writable:
         profile = reference.copy()
         profile.set_editor_property("cast_montage", montage)
@@ -358,6 +369,7 @@ def skill_for(spec, montage, base, magic=False):
     for field in ["required_equipment", "target_only", "homing", "projectile_speed", "projectile_radius", "projectile_lifetime", "mp_cost", "ammo_cost", "cooldown_seconds",
                   "effect_class", "effect_tags", "source_tag_query", "target_tag_query", "source_required_tags", "source_blocked_tags", "target_required_tags", "target_blocked_tags",
                   "hit_range", "melee_radius", "target_rule", "kind", "approach", "melee_area", "move_speed", "use_weapon_trace", "use_melee_area_collision", "use_effect_collision",
+                  "effect_half_extent", "effect_offset", "effect_travel", "effect_hit_delay_seconds", "effect_duration", "effect_sphere",
                   "target_loss", "vfx", "impact_vfx", "cast_origin_socket", "cast_origin_offset", "aim_at_head", "projectile_mesh", "projectile_mesh_transform", "melee_strikes"]:
         require(normalized(profile.get_editor_property(field)) == normalized(reference.get_editor_property(field)), "Basic attack contract changed: " + field)
     require(asset.get_editor_property("ability_class") == base.get_editor_property("ability_class") and asset.get_editor_property("use_round_definition"), "GAS ability contract source changed")
@@ -365,8 +377,13 @@ def skill_for(spec, montage, base, magic=False):
     return asset
 
 
-def magic_for(spec, mesh, primary):
-    magic = dict(spec["magic"], id=spec["id"], name=spec["name"])
+def extra_path(owner, key):
+    return ROOT + "/Blueprint/DataAsset/Skills/Monsters/DA_MonsterSkill_" + owner + "_" + key
+
+
+def magic_for(spec, mesh, primary, extra=None):
+    key = extra["key"] if extra else None
+    magic = dict(extra or spec["magic"], id=spec["id"], name=spec["name"])
     require(magic.get("skill_template"), "주문 템플릿이 없습니다. " + spec["id"])
     if magic.get("retarget_from"):
         from BakeMonsterMagicMotion import bake
@@ -380,7 +397,8 @@ def magic_for(spec, mesh, primary):
         factory = unreal.AnimMontageFactory()
         factory.set_editor_property("target_skeleton", skeleton)
         factory.set_editor_property("source_animation", source)
-        montage, writable = obtain(spec["animation_output"] + "/AM_MonsterMagic_" + spec["id"], unreal.AnimMontage, factory)
+        name = "/AM_MonsterSkill_" + spec["id"] + "_" + key if key else "/AM_MonsterMagic_" + spec["id"]
+        montage, writable = obtain(spec["animation_output"] + name, unreal.AnimMontage, factory)
         if "motion_speed" in magic:
             sync_motion(magic, montage, source, writable)
         else:
@@ -402,7 +420,41 @@ def magic_for(spec, mesh, primary):
         raise RuntimeError("전용 주문 동작이 없습니다. " + spec["id"])
     require(montage != primary, "기본 공격과 동일한 시전 동작 " + spec["id"])
     require(0.0 < magic["windup"] < montage.get_play_length(), "시전 선딜을 확인하세요 " + spec["id"])
-    return skill_for(magic, montage, None, magic=True)
+    return skill_for(magic, montage, None, magic=True, key=key)
+
+
+def extras_for(spec, mesh):
+    # Original pack skills beyond the battle pair. Only the review level lists them, so the unit Blueprint stays as it is.
+    # 전투에 쓰는 두 스킬 외의 원본 팩 스킬입니다. 검수 레벨에서만 보여 주므로 유닛 Blueprint는 바꾸지 않습니다.
+    extras = spec.get("extra_skills", [])
+    if not extras:
+        return
+    keys = [extra["key"] for extra in extras]
+    require(len(keys) == len(set(keys)) and not {"Attack", "Magic"} & set(keys), "추가 스킬 키 중복 " + spec["id"])
+    require(not spec.get("share_animation"), "추가 스킬은 동작 소유자에 적습니다. " + spec["id"])
+    primary = load(spec["animation_output"] + "/AM_Monster_" + spec["id"])
+    component = unreal.get_default_object(load(spec["output"] + "/BP_Monster_" + spec["id"]).generated_class()).get_editor_property("mesh")
+    for extra in extras:
+        if extra.get("cast_origin"):
+            require(component.does_socket_exist(extra["cast_origin"]), "스킬 발사 본 누락 " + spec["id"] + " " + extra["key"])
+        skill = magic_for(spec, mesh, primary, extra)
+        REPORT.setdefault("extra_skills", []).append(skill.get_path_name())
+
+
+def sync_review_skills():
+    # Skin variants reuse the owner's skeleton, so they list the same skill assets.
+    # 스킨 변형은 본체와 골격이 같으므로 같은 스킬 에셋을 사용합니다.
+    rows = [["몬스터 ID", "스킬"]]
+    for spec in SPEC["units"]:
+        ids = [spec["id"]] + [unit["id"] for unit in SPEC["units"] if unit.get("share_animation") == spec["id"]]
+        for extra in spec.get("extra_skills", []):
+            path = extra_path(spec["id"], extra["key"])
+            rows.append(["|".join(ids), path + "." + path.rsplit("/", 1)[1]])
+    if not VERIFY:
+        with REVIEW_SKILLS.open("w", encoding="utf-8-sig", newline="") as stream:
+            csv.writer(stream, quoting=csv.QUOTE_ALL, lineterminator="\n").writerows(rows)
+    with REVIEW_SKILLS.open(encoding="utf-8-sig", newline="") as stream:
+        require(list(csv.reader(stream)) == rows, "검수 스킬 표가 명세와 다릅니다.")
 
 
 def unit_for(spec, mesh, animation, skill, physics):
@@ -562,14 +614,21 @@ def main():
     base = load(BASE_SKILL)
     require(HELPER.validate_monster_skill(base), "Basic source skill is invalid")
     units = [spec for spec in SPEC["units"] if selected is None or spec["id"] in selected]
+    if EXTRA_ONLY:
+        units = [spec for spec in units if spec.get("extra_skills")]
     for spec in sorted(units, key=lambda unit: 2 if unit.get("share_animation") else int(bool(unit.get("share_locomotion")))):
         unreal.log("MONSTER_AUTHORING " + spec["id"])
         mesh = load(spec["mesh"])
+        if EXTRA_ONLY:
+            extras_for(spec, mesh)
+            continue
         physics = physics_for(spec, mesh)
         require(unreal.WarriorAssetLibrary.validate_character_physics(mesh, physics), "래그돌 검증 실패 " + spec["id"])
         animation, montage = animations_for(spec, mesh)
         skill = skill_for(spec, montage, base)
         unit_for(spec, mesh, animation, skill, physics)
+        extras_for(spec, mesh)
+    sync_review_skills()
     if (UPDATE_CATALOG
             or (VERIFY and selected is None)):
         configure_encounter()

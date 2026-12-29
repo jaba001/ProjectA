@@ -5486,7 +5486,75 @@
       "animation_output": "/Game/User_JeHoon/Assets/ParagonSunWukong/Characters/Heroes/Wukong/Animations",
       "skill_name": "회전 봉격",
       "skill_description": "머리 위로 봉을 돌린 뒤 사선으로 내리칩니다.",
-      "portrait": {"zoom": 0.93, "center_x": 0.343, "center_y": 0.568}
+      "portrait": {"zoom": 0.93, "center_x": 0.343, "center_y": 0.568},
+      "extra_skills": [
+        {
+          "key": "Poke",
+          "skill_name": "여의봉 찌르기",
+          "skill_description": "여의봉을 길게 늘여 전방을 꿰뚫습니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+          "sequence": "/Game/ParagonSunWukong/Characters/Heroes/Wukong/Animations/RMB_Hit",
+          "windup": 0.1,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonSunWukong/FX/Particles/Wukong/Abilities/Poke/FX/P_Wukong_Poke_OffensiveGroundInteraction",
+          "vfx_offset": [
+            -350,
+            0,
+            -90
+          ],
+          "impact_vfx": "/Game/ParagonSunWukong/FX/Particles/Wukong/Abilities/Poke/FX/P_Wukong_Poke_Impact_Empowered"
+        },
+        {
+          "key": "CloudPush",
+          "skill_name": "구름 장풍",
+          "skill_description": "구름을 밀어내 전방의 적을 날립니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+          "sequence": "/Game/ParagonSunWukong/Characters/Heroes/Wukong/Animations/RMB_Push",
+          "windup": 0.67,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonSunWukong/FX/Particles/Wukong/Abilities/DoubleJump/FX/p_CloudBurst",
+          "vfx_scale": 2,
+          "vfx_offset": [
+            -200,
+            0,
+            -40
+          ]
+        },
+        {
+          "key": "CloudSlam",
+          "skill_name": "근두운 강하",
+          "skill_description": "공중제비 뒤 지면을 내리쳐 충격을 퍼뜨립니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_BlazeBlast",
+          "sequence": "/Game/ParagonSunWukong/Characters/Heroes/Wukong/Animations/Q_Flip_Fwd",
+          "windup": 0.8,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonSunWukong/FX/Particles/Wukong/Abilities/DoubleJump/FX/p_GroundSlam_Radius",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        },
+        {
+          "key": "Clone",
+          "skill_name": "분신 소환",
+          "skill_description": "대상 곁에 분신을 불러내 기습합니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_PoisonCarousel",
+          "sequence": "/Game/ParagonSunWukong/Characters/Heroes/Wukong/Animations/Cast",
+          "windup": 0.15,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonSunWukong/FX/Particles/Wukong/Abilities/Ultimate/FX/p_CloneSpawn",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        }
+      ]
     },
     {
       "id": "ReefBrute",
@@ -5520,7 +5588,57 @@
         "motion_speed": 1.18,
         "mp_cost": 1,
         "vfx": "/Game/ParagonRampage/FX/Particles/Abilities/Lunge/FX/P_Rampage_Lunge_ImpactNEW"
-      }
+      },
+      "extra_skills": [
+        {
+          "key": "RockToss",
+          "skill_name": "바위 던지기",
+          "skill_description": "거대한 바위를 들어 던집니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_RockSling",
+          "sequence": "/Game/ParagonRampage/Characters/Heroes/Rampage/Animations/Ability_RipNToss_Toss_Enraged",
+          "windup": 0.4,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "cast_origin": "RockAttachPoint",
+          "projectile_mesh": "/Game/ParagonRampage/Characters/Heroes/Rampage/Meshes/Rocks/SM_Rock_To_Hold",
+          "mesh_scale": 0.35,
+          "vfx": "/Game/ParagonRampage/FX/Particles/Abilities/RipNToss/FX/P_Rampage_Rock_Flying",
+          "impact_vfx": "/Game/ParagonRampage/FX/Particles/Abilities/RipNToss/FX/P_Rampage_Rock_HitCharacter"
+        },
+        {
+          "key": "Roar",
+          "skill_name": "산호초의 포효",
+          "skill_description": "포효하여 주변의 적을 뒤흔듭니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+          "sequence": "/Game/ParagonRampage/Characters/Heroes/Rampage/Animations/Ability_Energize",
+          "windup": 0.3,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "radius": 600,
+          "vfx": "/Game/ParagonRampage/FX/Particles/Abilities/Roar/FX/P_Rampage_Roar_Radius",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        },
+        {
+          "key": "Enrage",
+          "skill_name": "격노의 재생",
+          "skill_description": "격노하며 상처를 회복합니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/_LevelUpSpawn/DA_DrGame_LevelUpSpawn_LevelUp_Burst_Pivot",
+          "sequence": "/Game/ParagonRampage/Characters/Heroes/Rampage/Animations/Ability_Enrage_Start",
+          "windup": 0.3,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonRampage/FX/Particles/Abilities/Ultimate/FX/P_Enrage_Cast",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        }
+      ]
     },
     {
       "id": "TwinCrusher",
@@ -5561,7 +5679,58 @@
         "motion_speed": 1,
         "mp_cost": 1,
         "vfx": "/Game/ParagonGrux/FX/Particles/Abilities/RipplingSmash/FX/P_RipplingSmash_Aligned_Initial"
-      }
+      },
+      "extra_skills": [
+        {
+          "key": "Stampede",
+          "skill_name": "돌진",
+          "skill_description": "몸을 낮추고 앞으로 들이받습니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+          "sequence": "/Game/ParagonGrux/Characters/Heroes/Grux/Animations/Stampede",
+          "windup": 0.3,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonGrux/FX/Particles/Abilities/Stampede/FX/P_Stampede_Intro",
+          "vfx_offset": [
+            -350,
+            0,
+            -90
+          ]
+        },
+        {
+          "key": "HardKnocks",
+          "skill_name": "박치기 올려치기",
+          "skill_description": "들이받은 대상을 띄워 올립니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_BlazeBlast",
+          "sequence": "/Game/ParagonGrux/Characters/Heroes/Grux/Animations/Stampede_Knockup",
+          "windup": 0.22,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonGrux/FX/Particles/Abilities/HardKnocks/FX/P_Hardknocks_AOE",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        },
+        {
+          "key": "Roar",
+          "skill_name": "전장의 포효",
+          "skill_description": "포효로 주변의 적을 압도합니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+          "sequence": "/Game/ParagonGrux/Characters/Heroes/Grux/Animations/Ultimate_Roar",
+          "windup": 0.3,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "radius": 600,
+          "vfx": "/Game/ParagonGrux/FX/Particles/Abilities/Ultimate/FX/Rework/P_GruxUlt_GroundInteraction",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        }
+      ]
     },
     {
       "id": "AshGunner",
@@ -5607,7 +5776,48 @@
         "vfx": "/Game/ParagonRevenant/FX/Particles/Revenant/Abilities/Obliterate/FX/P_Revenant_Obliterate_Trail",
         "impact_vfx": "/Game/ParagonRevenant/FX/Particles/Revenant/Abilities/Obliterate/FX/P_Revenant_Obliterate_Hit",
         "projectile_socket": "gun_real_barrel"
-      }
+      },
+      "extra_skills": [
+        {
+          "key": "Mark",
+          "skill_name": "망령의 표식",
+          "skill_description": "저주가 담긴 구체를 날려 표식을 새깁니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_MagicLanceShuriken",
+          "sequence": "/Game/ParagonRevenant/Characters/Heroes/Revenant/Animations/E_Ability",
+          "windup": 0.18,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "cast_origin": "hand_r_ability_socket",
+          "vfx": "/Game/ParagonRevenant/FX/Particles/Revenant/Abilities/Mark/FX/P_Revenant_Mark_Ball",
+          "impact_vfx": "/Game/ParagonRevenant/FX/Particles/Revenant/Abilities/Mark/FX/P_Revenant_Mark_Hit"
+        },
+        {
+          "key": "Reckoning",
+          "skill_name": "최후의 심판",
+          "skill_description": "망령의 힘을 모은 탄환을 발사합니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_MagicLanceShuriken",
+          "sequence": "/Game/ParagonRevenant/Characters/Heroes/Revenant/Animations/R_Ability",
+          "windup": 0.19,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "cast_origin": "hand_r_ability_socket",
+          "vfx": "/Game/ParagonRevenant/FX/Particles/Revenant/Abilities/Ultimate/FX/P_Revenant_Ultimate_Trail",
+          "impact_vfx": "/Game/ParagonRevenant/FX/Particles/Revenant/Abilities/Ultimate/FX/P_Revenant_Ultimate_Hit"
+        },
+        {
+          "key": "LastShot",
+          "skill_name": "마지막 탄환",
+          "skill_description": "탄창에 남은 강력한 마지막 한 발을 쏩니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_FireBall",
+          "sequence": "/Game/ParagonRevenant/Characters/Heroes/Revenant/Animations/Fire_Fast_Var_B",
+          "windup": 0.1,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "cast_origin": "gun_real_barrel",
+          "vfx": "/Game/ParagonRevenant/FX/Particles/Revenant/Abilities/Primary/FX/P_Revenant_Primary_Trail_LastShot",
+          "impact_vfx": "/Game/ParagonRevenant/FX/Particles/Revenant/Abilities/Primary/FX/P_Revenant_Primary_HitCharacter"
+        }
+      ]
     },
     {
       "id": "IronBear",
@@ -5640,7 +5850,66 @@
         "motion_speed": 1.28,
         "mp_cost": 1,
         "vfx": "/Game/ParagonBoris/FX/Particles/Boris/Abilities/Swipe/FX/P_SwipeA"
-      }
+      },
+      "extra_skills": [
+        {
+          "key": "Ultimate",
+          "skill_name": "거대 충격",
+          "skill_description": "양팔로 지면을 내리쳐 폭발을 일으킵니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_BlazeBlast",
+          "sequence": "/Game/ParagonBoris/Characters/Heroes/Boris/Animations/Ultimate",
+          "windup": 0.9,
+          "motion_speed": 1.2,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonBoris/FX/Particles/Boris/Abilities/Ultimate/FX/P_ImpactBlast",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        },
+        {
+          "key": "Pull",
+          "skill_name": "견인 장치",
+          "skill_description": "견인 장치를 쏘아 대상을 붙잡습니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_ThunderBolt",
+          "sequence": "/Game/ParagonBoris/Characters/Heroes/Boris/Animations/Q_Tracker_Ability",
+          "windup": 0.767,
+          "motion_speed": 1.5,
+          "mp_cost": 1,
+          "cast_origin": "hand_l",
+          "vfx": "/Game/ParagonBoris/FX/Particles/Boris/Abilities/Pull/FX/Proto/P_Proto_Boris_Pull_Fire",
+          "impact_vfx": "/Game/ParagonBoris/FX/Particles/Boris/Abilities/Pull/FX/Proto/P_Proto_Boris_Pull_OutHit"
+        },
+        {
+          "key": "Inject",
+          "skill_name": "약물 주입",
+          "skill_description": "약물통을 주입하여 회복합니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/_LevelUpSpawn/DA_DrGame_LevelUpSpawn_LevelUp_Burst_Pivot",
+          "sequence": "/Game/ParagonBoris/Characters/Heroes/Boris/Animations/E_Inject_Ability",
+          "windup": 1.25,
+          "motion_speed": 1.6,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonBoris/FX/Particles/Boris/Abilities/Trail/FX/Proto/P_Proto_Radial_SmokeLoop",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        },
+        {
+          "key": "ShieldBurst",
+          "skill_name": "보호막 폭발",
+          "skill_description": "두른 보호막을 터뜨려 주변을 공격합니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+          "sequence": "/Game/ParagonBoris/Characters/Heroes/Boris/Animations/E_Forage_Ability",
+          "windup": 0.63,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "radius": 600,
+          "vfx": "/Game/ParagonBoris/FX/Particles/Boris/Abilities/Shield/FX/Proto/P_Proto_Boris_Shield_Explode"
+        }
+      ]
     },
     {
       "id": "EmberRider",
@@ -5679,7 +5948,71 @@
         "mp_cost": 1,
         "vfx": "/Game/ParagonIggyScorch/FX/Particles/IggyScorch/Abilities/Ultimate/FX/P_IggyScorch_Ultimate_FlameBreath",
         "cast_origin": "jaw"
-      }
+      },
+      "extra_skills": [
+        {
+          "key": "OilTrap",
+          "skill_name": "기름 함정",
+          "skill_description": "기름통을 던져 불길을 터뜨립니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_BlazeBlast",
+          "sequence": "/Game/ParagonIggyScorch/Characters/Heroes/IggyScorch/Animations/RMB_Ability",
+          "windup": 1.156,
+          "motion_speed": 1.6,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonIggyScorch/FX/Particles/IggyScorch/Abilities/OilTrap/FX/P_IggyScorch_OilTrap_Explosion",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        },
+        {
+          "key": "Turret",
+          "skill_name": "화염 분사",
+          "skill_description": "전방으로 화염을 길게 내뿜습니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_Line_Lava",
+          "sequence": "/Game/ParagonIggyScorch/Characters/Heroes/IggyScorch/Animations/E_Ability",
+          "windup": 0.592,
+          "motion_speed": 1.2,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonIggyScorch/FX/Particles/IggyScorch/Abilities/Turret/FX/P_IggyScorch_Turret_Flamethrower",
+          "vfx_offset": [
+            -300,
+            0,
+            20
+          ]
+        },
+        {
+          "key": "Molotov",
+          "skill_name": "화염병 투척",
+          "skill_description": "불붙은 병을 던집니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_FireBall",
+          "sequence": "/Game/ParagonIggyScorch/Characters/Heroes/IggyScorch/Animations/Q_Ability_Throw",
+          "windup": 0.6,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "cast_origin": "hand_r",
+          "vfx": "/Game/ParagonIggyScorch/FX/Particles/IggyScorch/Abilities/Primary/FX/P_IggyScorch_Molotov_Trail",
+          "impact_vfx": "/Game/ParagonIggyScorch/FX/Particles/IggyScorch/Abilities/Primary/FX/P_IggyScorch_Molotov_HitPlayer"
+        },
+        {
+          "key": "Shockwave",
+          "skill_name": "불길의 충격파",
+          "skill_description": "크게 웃으며 주변으로 불길을 퍼뜨립니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_Line_Lava",
+          "sequence": "/Game/ParagonIggyScorch/Characters/Heroes/IggyScorch/Animations/IggyScorch_Ultimate_Laugh",
+          "windup": 0.4,
+          "motion_speed": 1.5,
+          "mp_cost": 1,
+          "radius": 600,
+          "vfx": "/Game/ParagonIggyScorch/FX/Particles/IggyScorch/Abilities/Ultimate/FX/P_IggyScorch_Ultimate_Completion",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        }
+      ]
     },
     {
       "id": "SoulMaul",
@@ -5725,7 +6058,70 @@
         "exposure": 12.0
       },
       "generate_physics": true,
-      "ground_at_origin": true
+      "ground_at_origin": true,
+      "extra_skills": [
+        {
+          "key": "SoulSiphon",
+          "skill_name": "영혼 흡수",
+          "skill_description": "대상의 영혼을 뜯어냅니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_PoisonCarousel",
+          "sequence": "/Game/ParagonSevarog/Characters/Heroes/Sevarog/Animations/Soul_Siphon",
+          "windup": 0.95,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonSevarog/FX/Particles/Abilities/SoulSiphon/FX/P_SiphonImpact"
+        },
+        {
+          "key": "Subjugate",
+          "skill_name": "영혼 굴복",
+          "skill_description": "영혼의 폭발로 주변의 적을 굴복시킵니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+          "sequence": "/Game/ParagonSevarog/Characters/Heroes/Sevarog/Animations/Subjugation",
+          "windup": 0.954,
+          "motion_speed": 1.3,
+          "mp_cost": 1,
+          "radius": 600,
+          "vfx": "/Game/ParagonSevarog/FX/Particles/Abilities/Subjugate/FX/P_Sevarog_Subjugate_Blast",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        },
+        {
+          "key": "Dash",
+          "skill_name": "망령 질주",
+          "skill_description": "망령처럼 미끄러지며 앞을 휩씁니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+          "sequence": "/Game/ParagonSevarog/Characters/Heroes/Sevarog/Animations/Speedburst",
+          "windup": 0.3,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonSevarog/FX/Particles/Abilities/Relentless/FX/P_Sevarog_Relentless_Dustkick",
+          "vfx_scale": 2,
+          "vfx_offset": [
+            -350,
+            0,
+            -90
+          ]
+        },
+        {
+          "key": "Ultimate",
+          "skill_name": "단죄의 철퇴",
+          "skill_description": "거대한 철퇴를 휘둘러 넓은 궤적을 남깁니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+          "sequence": "/Game/ParagonSevarog/Characters/Heroes/Sevarog/Animations/Ultimate_Swing_120fps",
+          "windup": 0.8,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonSevarog/FX/Particles/Abilities/Ultimate/FX/P_UltActivate",
+          "vfx_offset": [
+            -150,
+            0,
+            -90
+          ]
+        }
+      ]
     },
     {
       "id": "AbyssStalker",
@@ -5943,7 +6339,73 @@
         "motion_speed": 1.32,
         "mp_cost": 1,
         "vfx": "/Game/ParagonCrunch/FX/Particles/Abilities/Uppercut/FX/P_Crunch_Uppercut_Impact"
-      }
+      },
+      "extra_skills": [
+        {
+          "key": "Cross",
+          "skill_name": "돌진 크로스",
+          "skill_description": "파고들며 곧은 주먹을 꽂습니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+          "sequence": "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Ability_DashingCross",
+          "windup": 0.36,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonCrunch/FX/Particles/Abilities/Cross/FX/P_Crunch_Cross_Impact",
+          "vfx_offset": [
+            -200,
+            0,
+            20
+          ]
+        },
+        {
+          "key": "Hook",
+          "skill_name": "강철 훅",
+          "skill_description": "무거운 훅으로 옆을 후려칩니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+          "sequence": "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Ability_Hook",
+          "windup": 0.5,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonCrunch/FX/Particles/Abilities/Hook/FX/P_Crunch_Hook_Impact",
+          "vfx_offset": [
+            -200,
+            0,
+            20
+          ]
+        },
+        {
+          "key": "GutPunch",
+          "skill_name": "복부 강타",
+          "skill_description": "몸통 깊숙이 주먹을 찔러 넣습니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+          "sequence": "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Ability_GutPunch",
+          "windup": 0.36,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonCrunch/FX/Particles/Abilities/Uppercut/FX/P_Crunch_GutPunch_Impact",
+          "vfx_offset": [
+            -200,
+            0,
+            0
+          ]
+        },
+        {
+          "key": "EmpoweredHook",
+          "skill_name": "과충전 훅",
+          "skill_description": "과충전한 주먹으로 크게 휘두릅니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+          "sequence": "/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/Ability_Hook_Empowered",
+          "windup": 0.5,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonCrunch/FX/Particles/Abilities/Hook/FX/P_Crunch_Hook_Enemy_Impact",
+          "vfx_offset": [
+            -200,
+            0,
+            20
+          ]
+        }
+      ]
     },
     {
       "id": "DroneGunner",
@@ -5991,7 +6453,57 @@
         "impact_vfx": "/Game/ParagonGRIMexe/FX/Particles/Abilities/Ultimate/FX/P_GRIM_Ultimate_HitCharacter",
         "projectile_socket": "Muzzle_01",
         "flight_scale": 2.4
-      }
+      },
+      "extra_skills": [
+        {
+          "key": "BFG",
+          "skill_name": "대형 에너지포",
+          "skill_description": "거대한 에너지 구체를 발사합니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_ThunderBolt",
+          "sequence": "/Game/ParagonGRIMexe/Characters/Heroes/GRIM/Animations/Ability_SapZap_Fire",
+          "windup": 0.1,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "cast_origin": "Muzzle_01",
+          "vfx": "/Game/ParagonGRIMexe/FX/Particles/Abilities/BFG/FX/P_GRIM_BFG_Projectile_New",
+          "impact_vfx": "/Game/ParagonGRIMexe/FX/Particles/Abilities/BFG/FX/P_GRIM_BFG_HitCharacter"
+        },
+        {
+          "key": "EnergyShield",
+          "skill_name": "에너지 방패",
+          "skill_description": "에너지 방패를 펼칩니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_Guardian",
+          "sequence": "/Game/ParagonGRIMexe/Characters/Heroes/GRIM/Animations/Cast",
+          "windup": 0.12,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonGRIMexe/FX/Particles/Abilities/EnergyShield/FX/p_GRIM_EnergyShield_Resizable"
+        },
+        {
+          "key": "Overload",
+          "skill_name": "에너지 과부하",
+          "skill_description": "과부하된 에너지를 대상 위치에서 터뜨립니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_LightningHoop",
+          "sequence": "/Game/ParagonGRIMexe/Characters/Heroes/GRIM/Animations/Ability_Q_Deploy_Fire",
+          "windup": 0.2,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonGRIMexe/FX/Particles/Abilities/Passive/FX/P_GRIM_Passive_Explosion_Energy"
+        },
+        {
+          "key": "SlowOnHit",
+          "skill_name": "감속 충전",
+          "skill_description": "감속 에너지를 무기와 몸에 두릅니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_Guardian",
+          "sequence": "/Game/ParagonGRIMexe/Characters/Heroes/GRIM/Animations/Primary_Fire_Slow_A",
+          "windup": 0.2,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "cast_origin": "Muzzle_01",
+          "vfx": "/Game/ParagonGRIMexe/FX/Particles/Abilities/SlowOnHit/FX/P_GRIM_SlowOnHit_Activation",
+          "vfx_scale": 2
+        }
+      ]
     },
     {
       "id": "CannonPilot",
@@ -6030,7 +6542,69 @@
         "vfx": "/Game/ParagonHowitzer/FX/Particles/Abilities/LRM/FX/V2/P_H_LRM_BulletTrailV2",
         "impact_vfx": "/Game/ParagonHowitzer/FX/Particles/Abilities/LRM/FX/V2/P_H_LRM_HitCharacterV2",
         "projectile_socket": "Muzzle_01"
-      }
+      },
+      "extra_skills": [
+        {
+          "key": "MissileSwarm",
+          "skill_name": "미사일 세례",
+          "skill_description": "소형 미사일을 발사합니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_FireBall",
+          "sequence": "/Game/ParagonHowitzer/Characters/Heroes/Howitzer/Animations/Missile_Swarm_Fire",
+          "windup": 0.2,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "cast_origin": "FX_rocketMuzzle_L",
+          "projectile_mesh": "/Game/ParagonHowitzer/FX/Meshes/MicroRocket/SM_Howitzer_MicroRocket",
+          "mesh_scale": 1,
+          "vfx": "/Game/ParagonHowitzer/FX/Particles/Abilities/MissileSwarm/FX/P_HB_MissileSwarm_ProjTrail",
+          "impact_vfx": "/Game/ParagonHowitzer/FX/Particles/Abilities/MissileSwarm/FX/P_HB_MissileSwarm_HitCharacter"
+        },
+        {
+          "key": "SlowGrenade",
+          "skill_name": "감속 유탄",
+          "skill_description": "움직임을 묶는 유탄을 던집니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/ProjectileHitVFX/DA_DrGame_ProjectileHitVFX_ThunderBolt",
+          "sequence": "/Game/ParagonHowitzer/Characters/Heroes/Howitzer/Animations/Cast",
+          "windup": 0.12,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "cast_origin": "hand_r",
+          "vfx": "/Game/ParagonHowitzer/FX/Particles/Abilities/SlowGrenade/FX/V2/P_HB_SlowGrenade_Bomblet",
+          "impact_vfx": "/Game/ParagonHowitzer/FX/Particles/Abilities/SlowGrenade/FX/V2/P_HB_SlowGrenade_ExplosionV2"
+        },
+        {
+          "key": "DetCharge",
+          "skill_name": "폭발 장치",
+          "skill_description": "대상 위치의 폭발 장치를 터뜨립니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_BlazeBlast",
+          "sequence": "/Game/ParagonHowitzer/Characters/Heroes/Howitzer/Animations/Missile_Swarm_Start",
+          "windup": 0.53,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonHowitzer/FX/Particles/Abilities/DetCharge/FX/P_Howitzer_DetCharge_Explosion",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        },
+        {
+          "key": "Ultimate",
+          "skill_name": "포격 강습",
+          "skill_description": "뛰어올라 대형 포탄을 떨어뜨립니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_BlazeBlast",
+          "sequence": "/Game/ParagonHowitzer/Characters/Heroes/Howitzer/Animations/LRM_Jump_Fire",
+          "windup": 1.782,
+          "motion_speed": 2.2,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonHowitzer/FX/Particles/Abilities/Ultimate/FX/P_HB_GrenadeStorm_Shower_NukeLanding_Update",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        }
+      ]
     },
     {
       "id": "ChainWarden",
@@ -6067,7 +6641,59 @@
         "motion_speed": 1,
         "mp_cost": 1,
         "vfx": "/Game/ParagonRiktor/FX/Particles/Abilities/ShockingPunch/FX/P_Chains_ShockPunch_Impact_Burst"
-      }
+      },
+      "extra_skills": [
+        {
+          "key": "Hook",
+          "skill_name": "사슬 갈고리",
+          "skill_description": "사슬 갈고리를 던져 전방을 할큅니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+          "sequence": "/Game/ParagonRiktor/Characters/Heroes/Riktor/Animations/Ability_Hook_Cast",
+          "windup": 0.15,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonRiktor/FX/Particles/Abilities/Hook/FX/P_Chains_Hook_HitWorld",
+          "vfx_offset": [
+            100,
+            0,
+            0
+          ]
+        },
+        {
+          "key": "Lockdown",
+          "skill_name": "감전 구속",
+          "skill_description": "지면에 전류를 흘려 주변을 구속합니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+          "sequence": "/Game/ParagonRiktor/Characters/Heroes/Riktor/Animations/Ability_Lockdown",
+          "windup": 0.5,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "radius": 600,
+          "vfx": "/Game/ParagonRiktor/FX/Particles/Abilities/ShockingGround/FX/P_Chains_ShockingGround_ElectricFeet",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        },
+        {
+          "key": "Ultimate",
+          "skill_name": "사슬 폭풍",
+          "skill_description": "사슬을 사방으로 터뜨립니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+          "sequence": "/Game/ParagonRiktor/Characters/Heroes/Riktor/Animations/Ability_Ultimate",
+          "windup": 0.458,
+          "motion_speed": 1.2,
+          "mp_cost": 1,
+          "radius": 600,
+          "vfx": "/Game/ParagonRiktor/FX/Particles/Abilities/Ultimate/FX/P_Chains_Ult_Burst",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        }
+      ]
     },
     {
       "id": "AlloyHunter",
@@ -7915,7 +8541,75 @@
         "vfx": "/Game/ParagonNarbash/FX/Particles/Abilities/Throw/FX/P_Narbash_ThrowTrail",
         "impact_vfx": "/Game/ParagonNarbash/FX/Particles/Abilities/Throw/FX/P_Narbash_Throw_HitCharacter",
         "projectile_socket": "weapon_head_r"
-      }
+      },
+      "extra_skills": [
+        {
+          "key": "Dash",
+          "skill_name": "진군의 북소리",
+          "skill_description": "북소리로 기세를 올려 몸을 지킵니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_Guardian",
+          "sequence": "/Game/ParagonNarbash/Characters/Heroes/Narbash/Animations/Q_Ability_InPlace",
+          "windup": 0.26,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonNarbash/FX/Particles/Abilities/Dash/FX/P_Narbash_Dash_GroundCast",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        },
+        {
+          "key": "Heal",
+          "skill_name": "치유의 북소리",
+          "skill_description": "치유의 장단으로 상처를 회복합니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/_LevelUpSpawn/DA_DrGame_LevelUpSpawn_LevelUp_Burst_Pivot",
+          "sequence": "/Game/ParagonNarbash/Characters/Heroes/Narbash/Animations/E_ability_repeat",
+          "windup": 0.5,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonNarbash/FX/Particles/Abilities/Ultimate/FX/P_Narbash_Ultimate_Looping",
+          "vfx_scale": 0.5,
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        },
+        {
+          "key": "Seismic",
+          "skill_name": "지진 강타",
+          "skill_description": "지면을 울리는 일격을 가합니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_BlazeBlast",
+          "sequence": "/Game/ParagonNarbash/Characters/Heroes/Narbash/Animations/In_Air_Melee",
+          "windup": 0.26,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonNarbash/FX/Particles/Abilities/Shield/FX/P_Narbash_SeismicImpact",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        },
+        {
+          "key": "Ultimate",
+          "skill_name": "마지막 장단",
+          "skill_description": "마지막 장단으로 주변을 날려 버립니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+          "sequence": "/Game/ParagonNarbash/Characters/Heroes/Narbash/Animations/R_Ability_End",
+          "windup": 0.5,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "radius": 600,
+          "vfx": "/Game/ParagonNarbash/FX/Particles/Abilities/Ultimate/FX/P_Narbash_Ultimate_End",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        }
+      ]
     },
     {
       "id": "WarDrummerPumpkin",
@@ -8042,7 +8736,75 @@
         "motion_speed": 1.34,
         "mp_cost": 1,
         "vfx": "/Game/ParagonKhaimera/FX/ParticleSystems/Abilities/Ultimate/FX/P_Khaimera_Ult_Blast"
-      }
+      },
+      "extra_skills": [
+        {
+          "key": "Leap",
+          "skill_name": "야수의 도약",
+          "skill_description": "뛰어올라 대상이 있는 지면을 내리찍습니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_BlazeBlast",
+          "sequence": "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/RMB_60fps",
+          "windup": 0.8,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonKhaimera/FX/ParticleSystems/Abilities/Leap/FX/P_Khaimera_Leap_AOE_Burst",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        },
+        {
+          "key": "AxeThrow",
+          "skill_name": "도끼 던지기",
+          "skill_description": "도끼를 휘둘러 전방을 가릅니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+          "sequence": "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/E_Ability_Throw",
+          "windup": 0.41,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonKhaimera/FX/ParticleSystems/Abilities/Ultimate/FX/P_Ult_Impact_DMG",
+          "vfx_offset": [
+            -150,
+            0,
+            20
+          ]
+        },
+        {
+          "key": "BeastRoar",
+          "skill_name": "야수의 포효",
+          "skill_description": "야수의 힘을 깨워 주변을 위협합니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+          "sequence": "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/R_Ability_Intro",
+          "windup": 0.29,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "radius": 600,
+          "vfx": "/Game/ParagonKhaimera/FX/ParticleSystems/Abilities/Ultimate/FX/P_Khaimera_Ult_Blast",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        },
+        {
+          "key": "Sustain",
+          "skill_name": "전사의 생명력",
+          "skill_description": "전사의 투지로 상처를 회복합니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/_LevelUpSpawn/DA_DrGame_LevelUpSpawn_LevelUp_Burst_Pivot",
+          "sequence": "/Game/ParagonKhaimera/Characters/Heroes/Khaimera/Animations/Cast",
+          "windup": 0.12,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonKhaimera/FX/ParticleSystems/Abilities/WarriorSustain/FX/P_Passive_Activate",
+          "vfx_scale": 2,
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        }
+      ]
     },
     {
       "id": "PeltHunterHalloween",
@@ -8281,7 +9043,59 @@
         "motion_speed": 1,
         "mp_cost": 1,
         "vfx": "/Game/ParagonGreystone/FX/Particles/Greystone/Abilities/ClearAPath/FX/P_Greystone_ClearAPath_Swipe"
-      }
+      },
+      "extra_skills": [
+        {
+          "key": "Leap",
+          "skill_name": "신성한 도약",
+          "skill_description": "뛰어올라 검으로 지면을 내리칩니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_BlazeBlast",
+          "sequence": "/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Ability_R",
+          "windup": 0.909,
+          "motion_speed": 1.1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonGreystone/FX/Particles/Greystone/Abilities/LeapAOE/FX/P_Greystone_LeapAOE_GroundSmash",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        },
+        {
+          "key": "Deflect",
+          "skill_name": "공격 흘리기",
+          "skill_description": "방패를 세워 공격을 흘립니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_Guardian",
+          "sequence": "/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Deflect_InPlace",
+          "windup": 0.15,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonGreystone/FX/Particles/Greystone/Abilities/Deflect/FX/P_Greystone_Deflect_Looping",
+          "vfx_scale": 2,
+          "vfx_offset": [
+            60,
+            0,
+            20
+          ]
+        },
+        {
+          "key": "Ultimate",
+          "skill_name": "부활의 일격",
+          "skill_description": "부활하듯 일어서며 주변에 빛을 터뜨립니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+          "sequence": "/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Ultimate_Part2",
+          "windup": 0.45,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "radius": 600,
+          "vfx": "/Game/ParagonGreystone/FX/Particles/Greystone/Abilities/Ultimate/FX/P_Greystone_HToKill_Impact",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        }
+      ]
     },
     {
       "id": "SwordShielderDragon",
@@ -8449,7 +9263,74 @@
         "motion_speed": 1,
         "mp_cost": 1,
         "vfx": "/Game/ParagonSteel/FX/Particles/Steel/Abilities/Bash/FX/P_ShieldBashImpact"
-      }
+      },
+      "extra_skills": [
+        {
+          "key": "ShieldDive",
+          "skill_name": "방패 강하",
+          "skill_description": "방패를 앞세워 내리꽂습니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_BlazeBlast",
+          "sequence": "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Ability_ShieldDive",
+          "windup": 0.9,
+          "motion_speed": 1,
+          "blend_out": 0.05,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonSteel/FX/Particles/Steel/Abilities/Ultimate/FX/P_Steel_Ultimate_Impact",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        },
+        {
+          "key": "ShieldWall",
+          "skill_name": "방패 장벽",
+          "skill_description": "방패를 펼쳐 몸을 보호합니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_Guardian",
+          "sequence": "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Ability_Shield_Deploy",
+          "windup": 0.3,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonSteel/FX/Particles/Steel/Abilities/ShieldBlock/FX/P_Shieldwall_Activation",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        },
+        {
+          "key": "Armor",
+          "skill_name": "강철 장갑",
+          "skill_description": "장갑을 덧씌워 몸을 보호합니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_Guardian",
+          "sequence": "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Cast",
+          "windup": 0.12,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonSteel/FX/Particles/Steel/Abilities/AbilityArmor/FX/P_Steel_AbilityArmor_Spawn",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        },
+        {
+          "key": "ShieldThrow",
+          "skill_name": "태양 방패 강타",
+          "skill_description": "방패를 내질러 강한 빛을 뿜습니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+          "sequence": "/Game/ParagonSteel/Characters/Heroes/Steel/Animations/Steel_Ability_Shield_Throw",
+          "windup": 0.33,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonSteel/FX/Particles/Steel/Abilities/Bash/FX/P_ShieldSolarBash",
+          "vfx_offset": [
+            -100,
+            0,
+            0
+          ]
+        }
+      ]
     },
     {
       "id": "IronTacklerAegis",
@@ -8650,7 +9531,65 @@
         "motion_speed": 1.2,
         "mp_cost": 1,
         "vfx": "/Game/ParagonFengMao/FX/Particles/Abilities/Ultimate/FX/P_FengMao_Ult_Impact_01"
-      }
+      },
+      "extra_skills": [
+        {
+          "key": "Dash",
+          "skill_name": "섬광 돌진",
+          "skill_description": "순식간에 파고들며 벱니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+          "sequence": "/Game/ParagonFengMao/Characters/Heroes/FengMao/Animations/Dash_Attack",
+          "windup": 0.25,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonFengMao/FX/Particles/Abilities/Dash/FX/P_FengMao_TeleportEnd",
+          "vfx_offset": [
+            -150,
+            0,
+            -90
+          ]
+        },
+        {
+          "key": "Slow",
+          "skill_name": "굴복의 일격",
+          "skill_description": "기운을 모아 주변을 짓누릅니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+          "sequence": "/Game/ParagonFengMao/Characters/Heroes/FengMao/Animations/SlowAbility",
+          "windup": 0.6,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "radius": 600,
+          "vfx": "/Game/ParagonFengMao/FX/Particles/Abilities/Ultimate/FX/P_FengMao_Ult_Impact_02",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        },
+        {
+          "key": "LeapSlash",
+          "skill_name": "집요한 분노",
+          "skill_description": "창날을 휘둘러 대상을 베어 냅니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_BlazeBlast",
+          "sequence": "/Game/ParagonFengMao/Characters/Heroes/FengMao/Animations/Melee_C",
+          "windup": 0.39,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonFengMao/FX/Particles/Abilities/Ultimate/FX/P_FengMao_TenaciousFury_Impact",
+          "vfx_scale": 0.6
+        },
+        {
+          "key": "Shield",
+          "skill_name": "수호 진기",
+          "skill_description": "진기를 둘러 몸을 보호합니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_Guardian",
+          "sequence": "/Game/ParagonFengMao/Characters/Heroes/FengMao/Animations/Shield_v2",
+          "windup": 0.19,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonFengMao/FX/Particles/Abilities/SlowShield/FX/PS_SlowShield"
+        }
+      ]
     },
     {
       "id": "GlaiveMonkFire",
@@ -8810,7 +9749,59 @@
         "vfx": "/Game/ParagonTerra/FX/Particles/Terra/Abilities/DoubleSweep/FX/P_Terra_DoubleSweep_Impact",
         "motion_split": 1.46,
         "motion_end_speed": 2.2
-      }
+      },
+      "extra_skills": [
+        {
+          "key": "Balance",
+          "skill_name": "대지의 균형",
+          "skill_description": "무기로 지면을 울려 충격파를 퍼뜨립니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+          "sequence": "/Game/ParagonTerra/Characters/Heroes/Terra/Animations/E_ability",
+          "windup": 0.52,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "radius": 600,
+          "vfx": "/Game/ParagonTerra/FX/Particles/Terra/Abilities/Balance/FX/P_Terra_Boom_Shockwave",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        },
+        {
+          "key": "ShieldBash",
+          "skill_name": "방패 밀치기",
+          "skill_description": "방패로 전방을 밀칩니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__GroundAttackVFX/DA_DrGame_GroundAttackVFX_StoneRush",
+          "sequence": "/Game/ParagonTerra/Characters/Heroes/Terra/Animations/RMB_melee",
+          "windup": 0.36,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonTerra/FX/Particles/Terra/Abilities/Primary/FX/P_Terra_Primary_Impact",
+          "vfx_scale": 2,
+          "vfx_offset": [
+            -200,
+            0,
+            20
+          ]
+        },
+        {
+          "key": "Ultimate",
+          "skill_name": "대지의 갑옷",
+          "skill_description": "대지의 힘을 몸에 두릅니다.",
+          "skill_template": "/Game/User_JeHoon/Blueprint/DataAsset/Skills/DrGame/__AoeVFX/DA_DrGame_AoeVFX_AOE_Guardian",
+          "sequence": "/Game/ParagonTerra/Characters/Heroes/Terra/Animations/R_Intro",
+          "windup": 0.44,
+          "motion_speed": 1,
+          "mp_cost": 1,
+          "vfx": "/Game/ParagonTerra/FX/Particles/Terra/Abilities/Ultimate/FX/P_Terra_Ultimate_Activate_Dust",
+          "vfx_offset": [
+            0,
+            0,
+            -90
+          ]
+        }
+      ]
     },
     {
       "id": "BulwarkAxeGryphon",
