@@ -1,6 +1,7 @@
 #include "UI/Gameplay/TownChoiceWidget.h"
 
 #include "Components/Button.h"
+#include "Components/CanvasPanelSlot.h"
 #include "Components/HorizontalBox.h"
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
@@ -34,8 +35,10 @@ void UTownChoiceCard::Show(const FRunTownChoiceView& Choice, bool bCoop, bool bC
     Button_ChooseTown->SetIsEnabled(bCanChoose && TownTag.IsValid());
 
     const FSoftObjectPath Path = Choice.Preview.ToSoftObjectPath();
-    if (Path == RequestedPreview && !bNewTown) return;
+    if (Path == RequestedPreview && !bNewTown
+        && PreviewFocusX == Choice.PreviewFocusX) return;
     RequestedPreview = Path;
+    PreviewFocusX = Choice.PreviewFocusX;
     TownPreview->SetVisibility(ESlateVisibility::Hidden);
     TownPreview->SetBrushFromTexture(nullptr);
     PreviewNote->SetVisibility(ESlateVisibility::HitTestInvisible);
@@ -58,6 +61,13 @@ void UTownChoiceCard::PreviewReady(FSoftObjectPath Path)
     }
     PreviewNote->SetVisibility(ESlateVisibility::Collapsed);
     TownPreview->SetBrushFromTexture(Texture, true);
+    // The scale box clips the original image. Limit the shift to the overflow on either side.
+    // 스케일 박스가 원본 그림을 자르므로 양옆으로 넘치는 범위 안에서만 중심을 옮깁니다.
+    const UCanvasPanelSlot* Frame = Cast<UCanvasPanelSlot>(TownPreview->GetParent()->Slot);
+    const FVector2D Size = Frame ? Frame->GetSize() : FVector2D::ZeroVector;
+    const FVector2D Image = TownPreview->GetBrush().GetImageSize();
+    const double Overflow = Size.Y > 0.0 ? FMath::Max(0.0, Image.X - Image.Y * Size.X / Size.Y) * 0.5 : 0.0;
+    TownPreview->SetRenderTranslation(FVector2D(FMath::Clamp((0.5 - PreviewFocusX) * Image.X, -Overflow, Overflow), 0.0));
     TownPreview->SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 

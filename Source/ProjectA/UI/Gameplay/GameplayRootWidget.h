@@ -55,6 +55,9 @@ protected:
     UPROPERTY(meta = (BindWidgetOptional))
     TObjectPtr<UCommonActivatableWidgetStack> ModalLayer;
 
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UCommonActivatableWidgetStack> TownChoiceLayer;
+
 private:
     void RegisterGameplayShortcuts();
     void ToggleSettings();

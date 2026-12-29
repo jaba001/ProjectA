@@ -87,7 +87,8 @@ void UGameplayRootWidget::HandleUtilityWidgetChanged(UCommonActivatableWidget* A
         if (AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>()) Controller->SetFocusedTownBuilding(nullptr);
     }
     UtilityLayer->SetVisibility(bOpen ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
-    for (UWidget* Layer : { static_cast<UWidget*>(RunLayer.Get()), static_cast<UWidget*>(CombatLayer.Get()), static_cast<UWidget*>(ModalLayer.Get()), static_cast<UWidget*>(DevelopmentLayer.Get()), static_cast<UWidget*>(DevelopmentBar.Get()), static_cast<UWidget*>(CheckpointNotice.Get()) })
+    UWidget* Layers[] = { RunLayer.Get(), CombatLayer.Get(), ModalLayer.Get(), TownChoiceLayer.Get(), DevelopmentLayer.Get(), DevelopmentBar.Get(), CheckpointNotice.Get() };
+    for (UWidget* Layer : Layers)
     {
         if (Layer) Layer->SetIsEnabled(!bOpen);
     }
@@ -129,6 +130,7 @@ void UGameplayRootWidget::RefreshGold()
     const bool bVisible = Member && !bFlowTransition
         && !(UtilityLayer && UtilityLayer->GetActiveWidget())
         && !(ResultWidget && CurrentView.Rating.bSettled)
+        && CurrentView.TownChoices.IsEmpty()
         && !CurrentView.bSnapshotPreview
         && CurrentView.Phase != ERunPhase::None && !(DevelopmentWidget && DevelopmentWidget->IsActivated());
     GoldPanel->SetVisibility(bVisible ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
@@ -281,7 +283,8 @@ void UGameplayRootWidget::NativeOnInitialized()
         ModalLayer = WidgetTree->ConstructWidget<UCommonActivatableWidgetStack>(UCommonActivatableWidgetStack::StaticClass(), TEXT("ModalLayer"));
         // Layers are collapsed between phases, which pauses the default fade; instant swaps keep the previous screen from reappearing when a layer is shown again.
         // 레이어는 단계 사이에 접혀 기본 페이드가 멈추므로, 즉시 교체해 레이어가 다시 보일 때 이전 화면이 나타나지 않게 합니다.
-        for (UCommonActivatableWidgetStack* Layer : { RunLayer.Get(), CombatLayer.Get(), ModalLayer.Get() }) Layer->SetTransitionDuration(0.f);
+        RunLayer->SetTransitionDuration(0.f);
+        CombatLayer->SetTransitionDuration(0.f);
 
         for (UCommonActivatableWidgetStack* Layer : { RunLayer.Get(), CombatLayer.Get(), ModalLayer.Get() })
         {
@@ -290,6 +293,10 @@ void UGameplayRootWidget::NativeOnInitialized()
             LayerSlot->SetVerticalAlignment(VAlign_Fill);
         }
     }
+
+    ModalLayer->SetTransitionDuration(0.f);
+    if (TownChoiceLayer) TownChoiceLayer->SetTransitionDuration(0.f);
+    else UE_LOG(LogProjectA, Warning, TEXT("WBP_GameplayRootWidget에 TownChoiceLayer가 없어 결과창 레이어에 마을 선택을 표시합니다."));
 
     UWidget* ExistingRoot = WidgetTree->RootWidget;
     ExistingRoot->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
@@ -406,6 +413,9 @@ void UGameplayRootWidget::HandleRetryCheckpoint()
 
 void UGameplayRootWidget::RefreshFlowView(const FGameplayViewState& View, bool bAllowRunCommands, bool bCanRetryCheckpoint, bool bWorldPresentation, bool bPresentationTransition)
 {
+    // A vote can start or finish without leaving the result phase.
+    // 결과 단계가 유지되는 동안에도 마을 투표가 시작되거나 끝날 수 있습니다.
+    const bool bChoiceChanged = CurrentView.TownChoices.IsEmpty() != View.TownChoices.IsEmpty();
     CurrentView = View;
     bFlowTransition = bPresentationTransition || View.Phase == ERunPhase::Preparing;
     const ERunPhase Phase = View.Phase == ERunPhase::Combat && bPresentationTransition ? ERunPhase::Preparing : View.Phase;
@@ -423,13 +433,19 @@ void UGameplayRootWidget::RefreshFlowView(const FGameplayViewState& View, bool b
     CheckpointMessage->SetText(View.FlowMessage);
     RetryCheckpointButton->SetVisibility(bCanRetryCheckpoint ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 
-    if (!bHasDisplayedPhase || DisplayedPhase != Phase)
+    if (!bHasDisplayedPhase || DisplayedPhase != Phase
+        || bChoiceChanged)
     {
         bHasDisplayedPhase = true;
         DisplayedPhase = Phase;
         RunLayer->ClearWidgets();
         CombatLayer->ClearWidgets();
         ModalLayer->ClearWidgets();
+        if (TownChoiceLayer)
+        {
+            TownChoiceLayer->ClearWidgets();
+            TownChoiceLayer->SetVisibility(ESlateVisibility::Collapsed);
+        }
         RunMapWidget = nullptr;
         ResultWidget = nullptr;
         RunEncounterWidget = nullptr;
@@ -444,8 +460,9 @@ void UGameplayRootWidget::RefreshFlowView(const FGameplayViewState& View, bool b
         }
         else if (Phase == ERunPhase::Result || Phase == ERunPhase::Defeat)
         {
-            ModalLayer->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-            ResultWidget = Cast<UEncounterResultWidget>(ModalLayer->AddWidget(ResultWidgetClass));
+            UCommonActivatableWidgetStack* Layer = !View.TownChoices.IsEmpty() && TownChoiceLayer ? TownChoiceLayer.Get() : ModalLayer.Get();
+            Layer->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+            ResultWidget = Cast<UEncounterResultWidget>(Layer->AddWidget(ResultWidgetClass));
         }
         else if (Phase == ERunPhase::EncounterChoice || Phase == ERunPhase::Shop)
         {

@@ -31,6 +31,7 @@ private:
 
     void PreviewReady(FSoftObjectPath Path);
     FSoftObjectPath RequestedPreview;
+    float PreviewFocusX = 0.5f;
     FGameplayTag TownTag;
 
     UPROPERTY(meta = (BindWidget))

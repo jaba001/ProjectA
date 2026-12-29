@@ -5,6 +5,7 @@
 #include "Components/CanvasPanelSlot.h"
 #include "Components/HorizontalBox.h"
 #include "Components/Image.h"
+#include "Components/Overlay.h"
 #include "Components/ScaleBox.h"
 #include "Components/ScaleBoxSlot.h"
 #include "Components/TextBlock.h"
@@ -13,7 +14,9 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "UI/Gameplay/EncounterResultWidget.h"
+#include "UI/Gameplay/GameplayRootWidget.h"
 #include "UI/Gameplay/TownChoiceWidget.h"
+#include "Widgets/CommonActivatableWidgetContainer.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownChoiceWidgetTest, "ProjectA.Standalone.TownChoices", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 
@@ -50,6 +53,30 @@ bool FTownChoiceWidgetTest::RunTest(const FString& Parameters)
         Choice.Name = FText::Format(FText::FromString(TEXT("후보 {0}")), View.TownChoices.Num());
         Choice.Preview = Preview;
     }
+    UClass* RootClass = LoadClass<UGameplayRootWidget>(nullptr, TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_GameplayRootWidget.WBP_GameplayRootWidget_C"));
+    UGameplayRootWidget* Root = RootClass ? CreateWidget<UGameplayRootWidget>(Owner, RootClass) : nullptr;
+    if (!TestNotNull(TEXT("게임 화면"), Root)) return false;
+    const TSharedRef<SWidget> RootWidget = Root->TakeWidget();
+    UOverlay* Overlay = Cast<UOverlay>(Root->GetWidgetFromName(TEXT("RootOverlay")));
+    UCommonActivatableWidgetStack* Layer = Cast<UCommonActivatableWidgetStack>(Root->GetWidgetFromName(TEXT("TownChoiceLayer")));
+    UCommonActivatableWidgetStack* Modal = Cast<UCommonActivatableWidgetStack>(Root->GetWidgetFromName(TEXT("ModalLayer")));
+    if (!TestNotNull(TEXT("게임 레이어"), Overlay) || !TestNotNull(TEXT("마을 선택 레이어"), Layer)
+        || !TestNotNull(TEXT("결과 레이어"), Modal)) return false;
+    TestTrue(TEXT("마을 선택은 HUD 위 최상단"), Overlay->GetChildIndex(Root->GetWidgetFromName(TEXT("GoldPanel"))) != INDEX_NONE && Overlay->GetChildIndex(Layer) == Overlay->GetChildrenCount() - 1);
+    FGameplayViewState Empty;
+    Empty.Phase = ERunPhase::Result;
+    Empty.LastResult = ECombatResult::Victory;
+    Root->RefreshFlowView(Empty, true);
+    TestTrue(TEXT("전투 결과 레이어"), Modal->GetActiveWidget() && !Layer->IsVisible());
+    Root->RefreshFlowView(View, true);
+    TestTrue(TEXT("같은 결과 단계에서 마을 선택으로 전환"), Layer->IsVisible() && Layer->GetActiveWidget()
+        && !Modal->GetActiveWidget());
+    Root->RefreshFlowView(Empty, true);
+    TestTrue(TEXT("선택 종료 후 결과 레이어 복원"), Modal->IsVisible() && Modal->GetActiveWidget()
+        && !Layer->GetActiveWidget());
+
+    View.TownChoices[0].PreviewFocusX = 0.65f;
+    View.TownChoices[8].PreviewFocusX = 0.f;
     Result->RefreshResult(View);
     UTownChoiceWidget* Screen = Cast<UTownChoiceWidget>(Result->GetWidgetFromName(TEXT("TownChoiceScreen")));
     if (!TestNotNull(TEXT("결과창 안의 마을 선택 화면"), Screen)) return false;
@@ -81,6 +108,10 @@ bool FTownChoiceWidgetTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("프레임을 채우고 넘치는 부분만 자름"), Portrait->GetStretch() == EStretch::ScaleToFill && Portrait->GetClipping() == EWidgetClipping::ClipToBounds);
         for (const TCHAR* Id : {TEXT("TownDetails"), TEXT("Monsters"), TEXT("Specialties"), TEXT("Encounters")}) TestNull(Id, Card->GetWidgetFromName(FName(Id)));
         const FRunTownChoiceView& Expected = View.TownChoices[Candidate];
+        const double Shift = Image->GetRenderTransform().Translation.X;
+        const double HalfWidth = BrushSize.Y * 0.375;
+        const double Center = FMath::Clamp(BrushSize.X * Expected.PreviewFocusX, HalfWidth, BrushSize.X - HalfWidth);
+        TestTrue(TEXT("세로 구도에 마을별 중심점 적용"), FMath::IsNearlyEqual(BrushSize.X * 0.5 - Shift, Center, 0.001));
         const auto CheckText = [&](const TCHAR* Id, const FText& Value)
         {
             UTextBlock* Text = Cast<UTextBlock>(Card->GetWidgetFromName(FName(Id)));
@@ -89,6 +120,9 @@ bool FTownChoiceWidgetTest::RunTest(const FString& Parameters)
         CheckText(TEXT("TownName"), Expected.Name);
         CheckText(TEXT("Votes"), View.bPersonalTown ? FText::Format(FText::FromString(TEXT("{0}표")), Expected.Votes) : FText::GetEmpty());
     };
+    CheckCard(0, 0, true);
+    View.TownChoices[0].PreviewFocusX = 1.f;
+    Result->RefreshResult(View);
     CheckCard(0, 0, true);
     Next->OnClicked.Broadcast();
     Next->OnClicked.Broadcast();
@@ -100,9 +134,6 @@ bool FTownChoiceWidgetTest::RunTest(const FString& Parameters)
     CheckCard(2, 8, false);
     Previous->OnClicked.Broadcast();
     CheckCard(1, 4, false);
-    FGameplayViewState Empty;
-    Empty.Phase = ERunPhase::Result;
-    Empty.LastResult = ECombatResult::Victory;
     Result->RefreshResult(Empty);
     Result->RefreshResult(View);
     CheckCard(2, 8, false);

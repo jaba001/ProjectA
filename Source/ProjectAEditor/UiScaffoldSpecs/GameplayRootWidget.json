@@ -49,6 +49,7 @@
 		{
 			"name": "ShortcutHint", "type": "ProjectATextBlock", "parent": "GoldColumn", "bind": true, "horizontalAlignment": "Left",
 			"text": "I  인벤토리    Esc / O  설정", "fontSize": 13, "padding": [0,4,0,0]
-		}
+		},
+		{"name": "TownChoiceLayer", "type": "CommonActivatableWidgetStack", "parent": "RootOverlay", "bind": true, "horizontalAlignment": "Fill", "verticalAlignment": "Fill"}
 	]
 }

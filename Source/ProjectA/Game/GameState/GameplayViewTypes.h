@@ -131,6 +131,8 @@ struct PROJECTA_API FRunTownChoiceView
     UPROPERTY()
     TSoftObjectPtr<UTexture2D> Preview;
     UPROPERTY()
+    float PreviewFocusX = 0.5f;
+    UPROPERTY()
     int32 Votes = 0;
     UPROPERTY()
     TArray<FGuid> Voters;

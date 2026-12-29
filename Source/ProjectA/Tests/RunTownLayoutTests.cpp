@@ -48,25 +48,31 @@ bool FRunTownLoadingTest::RunTest(const FString& Parameters)
     FRunTargetState State;
     FText Error;
     if (!TestTrue(TEXT("활성 마을을 읽는다"), PrepareTownRun(State, Error) && RunTownLayout::Load(State, Error))) return false;
-    TSet<FSoftObjectPath> Images;
     for (const FRunTownDefinition& Town : State.Towns)
     {
-        const FString Name = Town.TownName.ToString();
-        const UTownThemeDataAsset* Theme = UTownLevelSubsystem::FindTheme(Town.TownTag);
+        if (!TestNotNull(Town.TownName.ToString() + TEXT(" 테마"), UTownLevelSubsystem::FindTheme(Town.TownTag))) return false;
+    }
+    TSet<FSoftObjectPath> Images;
+    const auto& Themes = GetDefault<UProjectATownSettings>()->Themes;
+    for (const auto& Entry : Themes)
+    {
+        const UTownThemeDataAsset* Theme = Entry.LoadSynchronous();
+        const FString Name = Entry.GetAssetName();
         if (!TestNotNull(Name + TEXT(" 테마"), Theme)) return false;
+        TestTrue(Name + TEXT(" 선택 카드 중심점"), FMath::IsWithinInclusive(Theme->ChoiceFocusX, 0.f, 1.f));
         FString Key = Theme->Level.GetAssetName();
         if (!TestTrue(Name + TEXT(" 레벨 이름"), Key.RemoveFromStart(TEXT("Town_")))) return false;
         const FSoftObjectPath Path = Theme->LoadingIllustration.ToSoftObjectPath();
         TestEqual(Name + TEXT(" 도착지 레벨에 맞는 그림"), Path.GetLongPackageName(), TEXT("/Game/User_JeHoon/UI/Loading/Towns/T_Loading_") + Key);
         Images.Add(Path);
-        const TSharedPtr<SWidget> Widget = FTownLoadingScreen::CreateWidget(Town.TownTag);
+        const TSharedPtr<SWidget> Widget = FTownLoadingScreen::CreateWidget(Theme->TownTag);
         const UTexture2D* Texture = Theme->LoadingIllustration.Get();
         if (!TestNotNull(Name + TEXT(" 텍스처"), Texture)) return false;
         TestTrue(Name + TEXT(" 로딩 배경"), Widget && HasTownIllustration(*Widget, Texture));
         TestTrue(Name + TEXT(" 원본 색상 및 UI 설정"), Texture->SRGB && Texture->LODGroup == TEXTUREGROUP_UI
             && Texture->NeverStream);
     }
-    TestEqual(TEXT("활성 마을마다 고유한 그림을 표시한다"), Images.Num(), State.Towns.Num());
+    TestEqual(TEXT("등록한 마을마다 고유한 그림을 표시한다"), Images.Num(), Themes.Num());
     AddInfo(FString::Printf(TEXT("도착지 그림 %d종 확인"), Images.Num()));
     return true;
 }

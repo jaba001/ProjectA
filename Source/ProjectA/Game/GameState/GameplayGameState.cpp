@@ -27,7 +27,12 @@ namespace
             FRunTownChoiceView& Card = View.TownChoices.AddDefaulted_GetRef();
             Card.TownTag = Tag;
             Card.Name = Town->TownName;
-            if (const UTownThemeDataAsset* Theme = UTownLevelSubsystem::FindTheme(Tag)) Card.Preview = Theme->ChoiceIllustration.IsNull() ? Theme->LoadingIllustration : Theme->ChoiceIllustration;
+            if (const UTownThemeDataAsset* Theme = UTownLevelSubsystem::FindTheme(Tag))
+            {
+                const bool bUseLoadingArt = Theme->ChoiceIllustration.IsNull();
+                Card.Preview = bUseLoadingArt ? Theme->LoadingIllustration : Theme->ChoiceIllustration;
+                Card.PreviewFocusX = bUseLoadingArt ? Theme->ChoiceFocusX : 0.5f;
+            }
             for (const FRunQuestVote& Vote : State.DestinationVote.Votes)
             {
                 if (Vote.Choice != Tag) continue;
