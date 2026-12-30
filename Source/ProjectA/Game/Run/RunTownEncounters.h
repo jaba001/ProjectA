@@ -178,6 +178,9 @@ namespace RunTownEncounters
         FText ActionLabel;
         FText ConfirmLabel;
         FText Guide;
+        // What the host says; empty until the line is written.
+        // 담당자의 대사이며 아직 쓰지 않았으면 비어 있습니다.
+        FText Speech;
         TArray<FOption> Options;
 
         const FOption* FindOption(FName OptionId) const { return Options.FindByPredicate([OptionId](const FOption& Option) { return Option.Id == OptionId; }); }

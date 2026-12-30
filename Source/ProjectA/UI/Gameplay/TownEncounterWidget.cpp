@@ -111,6 +111,7 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
 
     EncounterTitle->SetText(Encounter->Name);
     EncounterGuide->SetText(Encounter->Guide);
+    ShowSpeech(Encounter->Speech);
     Balance->SetText(FText::Format(FText::FromString(TEXT("보유 골드  {0}G")), FText::AsNumber(Guest->Gold)));
     UGoldInterestTooltipWidget::Refresh(Balance, View, Guest);
     UsesText->SetText(FText::Format(FText::FromString(TEXT("남은 횟수  {0} / {1}")), State->Remaining, Encounter->Uses));
@@ -195,6 +196,7 @@ void UTownEncounterWidget::ShowEncounterList(const FGameplayViewState& View, con
 {
     EncounterTitle->SetText(FText::FromString(TEXT("특수 인카운터")));
     EncounterGuide->SetText(FText::FromString(TEXT("이곳에서 만날 수 있는 인카운터입니다.")));
+    ShowSpeech(FText::GetEmpty());
     Balance->SetText(FText::Format(FText::FromString(TEXT("보유 골드  {0}G")), FText::AsNumber(Guest.Gold)));
     UGoldInterestTooltipWidget::Refresh(Balance, View, &Guest);
     int32 Rows = 0;
@@ -223,7 +225,8 @@ void UTownEncounterWidget::ShowVillageChief(const FGameplayViewState& View, cons
     bHasList = false;
     if (LeaveLabel) LeaveLabel->SetText(FText::FromString(TEXT("나가기")));
     EncounterTitle->SetText(FText::FromString(TEXT("촌장의 선물")));
-    EncounterGuide->SetText(FText::FromString(bClaimed ? TEXT("“장비는 잘 맞나요? 모두 무사히 다녀오세요.”") : TEXT("“먼 길을 떠나는군요. 마을에서 마련한 장비예요. 모두 나눠 가지세요.”")));
+    EncounterGuide->SetText(FText::GetEmpty());
+    ShowSpeech(FText::GetEmpty());
     Balance->SetText(FText::Format(FText::FromString(TEXT("보유 골드  {0}G")), FText::AsNumber(Guest.Gold)));
     UGoldInterestTooltipWidget::Refresh(Balance, View, &Guest);
     UTownEncounterOption* Row = GetRow(0);
@@ -241,6 +244,11 @@ void UTownEncounterWidget::ShowVillageChief(const FGameplayViewState& View, cons
     EncounterStatus->SetText(Status);
     UseLabel->SetText(FText::FromString(TEXT("선물을 받는다")));
     Button_Use->SetIsEnabled(Status.IsEmpty());
+}
+
+void UTownEncounterWidget::ShowSpeech(const FText& Speech)
+{
+    EncounterSpeech->SetText(Speech.IsEmpty() ? FText::FromString(TEXT("...")) : Speech);
 }
 
 UTownEncounterOption* UTownEncounterWidget::GetRow(int32 Index)

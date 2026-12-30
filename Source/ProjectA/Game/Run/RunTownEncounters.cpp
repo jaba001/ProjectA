@@ -79,7 +79,7 @@ namespace
             const TCHAR* Headers[] =
             {
                 TEXT("사건 ID"), TEXT("마을 태그"), TEXT("이름"), TEXT("방식"), TEXT("방문당 횟수"), TEXT("Run당 횟수"), TEXT("대상"),
-                TEXT("택일 그룹"), TEXT("대상 조건"), TEXT("파티 조건"), TEXT("실행 문구"), TEXT("확인 문구"), TEXT("안내")
+                TEXT("택일 그룹"), TEXT("대상 조건"), TEXT("파티 조건"), TEXT("실행 문구"), TEXT("확인 문구"), TEXT("안내"), TEXT("대사")
             };
             if (!ProjectACsv::HasExactHeader(Rows, Headers))
             {
@@ -117,6 +117,7 @@ namespace
                 Encounter.ActionLabel = FText::FromString(Row[10]);
                 Encounter.ConfirmLabel = FText::FromString(Row[11]);
                 Encounter.Guide = FText::FromString(Row[12]);
+                Encounter.Speech = FText::FromString(Row[13]);
                 Encounters.Add(MoveTemp(Encounter));
             }
         }

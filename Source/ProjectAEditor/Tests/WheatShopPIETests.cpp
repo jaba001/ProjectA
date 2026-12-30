@@ -1138,6 +1138,7 @@ namespace WheatShopPIE
                 if (!Test->TestTrue(TEXT("대화하는 동안 담당자 카메라를 유지한다"), Controller->GetViewTarget() == Controller->FindTownEncounterSite(EncounterTown))) return End();
                 if (!Capture(World, TEXT("02_Open"))) return End();
                 if (Encounters.Num() > 1 && (!PickEncounterRow(Screen, 0) || !Capture(World, TEXT("02_Picked")))) return End();
+                if (!CheckSpeech(Screen, Encounter->Speech)) return End();
                 const int32 Options = Encounter->Options.Num();
                 if (Encounter->Mode != RunTownEncounters::EMode::Draw && Options > 1 && !PickEncounterRow(Screen, Options - 1)) return End();
                 if (Encounter->bPartyTarget && !PickEncounterRow(Screen, Options)) return End();
@@ -1390,7 +1391,7 @@ namespace WheatShopPIE
             if (Step == EStep::TalkToChief)
             {
                 if (!Test->TestFalse(TEXT("대화를 여는 것만으로는 지급하지 않는다"), Run->GetTargetRunState().bStarterKitClaimed)) return End();
-                if (!Capture(World, TEXT("14_Chief"))) return End();
+                if (!CheckSpeech(Screen, FText::GetEmpty()) || !Capture(World, TEXT("14_Chief"))) return End();
                 return Advance(EStep::ClaimedKit, Click(Screen, TEXT("Button_Use")));
             }
             const bool bFirstClaim = Step == EStep::ClaimedKit;
@@ -1411,6 +1412,13 @@ namespace WheatShopPIE
                 && Saved->TargetRun.bStarterKitClaimed)) return End();
             if (!CheckStarterItems(Saved->Party, false)) return End();
             return FParse::Param(FCommandLine::Get(), TEXT("ProjectATownLoadingReview")) ? Advance(EStep::Depart) : End();
+        }
+
+        bool CheckSpeech(const UUserWidget* Screen, const FText& Written)
+        {
+            const UTextBlock* Speech = Cast<UTextBlock>(Screen->GetWidgetFromName(TEXT("EncounterSpeech")));
+            const FString Expected = Written.IsEmpty() ? FString(TEXT("...")) : Written.ToString();
+            return Test->TestTrue(TEXT("담당자의 대사를 보여 주고 없으면 ...으로 표시한다"), RunEncounterPIE::IsWidgetVisible(Speech) && Speech->GetText().ToString() == Expected);
         }
 
         bool Click(UUserWidget* Widget, FName Name)

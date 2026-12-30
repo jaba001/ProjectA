@@ -49,6 +49,9 @@ private:
     // The chief's one-time starter kit, talked about and received in the same screen.
     // 촌장과 대화하며 한 번만 받는 초보자 지원 세트를 같은 화면에 표시합니다.
     void ShowVillageChief(const FGameplayViewState& View, const FRunPartyMember& Guest, bool bCanUse);
+    // A host without a written line only says "...".
+    // 대사가 없는 담당자는 "..."만 말합니다.
+    void ShowSpeech(const FText& Speech);
     void SelectEncounter(FName Id);
     void PickEncounter(FName Id);
     void PickOption(FName Id);
@@ -99,6 +102,9 @@ private:
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UTextBlock> EncounterGuide;
+
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> EncounterSpeech;
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UTextBlock> Balance;
