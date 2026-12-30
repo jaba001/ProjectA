@@ -79,6 +79,11 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     const FGuid Id = Controller ? Controller->GetInventoryCharacterId(View) : FGuid();
     const FRunPartyMember* Guest = View.FindCreatedMember(Id);
     const FRunShopBuyerView* Resources = FindResources(View, Id);
+    if (Guest && Resources && Controller->IsVisitingVillageChief())
+    {
+        ShowVillageChief(View, *Guest, Controller->CanChangeEquipment(View, Id));
+        return;
+    }
     if (!Guest || !Resources
         || Resources->Encounters.IsEmpty())
     {
@@ -211,6 +216,33 @@ void UTownEncounterWidget::ShowEncounterList(const FGameplayViewState& View, con
     Button_Use->SetIsEnabled(false);
 }
 
+void UTownEncounterWidget::ShowVillageChief(const FGameplayViewState& View, const FRunPartyMember& Guest, bool bCanUse)
+{
+    const bool bWaiting = GetOwningPlayer<AGameplayPlayerController>()->IsTownServicePending();
+    const bool bClaimed = View.bStarterKitClaimed;
+    bHasList = false;
+    if (LeaveLabel) LeaveLabel->SetText(FText::FromString(TEXT("나가기")));
+    EncounterTitle->SetText(FText::FromString(TEXT("촌장의 선물")));
+    EncounterGuide->SetText(FText::FromString(bClaimed ? TEXT("“장비는 잘 맞나요? 모두 무사히 다녀오세요.”") : TEXT("“먼 길을 떠나는군요. 마을에서 마련한 장비예요. 모두 나눠 가지세요.”")));
+    Balance->SetText(FText::Format(FText::FromString(TEXT("보유 골드  {0}G")), FText::AsNumber(Guest.Gold)));
+    UGoldInterestTooltipWidget::Refresh(Balance, View, &Guest);
+    UTownEncounterOption* Row = GetRow(0);
+    if (!Row) return;
+    Row->Show(FText::FromString(TEXT("초보자 지원 세트")), FText::FromString(TEXT("파티원 모두가 흰색 공통 장비를 3개씩 받습니다.")), FText::FromString(bClaimed ? TEXT("수령 완료") : TEXT("무료")), !bClaimed, false);
+    Row->OnPicked.Unbind();
+    for (int32 Index = 1; Index < OptionList->GetChildrenCount(); ++Index) OptionList->GetChildAt(Index)->SetVisibility(ESlateVisibility::Collapsed);
+    RefreshStats(View, Guest, nullptr, FText::GetEmpty());
+    for (UWidget* Hidden : {WagerPanel.Get(), static_cast<UWidget*>(DicePanel.Get())}) Hidden->SetVisibility(ESlateVisibility::Collapsed);
+    for (UTextBlock* Empty : {UsesText.Get(), EncounterResult.Get()}) Empty->SetText(FText::GetEmpty());
+    FText Status;
+    if (bWaiting) Status = FText::FromString(TEXT("진행 중입니다."));
+    else if (bClaimed) Status = FText::FromString(TEXT("초보자 지원 세트를 이미 받았습니다."));
+    else if (!bCanUse) Status = FText::FromString(TEXT("지금은 이용할 수 없습니다."));
+    EncounterStatus->SetText(Status);
+    UseLabel->SetText(FText::FromString(TEXT("선물을 받는다")));
+    Button_Use->SetIsEnabled(Status.IsEmpty());
+}
+
 UTownEncounterOption* UTownEncounterWidget::GetRow(int32 Index)
 {
     if (Index < OptionList->GetChildrenCount())
@@ -337,6 +369,11 @@ void UTownEncounterWidget::WagerAll()
 void UTownEncounterWidget::Use()
 {
     auto* Controller = GetOwningPlayer<AGameplayPlayerController>();
+    if (Controller && Controller->IsVisitingVillageChief())
+    {
+        if (Button_Use->GetIsEnabled()) Controller->RequestTownService(ETownService::StarterKit);
+        return;
+    }
     const FEncounter* Encounter = Find(SelectedEncounter);
     if (!Controller || !Encounter
         || !Button_Use->GetIsEnabled()) return;

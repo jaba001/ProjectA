@@ -124,7 +124,10 @@ public:
     ATownBuilding* FindTownService(FGameplayTag TownTag, bool bInn) const;
     ATownBuilding* FindTownEncounterSite(FGameplayTag TownTag) const;
     bool IsVisitingTownInn() const { return VisitedInn.IsValid(); }
+    // The village chief shares the encounter screen, so IsVisitingTownEncounter is also true for the chief.
+    // 촌장도 인카운터 화면을 함께 쓰므로 촌장을 만날 때도 IsVisitingTownEncounter가 참입니다.
     bool IsVisitingTownEncounter() const;
+    bool IsVisitingVillageChief() const;
     void CloseTownInn();
     void RequestTownService(ETownService Service, int32 ExpectedBathCount = 0);
     // Fill in the visitor and the visit here; the widget only chooses the option, target and wager.

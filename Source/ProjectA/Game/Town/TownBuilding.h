@@ -21,6 +21,7 @@ public:
     ATownBuilding();
     virtual void BecomeViewTarget(APlayerController* PC) override;
     virtual void EndViewTarget(APlayerController* PC) override;
+    virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
 
     int32 GetSlotIndex() const { return SlotIndex; }
     bool IsDeparture() const { return bDeparture; }
@@ -89,6 +90,11 @@ protected:
     UPROPERTY(EditAnywhere, Category = "Town", meta = (Categories = "Town.Theme"))
     FGameplayTag TownTag;
 
+    // How far right of the screen center the NPC stands while the conversation panel covers the left (0 = center, 1 = edge).
+    // 왼쪽에 대화 창이 열린 동안 NPC를 화면 중앙에서 오른쪽으로 옮기는 정도입니다(0 = 중앙, 1 = 끝).
+    UPROPERTY(EditAnywhere, Category = "Town", meta = (ClampMin = "0", ClampMax = "1"))
+    float ConversationShift = 0.55f;
+
     // Hidden glow light switched on while this building is focused; tune color, intensity and position per building.
     // 이 건물에 포커스가 있을 때만 켜는 숨은 강조 조명이며 색·밝기·위치는 건물마다 조정합니다.
     UPROPERTY(VisibleAnywhere, Category = "Town|Focus")
@@ -118,5 +124,6 @@ private:
     // 포커스 시 저장한 렌더 설정이며 해제할 때 구운 외곽선 설정으로 정확히 되돌립니다.
     TArray<FFocusedPrimitive> FocusedPrimitives;
     bool bFocused = false;
+    bool bInConversation = false;
     bool bReportedMissingHighlight = false;
 };

@@ -112,6 +112,7 @@ namespace WheatShopPIE
         PayInn,
         PaidInn,
         ClaimKit,
+        TalkToChief,
         ClaimedKit,
         RepeatClaim,
         RejectedClaim,
@@ -1060,6 +1061,15 @@ namespace WheatShopPIE
             if (Step == EStep::EncounterBoard)
             {
                 if (!Ready(Controller, RunEncounterPIE::FindActiveScreen<URunMapWidget>(Controller))) return false;
+                const ATownBuilding* Guild = Controller->FindTownQuestGiver(EncounterTown);
+                if (!Test->TestTrue(TEXT("퀘스트를 고르는 동안 용병 길드 카메라를 유지한다"), Guild && Controller->GetViewTarget() == Guild)) return End();
+                if (!bGuildLeft)
+                {
+                    bGuildLeft = true;
+                    if (!Capture(World, TEXT("05_Guild"))) return End();
+                    Controller->RequestReturnToTown();
+                    return Advance(EStep::Encounter);
+                }
                 const auto* Next = Run->GetNodes().FindByPredicate([Run](const FRunNodeDefinition& Node) { return Run->CanStartNode(Node.NodeId); });
                 if (!Test->TestNotNull(TEXT("다음 전투"), Next)) return End();
                 Controller->RequestStartNode(Next->NodeId, RunPveDifficulty::GetMediumTag());
@@ -1125,6 +1135,7 @@ namespace WheatShopPIE
             case 1:
             {
                 if (!Ready(Controller, Screen)) return false;
+                if (!Test->TestTrue(TEXT("대화하는 동안 담당자 카메라를 유지한다"), Controller->GetViewTarget() == Controller->FindTownEncounterSite(EncounterTown))) return End();
                 if (!Capture(World, TEXT("02_Open"))) return End();
                 if (Encounters.Num() > 1 && (!PickEncounterRow(Screen, 0) || !Capture(World, TEXT("02_Picked")))) return End();
                 const int32 Options = Encounter->Options.Num();
@@ -1139,7 +1150,7 @@ namespace WheatShopPIE
                 if (!Capture(World, TEXT("03_Selected")) || !Click(Screen, TEXT("Button_Use"))) return End();
                 if (!Encounter->ConfirmLabel.IsEmpty())
                 {
-                    if (!Test->TestEqual(TEXT("되돌릴 수 없는 선택은 한 번 더 확인"), Run->GetTargetRunState().TownEncounter.Records.Num(), 0)) return End();
+                    if (!Test->TestEqual(TEXT("되돌릴 수 없는 선택은 한 번 더 확인"), RunTownEncounters::GetUses(Run->GetTargetRunState().TownEncounter, *Encounter, Id, 0), 0)) return End();
                     if (!Click(Screen, TEXT("Button_Use"))) return End();
                 }
                 break;
@@ -1165,8 +1176,9 @@ namespace WheatShopPIE
                 break;
             default:
                 if (!Ready(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
-                Controller->RequestLeaveRunEncounter();
-                return Advance(EStep::EncounterBoard);
+                if (!Test->TestTrue(TEXT("길드에 들어가기 전과 나온 뒤에는 마을 전경을 비춘다"), Controller->GetViewTarget() == World->GetSubsystem<UTownLevelSubsystem>()->FindTownOverview(EncounterTown))) return End();
+                Controller->SetFocusedTownBuilding(Controller->FindTownQuestGiver(EncounterTown));
+                return Advance(EStep::EncounterBoard, Test->TestTrue(TEXT("용병 길드를 누르면 카메라 전환을 시작한다"), Controller->ActivateFocusedTownBuilding() && Controller->IsEncounterPresentationTransitioning()));
             }
             ++EncounterPhase;
             return Advance(EStep::Encounter);
@@ -1330,8 +1342,10 @@ namespace WheatShopPIE
                 Test->TestEqual(TEXT("회복할 것이 남고 골드가 있으면 다시 휴식 가능"), Rest->GetIsEnabled(), Guest->Gold >= 1);
                 return Advance(EStep::ClaimKit, Click(Inn, TEXT("Button_Leave")));
             }
-            if (!Ready(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
             UInventoryNoticeWidget* Notice = VisibleWidget<UInventoryNoticeWidget>(World);
+            if (Step == EStep::TalkToChief || Step == EStep::ClaimedKit
+                || Step == EStep::RejectedClaim) return TalkToChief(Controller, Run, Notice);
+            if (!Ready(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
             if (Step == EStep::EnterInn || Step == EStep::ReenterInn)
             {
                 if (Notice || RunEncounterPIE::FindActiveScreen<UInventoryWidget>(Controller)) return false;
@@ -1352,22 +1366,45 @@ namespace WheatShopPIE
                 if (!Test->TestFalse(TEXT("첫 수령 전에는 지원 세트를 받지 않았다"), Run->GetTargetRunState().bStarterKitClaimed)) return End();
                 for (const FRunPartyMember& Member : Run->GetPartyMembers()) if (Member.bCreated) BeforeKit.Add(Member.CharacterId, Member.Items.Num());
                 if (!Test->TestEqual(TEXT("플레이어와 AI 동료 세 명이 함께 있다"), BeforeKit.Num(), 4)) return End();
-                return Advance(EStep::ClaimedKit, ActivateService(Controller, TownTag, false));
+                if (!ActivateService(Controller, TownTag, false)) return End();
+                return Advance(EStep::TalkToChief, Test->TestTrue(TEXT("촌장을 누르면 카메라 전환을 시작한다"), Controller->IsEncounterPresentationTransitioning() && Controller->IsVisitingVillageChief()));
             }
             if (Step == EStep::RepeatClaim)
             {
                 if (Notice) return false;
+                AActor* Overview = World->GetSubsystem<UTownLevelSubsystem>()->FindTownOverview(TownTag);
+                if (!Test->TestTrue(TEXT("촌장과 대화를 마치면 마을 전경으로 돌아온다"), Overview && Controller->GetViewTarget() == Overview)) return End();
                 return Advance(EStep::RejectedClaim, ActivateService(Controller, TownTag, false));
             }
+            return End();
+        }
+
+        bool TalkToChief(AGameplayPlayerController* Controller, const URunStateSubsystem* Run, UInventoryNoticeWidget* Notice)
+        {
+            UWorld* World = Controller->GetWorld();
+            UTownEncounterWidget* Screen = RunEncounterPIE::FindActiveScreen<UTownEncounterWidget>(Controller);
+            if (Controller->IsTownServicePending() || !Ready(Controller, Screen)) return false;
+            const ATownBuilding* Chief = Controller->FindTownService(Run->GetEncounterProgress().TownTag, false);
+            if (!Test->TestTrue(TEXT("대화하는 동안 촌장 카메라를 유지한다"), Chief && Controller->GetViewTarget() == Chief)) return End();
+            const UWidget* Use = Screen->GetWidgetFromName(TEXT("Button_Use"));
+            if (Step == EStep::TalkToChief)
+            {
+                if (!Test->TestFalse(TEXT("대화를 여는 것만으로는 지급하지 않는다"), Run->GetTargetRunState().bStarterKitClaimed)) return End();
+                if (!Capture(World, TEXT("14_Chief"))) return End();
+                return Advance(EStep::ClaimedKit, Click(Screen, TEXT("Button_Use")));
+            }
             const bool bFirstClaim = Step == EStep::ClaimedKit;
-            const UTextBlock* Message = Notice ? Cast<UTextBlock>(Notice->GetWidgetFromName(TEXT("NoticeText"))) : nullptr;
-            const FString Expected = bFirstClaim ? TEXT("초보자 지원 세트") : TEXT("이미 받았습니다");
-            const bool bNotified = RunEncounterPIE::IsWidgetVisible(Message) && Message->GetText().ToString().Contains(Expected);
-            if (!bNotified && FPlatformTime::Seconds() - StepStart < 6.0) return false;
-            Test->TestTrue(TEXT("촌장 알림을 표시한다. ") + Expected, bNotified);
+            if (bFirstClaim)
+            {
+                const UTextBlock* Message = Notice ? Cast<UTextBlock>(Notice->GetWidgetFromName(TEXT("NoticeText"))) : nullptr;
+                const bool bNotified = RunEncounterPIE::IsWidgetVisible(Message) && Message->GetText().ToString().Contains(TEXT("초보자 지원 세트"));
+                if (!bNotified && FPlatformTime::Seconds() - StepStart < 6.0) return false;
+                Test->TestTrue(TEXT("수령 알림을 표시한다"), bNotified);
+            }
+            Test->TestFalse(TEXT("받은 뒤에는 다시 받을 수 없다"), Use && Use->GetIsEnabled());
             if (!Test->TestTrue(TEXT("이번 런의 지원 세트 수령을 기록한다"), Run->GetTargetRunState().bStarterKitClaimed)) return End();
             if (!CheckStarterItems(Run->GetPartyMembers(), bFirstClaim)) return End();
-            if (bFirstClaim) return Advance(EStep::RepeatClaim, Capture(World, TEXT("14_StarterKit")));
+            if (bFirstClaim) return Advance(EStep::RepeatClaim, Capture(World, TEXT("14_StarterKit")) && Click(Screen, TEXT("Button_Leave")));
             FText Error;
             TStrongObjectPtr<URunSaveGame> Saved(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Slot, Error)));
             if (!Test->TestTrue(TEXT("테스트 런의 저장에 지원 세트 수령을 기록한다"), Saved.IsValid() && Saved->Identity.RunId == RunId
@@ -1410,6 +1447,13 @@ namespace WheatShopPIE
             }
             if (!Test->TestTrue(TEXT("Begin the snapshot."), Run->BeginEncounter(Run->GetNodes()[Run->GetCompletedNodes().Num()].NodeId) && Run->MarkCombatStarted())) return false;
             if (!Test->TestTrue(TEXT("Commit a synthetic win and continue."), Run->CompleteEncounter(ECombatResult::Victory, Health, Stock) && Run->ContinueRun())) return false;
+            if (Run->GetTargetRunState().IsChoosingTown())
+            {
+                // The first card follows the seeded order that the town search above relies on.
+                // 첫 번째 카드는 위의 마을 탐색이 기준으로 삼는 시드 순서를 따릅니다.
+                const FGameplayTag Card = Run->GetTargetRunState().Destinations.Last().Candidates[0];
+                if (!Test->TestTrue(TEXT("Vote for the first town card."), Run->VoteTown(Run->GetRunIdentity().OriginalParticipants[0].AccountId, Run->GetCurrentNodeId(), Card))) return false;
+            }
             const FGameplayTag Next = Run->GetEncounterProgress().TownTag;
             Test->AddInfo(Previous.ToString() + TEXT(" -> ") + Next.ToString());
             return Test->TestTrue(TEXT("The next visit changes the destination."), Next.IsValid() && Next != Previous);
@@ -1604,6 +1648,7 @@ namespace WheatShopPIE
         FBox2f FirstEmblem = FBox2f(ForceInit);
         bool bCapturedArrival = false;
         bool bCapturedNext = false;
+        bool bGuildLeft = false;
         FRunItemShopOffer Purchase;
         TMap<FGuid, int32> BeforeKit;
         TMap<FGuid, FGuid> KitOwners;

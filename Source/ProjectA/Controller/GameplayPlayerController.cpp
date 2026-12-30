@@ -990,14 +990,15 @@ void AGameplayPlayerController::RefreshTownPresentation(const FGameplayViewState
         PresentationPhase = View.Phase;
         return;
     }
-    // Shops and the inn share the same blend to the keeper's authored camera.
-    // 상점과 여관은 레벨에 배치된 주인 카메라로 같은 방식으로 이동합니다.
+    // Shops, services and the quest board share the same blend to the authored camera of their NPC.
+    // 상점·마을 시설·퀘스트 게시판은 레벨에 배치된 담당자 카메라로 같은 방식으로 이동합니다.
     AActor* Target = VisitedInn.Get();
     if (View.Phase == ERunPhase::Shop)
     {
         const int32 SlotIndex = Progress.Offers.IndexOfByPredicate([&Progress](const FRunEncounterOffer& Offer) { return Offer.EncounterId == Progress.SelectedEncounterId; });
         Target = FindTownBuilding(Progress.TownTag, SlotIndex);
     }
+    else if (View.Phase == ERunPhase::Map && View.bPveQuestAvailable) Target = FindTownQuestGiver(Progress.TownTag);
     if (!Target && TownLevels) Target = TownLevels->FindTownOverview(View.PresentedTownTag);
     ReportShownTown(View.PresentedTownTag);
     PresentationPhase = View.Phase;
@@ -1040,6 +1041,11 @@ bool AGameplayPlayerController::CanInteractInTown(const FGameplayViewState& View
 bool AGameplayPlayerController::IsVisitingTownEncounter() const
 {
     return VisitedInn.IsValid() && !VisitedInn->IsInn();
+}
+
+bool AGameplayPlayerController::IsVisitingVillageChief() const
+{
+    return VisitedInn.IsValid() && VisitedInn->IsVillageChief();
 }
 
 bool AGameplayPlayerController::CanEnterTownBuilding(const FGameplayViewState& View, const ATownBuilding* Building) const
@@ -1116,14 +1122,9 @@ bool AGameplayPlayerController::ActivateFocusedTownBuilding()
         || Building->IsEncounterSite())
     {
         SetFocusedTownBuilding(nullptr);
-        if (!Building->IsVillageChief())
-        {
-            if (!GameplayRootWidget) return false;
-            VisitedInn = Building;
-            RefreshGameplayFlow();
-            return true;
-        }
-        RequestTownService(ETownService::StarterKit);
+        if (!GameplayRootWidget) return false;
+        VisitedInn = Building;
+        RefreshGameplayFlow();
         return true;
     }
     if (Building->IsDeparture())

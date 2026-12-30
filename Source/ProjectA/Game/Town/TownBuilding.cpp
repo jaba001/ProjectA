@@ -3,6 +3,7 @@
 #include "Camera/CameraComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Controller/GameplayPlayerController.h"
 #include "Game/Run/RunTownLayout.h"
 #include "ProjectA.h"
 #include "Unit/CharacterPreviewViewExtension.h"
@@ -42,13 +43,24 @@ ATownBuilding::ATownBuilding()
 void ATownBuilding::BecomeViewTarget(APlayerController* PC)
 {
     Super::BecomeViewTarget(PC);
+    const AGameplayPlayerController* Visitor = Cast<AGameplayPlayerController>(PC);
+    bInConversation = Visitor && Visitor->IsVisitingTownEncounter();
     if (!bDeparture) PortraitViewExtension = FSceneViewExtensions::NewExtension<FCharacterPreviewViewExtension>(*this);
 }
 
 void ATownBuilding::EndViewTarget(APlayerController* PC)
 {
     PortraitViewExtension.Reset();
+    bInConversation = false;
     Super::EndViewTarget(PC);
+}
+
+void ATownBuilding::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
+{
+    Super::CalcCamera(DeltaTime, OutResult);
+    // Shift the projection instead of turning the camera, so the authored angle and perspective stay the same.
+    // 카메라를 돌리지 않고 투영만 옮겨 제작된 각도와 원근을 그대로 유지합니다.
+    if (bInConversation) OutResult.OffCenterProjectionOffset.X -= ConversationShift;
 }
 
 void ATownBuilding::SetFocused(bool bInFocused)

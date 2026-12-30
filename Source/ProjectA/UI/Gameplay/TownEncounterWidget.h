@@ -46,6 +46,9 @@ private:
     // Rows for choosing one of several encounters held in the same place.
     // 한 장소에 있는 여러 인카운터 중 하나를 고르는 목록입니다.
     void ShowEncounterList(const FGameplayViewState& View, const FRunShopBuyerView& Resources, const FRunPartyMember& Guest);
+    // The chief's one-time starter kit, talked about and received in the same screen.
+    // 촌장과 대화하며 한 번만 받는 초보자 지원 세트를 같은 화면에 표시합니다.
+    void ShowVillageChief(const FGameplayViewState& View, const FRunPartyMember& Guest, bool bCanUse);
     void SelectEncounter(FName Id);
     void PickEncounter(FName Id);
     void PickOption(FName Id);
