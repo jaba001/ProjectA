@@ -324,6 +324,7 @@ public:
                     {
                         return false;
                     }
+                    if (IsLoadingPreviews(Menu)) return false;
                     if (PreviewCaptureStage == 1)
                     {
                         if (!bFlowOnly && !ReviewPreviewRatios(Creation, Menu, World)) return bPreviewGeometryFailed || ViewportPreparation.HasFailed();
@@ -399,6 +400,7 @@ public:
                     if (!VerifyCreatedSlot(Test, Creation, 0)) return true;
                     bBodyDraftPrepared = true;
                 }
+                if (IsLoadingPreviews(Menu)) return false;
                 if (!ReviewBodyControls(Creation, Menu, World)) return bBodyReviewFailed;
                 UButton* Edit = Cast<UButton>(Creation->GetWidgetFromName(TEXT("Button_Slot0_Edit")));
                 UButton* Info = Cast<UButton>(Creation->GetWidgetFromName(TEXT("Button_Slot0_ClassInfo")));
@@ -1058,6 +1060,32 @@ private:
         return PreviewDragStage >= 4;
     }
 
+    // New characters stay hidden until their random look finishes loading.
+    // 새 캐릭터는 무작위 외형을 다 읽을 때까지 숨겨져 있습니다.
+    bool IsLoadingPreviews(AMainMenuPlayerController* Menu) const
+    {
+        const AMainMenuPreviewStage* Preview = Menu->GetPreviewStage();
+        for (int32 Index = 0; Index < FCharacterPartyDraft::Capacity; ++Index)
+        {
+            if (Preview->IsAwaitingAppearance(Index)) return true;
+        }
+        return false;
+    }
+
+    // Press the random button and read the look it drew from the preview actor.
+    // 랜덤 버튼을 누르고 뽑힌 외형을 프리뷰 액터에서 읽습니다.
+    bool RollAppearance(UCharacterCreationWidget* Creation, AMainMenuPlayerController* Menu, UButton* Random, FCharacterAppearanceSelection& Rolled)
+    {
+        Random->OnClicked.Broadcast();
+        const AActor* Actor = Menu->GetPreviewStage()->GetPreviewActorForSlot(0);
+        const UCharacterAppearanceComponent* Appearance = Actor ? Actor->FindComponentByClass<UCharacterAppearanceComponent>() : nullptr;
+        if (!Require(Appearance != nullptr, TEXT("랜덤 외형을 표시할 프리뷰가 있다."))) return false;
+        Rolled = Appearance->Selection;
+        const bool bDrawn = !Rolled.BodyId.IsNone() && !Rolled.FaceId.IsNone() && !Rolled.HairId.IsNone() && !Rolled.SkinToneId.IsNone();
+        return Require(bDrawn && Rolled.HelmetId.IsNone() &&
+            Rolled.ItemIds == BodyOriginalMember.Appearance.ItemIds, TEXT("랜덤 외형은 성별·얼굴·머리·피부색을 뽑고 투구는 쓰지 않는다.")) && CheckPreviewBody(Creation, Menu, Rolled, true);
+    }
+
     // Drive real body selector, save and cancel delegates while observing pending previews and the stored party draft separately.
     // 실제 몸체 선택·저장·취소 델리게이트를 사용하고 대기 중 프리뷰와 저장된 파티 초안을 각각 관찰합니다.
     bool ReviewBodyControls(UCharacterCreationWidget* Creation, AMainMenuPlayerController* Menu, UWorld* World)
@@ -1066,13 +1094,13 @@ private:
         UButton* Edit = Cast<UButton>(Creation->GetWidgetFromName(TEXT("Button_Slot0_Edit")));
         UButton* Next = Cast<UButton>(Creation->GetWidgetFromName(TEXT("AppearanceBodyNext")));
         UButton* Previous = Cast<UButton>(Creation->GetWidgetFromName(TEXT("AppearanceBodyPrevious")));
-        UButton* Reset = Cast<UButton>(Creation->GetWidgetFromName(TEXT("AppearanceReset")));
+        UButton* Random = Cast<UButton>(Creation->GetWidgetFromName(TEXT("AppearanceReset")));
         UButton* Zoom = Cast<UButton>(Creation->GetWidgetFromName(TEXT("AppearanceZoom")));
         UButton* Save = FindDetailButton(Creation, TEXT("저장"));
         UButton* Cancel = FindDetailButton(Creation, TEXT("닫기 / 취소"));
         const auto Fail = [this]() { bBodyReviewFailed = true; return false; };
-        if (!Require(Edit && Next && Previous && Reset && Zoom &&
-            Save && Cancel, TEXT("The appearance selector, reset, zoom and save/cancel actions exist in the character creation UI."))) return Fail();
+        if (!Require(Edit && Next && Previous && Random && Zoom &&
+            Save && Cancel, TEXT("The appearance selector, random, zoom and save/cancel actions exist in the character creation UI."))) return Fail();
         if (BodyReviewStage == 0)
         {
             BodyOriginalMember = Creation->GetPartyMembers()[0];
@@ -1088,13 +1116,22 @@ private:
                 HasStyles(Catalog->FindBodyVariant(TEXT("Female")), 2), TEXT("두 체형의 각 얼굴에 원본 머리 구성이 있다."))) return Fail();
             Edit->OnClicked.Broadcast();
             if (!Require(Next->GetIsEnabled() && Previous->GetIsEnabled(), TEXT("Both actual body selector arrows are enabled while editing."))) return Fail();
-            // New characters start with a random look, so reset to the default male before stepping through the options.
-            // 새 캐릭터의 외형은 무작위이므로 기본 남성으로 되돌린 뒤 선택지를 차례로 확인합니다.
-            Reset->OnClicked.Broadcast();
-            Next->OnClicked.Broadcast();
-            DefaultStyle.ItemIds = BodyOriginalMember.Appearance.ItemIds;
-            FemaleStyle = DefaultStyle;
-            FemaleStyle.BodyId = TEXT("Female");
+            const UTextBlock* RandomLabel = Cast<UTextBlock>(Random->GetContent());
+            if (!Require(RandomLabel && RandomLabel->GetText().ToString() == TEXT("외형 랜덤"), TEXT("랜덤 버튼 문구가 표시된다."))) return Fail();
+            FCharacterAppearanceSelection FirstRoll;
+            if (!RollAppearance(Creation, Menu, Random, FirstRoll) || !RollAppearance(Creation, Menu, Random, RandomStyle)) return Fail();
+            if (!Require(!(FirstRoll == RandomStyle), TEXT("랜덤 버튼을 다시 누르면 다른 외형이 나온다."))) return Fail();
+            // Step the body selector from the drawn look until it reaches the female body.
+            // 뽑힌 외형에서 성별 선택을 넘겨 여성으로 맞춥니다.
+            FemaleStyle = RandomStyle;
+            do
+            {
+                Next->OnClicked.Broadcast();
+                FemaleStyle.BodyId = FemaleStyle.BodyId == TEXT("Male") ? TEXT("Female") : TEXT("Male");
+                FemaleStyle.FaceId = FemaleStyle.HairId = NAME_None;
+                if (!Catalog->FindBodyVariant(FemaleStyle.BodyId)->FindClothes(FemaleStyle.ClothesId)) FemaleStyle.ClothesId = NAME_None;
+            }
+            while (FemaleStyle.BodyId != TEXT("Female"));
             if (!CheckPreviewBody(Creation, Menu, FemaleStyle, true) || !ReviewStyleControls(Creation, Menu, FemaleStyle, true)) return Fail();
             if (!CheckStoredBody(Creation, BodyOriginalMember.Appearance)) return Fail();
         }
@@ -1158,10 +1195,9 @@ private:
                     (!bFlowOnly && !Capture(TEXT("00-BodyFemaleAfterCancel.png")))) return Fail();
                 Edit->OnClicked.Broadcast();
                 if (!CheckPreviewBody(Creation, Menu, FemaleStyle, true)) return Fail();
-                Reset->OnClicked.Broadcast();
-                if (!CheckStoredBody(Creation, FemaleStyle) || !CheckPreviewBody(Creation, Menu, DefaultStyle, true)) return Fail();
+                if (!RollAppearance(Creation, Menu, Random, RandomStyle) || !CheckStoredBody(Creation, FemaleStyle)) return Fail();
                 Save->OnClicked.Broadcast();
-                if (!CheckStoredBody(Creation, DefaultStyle) || !CheckPreviewBody(Creation, Menu, DefaultStyle, false)) return Fail();
+                if (!CheckStoredBody(Creation, RandomStyle) || !CheckPreviewBody(Creation, Menu, RandomStyle, false)) return Fail();
             }
             else if (BodyReviewStage == 8)
             {
@@ -1175,10 +1211,10 @@ private:
             }
             else if (BodyReviewStage == 9)
             {
-                if (!CheckStoredBody(Creation, DefaultStyle) || !CheckPreviewBody(Creation, Menu, DefaultStyle, false)) return Fail();
-                if (!bFlowOnly && (!ReviewPartyBounds(Menu, World, FIntPoint(1280, 720), TEXT("body-default-restored")) ||
-                    !Capture(TEXT("00-BodyMaleRestored.png")))) return Fail();
-                Test->AddInfo(TEXT("Appearance arrows, visible modular parts and starting clothes, save, cancel, reset and party draft preservation are verified."));
+                if (!CheckStoredBody(Creation, RandomStyle) || !CheckPreviewBody(Creation, Menu, RandomStyle, false)) return Fail();
+                if (!bFlowOnly && (!ReviewPartyBounds(Menu, World, FIntPoint(1280, 720), TEXT("body-random-saved")) ||
+                    !Capture(TEXT("00-BodyRandomSaved.png")))) return Fail();
+                Test->AddInfo(TEXT("Appearance arrows, visible modular parts and starting clothes, save, cancel, random and party draft preservation are verified."));
                 if (!bFlowOnly) Test->AddInfo(TEXT("Both portraits, RMB rotation, capture release and cancel-facing restoration are verified."));
             }
         }
@@ -1337,7 +1373,7 @@ private:
     bool bBodyReviewFailed = false;
     int32 BodyReviewStage = 0;
     FRunPartyMember BodyOriginalMember;
-    FCharacterAppearanceSelection DefaultStyle;
+    FCharacterAppearanceSelection RandomStyle;
     FCharacterAppearanceSelection FemaleStyle;
     FCharacterAppearanceSelection MaleStyle;
     FVector FullBodyCameraLocation = FVector::ZeroVector;

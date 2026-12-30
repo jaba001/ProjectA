@@ -845,7 +845,7 @@ bool UCharacterCreationWidget::InitializeDetailPanel()
     ProfessionClassSelect->OnSelectionChanged.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleDetailClassChanged);
     ProfessionDetailSave->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::SaveSlotDetails);
     ProfessionDetailClose->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::CloseSlotDetails);
-    AppearanceReset->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleResetAppearance);
+    AppearanceReset->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleRandomAppearance);
     AppearanceZoom->OnClicked.AddUniqueDynamic(this, &UCharacterCreationWidget::HandleToggleZoom);
 
     AppearanceSelectors.SetNum(UE_ARRAY_COUNT(AppearanceFields));
@@ -1040,10 +1040,15 @@ void UCharacterCreationWidget::ChangeAppearanceOption(int32 FieldIndex, int32 Di
     PreviewSelection(MoveTemp(Selection));
 }
 
-void UCharacterCreationWidget::HandleResetAppearance()
+void UCharacterCreationWidget::HandleRandomAppearance()
 {
     if (!bDetailEditable || DetailSlot == INDEX_NONE) return;
-    FCharacterAppearanceSelection Selection;
+    const UCharacterAppearanceCatalog* Catalog = GetAppearanceCatalog(PendingClassId);
+    if (!Catalog) return;
+    // Draw with the same rule as a newly created character.
+    // 새 캐릭터를 만들 때와 같은 규칙으로 외형을 뽑습니다.
+    FRandomStream Random(static_cast<int32>(GetTypeHash(FGuid::NewGuid())));
+    FCharacterAppearanceSelection Selection = Catalog->MakeRandomSelection(Random);
     Selection.ItemIds = PendingAppearance.ItemIds;
     PreviewSelection(MoveTemp(Selection));
 }

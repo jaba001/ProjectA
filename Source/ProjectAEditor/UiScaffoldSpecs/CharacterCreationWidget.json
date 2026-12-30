@@ -185,7 +185,7 @@
 		{ "name": "AppearanceZoom", "type": "Button", "parent": "AppearanceHeader", "bind": true, "padding": [0, 0, 8, 0] },
 		{ "name": "AppearanceZoomLabel", "type": "TextBlock", "parent": "AppearanceZoom", "text": "얼굴 확대", "fontSize": 16, "bind": true, "padding": [15, 7, 15, 7] },
 		{ "name": "AppearanceReset", "type": "Button", "parent": "AppearanceHeader", "bind": true },
-		{ "name": "AppearanceResetLabel", "type": "TextBlock", "parent": "AppearanceReset", "text": "외형 초기화", "fontSize": 16, "padding": [15, 7, 15, 7] },
+		{ "name": "AppearanceResetLabel", "type": "TextBlock", "parent": "AppearanceReset", "text": "외형 랜덤", "fontSize": 16, "padding": [15, 7, 15, 7] },
 		{ "name": "AppearanceBodyControls", "type": "HorizontalBox", "parent": "AppearanceEditor", "horizontalAlignment": "Fill", "padding": [0, 0, 0, 10] },
 		{ "name": "AppearanceBodyLabelBox", "type": "SizeBox", "parent": "AppearanceBodyControls", "widthOverride": 100 },
 		{ "name": "AppearanceBodyLabel", "type": "TextBlock", "parent": "AppearanceBodyLabelBox", "text": "성별", "fontSize": 17, "horizontalAlignment": "Left", "color": [0.65, 0.62, 0.47, 1] },

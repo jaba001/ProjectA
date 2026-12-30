@@ -476,7 +476,7 @@ private:
     void HandleDetailClassChanged(FString SelectedItem, ESelectInfo::Type SelectionType);
 
     UFUNCTION()
-    void HandleResetAppearance();
+    void HandleRandomAppearance();
 
     UFUNCTION()
     void HandleToggleZoom();
