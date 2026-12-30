@@ -191,6 +191,7 @@ private:
     void ReconcileBagRequest();
     void RouteBagNotices(const TArray<FRunBagItemNotice>& Notices, const URunStateSubsystem& CurrentRun);
     void ShowBagMessage(const FText& Message);
+    void ShowNotice(TObjectPtr<UInventoryNoticeWidget>& Notice, const TCHAR* WidgetPath, int32 ZOrder, const FText& Message);
     void RequestLoadoutChange(FGuid CharacterId, TFunctionRef<void()> Execute, TFunctionRef<void()> Send);
     void ExecuteLoadoutChange(FGuid CharacterId, const FText& Success, TFunctionRef<bool(AEncounterManager&, const FRunAccountId&, FText&)> Apply);
     void ExecuteEquipmentChange(const FRunEquipmentCommand& Command);
@@ -278,6 +279,9 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UInventoryNoticeWidget> BagNotice;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UInventoryNoticeWidget> CompanionLog;
 
     FText ItemSaleMessage;
     bool bItemSalePending = false;

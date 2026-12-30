@@ -60,7 +60,7 @@ void ATownBuilding::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     Super::CalcCamera(DeltaTime, OutResult);
     // Shift the projection instead of turning the camera, so the authored angle and perspective stay the same.
     // 카메라를 돌리지 않고 투영만 옮겨 제작된 각도와 원근을 그대로 유지합니다.
-    if (bInConversation) OutResult.OffCenterProjectionOffset.X -= ConversationShift;
+    if (bInConversation) OutResult.OffCenterProjectionOffset.X += ConversationShift;
 }
 
 void ATownBuilding::SetFocused(bool bInFocused)

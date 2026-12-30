@@ -90,8 +90,8 @@ protected:
     UPROPERTY(EditAnywhere, Category = "Town", meta = (Categories = "Town.Theme"))
     FGameplayTag TownTag;
 
-    // How far right of the screen center the NPC stands while the conversation panel covers the left (0 = center, 1 = edge).
-    // 왼쪽에 대화 창이 열린 동안 NPC를 화면 중앙에서 오른쪽으로 옮기는 정도입니다(0 = 중앙, 1 = 끝).
+    // How far left of the screen center the NPC stands while the conversation panel covers the right (0 = center, 1 = edge).
+    // 오른쪽에 대화 창이 열린 동안 NPC를 화면 중앙에서 왼쪽으로 옮기는 정도입니다(0 = 중앙, 1 = 끝).
     UPROPERTY(EditAnywhere, Category = "Town", meta = (ClampMin = "0", ClampMax = "1"))
     float ConversationShift = 0.55f;
 

@@ -144,6 +144,7 @@ void AGameplayPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason
 {
     bPresentationEnding = true;
     if (BagNotice) BagNotice->RemoveFromParent();
+    if (CompanionLog) CompanionLog->RemoveFromParent();
     SetFocusedTownBuilding(nullptr);
     ResetEncounterPresentation();
     if (UTownLevelSubsystem* TownLevels = GetWorld()->GetSubsystem<UTownLevelSubsystem>()) TownLevels->OnTownPresentationChanged.Remove(TownLevelShownHandle);

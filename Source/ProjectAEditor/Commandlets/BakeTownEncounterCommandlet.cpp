@@ -75,10 +75,10 @@ namespace TownEncounterLayout
     void BuildScreen(UWidgetTree* Tree)
     {
         UCanvasPanel* Root = WheatLayout::Root(Tree);
-        UCanvasPanel* Stage = CastChecked<UCanvasPanel>(Place(Root, UCanvasPanel::StaticClass(), TEXT("Stage"), 40, 0, 1180, 860));
+        UCanvasPanel* Stage = CastChecked<UCanvasPanel>(Place(Root, UCanvasPanel::StaticClass(), TEXT("Stage"), -40, 0, 1180, 860));
         UCanvasPanelSlot* Slot = CastChecked<UCanvasPanelSlot>(Stage->Slot);
-        Slot->SetAnchors(FAnchors(0.f, 0.5f));
-        Slot->SetAlignment(FVector2D(0.0, 0.5));
+        Slot->SetAnchors(FAnchors(1.f, 0.5f));
+        Slot->SetAlignment(FVector2D(1.0, 0.5));
         Stage->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
         Place(Stage, UBorder::StaticClass(), TEXT("EncounterPanel"), 0, 0, 1180, 860);
         Label(Stage, TEXT("EncounterTitle"), TEXT("특수 인카운터"), 48, 24, 700, 46, 32, Gold);

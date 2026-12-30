@@ -139,24 +139,33 @@ void AGameplayPlayerController::ClientReceiveBagNotice_Implementation(const FTex
 
 void AGameplayPlayerController::ClientReceiveCompanionReport_Implementation(const FText& Report)
 {
-    ShowBagMessage(Report);
+    // What companions did is only background information, so it stays behind the gameplay root and any open screen covers it.
+    // 동료의 행동은 참고용이므로 게임 화면 뒤에 두어 열린 창에 가려지게 합니다.
+    ShowNotice(CompanionLog, TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_CompanionLogWidget.WBP_CompanionLogWidget_C"), -1, Report);
 }
 
 void AGameplayPlayerController::ShowBagMessage(const FText& Message)
 {
+    // The gameplay root lives on the viewport, above the player layer, so this notice goes above the root.
+    // 게임 화면은 플레이어 레이어 위의 뷰포트에 있으므로 이 알림은 그 위에 올립니다.
+    ShowNotice(BagNotice, TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_InventoryNoticeWidget.WBP_InventoryNoticeWidget_C"), 90, Message);
+}
+
+void AGameplayPlayerController::ShowNotice(TObjectPtr<UInventoryNoticeWidget>& Notice, const TCHAR* WidgetPath, int32 ZOrder, const FText& Message)
+{
+    // Only the receiving controller creates its notices.
+    // 알림은 수신한 컨트롤러만 만듭니다.
     if (!IsLocalController() || bPresentationEnding) return;
-    if (!BagNotice)
+    if (!Notice)
     {
-        UClass* WidgetClass = LoadClass<UInventoryNoticeWidget>(nullptr, TEXT("/Game/User_JeHoon/UI/Gameplay/WBP_InventoryNoticeWidget.WBP_InventoryNoticeWidget_C"));
-        if (WidgetClass) BagNotice = CreateWidget<UInventoryNoticeWidget>(this, WidgetClass);
-        if (!BagNotice)
+        UClass* WidgetClass = LoadClass<UInventoryNoticeWidget>(nullptr, WidgetPath);
+        if (WidgetClass) Notice = CreateWidget<UInventoryNoticeWidget>(this, WidgetClass);
+        if (!Notice)
         {
-            UE_LOG(LogProjectA, Warning, TEXT("인벤토리 알림 위젯을 불러오지 못했습니다."));
+            UE_LOG(LogProjectA, Warning, TEXT("알림 위젯을 불러오지 못했습니다. %s"), WidgetPath);
             return;
         }
-        // The gameplay root lives on the viewport, above the player layer. Only the receiving controller creates this notice.
-        // 게임 화면은 플레이어 레이어 위의 뷰포트에 있으므로 수신 컨트롤러만 그 위에 알림을 올립니다.
-        BagNotice->AddToViewport(90);
+        Notice->AddToViewport(ZOrder);
     }
-    BagNotice->Enqueue(Message);
+    Notice->Enqueue(Message);
 }
