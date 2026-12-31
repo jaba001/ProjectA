@@ -14,6 +14,7 @@ class USkeletalMesh;
 class UPhysicsAsset;
 class UMaterialInterface;
 struct FCharacterAppearanceBodyVariant;
+struct FRunEquipmentVisual;
 
 // Apply instance-only appearance settings without modifying source assets or combat state.
 // 원본 에셋이나 전투 상태를 변경하지 않고 인스턴스의 외형 설정만 적용합니다.
@@ -43,6 +44,7 @@ public:
     bool RefreshAppearance();
 
     void RefreshLayerVisibility();
+    FGameplayTag FindSharedSkin(const FRunEquipmentVisual& Visual) const;
 
     // Repaint the character's own skin and eyes after a town change, or restore them when the change is gone.
     // 마을에서 얻은 변화에 맞춰 피부와 눈의 색을 다시 칠하고, 변화가 없어지면 원래 색으로 되돌립니다.
@@ -98,7 +100,14 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<USkeletalMesh> AppliedBodyMesh;
 
-    TMap<TWeakObjectPtr<UMeshComponent>, FGameplayTag> StyleLayers;
+    struct FStyleLayer
+    {
+        FGameplayTag HiddenBySlot;
+        FGameplayTag BodyPartTag;
+        bool bGarment = false;
+    };
+
+    TMap<TWeakObjectPtr<UMeshComponent>, FStyleLayer> StyleLayers;
     FTransform OriginalMeshTransform = FTransform::Identity;
     FTransform AppliedMeshTransform = FTransform::Identity;
     uint8 OriginalAnimationMode = 0;
@@ -110,7 +119,7 @@ private:
     uint8 LeaderPreviousTickOption = 0;
 
     USkeletalMeshComponent* FindPoseLeader() const;
-    void RemoveModularMeshes();
+    void RemoveModularMeshes(bool bClothesOnly = false);
     void RestorePoseLeader();
     void SaveOriginalBody(USkeletalMeshComponent* Leader);
     void RestoreOriginalBody();

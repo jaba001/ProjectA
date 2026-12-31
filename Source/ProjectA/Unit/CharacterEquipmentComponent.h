@@ -62,6 +62,7 @@ public:
     // 메시를 다시 만들지 않고 현재 몸과 전투 형태에 맞는 메시만 표시합니다.
     void RefreshForm();
     EBodyLook GetBodyLook() const;
+    bool ExposesSkin(FGameplayTag Part) const { return ExposedSkin.HasTagExact(Part); }
     bool HasEquipmentLoadout() const { return Presentation.bHasLoadout; }
     const TArray<FRunEquipmentVisual>& GetEquipment() const { return Presentation.Visuals; }
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -78,6 +79,8 @@ private:
 
     UPROPERTY(Transient)
     TArray<TObjectPtr<UMeshComponent>> EquipmentMeshes;
+
+    FGameplayTagContainer ExposedSkin;
 
     UPROPERTY(Transient)
     TArray<TObjectPtr<UMaterialInterface>> OriginalBodyMaterials;

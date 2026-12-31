@@ -89,6 +89,26 @@ USkeletalMeshComponent* UCharacterAppearanceComponent::FindPoseLeader() const
     return nullptr;
 }
 
+// Only an identical skin layer can reuse the body. Custom fits and material masks stay on the gear.
+// 체형과 동일한 피부만 공유하고 별도 보정이나 가림 재질이 있는 파츠는 장비에 유지합니다.
+FGameplayTag UCharacterAppearanceComponent::FindSharedSkin(const FRunEquipmentVisual& Visual) const
+{
+    if (!bAppearanceApplied || !AppliedCatalog || !Visual.bUseSkinTone
+        || !Visual.bFollowBodyPose || Visual.Role != ERunVisualRole::Gear
+        || !Visual.SocketName.IsNone() || !Visual.RelativeTransform.Equals(FTransform::Identity)
+        || Visual.BodyScale != 1.f || !Visual.MirroredBone.IsNone()
+        || !Visual.HiddenMaterials.IsEmpty() || !Visual.BodyMaterials.IsEmpty()) return {};
+    const FCharacterAppearanceBodyVariant* Body = AppliedCatalog->FindBodyVariant(AppliedSelection.BodyId);
+    if (!Body || Body->Faces.IsEmpty()) return {};
+    for (const FCharacterStyleMesh& Skin : Body->SkinParts)
+    {
+        if (Skin.HiddenBySlot == Visual.SlotTag && Skin.Mesh.ToSoftObjectPath() == Visual.Asset
+            && Skin.Material.ToSoftObjectPath() == Visual.MeshMaterial
+            && (Skin.bMaterialOnAllSlots || Skin.Material.IsNull())) return Skin.BodyPartTag;
+    }
+    return {};
+}
+
 void UCharacterAppearanceComponent::RefreshLayerVisibility()
 {
     const UCharacterEquipmentComponent* Equipment = GetOwner()->FindComponentByClass<UCharacterEquipmentComponent>();
@@ -96,6 +116,8 @@ void UCharacterAppearanceComponent::RefreshLayerVisibility()
     // 마을 전직이 몸 전체를 바꿔도 원래 몸은 숨긴 채 자세의 기준으로 계속 움직입니다.
     const EBodyLook Look = Equipment ? Equipment->GetBodyLook() : EBodyLook::Normal;
     const bool bHidden = Look == EBodyLook::Hidden;
+    const FCharacterAppearanceBodyVariant* Body = AppearanceCatalog ? AppearanceCatalog->FindBodyVariant(Selection.BodyId) : nullptr;
+    const FGameplayTagContainer* CoveredSkin = Body ? &Body->GetHiddenBodyParts(Selection.ClothesId) : nullptr;
     for (UMeshComponent* Mesh : ModularMeshes) if (IsValid(Mesh)) Mesh->SetHiddenInGame(bHidden);
     if (IsValid(PoseLeader))
     {
@@ -106,7 +128,14 @@ void UCharacterAppearanceComponent::RefreshLayerVisibility()
     {
         UMeshComponent* Mesh = Layer.Key.Get();
         if (!IsValid(Mesh)) continue;
-        const bool bCovered = Equipment && Equipment->GetEquipment().ContainsByPredicate([Mesh, Look, Slot = Layer.Value](const FRunEquipmentVisual& Visual)
+        if (Look == EBodyLook::Normal && Equipment
+            && Equipment->ExposesSkin(Layer.Value.BodyPartTag))
+        {
+            Mesh->SetVisibility(true, false);
+            continue;
+        }
+        const bool bCoveredByClothes = CoveredSkin && CoveredSkin->HasTagExact(Layer.Value.BodyPartTag);
+        const bool bCovered = Equipment && Equipment->GetEquipment().ContainsByPredicate([Mesh, Look, Slot = Layer.Value.HiddenBySlot](const FRunEquipmentVisual& Visual)
         {
             if (!Visual.bFollowBodyPose || Visual.Role == ERunVisualRole::Beast) return false;
             if (Look == EBodyLook::KeepFace && Visual.Role == ERunVisualRole::Gear) return false;
@@ -114,7 +143,7 @@ void UCharacterAppearanceComponent::RefreshLayerVisibility()
             const USkeletalMeshComponent* Part = Cast<USkeletalMeshComponent>(Mesh);
             return Part && Visual.Asset.ResolveObject() == Part->GetSkeletalMeshAsset();
         });
-        Mesh->SetVisibility(!bCovered, false);
+        Mesh->SetVisibility(!bCoveredByClothes && !bCovered, false);
     }
 }
 
@@ -140,19 +169,22 @@ void UCharacterAppearanceComponent::RefreshTownSkin()
     RefreshAppearance();
 }
 
-void UCharacterAppearanceComponent::RemoveModularMeshes()
+void UCharacterAppearanceComponent::RemoveModularMeshes(bool bClothesOnly)
 {
-    StyleLayers.Reset();
     // Release each groom before destroying the face it is bound to.
     // 헤어 바인딩이 참조하는 얼굴보다 머리카락과 수염을 먼저 해제합니다.
     for (int32 Index = ModularMeshes.Num() - 1; Index >= 0; --Index)
     {
         UMeshComponent* Mesh = ModularMeshes[Index];
+        const FStyleLayer* Layer = StyleLayers.Find(Mesh);
+        if (bClothesOnly && (!Layer || !Layer->bGarment)) continue;
+        StyleLayers.Remove(Mesh);
+        ModularMeshes.RemoveAt(Index, 1, EAllowShrinking::No);
         if (!IsValid(Mesh)) continue;
         if (AActor* Owner = GetOwner()) Owner->RemoveInstanceComponent(Mesh);
         Mesh->DestroyComponent();
     }
-    ModularMeshes.Reset();
+    if (!bClothesOnly) StyleLayers.Reset();
 }
 
 void UCharacterAppearanceComponent::RestorePoseLeader()
@@ -274,7 +306,9 @@ bool UCharacterAppearanceComponent::ApplyAppearance(bool bSelectionValidated)
     if (!IsValid(Leader) || Leader->IsTemplate() || !IsValid(Leader->GetSkeletalMeshAsset())) return Fail(TEXT("Appearance pose leader is not ready"));
     // Replication and BeginPlay can repeat the same selection after death; retain animation and physics state.
     // 복제와 BeginPlay에서 사망 후 같은 선택이 반복되어도 애니메이션과 물리 상태를 유지합니다.
-    if (bAppearanceApplied && Leader == PoseLeader && AppliedCatalog == AppearanceCatalog && AppliedSelection == Selection && Leader->GetSkeletalMeshAsset() == AppliedBodyMesh) return true;
+    const bool bSameBody = bAppearanceApplied && Leader == PoseLeader
+        && AppliedCatalog == AppearanceCatalog && Leader->GetSkeletalMeshAsset() == AppliedBodyMesh;
+    if (bSameBody && AppliedSelection == Selection) return true;
 
     FText Error;
     if (!bSelectionValidated && !AppearanceCatalog->ValidateSelection(Selection, Error)) return Fail(Error.ToString());
@@ -302,28 +336,45 @@ bool UCharacterAppearanceComponent::ApplyAppearance(bool bSelectionValidated)
         bool bStyleLayer = false;
         bool bHeadPart = false;
         bool bMaterialOnAllSlots = false;
-        bool bUseSkinTone = false;
+        FGameplayTag BodyPartTag;
+        bool bGarment = false;
         FTransform HeadFit = FTransform::Identity;
     };
     FGameplayTagContainer HiddenParts;
     TArray<FAppearanceMeshPlan> MeshPlans;
     const bool bHuman = Body && !Body->Faces.IsEmpty();
+    FCharacterAppearanceSelection WithNewClothes = AppliedSelection;
+    WithNewClothes.ClothesId = Selection.ClothesId;
+    const bool bClothesOnly = bSameBody && bHuman
+        && WithNewClothes == Selection;
     const FCharacterStyleColor* Skin = AppearanceCatalog->FindSkinTone(Selection.SkinToneId);
     TArray<FCharacterGroomPart> Grooms;
-    AppearanceCatalog->GetVisibleGrooms(Selection, Grooms);
-    AppearanceCatalog->ForEachStyleMesh(Selection, [&MeshPlans](const FCharacterStyleMesh& Part, const FCharacterStyleColor* Color)
+    const auto AddLayer = [&MeshPlans](const FCharacterStyleMesh& Part, const FCharacterStyleColor* Color)
     {
         FAppearanceMeshPlan& Plan = MeshPlans.AddDefaulted_GetRef();
         Plan.MeshReference = Part.Mesh;
         if (!Part.Material.IsNull()) Plan.MaterialReferences.Add(Part.Material);
         Plan.bMaterialOnAllSlots = Part.bMaterialOnAllSlots && !Part.Material.IsNull();
-        Plan.bUseSkinTone = Part.bUseSkinTone;
+        Plan.BodyPartTag = Part.BodyPartTag;
         Plan.Color = Color;
         Plan.HiddenBySlot = Part.HiddenBySlot;
         Plan.HeadFit = Part.HeadFit;
         Plan.bStyleLayer = true;
-    });
-    if (AppearanceCatalog->bEnableOutfits)
+    };
+    if (!bClothesOnly)
+    {
+        AppearanceCatalog->GetVisibleGrooms(Selection, Grooms);
+        AppearanceCatalog->ForEachBodyMesh(Selection, AddLayer);
+    }
+    if (bHuman)
+    {
+        for (const FCharacterStyleMesh& Layer : Body->GetClothesLayers(Selection.ClothesId))
+        {
+            AddLayer(Layer, nullptr);
+            MeshPlans.Last().bGarment = true;
+        }
+    }
+    if (!bClothesOnly && AppearanceCatalog->bEnableOutfits)
     {
         for (FName ItemId : Selection.ItemIds)
         {
@@ -385,7 +436,8 @@ bool UCharacterAppearanceComponent::ApplyAppearance(bool bSelectionValidated)
         }
         Plan.Mesh = Mesh;
     }
-    if (bUseModularBody && MeshPlans.IsEmpty()) return Fail(TEXT("Appearance has no visible body or clothing meshes"));
+    if (bUseModularBody && !bClothesOnly
+        && MeshPlans.IsEmpty()) return Fail(TEXT("Appearance has no visible body or clothing meshes"));
     if (!Grooms.IsEmpty())
     {
         const FAppearanceMeshPlan* Face = MeshPlans.FindByPredicate([Skin](const FAppearanceMeshPlan& Plan) { return Plan.Color == Skin; });
@@ -403,7 +455,9 @@ bool UCharacterAppearanceComponent::ApplyAppearance(bool bSelectionValidated)
         }
     }
 
-    RemoveModularMeshes();
+    // Keep the current face, grooms and skin until a change actually affects the body.
+    // 복장만 바꿀 때는 얼굴과 머리카락, 피부 컴포넌트를 그대로 둡니다.
+    RemoveModularMeshes(bClothesOnly);
     if (Leader != PoseLeader)
     {
         RestorePoseLeader();
@@ -453,10 +507,10 @@ bool UCharacterAppearanceComponent::ApplyAppearance(bool bSelectionValidated)
         }
         // Skin shown under clothes shares the face's tone without becoming a head part.
         // 옷 아래로 보이는 피부는 머리 파츠로 취급하지 않고 얼굴과 같은 피부색만 적용합니다.
-        const FCharacterStyleColor* Tone = Plan.Color ? Plan.Color : (Plan.bUseSkinTone ? Skin : nullptr);
+        const FCharacterStyleColor* Tone = Plan.Color ? Plan.Color : (Plan.BodyPartTag.IsValid() ? Skin : nullptr);
         if (Tone) Tone->ApplyTo(*Follower);
         if (Tone) PaintTownSkin(*Follower);
-        if (Plan.bStyleLayer) StyleLayers.Add(Follower, Plan.HiddenBySlot);
+        if (Plan.bStyleLayer) StyleLayers.Add(Follower, FStyleLayer{Plan.HiddenBySlot, Plan.BodyPartTag, Plan.bGarment});
         Follower->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Follower->SetGenerateOverlapEvents(false);
         Follower->SetCanEverAffectNavigation(false);
@@ -471,7 +525,7 @@ bool UCharacterAppearanceComponent::ApplyAppearance(bool bSelectionValidated)
             UGroomComponent* Groom = NewObject<UGroomComponent>(Owner, NAME_None, RF_Transient);
             Owner->AddInstanceComponent(Groom);
             ModularMeshes.Add(Groom);
-            StyleLayers.Add(Groom, Part.HiddenBySlot);
+            StyleLayers.Add(Groom, FStyleLayer{Part.HiddenBySlot, {}, false});
             Groom->SetupAttachment(Follower);
             Groom->SetUseCards(true);
             Groom->SetGroomAsset(Binding->GetGroom(), Binding, false);
@@ -482,13 +536,19 @@ bool UCharacterAppearanceComponent::ApplyAppearance(bool bSelectionValidated)
 
     // Keep the original animation and ragdoll leader evaluating even while its surface is hidden.
     // 원본 표면을 숨겨도 애니메이션과 래그돌을 담당하는 리더는 계속 계산합니다.
-    Leader->VisibilityBasedAnimTickOption = MeshPlans.IsEmpty() ? static_cast<EVisibilityBasedAnimTickOption>(LeaderPreviousTickOption) : EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+    Leader->VisibilityBasedAnimTickOption = ModularMeshes.IsEmpty()
+        ? static_cast<EVisibilityBasedAnimTickOption>(LeaderPreviousTickOption) : EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
     Leader->SetVisibility(bUseModularBody ? false : bLeaderWasVisible, false);
     AppliedCatalog = AppearanceCatalog;
     AppliedSelection = Selection;
     AppliedBodyMesh = BodyMesh;
     bAppearanceApplied = true;
-    if (UCharacterEquipmentComponent* Equipment = Owner->FindComponentByClass<UCharacterEquipmentComponent>()) Equipment->RefreshEquipment();
+    if (UCharacterEquipmentComponent* Equipment = Owner->FindComponentByClass<UCharacterEquipmentComponent>())
+    {
+        if (bClothesOnly) Equipment->RefreshForm();
+        else if (!Equipment->RefreshEquipment()) RefreshLayerVisibility();
+    }
+    else RefreshLayerVisibility();
     return true;
 }
 

@@ -84,6 +84,12 @@ const TArray<FCharacterStyleMesh>& FCharacterAppearanceBodyVariant::GetClothesLa
     return Style ? Style->Layers : BaseLayers;
 }
 
+const FGameplayTagContainer& FCharacterAppearanceBodyVariant::GetHiddenBodyParts(FName Id) const
+{
+    const FCharacterClothesStyle* Style = FindClothes(Id);
+    return Style ? Style->HiddenBodyParts : BaseHiddenBodyParts;
+}
+
 const FCharacterHairStyle* UCharacterAppearanceCatalog::FindHair(const FCharacterAppearanceSelection& Selection) const
 {
     const FCharacterAppearanceBodyVariant* Body = FindBodyVariant(Selection.BodyId);
@@ -107,19 +113,24 @@ void UCharacterAppearanceCatalog::GetVisibleGrooms(const FCharacterAppearanceSel
 void UCharacterAppearanceCatalog::CollectAssets(const FCharacterAppearanceSelection& Selection, TArray<FSoftObjectPath>& OutAssets) const
 {
     const auto Add = [&OutAssets](const FSoftObjectPath& Path) { if (!Path.IsNull()) OutAssets.AddUnique(Path); };
+    const auto AddLayer = [&Add](const FCharacterStyleMesh& Part)
+    {
+        Add(Part.Mesh.ToSoftObjectPath());
+        Add(Part.Material.ToSoftObjectPath());
+    };
     if (const FCharacterAppearanceBodyVariant* Body = FindBodyVariant(Selection.BodyId))
     {
         Add(Body->Mesh.ToSoftObjectPath());
         Add(Body->AnimationClass.ToSoftObjectPath());
+        if (!Body->Faces.IsEmpty())
+        {
+            for (const FCharacterStyleMesh& Layer : Body->GetClothesLayers(Selection.ClothesId)) AddLayer(Layer);
+        }
     }
     TArray<FCharacterGroomPart> Grooms;
     GetVisibleGrooms(Selection, Grooms);
     for (const FCharacterGroomPart& Groom : Grooms) Add(Groom.Binding.ToSoftObjectPath());
-    ForEachStyleMesh(Selection, [&Add](const FCharacterStyleMesh& Part, const FCharacterStyleColor*)
-    {
-        Add(Part.Mesh.ToSoftObjectPath());
-        Add(Part.Material.ToSoftObjectPath());
-    });
+    ForEachBodyMesh(Selection, [&AddLayer](const FCharacterStyleMesh& Part, const FCharacterStyleColor*) { AddLayer(Part); });
     FGameplayTagContainer HiddenParts;
     if (bEnableOutfits)
     {
@@ -223,9 +234,9 @@ FCharacterAppearanceSelection UCharacterAppearanceCatalog::MakeRandomSelection(F
     return Selection;
 }
 
-// Share the same part selection between preloading and pose followers.
-// 사전 로드와 포즈 추종 메시 생성에 같은 파츠 선택을 사용합니다.
-void UCharacterAppearanceCatalog::ForEachStyleMesh(const FCharacterAppearanceSelection& Selection, TFunctionRef<void(const FCharacterStyleMesh&, const FCharacterStyleColor*)> Visit) const
+// Keep skin on the body even under a long sleeve so a clothes swap only changes visibility.
+// 긴소매 안에서도 피부는 체형에 유지하고 복장을 교체할 때 표시 여부만 바꿉니다.
+void UCharacterAppearanceCatalog::ForEachBodyMesh(const FCharacterAppearanceSelection& Selection, TFunctionRef<void(const FCharacterStyleMesh&, const FCharacterStyleColor*)> Visit) const
 {
     const FCharacterAppearanceBodyVariant* Body = FindBodyVariant(Selection.BodyId);
     if (!Body) return;
@@ -242,7 +253,7 @@ void UCharacterAppearanceCatalog::ForEachStyleMesh(const FCharacterAppearanceSel
     {
         if (!Helmet || !Helmet->CoversHair(Part.HiddenBySlot)) Visit(Part, Color);
     }
-    for (const FCharacterStyleMesh& Part : Body->GetClothesLayers(Selection.ClothesId)) Visit(Part, nullptr);
+    for (const FCharacterStyleMesh& Part : Body->SkinParts) Visit(Part, nullptr);
 }
 
 const FCharacterAppearanceItem* UCharacterAppearanceCatalog::FindItem(FName ItemId) const
@@ -300,17 +311,42 @@ bool UCharacterAppearanceCatalog::ValidateSelection(const FCharacterAppearanceSe
         static const FGameplayTag HeadSlot = FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Head"));
         const FCharacterHelmetStyle* Helmet = SelectedBody ? SelectedBody->FindHelmet(InSelection.HelmetId) : nullptr;
         if (!Helmet || SelectedBody->Faces.IsEmpty() || !ValidOptions(SelectedBody->Helmets)
-            || Helmet->Part.Mesh.IsNull() || Helmet->Part.HiddenBySlot != HeadSlot)
+            || Helmet->Part.Mesh.IsNull() || Helmet->Part.BodyPartTag.IsValid() || Helmet->Part.HiddenBySlot != HeadSlot)
         {
             return Fail(FText::FromString(TEXT("이 체형에 맞는 투구를 선택하세요.")));
         }
     }
     const auto MissingLayer = [](const FCharacterStyleMesh& Layer) { return Layer.Mesh.IsNull() || (Layer.bMaterialOnAllSlots && Layer.Material.IsNull()); };
+    TSet<FSoftObjectPath> SkinMeshes;
+    if (SelectedBody && !SelectedBody->Faces.IsEmpty())
+    {
+        FGameplayTagContainer SkinTags;
+        for (const FCharacterStyleMesh& Part : SelectedBody->SkinParts)
+        {
+            if (MissingLayer(Part) || !Part.BodyPartTag.MatchesTag(TAG_AppearanceBody)
+                || Part.BodyPartTag == TAG_AppearanceBody || SkinTags.HasTagExact(Part.BodyPartTag)
+                || SkinMeshes.Contains(Part.Mesh.ToSoftObjectPath()))
+            {
+                return Fail(FText::FromString(TEXT("체형의 피부 메시 또는 부위 태그가 올바르지 않습니다.")));
+            }
+            SkinTags.AddTag(Part.BodyPartTag);
+            SkinMeshes.Add(Part.Mesh.ToSoftObjectPath());
+        }
+        if (SkinTags.Num() > MaxBodyParts || !SkinTags.HasAllExact(SelectedBody->GetHiddenBodyParts(InSelection.ClothesId)))
+        {
+            return Fail(FText::FromString(TEXT("복장이 가리는 신체 부위가 체형과 맞지 않습니다.")));
+        }
+    }
+    const auto InvalidGarment = [&SkinMeshes, MissingLayer](const FCharacterStyleMesh& Layer)
+    {
+        return MissingLayer(Layer) || Layer.BodyPartTag.IsValid()
+            || SkinMeshes.Contains(Layer.Mesh.ToSoftObjectPath());
+    };
     if (!InSelection.ClothesId.IsNone())
     {
         const FCharacterClothesStyle* Clothes = SelectedBody ? SelectedBody->FindClothes(InSelection.ClothesId) : nullptr;
         if (!Clothes || SelectedBody->Faces.IsEmpty() || !ValidOptions(SelectedBody->Clothes)
-            || Clothes->Layers.IsEmpty() || Clothes->Layers.Num() > MaxMeshesPerItem || Clothes->Layers.ContainsByPredicate(MissingLayer))
+            || Clothes->Layers.IsEmpty() || Clothes->Layers.Num() > MaxMeshesPerItem || Clothes->Layers.ContainsByPredicate(InvalidGarment))
         {
             return Fail(FText::FromString(TEXT("이 체형에 맞는 복장을 선택하세요.")));
         }
@@ -318,7 +354,11 @@ bool UCharacterAppearanceCatalog::ValidateSelection(const FCharacterAppearanceSe
     if (SelectedBody && !SelectedBody->Faces.IsEmpty())
     {
         const FCharacterFaceStyle* Face = ResolveOption(SelectedBody->Faces, InSelection.FaceId);
-        const auto InvalidPart = [](const FCharacterStyleMesh& Part) { return Part.Mesh.IsNull() || Part.Material.IsNull(); };
+        const auto InvalidPart = [](const FCharacterStyleMesh& Part)
+        {
+            return Part.Mesh.IsNull() || Part.Material.IsNull()
+                || Part.BodyPartTag.IsValid();
+        };
         if (!ValidOptions(SelectedBody->Faces) || !Face || InvalidPart(Face->Face)
             || !ValidOptions(Face->HairStyles) || !ValidOptions(SkinTones) || !ValidOptions(HairColors)
             || !ResolveOption(SkinTones, InSelection.SkinToneId) || !ResolveOption(HairColors, InSelection.HairColorId))
@@ -328,7 +368,7 @@ bool UCharacterAppearanceCatalog::ValidateSelection(const FCharacterAppearanceSe
         const FCharacterHairStyle* Hair = Face->ResolveHair(InSelection.HairId);
         if (!Hair || Hair->Parts.Num() + Hair->Grooms.Num() > MaxMeshesPerItem || Hair->Parts.ContainsByPredicate(InvalidPart)
             || Hair->Grooms.ContainsByPredicate([](const FCharacterGroomPart& Part) { return Part.Binding.IsNull(); })
-            || SelectedBody->BaseLayers.Num() > MaxMeshesPerItem || SelectedBody->BaseLayers.ContainsByPredicate(MissingLayer))
+            || SelectedBody->BaseLayers.Num() > MaxMeshesPerItem || SelectedBody->BaseLayers.ContainsByPredicate(InvalidGarment))
         {
             return Fail(FText::FromString(TEXT("선택한 머리 모양이나 기본 복장을 사용할 수 없습니다.")));
         }

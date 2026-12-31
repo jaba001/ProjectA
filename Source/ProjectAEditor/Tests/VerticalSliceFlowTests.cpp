@@ -796,6 +796,11 @@ private:
         if (Equipment && Equipment->HasEquipmentLoadout()) return false;
         const TArray<FCharacterStyleMesh>& Clothes = Body->GetClothesLayers(Appearance->Selection.ClothesId);
         if (!Appearance->Selection.OutfitId.IsNone() || Clothes.IsEmpty()) return false;
+        const FGameplayTagContainer& Covered = Body->GetHiddenBodyParts(Appearance->Selection.ClothesId);
+        for (const FCharacterStyleMesh& Part : Body->SkinParts)
+        {
+            if (Visible.Contains(Part.Mesh.ToSoftObjectPath()) == Covered.HasTagExact(Part.BodyPartTag)) return false;
+        }
         for (const FCharacterStyleMesh& Layer : Clothes)
         {
             if (!Visible.Contains(Layer.Mesh.ToSoftObjectPath())) return false;

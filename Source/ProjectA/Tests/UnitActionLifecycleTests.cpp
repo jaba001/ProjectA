@@ -653,6 +653,7 @@ bool FClothesCustomizationTest::RunTest(const FString& Parameters)
         int32 TonedSlots = 0;
         for (const USkeletalMeshComponent* Part : TInlineComponentArray<USkeletalMeshComponent*>(Unit))
         {
+            if (!Part->IsVisible()) continue;
             for (int32 Slot = 0; FSoftObjectPath(Part->GetSkeletalMeshAsset()) == Asset && Slot < Part->GetNumMaterials(); ++Slot)
             {
                 const UMaterialInterface* Material = Part->GetMaterial(Slot);
@@ -689,17 +690,41 @@ bool FClothesCustomizationTest::RunTest(const FString& Parameters)
         Equipped.Asset = BaseChest->Mesh.ToSoftObjectPath();
         Equipped.SlotTag = BodySlot;
         Equipped.bFollowBodyPose = true;
+        const FGameplayTag ArmTag = FGameplayTag::RequestGameplayTag(TEXT("Appearance.Body.Arms"));
+        const FCharacterStyleMesh* Skin = Body.SkinParts.FindByPredicate([ArmTag](const FCharacterStyleMesh& Part) { return Part.BodyPartTag == ArmTag; });
+        if (!TestNotNull(TEXT("체형에 등록한 맨팔 메시"), Skin)) return false;
+        const FSoftObjectPath ArmMesh = Skin->Mesh.ToSoftObjectPath();
+        Selection.ClothesId = NAME_None;
+        if (!Unit->CharacterAppearance->SetAppearance(Catalog, Selection)) return false;
+        TestEqual(TEXT("기본 긴소매는 팔을 가린다"), VisibleCount(ArmMesh), 0);
+        TWeakObjectPtr<USkeletalMeshComponent> OriginalArms;
+        TWeakObjectPtr<USkeletalMeshComponent> OriginalFace;
+        for (USkeletalMeshComponent* Part : TInlineComponentArray<USkeletalMeshComponent*>(Unit))
+        {
+            if (FSoftObjectPath(Part->GetSkeletalMeshAsset()) == ArmMesh) OriginalArms = Part;
+            if (Part->GetSkeletalMeshAsset() == Body.Faces[0].Face.Mesh.Get()) OriginalFace = Part;
+        }
+        int32 ShortSleeves = 0;
         for (const FCharacterClothesStyle& Clothes : Body.Clothes)
         {
             Selection.ClothesId = Clothes.Id;
             if (!TestTrue(*FString::Printf(TEXT("%s %s 복장 적용"), *Body.BodyId.ToString(), *Clothes.Id.ToString()), Unit->CharacterAppearance->SetAppearance(Catalog, Selection))) return false;
             const auto Wears = [&Clothes](const FCharacterStyleMesh& Layer) { return Clothes.Layers.ContainsByPredicate([&Layer](const FCharacterStyleMesh& Other) { return Other.Mesh == Layer.Mesh; }); };
+            TestFalse(TEXT("옷에는 체형의 맨팔을 중복 저장하지 않는다"), Wears(*Skin));
+            TestTrue(TEXT("복장 교체 시 얼굴과 팔 컴포넌트 유지"), OriginalFace.IsValid() && OriginalArms.IsValid());
+            const bool bBareArms = !Clothes.HiddenBodyParts.HasTagExact(ArmTag);
+            TestEqual(TEXT("소매 길이에 따라 체형의 팔을 표시한다"), VisibleCount(ArmMesh), bBareArms ? 1 : 0);
+            if (bBareArms)
+            {
+                ++ShortSleeves;
+                BareSlots += CheckUnderlayer(ArmMesh, Skin->Material.Get(), true);
+            }
             TestTrue(TEXT("몸통 장비에 가려지는 상의를 포함한다"), Clothes.Layers.ContainsByPredicate([BodySlot](const FCharacterStyleMesh& Layer) { return Layer.HiddenBySlot == BodySlot; }));
             for (const FCharacterStyleMesh& Layer : Clothes.Layers)
             {
                 const FSoftObjectPath Asset = Layer.Mesh.ToSoftObjectPath();
                 TestEqual(TEXT("복장 레이어를 한 개씩 표시"), VisibleCount(Asset), 1);
-                if (Layer.bMaterialOnAllSlots) BareSlots += CheckUnderlayer(Asset, Layer.Material.Get(), Layer.bUseSkinTone);
+                if (Layer.bMaterialOnAllSlots) CheckUnderlayer(Asset, Layer.Material.Get(), false);
             }
             for (const FCharacterStyleMesh& Layer : Body.BaseLayers)
             {
@@ -712,15 +737,18 @@ bool FClothesCustomizationTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("외형 선택은 장비를 지급하지 않는다"), Unit->CharacterEquipment->GetEquipment().IsEmpty());
             if (!Unit->CharacterEquipment->SetEquipment(true, {Equipped})) return false;
             TestEqual(TEXT("몸통 장비만 표시한다"), VisibleCount(Equipped.Asset), 1);
+            TestEqual(TEXT("긴소매 갑옷이 체형의 맨팔을 가린다"), VisibleCount(ArmMesh), 0);
             for (const FCharacterStyleMesh& Layer : Clothes.Layers)
             {
                 if (Layer.Mesh.ToSoftObjectPath() != Equipped.Asset) TestEqual(TEXT("몸통 장비가 상의와 맨팔 피부를 가린다"), VisibleCount(Layer.Mesh.ToSoftObjectPath()), Layer.HiddenBySlot == BodySlot ? 0 : 1);
             }
             if (!Unit->CharacterEquipment->SetEquipment(true, {})) return false;
+            TestEqual(TEXT("갑옷을 벗으면 선택한 소매에 맞춰 맨팔 복원"), VisibleCount(ArmMesh), bBareArms ? 1 : 0);
             for (const FCharacterStyleMesh& Layer : Clothes.Layers) TestEqual(TEXT("장비를 벗으면 선택한 복장 복원"), VisibleCount(Layer.Mesh.ToSoftObjectPath()), 1);
         }
-        // Short-sleeve armor brings its own bare arms, so the selected clothes' arms stay hidden while the tone carries over.
-        // 반소매 갑옷은 자체 맨팔을 함께 표시하므로 선택한 복장의 팔은 숨기고 피부색은 그대로 이어집니다.
+        TestEqual(TEXT("체형별 반소매 튜닉 다섯 벌"), ShortSleeves, 5);
+        // A matching short-sleeve armor layer should expose the existing arms even over a long sleeve.
+        // 반소매 갑옷이 체형과 같은 팔을 쓸 때는 긴소매 위에 입어도 기존 팔을 표시합니다.
         FRunPartyMember Wearer;
         Wearer.CharacterId = FGuid::NewGuid();
         Wearer.ClassId = TEXT("Rogue");
@@ -737,13 +765,37 @@ bool FClothesCustomizationTest::RunTest(const FString& Parameters)
         const FRunEquipmentVisual* Arms = Worn.FindByPredicate([](const FRunEquipmentVisual& Part) { return Part.bUseSkinTone; });
         if (!TestNotNull(TEXT("반소매 갑옷의 맨팔"), Arms)) return false;
         TestEqual(TEXT("갑옷의 맨팔을 한 벌만 표시한다"), VisibleCount(Arms->Asset), 1);
+        TestTrue(TEXT("반소매 갑옷에 기존 체형의 팔을 사용한다"), OriginalArms.IsValid() && OriginalArms->IsVisible());
+        int32 ArmCount = 0;
+        for (const USkeletalMeshComponent* Part : TInlineComponentArray<USkeletalMeshComponent*>(Unit))
+        {
+            if (FSoftObjectPath(Part->GetSkeletalMeshAsset()) == ArmMesh) ++ArmCount;
+        }
+        TestEqual(TEXT("장비에 숨은 팔도 중복 생성하지 않는다"), ArmCount, 1);
         TestTrue(TEXT("갑옷의 맨팔도 체형의 피부 재질과 선택한 피부색을 쓴다"), CheckUnderlayer(Arms->Asset, Cast<UMaterialInterface>(Arms->MeshMaterial.ResolveObject()), true) > 0);
-        if (!Unit->CharacterEquipment->SetEquipment(true, {})) return false;
         Selection.ClothesId = NAME_None;
         if (!Unit->CharacterAppearance->SetAppearance(Catalog, Selection)) return false;
+        TestEqual(TEXT("착용 중 기본 복장으로 바꿔도 갑옷의 팔만 표시한다"), VisibleCount(Arms->Asset), 1);
+        if (!Unit->CharacterEquipment->SetEquipment(true, {})) return false;
+        TestEqual(TEXT("갑옷 해제 시 기본 긴소매가 팔을 가린다"), VisibleCount(ArmMesh), 0);
         for (const FCharacterStyleMesh& Layer : Body.BaseLayers) TestEqual(TEXT("선택을 비우면 기본 복장 복원"), VisibleCount(Layer.Mesh.ToSoftObjectPath()), 1);
     }
     TestTrue(TEXT("반소매 복장은 피부색 맨팔을 표시한다"), BareSlots > 0);
+
+    UCharacterAppearanceCatalog* InvalidCatalog = DuplicateObject<UCharacterAppearanceCatalog>(Catalog, GetTransientPackage());
+    if (!TestFalse(TEXT("체형 목록이 비어 있지 않다"), InvalidCatalog->BodyVariants.IsEmpty())) return false;
+    FCharacterAppearanceBodyVariant& EditedBody = InvalidCatalog->BodyVariants[0];
+    FCharacterAppearanceSelection Edited;
+    Edited.BodyId = EditedBody.BodyId;
+    Edited.ClothesId = EditedBody.Clothes[0].Id;
+    FCharacterStyleMesh DuplicateArm = EditedBody.SkinParts[0];
+    DuplicateArm.BodyPartTag = FGameplayTag();
+    EditedBody.Clothes[0].Layers.Add(DuplicateArm);
+    TestFalse(TEXT("옷에 신체 메시를 중복 지정하면 거부한다"), InvalidCatalog->ValidateSelection(Edited, Error));
+    EditedBody.Clothes[0].Layers.Pop();
+    EditedBody.Clothes[0].HiddenBodyParts.AddTag(EditedBody.SkinParts[0].BodyPartTag);
+    EditedBody.SkinParts.Reset();
+    TestFalse(TEXT("가릴 부위가 체형에 없으면 거부한다"), InvalidCatalog->ValidateSelection(Edited, Error));
 
     // Random looks must always be startable and eventually reach every body, face and clothes choice.
     // 무작위 외형은 항상 게임을 시작할 수 있어야 하고 모든 체형·얼굴·복장이 나올 수 있어야 합니다.

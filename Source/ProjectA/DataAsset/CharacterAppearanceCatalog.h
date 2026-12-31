@@ -58,10 +58,10 @@ struct PROJECTA_API FCharacterStyleMesh
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
     bool bMaterialOnAllSlots = false;
 
-    // Skin exposed by clothes follows the selected skin tone, as the face does.
-    // 옷 밖으로 드러나는 피부는 얼굴처럼 선택한 피부색을 따릅니다.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
-    bool bUseSkinTone = false;
+    // Only skin meshes owned by the body carry a region tag and receive the face's skin tone.
+    // 체형에 속한 피부 메시만 부위 태그를 가지며 얼굴과 같은 피부색을 적용합니다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance", meta = (Categories = "Appearance.Body"))
+    FGameplayTag BodyPartTag;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
     FGameplayTag HiddenBySlot;
@@ -86,8 +86,8 @@ struct PROJECTA_API FCharacterHelmetStyle : public FCharacterStyleOption
     bool CoversHair(FGameplayTag HiddenBySlot) const { return bHideFacialHair || Part.HiddenBySlot == HiddenBySlot; }
 };
 
-// Cosmetic clothes carry no item or combat values and replace every base layer of their body.
-// 외형 전용 복장은 아이템·전투 수치가 없으며 해당 체형의 기본 레이어 전체를 대신합니다.
+// Clothing replaces only garments and specifies which skin regions it covers.
+// 복장은 옷만 교체하고 천이 가리는 신체 부위를 지정합니다.
 USTRUCT(BlueprintType)
 struct PROJECTA_API FCharacterClothesStyle : public FCharacterStyleOption
 {
@@ -95,6 +95,9 @@ struct PROJECTA_API FCharacterClothesStyle : public FCharacterStyleOption
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
     TArray<FCharacterStyleMesh> Layers;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance", meta = (Categories = "Appearance.Body"))
+    FGameplayTagContainer HiddenBodyParts;
 };
 
 USTRUCT(BlueprintType)
@@ -177,7 +180,13 @@ struct PROJECTA_API FCharacterAppearanceBodyVariant
     const FCharacterHelmetStyle* FindHelmet(FName Id) const;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+    TArray<FCharacterStyleMesh> SkinParts;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
     TArray<FCharacterStyleMesh> BaseLayers;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance", meta = (Categories = "Appearance.Body"))
+    FGameplayTagContainer BaseHiddenBodyParts;
 
     // Selectable alternatives to the base layers. An empty identifier keeps the base layers.
     // 기본 레이어 대신 고를 수 있는 복장입니다. 식별자가 비어 있으면 기본 레이어를 유지합니다.
@@ -186,6 +195,7 @@ struct PROJECTA_API FCharacterAppearanceBodyVariant
 
     const FCharacterClothesStyle* FindClothes(FName Id) const;
     const TArray<FCharacterStyleMesh>& GetClothesLayers(FName Id) const;
+    const FGameplayTagContainer& GetHiddenBodyParts(FName Id) const;
 };
 
 USTRUCT(BlueprintType)
@@ -282,7 +292,7 @@ public:
     // 새 캐릭터의 외형을 무작위로 정합니다. 뽑은 얼굴과 머리가 보이도록 투구는 씌우지 않습니다.
     FCharacterAppearanceSelection MakeRandomSelection(FRandomStream& Random) const;
 
-    void ForEachStyleMesh(const FCharacterAppearanceSelection& Selection, TFunctionRef<void(const FCharacterStyleMesh&, const FCharacterStyleColor*)> Visit) const;
+    void ForEachBodyMesh(const FCharacterAppearanceSelection& Selection, TFunctionRef<void(const FCharacterStyleMesh&, const FCharacterStyleColor*)> Visit) const;
     const FCharacterHairStyle* FindHair(const FCharacterAppearanceSelection& Selection) const;
     void GetVisibleGrooms(const FCharacterAppearanceSelection& Selection, TArray<FCharacterGroomPart>& OutGrooms) const;
 

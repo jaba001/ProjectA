@@ -105,6 +105,7 @@ void UCharacterEquipmentComponent::RemoveEquipmentMeshes()
         Mesh->DestroyComponent();
     }
     EquipmentMeshes.Reset();
+    ExposedSkin.Reset();
 }
 
 void UCharacterEquipmentComponent::RestoreBodyMaterials()
@@ -321,9 +322,20 @@ bool UCharacterEquipmentComponent::RefreshEquipment()
     // Resolve every mesh and attachment before replacing the visible equipment.
     // 보이는 장비를 교체하기 전에 모든 메시와 부착 지점을 확인합니다.
     TArray<TObjectPtr<UMeshComponent>> NewMeshes;
+    FGameplayTagContainer NewExposedSkin;
+    const UCharacterAppearanceComponent* Look = Owner->FindComponentByClass<UCharacterAppearanceComponent>();
     for (int32 Index = 0; Index < Presentation.Visuals.Num(); ++Index)
     {
         const FRunEquipmentVisual& Visual = Presentation.Visuals[Index];
+        const FGameplayTag SharedPart = Look ? Look->FindSharedSkin(Visual) : FGameplayTag();
+        if (SharedPart.IsValid())
+        {
+            // Preserve visual indices without creating a second skin mesh owned by equipment.
+            // 장비용 피부 메시를 중복 생성하지 않고 표시 항목의 인덱스를 유지합니다.
+            NewExposedSkin.AddTag(SharedPart);
+            NewMeshes.Add(nullptr);
+            continue;
+        }
         UMeshComponent* Mesh = nullptr;
         if (UStaticMesh* StaticAsset = Cast<UStaticMesh>(Assets[Index]))
         {
@@ -342,14 +354,11 @@ bool UCharacterEquipmentComponent::RefreshEquipment()
         {
             for (int32 Slot = 0; Slot < Mesh->GetNumMaterials(); ++Slot) Mesh->SetMaterial(Slot, MeshMaterials[Index]);
         }
-        if (Visual.bUseSkinTone)
+        if (Visual.bUseSkinTone && Look
+            && Look->AppearanceCatalog)
         {
-            const UCharacterAppearanceComponent* Look = Owner->FindComponentByClass<UCharacterAppearanceComponent>();
-            if (Look && Look->AppearanceCatalog)
-            {
-                if (const FCharacterStyleColor* Skin = Look->AppearanceCatalog->FindSkinTone(Look->Selection.SkinToneId)) Skin->ApplyTo(*Mesh);
-                Look->PaintTownSkin(*Mesh);
-            }
+            if (const FCharacterStyleColor* Skin = Look->AppearanceCatalog->FindSkinTone(Look->Selection.SkinToneId)) Skin->ApplyTo(*Mesh);
+            Look->PaintTownSkin(*Mesh);
         }
         Owner->AddInstanceComponent(Mesh);
         NewMeshes.Add(Mesh);
@@ -389,6 +398,7 @@ bool UCharacterEquipmentComponent::RefreshEquipment()
     RestoreStealth();
     RemoveEquipmentMeshes();
     EquipmentMeshes = MoveTemp(NewMeshes);
+    ExposedSkin = MoveTemp(NewExposedSkin);
     UpdateShieldPose(Body);
     RestoreBodyMaterials();
     if (!BodyMaterials.IsEmpty())

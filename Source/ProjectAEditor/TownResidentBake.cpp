@@ -113,7 +113,7 @@ int32 UCharacterAppearanceAssetLibrary::BakeTownResident(ASkeletalMeshActor* Act
             || Body->AnimationData.AnimToPlay != Idle)) return -1;
         // Use the player catalog's fitted face and helmet. The town recipe supplies the complete outfit.
         // 플레이어 카탈로그의 보정된 얼굴과 투구를 쓰고 주민 제작표에서 복장 한 벌을 지정한다.
-        Catalog->ForEachStyleMesh(Selection, [&](const FCharacterStyleMesh& Style, const FCharacterStyleColor* Color)
+        Catalog->ForEachBodyMesh(Selection, [&](const FCharacterStyleMesh& Style, const FCharacterStyleColor* Color)
         {
             if (Color || Style.HiddenBySlot == FGameplayTag::RequestGameplayTag(TEXT("Equipment.Slot.Head")))
             {
