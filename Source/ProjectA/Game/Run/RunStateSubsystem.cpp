@@ -73,6 +73,7 @@ void URunStateSubsystem::ClearRunMemory()
     LastResult = ECombatResult::None;
     CombatReport = FCombatReport();
     CombatCheckpoint = FCombatCheckpointData();
+    PendingRating = FRunRatingSettlement();
     SaveError = FText::GetEmpty();
 }
 
@@ -163,22 +164,22 @@ bool URunStateSubsystem::ReadPlayerRating(int32& OutRating, FText& OutError) con
     return true;
 }
 
-bool URunStateSubsystem::CanRateRun() const
+bool URunStateSubsystem::CanRateRun(const FRunIdentityData& Identity, const FRunTargetState& Target) const
 {
-    const bool bSinglePlayer = !bManagedRun && RunIdentity.RunId.IsValid() && RunIdentity.OriginalParticipants.Num() == 1;
+    const bool bSinglePlayer = !bManagedRun && Identity.RunId.IsValid() && Identity.OriginalParticipants.Num() == 1;
     return !RatingSlot.IsEmpty()
         && bSinglePlayer
-        && TargetRun.PvpMatch.SchemaVersion == 1
-        && !TargetRun.PvpMatch.bUnratedLegacy;
+        && Target.PvpMatch.SchemaVersion == 1
+        && !Target.PvpMatch.bUnratedLegacy;
 }
 
-int32 URunStateSubsystem::GetRunRatingDelta() const
+int32 URunStateSubsystem::GetRunRatingDelta(const URunSaveGame& Save)
 {
     TArray<FPlayerRatedMatch> Matches;
-    const FRunPvpMatchState& Policy = TargetRun.PvpMatch;
+    const FRunPvpMatchState& Policy = Save.TargetRun.PvpMatch;
     for (int32 Round = 1; Round <= Policy.Rounds.Num(); ++Round)
     {
-        const ERunPvpRoundResult Result = GetPvpRoundResult(Round);
+        const ERunPvpRoundResult Result = Save.TargetRun.GetPvpRoundResult(Round, Save.CompletedNodes.Num(), Save.Phase == ERunPhase::Defeat);
         if (Result == ERunPvpRoundResult::Pending) continue;
         FPlayerRatedMatch& Match = Matches.AddDefaulted_GetRef();
         Match.OpponentRating = Policy.Rounds[Round - 1].Rating;
@@ -190,7 +191,7 @@ int32 URunStateSubsystem::GetRunRatingDelta() const
 FRunRatingView URunStateSubsystem::GetRunRatingView() const
 {
     FRunRatingView View;
-    if (!CanRateRun()) return View;
+    if (!CanRateRun(RunIdentity, TargetRun)) return View;
     View.bRated = true;
     if (SettledRatingProfile.LastRunId != RunIdentity.RunId) return View;
     View.bSettled = true;
@@ -226,21 +227,87 @@ void URunStateSubsystem::PublishChoiceHistory(const URunSaveGame& Save, const FS
     if (Signature != ExportedChoiceHistory && RunChoiceLog::Export(Save, Outcome, ChoiceHistorySource, Directory)) ExportedChoiceHistory = Signature;
 }
 
-void URunStateSubsystem::SettleRunRating()
+void URunStateSubsystem::StageRatingSettlement(URunSaveGame& Save) const
 {
-    // The Run is decided at the wipe that ends it or at the result of its last battle, so that result screen already shows the applied rating.
-    // Run은 끝내는 전멸이나 마지막 전투 결과에서 결정되므로 그 결과창이 이미 반영한 평점을 보여 줍니다.
-    const bool bLastResult = Phase == ERunPhase::Result && !Nodes.IsEmpty() && CompletedNodes.Num() >= Nodes.Num();
-    const bool bDecided = Phase == ERunPhase::Defeat || Phase == ERunPhase::Complete || bLastResult;
-    if (!bDecided || !CanRateRun() || SettledRatingProfile.LastRunId == RunIdentity.RunId) return;
+    if (Save.PendingRating.IsPending() || !RunStateValidation::IsRunDecided(Save)) return;
+    if (!CanRateRun(Save.Identity, Save.TargetRun) || SettledRatingProfile.LastRunId == Save.Identity.RunId) return;
+    Save.PendingRating.SchemaVersion = FRunRatingSettlement::CurrentSchemaVersion;
+    Save.PendingRating.RunId = Save.Identity.RunId;
+    Save.PendingRating.Delta = GetRunRatingDelta(Save);
+}
+
+void URunStateSubsystem::SettleRunRating(URunSaveGame& Save)
+{
+    if (!RunStateValidation::IsRunDecided(Save) || !CanRateRun(Save.Identity, Save.TargetRun)) return;
+    if (SettledRatingProfile.LastRunId != Save.Identity.RunId)
+    {
+        const int32 Delta = Save.PendingRating.IsPending() ? Save.PendingRating.Delta : GetRunRatingDelta(Save);
+        FPlayerRatingProfile Profile;
+        FText Error;
+        if (!PlayerRatingProfile::Settle(RatingSlot, GetDefault<UProjectAPlayerRatingSettings>()->Rules, Save.Identity.RunId, Delta, Profile, Error))
+        {
+            UE_LOG(LogProjectA, Warning, TEXT("[RunStateSubsystem] Rating settlement is kept for a retry: %s"), *Error.ToString());
+            return;
+        }
+        SettledRatingProfile = MoveTemp(Profile);
+    }
+    ClearSavedRating(Save, bCheckpointSaving);
+}
+
+bool URunStateSubsystem::SettleSavedRating(const URunSaveGame& Save, FText& OutError)
+{
+    OutError = FText::GetEmpty();
+    // An isolated slot without a profile owes nothing to the real one.
+    // 프로필이 없는 분리 슬롯은 실제 프로필에 정산하지 않습니다.
+    const FString Slot = RatingSlot.IsEmpty() ? GetLocalRatingProfileSlot() : RatingSlot;
+    if (Slot.IsEmpty() || !Save.PendingRating.IsPending() || !RunStateValidation::IsPendingRatingValid(Save)) return true;
     FPlayerRatingProfile Profile;
     FText Error;
-    if (!PlayerRatingProfile::Settle(RatingSlot, GetDefault<UProjectAPlayerRatingSettings>()->Rules, RunIdentity.RunId, GetRunRatingDelta(), Profile, Error))
+    if (!PlayerRatingProfile::Settle(Slot, GetDefault<UProjectAPlayerRatingSettings>()->Rules, Save.PendingRating.RunId, Save.PendingRating.Delta, Profile, Error))
     {
-        UE_LOG(LogProjectA, Warning, TEXT("[RunStateSubsystem] Rating settlement failed: %s"), *Error.ToString());
+        UE_LOG(LogProjectA, Warning, TEXT("[RunStateSubsystem] Pending rating settlement failed: %s"), *Error.ToString());
+        OutError = FText::Format(FText::FromString(TEXT("지난 여정의 MMR을 아직 반영하지 못했습니다. 반영한 뒤 새 게임을 시작할 수 있습니다. {0}")), Error);
+        return false;
+    }
+    if (Slot == RatingSlot) SettledRatingProfile = MoveTemp(Profile);
+    return true;
+}
+
+void URunStateSubsystem::ClearSavedRating(URunSaveGame& Save, bool bWrite)
+{
+    if (!Save.PendingRating.IsPending()) return;
+    const FRunRatingSettlement Settled = Save.PendingRating;
+    Save.PendingRating = FRunRatingSettlement();
+    FText Error;
+    if (bWrite && !FRunCheckpointStorage::Save(&Save, SaveSlot, Error))
+    {
+        // The profile remembers the Run ID, so a record left behind cannot apply twice.
+        // 프로필이 Run ID를 기억하므로 남은 기록이 두 번 반영되지 않습니다.
+        Save.PendingRating = Settled;
+        UE_LOG(LogProjectA, Warning, TEXT("[RunStateSubsystem] The settled rating record could not be cleared: %s"), *Error.ToString());
         return;
     }
-    SettledRatingProfile = MoveTemp(Profile);
+    if (RunIdentity.RunId == Settled.RunId) PendingRating = FRunRatingSettlement();
+}
+
+bool URunStateSubsystem::RetryPendingRating(FText& OutError)
+{
+    OutError = FText::GetEmpty();
+    if (bManagedRun || ManagedLease || !HasCheckpointFile()) return true;
+    // An unreadable save never blocks a new game, and a finished Run owes its rating even when it can no longer be continued.
+    // 읽을 수 없는 저장은 새 게임을 막지 않으며, 끝난 Run은 이어갈 수 없어도 남은 평점을 정산합니다.
+    FText LoadError;
+    TStrongObjectPtr<URunSaveGame> Save(Cast<URunSaveGame>(FRunCheckpointStorage::Load(SaveSlot, LoadError)));
+    if (!Save || !Save->PendingRating.IsPending()) return true;
+    if (!RunStateValidation::IsPendingRatingValid(*Save))
+    {
+        UE_LOG(LogProjectA, Warning, TEXT("[RunStateSubsystem] The pending rating does not match its Run and is ignored."));
+        return true;
+    }
+    if (RatingSlot.IsEmpty() && GetLocalRatingProfileSlot().IsEmpty()) return true;
+    if (!SettleSavedRating(*Save, OutError)) return false;
+    ClearSavedRating(*Save, true);
+    return true;
 }
 
 URunSaveGame* URunStateSubsystem::CreateSaveData(const FCombatCheckpointData* PendingCheckpoint) const
@@ -258,6 +325,7 @@ URunSaveGame* URunStateSubsystem::CreateSaveData(const FCombatCheckpointData* Pe
     Save->GoldRewardState = GoldRewardState;
     Save->PersonalStates = PersonalStates;
     Save->QuestVote = QuestVote;
+    Save->PendingRating = PendingRating;
     Save->ChoiceLog = ChoiceLog;
     Save->TownSecondsLeft = TownSecondsLeft;
     Save->Party = PartyMembers;
@@ -376,6 +444,15 @@ bool URunStateSubsystem::CommitSaveCandidate(URunSaveGame* Save, FText& OutError
     Save->Version = FRunSaveFormat::Select(bManagedRun, Save->Identity.Origin, Save->Phase);
     if (Save->Phase != ERunPhase::Combat) Save->CombatCheckpoint = FCombatCheckpointData();
     if (Save->Phase != ERunPhase::Result && Save->Phase != ERunPhase::Defeat) Save->CombatReport = FCombatReport();
+    // The healing limit left by HP trades ends with the first combat boundary. A start aborted back to the map keeps it.
+    // HP 거래로 낮아진 회복 상한은 전투의 첫 저장이나 결과와 함께 풀리며, 시작이 취소되어 지도로 돌아가면 유지됩니다.
+    if (Save->Phase == ERunPhase::Combat
+        || Save->Phase == ERunPhase::Result
+        || Save->Phase == ERunPhase::Defeat)
+    {
+        for (FRunPartyMember& Member : Save->Party) Member.PaidHP = 0;
+    }
+    StageRatingSettlement(*Save);
     // Memory-only Runs preserve the difficulty selection boundary.
     // 메모리 전용 Run도 난이도 선택 경계를 유지합니다.
     const FRunProgressView Progress{Save->Nodes, Save->CompletedNodes, Save->CurrentNode, Save->CurrentEncounter, Save->Phase, Save->Result};
@@ -397,7 +474,7 @@ bool URunStateSubsystem::CommitSaveCandidate(URunSaveGame* Save, FText& OutError
     bCheckpointSaving = bWriteCheckpoint;
     ActivePersonalId.Invalidate();
     ApplySaveData(Save, Save->Phase != ERunPhase::Combat);
-    SettleRunRating();
+    SettleRunRating(*Save);
     PublishChoiceHistory(*Save, RunChoiceLog::ResolveOutcome(*Save));
     SaveError = FText::GetEmpty();
     OutError = FText::GetEmpty();
@@ -542,6 +619,9 @@ bool URunStateSubsystem::SurrenderStandaloneSavedRun(const FString& ExpectedToke
         OutError = NSLOCTEXT("RunSurrender", "Changed", "확인 후 저장이 변경되었습니다. 최신 진행을 확인한 뒤 다시 포기해 주세요.");
         return false;
     }
+    // A decided Run keeps its rating even when its last result is discarded; deleting the file would lose the unpaid change.
+    // 결과가 정해진 Run은 마지막 결과를 버려도 평점을 반영합니다. 파일을 지우면 남은 변동을 잃습니다.
+    if (!SettleSavedRating(*Surrendered, OutError)) return false;
     // Publish history from the validated snapshot only after the storage layer confirms and deletes the same bytes.
     // 저장소가 같은 파일 내용을 확인하고 삭제한 뒤에만 검증한 진행으로 포기 기록을 남깁니다.
     if (!FRunCheckpointStorage::DeleteIfUnchanged(SaveSlot, ExpectedToken, OutError)) return false;
@@ -565,9 +645,9 @@ bool URunStateSubsystem::LoadCheckpointInternal(bool bStandaloneOnly, FText& Out
     ApplySaveData(Save.Get());
     // A Run saved on its last result is already decided; settling is idempotent, so this only fills in a settlement the profile missed.
     // 마지막 결과에서 저장한 Run은 이미 결정됐으며 정산은 한 번만 반영되므로 프로필이 놓친 정산만 채웁니다.
-    SettleRunRating();
-    SaveError = FText::GetEmpty();
     bCheckpointSaving = true;
+    SettleRunRating(*Save);
+    SaveError = FText::GetEmpty();
     OnRunStateChanged.Broadcast();
     return true;
 }
@@ -599,6 +679,7 @@ void URunStateSubsystem::ApplySaveData(const URunSaveGame* Save, bool bResetPend
     GoldRewardState = Save->GoldRewardState;
     PersonalStates = Save->PersonalStates;
     QuestVote = Save->QuestVote;
+    PendingRating = Save->PendingRating;
     ChoiceLog = Save->ChoiceLog;
     TownSecondsLeft = Save->TownSecondsLeft;
     if (bResetPendingReward)
@@ -724,6 +805,7 @@ URunSaveGame* URunStateSubsystem::CreateInitialSaveData(const TArray<FRunPartyMe
             return nullptr;
         }
         Member.CurrentHP = -1.0f;
+        Member.PaidHP = 0;
         Member.Gold = 0;
         Member.bHasSkillLoadout = Member.bCreated;
         Member.Skills.Reset();
@@ -1015,6 +1097,9 @@ bool URunStateSubsystem::InitializeTargetRun(const TArray<FRunPartyMember>& Memb
 
 bool URunStateSubsystem::StartSavedStandaloneRun(const TArray<FRunPartyMember>& Members, bool bTarget, FText& OutError)
 {
+    // The new Run overwrites the save that still holds the last Run's settlement, so that settlement goes first.
+    // 새 Run은 지난 Run의 정산이 남은 저장을 덮어쓰므로 그 정산을 먼저 반영합니다.
+    if (!RetryPendingRating(OutError)) return false;
     // The menu must not replace the last rating result when the new checkpoint fails.
     // 새 게임의 첫 저장이 실패하면 메뉴에서 이전 평점 결과를 유지합니다.
     const FString PreviousSlot = RatingSlot;
@@ -1661,7 +1746,7 @@ bool URunStateSubsystem::PrepareVisit(URunSaveGame* Save)
             // 마을에 도착할 때마다 쓰러진 파티원과 평소 회복할 수 없는 직업까지 전원을 완전히 회복시킵니다.
             FProfessionDefinition Profession;
             if (!ResolveProfessionAt(*Catalog, Save->TargetRun, Save->CompletedNodes.Num(), Member, Profession, SaveError)) return false;
-            Member.CurrentHP = Profession.MaxHP;
+            Member.CurrentHP = RunTownEffects::RecoveryLimit(Member, Profession.MaxHP);
             if (Member.CurrentMP >= 0.f) Member.CurrentMP = static_cast<float>(Profession.MaxMP);
         }
         // Plunder has no gold and a quest return pays no interest, so settling last leaves the interest unchanged.

@@ -1,0 +1,7 @@
+﻿"마을 태그","난이도 태그","상태 태그","수치","간격(초)","비고"
+"Town.Theme.Volcano","Encounter.Combat.PvE.Difficulty.Low","Status.Burning","2","3","용암 마을 화상 시험값"
+"Town.Theme.Volcano","Encounter.Combat.PvE.Difficulty.Medium","Status.Burning","4","3","용암 마을 화상 시험값"
+"Town.Theme.Volcano","Encounter.Combat.PvE.Difficulty.High","Status.Burning","8","3","용암 마을 화상 시험값"
+"Town.Theme.Mushroom","Encounter.Combat.PvE.Difficulty.Low","Status.Poisoned","1","3","버섯 마을 중독 시험값"
+"Town.Theme.Mushroom","Encounter.Combat.PvE.Difficulty.Medium","Status.Poisoned","2","3","버섯 마을 중독 시험값"
+"Town.Theme.Mushroom","Encounter.Combat.PvE.Difficulty.High","Status.Poisoned","3","3","버섯 마을 중독 시험값"

@@ -102,6 +102,7 @@ private:
     int32 ShopRevision = INDEX_NONE;
     int32 Balance = 0;
     float BuyerHP = 0.f;
+    float BuyerHPLimit = 0.f;
     FGameplayTag TownTag;
     bool bCanLeave = false;
     bool bPending = false;

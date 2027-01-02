@@ -8,6 +8,7 @@
 #include "Game/Run/RunCombatRewards.h"
 #include "Game/Run/RunEquipmentCatalog.h"
 #include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunItemSaleRules.h"
 #include "Game/Run/RunPersonalRules.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunSaveGame.h"
@@ -286,6 +287,7 @@ private:
     void UseEncounters()
     {
         using namespace RunTownEncounters;
+        const FGameplayTagContainer Situation = MakeSituation(Save.TargetRun, Town(), Save.CompletedNodes.Num());
         TSet<FName> Failed;
         while (true)
         {
@@ -299,7 +301,8 @@ private:
                 // 파티가 함께 쓰는 사건은 인간에게 맡기며 인간이 동료를 대상으로 고를 수는 있습니다. 동료는 내기를 하지 않습니다.
                 if (Encounter->bPartyTarget || Encounter->bPairTarget || Encounter->Mode == EMode::Wager || Failed.Contains(Encounter->Id)
                     || GetRemaining(Save.TargetRun.TownEncounter, *Encounter, Member().CharacterId, Visit) < 1
-                    || !MeetsConditions(*Encounter, Save.Party)
+                    || !MeetsTiming(*Encounter, Situation)
+                    || !IsOffered(*Encounter, Situation, Save.Party)
                     || !CanTarget(*Encounter, Member())) continue;
                 const FOption* Option = nullptr;
                 const float Value = Score(*Encounter, Option, SkillCount);
@@ -410,7 +413,7 @@ private:
     bool IsSpare(int32 ItemIndex) const
     {
         const FRunItemDefinition& Item = Member().Items[ItemIndex];
-        if (RunEquipmentRules::IsItemEquipped(Member(), ItemIndex) || RunEquipmentRules::IsStartingOutfit(Item)) return false;
+        if (RunEquipmentRules::IsItemEquipped(Member(), ItemIndex) || !RunItemSaleRules::GetLockReason(Item).IsEmpty()) return false;
         const FRunEquipmentProfile* Profile = URunEquipmentCatalog::Get().ResolveProfile(Item);
         return Profile && Member().Equipment.Slots.ContainsByPredicate([&](const FRunEquipmentSlot& Slot)
         {
@@ -452,7 +455,10 @@ private:
             return;
         }
         const bool bUsesMP = CollectSkills().ContainsByPredicate([](const FCombatRoundSkill& Skill) { return Skill.MPCost > 0; });
-        const float HPGoal = RunTownEffects::CanRestoreHP(Member()) ? Stats.MaxHP * Rules.HPGoal : 0.f;
+        // HP already traded for equipment cannot be healed back, so the goal stops at that limit.
+        // 장비와 바꾼 HP는 다음 전투 전까지 회복할 수 없으므로 목표도 그 상한에서 멈춥니다.
+        const float HPLimit = RunTownEffects::RecoveryLimit(Member(), Stats.MaxHP);
+        const float HPGoal = RunTownEffects::CanRestoreHP(Member()) ? FMath::Min(Stats.MaxHP * Rules.HPGoal, HPLimit) : 0.f;
         const float MPGoal = bUsesMP ? Stats.MaxMP * Rules.MPGoal : 0.f;
         const float HPBefore = Member().CurrentHP;
         const float MPBefore = Member().CurrentMP;
@@ -467,7 +473,7 @@ private:
         {
             // Only the free first bath helps; later baths trade health for fire power.
             // 무료인 첫 입욕만 회복이며 이후 입욕은 체력을 화염 피해로 바꿉니다.
-            const bool bHurt = (HPGoal > 0.f && HPBefore < Stats.MaxHP) || MPBefore < Stats.MaxMP;
+            const bool bHurt = (HPGoal > 0.f && HPBefore < HPLimit) || MPBefore < Stats.MaxMP;
             if (!bHurt || Save.TargetRun.BathCount(Member().CharacterId, Visit) > 0) return;
             FRunTownServiceCommand Bath;
             Bath.CharacterId = Member().CharacterId;
@@ -560,7 +566,7 @@ private:
                     Candidate.Cost = Cost.Gold + Cost.HP;
                     // Swapping within one grade wastes gold that the next visit or its interest could use.
                     // 같은 등급끼리 바꾸면 다음 방문이나 이자에 쓸 골드를 낭비하므로 사지 않습니다.
-                    if (!TryUpgrade(Buyer, Offer.Item, Candidate) || Candidate.Gain <= 0 || !IsBetter(Candidate, Best)) continue;
+                    if (!TryUpgrade(Buyer, RunTownShops::MakePurchase(Offer.Item, Cost), Candidate) || Candidate.Gain <= 0 || !IsBetter(Candidate, Best)) continue;
                     Candidate.ShopId = Shop.EncounterId;
                     Candidate.OfferId = Offer.OfferId;
                     Best = MoveTemp(Candidate);

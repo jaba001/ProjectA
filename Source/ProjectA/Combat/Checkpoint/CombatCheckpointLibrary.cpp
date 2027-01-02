@@ -147,7 +147,9 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
         }
         if (!UnitDataRules::IsValidSpeed(Unit.Speed)
             || !UnitDataRules::IsValidAttribute(Unit.Strength)
-            || !UnitDataRules::IsValidAttribute(Unit.Intelligence))
+            || !UnitDataRules::IsValidAttribute(Unit.Intelligence)
+            || !UnitDataRules::IsValidAttribute(Unit.NaturalArmor)
+            || (Unit.Team == ETeam::Player && Unit.NaturalArmor != 0.f))
         {
             return false;
         }

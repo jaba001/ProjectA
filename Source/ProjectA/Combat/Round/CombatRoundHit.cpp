@@ -222,7 +222,11 @@ void ACombatRoundCoordinator::ApplyHit(AUnitBase* Source, AUnitBase* Target, con
     }
     UE_LOG(LogProjectA, Log, TEXT("[Round] Round=%d Time=%.2f Source=%d Target=%d Damage=%.1f / 서버 피격"), View.RoundNumber, SimulationTime, Source->UnitIndex, Target->UnitIndex, HitSkill.Power);
     if (Shock.Power > 0) DischargeShock(Index, SourceIndex, Source, Target, bEquipment, Shock);
-    if (Target->IsUnitAlive()) ApplyStatusesFromHit(Index, HitSkill, SourceIndex);
+    if (Target->IsUnitAlive())
+    {
+        ApplyStatusesFromHit(Index, HitSkill, SourceIndex);
+        if (bDirectDamage) ApplyEnemyHitStatuses(Index, SourceIndex);
+    }
     // Resolve burn spread and shock discharge before removing the dead unit's remaining statuses and GAS tags.
     // 화상 전파와 감전 방전을 마친 뒤 사망한 유닛의 남은 상태와 GAS 태그를 정리합니다.
     else if (!Entry.Statuses.IsEmpty()) ClearStatuses(Index);
@@ -294,18 +298,46 @@ void ACombatRoundCoordinator::DischargeShock(int32 Index, int32 SourceIndex, AUn
         && Passives[SourceIndex].Has("ShockOpening")) Passives[SourceIndex].NextMultiplier = FMath::Max(Passives[SourceIndex].NextMultiplier, 1.3f);
 }
 
+void ACombatRoundCoordinator::ApplyEnemyHitStatuses(int32 Index, int32 SourceIndex)
+{
+    if (!bAutoBattle
+        || !View.Units.IsValidIndex(SourceIndex)
+        || !View.Units[SourceIndex].bEnemy
+        || View.Units[Index].bEnemy) return;
+    // A separate carrier keeps the town's status out of the skill's own per-cast status limits.
+    // 마을의 상태는 별도로 실어 스킬의 시전당 상태 제한에 걸리지 않게 합니다.
+    FCombatRoundSkill Carrier;
+    for (int32 Status = 0; Status < EnemyHitStatuses.Num(); ++Status)
+    {
+        const int32 Slot = Index * EnemyHitStatuses.Num() + Status;
+        if (!EnemyHitStatusReadyAt.IsValidIndex(Slot) || SimulationTime + 0.00001 < EnemyHitStatusReadyAt[Slot]) continue;
+        const FRunTownEnemyStatus& Entry = EnemyHitStatuses[Status];
+        EnemyHitStatusReadyAt[Slot] = SimulationTime + Entry.IntervalSeconds;
+        Carrier.StatusApplications.Add({Entry.StatusTag, Entry.Value});
+    }
+    if (Carrier.StatusApplications.IsEmpty()) return;
+    if (Passives.IsValidIndex(SourceIndex) && Passives.IsValidIndex(Index)) CombatItemPassives::LimitStatuses(Passives[SourceIndex], Passives[Index], View.Units[Index], Carrier.StatusApplications, SimulationTime);
+    ApplyStatusesFromHit(Index, Carrier, SourceIndex);
+}
+
 float ACombatRoundCoordinator::MitigateNormalHit(int32 Index, FCombatRoundSkill& Hit, float Ignored)
 {
     const FCombatRoundUnitView& Entry = View.Units[Index];
     const AUnitBase* Target = Entry.Unit;
-    if (!IsValid(Target) || !Target->CharacterEquipment || !Target->CharacterEquipment->HasEquipmentLoadout()) return 0.f;
+    if (!IsValid(Target)) return 0.f;
+    // Quest monsters wear no equipment and bring their own armor instead.
+    // 퀘스트 몬스터는 장비를 착용하지 않는 대신 자기 방어도를 씁니다.
+    const bool bGeared = Target->CharacterEquipment && Target->CharacterEquipment->HasEquipmentLoadout();
+    if (!bGeared && Target->NaturalArmor == 0.f) return 0.f;
+    TConstArrayView<FRunEquipmentVisual> Gear;
+    if (bGeared) Gear = Target->CharacterEquipment->GetEquipment();
     const CombatItemPassives::FState* Defense = bAutoBattle && Passives.IsValidIndex(Index) ? &Passives[Index] : nullptr;
     // A guard captain or an escort with no living ally left to protect hardens instead.
     // 지킬 아군이 남지 않은 수호대장과 호위는 대신 자신의 방어를 높입니다.
     const bool bAlone = Defense && FindAdjacentUnit(Index, MAX_flt) == INDEX_NONE;
     const float Solo = bAlone ? Defense->Amount("Lone") + (Defense->Has("Sharing") ? CombatItemPassives::LastGuardArmor : 0.f) : 0.f;
-    const float Innate = (TownRules.IsValidIndex(Index) ? TownRules[Index].Armor : 0.f) + Solo;
-    return CombatItemPassives::MitigatePhysicalHit(Target->CharacterEquipment->GetEquipment(), Defense, Entry, Hit, SimulationTime, Ignored, Innate);
+    const float Innate = Target->NaturalArmor + (TownRules.IsValidIndex(Index) ? TownRules[Index].Armor : 0.f) + Solo;
+    return CombatItemPassives::MitigatePhysicalHit(Gear, Defense, Entry, Hit, SimulationTime, Ignored, Innate);
 }
 
 float ACombatRoundCoordinator::ScaleNormalDamage(int32 Index, float Power)

@@ -509,10 +509,10 @@ void UCharacterInventoryPanel::RefreshSaleControls()
     const AGameplayPlayerController* Controller = GetOwningPlayer<AGameplayPlayerController>();
     const bool bPending = Controller && Controller->IsShopPurchasePending();
     const int32 Price = bHasItem ? RunItemSaleRules::GetPrice(SelectedItem) : 0;
-    const bool bStartingOutfit = bHasItem && RunEquipmentRules::IsStartingOutfit(SelectedItem);
+    const FText LockReason = bHasItem ? RunItemSaleRules::GetLockReason(SelectedItem) : FText::GetEmpty();
     const bool bCanSell = bHasItem
         && bCanSellItems
-        && !bStartingOutfit
+        && LockReason.IsEmpty()
         && !bPending
         && Price > 0
         && !RunEquipmentRules::IsItemEquipped(DisplayedMember, SelectedItemIndex);
@@ -522,7 +522,7 @@ void UCharacterInventoryPanel::RefreshSaleControls()
     FText Hint;
     if (bPending) Hint = FText::FromString(TEXT("처리 중인 거래가 끝날 때까지 기다려 주세요."));
     else if (bConfirmingSale) Hint = FText::FromString(TEXT("판매하면 되돌릴 수 없습니다."));
-    else if (bStartingOutfit) Hint = FText::FromString(TEXT("시작 의상은 판매할 수 없습니다."));
+    else if (!LockReason.IsEmpty()) Hint = LockReason;
     else if (Price <= 0) Hint = FText::FromString(TEXT("가격이 없는 아이템은 판매할 수 없습니다."));
     else if (!bCanSell) Hint = FText::FromString(TEXT("이 아이템은 지금 판매할 수 없습니다."));
     SaleHint->SetVisibility(Hint.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
@@ -547,7 +547,7 @@ void UCharacterInventoryPanel::HandleSaleAction(FName ActionId)
     if ((ActionId != TEXT("Sell") && !bConfirmedInMenu)
         || !Controller || !bCanSellItems || Controller->IsShopPurchasePending()
         || !GetVisibleItemIndices().Contains(SelectedItemIndex) || !DisplayedMember.Items.IsValidIndex(SelectedItemIndex)
-        || RunEquipmentRules::IsStartingOutfit(SelectedItem)
+        || !RunItemSaleRules::GetLockReason(SelectedItem).IsEmpty()
         || RunItemSaleRules::GetPrice(SelectedItem) <= 0 || RunEquipmentRules::IsItemEquipped(DisplayedMember, SelectedItemIndex)) return;
     if (!bConfirmingSale)
     {

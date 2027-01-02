@@ -113,6 +113,11 @@ struct PROJECTA_API FCombatCheckpointUnit
     UPROPERTY(SaveGame)
     int32 TownBond = 0;
 
+    // Armor of a quest monster. Older checkpoints load zero, matching the roster their Run froze.
+    // 퀘스트 몬스터의 방어도이며 이전 체크포인트는 당시 Run이 고정한 편성과 같은 0으로 읽습니다.
+    UPROPERTY(SaveGame)
+    float NaturalArmor = 0.f;
+
     // Older checkpoints load an empty list, which matches the absence of statuses at the time.
     // 이전 체크포인트는 빈 목록으로 읽히며 당시 상태이상이 없던 것과 같습니다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category = "Combat|Checkpoint")

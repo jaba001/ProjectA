@@ -107,6 +107,10 @@ class PROJECTA_API UCharacterCreationWidget : public UCommonActivatableWidget
 public:
     UCharacterCreationWidget();
 
+    // The line under the start button: who the player controls and, for a party short of four, that opponents stay built for four.
+    // 시작 버튼 아래 문구이며 직접 조작할 캐릭터와, 네 명 미만 파티에는 상대가 4인 기준임을 알립니다.
+    static FText MakeStartStatus(int32 ControlledSlot, int32 PartySize);
+
     UPROPERTY(EditDefaultsOnly, Category = "CharacterCreation")
     TObjectPtr<UPartyDefinitionDataAsset> PartyDefinition;
 

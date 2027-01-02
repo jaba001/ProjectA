@@ -232,7 +232,10 @@ bool FEncyclopediaEquipmentTest::RunTest(const FString& Parameters)
     Check(TEXT("처형인의 가면"), TEXT("현재 HP가 가장 낮은 적"));
     Check(TEXT("거인 사냥꾼의 뿔"), TEXT("현재 HP가 가장 높은 적"));
     Check(TEXT("철테 방패"), TEXT("방패 가격"));
-    Check(TEXT("몽유병자의 망토"), TEXT("전투 효과 없음"));
+    Check(TEXT("몽유병자의 망토"), TEXT("첫 스턴이 끝나면"));
+    Check(TEXT("몽유병자의 망토"), TEXT("2.5m"));
+    Check(TEXT("서리 군주의 망토"), TEXT("전투 효과 없음"));
+    Check(TEXT("유리비단 법의"), TEXT("30%를 최대 30까지"));
     Check(TEXT("부동의 철가면"), TEXT("첫 스턴 무효화"));
     Check(TEXT("결투장의 대검"), TEXT("일기토"));
     Check(TEXT("벌새의 깍지"), TEXT("투사체 +1"));

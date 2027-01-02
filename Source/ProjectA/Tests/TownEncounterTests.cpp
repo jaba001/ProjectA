@@ -11,6 +11,7 @@
 #include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Run/RunCheckpointStorage.h"
 #include "Game/Run/RunCombatRewards.h"
+#include "Game/Run/RunItemSaleTypes.h"
 #include "Game/Run/RunItemShopCatalog.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunRecoveryTypes.h"
@@ -103,6 +104,7 @@ namespace
             return Result;
         }
 
+        FGameplayTagContainer Situation() const { return RunTownEncounters::MakeSituation(Run->GetTargetRunState(), Run->GetEncounterProgress().TownTag, Run->GetCompletedNodes().Num()); }
         int32 VisitNumber() const { return RunTownServices::VisitNumber(Run->GetCompletedNodes().Num()); }
 
         // The town encounter that offers the option, or the first one for a draw.
@@ -114,7 +116,7 @@ namespace
             return Found.IsEmpty() ? nullptr : Found[0];
         }
 
-        FRunTownEncounterView View(FName Option = NAME_None) const { return RunTownEncounters::MakeView(Run->GetTargetRunState().TownEncounter, *Encounter(Option), Member().CharacterId, VisitNumber()); }
+        FRunTownEncounterView View(FName Option = NAME_None) const { return RunTownEncounters::MakeView(Run->GetTargetRunState().TownEncounter, *Encounter(Option), Member().CharacterId, VisitNumber(), Situation()); }
         FRunTownEncounterRecord Guest() const { return View().Last; }
         int32 Uses() const { return View().Uses; }
 
@@ -291,6 +293,45 @@ bool FTownEncounterConditionTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("새로 받은 효과로 바로 열린다"), RunTownEncounters::MeetsConditions(One, Party));
     TestTrue(TEXT("조건을 갖춘 캐릭터만 대상이다"), RunTownEncounters::CanTarget(One, Party[1]) && !RunTownEncounters::CanTarget(One, Party[0]));
 
+    const auto Needs = [](const TCHAR* Leaf) { return FGameplayTagQuery::MakeQuery_MatchTag(Effect(Leaf)); };
+    Party[0].TownGrowth = FRunTownGrowth();
+    Party[1].TownGrowth = FRunTownGrowth();
+    RunTownEncounters::FEncounter Two;
+    Two.MemberQueries = {Needs(TEXT("Class.Treant")), Needs(TEXT("Class.Undead"))};
+    Party[0].TownGrowth.Effects = Both;
+    TestFalse(TEXT("한 명이 두 사람의 몫을 채울 수 없다"), RunTownEncounters::MeetsConditions(Two, Party));
+    Party[1].TownGrowth.Effects.AddTag(Effect(TEXT("Class.Treant")));
+    TestTrue(TEXT("둘 다 가능한 사람은 남은 조건을 맡는다"), RunTownEncounters::MeetsConditions(Two, Party));
+    Two.MemberQueries = {Needs(TEXT("Class.Undead")), Needs(TEXT("Class.Undead"))};
+    TestFalse(TEXT("같은 조건 두 개도 두 명이 필요하다"), RunTownEncounters::MeetsConditions(Two, Party));
+    Party[1].bCreated = false;
+    Two.MemberQueries = {Needs(TEXT("Class.Undead")), FGameplayTagQuery()};
+    TestFalse(TEXT("빈 자리는 사람으로 세지 않는다"), RunTownEncounters::MeetsConditions(Two, Party));
+    Party[1].bCreated = true;
+    TestTrue(TEXT("빈 조건은 다른 누구나 채운다"), RunTownEncounters::MeetsConditions(Two, Party));
+
+    RunTownEncounters::FEncounter Tied;
+    Tied.BondQueries = {Needs(TEXT("Class.Undead")), Needs(TEXT("Class.Treant"))};
+    TestFalse(TEXT("전직만 맞고 인연이 없으면 닫힌다"), RunTownEncounters::MeetsConditions(Tied, Party));
+    FRunPartyMember& Third = Party.AddDefaulted_GetRef();
+    Third.bCreated = true;
+    Third.CharacterId = FGuid::NewGuid();
+    Party[0].TownGrowth.Bond = Third.TownGrowth.Bond = 2;
+    TestFalse(TEXT("이어지지 않은 사람의 전직은 세지 않는다"), RunTownEncounters::MeetsConditions(Tied, Party));
+    Third.TownGrowth.Bond = 0;
+    Party[1].TownGrowth.Bond = 2;
+    TestTrue(TEXT("이어진 두 사람이 나누어 갖추면 열린다"), RunTownEncounters::MeetsConditions(Tied, Party));
+    Swap(Tied.BondQueries[0], Tied.BondQueries[1]);
+    TestTrue(TEXT("두 사람의 순서는 가리지 않는다"), RunTownEncounters::MeetsConditions(Tied, Party));
+    Party[1].TownGrowth.Bond = 3;
+    TestFalse(TEXT("서로 다른 인연은 짝이 아니다"), RunTownEncounters::MeetsConditions(Tied, Party));
+
+    const FGameplayTag Sword = FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Sword"));
+    RunTownEncounters::FEncounter Owner;
+    Owner.TargetQuery = FGameplayTagQuery::MakeQuery_MatchTag(Sword);
+    TestFalse(TEXT("아이템이 없으면 닫힌다"), RunTownEncounters::MeetsConditions(Owner, Party));
+    Party[1].Items.AddDefaulted_GetRef().Tags.AddTag(Sword);
+    TestTrue(TEXT("아이템을 가진 사람만 대상이다"), RunTownEncounters::MeetsConditions(Owner, Party) && RunTownEncounters::CanTarget(Owner, Party[1]) && !RunTownEncounters::CanTarget(Owner, Party[0]));
     FRunTownEncounterState State;
     FRunTownEncounterRecord& Record = State.Records.AddDefaulted_GetRef();
     Record.Request.EncounterId = One.Id;
@@ -660,9 +701,55 @@ bool FTownShopRulesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("골드는 그대로이고 HP만 줄어든다"), Manor.Member().Gold == 0 && Manor.Member().CurrentHP == 50.f - HP);
     TestTrue(TEXT("체력으로 리롤"), Buy(Manor, FRunItemShopState::GetRerollOfferId()));
     TestEqual(TEXT("리롤은 HP 5"), Manor.Member().CurrentHP, 45.f - HP);
+    TestTrue(TEXT("산 사본에만 판매 제한이 남는다"), Manor.Member().Items.Last().bSaleLocked && !Manor.Run->GetItemShopState().Offers.ContainsByPredicate([](const FRunItemShopOffer& Offer) { return Offer.Item.bSaleLocked; }));
+    FRunItemSaleCommand Sale;
+    Sale.CharacterId = Manor.Member().CharacterId;
+    Sale.ItemIndex = Manor.Member().Items.Num() - 1;
+    Sale.Asset = Manor.Member().Items.Last().Asset;
+    Sale.ItemInstanceId = Manor.Member().Items.Last().ItemInstanceId;
+    Sale.ExpectedEquipmentRevision = Manor.Member().Equipment.Revision;
+    Sale.ExpectedShopRevision = Manor.Run->GetItemShopState().Revision;
+    Sale.EncounterId = Manor.Run->GetEncounterProgress().SelectedEncounterId;
+    TestFalse(TEXT("체력으로 산 장비는 판매할 수 없다"), Manor.Run->SellItem(Manor.Member().OwnerAccountId, Sale, Manor.Error));
+    TestEqual(TEXT("판매 불가 이유를 알린다"), Manor.Error.ToString(), FString(TEXT("체력으로 산 장비는 판매할 수 없습니다.")));
     if (!TestTrue(TEXT("HP를 5만 남긴다"), Manor.Edit([](URunSaveGame& Save) { Save.Party[0].CurrentHP = 5.f; return true; }))) return false;
     TestFalse(TEXT("HP가 1 이상 남지 않으면 살 수 없다"), Buy(Manor, Manor.Run->GetItemShopState().Offers[0].OfferId));
     TestEqual(TEXT("거절되면 HP도 그대로"), Manor.Member().CurrentHP, 5.f);
+
+    const int32 Paid = FMath::RoundToInt32(HP) + 5;
+    TestEqual(TEXT("구매와 리롤로 낸 HP가 불러온 뒤에도 남는다"), Manor.Member().PaidHP, Paid);
+    if (!TestTrue(TEXT("상점에서 나와 여관비 준비"), Manor.Run->LeaveRunEncounter() && Manor.SetGuest(5.f, 0.f, 100))) return false;
+    FRunTownServiceCommand Treatment;
+    Treatment.CharacterId = Manor.Member().CharacterId;
+    Treatment.TownTag = Vampire;
+    Treatment.Visit = Manor.VisitNumber();
+    Treatment.Service = ETownService::Treatment;
+    const auto Heal = [&]() { return Manor.Run->UseTownService(Manor.Member().OwnerAccountId, Treatment, Manor.Error); };
+    TestTrue(TEXT("여관 치료"), Heal());
+    TestEqual(TEXT("낸 HP만큼 낮은 상한까지만 회복한다"), Manor.Member().CurrentHP, Manor.Stats().MaxHP - Paid);
+    const int32 Gold = Manor.Member().Gold;
+    TestFalse(TEXT("상한에서는 더 치료할 수 없다"), Heal());
+    TestEqual(TEXT("거절된 치료는 골드를 받지 않는다"), Manor.Member().Gold, Gold);
+    FRunPartyMember Full = Manor.Member();
+    Full.CurrentHP = Manor.Stats().MaxHP;
+    TestEqual(TEXT("상한보다 높은 HP는 낮추지 않는다"), RunTownServices::Recovery(ETownService::Treatment, Full, Full.CurrentHP, 0.f).HP, 0.f);
+    Full.PaidHP = FMath::CeilToInt32(Full.CurrentHP) + 1;
+    TestEqual(TEXT("회복 상한은 1보다 낮아지지 않는다"), RunTownEffects::RecoveryLimit(Full, Full.CurrentHP), 1.f);
+    // A start that fails after the phase change, but before the first checkpoint, is not a combat.
+    // 단계 전환 뒤 첫 저장 전에 실패한 시작은 전투로 세지 않습니다.
+    const int32 NextCombat = Manor.Run->GetCompletedNodes().Num();
+    const FGameplayTag Quest = NextCombat % 2 == 0 ? RunPveDifficulty::GetMediumTag() : FGameplayTag();
+    if (!TestTrue(TEXT("마을을 떠난다"), Manor.Run->LeaveRunEncounter())) return false;
+    if (!TestTrue(TEXT("전투 단계로 바뀐 뒤 시작을 취소한다"), Manor.Run->BeginEncounter(Manor.Run->GetNodes()[NextCombat].NodeId, Quest) && Manor.Run->MarkCombatStarted() && Manor.Run->AbortEncounter())) return false;
+    TestEqual(TEXT("취소된 시작은 낸 HP를 지우지 않는다"), Manor.Member().PaidHP, Paid);
+    TestTrue(TEXT("취소 뒤 불러와도 상한이 남는다"), Manor.Run->LoadStandaloneCheckpoint(Manor.Error) && Manor.Member().PaidHP == Paid);
+    if (!TestTrue(TEXT("같은 마을로 돌아간다"), Manor.Run->ReturnToTown())) return false;
+    if (!TestTrue(TEXT("돌아온 마을에서 다시 치료한다"), Manor.SetGuest(5.f, 0.f, 100) && Heal())) return false;
+    TestEqual(TEXT("돌아온 마을에서도 낮아진 상한까지만 회복한다"), Manor.Member().CurrentHP, Manor.Stats().MaxHP - Paid);
+    if (!TestTrue(TEXT("다음 전투를 시작하고 이긴다"), Manor.WinNextCombat())) return false;
+    TestTrue(TEXT("전투가 시작되면 상한이 풀려 다음 도착에서 모두 회복한다"), Manor.Member().PaidHP == 0 && Manor.Member().CurrentHP == Manor.Stats().MaxHP);
+    TestTrue(TEXT("판매 제한은 전투 뒤에도 남는다"), Manor.Member().Items.ContainsByPredicate([&Sale](const FRunItemDefinition& Owned) { return Owned.ItemInstanceId == Sale.ItemInstanceId && Owned.bSaleLocked; }));
+    TestFalse(TEXT("음수로 바뀐 지불 기록은 불러오지 않는다"), Manor.Edit([](URunSaveGame& Save) { Save.Party[0].PaidHP = -1; return true; }));
     return true;
 }
 
@@ -848,6 +935,254 @@ bool FTownAiEncountersTest::RunTest(const FString& Parameters)
     FTownEncounterFixture Manor;
     if (!TestTrue(TEXT("뱀파이어 영지 방문"), Manor.Visit(TEXT("Vampire"), 6)) || !TestTrue(TEXT("체력 준비"), Manor.Edit([](URunSaveGame& Save) { Save.Party[2].Gold = 50; return true; })) || !Leave(Manor)) return false;
     TestTrue(TEXT("체력으로 사도 목표 HP를 남긴다"), Manor.Member(2).CurrentHP >= Manor.Stats(2).MaxHP * Rules->HPGoal - 1.f);
+    for (int32 Index = 1; Index < 4; ++Index)
+    {
+        int32 LockedHP = 0;
+        for (const FRunItemDefinition& Item : Manor.Member(Index).Items) if (Item.bSaleLocked) LockedHP += RunTownShops::GetCost(FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.Vampire")), Item.Price).HP;
+        TestEqual(TEXT("동료가 낸 HP만큼 판매할 수 없는 장비가 남는다"), LockedHP, Manor.Member(Index).PaidHP);
+    }
+    return true;
+}
+
+namespace
+{
+    constexpr const TCHAR* TestFixedKind = TEXT("Town.Encounter.Kind.Fixed");
+    constexpr const TCHAR* TestMushroomTown = TEXT("Town.Theme.Mushroom");
+    constexpr const TCHAR* TestBeforeQuest = TEXT("Town.Encounter.Timing.BeforeQuest");
+    constexpr const TCHAR* TestAfterQuest = TEXT("Town.Encounter.Timing.AfterQuest");
+
+    struct FTestEncounterRow
+    {
+        const TCHAR* Id = TEXT("");
+        const TCHAR* Kind = TestFixedKind;
+        const TCHAR* Towns = TestMushroomTown;
+        const TCHAR* Zones = TEXT("");
+        const TCHAR* Timing = TEXT("");
+        const TCHAR* Difficulty = TEXT("");
+        const TCHAR* Target = TEXT("");
+        const TCHAR* Party = TEXT("");
+        const TCHAR* Members = TEXT("");
+        const TCHAR* Bond = TEXT("");
+    };
+
+    FString MakeTestEncounters(TConstArrayView<FTestEncounterRow> Rows)
+    {
+        FString Text = TEXT("사건 ID,종류,마을 태그,등장 구간,이용 시점,전투 조건,이름,방식,방문당 횟수,Run당 횟수,대상,택일 그룹,대상 조건,파티 조건,서로 다른 파티원 조건,인연 조건,실행 문구,확인 문구,안내\n");
+        for (const FTestEncounterRow& Row : Rows)
+        {
+            const TCHAR* Cells[] =
+            {
+                Row.Id, Row.Kind, Row.Towns, Row.Zones, Row.Timing, Row.Difficulty, TEXT("시험"), TEXT("선택"), TEXT("1"), TEXT("0"), TEXT("본인"), TEXT(""),
+                Row.Target, Row.Party, Row.Members, Row.Bond, TEXT("실행"), TEXT(""), TEXT("안내")
+            };
+            Text += FString::Join(Cells, TEXT(",")) + TEXT("\n");
+        }
+        return Text;
+    }
+
+    // One option per encounter that gives a single point of strength.
+    // 사건마다 힘 1을 주는 선택지를 하나씩 둡니다.
+    FString MakeTestOptions(TConstArrayView<FTestEncounterRow> Rows)
+    {
+        FString Text = TEXT("선택지 ID,사건 ID,이름,설명,가중치,힘,민첩,지능,최대 HP,중독,HP 회복,MP 전부 회복,골드,장비 등급,효과 태그,당첨 눈\n");
+        for (const FTestEncounterRow& Row : Rows) Text += FString(Row.Id) + TEXT("_Option,") + Row.Id + TEXT(",시험,시험,1,1,0,0,0,0,0,0,0,,,\n");
+        return Text;
+    }
+
+    TSet<FName> GetEncounterIds(TConstArrayView<const RunTownEncounters::FEncounter*> Encounters)
+    {
+        TSet<FName> Ids;
+        for (const RunTownEncounters::FEncounter* Encounter : Encounters) Ids.Add(Encounter->Id);
+        return Ids;
+    }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownEncounterFilterTest, "ProjectA.Run.TownEncounters.Filter", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownEncounterFilterTest::RunTest(const FString& Parameters)
+{
+    TArray<FTestEncounterRow> Rows;
+    const auto Add = [&Rows](const TCHAR* Id) -> FTestEncounterRow&
+    {
+        FTestEncounterRow& Row = Rows.AddDefaulted_GetRef();
+        Row.Id = Id;
+        return Row;
+    };
+    Add(TEXT("Test_Fixed"));
+    Add(TEXT("Test_General")).Kind = TEXT("Town.Encounter.Kind.General");
+    Add(TEXT("Test_Linked")).Kind = TEXT("Town.Encounter.Kind.Linked");
+    Add(TEXT("Test_Wandering")).Kind = TEXT("Town.Encounter.Kind.Wandering");
+    Add(TEXT("Test_Witch")).Towns = TEXT("Town.Theme.Witch");
+    Add(TEXT("Test_TwoTowns")).Towns = TEXT("Town.Theme.Witch|Town.Theme.Mushroom");
+    Add(TEXT("Test_Late")).Zones = TEXT("Town.Visit.Late");
+    Add(TEXT("Test_EarlyMiddle")).Zones = TEXT("Town.Visit.Early|Town.Visit.Middle");
+    Add(TEXT("Test_Medium")).Difficulty = TEXT("Encounter.Combat.PvE.Difficulty.Medium");
+    Add(TEXT("Test_High")).Difficulty = TEXT("Encounter.Combat.PvE.Difficulty.High");
+    Add(TEXT("Test_Before")).Timing = TestBeforeQuest;
+    Add(TEXT("Test_After")).Timing = TestAfterQuest;
+    Add(TEXT("Test_Owner")).Target = TEXT("Item.Weapon.Sword");
+    Add(TEXT("Test_Party")).Party = TEXT("Town.Effect.Class.Knight|Town.Effect.Class.Undead");
+    Add(TEXT("Test_Members")).Members = TEXT("Town.Effect.Class.Knight;Town.Effect.Class.Undead");
+    Add(TEXT("Test_Bond")).Bond = TEXT("Town.Effect.Constraint.Love|Town.Effect.Class.Knight;Town.Effect.Constraint.Love");
+    AddExpectedMessagePlain(TEXT("유랑 사건은 추첨 규칙이 없어"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+    const RunTownEncounters::FScopedTestTables Tables(MakeTestEncounters(Rows), MakeTestOptions(Rows));
+
+    TArray<FRunPartyMember> Party;
+    Party.SetNum(2);
+    for (FRunPartyMember& Member : Party) Member.bCreated = true;
+    FRunTargetState State;
+    const FGameplayTag Mushroom = FGameplayTag::RequestGameplayTag(FName(TestMushroomTown));
+    const FRunTownEncounterState Unused;
+    const auto Present = [&](int32 Completed) { return GetEncounterIds(RunTownEncounters::FindPresent(RunTownEncounters::MakeSituation(State, Mushroom, Completed), Party, Unused, RunTownServices::VisitNumber(Completed))); };
+    TestEqual(TEXT("마을에 배치한 사건은 유랑을 포함해 모두 읽는다"), RunTownEncounters::FindInTown(Mushroom).Num(), Rows.Num() - 1);
+
+    TSet<FName> Shown = Present(2);
+    TestTrue(TEXT("고정·일반·연계는 함께 표시한다"), Shown.Contains(TEXT("Test_Fixed")) && Shown.Contains(TEXT("Test_General")) && Shown.Contains(TEXT("Test_Linked")));
+    TestFalse(TEXT("유랑은 추첨 없이 표시하지 않는다"), Shown.Contains(TEXT("Test_Wandering")));
+    TestTrue(TEXT("적은 마을 중 하나에서 열린다"), Shown.Contains(TEXT("Test_TwoTowns")) && !Shown.Contains(TEXT("Test_Witch")));
+    TestTrue(TEXT("적은 등장 구간 중 하나에서 열린다"), Shown.Contains(TEXT("Test_EarlyMiddle")) && !Shown.Contains(TEXT("Test_Late")));
+    TestTrue(TEXT("시점만 다른 사건은 목록에 남긴다"), Shown.Contains(TEXT("Test_Before")) && Shown.Contains(TEXT("Test_After")));
+    TestFalse(TEXT("퀘스트 전에는 전투 조건을 갖출 수 없다"), Shown.Contains(TEXT("Test_Medium")));
+    for (const TCHAR* Id : {TEXT("Test_Owner"), TEXT("Test_Party"), TEXT("Test_Members"), TEXT("Test_Bond")}) TestFalse(FString(TEXT("조건이 없으면 닫힌다 ")) + Id, Shown.Contains(Id));
+
+    State.PveDifficulty.SelectedTags = {RunPveDifficulty::GetMediumTag(), RunPveDifficulty::GetMediumTag()};
+    Shown = Present(3);
+    TestTrue(TEXT("방금 치른 퀘스트의 난이도로 연다"), Shown.Contains(TEXT("Test_Medium")) && !Shown.Contains(TEXT("Test_High")));
+    Shown = Present(16);
+    TestTrue(TEXT("후반 구간"), Shown.Contains(TEXT("Test_Late")) && !Shown.Contains(TEXT("Test_EarlyMiddle")));
+
+    Party[0].TownGrowth.Effects.AddTag(Effect(TEXT("Class.Knight")));
+    Party[0].TownGrowth.Effects.AddTag(Effect(TEXT("Class.Undead")));
+    Party[0].Items.AddDefaulted_GetRef().Tags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Weapon.Sword")));
+    Shown = Present(2);
+    TestTrue(TEXT("아이템 소유자와 파티 조건"), Shown.Contains(TEXT("Test_Owner")) && Shown.Contains(TEXT("Test_Party")));
+    TestFalse(TEXT("한 명뿐이면 서로 다른 파티원 조건은 닫힌다"), Shown.Contains(TEXT("Test_Members")));
+    Party[1].TownGrowth.Effects.AddTag(Effect(TEXT("Class.Undead")));
+    for (FRunPartyMember& Member : Party)
+    {
+        Member.TownGrowth.Effects.AddTag(Effect(TEXT("Constraint.Love")));
+        Member.TownGrowth.Bond = 1;
+    }
+    Shown = Present(2);
+    TestTrue(TEXT("서로 다른 두 명과 이어진 두 명"), Shown.Contains(TEXT("Test_Members")) && Shown.Contains(TEXT("Test_Bond")));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownEncounterRejectTest, "ProjectA.Run.TownEncounters.RejectRows", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownEncounterRejectTest::RunTest(const FString& Parameters)
+{
+    TArray<FTestEncounterRow> Rows;
+    Rows.SetNum(11);
+    Rows[0].Id = TEXT("Bad_NoKind");
+    Rows[0].Kind = TEXT("");
+    Rows[1].Id = TEXT("Bad_ParentKind");
+    Rows[1].Kind = TEXT("Town.Encounter.Kind");
+    Rows[2].Id = TEXT("Bad_TwoKinds");
+    Rows[2].Kind = TEXT("Town.Encounter.Kind.Fixed|Town.Encounter.Kind.General");
+    Rows[3].Id = TEXT("Bad_NoTown");
+    Rows[3].Towns = TEXT("");
+    Rows[4].Id = TEXT("Bad_Zone");
+    Rows[4].Zones = TestMushroomTown;
+    Rows[5].Id = TEXT("Bad_Timing");
+    Rows[5].Timing = TEXT("Town.Visit.Early");
+    Rows[6].Id = TEXT("Bad_Difficulty");
+    Rows[6].Difficulty = TEXT("Encounter.Combat.PvE.Skipped");
+    Rows[7].Id = TEXT("Bad_Owner");
+    Rows[7].Target = TestMushroomTown;
+    Rows[8].Id = TEXT("Bad_OneMember");
+    Rows[8].Members = TEXT("Town.Effect.Class.Knight");
+    Rows[9].Id = TEXT("Bad_ThreeTied");
+    Rows[9].Bond = TEXT("Town.Effect.Constraint.Love;Town.Effect.Constraint.Love;Town.Effect.Constraint.Love");
+    Rows[10].Id = TEXT("Good");
+    // Every rejected encounter also leaves its option without an owner.
+    // 거절한 사건마다 선택지도 속할 사건을 잃어 함께 거절됩니다.
+    AddExpectedErrorPlain(TEXT("행을 확인하세요."), EAutomationExpectedErrorFlags::Contains, (Rows.Num() - 1) * 2);
+    const RunTownEncounters::FScopedTestTables Tables(MakeTestEncounters(Rows), MakeTestOptions(Rows));
+    for (int32 Index = 0; Index < Rows.Num() - 1; ++Index) TestNull(*(FString(TEXT("잘못된 행 거절 ")) + Rows[Index].Id), RunTownEncounters::Find(Rows[Index].Id));
+    TestNotNull(TEXT("올바른 행은 그대로 읽는다"), RunTownEncounters::Find(TEXT("Good")));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownEncounterTimingTest, "ProjectA.Run.TownEncounters.QuestTiming", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownEncounterTimingTest::RunTest(const FString& Parameters)
+{
+    TArray<FTestEncounterRow> Rows;
+    Rows.SetNum(4);
+    Rows[0].Id = TEXT("Test_Before");
+    Rows[0].Timing = TestBeforeQuest;
+    Rows[1].Id = TEXT("Test_After");
+    Rows[1].Timing = TestAfterQuest;
+    Rows[2].Id = TEXT("Test_Any");
+    Rows[3].Id = TEXT("Test_Medium");
+    Rows[3].Difficulty = TEXT("Encounter.Combat.PvE.Difficulty.Medium");
+    const RunTownEncounters::FScopedTestTables Tables(MakeTestEncounters(Rows), MakeTestOptions(Rows));
+    FTownEncounterFixture Fixture;
+    if (!TestTrue(TEXT("버섯 마을 방문"), Fixture.Visit(TEXT("Mushroom"), 2))) return false;
+    const auto Listed = [&Fixture]() { return TSet<FName>(FGameplayViewState::FromRun(Fixture.Run.Get(), FText()).TownEncounters); };
+    const auto Closed = [&Fixture](FName Id)
+    {
+        const FGameplayViewState View = FGameplayViewState::FromRun(Fixture.Run.Get(), FText());
+        const FRunShopBuyerView* Guest = View.ResourceViews.FindByPredicate([&Fixture](const FRunShopBuyerView& Entry) { return Entry.CharacterId == Fixture.Member().CharacterId; });
+        const FRunTownEncounterView* Entry = Guest ? Guest->Encounters.FindByPredicate([Id](const FRunTownEncounterView& Found) { return Found.EncounterId == Id; }) : nullptr;
+        return Entry && Entry->bClosedByTiming;
+    };
+    const auto Uses = [&Fixture](FName Id, int32 Index) { return RunTownEncounters::GetUses(Fixture.Run->GetTargetRunState().TownEncounter, *RunTownEncounters::Find(Id), Fixture.Member(Index).CharacterId, 0); };
+    constexpr int32 Warrior = 2;
+
+    TestTrue(TEXT("퀘스트 전 목록"), Listed().Contains(TEXT("Test_Before")) && Listed().Contains(TEXT("Test_After")) && Listed().Contains(TEXT("Test_Any")) && !Listed().Contains(TEXT("Test_Medium")));
+    TestTrue(TEXT("복귀 후 사건만 시점으로 닫힌다"), !Closed(TEXT("Test_Before")) && Closed(TEXT("Test_After")) && !Closed(TEXT("Test_Any")));
+    TestFalse(TEXT("서버는 이른 요청을 거절한다"), Fixture.Use(TEXT("Test_After_Option")));
+    TestTrue(TEXT("전후 모두 열린 사건 이용"), Fixture.Use(TEXT("Test_Any_Option")));
+    if (!TestTrue(TEXT("퀘스트 완료 후 복귀"), Fixture.WinNextCombat())) return false;
+    TestTrue(TEXT("동료도 출발 전에 열린 사건만 이용한다"), Uses(TEXT("Test_Before"), Warrior) == 1 && Uses(TEXT("Test_After"), Warrior) == 0);
+
+    TestTrue(TEXT("지나간 사건만 시점으로 닫힌다"), Closed(TEXT("Test_Before")) && !Closed(TEXT("Test_After")));
+    TestTrue(TEXT("치른 난이도의 사건이 열린다"), Listed().Contains(TEXT("Test_Medium")));
+    TestFalse(TEXT("서버는 늦은 요청을 거절한다"), Fixture.Use(TEXT("Test_Before_Option")));
+    TestFalse(TEXT("복귀는 새 방문으로 세지 않는다"), Fixture.Use(TEXT("Test_Any_Option")));
+    TestTrue(TEXT("복귀 후 사건 이용"), Fixture.Use(TEXT("Test_After_Option")));
+    TestTrue(TEXT("난이도 조건 사건 이용"), Fixture.Use(TEXT("Test_Medium_Option")));
+    if (!TestTrue(TEXT("저장 후 이어하기"), Fixture.Run->LoadStandaloneCheckpoint(Fixture.Error))) return false;
+    TestTrue(TEXT("이어한 뒤에도 이용 기록과 시점이 같다"), Uses(TEXT("Test_After"), 0) == 1 && Closed(TEXT("Test_Before")) && !Closed(TEXT("Test_After")));
+    if (!TestTrue(TEXT("PvP로 출발"), Fixture.Run->LeaveRunEncounter())) return false;
+    TestEqual(TEXT("동료도 복귀 후 사건을 이용한다"), Uses(TEXT("Test_After"), Warrior), 1);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownEncounterFixedCountTest, "ProjectA.Run.TownEncounters.FixedCount", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownEncounterFixedCountTest::RunTest(const FString& Parameters)
+{
+    {
+        TArray<FTestEncounterRow> Rows;
+        Rows.SetNum(6);
+        const TCHAR* Ids[] = {TEXT("Test_A"), TEXT("Test_B"), TEXT("Test_C"), TEXT("Test_D"), TEXT("Test_E"), TEXT("Test_F")};
+        for (int32 Index = 0; Index < Rows.Num(); ++Index) Rows[Index].Id = Ids[Index];
+        Rows[2].Towns = TEXT("Town.Theme.Mushroom|Town.Theme.Witch");
+        for (int32 Index = 3; Index < Rows.Num(); ++Index) Rows[Index].Towns = TEXT("Town.Theme.Witch|Town.Theme.Snow");
+        Rows[3].Kind = TEXT("Town.Encounter.Kind.General");
+        Rows[4].Kind = TEXT("Town.Encounter.Kind.Linked");
+        Rows[5].Kind = TEXT("Town.Encounter.Kind.Linked");
+        const RunTownEncounters::FScopedTestTables Tables(MakeTestEncounters(Rows), MakeTestOptions(Rows));
+        TArray<FRunTownDefinition> Towns;
+        for (const TCHAR* Theme : {TEXT("Mushroom"), TEXT("Witch"), TEXT("Witch"), TEXT("Snow"), TEXT("Giant")}) Towns.AddDefaulted_GetRef().TownTag = FGameplayTag::RequestGameplayTag(FName(*(FString(TEXT("Town.Theme.")) + Theme)));
+        const TArray<RunTownEncounters::FFixedShortage> Short = RunTownEncounters::FindFixedShortages(Towns);
+        if (!TestEqual(TEXT("고정 3개인 마을은 빼고 같은 마을은 한 번만 센다"), Short.Num(), 3)) return false;
+        TestTrue(TEXT("일반과 연계는 세지 않는다"), Short[0].TownTag == Towns[1].TownTag && Short[0].Count == 1 && Short[0].Missing == 2);
+        TestTrue(TEXT("시설에서 진행하는 사건도 센다"), Short[1].TownTag == Towns[3].TownTag && Short[1].Count == 1 && Short[1].Missing == 2);
+        TestTrue(TEXT("사건이 없는 마을"), Short[2].TownTag == Towns[4].TownTag && Short[2].Count == 0 && Short[2].Missing == 3);
+    }
+
+    FText Error;
+    TArray<FRunTownDefinition> Active;
+    if (!TestTrue(TEXT("활성 마을 목록"), RunTownLayout::LoadDefinitions(Active, Error))) return false;
+    TArray<FString> Lines;
+    for (const RunTownEncounters::FFixedShortage& Town : RunTownEncounters::FindFixedShortages(Active)) Lines.Add(FString::Printf(TEXT("%s %d개(%d개 부족)"), *Town.TownName.ToString(), Town.Count, Town.Missing));
+    // Towns are still being filled, so a shortage is reported without failing the run.
+    // 아직 사건을 채우는 중이므로 부족한 마을은 실패가 아닌 경고로 알립니다.
+    if (!Lines.IsEmpty()) AddWarning(FString::Printf(TEXT("고정 사건이 부족한 활성 마을 %d곳: %s"), Lines.Num(), *FString::Join(Lines, TEXT(", "))));
     return true;
 }
 

@@ -8,6 +8,7 @@
 #include "DataAsset/RunWeaponSkillRulesDataAsset.h"
 #include "Profession/ProfessionBase.h"
 #include "Game/Run/RunEquipmentRules.h"
+#include "Game/Run/RunLevelDesignTypes.h"
 #include "Game/Run/RunStateSubsystem.h"
 #include "Engine/AssetManager.h"
 #include "Engine/GameInstance.h"
@@ -317,6 +318,17 @@ bool UCharacterCreationWidget::SelectPlayerControlledSlot(int32 SlotIndex)
     return true;
 }
 
+FText UCharacterCreationWidget::MakeStartStatus(int32 ControlledSlot, int32 PartySize)
+{
+    FString Status = TEXT("캐릭터를 만든 뒤 직접 조작할 한 명을 선택하세요.");
+    if (ControlledSlot != INDEX_NONE) Status = FString::Printf(TEXT("%d번 캐릭터를 직접 조작합니다. 나머지 동료는 AI가 맡습니다."), ControlledSlot + 1);
+    if (PartySize > 0 && PartySize < FRunLevelDesignState::FullPartySize)
+    {
+        Status += FString::Printf(TEXT("\n현재 파티는 %d명입니다. 상대는 인원과 관계없이 %d인 기준으로 나옵니다."), PartySize, FRunLevelDesignState::FullPartySize);
+    }
+    return FText::FromString(Status);
+}
+
 void UCharacterCreationWidget::RefreshPlayerControlSelection()
 {
     const bool bHasSelection = IsSlotCreated(PartyDraft.GetControlledSlot());
@@ -338,9 +350,9 @@ void UCharacterCreationWidget::RefreshPlayerControlSelection()
             SlotWidgets[SlotIndex].ClassName->SetText(FText::Format(NSLOCTEXT("CharacterCreation", "ClassControl", "{0} · {1}"), GetDisplayNameForClassId(SlotClassIds[SlotIndex]), bSelected ? NSLOCTEXT("CharacterCreation", "PlayerControl", "직접 조작") : NSLOCTEXT("CharacterCreation", "AIControl", "AI")));
         }
     }
-    const FText Status = bHasSelection
-        ? FText::Format(FText::FromString(TEXT("{0}번 캐릭터를 직접 조작합니다. 나머지 동료는 AI가 맡습니다.")), FText::AsNumber(PartyDraft.GetControlledSlot() + 1))
-        : FText::FromString(TEXT("캐릭터를 만든 뒤 직접 조작할 한 명을 선택하세요."));
+    int32 PartySize = 0;
+    for (int32 SlotIndex = 0; SlotIndex < FCharacterPartyDraft::Capacity; ++SlotIndex) PartySize += IsSlotCreated(SlotIndex) ? 1 : 0;
+    const FText Status = MakeStartStatus(bHasSelection ? PartyDraft.GetControlledSlot() : INDEX_NONE, PartySize);
     if (Text_StartGameStatus) Text_StartGameStatus->SetText(Status);
     if (Button_StartGame)
     {

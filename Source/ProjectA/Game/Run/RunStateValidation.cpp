@@ -34,6 +34,26 @@ float RunStateValidation::GetCheckpointHealthLimit(const URunSaveGame& Save, con
     return FMath::Max(BaseMaxHP, Base.MaxHP);
 }
 
+bool RunStateValidation::IsRunDecided(const URunSaveGame& Save)
+{
+    const bool bLastResult = Save.Phase == ERunPhase::Result && !Save.Nodes.IsEmpty() && Save.CompletedNodes.Num() >= Save.Nodes.Num();
+    return Save.Phase == ERunPhase::Defeat || Save.Phase == ERunPhase::Complete || bLastResult;
+}
+
+bool RunStateValidation::IsPendingRatingValid(const URunSaveGame& Save)
+{
+    const FRunRatingSettlement& Pending = Save.PendingRating;
+    if (!Pending.IsPending()) return !Pending.RunId.IsValid() && Pending.Delta == 0;
+    return Pending.SchemaVersion == FRunRatingSettlement::CurrentSchemaVersion
+        && Pending.RunId.IsValid()
+        && Pending.RunId == Save.Identity.RunId
+        && Pending.Delta >= -FPlayerRatingRules::MaxRating
+        && Pending.Delta <= FPlayerRatingRules::MaxRating
+        && Save.Identity.OriginalParticipants.Num() == 1
+        && !FRunSaveFormat::IsManaged(Save.Version)
+        && IsRunDecided(Save);
+}
+
 namespace
 {
     TArray<FGuid> ResolveHumanCharacters(const FRunIdentityData& Identity, const TArray<FRunPartyMember>& Members, const FRunControlModes* ManagedModes)
@@ -312,6 +332,15 @@ namespace
                 return false;
             }
             OccupiedSlots[Member.SlotIndex] = true;
+            // HP is paid only in towns, and every saved combat boundary has cleared the healing limit it leaves.
+            // HP는 마을에서만 내며 전투 중이거나 전투가 끝난 저장에는 그로 인한 회복 상한이 남지 않습니다.
+            if (Member.PaidHP < 0 || Member.PaidHP > UnitDataRules::MaxStatValue) return false;
+            if (Member.PaidHP > 0
+                && (!Member.bCreated
+                    || !Save->TargetRun.IsTownRun()
+                    || Save->Phase == ERunPhase::Combat
+                    || Save->Phase == ERunPhase::Result
+                    || Save->Phase == ERunPhase::Defeat)) return false;
             if (!Member.bCreated && !Member.Appearance.IsEmpty()) return false;
             if ((!Member.bCreated
                     || !Member.bHasSkillLoadout)
@@ -339,18 +368,24 @@ namespace
                     const int32 Index = ItemIndex.Find(Item);
                     if (!Save->ItemShopState.Catalog.IsValidIndex(Index)) return false;
                     const FRunItemDefinition& CatalogItem = Save->ItemShopState.Catalog[Index];
-                    // Only owned quivers can differ from their frozen definition by a valid number of spent arrows.
-                    // 보유한 화살통만 용량 이내의 소모량을 확인한 뒤 고정된 원본과 비교합니다.
-                    TOptional<FRunItemDefinition> Refilled;
+                    // Only owned copies can differ from their frozen definition: by spent arrows within a quiver's capacity or by the sale lock.
+                    // 보유한 사본만 용량 이내의 화살 소모량과 판매 제한이 고정된 원본과 다를 수 있습니다.
+                    TOptional<FRunItemDefinition> Clean;
                     if (Item.AmmoSpent != 0)
                     {
                         const int32 Capacity = RunEquipmentRules::GetQuiverCapacity(Item);
                         if (!Save->TargetRun.IsTownRun()
                             || Capacity >= CombatRoundRules::MaximumAmmo
                             || !FMath::IsWithinInclusive(Item.AmmoSpent, 1, Capacity)) return false;
-                        Refilled.Emplace(Item).AmmoSpent = 0;
+                        Clean.Emplace(Item).AmmoSpent = 0;
                     }
-                    const FRunItemDefinition& Original = Refilled.IsSet() ? Refilled.GetValue() : Item;
+                    if (Item.bSaleLocked)
+                    {
+                        if (!Save->TargetRun.IsTownRun()) return false;
+                        if (!Clean.IsSet()) Clean.Emplace(Item);
+                        Clean->bSaleLocked = false;
+                    }
+                    const FRunItemDefinition& Original = Clean.IsSet() ? Clean.GetValue() : Item;
                     if (!RunItemShopCatalog::IsSameBaseDefinition(CatalogItem, Original)) return false;
                     if (FrozenWeaponRules)
                     {
@@ -429,6 +464,9 @@ namespace
                 const FPartySnapshot* Opponent = Save->TargetRun.FindPvpOpponent(Save->CompletedNodes.Num());
                 if (!Opponent || Checkpoint.OpponentCatalog != Save->TargetRun.OpponentCatalog) return false;
                 if (!FPartySnapshot::StaticStruct()->CompareScriptStruct(&Checkpoint.OpponentSnapshot, Opponent, 0)) return false;
+                // Snapshot opponents take armor only from their equipment.
+                // Snapshot 상대의 방어도는 장비에서만 나옵니다.
+                if (Checkpoint.Units.ContainsByPredicate([](const FCombatCheckpointUnit& Unit) { return Unit.NaturalArmor != 0.f; })) return false;
             }
             if (!bSnapshot && Save->TargetRun.LevelDesign.SchemaVersion == 1)
             {
@@ -449,6 +487,7 @@ namespace
                         || Unit.Speed != Monster.Speed
                         || Unit.Strength != Monster.Strength
                         || Unit.Intelligence != Monster.Intelligence
+                        || Unit.NaturalArmor != Monster.Armor
                         || Unit.Skills != Monster.SkillPaths()) return false;
                 }
                 if (EnemyIndex != Roster.Num()) return false;
@@ -541,6 +580,7 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
         return false;
     }
     if (!FMath::IsFinite(Save->TownSecondsLeft)) return false;
+    if (!RunStateValidation::IsPendingRatingValid(*Save)) return false;
     // Target Runs without towns relied on the removed encounter maze and can no longer be played.
     // 마을이 없는 목표 Run은 삭제된 인카운터 미궁을 사용했으므로 더 이상 플레이할 수 없습니다.
     if (Save->TargetRun.SchemaVersion == 1 && !Save->TargetRun.IsTownRun())

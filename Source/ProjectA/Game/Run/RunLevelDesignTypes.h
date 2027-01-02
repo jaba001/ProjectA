@@ -41,6 +41,14 @@ struct PROJECTA_API FRunMonsterDefinition
     float Strength = 0.f;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame)
     float Intelligence = 0.f;
+    // Armor against normal damage. Rosters frozen before this field existed have none.
+    // 일반 피해를 줄이는 방어도이며 이 필드가 없던 고정 편성은 0입니다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame)
+    float Armor = 0.f;
+    // Applied after a squad splits its stage's total HP, so a lone monster can also be tougher or frailer.
+    // 스쿼드가 구간의 총 HP를 나눈 뒤 곱하므로 혼자 나오는 몬스터의 HP도 조절합니다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame)
+    float HPScale = 1.f;
 
     TArray<FSoftObjectPath> SkillPaths() const;
     bool ResolveSkills(TArray<TObjectPtr<USkillDefinitionDataAsset>>& OutSkills, FText& OutError) const;
@@ -153,6 +161,27 @@ struct PROJECTA_API FRunSquadScale
     float BaseCount = 0.f;
 };
 
+// One status that every enemy's direct hits apply in the quests of one town at one difficulty.
+// 한 마을의 한 난이도 퀘스트에서 모든 적의 직접 적중이 거는 상태 하나입니다.
+USTRUCT(BlueprintType)
+struct PROJECTA_API FRunTownEnemyStatus
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadOnly, SaveGame)
+    FGameplayTag TownTag;
+    UPROPERTY(BlueprintReadOnly, SaveGame)
+    FGameplayTag DifficultyTag;
+    UPROPERTY(BlueprintReadOnly, SaveGame)
+    FGameplayTag StatusTag;
+    UPROPERTY(BlueprintReadOnly, SaveGame)
+    int32 Value = 0;
+    // Shortest time between two applications to one target, counted across all enemies.
+    // 같은 대상에게 다시 걸기까지의 최소 시간이며 적 전체를 합쳐 셉니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame)
+    float IntervalSeconds = 0.f;
+};
+
 USTRUCT(BlueprintType)
 struct PROJECTA_API FRunLevelDesignState
 {
@@ -205,4 +234,8 @@ struct PROJECTA_API FRunLevelDesignState
     // 구간마다 하·중·상 순서로 놓습니다.
     UPROPERTY(SaveGame)
     TArray<FRunSquadScale> SquadScales;
+    // Runs frozen before this table existed keep an empty list.
+    // 이 표가 없던 때 고정한 Run은 빈 목록을 유지합니다.
+    UPROPERTY(SaveGame)
+    TArray<FRunTownEnemyStatus> EnemyStatuses;
 };

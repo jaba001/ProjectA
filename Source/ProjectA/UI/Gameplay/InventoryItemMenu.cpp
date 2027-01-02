@@ -52,10 +52,12 @@ void UInventoryItemMenu::Open(UWidget& Owner, FVector2D Position, const FRunItem
     MenuAction3->Configure(TEXT("Give"), FText::FromString(TEXT("전달하기")));
     MenuEquip->SetIsEnabled(bAllowEquip);
     MenuEquip->SetVisibility(ESlateVisibility::Visible);
-    MenuAction1->SetIsEnabled(bAllowSale && SalePrice > 0);
+    const FText LockReason = RunItemSaleRules::GetLockReason(Item);
+    MenuAction1->SetIsEnabled(bAllowSale && SalePrice > 0 && LockReason.IsEmpty());
     MenuAction2->SetIsEnabled(bAllowTransfer);
     MenuAction3->SetIsEnabled(bAllowTransfer && !Recipients.IsEmpty());
     if (RunEquipmentRules::IsStartingOutfit(Item)) MenuHint->SetText(FText::FromString(TEXT("시작 의상은 판매·버리기·전달이 불가능합니다.")));
+    else if (!LockReason.IsEmpty()) MenuHint->SetText(LockReason);
     else MenuHint->SetText(FText::FromString(bAllowSale ? TEXT("판매·버리기 전 확인합니다.") : TEXT("장비 상점에서만 판매 가능")));
     for (UGameplayActionButton* Button : {MenuAction1.Get(), MenuAction2.Get(), MenuAction3.Get()})
     {

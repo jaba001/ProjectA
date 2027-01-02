@@ -266,6 +266,53 @@ bool FCombatEquipmentMovementTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("전부 빗나간 경우만 다음 공격 강화"), State.NextDamage, bHit ? 0.f : 20.f);
         TestEqual(TEXT("적중한 시전을 한 번만 집계"), State.SuccessfulCasts, bHit ? 1 : 0);
     }
+    // The cloak answers only the first stun, beside a shoe that keeps its own action.
+    // 망토는 첫 스턴에만 반응하며 함께 신은 신발의 동작은 그대로 남습니다.
+    const FVector EnemyHome = Enemy->GetActorLocation();
+    const auto Doze = [&]()
+    {
+        const FRunItemDefinition* Cloak = Catalog.FindByPredicate([](const FRunItemDefinition& Item) { return Item.ItemId == TEXT("Common_Acc_Dream"); });
+        if (!Cloak || !Equip(TEXT("Common_Feet_Roll"))) return false;
+        State.Equip(Cloak->Tags);
+        State.LastAttackTarget = 2;
+        Enemy->SetActorLocation(Origin + FVector(300.f, 0.f, 0.f));
+        Coordinator->ActionBlockedUntil.Init(0.0, Coordinator->View.Units.Num());
+        return Cloak->Tags.HasTagExact(RunItemCatalog::GetDrawSuspendedTag());
+    };
+    const auto Stun = [&]()
+    {
+        Coordinator->ActionBlockedUntil[0] = Coordinator->SimulationTime + 0.05;
+        Advance(10);
+    };
+    if (!TestTrue(TEXT("몽유병자의 망토는 추첨 보류를 유지"), Doze())) return false;
+    TestTrue(TEXT("망토는 신발의 동작을 대신하지 않음"), State.Motion == RunItemPassives::Effect("Roll"));
+    TestFalse(TEXT("스턴이 없으면 이동하지 않음"), Coordinator->TrySleepwalk(0));
+    Stun();
+    TestTrue(TEXT("첫 스턴이 끝나면 이동 시작"), Coordinator->TrySleepwalk(0) && State.bMoving);
+    Advance(37);
+    TestTrue(TEXT("직전 공격 대상의 반대 방향 2.5m에 정지"), !State.bMoving && Hero->GetActorLocation().Equals(Origin - FVector(250.f, 0.f, 0.f), 2.f));
+    TestTrue(TEXT("회피 점수를 쓰지 않고 회피 보상도 없음"), State.EvadePoints == 2 && State.EvadedCasterId == INDEX_NONE && State.PendingEvades.IsEmpty());
+    TestEqual(TEXT("망토 이동은 도보 거리에서 제외"), State.Walked, 0.f);
+    Stun();
+    TestFalse(TEXT("두 번째 스턴에는 이동하지 않음"), Coordinator->TrySleepwalk(0) || State.bMoving);
+
+    if (!TestTrue(TEXT("새 전투의 망토"), Doze())) return false;
+    State.LastAttackTarget = INDEX_NONE;
+    Stun();
+    TestFalse(TEXT("공격한 적이 없으면 제자리에 머묾"), Coordinator->TrySleepwalk(0) || State.bMoving);
+    State.LastAttackTarget = 2;
+    Stun();
+    TestFalse(TEXT("첫 스턴에 쓴 기회는 돌아오지 않음"), Coordinator->TrySleepwalk(0));
+
+    if (!TestTrue(TEXT("고치 검사의 망토"), Doze())) return false;
+    Coordinator->TownStates.SetNum(Coordinator->View.Units.Num());
+    Coordinator->TownStates[0].SealUntil = Coordinator->SimulationTime + 0.05;
+    Stun();
+    TestFalse(TEXT("고치에서 나온 것은 스턴 종료가 아님"), Coordinator->TrySleepwalk(0) || State.bMoving);
+    Coordinator->TownStates.Reset();
+    Coordinator->ActionBlockedUntil.Reset();
+    Enemy->SetActorLocation(EnemyHome);
+
     if (!TestTrue(TEXT("왕진 구두 로드"), Equip(TEXT("Common_Feet_Salve")))) return false;
     Coordinator->Arena = World->SpawnActor<ACombatArena>();
     Coordinator->Arena->Grid = World->SpawnActor<ACombatGridManager>();

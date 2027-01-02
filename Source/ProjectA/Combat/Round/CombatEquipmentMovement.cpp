@@ -121,6 +121,12 @@ void ACombatRoundCoordinator::UpdateEquipment(int32 Index, float StepSeconds)
     CombatItemPassives::FState& State = Passives[Index];
     CombatItemPassives::Tick(State, Entry, SimulationTime);
     if (!State.Tags.IsEmpty()) UpdateEquipmentAuras(Index);
+    // A cocoon also blocks actions, but it is not a stun.
+    // 고치도 행동을 막지만 스턴은 아닙니다.
+    if (State.Has("Sleepwalk")
+        && ActionBlockedUntil.IsValidIndex(Index)
+        && SimulationTime < ActionBlockedUntil[Index]
+        && !IsTownSealed(Index)) State.Extra.bStunSeen = true;
     if (State.bMoving)
     {
         FVector Goal = State.Destination;
@@ -168,6 +174,49 @@ void ACombatRoundCoordinator::UpdateEquipment(int32 Index, float StepSeconds)
         }
         It.RemoveCurrent();
     }
+}
+
+bool ACombatRoundCoordinator::TrySleepwalk(int32 Index)
+{
+    if (!Passives.IsValidIndex(Index) || !View.Units.IsValidIndex(Index)) return false;
+    CombatItemPassives::FState& State = Passives[Index];
+    if (!State.Extra.bStunSeen) return false;
+    State.Extra.bStunSeen = false;
+    const CombatItemPassives::FRule* Rule = State.FindEquippedRule("Sleepwalk");
+    // Only the first stun counts, so a missing target or a blocked route also spends the one attempt.
+    // 첫 스턴만 세므로 대상이 없거나 길이 막혀도 한 번의 기회를 씁니다.
+    if (!Rule || !State.Use("Sleepwalk", SimulationTime)) return false;
+    if (Rule->Seconds <= KINDA_SMALL_NUMBER || State.Tags.HasTag(RunItemAiTags::MoveHoldPosition)) return false;
+    AUnitBase* Unit = View.Units[Index].Unit;
+    const int32 Target = FindUnitIndex(State.LastAttackTarget);
+    if (!IsValid(Unit)
+        || !Unit->IsUnitAlive()
+        || !View.Units.IsValidIndex(Target)
+        || !IsValid(View.Units[Target].Unit)
+        || !View.Units[Target].Unit->IsUnitAlive()) return false;
+    const FVector Start = Unit->GetActorLocation();
+    const FVector Goal = Start + (Start - View.Units[Target].Unit->GetActorLocation()).GetSafeNormal2D() * Rule->RangeCm;
+    if (FVector::DistSquared2D(Start, Goal) < FMath::Square(5.0)) return false;
+    const UCapsuleComponent* Capsule = Unit->GetCapsuleComponent();
+    for (const FCombatRoundUnitView& Other : View.Units)
+    {
+        if (Other.Unit == Unit
+            || !IsValid(Other.Unit)
+            || !Other.Unit->IsUnitAlive()) continue;
+        const float Radius = Other.Unit->GetCapsuleComponent()->GetScaledCapsuleRadius() + Capsule->GetScaledCapsuleRadius();
+        if (FMath::PointDistToSegment(Other.Unit->GetActorLocation(), Start, Goal) < Radius - 1.f) return false;
+    }
+    const FCollisionShape Body = FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius() - 1.f, Capsule->GetScaledCapsuleHalfHeight() - 2.f);
+    if (GetWorld()->SweepTestByChannel(Start, Goal, FQuat::Identity, ECC_WorldDynamic, Body, CombatCollisionPolicy::WorldQuery(GetWorld(), Unit), CombatCollisionPolicy::WorldResponses())) return false;
+    // No threat is watched here, so the move never earns an evade reward, and hits still land while it runs.
+    // 위협을 기록하지 않아 회피 보상이 없으며 이동 중에도 공격에 맞습니다.
+    State.Destination = Goal;
+    State.ArcSpeed = 0.f;
+    State.MotionSpeed = Rule->RangeCm / Rule->Seconds;
+    State.MoveEnd = SimulationTime + Rule->Seconds;
+    State.bRetreating = false;
+    State.bMoving = true;
+    return true;
 }
 
 bool ACombatRoundCoordinator::TryEquipmentMove(int32 Index, const FCombatRoundCommand* Proposed)

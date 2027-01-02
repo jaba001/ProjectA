@@ -37,6 +37,29 @@ struct PROJECTA_API FPlayerRatingProfile
     int32 LastAfter = 0;
 };
 
+// A decided Run's change that the profile has not taken yet. The Run's own save carries it, so ending the Run and owing the change are one write.
+// 프로필이 아직 반영하지 않은, 결과가 정해진 Run의 변동입니다. Run 저장에 함께 담아 Run 종료와 정산 대기를 한 번에 기록합니다.
+USTRUCT()
+struct PROJECTA_API FRunRatingSettlement
+{
+    GENERATED_BODY()
+
+    static constexpr int32 CurrentSchemaVersion = 1;
+
+    // Zero means nothing is waiting.
+    // 0이면 기다리는 정산이 없습니다.
+    UPROPERTY(SaveGame)
+    int32 SchemaVersion = 0;
+
+    UPROPERTY(SaveGame)
+    FGuid RunId;
+
+    UPROPERTY(SaveGame)
+    int32 Delta = 0;
+
+    bool IsPending() const { return SchemaVersion != 0; }
+};
+
 UCLASS()
 class PROJECTA_API UPlayerRatingSaveGame : public USaveGame
 {

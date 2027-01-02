@@ -17,6 +17,7 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Combat/Round/CombatStatusRules.h"
 #include "Controller/GameplayPlayerController.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Game/GameState/GameplayViewTypes.h"
@@ -37,6 +38,21 @@ namespace
         case ERunPveFormation::Elite: return FText::FromString(TEXT("단독 강적"));
         }
         return FText::GetEmpty();
+    }
+
+    // Statuses the town's enemies apply with direct hits, shown before the quest is chosen.
+    // 퀘스트를 고르기 전에 이 마을의 적이 직접 적중으로 거는 상태를 보여 줍니다.
+    FText PveStatusText(const FRunPveDifficultyOffer& Offer)
+    {
+        TArray<FText> Lines;
+        for (const FRunTownEnemyStatus& Entry : Offer.EnemyStatuses)
+        {
+            FCombatStatusEntry Status;
+            Status.Status = Entry.StatusTag;
+            Status.Value = Entry.Value;
+            Lines.Add(FText::Format(FText::FromString(TEXT("적의 공격에 맞으면 {0} · 대상마다 {1}초에 한 번")), CombatStatusRules::Summary({Status}), FText::AsNumber(Entry.IntervalSeconds)));
+        }
+        return FText::Join(FText::FromString(TEXT("\n")), Lines);
     }
 
     // List each species' candidates so the player can choose a quest for its equipment.
@@ -348,7 +364,9 @@ void URunMapWidget::RefreshRunMapView(const FGameplayViewState& View, bool bAllo
             KindNames[KindIndex] = FText::Format(FText::FromString(TEXT("{0} ×{1}")), KindNames[KindIndex], KindCounts.FindChecked(KindIds[KindIndex]));
             Card.MonsterNames[KindIndex]->SetText(KindNames[KindIndex]);
         }
-        const FText Drops = PveDropText(Offer);
+        FText Drops = PveDropText(Offer);
+        const FText Statuses = PveStatusText(Offer);
+        if (!Statuses.IsEmpty()) Drops = Drops.IsEmpty() ? Statuses : FText::Format(FText::FromString(TEXT("{0}\n{1}")), Statuses, Drops);
         Card.Drops->SetText(Drops);
         Card.Drops->SetVisibility(Drops.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
         const FText Names = FText::Join(FText::FromString(TEXT(", ")), KindNames);

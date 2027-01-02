@@ -96,6 +96,11 @@ struct PROJECTA_API FRunItemDefinition
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Combat")
     int32 AmmoSpent = 0;
 
+    // A copy bought with HP can never be sold, whoever holds it later.
+    // HP로 산 사본은 나중에 누가 가지고 있어도 판매할 수 없습니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Trade")
+    bool bSaleLocked = false;
+
     UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Item|Stats")
     FRunItemStatBonus Stats;
 

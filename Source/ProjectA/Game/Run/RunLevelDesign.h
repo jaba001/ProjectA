@@ -7,6 +7,8 @@ struct FRunLevelDesignState;
 struct FRunMonsterDefinition;
 struct FRunTownSquad;
 struct FRunSquadScale;
+struct FRunTownEnemyStatus;
+struct FGameplayTag;
 enum class ERunPveFormation : uint8;
 struct FTargetRunGroup;
 
@@ -40,6 +42,10 @@ namespace RunLevelDesign
     // 새 Run은 활성 마을마다 정해 둔 스쿼드를 고정합니다.
     PROJECTA_API bool LoadTownSquads(FRunTargetState& State, FText& OutError);
     PROJECTA_API bool LoadTownSquadsFromStrings(FString SquadCsv, FString ScaleCsv, FRunTargetState& State, FText& OutError);
+    PROJECTA_API bool LoadTownEnemyStatusesFromString(FString Csv, FRunTargetState& State, FText& OutError);
+    // Statuses that enemy direct hits apply in the quest at a route index. PvP indices and other towns have none.
+    // 경로 인덱스의 퀘스트에서 적의 직접 적중이 거는 상태입니다. PvP 인덱스와 해당하지 않는 마을에는 없습니다.
+    PROJECTA_API TArray<FRunTownEnemyStatus> GetTownEnemyStatuses(const FRunTargetState& State, int32 CombatIndex, const FGameplayTag& Difficulty);
     PROJECTA_API const FRunTownSquad* SelectSquad(const FRunTargetState& State, int32 CombatIndex, int32 Card);
     PROJECTA_API bool BuildSquadRoster(const FRunTargetState& State, int32 CombatIndex, int32 Card, TArray<FRunMonsterDefinition>& OutRoster);
     PROJECTA_API const FRunSquadScale* FindSquadScale(const FRunLevelDesignState& Policy, int32 Stage, int32 Card);
@@ -53,7 +59,7 @@ namespace RunLevelDesign
     // 런 로더와 도감이 함께 쓰는 DataCatalogs/MONSTER_STATS.csv 열 순서입니다.
     namespace MonsterStatsColumn
     {
-        enum Type : int32 { Id, Name, UnitClass, Tags, MaxHP, MaxMP, Speed, Skill, ReferenceDamage, ReferenceWindup, Note, Strength, Intelligence, Count };
+        enum Type : int32 { Id, Name, UnitClass, Tags, MaxHP, MaxMP, Speed, Skill, ReferenceDamage, ReferenceWindup, Note, Strength, Intelligence, Armor, HPScale, Count };
     }
     PROJECTA_API TConstArrayView<const TCHAR*> GetMonsterStatsHeaders();
 }

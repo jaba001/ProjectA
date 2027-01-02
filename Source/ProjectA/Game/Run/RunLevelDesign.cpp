@@ -3,6 +3,7 @@
 
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Combat/Round/CombatRoundTypes.h"
+#include "Combat/Round/CombatStatusRules.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/TargetRunTypes.h"
 #include "Game/Run/RunTownLayout.h"
@@ -42,6 +43,7 @@ namespace
     constexpr const TCHAR* MonsterQuestWeightsFile = TEXT("MONSTER_QUEST_WEIGHTS.csv");
     constexpr const TCHAR* TownSquadsFile = TEXT("TOWN_SQUADS.csv");
     constexpr const TCHAR* TownSquadScalingFile = TEXT("TOWN_SQUAD_SCALING.csv");
+    constexpr const TCHAR* TownEnemyStatusesFile = TEXT("TOWN_ENEMY_STATUSES.csv");
 
     // Number columns here take no surrounding spaces; the shared parser holds the grammar and range.
     // 이 표의 숫자 열은 앞뒤 공백을 허용하지 않으며 문법과 범위는 공통 파서가 맡습니다.
@@ -126,6 +128,16 @@ namespace
         return {RunPveDifficulty::GetLowTag(), RunPveDifficulty::GetMediumTag(), RunPveDifficulty::GetHighTag()};
     }
 
+    bool ValidEnemyStatus(const FRunTownEnemyStatus& Entry)
+    {
+        return Entry.TownTag.IsValid()
+            && DifficultyTags().Contains(Entry.DifficultyTag)
+            && CombatStatusRules::IsSupportedStatus(Entry.StatusTag)
+            && FMath::IsWithinInclusive(Entry.Value, 1, 9999)
+            && FMath::IsFinite(Entry.IntervalSeconds)
+            && Entry.IntervalSeconds > 0.f;
+    }
+
     bool ValidSquads(const FRunTargetState& State, FText* OutError = nullptr)
     {
         const FRunLevelDesignState& Policy = State.LevelDesign;
@@ -183,6 +195,18 @@ namespace
             Covered.Add(TPair<FGameplayTag, FGameplayTag>(Squad.TownTag, Squad.DifficultyTag));
         }
         if (Covered.Num() != State.Towns.Num() * QuestCardCount) return Reject(TEXT("활성 마을마다 하·중·상 스쿼드가 하나 이상 필요합니다."));
+        for (int32 Index = 0; Index < Policy.EnemyStatuses.Num(); ++Index)
+        {
+            const FRunTownEnemyStatus& Entry = Policy.EnemyStatuses[Index];
+            if (!Towns.Contains(Entry.TownTag) || !ValidEnemyStatus(Entry)) return Reject(TEXT("마을 적 상태이상의 마을·난이도·상태·수치가 올바르지 않습니다."));
+            for (int32 Other = 0; Other < Index; ++Other)
+            {
+                const FRunTownEnemyStatus& Previous = Policy.EnemyStatuses[Other];
+                if (Previous.TownTag == Entry.TownTag
+                    && Previous.DifficultyTag == Entry.DifficultyTag
+                    && Previous.StatusTag == Entry.StatusTag) return Reject(TEXT("마을 적 상태이상의 같은 난이도에 같은 상태가 중복됩니다."));
+            }
+        }
         return true;
     }
 
@@ -227,6 +251,35 @@ namespace
         return true;
     }
 
+    bool ParseEnemyStatuses(FString Text, const TArray<FRunTownDefinition>& Towns, TArray<FRunTownEnemyStatus>& OutStatuses, FText& OutError)
+    {
+        const FCsvParser Parser(MoveTemp(Text));
+        const FCsvParser::FRows& Rows = Parser.GetRows();
+        const TCHAR* Headers[] = {TEXT("마을 태그"), TEXT("난이도 태그"), TEXT("상태 태그"), TEXT("수치"), TEXT("간격(초)"), TEXT("비고")};
+        if (Rows.IsEmpty() || Rows.Num() > MaximumLevelDesignCatalogSize || !ProjectACsv::HasExactHeader(Rows, Headers)) return false;
+        const FGameplayTag Theme = FGameplayTag::RequestGameplayTag(TEXT("Town.Theme"));
+        for (int32 Index = 1; Index < Rows.Num(); ++Index)
+        {
+            const TArray<const TCHAR*>& Row = Rows[Index];
+            OutError = FText::FromString(FString::Printf(TEXT("%s %d행의 상태이상을 확인하세요."), TownEnemyStatusesFile, Index + 1));
+            FRunTownEnemyStatus Entry;
+            if (Row.Num() != UE_ARRAY_COUNT(Headers)
+                || !ParseInt(Row[3], Entry.Value)
+                || !ParseFloat(Row[4], Entry.IntervalSeconds)
+                || !ProjectATextValidation::IsPrintableText(Row[5], 2048, true)) return false;
+            Entry.TownTag = FGameplayTag::RequestGameplayTag(FName(Row[0]), false);
+            Entry.DifficultyTag = FGameplayTag::RequestGameplayTag(FName(Row[1]), false);
+            Entry.StatusTag = FGameplayTag::RequestGameplayTag(FName(Row[2]), false);
+            if (!ValidEnemyStatus(Entry)
+                || !Entry.TownTag.MatchesTag(Theme)
+                || Entry.TownTag == Theme) return false;
+            // Rows of inactive towns stay on file but out of play, like their squads.
+            // 비활성 마을의 행은 스쿼드처럼 표에만 남기고 게임에는 쓰지 않습니다.
+            if (Towns.ContainsByPredicate([&Entry](const FRunTownDefinition& Town) { return Town.TownTag == Entry.TownTag; })) OutStatuses.Add(MoveTemp(Entry));
+        }
+        return true;
+    }
+
     bool ParseSquadScales(FString Text, TArray<FRunSquadScale>& OutScales, FText& OutError)
     {
         const FCsvParser Parser(MoveTemp(Text));
@@ -255,7 +308,9 @@ namespace
     {
         const FRunLevelDesignState& Policy = State.LevelDesign;
         if (Policy.UsesSquads()) return ValidSquads(State);
-        if (!Policy.Squads.IsEmpty() || !Policy.SquadScales.IsEmpty()) return false;
+        if (!Policy.Squads.IsEmpty()
+            || !Policy.SquadScales.IsEmpty()
+            || !Policy.EnemyStatuses.IsEmpty()) return false;
         if (Policy.QuestVersion == 0) return Policy.QuestWeights.IsEmpty();
         if (!FMath::IsWithinInclusive(Policy.QuestVersion, 1, HotSpringPoolVersion)
             || Policy.QuestWeights.Num() != Policy.Catalog.Num()
@@ -391,6 +446,9 @@ namespace
                 || !UnitDataRules::IsValidSpeed(Monster.Speed)
                 || !UnitDataRules::IsValidAttribute(Monster.Strength)
                 || !UnitDataRules::IsValidAttribute(Monster.Intelligence)
+                || !UnitDataRules::IsValidAttribute(Monster.Armor)
+                || !FMath::IsFinite(Monster.HPScale)
+                || Monster.HPScale <= 0.f
                 || !FMath::IsFinite(Monster.Weight)
                 || Monster.Weight < 0.0f) return false;
             if (Policy.bUsesMonsterIntelligenceMP)
@@ -544,6 +602,8 @@ namespace
                 };
                 if (!ParseAttribute(RunLevelDesign::MonsterStatsColumn::Strength, Monster.Strength)) return RejectNumber(RunLevelDesign::MonsterStatsColumn::Strength);
                 if (!ParseAttribute(RunLevelDesign::MonsterStatsColumn::Intelligence, Monster.Intelligence)) return RejectNumber(RunLevelDesign::MonsterStatsColumn::Intelligence);
+                if (!ParseAttribute(RunLevelDesign::MonsterStatsColumn::Armor, Monster.Armor)) return RejectNumber(RunLevelDesign::MonsterStatsColumn::Armor);
+                if (!ParseAttribute(RunLevelDesign::MonsterStatsColumn::HPScale, Monster.HPScale) || Monster.HPScale <= 0.f) return RejectNumber(RunLevelDesign::MonsterStatsColumn::HPScale);
                 const int32 ExpectedMP = RunRecoveryRules::GetMaxMPValue(Monster.Intelligence);
                 if (Monster.MaxMP != ExpectedMP)
                 {
@@ -717,7 +777,8 @@ TConstArrayView<const TCHAR*> RunLevelDesign::GetMonsterStatsHeaders()
     static const TCHAR* const Headers[] =
     {
         TEXT("몬스터 ID"), TEXT("몬스터 이름"), TEXT("Blueprint 클래스 경로"), TEXT("분류 태그"), TEXT("최대 HP"), TEXT("최대 MP"), TEXT("속도"),
-        TEXT("스킬 경로"), TEXT("공격 피해(참고)"), TEXT("공격 선딜(초·참고)"), TEXT("비고"), TEXT("힘"), TEXT("지능")
+        TEXT("스킬 경로"), TEXT("공격 피해(참고)"), TEXT("공격 선딜(초·참고)"), TEXT("비고"), TEXT("힘"), TEXT("지능"),
+        TEXT("방어도"), TEXT("HP 배율")
     };
     static_assert(UE_ARRAY_COUNT(Headers) == static_cast<SIZE_T>(RunLevelDesign::MonsterStatsColumn::Count), "MONSTER_STATS header count must match MonsterStatsColumn");
     return Headers;
@@ -816,10 +877,41 @@ bool RunLevelDesign::LoadTownSquads(FRunTargetState& State, FText& OutError)
 {
     FString SquadCsv;
     FString ScaleCsv;
-    OutError = FText::FromString(TEXT("마을 스쿼드 또는 구간 배율 CSV를 읽을 수 없습니다."));
-    return ProjectACsv::LoadDataCatalog(TownSquadsFile, SquadCsv)
-        && ProjectACsv::LoadDataCatalog(TownSquadScalingFile, ScaleCsv)
-        && LoadTownSquadsFromStrings(MoveTemp(SquadCsv), MoveTemp(ScaleCsv), State, OutError);
+    FString StatusCsv;
+    OutError = FText::FromString(TEXT("마을 스쿼드, 구간 배율 또는 적 상태이상 CSV를 읽을 수 없습니다."));
+    FRunTargetState Candidate = State;
+    if (!ProjectACsv::LoadDataCatalog(TownSquadsFile, SquadCsv)
+        || !ProjectACsv::LoadDataCatalog(TownSquadScalingFile, ScaleCsv)
+        || !ProjectACsv::LoadDataCatalog(TownEnemyStatusesFile, StatusCsv)
+        || !LoadTownSquadsFromStrings(MoveTemp(SquadCsv), MoveTemp(ScaleCsv), Candidate, OutError)
+        || !LoadTownEnemyStatusesFromString(MoveTemp(StatusCsv), Candidate, OutError)) return false;
+    State.LevelDesign = MoveTemp(Candidate.LevelDesign);
+    return true;
+}
+
+bool RunLevelDesign::LoadTownEnemyStatusesFromString(FString Csv, FRunTargetState& State, FText& OutError)
+{
+    OutError = FText::FromString(TEXT("마을 적 상태이상 CSV의 열 또는 새 Run 상태가 올바르지 않습니다."));
+    if (!State.LevelDesign.UsesSquads()
+        || !State.LevelDesign.EnemyStatuses.IsEmpty()
+        || !State.PveDifficulty.SelectedTags.IsEmpty()) return false;
+    FRunTargetState Candidate = State;
+    if (!ParseEnemyStatuses(MoveTemp(Csv), State.Towns, Candidate.LevelDesign.EnemyStatuses, OutError) || !ValidSquads(Candidate, &OutError)) return false;
+    State.LevelDesign = MoveTemp(Candidate.LevelDesign);
+    OutError = FText::GetEmpty();
+    return true;
+}
+
+TArray<FRunTownEnemyStatus> RunLevelDesign::GetTownEnemyStatuses(const FRunTargetState& State, int32 CombatIndex, const FGameplayTag& Difficulty)
+{
+    const FRunLevelDesignState& Policy = State.LevelDesign;
+    if (!Policy.UsesSquads()
+        || Policy.EnemyStatuses.IsEmpty()
+        || CombatIndex < 0
+        || CombatIndex % 2 != 0) return {};
+    const FRunTownDefinition* Town = RunTownLayout::SelectTown(State, CombatIndex);
+    if (!Town) return {};
+    return Policy.EnemyStatuses.FilterByPredicate([Town, &Difficulty](const FRunTownEnemyStatus& Entry) { return Entry.TownTag == Town->TownTag && Entry.DifficultyTag == Difficulty; });
 }
 
 bool RunLevelDesign::LoadTownSquadsFromStrings(FString SquadCsv, FString ScaleCsv, FRunTargetState& State, FText& OutError)
@@ -903,9 +995,13 @@ bool RunLevelDesign::BuildSquadRoster(const FRunTargetState& State, int32 Combat
         const int32 Others = Roster.Num() - Index - 1;
         const float BaseHP = Roster[Index].MaxHP;
         const float Share = Others == 0 ? RemainingHP : FMath::RoundToFloat(static_cast<float>(RemainingHP * BaseHP / RemainingWeight));
+        const float Taken = FMath::Clamp(Share, 1.f, RemainingHP - Others);
         RemainingWeight -= BaseHP;
-        Roster[Index].MaxHP = FMath::Clamp(Share, 1.f, RemainingHP - Others);
-        RemainingHP -= Roster[Index].MaxHP;
+        RemainingHP -= Taken;
+        // A monster's own scale changes only its HP and never hands the difference to its squadmates.
+        // 몬스터의 고유 배율은 자기 HP만 바꾸고 차이를 같은 스쿼드에 나눠 주지 않습니다.
+        Roster[Index].MaxHP = FMath::Max(1.f, FMath::RoundToFloat(Taken * Roster[Index].HPScale));
+        if (!UnitDataRules::IsValidMaxHP(Roster[Index].MaxHP)) return false;
     }
     OutRoster = MoveTemp(Roster);
     return true;

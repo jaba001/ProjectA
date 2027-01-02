@@ -11,6 +11,7 @@
 #include "Engine/EngineBaseTypes.h"
 #include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Run/RunEquipmentCatalog.h"
+#include "Game/Run/RunTownEffects.h"
 #include "Game/Run/RunTownShops.h"
 #include "ProjectA.h"
 #include "UI/Gameplay/RunItemPresentation.h"
@@ -100,6 +101,8 @@ void UWheatShopWidget::RefreshShop(const FGameplayViewState& View, bool bAllowRu
     const FRunPartyMember* Member = View.FindCreatedMember(BuyerId.IsValid() ? BuyerId : InventoryId);
     Balance = Member ? Member->Gold : 0;
     BuyerHP = Member ? Member->CurrentHP : 0.f;
+    const auto* Resources = Member ? View.ResourceViews.FindByPredicate([Member](const FRunShopBuyerView& Entry) { return Entry.CharacterId == Member->CharacterId; }) : nullptr;
+    BuyerHPLimit = Resources ? RunTownEffects::RecoveryLimit(*Member, Resources->MaxHP) : 0.f;
     TownTag = Shop.ActiveTownTag;
     GoldAmount->SetText(FText::AsNumber(Balance));
     GoldAmount->SetVisibility(ESlateVisibility::Visible);
@@ -116,7 +119,7 @@ void UWheatShopWidget::RefreshShop(const FGameplayViewState& View, bool bAllowRu
         && Shop.SchemaVersion == 1 && Shop.RerollPrice > 0
         && CanPay(RerollCost) && !bPending);
     RerollButton->SetToolTipText(FText::FromString(RerollCost.HP > 0
-        ? TEXT("체력을 내고 상품을 다시 뽑습니다. 같은 상품이 나올 수 있습니다.\n리롤할 때마다 이 상점의 리롤 비용만 오릅니다.")
+        ? TEXT("체력을 내고 상품을 다시 뽑습니다. 같은 상품이 나올 수 있습니다.\n리롤할 때마다 이 상점의 리롤 비용만 오릅니다.\n낸 HP만큼 다음 전투 시작 전까지 회복 상한이 낮아집니다.")
         : TEXT("골드를 사용해 상품을 다시 뽑습니다. 같은 상품이 나올 수 있습니다.\n리롤할 때마다 이 상점의 리롤 비용만 1G씩 오릅니다.")));
 
     // Keep the frozen offer IDs and revision, even when an unsupported item is hidden.
@@ -186,7 +189,10 @@ void UWheatShopWidget::SelectOffer(FName OfferId)
     SelectedId = OfferId;
     const FRunItemShopOffer* Selected = UpdateSelection();
     GearPanel->PreviewItem(Selected ? &Selected->Item : nullptr);
-    if (Selected && GetCost(*Selected).HP > 0) StatusText->SetText(DescribeHP(*Selected));
+    if (!Selected || GetCost(*Selected).HP <= 0) return;
+    const FText Message = DescribeHP(*Selected);
+    StatusText->SetText(Message);
+    StatusText->SetToolTipText(Message);
 }
 
 RunTownShops::FCost UWheatShopWidget::GetCost(const FRunItemShopOffer& Offer) const
@@ -202,8 +208,8 @@ bool UWheatShopWidget::CanPay(const RunTownShops::FCost& Cost) const
 FText UWheatShopWidget::DescribeHP(const FRunItemShopOffer& Offer) const
 {
     const RunTownShops::FCost Cost = GetCost(Offer);
-    return FText::Format(FText::FromString(CanPay(Cost) ? TEXT("체력으로 지불합니다.  HP {0} → {1}") : TEXT("체력으로 지불합니다.  HP {0} · 내고 나서 1 이상 남아야 합니다.")),
-        FText::AsNumber(FMath::FloorToInt32(BuyerHP)), FText::AsNumber(FMath::FloorToInt32(BuyerHP - Cost.HP)));
+    return FText::Format(FText::FromString(CanPay(Cost) ? TEXT("판매 불가 장비  ·  HP {0} → {1}  ·  전투 전 회복 상한 {2}") : TEXT("체력으로 지불합니다.  HP {0} · 내고 나서 1 이상 남아야 합니다.")),
+        FText::AsNumber(FMath::FloorToInt32(BuyerHP)), FText::AsNumber(FMath::FloorToInt32(BuyerHP - Cost.HP)), FText::AsNumber(FMath::FloorToInt32(FMath::Max(1.f, BuyerHPLimit - Cost.HP))));
 }
 
 void UWheatShopWidget::Submit(FName OfferId)

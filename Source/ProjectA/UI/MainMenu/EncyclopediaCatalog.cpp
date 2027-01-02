@@ -579,14 +579,16 @@ void EncyclopediaCatalog::Build(const UPartyDefinitionDataAsset* Party, const TA
             if (Entry.Weight <= 0.f) continue;
             const TArray<FSoftObjectPath> Skills = Entry.SkillPaths();
             const FText Name = ProjectALocalization::AssetName(Entry.UnitClass, Entry.DisplayName);
-            const FText Stats = FText::Format(NSLOCTEXT("Encyclopedia", "MonsterCombatStats", "기본 HP {0} · 최대 MP {2}\n힘 {3} · 민첩 {1} · 지능 {4}\n실제 PvE HP·속도는 묶음과 선택한 난이도에 따라 달라집니다."),
+            const FText Stats = FText::Format(FText::FromString(TEXT("기본 HP {0} · 최대 MP {2}\n힘 {3} · 민첩 {1} · 지능 {4} · 방어도 {5}\n실제 PvE HP·속도는 묶음과 선택한 난이도에 따라 달라집니다.")),
                 FText::AsNumber(Entry.MaxHP),
                 FText::AsNumber(Entry.Speed),
                 FText::AsNumber(Entry.MaxMP),
                 FText::AsNumber(Entry.Strength),
-                FText::AsNumber(Entry.Intelligence));
+                FText::AsNumber(Entry.Intelligence),
+                FText::AsNumber(Entry.Armor));
             const int32 MonsterIndex = OutEntries.Num();
             TArray<FText> Details{Stats};
+            if (Entry.HPScale != 1.f) Details.Add(FText::Format(FText::FromString(TEXT("나눠 받은 스쿼드 HP의 {0}%로 출전합니다.")), FText::AsNumber(FMath::RoundToInt(Entry.HPScale * 100.f))));
             if (!Entry.ExtraSkill.IsNull()) Details.Add(NSLOCTEXT("Encyclopedia", "MonsterSpellPriority", "사용 가능한 마법을 먼저 시전하고 MP가 부족하면 기본 공격을 사용합니다."));
             for (const FSoftObjectPath& Skill : Skills) Details.Add(SkillDetails(Skill, Rules, bRulesLoaded));
             FEncyclopediaEntry& Monster = Add(OutEntries, EEncyclopediaCategory::Monsters, Name, Join(Details));

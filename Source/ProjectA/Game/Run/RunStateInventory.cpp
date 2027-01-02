@@ -182,9 +182,10 @@ bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, 
     {
         FProfessionDefinition Profession;
         if (!ResolveMemberProfession(*Member, Profession, OutError)) return false;
-        if (Member->CurrentHP >= Profession.MaxHP)
+        const float Limit = RunTownEffects::RecoveryLimit(*Member, Profession.MaxHP);
+        if (Member->CurrentHP >= Limit)
         {
-            OutError = NSLOCTEXT("RunSkillShop", "AlreadyFullHP", "HP가 이미 가득 차 있습니다.");
+            OutError = Member->PaidHP > 0 ? FText::FromString(TEXT("체력으로 낸 HP만큼 낮아진 회복 상한까지 이미 회복했습니다.")) : NSLOCTEXT("RunSkillShop", "AlreadyFullHP", "HP가 이미 가득 차 있습니다.");
             return false;
         }
         if (!RunTownEffects::CanRestoreHP(*Member))
@@ -192,7 +193,7 @@ bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, 
             OutError = FText::FromString(TEXT("뱀파이어는 흡혈로만 HP를 회복합니다."));
             return false;
         }
-        RecoveredHP = Profession.MaxHP;
+        RecoveredHP = Limit;
     }
     else if (Offer)
     {
@@ -242,7 +243,7 @@ bool URunStateSubsystem::PurchaseShopOffer(const FRunAccountId& BuyerAccountId, 
     else if (bItemShop)
     {
         FRunItemShopOffer& PurchasedOffer = Save->ItemShopState.Offers[ItemIndex];
-        PurchasedMember->Items.Add(PurchasedOffer.Item);
+        PurchasedMember->Items.Add(RunTownShops::MakePurchase(PurchasedOffer.Item, Cost));
         PurchasedOffer.bSold = true;
         ++Save->ItemShopState.Revision;
         RunChoiceLog::Add(*Save, ERunChoiceKind::Purchase, ShopId, CharacterId, RunChoiceLog::ItemKey(PurchasedOffer.Item), RunChoiceLog::ItemStock(ItemShopState.Offers), -Price);

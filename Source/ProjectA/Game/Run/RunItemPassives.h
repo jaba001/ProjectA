@@ -16,6 +16,7 @@ namespace RunItemPassives
         float Seconds = 0.f;
         int32 Cost = 0;
         float Amount = 0.f;
+        float Extra = 0.f;
         FString DescriptionTemplate;
     };
 

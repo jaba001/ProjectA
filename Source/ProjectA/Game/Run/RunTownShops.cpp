@@ -95,7 +95,16 @@ bool RunTownShops::CanPay(const FRunPartyMember& Member, const FCost& Cost)
 void RunTownShops::Pay(FRunPartyMember& Member, const FCost& Cost)
 {
     Member.Gold -= Cost.Gold;
-    if (Cost.HP > 0) Member.CurrentHP -= Cost.HP;
+    if (Cost.HP <= 0) return;
+    Member.CurrentHP -= Cost.HP;
+    Member.PaidHP += Cost.HP;
+}
+
+FRunItemDefinition RunTownShops::MakePurchase(const FRunItemDefinition& Item, const FCost& Cost)
+{
+    FRunItemDefinition Copy = Item;
+    Copy.bSaleLocked = Cost.HP > 0;
+    return Copy;
 }
 
 FText RunTownShops::CostText(const FCost& Cost)

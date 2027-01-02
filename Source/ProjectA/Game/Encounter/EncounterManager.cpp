@@ -793,6 +793,7 @@ bool AEncounterManager::RestoreSavedCombat(const FRunAccountId& HostAccount, FTe
         Unit->UnitIndex = Saved.RoundUnitId;
         Unit->RuntimeCharacterName = Saved.CharacterName;
         Unit->SetTownEffects(Saved.TownEffects, Saved.TownBond);
+        Unit->NaturalArmor = Saved.NaturalArmor;
         Unit->SetSkillPriority(Saved.SkillPriority);
         if (!Unit->CharacterAppearance || !Unit->CharacterAppearance->SetAppearance(Unit->CharacterAppearance->AppearanceCatalog, Saved.Appearance)) return FailRestore();
         if (Saved.Team == ETeam::Player)
@@ -1219,6 +1220,7 @@ bool AEncounterManager::SpawnEnemy(const FSpawnPlan& Plan, int32 Index, const FA
             return false;
         }
         Unit->RuntimeCharacterName = Monster.DisplayName;
+        Unit->NaturalArmor = Monster.Armor;
     }
     if (GetDefault<UProjectAAutoBattleSettings>()->bEnableAutoBattle) Unit->SetCurrentMP(0);
     // Align the actual capsule after Blueprint construction, including short monsters.

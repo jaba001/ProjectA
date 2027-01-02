@@ -14,13 +14,16 @@ namespace CombatItemPassives
     void FState::Equip(const FGameplayTagContainer& ItemTags)
     {
         Tags.AppendTags(ItemTags);
+        const FGameplayTag Reaction = FGameplayTag::RequestGameplayTag(TEXT("Item.Passive.Reaction"));
         for (const FGameplayTag& Tag : ItemTags)
         {
             const FRule* Rule = RunItemPassives::Find(Tag);
             if (!Rule) continue;
             BaseSpeed = FMath::Max(BaseSpeed, Rule->Speed);
             Boost = FMath::Max(Boost, Rule->Boost);
-            if (Rule->RangeCm > 0.f) Motion = Tag;
+            // A reaction moves the wearer by itself and never takes the place of the shoe action.
+            // 반응 이동은 스스로 발동하며 신발 행동의 자리를 차지하지 않습니다.
+            if (Rule->RangeCm > 0.f && !Tag.MatchesTag(Reaction)) Motion = Tag;
         }
     }
 
@@ -240,7 +243,7 @@ namespace CombatItemPassives
         // 룬 각인 갑옷은 착용한 장비 방어도를 이번 전투의 힘으로 한 번 바꿉니다.
         if (const FRule* Rune = State.FindEquippedRule("RuneArmor")) State.Extra.GainedStrength = FMath::Min(Rune->Amount, FMath::FloorToFloat(FMath::Max(0.f, Armor) / ArmorPerStrength));
         State.ChargeCredit = State.Amount("FirstCharge");
-        const float Ward = State.Amount("StartWard") + State.Amount("StartBulwark") + State.Amount("Regenerate") + State.Amount("BreakPower") + State.Amount("SpendShield") + State.Amount("Regalia");
+        const float Ward = State.Amount("StartWard") + State.Amount("StartBulwark") + State.Amount("Regenerate") + State.Amount("BreakPower") + State.Amount("SpendShield") + State.Amount("Regalia") + State.Amount("Lining");
         const float LifeWardLimit = State.Amount("LifeShield");
         const float LifeWard = LifeWardLimit > 0.f ? FMath::Min(LifeWardLimit, FMath::FloorToFloat(Life(Unit) * 0.15f)) : 0.f;
         Grant(Unit, Ward + LifeWard);

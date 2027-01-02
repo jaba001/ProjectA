@@ -1726,6 +1726,162 @@ bool FTargetRunRatingWipeTest::RunTest(const FString& Parameters)
     return true;
 }
 
+namespace
+{
+    // Stand in for a profile that cannot be updated: a file of another kind is never overwritten, so settling fails until it is put back.
+    // 갱신할 수 없는 프로필을 재현합니다. 다른 종류의 파일은 덮어쓰지 않으므로 원래 파일을 되돌릴 때까지 정산에 실패합니다.
+    struct FBlockedRatingProfile
+    {
+        FString Slot = TEXT("RatingPendingTest_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+        TArray<uint8> Original;
+
+        ~FBlockedRatingProfile() { UGameplayStatics::DeleteGameInSlot(Slot, 0); }
+
+        bool Start(const FPlayerRatingRules& Rules, int32 Delta)
+        {
+            FPlayerRatingProfile Profile;
+            FText Error;
+            return PlayerRatingProfile::Settle(Slot, Rules, FGuid::NewGuid(), Delta, Profile, Error);
+        }
+        bool Block() { return UGameplayStatics::LoadDataFromSlot(Original, Slot, 0) && UGameplayStatics::SaveGameToSlot(NewObject<URunSaveGame>(), Slot, 0); }
+        bool Restore() const { return UGameplayStatics::SaveDataToSlot(Original, Slot, 0); }
+        int32 Read(const FPlayerRatingRules& Rules) const
+        {
+            FPlayerRatingProfile Profile;
+            FText Error;
+            return PlayerRatingProfile::Load(Slot, Rules, Profile, Error) ? Profile.Rating : INDEX_NONE;
+        }
+    };
+
+    FRunRatingSettlement ReadPendingRating(const FString& Slot)
+    {
+        FText Error;
+        TStrongObjectPtr<URunSaveGame> Save(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Slot, Error)));
+        return Save ? Save->PendingRating : FRunRatingSettlement();
+    }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunRatingPendingDefeatTest, "ProjectA.Run.Target.Rating.PendingDefeatRetriedFromMenu", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTargetRunRatingPendingDefeatTest::RunTest(const FString& Parameters)
+{
+    const FPlayerRatingRules& Rules = GetDefault<UProjectAPlayerRatingSettings>()->Rules;
+    FBlockedRatingProfile Blocked;
+    // Start above the floor so a loss visibly lowers the rating.
+    // 패배로 평점이 실제로 내려가도록 하한보다 높게 시작합니다.
+    if (!TestTrue(TEXT("하한보다 높은 프로필을 준비한다"), Blocked.Start(Rules, 1000))) return false;
+    const int32 Start = Blocked.Read(Rules);
+    FTargetRunTransactionFixture Fixture;
+    Fixture.Run->SetRatingProfileSlot(Blocked.Slot);
+    if (!TestTrue(TEXT("마지막 목숨까지 진행한다"), ReachTargetFirstPvpTown(Fixture) && Fixture.Fight(false) && Fixture.Advance() && Fixture.Fight(false) && Fixture.Advance())) return false;
+    TestFalse(TEXT("진행 중에는 정산 대기를 남기지 않는다"), ReadPendingRating(Fixture.Slot).IsPending());
+    if (!TestTrue(TEXT("프로필을 갱신할 수 없게 한다"), Blocked.Block())) return false;
+    if (!TestTrue(TEXT("전멸로 Run이 끝난다"), Fixture.Fight(false) && Fixture.Run->GetPhase() == ERunPhase::Defeat)) return false;
+
+    const FGuid RunId = Fixture.Run->GetRunIdentity().RunId;
+    const int32 Delta = Rules.GetRunDelta(Start, MakeTargetRatedMatches(Start, 0, 2));
+    const FRunRatingSettlement Pending = ReadPendingRating(Fixture.Slot);
+    TestTrue(TEXT("종료 저장에 Run ID와 변동량을 남긴다"), Pending.IsPending() && Pending.RunId == RunId && Pending.Delta == Delta && Delta < 0);
+    TestFalse(TEXT("반영하지 못한 결과는 정산됐다고 표시하지 않는다"), Fixture.View().Rating.bSettled);
+
+    const TArray<uint8> PendingBytes = Fixture.ReadBytes();
+    FRunPartyMember Member;
+    Member.SlotIndex = 0;
+    Member.CharacterName = FText::FromString(TEXT("새 파티원"));
+    Member.ClassId = TEXT("Archer");
+    Member.bCreated = true;
+    Member.bPlayerControlled = true;
+    FText Error;
+    TestFalse(TEXT("정산이 남아 있으면 새 게임을 시작하지 않는다"), Fixture.Run->StartSavedStandaloneRun({Member}, true, Error));
+    TestTrue(TEXT("이유를 알리고 이전 저장을 그대로 둔다"), !Error.IsEmpty() && PendingBytes == Fixture.ReadBytes() && Fixture.Run->GetRunIdentity().RunId == RunId);
+
+    // A restarted game owes the same settlement although the ended Run cannot be continued.
+    // 다시 실행한 게임은 끝난 Run을 이어갈 수 없어도 같은 정산을 이어받습니다.
+    TStrongObjectPtr<URunStateSubsystem> Restarted(NewObject<URunStateSubsystem>(Fixture.Instance.Get()));
+    Restarted->PartyDefinition = Fixture.Run->PartyDefinition;
+    Restarted->EnableCheckpointSaving(Fixture.Slot);
+    TestTrue(TEXT("프로필이 없는 분리 슬롯은 새 게임을 막지 않는다"), Restarted->RetryPendingRating(Error) && PendingBytes == Fixture.ReadBytes());
+    Restarted->SetRatingProfileSlot(Blocked.Slot);
+    TestFalse(TEXT("끝난 Run은 이어갈 수 없다"), Restarted->CanContinueStandaloneSavedRun(Error));
+    TestFalse(TEXT("프로필이 그대로면 재시도도 실패한다"), Restarted->RetryPendingRating(Error));
+    TestTrue(TEXT("실패한 재시도는 정산 대기를 유지한다"), !Error.IsEmpty() && PendingBytes == Fixture.ReadBytes());
+
+    if (!TestTrue(TEXT("프로필을 되돌린다"), Blocked.Restore())) return false;
+    TestTrue(TEXT("메뉴에서 재시도해 반영한다"), Restarted->RetryPendingRating(Error) && Error.IsEmpty());
+    const int32 Settled = Rules.ClampRating(static_cast<int64>(Start) + Delta);
+    TestEqual(TEXT("남긴 변동량을 반영한다"), Blocked.Read(Rules), Settled);
+    TestFalse(TEXT("반영하면 정산 대기를 지운다"), ReadPendingRating(Fixture.Slot).IsPending());
+
+    // The game may stop after the profile was written and before the record was cleared.
+    // 프로필을 쓴 뒤 대기 기록을 지우기 전에 게임이 멈출 수 있습니다.
+    if (!TestTrue(TEXT("지우기 전 상태를 재현한다"), UGameplayStatics::SaveDataToSlot(PendingBytes, Fixture.Slot, 0))) return false;
+    TestTrue(TEXT("같은 Run을 다시 정산해도 성공한다"), Restarted->RetryPendingRating(Error));
+    TestEqual(TEXT("같은 Run은 한 번만 반영한다"), Blocked.Read(Rules), Settled);
+    TestFalse(TEXT("남은 기록도 지운다"), ReadPendingRating(Fixture.Slot).IsPending());
+
+    // A record naming another Run is damaged data and must not move the rating.
+    // 다른 Run을 가리키는 기록은 손상된 데이터이므로 평점을 바꾸지 않습니다.
+    TStrongObjectPtr<URunSaveGame> Damaged(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Fixture.Slot, Error)));
+    if (!TestNotNull(TEXT("종료 저장을 읽는다"), Damaged.Get())) return false;
+    Damaged->PendingRating.SchemaVersion = FRunRatingSettlement::CurrentSchemaVersion;
+    Damaged->PendingRating.RunId = FGuid::NewGuid();
+    Damaged->PendingRating.Delta = 500;
+    if (!TestTrue(TEXT("잘못된 기록을 저장한다"), FRunCheckpointStorage::Save(Damaged.Get(), Fixture.Slot, Error))) return false;
+    TestTrue(TEXT("잘못된 기록은 무시하고 새 게임을 막지 않는다"), Restarted->RetryPendingRating(Error));
+    TestEqual(TEXT("잘못된 기록은 평점을 바꾸지 않는다"), Blocked.Read(Rules), Settled);
+
+    if (!TestTrue(TEXT("정산이 남은 저장을 다시 둔다"), UGameplayStatics::SaveDataToSlot(PendingBytes, Fixture.Slot, 0))) return false;
+    TestTrue(TEXT("새 게임은 정산을 마친 뒤 시작한다"), Fixture.Run->StartSavedStandaloneRun({Member}, true, Error));
+    TestTrue(TEXT("새 Run에는 지난 정산이 남지 않는다"), Fixture.Run->GetRunIdentity().RunId != RunId && !ReadPendingRating(Fixture.Slot).IsPending());
+    TestEqual(TEXT("새 게임 시작이 평점을 다시 바꾸지 않는다"), Blocked.Read(Rules), Settled);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunRatingPendingResultTest, "ProjectA.Run.Target.Rating.PendingLastResultSettledByContinueAndSurrender", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTargetRunRatingPendingResultTest::RunTest(const FString& Parameters)
+{
+    const FPlayerRatingRules& Rules = GetDefault<UProjectAPlayerRatingSettings>()->Rules;
+    FBlockedRatingProfile Blocked;
+    if (!TestTrue(TEXT("프로필을 준비한다"), Blocked.Start(Rules, 100))) return false;
+    const int32 Start = Blocked.Read(Rules);
+    FTargetRunTransactionFixture Fixture;
+    Fixture.Run->SetRatingProfileSlot(Blocked.Slot);
+    if (!TestTrue(TEXT("Run을 시작한다"), Fixture.InitializeEveryProfession())) return false;
+    const int32 CombatCount = FRunTargetState::PvpWinGoal * 2;
+    for (int32 CombatIndex = 0; CombatIndex + 1 < CombatCount; ++CombatIndex)
+    {
+        if (!TestTrue(TEXT("마지막 전투 전까지 이긴다"), Fixture.Fight(true) && Fixture.Advance())) return false;
+    }
+    if (!TestTrue(TEXT("마지막 승리를 반영하지 못한다"), Blocked.Block() && Fixture.Fight(true) && Fixture.Run->GetPhase() == ERunPhase::Result)) return false;
+    const int32 Settled = Rules.ClampRating(static_cast<int64>(Start) + Rules.GetRunDelta(Start, MakeTargetRatedMatches(Start, FRunTargetState::PvpWinGoal, 0)));
+    TestTrue(TEXT("마지막 결과 저장에 정산 대기를 남긴다"), ReadPendingRating(Fixture.Slot).IsPending() && Settled > Start);
+    const TArray<uint8> PendingBytes = Fixture.ReadBytes();
+
+    FString Token;
+    FText Error;
+    if (!TestTrue(TEXT("마지막 결과는 항복할 수 있다"), Fixture.Run->GetStandaloneSurrenderToken(Token, Error))) return false;
+    TestFalse(TEXT("정산하지 못하면 항복으로 저장을 지우지 않는다"), Fixture.Run->SurrenderStandaloneSavedRun(Token, Error));
+    TestTrue(TEXT("항복 실패는 저장을 유지하고 이유를 알린다"), !Error.IsEmpty() && PendingBytes == Fixture.ReadBytes());
+    if (!TestTrue(TEXT("프로필을 되돌린다"), Blocked.Restore())) return false;
+    TestTrue(TEXT("정산한 뒤 항복한다"), Fixture.Run->SurrenderStandaloneSavedRun(Token, Error) && !UGameplayStatics::DoesSaveGameExist(Fixture.Slot, 0));
+    TestEqual(TEXT("항복해도 정해진 결과를 반영한다"), Blocked.Read(Rules), Settled);
+
+    if (!TestTrue(TEXT("항복 전 저장과 프로필을 되돌린다"), Blocked.Restore() && UGameplayStatics::SaveDataToSlot(PendingBytes, Fixture.Slot, 0))) return false;
+    TStrongObjectPtr<URunStateSubsystem> Continued(NewObject<URunStateSubsystem>(Fixture.Instance.Get()));
+    Continued->PartyDefinition = Fixture.Run->PartyDefinition;
+    Continued->EnableCheckpointSaving(Fixture.Slot);
+    Continued->SetRatingProfileSlot(Blocked.Slot);
+    if (!TestTrue(TEXT("마지막 결과를 이어간다"), Continued->LoadStandaloneCheckpoint(Error))) return false;
+    TestTrue(TEXT("이어하면 결과창에 정산을 표시한다"), Continued->GetRunRatingView().bSettled);
+    TestEqual(TEXT("이어하기가 남긴 변동을 반영한다"), Blocked.Read(Rules), Settled);
+    TestFalse(TEXT("이어하기로 정산하면 대기를 지운다"), ReadPendingRating(Fixture.Slot).IsPending());
+    Fixture.Run.Reset(Continued.Get());
+    TestTrue(TEXT("완주를 마친다"), Fixture.Advance() && Fixture.Run->GetPhase() == ERunPhase::Complete);
+    TestEqual(TEXT("완주가 다시 반영하지 않는다"), Blocked.Read(Rules), Settled);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetRunPveQuestSkipTest,"ProjectA.Run.Target.PveQuest.SkipPassesToPvP", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FTargetRunPveQuestSkipTest::RunTest(const FString& Parameters)

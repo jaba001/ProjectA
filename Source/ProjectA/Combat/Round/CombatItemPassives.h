@@ -37,7 +37,6 @@ namespace CombatItemPassives
     inline constexpr float DuskLimit = 24.f;
     inline constexpr double DuskSeconds = 5.0;
     inline constexpr double StoredHealingSeconds = 8.0;
-    inline constexpr float MagicResistLimit = 12.f;
     // Armor that conditional effects add or remove, and the share of normal damage rune armor trades for one Strength.
     // 조건부 효과가 더하거나 깎는 방어도와 룬 각인 갑옷이 힘 1로 바꾸는 일반 피해 감소율입니다.
     inline constexpr float LastGuardArmor = 18.f;
@@ -116,6 +115,9 @@ namespace CombatItemPassives
         double DuskUntil = 0.0;
         float GainedStrength = 0.f;
         float SpeedBonus = 0.f;
+        // A stun was seen and its end has not been answered yet.
+        // 스턴에 걸렸고 그 종료에 아직 반응하지 않았습니다.
+        bool bStunSeen = false;
     };
 
     // One equipped item's data-defined hit effects. Cast records reset with each cast; the rest last for this combat.
@@ -174,8 +176,6 @@ namespace CombatItemPassives
         bool bArrowPrimed = false;
         bool bArrowBonus = false;
         bool bExtraArrow = false;
-        bool bPhysicalGuard = false;
-        bool bMagicGuard = false;
         bool bSelfBurnPending = false;
         double KeepPoisonUntil = 0.0;
         float GainedIntelligence = 0.f;
@@ -227,8 +227,8 @@ namespace CombatItemPassives
         float NextDamage = 0.f;
         float NextMultiplier = 1.f;
         float NextReduction = 0.f;
-        // The rosary spends its strongest heal on cast. The robe spends accumulated prevention on impact.
-        // 묵주는 가장 큰 회복 보너스를 시전할 때 쓰고 법의는 누적 경감량을 적중할 때 씁니다.
+        // The rosary spends its strongest heal on cast. The robe spends the damage its shield absorbed on impact.
+        // 묵주는 가장 큰 회복 보너스를 시전할 때 쓰고 법의는 보호막이 흡수한 피해의 누적량을 적중할 때 씁니다.
         FName HealingSpell;
         float CastHealing = 0.f;
         float StoredHealing = 0.f;

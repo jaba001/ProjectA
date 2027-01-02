@@ -113,6 +113,10 @@ struct PROJECTA_API FRunPveDifficultyOffer
     int32 GoldMax = 0;
     UPROPERTY(BlueprintReadOnly)
     float TotalEnemyHP = 0.f;
+    // Statuses this town's enemies apply with direct hits at this difficulty.
+    // 이 난이도에서 이 마을의 적이 직접 적중으로 거는 상태입니다.
+    UPROPERTY(BlueprintReadOnly)
+    TArray<FRunTownEnemyStatus> EnemyStatuses;
     // Empty when the party keeps the weapon choice instead of monster loot.
     // 몬스터 전리품 대신 무기 3택1을 유지하는 파티에서는 비어 있습니다.
     UPROPERTY(BlueprintReadOnly)

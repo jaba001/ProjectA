@@ -128,7 +128,12 @@ void UMainMenuScreenWidget::NativeOnActivated()
     if (LocalDisplayName.IsEmpty()) LocalDisplayName = TEXT("모험가");
     Run->OnRunStateChanged.RemoveAll(this);
     Run->OnRunStateChanged.AddUObject(this, &UMainMenuScreenWidget::RefreshResumeActions);
+    // Settle before the profile is drawn so the menu shows the rating of the Run that just ended.
+    // 방금 끝난 Run의 평점을 보여 주도록 프로필을 표시하기 전에 정산합니다.
+    FText RatingError;
+    const bool bRatingSettled = Run->RetryPendingRating(RatingError);
     RefreshResumeActions();
+    if (!bRatingSettled) ShowSaveStatus(RatingError);
     RequestRefreshFocus();
 }
 
@@ -407,12 +412,19 @@ void UMainMenuScreenWidget::RequestNewGame()
 
     // Check the save again because it can change after the buttons were refreshed.
     // 버튼을 갱신한 뒤 저장이 바뀔 수 있으므로 다시 확인합니다.
-    const URunStateSubsystem* Run = GetGameInstance()->GetSubsystem<URunStateSubsystem>();
+    URunStateSubsystem* Run = GetGameInstance()->GetSubsystem<URunStateSubsystem>();
     FText Error;
     if (Run && Run->CanContinueStandaloneSavedRun(Error))
     {
         RefreshSavedActions();
         RequestRefreshFocus();
+        return;
+    }
+    // Refuse here rather than after the party has been built.
+    // 파티를 다 만든 뒤가 아니라 여기서 먼저 알립니다.
+    if (Run && !Run->RetryPendingRating(Error))
+    {
+        ShowSaveStatus(Error);
         return;
     }
 

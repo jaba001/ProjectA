@@ -121,6 +121,8 @@ private:
     friend class FCombatManaRegenTest;
     friend class FCombatSkillHasteCastTest;
     friend class FCombatStatisticsAttributionTest;
+    friend class FCombatMonsterArmorTest;
+    friend class FCombatTownEnemyStatusTest;
 #endif
     struct FActionRuntime
     {
@@ -221,10 +223,20 @@ private:
     // 자동 전투 런타임: 유닛별 스킬 충전, 스턴 종료 시각, 유닛을 마지막으로 때린 적, 다음 상태 펄스입니다.
     TArray<FSkillCharge> Charges;
     RunPveDifficulty::FAttackTuning EnemyAttack;
+    // Statuses every enemy's direct hits apply in this town's quest. Empty in any fight that is not a quest PvE.
+    // 이 마을 퀘스트에서 모든 적의 직접 적중이 거는 상태이며 퀘스트 PvE가 아닌 전투에서는 비어 있습니다.
+    TArray<FRunTownEnemyStatus> EnemyHitStatuses;
+    // When each unit can take each of those statuses again, shared by all enemies: one row per unit, one column per status.
+    // 유닛마다 각 상태를 다시 받을 수 있는 시각이며 적 전체가 공유합니다. 유닛이 행, 상태가 열입니다.
+    TArray<double> EnemyHitStatusReadyAt;
+    void ApplyEnemyHitStatuses(int32 Index, int32 SourceIndex);
     TArray<CombatItemPassives::FState> Passives;
     void UpdateEquipment(int32 Index, float StepSeconds);
     void WatchAreaEvade(ACombatSkillEffectActor* Effect, int32 Index, int32 CasterId, FVector Origin);
     bool TryEquipmentMove(int32 Index, const FCombatRoundCommand* Proposed);
+    // Answer the end of the wearer's first stun with one move away from the last attack target.
+    // 착용자의 첫 스턴이 끝나면 직전 공격 대상에게서 멀어지는 이동을 한 번 합니다.
+    bool TrySleepwalk(int32 Index);
     void StartAdditionalEquipment(int32 Index);
     bool TriggerCastPassives(int32 Index, const FCombatRoundSkill& Skill);
     void TrackEquipmentMovement(int32 Index, const FVector& From, const FVector& To);
@@ -239,6 +251,7 @@ private:
     bool PreventFatal(int32 Index, float& Amount);
     void HandleLethalDamage(const UAS_Unit* Attributes, float& Damage, int32 Index);
     void HandleEquipmentHealing(int32 SourceId, FName SkillId, float Healed, float Excess, int32 TargetIndex);
+    void HandleShieldAbsorbed(float Absorbed, int32 Index);
     TArray<double> ActionBlockedUntil;
     // Auto-battle chill applications per unit, each with its own expiry.
     // 자동 전투에서 유닛마다 걸린 냉각이며 각각 만료 시각을 가집니다.

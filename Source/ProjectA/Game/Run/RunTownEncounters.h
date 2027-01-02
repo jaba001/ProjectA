@@ -7,6 +7,8 @@
 class URunSaveGame;
 struct FRunEncounterOffer;
 struct FRunPartyMember;
+struct FRunTargetState;
+struct FRunTownDefinition;
 
 USTRUCT()
 struct PROJECTA_API FRunTownEncounterCommand
@@ -118,6 +120,11 @@ struct PROJECTA_API FRunTownEncounterView
     UPROPERTY()
     bool bClosedByGroup = false;
 
+    // The party stands on the other side of this town's quest than the encounter asks for.
+    // 인카운터가 요구하는 퀘스트 전후 시점이 지금과 다릅니다.
+    UPROPERTY()
+    bool bClosedByTiming = false;
+
     // This character's last result this visit; the option stays empty before the first use.
     // 이번 방문에서 이 캐릭터가 얻은 마지막 결과이며 이용하기 전에는 선택지가 비어 있습니다.
     UPROPERTY()
@@ -162,7 +169,16 @@ namespace RunTownEncounters
     struct FEncounter
     {
         FName Id;
-        FGameplayTag TownTag;
+        // Fixed, general, wandering or linked. Only fixed ones count toward a town's own encounters.
+        // 고정·일반·유랑·연계 중 하나이며 고정만 마을 고유 사건으로 셉니다.
+        FGameplayTag Kind;
+        FGameplayTagContainer TownTags;
+        // Town, visit zone and the difficulty of the quest just fought, matched against MakeSituation.
+        // 마을·등장 구간·방금 치른 퀘스트의 난이도를 MakeSituation의 태그와 비교합니다.
+        FGameplayTagQuery SituationQuery;
+        // When the encounter opens around the town's quest; empty means both before and after.
+        // 마을 퀘스트를 기준으로 열리는 시점이며 비어 있으면 전후 모두 열립니다.
+        FGameplayTagContainer Timings;
         FText Name;
         EMode Mode = EMode::Choose;
         int32 Uses = 1;
@@ -172,12 +188,18 @@ namespace RunTownEncounters
         // Using one encounter of a group closes the others for the visit.
         // 같은 그룹의 인카운터 하나를 이용하면 이번 방문 동안 나머지가 닫힙니다.
         FName Group;
-        // Effects the receiving character must have, all on that one character.
-        // 효과를 받을 캐릭터 한 명이 모두 가져야 하는 효과입니다.
+        // Effects and owned items the receiving character must have, all on that one character.
+        // 효과를 받을 캐릭터 한 명이 모두 가져야 하는 효과와 보유 아이템입니다.
         FGameplayTagQuery TargetQuery;
-        // Effects the party must have, possibly spread over different members.
-        // 파티가 가져야 하는 효과이며 서로 다른 파티원이 나누어 가져도 됩니다.
+        // Effects and owned items the party must have, possibly spread over different members.
+        // 파티가 가져야 하는 효과와 보유 아이템이며 서로 다른 파티원이 나누어 가져도 됩니다.
         FGameplayTagQuery PartyQuery;
+        // Each entry needs its own member, so one character cannot fill two of them. An empty entry accepts anyone.
+        // 항목마다 서로 다른 파티원이 필요하며 한 명이 두 항목을 채울 수 없습니다. 빈 항목은 누구나 채웁니다.
+        TArray<FGameplayTagQuery> MemberQueries;
+        // The two people of one bond, in either order; no entries means no bond is needed.
+        // 한 인연으로 이어진 두 사람의 조건이며 순서는 가리지 않습니다. 항목이 없으면 인연이 필요 없습니다.
+        TArray<FGameplayTagQuery> BondQueries;
         bool bPartyTarget = false;
         // Ties two characters; it also counts as a party target.
         // 두 캐릭터를 잇는 인카운터이며 파티 대상으로도 취급합니다.
@@ -209,25 +231,58 @@ namespace RunTownEncounters
     // 한 마을에 사건이 여럿일 수 있어 개별 사건 화면에서만 사건 ID를 지정합니다.
     PROJECTA_API FText GetDialogue(FGameplayTag TownTag, EDialogueScene Scene, bool bCompleted, FName EncounterId = NAME_None);
     PROJECTA_API const FEncounter* Find(FName EncounterId);
+    PROJECTA_API FGameplayTag GetAfterQuestTag();
+    // Tags of the place and time the party stands in: town, visit zone, quest timing and the difficulty just fought.
+    // 파티가 있는 곳과 때를 나타내는 태그입니다. 마을·등장 구간·퀘스트 전후·방금 치른 난이도를 담습니다.
+    PROJECTA_API FGameplayTagContainer MakeSituation(const FRunTargetState& State, FGameplayTag TownTag, int32 CompletedCombats);
     // Every encounter the table places in a town, before its conditions are checked.
     // 조건을 확인하기 전에 표에서 그 마을에 배치한 모든 인카운터입니다.
     PROJECTA_API TArray<const FEncounter*> FindInTown(FGameplayTag TownTag);
     // Encounters to show now. Conditions are read from the current party, so a change made here can open or close others.
     // 지금 보여 줄 인카운터입니다. 현재 파티로 조건을 확인하므로 방금 받은 변화가 다른 인카운터를 열거나 닫을 수 있습니다.
-    PROJECTA_API TArray<const FEncounter*> FindPresent(FGameplayTag TownTag, const TArray<FRunPartyMember>& Party, const FRunTownEncounterState& State, int32 Visit);
+    // One closed only by its timing stays listed so the screen can tell when it opens.
+    // 시점만 맞지 않는 인카운터는 언제 열리는지 알려 줄 수 있도록 목록에 남깁니다.
+    PROJECTA_API TArray<const FEncounter*> FindPresent(const FGameplayTagContainer& Situation, const TArray<FRunPartyMember>& Party, const FRunTownEncounterState& State, int32 Visit);
     // The former potion shop slot sells nothing and stays closed. Encounters use the level's own encounter site instead.
     // 옛 물약 상점 슬롯은 아무것도 팔지 않고 닫아 둡니다. 인카운터는 레벨에 따로 둔 인카운터 장소를 씁니다.
     PROJECTA_API bool IsClosedSlot(const FRunEncounterOffer& Offer);
     PROJECTA_API bool CanTarget(const FEncounter& Encounter, const FRunPartyMember& Member);
     PROJECTA_API bool MeetsConditions(const FEncounter& Encounter, const TArray<FRunPartyMember>& Party);
+    PROJECTA_API bool MeetsTiming(const FEncounter& Encounter, const FGameplayTagContainer& Situation);
+    // Everything but the timing: the kind, the situation and the party. The list, the server and companions share it.
+    // 시점을 뺀 종류·상황·파티 조건입니다. 목록과 서버 판정, 동료 행동이 함께 씁니다.
+    PROJECTA_API bool IsOffered(const FEncounter& Encounter, const FGameplayTagContainer& Situation, const TArray<FRunPartyMember>& Party);
     // Uses already spent, counted for the whole party when the encounter targets the party. Visit zero counts the whole Run.
     // 이미 쓴 횟수이며 파티가 대상이면 파티 전체로 셉니다. 방문 번호가 0이면 Run 전체를 셉니다.
     PROJECTA_API int32 GetUses(const FRunTownEncounterState& State, const FEncounter& Encounter, const FGuid& CharacterId, int32 Visit);
     PROJECTA_API bool IsClosedByGroup(const FRunTownEncounterState& State, const FEncounter& Encounter, const FGuid& CharacterId, int32 Visit);
     PROJECTA_API int32 GetRemaining(const FRunTownEncounterState& State, const FEncounter& Encounter, const FGuid& CharacterId, int32 Visit);
-    PROJECTA_API FRunTownEncounterView MakeView(const FRunTownEncounterState& State, const FEncounter& Encounter, const FGuid& CharacterId, int32 Visit);
+    PROJECTA_API FRunTownEncounterView MakeView(const FRunTownEncounterState& State, const FEncounter& Encounter, const FGuid& CharacterId, int32 Visit, const FGameplayTagContainer& Situation);
     // Display-only estimate of the stats after an option; the server resolves the committed values.
     // 선택지를 고른 뒤의 능력치를 화면에 표시하는 계산이며 실제 값은 서버가 확정합니다.
     PROJECTA_API FStats Preview(const FRunPartyMember& Member, const FOption& Option, const FStats& Current);
     PROJECTA_API bool Validate(const URunSaveGame& Save, FText& OutError);
+
+    struct FFixedShortage
+    {
+        FGameplayTag TownTag;
+        FText TownName;
+        int32 Count = 0;
+        int32 Missing = 0;
+    };
+
+    // Towns with fewer distinct fixed encounters than the town settings ask for. Encounters run by facilities count too.
+    // 서로 다른 고정 사건이 마을 설정의 최소 수보다 적은 마을입니다. 시설에서 진행하는 사건도 셉니다.
+    PROJECTA_API TArray<FFixedShortage> FindFixedShortages(TConstArrayView<FRunTownDefinition> ActiveTowns);
+
+#if WITH_DEV_AUTOMATION_TESTS
+    // Replaces the encounter and option tables while it lives, so rules are tested without adding game content.
+    // 살아 있는 동안 인카운터와 선택지 표를 바꿔 게임 콘텐츠를 추가하지 않고 규칙을 시험합니다.
+    struct PROJECTA_API FScopedTestTables
+    {
+        FScopedTestTables(FString EncounterCsv, FString OptionCsv);
+        ~FScopedTestTables();
+        UE_NONCOPYABLE(FScopedTestTables);
+    };
+#endif
 }

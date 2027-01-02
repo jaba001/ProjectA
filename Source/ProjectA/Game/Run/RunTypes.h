@@ -72,6 +72,11 @@ struct PROJECTA_API FRunPartyMember
     UPROPERTY(BlueprintReadOnly, Category = "Run")
     float CurrentHP = -1.0f;
 
+    // HP paid to shops lowers how far this character can heal until the next combat starts.
+    // 상점에 낸 HP만큼 다음 전투가 시작될 때까지 이 캐릭터의 회복 상한이 낮아집니다.
+    UPROPERTY(BlueprintReadOnly, SaveGame, Category = "Run|Town")
+    int32 PaidHP = 0;
+
     // Gold belongs to this character for the current Run and is never shared with companions.
     // 골드는 현재 Run의 이 캐릭터에게 귀속되며 동료와 공유하지 않습니다.
     UPROPERTY(BlueprintReadOnly, Category = "Run|Shop")

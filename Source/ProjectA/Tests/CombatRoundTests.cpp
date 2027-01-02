@@ -304,6 +304,7 @@ namespace CombatRoundTests
                 {
                     const auto Skills = Enemy->GetEquippedSkillDataAssets();
                     if (!Enemy->ConfigureProfession(EnemyStats->MaxHP, EnemyStats->MaxMP, Skills, EnemyStats->Speed, EnemyStats->Strength, EnemyStats->Intelligence)) return false;
+                    Enemy->NaturalArmor = EnemyStats->Armor;
                     if (bStartEnemyWithoutMP && !Enemy->SetCurrentMP(0)) return false;
                 }
                 if (!bKeepEnemyLoadout && !GiveRoundSkill(Enemy, EnemySkill, EnemySkillId)) return false;

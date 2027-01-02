@@ -24,7 +24,7 @@ namespace
             const TCHAR* Headers[] =
             {
                 TEXT("아이템 ID"), TEXT("효과 태그"), TEXT("내부 쿨타임(초)"), TEXT("전투당 횟수"), TEXT("이동 속도 증가"), TEXT("조건 충족 시 속도 증가"),
-                TEXT("동작 거리(m)"), TEXT("동작 시간(초)"), TEXT("회피 비용"), TEXT("효과량"), TEXT("설명")
+                TEXT("동작 거리(m)"), TEXT("동작 시간(초)"), TEXT("회피 비용"), TEXT("효과량"), TEXT("보조 효과량"), TEXT("설명")
             };
             if (Rows.Num() < 2 || !ProjectACsv::HasExactHeader(Rows, Headers))
             {
@@ -45,7 +45,7 @@ namespace
                 const bool bTiming = ProjectACsv::ParseDecimalFloat(Row[2], Rule.Interval) && ProjectACsv::ParseUnsignedInt(Row[3], Rule.Limit);
                 const bool bSpeed = ProjectACsv::ParseDecimalFloat(Row[4], Rule.Speed) && ProjectACsv::ParseDecimalFloat(Row[5], Rule.Boost);
                 const bool bMotion = ProjectACsv::ParseDecimalFloat(Row[6], Rule.RangeCm) && ProjectACsv::ParseDecimalFloat(Row[7], Rule.Seconds);
-                const bool bEffect = ProjectACsv::ParseUnsignedInt(Row[8], Rule.Cost) && ProjectACsv::ParseDecimalFloat(Row[9], Rule.Amount);
+                const bool bEffect = ProjectACsv::ParseUnsignedInt(Row[8], Rule.Cost) && ProjectACsv::ParseDecimalFloat(Row[9], Rule.Amount) && ProjectACsv::ParseDecimalFloat(Row[10], Rule.Extra);
                 if (!Rule.Tag.IsValid()
                     || Item.IsNone()
                     || Items.Contains(Item)
@@ -64,7 +64,7 @@ namespace
                     continue;
                 }
                 Rule.RangeCm *= 100.f;
-                Rule.DescriptionTemplate = Row[10];
+                Rule.DescriptionTemplate = Row[11];
                 Items.Add(Item, Rule.Tag);
                 Effects.Add(Rule.Tag.GetTagLeafName(), Rule.Tag);
                 Rules.Add(Rule.Tag, Rule);
@@ -102,6 +102,7 @@ FText RunItemPassives::Description(const FRule& Rule)
     FString EffectText = Rule.DescriptionTemplate;
     EffectText.ReplaceInline(TEXT("{효과량}"), *FString::Printf(TEXT("%g"), Rule.Amount));
     EffectText.ReplaceInline(TEXT("{비율}"), *FString::Printf(TEXT("%g%%"), Rule.Amount * 100.f));
+    EffectText.ReplaceInline(TEXT("{보조 비율}"), *FString::Printf(TEXT("%g%%"), Rule.Extra * 100.f));
     EffectText.ReplaceInline(TEXT("{가속}"), *FString::Printf(TEXT("+%g%%"), Rule.Boost * 100.f));
     // Per-target and shared limits belong in the sentence, separate from the wearer's own cooldown.
     // 대상별 제한과 파티 공용 횟수는 착용자 개인의 재사용 시간과 구분해 본문에 표시합니다.

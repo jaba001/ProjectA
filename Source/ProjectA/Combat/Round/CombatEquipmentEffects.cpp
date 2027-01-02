@@ -61,6 +61,7 @@ void ACombatRoundCoordinator::ApplyOpeningPassives()
         auto& Unit = View.Units[Index];
         auto& State = Passives[Index];
         if (!IsValid(Unit.Unit) || !Unit.Unit->IsUnitAlive()) continue;
+        if (!State.bEnemyHealer) CombatItemPassives::Grant(Unit, State.Amount("HealerlessWard"));
         const int32 Nearest = FindAdjacentUnit(Index, MAX_flt);
         if (Nearest == INDEX_NONE) State.NextReduction += State.Amount("SoloGuard") + State.Amount("SoloArmor");
         else if (State.Has("AllyShield")) CombatItemPassives::Grant(View.Units[Nearest], State.Amount("AllyShield"), false, Unit.Unit);
@@ -243,6 +244,17 @@ void ACombatRoundCoordinator::HandleEquipmentHealing(int32 SourceId, FName Skill
     Caster.StoredHealingUntil = SimulationTime + StoredHealingSeconds;
 }
 
+// GAS reports every absorbed amount here, so direct hits, status damage and secondary damage all count once.
+// GAS가 흡수량을 모두 여기로 알리므로 직접 피해·상태 피해·부가 피해를 각각 한 번씩 셉니다.
+void ACombatRoundCoordinator::HandleShieldAbsorbed(float Absorbed, int32 Index)
+{
+    if (bCleaningUp
+        || View.Phase != ECombatRoundPhase::Resolving
+        || !Passives.IsValidIndex(Index)) return;
+    CombatItemPassives::FState& State = Passives[Index];
+    if (const CombatItemPassives::FRule* Robe = State.FindEquippedRule("StoreMagic")) State.StoredMagic = FMath::Min(Robe->Amount, State.StoredMagic + Absorbed * Robe->Extra);
+}
+
 void ACombatRoundCoordinator::HandleEquipmentImpact(int32 Index, int32 SourceIndex, FCombatRoundSkill& HitSkill, float Health, float Shield, bool bDirectDamage)
 {
     using namespace ProjectACombatTags;
@@ -302,6 +314,11 @@ void ACombatRoundCoordinator::HandleEquipmentImpact(int32 Index, int32 SourceInd
             && Passives.IsValidIndex(Giver)
             && Passives[Giver].UseOnTarget("Mend", Target.UnitId, SimulationTime)) Grant(Target, Passives[Giver].Amount("Mend"), true, View.Units[Giver].Unit);
     }
+    // Grant this after the worn-out shield checks so the new shield cannot hide a broken one.
+    // 새 보호막이 깨진 보호막을 가리지 않도록 보호막 소진 판정을 마친 뒤 부여합니다.
+    if (HitSkill.Power > 0.f
+        && Target.Unit->IsUnitAlive()
+        && Defense.Use("HitWard", SimulationTime)) Grant(Target, Defense.Amount("HitWard"));
     if (Target.HP < Health && Uses(TEXT("Skill.Active.Bolt"))
         && Offense.UseInCast("MendBolt"))
     {

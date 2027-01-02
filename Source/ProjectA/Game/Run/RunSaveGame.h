@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/SaveGame.h"
+#include "Game/Rating/PlayerRatingProfile.h"
 #include "Game/Run/RunTypes.h"
 #include "Game/Run/RunEncounterTypes.h"
 #include "Game/Run/RunSkillShopTypes.h"
@@ -75,4 +76,8 @@ public:
     TArray<FRunPersonalState> PersonalStates;
     UPROPERTY(SaveGame)
     FRunQuestVoteState QuestVote;
+    // Written with the result that decides the Run and emptied once the rating profile holds it.
+    // Run의 결과가 정해지는 저장에 함께 쓰고 평점 프로필에 반영되면 비웁니다.
+    UPROPERTY(SaveGame)
+    FRunRatingSettlement PendingRating;
 };

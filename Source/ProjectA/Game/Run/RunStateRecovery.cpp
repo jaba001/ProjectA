@@ -138,7 +138,8 @@ bool URunStateSubsystem::PurchaseRecoveryOffer(const FRunAccountId& BuyerAccount
         OutError = NSLOCTEXT("RunSkillShop", "InsufficientGold", "골드가 부족합니다.");
         return false;
     }
-    if ((bRevival ? Member->CurrentHP != 0.f : Member->CurrentHP <= 0.f) || (bRecovery && Member->CurrentHP >= Profession.MaxHP)) return false;
+    const float Limit = RunTownEffects::RecoveryLimit(*Member, Profession.MaxHP);
+    if ((bRevival ? Member->CurrentHP != 0.f : Member->CurrentHP <= 0.f) || (bRecovery && Member->CurrentHP >= Limit)) return false;
     if (bRecovery && !RunTownEffects::CanRestoreHP(*Member))
     {
         OutError = FText::FromString(TEXT("뱀파이어는 흡혈로만 HP를 회복합니다."));
@@ -161,7 +162,7 @@ bool URunStateSubsystem::PurchaseRecoveryOffer(const FRunAccountId& BuyerAccount
         if (!Stack) return false;
         ++Stack->Quantity;
     }
-    else Purchased->CurrentHP = bRevival ? Profession.MaxHP * Rules.RevivalFraction : FMath::Min(Profession.MaxHP, Purchased->CurrentHP + Rules.RecoveryHP);
+    else Purchased->CurrentHP = FMath::Min(Limit, bRevival ? Profession.MaxHP * Rules.RevivalFraction : Purchased->CurrentHP + Rules.RecoveryHP);
     RunChoiceLog::Add(*Save, ERunChoiceKind::Service, Selected->EncounterId, CharacterId, OfferId, {}, -Price);
     ++Save->TargetRun.Recovery.Revision;
     if (!CommitSaveCandidate(Save.Get(), OutError)) return false;

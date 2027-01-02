@@ -27,4 +27,7 @@ namespace GameplayTagCandidateSelection
     // Builds All(Required) AND None(Excluded); both empty yields an empty query.
     // All(Required) AND None(Excluded) 쿼리를 만들며 둘 다 비면 빈 쿼리입니다.
     PROJECTA_API FGameplayTagQuery MakeRequiredExcludedQuery(const FGameplayTagContainer& Required, const FGameplayTagContainer& Excluded);
+    // Builds Any(Choices[0]) AND Any(Choices[1]) AND ...; empty groups do not restrict and all empty yields an empty query.
+    // Any(Choices[0]) AND Any(Choices[1]) AND ... 쿼리를 만들며 빈 묶음은 제한하지 않고 모두 비면 빈 쿼리입니다.
+    PROJECTA_API FGameplayTagQuery MakeAnyOfEachQuery(TConstArrayView<FGameplayTagContainer> Choices);
 }

@@ -35,6 +35,11 @@ public:
     DECLARE_DELEGATE_FourParams(FOnHealingResolved, int32, FName, float, float);
     FOnHealingResolved OnHealingResolved;
 
+    // Report the damage a shield actually absorbed.
+    // 보호막이 실제로 흡수한 피해를 알립니다.
+    DECLARE_DELEGATE_OneParam(FOnShieldAbsorbed, float);
+    FOnShieldAbsorbed OnShieldAbsorbed;
+
     DECLARE_DELEGATE_FiveParams(FOnCombatEffectResolved, int32, const FText&, ECombatReportKind, const FCombatReportEvent&, const FCombatReportSource&);
     FOnCombatEffectResolved OnCombatEffectResolved;
 

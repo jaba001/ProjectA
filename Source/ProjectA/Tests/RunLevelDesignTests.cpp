@@ -29,7 +29,7 @@ namespace
                 const FName Name = Property->GetFName();
                 if (Name == TEXT("MinimumEnemyCount") || Name == TEXT("bUsesMonsterIntelligenceMP")) return true;
                 if (Property->GetOwnerStruct() == FRunMonsterDefinition::StaticStruct()
-                    && (Name == TEXT("ExtraSkill") || Name == TEXT("Strength") || Name == TEXT("Intelligence"))) return true;
+                    && (Name == TEXT("ExtraSkill") || Name == TEXT("Strength") || Name == TEXT("Intelligence") || Name == TEXT("Armor") || Name == TEXT("HPScale"))) return true;
             }
             return FObjectAndNameAsStringProxyArchive::ShouldSkipProperty(Property);
         }
@@ -350,10 +350,11 @@ bool FRunMonsterCombatStatsTest::RunTest(const FString& Parameters)
     for (const FRunMonsterDefinition& Monster : Previous.LevelDesign.Catalog)
     {
         TestTrue(TEXT("이전 몬스터의 직접 피해 보너스는 0이다"), Monster.Strength == 0.f && Monster.Intelligence == 0.f);
+        TestTrue(TEXT("이전 몬스터는 방어도가 없고 HP를 그대로 쓴다"), Monster.Armor == 0.f && Monster.HPScale == 1.f);
     }
-    Fixture.Stats.ReplaceInline(TEXT(",비고\n"), TEXT(",비고,힘,지능\n"));
+    Fixture.Stats.ReplaceInline(TEXT(",비고\n"), TEXT(",비고,힘,지능,방어도,HP 배율\n"));
     Fixture.Stats.ReplaceInline(TEXT(",90,2,5,"), TEXT(",90,120,5,"));
-    Fixture.Stats.ReplaceInline(TEXT(",fixture\n"), TEXT(",fixture,7.5,12\n"));
+    Fixture.Stats.ReplaceInline(TEXT(",fixture\n"), TEXT(",fixture,7.5,12,18,0.8\n"));
     TStrongObjectPtr<URunSaveGame> Save(NewObject<URunSaveGame>());
     Save->TargetRun = Fixture.EmptyTarget();
     if (!TestTrue(TEXT("두 기본 능력치를 읽는다"), Fixture.Load(Save->TargetRun, 4, 821, Error))) return false;
@@ -370,6 +371,7 @@ bool FRunMonsterCombatStatsTest::RunTest(const FString& Parameters)
             TestEqual(TEXT("힘에 HP와 속도 배율을 적용하지 않는다"), Monster.Strength, 7.5f);
             TestEqual(TEXT("지능을 유지한다"), Monster.Intelligence, 12.f);
             TestEqual(TEXT("지능 12인 몬스터의 최대 MP는 120이다"), Monster.MaxMP, 120);
+            TestTrue(TEXT("방어도와 HP 배율을 유지한다"), Monster.Armor == 18.f && Monster.HPScale == 0.8f);
         }
     }
     Restored->TargetRun.Groups[0].EnemyRoster[0].Strength += 1.f;
@@ -382,19 +384,50 @@ bool FRunMonsterCombatStatsTest::RunTest(const FString& Parameters)
     const auto RejectStats = [this, &Fixture, &Error](const TCHAR* Values, const TCHAR* Column)
     {
         FLevelDesignCsvFixture Invalid = Fixture;
-        Invalid.Stats.ReplaceInline(TEXT(",fixture,7.5,12\n"), Values);
+        Invalid.Stats.ReplaceInline(TEXT(",fixture,7.5,12,18,0.8\n"), Values);
         FRunTargetState Candidate = Fixture.EmptyTarget();
         const FRunTargetState Before = Candidate;
         TestFalse(TEXT("잘못된 몬스터 능력치를 거부한다"), Invalid.Load(Candidate, 4, 821, Error));
         TestTrue(TEXT("능력치 오류가 원래 상태를 바꾸지 않는다"), SameLevelDesignTarget(Before, Candidate));
         if (Column) TestTrue(TEXT("능력치 오류에서 열을 찾을 수 있다"), Error.ToString().Contains(Column));
     };
-    RejectStats(TEXT(",fixture,-1,12\n"), TEXT("MONSTER_STATS.csv 2행 '힘'"));
-    RejectStats(TEXT(",fixture,7.5,1000001\n"), TEXT("MONSTER_STATS.csv 2행 '지능'"));
-    RejectStats(TEXT(",fixture,7.5,nan\n"), TEXT("MONSTER_STATS.csv 2행 '지능'"));
-    RejectStats(TEXT(",fixture,7.5,13\n"), TEXT("MONSTER_STATS.csv 2행 '최대 MP'"));
-    RejectStats(TEXT(",fixture,7.5\n"), nullptr);
+    RejectStats(TEXT(",fixture,-1,12,18,0.8\n"), TEXT("MONSTER_STATS.csv 2행 '힘'"));
+    RejectStats(TEXT(",fixture,7.5,1000001,18,0.8\n"), TEXT("MONSTER_STATS.csv 2행 '지능'"));
+    RejectStats(TEXT(",fixture,7.5,nan,18,0.8\n"), TEXT("MONSTER_STATS.csv 2행 '지능'"));
+    RejectStats(TEXT(",fixture,7.5,13,18,0.8\n"), TEXT("MONSTER_STATS.csv 2행 '최대 MP'"));
+    RejectStats(TEXT(",fixture,7.5,12,-1,0.8\n"), TEXT("MONSTER_STATS.csv 2행 '방어도'"));
+    RejectStats(TEXT(",fixture,7.5,12,18,0\n"), TEXT("MONSTER_STATS.csv 2행 'HP 배율'"));
+    RejectStats(TEXT(",fixture,7.5,12\n"), nullptr);
     return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunMonsterArmorTableTest, "ProjectA.Run.LevelDesign.MonsterArmorTable", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunMonsterArmorTableTest::RunTest(const FString& Parameters)
+{
+    TArray<FRunMonsterDefinition> Catalog;
+    if (!TestTrue(TEXT("운영 몬스터 표를 읽는다"), RunLevelDesign::LoadMonsterCatalog(Catalog))) return false;
+    // Each species uses its role's armor, 14 more when it looks hard, or none when it looks soft.
+    // 종마다 역할 기본값을 쓰고 단단해 보이면 14를 더하며 물러 보이면 0입니다.
+    const TPair<const TCHAR*, float> Roles[] = {{TEXT("Monster.Role.Skirmisher"), 0.f}, {TEXT("Monster.Role.Common"), 5.f}, {TEXT("Monster.Role.Brute"), 18.f}, {TEXT("Monster.Role.Boss"), 33.f}};
+    int32 Hard = 0;
+    for (const FRunMonsterDefinition& Monster : Catalog)
+    {
+        const FString Name = Monster.MonsterId.ToString();
+        if (Monster.MonsterId == TEXT("MagmaGolem"))
+        {
+            TestTrue(TEXT("용암 골렘의 암석 피부는 방어도 60과 HP 80%다"), Monster.Armor == 60.f && Monster.HPScale == 0.8f);
+            continue;
+        }
+        TestEqual(Name + TEXT("의 HP는 그대로다"), Monster.HPScale, 1.f);
+        for (const TPair<const TCHAR*, float>& Role : Roles)
+        {
+            if (!Monster.Tags.HasTag(FGameplayTag::RequestGameplayTag(Role.Key))) continue;
+            TestTrue(Name + TEXT("의 방어도가 역할 기준을 따른다"), Monster.Armor == 0.f || Monster.Armor == Role.Value || Monster.Armor == Role.Value + 14.f);
+            if (Monster.Armor == Role.Value + 14.f) ++Hard;
+        }
+    }
+    return TestTrue(TEXT("단단한 종이 있다"), Hard > 0);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunMonsterSkillSlotsTest, "ProjectA.Run.LevelDesign.MonsterSkillSlots", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

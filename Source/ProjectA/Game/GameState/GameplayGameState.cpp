@@ -235,8 +235,9 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
         const bool bRevival = View.bTargetRun && Selected && Selected->GetResolvedTag().MatchesTag(FRunEncounterOffer::GetRevivalTag());
         const int32 Visit = RunTownServices::VisitNumber(CompletedCount);
         const FRunTownEncounterState& EncounterState = Run->GetTargetRunState().TownEncounter;
+        const FGameplayTagContainer Situation = RunTownEncounters::MakeSituation(Run->GetTargetRunState(), View.EncounterProgress.TownTag, CompletedCount);
         TArray<const RunTownEncounters::FEncounter*> Encounters;
-        if (View.EncounterProgress.IsTownVisit()) Encounters = RunTownEncounters::FindPresent(View.EncounterProgress.TownTag, View.PartyMembers, EncounterState, Visit);
+        if (View.EncounterProgress.IsTownVisit()) Encounters = RunTownEncounters::FindPresent(Situation, View.PartyMembers, EncounterState, Visit);
         for (const RunTownEncounters::FEncounter* Encounter : Encounters) View.TownEncounters.Add(Encounter->Id);
         for (const FRunPartyMember& Member : View.PartyMembers)
         {
@@ -256,7 +257,7 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
                 Resource.MaxMP = static_cast<float>(Profession.MaxMP);
                 Resource.BathCount = Run->GetTargetRunState().BathCount(Member.CharacterId, Visit);
                 Resource.HotSpringStacks = Run->GetTargetRunState().HotSpringStacks(Member.CharacterId);
-                for (const RunTownEncounters::FEncounter* Encounter : Encounters) Resource.Encounters.Add(RunTownEncounters::MakeView(EncounterState, *Encounter, Member.CharacterId, Visit));
+                for (const RunTownEncounters::FEncounter* Encounter : Encounters) Resource.Encounters.Add(RunTownEncounters::MakeView(EncounterState, *Encounter, Member.CharacterId, Visit, Situation));
                 FRunPartyPortraitView& Portrait = View.SnapshotPartyPortraits.AddDefaulted_GetRef();
                 Portrait.CharacterId = Member.CharacterId;
                 Portrait.CombatClass = Profession.CombatClass;

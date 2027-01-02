@@ -389,6 +389,11 @@ bool RunTownEffects::CanRestoreHP(const FRunPartyMember& Member)
     return !Combine(Member.TownGrowth.Effects).bLeechOnly;
 }
 
+float RunTownEffects::RecoveryLimit(const FRunPartyMember& Member, float MaxHP)
+{
+    return FMath::Max(1.f, MaxHP - Member.PaidHP);
+}
+
 void RunTownEffects::CollectAssets(TArray<FSoftObjectPath>& OutAssets)
 {
     for (const auto& Entry : GetTable().Rules)

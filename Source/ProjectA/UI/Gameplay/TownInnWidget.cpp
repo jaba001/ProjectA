@@ -5,6 +5,7 @@
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
 #include "Controller/GameplayPlayerController.h"
+#include "Game/Run/RunTownEffects.h"
 #include "Game/Run/RunTownServices.h"
 #include "ProjectA.h"
 #include "UI/Theme/DemonicUITheme.h"
@@ -99,11 +100,18 @@ void UTownInnWidget::RefreshService(const FGameplayViewState& View)
     ShowPrice(ETownService::Rest, Button_Rest, RestPrice, TEXT("RestTitle"), TEXT("RestDescription"));
     ShowPrice(ETownService::Meditation, Button_Meditation, MeditationPrice, TEXT("MeditationTitle"), TEXT("MeditationDescription"));
     ShowPrice(ETownService::Treatment, Button_Treatment, TreatmentPrice, TEXT("TreatmentTitle"), TEXT("TreatmentDescription"));
-    if (UTextBlock* Rule = Cast<UTextBlock>(GetWidgetFromName(TEXT("InnRule")))) Rule->SetText(FText::FromString(TEXT("본인만 회복합니다. 이용 횟수에는 제한이 없습니다.")));
+    const bool bCapped = Guest->PaidHP > 0;
+    const FText Limit = FText::AsNumber(FMath::FloorToInt32(RunTownEffects::RecoveryLimit(*Guest, Resources->MaxHP)));
+    if (UTextBlock* Rule = Cast<UTextBlock>(GetWidgetFromName(TEXT("InnRule"))))
+    {
+        Rule->SetText(bCapped
+            ? FText::Format(FText::FromString(TEXT("체력으로 낸 HP {0}만큼 회복 상한이 낮아졌습니다.\n다음 전투가 시작되기 전까지 HP {1}까지만 회복합니다.")), FText::AsNumber(Guest->PaidHP), Limit)
+            : FText::FromString(TEXT("본인만 회복합니다. 이용 횟수에는 제한이 없습니다.")));
+    }
     const TCHAR* Status = TEXT("원하는 회복 방법을 선택하세요.");
     if (bWaiting) Status = TEXT("회복 중입니다.");
     else if (!bAvailable) Status = TEXT("지금은 여관을 이용할 수 없습니다.");
-    else if (!bNeedsRecovery) Status = TEXT("생명력과 마나가 모두 가득 찼습니다.");
+    else if (!bNeedsRecovery) Status = bCapped ? TEXT("지금 회복할 수 있는 만큼 모두 회복했습니다.") : TEXT("생명력과 마나가 모두 가득 찼습니다.");
     else if (!bCanPay) Status = TEXT("골드가 부족합니다.");
     InnStatus->SetText(FText::FromString(Status));
 }

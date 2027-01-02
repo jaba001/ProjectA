@@ -76,3 +76,20 @@ FGameplayTagQuery GameplayTagCandidateSelection::MakeRequiredExcludedQuery(const
     }
     return FGameplayTagQuery::BuildQuery(Root);
 }
+
+FGameplayTagQuery GameplayTagCandidateSelection::MakeAnyOfEachQuery(TConstArrayView<FGameplayTagContainer> Choices)
+{
+    FGameplayTagQueryExpression Root;
+    Root.AllExprMatch();
+    bool bRestricted = false;
+    for (const FGameplayTagContainer& Tags : Choices)
+    {
+        if (Tags.IsEmpty()) continue;
+        FGameplayTagQueryExpression Any;
+        Any.AnyTagsMatch();
+        for (const FGameplayTag Tag : Tags) Any.AddTag(Tag);
+        Root.AddExpr(Any);
+        bRestricted = true;
+    }
+    return bRestricted ? FGameplayTagQuery::BuildQuery(Root) : FGameplayTagQuery();
+}

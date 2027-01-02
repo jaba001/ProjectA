@@ -27,6 +27,7 @@
 #include "Engine/Texture2D.h"
 #include "Game/GameState/GameplayViewTypes.h"
 #include "Game/Run/RunEquipmentCatalog.h"
+#include "Game/Run/RunTownEffects.h"
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunTownServices.h"
 #include "Game/Run/RunTownShops.h"
@@ -64,6 +65,12 @@ namespace
         return {FText::FromString(TEXT("구매")), true};
     }
 
+    const TCHAR* FullHealthReason(const FRunPartyMember* Buyer, const FRunShopBuyerView* BuyerView)
+    {
+        if (!Buyer || !BuyerView || Buyer->CurrentHP < RunTownEffects::RecoveryLimit(*Buyer, BuyerView->MaxHP)) return nullptr;
+        return Buyer->PaidHP > 0 ? TEXT("회복 상한") : TEXT("HP 가득 참");
+    }
+
     bool HasShopRevision(int32 Revision)
     {
         return Revision > 0 && Revision < MAX_int32;
@@ -82,7 +89,7 @@ namespace
         if (bItemShop)
         {
             if (!bAvailable) return FText::FromString(TEXT("현재 진열은 리롤할 수 없습니다. 남은 상품을 구매하거나 상점을 나갈 수 있습니다."));
-            if (bPaysHP) return FText::FromString(TEXT("체력을 내고 상품을 최대 5개 다시 뽑습니다. 같은 상품이 나올 수 있습니다.\n리롤할 때마다 이 상점의 리롤 비용만 오릅니다."));
+            if (bPaysHP) return FText::FromString(TEXT("체력을 내고 상품을 최대 5개 다시 뽑습니다. 같은 상품이 나올 수 있습니다.\n리롤할 때마다 이 상점의 리롤 비용만 오릅니다.\n낸 HP만큼 다음 전투 시작 전까지 회복 상한이 낮아집니다."));
             return FText::FromString(TEXT("내 골드로 상품을 최대 5개 다시 뽑습니다. 같은 상품이 나올 수 있습니다.\n리롤할 때마다 이 상점의 리롤 비용만 1G씩 오릅니다."));
         }
         if (!bAvailable) return FText::FromString(TEXT("현재 진열은 리롤할 수 없습니다. 남은 상품과 회복 서비스를 이용할 수 있습니다."));
@@ -478,7 +485,9 @@ void URunEncounterWidget::RefreshItemCard(int32 Index, int32 OfferIndex, const F
     ShopPrices[Index]->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
     RunItemPresentation::SetItemIcon(ShopIcons[Index], Offer.Item, RunItemPresentation::FindRarity(Offer.Item, View.ItemRarities));
     ShopCards[Index]->SetRenderOpacity(Offer.bSold ? 0.55f : 1.0f);
-    ShopTooltips[Index]->ConfigureDetails(Offer.Item, View.ItemRarities, FText::Format(FText::FromString(TEXT("가격 {0} · {1}")), Price, Action.Label));
+    const bool bPaysHP = RunTownShops::GetCost(Town, TownPrice).HP > 0;
+    const FText Trade = FText::FromString(bPaysHP ? TEXT("가격 {0} · {1}\n체력으로 사면 판매할 수 없고, 다음 전투 시작 전까지 낸 HP만큼 회복 상한이 낮아집니다.") : TEXT("가격 {0} · {1}"));
+    ShopTooltips[Index]->ConfigureDetails(Offer.Item, View.ItemRarities, FText::Format(Trade, Price, Action.Label));
     // Let the entire card expose the same details, including disabled purchase buttons.
     // 비활성 구매 버튼을 포함한 카드 전체에서 같은 상세 설명을 표시합니다.
     Button->SetToolTipText(FText::GetEmpty());
@@ -525,8 +534,7 @@ void URunEncounterWidget::RefreshSkillRecovery(const FRunSkillShopState& Shop, c
     const TCHAR* Blocked = nullptr;
     if (!IsSkillShopAvailable(Shop)) Blocked = TEXT("이용 불가");
     else if (Buyer && Buyer->CurrentHP <= 0.f) Blocked = TEXT("생존자만");
-    else if (Buyer && BuyerView
-        && Buyer->CurrentHP >= BuyerView->MaxHP) Blocked = TEXT("HP 가득 참");
+    else Blocked = FullHealthReason(Buyer, BuyerView);
     const FShopAction Action = ResolveShopAction(Controller, BuyerView ? Buyer : nullptr, Shop.Recovery.Price, Blocked);
     const FText Label = FText::Format(FText::FromString(TEXT("HP 전체 회복 · {0}G · {1}")), FText::AsNumber(Shop.Recovery.Price), Action.Label);
     RecoveryButton->Configure(FRunSkillShopState::GetRecoveryOfferId(), Label);
@@ -584,8 +592,7 @@ void URunEncounterWidget::RefreshService(const FRunRecoveryState& Rules, const F
     }
     else
     {
-        if (!Blocked && Buyer && BuyerView
-            && Buyer->CurrentHP >= BuyerView->MaxHP) Blocked = TEXT("HP 가득 참");
+        if (!Blocked) Blocked = FullHealthReason(Buyer, BuyerView);
         Price = Rules.RecoveryPrice;
         Product = FText::Format(FText::FromString(TEXT("샘물 마시기 · HP {0} 회복")), FMath::RoundToInt(Rules.RecoveryHP));
         Hint = FText::FromString(TEXT("본인 생존 캐릭터가 구매합니다. 이미 최대 HP이면 이용할 수 없습니다."));

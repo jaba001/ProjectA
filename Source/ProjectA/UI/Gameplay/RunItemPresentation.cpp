@@ -357,6 +357,7 @@ FText RunItemPresentation::EquipmentDetails(const FRunItemDefinition& Item)
     if (Item.ItemId.IsNone()) return EquipmentDescription(Item);
     TArray<FText> Lines = {EquipmentSlotDescription(Item)};
     if (RunEquipmentRules::IsStartingOutfit(Item)) Lines.Add(FText::FromString(TEXT("시작 의상 · 능력치와 효과 없음 · 판매 불가")));
+    if (Item.bSaleLocked) Lines.Add(FText::FromString(TEXT("체력으로 산 장비 · 판매 불가")));
     const FText Stats = DesignStats(Item);
     if (!Stats.IsEmpty()) Lines.Add(Stats);
     if (Item.AmmoCapacity > 0 && Item.AmmoCapacity < CombatRoundRules::MaximumAmmo) Lines.Add(FText::FromString(TEXT("활 스킬에 사용하며 마을에 도착하면 최대치까지 보충됩니다.")));

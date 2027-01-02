@@ -196,6 +196,7 @@ namespace RunPveDifficultyInternal
                 || !UnitDataRules::IsValidSpeed(Monster.Speed)
                 || !UnitDataRules::IsValidAttribute(Monster.Strength)
                 || !UnitDataRules::IsValidAttribute(Monster.Intelligence)
+                || !UnitDataRules::IsValidAttribute(Monster.Armor)
                 || !UnitDataRules::IsValidMP(Monster.MaxMP, 0)) return false;
             MonsterIds.Add(Monster.MonsterId);
             const double Speed = static_cast<double>(Monster.Speed) * Rule.SpeedScale;
@@ -600,6 +601,7 @@ bool RunPveDifficulty::BuildOffers(const FRunTargetState& State, int32 CombatInd
         Offer.SpeedScale = Rule.SpeedScale;
         Offer.GoldScale = Rule.GoldScale;
         Offer.EnemyCount = Offer.EnemyRoster.Num();
+        Offer.EnemyStatuses = RunLevelDesign::GetTownEnemyStatuses(State, CombatIndex, Rule.DifficultyTag);
         Offer.GoldMin = Gold[0];
         Offer.GoldMax = Gold[0];
         for (int32 Value : Gold)

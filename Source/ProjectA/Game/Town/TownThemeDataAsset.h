@@ -79,6 +79,20 @@ public:
     FGameplayTagContainer ContentTags;
 };
 
+// A town's own encounter that a facility runs instead of the plaza table, such as the open-air bath.
+// 노천탕처럼 광장 사건 표가 아니라 마을 시설에서 진행하는 고유 사건입니다.
+USTRUCT()
+struct PROJECTA_API FTownFacilityEncounter
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, Category = "Towns", meta = (Categories = "Town.Theme"))
+    FGameplayTag TownTag;
+
+    UPROPERTY(EditAnywhere, Category = "Towns")
+    FName EncounterId;
+};
+
 // Registry of town themes; adding a town is a CSV row, a theme asset and its level, never a code branch.
 // 마을 테마 목록이며 마을 추가는 CSV 행·테마 에셋·레벨로 하고 코드 분기를 추가하지 않습니다.
 UCLASS(Config = Game, DefaultConfig, meta = (DisplayName = "ProjectA Towns"))
@@ -116,4 +130,14 @@ public:
     // 퀘스트에서 이기고 같은 마을로 돌아올 때 남은 체류 시간에 더하는 시간(초)입니다.
     UPROPERTY(Config, EditAnywhere, Category = "Towns", meta = (ClampMin = "0.0", Units = "s"))
     float QuestVictorySeconds = 15.f;
+
+    // Distinct fixed encounters every active town should offer; the town check warns below this.
+    // 활성 마을마다 갖춰야 하는 서로 다른 고정 사건 수이며 마을 검사가 이보다 적으면 경고합니다.
+    UPROPERTY(Config, EditAnywhere, Category = "Towns", meta = (ClampMin = "0"))
+    int32 MinimumFixedEncounters = 3;
+
+    // Counted together with the fixed rows of TOWN_ENCOUNTERS.csv.
+    // TOWN_ENCOUNTERS.csv의 고정 사건과 함께 셉니다.
+    UPROPERTY(Config, EditAnywhere, Category = "Towns")
+    TArray<FTownFacilityEncounter> FacilityEncounters;
 };

@@ -82,6 +82,11 @@ public:
     void UseLocalRatingProfile() { SetRatingProfileSlot(GetLocalRatingProfileSlot()); }
     bool ReadPlayerRating(int32& OutRating, FText& OutError) const;
     FRunRatingView GetRunRatingView() const;
+    // Apply the settlement the saved Run still owes, by Run ID, without loading or continuing that Run.
+    // True when nothing is owed any more. A failure keeps the save, so the menu can try again and must not start a Run over it.
+    // 저장된 Run이 남긴 정산을 그 Run을 불러오거나 이어가지 않고 Run ID로 반영합니다.
+    // 남은 정산이 없으면 true입니다. 실패하면 저장을 유지하므로 메뉴에서 다시 시도할 수 있으며 그 위에 새 Run을 시작하지 않습니다.
+    bool RetryPendingRating(FText& OutError);
     // Choices recorded so far; they are saved with the Run and exported as one JSON history per Run.
     // 지금까지 기록한 선택이며 Run과 함께 저장하고 Run마다 JSON 기록 하나로 내보냅니다.
     const FRunChoiceLog& GetChoiceLog() const { return ChoiceLog; }
@@ -282,9 +287,14 @@ private:
     // Match the opponent of the Snapshot battle a save candidate is setting out for; a PvE departure changes nothing.
     // 저장 후보가 출발하려는 Snapshot 전투의 상대를 배정하며 PvE 출발에는 아무것도 바꾸지 않습니다.
     bool AssignPvpOpponent(URunSaveGame& Save, FText& OutError) const;
-    bool CanRateRun() const;
-    int32 GetRunRatingDelta() const;
-    void SettleRunRating();
+    bool CanRateRun(const FRunIdentityData& Identity, const FRunTargetState& Target) const;
+    static int32 GetRunRatingDelta(const URunSaveGame& Save);
+    // Record in a save candidate that decides the Run what the profile is about to take.
+    // Run의 결과를 정하는 저장 후보에 프로필이 반영할 변동을 기록합니다.
+    void StageRatingSettlement(URunSaveGame& Save) const;
+    void SettleRunRating(URunSaveGame& Save);
+    bool SettleSavedRating(const URunSaveGame& Save, FText& OutError);
+    void ClearSavedRating(URunSaveGame& Save, bool bWrite);
     FString ResolveChoiceHistoryDirectory() const;
     // Rewrite the Run's history file when its records or outcome changed since the last export.
     // 마지막 내보내기 이후 기록이나 결과가 바뀌었을 때 Run의 기록 파일을 다시 씁니다.
@@ -372,6 +382,9 @@ private:
     // The profile as last settled by this subsystem; its latest settlement tells whether the current Run is already applied.
     // 이 서브시스템이 마지막으로 정산한 프로필이며 최근 정산으로 현재 Run을 이미 반영했는지 알 수 있습니다.
     FPlayerRatingProfile SettledRatingProfile;
+
+    UPROPERTY(Transient)
+    FRunRatingSettlement PendingRating;
     FString ChoiceHistoryDirectory;
     FString ChoiceHistorySource = TEXT("Play");
     // Run, record count and outcome of the last export.

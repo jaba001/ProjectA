@@ -111,7 +111,7 @@ namespace EquippedCombatTests
         Test.TestEqual(Id + TEXT(" 착용 효과량"), State.Amount(Effect), Rule.Amount);
         Test.TestEqual(Id + TEXT(" 이동 속도"), State.BaseSpeed, Rule.Speed);
         Test.TestEqual(Id + TEXT(" 조건부 이동 속도"), State.Boost, Rule.Boost);
-        Test.TestTrue(Id + TEXT(" 이동기 등록"), Rule.RangeCm > 0.f ? State.Motion == Rule.Tag : !State.Motion.IsValid());
+        Test.TestTrue(Id + TEXT(" 이동기 등록"), Rule.RangeCm > 0.f && !Rule.Tag.MatchesTag(FGameplayTag::RequestGameplayTag(TEXT("Item.Passive.Reaction"))) ? State.Motion == Rule.Tag : !State.Motion.IsValid());
         const int32 Uses = Rule.Limit > 0 ? Rule.Limit : 2;
         for (int32 Index = 0; Index < Uses; ++Index)
         {
@@ -563,6 +563,7 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
         Round->CleanupUnits();
         TestFalse(Id + TEXT(" 전투 종료 시 생존 판정 해제"), Wearer->GetAttributeSet()->OnLethalDamage.IsBound());
         TestFalse(Id + TEXT(" 전투 종료 시 회복 판정 해제"), Wearer->GetAttributeSet()->OnHealingResolved.IsBound());
+        TestFalse(Id + TEXT(" 전투 종료 시 흡수 판정 해제"), Wearer->GetAttributeSet()->OnShieldAbsorbed.IsBound());
         for (const FGameplayTag Status : CombatStatusRules::SupportedStatuses())
         {
             TestFalse(Id + TEXT(" 다음 장비 검사에 상대 상태가 남지 않음 ") + Status.ToString(), Enemy->GetAbilitySystemComponent()->HasMatchingGameplayTag(Status));
@@ -574,7 +575,7 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("장착부터 사망까지 확인한 장비"), Items.Num(), 405);
     TestEqual(TEXT("실제 장착 시 액티브를 제공하는 장비"), WeaponCount, 86);
     TestEqual(TEXT("쌍수 전용을 포함해 적중한 무기 액티브"), Actives.Num(), 63);
-    TestEqual(TEXT("발동 제한을 확인한 패시브"), Passives.Num(), 235);
+    TestEqual(TEXT("발동 제한을 확인한 패시브"), Passives.Num(), 237);
     if (bAudit)
     {
         const FString Path = FPaths::ProjectSavedDir() / TEXT("BalanceProbes") / TEXT("EquipmentAudit.csv");
@@ -768,8 +769,8 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
         return Before - LifeOf(Unit) - WardOf(Unit);
     };
 
-    // Check the received damage at both distance boundaries and on either side of the per-hit magic reduction cap.
-    // 거리 경계 두 곳과 마법 피해 한 건당 경감 상한 전후의 실제 피해를 확인합니다.
+    // Check the received damage at both distance boundaries.
+    // 거리 경계 두 곳의 실제 피해를 확인합니다.
     AUnitBase* Shawl = Arm({TEXT("Trade_DesertOasis")});
     if (!Shawl) return false;
     const FVector EnemyOrigin = Enemy->GetActorLocation();
@@ -783,16 +784,50 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("신기루 숄: 4m 미만에서 감소 없음"), DamageAt(399.f, 3.0), 20.f, 0.01f);
     TestEqual(TEXT("신기루 숄: 정확히 4m에서 직격 피해 30% 감소"), DamageAt(400.f, 4.0), 14.f, 0.01f);
     Enemy->SetActorLocation(EnemyOrigin);
-    if (!Arm({TEXT("Local_Crystal")})) return false;
-    FCombatRoundSkill LargeSpell = Shot;
-    LargeSpell.Power = 100.f;
-    TestEqual(TEXT("자수정 장막: 작은 마법 직격은 15% 경감"), Dealt(1, 0, Shot, 1.0), 17.f, 0.01f);
-    TestEqual(TEXT("자수정 장막: 큰 마법 직격은 최대 12 경감"), Dealt(1, 0, LargeSpell, 2.0), 88.f, 0.01f);
-    TestEqual(TEXT("자수정 장막: 일반 직격에는 경감 없음"), Dealt(1, 0, Strike, 3.0), 35.f, 0.01f);
+    AUnitBase* Veil = Arm({TEXT("Local_Crystal")});
+    if (!Veil) return false;
+    Round->ApplyStatusDamage(0, Enemy, Status_Poisoned, 5.f);
+    TestEqual(TEXT("자수정 장막: 상태 피해에는 발동하지 않음"), WardOf(Veil), 0.f);
+    Impact(1, 0, Shot, 1.0);
+    TestEqual(TEXT("자수정 장막: 마법 직격은 경감 없이 모두 받음"), LifeOf(Veil), 225.f, 0.01f);
+    TestEqual(TEXT("자수정 장막: 직격을 받은 뒤 보호막 6"), WardOf(Veil), 6.f);
+    Impact(1, 0, Strike, 4.99);
+    TestEqual(TEXT("자수정 장막: 4초 전에는 다시 얻지 않음"), WardOf(Veil), 0.f);
+    Impact(1, 0, Strike, 5.0);
+    TestEqual(TEXT("자수정 장막: 4초 뒤 일반 직격에도 보호막 6"), WardOf(Veil), 6.f);
+
+    // The opening shield depends on whether any enemy carries a healing skill.
+    // 시작 보호막은 적이 회복 스킬을 가졌는지에 따라 달라집니다.
+    AUnitBase* Mask = Arm({TEXT("Armor_Head_Green_PriestHunter")});
+    if (!Mask) return false;
+    TestEqual(TEXT("성가를 끊는 가면: 적 회복사가 없으면 시작 보호막 8"), WardOf(Mask), 8.f);
+    Mask->GetAttributeSet()->SetShield(0.f);
+    Heal.SkillId = TEXT("Test.EnemyHeal");
+    Round->Skills.Add(Heal);
+    Round->View.Units[1].SkillIds = {Heal.SkillId};
+    Round->ResetAutoBattleRuntime();
+    TestEqual(TEXT("성가를 끊는 가면: 적 회복사가 있으면 보호막 없음"), WardOf(Mask), 0.f);
+    Heal.SkillId = NAME_None;
+
+    if (!Arm({TEXT("Armor_Head_Purple_Sage")})) return false;
+    const auto SetStats = [&](float Strength, float Intelligence)
+    {
+        UAbilitySystemComponent* ASC = Enemy->GetAbilitySystemComponent();
+        ASC->SetNumericAttributeBase(UAS_Unit::GetStrengthAttribute(), Strength);
+        ASC->SetNumericAttributeBase(UAS_Unit::GetIntelligenceAttribute(), Intelligence);
+    };
+    SetStats(5.f, 5.f);
+    const float EvenStrike = Dealt(0, 1, Strike, 1.0);
+    SetStats(5.f, 6.f);
+    TestEqual(TEXT("심문관의 은관: 지능이 더 높은 적에게 모든 직격 피해 10% 증가"), Dealt(0, 1, Strike, 2.0, 2), EvenStrike * 2.2f, 0.01f);
+    SetStats(6.f, 5.f);
+    TestEqual(TEXT("심문관의 은관: 힘이 더 높은 적에게는 증가 없음"), Dealt(0, 1, Strike, 3.0), EvenStrike, 0.01f);
+    SetStats(0.f, 0.f);
 
     // A prayer heals two units. The rosary and the robe each have their own cap and spend at different times.
     // 기도 한 번으로 두 명을 회복하고 묵주와 법의의 개별 상한과 서로 다른 소모 시점을 검사합니다.
-    if (!Arm({TEXT("Common_Staff_Spring"), TEXT("Accessory_Blue_Pilgrim"), TEXT("Common_Body_Silk")}, Friend)) return false;
+    AUnitBase* Robe = Arm({TEXT("Common_Staff_Spring"), TEXT("Accessory_Blue_Pilgrim"), TEXT("Common_Body_Silk")}, Friend);
+    if (!Robe) return false;
     const FCombatRoundSkill* LinkedPrayer = Find(TEXT("Skill.Active.RelayHeal"));
     const FCombatRoundSkill* SinglePrayer = Find(TEXT("Skill.Active.Heal"));
     const FCombatRoundSkill* MagicBolt = Find(TEXT("Skill.Active.Bolt"));
@@ -802,9 +837,21 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     const float PlainBolt = Dealt(0, 1, *MagicBolt, 0.5);
     Impact(0, 2, *LinkedPrayer, 1.0);
     TestEqual(TEXT("묵주: 두 대상 회복 16과 10의 절반을 최대 12까지 저장"), Round->Passives[0].StoredHealing, 12.f);
-    TestEqual(TEXT("법의: 마법 직격을 30% 경감"), Dealt(1, 0, Shot, 2.0), 14.f, 0.01f);
-    TestEqual(TEXT("법의: 누적 상한에 닿아도 마법 직격 30% 경감"), Dealt(1, 0, LargeSpell, 3.0), 70.f, 0.01f);
-    TestEqual(TEXT("법의: 마법 경감량은 최대 30까지 저장"), Round->Passives[0].StoredMagic, 30.f);
+    // The staff shields the second ally its linked prayer heals, which is the wearer here.
+    // 스태프는 이어지는 기도가 두 번째로 치유한 아군에게 보호막을 주며 여기서는 착용자입니다.
+    TestEqual(TEXT("샘물의 두 갈래: 두 번째로 치유한 착용자에게 보호막 6"), WardOf(Robe), 6.f);
+    Robe->GetAttributeSet()->SetShield(0.f);
+    TestEqual(TEXT("법의: 마법 직격을 경감하지 않음"), Dealt(1, 0, Shot, 2.0), 20.f, 0.01f);
+    TestEqual(TEXT("법의: 보호막 없이 받은 피해는 저장하지 않음"), Round->Passives[0].StoredMagic, 0.f);
+    Robe->GetAttributeSet()->SetShield(10.f);
+    Impact(1, 0, Shot, 2.5);
+    TestEqual(TEXT("법의: 보호막이 흡수한 10의 30%만 저장"), Round->Passives[0].StoredMagic, 3.f, 0.01f);
+    Robe->GetAttributeSet()->SetShield(10.f);
+    Round->ApplyStatusDamage(0, Enemy, Status_Poisoned, 10.f);
+    TestEqual(TEXT("법의: 상태 피해를 흡수한 양도 저장"), Round->Passives[0].StoredMagic, 6.f, 0.01f);
+    Robe->GetAttributeSet()->SetShield(100.f);
+    Round->ApplyStatusDamage(0, Enemy, Status_Poisoned, 100.f);
+    TestEqual(TEXT("법의: 흡수량은 최대 30까지 저장"), Round->Passives[0].StoredMagic, 30.f);
     TestEqual(TEXT("법의: 일반 직격 피해 10% 증가"), Dealt(1, 0, Strike, 4.0), 38.5f, 0.01f);
     Impact(0, 2, *SinglePrayer, 6.0);
     TestEqual(TEXT("묵주: 작은 회복이 큰 저장값의 만료를 연장하지 않음"), Round->Passives[0].StoredHealingUntil, 9.0);
@@ -817,9 +864,10 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     Impact(0, 2, *SinglePrayer, 24.99);
     TestEqual(TEXT("묵주: 소수점 버림, 5초 전에 다시 회복해도 저장하지 않음"), Dealt(0, 1, *MagicBolt, 25.0), PlainBolt + 3.f, 0.01f);
     Impact(0, 2, *SinglePrayer, 26.0);
+    Robe->GetAttributeSet()->SetShield(20.f);
     Impact(1, 0, Shot, 26.1);
     Impact(0, 1, *MagicBolt, 26.2, 0);
-    TestEqual(TEXT("공격 주문이 빗나가면 묵주만 소모하고 법의의 경감량은 유지"), Dealt(0, 1, *MagicBolt, 27.0), PlainBolt + 6.f, 0.01f);
+    TestEqual(TEXT("공격 주문이 빗나가면 묵주만 소모하고 법의의 저장량은 유지"), Dealt(0, 1, *MagicBolt, 27.0), PlainBolt + 6.f, 0.01f);
 
     AUnitBase* Ring = Arm({TEXT("Trade_Vampire"), TEXT("Drop_Troll_Body")});
     if (!Ring) return false;
@@ -912,18 +960,20 @@ bool FCombatEquippedCatalogTest::RunTest(const FString& Parameters)
     Impact(1, 0, Strike, 5.0);
     TestEqual(TEXT("고슴도치 방패: 4초 뒤 다시 반사"), Mark - LifeOf(Enemy), 20.f);
 
-    if (!Arm({TEXT("Common_Shield_Ward")})) return false;
+    Guard = Arm({TEXT("Common_Shield_Ward")});
+    if (!Guard) return false;
+    TestEqual(TEXT("안감 댄 방패: 전투 시작 시 보호막 18"), WardOf(Guard), 18.f);
     float Opening = Dealt(1, 0, Shot, 1.0);
     float Usual = Dealt(1, 0, Shot, 2.0);
-    TestEqual(TEXT("안감 댄 방패: 처음 받는 마법 피해 18 감소"), Usual - Opening, 18.f, 0.01f);
+    TestEqual(TEXT("안감 댄 방패: 첫 마법 피해를 따로 줄이지 않음"), Opening, Usual, 0.01f);
 
     if (!Arm({TEXT("Local_KnightFortress")})) return false;
-    Opening = Dealt(1, 0, Strike, 1.0);
-    Usual = Dealt(1, 0, Strike, 2.0);
-    TestEqual(TEXT("쌍둥이 석상: 처음 받는 일반 피해 14 감소 후 방패 방어도 11 적용"), Usual - Opening, 14.f * RunArmorRules::DamageScale(11.f), 0.01f);
-    Opening = Dealt(1, 0, Shot, 3.0);
-    Usual = Dealt(1, 0, Shot, 4.0);
-    TestEqual(TEXT("쌍둥이 석상: 처음 받는 마법 피해 14 감소"), Usual - Opening, 14.f, 0.01f);
+    // Two hits of one kind spend both blocks, so a later hit of the other kind is not reduced.
+    // 같은 종류의 직격 두 번이 횟수를 모두 쓰므로 뒤에 오는 다른 종류의 직격은 줄지 않습니다.
+    Opening = Dealt(1, 0, Strike, 1.0, 2);
+    Usual = Dealt(1, 0, Strike, 2.0, 2);
+    TestEqual(TEXT("쌍둥이 석상: 처음 받는 직격 두 번을 각 14 감소 후 방패 방어도 11 적용"), Usual - Opening, 28.f * RunArmorRules::DamageScale(11.f), 0.01f);
+    TestEqual(TEXT("쌍둥이 석상: 두 번을 모두 쓰면 마법 직격도 그대로"), Dealt(1, 0, Shot, 3.0), 20.f, 0.01f);
 
     if (!Arm({TEXT("Local_DwarfMine")})) return false;
     Usual = Dealt(1, 0, Strike, 1.0);

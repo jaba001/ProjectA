@@ -363,6 +363,11 @@ namespace CombatItemPassives
         if (Contact == 2 && A.Has("Double")) Damage *= 1.6f;
         if (Fire && A.Has("FirstBurn")) Damage *= 1.25f;
         if (A.AttackCount > 0 && A.AttackCount % 4 == 0) Damage *= 1.f + A.Amount("Fourth");
+        if (const FRule* Bane = A.FindEquippedRule("CasterBane"))
+        {
+            const UAS_Unit* Stats = Defender.Unit->GetAttributeSet();
+            if (Stats && Stats->GetIntelligence() > Stats->GetStrength()) Damage *= 1.f + Bane->Amount;
+        }
         if (A.Has("Tide")
             && Now >= 6.0
             && Now < 12.0) Damage *= 1.25f;
@@ -376,9 +381,6 @@ namespace CombatItemPassives
             && A.Has("Berserk")
             && Fraction(Attacker) <= 0.5f) Damage += 5.f;
         if (D.bHealer && A.UseOnTarget("WoundHealer", Defender.UnitId, Now)) D.WoundUntil = Now + 4.0;
-        if (bMagic
-            && !D.bEnemyHealer
-            && D.Use("FirstSpellGuard", Now)) Damage -= 8.f;
         if (D.Has("Winter") && CombatStatusRules::Has(Attacker.Statuses, Status_Chilled)) Damage *= 0.85f;
         if (D.Use("ShieldBefore", Now)) Grant(Defender, D.Amount("ShieldBefore"));
         if (D.Use("FirstGuard", Now)) Damage -= D.Amount("FirstGuard");
@@ -388,31 +390,13 @@ namespace CombatItemPassives
             Damage -= 15.f;
         }
         if (bShot && D.Use("FirstArrowGuard", Now)) Damage -= D.Amount("FirstArrowGuard");
-        if (bMagic && D.Use("Lining", Now)) Damage -= D.Amount("Lining");
-        if (const FRule* Statues = D.FindEquippedRule("TwinStatues"); Statues && (bPhysical || bMagic))
-        {
-            // The first physical hit and the first magic hit are blocked once each.
-            // 처음 받는 일반 피해와 처음 받는 마법 피해를 각각 한 번씩 줄입니다.
-            bool& bSpent = bPhysical ? D.bPhysicalGuard : D.bMagicGuard;
-            if (!bSpent) Damage -= Statues->Amount;
-            bSpent = true;
-        }
+        if (D.Use("TwinStatues", Now)) Damage -= D.Amount("TwinStatues");
         // Only an attacker's first contact of a cast counts toward every third skill taken.
         // 공격자의 한 시전에서는 첫 타격만 세어 세 번째로 받는 스킬마다 막습니다.
         if (Contact == 1
             && D.Has("Winch")
             && ++D.SkillsTaken % 3 == 0) Damage -= D.Amount("Winch");
-        if (bMagic && D.Has("MagicResist")) Damage -= FMath::Clamp(Damage * D.Amount("MagicResist"), 0.f, MagicResistLimit);
-        if (const FRule* Robe = D.FindEquippedRule("StoreMagic"))
-        {
-            if (bMagic)
-            {
-                const float Prevented = FMath::Max(0.f, Damage * 0.3f);
-                D.StoredMagic = FMath::Min(Robe->Amount, D.StoredMagic + Prevented);
-                Damage -= Prevented;
-            }
-            else if (bPhysical) Damage *= 1.1f;
-        }
+        if (bPhysical && D.Has("StoreMagic")) Damage *= 1.1f;
         if (Damage >= 25.f && D.Has("HeavyGuard")) Damage -= D.Amount("HeavyGuard");
         if (D.Use("Hive", Now)) Damage -= 8.f;
         if (Now < 5.0 && D.Has("InitialGuard")) Damage -= D.Amount("InitialGuard");

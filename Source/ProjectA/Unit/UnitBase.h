@@ -173,6 +173,10 @@ public:
     // 전투를 시작할 때 자신에게 걸리는 중독이며 서버만 읽습니다.
     int32 OpeningPoison = 0;
 
+    // Armor this unit has without equipment, used by quest monsters; only the server reads it.
+    // 장비 없이 가진 방어도이며 퀘스트 몬스터가 쓰고 서버만 읽습니다.
+    float NaturalArmor = 0.f;
+
     const FRunSkillPriority& GetSkillPriority() const { return SkillPriority; }
     void SetSkillPriority(const FRunSkillPriority& Priority) { SkillPriority = Priority; }
 

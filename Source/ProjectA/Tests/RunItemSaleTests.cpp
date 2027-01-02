@@ -198,7 +198,7 @@ bool FRunItemSaleRulesTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("All item shop tags buy eligible inventory regardless of their sale-stock query"), RunItemSaleRules::Validate(Member, Shop, Encounter, Command, Error));
     }
     Encounter.Offers[0].EncounterTag = FRunEncounterOffer::GetBasicItemShopTag();
-    for (int32 Case = 0; Case < 13; ++Case)
+    for (int32 Case = 0; Case < 14; ++Case)
     {
         FRunPartyMember Candidate = Member;
         FRunItemShopState CandidateShop = Shop;
@@ -216,7 +216,8 @@ bool FRunItemSaleRulesTest::RunTest(const FString& Parameters)
         else if (Case == 9) Candidate.Items[0].Price = 0;
         else if (Case == 10) Candidate.Equipment.Revision = Invalid.ExpectedEquipmentRevision = MAX_int32;
         else if (Case == 11) CandidateShop.Revision = Invalid.ExpectedShopRevision = MAX_int32;
-        else CandidateEncounter.Offers[0].EncounterTag = FRunEncounterOffer::GetConsumableShopTag();
+        else if (Case == 12) CandidateEncounter.Offers[0].EncounterTag = FRunEncounterOffer::GetConsumableShopTag();
+        else Candidate.Items[0].bSaleLocked = true;
         const FRunPartyMember Before = Candidate;
         const FRunItemShopState BeforeShop = CandidateShop;
         TestFalse(FString::Printf(TEXT("Invalid sale case %d is rejected"), Case), RunItemSaleRules::Apply(Candidate, CandidateShop, CandidateEncounter, Invalid, Error));
@@ -443,6 +444,9 @@ bool FRunBagCompanionTest::RunTest(const FString& Parameters)
         const FRunItemDefinition* Base = Saved->ItemShopState.Catalog.FindByPredicate([Id](const FRunItemDefinition& Entry) { return Entry.ItemId == Id; });
         if (!Base || !RunWeaponSkillRules::Generate(*Base, Saved->WeaponSkillRules, Random, Gifts.AddDefaulted_GetRef(), Fixture.Error)) return false;
     }
+    // Lock the copies that are worn, returned and passed back, so each exact comparison also checks the sale lock.
+    // 장착·반환·재전달하는 사본에 판매 제한을 걸어 아래의 사본 비교가 제한 유지까지 확인합니다.
+    Gifts[0].bSaleLocked = Gifts[1].bSaleLocked = true;
     Saved->Party[0].Items.Append(Gifts);
     if (!FRunCheckpointStorage::Save(Saved.Get(), Fixture.Slot, Fixture.Error) || !Fixture.Reload()) return false;
     const TArray<FRunPartyMember> InitialParty = Fixture.Run->GetPartyMembers();

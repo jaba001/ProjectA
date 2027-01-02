@@ -39,7 +39,7 @@ class Service(NamedTuple):
 
 def hosts_encounter(tag):
     with (L.ROOT / "DataCatalogs/TOWN_ENCOUNTERS.csv").open(encoding="utf-8-sig", newline="") as stream:
-        return any(row["마을 태그"] == tag for row in csv.DictReader(stream))
+        return any(tag in row["마을 태그"].split("|") for row in csv.DictReader(stream))
 
 
 def encounter_site(district, person, costume, yaw):

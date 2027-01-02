@@ -273,7 +273,14 @@ bool ACombatRoundCoordinator::InitializeFromCombat(ACombatManager* InManager, FT
         View.Units.Add(Entry);
     }
     EnemyAttack = {};
-    if (Run && PveEnemies > 0) EnemyAttack = RunPveDifficulty::GetAttackTuning(Run->GetTargetRunState(), Run->GetCompletedNodes().Num(), PveEnemies);
+    EnemyHitStatuses.Reset();
+    if (Run && PveEnemies > 0)
+    {
+        const FRunTargetState& Target = Run->GetTargetRunState();
+        const int32 CombatIndex = Run->GetCompletedNodes().Num();
+        EnemyAttack = RunPveDifficulty::GetAttackTuning(Target, CombatIndex, PveEnemies);
+        EnemyHitStatuses = RunLevelDesign::GetTownEnemyStatuses(Target, CombatIndex, RunPveDifficulty::GetSelectedTag(Target, CombatIndex));
+    }
     const int32 Limit = Arena->UsesWorldPveEnemies() ? CombatRoundRules::MaxPveUnits : CombatRoundRules::MaxCombatUnits;
     if (View.Units.Num() < 2 || View.Units.Num() > Limit)
     {
@@ -420,6 +427,7 @@ void ACombatRoundCoordinator::CleanupUnits()
             UAS_Unit* Attributes = Entry.Unit->GetAttributeSet();
             if (Attributes && Attributes->OnLethalDamage.IsBoundToObject(this)) Attributes->OnLethalDamage.Unbind();
             if (Attributes && Attributes->OnHealingResolved.IsBoundToObject(this)) Attributes->OnHealingResolved.Unbind();
+            if (Attributes && Attributes->OnShieldAbsorbed.IsBoundToObject(this)) Attributes->OnShieldAbsorbed.Unbind();
             if (Attributes && Attributes->OnCombatEffectResolved.IsBoundToObject(this)) Attributes->OnCombatEffectResolved.Unbind();
             Entry.Unit->SetRoundCastMontage(nullptr);
             Entry.Unit->SetRoundMovementVelocity(FVector::ZeroVector);
@@ -1022,6 +1030,7 @@ void ACombatRoundCoordinator::ResetAutoBattleRuntime()
         {
             Unit->GetAttributeSet()->OnLethalDamage.BindUObject(this, &ACombatRoundCoordinator::HandleLethalDamage, Index);
             Unit->GetAttributeSet()->OnHealingResolved.BindUObject(this, &ACombatRoundCoordinator::HandleEquipmentHealing, Index);
+            Unit->GetAttributeSet()->OnShieldAbsorbed.BindUObject(this, &ACombatRoundCoordinator::HandleShieldAbsorbed, Index);
         }
         StartAdditionalEquipment(Index);
     }
@@ -1029,6 +1038,7 @@ void ACombatRoundCoordinator::ResetAutoBattleRuntime()
     ActionBlockedUntil.SetNumZeroed(View.Units.Num());
     ChillStacks.Reset();
     ChillStacks.SetNum(View.Units.Num());
+    EnemyHitStatusReadyAt.Init(0.0, View.Units.Num() * EnemyHitStatuses.Num());
     ApplyOpeningPassives();
     StartTownEffects();
     LastAttackerUnitId.Init(INDEX_NONE, View.Units.Num());
@@ -1199,6 +1209,7 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index, float StepSeconds)
     const bool bOpponentAlive = View.Units.ContainsByPredicate([&Entry](const FCombatRoundUnitView& Other) { return Other.bEnemy != Entry.bEnemy && IsValid(Other.Unit) && Other.Unit->IsUnitAlive(); });
     if (!bOpponentAlive) return;
     if (ActionBlockedUntil.IsValidIndex(Index) && SimulationTime < ActionBlockedUntil[Index]) return;
+    if (TrySleepwalk(Index)) return;
     if (TryEquipmentMove(Index, nullptr)) return;
     const FCombatRoundCommand Idle = CombatRoundRules::MakeIdleCommand(Entry);
     Entry.Command = Idle;

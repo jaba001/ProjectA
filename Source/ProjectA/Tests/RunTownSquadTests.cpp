@@ -91,7 +91,11 @@ bool FRunTownSquadCardsTest::RunTest(const FString& Parameters)
                 const FString Context = FString::Printf(TEXT("%d구간 %s %d번"), Stage + 1, *Town->TownName.ToString(), Squad->Number);
                 float Total = 0.f;
                 for (const FRunMonsterDefinition& Monster : Offer.EnemyRoster) Total += Monster.MaxHP;
-                const float Expected = Card == 2 ? HighHP[Stage] : State.PveDifficulty.Rules[Card].ReferenceHPByGroup[Stage] * 2.f;
+                float Expected = Card == 2 ? HighHP[Stage] : State.PveDifficulty.Rules[Card].ReferenceHPByGroup[Stage] * 2.f;
+                // Only the lava golem has its own HP scale, and it always fights alone.
+                // 고유 HP 배율은 용암 골렘에만 있으며 항상 혼자 나옵니다.
+                if (Offer.EnemyRoster.Num() == 1) Expected = FMath::RoundToFloat(Expected * Offer.EnemyRoster[0].HPScale);
+                else if (!TestFalse(Context + TEXT("의 무리에는 고유 HP 배율이 없다"), Offer.EnemyRoster.ContainsByPredicate([](const FRunMonsterDefinition& Monster) { return Monster.HPScale != 1.f; }))) return false;
                 if (!TestTrue(Context + TEXT("의 종과 마릿수가 표와 같다"), SameSpecies(*Squad, Offer.EnemyRoster))) return false;
                 if (!TestEqual(Context + TEXT("의 총 체력"), Total, Expected)) return false;
                 State.PveDifficulty.SelectedTags.Add(Offer.DifficultyTag);
@@ -150,11 +154,91 @@ bool FRunTownSquadSaveTest::RunTest(const FString& Parameters)
     Reject(TEXT("난이도 하나가 빈 마을을 거부한다"));
     State.LevelDesign.SquadScales.Pop();
     Reject(TEXT("구간 배율이 빠진 저장을 거부한다"));
+    if (!TestFalse(TEXT("적 상태이상도 저장한다"), State.LevelDesign.EnemyStatuses.IsEmpty())) return false;
+    State.LevelDesign.EnemyStatuses[0].Value = 0;
+    Reject(TEXT("수치가 없는 적 상태이상을 거부한다"));
+    State.LevelDesign.EnemyStatuses.Add(FRunTownEnemyStatus(State.LevelDesign.EnemyStatuses[0]));
+    Reject(TEXT("중복된 적 상태이상을 거부한다"));
+    State.LevelDesign.EnemyStatuses.Reset();
+    TestTrue(TEXT("적 상태이상 표가 없던 Run도 유효하다"), RunLevelDesign::Validate(State, Error));
+    State.LevelDesign = Original;
 
     FRunTargetState Empty;
     if (!LoadBase(*this, Empty, 1)) return false;
     TestFalse(TEXT("잘못된 표를 거부한다"), RunLevelDesign::LoadTownSquadsFromStrings(TEXT("마을 태그\n"), TEXT("묶음\n"), Empty, Error));
     TestEqual(TEXT("실패한 읽기는 Run 상태를 바꾸지 않는다"), Empty.LevelDesign.QuestVersion, 0);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRunTownEnemyStatusTest, "ProjectA.Run.TownSquads.EnemyStatuses", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRunTownEnemyStatusTest::RunTest(const FString& Parameters)
+{
+    using namespace RunTownSquadTests;
+    FRunTargetState State;
+    if (!Load(*this, State, 0)) return false;
+    // Values follow the trial rules of the two towns in TOWNS.md.
+    // 수치는 TOWNS.md의 두 마을 시험 규칙을 따릅니다.
+    const FGameplayTag Volcano = FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.Volcano"));
+    const FGameplayTag Mushroom = FGameplayTag::RequestGameplayTag(TEXT("Town.Theme.Mushroom"));
+    const int32 Burns[] = {2, 4, 8};
+    TSet<FGameplayTag> Seen;
+    for (int32 Draw = 0; Draw < 3000; ++Draw)
+    {
+        // The mushroom town appears only in visits 2 to 4 and the lava town only from the middle visits on.
+        // 버섯 마을은 2~4번째 방문에만, 용암 마을은 중반부터 나옵니다.
+        const int32 CombatIndex = Draw % 2 == 0 ? 4 : 12;
+        State.EncounterSeed = Draw;
+        State.LevelDesign.Seed = Draw * 7919;
+        State.PveDifficulty.SelectedTags.Init(RunPveDifficulty::GetMediumTag(), CombatIndex / 2);
+        const FRunTownDefinition* Town = RunTownLayout::SelectTown(State, CombatIndex);
+        if (!TestNotNull(TEXT("방문할 마을이 있다"), Town)) return false;
+        if (Seen.Contains(Town->TownTag)) continue;
+        Seen.Add(Town->TownTag);
+        TArray<FRunPveDifficultyOffer> Offers;
+        FText Error;
+        if (!TestTrue(TEXT("카드 세 장을 만든다. ") + Error.ToString(), RunPveDifficulty::BuildOffers(State, CombatIndex, Offers, Error) && Offers.Num() == 3)) return false;
+        for (int32 Card = 0; Card < 3; ++Card)
+        {
+            const TArray<FRunTownEnemyStatus>& Statuses = Offers[Card].EnemyStatuses;
+            const FString Name = Town->TownName.ToString();
+            if (Town->TownTag != Volcano && Town->TownTag != Mushroom)
+            {
+                TestTrue(Name + TEXT("의 적은 상태이상을 걸지 않는다"), Statuses.IsEmpty());
+                continue;
+            }
+            if (!TestEqual(Name + TEXT("의 적이 거는 상태 수"), Statuses.Num(), 1)) return false;
+            const bool bBurn = Town->TownTag == Volcano;
+            TestEqual(Name + TEXT("의 상태"), Statuses[0].StatusTag, FGameplayTag::RequestGameplayTag(bBurn ? TEXT("Status.Burning") : TEXT("Status.Poisoned")));
+            TestEqual(Name + TEXT("의 난이도별 수치"), Statuses[0].Value, bBurn ? Burns[Card] : Card + 1);
+            TestEqual(Name + TEXT("의 대상별 간격"), Statuses[0].IntervalSeconds, 3.f);
+        }
+        TestTrue(TEXT("PvP 경로에는 마을 상태이상이 없다"), RunLevelDesign::GetTownEnemyStatuses(State, CombatIndex + 1, RunPveDifficulty::GetHighTag()).IsEmpty());
+        TestTrue(TEXT("건너뛴 퀘스트에는 마을 상태이상이 없다"), RunLevelDesign::GetTownEnemyStatuses(State, CombatIndex, RunPveDifficulty::GetSkippedTag()).IsEmpty());
+    }
+    TestTrue(TEXT("용암 마을과 버섯 마을을 모두 확인한다"), Seen.Contains(Volcano) && Seen.Contains(Mushroom));
+
+    const FString Header = TEXT("마을 태그,난이도 태그,상태 태그,수치,간격(초),비고\n");
+    const FString Low = TEXT("Town.Theme.Volcano,Encounter.Combat.PvE.Difficulty.Low,");
+    const TArray<FString> Invalid =
+    {
+        TEXT("마을 태그\n"),
+        Header + Low + TEXT("Status.Burning,0,3,\n"),
+        Header + Low + TEXT("Status.Burning,2,0,\n"),
+        Header + Low + TEXT("Status.Burning,1.5,3,\n"),
+        Header + Low + TEXT("Town.Theme.Volcano,2,3,\n"),
+        Header + TEXT("Town.Theme,Encounter.Combat.PvE.Difficulty.Low,Status.Burning,2,3,\n"),
+        Header + TEXT("Town.Theme.Volcano,Encounter.Combat.PvE,Status.Burning,2,3,\n"),
+        Header + Low + TEXT("Status.Burning,2,3,\n") + Low + TEXT("Status.Burning,4,3,\n")
+    };
+    State.PveDifficulty.SelectedTags.Reset();
+    State.LevelDesign.EnemyStatuses.Reset();
+    for (const FString& Csv : Invalid)
+    {
+        FText Error;
+        TestFalse(TEXT("잘못된 적 상태이상 표를 거부한다"), RunLevelDesign::LoadTownEnemyStatusesFromString(Csv, State, Error));
+        TestTrue(TEXT("거부한 이유를 알리고 Run 상태를 바꾸지 않는다"), !Error.IsEmpty() && State.LevelDesign.EnemyStatuses.IsEmpty());
+    }
     return true;
 }
 

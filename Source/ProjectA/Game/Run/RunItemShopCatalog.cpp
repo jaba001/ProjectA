@@ -202,6 +202,7 @@ bool RunItemShopCatalog::IsUngeneratedBase(const FRunItemDefinition& Item)
 {
     return Item.GenerationVersion == 0
         && Item.AmmoSpent == 0
+        && !Item.bSaleLocked
         && !Item.ItemInstanceId.IsValid()
         && !Item.RarityTag.IsValid()
         && Item.GrantedSkills.IsEmpty()

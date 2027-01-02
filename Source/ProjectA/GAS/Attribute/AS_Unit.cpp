@@ -85,7 +85,11 @@ bool UAS_Unit::PreGameplayEffectExecute(FGameplayEffectModCallbackData& Data)
             // Keep legacy negative Data.Damage values and consume the shield before reducing HP.
             // 기존 Data.Damage 음수 값을 유지하며 HP 차감 전에 보호막을 소비합니다.
             const float Absorbed = FMath::Min(FMath::Max(0.0f, GetShield()), -Data.EvaluatedData.Magnitude);
-            if (Absorbed > 0.0f) SetShield(GetShield() - Absorbed);
+            if (Absorbed > 0.0f)
+            {
+                SetShield(GetShield() - Absorbed);
+                OnShieldAbsorbed.ExecuteIfBound(Absorbed);
+            }
             Data.EvaluatedData.Magnitude += Absorbed;
         }
     }

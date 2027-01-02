@@ -9,6 +9,12 @@ int32 RunItemSaleRules::GetPrice(const FRunItemDefinition& Item)
     return Item.Price > 0 ? FMath::Max(1, Item.Price / 2) : 0;
 }
 
+FText RunItemSaleRules::GetLockReason(const FRunItemDefinition& Item)
+{
+    if (RunEquipmentRules::IsStartingOutfit(Item)) return FText::FromString(TEXT("시작 의상은 판매할 수 없습니다."));
+    return Item.bSaleLocked ? FText::FromString(TEXT("체력으로 산 장비는 판매할 수 없습니다.")) : FText::GetEmpty();
+}
+
 bool RunItemSaleRules::Validate(const FRunPartyMember& Member, const FRunItemShopState& Shop, const FRunEncounterProgress& Encounter, const FRunItemSaleCommand& Command, FText& OutError)
 {
     OutError = NSLOCTEXT("RunItemSale", "ItemShopOnly", "아이템 판매는 아이템 상점에서만 가능합니다.");
@@ -22,9 +28,10 @@ bool RunItemSaleRules::Validate(const FRunPartyMember& Member, const FRunItemSho
     if (!Command.CharacterId.IsValid() || Command.CharacterId != Member.CharacterId || Command.ExpectedEquipmentRevision != Member.Equipment.Revision || Member.Equipment.Revision == MAX_int32 || !Member.Items.IsValidIndex(Command.ItemIndex)) return false;
     const FRunItemDefinition& Item = Member.Items[Command.ItemIndex];
     if (Command.Asset != Item.Asset || Command.ItemInstanceId != Item.ItemInstanceId) return false;
-    if (RunEquipmentRules::IsStartingOutfit(Item))
+    const FText LockReason = GetLockReason(Item);
+    if (!LockReason.IsEmpty())
     {
-        OutError = FText::FromString(TEXT("시작 의상은 판매할 수 없습니다."));
+        OutError = LockReason;
         return false;
     }
     if (!RunItemShopCatalog::ValidateItem(Item)) return false;

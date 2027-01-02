@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "UI/Combat/CombatPlanningRefreshState.h"
+#include "UI/MainMenu/CharacterCreationWidget.h"
 #include "UI/MainMenu/CharacterPartyDraft.h"
 #include "NativeGameplayTags.h"
 
@@ -31,6 +32,23 @@ bool FCharacterPartyDraftTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Reopening starts a clean draft with valid defaults in every slot."), Draft.ExportParty().ContainsByPredicate([](const FRunPartyMember& Member) { return Member.SlotIndex == 3 && Member.ClassId == TEXT("OnlyProfession") && !Member.bCreated && Member.CharacterName.IsEmpty(); }));
     Draft.Reset({}, true);
     TestFalse(TEXT("An empty catalogue cannot create a character without a profession."), Draft.Create(0));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPartyStartStatusTest, "ProjectA.UI.PartyDraft.FourMemberOpponentNotice", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FPartyStartStatusTest::RunTest(const FString& Parameters)
+{
+    const FString Notice = TEXT("4인 기준");
+    for (int32 PartySize = 1; PartySize < FCharacterPartyDraft::Capacity; ++PartySize)
+    {
+        const FString Status = UCharacterCreationWidget::MakeStartStatus(0, PartySize).ToString();
+        TestTrue(FString::Printf(TEXT("%d명으로 출발하기 전에 상대가 4인 기준임을 알린다"), PartySize), Status.Contains(Notice) && Status.Contains(FString::Printf(TEXT("%d명"), PartySize)));
+        TestTrue(TEXT("직접 조작할 캐릭터도 함께 안내한다"), Status.Contains(TEXT("1번 캐릭터")));
+    }
+    TestFalse(TEXT("네 명이 모이면 인원 안내를 숨긴다"), UCharacterCreationWidget::MakeStartStatus(0, FCharacterPartyDraft::Capacity).ToString().Contains(Notice));
+    TestFalse(TEXT("캐릭터를 만들기 전에는 인원 안내를 숨긴다"), UCharacterCreationWidget::MakeStartStatus(INDEX_NONE, 0).ToString().Contains(Notice));
+    TestTrue(TEXT("조작할 캐릭터를 고르기 전에도 인원을 안내한다"), UCharacterCreationWidget::MakeStartStatus(INDEX_NONE, 2).ToString().Contains(Notice));
     return true;
 }
 

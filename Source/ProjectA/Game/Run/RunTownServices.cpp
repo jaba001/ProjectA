@@ -128,7 +128,7 @@ RunTownServices::FRecovery RunTownServices::Recovery(ETownService Service, const
 {
     const FInnService* Inn = FindInn(Service);
     if (!Inn) return {};
-    const float MissingHP = RunTownEffects::CanRestoreHP(Member) ? FMath::Max(0.f, MaxHP - Member.CurrentHP) : 0.f;
+    const float MissingHP = RunTownEffects::CanRestoreHP(Member) ? FMath::Max(0.f, RunTownEffects::RecoveryLimit(Member, MaxHP) - Member.CurrentHP) : 0.f;
     const float MissingMP = FMath::Max(0.f, MaxMP - Member.CurrentMP);
     return {FMath::Min(MissingHP, MaxHP * Inn->HP), FMath::Min(MissingMP, MaxMP * Inn->MP)};
 }
@@ -144,7 +144,7 @@ bool RunTownServices::TakeBath(URunSaveGame& Save, int32 Index, const FProfessio
     {
         // A full guest still needs the first bath to unlock paid-in-health repeats.
         // 이미 회복된 손님도 첫 입욕을 거쳐야 체력을 쓰는 재입욕을 할 수 있습니다.
-        if (RunTownEffects::CanRestoreHP(Member)) Member.CurrentHP = Profession.MaxHP;
+        if (RunTownEffects::CanRestoreHP(Member)) Member.CurrentHP = FMath::Max(Member.CurrentHP, RunTownEffects::RecoveryLimit(Member, Profession.MaxHP));
         Member.CurrentMP = Profession.MaxMP;
     }
     else

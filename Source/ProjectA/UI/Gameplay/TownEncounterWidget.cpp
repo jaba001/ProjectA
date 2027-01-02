@@ -26,6 +26,13 @@ namespace
         return FText::Format(FText::FromString(TEXT("{0}  {1}  →  {2}")), FText::FromString(Name), Old, New);
     }
 
+    // A closed encounter that also lists the time after the quest is still ahead; otherwise its time has passed.
+    // 닫힌 인카운터의 이용 시점에 퀘스트 이후가 있으면 아직 오지 않은 것이고 없으면 지나간 것입니다.
+    bool OpensAfterQuest(const FRunTownEncounterView& State, const FEncounter& Encounter)
+    {
+        return State.bClosedByTiming && Encounter.Timings.HasTagExact(GetAfterQuestTag());
+    }
+
     const FRunShopBuyerView* FindResources(const FGameplayViewState& View, FGuid Id)
     {
         return View.ResourceViews.FindByPredicate([Id](const FRunShopBuyerView& Entry) { return Entry.CharacterId == Id; });
@@ -103,7 +110,7 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     }
     const bool bWaiting = Controller->IsTownServicePending();
     const bool bUsesLeft = State->Remaining > 0;
-    const bool bCanUse = Controller->CanChangeEquipment(View, Id) && bUsesLeft;
+    const bool bCanUse = Controller->CanChangeEquipment(View, Id) && bUsesLeft && !State->bClosedByTiming;
     if (DisplayedUses != State->Uses) bConfirming = false;
     DisplayedUses = State->Uses;
     Balanced = Guest->Gold;
@@ -111,7 +118,7 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
 
     EncounterTitle->SetText(Encounter->Name);
     EncounterGuide->SetText(Encounter->Guide);
-    ShowSpeech(GetDialogue(Encounter->TownTag, EDialogueScene::EncounterDetail, !bUsesLeft && State->Uses > 0, Encounter->Id));
+    ShowSpeech(GetDialogue(View.EncounterProgress.TownTag, EDialogueScene::EncounterDetail, !bUsesLeft && State->Uses > 0, Encounter->Id));
     Balance->SetText(FText::Format(FText::FromString(TEXT("보유 골드  {0}G")), FText::AsNumber(Guest->Gold)));
     UGoldInterestTooltipWidget::Refresh(Balance, View, Guest);
     UsesText->SetText(FText::Format(FText::FromString(TEXT("남은 횟수  {0} / {1}")), State->Remaining, Encounter->Uses));
@@ -175,6 +182,7 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     if (bWaiting) Status = FText::FromString(TEXT("진행 중입니다."));
     else if (State->bClosedByGroup) Status = FText::FromString(TEXT("이번 방문에는 다른 쪽을 골랐습니다."));
     else if (!bUsesLeft) Status = FText::FromString(TEXT("이 마을에서는 모두 이용했습니다."));
+    else if (State->bClosedByTiming) Status = FText::FromString(OpensAfterQuest(*State, *Encounter) ? TEXT("퀘스트를 마치고 돌아오면 열립니다.") : TEXT("퀘스트를 떠나기 전에만 이용할 수 있습니다."));
     else if (!bCanUse) Status = FText::FromString(TEXT("지금은 이용할 수 없습니다."));
     else if (bWager && Balanced < 1) Status = FText::FromString(TEXT("걸 골드가 없습니다."));
     else if (Encounter->Mode != EMode::Draw && !Option) Status = FText::FromString(bWager ? TEXT("홀이나 짝을 고르세요.") : TEXT("하나를 고르세요."));
@@ -196,7 +204,13 @@ void UTownEncounterWidget::ShowEncounterList(const FGameplayViewState& View, con
 {
     EncounterTitle->SetText(FText::FromString(TEXT("특수 인카운터")));
     EncounterGuide->SetText(FText::FromString(TEXT("이곳에서 만날 수 있는 인카운터입니다.")));
-    const bool bCompleted = !Resources.Encounters.ContainsByPredicate([](const FRunTownEncounterView& Entry) { return Entry.Remaining > 0; });
+    const bool bOpen = Resources.Encounters.ContainsByPredicate([](const FRunTownEncounterView& Entry) { return Entry.Remaining > 0 && !Entry.bClosedByTiming; });
+    const bool bLater = Resources.Encounters.ContainsByPredicate([](const FRunTownEncounterView& Entry)
+    {
+        const FEncounter* Encounter = Find(Entry.EncounterId);
+        return Encounter && Entry.Remaining > 0 && OpensAfterQuest(Entry, *Encounter);
+    });
+    const bool bCompleted = !bOpen && !bLater;
     ShowSpeech(GetDialogue(View.EncounterProgress.TownTag, EDialogueScene::EncounterList, bCompleted));
     Balance->SetText(FText::Format(FText::FromString(TEXT("보유 골드  {0}G")), FText::AsNumber(Guest.Gold)));
     UGoldInterestTooltipWidget::Refresh(Balance, View, &Guest);
@@ -206,7 +220,10 @@ void UTownEncounterWidget::ShowEncounterList(const FGameplayViewState& View, con
         const FEncounter* Encounter = Find(Entry.EncounterId);
         UTownEncounterOption* Row = Encounter ? GetRow(Rows++) : nullptr;
         if (!Row) return;
-        const FText Note = FText::FromString(Entry.bClosedByGroup ? TEXT("선택 불가") : Entry.Remaining < 1 ? TEXT("이용 완료") : TEXT(""));
+        FText Note;
+        if (Entry.bClosedByGroup) Note = FText::FromString(TEXT("선택 불가"));
+        else if (Entry.Remaining < 1) Note = FText::FromString(TEXT("이용 완료"));
+        else if (Entry.bClosedByTiming) Note = FText::FromString(OpensAfterQuest(Entry, *Encounter) ? TEXT("퀘스트 후") : TEXT("퀘스트 전만"));
         Row->Show(Encounter->Name, Encounter->Guide, Note, false, true);
         Row->OnPicked.BindUObject(this, &UTownEncounterWidget::PickEncounter, Entry.EncounterId);
     }
@@ -214,7 +231,10 @@ void UTownEncounterWidget::ShowEncounterList(const FGameplayViewState& View, con
     RefreshStats(View, Guest, nullptr, FText::GetEmpty());
     for (UWidget* Hidden : {WagerPanel.Get(), static_cast<UWidget*>(DicePanel.Get())}) Hidden->SetVisibility(ESlateVisibility::Collapsed);
     for (UTextBlock* Empty : {UsesText.Get(), EncounterResult.Get()}) Empty->SetText(FText::GetEmpty());
-    EncounterStatus->SetText(FText::FromString(bCompleted ? TEXT("이번 방문에 이용할 수 있는 사건을 모두 마쳤습니다.") : TEXT("하나를 고르세요.")));
+    FText Status = FText::FromString(TEXT("하나를 고르세요."));
+    if (bCompleted) Status = FText::FromString(TEXT("이번 방문에 이용할 수 있는 사건을 모두 마쳤습니다."));
+    else if (!bOpen) Status = FText::FromString(TEXT("퀘스트를 마치고 돌아오면 열리는 사건이 있습니다."));
+    EncounterStatus->SetText(Status);
     UseLabel->SetText(FText::FromString(TEXT("실행")));
     Button_Use->SetIsEnabled(false);
 }

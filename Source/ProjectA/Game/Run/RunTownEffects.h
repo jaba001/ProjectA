@@ -169,6 +169,9 @@ namespace RunTownEffects
     // Vampires regain HP only by leeching, so rest, inns and springs restore nothing.
     // 뱀파이어는 흡혈로만 HP를 회복하므로 휴식·여관·온천으로는 회복하지 않습니다.
     PROJECTA_API bool CanRestoreHP(const FRunPartyMember& Member);
+    // The HP that healing can reach before the next combat. HP already above it is kept.
+    // 다음 전투 전까지 회복으로 채울 수 있는 HP이며 이미 그보다 높은 HP는 낮추지 않습니다.
+    PROJECTA_API float RecoveryLimit(const FRunPartyMember& Member, float MaxHP);
     // Skills and meshes reached only through the table, for cooking.
     // 표에서만 참조하는 스킬과 메시를 쿠킹 목록에 넣습니다.
     PROJECTA_API void CollectAssets(TArray<FSoftObjectPath>& OutAssets);

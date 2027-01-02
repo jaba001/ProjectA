@@ -79,6 +79,7 @@ bool ACombatRoundCoordinator::CapturePlanningCheckpoint(FCombatCheckpointData& O
         Saved.HealingItemCount = Unit->HealingItemCount;
         Saved.TownEffects = Unit->GetTownEffects();
         Saved.TownBond = Unit->GetTownBond();
+        Saved.NaturalArmor = Unit->NaturalArmor;
         Saved.SkillPriority = Unit->GetSkillPriority();
         Saved.HealingItemAmount = Unit->HealingItemAmount;
         Saved.Consumables = Unit->Consumables;
