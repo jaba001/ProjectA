@@ -302,6 +302,7 @@ private:
                 // 파티가 함께 쓰는 사건은 인간에게 맡기며 인간이 동료를 대상으로 고를 수는 있습니다. 동료는 내기를 하지 않습니다.
                 if (Encounter->bPartyTarget || Encounter->bPairTarget
                     || Encounter->Mode == EMode::Wager || Encounter->Mode == EMode::Mirage
+                    || Encounter->Mode == EMode::Spring
                     || Failed.Contains(Encounter->Id)
                     || GetRemaining(Save.TargetRun.TownEncounter, *Encounter, Member().CharacterId, Visit) < 1
                     || !MeetsTiming(*Encounter, Situation)

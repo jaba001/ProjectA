@@ -174,6 +174,11 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     for (int32 Index = Rows; Index < OptionList->GetChildrenCount(); ++Index) OptionList->GetChildAt(Index)->SetVisibility(ESlateVisibility::Collapsed);
 
     RefreshStats(View, Target ? *Target : *Guest, bUsesLeft && Target ? Option : nullptr, bSingle ? Encounter->Options[0].Description : FText::GetEmpty());
+    if (Encounter->Mode == EMode::Spring)
+    {
+        StatHealth->SetText(FText::Format(FText::FromString(TEXT("HP {0} / {1}")), Guest->CurrentHP, Resources->MaxHP));
+        StatMana->SetText(FText::Format(FText::FromString(TEXT("MP {0} / {1}")), Guest->CurrentMP, Resources->MaxMP));
+    }
     const bool bWager = Encounter->Mode == EMode::Wager;
     WagerPanel->SetVisibility(bWager ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
     WagerAmount->SetText(FText::Format(FText::FromString(TEXT("{0}G")), FText::AsNumber(Wager)));
@@ -197,6 +202,11 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     else if (Encounter->Mode != EMode::Draw && !Option) Status = FText::FromString(bWager ? TEXT("홀이나 짝을 고르세요.") : TEXT("하나를 고르세요."));
     else if (Encounter->bPairTarget && !SelectedPartner.IsValid()) Status = FText::FromString(TEXT("이을 두 명을 고르세요."));
     else if (!Target) Status = FText::FromString(TEXT("효과를 받을 캐릭터를 고르세요."));
+    else if (Option && Option->Gold < -Balanced) Status = FText::FromString(TEXT("골드가 부족합니다."));
+    else if (Encounter->Mode == EMode::Spring)
+    {
+        if (!Resources || !CanUseSpring(*Target, Resources->MaxHP, Resources->MaxMP)) Status = FText::FromString(TEXT("회복할 수 있는 HP나 MP가 없습니다."));
+    }
     else if (Option && Option->Effect.IsValid() && !View.bPersonalTown
         && RunTownEffects::Find(Option->Effect)->bOnePerParty
         && View.PartyMembers.ContainsByPredicate([&](const FRunPartyMember& Member) { return Owns(Member, *Option); })) Status = FText::FromString(TEXT("파티에 이미 이 효과를 가진 캐릭터가 있습니다."));
@@ -384,6 +394,11 @@ FText UTownEncounterWidget::DescribeResult(const FEncounter& Encounter, const FR
 {
     const FOption* Option = Encounter.FindOption(Record.OptionId);
     if (!Option) return FText::GetEmpty();
+    if (Encounter.Mode == EMode::Spring)
+    {
+        const FText Result = Record.RecoveryPercent ? FText::Format(FText::FromString(TEXT("최대치의 {0}% 회복")), Record.RecoveryPercent) : FText::FromString(TEXT("물이 말랐습니다. 회복량 0"));
+        return FText::Format(FText::FromString(TEXT("{0}  ·  {1}")), Option->Name, Result);
+    }
     if (Encounter.Mode == EMode::Wager)
     {
         const FText Format = FText::FromString(Record.Gold > 0 ? TEXT("{0}이(가) 맞았습니다  ·  +{1}G") : TEXT("{0}이(가) 틀렸습니다  ·  -{1}G"));

@@ -17,6 +17,7 @@
 #include "Game/GameState/GameplayGameState.h"
 #include "Game/Run/RunPveDifficulty.h"
 #include "Game/Run/RunStateSubsystem.h"
+#include "Game/Run/RunTownLayout.h"
 #include "UI/Gameplay/GameplayRootWidget.h"
 #include "UI/Gameplay/InventoryNoticeWidget.h"
 #include "UI/Gameplay/TownLoadingScreen.h"
@@ -1100,6 +1101,7 @@ bool AGameplayPlayerController::UsesTownEventMenu(FGameplayTag TownTag) const
     static const FGameplayTagContainer MenuTowns = []()
     {
         FGameplayTagContainer Tags;
+        Tags.AddTag(RunTownLayout::GetHotSpringTownTag());
         for (const TCHAR* Name : {TEXT("Town.Theme.Basic"), TEXT("Town.Theme.DesertOasis"), TEXT("Town.Theme.MagicSchool"), TEXT("Town.Theme.OrcTribe"), TEXT("Town.Theme.Capital")})
         {
             Tags.AddTag(FGameplayTag::RequestGameplayTag(FName(Name)));

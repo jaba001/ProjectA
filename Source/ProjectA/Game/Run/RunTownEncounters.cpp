@@ -214,7 +214,10 @@ namespace
                 UE_LOG(LogProjectA, Error, TEXT("%s의 열 이름과 순서를 확인하세요."), EncountersFile);
                 return;
             }
-            const TMap<FString, EMode> Modes = {{TEXT("선택"), EMode::Choose}, {TEXT("뽑기"), EMode::Draw}, {TEXT("내기"), EMode::Wager}, {TEXT("신기루 상점"), EMode::Mirage}};
+            const TMap<FString, EMode> Modes =
+            {
+                {TEXT("선택"), EMode::Choose}, {TEXT("뽑기"), EMode::Draw}, {TEXT("내기"), EMode::Wager}, {TEXT("신기루 상점"), EMode::Mirage}, {TEXT("샘물"), EMode::Spring}
+            };
             const FGameplayTag Theme = FGameplayTag::RequestGameplayTag(TEXT("Town.Theme"));
             const FGameplayTag Zone = FGameplayTag::RequestGameplayTag(TEXT("Town.Visit"));
             const FGameplayTag Difficulty = FGameplayTag::RequestGameplayTag(TEXT("Encounter.Combat.PvE.Difficulty"));
@@ -296,8 +299,9 @@ namespace
                     int32* Values[] = {&Option.Strength, &Option.Agility, &Option.Intelligence, &Option.MaxHP, &Option.Poison, &Option.HealHP, &RestoreMP, &Option.Gold};
                     bValid = !Option.Id.IsNone() && !Seen.Contains(Option.Id) && ProjectACsv::ParseUnsignedFloat(Row[4], Option.Weight) && Option.Weight > 0.f;
                     for (int32 Column = 0; bValid && Column < static_cast<int32>(UE_ARRAY_COUNT(Values)); ++Column) bValid = ParseInteger(Row[Column + 5], *Values[Column]);
-                    bValid = bValid && Option.Poison >= 0 && Option.HealHP >= 0
-                        && (Option.Gold >= 0 || Encounter->Kind == TAG_TownEncounterWandering);
+                    bValid = bValid && Option.Poison >= 0 && Option.HealHP >= 0;
+                    if (Encounter->Mode == EMode::Spring) bValid &= FMath::IsWithinInclusive(Option.Gold, -9, 0);
+                    else bValid &= Option.Gold >= 0 || Encounter->Kind == TAG_TownEncounterWandering;
                 }
                 if (bValid)
                 {
@@ -720,6 +724,22 @@ RunTownEncounters::FStats RunTownEncounters::Preview(const FRunPartyMember& Memb
     return Result;
 }
 
+int32 RunTownEncounters::SpringRecoveryPercent(int32 Gold, int32 Interval)
+{
+    // Upgrade the lowest remaining outcome first. A given roll never gets worse with a higher payment.
+    // 낮은 회복량부터 완전 회복으로 옮겨 같은 추첨에서 지불액이 늘어도 결과가 나빠지지 않습니다.
+    if (Interval < Gold || Interval == 9) return 100;
+    if (Interval < 4) return 0;
+    return Interval < 7 ? 25 : 50;
+}
+
+bool RunTownEncounters::CanUseSpring(const FRunPartyMember& Member, float MaxHP, float MaxMP)
+{
+    if (Member.CurrentHP <= 0.f) return false;
+    if (Member.CurrentMP < MaxMP) return true;
+    return RunTownEffects::CanRestoreHP(Member) && Member.CurrentHP < RunTownEffects::RecoveryLimit(Member, MaxHP);
+}
+
 bool RunTownEncounters::Validate(const URunSaveGame& Save, FText& OutError)
 {
     OutError = FText::FromString(TEXT("저장한 마을 인카운터 기록이 올바르지 않습니다."));
@@ -784,6 +804,15 @@ bool RunTownEncounters::Validate(const URunSaveGame& Save, FText& OutError)
         if (const FEncounter* Event = Find(Record.Request.EncounterId))
         {
             if (!Event->StoryId.IsNone() && !StoryFor(State, Event->StoryId, Record.Request.CharacterId)) return false;
+            if (Event->Mode == EMode::Spring)
+            {
+                const FOption* Choice = Event->FindOption(Record.OptionId);
+                if (!Choice || Record.Request.OptionId != Record.OptionId
+                    || Record.Gold != Choice->Gold || Record.Request.ExpectedUses != 0
+                    || GetUses(State, *Event, Record.Request.CharacterId, Record.Request.Visit) != 1) return false;
+                const int32 Interval = MakeUseStream(Save, Record.Request).RandRange(0, 9);
+                if (Record.RecoveryPercent != SpringRecoveryPercent(-Choice->Gold, Interval)) return false;
+            }
         }
         bool bRepeated = false;
         Requests.Add(Record.Request.RequestId, &bRepeated);
@@ -969,7 +998,17 @@ bool URunStateSubsystem::ApplyTownEncounter(URunSaveGame& Save, const FRunAccoun
         OutError = FText::FromString(TEXT("보유 골드가 부족합니다."));
         return false;
     }
-    if (Option->HealHP > 0 || Option->bRestoreMP)
+    if (Encounter->Mode == EMode::Spring)
+    {
+        OutError = FText::FromString(TEXT("회복할 수 있는 HP나 MP가 없습니다."));
+        if (!CanUseSpring(Member, After.MaxHP, After.MaxMP)) return false;
+        Record.RecoveryPercent = SpringRecoveryPercent(-Gold, Random.RandRange(0, 9));
+        const float Rate = Record.RecoveryPercent * 0.01f;
+        const float Missing = FMath::Max(0.f, RunTownEffects::RecoveryLimit(Member, After.MaxHP) - Member.CurrentHP);
+        if (RunTownEffects::CanRestoreHP(Member)) Member.CurrentHP += FMath::Min(Missing, After.MaxHP * Rate);
+        Member.CurrentMP = FMath::Min<float>(After.MaxMP, Member.CurrentMP + After.MaxMP * Rate);
+    }
+    else if (Option->HealHP > 0 || Option->bRestoreMP)
     {
         const float HP = Option->HealHP > 0 && RunTownEffects::CanRestoreHP(Member) ? FMath::Min<float>(Option->HealHP, RunTownEffects::RecoveryLimit(Member, After.MaxHP) - Member.CurrentHP) : 0.f;
         const float MP = Option->bRestoreMP ? After.MaxMP - Member.CurrentMP : 0.f;

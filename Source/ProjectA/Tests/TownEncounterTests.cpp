@@ -268,7 +268,7 @@ bool FTownEffectRulesTest::RunTest(const FString& Parameters)
             TestEqual(Encounter->Name.ToString() + TEXT(" 확률 합계"), Chance, 1.f, 0.0001f);
         }
     }
-    TestEqual(TEXT("모든 인카운터 행이 마을과 연결된다"), Count, 27);
+    TestEqual(TEXT("모든 인카운터 행이 마을과 연결된다"), Count, 28);
     const RunTownEncounters::FEncounter* Mushroom = RunTownEncounters::Find(TEXT("Mushroom_Tasting"));
     const RunTownEncounters::FOption* Extreme = Mushroom ? Mushroom->FindOption(TEXT("Mushroom_Extreme")) : nullptr;
     TestTrue(TEXT("극한 5%와 중독 10"), Extreme && FMath::IsNearlyEqual(Mushroom->GetChance(*Extreme), 0.05f) && Extreme->Poison == 10);
@@ -731,6 +731,74 @@ bool FTownWanderingTest::RunTest(const FString& Parameters)
         }
     }
     TestEqual(TEXT("재회 장소는 한 곳"), Next, 1);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownHealingSpringTest, "ProjectA.Run.TownEncounters.HealingSpring", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownHealingSpringTest::RunTest(const FString& Parameters)
+{
+    using namespace RunTownEncounters;
+    const FEncounter* Event = Find(TEXT("Snow_Spring"));
+    if (!TestNotNull(TEXT("온천 마을의 회복의 샘물"), Event) || !TestEqual(TEXT("0G부터 9G까지"), Event->Options.Num(), 10)) return false;
+    for (int32 Cost = 0; Cost <= 9; ++Cost)
+    {
+        TestEqual(TEXT("선택지 비용"), Event->Options[Cost].Gold, -Cost);
+        TMap<int32, int32> Outcomes;
+        for (int32 Interval = 0; Interval < 10; ++Interval) ++Outcomes.FindOrAdd(SpringRecoveryPercent(Cost, Interval));
+        TestEqual(TEXT("미회복 확률"), Outcomes.FindRef(0), FMath::Max(0, 4 - Cost));
+        TestEqual(TEXT("25% 회복 확률"), Outcomes.FindRef(25), FMath::Clamp(7 - Cost, 0, 3));
+        TestEqual(TEXT("50% 회복 확률"), Outcomes.FindRef(50), FMath::Clamp(9 - Cost, 0, 2));
+        TestEqual(TEXT("1G당 완전 회복 10%p"), Outcomes.FindRef(100), Cost + 1);
+    }
+    FTownEncounterFixture Town;
+    if (!TestTrue(TEXT("온천 마을 진입"), Town.Visit(TEXT("Snow"), 2))) return false;
+    const auto Max = Town.Stats();
+    if (!Town.SetGuest(Max.MaxHP, Max.MaxMP, 10)) return false;
+    TestFalse(TEXT("회복할 곳이 없으면 무료 회차도 보존"), Town.Use("Spring_0"));
+    if (!Town.SetGuest(1.f, 0.f, 8)) return false;
+    TestFalse(TEXT("돈이 부족하면 거절"), Town.Use("Spring_9"));
+    if (!Town.SetGuest(1.f, 0.f, 10)) return false;
+    TStrongObjectPtr<URunSaveGame> Before(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Town.Slot, Town.Error)));
+    if (!Before) return false;
+    const auto Paid = Town.Command("Spring_9");
+    const auto Buy = [&]() { return Town.Run->UseTownEncounter(Town.Member().OwnerAccountId, Paid, Town.Error); };
+    FRunCheckpointStorage::FailNextWriteForTesting();
+    TestFalse(TEXT("저장 실패 시 사용 취소"), Buy());
+    FRunCheckpointStorage::ClearFailuresForTesting();
+    TestTrue(TEXT("비용과 회복 모두 취소"), Town.Member().Gold == 10 && Town.Member().CurrentHP == 1.f);
+    if (!TestTrue(TEXT("저장 재시도 후 같은 요청은 한 번만 결제"), Buy() && Buy())) return false;
+    TestTrue(TEXT("9G 전액 회복"), Town.Member().CurrentHP == Max.MaxHP && Town.Member().CurrentMP == Max.MaxMP
+        && Town.Member().Gold == 1);
+    int32 Initial = -1;
+    for (int32 Attempt = 0; Attempt < 2; ++Attempt)
+    {
+        if (!FRunCheckpointStorage::Save(Before.Get(), Town.Slot, Town.Error) || !Town.Run->LoadStandaloneCheckpoint(Town.Error)) return false;
+        if (!TestTrue(TEXT("무료 샘물 사용"), Town.Use("Spring_0"))) return false;
+        const int32 Percent = Town.View("Spring_0").Last.RecoveryPercent;
+        if (Attempt == 0) Initial = Percent;
+        TestEqual(TEXT("요청 번호가 바뀌어도 결과 고정"), Percent, Initial);
+        TestEqual(TEXT("무료 회차 잔액 유지"), Town.Member().Gold, 10);
+        TestEqual(TEXT("실제 HP 회복량"), Town.Member().CurrentHP, FMath::Min<float>(Max.MaxHP, 1.f + Max.MaxHP * Percent / 100.f), 0.001f);
+        TestEqual(TEXT("실제 MP 회복량"), Town.Member().CurrentMP, Max.MaxMP * Percent / 100.f, 0.001f);
+        if (!Town.Run->LoadStandaloneCheckpoint(Town.Error)) return false;
+        TestFalse(TEXT("이어하기 후 같은 방문 재이용 거절"), Town.Use("Spring_9"));
+    }
+    if (!FRunCheckpointStorage::Save(Before.Get(), Town.Slot, Town.Error) || !Town.Run->LoadStandaloneCheckpoint(Town.Error)) return false;
+    FRunTownServiceCommand Bath;
+    Bath.Service = ETownService::HotSpring;
+    Bath.CharacterId = Town.Member().CharacterId;
+    Bath.TownTag = Town.Run->GetEncounterProgress().TownTag;
+    Bath.Visit = Town.VisitNumber();
+    for (int32 Index = 0; Index < 2; ++Index)
+    {
+        Bath.ExpectedBathCount = Index;
+        if (!TestTrue(TEXT("노천탕 첫 입욕과 재입욕"), Town.Run->UseTownService(Town.Member().OwnerAccountId, Bath, Town.Error))) return false;
+    }
+    if (!TestTrue(TEXT("재입욕으로 쓴 HP 회복"), Town.Member().CurrentHP < Max.MaxHP && Town.Use("Spring_9"))) return false;
+    TestEqual(TEXT("상한까지 회복"), Town.Member().CurrentHP, static_cast<float>(Max.MaxHP));
+    TestEqual(TEXT("입욕 화염 중첩 유지"), Town.Run->GetTargetRunState().HotSpringStacks(Bath.CharacterId), 1);
+    TestEqual(TEXT("입욕 횟수 유지"), Town.Run->GetTargetRunState().BathCount(Bath.CharacterId, Bath.Visit), 2);
     return true;
 }
 

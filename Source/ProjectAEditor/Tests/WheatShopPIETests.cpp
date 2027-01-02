@@ -9,6 +9,7 @@
 #include "Components/BoxComponent.h"
 #include "Components/HorizontalBox.h"
 #include "Components/Image.h"
+#include "Components/ScrollBox.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextBlock.h"
 #include "Layout/Children.h"
@@ -124,6 +125,7 @@ namespace WheatShopPIE
         QuestBoard,
         BathCombat,
         Encounter,
+        SpringChoice,
         EncounterBoard,
         EncounterCombat,
         Teardown
@@ -983,7 +985,7 @@ namespace WheatShopPIE
             return true;
         }
 
-        bool PrepareInnGuest(AGameplayPlayerController* Controller, URunStateSubsystem* Run)
+        bool PrepareRecoveryGuest(AGameplayPlayerController* Controller, URunStateSubsystem* Run)
         {
             // Injure only the human guest in the disposable PIE checkpoint before testing a real purchase.
             // 실제 결제를 시험하기 위해 일회용 PIE 저장에서만 직접 조작하는 투숙객의 생명력과 마나를 줄입니다.
@@ -992,9 +994,9 @@ namespace WheatShopPIE
             if (!Test->TestTrue(TEXT("검증 전용 파티 저장"), Saved.IsValid() && Saved->Identity.RunId == RunId)) return false;
             const FGuid Id = Controller->GetInventoryCharacterId(Controller->GetCurrentViewState());
             auto* Guest = Saved->Party.FindByPredicate([Id](const FRunPartyMember& Entry) { return Entry.CharacterId == Id; });
-            if (!Test->TestNotNull(TEXT("직접 조작하는 투숙객"), Guest)) return false;
+            if (!Test->TestNotNull(TEXT("직접 조작하는 회복 대상"), Guest)) return false;
             FProfessionDefinition Stats;
-            if (!Test->TestTrue(TEXT("여관 회복 상한"), Run->ResolveMemberProfession(*Guest, Stats, Error))) return false;
+            if (!Test->TestTrue(TEXT("회복 대상의 능력치"), Run->ResolveMemberProfession(*Guest, Stats, Error))) return false;
             Guest->CurrentHP = Stats.MaxHP * 0.5f;
             Guest->CurrentMP = 0.f;
             InnBalance = Guest->Gold;
@@ -1047,6 +1049,60 @@ namespace WheatShopPIE
             const UVerticalBox* List = Cast<UVerticalBox>(Screen->GetWidgetFromName(TEXT("OptionList")));
             UTownEncounterOption* Row = List ? Cast<UTownEncounterOption>(List->GetChildAt(Index)) : nullptr;
             return Click(Row, TEXT("Button_Option"));
+        }
+
+        bool CheckSpringMenu(UTownEncounterWidget* Screen, const RunTownEncounters::FEncounter& Encounter)
+        {
+            const UVerticalBox* List = Cast<UVerticalBox>(Screen->GetWidgetFromName(TEXT("OptionList")));
+            if (!Test->TestTrue(TEXT("본인이 한 번 이용하는 샘물"), Encounter.Mode == RunTownEncounters::EMode::Spring
+                && !Encounter.bPartyTarget && !Encounter.bPairTarget
+                && Encounter.Uses == 1 && Encounter.ConfirmLabel.IsEmpty())) return false;
+            if (!Test->TestTrue(TEXT("샘물의 0~9G 선택지 10개"), List && List->GetChildrenCount() == 10
+                && Encounter.Options.Num() == 10)) return false;
+            for (int32 Gold = 0; Gold <= 9; ++Gold)
+            {
+                const auto& Option = Encounter.Options[Gold];
+                const FName Expected(*FString::Printf(TEXT("Spring_%d"), Gold));
+                const auto* Row = Cast<UTownEncounterOption>(List->GetChildAt(Gold));
+                const UTextBlock* Name = Row ? Cast<UTextBlock>(Row->GetWidgetFromName(TEXT("OptionName"))) : nullptr;
+                if (!Test->TestTrue(Expected.ToString(), Option.Id == Expected && Option.Gold == -Gold
+                    && RunEncounterPIE::IsWidgetVisible(Row) && Name && Name->GetText().EqualTo(Option.Name))) return false;
+            }
+            // A selected free option distinguishes full resources from a missing choice or insufficient gold.
+            // 무료 행을 선택해 미선택이나 골드 부족과 구별하고 자원이 가득 찬 경우의 거절을 확인합니다.
+            if (!PickEncounterRow(Screen, 0)) return false;
+            const UWidget* Use = Screen->GetWidgetFromName(TEXT("Button_Use"));
+            const auto* Status = Cast<UTextBlock>(Screen->GetWidgetFromName(TEXT("EncounterStatus")));
+            return Test->TestTrue(TEXT("HP와 MP가 가득 차면 무료 샘물도 거절하고 이유를 표시한다"), RunEncounterPIE::IsWidgetVisible(Use) && !Use->GetIsEnabled()
+                && RunEncounterPIE::IsWidgetVisible(Status) && Status->GetText().ToString().Contains(TEXT("HP"))
+                && Status->GetText().ToString().Contains(TEXT("MP")));
+        }
+
+        bool CheckSpringResult(UTownEncounterWidget* Screen, const FGameplayViewState& View)
+        {
+            const auto Match = [this](const auto& Entry) { return Entry.CharacterId == BathGuest; };
+            const auto* Stats = View.ResourceViews.FindByPredicate(Match);
+            const FRunPartyMember* Guest = View.FindCreatedMember(BathGuest);
+            const UWidget* Use = Screen->GetWidgetFromName(TEXT("Button_Use"));
+            const auto* Result = Cast<UTextBlock>(Screen->GetWidgetFromName(TEXT("EncounterResult")));
+            if (!Test->TestTrue(TEXT("9G를 한 번 내고 본인 HP와 MP가 모두 회복된다"), Stats && Guest
+                && Guest->Gold == InnBalance - 9
+                && Guest->CurrentHP == Stats->MaxHP && Guest->CurrentMP == Stats->MaxMP)) return false;
+            if (!Test->TestTrue(TEXT("이번 방문의 샘물 이용 횟수 소진"), Stats->Encounters.Num() == 1 && Stats->Encounters[0].Remaining == 0)) return false;
+            if (!Test->TestTrue(TEXT("100% 회복 결과를 표시하고 재이용을 막는다"), RunEncounterPIE::IsWidgetVisible(Result) && Result->GetText().ToString().Contains(TEXT("100%"))
+                && Use && !Use->GetIsEnabled())) return false;
+            FText Error;
+            TStrongObjectPtr<URunSaveGame> Saved(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Slot, Error)));
+            if (!Test->TestTrue(TEXT("샘물 이용 후 검증 전용 저장 확인"), Saved.IsValid() && Saved->Identity.RunId == RunId)) return false;
+            const FRunPartyMember* Stored = Saved->Party.FindByPredicate(Match);
+            const auto* Receipt = Saved->TargetRun.TownEncounter.Records.FindByPredicate([this](const FRunTownEncounterRecord& Record)
+            {
+                return Record.Request.CharacterId == BathGuest && Record.Request.EncounterId == TEXT("Snow_Spring");
+            });
+            return Test->TestTrue(TEXT("본인의 샘물 선택과 결제·회복 결과가 함께 저장된다"), Stored && Receipt
+                && Stored->Gold == Guest->Gold && Stored->CurrentHP == Guest->CurrentHP && Stored->CurrentMP == Guest->CurrentMP
+                && Receipt->Request.TargetId == BathGuest && Receipt->OptionId == TEXT("Spring_9")
+                && Receipt->Gold == -9 && Receipt->RecoveryPercent == 100);
         }
 
         // Look at the town overview and one equipment shop of a town whose shops follow their own rules.
@@ -1134,6 +1190,9 @@ namespace WheatShopPIE
             if (!Test->TestTrue(TEXT("인카운터 마을 유지"), Run->GetEncounterProgress().TownTag == EncounterTown)) return End();
             const FGameplayViewState View = Controller->GetCurrentViewState();
             const auto& Encounters = View.TownEncounters;
+            const bool bSpring = RunTownServices::IsHotSpring(EncounterTown);
+            if (bSpring
+                && !Test->TestTrue(TEXT("온천 마을 메뉴의 단독 사건은 회복의 샘물"), Encounters.Num() == 1 && Encounters[0] == TEXT("Snow_Spring"))) return End();
             if (Encounters.IsEmpty()) return VisitTownShop(Controller, Run);
             const RunTownEncounters::FEncounter* Encounter = RunTownEncounters::Find(Encounters[0]);
             if (!Test->TestNotNull(TEXT("실제 방문에 등장한 사건의 정의"), Encounter)) return End();
@@ -1145,6 +1204,7 @@ namespace WheatShopPIE
             case 0:
             {
                 if (!Ready(Controller, RunEncounterPIE::FindScreen(Controller))) return false;
+                if (bSpring && !Test->TestTrue(TEXT("온천은 광장 사건 메뉴로 진입한다"), bMenu)) return End();
                 if (!Capture(World, TEXT("01_Town"))) return End();
                 if (bMenu)
                 {
@@ -1171,6 +1231,12 @@ namespace WheatShopPIE
                     if (!PickEncounterRow(Screen, 0) || !Capture(World, TEXT("02_Picked"))) return End();
                 }
                 if (!CheckSpeech(Screen, RunTownEncounters::GetDialogue(EncounterTown, RunTownEncounters::EDialogueScene::EncounterDetail, false, Encounter->Id))) return End();
+                if (bSpring)
+                {
+                    if (!CheckSpringMenu(Screen, *Encounter) || !Capture(World, TEXT("02_SpringFull"))
+                        || !PrepareRecoveryGuest(Controller, Run)) return End();
+                    break;
+                }
                 if (Encounter->Mode == RunTownEncounters::EMode::Mirage && !Click(Screen, TEXT("Button_Use"))) return End();
                 const int32 Options = Encounter->Options.Num();
                 if (Encounter->Mode != RunTownEncounters::EMode::Draw && Options > 1 && !PickEncounterRow(Screen, Options - 1)) return End();
@@ -1181,6 +1247,14 @@ namespace WheatShopPIE
             }
             case 2:
                 if (Controller->IsTownServicePending() || !Ready(Controller, Screen)) return false;
+                if (bSpring && Step != EStep::SpringChoice)
+                {
+                    UScrollBox* Scroll = Cast<UScrollBox>(Screen->GetWidgetFromName(TEXT("OptionScroll")));
+                    if (!Test->TestNotNull(TEXT("샘물 가격 목록 스크롤"), Scroll)) return End();
+                    Scroll->ScrollToEnd();
+                    return Advance(EStep::SpringChoice);
+                }
+                if (bSpring && !PickEncounterRow(Screen, 9)) return End();
                 if (Encounter->Mode == RunTownEncounters::EMode::Mirage)
                 {
                     const auto* Stock = View.ItemShopState.MirageStocks.FindByPredicate([Id](const FRunMirageStock& Entry) { return Entry.CharacterId == Id; });
@@ -1196,6 +1270,7 @@ namespace WheatShopPIE
                 break;
             case 3:
                 if (Controller->IsTownServicePending() || !Ready(Controller, Screen)) return false;
+                if (bSpring && !CheckSpringResult(Screen, View)) return End();
                 if (!Test->TestEqual(TEXT("한 번 이용"), RunTownEncounters::GetUses(Run->GetTargetRunState().TownEncounter, *Encounter, Id, 0), 1) || !Capture(World, TEXT("04_Result")) || !Click(Screen, TEXT("Button_Leave"))) return End();
                 // The first press returns to the list when the place holds several encounters.
                 // 한 장소에 인카운터가 여럿이면 첫 번째 클릭은 목록으로 돌아갑니다.
@@ -1281,7 +1356,7 @@ namespace WheatShopPIE
                     Controller->RequestLeaveRunEncounter();
                     return Advance(EStep::QuestBoard);
                 }
-                if (!Capture(World, TEXT("01_Town")) || !PrepareInnGuest(Controller, Run)) return End();
+                if (!Capture(World, TEXT("01_Town")) || !PrepareRecoveryGuest(Controller, Run)) return End();
                 ATownBuilding* Building = Controller->FindTownService(Tag, true);
                 if (!Test->TestNotNull(TEXT("온천 서비스"), Building)) return End();
                 const AStaticMeshActor* Bath = nullptr;
@@ -1368,7 +1443,7 @@ namespace WheatShopPIE
                 {
                     if (!CheckGoldTooltip(Inn, Run, TEXT("13_GoldInterest"))) return End();
                     if (!CheckInn(Controller, Run, Inn) || !Capture(World, TEXT("13a_Full"))) return End();
-                    return Advance(EStep::PayInn, PrepareInnGuest(Controller, Run));
+                    return Advance(EStep::PayInn, PrepareRecoveryGuest(Controller, Run));
                 }
                 const auto* Rest = CastChecked<UButton>(Inn->GetWidgetFromName(TEXT("Button_Rest")));
                 if (Step == EStep::PayInn)

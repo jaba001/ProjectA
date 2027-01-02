@@ -80,6 +80,9 @@ struct PROJECTA_API FRunTownEncounterRecord
     int32 Roll = 0;
 
     UPROPERTY(SaveGame)
+    int32 RecoveryPercent = 0;
+
+    UPROPERTY(SaveGame)
     int32 Gold = 0;
 
     UPROPERTY(SaveGame)
@@ -193,7 +196,8 @@ namespace RunTownEncounters
         Choose,
         Draw,
         Wager,
-        Mirage
+        Mirage,
+        Spring
     };
 
     struct FOption
@@ -282,6 +286,9 @@ namespace RunTownEncounters
     // Unneeded fish and other recoveries with nothing to restore turn into this much gold.
     // 회복할 것이 없는 회복 보상은 이 골드로 바꿔 줍니다.
     constexpr int32 UnusedRecoveryGold = 1;
+
+    PROJECTA_API int32 SpringRecoveryPercent(int32 Gold, int32 Interval);
+    PROJECTA_API bool CanUseSpring(const FRunPartyMember& Member, float MaxHP, float MaxMP);
 
     // Only encounter details need an ID because a town can host several encounters.
     // 한 마을에 사건이 여럿일 수 있어 개별 사건 화면에서만 사건 ID를 지정합니다.
