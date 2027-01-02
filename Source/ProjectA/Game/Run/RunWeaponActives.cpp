@@ -7,6 +7,7 @@
 #include "GAS/CombatGameplayTags.h"
 #include "Game/Run/EquipmentCombatRules.h"
 #include "Game/Run/RunEquipmentTypes.h"
+#include "Game/Run/RunSkillBalance.h"
 #include "Game/Run/RunTownEffects.h"
 #include "Misc/PackageName.h"
 #include "ProjectA.h"
@@ -617,5 +618,37 @@ bool RunWeaponActives::Append(const TArray<FRunEquipmentVisual>& Equipment, FCom
         Entry.SkillIds.Add(Skill.SkillId);
         Skills.Add(MoveTemp(Skill));
     }
+    const RunTownEffects::FRule* Teaching = RunTownEffects::Teaching(TownEffects);
+    if (!Teaching) return true;
+    FCombatRoundSkill Prayer;
+    if (Teaching->TeachingActive.IsValid())
+    {
+        const FAction* Action = Catalog.Actions.Find(Teaching->TeachingActive);
+        if (!Action || !Action->Tags.HasTag(ProjectACombatTags::Skill_Effect_Heal)) return false;
+        if (!Build(*Action, FRunEquipmentVisual(), Equipment, Entry.UnitId, false, Prayer, Error, false)) return false;
+    }
+    else
+    {
+        const USkillDefinitionDataAsset* Definition = Cast<USkillDefinitionDataAsset>(Teaching->TeachingAsset.TryLoad());
+        if (!Definition || !Definition->ResolveRoundSkill(Prayer, Error)) return false;
+        if (!RunSkillBalance::ApplyCatalogSkill(Definition->GetPrimaryAssetId(), Prayer, Error)) return false;
+        Prayer.CooldownSeconds = Teaching->TeachingCooldown;
+        CombatSkillVariants::Resolve(Prayer, Teaching->TeachingAsset, Equipment, Entry.UnitId);
+    }
+    if (!Prayer.EffectTags.HasTag(ProjectACombatTags::Skill_Effect_Heal)) return false;
+    // One shared action keeps the weapon's normal mana cost once the free casts are spent.
+    // 무료 횟수를 다 쓰면 같은 행동을 무기의 원래 MP 비용으로 사용합니다.
+    for (FCombatRoundSkill& Equipped : Skills)
+    {
+        if (Equipped.SkillId != Prayer.SkillId || Equipped.Variant.UnitId != Entry.UnitId) continue;
+        Equipped.EffectTags.AddTag(ProjectACombatTags::Skill_Town_Teaching);
+        return true;
+    }
+    Prayer.EffectTags.AddTag(ProjectACombatTags::Skill_Town_Teaching);
+    Prayer.EffectTags.AddTag(ProjectACombatTags::Skill_Town_TeachingOnly);
+    Prayer.Variant.UnitId = Entry.UnitId;
+    Prayer.MPCost = 0;
+    Entry.SkillIds.Add(Prayer.SkillId);
+    Skills.Add(MoveTemp(Prayer));
     return true;
 }

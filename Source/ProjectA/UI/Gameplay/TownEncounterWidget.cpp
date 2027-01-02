@@ -197,10 +197,18 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
         return;
     }
     const bool bWaiting = Controller->IsTownServicePending();
+    const bool bShared = Encounter->bPairTarget && View.bPersonalTown;
+    const FRunTownPairView* Pair = bShared ? State->Pairs.FindByPredicate([this](const auto& Entry) { return Entry.PartnerId == SelectedPartner; }) : nullptr;
+    const auto* Sent = State->Pairs.FindByPredicate([](const auto& Entry) { return Entry.OfferId.IsValid() && !Entry.bIncoming; });
+    const FGuid Offer = Pair ? Pair->OfferId : FGuid();
+    if (Offer != PairOfferId) bConfirming = false;
+    PairOfferId = Offer;
+    bWithdrawPair = Offer.IsValid() && !Pair->bIncoming;
     const bool bUsesLeft = State->Remaining > 0;
     const bool bCanUse = Controller->CanChangeEquipment(View, Id) && bUsesLeft && !State->bClosedByTiming;
-    if (DisplayedUses != State->Uses) bConfirming = false;
-    DisplayedUses = State->Uses;
+    const int32 Uses = Pair ? Pair->Uses : State->Uses;
+    if (DisplayedUses != Uses) bConfirming = false;
+    DisplayedUses = Uses;
     Balanced = Guest->Gold;
     Wager = FMath::Clamp(Wager, 1, FMath::Max(1, Balanced));
 
@@ -212,7 +220,7 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     if (Encounter->Mode == EMode::Forge) UsesText->SetText(FText::FromString(TEXT("이용 횟수  제한 없음")));
     else UsesText->SetText(FText::Format(FText::FromString(TEXT("남은 횟수  {0} / {1}")), State->Remaining, Encounter->Uses));
 
-    if (!Encounter->bPartyTarget) SelectedTarget = Id;
+    if (!Encounter->bPartyTarget || bShared || (Encounter->bPairTarget && !Encounter->StoryId.IsNone())) SelectedTarget = Id;
     if (IsWorkshop(Encounter->Mode))
     {
         ShowWorkshop(View, *Guest, *State, *Encounter, bCanUse && !State->bClosedByGroup, bWaiting);
@@ -248,8 +256,12 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     }
     int32 Rows = 0;
     const bool bSingle = Encounter->Mode == EMode::Choose && Encounter->Options.Num() == 1;
-    for (const FOption& Entry : Encounter->Options)
+    const int32 Count = State->VisibleOptions.IsEmpty() ? Encounter->Options.Num() : State->VisibleOptions.Num();
+    for (int32 Choice = 0; Choice < Count; ++Choice)
     {
+        const FOption* Visible = State->VisibleOptions.IsEmpty() ? &Encounter->Options[Choice] : Encounter->FindOption(State->VisibleOptions[Choice]);
+        if (!Visible) continue;
+        const FOption& Entry = *Visible;
         UTownEncounterOption* Row = GetRow(Rows++);
         if (!Row) return;
         const bool bDraw = Encounter->Mode == EMode::Draw;
@@ -291,15 +303,20 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
         for (const FRunPartyMember& Member : View.PartyMembers)
         {
             const FRunShopBuyerView* Stats = Member.bCreated ? FindResources(View, Member.CharacterId) : nullptr;
-            if (!Stats || Member.OwnerAccountId != Guest->OwnerAccountId) continue;
+            const auto* Candidate = State->Pairs.FindByPredicate([&](const auto& Entry) { return Entry.PartnerId == Member.CharacterId; });
+            if (!Stats || (bShared ? !Candidate : Member.OwnerAccountId != Guest->OwnerAccountId)) continue;
             UTownEncounterOption* Row = GetRow(Rows++);
             if (!Row) return;
             const bool bOwned = Option && Owns(Member, *Option);
             const bool bAlive = Member.CurrentHP > 0.f;
             const bool bEligible = CanTarget(*Encounter, Member);
-            const FText Note = FText::FromString(bOwned ? TEXT("보유 중") : !bAlive ? TEXT("쓰러짐") : bEligible ? TEXT("") : TEXT("조건 부족"));
+            FText Note = FText::FromString(bOwned ? TEXT("보유 중") : !bAlive ? TEXT("쓰러짐") : bEligible ? TEXT("") : TEXT("조건 부족"));
+            if (Candidate && Candidate->OfferId.IsValid()) Note = FText::FromString(Candidate->bIncoming ? TEXT("동의 요청") : TEXT("응답 대기"));
+            else if (Candidate && Candidate->Remaining <= 0) Note = FText::FromString(TEXT("이용 불가"));
             const FText Health = FText::Format(FText::FromString(TEXT("HP {0} / {1}")), FText::AsNumber(FMath::RoundToInt32(Member.CurrentHP)), FText::AsNumber(FMath::RoundToInt32(Stats->MaxHP)));
-            Row->Show(Member.CharacterName, Health, Note, SelectedTarget == Member.CharacterId || SelectedPartner == Member.CharacterId, bAlive && bEligible && !bOwned && bCanUse);
+            const bool bSelectable = bAlive && bEligible && !bOwned && bCanUse
+                && (!Candidate || Candidate->Remaining > 0);
+            Row->Show(Member.CharacterName, Health, Note, SelectedTarget == Member.CharacterId || SelectedPartner == Member.CharacterId, bSelectable);
             Row->OnPicked.BindUObject(this, &UTownEncounterWidget::PickTarget, Member.CharacterId);
         }
     }
@@ -334,6 +351,9 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     else if (!LessonStatus.IsEmpty()) Status = LessonStatus;
     else if (bWager && Balanced < 1) Status = FText::FromString(TEXT("걸 골드가 없습니다."));
     else if (Encounter->Mode != EMode::Draw && !Option) Status = FText::FromString(bWager ? TEXT("홀이나 짝을 고르세요.") : TEXT("하나를 고르세요."));
+    else if (bShared && (!Pair || Pair->Remaining <= 0)) Status = FText::FromString(TEXT("본인과 함께할 상대를 고르세요."));
+    else if (bShared && Sent && !Offer.IsValid()) Status = FText::FromString(TEXT("보낸 제안을 먼저 철회하세요."));
+    else if (Offer.IsValid() && Pair->OfferedOption != SelectedOption) Status = FText::FromString(TEXT("상대와 같은 선택을 골라야 합니다."));
     else if (Encounter->bPairTarget && !SelectedPartner.IsValid()) Status = FText::FromString(TEXT("이을 두 명을 고르세요."));
     else if (!Target) Status = FText::FromString(TEXT("효과를 받을 캐릭터를 고르세요."));
     else if (Option && Option->Gold < -Balanced) Status = FText::FromString(TEXT("골드가 부족합니다."));
@@ -348,8 +368,17 @@ void UTownEncounterWidget::RefreshService(const FGameplayViewState& View)
     const bool bReady = Status.IsEmpty();
     bConfirming &= bReady;
     if (bConfirming) Status = Encounter->ConfirmLabel;
+    if (bShared && Pair && bReady)
+    {
+        const auto* Other = View.FindCreatedMember(Pair->PartnerId);
+        const FString Name = Other ? Other->CharacterName.ToString() : TEXT("상대");
+        if (bWithdrawPair) Status = FText::FromString(bConfirming ? TEXT("보낸 제안을 철회할까요?") : Name + TEXT(" 님의 동의를 기다립니다."));
+        else if (Pair->bIncoming) Status = FText::FromString(Name + (bConfirming ? TEXT(" 님과 확정할까요? 되돌릴 수 없습니다.") : TEXT(" 님이 동의를 요청했습니다.")));
+        else Status = FText::FromString(Name + (bConfirming ? TEXT(" 님에게 동의를 요청할까요?") : TEXT(" 님과 모두 동의하면 확정됩니다.")));
+    }
     EncounterStatus->SetText(Status);
-    UseLabel->SetText(bConfirming ? FText::FromString(TEXT("확인")) : Encounter->ActionLabel);
+    const FText Action = bShared ? FText::FromString(bWithdrawPair ? TEXT("제안 철회") : Offer.IsValid() ? TEXT("동의하기") : TEXT("동의 요청")) : Encounter->ActionLabel;
+    UseLabel->SetText(bConfirming ? FText::FromString(TEXT("확인")) : Action);
     Button_Use->SetIsEnabled(bReady);
 }
 
@@ -719,6 +748,8 @@ void UTownEncounterWidget::SelectEncounter(FName Id)
     SelectedOption = Encounter && Encounter->Mode == EMode::Choose && Encounter->Options.Num() == 1 ? Encounter->Options[0].Id : NAME_None;
     SelectedTarget.Invalidate();
     SelectedPartner.Invalidate();
+    PairOfferId.Invalidate();
+    bWithdrawPair = false;
     SelectedMaterials.Reset();
     WorkshopOwner.Invalidate();
     PendingWorkshop.Invalidate();
@@ -809,7 +840,7 @@ void UTownEncounterWidget::Use()
     // A wager asks again only when it risks every coin.
     // 내기는 가진 골드를 전부 걸 때만 다시 확인합니다.
     const bool bWager = Encounter->Mode == EMode::Wager;
-    const bool bNeedsConfirm = bWorkshop
+    const bool bNeedsConfirm = bWorkshop || Encounter->bPairTarget
         || (!Encounter->ConfirmLabel.IsEmpty()
             && (!bWager || Wager == Balanced));
     if (bNeedsConfirm && !bConfirming)
@@ -823,6 +854,8 @@ void UTownEncounterWidget::Use()
     Command.EncounterId = Encounter->Id;
     Command.TargetId = SelectedTarget;
     Command.PartnerId = SelectedPartner;
+    Command.PairOfferId = PairOfferId;
+    Command.bWithdrawPair = bWithdrawPair;
     Command.OptionId = Encounter->Mode == EMode::Draw ? NAME_None : SelectedOption;
     Command.Wager = bWager ? Wager : 0;
     Command.ExpectedUses = DisplayedUses;

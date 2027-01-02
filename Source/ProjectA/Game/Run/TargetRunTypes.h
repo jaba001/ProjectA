@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameplayTagContainer.h"
 #include "Game/Run/RunEncounterTypes.h"
+#include "Game/Run/RunGladiators.h"
 #include "Game/Run/RunLevelDesignTypes.h"
 #include "Game/Run/RunPersonalTypes.h"
 #include "Game/Run/RunPveDifficultyTypes.h"
@@ -206,6 +207,9 @@ struct PROJECTA_API FRunTargetState
     // 현재 마을 방문의 특수 인카운터 이용 기록입니다.
     UPROPERTY(SaveGame)
     FRunTownEncounterState TownEncounter;
+
+    UPROPERTY(SaveGame)
+    FRunGladiatorSeries Gladiators;
 
     int32 BathCount(FGuid Id, int32 Visit) const
     {

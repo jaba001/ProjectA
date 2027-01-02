@@ -621,7 +621,8 @@ bool URunStateSubsystem::ValidateSave(const URunSaveGame* Save, FText& OutError)
         OutError = FText::FromString(TEXT("저장된 마을 후보 또는 투표 정보가 올바르지 않습니다."));
         return false;
     }
-    if (!RunTownServices::Validate(*Save, OutError) || !RunTownEncounters::Validate(*Save, OutError)) return false;
+    if (!RunTownServices::Validate(*Save, OutError) || !RunTownEncounters::Validate(*Save, OutError)
+        || !RunGladiators::Validate(*Save, OutError)) return false;
     if (Save->WeaponSkillAcquisitionVersion < 0
         || Save->WeaponSkillAcquisitionVersion > 1
         || (Save->WeaponSkillAcquisitionVersion == 1

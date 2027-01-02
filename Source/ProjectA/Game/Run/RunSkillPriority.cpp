@@ -6,6 +6,7 @@
 #include "DataAsset/SkillDefinitionDataAsset.h"
 #include "Game/Run/RunEquipmentRules.h"
 #include "Game/Run/RunSkillBalance.h"
+#include "Game/Run/RunTownEffects.h"
 #include "Game/Run/RunTypes.h"
 #include "Game/Run/RunWeaponActives.h"
 
@@ -63,6 +64,13 @@ bool RunSkillPriority::Collect(const FRunPartyMember& Member, const TArray<FRunE
     Entry.UnitId = 0;
     TSet<FSoftObjectPath> Replaced;
     if (!RunWeaponActives::Append(Equipment, Entry, Actions, Replaced, Error, Member.TownGrowth.Effects)) return false;
+    const RunTownEffects::FRule* Teaching = RunTownEffects::Teaching(Member.TownGrowth.Effects);
+    if (Teaching && !Teaching->TeachingAsset.IsNull())
+    {
+        const USkillDefinitionDataAsset* Asset = Cast<USkillDefinitionDataAsset>(Teaching->TeachingAsset.TryLoad());
+        if (!Asset) return false;
+        Assets.Add(FName(*Asset->GetPrimaryAssetId().ToString()), Teaching->TeachingAsset);
+    }
     if (!Replaced.IsEmpty()) Replaced.Add(GetDefault<UPartyDefinitionDataAsset>()->UnarmedStartingSkill.ToSoftObjectPath());
     const float DefaultCooldown = FMath::Clamp(GetDefault<UProjectAAutoBattleSettings>()->DefaultSkillCooldownSeconds, 0.1f, 60.f);
     for (const FSoftObjectPath& Path : Member.Skills)

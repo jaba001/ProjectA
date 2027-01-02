@@ -23,6 +23,7 @@
 #include "Game/Run/RunTownLayout.h"
 #include "Game/Run/RunTownServices.h"
 #include "Game/Run/RunTownEncounters.h"
+#include "Game/Run/RunTownPairs.h"
 #include "Game/Run/RunWorkshop.h"
 #include "Game/Town/TownThemeDataAsset.h"
 #include "Combat/Checkpoint/CombatCheckpointLibrary.h"
@@ -350,6 +351,7 @@ bool URunStateSubsystem::WriteSaveData(URunSaveGame* Save, FText& OutError, ESav
     if (Save)
     {
         RunTownEncounters::FinalizeStories(*Save);
+        if (!RunGladiators::Prepare(*Save, OutError)) return false;
         RunTownEncounters::PrepareDraw(*Save);
     }
     if (!ValidateSave(Save, OutError)) return false;
@@ -981,6 +983,7 @@ bool URunStateSubsystem::ResumeManagedRun(const FRunAuthorityStamp& ExpectedStam
     if (!URunParticipationLibrary::ValidateTransition(Save->Participation, Save->Identity, NextParticipation, NextIdentity, Save->Party, OutError)) return false;
     Save->Identity = NextIdentity;
     Save->Participation = NextParticipation;
+    RunTownPairs::Expire(*Save);
     // A character handed to the AI leaves its building and vote; its stock and received items stay.
     // AI로 바뀐 캐릭터는 건물에서 나오고 표를 거두며 진열과 받은 아이템은 유지합니다.
     for (FRunPersonalState& State : Save->PersonalStates)
@@ -1290,6 +1293,7 @@ bool URunStateSubsystem::BeginEncounter(FName NodeId, FGameplayTag DifficultyTag
     {
         if (Candidate.PveDifficulty.SelectedTags.Num() != CompletedNodes.Num() / 2 || !Candidate.PveDifficulty.Rules.ContainsByPredicate([DifficultyTag](const FRunPveDifficultyRule& Rule) { return Rule.DifficultyTag == DifficultyTag; })) return false;
         if (UsesPersonalTown() && QuestVote.Decision != DifficultyTag) return false;
+        if (!RunGladiators::Allows(Candidate, CompletedNodes.Num(), DifficultyTag)) return false;
         Candidate.PveDifficulty.SelectedTags.Add(DifficultyTag);
     }
     else if (DifficultyTag.IsValid()) return false;
@@ -1392,6 +1396,34 @@ bool URunStateSubsystem::CompleteEncounter(ECombatResult Result, const TMap<int3
         Member->Consumables = Entry.Value;
     }
     if (!ValidateRecoverySave(Save.Get(), SaveError)) return false;
+    if (TargetRun.Gladiators.IsOpen(CompletedNodes.Num()))
+    {
+        if (!RunGladiators::Record(*Save, Result == ECombatResult::Victory, SaveError)) return false;
+        if (Result == ECombatResult::Victory)
+        {
+            // A bout settles inside the same quest. Only the gate or a defeat advances the route.
+            // 한 경기는 같은 퀘스트 안에서 정산하고 성문을 지나거나 패배할 때만 다음 노드로 넘어갑니다.
+            const FRunGladiatorBout& Bout = Save->TargetRun.Gladiators.Results.Last();
+            RunChoiceLog::Add(*Save, ERunChoiceKind::Combat, CurrentEncounterId, FGuid(), Bout.Opponent, {Bout.Opponent}, Bout.Gold, TEXT("Victory"));
+            Save->TargetRun.PveDifficulty.SelectedTags.Pop();
+            Save->CurrentNode = NAME_None;
+            Save->CurrentEncounter = NAME_None;
+            Save->Result = ECombatResult::None;
+            Save->QuestVote = FRunQuestVoteState();
+            Save->Phase = ERunPhase::Map;
+            if (UsesPersonalTown())
+            {
+                Save->TargetRun.CompletedEncounterChoices.Pop();
+                Save->EncounterProgress.bCompleted = false;
+                Save->CurrentNode = Save->CompletedNodes.Last();
+                Save->Result = ECombatResult::Victory;
+                Save->Phase = ERunPhase::EncounterChoice;
+                const TArray<FGuid> Humans = GetHumanLoadoutCharacterIds();
+                for (FRunPersonalState& State : Save->PersonalStates) State.bQuestBoard = Humans.Contains(State.CharacterId);
+            }
+            return CommitSaveCandidate(Save.Get(), SaveError);
+        }
+    }
     if (Result == ECombatResult::Victory && Save->TargetRun.LevelDesign.SchemaVersion == 1 && CompletedNodes.Num() % 2 == 0)
     {
         // Apply rest inside the unpublished result only after checking both saved and final HP against the old cap.
@@ -1935,6 +1967,11 @@ bool URunStateSubsystem::SkipQuest(bool bTimeUp)
     const FRunNodeDefinition& Node = Save->Nodes[Completed];
     RunChoiceLog::Add(*Save, ERunChoiceKind::QuestSkip, Node.EncounterId, FGuid(), RunPveDifficulty::GetSkippedTag().GetTagName(), RunChoiceLog::DifficultyChoices(Save->TargetRun.PveDifficulty, true));
     Save->TargetRun.PveDifficulty.SelectedTags.Add(RunPveDifficulty::GetSkippedTag());
+    if (Save->TargetRun.Gladiators.IsOpen(Completed))
+    {
+        Save->TargetRun.Gladiators.NextOpponent = NAME_None;
+        Save->TargetRun.Gladiators.bAwaitingReturn = false;
+    }
     Save->CompletedNodes.Add(Node.NodeId);
     Save->CurrentNode = Node.NodeId;
     Save->CurrentEncounter = NAME_None;
@@ -1979,6 +2016,7 @@ bool URunStateSubsystem::ReturnToTown()
     Save->EncounterProgress.bCompleted = false;
     Save->QuestVote = FRunQuestVoteState();
     Save->TargetRun.CompletedEncounterChoices.Pop();
+    if (!RunGladiators::Recover(*Save, SaveError)) return false;
     // Aborting preparation clears the active node. Restore the town boundary without replaying the completed fight.
     // 준비 취소는 진행 노드를 비우므로 완료 전투를 재처리하지 않고 마을 진입 시점의 진행 상태만 복구합니다.
     if (Save->CurrentNode.IsNone() && !Save->CompletedNodes.IsEmpty())

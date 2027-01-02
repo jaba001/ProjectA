@@ -108,6 +108,12 @@ void ACombatRoundCoordinator::SetTownAmbush(int32 Index, bool bAttack)
 
 bool ACombatRoundCoordinator::IsFreeTownSkill(int32 Index, const FCombatRoundSkill& Skill) const
 {
+    if (Skill.EffectTags.HasTagExact(ProjectACombatTags::Skill_Town_Teaching))
+    {
+        const FCombatReportUse* Use = CombatReport.Uses.FindByPredicate([&](const FCombatReportUse& Entry) { return Entry.Unit == Index && Entry.SkillId == Skill.SkillId; });
+        if (!Use || Use->Count < 3) return true;
+        if (Skill.EffectTags.HasTagExact(ProjectACombatTags::Skill_Town_TeachingOnly)) return false;
+    }
     if (!TownRules.IsValidIndex(Index) || !TownRules[Index].FreeWeapon.IsValid()) return false;
     const AUnitBase* Unit = View.Units[Index].Unit;
     if (!IsValid(Unit) || !Unit->CharacterEquipment) return false;

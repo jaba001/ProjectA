@@ -10,6 +10,7 @@
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownEffect, "Town.Effect");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownEffectClass, "Town.Effect.Class");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownEffectConstraint, "Town.Effect.Constraint");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownEffectTeaching, "Town.Effect.Teaching");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_TownEffectLesson, "Town.Effect.Lesson");
 
 namespace
@@ -77,7 +78,7 @@ namespace
                 TEXT("효과 태그"), TEXT("이름"), TEXT("축복"), TEXT("대가"), TEXT("최대 HP 배율"), TEXT("민첩"), TEXT("지능"), TEXT("크기 배율"),
                 TEXT("주는 직접 피해"), TEXT("받는 피해"), TEXT("치명타 확률"), TEXT("흡혈"), TEXT("초당 HP 감소"), TEXT("충전 시간 배율"),
                 TEXT("이동 속도"), TEXT("시작 이동 속도"), TEXT("시작 시간(초)"), TEXT("먼 적 직접 피해"), TEXT("먼 적 거리(m)"),
-                TEXT("전투 골드 배율"), TEXT("리롤 배율"), TEXT("이자 배율"), TEXT("이자 한도 해제"), TEXT("무작위 대상"), TEXT("같은 스킬 연속 금지"), TEXT("수업 스킬")
+                TEXT("전투 골드 배율"), TEXT("리롤 배율"), TEXT("이자 배율"), TEXT("이자 한도 해제"), TEXT("무작위 대상"), TEXT("같은 스킬 연속 금지"), TEXT("수업 스킬"), TEXT("가르침 충전(초)")
             };
             if (Rows.Num() < 2 || !ProjectACsv::HasExactHeader(Rows, Headers))
             {
@@ -97,16 +98,28 @@ namespace
                     &Rule.Leech, &Rule.DrainPerSecond, &Rule.ChargeScale, &Rule.MoveSpeed, &Rule.OpeningSpeed, &Rule.OpeningSeconds, &Rule.FarDamage,
                     &Rule.FarCm, &Rule.RewardGoldScale, &Rule.RerollScale, &Rule.InterestScale, &Uncapped, &Random, &NoRepeat
                 };
-                static_assert(UE_ARRAY_COUNT(Values) + 5 == UE_ARRAY_COUNT(Headers));
+                static_assert(UE_ARRAY_COUNT(Values) + 6 == UE_ARRAY_COUNT(Headers));
                 bool bValid = Row.Num() == static_cast<int32>(UE_ARRAY_COUNT(Headers));
                 if (bValid) Rule.Tag = FGameplayTag::RequestGameplayTag(FName(Row[0]), false);
-                if (bValid && *Row.Last())
+                if (bValid) bValid = ProjectACsv::ParseUnsignedFloat(Row.Last(), Rule.TeachingCooldown);
+                if (bValid && *Row[25])
                 {
-                    Rule.LessonSkill = FGameplayTag::RequestGameplayTag(FName(Row.Last()), false);
-                    bValid = Rule.LessonSkill.MatchesTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active")));
+                    if (Rule.TeachingCooldown > 0.f)
+                    {
+                        Rule.TeachingAsset = FSoftObjectPath(Row[25]);
+                        bValid = Rule.TeachingAsset.IsValid();
+                    }
+                    else
+                    {
+                        FGameplayTag& Active = Rule.Tag.MatchesTag(TAG_TownEffectTeaching) ? Rule.TeachingActive : Rule.LessonSkill;
+                        Active = FGameplayTag::RequestGameplayTag(FName(Row[25]), false);
+                        bValid = Active.MatchesTag(FGameplayTag::RequestGameplayTag(TEXT("Skill.Active")));
+                    }
                 }
                 for (int32 Column = 0; bValid && Column < static_cast<int32>(UE_ARRAY_COUNT(Values)); ++Column) bValid = ProjectACsv::ParseDecimalFloat(Row[Column + 4], *Values[Column]);
                 if (!bValid || !Rule.Tag.MatchesTag(TAG_TownEffect)
+                    || Rule.Tag.MatchesTag(TAG_TownEffectTeaching) != Rule.IsTeaching()
+                    || (Rule.TeachingCooldown > 0.f && Rule.TeachingAsset.IsNull())
                     || Rule.Tag.MatchesTag(TAG_TownEffectLesson) != Rule.LessonSkill.IsValid()
                     || Rules.Contains(Rule.Tag)
                     || Rule.MaxHPScale <= 0.f || Rule.SizeScale <= 0.f || Rule.ChargeScale <= 0.f
@@ -309,6 +322,12 @@ RunTownEffects::FRule RunTownEffects::Combine(const FGameplayTagContainer& Effec
         Total.BlockedItems.AppendTags(Rule->BlockedItems);
         if (Rule->FreeWeapon.IsValid()) Total.FreeWeapon = Rule->FreeWeapon;
         Total.Exclusive.AppendTags(Rule->Exclusive);
+        if (Rule->IsTeaching())
+        {
+            Total.TeachingActive = Rule->TeachingActive;
+            Total.TeachingAsset = Rule->TeachingAsset;
+            Total.TeachingCooldown = Rule->TeachingCooldown;
+        }
         if (!Rule->Skill.IsNull()) Total.Skill = Rule->Skill;
         Total.Strength += Rule->Strength;
         Total.StatScale *= Rule->StatScale;
@@ -392,6 +411,12 @@ bool RunTownEffects::CanReceive(const FGameplayTagContainer& Effects, FGameplayT
     return Rule && !Effects.HasTagExact(Effect) && !Effects.HasAnyExact(Rule->Exclusive) && !Combine(Effects).Exclusive.HasTagExact(Effect);
 }
 
+const RunTownEffects::FRule* RunTownEffects::Teaching(const FGameplayTagContainer& Effects)
+{
+    for (const FGameplayTag& Effect : Effects) if (Effect.MatchesTag(TAG_TownEffectTeaching)) return Find(Effect);
+    return nullptr;
+}
+
 FGameplayTag RunTownEffects::Lesson(const FGameplayTagContainer& Effects)
 {
     for (const FGameplayTag& Effect : Effects)
@@ -418,7 +443,7 @@ void RunTownEffects::CollectAssets(TArray<FSoftObjectPath>& OutAssets)
     {
         const FRule& Rule = Entry.Value;
         for (const FSoftObjectPath& Mesh : Rule.LookMeshes) OutAssets.AddUnique(Mesh);
-        for (const FSoftObjectPath& Path : {Rule.Skill, Rule.FormSkill, Rule.FormMesh}) if (!Path.IsNull()) OutAssets.AddUnique(Path);
+        for (const FSoftObjectPath& Path : {Rule.Skill, Rule.FormSkill, Rule.FormMesh, Rule.TeachingAsset}) if (!Path.IsNull()) OutAssets.AddUnique(Path);
     }
 }
 
@@ -448,9 +473,15 @@ bool RunTownEffects::ValidateTags(const FGameplayTagContainer& Effects)
 {
     if (Effects.Num() > MaximumEffects) return false;
     bool bLearned = false;
+    bool bTeaching = false;
     for (const FGameplayTag& Effect : Effects)
     {
         if (!Effect.MatchesTag(TAG_TownEffect)) return false;
+        if (Effect.MatchesTag(TAG_TownEffectTeaching))
+        {
+            if (bTeaching || !Find(Effect)) return false;
+            bTeaching = true;
+        }
         if (!Effect.MatchesTag(TAG_TownEffectLesson)) continue;
         if (bLearned || !Find(Effect)) return false;
         bLearned = true;

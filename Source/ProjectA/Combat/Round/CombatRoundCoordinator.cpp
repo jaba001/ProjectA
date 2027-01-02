@@ -1226,7 +1226,8 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index, float StepSeconds)
     // 이번 선택의 모든 후보가 같은 스냅샷을 보도록 계획 상태를 한 번만 만듭니다.
     const bool bDiscount = Passives.IsValidIndex(Index) && Passives[Index].Extra.NextSpellDiscount > 0;
     const bool bFreeWeapon = TownRules.IsValidIndex(Index) && TownRules[Index].FreeWeapon.IsValid();
-    CombatPlanValidation::FState State = BuildPlanningState(bDiscount || bFreeWeapon);
+    const bool bTeaching = TownRules.IsValidIndex(Index) && TownRules[Index].IsTeaching();
+    CombatPlanValidation::FState State = BuildPlanningState(bDiscount || bFreeWeapon || bTeaching);
     for (FCombatRoundSkill& Option : State.Skills)
     {
         if (IsFreeTownSkill(Index, Option)) Option.MPCost = 0;
@@ -1244,6 +1245,8 @@ void ACombatRoundCoordinator::TryStartAutoAction(int32 Index, float StepSeconds)
         const FCombatRoundSkill* Skill = FindSkill(Command.SkillId, Command.UnitId);
         // The basic attack stays repeatable, so a unit with one skill alternates with it.
         // 기본 공격은 연속으로 쓸 수 있어 스킬이 하나뿐인 유닛은 기본 공격과 번갈아 씁니다.
+        if (Skill && Skill->EffectTags.HasTagExact(ProjectACombatTags::Skill_Town_TeachingOnly)
+            && !IsFreeTownSkill(Index, *Skill)) return false;
         if (Skill && bNoRepeat
             && Command.SkillId == LastTownSkill[Index]
             && !Skill->EffectTags.HasTag(ProjectACombatTags::Skill_Town)

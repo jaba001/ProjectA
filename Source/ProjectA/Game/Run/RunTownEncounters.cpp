@@ -1,4 +1,5 @@
 #include "Game/Run/RunTownEncounters.h"
+#include "Game/Run/RunTownPairs.h"
 
 #include "DataAsset/PartyDefinitionDataAsset.h"
 #include "Game/Run/RunChoiceLog.h"
@@ -64,7 +65,7 @@ namespace
 
         FEncounterTable() : FEncounterTable(ReadCatalog(EncountersFile), ReadCatalog(OptionsFile))
         {
-            LoadStories();
+            LoadStories(ReadCatalog(TEXT("TOWN_STORIES.csv")));
             LoadDialogues();
         }
 
@@ -118,9 +119,9 @@ namespace
             return true;
         }
 
-        void LoadStories()
+        void LoadStories(FString Text)
         {
-            const FCsvParser Parser(ReadCatalog(TEXT("TOWN_STORIES.csv")));
+            const FCsvParser Parser(MoveTemp(Text));
             const auto& Rows = Parser.GetRows();
             const TCHAR* Headers[] = {TEXT("사건 ID"), TEXT("이야기 ID"), TEXT("단계"), TEXT("추첨 가중치"), TEXT("이전 선택"), TEXT("정체 후보"), TEXT("요구 정체"), TEXT("동행 선택")};
             if (!ProjectACsv::HasExactHeader(Rows, Headers))
@@ -329,9 +330,16 @@ namespace
                         Option.WinningFaces.Add(Face);
                     }
                     bValid &= (Encounter->Mode == EMode::Wager) != Option.WinningFaces.IsEmpty();
-                    // Only a tie that acts in combat may be offered to two characters.
-                    // 전투에서 이어지는 효과만 두 명에게 줄 수 있습니다.
-                    if (bValid) bValid = Encounter->bPairTarget == (Option.Effect.IsValid() && RunTownEffects::Find(Option.Effect)->BondSpeed > 0.f);
+                    // A joint story choice can advance the pair without creating a new combat bond or paying one side.
+                    // 공동 이야기 선택은 새 전투 인연을 맺거나 한쪽에 보상을 주지 않고 두 사람의 단계를 진행할 수 있습니다.
+                    const bool bStoryPair = Encounter->bPairTarget && (Encounter->Kind == TAG_TownEncounterWandering || Encounter->Kind == TAG_TownEncounterLinked);
+                    if (bStoryPair)
+                    {
+                        bValid &= Encounter->Mode == EMode::Choose && !Option.Effect.IsValid()
+                            && !Option.Strength && !Option.Agility && !Option.Intelligence && !Option.MaxHP
+                            && !Option.Poison && !Option.HealHP && !RestoreMP && !Option.Gold && Option.Rarities.IsEmpty();
+                    }
+                    else if (bValid) bValid = Encounter->bPairTarget == (Option.Effect.IsValid() && RunTownEffects::Find(Option.Effect)->BondSpeed > 0.f);
                 }
                 if (!bValid)
                 {
@@ -451,6 +459,7 @@ bool FRunTownEncounterCommand::operator==(const FRunTownEncounterCommand& Other)
 {
     return RequestId == Other.RequestId && EncounterId == Other.EncounterId && CharacterId == Other.CharacterId
         && TargetId == Other.TargetId && PartnerId == Other.PartnerId && Visit == Other.Visit
+        && PairOfferId == Other.PairOfferId && bWithdrawPair == Other.bWithdrawPair
         && OptionId == Other.OptionId && Wager == Other.Wager && ExpectedUses == Other.ExpectedUses
         && EquipmentRevision == Other.EquipmentRevision && WorkshopId == Other.WorkshopId && Materials == Other.Materials;
 }
@@ -501,15 +510,18 @@ TArray<const RunTownEncounters::FEncounter*> RunTownEncounters::FindInTown(FGame
 
 namespace RunTownEncounters
 {
-    static const FRunTownStory* StoryFor(const FRunTownEncounterState& State, FName Id, FGuid CharacterId)
+    static const FRunTownStory* StoryFor(const FRunTownEncounterState& State, FName Id, FGuid CharacterId, FGuid PartnerId)
     {
-        return State.Stories.FindByPredicate([&](const FRunTownStory& Story) { return Story.CharacterId == CharacterId && Story.StoryId == Id; });
+        return State.Stories.FindByPredicate([&](const FRunTownStory& Story)
+        {
+            return Story.StoryId == Id && RunTownPairs::Same(Story.CharacterId, Story.PartnerId, CharacterId, PartnerId);
+        });
     }
 
-    static bool CanAdvance(const FRunTownEncounterState& State, const FEncounter& Encounter, FGuid CharacterId, int32 Visit)
+    static bool CanAdvance(const FRunTownEncounterState& State, const FEncounter& Encounter, FGuid CharacterId, int32 Visit, FGuid PartnerId)
     {
         if (Encounter.StoryId.IsNone()) return true;
-        const FRunTownStory* Story = StoryFor(State, Encounter.StoryId, CharacterId);
+        const FRunTownStory* Story = StoryFor(State, Encounter.StoryId, CharacterId, PartnerId);
         if (!Story) return Encounter.Stage == 1;
         return Story->End == ERunTownStoryEnd::None && Story->Visit < Visit
             && Story->Stage + 1 == Encounter.Stage
@@ -517,15 +529,28 @@ namespace RunTownEncounters
             && Encounter.PreviousChoices.Contains(Story->LastChoice);
     }
 
+    static bool CanAdvanceInParty(const FRunTownEncounterState& State, const FEncounter& Event, const FRunPartyMember& Member, const TArray<FRunPartyMember>& Party, int32 Visit)
+    {
+        if (!Event.bPairTarget) return CanAdvance(State, Event, Member.CharacterId, Visit, {});
+        return Party.ContainsByPredicate([&](const FRunPartyMember& Other)
+        {
+            return CanPair(Event, Member, Other) && CanAdvance(State, Event, Member.CharacterId, Visit, Other.CharacterId);
+        });
+    }
+
     static void AdvanceStory(FRunTownEncounterState& State, const FEncounter& Encounter, const FRunTownEncounterRecord& Record, FRandomStream& Random)
     {
         if (Encounter.StoryId.IsNone()) return;
-        FRunTownStory* Story = State.Stories.FindByPredicate([&](const FRunTownStory& Entry) { return Entry.StoryId == Encounter.StoryId && Entry.CharacterId == Record.Request.CharacterId; });
+        FRunTownStory* Story = State.Stories.FindByPredicate([&](const FRunTownStory& Entry)
+        {
+            return Entry.StoryId == Encounter.StoryId && RunTownPairs::Same(Entry.CharacterId, Entry.PartnerId, Record.Request.CharacterId, Record.Request.PartnerId);
+        });
         if (!Story)
         {
             Story = &State.Stories.AddDefaulted_GetRef();
             Story->StoryId = Encounter.StoryId;
             Story->CharacterId = Record.Request.CharacterId;
+            Story->PartnerId = Record.Request.PartnerId;
             if (!Encounter.Identities.IsEmpty()) Story->Identity = Encounter.Identities[Random.RandRange(0, Encounter.Identities.Num() - 1)];
         }
         Story->Stage = Encounter.Stage;
@@ -594,6 +619,7 @@ namespace RunTownEncounters
 
     void FinalizeStories(URunSaveGame& Save, bool bMissingOnly)
     {
+        if (!bMissingOnly) RunTownPairs::Expire(Save);
         for (FRunTownStory& Story : Save.TargetRun.TownEncounter.Stories)
         {
             if (bMissingOnly && Story.End != ERunTownStoryEnd::Unrecorded) continue;
@@ -604,6 +630,45 @@ namespace RunTownEncounters
 
     // Commit one draw with the arrival, before inventory changes or a quest return can alter the eligible pool.
     // 가방 변경이나 퀘스트 복귀로 후보가 달라지기 전에 마을 도착과 함께 추첨 한 건을 확정합니다.
+    bool OffersTeaching(const FEncounter& Event)
+    {
+        if (Event.Options.IsEmpty()) return false;
+        const RunTownEffects::FRule* Rule = RunTownEffects::Find(Event.Options[0].Effect);
+        return Rule && Rule->IsTeaching();
+    }
+
+    TArray<FName> DrawTeachings(const URunSaveGame& Save, FGameplayTag Town, int32 Visit)
+    {
+        for (const FEncounter* Event : FindInTown(Town))
+        {
+            if (!OffersTeaching(*Event)) continue;
+            TArray<FGameplayTagWeightedCandidate> Candidates;
+            for (const FOption& Option : Event->Options)
+            {
+                FGameplayTagWeightedCandidate& Candidate = Candidates.AddDefaulted_GetRef();
+                Candidate.Tags.AddTag(Option.Effect);
+                Candidate.BaseWeight = Option.Weight;
+            }
+            FRunTownEncounterCommand Seed;
+            Seed.Visit = Visit;
+            Seed.EncounterId = Event->Id;
+            FRandomStream Random = MakeUseStream(Save, Seed);
+            const FGameplayTag Root = FGameplayTag::RequestGameplayTag(TEXT("Town.Effect.Teaching"));
+            TArray<int32> Picks;
+            if (!GameplayTagCandidateSelection::Select(Candidates, FGameplayTagQuery::MakeQuery_MatchTag(Root), 3, false, Random, Picks)) return {};
+            TArray<FName> Names;
+            for (int32 Pick : Picks) Names.Add(Event->Options[Pick].Id);
+            return Names;
+        }
+        return {};
+    }
+
+    const TArray<FName>* TeachingChoices(const FRunTownEncounterState& State, int32 Visit)
+    {
+        const FRunTownStoryDraw* Draw = State.Draws.FindByPredicate([Visit](const FRunTownStoryDraw& Entry) { return Entry.Visit == Visit; });
+        return Draw ? &Draw->TeachingChoices : nullptr;
+    }
+
     void PrepareDraw(URunSaveGame& Save)
     {
         if (!Save.TargetRun.IsTownRun() || !Save.EncounterProgress.IsTownVisit()
@@ -626,7 +691,7 @@ namespace RunTownEncounters
             {
                 return Member.bCreated && (State.bPerCharacter || Member.bPlayerControlled)
                     && Member.CurrentHP != 0.f && CanTarget(*Encounter, Member)
-                    && CanAdvance(State, *Encounter, Member.CharacterId, Visit);
+                    && CanAdvanceInParty(State, *Encounter, Member, Save.Party, Visit);
             });
             if (!bEligible) continue;
             Ids.Add(Encounter->Id);
@@ -634,10 +699,12 @@ namespace RunTownEncounters
             Candidate.Tags = Encounter->TownTags;
             Candidate.BaseWeight = Encounter->DrawWeight;
         }
-        if (!bHasWandering) return;
+        TArray<FName> Choices = DrawTeachings(Save, Town, Visit);
+        if (!bHasWandering && Choices.IsEmpty()) return;
         FRunTownStoryDraw& Entry = State.Draws.AddDefaulted_GetRef();
         Entry.Visit = Visit;
         Entry.TownTag = Town;
+        Entry.TeachingChoices = MoveTemp(Choices);
         if (Ids.IsEmpty()) return;
         FRunTownEncounterCommand Seed;
         Seed.Visit = Visit;
@@ -669,6 +736,15 @@ bool RunTownEncounters::IsClosedSlot(const FRunEncounterOffer& Offer)
 bool RunTownEncounters::CanTarget(const FEncounter& Encounter, const FRunPartyMember& Member)
 {
     return Encounter.TargetQuery.IsEmpty() || Encounter.TargetQuery.Matches(GetEncounterTags(Member));
+}
+
+bool RunTownEncounters::CanPair(const FEncounter& Encounter, const FRunPartyMember& A, const FRunPartyMember& B)
+{
+    if (!A.bCreated || !B.bCreated || A.CharacterId == B.CharacterId
+        || A.CurrentHP <= 0.f || B.CurrentHP <= 0.f
+        || !CanTarget(Encounter, A) || !CanTarget(Encounter, B)) return false;
+    return Encounter.BondQueries.IsEmpty() || (A.TownGrowth.Bond > 0 && A.TownGrowth.Bond == B.TownGrowth.Bond
+        && AssignEncounterPeople(Encounter.BondQueries, {GetEncounterTags(A), GetEncounterTags(B)}));
 }
 
 bool RunTownEncounters::MeetsConditions(const FEncounter& Encounter, const TArray<FRunPartyMember>& Party)
@@ -716,17 +792,21 @@ bool RunTownEncounters::IsOffered(const FEncounter& Encounter, const FGameplayTa
     return Party.ContainsByPredicate([&](const FRunPartyMember& Member)
     {
         return Member.bCreated && (State.bPerCharacter || Member.bPlayerControlled)
-            && CanTarget(Encounter, Member) && CanAdvance(State, Encounter, Member.CharacterId, Visit);
+            && CanTarget(Encounter, Member) && CanAdvanceInParty(State, Encounter, Member, Party, Visit);
     });
 }
 
-int32 RunTownEncounters::GetUses(const FRunTownEncounterState& State, const FEncounter& Encounter, const FGuid& CharacterId, int32 Visit)
+int32 RunTownEncounters::GetUses(const FRunTownEncounterState& State, const FEncounter& Encounter, const FGuid& CharacterId, int32 Visit, FGuid PartnerId)
 {
     int32 Total = 0;
     for (const FRunTownEncounterRecord& Record : State.Records)
     {
         if (Record.Request.EncounterId != Encounter.Id || (Visit != 0 && Record.Request.Visit != Visit)) continue;
-        if ((Encounter.bPartyTarget && !State.bPerCharacter) || Record.Request.CharacterId == CharacterId) ++Total;
+        if (Encounter.bPairTarget)
+        {
+            if (Encounter.StoryId.IsNone() || RunTownPairs::Same(Record.Request.CharacterId, Record.Request.PartnerId, CharacterId, PartnerId)) ++Total;
+        }
+        else if ((Encounter.bPartyTarget && !State.bPerCharacter) || Record.Request.CharacterId == CharacterId) ++Total;
     }
     return Total;
 }
@@ -742,11 +822,11 @@ bool RunTownEncounters::IsClosedByGroup(const FRunTownEncounterState& State, con
     });
 }
 
-int32 RunTownEncounters::GetRemaining(const FRunTownEncounterState& State, const FEncounter& Encounter, const FGuid& CharacterId, int32 Visit)
+int32 RunTownEncounters::GetRemaining(const FRunTownEncounterState& State, const FEncounter& Encounter, const FGuid& CharacterId, int32 Visit, FGuid PartnerId)
 {
-    if (!CanAdvance(State, Encounter, CharacterId, Visit) || IsClosedByGroup(State, Encounter, CharacterId, Visit)) return 0;
-    int32 Remaining = (Encounter.Uses == 0 ? MAX_int32 : Encounter.Uses) - GetUses(State, Encounter, CharacterId, Visit);
-    if (Encounter.RunUses > 0) Remaining = FMath::Min(Remaining, Encounter.RunUses - GetUses(State, Encounter, CharacterId, 0));
+    if (!CanAdvance(State, Encounter, CharacterId, Visit, PartnerId) || IsClosedByGroup(State, Encounter, CharacterId, Visit)) return 0;
+    int32 Remaining = (Encounter.Uses == 0 ? MAX_int32 : Encounter.Uses) - GetUses(State, Encounter, CharacterId, Visit, PartnerId);
+    if (Encounter.RunUses > 0) Remaining = FMath::Min(Remaining, Encounter.RunUses - GetUses(State, Encounter, CharacterId, 0, PartnerId));
     return FMath::Max(0, Remaining);
 }
 
@@ -755,10 +835,18 @@ FRunTownEncounterView RunTownEncounters::MakeView(const FRunTownEncounterState& 
     FRunTownEncounterView View;
     View.bClosedByTiming = !MeetsTiming(Encounter, Situation);
     View.EncounterId = Encounter.Id;
+    if (OffersTeaching(Encounter))
+    {
+        if (const TArray<FName>* Choices = TeachingChoices(State, Visit)) View.VisibleOptions = *Choices;
+    }
     View.Uses = GetUses(State, Encounter, CharacterId, Visit);
     View.Remaining = GetRemaining(State, Encounter, CharacterId, Visit);
     View.bClosedByGroup = IsClosedByGroup(State, Encounter, CharacterId, Visit);
-    const int32 Last = State.Records.FindLastByPredicate([&](const FRunTownEncounterRecord& Record) { return Record.Request.EncounterId == Encounter.Id && Record.Request.Visit == Visit && Record.Request.CharacterId == CharacterId; });
+    const int32 Last = State.Records.FindLastByPredicate([&](const FRunTownEncounterRecord& Record)
+    {
+        return Record.Request.EncounterId == Encounter.Id && Record.Request.Visit == Visit
+            && (Record.Request.CharacterId == CharacterId || (Encounter.bPairTarget && Record.Request.PartnerId == CharacterId));
+    });
     if (Last != INDEX_NONE) View.Last = State.Records[Last];
     return View;
 }
@@ -845,17 +933,19 @@ bool RunTownEncounters::Validate(const URunSaveGame& Save, FText& OutError)
     {
         if (!Draw.TownTag.IsValid() || !FMath::IsWithinInclusive(Draw.Visit, 1, CurrentVisit)
             || DrawnVisits.Contains(Draw.Visit) || VisitedTown(Draw.Visit) != Draw.TownTag) return false;
+        if (Draw.TeachingChoices != DrawTeachings(Save, Draw.TownTag, Draw.Visit)) return false;
         DrawnVisits.Add(Draw.Visit);
         if (Draw.EncounterId.IsNone()) continue;
         const FEncounter* Event = Find(Draw.EncounterId);
         if (!Event || Event->Kind != TAG_TownEncounterWandering
             || !Event->TownTags.HasTagExact(Draw.TownTag)) return false;
     }
-    TSet<TPair<FGuid, FName>> Seen;
+    TSet<TTuple<FGuid, FGuid, FName>> Seen;
     for (const FRunTownStory& Story : State.Stories)
     {
-        const TPair<FGuid, FName> Key(Story.CharacterId, Story.StoryId);
+        const auto Key = MakeTuple(FMath::Min(Story.CharacterId, Story.PartnerId), FMath::Max(Story.CharacterId, Story.PartnerId), Story.StoryId);
         if (!Exists(Story.CharacterId) || Seen.Contains(Key)
+            || (Story.PartnerId.IsValid() && (!Exists(Story.PartnerId) || Story.PartnerId == Story.CharacterId))
             || Story.StoryId.IsNone() || Story.Stage < 1) return false;
         Seen.Add(Key);
         FRunTownStory Replayed;
@@ -863,7 +953,7 @@ bool RunTownEncounters::Validate(const URunSaveGame& Save, FText& OutError)
         Replayed.Identity = Story.Identity;
         for (const FRunTownEncounterRecord& History : State.Records)
         {
-            if (History.Request.CharacterId != Story.CharacterId) continue;
+            if (!RunTownPairs::Same(History.Request.CharacterId, History.Request.PartnerId, Story.CharacterId, Story.PartnerId)) continue;
             const FEncounter* Event = Find(History.Request.EncounterId);
             if (!Event || Event->StoryId != Story.StoryId) continue;
             if (Event->Stage != Replayed.Stage + 1 || History.Request.Visit <= Replayed.Visit
@@ -896,7 +986,14 @@ bool RunTownEncounters::Validate(const URunSaveGame& Save, FText& OutError)
         const FEncounter* Event = Find(Order.EncounterId);
         if (Event)
         {
-            if (!Event->StoryId.IsNone() && !StoryFor(State, Event->StoryId, Record.Request.CharacterId)) return false;
+            if (OffersTeaching(*Event))
+            {
+                const TArray<FName>* Choices = TeachingChoices(State, Order.Visit);
+                if (!Choices || !Choices->Contains(Record.OptionId)
+                    || Record.OptionId != Order.OptionId) return false;
+            }
+            if (!Event->StoryId.IsNone() && (Event->bPairTarget != Order.PartnerId.IsValid()
+                || !StoryFor(State, Event->StoryId, Order.CharacterId, Order.PartnerId))) return false;
             if (Event->Mode == EMode::Forge || Event->Mode == EMode::Exchange)
             {
                 int32& Count = Orders.FindOrAdd(MakeTuple(Order.CharacterId, Order.EncounterId, Order.Visit));
@@ -937,6 +1034,7 @@ bool RunTownEncounters::Validate(const URunSaveGame& Save, FText& OutError)
             || !FMath::IsWithinInclusive(Record.Roll, 0, DiceFaces)
             || !Exists(Record.Request.CharacterId)) return false;
     }
+    if (!RunTownPairs::Validate(Save, Requests)) return false;
     if (!Consumed.IsEmpty())
     {
         for (const FRunPartyMember& Member : Save.Party)
@@ -967,10 +1065,11 @@ TArray<RunTownEncounters::FFixedShortage> RunTownEncounters::FindFixedShortages(
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
-RunTownEncounters::FScopedTestTables::FScopedTestTables(FString EncounterCsv, FString OptionCsv)
+RunTownEncounters::FScopedTestTables::FScopedTestTables(FString EncounterCsv, FString OptionCsv, FString StoryCsv)
 {
     check(!TestEncounterTable);
     TestEncounterTable = MakeUnique<FEncounterTable>(MoveTemp(EncounterCsv), MoveTemp(OptionCsv));
+    if (!StoryCsv.IsEmpty()) TestEncounterTable->LoadStories(MoveTemp(StoryCsv));
 }
 
 RunTownEncounters::FScopedTestTables::~FScopedTestTables()
@@ -985,6 +1084,16 @@ bool URunStateSubsystem::UseTownEncounter(const FRunAccountId& AccountId, const 
     const FPersonalScope Personal(*this, Command.CharacterId);
     OutError = FText::FromString(TEXT("요청 정보를 확인할 수 없습니다."));
     if (!Command.RequestId.IsValid()) return false;
+    if (!TargetRun.TownEncounter.PairConsents.IsEmpty())
+    {
+        const bool bOwns = PartyMembers.ContainsByPredicate([&](const FRunPartyMember& Member) { return Member.CharacterId == Command.CharacterId && Member.OwnerAccountId == AccountId; });
+        const auto Previous = RunTownPairs::Replay(TargetRun.TownEncounter, Command, bOwns ? Command.CharacterId : FGuid());
+        if (Previous.IsSet())
+        {
+            if (Previous.GetValue()) OutError = FText::GetEmpty();
+            return Previous.GetValue();
+        }
+    }
     if (const FRunTownEncounterRecord* Done = TargetRun.TownEncounter.Records.FindByPredicate([&Command](const FRunTownEncounterRecord& Record)
     {
         return Record.Request.RequestId == Command.RequestId || Record.WorkshopClaim.RequestId == Command.RequestId;
@@ -1016,9 +1125,11 @@ bool URunStateSubsystem::ApplyTownEncounter(URunSaveGame& Save, const FRunAccoun
 
     const TArray<FRunPartyMember>& Party = Save.Party;
     const FRunTownEncounterState& State = Save.TargetRun.TownEncounter;
-    const int32 Used = GetUses(State, *Encounter, Command.CharacterId, Visit);
+    if (!Encounter->bPairTarget && Command.PartnerId.IsValid()) return false;
+    if ((!Encounter->bPairTarget || !State.bPerCharacter) && (Command.PairOfferId.IsValid() || Command.bWithdrawPair)) return false;
+    const int32 Used = GetUses(State, *Encounter, Command.CharacterId, Visit, Command.PartnerId);
     OutError = FText::FromString(TEXT("이 마을에서는 더 이용할 수 없습니다."));
-    if (GetRemaining(State, *Encounter, Command.CharacterId, Visit) < 1) return false;
+    if (GetRemaining(State, *Encounter, Command.CharacterId, Visit, Command.PartnerId) < 1) return false;
     const FGameplayTagContainer Situation = MakeSituation(Save.TargetRun, Save.EncounterProgress.TownTag, Save.CompletedNodes.Num());
     OutError = FText::FromString(TEXT("필요한 조건을 갖추지 못했습니다."));
     if (!IsOffered(*Encounter, Situation, Party, State, Visit)) return false;
@@ -1045,11 +1156,11 @@ bool URunStateSubsystem::ApplyTownEncounter(URunSaveGame& Save, const FRunAccoun
     if (Encounter->bPairTarget)
     {
         PartnerIndex = Party.IndexOfByPredicate([&Command](const FRunPartyMember& Entry) { return Entry.bCreated && Entry.CharacterId == Command.PartnerId; });
-        OutError = FText::FromString(TEXT("살아 있는 본인 캐릭터 중 서로 다른 두 명을 골라야 합니다."));
+        OutError = FText::FromString(TEXT("조건에 맞는 서로 다른 두 사람을 골라야 합니다."));
         if (PartnerIndex == INDEX_NONE || PartnerIndex == Index
-            || Party[PartnerIndex].OwnerAccountId != AccountId
-            || Party[PartnerIndex].CurrentHP == 0.f
-            || !CanTarget(*Encounter, Party[PartnerIndex])) return false;
+            || (!State.bPerCharacter && Party[PartnerIndex].OwnerAccountId != AccountId)
+            || (!Encounter->StoryId.IsNone() && Command.CharacterId != TargetId)
+            || !CanPair(*Encounter, Party[Index], Party[PartnerIndex])) return false;
     }
 
     FRunPartyMember& Member = Save.Party[Index];
@@ -1059,10 +1170,12 @@ bool URunStateSubsystem::ApplyTownEncounter(URunSaveGame& Save, const FRunAccoun
     const FOption* Option = Encounter->Mode == EMode::Draw ? DrawOption(*Encounter, Random) : Encounter->FindOption(Command.OptionId);
     OutError = FText::FromString(TEXT("고를 수 없는 선택지입니다."));
     if (!Option) return false;
+    const TArray<FName>* OfferedTeachings = OffersTeaching(*Encounter) ? TeachingChoices(State, Visit) : nullptr;
+    if (OffersTeaching(*Encounter) && (!OfferedTeachings || !OfferedTeachings->Contains(Option->Id))) return false;
     if (!State.bPerCharacter && !Member.bPlayerControlled)
     {
         const RunTownEffects::FRule* Rule = RunTownEffects::Find(Option->Effect);
-        if (Rule && Rule->LessonSkill.IsValid()) return false;
+        if (Rule && (Rule->LessonSkill.IsValid() || Rule->IsTeaching())) return false;
     }
     OutError = FText::FromString(TEXT("이미 가진 효과는 다시 받을 수 없습니다."));
     if (Option->Effect.IsValid() && Member.TownGrowth.Effects.HasTagExact(Option->Effect)) return false;
@@ -1080,10 +1193,19 @@ bool URunStateSubsystem::ApplyTownEncounter(URunSaveGame& Save, const FRunAccoun
     {
         FRunPartyMember& Partner = Save.Party[PartnerIndex];
         OutError = FText::FromString(TEXT("이미 다른 사람과 이어져 있습니다."));
-        if (!RunTownEffects::CanReceive(Partner.TownGrowth.Effects, Option->Effect)) return false;
-        Partner.TownGrowth.Effects.AddTag(Option->Effect);
-        Partner.TownGrowth.Zone = Visit;
-        Partner.TownGrowth.Bond = Member.TownGrowth.Bond = Visit;
+        if (Option->Effect.IsValid() && !RunTownEffects::CanReceive(Partner.TownGrowth.Effects, Option->Effect)) return false;
+        if (State.bPerCharacter)
+        {
+            bool bApply = false;
+            if (!RunTownPairs::Respond(Save, Command, bApply, OutError)) return false;
+            if (!bApply) return true;
+        }
+        if (Option->Effect.IsValid())
+        {
+            Partner.TownGrowth.Effects.AddTag(Option->Effect);
+            Partner.TownGrowth.Zone = Visit;
+            Partner.TownGrowth.Bond = Member.TownGrowth.Bond = Visit;
+        }
     }
     FRunTownEncounterRecord Record;
     Record.Request = Command;
@@ -1109,6 +1231,10 @@ bool URunStateSubsystem::ApplyTownEncounter(URunSaveGame& Save, const FRunAccoun
     Growth.OpeningPoison += Option->Poison;
     if (Option->Effect.IsValid())
     {
+        if (OfferedTeachings)
+        {
+            if (const RunTownEffects::FRule* Previous = RunTownEffects::Teaching(Growth.Effects)) Growth.Effects.RemoveTag(Previous->Tag);
+        }
         Growth.Effects.AddTag(Option->Effect);
         Growth.Zone = Visit;
         if (!RunEquipmentRules::StowDisallowed(Member, OutError)) return false;
@@ -1156,7 +1282,8 @@ bool URunStateSubsystem::ApplyTownEncounter(URunSaveGame& Save, const FRunAccoun
     if (!Option->Rarities.IsEmpty() && !GrantEquipment(Save, Member, Option->Rarities, Random, Record.Item, OutError)) return false;
 
     TArray<FName> Offered;
-    for (const FOption& Entry : Encounter->Options) Offered.Add(Entry.Id);
+    if (OfferedTeachings) Offered = *OfferedTeachings;
+    else for (const FOption& Entry : Encounter->Options) Offered.Add(Entry.Id);
     RunChoiceLog::Add(Save, ERunChoiceKind::Service, Encounter->Id, TargetId, Option->Id, MoveTemp(Offered), Record.Gold);
     AdvanceStory(Save.TargetRun.TownEncounter, *Encounter, Record, Random);
     Save.TargetRun.TownEncounter.Records.Add(MoveTemp(Record));

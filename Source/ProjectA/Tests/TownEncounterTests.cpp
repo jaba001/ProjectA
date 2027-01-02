@@ -62,8 +62,9 @@ namespace
         bool WinNextCombat()
         {
             const int32 Index = Run->GetCompletedNodes().Num();
+            if (Run->GetTargetRunState().Gladiators.IsOpen(Index)) return Run->SkipPveQuest();
             const FGameplayTag Difficulty = Index % 2 == 0 ? RunPveDifficulty::GetMediumTag() : FGameplayTag();
-            if (!Run->LeaveRunEncounter() || !Run->GetNodes().IsValidIndex(Index)) return false;
+            if ((Run->GetPhase() != ERunPhase::Map && !Run->LeaveRunEncounter()) || !Run->GetNodes().IsValidIndex(Index)) return false;
             if (!Run->BeginEncounter(Run->GetNodes()[Index].NodeId, Difficulty) || !Run->MarkCombatStarted()) return false;
             if (!Run->CompleteEncounter(ECombatResult::Victory) || !RunRewardTests::CollectPendingGoldRewards(Run.Get())) return false;
             return RunRewardTests::ContinueWithFirstTown(*Run);
@@ -202,6 +203,111 @@ namespace
     }
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGladiatorSeriesTest, "ProjectA.Run.TownEncounters.Gladiators", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGladiatorSeriesTest::RunTest(const FString& Parameters)
+{
+    FTownEncounterFixture Town;
+    if (!TestTrue(TEXT("5구간 투기장 도착"), Town.Visit(TEXT("Colosseum"), 5))) return false;
+    URunStateSubsystem& Run = *Town.Run;
+    const auto Series = [&]() -> const FRunGladiatorSeries& { return Run.GetTargetRunState().Gladiators; };
+    const int32 Index = Run.GetCompletedNodes().Num();
+    const FName Node = Run.GetNodes()[Index].NodeId;
+    if (!TestTrue(TEXT("자동 배정된 첫 상대"), Series().IsOpen(Index))) return false;
+    TArray<FName> Cycle;
+    TArray<FName> Second;
+    if (!TestTrue(TEXT("같은 종의 변형을 묶은 두 순환"), RunGladiators::DrawCycle(Run.GetTargetRunState(), 0, Cycle) && RunGladiators::DrawCycle(Run.GetTargetRunState(), 1, Second))) return false;
+    TestEqual(TEXT("88종 한 바퀴"), Cycle.Num(), 88);
+    TestEqual(TEXT("다음 순환도 88종"), Second.Num(), 88);
+    TestFalse(TEXT("순환마다 다시 추첨한다"), Cycle == Second);
+    const FGameplayTag Root = FGameplayTag::RequestGameplayTag(TEXT("Monster.Gladiator"));
+    FGameplayTagContainer Families;
+    for (const FName Id : Cycle)
+    {
+        const auto* Opponent = Run.GetTargetRunState().LevelDesign.Catalog.FindByPredicate([Id](const FRunMonsterDefinition& Entry) { return Entry.MonsterId == Id; });
+        if (!Opponent) return false;
+        Families.AppendTags(Opponent->Tags.Filter(FGameplayTagContainer(Root)));
+    }
+    TestEqual(TEXT("다른 외형으로도 종 중복 없음"), Families.Num(), 88);
+    if (!TestTrue(TEXT("게시판 열기"), Run.LeaveRunEncounter())) return false;
+    int32 Gold = Town.Member().Gold;
+    const float MaxHP = Town.Member().CurrentHP;
+    const int32 Lives = Run.GetTargetRunState().GetLivesRemaining();
+    const int32 Items = Town.Member().Items.Num();
+    float ThirdDamage = 0.f;
+    const auto Start = [&](int32 Number)
+    {
+        TArray<FRunPveDifficultyOffer> Offers;
+        if (!RunPveDifficulty::BuildOffers(Run.GetTargetRunState(), Index, Offers, Town.Error) || Offers.Num() != 1) return false;
+        const FRunPveDifficultyOffer& Offer = Offers[0];
+        if (!TestEqual(TEXT("연전 번호"), Offer.GladiatorRound, Number + 1)
+            || !TestEqual(TEXT("한 명과 대결"), Offer.EnemyRoster.Num(), 1)
+            || !TestEqual(TEXT("예고한 상대"), Offer.EnemyRoster[0].MonsterId, Cycle[Number])) return false;
+        const FGameplayTag Invalid = Number == 0 ? RunPveDifficulty::GetHighTag() : RunPveDifficulty::GetLowTag();
+        TestFalse(TEXT("다른 난이도 직접 요청 거절"), Run.BeginEncounter(Node, Invalid));
+        if (!Run.BeginEncounter(Node, Offer.DifficultyTag) || !Run.MarkCombatStarted()) return false;
+        TArray<FRunMonsterDefinition> Roster;
+        TArray<int32> GoldOptions;
+        if (!RunPveDifficulty::Resolve(Run.GetTargetRunState(), Index, Roster, GoldOptions, Town.Error) || Roster.Num() != 1) return false;
+        TestEqual(TEXT("시합의 상대 일치"), Roster[0].MonsterId, Offer.EnemyRoster[0].MonsterId);
+        TestEqual(TEXT("시합의 HP 일치"), Roster[0].MaxHP, Offer.TotalEnemyHP);
+        const float Damage = RunPveDifficulty::GetAttackTuning(Run.GetTargetRunState(), Index, 1).DamageScale;
+        if (Number == 2) ThirdDamage = Damage;
+        if (Number >= 3) TestTrue(TEXT("상 난이도 이후 매 경기 공격력 10% 가산"), FMath::IsNearlyEqual(Damage, ThirdDamage * (1.f + (Number - 2) * 0.1f)));
+        return true;
+    };
+    for (int32 Number = 0; Number < 4; ++Number)
+    {
+        if (!TestTrue(TEXT("다음 경기 시작"), Start(Number))) return false;
+        const TMap<int32, float> HP{{0, 7.f}, {1, 0.f}};
+        if (Number == 0)
+        {
+            FRunCheckpointStorage::FailNextWriteForTesting();
+            TestFalse(TEXT("정산 저장 실패"), Run.CompleteEncounter(ECombatResult::Victory, HP));
+            FRunCheckpointStorage::ClearFailuresForTesting();
+            TestTrue(TEXT("저장 실패 시 상금과 승수 그대로"), Town.Member().Gold == Gold && Series().Results.IsEmpty());
+        }
+        if (!Run.CompleteEncounter(ECombatResult::Victory, HP))
+        {
+            AddError(Run.GetSaveError().ToString());
+            return false;
+        }
+        if (!TestTrue(TEXT("저장 후 연전 재개"), Run.LoadStandaloneCheckpoint(Town.Error))) return false;
+        if (!TestEqual(TEXT("한 승만 기록"), Series().Wins(), Number + 1)) return false;
+        Gold += Series().Results.Last().Gold;
+        TestEqual(TEXT("상금 외 이자 없음"), Town.Member().Gold, Gold);
+        TestEqual(TEXT("장비 보상 없음"), Town.Member().Items.Num(), Items);
+        TestEqual(TEXT("퀘스트 미소진"), Run.GetCompletedNodes().Num(), Index);
+        TestEqual(TEXT("승리 회복 없음"), Town.Member().CurrentHP, 7.f);
+        TestEqual(TEXT("사망 유지"), Town.Member(1).CurrentHP, 0.f);
+        TestEqual(TEXT("다음 상대 유지"), Series().NextOpponent, Cycle[Number + 1]);
+        if (Number == 1)
+        {
+            if (!TestTrue(TEXT("상점 이용 가능한 마을로 복귀"), Run.ReturnToTown())) return false;
+            TestEqual(TEXT("성장 없이 완전 회복"), Town.Member().CurrentHP, MaxHP);
+            TestTrue(TEXT("사망한 동료도 회복"), Town.Member(1).CurrentHP > 0.f);
+            if (!TestTrue(TEXT("다시 입장"), Run.LeaveRunEncounter())) return false;
+            TestEqual(TEXT("재입장해도 다시 뽑지 않는다"), Series().NextOpponent, Cycle[2]);
+        }
+    }
+    TStrongObjectPtr<URunSaveGame> Before(Cast<URunSaveGame>(FRunCheckpointStorage::Load(Town.Slot, Town.Error)));
+    if (!Before) return false;
+    ++Before->TargetRun.Gladiators.Results[0].Gold;
+    TestFalse(TEXT("상금 위조 거절"), RunGladiators::Validate(*Before, Town.Error));
+    --Before->TargetRun.Gladiators.Results[0].Gold;
+    if (!TestTrue(TEXT("성문을 지나면 연전 종료"), Run.SkipPveQuest())) return false;
+    TestTrue(TEXT("연전 종료와 PvP 진입은 한 번"), Run.GetCompletedNodes().Num() == Index + 1 && !Run.SkipPveQuest());
+    TestEqual(TEXT("성문에서 상금 보존"), Town.Member().Gold, Gold);
+    if (!TestTrue(TEXT("같은 저장에서 패배 경로 재개"), FRunCheckpointStorage::Save(Before.Get(), Town.Slot, Town.Error) && Run.LoadStandaloneCheckpoint(Town.Error))) return false;
+    if (!TestTrue(TEXT("연전 패배"), Start(4) && Run.CompleteEncounter(ECombatResult::Defeat, {{0, 0.f}, {1, 0.f}, {2, 0.f}, {3, 0.f}}))) return false;
+    if (!TestTrue(TEXT("패배 저장 복구"), Run.LoadStandaloneCheckpoint(Town.Error))) return false;
+    TestEqual(TEXT("패배한 한 경기만 목숨 소모"), Run.GetTargetRunState().GetLivesRemaining(), Lives - 1);
+    TestEqual(TEXT("패배는 승수에 넣지 않음"), Series().Wins(), 4);
+    TestEqual(TEXT("이전 상금 보존"), Town.Member().Gold, Gold);
+    TestTrue(TEXT("같은 전멸을 다시 청구할 수 없음"), Series().Results.Last().bDefeat && !Run.CompleteEncounter(ECombatResult::Defeat));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownEffectRulesTest, "ProjectA.Run.TownEncounters.Rules", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FTownEffectRulesTest::RunTest(const FString& Parameters)
@@ -279,7 +385,7 @@ bool FTownEffectRulesTest::RunTest(const FString& Parameters)
             TestEqual(Encounter->Name.ToString() + TEXT(" 확률 합계"), Chance, 1.f, 0.0001f);
         }
     }
-    TestEqual(TEXT("모든 인카운터 행이 마을과 연결된다"), Count, 31);
+    TestEqual(TEXT("모든 인카운터 행이 마을과 연결된다"), Count, 32);
     const RunTownEncounters::FEncounter* Mushroom = RunTownEncounters::Find(TEXT("Mushroom_Tasting"));
     const RunTownEncounters::FOption* Extreme = Mushroom ? Mushroom->FindOption(TEXT("Mushroom_Extreme")) : nullptr;
     TestTrue(TEXT("극한 5%와 중독 10"), Extreme && FMath::IsNearlyEqual(Mushroom->GetChance(*Extreme), 0.05f) && Extreme->Poison == 10);
@@ -744,6 +850,66 @@ bool FTownWanderingTest::RunTest(const FString& Parameters)
         }
     }
     TestEqual(TEXT("재회 장소는 한 곳"), Next, 1);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownTeachingTest, "ProjectA.Run.TownEncounters.Teaching", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownTeachingTest::RunTest(const FString& Parameters)
+{
+    using namespace RunTownEncounters;
+    const FEncounter* Cathedral = Find(TEXT("Sanctuary_Teaching"));
+    if (!TestTrue(TEXT("성직자의 가르침 여덟 후보"), Cathedral && Cathedral->Options.Num() == 8)) return false;
+    FTownEncounterFixture Town;
+    if (!TestTrue(TEXT("신성 마을 방문"), Town.Visit(TEXT("Sanctuary"), 5))) return false;
+    const TArray<FName> Choices = Town.View(Cathedral->Options[0].Id).VisibleOptions;
+    if (!TestEqual(TEXT("서로 다른 세 가지 기도"), Choices.Num(), 3)) return false;
+    TestTrue(TEXT("방문 추첨 중복 없음"), Choices[0] != Choices[1] && Choices[1] != Choices[2]
+        && Choices[0] != Choices[2]);
+    if (!Town.Run->LoadStandaloneCheckpoint(Town.Error)) return false;
+    TestTrue(TEXT("재개 시 추첨 순서 유지"), Choices == Town.View(Choices[0]).VisibleOptions);
+    const int32 Power[] = {18, 16, 28, 28, 34, 34, 42, 50};
+    const int32 Weight[] = {16, 16, 16, 16, 12, 12, 8, 4};
+    for (int32 Index = 0; Index < Cathedral->Options.Num(); ++Index)
+    {
+        const FOption& Option = Cathedral->Options[Index];
+        if (!Choices.Contains(Option.Id)) TestFalse(TEXT("제시되지 않은 기도 거부"), Town.Use(Option.Id));
+        TestTrue(TEXT("첫 칸 가중치"), FMath::IsNearlyEqual(Cathedral->GetChance(Option), Weight[Index] * 0.01f));
+        FGameplayTagContainer Effects(Option.Effect);
+        Effects.AddTag(Effect(TEXT("Lesson.Fire")));
+        TestTrue(TEXT("수업과 가르침 공존"), RunTownEffects::ValidateTags(Effects));
+        FCombatRoundUnitView Entry;
+        Entry.UnitId = 3;
+        TArray<FCombatRoundSkill> Skills;
+        TSet<FSoftObjectPath> Replaced;
+        if (!TestTrue(*Option.Id.ToString(), RunWeaponActives::Append({}, Entry, Skills, Replaced, Town.Error, Effects))) return false;
+        if (!TestEqual(TEXT("수업과 가르침 두 행동"), Skills.Num(), 2)) return false;
+        const FCombatRoundSkill& Prayer = Skills.Last();
+        TestEqual(TEXT("가르침 회복량"), Prayer.Power, static_cast<float>(Power[Index]));
+        TestTrue(TEXT("회복 전용 행동"), Prayer.MPCost == 0 && Prayer.EffectTags.HasTagExact(ProjectACombatTags::Skill_Town_TeachingOnly)
+            && Prayer.Variant.UnitId == Entry.UnitId && Prayer.CooldownSeconds > 0.f);
+        if (Index > 1) continue;
+        FRunEquipmentVisual Staff;
+        Staff.ItemTags.AddTag(FGameplayTag::RequestGameplayTag(Prayer.SkillId));
+        Staff.SlotTag = URunEquipmentCatalog::GetWeaponSlot(0);
+        Skills.Reset();
+        Entry.SkillIds.Reset();
+        if (!RunWeaponActives::Append({Staff}, Entry, Skills, Replaced, Town.Error, Effects)) return false;
+        TestEqual(TEXT("동일 무기 스킬과 통합"), Skills.Num(), 2);
+        TestTrue(TEXT("무료 횟수 뒤 일반 MP 비용 보존"), Skills[0].MPCost > 0 && Skills[0].EffectTags.HasTagExact(ProjectACombatTags::Skill_Town_Teaching)
+            && !Skills[0].EffectTags.HasTagExact(ProjectACombatTags::Skill_Town_TeachingOnly));
+    }
+    if (!Town.SetGuest(0.f, 0.f, 0)) return false;
+    TestFalse(TEXT("사망자가 배우지 못한다"), Town.Use(Choices[0]));
+    if (!Town.SetGuest(1.f, 0.f, 0)) return false;
+    if (!TestTrue(TEXT("골드 없이 학습"), Town.Use(Choices[0]))) return false;
+    TestFalse(TEXT("같은 방문 두 번째 학습 불가"), Town.Use(Choices[1]));
+    if (!Town.Run->LoadStandaloneCheckpoint(Town.Error)) return false;
+    const FGameplayTagContainer& Learned = Town.Member().TownGrowth.Effects;
+    TestTrue(TEXT("학습 결과 보존"), Learned.HasTagExact(Cathedral->FindOption(Choices[0])->Effect));
+    FGameplayTagContainer Invalid = Learned;
+    Invalid.AddTag(Cathedral->FindOption(Choices[1])->Effect);
+    TestFalse(TEXT("중복 가르침 저장 거부"), RunTownEffects::ValidateTags(Invalid));
     return true;
 }
 
@@ -1456,10 +1622,10 @@ bool FTownShopRulesTest::RunTest(const FString& Parameters)
     Treatment.Visit = Manor.VisitNumber();
     Treatment.Service = ETownService::Treatment;
     const auto Heal = [&]() { return Manor.Run->UseTownService(Manor.Member().OwnerAccountId, Treatment, Manor.Error); };
-    TestTrue(TEXT("여관 치료"), Heal());
-    TestEqual(TEXT("낸 HP만큼 낮은 상한까지만 회복한다"), Manor.Member().CurrentHP, Manor.Stats().MaxHP - Paid);
+    TestFalse(TEXT("이전 여관 치료는 요청해도 실행되지 않는다"), Heal());
+    TestEqual(TEXT("낸 HP만큼 낮은 상한까지만 회복 가능"), RunTownEffects::RecoveryLimit(Manor.Member(), Manor.Stats().MaxHP), Manor.Stats().MaxHP - Paid);
     const int32 Gold = Manor.Member().Gold;
-    TestFalse(TEXT("상한에서는 더 치료할 수 없다"), Heal());
+    TestFalse(TEXT("치료 재요청 거절"), Heal());
     TestEqual(TEXT("거절된 치료는 골드를 받지 않는다"), Manor.Member().Gold, Gold);
     FRunPartyMember Full = Manor.Member();
     Full.CurrentHP = Manor.Stats().MaxHP;
@@ -1475,8 +1641,8 @@ bool FTownShopRulesTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("취소된 시작은 낸 HP를 지우지 않는다"), Manor.Member().PaidHP, Paid);
     TestTrue(TEXT("취소 뒤 불러와도 상한이 남는다"), Manor.Run->LoadStandaloneCheckpoint(Manor.Error) && Manor.Member().PaidHP == Paid);
     if (!TestTrue(TEXT("같은 마을로 돌아간다"), Manor.Run->ReturnToTown())) return false;
-    if (!TestTrue(TEXT("돌아온 마을에서 다시 치료한다"), Manor.SetGuest(5.f, 0.f, 100) && Heal())) return false;
-    TestEqual(TEXT("돌아온 마을에서도 낮아진 상한까지만 회복한다"), Manor.Member().CurrentHP, Manor.Stats().MaxHP - Paid);
+    if (!TestTrue(TEXT("돌아온 마을에서도 치료 요청을 거절한다"), Manor.SetGuest(5.f, 0.f, 100) && !Heal())) return false;
+    TestEqual(TEXT("돌아온 마을에서도 낮아진 상한 유지"), RunTownEffects::RecoveryLimit(Manor.Member(), Manor.Stats().MaxHP), Manor.Stats().MaxHP - Paid);
     if (!TestTrue(TEXT("다음 전투를 시작하고 이긴다"), Manor.WinNextCombat())) return false;
     TestTrue(TEXT("전투가 시작되면 상한이 풀려 다음 도착에서 모두 회복한다"), Manor.Member().PaidHP == 0 && Manor.Member().CurrentHP == Manor.Stats().MaxHP);
     TestTrue(TEXT("판매 제한은 전투 뒤에도 남는다"), Manor.Member().Items.ContainsByPredicate([&Sale](const FRunItemDefinition& Owned) { return Owned.ItemInstanceId == Sale.ItemInstanceId && Owned.bSaleLocked; }));

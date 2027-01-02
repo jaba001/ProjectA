@@ -1001,9 +1001,22 @@ bool RunLevelDesign::BuildSquadRoster(const FRunTargetState& State, int32 Combat
 {
     const FRunLevelDesignState& Policy = State.LevelDesign;
     const int32 Stage = State.GetGroupIndex(CombatIndex);
-    const FRunTownSquad* Squad = SelectSquad(State, CombatIndex, Card);
     const FRunSquadScale* Scale = FindSquadScale(Policy, Stage, Card);
-    if (!Squad || !Scale || !Policy.Rules.IsValidIndex(Stage)) return false;
+    if (!Scale || !Policy.Rules.IsValidIndex(Stage)) return false;
+    if (State.Gladiators.IsOpen(CombatIndex))
+    {
+        if (Card != State.Gladiators.Card()) return false;
+        const FRunMonsterDefinition* Source = Policy.Catalog.FindByPredicate([&State](const FRunMonsterDefinition& Monster) { return Monster.MonsterId == State.Gladiators.NextOpponent; });
+        FRunMonsterDefinition Duelist;
+        if (!Source || !ScaleMonster(*Source, Policy.Rules[Stage], Policy, Duelist)) return false;
+        const float HP = Scale->TotalHP * Source->HPScale * (1.f + 0.25f * State.Gladiators.ExtraWins());
+        Duelist.MaxHP = FMath::Clamp(FMath::RoundToFloat(HP), 1.f, UnitDataRules::MaxStatValue);
+        OutRoster.Reset(1);
+        OutRoster.Add(MoveTemp(Duelist));
+        return true;
+    }
+    const FRunTownSquad* Squad = SelectSquad(State, CombatIndex, Card);
+    if (!Squad) return false;
     TArray<FRunMonsterDefinition> Roster;
     double RemainingWeight = 0.0;
     for (const FRunSquadMember& Member : Squad->Members)

@@ -1299,7 +1299,7 @@ void AEncounterManager::FinishEncounter()
         return;
     }
     PendingResult = ECombatResult::None;
-    if (GetNetMode() == NM_Standalone)
+    if (GetNetMode() == NM_Standalone || RunState->GetPhase() == ERunPhase::EncounterChoice)
     {
         CleanupEncounter();
     }

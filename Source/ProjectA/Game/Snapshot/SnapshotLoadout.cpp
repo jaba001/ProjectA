@@ -198,7 +198,7 @@ bool SnapshotLoadout::Resolve(const FPartySnapshotMember& Member, const TArray<T
     OutBuild.Skills = InnateSkills;
     const RunTownEffects::FRule Town = RunTownEffects::Combine(Member.TownEffects);
     const bool bTownLoadout = Town.Look != RunTownEffects::ELook::None || !Town.Skill.IsNull()
-        || !Town.FormSkill.IsNull() || RunTownEffects::Lesson(Member.TownEffects).IsValid();
+        || !Town.FormSkill.IsNull() || RunTownEffects::Lesson(Member.TownEffects).IsValid() || Town.IsTeaching();
     if (Member.EquipmentIds.IsEmpty() && !bTownLoadout) return ApplyTownEffects(Member.TownEffects, OutBuild.Stats, OutError);
     FSnapshotItemCatalog OwnCatalog;
     const TArray<FRunItemDefinition>* Catalog = (SharedCatalog ? SharedCatalog : &OwnCatalog)->Get(OutError);

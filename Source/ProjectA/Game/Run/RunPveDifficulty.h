@@ -20,6 +20,7 @@ namespace RunPveDifficulty
     PROJECTA_API FGameplayTag GetLowTag();
     PROJECTA_API FGameplayTag GetMediumTag();
     PROJECTA_API FGameplayTag GetHighTag();
+    PROJECTA_API bool ScaleGold(const TArray<int32>& Choices, float Scale, TArray<int32>& OutGold);
     // Recorded instead of a difficulty when the party leaves town without taking the PvE quest.
     // 파티가 PvE 퀘스트를 받지 않고 마을을 떠날 때 난이도 대신 기록합니다.
     PROJECTA_API FGameplayTag GetSkippedTag();

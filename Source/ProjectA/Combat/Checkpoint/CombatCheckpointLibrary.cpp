@@ -191,6 +191,7 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
                 || PartySlots.Contains(Unit.PartySlot)
                 || Member->CharacterId != Unit.CharacterId
                 || !RunTownEffects::ValidateTags(Unit.TownEffects)
+                || RunTownEffects::Teaching(Member->TownGrowth.Effects) != RunTownEffects::Teaching(Unit.TownEffects)
                 || RunTownEffects::Lesson(Member->TownGrowth.Effects) != RunTownEffects::Lesson(Unit.TownEffects)
                 || Member->SkillPriority != Unit.SkillPriority
                 || Member->OwnerAccountId != Unit.OwnerAccountId
@@ -200,6 +201,17 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
                 return false;
             }
             PartySlots.Add(Unit.PartySlot);
+            const RunTownEffects::FRule* Teaching = RunTownEffects::Teaching(Member->TownGrowth.Effects);
+            if (Teaching && !Teaching->TeachingAsset.IsNull())
+            {
+                const USkillDefinitionDataAsset* Asset = Cast<USkillDefinitionDataAsset>(Teaching->TeachingAsset.TryLoad());
+                if (!Asset) return false;
+                const FName Id(*Asset->GetPrimaryAssetId().ToString());
+                for (const FCombatCheckpointRoundPlan& Plan : Checkpoint.RoundPlans)
+                {
+                    if (Plan.UnitId == Unit.RoundUnitId && Plan.Command.SkillId == Id) ActiveEquipment.FindOrAdd(Unit.RoundUnitId);
+                }
+            }
             if (TArray<FRunEquipmentVisual>* Equipment = ActiveEquipment.Find(Unit.RoundUnitId))
             {
                 FText EquipmentError;
@@ -323,7 +335,9 @@ bool UCombatCheckpointLibrary::Validate(const FCombatCheckpointData& Checkpoint,
             // 현재 HP, MP와 위치는 전투 중 바뀔 수 있지만 원래 빌드는 고정됩니다.
             const FPartySnapshotMember& Member = Checkpoint.OpponentSnapshot.Members[MemberIndex++];
             if (Member.SkillPriority != Unit.SkillPriority) return false;
-            if (!RunTownEffects::ValidateTags(Unit.TownEffects) || RunTownEffects::Lesson(Member.TownEffects) != RunTownEffects::Lesson(Unit.TownEffects)) return false;
+            if (!RunTownEffects::ValidateTags(Unit.TownEffects)
+                || RunTownEffects::Teaching(Member.TownEffects) != RunTownEffects::Teaching(Unit.TownEffects)
+                || RunTownEffects::Lesson(Member.TownEffects) != RunTownEffects::Lesson(Unit.TownEffects)) return false;
             if (!FCharacterAppearanceSelection::StaticStruct()->CompareScriptStruct(&Member.Appearance, &Unit.Appearance, 0)) return false;
             // Compare against the build after equipment, exactly as the encounter spawned it.
             // 전투 생성과 똑같이 장비를 적용한 뒤의 빌드와 비교합니다.

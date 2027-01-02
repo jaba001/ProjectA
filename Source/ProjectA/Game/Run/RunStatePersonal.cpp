@@ -186,6 +186,7 @@ bool URunStateSubsystem::ShowQuestBoard(const FRunAccountId& AccountId, FGuid Ch
     if (!UsesPersonalTown() || !State || State->bQuestBoard == bOpen || !State->OpenEncounterId.IsNone() || (bOpen && !IsPveQuestAvailable())) return false;
     TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
     Save->PersonalStates[State - PersonalStates.GetData()].bQuestBoard = bOpen;
+    if (!bOpen && !RunGladiators::Recover(*Save, OutError)) return false;
     return CommitSaveCandidate(Save.Get(), OutError);
 }
 
@@ -202,6 +203,7 @@ bool URunStateSubsystem::VoteQuest(const FRunAccountId& AccountId, FGameplayTag 
     OutError = FText::FromString(TEXT("표시된 난이도나 건너뛰기 중 하나를 골라 주세요."));
     const bool bDifficulty = TargetRun.PveDifficulty.Rules.ContainsByPredicate([Choice](const FRunPveDifficultyRule& Rule) { return Rule.DifficultyTag == Choice; });
     if (!bDifficulty && Choice != RunPveDifficulty::GetSkippedTag()) return false;
+    if (bDifficulty && !RunGladiators::Allows(TargetRun, CompletedNodes.Num(), Choice)) return false;
     TStrongObjectPtr<URunSaveGame> Save(CreateSaveData());
     FRunQuestVote* Vote = Save->QuestVote.Votes.FindByPredicate([&AccountId](const FRunQuestVote& Entry) { return Entry.AccountId == AccountId; });
     if (!Vote)

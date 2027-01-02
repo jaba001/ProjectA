@@ -11,6 +11,7 @@
 #include "Game/Run/RunStateSubsystem.h"
 #include "Game/Run/RunWeaponOrders.h"
 #include "Game/Run/RunTownServices.h"
+#include "Game/Run/RunTownPairs.h"
 #include "Game/Town/TownLevelSubsystem.h"
 #include "Game/Town/TownThemeDataAsset.h"
 #include "Net/UnrealNetwork.h"
@@ -270,7 +271,11 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
                 Resource.MaxMP = static_cast<float>(Profession.MaxMP);
                 Resource.BathCount = Run->GetTargetRunState().BathCount(Member.CharacterId, Visit);
                 Resource.HotSpringStacks = Run->GetTargetRunState().HotSpringStacks(Member.CharacterId);
-                for (const RunTownEncounters::FEncounter* Encounter : Encounters) Resource.Encounters.Add(RunTownEncounters::MakeView(EncounterState, *Encounter, Member.CharacterId, Visit, Situation));
+                for (const RunTownEncounters::FEncounter* Encounter : Encounters)
+                {
+                    auto& VisitView = Resource.Encounters.Add_GetRef(RunTownEncounters::MakeView(EncounterState, *Encounter, Member.CharacterId, Visit, Situation));
+                    if (Encounter->bPairTarget) RunTownPairs::FillView(VisitView, EncounterState, *Encounter, Member, View.PartyMembers, Run->GetParticipation().HumanParticipants, Visit);
+                }
                 FRunPartyPortraitView& Portrait = View.SnapshotPartyPortraits.AddDefaulted_GetRef();
                 Portrait.CharacterId = Member.CharacterId;
                 Portrait.CombatClass = Profession.CombatClass;
@@ -328,7 +333,8 @@ FGameplayViewState FGameplayViewState::FromRun(const URunStateSubsystem* Run, co
                 View.AvailableNodes.Reset();
                 AppendFlowMessage(View.FlowMessage, DifficultyError);
             }
-            else if (Run->UsesWeaponSkills() && Run->UsesPersonalSpoils()) RunCombatRewards::BuildPreviews(Run->GetItemShopState(), View.PveDifficultyOffers);
+            else if (Run->UsesWeaponSkills() && Run->UsesPersonalSpoils()
+                && !Target.Gladiators.IsOpen(CompletedCount)) RunCombatRewards::BuildPreviews(Run->GetItemShopState(), View.PveDifficultyOffers);
         }
         if (bPersonalBoard && !Run->GetQuestVote().Votes.IsEmpty())
         {

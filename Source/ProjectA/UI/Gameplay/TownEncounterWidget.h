@@ -71,6 +71,8 @@ private:
     FName SelectedOption;
     FGuid SelectedTarget;
     FGuid SelectedPartner;
+    FGuid PairOfferId;
+    bool bWithdrawPair = false;
     int32 Wager = 1;
     int32 Balanced = 0;
     int32 DisplayedUses = 0;

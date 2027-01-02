@@ -3610,6 +3610,21 @@ bool FCombatTownConstraintsTest::RunTest(const FString& Parameters)
         const int32 FirstIndex = IndexOf(First);
         const int32 SecondIndex = IndexOf(Second);
         const int32 FoeIndex = IndexOf(Fixture.Enemies[0]);
+        FCombatRoundSkill Prayer;
+        Prayer.SkillId = TEXT("Skill.Active.Heal");
+        Prayer.EffectTags.AddTag(ProjectACombatTags::Skill_Town_Teaching);
+        Prayer.EffectTags.AddTag(ProjectACombatTags::Skill_Town_TeachingOnly);
+        const auto Original = Round->CombatReport;
+        for (int32 Use = 0; Use < 3; ++Use)
+        {
+            TestTrue(TEXT("가르침 첫 세 번 무료"), Round->IsFreeTownSkill(FirstIndex, Prayer));
+            Round->CombatReport.RecordUse(FirstIndex, Prayer.SkillId, TEXT("치유"));
+        }
+        TestFalse(TEXT("가르침 무료 횟수 종료"), Round->IsFreeTownSkill(FirstIndex, Prayer));
+        TestTrue(TEXT("다른 시전자의 횟수는 보존"), Round->IsFreeTownSkill(SecondIndex, Prayer));
+        Prayer.EffectTags.RemoveTag(ProjectACombatTags::Skill_Town_TeachingOnly);
+        TestFalse(TEXT("같은 무기 회복은 원래 비용으로 복귀"), Round->IsFreeTownSkill(FirstIndex, Prayer));
+        Round->CombatReport = Original;
         First->SetTownEffects(Constraint(TEXT("Love")), 3);
         Second->SetTownEffects(Constraint(TEXT("Love")), 4);
         Round->StartTownEffects();

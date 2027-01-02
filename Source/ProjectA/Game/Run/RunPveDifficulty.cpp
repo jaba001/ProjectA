@@ -314,6 +314,11 @@ namespace RunPveDifficultyInternal
     }
 }
 
+bool RunPveDifficulty::ScaleGold(const TArray<int32>& Choices, float Scale, TArray<int32>& OutGold)
+{
+    return RunPveDifficultyInternal::ScaleGold(Choices, Scale, OutGold);
+}
+
 FGameplayTag RunPveDifficulty::GetLowTag()
 {
     return TAG_PveDifficultyLow;
@@ -476,6 +481,7 @@ RunPveDifficulty::FAttackTuning RunPveDifficulty::GetAttackTuning(const FRunTarg
         const FRunSquadScale* Scale = RunLevelDesign::FindSquadScale(State.LevelDesign, Stage, Card);
         if (!Scale || !FMath::IsWithinInclusive(EnemyCount, 1, CombatRoundRules::MaxPveEnemies)) return {};
         const float Extra = Scale->BaseCount - 2.f;
+        if (State.Gladiators.IsOpen(CombatIndex)) return {Scale->DamageScale * (1.2f + 0.15f * Extra) * (1.f + 0.1f * State.Gladiators.ExtraWins()), 0.75f - 0.1f * Extra, 0.f};
         const bool bHigh = Selected == TAG_PveDifficultyHigh;
         switch (RunPveDifficultyInternal::FormationForCount(EnemyCount))
         {
@@ -587,12 +593,20 @@ bool RunPveDifficulty::BuildOffers(const FRunTargetState& State, int32 CombatInd
     if (State.LevelDesign.UsesSpeciesDraw() && !RunLevelDesign::BuildQuestGroups(State, CombatIndex, Quests, &bLeader)) return false;
     for (const FRunPveDifficultyRule& Rule : State.PveDifficulty.Rules)
     {
+        if (!RunGladiators::Allows(State, CombatIndex, Rule.DifficultyTag)) continue;
         const FTargetRunGroup& Group = Quests.IsEmpty() ? State.Groups[GroupIndex] : Quests[Offers.Num()];
         TArray<int32> Gold;
         FRunPveDifficultyOffer Offer;
         if (bSquads)
         {
-            if (!RunPveDifficultyInternal::ResolveSquad(State, CombatIndex, Offers.Num(), Offer, Gold)) return false;
+            int32 Card = Offers.Num();
+            if (State.Gladiators.IsOpen(CombatIndex))
+            {
+                Card = State.Gladiators.Card();
+                Offer.GladiatorRound = State.Gladiators.Wins() + 1;
+                if (!State.Gladiators.Results.IsEmpty()) Offer.LastGladiatorGold = State.Gladiators.Results.Last().Gold;
+            }
+            if (!RunPveDifficultyInternal::ResolveSquad(State, CombatIndex, Card, Offer, Gold)) return false;
         }
         else if (!RunPveDifficultyInternal::ResolveCard(State, CombatIndex, Offers.Num(), Group, bLeader, Offer, Gold)) return false;
         Offer.DifficultyTag = Rule.DifficultyTag;

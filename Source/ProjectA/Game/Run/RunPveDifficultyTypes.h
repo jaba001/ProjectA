@@ -123,4 +123,10 @@ struct PROJECTA_API FRunPveDifficultyOffer
     TArray<FRunPveDropPreview> Drops;
     UPROPERTY(BlueprintReadOnly)
     int32 UniqueBasisPoints = 0;
+
+    UPROPERTY(BlueprintReadOnly)
+    int32 GladiatorRound = 0;
+
+    UPROPERTY(BlueprintReadOnly)
+    int32 LastGladiatorGold = 0;
 };

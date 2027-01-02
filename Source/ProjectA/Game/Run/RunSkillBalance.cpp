@@ -205,6 +205,34 @@ bool RunSkillBalance::ApplyCurrentStatusEffects(const FPrimaryAssetId& SkillAsse
     return true;
 }
 
+bool RunSkillBalance::ApplyCatalogSkill(const FPrimaryAssetId& SkillAssetId, FCombatRoundSkill& Skill, FText& OutError)
+{
+    static const TMap<FString, FRunSkillBalance> Catalog = []()
+    {
+        TMap<FString, FRunSkillBalance> Entries;
+        FString Text;
+        if (!ProjectACsv::LoadDataCatalog(TEXT("SKILL_BALANCE.csv"), Text)) return Entries;
+        const FCsvParser Parser(MoveTemp(Text));
+        const auto& Rows = Parser.GetRows();
+        if (Rows.IsEmpty() || Rows[0].Num() != 10
+            || FCString::Strcmp(Rows[0][6], TEXT("위력")) != 0 || FCString::Strcmp(Rows[0][8], TEXT("선딜(초)")) != 0) return Entries;
+        for (int32 Index = 1; Index < Rows.Num(); ++Index)
+        {
+            const auto& Row = Rows[Index];
+            if (Row.Num() != 10) continue;
+            FRunSkillBalance Balance;
+            Balance.RarityTag = FGameplayTag::RequestGameplayTag(FName(Row[4]), false);
+            if (!RunSkillBalanceInternal::Number(Row[6], Balance.Power) || !RunSkillBalanceInternal::Integer(Row[7], Balance.MPCost)
+                || !RunSkillBalanceInternal::Number(Row[8], Balance.WindupSeconds) || !IsValid(Balance)) continue;
+            Entries.Add(FString(Row[0]), Balance);
+        }
+        return Entries;
+    }();
+    const FRunSkillBalance* Tuning = Catalog.Find(SkillAssetId.ToString());
+    OutError = FText::FromString(TEXT("스킬 표의 등급과 전투 수치를 확인하세요."));
+    return Tuning && Apply(*Tuning, Skill, OutError);
+}
+
 bool RunSkillBalance::ApplyCurrentMPCost(const FPrimaryAssetId& SkillAssetId, FCombatRoundSkill& Skill, FText& OutError)
 {
     FString BalanceCsv;

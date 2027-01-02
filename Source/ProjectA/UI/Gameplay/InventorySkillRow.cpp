@@ -173,9 +173,14 @@ void UInventoryWidget::RefreshSkills(const FGameplayViewState& View, const FRunP
         return;
     }
     const USkillIconSet* Icons = Cast<USkillIconSet>(USkillIconSet::DefaultPath().TryLoad());
-    const auto AddSkill = [&](FDetail Detail, FGameplayTag ActiveTag, const FCombatRoundSkill* Timed, bool bLesson = false)
+    const auto AddSkill = [&](FDetail Detail, FGameplayTag ActiveTag, const FCombatRoundSkill* Timed, bool bLesson = false, const FCombatRoundSkill* Teaching = nullptr)
     {
         TArray<FText> Sources;
+        if (Teaching)
+        {
+            const FString After = Teaching->EffectTags.HasTagExact(ProjectACombatTags::Skill_Town_TeachingOnly) ? TEXT("이후 사용 종료") : FString::Printf(TEXT("이후 MP %d"), Teaching->MPCost);
+            Sources.Add(FText::FromString(TEXT("성직자의 가르침 · 전투당 3회 무료 · ") + After));
+        }
         if (bLesson) Sources.Add(FText::FromString(TEXT("마법학교 특별 수업")));
         for (const FRunEquipmentSlot& Equipped : Member.Equipment.Slots)
         {
@@ -245,11 +250,12 @@ void UInventoryWidget::RefreshSkills(const FGameplayViewState& View, const FRunP
             const float Gauge = FMath::Max(0.1f, Action.CooldownSeconds * Town.ChargeScale / ActionSpeed) * CombatRoundRules::ChargeGaugePerSecond;
             Action.CooldownSeconds = FMath::CeilToInt32((Gauge - 0.001f) / CombatRoundRules::ChargePerTick(Speed)) * CombatRoundRules::ChargeTickSeconds;
             Action.WindupSeconds *= CombatRoundRules::SkillTimeScale(Speed) / ActionSpeed;
+            const FCombatRoundSkill* Teaching = Action.EffectTags.HasTagExact(ProjectACombatTags::Skill_Town_Teaching) ? &Action : nullptr;
             const bool bLesson = Action.EffectTags.HasTagExact(ProjectACombatTags::Skill_Town_Lesson);
             if (const FSoftObjectPath* Path = Assets.Find(Id); Path && !bLesson)
             {
                 FDetail Detail = DescribeSkill(Cast<USkillDefinitionDataAsset>(Path->TryLoad()), Equipment);
-                AddSkill(Detail, FGameplayTag(), &Action);
+                AddSkill(Detail, FGameplayTag(), &Action, false, Teaching);
                 continue;
             }
             const bool bFree = Town.FreeWeapon.IsValid() && Equipment.ContainsByPredicate([&](const FRunEquipmentVisual& Item)
@@ -272,7 +278,7 @@ void UInventoryWidget::RefreshSkills(const FGameplayViewState& View, const FRunP
                 Detail.Stats = FText::Format(FText::FromString(TEXT("마법 피해 {0} · MP 무료\n{1}")), FText::AsNumber(Damage), Detail.Stats);
             }
             else if (bFree || bLesson) Detail.Stats = FText::Join(FText::FromString(TEXT(" · ")), Detail.Stats, FText::FromString(TEXT("MP 무료")));
-            AddSkill(Detail, Preview.Tag, nullptr, bLesson);
+            AddSkill(Detail, Preview.Tag, nullptr, bLesson, Teaching);
         }
     }
     else
